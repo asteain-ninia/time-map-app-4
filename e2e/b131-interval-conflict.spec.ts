@@ -1,5 +1,5 @@
 // 存続期間の編集も、ほかの編集と同じく後の年の重なりで板を出す（`docs/現状.md` の B131 を直した）。
-// 1000〜1200 年に居る面の終わりを外すと、1500 年から同じ所に現れる面と重なる。直す前は黙って確定し、
+// 1000〜1200 年に存在する面の終わりを外すと、1500 年から同じ所に現れる面と重なる。直す前は黙って確定し、
 // 保存して開き直すと修復を聞かれた。単体は `src/ui/consistency-binding.interval.test.tsx`。
 
 import { join } from 'node:path';
@@ -69,7 +69,7 @@ test('終わりを外して後の年の面まで伸ばすと板で止まり、�
     await endField(panel, 'year').fill('1200');
     await clickClearOfStickyBars(endField(panel, 'confirm'));
 
-    // 1500 年に、同じ所へ別の面を足す（伸ばす面はもう居ないので重ならない）。
+    // 1500 年に、同じ所へ別の面を足す（伸ばす面はもう存在しないので重ならない）。
     await jumpToYear(page, 1500);
     await armAddAreaTool(page);
     await commitSquareFace(page, cx + 30, cy, 60, { name: LATER });

@@ -1,7 +1,7 @@
 // 存続期間の編集を、ほかの編集と同じ確定の手続きに通す（`docs/現状.md` の B131）。
 //
 // 存続期間の編集（終わりを外して伸ばす・開始を前へ動かす・後の錨を消して前の錨を伸ばす・終わりを後へ延ばす）は
-// 形を書き換えないが、地物が居る年が変わるので、その年に別の面と重なったり、同じ頂点 id を別の座標で持つ地物と
+// 形を書き換えないが、地物が存在する年が変わるので、その年に別の面と重なったり、同じ頂点 id を別の座標で持つ地物と
 // 並んだりする。直す前は確定の手続きを通らず、そのまま確定して、開き直すと読み込みの検査が言っていた。
 //
 // 各形で、まず組み立てだけ（`createAnchorIntervalCommandForRoot`）だと読み込みの検査が言うことを確かめ
@@ -127,7 +127,7 @@ function started(root: DomainRoot, intent: AnchorIntervalEditIntent) {
 const yearsOf = (times: readonly TimePoint[] | undefined): readonly number[] => (times ?? []).map((t) => t.year);
 
 // --- 見本 -------------------------------------------------------------------
-// A は経度 0〜10、B は 5〜15 で、居る年が重なれば重なる。
+// A は経度 0〜10、B は 5〜15 で、存在する年が重なれば重なる。
 
 /** (1) A は 1000〜1200 年、B は 1500 年から。A の終わりを外すと 1500 年から重なる。 */
 const extendRoot = (): DomainRoot =>
@@ -191,7 +191,7 @@ const divergeIntent = buildSetEndIntent(asFeatureId('L'), anchorOf('L', 1000), t
 
 const OVERLAP_FORMS = [
   { name: '終わりを外して、後の年に現れる面まで伸ばす', root: extendRoot, intent: extendIntent, years: [1500] },
-  { name: '開始を前へ動かして、別の面の居る年へ入れる', root: earlierRoot, intent: earlierIntent, years: [1100] },
+  { name: '開始を前へ動かして、別の面が存在する年へ入れる', root: earlierRoot, intent: earlierIntent, years: [1100] },
   { name: '後の錨を消して、前の錨を後の面の年まで伸ばす', root: deleteLaterRoot, intent: deleteLaterIntent, years: [1500] },
   {
     name: '後の錨を消して、前の錨を、もっと後に現れる面の年まで伸ばす',

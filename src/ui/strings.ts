@@ -51,9 +51,9 @@ export const FEATURE_NAME_TEXT = {
 export const CONSISTENCY_BINDING_TEXT = {
   unknownFeatureWord: '地物',
   /**
-   * 存続期間の編集で、居るようになった年に共有頂点の座標が食い違うので断ったとき（B131）。
-   * `subject` は居る年を変えた地物、`other` は同じ頂点を別の位置で持っている地物、`year` はその年の表記。
+   * 存続期間の編集で、存在するようになった年に共有頂点の座標が食い違うので断ったとき（B131）。
+   * `subject` は存在する年を変えた地物、`other` は同じ頂点を別の位置で持っている地物、`year` はその年の表記。
    */
   intervalVertexDivergence: (subject: string, other: string, year: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも居るようにすると、${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
+    `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも存在するようにすると、${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
 } as const;
