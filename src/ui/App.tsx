@@ -51,6 +51,7 @@ import { Timeline } from './timeline/Timeline';
 // （紀元前の表記と、未指定の月日を捏造しない規約がここに集約されている）。
 // ここで `String(currentTime)` としていたものは、TimePoint がオブジェクトなので
 // 「[object Object]」になっていた（診断ログの作中時刻が全滅していた）。
+import { endAtAnchorRefused, endAtAnchorTime } from './timeline/end-at-anchor';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
@@ -2579,7 +2580,7 @@ export function App(): JSX.Element {
         store.getState().setActiveFeature(featureId);
         const trimmed = plan?.trimmedLaterRecords ?? 0;
         statusMessageStore.success(
-          PROPERTY_STRINGS.endHereDone(name, formatYear(at.year)) +
+          PROPERTY_STRINGS.endHereDone(name, formatTimePoint(at)) +
             (trimmed > 0 ? PROPERTY_STRINGS.endHereDoneTrimmed(trimmed) : '') +
             (laterNames.length > 0 ? PROPERTY_STRINGS.endHereDoneLaterAffiliation(laterNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
             (cascadedNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascaded(cascadedNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
@@ -2641,7 +2642,7 @@ export function App(): JSX.Element {
 
   const endFeatureHere = useCallback(
     /**
-     * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の年**。省略すると
+     * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の時点**（月日まで）。省略すると
      * いま見ている年（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
      */
     (featureId: FeatureId, atOverride?: TimePoint): void => {
@@ -2697,7 +2698,8 @@ export function App(): JSX.Element {
         name,
         view: buildEndHereImpactView({
           targetName: name,
-          yearLabel: formatYear(at.year),
+          // 錨の時点で終わらせるときは月日まで言う（年だけの時点なら「1200年」のまま）。
+          yearLabel: formatTimePoint(at),
           promotedCount: promoted.length,
           promotedNames,
           ...(plan?.reappearsAt == null
@@ -2721,7 +2723,7 @@ export function App(): JSX.Element {
     (entry: AnchorEntry): void => {
       const featureId = store.getState().selection.activeFeature;
       if (featureId === null) return;
-      endFeatureHere(featureId, toYearPoint(entry.start));
+      endFeatureHere(featureId, endAtAnchorTime(entry));
     },
     [store, endFeatureHere],
   );
@@ -2737,7 +2739,7 @@ export function App(): JSX.Element {
       if (featureId === null) return null;
       const refusal = endHereRefusalFor(featureId);
       if (refusal !== null) return refusal;
-      return planEnding(s.domain.histories, featureId, toYearPoint(entry.start), calendar) === null
+      return endAtAnchorRefused(s.domain.histories, featureId, entry, calendar)
         ? RAIL_STRINGS.menuReasonEndAtRunStart
         : null;
     },

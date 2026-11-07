@@ -459,13 +459,19 @@ export function densityRatio(count: number, maxCount: number): number {
 // 呼ばれないまま取り除かれていた（`docs/実装済み.md` 2026-11-01）。比率の閾値は戻さない。
 //
 // **文字の幅を測るのは canvas の側**（`measureText`）で、ここは測る口を受け取るだけにして
-// node で固定できる形にする（教訓 5.41）。5 万錨が表示範囲に入っていても、帯はどれも 1px に
-// 満たないので {@link LANE_LABEL_MIN_SLOT_PX} の床で落ち、文字は 1 つも測らない。
+// node で固定できる形にする（教訓 5.41）。**測る回数は名前の長さでなく軸の幅で頭打ちになる** ――
+// 置き場所を持てる錨は、印 2 つ分と余白 2 つ分（18px）より広い間隔の錨だけなので、1568px の軸で
+// 多くて 90 本ほど。5 万錨が表示範囲に入っていても、間隔はどれも 1px に満たないので置き場所が
+// 無く、文字は 1 つも測らない。
 
 /** 印と札、札と次の印のあいだの余白（px）。 */
 export const LANE_LABEL_GAP_PX = 4;
-/** 札を置ける幅がこれ未満なら、名前を測る前に捨てる（1 文字も入らない）。 */
-export const LANE_LABEL_MIN_SLOT_PX = 12;
+/**
+ * 札を置ける幅がこれ以下なら、名前を測る前に捨てる。**どんな名前も絶対に入らない幅**にする
+ * （0px。文字は幅を持つ）。旧版は 12px で切っていたので、幅 11px に収まる「I」のような短い
+ * 名前まで測らずに捨てていた（GPT の審査）。速さは床ではなく上の「軸の幅で頭打ち」が保つ。
+ */
+export const LANE_LABEL_MIN_SLOT_PX = 0;
 
 /** 札を置ける場所 1 つ。 */
 export interface LaneLabelSlot {
@@ -514,7 +520,7 @@ export function laneLabelSlots(
     const endEdge = bandEnd === Number.POSITIVE_INFINITY ? width : dayToPixel(bandEnd, view);
     const startPx = markPx < 0 ? LANE_LABEL_GAP_PX : markPx + markHalfPx + LANE_LABEL_GAP_PX;
     const endPx = Math.min(endEdge - markHalfPx, right) - LANE_LABEL_GAP_PX;
-    if (endPx - startPx < LANE_LABEL_MIN_SLOT_PX) continue;
+    if (endPx - startPx <= LANE_LABEL_MIN_SLOT_PX) continue;
     out.push({ index: i, startPx, endPx });
   }
   return out;

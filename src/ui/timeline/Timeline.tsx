@@ -39,6 +39,7 @@ import type { AnchorEntry } from '../../domain/anchor-series';
 import { canEdit } from '../shell/permissions';
 
 import { AnchorLane, type LaneContextRequest } from './AnchorLane';
+import { endAtAnchorTime } from './end-at-anchor';
 import { RailContextMenu } from './RailContextMenu';
 import { RAIL_MENU_ITEM, composeRailMenu, type RailMenuItemId } from './rail-menu';
 import { RailControls } from './RailControls';
@@ -670,8 +671,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         editable,
         inheritedOwner: lane.inherited ? (lane.ownerName ?? '') : null,
         soleAnchor: (lane.governingSeries?.entries.length ?? 0) <= 1,
-        // その錨の **年** で終わらせる（B66 の裁定「その錨の年で地物を終わらせる」）。
-        endLabel: formatYear(railMenu.entry.start.year),
+        // その錨の **時点** で終わらせる（B66 の裁定「その錨の年で地物を終わらせる」）。月日つきの
+        // 錨は月日まで言う（束の吹き出しの行と同じ `formatTimePoint`）。
+        endLabel: formatTimePoint(endAtAnchorTime(railMenu.entry)),
         endRefusal: railEndRefusal,
       });
     }

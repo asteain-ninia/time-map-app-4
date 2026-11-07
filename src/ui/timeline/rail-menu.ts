@@ -54,7 +54,7 @@ export type RailMenuInput =
       readonly inheritedOwner: string | null;
       /** 系列の最後の 1 本か。 */
       readonly soleAnchor: boolean;
-      /** その錨の年（「1200年」）。終わらせる項目の名前に入れる。 */
+      /** その錨の時点（「1200年」。月日つきの錨は「1200年6月1日」）。終わらせる項目の名前に入れる。 */
       readonly endLabel: string;
       /**
        * その錨の年で終わらせるのを、既存の「終わったことにする」が断る理由（断らないなら null）。

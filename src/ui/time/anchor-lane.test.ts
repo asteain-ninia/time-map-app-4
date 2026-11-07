@@ -362,6 +362,15 @@ describe('B124 — 錨の名前の札は、帯に入るときだけ出す', () =
     expect(slots[0]!.endPx).toBeCloseTo(700 - LANE_LABEL_GAP_PX, 0);
   });
 
+  it('12px に満たない幅でも、収まる短い名前は出す（測る前に捨てない）', () => {
+    // 印の間隔 29px: 使える幅は 29 − 5×2 − 4×2 = 11px。
+    const src = sourceOfYears([100, 129]);
+    const slots = laneLabelSlots(src, view(0, 1000, 1000), MARK);
+    expect(slots[0]?.index).toBe(0);
+    expect(slots[0]!.endPx - slots[0]!.startPx).toBeCloseTo(11, 0);
+    expect(fitLaneLabels([slots[0]!], () => 'I', () => 3).map((l) => l.text)).toEqual(['I']);
+  });
+
   it('名前の無い錨は出さない', () => {
     const src = sourceOfYears([100]);
     const slots = laneLabelSlots(src, view(0, 1000, 1000), MARK);
@@ -381,7 +390,8 @@ describe('B124 — 錨の名前の札は、帯に入るときだけ出す', () =
       measured += 1;
       return t.length;
     });
-    // 最後の 1 本だけは右端まで帯が伸びるので置き場所になりうる。それ以外は床で落ちる。
+    // 最後の 1 本だけは右端まで帯が伸びるので置き場所になりうる。それ以外は間隔が印より狭く、
+    // 置き場所が無い。
     expect(slots.length).toBeLessThanOrEqual(1);
     expect(measured).toBeLessThanOrEqual(1);
   });
