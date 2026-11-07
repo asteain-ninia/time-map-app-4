@@ -29,6 +29,24 @@ export const RING_BREAK_PHRASE_TEXT = {
   zeroLengthEdge: '輪郭に長さ 0 の辺ができる',
 } as const;
 
+/** 名前のない地物を文の中で呼ぶ語（B142）。 */
+const UNNAMED_FEATURE = '名前のない地物';
+
+/**
+ * **地物の名前を文へ差し込む形**（B142）。名前があれば「名前」とカギ括弧で囲み、空なら
+ * カギ括弧を付けずに「名前のない地物」と呼ぶ。そのまま囲むと、名前のない地物で
+ * 「「」を全部の年から消します」になる（実データで起きた）。呼び方は素性欄の見出し
+ * （`PROPERTY_STRINGS.unnamedFeature`）と同じ語にする。空白だけの名前も空として扱う。
+ */
+export const FEATURE_NAME_TEXT = {
+  unnamedFeature: UNNAMED_FEATURE,
+  /** 集約地物と言い添える文で、名前が空のとき（「集約地物「北州」」の空の形）。 */
+  unnamedAggregate: '名前のない集約地物',
+  /** 「名前」か、名前が空なら `unnamed`（既定は「名前のない地物」）。 */
+  quoted: (name: string, unnamed: string = UNNAMED_FEATURE): string =>
+    name.trim() === '' ? unnamed : `「${name}」`,
+} as const;
+
 /** その時刻に見つからない地物を呼ぶ語（「名前のない地物」。`consistency-binding.ts`）。 */
 export const CONSISTENCY_BINDING_TEXT = {
   unknownFeatureWord: '地物',

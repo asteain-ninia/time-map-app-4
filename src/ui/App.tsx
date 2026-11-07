@@ -2545,7 +2545,14 @@ export function App(): JSX.Element {
         .reverse()
         .find((e) => compareTimePoints(e.start, at, calendar) <= 0);
       if (entry === undefined) {
-        statusMessageStore.failure(PROPERTY_STRINGS.endHereNoOwnSeries(''));
+        // 自分の年表はあるが、この年にはまだ始まっていない（B142 で直した。以前は空の名前で
+        // 「親の「」が持っている」と、事実と違う理由を言っていた）。
+        const first = history.series.entries[0];
+        statusMessageStore.failure(
+          first === undefined
+            ? PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed
+            : PROPERTY_STRINGS.notYetState(formatYear(first.start.year)),
+        );
         return;
       }
       // **黙らない**（手直し 3 回目 / 締め D）: 後ろの続いていた記録が一緒に終わる・下位領域を

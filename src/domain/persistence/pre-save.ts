@@ -230,7 +230,9 @@ export function preSaveConfirmLines(
           PERSISTENCE_MESSAGES.preSaveParentAbsentRepair,
       );
     } else if (p.kind === PRE_SAVE_PROBLEM.ChildListMismatch) {
-      const related = (p.relatedIds ?? []).map(name).join(PERSISTENCE_MESSAGES.preSaveRelatedSeparator);
+      const related = (p.relatedIds ?? [])
+        .map((id) => PERSISTENCE_MESSAGES.preSaveRelatedName(name(id)))
+        .join(PERSISTENCE_MESSAGES.preSaveRelatedSeparator);
       lines.push(
         (related === ''
           ? PERSISTENCE_MESSAGES.preSaveChildListMismatch(name(p.featureId), year)

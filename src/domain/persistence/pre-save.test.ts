@@ -236,3 +236,18 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
     expect(line).toContain('下位領域の居ない年の間だけ');
   });
 });
+
+describe('preSaveConfirmLines — 名前のない地物（B142）', () => {
+  it('名前が空でも「「」」を出さず、「名前のない集約地物」と呼ぶ', () => {
+    const lonely = projectOf([
+      {
+        featureId: fid('L'),
+        series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L', [])], []), start: timePointYear(1000), end: null }] },
+      },
+    ]);
+    const problems = checkBeforeSave(lonely, calendar);
+    const [line] = preSaveConfirmLines(problems, () => '', (at) => `${String(at.year)}年`);
+    expect(line).not.toContain('「」');
+    expect(line).toContain('名前のない集約地物には、1000年に下位領域が 1 件もありません');
+  });
+});

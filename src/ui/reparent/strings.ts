@@ -3,6 +3,9 @@
 // All user-facing strings for the reparent controller live here so the UI layer never
 // embeds bare literals in JSX (教訓 5.19) and the copy is a single source.
 
+// 地物の名前を文へ差し込む形（名前が空ならカギ括弧を付けずに「名前のない地物」。B142）。
+import { FEATURE_NAME_TEXT } from '../strings';
+
 export const REPARENT_STRINGS = {
   /** Guide before a target is chosen (the first click). */
   guidePickTarget: '所属を変更する地物をクリックで選択してください。',
@@ -104,7 +107,7 @@ export const REPARENT_STRINGS = {
   directDomainHeading: '分け残し（直轄領）の名前',
   /** 分け残しが増えることの予告（設計書 §E.1 の V7）。 */
   directDomainNotice: (ownerName: string): string =>
-    `「${ownerName}」は自分の形を持っているので、子に分けなかった残りの領域が 1 件増えます。名前は今なら変えられます。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自分の形を持っているので、子に分けなかった残りの領域が 1 件増えます。名前は今なら変えられます。`,
   /** 分け残しの名前欄の読み上げ名。 */
   directDomainNameLabel: '分け残しの名前',
 
@@ -153,7 +156,7 @@ export const REPARENT_STRINGS = {
     `「${names}」は下位領域を全て失うので、この年から自動で消えます。`,
   /** 分け残しが生まれる枝の予告（反証 2-5）。 */
   previewDirectDomain: (ownerName: string, directDomainName: string): string =>
-    `「${ownerName}」は形を持たない集約地物に変わり、いまの形は新しい末端「${directDomainName}」へ移ります。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わり、いまの形は新しい末端「${directDomainName}」へ移ります。`,
   /** 断られた理由を板の本文に出す（Fable #6）。 */
   previewIneligible: (parentName: string, reason: string): string =>
     `「${parentName}」は行き先にできません: ${reason}`,

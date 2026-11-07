@@ -12,6 +12,13 @@ import { MAX_DETAIL_DOCUMENT_LENGTH } from '../../domain/index';
 // しないので循環しない）。下の {@link PROPERTY_STRINGS.viewOnlyNotice} が案内する
 // ボタンの文字と、実際にボタンへ出る文字を**同じ 1 本から取る**（教訓 5.29）。
 import { LOCK_LABELS } from '../shell/strings';
+// 地物の名前を文へ差し込む形（名前が空ならカギ括弧を付けずに「名前のない地物」。B142）。
+import { FEATURE_NAME_TEXT } from '../strings';
+
+/** 「集約地物「北州」」。名前が空なら「名前のない集約地物」（B142）。 */
+function aggregateName(name: string): string {
+  return name.trim() === '' ? FEATURE_NAME_TEXT.unnamedAggregate : `集約地物「${name}」`;
+}
 
 export const PROPERTY_STRINGS = {
   // --- 増分 4: 親（上位領域）欄と、線の長さ（現状.md B27 / G-1 / G-3）---------
@@ -117,7 +124,7 @@ export const PROPERTY_STRINGS = {
    * **内部 id** を返すので、そのまま出すと確認の本文や見出しに `f-5-4` が出る
    * （U-1 違反）。出口 1 か所でこれに落とす（教訓 5.51）。
    */
-  unnamedFeature: '名前のない地物',
+  unnamedFeature: FEATURE_NAME_TEXT.unnamedFeature,
   /** 存続期間の操作は押した瞬間に効くことを明記する（N-46 を揃えた残り）。 */
   intervalImmediateHint:
     'ここの操作は押した瞬間に効きます（Ctrl+Z で元に戻せます）。',
@@ -237,7 +244,7 @@ export const PROPERTY_STRINGS = {
   endHereHint: 'この年でこの地物が終わったことにします（削除ではありません。Ctrl+Z 1 回で戻せます）。',
   /** 入口 A が押せないとき（自分の歴史を持たない地物）。 */
   endHereNoOwnSeries: (ownerName: string): string =>
-    `この地物の歴史は親の「${ownerName}」が持っているので、ここからは終わりを打てません。先に所属を変えるか、上位領域の側で記録してください。`,
+    `この地物の歴史は親の${FEATURE_NAME_TEXT.quoted(ownerName)}が持っているので、ここからは終わりを打てません。先に所属を変えるか、上位領域の側で記録してください。`,
   /** 親の名前が引けないとき（名前を出さずに、やることだけを言う）。 */
   endHereNoOwnSeriesUnnamed:
     'この地物の歴史は上位領域が持っているので、ここからは終わりを打てません。先に所属を変えるか、上位領域の側で記録してください。',
@@ -251,12 +258,12 @@ export const PROPERTY_STRINGS = {
   /** いま見ている年はまだ始まる前（最初の錨より前）。 */
   notYetState: (year: string): string => `この地物は${year}から始まります。`,
   /** 入口 A が通ったときの結果の文。 */
-  endHereDone: (name: string, year: string): string => `「${name}」は${year}で終わったことにしました。`,
+  endHereDone: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}は${year}で終わったことにしました。`,
   /**
    * **集約地物を終わらせる前の影響の板**（司令塔の決定 (2)）。子を黙って道連れにしない
    * ことを、押す前に削除と同じ器で見せる。
    */
-  endHereImpactTitle: (name: string, year: string): string => `「${name}」を${year}で終わらせます`,
+  endHereImpactTitle: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}を${year}で終わらせます`,
   endHereImpactLineEnds: (year: string): string =>
     `この地物は${year}で終わります（削除ではありません。${year}より前の記録はそのまま残ります）`,
   endHereImpactPromoted: (count: number, names: string): string =>
@@ -277,16 +284,16 @@ export const PROPERTY_STRINGS = {
     `${year}より後の、途切れずに続いていた記録（中身の変わる記録 ${String(count)} 件）も一緒に終わります`,
   /** 下位領域を全て失って一緒に終わる集約地物（手直し 3 回目 1-1）。 */
   endHereImpactCascaded: (name: string, year: string): string =>
-    `集約地物「${name}」は下位領域を全て失うので、${year}から終わります`,
+    `${aggregateName(name)}は下位領域を全て失うので、${year}から終わります`,
   /**
    * どの年にも下位領域が居なくなる集約地物（4 回目 #1）。所属変更で下位領域を全て失った集約地物と
    * 同じく、記録ごと無くなる。
    */
   endHereImpactCascadedWhole: (name: string): string =>
-    `集約地物「${name}」はどの年にも下位領域が居なくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）`,
+    `${aggregateName(name)}はどの年にも下位領域が居なくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）`,
   /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（4 回目 #2）。 */
   endHereImpactLaterAffiliation: (name: string, year: string): string =>
-    `${year}からの「${name}」への所属も一緒に終わります（「${name}」の下位領域から外れます）`,
+    `${year}からの${FEATURE_NAME_TEXT.quoted(name)}への所属も一緒に終わります（${FEATURE_NAME_TEXT.quoted(name)}の下位領域から外れます）`,
   endHereImpactHeadingCascaded: '一緒に終わるもの',
   /** 状態行: 一緒に終わった後ろの記録の件数。 */
   endHereDoneTrimmed: (count: number): string =>
@@ -313,7 +320,7 @@ export const PROPERTY_STRINGS = {
   deleteAllYearsLabel: 'この地物を全部の年から消す',
 
   // --- 増分 7: 影響ダイアログ（設計書 §A.3 / 中身 6）---------------------------
-  impactTitle: (name: string): string => `「${name}」を全部の年から消します`,
+  impactTitle: (name: string): string => `${FEATURE_NAME_TEXT.quoted(name)}を全部の年から消します`,
   impactHeadingGone: '一緒に消えるもの',
   /** 共有している頂点は残るので、地物の記録とは別の群で言う（司令塔の決定 (5)）。 */
   impactHeadingVertices: '頂点',
