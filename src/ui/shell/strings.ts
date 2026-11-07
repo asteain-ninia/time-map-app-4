@@ -247,7 +247,7 @@ export const LOCK_LABELS = {
  * **オプションバーの「道具名 112px」の欄はもう少し長い形を使う**（`EDIT_TOOL_STRINGS` と
  * `ADD_STRINGS.toolName*`）。設計書も §C.3（レール）は「▱ 面」、§C.4（帯）は
  * 「▱ 面を描く」と書き分けている ―― 幅が違うので同じ文字列は使えない。**語幹は必ず
- * 揃える**こと（「面」「線」「点」「輪郭」「分ける」「穴あけ」「所属」「結ぶ」）。
+ * 揃える**こと（「面」「線」「点」「リング編集」「分割」「穴あけ」「所属」「結ぶ」）。
  */
 export const TOOL_LABELS = {
   // 描く（内部の mode がここで add になる）
@@ -258,10 +258,10 @@ export const TOOL_LABELS = {
   'edit.select': '✦ 選択',
   'edit.vertex': '◇ 頂点',
   'edit.move': '✥ 動かす',
-  'edit.knife': '✂ 分ける',
+  'edit.knife': '✂ 分割',
   'edit.reparent': '⇄ 所属',
   'edit.merge': '∪ 結ぶ',
-  'edit.ring': '◎ 輪郭',
+  'edit.ring': '◎ リング編集',
   'edit.drill': '⊙ 穴あけ',
 } as const;
 
@@ -410,7 +410,7 @@ export const DRAFT_DISCARD_STRINGS = {
  * **書き方は追加の道具に揃えた**（`ui/add/strings.ts` の `toolNameFace: '▱ 面を描く'`）:
  * 記号 1 文字 ＋ 半角空白 ＋ 短い動詞句。12px の文字なので全角 4 文字＋記号でも
  * 112px（＝全角 9 文字ぶん）に収まる。語そのものは設計書 §C.4 の表の呼び名を使う
- * （「選択」「頂点」「分ける」「所属」「結ぶ」「輪郭」「穴あけ」）。表に載っていない
+ * （「選択」「頂点」「分割」「所属」「結ぶ」「リング編集」「穴あけ」。「分割」「リング編集」は 2026-11-03 の所有者の裁定で用語集へ寄せた）。表に載っていない
  * 「地物移動」だけは、同じ調子で「動かす」と名付けた。
  *
  * **文言はここに置き、ToolId との対応表は `tools.ts` に置く**。`tools.ts` は道具の
@@ -426,10 +426,10 @@ export const EDIT_TOOL_STRINGS = {
   select: OPTION_BAR_STRINGS.defaultToolName,
   vertex: '◇ 頂点',
   move: '✥ 動かす',
-  knife: '✂ 分ける',
+  knife: '✂ 分割',
   reparent: '⇄ 所属',
   merge: '∪ 結ぶ',
-  ring: '◎ 輪郭',
+  ring: '◎ リング編集',
   drill: '⊙ 穴あけ',
 
   /**
@@ -577,7 +577,7 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   'edit.select': '地物を選びます（動かすには［動かす］を使います）',
   'edit.vertex': '頂点と辺を選んで動かします（足す・消すもできます）',
   'edit.move': '地物をまるごと動かします',
-  'edit.knife': '地物を分けます（分断線を引きます）',
+  'edit.knife': '地物を分割します（分断線を引きます）',
   'edit.reparent': '地物の所属（上位領域）を変えます',
   'edit.merge': '複数の地物を 1 つに結びます',
   'edit.ring': '面に穴・飛び地を足したり、消したりします',

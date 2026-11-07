@@ -45,8 +45,8 @@ export const MERGE_OPTIONS_STRINGS = {
 
   /** 上位領域 (parent) section heading. */
   parentHeading: '上位領域',
-  /** Parent = 親なし (最上位領域) radio label (the seeded default). */
-  parentNone: '親なし（最上位領域）',
+  /** Parent = 最上位 (上位領域を持たない) radio label (the seeded default). */
+  parentNone: '最上位（上位領域を持たない）',
   /** Parent = 既存の面情報から選ぶ radio label. */
   parentExisting: '既存の上位領域から選ぶ',
   /** Parent = 新規上位領域を作成する radio label. */

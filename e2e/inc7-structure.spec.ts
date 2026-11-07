@@ -190,7 +190,7 @@ test.describe('増分 7 — 所属変更の 3 択（V6 / V7 / 中身 1・2・4�
       await page.getByTestId('reparent-options-confirm').click();
 
       await page.getByTestId('sidebar-tab-properties').click();
-      await expect(page.getByTestId('parent-value')).toHaveText('上位領域なし');
+      await expect(page.getByTestId('parent-value')).toHaveText('最上位');
     } finally {
       await app.close();
     }

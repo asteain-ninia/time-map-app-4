@@ -152,7 +152,7 @@ test.describe('決定 (2) — 集約地物を終わらせる前に、下位領�
       await jumpToYear(page, 1600);
       await selectRow(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
-      await expect(page.getByTestId('parent-value')).toHaveText('上位領域なし');
+      await expect(page.getByTestId('parent-value')).toHaveText('最上位');
     } finally {
       await app.close();
     }

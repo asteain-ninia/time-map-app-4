@@ -171,7 +171,7 @@ describe('文言の目録（scripts/ui-text-catalog.ts）', () => {
     expect(title.sameTextGroup).not.toBeNull();
     expect(title.sameTextGroup).toBe(same.sameTextGroup);
     expect(c.summary.sameTextGroups).toBe(1);
-    expect(entry(c, 'src/domain/knife/messages.ts#MSG_KNIFE').screens).toEqual([{ name: '分ける道具', inferred: true }]);
+    expect(entry(c, 'src/domain/knife/messages.ts#MSG_KNIFE').screens).toEqual([{ name: '分割の道具', inferred: true }]);
     expect(title.screens).toEqual([{ name: '画面側 foo', inferred: false }]);
   });
 
@@ -179,7 +179,7 @@ describe('文言の目録（scripts/ui-text-catalog.ts）', () => {
     const md = renderCatalogMarkdown(await fixtureCatalog());
     expect(md).toContain('### 画面側 foo');
     expect(md).toContain('#### src/ui/foo/Comp.tsx');
-    expect(md).toContain('### 分ける道具（推定）');
+    expect(md).toContain('### 分割の道具（推定）');
     expect(md).toContain('| `FOO_STRINGS.greet` | 〔名前〕さん、ようこそ | 南ケナ州さん、ようこそ');
     expect(md).toMatch(/## 3\.[^\n]*\n[\s\S]*`src\/ui\/foo\/strings\.ts#FOO_STRINGS\.unused`/);
     expect(md).toMatch(/## 4\.[^\n]*\n[\s\S]*`src\/ui\/bar\/bar-strings\.ts#BAR\.two`/);
