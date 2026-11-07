@@ -464,30 +464,31 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
   // --- Add sub-mode: place a vertex / classify the first click (教訓 5.7) ----------
   const placeAddVertex = useCallback(
     (leaf: LeafFeature, point: WorldCoordinate) => {
+      // FR-78 グリッドスナップ: quantize the placed coordinate through the SAME single
+      // snap-priority source the add tool uses (resolveSnap, 単一の真実源) so the
+      // grid-snap toggle actually moves the vertex to the graticule instead of being a
+      // dead toggle. ring-edit has no shared-vertex proximity resolver, so proximity is
+      // always null here — only the grid rule applies (see deviations). The hook's
+      // `gridSnap` is the state SOURCE (setGridSnap keeps the draft's copy in sync).
+      const coordinate = resolveSnap({
+        raw: point,
+        gridSnap,
+        gridSpacing,
+        proximity: null,
+      }).coordinate;
       // **世界の外には置けない**（増分 3 の手直し 2 回目）。追加の道具と同じ関門を
       // リング編集にも掛ける ―― 北極の上にも南極の下にも場所が無いのは道具によらない。
+      // **寄せたあとの座標で見る**（B143 の手直し。追加の道具と同じ）。格子は緯度も寄せる
+      // （`domain/add/snap.ts` の `snapToGrid`）ので、寄せる前の値で見ると、北緯 94 度を押して
+      // 90 度へ寄る点まで断っていた。
       // 判定は **状態更新の外**で済ませる（React 18 の厳格モードは更新関数を 2 回呼ぶので、
       // 更新関数の中で `setMessage` を呼ばない ―― `useAddTool` と同じ作法）。
-      // グリッドは緯度を動かさないので、寄せる前の値で見て差し支えない。
-      if (!isWorldLatitude(point.lat)) {
+      if (!isWorldLatitude(coordinate.lat)) {
         setMessage(RING_REJECT_MESSAGES['outside-world']);
         return;
       }
       setDraft((d) => {
         const base = d ?? startDraft(leaf.id, gridSnap);
-        // FR-78 グリッドスナップ: quantize the placed coordinate through the SAME single
-        // snap-priority source the add tool uses (resolveSnap, 単一の真実源) so the
-        // grid-snap toggle actually moves the vertex to the graticule instead of being a
-        // dead toggle. ring-edit has no shared-vertex proximity resolver, so proximity is
-        // always null here — only the grid rule applies (see deviations); `base.gridSnap`
-        // is the draft's live truth (setGridSnap keeps it in sync with the hook state).
-        const resolved = resolveSnap({
-          raw: point,
-          gridSnap: base.gridSnap,
-          gridSpacing,
-          proximity: null,
-        });
-        const coordinate = resolved.coordinate;
         if (base.vertices.length === 0) {
           // First click freezes the hole / enclave mode (FR-22): classify against the
           // target face's shape at the current time (FR-57) via the SAME resolve store.
