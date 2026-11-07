@@ -561,35 +561,32 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(changes).toContain('equatorLengthKm');
   });
 
-  // 回帰 (bughunt: App 設定変更が dirty を立てず無警告で失われる). App settings are
-  // persisted ONLY inside the project file's uiSettings (no separate app-settings
-  // store), and the unsaved-changes guard reads projectDirty as its single basis. So
-  // an app-setting change MUST arm projectDirty exactly like a project-setting change,
-  // otherwise changing only an app setting (e.g. renderFps) and quitting passes the
-  // guard with no warning and the change is silently lost (受け入れ基準 2 全経路).
-  it('an app-setting change marks the project dirty (so the unsaved guard fires)', () => {
+  // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の
+  // 設定ファイルへ `app-settings-sync` が書く）。だから変えてもプロジェクトは未保存にならない
+  // （以前は未保存の印が付いた）。書き手が見る `lastSettingsChange` は立てる。
+  it('an app-setting change does NOT mark the project dirty (1-3)', () => {
     const store = makeStore();
     expect(store.getState().projectDirty).toBe(false);
     store.getState().updateAppSetting('snapDistancePx', 80);
     const s = store.getState();
     expect(s.appSettings.snapDistancePx).toBe(80);
-    expect(s.projectDirty).toBe(true);
+    expect(s.projectDirty).toBe(false);
     expect(s.lastSettingsChange).toEqual({
       scope: SETTINGS_SCOPE.App,
       key: 'snapDistancePx',
     });
   });
 
-  it('a renderFps change also marks the project dirty', () => {
+  it('a renderFps change does not mark the project dirty either (1-3)', () => {
     const store = makeStore();
     store.getState().updateAppSetting('renderFps', 30);
-    expect(store.getState().projectDirty).toBe(true);
+    expect(store.getState().projectDirty).toBe(false);
   });
 
-  // FR-74: the undo-stack depth limit round-trips through the app-settings slice as a
-  // document-affecting app setting (it drives withLimit in App.tsx; the value lives in
-  // appSettings and persists in the project file's uiSettings).
-  it('an undoStackSize change round-trips through the app slice and marks the project dirty', () => {
+  // FR-74: the undo-stack depth limit round-trips through the app-settings slice (it
+  // drives withLimit in App.tsx; the value lives in appSettings and persists in the
+  // app-side prefs file, 1-3).
+  it('an undoStackSize change round-trips through the app slice without dirtying the project', () => {
     const store = makeStore();
     expect(store.getState().appSettings.undoStackSize).toBe(
       DEFAULT_APP_SETTINGS.undoStackSize,
@@ -597,7 +594,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     store.getState().updateAppSetting('undoStackSize', 2);
     const s = store.getState();
     expect(s.appSettings.undoStackSize).toBe(2);
-    expect(s.projectDirty).toBe(true);
+    expect(s.projectDirty).toBe(false);
     expect(s.lastSettingsChange).toEqual({
       scope: SETTINGS_SCOPE.App,
       key: 'undoStackSize',
@@ -772,52 +769,18 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(true);
     });
 
-    it('an app-setting-only change after save stays dirty across an unrelated undo/redo (Q4)', () => {
+    // 1-3: アプリ全体設定はプロジェクトの中身ではないので、保存のあとに変えても、取り消しで保存した
+    // 中身へ戻れば未保存の印は消える（以前は消えなかった＝プロジェクトの一部として数えていた）。
+    it('an app-setting change after save does not keep the project dirty across an undo to saved (1-3)', () => {
       const store = dirtyStore();
       store.getState().markProjectSaved();
       store.getState().updateAppSetting('snapDistancePx', 80);
-      expect(store.getState().projectDirty).toBe(true);
-      // Undo/redo back to the exact saved domain must NOT clear the settings dirt.
-      store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
-      expect(store.getState().projectDirty).toBe(true);
-    });
-
-    // bughunt-review: the saved-settings comparison the undo/redo clean-check uses must
-    // be CONSISTENT with updateAppSetting's cosmetic exception (appSettingDirtiesProject).
-    // A pure cosmetic preference (showConflictGuide) deliberately does NOT dirty the
-    // project, so dismissing it after a save and then UNDOING the domain back to the saved
-    // state must still read CLEAN — the domain is fully restored and only a non-dirtying
-    // cosmetic pref differs. Pre-fix, settingsMatchSaved compared ALL app keys (isAppNoOp),
-    // so the differing showConflictGuide falsely re-dirtied the project and fired the
-    // unsaved-changes guard on quit.
-    it('dismissing showConflictGuide (cosmetic) does NOT re-dirty across an undo to saved (bughunt-review)', () => {
-      const store = dirtyStore();
-      // Clean baseline at d0 with showConflictGuide at its saved value (default true).
-      store.getState().markProjectSaved();
-      expect(store.getState().projectDirty).toBe(false);
-
-      // Dismiss the cosmetic guide — this does NOT dirty the project (appSettingDirtiesProject).
       store.getState().updateAppSetting('showConflictGuide', false);
       expect(store.getState().projectDirty).toBe(false);
-
-      // An edit dirties; an undo restores the saved domain. Only the non-dirtying cosmetic
-      // showConflictGuide still differs from the saved baseline, so the project reads CLEAN.
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       expect(store.getState().projectDirty).toBe(true);
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
       expect(store.getState().projectDirty).toBe(false);
-    });
-
-    it('a document-affecting app setting (snapDistancePx) DOES keep dirty after undo to saved (bughunt-review)', () => {
-      const store = dirtyStore();
-      store.getState().markProjectSaved();
-      // A document-affecting app setting change dirties and must SURVIVE an undo to the
-      // saved domain (it is part of the persisted document, unlike the cosmetic guide).
-      store.getState().updateAppSetting('snapDistancePx', 80);
-      expect(store.getState().projectDirty).toBe(true);
-      store.getState().applyCommandResult({ tag: 'd1' }, edit);
-      store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
-      expect(store.getState().projectDirty).toBe(true);
     });
 
     // bughunt2 (Q5): undo/redo back to the EXACT saved domain+settings reads clean,
@@ -1197,7 +1160,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
             timelineMaxYear: 100,
             zoomMax: 99,
           },
-          appSettings: { ...DEFAULT_APP_SETTINGS, renderFps: 12 },
         },
       ),
     ).toThrow(/inverted timeline range/);
@@ -1236,7 +1198,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
           timelineMaxYear: 100,
           zoomMax: 12,
         },
-        appSettings: { ...DEFAULT_APP_SETTINGS, renderFps: 24 },
       },
     );
 
@@ -1249,7 +1210,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(s.mode).toBe(EDIT_MODE.View);
     // Settings hydrated to the loaded project (持ち越し防止).
     expect(s.projectSettings.zoomMax).toBe(12);
-    expect(s.appSettings.renderFps).toBe(24);
+    // アプリ全体設定は読み込みで変えない（1-3。プロジェクトに属さない）。
+    expect(s.appSettings).toEqual(DEFAULT_APP_SETTINGS);
     // Derived range reflects the NEW project; the time starts at its beginning (B62).
     expect(s.timelineMin).toEqual(timePointYear(0));
     expect(s.timelineMax).toEqual(timePointYear(100));
@@ -2626,6 +2588,11 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().updateAppSetting('renderFps', 30),
+  },
+  hydrateAppSettings: {
+    group: 'invariant',
+    why: '同上（アプリ側の設定ファイルから読んだアプリ全体設定を入れる）。',
+    run: (s) => s.getState().hydrateAppSettings({ ...DEFAULT_APP_SETTINGS, renderFps: 30 }),
   },
   reflectLoadedProject: {
     group: 'scenario',

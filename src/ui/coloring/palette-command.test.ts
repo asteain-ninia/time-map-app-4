@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { isCompositeCommand } from '../../domain/command/command';
 import type { DomainProject, UiSettings } from '../../domain/persistence/index';
 import { createGeoParams } from '../../domain/geo/geo-params';
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../state/settings';
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import { createPaletteChangeCommand } from './palette-command';
 
@@ -29,7 +29,6 @@ const BASEMAP = {
 function uiSettingsWith(theme: string, palette: string[]): UiSettings {
   return {
     project: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: theme, customPalette: palette },
-    app: { ...DEFAULT_APP_SETTINGS },
   };
 }
 
@@ -58,7 +57,6 @@ describe('createPaletteChangeCommand — writes the 2 palette fields as a swap (
     expect(next.histories).toBe(root.histories);
     expect(next.settings).toBe(root.settings);
     expect(next.baseMap).toBe(root.baseMap);
-    expect(next.uiSettings?.app).toEqual(root.uiSettings?.app);
     // …and every NON-palette uiSettings.project field is carried unchanged.
     expect(next.uiSettings?.project.gridSpacingDeg).toBe(
       root.uiSettings?.project.gridSpacingDeg,

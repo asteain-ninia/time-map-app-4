@@ -38,7 +38,7 @@ import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { clearLiveLookupCache, featureByIdAt } from '../live-lookup';
 import { createSessionStore, type SessionStore } from '../state/store';
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS, type PaletteSelection } from '../state/settings';
+import { DEFAULT_PROJECT_SETTINGS, type PaletteSelection } from '../state/settings';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createDeleteFeatureCommandForRoot } from '../consistency-binding';
@@ -63,14 +63,12 @@ const BASEMAP = {
 function uiSettingsDefault(): UiSettings {
   return {
     project: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'default', customPalette: [] },
-    app: { ...DEFAULT_APP_SETTINGS },
   };
 }
 
 function uiSettingsOcean(): UiSettings {
   return {
     project: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'ocean', customPalette: ['#112244', '#334466'] },
-    app: { ...DEFAULT_APP_SETTINGS },
   };
 }
 
@@ -147,10 +145,7 @@ function makeFunnel(initialDomain: DomainProject) {
   let history: History<DomainProject> = createHistory(store.getState().domain);
 
   const materialize = (): UiSettings =>
-    toPersistedUiSettings({
-      projectSettings: store.getState().projectSettings,
-      appSettings: store.getState().appSettings,
-    });
+    toPersistedUiSettings(store.getState().projectSettings);
 
   // The generic App recordCommand funnel: wrap with the auto-recolor, execute into the
   // history, reflect through applyCommandResult (mirror included). Any command path
@@ -253,10 +248,7 @@ describe('save round-trip — palette + recoloured fills persist (STUDY item 4)'
     const s = store.getState();
     const domainToSave: DomainProject = {
       ...s.domain,
-      uiSettings: toPersistedUiSettings({
-        projectSettings: s.projectSettings,
-        appSettings: s.appSettings,
-      }),
+      uiSettings: toPersistedUiSettings(s.projectSettings),
     };
     const restored = manifestToProject(serialize(domainToSave));
 
@@ -318,10 +310,7 @@ describe('F2 — pre-ui project: palette undo restores the OLD palette to store 
     const restored = manifestToProject(
       serialize({
         ...s.domain,
-        uiSettings: toPersistedUiSettings({
-          projectSettings: s.projectSettings,
-          appSettings: s.appSettings,
-        }),
+        uiSettings: toPersistedUiSettings(s.projectSettings),
       }),
     );
     expect(restored.uiSettings?.project.defaultPaletteTheme).toBe('default');

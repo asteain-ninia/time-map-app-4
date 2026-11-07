@@ -47,7 +47,7 @@ import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createGeoParams } from '../domain/geo/geo-params';
 import type { AddSnapshot } from '../domain/add/index';
 import type { UiSettings } from '../domain/persistence/index';
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from './state/settings';
+import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
@@ -1713,7 +1713,6 @@ const UI_OCEAN: UiSettings = {
     defaultPaletteTheme: 'ocean',
     customPalette: ['#112244', '#334466'],
   },
-  app: { ...DEFAULT_APP_SETTINGS },
 };
 function withUi(project: DomainRoot): DomainRoot {
   return { ...project, uiSettings: UI_OCEAN };

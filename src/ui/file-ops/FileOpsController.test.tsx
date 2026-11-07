@@ -48,7 +48,7 @@ import {
 } from '../../shell/ipc/contract';
 
 import { createSessionStore, type SessionStore } from '../state/store';
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../state/settings';
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 
 import {
@@ -728,8 +728,11 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     await waitFor(() => expect(savedManifest).not.toBeNull());
     cleanup();
 
+    // 1-3: アプリ全体設定（renderFps）はプロジェクトのファイルに入らない。
+    expect(JSON.stringify(savedManifest)).not.toContain('renderFps');
+
     // Second store (a fresh app): load the saved manifest. The store must hydrate
-    // to the SAVED values, not the defaults (default zoomMax 50, renderFps 60).
+    // to the SAVED project values, not the defaults (default zoomMax 50).
     const storeB = makeStore();
     const registryB = new CommandRegistry();
     expect(storeB.getState().projectSettings.zoomMax).toBe(50); // default before load
@@ -746,7 +749,8 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
 
     await act(async () => registryB.dispatch(COMMAND_ID.FileOpen));
     await waitFor(() => expect(storeB.getState().projectSettings.zoomMax).toBe(25));
-    expect(storeB.getState().appSettings.renderFps).toBe(30);
+    // アプリ全体設定はファイルから来ない（この店の値＝既定のまま）。
+    expect(storeB.getState().appSettings.renderFps).toBe(60);
     // A fresh load is a CLEAN baseline (reflectLoadedProject clears dirty as it swaps).
     expect(storeB.getState().projectDirty).toBe(false);
   });
@@ -770,7 +774,6 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
       ...loaded,
       uiSettings: {
         project: { ...loaded.uiSettings!.project, zoomMax: 12 },
-        app: { ...loaded.uiSettings!.app },
       },
     };
     const api = makeApi({
@@ -834,7 +837,8 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     expect(s.projectSettings.gridSpacingDeg).toBe(DEFAULT_PROJECT_SETTINGS.gridSpacingDeg);
     expect(s.projectSettings.timelineMinYear).toBe(DEFAULT_PROJECT_SETTINGS.timelineMinYear);
     expect(s.projectSettings.timelineMaxYear).toBe(DEFAULT_PROJECT_SETTINGS.timelineMaxYear);
-    expect(s.appSettings.renderFps).toBe(DEFAULT_APP_SETTINGS.renderFps);
+    // 1-3: アプリ全体設定は読み込みで変えない（前の値 15 のまま。どのプロジェクトでも共通）。
+    expect(s.appSettings.renderFps).toBe(15);
     // The derived timeline range mirror also reverts to the default range.
     expect(s.timelineMin).toEqual(timePointYear(DEFAULT_PROJECT_SETTINGS.timelineMinYear));
     expect(s.timelineMax).toEqual(timePointYear(DEFAULT_PROJECT_SETTINGS.timelineMaxYear));

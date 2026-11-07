@@ -76,7 +76,7 @@ describe('applyUndoRedoResult — symmetric palette mirror + correct dirty (教�
     // Establish a saved baseline: domain d0 + the CURRENT (P0) settings are the saved ref.
     store.getState().reflectLoadedProject(
       { tag: 'd0', palette: P0 },
-      { projectSettings: store.getState().projectSettings, appSettings: store.getState().appSettings },
+      { projectSettings: store.getState().projectSettings },
     );
     expect(store.getState().projectDirty).toBe(false);
     const savedDomain = store.getState().domain;

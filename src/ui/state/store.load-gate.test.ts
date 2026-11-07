@@ -74,12 +74,14 @@ describe('読み込みの間の書き込み', () => {
     expect(store.getState().ledger).toBe(before);
   });
 
-  it('アプリの設定は、書類を未保存にする鍵だけ断る', () => {
+  // 1-3: アプリ全体設定はプロジェクトの中身ではないので、読み込みの間も断らない（以前は書類を
+  // 未保存にする鍵だけ断っていた）。
+  it('アプリの設定は読み込みの間も断らない（書類を変えない）', () => {
     const store = storeOf();
     store.getState().setDocumentLoadActive(true);
     const before = store.getState().appSettings;
     store.getState().updateAppSetting('renderFps', 30);
-    expect(store.getState().appSettings).toBe(before);
+    expect(store.getState().appSettings.renderFps).toBe(30);
     store.getState().updateAppSetting('showConflictGuide', !before.showConflictGuide);
     expect(store.getState().appSettings.showConflictGuide).toBe(!before.showConflictGuide);
     expect(store.getState().projectDirty).toBe(false);

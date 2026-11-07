@@ -37,7 +37,7 @@ import type {
   ProjectSettingKey,
   ProjectSettings,
 } from '../state/settings';
-import { appSettingDirtiesProject, isPaletteSettingKey } from '../state/settings';
+import { isPaletteSettingKey } from '../state/settings';
 import { APP_STRINGS } from '../shell/strings';
 
 import { changedAppKeys, changedProjectKeys } from './diff';
@@ -76,7 +76,10 @@ export interface SettingsStorePort {
    * 黙って断るので、見ないまま進むと、書けていないのに板が閉じて入力が消える。省略時は断らない。
    */
   refuseEditDuringLoad?(): boolean;
-  /** U16: write ONE app setting (app-level persistence, notifies, 教訓 5.35). */
+  /**
+   * U16: write ONE app setting (notifies, 教訓 5.35)。プロジェクトは未保存にならない。アプリ側の
+   * 設定ファイルへは `app-settings-sync` が書く（1-3）。
+   */
   updateAppSetting<K extends AppSettingKey>(key: K, value: AppSettings[K]): void;
   /**
    * FR-109 follow-up (ユーザー裁定): commit the default-palette change
@@ -186,13 +189,12 @@ export function useSettingsDialog(
     [],
   );
 
-  /** 書類を変える鍵が変わっていて、読み込みの間なら真。書類を変えない鍵だけなら断らない（店と同じ）。 */
-  const refusedDuringLoad = (
-    changedProject: readonly ProjectSettingKey[],
-    changedApp: readonly AppSettingKey[],
-  ): boolean =>
-    (changedProject.length > 0 || changedApp.some(appSettingDirtiesProject)) &&
-    store.refuseEditDuringLoad?.() === true;
+  /**
+   * プロジェクト設定が変わっていて、読み込みの間なら真。アプリ全体設定だけなら断らない（店と同じ。
+   * アプリ全体設定はプロジェクトの中身ではない＝1-3）。
+   */
+  const refusedDuringLoad = (changedProject: readonly ProjectSettingKey[]): boolean =>
+    changedProject.length > 0 && store.refuseEditDuringLoad?.() === true;
 
   const confirm = useCallback((): ConfirmResult => {
     // K-6「読むだけ」の関門（教訓 5.13）。ここが**実際に書き込む唯一の場所**なので、
@@ -214,15 +216,6 @@ export function useSettingsDialog(
         };
       }
       const changedAppOnly = changedAppKeys(store.appSettings, appOnlyV.value);
-      if (refusedDuringLoad([], changedAppOnly)) {
-        setErrors(LOAD_REFUSAL_ERRORS);
-        return {
-          status: CONFIRM_STATUS.Rejected,
-          changedProject: [],
-          changedApp: [],
-          errors: LOAD_REFUSAL_ERRORS,
-        };
-      }
       for (const key of changedAppOnly) {
         writeApp(store, appOnlyV.value, key);
       }
@@ -253,7 +246,7 @@ export function useSettingsDialog(
     // the SAME committed source the draft initialised from (教訓 5.24).
     const changedProject = changedProjectKeys(store.projectSettings, projectV.value);
     const changedApp = changedAppKeys(store.appSettings, appV.value);
-    if (refusedDuringLoad(changedProject, changedApp)) {
+    if (refusedDuringLoad(changedProject)) {
       setErrors(LOAD_REFUSAL_ERRORS);
       return {
         status: CONFIRM_STATUS.Rejected,

@@ -45,7 +45,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type VertexStore } from '../../domain/vertex';
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../state/settings';
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import { clearLiveLookupCache, featureByIdAt } from '../live-lookup';
 import {
@@ -73,7 +73,6 @@ const BASEMAP = {
 function uiSettingsWith(theme: string, palette: string[]): UiSettings {
   return {
     project: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: theme, customPalette: palette },
-    app: { ...DEFAULT_APP_SETTINGS },
   };
 }
 

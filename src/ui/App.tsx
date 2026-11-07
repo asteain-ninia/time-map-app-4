@@ -255,6 +255,7 @@ import {
   type MapCameraInput,
 } from './map/index';
 import { FirstRunGuide } from './shell/FirstRunGuide';
+import { startAppSettingsSync, type AppSettingsPrefsPort } from './settings/app-settings-sync';
 import { DepthOptions } from './map/DepthOptions';
 import { MapViewControls } from './map/MapViewControls';
 import { VertexCandidateList } from './map/VertexCandidateList';
@@ -819,6 +820,16 @@ export function App(): JSX.Element {
   const statusMessageStoreRef = useRef<StatusMessageStore | null>(null);
   statusMessageStoreRef.current ??= new StatusMessageStore();
   const statusMessageStore = statusMessageStoreRef.current;
+  // アプリ全体設定（吸着の距離・取り消しの上限など）は、プロジェクトではなくアプリ側の設定ファイルに
+  // 置く（バグ狩り 2026-11-08-3 の 1-3）。起動したら読み、利用者が変えたら書く。書けなかったら
+  // 状態行で言う。口が無い（jsdom の単体テスト）なら何もしない（既定のまま）。
+  useEffect(() => {
+    const api = (globalThis as { timeMapApi?: AppSettingsPrefsPort }).timeMapApi;
+    if (api === undefined) return undefined;
+    return startAppSettingsSync(store, api, (message) => {
+      statusMessageStoreRef.current?.failure(message);
+    });
+  }, [store]);
   // 引いている最中にファイルを開いた・新規にした（描画のあとで言う）。
   const dragCancelledByLoadRef = useRef(false);
   const loadStartNonceRef = useRef(0);
@@ -1715,10 +1726,7 @@ export function App(): JSX.Element {
   const commitPaletteChange = useCallback(
     (palette: PaletteSelection): void => {
       const command = createPaletteChangeCommand(store.getState().domain, palette, () =>
-        toPersistedUiSettings({
-          projectSettings: store.getState().projectSettings,
-          appSettings: store.getState().appSettings,
-        }),
+        toPersistedUiSettings(store.getState().projectSettings),
       );
       if (command === null) return; // unchanged palette — no undo entry (教訓 5.24)
       recordCommand(command, undefined, store.getState().currentTime);

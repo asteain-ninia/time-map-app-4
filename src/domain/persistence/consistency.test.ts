@@ -686,13 +686,6 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       zoomMin: 0.25,
       zoomMax: 8,
     },
-    app: {
-      snapDistancePx: 50,
-      renderFps: 60,
-      vertexMarkerCap: 500,
-      showConflictGuide: false,
-      undoStackSize: 100,
-    },
   };
 
   /** Attach the UI block to a project. */
@@ -707,7 +700,6 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
     // And specifically the fields the bug stripped (named for diagnosability).
     expect(applied.project.uiSettings!.project.projectName).toBe('帝国年代記');
     expect(applied.project.uiSettings!.project.customPalette).toEqual(['#112233', '#445566']);
-    expect(applied.project.uiSettings!.app.showConflictGuide).toBe(false);
   }
 
   it('survives a drop-feature repair (missing-vertex)', () => {

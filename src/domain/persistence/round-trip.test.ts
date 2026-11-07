@@ -326,13 +326,6 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
         zoomMax: 50,
         ...over,
       },
-      app: {
-        snapDistancePx: 50,
-        renderFps: 60,
-        vertexMarkerCap: 500,
-        showConflictGuide: true,
-        undoStackSize: 100,
-      },
     };
   }
 

@@ -103,7 +103,6 @@ import {
   type ProjectSettings,
   type SettingsScope,
   SETTINGS_SCOPE,
-  appSettingDirtiesProject,
   classifySettingKey,
   clampRenderFps,
   DEFAULT_APP_SETTINGS,
@@ -111,7 +110,7 @@ import {
   DEFAULT_TIMELINE_MAX,
   DEFAULT_TIMELINE_MIN,
 } from './settings';
-import { isDocumentAffectingAppNoOp, isProjectNoOp } from '../settings/diff';
+import { isProjectNoOp } from '../settings/diff';
 import {
   type ActiveFeature,
   type Camera,
@@ -341,6 +340,12 @@ export interface SessionStoreState<S> {
   // -- settings (FR-109 / FR-110) --------------------------------------------
   readonly projectSettings: ProjectSettings;
   readonly appSettings: AppSettings;
+  /**
+   * アプリ全体設定をアプリ側の設定ファイルから読み終えたか（バグ狩り 2026-11-08-3 の 1-3）。
+   * 読み終わるまでは既定の値で動いている。初回起動のガイドは読み終わるまで出さない
+   * （「今後表示しない」を押した人に一瞬出さない）。立てるのは {@link SessionStoreActions.hydrateAppSettings} だけ。
+   */
+  readonly appSettingsHydrated: boolean;
   /**
    * True when a PROJECT setting has changed since the last save (教訓 5.36: a
    * project-setting change marks the project document dirty). App-setting
@@ -646,7 +651,18 @@ export interface SessionStoreActions<S> {
    * deriveTimelineState asserts it.
    */
   setProjectTimelineRangeYears(minYear: number, maxYear: number): void;
+  /**
+   * 利用者がアプリ全体設定を 1 つ変える（設定の板・ガイドの「今後表示しない」）。**プロジェクトは
+   * 未保存にならない**（1-3。置き場はアプリ側の設定ファイルで、書くのは `app-settings-sync`）。
+   * `lastSettingsChange` を立てるので、書き手はこれを見て書く。
+   */
   updateAppSetting<K extends AppSettingKey>(key: K, value: AppSettings[K]): void;
+  /**
+   * アプリ側の設定ファイルから読んだ（または書けなかったのでディスクの値へ戻す）アプリ全体設定を
+   * 丸ごと入れる（1-3）。利用者の変更ではないので `lastSettingsChange` を立てず、書き戻しも
+   * 起きない。プロジェクトは未保存にならない。{@link SessionState.appSettingsHydrated} を立てる。
+   */
+  hydrateAppSettings(settings: AppSettings): void;
   /**
    * ATOMIC LOAD / NEW reflect (bughunt2 finding): swap the domain AND replace the UI
    * settings in ONE transition that fully rolls back on failure. The timeline is derived
@@ -660,7 +676,6 @@ export interface SessionStoreActions<S> {
     nextDomain: S,
     settings: {
       readonly projectSettings?: ProjectSettings;
-      readonly appSettings?: AppSettings;
       /**
        * 保存ファイルに入っていた作業のまとまり（増分 4 の手直し D / 決定 (1)）。
        * 一覧のセッション状態は丸ごと捨てるが、**束だけはファイルの中身**なので、
@@ -1115,7 +1130,7 @@ export function createSessionStore<S>(
 
   // The SETTINGS half of the saved / clean baseline (bughunt2: undo-dirty ignored
   // settings). The persisted project file carries BOTH the domain and the ui
-  // settings slice (projectSettings + the document-affecting appSettings), so the
+  // settings slice (projectSettings。アプリ全体設定は 1-3 からファイルに入らない), so the
   // clean/dirty truth must compare BOTH halves — not the domain alone. Without
   // these, a project that is domain-clean but settings-dirty (a setting changed
   // after the last save) was reported CLEAN after any unrelated undo / redo
@@ -1124,7 +1139,6 @@ export function createSessionStore<S>(
   // `savedDomain` on EVERY clean-baseline path; stay null until the first save /
   // load / new, mirroring `savedDomain` (a never-saved project is always dirty).
   let savedProjectSettings: ProjectSettings | null = null;
-  let savedAppSettings: AppSettings | null = null;
 
   // The BASE-MAP BYTES half of the saved / clean baseline (F2 確認レビュー 点4:
   // byte-only 背景地図差し替えの dirty 取りこぼし). The base-map IMAGE BYTES live
@@ -1197,7 +1211,6 @@ export function createSessionStore<S>(
     const captureSavedBaseline = (domain: S): void => {
       savedDomain = domain;
       savedProjectSettings = get().projectSettings;
-      savedAppSettings = get().appSettings;
       // A save persists the current base-map bytes and a LOAD / NEW installs a fresh
       // bytes baseline, so at every clean baseline the bytes match the saved file —
       // clear the byte-replace dirty flag (F2 点4). Every savedDomain-writing site does
@@ -1206,18 +1219,11 @@ export function createSessionStore<S>(
       baseMapBytesDirtySinceSave = false;
     };
 
-    // True when the LIVE settings still match the saved baseline (both halves).
+    // True when the LIVE project settings still match the saved baseline.
     // Reuses the settings diff helpers (structural, handle the customPalette array)
     // so the no-op predicate the dialog uses and the dirty baseline agree (教訓 5.19
     // 単一のキー一覧). A null baseline (never saved) is never settings-clean.
-    //
-    // bughunt-review: the APP half compares ONLY document-affecting keys
-    // (isDocumentAffectingAppNoOp), consistent with `updateAppSetting`'s cosmetic
-    // exception — a pure cosmetic preference (showConflictGuide) deliberately does
-    // NOT dirty the project, so toggling it after a save and then undoing the domain
-    // back to saved must still read CLEAN. Comparing all keys (isAppNoOp) falsely
-    // reported settings-dirty and fired the unsaved-changes guard on quit. The
-    // PROJECT half has no analogous cosmetic exception, so it compares all keys.
+    // アプリ全体設定は比べない（1-3。プロジェクトのファイルに入らない）。
     // `projectOverride` lets a caller compare the POST-write projectSettings that a
     // SAME-set() change (the FR-109 palette mirror below) is about to commit, rather
     // than the pre-set live value — otherwise an undo back to the saved palette would
@@ -1225,9 +1231,7 @@ export function createSessionStore<S>(
     // ordering). Absent ⇒ the live value, the original behaviour.
     const settingsMatchSaved = (projectOverride?: ProjectSettings): boolean =>
       savedProjectSettings !== null &&
-      savedAppSettings !== null &&
-      isProjectNoOp(savedProjectSettings, projectOverride ?? get().projectSettings) &&
-      isDocumentAffectingAppNoOp(savedAppSettings, get().appSettings);
+      isProjectNoOp(savedProjectSettings, projectOverride ?? get().projectSettings);
 
     // FR-109 follow-up — NARROWLY reflect a domain-committed palette change
     // (root.uiSettings.project's two palette fields) into the live projectSettings, so
@@ -1367,6 +1371,7 @@ export function createSessionStore<S>(
     projectLoadNonce: 0,
     projectSettings: init.projectSettings ?? DEFAULT_PROJECT_SETTINGS,
     appSettings: init.appSettings ?? DEFAULT_APP_SETTINGS,
+    appSettingsHydrated: false,
     projectDirty: false,
     lastSettingsChange: null,
     basemapReplaceNonce: 0,
@@ -2349,34 +2354,21 @@ export function createSessionStore<S>(
         key === 'renderFps'
           ? { ...next, renderFps: clampRenderFps(next.renderFps) }
           : next;
-      // bughunt root: app settings are persisted ONLY inside the project file's
-      // uiSettings (there is no separate app-settings store), and the unsaved-changes
-      // guard reads `projectDirty` as its single basis. Without marking the project
-      // dirty here, changing ONLY a document-affecting app setting (e.g. renderFps)
-      // and quitting passed the guard with no warning and the change was silently
-      // lost. The save path already folds appSettings into the manifest and the
-      // lost-edit guard already treats appSettings as a persisted slice
-      // (FileOpsController markClean), so such a change MUST arm the same dirty flag a
-      // project-setting change does (受け入れ基準 2 全経路: 設定だけの変更も取りこぼ
-      // さない, 教訓 5.36 単一基準).
-      //
-      // EXCEPTION (bughunt2 finding): a PURE cosmetic / first-time-hint preference
-      // (showConflictGuide, FR-118) must NOT, on its own, dirty the document. It is
-      // a one-shot "do not show this hint again" flag whose default is "show", so
-      // losing the suppression on quit merely re-shows a harmless guide — never
-      // document loss. Dismissing the hint INSIDE the conflict modal and then
-      // CANCELLING the edit would otherwise leave the project dirty purely because a
-      // UI hint was hidden, producing a surprising false unsaved-changes warning on
-      // quit. The cosmetic classification is single-sourced in `settings.ts`
-      // (appSettingDirtiesProject, 教訓 5.19), so the dirty basis stays singular and
-      // the decision lives once. The setting still round-trips into the file on the
-      // next genuine save (the persistence bridge is unchanged).
-      const dirties = appSettingDirtiesProject(key);
-      if (dirties && get().refuseEditDuringLoad()) return;
+      // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の
+      // 設定ファイルにあり、`app-settings-sync` が `lastSettingsChange` を見て書く）。だから
+      // **プロジェクトを未保存にしない**し、読み込みの間も断らない（プロジェクトの中身を変えない）。
+      // 以前はファイルの `ui.app` に入っていたので、変えただけで未保存の印が付き、新規・別の
+      // ファイル・起動し直しで黙って変わった。
       set({
         appSettings: clamped,
-        ...(dirties ? { projectDirty: true } : {}),
         lastSettingsChange: { scope, key },
+      });
+    },
+
+    hydrateAppSettings(settings) {
+      set({
+        appSettings: { ...settings, renderFps: clampRenderFps(settings.renderFps) },
+        appSettingsHydrated: true,
       });
     },
 
@@ -2396,13 +2388,11 @@ export function createSessionStore<S>(
       // this same set() replaces.
       const effectiveProject =
         settings.projectSettings ?? get().projectSettings;
-      const effectiveApp = settings.appSettings ?? get().appSettings;
       // 増分 8D の手直し: 中身がどのファイルにも無い（世代から開いて修復した）なら、clean の
       // 基準点を作らない（savedDomain = null は「一度も保存していない」＝決して clean にならない）。
       const notOnDisk = settings.notOnDisk === true;
       savedDomain = notOnDisk ? null : nextDomain;
       savedProjectSettings = effectiveProject;
-      savedAppSettings = effectiveApp;
       // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
       // byte-replace dirty flag (F2 点4; same as captureSavedBaseline, which this atomic
       // reflect does not use because it sets savedDomain directly).
@@ -2452,9 +2442,7 @@ export function createSessionStore<S>(
         ...(settings.projectSettings !== undefined
           ? { projectSettings: settings.projectSettings }
           : {}),
-        ...(settings.appSettings !== undefined
-          ? { appSettings: settings.appSettings }
-          : {}),
+        // アプリ全体設定は読み込み・新規で変えない（1-3。プロジェクトに属さない）。
         // -- clean baseline + derived range/time (both halves cleared dirty) --
         projectDirty: notOnDisk,
         // 反映で読み込みは終わり。反映のあとに走る処理を断らない（B120）。

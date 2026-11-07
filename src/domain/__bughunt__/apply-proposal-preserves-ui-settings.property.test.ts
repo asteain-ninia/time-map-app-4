@@ -69,13 +69,6 @@ const UI_SETTINGS: UiSettings = {
     zoomMin: 0.5,
     zoomMax: 8,
   },
-  app: {
-    snapDistancePx: 37,
-    renderFps: 24,
-    vertexMarkerCap: 1234,
-    showConflictGuide: false,
-    undoStackSize: 42,
-  },
 };
 
 function projectWithUi(histories: readonly DomainProject['histories'][number][] = []): DomainProject {

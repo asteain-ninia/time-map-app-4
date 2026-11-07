@@ -179,7 +179,9 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
   // persisted ONLY inside the project file (uiSettings; no separate app-settings
   // store), and the unsaved guard reads projectDirty as its single basis. An app
   // edit MUST dirty-mark the project so the change is not silently lost on quit.
-  it('app edit dirty-marks the project (so the unsaved guard fires)', () => {
+  // 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の設定ファイル）ので、
+  // 変えてもプロジェクトは未保存にならない。
+  it('app edit does NOT dirty-mark the project (1-3)', () => {
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
 
@@ -189,7 +191,7 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
 
     const s = store.getState();
     expect(s.appSettings.snapDistancePx).toBe(80);
-    expect(s.projectDirty).toBe(true); // app setting is persisted in the project ⇒ dirty.
+    expect(s.projectDirty).toBe(false); // アプリ側の設定ファイルへ書く（プロジェクトは未保存にしない）。
     expect(s.lastSettingsChange?.scope).toBe('app');
   });
 });
