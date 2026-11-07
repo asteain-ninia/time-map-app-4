@@ -13,6 +13,7 @@ import { createShape, createTerritoryRing, isAlternationValid } from '../ring';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { isMultiPolygonValid, union, isOk } from '../geometry/index';
+import { quantizeCoordinate } from '../geometry/quantize';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallerSide } from '../knife/split-geometry';
 import { INHERITANCE_SIDE, assembleSplitProposal, createInheritanceChoice, inheritorFeature } from '../knife/proposal';
@@ -956,15 +957,25 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
           if (old === undefined) continue;
           expect(postStore.byId.get(id)).toBe(old);
         }
-        // 元の頂点どうしが同じ座標に重なっていない限り、remap は空。
-        const oldKeys = new Set<string>();
-        let duplicateOld = false;
+        // 使い回すのは「量子化の目盛りの上にあり、同じ座標の別の元の頂点が無い」頂点だけ（目盛りの外の
+        // 体は作り直す。探索 explore-r1 の赤）。remap の鍵は、残った元の頂点のうち使い回さなかったもの。
+        const keyCount = new Map<string, number>();
         for (const id of leafVertexIds31004(feature)) {
           const k = coordKey31004(store.byId.get(id)!.coordinate);
-          if (oldKeys.has(k)) duplicateOld = true;
-          oldKeys.add(k);
+          keyCount.set(k, (keyCount.get(k) ?? 0) + 1);
         }
-        if (!duplicateOld) expect(proposal.vertexRemap.size).toBe(0);
+        const onGrid = (v: Vertex): boolean => {
+          const q = quantizeCoordinate(v.coordinate);
+          return q.lon === v.coordinate.lon && q.lat === v.coordinate.lat;
+        };
+        for (const [oldId] of proposal.vertexRemap) {
+          const old = store.byId.get(oldId)!;
+          expect(!onGrid(old) || (keyCount.get(coordKey31004(old.coordinate)) ?? 0) > 1).toBe(true);
+        }
+        for (const id of cited) {
+          const old = store.byId.get(id);
+          if (old !== undefined) expect(onGrid(old)).toBe(true);
+        }
       }),
       { seed: SEED_31004, numRuns: RUNS_31004 },
     );
@@ -1037,18 +1048,22 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
           expect(result?.kind).toBe('leaf');
           if (result?.kind !== 'leaf') return;
           const cited = new Set<VertexId31004>(result.shape.rings.flatMap((r) => r.vertexIds));
-          let reused = 0;
+          const onGrid = (v: Vertex): boolean => {
+            const q = quantizeCoordinate(v.coordinate);
+            return q.lon === v.coordinate.lon && q.lat === v.coordinate.lat;
+          };
           for (const id of cited) {
             const old = store.byId.get(id);
             if (old === undefined) continue;
+            // 使い回した頂点は元の体そのもので、量子化の目盛りの上にある（目盛りの外の体は作り直す）。
             expect(mp.nextVertices.byId.get(id)).toBe(old);
-            reused += 1;
+            expect(onGrid(old)).toBe(true);
           }
-          expect(reused).toBeGreaterThanOrEqual(4);
-          // 2 箱が同じ座標を別の id で持つ所（重なりの辺の端など）だけが remap に入り得る。
+          // remap に入るのは、目盛りの外の元の頂点（新しい id へ）か、同じ座標を別の id で持っていた頂点。
           for (const [oldId, newId] of mp.vertexRemap) {
             expect(oldId).not.toBe(newId);
-            expect(store.byId.has(newId)).toBe(true);
+            const old = store.byId.get(oldId)!;
+            expect(!onGrid(old) || store.byId.has(newId)).toBe(true);
           }
         },
       ),
