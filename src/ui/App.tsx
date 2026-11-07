@@ -264,6 +264,7 @@ import { buildForest } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import { planAffiliationTargets } from '../domain/affiliation/index';
 import { hasOwnSeries } from '../domain/affiliation/materialize';
+import { parentAbsenceNotice } from './shell/parent-absence-notice';
 import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
 import { maxDerivedDepth } from '../domain/hierarchy/depth';
@@ -2486,6 +2487,25 @@ export function App(): JSX.Element {
       return featureIds.filter((id) => !hasOwnSeries(histories, id)).length;
     },
     [store],
+  );
+
+  /**
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146。所属変更・結ぶの板が使う）。年の計算は
+   * 確定と同じ `upcomingParentAbsence`。`targetIds` が空なら無期限の新しい地物（結ぶ）。
+   */
+  const parentAbsenceNoticeOf = useCallback(
+    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
+      const s = store.getState();
+      return parentAbsenceNotice(
+        s.domain.histories,
+        parentId,
+        featureNameOf(parentId) ?? '',
+        s.currentTime,
+        targetIds,
+        calendar,
+      );
+    },
+    [store, featureNameOf, calendar],
   );
 
   /**
@@ -4727,6 +4747,7 @@ export function App(): JSX.Element {
               onDrawingChange={setMergeDrawing}
               onModalChange={toolModalChange('merge')}
               markedFeatureIds={markedFeatureIdList}
+              parentAbsenceNotice={parentAbsenceNoticeOf}
             />
             {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
                 SAME store. Selecting 編集モード→所属変更 starts a session; the first map
@@ -4753,6 +4774,7 @@ export function App(): JSX.Element {
               markedFeatureIds={markedFeatureIdList}
               openOptionsRequest={reparentOpenRequest}
               countWithoutOwnSeries={countWithoutOwnSeries}
+              parentAbsenceNotice={parentAbsenceNoticeOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
                 bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the

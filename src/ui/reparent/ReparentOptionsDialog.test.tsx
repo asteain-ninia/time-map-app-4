@@ -266,3 +266,23 @@ describe('ReparentOptionsDialog — 進行表示と断り（中身 9 / 拒否理
     );
   });
 });
+
+describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B146）', () => {
+  it('選んだ上位領域について予告が返れば、予告文に出る。返らなければ出ない', () => {
+    const notice = vi.fn((parentId: FeatureId) =>
+      parentId === asFeatureId('agg') ? '上位領域「agg-agg」は1600年に終わるので、その年から最上位になります' : null,
+    );
+    const { unmount } = mount({ initialParentId: asFeatureId('agg'), parentAbsenceNotice: notice });
+    expect(notice).toHaveBeenCalledWith(asFeatureId('agg'), [asFeatureId('lone')]);
+    expect(screen.getByTestId('reparent-preview').textContent).toContain('その年から最上位になります');
+    unmount();
+    mount({ initialParentId: asFeatureId('a'), parentAbsenceNotice: notice });
+    expect(screen.getByTestId('reparent-preview').textContent).not.toContain('最上位になります');
+  });
+
+  it('「最上位へ」「新しく作る」の枝では予告を呼ばない', () => {
+    const notice = vi.fn(() => '予告');
+    mount({ initialChoice: REPARENT_CHOICE.None, initialParentId: asFeatureId('agg'), parentAbsenceNotice: notice });
+    expect(notice).not.toHaveBeenCalled();
+  });
+});

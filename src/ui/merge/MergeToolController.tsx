@@ -96,6 +96,13 @@ export const NO_MERGE_DRAW_SINK: MergeDrawSink = {
 
 export interface MergeToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /**
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。結んでできる
+   * 地物は無期限なので、移す側の地物は渡さない（空）。年の計算は確定と同じ（ホストが渡す）。
+   */
+  readonly parentAbsenceNotice?:
+    | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
+    | undefined;
   /** U13 process-start adapter (host-bound; createLiveMergeBinding). */
   readonly startProcess: StartMergeProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
@@ -534,6 +541,9 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
           parentCandidates={merge.parentCandidates}
           propertyCandidates={merge.propertyCandidates}
           buildNewProperties={merge.buildNewProperties}
+          {...(props.parentAbsenceNotice
+            ? { parentAbsenceNotice: (parentId: FeatureId) => props.parentAbsenceNotice?.(parentId, []) ?? null }
+            : {})}
           onConfirm={merge.confirmWith}
           onCancel={merge.cancelChoose}
         />

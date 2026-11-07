@@ -553,6 +553,45 @@ export function absentParentIntervals(
   return out;
 }
 
+/** 親が居なくなる年と、再び現れる年（{@link upcomingParentAbsence}）。 */
+export interface ParentAbsence {
+  /** 親が居なくなる最初の年（その年から、移した地物は最上位になる）。 */
+  readonly from: TimePoint;
+  /** 親が再び現れる年（その年から元の所属に戻る）。再び現れないなら null。 */
+  readonly reappearsAt: TimePoint | null;
+}
+
+/**
+ * **押す前の板が言う予告**: `at` に `parentId` の下へ移す・結ぶと、その親が後の年に居なくなるか
+ * （所属変更・結ぶの確定が `detachWhereParentAbsent` で最上位にする、その最初の区間）。
+ * 確定と同じ材料（`featurePresence` と `subtractIntervals`）で、移される側の居る区間
+ * （`targetIds` の居る年の和。空なら無期限の新しい地物＝結ぶ）と親の居る区間の差を取る。
+ * 居なくならなければ null。純粋。
+ */
+export function upcomingParentAbsence(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  at: TimePoint,
+  targetIds: readonly FeatureId[],
+  calendar: Calendar,
+): ParentAbsence | null {
+  const fromAt: readonly TimeInterval[] = [{ start: at, end: null }];
+  const window =
+    targetIds.length === 0
+      ? fromAt
+      : intersectIntervals(
+          fromAt,
+          mergeIntervals(
+            targetIds.flatMap((id) => featurePresence(histories, id, calendar)),
+            calendar,
+          ),
+          calendar,
+        );
+  const missing = subtractIntervals(window, featurePresence(histories, parentId, calendar), calendar);
+  const first = [...missing].sort((a, b) => compare(a.start, b.start, calendar))[0];
+  return first === undefined ? null : { from: first.start, reappearsAt: first.end };
+}
+
 /**
  * `ids` の各地物について、**その年には居ない親**を指している区間だけ所属を外して最上位にする
  * （増分 7 の手直し 3 回目 1-2 の修復 DetachToTopLevelWithin と、所属変更・結ぶの確定が共有する
