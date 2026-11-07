@@ -42,17 +42,25 @@ type Destination =
   | { readonly kind: 'existing'; readonly id: string; readonly name: string }
   | { readonly kind: 'create'; readonly name: string };
 
-async function selectRow(page: Page, row: Target): Promise<void> {
+/**
+ * 一覧を絞って、その地物の行を見えるようにする。木の形のまま絞ると、前に選んだ地物の上位領域の下の行が
+ * 全部並び、目当ての行が窓の外に出ることがある（バグ狩りの 1-6）。そのときは平らな並びで探す
+ * （平らな並びには集約地物が出ないので、先に木で探す）。
+ */
+async function revealRow(page: Page, row: Target): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('list-shape-tree').click();
   await page.getByTestId('unified-list-filter').fill(row.name);
   const item = page.getByTestId(`feature-list-item-${row.id}`);
-  // 木の形のまま絞ると、前に選んだ地物の上位領域の下の行が全部並び、目当ての行が窓の外に出ることが
-  // ある（バグ狩りの 1-6）。そのときは平らな並びで探す（平らな並びには集約地物が出ない）。
   if (!(await item.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true).catch(() => false))) {
     await page.getByTestId('list-shape-flat').click();
   }
-  await item.click();
+  await expect(item).toBeVisible();
+}
+
+async function selectRow(page: Page, row: Target): Promise<void> {
+  await revealRow(page, row);
+  await page.getByTestId(`feature-list-item-${row.id}`).click();
   await expect(page.getByTestId('app-active-feature')).toHaveText(row.id);
 }
 
@@ -69,12 +77,12 @@ async function endHere(page: Page): Promise<void> {
 
 /** 印を付けた地物の所属を変える。確定の前の板の文を返す。重なりの板が出たら失敗にする。 */
 async function reparentMarked(page: Page, targets: readonly Target[], to: Destination): Promise<string> {
-  await page.getByTestId('sidebar-tab-list').click();
   for (const t of targets) {
-    await page.getByTestId('unified-list-filter').fill(t.name);
+    await revealRow(page, t);
     await page.getByTestId(`ledger-mark-${t.id}`).check();
   }
   await page.getByTestId('unified-list-filter').fill('');
+  await page.getByTestId('list-shape-tree').click();
   const tool = page.getByTestId('tool-edit.reparent');
   if ((await tool.getAttribute('aria-pressed')) !== 'true') await tool.click();
   await page.getByTestId('reparent-confirm').click();
