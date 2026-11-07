@@ -213,6 +213,27 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     return REPARENT_STRINGS.previewIneligible(nameOf(pick) ?? '', reason);
   }, [choice, existingParentId, terminalParentId, eligibility, nameOf]);
 
+  /**
+   * 後の記録への引き継ぎの予告（B160）。根を歩く計算なので、新しく作る上位領域の名前を打つたびには
+   * 数え直さない（行き先の種類と対象が変わったときだけ）。
+   */
+  const createReady = decision !== null;
+  const carryNotice = props.carryNotice;
+  const carryLines = useMemo<readonly string[]>(() => {
+    if (carryNotice === undefined) return [];
+    const destination: CarryDestination | null =
+      choice === REPARENT_CHOICE.None
+        ? { kind: CARRY_DESTINATION.Top }
+        : choice === REPARENT_CHOICE.Create
+          ? createReady
+            ? { kind: CARRY_DESTINATION.Created }
+            : null
+          : existingParentId === null || ineligibleLine !== null
+            ? null
+            : { kind: CARRY_DESTINATION.Existing, parentId: existingParentId };
+    return destination === null ? [] : carryNotice(destination, plan.leafIds);
+  }, [carryNotice, choice, createReady, existingParentId, ineligibleLine, plan.leafIds]);
+
   /** 予告文（設計書 §E.1 の V6・V7・V8。反証 2-3〜2-5 / Fable #2 で実際の増え方へ合わせた）。 */
   const previewLines = useMemo<readonly string[]>(() => {
     const lines: string[] = [];
@@ -264,17 +285,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           : REPARENT_STRINGS.previewAnchorsInto(yearLabel, withOrigin),
     );
     // 移す地物の後の記録にも新しい所属を入れる範囲と、止まる年を言う（B160。素性の欄の予告と同じ作法）。
-    const destination: CarryDestination | null =
-      choice === REPARENT_CHOICE.None
-        ? { kind: CARRY_DESTINATION.Top }
-        : choice === REPARENT_CHOICE.Create
-          ? decision === null
-            ? null
-            : { kind: CARRY_DESTINATION.Created }
-          : existingParentId === null || ineligibleLine !== null
-            ? null
-            : { kind: CARRY_DESTINATION.Existing, parentId: existingParentId };
-    if (destination !== null) lines.push(...(props.carryNotice?.(destination, plan.leafIds) ?? []));
+    lines.push(...carryLines);
     // 選んだ既存の上位領域が後の年に居なくなるなら、確定すると最上位になることを先に言う（B146）。
     if (choice === REPARENT_CHOICE.Existing && existingParentId !== null && ineligibleLine === null) {
       const notice = props.parentAbsenceNotice?.(existingParentId, plan.leafIds) ?? null;
@@ -295,9 +306,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     directDomain,
     directDomainName,
     ineligibleLine,
-    decision,
+    carryLines,
     props.parentAbsenceNotice,
-    props.carryNotice,
   ]);
 
   // **選んでいる行き先が候補として使えないなら確定させない**（増分 7 の手直し・探索
