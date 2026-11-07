@@ -44,7 +44,7 @@ import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
-  confirmBlocksToolKey,
+  toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
 import type { DraftLostHandler } from '../shell/useDraftTimeGate';
@@ -377,7 +377,7 @@ export function RingEditToolController<S>(
       // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
       // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
       // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (confirmBlocksToolKey(ringGuard.pending !== null, e.key)) return;
+      if (toolKeyIgnored(ringGuard.pending !== null, e)) return;
       if (isEditableTarget(editableTargetFromEvent(e))) return;
       if (e.key === 'Escape') {
         // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
