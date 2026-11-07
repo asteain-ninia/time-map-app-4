@@ -428,3 +428,54 @@ describe('読み込みの検査 — 調べ直すのは変わった所だけ (B13
     ]);
   });
 });
+
+describe('読み込みの検査 — 区切りの文字を含む地物 id でも、引き継いだ断面で重なりを落とさない (B137 の審査)', () => {
+  /** 根の面 1 つの履歴。各錨の年から、左下を (ox, 0) に置いた一辺 CELL の四角にする。 */
+  function leafHistory(id: string, steps: readonly { year: number; ox: number }[]): FeatureHistory {
+    const entries = steps.map((step, n) => {
+      const vs = square(`${id}-${String(step.year)}`, step.ox, 0, CELL);
+      const feature = createLeafFeature(
+        asFeatureId(id),
+        createBasicAttributes(id, 0, 100),
+        COLOR,
+        createShape([createTerritoryRing(asRingId(`${id}-r`), vs.map((x) => x.id))]),
+      );
+      const next = steps[n + 1];
+      return createAnchorEntry(
+        createAnchor(asAnchorId(`${id}-a${String(step.year)}`), createAnchorSnapshot([feature], createVertexStore(vs))),
+        timePointYear(step.year),
+        next === undefined ? null : timePointYear(next.year),
+      );
+    });
+    return { featureId: asFeatureId(id), series: normalizeSeries(entries, CAL) };
+  }
+
+  it('A=a–B=b(NUL)c と C=a(NUL)b–D=c が重なり、100 年に A だけ離れても C–D は出続ける', () => {
+    const project: DomainProject = {
+      histories: [
+        leafHistory('a', [
+          { year: 0, ox: 0 },
+          { year: 100, ox: 500 },
+        ]),
+        leafHistory('b\u0000c', [{ year: 0, ox: 5 }]),
+        leafHistory('a\u0000b', [{ year: 0, ox: 100 }]),
+        leafHistory('c', [{ year: 0, ox: 105 }]),
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const report = checkConsistency(project, CAL);
+    const pairsAt = (year: number) =>
+      report.inconsistencies
+        .filter((i) => i.kind === 'terminal-exclusion' && i.atTime?.year === year)
+        .map((i) => i.featureIds.map(String).join('|'))
+        .sort();
+    expect(pairsAt(0)).toEqual(['a\u0000b|c', 'a|b\u0000c']);
+    expect(pairsAt(100)).toEqual(['a\u0000b|c']);
+    // 100 年だけを切り出して全部を調べても同じ。
+    const alone = checkConsistency(sliceAlone(project, 100), CAL)
+      .inconsistencies.filter((i) => i.kind === 'terminal-exclusion')
+      .map((i) => i.featureIds.map(String).join('|'));
+    expect(alone).toEqual(['a\u0000b|c']);
+  });
+});

@@ -827,3 +827,19 @@ describe('onlyInvolving: 指定した面を含む組だけを調べる', () => {
 // drift if helpers change shape).
 const _coordTypeCheck: WorldCoordinate = createCoordinate(0, 0);
 void _coordTypeCheck;
+
+describe('組の鍵は、区切りの文字を含む id でも別の組と混ざらない（B137 の審査）', () => {
+  it('A=a・B=b(NUL)c の組と C=a(NUL)b・D=c の組を、両方とも別々に返す', () => {
+    // 旧い鍵は id を NUL でつなぐだけだったので、どちらの組も 'a\u0000b\u0000c' になり、
+    // 後の組が先の組の id のまま重なりの形だけ足されて消えていた。id は任意の文字列を許す。
+    const terminals = [
+      term('a', square(0, 0, 10)),
+      term('b\u0000c', square(5, 0, 10)),
+      term('a\u0000b', square(100, 0, 10)),
+      term('c', square(105, 0, 10)),
+    ];
+    const keys = pairKeys(detectTerminalOverlaps(terminals));
+    expect(keys).toEqual(new Set(['a|b\u0000c', 'a\u0000b|c']));
+    expect(pairKeys(detectTerminalOverlapsNaive(terminals))).toEqual(keys);
+  });
+});
