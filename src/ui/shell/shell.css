@@ -1439,21 +1439,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   align-self: stretch;
 }
 
-/* 広い窓（1500px 以上）では右パネルを広げ、地物一覧の名前と種別を切らずに読めるようにする
- * （B140）。280px のままでは、名前の列が 72px（6 文字）しか取れず、1600×900 でも
- * 「ハルナ君主…」「海まで国…」と切れていた。**窓幅だけで決まる**ので選択状態で動かない
- * （K-3）。地図が受け取る幅は 60px 減る。 */
-@media (min-width: 1500px) {
-  .app-shell {
-    --shell-sidebar-w: 340px;
-  }
-
-  .ledger__kind {
-    flex-basis: 68px;
-    width: 68px;
-  }
-}
-
 .ledger__anchors {
   flex: 0 0 30px;
   width: 30px;

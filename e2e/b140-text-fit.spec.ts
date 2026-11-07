@@ -131,18 +131,12 @@ test.describe('B140 — 実データの写しで、切れと重なりを実寸�
         // --- 何も選んでいない画面 ---------------------------------------------
         expect.soft(await silentCuts(page), '起動直後の画面で黙って切れている文').toEqual([]);
 
-        // --- 右パネルの幅: 広い窓だけ広げ、地物一覧の種別が切れない -------------
-        // 列幅の真実源は CSS の変数 1 つ（実寸は端数・スクロール条で ±数 px 動くので変数を読む）。
+        // --- 右パネルの幅: 全部の窓で 280px（広げる案は B102 の上限の保証を崩すので戻した。現状.md B159）。
+        // 広い窓で地物一覧の名前・種別が切れても、省略記号と全文の吹き出し（silentCuts が見る）で読める。
         const sidebarVar = await page.evaluate(() =>
           getComputedStyle(document.querySelector('.app-shell')!).getPropertyValue('--shell-sidebar-w').trim(),
         );
-        expect(sidebarVar).toBe(width >= 1500 ? '340px' : '280px');
-        if (width >= 1500) {
-          const kindCuts = await page
-            .locator('.ledger__kind')
-            .evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
-          expect(kindCuts, '1600 幅では種別の文字が切れない').toBe(0);
-        }
+        expect(sidebarVar).toBe('280px');
 
         // --- 集約地物の下位領域（アアウェン州）を 1200 年に選ぶ ----------------
         await page.getByTestId('unified-list-filter').fill('アアウェン州');

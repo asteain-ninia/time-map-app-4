@@ -654,11 +654,10 @@ describe('時刻レールの 2 つの文は 1 つの行を分け合う（B140 / 
   });
 });
 
-describe('広い窓では右パネルを広げる（B140）', () => {
-  it('1500px 以上で 340px、種別の列も広がる。既定は 280px のまま', () => {
+describe('右パネルの幅は全部の窓で 280px（B140 で広げたものを B102 のために戻した）', () => {
+  it('既定は 280px で、窓幅で広げる @media は無い（広げると B102 の上限の保証が崩れる。現状.md B159）', () => {
     expect(decl(ruleBody('.app-shell'), '--shell-sidebar-w')).toBe('280px');
-    const wide = mediaBlock('min-width: 1500px');
-    expect(wide).toMatch(/--shell-sidebar-w:\s*340px/);
-    expect(wide).toMatch(/\.ledger__kind\s*\{[^}]*flex-basis:\s*68px/);
+    expect(shellCss).not.toMatch(/--shell-sidebar-w:\s*340px/);
+    expect(shellCss).not.toMatch(/@media \(min-width: 1500px\)/);
   });
 });
