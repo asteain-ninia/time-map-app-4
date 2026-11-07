@@ -479,14 +479,17 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
 
 // --- B150: 後ろの錨への引き継ぎを、分けるの切り口（B144・B145）と同じ規則にする -----------------------
 
-/** `[開始の年, 地物, 頂点]` を古い順に並べた B の履歴（終わりは次の錨の開始）。 */
-function bHistoryOver(anchors: readonly (readonly [number, Feature, readonly Vertex[]])[]): FeatureHistory {
+/** `[開始の年, 地物, 頂点]` を古い順に並べた履歴（終わりは次の錨の開始）。 */
+function historyOverOf(
+  id: string,
+  anchors: readonly (readonly [number, Feature, readonly Vertex[]])[],
+): FeatureHistory {
   return {
-    featureId: asFeatureId('B'),
+    featureId: asFeatureId(id),
     series: normalizeSeries(
       anchors.map(([year, f, vs], i) =>
         createAnchorEntry(
-          createAnchor(asAnchorId(`B-${String(year)}`), createAnchorSnapshot([f], createVertexStore(vs))),
+          createAnchor(asAnchorId(`${id}-${String(year)}`), createAnchorSnapshot([f], createVertexStore(vs))),
           timePointYear(year),
           i + 1 < anchors.length ? timePointYear(anchors[i + 1]![0]) : null,
         ),
@@ -513,6 +516,20 @@ function coordsOf(root: DomainProject, id: string, year: number): [number, numbe
 
 const bWithS1 = (lon: number, lat: number) => [v('s1', lon, lat), v('b1', 20, 0), v('b2', 20, 10), S2];
 
+/** 読み込みの検査が言う、面の重なり・末端の排他の食い違い。 */
+function spatialKinds(root: DomainProject): string[] {
+  return checkConsistency(root, CAL)
+    .inconsistencies.map((i) => i.kind)
+    .filter((k) => k === INCONSISTENCY.AnchorSpatialOverlap || k === INCONSISTENCY.TerminalExclusion);
+}
+
+/** 読み込みの検査が言う、同じ id の座標の食い違い。 */
+function divergenceKinds(root: DomainProject): string[] {
+  return checkConsistency(root, CAL)
+    .inconsistencies.map((i) => i.kind)
+    .filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence);
+}
+
 describe('applyEditProposal — 辺に足した頂点の後ろの錨への引き継ぎ（B150）', () => {
   it('隣がその辺を引かない後ろの錨は飛ばし、その先で元の辺に戻った錨には入れる', () => {
     // B は 30 年に遠くへ移り（A と何も共有しない）、60 年に元の形へ戻る。
@@ -520,7 +537,7 @@ describe('applyEditProposal — 辺に足した頂点の後ろの錨への引き
     const farV = [v('f0', 30, 0), v('f1', 40, 0), v('f2', 40, 10), v('f3', 30, 10)];
     const root = project([
       singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
-      bHistoryOver([
+      historyOverOf('B', [
         [0, B, B_V],
         [30, far, farV],
         [60, B, B_V],
@@ -532,41 +549,117 @@ describe('applyEditProposal — 辺に足した頂点の後ろの錨への引き
     expect(idsOf(featureAt(after, 'B', 70))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
   });
 
-  it('辺の端が後ろの錨で辺の延長上でない所へ動き、足した頂点が辺から外れる錨には入れない', () => {
-    // B は 50 年に s1 を (14,0) へ動かす。辺 (14,0)–(10,10) の上に (10,5) は無い。
+  it('ドラッグで辺の外に置いた頂点も、隣の中身の同じ後ろの錨に入る（審査の指摘 1）', () => {
+    // 足した頂点を (12,5) へドラッグして確定した（体は離した位置）。B は 50 年に名前だけ変えた錨を持つ。
+    const dragged = v('new-1', 12, 5);
     const root = project([
       singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
-      bHistoryOver([
+      historyOverOf('B', [
+        [0, B, B_V],
+        [50, B, B_V],
+      ]),
+    ]);
+    const after = applyEditProposal(
+      root,
+      createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot({ vertices: [dragged] })),
+      CAL,
+    );
+    for (const year of [0, 60]) {
+      expect(idsOf(featureAt(after, 'B', year)), `${String(year)} 年`).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
+    }
+    expect(spatialKinds(after)).toEqual([]);
+  });
+
+  it('吸着で辺の外の点に付けた頂点も、隣の中身の同じ後ろの錨に入る（審査の指摘 1）', () => {
+    const t = v('t', 12, 5);
+    const root = project([
+      singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
+      historyOverOf('B', [
+        [0, B, B_V],
+        [50, B, B_V],
+      ]),
+      singleAnchorHistory('T', [], createVertexStore([t]), 0),
+    ]);
+    const after = applyEditProposal(
+      root,
+      createEditProposal(
+        asFeatureId('A'),
+        T0,
+        edgeAddSnapshot({ vertices: [v('new-1', 12, 5)], sharePair: { dragged: vid('new-1'), target: vid('t') } }),
+      ),
+      CAL,
+    );
+    for (const year of [0, 60]) {
+      expect(idsOf(featureAt(after, 'B', year)), `${String(year)} 年`).toEqual([['s1', 'b1', 'b2', 's2', 't']]);
+    }
+    expect(spatialKinds(after)).toEqual([]);
+  });
+
+  it('辺の端が後ろの錨で動いていれば、その錨には入れない（押した地物と隣が同じ移動を記録している形）', () => {
+    // A と B が 50 年に s1 を (14,0) へ動かす（同じ id の座標は年の中で 1 つ）。
+    const aMoved = [v('a0', 0, 0), v('s1', 14, 0), S2, v('a3', 0, 10)];
+    const root = project([
+      historyOverOf('A', [
+        [0, A, A_V],
+        [50, A, aMoved],
+      ]),
+      historyOverOf('B', [
         [0, B, B_V],
         [50, B, bWithS1(14, 0)],
       ]),
     ]);
     const after = applyEditProposal(root, createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot()), CAL);
     expect(idsOf(featureAt(after, 'B', 0))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
+    expect(idsOf(featureAt(after, 'A', 60))).toEqual([['a0', 's1', 's2', 'a3']]);
     expect(coordsOf(after, 'B', 60)).toEqual([
       [14, 0],
       [20, 0],
       [20, 10],
       [10, 10],
     ]);
+    expect(divergenceKinds(after)).toEqual([]);
   });
 
-  it('辺の端が辺の延長上を動き、足した頂点がまだ辺の上にある錨には入れる', () => {
-    // B は 50 年に s1 を (10,-4) へ動かす。(10,5) は辺 (10,-4)–(10,10) の上。
+  it('辺の端が辺の延長上を動いても、端の座標が足した年と違う錨には入れない（押した地物も隣も入れない）', () => {
+    // A と B が 50 年に s1 を (10,-4) へ動かす。判定は「両端の座標が足した年と同じか」なので、(10,5) が
+    // まだ辺の上にあっても入れない（ドラッグで辺の外に置いた頂点と同じ扱いにする）。
+    const aMoved = [v('a0', 0, 0), v('s1', 10, -4), S2, v('a3', 0, 10)];
     const root = project([
-      singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
-      bHistoryOver([
+      historyOverOf('A', [
+        [0, A, A_V],
+        [50, A, aMoved],
+      ]),
+      historyOverOf('B', [
         [0, B, B_V],
         [50, B, bWithS1(10, -4)],
       ]),
     ]);
     const after = applyEditProposal(root, createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot()), CAL);
-    expect(coordsOf(after, 'B', 60)).toEqual([
-      [10, -4],
-      [20, 0],
-      [20, 10],
-      [10, 10],
-      [10, 5],
+    expect(idsOf(featureAt(after, 'A', 60))).toEqual([['a0', 's1', 's2', 'a3']]);
+    expect(idsOf(featureAt(after, 'B', 60))).toEqual([['s1', 'b1', 'b2', 's2']]);
+    expect(divergenceKinds(after)).toEqual([]);
+  });
+
+  it('辺の端が動いてから元の座標に戻った錨には、また入れる（審査の指摘 2 と同じ形）', () => {
+    // A と B が 50 年に s1 を (14,0) へ動かし、80 年に (10,0) へ戻す。
+    const aMoved = [v('a0', 0, 0), v('s1', 14, 0), S2, v('a3', 0, 10)];
+    const root = project([
+      historyOverOf('A', [
+        [0, A, A_V],
+        [50, A, aMoved],
+        [80, A, A_V],
+      ]),
+      historyOverOf('B', [
+        [0, B, B_V],
+        [50, B, bWithS1(14, 0)],
+        [80, B, B_V],
+      ]),
     ]);
+    const after = applyEditProposal(root, createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot()), CAL);
+    expect(idsOf(featureAt(after, 'A', 60))).toEqual([['a0', 's1', 's2', 'a3']]);
+    expect(idsOf(featureAt(after, 'B', 60))).toEqual([['s1', 'b1', 'b2', 's2']]);
+    expect(idsOf(featureAt(after, 'A', 90))).toEqual([['a0', 's1', 'new-1', 's2', 'a3']]);
+    expect(idsOf(featureAt(after, 'B', 90))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
+    expect(divergenceKinds(after)).toEqual([]);
   });
 });

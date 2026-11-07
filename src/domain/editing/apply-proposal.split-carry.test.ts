@@ -334,6 +334,32 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     }
   });
 
+  it('隣が後ろの錨で辺の端を動かし、その先で元の座標に戻すと、戻った錨には切り口と付け替えが入る（審査の指摘 2・3）', () => {
+    // B は 700 年に s1 を (14,0) へ動かし（切り口 (10,5) は動いた辺の上に無い）、900 年に (10,0) へ戻す。
+    const moved = [v('s1', 14, 0), v('b1', 20, 0), v('b2', 20, 10), S2];
+    const root = project([
+      history('A', [[0, [A], A_V]]),
+      history('B', [
+        [0, [B_BACKWARD], B_V],
+        [700, [B_BACKWARD], moved],
+        [900, [B_BACKWARD], B_V],
+      ]),
+    ]);
+    const after = splitAt(root, 'A', 500, CUT);
+    // 700 年の B は記録どおり（切り口を入れない）。
+    expect(ringCoords(placed(after, 'B', 700))[0]!.map((x) => [x.at.lon, x.at.lat])).toEqual([
+      [14, 0],
+      [20, 0],
+      [20, 10],
+      [10, 10],
+    ]);
+    // 500 年と、元の座標に戻った 900 年は、切り口を持ち、片と同じ id を引く。
+    for (const year of [500, 900]) {
+      expect(tJunctions(after, year), `${String(year)} 年`).toEqual([]);
+      expect(idSplits(after, year), `${String(year)} 年`).toEqual([]);
+    }
+  });
+
   it('継承先に後ろの錨があれば、その年から先の隣は記録どおり（継承先の古い形と同じ id）のまま', () => {
     // A は 1800 年に錨を持つ（分ける前の形のまま）。B は 1700 年と 1900 年に錨を持つ。
     const root = project([

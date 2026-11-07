@@ -6,10 +6,12 @@
 // 上の辺 a3–s2 を集約地物 G の子 C=(0,10)-(10,20)（G の錨の中身に埋まる）と共有する。無作為に、A に
 // 二つ目の領土 [-10,0]×[-10,0] を足し、その接点 (0,0) を a0 とは別の id q で引かせ、線 L2（a0, u, q）に
 // 同じ座標の別 id 2 つを引かせる。後の年 y1 < y2 < y3 に、頂点のうち無作為に選んだものが同じ id のまま
-// 1 回だけ動く（共有する頂点はそれを引く履歴の全部で同じ年に同じだけ動く）。各履歴は y1〜y3 の無作為な
+// 1 回だけ動き、無作為にその後の年に元の座標へ戻る（共有する頂点はそれを引く履歴の全部で同じ年に同じだけ
+// 動く。戻るのも同じ）。各履歴は y1〜y3 の無作為な
 // 部分集合に錨を持ち、頂点が動かない錨は名前だけ変える錨。L は無作為に、途中の錨で共有頂点を引かない
 // （参照の無い中間の錨。空白の期間を挟むことも）。A は終わりを持つか、後の錨を持つか。
-// T 年（0 < T < y1）に A を縦に分けるか、A と B を結ぶ。
+// T 年（0 < T < y1）に A を縦に分けるか、A と B を結ぶか、A と B が共有する辺 s1–s2 に頂点を足す
+// （辺の上か、ドラッグで辺の外へ置いた点）。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -45,7 +47,8 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { createVertexReuseCheck } from '../vertex-reuse';
-import { applyMergeProposal, applySplitProposal } from './apply-proposal';
+import { createEditProposal } from '../consistency/types';
+import { applyEditProposal, applyMergeProposal, applySplitProposal } from './apply-proposal';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
@@ -76,15 +79,24 @@ const BASE: Record<string, [number, number]> = {
   c3: [0, 20],
 };
 
-/** 頂点ごとの「動く年と移動量」。表に無い頂点は動かない。 */
-type Schedule = ReadonlyMap<string, { year: number; dx: number; dy: number }>;
+/** 頂点ごとの「動く年と移動量」と、元の座標へ戻る年（無ければ戻らない）。表に無い頂点は動かない。 */
+type Move = { year: number; dx: number; dy: number; back?: number };
+type Schedule = ReadonlyMap<string, Move>;
+
+/** 頂点がその年に動いた先に居るか（動く年から戻る年の手前まで）。 */
+const isMovedAt = (mv: Move | undefined, year: number): boolean =>
+  mv !== undefined && mv.year <= year && (mv.back === undefined || year < mv.back);
+
+/** その年に、頂点の座標が変わる（動く・戻る）か。 */
+const changesAt = (mv: Move | undefined, year: number): boolean =>
+  mv !== undefined && (mv.year === year || mv.back === year);
 
 function bodiesAt(ids: readonly string[], schedule: Schedule, year: number): Vertex[] {
   return ids.map((id) => {
     const [lon, lat] = BASE[id]!;
     const mv = schedule.get(id);
-    return mv !== undefined && mv.year <= year
-      ? createVertex(asVertexId(id), c(lon + mv.dx, lat + mv.dy))
+    return isMovedAt(mv, year)
+      ? createVertex(asVertexId(id), c(lon + mv!.dx, lat + mv!.dy))
       : createVertex(asVertexId(id), c(lon, lat));
   });
 }
@@ -184,6 +196,7 @@ const worldArb: fc.Arbitrary<World> = fc
         yearIndex: fc.integer({ min: 0, max: 2 }),
         dx: fc.integer({ min: 1, max: 40 }),
         dy: fc.integer({ min: -5, max: 5 }),
+        back: fc.option(fc.integer({ min: 1, max: 2 }), { nil: undefined }),
       }),
       { minLength: 1, maxLength: 8 },
     ),
@@ -200,15 +213,18 @@ const worldArb: fc.Arbitrary<World> = fc
     aAnchors: picks3,
   })
   .map(({ t, years, moves, two, bAnchors, lAnchors, lBare, l2Anchors, gAnchors, aEnds, aEndIndex, aAnchors }) => {
-    const schedule = new Map<string, { year: number; dx: number; dy: number }>();
+    const schedule = new Map<string, Move>();
     for (const m of moves) {
       // 動いた先が、ほかの頂点の元の座標や動いた先と重ならないように、経度の端数を頂点ごとに変える
       // （偶然同じ座標に乗ると「同じ座標なのに別の id」として共有の検査が誤って鳴る）。
       const dx = m.dx + (MOVABLE.indexOf(m.id) + 1) / 16;
-      if (!schedule.has(m.id)) schedule.set(m.id, { year: years[m.yearIndex]!, dx, dy: m.dy });
+      const back = m.back === undefined ? undefined : years[m.yearIndex + m.back];
+      if (!schedule.has(m.id)) {
+        schedule.set(m.id, back === undefined ? { year: years[m.yearIndex]!, dx, dy: m.dy } : { year: years[m.yearIndex]!, dx, dy: m.dy, back });
+      }
     }
     const yearsFor = (ids: readonly string[], picks: readonly boolean[]): number[] =>
-      years.filter((y, i) => picks[i] === true || ids.some((id) => schedule.get(id)?.year === y));
+      years.filter((y, i) => picks[i] === true || ids.some((id) => changesAt(schedule.get(id), y)));
     const simple = (
       ids: readonly string[],
       make: (name: string) => readonly Feature[],
@@ -225,7 +241,7 @@ const worldArb: fc.Arbitrary<World> = fc
       (x, y) => x - y,
     );
     const lSpecs: AnchorSpec[] = [0, ...lYears].map((year) => {
-      const movesHere = L_IDS.some((id) => schedule.get(id)?.year === year);
+      const movesHere = L_IDS.some((id) => changesAt(schedule.get(id), year));
       if (year === lBareYear && !movesHere) {
         const spec: AnchorSpec = { year, ids: L_BARE_IDS, make: (n) => [lineOf('L', n, L_BARE_IDS)] };
         return lBare?.gap === true ? { ...spec, end: year + 20 } : spec;
@@ -387,6 +403,57 @@ function assertSharingKept(
   }
 }
 
+/**
+ * T 字が無い: 新しい持ち主（新しい片・結んだ国）の頂点が、隣の地物の辺のうち **両端が確定の年と同じ
+ * 座標にある辺**の途中（両端を除く）に乗っていない（`until` の手前）。隣の辺の両端が分けた年と同じ座標に
+ * 戻った錨にも切り口が入っていることを見る（審査の指摘 2。端が動いて戻ると、戻った錨に切り口が入らず
+ * T 字が残っていた）。端が動いた辺は除く（片は終わりの無い錨で後の移動に付いていかないので、延長上を
+ * 動いた辺に片の角が乗るのは入力の形どおり）。
+ */
+/** 頂点が確定の年の座標にあるか（元の頂点は元の座標。新しい id・切り口の点は確定の年の座標のまま）。 */
+function atBase(id: VertexId, at: WorldCoordinate): boolean {
+  const base = BASE[String(id)];
+  return base === undefined || vertexCoordKey(at) === vertexCoordKey(c(...base));
+}
+
+function assertNoTJunctions(
+  after: DomainProject,
+  ownerIds: ReadonlySet<FeatureId>,
+  skip: ReadonlySet<FeatureId>,
+  times: readonly number[],
+  until: number | null,
+): void {
+  for (const time of times) {
+    if (until !== null && time >= until) continue;
+    const w = at(after, time);
+    const store = createVertexStore(w.vertices);
+    const ownerPoints: WorldCoordinate[] = [];
+    for (const f of w.features) {
+      if (!ownerIds.has(f.id)) continue;
+      for (const id of referencedVertexIds(f)) ownerPoints.push(getVertex(store, id)!.coordinate);
+    }
+    for (const f of w.features) {
+      if (ownerIds.has(f.id) || skip.has(f.id)) continue;
+      for (const { ids, closed } of containersOf(f)) {
+        const pts = ids.map((id) => getVertex(store, id)!.coordinate);
+        const edgeCount = closed ? pts.length : pts.length - 1;
+        for (let i = 0; i < edgeCount; i += 1) {
+          const a = pts[i]!;
+          const b = pts[(i + 1) % pts.length]!;
+          if (!atBase(ids[i]!, a) || !atBase(ids[(i + 1) % ids.length]!, b)) continue;
+          for (const p of ownerPoints) {
+            if (Math.hypot(p.lon - a.lon, p.lat - a.lat) < 1e-9 || Math.hypot(p.lon - b.lon, p.lat - b.lat) < 1e-9) continue;
+            expect(
+              distanceToSegment(p, a, b) < 1e-9,
+              `${String(f.id)} の ${String(time)} 年の辺の途中に新しい持ち主の点 (${String(p.lon)}, ${String(p.lat)})`,
+            ).toBe(false);
+          }
+        }
+      }
+    }
+  }
+}
+
 function laterEntries(h: FeatureHistory, t: number): AnchorEntry[] {
   return h.series.entries.filter((e) => e.start.year > t);
 }
@@ -420,6 +487,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・線や集約地�
         const owners = new Set<FeatureId>((proposal.newFeatures ?? [proposal.newFeature]).map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set([aId]), times, aNext);
+        assertNoTJunctions(after, owners, new Set([aId]), times, aNext);
       }),
       { numRuns: 400 },
     );
@@ -446,6 +514,58 @@ describe('後の錨で頂点が動く・名前だけ変わる・線や集約地�
         const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
+        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
+      }),
+      { numRuns: 400 },
+    );
+  });
+
+  it('辺に足す: ばらつき無し、押した地物と隣は後ろのどの年でも同じく足した頂点を引く（辺の外へ置いても）', () => {
+    // A と B が共有する辺 s1–s2 の途中に頂点を足す。off が 0 ならクリックで辺の上、そうでなければドラッグで
+    // 辺の外へ置いた点（審査の指摘 1）。後ろの錨へは、辺の両端の座標が足した年と同じ錨にだけ入る。
+    fc.assert(
+      fc.property(worldArb, fc.integer({ min: -3, max: 3 }), fc.integer({ min: 1, max: 9 }), ({ root, t, years }, off, y) => {
+        expect(divergenceCount(root)).toBe(0);
+        const w = at(root, t);
+        const a = w.features.find((f) => f.id === asFeatureId('A'));
+        if (a?.kind !== 'leaf') throw new Error('A が居ない');
+        const added = createVertex(asVertexId('new-1'), c(10 + off, y));
+        const rings = a.shape.rings.map((r) =>
+          r.id === asRingId('A-r1') ? ring('A-r1', ['a0', 's1', 'new-1', 's2', 'a3']) : r,
+        );
+        const pressed = createLeafFeature(a.id, a.attributes, a.color, createShape(rings));
+        const after = applyEditProposal(
+          root,
+          createEditProposal(a.id, timePointYear(t), {
+            feature: pressed,
+            vertices: [added],
+            edgeInsert: { startVertexId: asVertexId('s1'), endVertexId: asVertexId('s2'), vertexId: added.id },
+          }),
+          CAL,
+        );
+        expect(divergenceCount(after)).toBe(0);
+        const atT = (id: string): string => vertexCoordKey(c(...BASE[id]!));
+        const times = [t, ...years, ...years.map((yr) => yr + 10), 2600];
+        for (const time of times) {
+          const wt = at(after, time);
+          const store = createVertexStore(wt.vertices);
+          const cites = (id: string): boolean | undefined => {
+            const f = wt.features.find((x) => x.id === asFeatureId(id));
+            return f === undefined ? undefined : referencedVertexIds(f).includes(added.id);
+          };
+          const bFeature = wt.features.find((x) => x.id === asFeatureId('B'));
+          const endsAtT =
+            getVertex(store, asVertexId('s1')) !== undefined &&
+            vertexCoordKey(getVertex(store, asVertexId('s1'))!.coordinate) === atT('s1') &&
+            vertexCoordKey(getVertex(store, asVertexId('s2'))!.coordinate) === atT('s2');
+          if (bFeature !== undefined) {
+            expect(cites('B'), `B の ${String(time)} 年`).toBe(endsAtT);
+          }
+          const inA = cites('A');
+          if (inA !== undefined && bFeature !== undefined) {
+            expect(inA, `A と B の ${String(time)} 年`).toBe(cites('B'));
+          }
+        }
       }),
       { numRuns: 400 },
     );

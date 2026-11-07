@@ -880,3 +880,29 @@ describe('分ける — 切り口が後ろの錨の辺から外れるなら、�
     for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
   });
 });
+
+describe('結ぶ — 動いてから元の座標に戻った頂点は、戻った錨で再び付け替える（審査の指摘 3）', () => {
+  it('線が後ろの錨で共有頂点を動かし、その先で元の座標に戻すと、戻った錨では結んだ国と同じ id を引く', () => {
+    // A・B は 600 年で終わる。線 L は A の角 a3(0,10) を引き、700 年に (1,10) へ動かし、900 年に戻す。
+    const lV = (a3: [number, number]) => [v('x0', -5, 10), v('a3', ...a3), v('x2', 0, 15)];
+    const line = lineOf('L', ['x0', 'a3', 'x2']);
+    const root = project([
+      historyOver('A', [[0, [A], A_V]], 600),
+      historyOver('B', [[0, [BH], BH_V]], 600),
+      historyOfEntries('L', [
+        [0, 700, [line], lV([0, 10])],
+        [700, 900, [line], lV([1, 10])],
+        [900, null, [line], lV([0, 10])],
+      ]),
+    ]);
+    const { proposal, after } = mergeAt(root, ['A', 'B'], 500);
+    const resultIds = ringIdsAt(after, String(proposal.resultFeatureId), 500);
+    const newA3 = lineIdsAt(after, 'L', 500)[1]!;
+    expect(newA3).not.toBe('a3');
+    expect(resultIds).toContain(newA3);
+    expect(lineIdsAt(after, 'L', 700)[1]).toBe('a3');
+    expect(lineCoordsAt(after, 'L', 700)[1]).toEqual([1, 10]);
+    expect(lineIdsAt(after, 'L', 900)[1]).toBe(newA3);
+    for (const year of [500, 700, 900]) expect(divergences(after, year)).toEqual([]);
+  });
+});
