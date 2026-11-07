@@ -106,6 +106,37 @@ describe('起動したら読んで店へ入れる（1-3）', () => {
   });
 });
 
+describe('読み終わる前の変更が、触っていない鍵を既定で上書きしない（1-3）', () => {
+  it('「今後表示しない」を押してあるディスクで、読み終わる前に吸着の距離だけ変えても、使い方は出さないまま', async () => {
+    const store = makeStore();
+    const mem = memoryPort({ ...DEFAULT_APP_PREFS, showFirstRunGuide: false, undoStackSize: 7 });
+    const stop = startAppSettingsSync(store, mem.port, () => {});
+    store.getState().updateAppSetting('snapDistancePx', 33);
+    await flush();
+    mem.releaseRead();
+    await flush();
+    expect(mem.disk()).toMatchObject({ snapDistancePx: 33, showFirstRunGuide: false, undoStackSize: 7 });
+    expect(store.getState().appSettings).toMatchObject({
+      snapDistancePx: 33,
+      showFirstRunGuide: false,
+      undoStackSize: 7,
+    });
+    stop();
+  });
+
+  it('書くのは変えた鍵だけ', async () => {
+    const store = makeStore();
+    const mem = memoryPort(DEFAULT_APP_PREFS);
+    const stop = startAppSettingsSync(store, mem.port, () => {});
+    mem.releaseRead();
+    await flush();
+    store.getState().updateAppSetting('vertexMarkerCap', 3000);
+    await flush();
+    expect(mem.writes).toEqual([{ vertexMarkerCap: 3000 }]);
+    stop();
+  });
+});
+
 describe('利用者が変えたら書く（1-3）', () => {
   it('変えた値を書き、プロジェクトは未保存にならない', async () => {
     const store = makeStore();

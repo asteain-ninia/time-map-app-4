@@ -8,7 +8,7 @@
 // 付いた。置き場をアプリ側の設定ファイルへ移し、ここが唯一の読み書きの口になる:
 //   - 起動したら 1 度読み、店へ丸ごと入れる（{@link SessionStoreActions.hydrateAppSettings}。
 //     利用者の変更ではないので書き戻さない）。
-//   - 利用者が変えたら（店の `lastSettingsChange` がアプリ全体の鍵）、6 項目を丸ごと書く。
+//   - 利用者が変えたら（店の `lastSettingsChange` がアプリ全体の鍵）、変えた鍵だけを書く（丸ごと書くと、読み終わる前の変更が、触っていない鍵のディスクの値を既定で消す）。
 //     書けなかったら理由を知らせ、店はディスクにある値へ戻す（書けなかった値を効かせない ――
 //     「保存とバックアップ」と同じ決まり。`docs/ui-redesign/README.md` の裁定一覧 B-3）。
 //
@@ -66,15 +66,22 @@ export function startAppSettingsSync<S>(
   onWriteFailed: (message: string) => void,
 ): () => void {
   let alive = true;
-  // 読み終わる前に利用者が変えたか（変えていたら、読んだ値で上書きしない）。
-  let userChanged = false;
+  // 読み終わる前に利用者が変えた鍵（読み終えたら、この鍵だけ店の値を残し、残りは読んだ値にする）。
+  const changedBeforeRead = new Set<AppSettingKey>();
+  let read = false;
+  // まだ書いていない、利用者が変えた鍵。**書くのは変えた鍵だけ** ―― 6 項目を丸ごと書くと、読み終わる
+  // 前の変更が、触っていない鍵（「今後表示しない」など）をディスクの値から店の既定へ書き戻して消す。
+  const pending = new Set<AppSettingKey>();
   // 書き込みは 1 本ずつ順に（主プロセスも順に並べるが、こちらでも追い越させない）。
   let tail: Promise<void> = Promise.resolve();
 
   const write = (): void => {
     tail = tail.then(async () => {
-      if (!alive) return;
-      const patch = appPrefsPatchOf(store.getState().appSettings);
+      if (!alive || pending.size === 0) return;
+      const keys = [...pending];
+      pending.clear();
+      const all = appPrefsPatchOf(store.getState().appSettings);
+      const patch: Partial<AppPrefs> = Object.fromEntries(keys.map((k) => [k, all[k]]));
       let result: AppPrefsWriteResult;
       try {
         result = await port.writeAppPrefs(patch);
@@ -84,8 +91,13 @@ export function startAppSettingsSync<S>(
         return;
       }
       if (!alive || result.ok) return;
-      // 書けなかった値は効かせない: 店をディスクにある値へ戻し、理由を言う。
-      store.getState().hydrateAppSettings(appSettingsFromPrefs(result.prefs));
+      // 書けなかった値は効かせない: 書こうとした鍵だけ、店をディスクにある値へ戻し、理由を言う。
+      const disk = appSettingsFromPrefs(result.prefs);
+      const current = store.getState().appSettings;
+      store.getState().hydrateAppSettings({
+        ...current,
+        ...Object.fromEntries(keys.map((k) => [k, disk[k]])),
+      });
       onWriteFailed(result.message);
     });
   };
@@ -95,25 +107,31 @@ export function startAppSettingsSync<S>(
     const change = state.lastSettingsChange;
     if (change === prev.lastSettingsChange || change === null) return;
     if (change.scope !== SETTINGS_SCOPE.App) return;
-    userChanged = true;
+    const key = change.key as AppSettingKey;
+    if (!read) changedBeforeRead.add(key);
+    pending.add(key);
     write();
   });
+
+  /** 読み終えた（読めなかった）ときに店へ入れる。読み終わる前に変えた鍵は店の値を残す。 */
+  const finishRead = (fromDisk: AppSettings): void => {
+    read = true;
+    const current = store.getState().appSettings;
+    store.getState().hydrateAppSettings({
+      ...fromDisk,
+      ...Object.fromEntries([...changedBeforeRead].map((k) => [k, current[k]])),
+    });
+  };
 
   void port
     .readAppPrefs()
     .then((prefs) => {
-      if (!alive) return;
-      if (userChanged) {
-        // 読み終わる前に変えた値を残す（読み終えた印だけ立てる）。
-        store.getState().hydrateAppSettings(store.getState().appSettings);
-        return;
-      }
-      store.getState().hydrateAppSettings(appSettingsFromPrefs(prefs));
+      if (alive) finishRead(appSettingsFromPrefs(prefs));
     })
     .catch(() => {
       // 主プロセスの口は読めなければ既定を返すので、ここへ来るのは口そのものが壊れたときだけ。
-      // 既定のまま動き、読み終えた印だけ立てる（ガイドが永久に出ない、を作らない）。
-      if (alive) store.getState().hydrateAppSettings(store.getState().appSettings);
+      // 店の値のまま動き、読み終えた印だけ立てる（ガイドが永久に出ない、を作らない）。
+      if (alive) finishRead(store.getState().appSettings);
     });
 
   return () => {

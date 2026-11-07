@@ -85,11 +85,15 @@ test.describe('1-3 アプリ全体設定はどのプロジェクトでも共通'
         // 別のプロジェクトを開いても変わらない。
         await loadSyntheticProject(page, 5);
         expect(await readAppSettings(page)).toEqual(CHANGED);
+      } catch (error) {
+        // 途中で落ちても後続の検査へ 12px を漏らさない（同じワーカーの userData）。
+        await resetAppPrefs(page).catch(() => undefined);
+        throw error;
       } finally {
         await app.close();
       }
     }
-    // 起動し直しても変わらない（同じワーカーの userData）。
+    // 起動し直しても変わらない（同じワーカーの userData）。終わったら既定へ戻す。
     {
       const { app, page } = await launchApp();
       try {

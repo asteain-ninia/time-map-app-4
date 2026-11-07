@@ -9,7 +9,16 @@ import { test, expect, type Page } from '@playwright/test';
 
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 
-import { commitOneFace, enterEditMode, launchApp, listedFeatureCount } from './helpers';
+import {
+  addInputLayerBox,
+  armAddAreaTool,
+  commitOneFace,
+  enterEditMode,
+  launchApp,
+  listedFeatureCount,
+  placeVertices,
+  squareCorners,
+} from './helpers';
 
 async function openProjectSettings(page: Page): Promise<void> {
   await page.getByTestId('menu-tools').click();
@@ -80,6 +89,27 @@ test('1-4 設定の変更の直後の Ctrl+Z は設定を戻し、その前の�
     await undo(page);
     await expect(page.getByTestId('statusbar-result')).not.toContainText('設定の変更');
     await expect.poll(faceListed).toBe(0);
+  } finally {
+    await app.close();
+  }
+});
+
+// 1-4 で、設定の［保存］は年の補正が無くても記録（根）を入れ替える命令になった。打ちかけの下書きが
+// それで捨てられたり、道具が外れたりしないこと（以前は店の値だけが変わり、根は動かなかった）。
+test('1-4 下書きを持ったままプロジェクト名だけ変えても、下書きは残る', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await armAddAreaTool(page);
+    const b = await addInputLayerBox(page);
+    await placeVertices(page, squareCorners(b.x + b.width / 2, b.y + b.height / 2, 40));
+    await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
+    await saveProjectFields(page, { [PROJECT_FIELD_STRINGS.projectName]: '下書きのまま' });
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
+    await expect(page.locator('[data-testid$="-draft-discard-confirm"]')).toHaveCount(0);
+    // 下書きを確定すれば面が 1 つ記録される（道具も外れていない）。
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('add-property-form')).toBeVisible();
   } finally {
     await app.close();
   }
