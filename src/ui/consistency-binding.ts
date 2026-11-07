@@ -82,7 +82,7 @@ import {
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { validate as validateTimePoint } from '../domain/time/validate';
 import { featuresAt, verticesAt } from './live-lookup';
-import { UI_COMMAND_LABEL } from './shell/command-result';
+import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { buildForest } from '../domain/hierarchy/forest';
 import {
   extractTerminalShapes,
@@ -184,6 +184,16 @@ export type CreateLiveEditBinding = (
    * 呼び出し側が使い分ける（増分 2 / 設計書 §H.5）。
    */
   label?: string,
+) => LiveConsistencyBinding<FeatureSnapshot>;
+
+/**
+ * 形を変える編集の束ね（{@link createLiveShapeEditBinding}）。**操作名は省略できない**（B138）。
+ * 省略できた頃は、頂点の移動・面の移動・辺からの頂点の追加・頂点の削除が既定の「素性の変更」に
+ * 落ち、確定と取り消しの文が何をしたかを言わなかった。形を変える編集は素性の変更ではない。
+ */
+export type CreateLiveShapeEditBinding = (
+  access: DomainRootAccess,
+  label: UiCommandLabel,
 ) => LiveConsistencyBinding<FeatureSnapshot>;
 
 export type CreateLiveMergeBinding = (
@@ -1343,7 +1353,7 @@ export const createLiveEditBinding: CreateLiveEditBinding = (access, label) => {
  * 編集の束ねと同じ手順で、検出だけ {@link introducedOverlapsDetector}（形の変わった面の、増えた
  * 重なりだけ）。板を出す確定と板の適用が同じ検出を見る（FR-29 / FR-62）。
  */
-export const createLiveShapeEditBinding: CreateLiveEditBinding = (access, label) => {
+export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label) => {
   const ports = editPorts(access, label);
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
@@ -1366,8 +1376,11 @@ export const createLiveShapeEditBinding: CreateLiveEditBinding = (access, label)
  * 広がることがある（凹みを埋める）ので、形を変える編集と同じ束ね（{@link createLiveShapeEditBinding}）で、
  * その編集が効く後の年の重なりまで見る。
  */
-export const createVertexDeleteBinding: CreateLiveEditBinding = (access, label) =>
-  createLiveShapeEditBinding(access, label);
+export const createVertexDeleteBinding = (
+  access: DomainRootAccess,
+): LiveConsistencyBinding<FeatureSnapshot> =>
+  // 確定と取り消しの文は「頂点の削除」（B138。以前は既定の「素性の変更」に落ちていた）。
+  createLiveShapeEditBinding(access, UI_COMMAND_LABEL.VertexDelete);
 
 /**
  * Build the live knife/split binding (U26 → U13). `applyProposal` is U44's

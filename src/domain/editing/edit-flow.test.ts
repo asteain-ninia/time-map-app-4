@@ -350,6 +350,28 @@ describe('confirmRelease — 確定の関門（A5 / A6）', () => {
     expect(outcome.reason).toBe(EDIT_REFUSAL.OutsideWorld);
   });
 
+  // B143: 面・集約地物を丸ごと動かしても、辺の中点から頂点を足しても、同じ 1 本で断る。
+  it.each([
+    ['面の移動', { tool: EDIT_TOOL.FeatureMove, featureId: fid('L') }],
+    ['辺からの頂点の追加', { tool: EDIT_TOOL.EdgeAdd, featureId: fid('L'), startVertexId: vid('a'), endVertexId: vid('b'), newVertexId: vid('gen') }],
+  ] as const)('%s でも、緯度 ±90 度の外へ出る頂点があれば断る（B143）', (_name, target) => {
+    let session = beginDrag(target as DragTarget, coord(0, 80));
+    session = updateDrag(session, { preview: coord(0, 95) });
+    const outcome = confirmRelease({
+      session,
+      anchorTime: timePointYear(0),
+      snapshot: buildSnapshot({
+        feature: line('L', ['a', 'b']),
+        vertices: [createVertex(vid('a'), coord(0, 95))],
+      }),
+      current: { applied: 0 },
+      ports: ports(),
+    });
+    expect(outcome.kind).toBe(RELEASE_OUTCOME.Refused);
+    if (outcome.kind !== RELEASE_OUTCOME.Refused) return;
+    expect(outcome.reason).toBe(EDIT_REFUSAL.OutsideWorld);
+  });
+
   it('±90 度ちょうどは通す（極そのものは場所である）', () => {
     let session = beginDrag(vertexTarget, coord(0, 80));
     session = updateDrag(session, { preview: coord(0, 90) });

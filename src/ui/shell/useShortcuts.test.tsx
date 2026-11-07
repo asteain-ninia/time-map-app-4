@@ -330,3 +330,64 @@ describe('useShortcuts: 文字を打っている最中でも保存は通す（D4
     expect(undo).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('止めている間の断り（B141）', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  function mountRefusal(): ReturnType<typeof vi.fn> {
+    const onSuspendedRefusal = vi.fn();
+    renderHook(() =>
+      useShortcuts({
+        keymap: buildDefaultKeymap(),
+        registry: new CommandRegistry(),
+        mode: EDIT_MODE.Edit,
+        suspended: true,
+        onSuspendedRefusal,
+      }),
+    );
+    return onSuspendedRefusal;
+  }
+
+  it('地図に焦点があるときの U は、止めた理由を呼び出し側へ渡す', () => {
+    const refusal = mountRefusal();
+    fireEvent.keyDown(document.body, { key: 'u' });
+    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.ToolsSurvey, expect.objectContaining({ key: expect.any(String) }));
+  });
+
+  it('地図の外に焦点があるときの U は、止めていなくても効かないので断らない', () => {
+    const refusal = mountRefusal();
+    const list = document.createElement('button');
+    document.body.appendChild(list);
+    list.focus();
+    fireEvent.keyDown(list, { key: 'u' });
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('ほかの部品が既に受けた打鍵（defaultPrevented）は断らない（一覧の F2 で改名を始めたときなど）', () => {
+    // 一覧の行は F2 を自分で受けて改名欄を開き、preventDefault だけして window まで流す。
+    // 断りの経路へ渡すと、改名欄が開いたのに「道具の作業中なので使えません」と出ていた。
+    const refusal = mountRefusal();
+    const row = document.createElement('div');
+    row.tabIndex = 0;
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'F2') e.preventDefault();
+    });
+    document.body.appendChild(row);
+    row.focus();
+    fireEvent.keyDown(row, { key: 'F2' });
+    expect(refusal).not.toHaveBeenCalled();
+    // 受けていない打鍵は今までどおり断る。
+    fireEvent.keyDown(row, { key: 'Delete' });
+    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete, expect.objectContaining({ key: expect.any(String) }));
+  });
+
+  it('押しっぱなしの繰り返しでは断りを書き直さない', () => {
+    const refusal = mountRefusal();
+    fireEvent.keyDown(window, { key: 'Delete', repeat: true });
+    expect(refusal).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete, expect.objectContaining({ key: expect.any(String) }));
+  });
+});

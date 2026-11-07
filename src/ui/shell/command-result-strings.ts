@@ -26,6 +26,11 @@ export const COMMAND_LABEL_TEXT = {
   ringAdd: '穴・飛び地の追加',
   ringDelete: '穴・飛び地の削除',
   bulkKindLabel: 'まとめての種別付け',
+  // 地図の上で形を直す操作（B138。以前は全部「素性の変更」と言っていた）。
+  vertexMove: '頂点の移動',
+  featureMove: '地物の移動',
+  vertexAdd: '頂点の追加',
+  vertexDelete: '頂点の削除',
   // --- ドメイン側が日本語を入れている 4 か所（そのまま通す） ---
   domainAffiliation: '所属変更',
   domainDeleteFeature: '地物の削除',

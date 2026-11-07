@@ -224,3 +224,16 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     expect(ref?.lines[0]).not.toContain('unknown-id');
   });
 });
+
+describe('名前のない地物の見出し（B142）', () => {
+  it('名前が空なら「「」を…」にせず、「名前のない地物を全部の年から消します」と言う', () => {
+    const view = buildDeleteImpactView({ impact: impactOf({}), targetName: '', nameOf });
+    expect(view.title).toBe('名前のない地物を全部の年から消します');
+    expect(view.title).not.toContain('「」');
+  });
+
+  it('空白だけの名前も名前のない地物として呼ぶ', () => {
+    const view = buildDeleteImpactView({ impact: impactOf({}), targetName: '  ', nameOf });
+    expect(view.title).toBe('名前のない地物を全部の年から消します');
+  });
+});

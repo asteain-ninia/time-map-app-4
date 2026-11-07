@@ -25,6 +25,7 @@ import {
   editableTargetFromEvent,
   isEditableTarget,
 } from './focus-guard';
+import type { ToolKeyStroke } from './tool-keys';
 import { MAP_FOCUS_ONLY_COMMANDS, focusIsOnMap, refusesKeyRepeat } from './map-focus-scope';
 import {
   DISPATCH_RESULT,
@@ -61,11 +62,11 @@ export interface UseShortcutsOptions {
    * そこへ到達しない（どのコマンドが呼ばれたのかを知る手がかりが無い）。ここで打鍵を
    * 解いてから **実行せずに** 呼び出し側へ渡すと、状態行に理由を出せる。
    *
-   * **渡してよいのは「ダイアログが鍵盤を持っているとき」だけ**である。道具が持っている
-   * ときは Escape / Ctrl+Z を道具自身が受けて**ちゃんと効いている**ので、断り文を出すと
-   * 嘘になる。
+   * 道具が持っているときも渡す（B141）。ただし道具自身が受けて**ちゃんと効いている**打鍵
+   * （Escape / Ctrl+Z）に断り文を出すと嘘になるので、何を言うかは呼び出し側が打鍵ごとに決める
+   * （`focus-owner.ts` の `shortcutRefusalOf`）。
    */
-  readonly onSuspendedRefusal?: (id: CommandId) => void;
+  readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
 }
 
 /**
@@ -181,8 +182,19 @@ export function useShortcuts(options: UseShortcutsOptions): void {
           if (allowedResult !== DISPATCH_RESULT.Unbound) e.preventDefault();
           return;
         }
+        // 止めていなくても効かない打鍵には断りを出さない（B141）。地図に焦点が無いときの `U` は
+        // 止めていなくても何もしないので、「道具の作業中だから使えない」と言うと理由が違う。
+        // 押しっぱなしの繰り返しでは、同じ断りを書き直さない。
+        if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
+        if (e.repeat) return;
+        // **ほかの部品が既に受けた打鍵は断らない**（B141 の手直し）。一覧の行は F2 を自分で受けて
+        // 改名欄を開き、preventDefault だけして window まで流す（`FeatureLedger.tsx`）。ここで断ると、
+        // 改名欄が開いたのに「使えません」と出る。受けた印は preventDefault で読む（部品ごとの
+        // 一覧を作らない）。道具の打鍵の受け口は window に後から付くことがあるので、そちらは
+        // 呼び出し側が組み合わせで見る（`focus-owner.ts` の `shortcutRefusalOf`）。
+        if (e.defaultPrevented) return;
         // 実行はしない。**理由だけ**を呼び出し側へ渡す（preventDefault もしない）。
-        onSuspendedRefusal?.(id);
+        onSuspendedRefusal?.(id, e);
         return;
       }
 

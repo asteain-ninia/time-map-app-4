@@ -656,3 +656,70 @@ describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
     expect(asked).toBe(0);
   });
 });
+
+// B138 — 1 本の編集の口が頂点の移動・面の移動・辺からの頂点の追加を確定する。操作名（確定と取り消しの
+// 文）は束ねを作るときに決まるので、本番は道具ごとに束ねを選ぶ（`runProcessFor`）。以前は 1 本の束ねで
+// 操作名を渡さず、どれも「素性の変更」と言っていた。
+describe('runProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () => {
+  function setupByTool(hit: HitResult, extra: ExtraDeps = {}) {
+    const asked: string[] = [];
+    const released: string[] = [];
+    let minted = 0;
+    const editSession = createEditSessionPort<FakeState>({
+      screenToWorld,
+      anchorTime: () => timePointYear(1200),
+      currentState: () => ({ applied: 0 }),
+      runProcessFor: (tool) => (proposal) => {
+        asked.push(`${tool}:${proposal.featureId}`);
+        return { status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [] };
+      },
+      buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
+      onReleased: (_o, tool) => released.push(tool),
+      nextVertexId: () => asVertexId(`new-${(minted += 1)}`),
+      ...extra,
+    });
+    const dispatcher = new PointerDispatcher({
+      getMode: () => EDIT_MODE.Edit,
+      camera: new FakeCamera(),
+      hitTester: { hitTest: () => hit },
+      selection: new FakeSelection(),
+      editSession,
+      add: { press: () => {} },
+      contextMenu: { request: () => {} },
+    });
+    const drag = (): void => {
+      dispatcher.pointerDown(ptr(1, 10, 10));
+      dispatcher.pointerMove(ptr(1, 40, 40));
+      dispatcher.pointerUp(ptr(1, 40, 40));
+    };
+    return { dispatcher, asked, released, drag };
+  }
+
+  it('頂点を引いたら頂点の移動の束ね', () => {
+    const { asked, released, drag } = setupByTool(vertexHit(asFeatureId('L'), asVertexId('v0')));
+    drag();
+    expect(asked).toEqual([`${EDIT_TOOL.VertexMove}:L`]);
+    expect(released).toEqual([EDIT_TOOL.VertexMove]);
+  });
+
+  it('面を丸ごと引いたら地物の移動の束ね', () => {
+    const { asked, released, drag } = setupByTool(featureBodyHit(asFeatureId('L')), {
+      featureMoveAllowed: () => true,
+    });
+    drag();
+    expect(asked).toEqual([`${EDIT_TOOL.FeatureMove}:L`]);
+    expect(released).toEqual([EDIT_TOOL.FeatureMove]);
+  });
+
+  it('辺を引いても、辺の中点の印を押しても、頂点の追加の束ね', () => {
+    const edge = edgeHit(asFeatureId('L'), asVertexId('v0'), asVertexId('v1'));
+    const dragged = setupByTool(edge);
+    dragged.drag();
+    expect(dragged.asked).toEqual([`${EDIT_TOOL.EdgeAdd}:L`]);
+    const clicked = setupByTool(edge, { edgeClickPoint: () => ({ lon: 5, lat: 5 }) });
+    clicked.dispatcher.pointerDown(ptr(1, 10, 10));
+    clicked.dispatcher.pointerUp(ptr(1, 10, 10));
+    expect(clicked.asked).toEqual([`${EDIT_TOOL.EdgeAdd}:L`]);
+    expect(clicked.released).toEqual([EDIT_TOOL.EdgeAdd]);
+  });
+});

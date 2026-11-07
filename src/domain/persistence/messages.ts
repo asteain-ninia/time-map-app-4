@@ -7,6 +7,15 @@
 // 名前や年を埋め込む文は、組み立てをここに置いた小さな関数にしてある。数や名前の
 // 計算（`String(...)`・件数の数え上げ）は呼ぶ側に残し、ここでは埋め込むだけにする。
 
+/** 名前のない地物を文の中で呼ぶ語（B142。画面側の `ui/strings.ts` の `FEATURE_NAME_TEXT` と同じ語。中核は画面側を読み込めないので、ここにも置く）。 */
+const UNNAMED_FEATURE = '名前のない地物';
+const UNNAMED_AGGREGATE = '名前のない集約地物';
+
+/** 「名前」か、名前が空なら「名前のない地物」（カギ括弧を付けない。B142）。 */
+function quoted(name: string): string {
+  return name.trim() === '' ? UNNAMED_FEATURE : `「${name}」`;
+}
+
 export const PERSISTENCE_MESSAGES = {
   // --- 読み込みの入口（boundary.ts） ---
   versionMissing:
@@ -30,23 +39,25 @@ export const PERSISTENCE_MESSAGES = {
 
   // --- 保存の前に聞く板の 1 行（pre-save.ts の preSaveConfirmLines） ---
   preSaveParentAbsent: (name: string, year: string, parentName: string): string =>
-    `「${name}」は${year}に、その年には居ない上位領域「${parentName}」を指しています`,
+    `${quoted(name)}は${year}に、その年には居ない上位領域${quoted(parentName)}を指しています`,
   preSaveParentAbsentRepair: ' → 次に開くと、上位領域が居ない年の間だけ最上位にします',
   /** 食い違っている下位領域の名前を並べるときの区切り。 */
   preSaveRelatedSeparator: '・',
+  /** 食い違っている下位領域を並べるときの 1 件の呼び方（名前が空なら「名前のない地物」。B142）。 */
+  preSaveRelatedName: (name: string): string => (name.trim() === '' ? UNNAMED_FEATURE : name),
   preSaveChildListMismatch: (name: string, year: string): string =>
-    `「${name}」の下位領域の一覧が、${year}の実際の所属と食い違っています`,
+    `${quoted(name)}の下位領域の一覧が、${year}の実際の所属と食い違っています`,
   preSaveChildListMismatchWithRelated: (name: string, year: string, related: string): string =>
-    `「${name}」の下位領域の一覧が、${year}の実際の所属と食い違っています（${related}）`,
+    `${quoted(name)}の下位領域の一覧が、${year}の実際の所属と食い違っています（${related}）`,
   preSaveChildListMismatchRepair: ' → 次に開くと、一覧を各年の実際の所属に合わせます',
   preSaveEmptyAggregate: (name: string, year: string): string =>
-    `集約地物「${name}」には、${year}に下位領域が 1 件もありません`,
+    `${name.trim() === '' ? UNNAMED_AGGREGATE : `集約地物「${name}」`}には、${year}に下位領域が 1 件もありません`,
   preSaveEmptyAggregateRepairable: (name: string): string =>
-    ` → 次に開くと、下位領域の居ない年の間だけ「${name}」を無くします（ほかの年の記録は残ります）`,
+    ` → 次に開くと、下位領域の居ない年の間だけ${quoted(name)}を無くします（ほかの年の記録は残ります）`,
   preSaveEmptyAggregateAsk:
     ' → 次に開くと、どうするかを聞かれます（この集約地物には下位領域の居る年が無いため、読み込みから外すことになります）',
   preSaveTopologyOther: (name: string, year: string): string =>
-    `「${name}」の上位領域のつながりが、${year}に食い違っています → 次に開くと直し方を聞かれます`,
+    `${quoted(name)}の上位領域のつながりが、${year}に食い違っています → 次に開くと直し方を聞かれます`,
 
   // --- 修復の選択肢（repair.ts の LABELS） ---
   repairDropFeatureWithMissingVertex: '存在しない頂点を参照している地物を読み込みから除外します。',

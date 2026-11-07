@@ -236,11 +236,14 @@ import { PersistentOptionSlot } from './shell/PersistentOptionSlot';
 import {
   FOCUS_OWNER,
   deriveFocusOwner,
+  SHORTCUT_REFUSAL,
   explainsRefusal,
+  shortcutRefusalOf,
   suspendsContextMenu,
   suspendsShortcuts,
   type FocusOwner,
 } from './shell/focus-owner';
+import { DRAFTING_TOOL, type DraftingTool, type ToolKeyStroke } from './shell/tool-keys';
 import { ESCAPE_STEP, escapeHasWork, nextEscapeStep } from './shell/escape-ladder';
 import { useTextFocused } from './shell/useTextFocused';
 import { SidebarFocusStore } from './shell/sidebar-focus';
@@ -683,6 +686,7 @@ export function App(): JSX.Element {
   // 下書きを持っているときは **メニューは開くが選択を変えない**。真偽値 1 個では後者を
   // 表現できず、作図中の右クリックが下書きを壊していた（バグ狩り #1。重症度 4）。
   const focusOwnerRef = useRef<FocusOwner>(FOCUS_OWNER.None);
+  const draftingToolsRef = useRef<readonly DraftingTool[]>([]);
   /** 確認の板が開いた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。 */
   const boardOpenedRef = useRef<(() => void) | null>(null);
   // 引いている最中の年（`map/drag-year.ts`）。地図の押下の層が呼び、ここが再生と状態行へつなぐ。
@@ -2584,7 +2588,14 @@ export function App(): JSX.Element {
         .reverse()
         .find((e) => compareTimePoints(e.start, at, calendar) <= 0);
       if (entry === undefined) {
-        statusMessageStore.failure(PROPERTY_STRINGS.endHereNoOwnSeries(''));
+        // 自分の年表はあるが、この年にはまだ始まっていない（B142 で直した。以前は空の名前で
+        // 「親の「」が持っている」と、事実と違う理由を言っていた）。
+        const first = history.series.entries[0];
+        statusMessageStore.failure(
+          first === undefined
+            ? PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed
+            : PROPERTY_STRINGS.notYetState(formatYear(first.start.year)),
+        );
         return;
       }
       // **黙らない**（手直し 3 回目 / 締め D）: 後ろの続いていた記録が一緒に終わる・下位領域を
@@ -3585,23 +3596,28 @@ export function App(): JSX.Element {
    * **止めている間に押された打鍵の理由を出す**（増分 3。現状.md B28 の第 2 の理由 /
    * 「打ちかけの確認中に Ctrl+K を押したとき、止まるだけでなく理由を出す」）。
    *
-   * ダイアログが鍵盤を持っているときだけ渡す。道具が持っているときは Escape / Ctrl+Z が
-   * 道具側で**実際に効いている**ので、断り文を出すと嘘になる。Escape（選択解除）は
-   * ダイアログ自身が閉じる打鍵なので黙って通す。
+   * ダイアログ・板・道具の下書きが鍵盤を持っているときに渡す（`explainsRefusal`）。何を言うか、
+   * 黙るかは `shortcutRefusalOf` が決める: Escape はどの持ち主でも閉じる・捨てる打鍵なので黙り、
+   * 道具が持っているときは道具が自分で受ける Ctrl+Z なども黙る（断ると、実際に効いているのに
+   * 「使えません」と言う嘘になる）。道具が受けない `U` や Delete は、以前は黙って止まっていた（B141）。
    */
   const onSuspendedShortcut = useCallback(
-    (id: CommandId): void => {
-      if (id === COMMAND_ID.EditDeselect) return; // Escape はダイアログを閉じる打鍵。
+    (id: CommandId, stroke: ToolKeyStroke): void => {
       // **止めている理由が違えば、次の一手も違う**（増分 5 の手直し A4）。確認は
-      // 「答える」、板は「閉じる（Esc）」である。同じ文を使い回すと、板を開いている
-      // 利用者に「答えるべき確認」を探させることになる。
+      // 「答える」、板は「閉じる（Esc）」、道具は「確定するかやめる」である。同じ文を使い回すと、
+      // 板を開いている利用者に「答えるべき確認」を探させることになる。
+      // 道具が受ける打鍵かは、作業中の道具とその打鍵の組み合わせで決める（B141 の手直し）。
+      const refusal = shortcutRefusalOf(focusOwnerRef.current, id, stroke, draftingToolsRef.current);
+      if (refusal === null) return;
       const label = MENU_ITEM_LABELS[id];
       // 止めた打鍵は何も変えていないので、直前の結果のボタン（「測量の線を消しました［戻す］」の
       // ［戻す］）は残す（統合 8A〜8D の継ぎ目の検証 1-1）。
       statusMessageStore.refusalKeepingAction(
-        focusOwnerRef.current === FOCUS_OWNER.Popover
+        refusal === SHORTCUT_REFUSAL.Popover
           ? APP_STRINGS.shortcutBusyPopover(label)
-          : APP_STRINGS.shortcutBusy(label),
+          : refusal === SHORTCUT_REFUSAL.Tool
+            ? APP_STRINGS.shortcutBusyTool(label)
+            : APP_STRINGS.shortcutBusy(label),
       );
     },
     [statusMessageStore],
@@ -3617,6 +3633,16 @@ export function App(): JSX.Element {
   // **増分 5 の手直し A1: 判定を口の側へ移した。** 「捨てる」と「昇格させない」は別の
   // ふるまいなので、ここで真偽値へ潰さず、持ち主そのものを渡す。
   focusOwnerRef.current = focusOwner;
+  // 作業中の道具（止めた打鍵を道具が自分で受けるかを、断る前に見る。B141 の手直し）。
+  draftingToolsRef.current = [
+    ...(addDrawing ? [DRAFTING_TOOL.Add] : []),
+    ...(knifeDrawing ? [DRAFTING_TOOL.Knife] : []),
+    ...(mergeDrawing ? [DRAFTING_TOOL.Merge] : []),
+    ...(reparentDrawing ? [DRAFTING_TOOL.Reparent] : []),
+    ...(ringEditDrawing ? [DRAFTING_TOOL.RingEdit] : []),
+    ...(drillDrawing ? [DRAFTING_TOOL.Drill] : []),
+    ...(surveyDrafting ? [DRAFTING_TOOL.Survey] : []),
+  ];
   toolDraftRef.current = toolOwnsKeyboard;
   // 確認の板が開いた瞬間を地図の入力へ知らせる（B114 の検証。押している最中の押下を畳む）。判定は
   // 右クリックを止めるのと同じ 1 本。描画の確定と同時に走らせ、次のポインタの合図より必ず先に畳む。

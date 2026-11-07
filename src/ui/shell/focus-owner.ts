@@ -29,6 +29,9 @@
 // 区別する**のは、`map` が「地図が鍵盤を持っている（＝打鍵が全部通る）」という
 // 積極的な状態だからで、載っていないうちに通すと行き先の無い打鍵になる。
 
+import { COMMAND_ID, type CommandId } from './commands';
+import { toolReceivesKey, type DraftingTool, type ToolKeyStroke } from './tool-keys';
+
 /** 鍵盤の持ち主の語彙（設計書 §D.1 の 6 値）。 */
 export const FOCUS_OWNER = {
   /** 確認・作業ダイアログ、右クリックメニュー、メニューバー。 */
@@ -139,14 +142,71 @@ export function promotesOnContextMenu(input: Pick<FocusOwnerInput, 'toolDrawing'
 /**
  * **止めている理由を利用者へ出すか**（増分 3 の「効かなかったことを伝える口」）。
  *
- * ダイアログ **とポップオーバー**が持っているときに出す。道具が持っているときは
- * Escape / Ctrl+Z が道具側で**実際に効いている**ので、断り文を出すと嘘になる。
+ * ダイアログ・ポップオーバー・**道具の下書き**が持っているときに出す。何を言うか（言わないか）は
+ * {@link shortcutRefusalOf} が打鍵ごとに決める。
  *
  * **増分 5 の手直し A4: ポップオーバーを足した。** 「深さ ▾」「吸着 ▾」を開いたまま
  * Delete や Ctrl+S を押すと、止まるだけで **理由が出なかった** ―― 板の中で操作している
  * つもりの利用者から見ると「押しても何も起きない」である。板は Escape 1 つで閉じられる
  * ので、「いま板が開いています」と言えれば次の一手が分かる。
+ *
+ * **B141: 道具の下書きを足した。** 以前は「道具が持っているときは Escape / Ctrl+Z が道具側で
+ * 実際に効いているので、断り文を出すと嘘になる」として外していた。それが正しいのはその打鍵
+ * だけで、分けるの線を引いている最中の `U`（測る）や Delete は、どの道具も受けずに黙って
+ * 止まっていた。道具が自分で受ける打鍵だけを外す（打鍵の組み合わせで見る。`tool-keys.ts`）。
  */
 export function explainsRefusal(owner: FocusOwner): boolean {
-  return owner === FOCUS_OWNER.Modal || owner === FOCUS_OWNER.Popover;
+  return (
+    owner === FOCUS_OWNER.Modal ||
+    owner === FOCUS_OWNER.Popover ||
+    owner === FOCUS_OWNER.ToolDrawing
+  );
+}
+
+/** 止めた打鍵に添える断りの種類（B141）。次の一手が違うので、文も違う。 */
+export const SHORTCUT_REFUSAL = {
+  /** 確認・ダイアログに答える。 */
+  Modal: 'modal',
+  /** 開いている板を閉じる（Esc）。 */
+  Popover: 'popover',
+  /** 道具の作業を確定するか、Esc でやめる。 */
+  Tool: 'tool',
+} as const;
+
+export type ShortcutRefusal = (typeof SHORTCUT_REFUSAL)[keyof typeof SHORTCUT_REFUSAL];
+
+/**
+ * 止めた打鍵に何を言うか（B141）。言わないなら null。
+ *
+ * Escape はダイアログ・板を閉じる打鍵で、道具では下書きを捨てる打鍵なので、どの持ち主でも黙る。
+ * 道具が持っているときは、作業中の道具が **その打鍵の組み合わせ**を自分で受けるなら黙る
+ * （`tool-keys.ts` の `toolReceivesKey`）。B141 の手直し: 以前はコマンド単位（取り消し・やり直し
+ * の全体）で外していたので、分けるが受けない Ctrl+Y まで黙っていた。同じ「取り消し」の割り当て
+ * でも、道具が受けるのは Ctrl+Z／⌘Z だけで Shift・Alt つきは受けない（`isToolUndoKey`）ので、
+ * 組み合わせで見ないと決まらない。
+ *
+ * 戻す点が無い局面では取り消し・やり直しは大域へ通す（`App.tsx` の `HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT`）
+ * ので、ここに来ない。
+ */
+export function shortcutRefusalOf(
+  owner: FocusOwner,
+  id: CommandId,
+  stroke?: ToolKeyStroke,
+  draftingTools: readonly DraftingTool[] = [],
+): ShortcutRefusal | null {
+  if (id === COMMAND_ID.EditDeselect) return null;
+  switch (owner) {
+    case FOCUS_OWNER.Modal:
+      return SHORTCUT_REFUSAL.Modal;
+    case FOCUS_OWNER.Popover:
+      return SHORTCUT_REFUSAL.Popover;
+    case FOCUS_OWNER.ToolDrawing:
+      return stroke !== undefined && draftingTools.some((tool) => toolReceivesKey(tool, stroke))
+        ? null
+        : SHORTCUT_REFUSAL.Tool;
+    case FOCUS_OWNER.Text:
+    case FOCUS_OWNER.Map:
+    case FOCUS_OWNER.None:
+      return null;
+  }
 }

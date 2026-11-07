@@ -8,11 +8,25 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { COMMAND_ID } from './commands';
+import { DRAFTING_TOOL, type ToolKeyStroke } from './tool-keys';
+
+/** 打鍵の形（Ctrl は ctrl が真のとき）。 */
+const key = (k: string, ctrl = false, shift = false): ToolKeyStroke => ({
+  key: k,
+  ctrlKey: ctrl,
+  metaKey: false,
+  shiftKey: shift,
+  altKey: false,
+});
+
 import {
   FOCUS_OWNER,
   deriveFocusOwner,
+  SHORTCUT_REFUSAL,
   explainsRefusal,
   promotesOnContextMenu,
+  shortcutRefusalOf,
   suspendsContextMenu,
   suspendsShortcuts,
   type FocusOwner,
@@ -88,13 +102,50 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
     }
   });
 
-  it('断り文を出すのはダイアログと板のとき（道具のときは本当に効いている）', () => {
+  it('断り文を出すのはダイアログ・板・道具の下書きのとき', () => {
     // 増分 5 の手直し A4: ポップオーバーを足した。板を開いたまま Delete / Ctrl+S を
     // 押すと止まるだけで理由が出ず、「押しても何も起きない」に見えていた。
+    // B141: 道具の下書きを足した。分けるの線を引いている最中の U が黙って止まっていた。
     for (const owner of ALL_OWNERS) {
       expect(explainsRefusal(owner), owner).toBe(
-        owner === FOCUS_OWNER.Modal || owner === FOCUS_OWNER.Popover,
+        owner === FOCUS_OWNER.Modal ||
+          owner === FOCUS_OWNER.Popover ||
+          owner === FOCUS_OWNER.ToolDrawing,
       );
+    }
+  });
+
+  it('B141: 道具の下書き中は、道具が受けない打鍵（U・Delete）にだけ断りを出す', () => {
+    const tool = FOCUS_OWNER.ToolDrawing;
+    const knife = [DRAFTING_TOOL.Knife];
+    expect(shortcutRefusalOf(tool, COMMAND_ID.ToolsSurvey, key('u'), knife)).toBe(SHORTCUT_REFUSAL.Tool);
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditDelete, key('Delete'), knife)).toBe(SHORTCUT_REFUSAL.Tool);
+    // 道具が自分で受けて実際に効いている打鍵に「使えません」と言うと嘘になる。
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditDeselect, key('Escape'), knife)).toBeNull();
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditUndo, key('z', true), knife)).toBeNull();
+  });
+
+  it('B141 の手直し: 道具が受けるかは打鍵の組み合わせで決める（分けるは Ctrl+Z だけを受ける）', () => {
+    const tool = FOCUS_OWNER.ToolDrawing;
+    const knife = [DRAFTING_TOOL.Knife];
+    // やり直し（Ctrl+Y・Ctrl+Shift+Z）はどの道具も受けない（`isToolUndoKey`）。以前は Ctrl+Y が
+    // 黙って何も起きなかった。断る。
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo, key('Z', true, true), knife)).toBe(SHORTCUT_REFUSAL.Tool);
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo, key('y', true), knife)).toBe(SHORTCUT_REFUSAL.Tool);
+    // 測るは点を戻さないので、測っている最中の Ctrl+Z も断る。
+    expect(
+      shortcutRefusalOf(tool, COMMAND_ID.EditUndo, key('z', true), [DRAFTING_TOOL.Survey]),
+    ).toBe(SHORTCUT_REFUSAL.Tool);
+  });
+
+  it('断りの種類は持ち主で決まり、Escape はどの持ち主でも黙る', () => {
+    expect(shortcutRefusalOf(FOCUS_OWNER.Modal, COMMAND_ID.EditUndo)).toBe(SHORTCUT_REFUSAL.Modal);
+    expect(shortcutRefusalOf(FOCUS_OWNER.Popover, COMMAND_ID.EditUndo)).toBe(SHORTCUT_REFUSAL.Popover);
+    for (const owner of ALL_OWNERS) {
+      expect(shortcutRefusalOf(owner, COMMAND_ID.EditDeselect), owner).toBeNull();
+    }
+    for (const owner of [FOCUS_OWNER.Map, FOCUS_OWNER.Text, FOCUS_OWNER.None]) {
+      expect(shortcutRefusalOf(owner, COMMAND_ID.ToolsSurvey), owner).toBeNull();
     }
   });
 

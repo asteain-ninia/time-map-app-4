@@ -29,6 +29,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 import { createLiveShapeEditBinding, type DomainRoot } from './consistency-binding';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 import { formatConflictTime } from './conflict/model';
 import { featuresAt, verticesAt } from './live-lookup';
 
@@ -92,7 +93,7 @@ function bindingOf(root: DomainRoot) {
     getRoot: () => root,
     nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
     nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
-  });
+  }, UI_COMMAND_LABEL.FeatureMove);
 }
 function moveFace(root: DomainRoot, id: string, dLon: number) {
   const feature = featuresAt(root, T).find((f) => f.id === asFeatureId(id))!;

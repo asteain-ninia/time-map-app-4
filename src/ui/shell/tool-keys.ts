@@ -1,0 +1,59 @@
+// UI layer (shell): **道具の作業中に、道具が自分で受ける打鍵**の唯一の置き場（B141 の手直し）。
+//
+// 道具が下書き（打った点・分断線・掴んだ対象）を持っているあいだ、大域の打鍵の割り振りは止まる
+// （`focus-owner.ts` の `suspendsShortcuts`）。止めた打鍵には理由を言うが、**道具が自分で受けて
+// 実際に効いている打鍵**に「使えません」と言うと嘘になる。どの打鍵を受けるかは道具ごとに違い、
+// 同じコマンドでも組み合わせで違う ―― 点を戻す道具は Ctrl+Z を受けるが、同じ「取り消し」の
+// 割り当てでも Shift・Alt つきは受けない。だから **コマンドではなく打鍵の組み合わせで**決める。
+//
+// 「1 つ戻す」の打鍵の規則そのものは `tool-undo-key.ts` の `isToolUndoKey` 1 本で、道具の打鍵の
+// 受け口（`AddToolController` などの `onKey`）もそれを引く。ここはそれに「どの道具が受けるか」を
+// 足すだけで、規則の写しは作らない（教訓 5.44）。
+//
+// 純粋（DOM に触らない）。
+
+import { isToolUndoKey } from './tool-undo-key';
+
+/** 判定に使う打鍵の形（`KeyboardEvent` の一部）。 */
+export type ToolKeyStroke = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
+
+/** 下書きを持つ道具（`App.tsx` の「道具が鍵盤を持っている」の入力と 1 対 1）。 */
+export const DRAFTING_TOOL = {
+  Add: 'add',
+  Knife: 'knife',
+  Merge: 'merge',
+  Reparent: 'reparent',
+  RingEdit: 'ring-edit',
+  Drill: 'drill',
+  Survey: 'survey',
+} as const;
+
+export type DraftingTool = (typeof DRAFTING_TOOL)[keyof typeof DRAFTING_TOOL];
+
+/**
+ * **打った点を 1 つ戻す**道具。追加・分ける・輪郭・穴あけ。結ぶ・所属変更には戻す点が無く、
+ * 測るの下書きは Escape でしか捨てない。
+ */
+const UNDOES_POINT: ReadonlySet<DraftingTool> = new Set<DraftingTool>([
+  DRAFTING_TOOL.Add,
+  DRAFTING_TOOL.Knife,
+  DRAFTING_TOOL.RingEdit,
+  DRAFTING_TOOL.Drill,
+]);
+
+/**
+ * その道具で **点を 1 つ戻す打鍵**か。Ctrl+Z（Mac は ⌘Z）だけで、Ctrl+Shift+Z と Ctrl+Y はやり直し
+ * なので受けない（`isToolUndoKey`）。点を戻す局面かどうか（点があるか）は道具が自分で見る。
+ */
+export function undoesToolPoint(tool: DraftingTool, e: ToolKeyStroke): boolean {
+  return UNDOES_POINT.has(tool) && isToolUndoKey(e);
+}
+
+/**
+ * その道具が作業中に **自分で受ける打鍵**か。Escape はどの道具も受ける（下書きを捨てる・対象を
+ * 離す段）。Enter も受けるが、大域の割り当てが無いのでここでは数えない。
+ */
+export function toolReceivesKey(tool: DraftingTool, e: ToolKeyStroke): boolean {
+  if (e.key === 'Escape') return true;
+  return undoesToolPoint(tool, e);
+}

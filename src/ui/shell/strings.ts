@@ -55,6 +55,12 @@ export const APP_STRINGS = {
    */
   shortcutBusyPopover: (label: string): string =>
     `「${label}」はいま使えません。開いている板を閉じてから（Esc）、もう一度押してください。`,
+  /**
+   * 道具の作業中（点を打っている・対象を掴んでいる）の断り（B141）。道具が自分で受けない打鍵
+   * （分けるの線を引いている最中の U など）は、以前は黙って止まっていた。
+   */
+  shortcutBusyTool: (label: string): string =>
+    `「${label}」はいま使えません。道具の作業中です。確定するか Esc でやめてから、もう一度押してください。`,
   mapAriaLabel: 'メインマップ領域',
   /**
    * 「必ず描く」が働いたときの知らせ（増分 4 / 設計書 §D.6 の規則 2・§H.5）。

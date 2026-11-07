@@ -798,3 +798,21 @@ describe('DrillToolController — 素性を入れている最終段階の幕（N
     h.unmount();
   });
 });
+
+// B143: 緯度 ±90° の外には頂点を置かない。輪郭の道具と同じく、押したときに断って理由を言う
+// （以前は黙って置き、保存のときに「対象の中に収まっていない」と違う理由で断っていた）。
+describe('DrillToolController — 世界の外（B143）', () => {
+  it('緯度 ±90 度の外を押しても頂点は増えず、理由が日本語で出る。90 度ちょうどは置ける', () => {
+    const h = mountDrill();
+    activateDrill(h.store);
+    clickInput(5, 5); // 対象を選ぶ（頂点は置かない）
+    clickInput(5, 120);
+    expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');
+    expect(screen.getByTestId('drill-message').textContent).toContain('世界の外');
+    clickInput(5, -95);
+    expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');
+    clickInput(5, 90);
+    expect(screen.getByTestId('drill-vertex-count').textContent).toBe('1');
+    h.unmount();
+  });
+});
