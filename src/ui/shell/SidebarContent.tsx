@@ -57,6 +57,7 @@ import { doneIdsOf, stepIndex } from '../discovery/bundle';
 import type { LedgerCommandStore } from '../discovery/ledger-commands';
 import type { LedgerFilterFocusStore } from '../discovery/ledger-focus';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
+import { vertexOwnersUnderFilter } from '../map/filtered-display';
 import type { SessionStore } from '../state/store';
 import {
   PropertyPanel,
@@ -526,6 +527,8 @@ function PropertyPanelHost<S>(props: {
   // The display-control slice — an owner-lookup input (below): a depth/focus change
   // swaps this reference wholesale (identity == value, bughunt3), re-deriving the lookup.
   const displayControl = useStore(store, (s) => s.displayControl);
+  // 絞り込み（個別非表示など）も持ち主の入力（B42: 隠れた持ち主の代わりに見えている地物が引く）。
+  const filter = useStore(store, (s) => s.filter);
 
   // FR-81 / 現状.md §5「owner lookup の結線」(S4b root fix): the panel's `ownerLookup`
   // resolves each selected vertex to its OWNING feature so a vertex-only selection
@@ -535,7 +538,8 @@ function PropertyPanelHost<S>(props: {
   // ません」on real hardware — regardless of display state (honest-stub left un-wired,
   // 教訓 5.7).
   //
-  // SINGLE TRUTH SOURCE (教訓 5.29): owners come from resolveDisplayFor's `owners` map
+  // SINGLE TRUTH SOURCE (教訓 5.29): owners come from `vertexOwnersUnderFilter` (resolveDisplayFor's
+  // `owners` map, 絞り込みが効いていれば見えている地物の中で選び直した表 — B42)
   // — the EXACT vertex→feature map the click hit-test grabs from and the renderer
   // draws (display-resolution-cache). What the user could CLICK to select is precisely
   // what the panel can resolve back to a feature; the two can never drift. The bundle
@@ -550,8 +554,11 @@ function PropertyPanelHost<S>(props: {
   // against the live resolution (教訓 5.3, no stale capture: the body reads the root /
   // time FRESH through getRoot / getTime — `domain` / `currentTime` gate the closure).
   const ownerLookup = useMemo<VertexOwnerLookup>(
-    () => ownerLookupFromMap(resolveDisplayFor(getRoot(), getTime(), displayControl).owners),
-    [getRoot, getTime, domain, currentTime, displayControl],
+    () =>
+      ownerLookupFromMap(
+        vertexOwnersUnderFilter(resolveDisplayFor(getRoot(), getTime(), displayControl), filter),
+      ),
+    [getRoot, getTime, domain, currentTime, displayControl, filter],
   );
 
   // FR-20 / FR-35: the target feature's 面積（km²）, resolved LIVE from the domain +

@@ -10,13 +10,17 @@
 //   2. 循環参照防止: 候補は「対象地物自身」または「対象の下位領域すべて (U08 で
 //      列挙、循環に耐える走査＝教訓 5.28)」に含まれてはならない。ただし対象の
 //      上位領域は直轄化のため候補に含む (FR-48 の例外を実装で削らない＝教訓 5.25)。
-//   3. 存在期間整合: 候補上位領域の存在期間が対象の存在期間と両立し、対象を下位に
-//      加えても「親領域＝下位領域の和」を将来満たせる位置にあること (U08 の形状＝和
-//      検証の前提条件として評価)。
+//   3. 存在期間整合 (FR-48「存在期間において親領域＝下位領域の和を将来満たせる位置に
+//      あること」) は、`forest` が対象時刻の切り口 (錨を引いてその時刻に存在する地物
+//      だけを集めたもの) から組まれていることで満たす: 切り口に居る 2 件はその時刻に
+//      両方とも存在する。地物の飾りの開始年／終了年 (`attributes.startYear / endYear`)
+//      は読まない ―― 表示専用で、追加や分割が「いま見ている年」を書くだけの値なので、
+//      別の年に分けた片どうしを所属変更できなかった (`docs/現状.md` の B135 と同じ
+//      誤り。結合の precondition.ts と同じ直し)。
 //
 // 下位領域列挙・循環判定は U08 (forest) の循環安全走査を経由し再実装しない。
 
-import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, type Feature } from '../feature';
+import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf } from '../feature';
 import { descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
 
@@ -26,8 +30,6 @@ export const AFFILIATION_REJECT = {
   SameFeature: 'same-feature',
   /** 候補が対象の下位領域 (孫含む) — 循環参照になる。 */
   Cycle: 'cycle',
-  /** 候補の存在期間が対象と両立しない (親＝下位の和を将来満たせない)。 */
-  ExistencePeriod: 'existence-period',
   /** 対象が対象時刻に存在しない / 解決できない。 */
   TargetMissing: 'target-missing',
   /** 直接所属変更の対象種別が不正 (集約を直接張り替えようとした等)。 */
@@ -63,29 +65,15 @@ function illegal(reason: AffiliationRejectKind): LegalityVerdict {
 }
 
 /**
- * 存在期間 [startYear, endYear] が両立するか (閉区間の重なり)。トレランス/座標量子化
- * は形状に関する話であり、ここは年スカラーの区間重なりで判定する。対象を下位に加えた
- * とき「親領域＝下位領域の和」を将来満たせるためには、両者の存在期間が少なくとも一点で
- * 重なっている必要がある (重なりが空なら、その期間に親が子を含むことは原理的に不能)。
- */
-export function existencePeriodsCompatible(a: Feature, b: Feature): boolean {
-  const aStart = a.attributes.startYear;
-  const aEnd = a.attributes.endYear;
-  const bStart = b.attributes.startYear;
-  const bEnd = b.attributes.endYear;
-  return aStart <= bEnd && bStart <= aEnd;
-}
-
-/**
  * 候補 `candidateId` が対象 `targetId` の合法な新上位領域か、を判定する単一述語
- * (教訓 5.26: 候補算出と確定前検証で共有)。`forest` は対象時刻で確定済みの面情報集合
- * から構築されたもの。
+ * (教訓 5.26: 候補算出と確定前検証で共有)。`forest` は対象時刻の切り口 (その時刻に
+ * 存在する地物だけ) から構築されたもの。そこに居る 2 件はその時刻に両方とも存在する
+ * ので、存在期間の両立は別に判定しない (飾りの開始年／終了年は読まない)。
  *
  * 判定順 (FR-48):
  *   1. 同一地物 / 候補不在 → SameFeature。
  *   2. 候補が対象の下位領域 (循環安全に列挙) → Cycle。対象の上位領域は除外しない
  *      (直轄化のため候補に含む＝教訓 5.25)。
- *   3. 存在期間が両立しない → ExistencePeriod。
  *
  * 性能: 候補ごとに対象の子孫集合を再走査すると O(n) の DFS が候補数ぶん走り、
  * 一覧算出が O(n²) に退化する (受け入れ基準 6)。対象の子孫は候補に依らず不変なので、
@@ -123,18 +111,13 @@ export function isLegalNewParent(
     targetDescendants ?? new Set(descendantIds(forest, targetId));
   if (descendants.has(candidateId)) return illegal(AFFILIATION_REJECT.Cycle);
 
-  // 存在期間整合 (親＝下位の和を将来満たせる位置にあること)。
-  if (!existencePeriodsCompatible(target, candidate)) {
-    return illegal(AFFILIATION_REJECT.ExistencePeriod);
-  }
-
   // 分け残し（直轄領）は親にしない（司令塔の決定 (8)）。見分けるのは **データの印**
   // （{@link isDirectDomainLeaf}）で、**名前は見ない**（所有者の裁定 2026-09-07）。
   // 利用者が「○○ 直轄領」と名付けた普通の末端は親にでき、印のある分け残しは名前を
   // 変えても親にできない。印を立てるのは FR-37 で直轄領を生む 1 か所
   // （promotion/promote.ts の buildDirectDomainForLeaf）だけである。
   //
-  // **順番は最後**である ―― 循環や存在期間の違反は「構造として成り立たない」ので、
+  // **順番は最後**である ―― 循環の違反は「構造として成り立たない」ので、
   // 分け残しによる除外より先に理由として出さないと、循環を試したのに「直轄領だから」と
   // 断られる（性質検査 seed=35003 が実際にそれを捕まえた）。
   if (isDirectDomainLeaf(candidate)) {
@@ -153,7 +136,7 @@ export interface ParentCandidate {
 
 /**
  * 許可候補一覧の算出 (公開する主関数の一つ): `(現在状態, 対象, 対象時刻) → 合法な
- * 既存上位領域候補の ID と表示名のリスト`。循環防止・存在期間整合で絞り込む。
+ * 既存上位領域候補の ID と表示名のリスト`。循環防止で絞り込む。
  * UI が候補を隠していても確定前検証 ({@link isLegalNewParent}) が同一述語で再判定
  * するため、ショートカット・直接呼び出し経路から不正候補が入っても拒否される
  * (教訓 5.26)。

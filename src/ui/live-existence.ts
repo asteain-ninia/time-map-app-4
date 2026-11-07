@@ -53,5 +53,11 @@ export function createLiveExistenceResolver(
       vertexId: VertexId,
       time: TimePoint,
     ): boolean => hasVertex(verticesAt(getRoot(), time), vertexId),
+    // B26: どれかの錨のスナップショットに載っていれば、記録がある。編集・取り消しのあとに 1 回だけ
+    // 読む（年の移動では読まない）。
+    featureExistsInAnyYear: (featureId: FeatureId): boolean =>
+      getRoot().histories.some((h) =>
+        h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === featureId)),
+      ),
   };
 }

@@ -12,7 +12,13 @@ import { COMMAND_ID } from './commands';
 import { DRAFTING_TOOL, type ToolKeyStroke } from './tool-keys';
 
 /** 打鍵の形（Ctrl は ctrl が真のとき）。 */
-const key = (k: string, ctrl = false): ToolKeyStroke => ({ key: k, ctrlKey: ctrl, metaKey: false });
+const key = (k: string, ctrl = false, shift = false): ToolKeyStroke => ({
+  key: k,
+  ctrlKey: ctrl,
+  metaKey: false,
+  shiftKey: shift,
+  altKey: false,
+});
 
 import {
   FOCUS_OWNER,
@@ -119,12 +125,12 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
     expect(shortcutRefusalOf(tool, COMMAND_ID.EditUndo, key('z', true), knife)).toBeNull();
   });
 
-  it('B141 の手直し: やり直しは打鍵の組み合わせで決める（分けるは Ctrl+Shift+Z を受け、Ctrl+Y は受けない）', () => {
+  it('B141 の手直し: 道具が受けるかは打鍵の組み合わせで決める（分けるは Ctrl+Z だけを受ける）', () => {
     const tool = FOCUS_OWNER.ToolDrawing;
     const knife = [DRAFTING_TOOL.Knife];
-    // Ctrl+Shift+Z は分けるが z として受けて点を戻すので黙る。
-    expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo, key('Z', true), knife)).toBeNull();
-    // Ctrl+Y はどの道具も受けないので、以前は黙って何も起きなかった。断る。
+    // やり直し（Ctrl+Y・Ctrl+Shift+Z）はどの道具も受けない（`isToolUndoKey`）。以前は Ctrl+Y が
+    // 黙って何も起きなかった。断る。
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo, key('Z', true, true), knife)).toBe(SHORTCUT_REFUSAL.Tool);
     expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo, key('y', true), knife)).toBe(SHORTCUT_REFUSAL.Tool);
     // 測るは点を戻さないので、測っている最中の Ctrl+Z も断る。
     expect(

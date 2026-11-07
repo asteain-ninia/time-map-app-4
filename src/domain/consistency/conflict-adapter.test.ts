@@ -57,3 +57,11 @@ describe('conflict-adapter (U10 OverlapPair → U13 Conflict)', () => {
     ]);
   });
 });
+
+describe('conflictIdFor は、区切りの文字を含む id でも別の組と同じ id にならない（B137 の審査）', () => {
+  it("('a__b', 'c') と ('a', 'b__c') は別の id", () => {
+    expect(conflictIdFor(asFeatureId('a__b'), asFeatureId('c'))).not.toBe(
+      conflictIdFor(asFeatureId('a'), asFeatureId('b__c')),
+    );
+  });
+});

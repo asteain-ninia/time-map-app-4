@@ -29,7 +29,7 @@ import type { Feature } from '../feature';
 import { projectsEqual } from '../persistence/serialize';
 import { changeStart, setEnd, deleteAnchor, applyPastEdit, type AnchorSeries } from '../anchor-series';
 import { MERGE_KIND as MERGE_KIND_21003 } from '../merge/proposal';
-import { MERGE_REJECT, existsAtTime } from '../merge/precondition';
+import { MERGE_REJECT } from '../merge/precondition';
 import { allowedMergeParentCandidates, propertyInheritCandidates } from '../merge/candidates';
 import { descendantIds } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
@@ -90,7 +90,7 @@ import {
 // --- (R4) candidate enumeration soundness ------------------------------------
 
 describe('seed=21004 — merge candidate enumeration is sound (no vertical capture)', () => {
-  it('parent candidates exclude targets + descendants, exist at time, overlap period; inherit == targets', () => {
+  it('parent candidates exclude targets + descendants (decorative years never hide one); inherit == targets', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 2, max: 4 }),
@@ -135,11 +135,10 @@ describe('seed=21004 — merge candidate enumeration is sound (no vertical captu
             createAggregateFeature(aggId, createBasicAttributes('agg', -500, 500), COLOR, [gcId]),
           );
 
-          const atTime = periodStart; // inside every standalone leaf's period.
           const targetIds = [standalone[0]!, standalone[1]!];
 
           const forest = buildForest(features);
-          const candidates = allowedMergeParentCandidates(features, targetIds, atTime);
+          const candidates = allowedMergeParentCandidates(features, targetIds);
           const candidateIds = new Set(candidates.map((c) => c.featureId));
 
           // (a) no candidate is a target or a descendant of a target.
@@ -148,19 +147,11 @@ describe('seed=21004 — merge candidate enumeration is sound (no vertical captu
           for (const id of candidateIds) {
             expect(forbidden.has(id)).toBe(false);
           }
-          // (b) every candidate exists at atTime, (c) period overlaps the envelope.
-          let envStart = Number.POSITIVE_INFINITY;
-          let envEnd = Number.NEGATIVE_INFINITY;
-          for (const t of targetIds) {
-            const f = forest.byId.get(t)!;
-            envStart = Math.min(envStart, f.attributes.startYear);
-            envEnd = Math.max(envEnd, f.attributes.endYear);
-          }
-          for (const c of candidates) {
-            const f = forest.byId.get(c.featureId)!;
-            expect(existsAtTime(f, atTime)).toBe(true);
-            const overlaps = f.attributes.startYear <= envEnd && envStart <= f.attributes.endYear;
-            expect(overlaps).toBe(true);
+          // (b) every non-target, non-descendant feature IS a candidate: the feature set is
+          // the time slice, so membership is existence; decorative years never hide one (B135).
+          for (const f of features) {
+            if (forbidden.has(f.id)) continue;
+            expect(candidateIds.has(f.id)).toBe(true);
           }
 
           // propertyInheritCandidates returns EXACTLY the resolvable targets.
@@ -173,7 +164,6 @@ describe('seed=21004 — merge candidate enumeration is sound (no vertical captu
               features,
               vertices: createVertexStore(verts),
               targetIds,
-              atTime,
               parentDecision: parentExisting(c.featureId),
               propertyDecision: STD_PROP,
               ids: idPorts(),
@@ -196,7 +186,7 @@ describe('seed=21004 — merge candidate enumeration is sound (no vertical captu
 });
 
 describe('seed=21004 — stateful: illegal merges are verified no-ops; legal ops keep invariants', () => {
-  it('a chain interleaving legal merges/splits with too-few / missing / out-of-time attempts stays valid', () => {
+  it('a chain interleaving legal merges/splits with too-few / missing attempts stays valid', () => {
     fc.assert(
       fc.property(fc.array(rejCmdArb, { minLength: 1, maxLength: 16 }), (cmds) => {
         let world = initialWorld();
@@ -211,7 +201,6 @@ describe('seed=21004 — stateful: illegal merges are verified no-ops; legal ops
               features: world.features,
               vertices: world.store,
               targetIds: [id, id], // 1 distinct → TooFew.
-              atTime: 50,
               parentDecision: parentNone,
               propertyDecision: STD_PROP,
               ids: idPorts(),
@@ -229,30 +218,6 @@ describe('seed=21004 — stateful: illegal merges are verified no-ops; legal ops
               features: world.features,
               vertices: world.store,
               targetIds: [present, ghost],
-              atTime: 50,
-              parentDecision: parentNone,
-              propertyDecision: STD_PROP,
-              ids: idPorts(),
-            });
-            expect(res.status).toBe(MERGE_STATUS.Rejected);
-            if (res.status === MERGE_STATUS.Rejected) {
-              expect(res.kind).toBe(MERGE_REJECT.TargetMissing);
-            }
-            expect(featureWorldSnapshot(world.features, world.store)).toBe(before);
-            continue;
-          }
-
-          if (cmd.t === 'mergeOutOfTime') {
-            if (world.features.length < 2) continue;
-            const n = world.features.length;
-            const i = cmd.aPick % n;
-            let j = cmd.bPick % n;
-            if (j === i) j = (j + 1) % n;
-            const res = buildMergeProposal({
-              features: world.features,
-              vertices: world.store,
-              targetIds: [world.features[i]!.id, world.features[j]!.id],
-              atTime: cmd.when, // far beyond every feature's [0,100] period.
               parentDecision: parentNone,
               propertyDecision: STD_PROP,
               ids: idPorts(),
@@ -309,7 +274,6 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
           features: [inheritor, newLeaf],
           vertices: postStore,
           targetIds: [inheritor.id, newLeaf.id],
-          atTime: 50,
           // The糖衣 form — NewTop ≡ above:parentNone.
           parentDecision: parentCreateWithTerminal({ name: 'fed-root' }, { kind: CREATE_TERMINAL.NewTop }),
           propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
@@ -381,7 +345,6 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
             features: [inheritor, newLeaf, existingTop],
             vertices: postStore,
             targetIds: [inheritor.id, newLeaf.id],
-            atTime: 50,
             parentDecision,
             propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
             ids: idPorts(),
@@ -470,7 +433,6 @@ describe('seed=31002 — merge then split-back: area conserved in the inverse di
             features: [leafA, leafB],
             vertices: store,
             targetIds: [leafA.id, leafB.id],
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
             ids: idPorts(),
@@ -753,7 +715,6 @@ describe('seed=31003 — smallerSide-driven split then merge-back conserves area
           features: [inheritor, newLeaf],
           vertices: postStore,
           targetIds: [inheritor.id, newLeaf.id],
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
           ids: idPorts(),
@@ -1023,7 +984,6 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
             features: [leafA, leafB],
             vertices: store,
             targetIds: [leafA.id, leafB.id],
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
             ids: idPorts(),
@@ -1087,7 +1047,6 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
           features,
           vertices: createVertexStore(verts),
           targetIds: aggIds,
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: propertyNew({ attributes: createBasicAttributes('agg', 0, 100), color: COLOR }),
           ids: idPorts(),
@@ -1359,7 +1318,6 @@ describe('seed=41001 — seam split-then-merge-back (op ∘ inverse-op recovers 
             features: [inheritor, newLeaf],
             vertices: postStore,
             targetIds: [inheritor.id, newLeaf.id],
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
             ids: idPorts(),
@@ -1431,7 +1389,6 @@ describe('seed=41001 — seam leaf-only merge of representatives unions into one
             features,
             vertices: store,
             targetIds: [left.feature.id, right.feature.id],
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
             ids: idPorts(),

@@ -32,7 +32,8 @@ import {
   replaceVertices,
   reresolveAfterStructureChange,
   revalidateForDisplay,
-  revalidateForTime,
+  revalidateForTimeMove,
+  revalidateAfterEdit,
   toggleVertex,
   withActiveFeature,
   withoutVertexSet,
@@ -851,6 +852,9 @@ function existenceAtTime(
       existence.featureExistsAt(featureId, time),
     vertexExistsAt: (ownerFeatureId, vertexId, time) =>
       existence.vertexExistsAt(ownerFeatureId, vertexId, time),
+    ...(existence.featureExistsInAnyYear === undefined
+      ? {}
+      : { featureExistsInAnyYear: existence.featureExistsInAnyYear }),
   };
 }
 
@@ -941,7 +945,8 @@ function deriveTimelineState(
     timelineMax,
     calendar,
   );
-  const revalidated = revalidateForTime(
+  // 範囲の補正で年が動くのも **年の移動**なので、選んでいる地物は保つ（B26。setCurrentTime と同じ）。
+  const revalidated = revalidateForTimeMove(
     selection,
     clampedTime,
     existenceAtTime(existence),
@@ -1088,10 +1093,11 @@ export function createSessionStore<S>(
     selection: SelectionState,
     time: TimePoint,
     control: DisplayControl,
+    filter: FilterState,
   ): SelectionState =>
     grabbability === undefined
       ? selection
-      : revalidateForDisplay(selection, grabbability.displayOwnersAt(time, control));
+      : revalidateForDisplay(selection, grabbability.displayOwnersAt(time, control, filter));
 
   // The domain reference last established as the SAVED / CLEAN baseline (bughunt:
   // 全 undo 後の dirty 解消). It is the ONE reference an undo / redo compares against
@@ -1269,7 +1275,7 @@ export function createSessionStore<S>(
     // vertexOwner rewritten (Codex [MED], see revalidateForDisplay).
     const commitDisplayControl = (nextControl: DisplayControl): void => {
       const selection = get().selection;
-      const healed = revalidateDisplay(selection, get().currentTime, nextControl);
+      const healed = revalidateDisplay(selection, get().currentTime, nextControl, get().filter);
       set({
         displayControl: nextControl,
         ...(healed !== selection ? selectionPatch(healed) : {}),
@@ -1283,7 +1289,7 @@ export function createSessionStore<S>(
     const timelineDisplayHeal = (
       sel: SelectionState,
       t: TimePoint,
-    ): SelectionState => revalidateDisplay(sel, t, get().displayControl);
+    ): SelectionState => revalidateDisplay(sel, t, get().displayControl, get().filter);
 
     // The FR-113 filter reconcile funnel (教訓 5.5/5.6, mirror of the selection heal):
     // after ANY structure-changing command commits, prune the display filter's per-feature
@@ -1426,7 +1432,9 @@ export function createSessionStore<S>(
       // into a SECOND set() ONLY when it actually changed the selection (the common
       // case is a no-op — nothing absent — so no redundant notification / redraw and
       // no二重の真実源: the selection mirrors and truth are re-derived together).
-      const revalidated = revalidateForTime(
+      // B26: 見ている年に存在しないだけの選択は保つ。外すのは、どの年にも記録が無くなった地物と、
+      // 見ている年に存在しない頂点だけ（`revalidateAfterEdit`）。
+      const revalidated = revalidateAfterEdit(
         reresolved,
         get().currentTime,
         existenceAtTime(existence),
@@ -1442,6 +1450,7 @@ export function createSessionStore<S>(
         revalidated,
         get().currentTime,
         nextDisplayControl,
+        get().filter,
       );
       if (healed !== reresolved) {
         set(selectionPatch(healed));
@@ -1533,7 +1542,8 @@ export function createSessionStore<S>(
       // ONLY when it actually changed the selection (revalidateForTime is idempotent —
       // no pruning ⇒ same reference), so the common case does no redundant redraw and
       // the dirty flag committed above is untouched.
-      const revalidated = revalidateForTime(
+      // B26: 編集のあとと同じ見直し（関係のない取り消しで、存在しない年に保っている選択を外さない）。
+      const revalidated = revalidateAfterEdit(
         next,
         get().currentTime,
         existenceAtTime(existence),
@@ -1548,6 +1558,7 @@ export function createSessionStore<S>(
         revalidated,
         get().currentTime,
         nextDisplayControl,
+        get().filter,
       );
       if (healed !== next) {
         set(selectionPatch(healed));
@@ -1792,7 +1803,10 @@ export function createSessionStore<S>(
       for (const gate of timeChangeGates) {
         if (gate(clamped, source, andThen)) return;
       }
-      const next = revalidateForTime(
+      // **年を動かしても、選んでいる地物は保つ**（B26。2026-11-03 の所有者の裁定）。その年に
+      // 存在しないことは素性欄が言い、存在する年へ戻ればそのまま選んだ状態で続く。その年に
+      // 存在しない頂点の選択だけは外す（描けず掴めない）。
+      const next = revalidateForTimeMove(
         selection,
         clamped,
         existenceAtTime(existence),
@@ -1803,7 +1817,7 @@ export function createSessionStore<S>(
       // keeps it but its vertices vanish from the display owners map (panel Unknown).
       // Re-validate against the display owners at the CLAMPED time + current control,
       // in the SAME set() (root unchanged on this branch, so pre-set is safe).
-      const healed = revalidateDisplay(next, clamped, get().displayControl);
+      const healed = revalidateDisplay(next, clamped, get().displayControl, get().filter);
       committingTimeMove = true;
       try {
         set({
@@ -2393,9 +2407,14 @@ export function createSessionStore<S>(
       // resetToDomain clears the selection to EMPTY before hydrate derives the range,
       // so derive against EMPTY_SELECTION (the post-reset selection) — preserving the
       // exact result of clearing the session first and deriving the range second.
+      //
+      // **開いたら時間軸の始まりから見る**（B62。2026-11-03 の所有者の裁定。設計書 §D.2 の
+      // 「プロジェクトを開き直す」の行の「既定へ」）。旧版は前のファイルで見ていた年を
+      // 持ち越していた（同じ範囲のファイルなら 1234 年のまま開いた）。新規も同じ入口を通る。
+      // 設定で範囲を変えたとき（下の 2 か所の呼び出し）は、今までどおりいまの年を丸める。
       const timelinePatch = deriveTimelineState(
         effectiveProject,
-        get().currentTime,
+        timePointYear(effectiveProject.timelineMinYear),
         EMPTY_SELECTION,
         existence,
         calendar,

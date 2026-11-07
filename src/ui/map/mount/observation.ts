@@ -10,6 +10,7 @@ import type { AddHostPorts } from '../../add/host-ports';
 import {
   ABSENT_LANE_STATS,
   ABSENT_RAIL_VIEW,
+  type AnchorLaneLabelSnapshot,
   readRailObservation,
   type AnchorLaneStats,
   type RailViewSnapshot,
@@ -282,6 +283,9 @@ export function createMountObservation(
         readRailObservation()?.getAnchorMarkPositions() ?? [],
       getRailView: (): RailViewSnapshot =>
         readRailObservation()?.getRailView() ?? ABSENT_RAIL_VIEW,
+      // 錨レーンに描いた名前の札（B124）。
+      getAnchorLaneLabels: (): readonly AnchorLaneLabelSnapshot[] =>
+        readRailObservation()?.getAnchorLaneLabels() ?? [],
       /**
        * 増分 8E の手直し（GPT 重 2）: いま地図に描いている **面の形**（id → 片ごとの環の
        * 経度・緯度）。描画と同じ `buildCommittedFeatures` を通る。重なり解決の E2E が

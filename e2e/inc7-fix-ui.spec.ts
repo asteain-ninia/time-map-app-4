@@ -464,7 +464,8 @@ test.describe('時刻レールの右クリック（設計書 §I.3）', () => {
       await expect(menu).toHaveAttribute('data-rail-target', 'anchor');
       await expect(page.getByTestId('timeline-current')).toHaveText('1500年');
       await expect(page.getByTestId('app-focus-owner')).toHaveText('modal');
-      await expect(menu.locator('[data-rail-item]')).toHaveCount(3);
+      // 移動・開始年を変える・その錨の年に終わったことにする（B66）・消す の 4 つ。
+      await expect(menu.locator('[data-rail-item]')).toHaveCount(4);
 
       // 消す → 錨表と同じ影響の板 → 確定で 1 本減る（Ctrl+Z 1 回で戻る）。
       await menu.locator('[data-rail-item="deleteAnchor"]').click();

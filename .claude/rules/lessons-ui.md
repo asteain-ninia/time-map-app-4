@@ -23,9 +23,9 @@ paths:
 - 確かめ方: `src/domain/context-menu/compose.test.ts`（既定へ落ちない）、`src/domain/deletion/deletion.test.ts`（`resolveDeleteTarget`）、`src/ui/property/DeleteFeatureButton.test.tsx`。
 
 ### 5.5 依存する状態は変化時に再検証する
-- 正しい道: ある状態が変化したら、依存する他の状態も検証・更新する（例: 時間が変わったら選択中要素がその時間に存在するか検証し、なければ選択を解除する）。暗黙的ルールはコードで明示的にチェックする。
+- 正しい道: ある状態が変化したら、依存する他の状態も検証・更新する（例: 時間が変わったら選択中の頂点がその時間に存在するか検証し、なければ外す。選択中の地物は外さずに保ち、その年に存在しないことを素性欄が言う＝ B26、2026-11-03 の所有者の裁定）。何を外し何を保つかは規則として決め、暗黙的ルールはコードで明示的にチェックする。
 - 誤った道の兆候: 時刻や表示の変更後、選択・親候補・深度の起点が消えた要素を指したまま残っている。「ふつうはそうならない」で済ませている。
-- 確かめ方: `src/domain/selection/reresolve.test.ts`（`revalidateForTime` / `revalidateForDisplay`）、`src/domain/add/session.test.ts`（`revalidateParent`）、`src/domain/display/depth-focus.test.ts`。
+- 確かめ方: `src/domain/selection/reresolve.test.ts`（`revalidateForTimeMove` / `revalidateAfterEdit` / `revalidateForDisplay`）、`src/domain/add/session.test.ts`（`revalidateParent`）、`src/domain/display/depth-focus.test.ts`。
 
 ### 5.7 完了トリガーを必ず実装する
 - 正しい道: UI のフロー（開始・途中操作・完了/キャンセル）では必ず「完了」のトリガーを定義・実装し、UI から実際に呼ばれるところまで結線する。

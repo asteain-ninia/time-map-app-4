@@ -181,8 +181,9 @@ export type ShortcutRefusal = (typeof SHORTCUT_REFUSAL)[keyof typeof SHORTCUT_RE
  * Escape はダイアログ・板を閉じる打鍵で、道具では下書きを捨てる打鍵なので、どの持ち主でも黙る。
  * 道具が持っているときは、作業中の道具が **その打鍵の組み合わせ**を自分で受けるなら黙る
  * （`tool-keys.ts` の `toolReceivesKey`）。B141 の手直し: 以前はコマンド単位（取り消し・やり直し
- * の全体）で外していたので、分けるが受けない Ctrl+Y まで黙っていた。同じ「やり直し」でも
- * Ctrl+Shift+Z は分けるが z として受けて点を戻すので、組み合わせで見ないと決まらない。
+ * の全体）で外していたので、分けるが受けない Ctrl+Y まで黙っていた。同じ「取り消し」の割り当て
+ * でも、道具が受けるのは Ctrl+Z／⌘Z だけで Shift・Alt つきは受けない（`isToolUndoKey`）ので、
+ * 組み合わせで見ないと決まらない。
  *
  * 戻す点が無い局面では取り消し・やり直しは大域へ通す（`App.tsx` の `HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT`）
  * ので、ここに来ない。

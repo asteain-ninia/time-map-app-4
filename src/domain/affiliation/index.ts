@@ -21,7 +21,6 @@ export {
   AFFILIATION_REJECT,
   type AffiliationRejectKind,
   type LegalityVerdict,
-  existencePeriodsCompatible,
   isLegalNewParent,
   type ParentCandidate,
   allowedParentCandidates,
@@ -60,12 +59,12 @@ export {
 export {
   MSG_AFFILIATION_SAME,
   MSG_AFFILIATION_CYCLE,
-  MSG_AFFILIATION_EXISTENCE,
   MSG_AFFILIATION_TARGET_MISSING,
   MSG_AFFILIATION_TARGET_KIND,
   MSG_AFFILIATION_HIERARCHY,
   MSG_AFFILIATION_LONG_EDGE,
   MSG_AFFILIATION_REMAINDER_MISMATCH,
+  MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_INTERNAL,
   affiliationRejectMessage,
 } from './messages';

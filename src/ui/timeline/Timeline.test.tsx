@@ -23,6 +23,7 @@ import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 
 import { Timeline } from './Timeline';
 import { RAIL_STRINGS } from './rail-strings';
+import { formatYear } from './time-display';
 
 // **窓幅で畳む段は 1280px（既定の起動サイズ）に固定して測る**。jsdom の既定は 1024px で、
 // そこでは「ステップ単位」が「≫」の中へ畳まれる（＝ `hidden` なので role では引けない）。
@@ -222,6 +223,47 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(s.getState().currentTime).toEqual(timePointYear(1600));
   });
 
+  /** 「月日 ▾」を開いて月を指定し、`month` を入れる。 */
+  function enterMonth(month: string): void {
+    fireEvent.click(screen.getByTestId('rail-ymd-button'));
+    fireEvent.click(
+      screen.getByLabelText(RAIL_STRINGS.jumpFieldMonthUnsetLabel(RAIL_STRINGS.jumpFieldTitle)),
+    );
+    fireEvent.change(
+      screen.getByLabelText(RAIL_STRINGS.jumpFieldMonthLabel(RAIL_STRINGS.jumpFieldTitle)),
+      { target: { value: month } },
+    );
+  }
+
+  it('月を先に入れてから年を打っても、見えている月で飛ぶ（2026-11-03 の所有者の裁定）', () => {
+    // 旧版は「年の欄を触ったら年の粒度へ戻す」（決定 (5)）が、この打ちかけの中で入れた月まで
+    // 落としていた。6 月と見えたまま 1400 年へ飛んでいた。
+    const s = store();
+    render(<Timeline store={s} />);
+    enterMonth('6');
+    jump('1400');
+    expect(s.getState().currentTime).toEqual({ granularity: 'yearMonth', year: 1400, month: 6 });
+  });
+
+  it('月を入れたあと、範囲外の年で断られても、打ち直した年で同じ月を使う', () => {
+    const s = store();
+    render(<Timeline store={s} />);
+    enterMonth('6');
+    jump('20000');
+    expect(s.getState().currentTime).toEqual(timePointYear(1000));
+    jump('1400');
+    expect(s.getState().currentTime).toEqual({ granularity: 'yearMonth', year: 1400, month: 6 });
+  });
+
+  it('月を入れて飛んだあと、年だけ打ち直したら年の粒度に戻る（決定 (5) はそのまま）', () => {
+    const s = store();
+    render(<Timeline store={s} />);
+    enterMonth('6');
+    jump('1400');
+    jump('1600');
+    expect(s.getState().currentTime).toEqual(timePointYear(1600));
+  });
+
   it('すでに端に居るときは「移動しました」と言わない（2026-09-07 の最終手直し）', () => {
     const s = store();
     const messages: string[] = [];
@@ -385,6 +427,20 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     remove();
     expect(s.getState().currentTime.year).toBe(10000);
     expect(messageStore.get()?.text).toBe(RAIL_STRINGS.stepClampedTo('10000年'));
+  });
+});
+
+describe('B123 — 表示範囲の両端の年を読み取りの段に出す', () => {
+  it('左端の年と対になって、右端の年が出る（全体表示なら時間軸の両端）', () => {
+    const s = store();
+    render(<Timeline store={s} />);
+    const min = screen.getByTestId('rail-view-min');
+    const max = screen.getByTestId('rail-view-max');
+    expect(min.textContent).toBe(formatYear(s.getState().timelineMin.year));
+    expect(max.textContent).toBe(formatYear(s.getState().timelineMax.year));
+    // 左端と同じ段（読み取り）にあり、左端より後ろに並ぶ。
+    expect(max.parentElement).toBe(min.parentElement);
+    expect(min.compareDocumentPosition(max) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

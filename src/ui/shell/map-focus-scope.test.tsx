@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EDIT_MODE } from '../state/session';
 import { COMMAND_ID, CommandRegistry } from './commands';
 import { buildDefaultKeymap } from './default-keymap';
-import { focusIsOnMap } from './map-focus-scope';
+import { focusIsOnMap, refusesKeyRepeat } from './map-focus-scope';
 import { useShortcuts } from './useShortcuts';
 
 afterEach(() => {
@@ -86,6 +86,17 @@ describe('useShortcuts — U は地図に焦点があるときだけ効く', () 
     const { undo } = setup();
     fireEvent.keyDown(focusableIn('unified-list'), { key: 'z', ctrlKey: true });
     expect(undo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('refusesKeyRepeat — 押しっぱなしで繰り返さない規則の 1 か所', () => {
+  it('測るはどちらの経路でも繰り返さず、取り消し・やり直しは道具が鍵盤を持つあいだだけ繰り返さない', () => {
+    expect(refusesKeyRepeat(COMMAND_ID.ToolsSurvey, false)).toBe(true);
+    expect(refusesKeyRepeat(COMMAND_ID.ToolsSurvey, true)).toBe(true);
+    expect(refusesKeyRepeat(COMMAND_ID.EditUndo, false)).toBe(false);
+    expect(refusesKeyRepeat(COMMAND_ID.EditUndo, true)).toBe(true);
+    expect(refusesKeyRepeat(COMMAND_ID.EditRedo, true)).toBe(true);
+    expect(refusesKeyRepeat(COMMAND_ID.FileSave, true)).toBe(false);
   });
 });
 

@@ -5,8 +5,12 @@
 // 畳まない (教訓 5.27 / 5.30)。本 module は次の 3 条件のみを検証する:
 //
 //   1. 2 つ以上選択: 結合対象が 2 件以上 (1 件以下は結合不能)。
-//   2. 対象時間に存在: 全対象が結合の対象時間に存在する (存在期間 [startYear, endYear]
-//      の閉区間に対象時間が含まれる。要件 第 4.4 節「歴史の錨」)。
+//   2. 対象時間に存在: 全対象が結合の対象時間に存在する。`features` は対象時間の切り口
+//      (錨を `resolveAt` で引いて、その時間に存在する地物だけを集めたもの。`ui/live-lookup`
+//      の `featuresAt`) なので、そこに居ることが「存在する」の正本である。地物の飾りの
+//      開始年／終了年 (`attributes.startYear / endYear`) は読まない ―― あれは表示専用で、
+//      追加や分割が「いま見ている年」を書くだけの値なので、切った年より後の年では
+//      片が「存在しない」ことになってしまう (`docs/現状.md` の B135)。
 //   3. 互いに上位・下位関係にない: 対象集合の任意の 2 件が、対象時間において互いに
 //      縦方向 (直接・間接の祖先/子孫) 関係にないこと。
 //
@@ -25,9 +29,10 @@ import type { FeatureId } from '../ids';
 export const MERGE_REJECT = {
   /** 結合対象が 2 件未満。 */
   TooFew: 'too-few',
-  /** 対象が対象集合に見つからない / 解決できない。 */
-  TargetMissing: 'target-missing',
-  /** 対象が対象時間に存在しない (存在期間外)。 */
+  /**
+   * 対象が対象時間に存在しない (対象時間の切り口に居ない)。時間を動かして対象の 1 つが
+   * 消えた・終わった、または対象集合に無い ID を渡した場合がここへ落ちる。
+   */
   NotPresentAtTime: 'not-present-at-time',
   /** 対象同士が縦方向 (上位下位) 関係にある。 */
   VerticalRelation: 'vertical-relation',
@@ -52,14 +57,6 @@ function illegal(reason: MergeRejectKind, featureIds: readonly FeatureId[]): Mer
 }
 
 /**
- * 面情報が対象時間 `atTime` に存在するか (存在期間の閉区間に含まれるか)。年スカラーの
- * 区間判定で行う (存在期間は [startYear, endYear] の閉区間)。
- */
-export function existsAtTime(feature: Feature, atTime: number): boolean {
-  return feature.attributes.startYear <= atTime && atTime <= feature.attributes.endYear;
-}
-
-/**
  * 2 件 `a` / `b` が縦方向 (上位下位) 関係にあるか。直接・間接 (祖先/子孫) を問わず、
  * 一方が他方の子孫であれば縦方向関係とみなす。descendantIds は visited 集合で再入を
  * 遮断するため、循環参照を含む壊れたデータでも有限に終わる (教訓 5.28)。
@@ -76,17 +73,16 @@ export function isVerticallyRelated(forest: Forest, a: FeatureId, b: FeatureId):
  *
  * 判定順:
  *   1. 2 件未満 → TooFew。
- *   2. いずれかが対象集合に不在 → TargetMissing。
- *   3. いずれかが対象時間に存在しない → NotPresentAtTime。
- *   4. 任意の 2 件が縦方向関係 → VerticalRelation。
+ *   2. いずれかが対象時間の切り口 (`features`) に居ない → NotPresentAtTime。
+ *   3. 任意の 2 件が縦方向関係 → VerticalRelation。
  *
- * `features` は対象時間で確定済み (またはフルの) 面情報集合。`targetIds` は結合対象
+ * `features` は対象時間の切り口 (その時間に存在する地物だけの集合。フルの集合を渡しては
+ * いけない ―― 存在の判定はこの集合に居るかどうかだけで行う)。`targetIds` は結合対象
  * (重複は呼び出し側で除く想定だが、重複 ID は同一地物として TooFew に寄与しない)。
  */
 export function validateMergePreconditions(
   features: readonly Feature[],
   targetIds: readonly FeatureId[],
-  atTime: number,
 ): MergeVerdict {
   // 重複を除いた一意な対象集合 (生の ID セット, 教訓 5.10)。
   const unique = [...new Set(targetIds)];
@@ -96,11 +92,9 @@ export function validateMergePreconditions(
 
   const forest = buildForest(features);
 
-  // 1. 全対象が集合に存在し対象時間に存在するか。
+  // 1. 全対象が対象時間の切り口に居るか。
   for (const id of unique) {
-    const f = forest.byId.get(id);
-    if (f === undefined) return illegal(MERGE_REJECT.TargetMissing, [id]);
-    if (!existsAtTime(f, atTime)) return illegal(MERGE_REJECT.NotPresentAtTime, [id]);
+    if (!forest.byId.has(id)) return illegal(MERGE_REJECT.NotPresentAtTime, [id]);
   }
 
   // 2. 任意の 2 件が縦方向 (上位下位) 関係にないか。

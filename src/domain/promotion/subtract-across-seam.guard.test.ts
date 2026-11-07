@@ -60,7 +60,7 @@ describe('複製が効かないとき', () => {
       [[box(181, -1, 183, 1)]],
       [],
     );
-    expect(r).toEqual({ kind: 'rejected', stage: 'diff' });
+    expect(r).toEqual({ kind: 'rejected', stage: 'add-up' });
   });
 
   it('子が基準の側に居て引けるなら通る（検算は正しい差分を断らない）', () => {

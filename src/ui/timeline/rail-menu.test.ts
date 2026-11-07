@@ -3,6 +3,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { RAIL_MENU_ITEM, composeRailMenu } from './rail-menu';
+import { PROPERTY_STRINGS } from '../property/messages';
+
 import { RAIL_STRINGS } from './rail-strings';
 
 function ids(items: ReturnType<typeof composeRailMenu>): string[] {
@@ -16,10 +18,13 @@ describe('composeRailMenu — 錨の印の上', () => {
       editable: true,
       inheritedOwner: null,
       soleAnchor: false,
+      endLabel: '1200年',
+      endRefusal: null,
     });
     expect(ids(items)).toEqual([
       RAIL_MENU_ITEM.JumpToAnchor,
       RAIL_MENU_ITEM.ChangeAnchorStart,
+      RAIL_MENU_ITEM.EndAtAnchor,
       RAIL_MENU_ITEM.DeleteAnchor,
     ]);
     expect(items.every((i) => i.enabled)).toBe(true);
@@ -31,6 +36,8 @@ describe('composeRailMenu — 錨の印の上', () => {
       editable: true,
       inheritedOwner: null,
       soleAnchor: true,
+      endLabel: '0年',
+      endRefusal: null,
     });
     const del = items.find((i) => i.id === RAIL_MENU_ITEM.DeleteAnchor)!;
     expect(del.enabled).toBe(false);
@@ -44,9 +51,15 @@ describe('composeRailMenu — 錨の印の上', () => {
       editable: true,
       inheritedOwner: 'デーレ共和国',
       soleAnchor: false,
+      endLabel: '1200年',
+      endRefusal: '別の断り',
     });
     expect(items.find((i) => i.id === RAIL_MENU_ITEM.JumpToAnchor)!.enabled).toBe(true);
-    for (const id of [RAIL_MENU_ITEM.ChangeAnchorStart, RAIL_MENU_ITEM.DeleteAnchor]) {
+    for (const id of [
+      RAIL_MENU_ITEM.ChangeAnchorStart,
+      RAIL_MENU_ITEM.EndAtAnchor,
+      RAIL_MENU_ITEM.DeleteAnchor,
+    ]) {
       const it_ = items.find((i) => i.id === id)!;
       expect(it_.enabled).toBe(false);
       expect(it_.reason).toContain('デーレ共和国');
@@ -59,9 +72,58 @@ describe('composeRailMenu — 錨の印の上', () => {
       editable: false,
       inheritedOwner: null,
       soleAnchor: false,
+      endLabel: '1200年',
+      endRefusal: null,
     });
     expect(items.filter((i) => i.enabled).map((i) => i.id)).toEqual([RAIL_MENU_ITEM.JumpToAnchor]);
     expect(items.find((i) => i.id === RAIL_MENU_ITEM.DeleteAnchor)!.reason).toBe(
+      RAIL_STRINGS.menuReasonViewOnly,
+    );
+  });
+});
+
+describe('composeRailMenu — 錨の年に終わったことにする（B66、2026-11-03 の所有者の裁定）', () => {
+  it('項目名は素性欄のボタンと同じ言い方で、錨の年を言う。削除より上に置く', () => {
+    const items = composeRailMenu({
+      kind: 'anchor',
+      editable: true,
+      inheritedOwner: null,
+      soleAnchor: false,
+      endLabel: '1200年',
+      endRefusal: null,
+    });
+    const end = items.find((i) => i.id === RAIL_MENU_ITEM.EndAtAnchor)!;
+    expect(end.label).toBe(PROPERTY_STRINGS.endHereLabel('1200年'));
+    expect(end.enabled).toBe(true);
+    expect(ids(items).indexOf(RAIL_MENU_ITEM.EndAtAnchor)).toBeLessThan(
+      ids(items).indexOf(RAIL_MENU_ITEM.DeleteAnchor),
+    );
+  });
+
+  it('既存の「終わったことにする」が断る形では、その理由で灰色にする', () => {
+    const items = composeRailMenu({
+      kind: 'anchor',
+      editable: true,
+      inheritedOwner: null,
+      soleAnchor: true,
+      endLabel: '0年',
+      endRefusal: RAIL_STRINGS.menuReasonEndAtRunStart,
+    });
+    const end = items.find((i) => i.id === RAIL_MENU_ITEM.EndAtAnchor)!;
+    expect(end.enabled).toBe(false);
+    expect(end.reason).toBe(RAIL_STRINGS.menuReasonEndAtRunStart);
+  });
+
+  it('読むだけ・借りた印の理由が先に立つ（ほかの直す項目と同じ順）', () => {
+    const viewOnly = composeRailMenu({
+      kind: 'anchor',
+      editable: false,
+      inheritedOwner: null,
+      soleAnchor: false,
+      endLabel: '1200年',
+      endRefusal: RAIL_STRINGS.menuReasonEndAtRunStart,
+    });
+    expect(viewOnly.find((i) => i.id === RAIL_MENU_ITEM.EndAtAnchor)!.reason).toBe(
       RAIL_STRINGS.menuReasonViewOnly,
     );
   });

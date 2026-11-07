@@ -4,14 +4,20 @@ import { describe, expect, it } from 'vitest';
 
 import { DRAFTING_TOOL, toolReceivesKey, undoesToolPoint, type ToolKeyStroke } from './tool-keys';
 
-const stroke = (key: string, ctrlKey = false, metaKey = false): ToolKeyStroke => ({ key, ctrlKey, metaKey });
+const stroke = (key: string, ctrlKey = false, metaKey = false, shiftKey = false): ToolKeyStroke => ({
+  key,
+  ctrlKey,
+  metaKey,
+  shiftKey,
+  altKey: false,
+});
 
 describe('道具が受ける打鍵', () => {
-  it('点を戻す道具は Ctrl+Z・⌘+Z・Ctrl+Shift+Z を受け、Ctrl+Y は受けない', () => {
+  it('点を戻す道具は Ctrl+Z・⌘Z を受け、やり直しの Ctrl+Shift+Z・Ctrl+Y は受けない', () => {
     for (const tool of [DRAFTING_TOOL.Add, DRAFTING_TOOL.Knife, DRAFTING_TOOL.RingEdit, DRAFTING_TOOL.Drill]) {
       expect(undoesToolPoint(tool, stroke('z', true)), tool).toBe(true);
       expect(undoesToolPoint(tool, stroke('z', false, true)), tool).toBe(true);
-      expect(undoesToolPoint(tool, stroke('Z', true)), tool).toBe(true);
+      expect(undoesToolPoint(tool, stroke('Z', true, false, true)), tool).toBe(false);
       expect(undoesToolPoint(tool, stroke('y', true)), tool).toBe(false);
       expect(undoesToolPoint(tool, stroke('z')), tool).toBe(false);
     }

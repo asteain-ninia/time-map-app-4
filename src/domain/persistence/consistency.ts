@@ -33,21 +33,23 @@
 //
 // Pure & framework-free.
 
-import { referencedVertexIds, type Feature } from '../feature';
+import { referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { assertNever } from '../assert-never';
 import type { AnchorSnapshot } from '../anchor';
 import type { Calendar } from '../time/calendar';
 import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { buildForest, directChildIds } from '../hierarchy/forest';
+import { buildForest, directChildIds, type Forest } from '../hierarchy/forest';
+import { resolveOwnLeafArea, type ShapeResolution } from '../hierarchy/resolve-shape';
 import { checkAggregateShapes, HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
-import { extractTerminalShapes } from '../spatial/terminals';
+import { createTerminalShapeCache, extractTerminalShapes, type TerminalShapeCache } from '../spatial/terminals';
 import { detectTerminalOverlaps, type OverlapPair } from '../spatial/overlap';
+import type { GeoMultiPolygon } from '../geometry/types';
 import { validateSeries, type AnchorEntry } from '../anchor-series';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import type { FeatureId, VertexId } from '../ids';
 import { idToString } from '../ids';
-import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { resolveAt } from '../anchor-series';
@@ -286,6 +288,16 @@ interface RingHierarchyFinding {
   readonly detail: string | undefined;
 }
 
+/** 末端地物 1 つの環階層の検査。壊れていなければ null。 */
+function ringHierarchyFindingOf(feature: LeafFeature, vertices: VertexStore): RingHierarchyFinding | null {
+  const result = validateRingHierarchy(feature.shape, vertices);
+  if (result.valid) return null;
+  // The first violation kind is the machine sub-cause (e.g. dangling-parent,
+  // hole-not-contained); every violation rides on the single inconsistency so
+  // the repair acts on the whole leaf rather than per-ring.
+  return { featureId: feature.id, detail: result.violations[0]?.kind };
+}
+
 function findRingHierarchyViolations(
   features: readonly Feature[],
   vertices: VertexStore,
@@ -293,12 +305,8 @@ function findRingHierarchyViolations(
   const out: RingHierarchyFinding[] = [];
   for (const feature of features) {
     if (feature.kind !== 'leaf') continue;
-    const result = validateRingHierarchy(feature.shape, vertices);
-    if (result.valid) continue;
-    // The first violation kind is the machine sub-cause (e.g. dangling-parent,
-    // hole-not-contained); every violation rides on the single inconsistency so
-    // the repair acts on the whole leaf rather than per-ring.
-    out.push({ featureId: feature.id, detail: result.violations[0]?.kind });
+    const finding = ringHierarchyFindingOf(feature, vertices);
+    if (finding !== null) out.push(finding);
   }
   return out;
 }
@@ -591,10 +599,20 @@ interface SweepMemo {
   readonly shapeIdOfKey: Map<string, number>;
   /** 断面の形の並び → 幾何の検査結果。 */
   readonly geometryOfSlice: Map<string, SliceGeometry>;
+  /** 最後に計算した断面の地物ごとの結果。次の断面はこれとの差だけを調べる (B137)。 */
+  previous: SliceBasis | undefined;
+  /** 末端地物の形の覚え。断面をまたいで同じ地物・同じ頂点なら解決し直さない。 */
+  readonly terminalCache: TerminalShapeCache;
 }
 
 function createSweepMemo(): SweepMemo {
-  return { shapeIdOfEntry: new Map(), shapeIdOfKey: new Map(), geometryOfSlice: new Map() };
+  return {
+    shapeIdOfEntry: new Map(),
+    shapeIdOfKey: new Map(),
+    geometryOfSlice: new Map(),
+    previous: undefined,
+    terminalCache: createTerminalShapeCache(),
+  };
 }
 
 /**
@@ -686,11 +704,262 @@ function computeSliceGeometry(features: readonly Feature[], vertices: VertexStor
   };
 }
 
+// --- 断面の形が少しだけ違うときは、地物ごとに使い回す (B137) ---------------------
+//
+// 上の鍵は断面全体で 1 つなので、1 地物の頂点 id が 1 つ違うだけで、689 地物ぶんの幾何の
+// 検査を最初からやり直していた。分割・結合のたびに隣の地物へ頂点 id だけ違う錨が増える
+// (B136) ので、錨の年が 1 種増えるごとに読み込みが約 2 秒ずつ伸びた。
+//
+// そこで、鍵が一致しない断面は、最後に計算した断面 (SliceBasis) と地物ごとに比べ、
+// 結果の変わりうる所だけを調べ直す。3 つの検査はどれも「部分ごとに独立」している:
+//   - 重なり: 組 (a, b) の結果は a と b の末端の形だけで決まる。どちらの形も前と同じで、
+//     どちらも前から末端だった組は、前の結果をそのまま引き継ぐ。それ以外の組だけを
+//     detectTerminalOverlaps の onlyInvolving で調べる。
+//   - 集約地物の隙間: 集約地物 1 つの判定は、その下位領域の並びと各下位領域の面だけで
+//     決まる。下位領域の面はその下の木の「自分の面」と並びで決まる。そこで「自分の面」か
+//     「下位領域の並び」が変わった地物から親をたどって印を付け、印の付いた下位領域を持つ
+//     集約地物と、下位領域の並びが変わった集約地物だけを checkAggregateShapes の onlyFor で
+//     調べ直す (所属の変化・子の出入りは並びの変化として拾われる)。
+//   - 環の入れ子: 末端地物 1 つごとの検査なので、地物も参照する頂点も前と同じもの (同じ
+//     オブジェクト) なら前の結果を使う。
+//
+// 「形が同じ」は、重なりと隙間では、解決した「自分の面」の座標が完全に同じこと
+// (resolveOwnLeafArea の結果を比べる)。どちらの検査も入力は解決した面の座標だけで、
+// 頂点 id は座標を引く鍵にしか使わないので、頂点 id だけ違う錨 (B136) はここで同じ形に
+// なる。地物のオブジェクトと参照する頂点のオブジェクトが前と同じなら、解決せずに同じとする。
+// 頂点表は全履歴を連結した表 (同じ id は後勝ち) を引くので、他の履歴の頂点に上書きされた
+// 場合も「頂点が違う」として拾う。環の入れ子は頂点 id も読むので、オブジェクトの一致だけで判定する。
+//
+// 地物 id の重複か親子の輪がある断面 (壊れたファイル) は、どちらの側でも前の結果を使わず
+// 全部を調べる (重複は buildForest の後勝ちと地物の並びがずれ、輪は集約地物の判定を飛ばす)。
+//
+// 結果の並び: 環の入れ子と隙間は全部を調べたときと同じ並びに組み立てる。重なりの組は、
+// 引き継いだ組のあとに調べ直した組が並ぶ (中身の集合は同じ)。
+
+/** 最後に計算した時刻断面の、地物ごとの結果。次の断面はこれとの差だけを調べる。 */
+interface SliceBasis {
+  readonly forest: Forest;
+  /** 全履歴を連結した頂点表 (同じ id は後勝ち)。幾何の検査が読むのはこれ。 */
+  readonly vertices: VertexStore;
+  /** 地物ごとの「自分の面」(resolveOwnLeafArea の結果)。 */
+  readonly ownAreas: ReadonlyMap<FeatureId, ShapeResolution>;
+  /** 重なりの検査に渡した末端地物。 */
+  readonly terminalIds: ReadonlySet<FeatureId>;
+  /** 末端地物 (オブジェクト) ごとの環の入れ子の結果。壊れていなければ null。 */
+  readonly ringOfLeaf: ReadonlyMap<Feature, RingHierarchyFinding | null>;
+  /** 集約地物ごとの隙間の結果 (巻き込まれた地物 id の並び)。隙間が無ければ null。 */
+  readonly gapOfAggregate: ReadonlyMap<FeatureId, readonly FeatureId[] | null>;
+  readonly geometry: SliceGeometry;
+  /** 地物 id の重複も親子の輪も無い断面か。false なら次の断面はこれを使わない。 */
+  readonly regular: boolean;
+}
+
+/** 親をたどって輪に入るか。たどり終えた地物は覚えるので全体で O(地物数)。 */
+function hasParentCycle(forest: Forest): boolean {
+  const settled = new Set<FeatureId>();
+  for (const start of forest.orderedIds) {
+    const path = new Set<FeatureId>();
+    let current: FeatureId | undefined = start;
+    while (current !== undefined && !settled.has(current)) {
+      if (path.has(current)) return true;
+      path.add(current);
+      const parentId: FeatureId | undefined = forest.byId.get(current)?.parentId;
+      current = parentId !== undefined && forest.byId.has(parentId) ? parentId : undefined;
+    }
+    for (const id of path) settled.add(id);
+  }
+  return false;
+}
+
+/** 地物が参照する頂点が、2 つの頂点表で同じオブジェクトか。 */
+function sameVertexObjects(feature: Feature, before: VertexStore, after: VertexStore): boolean {
+  if (before === after) return true;
+  for (const vid of referencedVertexIds(feature)) {
+    if (getVertex(before, vid) !== getVertex(after, vid)) return false;
+  }
+  return true;
+}
+
+/** 2 つの面の座標が完全に同じか (環・頂点の並びも含めて)。 */
+function sameArea(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let p = 0; p < a.length; p += 1) {
+    const pa = a[p]!;
+    const pb = b[p]!;
+    if (pa.length !== pb.length) return false;
+    for (let r = 0; r < pa.length; r += 1) {
+      const ra = pa[r]!;
+      const rb = pb[r]!;
+      if (ra.length !== rb.length) return false;
+      for (let i = 0; i < ra.length; i += 1) {
+        const ca = ra[i]!;
+        const cb = rb[i]!;
+        if (!Object.is(ca.lon, cb.lon) || !Object.is(ca.lat, cb.lat)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** 「自分の面」の解決結果が同じか。解決できなかった同士は同じ理由なら同じとする。 */
+function sameResolution(a: ShapeResolution, b: ShapeResolution | undefined): boolean {
+  if (b === undefined) return false;
+  if (a === b) return true;
+  if (a.status === 'failed' || b.status === 'failed') {
+    return a.status === 'failed' && b.status === 'failed' && a.reason.kind === b.reason.kind;
+  }
+  return sameArea(a.area, b.area);
+}
+
+function sameIdList(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 /**
- * 形が前に見た断面と同じなら幾何の結果を使い回し、初めての形なら計算して覚える。
- * `memo` が undefined のときは覚え書きを持たない断面 (＝掃引が 1 本しかなく、使い回す
- * 相手がいない) なので、鍵を作らずそのまま計算する — 実データの 689 地物では鍵作りに
- * 80 ms ほどかかるので、得のない場面で払わせない。
+ * 1 つの時刻断面の幾何の検査を、`previous` (最後に計算した断面) との差だけ調べて組み立てる。
+ * `previous` が undefined なら全部を調べる (computeSliceGeometry と同じ結果)。
+ */
+function computeSliceBasis(
+  features: readonly Feature[],
+  vertices: VertexStore,
+  previous: SliceBasis | undefined,
+  terminalCache: TerminalShapeCache,
+): SliceBasis {
+  const forest = buildForest(features);
+  const regular = features.length === forest.orderedIds.length && !hasParentCycle(forest);
+  const base = regular && previous?.regular === true ? previous : undefined;
+
+  // 1. 地物ごとの「自分の面」。前と同じオブジェクト・同じ頂点なら解決し直さない。
+  const ownAreas = new Map<FeatureId, ShapeResolution>();
+  const ownChanged = new Set<FeatureId>();
+  /** 地物のオブジェクトも参照する頂点のオブジェクトも前の断面と同じ地物。 */
+  const identical = new Set<Feature>();
+  for (const id of forest.orderedIds) {
+    const feature = forest.byId.get(id)!;
+    const before = base?.ownAreas.get(id);
+    if (
+      base !== undefined &&
+      before !== undefined &&
+      base.forest.byId.get(id) === feature &&
+      sameVertexObjects(feature, base.vertices, vertices)
+    ) {
+      identical.add(feature);
+      ownAreas.set(id, before);
+      continue;
+    }
+    const area = resolveOwnLeafArea(feature, vertices);
+    ownAreas.set(id, area);
+    if (!sameResolution(area, before)) ownChanged.add(id);
+  }
+
+  // 2. 面が変わりうる地物 = 自分の面か下位領域の並びが変わった地物と、その祖先すべて。
+  const areaChanged = new Set<FeatureId>();
+  const childListChanged = new Set<FeatureId>();
+  if (base !== undefined) {
+    for (const id of forest.orderedIds) {
+      if (!sameIdList(directChildIds(forest, id), directChildIds(base.forest, id))) childListChanged.add(id);
+    }
+    for (const seed of [...ownChanged, ...childListChanged]) {
+      let current: FeatureId | undefined = seed;
+      while (current !== undefined && !areaChanged.has(current)) {
+        areaChanged.add(current);
+        const parentId: FeatureId | undefined = forest.byId.get(current)?.parentId;
+        current = parentId !== undefined && forest.byId.has(parentId) ? parentId : undefined;
+      }
+    }
+  }
+
+  // 3. 重なり: 形の変わった末端地物と、新しく末端になった地物を含む組だけを調べる。
+  const terminals = extractTerminalShapes(forest, vertices, terminalCache);
+  const terminalIds = new Set(terminals.map((t) => t.id));
+  let overlaps: readonly OverlapPair[];
+  if (base === undefined) {
+    overlaps = detectTerminalOverlaps(terminals);
+  } else {
+    const involved = new Set<FeatureId>();
+    for (const id of terminalIds) {
+      if (!base.terminalIds.has(id) || ownChanged.has(id)) involved.add(id);
+    }
+    const kept = base.geometry.overlaps.filter(
+      (p) => terminalIds.has(p.a) && terminalIds.has(p.b) && !involved.has(p.a) && !involved.has(p.b),
+    );
+    const fresh = involved.size === 0 ? [] : detectTerminalOverlaps(terminals, { onlyInvolving: involved });
+    overlaps = [...kept, ...fresh];
+  }
+
+  // 4. 環の入れ子: 地物も頂点も前と同じオブジェクトなら前の結果。
+  const ringOfLeaf = new Map<Feature, RingHierarchyFinding | null>();
+  const ringViolations: RingHierarchyFinding[] = [];
+  for (const feature of features) {
+    if (feature.kind !== 'leaf') continue;
+    let finding = ringOfLeaf.get(feature);
+    if (finding === undefined) {
+      // `identical` は重複の無い断面 (base がある断面) でしか埋まらず、そのとき地物の並びと
+      // forest の地物は同じオブジェクトなので、ここで引ける。
+      const before = identical.has(feature) ? base?.ringOfLeaf.get(feature) : undefined;
+      finding = before !== undefined ? before : ringHierarchyFindingOf(feature, vertices);
+      ringOfLeaf.set(feature, finding);
+    }
+    if (finding !== null) ringViolations.push(finding);
+  }
+
+  // 5. 集約地物の隙間: 前に判定が無いか、下位領域の並びか下位領域の面が変わった集約地物だけ。
+  let onlyFor: Set<FeatureId> | undefined;
+  if (base !== undefined) {
+    onlyFor = new Set();
+    for (const id of forest.orderedIds) {
+      const childIds = directChildIds(forest, id);
+      if (childIds.length === 0) continue;
+      if (
+        !base.gapOfAggregate.has(id) ||
+        childListChanged.has(id) ||
+        childIds.some((c) => areaChanged.has(c))
+      ) {
+        onlyFor.add(id);
+      }
+    }
+  }
+  const computedGaps = new Map<FeatureId, readonly FeatureId[]>();
+  if (onlyFor === undefined || onlyFor.size > 0) {
+    for (const v of checkAggregateShapes(forest, vertices, onlyFor)) {
+      if (v.kind !== HIERARCHY_VIOLATION.AggregateShapeMismatch) continue;
+      // featureIds の先頭は集約地物自身 (checkAggregateShapes の約束)。
+      computedGaps.set(v.featureIds[0]!, v.featureIds);
+    }
+  }
+  const gapOfAggregate = new Map<FeatureId, readonly FeatureId[] | null>();
+  const aggregateGaps: (readonly FeatureId[])[] = [];
+  for (const id of forest.orderedIds) {
+    if (directChildIds(forest, id).length === 0) continue;
+    const gap =
+      base !== undefined && onlyFor !== undefined && !onlyFor.has(id)
+        ? (base.gapOfAggregate.get(id) ?? null)
+        : (computedGaps.get(id) ?? null);
+    gapOfAggregate.set(id, gap);
+    if (gap !== null) aggregateGaps.push(gap);
+  }
+
+  return {
+    forest,
+    vertices,
+    ownAreas,
+    terminalIds,
+    ringOfLeaf,
+    gapOfAggregate,
+    geometry: { overlaps, ringViolations, aggregateGaps },
+    regular,
+  };
+}
+
+/**
+ * 形が前に見た断面と同じなら幾何の結果を使い回し、初めての形なら、最後に計算した断面との
+ * 差だけを調べて覚える (B137)。`memo` が undefined のときは覚え書きを持たない断面 (＝掃引が
+ * 1 本しかなく、使い回す相手がいない) なので、鍵を作らずそのまま計算する — 実データの
+ * 689 地物では鍵作りに 80 ms ほどかかるので、得のない場面で払わせない。
  */
 function reuseOrComputeSliceGeometry(
   features: readonly Feature[],
@@ -702,9 +971,10 @@ function reuseOrComputeSliceGeometry(
   const sliceKey = shapeIds.join(',');
   const known = memo.geometryOfSlice.get(sliceKey);
   if (known !== undefined) return known;
-  const computed = computeSliceGeometry(features, vertices);
-  memo.geometryOfSlice.set(sliceKey, computed);
-  return computed;
+  const basis = computeSliceBasis(features, vertices, memo.previous, memo.terminalCache);
+  memo.previous = basis;
+  memo.geometryOfSlice.set(sliceKey, basis.geometry);
+  return basis.geometry;
 }
 
 // --- the anchor-time sweep --------------------------------------------------

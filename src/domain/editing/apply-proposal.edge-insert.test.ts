@@ -24,6 +24,7 @@ import {
   DEFAULT_SETTINGS,
   singleAnchorHistory,
 } from '../persistence/fixtures';
+import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
@@ -70,6 +71,22 @@ const twoHistories = (): DomainProject =>
     singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
     singleAnchorHistory('B', [B], createVertexStore(B_V), 0),
   ]);
+
+/** 吸着先 t を持つ履歴。t は 0 年に (10,5)、2500 年から (12,5)。 */
+function movingTargetHistory(): FeatureHistory {
+  const mk = (anchorId: string, vs: readonly Vertex[]) =>
+    createAnchor(asAnchorId(anchorId), createAnchorSnapshot([], createVertexStore(vs)));
+  return {
+    featureId: asFeatureId('T'),
+    series: normalizeSeries(
+      [
+        createAnchorEntry(mk('T-0', [v('t', 10, 5)]), T0, null),
+        createAnchorEntry(mk('T-2500', [v('t', 12, 5)]), timePointYear(2500), null),
+      ],
+      CAL,
+    ),
+  };
+}
 
 const edgeAddSnapshot = (extra: Partial<FeatureSnapshot> = {}): FeatureSnapshot => ({
   feature: A_AFTER,
@@ -377,6 +394,75 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
       CAL,
     );
     expect(idsOf(featureAt(after, 'B'))).toEqual([['s1', 'b1', 't', 'b2', 's2']]);
+  });
+
+  it('共有先が後の年に動くなら、その年をまたぐ錨を割り、先は自分の id を吸着の座標で持つ（GPT の審査。吸着の付け替えと同じ区切り）', () => {
+    // t は 2500 年に動く。A・B の錨は 1 本で 2500 年をまたぐ。
+    const root = project([
+      singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
+      singleAnchorHistory('B', [B], createVertexStore(B_V), 0),
+      movingTargetHistory(),
+    ]);
+    const after = applyEditProposal(
+      root,
+      createEditProposal(
+        asFeatureId('A'),
+        T0,
+        edgeAddSnapshot({ sharePair: { dragged: vid('new-1'), target: vid('t') } }),
+      ),
+      CAL,
+    );
+    // 2500 年の手前は共有先の id。
+    expect(idsOf(featureAt(after, 'A', 0))).toEqual([['a0', 's1', 't', 's2', 'a3']]);
+    expect(idsOf(featureAt(after, 'B', 0))).toEqual([['s1', 'b1', 'b2', 's2', 't']]);
+    // 2500 年からは自分の id を吸着の座標で持つ。共有先（T）の錨はそのまま。
+    expect(idsOf(featureAt(after, 'A', 2500))).toEqual([['a0', 's1', 'new-1', 's2', 'a3']]);
+    expect(idsOf(featureAt(after, 'B', 2500))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
+    expect(getVertex(storeOf(after, 'A', 2500), vid('new-1'))?.coordinate).toEqual(createCoordinate(10, 5));
+    expect(getVertex(storeOf(after, 'B', 2500), vid('new-1'))?.coordinate).toEqual(createCoordinate(10, 5));
+    expect(getVertex(storeOf(after, 'A', 2500), vid('t'))).toBeUndefined();
+    expect(getVertex(storeOf(after, 'T', 2500), vid('t'))?.coordinate).toEqual(createCoordinate(12, 5));
+    expect(after.histories.find((h) => h.featureId === asFeatureId('T'))).toBe(root.histories[2]);
+    expect(
+      checkConsistency(after, CAL).inconsistencies.map((i) => i.kind),
+    ).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
+  });
+
+  it('共有先が動く年より後ろに始まる錨には自分の id が入る。その年に錨が始まる履歴は増えない', () => {
+    // B は 2500 年にも錨を持つ（形は同じ）。A は 1 本で 2500 年をまたぐ。
+    const mk = (anchorId: string, f: Feature, vs: readonly Vertex[]) =>
+      createAnchor(asAnchorId(anchorId), createAnchorSnapshot([f], createVertexStore(vs)));
+    const bHistory: FeatureHistory = {
+      featureId: asFeatureId('B'),
+      series: normalizeSeries(
+        [
+          createAnchorEntry(mk('B-0', B, B_V), T0, null),
+          createAnchorEntry(mk('B-2500', B, B_V), timePointYear(2500), null),
+        ],
+        CAL,
+      ),
+    };
+    const root = project([
+      singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
+      bHistory,
+      movingTargetHistory(),
+    ]);
+    const after = applyEditProposal(
+      root,
+      createEditProposal(
+        asFeatureId('A'),
+        T0,
+        edgeAddSnapshot({ sharePair: { dragged: vid('new-1'), target: vid('t') } }),
+      ),
+      CAL,
+    );
+    expect(idsOf(featureAt(after, 'B', 0))).toEqual([['s1', 'b1', 'b2', 's2', 't']]);
+    expect(idsOf(featureAt(after, 'B', 2500))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
+    expect(after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries).toHaveLength(2);
+    expect(after.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries).toHaveLength(2);
+    expect(
+      checkConsistency(after, CAL).inconsistencies.map((i) => i.kind),
+    ).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
   });
 
   it('edgeInsert が無い編集（頂点の移動など）では隣に何も足さない', () => {

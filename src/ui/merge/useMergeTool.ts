@@ -68,6 +68,13 @@ export interface UseMergeToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
+  /**
+   * `resolveFeatures` / `anchorTime` の答えが変わりうるときに変わる値（いま見ている時刻と
+   * 確定済みの記録）。資源の口は関数なので同一性では変化が伝わらない ―― 時間を動かして
+   * 対象の 1 つが居なくなったとき、確定の可否と理由を取り直すためにこれを依存に入れる
+   * (B135)。省略すると対象の集合が変わったときだけ取り直す。
+   */
+  readonly liveRevision?: unknown;
   readonly ids: MergeIdPorts;
   readonly startProcess: StartMergeProcess<S>;
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
@@ -119,7 +126,11 @@ export interface UseMergeToolState {
   readonly targetIds: readonly FeatureId[];
   /** The per-state Japanese guide (FR-92). */
   readonly guide: string;
-  /** A rejection / info message kept until a meaningful event (教訓 5.12). null = none. */
+  /**
+   * A rejection / info message kept until a meaningful event (教訓 5.12). null = none.
+   * 2 件以上選んであるのに前提を満たさず確定が押せないときは、その理由がここに出る
+   * (B135: 黙って無効にしない)。
+   */
   readonly message: string | null;
   /** Whether confirm is allowed (≥2 valid, non-vertically-related targets exist). */
   readonly canConfirm: boolean;
@@ -191,6 +202,7 @@ function rejectionMessage(rejection: MergeRejected): string {
 
 export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   const { resolveFeatures, resolveStore, anchorTime, ids, startProcess, refuseCommit } = options;
+  const liveRevision = options.liveRevision;
   const onCommitted = options.onCommitted;
   const onConflicts = options.onConflicts;
   const onCancelled = options.onCancelled;
@@ -250,18 +262,24 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   // the SAME single predicate buildMergeProposal re-runs at confirm). Recomputed from
   // the current target set; drives canConfirm so the button is honest about whether a
   // confirm would be accepted (≥2 targets, present at time, non-vertically-related).
-  const canConfirm = useMemo(() => {
-    if (flow === MERGE_FLOW.Idle) return false;
-    if (targetIds.length < 2) return false;
-    const verdict = validateMergePreconditions(
-      resolveFeatures(),
-      targetIds,
-      anchorTime().year,
-    );
-    return verdict.ok;
-    // resolveFeatures / anchorTime read live; targetIds is the reactive driver. flow
-    // is included so a post-commit re-arm recomputes.
-  }, [flow, targetIds, resolveFeatures, anchorTime]);
+  //
+  // `resolveFeatures()` は錨を引いた「いま見ている年の切り口」なので、時間を動かして対象の
+  // 1 つが居なくなれば、述語がそれを「その年に存在しない」と言う (B135)。
+  const verdict = useMemo(() => {
+    if (flow === MERGE_FLOW.Idle) return null;
+    if (targetIds.length < 2) return null;
+    return validateMergePreconditions(resolveFeatures(), targetIds);
+    // resolveFeatures reads live; targetIds is the reactive driver. flow is included so a
+    // post-commit re-arm recomputes; liveRevision so a time move / commit recomputes.
+  }, [flow, targetIds, resolveFeatures, liveRevision]);
+  const canConfirm = verdict !== null && verdict.ok;
+  // **確定が押せない理由を案内に出す**（B135）。2 件以上選んであるのに前提を満たさない
+  // とき、ボタンを黙って無効にするだけだと、利用者は何が悪いのか分からない。ほかの
+  // 道具と同じく理由を言う。文は結合の拒否の文言の表（domain/merge/messages.ts）から引く。
+  const blockedReason = useMemo(
+    () => (verdict !== null && !verdict.ok ? mergeRejectMessage(verdict.reason) : null),
+    [verdict],
+  );
 
   // FR-52 候補集合: the parent + property-inheritance choices the options dialog renders.
   // Computed only while the dialog is open (Choosing) over the LIVE features at the anchor
@@ -269,8 +287,8 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   // / propertyInheritCandidates). Empty otherwise so the dialog binds nothing while selecting.
   const parentCandidates = useMemo<readonly MergeCandidate[]>(() => {
     if (flow !== MERGE_FLOW.Choosing) return [];
-    return allowedMergeParentCandidates(resolveFeatures(), targetIds, anchorTime().year);
-  }, [flow, targetIds, resolveFeatures, anchorTime]);
+    return allowedMergeParentCandidates(resolveFeatures(), targetIds);
+  }, [flow, targetIds, resolveFeatures, liveRevision]);
 
   const propertyCandidates = useMemo<readonly MergeCandidate[]>(() => {
     if (flow !== MERGE_FLOW.Choosing) return [];
@@ -282,8 +300,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   // BEFORE the dialog opens, and the dialog never renders over an invalid set.
   const confirm = useCallback((): void => {
     const features = resolveFeatures();
-    const at = anchorTime();
-    const verdict = validateMergePreconditions(features, targetIds, at.year);
+    const verdict = validateMergePreconditions(features, targetIds);
     if (!verdict.ok) {
       setMessage(mergeRejectMessage(verdict.reason));
       setFlow(MERGE_FLOW.Rejected);
@@ -291,7 +308,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     }
     setMessage(null);
     setFlow(MERGE_FLOW.Choosing);
-  }, [resolveFeatures, anchorTime, targetIds]);
+  }, [resolveFeatures, targetIds]);
 
   const cancelChoose = useCallback((): void => {
     setMessage(null);
@@ -337,7 +354,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       if (refuseCommit?.() === true) return;
       const features = resolveFeatures();
       const at = anchorTime();
-      const verdict = validateMergePreconditions(features, targetIds, at.year);
+      const verdict = validateMergePreconditions(features, targetIds);
       if (!verdict.ok) {
         setMessage(mergeRejectMessage(verdict.reason));
         setFlow(MERGE_FLOW.Rejected);
@@ -347,7 +364,6 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         features,
         vertices: resolveStore(),
         targetIds,
-        atTime: at.year,
         parentDecision,
         propertyDecision,
         ids,
@@ -399,7 +415,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     flow,
     targetIds,
     guide,
-    message,
+    message: message ?? blockedReason,
     canConfirm,
     parentCandidates,
     propertyCandidates,

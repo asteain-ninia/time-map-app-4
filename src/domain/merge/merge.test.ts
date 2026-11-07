@@ -80,7 +80,6 @@ describe('受け入れ基準 1: 末端のみ結合', () => {
       features,
       vertices,
       targetIds: [fid('a'), fid('b')],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -116,7 +115,6 @@ describe('受け入れ基準 1: 集約のみ結合', () => {
       features,
       vertices,
       targetIds: [fid('A'), fid('B')],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('union-agg', 0, 100),
@@ -159,7 +157,6 @@ describe('受け入れ基準 1: 混在結合', () => {
       features,
       vertices,
       targetIds: [fid('A'), fid('leaf')],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('mixed-agg', 0, 100),
@@ -241,7 +238,6 @@ describe('受け入れ基準 2: 上位領域・プロパティ決定 (FR-52)', (
         features,
         vertices,
         targetIds: [fid('a'), fid('b')],
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyInherit(fid('a')),
         ids: makeIdPorts('i'),
@@ -255,7 +251,6 @@ describe('受け入れ基準 2: 上位領域・プロパティ決定 (FR-52)', (
         features,
         vertices,
         targetIds: [fid('a'), fid('b')],
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyNew({
           attributes: createBasicAttributes('brand-new', 0, 100),
@@ -267,21 +262,23 @@ describe('受け入れ基準 2: 上位領域・プロパティ決定 (FR-52)', (
     expect(fresh.nextFeatures.find((f) => f.id === fresh.resultFeatureId)?.attributes.name).toBe('brand-new');
   });
 
-  it('親候補列挙は結合対象とその下位を除外し対象時間に存在する候補のみ返す', () => {
+  it('親候補列挙は結合対象とその下位を除外し、切り口に居る候補を飾りの年で隠さない', () => {
     const child = rectLeaf('child', 0, 0, 5, 5, 0, 100, fid('A'));
     const A = agg('A', ['child']);
     const b = rectLeaf('b', 10, 0, 20, 10, 0, 100);
     const top = agg('top', [], 0, 100);
-    const past = agg('past', [], -500, -400); // 対象時間に存在しない。
-    const features = featuresOf([child, b], [A, top, past]);
+    // 飾りの開始年／終了年が結合対象と重ならない集約地物。切り口 (features) に居るので
+    // その時間に存在する ―― 候補から隠してはいけない (B135: 飾りの年は読まない)。
+    const odd = agg('odd', [], -500, -400);
+    const features = featuresOf([child, b], [A, top, odd]);
 
-    const candidates = allowedMergeParentCandidates(features, [fid('A'), fid('b')], 50);
+    const candidates = allowedMergeParentCandidates(features, [fid('A'), fid('b')]);
     const ids = candidates.map((c) => c.featureId);
     expect(ids).toContain(fid('top'));
+    expect(ids).toContain(fid('odd')); // 飾りの年が外れていても、切り口に居れば候補。
     expect(ids).not.toContain(fid('A')); // 結合対象。
     expect(ids).not.toContain(fid('child')); // 結合対象の下位。
     expect(ids).not.toContain(fid('b')); // 結合対象。
-    expect(ids).not.toContain(fid('past')); // 対象時間に非存在。
   });
 
   it('プロパティ引き継ぎ元候補は結合対象を列挙する', () => {
@@ -297,16 +294,16 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
   it('1 件以下は TooFew で拒否 (開始前検証)', () => {
     const a = rectLeaf('a', 0, 0, 10, 10);
     const features = featuresOf([a]);
-    const v = validateMergePreconditions(features, [fid('a')], 50);
+    const v = validateMergePreconditions(features, [fid('a')]);
     expect(v.ok).toBe(false);
     if (!v.ok) expect(v.reason).toBe(MERGE_REJECT.TooFew);
   });
 
-  it('対象時間に存在しない対象は NotPresentAtTime で拒否', () => {
+  it('対象時間の切り口に居ない対象は NotPresentAtTime で拒否', () => {
     const a = rectLeaf('a', 0, 0, 10, 10, 0, 100);
-    const b = rectLeaf('b', 10, 0, 20, 10, 200, 300);
-    const features = featuresOf([a, b]);
-    const v = validateMergePreconditions(features, [fid('a'), fid('b')], 50);
+    // 切り口 (その時間に存在する地物の集合) に b が居ない ＝ b はその時間に存在しない。
+    const features = featuresOf([a]);
+    const v = validateMergePreconditions(features, [fid('a'), fid('b')]);
     expect(v.ok).toBe(false);
     if (!v.ok) {
       expect(v.reason).toBe(MERGE_REJECT.NotPresentAtTime);
@@ -314,25 +311,33 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
     }
   });
 
+  it('飾りの開始年／終了年は読まない: 切り口に居る対象は年の値に関わらず通る (B135)', () => {
+    // 分けてできた片は飾りの年が「切った年 / 切った年」(例 3000 / 3000) になる。切った年より
+    // 後の年の切り口に居るなら、錨がそう言っているのだから結べなければならない。
+    const a = rectLeaf('a', 0, 0, 10, 10, 0, 9999);
+    const b = rectLeaf('b', 10, 0, 20, 10, 3000, 3000);
+    const features = featuresOf([a, b]);
+    expect(validateMergePreconditions(features, [fid('a'), fid('b')])).toEqual({ ok: true });
+  });
+
   it('縦方向 (上位下位) 関係にある対象は VerticalRelation で拒否', () => {
     const child = rectLeaf('child', 0, 0, 5, 5, 0, 100, fid('A'));
     const A = agg('A', ['child']);
     const features = featuresOf([child], [A]);
-    const v = validateMergePreconditions(features, [fid('A'), fid('child')], 50);
+    const v = validateMergePreconditions(features, [fid('A'), fid('child')]);
     expect(v.ok).toBe(false);
     if (!v.ok) expect(v.reason).toBe(MERGE_REJECT.VerticalRelation);
   });
 
   it('確定前検証も同一述語で走り、UI を経由しない直接 buildMergeProposal でも拒否し状態不変', () => {
     const a = rectLeaf('a', 0, 0, 10, 10, 0, 100);
-    const b = rectLeaf('b', 10, 0, 20, 10, 200, 300);
-    const features = featuresOf([a, b]);
+    const b = rectLeaf('b', 10, 0, 20, 10, 0, 100);
+    const features = featuresOf([a]); // b は切り口に居ない。
     const vertices = storeOf(a, b);
     const r = buildMergeProposal({
       features,
       vertices,
       targetIds: [fid('a'), fid('b')],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
       ids: makeIdPorts(),
@@ -343,7 +348,7 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
       expect(r.message).toBe(MSG_MERGE_NOT_PRESENT);
     }
     // 状態 (入力) は不変。
-    expect(features.length).toBe(2);
+    expect(features.length).toBe(1);
   });
 
   it('拒否理由は日本語メッセージと機械可読フィールドの両方を返す', () => {
@@ -353,7 +358,6 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
       features,
       vertices: storeOf(a),
       targetIds: [fid('a')],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
       ids: makeIdPorts(),
@@ -373,7 +377,7 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
     const c = rectLeaf('c', 0, 0, 5, 5);
     const features = featuresOf([c], [A, B]);
     // 無限ループせず判定が返ること (結果値は問わない)。
-    const v = validateMergePreconditions(features, [fid('A'), fid('c')], 50);
+    const v = validateMergePreconditions(features, [fid('A'), fid('c')]);
     expect(typeof v.ok).toBe('boolean');
   });
 });
@@ -389,7 +393,6 @@ describe('受け入れ基準 4: 非隣接末端は飛び地を持つ単一末端
         features,
         vertices,
         targetIds: [fid('a'), fid('b')],
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
         ids: makeIdPorts(),
@@ -416,7 +419,6 @@ describe('受け入れ基準 5: 不可分 1 アンドゥ・共有頂点継続', 
         features,
         vertices,
         targetIds: [fid('a'), fid('b')],
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
         ids: makeIdPorts(),
@@ -475,7 +477,6 @@ describe('受け入れ基準 5: 不可分 1 アンドゥ・共有頂点継続', 
         features,
         vertices: store,
         targetIds: [fid('a'), fid('b')],
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
         ids: makeIdPorts(),
@@ -596,7 +597,6 @@ describe('受け入れ基準 5 (U13 結合): 編集案を整合性維持プロ�
         features,
         vertices,
         targetIds: [fid('a'), fid('b')],
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
         ids: makeIdPorts(),
@@ -642,7 +642,6 @@ describe('受け入れ基準 5 (U13 結合): 編集案を整合性維持プロ�
         features,
         vertices,
         targetIds: [fid('a'), fid('b')],
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
         ids: makeIdPorts(),
@@ -722,7 +721,6 @@ describe('受け入れ基準 5 (U13 結合): 編集案を整合性維持プロ�
         features,
         vertices,
         targetIds: [fid('a'), fid('b')],
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
         ids: makeIdPorts(),
@@ -758,7 +756,6 @@ describe('受け入れ基準 5 (U13 結合): 編集案を整合性維持プロ�
         features,
         vertices,
         targetIds: [fid('a'), fid('b')],
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
         ids: makeIdPorts(),
@@ -796,7 +793,6 @@ describe('受け入れ基準 6: domain 純粋性・拒否時の状態不変', ()
       features,
       vertices,
       targetIds: [fid('a'), fid('b')],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
       ids: makeIdPorts(),

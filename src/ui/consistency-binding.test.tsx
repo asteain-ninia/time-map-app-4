@@ -940,7 +940,6 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
       features: featuresAtLive(root, timePointYear(1000)),
       vertices: verticesAtLive(root, timePointYear(1000)),
       targetIds: [a.feature.id, bFeature.id],
-      atTime: 1000,
       parentDecision: { kind: PARENT_DECISION.None },
       propertyDecision: {
         kind: PROPERTY_DECISION.New,

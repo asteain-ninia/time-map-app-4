@@ -1095,6 +1095,24 @@ export async function railView(page: Page): Promise<RailViewSnapshot> {
   });
 }
 
+/** 錨レーンに描いた名前の札（`window.__E2E__.getAnchorLaneLabels`。B124）。 */
+export interface RailLaneLabel {
+  readonly x: number;
+  readonly width: number;
+  readonly text: string;
+}
+
+export async function railLaneLabels(page: Page): Promise<readonly RailLaneLabel[]> {
+  return page.evaluate(() => {
+    const e2e = (globalThis as { __E2E__?: { getAnchorLaneLabels?: () => RailLaneLabel[] } })
+      .__E2E__;
+    if (e2e?.getAnchorLaneLabels === undefined) {
+      throw new Error('window.__E2E__.getAnchorLaneLabels が無い');
+    }
+    return e2e.getAnchorLaneLabels();
+  });
+}
+
 export async function railMarkPositions(page: Page): Promise<readonly number[]> {
   return page.evaluate(() => {
     const e2e = (globalThis as { __E2E__?: { getAnchorMarkPositions?: () => number[] } })

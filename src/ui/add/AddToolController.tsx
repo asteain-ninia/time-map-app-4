@@ -21,7 +21,6 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -50,6 +49,7 @@ import type { DrawPrimitive } from '../../render/map-renderer';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { isToolUndoKey } from '../shell/tool-undo-key';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch } from '../shell/useToolBarChrome';
 import {
@@ -655,8 +655,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         add.completeShape();
         return;
       }
-      // 点を戻す打鍵は 1 か所で決める（断りの判定と同じ 1 本。`shell/tool-keys.ts`）。
-      if (undoesToolPoint(DRAFTING_TOOL.Add, e)) {
+      if (isToolUndoKey(e)) {
         e.preventDefault();
         add.undo();
       }

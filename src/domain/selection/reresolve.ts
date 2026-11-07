@@ -3,8 +3,11 @@
 // 教訓 5.11: after merge / split / move / delete, the selection is NOT blanket-
 // cleared. The command's CommandResult reports survived / created / deleted IDs,
 // and the selection is re-resolved from it: deleted IDs drop out; the "next
-// element to operate on" stays selected. 教訓 5.5: when the current time changes
-// and a selected feature no longer exists at that time, the selection is dropped.
+// element to operate on" stays selected. 教訓 5.5: when the current time changes,
+// the selection is re-validated against the new time. **The selected FEATURE is kept**
+// even when it does not exist at the new time (B26, 2026-11-03 の所有者の裁定: 年を
+// 動かしても選択を保ち、存在しないことは画面が言う). Selected VERTICES that do not
+// exist at the new time are dropped (they cannot be drawn or grabbed).
 //
 // Pure functions over SelectionState (NFR 5.8). They are the canonical
 // re-resolution logic; the thin store calls into these so the rule lives in one
@@ -126,14 +129,67 @@ export function reresolveAfterStructureChange(
 export interface ExistenceAtTime<T> {
   featureExistsAt(featureId: FeatureId, time: T): boolean;
   vertexExistsAt(ownerFeatureId: FeatureId, vertexId: VertexId, time: T): boolean;
+  /**
+   * その地物の記録がどれかの年にあるか（B26。{@link revalidateAfterEdit} だけが読む）。答えない
+   * 実装（省略）は「ある」とみなす ―― 消えたかどうか分からないものを外さない。
+   */
+  featureExistsInAnyYear?(featureId: FeatureId): boolean;
 }
 
 /**
- * Re-validate the selection against a NEW current time (教訓 5.5). Any selected
- * feature/vertex that does not exist at `time` is dropped. Runs on EVERY
- * time-change path (no per-path gate, 教訓 5.6): the caller funnels every time
- * change through this one function. The transient is discarded (a time jump ends
- * any in-flight gesture).
+ * Re-validate the selection against a NEW current time when the **time moves**
+ * (教訓 5.5 / B26). Runs on EVERY time-change path (no per-path gate, 教訓 5.6): the
+ * store funnels every time move through this one function.
+ *
+ * - The active feature is **kept** even when it does not exist at `time`（2026-11-03 の
+ *   所有者の裁定）. The property panel says it does not exist at that year, and going
+ *   back to a year it exists continues with it selected — no re-selection needed.
+ * - Selected vertices that do not exist at `time` (or whose owner does not) are
+ *   dropped, exactly as {@link revalidateForTime}.
+ * - The transient is discarded (a time jump ends any in-flight gesture).
+ *
+ * Idempotent: returns the SAME reference when nothing changes.
+ */
+export function revalidateForTimeMove<T>(
+  state: SelectionState,
+  time: T,
+  existence: ExistenceAtTime<T>,
+): SelectionState {
+  return pruneVerticesAndTransientForTime(state, time, existence);
+}
+
+/**
+ * **編集・取り消し・やり直しのあと**の見直し（B26。2026-11-03 の所有者の裁定と GPT の審査）。
+ *
+ * - 選んでいる地物は、**どの年にも記録が無くなったときだけ**外す（`featureExistsInAnyYear`）。
+ *   見ている年に存在しないだけなら保つ ―― その年だけ消す削除や、もとから見ている年に存在しない
+ *   選択を、関係のない編集の取り消しで外さない。記録ごと消した地物は、その前の段（`CommandResult`
+ *   の `deleted`）でも外れる。
+ * - 頂点の選択は、見ている年に存在しないものを外す（描けず掴めない。年の移動と同じ）。
+ * - 一時状態は捨てる。
+ *
+ * 旧版（第10波 #5 / 第11波 Fix C）は見ている年に存在しない地物を外していた（{@link revalidateForTime}）。
+ */
+export function revalidateAfterEdit<T>(
+  state: SelectionState,
+  time: T,
+  existence: ExistenceAtTime<T>,
+): SelectionState {
+  let next = state;
+  if (
+    next.activeFeature !== null &&
+    existence.featureExistsInAnyYear?.(next.activeFeature) === false
+  ) {
+    next = withActiveFeature(next, null);
+  }
+  return pruneVerticesAndTransientForTime(next, time, existence);
+}
+
+/**
+ * Strict variant: drop any selected feature/vertex that does not exist at `time`. No
+ * longer used by the store (a time move keeps the feature — {@link revalidateForTimeMove};
+ * an edit drops it only when it is gone from every year — {@link revalidateAfterEdit});
+ * kept for the property tests that probe existence at a time. The transient is discarded.
  */
 export function revalidateForTime<T>(
   state: SelectionState,
@@ -148,6 +204,17 @@ export function revalidateForTime<T>(
   ) {
     next = withActiveFeature(next, null);
   }
+
+  return pruneVerticesAndTransientForTime(next, time, existence);
+}
+
+/** 頂点の選択と一時状態の時刻の見直し（上の 2 つが共有する 1 本）。 */
+function pruneVerticesAndTransientForTime<T>(
+  state: SelectionState,
+  time: T,
+  existence: ExistenceAtTime<T>,
+): SelectionState {
+  let next = state;
 
   if (next.vertexOwner !== null) {
     const owner = next.vertexOwner;

@@ -21,7 +21,15 @@ import { useStore } from 'zustand';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isSelectTool } from './shell/tools';
-import { APP_STRINGS, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END } from './shell/strings';
+import {
+  APP_STRINGS,
+  DRAFT_DISCARD_STRINGS,
+  MENU_ITEM_LABELS,
+  SENTENCE_END,
+  SIDEBAR_CONTENT_STRINGS,
+} from './shell/strings';
+import { resolveGoverningSeries } from './time/governing-series';
+import { featureSnapshotNear } from './property/existence-status';
 import { DRAFT_LOSS_CAUSE, type DraftLossCause } from './shell/useDraftTimeGate';
 import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
 import {
@@ -51,6 +59,8 @@ import { Timeline } from './timeline/Timeline';
 // （紀元前の表記と、未指定の月日を捏造しない規約がここに集約されている）。
 // ここで `String(currentTime)` としていたものは、TimePoint がオブジェクトなので
 // 「[object Object]」になっていた（診断ログの作中時刻が全滅していた）。
+import { endAtAnchorRefused, endAtAnchorTime } from './timeline/end-at-anchor';
+import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
 import './shell/shell.css';
@@ -60,7 +70,7 @@ import './file-ops/file-ops.css';
 import './file-ops/basemap-aspect.css';
 import './help-tools/help-tools.css';
 
-import { getCalendar } from '../domain/time/calendar';
+import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { createGeoParams } from '../domain/geo/geo-params';
 import {
   DiagnosticLogger,
@@ -305,6 +315,7 @@ import { derivedDepths, isDepthUndefined } from '../domain/hierarchy';
 import {
   isEmphasizedByOtherAxisUnderFilter,
   isFeatureVisibleUnderFilter,
+  vertexOwnersUnderFilter,
 } from './map/filtered-display';
 // (fr100) the U33 auto-recolor funnel wrapper — structure + recolor as ONE undo unit.
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
@@ -1470,10 +1481,22 @@ export function App(): JSX.Element {
           statusMessageStore.stageMoveTrailer(moveTrailerKey(s.currentTime), text);
         }
       }
+      // **選んでいる地物がこの年に存在しなければ、移動の知らせに続けて言う**（B26。2026-11-03 の
+      // 所有者の裁定）。年を動かしても選択は保つので、素性欄が畳まれていても読めるようにする。
+      // 再生の 1 コマごとには言わない（止めた年で素性欄が言う）。
+      if (timeMoved && s.lastTimeChangeSource !== TIME_CHANGE_SOURCE.Playback) {
+        const absent = absentSelectionAt(s.domain, s.selection.activeFeature, s.currentTime, calendar);
+        if (absent !== null) {
+          statusMessageStore.stageMoveTrailer(
+            moveTrailerKey(s.currentTime),
+            APP_STRINGS.selectionAbsentAtYear(absent.name, formatYear(s.currentTime.year)),
+          );
+        }
+      }
       paint();
     });
     // 印が動いたときは React 側から、ドメイン・時刻が動いたときは購読から引き直す。
-  }, [store, markedFeatures, statusMessageStore, noticeAfterRangeClamp]);
+  }, [store, markedFeatures, statusMessageStore, noticeAfterRangeClamp, calendar]);
 
   // The stable camera-input port handed to BOTH tool controllers (bughunt: 追加/ナイフ
   // 描画中のパン/ズーム). Each method reads the live dispatcher-backed port through the
@@ -2027,20 +2050,16 @@ export function App(): JSX.Element {
   // base detectSpatial with the proposal-bound detection, so the FR-88 完了時
   // 整合性維持プロセス (時間整合 + 制約 + 空間競合検出) genuinely fires on the delete.
   // 頂点を消すと形が広がることがある（凹みを埋める）ので、ほかの形を変える編集と同じ束ねで、その編集が
-  // 効く後の年の重なりまで見る。
+  // 効く後の年の重なりまで見る。束ねの選択は `createVertexDeleteBinding` 1 本（単体テストも同じ 1 本を通す）。
   const vertexDeleteBinding = useMemo(
     () =>
-      createLiveShapeEditBinding(
-        {
-          getRoot: () => store.getState().domain,
-          // U4 study fix — id minters for the U06 resolution write-back (shared series;
-          // without them a vertex-delete conflict could never be resolved, only Cancelled).
-          nextVertexId: () => asVertexId(sharedMint('v')),
-          nextRingId: () => asRingId(sharedMint('r')),
-        },
-        // 確定と取り消しの文は「頂点の削除」（B138。以前は既定の「素性の変更」に落ちていた）。
-        UI_COMMAND_LABEL.VertexDelete,
-      ),
+      createVertexDeleteBinding({
+        getRoot: () => store.getState().domain,
+        // U4 study fix — id minters for the U06 resolution write-back (shared series;
+        // without them a vertex-delete conflict could never be resolved, only Cancelled).
+        nextVertexId: () => asVertexId(sharedMint('v')),
+        nextRingId: () => asRingId(sharedMint('r')),
+      }),
     [store, sharedMint],
   );
 
@@ -2206,6 +2225,21 @@ export function App(): JSX.Element {
     (selection: EditDeleteSelection): void => {
       // 確認の板を出してから読み込みが終わると、新しい書類へ効く。板を出す前に断る（B120）。
       if (store.getState().refuseEditDuringLoad()) return;
+      // **選んだまま存在しない年では消さない**（B26）。年を動かしても選択は保つので、その年に
+      // 存在しない地物を選んでいることがある。素性欄も削除の欄を出さないので、ここも理由を言って
+      // 止める（全部の年から消すのは、存在する年へ移ってから）。頂点の選択はその年に存在するものに
+      // 限られる（年を動かすと外れる）ので、頂点の削除は通す。
+      const noVertices = selection.vertexIds.size === 0 || selection.vertexOwner === null;
+      if (noVertices) {
+        const s = store.getState();
+        const absent = absentSelectionAt(s.domain, selection.activeFeature, s.currentTime, calendar);
+        if (absent !== null) {
+          statusMessageStore.failure(
+            APP_STRINGS.deleteRefusedAbsent(absent.name, formatYear(s.currentTime.year)),
+          );
+          return;
+        }
+      }
       if (selection.vertexIds.size > 0 && selection.vertexOwner !== null) {
         const plan = buildVertexDeletePlan(
           { getRoot: () => store.getState().domain, getTime: () => store.getState().currentTime },
@@ -2217,7 +2251,7 @@ export function App(): JSX.Element {
       }
       runDeleteFunnel(selection);
     },
-    [runDeleteFunnel, store],
+    [runDeleteFunnel, store, statusMessageStore, calendar],
   );
 
   useEffect(() => {
@@ -2373,7 +2407,8 @@ export function App(): JSX.Element {
           featureKindLookup: {
             kindOf: (fid) => featureByIdAt(s.domain, s.currentTime, fid)?.kind ?? null,
           },
-          ownerLookup: ownerLookupFromMap(resolution.owners),
+          // 持ち主は絞り込みを踏まえた 1 本から（B42。当たり判定・選択の見直し・素性欄と同じ）。
+          ownerLookup: ownerLookupFromMap(vertexOwnersUnderFilter(resolution, s.filter)),
           sharedLookup: sharedLookupFromSet(sharedVertexIdsFor(resolution)),
         },
         // FR-113 Phase 2: the LIVE per-feature 強調集合 decides WHICH of「この地物を強調」/
@@ -2593,7 +2628,7 @@ export function App(): JSX.Element {
         store.getState().setActiveFeature(featureId);
         const trimmed = plan?.trimmedLaterRecords ?? 0;
         statusMessageStore.success(
-          PROPERTY_STRINGS.endHereDone(name, formatYear(at.year)) +
+          PROPERTY_STRINGS.endHereDone(name, formatTimePoint(at)) +
             (trimmed > 0 ? PROPERTY_STRINGS.endHereDoneTrimmed(trimmed) : '') +
             (laterNames.length > 0 ? PROPERTY_STRINGS.endHereDoneLaterAffiliation(laterNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
             (cascadedNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascaded(cascadedNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
@@ -2654,18 +2689,26 @@ export function App(): JSX.Element {
   } | null>(null);
 
   const endFeatureHere = useCallback(
-    (featureId: FeatureId): void => {
+    /**
+     * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の時点**（月日まで）。省略すると
+     * いま見ている年（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
+     */
+    (featureId: FeatureId, atOverride?: TimePoint): void => {
       const refusal = endHereRefusalFor(featureId);
       if (refusal !== null) {
         statusMessageStore.failure(refusal);
         return;
       }
       const s = store.getState();
-      const at = toYearPoint(s.currentTime);
+      const at = atOverride ?? toYearPoint(s.currentTime);
       // **名前は打つ前に取る**（Fable #6 / バグ狩り #6）。終了を打つとその年には
       // 居なくなるので、あとから引くと必ず空になり、状態行が「を 1500 年に終わった
-      // ことにしました」と読めない文になっていた。
-      const name = featureNameOf(featureId) ?? '';
+      // ことにしました」と読めない文になっていた。錨の年で終わらせるときは、その年の名前。
+      const name =
+        (atOverride === undefined
+          ? featureNameOf(featureId)
+          : (featureByIdAt(s.domain, at, featureId)?.attributes.name ??
+            featureNameOf(featureId))) ?? '';
       // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断。進捗 増分7.md §12.6）。
       // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ。居候は起こしてから数える）を通し
@@ -2703,7 +2746,8 @@ export function App(): JSX.Element {
         name,
         view: buildEndHereImpactView({
           targetName: name,
-          yearLabel: formatYear(at.year),
+          // 錨の時点で終わらせるときは月日まで言う（年だけの時点なら「1200年」のまま）。
+          yearLabel: formatTimePoint(at),
           promotedCount: promoted.length,
           promotedNames,
           ...(plan?.reappearsAt == null
@@ -2716,6 +2760,38 @@ export function App(): JSX.Element {
       });
     },
     [store, calendar, endHereRefusalFor, statusMessageStore, featureNameOf, commitEndHere],
+  );
+
+  /**
+   * 時刻レールの錨の右クリック「○年に終わったことにする」（B66。2026-11-03 の所有者の裁定
+   * 「その錨の年で地物を終わらせる」）。素性欄のボタンと同じ `endFeatureHere` を **その錨の年**で
+   * 呼ぶ ―― 影響の板・確定・取り消し 1 回はそちらの 1 本が持つ（2 つ目の経路を作らない）。
+   */
+  const requestRailEndAtAnchor = useCallback(
+    (entry: AnchorEntry): void => {
+      const featureId = store.getState().selection.activeFeature;
+      if (featureId === null) return;
+      endFeatureHere(featureId, endAtAnchorTime(entry));
+    },
+    [store, endFeatureHere],
+  );
+  /**
+   * 同じ項目を押せない理由（押す前に灰色にする＝出す=起きる、教訓 5.6）。**確定と同じ判定**
+   * を通す: 自分の系列を持たない地物は `endHereRefusalFor`、その年で終わらせると何も残らない
+   * （錨の年に現れたばかり）は確定が使う `planEnding` の空打ちが null を返すことで読む。
+   */
+  const railEndAtAnchorRefusal = useCallback(
+    (entry: AnchorEntry): string | null => {
+      const s = store.getState();
+      const featureId = s.selection.activeFeature;
+      if (featureId === null) return null;
+      const refusal = endHereRefusalFor(featureId);
+      if (refusal !== null) return refusal;
+      return endAtAnchorRefused(s.domain.histories, featureId, entry, calendar)
+        ? RAIL_STRINGS.menuReasonEndAtRunStart
+        : null;
+    },
+    [store, calendar, endHereRefusalFor],
   );
 
   /**
@@ -3882,6 +3958,11 @@ export function App(): JSX.Element {
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return EDIT_PLAN_STRINGS.createAnchorHereNoTarget;
       const at = store.getState().currentTime;
+      // 選んだまま存在しない年（B26）。その年の姿が無いので、写して錨を作れない。旧版は Ctrl+K と
+      // レールの右クリックが何も言わずに終わっていた。
+      if (featureByIdAt(store.getState().domain, at, featureId) === undefined) {
+        return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatYear(at.year));
+      }
       if (!isYearAligned(at)) {
         return EDIT_PLAN_STRINGS.reasonNotYearAligned(formatTimePoint(at), formatYear(at.year));
       }
@@ -3969,8 +4050,8 @@ export function App(): JSX.Element {
                   v.selectedOpacity,
                 ),
               ),
-              // 空文字 = 付いていない（ドメインが absent へ正規化する唯一の空の形）。
-              v.kindLabel === '' ? undefined : v.kindLabel,
+              // 空文字・空白だけ = 付いていない（withKindLabel が absent へ正規化する）。
+              v.kindLabel,
             ),
             v.detailDocument,
           ),
@@ -4188,26 +4269,13 @@ export function App(): JSX.Element {
   // the single ports.writeCamera path. Only this錨導線 calls it — a map-click
   // selection routes through the live-selection-port and never moves the view.
   /**
-   * いま選んでいる地物へ視点を合わせる（増分 3 の手直し 2 回目 / D1）。作図中は
-   * `focusCameraOnFeature` が視点を止めるので、**下書きを片付けた追加の道具**が
-   * このあとで呼び直す（設計書 §D.2「捨てる（確認つき）＋カメラを合わせる」）。
+   * 地物へ視点を合わせる本体（下書きの関門より後ろ）。一覧の行（{@link focusCameraOnFeature}）と、
+   * 下書きを片付けた道具の呼び直し（{@link focusCameraOnSelection}）が同じ 1 本を通るので、
+   * ［捨てる］のあとも一覧で選んだときと同じに、隠れていれば視点を合わせて「隠している」と言う
+   * （B118 (1) の残り。前は片付けた道具の呼び直しだけが表示条件の門で黙って止まっていた）。
    */
-  const focusCameraOnSelection = useCallback((): void => {
-    const featureId = store.getState().activeFeature;
-    if (featureId === null) return;
-    if (!isToolTargetVisible(featureId)) return;
-    fitCameraToFeatureRef.current?.(featureId);
-  }, [store, isToolTargetVisible]);
-
-  const focusCameraOnFeature = useCallback(
+  const focusCameraOnFeatureNow = useCallback(
     (featureId: FeatureId): void => {
-      // **作図中は視点を飛ばさない**（増分 3 の手直し D2。バグ狩り #7）。打ちかけの下書きを
-      // 抱えたまま一覧の行を押すと、地図だけが世界の反対側へ飛び、そのあと打った点が
-      // **世界をまたぐ形**になった（下書きは残るので、利用者は何が起きたか分からない）。
-      // 一覧で選ぶこと自体は妨げない ―― 素性を見たいだけのことがあるので。
-      // 分ける・穴あけ・輪郭も、下書きを持っているあいだは同じ（B118。片付けた道具が呼び直す）。
-      if (addDrawing || toolHoldsDraftRef.current) return;
-
       const s = store.getState();
       // **隠れている地物でも、選んでいるなら視点を合わせる**（2026-09-06、2 回目の手直し）。
       //
@@ -4260,7 +4328,32 @@ export function App(): JSX.Element {
       );
       if (note !== null) announceResult(note);
     },
-    [isToolTargetVisible, addDrawing, store, announceResult],
+    [isToolTargetVisible, store, announceResult],
+  );
+
+  /**
+   * いま選んでいる地物へ視点を合わせる（増分 3 の手直し 2 回目 / D1）。作図中は
+   * `focusCameraOnFeature` が視点を止めるので、**下書きを片付けた道具**（追加・分ける・穴あけ・輪郭）が
+   * このあとで呼び直す（設計書 §D.2「捨てる（確認つき）＋カメラを合わせる」）。道具の印
+   * （`toolHoldsDraftRef`）は描画のあとで下りるので、ここでは関門を見ない。
+   */
+  const focusCameraOnSelection = useCallback((): void => {
+    const featureId = store.getState().activeFeature;
+    if (featureId === null) return;
+    focusCameraOnFeatureNow(featureId);
+  }, [store, focusCameraOnFeatureNow]);
+
+  const focusCameraOnFeature = useCallback(
+    (featureId: FeatureId): void => {
+      // **作図中は視点を飛ばさない**（増分 3 の手直し D2。バグ狩り #7）。打ちかけの下書きを
+      // 抱えたまま一覧の行を押すと、地図だけが世界の反対側へ飛び、そのあと打った点が
+      // **世界をまたぐ形**になった（下書きは残るので、利用者は何が起きたか分からない）。
+      // 一覧で選ぶこと自体は妨げない ―― 素性を見たいだけのことがあるので。
+      // 分ける・穴あけ・輪郭も、下書きを持っているあいだは同じ（B118。片付けた道具が呼び直す）。
+      if (addDrawing || toolHoldsDraftRef.current) return;
+      focusCameraOnFeatureNow(featureId);
+    },
+    [addDrawing, focusCameraOnFeatureNow],
   );
 
   // HB-3 ROOT FIX — mount the three sidebar sections (プロパティ / 地物一覧 / イベント
@@ -4445,6 +4538,8 @@ export function App(): JSX.Element {
             onMenuOpenChange={toolModalChange('rail-menu')}
             onRequestAnchorDelete={requestRailAnchorDelete}
             onRequestAnchorStartEdit={requestRailAnchorStartEdit}
+            onRequestEndAtAnchor={requestRailEndAtAnchor}
+            endAtAnchorRefusal={railEndAtAnchorRefusal}
           />
         }
 /* 状態行 5 枠（設計書 §C.8）。60Hz で動く値（カーソル座標・縮尺）は
@@ -5617,6 +5712,7 @@ import {
   createLiveAddBinding,
   createLiveEditBinding,
   createLiveShapeEditBinding,
+  createVertexDeleteBinding,
   createLiveKnifeBinding,
   createLiveMergeBinding,
   createLiveAffiliationBinding,
@@ -5674,6 +5770,32 @@ function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): AddBootstr
     live.applyResolutionsFor(proposal) as unknown as ApplyResolutions<S>;
 
   return { ids, nextRingId, startProcess, applyResolutionsFor };
+}
+
+// --- 選んだまま存在しない年（B26） --------------------------------------------
+
+/**
+ * 選んでいる地物が `at` の年に存在しなければ、その名前（無ければ null）を返す。存在するなら null。
+ * 名前は素性欄の見出しと同じ 1 本（`featureSnapshotNear`）で、その年より前の最後の姿から引く。
+ */
+function absentSelectionAt(
+  root: DomainRoot,
+  featureId: FeatureId | null,
+  at: TimePoint,
+  calendar: Calendar,
+): { readonly name: string | null } | null {
+  if (featureId === null) return null;
+  if (featureByIdAt(root, at, featureId) !== undefined) return null;
+  const governing = resolveGoverningSeries(
+    root,
+    featureId,
+    at,
+    calendar,
+    SIDEBAR_CONTENT_STRINGS.unknownOwnerName,
+  );
+  const near = featureSnapshotNear(governing?.series ?? null, featureId, at, calendar);
+  const shown = near === undefined ? null : featureDisplayName(near);
+  return { name: shown === null || shown === String(featureId) ? null : shown };
 }
 
 // --- The knife bootstrap (id ports + domain-lookup stubs + the U13 seam) -----

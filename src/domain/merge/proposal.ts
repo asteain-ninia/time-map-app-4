@@ -408,26 +408,28 @@ function realizeParent(
 export interface BuildMergeProposalInput {
   readonly features: readonly Feature[];
   readonly vertices: VertexStore;
+  /**
+   * 結合対象。`features` は対象時間の切り口 (その時間に存在する地物だけ) なので、
+   * 「対象時間に存在する」の判定はそこに居るかどうかで行う (precondition.ts)。
+   */
   readonly targetIds: readonly FeatureId[];
-  /** 結合の対象時間 (事前条件「対象時間に存在」の判定に用いる)。 */
-  readonly atTime: number;
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
   readonly ids: MergeIdPorts;
 }
 
 /**
- * `(現在状態, 結合対象, 対象時間, 上位領域決定, プロパティ決定) → 編集案 または 拒否`。
+ * `(対象時間の切り口, 結合対象, 上位領域決定, プロパティ決定) → 編集案 または 拒否`。
  *
  * 確定前検証 (precondition.ts の単一述語) をここで通す (教訓 5.26)。共有状態は破壊更新
  * しない (教訓 5.22): 作業集合を組み、違反時は何も適用せず拒否を返す。種別 3 分岐は
  * classifyMerge で 1 箇所に集約する (§4 単一の真実源)。
  */
 export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposalResult {
-  const { features, vertices, targetIds, atTime, parentDecision, propertyDecision, ids } = input;
+  const { features, vertices, targetIds, parentDecision, propertyDecision, ids } = input;
 
   // 確定前事前条件検証 (開始前と同一述語, 教訓 5.26)。
-  const verdict = validateMergePreconditions(features, targetIds, atTime);
+  const verdict = validateMergePreconditions(features, targetIds);
   if (!verdict.ok) {
     return reject(verdict.reason, mergeRejectMessage(verdict.reason), {
       featureIds: verdict.featureIds,

@@ -17,6 +17,7 @@ import {
   isTopLevel,
   normalizeDetailDocument,
   normalizeReferenceName,
+  normalizeKindLabel,
   pruneVertexStore,
   referencedVertexIds,
   toShapelessAggregate,
@@ -149,6 +150,19 @@ describe('feature withXxx coverage', () => {
     });
     expect(f.kindLabel).toBe('capital');
     expect('kindLabel' in withKindLabel(f, undefined)).toBe(false);
+  });
+
+  it('kindLabel: 前後の空白を落とし、空白だけ・空文字は付いていない（構築と書き換えの両方）', () => {
+    const f = createLeafFeature(asFeatureId('f'), attrs, color, createShape(), {
+      kindLabel: '  州 ',
+    });
+    expect(f.kindLabel).toBe('州');
+    expect('kindLabel' in createLeafFeature(asFeatureId('g'), attrs, color, createShape(), { kindLabel: '   ' })).toBe(false);
+    expect('kindLabel' in withKindLabel(f, '   ')).toBe(false);
+    expect('kindLabel' in withKindLabel(f, '')).toBe(false);
+    expect(withKindLabel(f, ' 都市 ').kindLabel).toBe('都市');
+    expect(normalizeKindLabel('   ')).toBeUndefined();
+    expect(normalizeKindLabel(' 州 ')).toBe('州');
   });
 });
 
@@ -329,6 +343,15 @@ describe('referenceName (FR-98) — 参照名は 1 件の任意共有フィー�
     expect(normalizeReferenceName(ref)).toBe(ref);
   });
 
+  it('空白だけの参照名は付いていない。前後の空白は落とす（構築と書き換えの両方）', () => {
+    expect(normalizeReferenceName('   ')).toBeUndefined();
+    expect(normalizeReferenceName(` ${ref} `)).toBe(ref);
+    const f = createLeafFeature(asFeatureId('f'), attrs, color, createShape(), { referenceName: '   ' });
+    expect('referenceName' in f).toBe(false);
+    expect('referenceName' in withReferenceName(f, '  ')).toBe(false);
+    expect(withReferenceName(f, ` ${ref} `).referenceName).toBe(ref);
+  });
+
   it('property: EVERY identity-preserving with系/遷移 application preserves referenceName', () => {
     const transitions: ReadonlyArray<(f: Feature) => Feature> = [
       (f) => withParentId(f, asFeatureId('new-parent')),
@@ -344,7 +367,8 @@ describe('referenceName (FR-98) — 参照名は 1 件の任意共有フィー�
     ];
     fc.assert(
       fc.property(
-        fc.string({ minLength: 1, maxLength: 40 }),
+        // 前後の空白は正規化で落ちるので、落ちない名前だけを種にする（空白だけは「付いていない」）。
+        fc.string({ minLength: 1, maxLength: 40 }).filter((s) => s.trim() === s && s.length > 0),
         fc.array(fc.integer({ min: 0, max: transitions.length - 1 }), { maxLength: 8 }),
         (name, steps) => {
           let f: Feature = withReferenceName(

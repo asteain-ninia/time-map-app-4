@@ -29,7 +29,6 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -60,6 +59,7 @@ import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { isToolUndoKey } from '../shell/tool-undo-key';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
@@ -680,8 +680,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
-        // 点を戻す打鍵は 1 か所で決める（断りの判定と同じ 1 本。`shell/tool-keys.ts`）。
-        undoesToolPoint(DRAFTING_TOOL.Knife, e)
+        isToolUndoKey(e)
       ) {
         e.preventDefault();
         knife.undoCutPoint();

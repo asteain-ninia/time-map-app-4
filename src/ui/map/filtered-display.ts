@@ -197,12 +197,28 @@ export function computeFilteredDisplay(
 const visibleOwnersCache = new WeakMap<FilteredDisplay, ReadonlyMap<VertexId, FeatureId>>();
 
 /**
+ * **掴める頂点の持ち主の表、絞り込みを踏まえた 1 本**（B42）。絞り込みが効いていなければ
+ * `resolution.owners`（最初の持ち主）、効いていれば {@link visibleVertexOwners}（見えている地物の中で
+ * 選び直した持ち主）。当たり判定・候補・範囲選択・選択の見直し・素性欄と右クリックの分類は、どれも
+ * この 1 本から持ち主を読む（§5.44。古い表を直に読む所を残すと、年を動かしたときに持ち主が隠れた
+ * 地物へ書き換わる）。
+ */
+export function vertexOwnersUnderFilter(
+  resolution: DisplayResolution,
+  filter: FilterState,
+): ReadonlyMap<VertexId, FeatureId> {
+  const filtered = resolveFilteredDisplay(resolution, filter);
+  return filtered === null ? resolution.owners : visibleVertexOwners(resolution, filtered);
+}
+
+/**
  * 掴める頂点の持ち主を **見えている地物の中で** 選び直した表（現状.md B42）。
  *
  * `resolution.owners` は絞り込みを知らず、共有頂点の最初の持ち主しか覚えない。その持ち主が隠れて
  * いても、見えている別の地物が同じ頂点を引いていれば、その頂点は描かれていて掴める。持ち主の選び方は
  * `owners` と同じ `vertexOwners` で、母集合だけを「掴める ∩ 見えている」にする。隠れている地物しか
- * 引いていない頂点はこの表に居ない。絞り込みの判定ごとに 1 回だけ作る。
+ * 引いていない頂点はこの表に居ない。絞り込みの判定ごとに 1 回だけ作る。読むのは
+ * {@link vertexOwnersUnderFilter} を通す。
  */
 export function visibleVertexOwners(
   resolution: DisplayResolution,

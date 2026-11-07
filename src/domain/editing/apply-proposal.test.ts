@@ -925,7 +925,6 @@ describe('applyMergeProposal', () => {
       features,
       vertices: store,
       targetIds: [asFeatureId('a'), asFeatureId('b')],
-      atTime: 500,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -1035,7 +1034,6 @@ describe('applyMergeProposal', () => {
       features: [a, b, d.feature],
       vertices: store,
       targetIds: [asFeatureId('a'), asFeatureId('b')],
-      atTime: 500,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -1096,7 +1094,6 @@ describe('applyMergeProposal', () => {
       features,
       vertices: store,
       targetIds: [asFeatureId('a'), asFeatureId('b')],
-      atTime: 500,
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('merged', 0, 100), color }),
       ids: makeIdPorts(),

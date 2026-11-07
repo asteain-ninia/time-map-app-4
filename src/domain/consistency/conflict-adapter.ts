@@ -26,9 +26,21 @@ export type DisplayNameLookup = (id: FeatureId) => string;
  */
 export type ConflictTimeLookup = (pair: OverlapPair) => ConflictTime;
 
-/** Stable conflict id derived from the (already-normalised) id pair. */
+/**
+ * Stable conflict id derived from the (already-normalised) id pair.
+ *
+ * id は任意の文字列を許すので、`__` でつなぐだけだと ('a__b', 'c') と ('a', 'b__c') が同じ id に
+ * なり、確定のときの検査（`ui/consistency-binding.ts`）の組の覚えで別の組と取り違える（B137 の審査）。
+ * そこで各 id の `%` と `_` を `%25`・`%5F` に書き換えてからつなぐ。書き換えた id には `_` が無いので、
+ * `__` の位置で 2 つの id の境目が 1 通りに決まる。`_` も `%` も含まない id（実データの id はこの形）は
+ * そのままの綴りになる。
+ */
 export function conflictIdFor(a: FeatureId, b: FeatureId): string {
-  return `${idToString(a)}__${idToString(b)}`;
+  return `${escapeIdPart(idToString(a))}__${escapeIdPart(idToString(b))}`;
+}
+
+function escapeIdPart(s: string): string {
+  return s.replace(/%/g, '%25').replace(/_/g, '%5F');
 }
 
 /**

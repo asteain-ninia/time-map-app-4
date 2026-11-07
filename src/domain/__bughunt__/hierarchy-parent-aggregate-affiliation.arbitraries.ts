@@ -9,10 +9,11 @@
 // realizeDecision / syncAggregateChildIds / sweepAndPruneAnchor /
 // createAffiliationCommand) with:
 //
-//   - RICHER initial forests that carry VARIED existence periods, so the
-//     create→existing existence-period guard (realizeDecision / candidates.ts)
-//     is actually exercised (the union file uses uniform [0,1] periods that can
-//     never trip ExistencePeriod);
+//   - RICHER initial forests that carry VARIED decorative existence periods
+//     (attributes.startYear / endYear). These were written to exercise the
+//     create→existing existence-period guard; that guard is gone (B135: the
+//     feature set IS the time slice, decorative years are never read), so the
+//     varied periods now only prove that they never gate anything;
 //   - NEW command interactions: chained createUnderExisting, federate of N
 //     targets, none∘existing inverse pairs, and interleaved anchor-series edits;
 //   - A PARALLEL anchor series (U09) whose snapshots ride each committed
@@ -759,7 +760,6 @@ export const seriesOpArb: fc.Arbitrary<SeriesOp> = fc.oneof(
 export const CANDIDATE_REJECTS = new Set<string>([
   AFFILIATION_REJECT.SameFeature,
   AFFILIATION_REJECT.Cycle,
-  AFFILIATION_REJECT.ExistencePeriod,
   // Codex fix 1: point/line parents are now a CANDIDATE-predicate reason too
   // (isLegalNewParent rejects them; the picker hides them via the same predicate).
   // The models here generate only leaf/aggregate features, so this never fires —
@@ -1875,7 +1875,6 @@ export class CycleAttemptCmd6 implements SCmd6 {
         [
           AFFILIATION_REJECT.Cycle,
           AFFILIATION_REJECT.SameFeature,
-          AFFILIATION_REJECT.ExistencePeriod,
           AFFILIATION_REJECT.TargetKind,
           // 司令塔の決定 (8): 分け残し（直轄領）は親の候補から外す。集約地物を対象に
           // すると **下位領域へ展開してから**判定するので、展開後の 1 件から見て

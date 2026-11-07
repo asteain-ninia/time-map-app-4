@@ -138,7 +138,20 @@ export const APP_STRINGS = {
   /** 道具が掴んでいた面が隠れて描かれなくなり、手放したとき（面は居る。B134）。 */
   toolTargetReleasedHidden: '掴んでいた面は隠れたので、対象から外しました。',
   markDroppedByTime: (count: number): string =>
-    `この年に居ない ${String(count)} 件の印を外しました。`,
+    `この年に存在しない ${String(count)} 件の印を外しました。`,
+  /**
+   * 年を動かして、選んでいる地物がその年に存在しない（B26。選択は保つ）。地物には「居る／居ない」を
+   * 使わず「存在しません」と言う（所有者の指摘）。移動の知らせの後ろへ続ける。
+   */
+  selectionAbsentAtYear: (name: string | null, year: string): string =>
+    name === null
+      ? `選んでいる地物は${year}には存在しません（選んだままです）。`
+      : `選んでいる「${name}」は${year}には存在しません（選んだままです）。`,
+  /** 選んだまま存在しない年で削除を押したとき（B26）。 */
+  deleteRefusedAbsent: (name: string | null, year: string): string =>
+    name === null
+      ? `選んでいる地物は${year}には存在しないので、削除できません。存在する年へ移ってから削除してください。`
+      : `「${name}」は${year}には存在しないので、削除できません。存在する年へ移ってから削除してください。`,
   /**
    * Escape で道具を降りても、一覧の印は残る（司令塔の決定 (6)。印は一覧のもの）。残って
    * いることと外し方を言う（設計適合 指摘 1）。

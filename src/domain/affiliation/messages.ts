@@ -17,10 +17,6 @@ export const MSG_AFFILIATION_SAME =
 export const MSG_AFFILIATION_CYCLE =
   '対象の下位領域を新しい上位領域に指定することはできません（循環参照になります）。';
 
-/** 候補の存在期間が対象と両立しない。 */
-export const MSG_AFFILIATION_EXISTENCE =
-  '上位領域の存在期間が対象と両立しないため、所属変更できません。';
-
 /** 対象が対象時刻に存在しない。 */
 export const MSG_AFFILIATION_TARGET_MISSING =
   '対象の面情報が見つからないため、所属変更できません。';
@@ -53,11 +49,19 @@ export const MSG_AFFILIATION_LONG_EDGE =
   '上位領域の残りの部分が世界を半周以上する形になり、保存できる形に直せませんでした。別の上位領域を選ぶか、上位領域の形を分けてからやり直してください。';
 
 /**
- * 上位領域から下位領域のぶんを引いた残りの面積が合わない（B110）。引き算そのものが合わないときと、
- * 残りを保存して読み直すと面積が変わるときに出る。形が半周していなくても起きるので、長い辺の文は使わない。
+ * 上位領域から下位領域のぶんを引いた残りの面積が合わない（B110）。面 = 差分 + 共通部分 の検算が
+ * 合わないときと、残りを保存して読み直すと面積が変わるときに出る。形が半周していなくても起きるので、
+ * 長い辺の文は使わない。
  */
 export const MSG_AFFILIATION_REMAINDER_MISMATCH =
   '上位領域の残りの部分の面積が合わず、形が変わってしまうので確定しませんでした。別の上位領域を選ぶか、上位領域の形を分けてからやり直してください。';
+
+/**
+ * 上位領域から下位領域のぶんを引く集合演算そのものが断った（残りの形を計算できない）。面積の話では
+ * ないので上の文とは分ける。利用者が取れる手は同じ。
+ */
+export const MSG_AFFILIATION_DIFF_FAILED =
+  '上位領域から下位領域のぶんを引いた残りの形を計算できなかったので確定しませんでした。別の上位領域を選ぶか、上位領域の形を分けてからやり直してください。';
 
 /** 想定外の内部不整合 (開発者向け)。 */
 export const MSG_AFFILIATION_INTERNAL =
@@ -70,8 +74,6 @@ export function affiliationRejectMessage(kind: AffiliationRejectKind): string {
       return MSG_AFFILIATION_SAME;
     case AFFILIATION_REJECT.Cycle:
       return MSG_AFFILIATION_CYCLE;
-    case AFFILIATION_REJECT.ExistencePeriod:
-      return MSG_AFFILIATION_EXISTENCE;
     case AFFILIATION_REJECT.TargetMissing:
       return MSG_AFFILIATION_TARGET_MISSING;
     case AFFILIATION_REJECT.TargetKind:

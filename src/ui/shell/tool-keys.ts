@@ -3,20 +3,19 @@
 // 道具が下書き（打った点・分断線・掴んだ対象）を持っているあいだ、大域の打鍵の割り振りは止まる
 // （`focus-owner.ts` の `suspendsShortcuts`）。止めた打鍵には理由を言うが、**道具が自分で受けて
 // 実際に効いている打鍵**に「使えません」と言うと嘘になる。どの打鍵を受けるかは道具ごとに違い、
-// 同じコマンドでも組み合わせで違う ―― 分けるは Ctrl+Shift+Z を `z` として受けて点を戻すが、
-// 同じ「やり直し」の Ctrl+Y は受けない。だから **コマンドではなく打鍵の組み合わせで**決める。
+// 同じコマンドでも組み合わせで違う ―― 点を戻す道具は Ctrl+Z を受けるが、同じ「取り消し」の
+// 割り当てでも Shift・Alt つきは受けない。だから **コマンドではなく打鍵の組み合わせで**決める。
 //
-// 道具の打鍵の受け口（`AddToolController` などの `onKey`）も、点を戻す打鍵の判定をここから引く。
-// 受け口と断りの判定が別々に書かれていると、片方だけ直したときに食い違う（教訓 5.44）。
+// 「1 つ戻す」の打鍵の規則そのものは `tool-undo-key.ts` の `isToolUndoKey` 1 本で、道具の打鍵の
+// 受け口（`AddToolController` などの `onKey`）もそれを引く。ここはそれに「どの道具が受けるか」を
+// 足すだけで、規則の写しは作らない（教訓 5.44）。
 //
 // 純粋（DOM に触らない）。
 
+import { isToolUndoKey } from './tool-undo-key';
+
 /** 判定に使う打鍵の形（`KeyboardEvent` の一部）。 */
-export interface ToolKeyStroke {
-  readonly key: string;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-}
+export type ToolKeyStroke = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
 /** 下書きを持つ道具（`App.tsx` の「道具が鍵盤を持っている」の入力と 1 対 1）。 */
 export const DRAFTING_TOOL = {
@@ -43,12 +42,11 @@ const UNDOES_POINT: ReadonlySet<DraftingTool> = new Set<DraftingTool>([
 ]);
 
 /**
- * その道具で **点を 1 つ戻す打鍵**か。Ctrl+Z（Mac は ⌘+Z）。Shift は見ないので Ctrl+Shift+Z も
- * 戻す（Shift を押すと `key` は大文字の `Z` になる）。点を戻す局面かどうか（点があるか）は道具が
- * 自分で見る。
+ * その道具で **点を 1 つ戻す打鍵**か。Ctrl+Z（Mac は ⌘Z）だけで、Ctrl+Shift+Z と Ctrl+Y はやり直し
+ * なので受けない（`isToolUndoKey`）。点を戻す局面かどうか（点があるか）は道具が自分で見る。
  */
 export function undoesToolPoint(tool: DraftingTool, e: ToolKeyStroke): boolean {
-  return UNDOES_POINT.has(tool) && (e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z');
+  return UNDOES_POINT.has(tool) && isToolUndoKey(e);
 }
 
 /**

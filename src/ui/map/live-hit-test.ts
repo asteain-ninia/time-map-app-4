@@ -101,7 +101,7 @@ import { alwaysDrawnIds } from './always-drawn';
 import {
   isFeatureVisibleUnderFilter,
   resolveFilteredDisplay,
-  visibleVertexOwners,
+  vertexOwnersUnderFilter,
 } from './filtered-display';
 import { wrapTurnsForLonSpan, type Camera, type Viewport } from '../../render';
 import { LONGITUDE_PERIOD } from '../../domain/geo/seam';
@@ -1000,11 +1000,11 @@ export function verticesInRectangle(
   // The SAME (root, time, control) resolution committed-features draws and liveHitTestAt
   // grabs against: `owners` is the grabbable vertex → owner map, `vertices` the store.
   const resolution = resolveDisplayFor(input.root, input.time, control);
-  const { owners, vertices } = resolution;
+  const { vertices } = resolution;
   // FR-113: a filter-hidden owner exposes no grabbable vertex (same母集合 the click path
   // and the renderer use), so its vertices are excluded from the rubber-band (教訓 5.29).
-  const filtered = resolveFilteredDisplay(resolution, input.filter ?? DEFAULT_FILTER_STATE);
-  const visibleOwners = filtered === null ? null : visibleVertexOwners(resolution, filtered);
+  // 隠れている持ち主の頂点でも、見えている別の地物が引いていればその地物の頂点（B42）。
+  const owners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const lonMin = a.lon < b.lon ? a.lon : b.lon;
   const lonMax = a.lon < b.lon ? b.lon : a.lon;
   const latMin = a.lat < b.lat ? a.lat : b.lat;
@@ -1032,10 +1032,7 @@ export function verticesInRectangle(
   // SAME turns the renderer drew / the click hit-test grabs) lands in the box's lon range.
   let owner: FeatureId | null = null;
   const inside = new Set<VertexId>();
-  for (const [vertexId, recordedOwner] of owners) {
-    // 隠れている持ち主の頂点でも、見えている別の地物が引いていればその地物の頂点（B42）。
-    const featureId = visibleOwners === null ? recordedOwner : visibleOwners.get(vertexId);
-    if (featureId === undefined) continue;
+  for (const [vertexId, featureId] of owners) {
     const v = getVertex(vertices, vertexId);
     if (v === undefined) continue;
     const c = v.coordinate;
@@ -1120,7 +1117,7 @@ export function liveHitTestAt(
   // 単一 COMPUTATION). `grabbable` / `owners` are exactly what this function built inline
   // before — same values, now memoised — so behaviour is unchanged (see vertexOwners).
   const resolution = resolveDisplayFor(root, time, control);
-  const { features, areaFeaturesById, vertices, resolved, owners } = resolution;
+  const { features, areaFeaturesById, vertices, resolved } = resolution;
   const areas = resolved.shapes;
   // FR-113 visible母集合 for THIS (resolution, filter) — the SAME single verdict the
   // renderer culled with (committed-features), so「描画されている == 掴める」holds and a
@@ -1130,9 +1127,8 @@ export function liveHitTestAt(
   const visibleIds = filtered === null ? null : filtered.visibleIds;
   // 頂点の段の持ち主。共有頂点の最初の持ち主が隠れていても、見えている別の地物が引いていれば
   // その地物の頂点として当たる（B42）。隠れている地物しか引いていない頂点は `undefined`。
-  const visibleOwners = filtered === null ? null : visibleVertexOwners(resolution, filtered);
-  const drawnOwnerOf = (vertexId: VertexId, recorded: FeatureId): FeatureId | undefined =>
-    visibleOwners === null ? recorded : visibleOwners.get(vertexId);
+  const drawnOwners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
+  const drawnOwnerOf = (vertexId: VertexId): FeatureId | undefined => drawnOwners.get(vertexId);
   // The broad-phase spatial index for this (root, time, control) generation — built lazily
   // on the first hit-test and shared across the generation's pointer stream (S3c). It
   // narrows the two full scans below (vertex proximity + area containment) to the handful
@@ -1194,11 +1190,9 @@ export function liveHitTestAt(
   // `bestVertex` は null のまま本体の判定へ落ちる。
   const vertexCands = probeHandles ? vertexCandidates(hitIndex, worldPoint, wrap) : [];
   if (vertexCands === null) {
-    for (const [vertexId, recorded] of owners) {
+    for (const [vertexId, featureId] of drawnOwners) {
       // FR-113: a vertex cited only by filter-hidden features is not drawn, so it is skipped
       // — same母集合 the renderer drew (教訓 5.29).
-      const featureId = drawnOwnerOf(vertexId, recorded);
-      if (featureId === undefined) continue;
       const v = getVertex(vertices, vertexId);
       if (v === undefined) continue;
       const d = nearestDrawnDistSq(v.coordinate, point, toScreen, wrap);
@@ -1209,7 +1203,7 @@ export function liveHitTestAt(
     }
   } else {
     for (const ref of vertexCands) {
-      const featureId = drawnOwnerOf(ref.vertexId, ref.featureId);
+      const featureId = drawnOwnerOf(ref.vertexId);
       if (featureId === undefined) continue;
       const v = getVertex(vertices, ref.vertexId);
       if (v === undefined) continue;
@@ -1428,14 +1422,13 @@ export function verticesNearPoint(
   if (input.handlesDrawn === false) return [];
   const wrap = buildWrapFrame(input.wrap, worldPoint.lon, radius);
   const resolution = resolveDisplayFor(root, time, control);
-  const { vertices, owners } = resolution;
-  const filtered = resolveFilteredDisplay(resolution, input.filter ?? DEFAULT_FILTER_STATE);
-  const visibleOwners = filtered === null ? null : visibleVertexOwners(resolution, filtered);
+  const { vertices } = resolution;
+  const drawnOwners = vertexOwnersUnderFilter(resolution, input.filter ?? DEFAULT_FILTER_STATE);
   const hitIndex = getHitIndex(resolution);
   const cands = vertexCandidates(hitIndex, worldPoint, wrap);
   const out: NearVertexCandidate[] = [];
-  const push = (recorded: FeatureId, vertexId: VertexId): void => {
-    const featureId = visibleOwners === null ? recorded : visibleOwners.get(vertexId);
+  const push = (vertexId: VertexId): void => {
+    const featureId = drawnOwners.get(vertexId);
     if (featureId === undefined) return;
     const v = getVertex(vertices, vertexId);
     if (v === undefined) return;
@@ -1444,9 +1437,9 @@ export function verticesNearPoint(
     out.push({ featureId, vertexId, distancePx: Math.sqrt(d) });
   };
   if (cands === null) {
-    for (const [vertexId, featureId] of owners) push(featureId, vertexId);
+    for (const vertexId of drawnOwners.keys()) push(vertexId);
   } else {
-    for (const ref of cands) push(ref.featureId, ref.vertexId);
+    for (const ref of cands) push(ref.vertexId);
   }
   out.sort((a, b) => a.distancePx - b.distancePx);
   return out;

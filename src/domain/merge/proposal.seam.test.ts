@@ -121,7 +121,6 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       features,
       vertices: store,
       targetIds: [a.feature.id, b.feature.id],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -159,7 +158,6 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       features,
       vertices: store,
       targetIds: [a.feature.id, b.feature.id],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -198,7 +196,6 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       features,
       vertices: store,
       targetIds: [a.feature.id, b.feature.id],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -244,7 +241,6 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       features,
       vertices: store,
       targetIds: [a.feature.id, b.feature.id],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -306,7 +302,6 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       features,
       vertices: store,
       targetIds: [donut.feature.id, neighbor.feature.id],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -362,7 +357,6 @@ describe('U30 結合 — 1 辺で経度 180 度以上を渡る結果は断る (N
       features: [a.feature, b.feature],
       vertices: storeOf(a, b),
       targetIds: [a.feature.id, b.feature.id],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -399,7 +393,6 @@ describe('U30 結合 — 1 辺で経度 180 度以上を渡る結果は断る (N
       features: [a.feature, b.feature],
       vertices: storeOf(a, b),
       targetIds: [a.feature.id, b.feature.id],
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),
@@ -428,7 +421,6 @@ describe('B106 離れた片の穴が結合で消えない・領土にならな�
         features: [a.feature, b.feature],
         vertices: storeOf(a, b),
         targetIds: [a.feature.id, b.feature.id],
-        atTime: 0,
         parentDecision: parentNone,
         propertyDecision: propertyNew({
           attributes: createBasicAttributes('結合', 0, 100),
@@ -485,7 +477,6 @@ describe('B105 途中の和に長い辺ができても、次の和で形が崩�
         features: [a.feature, b.feature, cut.feature],
         vertices: storeOf(a, b, cut),
         targetIds: [a.feature.id, b.feature.id, cut.feature.id],
-        atTime: 0,
         parentDecision: parentNone,
         propertyDecision: propertyNew({
           attributes: createBasicAttributes('結合', 0, 100),
@@ -529,7 +520,6 @@ describe('結合の順で結果が変わらない（途中の和の長い辺）'
       features: [a.feature, b.feature, c.feature],
       vertices: storeOf(a, b, c),
       targetIds: order.map((name) => byName.get(name)!.feature.id),
-      atTime: 50,
       parentDecision: parentNone,
       propertyDecision: propertyNew({
         attributes: createBasicAttributes('merged', 0, 100),

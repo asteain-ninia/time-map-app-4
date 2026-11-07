@@ -229,7 +229,7 @@ function withCarried(
     next = withAttributes(next, withName(next.attributes, after.name));
   }
   if (set.has(CARRIED_ATTRIBUTE.KindLabel)) {
-    next = withKindLabel(next, after.kindLabel === '' ? undefined : after.kindLabel);
+    next = withKindLabel(next, after.kindLabel);
   }
   if (set.has(CARRIED_ATTRIBUTE.ReferenceName)) {
     next = withReferenceName(next, after.referenceName);

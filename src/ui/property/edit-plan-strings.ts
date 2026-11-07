@@ -34,6 +34,9 @@ export const EDIT_PLAN_STRINGS = {
   /** この年に錨を作る（Ctrl+K）。 */
   createAnchorHereLabel: (year: string): string => `${year}に錨を作る`,
   createAnchorHereDisabledReason: (year: string): string => `${year}にはすでに錨があります。`,
+  /** 選んだまま存在しない年で押したとき（B26）。その年の姿が無いので写せない。 */
+  createAnchorHereAbsent: (year: string): string =>
+    `${year}にはこの地物は存在しないので、錨を作れません。存在する年へ移ってから押してください。`,
   /** 対象の地物が決まっていない（鍵盤から押したときに起きる）。 */
   createAnchorHereNoTarget: '記録を作る地物が選ばれていません。地図か一覧で 1 つ選んでください。',
   /**

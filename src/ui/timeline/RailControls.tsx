@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
+import { useImeComposition } from '../ime-composition';
 import { OptionPopover } from '../shell/OptionPopover';
 import {
   RAIL_ALL_GROUPS,
@@ -75,6 +76,9 @@ export interface RailControlsProps {
   readonly closeKey: string;
 }
 
+/** 打ちかけを作り直した直後（どの欄もまだ触っていない）。 */
+const UNTOUCHED = { year: false, ymd: false } as const;
+
 export function RailControls(props: RailControlsProps): JSX.Element {
   const {
     fold,
@@ -111,21 +115,28 @@ export function RailControls(props: RailControlsProps): JSX.Element {
   const [dirty, setDirty] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   /**
-   * **年の欄だけを打ったか**（決定 (5)、2026-09-07 の手直し）。
+   * **この打ちかけで、どの欄を触ったか**（決定 (5)、2026-09-07 の手直し / 2026-11-03 の
+   * 所有者の裁定）。打ちかけを現在時刻から作り直すたびに両方とも下ろす。
    *
    * 一度「月日 ▾」で 1200年6月へ飛ぶと、欄は現在時刻から作り直されて月が「指定」の
    * ままになる。そこへ年だけ打ち直すと **前の月を引きずって 1300年6月** へ飛んでいた。
-   * 年の欄を触ったら年の粒度へ戻し、月日を触ったらこの旗を下ろす。
+   * だから **年だけを触った**ときは年の粒度で飛ぶ（決定 (5)）。
+   *
+   * ただし **この打ちかけの中で月日を触っていたら、見えている月日で飛ぶ**（裁定）。旧版は
+   * 「最後に触ったのが年の欄か」の 1 つの旗だったので、6 月を入れてから 1400 と打つと、
+   * 月が見えたまま月を落として 1400 年へ飛んでいた。
    */
-  const [yearOnly, setYearOnly] = useState(false);
+  const [touched, setTouched] = useState<{ readonly year: boolean; readonly ymd: boolean }>(
+    UNTOUCHED,
+  );
   const yearRef = useRef<HTMLInputElement | null>(null);
-  /** IME の変換確定の Enter を、ジャンプの Enter と取り違えない（`isComposing`）。 */
-  const composingRef = useRef(false);
+  /** IME の変換確定の Enter を、ジャンプの Enter と取り違えない（`ui/ime-composition.ts` の 1 本）。 */
+  const ime = useImeComposition();
 
   useEffect(() => {
     if (dirty) return;
     setDraft(draftFromTimePoint(currentTime));
-    setYearOnly(false);
+    setTouched(UNTOUCHED);
   }, [currentTime, dirty]);
 
   /** 打ちかけを 1 つ書き換える（書いた瞬間から「打ちかけあり」になる）。 */
@@ -133,7 +144,9 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     setDraft((prev) => ({ ...prev, ...next }));
     setDirty(true);
     setRefusal(null);
-    setYearOnly(options?.ymd === true ? false : true);
+    setTouched((prev) =>
+      options?.ymd === true ? { ...prev, ymd: true } : { ...prev, year: true },
+    );
   };
 
   useEffect(() => {
@@ -144,9 +157,11 @@ export function RailControls(props: RailControlsProps): JSX.Element {
 
   const confirmYear = (): void => {
     // **年だけ打ったなら年の粒度で確定する**（決定 (5)）。前に指定した月日を引きずらない。
-    const effective: YmdDraft = yearOnly
-      ? { ...draft, monthSpecified: false, daySpecified: false }
-      : draft;
+    // この打ちかけで月日も触っていたら、見えている月日のまま確定する（裁定）。
+    const effective: YmdDraft =
+      touched.year && !touched.ymd
+        ? { ...draft, monthSpecified: false, daySpecified: false }
+        : draft;
     // 文字 → 完全な時刻の変換は **共有の 1 本**（`ymd-draft.ts`）を通す。素性欄の
     // 存続期間の欄と同じ規則で読む（教訓 5.44: 写しを作らない）。
     const parsed = parseYmdDraft(effective, calendar);
@@ -418,17 +433,11 @@ export function RailControls(props: RailControlsProps): JSX.Element {
           data-pristine={dirty ? 'false' : 'true'}
           value={draft.yearText}
           onChange={(e) => patch({ yearText: e.target.value })}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-          }}
+          {...ime.handlers}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return;
             // **IME の変換を確定する Enter は、ジャンプの Enter ではない。**
-            // `isComposing` は環境によって載らないので、自前の印とどちらかで見る。
-            if (composingRef.current || e.nativeEvent.isComposing) return;
+            if (ime.isComposing(e)) return;
             e.preventDefault();
             confirmYear();
           }}

@@ -350,14 +350,18 @@ function overlapArea(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | 
 }
 
 /**
- * Stable unordered-pair key: smaller id string first (normalised order). The
- * separator is NUL, written as the `\u0000` escape so the source stays a text file
- * (a raw NUL byte made grep and git's line-ending detection treat the file as binary).
+ * Stable unordered-pair key: smaller id string first (normalised order).
+ *
+ * 先の id の長さを前に付ける（B137 の審査）。id は任意の文字列を許す（区切りの NUL も入りうる）
+ * ので、区切りでつなぐだけだと ('a', 'b\u0000c') と ('a\u0000b', 'c') が同じ鍵になり、後の組が
+ * 先の組に混ざって消えた。長さがあれば 2 つの id の境目は 1 通りに決まる。区切りの NUL は
+ * 読みやすさのためだけに残す（`\u0000` のエスケープで書き、ソースをテキストのままにする）。
  */
 function pairKey(x: FeatureId, y: FeatureId): string {
   const sx = idToString(x);
   const sy = idToString(y);
-  return sx <= sy ? `${sx}\u0000${sy}` : `${sy}\u0000${sx}`;
+  const [lo, hi] = sx <= sy ? [sx, sy] : [sy, sx];
+  return `${String(lo.length)}:${lo}\u0000${hi}`;
 }
 
 /** Build a pair in normalised (min id, max id) order. */

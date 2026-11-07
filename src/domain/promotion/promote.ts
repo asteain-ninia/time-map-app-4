@@ -195,10 +195,11 @@ export type DirectDomainForLeafResult =
       /**
        * `long-edge`: 打ち直しても経度 180 度以上の辺が残った。
        * `area-mismatch`: 長い辺は無いが、保存して読み直した形の面積が差分の結果と合わない。
-       * どちらも確定すると形が黙って変わるので、呼び出し側は確定を断る（B105）。`diff` には、
-       * 集合演算が断った場合と 面 = 差分 + 共通部分 が合わない場合（B108）がある。
+       * どちらも確定すると形が黙って変わるので、呼び出し側は確定を断る（B105）。`diff` は集合演算が
+       * 断った場合、`add-up` は 面 = 差分 + 共通部分 が合わない場合（B108。面積の話なので
+       * `area-mismatch` と同じ文で断る）。
        */
-      readonly stage: 'original' | 'children' | 'diff' | 'build' | 'long-edge' | 'area-mismatch';
+      readonly stage: 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
     };
 
 /**

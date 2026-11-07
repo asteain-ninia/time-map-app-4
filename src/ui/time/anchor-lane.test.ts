@@ -19,6 +19,9 @@ import {
   LANE_HIT,
   aggregateAnchorLane,
   densityRatio,
+  fitLaneLabels,
+  LANE_LABEL_GAP_PX,
+  laneLabelSlots,
   laneDenseAction,
   laneHitTest,
   laneSourceOf,
@@ -297,5 +300,99 @@ describe('位置 → 時刻は年に丸める（§O の B-4）', () => {
   it('月日を作らない', () => {
     const point = yearAtPixel(37, view(0, 10000, 100), calendar);
     expect(point.granularity).toBe('year');
+  });
+});
+
+describe('B124 — 錨の名前の札は、帯に入るときだけ出す', () => {
+  const MARK = 5;
+  /** 1 文字 10px で測る（canvas の代わり）。 */
+  const measure = (text: string): number => text.length * 10;
+
+  it('帯は「印の右」から「次の錨の印の手前」まで。名前が入る錨だけ札になる', () => {
+    // 0〜1000 年を 1000px で見る（1 年 ≒ 1px）。錨は 100・400・410 年。
+    const src = sourceOfYears([100, 400, 410]);
+    const v = view(0, 1000, 1000);
+    const slots = laneLabelSlots(src, v, MARK);
+    // 410 年は 400 年の 10px 先なので、400 年の帯は床に届かず置き場所が無い。
+    expect(slots.map((s) => s.index)).toEqual([0, 2]);
+    const s0 = slots[0]!;
+    expect(s0.startPx).toBeCloseTo(100 + MARK + LANE_LABEL_GAP_PX, 0);
+    expect(s0.endPx).toBeCloseTo(400 - MARK - LANE_LABEL_GAP_PX, 0);
+    // 最後の錨は継続中なので、帯は軸の右端まで。
+    expect(slots[1]!.endPx).toBeCloseTo(1000 - MARK - LANE_LABEL_GAP_PX, 0);
+
+    const names = ['ローマ', 'ローマ帝国', '東ローマ帝国'];
+    const labels = fitLaneLabels(slots, (i) => names[i] ?? '', measure);
+    expect(labels.map((l) => l.text)).toEqual(['ローマ', '東ローマ帝国']);
+  });
+
+  it('文字の幅が帯の幅を超えたら出さない（省略記号で縮めない）', () => {
+    const src = sourceOfYears([100, 200]);
+    const slots = laneLabelSlots(src, view(0, 1000, 1000), MARK);
+    // 100 年の帯で使える幅は 100 − 5×2 − 4×2 = 82px。8 文字（80px）は入り、9 文字は入らない。
+    const width = slots[0]!.endPx - slots[0]!.startPx;
+    expect(width).toBeCloseTo(82, 0);
+    expect(fitLaneLabels([slots[0]!], () => 'あ'.repeat(8), measure)).toHaveLength(1);
+    expect(fitLaneLabels([slots[0]!], () => 'あ'.repeat(9), measure)).toHaveLength(0);
+  });
+
+  it('存続が途切れたら、帯はそこで終わる（空白の期間に名前を書かない）', () => {
+    // 100 年に始まり 150 年で終わり、600 年に再び現れる。
+    const src = sourceOfYears(
+      [100, 600],
+      [
+        [100, 150],
+        [600, null],
+      ],
+    );
+    const slots = laneLabelSlots(src, view(0, 1000, 1000), MARK);
+    expect(slots[0]!.endPx).toBeCloseTo(150 - MARK - LANE_LABEL_GAP_PX, 0);
+  });
+
+  it('印が左の外にあっても、帯が中へ掛かっていれば左端から書く', () => {
+    const src = sourceOfYears([100, 800]);
+    const slots = laneLabelSlots(src, view(500, 1000, 500), MARK);
+    expect(slots[0]!.index).toBe(0);
+    expect(slots[0]!.startPx).toBe(LANE_LABEL_GAP_PX);
+  });
+
+  it('右の断り書きの分だけ右端を縮められる', () => {
+    const src = sourceOfYears([100]);
+    const slots = laneLabelSlots(src, view(0, 1000, 1000), MARK, 700);
+    expect(slots[0]!.endPx).toBeCloseTo(700 - LANE_LABEL_GAP_PX, 0);
+  });
+
+  it('12px に満たない幅でも、収まる短い名前は出す（測る前に捨てない）', () => {
+    // 印の間隔 29px: 使える幅は 29 − 5×2 − 4×2 = 11px。
+    const src = sourceOfYears([100, 129]);
+    const slots = laneLabelSlots(src, view(0, 1000, 1000), MARK);
+    expect(slots[0]?.index).toBe(0);
+    expect(slots[0]!.endPx - slots[0]!.startPx).toBeCloseTo(11, 0);
+    expect(fitLaneLabels([slots[0]!], () => 'I', () => 3).map((l) => l.text)).toEqual(['I']);
+  });
+
+  it('名前の無い錨は出さない', () => {
+    const src = sourceOfYears([100]);
+    const slots = laneLabelSlots(src, view(0, 1000, 1000), MARK);
+    expect(fitLaneLabels(slots, () => '', measure)).toEqual([]);
+  });
+
+  it('5 万錨が表示範囲に入っていても、文字を 1 つも測らない（帯がどれも 1px に満たない）', () => {
+    const years = Array.from({ length: 50_000 }, (_, i) => i * 0.2);
+    const starts = years.map((_, i) =>
+      timePointYearMonthDay(Math.floor(i / 5), (i % 5) + 1, 1),
+    );
+    const src = laneSourceOf(starts, [{ start: starts[0]!, end: null }], calendar);
+    const v = view(0, 10_000, 1568);
+    let measured = 0;
+    const slots = laneLabelSlots(src, v, MARK);
+    fitLaneLabels(slots, () => '名前', (t) => {
+      measured += 1;
+      return t.length;
+    });
+    // 最後の 1 本だけは右端まで帯が伸びるので置き場所になりうる。それ以外は間隔が印より狭く、
+    // 置き場所が無い。
+    expect(slots.length).toBeLessThanOrEqual(1);
+    expect(measured).toBeLessThanOrEqual(1);
   });
 });

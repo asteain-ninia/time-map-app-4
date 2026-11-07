@@ -64,7 +64,6 @@ describe('受け入れ基準 7: プロパティ (末端のみ結合)', () => {
           features,
           vertices,
           targetIds,
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: propertyNew({
             attributes: createBasicAttributes('m', 0, 100),
@@ -121,7 +120,6 @@ describe('受け入れ基準 7: プロパティ (集約のみ結合)', () => {
           features,
           vertices,
           targetIds: aggIds,
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: propertyNew({
             attributes: createBasicAttributes('agg', 0, 100),
@@ -192,7 +190,6 @@ describe('受け入れ基準 7: プロパティ (混在結合は下位に末端�
           features,
           vertices,
           targetIds,
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: propertyNew({
             attributes: createBasicAttributes('mixed', 0, 100),
@@ -239,7 +236,6 @@ describe('受け入れ基準 7: プロパティ (拒否時は状態完全一致)
           features,
           vertices,
           targetIds,
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: propertyNew({
             attributes: createBasicAttributes('m', 0, 100),

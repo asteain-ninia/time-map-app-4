@@ -8,7 +8,6 @@ export {
   MERGE_REJECT,
   type MergeRejectKind,
   type MergeVerdict,
-  existsAtTime,
   isVerticallyRelated,
   validateMergePreconditions,
 } from './precondition';
@@ -65,7 +64,6 @@ export {
 
 export {
   MSG_MERGE_TOO_FEW,
-  MSG_MERGE_TARGET_MISSING,
   MSG_MERGE_NOT_PRESENT,
   MSG_MERGE_VERTICAL,
   MSG_MERGE_UNION_REJECTED,

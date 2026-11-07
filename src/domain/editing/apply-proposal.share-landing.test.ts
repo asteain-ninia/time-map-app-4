@@ -191,6 +191,14 @@ describe('吸着で共有に変わる確定（B100）', () => {
     expect(idsOf(next, 'B', LATER)).toContain('s');
     expect(bodyIn(next, 'B', LATER, 's')).toEqual(D_CORNER);
     expect(bodyIn(next, 'D', LATER, 'd')).toEqual({ lon: 14, lat: 23 });
+    // A は 1000 年の錨しか無く 1500 年をまたいで続くので、1500 年で割って先は s に戻す。手前は共有。
+    expect(idsOf(next, 'A', T)).toContain('d');
+    expect(idsOf(next, 'A', LATER)).toContain('s');
+    expect(idsOf(next, 'A', LATER)).not.toContain('d');
+    expect(bodyIn(next, 'A', LATER, 's')).toEqual(D_CORNER);
+    expect(next.histories.find((h) => h.featureId === A.feature.id)!.series.entries).toHaveLength(2);
+    // B には 1500 年の錨がもとからあるので増えない。
+    expect(next.histories.find((h) => h.featureId === B.feature.id)!.series.entries).toHaveLength(2);
   });
 
   it('隣の面の同じ輪が吸着先も引いているなら、確定を断る（FR-32。長さ 0 の辺を記録しない）', () => {

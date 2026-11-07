@@ -309,10 +309,16 @@ export function checkChildParentAgreement(forest: Forest): HierarchyViolation[] 
  * is reported via {@link checkAggregateChildCounts} so the 0-个 case is defined
  * unambiguously (FR-35 自動消滅 is a different unit; here we only DEFINE the
  * verdict). Cyclic features are skipped (cycles are reported by checkCycles).
+ *
+ * `onlyFor` を渡すと、その集合にある集約地物だけを調べる（ほかは何も返さない）。集約地物 1 つの
+ * 判定は、その下位領域の面と、輪になっていないかだけから決まるので、下の木が前と同じ集約地物は
+ * 前の判定を使い回せる（読み込みの検査の時刻断面ごとの使い回し、B137）。調べた集約地物の判定と
+ * 順序は、全部を調べたときと同じ。
  */
 export function checkAggregateShapes(
   forest: Forest,
   store: VertexStore,
+  onlyFor?: ReadonlySet<FeatureId>,
 ): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
   // Cache resolved areas by FeatureId for the whole pass: an aggregate's derived
@@ -322,6 +328,7 @@ export function checkAggregateShapes(
   // is invariant across the pass — memoizing it is sound.
   const areaCache = new Map<FeatureId, ShapeResolution>();
   for (const id of forest.orderedIds) {
+    if (onlyFor !== undefined && !onlyFor.has(id)) continue;
     const childIds = directChildIds(forest, id);
     if (childIds.length === 0) continue; // not an aggregate (by result state).
     if (walkToRoot(forest, id).cyclic) continue; // cycle handled elsewhere.

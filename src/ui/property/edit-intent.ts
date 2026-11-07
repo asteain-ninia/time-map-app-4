@@ -21,7 +21,7 @@ import {
   createBasicAttributes,
   createColorInfo,
 } from '../../domain/attributes';
-import type { Feature } from '../../domain/feature';
+import { normalizeKindLabel, normalizeReferenceName, type Feature } from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { PropertyEditIntent, PropertyEditValues } from './contracts';
@@ -84,8 +84,10 @@ export function valuesFromFeature(feature: Feature): PropertyEditValues {
 export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean {
   // 種別ラベル・参照名・作業メモも保存の対象なので、no-op 判定に必ず含める（設計書 §C.6）。
   // 1 つだけ直したときに「何も起きない」ようでは、保存の対象と宣言した意味が無い。
-  if ((feature.kindLabel ?? '') !== next.kindLabel) return false;
-  if ((feature.referenceName ?? '') !== next.referenceName) return false;
+  // 種別・参照名は保存の経路が正規化する（前後の空白を落とし、空なら付いていない）ので、同じ正規化を
+  // 通して比べる。生の文字で比べると、空白だけを打った保存が何も変えないコマンドを積む（§5.24）。
+  if ((feature.kindLabel ?? '') !== (normalizeKindLabel(next.kindLabel) ?? '')) return false;
+  if ((feature.referenceName ?? '') !== (normalizeReferenceName(next.referenceName) ?? '')) return false;
   if ((feature.detailDocument ?? '') !== next.detailDocument) return false;
   // 飾りの開始年／終了年は保存の対象ではない（A7）ので、地物が持っている値をそのまま
   // 使う。ここで下書きの値を混ぜると「触っていない飾りの年」で no-op 判定が動く。
