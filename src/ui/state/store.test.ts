@@ -2600,6 +2600,18 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     run: (s) => s.getState().reflectLoadedProject({ tag: 'd1' }, {}),
   },
   markProjectSaved: { group: 'invariant', why: '未保存の印だけ。', run: (s) => s.getState().markProjectSaved() },
+  markProjectWritten: {
+    group: 'invariant',
+    why: '未保存の印と、その基準だけ。',
+    run: (s) => {
+      const st = s.getState();
+      st.markProjectWritten({
+        domain: st.domain,
+        projectSettings: st.projectSettings,
+        bundle: st.ledger.bundle,
+      });
+    },
+  },
 };
 
 /** 不変条件の走査に使う開始状態（鍵の開閉 × 道具の群を代表で覆う）。 */

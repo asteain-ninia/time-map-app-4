@@ -55,12 +55,15 @@ export const UI_COMMAND_LABEL = {
   /** 頂点の共有解除。 */
   Unshare: 'unshare',
   /**
-   * 素性の保存が **その年の錨を上書き** したとき（増分 2）。以前は上書きも新設も
-   * 同じ「素性の変更」で、**画面の年に何が起きたのか読み取れなかった**。
+   * 右の欄の［保存］で **変えた欄が 1 種類だけ**のとき、その欄の操作名（バグ狩り 2026-11-08 の
+   * 3 回目 1-11。以前は錨の側から「その年の錨の書き換え」と言い、名前を変えたと読めなかった）。
+   * 2 種類以上を一度に変えたときは {@link UI_COMMAND_LABEL.Edit}（基本情報の変更）。
    */
-  EditOverwrite: 'editOverwrite',
-  /** 素性の保存が **その年に錨を新しく作った** とき（増分 2）。 */
-  EditNewAnchor: 'editNewAnchor',
+  EditName: 'editName',
+  EditKind: 'editKind',
+  EditReference: 'editReference',
+  EditColor: 'editColor',
+  EditNote: 'editNote',
   /** 値を変えずに「この年に錨を作る」（Ctrl+K, 増分 2 の中身 3）。 */
   CreateAnchor: 'createAnchor',
   /**
@@ -116,8 +119,11 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   // 「◯◯を行いました」に繋いだときに日本語として読める名詞句にする
   // （2026-09-05、増分 4 の手直し F3。旧: 「その年への錨の新設を行いました」
   // 「この年の錨づくりを行いました」＝ §H.5 の「過去形で言い切る」から外れていた）。
-  [UI_COMMAND_LABEL.EditOverwrite]: COMMAND_LABEL_TEXT.editOverwrite,
-  [UI_COMMAND_LABEL.EditNewAnchor]: COMMAND_LABEL_TEXT.editNewAnchor,
+  [UI_COMMAND_LABEL.EditName]: COMMAND_LABEL_TEXT.editName,
+  [UI_COMMAND_LABEL.EditKind]: COMMAND_LABEL_TEXT.editKind,
+  [UI_COMMAND_LABEL.EditReference]: COMMAND_LABEL_TEXT.editReference,
+  [UI_COMMAND_LABEL.EditColor]: COMMAND_LABEL_TEXT.editColor,
+  [UI_COMMAND_LABEL.EditNote]: COMMAND_LABEL_TEXT.editNote,
   [UI_COMMAND_LABEL.CreateAnchor]: COMMAND_LABEL_TEXT.createAnchor,
   // 輪郭の道具（増分 5 の手直し E3）。**「リング」は内部語**なので、§H.1 の第一表記
   // 「穴・飛び地」で言う。追加と削除を分けるのは、状態行が「何をしたか」を言う場所で

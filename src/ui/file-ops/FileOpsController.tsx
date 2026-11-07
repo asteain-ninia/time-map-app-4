@@ -304,6 +304,46 @@ function liveApi(injected?: TimeMapApi): TimeMapApi | null {
   return w.timeMapApi ?? null;
 }
 
+/**
+ * 保存が書く中身の入力（ドメイン・プロジェクト設定・作業のまとまり・背景地図のバイト。アプリ全体設定は
+ * ファイルに入らない＝1-3）。保存の直前に
+ * `buildSaveRequest` がこれから manifest と資産を作る。どれも変わるたびに丸ごと差し替わるので、
+ * 参照が全部同じなら書く中身も同じ。
+ */
+interface WrittenSnapshot {
+  readonly domain: DomainProject;
+  readonly projectSettings: SessionStore<DomainProject>['projectSettings'];
+  readonly bundle: SessionStore<DomainProject>['ledger']['bundle'];
+  readonly baseMapImage: Uint8Array;
+}
+
+/** あるパスのファイルと同じだと分かっている中身（{@link WrittenSnapshot}）。 */
+interface WrittenContent {
+  readonly path: string;
+  readonly snapshot: WrittenSnapshot;
+}
+
+function currentSnapshot(
+  state: SessionStore<DomainProject>,
+  assets: { readonly baseMapImage: Uint8Array },
+): WrittenSnapshot {
+  return {
+    domain: state.domain,
+    projectSettings: state.projectSettings,
+    bundle: state.ledger.bundle,
+    baseMapImage: assets.baseMapImage,
+  };
+}
+
+function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
+  return (
+    a.domain === b.domain &&
+    a.projectSettings === b.projectSettings &&
+    a.bundle === b.bundle &&
+    a.baseMapImage === b.baseMapImage
+  );
+}
+
 export function FileOpsController(props: FileOpsControllerProps): JSX.Element | null {
   const { store, registry, calendar, supplyZoomRange, registerWindowClose, registerDropTarget } =
     props;
@@ -339,6 +379,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // の 2 つだけ。**自動保存では載せない** — 自動保存が先に走ったせいで確認が一度も出ない、
   // という抜け道を作らないため。宣言がここにあるのは publishSaveStatus が読むからである。
   const overwriteConfirmedRef = useRef<Set<string>>(new Set());
+
+  // 最後にそのパスのファイルと同じだと分かっている中身（バグ狩り 2026-11-08-3 の 1-5 と、その GPT の審査）。
+  // 上書き保存で書くのを省くのは、**いま保存すれば書く中身がこれと同じ**ときだけにする。未保存の印は
+  // 保存する中身の全部を見ていない（保存の途中の取り消し・束）ので、印だけを根拠に省かない。
+  // 中身は保存の入力の参照（ドメイン・2 つの設定・束・背景地図のバイト）で持つ。どれも変わるたびに
+  // 丸ごと差し替わるので、参照が全部同じなら書く中身も同じ。参照が違えば中身が同じでも書く（安全側）。
+  // 開いた（修復していない）・書けた、で入れ替え、新規・世代から戻した・修復して開いた、では捨てる。
+  const lastWrittenRef = useRef<WrittenContent | null>(null);
 
   /** いまの保存先へ自動保存してよいか（A4-a: 確認前の宛先には 1 バイトも書かない）。 */
   const autoSaveArmed = useCallback((): boolean => {
@@ -526,10 +574,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // the domain — silently losing that setting (the very state this snapshot guards).
   // The store swaps each slice WHOLESALE on every change (new object reference), so a
   // per-slice identity compare detects a mid-write change to ANY persisted slice.
-  interface SavedSnapshot {
-    readonly domain: DomainProject;
-    readonly projectSettings: SessionStore<DomainProject>['projectSettings'];
-  }
+  type SavedSnapshot = WrittenSnapshot;
   const savedSnapshotRef = useRef<SavedSnapshot | null>(null);
 
   // MED (save/load レース) symmetric guard — the SaveContext captured at save START.
@@ -547,17 +592,19 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // compare each slice by reference identity (the store swaps each whole slice on any
   // change). If any differs, the on-disk content no longer matches the live state, so
   // dirty must stay set (受け入れ基準 2 全経路: 設定だけの変更も取りこぼさない).
-  const markClean = useCallback(() => {
+  //
+  // 書いている間に中身が変わっていたら、**書けた中身を未保存の印の基準にし直す**（2026-11-08 の 3 回目の
+  // バグ狩り 1-5 の GPT の審査）。保存の途中で取り消して書く前の中身へ戻すと、取り消しの時点では古い基準と
+  // 同じなので印が消える。何もしないと、ディスクは書いた中身なのに印が無いまま残る。別の文書へ移った
+  // あと（`sameDocument` が偽）の完了は、いまの文書の基準に触らない。
+  const markClean = useCallback((sameDocument: boolean) => {
     const snapshot = savedSnapshotRef.current;
-    if (snapshot === null) return;
-    const state = store.getState();
-    if (
-      snapshot.domain !== state.domain ||
-      snapshot.projectSettings !== state.projectSettings
-    ) {
+    if (snapshot === null || !sameDocument) return;
+    if (sameWrittenSnapshot(snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current))) {
+      store.getState().markProjectSaved();
       return;
     }
-    store.getState().markProjectSaved();
+    store.getState().markProjectWritten(snapshot);
   }, [store]);
 
   // 破壊的置換フローの相互排他ラッチ (5th bughunt #1/#2/#3 — concurrency data-loss/UX 根治).
@@ -696,10 +743,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // identity. We do NOT mutate any of them.
       const state = store.getState();
       const domain = state.domain;
-      savedSnapshotRef.current = {
-        domain,
-        projectSettings: state.projectSettings,
-      };
+      savedSnapshotRef.current = currentSnapshot(state, loadedAssetsRef.current);
       // MED (save/load レース): snapshot the save context at START so onSaved can tell
       // whether a load reflected (swapped the context reference) during the async write.
       saveStartContextRef.current = contextRef.current;
@@ -797,11 +841,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           // 新しく開いたファイルの「最終保存」を汚さないようにする。
           savedAtMsRef.current = Date.now();
           applyContext(contextAfterSave(contextRef.current, path));
+          // 書けた中身を、このパスの中身として覚える（上書き保存で書くのを省く比べの相手）。
+          const written = savedSnapshotRef.current;
+          lastWrittenRef.current = written === null ? null : { path, snapshot: written };
         }
         // Clear dirty ONLY if no edit OR settings change landed during the async
         // write (lost-edit guard): markClean compares the live domain AND both
         // settings slices to the serialized snapshot.
-        markClean();
+        markClean(sameDocument);
         // 保存先が動かなかった経路（レース時のガード）でも時刻は動くので、ここでも知らせる。
         // 自動保存の「待機中 → 動いた」も含め、素性の変化はすべてここから上がる。
         publishSaveStatus();
@@ -929,6 +976,12 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // still names the OLD base map while the bytes are the NEW one — a wasted decode of
         // a mismatched desiredKey. Confirmed-then-push removes that wasted intermediate.
         promotePendingAssets();
+        // 修復していない普通のファイルなら、いまの中身がそのファイルの中身（上書き保存で書くのを省く相手）。
+        // 修復した中身・世代から戻した中身は、そのパスのファイルと違うので覚えない（次の保存は書く）。
+        lastWrittenRef.current =
+          info?.repaired === true || restoredFrom !== null
+            ? null
+            : { path, snapshot: currentSnapshot(store.getState(), loadedAssetsRef.current) };
         // UC1 round-2: the domain is committed, so promote the SAVE DESTINATION too —
         // echo the staged token back to main, which moves `currentPath` onto this file
         // (the SAME commit point as the asset promotion).
@@ -1187,6 +1240,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           : {},
       );
       savedAtMsRef.current = null;
+      lastWrittenRef.current = null;
       statusMessagesRef.current?.clear();
       applyContext(buildNewProjectContext());
       // 増分 8D の手直し: 主プロセスにも「新規にした」と伝える（保存先・世代から戻した元の
@@ -1221,7 +1275,25 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // 新規で名前を付けて保存へ落ちる）保存は、これまでどおりラッチを取らずに走る
     // ——保存どうしの直列化は bridge の saveChain が担当する（lost-edit ガード）。
     registry.register(COMMAND_ID.FileSave, {
-      run: () => void runGuardedSave(ports, { takeLatch: true }),
+      run: () => {
+        // **書く中身がファイルと同じなら書かない**（バグ狩り 2026-11-08-3 の 1-5）。何も変えていない Ctrl+S
+        // でも毎回書き直し、世代の控えを 1 つ増やしていた（既定 10 個なので、前の作業の世代が押し出される）。
+        // 上書きの確認も出さない。比べるのは未保存の印ではなく、最後にこのパスへ書けた（開いた）中身
+        // （`lastWrittenRef`。印は保存する中身の全部を見ていない ―― GPT の審査）。保存先が未確定（新規・
+        // 世代から戻した）なら名前を付けて保存へ落ちるので今までどおり進む。
+        const last = lastWrittenRef.current;
+        const savePath = contextRef.current.savePath;
+        if (
+          !needsSaveAs(contextRef.current) &&
+          last !== null &&
+          last.path === savePath &&
+          sameWrittenSnapshot(last.snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current))
+        ) {
+          statusMessagesRef.current?.notice(OVERWRITE_STRINGS.noChanges);
+          return;
+        }
+        void runGuardedSave(ports, { takeLatch: true });
+      },
     });
     registry.register(COMMAND_ID.FileSaveAs, {
       run: () => void saveAsCommand(ports).then(reportSaveOutcome),

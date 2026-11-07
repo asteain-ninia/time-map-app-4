@@ -21,8 +21,11 @@ export const COMMAND_LABEL_TEXT = {
   settings: '設定の変更',
   unshare: '頂点の共有解除',
   // 「◯◯を行いました」に繋いだときに日本語として読める名詞句にする（増分 4 の手直し F3）。
-  editOverwrite: 'その年の錨の書き換え',
-  editNewAnchor: 'その年に錨を作る記録',
+  editName: '名前の変更',
+  editKind: '種別の変更',
+  editReference: '参照名の変更',
+  editColor: '色の変更',
+  editNote: '作業メモの変更',
   createAnchor: 'この年に錨を作る記録',
   // 輪郭の道具（増分 5 の手直し E3）。「リング」は内部語なので §H.1 の第一表記「穴・飛び地」で言う。
   ringAdd: '穴・飛び地の追加',

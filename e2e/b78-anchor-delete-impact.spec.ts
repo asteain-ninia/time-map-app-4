@@ -68,7 +68,7 @@ test.describe('B78 — 錨を消す前の板が、記録ごと無くなる集約
       await page.getByTestId('anchor-delete-impact-confirm').click();
       await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
       await expect(page.locator('[role="status"]')).toContainText(
-        `存続期間を変えました。どの年にも下位領域が居なくなった「${FED}」は、記録ごと無くなりました。`,
+        `存続期間を変えました。どの年にも下位領域がなくなった「${FED}」は、記録ごと無くなりました。`,
       );
       expect(await countListed(page, FED)).toBe(0);
 

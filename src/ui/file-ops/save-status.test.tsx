@@ -98,7 +98,17 @@ async function renderWithLoadedProject(
     registry.dispatch(COMMAND_ID.FileOpen);
   });
   await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
+  // ここの検査は上書き保存の道筋を見るので、開いたあと何か変えた状態から始める（変更の無い上書き保存は
+  // 書かない ―― バグ狩り 2026-11-08-3 の 1-5。その検査は FileOpsController.test.tsx）。
+  await touch(store);
   return { store, registry, api };
+}
+
+/** 設定を 1 つ切り替えて未保存の印を立てる（上書き保存が書く状態にする）。 */
+async function touch(store: StoreApi<SessionStore<DomainProject>>): Promise<void> {
+  await act(async () => {
+    store.getState().updateProjectSetting('gridVisible', !store.getState().projectSettings.gridVisible);
+  });
 }
 
 /** 保存を実行し、上書き確認が出たら「上書き保存する」を押して先へ進める。 */
@@ -152,11 +162,12 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
   });
 
   it('「上書き保存する」で保存され、2 回目からは聞かない（確認は初回だけ）', async () => {
-    const { registry, api } = await renderWithLoadedProject();
+    const { store, registry, api } = await renderWithLoadedProject();
 
     await dispatchSaveConfirming(registry);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
 
+    await touch(store);
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileSave);
     });
@@ -286,6 +297,7 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
     });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
 
+    await touch(store);
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileSave);
     });
@@ -643,7 +655,7 @@ describe('名前を付けて保存の「確認済み」判定は intent で決�
     // **以前は保存前の needsSaveAs で判定していた**ので、保存先が既にある
     // プロジェクトからの「名前を付けて保存」は確認済みに載らず、利用者が
     // ネイティブダイアログで行き先を選んだ直後の Ctrl+S でまた聞かれていた。
-    const { registry, api } = await renderWithLoadedProject(
+    const { store, registry, api } = await renderWithLoadedProject(
       {},
       {
         saveAs: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/other.gimoza' })),
@@ -656,6 +668,7 @@ describe('名前を付けて保存の「確認済み」判定は intent で決�
     });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
 
+    await touch(store);
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileSave);
     });
@@ -693,9 +706,13 @@ describe('保存完了の世代ガード（A6）', () => {
     });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
 
-    // 保存の完了を待たずに別のプロジェクトを開く（保存文脈が差し替わる）。
+    // 保存の完了を待たずに別のプロジェクトを開く（保存文脈が差し替わる）。保存が終わるまでは未保存の
+    // 印が残っているので、未保存の確認に「保存せずに続行」で答える。
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('unsaved-discard'));
     });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(2));
     const afterLoad = seen[seen.length - 1]!;

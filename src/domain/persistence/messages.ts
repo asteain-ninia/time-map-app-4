@@ -25,9 +25,9 @@ export const PERSISTENCE_MESSAGES = {
   invalid: 'ファイルの内容が壊れているか、形式が正しくありません。読み込みできませんでした。',
 
   // --- 保存を止める文（pre-save.ts の preSaveBlockMessage） ---
-  preSaveOrphanOne: (name: string): string => `持ち主の居ない歴史が 1 件あります（${name}）`,
+  preSaveOrphanOne: (name: string): string => `持ち主のない歴史が 1 件あります（${name}）`,
   preSaveOrphanMany: (count: number, name: string): string =>
-    `持ち主の居ない歴史が ${count} 件あります（${name} ほか）`,
+    `持ち主のない歴史が ${count} 件あります（${name} ほか）`,
   preSaveDanglingOne: (name: string): string =>
     `消えた上位領域を指している地物が 1 件あります（${name}）`,
   preSaveDanglingMany: (count: number, name: string): string =>
@@ -39,8 +39,8 @@ export const PERSISTENCE_MESSAGES = {
 
   // --- 保存の前に聞く板の 1 行（pre-save.ts の preSaveConfirmLines） ---
   preSaveParentAbsent: (name: string, year: string, parentName: string): string =>
-    `${quoted(name)}は${year}に、その年には居ない上位領域${quoted(parentName)}を指しています`,
-  preSaveParentAbsentRepair: ' → 次に開くと、上位領域が居ない年の間だけ最上位にします',
+    `${quoted(name)}は${year}に、その年には存在しない上位領域${quoted(parentName)}を指しています`,
+  preSaveParentAbsentRepair: ' → 次に開くと、上位領域が存在しない年の間だけ最上位にします',
   /** 食い違っている下位領域の名前を並べるときの区切り。 */
   preSaveRelatedSeparator: '・',
   /** 食い違っている下位領域を並べるときの 1 件の呼び方（名前が空なら「名前のない地物」。B142）。 */
@@ -53,7 +53,7 @@ export const PERSISTENCE_MESSAGES = {
   preSaveEmptyAggregate: (name: string, year: string): string =>
     `${name.trim() === '' ? UNNAMED_AGGREGATE : `集約地物「${name}」`}には、${year}に下位領域が 1 件もありません`,
   preSaveEmptyAggregateRepairable: (name: string): string =>
-    ` → 次に開くと、下位領域の居ない年の間だけ${quoted(name)}を無くします（ほかの年の記録は残ります）`,
+    ` → 次に開くと、下位領域がない年の間だけ${quoted(name)}を無くします（ほかの年の記録は残ります）`,
   preSaveEmptyAggregateAsk:
     ' → 次に開くと、どうするかを聞かれます（既定は、この集約地物をそのまま残します）',
   preSaveTopologyOther: (name: string, year: string): string =>
@@ -63,9 +63,9 @@ export const PERSISTENCE_MESSAGES = {
   repairDropFeatureWithMissingVertex: '存在しない頂点を参照している地物を読み込みから除外します。',
   repairDetachToTopLevel: '親参照を解除して、この地物を最上位に変更します（全部の年で）。',
   repairDetachToTopLevelWithin:
-    '上位領域が居ない年の間だけ、この地物を最上位にします（ほかの年の所属と記録はそのまま残ります）。',
+    '上位領域が存在しない年の間だけ、この地物を最上位にします（ほかの年の所属と記録はそのまま残ります）。',
   repairRemoveEmptyAggregateIntervals:
-    '下位領域が 1 件も居ない年の間だけ、この集約地物を無くします（下位領域の居る年の記録はそのまま残ります）。',
+    '下位領域が 1 件もない年の間だけ、この集約地物を無くします（下位領域がある年の記録はそのまま残ります）。',
   repairDropTopologyFeature: '階層が壊れている地物を読み込みから除外します。',
   repairReconcileChildIds:
     '集約地物の下位領域一覧（childIds）を、各地物の親参照（parentId）に合わせて再構築します。',
@@ -85,9 +85,9 @@ export const PERSISTENCE_MESSAGES = {
   // 「空のタイムライン」と呼んでいたが、持ち主が居ないだけで中には地物の記録が残っている
   // （中身のある歴史を「空」と言うのは事実と違う）。本体の取り込みで言い直した。
   repairDropOrphanHistory:
-    '持ち主の居ない歴史を、中に残っている地物の記録ごと読み込みから除外します（中の地物も消えます）。',
+    '持ち主のない歴史を、中に残っている地物の記録ごと読み込みから除外します（中の地物も消えます）。',
   repairMaterializeOrphanHistory:
-    '持ち主の居ない歴史の中に残っている地物を、全部の年ぶん地物ごとの歴史へ移します（地物は削除しません）。',
+    '持ち主のない歴史の中に残っている地物を、全部の年ぶん地物ごとの歴史へ移します（地物は削除しません）。',
   repairDropDuplicateOwnerHistories:
     '同一地物を所有する歴史が複数あるとき、先頭の歴史のみを残して重複分を読み込みから除外します。',
   repairReconcileVertexCoordinate:

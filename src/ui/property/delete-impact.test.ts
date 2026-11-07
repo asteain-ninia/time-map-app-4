@@ -117,7 +117,7 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
       nameOf,
     });
     const gone = view.groups.find((g) => g.testId === 'gone');
-    expect(gone?.lines[0]).toContain('上位領域の記録の中に居ます');
+    expect(gone?.lines[0]).toContain('上位領域の記録の中にあります');
   });
 
   it('最上位へ移る下位領域を、件数と名前で出す（設計書 §A.3 の 60 州の文）', () => {
