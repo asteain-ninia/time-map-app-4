@@ -548,11 +548,14 @@ describe('世界の外には置かない（B143）', () => {
     },
   );
 
-  it('グリッドで寄せると 90 度を越える点も断る（寄せたあとの座標で見る）', () => {
+  it('グリッドで寄せたあとの座標で見る（寄せて外へ出れば断り、寄せて中へ入れば置く）', () => {
     const { result } = renderHook(() => useAddTool(makeOptions(() => committed)));
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.toggleGridSnap(true));
     act(() => result.current.placeAt(C(0, 96)));
     expect(result.current.session?.vertices ?? []).toEqual([]);
+    // 北緯 94 度は外だが、10 度の格子で 90 度へ寄せると中なので置ける（寄せる前の値で断らない）。
+    act(() => result.current.placeAt(C(0, 94)));
+    expect(result.current.session?.vertices.map((v) => v.coordinate.lat)).toEqual([90]);
   });
 });
