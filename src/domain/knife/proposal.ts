@@ -21,8 +21,7 @@
 
 import type { BasicAttributes, ColorInfo } from '../attributes';
 import { type WorldCoordinate } from '../coordinate';
-import { quantizeCoordinate } from '../geometry/index';
-import { normalizeCoordinate, storedCoordinate } from '../geo/index';
+import { storedCoordinate } from '../geo/index';
 import { vertexCoordKey } from '../vertex-weld';
 import type { GeoMultiPolygon } from '../geometry/types';
 import {
@@ -251,7 +250,8 @@ function buildShapeFromSide(
           // vertex must persist on the SAME branch as every other feature's
           // representative so save→load/整合性 concat and FR-95 共有頂点継続 align
           // (merge/proposal.ts と単一真実源).
-          pool.vertices.push(createVertex(vid, quantizeCoordinate(normalizeCoordinate(c))));
+          // 畳んで目盛りに揃える 1 本（`storedCoordinate`。B148 で写しを寄せた）。
+          pool.vertices.push(createVertex(vid, storedCoordinate(c)));
         }
       }
       byCoord.set(key, vid);

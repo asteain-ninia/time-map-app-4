@@ -23,6 +23,7 @@
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import type { GridSpacingDeg } from '../basemap/grid';
+import { quantizeCoordinate } from '../geometry/quantize';
 import type { FeatureId } from '../ids';
 
 // --- The caller-supplied proximity candidate (FR-31, from U10/U24) ----------
@@ -125,15 +126,20 @@ export function resolveSnap(input: SnapInput): ResolvedSnap {
     };
   }
   // 2. Grid snap when enabled and nothing to share with.
+  //
+  // 格子と生のクリックは量子化の目盛りに揃えて返す（B148）。記録に入るときも揃える（`storedCoordinate`）が、
+  // 置くときに揃えておけば、確定の前の検査（自己交差・一直線・長い辺・緯度・他の面の内側）が記録と同じ
+  // 座標を見る。0.1 刻みの格子は 0.30000000000000004 のような目盛りの外の値を作る。吸着した点は吸着先の
+  // 体を基準にした座標なので揃え直さない。
   if (input.gridSnap) {
     return {
-      coordinate: snapToGrid(input.raw, input.gridSpacing),
+      coordinate: quantizeCoordinate(snapToGrid(input.raw, input.gridSpacing)),
       sharedCandidateId: null,
       source: SNAP_SOURCE.Grid,
     };
   }
   // 3. Raw click.
-  return { coordinate: input.raw, sharedCandidateId: null, source: SNAP_SOURCE.None };
+  return { coordinate: quantizeCoordinate(input.raw), sharedCandidateId: null, source: SNAP_SOURCE.None };
 }
 
 // --- Terminal-exclusion gate (FR-29; 教訓 5.25) -----------------------------

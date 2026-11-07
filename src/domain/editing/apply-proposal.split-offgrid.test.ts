@@ -7,6 +7,8 @@
 // 頂点を全部目盛りの上に作り直していたので起きなかった）。
 //
 // 直し: 目盛りの上に無い体は使い回さない（新しい id と目盛りの上の体に作り直す。直す前と同じ扱い）。
+// B148 の直しのあとは、面の道具が保存する体も目盛りに揃う（`storedCoordinate`）ので、新しく描いた面の角は
+// 使い回される。目盛りの外の体が残るのは、直す前に保存したファイルだけである。
 
 import { describe, expect, it } from 'vitest';
 
@@ -34,6 +36,7 @@ import { detectTerminalOverlaps } from '../spatial/overlap';
 import { extractTerminalShapes } from '../spatial/terminals';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { storedCoordinate } from '../geo/seam';
 import { applyEditProposal, applySplitProposal } from './apply-proposal';
 import { computeHandles } from './handles';
 
@@ -60,8 +63,8 @@ function world(root: DomainProject): { features: Feature[]; store: VertexStore }
   return { features, store: createVertexStore(vertices) };
 }
 
-function split(): { root: DomainProject; after: DomainProject; inheritorId: string } {
-  const vs = CORNERS.map((c, i) => createVertex(asVertexId(`c${String(i)}`), c));
+function split(corners: readonly WorldCoordinate[] = CORNERS): { root: DomainProject; after: DomainProject; inheritorId: string } {
+  const vs = corners.map((c, i) => createVertex(asVertexId(`c${String(i)}`), c));
   const a = createLeafFeature(
     asFeatureId('A'),
     createBasicAttributes('A', 0, 3000),
@@ -146,5 +149,16 @@ describe('分ける — 目盛りの上に無い頂点は使い回さない（�
     const w2 = world(inserted);
     const pairs = detectTerminalOverlaps(extractTerminalShapes(buildForest(w2.features), w2.store));
     expect(pairs.map((x) => `${String(x.a)}/${String(x.b)}`)).toEqual([]);
+  });
+
+  it('面の道具が保存する形（目盛りに揃えた角）の面を分けると、角の頂点は id ごと使い回される（B148）', () => {
+    const { after } = split(CORNERS.map(storedCoordinate));
+    const w = world(after);
+    const ids = new Set<string>();
+    for (const f of w.features) {
+      if (f.kind !== 'leaf') continue;
+      for (const ring of f.shape.rings) for (const id of ring.vertexIds) ids.add(String(id));
+    }
+    for (const corner of ['c0', 'c1', 'c2', 'c3']) expect(ids.has(corner), corner).toBe(true);
   });
 });
