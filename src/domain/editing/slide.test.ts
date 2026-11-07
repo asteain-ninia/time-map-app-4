@@ -655,3 +655,41 @@ describe('constrainSlide — boundary identity for highlight (受け入れ基準
     expect(typeof r.boundaries[0]!.edgeKey).toBe('string');
   });
 });
+
+describe('constrainSlide — 始点が候補の境界のほんの内側のとき（バグ狩り 2026-11-08 の 2 回目 1-7）', () => {
+  // 隣と共有している辺に頂点を足すドラッグ: 押した点は量子化の丸めで隣の面のほんの内側に読まれる。
+  // 以前は目的地が外でも「めり込む成分を落とす」が効き、離れる向きの引きまで消えた。
+  const JUST_INSIDE = coord(0.0000001, 2);
+
+  it('隣から離れる向きなら、そのまま動ける', () => {
+    const r = constrainSlide({
+      start: JUST_INSIDE,
+      target: coord(-3, 2),
+      edges: SQUARE_EDGES,
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position).toEqual({ lon: -3, lat: 2 });
+    expect(r.collided).toBe(false);
+  });
+
+  it('隣の中へ向かう引きは、今までどおり境界に沿う成分だけが残る', () => {
+    const r = constrainSlide({
+      start: JUST_INSIDE,
+      target: coord(3, 3),
+      edges: SQUARE_EDGES,
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position.lon).toBeLessThan(0.001); // 隣の中（経度 0 より東）へは入らない
+  });
+
+  it('離れる向きでも、ほかの面の辺をまたぐなら止める', () => {
+    const OTHER_EDGE: BoundaryEdge = { featureId: 'U', edgeKey: 'r:0', a: coord(-2, -5), b: coord(-2, 5) };
+    const r = constrainSlide({
+      start: JUST_INSIDE,
+      target: coord(-3, 2),
+      edges: [...SQUARE_EDGES, OTHER_EDGE],
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position.lon).toBeGreaterThan(-2);
+  });
+});

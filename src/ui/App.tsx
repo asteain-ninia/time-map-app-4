@@ -1087,6 +1087,8 @@ export function App(): JSX.Element {
   // `recordCommitRef` と同じく ref に置く ―― 編集セッションの口は地図マウント時に 1 度だけ
   // 組み立てられるので、毎レンダーの関数を直接渡すと地図を組み直すことになる（技術方針 2.3）。
   const announceEditRefusalRef = useRef<((reason: EditRefusalKind) => void) | null>(null);
+  // 辺の中点を引いたのに頂点が足されなかったとき、理由を状態行へ出す口（バグ狩り 2026-11-08 の 2 回目 1-7）。
+  const announceEdgeAddUnmovedRef = useRef<(() => void) | null>(null);
   // ［動かす］で集約地物を引いたとき、動かない理由を状態行へ出す口。上と同じく ref に置く。
   const announceAggregateMoveBlockedRef = useRef<((block: AggregateMoveBlock) => void) | null>(null);
   const announceAggregateMovedRef = useRef<
@@ -1220,6 +1222,7 @@ export function App(): JSX.Element {
       nextRingIdRef,
       recordCommitRef,
       announceEditRefusalRef,
+      announceEdgeAddUnmovedRef,
       announceAggregateMoveBlockedRef,
       announceAggregateMovedRef,
       announceCarryForwardRef,
@@ -1816,6 +1819,9 @@ export function App(): JSX.Element {
           return;
       }
     },
+  };
+  announceEdgeAddUnmovedRef.current = (): void => {
+    statusMessageStore.failure(APP_STRINGS.edgeAddNotPlaced);
   };
   announceAggregateMoveBlockedRef.current = (block: AggregateMoveBlock): void => {
     statusMessageStore.failure(

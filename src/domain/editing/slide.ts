@@ -507,6 +507,22 @@ export function constrainSlide(input: SlideInput): SlideResult {
     // not re-stop; drop the penetrating component, keep tangential (教訓5.38).
     const startInside = isInsideAnyCandidate(pos, candidates);
     if (startInside !== undefined) {
+      // **離れる向きの引きは止めない**（バグ狩り 2026-11-08 の 2 回目 1-7）。始点が候補の境界の
+      // ほんの内側（量子化の丸め 1e-7 度）に読まれると、以前は目的地が外でも「めり込む成分を落とす」
+      // が効き、境界に垂直な引きが全部消えた。隣と共有している辺の中点を自分の側へ引いても、先読みの
+      // 窓（吸着の半径と同じ 50px）の中では毎回押した位置へ戻された。目的地がどの候補の外で、離れる
+      // 候補以外の辺をまたがないなら、そのまま動かす。
+      if (
+        isInsideAnyCandidate(target, candidates) === undefined &&
+        firstContact(
+          pos,
+          target,
+          edges.filter((e) => e.featureId !== startInside.featureId),
+        ) === undefined
+      ) {
+        pos = target;
+        break;
+      }
       const edge = nearestEdgeOf(pos, startInside, edges);
       if (edge === undefined) break; // no edge to slide along → cannot move safely.
       const tangent = tangentialComponent(motion, edge.a, edge.b);
