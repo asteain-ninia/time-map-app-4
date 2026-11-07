@@ -387,6 +387,28 @@ describe('pan pointer-capture lifecycle (BUGHUNT2 — 全経路で capture を�
     expect(cap.captured.has(1)).toBe(false);
   });
 
+  it('B119: 編集の開始が例外を投げたら、捕まえだけを残さない', () => {
+    const dispatcher = new PointerDispatcher({
+      getMode: () => EDIT_MODE.Edit,
+      camera: new FakeCamera(),
+      hitTester: { hitTest: () => EMPTY_HIT },
+      selection: new FakeSelection(),
+      add: new FakeAdd(),
+      contextMenu: new FakeContextMenu(),
+      editSession: {
+        begin: () => {
+          throw new Error('boom');
+        },
+        update: () => {},
+        release: () => {},
+        cancel: () => {},
+      },
+    });
+    const cap = new FakeCaptureTarget();
+    expect(() => dispatcher.pointerDown(ptr(1, 100, 100, POINTER_BUTTON.Left), cap)).toThrow('boom');
+    expect(cap.captured.has(1)).toBe(false);
+  });
+
   it('B119: 捕まえられない要素（例外）でも押下は続く', () => {
     const { dispatcher } = setup(EDIT_MODE.Edit);
     const throwing: PointerCaptureTarget = {

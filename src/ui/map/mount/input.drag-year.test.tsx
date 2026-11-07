@@ -121,7 +121,7 @@ describe('引いている最中の年 — 地図の入力の層', () => {
       expect(target.releasePointerCapture).toHaveBeenCalledTimes(1);
     });
 
-    it('地図の外で離したら、そこで確定する（取り消さない）', () => {
+    it('地図の外の座標で離しても取り消さず、捕まえを外す（本物の確定は E2E の drag-year.spec.ts）', () => {
       press();
       target.dispatchEvent(
         new PointerEvent('pointermove', { buttons: 1, pointerId: 1, bubbles: true, clientX: -300, clientY: -40 }),
@@ -133,6 +133,7 @@ describe('引いている最中の年 — 地図の入力の層', () => {
       expect(session.release.mock.calls[0]?.[0]).toEqual({ x: -300, y: -40 });
       expect(session.cancel).not.toHaveBeenCalled();
       expect(host.cancelled).not.toHaveBeenCalled();
+      expect(target.releasePointerCapture).toHaveBeenCalledTimes(1);
     });
 
     it('矩形選択（掴んでいない押下）も入力を捕まえる。板が開いたら畳む（覆いで `pointerleave` が来ないため）', () => {
