@@ -1264,9 +1264,11 @@ test.describe('VISUAL-A — FR-22 / FR-24 リング編集', () => {
       const stillAtOrigin = (
         handles: readonly { readonly lon: number; readonly lat: number }[],
       ): boolean =>
+        // 記録に入る頂点は量子化の目盛り（1e-7 度）に揃う（B148）。画面から引いた tlWorld は目盛りの外なので、
+        // 目盛りより広く、ドラッグの距離よりずっと狭い幅で比べる。
         handles.some(
           (h) =>
-            Math.abs(h.lon - tlWorld!.lon) < 1e-9 && Math.abs(h.lat - tlWorld!.lat) < 1e-9,
+            Math.abs(h.lon - tlWorld!.lon) < 1e-6 && Math.abs(h.lat - tlWorld!.lat) < 1e-6,
         );
       record(
         'a8-anchor-3000',
