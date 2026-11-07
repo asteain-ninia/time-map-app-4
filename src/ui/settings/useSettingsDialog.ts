@@ -10,9 +10,9 @@
 // The committed values (baseline) and the update actions are INJECTED so this
 // hook depends only on a small contract — it never reaches into the store shape
 // itself, and a test can drive it with fakes (教訓 5.33 / 受け入れ基準 3). Project
-// settings route through `updateProjectSetting` (dirty-marks the project document)
-// and app settings through `updateAppSetting` (app-level persistence); the two
-// save contexts are kept distinct (教訓 5.36 / 受け入れ基準 3).
+// settings route through `commitProjectSettingsChange`（取り消しの 1 手になる命令。1-4。口が
+// 無い器では `updateProjectSetting`）and app settings through `updateAppSetting`
+// （アプリ側の設定ファイル。1-3）; the two save contexts are kept distinct (教訓 5.36 / 受け入れ基準 3).
 //
 // K-6「読むだけ」の関門（教訓 5.13 / 所有者裁定）。
 //
@@ -33,11 +33,9 @@ import { useCallback, useState } from 'react';
 import type {
   AppSettingKey,
   AppSettings,
-  PaletteSelection,
   ProjectSettingKey,
   ProjectSettings,
 } from '../state/settings';
-import { appSettingDirtiesProject, isPaletteSettingKey } from '../state/settings';
 import { APP_STRINGS } from '../shell/strings';
 
 import { changedAppKeys, changedProjectKeys } from './diff';
@@ -76,20 +74,19 @@ export interface SettingsStorePort {
    * 黙って断るので、見ないまま進むと、書けていないのに板が閉じて入力が消える。省略時は断らない。
    */
   refuseEditDuringLoad?(): boolean;
-  /** U16: write ONE app setting (app-level persistence, notifies, 教訓 5.35). */
+  /**
+   * U16: write ONE app setting (notifies, 教訓 5.35)。プロジェクトは未保存にならない。アプリ側の
+   * 設定ファイルへは `app-settings-sync` が書く（1-3）。
+   */
   updateAppSetting<K extends AppSettingKey>(key: K, value: AppSettings[K]): void;
   /**
-   * FR-109 follow-up (ユーザー裁定): commit the default-palette change
-   * (defaultPaletteTheme / customPalette) as ONE UNDOABLE command that also drives an
-   * immediate auto-recolor, INSTEAD of the plain non-undoable `updateProjectSetting`
-   * write. The two palette fields feed the recolor engine's palette source
-   * (root.uiSettings.project) — a per-key store write never reaches it, so it would not
-   * re-colour. The composition root wires this to App's recordCommand funnel (structure
-   * + auto-recolor as one undo unit). OPTIONAL: when the seam is ABSENT (a unit test /
-   * host that does not exercise undo) the confirm path falls back to per-key
-   * updateProjectSetting for the palette, preserving the pre-existing behaviour.
+   * 変わったプロジェクト設定を、取り消しの **1 手** になる命令として確定する（バグ狩り 2026-11-08-3 の
+   * 1-4。FR-73）。渡すのは検査済みの下書きの全体。合成ルートは App の recordCommand の漏斗へつなぐ
+   * （命令が root.uiSettings.project へ書き、店が写し返す。パレットが変われば自動配色も同じ 1 手）。
+   * **省略可**: 無い（単体テスト・取り消しを使わない器）ときは、従来どおり鍵ごとに店へ書く
+   * （時間軸の 2 つの端は {@link setProjectTimelineRangeYears} で一度に）。その経路は取り消しに載らない。
    */
-  commitPaletteChange?(palette: PaletteSelection): void;
+  commitProjectSettingsChange?(next: ProjectSettings): void;
 }
 
 // --- Confirm outcome (テスト可能な戻り値, 教訓 5.26) --------------------------
@@ -186,13 +183,12 @@ export function useSettingsDialog(
     [],
   );
 
-  /** 書類を変える鍵が変わっていて、読み込みの間なら真。書類を変えない鍵だけなら断らない（店と同じ）。 */
-  const refusedDuringLoad = (
-    changedProject: readonly ProjectSettingKey[],
-    changedApp: readonly AppSettingKey[],
-  ): boolean =>
-    (changedProject.length > 0 || changedApp.some(appSettingDirtiesProject)) &&
-    store.refuseEditDuringLoad?.() === true;
+  /**
+   * プロジェクト設定が変わっていて、読み込みの間なら真。アプリ全体設定だけなら断らない（店と同じ。
+   * アプリ全体設定はプロジェクトの中身ではない＝1-3）。
+   */
+  const refusedDuringLoad = (changedProject: readonly ProjectSettingKey[]): boolean =>
+    changedProject.length > 0 && store.refuseEditDuringLoad?.() === true;
 
   const confirm = useCallback((): ConfirmResult => {
     // K-6「読むだけ」の関門（教訓 5.13）。ここが**実際に書き込む唯一の場所**なので、
@@ -214,15 +210,6 @@ export function useSettingsDialog(
         };
       }
       const changedAppOnly = changedAppKeys(store.appSettings, appOnlyV.value);
-      if (refusedDuringLoad([], changedAppOnly)) {
-        setErrors(LOAD_REFUSAL_ERRORS);
-        return {
-          status: CONFIRM_STATUS.Rejected,
-          changedProject: [],
-          changedApp: [],
-          errors: LOAD_REFUSAL_ERRORS,
-        };
-      }
       for (const key of changedAppOnly) {
         writeApp(store, appOnlyV.value, key);
       }
@@ -253,7 +240,7 @@ export function useSettingsDialog(
     // the SAME committed source the draft initialised from (教訓 5.24).
     const changedProject = changedProjectKeys(store.projectSettings, projectV.value);
     const changedApp = changedAppKeys(store.appSettings, appV.value);
-    if (refusedDuringLoad(changedProject, changedApp)) {
+    if (refusedDuringLoad(changedProject)) {
       setErrors(LOAD_REFUSAL_ERRORS);
       return {
         status: CONFIRM_STATUS.Rejected,
@@ -263,43 +250,29 @@ export function useSettingsDialog(
       };
     }
 
-    // finding bughunt2: the two timeline bounds MUST be written in ONE transaction.
-    // Writing them one-by-one (the generic per-key path) derives the timeline state
-    // after each single write, so a forward range shift ([0,10000]→[20000,30000])
-    // first commits {min:20000, max:10000(old)} — an inverted range that throws in
-    // deriveTimelineState — escaping the click handler with the other keys partially
-    // applied. So we route the timeline keys through the atomic
-    // setProjectTimelineRangeYears and write only the NON-timeline changed keys per
-    // key. The whole draft is already validated above (min < max), so the pair is
-    // safe. `changedProject` (the returned order) is unchanged for observability.
-    const timelineChanged = changedProject.some(isTimelineKey);
-    // FR-109 follow-up (ユーザー裁定): the two palette keys are routed to the UNDOABLE
-    // commitPaletteChange command (which also auto-recolors) — the SAME atomic-branch
-    // shape the timeline pair uses — INSTEAD of the per-key updateProjectSetting write,
-    // because the palette feeds the recolor engine's root.uiSettings source (a store
-    // write never reaches it). `changedProject` (the returned observability list) still
-    // lists the palette keys, exactly like the timeline keys. When the seam is absent
-    // (a host/test that does not exercise undo) they fall through to the per-key path.
-    const commitPaletteChange = store.commitPaletteChange;
-    const routePaletteAsCommand =
-      commitPaletteChange !== undefined && changedProject.some(isPaletteSettingKey);
-    for (const key of changedProject) {
-      if (isTimelineKey(key)) continue; // handled atomically below
-      if (routePaletteAsCommand && isPaletteSettingKey(key)) continue; // one undoable command below
-      // Per-scope routing: project settings dirty-mark the document (教訓 5.36).
-      writeProject(store, projectV.value, key);
-    }
-    if (timelineChanged) {
-      store.setProjectTimelineRangeYears(
-        projectV.value.timelineMinYear,
-        projectV.value.timelineMaxYear,
-      );
-    }
-    if (routePaletteAsCommand) {
-      commitPaletteChange({
-        defaultPaletteTheme: projectV.value.defaultPaletteTheme,
-        customPalette: projectV.value.customPalette,
-      });
+    // 1-4: 取り消しの口があれば、変わったプロジェクト設定を全部まとめて 1 つの命令で確定する
+    // （パレットも時間軸の範囲も同じ 1 手）。鍵ごとに店へ書く経路は取り消しの履歴に載らず、直後の
+    // Ctrl+Z がその前の別の編集を黙って戻した。
+    const commitProjectSettingsChange = store.commitProjectSettingsChange;
+    if (changedProject.length > 0 && commitProjectSettingsChange !== undefined) {
+      commitProjectSettingsChange(projectV.value);
+    } else {
+      // 取り消しの口が無い器（単体テストなど）: 従来どおり鍵ごとに店へ書く。
+      // finding bughunt2: the two timeline bounds MUST be written in ONE transaction
+      // (writing them one-by-one passes through a transient inverted range that
+      // throws in deriveTimelineState). The whole draft is already validated above
+      // (min < max), so the pair is safe.
+      const timelineChanged = changedProject.some(isTimelineKey);
+      for (const key of changedProject) {
+        if (isTimelineKey(key)) continue; // handled atomically below
+        writeProject(store, projectV.value, key);
+      }
+      if (timelineChanged) {
+        store.setProjectTimelineRangeYears(
+          projectV.value.timelineMinYear,
+          projectV.value.timelineMaxYear,
+        );
+      }
     }
     for (const key of changedApp) {
       writeApp(store, appV.value, key);

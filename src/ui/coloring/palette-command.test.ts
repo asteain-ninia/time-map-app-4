@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { isCompositeCommand } from '../../domain/command/command';
 import type { DomainProject, UiSettings } from '../../domain/persistence/index';
 import { createGeoParams } from '../../domain/geo/geo-params';
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../state/settings';
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import { createPaletteChangeCommand } from './palette-command';
 
@@ -29,7 +29,6 @@ const BASEMAP = {
 function uiSettingsWith(theme: string, palette: string[]): UiSettings {
   return {
     project: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: theme, customPalette: palette },
-    app: { ...DEFAULT_APP_SETTINGS },
   };
 }
 
@@ -58,7 +57,6 @@ describe('createPaletteChangeCommand — writes the 2 palette fields as a swap (
     expect(next.histories).toBe(root.histories);
     expect(next.settings).toBe(root.settings);
     expect(next.baseMap).toBe(root.baseMap);
-    expect(next.uiSettings?.app).toEqual(root.uiSettings?.app);
     // …and every NON-palette uiSettings.project field is carried unchanged.
     expect(next.uiSettings?.project.gridSpacingDeg).toBe(
       root.uiSettings?.project.gridSpacingDeg,
@@ -82,7 +80,7 @@ describe('createPaletteChangeCommand — writes the 2 palette fields as a swap (
     expect(redo.state.uiSettings?.project.customPalette).toEqual(['#abcdef']);
   });
 
-  it('materializes uiSettings on BOTH sides when the root has none (pre-ui project) — F2', () => {
+  it('materializes uiSettings on the forward side only; undo restores the ORIGINAL root (pre-ui project)', () => {
     const root = rootWith(); // no uiSettings (pre-ui manifest)
     const cmd = createPaletteChangeCommand(
       root,
@@ -95,17 +93,12 @@ describe('createPaletteChangeCommand — writes the 2 palette fields as a swap (
     expect(next.uiSettings).toBeDefined();
     expect(next.uiSettings?.project.defaultPaletteTheme).toBe('ocean');
     expect(next.uiSettings?.project.customPalette).toEqual(['#010203']);
-    // …AND (F2 fix) undo restores a MATERIALISED baseline carrying the UNCHANGED
-    // (pre-change) palette — NOT the uiSettings-less root. Only then does the store
-    // mirror (readDomainPalette) reflect the OLD palette back on undo; otherwise the
-    // mirror skips (undefined) and a save after undo persists the UNDONE palette.
+    // …and undo restores the ORIGINAL root (no uiSettings), so it value-equals the saved
+    // file and the unsaved mark clears (GPT の審査, 1-4). 店の写し返しは節の無い根を既定の
+    // 設定として読むので、店のパレットも古い値へ戻る（projectSettingsOfRoot）。
     const undoState = cmd!.undo(next).state;
-    expect(undoState.uiSettings).toBeDefined();
-    expect(undoState.uiSettings?.project.defaultPaletteTheme).toBe('default');
-    expect(undoState.uiSettings?.project.customPalette).toEqual([]);
-    // The non-uiSettings fields still round-trip by identity through the baseline.
-    expect(undoState.histories).toBe(root.histories);
-    expect(undoState.settings).toBe(root.settings);
+    expect(undoState).toBe(root);
+    expect(undoState.uiSettings).toBeUndefined();
   });
 
   it('no-op guard: returns null when the palette is unchanged (present uiSettings)', () => {

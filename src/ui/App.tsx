@@ -257,6 +257,7 @@ import {
   type MapCameraInput,
 } from './map/index';
 import { FirstRunGuide } from './shell/FirstRunGuide';
+import { startAppSettingsSync, type AppSettingsPrefsPort } from './settings/app-settings-sync';
 import { DepthOptions } from './map/DepthOptions';
 import { MapViewControls } from './map/MapViewControls';
 import { VertexCandidateList } from './map/VertexCandidateList';
@@ -329,9 +330,9 @@ import {
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
-import { createPaletteChangeCommand } from './coloring/palette-command';
-import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
-import type { PaletteSelection } from './state/settings';
+import { createProjectSettingsChangeCommand } from './settings/settings-command';
+import { projectSettingsOfRoot, toPersistedUiSettings } from './file-ops/ui-settings-bridge';
+import type { ProjectSettings } from './state/settings';
 import {
   HIT_KIND,
   ownerLookupFromMap,
@@ -436,19 +437,11 @@ export function App(): JSX.Element {
           }
           return ids;
         },
-        // FR-109 follow-up: read the palette 2 fields out of the committed root's
-        // uiSettings so the store can mirror a palette command's change back into the
-        // live projectSettings (settings dialog + save overlay source). undefined when
-        // the root carries no uiSettings (a pre-`ui` project) — the store then leaves the
-        // palette store-owned. The ONLY place App reaches into DomainProject.uiSettings
-        // for the store (mirror of projectsEqual → uiSettingsEqual).
-        readDomainPalette: (domain) =>
-          domain.uiSettings === undefined
-            ? undefined
-            : {
-                defaultPaletteTheme: domain.uiSettings.project.defaultPaletteTheme,
-                customPalette: domain.uiSettings.project.customPalette,
-              },
+        // 確定した根の uiSettings からプロジェクト設定を読み、店へ写し返させる（設定の板の［保存］が
+        // 取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。根が uiSettings を持たなければ undefined
+        // （店の値のまま）。App が店のために DomainProject.uiSettings を読むのはここだけ。
+        // ui の節を持たない根は既定の設定（読み込みと同じ規則。projectSettingsOfRoot が唯一の決め所）。
+        readDomainProjectSettings: projectSettingsOfRoot,
       }),
     [],
   );
@@ -821,6 +814,16 @@ export function App(): JSX.Element {
   const statusMessageStoreRef = useRef<StatusMessageStore | null>(null);
   statusMessageStoreRef.current ??= new StatusMessageStore();
   const statusMessageStore = statusMessageStoreRef.current;
+  // アプリ全体設定（吸着の距離・取り消しの上限など）は、プロジェクトではなくアプリ側の設定ファイルに
+  // 置く（バグ狩り 2026-11-08-3 の 1-3）。起動したら読み、利用者が変えたら書く。書けなかったら
+  // 状態行で言う。口が無い（jsdom の単体テスト）なら何もしない（既定のまま）。
+  useEffect(() => {
+    const api = (globalThis as { timeMapApi?: AppSettingsPrefsPort }).timeMapApi;
+    if (api === undefined) return undefined;
+    return startAppSettingsSync(store, api, (message) => {
+      statusMessageStoreRef.current?.failure(message);
+    });
+  }, [store]);
   // 引いている最中にファイルを開いた・新規にした（描画のあとで言う）。
   const dragCancelledByLoadRef = useRef(false);
   const loadStartNonceRef = useRef(0);
@@ -899,6 +902,21 @@ export function App(): JSX.Element {
       const joined = `${clamp.text}${text}`;
       rangeClampNoticeRef.current = { text: joined, timeKey };
       statusMessageStore.notice(joined);
+    },
+    [statusMessageStore],
+  );
+  /**
+   * 確定（設定の［保存］・取り消し・やり直し）を走らせ、その途中で表示年の補正の文（下書きを捨てた・
+   * 手放した。B112・B118）が出ていたら、確定の結果の文（「設定の変更を行いました」「元に戻しました: …」）
+   * のあとで言い直す。補正の文は店の出口の関門が確定の途中で出すので、何もしないと結果の文が上書きして
+   * 捨てたことが読めない（1-4 と GPT の審査）。保存・取り消し・やり直しはこの 1 本を通す。
+   */
+  const keepRangeClampNotice = useCallback(
+    (commit: () => void): void => {
+      const before = rangeClampNoticeRef.current;
+      commit();
+      const clamp = rangeClampNoticeRef.current;
+      if (clamp !== null && clamp !== before) statusMessageStore.notice(clamp.text);
     },
     [statusMessageStore],
   );
@@ -1704,29 +1722,26 @@ export function App(): JSX.Element {
     [recordCommand],
   );
 
-  // FR-109 follow-up (ユーザー裁定): commit a default-palette change (defaultPaletteTheme
-  // / customPalette) as ONE UNDOABLE command through the SAME recordCommand funnel every
-  // other edit uses — so maybeComposeAutoRecolor detects the PaletteTransition and the
-  // auto-recolor rides in the SAME undo unit (Ctrl+Z reverts palette + colours together).
-  // The command writes the two fields INTO root.uiSettings.project (the recolor engine's
-  // palette source); when the root has no uiSettings (a pre-`ui` project) it materialises
-  // one from the LIVE store settings (toPersistedUiSettings) so every other uiSettings
-  // field agrees. The no-op guard (createPaletteChangeCommand → null) drops a phantom
-  // entry when the palette is unchanged. The anchor time is the current view time — the
-  // instant the recolor's adjacency is evaluated at. The settings dialog's confirm routes
-  // ONLY the palette pair here (its other changed keys stay the non-undoable store path).
-  const commitPaletteChange = useCallback(
-    (palette: PaletteSelection): void => {
-      const command = createPaletteChangeCommand(store.getState().domain, palette, () =>
-        toPersistedUiSettings({
-          projectSettings: store.getState().projectSettings,
-          appSettings: store.getState().appSettings,
-        }),
+  // 設定の板の［保存］で変わったプロジェクト設定を、ほかの編集と同じ recordCommand の漏斗に通して
+  // 取り消しの 1 手にする（バグ狩り 2026-11-08-3 の 1-4。FR-73。以前はパレットだけが命令で、ほかの
+  // 鍵は店へ書くだけだったので、直後の Ctrl+Z がその前の別の編集を黙って戻した）。命令は設定を
+  // root.uiSettings.project へ書き、店は確定・取り消し・やり直しのたびに写し返す
+  // （readDomainProjectSettings）。パレットが変われば maybeComposeAutoRecolor が塗り直しを同じ 1 手に
+  // 入れる（FR-109 の追記の裁定）。何も変わらなければ命令を作らない（教訓 5.24）。自動配色の隣接は
+  // いま見ている年で見る。
+  const commitProjectSettingsChange = useCallback(
+    (next: ProjectSettings): void => {
+      const command = createProjectSettingsChangeCommand(store.getState().domain, next, () =>
+        toPersistedUiSettings(store.getState().projectSettings),
       );
-      if (command === null) return; // unchanged palette — no undo entry (教訓 5.24)
-      recordCommand(command, undefined, store.getState().currentTime);
+      if (command === null) return;
+      // 範囲を狭めて表示年が丸まると、打ちかけの下書きを捨てたことを状態行で言う（B112）。確定の漏斗が
+      // そのあとで言う「設定の変更を行いました」に上書きされないよう、補正の文を言い直す。
+      keepRangeClampNotice(() => {
+        recordCommand(command, undefined, store.getState().currentTime);
+      });
     },
-    [store, recordCommand],
+    [store, recordCommand, keepRangeClampNotice],
   );
 
   // Keep the edit-session's commit-handler ref pointed at the current recordCommit.
@@ -1932,8 +1947,11 @@ export function App(): JSX.Element {
       // last SAVED baseline (applyUndoRedoResult) instead of forcing it true, so undoing
       // back to the saved state clears the unsaved-changes warning. An ordinary edit
       // still dirties through applyCommandResult (recordCommand) — that path is unchanged.
-      applyHistoryStep(step, undefined);
-      statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
+      // 設定の取り消しで表示年が丸まったら、下書きを捨てた文を言い直す（保存と同じ 1 本）。
+      keepRangeClampNotice(() => {
+        applyHistoryStep(step, undefined);
+        statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
+      });
     };
     const runRedo = (): void => {
       // Recover the preference the commit promoted for the command redo re-applies
@@ -1948,8 +1966,10 @@ export function App(): JSX.Element {
       if (step.history === historyRef.current) return;
       // Symmetric to runUndo: a redo recomputes dirty against the saved baseline (redoing
       // away from the saved state re-dirties; redoing back onto it stays clean).
-      applyHistoryStep(step, preference);
-      statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
+      keepRangeClampNotice(() => {
+        applyHistoryStep(step, preference);
+        statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
+      });
     };
     registry.register(COMMAND_ID.EditUndo, {
       run: runUndo,
@@ -1964,7 +1984,14 @@ export function App(): JSX.Element {
       registry.unregister(COMMAND_ID.EditUndo);
       registry.unregister(COMMAND_ID.EditRedo);
     };
-  }, [registry, store, refreshUndoRedoEnabled, statusMessageStore, restoreRemovedSurveyLine]);
+  }, [
+    registry,
+    store,
+    refreshUndoRedoEnabled,
+    statusMessageStore,
+    restoreRemovedSurveyLine,
+    keepRangeClampNotice,
+  ]);
 
   // 増分 8C の手直し（反証 #2）: 消した測量の線の覚えが変わったら、元に戻すの可否（メニュー・
   // 状態行の取り消し枠）を描き直し、覚えが捨てられたら状態行の［戻す］ボタンだけを外す。
@@ -5254,7 +5281,7 @@ export function App(): JSX.Element {
                  唯一のロガーを渡すだけで生きる。 */
               logger={logger}
               onRequestBasemapReplace={handleRequestBasemapReplace}
-              onCommitPaletteChange={commitPaletteChange}
+              onCommitProjectSettingsChange={commitProjectSettingsChange}
               onModalOpenChange={setHelpModalOpen}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /

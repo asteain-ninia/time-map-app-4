@@ -48,6 +48,20 @@ import {
   SETTINGS_STRINGS,
 } from './strings';
 
+/**
+ * 数の欄の打ち込みを下書きの数へ（バグ狩り 2026-11-08-3 の 1-12）。**空は NaN** にする ――
+ * `Number('')` は 0 なので、以前は空にした欄が黙って 0 になり、欄によって前の値のまま通ったり、
+ * 関係のない理由（最小と最大の順など）で断られたりした。NaN は検査で「その欄が空です」になる。
+ */
+function numberFromInput(raw: string): number {
+  return raw.trim() === '' ? Number.NaN : Number(raw);
+}
+
+/** 下書きの数を欄へ（空＝NaN は空の欄として出す）。 */
+function inputValue(value: number): number | '' {
+  return Number.isNaN(value) ? '' : value;
+}
+
 const SETTINGS_TAB = {
   Project: 'project',
   App: 'app',
@@ -311,8 +325,7 @@ function ProjectTab(props: {
   const set = dialog.setProjectField;
 
   const setNum = (key: ProjectSettingKey, raw: string): void => {
-    const n = Number(raw);
-    set(key as never, n as never);
+    set(key as never, numberFromInput(raw) as never);
   };
 
   // K-6: このタブの部品は 1 つ残らずこの 1 変数から disabled を引く（教訓 5.13「部品
@@ -365,7 +378,7 @@ function ProjectTab(props: {
         <input
           type="number"
           aria-label={PROJECT_FIELD_STRINGS.equatorLengthKm}
-          value={d.equatorLengthKm}
+          value={inputValue(d.equatorLengthKm)}
           disabled={readOnly}
           onChange={(e) => setNum('equatorLengthKm', e.target.value)}
         />
@@ -377,7 +390,7 @@ function ProjectTab(props: {
           type="number"
           step="0.001"
           aria-label={PROJECT_FIELD_STRINGS.flattening}
-          value={d.flattening}
+          value={inputValue(d.flattening)}
           disabled={readOnly}
           onChange={(e) => setNum('flattening', e.target.value)}
         />
@@ -388,7 +401,7 @@ function ProjectTab(props: {
         <input
           type="number"
           aria-label={PROJECT_FIELD_STRINGS.timelineMinYear}
-          value={d.timelineMinYear}
+          value={inputValue(d.timelineMinYear)}
           disabled={readOnly}
           onChange={(e) => setNum('timelineMinYear', e.target.value)}
         />
@@ -399,7 +412,7 @@ function ProjectTab(props: {
         <input
           type="number"
           aria-label={PROJECT_FIELD_STRINGS.timelineMaxYear}
-          value={d.timelineMaxYear}
+          value={inputValue(d.timelineMaxYear)}
           disabled={readOnly}
           onChange={(e) => setNum('timelineMaxYear', e.target.value)}
         />
@@ -412,7 +425,7 @@ function ProjectTab(props: {
           type="number"
           step="0.1"
           aria-label={PROJECT_FIELD_STRINGS.zoomMin}
-          value={d.zoomMin}
+          value={inputValue(d.zoomMin)}
           disabled={readOnly}
           onChange={(e) => setNum('zoomMin', e.target.value)}
         />
@@ -424,7 +437,7 @@ function ProjectTab(props: {
           type="number"
           step="0.1"
           aria-label={PROJECT_FIELD_STRINGS.zoomMax}
-          value={d.zoomMax}
+          value={inputValue(d.zoomMax)}
           disabled={readOnly}
           onChange={(e) => setNum('zoomMax', e.target.value)}
         />
@@ -513,7 +526,7 @@ function ProjectTab(props: {
           type="number"
           step="0.01"
           aria-label={PROJECT_FIELD_STRINGS.areaLabelOccupancyThreshold}
-          value={d.areaLabelOccupancyThreshold}
+          value={inputValue(d.areaLabelOccupancyThreshold)}
           disabled={readOnly}
           onChange={(e) => setNum('areaLabelOccupancyThreshold', e.target.value)}
         />
@@ -638,8 +651,8 @@ function AppTab(props: {
         <input
           type="number"
           aria-label={APP_FIELD_STRINGS.snapDistancePx}
-          value={d.snapDistancePx}
-          onChange={(e) => set('snapDistancePx', Number(e.target.value))}
+          value={inputValue(d.snapDistancePx)}
+          onChange={(e) => set('snapDistancePx', numberFromInput(e.target.value))}
         />
       </label>
 
@@ -650,8 +663,8 @@ function AppTab(props: {
           min={1}
           max={60}
           aria-label={APP_FIELD_STRINGS.renderFps}
-          value={d.renderFps}
-          onChange={(e) => set('renderFps', Number(e.target.value))}
+          value={inputValue(d.renderFps)}
+          onChange={(e) => set('renderFps', numberFromInput(e.target.value))}
         />
       </label>
 
@@ -661,8 +674,8 @@ function AppTab(props: {
           type="number"
           min={0}
           aria-label={APP_FIELD_STRINGS.vertexMarkerCap}
-          value={d.vertexMarkerCap}
-          onChange={(e) => set('vertexMarkerCap', Number(e.target.value))}
+          value={inputValue(d.vertexMarkerCap)}
+          onChange={(e) => set('vertexMarkerCap', numberFromInput(e.target.value))}
         />
       </label>
 
@@ -673,8 +686,8 @@ function AppTab(props: {
           min={1}
           step={1}
           aria-label={APP_FIELD_STRINGS.undoStackSize}
-          value={d.undoStackSize}
-          onChange={(e) => set('undoStackSize', Number(e.target.value))}
+          value={inputValue(d.undoStackSize)}
+          onChange={(e) => set('undoStackSize', numberFromInput(e.target.value))}
         />
       </label>
 

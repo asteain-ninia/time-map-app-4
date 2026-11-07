@@ -28,7 +28,7 @@ import {
   validateBackupDraft,
 } from './useBackupSettings';
 import { APP_STRINGS } from '../shell/strings';
-import { BACKUP_SETTINGS_STRINGS, PROJECT_FIELD_STRINGS } from './strings';
+import { APP_FIELD_STRINGS, BACKUP_SETTINGS_STRINGS, PROJECT_FIELD_STRINGS } from './strings';
 import { type SettingsStorePort, useSettingsDialog, CONFIRM_STATUS } from './useSettingsDialog';
 import { REJECTION } from './validation';
 
@@ -179,7 +179,9 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
   // persisted ONLY inside the project file (uiSettings; no separate app-settings
   // store), and the unsaved guard reads projectDirty as its single basis. An app
   // edit MUST dirty-mark the project so the change is not silently lost on quit.
-  it('app edit dirty-marks the project (so the unsaved guard fires)', () => {
+  // 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の設定ファイル）ので、
+  // 変えてもプロジェクトは未保存にならない。
+  it('app edit does NOT dirty-mark the project (1-3)', () => {
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
 
@@ -189,7 +191,7 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
 
     const s = store.getState();
     expect(s.appSettings.snapDistancePx).toBe(80);
-    expect(s.projectDirty).toBe(true); // app setting is persisted in the project ⇒ dirty.
+    expect(s.projectDirty).toBe(false); // アプリ側の設定ファイルへ書く（プロジェクトは未保存にしない）。
     expect(s.lastSettingsChange?.scope).toBe('app');
   });
 });
@@ -312,6 +314,64 @@ describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準
   });
 });
 
+// バグ狩り 2026-11-08-3 の 1-12: 欄を空にして［保存］すると、黙って前の値に戻る欄と、関係のない
+// 理由で断られる欄が混ざっていた。どの数の欄も、空なら閉じずに「その欄が空です」と言う。
+describe('空の欄の［保存］（1-12）', () => {
+  it('タイムライン最小年を空にすると、閉じずに空だと言う（黙って 0 のままにしない）', () => {
+    const store = makeStore();
+    const onClose = vi.fn();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
+    const input = screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMinYear);
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue(null);
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('settings-errors')).toHaveTextContent(REJECTION.empty('timelineMinYear'));
+  });
+
+  it('タイムライン最大年を空にすると、最小と最大の順の話ではなく空だと言う', () => {
+    const store = makeStore();
+    const onClose = vi.fn();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(onClose).not.toHaveBeenCalled();
+    const errors = screen.getByTestId('settings-errors');
+    expect(errors).toHaveTextContent(REJECTION.empty('timelineMaxYear'));
+    expect(errors).not.toHaveTextContent(REJECTION.timelineOrder);
+  });
+
+  it('赤道長・最大ズーム倍率・扁平率を空にすると、それぞれ空だと言う', () => {
+    const store = makeStore();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.zoomMax), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.flattening), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    const errors = screen.getByTestId('settings-errors');
+    expect(errors).toHaveTextContent(REJECTION.empty('equatorLengthKm'));
+    expect(errors).toHaveTextContent(REJECTION.empty('zoomMax'));
+    expect(errors).toHaveTextContent(REJECTION.empty('flattening'));
+    expect(errors).not.toHaveTextContent(REJECTION.equatorNonPositive);
+  });
+
+  it('アプリ全体設定の欄も、空なら閉じずに空だと言う', () => {
+    const store = makeStore();
+    const onClose = vi.fn();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
+    fireEvent.click(screen.getByTestId('settings-tab-app'));
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.renderFps), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(onClose).not.toHaveBeenCalled();
+    const errors = screen.getByTestId('settings-errors');
+    expect(errors).toHaveTextContent(REJECTION.empty('renderFps'));
+    expect(errors).toHaveTextContent(REJECTION.empty('snapDistancePx'));
+    expect(errors).not.toHaveTextContent(REJECTION.fpsRange);
+    expect(store.getState().appSettings.snapDistancePx).toBe(50);
+  });
+});
+
 describe('draft discard + no-op guard (教訓 5.2 / 5.24, 受け入れ基準 6)', () => {
   it('cancel discards the draft: re-opening shows the committed value', () => {
     const store = makeStore();
@@ -364,78 +424,74 @@ describe('custom palette management (FR-109 / FR-102)', () => {
   });
 });
 
-// FR-109 follow-up (ユーザー裁定): the palette pair is routed to the UNDOABLE
-// commitPaletteChange command, NOT the per-key updateProjectSetting store write — because
-// the palette feeds the recolor engine's root.uiSettings source. A non-palette key in the
-// SAME confirm still takes the ordinary store path (両方反映).
-describe('palette confirm routes to the undoable command seam (FR-109 follow-up)', () => {
-  /** A port whose per-key write is spied and whose palette seam is a stub. */
+// バグ狩り 2026-11-08-3 の 1-4（FR-73）: プロジェクト設定の［保存］1 回は、取り消しの 1 手になる命令
+// （commitProjectSettingsChange）を 1 回だけ通る。パレット（所有者の裁定で以前から 1 手で戻せた）も、
+// プロジェクト名・時間軸の範囲などのほかの鍵も同じ 1 手に入る。店への鍵ごとの書き込みは使わない
+// （使うと取り消しの履歴に載らず、直後の Ctrl+Z がその前の別の編集を黙って戻した）。
+describe('project settings confirm routes to ONE undoable command (1-4)', () => {
+  /** A port whose per-key writes are spied and whose undoable seam is a stub. */
   function spyPort(store: StoreApi<SessionStore<TestDomain>>): {
     port: SettingsStorePort;
     updateProjectSetting: ReturnType<typeof vi.fn>;
-    commitPaletteChange: ReturnType<typeof vi.fn>;
+    setProjectTimelineRangeYears: ReturnType<typeof vi.fn>;
+    commitProjectSettingsChange: ReturnType<typeof vi.fn>;
   } {
     const s = store.getState();
     const updateProjectSetting = vi.fn(s.updateProjectSetting);
-    const commitPaletteChange = vi.fn();
+    const setProjectTimelineRangeYears = vi.fn(s.setProjectTimelineRangeYears);
+    const commitProjectSettingsChange = vi.fn();
     return {
       port: {
         projectSettings: s.projectSettings,
         appSettings: s.appSettings,
         updateProjectSetting: updateProjectSetting as SettingsStorePort['updateProjectSetting'],
-        setProjectTimelineRangeYears: s.setProjectTimelineRangeYears,
+        setProjectTimelineRangeYears,
         updateAppSetting: s.updateAppSetting,
-        commitPaletteChange,
+        commitProjectSettingsChange,
       },
       updateProjectSetting,
-      commitPaletteChange,
+      setProjectTimelineRangeYears,
+      commitProjectSettingsChange,
     };
   }
 
-  it('a palette-only change fires commitPaletteChange ONCE and no palette updateProjectSetting', () => {
+  it('name + timeline + palette in one save → ONE command with the whole validated settings, no per-key write', () => {
     const store = makeStore();
-    const { port, updateProjectSetting, commitPaletteChange } = spyPort(store);
+    const { port, updateProjectSetting, setProjectTimelineRangeYears, commitProjectSettingsChange } =
+      spyPort(store);
     render(<SettingsDialog store={port} canEdit onClose={() => {}} />);
 
-    fireEvent.click(screen.getByTestId('settings-palette-add')); // customPalette draft → ['#000000']
-    fireEvent.click(screen.getByTestId('settings-save'));
-
-    expect(commitPaletteChange).toHaveBeenCalledTimes(1);
-    expect(commitPaletteChange).toHaveBeenCalledWith({
-      defaultPaletteTheme: DEFAULT_PROJECT_SETTINGS.defaultPaletteTheme,
-      customPalette: ['#000000'],
-    });
-    // The palette must NOT also flow through the non-undoable per-key store write.
-    const paletteKeyWrites = updateProjectSetting.mock.calls.filter(
-      ([key]) => key === 'customPalette' || key === 'defaultPaletteTheme',
-    );
-    expect(paletteKeyWrites).toHaveLength(0);
-  });
-
-  it('palette + a non-palette key: palette→command, the other→updateProjectSetting (両方反映)', () => {
-    const store = makeStore();
-    const { port, updateProjectSetting, commitPaletteChange } = spyPort(store);
-    render(<SettingsDialog store={port} canEdit onClose={() => {}} />);
-
-    fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '12345' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.projectName), { target: { value: '三回目の名前' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMinYear), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear), { target: { value: '5000' } });
     fireEvent.click(screen.getByTestId('settings-palette-add'));
     fireEvent.click(screen.getByTestId('settings-save'));
 
-    // Palette → undoable command.
-    expect(commitPaletteChange).toHaveBeenCalledTimes(1);
-    // The non-palette key → ordinary store path, and it actually reflected.
-    expect(updateProjectSetting).toHaveBeenCalledWith('equatorLengthKm', 12345);
-    expect(store.getState().projectSettings.equatorLengthKm).toBe(12345);
-    // …and no palette key leaked into the per-key path.
-    expect(
-      updateProjectSetting.mock.calls.some(
-        ([key]) => key === 'customPalette' || key === 'defaultPaletteTheme',
-      ),
-    ).toBe(false);
+    expect(commitProjectSettingsChange).toHaveBeenCalledTimes(1);
+    expect(commitProjectSettingsChange).toHaveBeenCalledWith({
+      ...DEFAULT_PROJECT_SETTINGS,
+      projectName: '三回目の名前',
+      timelineMinYear: 1000,
+      timelineMaxYear: 5000,
+      customPalette: ['#000000'],
+    });
+    expect(updateProjectSetting).not.toHaveBeenCalled();
+    expect(setProjectTimelineRangeYears).not.toHaveBeenCalled();
+  });
+
+  it('an app-only change does not fire the project command', () => {
+    const store = makeStore();
+    const { port, commitProjectSettingsChange } = spyPort(store);
+    render(<SettingsDialog store={port} canEdit onClose={() => {}} />);
+    fireEvent.click(screen.getByTestId('settings-tab-app'));
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx), { target: { value: '12' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(commitProjectSettingsChange).not.toHaveBeenCalled();
+    expect(store.getState().appSettings.snapDistancePx).toBe(12);
   });
 
   it('falls back to updateProjectSetting for the palette when the seam is absent', () => {
-    // The default portFrom carries NO commitPaletteChange: the palette persists via the
+    // The default portFrom carries NO commitProjectSettingsChange: the palette persists via the
     // ordinary (non-undoable) per-key path, preserving the pre-existing behaviour.
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);

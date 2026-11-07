@@ -43,7 +43,6 @@ import type {
 import type { ZoomRange } from '../../render/camera';
 
 import type { SessionStore } from '../state/store';
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { fileNameOf } from '../shell/status-format';
 import type { StatusMessageStore } from '../shell/status-message';
@@ -53,6 +52,7 @@ import { fromSavedBundle, toSavedBundle } from '../discovery/bundle';
 import { buildFileCommandPorts, cameraZoomRange, type FileOpsHost } from './bridge';
 import {
   fromPersistedUiSettings,
+  projectSettingsOfRoot,
   toPersistedUiSettings,
 } from './ui-settings-bridge';
 import {
@@ -305,14 +305,14 @@ function liveApi(injected?: TimeMapApi): TimeMapApi | null {
 }
 
 /**
- * 保存が書く中身の入力（ドメイン・2 つの設定・作業のまとまり・背景地図のバイト）。保存の直前に
+ * 保存が書く中身の入力（ドメイン・プロジェクト設定・作業のまとまり・背景地図のバイト。アプリ全体設定は
+ * ファイルに入らない＝1-3）。保存の直前に
  * `buildSaveRequest` がこれから manifest と資産を作る。どれも変わるたびに丸ごと差し替わるので、
  * 参照が全部同じなら書く中身も同じ。
  */
 interface WrittenSnapshot {
   readonly domain: DomainProject;
   readonly projectSettings: SessionStore<DomainProject>['projectSettings'];
-  readonly appSettings: SessionStore<DomainProject>['appSettings'];
   readonly bundle: SessionStore<DomainProject>['ledger']['bundle'];
   readonly baseMapImage: Uint8Array;
 }
@@ -330,7 +330,6 @@ function currentSnapshot(
   return {
     domain: state.domain,
     projectSettings: state.projectSettings,
-    appSettings: state.appSettings,
     bundle: state.ledger.bundle,
     baseMapImage: assets.baseMapImage,
   };
@@ -340,7 +339,6 @@ function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
   return (
     a.domain === b.domain &&
     a.projectSettings === b.projectSettings &&
-    a.appSettings === b.appSettings &&
     a.bundle === b.bundle &&
     a.baseMapImage === b.baseMapImage
   );
@@ -568,8 +566,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // and the flag must stay set (教訓 5.36 単一基準: 保存済み扱いはディスク内容と一致する時だけ).
   //
   // CRITICAL (the settings half of the lost-edit guard): the save request folds the
-  // store's projectSettings + appSettings into the manifest's uiSettings, so a save
-  // persists ALL THREE references (domain + the two settings slices). Comparing the
+  // store's projectSettings into the manifest's uiSettings, so a save persists BOTH
+  // references (domain + the project settings slice。アプリ全体設定はファイルに入らない＝
+  // バグ狩り 2026-11-08-3 の 1-3). Comparing the
   // domain reference ALONE would clear dirty even when a mid-write setting change
   // (e.g. zoomMax via updateProjectSetting) re-armed projectDirty without touching
   // the domain — silently losing that setting (the very state this snapshot guards).
@@ -588,7 +587,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const saveStartContextRef = useRef<SaveContext | null>(null);
 
   // Clear the single dirty source ONLY if NO change landed during the save's async
-  // write to ANY slice the save persisted (domain + projectSettings + appSettings).
+  // write to ANY slice the save persisted (domain + projectSettings).
   // The save path records the serialized snapshot in savedSnapshotRef; here we
   // compare each slice by reference identity (the store swaps each whole slice on any
   // change). If any differs, the on-disk content no longer matches the live state, so
@@ -739,7 +738,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     };
     const buildSaveRequest = (): SaveRequest => {
       // Capture the EXACT snapshot the lost-edit guard compares against: the LIVE
-      // store domain AND the two settings slices this save persists. onSaved can then
+      // store domain AND the project settings slice this save persists. onSaved can then
       // tell whether ANY persisted slice changed during the async write by reference
       // identity. We do NOT mutate any of them.
       const state = store.getState();
@@ -760,10 +759,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       const bundle = state.ledger.bundle;
       const domainToSave: DomainProject = {
         ...domain,
-        uiSettings: toPersistedUiSettings({
-          projectSettings: state.projectSettings,
-          appSettings: state.appSettings,
-        }),
+        uiSettings: toPersistedUiSettings(state.projectSettings),
         ...(bundle === null ? {} : { bundles: [toSavedBundle(bundle)] }),
       };
       // BUG #6 fix: ship the RETAINED asset bytes (the base-map image captured on
@@ -935,12 +931,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // clean にすると、閉じたときに何も聞かれずに修復が失われるので、未保存で始める。
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
         store.getState().reflectLoadedProject(project, {
-          ...(project.uiSettings === undefined
-            ? {
-                projectSettings: DEFAULT_PROJECT_SETTINGS,
-                appSettings: DEFAULT_APP_SETTINGS,
-              }
-            : fromPersistedUiSettings(project.uiSettings)),
+          // アプリ全体設定は渡さない（読み込みで変えない。1-3）。
+          projectSettings: projectSettingsOfRoot(project),
           ledgerBundle,
           ...(notOnDisk ? { notOnDisk: true } : {}),
         });
@@ -1241,7 +1233,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       store.getState().reflectLoadedProject(
         empty,
         empty.uiSettings !== undefined
-          ? fromPersistedUiSettings(empty.uiSettings)
+          ? { projectSettings: fromPersistedUiSettings(empty.uiSettings) }
           : {},
       );
       savedAtMsRef.current = null;

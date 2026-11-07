@@ -34,12 +34,8 @@ import {
   isValidEquatorKm,
   isValidFlattening,
   isValidGridSpacing,
-  isValidRenderFps,
-  isValidSnapDistancePx,
   isValidTimelineOrder,
-  isValidUndoStackSize,
   isValidUnitFraction,
-  isValidVertexMarkerCap,
   isValidZoomOrder,
   isWithinZoomBoundary,
 } from './settings-constraints';
@@ -621,56 +617,22 @@ export const uiProjectSettingsSchema = z
     }
   });
 
-export const uiAppSettingsSchema = z
-  .object({
-    snapDistancePx: finiteNumber,
-    renderFps: finiteNumber,
-    vertexMarkerCap: finiteNumber,
-    showConflictGuide: z.boolean(),
-    // 増分 6 で足した。**任意** にしてあるのは、この鍵を持たない既存の `.gimoza` を
-    // そのまま読めるようにするため（`gridVisible` と同じ後方互換の作法）。既定の
-    // 補完は読み込み側の 1 か所（`fromPersistedUiSettings`）で行う。
-    showFirstRunGuide: z.boolean().optional(),
-    undoStackSize: finiteNumber,
-  })
-  .strict()
-  .superRefine((s, ctx) => {
-    if (!isValidSnapDistancePx(s.snapDistancePx)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['snapDistancePx'],
-        message: 'snap distance must be a finite value >= 0',
-      });
-    }
-    if (!isValidRenderFps(s.renderFps)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['renderFps'],
-        message: 'render FPS must be in [1, 60]',
-      });
-    }
-    if (!isValidVertexMarkerCap(s.vertexMarkerCap)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['vertexMarkerCap'],
-        message: 'vertex marker cap must be a non-negative integer',
-      });
-    }
-    if (!isValidUndoStackSize(s.undoStackSize)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['undoStackSize'],
-        message: 'undo stack size must be a positive integer',
-      });
-    }
-  });
-
+// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（吸着の距離・描画の頻度・頂点の印の上限・取り消しの
+// 上限・使い方の表示）は **プロジェクトのファイルに入れない**。以前は `ui.app` に入っていたので、
+// 新規・別のファイル・起動し直しで黙って変わり、変えただけでプロジェクトに未保存の印が付いた。
+// 置き場はアプリ側の設定ファイル（`shell/io/app-prefs.ts`、userData の `app-prefs.json`）。
+//
+// 書き出しは `project` だけ。**読むときに `app` があっても読み捨てる**（中身は見ない）。保存形式の
+// 後方互換は考えない決まりだが、所有者の実データを作る生成器（`derle-map-visualizer/gimoza.js`）が
+// まだ `ui.app` を書いているので、断ると実データが開けなくなる。生成器が書かなくなったら、
+// `app` の行を消して `.strict()` で断る形にしてよい（現状.md の B167）。
 export const uiSettingsSchema = z
   .object({
     project: uiProjectSettingsSchema,
-    app: uiAppSettingsSchema,
+    app: z.unknown().optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ project }) => ({ project }));
 
 // --- base-map reference (FR-103 / FR-104: ベースマップ参照 + メタ) -----------
 //
@@ -788,7 +750,6 @@ export type PersistedProjectSettings = z.infer<typeof projectSettingsSchema>;
 export type PersistedAppSettings = z.infer<typeof appSettingsSchema>;
 export type PersistedSettings = z.infer<typeof settingsSchema>;
 export type PersistedUiProjectSettings = z.infer<typeof uiProjectSettingsSchema>;
-export type PersistedUiAppSettings = z.infer<typeof uiAppSettingsSchema>;
 export type PersistedUiSettings = z.infer<typeof uiSettingsSchema>;
 export type PersistedEquirectangularMeta = z.infer<typeof equirectangularMetaSchema>;
 export type PersistedBaseMapReference = z.infer<typeof baseMapReferenceSchema>;

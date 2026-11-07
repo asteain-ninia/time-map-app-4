@@ -16,6 +16,13 @@ import { randomUUID } from 'node:crypto';
 import { mkdir as fsMkdir, readFile as fsReadFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import {
+  isValidRenderFps,
+  isValidSnapDistancePx,
+  isValidUndoStackSize,
+  isValidVertexMarkerCap,
+} from '../../domain/persistence/settings-constraints';
+
 import { atomicWrite, nodeFsOps, type FsOps } from './atomic';
 import { SHELL_IO_STRINGS } from './strings';
 
@@ -84,10 +91,8 @@ export function parseAppPrefs(text: string): AppPrefs {
     return DEFAULT_APP_PREFS;
   }
   const record = value as Record<string, unknown>;
-  const raw = record['showFirstRunGuide'];
   return {
-    showFirstRunGuide:
-      typeof raw === 'boolean' ? raw : DEFAULT_APP_PREFS.showFirstRunGuide,
+    showFirstRunGuide: booleanOr(record['showFirstRunGuide'], DEFAULT_APP_PREFS.showFirstRunGuide),
     autoSaveIntervalMinutes: integerInRange(
       record['autoSaveIntervalMinutes'],
       AUTO_SAVE_INTERVAL_MINUTES_RANGE,
@@ -98,6 +103,38 @@ export function parseAppPrefs(text: string): AppPrefs {
       BACKUP_GENERATIONS_RANGE,
       DEFAULT_APP_PREFS.backupGenerations,
     ),
+    ...appSettingsOf(record, DEFAULT_APP_PREFS),
+  };
+}
+
+/** 真偽ならその値、そうでなければ既定。 */
+function booleanOr(raw: unknown, fallback: boolean): boolean {
+  return typeof raw === 'boolean' ? raw : fallback;
+}
+
+/** 数で、`valid` を満たせばその値、そうでなければ既定。 */
+function numberOr(raw: unknown, valid: (n: number) => boolean, fallback: number): number {
+  return typeof raw === 'number' && valid(raw) ? raw : fallback;
+}
+
+/** 設定の「アプリ全体設定」のタブの 5 項目（1-3）。 */
+type AppSettingsPrefs = Pick<
+  AppPrefs,
+  'snapDistancePx' | 'renderFps' | 'vertexMarkerCap' | 'undoStackSize' | 'showConflictGuide'
+>;
+
+/**
+ * 「アプリ全体設定」の 5 項目を、読んだ値（または部分更新）から取る。不正な値は `base` の値
+ * （読むときは既定、併合では今の値）。範囲の規則は保存ファイルの読み込みと同じ
+ * `settings-constraints` を引く（設定の板・保存ファイル・この 1 枚で食い違わない）。
+ */
+function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSettingsPrefs): AppSettingsPrefs {
+  return {
+    snapDistancePx: numberOr(record['snapDistancePx'], isValidSnapDistancePx, base.snapDistancePx),
+    renderFps: numberOr(record['renderFps'], isValidRenderFps, base.renderFps),
+    vertexMarkerCap: numberOr(record['vertexMarkerCap'], isValidVertexMarkerCap, base.vertexMarkerCap),
+    undoStackSize: numberOr(record['undoStackSize'], isValidUndoStackSize, base.undoStackSize),
+    showConflictGuide: booleanOr(record['showConflictGuide'], base.showConflictGuide),
   };
 }
 
@@ -149,6 +186,7 @@ export function mergeAppPrefs(current: AppPrefs, patch: Partial<AppPrefs>): AppP
       BACKUP_GENERATIONS_RANGE,
       current.backupGenerations,
     ),
+    ...appSettingsOf(patch as Readonly<Record<string, unknown>>, current),
   };
 }
 
@@ -194,6 +232,23 @@ export async function writeAppPrefs(
     };
   }
   return { ok: true, prefs: next };
+}
+
+/**
+ * 書き込みを 1 本ずつ順に通す口（1-3）。`writeAppPrefs` は「読む → 併合 → 書く」なので、2 つを
+ * 同時に走らせると、後から書いたほうが先の分を知らずに上書きして消す。設定の板の［保存］は
+ * アプリ全体設定と「保存とバックアップ」を続けて書き、初回のガイドも別に書くので、主プロセスの
+ * 入口でこの口を通して順に並べる。前の書き込みが失敗しても次は書く。
+ */
+export function serialAppPrefsWriter(
+  env: AppPrefsEnv,
+): (patch: Partial<AppPrefs>) => Promise<AppPrefsWriteResult> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (patch) => {
+    const run = tail.then(() => writeAppPrefs(env, patch));
+    tail = run.catch(() => undefined);
+    return run;
+  };
 }
 
 /** 設定を書けなかったときの理由（画面に出す）。 */
