@@ -63,7 +63,8 @@ function project(): DomainProject {
       },
     },
   ];
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP } as DomainProject;
+  const root: DomainProject = { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return root;
 }
 
 describe('useAnchorLane — 選んだまま年を動かしたときの年表', () => {
