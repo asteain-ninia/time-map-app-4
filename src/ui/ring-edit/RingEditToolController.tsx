@@ -339,8 +339,11 @@ export function RingEditToolController<S>(
     drawSink.drawRingEdit(buildRingEditPrimitives(ring.draft, style));
   }, [ring.draft, drawSink, style]);
 
-  // B64: 打った頂点があるあいだだけ、Ctrl+Z の相手を道具が持っている。
-  const ringHasUndoPoint = ring.draft !== null && ring.draft.vertices.length > 0;
+  // B64: Ctrl+Z の相手を道具が持っているか。**面を掴んでいるあいだはいつも持っている**
+  // （2026-11-03 の所有者の裁定）: 頂点があれば 1 つ戻し、無ければ掴んだ面を離して選び直しへ
+  // 戻る。だから大域の取り消しへは通さない。穴を消す側で面を掴んでいるとき（下書きが無い）は
+  // 道具が受けないので、大域へ通す。
+  const ringHasUndoPoint = ring.draft !== null;
   const onUndoPointChange = props.onUndoPointChange;
   useEffect(() => {
     if (onUndoPointChange === undefined) return;
@@ -408,15 +411,22 @@ export function RingEditToolController<S>(
         }
         return;
       }
-      // 点が無いときは受けない（B64）。旧版はここで面を黙って離していた。点が無ければ打鍵は
-      // 大域の取り消しへ届く（分ける・穴あけと同じ形）。
+      // **頂点が無いときの Ctrl+Z は、掴んだ面を離して面の選び直しへ戻る**（2026-11-03 の
+      // 所有者の裁定。2026-11-01 の B64 の取り込みで「受けずに大域の取り消しへ通す」に変えた
+      // のを戻した）。離し方は上の Escape の 2 段目と同じで、道具は持ったまま、道具が昇格させた
+      // 選択だけを元へ戻す。分ける・穴あけは今も、点が無ければ大域へ通す（裁定は輪郭だけ）。
       if (
         ringHasUndoPoint &&
         (e.ctrlKey || e.metaKey) &&
         (e.key === 'z' || e.key === 'Z')
       ) {
         e.preventDefault();
-        ring.undoLastVertex();
+        if (ring.draft !== null && ring.draft.vertices.length > 0) {
+          ring.undoLastVertex();
+          return;
+        }
+        ring.releaseTarget();
+        unpromoteOwnTarget();
       }
     };
     window.addEventListener('keydown', onKey);

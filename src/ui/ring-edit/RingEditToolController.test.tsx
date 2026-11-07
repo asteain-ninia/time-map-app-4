@@ -682,16 +682,27 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
     h.unmount();
   });
 
-  it('B64: 頂点が無いときの Ctrl+Z は道具が受けない（面を離さず、打鍵を奪わない）', () => {
+  it('頂点が無いときの Ctrl+Z は掴んだ面を離して面の選び直しへ戻る（2026-11-03 の所有者の裁定）', () => {
+    // B64 の取り込み（2026-11-01）で「道具は受けず大域の取り消しへ通す」に変えたのを戻した。
+    // 離し方は Escape の 2 段目と同じ（道具は持ったまま、道具が昇格させた選択だけを戻す）。
     const h = mountRing();
     activateRing(h.store);
     selectTargetFace();
+    expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe(flowAfterTarget());
+    expect(h.store.getState().activeFeature).not.toBeNull();
     const button = document.createElement('button');
     document.body.appendChild(button);
     button.focus();
-    const notPrevented = fireEvent.keyDown(button, { key: 'z', ctrlKey: true });
-    expect(notPrevented).toBe(true);
-    expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe(flowAfterTarget());
+    let notPrevented = true;
+    act(() => {
+      notPrevented = fireEvent.keyDown(button, { key: 'z', ctrlKey: true });
+    });
+    // 道具が受けた（大域の取り消しへは届かない）。
+    expect(notPrevented).toBe(false);
+    expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe('selecting-target');
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditRing);
+    // 道具を構える前は何も選んでいなかったので、選択も外れる。
+    expect(h.store.getState().activeFeature).toBeNull();
     button.remove();
     h.unmount();
   });
