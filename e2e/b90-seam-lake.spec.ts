@@ -1,8 +1,9 @@
 // B90 — 経度 180 度に接する面の中に子を描いても、分け残しの湖（穴）が陸に変わらない。
 //
 // 実データのコピーの「？？？大湾の島01」（`area-544`、経度 123.98〜180、穴 3 つ）で、実アプリの
-// 描く → 保存 → 開き直す → 修復（直轄領を生成）の経路を通す。直す前は、分け残しの輪が全部
-// 領土になり、修復の面積の検算で止まって板が閉じなかった。
+// 描く → 保存 → 開き直すの経路を通す（2026-11-08 の B39 の直しから、分け残しは描いた確定で作られる。
+// それまでは開き直しの修復で作っていた）。直す前は、分け残しの輪が全部領土になり、修復の面積の検算で
+// 止まって板が閉じなかった。
 //
 // 輪の階層と面積の細かい形は単体（`src/domain/promotion/direct-domain.seam.test.ts`）が見る。
 
@@ -24,7 +25,6 @@ import {
   loadProject,
   placeVertices,
   worldToClient,
-  type LoadProjectOutcome,
 } from './helpers';
 
 const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
@@ -93,7 +93,7 @@ async function saveOverCopy(page: Page): Promise<void> {
 test.describe('B90 — 実データのコピーで', () => {
   test.skip(!existsSync(canonicalPath), `実データ ${REAL_DATA_FILE} が無い`);
 
-  test('経度 180 度に接する島の中に子を描く → 保存 → 開き直して修復 → 穴 3 つは湖のまま', async () => {
+  test('経度 180 度に接する島の中に子を描く → 保存 → 開き直す → 穴 3 つは湖のまま', async () => {
     test.setTimeout(240_000);
     const dir = mkdtempSync(join(tmpdir(), 'gimoza-b90-'));
     const copy = join(dir, REAL_DATA_FILE);
@@ -150,19 +150,11 @@ test.describe('B90 — 実データのコピーで', () => {
 
       await saveOverCopy(page);
 
-      // 開き直すと修復の板が出る。「直轄領を生成」を選ぶ。
-      const loading: Promise<LoadProjectOutcome> = loadProject(page, copy);
-      // 板で止まって落ちるとき、窓を閉じた読み込みの失敗で本当の理由が隠れないようにする。
-      loading.catch(() => undefined);
+      // 面の中に描いた確定で、島は集約地物 ＋ 分け残しになっている（B39、2026-11-08）。開き直しても修復の
+      // 板は出ない（以前はここで板が出て「直轄領を生成」を選んでいた。分け残しの作り方は同じ 1 本）。
       const board = page.getByTestId('repair-dialog');
-      await board.waitFor({ state: 'visible', timeout: 30_000 });
-      const materialize = board.locator('[data-testid$="-materialize-direct-domain"]');
-      await expect(materialize).toHaveCount(1);
-      await materialize.check();
-      await page.getByTestId('repair-apply').click();
-      // 1 回で解ける（直す前は面積の検算で止まり、板が閉じなかった）。
+      expect(await loadProject(page, copy)).toBe('loaded');
       await expect(board).toHaveCount(0);
-      expect(await loading).toBe('loaded');
 
       await jumpToYear(page, YEAR);
       const directDomainName = `${ISLAND_NAME} 直轄領`;
@@ -185,7 +177,7 @@ test.describe('B90 — 実データのコピーで', () => {
       // 湖は分け残しの上ではなく、陸は分け残しの上。
       expect(after.probeOwners).toEqual([null, null, null, domain.id]);
 
-      // 保存し直したファイルの輪の階層も同じで、次に開くときは板が出ない。
+      // 保存し直したファイルの輪の階層も同じで、次に開くときも板が出ない。
       await saveOverCopy(page);
       const kinds = savedDirectDomainRingKinds(copy);
       expect(kinds.filter((k) => k === 'hole')).toHaveLength(4);
