@@ -20,12 +20,11 @@
 // module-private (we share the *idea*, not a leaked private function).
 
 import {
-  quantizeCoordinate,
   ringStrictlyContains,
   type GeoMultiPolygon,
   type GeoRing,
 } from '../geometry/index';
-import { rewrapRing } from '../geo/index';
+import { rewrapRing, storedCoordinate } from '../geo/index';
 import type { RingId, VertexId } from '../ids';
 import {
   createHoleRing,
@@ -221,7 +220,8 @@ export function buildDirectDomainShape(
           vertices.push(reuse);
         } else {
           vid = ids.nextVertexId();
-          vertices.push(createVertex(vid, quantizeCoordinate(c)));
+          // 畳んで目盛りに揃える 1 本（`storedCoordinate`。B148 で写しを寄せた。量子化だけでは 180 に丸まり上がる）。
+          vertices.push(createVertex(vid, storedCoordinate(c)));
         }
         byCoord.set(key, vid);
       }
