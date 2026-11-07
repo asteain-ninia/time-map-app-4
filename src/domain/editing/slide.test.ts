@@ -699,6 +699,11 @@ describe('constrainSlide — 始点が候補の境界のほんの内側のとき
     }
   });
 
+  it('出発した側の辺の上の目的地は通す（隣から離れる側の境界に沿って動く）', () => {
+    const r = constrainSlide({ start: JUST_INSIDE, target: coord(0, 3), edges: SQUARE_EDGES, candidates: [SQUARE_CAND] });
+    expect(r.position).toEqual({ lon: 0, lat: 3 });
+  });
+
   it('薄い隣（幅が丸めと同じ）では、反対側の辺を乗っている辺として外さない（GPT の審査 2）', () => {
     const THIN: GeoPolygon = [[coord(0, 0), coord(0.0000002, 0), coord(0.0000002, 4), coord(0, 4)]];
     const thinEdges: BoundaryEdge[] = [

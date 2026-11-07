@@ -493,7 +493,7 @@ function sameSegment(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate,
  * 始点が候補の中に読まれたのは、押した点が境界の上にあって量子化で丸められただけ、という形か。
  * そうなら、外へ離れる引きは止めない。次を**全部**満たすときだけ true（隣の中へ入れない守りを弱めない）:
  *   - 始点が候補の境界のちょうど 1 本の辺から丸めの幅以内にある（角・薄い面は 2 本以上で、対象外）。
- *   - 目的地がどの候補の外（境界の上も内側も不可）。
+ *   - 目的地がどの候補の内側でもない（境界の上は、出発した側の同じ 1 本の辺の上だけ可）。
  *   - 始点→目的地の線分が、その 1 本以外のどの候補の辺（輪の全部と渡された壁）ともまじわらない。
  */
 function leavesFromRoundedStart(
@@ -503,8 +503,11 @@ function leavesFromRoundedStart(
   candidates: readonly CandidateTerminal[],
   edges: readonly BoundaryEdge[],
 ): boolean {
+  const boundaryTargetOwners: CandidateTerminal[] = [];
   for (const c of candidates) {
-    if (pointInPolygon(target, c.polygon) !== POINT_LOCATION.Outside) return false;
+    const loc = pointInPolygon(target, c.polygon);
+    if (loc === POINT_LOCATION.Inside) return false;
+    if (loc === POINT_LOCATION.Boundary) boundaryTargetOwners.push(c);
   }
   const near: [WorldCoordinate, WorldCoordinate][] = [];
   for (const ring of owner.polygon) {
@@ -516,6 +519,13 @@ function leavesFromRoundedStart(
   }
   if (near.length !== 1) return false;
   const [na, nb] = near[0]!;
+  // 境界の上の目的地は、出発した側の同じ 1 本の辺の上だけ通す（反対側の辺や頂点の上は通さない）。
+  if (
+    boundaryTargetOwners.some((c) => c !== owner) ||
+    (boundaryTargetOwners.length > 0 && distanceToSegment(target, na, nb) > EPS)
+  ) {
+    return false;
+  }
   const crosses = (a: WorldCoordinate, b: WorldCoordinate): boolean =>
     !sameSegment(a, b, na, nb) && crossingParameter(start, target, a, b) !== undefined;
   for (const c of candidates) {
