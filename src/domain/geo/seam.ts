@@ -47,13 +47,25 @@ export function normalizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
 }
 
 /**
- * 保存する頂点の体の座標（B80・B113）。経度を [-180, 180) へ畳む。新しい頂点の体を作る経路は全部ここを通す。
+ * 保存する頂点の体の座標（B80・B113・B148）。経度を [-180, 180) へ畳み、量子化の目盛りに揃える。
+ * 新しい頂点の体を作る経路は全部ここを通す。
  *
- * 範囲の中の座標は畳む計算を通さず、そのまま返す。足して引くと小数の端数が変わり、吸着先の座標と
- * ビットで揃わなくなる。畳むのは保存する体だけで、幾何の判定には連続の座標を使う（教訓 5.107）。
+ * **畳んでから揃える**。畳む足し算と引き算は目盛りの上の値の末尾の桁をずらす（190.1234567 を畳むと
+ * -169.87654329999998）ので、揃えるのを後にする。範囲の中の座標は畳む計算を通さない（足して引くと
+ * 小数の端数が変わる）。揃えると 179.99999996 は 180 に丸まり上がるので、そのときだけ -180 に置き換える
+ * （算術を通さない）。目盛りの上にある範囲の中の座標は、同じ値をそのまま返す（吸着先の体とビットで揃う）。
+ *
+ * **揃える理由（B148）**: 目盛りの外の角と目盛りの上の点が 1 つの面に混ざると、目盛りのちょうど半分の点
+ * （辺の中点）が、重なりの検出で片ごとに別の向きへ丸まる（輪を連続の経度へ戻すときに前の頂点からの差を
+ * 足し直すので、末尾の桁が輪の中の並びで変わる）。隣り合う 2 片のあいだに幅 1 目盛りの重なりが出た。
+ *
+ * 畳んで揃えるのは保存する体だけで、幾何の判定には連続の座標を使う（教訓 5.107）。
  */
 export function storedCoordinate(coord: WorldCoordinate): WorldCoordinate {
-  return coord.lon >= -180 && coord.lon < 180 ? coord : normalizeCoordinate(coord);
+  const folded = coord.lon >= -180 && coord.lon < 180 ? coord : normalizeCoordinate(coord);
+  const snapped = quantizeCoordinate(folded);
+  if (snapped.lon === 180) return createCoordinate(-180, snapped.lat);
+  return snapped.lon === coord.lon && snapped.lat === coord.lat ? coord : snapped;
 }
 
 /** True iff every coordinate's longitude is already in [-180, +180). */

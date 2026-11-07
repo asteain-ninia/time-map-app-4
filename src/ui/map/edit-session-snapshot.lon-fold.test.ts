@@ -226,8 +226,9 @@ describe('B113: 頂点のドラッグと面の移動の経度も [-180, 180) で
 
   it('範囲の中は畳む計算を通さない（吸着先の座標がビットまで同じ。ちょうど -180° もそのまま）', () => {
     const root = project([170, 174, 174, 170]);
-    // 0.1 + 0.2 は足して引くと端数が変わる値。
-    const snapped = { lon: 0.1 + 0.2, lat: 0.7 + 0.1 };
+    // 12.3456789 は目盛りの上にあり、畳む計算（足して引く）を通すと 12.345678899999939 になる値。
+    // （目盛りの外の値は B148 から目盛りに揃える。吸着先の体は目盛りの上なので、揃えても変わらない。）
+    const snapped = { lon: 12.3456789, lat: -45.6789012 };
     const out = stored(root, vertexDrag('v1', { lon: 174, lat: 0 }, snapped));
     expect(out.get('v1')).toEqual([snapped.lon, snapped.lat]);
     const west = stored(root, vertexDrag('v1', { lon: 174, lat: 0 }, { lon: -180, lat: 1 }));

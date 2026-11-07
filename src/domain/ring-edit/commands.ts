@@ -403,7 +403,8 @@ export function moveRingVertex(
   to: WorldCoordinate,
   store: VertexStore,
 ): RingCommandResult {
-  const moved = moveVertexTo(vertexId, store, to);
+  // 保存の形に畳んで目盛りに揃える（B148。辺への追加・輪の追加と同じ 1 本）。
+  const moved = moveVertexTo(vertexId, store, storedCoordinate(to));
   if (moved === undefined) return reject(RING_REJECT.TargetNotFound);
   const nextStore = setVertex(store, moved);
   // The shape's ring structure is unchanged by a vertex move (only coordinates

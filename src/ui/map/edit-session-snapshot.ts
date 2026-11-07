@@ -45,22 +45,23 @@ import { featureByIdAt, verticesAt } from '../live-lookup';
 import { aggregateMoveAt } from './aggregate-move';
 
 /**
- * 保存する頂点の体の経度を [-180, 180) へ畳む（B80・B113）。頂点のドラッグ・面の移動・辺への追加は
- * 全部ここを通す。
+ * 保存する頂点の体の経度を [-180, 180) へ畳み、量子化の目盛りに揃える（B80・B113・B148）。頂点のドラッグ・
+ * 面の移動・辺への追加は全部ここを通す。辺の中点のクリックで足す頂点は目盛りのちょうど半分に来るので、
+ * ここで揃えないと、隣と分け合う辺の上で片ごとに別の向きへ丸まり、細い重なりが出る（B148）。
  *
  * ドラッグの座標は連続の経度で、継ぎ目を越えれば 181° や 184° になり、±360° の複製の上なら 538° にも
  * なる。**確定の関門は押した所の巻きで移動量を見る**ので、`session.preview` と `buildMovingRings` は
  * 畳まない（畳むと「半周以上」の誤判定が戻る）。畳むのは保存する体だけである。輪は隣り合う頂点を最短の
  * 向きでつなぐので、畳んでも形は変わらない。
  *
- * 畳み方は {@link storedCoordinate} の 1 本。
+ * 畳み方と揃え方は {@link storedCoordinate} の 1 本。
  */
 function storedBody(vertex: Vertex): Vertex {
   const stored = storedCoordinate(vertex.coordinate);
   return stored === vertex.coordinate ? vertex : withVertexCoordinate(vertex, stored);
 }
 
-/** 確定する提案の材料を組み立てる。頂点の体はここで保存の形に畳む（{@link storedBody}）。 */
+/** 確定する提案の材料を組み立てる。頂点の体はここで保存の形に畳んで揃える（{@link storedBody}）。 */
 function storedSnapshot(input: Parameters<typeof buildSnapshot>[0]): FeatureSnapshot {
   return buildSnapshot({ ...input, vertices: input.vertices.map(storedBody) });
 }

@@ -213,7 +213,11 @@ export interface DragUpdate {
 export function updateDrag(session: DragSession, update: DragUpdate): DragSession {
   return {
     ...session,
-    preview: update.preview,
+    // 下書きの位置は押した位置（{@link beginDrag}）と同じく量子化の目盛りに揃える（B148）。面の移動は
+    // 移動量が `preview - start` なので、両方が目盛りの上なら全部の頂点が同じ目盛りの数だけ動く（目盛りの
+    // 外の移動量だと頂点ごとに丸めの向きが変わり、形が崩れる）。確定の関門（長い辺・緯度）も記録と同じ
+    // 座標を見る。滑り（`slide.ts`）は揃えた位置を返すので変わらない。
+    preview: quantizeCoordinate(update.preview),
     slide: update.slide ?? session.slide,
     snap: update.snap === undefined ? session.snap : update.snap,
   };
