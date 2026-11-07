@@ -62,7 +62,8 @@ import { REPLACED_BASEMAP_SOURCE } from './basemap-replace';
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 import { buildEmptyProject } from './save-context';
 import { REPAIR_OUTCOME } from './repair-flow';
-import { REPAIR_STRINGS } from './strings';
+import { OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { StatusMessageStore } from '../shell/status-message';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 
 const CAL = getCalendar('gregorian');
@@ -126,13 +127,26 @@ afterEach(() => {
 });
 
 
+/** 設定を 1 つ切り替えて未保存の印を立てる（上書き保存が書く状態にする）。 */
+async function touch(store: StoreApi<SessionStore<DomainProject>>): Promise<void> {
+  await act(async () => {
+    store.getState().updateProjectSetting('gridVisible', !store.getState().projectSettings.gridVisible);
+  });
+}
+
 /**
  * 保存を実行する。**上書き確認**（設計書 §H.6 / 実装計画 増分 1 の中身 3）が出たら
  * 「上書き保存する」を押して先へ進める。保存先が未確定の新規では確認は出ない（名前を
  * 付けて保存へ落ち、main のネイティブダイアログが聞く）。同じセッションで 2 回目以降の
  * 同じ先への保存でも出ない（確認は初回だけ）。
  */
-async function dispatchSave(reg: CommandRegistry): Promise<void> {
+async function dispatchSave(
+  reg: CommandRegistry,
+  edited?: StoreApi<SessionStore<DomainProject>>,
+): Promise<void> {
+  // 変更の無い上書き保存は書かない（バグ狩り 2026-11-08-3 の 1-5）。保存の中身を見る検査では、
+  // 先に設定を 1 つ切り替えて未保存の印を立ててから押す。
+  if (edited !== undefined) await touch(edited);
   await act(async () => {
     reg.dispatch(COMMAND_ID.FileSave);
   });
@@ -337,16 +351,17 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
 
     // 2) 保存A: needsSaveAs=false at dispatch → plain save, held in-flight (deferred).
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
 
     // 3) 保存B: also needsSaveAs=false at dispatch → queued behind A (not started yet).
     await dispatchSave(registry);
     expect(save).toHaveBeenCalledTimes(1);
 
-    // 4) 新規プロジェクト: a破壊的 context swap — savePath becomes null, domain empties. (The
-    //    project is clean here, so the guard proceeds without a警告.)
+    // 4) 新規プロジェクト: a破壊的 context swap — savePath becomes null, domain empties. 保存A が
+    //    終わるまでは未保存の印が残っているので、未保存の確認に「保存せずに続行」で答える。
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+    await act(async () => { fireEvent.click(screen.getByTestId('unsaved-discard')); });
 
     // 5) 保存A completes → the chain advances and the QUEUED 保存B now actually runs.
     await act(async () => { saveResolvers[0]!({ ok: true, path: '/tmp/a.gimoza' }); });
@@ -949,6 +964,80 @@ describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — B
   });
 });
 
+describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-08-3 の 1-5）', () => {
+  // 何も変えていない Ctrl+S でも毎回ファイルを書き直し、世代の控えを 1 つ増やしていた（既定 10 個なので、
+  // 手癖で 10 回押すと前の作業の世代が全部押し出される）。未保存の印が無いときの上書き保存は書かず、
+  // 状態行で「変更はありません」と言う。名前を付けて保存は今までどおり書く。
+  async function renderLoaded(load: () => Promise<LoadResponse>, path = '/tmp/loaded.gimoza'): Promise<{
+    store: StoreApi<SessionStore<DomainProject>>;
+    registry: CommandRegistry;
+    api: TimeMapApi;
+    statusMessages: StatusMessageStore;
+  }> {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const statusMessages = new StatusMessageStore();
+    // 書いた先は開いた先と同じ（上書きの確認は初回だけ）。
+    const api = makeApi({
+      load: vi.fn(load),
+      save: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path })),
+    });
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL} statusMessages={statusMessages} />,
+    );
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
+    return { store, registry, api, statusMessages };
+  }
+
+  /** 保存の列（非同期）が進み切るまで待つ（「書かなかった」を確かめる前に）。 */
+  async function settle(): Promise<void> {
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  }
+
+  it('開いたまま何も変えずに保存: 上書きの確認も出さず、書かずに「変更はありません」と言う', async () => {
+    const { store, registry, api, statusMessages } = await renderLoaded(async () => okLoad());
+    expect(store.getState().projectDirty).toBe(false);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await settle();
+    expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
+    expect(api.save).not.toHaveBeenCalled();
+    expect(api.saveAs).not.toHaveBeenCalled();
+    expect(statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges);
+  });
+
+  it('一度保存したあと、何も変えずにもう一度保存しても書かない', async () => {
+    const { store, registry, api } = await renderLoaded(async () => okLoad());
+    await act(async () => { store.getState().updateProjectSetting('gridVisible', false); });
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await settle();
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('名前を付けて保存は、変更が無くても今までどおり書く', async () => {
+    const { registry, api } = await renderLoaded(async () => okLoad());
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+  });
+
+  it('修復して開いた直後は、印が無くても上書き保存で書く（直した中身はまだファイルに無い）', async () => {
+    const { registry, api } = await renderLoaded(async () => brokenLoad(), '/tmp/broken.gimoza');
+    await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
+    await act(async () => { fireEvent.click(screen.getByTestId('repair-apply')); });
+    await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument());
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    // 書いたあとは、もう一度押しても書かない。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await settle();
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('file-ops エントリは相互排他: ダイアログ表示中の並行コマンドを握り潰さない (5th bughunt #1/#2/#3)', () => {
   it('#1 [HIGH/data-loss]: 修復ダイアログ表示中に発火した2つ目の読み込みはドロップされ、進行中の修復を上書きしない', async () => {
     // First load is inconsistent → opens the repair dialog and suspends there. A
@@ -1065,7 +1154,7 @@ describe('baseMapImage を load→save で保持 (BUG #6 — 0バイト書き込
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
 
     // Now save: the request must carry the LOADED bytes, not zero bytes.
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(savedReq).not.toBeNull());
     expect(savedReq!.baseMapImage).toEqual(mapBytes);
     expect(savedReq!.baseMapImage.length).toBeGreaterThan(0);
@@ -1132,6 +1221,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
    * request and every DISPLAY push so both halves of the leak are observable.
    */
   function mountWithQueue(responses: readonly LoadResponse[]): {
+    store: StoreApi<SessionStore<DomainProject>>;
     registry: CommandRegistry;
     api: TimeMapApi;
     savedReqs: SaveRequest[];
@@ -1160,7 +1250,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
         onBaseMapImageChange={(image) => pushes.push(image)}
       />,
     );
-    return { registry, api, savedReqs, pushes };
+    return { store, registry, api, savedReqs, pushes };
   }
 
   /** Pick the first repair option in every row, then click 修復して読み込む. */
@@ -1173,7 +1263,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
   }
 
   it('修復ダイアログを中止した読み込みは、保存 asset も表示も直前プロジェクトのまま (混在 .gimoza を作らない)', async () => {
-    const { registry, api, savedReqs, pushes } = mountWithQueue([cleanLoadA(), brokenLoadB()]);
+    const { store, registry, api, savedReqs, pushes } = mountWithQueue([cleanLoadA(), brokenLoadB()]);
 
     // 1) Load A (clean) — reflected, so its assets are the established ones.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
@@ -1189,7 +1279,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     );
 
     // 3) The next save must write A's manifest AND A's assets — never a mix.
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     expect(savedReqs[0]!.manifest.histories).toHaveLength(0); // still project A (domain never swapped)
     expect(savedReqs[0]!.baseMapImage).toEqual(BYTES_A);
@@ -1199,7 +1289,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
   });
 
   it('修復ダイアログ表示中の保存も、まだ確定していない新 asset を混ぜない', async () => {
-    const { registry, api, savedReqs } = mountWithQueue([cleanLoadA(), brokenLoadB()]);
+    const { store, registry, api, savedReqs } = mountWithQueue([cleanLoadA(), brokenLoadB()]);
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
@@ -1207,11 +1297,15 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     // が開いているところへ確認を重ねて出すことはできない（出すと 2 枚のダイアログが
     // 同時に立ち、1 個目の約束が孤児になる）。ここでは A への上書きを先に確認だけ
     // 済ませておき、修復ダイアログ中の Ctrl+S が **確認を挟まずに** 走る形にする。
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     savedReqs.length = 0;
 
+    // 変更の無い上書き保存は書かない（1-5）うえ、読み込みの途中は編集を受け付けないので、A を変えてから
+    // B を開き、未保存の確認に「保存せずに続行」で答えて修復ダイアログまで進める（A は未保存のまま）。
+    await touch(store);
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await act(async () => { fireEvent.click(screen.getByTestId('unsaved-discard')); });
     await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
 
     // 保存 is NOT gated by the file-ops mutex (確認が要らない保存はラッチを取らない),
@@ -1235,7 +1329,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
       { outcome: REPAIR_OUTCOME.Unresolved, project: buildEmptyProject(), remaining: stillBroken },
     );
     const alertSpy = vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
-    const { registry, api, savedReqs, pushes } = mountWithQueue([cleanLoadA(), brokenLoadB()]);
+    const { store, registry, api, savedReqs, pushes } = mountWithQueue([cleanLoadA(), brokenLoadB()]);
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
@@ -1246,7 +1340,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     await chooseAllAndApply(); // 2nd: Unresolved → explicit abort
     await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(REPAIR_STRINGS.abortedUnresolved));
 
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     expect(savedReqs[0]!.baseMapImage).toEqual(BYTES_A);
     expect(pushes).toEqual([BYTES_A]);
@@ -1314,7 +1408,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
       expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument(),
     );
 
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     expect(savedReqs[0]!.manifest.histories).toHaveLength(0);
     expect(savedReqs[0]!.baseMapImage).toEqual(BYTES_A);
@@ -1322,7 +1416,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
   });
 
   it('ファイルダイアログのキャンセル (ok:false) は既存どおり旧 asset を無傷で残す', async () => {
-    const { registry, api, savedReqs, pushes } = mountWithQueue([cleanLoadA()]);
+    const { store, registry, api, savedReqs, pushes } = mountWithQueue([cleanLoadA()]);
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
@@ -1330,7 +1424,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(2));
 
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     expect(savedReqs[0]!.baseMapImage).toEqual(BYTES_A);
     expect(pushes).toEqual([BYTES_A]);
@@ -1381,7 +1475,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     await waitFor(() => expect(pushes).toEqual([BYTES_B]));
     expect(api.commitLoadedPath).toHaveBeenCalledWith('tok-drop');
 
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     expect(savedReqs[0]!.baseMapImage).toEqual(BYTES_B);
   });
@@ -1475,7 +1569,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     // The reflect threw ⇒ B never promoted: display stayed on A, and a save carries A's
     // assets, NOT B's (the failed load left no residue).
     expect(pushes).toEqual([BYTES_A]);
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     expect(savedReqs[0]!.baseMapImage).toEqual(BYTES_A);
   });
@@ -1536,7 +1630,7 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
     // The loaded file's path is retained, so 保存 stays a plain save to that path.
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     expect(api.saveAs).not.toHaveBeenCalled();
   });
@@ -1579,7 +1673,7 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     await act(async () => { rejectFirst(new Error('late failure')); await Promise.resolve(); });
 
     // 保存 still targets the second (correct) file as a plain save — not saveAs.
-    await dispatchSave(registry);
+    await dispatchSave(registry, store);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     expect(api.saveAs).not.toHaveBeenCalled();
   });

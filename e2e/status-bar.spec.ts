@@ -12,10 +12,11 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { COMMAND_LABEL_TEXT } from '../src/ui/shell/command-result-strings';
+import { OVERWRITE_STRINGS } from '../src/ui/file-ops/strings';
 
 import { commitOneFace, enterEditMode, launchApp, launchAppWithProject } from './helpers';
 
@@ -168,10 +169,10 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       );
       expect(existsSync(target)).toBe(true);
 
-      // 2 回目の Ctrl+S も聞かない（同じ先へ書く）。
+      // 2 回目の Ctrl+S も聞かない。何も変えていないので書かず、そう言う（バグ狩り 2026-11-08-3 の 1-5）。
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
+      await expect(page.getByTestId('statusbar-result')).toContainText(OVERWRITE_STRINGS.noChanges);
     } finally {
       await app.close();
       rmSync(workDir, { recursive: true, force: true });
@@ -210,6 +211,15 @@ test.describe('実データのコピーを開いてから上書き保存する�
         '未保存（自動保存は待機中）',
       );
 
+      // --- 変更が無ければ書かない（バグ狩り 2026-11-08-3 の 1-5）。確認も出さない ---------
+      await page.keyboard.press('Control+s');
+      await expect(page.getByTestId('statusbar-result')).toContainText(OVERWRITE_STRINGS.noChanges);
+      await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
+      expect(statSync(workingCopy).mtimeMs).toBe(copyBefore.mtimeMs);
+
+      // 設定でプロジェクト名を変えて、未保存の変更を作る。
+      await renameProject(page, 'デーレ界（上書きの確かめ）');
+
       // --- 初回の上書きは確認される（Ctrl+S が黙って上書きしない）------------
       await page.keyboard.press('Control+s');
       const dialog = page.getByTestId('overwrite-dialog');
@@ -235,8 +245,10 @@ test.describe('実データのコピーを開いてから上書き保存する�
       await expect(page.getByTestId('statusbar-last-saved')).toHaveText(/^最終保存 \d\d:\d\d$/);
 
       // 2 回目からは聞かない（確認は初回だけ）。
+      await renameProject(page, 'デーレ界（上書きの確かめ 2）');
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
+      await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
     } finally {
       await app.close();
       rmSync(workDir, { recursive: true, force: true });
@@ -248,3 +260,15 @@ test.describe('実データのコピーを開いてから上書き保存する�
     expect(canonicalAfter.mtimeMs).toBe(canonicalBefore.mtimeMs);
   });
 });
+
+/** 設定でプロジェクト名を変える（＝未保存の変更を作る）。開いた直後は「読むだけ」なので先に鍵を開ける。 */
+async function renameProject(page: Page, name: string): Promise<void> {
+  await enterEditMode(page);
+  await page.getByTestId('menu-tools').click();
+  await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();
+  await expect(page.getByTestId('settings-dialog')).toBeVisible();
+  await page.getByLabel('プロジェクト名').fill(name);
+  await page.getByTestId('settings-save').click();
+  await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('app-identity-dirty')).toHaveCount(1);
+}

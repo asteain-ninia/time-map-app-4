@@ -340,6 +340,12 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // という抜け道を作らないため。宣言がここにあるのは publishSaveStatus が読むからである。
   const overwriteConfirmedRef = useRef<Set<string>>(new Set());
 
+  // 修復の板で直して開いた中身が、まだどのファイルにも書かれていないか（バグ狩り 2026-11-08-3 の 1-5）。
+  // 普通のファイルを修復して開いた直後は未保存の印が付かない（世代から開いたときだけ付ける決まり）ので、
+  // 印だけを見て「変更なし」と上書き保存を止めると、直した中身を Ctrl+S で残せなくなる。開いた・新規・
+  // 書けた、で入れ替える。
+  const repairedNotWrittenRef = useRef(false);
+
   /** いまの保存先へ自動保存してよいか（A4-a: 確認前の宛先には 1 バイトも書かない）。 */
   const autoSaveArmed = useCallback((): boolean => {
     const path = contextRef.current.savePath;
@@ -802,6 +808,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           // 新しく開いたファイルの「最終保存」を汚さないようにする。
           savedAtMsRef.current = Date.now();
           applyContext(contextAfterSave(contextRef.current, path));
+          repairedNotWrittenRef.current = false;
         }
         // Clear dirty ONLY if no edit OR settings change landed during the async
         // write (lost-edit guard): markClean compares the live domain AND both
@@ -888,6 +895,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 増分 8D の手直し: 世代から開いて **修復した** 中身は、元のファイルにも世代にも無い。
         // clean にすると、閉じたときに何も聞かれずに修復が失われるので、未保存で始める。
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
+        repairedNotWrittenRef.current = info?.repaired === true;
         store.getState().reflectLoadedProject(project, {
           ...(project.uiSettings === undefined
             ? {
@@ -1193,6 +1201,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           : {},
       );
       savedAtMsRef.current = null;
+      repairedNotWrittenRef.current = false;
       statusMessagesRef.current?.clear();
       applyContext(buildNewProjectContext());
       // 増分 8D の手直し: 主プロセスにも「新規にした」と伝える（保存先・世代から戻した元の
@@ -1227,7 +1236,22 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // 新規で名前を付けて保存へ落ちる）保存は、これまでどおりラッチを取らずに走る
     // ——保存どうしの直列化は bridge の saveChain が担当する（lost-edit ガード）。
     registry.register(COMMAND_ID.FileSave, {
-      run: () => void runGuardedSave(ports, { takeLatch: true }),
+      run: () => {
+        // **変更が無ければ書かない**（バグ狩り 2026-11-08-3 の 1-5）。何も変えていない Ctrl+S でも毎回
+        // 書き直し、世代の控えを 1 つ増やしていた（既定 10 個なので、前の作業の世代が押し出される）。
+        // 上書きの確認も出さない。保存先が未確定（新規・世代から戻した）なら名前を付けて保存へ落ちるので
+        // 今までどおり進む。自動保存は同じ決まりを自分のティックで見ている（A4-b）。「保存して続行」は
+        // 印があるときにしか来ないので、ここだけで止める。
+        if (
+          !needsSaveAs(contextRef.current) &&
+          !store.getState().projectDirty &&
+          !repairedNotWrittenRef.current
+        ) {
+          statusMessagesRef.current?.notice(OVERWRITE_STRINGS.noChanges);
+          return;
+        }
+        void runGuardedSave(ports, { takeLatch: true });
+      },
     });
     registry.register(COMMAND_ID.FileSaveAs, {
       run: () => void saveAsCommand(ports).then(reportSaveOutcome),
