@@ -682,6 +682,16 @@ describe('constrainSlide — 始点が候補の境界のほんの内側のとき
     expect(r.position.lon).toBeLessThan(0.001); // 隣の中（経度 0 より東）へは入らない
   });
 
+  it('離れる向きに見えても、その面を突き抜けて向こう側へ出る引きは止める', () => {
+    const r = constrainSlide({
+      start: JUST_INSIDE,
+      target: coord(6, 2), // 右辺の外
+      edges: SQUARE_EDGES,
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position.lon).toBeLessThan(0.001);
+  });
+
   it('離れる向きでも、ほかの面の辺をまたぐなら止める', () => {
     const OTHER_EDGE: BoundaryEdge = { featureId: 'U', edgeKey: 'r:0', a: coord(-2, -5), b: coord(-2, 5) };
     const r = constrainSlide({
