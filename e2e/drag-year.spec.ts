@@ -323,6 +323,9 @@ for (const tool of TOOLS) {
         expect(await committedVertices(page, faceId)).toEqual(before);
         await expect(page.getByTestId('app-can-undo')).toHaveText(undo ?? '');
         await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.dragCancelledByProject);
+        // 開いたファイルは時間軸の始まりから見る（B62、2026-11-03 の所有者の裁定）。面は 1500 年に作ったので、
+        // その年へ移ってから、読み込んだ書類の形が保存した形のままかを見る。
+        await jumpToYear(page, 1500);
         expect(await committedVertices(page, faceId)).toEqual(before);
       } finally {
         await app.close();
