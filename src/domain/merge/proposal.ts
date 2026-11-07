@@ -52,7 +52,7 @@ import {
 import { nestRingsByContainment, type RawRing } from '../promotion/direct-domain';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
-import { REUSE_ALWAYS, type VertexReuseCheck } from '../vertex-reuse';
+import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck } from '../vertex-reuse';
 import { type WorldCoordinate } from '../coordinate';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
@@ -339,24 +339,27 @@ function buildExistingSeed(
   leafIds: readonly FeatureId[],
   reusable: VertexReuseCheck,
 ): ReadonlyMap<string, Vertex> {
-  const seed = new Map<string, Vertex>();
+  // 使い回すのは後ろの錨に一度も出てこない頂点だけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
+  // 全部が使い回せるときだけ先の 1 つを種にする（分割の `seedFromGroups` と同じ規則）。
+  const byKey = new Map<string, Vertex[]>();
+  const seen = new Set<VertexId>();
   for (const id of leafIds) {
     const f = forest.byId.get(id);
     if (f === undefined || f.kind !== 'leaf') continue;
     for (const ring of f.shape.rings) {
       for (const vid of ring.vertexIds) {
+        if (seen.has(vid)) continue;
+        seen.add(vid);
         const vertex = getVertex(store, vid);
         if (vertex === undefined) continue;
         const key = coordKey(vertex.coordinate);
-        if (seed.has(key)) continue;
-        // 後の錨で別の座標へ動く id は使い回さない（結んだ国は終わりの無い錨なので、その年に同じ
-        // id の体が 2 つ並ぶ。結んだ元の国の後の錨も、共有する隣の後の錨も見る。`vertex-reuse.ts`）。
-        if (!reusable(vertex)) continue;
-        seed.set(key, vertex);
+        const list = byKey.get(key);
+        if (list === undefined) byKey.set(key, [vertex]);
+        else list.push(vertex);
       }
     }
   }
-  return seed;
+  return seedFromGroups(byKey, reusable);
 }
 
 /** 末端地物群が参照する全頂点 ID。 */
@@ -590,8 +593,8 @@ function assembleLeafOnly(
   if (countLongEdgesInMultiPolygon(unioned.area) > 0) {
     return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
   }
-  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法）。ただし後の錨で
-  // 別の座標へ動くものは除く（GPT の審査の指摘。`reusable`）。
+  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法）。ただし後ろの
+  // 錨に出てくるものは除く（GPT の審査の指摘。`reusable`）。
   const built = buildShapeFromMultiPolygon(
     unioned.area,
     ids,

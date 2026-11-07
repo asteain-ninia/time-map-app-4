@@ -41,7 +41,7 @@ import {
 } from '../ring';
 import { containerKey, type SharedEdgeCutSpec, type VertexRemap } from '../shared-vertex';
 import { createVertex, type Vertex } from '../vertex';
-import { REUSE_ALWAYS, type VertexReuseCheck } from '../vertex-reuse';
+import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck } from '../vertex-reuse';
 import {
   MIN_POLYGON_VERTICES,
   type EdgeCutPoint,
@@ -189,43 +189,33 @@ function createVertexPool(): VertexPool {
 /**
  * 元の地物が引いている頂点を、量子化した座標の鍵 → 元の頂点（id と体）で引ける表にする
  * （B136。穴あけの `buildExistingSeed` と同じ作法）。分けた片の輪に同じ座標が出てきたら、
- * 新しい id を採番せずにこの頂点をそのまま使う。先に出た id が勝つ（同じ座標に重なる古い
- * 頂点が 2 つあれば、後のほうは `buildRemap` で先のほうへ畳む）。
+ * 新しい id を採番せずにこの頂点をそのまま使う。
+ *
+ * 使い回すのは、後ろの錨に一度も出てこない頂点だけ（`reusable`。`vertex-reuse.ts`）。同じ座標に
+ * 重なる古い頂点が 2 つ以上あるときは、その全部が後ろの錨に出てこないときだけ先の 1 つを種にし
+ * （後のほうは `buildRemap` で先のほうへ畳む）、1 つでも出てくるなら種にしない（全部が新しい id へ
+ * 寄る。畳んだ先が後ろで動いていると、畳んだ元を引く後ろの錨の記録が壊れる ―― GPT の 3 回目の審査）。
  */
 function buildExistingSeed(
   target: LeafFeature,
   store: ReadonlyMap<VertexId, Vertex>,
-  newSideKeys: ReadonlySet<string>,
   reusable: VertexReuseCheck,
 ): ReadonlyMap<string, Vertex> {
-  const seed = new Map<string, Vertex>();
+  const byKey = new Map<string, Vertex[]>();
+  const seen = new Set<VertexId>();
   for (const ring of target.shape.rings) {
     for (const vid of ring.vertexIds) {
+      if (seen.has(vid)) continue;
+      seen.add(vid);
       const vertex = store.get(vid);
       if (vertex === undefined) continue; // 解決できない id は checkSplittable の責任。
       const key = coordKey(vertex.coordinate);
-      if (seed.has(key)) continue;
-      // 新しい片が引く点は、後の錨で別の座標へ動く id なら使い回さない（新しい片は終わりの無い
-      // 錨なので、その年に同じ id の体が 2 つ並ぶ。`vertex-reuse.ts`）。継承先だけが引く点は、
-      // 後の錨も継承先自身のものなので食い違わず、そのまま使う。
-      if (newSideKeys.has(key) && !reusable(vertex)) continue;
-      seed.set(key, vertex);
+      const list = byKey.get(key);
+      if (list === undefined) byKey.set(key, [vertex]);
+      else list.push(vertex);
     }
   }
-  return seed;
-}
-
-/** 片の輪の座標を全部、量子化した座標の鍵にする。 */
-function coordKeysOfSides(sides: readonly SplitSide[]): ReadonlySet<string> {
-  const keys = new Set<string>();
-  for (const side of sides) {
-    for (const poly of side.area) {
-      for (const ring of poly) {
-        for (const c of ring) keys.add(coordKey(c));
-      }
-    }
-  }
-  return keys;
+  return seedFromGroups(byKey, reusable);
 }
 
 function buildShapeFromSide(
@@ -426,8 +416,8 @@ export interface AssembleSplitInput {
   readonly nonInherited: NonInheritedProperties;
   readonly ids: SplitIdPorts;
   /**
-   * 元の頂点を新しい片が使い回してよいかの判定（`createVertexReuseCheck`。後の錨で別の座標へ動く
-   * id は使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
+   * 元の頂点を使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
+   * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
 }
@@ -471,15 +461,10 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   // ONE shared vertex pool across ALL pieces so a shared-seam coordinate resolves to the
   // SAME minted VertexId on every piece (FR-95 / Codex H2 generalized). Build the
   // inheritor first so the seam ids it mints are reused (not re-minted) by the others.
-  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。穴あけと同じ作法）。ただし新しい片が
-  // 引く点で、後の錨で別の座標へ動くものは除く（GPT の審査の指摘。`reusable`）。
+  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。穴あけと同じ作法）。ただし後ろの錨に
+  // 出てくる頂点は除く（GPT の審査の指摘。`reusable`）。
   const pool = createVertexPool();
-  const existing = buildExistingSeed(
-    target,
-    store,
-    coordKeysOfSides(newSides),
-    input.reusable ?? REUSE_ALWAYS,
-  );
+  const existing = buildExistingSeed(target, store, input.reusable ?? REUSE_ALWAYS);
   const builtInherit = buildShapeFromSide(inheritSide, ids, pool, existing);
   const builtNews = newSides.map((side) => buildShapeFromSide(side, ids, pool, existing));
 
