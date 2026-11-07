@@ -85,14 +85,16 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   /** 開くたびに 1 つ進む。コマンドの一覧を組み直す合図（手直し C1）。 */
   const [openNonce, setOpenNonce] = useState(0);
 
-  // 開くたびに空から始める（教訓 5.2: 一時的 UI 状態は全経路で捨てる）。
+  // 開くたびに空から始める（教訓 5.2: 一時的 UI 状態は全経路で捨てる）。変換中に外を押して閉じると
+  // 欄が消えて compositionend が来ないので、変換中の印もここで下ろす。
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setActive(0);
     setOpenNonce((n) => n + 1);
+    ime.reset();
     inputRef.current?.focus();
-  }, [open]);
+  }, [open, ime]);
 
   // **閉じる契機**（手直し C2 / K-5。表示 ▾ とまったく同じ作法）。
   //

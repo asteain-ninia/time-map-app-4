@@ -11,13 +11,23 @@
 
 import { useMemo, useRef, type KeyboardEvent } from 'react';
 
-/** 欄に渡す compositionstart / compositionend の口と、「変換中か」の判定。 */
+/** 欄に渡す compositionstart / compositionend / blur の口と、「変換中か」の判定。 */
 export interface ImeComposition {
-  /** `<input {...handlers}>` のように渡す。 */
+  /**
+   * `<input {...handlers}>` のように渡す。`onBlur` は印を下ろす（変換中に欄の外を押すと compositionend が
+   * 来ないまま焦点が外れ、印が立ったまま残る。GPT の審査）。自前の `onBlur` を持つ欄は、その中で
+   * {@link reset} を呼ぶ。
+   */
   readonly handlers: {
     readonly onCompositionStart: () => void;
     readonly onCompositionEnd: () => void;
+    readonly onBlur: () => void;
   };
+  /**
+   * 印を下ろす。欄が描かれ直す（板を開き直す）とき・焦点が外れるときに呼ぶ。変換中に欄そのものが
+   * 消されると blur も compositionend も来ないので、欄を出し直す側が呼ぶ。
+   */
+  readonly reset: () => void;
   /** この keydown が変換中（変換の確定・取り消し）の打鍵か。 */
   readonly isComposing: (e: KeyboardEvent<HTMLElement>) => boolean;
   /** 同じ判定を、document で直に聞く生の keydown に対して。 */
@@ -48,6 +58,12 @@ export function useImeComposition(): ImeComposition {
         onCompositionEnd: () => {
           composingRef.current = false;
         },
+        onBlur: () => {
+          composingRef.current = false;
+        },
+      },
+      reset: () => {
+        composingRef.current = false;
       },
       isComposing: (e: KeyboardEvent<HTMLElement>) => isImeComposingKey(e, composingRef.current),
       isComposingNative: (e: globalThis.KeyboardEvent) => isImeComposingKey(e, composingRef.current),

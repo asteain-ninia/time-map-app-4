@@ -44,6 +44,14 @@ describe('InlineInput — 日本語変換中の Enter / Escape', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  it('変換中に焦点が外れたら印を下ろす（次に戻って来た打鍵は通る）', () => {
+    const { input, onCommit } = renderInput();
+    fireEvent.compositionStart(input);
+    fireEvent.blur(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
   it('変換中の Escape はやめない（変換の取り消し）', () => {
     const { input, onCancel } = renderInput();
     fireEvent.compositionStart(input);

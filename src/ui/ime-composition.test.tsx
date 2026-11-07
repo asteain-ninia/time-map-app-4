@@ -34,6 +34,16 @@ describe('useImeComposition', () => {
     expect(onEnter).toHaveBeenCalledTimes(1);
   });
 
+  it('変換中に焦点が外れたら印を下ろす（compositionend が来なくても次の打鍵は通る）', () => {
+    const onEnter = vi.fn();
+    render(<Field onEnter={onEnter} />);
+    const field = screen.getByTestId('field');
+    fireEvent.compositionStart(field);
+    fireEvent.blur(field);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onEnter).toHaveBeenCalledTimes(1);
+  });
+
   it('印が無くても isComposing か keyCode 229 なら変換中', () => {
     const onEnter = vi.fn();
     render(<Field onEnter={onEnter} />);

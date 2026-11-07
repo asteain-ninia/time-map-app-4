@@ -447,7 +447,10 @@ export function InlineInput(props: {
           onCancel();
         }
       }}
-      onBlur={() => onBlurAway()}
+      onBlur={() => {
+        ime.reset();
+        onBlurAway();
+      }}
     />
   );
 }

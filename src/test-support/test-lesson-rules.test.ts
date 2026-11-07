@@ -27,6 +27,7 @@ import {
   SNAPSHOT_PATH_TEMPLATE,
   TEXT_LOCK_NOTE,
   TEXT_QUERY_NAME_PATTERN,
+  VERTEX_DELETE_BINDING_WIRING,
   VIOLATION_LIMITS,
 } from '../../scripts/test-lesson-rules.mjs';
 import { UI_TEXT_CHAR_CLASS } from '../../scripts/ui-text-rule.mjs';
@@ -368,6 +369,42 @@ describe('§5.44 輪の包含を先頭の頂点 1 点で判定しない', () => 
     },
     60_000,
   );
+});
+
+/** `file` の中で `variable` を初期化している式が呼んでいる関数の名前（入れ子の呼び出しも含む）。 */
+function calleesOfVariable(file: string, variable: string): readonly string[] {
+  const sf = parseSource(file, readSourceText(resolve(repoRoot, file)));
+  const names: string[] = [];
+  const collect = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) names.push(node.expression.text);
+    ts.forEachChild(node, collect);
+  };
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === variable &&
+      node.initializer !== undefined
+    ) {
+      collect(node.initializer);
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return names;
+}
+
+describe('A1 App の頂点の削除の束ね', () => {
+  it('App の vertexDeleteBinding は createVertexDeleteBinding を呼び、別の束ねを直に呼ばない', () => {
+    const { file, variable, factory, forbidden } = VERTEX_DELETE_BINDING_WIRING;
+    const callees = calleesOfVariable(file, variable);
+    expect(
+      callees,
+      `${file} の ${variable} は ${factory}（形を変える編集の束ね）で作る。別の束ねへ戻すと、凹みを埋める頂点の削除が後の年の面を覆う形を板で止めなくなる（検証の指摘 A1）`,
+    ).toContain(factory);
+    for (const name of forbidden) expect(callees, `${variable} が ${name} を直に呼んでいる`).not.toContain(name);
+  });
 });
 
 describe('§5.65 見た目のベースラインの置き場', () => {
