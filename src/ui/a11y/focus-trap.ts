@@ -9,7 +9,7 @@
 // all). This is the single真実源 (教訓 5.13): every modal calls `useModalKeydown`
 // with its own root ref + close callback and gets identical behaviour.
 
-import { useCallback, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, type KeyboardEvent, type RefObject } from 'react';
 import { isImeComposingKey } from '../ime-composition';
 
 /**
@@ -84,4 +84,24 @@ export function useModalKeydown(
     },
     [rootRef, onClose],
   );
+}
+
+/**
+ * 板の中で押したボタンが消えても、焦点を板の外（`body`）へ落とさない（バグ狩り 2026-11-08
+ * の 2 回目 1-2）。
+ *
+ * 板の中の部品が押されて消える（使い方の［閉じる］、［使い方を表示］、断られた後の
+ * ［選び直す］）と、ブラウザは焦点を `body` へ落とす。Esc は板の根の `onKeyDown`
+ * （`useModalKeydown`）が受けるので、根の外に焦点があると打鍵が届かず、Esc で板を
+ * やめられなくなる。描き直しのたびに「焦点が板の中か」を見て、外なら根へ戻す。
+ *
+ * 根（`tabIndex={-1}`）へ戻すだけで、中の別の部品へは移さない（`useModalKeydown` が、
+ * 根に焦点があるときの最初の Tab を輪の先頭へ引き込む）。
+ */
+export function useKeepFocusInModal(rootRef: RefObject<HTMLElement>): void {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (root === null) return;
+    if (!root.contains(document.activeElement)) root.focus();
+  });
 }

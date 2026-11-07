@@ -2250,11 +2250,26 @@ function vertexDivergencesIntroduced(
  * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
  * ほかの確定と同じ文（`editRejectionMessage`）。
  */
-export function intervalRejectionText(rejected: RejectedResult): string {
+export function intervalRejectionText(
+  rejected: RejectedResult,
+  op?: AnchorIntervalEditIntent['op'],
+): string {
   const detail = rejected.detail;
   const divergence = Array.isArray(detail) ? detail.find(isIntervalVertexDivergence) : undefined;
   if (divergence === undefined) return editRejectionMessage(rejected);
   const year = formatTimePoint(divergence.at);
+  // 錨を消すのを断るときは、存在する年を変えたときの文（「○年にも存在するようにすると」）と言い分ける
+  // （バグ狩り 2026-11-08 の 2 回目 1-4）。
+  if (op === ANCHOR_INTERVAL_OP.Delete) {
+    return divergence.partName === null
+      ? CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergence(divergence.featureName, divergence.otherName, year)
+      : CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergenceOfPart(
+          divergence.featureName,
+          divergence.partName,
+          divergence.otherName,
+          year,
+        );
+  }
   return divergence.partName === null
     ? CONSISTENCY_BINDING_TEXT.intervalVertexDivergence(divergence.featureName, divergence.otherName, year)
     : CONSISTENCY_BINDING_TEXT.intervalVertexDivergenceOfPart(
@@ -2265,8 +2280,13 @@ export function intervalRejectionText(rejected: RejectedResult): string {
       );
 }
 
-function withIntervalText(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
-  return result.status === PROCESS_STATUS.Rejected ? { ...result, message: intervalRejectionText(result) } : result;
+function withIntervalText(
+  result: ProcessResult<DomainRoot>,
+  op: AnchorIntervalEditIntent['op'],
+): ProcessResult<DomainRoot> {
+  return result.status === PROCESS_STATUS.Rejected
+    ? { ...result, message: intervalRejectionText(result, op) }
+    : result;
 }
 
 /**
@@ -2337,7 +2357,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         proposal,
         bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopFor(proposal)),
       );
-      return { ok: true, result: withIntervalText(result), proposal, cascaded: edited.cascaded };
+      return { ok: true, result: withIntervalText(result, intent.op), proposal, cascaded: edited.cascaded };
     },
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(
@@ -2348,7 +2368,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         detector,
         stopFor(proposal),
       );
-      return (resolutions) => withIntervalText(apply(resolutions));
+      return (resolutions) => withIntervalText(apply(resolutions), proposal.snapshot.intent.op);
     },
   };
 }

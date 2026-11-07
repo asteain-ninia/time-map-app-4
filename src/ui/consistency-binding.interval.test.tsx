@@ -319,6 +319,29 @@ describe('存続期間の編集は、共有頂点の座標の食い違いを作�
     );
   });
 
+  it('錨を消すのを断るときは、存続期間を変えたときの文でなく、消す側の言い方で言う（バグ狩り 1-4）', () => {
+    // L は 1000 年と 1500 年に錨を持ち、1500 年に p を (12,0) へ動かす。M も 1500 年に p を (12,0) へ動かす。
+    // L の 1500 年の錨を消すと、1500 年から L は 1000 年の形（p は (10,0)）が続き、M の (12,0) と食い違う。
+    const root = project([
+      history('L', [
+        { year: 1000, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) },
+        { year: 1500, features: [leaf('L', L_IDS)], vertices: bodies('l', [[0, 0], [12, 0], [10, 10], [0, 10]], L_IDS) },
+      ]),
+      history('M', [
+        { year: 1000, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
+        { year: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
+      ]),
+    ]);
+    expect(loadIssues(root)).toEqual([]);
+    const { result } = started(root, buildDeleteAnchorIntent(asFeatureId('L'), anchorOf('L', 1500)));
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    if (result.status !== PROCESS_STATUS.Rejected) return;
+    expect(result.message).toBe(
+      CONSISTENCY_BINDING_TEXT.anchorDeleteVertexDivergence('Lの名', 'Mの名', '1500年'),
+    );
+    expect(result.message).not.toContain('存在するように');
+  });
+
   it('動かす前の年までなら延ばせる', () => {
     const root = divergeRoot();
     const { result } = started(root, buildSetEndIntent(asFeatureId('L'), anchorOf('L', 1000), timePointYear(1500)));

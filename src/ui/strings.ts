@@ -62,6 +62,16 @@ export const CONSISTENCY_BINDING_TEXT = {
    */
   intervalVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
     `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも存在するようにすると、下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
+  /**
+   * 錨（ある年の記録）を消すのを、共有頂点が食い違うので断ったとき（バグ狩り 2026-11-08 の 2 回目 1-4）。
+   * 存続期間を変えたときの文（「○年にも存在するようにすると」）とは言い方を分ける: 消すと、前の記録の形が
+   * その年まで続く。消す錨の年と食い違う年は同じとは限らないので、食い違う年だけを言う。
+   */
+  anchorDeleteVertexDivergence: (subject: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。${FEATURE_NAME_TEXT.quoted(other)}の側の記録も合わせて消すか動かしてから、もう一度消してください。`,
+  /** 上の文の、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき。 */
+  anchorDeleteVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。${FEATURE_NAME_TEXT.quoted(other)}の側の記録も合わせて消すか動かしてから、もう一度消してください。`,
 } as const;
 
 /**
