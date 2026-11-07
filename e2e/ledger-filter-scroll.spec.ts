@@ -3,7 +3,7 @@
 //
 // スクロールの位置は jsdom では測れない（教訓 5.49 / 5.62）ので実アプリで見る。
 //
-//   npm run build && npx playwright test e2e/b155-ledger-filter-scroll.spec.ts
+//   npm run build && npx playwright test e2e/ledger-filter-scroll.spec.ts
 
 import { expect, test } from '@playwright/test';
 
