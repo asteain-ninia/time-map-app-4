@@ -34,6 +34,7 @@ import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId } from '../../domain/ids';
 import type { MergeSnapshot, MergeIdPorts } from '../../domain/merge/index';
+import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildMergeHighlight } from '../../render/reaffiliation-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -99,6 +100,8 @@ export interface MergeToolControllerProps<S> {
   readonly startProcess: StartMergeProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
   readonly ids: MergeIdPorts;
+  /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
+  readonly reusableVertex?: () => VertexReuseCheck;
   /** The features effective at the merge anchor time (live-lookup). */
   readonly resolveFeatures: ResolveFeatures;
   /** The vertex store effective at the merge anchor time (live-lookup). */
@@ -170,6 +173,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     store,
     startProcess,
     ids,
+    reusableVertex,
     resolveFeatures,
     resolveStore,
     anchorTime,
@@ -212,6 +216,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     resolveStore,
     anchorTime,
     ids,
+    ...(reusableVertex === undefined ? {} : { reusableVertex }),
     startProcess,
     onCommitted,
     onCancelled: releaseToolOnCancel,

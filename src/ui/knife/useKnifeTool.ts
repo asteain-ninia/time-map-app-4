@@ -32,6 +32,7 @@ import { FEATURE_KIND } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { Vertex, VertexStore } from '../../domain/vertex';
+import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   KNIFE_PHASE,
   SPLIT_CHECK_STATUS,
@@ -92,6 +93,11 @@ export interface UseKnifeToolOptions<S> {
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
   readonly ids: SplitIdPorts;
+  /**
+   * 元の頂点を新しい片が使い回してよいかの判定を、確定の時点で作って返す（後の錨で別の座標へ動く
+   * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
+   */
+  readonly reusableVertex?: () => VertexReuseCheck;
   readonly startProcess: StartSplitProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: SplitSnapshot) => void;
@@ -209,6 +215,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     resolveStore,
     anchorTime,
     ids,
+    reusableVertex,
     startProcess,
     onCommitted,
     onConflicts,
@@ -345,6 +352,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
           choice: createInheritanceChoiceAt(s.inheritIndex),
           nonInherited: props,
           ids,
+          ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
         });
         const edit = toEditProposal(proposal, anchorTime());
         const snapshot = toSplitSnapshot(proposal);
@@ -381,7 +389,17 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
         }
       });
     },
-    [resolveFeature, resolveStore, ids, anchorTime, startProcess, onCommitted, onConflicts, rearm],
+    [
+      resolveFeature,
+      resolveStore,
+      ids,
+      reusableVertex,
+      anchorTime,
+      startProcess,
+      onCommitted,
+      onConflicts,
+      rearm,
+    ],
   );
 
   // HB3-6/18 review fix: an explicit cancel (Escape / cancel button / rejection

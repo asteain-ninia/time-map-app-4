@@ -4556,6 +4556,7 @@ export function App(): JSX.Element {
               optionBar={optionBarStore}
               startProcess={knifeBootstrap.startProcess}
               ids={knifeBootstrap.ids}
+              reusableVertex={knifeBootstrap.reusableVertex}
               resolveFeature={knifeBootstrap.resolveFeature}
               resolveStore={knifeBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
@@ -4586,6 +4587,7 @@ export function App(): JSX.Element {
               store={store}
               startProcess={mergeBootstrap.startProcess}
               ids={mergeBootstrap.ids}
+              reusableVertex={mergeBootstrap.reusableVertex}
               resolveFeatures={mergeBootstrap.resolveFeatures}
               resolveStore={mergeBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
@@ -5666,9 +5668,12 @@ import type {
   ResolveLeafShape as KnifeResolveLeafShape,
 } from './knife/index';
 import type { SplitIdPorts, SplitSnapshot } from '../domain/knife/index';
+import { createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
 
 export interface KnifeBootstrap<S> {
   readonly ids: SplitIdPorts;
+  /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
+  readonly reusableVertex: () => VertexReuseCheck;
   readonly resolveFeature: ResolveFeature;
   readonly resolveStore: ResolveVertexStore;
   readonly featureAtPoint: FeatureAtPoint;
@@ -5715,6 +5720,12 @@ export function createKnifeBootstrap(
       ? featuresAt(getRoot(), getTime()).find((f) => f.id === featureId)
       : undefined;
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
+  // 後の錨で別の座標へ動く頂点は新しい片に使い回さない（B136 の直しへの GPT の指摘）。確定の時点の
+  // 履歴と年で作る（教訓 5.6）。
+  const reusableVertex = (): VertexReuseCheck => {
+    const root = getRoot();
+    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
+  };
   // W3-A: 対象面探索は INDIVIDUAL LEAF を拾う `leafAtPoint` — merge / reparent / ring-edit
   // / drill と同じ規約 (HB3-16 と同型). ナイフだけが表示解決の `drawnAreaAt` に残っていて、
   // 「取得した対象(描かれている集約体 id)」と「強調表示(生リーフ形状 leafShapeAt)」が別解決
@@ -5760,6 +5771,7 @@ export function createKnifeBootstrap(
 
   return {
     ids,
+    reusableVertex,
     resolveFeature,
     resolveStore,
     featureAtPoint,
@@ -5989,6 +6001,8 @@ import type { MergeIdPorts, MergeSnapshot } from '../domain/merge/index';
 
 interface MergeBootstrap<S> {
   readonly ids: MergeIdPorts;
+  /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
+  readonly reusableVertex: () => VertexReuseCheck;
   readonly resolveFeatures: MergeResolveFeatures;
   readonly resolveStore: MergeResolveStore;
   readonly featureAtPoint: MergeFeatureAtPoint;
@@ -6024,6 +6038,11 @@ function createMergeBootstrap(
   // 検証 and U13 spatial detection can never disagree (二重真実源を作らない, 教訓 5.29).
   const resolveFeatures: MergeResolveFeatures = () => featuresAt(getRoot(), getTime());
   const resolveStore: MergeResolveStore = () => verticesAt(getRoot(), getTime());
+  // 後の錨で別の座標へ動く頂点は結んだ国に使い回さない（B136 の直しへの GPT の指摘）。
+  const reusableVertex = (): VertexReuseCheck => {
+    const root = getRoot();
+    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
+  };
   // HB3-16: 結合の対象探索は INDIVIDUAL LEAF を拾う `leafAtPoint`. 結合は末端 leaf のみを
   // たたみ込む操作なので、集約表示中(N=0)に集約体の下に隠れた子 leaf も直接ターゲットに
   // できなければならない (DECISIONS HB3-16). `drawnAreaAt` は描画されている集約体 id を返す
@@ -6057,6 +6076,7 @@ function createMergeBootstrap(
 
   return {
     ids,
+    reusableVertex,
     resolveFeatures,
     resolveStore,
     featureAtPoint,

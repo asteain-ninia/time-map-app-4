@@ -52,6 +52,7 @@ import {
 import { nestRingsByContainment, type RawRing } from '../promotion/direct-domain';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
+import { REUSE_ALWAYS, type VertexReuseCheck } from '../vertex-reuse';
 import { type WorldCoordinate } from '../coordinate';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
@@ -335,6 +336,7 @@ function buildExistingSeed(
   forest: Forest,
   store: VertexStore,
   leafIds: readonly FeatureId[],
+  reusable: VertexReuseCheck,
 ): ReadonlyMap<string, Vertex> {
   const seed = new Map<string, Vertex>();
   for (const id of leafIds) {
@@ -345,7 +347,11 @@ function buildExistingSeed(
         const vertex = getVertex(store, vid);
         if (vertex === undefined) continue;
         const key = coordKey(vertex.coordinate);
-        if (!seed.has(key)) seed.set(key, vertex);
+        if (seed.has(key)) continue;
+        // 後の錨で別の座標へ動く id は使い回さない（結んだ国は終わりの無い錨なので、その年に同じ
+        // id の体が 2 つ並ぶ。結んだ元の国の後の錨も、共有する隣の後の錨も見る。`vertex-reuse.ts`）。
+        if (!reusable(vertex)) continue;
+        seed.set(key, vertex);
       }
     }
   }
@@ -459,6 +465,11 @@ export interface BuildMergeProposalInput {
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
   readonly ids: MergeIdPorts;
+  /**
+   * 元の頂点を結んだ国が使い回してよいかの判定（`createVertexReuseCheck`。後の錨で別の座標へ動く
+   * id は使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
+   */
+  readonly reusable?: VertexReuseCheck;
 }
 
 /**
@@ -508,6 +519,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
         props,
         realizedParent,
         ids,
+        input.reusable ?? REUSE_ALWAYS,
       );
     case MERGE_KIND.AggregateOnly:
     case MERGE_KIND.Mixed:
@@ -562,6 +574,7 @@ function assembleLeafOnly(
   props: ResolvedProps,
   realizedParent: RealizedParent,
   ids: MergeIdPorts,
+  reusable: VertexReuseCheck,
 ): MergeProposalResult {
   const unioned = unionLeafShapes(forest, vertices, targetIds);
   if (!unioned.ok) {
@@ -576,11 +589,12 @@ function assembleLeafOnly(
   if (countLongEdgesInMultiPolygon(unioned.area) > 0) {
     return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
   }
-  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法）。
+  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法）。ただし後の錨で
+  // 別の座標へ動くものは除く（GPT の審査の指摘。`reusable`）。
   const built = buildShapeFromMultiPolygon(
     unioned.area,
     ids,
-    buildExistingSeed(forest, vertices, targetIds),
+    buildExistingSeed(forest, vertices, targetIds, reusable),
   );
   if (!isAlternationValid(built.shape)) {
     return reject('hierarchy', MSG_MERGE_INTERNAL, { resultFeatureId });

@@ -30,12 +30,13 @@ import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
-import { checkConsistency } from '../persistence/consistency';
+import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexReuseCheck } from '../vertex-reuse';
 import { applyMergeProposal, applySplitProposal } from './apply-proposal';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -114,6 +115,7 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
     choice: createInheritanceChoiceAt(largestPieceIndex(result)),
     nonInherited: { attributes: createBasicAttributes('新しい片', year, 3000), color: COLOR },
     ids: freshIdPorts(),
+    reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),
   });
   return { proposal, after: applySplitProposal(root, toEditProposal(proposal, timePointYear(year)), CAL) };
 }
@@ -128,6 +130,7 @@ function mergeAt(root: DomainProject, targetIds: readonly string[], year: number
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color: COLOR }),
     ids: makeIdPorts(),
+    reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
   return {
@@ -217,5 +220,185 @@ describe('結ぶ — 形の変わらない隣には錨を増やさない（B136�
     const { after } = mergeAt(root, ['A', 'B'], 1500);
     expect(historyOf(after, 'G')).toBe(historyOf(root, 'G'));
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+  });
+});
+
+// --- 後の錨で頂点が動くとき（GPT の審査の指摘）-------------------------------------------
+//
+// 座標の変わらない頂点の id を新しい持ち主（新しい片・結合の結果）が使い回すと、その持ち主は終わりの
+// 無い錨なので、後の錨で同じ id が別の座標へ動く履歴があると、同じ年に同じ id の体が 2 つ並ぶ
+// （頂点表の合成は後勝ちで形が化け、読み込みの検査が座標のばらつきを言う）。そのような頂点だけは
+// 新しい id にし、隣は対応表で付け替える。
+
+/** `[開始の年, 地物, 頂点]` を古い順に並べた履歴（終わりは次の錨の開始。`end` を渡せば最後の錨の終わり）。 */
+function historyOver(
+  id: string,
+  anchors: readonly (readonly [number, readonly Feature[], readonly Vertex[]])[],
+  end: number | null = null,
+): FeatureHistory {
+  return {
+    featureId: asFeatureId(id),
+    series: normalizeSeries(
+      anchors.map(([year, features, vertices], i) =>
+        createAnchorEntry(
+          createAnchor(
+            asAnchorId(`${id}-${String(year)}`),
+            createAnchorSnapshot(features, createVertexStore(vertices)),
+          ),
+          timePointYear(year),
+          i + 1 < anchors.length
+            ? timePointYear(anchors[i + 1]![0])
+            : end === null
+              ? null
+              : timePointYear(end),
+        ),
+      ),
+      CAL,
+    ),
+  };
+}
+
+/** 同じ年に、同じ id の頂点が履歴の間で別の座標を持っている所。 */
+function divergences(root: DomainProject, year: number): string[] {
+  return checkConsistency(root, CAL)
+    .inconsistencies.filter(
+      (x) => x.kind === INCONSISTENCY.VertexCoordinateDivergence && x.atTime?.year === year,
+    )
+    .map((x) => x.detail ?? '');
+}
+
+/** 地物 `id` が `year` 年に引く座標の並び（その履歴の頂点表で解決）。 */
+function coordsAt(root: DomainProject, id: string, year: number): [number, number][] {
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, timePointYear(year), CAL);
+    if (r.kind !== 'present') continue;
+    const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
+    if (f?.kind !== 'leaf') continue;
+    return f.shape.rings[0]!.vertexIds.map((vid) => {
+      const body = getVertex(r.entry.anchor.snapshot.vertices, vid)!;
+      return [body.coordinate.lon, body.coordinate.lat];
+    });
+  }
+  throw new Error(`${id} は ${String(year)} 年に居ない`);
+}
+
+const A_MOVED_V = [v('a0', 20, 0), v('s1', 30, 0), v('s2', 30, 10), v('a3', 20, 10)];
+// A の右の辺の下半分だけに接する (10,0)-(20,5)。
+const BH_V = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 5), v('b3', 10, 5)];
+const BH = leaf('B', ['s1', 'b1', 'b2', 'b3']);
+
+describe('分ける — 後の錨で動く頂点は新しい片に使い回さない（GPT の審査の指摘）', () => {
+  it('継承先が後の錨で同じ id のまま動いていても、新しい片と食い違わない', () => {
+    const root = project([
+      historyOver('A', [
+        [0, [A], A_V],
+        [1000, [A], A_MOVED_V],
+      ]),
+    ]);
+    const { proposal, after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
+    expect(divergences(after, 1000)).toEqual([]);
+    expect(divergences(after, 500)).toEqual([]);
+    // 1000 年の A は記録どおり (20,0)-(30,10)。
+    expect(coordsAt(after, 'A', 1000)).toEqual([
+      [20, 0],
+      [30, 0],
+      [30, 10],
+      [20, 10],
+    ]);
+    // 新しい片は (6,0)-(10,10) のまま。右の 2 角は新しい id（後の錨で動く s1・s2 を使い回さない）。
+    const piece = String(proposal.newFeature.id);
+    expect(coordsAt(after, piece, 1000).map(([lon]) => lon).sort((x, y) => x - y)).toEqual([6, 6, 10, 10]);
+    const pieceIds = ringIdsAt(after, piece, 500);
+    expect(pieceIds).not.toContain('s1');
+    expect(pieceIds).not.toContain('s2');
+    // 継承先が引く左の 2 角は元の id のまま（後の錨は継承先自身のもので食い違わない）。
+    expect(ringIdsAt(after, 'A', 500)).toContain('a0');
+    expect(ringIdsAt(after, 'A', 500)).toContain('a3');
+  });
+
+  it('隣が後の錨で共有頂点を動かしていても、新しい片と食い違わず、動かない隣は同じ値のまま', () => {
+    // B は A の右の辺を共有し、1000 年に s1・s2 を右へ動かす（A も同じ年に同じだけ動く）。
+    // L は左の辺 a0–a3 を共有し動かない（縦の線 x=6 はこの辺を切らない）。
+    const bMoved = [v('s1', 30, 0), v('b1', 40, 0), v('b2', 40, 10), v('s2', 30, 10)];
+    const aMoved = [v('a0', 0, 0), v('s1', 30, 0), v('s2', 30, 10), v('a3', 0, 10)];
+    const lV = [v('l0', -10, 0), v('a0', 0, 0), v('a3', 0, 10), v('l3', -10, 10)];
+    const root = project([
+      historyOver('A', [
+        [0, [A], A_V],
+        [1000, [A], aMoved],
+      ]),
+      historyOver('B', [
+        [0, [B], B_V],
+        [1000, [B], bMoved],
+      ]),
+      history('C', [leaf('C', ['l0', 'a0', 'a3', 'l3'])], lV),
+    ]);
+    const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
+    expect(divergences(after, 500)).toEqual([]);
+    expect(divergences(after, 1000)).toEqual([]);
+    // B は 500 年に新しい id へ付け替えた錨を持つ（この頂点は本当に後で動くので要る）。1000 年の記録はそのまま。
+    expect(historyOf(after, 'B').series.entries.map((e) => e.start.year)).toEqual([0, 500, 1000]);
+    expect(coordsAt(after, 'B', 1000)).toEqual([
+      [30, 0],
+      [40, 0],
+      [40, 10],
+      [30, 10],
+    ]);
+    // C は触られない。
+    expect(historyOf(after, 'C')).toBe(historyOf(root, 'C'));
+  });
+});
+
+describe('結ぶ — 後の錨で動く頂点は結んだ国に使い回さない（GPT の審査の指摘）', () => {
+  it('結んだ元の国が後の錨で同じ id のまま動いていても、結んだ国と食い違わない', () => {
+    const root = project([
+      historyOver('A', [
+        [0, [A], A_V],
+        [1000, [A], A_MOVED_V],
+      ]),
+      history('B', [BH], BH_V),
+    ]);
+    const { proposal, after } = mergeAt(root, ['A', 'B'], 500);
+    expect(divergences(after, 500)).toEqual([]);
+    expect(divergences(after, 1000)).toEqual([]);
+    const resultIds = ringIdsAt(after, String(proposal.resultFeatureId), 500);
+    // 後で動く A の角は新しい id、動かない B の角は元の id。
+    expect(resultIds).not.toContain('a0');
+    expect(resultIds).not.toContain('a3');
+    expect(resultIds).toContain('b1');
+    expect(resultIds).toContain('b2');
+    expect(coordsAt(after, 'A', 1000)).toEqual([
+      [20, 0],
+      [30, 0],
+      [30, 10],
+      [20, 10],
+    ]);
+  });
+
+  it('共有頂点を持つ隣が後の錨で動き、そのとき結んだ元が終わっていても、結んだ国と食い違わない', () => {
+    // C は A と上の辺 a3–s2 を共有し、1000 年にその 2 点を上へ動かす。A・B は 800 年で終わる。
+    const cMoved = [v('a3', 0, 15), v('s2', 10, 15), v('c2', 10, 20), v('c3', 0, 20)];
+    const root = project([
+      historyOver('A', [[0, [A], A_V]], 800),
+      historyOver('B', [[0, [BH], BH_V]], 800),
+      historyOver('C', [
+        [0, [C], C_V],
+        [1000, [C], cMoved],
+      ]),
+    ]);
+    const { proposal, after } = mergeAt(root, ['A', 'B'], 500);
+    expect(divergences(after, 500)).toEqual([]);
+    expect(divergences(after, 1000)).toEqual([]);
+    const resultIds = ringIdsAt(after, String(proposal.resultFeatureId), 500);
+    expect(resultIds).not.toContain('a3');
+    expect(resultIds).not.toContain('s2');
+    // C は 500 年に付け替えの錨を持ち、1000 年の記録はそのまま。
+    expect(historyOf(after, 'C').series.entries.map((e) => e.start.year)).toEqual([0, 500, 1000]);
+    expect(coordsAt(after, 'C', 1000)).toEqual([
+      [0, 15],
+      [10, 15],
+      [10, 20],
+      [0, 20],
+    ]);
   });
 });
