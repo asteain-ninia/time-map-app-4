@@ -279,6 +279,9 @@ function LedgerRowView(props: {
         data-testid={`ledger-mark-${id}`}
         aria-label={LEDGER_STRINGS.markAria(row.name)}
         checked={marked}
+        // 一覧は Tab の止まり所を 1 つにして、行の中は矢印で動く（WAI-ARIA の木の作法。
+        // バグ狩り 2026-11-08 の 3 回目 1-6）。行の部品は Tab の輪に入れない。
+        tabIndex={-1}
         disabled={markDisabledReason !== null}
         title={markDisabledReason ?? undefined}
         onChange={onToggleMark}
@@ -299,6 +302,7 @@ function LedgerRowView(props: {
         <button
           type="button"
           className="ledger__expander"
+          tabIndex={-1}
           data-testid={`ledger-expand-${id}`}
           aria-label={
             row.expanded
@@ -326,6 +330,7 @@ function LedgerRowView(props: {
         <button
           type="button"
           className="ledger__name"
+          tabIndex={-1}
           // T-1: 役割が同じ testid を持ち越す（一覧の行を選ぶ）。22 本の E2E がこれを使う。
           data-testid={`feature-list-item-${id}`}
           aria-pressed={active}
@@ -366,6 +371,7 @@ function LedgerRowView(props: {
         <button
           type="button"
           className="ledger__kind"
+          tabIndex={-1}
           data-testid={`ledger-kind-${id}`}
           title={row.kindLabel}
           onClick={() => onStartEdit('kindLabel')}
@@ -385,6 +391,7 @@ function LedgerRowView(props: {
       <button
         type="button"
         className="ledger__eye"
+        tabIndex={-1}
         data-testid={`ledger-eye-${id}`}
         aria-pressed={row.hidden}
         aria-label={
@@ -1202,11 +1209,33 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           selectFeature(row.featureId);
           return;
         }
+        // 行の部品は Tab の輪から外したので（1-6）、押せなくなる操作の鍵盤の口をここに置く。
+        // 空白 = 対象の印の切り替え（木の作法で空白は「選ぶ」）。メニューの鍵・Shift+F10 = 行の
+        // 右クリックと同じメニュー（隠す・種別・改名などはそこから届く）。
+        case ' ': {
+          const row = built.rows[at];
+          // 行の中のボタンが焦点を持つときは、そのボタンの空白（押す）を奪わない。
+          if (row === undefined || !editable || target !== scrollerRef.current) return;
+          e.preventDefault();
+          store.getState().toggleFeatureMark(row.featureId);
+          return;
+        }
+        case 'ContextMenu':
+        case 'F10': {
+          if (e.key === 'F10' && !e.shiftKey) return;
+          const row = built.rows[at];
+          if (row === undefined || onRowContextMenu === undefined || target !== scrollerRef.current) return;
+          e.preventDefault();
+          const el = document.getElementById(`ledger-row-${row.featureId as unknown as string}`);
+          const rect = (el ?? scrollerRef.current)?.getBoundingClientRect();
+          onRowContextMenu(row.featureId, rect?.left ?? 0, (rect?.bottom ?? 0) - 4);
+          return;
+        }
         default:
           return;
       }
     },
-    [built.rows, isHistory, moveTo, selectFeature, startEdit, store],
+    [built.rows, isHistory, moveTo, selectFeature, startEdit, store, editable, onRowContextMenu],
   );
 
   // メニュー・ショートカットからの指図（Alt+↑ / Alt+↓ / F2）。
