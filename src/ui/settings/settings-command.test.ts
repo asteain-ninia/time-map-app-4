@@ -22,7 +22,11 @@ import { timePointYear } from '../../domain/time/time-point';
 
 import { createPaletteChangeCommand } from '../coloring/palette-command';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
-import { fromPersistedUiSettings, toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
+import {
+  fromPersistedUiSettings,
+  projectSettingsOfRoot,
+  toPersistedUiSettings,
+} from '../file-ops/ui-settings-bridge';
 import { commandLabelJa } from '../shell/command-result';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../state/settings';
@@ -149,5 +153,38 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
     f.commitSettings({ projectName: 'x' });
     f.commitSettings({ defaultPaletteTheme: 'ocean' });
     expect(f.labels).toEqual(['設定の変更', '配色の変更']);
+  });
+});
+
+// GPT の審査（1-4）: ui の節を持たない有効なプロジェクトで名前だけ変えて取り消すと、取り消しの戻り先に
+// 新しい uiSettings を足していたので、保存した中身（uiSettings 無し）と一致せず未保存の印が残った。
+describe('ui の節を持たないプロジェクト（1-4）', () => {
+  it('名前を変えて取り消すと、元の形（uiSettings 無し）へ戻り、未保存の印が消える', () => {
+    const { uiSettings: _omit, ...noUi } = root();
+    void _omit;
+    const store: StoreApi<SessionStore<DomainProject>> = createSessionStore<DomainProject>({
+      initialDomain: noUi,
+      domainEquals: projectsEqual,
+      readDomainProjectSettings: projectSettingsOfRoot,
+      initial: { currentTime: T, projectSettings: DEFAULT_PROJECT_SETTINGS },
+    });
+    store.getState().markProjectSaved();
+    let history: History<DomainProject> = createHistory(store.getState().domain);
+    const command = createProjectSettingsChangeCommand(
+      store.getState().domain,
+      { ...DEFAULT_PROJECT_SETTINGS, projectName: '名前' },
+      () => toPersistedUiSettings(store.getState().projectSettings),
+    );
+    const step = historyExecute(history, command!);
+    history = step.history;
+    store.getState().applyCommandResult(step.history.state, step.result, undefined);
+    expect(store.getState().projectSettings.projectName).toBe('名前');
+    expect(store.getState().projectDirty).toBe(true);
+
+    const back = historyUndo(history);
+    store.getState().applyUndoRedoResult(back.history.state, back.result, undefined);
+    expect(back.history.state.uiSettings).toBeUndefined();
+    expect(store.getState().projectSettings.projectName).toBe('');
+    expect(store.getState().projectDirty).toBe(false);
   });
 });

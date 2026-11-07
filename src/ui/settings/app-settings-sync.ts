@@ -91,13 +91,19 @@ export function startAppSettingsSync<S>(
         return;
       }
       if (!alive || result.ok) return;
-      // 書けなかった値は効かせない: 書こうとした鍵だけ、店をディスクにある値へ戻し、理由を言う。
+      // 書けなかった値は効かせない: 書こうとした鍵を、店をディスクにある値へ戻し、理由を言う。
+      // ただし応答を待つ間に利用者が同じ鍵をまた変えていたら（店の値が書こうとした値と違う）、
+      // その新しい値は残す（続く書き込みがそれを書く）。戻すと新しい値まで消し、続く書き込みも
+      // ディスクの値を書いてしまう（GPT の審査）。
       const disk = appSettingsFromPrefs(result.prefs);
       const current = store.getState().appSettings;
-      store.getState().hydrateAppSettings({
-        ...current,
-        ...Object.fromEntries(keys.map((k) => [k, disk[k]])),
-      });
+      const untouched = keys.filter((k) => current[k] === patch[k]);
+      if (untouched.length > 0) {
+        store.getState().hydrateAppSettings({
+          ...current,
+          ...Object.fromEntries(untouched.map((k) => [k, disk[k]])),
+        });
+      }
       onWriteFailed(result.message);
     });
   };

@@ -8,13 +8,16 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
+import { DRAFT_DISCARD_STRINGS } from '../src/ui/shell/strings';
 
 import {
   addInputLayerBox,
   armAddAreaTool,
   commitOneFace,
   enterEditMode,
+  jumpToYear,
   launchApp,
+  leaveViewMode,
   listedFeatureCount,
   placeVertices,
   squareCorners,
@@ -114,3 +117,44 @@ test('1-4 下書きを持ったままプロジェクト名だけ変えても、�
     await app.close();
   }
 });
+
+// GPT の審査（1-4）: 範囲の設定を取り消して表示年が丸まり、打ちかけの下書きを捨てたとき、その知らせを
+// 「元に戻しました: 設定の変更」が上書きしていた（保存のときだけ言い直していた）。取り消し・やり直しでも
+// 同じ確定で出た補正の文を言い直す。打ちかけの間の Ctrl+Z は道具の点を戻すので、編集のメニューから取り消す。
+for (const tool of ['add', 'ring'] as const) {
+  test(`1-4 範囲の設定を取り消して表示年が丸まったら、下書きを捨てたことが読める（${tool}）`, async () => {
+    const { app, page } = await launchApp();
+    try {
+      // 鍵を開けてから設定を開く（読むだけではプロジェクト設定を変えられない＝K-6）。
+      await leaveViewMode(page);
+      // 面は範囲を広げる前に 0 年で足す（後の年まで続く）。取り消しの先頭が設定の変更になるように。
+      const face = tool === 'ring' ? await commitOneFace(page) : null;
+      if (face !== null) await page.getByTestId('tool-edit.select').click();
+      await saveProjectFields(page, { [PROJECT_FIELD_STRINGS.timelineMaxYear]: '20000' });
+      await jumpToYear(page, 15000);
+      if (face === null) {
+        await armAddAreaTool(page);
+        const b = await addInputLayerBox(page);
+        await placeVertices(page, squareCorners(b.x + b.width / 2, b.y + b.height / 2, 40));
+        await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
+      } else {
+        const { cx, cy } = face;
+        await page.getByTestId('tool-edit.ring').click();
+        await page.mouse.click(cx, cy);
+        for (const [dx, dy] of [[-40, -40], [40, -40], [0, 40]] as const) {
+          await page.mouse.click(cx + dx, cy + dy);
+        }
+        await expect(page.getByTestId('ring-edit-vertex-count')).toHaveText('3');
+      }
+      const discarded = DRAFT_DISCARD_STRINGS.discarded(tool === 'add' ? 4 : 3);
+      await page.getByTestId('menu-edit').click();
+      await page.getByTestId('menu-items-edit').locator('[data-command="edit.undo"]').click();
+      await expect(page.getByTestId('timeline-current')).toHaveText('10000年');
+      await expect(page.getByTestId('statusbar-result')).toContainText(
+        DRAFT_DISCARD_STRINGS.rangeClampedDiscarded('10000年', discarded),
+      );
+    } finally {
+      await app.close();
+    }
+  });
+}

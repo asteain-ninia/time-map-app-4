@@ -74,8 +74,8 @@ function makeSwapCommand(
  *                    （合成ルートは `toPersistedUiSettings(店のプロジェクト設定)` を渡す）。
  *
  * 操作名は、変わったのがパレットの 2 項目だけなら「配色の変更」、ほかの鍵を含めば「設定の変更」。
- * 根が uiSettings を持たないときの取り消しの戻り先は、変更前の設定を書き込んだ根にする（そうしないと
- * 取り消しで店へ写し返す値が無く、店が新しい設定のまま残る。以前のパレットの命令と同じ扱い）。
+ * 取り消しの戻り先は元の根そのもの（uiSettings の有無まで）。uiSettings の無い根は、店の写し返し
+ * （`projectSettingsOfRoot`）が既定の設定として読む。
  */
 export function createProjectSettingsChangeCommand(
   root: DomainRoot,
@@ -86,7 +86,9 @@ export function createProjectSettingsChangeCommand(
   const changed = changedProjectKeys(fromPersistedUiSettings(base), next);
   if (changed.length === 0) return null;
   const label = changed.every(isPaletteSettingKey) ? UI_COMMAND_LABEL.Palette : UI_COMMAND_LABEL.Settings;
-  const baseline: DomainRoot = root.uiSettings === undefined ? { ...root, uiSettings: base } : root;
   const finalState: DomainRoot = { ...root, uiSettings: { ...base, ...toPersistedUiSettings(next) } };
-  return makeSwapCommand(label, baseline, finalState);
+  // 取り消しの戻り先は元の根そのもの（ui の節の有無まで）。節を足すと、保存した中身（節無し）と
+  // 一致せず未保存の印が残る（GPT の審査）。節の無い根の設定は既定として店へ写し返される
+  // （`projectSettingsOfRoot`）。
+  return makeSwapCommand(label, root, finalState);
 }

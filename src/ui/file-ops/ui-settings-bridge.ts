@@ -18,8 +18,8 @@
 // at the type level, so a future field added to one side fails to compile here
 // until added to the other (教訓 5.36 境界を先に固定する).
 
-import type { UiSettings } from '../../domain/persistence/index';
-import type { ProjectSettings } from '../state/settings';
+import type { DomainProject, UiSettings } from '../../domain/persistence/index';
+import { DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../state/settings';
 
 /**
  * Map the live store project settings into the persisted `UiSettings` shape (SAVE
@@ -84,4 +84,15 @@ export function fromPersistedUiSettings(ui: UiSettings): ProjectSettings {
     zoomMin: p.zoomMin,
     zoomMax: p.zoomMax,
   };
+}
+
+/**
+ * 根（記録）が表すプロジェクト設定。**ui の節を持たない根は既定の設定**（読み込みが店へ入れるのと
+ * 同じ規則。ここが唯一の決め所）。店が命令の確定・取り消し・やり直しのたびに写し返すのもこれを
+ * 通るので、ui の節を持たないプロジェクトで設定を変えて取り消すと、根は元の形（ui の節無し）へ
+ * 戻り、店も既定へ戻る（GPT の審査。以前は取り消しの戻り先に ui の節を足していたので、保存した
+ * 中身と一致せず未保存の印が残った）。
+ */
+export function projectSettingsOfRoot(root: Pick<DomainProject, 'uiSettings'>): ProjectSettings {
+  return root.uiSettings === undefined ? DEFAULT_PROJECT_SETTINGS : fromPersistedUiSettings(root.uiSettings);
 }

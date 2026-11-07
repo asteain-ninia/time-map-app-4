@@ -192,3 +192,43 @@ describe('利用者が変えたら書く（1-3）', () => {
     expect(mem.writes).toEqual([]);
   });
 });
+
+// GPT の審査（1-3 の手直し）: 先の書き込みが失敗したとき、応答を待つ間に同じ項目をまた変えていた
+// なら、その新しい値まで店からディスクの値へ戻し、続く書き込みもディスクの値を書いていた。
+describe('書けなかった値を戻すのは、そのあと変えていない項目だけ（1-3）', () => {
+  it('ディスク 50、12 を書く応答待ちに 33 へ変え、12 だけ失敗 → 店もディスクも 33', async () => {
+    const store = makeStore();
+    let disk: AppPrefs = DEFAULT_APP_PREFS;
+    const writes: Partial<AppPrefs>[] = [];
+    const gate: { release: () => void } = { release: () => undefined };
+    const port: AppSettingsPrefsPort = {
+      readAppPrefs: async () => disk,
+      writeAppPrefs: async (patch) => {
+        writes.push(patch);
+        if (writes.length === 1) {
+          await new Promise<void>((done) => {
+            gate.release = done;
+          });
+          return { ok: false, prefs: disk, message: '書けませんでした' };
+        }
+        disk = { ...disk, ...patch };
+        return { ok: true, prefs: disk };
+      },
+    };
+    const failed = vi.fn();
+    const stop = startAppSettingsSync(store, port, failed);
+    await flush();
+    store.getState().updateAppSetting('snapDistancePx', 12);
+    await flush();
+    store.getState().updateAppSetting('snapDistancePx', 33);
+    await flush();
+    gate.release();
+    await flush();
+    await flush();
+    expect(failed).toHaveBeenCalledWith('書けませんでした');
+    expect(store.getState().appSettings.snapDistancePx).toBe(33);
+    expect(writes).toEqual([{ snapDistancePx: 12 }, { snapDistancePx: 33 }]);
+    expect(disk.snapDistancePx).toBe(33);
+    stop();
+  });
+});

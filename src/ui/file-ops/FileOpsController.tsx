@@ -43,7 +43,6 @@ import type {
 import type { ZoomRange } from '../../render/camera';
 
 import type { SessionStore } from '../state/store';
-import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { fileNameOf } from '../shell/status-format';
 import type { StatusMessageStore } from '../shell/status-message';
@@ -53,6 +52,7 @@ import { fromSavedBundle, toSavedBundle } from '../discovery/bundle';
 import { buildFileCommandPorts, cameraZoomRange, type FileOpsHost } from './bridge';
 import {
   fromPersistedUiSettings,
+  projectSettingsOfRoot,
   toPersistedUiSettings,
 } from './ui-settings-bridge';
 import {
@@ -932,10 +932,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
         store.getState().reflectLoadedProject(project, {
           // アプリ全体設定は渡さない（読み込みで変えない。1-3）。
-          projectSettings:
-            project.uiSettings === undefined
-              ? DEFAULT_PROJECT_SETTINGS
-              : fromPersistedUiSettings(project.uiSettings),
+          projectSettings: projectSettingsOfRoot(project),
           ledgerBundle,
           ...(notOnDisk ? { notOnDisk: true } : {}),
         });

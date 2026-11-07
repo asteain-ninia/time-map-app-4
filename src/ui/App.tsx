@@ -331,7 +331,7 @@ import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
 import { createProjectSettingsChangeCommand } from './settings/settings-command';
-import { fromPersistedUiSettings, toPersistedUiSettings } from './file-ops/ui-settings-bridge';
+import { projectSettingsOfRoot, toPersistedUiSettings } from './file-ops/ui-settings-bridge';
 import type { ProjectSettings } from './state/settings';
 import {
   HIT_KIND,
@@ -440,8 +440,8 @@ export function App(): JSX.Element {
         // 確定した根の uiSettings からプロジェクト設定を読み、店へ写し返させる（設定の板の［保存］が
         // 取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。根が uiSettings を持たなければ undefined
         // （店の値のまま）。App が店のために DomainProject.uiSettings を読むのはここだけ。
-        readDomainProjectSettings: (domain) =>
-          domain.uiSettings === undefined ? undefined : fromPersistedUiSettings(domain.uiSettings),
+        // ui の節を持たない根は既定の設定（読み込みと同じ規則。projectSettingsOfRoot が唯一の決め所）。
+        readDomainProjectSettings: projectSettingsOfRoot,
       }),
     [],
   );
@@ -902,6 +902,21 @@ export function App(): JSX.Element {
       const joined = `${clamp.text}${text}`;
       rangeClampNoticeRef.current = { text: joined, timeKey };
       statusMessageStore.notice(joined);
+    },
+    [statusMessageStore],
+  );
+  /**
+   * 確定（設定の［保存］・取り消し・やり直し）を走らせ、その途中で表示年の補正の文（下書きを捨てた・
+   * 手放した。B112・B118）が出ていたら、確定の結果の文（「設定の変更を行いました」「元に戻しました: …」）
+   * のあとで言い直す。補正の文は店の出口の関門が確定の途中で出すので、何もしないと結果の文が上書きして
+   * 捨てたことが読めない（1-4 と GPT の審査）。保存・取り消し・やり直しはこの 1 本を通す。
+   */
+  const keepRangeClampNotice = useCallback(
+    (commit: () => void): void => {
+      const before = rangeClampNoticeRef.current;
+      commit();
+      const clamp = rangeClampNoticeRef.current;
+      if (clamp !== null && clamp !== before) statusMessageStore.notice(clamp.text);
     },
     [statusMessageStore],
   );
@@ -1719,16 +1734,13 @@ export function App(): JSX.Element {
         toPersistedUiSettings(store.getState().projectSettings),
       );
       if (command === null) return;
-      // 範囲を狭めて表示年が丸まると、打ちかけの下書きを捨てたことを状態行で言う（B112。店の出口の
-      // 関門が、確定の途中で言う）。確定の漏斗はそのあとで「設定の変更を行いました」と言うので、
-      // そのままだと捨てたことが読めない。同じ確定で補正の文が出たら、それを言い直す（後から来る
-      // 「手放した」の文も、補正の文の後ろへ続く＝B118）。
-      const clampBefore = rangeClampNoticeRef.current;
-      recordCommand(command, undefined, store.getState().currentTime);
-      const clamp = rangeClampNoticeRef.current;
-      if (clamp !== null && clamp !== clampBefore) statusMessageStore.notice(clamp.text);
+      // 範囲を狭めて表示年が丸まると、打ちかけの下書きを捨てたことを状態行で言う（B112）。確定の漏斗が
+      // そのあとで言う「設定の変更を行いました」に上書きされないよう、補正の文を言い直す。
+      keepRangeClampNotice(() => {
+        recordCommand(command, undefined, store.getState().currentTime);
+      });
     },
-    [store, recordCommand, statusMessageStore],
+    [store, recordCommand, keepRangeClampNotice],
   );
 
   // Keep the edit-session's commit-handler ref pointed at the current recordCommit.
@@ -1934,8 +1946,11 @@ export function App(): JSX.Element {
       // last SAVED baseline (applyUndoRedoResult) instead of forcing it true, so undoing
       // back to the saved state clears the unsaved-changes warning. An ordinary edit
       // still dirties through applyCommandResult (recordCommand) — that path is unchanged.
-      applyHistoryStep(step, undefined);
-      statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
+      // 設定の取り消しで表示年が丸まったら、下書きを捨てた文を言い直す（保存と同じ 1 本）。
+      keepRangeClampNotice(() => {
+        applyHistoryStep(step, undefined);
+        statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
+      });
     };
     const runRedo = (): void => {
       // Recover the preference the commit promoted for the command redo re-applies
@@ -1950,8 +1965,10 @@ export function App(): JSX.Element {
       if (step.history === historyRef.current) return;
       // Symmetric to runUndo: a redo recomputes dirty against the saved baseline (redoing
       // away from the saved state re-dirties; redoing back onto it stays clean).
-      applyHistoryStep(step, preference);
-      statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
+      keepRangeClampNotice(() => {
+        applyHistoryStep(step, preference);
+        statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
+      });
     };
     registry.register(COMMAND_ID.EditUndo, {
       run: runUndo,
@@ -1966,7 +1983,14 @@ export function App(): JSX.Element {
       registry.unregister(COMMAND_ID.EditUndo);
       registry.unregister(COMMAND_ID.EditRedo);
     };
-  }, [registry, store, refreshUndoRedoEnabled, statusMessageStore, restoreRemovedSurveyLine]);
+  }, [
+    registry,
+    store,
+    refreshUndoRedoEnabled,
+    statusMessageStore,
+    restoreRemovedSurveyLine,
+    keepRangeClampNotice,
+  ]);
 
   // 増分 8C の手直し（反証 #2）: 消した測量の線の覚えが変わったら、元に戻すの可否（メニュー・
   // 状態行の取り消し枠）を描き直し、覚えが捨てられたら状態行の［戻す］ボタンだけを外す。

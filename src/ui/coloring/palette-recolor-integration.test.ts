@@ -35,7 +35,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 
-import { fromPersistedUiSettings, toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
+import { projectSettingsOfRoot, toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { clearLiveLookupCache, featureByIdAt } from '../live-lookup';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { DEFAULT_PROJECT_SETTINGS, type PaletteSelection } from '../state/settings';
@@ -130,8 +130,8 @@ function makeFunnel(initialDomain: DomainProject) {
   const store: StoreApi<SessionStore<DomainProject>> = createSessionStore<DomainProject>({
     initialDomain,
     domainEquals: projectsEqual,
-    readDomainProjectSettings: (d) =>
-      d.uiSettings === undefined ? undefined : fromPersistedUiSettings(d.uiSettings),
+    // App と同じ読み方（ui の節の無い根は既定の設定）。
+    readDomainProjectSettings: projectSettingsOfRoot,
     initial: {
       currentTime: T,
       projectSettings: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'default', customPalette: [] },
@@ -292,9 +292,8 @@ describe('F2 — pre-ui project: palette undo restores the OLD palette to store 
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244');
     expect(store.getState().projectSettings.defaultPaletteTheme).toBe('ocean');
 
-    // Undo: F2 — the command's baseline was materialised with the OLD (default) palette,
-    // so the mirror reflects it back. Pre-fix the baseline was the uiSettings-less root,
-    // the mirror SKIPPED, and the store stayed on ocean.
+    // Undo: F2 — 取り消しは元の根（ui の節無し）へ戻り、店の写し返しはそれを既定の設定として読む
+    // （projectSettingsOfRoot。GPT の審査で、戻り先に節を足す形をやめた）。
     undo();
     expect(store.getState().projectSettings.defaultPaletteTheme).toBe('default');
     expect(store.getState().projectSettings.customPalette).toEqual([]);
