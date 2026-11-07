@@ -685,6 +685,7 @@ export {
   reresolveAfterStructureChange,
   type ExistenceAtTime,
   revalidateForTime,
+  revalidateForTimeMove,
   revalidateForDisplay,
 } from './selection/index';
 

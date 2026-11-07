@@ -118,7 +118,7 @@ describe('createLiveExistenceResolver', () => {
 });
 
 describe('session store wired with the live existence resolver (App.tsx wiring)', () => {
-  it('drops the active feature when a time change moves past its existence', () => {
+  it('B26: keeps the active feature when a time change moves past its existence', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const root = withLeaf(emptyProject(), a, 1000);
 
@@ -138,14 +138,13 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     // Selected while present.
     expect(store.getState().activeFeature).toBe(a.feature.id);
 
-    // A time change BACK to before the feature exists must deselect it (FR-64/66/70).
+    // B26（2026-11-03 の所有者の裁定）: 存在する前の年へ動かしても選択は保つ（旧版は外していた）。
     store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.Slider);
-    expect(store.getState().activeFeature).toBeNull();
+    expect(store.getState().activeFeature).toBe(a.feature.id);
 
-    // Returning to a time it exists keeps it deselected (no auto-reselect), but a
-    // re-selection then survives a time change that stays within existence.
+    // 存在する年へ戻れば、選び直さずにそのまま選んだ状態で続く。
     store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.Slider);
-    store.getState().setActiveFeature(a.feature.id);
+    expect(store.getState().activeFeature).toBe(a.feature.id);
     store.getState().setCurrentTime(timePointYear(3000), TIME_CHANGE_SOURCE.Slider);
     expect(store.getState().activeFeature).toBe(a.feature.id);
   });

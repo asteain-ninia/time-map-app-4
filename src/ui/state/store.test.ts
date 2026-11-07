@@ -377,8 +377,9 @@ describe('受け入れ基準 3: time-change re-validation', () => {
     TIME_CHANGE_SOURCE.Playback,
   ];
 
+  // B26（2026-11-03 の所有者の裁定）: 年を動かしても選んでいる地物は保つ。旧版はここで外していた。
   it.each(ALL_SOURCES)(
-    'deselects an active feature absent at the new time via the %s path',
+    'B26: keeps an active feature absent at the new time via the %s path',
     (source) => {
       // Feature A does NOT exist at the new time.
       const existence = resolverWith(new Set<string>(), new Set<string>());
@@ -386,10 +387,29 @@ describe('受け入れ基準 3: time-change re-validation', () => {
 
       store.getState().setCurrentTime(timePointYear(500), source);
 
-      expect(store.getState().activeFeature).toBeNull();
+      expect(store.getState().activeFeature).toBe(f('A'));
       expect(store.getState().lastTimeChangeSource).toBe(source);
     },
   );
+
+  it('B26: keeps the feature but drops its vertex selection when the owner is absent at the new time', () => {
+    const existence = resolverWith(new Set<string>(), new Set<string>());
+    const store = makeStore(existence, {
+      ...VERTEX_TOOL,
+      activeFeature: f('A'),
+      vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1')]) },
+    });
+    store.getState().setCurrentTime(timePointYear(100), TIME_CHANGE_SOURCE.Slider);
+    expect(store.getState().activeFeature).toBe(f('A'));
+    expect(store.getState().vertexSelection).toBeNull();
+  });
+
+  it('B26: 範囲の補正で年が動いても、選んでいる地物は保つ', () => {
+    const existence = resolverWith(new Set<string>(), new Set<string>());
+    const store = makeStore(existence, { activeFeature: f('A') });
+    store.getState().setProjectTimelineRangeYears(0, 50);
+    expect(store.getState().activeFeature).toBe(f('A'));
+  });
 
   it.each(ALL_SOURCES)(
     'keeps an active feature still present at the new time via the %s path',
@@ -428,7 +448,12 @@ describe('受け入れ基準 3: time-change re-validation', () => {
   it('delegates existence to the injected resolver (no re-implementation)', () => {
     const featureExistsAt = vi.fn(() => false);
     const vertexExistsAt = vi.fn(() => false);
-    const store = makeStore({ featureExistsAt, vertexExistsAt }, { activeFeature: f('A') });
+    // A time move keeps the active feature (B26), so give it a vertex selection: the
+    // vertex owner is what the time path asks the resolver about.
+    const store = makeStore({ featureExistsAt, vertexExistsAt }, {
+      ...VERTEX_TOOL,
+      vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1')]) },
+    });
 
     store.getState().setCurrentTime(timePointYear(1), TIME_CHANGE_SOURCE.NumericJump);
     // The store called the injected predicate rather than computing existence itself.

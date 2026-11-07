@@ -33,6 +33,7 @@ import {
   reresolveAfterStructureChange,
   revalidateForDisplay,
   revalidateForTime,
+  revalidateForTimeMove,
   toggleVertex,
   withActiveFeature,
   withoutVertexSet,
@@ -941,7 +942,8 @@ function deriveTimelineState(
     timelineMax,
     calendar,
   );
-  const revalidated = revalidateForTime(
+  // 範囲の補正で年が動くのも **年の移動**なので、選んでいる地物は保つ（B26。setCurrentTime と同じ）。
+  const revalidated = revalidateForTimeMove(
     selection,
     clampedTime,
     existenceAtTime(existence),
@@ -1792,7 +1794,10 @@ export function createSessionStore<S>(
       for (const gate of timeChangeGates) {
         if (gate(clamped, source, andThen)) return;
       }
-      const next = revalidateForTime(
+      // **年を動かしても、選んでいる地物は保つ**（B26。2026-11-03 の所有者の裁定）。その年に
+      // 存在しないことは素性欄が言い、存在する年へ戻ればそのまま選んだ状態で続く。その年に
+      // 存在しない頂点の選択だけは外す（描けず掴めない）。
+      const next = revalidateForTimeMove(
         selection,
         clamped,
         existenceAtTime(existence),
