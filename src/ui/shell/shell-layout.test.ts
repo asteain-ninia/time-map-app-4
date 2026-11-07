@@ -376,6 +376,19 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     );
   });
 
+  it('道具のレールの左右の余白は、いちばん長い名前（◎ リング編集）が入る幅を残す', () => {
+    // 文字に使える幅 = 88 − 枠線 1 − レールの左右 − ボタンの左右 padding − ボタンの枠線 2。
+    const railSide = px(decl(ruleBody('.toolbar'), 'padding')?.split(' ')[1], '.toolbar の padding（横）');
+    const btnSide = px(
+      decl(ruleBody('.toolbar button'), 'padding')?.split(' ')[1],
+      '.toolbar button の padding（横）',
+    );
+    const railW = px(decl(ruleBody('.app-shell'), '--shell-toolbar-w'), '--shell-toolbar-w');
+    const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2;
+    // 実測: 「◎ リング編集」は 75px（4px 余白では 70px しか無く 5px 切れた）。
+    expect(textWidth).toBeGreaterThanOrEqual(77);
+  });
+
   it('道具のボタンは padding と枠線を高さの内側に入れる（border-box）', () => {
     // **これが手直し D2 の本体である。** `box-sizing` が既定（content-box）だと
     // `min-height: 32px` は「中身だけで 32px」の意味になり、実物は 32 ＋ padding 8 ＋
