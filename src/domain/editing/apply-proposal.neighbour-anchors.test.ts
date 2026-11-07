@@ -825,3 +825,58 @@ describe('結ぶ — 集約地物の中間の錨にその頂点を引く子が�
   });
 });
 
+// --- B145: 切られた辺の端が後ろの錨で動いて切り口が辺から外れるなら、その錨には切り口を入れない ---------
+
+describe('分ける — 切り口が後ろの錨の辺から外れるなら、その錨には切り口を入れない（B145）', () => {
+  // A は 600 年で終わる。線 L は A の下の辺 a0(0,0)–s1(10,0) を引く。500 年に x=6 で分けると下の辺は
+  // (6,0) で切られる。L の 700 年の錨では辺の端が動いている。
+  const lineL = lineOf('L', ['l0', 'a0', 's1', 'l3']);
+  const lAt = (a0: [number, number], s1: [number, number]) => [
+    v('l0', -5, -5),
+    v('a0', ...a0),
+    v('s1', ...s1),
+    v('l3', 15, -5),
+  ];
+  const run = (a0: [number, number], s1: [number, number]) => {
+    const root = project([
+      historyOver('A', [[0, [A], A_V]], 600),
+      historyOver('L', [
+        [0, [lineL], lAt([0, 0], [10, 0])],
+        [700, [lineL], lAt(a0, s1)],
+      ]),
+    ]);
+    return splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]).after;
+  };
+
+  it('端が辺の延長上でない所へ動いた錨には入れず、その錨の線は記録どおり', () => {
+    const after = run([0, 0], [10, 3]);
+    // 500 年の L には切り口が入る（分けた年）。
+    expect(lineCoordsAt(after, 'L', 500)).toEqual([
+      [-5, -5],
+      [0, 0],
+      [6, 0],
+      [10, 0],
+      [15, -5],
+    ]);
+    // 700 年は (6,0) が動いた辺 (0,0)–(10,3) の上に無いので入れない。
+    expect(lineCoordsAt(after, 'L', 700)).toEqual([
+      [-5, -5],
+      [0, 0],
+      [10, 3],
+      [15, -5],
+    ]);
+    for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
+  });
+
+  it('端が辺の延長上を動いても、切り口が辺の外に出た錨には入れない', () => {
+    // a0 が (8,0) へ動くと、辺は (8,0)–(10,0) になり (6,0) はその外。
+    const after = run([8, 0], [10, 0]);
+    expect(lineCoordsAt(after, 'L', 700)).toEqual([
+      [-5, -5],
+      [8, 0],
+      [10, 0],
+      [15, -5],
+    ]);
+    for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
+  });
+});

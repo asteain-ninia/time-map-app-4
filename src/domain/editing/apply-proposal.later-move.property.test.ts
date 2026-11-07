@@ -273,9 +273,60 @@ function coordKeysOf(f: Feature, store: VertexStore): string[] {
   return referencedVertexIds(f).map((id) => vertexCoordKey(getVertex(store, id)!.coordinate));
 }
 
+/** 地物の輪・線ごとの頂点 id の並び（輪は閉じる）。 */
+function containersOf(f: Feature): { readonly ids: readonly VertexId[]; readonly closed: boolean }[] {
+  if (f.kind === 'line') return [{ ids: f.vertexIds, closed: false }];
+  if (f.kind === 'leaf') return f.shape.rings.map((r) => ({ ids: r.vertexIds, closed: true }));
+  return [];
+}
+
+/** 点 p から線分 a–b までの距離。 */
+function distanceToSegment(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): number {
+  const dx = b.lon - a.lon;
+  const dy = b.lat - a.lat;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 <= 0 ? 0 : Math.min(1, Math.max(0, ((p.lon - a.lon) * dx + (p.lat - a.lat) * dy) / len2));
+  return Math.hypot(a.lon + dx * t - p.lon, a.lat + dy * t - p.lat);
+}
+
+/**
+ * 後の錨に足された点（切り口）は、その錨の辺の上にある（B145）: 元に無い点は、輪・線の並びで前後の
+ * 元の点を結ぶ辺の上に乗っている（その錨の形を変えない）。
+ */
+function assertAddedPointsOnEdges(
+  f: Feature,
+  store: VertexStore,
+  originalKeys: ReadonlySet<string>,
+  label: string,
+): void {
+  for (const { ids, closed } of containersOf(f)) {
+    const pts = ids.map((id) => getVertex(store, id)!.coordinate);
+    const original = pts.map((p) => originalKeys.has(vertexCoordKey(p)));
+    const n = pts.length;
+    pts.forEach((p, i) => {
+      if (original[i]) return;
+      const find = (step: 1 | -1): WorldCoordinate | undefined => {
+        for (let k = 1; k < n; k += 1) {
+          const j = closed ? (i + step * k + n) % n : i + step * k;
+          if (j < 0 || j >= n) return undefined;
+          if (original[j]) return pts[j];
+        }
+        return undefined;
+      };
+      const prev = find(-1);
+      const next = find(1);
+      expect(prev !== undefined && next !== undefined, `${label}: 足された点の前後に元の点がある`).toBe(true);
+      expect(
+        distanceToSegment(p, prev!, next!),
+        `${label}: 足された点 (${String(p.lon)}, ${String(p.lat)}) は辺の上`,
+      ).toBeLessThan(3e-7);
+    });
+  }
+}
+
 /**
  * 後の錨の記録された座標と期間はそのまま: 元の錨が引く座標の並びは、直した後の錨が引く座標の並びから
- * 「元に無い点（切り口として足された点）」を除いたものと同じ。
+ * 「元に無い点（切り口として足された点）」を除いたものと同じで、足された点はその錨の辺の上にある。
  */
 function assertLaterAnchorsKeepCoordinates(before: DomainProject, after: DomainProject, t: number): void {
   for (const hb of before.histories) {
@@ -292,6 +343,7 @@ function assertLaterAnchorsKeepCoordinates(before: DomainProject, after: DomainP
         const set = new Set(keysBefore);
         const keysAfter = coordKeysOf(fa, ea!.anchor.snapshot.vertices).filter((k) => set.has(k));
         expect(keysAfter, `${String(fb.id)} の ${String(eb.start.year)} 年の座標`).toEqual(keysBefore);
+        assertAddedPointsOnEdges(fa, ea!.anchor.snapshot.vertices, set, `${String(fb.id)} の ${String(eb.start.year)} 年`);
       }
     }
   }
