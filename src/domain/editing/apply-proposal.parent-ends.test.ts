@@ -348,6 +348,40 @@ describe('親が後の年に居なくなる予告（B146）', () => {
     ).toBeNull();
   });
 
+  it('移される側が親より後に終わり、親が再び現れないなら、再び現れるとは言わない（対象の終わりを親の再登場にしない）', () => {
+    const root = project();
+    const a = square('A', 0);
+    const histories = root.histories.map((h) =>
+      h.featureId === asFeatureId('A') ? history('A', [a.feature], a.vertices, 3000, 3700) : h,
+    );
+    const absence = upcomingParentAbsence(histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar);
+    expect(absence?.from.year).toBe(PARENT_END);
+    expect(absence?.reappearsAt).toBeNull();
+  });
+
+  it('移される側に次の記録（別の親 Q）があるなら、今回の変更が効く区間（その記録まで）だけで数える', () => {
+    const root = project();
+    const a = square('A', 0);
+    const aQ = square('A', 0, 'Q');
+    const first = history('A', [a.feature], a.vertices, 3000, null).series.entries[0]!;
+    const later = createAnchorEntry(
+      createAnchor(asAnchorId('A-anc-later'), createAnchorSnapshot([aQ.feature], createVertexStore(aQ.vertices))),
+      timePointYear(3550),
+      null,
+    );
+    const histories = root.histories.map((h) =>
+      h.featureId === asFeatureId('A') ? { featureId: h.featureId, series: { entries: [first, later] } } : h,
+    );
+    // 3500 年の変更は 3550 年の記録までしか効かない。P が居なくなる 3600 年には届かない。
+    expect(
+      upcomingParentAbsence(histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar),
+    ).toBeNull();
+    // 3550 年より後の記録の無い所（3560 年の変更）なら 3600 年の予告が出る。
+    expect(
+      upcomingParentAbsence(histories, asFeatureId('P'), timePointYear(3560), [asFeatureId('A')], calendar)?.from.year,
+    ).toBe(PARENT_END);
+  });
+
   it('親がずっと居るなら null', () => {
     const root = project();
     expect(
