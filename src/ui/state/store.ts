@@ -2393,9 +2393,14 @@ export function createSessionStore<S>(
       // resetToDomain clears the selection to EMPTY before hydrate derives the range,
       // so derive against EMPTY_SELECTION (the post-reset selection) — preserving the
       // exact result of clearing the session first and deriving the range second.
+      //
+      // **開いたら時間軸の始まりから見る**（B62。2026-11-03 の所有者の裁定。設計書 §D.2 の
+      // 「プロジェクトを開き直す」の行の「既定へ」）。旧版は前のファイルで見ていた年を
+      // 持ち越していた（同じ範囲のファイルなら 1234 年のまま開いた）。新規も同じ入口を通る。
+      // 設定で範囲を変えたとき（下の 2 か所の呼び出し）は、今までどおりいまの年を丸める。
       const timelinePatch = deriveTimelineState(
         effectiveProject,
-        get().currentTime,
+        timePointYear(effectiveProject.timelineMinYear),
         EMPTY_SELECTION,
         existence,
         calendar,

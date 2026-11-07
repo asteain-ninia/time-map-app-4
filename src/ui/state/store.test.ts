@@ -1060,23 +1060,32 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     // The slider range now reflects the NEW project, not the previous 0..10000.
     expect(s.timelineMin).toEqual(timePointYear(0));
     expect(s.timelineMax).toEqual(timePointYear(100));
-    // currentTime (9000) was outside the new range and was clamped to the max bound.
-    expect(s.currentTime).toEqual(timePointYear(100));
+    // B62: a LOAD / NEW starts at the beginning of the NEW timeline (not the old year).
+    expect(s.currentTime).toEqual(timePointYear(0));
     // A LOAD / NEW is a clean baseline.
     expect(s.projectDirty).toBe(false);
   });
 
-  it('reflectLoadedProject keeps an in-range currentTime unchanged', () => {
+  it('B62: 別のファイルを開いたら、前に見ていた年を持ち越さず時間軸の始まりへ戻す', () => {
     const store = makeStore();
-    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(1234), TIME_CHANGE_SOURCE.NumericJump);
+    // 同じ 0〜10000 年の範囲のファイルでも持ち越さない（旧版は 1234 年のまま開いた）。
+    store.getState().reflectLoadedProject({ tag: 'd0' }, {
+      projectSettings: DEFAULT_PROJECT_SETTINGS,
+    });
+    expect(store.getState().currentTime).toEqual(
+      timePointYear(DEFAULT_PROJECT_SETTINGS.timelineMinYear),
+    );
+    // 始まりが 0 年でないファイルなら、その年へ。
+    store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     store.getState().reflectLoadedProject({ tag: 'd0' }, {
       projectSettings: {
         ...DEFAULT_PROJECT_SETTINGS,
-        timelineMinYear: 0,
-        timelineMaxYear: 100,
+        timelineMinYear: 800,
+        timelineMaxYear: 2000,
       },
     });
-    expect(store.getState().currentTime).toEqual(timePointYear(50));
+    expect(store.getState().currentTime).toEqual(timePointYear(800));
   });
 
   it('reflectLoadedProject with no project slice derives the range from the kept settings (pre-`ui` manifest)', () => {
@@ -1091,12 +1100,12 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
     store.getState().setCurrentTime(timePointYear(80), TIME_CHANGE_SOURCE.Slider);
     // A pre-`ui` manifest carries no settings: the kept settings still drive the
-    // derived range, and an in-range currentTime is preserved.
+    // derived range, and the time starts at that range's beginning (B62).
     store.getState().reflectLoadedProject({ tag: 'd0' }, {});
     const s = store.getState();
     expect(s.timelineMin).toEqual(timePointYear(0));
     expect(s.timelineMax).toEqual(timePointYear(100));
-    expect(s.currentTime).toEqual(timePointYear(80));
+    expect(s.currentTime).toEqual(timePointYear(0));
   });
 
   // 回帰 (bughunt2): reflectLoadedProject is the ATOMIC LOAD / NEW reflect. The
@@ -1188,10 +1197,10 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     // Settings hydrated to the loaded project (持ち越し防止).
     expect(s.projectSettings.zoomMax).toBe(12);
     expect(s.appSettings.renderFps).toBe(24);
-    // Derived range reflects the NEW project; out-of-range currentTime clamped in.
+    // Derived range reflects the NEW project; the time starts at its beginning (B62).
     expect(s.timelineMin).toEqual(timePointYear(0));
     expect(s.timelineMax).toEqual(timePointYear(100));
-    expect(s.currentTime).toEqual(timePointYear(100));
+    expect(s.currentTime).toEqual(timePointYear(0));
     // A LOAD / NEW is a clean baseline.
     expect(s.projectDirty).toBe(false);
   });
@@ -3009,7 +3018,8 @@ describe('年を直接書く経路も関門へ知らせる（書き込みの出�
     store.getState().reflectLoadedProject(store.getState().domain, {
       projectSettings: { ...store.getState().projectSettings, timelineMaxYear: 1200 },
     });
-    expect(store.getState().currentTime.year).toBe(1200);
+    // 読み込みは時間軸の始まりへ戻す（B62）。
+    expect(store.getState().currentTime.year).toBe(0);
     expect(sources).toHaveLength(2);
   });
 });
