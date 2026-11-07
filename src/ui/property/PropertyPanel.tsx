@@ -923,11 +923,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     const endsAt = existence.kind === 'present' ? existence.endsAt : null;
     return {
       onEndHere: () => onEndHere(id),
-      endHereLabel: PROPERTY_STRINGS.endHereLabel(formatYear(currentTime.year)),
+      endHereLabel: PROPERTY_STRINGS.endHereLabel(formatTimePoint(currentTime)),
       endHereDisabledReason: endHereDisabledReason?.(id) ?? null,
       ...(endsAt === null
         ? {}
-        : { endStateText: PROPERTY_STRINGS.endHereFuture(formatYear(endsAt.year)) }),
+        : { endStateText: PROPERTY_STRINGS.endHereFuture(formatTimePoint(endsAt)) }),
     };
   }, [targetFeatureId, onEndHere, endHereDisabledReason, currentTime, existence]);
 
@@ -1018,7 +1018,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             {PROPERTY_STRINGS.draftDiscardBody(
               PROPERTY_STRINGS.draftOrigin(
                 pendingDiscard.featureName,
-                formatYear(pendingDiscard.time.year),
+                formatTimePoint(pendingDiscard.time),
               ),
             )}
           </p>
@@ -1047,17 +1047,17 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
               選択は保つので、編集の欄が無い理由と、戻れば続けられることをここで読ませる。 */}
           <p className="property-panel__guidance" data-testid="property-absent-year">
-            {PROPERTY_STRINGS.absentAtYear(formatYear(currentTime.year))}
+            {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
           </p>
           <p className="property-panel__guidance" data-testid="end-here-state">
             {existence.kind === 'ended'
               ? existence.reappearsAt === null
-                ? PROPERTY_STRINGS.endHereState(formatYear(existence.endedAt.year))
+                ? PROPERTY_STRINGS.endHereState(formatTimePoint(existence.endedAt))
                 : PROPERTY_STRINGS.endHereStateReappears(
-                    formatYear(existence.endedAt.year),
-                    formatYear(existence.reappearsAt.year),
+                    formatTimePoint(existence.endedAt),
+                    formatTimePoint(existence.reappearsAt),
                   )
-              : PROPERTY_STRINGS.notYetState(formatYear(existence.startsAt.year))}
+              : PROPERTY_STRINGS.notYetState(formatTimePoint(existence.startsAt))}
           </p>
         </div>
       ) : feature === null ? (
@@ -1253,12 +1253,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 data-testid="save-no-change-note"
                 title={
                   editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-                    ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatYear(currentTime.year))
+                    ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
                     : EDIT_PLAN_STRINGS.noChangeNote
                 }
               >
                 {editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-                  ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatYear(currentTime.year))
+                  ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
                   : EDIT_PLAN_STRINGS.noChangeNote}
               </p>
             )}
@@ -1275,7 +1275,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                   data-testid="create-anchor-here"
                   onClick={() => onCreateAnchorHere(feature.id)}
                 >
-                  {EDIT_PLAN_STRINGS.createAnchorHereLabel(formatYear(currentTime.year))}
+                  {EDIT_PLAN_STRINGS.createAnchorHereLabel(formatTimePoint(currentTime))}
                 </button>
               )}
 

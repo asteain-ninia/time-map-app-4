@@ -1490,7 +1490,7 @@ export function App(): JSX.Element {
         if (absent !== null) {
           statusMessageStore.stageMoveTrailer(
             moveTrailerKey(s.currentTime),
-            APP_STRINGS.selectionAbsentAtYear(absent.name, formatYear(s.currentTime.year)),
+            APP_STRINGS.selectionAbsentAtYear(absent.name, formatTimePoint(s.currentTime)),
           );
         }
       }
@@ -2236,7 +2236,7 @@ export function App(): JSX.Element {
         const absent = absentSelectionAt(s.domain, selection.activeFeature, s.currentTime, calendar);
         if (absent !== null) {
           statusMessageStore.failure(
-            APP_STRINGS.deleteRefusedAbsent(absent.name, formatYear(s.currentTime.year)),
+            APP_STRINGS.deleteRefusedAbsent(absent.name, formatTimePoint(s.currentTime)),
           );
           return;
         }
@@ -2614,7 +2614,7 @@ export function App(): JSX.Element {
         statusMessageStore.failure(
           first === undefined
             ? PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed
-            : PROPERTY_STRINGS.notYetState(formatYear(first.start.year)),
+            : PROPERTY_STRINGS.notYetState(formatTimePoint(first.start)),
         );
         return;
       }
@@ -2751,7 +2751,7 @@ export function App(): JSX.Element {
         name: featureByIdAt(s.domain, a.from, a.parentId)?.attributes.name ??
           featureNameOf(a.parentId) ??
           '',
-        yearLabel: formatYear(a.from.year),
+        yearLabel: formatTimePoint(a.from),
       }));
       if (promoted.length === 0 && cascaded.length === 0 && laterAffiliations.length === 0) {
         commitEndHere(featureId, at, name);
@@ -2772,7 +2772,7 @@ export function App(): JSX.Element {
           promotedNames,
           ...(plan?.reappearsAt == null
             ? {}
-            : { reappearsLabel: formatYear(plan.reappearsAt.year) }),
+            : { reappearsLabel: formatTimePoint(plan.reappearsAt) }),
           trimmedCount: plan?.trimmedLaterRecords ?? 0,
           cascaded,
           laterAffiliations,
@@ -3981,7 +3981,7 @@ export function App(): JSX.Element {
       // 選んだまま存在しない年（B26）。その年の姿が無いので、写して錨を作れない。旧版は Ctrl+K と
       // レールの右クリックが何も言わずに終わっていた。
       if (featureByIdAt(store.getState().domain, at, featureId) === undefined) {
-        return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatYear(at.year));
+        return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatTimePoint(at));
       }
       if (!isYearAligned(at)) {
         return EDIT_PLAN_STRINGS.reasonNotYearAligned(formatTimePoint(at), formatYear(at.year));

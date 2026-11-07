@@ -32,6 +32,7 @@ import { ownerLookupFromMap } from '../../domain/selection';
 import { getCalendar } from '../../domain/time/calendar';
 import {
   timePointYear,
+  timePointYearMonth,
   timePointYearMonthDay,
   type TimePoint,
 } from '../../domain/time/time-point';
@@ -50,6 +51,7 @@ import type {
   PropertyEditIntent,
 } from './contracts';
 import { ANCHOR_INTERVAL_OP } from './contracts';
+import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { PropertyPanel } from './PropertyPanel';
 import { PROPERTY_STRINGS, formatAreaKm2 } from './messages';
 import { STYLE_STRINGS } from './style-section';
@@ -1818,5 +1820,42 @@ describe('PropertyPanel — 「続く」行は穴を隠さない（B3）', () =>
     const value = screen.getByTestId('existence-value');
     expect(value).toHaveTextContent('0年 → 2000年');
     expect(value).toHaveTextContent('3000年 → 継続中');
+  });
+});
+
+// バグ狩り 2026-11-08 の 1-3: 月の付いた時点で終わらせた地物の右の欄が、月を落として年だけを言っていた。
+describe('存在しない年の言い方は、月の付いた時点を月まで言う（バグ狩り 1-3）', () => {
+  const tile = leafTile('a', 0, 0, 10, 10);
+  const series: AnchorSeries = {
+    entries: [
+      {
+        anchor: anchorOf('a-1000', [tile.feature], tile.vertices),
+        start: timePointYear(1000),
+        end: timePointYearMonth(1500, 5),
+      },
+    ],
+  };
+
+  it('終わった時点が 1500年5月なら、「1500年で終わっています」と言わない', () => {
+    const store = createSessionStore<Record<string, never>>({
+      initialDomain: {},
+      initial: {
+        mode: EDIT_MODE.Edit,
+        activeFeature: fid('a'),
+        currentTime: timePointYearMonth(1500, 7),
+      },
+    });
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={{ featureAt: () => null }}
+        anchorLookup={{ anchorSeriesOf: () => series }}
+        editDispatch={{ dispatchEdit: () => {} }}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    expect(screen.getByTestId('end-here-state')).toHaveTextContent('1500年5月');
+    expect(screen.getByTestId('property-absent-year')).toHaveTextContent('1500年7月');
   });
 });
