@@ -27,6 +27,7 @@ import type { Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
+import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { createColorInfo, createBasicAttributes } from '../../domain/attributes';
 import {
   MERGE_STATUS,
@@ -76,6 +77,11 @@ export interface UseMergeToolOptions<S> {
    */
   readonly liveRevision?: unknown;
   readonly ids: MergeIdPorts;
+  /**
+   * 元の頂点を結んだ国が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
+   * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
+   */
+  readonly reusableVertex?: () => VertexReuseCheck;
   readonly startProcess: StartMergeProcess<S>;
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;
@@ -201,7 +207,8 @@ function rejectionMessage(rejection: MergeRejected): string {
 }
 
 export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
-  const { resolveFeatures, resolveStore, anchorTime, ids, startProcess, refuseCommit } = options;
+  const { resolveFeatures, resolveStore, anchorTime, ids, reusableVertex, startProcess, refuseCommit } =
+    options;
   const liveRevision = options.liveRevision;
   const onCommitted = options.onCommitted;
   const onConflicts = options.onConflicts;
@@ -367,6 +374,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         parentDecision,
         propertyDecision,
         ids,
+        ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
       });
       if (result.status === MERGE_STATUS.Rejected) {
         setMessage(rejectionMessage(result));
@@ -398,6 +406,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       anchorTime,
       targetIds,
       ids,
+      reusableVertex,
       startProcess,
       onCommitted,
       onConflicts,

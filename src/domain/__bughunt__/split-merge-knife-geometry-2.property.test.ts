@@ -933,7 +933,11 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
           ids: idPorts(),
         });
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
-        const newVertexIds = new Set<VertexId31004>(proposal.vertices.map((v) => v.id));
+        // 新しく採番した頂点 = 束ねた頂点のうち、元の表に無かった id（座標の変わらない元の頂点は
+        // id と体をそのまま使うので束ねた頂点に元の id も混じる。B136）。
+        const newVertexIds = new Set<VertexId31004>(
+          proposal.vertices.filter((v) => !store.byId.has(v.id)).map((v) => v.id),
+        );
         assertRemapSound31004({
           oldStore: store,
           targetOldIds: leafVertexIds31004(feature),
@@ -941,9 +945,26 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
           newVertexIds,
           remap: proposal.vertexRemap,
         });
-        // The remap is NON-EMPTY for a real split (some original corner always
-        // survives into at least one side — the cut never dissolves the whole leaf).
-        expect(proposal.vertexRemap.size).toBeGreaterThan(0);
+        // 座標の変わらない元の頂点は元の id のまま片が引く: 片が引く id のうち元の表にある
+        // ものは、その元の体と同じ座標を持つ（作り直していない）。
+        const cited = new Set<VertexId31004>([
+          ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),
+          ...proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds),
+        ]);
+        for (const id of cited) {
+          const old = store.byId.get(id);
+          if (old === undefined) continue;
+          expect(postStore.byId.get(id)).toBe(old);
+        }
+        // 元の頂点どうしが同じ座標に重なっていない限り、remap は空。
+        const oldKeys = new Set<string>();
+        let duplicateOld = false;
+        for (const id of leafVertexIds31004(feature)) {
+          const k = coordKey31004(store.byId.get(id)!.coordinate);
+          if (oldKeys.has(k)) duplicateOld = true;
+          oldKeys.add(k);
+        }
+        if (!duplicateOld) expect(proposal.vertexRemap.size).toBe(0);
       }),
       { seed: SEED_31004, numRuns: RUNS_31004 },
     );
@@ -1010,8 +1031,25 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
             newVertexIds,
             remap: mp.vertexRemap,
           });
-          // A leaf-only union rebuilds vertices → the remap is non-empty.
-          expect(mp.vertexRemap.size).toBeGreaterThan(0);
+          // 座標の変わらない元の頂点は元の id と体のまま結果地物が引く（B136）: 結果地物が引く
+          // id のうち元の表にあるものは元の体そのもの。2 箱の外側の 4 角は必ず残る。
+          const result = mp.nextFeatures.find((f) => f.id === mp.resultFeatureId);
+          expect(result?.kind).toBe('leaf');
+          if (result?.kind !== 'leaf') return;
+          const cited = new Set<VertexId31004>(result.shape.rings.flatMap((r) => r.vertexIds));
+          let reused = 0;
+          for (const id of cited) {
+            const old = store.byId.get(id);
+            if (old === undefined) continue;
+            expect(mp.nextVertices.byId.get(id)).toBe(old);
+            reused += 1;
+          }
+          expect(reused).toBeGreaterThanOrEqual(4);
+          // 2 箱が同じ座標を別の id で持つ所（重なりの辺の端など）だけが remap に入り得る。
+          for (const [oldId, newId] of mp.vertexRemap) {
+            expect(oldId).not.toBe(newId);
+            expect(store.byId.has(newId)).toBe(true);
+          }
         },
       ),
       { seed: SEED_31004, numRuns: RUNS_31004 },

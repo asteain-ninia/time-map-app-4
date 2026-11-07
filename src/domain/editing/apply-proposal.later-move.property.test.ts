@@ -1,0 +1,434 @@
+// 性質テスト: 後の錨で頂点が動く履歴があっても、分ける・結ぶで同じ id の体が同じ年に食い違わず、
+// 後の錨の記録された座標はそのままで、隣との共有は（その頂点を引き続けている間は）本当に動く年まで続く
+// （B136 の直しへの GPT の審査 1〜3 回目。合成の形の単体テストは `apply-proposal.neighbour-anchors.test.ts`）。
+//
+// 形: A=(0,0)-(10,10)。右の辺 s1–s2 を B=(10,0)-(20,10) と、下の辺 a0–s1 を線 L（l0, a0, s1, l3）と、
+// 上の辺 a3–s2 を集約地物 G の子 C=(0,10)-(10,20)（G の錨の中身に埋まる）と共有する。無作為に、A に
+// 二つ目の領土 [-10,0]×[-10,0] を足し、その接点 (0,0) を a0 とは別の id q で引かせ、線 L2（a0, u, q）に
+// 同じ座標の別 id 2 つを引かせる。後の年 y1 < y2 < y3 に、頂点のうち無作為に選んだものが同じ id のまま
+// 1 回だけ動く（共有する頂点はそれを引く履歴の全部で同じ年に同じだけ動く）。各履歴は y1〜y3 の無作為な
+// 部分集合に錨を持ち、頂点が動かない錨は名前だけ変える錨。L は無作為に、途中の錨で共有頂点を引かない
+// （参照の無い中間の錨。空白の期間を挟むことも）。A は終わりを持つか、後の錨を持つか。
+// T 年（0 < T < y1）に A を縦に分けるか、A と B を結ぶ。
+
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { createAnchorEntry, normalizeSeries, resolveAt, type AnchorEntry } from '../anchor-series';
+import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import {
+  createAggregateFeature,
+  createLeafFeature,
+  createLineFeature,
+  referencedVertexIds,
+  type Feature,
+} from '../feature';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
+import { freshIdPorts } from '../knife/fixtures';
+import { createOpenKnifeLine } from '../knife/knife-line';
+import {
+  assembleSplitProposal,
+  createInheritanceChoiceAt,
+  toEditProposal,
+} from '../knife/proposal';
+import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { parentNone, propertyNew } from '../merge/decision';
+import { makeIdPorts } from '../merge/fixtures';
+import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import type { DomainProject, FeatureHistory } from '../persistence/index';
+import { createShape, createTerritoryRing } from '../ring';
+import { timePointYear } from '../time/time-point';
+import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { vertexCoordKey } from '../vertex-weld';
+import { createVertexReuseCheck } from '../vertex-reuse';
+import { applyMergeProposal, applySplitProposal } from './apply-proposal';
+
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
+
+const A_IDS = ['a0', 's1', 's2', 'a3'] as const;
+const A2_IDS = ['m0', 'm1', 'q', 'm3'] as const; // 二つ目の領土。q は a0 と同じ座標の別 id。
+const B_IDS = ['s1', 'b1', 'b2', 's2'] as const;
+const L_IDS = ['l0', 'a0', 's1', 'l3'] as const;
+const L_BARE_IDS = ['l0', 'l3'] as const; // 共有頂点を引かない中間の錨
+const L2_IDS = ['a0', 'u', 'q'] as const;
+const C_IDS = ['a3', 's2', 'c2', 'c3'] as const;
+const MOVABLE = ['a0', 's1', 's2', 'a3', 'b1', 'b2', 'q', 'c2'] as const;
+const BASE: Record<string, [number, number]> = {
+  a0: [0, 0],
+  s1: [10, 0],
+  s2: [10, 10],
+  a3: [0, 10],
+  b1: [20, 0],
+  b2: [20, 10],
+  l0: [-5, -5],
+  l3: [15, -5],
+  m0: [-10, -10],
+  m1: [0, -10],
+  q: [0, 0],
+  m3: [-10, 0],
+  u: [-5, 5],
+  c2: [10, 20],
+  c3: [0, 20],
+};
+
+/** 頂点ごとの「動く年と移動量」。表に無い頂点は動かない。 */
+type Schedule = ReadonlyMap<string, { year: number; dx: number; dy: number }>;
+
+function bodiesAt(ids: readonly string[], schedule: Schedule, year: number): Vertex[] {
+  return ids.map((id) => {
+    const [lon, lat] = BASE[id]!;
+    const mv = schedule.get(id);
+    return mv !== undefined && mv.year <= year
+      ? createVertex(asVertexId(id), c(lon + mv.dx, lat + mv.dy))
+      : createVertex(asVertexId(id), c(lon, lat));
+  });
+}
+
+const ring = (id: string, ids: readonly string[]) =>
+  createTerritoryRing(asRingId(id), ids.map((x) => asVertexId(x)));
+
+function leafA(name: string, two: boolean): Feature {
+  return createLeafFeature(
+    asFeatureId('A'),
+    createBasicAttributes(name, 0, 3000),
+    COLOR,
+    createShape(two ? [ring('A-r1', A_IDS), ring('A-r2', A2_IDS)] : [ring('A-r1', A_IDS)]),
+  );
+}
+
+function leafOf(id: string, name: string, ids: readonly string[], parentId?: FeatureId): Feature {
+  return createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(name, 0, 3000),
+    COLOR,
+    createShape([ring(`${id}-r`, ids)]),
+    parentId === undefined ? {} : { parentId },
+  );
+}
+
+function lineOf(id: string, name: string, ids: readonly string[]): Feature {
+  return createLineFeature(
+    asFeatureId(id),
+    createBasicAttributes(name, 0, 3000),
+    COLOR,
+    ids.map((x) => asVertexId(x)),
+  );
+}
+
+interface AnchorSpec {
+  readonly year: number;
+  /** この錨が引く頂点 id（錨ごとに変えられる。参照の無い中間の錨）。 */
+  readonly ids: readonly string[];
+  readonly make: (name: string) => readonly Feature[];
+  /** この錨の終わり（次の錨の始まりより前なら空白の期間ができる）。省略時は次の錨の始まり。 */
+  readonly end?: number;
+}
+
+function historyOf(
+  id: string,
+  specs: readonly AnchorSpec[],
+  schedule: Schedule,
+  finalEnd: number | null,
+): FeatureHistory {
+  return {
+    featureId: asFeatureId(id),
+    series: normalizeSeries(
+      specs.map((spec, i) => {
+        const next = i + 1 < specs.length ? specs[i + 1]!.year : finalEnd;
+        const end = spec.end ?? next;
+        return createAnchorEntry(
+          createAnchor(
+            asAnchorId(`${id}-${String(spec.year)}`),
+            createAnchorSnapshot(
+              spec.make(`${id}@${String(spec.year)}`),
+              createVertexStore(bodiesAt(spec.ids, schedule, spec.year)),
+            ),
+          ),
+          timePointYear(spec.year),
+          end === null ? null : timePointYear(end),
+        );
+      }),
+      CAL,
+    ),
+  };
+}
+
+const project = (histories: FeatureHistory[]): DomainProject => ({
+  histories,
+  settings: DEFAULT_SETTINGS,
+  baseMap: DEFAULT_BASEMAP,
+});
+
+interface World {
+  readonly root: DomainProject;
+  readonly t: number;
+  readonly years: readonly number[];
+}
+
+const picks3 = fc.array(fc.boolean(), { minLength: 3, maxLength: 3 });
+
+const worldArb: fc.Arbitrary<World> = fc
+  .record({
+    t: fc.integer({ min: 100, max: 400 }),
+    years: fc
+      .uniqueArray(fc.integer({ min: 500, max: 2000 }), { minLength: 3, maxLength: 3 })
+      .map((ys) => [...ys].sort((x, y) => x - y)),
+    moves: fc.array(
+      fc.record({
+        id: fc.constantFrom(...MOVABLE),
+        yearIndex: fc.integer({ min: 0, max: 2 }),
+        dx: fc.integer({ min: 1, max: 40 }),
+        dy: fc.integer({ min: -5, max: 5 }),
+      }),
+      { minLength: 1, maxLength: 8 },
+    ),
+    two: fc.boolean(),
+    bAnchors: picks3,
+    lAnchors: picks3,
+    lBare: fc.option(fc.record({ index: fc.integer({ min: 0, max: 2 }), gap: fc.boolean() }), {
+      nil: undefined,
+    }),
+    l2Anchors: picks3,
+    gAnchors: picks3,
+    aEnds: fc.boolean(),
+    aEndIndex: fc.integer({ min: 0, max: 3 }),
+    aAnchors: picks3,
+  })
+  .map(({ t, years, moves, two, bAnchors, lAnchors, lBare, l2Anchors, gAnchors, aEnds, aEndIndex, aAnchors }) => {
+    const schedule = new Map<string, { year: number; dx: number; dy: number }>();
+    for (const m of moves) {
+      // 動いた先が、ほかの頂点の元の座標や動いた先と重ならないように、経度の端数を頂点ごとに変える
+      // （偶然同じ座標に乗ると「同じ座標なのに別の id」として共有の検査が誤って鳴る）。
+      const dx = m.dx + (MOVABLE.indexOf(m.id) + 1) / 16;
+      if (!schedule.has(m.id)) schedule.set(m.id, { year: years[m.yearIndex]!, dx, dy: m.dy });
+    }
+    const yearsFor = (ids: readonly string[], picks: readonly boolean[]): number[] =>
+      years.filter((y, i) => picks[i] === true || ids.some((id) => schedule.get(id)?.year === y));
+    const simple = (
+      ids: readonly string[],
+      make: (name: string) => readonly Feature[],
+      picks: readonly boolean[],
+    ): AnchorSpec[] => [0, ...yearsFor(ids, picks)].map((year) => ({ year, ids, make }));
+
+    const aIds = two ? [...A_IDS, ...A2_IDS] : [...A_IDS];
+    const aEnd = aEnds ? (aEndIndex < 3 ? years[aEndIndex]! : 2500) : null;
+    const aSpecs = simple(aIds, (n) => [leafA(n, two)], aAnchors).filter((s) => aEnd === null || s.year < aEnd);
+
+    // L: 無作為に 1 つの錨で共有頂点を引かない（空白の期間を挟むことも）。その年に共有頂点が動くなら普通の錨。
+    const lBareYear = lBare === undefined ? undefined : years[lBare.index]!;
+    const lYears = [...new Set([...yearsFor(L_IDS, lAnchors), ...(lBareYear === undefined ? [] : [lBareYear])])].sort(
+      (x, y) => x - y,
+    );
+    const lSpecs: AnchorSpec[] = [0, ...lYears].map((year) => {
+      const movesHere = L_IDS.some((id) => schedule.get(id)?.year === year);
+      if (year === lBareYear && !movesHere) {
+        const spec: AnchorSpec = { year, ids: L_BARE_IDS, make: (n) => [lineOf('L', n, L_BARE_IDS)] };
+        return lBare?.gap === true ? { ...spec, end: year + 20 } : spec;
+      }
+      return { year, ids: L_IDS, make: (n) => [lineOf('L', n, L_IDS)] };
+    });
+
+    const gId = asFeatureId('G');
+    const gMake = (n: string): Feature[] => [
+      createAggregateFeature(gId, createBasicAttributes(`G@${n}`, 0, 3000), COLOR, [asFeatureId('C')]),
+      leafOf('C', n, C_IDS, gId),
+    ];
+
+    const histories = [
+      historyOf('A', aSpecs, schedule, aEnd),
+      historyOf('B', simple(B_IDS, (n) => [leafOf('B', n, B_IDS)], bAnchors), schedule, null),
+      historyOf('L', lSpecs, schedule, null),
+      historyOf('G', simple(C_IDS, gMake, gAnchors), schedule, null),
+    ];
+    if (two) {
+      histories.push(historyOf('L2', simple(L2_IDS, (n) => [lineOf('L2', n, L2_IDS)], l2Anchors), schedule, null));
+    }
+    return { root: project(histories), t, years };
+  });
+
+function at(root: DomainProject, year: number): { features: Feature[]; vertices: Vertex[] } {
+  const features: Feature[] = [];
+  const vertices: Vertex[] = [];
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, timePointYear(year), CAL);
+    if (r.kind !== 'present') continue;
+    features.push(...r.entry.anchor.snapshot.features);
+    vertices.push(...r.entry.anchor.snapshot.vertices.byId.values());
+  }
+  return { features, vertices };
+}
+
+function divergenceCount(root: DomainProject): number {
+  return checkConsistency(root, CAL).inconsistencies.filter(
+    (x) => x.kind === INCONSISTENCY.VertexCoordinateDivergence,
+  ).length;
+}
+
+function coordKeysOf(f: Feature, store: VertexStore): string[] {
+  return referencedVertexIds(f).map((id) => vertexCoordKey(getVertex(store, id)!.coordinate));
+}
+
+/**
+ * 後の錨の記録された座標と期間はそのまま: 元の錨が引く座標の並びは、直した後の錨が引く座標の並びから
+ * 「元に無い点（切り口として足された点）」を除いたものと同じ。
+ */
+function assertLaterAnchorsKeepCoordinates(before: DomainProject, after: DomainProject, t: number): void {
+  for (const hb of before.histories) {
+    const ha = after.histories.find((h) => h.featureId === hb.featureId);
+    expect(ha).toBeDefined();
+    for (const eb of hb.series.entries) {
+      if (eb.start.year <= t) continue;
+      const ea = ha!.series.entries.find((e) => e.start.year === eb.start.year);
+      expect(ea, `${String(hb.featureId)} の ${String(eb.start.year)} 年の錨`).toBeDefined();
+      expect(ea!.end?.year ?? null).toBe(eb.end?.year ?? null);
+      for (const fb of eb.anchor.snapshot.features) {
+        const fa = ea!.anchor.snapshot.features.find((f) => f.id === fb.id)!;
+        const keysBefore = coordKeysOf(fb, eb.anchor.snapshot.vertices);
+        const set = new Set(keysBefore);
+        const keysAfter = coordKeysOf(fa, ea!.anchor.snapshot.vertices).filter((k) => set.has(k));
+        expect(keysAfter, `${String(fb.id)} の ${String(eb.start.year)} 年の座標`).toEqual(keysBefore);
+      }
+    }
+  }
+}
+
+/** 地物を持つ履歴（集約地物の錨に埋まった子なら、その集約地物の履歴）。 */
+function historyHolding(root: DomainProject, featureId: FeatureId, year: number): FeatureHistory | undefined {
+  return root.histories.find((h) => {
+    const r = resolveAt(h.series, timePointYear(year), CAL);
+    return r.kind === 'present' && r.entry.anchor.snapshot.features.some((f) => f.id === featureId);
+  });
+}
+
+/**
+ * 隣の地物が、確定の年 T から `time` まで途切れずに（T より後ろに始まる自分の錨の全部で）座標 `key` の
+ * 頂点を引き続けているか。引かない錨を挟むと付け替えの引き継ぎはそこで止まる（B144。前からある）ので、
+ * 共有の検査はその場合を除く。
+ */
+function citedContinuously(
+  before: DomainProject,
+  featureId: FeatureId,
+  key: string,
+  t: number,
+  time: number,
+): boolean {
+  const h = historyHolding(before, featureId, time);
+  if (h === undefined) return false;
+  for (const e of h.series.entries) {
+    if (e.start.year <= t || e.start.year > time) continue;
+    const f = e.anchor.snapshot.features.find((x) => x.id === featureId);
+    if (f === undefined) return false;
+    if (!coordKeysOf(f, e.anchor.snapshot.vertices).includes(key)) return false;
+  }
+  return true;
+}
+
+/**
+ * 共有は本当に動く年まで続く: 新しい持ち主（新しい片・結んだ国）が居る年（`until` の手前）に、隣の
+ * 地物が新しい持ち主の頂点と同じ座標を途切れずに引いていれば、同じ id で引いている。
+ */
+function assertSharingKept(
+  before: DomainProject,
+  after: DomainProject,
+  ownerIds: ReadonlySet<FeatureId>,
+  skip: ReadonlySet<FeatureId>,
+  t: number,
+  times: readonly number[],
+  until: number | null,
+): void {
+  for (const time of times) {
+    if (until !== null && time >= until) continue;
+    const w = at(after, time);
+    const ownerByKey = new Map<string, VertexId>();
+    const store = createVertexStore(w.vertices);
+    for (const f of w.features) {
+      if (!ownerIds.has(f.id)) continue;
+      for (const id of referencedVertexIds(f)) {
+        ownerByKey.set(vertexCoordKey(getVertex(store, id)!.coordinate), id);
+      }
+    }
+    for (const f of w.features) {
+      if (ownerIds.has(f.id) || skip.has(f.id)) continue;
+      for (const id of referencedVertexIds(f)) {
+        const key = vertexCoordKey(getVertex(store, id)!.coordinate);
+        const ownerId = ownerByKey.get(key);
+        if (ownerId === undefined) continue;
+        if (!citedContinuously(before, f.id, key, t, time)) continue;
+        expect(
+          id,
+          `${String(f.id)} の ${String(time)} 年の頂点 ${String(id)} は新しい持ち主の ${String(ownerId)} と同じ座標`,
+        ).toBe(ownerId);
+      }
+    }
+  }
+}
+
+function laterEntries(h: FeatureHistory, t: number): AnchorEntry[] {
+  return h.series.entries.filter((e) => e.start.year > t);
+}
+
+describe('後の錨で頂点が動く・名前だけ変わる・線や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
+  it('分ける: ばらつき無し、後の錨の座標はそのまま、隣との共有は継承先の次の錨の手前まで続く', () => {
+    fc.assert(
+      fc.property(worldArb, fc.integer({ min: 2, max: 8 }), ({ root, t, years }, cutX) => {
+        expect(divergenceCount(root)).toBe(0); // 入力の時点で食い違っていない（生成の確認）
+        const w = at(root, t);
+        const a = w.features.find((f) => f.id === asFeatureId('A'));
+        if (a?.kind !== 'leaf') throw new Error('A が居ない');
+        const store = createVertexStore(w.vertices);
+        const result = executeSplit(a, store, createOpenKnifeLine([c(cutX, -1), c(cutX, 11)]));
+        if (result === undefined) return;
+        const proposal = assembleSplitProposal({
+          target: a,
+          store: store.byId,
+          result,
+          choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+          nonInherited: { attributes: createBasicAttributes('片', t, 3000), color: COLOR },
+          ids: freshIdPorts(),
+          reusable: createVertexReuseCheck(root.histories, timePointYear(t), CAL),
+        });
+        const after = applySplitProposal(root, toEditProposal(proposal, timePointYear(t)), CAL);
+        expect(divergenceCount(after)).toBe(0);
+        const aId = asFeatureId('A');
+        assertLaterAnchorsKeepCoordinates(root, after, t);
+        // 継承先の次の錨からは、継承先が記録どおり分ける前の形に戻るので、隣の付け替えもそこで区切る（FR-55）。
+        const aNext = laterEntries(root.histories.find((h) => h.featureId === aId)!, t)[0]?.start.year ?? null;
+        const owners = new Set<FeatureId>((proposal.newFeatures ?? [proposal.newFeature]).map((f) => f.id));
+        const times = [t, ...years, ...years.map((y) => y + 10), 2600];
+        assertSharingKept(root, after, owners, new Set([aId]), t, times, aNext);
+      }),
+      { numRuns: 400 },
+    );
+  });
+
+  it('結ぶ: ばらつき無し、後の錨の座標はそのまま、隣との共有は本当に動く年まで続く', () => {
+    fc.assert(
+      fc.property(worldArb, ({ root, t, years }) => {
+        expect(divergenceCount(root)).toBe(0);
+        const w = at(root, t);
+        const built = buildMergeProposal({
+          features: w.features,
+          vertices: createVertexStore(w.vertices),
+          targetIds: [asFeatureId('A'), asFeatureId('B')],
+          parentDecision: parentNone,
+          propertyDecision: propertyNew({ attributes: createBasicAttributes('結', 0, 3000), color: COLOR }),
+          ids: makeIdPorts(),
+          reusable: createVertexReuseCheck(root.histories, timePointYear(t), CAL),
+        });
+        if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
+        const after = applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(t)), CAL);
+        expect(divergenceCount(after)).toBe(0);
+        assertLaterAnchorsKeepCoordinates(root, after, t);
+        const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
+        const times = [t, ...years, ...years.map((y) => y + 10), 2600];
+        assertSharingKept(root, after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), t, times, null);
+      }),
+      { numRuns: 400 },
+    );
+  });
+});

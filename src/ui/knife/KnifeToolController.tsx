@@ -87,6 +87,7 @@ import {
   type StartSplitProcess,
 } from './useKnifeTool';
 import { type SplitIdPorts } from '../../domain/knife/index';
+import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
 
@@ -124,6 +125,8 @@ export interface KnifeToolControllerProps<S> {
   readonly startProcess: StartSplitProcess<S>;
   /** Injected id minting (NFR 5.8). */
   readonly ids: SplitIdPorts;
+  /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
+  readonly reusableVertex?: () => VertexReuseCheck;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
   readonly resolveFeature: ResolveFeature;
   /** Resolve the live vertex store for geometry. */
@@ -247,6 +250,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     store,
     startProcess,
     ids,
+    reusableVertex,
     resolveFeature,
     resolveStore,
     anchorTime,
@@ -347,6 +351,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     resolveStore,
     anchorTime,
     ids,
+    ...(reusableVertex === undefined ? {} : { reusableVertex }),
     startProcess,
     onCommitted,
     onTargetSelected: promoteTargetSelection,

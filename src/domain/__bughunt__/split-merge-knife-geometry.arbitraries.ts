@@ -1344,8 +1344,13 @@ export function assertRemapSound31004(args: {
   for (const [oldId, newId] of remap.entries()) {
     // (a) the KEY is one of the target's OLD vertices.
     expect(targetOldIds.has(oldId)).toBe(true);
-    // (b) the VALUE is one of the freshly-minted NEW vertices that survives.
-    expect(newVertexIds.has(newId)).toBe(true);
+    // (b) the VALUE is one of the freshly-minted NEW vertices that survives, or (B136:
+    //     座標の変わらない元の頂点は id を使い回す) another OLD vertex at the same coordinate
+    //     that the result keeps — never the key itself.
+    expect(newId).not.toBe(oldId);
+    expect(newVertexIds.has(newId) || (oldStore.byId.has(newId) && newStore.byId.has(newId))).toBe(
+      true,
+    );
     const ov = oldStore.byId.get(oldId);
     const nv = newStore.byId.get(newId);
     expect(ov).toBeDefined();

@@ -52,6 +52,7 @@ import {
 import { nestRingsByContainment, type RawRing } from '../promotion/direct-domain';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
+import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck } from '../vertex-reuse';
 import { type WorldCoordinate } from '../coordinate';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
@@ -210,7 +211,11 @@ function coordKey(c: WorldCoordinate): string {
  * ID を採番し、包含で交互階層へ再親付けする。全片・全リングを採用する (教訓 5.1)。同一
  * 量子化座標は 1 頂点に集約し byCoord に記録する (FR-95 旧→新照合用)。
  */
-function buildShapeFromMultiPolygon(mp: GeoMultiPolygon, ids: MergeIdPorts): BuiltShape {
+function buildShapeFromMultiPolygon(
+  mp: GeoMultiPolygon,
+  ids: MergeIdPorts,
+  existing: ReadonlyMap<string, Vertex> = new Map(),
+): BuiltShape {
   const vertices: Vertex[] = [];
   const byCoord = new Map<string, VertexId>();
 
@@ -220,13 +225,23 @@ function buildShapeFromMultiPolygon(mp: GeoMultiPolygon, ids: MergeIdPorts): Bui
       const key = coordKey(c);
       let vid = byCoord.get(key);
       if (vid === undefined) {
-        vid = ids.nextVertexId();
+        const reuse = existing.get(key);
+        if (reuse !== undefined) {
+          // 座標の変わらない元の頂点は、id も体もそのまま使う（B136。分割・穴あけと同じ作法）。
+          // 新しい id に作り直すと、その頂点を共有する隣の地物を全部その id へ付け替えることに
+          // なり、形の変わらない隣（と、隣を子に持つ集約地物の履歴）に「頂点の id だけ違う錨」が
+          // 立つ。体を元のままにするのは、隣の錨が持つ体と同じ座標を保つため。
+          vid = reuse.id;
+          vertices.push(reuse);
+        } else {
+          vid = ids.nextVertexId();
+          // Store the REPRESENTATIVE (folded) coordinate, never the aligned >180°
+          // continuous one: every leaf vertex in the store is representative, so a
+          // seam-merged vertex must round-trip to the same branch its neighbours use
+          // (resolveLeafShape re-aligns on read). FR-95 key matching relies on this.
+          vertices.push(createVertex(vid, quantizeCoordinate(normalizeCoordinate(c))));
+        }
         byCoord.set(key, vid);
-        // Store the REPRESENTATIVE (folded) coordinate, never the aligned >180°
-        // continuous one: every leaf vertex in the store is representative, so a
-        // seam-merged vertex must round-trip to the same branch its neighbours use
-        // (resolveLeafShape re-aligns on read). FR-95 key matching relies on this.
-        vertices.push(createVertex(vid, quantizeCoordinate(normalizeCoordinate(c))));
       }
       out.push(vid);
     }
@@ -291,6 +306,12 @@ function unionLeafShapes(
  * 旧→新頂点対応写像を構築する (FR-95)。結合対象の各頂点について、その量子化座標が新規
  * 採番頂点 (byCoord) のどれかに一致すれば対応づける。和で消えた頂点は対応なし (U11 は
  * 対応のある頂点のみ引き継ぐ)。
+ *
+ * 座標の変わらない頂点は id をそのまま使う（{@link buildExistingSeed}）ので、普通の結合では
+ * この表は空になる。入るのは、同じ座標に重なっていた別の古い id（対象どうしが同じ点を別の id で
+ * 引いていた場合など）を先の id へ畳む対応と、後ろの錨に出てくるので新しい id にした頂点
+ * （`reusable` が偽）の対応だけ（自分自身への対応は入れない。入れると隣の履歴が
+ * 「付け替えがある」と見て錨を立てる。B136）。
  */
 function buildRemap(
   store: VertexStore,
@@ -302,9 +323,43 @@ function buildRemap(
     const old = getVertex(store, oldId);
     if (old === undefined) continue;
     const newId = byCoord.get(coordKey(old.coordinate));
-    if (newId !== undefined) remap.set(oldId, newId);
+    if (newId !== undefined && newId !== oldId) remap.set(oldId, newId);
   }
   return remap;
+}
+
+/**
+ * 結合対象の末端が引いている頂点を、量子化した座標の鍵 → 元の頂点（id と体）で引ける表にする
+ * （B136。分割・穴あけの `buildExistingSeed` と同じ作法）。和の輪に同じ座標が出てきたら、新しい
+ * id を採番せずにこの頂点をそのまま使う。先に出た id が勝つ。
+ */
+function buildExistingSeed(
+  forest: Forest,
+  store: VertexStore,
+  leafIds: readonly FeatureId[],
+  reusable: VertexReuseCheck,
+): ReadonlyMap<string, Vertex> {
+  // 使い回すのは後ろの錨に一度も出てこない頂点だけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
+  // 全部が使い回せるときだけ先の 1 つを種にする（分割の `seedFromGroups` と同じ規則）。
+  const byKey = new Map<string, Vertex[]>();
+  const seen = new Set<VertexId>();
+  for (const id of leafIds) {
+    const f = forest.byId.get(id);
+    if (f === undefined || f.kind !== 'leaf') continue;
+    for (const ring of f.shape.rings) {
+      for (const vid of ring.vertexIds) {
+        if (seen.has(vid)) continue;
+        seen.add(vid);
+        const vertex = getVertex(store, vid);
+        if (vertex === undefined) continue;
+        const key = coordKey(vertex.coordinate);
+        const list = byKey.get(key);
+        if (list === undefined) byKey.set(key, [vertex]);
+        else list.push(vertex);
+      }
+    }
+  }
+  return seedFromGroups(byKey, reusable);
 }
 
 /** 末端地物群が参照する全頂点 ID。 */
@@ -416,6 +471,11 @@ export interface BuildMergeProposalInput {
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
   readonly ids: MergeIdPorts;
+  /**
+   * 元の頂点を結んだ国が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる
+   * id は使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
+   */
+  readonly reusable?: VertexReuseCheck;
 }
 
 /**
@@ -465,6 +525,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
         props,
         realizedParent,
         ids,
+        input.reusable ?? REUSE_ALWAYS,
       );
     case MERGE_KIND.AggregateOnly:
     case MERGE_KIND.Mixed:
@@ -519,6 +580,7 @@ function assembleLeafOnly(
   props: ResolvedProps,
   realizedParent: RealizedParent,
   ids: MergeIdPorts,
+  reusable: VertexReuseCheck,
 ): MergeProposalResult {
   const unioned = unionLeafShapes(forest, vertices, targetIds);
   if (!unioned.ok) {
@@ -533,7 +595,13 @@ function assembleLeafOnly(
   if (countLongEdgesInMultiPolygon(unioned.area) > 0) {
     return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
   }
-  const built = buildShapeFromMultiPolygon(unioned.area, ids);
+  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法）。ただし後ろの
+  // 錨に出てくるものは除く（GPT の審査の指摘。`reusable`）。
+  const built = buildShapeFromMultiPolygon(
+    unioned.area,
+    ids,
+    buildExistingSeed(forest, vertices, targetIds, reusable),
+  );
   if (!isAlternationValid(built.shape)) {
     return reject('hierarchy', MSG_MERGE_INTERNAL, { resultFeatureId });
   }

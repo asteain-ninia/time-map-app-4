@@ -70,7 +70,7 @@ describe('U26 分割 — 世界シーム整列 (バグハント2回目 横展開
     }
   });
 
-  it('シーム反対側 (representative -170°) の旧頂点が FR-95 旧→新 remap に取りこぼされない', () => {
+  it('シーム反対側 (representative -170°) の旧頂点も、座標が同じなら元の id のまま片が引く (FR-95 / B136)', () => {
     const { feature, store } = seamLeaf('seam-remap');
     const line = createOpenKnifeLine([c(-180, -5), c(-180, 15)]);
     const result = executeSplit(feature, store, line);
@@ -88,20 +88,27 @@ describe('U26 分割 — 世界シーム整列 (バグハント2回目 横展開
     });
 
     // 旧頂点は representative で格納されている: 170° 側 2 角 + −170° 側 (anchor 後 190°)
-    // 2 角。分割で 4 角すべてが残るので 4 頂点が remap されねばならない。修正前は
-    // −170° 側の旧頂点が coordKey(190°) と一致せず取りこぼされ remap が 4 未満だった。
+    // 2 角。分割で 4 角すべてが残る。座標の変わらない頂点は元の id と体をそのまま片が引く
+    // （B136。以前は新しい id に作り直して remap で対応づけていた）ので、4 角とも片のどれかが
+    // 引き、remap には入らない。修正前は −170° 側の旧頂点が coordKey(190°) と一致せず取り
+    // こぼされ、別の id に作り直されていた（今の形では「元の id を引かない」として現れる）。
     const originalIds = feature.shape.rings.flatMap((r) => r.vertexIds);
-    const remapped = originalIds.filter((id) => proposal.vertexRemap.has(id));
-    expect(remapped.length).toBe(4);
+    const cited = new Set([
+      ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),
+      ...proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds),
+    ]);
+    expect(originalIds.filter((id) => cited.has(id)).length).toBe(4);
+    expect(proposal.vertexRemap.size).toBe(0);
 
-    // 取りこぼしていたのは具体的にシーム反対側 (-170°) の 2 角: それぞれが remap を持つ。
+    // 取りこぼしていたのは具体的にシーム反対側 (-170°) の 2 角: それぞれ元の id のまま。
     const seamSideOldIds = feature.shape.rings[0]!.vertexIds.filter((id) => {
       const v = store.byId.get(id);
       return v !== undefined && v.coordinate.lon === -170;
     });
     expect(seamSideOldIds.length).toBe(2);
     for (const id of seamSideOldIds) {
-      expect(proposal.vertexRemap.has(id)).toBe(true);
+      expect(cited.has(id)).toBe(true);
+      expect(proposal.vertices.find((v) => v.id === id)).toBe(store.byId.get(id));
     }
   });
 });

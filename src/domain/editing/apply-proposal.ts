@@ -525,28 +525,13 @@ function carrySplitIntoLaterAnchors(
     seamIds: new Set(group.seams.map((s) => s.vertex.id)) as ReadonlySet<VertexId>,
   }));
 
+  const skip = new Set<FeatureId>([inheritorId]);
   const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null | typeof STOP_CARRYING => {
     // (a) 付け替え: 座標が同じ古い id だけ（A5 の作法: 地物ごとに自分の id を 1 度だけ歩く）。
-    const local = new Map<VertexId, VertexId>();
-    for (const f of snap.features) {
-      if (f.id === inheritorId) continue;
-      for (const id of referencedVertexIds(f)) {
-        const to = remap.get(id);
-        if (to === undefined || to === id || local.has(id)) continue;
-        const oldBody = getVertex(snap.vertices, id);
-        const newBody = newBodies.get(to);
-        if (oldBody === undefined || newBody === undefined) continue;
-        if (quantizedEqual(oldBody.coordinate, newBody.coordinate)) local.set(id, to);
-      }
-    }
-    let features: readonly Feature[] = snap.features;
-    let store: VertexStore = snap.vertices;
-    let touched = false;
-    if (local.size > 0) {
-      features = features.map((f) => (f.id === inheritorId ? f : repointThroughRemap(f, local)));
-      store = remapVertexStore(snap.vertices, splitVertices, features);
-      touched = true;
-    }
+    const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, splitVertices, skip);
+    let features: readonly Feature[] = repointed.features;
+    let store: VertexStore = repointed.store;
+    let touched = repointed.touched;
     // (b) 切り口: 両端が続けて並ぶ輪・線へ（T の時点と同じ並べ方）。
     for (const { group, startIds, endIds, seamIds } of seamEdges) {
       const takes = features.some(
@@ -570,6 +555,68 @@ function carrySplitIntoLaterAnchors(
 
   return histories.map((history) => {
     const series = carryIntoLaterAnchors(history.series, anchorTime, until, calendar, rewrite);
+    return series === history.series ? history : { featureId: history.featureId, series };
+  });
+}
+
+/**
+ * 1 つの錨の中で、旧→新の対応表にある id のうち **その錨での体の座標が新しい体と同じもの** だけを
+ * 新しい id へ付け替える（座標が違えば、記録された歴史でその頂点が動いている ―― 付け替えると同じ
+ * id の体が年ごとに食い違う）。`skip` の地物は触らない。分割の後ろの錨への引き継ぎ (a) と、結合の
+ * 後ろの錨への引き継ぎが同じ 1 本を使う（§5.44）。何も付け替えなければ `touched` は偽で、入力の
+ * 地物と頂点表をそのまま返す。純関数。
+ */
+function repointSnapshotWhereUnmoved(
+  snap: AnchorSnapshot,
+  remap: VertexRemap,
+  newBodies: ReadonlyMap<VertexId, Vertex>,
+  newVertices: readonly Vertex[],
+  skip: ReadonlySet<FeatureId>,
+): { features: readonly Feature[]; store: VertexStore; touched: boolean } {
+  const local = new Map<VertexId, VertexId>();
+  for (const f of snap.features) {
+    if (skip.has(f.id)) continue;
+    for (const id of referencedVertexIds(f)) {
+      const to = remap.get(id);
+      if (to === undefined || to === id || local.has(id)) continue;
+      const oldBody = getVertex(snap.vertices, id);
+      const newBody = newBodies.get(to);
+      if (oldBody === undefined || newBody === undefined) continue;
+      if (quantizedEqual(oldBody.coordinate, newBody.coordinate)) local.set(id, to);
+    }
+  }
+  if (local.size === 0) return { features: snap.features, store: snap.vertices, touched: false };
+  const features = snap.features.map((f) => (skip.has(f.id) ? f : repointThroughRemap(f, local)));
+  return { features, store: remapVertexStore(snap.vertices, newVertices, features), touched: true };
+}
+
+/**
+ * 結合の「共有頂点の付け替え」を、**T より後ろの錨**へ引き継ぐ（GPT の再審査 2）。T の時点の付け替え
+ * （{@link applyVertexRemapToHistories}）だけだと、隣が T より後ろに錨（名前だけ変えた錨など）を
+ * 持つとき、そこから隣は旧 id に戻って結んだ国との共有が切れる（結んだ国の頂点を動かしても隣が
+ * 付いてこない）。分割の手順 5 の (a) と同じ歩き方で、座標が同じ id だけを付け替え、何も付け替え
+ * なかった錨でその履歴は打ち切る。結んだ元の国（`deletedIds`。T より後ろに錨があればそこから記録
+ * どおり再び現れる）と結んだ国そのものは触らない。結んだ国は終わりの無い錨なので区切りは無い。
+ */
+function carryMergeRemapIntoLaterAnchors(
+  histories: readonly FeatureHistory[],
+  snapshot: MergeSnapshot,
+  mergeVertices: readonly Vertex[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const remap = snapshot.vertexRemap;
+  if (remap.size === 0) return histories;
+  const newBodies = new Map<VertexId, Vertex>(mergeVertices.map((v) => [v.id, v]));
+  const skip = new Set<FeatureId>([...snapshot.deletedIds, ...snapshot.createdIds]);
+  const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | typeof STOP_CARRYING => {
+    const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, mergeVertices, skip);
+    return repointed.touched
+      ? createAnchorSnapshot(repointed.features, repointed.store)
+      : STOP_CARRYING;
+  };
+  return histories.map((history) => {
+    const series = carryIntoLaterAnchors(history.series, anchorTime, null, calendar, rewrite);
     return series === history.series ? history : { featureId: history.featureId, series };
   });
 }
@@ -718,9 +765,12 @@ function remapVertexStore(
   splitVertices: readonly Vertex[],
   features: readonly Feature[],
 ): VertexStore {
-  // Overlay the re-minted bodies onto a copy of base (later-wins, matching createVertexStore).
+  // 元の錨に無い id の体だけを足す（新しい id が体を持つように）。元の錨にある id の体はその錨の
+  // 記録のまま: `splitVertices` には座標の変わらない元の頂点の体も混じる（B136 で使い回すようになった）
+  // ので、上書きすると、後ろの錨でその頂点が別の座標へ動いている記録を分けた年の座標へ巻き戻して
+  // しまう（GPT の再審査 1。線が共有する 2 点のうち片方だけ付け替える錨で、もう片方が戻った）。
   const byId = new Map(base.byId);
-  for (const v of splitVertices) byId.set(v.id, v);
+  for (const v of splitVertices) if (!byId.has(v.id)) byId.set(v.id, v);
   return pruneVertexStore({ byId }, features);
 }
 
@@ -1345,10 +1395,21 @@ export function applyMergeProposal(
     calendar,
   );
 
-  // 5. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。結果の地物（と新しい上位領域）は
+  // 5. **T より後ろの錨へも付け替えを引き継ぐ**（GPT の再審査 2）。4 は T の時点で効いている錨しか
+  // 触らないので、隣が T より後ろに錨を持つと、そこで旧 id に戻って共有が切れていた。
+  histories = carryMergeRemapIntoLaterAnchors(
+    histories,
+    snapshot,
+    mergeVertices,
+    anchorTime,
+    calendar,
+  );
+
+  // 6. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。結果の地物（と新しい上位領域）は
   // 無期限の新しい系列で作るので、選んだ既存の上位領域が後の年で終わる（または途切れる）と、
   // その年以降に居ない親を指したままになる。「○年に終わったことにする」で下位領域がその年から
-  // 最上位になるのと同じ扱い（読み込みの修復 DetachToTopLevelWithin とも同じ 1 本）。
+  // 最上位になるのと同じ扱い（読み込みの修復 DetachToTopLevelWithin とも同じ 1 本）。5 の引き継ぎは
+  // 結果の地物（createdIds）に触らないので、頂点の付け替えを先に済ませてから所属を割る。
   histories = detachWhereParentAbsent(histories, snapshot.createdIds, calendar);
 
   return withHistories(root, histories);
