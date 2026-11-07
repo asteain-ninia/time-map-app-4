@@ -22,7 +22,7 @@
 // module never resolves time itself; the caller backs the predicate with U09 /
 // the displayed feature data.
 
-import { FEATURE_KIND, featureDisplayName, type Feature } from '../feature';
+import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 
 /** A parent candidate: the face id plus its display name (for the選択 UI). */
@@ -65,6 +65,12 @@ export function parentCandidates(
   const out: ParentCandidate[] = [];
   for (const feature of displayedFeatures) {
     if (!isFaceFeature(feature)) continue;
+    // **直轄領（分け残し）は上位領域にしない**（B39。所有者の裁定 2026-11-03「直轄領を 1 つに保つ。2 つ目
+    // 以降は既存の直轄領から削って作る」）。残すと、面の中に 2 人目を描いたとき入れ子の既定がいちばん内側の
+    // 直轄領を指し、「直轄領 直轄領」の鎖ができる（1 回目の直しを戻させた形）。直轄領の中に描いた面は
+    // その上位領域の下に並び、直轄領のほうを削る（追加の確定の後始末 `editing/settle-after-add.ts`）。
+    // 所属変更の候補（`affiliation/candidates.ts`）と同じく、見分けは名前でなくデータの印。
+    if (isDirectDomainLeaf(feature)) continue;
     if (!existsAt(feature.id)) continue;
     out.push({ featureId: feature.id, displayName: featureDisplayName(feature) });
   }

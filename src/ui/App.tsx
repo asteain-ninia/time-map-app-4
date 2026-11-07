@@ -185,7 +185,7 @@ import {
   type History,
   type HistoryStep,
 } from '../domain/command/history';
-import { createCompositeCommand, type Command } from '../domain/command/index';
+import type { Command } from '../domain/command/index';
 import { createRedoPreferenceRegistry } from './state/redo-preference';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
 import { graftLiveBaseMap, reconcileHistoryOnExternalDomainSwap } from './state/history-reconcile';
@@ -3183,37 +3183,17 @@ export function App(): JSX.Element {
   // (全コミット経路の確認). The property / interval / edit-drag paths, whose commit
   // time CAN differ from the view time, thread their own explicit times instead.
   /**
-   * **B39 は根治を試して、いったん戻した**（`docs/現状.md` の B39。増分 7）。
+   * **B39: 面の中に下位領域を描いたら、上位領域はその場で整う**（所有者の裁定 2026-11-03「直轄領を 1 つに
+   * 保つ。2 つ目以降は既存の直轄領から削って作る」）。整えるのは追加の試し当て（`createLiveAddBinding` の
+   * `applyProposal` → `settleParentAfterAdd`）で、直接の確定も重なりの板を通った確定も、整えた後の 1 つの
+   * 状態を 1 つの取り消し単位で記録する。子の並びを揃えるのもそこに入った（以前ここで追加に畳んでいた命令）。
    *
-   * **試したこと**: 追加の確定のあとに、所属変更と同じ経路（直轄領の生成 → 末端→集約の
-   * 遷移）を 1 度だけ通し、追加と遷移を 1 つの取り消し単位に畳む ―― 実装計画が
-   * 「筋としては正しい」と書いていた形である。実装は動き、`leaf-with-children` は
-   * 消え、開き直しの修復も出なくなった。
+   * 過去の 2 回の直し（2026-09-07・2026-10-04）を戻した理由と、それをどこで塞いだかは
+   * `domain/editing/settle-after-add.ts` の冒頭と `docs/実装済み.md` の B39。
    *
-   * **それでも戻した理由**: **2 人目以降の入れ子が 1 段ずつ深くなる。** 1 人目を確定した
-   * 時点で親は集約になり、親の「分け残し（直轄領）」という **新しい面**が生まれる。その
-   * あと同じ親の中に 2 人目を描くと、いちばん内側にある面は **その分け残し**なので、
-   * B33 の入れ子の既定は分け残しを指す ―― 確定するとまた分け残しが生まれ、
-   * 「親 直轄領 直轄領」の鎖ができる。実アプリで確認した（`snap-share-fixes.spec.ts` の
-   * B2 が、2 人目の既定が親ではなく新しく生まれた面になることで落ちた）。
-   *
-   * **いまの挙動（修復で受ける）のほうが結果は正しい。** 読み込み時の修復は **子を全部
-   * 足し終えたあと 1 回だけ**遷移させるので、親 →［子1, 子2, 子3, 直轄領］という平らな
-   * 形になる。毎回の確定で遷移させると、その「1 回だけ」が「N 回」になる。
-   *
-   * **残っている問いは「2 人目以降をどう扱うか」**である（分け残しの下に入れ子にするのか、
-   * 分け残しを分けるのか）。分け残しを分けるのは実質「分ける（ナイフ）」の操作なので、
-   * **分割の UI を作り直す増分 8B** で決めるのが筋である。`docs/現状.md` の B39 に
-   * この分析を書いた。
-   *
-   * **2026-10-04 にもう一度入れ、再検証で戻した**（`docs/ui-redesign/審査/B39-手直し2-再検証Opus.md`）。
-   * 分け残しを親の候補から外して 2 人目以降を削る形まで作ったが、年を変えて子を描く・
-   * さかのぼって描く・親の後ろの記録の先に描く形で、開き直しの修復が利用者の描いた子を
-   * 消す道ができた。追加の確定の後始末（集約化・削り）はやめ、読み込み時の修復で受ける。
-   *
-   * **残したのは子の並びを揃えることだけ**（{@link recordAddCommit}）。集約地物の下に面を
-   * 足したとき、集約地物の `childIds` を実際の所属に揃える（居候の集約地物は先に自分の系列へ
-   * 起こす）。形も所属も変えない。揃えないと開き直しで「子の並びの食い違い」を聞かれる。
+   * 上位領域の形が解けない（経度 180 度の継ぎ目など）・面積が保てないときは、上位領域は「形を持ったまま
+   * 子を持つ」末端のまま記録される（次に開くと修復を聞かれる）。そのときは状態行でそう言う（黙らない）。
+   * 戻り値はその 1 文（整ったなら null）。
    */
   const recordAddCommit = useCallback(
     (
@@ -3221,22 +3201,15 @@ export function App(): JSX.Element {
       newFeatureId: FeatureId,
       preference: NextTargetPreference | undefined,
       at: TimePoint,
-    ): void => {
-      if (result.status !== PROCESS_STATUS.Committed) {
-        recordCommit(result, preference, at);
-        return;
-      }
-      const afterAdd = result.command.execute(store.getState().domain).state;
-      const sync = createChildIdsSyncAfterAddCommandForRoot(afterAdd, newFeatureId, at);
-      recordCommand(
-        sync === null
-          ? result.command
-          : createCompositeCommand(UI_COMMAND_LABEL.Add, [result.command, sync]),
-        preference,
-        at,
-      );
+    ): string | null => {
+      recordCommit(result, preference, at);
+      if (result.status !== PROCESS_STATUS.Committed) return null;
+      const features = featuresAt(result.state, at);
+      const parentId = features.find((f) => f.id === newFeatureId && f.kind === FEATURE_KIND.Leaf)?.parentId;
+      const parent = parentId === undefined ? undefined : features.find((f) => f.id === parentId);
+      return parent?.kind === FEATURE_KIND.Leaf ? APP_STRINGS.addParentNotSettled : null;
     },
-    [recordCommit, recordCommand, store],
+    [recordCommit],
   );
 
   const onAddCommitted = useCallback(
@@ -3245,7 +3218,17 @@ export function App(): JSX.Element {
       newFeatureId: FeatureId,
       committed?: { readonly sharedVertexCount: number },
     ) => {
-      recordAddCommit(result, newFeatureId, { featureId: newFeatureId }, store.getState().currentTime);
+      const notSettled = recordAddCommit(
+        result,
+        newFeatureId,
+        { featureId: newFeatureId },
+        store.getState().currentTime,
+      );
+      // 上位領域を整えられなかったことを先に言う（B39。黙らない）。
+      if (notSettled !== null) {
+        announceResult(notSettled);
+        return;
+      }
       // 増分 3: **吸着して境界を共有したことを、状態行の「直前の結果」に日本語で出す**
       // （設計書 §H.5。成功を一度も知らせない＝ C6 への手当ての 1 件）。`recordCommit` が
       // 出す「地物の追加を行いました」を、共有したときだけ上書きする。
@@ -3802,11 +3785,12 @@ export function App(): JSX.Element {
       // fr100: recolor at the PAUSED proposal's anchor time (stashed on the conflict
       // state) — the fallback current time covers only a legacy-shaped state.
       const conflictAt = conflictState?.anchorTime ?? store.getState().currentTime;
-      // 止まっていたのが **追加** なら、直接の確定と同じ入口（子の並びを揃える）を通す。
+      // 止まっていたのが **追加** なら、直接の確定と同じ入口を通す（上位領域を整えられなかったら言う）。
       const addedId = conflictState?.addedFeatureId;
       const topBefore = historyRef.current.undoStack.at(-1);
+      let addNote: string | null = null;
       if (addedId !== undefined) {
-        recordAddCommit(result, addedId, conflictState?.preference, conflictAt);
+        addNote = recordAddCommit(result, addedId, conflictState?.preference, conflictAt);
       } else {
         recordCommit(result, conflictState?.preference, conflictAt);
       }
@@ -3835,7 +3819,7 @@ export function App(): JSX.Element {
         const resolvedText = conflictResolvedMessage(conflictState.pending.conflicts);
         if (resolvedText !== null) {
           statusMessageStoreRef.current?.success(
-            `${conflictState.resolvedNote?.(result.state) ?? ''}${resolvedText}`,
+            `${conflictState.resolvedNote?.(result.state) ?? ''}${resolvedText}${addNote ?? ''}`,
           );
         }
       }
@@ -5722,7 +5706,6 @@ import {
   createAnchorIntervalCommandForRoot,
   anchorIntervalRecolorTime,
   createBulkKindLabelCommandForRoot,
-  createChildIdsSyncAfterAddCommandForRoot,
   setConsistencyProcessGate,
 } from './consistency-binding';
 import type { AddIdPorts } from '../domain/add/index';

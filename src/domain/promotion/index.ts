@@ -33,3 +33,8 @@ export {
   emptiedAggregateIds,
   syncAggregateChildIds,
 } from './promote';
+
+export {
+  type MaterializeOverTimeOptions,
+  materializeDirectDomainOverTime,
+} from './materialize-over-time';
