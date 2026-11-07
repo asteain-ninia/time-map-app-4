@@ -1088,10 +1088,11 @@ export function createSessionStore<S>(
     selection: SelectionState,
     time: TimePoint,
     control: DisplayControl,
+    filter: FilterState,
   ): SelectionState =>
     grabbability === undefined
       ? selection
-      : revalidateForDisplay(selection, grabbability.displayOwnersAt(time, control));
+      : revalidateForDisplay(selection, grabbability.displayOwnersAt(time, control, filter));
 
   // The domain reference last established as the SAVED / CLEAN baseline (bughunt:
   // 全 undo 後の dirty 解消). It is the ONE reference an undo / redo compares against
@@ -1269,7 +1270,7 @@ export function createSessionStore<S>(
     // vertexOwner rewritten (Codex [MED], see revalidateForDisplay).
     const commitDisplayControl = (nextControl: DisplayControl): void => {
       const selection = get().selection;
-      const healed = revalidateDisplay(selection, get().currentTime, nextControl);
+      const healed = revalidateDisplay(selection, get().currentTime, nextControl, get().filter);
       set({
         displayControl: nextControl,
         ...(healed !== selection ? selectionPatch(healed) : {}),
@@ -1283,7 +1284,7 @@ export function createSessionStore<S>(
     const timelineDisplayHeal = (
       sel: SelectionState,
       t: TimePoint,
-    ): SelectionState => revalidateDisplay(sel, t, get().displayControl);
+    ): SelectionState => revalidateDisplay(sel, t, get().displayControl, get().filter);
 
     // The FR-113 filter reconcile funnel (教訓 5.5/5.6, mirror of the selection heal):
     // after ANY structure-changing command commits, prune the display filter's per-feature
@@ -1442,6 +1443,7 @@ export function createSessionStore<S>(
         revalidated,
         get().currentTime,
         nextDisplayControl,
+        get().filter,
       );
       if (healed !== reresolved) {
         set(selectionPatch(healed));
@@ -1548,6 +1550,7 @@ export function createSessionStore<S>(
         revalidated,
         get().currentTime,
         nextDisplayControl,
+        get().filter,
       );
       if (healed !== next) {
         set(selectionPatch(healed));
@@ -1803,7 +1806,7 @@ export function createSessionStore<S>(
       // keeps it but its vertices vanish from the display owners map (panel Unknown).
       // Re-validate against the display owners at the CLAMPED time + current control,
       // in the SAME set() (root unchanged on this branch, so pre-set is safe).
-      const healed = revalidateDisplay(next, clamped, get().displayControl);
+      const healed = revalidateDisplay(next, clamped, get().displayControl, get().filter);
       committingTimeMove = true;
       try {
         set({

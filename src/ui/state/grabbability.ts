@@ -27,12 +27,15 @@
 import type { VertexOwnerLookup } from '../../domain/selection';
 import type { TimePoint } from '../../domain/time/time-point';
 
+import type { FilterState } from '../discovery/index';
+
 import type { DisplayControl } from './session';
 
 /**
- * The display owner-lookup effective at `(time, control)` over the LIVE domain root:
+ * The display owner-lookup effective at `(time, control, filter)` over the LIVE domain root:
  * `ownerOf(vertexId)` returns the feature that OWNS the vertex among the features
- * drawn with their own real shape this frame (resolveDisplayFor's `owners`), or null
+ * drawn with their own real shape this frame (resolveDisplayFor's `owners`, 絞り込みが
+ * 効いていれば見えている地物の中で選び直した持ち主 — B42), or null
  * when nothing drawn owns it. MUST be LAZY — the underlying resolution should run
  * only if `ownerOf` is actually called — so a heal over an empty selection costs
  * nothing. Opaque to the store.
@@ -40,6 +43,7 @@ import type { DisplayControl } from './session';
 export type DisplayOwnersAt = (
   time: TimePoint,
   control: DisplayControl,
+  filter: FilterState,
 ) => VertexOwnerLookup;
 
 /**

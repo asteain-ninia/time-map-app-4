@@ -302,6 +302,7 @@ import { derivedDepths, isDepthUndefined } from '../domain/hierarchy';
 import {
   isEmphasizedByOtherAxisUnderFilter,
   isFeatureVisibleUnderFilter,
+  vertexOwnersUnderFilter,
 } from './map/filtered-display';
 // (fr100) the U33 auto-recolor funnel wrapper — structure + recolor as ONE undo unit.
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
@@ -2365,7 +2366,8 @@ export function App(): JSX.Element {
           featureKindLookup: {
             kindOf: (fid) => featureByIdAt(s.domain, s.currentTime, fid)?.kind ?? null,
           },
-          ownerLookup: ownerLookupFromMap(resolution.owners),
+          // 持ち主は絞り込みを踏まえた 1 本から（B42。当たり判定・選択の見直し・素性欄と同じ）。
+          ownerLookup: ownerLookupFromMap(vertexOwnersUnderFilter(resolution, s.filter)),
           sharedLookup: sharedLookupFromSet(sharedVertexIdsFor(resolution)),
         },
         // FR-113 Phase 2: the LIVE per-feature 強調集合 decides WHICH of「この地物を強調」/
