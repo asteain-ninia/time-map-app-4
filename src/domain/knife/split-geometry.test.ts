@@ -648,3 +648,21 @@ describe('checkSplittable — 1 辺で経度 180 度以上を渡る切り口は�
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
   });
 });
+
+// B143: 分けるの線の点は記録しない。片の頂点は元の辺との交点と、面の内側にある線の点だけなので、
+// 線を地図の上の端（北緯 90 度より上）から引いても、片は世界の中に収まる。分けるの道具が線の点を
+// 断らないのはこのため（極に接した面を外から切れる）。
+describe('分けるの線を世界の外から引いても、片は世界の中に収まる（B143）', () => {
+  it('北緯 80〜90 度の面を、北緯 120 度から引いた縦の線で切る', () => {
+    const { feature, store } = squareLeaf('polar', [c(0, 80), c(10, 80), c(10, 90), c(0, 90)]);
+    const res = checkSplittable(feature, store, createOpenKnifeLine([c(5, 120), c(5, 70)]));
+    expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
+    if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
+    const lats = [res.sideA, res.sideB].flatMap((side) =>
+      side.area.flatMap((poly) => poly.flatMap((ring) => ring.map((p) => p.lat))),
+    );
+    expect(lats.length).toBeGreaterThan(0);
+    expect(Math.max(...lats)).toBeLessThanOrEqual(90);
+    expect(Math.min(...lats)).toBeGreaterThanOrEqual(80);
+  });
+});

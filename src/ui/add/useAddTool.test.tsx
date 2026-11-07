@@ -529,3 +529,30 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     expect(result.current.session?.vertices).toHaveLength(2);
   });
 });
+
+// B143: 緯度 ±90° の外（北極の上・南極の下）には頂点を置かない。切り詰めずに断る（`domain/geo/latitude.ts`）。
+// 面・線・点のどれも同じ 1 本（`placeAt`）を通る。グリッドで寄せたあとの座標で見る。
+describe('世界の外には置かない（B143）', () => {
+  it.each([ADD_TOOL_KIND.Face, ADD_TOOL_KIND.Line, ADD_TOOL_KIND.Point])(
+    '%s: 北緯 120 度・南緯 95 度は断って理由を言い、北緯 90 度ちょうどは置ける',
+    (tool) => {
+      const { result } = renderHook(() => useAddTool(makeOptions(() => committed)));
+      act(() => result.current.start(tool));
+      act(() => result.current.placeAt(C(10, 120)));
+      expect(result.current.session?.vertices ?? []).toEqual([]);
+      expect(result.current.message).toMatch(/世界の外です/);
+      act(() => result.current.placeAt(C(10, -95)));
+      expect(result.current.session?.vertices ?? []).toEqual([]);
+      act(() => result.current.placeAt(C(10, 90)));
+      expect(result.current.session?.vertices.map((v) => v.coordinate.lat)).toEqual([90]);
+    },
+  );
+
+  it('グリッドで寄せると 90 度を越える点も断る（寄せたあとの座標で見る）', () => {
+    const { result } = renderHook(() => useAddTool(makeOptions(() => committed)));
+    act(() => result.current.start(ADD_TOOL_KIND.Face));
+    act(() => result.current.toggleGridSnap(true));
+    act(() => result.current.placeAt(C(0, 96)));
+    expect(result.current.session?.vertices ?? []).toEqual([]);
+  });
+});

@@ -43,6 +43,9 @@ import {
 } from '../../domain/drill/index';
 
 import { DRILL_STRINGS, withReportHint } from './strings';
+// 世界の外の断りは追加の道具と同じ文（画面の言い方を道具ごとに割らない。B143）。
+import { ADD_STRINGS } from '../add/strings';
+import { isWorldLatitude } from '../../domain/geo/latitude';
 
 // --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
 
@@ -273,6 +276,13 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
         if (resolveTargetLeaf(targetId) === undefined) {
           setMessage(DRILL_STRINGS.targetGone);
           discard();
+          return;
+        }
+        // **世界の外には置かない**（B143）。北極の上・南極の下には場所が無い。輪郭の道具・追加の
+        // 道具と同じく、切り詰めずに押したときに断る。以前は黙って置き、保存のときに「対象の中に
+        // 収まっていない」と違う理由で断っていた。
+        if (!isWorldLatitude(point.lat)) {
+          setMessage(ADD_STRINGS.outsideWorldRefused);
           return;
         }
         setRegion((r) => [...r, point]);
