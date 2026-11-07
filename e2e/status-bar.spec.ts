@@ -17,6 +17,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { COMMAND_LABEL_TEXT } from '../src/ui/shell/command-result-strings';
 import { OVERWRITE_STRINGS } from '../src/ui/file-ops/strings';
+import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 
 import { commitOneFace, enterEditMode, launchApp, launchAppWithProject } from './helpers';
 
@@ -267,7 +268,7 @@ async function renameProject(page: Page, name: string): Promise<void> {
   await page.getByTestId('menu-tools').click();
   await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();
   await expect(page.getByTestId('settings-dialog')).toBeVisible();
-  await page.getByLabel('プロジェクト名').fill(name);
+  await page.getByLabel(PROJECT_FIELD_STRINGS.projectName).fill(name);
   await page.getByTestId('settings-save').click();
   await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
   await expect(page.getByTestId('app-identity-dirty')).toHaveCount(1);
