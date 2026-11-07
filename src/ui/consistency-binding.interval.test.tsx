@@ -1,0 +1,322 @@
+// 存続期間の編集を、ほかの編集と同じ確定の手続きに通す（`docs/現状.md` の B131）。
+//
+// 存続期間の編集（終わりを外して伸ばす・開始を前へ動かす・後の錨を消して前の錨を伸ばす・終わりを後へ延ばす）は
+// 形を書き換えないが、地物が居る年が変わるので、その年に別の面と重なったり、同じ頂点 id を別の座標で持つ地物と
+// 並んだりする。直す前は確定の手続きを通らず、そのまま確定して、開き直すと読み込みの検査が言っていた。
+//
+// 各形で、まず組み立てだけ（`createAnchorIntervalCommandForRoot`）だと読み込みの検査が言うことを確かめ
+// （見本が本当にその形であることの確かめ）、次に確定の手続き（`createLiveIntervalBinding`）が
+// 重なりなら板で止め、座標の食い違いなら断ることを見る。板で解いた結果は、保存して開き直しても検査が
+// 何も言わず、取り消し 1 回で元に戻る。
+//
+//   npx vitest run src/ui/consistency-binding.interval.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor } from '../domain/anchor';
+import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
+import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
+import { createLeafFeature, type Feature, type LeafFeature } from '../domain/feature';
+import { createGeoParams } from '../domain/geo/geo-params';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
+import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
+import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
+import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
+import { createShape, createTerritoryRing } from '../domain/ring';
+import { getCalendar } from '../domain/time/calendar';
+import { timePointYear, type TimePoint } from '../domain/time/time-point';
+import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
+import {
+  createAnchorIntervalCommandForRoot,
+  createLiveIntervalBinding,
+  intervalRejectionText,
+  type DomainRoot,
+} from './consistency-binding';
+import {
+  buildChangeStartIntent,
+  buildDeleteAnchorIntent,
+  buildEndHereIntent,
+  buildSetEndIntent,
+  type AnchorIntervalEditIntent,
+} from './property/index';
+import { CONSISTENCY_BINDING_TEXT } from './strings';
+
+const calendar = getCalendar('gregorian');
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
+
+type Corner = readonly [lon: number, lat: number];
+const box = (west: number, east: number, south: number, north: number): readonly Corner[] => [
+  [west, south],
+  [east, south],
+  [east, north],
+  [west, north],
+];
+/** 角の並びを頂点の体にする。`ids` を渡すとその id を使う（共有頂点を作るため）。 */
+const bodies = (p: string, corners: readonly Corner[], ids?: readonly string[]): readonly Vertex[] =>
+  corners.map(([lon, lat], i) => createVertex(asVertexId(ids?.[i] ?? `${p}${String(i)}`), { lon, lat }));
+const leaf = (id: string, vertexIds: readonly string[]): LeafFeature =>
+  createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(`${id}の名`, 0, 9999),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`r-${id}`), vertexIds.map(asVertexId))]),
+  );
+const ids4 = (p: string): readonly string[] => [0, 1, 2, 3].map((i) => `${p}${String(i)}`);
+interface EntrySpec {
+  readonly year: number;
+  readonly end?: number;
+  readonly features: readonly Feature[];
+  readonly vertices: readonly Vertex[];
+}
+const history = (owner: string, entries: readonly EntrySpec[]): FeatureHistory => ({
+  featureId: asFeatureId(owner),
+  series: {
+    entries: entries.map((e) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
+          features: e.features,
+          vertices: createVertexStore(e.vertices),
+        }),
+        timePointYear(e.year),
+        e.end === undefined ? null : timePointYear(e.end),
+      ),
+    ),
+  },
+});
+const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
+  histories,
+  settings: {
+    calendarId: 'gregorian',
+    geo: createGeoParams(40000, 0.0034),
+    gridSpacingDeg: 10,
+    snapDistancePx: 50,
+    autoColorDefault: true,
+  },
+  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+});
+const anchorOf = (owner: string, year: number) => asAnchorId(`a-${owner}-${String(year)}`);
+const loadIssues = (root: DomainRoot): readonly string[] =>
+  checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
+/** 保存して開き直した形（保存の形式を往復させる）。 */
+function reopened(root: DomainRoot): DomainRoot {
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
+  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
+  return manifestToProject(parsed.manifest);
+}
+
+function bindingOf(root: DomainRoot) {
+  let n = 0;
+  return createLiveIntervalBinding({
+    getRoot: () => root,
+    nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+    nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+  });
+}
+/** 組み立てだけで確定した形（直す前の確定と同じ）。 */
+function builtOnly(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
+  const built = createAnchorIntervalCommandForRoot(root, intent);
+  if (!built.ok) throw new Error(`組み立てが断った: ${built.reason.code}`);
+  return built.command.execute(root).state;
+}
+function started(root: DomainRoot, intent: AnchorIntervalEditIntent) {
+  const started = bindingOf(root).start(intent);
+  if (!started.ok) throw new Error(`組み立てが断った: ${started.reason.code}`);
+  return started;
+}
+const yearsOf = (times: readonly TimePoint[] | undefined): readonly number[] => (times ?? []).map((t) => t.year);
+
+// --- 見本 -------------------------------------------------------------------
+// A は経度 0〜10、B は 5〜15 で、居る年が重なれば重なる。
+
+/** (1) A は 1000〜1200 年、B は 1500 年から。A の終わりを外すと 1500 年から重なる。 */
+const extendRoot = (): DomainRoot =>
+  project([
+    history('A', [{ year: 1000, end: 1200, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+    history('B', [{ year: 1500, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+  ]);
+const extendIntent = buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), null);
+
+/** (2) B は 1000〜1200 年、A は 1500 年から。A の開始を 1100 年へ動かすと 1100〜1200 年に重なる。 */
+const earlierRoot = (): DomainRoot =>
+  project([
+    history('B', [{ year: 1000, end: 1200, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+    history('A', [{ year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+  ]);
+const earlierIntent = buildChangeStartIntent(asFeatureId('A'), anchorOf('A', 1500), timePointYear(1100));
+
+/** (3) A は 1000 年に 0〜10、1500 年に 0〜4 へ縮む。B は 1500 年から。1500 年の錨を消すと 1000 年の形が続いて重なる。 */
+const deleteLaterRoot = (): DomainRoot =>
+  project([
+    history('A', [
+      { year: 1000, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) },
+      { year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 4, 0, 10)) },
+    ]),
+    history('B', [{ year: 1500, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+  ]);
+const deleteLaterIntent = buildDeleteAnchorIntent(asFeatureId('A'), anchorOf('A', 1500));
+/**
+ * (3') (3) と同じだが、B は 1700 年から現れる。消した錨の年（1500 年）には重ならず、前の錨が続いた先の 1700 年で
+ * 重なる。前の錨は錨も開始も終わりの欄も同じまま、次の錨が無くなって効く区間だけが延びる。
+ */
+const deleteLaterFarRoot = (): DomainRoot =>
+  project([
+    history('A', [
+      { year: 1000, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) },
+      { year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 4, 0, 10)) },
+    ]),
+    history('B', [{ year: 1700, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+  ]);
+
+/**
+ * (4) L（0〜10）と M（10〜20）は辺の頂点 p・q を共有する。L は 1000〜1400 年。M は 1500 年に p を
+ * (10,0) から (12,0) へ動かす（重ならない向き）。L の終わりを 1700 年へ延ばすと、1500 年に同じ p を
+ * L は (10,0)、M は (12,0) で持つ（`docs/現状.md` の B131 の 2026-11-08 の追記の形）。
+ */
+const L_IDS = ['l0', 'p', 'q', 'l3'];
+const M_IDS = ['p', 'm1', 'm2', 'q'];
+const divergeRoot = (): DomainRoot =>
+  project([
+    history('L', [{ year: 1000, end: 1400, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) }]),
+    history('M', [
+      { year: 1000, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
+      {
+        year: 1500,
+        features: [leaf('M', M_IDS)],
+        vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS),
+      },
+    ]),
+  ]);
+const divergeIntent = buildSetEndIntent(asFeatureId('L'), anchorOf('L', 1000), timePointYear(1700));
+
+const OVERLAP_FORMS = [
+  { name: '終わりを外して、後の年に現れる面まで伸ばす', root: extendRoot, intent: extendIntent, years: [1500] },
+  { name: '開始を前へ動かして、別の面の居る年へ入れる', root: earlierRoot, intent: earlierIntent, years: [1100] },
+  { name: '後の錨を消して、前の錨を後の面の年まで伸ばす', root: deleteLaterRoot, intent: deleteLaterIntent, years: [1500] },
+  {
+    name: '後の錨を消して、前の錨を、もっと後に現れる面の年まで伸ばす',
+    root: deleteLaterFarRoot,
+    intent: deleteLaterIntent,
+    years: [1700],
+  },
+] as const;
+
+describe('見本の確かめ: 組み立てだけでは、開き直すと読み込みの検査が言う（直す前の確定）', () => {
+  for (const form of OVERLAP_FORMS) {
+    it(`重なり: ${form.name}`, () => {
+      const root = form.root();
+      expect(loadIssues(root)).toEqual([]);
+      expect(loadIssues(builtOnly(root, form.intent))).toContain(INCONSISTENCY.TerminalExclusion);
+    });
+  }
+  it('座標の食い違い: 終わった地物の終わりを、隣が共有頂点を動かした年より後へ延ばす', () => {
+    const root = divergeRoot();
+    expect(loadIssues(root)).toEqual([]);
+    expect(loadIssues(builtOnly(root, divergeIntent))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
+  });
+});
+
+describe('存続期間の編集は、後の年の重なりで板を出す（B131）', () => {
+  for (const form of OVERLAP_FORMS) {
+    it(`${form.name}: 重なりを見つけた年で止まる`, () => {
+      const root = form.root();
+      const { result } = started(root, form.intent);
+      expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
+      if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+      expect(result.conflicts.map((c) => c.id)).toEqual(['A__B']);
+      expect(yearsOf(result.conflicts[0]!.slices)).toEqual(form.years);
+    });
+  }
+
+  /** 板で優先を選んで確定し、保存して開き直しても検査が何も言わず、取り消し 1 回で戻ることを見る。 */
+  const resolveAndCheck = (
+    root: DomainRoot,
+    intent: AnchorIntervalEditIntent,
+    priority: FeatureId,
+    adjust: FeatureId,
+  ): DomainRoot => {
+    const binding = bindingOf(root);
+    const begun = binding.start(intent);
+    if (!begun.ok) throw new Error('組み立てが断った');
+    const { result, proposal } = begun;
+    if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${result.status}`);
+    const done: ProcessResult<DomainRoot> = binding.applyResolutionsFor(proposal)(
+      result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
+    );
+    if (done.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${done.status}`);
+    expect(loadIssues(done.state)).toEqual([]);
+    expect(loadIssues(reopened(done.state))).toEqual([]);
+    // 取り消し 1 回で元の根に戻る（1 つの取り消し単位）。
+    const executed = done.command.execute(root).state;
+    expect(executed).toBe(done.state);
+    expect(projectsEqual(done.command.undo(executed).state, root)).toBe(true);
+    return done.state;
+  };
+
+  for (const form of OVERLAP_FORMS) {
+    it(`${form.name}: 伸ばした面を削っても、相手を削っても、開き直して検査が何も言わない`, () => {
+      resolveAndCheck(form.root(), form.intent, asFeatureId('B'), asFeatureId('A'));
+      resolveAndCheck(form.root(), form.intent, asFeatureId('A'), asFeatureId('B'));
+    });
+  }
+
+  it('削りは重なりを見つけた年から効く: 伸ばした面の前の年の形は変わらない', () => {
+    const after = resolveAndCheck(extendRoot(), extendIntent, asFeatureId('B'), asFeatureId('A'));
+    const a = after.histories.find((h) => h.featureId === asFeatureId('A'))!;
+    expect(a.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([
+      [1000, null],
+      [1500, null],
+    ]);
+    const at1200 = resolveAt(a.series, timePointYear(1200), calendar);
+    expect(at1200.kind === 'present' && at1200.entry.anchor.id).toBe(anchorOf('A', 1000));
+  });
+
+  it('重ならない伸ばしは、板を出さずに確定する', () => {
+    const root = project([
+      history('A', [{ year: 1000, end: 1200, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+      history('B', [{ year: 1500, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(20, 30, 0, 10)) }]),
+    ]);
+    const { result } = started(root, extendIntent);
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    expect(loadIssues(reopened(result.state))).toEqual([]);
+    expect(projectsEqual(result.command.undo(result.state).state, root)).toBe(true);
+  });
+
+  it('前からある別の組の重なりでは止めない', () => {
+    // C と D は前から重なっている（A とは遠い）。A を伸ばしても、増えた重なりではないので止めない。
+    const root = project([
+      history('A', [{ year: 1000, end: 1200, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+      history('C', [{ year: 1000, features: [leaf('C', ids4('c'))], vertices: bodies('c', box(50, 60, 0, 10)) }]),
+      history('D', [{ year: 1000, features: [leaf('D', ids4('d'))], vertices: bodies('d', box(55, 65, 0, 10)) }]),
+    ]);
+    expect(started(root, extendIntent).result.status).toBe(PROCESS_STATUS.Committed);
+  });
+
+  it('終わらせる（「この年に終わったことにする」）は、重なりを増やさないので板を出さない', () => {
+    const root = deleteLaterRoot();
+    const intent = buildEndHereIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1200));
+    const { result } = started(root, intent);
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+  });
+});
+
+describe('存続期間の編集は、共有頂点の座標の食い違いを作らない（B131 の 2026-11-08 の追記）', () => {
+  it('隣が共有頂点を動かした年より後へ延ばすと断り、どの地物のどの年かを言う', () => {
+    const root = divergeRoot();
+    const { result } = started(root, divergeIntent);
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    if (result.status !== PROCESS_STATUS.Rejected) return;
+    expect(intervalRejectionText(result)).toBe(
+      CONSISTENCY_BINDING_TEXT.intervalVertexDivergence('Lの名', 'Mの名', '1500年'),
+    );
+  });
+
+  it('動かす前の年までなら延ばせる', () => {
+    const root = divergeRoot();
+    const { result } = started(root, buildSetEndIntent(asFeatureId('L'), anchorOf('L', 1000), timePointYear(1500)));
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    expect(loadIssues(reopened(result.state))).toEqual([]);
+  });
+});

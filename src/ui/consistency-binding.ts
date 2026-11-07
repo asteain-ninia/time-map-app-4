@@ -66,6 +66,7 @@ import {
   changeStart,
   setEnd,
   deleteAnchor,
+  type AnchorEntry,
   type AnchorSeries,
   type RejectReason,
   type SeriesResult,
@@ -113,7 +114,7 @@ import { buildWeldIndex, weldRingVertices, type WeldIndex } from '../domain/vert
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { coordinatesEqual } from '../domain/coordinate';
-import type { TimePoint } from '../domain/time/time-point';
+import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import {
   PARTICIPANT_NAME_STRINGS,
@@ -126,6 +127,7 @@ import {
   ringShapeViolationsIntroduced,
 } from './ring-hierarchy-gate';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
+import { formatTimePoint } from './timeline/time-display';
 
 /** The live domain truth root the binding threads through every port (U14). */
 export type DomainRoot = DomainProject;
@@ -432,10 +434,15 @@ function laterSlices(
   for (const history of result.histories) {
     const prior = priorById.get(history.featureId);
     if (prior === history) continue;
-    const priorAnchors = new Set(prior?.series.entries.map((e) => e.anchor) ?? []);
+    // 錨そのものが同じでも、効いている区間が動いていれば、その区間は確定済みと違う（B131。存続期間の
+    // 編集は錨を作らず、開始・終わり・次の錨を動かすだけ）。区間まで同じ錨だけを飛ばす。
+    const priorSpans = new Map<Anchor, EntrySpan>();
+    prior?.series.entries.forEach((entry, i, entries) => priorSpans.set(entry.anchor, entrySpan(entries, i)));
     history.series.entries.forEach((entry, i, entries) => {
-      if (priorAnchors.has(entry.anchor)) return;
-      reach.push({ from: entry.start, to: entry.end ?? entries[i + 1]?.start ?? null });
+      const span = entrySpan(entries, i);
+      const before = priorSpans.get(entry.anchor);
+      if (before !== undefined && sameSpan(before, span)) return;
+      reach.push(span);
     });
   }
   if (reach.length === 0) return [];
@@ -447,6 +454,24 @@ function laterSlices(
         (r) => compareTime(at, r.from, calendar) >= 0 && (r.to === null || compareTime(at, r.to, calendar) < 0),
       ),
     }));
+}
+
+/** 錨が効いている区間。`to` の年からは効かない（`null` は終わりが無い）。 */
+interface EntrySpan {
+  readonly from: TimePoint;
+  readonly to: TimePoint | null;
+}
+
+/** 系列の `i` 番目の錨が効いている区間（終わりが無ければ次の錨の始まりまで）。 */
+function entrySpan(entries: readonly AnchorEntry[], i: number): EntrySpan {
+  const entry = entries[i]!;
+  return { from: entry.start, to: entry.end ?? entries[i + 1]?.start ?? null };
+}
+
+function sameSpan(a: EntrySpan, b: EntrySpan): boolean {
+  if (compareTime(a.from, b.from, calendar) !== 0) return false;
+  if (a.to === null || b.to === null) return a.to === b.to;
+  return compareTime(a.to, b.to, calendar) === 0;
 }
 
 /**
@@ -1704,9 +1729,39 @@ function runIntervalOp(
   }
 }
 
+/** 存続期間の編集を当てた根（記録はしない）。組み立てと確定の手続きが同じ 1 本を通る。 */
+function editIntervalState(
+  root: DomainRoot,
+  intent: AnchorIntervalEditIntent,
+):
+  | {
+      readonly ok: true;
+      readonly finalState: DomainRoot;
+      readonly promoted: readonly FeatureId[];
+      readonly cascaded: readonly CascadedEnd[];
+    }
+  | { readonly ok: false; readonly reason: RejectReason } {
+  const edited = editFeatureInterval(
+    root.histories,
+    intent.featureId,
+    (series) => runIntervalOp(series, intent, intent.anchorId),
+    calendar,
+  );
+  if (!edited.ok) {
+    return { ok: false, reason: edited.reason ?? { code: 'anchorNotFound', id: intent.anchorId } };
+  }
+  return {
+    ok: true,
+    finalState: { ...root, histories: edited.histories },
+    promoted: edited.promoted,
+    cascaded: edited.cascaded,
+  };
+}
+
 /**
  * Build the存続期間編集 command for `intent` over the live root, or a typed rejection
- * (HB3-12). The target feature's OWN {@link FeatureHistory} carries its anchor series
+ * (HB3-12). **記録はこれでなく {@link createLiveIntervalBinding} を通す**（B131）: これは組み立てだけで、
+ * 後の年の重なりも頂点の座標の食い違いも見ない。押す前の影響の数え上げ（空打ち）と単体の検査が使う。 The target feature's OWN {@link FeatureHistory} carries its anchor series
  * (U09); we run the matching U09 op (changeStart / setEnd / deleteAnchor) on it and swap
  * the project's histories with the updated series. The feature SURVIVES (its identity is
  * unchanged — only its existence interval moved), so the command reports it as survived,
@@ -1730,28 +1785,33 @@ export function createAnchorIntervalCommandForRoot(
   //   - この地物の親の子の並びを時刻ごとの実際の所属に揃える（揃えないと、アプリが
   //     書いたファイルを開き直すと `child-parent-mismatch` で修復を聞かれていた）。
   // 押す前の影響の板（`App.endFeatureHere`）も同じ `editFeatureInterval` で数える。
-  const edited = editFeatureInterval(
-    root.histories,
-    intent.featureId,
-    (series) => runIntervalOp(series, intent, intent.anchorId),
-    calendar,
-  );
-  if (!edited.ok) {
-    return {
-      ok: false,
-      reason: edited.reason ?? { code: 'anchorNotFound', id: intent.anchorId },
-    };
-  }
-  const histories = edited.histories;
-  const promoted = edited.promoted;
-  const finalState: DomainRoot = { ...root, histories };
+  const edited = editIntervalState(root, intent);
+  if (!edited.ok) return edited;
+  const { finalState, promoted } = edited;
 
   // The feature's identity is unchanged — only its existence interval moved — so it
   // SURVIVES; report it touched so selection re-resolves against the new interval (a
   // feature whose start moved past the current time will be dropped by the existence
   // re-validation funnel, exactly as a time move would, 教訓 5.11). Symmetric execute /
   // undo (教訓 5.23): the root is immutable so the swap replays deterministically.
-  const survived: ReadonlySet<DomainId> = new Set<DomainId>([intent.featureId, ...promoted]);
+  return {
+    ok: true,
+    command: intervalSwapCommand(root, finalState, [intent.featureId, ...promoted]),
+    cascaded: edited.cascaded,
+  };
+}
+
+/**
+ * 存続期間の編集の取り消し単位（根を丸ごと入れ替える）。地物は消えも生まれもしないので、触った地物を
+ * 生き残りとして言う（選択はその地物の新しい区間で洗い直す。教訓 5.11）。触った地物を絞るので、
+ * 元に戻す枠がその地物の名前を言える（`soleTouchedFeatureName`）。
+ */
+function intervalSwapCommand(
+  root: DomainRoot,
+  finalState: DomainRoot,
+  touched: readonly DomainId[],
+): Command<DomainRoot> {
+  const survived: ReadonlySet<DomainId> = new Set<DomainId>(touched);
   const forward: CommandResult = createCommandResult({ survived });
   const backward: CommandResult = createCommandResult({ survived });
 
@@ -1772,11 +1832,7 @@ export function createAnchorIntervalCommandForRoot(
     },
   };
   // Wrap in a composite so it records as ONE indivisible undo unit (FR-73 / FR-94).
-  return {
-    ok: true,
-    command: createCompositeCommand(UI_COMMAND_LABEL.Interval, [swap]),
-    cascaded: edited.cascaded,
-  };
+  return createCompositeCommand(UI_COMMAND_LABEL.Interval, [swap]);
 }
 
 /**
@@ -1806,6 +1862,241 @@ export function anchorIntervalRecolorTime(
     .find((h) => h.featureId === intent.featureId)
     ?.series.entries.find((e) => e.anchor.id === intent.anchorId);
   return entry?.start ?? fallback;
+}
+
+// --- B131 存続期間の編集を、ほかの編集と同じ確定の手続きに通す ------------------------
+//
+// 存続期間の編集は形を書き換えないが、地物が居る年が変わる。居るようになった年に別の面と重なることも、
+// 同じ頂点 id を別の座標で持つ地物と並ぶこともある。以前は組み立て（`createAnchorIntervalCommandForRoot`）を
+// そのまま記録していたので、どちらも確定して、開き直すと読み込みの検査が言っていた。
+//
+// - 重なりは、形を変える編集と同じ検出（`introducedOverlapsDetector`。増えた重なりだけを、その編集が効く
+//   後の年まで）で板を出す。解決の削りは、ほかの編集と同じく重なりを見つけた切れ目の年に掛ける
+//   （`applyResolutionAt`。その年に錨が無ければ錨を作る）。伸ばした地物の前の年の形は変わらない。
+// - 座標の食い違いは板では解けない（どちらの座標を正とするかは重なりの優先と別の話で、片方を書き換えると
+//   利用者が触っていない年の形が変わる）。ほかの確定は書き込むときに食い違いを作らない作りで避けているが
+//   （`withoutVerticesMovingAfter`・座標の引き継ぎ）、存続期間の編集は形を書かないので避けようが無い。
+//   だから断って、どの地物のどの年かを状態行で言う。
+
+/** 存続期間の編集の提案の中身。組み立ては先に済ませ（U09 の断りを型のまま返すため）、結果の根を運ぶ。 */
+export interface IntervalSnapshot {
+  readonly intent: AnchorIntervalEditIntent;
+  /** 組み立てた時の根と、その結果。板の適用のときに根が変わっていれば組み立て直す。 */
+  readonly base: DomainRoot;
+  readonly finalState: DomainRoot;
+  /** 確定で生き残りとして言う地物（対象と、自分の系列へ起こした子）。 */
+  readonly touched: readonly FeatureId[];
+}
+
+/** 存続期間の編集を確定の手続きに掛けた結果。組み立てが断ったら U09 の理由をそのまま返す。 */
+export type IntervalProcessStart =
+  | { readonly ok: false; readonly reason: RejectReason }
+  | {
+      readonly ok: true;
+      /** 確定した・板で止まった・断った（断りの `message` はそのまま状態行へ出せる文）。 */
+      readonly result: ProcessResult<DomainRoot>;
+      /** 止まったときに、板の適用の口（{@link LiveIntervalBinding.applyResolutionsFor}）へ渡す提案。 */
+      readonly proposal: EditProposal<IntervalSnapshot>;
+      readonly cascaded: readonly CascadedEnd[];
+    };
+
+export interface LiveIntervalBinding {
+  readonly start: (intent: AnchorIntervalEditIntent) => IntervalProcessStart;
+  readonly applyResolutionsFor: (
+    proposal: EditProposal<IntervalSnapshot>,
+  ) => (resolutions: readonly Resolution[]) => ProcessResult<DomainRoot>;
+}
+
+/**
+ * 存続期間の編集が地図に効き始める最初の年（確定の手続きはこの年から後ろの切れ目を見る）。編集の前の根で、
+ * 開始・終わりのうち早いほうを取る。終わりを外して伸ばすなら元の終わり（そこから居るようになる）、開始を前へ
+ * 動かすなら新しい開始、錨を消すならその錨の開始（そこから前の錨が続く）、終わらせるならその年。
+ */
+function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent): TimePoint {
+  if (intent.op === ANCHOR_INTERVAL_OP.EndHere) return intent.at;
+  const entries = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries ?? [];
+  const i = entries.findIndex((e) => e.anchor.id === intent.anchorId);
+  const entry = entries[i];
+  // 錨が見つからなければ組み立てが断っている。念のため配色の年と同じ年にする。
+  if (entry === undefined) return anchorIntervalRecolorTime(root, intent, timePointYear(0));
+  const earlier = (a: TimePoint, b: TimePoint): TimePoint => (compareTime(a, b, calendar) <= 0 ? a : b);
+  switch (intent.op) {
+    case ANCHOR_INTERVAL_OP.ChangeStart:
+      return earlier(entry.start, intent.newStart);
+    case ANCHOR_INTERVAL_OP.SetEnd: {
+      const before = entrySpan(entries, i).to;
+      const after = intent.newEnd ?? entries[i + 1]?.start ?? null;
+      if (before === null) return after ?? entry.start;
+      return after === null ? before : earlier(before, after);
+    }
+    case ANCHOR_INTERVAL_OP.Delete:
+    default:
+      return entry.start;
+  }
+}
+
+/** 存続期間の編集が作った、共有頂点の座標の食い違い（確定で断る理由）。 */
+const INTERVAL_VERTEX_DIVERGENCE = 'interval-vertex-divergence';
+interface IntervalVertexDivergence {
+  readonly kind: typeof INTERVAL_VERTEX_DIVERGENCE;
+  readonly vertexId: VertexId;
+  /** 居る年が変わった側の地物の名前。 */
+  readonly featureName: string;
+  /** 同じ頂点を別の座標で持っている側の地物の名前。 */
+  readonly otherName: string;
+  readonly at: TimePoint;
+}
+
+function isIntervalVertexDivergence(v: unknown): v is IntervalVertexDivergence {
+  return typeof v === 'object' && v !== null && (v as { kind?: unknown }).kind === INTERVAL_VERTEX_DIVERGENCE;
+}
+
+type AnchorSnapshotOf = Anchor['snapshot'];
+
+/** `id` の頂点を引いている地物の名前（引いている地物が無ければ先頭の地物）。 */
+function citingName(snapshot: AnchorSnapshotOf, id: VertexId): string {
+  const citing = snapshot.features.find((f) => referencedVertexIds(f).includes(id)) ?? snapshot.features[0];
+  return citing?.attributes.name ?? '';
+}
+
+/** `at` に効いている錨のどれか 2 つが、`id` の頂点を別の座標で持っているか。 */
+function divergesAt(root: DomainRoot, at: TimePoint, id: VertexId): boolean {
+  let first: Vertex | undefined;
+  for (const history of root.histories) {
+    const r = resolveAt(history.series, at, calendar);
+    if (r.kind !== 'present') continue;
+    const body = getVertex(r.entry.anchor.snapshot.vertices, id);
+    if (body === undefined) continue;
+    if (first === undefined) first = body;
+    else if (!quantizedEqual(first.coordinate, body.coordinate)) return true;
+  }
+  return false;
+}
+
+/**
+ * 結果の根で、`from` 以後の切れ目に **確定済みには無かった** 共有頂点の座標の食い違いを探す。読み込みの検査
+ * （`detectVertexDivergence`）と同じく、その年に効いている錨どうしで同じ id の体を量子化して比べる。
+ * 調べるのは、その年に効いている錨が確定済みと違う系列の頂点だけ（ほかの組は確定済みのまま）。同じ 2 つの
+ * 錨の組は 1 度だけ比べる（切れ目の多くは遠くの地物の改名で、錨の組はほとんど変わらない）。最初の 1 件で止める。
+ */
+function vertexDivergencesIntroduced(
+  committed: DomainRoot,
+  result: DomainRoot,
+  from: TimePoint,
+): readonly IntervalVertexDivergence[] {
+  const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
+  const times = [from, ...laterSlices(committed, result, from).filter((s) => s.reached).map((s) => s.at)];
+  const compared = new Map<AnchorSnapshotOf, Set<AnchorSnapshotOf>>();
+  for (const at of times) {
+    const present: AnchorSnapshotOf[] = [];
+    const changed: AnchorSnapshotOf[] = [];
+    for (const history of result.histories) {
+      const now = resolveAt(history.series, at, calendar);
+      if (now.kind !== 'present') continue;
+      const prior = priorById.get(history.featureId);
+      const before = prior === undefined ? undefined : resolveAt(prior.series, at, calendar);
+      present.push(now.entry.anchor.snapshot);
+      if (before?.kind !== 'present' || before.entry.anchor !== now.entry.anchor) {
+        changed.push(now.entry.anchor.snapshot);
+      }
+    }
+    for (const mine of changed) {
+      let done = compared.get(mine);
+      if (done === undefined) compared.set(mine, (done = new Set()));
+      for (const other of present) {
+        if (other === mine || done.has(other)) continue;
+        done.add(other);
+        const [small, large] =
+          mine.vertices.byId.size <= other.vertices.byId.size ? [mine, other] : [other, mine];
+        for (const v of small.vertices.byId.values()) {
+          const w = getVertex(large.vertices, v.id);
+          if (w === undefined || quantizedEqual(v.coordinate, w.coordinate)) continue;
+          if (divergesAt(committed, at, v.id)) continue;
+          return [
+            {
+              kind: INTERVAL_VERTEX_DIVERGENCE,
+              vertexId: v.id,
+              featureName: citingName(mine, v.id),
+              otherName: citingName(other, v.id),
+              at,
+            },
+          ];
+        }
+      }
+    }
+  }
+  return [];
+}
+
+/**
+ * 存続期間の編集の断りを、状態行に出す文にする。座標の食い違いならどの地物のどの年かを言い、それ以外は
+ * ほかの確定と同じ文（`editRejectionMessage`）。
+ */
+export function intervalRejectionText(rejected: RejectedResult): string {
+  const detail = rejected.detail;
+  const divergence = Array.isArray(detail) ? detail.find(isIntervalVertexDivergence) : undefined;
+  if (divergence === undefined) return editRejectionMessage(rejected);
+  return CONSISTENCY_BINDING_TEXT.intervalVertexDivergence(
+    divergence.featureName,
+    divergence.otherName,
+    formatTimePoint(divergence.at),
+  );
+}
+
+function withIntervalText(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
+  return result.status === PROCESS_STATUS.Rejected ? { ...result, message: intervalRejectionText(result) } : result;
+}
+
+/**
+ * 存続期間の編集の確定の手続き（B131）。素性欄の存続期間の欄・「この年に終わったことにする」・時刻レールの
+ * 右クリック（終わらせる・錨を消す）が、記録する前に全部これを通る。組み立ては
+ * {@link createAnchorIntervalCommandForRoot} と同じ 1 本（`editIntervalState`）。
+ *
+ * 時間の関門は暦の正しさだけ（{@link checkTimeOver}）: 伸ばした年には、確定済みの根ではその地物がまだ
+ * 居ないので、居ることを求める関門は通らない。
+ */
+export function createLiveIntervalBinding(access: DomainRootAccess): LiveIntervalBinding {
+  const portsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
+    applyProposal: (current, p) => {
+      if (current === p.snapshot.base) return p.snapshot.finalState;
+      const again = editIntervalState(current, p.snapshot.intent);
+      // 投げれば手続きの内部の断りになる（`runGuarded`）。板は本物のモーダルなので、普通は起きない。
+      if (!again.ok) throw new Error(`interval edit rejected on re-apply: ${again.reason.code}`);
+      return again.finalState;
+    },
+    checkTime: checkTimeOver,
+    checkConstraints: (resultState) =>
+      vertexDivergencesIntroduced(access.getRoot(), resultState, proposal.anchorTime),
+    detectSpatial: () => [],
+    applyResolution: () => undefined,
+    makeCommand: (baseline, finalState, touched) =>
+      intervalSwapCommand(baseline, finalState, [...proposal.snapshot.touched, ...touched]),
+  });
+  const spatialCache = createTerminalShapeCache();
+  const detector = introducedOverlapsDetector(createTerminalShapeCache());
+  return {
+    start: (intent) => {
+      const root = access.getRoot();
+      const edited = editIntervalState(root, intent);
+      if (!edited.ok) return edited;
+      const proposal = createEditProposal<IntervalSnapshot>(intent.featureId, intervalEffectTime(root, intent), {
+        intent,
+        base: root,
+        finalState: edited.finalState,
+        touched: [intent.featureId, ...edited.promoted],
+      });
+      const result = runGuarded(
+        root,
+        proposal,
+        bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+      );
+      return { ok: true, result: withIntervalText(result), proposal, cascaded: edited.cascaded };
+    },
+    applyResolutionsFor: (proposal) => {
+      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
+      return (resolutions) => withIntervalText(apply(resolutions));
+    },
+  };
 }
 
 // --- 増分 7 の中身 8: 一括編集を 1 回の取り消し単位にする（FR-73 / FR-94）-----------

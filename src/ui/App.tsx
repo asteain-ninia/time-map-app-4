@@ -52,6 +52,7 @@ import {
   type DetailPanelsState,
   type EditDispatch,
   type AnchorIntervalEditDispatch,
+  type AnchorIntervalEditIntent,
   type FeatureLookup as PropertyFeatureLookup,
 } from './property';
 import { Timeline } from './timeline/Timeline';
@@ -1037,7 +1038,7 @@ export function App(): JSX.Element {
    * **写しを作らずに 1 本を共有する**ため、`recordCommitRef` と同じ形で ref に late-bind する
    * （教訓 5.44: 共通ロジックの写しを残さない）。
    */
-  const anchorIntervalDispatchRef = useRef<AnchorIntervalEditDispatch | null>(null);
+  const anchorIntervalDispatchRef = useRef<HostAnchorIntervalDispatch | null>(null);
   /**
    * 印を配列で渡す口（所属変更の道具は配列を受ける）。集合の同一性で memo するので、
    * 印が動いたときだけ新しい配列になる。
@@ -2618,9 +2619,11 @@ export function App(): JSX.Element {
         .filter((n) => n !== '');
       try {
         // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。
-        anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
+        const committed = anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
           buildEndHereIntent(featureId, entry.anchor.id, at),
         );
+        // 板で止まった（B131。終わらせるだけでは重なりは増えないので、普通は起きない）。板の確定が文を出す。
+        if (committed === false) return;
         // **終わらせても選択は保つ**（司令塔の決定 (12)）。確定後の選択の洗い直しは
         // 「その年に居ない地物」を外すので、押した瞬間に素性欄もレーンも空になり、
         // **終端が見えないまま**になっていた。ここで選び直せば、レーンに終端の印が
@@ -4217,38 +4220,67 @@ export function App(): JSX.Element {
   // time move, 教訓 5.11). A REJECTED op (sole-anchor delete INV-5, start≥end, …) throws
   // the domain's own testable reason so the panel surfaces it honestly (no silent no-op,
   // HB-3 honest-failure discipline) and pushes NO command (no幽霊 undo entry, 教訓 5.24).
-  const anchorIntervalDispatch = useMemo<AnchorIntervalEditDispatch>(
+  // B131: 記録する前に、ほかの編集と同じ確定の手続き（後の年の重なり・共有頂点の座標の食い違い）を通す。
+  // 束ねは 1 本で、素性欄の存続期間の欄・「この年に終わったことにする」・時刻レールの右クリックが全部ここを通る。
+  const intervalBinding = useMemo(
+    () =>
+      createLiveIntervalBinding({
+        getRoot: () => store.getState().domain,
+        // 板で削った形を書き戻すときの id（ほかの束ねと同じ通し番号）。
+        nextVertexId: () => asVertexId(sharedMint('v')),
+        nextRingId: () => asRingId(sharedMint('r')),
+      }),
+    [store, sharedMint],
+  );
+  const anchorIntervalDispatch = useMemo<HostAnchorIntervalDispatch>(
     () => ({
       dispatchAnchorInterval: (intent) => {
         const root = store.getState().domain;
-        const result = createAnchorIntervalCommandForRoot(root, intent);
-        if (!result.ok) {
-          throw new Error(intervalRejectionMessage(result.reason));
+        const begun = intervalBinding.start(intent);
+        if (!begun.ok) {
+          throw new Error(intervalRejectionMessage(begun.reason));
         }
+        const { result, proposal, cascaded } = begun;
         // fr100: an interval edit's commit time is the BOUNDARY the op moved (new
         // start / new end / the deleted anchor's own start) — NOT the view time; the
         // recolor time is resolved by the single helper beside the command builder.
-        const recorded = recordCommand(
-          result.command,
-          { featureId: intent.featureId },
-          anchorIntervalRecolorTime(root, intent, store.getState().currentTime),
-        );
-        // 断られた（読み込みの間）。投げれば、欄は理由を出して入力を残し、呼び手は成功の文を出さない。
-        if (!recorded) throw new Error(APP_STRINGS.editRefusedDuringLoad);
+        const recolorAt = anchorIntervalRecolorTime(root, intent, store.getState().currentTime);
         // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
         // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年に終わったことにする」は
         // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
-        if (intent.op !== ANCHOR_INTERVAL_OP.EndHere && result.cascaded.length > 0) {
-          const live = store.getState().domain;
-          const nameOf = (c: (typeof result.cascaded)[number]): string =>
+        const cascadeStatus = (live: DomainRoot): string | null => {
+          if (intent.op === ANCHOR_INTERVAL_OP.EndHere || cascaded.length === 0) return null;
+          const nameOf = (c: (typeof cascaded)[number]): string =>
             featureByIdAt(root, toYearPoint(c.at), c.featureId)?.attributes.name ??
             featureByIdAt(live, toYearPoint(c.at), c.featureId)?.attributes.name ??
             '';
-          const names = result.cascaded.filter((c) => !c.whole).map(nameOf).filter((n) => n !== '');
-          const wholeNames = result.cascaded.filter((c) => c.whole).map(nameOf).filter((n) => n !== '');
-          const status = intervalCascadeStatus(names, wholeNames);
-          if (status !== null) statusMessageStore.success(status);
+          const names = cascaded.filter((c) => !c.whole).map(nameOf).filter((n) => n !== '');
+          const wholeNames = cascaded.filter((c) => c.whole).map(nameOf).filter((n) => n !== '');
+          return intervalCascadeStatus(names, wholeNames);
+        };
+        if (result.status === PROCESS_STATUS.Rejected) {
+          // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて
+          // 欄に入力を残す（呼び手は成功の文を出さない）。
+          statusMessageStore.failure(result.message);
+          throw new Error(result.message);
         }
+        if (result.status === PROCESS_STATUS.ConflictsPending) {
+          // 後の年で重なる（B131）。ほかの編集と同じ板で止める。確定の文は板の確定が出す。
+          setConflictState({
+            pending: result,
+            applyResolutions: intervalBinding.applyResolutionsFor(proposal),
+            anchorTime: recolorAt,
+            preference: { featureId: intent.featureId },
+            resolvedNote: (after) => cascadeStatus(after) ?? '',
+          });
+          return false;
+        }
+        const recorded = recordCommand(result.command, { featureId: intent.featureId }, recolorAt);
+        // 断られた（読み込みの間）。投げれば、欄は理由を出して入力を残し、呼び手は成功の文を出さない。
+        if (!recorded) throw new Error(APP_STRINGS.editRefusedDuringLoad);
+        const status = cascadeStatus(store.getState().domain);
+        if (status !== null) statusMessageStore.success(status);
+        return true;
       },
       // 押す前の板のための空打ち（B78）。確定と同じ組み立てを通して、記録はしない。
       describeAnchorIntervalCascade: (intent) => {
@@ -4257,7 +4289,7 @@ export function App(): JSX.Element {
         return result.ok ? cascadedImpactsOf(root, result.cascaded, featureNameOf) : [];
       },
     }),
-    [store, recordCommand, statusMessageStore, featureNameOf],
+    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding],
   );
   // 「この年に終わったことにする」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
   anchorIntervalDispatchRef.current = anchorIntervalDispatch;
@@ -5531,6 +5563,15 @@ function GlobalDepthPanel(props: {
 }
 
 /**
+ * 合成ルートが持つ存続期間の編集の口（B131）。断ったら理由の文で投げ、確定したら真、後の年の重なりで板を
+ * 出して止まったら偽を返す。板の確定は板の側が文を出すので、「この年に終わったことにする」は偽なら成功の文を
+ * 出さない。素性欄へは戻り値を見ない {@link AnchorIntervalEditDispatch} として渡す。
+ */
+interface HostAnchorIntervalDispatch extends AnchorIntervalEditDispatch {
+  dispatchAnchorInterval(intent: AnchorIntervalEditIntent): boolean;
+}
+
+/**
  * B98: 地図のマウント側（`createMountHitTest`）が、ドラッグの確定が重なりで止まったときに呼ぶ口。
  * 止まった結果・その提案に結んだ適用の口・提案（錨の年と動かした地物を読む）を受け取る。
  */
@@ -5723,6 +5764,7 @@ import {
   anchorIntervalRecolorTime,
   createBulkKindLabelCommandForRoot,
   createChildIdsSyncAfterAddCommandForRoot,
+  createLiveIntervalBinding,
   setConsistencyProcessGate,
 } from './consistency-binding';
 import type { AddIdPorts } from '../domain/add/index';
