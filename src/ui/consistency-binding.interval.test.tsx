@@ -456,3 +456,32 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
     );
   });
 });
+
+describe('子を終わらせて親が末端に戻ると、親の後の年の重なりも見る（B131 の GPT の審査 1）', () => {
+  it('形を持つ親 P の子 C を 1500 年で終わらせると、1700 年から現れる B と P の重なりで板を出す', () => {
+    // 形を持ったまま子を持つ面は、読み込みの検査が形の役割の食い違い（shape-preservation）として言う形で、
+    // 普通の編集では作られない。それでも、編集で新しく重なりを作るなら板で止める（§5.6: 結果の状態で決める）。
+    const root = project([
+      history('P', [{ year: 1000, features: [leaf('P', ids4('p'))], vertices: bodies('p', box(0, 10, 0, 10)) }]),
+      history('C', [{ year: 1000, features: [leaf('C', ids4('c'), 'P')], vertices: bodies('c', box(0, 4, 0, 10)) }]),
+      history('B', [{ year: 1700, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+    ]);
+    expect(loadIssues(root)).not.toContain(INCONSISTENCY.TerminalExclusion);
+    const intent = buildEndHereIntent(asFeatureId('C'), anchorOf('C', 1000), timePointYear(1500));
+    expect(loadIssues(builtOnly(root, intent))).toContain(INCONSISTENCY.TerminalExclusion);
+    const binding = bindingOf(root);
+    const begun = binding.start(intent);
+    if (!begun.ok) throw new Error('組み立てが断った');
+    const { result, proposal } = begun;
+    expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
+    if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+    expect(result.conflicts.map((c) => c.id)).toEqual(['B__P']);
+    expect(yearsOf(result.conflicts[0]!.slices)).toEqual([1700]);
+    const done = binding.applyResolutionsFor(proposal)(
+      result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('B'), adjustFeatureId: asFeatureId('P') })),
+    );
+    expect(done.status).toBe(PROCESS_STATUS.Committed);
+    if (done.status !== PROCESS_STATUS.Committed) return;
+    expect(loadIssues(reopened(done.state))).not.toContain(INCONSISTENCY.TerminalExclusion);
+  });
+});

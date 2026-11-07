@@ -443,12 +443,20 @@ function laterSlices(
     // 編集は錨を作らず、開始・終わり・次の錨を動かすだけ）。区間まで同じ錨だけを飛ばす。
     const priorSpans = new Map<Anchor, EntrySpan>();
     prior?.series.entries.forEach((entry, i, entries) => priorSpans.set(entry.anchor, entrySpan(entries, i)));
+    const kept = new Set<Anchor>();
     history.series.entries.forEach((entry, i, entries) => {
       const span = entrySpan(entries, i);
       const before = priorSpans.get(entry.anchor);
-      if (before !== undefined && sameSpan(before, span)) return;
+      if (before !== undefined && sameSpan(before, span)) {
+        kept.add(entry.anchor);
+        return;
+      }
       reach.push(span);
     });
+    // 確定済みの側で効いていた区間のうち、結果に同じ形で残らなかったものも見る（B131 の GPT の審査 1）。
+    // 地物が存在しなくなる区間では、その地物は形の変わった面に入らないが、子が居なくなった上位領域が末端に
+    // 戻り（`changedFeatureIdsAt`）、その上位領域が後の年に重なることがある。
+    for (const [anchor, span] of priorSpans) if (!kept.has(anchor)) reach.push(span);
   }
   if (reach.length === 0) return [];
   const resultById = new Map(result.histories.map((h) => [h.featureId, h]));
@@ -2042,10 +2050,10 @@ function citingFeature(snapshot: AnchorSnapshotOf, id: VertexId): Feature | unde
   return snapshot.features.find((f) => referencedVertexIds(f).includes(id)) ?? snapshot.features[0];
 }
 
-/** `at` に効いている錨のどれか 2 つが、`id` の頂点を別の座標で持っているか。 */
-function divergesAt(root: DomainRoot, at: TimePoint, id: VertexId): boolean {
+/** `at` に効いている `histories` の錨のどれか 2 つが、`id` の頂点を別の座標で持っているか。 */
+function divergesAt(histories: readonly FeatureHistory[], at: TimePoint, id: VertexId): boolean {
   let first: Vertex | undefined;
-  for (const history of root.histories) {
+  for (const history of histories) {
     const r = resolveAt(history.series, at, calendar);
     if (r.kind !== 'present') continue;
     const body = getVertex(r.entry.anchor.snapshot.vertices, id);
@@ -2057,6 +2065,56 @@ function divergesAt(root: DomainRoot, at: TimePoint, id: VertexId): boolean {
 }
 
 /**
+ * 書き換えた系列（結果の側で確定済みと別のオブジェクト）と、その系列のどこかの錨と頂点 id を共有する系列。
+ * 結果の側と確定済みの側をそれぞれ返す。頂点の表は錨ごとに 1 度だけ見る。
+ */
+function historiesSharingVertices(
+  committed: DomainRoot,
+  result: DomainRoot,
+): { readonly result: readonly FeatureHistory[]; readonly committed: readonly FeatureHistory[] } {
+  const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
+  const rewritten = result.histories.filter((h) => priorById.get(h.featureId) !== h);
+  const rewrittenIds = new Set(rewritten.map((h) => h.featureId));
+  const ids = new Set<VertexId>();
+  const collect = (history: FeatureHistory | undefined): void => {
+    for (const entry of history?.series.entries ?? []) {
+      for (const id of entry.anchor.snapshot.vertices.byId.keys()) ids.add(id);
+    }
+  };
+  for (const history of rewritten) {
+    collect(history);
+    collect(priorById.get(history.featureId));
+  }
+  const seen = new Map<AnchorSnapshotOf, boolean>();
+  const snapshotShares = (snapshot: AnchorSnapshotOf): boolean => {
+    const known = seen.get(snapshot);
+    if (known !== undefined) return known;
+    const store = snapshot.vertices.byId;
+    let hit = false;
+    if (store.size <= ids.size) {
+      for (const id of store.keys()) {
+        if (ids.has(id)) {
+          hit = true;
+          break;
+        }
+      }
+    } else {
+      for (const id of ids) {
+        if (store.has(id)) {
+          hit = true;
+          break;
+        }
+      }
+    }
+    seen.set(snapshot, hit);
+    return hit;
+  };
+  const keep = (history: FeatureHistory): boolean =>
+    rewrittenIds.has(history.featureId) || history.series.entries.some((e) => snapshotShares(e.anchor.snapshot));
+  return { result: result.histories.filter(keep), committed: committed.histories.filter(keep) };
+}
+
+/**
  * 結果の根で、`from` 以後の切れ目に **確定済みには無かった** 共有頂点の座標の食い違いを探す。読み込みの検査
  * （`detectVertexDivergence`）と同じく、その年に効いている錨どうしで同じ id の体を量子化して比べる。
  * 調べるのは、その年に効いている錨が確定済みと違う系列の頂点だけ（ほかの組は確定済みのまま）。
@@ -2065,6 +2123,11 @@ function divergesAt(root: DomainRoot, at: TimePoint, id: VertexId): boolean {
  * 改名で、錨の組はほとんど変わらない）。確定済みにも同じ食い違いがあるかは年で変わるので、年ごとに見る
  * （B131 の審査 3。組ごと覚えて飛ばすと、前からの食い違いが終わった後の年の新しい食い違いを見落とす）。
  * 最初の 1 件で止める。`subjectId` は利用者が存続期間を変えた地物（文はこの地物の名前で言う）。
+ *
+ * 見るのは、書き換えた系列と、その系列の錨と頂点 id を 1 つでも共有する系列だけ（B131 の GPT の審査 2）。
+ * 食い違いは同じ id の体どうしでしか起きないので、ほかの系列は結果に響かない。年もこの系列たちの境目だけを
+ * 見る（ほかの系列の境目では、この系列たちの効いている錨は変わらない）。全部の系列を全部の境目で引くと、
+ * 関係の無い錨の数に対して二乗で増える。
  */
 function vertexDivergencesIntroduced(
   committed: DomainRoot,
@@ -2073,7 +2136,14 @@ function vertexDivergencesIntroduced(
   subjectId: FeatureId,
 ): readonly IntervalVertexDivergence[] {
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
-  const times = [from, ...laterSlices(committed, result, from).filter((s) => s.reached).map((s) => s.at)];
+  const relevant = historiesSharingVertices(committed, result);
+  if (relevant.result.length === 0) return [];
+  const times = [
+    from,
+    ...distinctAnchorTimes([...relevant.result, ...relevant.committed], calendar).filter(
+      (t) => compareTime(t, from, calendar) > 0,
+    ),
+  ];
   const differing = new Map<AnchorSnapshotOf, Map<AnchorSnapshotOf, readonly VertexId[]>>();
   const differingIds = (mine: AnchorSnapshotOf, other: AnchorSnapshotOf): readonly VertexId[] => {
     let byOther = differing.get(mine);
@@ -2092,7 +2162,7 @@ function vertexDivergencesIntroduced(
   for (const at of times) {
     const present: AnchorSnapshotOf[] = [];
     const changed: AnchorSnapshotOf[] = [];
-    for (const history of result.histories) {
+    for (const history of relevant.result) {
       const now = resolveAt(history.series, at, calendar);
       if (now.kind !== 'present') continue;
       const prior = priorById.get(history.featureId);
@@ -2106,7 +2176,7 @@ function vertexDivergencesIntroduced(
       for (const other of present) {
         if (other === mine) continue;
         for (const id of differingIds(mine, other)) {
-          if (divergesAt(committed, at, id)) continue;
+          if (divergesAt(relevant.committed, at, id)) continue;
           const part = citingFeature(mine, id);
           const subject = featuresAt(result, at).find((f) => f.id === subjectId);
           const subjectName = subject?.attributes.name ?? part?.attributes.name ?? '';
