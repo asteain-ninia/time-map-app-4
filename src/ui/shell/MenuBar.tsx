@@ -69,7 +69,6 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
     if (openKey === null || itemFocusReq === null) return;
     const items = enabledItems();
     (itemFocusReq.which === 'first' ? items[0] : items[items.length - 1])?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 要求が来たときだけ動かす
   }, [itemFocusReq]);
 
   // Close契機: Escape key and any outside interaction — same離脱経路 the other
