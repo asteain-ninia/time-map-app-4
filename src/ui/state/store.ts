@@ -677,6 +677,18 @@ export interface SessionStoreActions<S> {
   ): void;
   /** Clear the project-dirty flag (called after a save by the persistence unit). */
   markProjectSaved(): void;
+  /**
+   * 保存が書き終わったが、書いている間に中身が変わっていた（2026-11-08 の 3 回目のバグ狩り 1-5 の
+   * 審査）。**書けた中身を未保存の印の基準にし直し**、いまの中身がそれと同じかで印を決め直す。
+   * 保存の途中で取り消して書く前の中身へ戻すと、取り消しの時点では基準（書く前）と同じなので印が
+   * 消える。基準を直さないと、ディスクは書いた中身なのに印が無いまま残り、自動保存も止まる。
+   */
+  markProjectWritten(written: {
+    readonly domain: S;
+    readonly projectSettings: ProjectSettings;
+    readonly appSettings: AppSettings;
+    readonly bundle: Bundle | null;
+  }): void;
 }
 
 export type SessionStore<S> = SessionStoreState<S> & SessionStoreActions<S>;
@@ -1152,6 +1164,12 @@ export function createSessionStore<S>(
   // bytes), so it is a since-save-dirty boolean rather than a `savedDomain`-style value.
   let baseMapBytesDirtySinceSave = false;
 
+  // 作業のまとまり（束）の基準（2026-11-08 の 3 回目のバグ狩り 1-5 の審査）。束は保存ファイルに載る
+  // （`FileOpsController` が保存の直前に manifest の `bundles` へ畳み込む）ので、取り消しで印を計算し
+  // 直すときも比べる。束は丸ごと差し替えるので参照で比べる。`undefined` は基準が無い（一度も保存して
+  // いない）。
+  let savedBundle: Bundle | null | undefined = undefined;
+
   // Build the initial selection TRUTH (U22 SelectionState) from the test/init
   // overrides, then derive the mirrors from it — there is no second source.
   let initialSelection: SelectionState = EMPTY_SELECTION;
@@ -1198,6 +1216,7 @@ export function createSessionStore<S>(
       savedDomain = domain;
       savedProjectSettings = get().projectSettings;
       savedAppSettings = get().appSettings;
+      savedBundle = get().ledger.bundle;
       // A save persists the current base-map bytes and a LOAD / NEW installs a fresh
       // bytes baseline, so at every clean baseline the bytes match the saved file —
       // clear the byte-replace dirty flag (F2 点4). Every savedDomain-writing site does
@@ -1507,6 +1526,7 @@ export function createSessionStore<S>(
         savedDomain !== null &&
         domainEquals(nextDomain, savedDomain) &&
         settingsMatchSaved(nextProjectSettings) &&
+        get().ledger.bundle === savedBundle &&
         !baseMapBytesDirtySinceSave;
       // COMMIT THE DOMAIN FIRST (第11波 Fix C, #4=#5): symmetric with
       // applyCommandResult (694-754). The injected existence resolver reads the LIVE
@@ -1611,6 +1631,8 @@ export function createSessionStore<S>(
       // does NOT swap the settings slice, so the live projectSettings/appSettings ARE
       // the new baseline's settings.
       captureSavedBaseline(nextDomain);
+      // 束はこの set() で捨てる（一覧の状態は丸ごと既定へ戻す）ので、基準も「束なし」。
+      savedBundle = null;
       // Atomic whole-state swap for LOAD / NEW: new domain + discarded session
       // state + clean baseline, in ONE set() (教訓 5.2 全経路で破棄, 受け入れ基準 4
       // 同時初期化). selection/tool/mode/focus from the OLD project cannot survive:
@@ -2403,6 +2425,7 @@ export function createSessionStore<S>(
       savedDomain = notOnDisk ? null : nextDomain;
       savedProjectSettings = effectiveProject;
       savedAppSettings = effectiveApp;
+      savedBundle = settings.ledgerBundle ?? null;
       // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
       // byte-replace dirty flag (F2 点4; same as captureSavedBaseline, which this atomic
       // reflect does not use because it sets savedDomain directly).
@@ -2473,6 +2496,20 @@ export function createSessionStore<S>(
       // makes the project read dirty even after an unrelated undo / redo (bughunt2).
       captureSavedBaseline(get().domain);
       set({ projectDirty: false });
+    },
+
+    markProjectWritten(written) {
+      savedDomain = written.domain;
+      savedProjectSettings = written.projectSettings;
+      savedAppSettings = written.appSettings;
+      savedBundle = written.bundle;
+      // 背景地図のバイトの印はここでは下ろさない（書いている間に差し替えたかは店から見えない）。
+      const clean =
+        domainEquals(get().domain, written.domain) &&
+        settingsMatchSaved() &&
+        get().ledger.bundle === written.bundle &&
+        !baseMapBytesDirtySinceSave;
+      set({ projectDirty: !clean });
     },
     };
   });

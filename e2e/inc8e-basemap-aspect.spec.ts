@@ -96,7 +96,9 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       expect(baseMapFirst).toBeDefined();
       expect(await loadProject(page, target)).toBe('loaded');
       rmSync(target);
-      await page.keyboard.press('Control+s');
+      // 開き直した直後は変更が無いので、上書き保存は書かない（バグ狩り 2026-11-08-3 の 1-5）。
+      // 名前を付けて保存で同じ先へ書き直す。
+      await page.keyboard.press('Control+Shift+s');
       await expect.poll(() => existsSync(target), { timeout: 15_000 }).toBe(true);
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
       const second = unzipSync(new Uint8Array(readFileSync(target)));
