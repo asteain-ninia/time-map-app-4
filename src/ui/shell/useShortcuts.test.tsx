@@ -365,6 +365,24 @@ describe('止めている間の断り（B141）', () => {
     expect(refusal).not.toHaveBeenCalled();
   });
 
+  it('ほかの部品が既に受けた打鍵（defaultPrevented）は断らない（一覧の F2 で改名を始めたときなど）', () => {
+    // 一覧の行は F2 を自分で受けて改名欄を開き、preventDefault だけして window まで流す。
+    // 断りの経路へ渡すと、改名欄が開いたのに「道具の作業中なので使えません」と出ていた。
+    const refusal = mountRefusal();
+    const row = document.createElement('div');
+    row.tabIndex = 0;
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'F2') e.preventDefault();
+    });
+    document.body.appendChild(row);
+    row.focus();
+    fireEvent.keyDown(row, { key: 'F2' });
+    expect(refusal).not.toHaveBeenCalled();
+    // 受けていない打鍵は今までどおり断る。
+    fireEvent.keyDown(row, { key: 'Delete' });
+    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete);
+  });
+
   it('押しっぱなしの繰り返しでは断りを書き直さない', () => {
     const refusal = mountRefusal();
     fireEvent.keyDown(window, { key: 'Delete', repeat: true });
