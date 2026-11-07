@@ -291,6 +291,7 @@ import {
 } from './property/index';
 import { PROPERTY_TEXT } from './property/messages';
 import { PropertyDraftStatusStore } from './property/draft-status';
+import { runEndHereGuarded } from './property/end-here-guard';
 import { formatYear } from './timeline/time-display';
 import type { ContextMenuRequest } from './map/live-context-menu-port';
 import {
@@ -2798,15 +2799,26 @@ export function App(): JSX.Element {
    */
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
-      if (
-        endHereRefusalFor(featureId) === null &&
-        propertyDraftStatus.askBeforeChange(featureId, () => endFeatureHereCore(featureId, atOverride))
-      ) {
+      // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
+      const at = atOverride ?? toYearPoint(store.getState().currentTime);
+      if (endHereRefusalFor(featureId) !== null) {
+        endFeatureHereCore(featureId, atOverride);
         return;
       }
-      endFeatureHereCore(featureId, atOverride);
+      runEndHereGuarded(
+        {
+          askBeforeChange: (id, proceed) => propertyDraftStatus.askBeforeChange(id, proceed),
+          existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
+          run: (id, t) => endFeatureHereCore(id, t),
+          refuse: (t) =>
+            statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
+        },
+        featureId,
+        at,
+        () => endFeatureHereCore(featureId, atOverride),
+      );
     },
-    [endHereRefusalFor, propertyDraftStatus, endFeatureHereCore],
+    [store, endHereRefusalFor, propertyDraftStatus, endFeatureHereCore, statusMessageStore],
   );
 
   /**

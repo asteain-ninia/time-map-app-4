@@ -756,8 +756,19 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
   askBeforeChangeRef.current = (featureId, proceed) => {
     if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
-    // 別の理由の板が出ているあいだは、その板に答えてもらう（操作は走らせない）。
-    if (pendingDiscard === null) setPendingDiscard({ ...seed.origin, then: proceed });
+    // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
+    if (pendingDiscard === null) {
+      setPendingDiscard({ ...seed.origin, then: proceed });
+    } else {
+      const earlier = pendingDiscard.then;
+      setPendingDiscard({
+        ...pendingDiscard,
+        then: () => {
+          earlier?.();
+          proceed();
+        },
+      });
+    }
     return true;
   };
   useEffect(() => {

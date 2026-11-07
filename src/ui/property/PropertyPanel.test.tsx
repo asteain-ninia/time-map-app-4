@@ -1482,6 +1482,25 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     });
 
+    it('板がすでに出ているあいだに預けた操作も消えず、［捨てる］のあとに続く', () => {
+      const { draftStatus } = mountWithStatus();
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+        target: { value: '打ちかけ' },
+      });
+      const first = vi.fn();
+      const second = vi.fn();
+      act(() => {
+        draftStatus.askBeforeChange(fA, first);
+      });
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, second)).toBe(true);
+      });
+      expect(second).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+    });
+
     it('［元の場所へ戻る］を選ぶと操作は走らず、打ちかけは残る', () => {
       const { draftStatus } = mountWithStatus();
       fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {

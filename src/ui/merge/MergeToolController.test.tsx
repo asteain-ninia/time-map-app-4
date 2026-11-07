@@ -269,6 +269,7 @@ function mountMerge(
       <OptionBar store={optionBar} />
       <MergeToolController<DomainRoot>
         store={store}
+        describeAbsent={(_d, _t, id) => (id === asFeatureId('gone') ? { name: '消えた面' } : null)}
         startProcess={live.startProcess}
         ids={ids}
         resolveFeatures={resolveFeatures}
@@ -824,6 +825,13 @@ const threeFeatureAtPoint: FeatureAtPoint = (p) => {
 };
 
 describe('MergeToolController — オプションバーの対象欄（設計書 §C.4）', () => {
+  it('何も掴む前でも、選んだままの地物がその年に存在しなければ「存在しません」と言う（B158）', () => {
+    const h = mountMerge();
+    activateMerge(h.store);
+    act(() => h.store.getState().setActiveFeature(asFeatureId('gone')));
+    expect(h.optionBar.get().target.name).toBe('消えた面（この年には存在しません）');
+  });
+
   it('1 件だけ選んだときは、その地物の名前と種類だけが出る', () => {
     const h = mountMerge();
     activateMerge(h.store);

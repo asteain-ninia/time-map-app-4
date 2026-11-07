@@ -216,6 +216,9 @@ export const PROPERTY_STRINGS = {
   draftDiscardTitle: '入力中の内容があります',
   draftDiscardBody: (where: string): string =>
     `${where}で入力した内容がまだ保存されていません。このままでは失われます。`,
+  /** 打ちかけの板に答えるまでの間に、押した時点の地物がなくなっていて、終わらせる操作を走らせないとき。 */
+  endHereGoneWhileAsking: (at: string): string =>
+    `${at}には、この地物はもう存在しないので、終わったことにする操作は行いませんでした。`,
   draftDiscardKeep: '元の場所へ戻る',
   /** 打っていた地物が戻り先の時点に存在しないとき、［元の場所へ戻る］を押せなくする理由（バグ狩り 1-5）。 */
   draftDiscardKeepUnavailable:

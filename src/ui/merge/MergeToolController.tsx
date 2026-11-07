@@ -593,7 +593,8 @@ function describeMergeTargets(
   absentFirst: string | null,
 ): string | null {
   const first = targetIds[0];
-  if (first === undefined) return null;
+  // まだ何も掴んでいなくても、選んだままの地物がその年に存在しないなら、そう言う（B158）。
+  if (first === undefined) return absentFirst;
   const feature = features.find((f) => f.id === first);
   if (feature === undefined && absentFirst === null) return null;
   const firstName = feature === undefined ? (absentFirst ?? '') : describeOptionBarTarget(feature);

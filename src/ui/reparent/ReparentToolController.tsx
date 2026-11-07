@@ -568,7 +568,7 @@ export function ReparentToolController<S>(
     reparent.targetIds[0] ?? reparent.targetId,
   );
   const reparentTargetName = useMemo(() => {
-    if (reparent.targetId === null) return null;
+    if (reparent.targetId === null) return reparentAbsentText;
     const features = resolveFeatures();
     // **全件を名乗る**（反証 2-2）。旧版は先頭 1 件しか出していなかったので、3 件を
     // まとめて動かしているのに帯には 1 件ぶんの名前しか出ず、何件を相手にしているのかが
