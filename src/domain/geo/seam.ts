@@ -62,10 +62,21 @@ export function normalizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
  * 畳んで揃えるのは保存する体だけで、幾何の判定には連続の座標を使う（教訓 5.107）。
  */
 export function storedCoordinate(coord: WorldCoordinate): WorldCoordinate {
-  const folded = coord.lon >= -180 && coord.lon < 180 ? coord : normalizeCoordinate(coord);
-  const snapped = quantizeCoordinate(folded);
+  const snapped = quantizeCoordinate(foldedCoordinate(coord));
   if (snapped.lon === 180) return createCoordinate(-180, snapped.lat);
   return snapped.lon === coord.lon && snapped.lat === coord.lat ? coord : snapped;
+}
+
+/**
+ * 経度を [-180, 180) へ畳むだけで、目盛りには揃えない（{@link storedCoordinate} の前半）。範囲の中の座標は
+ * 畳む計算を通さず、同じ値を返す。
+ *
+ * 保存に使うのは、揃えると形が崩れるときだけ（B148 の審査）: 直す前に保存したファイルの頂点（目盛りの外）を
+ * 複数まとめて動かすとき、または目盛りの外の吸着先へ引くとき。揃えると頂点ごとに丸めの向きが変わり、
+ * 一緒に動く頂点どうしの間隔が変わる（主の頂点だけが吸着先の体に着く）。
+ */
+export function foldedCoordinate(coord: WorldCoordinate): WorldCoordinate {
+  return coord.lon >= -180 && coord.lon < 180 ? coord : normalizeCoordinate(coord);
 }
 
 /** True iff every coordinate's longitude is already in [-180, +180). */

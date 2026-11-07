@@ -211,15 +211,19 @@ export interface DragUpdate {
  * a transient preview only (教訓5.22 / 受け入れ基準8).
  */
 export function updateDrag(session: DragSession, update: DragUpdate): DragSession {
+  const snap = update.snap === undefined ? session.snap : update.snap;
   return {
     ...session,
     // 下書きの位置は押した位置（{@link beginDrag}）と同じく量子化の目盛りに揃える（B148）。面の移動は
     // 移動量が `preview - start` なので、両方が目盛りの上なら全部の頂点が同じ目盛りの数だけ動く（目盛りの
     // 外の移動量だと頂点ごとに丸めの向きが変わり、形が崩れる）。確定の関門（長い辺・緯度）も記録と同じ
     // 座標を見る。滑り（`slide.ts`）は揃えた位置を返すので変わらない。
-    preview: quantizeCoordinate(update.preview),
+    // **吸着が効いている間は揃えない**（B148 の審査）。下書きは吸着先の体そのもの（B102）で、確定でも主の
+    // 頂点は吸着先の体に着く。直す前のファイルの体（目盛りの外）を揃えると、一緒に動く頂点が揃えた位置
+    // からの差で動き、確定で主の頂点だけが元の体へ戻って間隔が変わる。
+    preview: snap === null ? quantizeCoordinate(update.preview) : update.preview,
     slide: update.slide ?? session.slide,
-    snap: update.snap === undefined ? session.snap : update.snap,
+    snap,
   };
 }
 

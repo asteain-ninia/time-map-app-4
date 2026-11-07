@@ -33,8 +33,16 @@ import {
   type MovingRing,
 } from '../../domain/editing/edit-flow';
 import { movingVertexIds } from '../../domain/editing/drag-session';
-import { storedCoordinate, unwrapRing, unwrapRingClosed } from '../../domain/geo/seam';
-import { getVertex } from '../../domain/vertex';
+import {
+  anchorLonToRef,
+  foldedCoordinate,
+  storedCoordinate,
+  unwrapRing,
+  unwrapRingClosed,
+} from '../../domain/geo/seam';
+import { isOnQuantizeGrid } from '../../domain/geometry/quantize';
+import { getVertex, type VertexStore } from '../../domain/vertex';
+import { createCoordinate } from '../../domain/coordinate';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { Feature } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
@@ -54,16 +62,39 @@ import { aggregateMoveAt } from './aggregate-move';
  * 畳まない（畳むと「半周以上」の誤判定が戻る）。畳むのは保存する体だけである。輪は隣り合う頂点を最短の
  * 向きでつなぐので、畳んでも形は変わらない。
  *
- * 畳み方と揃え方は {@link storedCoordinate} の 1 本。
+ * 畳み方と揃え方は {@link storedCoordinate} の 1 本。`align` が偽なら畳むだけ（{@link foldedCoordinate}。
+ * {@link alignsRigidly}）。
  */
-function storedBody(vertex: Vertex): Vertex {
-  const stored = storedCoordinate(vertex.coordinate);
+function storedBody(vertex: Vertex, align: boolean): Vertex {
+  const stored = align ? storedCoordinate(vertex.coordinate) : foldedCoordinate(vertex.coordinate);
   return stored === vertex.coordinate ? vertex : withVertexCoordinate(vertex, stored);
 }
 
+/**
+ * 動かす頂点を目盛りに揃えても、一緒に動く形が崩れないか（B148 の審査）。動かす前の体と行き先
+ * （`session.preview`。吸着していなければ揃えてある）が全部目盛りの上なら、移動量は目盛りの整数倍なので、
+ * 揃えても全部が同じだけ動く。どれかが目盛りの外（直す前に保存したファイルの頂点、またはその体への吸着）なら、
+ * 揃えると頂点ごとに丸めの向きが変わり、主の頂点だけが吸着先の体に着いて間隔が変わる。そのときは揃えずに
+ * 畳むだけにし、裁定の「同じベクトルで動かす」（N725-10）を守る。動く頂点が 1 つなら崩れる形が無いので揃える。
+ */
+function alignsRigidly(before: readonly Vertex[], destination: WorldCoordinate): boolean {
+  if (before.length <= 1) return true;
+  return isOnQuantizeGrid(destination) && before.every((v) => isOnQuantizeGrid(v.coordinate));
+}
+
+/** 動かす前の体（`moved` と同じ id）。 */
+function bodiesBefore(store: VertexStore, moved: readonly Vertex[]): Vertex[] {
+  const out: Vertex[] = [];
+  for (const v of moved) {
+    const before = getVertex(store, v.id);
+    if (before !== undefined) out.push(before);
+  }
+  return out;
+}
+
 /** 確定する提案の材料を組み立てる。頂点の体はここで保存の形に畳んで揃える（{@link storedBody}）。 */
-function storedSnapshot(input: Parameters<typeof buildSnapshot>[0]): FeatureSnapshot {
-  return buildSnapshot({ ...input, vertices: input.vertices.map(storedBody) });
+function storedSnapshot(input: Parameters<typeof buildSnapshot>[0], align = true): FeatureSnapshot {
+  return buildSnapshot({ ...input, vertices: input.vertices.map((v) => storedBody(v, align)) });
 }
 
 /** The live domain context the snapshot is built against (read fresh per release). */
@@ -117,7 +148,10 @@ export function buildEditSnapshot(
     // The share pair names the PRIMARY only — companions never snap (see the adapter's
     // applyMove), so a multi-vertex drag can share at most the grabbed vertex.
     const sharePair = decideSharePairAtRelease(session);
-    return storedSnapshot({ feature, vertices: moved, sharePair });
+    return storedSnapshot(
+      { feature, vertices: moved, sharePair },
+      alignsRigidly(bodiesBefore(store, moved), session.preview),
+    );
   }
 
   if (session.target.tool === EDIT_TOOL.FeatureMove) {
@@ -129,10 +163,10 @@ export function buildEditSnapshot(
       const moved = moveVertexSet(aggregate.plan.movingVertexIds, store, delta);
       return moved.length === 0
         ? buildSnapshot({ vertices: [] })
-        : storedSnapshot({ feature, vertices: moved });
+        : storedSnapshot({ feature, vertices: moved }, alignsRigidly(bodiesBefore(store, moved), session.preview));
     }
     const moved = moveFeatureVertices(feature, store, { dLon: delta.dLon, dLat: delta.dLat });
-    return storedSnapshot({ feature, vertices: moved });
+    return storedSnapshot({ feature, vertices: moved }, alignsRigidly(bodiesBefore(store, moved), session.preview));
   }
 
   if (session.target.tool === EDIT_TOOL.EdgeAdd) {
@@ -167,12 +201,16 @@ export function buildEditSnapshot(
     // 増分 8A の手直し（反証 重 2）: 足した辺を隣と共有していれば、隣の輪にも同じ頂点を
     // 入れる（`applyEditProposal` が行う）。そのための「どの辺に何を足したか」を渡す。
     // クリックで足す（N-06）ときもドラッグで足す（FR-87）ときも同じ 1 本を通る。
-    return storedSnapshot({
-      feature: result.feature,
-      vertices: [newVertex],
-      sharePair,
-      edgeInsert: { startVertexId, endVertexId, vertexId: newVertexId },
-    });
+    // 吸着先の体（目盛りの外でも）に着くときは揃えない（下書きは吸着先の体のまま。確定もそこへ着く）。
+    return storedSnapshot(
+      {
+        feature: result.feature,
+        vertices: [newVertex],
+        sharePair,
+        edgeInsert: { startVertexId, endVertexId, vertexId: newVertexId },
+      },
+      session.snap === null || isOnQuantizeGrid(session.preview),
+    );
   }
 
   // No other tool builds a snapshot here (drag-session is exhaustive over EDIT_TOOL).
@@ -245,15 +283,17 @@ export function buildMovingRings(
       coordinates.push(v.coordinate);
       if (moving.has(id)) movingIndexes.push(coordinates.length - 1);
     }
+    // 連続へ戻した経度は前の頂点からの差を足し直すので末尾の桁がずれる。保存されている体を、同じ周の
+    // ±360° だけずらした値に置き直す（周が同じなら体そのもの）。関門が記録と同じ値で辺を測るため（B148 の審査）。
+    const unwrapped = closed ? unwrapRingClosed(coordinates) : unwrapRing(coordinates);
+    const continuous = unwrapped.map((u, i) =>
+      createCoordinate(anchorLonToRef(coordinates[i]!.lon, u.lon), coordinates[i]!.lat),
+    );
     // 動く頂点が 1 つも無いリングは、このドラッグでは形が変わらない（教訓 5.18: 長さで決める）。
     if (coordinates.length < 2 || movingIndexes.length === 0) return;
     // 集約地物では全部動く輪も長さが変わらない。
     if (aggregate !== undefined && movingIndexes.length === coordinates.length) return;
-    out.push({
-      coordinates: closed ? unwrapRingClosed(coordinates) : unwrapRing(coordinates),
-      closed,
-      movingIndexes,
-    });
+    out.push({ coordinates: continuous, vertexIds: ids, closed, movingIndexes });
   };
 
   if (aggregate !== undefined) {

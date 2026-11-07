@@ -28,6 +28,7 @@ import type { Vertex } from '../vertex';
 import type { WorldCoordinate } from '../coordinate';
 import { coordinatesEqual } from '../coordinate';
 import { isWorldLatitude } from '../geo/latitude';
+import { anchorLonToRef } from '../geo/seam';
 import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { dragDelta, EDIT_TOOL, isNoOp, type DragSession } from './drag-session';
 import type { SnapDecision } from './snap';
@@ -204,7 +205,7 @@ function refusalFor(
   snapshot: FeatureSnapshot,
   movingRings: readonly MovingRing[] | undefined,
 ): EditRefusalKind | null {
-  if (longEdgeAfterMove(session, movingRings)) return EDIT_REFUSAL.LongDrag;
+  if (longEdgeAfterMove(session, snapshot, movingRings)) return EDIT_REFUSAL.LongDrag;
   for (const v of snapshot.vertices) {
     if (!isWorldLatitude(v.coordinate.lat)) return EDIT_REFUSAL.OutsideWorld;
   }
@@ -220,6 +221,7 @@ function refusalFor(
  */
 function longEdgeAfterMove(
   session: DragSession,
+  snapshot: FeatureSnapshot,
   movingRings: readonly MovingRing[] | undefined,
 ): boolean {
   const { dLon, dLat } = dragDelta(session);
@@ -233,12 +235,20 @@ function longEdgeAfterMove(
     if (Math.abs(dLon) >= MAX_EDGE_LON_SPAN_DEG) return true;
     if (movingRings === undefined || movingRings.length === 0) return false;
   }
+  // 動く頂点は **記録に入る体**（確定の材料の `vertices`。畳んで目盛りに揃えたもの）で測る。動かす前の座標に
+  // 移動量を足した値は、揃えると末尾がずれ、ちょうど 180 度になる辺を見逃す（B148 の審査）。体は畳んであるので、
+  // 足した値と同じ周へ ±360° だけ寄せて並べる。材料に無い頂点（輪の id が渡らない呼び出し）は足した値のまま。
+  const bodies = new Map<VertexId, WorldCoordinate>(snapshot.vertices.map((v) => [v.id, v.coordinate]));
   for (const ring of movingRings) {
     if (ring.movingIndexes.length === 0) continue;
     const moving = new Set<number>(ring.movingIndexes);
-    const after = ring.coordinates.map((c, i) =>
-      moving.has(i) ? { lon: c.lon + dLon, lat: c.lat + dLat } : c,
-    );
+    const after = ring.coordinates.map((c, i) => {
+      if (!moving.has(i)) return c;
+      const shifted = { lon: c.lon + dLon, lat: c.lat + dLat };
+      const id = ring.vertexIds?.[i];
+      const body = id === undefined ? undefined : bodies.get(id);
+      return body === undefined ? shifted : { lon: anchorLonToRef(body.lon, shifted.lon), lat: body.lat };
+    });
     if (longEdgeStartIndexes(after, ring.closed).length > 0) return true;
   }
   return false;
@@ -261,6 +271,11 @@ function longEdgeAfterMove(
 export interface MovingRing {
   /** 動かす前の頂点の並び（連続経度）。添字は下の `movingIndexes` と対応する。 */
   readonly coordinates: readonly WorldCoordinate[];
+  /**
+   * `coordinates` と同じ並びの頂点 id（B148 の審査）。渡されていれば、動く頂点は確定の材料の体（記録に入る
+   * 座標）で測る。`buildMovingRings` は必ず渡す。
+   */
+  readonly vertexIds?: readonly VertexId[];
   /** 面のリングなら真（最後の頂点から先頭へ戻る「閉じる辺」も数える）。線は偽。 */
   readonly closed: boolean;
   /** このドラッグで動く頂点の添字（空なら、このリングは移動の影響を受けない）。 */
