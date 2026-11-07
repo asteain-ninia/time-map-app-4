@@ -80,7 +80,10 @@ import type { AddSnapshot } from '../add/proposal';
 import type { MergeSnapshot } from '../merge/proposal';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
-import { syncAggregateChildIds as syncAggregateChildIdsInHistories } from '../affiliation/interval-edit';
+import {
+  detachWhereParentAbsent,
+  syncAggregateChildIds as syncAggregateChildIdsInHistories,
+} from '../affiliation/interval-edit';
 import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
 import type { DrillSnapshot } from '../drill/proposal';
 import type { VertexRemap } from '../shared-vertex';
@@ -1341,6 +1344,12 @@ export function applyMergeProposal(
     calendar,
   );
 
+  // 5. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。結果の地物（と新しい上位領域）は
+  // 無期限の新しい系列で作るので、選んだ既存の上位領域が後の年で終わる（または途切れる）と、
+  // その年以降に居ない親を指したままになる。「○年に終わったことにする」で下位領域がその年から
+  // 最上位になるのと同じ扱い（読み込みの修復 DetachToTopLevelWithin とも同じ 1 本）。
+  histories = detachWhereParentAbsent(histories, snapshot.createdIds, calendar);
+
   return withHistories(root, histories);
 }
 
@@ -1639,6 +1648,18 @@ export function applyAffiliationProposal(
         ? histories.map((h, i) => (i === existing ? newHistory : h))
         : [...histories, newHistory];
   }
+
+  // 4. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。手順 2 の書き込みは移す地物
+  // 自身の終わりを引き継ぐので、3600 年で終わる親の下へ無期限の地物を 3500 年に移すと、
+  // 3600 年以降に居ない親を指したままになる。移した地物と、新しく作った上位領域（既存の
+  // 最上位の下に置いたもの）について、親が居ない区間だけ所属を外して最上位にする
+  // （「○年に終わったことにする」で下位領域がその年から最上位になる B139 と同じ扱い。
+  // 読み込みの修復 DetachToTopLevelWithin とも同じ 1 本）。
+  histories = detachWhereParentAbsent(
+    histories,
+    [...snapshot.targetIds, ...snapshot.createdIds],
+    calendar,
+  );
 
   return withHistories(root, histories);
 }

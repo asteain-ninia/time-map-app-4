@@ -17,10 +17,6 @@ export const MSG_AFFILIATION_SAME =
 export const MSG_AFFILIATION_CYCLE =
   '対象の下位領域を新しい上位領域に指定することはできません（循環参照になります）。';
 
-/** 候補の存在期間が対象と両立しない。 */
-export const MSG_AFFILIATION_EXISTENCE =
-  '上位領域の存在期間が対象と両立しないため、所属変更できません。';
-
 /** 対象が対象時刻に存在しない。 */
 export const MSG_AFFILIATION_TARGET_MISSING =
   '対象の面情報が見つからないため、所属変更できません。';
@@ -70,8 +66,6 @@ export function affiliationRejectMessage(kind: AffiliationRejectKind): string {
       return MSG_AFFILIATION_SAME;
     case AFFILIATION_REJECT.Cycle:
       return MSG_AFFILIATION_CYCLE;
-    case AFFILIATION_REJECT.ExistencePeriod:
-      return MSG_AFFILIATION_EXISTENCE;
     case AFFILIATION_REJECT.TargetMissing:
       return MSG_AFFILIATION_TARGET_MISSING;
     case AFFILIATION_REJECT.TargetKind:

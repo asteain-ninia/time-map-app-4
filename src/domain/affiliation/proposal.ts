@@ -9,7 +9,7 @@
 //      `create` では新規集約地物を再帰的に生成して中間階層を後付け挿入する。生成 ID は
 //      id-generator から採番し、初回生成 ID をコマンド結果に記録する (redo で再採番
 //      しない＝教訓 5.20)。
-//   3. 確定前検証 (教訓 5.22/5.26): 循環・存在期間・対象種別を {@link isLegalNewParent}
+//   3. 確定前検証 (教訓 5.22/5.26): 循環・対象種別を {@link isLegalNewParent}
 //      と同一述語で検証し、違反すれば共有状態を一切変更せず拒否する。
 //   4. 親子張り替え＋自動消滅 (FR-35/41, 教訓 5.6/5.21): 張り替え後の結果状態で全下位
 //      領域を失った集約地物を U31 の sweep+prune で自動消滅させ、参照掃除・連鎖剪定まで
@@ -39,7 +39,6 @@ import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { buildDirectDomainForLeaf, type DirectDomainMintPorts } from '../promotion';
 import {
   AFFILIATION_REJECT,
-  existencePeriodsCompatible,
   isLegalNewParent,
   type AffiliationRejectKind,
 } from './candidates';
@@ -49,7 +48,6 @@ import {
   type ParentDecision,
 } from './decision';
 import {
-  MSG_AFFILIATION_EXISTENCE,
   MSG_AFFILIATION_HIERARCHY,
   MSG_AFFILIATION_INTERNAL,
   MSG_AFFILIATION_LONG_EDGE,
@@ -168,9 +166,10 @@ type RealizeResult =
  * 既存 ID と衝突しないようにする (教訓 5.37)。
  *
  * 確定前検証 (基準 3 / FR-48): `create` の上位 (`above`) が既存最上位 (`existing`) の
- * 場合、生成した中間集約 (期間=対象群の包絡) と既存上位の間にも循環・存在期間整合を
- * 適用する。新規中間集約は leaf-vs-newAgg 検証を素通りしうるため、生成集約 vs その親
- * (existing) の整合を再帰の各段でここで確定前に検証する (報告された blocking 修正)。
+ * 場合、生成した中間集約と既存上位の間にも循環・種別の検証を適用する。新規中間集約は
+ * leaf-vs-newAgg 検証を素通りしうるため、生成集約 vs その親 (existing) の整合を再帰の
+ * 各段でここで確定前に検証する (報告された blocking 修正)。存在期間は見ない: 既存上位は
+ * 対象時刻の切り口に居るのでその時刻に存在し、飾りの年は読まない (B135 と同じ)。
  */
 function realizeDecision(
   decision: ParentDecision,
@@ -220,8 +219,8 @@ function realizeDecision(
         // 種別制限 (Codex fix 1): 点情報・線情報は面積を持たず新上位領域になれない
         // (FR-35 集約=下位の和 / FR-37 直轄領=元形状−子の和)。直接 `existing` 経路は
         // isLegalNewParent が同一述語で拒否するが、create→existing の「生成集約 vs 既存親」
-        // はそこを通らないため、実体化の各段でここで確定前に拒否する (循環・存在期間と
-        // 同じ扱い; さもないと点が子を得て FR-37 の形状解決で throw に到達する)。
+        // はそこを通らないため、実体化の各段でここで確定前に拒否する (循環と同じ扱い;
+        // さもないと点が子を得て FR-37 の形状解決で throw に到達する)。
         if (
           existingParent.kind === FEATURE_KIND.Point ||
           existingParent.kind === FEATURE_KIND.Line
@@ -232,14 +231,6 @@ function realizeDecision(
               affiliationRejectMessage(AFFILIATION_REJECT.ParentKind),
               { createdAggregateId: newId, newParentId: aboveParentId },
             ),
-          );
-        }
-        if (!existencePeriodsCompatible(aggregate, existingParent)) {
-          return rejectResult(
-            reject(AFFILIATION_REJECT.ExistencePeriod, MSG_AFFILIATION_EXISTENCE, {
-              createdAggregateId: newId,
-              newParentId: aboveParentId,
-            }),
           );
         }
       }
@@ -321,7 +312,7 @@ export interface BuildProposalOptions {
 
 /**
  * `(現在状態, 対象, 新上位領域決定, オプション) → 編集案 または 拒否`。
- * 確定前検証 (循環・存在期間・対象種別) をここで通す。共有状態は破壊更新しない
+ * 確定前検証 (循環・対象種別) をここで通す。共有状態は破壊更新しない
  * (教訓 5.22): 検証用に新しい配列を組み、違反時は何も適用せず拒否を返す。
  *
  * 対象 ID が集約なら全下位領域へ展開する (FR-48)。複数対象 (連邦化等) は
@@ -414,7 +405,7 @@ function buildProposalForLeaves(
   const withCreated: Feature[] = [...features, ...realized.created];
 
   // 確定前検証: 各末端対象について、新親 (realized.parentId) が合法か。
-  // `none` (parentId undefined = 最上位化) は循環・存在期間の対象外 (常に合法)。
+  // `none` (parentId undefined = 最上位化) は循環の対象外 (常に合法)。
   const verifyForest = buildForest(withCreated);
   if (realized.parentId !== undefined) {
     const newParentId = realized.parentId;

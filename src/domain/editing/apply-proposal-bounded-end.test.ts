@@ -274,7 +274,6 @@ const rows: readonly Row[] = [
         features: all,
         vertices: createVertexStore(vertices),
         targetIds: [asFeatureId('a'), asFeatureId('b')],
-        atTime: EDIT,
         parentDecision: parentExisting(asFeatureId('P')),
         propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ', 0, 0), color }),
         ids: makeIdPorts(),

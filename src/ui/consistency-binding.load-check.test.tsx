@@ -495,7 +495,6 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       features: [a, b],
       vertices: createVertexStore([...bodies('a', box(0, 10, 0, 10)), ...bodies('b', box(10, 20, 0, 10))]),
       targetIds: [a.id, b.id],
-      atTime: 1000,
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: attrs, color: COLOR }),
       ids: makeIdPorts(),

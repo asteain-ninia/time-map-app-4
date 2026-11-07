@@ -14,11 +14,7 @@ export const MSG_MERGE_COMMAND_LABEL = '結合';
 export const MSG_MERGE_TOO_FEW =
   '結合するには面情報を 2 つ以上選択してください。';
 
-/** 対象が見つからない。 */
-export const MSG_MERGE_TARGET_MISSING =
-  '結合対象の面情報が見つからないため、結合できません。';
-
-/** 対象が対象時間に存在しない。 */
+/** 対象が対象時間に存在しない (対象時間の切り口に居ない。時間を動かして対象が消えた場合も)。 */
 export const MSG_MERGE_NOT_PRESENT =
   '対象時間に存在しない面情報が含まれているため、結合できません。';
 
@@ -61,8 +57,6 @@ export function mergeRejectMessage(kind: MergeRejectKind): string {
   switch (kind) {
     case MERGE_REJECT.TooFew:
       return MSG_MERGE_TOO_FEW;
-    case MERGE_REJECT.TargetMissing:
-      return MSG_MERGE_TARGET_MISSING;
     case MERGE_REJECT.NotPresentAtTime:
       return MSG_MERGE_NOT_PRESENT;
     case MERGE_REJECT.VerticalRelation:

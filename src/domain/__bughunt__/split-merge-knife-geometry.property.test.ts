@@ -32,7 +32,7 @@ import { createClosedKnifeLine as createClosedKnifeLine21002 } from '../knife/kn
 import { changeStart, setEnd, deleteAnchor, applyPastEdit, type AnchorSeries } from '../anchor-series';
 import { MERGE_KIND as MERGE_KIND_21003 } from '../merge/proposal';
 import { withParentId as withParentId21003 } from '../feature';
-import { MERGE_REJECT, validateMergePreconditions, existsAtTime, isVerticallyRelated } from '../merge/precondition';
+import { MERGE_REJECT, validateMergePreconditions, isVerticallyRelated } from '../merge/precondition';
 import {
   ATTRS,
   COLOR,
@@ -301,7 +301,6 @@ describe('metamorphic: split then merge-back (op . inverse-op == identity area)'
           features: [inheritor, newLeaf],
           vertices: postStore,
           targetIds: [inheritor.id, newLeaf.id],
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
           ids: idPorts(),
@@ -367,7 +366,6 @@ describe('merge hierarchy / forest validity (fast-check, seed=1001)', () => {
           features,
           vertices,
           targetIds: aggIds,
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: propertyNew({ attributes: createBasicAttributes('agg', 0, 100), color: COLOR }),
           ids: idPorts(),
@@ -572,7 +570,6 @@ describe('seed=1004 — forest validity (aggregate childIds == direct children, 
             features,
             vertices,
             targetIds: picked,
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: propertyNew({ attributes: createBasicAttributes('agg', 0, 200), color: COLOR }),
             ids: idPorts(),
@@ -725,7 +722,6 @@ describe('seed=21001 — merge propertyInherit carries the source feature proper
             features: [inheritor, newLeaf],
             vertices: postStore,
             targetIds: [inheritor.id, newLeaf.id],
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: propertyInherit(sourceId),
             ids: idPorts(),
@@ -797,7 +793,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
           features: [inheritor, newLeaf],
           vertices: postStore,
           targetIds: [inheritor.id, newLeaf.id],
-          atTime: 50,
           parentDecision: parentCreate({ name: 'created-parent' }, parentNone),
           propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
           ids: idPorts(),
@@ -872,7 +867,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
           features: [inheritor, newLeaf, existingAgg],
           vertices: postStore,
           targetIds: [inheritor.id, newLeaf.id],
-          atTime: 50,
           parentDecision: parentExisting(existingAggId),
           propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
           ids: idPorts(),
@@ -963,7 +957,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         features: [inheritor, newLeaf],
         vertices: postStore,
         targetIds: [inheritor.id, newLeaf.id],
-        atTime: 50,
         parentDecision: parentCreate({ name: 'created-parent' }, parentNone),
         propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
         ids: idPorts(),
@@ -994,7 +987,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         features: [inheritor, newLeaf, existingAgg],
         vertices: postStore,
         targetIds: [inheritor.id, newLeaf.id],
-        atTime: 50,
         parentDecision: parentExisting(existingAggId),
         propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
         ids: idPorts(),
@@ -1104,7 +1096,6 @@ describe('seed=21002 — multi-leaf merge (3..5 targets) builds one valid 飛び
             features: leaves,
             vertices: store,
             targetIds: leaves.map((l) => l.id),
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
             ids: idPorts(),
@@ -1198,7 +1189,6 @@ describe('seed=21002 — aggregate-only merge flattens grandchildren (派生集�
             features,
             vertices,
             targetIds: aggIds,
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: propertyNew({ attributes: createBasicAttributes('agg', 0, 100), color: COLOR }),
             ids: idPorts(),
@@ -1284,7 +1274,6 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
           features: [inheritor, newLeaf, existingTop],
           vertices: postStore,
           targetIds: [inheritor.id, newLeaf.id],
-          atTime: 50,
           // parentCreate whose `above` is the existing top — exercises realizeParent's
           // aboveId branch (createdAgg.parentId = existingTop).
           parentDecision: parentCreate({ name: 'mid-parent' }, parentExisting(existingTopId)),
@@ -1592,7 +1581,6 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
             vertices,
             // MIXED: an aggregate AND a leaf targeted together.
             targetIds: [aggId, standaloneId],
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: propertyNew({ attributes: createBasicAttributes('mix', 0, 100), color: COLOR }),
             ids: idPorts(),
@@ -1822,7 +1810,6 @@ describe('seed=21003 — LeafOnly merge under an existing aggregate: childIds sy
           features: [inheritor, newLeaf, existingAgg],
           vertices: postStore,
           targetIds: [inheritor.id, newLeaf.id],
-          atTime: 50,
           parentDecision: parentExisting(existingAggId),
           propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
           ids: idPorts(),
@@ -1883,7 +1870,6 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
             features,
             vertices: store,
             targetIds,
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: STD_PROP,
             ids: idPorts(),
@@ -1895,7 +1881,7 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
           // Purity: the world value is untouched after a rejected op.
           expect(featureWorldSnapshot(features, store)).toBe(before);
           // The standalone predicate agrees with the gate.
-          const verdict = validateMergePreconditions(features, targetIds, 50);
+          const verdict = validateMergePreconditions(features, targetIds);
           expect(verdict.ok).toBe(false);
           if (!verdict.ok) expect(verdict.reason).toBe(MERGE_REJECT.TooFew);
         },
@@ -1904,7 +1890,7 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
     );
   });
 
-  it('TargetMissing: a target id absent from the feature set is rejected as a no-op', () => {
+  it('NotPresentAtTime: a target id absent from the feature set (the time slice) is rejected as a no-op', () => {
     fc.assert(
       fc.property(
         fc.array(fc.record({ start: fc.constant(0), end: fc.constant(100) }), { minLength: 1, maxLength: 4 }),
@@ -1917,14 +1903,13 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
             features,
             vertices: store,
             targetIds: [present, ghost],
-            atTime: 50,
             parentDecision: parentNone,
             propertyDecision: STD_PROP,
             ids: idPorts(),
           });
           expect(res.status).toBe(MERGE_STATUS.Rejected);
           if (res.status === MERGE_STATUS.Rejected) {
-            expect(res.kind).toBe(MERGE_REJECT.TargetMissing);
+            expect(res.kind).toBe(MERGE_REJECT.NotPresentAtTime);
           }
           expect(featureWorldSnapshot(features, store)).toBe(before);
         },
@@ -1933,43 +1918,31 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
     );
   });
 
-  it('NotPresentAtTime: a target whose closed period excludes atTime is rejected as a no-op', () => {
+  it('decorative startYear/endYear never gate a merge: two leaves in the slice merge whatever their years (B135)', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: -200, max: 200 }), // start of target B
         fc.integer({ min: 1, max: 100 }), // span of B
-        fc.integer({ min: -1000, max: 1000 }), // atTime
+        fc.integer({ min: -1000, max: 1000 }), // the year the slice was taken at (not passed; only shapes A)
         (bStart, span, atTime) => {
           const bEnd = bStart + span;
-          // Target A is always present at atTime; B may or may not be.
+          // Both leaves are IN the feature set (= the time slice), so both exist at the
+          // slice time by construction. B's decorative period may lie anywhere — the
+          // precondition must not read it (`docs/現状.md` B135: a piece split at 3000
+          // carries 3000/3000 yet exists at 3200 by its anchors).
           const { features, store } = flatLeafWorld([
-            { start: atTime - 10, end: atTime + 10 }, // A: definitely covers atTime.
-            { start: bStart, end: bEnd }, // B: covers atTime iff bStart<=atTime<=bEnd.
+            { start: atTime - 10, end: atTime + 10 },
+            { start: bStart, end: bEnd },
           ]);
-          const before = featureWorldSnapshot(features, store);
           const res = buildMergeProposal({
             features,
             vertices: store,
             targetIds: [features[0]!.id, features[1]!.id],
-            atTime,
             parentDecision: parentNone,
             propertyDecision: STD_PROP,
             ids: idPorts(),
           });
-          const bPresent = bStart <= atTime && atTime <= bEnd;
-          if (bPresent) {
-            // Both present + disjoint + no relation → a valid leaf merge.
-            expect(res.status).toBe(MERGE_STATUS.Proposal);
-          } else {
-            expect(res.status).toBe(MERGE_STATUS.Rejected);
-            if (res.status === MERGE_STATUS.Rejected) {
-              expect(res.kind).toBe(MERGE_REJECT.NotPresentAtTime);
-            }
-            // Purity on the rejecting path: inputs untouched.
-            expect(featureWorldSnapshot(features, store)).toBe(before);
-          }
-          // The standalone existsAtTime predicate agrees feature-by-feature.
-          expect(existsAtTime(features[1]!, atTime)).toBe(bPresent);
+          expect(res.status).toBe(MERGE_STATUS.Proposal);
         },
       ),
       { seed: SEED_21004, numRuns: RUNS_21004 },
@@ -2005,7 +1978,6 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
           features,
           vertices: store,
           targetIds: [parentAggId, childId],
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: STD_PROP,
           ids: idPorts(),
@@ -2069,7 +2041,6 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
           features,
           vertices: store,
           targetIds: [parentAggId, childId],
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: STD_PROP,
           ids: idPorts(),
@@ -2087,7 +2058,6 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
           features: featuresFixed,
           vertices: store,
           targetIds: [childId, otherLeafId],
-          atTime: 50,
           parentDecision: parentNone,
           propertyDecision: STD_PROP,
           ids: idPorts(),
@@ -2108,43 +2078,5 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
   });
 });
 
-// --- (R3) existsAtTime closed-interval boundary inclusivity ------------------
-
-describe('seed=21004 — existence interval is CLOSED at both ends (no off-by-one)', () => {
-  it('merge AT startYear / endYear is legal; AT start-1 / end+1 is NotPresentAtTime', () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: -300, max: 300 }),
-        fc.integer({ min: 1, max: 200 }),
-        (start, span) => {
-          const end = start + span;
-          // A always covers the whole [start-5, end+5] band; B is exactly [start,end].
-          const make = () =>
-            flatLeafWorld([
-              { start: start - 5, end: end + 5 },
-              { start, end },
-            ]);
-          const tryAt = (atTime: number) => {
-            const { features, store } = make();
-            return buildMergeProposal({
-              features,
-              vertices: store,
-              targetIds: [features[0]!.id, features[1]!.id],
-              atTime,
-              parentDecision: parentNone,
-              propertyDecision: STD_PROP,
-              ids: idPorts(),
-            }).status;
-          };
-          // Inclusive ends: legal exactly AT the boundaries.
-          expect(tryAt(start)).toBe(MERGE_STATUS.Proposal);
-          expect(tryAt(end)).toBe(MERGE_STATUS.Proposal);
-          // Strictly outside: rejected.
-          expect(tryAt(start - 1)).toBe(MERGE_STATUS.Rejected);
-          expect(tryAt(end + 1)).toBe(MERGE_STATUS.Rejected);
-        },
-      ),
-      { seed: SEED_21004, numRuns: RUNS_21004 },
-    );
-  });
-});
+// (R3) 飾りの開始年／終了年の閉区間の境界の検査は外した: 結合の前提は切り口に居るかどうかで
+// 決め、飾りの年は読まない (B135)。
