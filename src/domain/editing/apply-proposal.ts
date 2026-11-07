@@ -467,8 +467,50 @@ export function applySplitProposal(
     carryUntil,
     calendar,
   );
+  // 6. **区切りの年をまたぐ錨は、その年で割って先の片を記録どおりに戻す**（GPT の審査 2。教訓 5.89）。
+  // 3〜5 は錨を丸ごと書き換えるので、区切り（継承先の次の錨の開始）より前に始まって区切りを越えて続く
+  // 隣の錨は、区切りから先でも新しい id と切り口を持ち、記録どおり分ける前の形（古い id）に戻った
+  // 継承先との共有が切れる。T の時点で効いている錨（手順 3・4）も同じ。
+  if (carryUntil !== null) {
+    histories = restoreRecordedFrom(root.histories, histories, snapshot.inheritorFeatureId, carryUntil, calendar);
+  }
 
   return withHistories(root, histories);
+}
+
+/**
+ * 確定で書き換わった履歴のうち、`until` をまたいで続く錨を `until` で割り、`until` から先の片を
+ * **確定の前の記録**（`original` のその年の写し）に戻す（教訓 5.89: 書き換える区間の境目で割り、区間の
+ * 外を触らない。吸着の {@link restoreOwnIdsFrom} と同じ形）。`until` にちょうど錨が始まる履歴は、
+ * 引き継ぎがそこで止まっているので触らない。`skip` の履歴（継承先）も触らない。純関数。
+ */
+function restoreRecordedFrom(
+  original: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  skip: FeatureId,
+  until: TimePoint,
+  calendar: Calendar,
+): FeatureHistory[] {
+  const before = new Map(original.map((h) => [h.featureId, h]));
+  return after.map((history) => {
+    if (history.featureId === skip) return history;
+    const previous = before.get(history.featureId);
+    if (previous === undefined || previous === history) return history;
+    const was = resolveAt(previous.series, until, calendar);
+    if (was.kind !== 'present') return history;
+    const now = resolveAt(history.series, until, calendar);
+    if (now.kind !== 'present') return history;
+    if (compareTime(now.entry.start, until, calendar) >= 0) return history;
+    if (now.entry.anchor.snapshot === was.entry.anchor.snapshot) return history;
+    const recorded = was.entry.anchor.snapshot;
+    const series = applyPastEdit(
+      history.series,
+      until,
+      () => anchorFor(recorded.features, recorded.vertices, history.featureId, until),
+      calendar,
+    );
+    return { featureId: history.featureId, series };
+  });
 }
 
 /** 系列の中で、開始が `time` より後ろの最初の錨の開始（無ければ null）。 */
@@ -556,22 +598,24 @@ function carrySplitIntoLaterAnchors(
       );
       if (!takes) continue; // この錨はこの辺を引かない（B144: 飛ばして先へ）。
       const before = store;
-      const fits = (a: VertexId, b: VertexId): boolean => seamsLieOnEdge(group.seams, before, a, b);
-      const withSeams = createVertexStore([
-        ...store.byId.values(),
-        ...group.seams.map((s) => s.vertex),
-      ]);
+      const pick = (a: VertexId, b: VertexId): readonly SeamInsertion[] =>
+        seamsOnEdge(group.seams, before, a, b);
       let inserted = false;
       const next = features.map((f) => {
         if (f.id === inheritorId) return f;
-        const out = insertSeamsIntoFeature(f, startIds, endIds, group.seams, withSeams, fits);
+        const out = insertSeamsIntoFeature(f, startIds, endIds, group.seams, before, pick);
         if (out !== f) inserted = true;
         return out;
       });
-      // 辺は引いているが切り口が乗らない錨（端が動いた。B145）は、この錨だけ入れない。
+      // 辺は引いているが切り口が 1 つも乗らない錨（端が動いた。B145）は、この錨だけ入れない。
       if (!inserted) continue;
+      // 頂点表へは、実際に入った切り口の体だけを足す（入らなかった切り口の体を孤児として残さない）。
+      const cited = new Set<VertexId>(next.flatMap((f) => referencedVertexIds(f)));
       features = next;
-      store = withSeams;
+      store = createVertexStore([
+        ...store.byId.values(),
+        ...group.seams.filter((s) => cited.has(s.vertex.id) && !store.byId.has(s.vertex.id)).map((s) => s.vertex),
+      ]);
       touched = true;
     }
     return touched ? createAnchorSnapshot(features, store) : null;
@@ -604,19 +648,20 @@ function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean 
 }
 
 /**
- * 切り口の点が全部、頂点表 `store` での辺 a–b の途中に乗っているか（B145）。端の体が無ければ偽
+ * 切り口のうち、頂点表 `store` での辺 a–b の途中に乗るものだけ（B145。同じ辺の切り口は 1 つずつ選ぶ。
+ * 後ろの錨で辺が縮むと、外側の切り口だけが辺から外れる。GPT の審査 1）。端の体が無ければ空
  * （確かめられないので入れない）。
  */
-function seamsLieOnEdge(
+function seamsOnEdge(
   seams: readonly SeamInsertion[],
   store: VertexStore,
   a: VertexId,
   b: VertexId,
-): boolean {
+): readonly SeamInsertion[] {
   const start = getVertex(store, a);
   const end = getVertex(store, b);
-  if (start === undefined || end === undefined) return false;
-  return seams.every((s) => liesMidEdge(s.coordinate, start.coordinate, end.coordinate));
+  if (start === undefined || end === undefined) return [];
+  return seams.filter((s) => liesMidEdge(s.coordinate, start.coordinate, end.coordinate));
 }
 
 /**
@@ -1049,36 +1094,38 @@ function insertSeamsIntoFeature(
   endIds: ReadonlySet<VertexId>,
   seams: readonly SeamInsertion[],
   store: VertexStore,
-  fits?: (edgeStart: VertexId, edgeEnd: VertexId) => boolean,
+  pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[],
 ): Feature {
   const seamIds = new Set(seams.map((s) => s.vertex.id));
-  // `fits` があれば、見つけた辺の両端（その輪・線が引く id）で、切り口がその辺の上に乗るかを確かめる
-  // （後ろの錨では端が動いていることがある。B145）。乗らない輪・線には入れない。
-  const edgeAt = (ids: readonly VertexId[], closed: boolean): number => {
+  // `pick` があれば、見つけた辺の両端（その輪・線が引く id）で、その辺の上に乗る切り口だけを選ぶ
+  // （後ろの錨では端が動いていることがある。B145。同じ辺の切り口は 1 つずつ選ぶ。GPT の審査 1）。
+  // 1 つも乗らない輪・線には入れない。
+  const edgeAt = (ids: readonly VertexId[], closed: boolean): { idx: number; seams: readonly SeamInsertion[] } => {
     const idx = edgeIndexFor(ids, startIds, endIds, seamIds, closed);
-    if (idx < 0 || fits === undefined) return idx;
-    return fits(ids[idx]!, ids[(idx + 1) % ids.length]!) ? idx : -1;
+    if (idx < 0 || pick === undefined) return { idx, seams };
+    const picked = pick(ids[idx]!, ids[(idx + 1) % ids.length]!);
+    return picked.length === 0 ? { idx: -1, seams } : { idx, seams: picked };
   };
   switch (feature.kind) {
     case FEATURE_KIND.Line: {
       // A line is an OPEN polyline: it has no wrap-around last->first edge, so the
       // seam may only land on a real interior edge (closed = false). Treating it as a
       // ring would splice the seam onto a phantom closing edge and corrupt the line.
-      const idx = edgeAt(feature.vertexIds, false);
-      if (idx < 0) return feature;
+      const at = edgeAt(feature.vertexIds, false);
+      if (at.idx < 0) return feature;
       return withLineVertexIds(
         feature as LineFeature,
-        spliceSeamsAfter(feature.vertexIds, idx, seams, store),
+        spliceSeamsAfter(feature.vertexIds, at.idx, at.seams, store),
       ) as Feature;
     }
     case FEATURE_KIND.Leaf: {
       const rings = (feature as LeafFeature).shape.rings;
       let changed = false;
       const nextRings: Ring[] = rings.map((ring) => {
-        const idx = edgeAt(ring.vertexIds, true);
-        if (idx < 0) return ring;
+        const at = edgeAt(ring.vertexIds, true);
+        if (at.idx < 0) return ring;
         changed = true;
-        const ids = spliceSeamsAfter(ring.vertexIds, idx, seams, store);
+        const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
         return ring.kind === RING_KIND.Territory
           ? withTerritoryRingVertexIds(ring, ids)
           : withHoleRingVertexIds(ring, ids);

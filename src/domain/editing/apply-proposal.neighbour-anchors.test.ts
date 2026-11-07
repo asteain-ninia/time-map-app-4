@@ -344,8 +344,11 @@ describe('分ける — 後の錨で動く頂点は新しい片に使い回さ�
       [40, 10],
       [30, 10],
     ]);
-    // C は 500 年に付け替えの錨を持ち、座標は変わらない。
-    expect(historyOf(after, 'C').series.entries.map((e) => e.start.year)).toEqual([0, 500]);
+    // C は 500 年に付け替えの錨を持ち、座標は変わらない。継承先 A の次の錨（1000 年）で割り、1000 年から先は
+    // A と同じく記録どおりの旧 id に戻る（GPT の審査 2。割らないと、旧 id へ戻った A との共有が切れる）。
+    expect(historyOf(after, 'C').series.entries.map((e) => e.start.year)).toEqual([0, 500, 1000]);
+    expect(ringIdsAt(after, 'C', 1000)).toEqual(['l0', 'a0', 'a3', 'l3']);
+    expect(ringIdsAt(after, 'A', 1000)).toContain('a0');
     expect(coordsAt(after, 'C', 500)).toEqual([
       [-10, 0],
       [0, 0],
@@ -904,5 +907,76 @@ describe('結ぶ — 動いてから元の座標に戻った頂点は、戻っ�
     expect(lineCoordsAt(after, 'L', 700)[1]).toEqual([1, 10]);
     expect(lineIdsAt(after, 'L', 900)[1]).toBe(newA3);
     for (const year of [500, 700, 900]) expect(divergences(after, year)).toEqual([]);
+  });
+});
+
+describe('分ける — 同じ辺の切り口が 2 つあり、後ろの錨の辺に片方だけ乗るなら、乗るほうだけ入れる（GPT の審査 1）', () => {
+  it('線が後ろの錨で辺を縮めると、縮めた辺の途中にある切り口だけが入る', () => {
+    // A は 600 年で終わる。線 L は A の下の辺 a0(0,0)–s1(10,0) を引き、700 年の錨で s1 を (5,0) へ動かす。
+    // 500 年に刃物を (3,-1)→(3,5)→(7,5)→(7,-1) と通すと、下の辺に切り口 (3,0)・(7,0) ができる。
+    const lineL = lineOf('L', ['l0', 'a0', 's1', 'l3']);
+    const lAt = (s1: [number, number]) => [v('l0', -5, -5), v('a0', 0, 0), v('s1', ...s1), v('l3', 15, -5)];
+    const root = project([
+      historyOver('A', [[0, [A], A_V]], 600),
+      historyOver('L', [
+        [0, [lineL], lAt([10, 0])],
+        [700, [lineL], lAt([5, 0])],
+      ]),
+    ]);
+    const { after } = splitAt(root, 'A', 500, [c(3, -1), c(3, 5), c(7, 5), c(7, -1)]);
+    expect(lineCoordsAt(after, 'L', 500)).toEqual([
+      [-5, -5],
+      [0, 0],
+      [3, 0],
+      [7, 0],
+      [10, 0],
+      [15, -5],
+    ]);
+    expect(lineCoordsAt(after, 'L', 700)).toEqual([
+      [-5, -5],
+      [0, 0],
+      [3, 0],
+      [5, 0],
+      [15, -5],
+    ]);
+    // 入った (3,0) は 500 年と同じ id（片と共有する）。
+    expect(lineIdsAt(after, 'L', 700)[2]).toBe(lineIdsAt(after, 'L', 500)[2]);
+    for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
+  });
+});
+
+describe('分ける — 引き継ぎは継承先の次の錨の年で割り、その先は記録どおりに戻す（GPT の審査 2）', () => {
+  it('線が中間の錨で引かず、継承先の次の錨をまたぐ錨で再び引くと、またぐ錨を割り、その年から先は旧 id', () => {
+    // A は 900 年に錨を持つ（分ける前の形のまま。角 a3 を旧 id で引く）。線 L は a3(0,10) を引き、700 年の錨
+    // では引かず（800 年まで）、800 年から終わりの無い錨で再び引く。500 年に x=6 で分け、左が A を継ぐ。
+    const line = lineOf('L', ['x0', 'a3', 'x2']);
+    const lV = [v('x0', -5, 10), v('a3', 0, 10), v('x2', 0, 15)];
+    const root = project([
+      historyOver('A', [
+        [0, [A], A_V],
+        [900, [A], A_V],
+      ]),
+      historyOfEntries('L', [
+        [0, 700, [line], lV],
+        [700, 800, [lineOf('L', ['x0', 'x2'])], [v('x0', -5, 10), v('x2', 0, 15)]],
+        [800, null, [line], lV],
+      ]),
+    ]);
+    const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
+    const inheritorA3 = ringIdsAt(after, 'A', 500).find((id) => id !== 'a3' && lineIdsAt(after, 'L', 500).includes(id));
+    expect(inheritorA3).toBeDefined();
+    // 800〜900 年は継承先と同じ新しい id。
+    expect(lineIdsAt(after, 'L', 850)[1]).toBe(inheritorA3);
+    // 900 年から先は、継承先が記録どおり旧 id の a3 に戻るので、L も旧 id（共有が続く）。
+    for (const year of [900, 950]) {
+      expect(lineIdsAt(after, 'L', year)[1], `${String(year)} 年`).toBe('a3');
+      expect(ringIdsAt(after, 'A', year)).toContain('a3');
+    }
+    expect(lineCoordsAt(after, 'L', 950)).toEqual([
+      [-5, 10],
+      [0, 10],
+      [0, 15],
+    ]);
+    for (const year of [500, 850, 950]) expect(divergences(after, year)).toEqual([]);
   });
 });

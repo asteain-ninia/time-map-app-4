@@ -381,6 +381,11 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     expect(idAt(after, 'A', 1900, c(10, 0))).toBe('s1');
     expect(idAt(after, 'B', 1900, c(10, 0))).toBe('s1');
     expect(idAt(after, 'B', 1900, c(10, 5))).toBeUndefined();
+    // 継承先の錨が始まる 1800 年から B の次の錨（1900 年）までの間も、B は記録どおり（GPT の審査 2。
+    // B の 1700 年の錨は 1800 年をまたぐので、1800 年で割って先の片を元に戻す）。
+    expect(idAt(after, 'B', 1850, c(10, 0))).toBe('s1');
+    expect(idAt(after, 'A', 1850, c(10, 0))).toBe('s1');
+    expect(idAt(after, 'B', 1850, c(10, 5))).toBeUndefined();
     const bBefore = root.histories[1]!.series.entries.find((e) => e.start.year === 1900);
     const bAfter = after.histories
       .find((h) => h.featureId === asFeatureId('B'))!
