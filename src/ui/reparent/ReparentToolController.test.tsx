@@ -213,6 +213,7 @@ function mountReparent(
       <OptionBar store={optionBar} />
       <ReparentToolController<DomainRoot>
         store={store}
+        describeAbsent={(_d, _t, id) => (id === asFeatureId('gone') ? { name: '消えた面' } : null)}
         startProcess={(options.startProcess ?? live.startProcess) as typeof live.startProcess}
         resolveFeatures={resolveFeatures}
         resolveStore={resolveStore}
@@ -759,6 +760,13 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
 //   2. 選択を外すと空へ戻る;
 //   3. 道具を降りる・部品が外れる、どの経路でも空へ戻る（教訓 5.2 全経路で破棄）。
 describe('ReparentToolController — オプションバーの対象欄（設計書 §C.4）', () => {
+  it('何も掴む前でも、選んだままの地物がその年に存在しなければ「存在しません」と言う（B158）', () => {
+    const h = mountReparent();
+    activateReparent(h.store);
+    act(() => h.store.getState().setActiveFeature(asFeatureId('gone')));
+    expect(h.optionBar.get().target.name).toBe('消えた面（この年には存在しません）');
+  });
+
   it('対象を選ぶと帯の対象欄にその名前が出る', () => {
     const h = mountReparent();
     activateReparent(h.store);

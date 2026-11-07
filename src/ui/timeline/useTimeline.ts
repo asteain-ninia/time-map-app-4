@@ -23,7 +23,7 @@ import {
 import { RAIL_STRINGS } from './rail-strings';
 import {
   clampToRange,
-  formatYear,
+  formatTimePoint,
   fractionToTime,
   isWithinRange,
   timeToFraction,
@@ -121,9 +121,9 @@ export function useTimeline<S>(store: StoreApi<SessionStore<S>>): TimelineBindin
       isWithinRange(point, timelineMin, timelineMax, calendar)
         ? null
         : RAIL_STRINGS.outOfRange(
-            formatYear(point.year),
-            formatYear(timelineMin.year),
-            formatYear(timelineMax.year),
+            formatTimePoint(point),
+            formatTimePoint(timelineMin),
+            formatTimePoint(timelineMax),
           ),
     [timelineMin, timelineMax, calendar],
   );

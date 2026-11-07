@@ -102,7 +102,7 @@ import {
   type EditPlan,
 } from './edit-plan';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, detailDocumentTooLongMessage, featureKindJaLabel } from './messages';
-import type { PropertyDraftStatusStore } from './draft-status';
+import type { DraftChangeGuard, PropertyDraftStatusStore } from './draft-status';
 import type { NameFieldFocusStore } from './name-focus';
 import {
   DISPLAY_KIND,
@@ -239,6 +239,8 @@ interface DraftOrigin {
   readonly anchorId: AnchorId | null;
   readonly time: TimePoint;
   readonly featureName: string;
+  /** 記録を変える操作の途中で止めたとき、［入力中の内容を捨てる］のあとに続ける手（B156）。 */
+  readonly then?: (() => void) | undefined;
 }
 
 /** 下書きの種（作り直しの判定に使う）。 */
@@ -738,26 +740,57 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   /** 打ちかけを捨てて、いまの編集対象へ作り直す。 */
   const discardDraft = useCallback(() => {
+    const then = pendingDiscard?.then;
     setPendingDiscard(null);
     setSeed({ key: editTargetKey, baseline, origin });
     setDraft(baseline);
     setAutoColorWentManual(false); // 増分 8E の再手直し: 覚えも下書きと一緒に作り直す
     setSavedValues(null);
     // 判断用のメッセージは残す（教訓 5.12: 3 つの契機に「対象の変更」は入らない）。
-  }, [editTargetKey, baseline, origin]);
+    // 記録を変える操作の途中で止めていたなら、捨てたあとに続ける（B156）。
+    then?.();
+  }, [editTargetKey, baseline, origin, pendingDiscard]);
+
+  // 記録を変える操作（時刻レール・地図の右クリックの「終わったことにする」など）を、打ちかけがあれば
+  // この板で止める（B156）。手は毎描画で最新を指すので、預けるのは 1 回でよい。
+  const askBeforeChangeRef = useRef<DraftChangeGuard>(() => false);
+  askBeforeChangeRef.current = (featureId, proceed) => {
+    if (!dirty || featureId !== targetFeatureId || seed.origin === null) return false;
+    // 別の板がすでに出ているときは、その板への答えに操作を続けて預ける（黙って消さない）。
+    if (pendingDiscard === null) {
+      setPendingDiscard({ ...seed.origin, then: proceed });
+    } else {
+      const earlier = pendingDiscard.then;
+      setPendingDiscard({
+        ...pendingDiscard,
+        then: () => {
+          earlier?.();
+          proceed();
+        },
+      });
+    }
+    return true;
+  };
+  useEffect(() => {
+    if (draftStatus === undefined) return;
+    return draftStatus.setGuard((featureId, proceed) => askBeforeChangeRef.current(featureId, proceed));
+  }, [draftStatus]);
 
   /**
    * ［元の場所へ戻る］が効かない理由（無ければ null）。打っていた地物がいまの年にもう居ない
    * （同じ地物・同じ時点のまま、素性欄が引けない）ときは、戻っても何も変わらず、板が残るだけ
    * （バグ狩り 1-5）。押せなくして理由を言う。捨てる手は残す。
    */
-  const keepUnavailableReason =
-    pendingDiscard !== null &&
-    feature === null &&
-    pendingDiscard.featureId === targetFeatureId &&
-    compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0
-      ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
-      : null;
+  // 戻り先の時点を引ける口があれば、別の時点でも判定する（B156）。無ければ同じ時点だけ。
+  const keepUnavailable =
+    pendingDiscard === null
+      ? false
+      : featureLookup.featureAtTime !== undefined
+        ? featureLookup.featureAtTime(pendingDiscard.featureId, pendingDiscard.time) === null
+        : feature === null &&
+          pendingDiscard.featureId === targetFeatureId &&
+          compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0;
+  const keepUnavailableReason = keepUnavailable ? PROPERTY_STRINGS.draftDiscardKeepUnavailable : null;
 
   /** 打ちかけを続けるために、打っていた場所へ戻る。 */
   const returnToDraftOrigin = useCallback(() => {

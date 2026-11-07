@@ -30,6 +30,11 @@ import type { CascadedImpact } from './end-here-impact';
  */
 export interface FeatureLookup {
   featureAt(featureId: FeatureId): Feature | null;
+  /**
+   * 別の時点の姿を引く（任意）。打ちかけの板の［元の場所へ戻る］が、戻り先の時点に地物が居るかを
+   * 先に確かめるために使う（B156）。渡さなければ、板は同じ時点で居なくなった場合だけ判定する。
+   */
+  featureAtTime?(featureId: FeatureId, time: TimePoint): Feature | null;
 }
 
 /**
