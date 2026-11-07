@@ -43,7 +43,7 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { isToolUndoKey } from '../shell/tool-undo-key';
+import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
@@ -484,7 +484,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (
         drill.flow === DRILL_FLOW.DrawingRegion &&
-        isToolUndoKey(e)
+        undoesToolPoint(DRAFTING_TOOL.Drill, e)
       ) {
         e.preventDefault();
         drill.undoLastVertex();
