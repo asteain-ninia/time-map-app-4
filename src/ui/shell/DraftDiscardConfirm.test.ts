@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // 道具の window の keydown が打鍵を受けない条件の 1 本（`toolKeyIgnored`）。
 // 5 道具（追加・分ける・穴あけ・輪郭）が同じこの述語を入口で通す（教訓 5.75）。
 
