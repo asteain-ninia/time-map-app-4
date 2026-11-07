@@ -91,10 +91,12 @@ describe('seedFromGroups', () => {
       ['k1', [v('p', 0, 0), v('q', 0, 0)]], // q が後ろに出てくる → 組ごと種にしない
       ['k2', [v('r', 5, 5), v('s', 5, 5)]], // 全部使い回せる → 先の r
       ['k3', [v('t', 9, 9)]],
+      ['k4', [v('u', 0.123456789, 0)]], // 目盛りの外の体 → 使い回さない（作り直す）
     ]);
     const seed = seedFromGroups(byKey, reusable);
     expect(seed.has('k1')).toBe(false);
     expect(seed.get('k2')?.id).toBe(asVertexId('r'));
     expect(seed.get('k3')?.id).toBe(asVertexId('t'));
+    expect(seed.has('k4')).toBe(false);
   });
 });

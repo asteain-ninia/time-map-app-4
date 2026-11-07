@@ -339,7 +339,7 @@ function buildExistingSeed(
   leafIds: readonly FeatureId[],
   reusable: VertexReuseCheck,
 ): ReadonlyMap<string, Vertex> {
-  // 使い回すのは後ろの錨に一度も出てこない頂点だけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
+  // 使い回すのは後ろの錨に一度も出てこない頂点で、体が量子化の目盛りの上にあるものだけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
   // 全部が使い回せるときだけ先の 1 つを種にする（分割の `seedFromGroups` と同じ規則）。
   const byKey = new Map<string, Vertex[]>();
   const seen = new Set<VertexId>();
