@@ -55,7 +55,7 @@ export const PERSISTENCE_MESSAGES = {
   preSaveEmptyAggregateRepairable: (name: string): string =>
     ` → 次に開くと、下位領域の居ない年の間だけ${quoted(name)}を無くします（ほかの年の記録は残ります）`,
   preSaveEmptyAggregateAsk:
-    ' → 次に開くと、どうするかを聞かれます（この集約地物には下位領域の居る年が無いため、読み込みから外すことになります）',
+    ' → 次に開くと、どうするかを聞かれます（既定は、この集約地物をそのまま残します）',
   preSaveTopologyOther: (name: string, year: string): string =>
     `${quoted(name)}の上位領域のつながりが、${year}に食い違っています → 次に開くと直し方を聞かれます`,
 

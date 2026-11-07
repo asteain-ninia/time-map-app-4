@@ -91,10 +91,11 @@ function optionIdsOf(p: DomainProject): string[][] {
 }
 
 describe('効かない方法を既定にしない（B79）', () => {
-  it('一度も子を持たない集約地物: 区間の修復を出さず、既定は「そのまま残す」で除外は最後', () => {
-    expect(optionIdsOf(lonely())).toEqual([
-      [REPAIR_OPTION.KeepEmptyAggregate, REPAIR_OPTION.DropShapeRoleFeature],
-    ]);
+  // 「読み込みから除外」は出さない（所有者の裁定 2026-11-03「読み込みの修復で、下位領域をどの年にも持たない
+  // 集約地物の行: 『読み込みから除外』は要らない。選べるのは『そのまま残す』か『末端地物にする』」）。
+  // 「末端地物にする」は形の出どころが無いのでまだ無い（docs/現状.md の B149）。
+  it('一度も子を持たない集約地物: 区間の修復も除外も出さず、選べるのは「そのまま残す」だけ（既定）', () => {
+    expect(optionIdsOf(lonely())).toEqual([[REPAIR_OPTION.KeepEmptyAggregate]]);
   });
 
   it('板に理由の 1 行が出る', () => {
@@ -115,13 +116,28 @@ describe('効かない方法を既定にしない（B79）', () => {
     expect(again.inconsistencies.map((i) => i.detail)).toEqual(['aggregate-no-children']);
   });
 
-  it('除外を選べば、開き直して検査は何も言わない', () => {
+  it('何も触らずに押すと「そのまま残す」で読み込む。除外は板の行に無い', () => {
     const p = reopen(lonely());
     const rows = buildRepairRows(checkConsistency(p, CAL), { project: p, calendar: CAL });
-    const applied = applyChosenRepairs(p, rows, new Map([[0, REPAIR_OPTION.DropShapeRoleFeature]]), CAL);
-    expect(applied.outcome).toBe(REPAIR_OUTCOME.Applied);
-    if (applied.outcome !== REPAIR_OUTCOME.Applied) return;
-    expect(checkConsistency(reopen(applied.project), CAL).ok).toBe(true);
+    expect(rows[0]!.options.some((o) => o.id === REPAIR_OPTION.DropShapeRoleFeature)).toBe(false);
+    expect(defaultRepairChoices(rows).get(0)).toBe(REPAIR_OPTION.KeepEmptyAggregate);
+  });
+
+  it('子の居た年があるが自分の系列を持たない（居候の）集約地物の行では、除外は最後に残る（裁定の外）', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'R');
+    const p = project([
+      {
+        featureId: fid('a'),
+        series: {
+          entries: [
+            { anchor: anchorOf('anchor-a', [a.feature, aggregate('R', ['a'])], a.vertices), start: y(1000), end: y(1200) },
+            { anchor: anchorOf('anchor-a2', [aggregate('R', [])], []), start: y(1200), end: null },
+          ],
+        },
+      },
+    ]);
+    const row = optionIdsOf(p).find((ids) => ids.includes(REPAIR_OPTION.KeepEmptyAggregate));
+    expect(row?.[0]).toBe(REPAIR_OPTION.KeepEmptyAggregate);
   });
 
   it('子の居た年がある集約地物では、区間の修復が先頭のまま（効くものは動かさない）', () => {

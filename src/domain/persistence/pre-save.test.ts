@@ -211,6 +211,9 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
     const [line] = preSaveConfirmLines(problems, () => '孤立した連邦', (at) => `${String(at.year)}年`);
     expect(line).toContain('どうするかを聞かれます');
     expect(line).not.toContain('無くします');
+    // 開き直しの既定は「そのまま残す」で、除外は選択肢に無い（所有者の裁定 2026-11-03）。
+    expect(line).toContain('そのまま残します');
+    expect(line).not.toContain('読み込みから外す');
   });
 
   it('子の居る年がある集約地物には、子の居ない年の間だけ無くすと言う', () => {
