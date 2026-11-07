@@ -575,21 +575,41 @@ export function upcomingParentAbsence(
   targetIds: readonly FeatureId[],
   calendar: Calendar,
 ): ParentAbsence | null {
-  const fromAt: readonly TimeInterval[] = [{ start: at, end: null }];
-  const window =
-    targetIds.length === 0
-      ? fromAt
-      : intersectIntervals(
-          fromAt,
-          mergeIntervals(
-            targetIds.flatMap((id) => featurePresence(histories, id, calendar)),
-            calendar,
-          ),
-          calendar,
-        );
-  const missing = subtractIntervals(window, featurePresence(histories, parentId, calendar), calendar);
+  // 今回の変更が効く区間: `at` から、移される側の次の記録の始まりまで（`applyPastEdit` は
+  // 将来の錨の中身を書き換えない）。移される側の居る年に限る。結ぶ（空）は無期限の新しい地物。
+  let window: readonly TimeInterval[] = [{ start: at, end: null }];
+  if (targetIds.length > 0) {
+    let next: TimePoint | null = null;
+    for (const id of targetIds) {
+      for (const h of histories) {
+        for (const e of h.series.entries) {
+          if (!e.anchor.snapshot.features.some((f) => f.id === id)) continue;
+          if (compare(e.start, at, calendar) <= 0) continue;
+          if (next === null || compare(e.start, next, calendar) < 0) next = e.start;
+        }
+      }
+    }
+    window = intersectIntervals(
+      [{ start: at, end: next }],
+      mergeIntervals(
+        targetIds.flatMap((id) => featurePresence(histories, id, calendar)),
+        calendar,
+      ),
+      calendar,
+    );
+  }
+  const parentPresence = featurePresence(histories, parentId, calendar);
+  const missing = subtractIntervals(window, parentPresence, calendar);
   const first = [...missing].sort((a, b) => compare(a.start, b.start, calendar))[0];
-  return first === undefined ? null : { from: first.start, reappearsAt: first.end };
+  if (first === undefined) return null;
+  // 再び現れる年は **親の居る区間の次の始まり**。居ない区間の終わりは、移される側の終わりや
+  // 次の記録でもあるので、そのまま言わない。
+  const back = parentPresence.find((iv) => compare(iv.start, first.start, calendar) > 0);
+  const reappears =
+    back !== undefined && (first.end === null || compare(back.start, first.end, calendar) <= 0)
+      ? back.start
+      : null;
+  return { from: first.start, reappearsAt: reappears };
 }
 
 /**
