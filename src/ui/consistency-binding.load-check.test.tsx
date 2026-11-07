@@ -68,6 +68,7 @@ import {
   createLiveShapeEditBinding,
   type DomainRoot,
 } from './consistency-binding';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 
 const calendar = getCalendar('gregorian');
@@ -135,7 +136,7 @@ function bindingOf(root: DomainRoot) {
     getRoot: () => root,
     nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
     nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
-  });
+  }, UI_COMMAND_LABEL.FeatureMove);
 }
 const stored = (v: Vertex): Vertex => {
   const c = storedCoordinate(v.coordinate);

@@ -2028,13 +2028,17 @@ export function App(): JSX.Element {
   // 効く後の年の重なりまで見る。
   const vertexDeleteBinding = useMemo(
     () =>
-      createLiveShapeEditBinding({
-        getRoot: () => store.getState().domain,
-        // U4 study fix — id minters for the U06 resolution write-back (shared series;
-        // without them a vertex-delete conflict could never be resolved, only Cancelled).
-        nextVertexId: () => asVertexId(sharedMint('v')),
-        nextRingId: () => asRingId(sharedMint('r')),
-      }),
+      createLiveShapeEditBinding(
+        {
+          getRoot: () => store.getState().domain,
+          // U4 study fix — id minters for the U06 resolution write-back (shared series;
+          // without them a vertex-delete conflict could never be resolved, only Cancelled).
+          nextVertexId: () => asVertexId(sharedMint('v')),
+          nextRingId: () => asRingId(sharedMint('r')),
+        },
+        // 確定と取り消しの文は「頂点の削除」（B138。以前は既定の「素性の変更」に落ちていた）。
+        UI_COMMAND_LABEL.VertexDelete,
+      ),
     [store, sharedMint],
   );
 

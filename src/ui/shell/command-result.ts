@@ -64,13 +64,9 @@ export const UI_COMMAND_LABEL = {
   /**
    * 輪郭の道具で **穴・飛び地を足した**とき（増分 5 の手直し E3）。
    *
-   * **⚠️ まだ確定経路へ渡していない。** 輪郭の道具は `App.tsx` の
-   * `createRingEditBootstrap` の中で `createLiveEditBinding({ … })` を **label 無しで**
-   * 呼ぶので、いまは既定の {@link UI_COMMAND_LABEL.Edit} に落ち、穴を 1 つ足しただけで
-   * 状態行に「素性の変更を行いました」と出る（これが E3 の欠陥そのもの）。**残りの
-   * 一手は `App.tsx` 側**で、あの 1 か所に第 2 引数としてこの値を渡すことである
-   * （素性欄の保存が上書き / 新設で `EditOverwrite` / `EditNewAnchor` を渡し分けて
-   * いるのと同じ形。渡し分けるには add / delete で束ねを 2 本に分ける）。
+   * 輪郭の道具の確定（`App.tsx` の `createRingEditBootstrap`）が、足したか消したかで束ねを
+   * 2 本に分けてこれと {@link UI_COMMAND_LABEL.RingDelete} を渡す（以前は label 無しで呼んで
+   * 「素性の変更」に落ちていた）。
    */
   RingAdd: 'ringAdd',
   /** 輪郭の道具で **穴・飛び地を消した**とき（増分 5 の手直し E3。上と同じ申し送り）。 */
@@ -80,6 +76,18 @@ export const UI_COMMAND_LABEL = {
    * 335 件でも **1 回の取り消し単位**なので、状態行にも 1 行しか出ない。
    */
   BulkKindLabel: 'bulkKindLabel',
+  /**
+   * 地図の上で **頂点を引いて動かした**とき（1 つでも、選んだ複数でも。B138）。以前は形を変える
+   * 編集の束ねが既定の {@link UI_COMMAND_LABEL.Edit} に落ち、取り消すと「元に戻しました: 素性の変更」と
+   * 言っていた。
+   */
+  VertexMove: 'vertexMove',
+  /** ［動かす］で **面や集約地物を丸ごと動かした**とき（B138）。 */
+  FeatureMove: 'featureMove',
+  /** 辺の中点の印から **頂点を足した**とき（B138）。 */
+  VertexAdd: 'vertexAdd',
+  /** 選んだ頂点を **消した**とき（形が残る側。B138）。 */
+  VertexDelete: 'vertexDelete',
 } as const;
 
 export type UiCommandLabel = (typeof UI_COMMAND_LABEL)[keyof typeof UI_COMMAND_LABEL];
@@ -114,6 +122,11 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   [UI_COMMAND_LABEL.RingAdd]: COMMAND_LABEL_TEXT.ringAdd,
   [UI_COMMAND_LABEL.RingDelete]: COMMAND_LABEL_TEXT.ringDelete,
   [UI_COMMAND_LABEL.BulkKindLabel]: COMMAND_LABEL_TEXT.bulkKindLabel,
+  // 地図の上で形を直す操作（B138）。
+  [UI_COMMAND_LABEL.VertexMove]: COMMAND_LABEL_TEXT.vertexMove,
+  [UI_COMMAND_LABEL.FeatureMove]: COMMAND_LABEL_TEXT.featureMove,
+  [UI_COMMAND_LABEL.VertexAdd]: COMMAND_LABEL_TEXT.vertexAdd,
+  [UI_COMMAND_LABEL.VertexDelete]: COMMAND_LABEL_TEXT.vertexDelete,
   // --- ドメイン側が日本語を入れている 4 か所（そのまま通すが、表に載せて所在を示す） ---
   所属変更: COMMAND_LABEL_TEXT.domainAffiliation,
   地物の削除: COMMAND_LABEL_TEXT.domainDeleteFeature,

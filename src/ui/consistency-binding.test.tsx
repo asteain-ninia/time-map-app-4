@@ -18,6 +18,7 @@ import {
   setConsistencyProcessGate,
   type DomainRoot,
 } from './consistency-binding';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 import {
   createEditProposal,
   PROCESS_STATUS,
@@ -2497,7 +2498,7 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
       getRoot: () => root,
       nextVertexId: () => asVertexId(`rv-${(n += 1)}`),
       nextRingId: () => asRingId(`rr-${(n += 1)}`),
-    });
+    }, UI_COMMAND_LABEL.FeatureMove);
   }
 
   /** 地物の頂点を `move` で動かした提案（形の変化の代わり）。 */
@@ -2652,7 +2653,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
   }
 
   it.each([
-    ['国ごと', createLiveShapeEditBinding],
+    ['国ごと', (a: Parameters<typeof createLiveEditBinding>[0]) => createLiveShapeEditBinding(a, UI_COMMAND_LABEL.FeatureMove)],
     ['素性の保存と同じ束ね', createLiveEditBinding],
   ] as const)('集約地物を不動の頂点の向こうへ引くと断り、理由を言う（%s）', (_name, create) => {
     const { root, country } = notchedCountry();
@@ -2671,7 +2672,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     const { root, country } = notchedCountry();
     const plan = planAggregateMove(country.id, featuresAt(root, YEAR));
     const moved = moveVertexSet(plan.movingVertexIds, verticesAt(root, YEAR), { dLon: 1, dLat: 0 });
-    const result = createLiveShapeEditBinding(access(root)).startProcess(
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(country.id, YEAR, buildSnapshot({ feature: country, vertices: moved })),
     );
     expect(result.status).toBe(PROCESS_STATUS.Committed);
@@ -2688,7 +2689,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       ],
     };
     const dragged = withVertexCoordinate(body('s', 0, 10), { lon: 5, lat: -5 });
-    const result = createLiveShapeEditBinding(access(root)).startProcess(
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(left.id, YEAR, buildSnapshot({ feature: left, vertices: [dragged] })),
     );
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
@@ -2720,12 +2721,12 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
         nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
         nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
       };
-      return { root, face, neighbour, proposal, binding: createLiveShapeEditBinding(live) };
+      return { root, face, neighbour, proposal, binding: createLiveShapeEditBinding(live, UI_COMMAND_LABEL.FeatureMove) };
     }
 
     it('交わった形でも重なりがあれば板を出す。検査はしない', () => {
       const { binding, proposal, root } = crossingNeighbour();
-      expect(ringShapeViolationsIntroduced(root, createLiveShapeEditBinding(access(root)).ports.applyProposal(root, proposal))).not.toEqual([]);
+      expect(ringShapeViolationsIntroduced(root, createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).ports.applyProposal(root, proposal))).not.toEqual([]);
       const result = binding.startProcess(proposal);
       expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     });
@@ -2766,7 +2767,7 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
       histories: [historyOf([face], [body('a', 0, 0), body('b', 10, 0), body('c', 10, 10), body('d', 0, 10)])],
     };
     const dragged = withVertexCoordinate(body('b', 10, 0), { lon: 10, lat: 10 });
-    const result = createLiveShapeEditBinding(access(root)).startProcess(
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(face.id, YEAR, buildSnapshot({ feature: face, vertices: [dragged] })),
     );
     expect(result.status).toBe(PROCESS_STATUS.Rejected);

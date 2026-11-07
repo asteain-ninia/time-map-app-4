@@ -8,6 +8,8 @@ import type { MutableRefObject } from 'react';
 
 import type { AddHostPorts } from '../../add/host-ports';
 import { createLiveShapeEditBinding } from '../../consistency-binding';
+import { UI_COMMAND_LABEL } from '../../shell/command-result';
+import { EDIT_TOOL, type EditTool } from '../../../domain/editing';
 import { featuresAt, leafAtPoint } from '../../live-lookup';
 import {
   promotesOnContextMenu,
@@ -406,7 +408,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
   // B98: 束ねは **形を変える編集の束ね**（形の変わった面の、増えた重なりだけを止める。輪郭の道具と
   // 同じ）。滑りの拘束は掴んだ頂点の通り道しか見ず、頂点が引きずる辺が隣を掃く形と面の移動
   // （拘束が無い）は通してしまうので、確定で止める（教訓 5.102）。
-  const editBinding = createLiveShapeEditBinding({
+  const editAccess = {
     getRoot: () => store.getState().domain,
     // U4 study fix — the U06 difference write-back minters (shared project-wide
     // series via the lazy refs; assigned from sharedMint before any pointer event
@@ -414,7 +416,15 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // refused (applyResolutionAt ⇒ undefined = 解決不能の行き止まり).
     nextVertexId: () => nextVertexIdRef.current!(),
     nextRingId: () => nextRingIdRef.current!(),
-  });
+  };
+  // **確定と取り消しの文を道具ごとに言う**（B138）。束ねは操作名を作るときに決めるので、道具ごとに
+  // 1 本ずつ作る。以前は 1 本で操作名を渡さず、どれも既定の「素性の変更」に落ちていた（面や集約
+  // 地物を動かして取り消すと「元に戻しました: 素性の変更」）。集約地物の移動も面の移動と同じ道具。
+  const editBindings: Readonly<Record<EditTool, ReturnType<typeof createLiveShapeEditBinding>>> = {
+    [EDIT_TOOL.VertexMove]: createLiveShapeEditBinding(editAccess, UI_COMMAND_LABEL.VertexMove),
+    [EDIT_TOOL.FeatureMove]: createLiveShapeEditBinding(editAccess, UI_COMMAND_LABEL.FeatureMove),
+    [EDIT_TOOL.EdgeAdd]: createLiveShapeEditBinding(editAccess, UI_COMMAND_LABEL.VertexAdd),
+  };
   const editSnapshotCtx = {
     getRoot: () => store.getState().domain,
     getTime: () => store.getState().currentTime,
@@ -486,7 +496,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     anchorTime: () => store.getState().currentTime,
     currentState: () => store.getState().domain,
     // 束ねの `.ports` は検出が空なので渡さない。`startProcess` が提案に結び直す（B98 / 教訓 5.101）。
-    runProcess: (proposal) => editBinding.startProcess(proposal),
+    runProcessFor: (tool) => (proposal) => editBindings[tool].startProcess(proposal),
     // Assemble the complete after-state snapshot from the live session (moved vertex
     // bodies against the committed feature record / vertex store, 単一真実源). The snap
     // that survived to release is promoted to a share pair inside buildEditSnapshot via
@@ -516,7 +526,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // re-resolve selection to the edited feature (教訓5.11). A NoOp (zero-move / no
     // change) records nothing. 断られたら理由を出し、重なりで止まったら板を開く（B98）。
     // 止まった編集はここでは記録しない ―― 板の［適用］が記録し、［やめる］は何も残さない。
-    onReleased: (outcome) => {
+    onReleased: (outcome, tool) => {
       // 断られたら理由を出す（A5 / A6）。何も記録されていないので、利用者から見ると
       // 「離したのに何も起きない」になる ―― 理由を出さないと原因が分からない。
       if (outcome.kind === RELEASE_OUTCOME.Refused) {
@@ -534,7 +544,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       if (outcome.result.status === PROCESS_STATUS.ConflictsPending) {
         options.openEditConflictRef?.current?.(
           outcome.result,
-          editBinding.applyResolutionsFor(outcome.proposal),
+          editBindings[tool].applyResolutionsFor(outcome.proposal),
           outcome.proposal,
         );
         return;
@@ -572,7 +582,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         );
         return;
       }
-      // 記録のあとに上書きする（既定の「素性の変更を行いました」より、こちらのほうが
+      // 記録のあとに上書きする（「頂点の移動を行いました」より、こちらのほうが
       // 何が起きたかを言っている）。0 本なら何も足さない ―― 起きなかったことは言わない。
       if (carried.anchorCount > 0 && carried.firstYear !== null) {
         options.announceCarryForwardRef?.current?.(

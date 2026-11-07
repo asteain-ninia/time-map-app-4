@@ -211,6 +211,8 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       // Ctrl+Z 1 回で、移動と解決の差し引きがまるごと戻る。
       await page.keyboard.press('Control+z');
       await expect(result).toContainText('元に戻しました');
+      // 重なりを解いて確定した 1 単位なので「重なりの解消」と言う（「素性の変更」ではない。B138）。
+      await expect(result).toContainText('重なりの解消');
       await expect.poll(async () => drawnShapes(page)).toEqual(before);
       expect(await projectStats(page)).toEqual(statsBefore);
     } finally {
@@ -588,12 +590,25 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       await drag(page, cx - 300, cy - 40, cx - 280, cy - 20);
       await expect.poll(async () => drawnShapes(page)).not.toEqual(before);
       await expect(dialog).toHaveCount(0);
+      // 確定の文は何をしたかを言う（B138。以前は「素性の変更を行いました」）。
+      const result = page.getByTestId('statusbar-result');
+      await expect(result).toContainText('頂点の移動を行いました');
 
       const moved = await drawnShapes(page);
       await page.getByTestId('tool-edit.move').click();
       await drag(page, cx - 220, cy, cx - 220, cy + 120);
       await expect.poll(async () => drawnShapes(page)).not.toEqual(moved);
       await expect(dialog).toHaveCount(0);
+      await expect(result).toContainText('地物の移動を行いました');
+      // 取り消しとやり直しの文も同じ名前で言う（B138）。
+      await page.keyboard.press('Control+z');
+      await expect(result).toContainText('元に戻しました');
+      await expect(result).toContainText('地物の移動');
+      await expect.poll(async () => drawnShapes(page)).toEqual(moved);
+      await page.keyboard.press('Control+y');
+      await expect(result).toContainText('やり直しました');
+      await expect(result).toContainText('地物の移動');
+      await expect(result).not.toContainText('素性の変更');
     } finally {
       await app.close();
     }

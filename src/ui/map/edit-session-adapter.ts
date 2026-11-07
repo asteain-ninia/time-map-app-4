@@ -48,6 +48,7 @@ import {
   type CandidateTerminal,
   type DragSession,
   type DragTarget,
+  type EditTool,
   type FeatureSnapshot,
   type MovingRing,
   type MovingVertexConstraint,
@@ -66,6 +67,7 @@ import {
   type SelectionState,
 } from '../../domain/selection';
 import type { WorldCoordinate } from '../../domain/coordinate';
+import type { EditProposal, ProcessResult } from '../../domain/consistency';
 import type { TimePoint } from '../../domain/time';
 import type { RingId, VertexId } from '../../domain/ids';
 import type { ScreenPoint } from '../../render';
@@ -77,6 +79,19 @@ import type { EditSessionPort } from './ports';
  * the narrowed sets here so the adapter never scans all features (教訓5.3 / 5.4).
  * Empty sets mean "nothing near this frame" — a real value, never null (教訓5.18).
  */
+/**
+ * 確定の手続きを **道具ごとに**選ぶ形（B138）。1 本の編集の口が頂点の移動・面の移動・辺からの
+ * 頂点の追加を確定するので、束ねを 1 本にすると操作名も 1 つに決まってしまう（以前は既定の
+ * 「素性の変更」に落ちていた）。押したときに決まった道具（`session.target.tool`）で選ぶ。
+ */
+export interface ReleaseProcessByTool<S> {
+  readonly ports?: undefined;
+  readonly runProcess?: undefined;
+  readonly runProcessFor: (
+    tool: EditTool,
+  ) => (proposal: EditProposal<FeatureSnapshot>) => ProcessResult<S>;
+}
+
 export interface SlideSnapNeighbours {
   /** Boundary edges of near terminals (for constrainSlide collision detection). */
   readonly edges: readonly BoundaryEdge[];
@@ -107,9 +122,10 @@ export interface SlideSnapNeighbours {
  * testable in plain Node and no domain rule is re-implemented here.
  *
  * 確定の手続きの呼び方は {@link ReleaseProcess}: 素の `ports` か、束ねが提案に結び直して走らせる
- * `runProcess`。本番は `runProcess`（束ねの `.ports` は重なりの検出が空。教訓 5.101）。
+ * `runProcess`。または道具ごとに選ぶ {@link ReleaseProcessByTool}。本番は道具ごとに選ぶ（束ねの
+ * `.ports` は重なりの検出が空。教訓 5.101。操作名を道具ごとに変える。B138）。
  */
-export type EditSessionAdapterDeps<S> = ReleaseProcess<S> & {
+export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByTool<S>) & {
   /** Convert a screen point to a world coordinate (U17 inverse transform). */
   readonly screenToWorld: (point: ScreenPoint) => WorldCoordinate;
   /** The ring a leaf vertex belongs to (leaf vertex drag only); undefined otherwise. */
@@ -168,8 +184,10 @@ export type EditSessionAdapterDeps<S> = ReleaseProcess<S> & {
    * committed result (re-resolve selection from it, 教訓5.11) or surface a conflict
    * / rejection. Not called for a press that never started a session, nor for a
    * click that the wasDrag guard discarded (no confirm runs on a click).
+   *
+   * `tool` は確定した道具（B138）。重なりで止まった提案の適用の口を、確定と同じ束ねから取るため。
    */
-  readonly onReleased: (outcome: ReleaseOutcome<S>) => void;
+  readonly onReleased: (outcome: ReleaseOutcome<S>, tool: EditTool) => void;
   /**
    * Notified with the LIVE drag session on EVERY transition (HB3-4): the new session
    * on `begin` / each `update`, and `null` on `release` / `cancel` (the transient is
@@ -215,7 +233,10 @@ export type EditSessionAdapterDeps<S> = ReleaseProcess<S> & {
 };
 
 /** 確定の手続きの呼び方だけを deps から取り出す（`confirmRelease` の入力へそのまま広げる）。 */
-function releaseProcessOf<S>(deps: EditSessionAdapterDeps<S>): ReleaseProcess<S> {
+function releaseProcessOf<S>(deps: EditSessionAdapterDeps<S>, tool: EditTool): ReleaseProcess<S> {
+  if ('runProcessFor' in deps) {
+    return { runProcess: deps.runProcessFor(tool) };
+  }
   return deps.runProcess !== undefined ? { runProcess: deps.runProcess } : { ports: deps.ports };
 }
 
@@ -453,6 +474,8 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
 
     release(point: ScreenPoint, wasDrag: boolean): void {
       if (session === null) return;
+      // 押したときに決まった道具（B138。確定の束ねと操作名を選ぶ）。
+      const tool = session.target.tool;
       // SINGLE click/drag verdict (教訓5.30): the dispatcher already decided this
       // gesture against DRAG_THRESHOLD_PX. A click (wasDrag === false) is NOT a
       // geometry edit — discard WITHOUT confirming so a 1–3px sub-threshold jitter,
@@ -470,7 +493,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           const placed = updateDrag(session, { preview: at });
           const rings = deps.movingRings?.(placed);
           const outcome = confirmRelease<S>({
-            ...releaseProcessOf(deps),
+            ...releaseProcessOf(deps, tool),
             session: placed,
             anchorTime: deps.anchorTime(),
             snapshot: deps.buildSnapshot(placed),
@@ -481,7 +504,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           });
           session = discardDrag();
           notifyPreview();
-          deps.onReleased(outcome);
+          deps.onReleased(outcome, tool);
           return;
         }
         session = discardDrag(); // 全経路破棄 (教訓5.2) — click leaves no transient.
@@ -495,7 +518,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       session = applyMove(session, deps.screenToWorld(point));
       const rings = deps.movingRings?.(session);
       const outcome = confirmRelease<S>({
-        ...releaseProcessOf(deps),
+        ...releaseProcessOf(deps, tool),
         session,
         anchorTime: deps.anchorTime(),
         snapshot: deps.buildSnapshot(session),
@@ -507,7 +530,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       // onReleased → recordCommit) is what draws next — no double-draw, no jump.
       session = discardDrag(); // 全経路破棄 (教訓5.2).
       notifyPreview(); // preview is gone (null).
-      deps.onReleased(outcome);
+      deps.onReleased(outcome, tool);
     },
 
     cancel(): void {
