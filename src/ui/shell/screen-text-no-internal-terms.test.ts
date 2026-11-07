@@ -4,9 +4,11 @@
 // 名前だけ。設計書や担当の報告の語（素性欄・時刻レール・錨レーン）は画面のどこにも出ていない。
 // 文言の表（`strings.ts`・`messages.ts`・`*-strings.ts`）の、コメントでない行を読んで見る。
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+
+import { readSourceText } from '../../test-support/read-source-text';
 
 const FORBIDDEN = ['素性欄', '時刻レール', '錨レーン', '素性の変更'] as const;
 const UI_DIR = join(process.cwd(), 'src', 'ui');
@@ -30,7 +32,7 @@ describe('画面に出る文の表に、内部の呼び名が無い（1-5）', (
     it(`「${word}」は文言の表のコメントでない行に出ない`, () => {
       const hits: string[] = [];
       for (const file of files) {
-        readFileSync(file, 'utf-8')
+        readSourceText(file)
           .split(/\r?\n/)
           .forEach((line, i) => {
             if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
