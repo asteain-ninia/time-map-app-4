@@ -306,7 +306,8 @@ export function applyAddProposal(
  *
  * `candidates` は新しい地物が引く頂点のうち、既存の id かもしれないもの（id → T の座標）。ほかの履歴に無い id は
  * 動く年が出ないので、そのまま残る。動く年が頂点ごとに違うときは、早い年から順に割る（先の片ほど自分の頂点が
- * 多い）。自分の頂点の id は {@link ownVertexIdFor} が地物と元の頂点から決定的に導く（再実行で同じ id）。純粋。
+ * 多い）。自分の頂点の id は {@link ownVertexIdFor} が地物と元の頂点から決定的に導き、ほかの記録に既にある id と
+ * 重なれば決まった接尾辞で避ける（再実行で同じ id）。純粋。
  */
 function releaseReusedWhereTheyMove(
   series: AnchorSeries,
@@ -317,13 +318,16 @@ function releaseReusedWhereTheyMove(
   calendar: Calendar,
 ): AnchorSeries {
   if (candidates.size === 0) return series;
-  const releases = [...verticesMoveAfter(others, candidates, anchorTime, calendar)]
-    .map(([target, until]) => ({
-      until,
-      target,
-      own: createVertex(ownVertexIdFor(featureId, target), candidates.get(target)!),
-    }))
-    .sort((a, b) => compareTime(a.until, b.until, calendar));
+  const moves = [...verticesMoveAfter(others, candidates, anchorTime, calendar)].sort(
+    ([ta, a], [tb, b]) => compareTime(a, b, calendar) || (ta < tb ? -1 : ta > tb ? 1 : 0),
+  );
+  if (moves.length === 0) return series;
+  const taken = vertexIdsIn([...others, { featureId, series }]);
+  const releases = moves.map(([target, until]) => {
+    const id = ownVertexIdFor(featureId, target, taken);
+    taken.add(id);
+    return { until, target, own: createVertex(id, candidates.get(target)!) };
+  });
   let out = series;
   for (const { until, target, own } of releases) {
     out = applyPastEdit(
@@ -351,10 +355,26 @@ function citedBodiesOf(anchor: Anchor): ReadonlyMap<VertexId, WorldCoordinate> {
 
 /**
  * 新しい地物が、使い回した頂点の動く年から先で持つ自分の頂点の id。地物 id と元の頂点の id から決定的に導く
- * （{@link deriveAnchorId} と同じ考え。採番の `nextRawId` は `v-…` の形なので衝突しない）。
+ * （{@link deriveAnchorId} と同じ考え）。保存形式は頂点 id を空でない文字列として受け入れるので、読み込んだ記録が
+ * 同じ形の id を持っていることがある。`taken`（ほかの記録に既にある id）と重なれば `~2`、`~3`… を付けて避ける
+ * （GPT の審査。確定の中で採番しない決まりを保ったまま、同じ根に対しては同じ id になる）。
  */
-function ownVertexIdFor(featureId: FeatureId, target: VertexId): VertexId {
-  return asVertexId(`vertex:${idToString(featureId)}@${idToString(target)}`);
+function ownVertexIdFor(featureId: FeatureId, target: VertexId, taken: ReadonlySet<VertexId>): VertexId {
+  const base = `vertex:${idToString(featureId)}@${idToString(target)}`;
+  let id = asVertexId(base);
+  for (let n = 2; taken.has(id); n += 1) id = asVertexId(`${base}~${String(n)}`);
+  return id;
+}
+
+/** 履歴のどれかの錨の頂点表に載っている id の全部。 */
+function vertexIdsIn(histories: readonly FeatureHistory[]): Set<VertexId> {
+  const out = new Set<VertexId>();
+  for (const history of histories) {
+    for (const entry of history.series.entries) {
+      for (const id of entry.anchor.snapshot.vertices.byId.keys()) out.add(id);
+    }
+  }
+  return out;
 }
 
 // --- split slice (U26 SplitSnapshot → inheritor update + new history) -------

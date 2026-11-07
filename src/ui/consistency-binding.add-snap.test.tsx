@@ -280,6 +280,25 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(result.command.undo(after).state).toBe(root);
   });
 
+  it('自分の頂点の id が、読み込んだ記録に既にある id と重ならない（GPT の審査）', () => {
+    // 別の地物 N が、割った先の id の決まった形（vertex:O@k1）とその次の候補を別の座標で既に持つ。
+    const N = face('N', [['vertex:O@k1', 40, 40], ['vertex:O@k1~2', 50, 40], ['n2', 50, 50]]);
+    const root = project([
+      ...kMovesAt3000().histories,
+      history('N', [{ year: 0, features: [N.feature], vertices: N.vertices }]),
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const O = face('O', [['k1', 10, 10], ['o1', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
+    const proposal = addProposal(O.feature, O.vertices, [['k1', 'K']]);
+    const after = add(root, proposal).state;
+    const later = citedAt(after, 'O', 3000);
+    expect(later.some((c) => c.startsWith('k1@') || c.startsWith('vertex:O@k1@') || c.startsWith('vertex:O@k1~2@'))).toBe(false);
+    expect(later.filter((c) => c.endsWith('@10,10'))).toHaveLength(1);
+    expect(issuesAfterReload(after)).toEqual([]);
+    // 再実行しても同じ id になる（決定的）。
+    expect(citedAt(add(root, proposal).state, 'O', 3000)).toEqual(later);
+  });
+
   it('吸着先が後の年に動かないなら、今までどおり 1 本の錨で共有する', () => {
     const root = project([history('K', [{ year: 0, features: [K.feature], vertices: K.vertices }])]);
     const O = face('O', [['k1', 10, 10], ['o1', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
