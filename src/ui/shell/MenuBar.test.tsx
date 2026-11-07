@@ -223,3 +223,23 @@ describe('MenuBar の鍵盤（バグ狩り 2026-11-08 の 3 回目 1-7）', () =
     }
   });
 });
+
+describe('MenuBar: すでに開いているメニューへ矢印で入る（GPT 審査 1）', () => {
+  it('クリックで開いたあとの ↓ で最初の項目へ、↑ で最後の項目へ焦点が移る', () => {
+    setup();
+    const fileBtn = screen.getByTestId(`menu-${MENU_KEY.File}`);
+    fireEvent.click(fileBtn);
+    fileBtn.focus();
+    const items = (): HTMLButtonElement[] =>
+      Array.from(
+        screen.getByTestId(`menu-items-${MENU_KEY.File}`).querySelectorAll<HTMLButtonElement>(
+          '.menubar__item:not([disabled])',
+        ),
+      );
+    fireEvent.keyDown(fileBtn, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items()[0]);
+    fileBtn.focus();
+    fireEvent.keyDown(fileBtn, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items()[items().length - 1]);
+  });
+});

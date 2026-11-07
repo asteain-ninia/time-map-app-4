@@ -3818,3 +3818,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: var(--font-size-small);
   background: rgba(255, 214, 0, 0.16);
 }
+
+/* 開いたらメニュー自身が焦点を持つ（矢印で項目へ入る）。外枠に輪郭は出さない。 */
+.context-menu:focus {
+  outline: none;
+}

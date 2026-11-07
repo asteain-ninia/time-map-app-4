@@ -43,14 +43,37 @@ function focusablesOf(root: HTMLElement): HTMLElement[] {
  * 焦点を移していたら奪わない。開いた所が消えていたら（メニューの項目など）何もしない。
  * `useModalKeydown` の中で行うので、これを使う全部の板が同じ動きになる（教訓 5.13）。
  */
-function useRestoreFocus(isOpen: () => boolean, rootOf: () => HTMLElement | null): void {
+/**
+ * 板が「跳ぶ欄」のコマンドで開くと、板が開く更新で跳ぶ欄の入力は同時に消え、板が焦点の持ち主を
+ * 見る時点では `body` しか無い。跳ぶ欄が開く前に焦点を持っていた部品を、ここへ一時的に預ける。
+ */
+let returnHint: { readonly el: HTMLElement; readonly at: number } | null = null;
+function publishReturnHint(el: HTMLElement | null): void {
+  returnHint = el === null ? null : { el, at: Date.now() };
+}
+function takeReturnHint(): HTMLElement | null {
+  const h = returnHint;
+  if (h === null || Date.now() - h.at > 1000 || !h.el.isConnected) return null;
+  return h.el;
+}
+
+function useRestoreFocus(
+  isOpen: () => boolean,
+  rootOf: () => HTMLElement | null,
+): { readonly publishOpener: () => void } {
   const openerRef = useRef<HTMLElement | null>(null);
   const openRef = useRef(false);
-  const restore = useCallback((): void => {
-    const opener = openerRef.current;
-    openerRef.current = null;
-    if (opener === null) return;
+  const mountedRef = useRef(true);
+  const publishOpener = useCallback((): void => {
+    publishReturnHint(openerRef.current);
+  }, []);
+  /** `requireUnmounted`: 部品が外れたとき。開発ビルドの StrictMode の仮の外しでは戻さず、戻り先も消さない。 */
+  const restore = useCallback((requireUnmounted: boolean): void => {
     queueMicrotask(() => {
+      if (requireUnmounted && mountedRef.current) return;
+      const opener = openerRef.current;
+      openerRef.current = null;
+      if (opener === null) return;
       const active = document.activeElement;
       if (active !== null && active !== document.body) return;
       if (!opener.isConnected) return;
@@ -65,24 +88,29 @@ function useRestoreFocus(isOpen: () => boolean, rootOf: () => HTMLElement | null
       openerRef.current =
         active instanceof HTMLElement && active !== document.body && !rootOf()?.contains(active)
           ? active
-          : null;
+          : takeReturnHint();
     } else if (!open && openRef.current) {
-      restore();
+      restore(false);
     }
     openRef.current = open;
   });
   // 板の部品ごと外れたとき。
-  useLayoutEffect(
-    () => () => {
-      if (openRef.current) restore();
-    },
-    [restore],
-  );
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (openRef.current) restore(true);
+    };
+  }, [restore]);
+  return { publishOpener };
 }
 
 /** 根の要素を `useModalKeydown` に渡さない板（地物へ跳ぶ欄など）用。`open` が偽になったら焦点を戻す。 */
-export function useRestoreFocusOnClose(open: boolean, rootRef?: RefObject<HTMLElement>): void {
-  useRestoreFocus(
+export function useRestoreFocusOnClose(
+  open: boolean,
+  rootRef?: RefObject<HTMLElement>,
+): { readonly publishOpener: () => void } {
+  return useRestoreFocus(
     () => open,
     () => rootRef?.current ?? null,
   );

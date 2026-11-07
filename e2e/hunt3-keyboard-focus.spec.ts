@@ -111,3 +111,58 @@ test.describe('キーボード: メニュー・板・一覧（バグ狩り 3 回
     }
   });
 });
+
+test.describe('キーボード: GPT 審査の指摘（行のメニュー・跳ぶ欄の板・Enter で開いたメニュー）', () => {
+  test('Enter で開いたメニューに ↓ で入れる', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await page.getByTestId('menu-tools').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('menu-items-tools')).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      expect(await page.evaluate(() => document.activeElement?.getAttribute('data-command') ?? '')).not.toBe('');
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('Shift+F10 で開いた行のメニューは焦点を持ち、↓ で裏の一覧が動かず、Esc で一覧へ戻る', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await loadSyntheticProject(page, 12);
+      const scroller = page.getByTestId('ledger-scroller');
+      await page.locator('[data-testid^="feature-list-item-"]').first().click();
+      await scroller.focus();
+      const before = await page.locator('[aria-selected="true"][role="treeitem"]').first().getAttribute('id');
+      await page.keyboard.press('Shift+F10');
+      await expect(page.getByTestId('context-menu')).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      expect(await page.evaluate(() => document.activeElement?.closest('[data-testid="context-menu"]') !== null)).toBe(true);
+      const after = await page.locator('[aria-selected="true"][role="treeitem"]').first().getAttribute('id');
+      expect(after).toBe(before);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('context-menu')).toHaveCount(0);
+      await expect.poll(() => focusedTestId(page)).toBe('ledger-scroller');
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('跳ぶ欄のコマンドで開いた設定の板を Esc で閉じると、跳ぶ欄を開く前の部品へ戻る', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await loadSyntheticProject(page, 12);
+      await page.getByTestId('ledger-scroller').focus();
+      await page.keyboard.press('Control+p');
+      await expect(page.getByTestId('jump-palette')).toBeVisible();
+      await page.keyboard.type('>設定');
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('settings-dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
+      await expect.poll(() => focusedTestId(page)).toBe('ledger-scroller');
+    } finally {
+      await app.close();
+    }
+  });
+});
