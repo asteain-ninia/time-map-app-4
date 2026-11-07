@@ -11,6 +11,7 @@
 
 import type { AnchorSeries } from './anchor-series';
 import { referencedVertexIds } from './feature';
+import { quantizeCoordinate } from './geometry/quantize';
 import type { VertexId } from './ids';
 import type { Calendar } from './time/calendar';
 import { compare as compareTime } from './time/normalized';
@@ -35,9 +36,21 @@ export function seedFromGroups(
 ): ReadonlyMap<string, Vertex> {
   const seed = new Map<string, Vertex>();
   for (const [key, vertices] of byKey) {
-    if (vertices.every((v) => reusable(v))) seed.set(key, vertices[0]!);
+    if (vertices.every((v) => reusable(v) && isOnQuantizeGrid(v))) seed.set(key, vertices[0]!);
   }
   return seed;
+}
+
+/**
+ * 体の座標が量子化の目盛りの上にあるか。面の道具で描いた頂点は画面→世界の換算のままで目盛りの外に
+ * あることが多い。そういう体を使い回すと、分けた片が「角は目盛りの外、切り口は目盛りの上」の混ざった
+ * 形になり、切り口の辺の中点（目盛りのちょうど半分）に頂点を足したとき、重なりの検出が 2 片の間に
+ * 細い重なりを見つけて確定が止まった（探索の E2E explore-r1。直す前は分割の頂点を全部目盛りの上に
+ * 作り直していたので起きなかった）。目盛りの外の体は使い回さず、直す前と同じく作り直す。
+ */
+function isOnQuantizeGrid(vertex: Vertex): boolean {
+  const q = quantizeCoordinate(vertex.coordinate);
+  return q.lon === vertex.coordinate.lon && q.lat === vertex.coordinate.lat;
 }
 
 /**
