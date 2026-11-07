@@ -16,6 +16,7 @@
 // 素性欄と時刻レールの見出しが同じ 1 本から決める（教訓 5.29）。純粋。
 
 import type { AnchorSeries } from '../../domain/anchor-series';
+import type { Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
@@ -76,4 +77,25 @@ export function existenceStatusAt(
   if (endedAt !== null) return { kind: 'ended', endedAt, reappearsAt };
   const first = intervals[0];
   return first === undefined ? { kind: 'unknown' } : { kind: 'not-yet', startsAt: first.start };
+}
+
+/**
+ * **存在しない年に、選んでいる地物をどの姿で名指すか**（B26 / 司令塔の決定 (12)）。その年より前の
+ * 最後の姿、無ければ最初の姿。素性欄の見出しと、年を動かしたときの状態行の文が同じ 1 本から
+ * 引く（教訓 5.29）。どの錨にも載っていなければ undefined。純粋。
+ */
+export function featureSnapshotNear(
+  series: AnchorSeries | null,
+  featureId: FeatureId | null,
+  at: TimePoint,
+  calendar: Calendar,
+): Feature | undefined {
+  if (series === null || featureId === null) return undefined;
+  let found: Feature | undefined;
+  for (const entry of series.entries) {
+    const f = entry.anchor.snapshot.features.find((x) => x.id === featureId);
+    if (f === undefined) continue;
+    if (found === undefined || compare(entry.start, at, calendar) <= 0) found = f;
+  }
+  return found;
 }

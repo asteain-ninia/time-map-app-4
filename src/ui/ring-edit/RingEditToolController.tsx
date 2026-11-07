@@ -235,6 +235,12 @@ export function RingEditToolController<S>(
     s.setActiveFeature(previous);
   }, [store]);
 
+  /** 昇格の控えだけを捨てる（選択は触らない。B26 の年の移動で面を手放すとき）。 */
+  const forgetOwnPromotion = useCallback(() => {
+    promotedTargetRef.current = null;
+    previousSelectionRef.current = null;
+  }, []);
+
   // CANCEL = leave the tool. **これは［やめる］を押されたときの経路だけである** ――
   // ボタンとして「やめる」を押したのは「この作業をやめる」という意思表示だから、道具ごと
   // 降りてよい。**Escape はここを通らない**（増分 5 の手直し B1 / 設計書 §D.4）: Escape は
@@ -320,7 +326,10 @@ export function RingEditToolController<S>(
   useEffect(() => {
     if (!ringWatchesTarget || ringTargetPresent || ringTargetId === null || ringIsBoardOpen()) return;
     releaseRingTarget();
-    unpromoteOwnTarget();
+    // **選択は外さない**（B26。2026-11-03 の所有者の裁定）。年を動かして面がその年に存在しなく
+    // なっても、道具が掴んで選択へ上げた面は選んだままにし、存在しないことは素性欄が言う。
+    // 昇格の控えだけを捨てる（構える前の選択へは戻さない）。分けるの見張りも選択を触らない。
+    forgetOwnPromotion();
     onTargetGone?.(ringTargetId);
   }, [
     ringWatchesTarget,
@@ -329,7 +338,7 @@ export function RingEditToolController<S>(
     ringIsBoardOpen,
     ringBoard,
     releaseRingTarget,
-    unpromoteOwnTarget,
+    forgetOwnPromotion,
     onTargetGone,
   ]);
 
