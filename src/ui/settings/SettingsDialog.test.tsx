@@ -312,6 +312,64 @@ describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準
   });
 });
 
+// バグ狩り 2026-11-08-3 の 1-12: 欄を空にして［保存］すると、黙って前の値に戻る欄と、関係のない
+// 理由で断られる欄が混ざっていた。どの数の欄も、空なら閉じずに「その欄が空です」と言う。
+describe('空の欄の［保存］（1-12）', () => {
+  it('タイムライン最小年を空にすると、閉じずに空だと言う（黙って 0 のままにしない）', () => {
+    const store = makeStore();
+    const onClose = vi.fn();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
+    const input = screen.getByLabelText('タイムライン最小年');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue(null);
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('settings-errors')).toHaveTextContent(REJECTION.empty('timelineMinYear'));
+  });
+
+  it('タイムライン最大年を空にすると、最小と最大の順の話ではなく空だと言う', () => {
+    const store = makeStore();
+    const onClose = vi.fn();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
+    fireEvent.change(screen.getByLabelText('タイムライン最大年'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(onClose).not.toHaveBeenCalled();
+    const errors = screen.getByTestId('settings-errors');
+    expect(errors).toHaveTextContent(REJECTION.empty('timelineMaxYear'));
+    expect(errors).not.toHaveTextContent(REJECTION.timelineOrder);
+  });
+
+  it('赤道長・最大ズーム倍率・扁平率を空にすると、それぞれ空だと言う', () => {
+    const store = makeStore();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('最大ズーム倍率'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('扁平率'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    const errors = screen.getByTestId('settings-errors');
+    expect(errors).toHaveTextContent(REJECTION.empty('equatorLengthKm'));
+    expect(errors).toHaveTextContent(REJECTION.empty('zoomMax'));
+    expect(errors).toHaveTextContent(REJECTION.empty('flattening'));
+    expect(errors).not.toHaveTextContent(REJECTION.equatorNonPositive);
+  });
+
+  it('アプリ全体設定の欄も、空なら閉じずに空だと言う', () => {
+    const store = makeStore();
+    const onClose = vi.fn();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
+    fireEvent.click(screen.getByTestId('settings-tab-app'));
+    fireEvent.change(screen.getByLabelText('描画更新頻度 (FPS)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('共有頂点スナップ距離 (px)'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(onClose).not.toHaveBeenCalled();
+    const errors = screen.getByTestId('settings-errors');
+    expect(errors).toHaveTextContent(REJECTION.empty('renderFps'));
+    expect(errors).toHaveTextContent(REJECTION.empty('snapDistancePx'));
+    expect(errors).not.toHaveTextContent(REJECTION.fpsRange);
+    expect(store.getState().appSettings.snapDistancePx).toBe(50);
+  });
+});
+
 describe('draft discard + no-op guard (教訓 5.2 / 5.24, 受け入れ基準 6)', () => {
   it('cancel discards the draft: re-opening shows the committed value', () => {
     const store = makeStore();

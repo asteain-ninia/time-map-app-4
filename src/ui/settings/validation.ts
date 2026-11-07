@@ -42,7 +42,7 @@ import { validateZoomLimits } from '../file-ops/zoom-limit';
 // rejects is saved and makes the .gimoza un-loadable on reopen (教訓 6.4.15 片側 shim).
 // Both sides share the ONE predicate + bound below (単一の真実源).
 import { MAX_YEAR, isPersistedYear } from '../../domain/time/validate';
-import { SETTINGS_REJECTION_TEXT } from './strings';
+import { APP_FIELD_STRINGS, PROJECT_FIELD_STRINGS, SETTINGS_REJECTION_TEXT } from './strings';
 
 // --- Defaults factory (新規プロジェクト初期化の入口, 受け入れ基準 5) ----------
 
@@ -123,7 +123,70 @@ export const REJECTION = {
   vertexMarkerCapRange: SETTINGS_REJECTION_TEXT.vertexMarkerCapRange,
   undoStackSizeRange: SETTINGS_REJECTION_TEXT.undoStackSizeRange,
   notANumber: SETTINGS_REJECTION_TEXT.notANumber,
+  /** 数の欄が空（1-12）。欄の鍵から画面の欄名を引いて言う。 */
+  empty: (field: NumericSettingKey): string => SETTINGS_REJECTION_TEXT.empty(NUMERIC_FIELD_LABELS[field]),
 } as const;
+
+// --- 空の数の欄（バグ狩り 2026-11-08-3 の 1-12）-----------------------------
+//
+// 設定の板の数の欄は、空にすると下書きへ NaN を入れる（`SettingsDialog` の `numberFromInput`）。
+// 以前は `Number('')` が 0 になり、欄によって黙って前の値（0）に戻ったり、「最小年は最大年より
+// 小さく」「0 より大きい値を」のような関係のない理由で断られたりした。ここでは空の欄を先に
+// 拾って「その欄が空です」とだけ言い、その欄のほかの検査は飛ばす。
+
+/** 数を打つ欄の鍵（空の欄の名前を引くため）。 */
+const PROJECT_NUMERIC_KEYS = [
+  'equatorLengthKm',
+  'flattening',
+  'timelineMinYear',
+  'timelineMaxYear',
+  'zoomMin',
+  'zoomMax',
+  'gridOpacity',
+  'areaLabelOccupancyThreshold',
+] as const satisfies readonly (keyof ProjectSettings)[];
+const APP_NUMERIC_KEYS = [
+  'snapDistancePx',
+  'renderFps',
+  'vertexMarkerCap',
+  'undoStackSize',
+] as const satisfies readonly (keyof AppSettings)[];
+
+type NumericSettingKey = (typeof PROJECT_NUMERIC_KEYS)[number] | (typeof APP_NUMERIC_KEYS)[number];
+
+const NUMERIC_FIELD_LABELS: Readonly<Record<NumericSettingKey, string>> = {
+  equatorLengthKm: PROJECT_FIELD_STRINGS.equatorLengthKm,
+  flattening: PROJECT_FIELD_STRINGS.flattening,
+  timelineMinYear: PROJECT_FIELD_STRINGS.timelineMinYear,
+  timelineMaxYear: PROJECT_FIELD_STRINGS.timelineMaxYear,
+  zoomMin: PROJECT_FIELD_STRINGS.zoomMin,
+  zoomMax: PROJECT_FIELD_STRINGS.zoomMax,
+  gridOpacity: PROJECT_FIELD_STRINGS.gridOpacity,
+  areaLabelOccupancyThreshold: PROJECT_FIELD_STRINGS.areaLabelOccupancyThreshold,
+  snapDistancePx: APP_FIELD_STRINGS.snapDistancePx,
+  renderFps: APP_FIELD_STRINGS.renderFps,
+  vertexMarkerCap: APP_FIELD_STRINGS.vertexMarkerCap,
+  undoStackSize: APP_FIELD_STRINGS.undoStackSize,
+};
+
+/**
+ * 空の欄（NaN）を拾う。返すのは空だった鍵の集合と、その欄ごとの「空です」。呼ぶ側は、
+ * 集合に入った鍵のほかの検査を飛ばす（空の欄に別の理由を重ねない）。
+ */
+function emptyNumericFields<T extends object>(
+  draft: T,
+  keys: readonly (keyof T & NumericSettingKey)[],
+): { readonly empty: ReadonlySet<string>; readonly errors: readonly SettingsValidationError[] } {
+  const empty = new Set<string>();
+  const errors: SettingsValidationError[] = [];
+  for (const key of keys) {
+    if (Number.isNaN(draft[key])) {
+      empty.add(key);
+      errors.push({ field: key, message: REJECTION.empty(key) });
+    }
+  }
+  return { empty, errors };
+}
 
 // --- Project-settings validation --------------------------------------------
 
@@ -136,21 +199,29 @@ export const REJECTION = {
 export function validateProjectSettings(
   draft: ProjectSettings,
 ): ValidationResult<ProjectSettings> {
-  const errors: SettingsValidationError[] = [];
+  const blank = emptyNumericFields(draft, PROJECT_NUMERIC_KEYS);
+  const errors: SettingsValidationError[] = [...blank.errors];
+  const filled = (key: (typeof PROJECT_NUMERIC_KEYS)[number]): boolean => !blank.empty.has(key);
 
-  if (!isFiniteNumber(draft.equatorLengthKm)) {
+  if (!filled('equatorLengthKm')) {
+    // 空（上で言った）。
+  } else if (!isFiniteNumber(draft.equatorLengthKm)) {
     errors.push({ field: 'equatorLengthKm', message: REJECTION.notANumber });
   } else if (draft.equatorLengthKm <= 0) {
     errors.push({ field: 'equatorLengthKm', message: REJECTION.equatorNonPositive });
   }
 
-  if (!isFiniteNumber(draft.flattening)) {
+  if (!filled('flattening')) {
+    // 空（上で言った）。
+  } else if (!isFiniteNumber(draft.flattening)) {
     errors.push({ field: 'flattening', message: REJECTION.notANumber });
   } else if (draft.flattening < 0 || draft.flattening >= 1) {
     errors.push({ field: 'flattening', message: REJECTION.flatteningRange });
   }
 
-  if (!isFiniteNumber(draft.timelineMinYear) || !isFiniteNumber(draft.timelineMaxYear)) {
+  if (!filled('timelineMinYear') || !filled('timelineMaxYear')) {
+    // 空（上で言った）。順の検査は両方が入ってから。
+  } else if (!isFiniteNumber(draft.timelineMinYear) || !isFiniteNumber(draft.timelineMaxYear)) {
     errors.push({ field: 'timelineMinYear', message: REJECTION.notANumber });
   } else {
     // Reject exactly what the persistence yearSchema rejects (integer within
@@ -176,13 +247,17 @@ export function validateProjectSettings(
     errors.push({ field: 'gridVisible', message: REJECTION.gridVisibleType });
   }
 
-  if (!isFiniteNumber(draft.gridOpacity)) {
+  if (!filled('gridOpacity')) {
+    // 空（上で言った）。
+  } else if (!isFiniteNumber(draft.gridOpacity)) {
     errors.push({ field: 'gridOpacity', message: REJECTION.notANumber });
   } else if (draft.gridOpacity < OPACITY_MIN || draft.gridOpacity > OPACITY_MAX) {
     errors.push({ field: 'gridOpacity', message: REJECTION.gridOpacityRange });
   }
 
-  if (!isFiniteNumber(draft.areaLabelOccupancyThreshold)) {
+  if (!filled('areaLabelOccupancyThreshold')) {
+    // 空（上で言った）。
+  } else if (!isFiniteNumber(draft.areaLabelOccupancyThreshold)) {
     errors.push({ field: 'areaLabelOccupancyThreshold', message: REJECTION.notANumber });
   } else if (
     draft.areaLabelOccupancyThreshold < OCCUPANCY_MIN ||
@@ -197,6 +272,8 @@ export function validateProjectSettings(
   const zoom = validateZoomLimits(draft.zoomMin, draft.zoomMax);
   if (!zoom.ok) {
     for (const e of zoom.errors) {
+      // 空の欄は上で「空です」と言った（数でない、を重ねない）。
+      if (blank.empty.has(e.field)) continue;
       errors.push({ field: e.field, message: e.message });
     }
   }
@@ -212,21 +289,29 @@ export function validateProjectSettings(
  * (教訓 5.26). Returns the clean value or the Japanese rejection reasons.
  */
 export function validateAppSettings(draft: AppSettings): ValidationResult<AppSettings> {
-  const errors: SettingsValidationError[] = [];
+  const blank = emptyNumericFields(draft, APP_NUMERIC_KEYS);
+  const errors: SettingsValidationError[] = [...blank.errors];
+  const filled = (key: (typeof APP_NUMERIC_KEYS)[number]): boolean => !blank.empty.has(key);
 
-  if (!isFiniteNumber(draft.renderFps)) {
+  if (!filled('renderFps')) {
+    // 空（上で言った）。
+  } else if (!isFiniteNumber(draft.renderFps)) {
     errors.push({ field: 'renderFps', message: REJECTION.notANumber });
   } else if (draft.renderFps < MIN_RENDER_FPS || draft.renderFps > MAX_RENDER_FPS) {
     errors.push({ field: 'renderFps', message: REJECTION.fpsRange });
   }
 
-  if (!isFiniteNumber(draft.snapDistancePx)) {
+  if (!filled('snapDistancePx')) {
+    // 空（上で言った）。
+  } else if (!isFiniteNumber(draft.snapDistancePx)) {
     errors.push({ field: 'snapDistancePx', message: REJECTION.notANumber });
   } else if (draft.snapDistancePx < SNAP_DISTANCE_MIN) {
     errors.push({ field: 'snapDistancePx', message: REJECTION.snapDistanceRange });
   }
 
-  if (!isFiniteNumber(draft.vertexMarkerCap)) {
+  if (!filled('vertexMarkerCap')) {
+    // 空（上で言った）。
+  } else if (!isFiniteNumber(draft.vertexMarkerCap)) {
     errors.push({ field: 'vertexMarkerCap', message: REJECTION.notANumber });
   } else if (
     draft.vertexMarkerCap < VERTEX_MARKER_CAP_MIN ||
@@ -235,7 +320,9 @@ export function validateAppSettings(draft: AppSettings): ValidationResult<AppSet
     errors.push({ field: 'vertexMarkerCap', message: REJECTION.vertexMarkerCapRange });
   }
 
-  if (!isFiniteNumber(draft.undoStackSize)) {
+  if (!filled('undoStackSize')) {
+    // 空（上で言った）。
+  } else if (!isFiniteNumber(draft.undoStackSize)) {
     errors.push({ field: 'undoStackSize', message: REJECTION.notANumber });
   } else if (
     draft.undoStackSize < UNDO_STACK_SIZE_MIN ||
