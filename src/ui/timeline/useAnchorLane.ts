@@ -37,6 +37,7 @@ import {
   type AnchorLaneSource,
 } from '../time/anchor-lane';
 import { resolveGoverningSeries } from '../time/governing-series';
+import { findHistoryContaining } from '../../domain/editing/apply-proposal';
 import type { AnchorSnapshotSize } from '../property/edit-plan';
 import type { TimeBarView } from '../time/timebar';
 
@@ -105,7 +106,34 @@ export function useAnchorLane<S>(
   const scratch = useRef<Uint32Array>(new Uint32Array(0));
 
   /**
-   * 素材。**依存は「世代」と「選択」の 2 つだけ。**
+   * **いまの年に載っている年表の持ち主**（B26 の手直し。GPT の審査）。年を動かしても選択を保つので、
+   * 自分の年表を持たない下位領域を選んだまま、存在しない期間をまたいで **別の上位領域の年表** に
+   * 載る年へ動くことがある。素材は時刻を依存にしない（規則 4）が、持ち主が変わったときだけは
+   * 引き直す ―― 見張るのは持ち主の id（文字列）だけなので、同じ年表に載っているあいだの再生では
+   * 素材を作り直さない。自分の年表を持つ地物は時刻で年表が変わらないので見張らない。
+   * いまの年にどの年表にも載っていないあいだは、直前の持ち主のままにする（引き直す相手が無い）。
+   */
+  const ownerAtTime = useStore(store, (s) => {
+    const id = s.activeFeature;
+    if (id === null) return null;
+    const root = getRoot?.();
+    if (root === undefined) return null;
+    if (root.histories.some((h) => h.featureId === id)) return null;
+    return findHistoryContaining(root, id, s.currentTime, calendar)?.history.featureId ?? null;
+  });
+  const stickyOwnerRef = useRef<{ readonly feature: FeatureId | null; owner: FeatureId | null }>({
+    feature: null,
+    owner: null,
+  });
+  if (stickyOwnerRef.current.feature !== activeFeature) {
+    stickyOwnerRef.current = { feature: activeFeature, owner: ownerAtTime };
+  } else if (ownerAtTime !== null) {
+    stickyOwnerRef.current.owner = ownerAtTime;
+  }
+  const laneOwner = stickyOwnerRef.current.owner;
+
+  /**
+   * 素材。**依存は「世代」と「選択」と、借りている年表の持ち主（上の `laneOwner`）だけ。**
    *
    * `resolveGoverningSeries` は「その時刻に自分を含む履歴」を引くので時刻を要るが、
    * **依存には入れない** ―― ここで読むのは「選択が変わった瞬間の現在時刻」であり、
@@ -114,6 +142,7 @@ export function useAnchorLane<S>(
    */
   const resolved = useMemo(() => {
     void generation;
+    void laneOwner;
     const root = getRoot?.();
     if (activeFeature === null || root === undefined) {
       return {
@@ -167,7 +196,7 @@ export function useAnchorLane<S>(
       inherited,
       ownerName: governing.ownerName,
     };
-  }, [generation, activeFeature, calendar, store, getRoot]);
+  }, [generation, activeFeature, laneOwner, calendar, store, getRoot]);
 
   /** 集計。**依存は表示範囲（ズーム・スクロール）と軸の画素数だけ**（規則 4 の (b)(c)）。 */
   const aggregate = useMemo<AnchorLaneAggregate>(() => {
