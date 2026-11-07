@@ -20,6 +20,7 @@ import {
   reresolveAfterStructureChange,
   revalidateForTime,
   revalidateForTimeMove,
+  revalidateAfterEdit,
   revalidateForDisplay,
   type ExistenceAtTime,
 } from './reresolve';
@@ -180,6 +181,25 @@ describe('time-change re-validation (教訓 5.5)', () => {
     expect(moved.activeFeature).toBe(fid('A'));
     expect(moved.vertexIds.size).toBe(0);
     expect(moved.vertexOwner).toBeNull();
+  });
+
+  it('B26: after an EDIT, keeps a feature absent at the time but recorded in another year', () => {
+    const withAnyYear: ExistenceAtTime<number> = {
+      ...existence,
+      featureExistsInAnyYear: (f: FeatureId) => f === fid('A'),
+    };
+    const state = withActiveFeature(EMPTY_SELECTION, fid('A'));
+    expect(revalidateAfterEdit(state, 200, withAnyYear)).toBe(state);
+  });
+
+  it('B26: after an EDIT, drops a feature recorded in no year, and vertices absent at the time', () => {
+    const none: ExistenceAtTime<number> = { ...existence, featureExistsInAnyYear: () => false };
+    const state = withVertexSet(withActiveFeature(EMPTY_SELECTION, fid('A')), fid('A'), vidSet('A-v0'));
+    const next = revalidateAfterEdit(state, 200, none);
+    expect(next.activeFeature).toBeNull();
+    expect(next.vertexOwner).toBeNull();
+    // 答えない実装は「ある」とみなして外さない。
+    expect(revalidateAfterEdit(withActiveFeature(EMPTY_SELECTION, fid('A')), 200, existence).activeFeature).toBe(fid('A'));
   });
 
   it('returns the SAME reference when nothing is pruned (idempotent no-op)', () => {

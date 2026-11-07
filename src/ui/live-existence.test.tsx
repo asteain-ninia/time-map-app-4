@@ -106,6 +106,14 @@ describe('createLiveExistenceResolver', () => {
     expect(resolver.featureExistsAt(asFeatureId('ghost'), timePointYear(1000))).toBe(false);
   });
 
+  it('B26: featureExistsInAnyYear answers whether any anchor still records the feature', () => {
+    const a = squareLeaf('f-a', 'va', 0, 0);
+    const root = withLeaf(emptyProject(), a, 1000);
+    const resolver = createLiveExistenceResolver(() => root);
+    expect(resolver.featureExistsInAnyYear?.(a.feature.id)).toBe(true);
+    expect(resolver.featureExistsInAnyYear?.(asFeatureId('nowhere'))).toBe(false);
+  });
+
   it('reads the root LIVE through the thunk (never a stale capture)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     let root = emptyProject();

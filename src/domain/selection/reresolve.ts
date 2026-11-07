@@ -129,6 +129,11 @@ export function reresolveAfterStructureChange(
 export interface ExistenceAtTime<T> {
   featureExistsAt(featureId: FeatureId, time: T): boolean;
   vertexExistsAt(ownerFeatureId: FeatureId, vertexId: VertexId, time: T): boolean;
+  /**
+   * その地物の記録がどれかの年にあるか（B26。{@link revalidateAfterEdit} だけが読む）。答えない
+   * 実装（省略）は「ある」とみなす ―― 消えたかどうか分からないものを外さない。
+   */
+  featureExistsInAnyYear?(featureId: FeatureId): boolean;
 }
 
 /**
@@ -154,12 +159,37 @@ export function revalidateForTimeMove<T>(
 }
 
 /**
- * Re-validate the selection against the CURRENT time after an **edit** (a commit or
- * an undo / redo changed the domain at the same time, 第10波 #5 / 第11波 Fix C). Any
- * selected feature/vertex that does not exist at `time` is dropped: an edit that
- * removed the selected feature at the year being viewed (a time-slice delete) must not
- * leave a ghost selection. A time MOVE uses {@link revalidateForTimeMove} instead,
- * which keeps the feature (B26). The transient is discarded.
+ * **編集・取り消し・やり直しのあと**の見直し（B26。2026-11-03 の所有者の裁定と GPT の審査）。
+ *
+ * - 選んでいる地物は、**どの年にも記録が無くなったときだけ**外す（`featureExistsInAnyYear`）。
+ *   見ている年に存在しないだけなら保つ ―― その年だけ消す削除や、もとから見ている年に存在しない
+ *   選択を、関係のない編集の取り消しで外さない。記録ごと消した地物は、その前の段（`CommandResult`
+ *   の `deleted`）でも外れる。
+ * - 頂点の選択は、見ている年に存在しないものを外す（描けず掴めない。年の移動と同じ）。
+ * - 一時状態は捨てる。
+ *
+ * 旧版（第10波 #5 / 第11波 Fix C）は見ている年に存在しない地物を外していた（{@link revalidateForTime}）。
+ */
+export function revalidateAfterEdit<T>(
+  state: SelectionState,
+  time: T,
+  existence: ExistenceAtTime<T>,
+): SelectionState {
+  let next = state;
+  if (
+    next.activeFeature !== null &&
+    existence.featureExistsInAnyYear?.(next.activeFeature) === false
+  ) {
+    next = withActiveFeature(next, null);
+  }
+  return pruneVerticesAndTransientForTime(next, time, existence);
+}
+
+/**
+ * Strict variant: drop any selected feature/vertex that does not exist at `time`. No
+ * longer used by the store (a time move keeps the feature — {@link revalidateForTimeMove};
+ * an edit drops it only when it is gone from every year — {@link revalidateAfterEdit});
+ * kept for the property tests that probe existence at a time. The transient is discarded.
  */
 export function revalidateForTime<T>(
   state: SelectionState,

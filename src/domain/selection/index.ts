@@ -91,5 +91,6 @@ export {
   type ExistenceAtTime,
   revalidateForTime,
   revalidateForTimeMove,
+  revalidateAfterEdit,
   revalidateForDisplay,
 } from './reresolve';

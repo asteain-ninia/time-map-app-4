@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createCommandResult } from '../../domain/command/result';
-import { asFeatureId, asVertexId } from '../../domain/ids';
+import { asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 
 import type { ExistenceResolver } from './existence';
@@ -53,10 +53,15 @@ const v = (s: string) => asVertexId(s);
 function resolverWith(
   presentFeatures: ReadonlySet<string>,
   presentVertices: ReadonlySet<string>,
+  /** どの年かに記録がある地物（省略時は答えない＝消えたとは言わない）。 */
+  anyYearFeatures?: ReadonlySet<string>,
 ): ExistenceResolver {
   return {
     featureExistsAt: (fid) => presentFeatures.has(fid),
     vertexExistsAt: (_fid, vid) => presentVertices.has(vid),
+    ...(anyYearFeatures === undefined
+      ? {}
+      : { featureExistsInAnyYear: (fid: FeatureId) => anyYearFeatures.has(fid) }),
   };
 }
 
@@ -306,18 +311,29 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
   // anchor-level revalidateForTime (the injected existence port + current time) the
   // time-change path uses — the single existence truth source — so a commit that
   // leaves the selection pointing at something absent at the current time drops it.
-  it('drops an active feature that a commit left absent at the current time (multi-anchor time-slice delete)', () => {
-    // Feature A is `survived` (another anchor keeps its history) but does NOT exist
-    // at the current time (its territory was deleted at THIS anchor).
-    const existence = resolverWith(new Set<string>(), new Set<string>());
+  // B26（2026-11-03 の所有者の裁定「選択を保つ」と GPT の審査）: 編集のあとに外すのは、地物そのものが
+  // どの年にも無くなったときだけ。その年に存在しないだけなら保つ（素性欄が「存在しません」と言い、
+  // 削除は理由を言って断る）。旧版はここで外していた（第10波 #5 の幽霊の手当て）。
+  it('B26: KEEPS an active feature that a commit left absent only at the current time (it exists in another year)', () => {
+    const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
     const store = makeStore(existence, { activeFeature: f('A') });
-
-    // A commit that survives A at feature-history level (reresolve keeps it) …
     const result = createCommandResult({ survived: [f('A')] });
     store.getState().applyCommandResult({ tag: 'd1' }, result, { featureId: f('A') });
+    expect(store.getState().activeFeature).toBe(f('A'));
+  });
 
-    // …but anchor-level existence re-validation drops it (absent at current time),
-    // so no ghost activeFeature lingers and a second Delete is not a no-op.
+  it('B26: an unrelated commit keeps a selection that was already absent at the current year', () => {
+    // A は見ている年より後から存在する。A に関係しない B の編集で A の選択を外さない。
+    const existence = resolverWith(new Set(['B']), new Set<string>(), new Set(['A', 'B']));
+    const store = makeStore(existence, { activeFeature: f('A') });
+    store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({ survived: [f('B')] }));
+    expect(store.getState().activeFeature).toBe(f('A'));
+  });
+
+  it('drops an active feature that a commit left in NO year (gone from every record)', () => {
+    const existence = resolverWith(new Set<string>(), new Set<string>(), new Set<string>());
+    const store = makeStore(existence, { activeFeature: f('A') });
+    store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({ survived: [f('A')] }));
     expect(store.getState().activeFeature).toBeNull();
   });
 
@@ -990,14 +1006,26 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   // ghost activeFeature / vertex selection revives and lingers (#5 recurs on the
   // undo/redo path). Pre-fix applyUndoRedoResult ran reresolve ONLY, so these fail.
   describe('applyUndoRedoResult anchor-level existence re-validation (第11波 Fix C, #4=#5)', () => {
-    it('drops an active feature that an undo/redo left absent at the current time (multi-anchor time-slice delete)', () => {
-      // Feature A is `survived` at the feature-history level (another anchor keeps its
-      // history) but does NOT exist at the current time.
-      const existence = resolverWith(new Set<string>(), new Set<string>());
+    it('B26: KEEPS an active feature that an undo/redo left absent only at the current time', () => {
+      const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
       const store = makeStore(existence, { activeFeature: f('A') });
       const result = createCommandResult({ survived: [f('A')] });
       store.getState().applyUndoRedoResult({ tag: 'd1' }, result, { featureId: f('A') });
-      // Anchor-level re-validation drops the ghost so a second Delete is not a no-op.
+      expect(store.getState().activeFeature).toBe(f('A'));
+    });
+
+    it('B26: 関係しない取り消しで、存在しない年に保っている選択を外さない（GPT の審査）', () => {
+      // A を選んで A が存在する前の年へ動き、A に関係しない B の編集を取り消す。
+      const existence = resolverWith(new Set(['B']), new Set<string>(), new Set(['A', 'B']));
+      const store = makeStore(existence, { activeFeature: f('A') });
+      store.getState().applyUndoRedoResult({ tag: 'd1' }, createCommandResult({ survived: [f('B')] }));
+      expect(store.getState().activeFeature).toBe(f('A'));
+    });
+
+    it('drops an active feature that an undo/redo left in NO year', () => {
+      const existence = resolverWith(new Set<string>(), new Set<string>(), new Set<string>());
+      const store = makeStore(existence, { activeFeature: f('A') });
+      store.getState().applyUndoRedoResult({ tag: 'd1' }, createCommandResult({ survived: [f('A')] }));
       expect(store.getState().activeFeature).toBeNull();
     });
 
@@ -1041,7 +1069,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       // The anchor-level tightening must not perturb the projectDirty recomputation:
       // an undo back to the saved domain still reads clean even when the (absent)
       // selection is pruned in the same transition.
-      const existence = resolverWith(new Set<string>(), new Set<string>());
+      const existence = resolverWith(new Set<string>(), new Set<string>(), new Set<string>());
       const store = createSessionStore<TestDomain>({
         initialDomain: { tag: 'd0' },
         domainEquals: (a, b) => a.tag === b.tag,

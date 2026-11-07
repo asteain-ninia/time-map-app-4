@@ -32,8 +32,8 @@ import {
   replaceVertices,
   reresolveAfterStructureChange,
   revalidateForDisplay,
-  revalidateForTime,
   revalidateForTimeMove,
+  revalidateAfterEdit,
   toggleVertex,
   withActiveFeature,
   withoutVertexSet,
@@ -852,6 +852,9 @@ function existenceAtTime(
       existence.featureExistsAt(featureId, time),
     vertexExistsAt: (ownerFeatureId, vertexId, time) =>
       existence.vertexExistsAt(ownerFeatureId, vertexId, time),
+    ...(existence.featureExistsInAnyYear === undefined
+      ? {}
+      : { featureExistsInAnyYear: existence.featureExistsInAnyYear }),
   };
 }
 
@@ -1428,7 +1431,9 @@ export function createSessionStore<S>(
       // into a SECOND set() ONLY when it actually changed the selection (the common
       // case is a no-op — nothing absent — so no redundant notification / redraw and
       // no二重の真実源: the selection mirrors and truth are re-derived together).
-      const revalidated = revalidateForTime(
+      // B26: 見ている年に存在しないだけの選択は保つ。外すのは、どの年にも記録が無くなった地物と、
+      // 見ている年に存在しない頂点だけ（`revalidateAfterEdit`）。
+      const revalidated = revalidateAfterEdit(
         reresolved,
         get().currentTime,
         existenceAtTime(existence),
@@ -1535,7 +1540,8 @@ export function createSessionStore<S>(
       // ONLY when it actually changed the selection (revalidateForTime is idempotent —
       // no pruning ⇒ same reference), so the common case does no redundant redraw and
       // the dirty flag committed above is untouched.
-      const revalidated = revalidateForTime(
+      // B26: 編集のあとと同じ見直し（関係のない取り消しで、存在しない年に保っている選択を外さない）。
+      const revalidated = revalidateAfterEdit(
         next,
         get().currentTime,
         existenceAtTime(existence),
