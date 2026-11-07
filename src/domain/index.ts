@@ -131,6 +131,7 @@ export {
   MAX_DETAIL_DOCUMENT_LENGTH,
   withReferenceName,
   normalizeReferenceName,
+  normalizeKindLabel,
   withAttributes,
   withColor,
   withPointVertexId,

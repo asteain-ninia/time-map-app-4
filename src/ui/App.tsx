@@ -3941,8 +3941,8 @@ export function App(): JSX.Element {
                   v.selectedOpacity,
                 ),
               ),
-              // 空文字 = 付いていない（ドメインが absent へ正規化する唯一の空の形）。
-              v.kindLabel === '' ? undefined : v.kindLabel,
+              // 空文字・空白だけ = 付いていない（withKindLabel が absent へ正規化する）。
+              v.kindLabel,
             ),
             v.detailDocument,
           ),

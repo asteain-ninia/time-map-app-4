@@ -102,6 +102,7 @@ import {
   pruneVertexStore,
   referencedVertexIds,
   withKindLabel,
+  normalizeKindLabel,
   withLeafShape,
   type Feature,
   type LeafFeature,
@@ -1816,7 +1817,7 @@ export function anchorIntervalRecolorTime(
  *
  * - 対象がその年に居なければ黙って飛ばす（消えた印は結果に響かない）。
  * - 既に同じ種別ラベルなら飛ばす（値が同じ編集を積まない）。
- * - 空文字は「種別を外す」を意味する（ドメインの `withKindLabel(undefined)` へ落とす）。
+ * - 空文字（空白だけも）は「種別を外す」を意味する（ドメインの `normalizeKindLabel` が absent へ落とす）。
  */
 export function createBulkKindLabelCommandForRoot(
   root: DomainRoot,
@@ -1824,7 +1825,7 @@ export function createBulkKindLabelCommandForRoot(
   kindLabel: string,
   at: TimePoint,
 ): { readonly command: Command<DomainRoot>; readonly changedIds: readonly FeatureId[] } | null {
-  const next = kindLabel === '' ? undefined : kindLabel;
+  const next = normalizeKindLabel(kindLabel);
   let current = root;
   const changed: FeatureId[] = [];
   for (const featureId of featureIds) {
