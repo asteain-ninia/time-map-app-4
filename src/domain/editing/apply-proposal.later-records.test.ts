@@ -1,0 +1,376 @@
+// 所属変更の後の年の記録（B160。2026-11-08 の 2 回目のバグ狩り 1-1）。
+//
+// 実データの形: 国（集約地物）が自分の系列を持ち、州（末端）はその錨の中に居候している。
+// 正統ノル王国 N を 3400 年で終わらせたあと、3200 年にペレッサ P をデーレ共和国 D へ移すと、
+// 確定は 3200 年の記録だけを書き換えていたので、P の次の記録（3400 年の「終わったことにする」で
+// 最上位になった記録）から P は最上位へ戻るのに、D の子の並びには 3400 年以降も P が残り、
+// 保存の前の確認と開き直しの検査が「子の並びの食い違い」と言っていた。
+//
+// 決めた動き（素性の欄の引き継ぎ §5.55 と同じ考え方）: 移す地物の後の記録の所属が
+// **移す前の所属のまま**なら新しい所属へ引き継ぎ、**本当に変わっている記録**で止める。
+// 移す前の上位領域がその年に居ないので最上位になっていた記録（「○年に終わったことにする」の
+// 結果）は、本当の変更ではなく続きとみなして引き継ぐ。止まった先では、行き先の子の並びから外す。
+// 新しく作った上位領域が後の年に下位領域を全部失うなら、その年で終わる。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchorEntry, resolveAt, type AnchorSeries } from '../anchor-series';
+import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
+import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
+import {
+  CARRY_DESTINATION,
+  createdAggregateEndsAt,
+  planParentCarry,
+  upcomingParentAbsence,
+} from '../affiliation/parent-carry';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
+import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import type { Feature } from '../feature';
+import { createGeoParams } from '../geo/geo-params';
+import { createIdGeneratorState } from '../id-generator';
+import type { FeatureId } from '../ids';
+import { checkConsistency } from '../persistence/consistency';
+import { parseManifest, PARSE_OUTCOME } from '../persistence';
+import { serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
+// deserialize は persistence の内側専用（R8）。このテストが自分で書き出した保存形を読むときだけ使う
+// （persistence/round-trip.test.ts と同じ使い方）。
+// eslint-disable-next-line no-restricted-imports
+import { deserialize } from '../persistence/serialize';
+import { getCalendar } from '../time/calendar';
+import { timePointYear } from '../time/time-point';
+import { createVertexStore, type Vertex } from '../vertex';
+
+import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-proposal';
+
+const calendar = getCalendar('gregorian');
+const y = timePointYear;
+
+interface Tile {
+  feature: Feature;
+  vertices: Vertex[];
+}
+
+/** 国 N（州 P・Q・E・G）、国 D（州 D1）、国 R（州 R1）。どれも 0 年から無期限。 */
+function tiles(): Record<string, Tile> {
+  return {
+    P: leafTile('P', 0, 0, 10, 10, 'N'),
+    Q: leafTile('Q', 10, 0, 10, 10, 'N'),
+    E: leafTile('E', 20, 0, 10, 10, 'N'),
+    G: leafTile('G', 30, 0, 10, 10, 'N'),
+    D1: leafTile('D1', 0, 40, 10, 10, 'D'),
+    R1: leafTile('R1', 0, 80, 10, 10, 'R'),
+  };
+}
+
+function nationSeries(
+  id: string,
+  kids: readonly string[],
+  t: Record<string, Tile>,
+  starts: readonly number[],
+): FeatureHistory {
+  const features = [aggregate(id, kids), ...kids.map((k) => t[k]!.feature)];
+  const vertices = kids.flatMap((k) => t[k]!.vertices);
+  return {
+    featureId: fid(id),
+    series: {
+      entries: starts.map((s) => createAnchorEntry(anchorOf(`anc-${id}-${s}`, features, vertices), y(s), null)),
+    },
+  };
+}
+
+/** `nStarts`: N の錨の始まり（3500 を足すと「ペレッサに 3500 年の記録を作った」形）。 */
+function project(nStarts: readonly number[] = [0]): DomainProject {
+  const t = tiles();
+  return {
+    histories: [
+      nationSeries('N', ['P', 'Q', 'E', 'G'], t, nStarts),
+      nationSeries('D', ['D1'], t, [0]),
+      nationSeries('R', ['R1'], t, [0]),
+    ],
+    settings: {
+      calendarId: 'gregorian',
+      geo: createGeoParams(40000, 0.0034),
+      gridSpacingDeg: 10,
+      snapDistancePx: 50,
+      autoColorDefault: true,
+    },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+}
+
+/** 「○年に終わったことにする」と同じ（その年から先の途切れずに続く記録をまとめて終わらせる）。 */
+function endHere(root: DomainProject, id: string, year: number): DomainProject {
+  const own = root.histories.find((h) => h.featureId === fid(id))!;
+  const r = resolveAt(own.series, y(year), calendar);
+  if (r.kind !== 'present') throw new Error('absent');
+  const anchorId = r.entry.anchor.id;
+  const result = editFeatureInterval(
+    root.histories,
+    fid(id),
+    (s: AnchorSeries) => endRunAt(s, fid(id), anchorId, y(year), calendar),
+    calendar,
+  );
+  if (!result.ok) throw new Error('end failed');
+  return { ...root, histories: result.histories };
+}
+
+function featuresAt(root: DomainProject, year: number): Feature[] {
+  const out: Feature[] = [];
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, y(year), calendar);
+    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
+  }
+  return out;
+}
+
+function verticesAt(root: DomainProject, year: number): Vertex[] {
+  const out: Vertex[] = [];
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, y(year), calendar);
+    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
+  }
+  return out;
+}
+
+/** その年の親（最上位なら null、居なければ 'absent'）。 */
+function parentAt(root: DomainProject, id: string | FeatureId, year: number): string | null {
+  const f = featuresAt(root, year).find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
+  if (f === undefined) return 'absent';
+  return f.parentId === undefined ? null : String(f.parentId);
+}
+
+function childIdsAt(root: DomainProject, id: string | FeatureId, year: number): string[] | 'absent' {
+  const f = featuresAt(root, year).find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
+  if (f === undefined) return 'absent';
+  return f.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
+}
+
+function reparent(root: DomainProject, ids: readonly string[], decision: ParentDecision, year: number) {
+  const r = buildAffiliationProposalForTargets(featuresAt(root, year), ids.map(fid), decision, {
+    idState: createIdGeneratorState(0, 0),
+    now: () => 1,
+    vertexStore: createVertexStore(verticesAt(root, year)),
+  });
+  if (r.status !== 'proposal') throw new Error(`proposal rejected: ${JSON.stringify(r)}`);
+  const next = applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, y(year)), calendar);
+  return { next, proposal: r.proposal };
+}
+
+function issues(root: DomainProject): string[] {
+  return checkConsistency(root, calendar).inconsistencies.map(
+    (i) => `${i.kind}:${i.detail ?? ''}:${i.featureIds.map(String).join(',')}`,
+  );
+}
+
+/** 保存して開き直した写しにも、読み込みの検査が何も言わない。 */
+function issuesAfterReopen(root: DomainProject): string[] {
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
+  if (parsed.outcome !== PARSE_OUTCOME.Ok) return [`parse:${parsed.outcome}`];
+  return issues(deserialize(parsed.manifest));
+}
+
+describe('B160: 所属を変えたあと、移す地物の後の年の記録', () => {
+  it('(1) 終わった親: N を 3400 年で終わらせてから 3200 年に P を D へ移すと、3400 年以降も D の下', () => {
+    const before = endHere(project(), 'N', 3400);
+    expect(parentAt(before, 'P', 3400)).toBeNull(); // 終わらせた結果、3400 年から最上位
+    const { next } = reparent(before, ['P'], parentExisting(fid('D')), 3200);
+
+    expect(parentAt(next, 'P', 3199)).toBe('N');
+    expect(parentAt(next, 'P', 3200)).toBe('D');
+    expect(parentAt(next, 'P', 3400)).toBe('D');
+    expect(parentAt(next, 'P', 5000)).toBe('D');
+    expect(childIdsAt(next, 'D', 3400)).toEqual(['D1', 'P']);
+    expect(childIdsAt(next, 'N', 3200)).toEqual(['E', 'G', 'Q']);
+    // ほかの州は 3400 年から最上位のまま（触らない）。
+    expect(parentAt(next, 'Q', 3400)).toBeNull();
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+    // 確定は入力を書き換えない（取り消しは確定の前の根へ戻すだけで済む）。
+    expect(parentAt(before, 'P', 3200)).toBe('N');
+  });
+
+  it('(2) 後の記録だけ: P に 3500 年の記録がある（N の錨が 3500 年にもある）と、3500 年以降も D の下', () => {
+    const before = project([0, 3500]);
+    const { next } = reparent(before, ['P'], parentExisting(fid('D')), 3200);
+
+    expect(parentAt(next, 'P', 3200)).toBe('D');
+    expect(parentAt(next, 'P', 3500)).toBe('D');
+    expect(childIdsAt(next, 'D', 3500)).toEqual(['D1', 'P']);
+    expect(childIdsAt(next, 'N', 3500)).toEqual(['E', 'G', 'Q']);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('(3) 同君王国への割譲: N を 3400 年で終わらせてから 3200 年に E を R へ移すと、3400 年以降も R の下', () => {
+    const before = endHere(project(), 'N', 3400);
+    const { next } = reparent(before, ['E'], parentExisting(fid('R')), 3200);
+
+    expect(parentAt(next, 'E', 3400)).toBe('R');
+    expect(childIdsAt(next, 'R', 3400)).toEqual(['E', 'R1']);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('(4) 2 州の自治化: N を 3400 年で終わらせてから 3200 年に E・G で新しい上位領域を作ると、3400 年以降も空にならない', () => {
+    const before = endHere(project(), 'N', 3400);
+    const { next, proposal } = reparent(before, ['E', 'G'], parentCreate({ name: '南部州' }, parentNone), 3200);
+    const created = proposal.createdIds[0]!;
+
+    expect(parentAt(next, 'E', 3400)).toBe(String(created));
+    expect(parentAt(next, 'G', 3400)).toBe(String(created));
+    expect(childIdsAt(next, created, 3400)).toEqual(['E', 'G']);
+    expect(childIdsAt(next, created, 5000)).toEqual(['E', 'G']);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('止まる: 後の記録で所属が本当に変わっていれば（3500 年に R へ移っていた）、そこから先は変えず、行き先の子の並びからも外す', () => {
+    const moved = reparent(project(), ['P'], parentExisting(fid('R')), 3500).next;
+    expect(parentAt(moved, 'P', 3500)).toBe('R');
+    const { next } = reparent(moved, ['P'], parentExisting(fid('D')), 3200);
+
+    expect(parentAt(next, 'P', 3200)).toBe('D');
+    expect(parentAt(next, 'P', 3499)).toBe('D');
+    expect(parentAt(next, 'P', 3500)).toBe('R');
+    expect(childIdsAt(next, 'D', 3500)).toEqual(['D1']);
+    expect(childIdsAt(next, 'R', 3500)).toEqual(['P', 'R1']);
+    expect(issues(next)).toEqual([]);
+  });
+
+  it('止まる: 移す前の上位領域が居るのに最上位になっている後の記録（3500 年に独立）は本当の変更なので変えない', () => {
+    const freed = reparent(project(), ['P'], parentNone, 3500).next;
+    const { next } = reparent(freed, ['P'], parentExisting(fid('D')), 3200);
+
+    expect(parentAt(next, 'P', 3499)).toBe('D');
+    expect(parentAt(next, 'P', 3500)).toBeNull();
+    expect(childIdsAt(next, 'D', 3500)).toEqual(['D1']);
+    expect(issues(next)).toEqual([]);
+  });
+
+  it('止まる: 自治化した 2 州が後の記録で両方とも別の所へ移っていれば、新しい上位領域はその年で終わる（空の殻を残さない）', () => {
+    let root = reparent(project(), ['E'], parentExisting(fid('R')), 3600).next;
+    root = reparent(root, ['G'], parentExisting(fid('R')), 3600).next;
+    const { next, proposal } = reparent(root, ['E', 'G'], parentCreate({ name: '南部州' }, parentNone), 3200);
+    const created = proposal.createdIds[0]!;
+
+    expect(childIdsAt(next, created, 3599)).toEqual(['E', 'G']);
+    expect(childIdsAt(next, created, 3600)).toBe('absent');
+    expect(parentAt(next, 'E', 3600)).toBe('R');
+    expect(issues(next)).toEqual([]);
+  });
+
+  it('最上位へ（独立）も同じ: P に 3500 年の記録があっても 3500 年から N へ戻らない', () => {
+    const { next } = reparent(project([0, 3500]), ['P'], parentNone, 3200);
+    expect(parentAt(next, 'P', 3500)).toBeNull();
+    expect(childIdsAt(next, 'N', 3500)).toEqual(['E', 'G', 'Q']);
+    expect(issues(next)).toEqual([]);
+  });
+
+  it('行き先が後の年に終わる形（B135）と組み合わせても食い違わない: D が 3600 年で終わるなら P はその年から最上位', () => {
+    let root = endHere(project([0, 3500]), 'D', 3600);
+    root = endHere(root, 'N', 3400);
+    const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
+
+    expect(parentAt(next, 'P', 3400)).toBe('D');
+    expect(parentAt(next, 'P', 3599)).toBe('D');
+    expect(parentAt(next, 'P', 3600)).toBeNull();
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+});
+
+describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
+  it('元の上位領域の下位領域を全部移すと、元の上位領域は後ろの記録の年でも消える（空の殻を残さない）', () => {
+    const { next } = reparent(project([0, 3500]), ['P', 'Q', 'E', 'G'], parentExisting(fid('D')), 3200);
+    expect(childIdsAt(next, 'N', 3200)).toBe('absent');
+    expect(childIdsAt(next, 'N', 3500)).toBe('absent');
+    expect(childIdsAt(next, 'D', 3500)).toEqual(['D1', 'E', 'G', 'P', 'Q']);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('途切れの後の記録（利用者がわざと作った復活）では止まる', () => {
+    // N を 3400 年で終わらせ、3600 年に再び現れる記録を足す（途切れ [3400, 3600)）。
+    const t = tiles();
+    const revived = nationSeries('N', ['P', 'Q', 'E', 'G'], t, [0]).series.entries[0]!;
+    let root = project();
+    root = {
+      ...root,
+      histories: root.histories.map((h) =>
+        h.featureId === fid('N')
+          ? {
+              featureId: h.featureId,
+              series: {
+                entries: [
+                  { ...h.series.entries[0]!, end: y(3400) },
+                  createAnchorEntry(revived.anchor, y(3600), null),
+                ],
+              },
+            }
+          : h,
+      ),
+    };
+    // 途切れの後では P は N の下に戻る。復活は利用者の記録なので変えない。
+    const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
+    expect(parentAt(next, 'P', 3399)).toBe('D');
+    expect(parentAt(next, 'P', 3500)).toBe('absent');
+    expect(parentAt(next, 'P', 3600)).toBe('N');
+    expect(childIdsAt(next, 'D', 3600)).toEqual(['D1']);
+    expect(issues(next)).toEqual([]);
+  });
+
+  it('押す前の予告と確定が同じ年を数える（引き継ぐ記録・止まる記録・新しい上位領域の終わる年）', () => {
+    let root = reparent(project([0, 3500]), ['E'], parentExisting(fid('R')), 3700).next;
+    root = reparent(root, ['G'], parentExisting(fid('R')), 3800).next;
+    const plans = planParentCarry(root.histories, [fid('E'), fid('G')], { kind: CARRY_DESTINATION.Created }, y(3200), calendar);
+    expect(plans.map((p) => [String(p.targetId), p.carried.map((t) => t.year), p.stopsAt?.year ?? null])).toEqual([
+      ['E', [3500], 3700],
+      // G の 3700 年の記録は、E が移って N の子の並びを揃えたときに割られた帳簿の記録（所属は N のまま）。
+      ['G', [3500, 3700], 3800],
+    ]);
+    expect(createdAggregateEndsAt(plans, calendar)?.year).toBe(3800);
+
+    const { next, proposal } = reparent(root, ['E', 'G'], parentCreate({ name: '南部州' }, parentNone), 3200);
+    const created = proposal.createdIds[0]!;
+    expect(parentAt(next, 'E', 3500)).toBe(String(created));
+    expect(parentAt(next, 'E', 3700)).toBe('R');
+    expect(childIdsAt(next, created, 3700)).toEqual(['G']);
+    expect(childIdsAt(next, created, 3799)).toEqual(['G']);
+    expect(childIdsAt(next, created, 3800)).toBe('absent');
+    expect(issues(next)).toEqual([]);
+  });
+
+  it('行き先が後の年に居なくなる予告（B146）は、引き継ぐ範囲で数える: 後ろの記録が元の所属のままなら、その先の終わりも言う', () => {
+    const root = endHere(project([0, 3500]), 'D', 3600);
+    // P の次の記録（3500 年）は元の所属のままなので、3200 年の割譲は 3600 年まで届く。
+    const absence = upcomingParentAbsence(root.histories, fid('D'), y(3200), [fid('P')], calendar);
+    expect(absence?.from.year).toBe(3600);
+    const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
+    expect(parentAt(next, 'P', 3599)).toBe('D');
+    expect(parentAt(next, 'P', 3600)).toBeNull();
+  });
+
+  it('行き先が形を持つ末端（FR-37 の分け残しを生む形）なら、行き先の次の記録から先へは引き継がない', () => {
+    const t = tiles();
+    let root = project([0, 3500]);
+    root = {
+      ...root,
+      histories: root.histories.map((h) => (h.featureId === fid('D') ? nationSeries('D', ['D1'], t, [0, 3400]) : h)),
+    };
+    const plans = planParentCarry(
+      root.histories,
+      [fid('P')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('D1') },
+      y(3200),
+      calendar,
+    );
+    expect(plans[0]?.carried).toEqual([]);
+    expect(plans[0]?.stopsAt?.year).toBe(3500);
+    const { next } = reparent(root, ['P'], parentExisting(fid('D1')), 3200);
+    expect(parentAt(next, 'P', 3200)).toBe('D1');
+    expect(parentAt(next, 'P', 3500)).toBe('N');
+    // 行き先の D1 は 3400 年の記録では末端のままなので、[3400, 3500) は「子を持つ末端」になる。
+    // これは引き継ぎの前からある形（行き先の後ろの記録を集約地物へ変えない。docs/現状.md の B160 の残り）。
+    expect(issues(next).every((i) => i.startsWith('shape-preservation:leaf-with-children:D1'))).toBe(true);
+  });
+});

@@ -83,8 +83,15 @@ import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
 import {
   detachWhereParentAbsent,
+  endEmptiedTails,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
 } from '../affiliation/interval-edit';
+import {
+  CARRY_DESTINATION,
+  applyParentCarry,
+  planParentCarry,
+  type CarryDestination,
+} from '../affiliation/parent-carry';
 import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { DrillSnapshot } from '../drill/proposal';
@@ -1868,6 +1875,19 @@ export function applyAffiliationProposal(
 
   let histories: readonly FeatureHistory[] = root.histories;
 
+  // 後ろの記録への引き継ぎ（手順 3b）は、押す前の板と同じく **確定の前の記録** から数える
+  // （教訓 5.26: 予告と確定で数え方を分けない）。
+  const createdSet = new Set<FeatureId>(snapshot.createdIds);
+  const firstTarget = snapshot.targetIds[0];
+  const newParentOfFirst = firstTarget === undefined ? undefined : afterById.get(firstTarget)?.parentId;
+  const destination: CarryDestination =
+    newParentOfFirst === undefined
+      ? { kind: CARRY_DESTINATION.Top }
+      : createdSet.has(newParentOfFirst)
+        ? { kind: CARRY_DESTINATION.Created }
+        : { kind: CARRY_DESTINATION.Existing, parentId: newParentOfFirst };
+  const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar);
+
   // 0. 記録の置き場（司令塔の決定 (1)）: 移す地物が「自分の系列を持たない集約地物の下位領域」
   // なら、その記録は今まさに離れようとしている親の錨の中にある。parentId だけを
   // 書き替えると、記録は元の親の錨に残ったままになり、親を消す／終わらせると子の
@@ -1930,6 +1950,36 @@ export function applyAffiliationProposal(
       existing >= 0
         ? histories.map((h, i) => (i === existing ? newHistory : h))
         : [...histories, newHistory];
+  }
+
+  // 3b. **移す地物の後ろの記録へ新しい所属を引き継ぐ**（B160。`affiliation/parent-carry.ts` の規則）。
+  // 手順 2 の書き込みは移す地物の次の記録の手前までしか効かないので、引き継がないと次の記録の年から
+  // 黙って元の所属へ戻り、しかも行き先の子の並びには残って食い違っていた。所属が本当に変わる記録で
+  // 止める。そのうえで、触った上位領域（元・行き先・新しく作ったもの・自動で消えるもの）の子の並びを
+  // 全部の年で実際の所属に揃え（親が居候なら先に自分の系列へ起こす。手順 4 と同じ 1 手）、下位領域を
+  // 全部失った後ろ側はその年から終わらせる（存続期間の編集と同じ `endEmptiedTails`。新しく作った
+  // 上位領域は、編集の前には居ないので前の状態を見ない）。
+  histories = applyParentCarry(histories, carryPlans, (id) => afterById.get(id)?.parentId, calendar);
+  const touchedParents = new Set<FeatureId>();
+  for (const plan of carryPlans) {
+    if (plan.oldParentId !== undefined) touchedParents.add(plan.oldParentId);
+  }
+  for (const id of snapshot.targetIds) {
+    const parentId = afterById.get(id)?.parentId;
+    if (parentId !== undefined) touchedParents.add(parentId);
+  }
+  for (const id of snapshot.deletedIds) touchedParents.add(id);
+  const freshAggregates = new Set<FeatureId>();
+  for (const id of snapshot.createdIds) {
+    if (afterById.get(id)?.kind === FEATURE_KIND.Aggregate) {
+      touchedParents.add(id);
+      freshAggregates.add(id);
+    }
+  }
+  if (touchedParents.size > 0) {
+    histories = materializeOwnSeries(histories, [...touchedParents], calendar).histories;
+    histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar);
+    histories = endEmptiedTails(histories, touchedParents, calendar, root.histories, freshAggregates).histories;
   }
 
   // 4. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。手順 2 の書き込みは移す地物
