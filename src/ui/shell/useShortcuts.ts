@@ -61,9 +61,9 @@ export interface UseShortcutsOptions {
    * そこへ到達しない（どのコマンドが呼ばれたのかを知る手がかりが無い）。ここで打鍵を
    * 解いてから **実行せずに** 呼び出し側へ渡すと、状態行に理由を出せる。
    *
-   * **渡してよいのは「ダイアログが鍵盤を持っているとき」だけ**である。道具が持っている
-   * ときは Escape / Ctrl+Z を道具自身が受けて**ちゃんと効いている**ので、断り文を出すと
-   * 嘘になる。
+   * 道具が持っているときも渡す（B141）。ただし道具自身が受けて**ちゃんと効いている**打鍵
+   * （Escape / Ctrl+Z）に断り文を出すと嘘になるので、何を言うかは呼び出し側が打鍵ごとに決める
+   * （`focus-owner.ts` の `shortcutRefusalOf`）。
    */
   readonly onSuspendedRefusal?: (id: CommandId) => void;
 }
@@ -181,6 +181,11 @@ export function useShortcuts(options: UseShortcutsOptions): void {
           if (allowedResult !== DISPATCH_RESULT.Unbound) e.preventDefault();
           return;
         }
+        // 止めていなくても効かない打鍵には断りを出さない（B141）。地図に焦点が無いときの `U` は
+        // 止めていなくても何もしないので、「道具の作業中だから使えない」と言うと理由が違う。
+        // 押しっぱなしの繰り返しでは、同じ断りを書き直さない。
+        if (MAP_FOCUS_ONLY_COMMANDS.has(id) && !focusIsOnMap(e.target)) return;
+        if (e.repeat) return;
         // 実行はしない。**理由だけ**を呼び出し側へ渡す（preventDefault もしない）。
         onSuspendedRefusal?.(id);
         return;

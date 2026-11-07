@@ -8,11 +8,15 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { COMMAND_ID } from './commands';
+
 import {
   FOCUS_OWNER,
   deriveFocusOwner,
+  SHORTCUT_REFUSAL,
   explainsRefusal,
   promotesOnContextMenu,
+  shortcutRefusalOf,
   suspendsContextMenu,
   suspendsShortcuts,
   type FocusOwner,
@@ -88,13 +92,37 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
     }
   });
 
-  it('断り文を出すのはダイアログと板のとき（道具のときは本当に効いている）', () => {
+  it('断り文を出すのはダイアログ・板・道具の下書きのとき', () => {
     // 増分 5 の手直し A4: ポップオーバーを足した。板を開いたまま Delete / Ctrl+S を
     // 押すと止まるだけで理由が出ず、「押しても何も起きない」に見えていた。
+    // B141: 道具の下書きを足した。分けるの線を引いている最中の U が黙って止まっていた。
     for (const owner of ALL_OWNERS) {
       expect(explainsRefusal(owner), owner).toBe(
-        owner === FOCUS_OWNER.Modal || owner === FOCUS_OWNER.Popover,
+        owner === FOCUS_OWNER.Modal ||
+          owner === FOCUS_OWNER.Popover ||
+          owner === FOCUS_OWNER.ToolDrawing,
       );
+    }
+  });
+
+  it('B141: 道具の下書き中は、道具が受けない打鍵（U・Delete）にだけ断りを出す', () => {
+    const tool = FOCUS_OWNER.ToolDrawing;
+    expect(shortcutRefusalOf(tool, COMMAND_ID.ToolsSurvey)).toBe(SHORTCUT_REFUSAL.Tool);
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditDelete)).toBe(SHORTCUT_REFUSAL.Tool);
+    // 道具が自分で受けて実際に効いている打鍵に「使えません」と言うと嘘になる。
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditDeselect)).toBeNull();
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditUndo)).toBeNull();
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo)).toBeNull();
+  });
+
+  it('断りの種類は持ち主で決まり、Escape はどの持ち主でも黙る', () => {
+    expect(shortcutRefusalOf(FOCUS_OWNER.Modal, COMMAND_ID.EditUndo)).toBe(SHORTCUT_REFUSAL.Modal);
+    expect(shortcutRefusalOf(FOCUS_OWNER.Popover, COMMAND_ID.EditUndo)).toBe(SHORTCUT_REFUSAL.Popover);
+    for (const owner of ALL_OWNERS) {
+      expect(shortcutRefusalOf(owner, COMMAND_ID.EditDeselect), owner).toBeNull();
+    }
+    for (const owner of [FOCUS_OWNER.Map, FOCUS_OWNER.Text, FOCUS_OWNER.None]) {
+      expect(shortcutRefusalOf(owner, COMMAND_ID.ToolsSurvey), owner).toBeNull();
     }
   });
 

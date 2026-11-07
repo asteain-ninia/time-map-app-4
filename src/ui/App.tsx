@@ -226,7 +226,9 @@ import { PersistentOptionSlot } from './shell/PersistentOptionSlot';
 import {
   FOCUS_OWNER,
   deriveFocusOwner,
+  SHORTCUT_REFUSAL,
   explainsRefusal,
+  shortcutRefusalOf,
   suspendsContextMenu,
   suspendsShortcuts,
   type FocusOwner,
@@ -3512,23 +3514,27 @@ export function App(): JSX.Element {
    * **止めている間に押された打鍵の理由を出す**（増分 3。現状.md B28 の第 2 の理由 /
    * 「打ちかけの確認中に Ctrl+K を押したとき、止まるだけでなく理由を出す」）。
    *
-   * ダイアログが鍵盤を持っているときだけ渡す。道具が持っているときは Escape / Ctrl+Z が
-   * 道具側で**実際に効いている**ので、断り文を出すと嘘になる。Escape（選択解除）は
-   * ダイアログ自身が閉じる打鍵なので黙って通す。
+   * ダイアログ・板・道具の下書きが鍵盤を持っているときに渡す（`explainsRefusal`）。何を言うか、
+   * 黙るかは `shortcutRefusalOf` が決める: Escape はどの持ち主でも閉じる・捨てる打鍵なので黙り、
+   * 道具が持っているときは道具が自分で受ける Ctrl+Z なども黙る（断ると、実際に効いているのに
+   * 「使えません」と言う嘘になる）。道具が受けない `U` や Delete は、以前は黙って止まっていた（B141）。
    */
   const onSuspendedShortcut = useCallback(
     (id: CommandId): void => {
-      if (id === COMMAND_ID.EditDeselect) return; // Escape はダイアログを閉じる打鍵。
       // **止めている理由が違えば、次の一手も違う**（増分 5 の手直し A4）。確認は
-      // 「答える」、板は「閉じる（Esc）」である。同じ文を使い回すと、板を開いている
-      // 利用者に「答えるべき確認」を探させることになる。
+      // 「答える」、板は「閉じる（Esc）」、道具は「確定するかやめる」である。同じ文を使い回すと、
+      // 板を開いている利用者に「答えるべき確認」を探させることになる。
+      const refusal = shortcutRefusalOf(focusOwnerRef.current, id);
+      if (refusal === null) return;
       const label = MENU_ITEM_LABELS[id];
       // 止めた打鍵は何も変えていないので、直前の結果のボタン（「測量の線を消しました［戻す］」の
       // ［戻す］）は残す（統合 8A〜8D の継ぎ目の検証 1-1）。
       statusMessageStore.refusalKeepingAction(
-        focusOwnerRef.current === FOCUS_OWNER.Popover
+        refusal === SHORTCUT_REFUSAL.Popover
           ? APP_STRINGS.shortcutBusyPopover(label)
-          : APP_STRINGS.shortcutBusy(label),
+          : refusal === SHORTCUT_REFUSAL.Tool
+            ? APP_STRINGS.shortcutBusyTool(label)
+            : APP_STRINGS.shortcutBusy(label),
       );
     },
     [statusMessageStore],

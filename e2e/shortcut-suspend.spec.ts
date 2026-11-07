@@ -105,6 +105,40 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
     }
   });
 
+  test('B141: 作図中に道具が受けない打鍵（U）を押すと、黙らずに断りの文を出す', async () => {
+    // 分けるの線を引いている最中に U を押しても、測る道具に入らず、状態行も変わらなかった。
+    // 止めた打鍵の理由を言う仕組みは、ダイアログと板のときにしか渡されていなかった。どの道具でも
+    // 同じ仕組みを通るので、ここでは追加の道具で確かめる（単体は focus-owner.test.ts）。
+    test.setTimeout(120_000);
+    const { app, page } = await launchApp();
+    try {
+      await expect(page.getByTestId('app-shell')).toBeVisible();
+      await armAddAreaTool(page);
+      const b = await addInputLayerBox(page);
+      const cy = b.y + b.height / 2;
+      const cx = b.x + b.width / 2;
+      await placeVertices(page, [
+        [cx - 60, cy - 60],
+        [cx + 60, cy - 60],
+      ]);
+      await expect(page.getByTestId('add-vertex-count')).toHaveText('2');
+
+      await page.keyboard.press('u');
+      // 測る道具には入らず、下書きも残る。状態行は「測る」が使えない理由と次の一手を言う。
+      await expect(page.getByTestId('survey-toggle')).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByTestId('add-vertex-count')).toHaveText('2');
+      await expect(page.getByTestId('statusbar-result')).toContainText('「測る」はいま使えません');
+      await expect(page.getByTestId('statusbar-result')).toContainText('Esc');
+
+      // 道具が自分で受ける Ctrl+Z には断りを出さない（実際に点が 1 つ戻る）。
+      await page.keyboard.press('Control+z');
+      await expect(page.getByTestId('add-vertex-count')).toHaveText('1');
+      await expect(page.getByTestId('statusbar-result')).not.toContainText('「元に戻す」はいま使えません');
+    } finally {
+      await app.close();
+    }
+  });
+
   test('H1: 設定モーダル表示中の Ctrl+Z は確定済み地物を undo しない（モーダル貫通解消）', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();

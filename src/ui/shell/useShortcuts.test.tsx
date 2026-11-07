@@ -330,3 +330,46 @@ describe('useShortcuts: 文字を打っている最中でも保存は通す（D4
     expect(undo).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('止めている間の断り（B141）', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  function mountRefusal(): ReturnType<typeof vi.fn> {
+    const onSuspendedRefusal = vi.fn();
+    renderHook(() =>
+      useShortcuts({
+        keymap: buildDefaultKeymap(),
+        registry: new CommandRegistry(),
+        mode: EDIT_MODE.Edit,
+        suspended: true,
+        onSuspendedRefusal,
+      }),
+    );
+    return onSuspendedRefusal;
+  }
+
+  it('地図に焦点があるときの U は、止めた理由を呼び出し側へ渡す', () => {
+    const refusal = mountRefusal();
+    fireEvent.keyDown(document.body, { key: 'u' });
+    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.ToolsSurvey);
+  });
+
+  it('地図の外に焦点があるときの U は、止めていなくても効かないので断らない', () => {
+    const refusal = mountRefusal();
+    const list = document.createElement('button');
+    document.body.appendChild(list);
+    list.focus();
+    fireEvent.keyDown(list, { key: 'u' });
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('押しっぱなしの繰り返しでは断りを書き直さない', () => {
+    const refusal = mountRefusal();
+    fireEvent.keyDown(window, { key: 'Delete', repeat: true });
+    expect(refusal).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete);
+  });
+});

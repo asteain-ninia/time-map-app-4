@@ -87,8 +87,8 @@ export interface AppShellProps<S> {
    */
   readonly alwaysAllowedShortcuts?: ReadonlySet<CommandId> | undefined;
   /**
-   * 止めている間に「効かなかった」ことを伝える口（増分 3）。**ダイアログが鍵盤を
-   * 持っているときだけ**呼び出し側が渡す。
+   * 止めている間に「効かなかった」ことを伝える口（増分 3）。ダイアログ・板・道具の下書きが
+   * 鍵盤を持っているときに呼び出し側が渡す（`focus-owner.ts` の `explainsRefusal`。B141）。
    */
   readonly onSuspendedShortcut?: ((id: CommandId) => void) | undefined;
   /**
