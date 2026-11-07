@@ -50,6 +50,8 @@ export const UI_COMMAND_LABEL = {
   Interval: 'interval',
   /** 既定配色・カスタムパレットの変更。 */
   Palette: 'palette',
+  /** 設定の板の［保存］でプロジェクト設定を変えた（1-4。パレットだけの変更は {@link UI_COMMAND_LABEL.Palette}）。 */
+  Settings: 'settings',
   /** 頂点の共有解除。 */
   Unshare: 'unshare',
   /**
@@ -109,6 +111,7 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   [UI_COMMAND_LABEL.Delete]: COMMAND_LABEL_TEXT.delete,
   [UI_COMMAND_LABEL.Interval]: COMMAND_LABEL_TEXT.interval,
   [UI_COMMAND_LABEL.Palette]: COMMAND_LABEL_TEXT.palette,
+  [UI_COMMAND_LABEL.Settings]: COMMAND_LABEL_TEXT.settings,
   [UI_COMMAND_LABEL.Unshare]: COMMAND_LABEL_TEXT.unshare,
   // 「◯◯を行いました」に繋いだときに日本語として読める名詞句にする
   // （2026-09-05、増分 4 の手直し F3。旧: 「その年への錨の新設を行いました」

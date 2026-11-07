@@ -35,7 +35,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 
-import { toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
+import { fromPersistedUiSettings, toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { clearLiveLookupCache, featureByIdAt } from '../live-lookup';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { DEFAULT_PROJECT_SETTINGS, type PaletteSelection } from '../state/settings';
@@ -130,13 +130,8 @@ function makeFunnel(initialDomain: DomainProject) {
   const store: StoreApi<SessionStore<DomainProject>> = createSessionStore<DomainProject>({
     initialDomain,
     domainEquals: projectsEqual,
-    readDomainPalette: (d) =>
-      d.uiSettings === undefined
-        ? undefined
-        : {
-            defaultPaletteTheme: d.uiSettings.project.defaultPaletteTheme,
-            customPalette: d.uiSettings.project.customPalette,
-          },
+    readDomainProjectSettings: (d) =>
+      d.uiSettings === undefined ? undefined : fromPersistedUiSettings(d.uiSettings),
     initial: {
       currentTime: T,
       projectSettings: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'default', customPalette: [] },

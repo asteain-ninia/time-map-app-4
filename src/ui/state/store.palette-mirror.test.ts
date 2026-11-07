@@ -1,3 +1,5 @@
+// （1-4 で写し返しはプロジェクト設定の全体になった＝readDomainProjectSettings。ここではパレットだけを
+// 持つ根を、店に入れた非パレットの値と合わせた全体として読ませ、パレットの写し返しを見る。）
 // FR-109 follow-up — the store's NARROW palette mirror (readDomainPalette) at the
 // applyCommandResult / applyUndoRedoResult seams. A palette command writes the palette
 // into the domain (root.uiSettings); the store reflects ONLY the two palette fields back
@@ -21,12 +23,18 @@ interface TestDomain {
 const P0: PaletteSelection = { defaultPaletteTheme: 'default', customPalette: [] };
 const P1: PaletteSelection = { defaultPaletteTheme: 'ocean', customPalette: ['#112244', '#334466'] };
 
-/** A store whose readDomainPalette reads the domain's optional palette (App's shape). */
+/** 店に入れた非パレットの値（グリッド 30 度）。根はパレットだけを持ち、残りはこれと同じとして読む。 */
+const SEEDED = { ...DEFAULT_PROJECT_SETTINGS, gridSpacingDeg: 30 };
+
+/** A store whose readDomainProjectSettings reads the domain's optional palette (App's shape). */
 function makeStore(initialDomain: TestDomain) {
   return createSessionStore<TestDomain>({
     initialDomain,
     domainEquals: (a, b) => a === b,
-    readDomainPalette: (d) => d.palette,
+    readDomainProjectSettings: (d) =>
+      d.palette === undefined
+        ? undefined
+        : { ...SEEDED, defaultPaletteTheme: d.palette.defaultPaletteTheme, customPalette: [...d.palette.customPalette] },
     // Seed projectSettings with a non-default grid so a clobber of a NON-palette field
     // is observable, and palette P0.
     initial: {
@@ -101,7 +109,7 @@ describe('applyUndoRedoResult — symmetric palette mirror + correct dirty (教�
   });
 });
 
-describe('readDomainPalette omitted — mirror is skipped (honest absence)', () => {
+describe('readDomainProjectSettings omitted — mirror is skipped (honest absence)', () => {
   it('never touches projectSettings when no reader is injected', () => {
     const store = createSessionStore<TestDomain>({
       initialDomain: { tag: 'd0', palette: P0 },

@@ -98,7 +98,6 @@ import type { DisplayGrabbabilityResolver } from './grabbability';
 import {
   type AppSettingKey,
   type AppSettings,
-  type PaletteSelection,
   type ProjectSettingKey,
   type ProjectSettings,
   type SettingsScope,
@@ -1029,23 +1028,15 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly liveFeatureIds?: () => ReadonlySet<FeatureId>;
   /**
-   * FR-109 follow-up — read the palette 2-field selection (defaultPaletteTheme /
-   * customPalette) out of the opaque domain root's persisted UI settings, or
-   * `undefined` when the root carries no uiSettings (a pre-`ui` project). Injected so
-   * the store can NARROWLY mirror a palette CHANGE that a command committed INTO the
-   * domain (root.uiSettings — the auto-recolor engine's palette source) back into the
-   * live `projectSettings` the settings dialog draft + the save-time overlay
-   * (toPersistedUiSettings) read — keeping the two in lock-step WITHOUT the store
-   * reaching into `S` (spec 依存: ルート状態を不変に受け渡す; mirror of {@link domainEquals}).
-   * Applied at the applyCommandResult / applyUndoRedoResult seam in BOTH directions so
-   * a commit and its undo/redo stay symmetric (教訓 5.23). ONLY the two palette fields
-   * are reflected — every other projectSettings field stays store-owned (never
-   * clobbered). When the reader returns `undefined` (no uiSettings) the palette is left
-   * untouched (store-owned), so an unrelated command that carries no uiSettings can
-   * never reset it. When OMITTED entirely the mirror is skipped (honest absence —
-   * opaque-domain tests that never change a palette).
+   * 不透明な根の保存される UI 設定から、プロジェクト設定の全体を読む（根が uiSettings を持たなければ
+   * `undefined`）。命令が根へ書いたプロジェクト設定の変更（設定の板の［保存］＝バグ狩り 2026-11-08-3 の
+   * 1-4、パレット＝FR-109 の追記）を、店のプロジェクト設定へ写し返すために注入する（店は `S` の中を
+   * 自分で見ない。{@link domainEquals} と同じ形）。applyCommandResult / applyUndoRedoResult の両方で
+   * 当てるので、確定・取り消し・やり直しが対称になる（教訓 5.23）。時間軸の範囲が変われば範囲と
+   * 表示年も導き直す。値が同じなら何もしない（普通の編集では割り当ても通知も増えない）。
+   * `undefined` を返す根（uiSettings の無い根）では店の値のまま。省けば写し返しはしない。
    */
-  readonly readDomainPalette?: (domain: S) => PaletteSelection | undefined;
+  readonly readDomainProjectSettings?: (domain: S) => ProjectSettings | undefined;
   /**
    * Calendar used ONLY to clamp `currentTime` into the timeline range on a
    * LOAD / NEW hydrate (the store does not resolve time itself). Defaults to the
@@ -1086,9 +1077,9 @@ export function createSessionStore<S>(
   // May be undefined: the FR-113 filter reconcile is then SKIPPED (honest absence —
   // the store never inspects the opaque domain to derive the live feature set itself).
   const liveFeatureIds = options.liveFeatureIds;
-  // May be undefined: the palette mirror is then SKIPPED (honest absence — the store
-  // never reaches into the opaque domain to read a palette itself; FR-109 follow-up).
-  const readDomainPalette = options.readDomainPalette;
+  // May be undefined: the settings mirror is then SKIPPED (honest absence — the store
+  // never reaches into the opaque domain to read settings itself; 1-4 / FR-109 follow-up).
+  const readDomainProjectSettings = options.readDomainProjectSettings;
   const calendar = options.calendar ?? getCalendar('gregorian');
   // 時刻の変更を差し止める関門（`addTimeChangeGate`。B112）。
   const timeChangeGates = new Set<TimeChangeGate>();
@@ -1233,32 +1224,26 @@ export function createSessionStore<S>(
       savedProjectSettings !== null &&
       isProjectNoOp(savedProjectSettings, projectOverride ?? get().projectSettings);
 
-    // FR-109 follow-up — NARROWLY reflect a domain-committed palette change
-    // (root.uiSettings.project's two palette fields) into the live projectSettings, so
-    // the settings-dialog draft + the save-time overlay (toPersistedUiSettings) read the
-    // SAME palette the auto-recolor engine coloured with (二重真実源の解消). Returns the
-    // SAME reference when nothing changed — no injected reader, a root with no uiSettings
-    // (palette left store-owned), or values already equal — so the common edit / undo /
-    // redo path neither allocates nor re-notifies. NEVER touches any non-palette field
-    // (他の projectSettings 欄はクロバーしない). Called at the applyCommandResult AND
-    // applyUndoRedoResult seams so both directions stay symmetric (教訓 5.23).
-    const mirrorPaletteFromDomain = (current: ProjectSettings, nextDomain: S): ProjectSettings => {
-      if (readDomainPalette === undefined) return current;
-      const palette = readDomainPalette(nextDomain);
-      if (palette === undefined) return current; // no uiSettings — palette stays store-owned
-      if (
-        palette.defaultPaletteTheme === current.defaultPaletteTheme &&
-        current.customPalette.length === palette.customPalette.length &&
-        palette.customPalette.every((c, i) => c === current.customPalette[i])
-      ) {
-        return current;
-      }
-      return {
-        ...current,
-        defaultPaletteTheme: palette.defaultPaletteTheme,
-        customPalette: [...palette.customPalette],
-      };
+    // 命令が根へ書いたプロジェクト設定（設定の板の［保存］1-4・パレット FR-109 の追記）を店へ写し返す。
+    // 設定の板の下書き・保存の上書き（toPersistedUiSettings）・時間軸が、記録と同じ設定を読む
+    // （二重真実源の解消）。変わっていなければ同じ参照を返す（注入が無い・根に uiSettings が無い・
+    // 値が同じ）ので、普通の編集・取り消し・やり直しでは割り当ても通知も増えない。
+    const mirrorProjectSettingsFromDomain = (current: ProjectSettings, nextDomain: S): ProjectSettings => {
+      if (readDomainProjectSettings === undefined) return current;
+      const fromDomain = readDomainProjectSettings(nextDomain);
+      if (fromDomain === undefined) return current; // no uiSettings — settings stay store-owned
+      return isProjectNoOp(current, fromDomain) ? current : fromDomain;
     };
+    // 写し返しで時間軸の範囲が変わったら、範囲と表示年を導き直す（`setProjectTimelineRangeYears` と
+    // 同じ 1 か所の導出。年が丸まれば店の出口の関門が知らせる＝B112）。変わらなければ空。
+    const timelinePatchFor = (
+      before: ProjectSettings,
+      after: ProjectSettings,
+      selection: SelectionState,
+    ): Partial<SessionStore<S>> =>
+      before.timelineMinYear === after.timelineMinYear && before.timelineMaxYear === after.timelineMaxYear
+        ? {}
+        : deriveTimelineState(after, get().currentTime, selection, existence, calendar, timelineDisplayHeal);
 
     // Commit a CHANGED display-control value AND heal the vertex selection against it
     // in ONE set() (選択 heal の対称性: the display-axis sibling of setCurrentTime's
@@ -1407,12 +1392,10 @@ export function createSessionStore<S>(
       // reflects a fully-coherent post-commit state on its own (domain + focus +
       // feature-history-level re-resolved selection); the anchor-level tightening
       // below only ever REMOVES a ghost, never adds one.
-      // FR-109 follow-up: NARROWLY mirror a palette change the command committed into
-      // the domain (root.uiSettings) back into the live projectSettings, in the SAME
-      // set() so the two never drift. A no-op (same reference) for every non-palette
-      // command — the common case allocates / notifies nothing extra.
+      // 命令が根へ書いたプロジェクト設定（設定の板の［保存］・パレット）を、同じ set() で店へ写し返す
+      // （1-4 / FR-109 の追記）。範囲が変われば時間軸も導き直す。設定に触らない命令では同じ参照のまま。
       const curProjectSettings = get().projectSettings;
-      const nextProjectSettings = mirrorPaletteFromDomain(curProjectSettings, nextDomain);
+      const nextProjectSettings = mirrorProjectSettingsFromDomain(curProjectSettings, nextDomain);
       set({
         domain: nextDomain,
         projectDirty: true,
@@ -1423,6 +1406,7 @@ export function createSessionStore<S>(
           ? { projectSettings: nextProjectSettings }
           : {}),
         ...selectionPatch(reresolved),
+        ...timelinePatchFor(curProjectSettings, nextProjectSettings, reresolved),
       });
       // 第10波 #5: reresolveAfterStructureChange works at the FEATURE-HISTORY level
       // (CommandResult survived/created/deleted). A multi-anchor feature's TIME-SLICE
@@ -1500,14 +1484,11 @@ export function createSessionStore<S>(
       // previous hole). This recompute NEVER clears the flag (it only reads it); only a
       // real save / LOAD / NEW clears it, so the byte divergence survives every
       // undo / redo until the bytes are actually persisted.
-      // FR-109 follow-up: mirror the restored palette (root.uiSettings) into the live
-      // projectSettings — SYMMETRIC with applyCommandResult so an undo/redo of a palette
-      // command moves the store's palette in lock-step (教訓 5.23). `clean` MUST compare
-      // this POST-mirror value (not the pre-set live palette), else undoing a palette
-      // change back to the saved palette would read the still-live NEW palette and stay
-      // falsely dirty. A no-op (same reference) for every non-palette undo/redo.
+      // 戻した根のプロジェクト設定を店へ写し返す（applyCommandResult と対称。教訓 5.23）。`clean` は
+      // 写し返した後の値で比べる（前の値で比べると、保存した設定へ戻したのに未保存のまま残る）。
+      // 設定に触らない取り消し・やり直しでは同じ参照のまま。
       const curProjectSettings = get().projectSettings;
-      const nextProjectSettings = mirrorPaletteFromDomain(curProjectSettings, nextDomain);
+      const nextProjectSettings = mirrorProjectSettingsFromDomain(curProjectSettings, nextDomain);
       const clean =
         savedDomain !== null &&
         domainEquals(nextDomain, savedDomain) &&
@@ -1534,6 +1515,7 @@ export function createSessionStore<S>(
           ? { projectSettings: nextProjectSettings }
           : {}),
         ...selectionPatch(next),
+        ...timelinePatchFor(curProjectSettings, nextProjectSettings, next),
       });
       // 第11波 Fix C (#4=#5): the sibling of the 第10波 #5 heal on applyCommandResult.
       // reresolveAfterStructureChange works at the FEATURE-HISTORY level, so undoing /

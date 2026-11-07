@@ -328,9 +328,9 @@ import {
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
-import { createPaletteChangeCommand } from './coloring/palette-command';
-import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
-import type { PaletteSelection } from './state/settings';
+import { createProjectSettingsChangeCommand } from './settings/settings-command';
+import { fromPersistedUiSettings, toPersistedUiSettings } from './file-ops/ui-settings-bridge';
+import type { ProjectSettings } from './state/settings';
 import {
   HIT_KIND,
   ownerLookupFromMap,
@@ -435,19 +435,11 @@ export function App(): JSX.Element {
           }
           return ids;
         },
-        // FR-109 follow-up: read the palette 2 fields out of the committed root's
-        // uiSettings so the store can mirror a palette command's change back into the
-        // live projectSettings (settings dialog + save overlay source). undefined when
-        // the root carries no uiSettings (a pre-`ui` project) — the store then leaves the
-        // palette store-owned. The ONLY place App reaches into DomainProject.uiSettings
-        // for the store (mirror of projectsEqual → uiSettingsEqual).
-        readDomainPalette: (domain) =>
-          domain.uiSettings === undefined
-            ? undefined
-            : {
-                defaultPaletteTheme: domain.uiSettings.project.defaultPaletteTheme,
-                customPalette: domain.uiSettings.project.customPalette,
-              },
+        // 確定した根の uiSettings からプロジェクト設定を読み、店へ写し返させる（設定の板の［保存］が
+        // 取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。根が uiSettings を持たなければ undefined
+        // （店の値のまま）。App が店のために DomainProject.uiSettings を読むのはここだけ。
+        readDomainProjectSettings: (domain) =>
+          domain.uiSettings === undefined ? undefined : fromPersistedUiSettings(domain.uiSettings),
       }),
     [],
   );
@@ -1712,26 +1704,29 @@ export function App(): JSX.Element {
     [recordCommand],
   );
 
-  // FR-109 follow-up (ユーザー裁定): commit a default-palette change (defaultPaletteTheme
-  // / customPalette) as ONE UNDOABLE command through the SAME recordCommand funnel every
-  // other edit uses — so maybeComposeAutoRecolor detects the PaletteTransition and the
-  // auto-recolor rides in the SAME undo unit (Ctrl+Z reverts palette + colours together).
-  // The command writes the two fields INTO root.uiSettings.project (the recolor engine's
-  // palette source); when the root has no uiSettings (a pre-`ui` project) it materialises
-  // one from the LIVE store settings (toPersistedUiSettings) so every other uiSettings
-  // field agrees. The no-op guard (createPaletteChangeCommand → null) drops a phantom
-  // entry when the palette is unchanged. The anchor time is the current view time — the
-  // instant the recolor's adjacency is evaluated at. The settings dialog's confirm routes
-  // ONLY the palette pair here (its other changed keys stay the non-undoable store path).
-  const commitPaletteChange = useCallback(
-    (palette: PaletteSelection): void => {
-      const command = createPaletteChangeCommand(store.getState().domain, palette, () =>
+  // 設定の板の［保存］で変わったプロジェクト設定を、ほかの編集と同じ recordCommand の漏斗に通して
+  // 取り消しの 1 手にする（バグ狩り 2026-11-08-3 の 1-4。FR-73。以前はパレットだけが命令で、ほかの
+  // 鍵は店へ書くだけだったので、直後の Ctrl+Z がその前の別の編集を黙って戻した）。命令は設定を
+  // root.uiSettings.project へ書き、店は確定・取り消し・やり直しのたびに写し返す
+  // （readDomainProjectSettings）。パレットが変われば maybeComposeAutoRecolor が塗り直しを同じ 1 手に
+  // 入れる（FR-109 の追記の裁定）。何も変わらなければ命令を作らない（教訓 5.24）。自動配色の隣接は
+  // いま見ている年で見る。
+  const commitProjectSettingsChange = useCallback(
+    (next: ProjectSettings): void => {
+      const command = createProjectSettingsChangeCommand(store.getState().domain, next, () =>
         toPersistedUiSettings(store.getState().projectSettings),
       );
-      if (command === null) return; // unchanged palette — no undo entry (教訓 5.24)
+      if (command === null) return;
+      // 範囲を狭めて表示年が丸まると、打ちかけの下書きを捨てたことを状態行で言う（B112。店の出口の
+      // 関門が、確定の途中で言う）。確定の漏斗はそのあとで「設定の変更を行いました」と言うので、
+      // そのままだと捨てたことが読めない。同じ確定で補正の文が出たら、それを言い直す（後から来る
+      // 「手放した」の文も、補正の文の後ろへ続く＝B118）。
+      const clampBefore = rangeClampNoticeRef.current;
       recordCommand(command, undefined, store.getState().currentTime);
+      const clamp = rangeClampNoticeRef.current;
+      if (clamp !== null && clamp !== clampBefore) statusMessageStore.notice(clamp.text);
     },
-    [store, recordCommand],
+    [store, recordCommand, statusMessageStore],
   );
 
   // Keep the edit-session's commit-handler ref pointed at the current recordCommit.
@@ -5251,7 +5246,7 @@ export function App(): JSX.Element {
                  唯一のロガーを渡すだけで生きる。 */
               logger={logger}
               onRequestBasemapReplace={handleRequestBasemapReplace}
-              onCommitPaletteChange={commitPaletteChange}
+              onCommitProjectSettingsChange={commitProjectSettingsChange}
               onModalOpenChange={setHelpModalOpen}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /

@@ -148,10 +148,10 @@ export type SettingKey = ProjectSettingKey | AppSettingKey;
 /**
  * The two project-settings fields that source the auto-recolor engine's palette
  * (FR-109 follow-up): the default palette theme + the custom base colours. They
- * are carried together because a palette CHANGE is committed as ONE undoable
- * command (root.uiSettings.project) that also drives an immediate auto-recolor —
- * NOT a plain non-undoable per-key store write like the other project settings.
- * Picked from {@link ProjectSettings} so the two shapes can never drift.
+ * are carried together because a palette CHANGE drives an immediate auto-recolor in
+ * the same undo unit. （1-4 から、設定の板の［保存］はパレットに限らずプロジェクト設定の変更を
+ * 全部 1 つの取り消せる命令にする＝`ui/settings/settings-command.ts`。パレットだけが変わったときは
+ * 操作名が「配色の変更」になる。）Picked from {@link ProjectSettings} so the two shapes can never drift.
  */
 export type PaletteSelection = Pick<ProjectSettings, 'defaultPaletteTheme' | 'customPalette'>;
 
