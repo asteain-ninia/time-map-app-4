@@ -50,6 +50,18 @@ export const FEATURE_NAME_TEXT = {
 /** その時刻に見つからない地物を呼ぶ語（「名前のない地物」。`consistency-binding.ts`）。 */
 export const CONSISTENCY_BINDING_TEXT = {
   unknownFeatureWord: '地物',
+  /**
+   * 存続期間の編集で、存在するようになった年に共有頂点の座標が食い違うので断ったとき（B131）。
+   * `subject` は存在する年を変えた地物、`other` は同じ頂点を別の位置で持っている地物、`year` はその年の表記。
+   */
+  intervalVertexDivergence: (subject: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも存在するようにすると、${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
+  /**
+   * 上と同じだが、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき（集約地物の存続期間を
+   * 変えた。B131 の審査 5）。何を断られたかは利用者が触った地物の名前で言い、どの下位領域かを添える。
+   */
+  intervalVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも存在するようにすると、下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
 } as const;
 
 /**
