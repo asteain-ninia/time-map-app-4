@@ -53,6 +53,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
+import { editFeatureInterval, endRunAt } from '../domain/affiliation/interval-edit';
 import { createLiveAddBinding, type DomainRoot } from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 
@@ -219,8 +220,11 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
   it('取り消し 1 回で、足す前の状態に戻る', () => {
     const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
     const one = add(root0, face('C1', C1_BOX, 1000, P), 1000);
+    // 取り消す 1 回の中に後始末（親の集約化）も入っている（直す前は親が末端のままだった）。
+    expect(kindAt(one.state, P, 1000)).toBe(FEATURE_KIND.Aggregate);
     const back = one.command.undo(one.state);
     expect(back.state).toBe(root0);
+    expect(kindAt(back.state, P, 1000)).toBe(FEATURE_KIND.Leaf);
     const two = add(one.state, face('C2', C2_BOX, 1000, P), 1000);
     expect(two.command.undo(two.state).state).toBe(one.state);
   });
@@ -406,5 +410,28 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(at(one, 1600).some((f) => isDirectDomainLeaf(f))).toBe(false);
     expect(loadIssues(one)).toEqual([]);
     expect(reloadIssues(one)).toEqual([]);
+  });
+
+  // B152（所有者の判断待ち）: いまの動きを固定する。判断が出たら書き換える。子を途中の年で終わらせると、
+  // 直轄領は子のぶんの穴を持ったまま残り、親の土地が減る（直す前は親が末端のままで、元の形が残っていた）。
+  // 開き直しても検査は何も言わない（直す前は修復を聞かれ、既定の修復で元の形に戻った）。
+  it('B152 のいまの動き: 1100 年に描いた子を 1200 年で終わらせると、1300 年の親は［直轄領］だけで 1600 → 1500。検査は何も言わない', () => {
+    const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
+    const one = add(root0, face('C1', C1_BOX, 1100, P), 1100).state;
+    const c1 = one.histories.find((h) => h.featureId === asFeatureId('C1'))!;
+    const ended = editFeatureInterval(
+      one.histories,
+      asFeatureId('C1'),
+      (series) => endRunAt(series, asFeatureId('C1'), c1.series.entries[0]!.anchor.id, Y(1200), calendar),
+      calendar,
+    );
+    if (!ended.ok) throw new Error('終わらせられない');
+    const after: DomainRoot = { ...one, histories: ended.histories };
+    expect(childrenOfAt(after, P, 1150)).toEqual(['C1', 'P 直轄領'].sort());
+    expect(childrenOfAt(after, P, 1300)).toEqual(['P 直轄領']);
+    expect(areaAt(after, P, 1150)).toBeCloseTo(1600, 6);
+    expect(areaAt(after, P, 1300)).toBeCloseTo(1500, 6);
+    expect(loadIssues(after)).toEqual([]);
+    expect(reloadIssues(after)).toEqual([]);
   });
 });

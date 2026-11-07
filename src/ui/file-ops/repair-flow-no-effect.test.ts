@@ -93,7 +93,7 @@ function optionIdsOf(p: DomainProject): string[][] {
 describe('効かない方法を既定にしない（B79）', () => {
   // 「読み込みから除外」は出さない（所有者の裁定 2026-11-03「読み込みの修復で、下位領域をどの年にも持たない
   // 集約地物の行: 『読み込みから除外』は要らない。選べるのは『そのまま残す』か『末端地物にする』」）。
-  // 「末端地物にする」は形の出どころが無いのでまだ無い（docs/現状.md の B149）。
+  // 「末端地物にする」は形の出どころが無いのでまだ無い（docs/現状.md の B151）。
   it('一度も子を持たない集約地物: 区間の修復も除外も出さず、選べるのは「そのまま残す」だけ（既定）', () => {
     expect(optionIdsOf(lonely())).toEqual([[REPAIR_OPTION.KeepEmptyAggregate]]);
   });
@@ -138,6 +138,9 @@ describe('効かない方法を既定にしない（B79）', () => {
     ]);
     const row = optionIdsOf(p).find((ids) => ids.includes(REPAIR_OPTION.KeepEmptyAggregate));
     expect(row?.[0]).toBe(REPAIR_OPTION.KeepEmptyAggregate);
+    // 除外は外さず、最後に残る（どの年にも下位領域の無い行だけが裁定の対象）。直す前から同じ動きで、
+    // 外しすぎないことを見る見張り。
+    expect(row?.at(-1)).toBe(REPAIR_OPTION.DropShapeRoleFeature);
   });
 
   it('子の居た年がある集約地物では、区間の修復が先頭のまま（効くものは動かさない）', () => {

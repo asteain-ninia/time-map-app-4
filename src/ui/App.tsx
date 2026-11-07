@@ -3817,11 +3817,16 @@ export function App(): JSX.Element {
       // いた編集の錨の年（重なりを見つけた年）を言う。状態行は時間では消えない（K-7）。
       if (result.status === PROCESS_STATUS.Committed && conflictState !== null) {
         const resolvedText = conflictResolvedMessage(conflictState.pending.conflicts);
-        if (resolvedText !== null) {
-          statusMessageStoreRef.current?.success(
-            `${conflictState.resolvedNote?.(result.state) ?? ''}${resolvedText}${addNote ?? ''}`,
-          );
-        }
+        const resolved =
+          resolvedText === null ? null : `${conflictState.resolvedNote?.(result.state) ?? ''}${resolvedText}`;
+        // 上位領域を整えられなかった追加（B39）は、解消の文の後ろに文を区切って足す。解消の文が無くても言う。
+        const text =
+          addNote === null
+            ? resolved
+            : resolved === null
+              ? addNote
+              : APP_STRINGS.resolvedThenAddParentNotSettled(resolved);
+        if (text !== null) statusMessageStoreRef.current?.success(text);
       }
       setConflictState(null);
       reArmActiveTool();
