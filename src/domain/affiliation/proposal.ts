@@ -52,6 +52,7 @@ import {
   MSG_AFFILIATION_EXISTENCE,
   MSG_AFFILIATION_HIERARCHY,
   MSG_AFFILIATION_INTERNAL,
+  MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_LONG_EDGE,
   MSG_AFFILIATION_REMAINDER_MISMATCH,
   MSG_AFFILIATION_TARGET_KIND,
@@ -101,7 +102,13 @@ export interface AffiliationProposal {
 
 export interface AffiliationRejected {
   readonly status: typeof AFFILIATION_STATUS.Rejected;
-  readonly kind: AffiliationRejectKind | 'hierarchy' | 'internal' | 'long-edge' | 'remainder-mismatch';
+  readonly kind:
+    | AffiliationRejectKind
+    | 'hierarchy'
+    | 'internal'
+    | 'long-edge'
+    | 'remainder-mismatch'
+    | 'diff-failed';
   readonly message: string;
   /** 機械可読詳細 (関与地物 ID 等)。 */
   readonly detail?: unknown;
@@ -610,7 +617,7 @@ function generateDirectDomains(
         rejection: reject('long-edge', MSG_AFFILIATION_LONG_EDGE, { featureId: f.id }),
       };
     }
-    if (result.kind === 'unresolved' && (result.stage === 'area-mismatch' || result.stage === 'diff')) {
+    if (result.kind === 'unresolved' && (result.stage === 'area-mismatch' || result.stage === 'add-up')) {
       // 残りの面積が合わない（B110）。半周の形とは限らないので、長い辺の文を使わない。
       return {
         status: 'rejected',
@@ -618,6 +625,13 @@ function generateDirectDomains(
           featureId: f.id,
           stage: result.stage,
         }),
+      };
+    }
+    if (result.kind === 'unresolved' && result.stage === 'diff') {
+      // 集合演算そのものが断った（残りの形を計算できない）。面積の話ではないので、文を分ける。
+      return {
+        status: 'rejected',
+        rejection: reject('diff-failed', MSG_AFFILIATION_DIFF_FAILED, { featureId: f.id }),
       };
     }
     if (result.kind === 'unresolved') {

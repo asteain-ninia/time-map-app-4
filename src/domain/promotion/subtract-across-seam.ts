@@ -51,10 +51,11 @@ export type SubtractAcrossSeamResult =
   | {
       readonly kind: 'rejected';
       /**
-       * `diff`: 集合演算が断った、または 面 = 差分 + 共通部分 が合わない。
+       * `diff`: 集合演算が断った（残りの形を計算できない）。
+       * `add-up`: 面 = 差分 + 共通部分 が合わない（B108 の検算。残りの面積が合わない）。
        * `long-edge`: 点を打ち直しても経度 180 度以上の辺が残った。
        */
-      readonly stage: 'diff' | 'long-edge';
+      readonly stage: 'diff' | 'add-up' | 'long-edge';
     };
 
 function ringArea(ring: GeoRing): number {
@@ -121,7 +122,7 @@ export function subtractAcrossSeam(
   if (isMultiPolygonEmpty(diff.result)) return { kind: 'empty' };
 
   if (!differenceAddsUp(alignedSubject, alignedClip, diff.result)) {
-    return { kind: 'rejected', stage: 'diff' };
+    return { kind: 'rejected', stage: 'add-up' };
   }
 
   const shape = subdivideLongEdges(restoreDroppedPoints(diff.result, keepPoints));

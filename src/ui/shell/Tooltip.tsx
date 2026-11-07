@@ -52,10 +52,13 @@ interface Box {
   readonly bottom: number;
 }
 
-/** 横へ出す吹き出しの、アンカーの器の探し方。 */
+/**
+ * 横へ出す吹き出しの、アンカーの器の探し方。本番の目印（役割と、`Toolbar.tsx` の `.toolbar`）で探す。
+ * 検査用の目印（`data-testid`）に頼ると、目印を変えたときに吹き出しが黙って上に出る形へ戻る。
+ */
 const BESIDE_CONTAINER = {
   'beside-menu': '[role="menu"]',
-  'beside-rail': '[data-testid="toolbar"]',
+  'beside-rail': '.toolbar',
 } as const;
 
 /**
