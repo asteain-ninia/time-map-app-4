@@ -707,6 +707,30 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
     h.unmount();
   });
 
+  it('Ctrl+Shift+Z はやり直しの別名なので、頂点が無くても面を離さず、頂点も戻さない（Ctrl+Y と同じ）', () => {
+    const h = mountRing();
+    activateRing(h.store);
+    selectTargetFace();
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    button.focus();
+    let notPrevented = false;
+    act(() => {
+      notPrevented = fireEvent.keyDown(button, { key: 'Z', ctrlKey: true, shiftKey: true });
+    });
+    // 道具は受けない（大域のやり直しの割り振りへ任せる）。面は掴んだまま。
+    expect(notPrevented).toBe(true);
+    expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe(flowAfterTarget());
+    // 頂点があっても戻さない。
+    clickInput(1, 1);
+    act(() => {
+      fireEvent.keyDown(button, { key: 'Z', ctrlKey: true, shiftKey: true });
+    });
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('1');
+    button.remove();
+    h.unmount();
+  });
+
   it('Escape / Ctrl+Z from a NON-editable focus still undoes / cancels (no regression)', () => {
     const h = mountRing();
     activateRing(h.store);

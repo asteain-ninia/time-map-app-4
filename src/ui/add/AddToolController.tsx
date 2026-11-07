@@ -49,6 +49,7 @@ import type { DrawPrimitive } from '../../render/map-renderer';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { isToolUndoKey } from '../shell/tool-undo-key';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch } from '../shell/useToolBarChrome';
 import {
@@ -654,7 +655,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         add.completeShape();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+      if (isToolUndoKey(e)) {
         e.preventDefault();
         add.undo();
       }
