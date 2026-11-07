@@ -10,6 +10,7 @@
 // with its own root ref + close callback and gets identical behaviour.
 
 import { useCallback, type KeyboardEvent, type RefObject } from 'react';
+import { isImeComposingKey } from '../ime-composition';
 
 /**
  * The focusable-element selector used to gather a dialog's Tab stops. Matches the
@@ -39,6 +40,9 @@ export function useModalKeydown(
 ): (e: KeyboardEvent<HTMLElement>) => void {
   return useCallback(
     (e: KeyboardEvent<HTMLElement>) => {
+      // 日本語変換の最中の打鍵（変換を取り消す Esc・確定する Enter）は板のものではない
+      // （板の中の名前の欄。バグ狩り 2026-11-08 の 1-2。判定は ime-composition の 1 本）。
+      if (isImeComposingKey(e, false)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         // **Escape はこの板のものである**（2026-09-07、増分 7。教訓 5.70 / 5.75）。

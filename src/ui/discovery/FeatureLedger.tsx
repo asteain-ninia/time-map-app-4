@@ -746,6 +746,20 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     setScrollTop((prev) => (prev > max ? max : prev));
   }, [rowCount, viewportHeight]);
 
+  // **絞り込みの条件が変わったら先頭へ戻す**（バグ狩り 2026-11-08 の 1-7）。上の詰めは
+  // 「行の総高さを超えたとき」だけなので、結果が少し残る位置（9 件の途中）では前の位置のまま止まり、
+  // 探した名前そのもの（先頭の行）が窓の外に隠れて、絞り込みが効いていないように見えた。
+  // 選んでいる行へ寄せるのは選択が変わったときだけ（下の `revealSelectedRow`）で、条件の変更では動かさない。
+  const filterKey = `${ledger.query}|${String(ledger.onlyUnfinished)}`;
+  const filterKeyRef = useRef(filterKey);
+  useLayoutEffect(() => {
+    if (filterKeyRef.current === filterKey) return;
+    filterKeyRef.current = filterKey;
+    const el = scrollerRef.current;
+    if (el !== null) el.scrollTop = 0;
+    setScrollTop(0);
+  }, [filterKey]);
+
   // **プロジェクトを開き直したら先頭へ**（手直し B10）。一覧のセッション状態は store が
   // 捨てるが、スクロール位置は画面側の状態なので、印を見て自分で戻す（K-5）。
   const loadNonceRef = useRef(projectLoadNonce);

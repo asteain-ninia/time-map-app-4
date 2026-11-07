@@ -59,6 +59,7 @@ import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/fea
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { ownerLookupFromMap, type VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
+import { compare as compareNormalizedTime } from '../../domain/time/normalized';
 import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '../../domain/editing/carry-forward';
 
 import { canEdit } from '../shell/permissions';
@@ -745,6 +746,19 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 判断用のメッセージは残す（教訓 5.12: 3 つの契機に「対象の変更」は入らない）。
   }, [editTargetKey, baseline, origin]);
 
+  /**
+   * ［元の場所へ戻る］が効かない理由（無ければ null）。打っていた地物がいまの年にもう居ない
+   * （同じ地物・同じ時点のまま、素性欄が引けない）ときは、戻っても何も変わらず、板が残るだけ
+   * （バグ狩り 1-5）。押せなくして理由を言う。捨てる手は残す。
+   */
+  const keepUnavailableReason =
+    pendingDiscard !== null &&
+    feature === null &&
+    pendingDiscard.featureId === targetFeatureId &&
+    compareNormalizedTime(pendingDiscard.time, currentTime, calendar) === 0
+      ? PROPERTY_STRINGS.draftDiscardKeepUnavailable
+      : null;
+
   /** 打ちかけを続けるために、打っていた場所へ戻る。 */
   const returnToDraftOrigin = useCallback(() => {
     const origin = pendingDiscard;
@@ -923,11 +937,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     const endsAt = existence.kind === 'present' ? existence.endsAt : null;
     return {
       onEndHere: () => onEndHere(id),
-      endHereLabel: PROPERTY_STRINGS.endHereLabel(formatYear(currentTime.year)),
+      endHereLabel: PROPERTY_STRINGS.endHereLabel(formatTimePoint(currentTime)),
       endHereDisabledReason: endHereDisabledReason?.(id) ?? null,
       ...(endsAt === null
         ? {}
-        : { endStateText: PROPERTY_STRINGS.endHereFuture(formatYear(endsAt.year)) }),
+        : { endStateText: PROPERTY_STRINGS.endHereFuture(formatTimePoint(endsAt)) }),
     };
   }, [targetFeatureId, onEndHere, endHereDisabledReason, currentTime, existence]);
 
@@ -1018,12 +1032,21 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             {PROPERTY_STRINGS.draftDiscardBody(
               PROPERTY_STRINGS.draftOrigin(
                 pendingDiscard.featureName,
-                formatYear(pendingDiscard.time.year),
+                formatTimePoint(pendingDiscard.time),
               ),
             )}
           </p>
+          {keepUnavailableReason !== null && (
+            <p data-testid="draft-discard-keep-reason">{keepUnavailableReason}</p>
+          )}
           <div className="property-panel__draft-confirm-buttons">
-            <button type="button" data-testid="draft-discard-keep" onClick={returnToDraftOrigin}>
+            <button
+              type="button"
+              data-testid="draft-discard-keep"
+              disabled={keepUnavailableReason !== null}
+              title={keepUnavailableReason ?? undefined}
+              onClick={returnToDraftOrigin}
+            >
               {PROPERTY_STRINGS.draftDiscardKeep}
             </button>
             <button type="button" data-testid="draft-discard-drop" onClick={discardDraft}>
@@ -1047,17 +1070,17 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
               選択は保つので、編集の欄が無い理由と、戻れば続けられることをここで読ませる。 */}
           <p className="property-panel__guidance" data-testid="property-absent-year">
-            {PROPERTY_STRINGS.absentAtYear(formatYear(currentTime.year))}
+            {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
           </p>
           <p className="property-panel__guidance" data-testid="end-here-state">
             {existence.kind === 'ended'
               ? existence.reappearsAt === null
-                ? PROPERTY_STRINGS.endHereState(formatYear(existence.endedAt.year))
+                ? PROPERTY_STRINGS.endHereState(formatTimePoint(existence.endedAt))
                 : PROPERTY_STRINGS.endHereStateReappears(
-                    formatYear(existence.endedAt.year),
-                    formatYear(existence.reappearsAt.year),
+                    formatTimePoint(existence.endedAt),
+                    formatTimePoint(existence.reappearsAt),
                   )
-              : PROPERTY_STRINGS.notYetState(formatYear(existence.startsAt.year))}
+              : PROPERTY_STRINGS.notYetState(formatTimePoint(existence.startsAt))}
           </p>
         </div>
       ) : feature === null ? (
@@ -1257,12 +1280,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 data-testid="save-no-change-note"
                 title={
                   editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-                    ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatYear(currentTime.year))
+                    ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
                     : EDIT_PLAN_STRINGS.noChangeNote
                 }
               >
                 {editPlan.kind === EDIT_PLAN_KIND.NewAnchor
-                  ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatYear(currentTime.year))
+                  ? EDIT_PLAN_STRINGS.noChangeNoteWithCreateAnchor(formatTimePoint(currentTime))
                   : EDIT_PLAN_STRINGS.noChangeNote}
               </p>
             )}
@@ -1279,7 +1302,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                   data-testid="create-anchor-here"
                   onClick={() => onCreateAnchorHere(feature.id)}
                 >
-                  {EDIT_PLAN_STRINGS.createAnchorHereLabel(formatYear(currentTime.year))}
+                  {EDIT_PLAN_STRINGS.createAnchorHereLabel(formatTimePoint(currentTime))}
                 </button>
               )}
 

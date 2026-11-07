@@ -37,6 +37,14 @@ describe('useModalKeydown (shared modal a11y)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('日本語変換の最中の Esc は板を閉じない（バグ狩り 1-2）', () => {
+    const onClose = vi.fn();
+    render(<Harness onClose={onClose} />);
+    fireEvent.keyDown(screen.getByTestId('dialog'), { key: 'Escape', isComposing: true });
+    fireEvent.keyDown(screen.getByTestId('dialog'), { key: 'Escape', keyCode: 229 });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('Tab on the last focusable wraps to the first', () => {
     render(<Harness onClose={() => {}} />);
     const last = screen.getByTestId('last');

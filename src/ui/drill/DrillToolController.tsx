@@ -47,7 +47,7 @@ import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
-  confirmBlocksToolKey,
+  toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
@@ -413,7 +413,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
       // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
       // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (confirmBlocksToolKey(drillGuard.pending !== null, e.key)) return;
+      if (toolKeyIgnored(drillGuard.pending !== null, e)) return;
       const target = editableTargetFromEvent(e);
       const inEditable = isEditableTarget(target);
       if (inEditable && e.key !== 'Escape') return;

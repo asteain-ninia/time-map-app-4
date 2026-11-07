@@ -217,6 +217,9 @@ export const PROPERTY_STRINGS = {
   draftDiscardBody: (where: string): string =>
     `${where}で入力した内容がまだ保存されていません。このままでは失われます。`,
   draftDiscardKeep: '元の場所へ戻る',
+  /** 打っていた地物がその年にもう存在しないとき、［元の場所へ戻る］を押せなくする理由（バグ狩り 1-5）。 */
+  draftDiscardKeepUnavailable:
+    '入力していた地物はこの年には存在しないので、元の場所へ戻って続けることはできません。入力中の内容を捨てるか、別の年へ移ってください。',
   draftDiscardDrop: '入力中の内容を捨てる',
   /** 打ちかけの発生場所の言い方（地物名＋年）。 */
   draftOrigin: (featureName: string, year: string): string => `${featureName}（${year}）`,

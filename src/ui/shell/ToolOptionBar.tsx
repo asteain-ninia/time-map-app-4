@@ -99,6 +99,15 @@ export interface ToolOptionBarProps<S> {
     time: TimePoint,
     featureId: FeatureId,
   ) => Feature | undefined;
+  /**
+   * 選んだまま、いまの年には存在しない地物の名前を引く口（B26 / バグ狩り 1-4）。名前が無い
+   * 地物は `{ name: null }`。渡さない（または null を返す）ときは「（選んでいません）」のまま。
+   */
+  readonly describeAbsent?: (
+    domain: S,
+    time: TimePoint,
+    featureId: FeatureId,
+  ) => { readonly name: string | null } | null;
 }
 
 /**
@@ -120,7 +129,7 @@ export function describeOptionBarTarget(feature: Feature): string {
 }
 
 export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
-  const { store, optionBar, resolveFeature } = props;
+  const { store, optionBar, resolveFeature, describeAbsent } = props;
 
   // **選ぶのは必要な値だけ**（`AddToolController` と同じ作法）。zustand の `useStore` は
   // 選んだ値を Object.is で比べるので、60Hz で動く経路（カメラのパン・カーソル座標）が
@@ -169,7 +178,10 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
   const targetName =
     !holdsBar || toolPushesOwnTarget || activeFeature === null
       ? null
-      : describeTargetOf(resolveFeature(domain, currentTime, activeFeature));
+      : describeTargetOf(
+          resolveFeature(domain, currentTime, activeFeature),
+          describeAbsent?.(domain, currentTime, activeFeature) ?? null,
+        );
 
   // --- 帯を持つ / 手放す ------------------------------------------------------
   //
@@ -207,6 +219,11 @@ export function ToolOptionBar<S>(props: ToolOptionBarProps<S>): null {
 }
 
 /** 引けなかった地物（その年には居ない等）は名前を出さない ―― 内部 id は見せない（U-1）。 */
-function describeTargetOf(feature: Feature | undefined): string | null {
-  return feature === undefined ? null : describeOptionBarTarget(feature);
+function describeTargetOf(
+  feature: Feature | undefined,
+  absent: { readonly name: string | null } | null,
+): string | null {
+  if (feature !== undefined) return describeOptionBarTarget(feature);
+  // 選んだまま存在しない年（B26）。状態行・右の欄は「選んだまま」と言うので揃える。
+  return absent === null ? null : EDIT_TOOL_STRINGS.targetAbsent(absent.name);
 }

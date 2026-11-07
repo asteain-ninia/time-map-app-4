@@ -459,3 +459,43 @@ describe('ToolOptionBar — 降りたら空へ戻る（教訓 5.2）', () => {
     expect(optionBar.hasOwner()).toBe(true);
   });
 });
+
+describe('ToolOptionBar — 選んだまま存在しない年（B26 / バグ狩り 1-4）', () => {
+  /** 選んだ地物が引けない年（resolveFeature が undefined を返す）。 */
+  function mountAbsent(
+    describeAbsent: ((d: Record<string, never>, t: TimePoint, id: FeatureId) => { name: string | null } | null) | undefined,
+  ): OptionBarStore {
+    const store = makeStore({
+      mode: EDIT_MODE.Edit,
+      activeTool: TOOL_ID.EditVertex,
+      activeFeature: AAWEN.id,
+    });
+    const optionBar = new OptionBarStore();
+    render(
+      <ToolOptionBar<Record<string, never>>
+        store={store}
+        optionBar={optionBar}
+        resolveFeature={() => undefined}
+        {...(describeAbsent === undefined ? {} : { describeAbsent })}
+      />,
+    );
+    return optionBar;
+  }
+
+  it('名前の分かる地物は「（選んでいません）」でなく、存在しないことを言う', () => {
+    const optionBar = mountAbsent(() => ({ name: 'アアウェン州' }));
+    expect(optionBar.get().target.name).toBe(EDIT_TOOL_STRINGS.targetAbsent('アアウェン州'));
+    expect(optionBar.get().target.name).toContain('存在しません');
+  });
+
+  it('名前の無い地物でも、内部 id を出さず存在しないことだけを言う', () => {
+    const optionBar = mountAbsent(() => ({ name: null }));
+    expect(optionBar.get().target.name).toBe(EDIT_TOOL_STRINGS.targetAbsent(null));
+    expect(optionBar.get().target.name).not.toContain('f-aawen');
+  });
+
+  it('口が無ければ（または存在しない年でなければ）対象欄は空のまま', () => {
+    expect(mountAbsent(undefined).get().target.name).toBeNull();
+    expect(mountAbsent(() => null).get().target.name).toBeNull();
+  });
+});
