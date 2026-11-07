@@ -222,6 +222,42 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(s.getState().currentTime).toEqual(timePointYear(1600));
   });
 
+  /** 「月日 ▾」を開いて月を指定し、`month` を入れる。 */
+  function enterMonth(month: string): void {
+    fireEvent.click(screen.getByTestId('rail-ymd-button'));
+    fireEvent.click(screen.getByLabelText('直接ジャンプ 月 未指定'));
+    fireEvent.change(screen.getByLabelText('直接ジャンプ 月'), { target: { value: month } });
+  }
+
+  it('月を先に入れてから年を打っても、見えている月で飛ぶ（2026-11-03 の所有者の裁定）', () => {
+    // 旧版は「年の欄を触ったら年の粒度へ戻す」（決定 (5)）が、この打ちかけの中で入れた月まで
+    // 落としていた。6 月と見えたまま 1400 年へ飛んでいた。
+    const s = store();
+    render(<Timeline store={s} />);
+    enterMonth('6');
+    jump('1400');
+    expect(s.getState().currentTime).toEqual({ granularity: 'yearMonth', year: 1400, month: 6 });
+  });
+
+  it('月を入れたあと、範囲外の年で断られても、打ち直した年で同じ月を使う', () => {
+    const s = store();
+    render(<Timeline store={s} />);
+    enterMonth('6');
+    jump('20000');
+    expect(s.getState().currentTime).toEqual(timePointYear(1000));
+    jump('1400');
+    expect(s.getState().currentTime).toEqual({ granularity: 'yearMonth', year: 1400, month: 6 });
+  });
+
+  it('月を入れて飛んだあと、年だけ打ち直したら年の粒度に戻る（決定 (5) はそのまま）', () => {
+    const s = store();
+    render(<Timeline store={s} />);
+    enterMonth('6');
+    jump('1400');
+    jump('1600');
+    expect(s.getState().currentTime).toEqual(timePointYear(1600));
+  });
+
   it('すでに端に居るときは「移動しました」と言わない（2026-09-07 の最終手直し）', () => {
     const s = store();
     const messages: string[] = [];
