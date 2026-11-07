@@ -53,11 +53,11 @@ const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const T = timePointYear(1000);
 
 type Corner = readonly [lon: number, lat: number];
-const box = (west: number, east: number): readonly Corner[] => [
-  [west, 0],
-  [east, 0],
-  [east, 10],
-  [west, 10],
+const box = (west: number, east: number, south = 0, north = 10): readonly Corner[] => [
+  [west, south],
+  [east, south],
+  [east, north],
+  [west, north],
 ];
 const bodies = (p: string, corners: readonly Corner[]): readonly Vertex[] =>
   corners.map(([lon, lat], i) => createVertex(asVertexId(`${p}${String(i)}`), { lon, lat }));
@@ -79,6 +79,8 @@ interface EntrySpec {
   readonly end?: number;
   /** 経度の幅 [西, 東]（緯度は 0〜10）。 */
   readonly lon: readonly [number, number];
+  /** 緯度の幅 [南, 北]（省略は 0〜10）。 */
+  readonly lat?: readonly [number, number];
 }
 const history = (owner: string, entries: readonly EntrySpec[]): FeatureHistory => ({
   featureId: asFeatureId(owner),
@@ -87,7 +89,7 @@ const history = (owner: string, entries: readonly EntrySpec[]): FeatureHistory =
       createAnchorEntry(
         createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
           features: [leaf(owner)] as readonly Feature[],
-          vertices: createVertexStore(bodies(owner.toLowerCase(), box(e.lon[0], e.lon[1]))),
+          vertices: createVertexStore(bodies(owner.toLowerCase(), box(e.lon[0], e.lon[1], e.lat?.[0], e.lat?.[1]))),
         }),
         timePointYear(e.year),
         e.end === undefined ? null : timePointYear(e.end),
@@ -233,6 +235,31 @@ describe('追加: 削った面は、重なりの終わる年で元の形に戻�
     expect(lonAt(after, 'A', 1700)).toBe('5,15');
     expect(lonAt(after, 'A', 1900)).toBe('5,15');
     expect(anchorYears(after, 'A')).toEqual([1000, 1500, 1700]);
+  });
+});
+
+describe('多くの相手の重なりが、別々の年に終わる（B153 の GPT の審査）', () => {
+  it('1 回の解決で収まる: 9 つの相手が 1600〜2400 年に順に終わっても、確定できて、それぞれの終わりで削りが止まる', () => {
+    // A1〜A9 は 1500 年に始まり、1600〜2400 年に順に終わる。Ai は経度 [2i−1, 2i]・緯度 5〜15。
+    // 1000 年に経度 0〜20・緯度 0〜10 の Z を足し、全部の組で Ai を残して Z を削る。直す前は、1 つ目の解決が
+    // 1600 年に挿した戻しの錨で後の解決の削りが途切れ、検出のやり直しのたびに 1 つずつしか進まず、上限で断った。
+    const partners = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) =>
+      history(`A${String(i)}`, [{ year: 1500, end: 1500 + 100 * i, lon: [2 * i - 1, 2 * i], lat: [5, 15] }]),
+    );
+    const root = project(partners);
+    expect(loadIssues(root)).toEqual([]);
+    const z = leaf('Z');
+    const proposal = createEditProposal(z.id, T, {
+      feature: z,
+      vertices: bodies('z', box(0, 20)),
+      sharedCandidateIds: new Map<never, never>(),
+    });
+    const after = resolveTrimming(root, createLiveAddBinding(access(root)), proposal, 'Z');
+    const vertexCount = (year: number): number =>
+      referencedVertexIds(featuresAt(after, timePointYear(year)).find((f) => f.id === asFeatureId('Z'))!).length;
+    expect(vertexCount(1000)).toBe(4);
+    // 1500 年は 9 つの切り欠き（1 つに 4 頂点ずつ増える）。i 番目が終わるたびに 1 つずつ減る。
+    for (let i = 0; i <= 9; i += 1) expect(vertexCount(1550 + 100 * i)).toBe(4 + 4 * (9 - i));
   });
 });
 

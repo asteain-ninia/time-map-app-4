@@ -1012,6 +1012,8 @@ function applyResolutionAt(
     time: TimePoint,
     resolution: Resolution,
     onlyIfStillOverlapping: boolean,
+    /** 期間の途中の錨を削るとき（下の注記）。どちらかがその年に面として居なければ、何もしない。 */
+    optional = false,
   ): DomainRoot | undefined => {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -1026,8 +1028,8 @@ function applyResolutionAt(
     for (const f of features) byId.set(f.id, f);
     const adjust = byId.get(adjustId);
     const priority = byId.get(resolution.priorityFeatureId);
-    if (adjust === undefined || priority === undefined) return undefined;
-    if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return undefined;
+    if (adjust === undefined || priority === undefined) return optional ? state : undefined;
+    if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return optional ? state : undefined;
 
     const adjustArea = resolveLeafShape(adjust.shape, vertices);
     const priorityArea = resolveLeafShape(priority.shape, vertices);
@@ -1086,13 +1088,20 @@ function applyResolutionAt(
   // もう重ならない後の年まで削れたままになる。終わる年は確定の検査が見つけた期間（`ConflictSpan.until`）で、
   // ここで計算し直さない。`stopOf` はその年より早く止める年（存続期間の編集の、新しく効くようになった区間の
   // 終わり）。早いほうで割る。
+  //
+  // 期間の途中に始まる削る面の錨も、同じ解決で全部削る（B153 の GPT の審査）。検出の切れ目に無い錨が期間の
+  // 途中にあることがある: 同じ面を別の相手で先に削った解決が、その相手の重なりの終わりに挿した戻しの錨。
+  // 切れ目の年だけを削ると、削りはその錨で途切れ、検出のやり直しのたびに 1 つずつしか進まない（終わる年の
+  // 違う相手が 9 つあれば、やり直しの上限を超えて編集ごと断る）。期間の途中の錨は、まだ重なっているときだけ
+  // 削る（重なっていなければ錨を書き換えない）。
   return (state, conflict, resolution) => {
+    const adjustId = resolution.adjustFeatureId;
     const times = conflict.slices ?? [anchorTime];
-    let work: DomainRoot = splitAtStops(state, resolution.adjustFeatureId, times, (historyId, time) =>
-      earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null),
-    );
-    for (const time of times) {
-      const next = trimAt(work, time, resolution, times.length > 1);
+    const stopAt: StopOf = (historyId, time) =>
+      earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null);
+    let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
+    for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
+      const next = trimAt(work, time, resolution, inside || times.length > 1, inside);
       if (next === undefined) return undefined;
       work = next;
     }
@@ -1102,6 +1111,33 @@ function applyResolutionAt(
 
 /** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */
 type StopOf = (historyId: FeatureId, time: TimePoint) => TimePoint | null;
+
+/**
+ * 削る年の並び（古い順）。切れ目の年 `times` と、それぞれの切れ目から止める年（`stopAt`。無ければ記録の終わり）
+ * までの間に始まる、削る面の系列の錨の年（`inside`）。同じ年は 1 度だけ。
+ */
+function withAnchorsInside(
+  state: DomainRoot,
+  adjustId: FeatureId,
+  times: readonly TimePoint[],
+  stopAt: StopOf,
+): readonly { readonly time: TimePoint; readonly inside: boolean }[] {
+  const byKey = new Map<number, { time: TimePoint; inside: boolean }>();
+  const keyOf = (t: TimePoint): number => normalizeTime(t, calendar) as unknown as number;
+  for (const time of times) byKey.set(keyOf(time), { time, inside: false });
+  for (const time of times) {
+    const found = findHistoryContaining(state, adjustId, time, calendar);
+    if (found === undefined) continue;
+    const stop = stopAt(found.history.featureId, time);
+    for (const entry of found.history.series.entries) {
+      if (compareTime(entry.start, time, calendar) <= 0) continue;
+      if (stop !== null && compareTime(entry.start, stop, calendar) >= 0) continue;
+      const key = keyOf(entry.start);
+      if (!byKey.has(key)) byKey.set(key, { time: entry.start, inside: true });
+    }
+  }
+  return [...byKey.values()].sort((a, b) => compareTime(a.time, b.time, calendar));
+}
 
 /** `time` を含む重なりの期間の終わり（その年からは重ならない）。終わらない・期間を言わない検出なら null。 */
 function spanUntil(conflictTime: Conflict['time'], time: TimePoint): TimePoint | null {
