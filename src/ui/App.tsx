@@ -265,7 +265,9 @@ import { buildForest } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import { planAffiliationTargets } from '../domain/affiliation/index';
 import { hasOwnSeries } from '../domain/affiliation/materialize';
+import type { CarryDestination } from '../domain/affiliation/parent-carry';
 import { parentAbsenceNotice } from './shell/parent-absence-notice';
+import { reparentCarryNotice } from './reparent/carry-notice';
 import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
 import { maxDerivedDepth } from '../domain/hierarchy/depth';
@@ -2515,6 +2517,18 @@ export function App(): JSX.Element {
       );
     },
     [store, featureNameOf, calendar],
+  );
+
+  /**
+   * 移す地物の後の記録への引き継ぎの予告の文（B160。所属変更の板が使う）。年の計算は確定と同じ
+   * `planParentCarry` を、確定と同じく確定の前の記録に当てる。
+   */
+  const reparentCarryNoticeOf = useCallback(
+    (destination: CarryDestination, targetIds: readonly FeatureId[]): readonly string[] => {
+      const s = store.getState();
+      return reparentCarryNotice(s.domain.histories, targetIds, destination, s.currentTime, calendar);
+    },
+    [store, calendar],
   );
 
   /**
@@ -4862,6 +4876,7 @@ export function App(): JSX.Element {
               openOptionsRequest={reparentOpenRequest}
               countWithoutOwnSeries={countWithoutOwnSeries}
               parentAbsenceNotice={parentAbsenceNoticeOf}
+              carryNotice={reparentCarryNoticeOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
                 bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the

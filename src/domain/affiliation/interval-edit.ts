@@ -49,7 +49,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { materializeOwnSeries, residentFeatureIds } from './materialize';
+import { hasOwnSeries, materializeOwnSeries, residentFeatureIds } from './materialize';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -134,7 +134,7 @@ function overlapsAny(
 }
 
 /** 時刻 t がどれかの区間に入るか。 */
-function insideAny(t: TimePoint, intervals: readonly TimeInterval[], calendar: Calendar): boolean {
+export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], calendar: Calendar): boolean {
   return intervals.some(
     (iv) => compare(iv.start, t, calendar) <= 0 && before(t, iv.end, calendar),
   );
@@ -489,7 +489,7 @@ export function endRunAt(
   return { ok: true, series: cutSeries(series, ownerId, [{ start: at, end: runEnd }], calendar) };
 }
 
-function mergeIntervals(intervals: readonly TimeInterval[], calendar: Calendar): readonly TimeInterval[] {
+export function mergeIntervals(intervals: readonly TimeInterval[], calendar: Calendar): readonly TimeInterval[] {
   const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));
   const out: { start: TimePoint; end: TimePoint | null }[] = [];
   for (const iv of sorted) {
@@ -553,64 +553,8 @@ export function absentParentIntervals(
   return out;
 }
 
-/** 親が居なくなる年と、再び現れる年（{@link upcomingParentAbsence}）。 */
-export interface ParentAbsence {
-  /** 親が居なくなる最初の年（その年から、移した地物は最上位になる）。 */
-  readonly from: TimePoint;
-  /** 親が再び現れる年（その年から元の所属に戻る）。再び現れないなら null。 */
-  readonly reappearsAt: TimePoint | null;
-}
-
-/**
- * **押す前の板が言う予告**: `at` に `parentId` の下へ移す・結ぶと、その親が後の年に居なくなるか
- * （所属変更・結ぶの確定が `detachWhereParentAbsent` で最上位にする、その最初の区間）。
- * 確定と同じ材料（`featurePresence` と `subtractIntervals`）で、移される側の居る区間
- * （`targetIds` の居る年の和。空なら無期限の新しい地物＝結ぶ）と親の居る区間の差を取る。
- * 居なくならなければ null。純粋。
- */
-export function upcomingParentAbsence(
-  histories: readonly FeatureHistory[],
-  parentId: FeatureId,
-  at: TimePoint,
-  targetIds: readonly FeatureId[],
-  calendar: Calendar,
-): ParentAbsence | null {
-  // 今回の変更が効く区間: `at` から、移される側の次の記録の始まりまで（`applyPastEdit` は
-  // 将来の錨の中身を書き換えない）。移される側の居る年に限る。結ぶ（空）は無期限の新しい地物。
-  let window: readonly TimeInterval[] = [{ start: at, end: null }];
-  if (targetIds.length > 0) {
-    let next: TimePoint | null = null;
-    for (const id of targetIds) {
-      for (const h of histories) {
-        for (const e of h.series.entries) {
-          if (!e.anchor.snapshot.features.some((f) => f.id === id)) continue;
-          if (compare(e.start, at, calendar) <= 0) continue;
-          if (next === null || compare(e.start, next, calendar) < 0) next = e.start;
-        }
-      }
-    }
-    window = intersectIntervals(
-      [{ start: at, end: next }],
-      mergeIntervals(
-        targetIds.flatMap((id) => featurePresence(histories, id, calendar)),
-        calendar,
-      ),
-      calendar,
-    );
-  }
-  const parentPresence = featurePresence(histories, parentId, calendar);
-  const missing = subtractIntervals(window, parentPresence, calendar);
-  const first = [...missing].sort((a, b) => compare(a.start, b.start, calendar))[0];
-  if (first === undefined) return null;
-  // 再び現れる年は **親の居る区間の次の始まり**。居ない区間の終わりは、移される側の終わりや
-  // 次の記録でもあるので、そのまま言わない。
-  const back = parentPresence.find((iv) => compare(iv.start, first.start, calendar) > 0);
-  const reappears =
-    back !== undefined && (first.end === null || compare(back.start, first.end, calendar) <= 0)
-      ? back.start
-      : null;
-  return { from: first.start, reappearsAt: reappears };
-}
+// 親が後の年に居なくなる予告（`upcomingParentAbsence`）は、所属変更の引き継ぎと同じ区間で数えるので
+// `parent-carry.ts` に置いた（B160）。
 
 /**
  * `ids` の各地物について、**その年には居ない親**を指している区間だけ所属を外して最上位にする
@@ -710,7 +654,7 @@ function childSegments(
 }
 
 /** 区間の列どうしの重なり（どちらも昇順で重ならない列）。 */
-function intersectIntervals(
+export function intersectIntervals(
   a: readonly TimeInterval[],
   b: readonly TimeInterval[],
   calendar: Calendar,
@@ -748,21 +692,34 @@ function childPresenceSplit(
  *   「最初から子が居ない」と判定していたので、殻が残り、開き直すと除外しか選べなかった）。
  * - 編集の前から空だった区間（関係の無い編集・最初から子が居ない集約地物）には触らない（4 回目 #4）。
  * - 途中だけ空の続きは返さない（後ろ側に子が居る）。
+ * - `before` が null なら編集の前を見ず、子の居た続きの後ろ側が空なら返す（この確定で新しく作った
+ *   上位領域。編集の前には居ないので、前の状態では決められない。B160）。
  */
 export function tailEmptyCuts(
   histories: readonly FeatureHistory[],
   aggId: FeatureId,
   calendar: Calendar,
-  before: readonly FeatureHistory[],
+  before: readonly FeatureHistory[] | null,
 ): readonly TimeInterval[] {
-  const hadChildren = childPresenceSplit(before, aggId, calendar).withChildren;
+  // 編集の前に `aggId` が別の集約地物の錨に埋め込まれていた（居候）なら、前の状態でも同じ起こし方で
+  // 自分の系列を作ってから比べる（起こさないと、前には子が居なかったと読み、空になった後ろ側を終わらせ
+  // ない。B160 の審査）。
+  const beforeBase =
+    before === null || hasOwnSeries(before, aggId)
+      ? before
+      : materializeOwnSeries(before, [aggId], calendar).histories;
+  const hadChildren =
+    beforeBase === null ? null : childPresenceSplit(beforeBase, aggId, calendar).withChildren;
   const out: TimeInterval[] = [];
   for (const run of childSegments(histories, aggId, calendar)) {
     const segs = run.segments;
     const lastSeg = segs[segs.length - 1];
     if (lastSeg === undefined || lastSeg.count > 0) continue;
     const tail: TimeInterval = { start: lastSeg.start, end: run.runEnd };
-    if (intersectIntervals([tail], hadChildren, calendar).length === 0) continue;
+    // 続き全体が空（子が 1 度も居ない）なら、編集の前を見ない呼び方（`before === null`）でも触らない。
+    if (hadChildren === null ? segs.length === 1 : intersectIntervals([tail], hadChildren, calendar).length === 0) {
+      continue;
+    }
     out.push(tail);
   }
   return out;
@@ -923,7 +880,13 @@ function coreEdit(
       }
     }
   }
-  if (parents.size > 0) base = syncAggregateChildIds(base, parents, calendar);
+  if (parents.size > 0) {
+    // 親が別の集約地物の錨に埋め込まれている（居候）なら、揃える前に自分の系列へ起こす
+    // （`syncAggregateChildIds` は自分の系列を持つ集約地物しか見ない。`detachWhereParentAbsent` と同じ 1 手。
+    // 起こさないと、終わらせた地物が埋め込まれた親の子の並びに残る。B160 の審査）。
+    base = materializeOwnSeries(base, [...parents], calendar).histories;
+    base = syncAggregateChildIds(base, parents, calendar);
+  }
   return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents } };
 }
 
@@ -944,20 +907,44 @@ export function editFeatureInterval(
 ): FeatureIntervalEditResult {
   const first = coreEdit(histories, featureId, op, calendar);
   if (!first.ok) return first;
-  let base = first.value.histories;
-  const cascaded: CascadedEnd[] = [];
   const queue: FeatureId[] = [...first.value.touchedParents];
-  const ownAfter = base.find((h) => h.featureId === featureId);
+  const ownAfter = first.value.histories.find((h) => h.featureId === featureId);
   const isAggregate =
     ownAfter?.series.entries.some((e) =>
       e.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate),
     ) === true;
   if (isAggregate) queue.push(featureId);
+  const ended = endEmptiedTails(first.value.histories, queue, calendar, histories);
+  return {
+    ok: true,
+    histories: ended.histories,
+    promoted: first.value.promoted,
+    lost: first.value.lost,
+    cascaded: ended.cascaded,
+  };
+}
+
+/**
+ * 集約地物 `aggIds` のうち **後ろ側の子が 0 件になったもの**を、その年から終わらせる（1-1。削除・
+ * 所属変更の「下位領域を全て失うので自動で消える」と同じ規則）。終わらせた集約地物の親も同じ規則で
+ * 見る（連鎖）。空になったかは編集の前（`before`）に子が居た区間で決める（4 回目 #1・#4）。
+ * `fresh` の集約地物（この確定で新しく作ったもの）は編集の前を見ない（{@link tailEmptyCuts}）。
+ * 存続期間の編集（{@link editFeatureInterval}）と所属変更の確定（B160）が同じ 1 本を通る。純粋。
+ */
+export function endEmptiedTails(
+  histories: readonly FeatureHistory[],
+  aggIds: Iterable<FeatureId>,
+  calendar: Calendar,
+  before: readonly FeatureHistory[],
+  fresh: ReadonlySet<FeatureId> = new Set<FeatureId>(),
+): { readonly histories: readonly FeatureHistory[]; readonly cascaded: readonly CascadedEnd[] } {
+  let base = histories;
+  const cascaded: CascadedEnd[] = [];
+  const queue: FeatureId[] = [...aggIds];
   const maxRounds = (histories.length + 8) * 4;
   for (let round = 0; queue.length > 0 && round < maxRounds; round += 1) {
     const aggId = queue.shift()!;
-    // 編集の **前**（`histories`）に子が居た区間が空になったときだけ（4 回目 #1・#4）。
-    const cuts = tailEmptyCuts(base, aggId, calendar, histories);
+    const cuts = tailEmptyCuts(base, aggId, calendar, fresh.has(aggId) ? null : before);
     if (cuts.length === 0) continue;
     const step = coreEdit(
       base,
@@ -971,13 +958,7 @@ export function editFeatureInterval(
     for (const cut of cuts) cascaded.push({ featureId: aggId, at: cut.start, whole });
     for (const p of step.value.touchedParents) queue.push(p);
   }
-  return {
-    ok: true,
-    histories: base,
-    promoted: first.value.promoted,
-    lost: first.value.lost,
-    cascaded,
-  };
+  return { histories: base, cascaded };
 }
 
 /**

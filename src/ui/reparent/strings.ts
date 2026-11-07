@@ -6,6 +6,12 @@
 // 地物の名前を文へ差し込む形（名前が空ならカギ括弧を付けずに「名前のない地物」。B142）。
 import { FEATURE_NAME_TEXT } from '../strings';
 
+/** 年を 2 つまで並べ、それより多ければ「ほか n 件」（素性の欄の引き継ぎの予告と同じ作法）。 */
+function yearList(years: readonly string[]): string {
+  if (years.length <= 2) return years.join('・');
+  return `${years.slice(0, 2).join('・')}ほか ${String(years.length - 2)} 件`;
+}
+
 export const REPARENT_STRINGS = {
   /** Guide before a target is chosen (the first click). */
   guidePickTarget: '所属を変更する地物をクリックで選択してください。',
@@ -146,6 +152,21 @@ export const REPARENT_STRINGS = {
     withOrigin
       ? `${year}の記録が、移す地物・元の上位領域に増えます。`
       : `${year}の記録が、移す地物に増えます。`,
+  /**
+   * **移す地物の後の記録にも新しい所属を入れる**（B160）。素性の欄の「（○年の記録にも同じ値を
+   * 入れます）」と同じ作法で、年は 2 つまで並べ、それより多ければ件数で言う。
+   */
+  previewCarryLater: (years: readonly string[]): string =>
+    `移す地物の後の記録（${yearList(years)}）でも、所属を同じように変えます。`,
+  /**
+   * 引き継ぎが止まる記録（後の記録で所属が別に決まっている・途切れの後に再び現れる、B160）。
+   * そこから先は記録どおり。
+   */
+  previewCarryStops: (years: readonly string[]): string =>
+    `${yearList(years)}の記録から先は、記録にある所属のままにします。`,
+  /** 新しく作る上位領域が、後の年に下位領域を全部失って終わる（B160）。 */
+  previewCreatedEnds: (year: string): string =>
+    `新しく作る上位領域は、下位領域が居なくなる${year}に終わります。`,
   /** 決定 (1): 集約地物の錨に居候している地物は、ここで自分の系列を持つ。 */
   previewMaterialize: (count: number): string =>
     `${String(count)} 件は上位領域の記録の中に居るので、この操作で自分の歴史を持つようになります（全部の年の記録を写します）。`,

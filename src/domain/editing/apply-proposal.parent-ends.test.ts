@@ -17,7 +17,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentExisting } from '../affiliation/decision';
-import { upcomingParentAbsence } from '../affiliation/interval-edit';
+import { upcomingParentAbsence } from '../affiliation/parent-carry';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { propertyInherit } from '../merge/decision';

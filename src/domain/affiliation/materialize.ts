@@ -76,6 +76,31 @@ interface Occurrence {
   readonly feature: Feature;
   readonly start: TimePoint;
   readonly end: TimePoint | null;
+  /** 写し元の系列で、この錨が実際に効く終わり（自分の終わりか、写し元の次の錨の始まりの早いほう）。 */
+  readonly effectiveEnd: TimePoint | null;
+}
+
+/** 錨 `i` が写し元の系列で実際に効く終わり。 */
+function effectiveEndIn(entries: readonly AnchorEntry[], i: number, calendar: Calendar): TimePoint | null {
+  const entry = entries[i];
+  if (entry === undefined) return null;
+  const next = entries[i + 1];
+  if (entry.end === null) return next?.start ?? null;
+  if (next === undefined) return entry.end;
+  return compare(entry.end, next.start, calendar) <= 0 ? entry.end : next.start;
+}
+
+/**
+ * 起こした系列の錨の終わり。写し元では、この錨の次の錨（地物が居ない錨）の始まりで地物が居なくなって
+ * いても、起こした系列では次の写しが後の年に来るので、元の終わり（多くは「無し」）を写すと居ない年まで
+ * 続いてしまう（B160 の審査: 途切れて再び現れる地物が、途切れなく続く記録に見えた）。写し元で効く終わりの
+ * 後に次の写しが始まるなら、その終わりを明示の終わりとして打つ（＝途切れを残す）。続いているなら元の終わり。
+ */
+function endOfCopy(hit: Occurrence, next: Occurrence | undefined, calendar: Calendar): TimePoint | null {
+  const eff = hit.effectiveEnd;
+  if (eff === null) return hit.end;
+  if (next !== undefined && compare(next.start, eff, calendar) <= 0) return hit.end;
+  return eff;
 }
 
 /**
@@ -118,6 +143,7 @@ export function materializeOwnSeries(
           feature: f,
           start: entry.start,
           end: entry.end,
+          effectiveEnd: effectiveEndIn(history.series.entries, entryIndex, calendar),
         });
       }
     });
@@ -136,7 +162,8 @@ export function materializeOwnSeries(
     const ordered = [...hits].sort((a, b) => compare(a.start, b.start, calendar));
     const entries: AnchorEntry[] = [];
     const usedAnchorIds = new Set<string>();
-    for (const hit of ordered) {
+    for (let k = 0; k < ordered.length; k += 1) {
+      const hit = ordered[k]!;
       const source = histories[hit.historyIndex]?.series.entries[hit.entryIndex];
       if (source === undefined) continue;
       const store = pruneVertexStore(source.anchor.snapshot.vertices, [hit.feature]);
@@ -154,7 +181,7 @@ export function materializeOwnSeries(
           createAnchorSnapshot([hit.feature], store),
         ),
         start: hit.start,
-        end: hit.end,
+        end: endOfCopy(hit, ordered[k + 1], calendar),
       });
       const key = `${hit.historyIndex}/${hit.entryIndex}`;
       const set = removals.get(key);

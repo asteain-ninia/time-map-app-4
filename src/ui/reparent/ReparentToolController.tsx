@@ -41,6 +41,7 @@ import {
   isLegalNewParent,
   type ParentDecision,
 } from '../../domain/affiliation/index';
+import type { CarryDestination } from '../../domain/affiliation/parent-carry';
 
 import { buildReparentHighlight } from '../../render/reaffiliation-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -203,6 +204,13 @@ export interface ReparentToolControllerProps<S> {
    */
   readonly parentAbsenceNotice?:
     | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
+    | undefined;
+  /**
+   * 移す地物の後の記録への引き継ぎの予告の文（B160）。年の計算は確定と同じなので、ホストが根から
+   * 作って渡す（板は根を持たない）。
+   */
+  readonly carryNotice?:
+    | ((destination: CarryDestination, targetIds: readonly FeatureId[]) => readonly string[])
     | undefined;
 }
 
@@ -771,6 +779,7 @@ export function ReparentToolController<S>(
           {...(onModalChange ? { onModalChange } : {})}
           materializingCount={props.countWithoutOwnSeries?.(reparent.plan.leafIds) ?? 0}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
+          {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
           features={resolveFeatures()}
           plan={reparent.plan}
           initialChoice={optionsChoice}

@@ -1,0 +1,87 @@
+// 所属変更の板の「後の記録への引き継ぎ」の予告の文（B160）。年の計算は確定と同じ `planParentCarry`。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchorEntry } from '../../domain/anchor-series';
+import { CARRY_DESTINATION } from '../../domain/affiliation/parent-carry';
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import type { FeatureHistory } from '../../domain/persistence/serialize';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
+
+import { reparentCarryNotice } from './carry-notice';
+import { REPARENT_STRINGS } from './strings';
+
+const calendar = getCalendar('gregorian');
+const y = timePointYear;
+
+/** 国 N（州 P・Q）が 0 年・3500 年に記録を持ち、Q だけ 3700 年に国 D へ移っている。国 D（州 D1）。 */
+function histories(): readonly FeatureHistory[] {
+  const p = leafTile('P', 0, 0, 10, 10, 'N');
+  const q = leafTile('Q', 10, 0, 10, 10, 'N');
+  const qd = leafTile('Q', 10, 0, 10, 10, 'D');
+  const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
+  const n = (kids: string[]) => aggregate('N', kids);
+  const vertices = [...p.vertices, ...q.vertices];
+  return [
+    {
+      featureId: fid('N'),
+      series: {
+        entries: [
+          createAnchorEntry(anchorOf('n0', [n(['P', 'Q']), p.feature, q.feature], vertices), y(0), null),
+          createAnchorEntry(anchorOf('n1', [n(['P', 'Q']), p.feature, q.feature], vertices), y(3500), null),
+          createAnchorEntry(anchorOf('n2', [n(['P']), p.feature], p.vertices), y(3700), null),
+        ],
+      },
+    },
+    {
+      featureId: fid('D'),
+      series: {
+        entries: [
+          createAnchorEntry(anchorOf('d0', [aggregate('D', ['D1']), d1.feature], d1.vertices), y(0), null),
+          createAnchorEntry(
+            anchorOf('d1', [aggregate('D', ['D1', 'Q']), d1.feature, qd.feature], [...d1.vertices, ...q.vertices]),
+            y(3700),
+            null,
+          ),
+        ],
+      },
+    },
+  ];
+}
+
+describe('reparentCarryNotice', () => {
+  it('後の記録が元の所属のままなら引き継ぐ年を、所属が別に決まっている記録なら止まる年を言う', () => {
+    const lines = reparentCarryNotice(
+      histories(),
+      [fid('P'), fid('Q')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('D') },
+      y(3200),
+      calendar,
+    );
+    expect(lines).toEqual([
+      REPARENT_STRINGS.previewCarryLater(['3500年', '3700年']),
+      // Q は 3700 年の記録で D の下に居る（元の所属 N と違う）ので止まる。
+      REPARENT_STRINGS.previewCarryStops(['3700年']),
+    ]);
+  });
+
+  it('新しく作る上位領域は、どの下位領域の新しい所属も止まる年に終わると言う', () => {
+    const lines = reparentCarryNotice(histories(), [fid('Q')], { kind: CARRY_DESTINATION.Created }, y(3200), calendar);
+    expect(lines).toEqual([
+      REPARENT_STRINGS.previewCarryLater(['3500年']),
+      REPARENT_STRINGS.previewCarryStops(['3700年']),
+      REPARENT_STRINGS.previewCreatedEnds('3700年'),
+    ]);
+  });
+
+  it('後の記録が無ければ何も言わない', () => {
+    expect(
+      reparentCarryNotice(histories(), [fid('P')], { kind: CARRY_DESTINATION.Top }, y(3800), calendar),
+    ).toEqual([]);
+  });
+
+  it('年が 3 つ以上なら 2 つと件数で言う（素性の欄の予告と同じ作法）', () => {
+    expect(REPARENT_STRINGS.previewCarryLater(['1年', '2年', '3年', '4年'])).toContain('1年・2年ほか 2 件');
+  });
+});
