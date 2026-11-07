@@ -1246,7 +1246,7 @@ function createAccumulatingApply<Snapshot>(
  */
 export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
   const ports: ConsistencyPorts<DomainRoot, AddSnapshot> = {
-    applyProposal: (current, proposal) => applyAddProposal(current, proposal),
+    applyProposal: (current, proposal) => applyAddProposal(current, proposal, calendar),
     checkTime: checkTimeOver,
     checkConstraints,
     detectSpatial: (resultState) => {
