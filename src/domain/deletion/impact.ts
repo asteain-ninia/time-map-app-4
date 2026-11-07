@@ -13,7 +13,7 @@
 // 恒久文書へ数を書き写さない規約（開発ガイド §2.6）と同じ理由で、画面の文もこの結果から
 // 組み立てる。
 
-import { FEATURE_KIND, type Feature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 
@@ -61,21 +61,6 @@ export interface DeletionImpact {
   readonly verdict: DeleteVerdict;
 }
 
-/** 1 つの地物が参照している頂点 ID を列挙する（種類ごとの持ち方の違いをここで吸収）。 */
-function vertexIdsOf(feature: Feature): readonly VertexId[] {
-  switch (feature.kind) {
-    case FEATURE_KIND.Point:
-      return [feature.vertexId];
-    case FEATURE_KIND.Line:
-      return feature.vertexIds;
-    case FEATURE_KIND.Leaf:
-      return feature.shape.rings.flatMap((r) => r.vertexIds);
-    case FEATURE_KIND.Aggregate:
-      // 集約は形状を持たない（FR-35）。形は下位領域の和として算出される。
-      return [];
-  }
-}
-
 /**
  * `targetId` を全部の年から消したときに何が起きるかを数える（純粋）。
  *
@@ -105,12 +90,12 @@ export function describeDeletionImpact(
     const target = features.find((f) => f.id === targetId);
     if (target !== undefined) {
       if (target.kind !== FEATURE_KIND.Aggregate) ownsShape = true;
-      for (const v of vertexIdsOf(target)) vertexIds.add(v);
+      for (const v of referencedVertexIds(target)) vertexIds.add(v);
     }
     // 共有の判定のため、対象以外が参照している頂点も同じ走査で集める（決定 (5)）。
     for (const f of features) {
       if (f.id === targetId) continue;
-      for (const v of vertexIdsOf(f)) otherVertexIds.add(v);
+      for (const v of referencedVertexIds(f)) otherVertexIds.add(v);
     }
     // 昇格する下位領域は「対象を親としている地物」＝ referencesInAnchor の childRefs。
     // 双方向の列挙を再実装せず、同じ関数を通す（教訓 5.21 / 単一の真実源）。

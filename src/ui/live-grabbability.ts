@@ -27,7 +27,9 @@ import type { DomainProject } from '../domain/persistence/index';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { TimePoint } from '../domain/time/time-point';
 
+import type { FilterState } from './discovery/index';
 import { resolveDisplayFor } from './map/display-resolution-cache';
+import { vertexOwnersUnderFilter } from './map/filtered-display';
 import type { DisplayControl } from './state/session';
 import type { DisplayGrabbabilityResolver } from './state/grabbability';
 
@@ -37,8 +39,9 @@ import type { DisplayGrabbabilityResolver } from './state/grabbability';
  * CURRENT committed root (a load / new / edit / undo swaps it wholesale), never a
  * stale capture.
  *
- * `displayOwnersAt(t, control)` returns a LAZY {@link VertexOwnerLookup} over
- * resolveDisplayFor's `owners` map for `(root, t, control)` — the EXACT vertex →
+ * `displayOwnersAt(t, control, filter)` returns a LAZY {@link VertexOwnerLookup} over
+ * the owners map for `(root, t, control, filter)` (`vertexOwnersUnderFilter` — 絞り込みが
+ * 効いていれば見えている地物の中で選び直した持ち主、B42) — the EXACT vertex →
  * owning-feature map the live hit-test grabs from and the property panel's context
  * classification reads (単一真実源). LAZY: the display resolution runs only when
  * `ownerOf` is actually called (revalidateForDisplay never consults it for an
@@ -50,9 +53,10 @@ export function createLiveGrabbabilityResolver(
   getRoot: () => DomainProject,
 ): DisplayGrabbabilityResolver {
   return {
-    displayOwnersAt: (time: TimePoint, control: DisplayControl) => ({
+    displayOwnersAt: (time: TimePoint, control: DisplayControl, filter: FilterState) => ({
       ownerOf: (vertexId: VertexId): FeatureId | null =>
-        resolveDisplayFor(getRoot(), time, control).owners.get(vertexId) ?? null,
+        vertexOwnersUnderFilter(resolveDisplayFor(getRoot(), time, control), filter).get(vertexId) ??
+        null,
     }),
   };
 }

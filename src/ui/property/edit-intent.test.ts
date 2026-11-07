@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createPointFeature } from '../../domain/feature';
+import { createPointFeature, withKindLabel, withReferenceName } from '../../domain/feature';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
 
@@ -58,6 +58,16 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
   it('isNoOpEdit is false when only the参照名 changed (FR-98 も保存の対象)', () => {
     const changed = { ...valuesFromFeature(feature), referenceName: '出界百科: 織田領' };
     expect(isNoOpEdit(feature, changed)).toBe(false);
+  });
+
+  it('isNoOpEdit: 空白だけ・前後の空白は種別と参照名の正規化を通して比べる（幽霊の取り消しを作らない）', () => {
+    // 付いていない種別・参照名に空白だけを打っても、保存すると同じ地物になる。
+    expect(isNoOpEdit(feature, { ...valuesFromFeature(feature), kindLabel: '   ' })).toBe(true);
+    expect(isNoOpEdit(feature, { ...valuesFromFeature(feature), referenceName: '  ' })).toBe(true);
+    const labelled = withReferenceName(withKindLabel(feature, '州'), '出界百科: 織田領');
+    expect(isNoOpEdit(labelled, { ...valuesFromFeature(labelled), kindLabel: ' 州 ' })).toBe(true);
+    expect(isNoOpEdit(labelled, { ...valuesFromFeature(labelled), referenceName: ' 出界百科: 織田領 ' })).toBe(true);
+    expect(isNoOpEdit(labelled, { ...valuesFromFeature(labelled), kindLabel: '' })).toBe(false);
   });
 
   it('isNoOpEdit is false when a color field changed', () => {

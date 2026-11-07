@@ -217,16 +217,31 @@ export function normalizeDetailDocument(detailDocument: string | undefined): str
 }
 
 /**
- * Canonicalize a参照名 (FR-98): `''` collapses to `undefined` (absent), the same
- * single canonical-empty rule as {@link normalizeDetailDocument}. Enforced at both
- * construction boundaries ({@link buildCommon} — every constructor and the persistence
- * deserializer — and {@link withReferenceName}). No length bound: like kindLabel, it
- * is a short free label and the schema declares no maximum either (WRITE⊆READ holds
- * trivially).
+ * Canonicalize a参照名 (FR-98): 前後の空白を落とし、空なら `undefined`（absent）。空白だけの参照名が
+ * そのまま保存され、詳細表示に「（なし）」が出なかった（検証の指摘 D3）。the same single
+ * canonical-empty rule as {@link normalizeDetailDocument}（作業メモは改行・末尾の空白を保つので
+ * trim しない）. Enforced at both construction boundaries ({@link buildCommon} — every constructor
+ * and the persistence deserializer — and {@link withReferenceName}). No length bound: like
+ * kindLabel, it is a short free label and the schema declares no maximum either.
  */
 export function normalizeReferenceName(referenceName: string | undefined): string | undefined {
-  if (referenceName === undefined || referenceName.length === 0) return undefined;
-  return referenceName;
+  return normalizeShortLabel(referenceName);
+}
+
+/**
+ * Canonicalize a種別ラベル (FR-40): 参照名と同じ規則（前後の空白を落とし、空なら absent）。
+ * {@link buildCommon}（構築と読み込み）と {@link withKindLabel}（書き換え）の両方が通る 1 本。
+ * 空文字を absent へ落とす写しが UI 側に散っていた（§5.44）。
+ */
+export function normalizeKindLabel(kindLabel: string | undefined): string | undefined {
+  return normalizeShortLabel(kindLabel);
+}
+
+/** 1 行の自由なラベル（種別・参照名）の正規化。前後の空白を落とし、空なら absent。 */
+function normalizeShortLabel(label: string | undefined): string | undefined {
+  if (label === undefined) return undefined;
+  const trimmed = label.trim();
+  return trimmed.length === 0 ? undefined : trimmed;
 }
 
 function buildCommon(
@@ -247,7 +262,8 @@ function buildCommon(
     referenceName?: string;
     directDomain?: true;
   } = { id, attributes, color };
-  if (optional.kindLabel !== undefined) common.kindLabel = optional.kindLabel;
+  const kindLabel = normalizeKindLabel(optional.kindLabel);
+  if (kindLabel !== undefined) common.kindLabel = kindLabel;
   if (optional.parentId !== undefined) common.parentId = optional.parentId;
   const detailDocument = normalizeDetailDocument(optional.detailDocument);
   if (detailDocument !== undefined) common.detailDocument = detailDocument;
@@ -409,14 +425,19 @@ export function withParentId<F extends Feature>(
   return next as F;
 }
 
+/**
+ * Replace the種別ラベル (FR-40). `undefined`、`''`、空白だけは「付いていない」（key removed —
+ * {@link normalizeKindLabel} is the single canonical-empty rule）.
+ */
 export function withKindLabel<F extends Feature>(
   feature: F,
   kindLabel: string | undefined,
 ): F {
   const next: Record<string, unknown> = { ...feature };
   delete next['kindLabel'];
-  if (kindLabel !== undefined) {
-    next['kindLabel'] = kindLabel;
+  const normalized = normalizeKindLabel(kindLabel);
+  if (normalized !== undefined) {
+    next['kindLabel'] = normalized;
   }
   return next as F;
 }

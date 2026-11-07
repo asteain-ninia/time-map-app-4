@@ -57,7 +57,7 @@ import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consisten
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
-import { timePointYear } from '../domain/time/time-point';
+import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, withVertexCoordinate, type Vertex } from '../domain/vertex';
 import {
   createLiveAddBinding,
@@ -66,11 +66,13 @@ import {
   createLiveKnifeBinding,
   createLiveMergeBinding,
   createLiveShapeEditBinding,
+  createVertexDeleteBinding,
   type DomainRoot,
 } from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 
 const calendar = getCalendar('gregorian');
+const timePointYearOf = (t: TimePoint): number => t.year;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const T = timePointYear(1000);
 
@@ -311,13 +313,20 @@ describe('凹みを埋める頂点の削除が、後の年の面を覆う', () =
     return createEditProposal(feature.id, T, snapshot);
   }
 
-  it('形を変える編集の束ねは板を出す', () => {
+  it('App と同じ頂点の削除の束ね（createVertexDeleteBinding）は板を出す', () => {
     const root = project([
       history('A', [{ year: 1000, features: [leaf('A', 5)], vertices: bodies('a', concave) }]),
       history('B', [{ year: 1500, features: [leaf('B')], vertices: inside() }]),
     ]);
     expect(loadIssues(root)).toEqual([]);
-    const first = paused(bindingOf(root).startProcess(deleteDent(root, 'A')));
+    // App の `vertexDeleteBinding` と同じ 1 本を通す（検証の指摘 A1。`createLiveEditBinding` へ戻すと赤）。
+    let n = 0;
+    const binding = createVertexDeleteBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+    });
+    const first = paused(binding.startProcess(deleteDent(root, 'A')));
     expect(first.conflicts.map((c) => c.id)).toEqual(['A__B']);
     expect(first.conflicts[0]!.slices).toEqual([timePointYear(1500)]);
   });
@@ -381,6 +390,74 @@ describe('吸着の付け替えは、頂点を引かない錨の先へも届く'
     ]);
     const after = snapped(root);
     expect(citedAt(after, 'A', 'A', 2000)).toContain('s@11,11');
+    expect(loadIssues(after).filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
+  });
+
+  it('吸着先が後の年に動くなら、その年をまたいで続く錨は割って、先は自分の id に戻す（GPT の審査）', () => {
+    // A の 2000 年の錨は終わりが無く 2500 年を越えて続く。D の d は 2500 年に動く。
+    const Dmoved = corners('D', [['d', 23, 22], ['d1', 25, 22], ['d2', 25, 20], ['d3', 23, 20]]);
+    const root = project([
+      history('A', [
+        { year: 1000, features: [A.feature], vertices: A.vertices },
+        { year: 1500, features: [A1500.feature], vertices: A1500.vertices },
+        { year: 2000, features: [A.feature], vertices: A.vertices },
+      ]),
+      history('B', [{ year: 1000, features: [B.feature], vertices: B.vertices }]),
+      history('D', [
+        { year: 1000, features: [D.feature], vertices: D.vertices },
+        { year: 2500, features: [Dmoved.feature], vertices: Dmoved.vertices },
+      ]),
+    ]);
+    expect(loadIssues(root)).toEqual([]);
+    const after = snapped(root);
+    // 2500 年の手前は共有する。
+    expect(citedAt(after, 'A', 'A', 2000)).toContain('d@13,22');
+    expect(citedAt(after, 'B', 'B', 2000)).toContain('d@13,22');
+    // 2500 年からは自分の id を吸着先の座標で持つ（座標だけ揃う）。D の錨はそのまま。
+    expect(citedAt(after, 'A', 'A', 2500)).toContain('s@13,22');
+    expect(citedAt(after, 'B', 'B', 2500)).toContain('s@13,22');
+    expect(citedAt(after, 'D', 'D', 2500)).toContain('d@23,22');
+    expect(after.histories.find((h) => h.featureId === asFeatureId('D'))).toBe(
+      root.histories.find((h) => h.featureId === asFeatureId('D')),
+    );
+    expect(after.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries.map((e) => timePointYearOf(e.start))).toEqual([1000, 1500, 2000, 2500]);
+    expect(after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries.map((e) => timePointYearOf(e.start))).toEqual([1000, 2500]);
+    expect(loadIssues(after).filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
+  });
+
+  it('吸着した年の錨そのものが吸着先の動く年をまたいで続くときも、同じ年で割る', () => {
+    const Dmoved = corners('D', [['d', 23, 22], ['d1', 25, 22], ['d2', 25, 20], ['d3', 23, 20]]);
+    const root = project([
+      history('A', [{ year: 1000, features: [A.feature], vertices: A.vertices }]),
+      history('D', [
+        { year: 1000, features: [D.feature], vertices: D.vertices },
+        { year: 2500, features: [Dmoved.feature], vertices: Dmoved.vertices },
+      ]),
+    ]);
+    expect(loadIssues(root)).toEqual([]);
+    const after = snapped(root);
+    expect(citedAt(after, 'A', 'A', 1000)).toContain('d@13,22');
+    expect(citedAt(after, 'A', 'A', 2500)).toContain('s@13,22');
+    expect(loadIssues(after).filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
+  });
+
+  it('吸着先が動く年に錨が始まっている履歴は割らない（錨が増えない）', () => {
+    const Dmoved = corners('D', [['d', 23, 22], ['d1', 25, 22], ['d2', 25, 20], ['d3', 23, 20]]);
+    const root = project([
+      history('A', [
+        { year: 1000, features: [A.feature], vertices: A.vertices },
+        { year: 2500, features: [A.feature], vertices: A.vertices },
+      ]),
+      history('D', [
+        { year: 1000, features: [D.feature], vertices: D.vertices },
+        { year: 2500, features: [Dmoved.feature], vertices: Dmoved.vertices },
+      ]),
+    ]);
+    const after = snapped(root);
+    expect(citedAt(after, 'A', 'A', 1000)).toContain('d@13,22');
+    // 座標の引き継ぎは s が本当に動くまで届くので、2500 年の s は吸着先の座標。id は s のまま。
+    expect(citedAt(after, 'A', 'A', 2500)).toContain('s@13,22');
+    expect(after.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries).toHaveLength(2);
     expect(loadIssues(after).filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
   });
 });

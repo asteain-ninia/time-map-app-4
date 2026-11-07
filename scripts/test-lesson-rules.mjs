@@ -157,6 +157,21 @@ export const SNAPSHOT_FILES = {
   'ux-cluster.spec.ts-snapshots': ['shell-no-scrollbars-win32.png', 'timeline-readable-win32.png'],
 };
 
+// ---- A1 App の頂点の削除の束ね ----
+
+/**
+ * App が頂点の削除に使う束ねは `createVertexDeleteBinding` 1 本（形を変える編集の束ね。凹みを埋める削除が
+ * 後の年の面を覆う形を板で止める）。単体テストはこの関数を直接呼ぶので、App の結線だけを別の束ねへ
+ * 戻しても単体では捕まらない（GPT の審査）。App の変数の初期化がこの関数を呼ぶことをソースの走査で見る。
+ */
+export const VERTEX_DELETE_BINDING_WIRING = {
+  file: 'src/ui/App.tsx',
+  variable: 'vertexDeleteBinding',
+  factory: 'createVertexDeleteBinding',
+  /** 戻してはいけない束ね（全部の組を調べる束ね・形を変える編集の束ねを直に呼ぶ形）。 */
+  forbidden: ['createLiveEditBinding', 'createLiveShapeEditBinding'],
+};
+
 // ---- §5.60 大規模データの E2E ----
 
 /**

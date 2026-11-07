@@ -20,8 +20,10 @@ import {
   setIndividualHidden,
   setKindVisible,
 } from '../discovery/index';
-import { clearDisplayResolutionCache } from './display-resolution-cache';
-import { clearFilteredDisplayCache } from './filtered-display';
+import { clearDisplayResolutionCache, resolveDisplayFor } from './display-resolution-cache';
+import { clearFilteredDisplayCache, vertexOwnersUnderFilter } from './filtered-display';
+import { createLiveGrabbabilityResolver } from '../live-grabbability';
+import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 import type { GeoMultiPolygon } from '../../domain/geometry/index';
 import { HIT_KIND } from '../../domain/selection';
 import type { DomainRoot } from '../consistency-binding';
@@ -1499,6 +1501,20 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
       const rect = verticesInRectangle({ root, time, filter }, { lon: 3.5, lat: -0.5 }, { lon: 4.5, lat: 0.5 });
       expect(rect?.ownerFeatureId).toBe(visibleId);
       expect([...(rect?.vertexIds ?? [])]).toEqual([asVertexId('va-1')]);
+    });
+
+    it('選択の見直しと素性欄・右クリックの分類が読む持ち主も、見えている地物（B42 の残り、§5.44）', () => {
+      const { root, hiddenId, visibleId } = shared();
+      const filter = setIndividualHidden(DEFAULT_FILTER_STATE, hiddenId, true);
+      const resolution = resolveDisplayFor(root, time, DEFAULT_DISPLAY_CONTROL);
+      // 当たり判定が引く表と同じ 1 本。
+      expect(vertexOwnersUnderFilter(resolution, filter).get(asVertexId('va-1'))).toBe(visibleId);
+      // 絞り込みが効いていなければ最初の持ち主（索引そのもの）。
+      expect(vertexOwnersUnderFilter(resolution, DEFAULT_FILTER_STATE)).toBe(resolution.owners);
+      // 選択の見直しが読む口（store へ注入する本物）。
+      const resolver = createLiveGrabbabilityResolver(() => root);
+      expect(resolver.displayOwnersAt(time, DEFAULT_DISPLAY_CONTROL, filter).ownerOf(asVertexId('va-1'))).toBe(visibleId);
+      expect(resolver.displayOwnersAt(time, DEFAULT_DISPLAY_CONTROL, DEFAULT_FILTER_STATE).ownerOf(asVertexId('va-1'))).toBe(hiddenId);
     });
 
     it('隠れている地物しか引いていない頂点は、これまでどおり当たらない', () => {

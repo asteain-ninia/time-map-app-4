@@ -131,6 +131,7 @@ export {
   MAX_DETAIL_DOCUMENT_LENGTH,
   withReferenceName,
   normalizeReferenceName,
+  normalizeKindLabel,
   withAttributes,
   withColor,
   withPointVertexId,
@@ -915,6 +916,7 @@ export {
   MSG_AFFILIATION_HIERARCHY,
   MSG_AFFILIATION_LONG_EDGE,
   MSG_AFFILIATION_REMAINDER_MISMATCH,
+  MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_INTERNAL,
   affiliationRejectMessage,
 } from './affiliation/index';

@@ -37,6 +37,7 @@ import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 
+import { useImeComposition } from '../ime-composition';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { hiddenReasonsUnderFilter } from '../map/filtered-display';
@@ -406,7 +407,7 @@ function LedgerRowView(props: {
  * ボタンを押しただけ**のことがあり、利用者から見れば打ちかけが理由なく消えるので、
  * 理由を出す側へ流す（`onBlurAway`）。旧版は両方を `onCancel` 1 本に流していた。
  */
-function InlineInput(props: {
+export function InlineInput(props: {
   readonly testid: string;
   readonly ariaLabel: string;
   readonly initial: string;
@@ -417,6 +418,8 @@ function InlineInput(props: {
   const { testid, ariaLabel, initial, onCommit, onCancel, onBlurAway } = props;
   const [value, setValue] = useState(initial);
   const ref = useRef<HTMLInputElement | null>(null);
+  /** 日本語変換を確定する Enter・取り消す Escape を、保存・やめると取り違えない（素性欄の 3 欄と同じ）。 */
+  const ime = useImeComposition();
   useEffect(() => {
     ref.current?.focus();
     ref.current?.select();
@@ -431,7 +434,9 @@ function InlineInput(props: {
       title={LEDGER_STRINGS.renameHint}
       value={value}
       onChange={(e) => setValue(e.target.value)}
+      {...ime.handlers}
       onKeyDown={(e) => {
+        if (ime.isComposing(e)) return;
         if (e.key === 'Enter') {
           e.preventDefault();
           e.stopPropagation();
@@ -442,7 +447,10 @@ function InlineInput(props: {
           onCancel();
         }
       }}
-      onBlur={() => onBlurAway()}
+      onBlur={() => {
+        ime.reset();
+        onBlurAway();
+      }}
     />
   );
 }

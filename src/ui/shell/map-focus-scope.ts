@@ -30,6 +30,26 @@ export const NO_REPEAT_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.ToolsSurvey,
 ]);
 
+/**
+ * **道具が鍵盤を持っているあいだ**（止めている間に通す集合だけが効くとき）に限って、押しっぱなしで
+ * 繰り返さない打鍵（B64）。道具の点を戻し切った打鍵の続きが、そのまま確定済みの編集を取り消してしまう。
+ * 通常の経路の Ctrl+Z の押しっぱなしは今までどおり繰り返す ―― 止める理由が違うので集合は分け
+ * （§5.30）、判定は {@link refusesKeyRepeat} の 1 本に寄せる。
+ */
+const NO_REPEAT_WHILE_SUSPENDED_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
+  COMMAND_ID.EditUndo,
+  COMMAND_ID.EditRedo,
+]);
+
+/**
+ * 押しっぱなし（`KeyboardEvent.repeat`）の打鍵を捨てるか。「押しっぱなしで繰り返さない」の規則は
+ * ここ 1 か所（上の 2 つの集合）にある。`suspended` は道具が鍵盤を持っているあいだ（`useShortcuts` の
+ * `suspended`）。
+ */
+export function refusesKeyRepeat(id: CommandId, suspended: boolean): boolean {
+  return NO_REPEAT_COMMANDS.has(id) || (suspended && NO_REPEAT_WHILE_SUSPENDED_COMMANDS.has(id));
+}
+
 /** 地図の区画と、道具のレール（上の説明）。 */
 const MAP_FOCUS_SCOPE_SELECTOR = '.map-area, .toolbar';
 

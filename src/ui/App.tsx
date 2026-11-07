@@ -312,6 +312,7 @@ import { derivedDepths, isDepthUndefined } from '../domain/hierarchy';
 import {
   isEmphasizedByOtherAxisUnderFilter,
   isFeatureVisibleUnderFilter,
+  vertexOwnersUnderFilter,
 } from './map/filtered-display';
 // (fr100) the U33 auto-recolor funnel wrapper — structure + recolor as ONE undo unit.
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
@@ -2045,10 +2046,10 @@ export function App(): JSX.Element {
   // base detectSpatial with the proposal-bound detection, so the FR-88 完了時
   // 整合性維持プロセス (時間整合 + 制約 + 空間競合検出) genuinely fires on the delete.
   // 頂点を消すと形が広がることがある（凹みを埋める）ので、ほかの形を変える編集と同じ束ねで、その編集が
-  // 効く後の年の重なりまで見る。
+  // 効く後の年の重なりまで見る。束ねの選択は `createVertexDeleteBinding` 1 本（単体テストも同じ 1 本を通す）。
   const vertexDeleteBinding = useMemo(
     () =>
-      createLiveShapeEditBinding({
+      createVertexDeleteBinding({
         getRoot: () => store.getState().domain,
         // U4 study fix — id minters for the U06 resolution write-back (shared series;
         // without them a vertex-delete conflict could never be resolved, only Cancelled).
@@ -2402,7 +2403,8 @@ export function App(): JSX.Element {
           featureKindLookup: {
             kindOf: (fid) => featureByIdAt(s.domain, s.currentTime, fid)?.kind ?? null,
           },
-          ownerLookup: ownerLookupFromMap(resolution.owners),
+          // 持ち主は絞り込みを踏まえた 1 本から（B42。当たり判定・選択の見直し・素性欄と同じ）。
+          ownerLookup: ownerLookupFromMap(vertexOwnersUnderFilter(resolution, s.filter)),
           sharedLookup: sharedLookupFromSet(sharedVertexIdsFor(resolution)),
         },
         // FR-113 Phase 2: the LIVE per-feature 強調集合 decides WHICH of「この地物を強調」/
@@ -4022,8 +4024,8 @@ export function App(): JSX.Element {
                   v.selectedOpacity,
                 ),
               ),
-              // 空文字 = 付いていない（ドメインが absent へ正規化する唯一の空の形）。
-              v.kindLabel === '' ? undefined : v.kindLabel,
+              // 空文字・空白だけ = 付いていない（withKindLabel が absent へ正規化する）。
+              v.kindLabel,
             ),
             v.detailDocument,
           ),
@@ -4241,26 +4243,13 @@ export function App(): JSX.Element {
   // the single ports.writeCamera path. Only this錨導線 calls it — a map-click
   // selection routes through the live-selection-port and never moves the view.
   /**
-   * いま選んでいる地物へ視点を合わせる（増分 3 の手直し 2 回目 / D1）。作図中は
-   * `focusCameraOnFeature` が視点を止めるので、**下書きを片付けた追加の道具**が
-   * このあとで呼び直す（設計書 §D.2「捨てる（確認つき）＋カメラを合わせる」）。
+   * 地物へ視点を合わせる本体（下書きの関門より後ろ）。一覧の行（{@link focusCameraOnFeature}）と、
+   * 下書きを片付けた道具の呼び直し（{@link focusCameraOnSelection}）が同じ 1 本を通るので、
+   * ［捨てる］のあとも一覧で選んだときと同じに、隠れていれば視点を合わせて「隠している」と言う
+   * （B118 (1) の残り。前は片付けた道具の呼び直しだけが表示条件の門で黙って止まっていた）。
    */
-  const focusCameraOnSelection = useCallback((): void => {
-    const featureId = store.getState().activeFeature;
-    if (featureId === null) return;
-    if (!isToolTargetVisible(featureId)) return;
-    fitCameraToFeatureRef.current?.(featureId);
-  }, [store, isToolTargetVisible]);
-
-  const focusCameraOnFeature = useCallback(
+  const focusCameraOnFeatureNow = useCallback(
     (featureId: FeatureId): void => {
-      // **作図中は視点を飛ばさない**（増分 3 の手直し D2。バグ狩り #7）。打ちかけの下書きを
-      // 抱えたまま一覧の行を押すと、地図だけが世界の反対側へ飛び、そのあと打った点が
-      // **世界をまたぐ形**になった（下書きは残るので、利用者は何が起きたか分からない）。
-      // 一覧で選ぶこと自体は妨げない ―― 素性を見たいだけのことがあるので。
-      // 分ける・穴あけ・輪郭も、下書きを持っているあいだは同じ（B118。片付けた道具が呼び直す）。
-      if (addDrawing || toolHoldsDraftRef.current) return;
-
       const s = store.getState();
       // **隠れている地物でも、選んでいるなら視点を合わせる**（2026-09-06、2 回目の手直し）。
       //
@@ -4313,7 +4302,32 @@ export function App(): JSX.Element {
       );
       if (note !== null) announceResult(note);
     },
-    [isToolTargetVisible, addDrawing, store, announceResult],
+    [isToolTargetVisible, store, announceResult],
+  );
+
+  /**
+   * いま選んでいる地物へ視点を合わせる（増分 3 の手直し 2 回目 / D1）。作図中は
+   * `focusCameraOnFeature` が視点を止めるので、**下書きを片付けた道具**（追加・分ける・穴あけ・輪郭）が
+   * このあとで呼び直す（設計書 §D.2「捨てる（確認つき）＋カメラを合わせる」）。道具の印
+   * （`toolHoldsDraftRef`）は描画のあとで下りるので、ここでは関門を見ない。
+   */
+  const focusCameraOnSelection = useCallback((): void => {
+    const featureId = store.getState().activeFeature;
+    if (featureId === null) return;
+    focusCameraOnFeatureNow(featureId);
+  }, [store, focusCameraOnFeatureNow]);
+
+  const focusCameraOnFeature = useCallback(
+    (featureId: FeatureId): void => {
+      // **作図中は視点を飛ばさない**（増分 3 の手直し D2。バグ狩り #7）。打ちかけの下書きを
+      // 抱えたまま一覧の行を押すと、地図だけが世界の反対側へ飛び、そのあと打った点が
+      // **世界をまたぐ形**になった（下書きは残るので、利用者は何が起きたか分からない）。
+      // 一覧で選ぶこと自体は妨げない ―― 素性を見たいだけのことがあるので。
+      // 分ける・穴あけ・輪郭も、下書きを持っているあいだは同じ（B118。片付けた道具が呼び直す）。
+      if (addDrawing || toolHoldsDraftRef.current) return;
+      focusCameraOnFeatureNow(featureId);
+    },
+    [addDrawing, focusCameraOnFeatureNow],
   );
 
   // HB-3 ROOT FIX — mount the three sidebar sections (プロパティ / 地物一覧 / イベント
@@ -5672,6 +5686,7 @@ import {
   createLiveAddBinding,
   createLiveEditBinding,
   createLiveShapeEditBinding,
+  createVertexDeleteBinding,
   createLiveKnifeBinding,
   createLiveMergeBinding,
   createLiveAffiliationBinding,
