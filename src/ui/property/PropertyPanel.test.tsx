@@ -1369,6 +1369,42 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('織田領');
   });
 
+  it('同じ年のまま地物が居なくなったときは、［元の場所へ戻る］を押せなくして理由を言う（バグ狩り 1-5）', () => {
+    // 月の付いた年で名前を打ちかけ、時間軸の右クリックで同じ年に終わらせた形。戻る先が
+    // 「いまの年」そのものなので、押しても何も起きず板だけが残っていた。
+    const store = storeAt(timePointYearMonth(1600, 5));
+    // 終わらせると錨が入れ替わる（編集対象の同一性が変わる）。
+    const snap = createAnchorSnapshot([], createVertexStore([]));
+    const endedSeries: AnchorSeries = {
+      entries: [
+        createAnchorEntry(createAnchor(asAnchorId('z1'), snap), timePointYearMonthDay(1560, 1, 1), timePointYearMonth(1600, 5)),
+      ],
+    };
+    const panel = (present: boolean) => (
+      <PropertyPanel
+        store={store}
+        featureLookup={{ featureAt: (id) => (present && id === fA ? featureA() : null) }}
+        anchorLookup={present ? anchorLookup : { anchorSeriesOf: () => endedSeries }}
+        editDispatch={{ dispatchEdit: () => {} }}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />
+    );
+    const { rerender } = render(panel(true));
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+      target: { value: '打ちかけ' },
+    });
+    rerender(panel(false));
+
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-keep-reason')).toHaveTextContent(
+      PROPERTY_STRINGS.draftDiscardKeepUnavailable,
+    );
+    // 捨てる手は残る。
+    expect(screen.getByTestId('draft-discard-drop')).toBeEnabled();
+  });
+
   it('打ちかけが無ければ確認は出ない（連拍で邪魔にならない）', () => {
     const store = storeAt(timePointYear(1200));
     renderPanel(store);
