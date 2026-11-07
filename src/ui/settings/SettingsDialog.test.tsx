@@ -28,7 +28,7 @@ import {
   validateBackupDraft,
 } from './useBackupSettings';
 import { APP_STRINGS } from '../shell/strings';
-import { BACKUP_SETTINGS_STRINGS, PROJECT_FIELD_STRINGS } from './strings';
+import { APP_FIELD_STRINGS, BACKUP_SETTINGS_STRINGS, PROJECT_FIELD_STRINGS } from './strings';
 import { type SettingsStorePort, useSettingsDialog, CONFIRM_STATUS } from './useSettingsDialog';
 import { REJECTION } from './validation';
 
@@ -321,7 +321,7 @@ describe('空の欄の［保存］（1-12）', () => {
     const store = makeStore();
     const onClose = vi.fn();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
-    const input = screen.getByLabelText('タイムライン最小年');
+    const input = screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMinYear);
     fireEvent.change(input, { target: { value: '' } });
     expect(input).toHaveValue(null);
     fireEvent.click(screen.getByTestId('settings-save'));
@@ -333,7 +333,7 @@ describe('空の欄の［保存］（1-12）', () => {
     const store = makeStore();
     const onClose = vi.fn();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
-    fireEvent.change(screen.getByLabelText('タイムライン最大年'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear), { target: { value: '' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     expect(onClose).not.toHaveBeenCalled();
     const errors = screen.getByTestId('settings-errors');
@@ -344,9 +344,9 @@ describe('空の欄の［保存］（1-12）', () => {
   it('赤道長・最大ズーム倍率・扁平率を空にすると、それぞれ空だと言う', () => {
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('最大ズーム倍率'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('扁平率'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.zoomMax), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.flattening), { target: { value: '' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     const errors = screen.getByTestId('settings-errors');
     expect(errors).toHaveTextContent(REJECTION.empty('equatorLengthKm'));
@@ -360,8 +360,8 @@ describe('空の欄の［保存］（1-12）', () => {
     const onClose = vi.fn();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} />);
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    fireEvent.change(screen.getByLabelText('描画更新頻度 (FPS)'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('共有頂点スナップ距離 (px)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.renderFps), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx), { target: { value: '' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     expect(onClose).not.toHaveBeenCalled();
     const errors = screen.getByTestId('settings-errors');
@@ -461,9 +461,9 @@ describe('project settings confirm routes to ONE undoable command (1-4)', () => 
       spyPort(store);
     render(<SettingsDialog store={port} canEdit onClose={() => {}} />);
 
-    fireEvent.change(screen.getByLabelText('プロジェクト名'), { target: { value: '三回目の名前' } });
-    fireEvent.change(screen.getByLabelText('タイムライン最小年'), { target: { value: '1000' } });
-    fireEvent.change(screen.getByLabelText('タイムライン最大年'), { target: { value: '5000' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.projectName), { target: { value: '三回目の名前' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMinYear), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear), { target: { value: '5000' } });
     fireEvent.click(screen.getByTestId('settings-palette-add'));
     fireEvent.click(screen.getByTestId('settings-save'));
 
@@ -484,7 +484,7 @@ describe('project settings confirm routes to ONE undoable command (1-4)', () => 
     const { port, commitProjectSettingsChange } = spyPort(store);
     render(<SettingsDialog store={port} canEdit onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('settings-tab-app'));
-    fireEvent.change(screen.getByLabelText('共有頂点スナップ距離 (px)'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx), { target: { value: '12' } });
     fireEvent.click(screen.getByTestId('settings-save'));
     expect(commitProjectSettingsChange).not.toHaveBeenCalled();
     expect(store.getState().appSettings.snapDistancePx).toBe(12);
