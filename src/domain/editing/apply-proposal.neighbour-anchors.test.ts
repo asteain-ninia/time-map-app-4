@@ -15,6 +15,7 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   createAggregateFeature,
   createLeafFeature,
+  createLineFeature,
   type Feature,
   type LeafFeature,
 } from '../feature';
@@ -400,5 +401,135 @@ describe('結ぶ — 後の錨で動く頂点は結んだ国に使い回さな�
       [10, 20],
       [0, 20],
     ]);
+  });
+});
+
+// --- GPT の再審査の指摘 2 件 -------------------------------------------------------------------
+
+/** 線地物 `id` が `year` 年に引く座標の並び（その履歴の頂点表で解決）。 */
+function lineCoordsAt(root: DomainProject, id: string, year: number): [number, number][] {
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, timePointYear(year), CAL);
+    if (r.kind !== 'present') continue;
+    const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
+    if (f?.kind !== 'line') continue;
+    return f.vertexIds.map((vid) => {
+      const body = getVertex(r.entry.anchor.snapshot.vertices, vid)!;
+      return [body.coordinate.lon, body.coordinate.lat];
+    });
+  }
+  throw new Error(`${id} は ${String(year)} 年に線として居ない`);
+}
+
+function lineIdsAt(root: DomainProject, id: string, year: number): string[] {
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, timePointYear(year), CAL);
+    if (r.kind !== 'present') continue;
+    const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
+    if (f?.kind !== 'line') continue;
+    return f.vertexIds.map((x) => String(x));
+  }
+  throw new Error(`${id} は ${String(year)} 年に線として居ない`);
+}
+
+describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、その錨が持つ座標を巻き戻さない（GPT の再審査 1）', () => {
+  it('線が共有する 2 点のうち、片方だけ付け替える錨で、もう片方の記録された座標はそのまま', () => {
+    // A は 600 年で終わる。線 L は A の下の辺の a0(0,0)・s1(10,0) を共有し、700 年に a0 を (-1,0) へ、
+    // 1000 年に s1 を (11,0) へ動かす。500 年に x=6 で分け、左が A を継ぐ。s1 は後で動くので新しい片は
+    // 新しい id を使い、a0 は継承先だけが引くので元の id のまま。
+    const lineAt = (a0: [number, number], s1: [number, number]) => [
+      v('l0', -5, -5),
+      v('a0', ...a0),
+      v('s1', ...s1),
+      v('l3', 15, -5),
+    ];
+    const line = createLineFeature(
+      asFeatureId('L'),
+      createBasicAttributes('L線', 0, 3000),
+      COLOR,
+      ['l0', 'a0', 's1', 'l3'].map((x) => asVertexId(x)),
+    );
+    const root = project([
+      historyOver('A', [[0, [A], A_V]], 600),
+      historyOver('L', [
+        [0, [line], lineAt([0, 0], [10, 0])],
+        [700, [line], lineAt([-1, 0], [10, 0])],
+        [1000, [line], lineAt([-1, 0], [11, 0])],
+      ]),
+    ]);
+    const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
+    // 700 年の L の a0 は記録どおり (-1,0)（付け替えの合成で (0,0) に戻されない）。
+    // （辺 a0–s1 は線 x=6 に切られるので、切り口 (6,0) も線に入る。FR-95）
+    expect(lineCoordsAt(after, 'L', 700)).toEqual([
+      [-5, -5],
+      [-1, 0],
+      [6, 0],
+      [10, 0],
+      [15, -5],
+    ]);
+    expect(lineCoordsAt(after, 'L', 1000)).toEqual([
+      [-5, -5],
+      [-1, 0],
+      [6, 0],
+      [11, 0],
+      [15, -5],
+    ]);
+    // 500・700 年の L は新しい片と同じ id で (10,0) を引く（共有が続く）。1000 年は動いたので旧 id のまま。
+    const piece = after.histories.find((h) => !['A', 'L'].includes(String(h.featureId)))!;
+    const pieceIds = ringIdsAt(after, String(piece.featureId), 500);
+    const newS1 = pieceIds.find((id) => !['a0', 's1', 's2', 'a3'].includes(id) && lineIdsAt(after, 'L', 500).includes(id));
+    expect(newS1).toBeDefined();
+    expect(lineIdsAt(after, 'L', 700)).toContain(newS1!);
+    expect(lineIdsAt(after, 'L', 1000)).toContain('s1');
+    for (const year of [500, 700, 1000]) expect(divergences(after, year)).toEqual([]);
+  });
+});
+
+describe('結ぶ — 付け替えを、座標の変わらない後ろの錨にも引き継ぐ（GPT の再審査 2）', () => {
+  it('隣の属性だけ変える中間の錨でも結んだ国と同じ id を引き、動く錨からは旧 id のまま', () => {
+    // A・B は 800 年で終わる。C は A と上の辺 a3–s2 を共有し、700 年は名前だけ変え、1000 年に s2 を動かす。
+    const cRenamed = createLeafFeature(
+      asFeatureId('C'),
+      createBasicAttributes('C国（改名）', 0, 3000),
+      COLOR,
+      C.shape,
+    );
+    const cMoved = [v('a3', 0, 10), v('s2', 12, 12), v('c2', 10, 20), v('c3', 0, 20)];
+    const root = project([
+      historyOver('A', [[0, [A], A_V]], 800),
+      historyOver('B', [[0, [BH], BH_V]], 800),
+      historyOver('C', [
+        [0, [C], C_V],
+        [700, [cRenamed], C_V],
+        [1000, [C], cMoved],
+      ]),
+    ]);
+    const { proposal, after } = mergeAt(root, ['A', 'B'], 500);
+    const resultIds = ringIdsAt(after, String(proposal.resultFeatureId), 500);
+    const OLD = ['a0', 's1', 's2', 'a3', 'b1', 'b2', 'b3'];
+    // C が 500 年に結んだ国と共有する新しい id は、700 年（名前だけ変えた錨）でも引く。
+    const sharedNew = ringIdsAt(after, 'C', 500).filter((id) => !OLD.includes(id) && resultIds.includes(id));
+    expect(sharedNew.length).toBeGreaterThan(0);
+    for (const id of sharedNew) expect(ringIdsAt(after, 'C', 700)).toContain(id);
+    expect(ringIdsAt(after, 'C', 700)).not.toContain('s2');
+    // 動く 1000 年は旧 id のまま。
+    expect(ringIdsAt(after, 'C', 1000)).toContain('s2');
+    // s2 は後で動くので結んだ国は新しい id を使う。a3 は動かないので元の id のまま。
+    expect(resultIds).not.toContain('s2');
+    expect(resultIds).toContain('a3');
+    // 座標はどの錨も記録どおり。
+    expect(coordsAt(after, 'C', 700)).toEqual([
+      [0, 10],
+      [10, 10],
+      [10, 20],
+      [0, 20],
+    ]);
+    expect(coordsAt(after, 'C', 1000)).toEqual([
+      [0, 10],
+      [12, 12],
+      [10, 20],
+      [0, 20],
+    ]);
+    for (const year of [500, 700, 1000]) expect(divergences(after, year)).toEqual([]);
   });
 });
