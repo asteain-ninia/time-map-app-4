@@ -2116,7 +2116,7 @@ function beforeBodiesAcrossHistories(
  * - 判定は **輪（線）ごと**。その id を既に引いている輪には入れない（同じ頂点を 2 度
  *   引かせない）。押した地物も対象で、同じ辺を引く別の輪（隣り合う穴どうし）にも入る。
  * - T の時点で効いている錨に入れ、さらに **T より後ろの錨へも引き継ぐ**（a と b が続けて
- *   並ぶ輪が無い錨に来たら、その履歴はそこで打ち切る）。
+ *   並ぶ輪が無い錨は飛ばして先へ進み、足した頂点がその錨の辺の上に乗らない錨で打ち切る。B150）。
  * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
@@ -2197,16 +2197,30 @@ function applyEdgeInsertToHistories(
     // (2) **T より後ろの錨へも引き継ぐ**（再検証 重 2-1。共有頂点の移動を後ろの錨へ引き継ぐ
     // 増分 3 の決定 (2) と同じ考え方）。入れないと、隣どうしで錨の切れ目が違うとき、後ろの
     // 年で片方にだけ頂点がある T 字が残り、足した頂点を動かすとそこで境界が裂ける。
-    // 古い順に歩き、**a と b がまだ続けて並ぶ輪**へ同じ頂点を入れる。a と b が続く輪が 1 つも
-    // 無い錨に来たら、その履歴はそこで打ち切る（記録された歴史でその辺が変わったので、
-    // それより先へは持ち込まない）。クリックで足した頂点は辺の上にあるので、後ろの年の形は
-    // 変わらない（「保存は見ている年に効かせる」と矛盾しない）。
+    // 古い順に歩き、**a と b がまだ続けて並ぶ輪**へ同じ頂点を入れる。歩き方は分けるの切り口の
+    // 引き継ぎ（`carrySplitIntoLaterAnchors` の (b)。B144・B145）と同じ（B150）:
+    // - a と b が続く輪が 1 つも無い錨（隣がその辺を引かない・遠くへ移った・間に頂点を足した）は
+    //   触らずに先へ進む。以前はここで打ち切っていたので、後の錨で元の辺に戻ると、終わりの無い
+    //   押した地物とのあいだに T 字が残った。
+    // - a–b の辺はあるが、足した頂点がその錨の辺の途中に乗らない（端がその錨で辺の延長上でない所へ
+    //   動いた、または延長上でも頂点が辺の外に出た）なら入れず、そこで打ち切る。入れると辺から
+    //   外れた点ができてその年の隣の形が変わる（足した頂点の体は年の中で 1 つの座標なので、寄せて
+    //   入れることもできない）。
+    // 入れる錨では頂点は辺の上にあるので、後ろの年の形は変わらない（「保存は見ている年に効かせる」と
+    // 矛盾しない）。
     series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap, entry) => {
       if (!snap.features.some((f) => containersHaveEdge(f, startIds, endIds, seamIds))) {
-        return STOP_CARRYING;
+        return null;
       }
       const seam = seamFor(entry.start);
       const store = withBody(snap.vertices, seam);
+      const body = getVertex(store, seam.vertex.id);
+      if (
+        body === undefined ||
+        !seamsLieOnEdge([{ vertex: body, coordinate: body.coordinate }], store, insert.startVertexId, insert.endVertexId)
+      ) {
+        return STOP_CARRYING;
+      }
       const features = insertInto(snap.features, store, seam);
       return features === null ? null : createAnchorSnapshot(features, store);
     });

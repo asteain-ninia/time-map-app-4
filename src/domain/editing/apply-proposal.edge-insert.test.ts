@@ -266,8 +266,9 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
     }
   });
 
-  it('a と b が続かなくなった錨から先へは入れない（記録された歴史でその辺が変わった）', () => {
+  it('a と b が続かなくなった錨には入れず、また a–b が続く形に戻った錨には入れる（B150）', () => {
     // B は 50 年に共有辺の間へ自分の頂点 m を足し、80 年にはまた a–b が続く形に戻っている。
+    // 以前は 50 年で打ち切り、80 年の B は new-1 を持たなかった（終わりの無い A とのあいだに T 字）。
     const m = v('m', 10, 7);
     const bMid = leaf('B', ['s1', 'b1', 'b2', 's2', 'm']);
     const mk = (anchorId: string, f: Feature, vs: readonly Vertex[]) =>
@@ -291,7 +292,7 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
     );
     expect(idsOf(featureAt(after, 'B', 0))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
     expect(idsOf(featureAt(after, 'B', 60))).toEqual([['s1', 'b1', 'b2', 's2', 'm']]);
-    expect(idsOf(featureAt(after, 'B', 90))).toEqual([['s1', 'b1', 'b2', 's2']]);
+    expect(idsOf(featureAt(after, 'B', 90))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
   });
 
   it('T より前の錨には入れない', () => {
@@ -473,5 +474,99 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
       CAL,
     );
     expect(idsOf(featureAt(after, 'B'))).toEqual([['s1', 'b1', 'b2', 's2']]);
+  });
+});
+
+// --- B150: 後ろの錨への引き継ぎを、分けるの切り口（B144・B145）と同じ規則にする -----------------------
+
+/** `[開始の年, 地物, 頂点]` を古い順に並べた B の履歴（終わりは次の錨の開始）。 */
+function bHistoryOver(anchors: readonly (readonly [number, Feature, readonly Vertex[]])[]): FeatureHistory {
+  return {
+    featureId: asFeatureId('B'),
+    series: normalizeSeries(
+      anchors.map(([year, f, vs], i) =>
+        createAnchorEntry(
+          createAnchor(asAnchorId(`B-${String(year)}`), createAnchorSnapshot([f], createVertexStore(vs))),
+          timePointYear(year),
+          i + 1 < anchors.length ? timePointYear(anchors[i + 1]![0]) : null,
+        ),
+      ),
+      CAL,
+    ),
+  };
+}
+
+/** 地物 `id` が `year` 年に引く座標の並び（領土の輪）。 */
+function coordsOf(root: DomainProject, id: string, year: number): [number, number][] {
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, timePointYear(year), CAL);
+    if (r.kind !== 'present') continue;
+    const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
+    if (f?.kind !== FEATURE_KIND.Leaf) continue;
+    return f.shape.rings[0]!.vertexIds.map((x) => {
+      const b = getVertex(r.entry.anchor.snapshot.vertices, x)!;
+      return [b.coordinate.lon, b.coordinate.lat];
+    });
+  }
+  throw new Error(`${id} は ${String(year)} 年に居ない`);
+}
+
+const bWithS1 = (lon: number, lat: number) => [v('s1', lon, lat), v('b1', 20, 0), v('b2', 20, 10), S2];
+
+describe('applyEditProposal — 辺に足した頂点の後ろの錨への引き継ぎ（B150）', () => {
+  it('隣がその辺を引かない後ろの錨は飛ばし、その先で元の辺に戻った錨には入れる', () => {
+    // B は 30 年に遠くへ移り（A と何も共有しない）、60 年に元の形へ戻る。
+    const far = leaf('B', ['f0', 'f1', 'f2', 'f3']);
+    const farV = [v('f0', 30, 0), v('f1', 40, 0), v('f2', 40, 10), v('f3', 30, 10)];
+    const root = project([
+      singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
+      bHistoryOver([
+        [0, B, B_V],
+        [30, far, farV],
+        [60, B, B_V],
+      ]),
+    ]);
+    const after = applyEditProposal(root, createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot()), CAL);
+    expect(idsOf(featureAt(after, 'B', 40))).toEqual([['f0', 'f1', 'f2', 'f3']]);
+    // A は終わりの無い錨で new-1 を引き続けるので、B も 60 年に new-1 を引く（T 字を残さない）。
+    expect(idsOf(featureAt(after, 'B', 70))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
+  });
+
+  it('辺の端が後ろの錨で辺の延長上でない所へ動き、足した頂点が辺から外れる錨には入れない', () => {
+    // B は 50 年に s1 を (14,0) へ動かす。辺 (14,0)–(10,10) の上に (10,5) は無い。
+    const root = project([
+      singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
+      bHistoryOver([
+        [0, B, B_V],
+        [50, B, bWithS1(14, 0)],
+      ]),
+    ]);
+    const after = applyEditProposal(root, createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot()), CAL);
+    expect(idsOf(featureAt(after, 'B', 0))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
+    expect(coordsOf(after, 'B', 60)).toEqual([
+      [14, 0],
+      [20, 0],
+      [20, 10],
+      [10, 10],
+    ]);
+  });
+
+  it('辺の端が辺の延長上を動き、足した頂点がまだ辺の上にある錨には入れる', () => {
+    // B は 50 年に s1 を (10,-4) へ動かす。(10,5) は辺 (10,-4)–(10,10) の上。
+    const root = project([
+      singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
+      bHistoryOver([
+        [0, B, B_V],
+        [50, B, bWithS1(10, -4)],
+      ]),
+    ]);
+    const after = applyEditProposal(root, createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot()), CAL);
+    expect(coordsOf(after, 'B', 60)).toEqual([
+      [10, -4],
+      [20, 0],
+      [20, 10],
+      [10, 10],
+      [10, 5],
+    ]);
   });
 });
