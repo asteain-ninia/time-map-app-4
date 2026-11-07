@@ -423,6 +423,11 @@ function changedFeatureIdsAt(
  * その編集の結果が効いているか（`reached`）。書き換えた錨の開始年だけでは足りない: 外の地物が後の年に
  * 現れるだけなら、押した年の錨がその年まで続いて重なる。効いていない切れ目では、どの履歴も確定済みと同じ
  * 錨を見ているので調べない。増えた重なりはそこで終わる。
+ *
+ * 切れ目には、書き換えた履歴の **確定済みの側の** 境目も入れる（B131 の審査 4）。存続期間の編集で終わりを
+ * 外すと、元の終わりの年は結果の側の境目から消えるが、形の変わった面の顔ぶれはその年で変わる。そこを
+ * 調べないと、調べ始める年がその年より前のとき、形の変わった面が 0 件の切れ目のまま後の年を「静か」と
+ * 読んで飛ばす。この 2 つで、調べ始める年が最初に変わる年より前でも正しく動く。
  */
 function laterSlices(
   committed: DomainRoot,
@@ -446,7 +451,9 @@ function laterSlices(
     });
   }
   if (reach.length === 0) return [];
-  return distinctAnchorTimes(result.histories, calendar)
+  const resultById = new Map(result.histories.map((h) => [h.featureId, h]));
+  const rewrittenPriors = committed.histories.filter((h) => resultById.get(h.featureId) !== h);
+  return distinctAnchorTimes([...result.histories, ...rewrittenPriors], calendar)
     .filter((t) => compareTime(t, time, calendar) > 0)
     .map((at) => ({
       at,
@@ -701,6 +708,13 @@ function quietSliceTest(
   };
   for (const history of result.histories) {
     for (const entry of history.series.entries) {
+      add(entry.start, history);
+      if (entry.end !== null) add(entry.end, history);
+    }
+    // 書き換えた履歴の確定済みの側の境目でも、形の変わった面の顔ぶれが変わりうる（`laterSlices` の注記）。
+    const prior = priorById.get(history.featureId);
+    if (prior === undefined || prior === history) continue;
+    for (const entry of prior.series.entries) {
       add(entry.start, history);
       if (entry.end !== null) add(entry.end, history);
     }
@@ -1180,13 +1194,20 @@ function bindPortsToProposal<Snapshot>(
   proposal: EditProposal<Snapshot>,
   spatialCache?: TerminalShapeCache,
   detector: SpatialDetectorFor = detectAllOverlaps,
+  around?: ResolutionAround,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
+  const trim = applyResolutionAt(access, proposal.anchorTime);
   return {
     ...base,
     detectSpatial: detector(access, proposal, spatialCache),
-    applyResolution: applyResolutionAt(access, proposal.anchorTime),
+    applyResolution: around === undefined ? trim : around(trim),
   };
 }
+
+/** 解決の削りの口。 */
+type ApplyResolutionFn = (state: DomainRoot, conflict: Conflict, resolution: Resolution) => DomainRoot | undefined;
+/** 削りの口を包む（削る前に錨を割る存続期間の編集だけが使う。B131 の審査 1）。 */
+type ResolutionAround = (trim: ApplyResolutionFn) => ApplyResolutionFn;
 
 /**
  * Run U13's `applyResolutions` over the live root + the proposal-bound ports,
@@ -1200,13 +1221,14 @@ function runResolutionsGuarded<Snapshot>(
   resolutions: readonly Resolution[],
   spatialCache?: TerminalShapeCache,
   detector?: SpatialDetectorFor,
+  around?: ResolutionAround,
 ): ProcessResult<DomainRoot> {
   try {
     return orchestratorApplyResolutions(
       access.getRoot(),
       proposal,
       resolutions,
-      bindPortsToProposal(access, base, proposal, spatialCache, detector),
+      bindPortsToProposal(access, base, proposal, spatialCache, detector, around),
     );
   } catch (error) {
     const rejection: RejectedResult = {
@@ -1245,6 +1267,7 @@ function createAccumulatingApply<Snapshot>(
   proposal: EditProposal<Snapshot>,
   spatialCache?: TerminalShapeCache,
   detector?: SpatialDetectorFor,
+  around?: ResolutionAround,
 ): (resolutions: readonly Resolution[]) => ProcessResult<DomainRoot> {
   const accumulated = new Map<string, Resolution>();
   return (resolutions) => {
@@ -1256,6 +1279,7 @@ function createAccumulatingApply<Snapshot>(
       [...accumulated.values()],
       spatialCache,
       detector,
+      around,
     );
     // 板の中で断られたときも、どの面のどの年の形かを言う（板は `message` をそのまま出す）。
     return result.status === PROCESS_STATUS.Rejected
@@ -1935,13 +1959,73 @@ function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent):
   }
 }
 
+/**
+ * 編集の前（`before`）と後（`after`）で、その系列の効いている錨が変わった区間（後で存在する所だけ）。
+ * 存続期間の編集で **新しく効くようになった区間**（前へ動かした分・伸ばした分・消した錨の後を前の錨が
+ * 埋める分）にあたる。両方の境目で区切った区間ごとに、効いている錨（同じオブジェクトか）を比べる。
+ */
+function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureHistory): readonly EntrySpan[] {
+  const cuts = distinctAnchorTimes(before === undefined ? [after] : [before, after], calendar);
+  const spans: { from: TimePoint; to: TimePoint | null }[] = [];
+  cuts.forEach((at, i) => {
+    const now = resolveAt(after.series, at, calendar);
+    if (now.kind !== 'present') return;
+    const was = before === undefined ? undefined : resolveAt(before.series, at, calendar);
+    if (was?.kind === 'present' && was.entry.anchor === now.entry.anchor) return;
+    const to = cuts[i + 1] ?? null;
+    const last = spans[spans.length - 1];
+    if (last !== undefined && last.to !== null && compareTime(last.to, at, calendar) === 0) last.to = to;
+    else spans.push({ from: at, to });
+  });
+  return spans;
+}
+
+/**
+ * 解決で `adjustId` を `times` の年に削る前に、その年を含む「新しく効くようになった区間」の終わりで、削る面の
+ * 系列の錨を割る（同じ中身の錨をその年に挿す。開発ガイド §5.89）。削りは「その年にちょうど始まる錨があれば
+ * その錨を書き換える」ので、開始を前へ動かした錨を削ると、割らなければ編集の前からあった後の年の形まで
+ * 削れる（B131 の審査 1）。区間が終わらない（伸ばした先が最後まで続く）・既にその年に錨がある・その年に
+ * 存在しないなら割らない。
+ */
+function splitAtSpanEnds(
+  state: DomainRoot,
+  adjustId: FeatureId,
+  times: readonly TimePoint[],
+  spansOf: (historyId: FeatureId) => readonly EntrySpan[],
+): DomainRoot {
+  let work = state;
+  for (const time of times) {
+    const found = findHistoryContaining(work, adjustId, time, calendar);
+    if (found === undefined) continue;
+    const span = spansOf(found.history.featureId).find(
+      (sp) => compareTime(sp.from, time, calendar) <= 0 && (sp.to === null || compareTime(time, sp.to, calendar) < 0),
+    );
+    const end = span?.to ?? null;
+    if (end === null) continue;
+    const series = found.history.series;
+    if (series.entries.some((e) => compareTime(e.start, end, calendar) === 0)) continue;
+    const effective = resolveAt(series, end, calendar);
+    if (effective.kind !== 'present') continue;
+    const copy = createAnchor(deriveAnchorId(found.history.featureId, end), effective.entry.anchor.snapshot);
+    const split = applyPastEdit(series, end, () => copy, calendar);
+    const history: FeatureHistory = { featureId: found.history.featureId, series: split };
+    work = { ...work, histories: work.histories.map((h, i) => (i === found.index ? history : h)) };
+  }
+  return work;
+}
+
 /** 存続期間の編集が作った、共有頂点の座標の食い違い（確定で断る理由）。 */
 const INTERVAL_VERTEX_DIVERGENCE = 'interval-vertex-divergence';
 interface IntervalVertexDivergence {
   readonly kind: typeof INTERVAL_VERTEX_DIVERGENCE;
   readonly vertexId: VertexId;
-  /** 居る年が変わった側の地物の名前。 */
+  /** 利用者が存続期間を変えた地物の名前。 */
   readonly featureName: string;
+  /**
+   * 食い違う頂点を引いている、存続期間を変えた側の地物が別の地物なら、その名前（集約地物を延ばして、その
+   * 下位領域の頂点が食い違う形。B131 の審査 5）。同じ地物なら `null`。
+   */
+  readonly partName: string | null;
   /** 同じ頂点を別の座標で持っている側の地物の名前。 */
   readonly otherName: string;
   readonly at: TimePoint;
@@ -1953,10 +2037,9 @@ function isIntervalVertexDivergence(v: unknown): v is IntervalVertexDivergence {
 
 type AnchorSnapshotOf = Anchor['snapshot'];
 
-/** `id` の頂点を引いている地物の名前（引いている地物が無ければ先頭の地物）。 */
-function citingName(snapshot: AnchorSnapshotOf, id: VertexId): string {
-  const citing = snapshot.features.find((f) => referencedVertexIds(f).includes(id)) ?? snapshot.features[0];
-  return citing?.attributes.name ?? '';
+/** `id` の頂点を引いている地物（引いている地物が無ければ先頭の地物）。 */
+function citingFeature(snapshot: AnchorSnapshotOf, id: VertexId): Feature | undefined {
+  return snapshot.features.find((f) => referencedVertexIds(f).includes(id)) ?? snapshot.features[0];
 }
 
 /** `at` に効いている錨のどれか 2 つが、`id` の頂点を別の座標で持っているか。 */
@@ -1976,17 +2059,36 @@ function divergesAt(root: DomainRoot, at: TimePoint, id: VertexId): boolean {
 /**
  * 結果の根で、`from` 以後の切れ目に **確定済みには無かった** 共有頂点の座標の食い違いを探す。読み込みの検査
  * （`detectVertexDivergence`）と同じく、その年に効いている錨どうしで同じ id の体を量子化して比べる。
- * 調べるのは、その年に効いている錨が確定済みと違う系列の頂点だけ（ほかの組は確定済みのまま）。同じ 2 つの
- * 錨の組は 1 度だけ比べる（切れ目の多くは遠くの地物の改名で、錨の組はほとんど変わらない）。最初の 1 件で止める。
+ * 調べるのは、その年に効いている錨が確定済みと違う系列の頂点だけ（ほかの組は確定済みのまま）。
+ *
+ * 2 つの錨の組で座標の違う頂点の id は、年に依らないので 1 度だけ求めて覚える（切れ目の多くは遠くの地物の
+ * 改名で、錨の組はほとんど変わらない）。確定済みにも同じ食い違いがあるかは年で変わるので、年ごとに見る
+ * （B131 の審査 3。組ごと覚えて飛ばすと、前からの食い違いが終わった後の年の新しい食い違いを見落とす）。
+ * 最初の 1 件で止める。`subjectId` は利用者が存続期間を変えた地物（文はこの地物の名前で言う）。
  */
 function vertexDivergencesIntroduced(
   committed: DomainRoot,
   result: DomainRoot,
   from: TimePoint,
+  subjectId: FeatureId,
 ): readonly IntervalVertexDivergence[] {
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
   const times = [from, ...laterSlices(committed, result, from).filter((s) => s.reached).map((s) => s.at)];
-  const compared = new Map<AnchorSnapshotOf, Set<AnchorSnapshotOf>>();
+  const differing = new Map<AnchorSnapshotOf, Map<AnchorSnapshotOf, readonly VertexId[]>>();
+  const differingIds = (mine: AnchorSnapshotOf, other: AnchorSnapshotOf): readonly VertexId[] => {
+    let byOther = differing.get(mine);
+    if (byOther === undefined) differing.set(mine, (byOther = new Map()));
+    const known = byOther.get(other);
+    if (known !== undefined) return known;
+    const [small, large] = mine.vertices.byId.size <= other.vertices.byId.size ? [mine, other] : [other, mine];
+    const ids: VertexId[] = [];
+    for (const v of small.vertices.byId.values()) {
+      const w = getVertex(large.vertices, v.id);
+      if (w !== undefined && !quantizedEqual(v.coordinate, w.coordinate)) ids.push(v.id);
+    }
+    byOther.set(other, ids);
+    return ids;
+  };
   for (const at of times) {
     const present: AnchorSnapshotOf[] = [];
     const changed: AnchorSnapshotOf[] = [];
@@ -2001,23 +2103,20 @@ function vertexDivergencesIntroduced(
       }
     }
     for (const mine of changed) {
-      let done = compared.get(mine);
-      if (done === undefined) compared.set(mine, (done = new Set()));
       for (const other of present) {
-        if (other === mine || done.has(other)) continue;
-        done.add(other);
-        const [small, large] =
-          mine.vertices.byId.size <= other.vertices.byId.size ? [mine, other] : [other, mine];
-        for (const v of small.vertices.byId.values()) {
-          const w = getVertex(large.vertices, v.id);
-          if (w === undefined || quantizedEqual(v.coordinate, w.coordinate)) continue;
-          if (divergesAt(committed, at, v.id)) continue;
+        if (other === mine) continue;
+        for (const id of differingIds(mine, other)) {
+          if (divergesAt(committed, at, id)) continue;
+          const part = citingFeature(mine, id);
+          const subject = featuresAt(result, at).find((f) => f.id === subjectId);
+          const subjectName = subject?.attributes.name ?? part?.attributes.name ?? '';
           return [
             {
               kind: INTERVAL_VERTEX_DIVERGENCE,
-              vertexId: v.id,
-              featureName: citingName(mine, v.id),
-              otherName: citingName(other, v.id),
+              vertexId: id,
+              featureName: subjectName,
+              partName: part === undefined || part.id === subjectId ? null : part.attributes.name,
+              otherName: citingFeature(other, id)?.attributes.name ?? '',
               at,
             },
           ];
@@ -2036,11 +2135,15 @@ export function intervalRejectionText(rejected: RejectedResult): string {
   const detail = rejected.detail;
   const divergence = Array.isArray(detail) ? detail.find(isIntervalVertexDivergence) : undefined;
   if (divergence === undefined) return editRejectionMessage(rejected);
-  return CONSISTENCY_BINDING_TEXT.intervalVertexDivergence(
-    divergence.featureName,
-    divergence.otherName,
-    formatTimePoint(divergence.at),
-  );
+  const year = formatTimePoint(divergence.at);
+  return divergence.partName === null
+    ? CONSISTENCY_BINDING_TEXT.intervalVertexDivergence(divergence.featureName, divergence.otherName, year)
+    : CONSISTENCY_BINDING_TEXT.intervalVertexDivergenceOfPart(
+        divergence.featureName,
+        divergence.partName,
+        divergence.otherName,
+        year,
+      );
 }
 
 function withIntervalText(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
@@ -2053,7 +2156,7 @@ function withIntervalText(result: ProcessResult<DomainRoot>): ProcessResult<Doma
  * {@link createAnchorIntervalCommandForRoot} と同じ 1 本（`editIntervalState`）。
  *
  * 時間の関門は暦の正しさだけ（{@link checkTimeOver}）: 伸ばした年には、確定済みの根ではその地物がまだ
- * 居ないので、居ることを求める関門は通らない。
+ * 存在しないので、存在することを求める関門は通らない。
  */
 export function createLiveIntervalBinding(access: DomainRootAccess): LiveIntervalBinding {
   const portsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
@@ -2066,7 +2169,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     },
     checkTime: checkTimeOver,
     checkConstraints: (resultState) =>
-      vertexDivergencesIntroduced(access.getRoot(), resultState, proposal.anchorTime),
+      vertexDivergencesIntroduced(access.getRoot(), resultState, proposal.anchorTime, proposal.featureId),
     detectSpatial: () => [],
     applyResolution: () => undefined,
     makeCommand: (baseline, finalState, touched) =>
@@ -2074,6 +2177,28 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
   });
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
+  /**
+   * 削りを、その編集で新しく効くようになった区間だけに効かせる（B131 の審査 1）。区間は編集の前後の根で
+   * 系列ごとに求める（板の何回目の適用でも同じ）。削る年は、ほかの編集と同じく重なりを見つけた切れ目の年。
+   */
+  const aroundFor = (proposal: EditProposal<IntervalSnapshot>): ResolutionAround => {
+    const before = new Map(proposal.snapshot.base.histories.map((h) => [h.featureId, h]));
+    const after = new Map(proposal.snapshot.finalState.histories.map((h) => [h.featureId, h]));
+    const memo = new Map<FeatureId, readonly EntrySpan[]>();
+    const spansOf = (historyId: FeatureId): readonly EntrySpan[] => {
+      const known = memo.get(historyId);
+      if (known !== undefined) return known;
+      const now = after.get(historyId);
+      const was = before.get(historyId);
+      const spans = now === undefined || now === was ? [] : newlyEffectiveSpans(was, now);
+      memo.set(historyId, spans);
+      return spans;
+    };
+    return (trim) => (state, conflict, resolution) => {
+      const split = splitAtSpanEnds(state, resolution.adjustFeatureId, conflict.slices ?? [proposal.anchorTime], spansOf);
+      return trim(split, conflict, resolution);
+    };
+  };
   return {
     start: (intent) => {
       const root = access.getRoot();
@@ -2088,12 +2213,19 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       const result = runGuarded(
         root,
         proposal,
-        bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, aroundFor(proposal)),
       );
       return { ok: true, result: withIntervalText(result), proposal, cascaded: edited.cascaded };
     },
     applyResolutionsFor: (proposal) => {
-      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
+      const apply = createAccumulatingApply(
+        access,
+        portsFor(proposal),
+        proposal,
+        spatialCache,
+        detector,
+        aroundFor(proposal),
+      );
       return (resolutions) => withIntervalText(apply(resolutions));
     },
   };

@@ -56,4 +56,10 @@ export const CONSISTENCY_BINDING_TEXT = {
    */
   intervalVertexDivergence: (subject: string, other: string, year: string): string =>
     `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも存在するようにすると、${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
+  /**
+   * 上と同じだが、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき（集約地物の存続期間を
+   * 変えた。B131 の審査 5）。何を断られたかは利用者が触った地物の名前で言い、どの下位領域かを添える。
+   */
+  intervalVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも存在するようにすると、下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
 } as const;
