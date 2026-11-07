@@ -51,6 +51,7 @@ import { Timeline } from './timeline/Timeline';
 // （紀元前の表記と、未指定の月日を捏造しない規約がここに集約されている）。
 // ここで `String(currentTime)` としていたものは、TimePoint がオブジェクトなので
 // 「[object Object]」になっていた（診断ログの作中時刻が全滅していた）。
+import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
 import './shell/shell.css';
@@ -2639,18 +2640,26 @@ export function App(): JSX.Element {
   } | null>(null);
 
   const endFeatureHere = useCallback(
-    (featureId: FeatureId): void => {
+    /**
+     * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の年**。省略すると
+     * いま見ている年（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
+     */
+    (featureId: FeatureId, atOverride?: TimePoint): void => {
       const refusal = endHereRefusalFor(featureId);
       if (refusal !== null) {
         statusMessageStore.failure(refusal);
         return;
       }
       const s = store.getState();
-      const at = toYearPoint(s.currentTime);
+      const at = atOverride ?? toYearPoint(s.currentTime);
       // **名前は打つ前に取る**（Fable #6 / バグ狩り #6）。終了を打つとその年には
       // 居なくなるので、あとから引くと必ず空になり、状態行が「を 1500 年に終わった
-      // ことにしました」と読めない文になっていた。
-      const name = featureNameOf(featureId) ?? '';
+      // ことにしました」と読めない文になっていた。錨の年で終わらせるときは、その年の名前。
+      const name =
+        (atOverride === undefined
+          ? featureNameOf(featureId)
+          : (featureByIdAt(s.domain, at, featureId)?.attributes.name ??
+            featureNameOf(featureId))) ?? '';
       // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断。進捗 増分7.md §12.6）。
       // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ。居候は起こしてから数える）を通し
@@ -2701,6 +2710,38 @@ export function App(): JSX.Element {
       });
     },
     [store, calendar, endHereRefusalFor, statusMessageStore, featureNameOf, commitEndHere],
+  );
+
+  /**
+   * 時刻レールの錨の右クリック「○年に終わったことにする」（B66。2026-11-03 の所有者の裁定
+   * 「その錨の年で地物を終わらせる」）。素性欄のボタンと同じ `endFeatureHere` を **その錨の年**で
+   * 呼ぶ ―― 影響の板・確定・取り消し 1 回はそちらの 1 本が持つ（2 つ目の経路を作らない）。
+   */
+  const requestRailEndAtAnchor = useCallback(
+    (entry: AnchorEntry): void => {
+      const featureId = store.getState().selection.activeFeature;
+      if (featureId === null) return;
+      endFeatureHere(featureId, toYearPoint(entry.start));
+    },
+    [store, endFeatureHere],
+  );
+  /**
+   * 同じ項目を押せない理由（押す前に灰色にする＝出す=起きる、教訓 5.6）。**確定と同じ判定**
+   * を通す: 自分の系列を持たない地物は `endHereRefusalFor`、その年で終わらせると何も残らない
+   * （錨の年に現れたばかり）は確定が使う `planEnding` の空打ちが null を返すことで読む。
+   */
+  const railEndAtAnchorRefusal = useCallback(
+    (entry: AnchorEntry): string | null => {
+      const s = store.getState();
+      const featureId = s.selection.activeFeature;
+      if (featureId === null) return null;
+      const refusal = endHereRefusalFor(featureId);
+      if (refusal !== null) return refusal;
+      return planEnding(s.domain.histories, featureId, toYearPoint(entry.start), calendar) === null
+        ? RAIL_STRINGS.menuReasonEndAtRunStart
+        : null;
+    },
+    [store, calendar, endHereRefusalFor],
   );
 
   /**
@@ -4415,6 +4456,8 @@ export function App(): JSX.Element {
             onMenuOpenChange={toolModalChange('rail-menu')}
             onRequestAnchorDelete={requestRailAnchorDelete}
             onRequestAnchorStartEdit={requestRailAnchorStartEdit}
+            onRequestEndAtAnchor={requestRailEndAtAnchor}
+            endAtAnchorRefusal={railEndAtAnchorRefusal}
           />
         }
 /* 状態行 5 枠（設計書 §C.8）。60Hz で動く値（カーソル座標・縮尺）は

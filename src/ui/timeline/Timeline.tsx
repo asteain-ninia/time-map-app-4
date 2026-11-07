@@ -96,6 +96,16 @@ export interface TimelineProps<S> {
   readonly onRequestAnchorDelete?: (entry: AnchorEntry) => void;
   /** 右クリック「この錨の開始年を変える」: 素性欄の存続期間の欄を開いて焦点を置く。 */
   readonly onRequestAnchorStartEdit?: (entry: AnchorEntry) => void;
+  /**
+   * 右クリック「○年に終わったことにする」（B66）: その錨の年で、素性欄のボタンと同じ
+   * 「この年に終わったことにする」の経路（影響の板・確定・取り消し 1 回）を合成ルートが通す。
+   */
+  readonly onRequestEndAtAnchor?: (entry: AnchorEntry) => void;
+  /**
+   * 同じ項目を押せない理由（押せるなら null）。合成ルートが確定と同じ判定で出す。
+   * 渡さなければ押せる形で出し、押したときの可否は合成ルートの 1 か所が決める。
+   */
+  readonly endAtAnchorRefusal?: (entry: AnchorEntry) => string | null;
 }
 
 export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
@@ -111,6 +121,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     onMenuOpenChange,
     onRequestAnchorDelete,
     onRequestAnchorStartEdit,
+    onRequestEndAtAnchor,
+    endAtAnchorRefusal,
   } = props;
   const t = useTimeline(store);
   const playback = usePlayback(store, t.calendar);
@@ -641,6 +653,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         editable,
         inheritedOwner: lane.inherited ? (lane.ownerName ?? '') : null,
         soleAnchor: (lane.governingSeries?.entries.length ?? 0) <= 1,
+        // その錨の **年** で終わらせる（B66 の裁定「その錨の年で地物を終わらせる」）。
+        endLabel: formatYear(railMenu.entry.start.year),
+        endRefusal: endAtAnchorRefusal?.(railMenu.entry) ?? null,
       });
     }
     const at = railMenu.time;
@@ -652,7 +667,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         lane.governingSeries?.entries.some((e) => compare(e.start, at, t.calendar) === 0) ??
         false,
     });
-  }, [railMenu, editable, lane, t.calendar]);
+  }, [railMenu, editable, lane, t.calendar, endAtAnchorRefusal]);
   const onRailMenuSelect = useCallback(
     (id: RailMenuItemId) => {
       const request = railMenu;
@@ -667,6 +682,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
               onRequestAnchorStartEdit?.(request.entry);
             });
           }
+          return;
+        case RAIL_MENU_ITEM.EndAtAnchor:
+          if (request.kind === 'anchor') onRequestEndAtAnchor?.(request.entry);
           return;
         case RAIL_MENU_ITEM.DeleteAnchor:
           if (request.kind === 'anchor') onRequestAnchorDelete?.(request.entry);
@@ -703,6 +721,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       jumpTo,
       onRequestAnchorStartEdit,
       onRequestAnchorDelete,
+      onRequestEndAtAnchor,
       store,
       t.calendar,
       registry,

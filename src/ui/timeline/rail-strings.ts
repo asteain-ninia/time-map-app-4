@@ -7,6 +7,8 @@
 // 第一表記は **歴史の帯**、その中の 1 本の記録が **歴史の錨** である ―― 旧版はレーンの
 // 読み上げ名に「歴史の錨」を使っていて、器と中身が同じ名前になっていた。
 
+import { PROPERTY_STRINGS } from '../property/messages';
+
 /** 表示範囲の幅を読める単位で言う（設計書 §C.7 の (a) の右端）。 */
 export function railSpanNote(days: number, pixelLength: number): string {
   if (days <= 0 || pixelLength <= 0) return '';
@@ -181,6 +183,11 @@ export const RAIL_STRINGS = {
   menuJumpToAnchor: 'この錨へ移動',
   menuChangeAnchorStart: 'この錨の開始年を変える',
   menuDeleteAnchor: 'この錨を消す',
+  /**
+   * その錨の年で地物を終わらせる（B66。設計書 §I.3 の「この錨から後を切る」）。**素性欄の
+   * ボタンと同じ文**にする ―― 同じ操作を別の言い方で呼ぶと、別の操作に見える。
+   */
+  menuEndAtAnchor: (year: string): string => PROPERTY_STRINGS.endHereLabel(year),
   menuJumpHere: 'この年へ移動',
   menuCreateAnchorHere: 'この年に錨を作る',
   menuMakeLeftEdge: 'ここを表示範囲の左端にする',
@@ -190,6 +197,9 @@ export const RAIL_STRINGS = {
     `この錨は上位領域「${owner}」の記録です。上位領域を選んでから直してください。`,
   menuReasonSoleAnchor: '最後の 1 本の錨は消せません（地物が年表から消えてしまうため）。',
   menuReasonViewOnly: '読むだけのあいだは直せません。鍵を開けてください。',
+  /** その錨の年に地物が現れたばかりで、そこで終わらせると何も残らない（既存の経路が断る形）。 */
+  menuReasonEndAtRunStart:
+    'この地物はこの錨の年に現れるので、同じ年に終わったことにはできません。',
   menuReasonNoSelection: '地物を選ぶと、その年に錨を作れます。',
   menuReasonAnchorExists: 'すでにこの年に錨があります。',
 } as const;
