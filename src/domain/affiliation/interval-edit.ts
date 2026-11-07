@@ -553,6 +553,36 @@ export function absentParentIntervals(
   return out;
 }
 
+/**
+ * `ids` の各地物について、**その年には居ない親**を指している区間だけ所属を外して最上位にする
+ * （増分 7 の手直し 3 回目 1-2 の修復 DetachToTopLevelWithin と、所属変更・結ぶの確定が共有する
+ * 1 本）。地物が自分の系列を持たなければ、先に全部の年の記録を自分の系列へ起こす（中身は
+ * 捨てない）。親の子の並びも時刻ごとに揃える。
+ *
+ * 確定の経路で要る理由: 親の参照を書き込む `applyPastEdit` は、書き込む側の地物自身の終わりを
+ * 引き継ぐ。だから 3500 年に、3600 年で終わる親 P の下へ無期限の A を移すと、3600 年以降に
+ * 「A.parentId = P」だけが残り、読み込みの検査が「上位領域が居ない」と言う。集約地物を
+ * 「○年に終わったことにする」と下位領域はその年から最上位になる（B139）のと同じ扱いにする。
+ * 純粋。何も外すものが無ければ `histories` をそのまま返す。
+ */
+export function detachWhereParentAbsent(
+  histories: readonly FeatureHistory[],
+  ids: readonly FeatureId[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  let current = histories;
+  for (const id of ids) {
+    current = materializeOwnSeries(current, [id], calendar).histories;
+    const parents = new Set<FeatureId>();
+    for (const [parentId, intervals] of absentParentIntervals(current, id, calendar)) {
+      current = clearParentWithin(current, [id], parentId, intervals, calendar);
+      parents.add(parentId);
+    }
+    if (parents.size > 0) current = syncAggregateChildIds(current, parents, calendar);
+  }
+  return current;
+}
+
 interface ChildRun {
   readonly runEnd: TimePoint | null;
   readonly segments: readonly { readonly start: TimePoint; readonly count: number }[];

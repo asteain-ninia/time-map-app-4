@@ -42,8 +42,8 @@ import {
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
 import {
   absentParentIntervals,
-  clearParentWithin,
   cutSeries,
+  detachWhereParentAbsent as detachWhereParentAbsentIn,
   emptyAggregateIntervals,
   presenceOf,
   subtractIntervals,
@@ -452,16 +452,8 @@ function detachWhereParentAbsent(
   ids: readonly FeatureId[],
   calendar: Calendar,
 ): DomainProject {
-  let histories: readonly FeatureHistory[] = project.histories;
-  for (const id of ids) {
-    histories = materializeOwnSeries(histories, [id], calendar).histories;
-    const parents = new Set<FeatureId>();
-    for (const [parentId, intervals] of absentParentIntervals(histories, id, calendar)) {
-      histories = clearParentWithin(histories, [id], parentId, intervals, calendar);
-      parents.add(parentId);
-    }
-    if (parents.size > 0) histories = syncAggregateChildIds(histories, parents, calendar);
-  }
+  // 本体は所属変更・結ぶの確定と共有する 1 本（interval-edit.ts）。
+  const histories = detachWhereParentAbsentIn(project.histories, ids, calendar);
   return histories === project.histories ? project : { ...project, histories };
 }
 
