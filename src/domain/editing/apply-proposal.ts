@@ -1640,6 +1640,21 @@ export function applyMergeProposal(
   // 結果の地物（createdIds）に触らないので、頂点の付け替えを先に済ませてから所属を割る。
   histories = detachWhereParentAbsent(histories, snapshot.createdIds, calendar);
 
+  // 7. **結果の地物の上位領域の子の並びを、全部の年で実際の所属に揃える**（B160 と同じ形）。手順 2 は
+  // 上位領域を押した年の記録だけで書き換えるので、上位領域に後の記録があると、その年から結果の地物が
+  // 子の並びに載らず、読み込みの検査が「子の並びの食い違い」と言っていた。結果の地物は無期限の新しい
+  // 系列なので、後の記録の年も上位領域の下に居る（居ない年は手順 6 が所属を外している）。上位領域が
+  // 居候なら先に自分の系列へ起こす（`detachWhereParentAbsent` と同じ 1 手）。
+  const resultParents = new Set<FeatureId>();
+  for (const createdId of snapshot.createdIds) {
+    const parentId = afterById.get(createdId)?.parentId;
+    if (parentId !== undefined) resultParents.add(parentId);
+  }
+  if (resultParents.size > 0) {
+    histories = materializeOwnSeries(histories, [...resultParents], calendar).histories;
+    histories = syncAggregateChildIdsInHistories(histories, resultParents, calendar);
+  }
+
   return withHistories(root, histories);
 }
 

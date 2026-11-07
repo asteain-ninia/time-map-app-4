@@ -24,11 +24,13 @@ import {
   upcomingParentAbsence,
 } from '../affiliation/parent-carry';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
+import { propertyInherit } from '../merge/decision';
+import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import type { Feature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
 import { createIdGeneratorState } from '../id-generator';
-import type { FeatureId } from '../ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
@@ -40,7 +42,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertexStore, type Vertex } from '../vertex';
 
-import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-proposal';
+import { applyAffiliationProposal, applyMergeProposal, toAffiliationEditProposal } from './apply-proposal';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -374,3 +376,43 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     expect(issues(next).every((i) => i.startsWith('shape-preservation:leaf-with-children:D1'))).toBe(true);
   });
 });
+
+// 結ぶにも同じ形の写しがあった（§5.44）: 結果の地物の上位領域に後の記録があると、その年から子の並びに載らない。
+describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
+  it('上位領域に後の記録（3500 年）があっても、その年の子の並びに結果の地物が載る', () => {
+    const t = tiles();
+    const a = leafTile('A', 0, 20, 10, 10);
+    const b = leafTile('B', 10, 20, 10, 10);
+    const root = project();
+    const withLater: DomainProject = {
+      ...root,
+      histories: [
+        ...root.histories.map((h) => (h.featureId === fid('D') ? nationSeries('D', ['D1'], t, [0, 3500]) : h)),
+        { featureId: fid('A'), series: { entries: [createAnchorEntry(anchorOf('a0', [a.feature], a.vertices), y(0), null)] } },
+        { featureId: fid('B'), series: { entries: [createAnchorEntry(anchorOf('b0', [b.feature], b.vertices), y(0), null)] } },
+      ],
+    };
+    let n = 0;
+    const r = buildMergeProposal({
+      features: featuresAt(withLater, 3200),
+      vertices: createVertexStore(verticesAt(withLater, 3200)),
+      targetIds: [fid('A'), fid('B')],
+      parentDecision: parentExisting(fid('D')),
+      propertyDecision: propertyInherit(fid('A')),
+      ids: {
+        nextFeatureId: () => asFeatureId(`nf-${String(n++)}`),
+        nextVertexId: () => asVertexId(`nv-${String(n++)}`),
+        nextRingId: () => asRingId(`nr-${String(n++)}`),
+      },
+    });
+    expect(r.status).toBe(MERGE_STATUS.Proposal);
+    if (r.status !== MERGE_STATUS.Proposal) return;
+    const next = applyMergeProposal(withLater, toMergeEditProposal(r.proposal, y(3200)), calendar);
+    const resultId = r.proposal.resultFeatureId;
+    expect(parentAt(next, resultId, 3500)).toBe('D');
+    expect(childIdsAt(next, 'D', 3500)).toContain(String(resultId));
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+});
+
