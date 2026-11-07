@@ -43,10 +43,12 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
   /** 上の段のボタン（メニューを閉じたら焦点をここへ戻す。バグ狩り 2026-11-08 の 3 回目 1-7 / 1-8）。 */
   const topRefs = useRef(new Map<string, HTMLButtonElement>());
   /** 矢印で開いたとき、開いた直後にどの項目へ焦点を置くか。 */
-  const pendingItemFocus = useRef<'first' | 'last' | null>(null);
+  const [itemFocusReq, setItemFocusReq] = useState<{ which: 'first' | 'last'; n: number } | null>(null);
 
   const openWithFocus = (key: string, which: 'first' | 'last'): void => {
-    pendingItemFocus.current = which;
+    // 開いたままの同じメニューへ入るときも効くように、要求を毎回新しい値にする
+    // （`openKey` が変わらないと effect が走らない）。
+    setItemFocusReq((r) => ({ which, n: (r?.n ?? 0) + 1 }));
     setOpenKey(key);
   };
   const focusTop = (key: string): void => {
@@ -64,12 +66,11 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
 
   // 矢印で開いた直後は、先頭（または末尾）の項目へ焦点を置く。
   useEffect(() => {
-    const which = pendingItemFocus.current;
-    pendingItemFocus.current = null;
-    if (openKey === null || which === null) return;
+    if (openKey === null || itemFocusReq === null) return;
     const items = enabledItems();
-    (which === 'first' ? items[0] : items[items.length - 1])?.focus();
-  }, [openKey]);
+    (itemFocusReq.which === 'first' ? items[0] : items[items.length - 1])?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 要求が来たときだけ動かす
+  }, [itemFocusReq]);
 
   // Close契機: Escape key and any outside interaction — same離脱経路 the other
   // overlays (設定/競合/ヘルプ) and the context menu offer, so an open menu does

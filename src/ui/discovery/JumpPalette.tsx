@@ -84,7 +84,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   const ime = useImeComposition();
   const panelRef = useRef<HTMLDivElement | null>(null);
   // 閉じたら開いた所へ焦点を戻す（バグ狩り 2026-11-08 の 3 回目 1-8）。
-  useRestoreFocusOnClose(open, panelRef);
+  const { publishOpener } = useRestoreFocusOnClose(open, panelRef);
   /** 開くたびに 1 つ進む。コマンドの一覧を組み直す合図（手直し C1）。 */
   const [openNonce, setOpenNonce] = useState(0);
 
@@ -237,6 +237,8 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
             registry.reportRefusal(id, COMMAND_REFUSAL.ViewOnly);
             break;
           }
+          // コマンドが板を開くとき、板の戻り先を跳ぶ欄が開く前の部品にする。
+          publishOpener();
           registry.dispatch(id);
           break;
         }
@@ -247,7 +249,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
       }
       onClose();
     },
-    [store, registry, mode, onClose, onFocusFeatureCamera, onShowInList],
+    [store, registry, mode, onClose, onFocusFeatureCamera, onShowInList, publishOpener],
   );
 
   if (!open) return null;
