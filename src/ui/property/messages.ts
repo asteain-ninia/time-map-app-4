@@ -157,7 +157,7 @@ export const PROPERTY_STRINGS = {
   intervalDeleteLabel: 'この錨を削除',
   /** 最後の 1 本の錨は消せない（消すと地物がどの年にも居なくなる。INV-5）。 */
   intervalDeleteSoleReason:
-    '最後の錨は消せません。これを消すと、この地物はどの年にも居なくなります。全部の年から消すときは、右の欄の「取り返しのつかないこと」を開いた中の「この地物を全部の年から消す」を使ってください。',
+    '最後の錨は消せません。これを消すと、この地物はどの年にも存在しなくなります。全部の年から消すときは、右の欄の「取り返しのつかないこと」を開いた中の「この地物を全部の年から消す」を使ってください。',
   /** Title for the per-anchor存続期間 editor disclosure. */
   intervalEditTitle: '存続期間を編集',
   intervalEditFailedPrefix: '存続期間を変更できません: ',
@@ -302,7 +302,7 @@ export const PROPERTY_STRINGS = {
    * 同じく、記録ごと無くなる。
    */
   endHereImpactCascadedWhole: (name: string): string =>
-    `${aggregateName(name)}はどの年にも下位領域が居なくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）`,
+    `${aggregateName(name)}はどの年にも下位領域がなくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）`,
   /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（4 回目 #2）。 */
   endHereImpactLaterAffiliation: (name: string, year: string): string =>
     `${year}からの${FEATURE_NAME_TEXT.quoted(name)}への所属も一緒に終わります（${FEATURE_NAME_TEXT.quoted(name)}の下位領域から外れます）`,
@@ -320,7 +320,7 @@ export const PROPERTY_STRINGS = {
     `下位領域を全て失った「${names}」も、その年から終わりました。`,
   /** 状態行: どの年にも下位領域が居なくなって記録ごと無くなった集約地物（4 回目 #1）。 */
   endHereDoneCascadedWhole: (names: string): string =>
-    `どの年にも下位領域が居なくなった「${names}」は、記録ごと無くなりました。`,
+    `どの年にも下位領域がなくなった「${names}」は、記録ごと無くなりました。`,
   /** 状態行: 一緒に終わった別の上位領域への所属（4 回目 #2）。 */
   endHereDoneLaterAffiliation: (names: string): string =>
     `「${names}」への後の年の所属も一緒に終わりました。`,
@@ -347,7 +347,7 @@ export const PROPERTY_STRINGS = {
   impactAnchors: (count: number, years: string): string =>
     `この地物の歴史の記録（錨）${String(count)} 件（${years}）`,
   impactNoOwnAnchors:
-    'この地物は自分の歴史を持たず、上位領域の記録の中に居ます（錨は 0 件）',
+    'この地物は自分の歴史を持たず、上位領域の記録の中にあります（錨は 0 件）',
   impactVertices: (count: number): string => `頂点 ${String(count)} 個`,
   impactVerticesGone: (count: number): string =>
     `この地物だけが使っていた頂点 ${String(count)} 個も一緒に消えます`,

@@ -2,7 +2,7 @@
 //
 // 固定するのは 3 つ。
 //   1. 素直な企画は止めない（空配列は真値）。
-//   2. 「持ち主の居ない系列」「消えた親を指す parentId」を見つける。
+//   2. 「持ち主のない系列」「消えた親を指す parentId」を見つける。
 //   3. 文言に地物の名前が載り、取り消しで戻れることを伝える。
 
 import { describe, expect, it } from 'vitest';
@@ -132,7 +132,7 @@ describe('checkBeforeSave — 開き直すと地物が失われる形を保存�
     );
     // 次に開いたときに既定の修復が何をするかまで言う（手直し 3 回目 1-3）。
     expect(lines).toEqual([
-      '「南ケナ州」は1000年に、その年には居ない上位領域「デーレ共和国」を指しています → 次に開くと、上位領域が居ない年の間だけ最上位にします',
+      '「南ケナ州」は1000年に、その年には存在しない上位領域「デーレ共和国」を指しています → 次に開くと、上位領域が存在しない年の間だけ最上位にします',
     ]);
   });
 
@@ -236,7 +236,7 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
     const problems = checkBeforeSave(project, calendar).filter((p) => p.kind === PRE_SAVE_PROBLEM.EmptyAggregate);
     expect(problems.map((p) => p.intervalRepairable)).toEqual([true]);
     const [line] = preSaveConfirmLines(problems, () => '連邦', (at) => `${String(at.year)}年`);
-    expect(line).toContain('下位領域の居ない年の間だけ');
+    expect(line).toContain('下位領域がない年の間だけ');
   });
 });
 

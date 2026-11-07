@@ -482,7 +482,7 @@ export const SIDEBAR_CONTENT_STRINGS = {
   /** 系列の持ち主の名前が引けなかったときの言い方（内部 id は画面に出さない、U-1）。 */
   unknownOwnerName: '別の地物',
   /** 一覧のその場編集が対象を解決できないとき（G-23 の共通枠へ出す）。 */
-  quickEditNoTarget: 'この年にはその地物が居ないので直せません。',
+  quickEditNoTarget: 'この年にはその地物は存在しないので直せません。',
   /** 一覧のその場編集が、その年には保存できないとき。 */
   quickEditNotSavable: 'この年には保存できません。',
 } as const;

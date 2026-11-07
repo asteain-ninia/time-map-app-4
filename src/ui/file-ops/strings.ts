@@ -190,8 +190,8 @@ export const FILE_OPS_STRINGS = {
 export const REPAIR_OPTION_TEXT = {
   dropOrphanHistoryWithCount: (members: number): string =>
     members === 0
-      ? '持ち主の居ない、中身の無い歴史を読み込みから除外します。'
-      : `持ち主の居ない歴史（中に ${String(members)} 件の地物の記録）を、中身ごと読み込みから除外します（中の地物も消えます）。`,
+      ? '持ち主のない、中身の無い歴史を読み込みから除外します。'
+      : `持ち主のない歴史（中に ${String(members)} 件の地物の記録）を、中身ごと読み込みから除外します（中の地物も消えます）。`,
 } as const;
 
 /** 読み込みの修復の板（`repair-flow.ts`）。対象の呼び方と、細かい理由の組み立て。 */
@@ -202,10 +202,10 @@ export const REPAIR_FLOW_TEXT = {
   listSeparator: '、',
   historyOf: (label: string): string => `${label}の歴史`,
   unknownNameTarget: '名前の分からない地物',
-  orphanEmpty: '持ち主の居ない、中身の無い歴史',
+  orphanEmpty: '持ち主のない、中身の無い歴史',
   orphanMore: (rest: string): string => ` ほか ${rest} 件`,
   orphanWithMembers: (shown: string, more: string): string =>
-    `持ち主の居ない歴史（中の地物: ${shown}${more}）`,
+    `持ち主のない歴史（中の地物: ${shown}${more}）`,
   unnamedCount: (count: string): string => `名前のない地物 ${count} 件`,
   unknownCount: (count: string): string => `名前の分からない地物 ${count} 件`,
   missingVertices: (count: string): string => `存在しない頂点を ${count} 個参照しています。`,
@@ -226,7 +226,7 @@ export const REPAIR_DETAIL_TEXT = {
   positiveAreaOverlap: '面積のある重なりがあります。',
   interChildGap: '下位領域どうしのあいだに隙間があります。',
   sameTimeSpatialConflict: '同じ時刻に重なっています。',
-  ownerFeatureAbsent: 'この歴史の持ち主の地物が、どの年にも居ません。',
+  ownerFeatureAbsent: 'この歴史の持ち主の地物が、どの年にも存在しません。',
 } as const;
 
 /** 不整合の種類の名前（`repair-flow.ts` の `INCONSISTENCY_LABELS`）。 */
