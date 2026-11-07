@@ -225,8 +225,13 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
   /** 「月日 ▾」を開いて月を指定し、`month` を入れる。 */
   function enterMonth(month: string): void {
     fireEvent.click(screen.getByTestId('rail-ymd-button'));
-    fireEvent.click(screen.getByLabelText('直接ジャンプ 月 未指定'));
-    fireEvent.change(screen.getByLabelText('直接ジャンプ 月'), { target: { value: month } });
+    fireEvent.click(
+      screen.getByLabelText(RAIL_STRINGS.jumpFieldMonthUnsetLabel(RAIL_STRINGS.jumpFieldTitle)),
+    );
+    fireEvent.change(
+      screen.getByLabelText(RAIL_STRINGS.jumpFieldMonthLabel(RAIL_STRINGS.jumpFieldTitle)),
+      { target: { value: month } },
+    );
   }
 
   it('月を先に入れてから年を打っても、見えている月で飛ぶ（2026-11-03 の所有者の裁定）', () => {
