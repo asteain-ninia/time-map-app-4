@@ -624,3 +624,28 @@ describe('初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）', ()
     expect(decl(ruleBody('.first-run-guide__panel'), 'pointer-events')).toBe('auto');
   });
 });
+
+describe('時刻レールの 2 つの文は 1 つの行を分け合う（B140 / 教訓 5.49・5.50）', () => {
+  // 実寸は E2E（`e2e/b140-text-fit.spec.ts`）が見る。ここは「重ならない構造」の宣言を固定する。
+  const texts = ruleBody('.rail__lane-texts');
+  const empty = ruleBody('.rail__lane-empty,\n.rail__lane-owner');
+
+  it('2 つの文を入れる器が flex の 1 行で、文はそれぞれ縮められて省略記号で切れる', () => {
+    expect(decl(texts, 'display')).toBe('flex');
+    expect(decl(empty, 'min-width')).toBe('0');
+    expect(decl(empty, 'overflow')).toBe('hidden');
+    expect(decl(empty, 'text-overflow')).toBe('ellipsis');
+    expect(decl(empty, 'white-space')).toBe('nowrap');
+    // 2 つを同じ箱へ重ねる絶対配置に戻さない。
+    expect(empty).not.toMatch(/position:\s*absolute/);
+  });
+});
+
+describe('広い窓では右パネルを広げる（B140）', () => {
+  it('1500px 以上で 340px、種別の列も広がる。既定は 280px のまま', () => {
+    expect(decl(ruleBody('.app-shell'), '--shell-sidebar-w')).toBe('280px');
+    const wide = mediaBlock('min-width: 1500px');
+    expect(wide).toMatch(/--shell-sidebar-w:\s*340px/);
+    expect(wide).toMatch(/\.ledger__kind\s*\{[^}]*flex-basis:\s*68px/);
+  });
+});

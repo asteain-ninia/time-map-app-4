@@ -402,11 +402,14 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
 
   const laneTitle = useMemo(() => {
     if (!hasSelection) return RAIL_STRINGS.laneEmptyNoSelection;
-    if (ownerName !== null) {
-      return `${RAIL_STRINGS.laneInheritedPrefix}${ownerName}${RAIL_STRINGS.laneInheritedSuffix}`;
-    }
-    return RAIL_STRINGS.laneLabel;
-  }, [hasSelection, ownerName]);
+    const owner =
+      ownerName === null
+        ? null
+        : `${RAIL_STRINGS.laneInheritedPrefix}${ownerName}${RAIL_STRINGS.laneInheritedSuffix}`;
+    // 案内の文と断り書きが両方出ているときは、省略記号で切れても全文を読めるよう両方を入れる（B140）。
+    const shown = [emptyText, owner].filter((t): t is string => t !== null);
+    return shown.length === 0 ? RAIL_STRINGS.laneLabel : shown.join(' ');
+  }, [hasSelection, ownerName, emptyText]);
 
   return (
     <div className="rail__lane" data-testid="rail-lane">
@@ -420,17 +423,23 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
         onPointerDown={handlePointerDown}
         onContextMenu={handleContextMenu}
       />
-      {emptyText !== null && (
-        <p className="rail__lane-empty" data-testid="anchor-lane-empty" data-kind={emptyKind}>
-          {emptyText}
-        </p>
-      )}
-      {ownerName !== null && (
-        <p className="rail__lane-owner" data-testid="anchor-lane-owner">
-          <span ref={ownerTextRef}>
-            {`${RAIL_STRINGS.laneInheritedPrefix}${ownerName}${RAIL_STRINGS.laneInheritedSuffix}`}
-          </span>
-        </p>
+      {(emptyText !== null || ownerName !== null) && (
+        // 2 つの文は **同じ行を分け合う**（B140）。別々に絶対配置すると、800×600 のように
+        // 窓が狭いとき、左の案内の文と右の断り書きが同じ画素に重なって両方読めなかった。
+        <div className="rail__lane-texts" title={laneTitle}>
+          {emptyText !== null && (
+            <p className="rail__lane-empty" data-testid="anchor-lane-empty" data-kind={emptyKind}>
+              {emptyText}
+            </p>
+          )}
+          {ownerName !== null && (
+            <p className="rail__lane-owner" data-testid="anchor-lane-owner">
+              <span ref={ownerTextRef}>
+                {`${RAIL_STRINGS.laneInheritedPrefix}${ownerName}${RAIL_STRINGS.laneInheritedSuffix}`}
+              </span>
+            </p>
+          )}
+        </div>
       )}
       {bundle !== null && (
         <div

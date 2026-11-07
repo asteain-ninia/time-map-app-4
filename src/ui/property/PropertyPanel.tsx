@@ -1085,7 +1085,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               <span className="property-panel__badge-sep" aria-hidden="true">
                 {EDIT_PLAN_STRINGS.badgeSeparator}
               </span>
-              <span className="property-panel__badge-note" data-testid="edit-time-badge-note">
+              <span
+                className="property-panel__badge-note"
+                data-testid="edit-time-badge-note"
+                title={editPlan.badgeNote}
+              >
                 {editPlan.badgeNote}
               </span>
             </div>

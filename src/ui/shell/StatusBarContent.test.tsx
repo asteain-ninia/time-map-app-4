@@ -178,7 +178,9 @@ describe('最終保存枠（設計書 §H.6 の表）', () => {
     expect(frame).toHaveTextContent(STATUS_STRINGS.neverSaved);
     expect(frame).toHaveTextContent(STATUS_STRINGS.autoSaveHold);
     expect(frame).toHaveAttribute('data-auto-save-armed', 'false');
-    expect(frame).toHaveAttribute('title', STATUS_STRINGS.autoSaveHoldDetail);
+    // 切れても全文が読めるよう、見えている文に続けて理由を添える（B140）。
+    expect(frame.getAttribute('title')).toContain(STATUS_STRINGS.autoSaveHoldDetail);
+    expect(frame.getAttribute('title')).toContain(STATUS_STRINGS.autoSaveHold);
   });
 
   it('自動保存が動ける状態なら断り書きは出ない', () => {

@@ -38,6 +38,13 @@ export interface AppIdentityProps {
 export function AppIdentity(props: AppIdentityProps): JSX.Element {
   const world = props.worldName.trim();
   const restored = props.restoredFrom ?? null;
+  const fileText =
+    props.fileName ??
+    (restored !== null
+      ? restoredFileLabel(restored)
+      : props.destinationRetracted === true
+        ? APP_IDENTITY_STRINGS.destinationUndetermined
+        : APP_IDENTITY_STRINGS.unsavedNew);
   return (
     <div
       className="app-identity"
@@ -45,21 +52,17 @@ export function AppIdentity(props: AppIdentityProps): JSX.Element {
       data-testid="app-identity"
     >
       {world.length > 0 && (
-        <span className="app-identity__world" data-testid="app-identity-world">
+        <span className="app-identity__world" data-testid="app-identity-world" title={world}>
           {world}
         </span>
       )}
       <span
         className="app-identity__file"
         data-testid="app-identity-file"
+        title={fileText}
         data-restored={props.fileName === null && restored !== null ? 'true' : undefined}
       >
-        {props.fileName ??
-          (restored !== null
-            ? restoredFileLabel(restored)
-            : props.destinationRetracted === true
-              ? APP_IDENTITY_STRINGS.destinationUndetermined
-              : APP_IDENTITY_STRINGS.unsavedNew)}
+        {fileText}
       </span>
       {/* 未保存の印。**枠は常に確保し、印だけを出し入れする**（B1）。以前は要素ごと
           出し入れしていたので、印が付いた瞬間に素性表示の占有幅が広がり、上部バーの

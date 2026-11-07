@@ -791,13 +791,21 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
               <span className="rail__badge-sep" aria-hidden="true">
                 {EDIT_PLAN_STRINGS.badgeSeparator}
               </span>
-              <span className="rail__badge-note" data-testid="rail-edit-time-note">
+              <span
+                className="rail__badge-note"
+                data-testid="rail-edit-time-note"
+                title={editPlan.badgeNote}
+              >
                 {editPlan.badgeNote}
               </span>
             </>
           )}
         </span>
-        <span className="rail__span-note" data-testid="rail-span-note">
+        <span
+          className="rail__span-note"
+          data-testid="rail-span-note"
+          title={railSpanNote(spanDays, rail.view.pixelLength)}
+        >
           {railSpanNote(spanDays, rail.view.pixelLength)}
         </span>
         {/* 表示範囲の右端（B123、2026-11-03 の所有者の裁定）。左端と対になる形で **年だけ**を

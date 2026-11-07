@@ -261,12 +261,19 @@ export function ConflictResolutionModal<S>(
                       <span className="conflict-row__time">{row.timeLabel}</span>
                       <span className="conflict-row__features" data-testid="conflict-row-features">
                         {/* 色見本（増分 8E / V13 ③）。地図で塗られている色で 2 件を見分ける。 */}
-                        <ParticipantSwatch color={colorA} />
-                        <ParticipantTag tag={tagOf(conflict.a.featureId)} />
-                        {row.featureNames[0]}{CONFLICT_ROW_TEXT.participantSeparator}{' '}
-                        <ParticipantSwatch color={colorB} />
-                        <ParticipantTag tag={tagOf(conflict.b.featureId)} />
-                        {row.featureNames[1]}
+                        {/* 1 組を 1 つの塊にして、折り返すのは「／」の所だけにする（B140）。
+                            塊の中で折れると、名前が語の途中（「デー／レ共和国…」）で切れる。 */}
+                        <span className="conflict-participant">
+                          <ParticipantSwatch color={colorA} />
+                          <ParticipantTag tag={tagOf(conflict.a.featureId)} />
+                          {row.featureNames[0]}
+                        </span>
+                        {CONFLICT_ROW_TEXT.participantSeparator}{' '}
+                        <span className="conflict-participant">
+                          <ParticipantSwatch color={colorB} />
+                          <ParticipantTag tag={tagOf(conflict.b.featureId)} />
+                          {row.featureNames[1]}
+                        </span>
                       </span>
                       <span className="conflict-row__kind">{row.kindLabel}</span>
                       <span className="conflict-row__state">
