@@ -297,47 +297,15 @@ function assertLaterAnchorsKeepCoordinates(before: DomainProject, after: DomainP
   }
 }
 
-/** 地物を持つ履歴（集約地物の錨に埋まった子なら、その集約地物の履歴）。 */
-function historyHolding(root: DomainProject, featureId: FeatureId, year: number): FeatureHistory | undefined {
-  return root.histories.find((h) => {
-    const r = resolveAt(h.series, timePointYear(year), CAL);
-    return r.kind === 'present' && r.entry.anchor.snapshot.features.some((f) => f.id === featureId);
-  });
-}
-
-/**
- * 隣の地物が、確定の年 T から `time` まで途切れずに（T より後ろに始まる自分の錨の全部で）座標 `key` の
- * 頂点を引き続けているか。引かない錨を挟むと付け替えの引き継ぎはそこで止まる（B144。前からある）ので、
- * 共有の検査はその場合を除く。
- */
-function citedContinuously(
-  before: DomainProject,
-  featureId: FeatureId,
-  key: string,
-  t: number,
-  time: number,
-): boolean {
-  const h = historyHolding(before, featureId, time);
-  if (h === undefined) return false;
-  for (const e of h.series.entries) {
-    if (e.start.year <= t || e.start.year > time) continue;
-    const f = e.anchor.snapshot.features.find((x) => x.id === featureId);
-    if (f === undefined) return false;
-    if (!coordKeysOf(f, e.anchor.snapshot.vertices).includes(key)) return false;
-  }
-  return true;
-}
-
 /**
  * 共有は本当に動く年まで続く: 新しい持ち主（新しい片・結んだ国）が居る年（`until` の手前）に、隣の
- * 地物が新しい持ち主の頂点と同じ座標を途切れずに引いていれば、同じ id で引いている。
+ * 地物が新しい持ち主の頂点と同じ座標を引いていれば、同じ id で引いている。途中にその頂点を引かない錨
+ * （参照の無い中間の錨・空白の期間）を挟んでも同じ（B144）。
  */
 function assertSharingKept(
-  before: DomainProject,
   after: DomainProject,
   ownerIds: ReadonlySet<FeatureId>,
   skip: ReadonlySet<FeatureId>,
-  t: number,
   times: readonly number[],
   until: number | null,
 ): void {
@@ -358,7 +326,6 @@ function assertSharingKept(
         const key = vertexCoordKey(getVertex(store, id)!.coordinate);
         const ownerId = ownerByKey.get(key);
         if (ownerId === undefined) continue;
-        if (!citedContinuously(before, f.id, key, t, time)) continue;
         expect(
           id,
           `${String(f.id)} の ${String(time)} 年の頂点 ${String(id)} は新しい持ち主の ${String(ownerId)} と同じ座標`,
@@ -400,7 +367,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・線や集約地�
         const aNext = laterEntries(root.histories.find((h) => h.featureId === aId)!, t)[0]?.start.year ?? null;
         const owners = new Set<FeatureId>((proposal.newFeatures ?? [proposal.newFeature]).map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
-        assertSharingKept(root, after, owners, new Set([aId]), t, times, aNext);
+        assertSharingKept(after, owners, new Set([aId]), times, aNext);
       }),
       { numRuns: 400 },
     );
@@ -426,7 +393,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・線や集約地�
         assertLaterAnchorsKeepCoordinates(root, after, t);
         const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
-        assertSharingKept(root, after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), t, times, null);
+        assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
       }),
       { numRuns: 400 },
     );

@@ -308,8 +308,9 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     }
   });
 
-  it('隣の境目が変わった後ろの錨で打ち切る（その錨とその先は触らない）', () => {
+  it('隣が共有辺を引かない後ろの錨は触らず、その先で元の境目に戻った錨には入れる（B144）', () => {
     // B は 1700 年に遠くへ移り（A と何も共有しない）、1800 年に元の形へ戻る。
+    // 以前は 1700 年で打ち切り、1800 年の B は切り口を持たず古い id のままだった（T 字・共有切れ）。
     const far = [v('f0', 30, 0), v('f1', 40, 0), v('f2', 40, 10), v('f3', 30, 10)];
     const bFar = leaf('B', ['f0', 'f1', 'f2', 'f3']);
     const root = project([
@@ -326,9 +327,11 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     const at = (entries: typeof bBefore, year: number) =>
       entries.find((e) => e.start.year === year)!;
     expect(at(bAfter, 1700)).toBe(at(bBefore, 1700));
-    expect(at(bAfter, 1800)).toBe(at(bBefore, 1800));
-    // 1500 年（分けた年）は切り口を持つ。
-    expect(tJunctions(after, 1500)).toEqual([]);
+    // 1500 年（分けた年）と、元の境目に戻った 1800 年は、切り口を持ち、片と同じ id を引く。
+    for (const year of [1500, 1800]) {
+      expect(tJunctions(after, year), `${String(year)} 年`).toEqual([]);
+      expect(idSplits(after, year), `${String(year)} 年`).toEqual([]);
+    }
   });
 
   it('継承先に後ろの錨があれば、その年から先の隣は記録どおり（継承先の古い形と同じ id）のまま', () => {

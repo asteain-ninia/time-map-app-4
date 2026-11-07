@@ -491,12 +491,17 @@ function nextEntryStartAfter(
  *
  * 各履歴の後ろの錨を古い順に見て、
  * - **付け替え**: 写しが引く古い id のうち、その錨での体の座標が分けた結果の新しい体と同じもの
- *   だけを新しい id へ付け替える（座標が違えば、記録された歴史でその頂点が動いている ―― 付け
- *   替えると同じ id の体が年ごとに食い違う）。
+ *   だけを新しい id へ付け替える（{@link repointSnapshotWhereUnmoved}。座標が違えば、記録された
+ *   歴史でその頂点が動いている ―― 付け替えると同じ id の体が年ごとに食い違う。その id はその錨から
+ *   先へは付け替えない）。
  * - **切り口**: 切られた辺の両端（古い id か新しい id）が続けて並ぶ輪・線へ、切り口の点を入れる
  *   （T の時点と同じ {@link insertSeamsIntoFeature}）。
- * - どちらも起きなかった錨で、その履歴は打ち切る（8A の「a と b が続く輪が無い錨で打ち切る」と
- *   同じ。記録された歴史で境目が変わったので、それより先へは持ち込まない）。
+ * - **その頂点・その辺を引かない錨は飛ばして先へ進む**（B144。線が途中の錨で共有頂点を引かない、
+ *   集約地物の途中の錨にその子が居ない、空白の期間を挟む）。止めるのは、引いていて座標が違う
+ *   ときだけで、それも頂点ごと（吸着の付け替えの引き継ぎ
+ *   {@link carryShareIntoLaterAnchors} と、座標の引き継ぎ `vertex-carry-forward.ts` と同じ歩き方）。
+ *   以前は何も起きなかった錨で履歴ごと打ち切っていたので、後の錨で再び引くと同じ座標の別 id に
+ *   なって共有が切れた。
  * - `until`（継承先の次の錨の開始）から先へは持ち込まない（呼び出し側の注記）。
  *
  * 継承先そのものは触らない（継承先の後ろの錨は `until` で外れる。念のため id でも外す）。
@@ -526,35 +531,46 @@ function carrySplitIntoLaterAnchors(
   }));
 
   const skip = new Set<FeatureId>([inheritorId]);
-  const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null | typeof STOP_CARRYING => {
-    // (a) 付け替え: 座標が同じ古い id だけ（A5 の作法: 地物ごとに自分の id を 1 度だけ歩く）。
-    const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, splitVertices, skip);
-    let features: readonly Feature[] = repointed.features;
-    let store: VertexStore = repointed.store;
-    let touched = repointed.touched;
-    // (b) 切り口: 両端が続けて並ぶ輪・線へ（T の時点と同じ並べ方）。
-    for (const { group, startIds, endIds, seamIds } of seamEdges) {
-      const takes = features.some(
-        (f) => f.id !== inheritorId && featureHasSharedEdge(f, startIds, endIds, seamIds),
+  /** 1 つの履歴ぶんの書き換え。止めた頂点・辺は履歴ごとに覚える（後ろの錨へ順に効く）。 */
+  const rewriteFor = (): ((snap: AnchorSnapshot) => AnchorSnapshot | null) => {
+    const stoppedIds = new Set<VertexId>();
+    return (snap) => {
+      // (a) 付け替え: 座標が同じ古い id だけ（A5 の作法: 地物ごとに自分の id を 1 度だけ歩く）。
+      const repointed = repointSnapshotWhereUnmoved(
+        snap,
+        remap,
+        newBodies,
+        splitVertices,
+        skip,
+        stoppedIds,
       );
-      if (!takes) continue;
-      const withSeams = createVertexStore([
-        ...store.byId.values(),
-        ...group.seams.map((s) => s.vertex),
-      ]);
-      features = features.map((f) =>
-        f.id === inheritorId
-          ? f
-          : insertSeamsIntoFeature(f, startIds, endIds, group.seams, withSeams),
-      );
-      store = withSeams;
-      touched = true;
-    }
-    return touched ? createAnchorSnapshot(features, store) : STOP_CARRYING;
+      let features: readonly Feature[] = repointed.features;
+      let store: VertexStore = repointed.store;
+      let touched = repointed.touched;
+      // (b) 切り口: 両端が続けて並ぶ輪・線へ（T の時点と同じ並べ方）。
+      for (const { group, startIds, endIds, seamIds } of seamEdges) {
+        const takes = features.some(
+          (f) => f.id !== inheritorId && featureHasSharedEdge(f, startIds, endIds, seamIds),
+        );
+        if (!takes) continue; // この錨はこの辺を引かない（B144: 飛ばして先へ）。
+        const withSeams = createVertexStore([
+          ...store.byId.values(),
+          ...group.seams.map((s) => s.vertex),
+        ]);
+        features = features.map((f) =>
+          f.id === inheritorId
+            ? f
+            : insertSeamsIntoFeature(f, startIds, endIds, group.seams, withSeams),
+        );
+        store = withSeams;
+        touched = true;
+      }
+      return touched ? createAnchorSnapshot(features, store) : null;
+    };
   };
 
   return histories.map((history) => {
-    const series = carryIntoLaterAnchors(history.series, anchorTime, until, calendar, rewrite);
+    const series = carryIntoLaterAnchors(history.series, anchorTime, until, calendar, rewriteFor());
     return series === history.series ? history : { featureId: history.featureId, series };
   });
 }
@@ -564,7 +580,11 @@ function carrySplitIntoLaterAnchors(
  * 新しい id へ付け替える（座標が違えば、記録された歴史でその頂点が動いている ―― 付け替えると同じ
  * id の体が年ごとに食い違う）。`skip` の地物は触らない。分割の後ろの錨への引き継ぎ (a) と、結合の
  * 後ろの錨への引き継ぎが同じ 1 本を使う（§5.44）。何も付け替えなければ `touched` は偽で、入力の
- * 地物と頂点表をそのまま返す。純関数。
+ * 地物と頂点表をそのまま返す。
+ *
+ * `stopped` は呼び出し側が履歴ごとに持つ「この先は付け替えない旧 id」の集まりで、座標が違う旧 id に
+ * 出会うとここへ足す（B144: 頂点ごとに止める。引かない錨では何も足さない）。この集まりだけを書き換え、
+ * ほかは純関数。
  */
 function repointSnapshotWhereUnmoved(
   snap: AnchorSnapshot,
@@ -572,17 +592,19 @@ function repointSnapshotWhereUnmoved(
   newBodies: ReadonlyMap<VertexId, Vertex>,
   newVertices: readonly Vertex[],
   skip: ReadonlySet<FeatureId>,
+  stopped: Set<VertexId>,
 ): { features: readonly Feature[]; store: VertexStore; touched: boolean } {
   const local = new Map<VertexId, VertexId>();
   for (const f of snap.features) {
     if (skip.has(f.id)) continue;
     for (const id of referencedVertexIds(f)) {
       const to = remap.get(id);
-      if (to === undefined || to === id || local.has(id)) continue;
+      if (to === undefined || to === id || local.has(id) || stopped.has(id)) continue;
       const oldBody = getVertex(snap.vertices, id);
       const newBody = newBodies.get(to);
       if (oldBody === undefined || newBody === undefined) continue;
       if (quantizedEqual(oldBody.coordinate, newBody.coordinate)) local.set(id, to);
+      else stopped.add(id);
     }
   }
   if (local.size === 0) return { features: snap.features, store: snap.vertices, touched: false };
@@ -594,9 +616,11 @@ function repointSnapshotWhereUnmoved(
  * 結合の「共有頂点の付け替え」を、**T より後ろの錨**へ引き継ぐ（GPT の再審査 2）。T の時点の付け替え
  * （{@link applyVertexRemapToHistories}）だけだと、隣が T より後ろに錨（名前だけ変えた錨など）を
  * 持つとき、そこから隣は旧 id に戻って結んだ国との共有が切れる（結んだ国の頂点を動かしても隣が
- * 付いてこない）。分割の手順 5 の (a) と同じ歩き方で、座標が同じ id だけを付け替え、何も付け替え
- * なかった錨でその履歴は打ち切る。結んだ元の国（`deletedIds`。T より後ろに錨があればそこから記録
- * どおり再び現れる）と結んだ国そのものは触らない。結んだ国は終わりの無い錨なので区切りは無い。
+ * 付いてこない）。分割の手順 5 の (a) と同じ歩き方で、座標が同じ id だけを付け替える。その頂点を
+ * 引かない錨は飛ばして先へ進み、座標が違う錨に出会った id だけをそこから先へ持ち込まない（B144。
+ * 以前は何も付け替えなかった錨で履歴ごと打ち切っていた）。結んだ元の国（`deletedIds`。T より後ろに
+ * 錨があればそこから記録どおり再び現れる）と結んだ国そのものは触らない。結んだ国は終わりの無い錨
+ * なので区切りは無い。
  */
 function carryMergeRemapIntoLaterAnchors(
   histories: readonly FeatureHistory[],
@@ -609,14 +633,23 @@ function carryMergeRemapIntoLaterAnchors(
   if (remap.size === 0) return histories;
   const newBodies = new Map<VertexId, Vertex>(mergeVertices.map((v) => [v.id, v]));
   const skip = new Set<FeatureId>([...snapshot.deletedIds, ...snapshot.createdIds]);
-  const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | typeof STOP_CARRYING => {
-    const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, mergeVertices, skip);
-    return repointed.touched
-      ? createAnchorSnapshot(repointed.features, repointed.store)
-      : STOP_CARRYING;
+  /** 1 つの履歴ぶんの書き換え。止めた旧 id は履歴ごとに覚える。 */
+  const rewriteFor = (): ((snap: AnchorSnapshot) => AnchorSnapshot | null) => {
+    const stoppedIds = new Set<VertexId>();
+    return (snap) => {
+      const repointed = repointSnapshotWhereUnmoved(
+        snap,
+        remap,
+        newBodies,
+        mergeVertices,
+        skip,
+        stoppedIds,
+      );
+      return repointed.touched ? createAnchorSnapshot(repointed.features, repointed.store) : null;
+    };
   };
   return histories.map((history) => {
-    const series = carryIntoLaterAnchors(history.series, anchorTime, null, calendar, rewrite);
+    const series = carryIntoLaterAnchors(history.series, anchorTime, null, calendar, rewriteFor());
     return series === history.series ? history : { featureId: history.featureId, series };
   });
 }
