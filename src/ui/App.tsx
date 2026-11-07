@@ -224,7 +224,8 @@ import {
   moveTrailerKey,
   type StatusAction,
 } from './shell/status-message';
-import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL } from './shell/command-result';
+import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
+import { propertyEditLabel } from './property/edit-label';
 import { BulkKindLabelDialog } from './property/BulkKindLabelDialog';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { markedDrawInputs } from './discovery/marked-shapes';
@@ -4019,8 +4020,17 @@ export function App(): JSX.Element {
       nextRingId: () => asRingId(sharedMint('r')),
     };
     return {
-      overwrite: createLiveEditBinding(access, UI_COMMAND_LABEL.EditOverwrite),
-      newAnchor: createLiveEditBinding(access, UI_COMMAND_LABEL.EditNewAnchor),
+      // 保存の操作名は変えた欄に合わせる（1-11）。束ねは label ごとに 1 つ。
+      byLabel: new Map<UiCommandLabel, ReturnType<typeof createLiveEditBinding>>(
+        [
+          UI_COMMAND_LABEL.Edit,
+          UI_COMMAND_LABEL.EditName,
+          UI_COMMAND_LABEL.EditKind,
+          UI_COMMAND_LABEL.EditReference,
+          UI_COMMAND_LABEL.EditColor,
+          UI_COMMAND_LABEL.EditNote,
+        ].map((label) => [label, createLiveEditBinding(access, label)] as const),
+      ),
       createAnchor: createLiveEditBinding(access, UI_COMMAND_LABEL.CreateAnchor),
     };
   }, [store, sharedMint]);
@@ -4148,9 +4158,8 @@ export function App(): JSX.Element {
         // Attribute / style edit: geometry is unchanged, so no vertex body moves.
         const snapshot: FeatureSnapshot = { feature: nextFeature, vertices: [] };
         const proposal = createEditProposal(intent.featureId, intent.editTime, snapshot);
-        const binding = anchorExistsAt(intent.featureId, intent.editTime)
-          ? propertyEditBindings.overwrite
-          : propertyEditBindings.newAnchor;
+        const binding = propertyEditBindings.byLabel.get(propertyEditLabel(feature, nextFeature));
+        if (binding === undefined) throw new Error(PROPERTY_TEXT.attributeEditFailed);
         const result = binding.startProcess(proposal);
         if (result.status === PROCESS_STATUS.Committed) {
           // fr100: the recolor anchors at intent.editTime (コマンドの時刻).
