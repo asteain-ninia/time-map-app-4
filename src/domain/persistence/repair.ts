@@ -460,11 +460,24 @@ function idArraysEqual(a: readonly FeatureId[], b: readonly FeatureId[]): boolea
   return true;
 }
 
-/** Detach the given feature ids to top-level (clear parentId) in every snapshot. */
+/**
+ * 対象の地物を全部の年で最上位にする（どの錨でも親参照を外す）。**親の側の子の並びからも、全部の錨で
+ * 対象を外す**（2026-11-08 の 3 回目のバグ狩り 1-2）。親参照だけを外していたので、行の食い違いが
+ * 直らず、もとは揃っていた年に「子の並びに載っているのに親を指していない」食い違いができていた。
+ * 対象はどの年にも親を持たなくなるので、どの子の並びにも載らないのが正しい形で、時刻で割る必要は無い
+ * （自分の系列を持つ集約地物も、錨に居候している集約地物も同じに扱える）。子の並びが空になる
+ * 集約地物が出れば、再検証が新しい不整合として拾い、板は別の方法を選ばせる。純粋。
+ */
 function detachToTopLevel(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const detach = new Set<FeatureId>(ids);
   return mapSnapshotFeatures(project, (features) =>
-    features.map((f) => (detach.has(f.id) ? withParentId(f, undefined) : f)),
+    features.map((f) => {
+      let next = detach.has(f.id) ? withParentId(f, undefined) : f;
+      if (next.kind === FEATURE_KIND.Aggregate && next.childIds.some((c) => detach.has(c))) {
+        next = withAggregateChildIds(next, next.childIds.filter((c) => !detach.has(c)));
+      }
+      return next;
+    }),
   );
 }
 
