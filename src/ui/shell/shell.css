@@ -1434,6 +1434,21 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   align-self: stretch;
 }
 
+/* 広い窓（1500px 以上）では右パネルを広げ、地物一覧の名前と種別を切らずに読めるようにする
+ * （B140）。280px のままでは、名前の列が 72px（6 文字）しか取れず、1600×900 でも
+ * 「ハルナ君主…」「海まで国…」と切れていた。**窓幅だけで決まる**ので選択状態で動かない
+ * （K-3）。地図が受け取る幅は 60px 減る。 */
+@media (min-width: 1500px) {
+  .app-shell {
+    --shell-sidebar-w: 340px;
+  }
+
+  .ledger__kind {
+    flex-basis: 68px;
+    width: 68px;
+  }
+}
+
 .ledger__anchors {
   flex: 0 0 30px;
   width: 30px;
@@ -2367,23 +2382,41 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   cursor: pointer;
 }
 
-/* 空状態（設計書 §H.4 / §B.4「淡い 1 行」）。**レーンの高さは空でも保つ**。 */
-.rail__lane-empty,
-.rail__lane-owner {
+/* 空状態（設計書 §H.4 / §B.4「淡い 1 行」）。**レーンの高さは空でも保つ**。
+ *
+ * 左の案内の文（`.rail__lane-empty`）と右の断り書き（`.rail__lane-owner`）は **1 つの行を
+ * 分け合う**（B140）。それぞれを絶対配置で同じ箱へ置くと、800×600 のように窓が狭いとき
+ * 2 つの文が同じ画素に重なって両方読めなかった。どちらも `min-width: 0` ＋ 省略記号で、
+ * 入り切らないぶんは切る（全文は canvas の `title` で読める）。 */
+.rail__lane-texts {
   position: absolute;
   inset: 0;
-  margin: 0;
   display: flex;
   align-items: center;
-  font-size: var(--font-size-small);
-  color: var(--c-text-muted);
+  gap: 12px;
   pointer-events: none;
   overflow: hidden;
+}
+
+.rail__lane-empty,
+.rail__lane-owner {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--font-size-small);
+  color: var(--c-text-muted);
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rail__lane-empty {
+  flex: 0 1 auto;
 }
 
 .rail__lane-owner {
-  justify-content: flex-end;
+  flex: 0 1 auto;
+  margin-left: auto;
+  text-align: right;
   opacity: 0.8;
 }
 
