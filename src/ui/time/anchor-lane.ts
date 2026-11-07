@@ -446,3 +446,104 @@ export function densityRatio(count: number, maxCount: number): number {
   if (count <= 0 || maxCount <= 1) return count > 0 ? 1 : 0;
   return Math.min(1, Math.log(count) / Math.log(maxCount));
 }
+
+// --- 錨の名前の札（B124、2026-11-03 の所有者の裁定） -------------------------
+//
+// **札は帯の中にだけ書く。入らなければ出さない。** 判定は「その錨の帯の幅」と「名前の文字の
+// 幅」で行う（裁定。設計書 §F.2 規則 7 の「錨名称ラベルの表示可否判定」）。帯 1 本は、その錨の
+// 印から **次の錨の印・存続の終わり・表示範囲の右端のうち最も手前** までで、その中の
+// 「印の右から、次の印の手前まで」が札を置ける幅になる。
+//
+// 旧版の `shouldShowLabel`（帯が軸の 8% 以上なら出す）は文字の幅を見ていなかったので、
+// 長い名前は 8% の帯からはみ出し、短い名前は 8% 未満の帯に入るのに出なかった。本番から
+// 呼ばれないまま取り除かれていた（`docs/実装済み.md` 2026-11-01）。比率の閾値は戻さない。
+//
+// **文字の幅を測るのは canvas の側**（`measureText`）で、ここは測る口を受け取るだけにして
+// node で固定できる形にする（教訓 5.41）。5 万錨が表示範囲に入っていても、帯はどれも 1px に
+// 満たないので {@link LANE_LABEL_MIN_SLOT_PX} の床で落ち、文字は 1 つも測らない。
+
+/** 印と札、札と次の印のあいだの余白（px）。 */
+export const LANE_LABEL_GAP_PX = 4;
+/** 札を置ける幅がこれ未満なら、名前を測る前に捨てる（1 文字も入らない）。 */
+export const LANE_LABEL_MIN_SLOT_PX = 12;
+
+/** 札を置ける場所 1 つ。 */
+export interface LaneLabelSlot {
+  /** `source.starts` の添字（＝レーンが描いている錨の添字）。 */
+  readonly index: number;
+  /** 札の左端（印の右。印が表示範囲の左の外なら左端から）。 */
+  readonly startPx: number;
+  /** 札が使える右端。 */
+  readonly endPx: number;
+}
+
+/**
+ * 表示範囲に帯が掛かる錨ごとに、札を置ける場所を返す。幅が床に届かないものは返さない。
+ * `markHalfPx` は印（菱形）の半幅、`rightLimitPx` は札を置いてよい右端（上位領域の名前の
+ * 断り書きがレーンの右に重なるときに縮める。省略すると軸の右端）。
+ */
+export function laneLabelSlots(
+  source: AnchorLaneSource,
+  view: TimeBarView,
+  markHalfPx: number,
+  rightLimitPx: number = view.pixelLength,
+): readonly LaneLabelSlot[] {
+  const out: LaneLabelSlot[] = [];
+  const starts = source.starts;
+  const width = view.pixelLength;
+  if (starts.length === 0 || width <= 0 || viewSpanDays(view) <= 0) return out;
+  const right = Math.min(width, rightLimitPx);
+  // 表示範囲の左の外に始まって、帯が中へ掛かっている錨も含める（直前の 1 本）。
+  const first = Math.max(0, lowerBound(starts, view.min as number) - 1);
+  const last = lowerBound(starts, view.max as number) - 1;
+  const runs = source.runs;
+  let r = 0;
+  for (let i = first; i <= last; i += 1) {
+    const day = starts[i] as number;
+    // その錨が居る存続の区間（どの区間にも入らない錨は、地物が居ないので札を出さない）。
+    let run = runs[r];
+    while (run !== undefined && run.endDay !== null && run.endDay <= day) {
+      r += 1;
+      run = runs[r];
+    }
+    if (run === undefined || run.startDay > day) continue;
+    const next = starts[i + 1];
+    let bandEnd = run.endDay ?? Number.POSITIVE_INFINITY;
+    if (next !== undefined && next < bandEnd) bandEnd = next;
+    const markPx = dayToPixel(day, view);
+    const endEdge = bandEnd === Number.POSITIVE_INFINITY ? width : dayToPixel(bandEnd, view);
+    const startPx = markPx < 0 ? LANE_LABEL_GAP_PX : markPx + markHalfPx + LANE_LABEL_GAP_PX;
+    const endPx = Math.min(endEdge - markHalfPx, right) - LANE_LABEL_GAP_PX;
+    if (endPx - startPx < LANE_LABEL_MIN_SLOT_PX) continue;
+    out.push({ index: i, startPx, endPx });
+  }
+  return out;
+}
+
+/** 描く札 1 枚。 */
+export interface LaneLabel {
+  readonly index: number;
+  readonly x: number;
+  readonly text: string;
+  readonly width: number;
+}
+
+/**
+ * 置き場所ごとに名前を測り、**入るものだけ**を札にする（入らなければ出さない。省略記号で
+ * 縮めることもしない）。名前の無い錨（空文字）は出さない。
+ */
+export function fitLaneLabels(
+  slots: readonly LaneLabelSlot[],
+  nameAt: (index: number) => string,
+  measure: (text: string) => number,
+): readonly LaneLabel[] {
+  const out: LaneLabel[] = [];
+  for (const slot of slots) {
+    const text = nameAt(slot.index);
+    if (text === '') continue;
+    const w = measure(text);
+    if (w > slot.endPx - slot.startPx) continue;
+    out.push({ index: slot.index, x: slot.startPx, text, width: w });
+  }
+  return out;
+}

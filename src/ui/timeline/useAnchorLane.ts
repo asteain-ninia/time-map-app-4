@@ -48,6 +48,11 @@ export interface AnchorLaneBinding {
   /** レーンが描いている錨（`source.starts` と同じ添字）。 */
   readonly entries: readonly AnchorEntry[];
   /**
+   * 錨ごとの名前（`entries` と同じ添字。B124）。**錨そのものは名前を持たない**ので、その錨の
+   * スナップショットの中の、選んでいる地物の名前を引く。無ければ空文字。
+   */
+  readonly names: readonly string[];
+  /**
    * 編集が書き込まれる系列 **そのもの**（選り分ける前）。編集時刻バッジは
    * 「この年に錨があるか」で行き先を決めるので、**選り分けたあとの並びを渡しては
    * いけない** ―― 集約地物の下位領域では「その子に関わらない錨」も上書きの相手になりうる。
@@ -119,6 +124,7 @@ export function useAnchorLane<S>(
       return {
         source: EMPTY_LANE_SOURCE,
         entries: [] as readonly AnchorEntry[],
+        names: [] as readonly string[],
         governingSeries: null as AnchorSeries | null,
         snapshotSize: null as AnchorSnapshotSize | null,
         inherited: false,
@@ -140,6 +146,7 @@ export function useAnchorLane<S>(
       return {
         source: EMPTY_LANE_SOURCE,
         entries: [] as readonly AnchorEntry[],
+        names: [] as readonly string[],
         governingSeries: null as AnchorSeries | null,
         snapshotSize: null as AnchorSnapshotSize | null,
         inherited: false,
@@ -151,6 +158,10 @@ export function useAnchorLane<S>(
       onlyRelevant: inherited,
     });
     const entries = rows.map((r) => r.entry);
+    // 名前は選択が変わったときに 1 回だけ引く（表示範囲の変化＝再集計の契機には乗せない）。
+    const names = entries.map(
+      (e) => e.anchor.snapshot.features.find((f) => f.id === activeFeature)?.attributes.name ?? '',
+    );
     const runs = existenceRunsOf(governing.series.entries, activeFeature, calendar);
     const source = laneSourceOf(
       entries.map((e) => e.start),
@@ -162,6 +173,7 @@ export function useAnchorLane<S>(
     return {
       source,
       entries,
+      names,
       governingSeries: governing.series,
       snapshotSize: governing.effectiveSize,
       inherited,
@@ -231,6 +243,7 @@ export function useAnchorLane<S>(
     source: resolved.source,
     aggregate,
     entries: resolved.entries,
+    names: resolved.names,
     governingSeries: resolved.governingSeries,
     snapshotSize: resolved.snapshotSize,
     featureId: activeFeature,

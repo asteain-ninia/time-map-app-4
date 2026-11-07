@@ -8,7 +8,32 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { formatYear } from '../src/ui/timeline/time-display';
 
-import { jumpToYear, launchApp, railView } from './helpers';
+import {
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadSyntheticNested,
+  loadSyntheticProject,
+  railLaneLabels,
+  railMarkPositions,
+  railView,
+} from './helpers';
+
+const PARENT_ID = 'syn-nest-parent';
+const PARENT_NAME = '合成の連邦';
+const CHILD_ID = 'syn-nest-child-0';
+const CHILD_NAME = '合成州 01';
+
+async function selectRow(page: Page, name: string, featureId: string): Promise<void> {
+  await page.getByTestId('sidebar-tab-list').click();
+  await page.getByTestId('unified-list-filter').fill(name);
+  await page.getByTestId(`feature-list-item-${featureId}`).click();
+  await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
+}
+
+async function labelTexts(page: Page): Promise<string[]> {
+  return (await railLaneLabels(page)).map((l) => l.text);
+}
 
 /** 窓の大きさを変えて、レイアウトが落ち着くまで待つ。 */
 async function resizeWindow(page: Page, width: number, height: number): Promise<void> {
@@ -76,6 +101,79 @@ test.describe('B123 — 表示範囲の右端の年', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(readout.x + readout.width + 1);
       const clipped = await max.evaluate((el) => el.scrollWidth > el.clientWidth);
       expect(clipped).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+test.describe('B124 — 時間軸のレーンに錨の名前を出す（帯に入るときだけ）', () => {
+  test('錨ごとにその時点の名前を、印の右から帯の中に書く。帯が狭くなると出さない', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await resizeWindow(page, 1280, 800);
+      await loadSyntheticNested(page, 2, [1000, 1200]);
+      await enterEditMode(page);
+      // 1200 年の錨の名前だけを変える（錨そのものは名前を持たず、スナップショットの名前を出す）。
+      await jumpToYear(page, 1200);
+      await selectRow(page, PARENT_NAME, PARENT_ID);
+      await page.getByTestId('sidebar-tab-properties').click();
+      await page.getByTestId('basic-info').getByLabel('名前').fill('のちの連邦');
+      await page.getByTestId('save-button').click();
+      await expect(page.getByTestId('save-message')).toHaveCount(0);
+
+      // 全体表示（1 万年）: 1000〜1200 年の帯は 20px ほどで名前が入らない。1200 年から先は入る。
+      await expect.poll(() => labelTexts(page)).toEqual(['のちの連邦']);
+
+      // 拡大すると、1000 年の帯にも入るようになる。
+      await jumpToYear(page, 1100);
+      for (let i = 0; i < 3; i += 1) await page.getByTestId('rail-zoom-in').click();
+      await expect.poll(() => labelTexts(page)).toEqual([PARENT_NAME, 'のちの連邦']);
+      // 札はそれぞれ自分の印の右から始まり、次の印の手前で終わる。
+      const marks = await railMarkPositions(page);
+      const labels = await railLaneLabels(page);
+      expect(marks).toHaveLength(2);
+      const [m0, m1] = marks as [number, number];
+      const [l0, l1] = labels as [(typeof labels)[number], (typeof labels)[number]];
+      expect(l0.x).toBeGreaterThan(m0);
+      expect(l0.x + l0.width).toBeLessThan(m1);
+      expect(l1.x).toBeGreaterThan(m1);
+
+      // 全体表示へ戻すと、入らない札はまた消える。
+      await page.getByTestId('rail-zoom-fit').click();
+      await expect.poll(() => labelTexts(page)).toEqual(['のちの連邦']);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('集約地物の下位領域: 右の断り書きの下へ札を潜らせない', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await resizeWindow(page, 1280, 800);
+      await loadSyntheticNested(page, 2, [1000, 1200]);
+      await jumpToYear(page, 1500);
+      await selectRow(page, CHILD_NAME, CHILD_ID);
+      await expect(page.getByTestId('anchor-lane-owner')).toBeVisible();
+      await expect.poll(() => labelTexts(page)).toContain(CHILD_NAME);
+      const lane = (await page.getByTestId('anchor-lane').boundingBox())!;
+      const owner = (await page.getByTestId('anchor-lane-owner').locator('span').boundingBox())!;
+      for (const l of await railLaneLabels(page)) {
+        expect(lane.x + l.x + l.width).toBeLessThanOrEqual(owner.x);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('「0 年にしか節目が無い」の案内が出ているあいだは、名前を書かない（案内の下に潜る）', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await loadSyntheticProject(page, 3);
+      await selectRow(page, '合成地物0000', 'syn-0000');
+      await expect(page.getByTestId('anchor-lane-empty')).toHaveAttribute('data-kind', 'only-origin');
+      await page.waitForTimeout(200);
+      expect(await railLaneLabels(page)).toEqual([]);
     } finally {
       await app.close();
     }

@@ -81,6 +81,7 @@ function renderLane(options: {
       source={source}
       aggregate={aggregateAnchorLane(source, view)}
       entries={entriesOf(years)}
+      names={years.map(() => '')}
       view={view}
       calendar={calendar}
       hasSelection={options.hasSelection ?? false}
@@ -180,6 +181,7 @@ describe('束の吹き出し（逃げ道 2。共有の器の作法）', () => {
         source={source}
         aggregate={aggregateAnchorLane(source, view)}
         entries={entriesOf(years)}
+        names={years.map(() => '')}
         view={view}
         calendar={calendar}
         hasSelection

@@ -31,7 +31,7 @@ import { existenceStatusAt } from '../property/existence-status';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { moveTrailerKey, type StatusMessageStore } from '../shell/status-message';
 import type { SessionStore } from '../state/store';
-import { nextAnchorIndex, previousAnchorIndex } from '../time/anchor-lane';
+import { nextAnchorIndex, previousAnchorIndex, type LaneLabel } from '../time/anchor-lane';
 import { railFoldOf, type RailFoldLevel } from '../time/rail-fold';
 import { viewMaxTime, viewMinTime, viewSpanDays } from '../time/timebar';
 
@@ -551,6 +551,11 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     fold,
     editTime: editTimeText,
   });
+  /** 錨レーンが最後に描いた名前の札（観測 `getAnchorLaneLabels`。B124）。 */
+  const laneLabelsRef = useRef<readonly LaneLabel[]>([]);
+  const recordLaneLabels = useCallback((labels: readonly LaneLabel[]) => {
+    laneLabelsRef.current = labels;
+  }, []);
   observedRef.current = {
     stats: lane.stats,
     marks: lane.markPositions,
@@ -564,6 +569,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     publishRailObservation({
       getAnchorLaneStats: () => observedRef.current.stats(),
       getAnchorMarkPositions: () => observedRef.current.marks(),
+      getAnchorLaneLabels: () =>
+        laneLabelsRef.current.map((l) => ({ x: l.x, width: l.width, text: l.text })),
       getRailView: () => {
         const o = observedRef.current;
         return {
@@ -801,6 +808,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           source={lane.source}
           aggregate={lane.aggregate}
           entries={lane.entries}
+          names={lane.names}
           view={rail.view}
           calendar={t.calendar}
           hasSelection={lane.featureId !== null}
@@ -813,6 +821,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           closeKey={popoverCloseKey}
           {...(onPopoverOpenChange ? { onPopoverOpenChange } : {})}
           onContextMenuAt={openRailMenu}
+          onLabelsDrawn={recordLaneLabels}
         />
       </div>
       {railMenu !== null && (

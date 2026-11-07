@@ -348,6 +348,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   --rail-lane-bar: #c7ccd4;
   --rail-lane-mark: #2f6fb5;
   --rail-lane-dense: #1f4d80;
+  /* 錨の名前の札（B124）。帯の線の上に、印の右から書く。帯に入らない名前は書かない。 */
+  --rail-lane-label: #1f2733;
+  --rail-lane-label-size: 11px;
   /* 時刻レールの高さ（設計書 §C.7）。上下余白 2+2 ＋ 読み取り 24 ＋ レーン ＋ 目盛り 22
    * ＋ 操作列 32 ＋ 枠線 1×2 ＝ 112px（レーンが 28px のとき）。
    *
