@@ -78,7 +78,7 @@ import {
   DEFAULT_LEDGER_STATE,
   reconcileLedgerToLive,
   toggleExpanded as toggleLedgerExpandedRule,
-  withExpanded as withLedgerExpanded,
+  withRevealed as withLedgerRevealed,
   toggleMarked as toggleLedgerMarkedRule,
   withMarked as withLedgerMarked,
   clearMarked as clearLedgerMarked,
@@ -590,7 +590,10 @@ export interface SessionStoreActions<S> {
    * 有無だけでは開閉が決まらない（手直し B3）。
    */
   toggleLedgerExpanded(featureId: FeatureId, expandedNow: boolean): void;
-  /** 指定の地物を展開状態にする（Ctrl+P / 右クリックから 1 件を見せるとき）。 */
+  /**
+   * 指定の地物を開く（Ctrl+P / 右クリックから 1 件を見せるとき）。**利用者が自分で開いたものとは
+   * 別に覚える**（`LedgerState.revealed`）ので、絞り込みに当たらない子は出ない（バグ狩り 1-6）。
+   */
   expandLedgerPath(featureIds: Iterable<FeatureId>): void;
   /** 作業のまとまりを差し替える（null で解除）。 */
   setBundle(bundle: Bundle | null): void;
@@ -2152,7 +2155,7 @@ export function createSessionStore<S>(
 
     expandLedgerPath(featureIds) {
       const cur = get().ledger;
-      const next = withLedgerExpanded(cur, featureIds);
+      const next = withLedgerRevealed(cur, featureIds);
       if (next !== cur) set({ ledger: next });
     },
 

@@ -138,6 +138,11 @@ export interface MountHitTestOptions {
    */
   readonly announceEditRefusalRef?: MutableRefObject<((reason: EditRefusalKind) => void) | null>;
   /**
+   * 辺の中点を引いて離したのに頂点が足されなかった（押した位置のまま）とき、理由を画面へ出す口
+   * （バグ狩り 2026-11-08 の 2 回目 1-7 / 教訓 5.86: 黙るのをやめる）。App.tsx が入れる。
+   */
+  readonly announceEdgeAddUnmovedRef?: MutableRefObject<(() => void) | null>;
+  /**
    * ［動かす］で集約地物を引いて離したのに動かせるものが無いとき、理由を画面へ出す口。確定へ進めない
    * （空の取り消しを積まない。教訓 5.24）。
    */
@@ -531,6 +536,11 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       // 「離したのに何も起きない」になる ―― 理由を出さないと原因が分からない。
       if (outcome.kind === RELEASE_OUTCOME.Refused) {
         options.announceEditRefusalRef?.current?.(outcome.reason);
+        return;
+      }
+      // 辺の中点を引いたのに押した位置のままで離した: 何も記録されない。理由を言う（黙らない）。
+      if (outcome.kind === RELEASE_OUTCOME.NoOp && tool === EDIT_TOOL.EdgeAdd) {
+        options.announceEdgeAddUnmovedRef?.current?.();
         return;
       }
       if (outcome.kind !== RELEASE_OUTCOME.Processed) return;

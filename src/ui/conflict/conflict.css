@@ -27,13 +27,22 @@
   z-index: 2; /* above the backdrop */
   max-width: 880px;
   width: 90%;
-  max-height: 88vh;
-  overflow: auto;
+  max-height: min(88vh, calc(100vh - 32px));
+  /* 縦 flex: 本文の領域だけがスクロールし、［適用］［キャンセル］の列は下端に残る（教訓 5.61）。 */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--c-surface);
   color: var(--c-text);
   border-radius: var(--radius-dialog);
   box-shadow: var(--shadow-dialog);
   padding: var(--dialog-pad);
+}
+
+.conflict-dialog__scroll {
+  flex: 1 1 auto;
+  min-height: 56px;
+  overflow-y: auto;
 }
 
 .conflict-dialog__title {
@@ -204,6 +213,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex: 0 0 auto;
   margin-top: 12px;
   border-top: 1px solid var(--c-border);
   padding-top: 12px;

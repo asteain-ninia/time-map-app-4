@@ -126,6 +126,28 @@ describe('台帳の行 — 階層のたたみ込み', () => {
     expect(manual.rows.map((r) => r.name)).toEqual(['親国', '子州']);
   });
 
+  it('**選んだ地物を見せるために開いた親は、絞り込みに当たらない兄弟を出さない**（バグ狩り 1-6）', () => {
+    // 一覧で「ラクサ州」を選んだあと、絞り込みを「ルスタカ州」へ変えると、選んだ地物が消えるので
+    // 親を開いて見せ直す。この開きは利用者が三角を押した開きではないので、親の下の当たらない
+    // 兄弟（ここでは 3 つ）で、探した行が埋もれてはいけない。
+    const features = [
+      lf('p', '共和国', null),
+      lf('a', 'ラクサ州', 'p'),
+      lf('b', 'ルスタカ州', 'p'),
+      lf('c', 'ルティア州', 'p'),
+      lf('d', 'アアウェン州', 'p'),
+    ];
+    const revealed = build(features, { query: 'ルスタカ州', revealed: new Set([id('p')]) });
+    expect(revealed.rows.map((r) => r.name)).toEqual(['共和国', 'ルスタカ州']);
+    expect(revealed.rows[0]?.expanded).toBe(true);
+    // 絞り込みが無ければ、開いた親の子は全部見える。
+    const plain = build(features, { revealed: new Set([id('p')]) });
+    expect(plain.rows.map((r) => r.name)).toEqual(['共和国', 'ラクサ州', 'ルスタカ州', 'ルティア州', 'アアウェン州']);
+    // 自分で開いた親は従来どおり（当たらない子も出す）。
+    const manual = build(features, { query: 'ルスタカ州', expanded: new Set([id('p')]) });
+    expect(manual.rows).toHaveLength(5);
+  });
+
   it('種別でも絞り込める（V5: 種別で絞れること）', () => {
     const features = [
       lf('a', 'アアウェン州', null, { kindLabel: '州' }),

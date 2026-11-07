@@ -134,8 +134,8 @@ describe('RESULT_STRINGS（何をしたかを過去形で言い切る）', () =>
   });
 
   it('取り消し・やり直しは操作名を出す', () => {
-    expect(RESULT_STRINGS.undone('素性の変更')).toBe('元に戻しました: 素性の変更');
-    expect(RESULT_STRINGS.redone('素性の変更')).toBe('やり直しました: 素性の変更');
+    expect(RESULT_STRINGS.undone('基本情報の変更')).toBe('元に戻しました: 基本情報の変更');
+    expect(RESULT_STRINGS.redone('基本情報の変更')).toBe('やり直しました: 基本情報の変更');
   });
 
   it('削除だけは「何を消したか」を必ず名指しする', () => {

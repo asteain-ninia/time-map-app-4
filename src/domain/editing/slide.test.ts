@@ -655,3 +655,90 @@ describe('constrainSlide — boundary identity for highlight (受け入れ基準
     expect(typeof r.boundaries[0]!.edgeKey).toBe('string');
   });
 });
+
+describe('constrainSlide — 始点が候補の境界のほんの内側のとき（バグ狩り 2026-11-08 の 2 回目 1-7）', () => {
+  // 隣と共有している辺に頂点を足すドラッグ: 押した点は量子化の丸めで隣の面のほんの内側に読まれる。
+  // 以前は目的地が外でも「めり込む成分を落とす」が効き、離れる向きの引きまで消えた。
+  const JUST_INSIDE = coord(0.0000001, 2);
+
+  it('隣から離れる向きなら、そのまま動ける', () => {
+    const r = constrainSlide({
+      start: JUST_INSIDE,
+      target: coord(-3, 2),
+      edges: SQUARE_EDGES,
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position).toEqual({ lon: -3, lat: 2 });
+    expect(r.collided).toBe(false);
+  });
+
+  it('隣の中へ向かう引きは、今までどおり境界に沿う成分だけが残る', () => {
+    const r = constrainSlide({
+      start: JUST_INSIDE,
+      target: coord(3, 3),
+      edges: SQUARE_EDGES,
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position.lon).toBeLessThan(0.001); // 隣の中（経度 0 より東）へは入らない
+  });
+
+  it('離れる向きに見えても、その面を突き抜けて向こう側へ出る引きは止める', () => {
+    const r = constrainSlide({
+      start: JUST_INSIDE,
+      target: coord(6, 2), // 右辺の外
+      edges: SQUARE_EDGES,
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position.lon).toBeLessThan(0.001);
+  });
+
+  it('反対側の辺の上（境界）や頂点を目的地にしても、隣を突き抜けない（GPT の審査 1）', () => {
+    for (const t of [coord(4, 2), coord(4, 4)]) {
+      const r = constrainSlide({ start: JUST_INSIDE, target: t, edges: SQUARE_EDGES, candidates: [SQUARE_CAND] });
+      expect(r.position.lon).toBeLessThan(0.001);
+    }
+  });
+
+  it('出発した側の辺の上の目的地は通す（隣から離れる側の境界に沿って動く）', () => {
+    const r = constrainSlide({ start: JUST_INSIDE, target: coord(0, 3), edges: SQUARE_EDGES, candidates: [SQUARE_CAND] });
+    expect(r.position).toEqual({ lon: 0, lat: 3 });
+  });
+
+  it('薄い隣（幅が丸めと同じ）では、反対側の辺を乗っている辺として外さない（GPT の審査 2）', () => {
+    const THIN: GeoPolygon = [[coord(0, 0), coord(0.0000002, 0), coord(0.0000002, 4), coord(0, 4)]];
+    const thinEdges: BoundaryEdge[] = [
+      { featureId: 'T', edgeKey: 'r:0', a: coord(0, 0), b: coord(0.0000002, 0) },
+      { featureId: 'T', edgeKey: 'r:1', a: coord(0.0000002, 0), b: coord(0.0000002, 4) },
+      { featureId: 'T', edgeKey: 'r:2', a: coord(0.0000002, 4), b: coord(0, 4) },
+      { featureId: 'T', edgeKey: 'r:3', a: coord(0, 4), b: coord(0, 0) },
+    ];
+    const r = constrainSlide({
+      start: coord(0.0000001, 2),
+      target: coord(0.01, 2),
+      edges: thinEdges,
+      candidates: [{ featureId: 'T', polygon: THIN }],
+    });
+    expect(r.position.lon).toBeLessThan(0.001);
+  });
+
+  it('既存の頂点のドラッグ（角のすぐ内側から外へ）は、これまでどおり自由には動かさない', () => {
+    const r = constrainSlide({
+      start: coord(0.0000001, 0.0000001),
+      target: coord(-3, -3),
+      edges: SQUARE_EDGES,
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position).not.toEqual({ lon: -3, lat: -3 });
+  });
+
+  it('離れる向きでも、ほかの面の辺をまたぐなら止める', () => {
+    const OTHER_EDGE: BoundaryEdge = { featureId: 'U', edgeKey: 'r:0', a: coord(-2, -5), b: coord(-2, 5) };
+    const r = constrainSlide({
+      start: JUST_INSIDE,
+      target: coord(-3, 2),
+      edges: [...SQUARE_EDGES, OTHER_EDGE],
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position.lon).toBeGreaterThan(-2);
+  });
+});

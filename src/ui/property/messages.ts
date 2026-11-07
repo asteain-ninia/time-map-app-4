@@ -157,7 +157,7 @@ export const PROPERTY_STRINGS = {
   intervalDeleteLabel: 'この錨を削除',
   /** 最後の 1 本の錨は消せない（消すと地物がどの年にも居なくなる。INV-5）。 */
   intervalDeleteSoleReason:
-    '最後の錨は消せません。これを消すと、この地物はどの年にも居なくなります。全部の年から消すときは素性欄の「全部の年から消す」を使ってください。',
+    '最後の錨は消せません。これを消すと、この地物はどの年にも居なくなります。全部の年から消すときは、右の欄の「取り返しのつかないこと」を開いた中の「この地物を全部の年から消す」を使ってください。',
   /** Title for the per-anchor存続期間 editor disclosure. */
   intervalEditTitle: '存続期間を編集',
   intervalEditFailedPrefix: '存続期間を変更できません: ',
