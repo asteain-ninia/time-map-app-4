@@ -239,7 +239,6 @@ function buildProposalFor(
     features,
     vertices,
     targetIds: [pair.a, pair.b],
-    atTime: TIME.year,
     parentDecision: parentNone,
     propertyDecision: propertyInherit(pair.a),
     ids,

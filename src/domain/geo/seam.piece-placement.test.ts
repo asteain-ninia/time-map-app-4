@@ -241,7 +241,6 @@ describe('南北の外の飛び地を、穴あり・幅広の片と一緒に持�
         features,
         vertices: all,
         targetIds: features.map((f) => f.id),
-        atTime: 50,
         parentDecision: parentNone,
         propertyDecision: propertyNew({
           attributes: createBasicAttributes('m', 0, 100),

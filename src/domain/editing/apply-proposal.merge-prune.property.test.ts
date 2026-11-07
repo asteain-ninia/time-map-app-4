@@ -153,7 +153,6 @@ describe('A5 merge snapshot prune — leaf-only chain (step-4 neighbour remap + 
           features: chain.features,
           vertices: store,
           targetIds,
-          atTime: TMERGE.year,
           parentDecision: parentNone,
           propertyDecision: propertyNew({
             attributes: createBasicAttributes('merged', 0, 1000),
@@ -228,7 +227,6 @@ describe('A5 merge snapshot prune — folding aggregate children (step-1 delete 
       features: [childA, childB, aggregate],
       vertices: store,
       targetIds: [childA.id, childB.id],
-      atTime: TMERGE.year,
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 1000), color }),
       ids: makeIdPorts('fold'),
@@ -302,7 +300,6 @@ describe('A5 merge snapshot prune — aggregate-only merge (step-2 survived rewr
       features: allFeatures,
       vertices: store,
       targetIds: [A.aggId, B.aggId],
-      atTime: TMERGE.year,
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 1000), color }),
       ids: makeIdPorts('aggmerge'),

@@ -33,7 +33,7 @@ describe('merge candidate builders: unnamed-face display label', () => {
     // Target T is merged; P is an unnamed candidate parent (empty name).
     const target = namedLeaf('T', 'target');
     const parent = namedLeaf('P', '   '); // present-but-blank
-    const cands = allowedMergeParentCandidates([target, parent], [asFeatureId('T')], 50);
+    const cands = allowedMergeParentCandidates([target, parent], [asFeatureId('T')]);
     const p = cands.find((c) => c.featureId === asFeatureId('P'));
     expect(p).toBeDefined();
     expect(p?.displayName.trim().length).toBeGreaterThan(0);

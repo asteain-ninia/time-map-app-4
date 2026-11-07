@@ -59,6 +59,12 @@ import {
   type ResolveLeafShape,
 } from './MergeToolController';
 import { MERGE_STRINGS } from './strings';
+import { MSG_MERGE_NOT_PRESENT, MSG_MERGE_VERTICAL } from '../../domain/merge/messages';
+import { createAnchor } from '../../domain/anchor';
+import { createAnchorEntry } from '../../domain/anchor-series';
+import { createAggregateFeature } from '../../domain/feature';
+import { asAnchorId } from '../../domain/ids';
+import { createVertexStore } from '../../domain/vertex';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
@@ -377,6 +383,147 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
       h.store.getState().setActiveTool(TOOL_ID.EditMerge);
     });
     expect(screen.getByTestId('merge-target-count').textContent).toBe('0');
+    h.unmount();
+  });
+});
+
+// --- B135: 存在の正本は錨。飾りの開始年／終了年で確定を止めず、止めるときは理由を言う ---
+//
+// 実機の欠陥（2026-11-01 の探索）: 3000 年に国を分けると新しい片の飾りの年は 3000 / 3000 に
+// なる。3200 年へ動いて片どうしを結ぼうとすると、対象数は 2 なのに［結合を確定］が押せず、
+// 案内も変わらなかった。前提の判定が錨ではなく飾りの年を読んでいた。ここの材料
+// （`rectLeaf`）は飾りの年が 1000 / 1000 で錨が 1000 年から続く ―― 片と同じ形である。
+
+/** 1000 年に始まる 2 面のうち、leaf-b だけ 1100 年で終わる（錨の終わり）。 */
+function twoLeavesOneEnding(): DomainRoot {
+  const a = rectLeaf('leaf-a', 'va', 0, 2);
+  const b = rectLeaf('leaf-b', 'vb', 2, 2);
+  const historyOf = (
+    id: string,
+    feature: LeafFeature,
+    vertices: Vertex[],
+    end: ReturnType<typeof timePointYear> | null,
+  ) => ({
+    featureId: feature.id,
+    series: {
+      entries: [
+        createAnchorEntry(
+          createAnchor(asAnchorId(`a-${id}`), { features: [feature], vertices: createVertexStore(vertices) }),
+          ANCHOR,
+          end,
+        ),
+      ],
+    },
+  });
+  return {
+    ...emptyProject(),
+    histories: [
+      historyOf('a', a.feature, a.vertices, null),
+      historyOf('b', b.feature, b.vertices, timePointYear(1100)),
+    ],
+  };
+}
+
+/** 集約地物 agg とその下位 leaf-a（[0,2]²）。[2,4] を押すと集約地物が選ばれる当たり判定と組で使う。 */
+function aggregateWithChild(): DomainRoot {
+  const a = rectLeaf('leaf-a', 'va', 0, 2);
+  const child: LeafFeature = { ...a.feature, parentId: asFeatureId('agg') };
+  const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('agg', 1000, 1000), color, [
+    child.id,
+  ]);
+  return {
+    ...emptyProject(),
+    histories: [
+      {
+        featureId: agg.id,
+        series: {
+          entries: [
+            createAnchorEntry(
+              createAnchor(asAnchorId('a-agg'), {
+                features: [agg, child],
+                vertices: createVertexStore(a.vertices),
+              }),
+              ANCHOR,
+            ),
+          ],
+        },
+      },
+    ],
+  };
+}
+
+const aggregateFeatureAtPoint: FeatureAtPoint = (p) => {
+  if (p.lat < 0 || p.lat > 2) return null;
+  if (p.lon >= 0 && p.lon <= 2) return asFeatureId('leaf-a');
+  if (p.lon > 2 && p.lon <= 4) return asFeatureId('agg');
+  return null;
+};
+
+function moveTimeTo(h: Harness, year: number): void {
+  act(() => {
+    h.store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.Slider);
+  });
+}
+
+function nextStepText(): string {
+  return screen.getByTestId('option-bar-next-step').textContent ?? '';
+}
+
+describe('MergeToolController — 存在の正本は錨で、飾りの年では確定を止めない (B135)', () => {
+  it('飾りの年が 1000 / 1000 の 2 面を 1200 年で結べる（切った年より後の年で片を結ぶ形）', () => {
+    const h = mountMerge();
+    activateMerge(h.store);
+    moveTimeTo(h, 1200);
+    expect(effectiveCount(h.store)).toBe(2); // 錨は 1000 年から続くので 1200 年にも居る。
+
+    clickInput(1, 1); // leaf-a
+    clickInput(3, 1); // leaf-b
+    expect(screen.getByTestId('merge-target-count').textContent).toBe('2');
+    expect(screen.getByTestId('merge-confirm')).not.toBeDisabled();
+    expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
+    expect(nextStepText()).toBe(MERGE_STRINGS.guideReady);
+
+    fireEvent.click(screen.getByTestId('merge-confirm'));
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(effectiveCount(h.store)).toBe(1);
+    h.unmount();
+  });
+
+  it('選んだあとで時間を動かして対象の 1 つが終わっていたら、確定が押せず、その理由が案内に出る', () => {
+    const h = mountMerge(twoLeavesOneEnding());
+    activateMerge(h.store);
+    clickInput(1, 1); // leaf-a
+    clickInput(3, 1); // leaf-b（1100 年で終わる）
+    expect(screen.getByTestId('merge-confirm')).not.toBeDisabled();
+
+    moveTimeTo(h, 1200); // leaf-b はもう居ない。
+    expect(effectiveCount(h.store)).toBe(1);
+    expect(screen.getByTestId('merge-target-count').textContent).toBe('2');
+    expect(screen.getByTestId('merge-confirm')).toBeDisabled();
+    expect(screen.getByTestId('merge-message').textContent).toBe(MSG_MERGE_NOT_PRESENT);
+    expect(nextStepText()).toBe(MSG_MERGE_NOT_PRESENT);
+
+    // 戻せば、また押せる（理由も消える）。
+    moveTimeTo(h, 1050);
+    expect(screen.getByTestId('merge-confirm')).not.toBeDisabled();
+    expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('上位と下位を一緒に選んだら、確定が押せず、その理由が案内に出る', () => {
+    const h = mountMerge(aggregateWithChild(), aggregateFeatureAtPoint);
+    activateMerge(h.store);
+    clickInput(1, 1); // leaf-a（下位）
+    clickInput(3, 1); // agg（上位）
+    expect(screen.getByTestId('merge-target-count').textContent).toBe('2');
+    expect(screen.getByTestId('merge-confirm')).toBeDisabled();
+    expect(screen.getByTestId('merge-message').textContent).toBe(MSG_MERGE_VERTICAL);
+    expect(nextStepText()).toBe(MSG_MERGE_VERTICAL);
+
+    // 片方を外せば理由は消え、案内は「2 つ以上選んで」へ戻る。
+    clickInput(3, 1);
+    expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
+    expect(nextStepText()).toBe(MERGE_STRINGS.guideSelect);
     h.unmount();
   });
 });

@@ -382,7 +382,6 @@ export function applyMerge(world: World, cmd: { aPick: number; bPick: number }):
     features: world.features,
     vertices: world.store,
     targetIds: [a.id, b.id],
-    atTime: 50,
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
     ids: idPorts(),
@@ -685,7 +684,6 @@ export function applyMergeInherit(
     features: world.features,
     vertices: world.store,
     targetIds: [a.id, b.id],
-    atTime: 50,
     parentDecision: parentNone,
     propertyDecision: propertyInherit(sourceId),
     ids: idPorts(),
@@ -994,7 +992,6 @@ export function forestMergeUnderAgg(
     features: world.features,
     vertices: world.store,
     targetIds: [a.id, b.id],
-    atTime: 50,
     parentDecision,
     propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
     ids: idPorts(),
@@ -1093,12 +1090,6 @@ export type RejCmd =
   | { readonly t: 'mergeLegal'; readonly aPick: number; readonly bPick: number }
   | { readonly t: 'mergeTooFew'; readonly pick: number }
   | { readonly t: 'mergeMissing'; readonly pick: number }
-  | {
-      readonly t: 'mergeOutOfTime';
-      readonly aPick: number;
-      readonly bPick: number;
-      readonly when: number;
-    }
   | { readonly t: 'split'; readonly leafPick: number; readonly frac: number };
 
 export const rejCmdArb: fc.Arbitrary<RejCmd> = fc.oneof(
@@ -1109,12 +1100,6 @@ export const rejCmdArb: fc.Arbitrary<RejCmd> = fc.oneof(
   }),
   fc.record({ t: fc.constant<'mergeTooFew'>('mergeTooFew'), pick: fc.nat({ max: 1_000_000 }) }),
   fc.record({ t: fc.constant<'mergeMissing'>('mergeMissing'), pick: fc.nat({ max: 1_000_000 }) }),
-  fc.record({
-    t: fc.constant<'mergeOutOfTime'>('mergeOutOfTime'),
-    aPick: fc.nat({ max: 1_000_000 }),
-    bPick: fc.nat({ max: 1_000_000 }),
-    when: fc.integer({ min: 10_000, max: 20_000 }), // far beyond any feature's period.
-  }),
   fc.record({
     t: fc.constant<'split'>('split'),
     leafPick: fc.nat({ max: 1_000_000 }),
@@ -1525,7 +1510,6 @@ export function selMerge(world: World, cmd: { aPick: number; bPick: number }): {
     features: world.features,
     vertices: world.store,
     targetIds: [a.id, b.id],
-    atTime: 50,
     parentDecision: parentNone,
     propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
     ids: idPorts(),
