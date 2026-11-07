@@ -652,6 +652,16 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [modalOpen],
   );
   const editable = canEdit(mode);
+  /**
+   * 「○年に終わったことにする」を押せない理由（B66）。**開いた瞬間に 1 度だけ**引く ――
+   * 合成ルートの判定は全履歴の空打ち（`planEnding`）なので、メニューを開いているあいだの
+   * 再描画ごとに回さない。
+   */
+  const railEndRefusal = useMemo(
+    () =>
+      railMenu?.kind === 'anchor' ? (endAtAnchorRefusal?.(railMenu.entry) ?? null) : null,
+    [railMenu, endAtAnchorRefusal],
+  );
   const railMenuItems = useMemo(() => {
     if (railMenu === null) return [];
     if (railMenu.kind === 'anchor') {
@@ -662,7 +672,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         soleAnchor: (lane.governingSeries?.entries.length ?? 0) <= 1,
         // その錨の **年** で終わらせる（B66 の裁定「その錨の年で地物を終わらせる」）。
         endLabel: formatYear(railMenu.entry.start.year),
-        endRefusal: endAtAnchorRefusal?.(railMenu.entry) ?? null,
+        endRefusal: railEndRefusal,
       });
     }
     const at = railMenu.time;
@@ -674,7 +684,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         lane.governingSeries?.entries.some((e) => compare(e.start, at, t.calendar) === 0) ??
         false,
     });
-  }, [railMenu, editable, lane, t.calendar, endAtAnchorRefusal]);
+  }, [railMenu, editable, lane, t.calendar, railEndRefusal]);
   const onRailMenuSelect = useCallback(
     (id: RailMenuItemId) => {
       const request = railMenu;
