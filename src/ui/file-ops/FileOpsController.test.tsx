@@ -64,6 +64,8 @@ import { buildEmptyProject } from './save-context';
 import { REPAIR_OUTCOME } from './repair-flow';
 import { OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import { StatusMessageStore } from '../shell/status-message';
+import { createCommandResult } from '../../domain/command/result';
+import { BUNDLE_KIND } from '../discovery/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 
 const CAL = getCalendar('gregorian');
@@ -1016,6 +1018,56 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await settle();
     expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('保存の途中で取り消した: 書き終わったあとの保存は、いまの中身で書き直す（GPT の審査 1）', async () => {
+    // 保存済み A → 編集で B → 上書き保存を始める → 書き終わる前に取り消して A へ → 書き終わる。
+    // ディスクは B、画面は A。以前は取り消しで印が消え、Ctrl+S が「変更はありません」で書かなかった。
+    const releases: ((r: SaveResponse) => void)[] = [];
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const api = makeApi({
+      load: vi.fn(async () => okLoad()),
+      save: vi.fn(() => new Promise<SaveResponse>((resolve) => { releases.push(resolve); })),
+    });
+    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
+    const a = store.getState().domain;
+    await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(true);
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    await act(async () => { store.getState().applyUndoRedoResult(a, createCommandResult({})); });
+    await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
+    // ディスク（B）と画面（A）が違うので、印が立つ。
+    await waitFor(() => expect(store.getState().projectDirty).toBe(true));
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+  });
+
+  it('作業のまとまりを作ってから編集を取り消しても、保存は束を書く（GPT の審査 2）', async () => {
+    const { store, registry, api } = await renderLoaded(async () => okLoad());
+    await act(async () => { store.getState().updateProjectSetting('gridVisible', false); });
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+    const a = store.getState().domain;
+    await act(async () => {
+      store.getState().setBundle({
+        presetId: 'kana-area',
+        label: '仮名',
+        kind: BUNDLE_KIND.Expression,
+        expression: '付近の領域[0-9]+$',
+        members: [{ featureId: asFeatureId('a'), baselineName: 'a', baselineKindLabel: '' }],
+        cursor: 0,
+        createdAt: '2026-09-05T00:00:00.000Z',
+      });
+    });
+    await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
+    await act(async () => { store.getState().applyUndoRedoResult(a, createCommandResult({})); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
   });
 
   it('名前を付けて保存は、変更が無くても今までどおり書く', async () => {
