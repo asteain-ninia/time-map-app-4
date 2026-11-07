@@ -28,13 +28,16 @@ import {
   LANE_DENSE_ACTION,
   LANE_HIT,
   densityRatio,
+  fitLaneLabels,
   laneDenseAction,
+  laneLabelSlots,
   laneHitTest,
   runSegments,
   yearAtPixel,
   zoomLaneStep,
   type AnchorLaneAggregate,
   type AnchorLaneSource,
+  type LaneLabel,
 } from '../time/anchor-lane';
 import { useDismissable } from '../shell/use-dismissable';
 import type { TimeBarView } from '../time/timebar';
@@ -63,6 +66,8 @@ export interface AnchorLaneProps {
   readonly source: AnchorLaneSource;
   readonly aggregate: AnchorLaneAggregate;
   readonly entries: readonly AnchorEntry[];
+  /** 錨ごとの名前（`entries` と同じ添字。B124）。帯に入るものだけを帯の中に書く。 */
+  readonly names: readonly string[];
   readonly view: TimeBarView;
   readonly calendar: Calendar;
   /** 選んでいる地物があるか（無いときは淡い 1 行を出す）。 */
@@ -88,6 +93,8 @@ export interface AnchorLaneProps {
   readonly onPopoverOpenChange?: ((open: boolean) => void) | undefined;
   /** 右クリック（設計書 §I.3）。渡さなければ既定のメニューも出さない（何もしない）。 */
   readonly onContextMenuAt?: ((request: LaneContextRequest) => void) | undefined;
+  /** 描いた名前の札を報せる（観測 `getAnchorLaneLabels`。canvas の中身は DOM に無いため）。 */
+  readonly onLabelsDrawn?: ((labels: readonly LaneLabel[]) => void) | undefined;
 }
 
 /**
@@ -117,6 +124,10 @@ interface LaneColors {
   readonly bar: string;
   readonly mark: string;
   readonly dense: string;
+  /** 錨の名前の札の文字（B124）。 */
+  readonly label: string;
+  /** 札の文字の大きさと書体（`ctx.font` へそのまま渡す）。 */
+  readonly labelFont: string;
 }
 
 function readColors(el: HTMLElement): LaneColors {
@@ -129,6 +140,8 @@ function readColors(el: HTMLElement): LaneColors {
     bar: pick('--rail-lane-bar', '#c7ccd4'),
     mark: pick('--rail-lane-mark', '#2f6fb5'),
     dense: pick('--rail-lane-dense', '#1f4d80'),
+    label: pick('--rail-lane-label', '#1f2733'),
+    labelFont: `${pick('--rail-lane-label-size', '11px')} ${style.fontFamily === '' ? 'sans-serif' : style.fontFamily}`,
   };
 }
 
@@ -137,6 +150,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     source,
     aggregate,
     entries,
+    names,
     view,
     calendar,
     hasSelection,
@@ -149,9 +163,12 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     closeKey,
     onPopoverOpenChange,
     onContextMenuAt,
+    onLabelsDrawn,
   } = props;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** 上位領域の名前の断り書き（右寄せ）。札がその下へ潜らないよう、幅を測る。 */
+  const ownerTextRef = useRef<HTMLSpanElement | null>(null);
   const bundleRef = useRef<HTMLDivElement | null>(null);
   const [bundle, setBundle] = useState<LaneBundle | null>(null);
   const closeBundle = useCallback(() => {
@@ -269,10 +286,32 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
       ctx.fillRect(Math.max(0, seg.endPx - 1), midY - half, 2, half * 2);
     }
 
+    // ①-c 錨の名前の札（B124）。**帯に入るものだけ**を、印の右から帯の線の上に書く
+    // （28px のレーンには線の上下に文字の入る余白が無いので、線を札の下だけ切って文字を
+    // 載せる）。空状態の文がレーンに出ているあいだは書かない（文の下に名前が潜る）。
+    const markHalf = Math.min(5, Math.floor(height / 2) - 1);
+    let labels: readonly LaneLabel[] = [];
+    if (emptyText === null && names.length > 0) {
+      const ownerEl = ownerTextRef.current;
+      const canvasRect = canvas.getBoundingClientRect();
+      const rightLimit =
+        ownerEl === null ? width : ownerEl.getBoundingClientRect().left - canvasRect.left;
+      ctx.font = colors.labelFont;
+      const slots = laneLabelSlots(source, view, markHalf, rightLimit);
+      labels = fitLaneLabels(slots, (i) => names[i] ?? '', (text) => ctx.measureText(text).width);
+      ctx.fillStyle = colors.label;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      for (const label of labels) {
+        ctx.clearRect(label.x - 2, midY - 1, label.width + 4, 2);
+        ctx.fillText(label.text, label.x, midY);
+      }
+    }
+    onLabelsDrawn?.(labels);
+
     // ②画素の列ごとの印と密度帯。**図形の数は軸の画素数で頭打ちになる**（規則 2）。
     const counts = aggregate.counts;
     const maxCount = aggregate.maxCount;
-    const markHalf = Math.min(5, Math.floor(height / 2) - 1);
     for (let x = 0; x < aggregate.width; x += 1) {
       const c = counts[x] as number;
       if (c === 0) continue;
@@ -296,7 +335,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
       ctx.fillRect(x, midY - barHeight / 2, 1, barHeight);
       ctx.globalAlpha = 1;
     }
-  }, [source, aggregate, view, metrics]);
+  }, [source, aggregate, view, metrics, names, emptyText, ownerName, onLabelsDrawn]);
 
   const handlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -388,7 +427,9 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
       )}
       {ownerName !== null && (
         <p className="rail__lane-owner" data-testid="anchor-lane-owner">
-          {`${RAIL_STRINGS.laneInheritedPrefix}${ownerName}${RAIL_STRINGS.laneInheritedSuffix}`}
+          <span ref={ownerTextRef}>
+            {`${RAIL_STRINGS.laneInheritedPrefix}${ownerName}${RAIL_STRINGS.laneInheritedSuffix}`}
+          </span>
         </p>
       )}
       {bundle !== null && (

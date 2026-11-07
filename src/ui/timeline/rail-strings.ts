@@ -190,6 +190,9 @@ export const RAIL_STRINGS = {
     `この錨は上位領域「${owner}」の記録です。上位領域を選んでから直してください。`,
   menuReasonSoleAnchor: '最後の 1 本の錨は消せません（地物が年表から消えてしまうため）。',
   menuReasonViewOnly: '読むだけのあいだは直せません。鍵を開けてください。',
+  /** その錨の年に地物が現れたばかりで、そこで終わらせると何も残らない（既存の経路が断る形）。 */
+  menuReasonEndAtRunStart:
+    'この地物はこの錨の年に現れるので、同じ年に終わったことにはできません。',
   menuReasonNoSelection: '地物を選ぶと、その年に錨を作れます。',
   menuReasonAnchorExists: 'すでにこの年に錨があります。',
 } as const;

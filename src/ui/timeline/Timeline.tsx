@@ -31,7 +31,7 @@ import { existenceStatusAt } from '../property/existence-status';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { moveTrailerKey, type StatusMessageStore } from '../shell/status-message';
 import type { SessionStore } from '../state/store';
-import { nextAnchorIndex, previousAnchorIndex } from '../time/anchor-lane';
+import { nextAnchorIndex, previousAnchorIndex, type LaneLabel } from '../time/anchor-lane';
 import { railFoldOf, type RailFoldLevel } from '../time/rail-fold';
 import { viewMaxTime, viewMinTime, viewSpanDays } from '../time/timebar';
 
@@ -39,6 +39,7 @@ import type { AnchorEntry } from '../../domain/anchor-series';
 import { canEdit } from '../shell/permissions';
 
 import { AnchorLane, type LaneContextRequest } from './AnchorLane';
+import { endAtAnchorTime } from './end-at-anchor';
 import { RailContextMenu } from './RailContextMenu';
 import { RAIL_MENU_ITEM, composeRailMenu, type RailMenuItemId } from './rail-menu';
 import { RailControls } from './RailControls';
@@ -96,6 +97,16 @@ export interface TimelineProps<S> {
   readonly onRequestAnchorDelete?: (entry: AnchorEntry) => void;
   /** 右クリック「この錨の開始年を変える」: 素性欄の存続期間の欄を開いて焦点を置く。 */
   readonly onRequestAnchorStartEdit?: (entry: AnchorEntry) => void;
+  /**
+   * 右クリック「○年に終わったことにする」（B66）: その錨の年で、素性欄のボタンと同じ
+   * 「この年に終わったことにする」の経路（影響の板・確定・取り消し 1 回）を合成ルートが通す。
+   */
+  readonly onRequestEndAtAnchor?: (entry: AnchorEntry) => void;
+  /**
+   * 同じ項目を押せない理由（押せるなら null）。合成ルートが確定と同じ判定で出す。
+   * 渡さなければ押せる形で出し、押したときの可否は合成ルートの 1 か所が決める。
+   */
+  readonly endAtAnchorRefusal?: (entry: AnchorEntry) => string | null;
 }
 
 export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
@@ -111,6 +122,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     onMenuOpenChange,
     onRequestAnchorDelete,
     onRequestAnchorStartEdit,
+    onRequestEndAtAnchor,
+    endAtAnchorRefusal,
   } = props;
   const t = useTimeline(store);
   const playback = usePlayback(store, t.calendar);
@@ -539,6 +552,11 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     fold,
     editTime: editTimeText,
   });
+  /** 錨レーンが最後に描いた名前の札（観測 `getAnchorLaneLabels`。B124）。 */
+  const laneLabelsRef = useRef<readonly LaneLabel[]>([]);
+  const recordLaneLabels = useCallback((labels: readonly LaneLabel[]) => {
+    laneLabelsRef.current = labels;
+  }, []);
   observedRef.current = {
     stats: lane.stats,
     marks: lane.markPositions,
@@ -552,6 +570,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     publishRailObservation({
       getAnchorLaneStats: () => observedRef.current.stats(),
       getAnchorMarkPositions: () => observedRef.current.marks(),
+      getAnchorLaneLabels: () =>
+        laneLabelsRef.current.map((l) => ({ x: l.x, width: l.width, text: l.text })),
       getRailView: () => {
         const o = observedRef.current;
         return {
@@ -633,6 +653,16 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [modalOpen],
   );
   const editable = canEdit(mode);
+  /**
+   * 「○年に終わったことにする」を押せない理由（B66）。**開いた瞬間に 1 度だけ**引く ――
+   * 合成ルートの判定は全履歴の空打ち（`planEnding`）なので、メニューを開いているあいだの
+   * 再描画ごとに回さない。
+   */
+  const railEndRefusal = useMemo(
+    () =>
+      railMenu?.kind === 'anchor' ? (endAtAnchorRefusal?.(railMenu.entry) ?? null) : null,
+    [railMenu, endAtAnchorRefusal],
+  );
   const railMenuItems = useMemo(() => {
     if (railMenu === null) return [];
     if (railMenu.kind === 'anchor') {
@@ -641,6 +671,10 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         editable,
         inheritedOwner: lane.inherited ? (lane.ownerName ?? '') : null,
         soleAnchor: (lane.governingSeries?.entries.length ?? 0) <= 1,
+        // その錨の **時点** で終わらせる（B66 の裁定「その錨の年で地物を終わらせる」）。月日つきの
+        // 錨は月日まで言う（束の吹き出しの行と同じ `formatTimePoint`）。
+        endLabel: formatTimePoint(endAtAnchorTime(railMenu.entry)),
+        endRefusal: railEndRefusal,
       });
     }
     const at = railMenu.time;
@@ -652,7 +686,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         lane.governingSeries?.entries.some((e) => compare(e.start, at, t.calendar) === 0) ??
         false,
     });
-  }, [railMenu, editable, lane, t.calendar]);
+  }, [railMenu, editable, lane, t.calendar, railEndRefusal]);
   const onRailMenuSelect = useCallback(
     (id: RailMenuItemId) => {
       const request = railMenu;
@@ -667,6 +701,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
               onRequestAnchorStartEdit?.(request.entry);
             });
           }
+          return;
+        case RAIL_MENU_ITEM.EndAtAnchor:
+          if (request.kind === 'anchor') onRequestEndAtAnchor?.(request.entry);
           return;
         case RAIL_MENU_ITEM.DeleteAnchor:
           if (request.kind === 'anchor') onRequestAnchorDelete?.(request.entry);
@@ -703,6 +740,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       jumpTo,
       onRequestAnchorStartEdit,
       onRequestAnchorDelete,
+      onRequestEndAtAnchor,
       store,
       t.calendar,
       registry,
@@ -762,6 +800,12 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         <span className="rail__span-note" data-testid="rail-span-note">
           {railSpanNote(spanDays, rail.view.pixelLength)}
         </span>
+        {/* 表示範囲の右端（B123、2026-11-03 の所有者の裁定）。左端と対になる形で **年だけ**を
+            出し、軸の右端（レーンの右端）の真上に右寄せで置く。観測の `getRailView().maxYear`
+            と同じ値（`viewMaxTime`）を読む。 */}
+        <span className="rail__view-max" data-testid="rail-view-max">
+          {formatYear(viewMaxTime(rail.view, t.calendar).year)}
+        </span>
         {/* 隠し観測（既存の `app-active-feature` と同じ方式）。 */}
         <span data-testid="app-edit-time" hidden>
           {editTimeText}
@@ -776,6 +820,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           source={lane.source}
           aggregate={lane.aggregate}
           entries={lane.entries}
+          names={lane.names}
           view={rail.view}
           calendar={t.calendar}
           hasSelection={lane.featureId !== null}
@@ -788,6 +833,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           closeKey={popoverCloseKey}
           {...(onPopoverOpenChange ? { onPopoverOpenChange } : {})}
           onContextMenuAt={openRailMenu}
+          onLabelsDrawn={recordLaneLabels}
         />
       </div>
       {railMenu !== null && (

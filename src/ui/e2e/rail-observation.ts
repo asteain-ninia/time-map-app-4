@@ -62,11 +62,22 @@ export interface RailViewSnapshot {
   readonly editTime: string;
 }
 
+/** 錨レーンに描いた名前の札 1 枚（B124。canvas の中身は DOM に無いので観測で読む）。 */
+export interface AnchorLaneLabelSnapshot {
+  /** 札の左端（レーンの左端からの px）。 */
+  readonly x: number;
+  /** 札の幅（測った文字の幅、px）。 */
+  readonly width: number;
+  /** 書いた名前。 */
+  readonly text: string;
+}
+
 /** レールが提供する観測。 */
 export interface RailObservation {
   readonly getAnchorLaneStats: () => AnchorLaneStats;
   readonly getAnchorMarkPositions: () => readonly number[];
   readonly getRailView: () => RailViewSnapshot;
+  readonly getAnchorLaneLabels: () => readonly AnchorLaneLabelSnapshot[];
 }
 
 let published: RailObservation | null = null;

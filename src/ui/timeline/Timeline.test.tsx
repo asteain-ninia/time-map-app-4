@@ -23,6 +23,7 @@ import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 
 import { Timeline } from './Timeline';
 import { RAIL_STRINGS } from './rail-strings';
+import { formatYear } from './time-display';
 
 // **窓幅で畳む段は 1280px（既定の起動サイズ）に固定して測る**。jsdom の既定は 1024px で、
 // そこでは「ステップ単位」が「≫」の中へ畳まれる（＝ `hidden` なので role では引けない）。
@@ -385,6 +386,20 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     remove();
     expect(s.getState().currentTime.year).toBe(10000);
     expect(messageStore.get()?.text).toBe(RAIL_STRINGS.stepClampedTo('10000年'));
+  });
+});
+
+describe('B123 — 表示範囲の両端の年を読み取りの段に出す', () => {
+  it('左端の年と対になって、右端の年が出る（全体表示なら時間軸の両端）', () => {
+    const s = store();
+    render(<Timeline store={s} />);
+    const min = screen.getByTestId('rail-view-min');
+    const max = screen.getByTestId('rail-view-max');
+    expect(min.textContent).toBe(formatYear(s.getState().timelineMin.year));
+    expect(max.textContent).toBe(formatYear(s.getState().timelineMax.year));
+    // 左端と同じ段（読み取り）にあり、左端より後ろに並ぶ。
+    expect(max.parentElement).toBe(min.parentElement);
+    expect(min.compareDocumentPosition(max) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

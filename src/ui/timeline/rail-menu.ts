@@ -9,18 +9,24 @@
 //   - 左端にする … レールの横スクロール（Shift＋ホイールと同じ `scrollByPixels`）
 //   - 全体表示 … 操作列の［全体］と同じ `fitAll`
 //
-// 「この錨から後を切る」は **載せていない**（実装係 2 の判断。進捗 増分7.md §12.6）。
-// 既存の操作 1 つに写せない ―― 存続期間の終わりは次の錨の手前までしか打てず
-// （U09 `setEnd` の `endBeyondNextEnd`）、「後を切る」は後ろの錨を全部消す合成になる。
-// 何を切るのか（後ろの錨を消すのか、その年で終わらせるのか）を所有者に聞いてから足す。
+//   - ○年に終わったことにする … 素性欄のボタン・地図の右クリックと同じ「この年に終わったことに
+//     する」の経路（影響の板・確定・取り消し 1 回）を、**その錨の年**で呼ぶ
+//
+// 最後の項目は設計書 §I.3 が「この錨から後を切る」と呼んでいたもの（B66）。何を切るのかは
+// 2026-11-03 に所有者が「その錨の年で地物を終わらせる」と裁定した。項目名は既存の文言の
+// 言い方（「1200年に終わったことにする」）に揃える。既存の経路が断る形（集約地物の下位領域、
+// その錨の年に地物が現れたばかりで何も残らない）は、押す前に理由つきで灰色にする。
 //
 // 組み立ては純粋で、可否と理由をここ 1 か所で決める（出す=起きる、教訓 5.6）。
+
+import { PROPERTY_STRINGS } from '../property/messages';
 
 import { RAIL_STRINGS } from './rail-strings';
 
 export const RAIL_MENU_ITEM = {
   JumpToAnchor: 'jumpToAnchor',
   ChangeAnchorStart: 'changeAnchorStart',
+  EndAtAnchor: 'endAtAnchor',
   DeleteAnchor: 'deleteAnchor',
   JumpHere: 'jumpHere',
   CreateAnchorHere: 'createAnchorHere',
@@ -48,6 +54,13 @@ export type RailMenuInput =
       readonly inheritedOwner: string | null;
       /** 系列の最後の 1 本か。 */
       readonly soleAnchor: boolean;
+      /** その錨の時点（「1200年」。月日つきの錨は「1200年6月1日」）。終わらせる項目の名前に入れる。 */
+      readonly endLabel: string;
+      /**
+       * その錨の年で終わらせるのを、既存の「終わったことにする」が断る理由（断らないなら null）。
+       * 判定は合成ルートが確定と同じ関数で出す（ここで条件を写さない＝教訓 5.44）。
+       */
+      readonly endRefusal: string | null;
     }
   | {
       readonly kind: 'empty';
@@ -64,7 +77,8 @@ function item(id: RailMenuItemId, label: string, reason: string | null): RailMen
 
 export function composeRailMenu(input: RailMenuInput): readonly RailMenuItem[] {
   if (input.kind === 'anchor') {
-    // 直す 2 項目の可否は同じ順で見る: 読むだけ → 借りた印 → 最後の 1 本（消すだけ）。
+    // 直す 3 項目の可否は同じ順で見る: 読むだけ → 借りた印 → 項目ごとの理由（最後の 1 本・
+    // 終わらせられない）。
     const editReason = !input.editable
       ? RAIL_STRINGS.menuReasonViewOnly
       : input.inheritedOwner !== null
@@ -73,6 +87,15 @@ export function composeRailMenu(input: RailMenuInput): readonly RailMenuItem[] {
     return [
       item(RAIL_MENU_ITEM.JumpToAnchor, RAIL_STRINGS.menuJumpToAnchor, null),
       item(RAIL_MENU_ITEM.ChangeAnchorStart, RAIL_STRINGS.menuChangeAnchorStart, editReason),
+      // 削除より上に置く（地図の右クリックと同じ順。「消す」と言われる操作の実体はたいてい終わり）。
+      item(
+        RAIL_MENU_ITEM.EndAtAnchor,
+        // **素性欄のボタンと同じ文**（`PROPERTY_STRINGS.endHereLabel`）を引く ―― 同じ操作を
+        // 別の言い方で呼ぶと、別の操作に見える。文言の表は何も読み込まない決まりなので、
+        // 表どうしをつながず、ここで素性欄の表から引く。
+        PROPERTY_STRINGS.endHereLabel(input.endLabel),
+        editReason ?? input.endRefusal,
+      ),
       item(
         RAIL_MENU_ITEM.DeleteAnchor,
         RAIL_STRINGS.menuDeleteAnchor,
