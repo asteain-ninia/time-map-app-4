@@ -769,6 +769,19 @@ interface RingSpot {
  */
 const RING_SPOT_TOLERANCE = 2 / QUANTIZE_SCALE;
 
+/**
+ * 点 `p` が辺 a→b の **途中**（両端を除く）に、切り口を記録するとき（{@link computeEdgeCuts} の
+ * 判定）と同じ幅 {@link RING_SPOT_TOLERANCE} で乗っているか。経度は `p` の周へ寄せて比べる
+ * （辺が経度 ±180 をまたいでも同じ答え）。分割の切り口を後ろの錨の隣の辺へ入れてよいかの判定に使う
+ * （B145。端がその錨で動いて切り口が辺から外れたなら入れない）。純関数。
+ */
+export function liesMidEdge(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
+  const a2 = createCoordinate(anchorLon(a.lon, p.lon), a.lat);
+  const b2 = createCoordinate(anchorLon(b.lon, a2.lon), b.lat);
+  const { d2, t } = pointSegmentDistance2(p, a2, b2);
+  return t > 0 && t < 1 && d2 <= RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
+}
+
 /** Locate a chord end on `ring` (vertex equality first, else the nearest edge). */
 function locateOnRing(ring: GeoRing, p: WorldCoordinate): RingSpot | undefined {
   const n = ring.length;

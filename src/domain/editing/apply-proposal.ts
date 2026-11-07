@@ -86,6 +86,7 @@ import {
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
 } from '../affiliation/interval-edit';
 import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
+import { liesMidEdge } from '../knife/split-geometry';
 import type { DrillSnapshot } from '../drill/proposal';
 import type { VertexRemap } from '../shared-vertex';
 import type { WorldCoordinate } from '../coordinate';
@@ -569,8 +570,50 @@ export function applySplitProposal(
     carryUntil,
     calendar,
   );
+  // 6. **区切りの年をまたぐ錨は、その年で割って先の片を記録どおりに戻す**（GPT の審査 2。教訓 5.89）。
+  // 3〜5 は錨を丸ごと書き換えるので、区切り（継承先の次の錨の開始）より前に始まって区切りを越えて続く
+  // 隣の錨は、区切りから先でも新しい id と切り口を持ち、記録どおり分ける前の形（古い id）に戻った
+  // 継承先との共有が切れる。T の時点で効いている錨（手順 3・4）も同じ。
+  if (carryUntil !== null) {
+    histories = restoreRecordedFrom(root.histories, histories, snapshot.inheritorFeatureId, carryUntil, calendar);
+  }
 
   return withHistories(root, histories);
+}
+
+/**
+ * 確定で書き換わった履歴のうち、`until` をまたいで続く錨を `until` で割り、`until` から先の片を
+ * **確定の前の記録**（`original` のその年の写し）に戻す（教訓 5.89: 書き換える区間の境目で割り、区間の
+ * 外を触らない。吸着の {@link restoreOwnIdsFrom} と同じ形）。`until` にちょうど錨が始まる履歴は、
+ * 引き継ぎがそこで止まっているので触らない。`skip` の履歴（継承先）も触らない。純関数。
+ */
+function restoreRecordedFrom(
+  original: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  skip: FeatureId,
+  until: TimePoint,
+  calendar: Calendar,
+): FeatureHistory[] {
+  const before = new Map(original.map((h) => [h.featureId, h]));
+  return after.map((history) => {
+    if (history.featureId === skip) return history;
+    const previous = before.get(history.featureId);
+    if (previous === undefined || previous === history) return history;
+    const was = resolveAt(previous.series, until, calendar);
+    if (was.kind !== 'present') return history;
+    const now = resolveAt(history.series, until, calendar);
+    if (now.kind !== 'present') return history;
+    if (compareTime(now.entry.start, until, calendar) >= 0) return history;
+    if (now.entry.anchor.snapshot === was.entry.anchor.snapshot) return history;
+    const recorded = was.entry.anchor.snapshot;
+    const series = applyPastEdit(
+      history.series,
+      until,
+      () => anchorFor(recorded.features, recorded.vertices, history.featureId, until),
+      calendar,
+    );
+    return { featureId: history.featureId, series };
+  });
 }
 
 /** 系列の中で、開始が `time` より後ろの最初の錨の開始（無ければ null）。 */
@@ -592,14 +635,23 @@ function nextEntryStartAfter(
  * 引き継ぐ（統合 8A〜8D の継ぎ目の検証 2-3。歩き方は 8A の辺への挿入と同じ
  * {@link carryIntoLaterAnchors}）。
  *
- * 各履歴の後ろの錨を古い順に見て、
+ * **決めるのは錨ごと**（B144・B145 と、その審査の指摘 2・3）。各履歴の後ろの錨を古い順に見て、
  * - **付け替え**: 写しが引く古い id のうち、その錨での体の座標が分けた結果の新しい体と同じもの
- *   だけを新しい id へ付け替える（座標が違えば、記録された歴史でその頂点が動いている ―― 付け
- *   替えると同じ id の体が年ごとに食い違う）。
+ *   だけを新しい id へ付け替える（{@link repointSnapshotWhereUnmoved}）。座標が違う錨（記録された
+ *   歴史でその頂点が動いている。付け替えると同じ id の体が年ごとに食い違う）では付け替えず、
+ *   その先の錨で元の座標に戻っていれば、そこでまた付け替える。
  * - **切り口**: 切られた辺の両端（古い id か新しい id）が続けて並ぶ輪・線へ、切り口の点を入れる
- *   （T の時点と同じ {@link insertSeamsIntoFeature}）。
- * - どちらも起きなかった錨で、その履歴は打ち切る（8A の「a と b が続く輪が無い錨で打ち切る」と
- *   同じ。記録された歴史で境目が変わったので、それより先へは持ち込まない）。
+ *   （T の時点と同じ {@link insertSeamsIntoFeature}）。ただし **切り口がその錨の辺の途中に乗るときだけ**
+ *   （{@link liesMidEdge}。B145）。端がその錨で辺の延長上でない所へ動いている、または延長上でも切り口が
+ *   辺の外に出ているなら、入れると辺から外れた点ができて隣の形が変わる。切り口の点は片と同じ id で
+ *   片の座標を持つので、別の座標へ寄せて入れることもできない（同じ id の体が年の中で食い違う）。
+ *   その錨ではこの辺の共有をやめ、先の錨はまた錨ごとに見る（端が元に戻れば入る）。
+ *   切り口は作り方からして分けた年に必ず辺の上にあるので、「辺の上に乗るか」で判定してよい
+ *   （辺に足した頂点は辺の外にあることがあるので、別の判定を使う。{@link applyEdgeInsertToHistories}）。
+ * - **その頂点・その辺を引かない錨は触らずに先へ進む**（B144。線が途中の錨で共有頂点を引かない、
+ *   集約地物の途中の錨にその子が居ない、空白の期間を挟む）。以前は何も起きなかった錨で履歴ごと
+ *   打ち切っていたので、後の錨で再び引くと同じ座標の別 id になって共有が切れた。頂点表に関係する
+ *   id が 1 つも無い錨は、地物を歩かずに飛ばす（審査の指摘 4。後ろの錨の数に比例して遅くなっていた）。
  * - `until`（継承先の次の錨の開始）から先へは持ち込まない（呼び出し側の注記）。
  *
  * 継承先そのものは触らない（継承先の後ろの錨は `until` で外れる。念のため id でも外す）。
@@ -627,33 +679,49 @@ function carrySplitIntoLaterAnchors(
     endIds: endpointVariants(group.edgeEndVertexId, remap),
     seamIds: new Set(group.seams.map((s) => s.vertex.id)) as ReadonlySet<VertexId>,
   }));
+  // 頂点表にこのどれかが無い錨は、付け替えも切り口も起きない（写しの頂点表は引く id を全部持つ。§5.31）。
+  const relevant = new Set<VertexId>(remappedOldIds(remap));
+  for (const { startIds, endIds } of seamEdges) {
+    for (const id of startIds) relevant.add(id);
+    for (const id of endIds) relevant.add(id);
+  }
 
   const skip = new Set<FeatureId>([inheritorId]);
-  const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null | typeof STOP_CARRYING => {
+  const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null => {
+    if (!storeHoldsAny(snap.vertices, relevant)) return null;
     // (a) 付け替え: 座標が同じ古い id だけ（A5 の作法: 地物ごとに自分の id を 1 度だけ歩く）。
     const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, splitVertices, skip);
     let features: readonly Feature[] = repointed.features;
     let store: VertexStore = repointed.store;
     let touched = repointed.touched;
-    // (b) 切り口: 両端が続けて並ぶ輪・線へ（T の時点と同じ並べ方）。
+    // (b) 切り口: 両端が続けて並び、切り口がその錨の辺の上に乗る輪・線へ（T の時点と同じ並べ方）。
     for (const { group, startIds, endIds, seamIds } of seamEdges) {
       const takes = features.some(
         (f) => f.id !== inheritorId && featureHasSharedEdge(f, startIds, endIds, seamIds),
       );
-      if (!takes) continue;
-      const withSeams = createVertexStore([
+      if (!takes) continue; // この錨はこの辺を引かない（B144: 飛ばして先へ）。
+      const before = store;
+      const pick = (a: VertexId, b: VertexId): readonly SeamInsertion[] =>
+        seamsOnEdge(group.seams, before, a, b);
+      let inserted = false;
+      const next = features.map((f) => {
+        if (f.id === inheritorId) return f;
+        const out = insertSeamsIntoFeature(f, startIds, endIds, group.seams, before, pick);
+        if (out !== f) inserted = true;
+        return out;
+      });
+      // 辺は引いているが切り口が 1 つも乗らない錨（端が動いた。B145）は、この錨だけ入れない。
+      if (!inserted) continue;
+      // 頂点表へは、実際に入った切り口の体だけを足す（入らなかった切り口の体を孤児として残さない）。
+      const cited = new Set<VertexId>(next.flatMap((f) => referencedVertexIds(f)));
+      features = next;
+      store = createVertexStore([
         ...store.byId.values(),
-        ...group.seams.map((s) => s.vertex),
+        ...group.seams.filter((s) => cited.has(s.vertex.id) && !store.byId.has(s.vertex.id)).map((s) => s.vertex),
       ]);
-      features = features.map((f) =>
-        f.id === inheritorId
-          ? f
-          : insertSeamsIntoFeature(f, startIds, endIds, group.seams, withSeams),
-      );
-      store = withSeams;
       touched = true;
     }
-    return touched ? createAnchorSnapshot(features, store) : STOP_CARRYING;
+    return touched ? createAnchorSnapshot(features, store) : null;
   };
 
   return histories.map((history) => {
@@ -662,12 +730,51 @@ function carrySplitIntoLaterAnchors(
   });
 }
 
+/** 対応表のうち、別の id へ付け替える旧 id（自分自身への対応は除く）。 */
+function remappedOldIds(remap: VertexRemap): VertexId[] {
+  const out: VertexId[] = [];
+  for (const [from, to] of remap) if (from !== to) out.push(from);
+  return out;
+}
+
+/**
+ * 頂点表 `store` が `ids` のどれかを持つか。小さいほうを歩く（後ろの錨を全部見るので、関係の無い錨を
+ * 地物を歩かずに飛ばすための前の篩。審査の指摘 4）。
+ */
+function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean {
+  if (ids.size <= store.byId.size) {
+    for (const id of ids) if (store.byId.has(id)) return true;
+    return false;
+  }
+  for (const id of store.byId.keys()) if (ids.has(id)) return true;
+  return false;
+}
+
+/**
+ * 切り口のうち、頂点表 `store` での辺 a–b の途中に乗るものだけ（B145。同じ辺の切り口は 1 つずつ選ぶ。
+ * 後ろの錨で辺が縮むと、外側の切り口だけが辺から外れる。GPT の審査 1）。端の体が無ければ空
+ * （確かめられないので入れない）。
+ */
+function seamsOnEdge(
+  seams: readonly SeamInsertion[],
+  store: VertexStore,
+  a: VertexId,
+  b: VertexId,
+): readonly SeamInsertion[] {
+  const start = getVertex(store, a);
+  const end = getVertex(store, b);
+  if (start === undefined || end === undefined) return [];
+  return seams.filter((s) => liesMidEdge(s.coordinate, start.coordinate, end.coordinate));
+}
+
 /**
  * 1 つの錨の中で、旧→新の対応表にある id のうち **その錨での体の座標が新しい体と同じもの** だけを
  * 新しい id へ付け替える（座標が違えば、記録された歴史でその頂点が動いている ―― 付け替えると同じ
  * id の体が年ごとに食い違う）。`skip` の地物は触らない。分割の後ろの錨への引き継ぎ (a) と、結合の
- * 後ろの錨への引き継ぎが同じ 1 本を使う（§5.44）。何も付け替えなければ `touched` は偽で、入力の
- * 地物と頂点表をそのまま返す。純関数。
+ * 後ろの錨への引き継ぎが同じ 1 本を使う（§5.44）。決めるのは錨ごとで、前の錨で座標が違っていても
+ * この錨で同じなら付け替える（新しい id の体は確定の年の 1 つの座標なので、食い違いは生まれない。
+ * B144 の審査の指摘 3）。何も付け替えなければ `touched` は偽で、入力の地物と頂点表をそのまま返す。
+ * 純関数。
  */
 function repointSnapshotWhereUnmoved(
   snap: AnchorSnapshot,
@@ -697,9 +804,10 @@ function repointSnapshotWhereUnmoved(
  * 結合の「共有頂点の付け替え」を、**T より後ろの錨**へ引き継ぐ（GPT の再審査 2）。T の時点の付け替え
  * （{@link applyVertexRemapToHistories}）だけだと、隣が T より後ろに錨（名前だけ変えた錨など）を
  * 持つとき、そこから隣は旧 id に戻って結んだ国との共有が切れる（結んだ国の頂点を動かしても隣が
- * 付いてこない）。分割の手順 5 の (a) と同じ歩き方で、座標が同じ id だけを付け替え、何も付け替え
- * なかった錨でその履歴は打ち切る。結んだ元の国（`deletedIds`。T より後ろに錨があればそこから記録
- * どおり再び現れる）と結んだ国そのものは触らない。結んだ国は終わりの無い錨なので区切りは無い。
+ * 付いてこない）。分割の手順 5 の (a) と同じく、錨ごとに座標が同じ id だけを付け替える。その頂点を
+ * 引かない錨・座標が違う錨は触らずに先へ進む（B144 とその審査の指摘 3。以前は何も付け替えなかった錨で
+ * 履歴ごと打ち切っていた）。結んだ元の国（`deletedIds`。T より後ろに錨があればそこから記録どおり
+ * 再び現れる）と結んだ国そのものは触らない。結んだ国は終わりの無い錨なので区切りは無い。
  */
 function carryMergeRemapIntoLaterAnchors(
   histories: readonly FeatureHistory[],
@@ -712,11 +820,11 @@ function carryMergeRemapIntoLaterAnchors(
   if (remap.size === 0) return histories;
   const newBodies = new Map<VertexId, Vertex>(mergeVertices.map((v) => [v.id, v]));
   const skip = new Set<FeatureId>([...snapshot.deletedIds, ...snapshot.createdIds]);
-  const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | typeof STOP_CARRYING => {
+  const relevant = new Set<VertexId>(remappedOldIds(remap));
+  const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null => {
+    if (!storeHoldsAny(snap.vertices, relevant)) return null;
     const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, mergeVertices, skip);
-    return repointed.touched
-      ? createAnchorSnapshot(repointed.features, repointed.store)
-      : STOP_CARRYING;
+    return repointed.touched ? createAnchorSnapshot(repointed.features, repointed.store) : null;
   };
   return histories.map((history) => {
     const series = carryIntoLaterAnchors(history.series, anchorTime, null, calendar, rewrite);
@@ -1089,28 +1197,38 @@ function insertSeamsIntoFeature(
   endIds: ReadonlySet<VertexId>,
   seams: readonly SeamInsertion[],
   store: VertexStore,
+  pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[],
 ): Feature {
   const seamIds = new Set(seams.map((s) => s.vertex.id));
+  // `pick` があれば、見つけた辺の両端（その輪・線が引く id）で、その辺の上に乗る切り口だけを選ぶ
+  // （後ろの錨では端が動いていることがある。B145。同じ辺の切り口は 1 つずつ選ぶ。GPT の審査 1）。
+  // 1 つも乗らない輪・線には入れない。
+  const edgeAt = (ids: readonly VertexId[], closed: boolean): { idx: number; seams: readonly SeamInsertion[] } => {
+    const idx = edgeIndexFor(ids, startIds, endIds, seamIds, closed);
+    if (idx < 0 || pick === undefined) return { idx, seams };
+    const picked = pick(ids[idx]!, ids[(idx + 1) % ids.length]!);
+    return picked.length === 0 ? { idx: -1, seams } : { idx, seams: picked };
+  };
   switch (feature.kind) {
     case FEATURE_KIND.Line: {
       // A line is an OPEN polyline: it has no wrap-around last->first edge, so the
       // seam may only land on a real interior edge (closed = false). Treating it as a
       // ring would splice the seam onto a phantom closing edge and corrupt the line.
-      const idx = edgeIndexFor(feature.vertexIds, startIds, endIds, seamIds, false);
-      if (idx < 0) return feature;
+      const at = edgeAt(feature.vertexIds, false);
+      if (at.idx < 0) return feature;
       return withLineVertexIds(
         feature as LineFeature,
-        spliceSeamsAfter(feature.vertexIds, idx, seams, store),
+        spliceSeamsAfter(feature.vertexIds, at.idx, at.seams, store),
       ) as Feature;
     }
     case FEATURE_KIND.Leaf: {
       const rings = (feature as LeafFeature).shape.rings;
       let changed = false;
       const nextRings: Ring[] = rings.map((ring) => {
-        const idx = edgeIndexFor(ring.vertexIds, startIds, endIds, seamIds, true);
-        if (idx < 0) return ring;
+        const at = edgeAt(ring.vertexIds, true);
+        if (at.idx < 0) return ring;
         changed = true;
-        const ids = spliceSeamsAfter(ring.vertexIds, idx, seams, store);
+        const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
         return ring.kind === RING_KIND.Territory
           ? withTerritoryRingVertexIds(ring, ids)
           : withHoleRingVertexIds(ring, ids);
@@ -2146,8 +2264,9 @@ function beforeBodiesAcrossHistories(
  *   地物の中で付け替えるのと同じ id）、そうでなければ足した頂点の id。
  * - 判定は **輪（線）ごと**。その id を既に引いている輪には入れない（同じ頂点を 2 度
  *   引かせない）。押した地物も対象で、同じ辺を引く別の輪（隣り合う穴どうし）にも入る。
- * - T の時点で効いている錨に入れ、さらに **T より後ろの錨へも引き継ぐ**（a と b が続けて
- *   並ぶ輪が無い錨に来たら、その履歴はそこで打ち切る）。
+ * - T の時点で効いている錨に入れ、さらに **T より後ろの錨へも引き継ぐ**。決めるのは錨ごとで、a と b が
+ *   続けて並ぶ輪が無い錨と、a・b の座標が T の時点と違う錨には入れずに先へ進む（B150 とその審査の
+ *   指摘 1・2）。
  * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
@@ -2179,6 +2298,11 @@ function applyEdgeInsertToHistories(
   const endIds: ReadonlySet<VertexId> = new Set([insert.endVertexId]);
   // 既に入っている印はどちらの id でも「切ってある」と読む（二重に入れない・辺はまだ続いている）。
   const seamIds: ReadonlySet<VertexId> = new Set([insertedId, insert.vertexId]);
+  // 辺の両端の、T の時点の座標（確定後の T の写しから引く。どの写しでも同じ id の体は同じ座標）。
+  const endsAtT = edgeEndsAt(histories, insert.startVertexId, insert.endVertexId, movedVertices, anchorTime, calendar);
+  // 頂点表に a・b の両方が無い錨には a–b の辺が無い（写しの頂点表は引く id を全部持つ。§5.31）。
+  const mayHoldEdge = (store: VertexStore): boolean =>
+    store.byId.has(insert.startVertexId) && store.byId.has(insert.endVertexId);
   // 判定は **輪（線）ごと**（再検証 重 2-2）。押した地物も対象に含める ―― 押した地物が
   // 同じ辺を 2 つの輪で引いている（隣り合う穴どうし）と、もう片方の輪にも入れる必要がある。
   // 押した輪は既に a・新・b と並んでいて a–b の辺を持たないので、二重には入らない。
@@ -2228,14 +2352,25 @@ function applyEdgeInsertToHistories(
     // (2) **T より後ろの錨へも引き継ぐ**（再検証 重 2-1。共有頂点の移動を後ろの錨へ引き継ぐ
     // 増分 3 の決定 (2) と同じ考え方）。入れないと、隣どうしで錨の切れ目が違うとき、後ろの
     // 年で片方にだけ頂点がある T 字が残り、足した頂点を動かすとそこで境界が裂ける。
-    // 古い順に歩き、**a と b がまだ続けて並ぶ輪**へ同じ頂点を入れる。a と b が続く輪が 1 つも
-    // 無い錨に来たら、その履歴はそこで打ち切る（記録された歴史でその辺が変わったので、
-    // それより先へは持ち込まない）。クリックで足した頂点は辺の上にあるので、後ろの年の形は
-    // 変わらない（「保存は見ている年に効かせる」と矛盾しない）。
+    // 古い順に歩き、**a と b がまだ続けて並ぶ輪**へ同じ頂点を入れる。決めるのは錨ごと（分けるの切り口の
+    // 引き継ぎ `carrySplitIntoLaterAnchors` の (b) と同じ。B150 とその審査の指摘 1・2）:
+    // - a と b が続く輪が 1 つも無い錨（隣がその辺を引かない・遠くへ移った・間に頂点を足した）は
+    //   触らずに先へ進む。以前はここで打ち切っていたので、後の錨で元の辺に戻ると、終わりの無い
+    //   押した地物とのあいだに T 字が残った。
+    // - **a・b の座標が T の時点と違う錨には入れず、先へ進む**（端がその錨で動いている。元の座標に
+    //   戻った錨にはまた入れる）。判定は分けるの切り口（「切り口がその錨の辺の上に乗るか」）と違う:
+    //   辺に足した頂点は、ドラッグや吸着で辺の外に置かれることが普通にあるので、辺の上に乗るかで見ると、
+    //   端が動いていない錨でも入らなくなる（審査の指摘 1。押した地物だけが隣の側へ膨らんだ）。端が
+    //   T と同じ座標なら、T の時点と同じ並べ方で入れてよい（押した地物の後ろの錨も同じ判定で入るので、
+    //   両側の境界は揃う）。端が動いた錨は、辺の延長上を動いただけでも入れない（押した地物も隣も同じ
+    //   座標を持つので、両側とも入らず揃う）。
+    // 入れる錨の形は、T の時点で足した（置いた）頂点がそのまま入った形になる（直す前と同じ）。
     series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap, entry) => {
+      if (!mayHoldEdge(snap.vertices)) return null;
       if (!snap.features.some((f) => containersHaveEdge(f, startIds, endIds, seamIds))) {
-        return STOP_CARRYING;
+        return null;
       }
+      if (!edgeEndsUnmoved(snap.vertices, insert.startVertexId, insert.endVertexId, endsAtT)) return null;
       const seam = seamFor(entry.start);
       const store = withBody(snap.vertices, seam);
       const features = insertInto(snap.features, store, seam);
@@ -2317,6 +2452,45 @@ function repointSeamInRun(
     default:
       return feature;
   }
+}
+
+/** 辺の両端 a・b の、T の時点の座標（確定後の T の写しから引く。無ければ提案の頂点から。どちらにも無ければ undefined）。 */
+function edgeEndsAt(
+  histories: readonly FeatureHistory[],
+  a: VertexId,
+  b: VertexId,
+  movedVertices: readonly Vertex[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): { readonly a: WorldCoordinate; readonly b: WorldCoordinate } | undefined {
+  for (const history of histories) {
+    const r = resolveAt(history.series, anchorTime, calendar);
+    if (r.kind !== 'present') continue;
+    const va = getVertex(r.entry.anchor.snapshot.vertices, a);
+    const vb = getVertex(r.entry.anchor.snapshot.vertices, b);
+    if (va !== undefined && vb !== undefined) return { a: va.coordinate, b: vb.coordinate };
+  }
+  const va = movedVertices.find((v) => v.id === a);
+  const vb = movedVertices.find((v) => v.id === b);
+  return va === undefined || vb === undefined ? undefined : { a: va.coordinate, b: vb.coordinate };
+}
+
+/** 頂点表 `store` での a・b の座標が、T の時点の座標と同じか（体が無い・T の座標が分からなければ偽）。 */
+function edgeEndsUnmoved(
+  store: VertexStore,
+  a: VertexId,
+  b: VertexId,
+  endsAtT: { readonly a: WorldCoordinate; readonly b: WorldCoordinate } | undefined,
+): boolean {
+  if (endsAtT === undefined) return false;
+  const va = getVertex(store, a);
+  const vb = getVertex(store, b);
+  return (
+    va !== undefined &&
+    vb !== undefined &&
+    quantizedEqual(va.coordinate, endsAtT.a) &&
+    quantizedEqual(vb.coordinate, endsAtT.b)
+  );
 }
 
 /** {@link carryIntoLaterAnchors} の 1 錨ぶんの書き換えが「ここで打ち切る」と言うための印。 */
