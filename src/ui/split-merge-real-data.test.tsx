@@ -41,6 +41,7 @@ import {
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
+import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { loadTmapBytes } from '../shell/io/load';
 
 const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
@@ -164,6 +165,8 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
       choice: createInheritanceChoiceAt(largestPieceIndex(result)),
       nonInherited: { attributes: createBasicAttributes('アルラーク分領', 3000, 3000), color: alruk.color },
       ids,
+      // App の配線と同じ判定（後の錨で動く頂点は使い回さない。実データには 3000 年より後ろの錨が無い）。
+      reusable: createVertexReuseCheck(root.histories, timePointYear(3000), calendar),
     });
     // 座標の変わらない頂点は元の id のまま（付け替えが無い）。
     expect(splitProposal.vertexRemap.size).toBe(0);
@@ -191,6 +194,7 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
       parentDecision: parentNone,
       propertyDecision: propertyInherit(ete.id),
       ids,
+      reusable: createVertexReuseCheck(afterSplit.histories, timePointYear(3200), calendar),
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
     expect(built.proposal.vertexRemap.size).toBe(0);

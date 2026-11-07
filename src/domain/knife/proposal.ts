@@ -331,8 +331,8 @@ function everyRingHasMinVertices(shape: Shape): boolean {
  * actual transfer; we only supply the mapping material).
  *
  * 座標の変わらない頂点は id をそのまま使う（{@link buildExistingSeed}）ので、普通の分割では
- * この表は空になる。入るのは、同じ座標に重なっていた別の古い id を先の id へ畳む対応だけ
- * （自分自身への対応は入れない。入れると隣の履歴が「付け替えがある」と見て錨を立てる。B136）。
+ * この表は空になる。入るのは、同じ座標に重なっていた別の古い id を先の id へ畳む対応と、後の錨で
+ * 別の座標へ動くので新しい id にした頂点（`reusable` が偽）の対応だけ（自分自身への対応は入れない。入れると隣の履歴が「付け替えがある」と見て錨を立てる。B136）。
  */
 function buildRemap(
   originalStore: ReadonlyMap<VertexId, Vertex>,
