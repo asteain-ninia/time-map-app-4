@@ -342,6 +342,26 @@ describe('存続期間の編集は、共有頂点の座標の食い違いを作�
     expect(result.message).not.toContain('存在するように');
   });
 
+  it('錨を消すのを断られたら、案内どおり共有の頂点を前の記録の位置へそろえれば消せる（GPT の審査 3）', () => {
+    // 案内: 共有の頂点を 1500 年で前の記録の位置（L の 1000 年の (10,0)）へ動かしてそろえる。共有の頂点は
+    // 一緒に動くので、L・M の 1500 年の記録の p がどちらも (10,0) になる。
+    const root = project([
+      history('L', [
+        { year: 1000, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) },
+        { year: 1500, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) },
+      ]),
+      history('M', [
+        { year: 1000, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
+        { year: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
+      ]),
+    ]);
+    expect(loadIssues(root)).toEqual([]);
+    const { result } = started(root, buildDeleteAnchorIntent(asFeatureId('L'), anchorOf('L', 1500)));
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    expect(loadIssues(reopened(result.state))).toEqual([]);
+  });
+
   it('動かす前の年までなら延ばせる', () => {
     const root = divergeRoot();
     const { result } = started(root, buildSetEndIntent(asFeatureId('L'), anchorOf('L', 1000), timePointYear(1500)));

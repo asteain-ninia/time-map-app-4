@@ -68,10 +68,10 @@ export const CONSISTENCY_BINDING_TEXT = {
    * その年まで続く。消す錨の年と食い違う年は同じとは限らないので、食い違う年だけを言う。
    */
   anchorDeleteVertexDivergence: (subject: string, other: string, year: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。${FEATURE_NAME_TEXT.quoted(other)}の側の記録も合わせて消すか動かしてから、もう一度消してください。`,
+    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。共有している頂点を、先に${year}で前の記録の位置へ動かしてそろえてから、もう一度消してください（共有の頂点は一緒に動きます）。`,
   /** 上の文の、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき。 */
   anchorDeleteVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。${FEATURE_NAME_TEXT.quoted(other)}の側の記録も合わせて消すか動かしてから、もう一度消してください。`,
+    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。共有している頂点を、先に${year}で前の記録の位置へ動かしてそろえてから、もう一度消してください（共有の頂点は一緒に動きます）。`,
 } as const;
 
 /**

@@ -692,6 +692,40 @@ describe('constrainSlide — 始点が候補の境界のほんの内側のとき
     expect(r.position.lon).toBeLessThan(0.001);
   });
 
+  it('反対側の辺の上（境界）や頂点を目的地にしても、隣を突き抜けない（GPT の審査 1）', () => {
+    for (const t of [coord(4, 2), coord(4, 4)]) {
+      const r = constrainSlide({ start: JUST_INSIDE, target: t, edges: SQUARE_EDGES, candidates: [SQUARE_CAND] });
+      expect(r.position.lon).toBeLessThan(0.001);
+    }
+  });
+
+  it('薄い隣（幅が丸めと同じ）では、反対側の辺を乗っている辺として外さない（GPT の審査 2）', () => {
+    const THIN: GeoPolygon = [[coord(0, 0), coord(0.0000002, 0), coord(0.0000002, 4), coord(0, 4)]];
+    const thinEdges: BoundaryEdge[] = [
+      { featureId: 'T', edgeKey: 'r:0', a: coord(0, 0), b: coord(0.0000002, 0) },
+      { featureId: 'T', edgeKey: 'r:1', a: coord(0.0000002, 0), b: coord(0.0000002, 4) },
+      { featureId: 'T', edgeKey: 'r:2', a: coord(0.0000002, 4), b: coord(0, 4) },
+      { featureId: 'T', edgeKey: 'r:3', a: coord(0, 4), b: coord(0, 0) },
+    ];
+    const r = constrainSlide({
+      start: coord(0.0000001, 2),
+      target: coord(0.01, 2),
+      edges: thinEdges,
+      candidates: [{ featureId: 'T', polygon: THIN }],
+    });
+    expect(r.position.lon).toBeLessThan(0.001);
+  });
+
+  it('既存の頂点のドラッグ（角のすぐ内側から外へ）は、これまでどおり自由には動かさない', () => {
+    const r = constrainSlide({
+      start: coord(0.0000001, 0.0000001),
+      target: coord(-3, -3),
+      edges: SQUARE_EDGES,
+      candidates: [SQUARE_CAND],
+    });
+    expect(r.position).not.toEqual({ lon: -3, lat: -3 });
+  });
+
   it('離れる向きでも、ほかの面の辺をまたぐなら止める', () => {
     const OTHER_EDGE: BoundaryEdge = { featureId: 'U', edgeKey: 'r:0', a: coord(-2, -5), b: coord(-2, 5) };
     const r = constrainSlide({

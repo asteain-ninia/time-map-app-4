@@ -474,6 +474,60 @@ function nearestParentEdge(
   return best;
 }
 
+/** 始点が候補の境界の上とみなせる距離（量子化の目盛り 1e-7 度の丸め 1 個ぶん強）。 */
+const ROUNDED_START_TOL = 1.5e-7;
+
+function distanceToSegment(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): number {
+  const ab = sub(b, a);
+  const ab2 = dot(ab, ab);
+  const k = ab2 < EPS2 ? 0 : Math.max(0, Math.min(1, dot(sub(p, a), ab) / ab2));
+  return len(sub(p, add(a, { lon: ab.lon * k, lat: ab.lat * k })));
+}
+
+function sameSegment(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate, d: WorldCoordinate): boolean {
+  const eq = (u: WorldCoordinate, v: WorldCoordinate): boolean => len(sub(u, v)) < EPS;
+  return (eq(a, c) && eq(b, d)) || (eq(a, d) && eq(b, c));
+}
+
+/**
+ * 始点が候補の中に読まれたのは、押した点が境界の上にあって量子化で丸められただけ、という形か。
+ * そうなら、外へ離れる引きは止めない。次を**全部**満たすときだけ true（隣の中へ入れない守りを弱めない）:
+ *   - 始点が候補の境界のちょうど 1 本の辺から丸めの幅以内にある（角・薄い面は 2 本以上で、対象外）。
+ *   - 目的地がどの候補の外（境界の上も内側も不可）。
+ *   - 始点→目的地の線分が、その 1 本以外のどの候補の辺（輪の全部と渡された壁）ともまじわらない。
+ */
+function leavesFromRoundedStart(
+  start: WorldCoordinate,
+  target: WorldCoordinate,
+  owner: CandidateTerminal,
+  candidates: readonly CandidateTerminal[],
+  edges: readonly BoundaryEdge[],
+): boolean {
+  for (const c of candidates) {
+    if (pointInPolygon(target, c.polygon) !== POINT_LOCATION.Outside) return false;
+  }
+  const near: [WorldCoordinate, WorldCoordinate][] = [];
+  for (const ring of owner.polygon) {
+    for (let i = 0; i < ring.length; i += 1) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      if (distanceToSegment(start, a, b) <= ROUNDED_START_TOL) near.push([a, b]);
+    }
+  }
+  if (near.length !== 1) return false;
+  const [na, nb] = near[0]!;
+  const crosses = (a: WorldCoordinate, b: WorldCoordinate): boolean =>
+    !sameSegment(a, b, na, nb) && crossingParameter(start, target, a, b) !== undefined;
+  for (const c of candidates) {
+    for (const ring of c.polygon) {
+      for (let i = 0; i < ring.length; i += 1) {
+        if (crosses(ring[i]!, ring[(i + 1) % ring.length]!)) return false;
+      }
+    }
+  }
+  return !edges.some((e) => crosses(e.a, e.b));
+}
+
 /**
  * Constrain a proposed move so the dragged面 vertex never ends INSIDE another
  * terminal: detect the first boundary crossing along the start→target segment,
@@ -508,21 +562,9 @@ export function constrainSlide(input: SlideInput): SlideResult {
     const startInside = isInsideAnyCandidate(pos, candidates);
     if (startInside !== undefined) {
       const edge = nearestEdgeOf(pos, startInside, edges);
-      // **離れる向きの引きは止めない**（バグ狩り 2026-11-08 の 2 回目 1-7）。始点が候補の境界の
-      // ほんの内側（量子化の丸め 1e-7 度）に読まれると、以前は目的地が外でも「めり込む成分を落とす」
-      // が効き、境界に垂直な引きが全部消えた。隣と共有している辺の中点を自分の側へ引いても、先読みの
-      // 窓（吸着の半径と同じ 50px）の中では毎回押した位置へ戻された。目的地がどの候補の外で、いま
-      // 乗っている辺 1 本のほかをまたがないなら、そのまま動かす（その面を突き抜けて向こう側へ出る
-      // 引きは、反対側の辺をまたぐので、これまでどおり止める）。
-      if (
-        edge !== undefined &&
-        isInsideAnyCandidate(target, candidates) === undefined &&
-        firstContact(
-          pos,
-          target,
-          edges.filter((e) => e !== edge),
-        ) === undefined
-      ) {
+      // **丸めで境界のほんの内側に読まれた始点から、外へ離れる引きは止めない**（バグ狩り 2026-11-08 の
+      // 2 回目 1-7）。条件は `leavesFromRoundedStart` に集めた（守りを弱めない形に絞ってある）。
+      if (leavesFromRoundedStart(pos, target, startInside, candidates, edges)) {
         pos = target;
         break;
       }
