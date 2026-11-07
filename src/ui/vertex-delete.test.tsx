@@ -30,7 +30,7 @@ import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import type { NextTargetPreference } from '../domain/selection/index';
 import { createGeoParams } from '../domain/geo/geo-params';
-import { createLiveEditBinding } from './consistency-binding';
+import { createVertexDeleteBinding } from './consistency-binding';
 import { createEditProposal, PROCESS_STATUS, type RejectedResult } from '../domain/consistency/index';
 import { createHistory, execute } from '../domain/command/history';
 import { featuresAt } from './live-lookup';
@@ -272,15 +272,16 @@ describe('buildVertexDeletePlan — no-op', () => {
 });
 
 // --- end-to-end: the plan actually commits through the REAL U13 pipeline ------
-// This proves the FR-88 完了時整合性維持プロセス runs (the SAME createLiveEditBinding the
-// App handler uses) and the commit is ONE undo unit — the wiring the pure plan test
-// cannot see. It mirrors App.tsx's recordCommand seam (execute over a history) exactly.
+// This proves the FR-88 完了時整合性維持プロセス runs (the SAME createVertexDeleteBinding the
+// App handler uses — 形を変える編集の束ね。検証の指摘 A1 で App と同じ 1 本に揃えた) and the
+// commit is ONE undo unit — the wiring the pure plan test cannot see. It mirrors App.tsx's
+// recordCommand seam (execute over a history) exactly.
 
 describe('buildVertexDeletePlan → live edit binding commit (FR-88 integrity + 1 undo unit)', () => {
   it('a survive line vertex delete commits ONE undo unit and drops the vertex at the time', () => {
     const { feature, vertices } = lineFixture(4);
     const project = projectWith(feature, vertices);
-    const binding = createLiveEditBinding({ getRoot: () => project });
+    const binding = createVertexDeleteBinding({ getRoot: () => project });
 
     const plan = buildVertexDeletePlan(ctxFor(project), {
       ownerFeatureId: feature.id,
@@ -308,7 +309,7 @@ describe('buildVertexDeletePlan → live edit binding commit (FR-88 integrity + 
   it('a below-threshold delete is a TIME-SLICE removal (feature absent at the anchor time)', () => {
     const { feature, vertices } = lineFixture(2);
     const project = projectWith(feature, vertices);
-    const binding = createLiveEditBinding({ getRoot: () => project });
+    const binding = createVertexDeleteBinding({ getRoot: () => project });
 
     const plan = buildVertexDeletePlan(ctxFor(project), {
       ownerFeatureId: feature.id,
@@ -333,7 +334,7 @@ describe('buildVertexDeletePlan → live edit binding commit (FR-88 integrity + 
   it('multi-vertex survive commits ONE undo unit (both vertices removed atomically)', () => {
     const { feature, vertices } = lineFixture(5);
     const project = projectWith(feature, vertices);
-    const binding = createLiveEditBinding({ getRoot: () => project });
+    const binding = createVertexDeleteBinding({ getRoot: () => project });
 
     const plan = buildVertexDeletePlan(ctxFor(project), {
       ownerFeatureId: feature.id,
@@ -376,7 +377,7 @@ function makePorts(
   project: DomainProject,
   overrides: Partial<EditDeletePorts<DomainProject>> = {},
 ): { ports: EditDeletePorts<DomainProject>; spy: Spy } {
-  const binding = createLiveEditBinding({ getRoot: () => project });
+  const binding = createVertexDeleteBinding({ getRoot: () => project });
   const spy: Spy = { recordCommit: { count: 0 }, deletedAllAnchors: [], cleared: [], conflicts: 0 };
   const ports: EditDeletePorts<DomainProject> = {
     getRoot: () => project,

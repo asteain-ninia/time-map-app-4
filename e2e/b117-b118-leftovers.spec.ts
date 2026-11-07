@@ -279,6 +279,37 @@ for (const c of CASES) {
       }
     });
 
+    test('下書きのまま一覧で隠れた地物を選んで［捨てる］: 視点が合い、隠していると言う（B118 (1) の残り）', async () => {
+      const { app, page } = await launchApp();
+      try {
+        await jumpToYear(page, 1500);
+        const b = await addInputLayerBox(page);
+        const ox = b.x + b.width / 2 - 320;
+        const oy = b.y + b.height / 2;
+        const other = await faceBeside(page, OTHER_NAME, -320);
+        await page.getByTestId('tool-edit.select').click();
+        await page.mouse.click(ox, oy);
+        await hideFaceAt(page, ox, oy);
+        const { faceId: target, cx, cy } = await commitOneFace(page);
+        await page.getByTestId(`tool-${c.tool}`).click();
+        await page.mouse.click(cx, cy);
+        await expect(page.getByTestId('app-active-feature')).toHaveText(target);
+        for (const [dx, dy] of c.full) await page.mouse.click(cx + dx, cy + dy);
+        await expect(page.getByTestId(c.count)).toHaveText(String(c.full.length));
+        const cam = await liveCamera(page);
+
+        await page.getByTestId(`feature-list-item-${other}`).click();
+        await page.getByTestId(`${c.prefix}-yes`).click();
+        await expectNoBoard(page);
+        await expect(page.getByTestId('app-active-feature')).toHaveText(other);
+        // 下書きが無いときに一覧で選んだのと同じ: 視点を合わせ、隠していることを言う。
+        await expect(page.getByTestId('statusbar-result')).toContainText(APP_STRINGS.hiddenButDrawn(OTHER_NAME));
+        await expect.poll(async () => (await liveCamera(page)).centerLon).not.toBe(cam.centerLon);
+      } finally {
+        await app.close();
+      }
+    });
+
     test('見えている面は、［捨てる］のあとも掴んだまま（受け入れた決定）', async () => {
       const { app, page } = await launchApp();
       try {

@@ -66,6 +66,7 @@ import {
   createLiveKnifeBinding,
   createLiveMergeBinding,
   createLiveShapeEditBinding,
+  createVertexDeleteBinding,
   type DomainRoot,
 } from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
@@ -312,13 +313,20 @@ describe('凹みを埋める頂点の削除が、後の年の面を覆う', () =
     return createEditProposal(feature.id, T, snapshot);
   }
 
-  it('形を変える編集の束ねは板を出す', () => {
+  it('App と同じ頂点の削除の束ね（createVertexDeleteBinding）は板を出す', () => {
     const root = project([
       history('A', [{ year: 1000, features: [leaf('A', 5)], vertices: bodies('a', concave) }]),
       history('B', [{ year: 1500, features: [leaf('B')], vertices: inside() }]),
     ]);
     expect(loadIssues(root)).toEqual([]);
-    const first = paused(bindingOf(root).startProcess(deleteDent(root, 'A')));
+    // App の `vertexDeleteBinding` と同じ 1 本を通す（検証の指摘 A1。`createLiveEditBinding` へ戻すと赤）。
+    let n = 0;
+    const binding = createVertexDeleteBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+    });
+    const first = paused(binding.startProcess(deleteDent(root, 'A')));
     expect(first.conflicts.map((c) => c.id)).toEqual(['A__B']);
     expect(first.conflicts[0]!.slices).toEqual([timePointYear(1500)]);
   });
