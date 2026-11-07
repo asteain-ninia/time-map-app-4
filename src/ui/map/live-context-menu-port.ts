@@ -49,6 +49,13 @@ export interface ContextMenuRequest {
    * たまたま線が描かれていても「この線を消す」は出ない。省略・空配列は「当たっていない」。
    */
   readonly surveyLineIds?: readonly number[] | undefined;
+  /**
+   * 閉じたとき、開く前に焦点があった部品へ焦点を戻すか。一覧の行のように地図の外の部品から
+   * 鍵盤で開いた要求だけ `true`。地図の右クリックは省略（戻さない）―― 開く前の焦点が地図の外の
+   * 部品（オプションバーの欄など）に残っていると、閉じたあとそこへ戻して、地図に焦点があるときだけ
+   * 効く打鍵（`U` で測る）が届かなくなる。地図を押した側の焦点は「どこにも無い」が正しい。
+   */
+  readonly returnFocusToOpener?: boolean | undefined;
 }
 
 /**

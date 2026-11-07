@@ -1339,6 +1339,7 @@ export function App(): JSX.Element {
         clientX,
         clientY,
         hit: { kind: HIT_KIND.FeatureBody, featureId },
+        returnFocusToOpener: true,
       });
     },
     [store],

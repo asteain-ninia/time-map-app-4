@@ -199,6 +199,39 @@ describe('MapContextMenu — DYNAMIC path (composeFor)', () => {
   });
 });
 
+describe('MapContextMenu — 閉じたあとの焦点', () => {
+  /** 地図の外の部品（オプションバーの欄など）に焦点がある状態でメニューを開き、項目を押して閉じる。 */
+  async function openFromOutsideButtonAndPick(request: ContextMenuRequest): Promise<HTMLButtonElement> {
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+    renderAndOpen({ composeFor: () => leafModel, onSelectItem: vi.fn() }, request);
+    fireEvent.click(
+      screen
+        .getByTestId('context-menu')
+        .querySelector(`[data-item-kind="${MENU_ITEM_KIND.Split}"]`) as HTMLButtonElement,
+    );
+    expect(screen.queryByTestId('context-menu')).toBeNull();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    return outside;
+  }
+
+  it('地図の右クリックで開いたメニューを閉じても、地図の外の部品へ焦点を戻さない（U が届かなくなる）', async () => {
+    const outside = await openFromOutsideButtonAndPick(REQUEST);
+    expect(document.activeElement).toBe(document.body);
+    outside.remove();
+  });
+
+  it('一覧の行の鍵盤で開いたメニュー（returnFocusToOpener）は、閉じたら開いた所へ焦点を戻す', async () => {
+    const outside = await openFromOutsideButtonAndPick({ ...REQUEST, returnFocusToOpener: true });
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+});
+
 // --- 増分 8C: 測量の線の「この線を消す」（設計書 §E.1 V15）----------------------
 
 describe('MapContextMenu — 測量の線の項目（増分 8C）', () => {
