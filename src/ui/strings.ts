@@ -51,3 +51,17 @@ export const FEATURE_NAME_TEXT = {
 export const CONSISTENCY_BINDING_TEXT = {
   unknownFeatureWord: '地物',
 } as const;
+
+/**
+ * 所属変更・結ぶの確定の板が出す、**選んだ上位領域が後の年に居なくなる**予告（B146）。確定すると、
+ * 親が居ない年だけ所属を外して最上位にし、再び現れた年から元の所属に戻る。「○年に終わったことに
+ * する」の板が下位領域について言う文（`endHereImpactPromoted`・`endHereImpactReappears`）に揃える。
+ */
+export const PARENT_ABSENCE_STRINGS = {
+  /** 名前が空の上位領域の呼び方。 */
+  unnamedParent: '名前のない上位領域',
+  /** 「上位領域「○○」は○年に終わるので、その年から最上位になります（○年に再び現れ、…）」。 */
+  parentEnds: (parentName: string, endLabel: string, reappearsLabel: string | null): string =>
+    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${endLabel}に終わるので、その年から最上位になります` +
+    (reappearsLabel === null ? '' : `（${reappearsLabel}に再び現れ、その年から元の所属に戻ります）`),
+} as const;

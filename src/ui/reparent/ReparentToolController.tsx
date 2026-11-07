@@ -194,6 +194,13 @@ export interface ReparentToolControllerProps<S> {
    * 道具は根を持たないので、ホストが数えて渡す（教訓 5.29 単一の真実源）。
    */
   readonly countWithoutOwnSeries?: ((featureIds: readonly FeatureId[]) => number) | undefined;
+  /**
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。年の計算は
+   * 確定と同じなので、ホストが根から作って渡す（板は根を持たない）。
+   */
+  readonly parentAbsenceNotice?:
+    | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
+    | undefined;
 }
 
 const NOOP_COMMITTED = (): void => {
@@ -754,6 +761,7 @@ export function ReparentToolController<S>(
         <ReparentOptionsDialog
           {...(onModalChange ? { onModalChange } : {})}
           materializingCount={props.countWithoutOwnSeries?.(reparent.plan.leafIds) ?? 0}
+          {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           features={resolveFeatures()}
           plan={reparent.plan}
           initialChoice={optionsChoice}

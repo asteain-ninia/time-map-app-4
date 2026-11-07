@@ -40,7 +40,7 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { isToolUndoKey } from '../shell/tool-undo-key';
+import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
@@ -425,8 +425,8 @@ export function RingEditToolController<S>(
       // 所有者の裁定。2026-11-01 の B64 の取り込みで「受けずに大域の取り消しへ通す」に変えた
       // のを戻した）。離し方は上の Escape の 2 段目と同じで、道具は持ったまま、道具が昇格させた
       // 選択だけを元へ戻す。分ける・穴あけは今も、点が無ければ大域へ通す（裁定は輪郭だけ）。
-      // Ctrl+Shift+Z はやり直しの別名なので受けない（`isToolUndoKey`）。
-      if (ringHasUndoPoint && isToolUndoKey(e)) {
+      // Ctrl+Shift+Z はやり直しの別名なので受けない（`undoesToolPoint`）。
+      if (ringHasUndoPoint && undoesToolPoint(DRAFTING_TOOL.RingEdit, e)) {
         e.preventDefault();
         if (ring.draft !== null && ring.draft.vertices.length > 0) {
           ring.undoLastVertex();

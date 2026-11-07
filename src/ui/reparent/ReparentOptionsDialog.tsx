@@ -81,6 +81,14 @@ export interface ReparentOptionsDialogProps {
   readonly materializingCount?: number;
   /** 「板が出ている」と名乗る口（司令塔の決定 (13)）。 */
   readonly onModalChange?: (open: boolean) => void;
+  /**
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。
+   * 年の計算は確定と同じ（ホストが渡す）。
+   */
+  readonly parentAbsenceNotice?: (
+    parentId: FeatureId,
+    targetIds: readonly FeatureId[],
+  ) => string | null;
 }
 
 export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.Element {
@@ -246,6 +254,11 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           ? REPARENT_STRINGS.previewAnchorsCreate(yearLabel, withOrigin)
           : REPARENT_STRINGS.previewAnchorsInto(yearLabel, withOrigin),
     );
+    // 選んだ既存の上位領域が後の年に居なくなるなら、確定すると最上位になることを先に言う（B146）。
+    if (choice === REPARENT_CHOICE.Existing && existingParentId !== null && ineligibleLine === null) {
+      const notice = props.parentAbsenceNotice?.(existingParentId, plan.leafIds) ?? null;
+      if (notice !== null) lines.push(notice);
+    }
     lines.push(REPARENT_STRINGS.previewUndo);
     return lines;
   }, [
@@ -260,6 +273,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     autoRemovedNames,
     directDomain,
     directDomainName,
+    ineligibleLine,
+    props.parentAbsenceNotice,
   ]);
 
   // **選んでいる行き先が候補として使えないなら確定させない**（増分 7 の手直し・探索

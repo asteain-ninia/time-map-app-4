@@ -454,3 +454,45 @@ describe('§5.65 見た目のベースラインの置き場', () => {
     ).toEqual([]);
   });
 });
+
+// ---- §5.44 道具の「点を戻す」打鍵の受け口は、打鍵の表（tool-keys.ts）を引く（B147） ----
+
+/** 打鍵の表を通さずに `isToolUndoKey` を直接呼んでいる所（表と受け口が食い違う元）。 */
+function findDirectToolUndoKeyUse(file: string, text: string): Finding[] {
+  if (/\/shell\/tool-(keys|undo-key)(\.test)?\.ts$/.test(file)) return [];
+  const sf = parseSource(file, text);
+  const out: Finding[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && node.text === 'isToolUndoKey') {
+      out.push({ file, line: lineOf(sf, node) + 1, text: node.text });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+describe('§5.44 道具の点を戻す打鍵は表を引く', () => {
+  it('走査の道具が直接の呼び出しを拾う', () => {
+    expect(findDirectToolUndoKeyUse('src/ui/add/X.tsx', `if (isToolUndoKey(e)) {}`)).toHaveLength(1);
+    expect(findDirectToolUndoKeyUse('src/ui/add/X.tsx', `if (undoesToolPoint(DRAFTING_TOOL.Add, e)) {}`)).toHaveLength(0);
+  });
+
+  it('src/ui の本体は isToolUndoKey を直接呼ばない（tool-keys.ts の表を通す）', () => {
+    const found = scan((f) => f.startsWith('src/ui/') && /\.tsx?$/.test(f), findDirectToolUndoKeyUse);
+    expect(found.map((f) => `${f.file}:${String(f.line)}`)).toEqual([]);
+  });
+
+  it('点を戻す表の道具（追加・分ける・輪郭・穴あけ）の受け口が、それぞれ自分の名前で表を引く', () => {
+    const controllers: Record<string, string> = {
+      Add: 'src/ui/add/AddToolController.tsx',
+      Knife: 'src/ui/knife/KnifeToolController.tsx',
+      RingEdit: 'src/ui/ring-edit/RingEditToolController.tsx',
+      Drill: 'src/ui/drill/DrillToolController.tsx',
+    };
+    for (const [tool, file] of Object.entries(controllers)) {
+      const text = readSourceText(resolve(repoRoot, file));
+      expect(text, file).toContain(`undoesToolPoint(DRAFTING_TOOL.${tool},`);
+    }
+  });
+});

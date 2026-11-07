@@ -7,7 +7,8 @@
 // 割り当てでも Shift・Alt つきは受けない。だから **コマンドではなく打鍵の組み合わせで**決める。
 //
 // 「1 つ戻す」の打鍵の規則そのものは `tool-undo-key.ts` の `isToolUndoKey` 1 本で、道具の打鍵の
-// 受け口（`AddToolController` などの `onKey`）もそれを引く。ここはそれに「どの道具が受けるか」を
+// 受け口（`AddToolController` などの `onKey`）は `undoesToolPoint`（この表）を引く（直に`isToolUndoKey`を呼ぶと
+// 検査 test-lesson-rules の §5.44 で赤）。ここはそれに「どの道具が受けるか」を
 // 足すだけで、規則の写しは作らない（教訓 5.44）。
 //
 // 純粋（DOM に触らない）。
