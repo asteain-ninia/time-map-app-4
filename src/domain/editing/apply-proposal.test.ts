@@ -874,15 +874,15 @@ describe('applyMergeProposal', () => {
     return cited;
   }
 
-  it('repoints a NEIGHBOUR sharing a merged boundary vertex (FR-95 / dangling regression)', () => {
-    // Leaf-only merge re-mints the union boundary into NEW vertex ids. Three leaves:
+  it('結合の境目の頂点を共有する隣は、id がそのままなので触られない（FR-95 / B136 / dangling regression）', () => {
+    // Three leaves:
     //   A = square [0,0]-[10,10], B = square [10,10]-[20,20] touch ONLY at corner
     //   (10,10), citing it by the SAME VertexId 'sc' (a real shared corner). A third
     //   leaf C = square [10,10]-[20,0] ALSO cites 'sc' at (10,10) but is NOT a merge
-    //   target. Merging A+B re-mints the corner 'sc' -> a new id; C still cites the
-    //   OLD 'sc'. The apply path MUST repoint C onto the new id as part of the same
-    //   indivisible merge (mirroring the split path's applyVertexRemapToHistories),
-    //   else the old body is orphaned and C's ring holds a dangling reference.
+    //   target. 座標の変わらない頂点は元の id と体のまま結果地物が引く（B136。以前は和の境目を
+    //   全部新しい id に作り直し、C を新しい id へ付け替えるために C の履歴へ錨を立てていた。
+    //   形の変わらない隣に「頂点の id だけ違う錨」が並ぶ）。いまは remap が空で、C の履歴は
+    //   同じ値のまま。C の参照が宙に浮かないこと（元の不具合）は引き続き確かめる。
     const sc = asVertexId('sc'); // corner (10,10), shared by A, B and the neighbour C.
     const va0 = createVertex(asVertexId('a-v0'), { lon: 0, lat: 0 });
     const va1 = createVertex(asVertexId('a-v1'), { lon: 10, lat: 0 });
@@ -920,7 +920,7 @@ describe('applyMergeProposal', () => {
       });
     }
 
-    // Build the REAL merge proposal for A+B (leaf-only) and confirm 'sc' is re-minted.
+    // Build the REAL merge proposal for A+B (leaf-only) and confirm 'sc' keeps its id.
     const built = buildMergeProposal({
       features,
       vertices: store,
@@ -936,8 +936,13 @@ describe('applyMergeProposal', () => {
     expect(built.status).toBe(MERGE_STATUS.Proposal);
     if (built.status !== MERGE_STATUS.Proposal) return;
     const mergeProposal = built.proposal;
-    // The shared corner survives as a union boundary vertex and is re-minted.
-    expect(mergeProposal.vertexRemap.has(sc)).toBe(true);
+    // The shared corner survives as a union boundary vertex with its ORIGINAL id.
+    expect(mergeProposal.vertexRemap.size).toBe(0);
+    const resultLeaf = mergeProposal.nextFeatures.find((f) => f.id === mergeProposal.resultFeatureId);
+    expect(resultLeaf?.kind).toBe('leaf');
+    if (resultLeaf?.kind === 'leaf') {
+      expect(resultLeaf.shape.rings.flatMap((r) => r.vertexIds.map((v) => v as string))).toContain('sc');
+    }
     expect(mergeProposal.deletedIds).toContain(asFeatureId('a'));
     expect(mergeProposal.deletedIds).toContain(asFeatureId('b'));
     // C is NOT a target — not deleted, not survived-touched, not created by the merge.
@@ -964,21 +969,21 @@ describe('applyMergeProposal', () => {
       }
     }
 
-    // Specifically: C's ring was repointed off the stale 'sc' onto the re-minted id,
-    // and that new id resolves to a body in C's anchor store (single source of truth).
-    const newSc = mergeProposal.vertexRemap.get(sc)! as string;
+    // Specifically: C's history is the SAME value as before the merge (no anchor was
+    // added at 500 — B136), and C still cites 'sc', whose body is in its own store.
     const cHistory = next.histories.find((h) => h.featureId === asFeatureId('c'))!;
+    expect(cHistory).toBe(root.histories.find((h) => h.featureId === asFeatureId('c')));
     const cAt500 = resolveAt(cHistory.series, timePointYear(500), calendar);
     expect(cAt500.kind).toBe('present');
     if (cAt500.kind !== 'present') return;
+    expect(cAt500.entry.start.year).toBe(0);
     const cSnap = cAt500.entry.anchor.snapshot;
     const cAfter = cSnap.features.find((f) => f.id === asFeatureId('c'))!;
     expect(cAfter.kind).toBe('leaf');
     if (cAfter.kind !== 'leaf') return;
     const cIds = cAfter.shape.rings[0]!.vertexIds.map((v) => v as string);
-    expect(cIds).toContain(newSc);
-    expect(cIds).not.toContain('sc');
-    expect(cSnap.vertices.byId.has(asVertexId(newSc))).toBe(true);
+    expect(cIds).toContain('sc');
+    expect(cSnap.vertices.byId.has(sc)).toBe(true);
 
     // C's ORIGINAL year-0 anchor is untouched (identity continuity; past-edit only the
     // anchor effective at the merge time).

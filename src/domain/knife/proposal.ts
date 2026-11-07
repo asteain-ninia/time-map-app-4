@@ -185,7 +185,34 @@ function createVertexPool(): VertexPool {
   return { byKey: new Map(), vertices: [] };
 }
 
-function buildShapeFromSide(side: SplitSide, ids: SplitIdPorts, pool: VertexPool): BuiltShape {
+/**
+ * 元の地物が引いている頂点を、量子化した座標の鍵 → 元の頂点（id と体）で引ける表にする
+ * （B136。穴あけの `buildExistingSeed` と同じ作法）。分けた片の輪に同じ座標が出てきたら、
+ * 新しい id を採番せずにこの頂点をそのまま使う。先に出た id が勝つ（同じ座標に重なる古い
+ * 頂点が 2 つあれば、後のほうは `buildRemap` で先のほうへ畳む）。
+ */
+function buildExistingSeed(
+  target: LeafFeature,
+  store: ReadonlyMap<VertexId, Vertex>,
+): ReadonlyMap<string, Vertex> {
+  const seed = new Map<string, Vertex>();
+  for (const ring of target.shape.rings) {
+    for (const vid of ring.vertexIds) {
+      const vertex = store.get(vid);
+      if (vertex === undefined) continue; // 解決できない id は checkSplittable の責任。
+      const key = coordKey(vertex.coordinate);
+      if (!seed.has(key)) seed.set(key, vertex);
+    }
+  }
+  return seed;
+}
+
+function buildShapeFromSide(
+  side: SplitSide,
+  ids: SplitIdPorts,
+  pool: VertexPool,
+  existing: ReadonlyMap<string, Vertex>,
+): BuiltShape {
   // Keys this side referenced → their (shared-pool) ids, for old→new remap match.
   const byCoord = new Map<string, VertexId>();
 
@@ -195,15 +222,26 @@ function buildShapeFromSide(side: SplitSide, ids: SplitIdPorts, pool: VertexPool
       const key = coordKey(c);
       let vid = pool.byKey.get(key);
       if (vid === undefined) {
-        // First time this physical coordinate is seen on EITHER side: mint once.
-        vid = ids.nextVertexId();
-        pool.byKey.set(key, vid);
-        // Store the REPRESENTATIVE ([-180,180)) coordinate, not the continuous
-        // anchored value the boolean op emits (可能な 190° 等): a seam-crossing new
-        // vertex must persist on the SAME branch as every other feature's
-        // representative so save→load/整合性 concat and FR-95 共有頂点継続 align
-        // (merge/proposal.ts と単一真実源).
-        pool.vertices.push(createVertex(vid, quantizeCoordinate(normalizeCoordinate(c))));
+        const reuse = existing.get(key);
+        if (reuse !== undefined) {
+          // 座標の変わらない元の頂点は、id も体もそのまま使う（B136）。新しい id に作り直すと、
+          // その頂点を共有する隣の地物を全部その id へ付け替えることになり、形の変わらない隣に
+          // 「頂点の id だけ違う錨」が立つ。体を元のままにするのは、隣の錨が持つ体と同じ座標を
+          // 保つため（量子化し直した体を同じ id で入れると、座標のばらつきとして検出される）。
+          vid = reuse.id;
+          pool.byKey.set(key, vid);
+          pool.vertices.push(reuse);
+        } else {
+          // First time this physical coordinate is seen on EITHER side: mint once.
+          vid = ids.nextVertexId();
+          pool.byKey.set(key, vid);
+          // Store the REPRESENTATIVE ([-180,180)) coordinate, not the continuous
+          // anchored value the boolean op emits (可能な 190° 等): a seam-crossing new
+          // vertex must persist on the SAME branch as every other feature's
+          // representative so save→load/整合性 concat and FR-95 共有頂点継続 align
+          // (merge/proposal.ts と単一真実源).
+          pool.vertices.push(createVertex(vid, quantizeCoordinate(normalizeCoordinate(c))));
+        }
       }
       byCoord.set(key, vid);
       out.push(vid);
@@ -270,6 +308,10 @@ function everyRingHasMinVertices(shape: Shape): boolean {
  * absent ids as-is (FR-95 引き継ぎは対応がある頂点のみ). The map repoints shared
  * citations onto the new vertices so共有関係が新頂点へ転写される (教訓: U11 owns the
  * actual transfer; we only supply the mapping material).
+ *
+ * 座標の変わらない頂点は id をそのまま使う（{@link buildExistingSeed}）ので、普通の分割では
+ * この表は空になる。入るのは、同じ座標に重なっていた別の古い id を先の id へ畳む対応だけ
+ * （自分自身への対応は入れない。入れると隣の履歴が「付け替えがある」と見て錨を立てる。B136）。
  */
 function buildRemap(
   originalStore: ReadonlyMap<VertexId, Vertex>,
@@ -284,7 +326,7 @@ function buildRemap(
     for (const byCoord of byCoordSides) {
       const newId = byCoord.get(key);
       if (newId !== undefined) {
-        remap.set(oldId, newId);
+        if (newId !== oldId) remap.set(oldId, newId);
         break;
       }
     }
@@ -403,9 +445,11 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   // ONE shared vertex pool across ALL pieces so a shared-seam coordinate resolves to the
   // SAME minted VertexId on every piece (FR-95 / Codex H2 generalized). Build the
   // inheritor first so the seam ids it mints are reused (not re-minted) by the others.
+  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。穴あけと同じ作法）。
   const pool = createVertexPool();
-  const builtInherit = buildShapeFromSide(inheritSide, ids, pool);
-  const builtNews = newSides.map((side) => buildShapeFromSide(side, ids, pool));
+  const existing = buildExistingSeed(target, store);
+  const builtInherit = buildShapeFromSide(inheritSide, ids, pool, existing);
+  const builtNews = newSides.map((side) => buildShapeFromSide(side, ids, pool, existing));
 
   // 継承先: keep the original feature, swap only its shape (form change; FR-44).
   const inheritorShape = builtInherit.shape;

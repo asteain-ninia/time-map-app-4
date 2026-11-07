@@ -208,18 +208,21 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
     });
 
     const proposal = proposalOf(result);
-    // (1) 新頂点は全て representative。
-    const newVertices = [...proposal.nextVertices.byId.values()].filter((v) =>
-      v.id.startsWith('remap-v'),
-    );
-    expect(newVertices.length).toBeGreaterThan(0);
-    for (const v of newVertices) {
+    // (1) 結果の頂点は全て representative（この形では 4 角が全部元の頂点のままで、新しく
+    //     採番する頂点は無い。B136）。
+    for (const v of proposal.nextVertices.byId.values()) {
       expect(Math.abs(v.coordinate.lon)).toBeLessThanOrEqual(180);
     }
-    // (2) 結合後も角に残る旧頂点 (各矩形の外側 2 角 ×2 = 4) が周期同一の新頂点へ remap
-    //     される。整列前は新頂点が 190° で格納され、−170° 角の旧頂点が coordKey 不一致で
-    //     取りこぼされ remap が 4 未満になっていた (FR-95 取りこぼし)。
-    expect(proposal.vertexRemap.size).toBe(4);
+    // (2) 結合後も角に残る旧頂点 (各矩形の外側 2 角 ×2 = 4) は、座標が同じなので元の id と
+    //     体のまま結果地物が引く (B136。以前は周期同一の新頂点へ remap していた)。整列前は
+    //     新頂点が 190° で格納され、−170° 角の旧頂点が coordKey 不一致で取りこぼされていた
+    //     (FR-95 取りこぼし。今の形では「元の id を引かず新しい id になる」として現れる)。
+    const resultLeaf = proposal.nextFeatures.find((f) => f.id === proposal.resultFeatureId);
+    if (resultLeaf?.kind !== 'leaf') throw new Error('結果は末端');
+    const cited = new Set(resultLeaf.shape.rings.flatMap((r) => r.vertexIds));
+    const oldIds = [...a.feature.shape.rings, ...b.feature.shape.rings].flatMap((r) => r.vertexIds);
+    expect(oldIds.filter((id) => cited.has(id)).length).toBe(4);
+    expect(proposal.vertexRemap.size).toBe(0);
   });
 
   it('シームから離れた通常 2 末端の結合は不変 (整列は恒等; 非隣接は飛び地で全片採用)', () => {

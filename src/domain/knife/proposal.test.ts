@@ -117,13 +117,29 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
     }
   });
 
-  it('produces an old→new vertex remap for U11 continuity (FR-95)', () => {
-    const { feature, proposal } = setup();
-    // The original square corner (0,0) survives on the inheritor (left) side;
-    // its old id must map to a freshly-minted id.
+  it('座標の変わらない元の頂点は id と体をそのまま使い、旧→新の対応には入れない（FR-95 / B136）', () => {
+    const { feature, store, proposal } = setup();
+    // 正方形の 4 角は分けても残る。以前は全部を新しい id に作り直して remap で隣を付け替えて
+    // いたが、それだと形の変わらない隣に「頂点の id だけ違う錨」が立つ（B136）。残る角は元の id
+    // のまま片が引き、remap は空（自分自身への対応も入れない）。
     const originalIds = feature.shape.rings.flatMap((r) => r.vertexIds);
-    const remapped = originalIds.filter((id) => proposal.vertexRemap.has(id));
-    expect(remapped.length).toBeGreaterThan(0);
+    const cited = new Set([
+      ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),
+      ...proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds),
+    ]);
+    for (const id of originalIds) {
+      expect(cited.has(id), `${id} は片のどれかが引く`).toBe(true);
+      expect(proposal.vertexRemap.has(id)).toBe(false);
+    }
+    expect(proposal.vertexRemap.size).toBe(0);
+    // 束ねた頂点は元の体そのもの（座標を量子化し直さない。隣の錨が持つ体と同じ座標を保つ）。
+    for (const id of originalIds) {
+      const bundled = proposal.vertices.find((v) => v.id === id);
+      expect(bundled).toBe(store.byId.get(id));
+    }
+    // 切り口の点だけが新しい id（縦に切った正方形なら 2 点）。
+    const minted = proposal.vertices.filter((v) => !store.byId.has(v.id));
+    expect(minted.length).toBe(2);
   });
 
   it('inheritorFeature returns the original with only its shape swapped', () => {
