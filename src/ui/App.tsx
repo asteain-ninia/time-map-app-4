@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 
+import { resolveFocusTarget } from './map/focus-target';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isSelectTool } from './shell/tools';
@@ -5599,11 +5600,14 @@ function GlobalDepthPanel(props: {
   }, [domain, currentTime]);
 
   // The focus target's short label (name→id fallback), or null when nothing is selected.
-  const activeFeatureLabel = useMemo(() => {
-    if (activeFeature === null) return null;
-    const f = featuresAt(domain, currentTime).find((x) => x.id === activeFeature);
-    return f ? featureDisplayName(f) : (activeFeature as unknown as string);
-  }, [activeFeature, domain, currentTime]);
+  const focusTarget = useMemo(
+    () =>
+      resolveFocusTarget(
+        activeFeature === null ? null : (activeFeature as unknown as string),
+        activeFeature === null ? [] : featuresAt(domain, currentTime),
+      ),
+    [activeFeature, domain, currentTime],
+  );
 
   const onGlobalDepth = useCallback(
     (depth: number): void => {
@@ -5644,7 +5648,8 @@ function GlobalDepthPanel(props: {
       globalDepth={displayControl.globalDepth}
       maxDepth={maxDepth}
       onGlobalDepth={onGlobalDepth}
-      activeFeatureLabel={activeFeatureLabel}
+      activeFeatureLabel={focusTarget.label}
+      activeFeatureAbsent={focusTarget.absent}
       focusActive={displayControl.focus.originId !== null}
       focusDepth={displayControl.focus.depth}
       focusEmphasize={displayControl.focus.emphasize}
