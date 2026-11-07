@@ -71,7 +71,7 @@ export interface UseMergeToolOptions<S> {
   readonly anchorTime: ResolveAnchorTime;
   readonly ids: MergeIdPorts;
   /**
-   * 元の頂点を結んだ国が使い回してよいかの判定を、確定の時点で作って返す（後の錨で別の座標へ動く
+   * 元の頂点を結んだ国が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
    * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;

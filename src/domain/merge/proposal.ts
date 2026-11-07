@@ -309,7 +309,7 @@ function unionLeafShapes(
  *
  * 座標の変わらない頂点は id をそのまま使う（{@link buildExistingSeed}）ので、普通の結合では
  * この表は空になる。入るのは、同じ座標に重なっていた別の古い id（対象どうしが同じ点を別の id で
- * 引いていた場合など）を先の id へ畳む対応と、後の錨で別の座標へ動くので新しい id にした頂点
+ * 引いていた場合など）を先の id へ畳む対応と、後ろの錨に出てくるので新しい id にした頂点
  * （`reusable` が偽）の対応だけ（自分自身への対応は入れない。入れると隣の履歴が
  * 「付け替えがある」と見て錨を立てる。B136）。
  */
@@ -470,7 +470,7 @@ export interface BuildMergeProposalInput {
   readonly propertyDecision: PropertyDecision;
   readonly ids: MergeIdPorts;
   /**
-   * 元の頂点を結んだ国が使い回してよいかの判定（`createVertexReuseCheck`。後の錨で別の座標へ動く
+   * 元の頂点を結んだ国が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる
    * id は使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;

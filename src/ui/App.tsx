@@ -5720,7 +5720,7 @@ export function createKnifeBootstrap(
       ? featuresAt(getRoot(), getTime()).find((f) => f.id === featureId)
       : undefined;
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
-  // 後の錨で別の座標へ動く頂点は新しい片に使い回さない（B136 の直しへの GPT の指摘）。確定の時点の
+  // 後ろの錨に出てくる頂点は新しい片に使い回さない（B136 の直しへの GPT の指摘）。確定の時点の
   // 履歴と年で作る（教訓 5.6）。
   const reusableVertex = (): VertexReuseCheck => {
     const root = getRoot();
@@ -6038,7 +6038,7 @@ function createMergeBootstrap(
   // 検証 and U13 spatial detection can never disagree (二重真実源を作らない, 教訓 5.29).
   const resolveFeatures: MergeResolveFeatures = () => featuresAt(getRoot(), getTime());
   const resolveStore: MergeResolveStore = () => verticesAt(getRoot(), getTime());
-  // 後の錨で別の座標へ動く頂点は結んだ国に使い回さない（B136 の直しへの GPT の指摘）。
+  // 後ろの錨に出てくる頂点は結んだ国に使い回さない（B136 の直しへの GPT の指摘）。
   const reusableVertex = (): VertexReuseCheck => {
     const root = getRoot();
     return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
