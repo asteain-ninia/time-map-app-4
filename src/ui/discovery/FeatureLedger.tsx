@@ -1134,6 +1134,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     [built.rows, selectFeature],
   );
 
+  /** その場の欄を Enter／Esc で閉じたら一覧へ焦点を戻す（欄が消えて焦点が失われない。1-8）。 */
+  const refocusListAfterEdit = useCallback((): void => {
+    queueMicrotask(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body) scrollerRef.current?.focus();
+    });
+  }, []);
+
   const onListKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>): void => {
       // **入力欄の中では、器の鍵盤を働かせない**（2026-09-06、2 回目の手直し D-2）。
@@ -1542,8 +1550,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                     }
                     onEye={() => onEye(row)}
                     onStartEdit={(field) => startEdit(row.featureId, field)}
-                    onCommitEdit={(field, value) => commitEdit(row.featureId, field, value)}
-                    onCancelEdit={() => setEditing(null)}
+                    onCommitEdit={(field, value) => {
+                      commitEdit(row.featureId, field, value);
+                      refocusListAfterEdit();
+                    }}
+                    onCancelEdit={() => {
+                      setEditing(null);
+                      refocusListAfterEdit();
+                    }}
                     onBlurAwayEdit={() => {
                       // **理由を出してから捨てる**（2026-09-06、2 回目の手直し）。
                       // 状態行やモードのボタンを押しただけで焦点が外れる ―― 打ちかけが
