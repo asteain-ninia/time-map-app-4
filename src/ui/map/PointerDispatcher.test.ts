@@ -365,15 +365,40 @@ describe('pan pointer-capture lifecycle (BUGHUNT2 — 全経路で capture を�
     expect(dispatcher.activeCount).toBe(0);
   });
 
-  it('does NOT capture for a non-pan press (edit-mode left selection)', () => {
+  it('B119: 編集モードの左の押下（選択・頂点の掴み）も入力を捕まえ、離すと外す', () => {
     const { dispatcher } = setup(EDIT_MODE.Edit);
     const cap = new FakeCaptureTarget();
-    // A capture target is offered, but the press resolves to SelectEdit, not Pan,
-    // so no capture is taken (capture is a pan-only concern).
     expect(dispatcher.pointerDown(ptr(1, 100, 100, POINTER_BUTTON.Left), cap)).toBe(
       DISPATCH_TARGET.SelectEdit,
     );
-    expect(cap.calls).toEqual([]);
+    expect(cap.calls).toEqual(['set:1']);
+    dispatcher.pointerUp(ptr(1, 900, 900, POINTER_BUTTON.Left));
+    expect(cap.calls).toEqual(['set:1', 'release:1']);
+  });
+
+  it('B119: 選択の押下も、取り消し・Escape・地図の外のどれでも捕まえたまま残さない', () => {
+    const { dispatcher } = setup(EDIT_MODE.Edit);
+    const cap = new FakeCaptureTarget();
+    dispatcher.pointerDown(ptr(1, 100, 100, POINTER_BUTTON.Left), cap);
+    dispatcher.cancelSelectEdit();
+    expect(cap.captured.has(1)).toBe(false);
+    dispatcher.pointerDown(ptr(1, 100, 100, POINTER_BUTTON.Left), cap);
+    dispatcher.pointerLeave();
+    expect(cap.captured.has(1)).toBe(false);
+  });
+
+  it('B119: 捕まえられない要素（例外）でも押下は続く', () => {
+    const { dispatcher } = setup(EDIT_MODE.Edit);
+    const throwing: PointerCaptureTarget = {
+      setPointerCapture() {
+        throw new DOMException('NotFoundError');
+      },
+      releasePointerCapture() {},
+    };
+    expect(dispatcher.pointerDown(ptr(1, 100, 100, POINTER_BUTTON.Left), throwing)).toBe(
+      DISPATCH_TARGET.SelectEdit,
+    );
+    expect(dispatcher.activeCount).toBe(1);
   });
 });
 

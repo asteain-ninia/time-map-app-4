@@ -350,6 +350,10 @@ export class PointerDispatcher {
           return DISPATCH_TARGET.Ignore;
         }
         this.opts.selection.start(hit, point, p.modifiers);
+        // **押した要素へ入力を捕まえる**（B119）。地図の外へ出ても移動と離しを受け取り続け、外で離したら
+        // そこで確定する。捕まえないと `pointerleave` が押下を黙って畳む。解除は全部の畳み方で行う。
+        const captured = captureTarget ?? null;
+        capturePointer(captured, p.pointerId);
         // Drive the U24 edit-session completion trigger when a handle was hit
         // (受け入れ基準9 / 教訓5.7). `begin` returns true iff this press started a
         // handle-drag session whose release must run `confirmRelease` → U13.
@@ -365,7 +369,7 @@ export class PointerDispatcher {
           panRef: null,
           panCamera: null,
           panPoint: null,
-          captureTarget: null,
+          captureTarget: captured,
           dragged: false,
           editing,
           modifiers: p.modifiers,
@@ -570,6 +574,10 @@ export class PointerDispatcher {
    * The pointer left the map area (pointerleave). Treated like a cancel for every
    * live pointer so a pan/selection can never be left dangling when the cursor
    * exits (教訓 5.2, 受け入れ基準 6). Does NOT apply a final camera move.
+   *
+   * 押した要素へ入力を捕まえた押下（地図の移動・選択・頂点の掴み。B119）では、地図の外へ出ても
+   * `pointerleave` は来ない（離すまで押した要素の上にいる扱い）ので、ここへ来るのは捕まえられなかった
+   * 押下だけである。
    */
   pointerLeave(): void {
     this.abortAll();
@@ -705,6 +713,16 @@ function sameCamera(a: Camera, b: Camera | null): boolean {
   return (
     b !== null && a.centerLon === b.centerLon && a.centerLat === b.centerLat && a.zoom === b.zoom
   );
+}
+
+/** 押した要素へ入力を捕まえる。捕まえられない要素（対応しない・例外）では何もしない。 */
+function capturePointer(target: PointerCaptureTarget | null, pointerId: number): void {
+  if (target === null || typeof target.setPointerCapture !== 'function') return;
+  try {
+    target.setPointerCapture(pointerId);
+  } catch {
+    // 捕まえられなくても押下は続ける（その場合だけ、地図の外へ出ると畳まれる）。
+  }
 }
 
 /**

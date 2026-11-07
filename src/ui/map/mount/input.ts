@@ -537,7 +537,11 @@ export function createMountInput(options: MountInputOptions): MountInput {
       );
       return;
     }
-    if (dispatcher.foldPressedLeftPans()) candidateGesture?.cancel();
+    // 掴んでいない選択（矩形選択）も畳む。入力を捕まえているので、覆いが地図を隠しても `pointerleave` は
+    // 来ない（B119）。
+    const foldedPan = dispatcher.foldPressedLeftPans();
+    const foldedSelect = dispatcher.cancelSelectEdit();
+    if (foldedPan || foldedSelect) candidateGesture?.cancel();
   };
 
   // 読み込みを始めたら、反映を待たずに取り消す。待つと、反映の前に離した分を旧書類へ記録し、反映が
