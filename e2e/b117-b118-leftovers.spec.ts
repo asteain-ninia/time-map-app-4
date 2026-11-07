@@ -283,10 +283,12 @@ for (const c of CASES) {
       const { app, page } = await launchApp();
       try {
         await jumpToYear(page, 1500);
+        // 追加の道具を構えてから入力層の枠を取る（`faceBeside` と同じ手順。構える前は枠が無い）。
+        await armAddAreaTool(page);
         const b = await addInputLayerBox(page);
         const ox = b.x + b.width / 2 - 320;
         const oy = b.y + b.height / 2;
-        const other = await faceBeside(page, OTHER_NAME, -320);
+        const other = await drawFace(page, squareCorners(ox, oy, 40), { name: OTHER_NAME });
         await page.getByTestId('tool-edit.select').click();
         await page.mouse.click(ox, oy);
         await hideFaceAt(page, ox, oy);
