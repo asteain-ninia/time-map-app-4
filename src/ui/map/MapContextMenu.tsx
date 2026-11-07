@@ -359,7 +359,7 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
   const placed = useMenuInWindow(request.clientX, request.clientY);
   // 開いたら焦点をメニューへ移し、閉じたら開いた所へ戻す（バグ狩り 3 回目 1-7 / 1-8 の作法。
   // 行の Shift+F10 で開いたとき、焦点が一覧に残ると矢印で裏の一覧が動く）。
-  useRestoreFocusOnClose(true, placed.ref);
+  useRestoreFocusOnClose(request.returnFocusToOpener === true, placed.ref);
   useEffect(() => {
     placed.ref.current?.focus();
   }, [placed.ref]);
