@@ -4641,6 +4641,7 @@ export function App(): JSX.Element {
               store={store}
               optionBar={optionBarStore}
               resolveFeature={featureByIdAt}
+              describeAbsent={(d, t, id) => absentSelectionAt(d, id, t, calendar)}
             />
             {/* 増分 5a: アプリバーを 32px 固定にするために、深さ・格子・測量の読み取りを
                 オプションバーの設定欄へ降ろした（設計書 §B.4「個別フォーカスの 4 部品は
