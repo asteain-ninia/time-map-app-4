@@ -314,30 +314,30 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
     expect(candidates).toContain(fid('root'));
   });
 
-  it('存在期間が両立しない候補は拒否', () => {
-    const features = [leaf('a', 'a', 0, 50), leaf('b', 'b', 100, 200)];
+  it('飾りの開始年／終了年が重ならない候補でも、切り口に居れば受理する (B135 と同じ直し)', () => {
+    // 3000 年に分けた片 (3000 / 3000) を、3400 年に分けた片 (3400 / 3400) の下へ移す形。
+    // 渡す集合は対象時刻の切り口なので、両方ともその時刻に存在する。飾りの年は読まない。
+    const features = [leaf('a', 'a', 3000, 3000), agg('b', 'b', 3400, 3400)];
+    const forest = buildForest(features);
+    expect(isLegalNewParent(forest, fid('a'), fid('b')).ok).toBe(true);
+    expect(allowedParentCandidates(forest, fid('a')).map((c) => c.featureId)).toContain(fid('b'));
     const r = buildAffiliationProposal(features, fid('a'), parentExisting(fid('b')), opts());
-    expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
-    if (r.status === AFFILIATION_STATUS.Rejected) {
-      expect(r.kind).toBe(AFFILIATION_REJECT.ExistencePeriod);
-    }
+    const p = expectProposal(r);
+    expect(parentOf(p.nextFeatures, 'a')).toBe(fid('b'));
   });
 
-  it('create→ExistingTop: 生成中間集約と既存最上位の存在期間不整合を確定前に拒否', () => {
-    // leaf(0-50) を、既存最上位 root(1000-2000) の下へ新規中間集約 (期間=対象包絡
-    // 0-50) を挟んで接続する。leaf-vs-newAgg は両立するが、newAgg(0-50) と
-    // root(1000-2000) は重ならない → 確定前検証で拒否されなければならない (基準 3 /
-    // FR-48: 親領域=下位の和を将来満たせる位置にない)。
+  it('create→ExistingTop: 生成中間集約と既存最上位の飾りの年が重ならなくても受理する', () => {
+    // leaf(0-50) を、既存最上位 root(1000-2000) の下へ新規中間集約を挟んで接続する。
+    // root は切り口に居るのでその時刻に存在する。飾りの年の重なりでは断らない。
     const features = [agg('root', 'root', 1000, 2000), leaf('leaf', 'leaf', 0, 50)];
     const decision = parentCreateWithTerminal(
       { name: '自治領' },
       { kind: CREATE_TERMINAL.ExistingTop, topId: fid('root') },
     );
     const r = buildAffiliationProposal(features, fid('leaf'), decision, opts());
-    expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
-    if (r.status === AFFILIATION_STATUS.Rejected) {
-      expect(r.kind).toBe(AFFILIATION_REJECT.ExistencePeriod);
-    }
+    const p = expectProposal(r);
+    const mid = p.nextFeatures.find((f) => f.id === parentOf(p.nextFeatures, 'leaf'));
+    expect(mid?.parentId).toBe(fid('root'));
   });
 
   it('create→ExistingTop: 存在期間が両立する場合は受理 (中間挿入が成立)', () => {

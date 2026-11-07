@@ -615,7 +615,6 @@ describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, (
             [
               AFFILIATION_REJECT.Cycle,
               AFFILIATION_REJECT.SameFeature,
-              AFFILIATION_REJECT.ExistencePeriod,
               AFFILIATION_REJECT.TargetKind,
               'hierarchy',
               'internal',

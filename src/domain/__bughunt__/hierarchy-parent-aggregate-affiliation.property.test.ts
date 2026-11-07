@@ -273,20 +273,21 @@ describe(`affiliation — metamorphic identities (seed=${SEED})`, () => {
 });
 
 // ===========================================================================
-// 4. EXISTENCE-PERIOD GUARD: create→existing rejection / acceptance coherence.
+// 4. DECORATIVE PERIODS NEVER GATE: create→existing always commits or rejects for a
+//    structural reason, whatever the decorative startYear/endYear say.
 //
-// realizeDecision applies existencePeriodsCompatible between a freshly-created
-// intermediate aggregate (period = target envelope) and the EXISTING top it is
-// placed under. We assert: whenever such a command COMMITS, the created
-// aggregate's period actually overlaps the chosen existing top's period; and
-// whenever it REJECTS for existence-period, the periods are genuinely disjoint.
-// This guards against an off-by-one / inverted-comparison bug in the guard that
-// would either let a future-unsatisfiable hierarchy commit, or wrongly reject a
-// compatible one.
+// This block used to assert "commits iff the target envelope overlaps the chosen
+// top's period". That guard read the decorative attributes.startYear / endYear,
+// which the add / split forms fill with "the year being viewed" — so a piece split
+// at 3000 could not be re-parented under a piece split at 3400 even though both
+// exist at 3500 by their anchors (`docs/現状.md` B135, same defect as merge). The
+// feature set handed to the domain IS the time slice, so membership is existence;
+// the guard was removed. We now assert the inverse: a period-disjoint pair is never
+// rejected for an existence reason, and whatever commits is a valid forest.
 // ===========================================================================
 
-describe(`affiliation — existence-period guard coherence (seed=${SEED})`, () => {
-  it('createUnderExisting commits iff target envelope overlaps the chosen top period', () => {
+describe(`affiliation — decorative periods never gate create→existing (seed=${SEED})`, () => {
+  it('createUnderExisting never rejects for the decorative periods; a commit is a valid forest', () => {
     fc.assert(
       fc.property(
         validForestArb(),
@@ -303,23 +304,6 @@ describe(`affiliation — existence-period guard coherence (seed=${SEED})`, () =
           const top = pick(allIds, topWhich);
           if (target === undefined || top === undefined) return;
 
-          // Compute the target ENVELOPE (resolveTargetLeaves expands aggregates).
-          const forest = buildForest(st.features);
-          const targetFeat = st.features.find((f) => f.id === target)!;
-          const isAgg = directChildIds(forest, target).length > 0;
-          const leafIds = isAgg ? directChildIds(forest, target) : [target];
-          let envStart = Number.POSITIVE_INFINITY;
-          let envEnd = Number.NEGATIVE_INFINITY;
-          for (const lid of leafIds) {
-            const lf = st.features.find((f) => f.id === lid);
-            if (lf === undefined) continue;
-            envStart = Math.min(envStart, lf.attributes.startYear);
-            envEnd = Math.max(envEnd, lf.attributes.endYear);
-          }
-          void targetFeat;
-          const topFeat = st.features.find((f) => f.id === top)!;
-          const overlaps = envStart <= topFeat.attributes.endYear && topFeat.attributes.startYear <= envEnd;
-
           const idState = createIdGeneratorState(0, st.idCounter);
           const result = buildAffiliationProposal(
             st.features,
@@ -328,14 +312,10 @@ describe(`affiliation — existence-period guard coherence (seed=${SEED})`, () =
             { idState, now: makeNow(1), vertexStore: st.store },
           );
 
-          if (!overlaps) {
-            // Disjoint periods: the create→existing guard MUST reject (no commit).
-            // (Other rejection reasons — e.g. same-feature when target===top — are
-            //  also acceptable; the key contract is: it never COMMITS a disjoint one.)
-            expect(result.status, 'committed a period-disjoint hierarchy').not.toBe('proposal');
+          if (result.status === 'rejected') {
+            // Only structural reasons remain (same-feature / cycle / kind / hierarchy …).
+            expect(result.kind).not.toBe('existence-period');
           } else if (result.status === 'proposal') {
-            // Committed: the created intermediate's period must overlap top, and
-            // the whole committed forest must be valid.
             assertFeatureSetInvariants(
               result.proposal.nextFeatures,
               storeWithProposalVertices(st.store, result.proposal),
