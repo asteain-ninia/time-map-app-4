@@ -762,6 +762,12 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         <span className="rail__span-note" data-testid="rail-span-note">
           {railSpanNote(spanDays, rail.view.pixelLength)}
         </span>
+        {/* 表示範囲の右端（B123、2026-11-03 の所有者の裁定）。左端と対になる形で **年だけ**を
+            出し、軸の右端（レーンの右端）の真上に右寄せで置く。観測の `getRailView().maxYear`
+            と同じ値（`viewMaxTime`）を読む。 */}
+        <span className="rail__view-max" data-testid="rail-view-max">
+          {formatYear(viewMaxTime(rail.view, t.calendar).year)}
+        </span>
         {/* 隠し観測（既存の `app-active-feature` と同じ方式）。 */}
         <span data-testid="app-edit-time" hidden>
           {editTimeText}
