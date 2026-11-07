@@ -578,7 +578,15 @@ export function detachWhereParentAbsent(
       current = clearParentWithin(current, [id], parentId, intervals, calendar);
       parents.add(parentId);
     }
-    if (parents.size > 0) current = syncAggregateChildIds(current, parents, calendar);
+    if (parents.size > 0) {
+      // 親が自分の系列を持たず別の集約地物の錨に居候している（実データの州の形）なら、揃える前に
+      // 自分の系列へ起こす（`syncAggregateChildIds` は自分の系列を持つ集約地物しか見ない。
+      // `syncAggregateChildrenAfterAdd` と同じ 1 手）。起こさないと、親が途切れて再び現れる
+      // 区間（子は元の所属に戻る ―― 殻を作らない）の親の子の並びに、移した地物が載らず、
+      // 読み込みの検査が「子の並びの食い違い」と言う（B135 の直しの審査の 2 回目の指摘）。
+      current = materializeOwnSeries(current, [...parents], calendar).histories;
+      current = syncAggregateChildIds(current, parents, calendar);
+    }
   }
   return current;
 }
