@@ -370,8 +370,13 @@ export function resolveFeatureArea(
   return ok(completedArea ?? EMPTY_MULTI_POLYGON);
 }
 
-/** Resolve a childless feature's own area (only a leaf carries an explicit shape). */
-function resolveOwnLeafArea(feature: Feature, store: VertexStore): ShapeResolution {
+/**
+ * Resolve a childless feature's own area (only a leaf carries an explicit shape). A
+ * feature with children also seeds this footprint into its union (above). Exported so
+ * the load-time check can tell whether a feature's own footprint changed between two
+ * time slices without re-deriving the rule (B137).
+ */
+export function resolveOwnLeafArea(feature: Feature, store: VertexStore): ShapeResolution {
   if (feature.kind === FEATURE_KIND.Leaf) {
     const area = resolveLeafShape((feature as LeafFeature).shape, store);
     if (area === undefined) {
