@@ -226,7 +226,7 @@ test.describe('(b) 州の開始年を連邦より前へ動かすと、連邦が�
       await changeStartOfSelected(page, 900);
 
       await jumpToYear(page, 950);
-      expect(await parentOf(page, childName(0), childId(0))).toBe('上位領域なし');
+      expect(await parentOf(page, childName(0), childId(0))).toBe('最上位');
       await jumpToYear(page, 1100);
       expect(await parentOf(page, childName(0), childId(0))).toBe(FED);
 
@@ -235,7 +235,7 @@ test.describe('(b) 州の開始年を連邦より前へ動かすと、連邦が�
       expect(await reopenWithoutBoards(page, savePath)).toBe('loaded');
       await enterEditMode(page);
       await jumpToYear(page, 950);
-      expect(await parentOf(page, childName(0), childId(0))).toBe('上位領域なし');
+      expect(await parentOf(page, childName(0), childId(0))).toBe('最上位');
       await jumpToYear(page, 1100);
       expect(await parentOf(page, childName(0), childId(0))).toBe(FED);
     });
@@ -265,7 +265,7 @@ test.describe('#2 帳簿のために割られた記録のせいで、終わら�
       expect(await countListed(page, 1500, FED)).toBe(0);
       expect(await countListed(page, 3000, FED)).toBe(0);
       await jumpToYear(page, 1500);
-      expect(await parentOf(page, childName(1), childId(1))).toBe('上位領域なし');
+      expect(await parentOf(page, childName(1), childId(1))).toBe('最上位');
     } finally {
       await app.close();
     }

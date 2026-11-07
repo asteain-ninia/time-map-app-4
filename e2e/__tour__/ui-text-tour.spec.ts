@@ -319,9 +319,9 @@ test.describe('画面の文言の巡回（project: tour）', () => {
       for (const [i, tool, label] of [
         [7, 'edit.reparent', '所属を変える'],
         [8, 'edit.merge', '結合'],
-        [9, 'edit.knife', '分ける'],
+        [9, 'edit.knife', '分割'],
         [10, 'edit.drill', '穴あけ'],
-        [11, 'edit.ring', '輪郭'],
+        [11, 'edit.ring', 'リング編集'],
         [12, 'edit.vertex', '頂点'],
         [13, 'edit.move', '動かす'],
       ] as const) {

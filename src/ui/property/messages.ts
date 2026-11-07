@@ -24,8 +24,8 @@ export const PROPERTY_STRINGS = {
   // --- 増分 4: 親（上位領域）欄と、線の長さ（現状.md B27 / G-1 / G-3）---------
   /** 親（所属）の欄名。用語は設計書 §H.1 の「上位領域」に合わせる。 */
   parentLabel: '上位領域',
-  /** 上位領域が無い（最上位）ときの表示。追加フォームの言い方に揃える（B44）。 */
-  parentNone: '上位領域なし',
+  /** 上位領域が無い（最上位）ときの表示。追加フォーム・結合・一覧の言い方に揃える（B44。「最上位」）。 */
+  parentNone: '最上位',
   /** 親欄の 3 ボタン（設計書 §C.6 の 3 択 ＝ FR-46 must の入口）。 */
   parentPickLabel: '別の上位領域を選ぶ',
   parentCreateLabel: '新しく作る',
@@ -390,7 +390,7 @@ export const PROPERTY_STRINGS = {
   /** **最後の外周を消すと面ごと消える**（設計書 §A.3 が名指しした事前の文）。 */
   ringDeleteLineLastTerritory:
     'これはこの面の最後の外周です。消すと、この年からこの地物そのものが消えます',
-  ringDeleteConfirm: 'この輪郭を消す',
+  ringDeleteConfirm: 'このリングを消す',
   vertexDeleteTitle: (count: number): string => `頂点 ${String(count)} 個を消します`,
   vertexDeleteLineCount: (count: number): string => `選んでいる頂点 ${String(count)} 個が消えます`,
   /** 頂点が減りすぎると面・線として成り立たなくなる（事前の文）。 */

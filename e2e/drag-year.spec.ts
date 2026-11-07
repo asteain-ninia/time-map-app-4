@@ -652,7 +652,7 @@ test.describe('引いている最中の年 — 関門が要らない所', () => 
     }
   });
 
-  test('地図の外へ出て畳まれたら関門は残らず、`.` は効く', async () => {
+  test('地図の外へ出ても引き続ける（B119）。年は止まったままで、外で離すと確定して関門は残らず、`.` は効く', async () => {
     const { app, page } = await launchApp();
     try {
       const { grip } = await faceReady(page, 'edit.vertex');
@@ -660,8 +660,10 @@ test.describe('引いている最中の年 — 関門が要らない所', () => 
       const rail = (await page.getByTestId('timeline').boundingBox())!;
       await page.mouse.move(rail.x + 40, rail.y + rail.height / 2);
       await page.keyboard.press('.');
-      await expect(page.getByTestId(YEAR)).toHaveText('1501年');
+      await expect(page.getByTestId(YEAR)).toHaveText('1500年');
       await page.mouse.up();
+      await page.keyboard.press('.');
+      await expect(page.getByTestId(YEAR)).toHaveText('1501年');
     } finally {
       await app.close();
     }

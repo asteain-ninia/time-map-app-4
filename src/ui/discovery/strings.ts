@@ -245,7 +245,7 @@ export const LEDGER_STRINGS = {
   /** 上の書式の開き括弧。段の判定にも使うので 1 か所に置く。 */
   qualifierParentOpen: '〈',
   pathSeparator: ' › ',
-  noParent: '上位領域なし',
+  noParent: '最上位',
   /** 3 段目: 束の通し番号（あれば）と代表点の座標。 */
   qualifierPosition: (index: number | null, coordinate: string | null): string => {
     const parts: string[] = [];

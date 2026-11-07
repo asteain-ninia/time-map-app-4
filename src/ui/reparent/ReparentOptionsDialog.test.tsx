@@ -64,7 +64,12 @@ describe('ReparentOptionsDialog — 3 択（増分 7 の中身 1）', () => {
       expect(text).toContain(word);
     }
     // 7 つ目（解体）は 3 択に入らない操作なので、行き先だけを書く。
-    expect(screen.getByTestId('reparent-dismantle-note').textContent).toContain('解体');
+    const note = screen.getByTestId('reparent-dismantle-note').textContent ?? '';
+    expect(note).toContain('解体');
+    // B139: 実際の入口の名前で案内する（素性欄のボタンと右クリックの項目）。
+    expect(note).toContain('終わったことにする');
+    expect(note).toContain('全部の年から消す');
+    expect(note).not.toContain('素性欄から行います');
   });
 
   it('開く枝は呼び出し側が決める（押した部品と枝が 1 本の線でつながる）', () => {

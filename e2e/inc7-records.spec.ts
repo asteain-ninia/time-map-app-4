@@ -120,7 +120,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       // 以前は子の錨に親が居ないので掃除が届かず、消えた親を指したまま残っていた。
       await selectInLedger(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
-      await expect(page.getByTestId('parent-value')).toHaveText('上位領域なし');
+      await expect(page.getByTestId('parent-value')).toHaveText('最上位');
       await page.getByTestId('sidebar-tab-list').click();
 
       // 取り消すと元に戻る（系列の起こしも同じ 1 段に含まれる）。
@@ -165,7 +165,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       // 子は最上位になっている（親欄が「最上位」）。
       await selectInLedger(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
-      await expect(page.getByTestId('parent-value')).toHaveText('上位領域なし');
+      await expect(page.getByTestId('parent-value')).toHaveText('最上位');
     } finally {
       await app.close();
     }
