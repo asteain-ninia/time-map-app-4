@@ -40,6 +40,36 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
   const platform = useMemo(() => props.platform ?? detectPlatform(), [props.platform]);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  /** 上の段のボタン（メニューを閉じたら焦点をここへ戻す。バグ狩り 2026-11-08 の 3 回目 1-7 / 1-8）。 */
+  const topRefs = useRef(new Map<string, HTMLButtonElement>());
+  /** 矢印で開いたとき、開いた直後にどの項目へ焦点を置くか。 */
+  const pendingItemFocus = useRef<'first' | 'last' | null>(null);
+
+  const openWithFocus = (key: string, which: 'first' | 'last'): void => {
+    pendingItemFocus.current = which;
+    setOpenKey(key);
+  };
+  const focusTop = (key: string): void => {
+    topRefs.current.get(key)?.focus();
+  };
+  const enabledItems = (): HTMLButtonElement[] =>
+    Array.from(
+      rootRef.current?.querySelectorAll<HTMLButtonElement>('.menubar__item:not([disabled])') ?? [],
+    );
+  const keys: string[] = STANDARD_MENUS.map((m) => m.key);
+  const neighbour = (key: string, delta: 1 | -1): string => {
+    const i = keys.indexOf(key);
+    return keys[(i + delta + keys.length) % keys.length] as string;
+  };
+
+  // 矢印で開いた直後は、先頭（または末尾）の項目へ焦点を置く。
+  useEffect(() => {
+    const which = pendingItemFocus.current;
+    pendingItemFocus.current = null;
+    if (openKey === null || which === null) return;
+    const items = enabledItems();
+    (which === 'first' ? items[0] : items[items.length - 1])?.focus();
+  }, [openKey]);
 
   // Close契機: Escape key and any outside interaction — same離脱経路 the other
   // overlays (設定/競合/ヘルプ) and the context menu offer, so an open menu does
@@ -55,6 +85,8 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
       // window リスナーより先に走るので、ここで `stopPropagation()` すれば
       // 「開いているものを閉じる」だけで 1 段が終わる。
       e.stopPropagation();
+      // 閉じたら上の段のボタンへ焦点を戻す（戻さないと焦点が画面のどこにも無くなる）。
+      if (openKey !== null) focusTop(openKey);
       setOpenKey(null);
     };
     const onDown = (e: PointerEvent): void => {
@@ -103,6 +135,13 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
       aria-label={APP_STRINGS.menubarAriaLabel}
       data-testid="menubar"
       data-platform={platform}
+      onBlur={(e) => {
+        // 焦点がメニューの外へ出たら閉じる（Tab で出ても開いたまま残さない）。
+        const next = e.relatedTarget;
+        if (openKey !== null && next instanceof Node && !e.currentTarget.contains(next)) {
+          setOpenKey(null);
+        }
+      }}
     >
       {STANDARD_MENUS.map((menu) => (
         <div key={menu.key} className="menubar__menu" role="none">
@@ -112,12 +151,78 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
             aria-haspopup="menu"
             aria-expanded={openKey === menu.key}
             data-testid={`menu-${menu.key}`}
+            ref={(el) => {
+              if (el === null) topRefs.current.delete(menu.key);
+              else topRefs.current.set(menu.key, el);
+            }}
             onClick={() => setOpenKey((k) => (k === menu.key ? null : menu.key))}
+            onKeyDown={(e) => {
+              if (e.altKey || e.ctrlKey || e.metaKey) return;
+              switch (e.key) {
+                case 'ArrowDown':
+                  e.preventDefault();
+                  openWithFocus(menu.key, 'first');
+                  return;
+                case 'ArrowUp':
+                  e.preventDefault();
+                  openWithFocus(menu.key, 'last');
+                  return;
+                case 'ArrowRight':
+                case 'ArrowLeft': {
+                  e.preventDefault();
+                  const next = neighbour(menu.key, e.key === 'ArrowRight' ? 1 : -1);
+                  if (openKey !== null) openWithFocus(next, 'first');
+                  else focusTop(next);
+                  return;
+                }
+                default:
+                  return;
+              }
+            }}
           >
             {menu.title}
           </button>
           {openKey === menu.key && (
-            <ul className="menubar__items" role="menu" data-testid={`menu-items-${menu.key}`}>
+            <ul
+              className="menubar__items"
+              role="menu"
+              data-testid={`menu-items-${menu.key}`}
+              onKeyDown={(e) => {
+                if (e.altKey || e.ctrlKey || e.metaKey) return;
+                const items = enabledItems();
+                const at = items.indexOf(document.activeElement as HTMLButtonElement);
+                switch (e.key) {
+                  case 'ArrowDown':
+                    e.preventDefault();
+                    items[at < 0 ? 0 : (at + 1) % items.length]?.focus();
+                    return;
+                  case 'ArrowUp':
+                    e.preventDefault();
+                    items[at <= 0 ? items.length - 1 : at - 1]?.focus();
+                    return;
+                  case 'Home':
+                    e.preventDefault();
+                    items[0]?.focus();
+                    return;
+                  case 'End':
+                    e.preventDefault();
+                    items[items.length - 1]?.focus();
+                    return;
+                  case 'ArrowRight':
+                  case 'ArrowLeft':
+                    e.preventDefault();
+                    openWithFocus(neighbour(menu.key, e.key === 'ArrowRight' ? 1 : -1), 'first');
+                    return;
+                  case 'Tab':
+                    // メニューを閉じて上の段のボタンへ戻し、Tab の既定の動き（次／前の部品へ）に任せる。
+                    focusTop(menu.key);
+                    setOpenKey(null);
+                    return;
+                  default:
+                    return;
+                }
+              }}
+            >
               {menu.items.map((it) => {
                 const enabled = resolveCommandEnabled(it.commandId, {
                   runnable: registry.isRunnable(it.commandId),
@@ -134,8 +239,12 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
                         data-command={it.commandId}
                         disabled={!enabled}
                         aria-disabled={!enabled}
+                        tabIndex={-1}
                         onClick={() => {
                           if (!enabled) return;
+                          // 項目を選んだら、先に上の段のボタンへ焦点を戻す。項目はこのあと消えるので、
+                          // 戻さないと焦点が失われ、板が開く場合も「開いた所」が無くなる。
+                          focusTop(menu.key);
                           registry.dispatch(it.commandId);
                           setOpenKey(null);
                         }}

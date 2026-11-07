@@ -9,7 +9,7 @@
 // all). This is the single真実源 (教訓 5.13): every modal calls `useModalKeydown`
 // with its own root ref + close callback and gets identical behaviour.
 
-import { useCallback, useEffect, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { isImeComposingKey } from '../ime-composition';
 
 /**
@@ -34,10 +34,68 @@ function focusablesOf(root: HTMLElement): HTMLElement[] {
  * mount (so the first Tab starts inside). This handler is the SINGLE source of the
  * trap logic (教訓 5.13) — do not re-inline it in a dialog.
  */
+/**
+ * 板が開いた時に焦点を持っていた部品を覚え、板が閉じたら（根が外れたら）そこへ焦点を戻す
+ * （バグ狩り 2026-11-08 の 3 回目 1-8）。閉じたあとブラウザは焦点を `body` へ落とし、キーボードの
+ * 利用者は Tab を先頭からやり直すことになっていた。
+ *
+ * 戻すのは「閉じたあとの焦点が `body`（どこにも無い）」のときだけ。板の操作が意図して別の部品へ
+ * 焦点を移していたら奪わない。開いた所が消えていたら（メニューの項目など）何もしない。
+ * `useModalKeydown` の中で行うので、これを使う全部の板が同じ動きになる（教訓 5.13）。
+ */
+function useRestoreFocus(isOpen: () => boolean, rootOf: () => HTMLElement | null): void {
+  const openerRef = useRef<HTMLElement | null>(null);
+  const openRef = useRef(false);
+  const restore = useCallback((): void => {
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener === null) return;
+    queueMicrotask(() => {
+      const active = document.activeElement;
+      if (active !== null && active !== document.body) return;
+      if (!opener.isConnected) return;
+      opener.focus();
+    });
+  }, []);
+  // 毎回の描き直しのあとで、根が現れた／消えた瞬間を見る（常に載っている板にも効く）。
+  useLayoutEffect(() => {
+    const open = isOpen();
+    if (open && !openRef.current) {
+      const active = document.activeElement;
+      openerRef.current =
+        active instanceof HTMLElement && active !== document.body && !rootOf()?.contains(active)
+          ? active
+          : null;
+    } else if (!open && openRef.current) {
+      restore();
+    }
+    openRef.current = open;
+  });
+  // 板の部品ごと外れたとき。
+  useLayoutEffect(
+    () => () => {
+      if (openRef.current) restore();
+    },
+    [restore],
+  );
+}
+
+/** 根の要素を `useModalKeydown` に渡さない板（地物へ跳ぶ欄など）用。`open` が偽になったら焦点を戻す。 */
+export function useRestoreFocusOnClose(open: boolean, rootRef?: RefObject<HTMLElement>): void {
+  useRestoreFocus(
+    () => open,
+    () => rootRef?.current ?? null,
+  );
+}
+
 export function useModalKeydown(
   rootRef: RefObject<HTMLElement>,
   onClose: () => void,
 ): (e: KeyboardEvent<HTMLElement>) => void {
+  useRestoreFocus(
+    () => rootRef.current !== null,
+    () => rootRef.current,
+  );
   return useCallback(
     (e: KeyboardEvent<HTMLElement>) => {
       // 日本語変換の最中の打鍵（変換を取り消す Esc・確定する Enter）は板のものではない

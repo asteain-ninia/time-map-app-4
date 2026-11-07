@@ -35,6 +35,8 @@ export interface GlobalDepthControlProps {
    * is「選択中地物の縦方向領域」, so it needs a selection to target.
    */
   readonly activeFeatureLabel: string | null;
+  /** 選んだ地物が、いま見ている年に存在しない（名前の代わりに「存在しない」と言う。1-9）。 */
+  readonly activeFeatureAbsent?: boolean;
   /** Whether an individual focus is currently active in the store (originId !== null). */
   readonly focusActive: boolean;
   /** The per-focus depth threshold M (FR-43). */
@@ -60,6 +62,7 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
     maxDepth,
     onGlobalDepth,
     activeFeatureLabel,
+    activeFeatureAbsent = false,
     focusActive,
     focusDepth,
     focusEmphasize,
@@ -138,11 +141,18 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
           className="global-depth__focus-apply"
           data-testid="depth-focus-apply"
           disabled={!canApplyFocus}
-          title={activeFeatureLabel ?? DISPLAY_CONTROL_STRINGS.focusNoTargetHint}
+          title={
+            activeFeatureLabel ??
+            (activeFeatureAbsent
+              ? DISPLAY_CONTROL_STRINGS.focusAbsentHint
+              : DISPLAY_CONTROL_STRINGS.focusNoTargetHint)
+          }
           onClick={onApplyFocus}
         >
           {activeFeatureLabel === null
-            ? DISPLAY_CONTROL_STRINGS.focusNoTargetLabel
+            ? activeFeatureAbsent
+              ? DISPLAY_CONTROL_STRINGS.focusAbsentLabel
+              : DISPLAY_CONTROL_STRINGS.focusNoTargetLabel
             : focusActive
               ? GLOBAL_DEPTH_TEXT.focusSwitchTo(activeFeatureLabel)
               : GLOBAL_DEPTH_TEXT.focusDrill(activeFeatureLabel)}

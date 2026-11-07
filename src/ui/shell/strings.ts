@@ -482,7 +482,7 @@ export const SIDEBAR_CONTENT_STRINGS = {
   /** 系列の持ち主の名前が引けなかったときの言い方（内部 id は画面に出さない、U-1）。 */
   unknownOwnerName: '別の地物',
   /** 一覧のその場編集が対象を解決できないとき（G-23 の共通枠へ出す）。 */
-  quickEditNoTarget: 'この年にはその地物が居ないので直せません。',
+  quickEditNoTarget: 'この年にはその地物は存在しないので直せません。',
   /** 一覧のその場編集が、その年には保存できないとき。 */
   quickEditNotSavable: 'この年には保存できません。',
 } as const;
@@ -518,6 +518,9 @@ export const DISPLAY_CONTROL_STRINGS = {
   focusNoTargetLabel: '地物を選ぶと使えます',
   /** Title/hint for the disabled 深掘り button (why it is disabled). */
   focusNoTargetHint: '地物を選ぶと、その地物の上下だけを別の深さで見られます',
+  /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに言う。1-9）。 */
+  focusAbsentLabel: '選んだ地物はこの年に存在しません',
+  focusAbsentHint: '選んでいる地物がこの年に存在しないので、深掘りできません。地物が存在する年へ動かしてください',
   /** 深さの ＋ / − ボタンの読み上げ名（画面には記号しか出ない）。 */
   globalDepthDownLabel: '深さを下げる',
   globalDepthUpLabel: '深さを上げる',

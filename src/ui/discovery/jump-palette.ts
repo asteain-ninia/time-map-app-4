@@ -8,7 +8,7 @@
 // 規則（設計書 §C.2 の 26）:
 //   1. **入力が数字だけなら年として扱う。**「1200」と打ったら「1200 年へ移動」の候補だけを
 //      出し、地物は出さない。
-//   2. **文字を含むなら地物名だけを探す。** 並びは前方一致 → 部分一致。
+//   2. **文字を含むなら地物名だけを探す。** 並びは完全一致 → 前方一致 → 部分一致。
 //      **属性値・年・詳細文書は対象にしない。**
 //   3. **同名があれば台帳と同じ規則で区別する**（〈親名〉→ 階層のみち → 通し番号と座標）。
 //   4. **コマンドは `>` を先頭に付けたときだけ**候補に出す。
@@ -169,12 +169,20 @@ export function jumpCandidates(input: JumpInput): JumpResult {
     return { candidates: [], truncated: 0 };
   }
 
-  // 規則 2: 文字を含むなら地物名だけ。前方一致 → 部分一致の順。
+  // 規則 2: 文字を含むなら地物名だけ。完全一致 → 前方一致 → 部分一致の順（1-13）。
+  const exact: JumpCandidate[] = [];
   const prefix: JumpCandidate[] = [];
   const infix: JumpCandidate[] = [];
   for (const f of input.features) {
     const name = foldForFilter(f.name);
-    if (name.startsWith(folded)) {
+    if (name === folded) {
+      exact.push({
+        kind: JUMP_CANDIDATE_KIND.Feature,
+        featureId: f.id,
+        label: f.name,
+        qualifier: f.qualifier,
+      });
+    } else if (name.startsWith(folded)) {
       prefix.push({
         kind: JUMP_CANDIDATE_KIND.Feature,
         featureId: f.id,
@@ -190,7 +198,7 @@ export function jumpCandidates(input: JumpInput): JumpResult {
       });
     }
   }
-  return cap([...prefix, ...infix], raw, input.moreLabel);
+  return cap([...exact, ...prefix, ...infix], raw, input.moreLabel);
 }
 
 /**

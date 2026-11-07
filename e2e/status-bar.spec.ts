@@ -105,7 +105,7 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       await nameInput.fill('南ケナ州');
       await page.getByTestId('save-button').click();
       await expect(page.getByTestId('save-message')).toHaveCount(0);
-      const expected = `元に戻せます: 南ケナ州の${COMMAND_LABEL_TEXT.editOverwrite}（Ctrl+Z）`;
+      const expected = `元に戻せます: 南ケナ州の${COMMAND_LABEL_TEXT.editName}（Ctrl+Z）`;
       await expect(undo).toHaveText(expected);
       // 枠は 160px のまま。入りきらない文は枠を押し広げず、全文は指し示すと読める。
       await expect(undo).toHaveAttribute('title', expected);
@@ -121,7 +121,7 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('statusbar-result')).toContainText(
-        `元に戻しました: 南ケナ州の${COMMAND_LABEL_TEXT.editOverwrite}`,
+        `元に戻しました: 南ケナ州の${COMMAND_LABEL_TEXT.editName}`,
       );
       await expect(undo).toHaveText(beforeRename!);
     } finally {

@@ -157,3 +157,69 @@ describe('メニューの開閉の報せと Escape の段（手直し D4 / 設�
     }
   });
 });
+
+describe('MenuBar の鍵盤（バグ狩り 2026-11-08 の 3 回目 1-7）', () => {
+  it('上の段で ↓ を押すと開き、最初の項目へ焦点が移る。↓ ↑ で項目を動く', () => {
+    setup();
+    const fileBtn = screen.getByTestId(`menu-${MENU_KEY.File}`);
+    fileBtn.focus();
+    fireEvent.keyDown(fileBtn, { key: 'ArrowDown' });
+    const items = Array.from(
+      screen.getByTestId(`menu-items-${MENU_KEY.File}`).querySelectorAll<HTMLButtonElement>(
+        '.menubar__item:not([disabled])',
+      ),
+    );
+    expect(items.length).toBeGreaterThan(1);
+    expect(document.activeElement).toBe(items[0]);
+    fireEvent.keyDown(items[0] as HTMLElement, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items[1]);
+    fireEvent.keyDown(items[1] as HTMLElement, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it('← → で隣のメニューを開く', () => {
+    setup();
+    const fileBtn = screen.getByTestId(`menu-${MENU_KEY.File}`);
+    fileBtn.focus();
+    fireEvent.keyDown(fileBtn, { key: 'ArrowDown' });
+    const first = document.activeElement as HTMLElement;
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(screen.queryByTestId(`menu-items-${MENU_KEY.File}`)).not.toBeInTheDocument();
+    const second = screen.getByTestId(`menu-${MENU_KEY.Edit}`);
+    expect(second).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('Esc で閉じると、焦点は上の段のボタンへ戻る', () => {
+    setup();
+    const fileBtn = screen.getByTestId(`menu-${MENU_KEY.File}`);
+    fileBtn.focus();
+    fireEvent.keyDown(fileBtn, { key: 'ArrowDown' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId(`menu-items-${MENU_KEY.File}`)).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(fileBtn);
+  });
+
+  it('項目で Tab を押すとメニューが閉じる（開いたまま外へ出ない）', () => {
+    setup();
+    const fileBtn = screen.getByTestId(`menu-${MENU_KEY.File}`);
+    fileBtn.focus();
+    fireEvent.keyDown(fileBtn, { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Tab' });
+    expect(screen.queryByTestId(`menu-items-${MENU_KEY.File}`)).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(fileBtn);
+  });
+
+  it('焦点が外へ出たらメニューは閉じる', () => {
+    setup();
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    try {
+      const fileBtn = screen.getByTestId(`menu-${MENU_KEY.File}`);
+      fireEvent.click(fileBtn);
+      fireEvent.blur(fileBtn, { relatedTarget: outside });
+      expect(screen.queryByTestId(`menu-items-${MENU_KEY.File}`)).not.toBeInTheDocument();
+    } finally {
+      outside.remove();
+    }
+  });
+});

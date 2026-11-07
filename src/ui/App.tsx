@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 
+import { resolveFocusTarget } from './map/focus-target';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isSelectTool } from './shell/tools';
@@ -223,7 +224,8 @@ import {
   moveTrailerKey,
   type StatusAction,
 } from './shell/status-message';
-import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL } from './shell/command-result';
+import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
+import { propertyEditLabel } from './property/edit-label';
 import { BulkKindLabelDialog } from './property/BulkKindLabelDialog';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { markedDrawInputs } from './discovery/marked-shapes';
@@ -4018,8 +4020,17 @@ export function App(): JSX.Element {
       nextRingId: () => asRingId(sharedMint('r')),
     };
     return {
-      overwrite: createLiveEditBinding(access, UI_COMMAND_LABEL.EditOverwrite),
-      newAnchor: createLiveEditBinding(access, UI_COMMAND_LABEL.EditNewAnchor),
+      // 保存の操作名は変えた欄に合わせる（1-11）。束ねは label ごとに 1 つ。
+      byLabel: new Map<UiCommandLabel, ReturnType<typeof createLiveEditBinding>>(
+        [
+          UI_COMMAND_LABEL.Edit,
+          UI_COMMAND_LABEL.EditName,
+          UI_COMMAND_LABEL.EditKind,
+          UI_COMMAND_LABEL.EditReference,
+          UI_COMMAND_LABEL.EditColor,
+          UI_COMMAND_LABEL.EditNote,
+        ].map((label) => [label, createLiveEditBinding(access, label)] as const),
+      ),
       createAnchor: createLiveEditBinding(access, UI_COMMAND_LABEL.CreateAnchor),
     };
   }, [store, sharedMint]);
@@ -4147,9 +4158,8 @@ export function App(): JSX.Element {
         // Attribute / style edit: geometry is unchanged, so no vertex body moves.
         const snapshot: FeatureSnapshot = { feature: nextFeature, vertices: [] };
         const proposal = createEditProposal(intent.featureId, intent.editTime, snapshot);
-        const binding = anchorExistsAt(intent.featureId, intent.editTime)
-          ? propertyEditBindings.overwrite
-          : propertyEditBindings.newAnchor;
+        const binding = propertyEditBindings.byLabel.get(propertyEditLabel(feature, nextFeature));
+        if (binding === undefined) throw new Error(PROPERTY_TEXT.attributeEditFailed);
         const result = binding.startProcess(proposal);
         if (result.status === PROCESS_STATUS.Committed) {
           // fr100: the recolor anchors at intent.editTime (コマンドの時刻).
@@ -5599,11 +5609,14 @@ function GlobalDepthPanel(props: {
   }, [domain, currentTime]);
 
   // The focus target's short label (name→id fallback), or null when nothing is selected.
-  const activeFeatureLabel = useMemo(() => {
-    if (activeFeature === null) return null;
-    const f = featuresAt(domain, currentTime).find((x) => x.id === activeFeature);
-    return f ? featureDisplayName(f) : (activeFeature as unknown as string);
-  }, [activeFeature, domain, currentTime]);
+  const focusTarget = useMemo(
+    () =>
+      resolveFocusTarget(
+        activeFeature === null ? null : (activeFeature as unknown as string),
+        activeFeature === null ? [] : featuresAt(domain, currentTime),
+      ),
+    [activeFeature, domain, currentTime],
+  );
 
   const onGlobalDepth = useCallback(
     (depth: number): void => {
@@ -5644,7 +5657,8 @@ function GlobalDepthPanel(props: {
       globalDepth={displayControl.globalDepth}
       maxDepth={maxDepth}
       onGlobalDepth={onGlobalDepth}
-      activeFeatureLabel={activeFeatureLabel}
+      activeFeatureLabel={focusTarget.label}
+      activeFeatureAbsent={focusTarget.absent}
       focusActive={displayControl.focus.originId !== null}
       focusDepth={displayControl.focus.depth}
       focusEmphasize={displayControl.focus.emphasize}
