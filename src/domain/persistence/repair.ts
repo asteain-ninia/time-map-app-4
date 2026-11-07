@@ -1070,7 +1070,7 @@ function withoutIneffectiveOptions(
  *
  * 「末端地物にする」は足していない。集約地物は形を持たないので、末端にするには形の出どころが要るが、
  * どの年にも下位領域が居ない集約地物には子の和も無い（形の無い末端は「形の無い末端」として別の違反になり、
- * その行は除外しか選べない）。出どころの決め方は所有者の判断待ち（`docs/現状.md` の B149）。
+ * その行は除外しか選べない）。出どころの決め方は所有者の判断待ち（`docs/現状.md` の B151）。
  */
 function isNeverParentEmptyAggregateRow(inc: Inconsistency, project: DomainProject): boolean {
   if (inc.kind !== INCONSISTENCY.ShapePreservation || inc.detail !== 'aggregate-no-children') return false;
