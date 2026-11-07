@@ -1003,6 +1003,7 @@ function shapeFromMultiPolygon(
 function applyResolutionAt(
   access: DomainRootAccess,
   anchorTime: TimePoint,
+  stopOf?: StopOf,
 ): (state: DomainRoot, conflict: Conflict, resolution: Resolution) => DomainRoot | undefined {
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
@@ -1011,6 +1012,8 @@ function applyResolutionAt(
     time: TimePoint,
     resolution: Resolution,
     onlyIfStillOverlapping: boolean,
+    /** 期間の途中の錨を削るとき（下の注記）。どちらかがその年に面として居なければ、何もしない。 */
+    optional = false,
   ): DomainRoot | undefined => {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -1025,8 +1028,8 @@ function applyResolutionAt(
     for (const f of features) byId.set(f.id, f);
     const adjust = byId.get(adjustId);
     const priority = byId.get(resolution.priorityFeatureId);
-    if (adjust === undefined || priority === undefined) return undefined;
-    if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return undefined;
+    if (adjust === undefined || priority === undefined) return optional ? state : undefined;
+    if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return optional ? state : undefined;
 
     const adjustArea = resolveLeafShape(adjust.shape, vertices);
     const priorityArea = resolveLeafShape(priority.shape, vertices);
@@ -1081,16 +1084,101 @@ function applyResolutionAt(
     return rewriteFeatureAtTime(state, adjustId, time, trimmed, built.vertices);
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
+  // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ
+  // もう重ならない後の年まで削れたままになる。終わる年は確定の検査が見つけた期間（`ConflictSpan.until`）で、
+  // ここで計算し直さない。`stopOf` はその年より早く止める年（存続期間の編集の、新しく効くようになった区間の
+  // 終わり）。早いほうで割る。
+  //
+  // 期間の途中に始まる削る面の錨も、同じ解決で全部削る（B153 の GPT の審査）。検出の切れ目に無い錨が期間の
+  // 途中にあることがある: 同じ面を別の相手で先に削った解決が、その相手の重なりの終わりに挿した戻しの錨。
+  // 切れ目の年だけを削ると、削りはその錨で途切れ、検出のやり直しのたびに 1 つずつしか進まない（終わる年の
+  // 違う相手が 9 つあれば、やり直しの上限を超えて編集ごと断る）。期間の途中の錨は、まだ重なっているときだけ
+  // 削る（重なっていなければ錨を書き換えない）。
   return (state, conflict, resolution) => {
+    const adjustId = resolution.adjustFeatureId;
     const times = conflict.slices ?? [anchorTime];
-    let work: DomainRoot = state;
-    for (const time of times) {
-      const next = trimAt(work, time, resolution, times.length > 1);
+    const stopAt: StopOf = (historyId, time) =>
+      earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null);
+    let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
+    for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
+      const next = trimAt(work, time, resolution, inside || times.length > 1, inside);
       if (next === undefined) return undefined;
       work = next;
     }
     return work;
   };
+}
+
+/** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */
+type StopOf = (historyId: FeatureId, time: TimePoint) => TimePoint | null;
+
+/**
+ * 削る年の並び（古い順）。切れ目の年 `times` と、それぞれの切れ目から止める年（`stopAt`。無ければ記録の終わり）
+ * までの間に始まる、削る面の系列の錨の年（`inside`）。同じ年は 1 度だけ。
+ */
+function withAnchorsInside(
+  state: DomainRoot,
+  adjustId: FeatureId,
+  times: readonly TimePoint[],
+  stopAt: StopOf,
+): readonly { readonly time: TimePoint; readonly inside: boolean }[] {
+  const byKey = new Map<number, { time: TimePoint; inside: boolean }>();
+  const keyOf = (t: TimePoint): number => normalizeTime(t, calendar) as unknown as number;
+  for (const time of times) byKey.set(keyOf(time), { time, inside: false });
+  for (const time of times) {
+    const found = findHistoryContaining(state, adjustId, time, calendar);
+    if (found === undefined) continue;
+    const stop = stopAt(found.history.featureId, time);
+    for (const entry of found.history.series.entries) {
+      if (compareTime(entry.start, time, calendar) <= 0) continue;
+      if (stop !== null && compareTime(entry.start, stop, calendar) >= 0) continue;
+      const key = keyOf(entry.start);
+      if (!byKey.has(key)) byKey.set(key, { time: entry.start, inside: true });
+    }
+  }
+  return [...byKey.values()].sort((a, b) => compareTime(a.time, b.time, calendar));
+}
+
+/** `time` を含む重なりの期間の終わり（その年からは重ならない）。終わらない・期間を言わない検出なら null。 */
+function spanUntil(conflictTime: Conflict['time'], time: TimePoint): TimePoint | null {
+  if (conflictTime.kind !== 'range') return null;
+  const span = conflictTime.spans.find(
+    (sp) => compareTime(sp.from, time, calendar) <= 0 && (sp.until === null || compareTime(time, sp.until, calendar) < 0),
+  );
+  return span?.until ?? null;
+}
+
+function earlierStop(a: TimePoint | null, b: TimePoint | null): TimePoint | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return compareTime(a, b, calendar) <= 0 ? a : b;
+}
+
+/**
+ * 解決で `adjustId` を `times` の年に削る前に、削りを止める年（`stopOf`）で、削る面の系列の錨を割る（その年に
+ * 効いている錨と同じ中身の錨を挿す。開発ガイド §5.89: 区間の境目で割り、意図した区間の外を触らない）。
+ * 削りは「その年にちょうど始まる錨があればその錨を書き換え、無ければ錨を挿す」ので、どちらでも次の錨まで
+ * 効く。割れば、止める年から先は削る前の形のまま残る。挿す中身は **いまの作業中の状態** の錨なので、同じ面を
+ * 別の組で先に削っていれば、その削りは残る。止める年が無い・既にその年に錨がある・その年に存在しないなら
+ * 割らない。
+ */
+function splitAtStops(state: DomainRoot, adjustId: FeatureId, times: readonly TimePoint[], stopOf: StopOf): DomainRoot {
+  let work = state;
+  for (const time of times) {
+    const found = findHistoryContaining(work, adjustId, time, calendar);
+    if (found === undefined) continue;
+    const end = stopOf(found.history.featureId, time);
+    if (end === null) continue;
+    const series = found.history.series;
+    if (series.entries.some((e) => compareTime(e.start, end, calendar) === 0)) continue;
+    const effective = resolveAt(series, end, calendar);
+    if (effective.kind !== 'present') continue;
+    const copy = createAnchor(deriveAnchorId(found.history.featureId, end), effective.entry.anchor.snapshot);
+    const split = applyPastEdit(series, end, () => copy, calendar);
+    const history: FeatureHistory = { featureId: found.history.featureId, series: split };
+    work = { ...work, histories: work.histories.map((h, i) => (i === found.index ? history : h)) };
+  }
+  return work;
 }
 
 /** `bodies` のうち、`time` より後ろのどの錨でも同じ座標でいる頂点（その錨に無いのは動いたことにしない）。 */
@@ -1202,20 +1290,14 @@ function bindPortsToProposal<Snapshot>(
   proposal: EditProposal<Snapshot>,
   spatialCache?: TerminalShapeCache,
   detector: SpatialDetectorFor = detectAllOverlaps,
-  around?: ResolutionAround,
+  stopOf?: StopOf,
 ): ConsistencyPorts<DomainRoot, Snapshot> {
-  const trim = applyResolutionAt(access, proposal.anchorTime);
   return {
     ...base,
     detectSpatial: detector(access, proposal, spatialCache),
-    applyResolution: around === undefined ? trim : around(trim),
+    applyResolution: applyResolutionAt(access, proposal.anchorTime, stopOf),
   };
 }
-
-/** 解決の削りの口。 */
-type ApplyResolutionFn = (state: DomainRoot, conflict: Conflict, resolution: Resolution) => DomainRoot | undefined;
-/** 削りの口を包む（削る前に錨を割る存続期間の編集だけが使う。B131 の審査 1）。 */
-type ResolutionAround = (trim: ApplyResolutionFn) => ApplyResolutionFn;
 
 /**
  * Run U13's `applyResolutions` over the live root + the proposal-bound ports,
@@ -1229,14 +1311,14 @@ function runResolutionsGuarded<Snapshot>(
   resolutions: readonly Resolution[],
   spatialCache?: TerminalShapeCache,
   detector?: SpatialDetectorFor,
-  around?: ResolutionAround,
+  stopOf?: StopOf,
 ): ProcessResult<DomainRoot> {
   try {
     return orchestratorApplyResolutions(
       access.getRoot(),
       proposal,
       resolutions,
-      bindPortsToProposal(access, base, proposal, spatialCache, detector, around),
+      bindPortsToProposal(access, base, proposal, spatialCache, detector, stopOf),
     );
   } catch (error) {
     const rejection: RejectedResult = {
@@ -1275,7 +1357,7 @@ function createAccumulatingApply<Snapshot>(
   proposal: EditProposal<Snapshot>,
   spatialCache?: TerminalShapeCache,
   detector?: SpatialDetectorFor,
-  around?: ResolutionAround,
+  stopOf?: StopOf,
 ): (resolutions: readonly Resolution[]) => ProcessResult<DomainRoot> {
   const accumulated = new Map<string, Resolution>();
   return (resolutions) => {
@@ -1287,7 +1369,7 @@ function createAccumulatingApply<Snapshot>(
       [...accumulated.values()],
       spatialCache,
       detector,
-      around,
+      stopOf,
     );
     // 板の中で断られたときも、どの面のどの年の形かを言う（板は `message` をそのまま出す）。
     return result.status === PROCESS_STATUS.Rejected
@@ -1904,7 +1986,8 @@ export function anchorIntervalRecolorTime(
 //
 // - 重なりは、形を変える編集と同じ検出（`introducedOverlapsDetector`。増えた重なりだけを、その編集が効く
 //   後の年まで）で板を出す。解決の削りは、ほかの編集と同じく重なりを見つけた切れ目の年に掛ける
-//   （`applyResolutionAt`。その年に錨が無ければ錨を作る）。伸ばした地物の前の年の形は変わらない。
+//   （`applyResolutionAt`。その年に錨が無ければ錨を作り、重なりの終わる年で錨を割って止める）。伸ばした地物の
+//   前の年の形は変わらない。
 // - 座標の食い違いは板では解けない（どちらの座標を正とするかは重なりの優先と別の話で、片方を書き換えると
 //   利用者が触っていない年の形が変わる）。ほかの確定は書き込むときに食い違いを作らない作りで避けているが
 //   （`withoutVerticesMovingAfter`・座標の引き継ぎ）、存続期間の編集は形を書かないので避けようが無い。
@@ -1986,40 +2069,6 @@ function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureH
     else spans.push({ from: at, to });
   });
   return spans;
-}
-
-/**
- * 解決で `adjustId` を `times` の年に削る前に、その年を含む「新しく効くようになった区間」の終わりで、削る面の
- * 系列の錨を割る（同じ中身の錨をその年に挿す。開発ガイド §5.89）。削りは「その年にちょうど始まる錨があれば
- * その錨を書き換える」ので、開始を前へ動かした錨を削ると、割らなければ編集の前からあった後の年の形まで
- * 削れる（B131 の審査 1）。区間が終わらない（伸ばした先が最後まで続く）・既にその年に錨がある・その年に
- * 存在しないなら割らない。
- */
-function splitAtSpanEnds(
-  state: DomainRoot,
-  adjustId: FeatureId,
-  times: readonly TimePoint[],
-  spansOf: (historyId: FeatureId) => readonly EntrySpan[],
-): DomainRoot {
-  let work = state;
-  for (const time of times) {
-    const found = findHistoryContaining(work, adjustId, time, calendar);
-    if (found === undefined) continue;
-    const span = spansOf(found.history.featureId).find(
-      (sp) => compareTime(sp.from, time, calendar) <= 0 && (sp.to === null || compareTime(time, sp.to, calendar) < 0),
-    );
-    const end = span?.to ?? null;
-    if (end === null) continue;
-    const series = found.history.series;
-    if (series.entries.some((e) => compareTime(e.start, end, calendar) === 0)) continue;
-    const effective = resolveAt(series, end, calendar);
-    if (effective.kind !== 'present') continue;
-    const copy = createAnchor(deriveAnchorId(found.history.featureId, end), effective.entry.anchor.snapshot);
-    const split = applyPastEdit(series, end, () => copy, calendar);
-    const history: FeatureHistory = { featureId: found.history.featureId, series: split };
-    work = { ...work, histories: work.histories.map((h, i) => (i === found.index ? history : h)) };
-  }
-  return work;
 }
 
 /** 存続期間の編集が作った、共有頂点の座標の食い違い（確定で断る理由）。 */
@@ -2248,10 +2297,13 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
   /**
-   * 削りを、その編集で新しく効くようになった区間だけに効かせる（B131 の審査 1）。区間は編集の前後の根で
-   * 系列ごとに求める（板の何回目の適用でも同じ）。削る年は、ほかの編集と同じく重なりを見つけた切れ目の年。
+   * 削りを、その編集で新しく効くようになった区間だけに効かせる（B131 の審査 1）。削りは「その年にちょうど始まる
+   * 錨があればその錨を書き換える」ので、開始を前へ動かした錨を削ると、区間の終わりで止めなければ編集の前から
+   * あった後の年の形まで削れる。区間は編集の前後の根で系列ごとに求める（板の何回目の適用でも同じ）。削る年は、
+   * ほかの編集と同じく重なりを見つけた切れ目の年で、重なりの終わる年が先に来ればそこで止める（B153。
+   * `applyResolutionAt`）。区間が終わらない（伸ばした先が最後まで続く）なら、重なりの終わりだけで止める。
    */
-  const aroundFor = (proposal: EditProposal<IntervalSnapshot>): ResolutionAround => {
+  const stopFor = (proposal: EditProposal<IntervalSnapshot>): StopOf => {
     const before = new Map(proposal.snapshot.base.histories.map((h) => [h.featureId, h]));
     const after = new Map(proposal.snapshot.finalState.histories.map((h) => [h.featureId, h]));
     const memo = new Map<FeatureId, readonly EntrySpan[]>();
@@ -2264,10 +2316,10 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       memo.set(historyId, spans);
       return spans;
     };
-    return (trim) => (state, conflict, resolution) => {
-      const split = splitAtSpanEnds(state, resolution.adjustFeatureId, conflict.slices ?? [proposal.anchorTime], spansOf);
-      return trim(split, conflict, resolution);
-    };
+    return (historyId, time) =>
+      spansOf(historyId).find(
+        (sp) => compareTime(sp.from, time, calendar) <= 0 && (sp.to === null || compareTime(time, sp.to, calendar) < 0),
+      )?.to ?? null;
   };
   return {
     start: (intent) => {
@@ -2283,7 +2335,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       const result = runGuarded(
         root,
         proposal,
-        bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, aroundFor(proposal)),
+        bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopFor(proposal)),
       );
       return { ok: true, result: withIntervalText(result), proposal, cascaded: edited.cascaded };
     },
@@ -2294,7 +2346,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         proposal,
         spatialCache,
         detector,
-        aroundFor(proposal),
+        stopFor(proposal),
       );
       return (resolutions) => withIntervalText(apply(resolutions));
     },

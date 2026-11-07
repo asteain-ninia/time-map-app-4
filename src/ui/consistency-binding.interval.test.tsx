@@ -376,6 +376,8 @@ describe('削りは、その編集で新しく存在するようになった区�
     const after = resolvedKeeping(root, intent, 'B', 'A');
     expect(lonExtentAt(after, 'A', 1100)).toBe('0,4');
     expect(lonExtentAt(after, 'A', 1300)).toBe('0,5');
+    // B は 1400 年に終わるので、削りはそこで止まる（B153）。
+    expect(lonExtentAt(after, 'A', 1400)).toBe('0,10');
     expect(lonExtentAt(after, 'A', 1600)).toBe('0,10');
   });
 });

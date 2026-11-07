@@ -97,7 +97,7 @@ export interface Conflict {
   /**
    * 解決を掛ける年（古い順）。形の編集の検出だけが入れる。後の年にだけ重なる組は、押した年に片方が
    * 居ないので、押した年では削れない。無ければ確定の年に掛ける。同じ組が続く年は、どちらかの形が
-   * 変わる年だけが入る（削った形は次の錨まで続く）。
+   * 変わる年だけが入る（削った形は次の錨まで続く。ただし重なりの期間（`time` の `spans`）の終わりで止める）。
    */
   readonly slices?: readonly TimePoint[];
   /** The two terminal features that overlap. */
