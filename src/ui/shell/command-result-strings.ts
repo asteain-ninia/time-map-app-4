@@ -8,7 +8,7 @@
 /** 操作名（「元に戻せます」「◯◯を行いました」に入る名詞句）。 */
 export const COMMAND_LABEL_TEXT = {
   // --- UI 側（`UI_COMMAND_LABEL` の全件） ---
-  edit: '素性の変更',
+  edit: '地物の情報の変更',
   add: '地物の追加',
   split: '分割',
   drill: '穴あけ',

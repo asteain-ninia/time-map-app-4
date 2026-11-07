@@ -702,9 +702,9 @@ function usesOf(info: ModuleInfo, file: string, local: string): UseRecord[] {
 
 const UI_DIR_SCREEN: Readonly<Record<string, string>> = {
   shell: '枠（アプリバー・メニュー・道具・オプションバー・状態行）',
-  timeline: '時刻レール',
-  time: '時刻レール',
-  property: '素性欄・詳細・削除の確認',
+  timeline: '時間軸',
+  time: '時間軸',
+  property: '選んだ地物・詳細・削除の確認',
   map: '地図の上の操作',
   'file-ops': 'ファイル（開く・保存・修復・以前の保存）',
   conflict: '重なりの解決',

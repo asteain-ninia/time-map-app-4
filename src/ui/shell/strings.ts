@@ -550,7 +550,7 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   'time.stepForward100': '見ている年を 100 年ぶん先へ動かします',
   'time.prevAnchor': '選んでいる地物の、いまより前の記録がある年へ移ります',
   'time.nextAnchor': '選んでいる地物の、いまより後の記録がある年へ移ります',
-  'time.focusYear': '時刻レールの年の欄に焦点を入れます（数字を打って Enter で移動）',
+  'time.focusYear': '時間軸の年の欄に焦点を入れます（数字を打って Enter で移動）',
   'time.togglePlay': '時間の自動進行を始めます／止めます',
   'time.back': 'ひとつ前に見ていた年へ戻します',
   'tools.settings': 'プロジェクト設定を開きます',

@@ -68,10 +68,10 @@ describe('commandLabelJa（内部の英語を画面に出さない, U-1 / 教訓
     }
   });
 
-  it('確定経路ごとに違う日本語になる（全部が「素性の変更」にならない）', () => {
-    // **これが今回の欠陥そのもの**: 追加・分割・穴あけ・結合・所属変更・素性の変更が
+  it('確定経路ごとに違う日本語になる（全部が「地物の情報の変更」にならない）', () => {
+    // **これが今回の欠陥そのもの**: 追加・分割・穴あけ・結合・所属変更・地物の情報の変更が
     // 共通の makeCommand を通って揃って 'edit' を入れていたので、面を 1 つ追加しても
-    // 状態行に「素性の変更を行いました」と出ていた。
+    // 状態行に「地物の情報の変更を行いました」と出ていた。
     const perPath = [
       UI_COMMAND_LABEL.Edit,
       UI_COMMAND_LABEL.Add,
@@ -115,7 +115,7 @@ describe('label の直書きが復活していない（ソース走査）', () =
         const isLabelProp = /(^|[^A-Za-z_.])label:\s*'[ -~]+'/.test(line);
         // `createCompositeCommand('edit', […])` の **第 1 引数も label** である。
         // 最初はここを見ておらず、`makeCommand` の中で作る合成コマンドが 'edit' を
-        // 直書きしたままだったので、経路ごとに分けたつもりが実機では全部「素性の変更」の
+        // 直書きしたままだったので、経路ごとに分けたつもりが実機では全部「地物の情報の変更」の
         // ままだった（実アプリで確認）。名前付きの属性だけを見ると取り逃がす。
         const isCompositeArg = /createCompositeCommand\(\s*'[ -~]+'/.test(line);
         if (!isLabelProp && !isCompositeArg) continue;
@@ -134,8 +134,8 @@ describe('RESULT_STRINGS（何をしたかを過去形で言い切る）', () =>
   });
 
   it('取り消し・やり直しは操作名を出す', () => {
-    expect(RESULT_STRINGS.undone('素性の変更')).toBe('元に戻しました: 素性の変更');
-    expect(RESULT_STRINGS.redone('素性の変更')).toBe('やり直しました: 素性の変更');
+    expect(RESULT_STRINGS.undone('地物の情報の変更')).toBe('元に戻しました: 地物の情報の変更');
+    expect(RESULT_STRINGS.redone('地物の情報の変更')).toBe('やり直しました: 地物の情報の変更');
   });
 
   it('削除だけは「何を消したか」を必ず名指しする', () => {
