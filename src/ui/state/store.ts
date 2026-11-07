@@ -32,7 +32,8 @@ import {
   replaceVertices,
   reresolveAfterStructureChange,
   revalidateForDisplay,
-  revalidateForTime,
+  revalidateForTimeMove,
+  revalidateAfterEdit,
   toggleVertex,
   withActiveFeature,
   withoutVertexSet,
@@ -851,6 +852,9 @@ function existenceAtTime(
       existence.featureExistsAt(featureId, time),
     vertexExistsAt: (ownerFeatureId, vertexId, time) =>
       existence.vertexExistsAt(ownerFeatureId, vertexId, time),
+    ...(existence.featureExistsInAnyYear === undefined
+      ? {}
+      : { featureExistsInAnyYear: existence.featureExistsInAnyYear }),
   };
 }
 
@@ -941,7 +945,8 @@ function deriveTimelineState(
     timelineMax,
     calendar,
   );
-  const revalidated = revalidateForTime(
+  // 範囲の補正で年が動くのも **年の移動**なので、選んでいる地物は保つ（B26。setCurrentTime と同じ）。
+  const revalidated = revalidateForTimeMove(
     selection,
     clampedTime,
     existenceAtTime(existence),
@@ -1426,7 +1431,9 @@ export function createSessionStore<S>(
       // into a SECOND set() ONLY when it actually changed the selection (the common
       // case is a no-op — nothing absent — so no redundant notification / redraw and
       // no二重の真実源: the selection mirrors and truth are re-derived together).
-      const revalidated = revalidateForTime(
+      // B26: 見ている年に存在しないだけの選択は保つ。外すのは、どの年にも記録が無くなった地物と、
+      // 見ている年に存在しない頂点だけ（`revalidateAfterEdit`）。
+      const revalidated = revalidateAfterEdit(
         reresolved,
         get().currentTime,
         existenceAtTime(existence),
@@ -1533,7 +1540,8 @@ export function createSessionStore<S>(
       // ONLY when it actually changed the selection (revalidateForTime is idempotent —
       // no pruning ⇒ same reference), so the common case does no redundant redraw and
       // the dirty flag committed above is untouched.
-      const revalidated = revalidateForTime(
+      // B26: 編集のあとと同じ見直し（関係のない取り消しで、存在しない年に保っている選択を外さない）。
+      const revalidated = revalidateAfterEdit(
         next,
         get().currentTime,
         existenceAtTime(existence),
@@ -1792,7 +1800,10 @@ export function createSessionStore<S>(
       for (const gate of timeChangeGates) {
         if (gate(clamped, source, andThen)) return;
       }
-      const next = revalidateForTime(
+      // **年を動かしても、選んでいる地物は保つ**（B26。2026-11-03 の所有者の裁定）。その年に
+      // 存在しないことは素性欄が言い、存在する年へ戻ればそのまま選んだ状態で続く。その年に
+      // 存在しない頂点の選択だけは外す（描けず掴めない）。
+      const next = revalidateForTimeMove(
         selection,
         clamped,
         existenceAtTime(existence),
@@ -2393,9 +2404,14 @@ export function createSessionStore<S>(
       // resetToDomain clears the selection to EMPTY before hydrate derives the range,
       // so derive against EMPTY_SELECTION (the post-reset selection) — preserving the
       // exact result of clearing the session first and deriving the range second.
+      //
+      // **開いたら時間軸の始まりから見る**（B62。2026-11-03 の所有者の裁定。設計書 §D.2 の
+      // 「プロジェクトを開き直す」の行の「既定へ」）。旧版は前のファイルで見ていた年を
+      // 持ち越していた（同じ範囲のファイルなら 1234 年のまま開いた）。新規も同じ入口を通る。
+      // 設定で範囲を変えたとき（下の 2 か所の呼び出し）は、今までどおりいまの年を丸める。
       const timelinePatch = deriveTimelineState(
         effectiveProject,
-        get().currentTime,
+        timePointYear(effectiveProject.timelineMinYear),
         EMPTY_SELECTION,
         existence,
         calendar,

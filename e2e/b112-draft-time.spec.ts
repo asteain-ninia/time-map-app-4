@@ -138,7 +138,8 @@ for (const c of CASES) {
         await expect(page.getByTestId('timeline-current')).toHaveText('0年');
         await expect(page.getByTestId(c.root)).toHaveAttribute('data-flow', c.released);
         await expect(page.getByTestId(c.count)).toHaveText('0');
-        await expect(page.getByTestId('app-active-feature')).toHaveText('');
+        // 道具は面を手放すが、選択は保つ（B26。2026-11-03 の所有者の裁定）。
+        await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
         await expect(page.getByTestId('app-active-tool')).toHaveText(c.tool);
         // 移動の知らせに上書きされず、捨てたことと手放したことが読める。
         const status = page.getByTestId('statusbar-result');
@@ -762,7 +763,7 @@ test.describe('B112 の指摘 — ファイルを開く: 点列を持たない�
   async function savedFace(
     page: Page,
   ): Promise<{ cx: number; cy: number; stats: Awaited<ReturnType<typeof projectStats>> }> {
-    await jumpToYear(page, 1500);
+    // 面は時間軸の始まりの年に作る。開き直すと年は始まりへ戻る（B62）ので、開いたあとも同じ面が見える。
     const { cx, cy } = await commitOneFace(page);
     await page.getByTestId('tool-edit.select').click();
     await page.keyboard.press('Control+s');

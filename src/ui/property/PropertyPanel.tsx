@@ -59,7 +59,6 @@ import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/fea
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { ownerLookupFromMap, type VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
-import { compare } from '../../domain/time/normalized';
 import { carriedAttributesOf, carryForwardTargets, nextDivergingEntry } from '../../domain/editing/carry-forward';
 
 import { canEdit } from '../shell/permissions';
@@ -75,7 +74,11 @@ import { useModalChannels } from '../a11y/index';
 import { AnchorSection, type StartEditorSignal } from './AnchorSection';
 import type { AnchorStartEditStore } from './anchor-start-edit';
 import { BasicInfoForm } from './BasicInfoForm';
-import { existenceStatusAt, type ExistenceStatus } from './existence-status';
+import {
+  existenceStatusAt,
+  featureSnapshotNear,
+  type ExistenceStatus,
+} from './existence-status';
 import { DeleteFeatureButton } from './DeleteFeatureButton';
 import type { DeleteImpactView } from './delete-impact';
 import { DetailDocumentSection } from './DetailDocumentSection';
@@ -383,13 +386,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   );
   /** 居ない年に見出しへ出す名前（その年より前の最後の姿、無ければ最初の姿）。 */
   const absentName = useMemo<string | null>(() => {
-    if (feature !== null || displaySeries === null || targetFeatureId === null) return null;
-    let found: Feature | undefined;
-    for (const entry of displaySeries.entries) {
-      const f = entry.anchor.snapshot.features.find((x) => x.id === targetFeatureId);
-      if (f === undefined) continue;
-      if (found === undefined || compare(entry.start, currentTime, calendar) <= 0) found = f;
-    }
+    if (feature !== null) return null;
+    const found = featureSnapshotNear(displaySeries, targetFeatureId, currentTime, calendar);
     return found === undefined ? null : shownName(found);
   }, [feature, displaySeries, targetFeatureId, currentTime, calendar]);
 
@@ -1046,6 +1044,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               </span>
             </div>
           </div>
+          {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
+              選択は保つので、編集の欄が無い理由と、戻れば続けられることをここで読ませる。 */}
+          <p className="property-panel__guidance" data-testid="property-absent-year">
+            {PROPERTY_STRINGS.absentAtYear(formatYear(currentTime.year))}
+          </p>
           <p className="property-panel__guidance" data-testid="end-here-state">
             {existence.kind === 'ended'
               ? existence.reappearsAt === null

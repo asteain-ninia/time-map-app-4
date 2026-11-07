@@ -41,6 +41,11 @@ export type VertexExistsAt = (
 export interface ExistenceResolver {
   readonly featureExistsAt: FeatureExistsAt;
   readonly vertexExistsAt: VertexExistsAt;
+  /**
+   * その地物の記録がどれかの年にあるか（B26。編集・取り消しのあとの見直しだけが読む）。省略した
+   * 実装は「ある」とみなされ、編集のあとでも選択を外さない。
+   */
+  readonly featureExistsInAnyYear?: (featureId: FeatureId) => boolean;
 }
 
 /**

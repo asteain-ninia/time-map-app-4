@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createCommandResult } from '../../domain/command/result';
-import { asFeatureId, asVertexId } from '../../domain/ids';
+import { asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 
 import type { ExistenceResolver } from './existence';
@@ -53,10 +53,15 @@ const v = (s: string) => asVertexId(s);
 function resolverWith(
   presentFeatures: ReadonlySet<string>,
   presentVertices: ReadonlySet<string>,
+  /** どの年かに記録がある地物（省略時は答えない＝消えたとは言わない）。 */
+  anyYearFeatures?: ReadonlySet<string>,
 ): ExistenceResolver {
   return {
     featureExistsAt: (fid) => presentFeatures.has(fid),
     vertexExistsAt: (_fid, vid) => presentVertices.has(vid),
+    ...(anyYearFeatures === undefined
+      ? {}
+      : { featureExistsInAnyYear: (fid: FeatureId) => anyYearFeatures.has(fid) }),
   };
 }
 
@@ -306,18 +311,29 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
   // anchor-level revalidateForTime (the injected existence port + current time) the
   // time-change path uses — the single existence truth source — so a commit that
   // leaves the selection pointing at something absent at the current time drops it.
-  it('drops an active feature that a commit left absent at the current time (multi-anchor time-slice delete)', () => {
-    // Feature A is `survived` (another anchor keeps its history) but does NOT exist
-    // at the current time (its territory was deleted at THIS anchor).
-    const existence = resolverWith(new Set<string>(), new Set<string>());
+  // B26（2026-11-03 の所有者の裁定「選択を保つ」と GPT の審査）: 編集のあとに外すのは、地物そのものが
+  // どの年にも無くなったときだけ。その年に存在しないだけなら保つ（素性欄が「存在しません」と言い、
+  // 削除は理由を言って断る）。旧版はここで外していた（第10波 #5 の幽霊の手当て）。
+  it('B26: KEEPS an active feature that a commit left absent only at the current time (it exists in another year)', () => {
+    const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
     const store = makeStore(existence, { activeFeature: f('A') });
-
-    // A commit that survives A at feature-history level (reresolve keeps it) …
     const result = createCommandResult({ survived: [f('A')] });
     store.getState().applyCommandResult({ tag: 'd1' }, result, { featureId: f('A') });
+    expect(store.getState().activeFeature).toBe(f('A'));
+  });
 
-    // …but anchor-level existence re-validation drops it (absent at current time),
-    // so no ghost activeFeature lingers and a second Delete is not a no-op.
+  it('B26: an unrelated commit keeps a selection that was already absent at the current year', () => {
+    // A は見ている年より後から存在する。A に関係しない B の編集で A の選択を外さない。
+    const existence = resolverWith(new Set(['B']), new Set<string>(), new Set(['A', 'B']));
+    const store = makeStore(existence, { activeFeature: f('A') });
+    store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({ survived: [f('B')] }));
+    expect(store.getState().activeFeature).toBe(f('A'));
+  });
+
+  it('drops an active feature that a commit left in NO year (gone from every record)', () => {
+    const existence = resolverWith(new Set<string>(), new Set<string>(), new Set<string>());
+    const store = makeStore(existence, { activeFeature: f('A') });
+    store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({ survived: [f('A')] }));
     expect(store.getState().activeFeature).toBeNull();
   });
 
@@ -377,8 +393,9 @@ describe('受け入れ基準 3: time-change re-validation', () => {
     TIME_CHANGE_SOURCE.Playback,
   ];
 
+  // B26（2026-11-03 の所有者の裁定）: 年を動かしても選んでいる地物は保つ。旧版はここで外していた。
   it.each(ALL_SOURCES)(
-    'deselects an active feature absent at the new time via the %s path',
+    'B26: keeps an active feature absent at the new time via the %s path',
     (source) => {
       // Feature A does NOT exist at the new time.
       const existence = resolverWith(new Set<string>(), new Set<string>());
@@ -386,10 +403,29 @@ describe('受け入れ基準 3: time-change re-validation', () => {
 
       store.getState().setCurrentTime(timePointYear(500), source);
 
-      expect(store.getState().activeFeature).toBeNull();
+      expect(store.getState().activeFeature).toBe(f('A'));
       expect(store.getState().lastTimeChangeSource).toBe(source);
     },
   );
+
+  it('B26: keeps the feature but drops its vertex selection when the owner is absent at the new time', () => {
+    const existence = resolverWith(new Set<string>(), new Set<string>());
+    const store = makeStore(existence, {
+      ...VERTEX_TOOL,
+      activeFeature: f('A'),
+      vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1')]) },
+    });
+    store.getState().setCurrentTime(timePointYear(100), TIME_CHANGE_SOURCE.Slider);
+    expect(store.getState().activeFeature).toBe(f('A'));
+    expect(store.getState().vertexSelection).toBeNull();
+  });
+
+  it('B26: 範囲の補正で年が動いても、選んでいる地物は保つ', () => {
+    const existence = resolverWith(new Set<string>(), new Set<string>());
+    const store = makeStore(existence, { activeFeature: f('A') });
+    store.getState().setProjectTimelineRangeYears(0, 50);
+    expect(store.getState().activeFeature).toBe(f('A'));
+  });
 
   it.each(ALL_SOURCES)(
     'keeps an active feature still present at the new time via the %s path',
@@ -428,7 +464,12 @@ describe('受け入れ基準 3: time-change re-validation', () => {
   it('delegates existence to the injected resolver (no re-implementation)', () => {
     const featureExistsAt = vi.fn(() => false);
     const vertexExistsAt = vi.fn(() => false);
-    const store = makeStore({ featureExistsAt, vertexExistsAt }, { activeFeature: f('A') });
+    // A time move keeps the active feature (B26), so give it a vertex selection: the
+    // vertex owner is what the time path asks the resolver about.
+    const store = makeStore({ featureExistsAt, vertexExistsAt }, {
+      ...VERTEX_TOOL,
+      vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1')]) },
+    });
 
     store.getState().setCurrentTime(timePointYear(1), TIME_CHANGE_SOURCE.NumericJump);
     // The store called the injected predicate rather than computing existence itself.
@@ -965,14 +1006,26 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   // ghost activeFeature / vertex selection revives and lingers (#5 recurs on the
   // undo/redo path). Pre-fix applyUndoRedoResult ran reresolve ONLY, so these fail.
   describe('applyUndoRedoResult anchor-level existence re-validation (第11波 Fix C, #4=#5)', () => {
-    it('drops an active feature that an undo/redo left absent at the current time (multi-anchor time-slice delete)', () => {
-      // Feature A is `survived` at the feature-history level (another anchor keeps its
-      // history) but does NOT exist at the current time.
-      const existence = resolverWith(new Set<string>(), new Set<string>());
+    it('B26: KEEPS an active feature that an undo/redo left absent only at the current time', () => {
+      const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
       const store = makeStore(existence, { activeFeature: f('A') });
       const result = createCommandResult({ survived: [f('A')] });
       store.getState().applyUndoRedoResult({ tag: 'd1' }, result, { featureId: f('A') });
-      // Anchor-level re-validation drops the ghost so a second Delete is not a no-op.
+      expect(store.getState().activeFeature).toBe(f('A'));
+    });
+
+    it('B26: 関係しない取り消しで、存在しない年に保っている選択を外さない（GPT の審査）', () => {
+      // A を選んで A が存在する前の年へ動き、A に関係しない B の編集を取り消す。
+      const existence = resolverWith(new Set(['B']), new Set<string>(), new Set(['A', 'B']));
+      const store = makeStore(existence, { activeFeature: f('A') });
+      store.getState().applyUndoRedoResult({ tag: 'd1' }, createCommandResult({ survived: [f('B')] }));
+      expect(store.getState().activeFeature).toBe(f('A'));
+    });
+
+    it('drops an active feature that an undo/redo left in NO year', () => {
+      const existence = resolverWith(new Set<string>(), new Set<string>(), new Set<string>());
+      const store = makeStore(existence, { activeFeature: f('A') });
+      store.getState().applyUndoRedoResult({ tag: 'd1' }, createCommandResult({ survived: [f('A')] }));
       expect(store.getState().activeFeature).toBeNull();
     });
 
@@ -1016,7 +1069,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       // The anchor-level tightening must not perturb the projectDirty recomputation:
       // an undo back to the saved domain still reads clean even when the (absent)
       // selection is pruned in the same transition.
-      const existence = resolverWith(new Set<string>(), new Set<string>());
+      const existence = resolverWith(new Set<string>(), new Set<string>(), new Set<string>());
       const store = createSessionStore<TestDomain>({
         initialDomain: { tag: 'd0' },
         domainEquals: (a, b) => a.tag === b.tag,
@@ -1060,23 +1113,32 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     // The slider range now reflects the NEW project, not the previous 0..10000.
     expect(s.timelineMin).toEqual(timePointYear(0));
     expect(s.timelineMax).toEqual(timePointYear(100));
-    // currentTime (9000) was outside the new range and was clamped to the max bound.
-    expect(s.currentTime).toEqual(timePointYear(100));
+    // B62: a LOAD / NEW starts at the beginning of the NEW timeline (not the old year).
+    expect(s.currentTime).toEqual(timePointYear(0));
     // A LOAD / NEW is a clean baseline.
     expect(s.projectDirty).toBe(false);
   });
 
-  it('reflectLoadedProject keeps an in-range currentTime unchanged', () => {
+  it('B62: 別のファイルを開いたら、前に見ていた年を持ち越さず時間軸の始まりへ戻す', () => {
     const store = makeStore();
-    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.Slider);
+    store.getState().setCurrentTime(timePointYear(1234), TIME_CHANGE_SOURCE.NumericJump);
+    // 同じ 0〜10000 年の範囲のファイルでも持ち越さない（旧版は 1234 年のまま開いた）。
+    store.getState().reflectLoadedProject({ tag: 'd0' }, {
+      projectSettings: DEFAULT_PROJECT_SETTINGS,
+    });
+    expect(store.getState().currentTime).toEqual(
+      timePointYear(DEFAULT_PROJECT_SETTINGS.timelineMinYear),
+    );
+    // 始まりが 0 年でないファイルなら、その年へ。
+    store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     store.getState().reflectLoadedProject({ tag: 'd0' }, {
       projectSettings: {
         ...DEFAULT_PROJECT_SETTINGS,
-        timelineMinYear: 0,
-        timelineMaxYear: 100,
+        timelineMinYear: 800,
+        timelineMaxYear: 2000,
       },
     });
-    expect(store.getState().currentTime).toEqual(timePointYear(50));
+    expect(store.getState().currentTime).toEqual(timePointYear(800));
   });
 
   it('reflectLoadedProject with no project slice derives the range from the kept settings (pre-`ui` manifest)', () => {
@@ -1091,12 +1153,12 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
     store.getState().setCurrentTime(timePointYear(80), TIME_CHANGE_SOURCE.Slider);
     // A pre-`ui` manifest carries no settings: the kept settings still drive the
-    // derived range, and an in-range currentTime is preserved.
+    // derived range, and the time starts at that range's beginning (B62).
     store.getState().reflectLoadedProject({ tag: 'd0' }, {});
     const s = store.getState();
     expect(s.timelineMin).toEqual(timePointYear(0));
     expect(s.timelineMax).toEqual(timePointYear(100));
-    expect(s.currentTime).toEqual(timePointYear(80));
+    expect(s.currentTime).toEqual(timePointYear(0));
   });
 
   // 回帰 (bughunt2): reflectLoadedProject is the ATOMIC LOAD / NEW reflect. The
@@ -1188,10 +1250,10 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     // Settings hydrated to the loaded project (持ち越し防止).
     expect(s.projectSettings.zoomMax).toBe(12);
     expect(s.appSettings.renderFps).toBe(24);
-    // Derived range reflects the NEW project; out-of-range currentTime clamped in.
+    // Derived range reflects the NEW project; the time starts at its beginning (B62).
     expect(s.timelineMin).toEqual(timePointYear(0));
     expect(s.timelineMax).toEqual(timePointYear(100));
-    expect(s.currentTime).toEqual(timePointYear(100));
+    expect(s.currentTime).toEqual(timePointYear(0));
     // A LOAD / NEW is a clean baseline.
     expect(s.projectDirty).toBe(false);
   });
@@ -3009,7 +3071,8 @@ describe('年を直接書く経路も関門へ知らせる（書き込みの出�
     store.getState().reflectLoadedProject(store.getState().domain, {
       projectSettings: { ...store.getState().projectSettings, timelineMaxYear: 1200 },
     });
-    expect(store.getState().currentTime.year).toBe(1200);
+    // 読み込みは時間軸の始まりへ戻す（B62）。
+    expect(store.getState().currentTime.year).toBe(0);
     expect(sources).toHaveLength(2);
   });
 });

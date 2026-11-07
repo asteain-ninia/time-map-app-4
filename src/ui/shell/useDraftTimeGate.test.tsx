@@ -68,7 +68,8 @@ describe('useDraftTimeGate', () => {
     act(() => onAsk.mock.calls[0]![0]());
     expect(store.getState().currentTime.year).toBe(1500);
     expect(store.getState().lastTimeChangeSource).toBe(TIME_CHANGE_SOURCE.Playback);
-    expect(store.getState().activeFeature).toBeNull();
+    // 移動の先で存在しなくても選択は保つ（B26。2026-11-03 の所有者の裁定）。
+    expect(store.getState().activeFeature).toBe('A');
     expect(onAsk).toHaveBeenCalledTimes(1);
   });
 
@@ -245,7 +246,8 @@ describe('useDraftTimeGate', () => {
       { projectSettings: { ...projectSettings, timelineMinYear: 0, timelineMaxYear: 1400 } },
     );
 
-    expect(store.getState().currentTime.year).toBe(1400);
+    // 読み込みは時間軸の始まりへ戻す（B62）。
+    expect(store.getState().currentTime.year).toBe(0);
     expect(onRangeClamped).not.toHaveBeenCalled();
   });
 

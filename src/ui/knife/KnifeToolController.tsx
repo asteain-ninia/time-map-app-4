@@ -59,6 +59,7 @@ import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { isToolUndoKey } from '../shell/tool-undo-key';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
@@ -679,8 +680,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
-        (e.ctrlKey || e.metaKey) &&
-        (e.key === 'z' || e.key === 'Z')
+        isToolUndoKey(e)
       ) {
         e.preventDefault();
         knife.undoCutPoint();

@@ -21,7 +21,15 @@ import { useStore } from 'zustand';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isSelectTool } from './shell/tools';
-import { APP_STRINGS, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END } from './shell/strings';
+import {
+  APP_STRINGS,
+  DRAFT_DISCARD_STRINGS,
+  MENU_ITEM_LABELS,
+  SENTENCE_END,
+  SIDEBAR_CONTENT_STRINGS,
+} from './shell/strings';
+import { resolveGoverningSeries } from './time/governing-series';
+import { featureSnapshotNear } from './property/existence-status';
 import { DRAFT_LOSS_CAUSE, type DraftLossCause } from './shell/useDraftTimeGate';
 import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
 import {
@@ -62,7 +70,7 @@ import './file-ops/file-ops.css';
 import './file-ops/basemap-aspect.css';
 import './help-tools/help-tools.css';
 
-import { getCalendar } from '../domain/time/calendar';
+import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { createGeoParams } from '../domain/geo/geo-params';
 import {
   DiagnosticLogger,
@@ -1468,10 +1476,22 @@ export function App(): JSX.Element {
           statusMessageStore.stageMoveTrailer(moveTrailerKey(s.currentTime), text);
         }
       }
+      // **選んでいる地物がこの年に存在しなければ、移動の知らせに続けて言う**（B26。2026-11-03 の
+      // 所有者の裁定）。年を動かしても選択は保つので、素性欄が畳まれていても読めるようにする。
+      // 再生の 1 コマごとには言わない（止めた年で素性欄が言う）。
+      if (timeMoved && s.lastTimeChangeSource !== TIME_CHANGE_SOURCE.Playback) {
+        const absent = absentSelectionAt(s.domain, s.selection.activeFeature, s.currentTime, calendar);
+        if (absent !== null) {
+          statusMessageStore.stageMoveTrailer(
+            moveTrailerKey(s.currentTime),
+            APP_STRINGS.selectionAbsentAtYear(absent.name, formatYear(s.currentTime.year)),
+          );
+        }
+      }
       paint();
     });
     // 印が動いたときは React 側から、ドメイン・時刻が動いたときは購読から引き直す。
-  }, [store, markedFeatures, statusMessageStore, noticeAfterRangeClamp]);
+  }, [store, markedFeatures, statusMessageStore, noticeAfterRangeClamp, calendar]);
 
   // The stable camera-input port handed to BOTH tool controllers (bughunt: 追加/ナイフ
   // 描画中のパン/ズーム). Each method reads the live dispatcher-backed port through the
@@ -2200,6 +2220,21 @@ export function App(): JSX.Element {
     (selection: EditDeleteSelection): void => {
       // 確認の板を出してから読み込みが終わると、新しい書類へ効く。板を出す前に断る（B120）。
       if (store.getState().refuseEditDuringLoad()) return;
+      // **選んだまま存在しない年では消さない**（B26）。年を動かしても選択は保つので、その年に
+      // 存在しない地物を選んでいることがある。素性欄も削除の欄を出さないので、ここも理由を言って
+      // 止める（全部の年から消すのは、存在する年へ移ってから）。頂点の選択はその年に存在するものに
+      // 限られる（年を動かすと外れる）ので、頂点の削除は通す。
+      const noVertices = selection.vertexIds.size === 0 || selection.vertexOwner === null;
+      if (noVertices) {
+        const s = store.getState();
+        const absent = absentSelectionAt(s.domain, selection.activeFeature, s.currentTime, calendar);
+        if (absent !== null) {
+          statusMessageStore.failure(
+            APP_STRINGS.deleteRefusedAbsent(absent.name, formatYear(s.currentTime.year)),
+          );
+          return;
+        }
+      }
       if (selection.vertexIds.size > 0 && selection.vertexOwner !== null) {
         const plan = buildVertexDeletePlan(
           { getRoot: () => store.getState().domain, getTime: () => store.getState().currentTime },
@@ -2211,7 +2246,7 @@ export function App(): JSX.Element {
       }
       runDeleteFunnel(selection);
     },
-    [runDeleteFunnel, store],
+    [runDeleteFunnel, store, statusMessageStore, calendar],
   );
 
   useEffect(() => {
@@ -3895,6 +3930,11 @@ export function App(): JSX.Element {
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return EDIT_PLAN_STRINGS.createAnchorHereNoTarget;
       const at = store.getState().currentTime;
+      // 選んだまま存在しない年（B26）。その年の姿が無いので、写して錨を作れない。旧版は Ctrl+K と
+      // レールの右クリックが何も言わずに終わっていた。
+      if (featureByIdAt(store.getState().domain, at, featureId) === undefined) {
+        return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatYear(at.year));
+      }
       if (!isYearAligned(at)) {
         return EDIT_PLAN_STRINGS.reasonNotYearAligned(formatTimePoint(at), formatYear(at.year));
       }
@@ -5689,6 +5729,32 @@ function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): AddBootstr
     live.applyResolutionsFor(proposal) as unknown as ApplyResolutions<S>;
 
   return { ids, nextRingId, startProcess, applyResolutionsFor };
+}
+
+// --- 選んだまま存在しない年（B26） --------------------------------------------
+
+/**
+ * 選んでいる地物が `at` の年に存在しなければ、その名前（無ければ null）を返す。存在するなら null。
+ * 名前は素性欄の見出しと同じ 1 本（`featureSnapshotNear`）で、その年より前の最後の姿から引く。
+ */
+function absentSelectionAt(
+  root: DomainRoot,
+  featureId: FeatureId | null,
+  at: TimePoint,
+  calendar: Calendar,
+): { readonly name: string | null } | null {
+  if (featureId === null) return null;
+  if (featureByIdAt(root, at, featureId) !== undefined) return null;
+  const governing = resolveGoverningSeries(
+    root,
+    featureId,
+    at,
+    calendar,
+    SIDEBAR_CONTENT_STRINGS.unknownOwnerName,
+  );
+  const near = featureSnapshotNear(governing?.series ?? null, featureId, at, calendar);
+  const shown = near === undefined ? null : featureDisplayName(near);
+  return { name: shown === null || shown === String(featureId) ? null : shown };
 }
 
 // --- The knife bootstrap (id ports + domain-lookup stubs + the U13 seam) -----

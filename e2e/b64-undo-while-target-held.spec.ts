@@ -1,5 +1,8 @@
 // B64: 道具が対象だけを掴んでいて戻す点が無いとき、Ctrl+Z / Ctrl+Y は大域の取り消し・やり直しへ
 // 届く。点があるあいだは今までどおり道具が 1 つ戻し、大域へは届かない。
+//
+// **輪郭だけは違う**（2026-11-03 の所有者の裁定）: 面を掴んで頂点が無いときの Ctrl+Z は、掴んだ面を
+// 離して面の選び直しへ戻る（B64 の取り込みの前の動き）。大域へ届くのは面を離したあと。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -33,7 +36,6 @@ async function twoFaces(page: Page): Promise<Faces> {
 
 const TOOLS = [
   { label: '分ける', tool: 'tool-edit.knife', promotes: true },
-  { label: '輪郭', tool: 'tool-edit.ring', promotes: true },
   { label: '穴あけ', tool: 'tool-edit.drill', promotes: true },
   // 結ぶは掴んだ面を選択へ引き上げない（選択は直前に足した面のままで、取り消しで外れる）。
   { label: '結ぶ', tool: 'tool-edit.merge', promotes: false },
@@ -41,10 +43,11 @@ const TOOLS = [
 
 test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+Y', () => {
   // B10 との重なり: 枠が履歴の名前を言うのは、次の Ctrl+Z が本当にそれを戻すときだけ。
-  for (const { label, tool, count } of [
-    { label: '分ける', tool: 'tool-edit.knife', count: 'knife-point-count' },
-    { label: '輪郭', tool: 'tool-edit.ring', count: 'ring-edit-vertex-count' },
-    { label: '穴あけ', tool: 'tool-edit.drill', count: 'drill-vertex-count' },
+  for (const { label, tool, count, holdsTarget } of [
+    { label: '分ける', tool: 'tool-edit.knife', count: 'knife-point-count', holdsTarget: false },
+    // 輪郭は面を掴んでいるあいだ、次の Ctrl+Z が面を離す（所有者の裁定）ので、名前を言うのは離したあと。
+    { label: '輪郭', tool: 'tool-edit.ring', count: 'ring-edit-vertex-count', holdsTarget: true },
+    { label: '穴あけ', tool: 'tool-edit.drill', count: 'drill-vertex-count', holdsTarget: false },
   ] as const) {
     test(`${label}: 点を打っているあいだ、元に戻す枠は履歴の名前を言わない`, async () => {
       const { app, page } = await launchApp();
@@ -53,20 +56,26 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
         const frame = page.getByTestId('statusbar-undo');
         const named = (await frame.textContent()) ?? '';
         expect(named.startsWith(STATUS_STRINGS.undoAvailablePrefix)).toBe(true);
+        const whileHeld = holdsTarget ? STATUS_STRINGS.undoAvailable : named;
 
         await page.getByTestId(tool).click();
         await page.mouse.click(a.x, a.y);
-        await expect(frame).toHaveText(named);
+        await expect(frame).toHaveText(whileHeld);
 
         await page.mouse.click(a.x - 20, a.y - 20);
         await expect(page.getByTestId(count)).toHaveText('1');
         await expect(frame).toHaveText(STATUS_STRINGS.undoAvailable);
 
-        // 点を戻し切ると、次の Ctrl+Z は履歴へ届くので名前が戻る。
+        // 点を戻し切ると、次の Ctrl+Z は履歴へ届くので名前が戻る（輪郭は面を離したあと）。
         await page.keyboard.press('Control+z');
         await expect(page.getByTestId(count)).toHaveText('0');
         await expect(page.getByTestId('app-can-redo')).toHaveText('0');
-        await expect(frame).toHaveText(named);
+        await expect(frame).toHaveText(whileHeld);
+        if (holdsTarget) {
+          await page.keyboard.press('Control+z');
+          await expect(page.getByTestId('app-can-redo')).toHaveText('0');
+          await expect(frame).toHaveText(named);
+        }
       } finally {
         await app.close();
       }
@@ -100,7 +109,6 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
 
   for (const { label, tool, kept } of [
     { label: '分ける', tool: 'tool-edit.knife', kept: 'knife-tool' },
-    { label: '輪郭', tool: 'tool-edit.ring', kept: 'ring-edit-tool' },
     { label: '穴あけ', tool: 'tool-edit.drill', kept: 'drill-tool' },
   ] as const) {
     test(`${label}: 点があるあいだは道具が 1 つ戻し、無くなってから大域へ届く`, async () => {
@@ -129,6 +137,37 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
       }
     });
   }
+
+  test('輪郭: 頂点が無いときの Ctrl+Z は掴んだ面を離す。大域へ届くのは離したあと（所有者の裁定）', async () => {
+    const { app, page } = await launchApp();
+    try {
+      const { a } = await twoFaces(page);
+      await page.getByTestId('tool-edit.ring').click();
+      await page.mouse.click(a.x, a.y);
+      await expect(page.getByTestId('app-focus-owner')).toHaveText('tool-drawing');
+      await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute('data-flow', 'drafting');
+      // 頂点を 1 つ打つ → 1 回目の Ctrl+Z はその頂点を戻す（大域へは届かない）。
+      await page.mouse.click(a.x - 20, a.y - 20);
+      await page.keyboard.press('Control+z');
+      await expect(page.getByTestId('app-can-redo')).toHaveText('0');
+      await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute('data-flow', 'drafting');
+
+      // 2 回目は頂点が無いので、掴んだ面を離して選び直しへ戻る。大域へはまだ届かない。
+      await page.keyboard.press('Control+z');
+      await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute(
+        'data-flow',
+        'selecting-target',
+      );
+      await expect(page.getByTestId('app-can-redo')).toHaveText('0');
+      await expect(page.getByTestId('tool-edit.ring')).toHaveAttribute('aria-pressed', 'true');
+
+      // 面を離したあとの Ctrl+Z は大域の取り消しへ届く。
+      await page.keyboard.press('Control+z');
+      await expect(page.getByTestId('app-can-redo')).toHaveText('1');
+    } finally {
+      await app.close();
+    }
+  });
 
   for (const { label, tool } of TOOLS) {
     test(`${label}: 掴んでいる面そのものを取り消しで消しても壊れない`, async () => {

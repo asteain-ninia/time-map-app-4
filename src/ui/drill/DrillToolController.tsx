@@ -43,6 +43,7 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
+import { isToolUndoKey } from '../shell/tool-undo-key';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
@@ -251,6 +252,12 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     // **元からの選択へ戻す**（null へ落とさない＝設計書 §D.4.1 の表）。
     s.setActiveFeature(previous);
   }, [store]);
+
+  /** 昇格の控えだけを捨てる（選択は触らない。B26 の年の移動で面を手放すとき）。 */
+  const forgetOwnPromotion = useCallback(() => {
+    promotedTargetRef.current = null;
+    previousSelectionRef.current = null;
+  }, []);
   // W3-B — CANCEL = leave the tool (Escape / キャンセル / 拒否の dismiss). Un-promoting the
   // target alone left the toolbar button `aria-pressed=true` while the session was
   // disarmed, so pressing the SAME button again ran the store's press-toggle (tool → null)
@@ -355,7 +362,10 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   useEffect(() => {
     if (!drillWatchesTarget || drillTargetPresent || drillTargetId === null || drillIsBoardOpen()) return;
     releaseDrillTarget();
-    unpromoteOwnTarget();
+    // **選択は外さない**（B26。2026-11-03 の所有者の裁定）。年を動かして面がその年に存在しなく
+    // なっても、道具が掴んで選択へ上げた面は選んだままにし、存在しないことは素性欄が言う。
+    // 昇格の控えだけを捨てる（構える前の選択へは戻さない）。分けるの見張りも選択を触らない。
+    forgetOwnPromotion();
     onTargetGone?.(drillTargetId);
   }, [
     drillWatchesTarget,
@@ -364,7 +374,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     drillIsBoardOpen,
     drillBoard,
     releaseDrillTarget,
-    unpromoteOwnTarget,
+    forgetOwnPromotion,
     onTargetGone,
   ]);
 
@@ -474,8 +484,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (
         drill.flow === DRILL_FLOW.DrawingRegion &&
-        (e.ctrlKey || e.metaKey) &&
-        (e.key === 'z' || e.key === 'Z')
+        isToolUndoKey(e)
       ) {
         e.preventDefault();
         drill.undoLastVertex();
