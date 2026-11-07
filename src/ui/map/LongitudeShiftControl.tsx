@@ -11,6 +11,8 @@
 
 import { useState } from 'react';
 
+import { useImeComposition } from '../ime-composition';
+
 import {
   CENTER_LON_PRESET,
   type CenterLonPreset,
@@ -90,6 +92,7 @@ export function LongitudeShiftControl(props: LongitudeShiftControlProps): JSX.El
   // commit: the readout above stays the ONLY truth of the current center (same
   // philosophy as the momentary jog slider).
   const [absoluteDraft, setAbsoluteDraft] = useState('');
+  const ime = useImeComposition();
   const parsedAbsolute = parseAbsoluteCenterLon(absoluteDraft);
 
   const commitAbsolute = (): void => {
@@ -169,7 +172,10 @@ export function LongitudeShiftControl(props: LongitudeShiftControlProps): JSX.El
           value={absoluteDraft}
           data-testid="center-lon-absolute-input"
           onChange={(e) => setAbsoluteDraft(e.target.value)}
+          {...ime.handlers}
           onKeyDown={(e) => {
+            // 数の欄だが、ほかの欄と同じに変換中の Enter は確定にしない。
+            if (ime.isComposing(e)) return;
             if (e.key === 'Enter') commitAbsolute();
           }}
         />

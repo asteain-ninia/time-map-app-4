@@ -19,6 +19,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 import { timePointYear } from '../../domain/time/time-point';
 
+import { useImeComposition } from '../ime-composition';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { hiddenReasonsUnderFilter } from '../map/filtered-display';
@@ -79,6 +80,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const ime = useImeComposition();
   const panelRef = useRef<HTMLDivElement | null>(null);
   /** 開くたびに 1 つ進む。コマンドの一覧を組み直す合図（手直し C1）。 */
   const [openNonce, setOpenNonce] = useState(0);
@@ -108,6 +110,8 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     };
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
+      // 日本語変換を取り消す Escape は、閉じるではない（欄の onKeyDown と同じ 1 本）。
+      if (ime.isComposingNative(e)) return;
       e.stopPropagation();
       e.preventDefault();
       onClose();
@@ -118,7 +122,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [open, onClose]);
+  }, [open, onClose, ime]);
 
   // 道具・モードが変わったら閉じる（K-5: 一時的 UI 状態は全経路で捨てる）。開いたまま
   // モードが変わると、並んでいる候補の可否が黙って変わってしまう。
@@ -265,7 +269,10 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
           setQuery(e.target.value);
           setActive(0);
         }}
+        {...ime.handlers}
         onKeyDown={(e) => {
+          // 日本語変換を確定する Enter・取り消す Escape は、跳ぶ・閉じるではない（素性欄と同じ 1 本）。
+          if (ime.isComposing(e)) return;
           if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();

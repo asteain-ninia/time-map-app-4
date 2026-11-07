@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
+import { useImeComposition } from '../ime-composition';
 import { OptionPopover } from '../shell/OptionPopover';
 import {
   RAIL_ALL_GROUPS,
@@ -119,8 +120,8 @@ export function RailControls(props: RailControlsProps): JSX.Element {
    */
   const [yearOnly, setYearOnly] = useState(false);
   const yearRef = useRef<HTMLInputElement | null>(null);
-  /** IME の変換確定の Enter を、ジャンプの Enter と取り違えない（`isComposing`）。 */
-  const composingRef = useRef(false);
+  /** IME の変換確定の Enter を、ジャンプの Enter と取り違えない（`ui/ime-composition.ts` の 1 本）。 */
+  const ime = useImeComposition();
 
   useEffect(() => {
     if (dirty) return;
@@ -418,17 +419,11 @@ export function RailControls(props: RailControlsProps): JSX.Element {
           data-pristine={dirty ? 'false' : 'true'}
           value={draft.yearText}
           onChange={(e) => patch({ yearText: e.target.value })}
-          onCompositionStart={() => {
-            composingRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            composingRef.current = false;
-          }}
+          {...ime.handlers}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return;
             // **IME の変換を確定する Enter は、ジャンプの Enter ではない。**
-            // `isComposing` は環境によって載らないので、自前の印とどちらかで見る。
-            if (composingRef.current || e.nativeEvent.isComposing) return;
+            if (ime.isComposing(e)) return;
             e.preventDefault();
             confirmYear();
           }}
