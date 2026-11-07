@@ -1986,10 +1986,13 @@ export function applyAffiliationProposal(
   for (const id of snapshot.deletedIds) touchedParents.add(id);
   const freshAggregates = new Set<FeatureId>();
   for (const id of snapshot.createdIds) {
-    if (afterById.get(id)?.kind === FEATURE_KIND.Aggregate) {
+    const created = afterById.get(id);
+    if (created?.kind === FEATURE_KIND.Aggregate) {
       touchedParents.add(id);
       freshAggregates.add(id);
     }
+    // 新しく作った上位領域の置き場（既存の上位領域）も、後の記録の子の並びを揃える（B160 の審査）。
+    if (created?.parentId !== undefined && !createdSet.has(created.parentId)) touchedParents.add(created.parentId);
   }
   if (touchedParents.size > 0) {
     histories = materializeOwnSeries(histories, [...touchedParents], calendar).histories;

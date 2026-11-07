@@ -416,3 +416,120 @@ describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
   });
 });
 
+
+// GPT の審査（2026-11-08）で出た 3 形。どれも上位領域の錨に埋め込まれた（居候の）地物が絡む。
+describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', () => {
+  const settings = project().settings;
+  const baseMap = project().baseMap;
+  const entry = (id: string, year: number, features: readonly Feature[], vertices: readonly Vertex[], end: number | null = null) =>
+    createAnchorEntry(anchorOf(`anc-${id}-${String(year)}`, features, vertices), y(year), end === null ? null : y(end));
+
+  it('埋め込まれた地物が途切れて再び現れる（N の錨の 100 年に居ない）なら、再び現れた 200 年では止まる', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'N');
+    const q = leafTile('Q', 10, 0, 10, 10, 'N');
+    const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
+    const both = [aggregate('N', ['A', 'Q']), a.feature, q.feature];
+    const root: DomainProject = {
+      histories: [
+        {
+          featureId: fid('N'),
+          series: {
+            entries: [
+              entry('N', 0, both, [...a.vertices, ...q.vertices]),
+              entry('N', 100, [aggregate('N', ['Q']), q.feature], q.vertices),
+              entry('N', 200, both, [...a.vertices, ...q.vertices]),
+            ],
+          },
+        },
+        { featureId: fid('D'), series: { entries: [entry('D', 0, [aggregate('D', ['D1']), d1.feature], d1.vertices)] } },
+      ],
+      settings,
+      baseMap,
+    };
+    expect(issues(root)).toEqual([]);
+    const plans = planParentCarry(root.histories, [fid('A')], { kind: CARRY_DESTINATION.Existing, parentId: fid('D') }, y(50), calendar);
+    expect(plans[0]?.carried).toEqual([]);
+    expect(plans[0]?.stopsAt?.year).toBe(200);
+    const { next } = reparent(root, ['A'], parentExisting(fid('D')), 50);
+    expect(parentAt(next, 'A', 50)).toBe('D');
+    expect(parentAt(next, 'A', 150)).toBe('absent');
+    expect(parentAt(next, 'A', 200)).toBe('N');
+    expect(issues(next)).toEqual([]);
+  });
+
+  it('埋め込まれていた元の上位領域 P は、最後の子を失う年（200 年）で終わる（空の殻を残さない）', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const b = leafTile('B', 10, 0, 10, 10, 'P');
+    const bR = leafTile('B', 10, 0, 10, 10, 'R');
+    const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
+    const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
+    const p = (kids: string[]) => aggregate('P', kids, 'G');
+    const root: DomainProject = {
+      histories: [
+        {
+          featureId: fid('G'),
+          series: {
+            entries: [
+              entry('G', 0, [aggregate('G', ['P']), p(['A', 'B'])], []),
+              entry('G', 200, [aggregate('G', ['P']), p(['A'])], []),
+            ],
+          },
+        },
+        { featureId: fid('A'), series: { entries: [entry('A', 0, [a.feature], a.vertices)] } },
+        { featureId: fid('B'), series: { entries: [entry('B', 0, [b.feature], b.vertices), entry('B', 200, [bR.feature], bR.vertices)] } },
+        { featureId: fid('D'), series: { entries: [entry('D', 0, [aggregate('D', ['D1']), d1.feature], d1.vertices)] } },
+        {
+          featureId: fid('R'),
+          series: {
+            entries: [
+              entry('R', 0, [aggregate('R', ['R1']), r1.feature], r1.vertices),
+              entry('R', 200, [aggregate('R', ['B', 'R1']), r1.feature], r1.vertices),
+            ],
+          },
+        },
+      ],
+      settings,
+      baseMap,
+    };
+    expect(issues(root)).toEqual([]);
+    const { next } = reparent(root, ['A'], parentExisting(fid('D')), 100);
+    expect(childIdsAt(next, 'P', 100)).toEqual(['B']);
+    expect(childIdsAt(next, 'P', 200)).toBe('absent');
+    expect(issues(next)).toEqual([]);
+  });
+
+  it('埋め込まれた上位領域 G の下に新しく作った K が後の年に終わると、G の子の並びからも外れる', () => {
+    // A は最上位で、200 年から R の下。G は H の錨に埋め込まれ、子 C だけを持つ（A の元の上位領域ではない）。
+    const c = leafTile('C', 0, 0, 10, 10, 'G');
+    const a = leafTile('A', 10, 0, 10, 10);
+    const aR = leafTile('A', 10, 0, 10, 10, 'R');
+    const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
+    const root: DomainProject = {
+      histories: [
+        {
+          featureId: fid('H'),
+          series: { entries: [entry('H', 0, [aggregate('H', ['G']), aggregate('G', ['C'], 'H'), c.feature], c.vertices)] },
+        },
+        { featureId: fid('A'), series: { entries: [entry('A', 0, [a.feature], a.vertices), entry('A', 200, [aR.feature], aR.vertices)] } },
+        {
+          featureId: fid('R'),
+          series: {
+            entries: [
+              entry('R', 0, [aggregate('R', ['R1']), r1.feature], r1.vertices),
+              entry('R', 200, [aggregate('R', ['A', 'R1']), r1.feature], r1.vertices),
+            ],
+          },
+        },
+      ],
+      settings,
+      baseMap,
+    };
+    expect(issues(root)).toEqual([]);
+    const { next, proposal } = reparent(root, ['A'], parentCreate({ name: 'K' }, parentExisting(fid('G'))), 100);
+    const created = proposal.createdIds[0]!;
+    expect(childIdsAt(next, 'G', 100)).toEqual(['C', String(created)].sort());
+    expect(childIdsAt(next, created, 200)).toBe('absent');
+    expect(childIdsAt(next, 'G', 200)).toEqual(['C']);
+    expect(issues(next)).toEqual([]);
+  });
+});

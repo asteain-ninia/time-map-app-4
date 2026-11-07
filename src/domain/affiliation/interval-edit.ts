@@ -49,7 +49,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { materializeOwnSeries, residentFeatureIds } from './materialize';
+import { hasOwnSeries, materializeOwnSeries, residentFeatureIds } from './materialize';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -701,7 +701,15 @@ export function tailEmptyCuts(
   calendar: Calendar,
   before: readonly FeatureHistory[] | null,
 ): readonly TimeInterval[] {
-  const hadChildren = before === null ? null : childPresenceSplit(before, aggId, calendar).withChildren;
+  // 編集の前に `aggId` が別の集約地物の錨に埋め込まれていた（居候）なら、前の状態でも同じ起こし方で
+  // 自分の系列を作ってから比べる（起こさないと、前には子が居なかったと読み、空になった後ろ側を終わらせ
+  // ない。B160 の審査）。
+  const beforeBase =
+    before === null || hasOwnSeries(before, aggId)
+      ? before
+      : materializeOwnSeries(before, [aggId], calendar).histories;
+  const hadChildren =
+    beforeBase === null ? null : childPresenceSplit(beforeBase, aggId, calendar).withChildren;
   const out: TimeInterval[] = [];
   for (const run of childSegments(histories, aggId, calendar)) {
     const segs = run.segments;
@@ -872,7 +880,13 @@ function coreEdit(
       }
     }
   }
-  if (parents.size > 0) base = syncAggregateChildIds(base, parents, calendar);
+  if (parents.size > 0) {
+    // 親が別の集約地物の錨に埋め込まれている（居候）なら、揃える前に自分の系列へ起こす
+    // （`syncAggregateChildIds` は自分の系列を持つ集約地物しか見ない。`detachWhereParentAbsent` と同じ 1 手。
+    // 起こさないと、終わらせた地物が埋め込まれた親の子の並びに残る。B160 の審査）。
+    base = materializeOwnSeries(base, [...parents], calendar).histories;
+    base = syncAggregateChildIds(base, parents, calendar);
+  }
   return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents } };
 }
 

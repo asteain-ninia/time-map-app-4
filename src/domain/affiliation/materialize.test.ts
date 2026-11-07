@@ -148,3 +148,35 @@ describe('materializeOwnSeries — 記録を自分の系列へ起こす', () => 
     );
   });
 });
+
+describe('materializeOwnSeries — 写し元で居ない年を残す（B160 の審査）', () => {
+  it('写し元の錨の途中の年に居ない地物は、起こした系列でも居ない（途切れの終わりを打つ）。最後の写しの後に居なくなるなら、そこで終わる', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'agg');
+    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const with2 = [aggregate('agg', ['a', 'b']), a.feature, b.feature];
+    const onlyB = [aggregate('agg', ['b']), b.feature];
+    const entry = (year: number, features: typeof with2) => ({
+      anchor: anchorOf(`anchor-agg-${year}`, features, [...a.vertices, ...b.vertices]),
+      start: timePointYear(year),
+      end: null,
+    });
+    const histories: readonly FeatureHistory[] = [
+      { featureId: fid('agg'), series: { entries: [entry(0, with2), entry(100, onlyB), entry(200, with2), entry(300, onlyB)] } },
+    ];
+    const own = materializeOwnSeries(histories, [fid('a')], calendar).histories.find((h) => h.featureId === fid('a'))!;
+    expect(own.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([
+      [0, 100],
+      [200, 300],
+    ]);
+  });
+
+  it('写し元で続いているなら、元の終わり（無し）のまま', () => {
+    const own = materializeOwnSeries(nestedProject([1000, 1500]), [fid('a')], calendar).histories.find(
+      (h) => h.featureId === fid('a'),
+    )!;
+    expect(own.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([
+      [1000, null],
+      [1500, null],
+    ]);
+  });
+});
