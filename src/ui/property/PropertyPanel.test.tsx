@@ -6,6 +6,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { PropertyDraftStatusStore } from './draft-status';
 import { useStore } from 'zustand';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
@@ -1403,6 +1404,97 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     );
     // 捨てる手は残る。
     expect(screen.getByTestId('draft-discard-drop')).toBeEnabled();
+  });
+
+  it('別の時点で打っていて、その時点に地物が居ないときも、［元の場所へ戻る］を押せなくして理由を言う（B156）', () => {
+    // 1200 年で打ちかけ、1500 年へ動いた。いまの 1500 年には地物が居るが、戻り先の 1200 年には居ない
+    // （戻っても板が出直すだけ）。
+    const store = storeAt(timePointYear(1200));
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={{
+          featureAt: () => featureA(),
+          featureAtTime: (_id, time) => (time.year === 1200 ? null : featureA()),
+        }}
+        anchorLookup={anchorLookup}
+        editDispatch={{ dispatchEdit: () => {} }}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+      target: { value: '打ちかけ' },
+    });
+    act(() => {
+      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
+    });
+
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-keep-reason')).toHaveTextContent(
+      PROPERTY_STRINGS.draftDiscardKeepUnavailable,
+    );
+    expect(screen.getByTestId('draft-discard-drop')).toBeEnabled();
+  });
+
+  describe('記録を変える操作は、打ちかけがあれば先に板で聞く（B156）', () => {
+    function mountWithStatus() {
+      const store = storeAt(timePointYear(1200));
+      const draftStatus = new PropertyDraftStatusStore();
+      render(
+        <PropertyPanel
+          store={store}
+          featureLookup={featureLookup}
+          anchorLookup={anchorLookup}
+          editDispatch={{ dispatchEdit: () => {} }}
+          calendar={cal}
+          ownerLookup={ownerLookup}
+          draftStatus={draftStatus}
+        />,
+      );
+      return { store, draftStatus };
+    }
+
+    it('打ちかけが無ければ止めない', () => {
+      const { draftStatus } = mountWithStatus();
+      const proceed = vi.fn();
+      expect(draftStatus.askBeforeChange(fA, proceed)).toBe(false);
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+    });
+
+    it('打ちかけがあれば板を出して止め、［捨てる］を選んだときだけ操作が走る', () => {
+      const { draftStatus } = mountWithStatus();
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+        target: { value: '打ちかけ' },
+      });
+      const proceed = vi.fn();
+      let stopped = false;
+      act(() => {
+        stopped = draftStatus.askBeforeChange(fA, proceed);
+      });
+      expect(stopped).toBe(true);
+      expect(proceed).not.toHaveBeenCalled();
+      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(proceed).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+    });
+
+    it('［元の場所へ戻る］を選ぶと操作は走らず、打ちかけは残る', () => {
+      const { draftStatus } = mountWithStatus();
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+        target: { value: '打ちかけ' },
+      });
+      const proceed = vi.fn();
+      act(() => {
+        draftStatus.askBeforeChange(fA, proceed);
+      });
+      fireEvent.click(screen.getByTestId('draft-discard-keep'));
+      expect(proceed).not.toHaveBeenCalled();
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
+    });
   });
 
   it('打ちかけが無ければ確認は出ない（連拍で邪魔にならない）', () => {

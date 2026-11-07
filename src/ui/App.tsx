@@ -290,6 +290,7 @@ import {
   type EndHereImpactView,
 } from './property/index';
 import { PROPERTY_TEXT } from './property/messages';
+import { PropertyDraftStatusStore } from './property/draft-status';
 import { formatYear } from './timeline/time-display';
 import type { ContextMenuRequest } from './map/live-context-menu-port';
 import {
@@ -2711,7 +2712,12 @@ export function App(): JSX.Element {
     readonly view: EndHereImpactView;
   } | null>(null);
 
-  const endFeatureHere = useCallback(
+  // 素性欄の打ちかけの口。「終わったことにする」を打ちかけの板で止めるために、素性欄と共有する（B156）。
+  const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
+  propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
+  const propertyDraftStatus = propertyDraftStatusRef.current;
+
+  const endFeatureHereCore = useCallback(
     /**
      * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の時点**（月日まで）。省略すると
      * いま見ている年（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
@@ -2783,6 +2789,24 @@ export function App(): JSX.Element {
       });
     },
     [store, calendar, endHereRefusalFor, statusMessageStore, featureNameOf, commitEndHere],
+  );
+
+  /**
+   * 「終わったことにする」の入口（素性欄のボタン・地図の右クリック・時刻レールの右クリックが全部ここを通る）。
+   * 素性欄がその地物の打ちかけを抱えているときは、操作の前に打ちかけの板で聞く（B156）。
+   * 断る理由があるときは板を出さず、そのまま理由を言う。
+   */
+  const endFeatureHere = useCallback(
+    (featureId: FeatureId, atOverride?: TimePoint): void => {
+      if (
+        endHereRefusalFor(featureId) === null &&
+        propertyDraftStatus.askBeforeChange(featureId, () => endFeatureHereCore(featureId, atOverride))
+      ) {
+        return;
+      }
+      endFeatureHereCore(featureId, atOverride);
+    },
+    [endHereRefusalFor, propertyDraftStatus, endFeatureHereCore],
   );
 
   /**
@@ -3977,6 +4001,13 @@ export function App(): JSX.Element {
    * **権限（読むだけ）はここに入れない** — それは permissions.ts の EDITING_COMMANDS が
    * 一括で行う（教訓 5.13。ここに 2 つ目の権限判定を書かない）。
    */
+  // 選んだまま存在しない年の地物の名前を引く口。上の帯と、自前の対象欄を持つ道具（所属変更・結ぶ・
+  // 分割・穴あけ・輪郭）が同じものを使う（B158）。
+  const describeAbsentTarget = useCallback(
+    (d: DomainRoot, t: TimePoint, id: FeatureId) => absentSelectionAt(d, id, t, calendar),
+    [calendar],
+  );
+
   const createAnchorRefusalFor = useCallback(
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return EDIT_PLAN_STRINGS.createAnchorHereNoTarget;
@@ -3990,7 +4021,7 @@ export function App(): JSX.Element {
         return EDIT_PLAN_STRINGS.reasonNotYearAligned(formatTimePoint(at), formatYear(at.year));
       }
       if (anchorExistsAt(featureId, toYearPoint(at))) {
-        return EDIT_PLAN_STRINGS.createAnchorHereDisabledReason(formatYear(at.year));
+        return EDIT_PLAN_STRINGS.createAnchorHereDisabledReason(formatTimePoint(at));
       }
       return null;
     },
@@ -4135,7 +4166,7 @@ export function App(): JSX.Element {
             featureByIdAt(store.getState().domain, at, owner.history.featureId)?.attributes.name ?? '';
           if (ownerName !== '') {
             statusMessageStore.success(
-              EDIT_PLAN_STRINGS.createAnchorHereInOwner(ownerName, formatYear(at.year)),
+              EDIT_PLAN_STRINGS.createAnchorHereInOwner(ownerName, formatTimePoint(at)),
             );
           }
         }
@@ -4439,6 +4470,7 @@ export function App(): JSX.Element {
         onPropertyModalChange: toolModalChange('anchor-delete-impact'),
         // 項目 6: 時刻レールの右クリック「この錨の開始年を変える」の受け口。
         anchorStartEdit: anchorStartEditStore,
+        draftStatus: propertyDraftStatus,
         onFocusFeatureCamera: focusCameraOnFeature,
         // 増分 3 / N-15: 追加を確定したあとの素性入力を **素性欄の位置**に出す。
         addDraft: addDraftStore,
@@ -4487,6 +4519,7 @@ export function App(): JSX.Element {
       endHereRefusalFor,
       resolveDeleteImpactFor,
       anchorStartEditStore,
+      propertyDraftStatus,
     ],
   );
 
@@ -4673,7 +4706,7 @@ export function App(): JSX.Element {
               store={store}
               optionBar={optionBarStore}
               resolveFeature={featureByIdAt}
-              describeAbsent={(d, t, id) => absentSelectionAt(d, id, t, calendar)}
+              describeAbsent={describeAbsentTarget}
             />
             {/* 増分 5a: アプリバーを 32px 固定にするために、深さ・格子・測量の読み取りを
                 オプションバーの設定欄へ降ろした（設計書 §B.4「個別フォーカスの 4 部品は
@@ -4736,6 +4769,7 @@ export function App(): JSX.Element {
               ids={knifeBootstrap.ids}
               reusableVertex={knifeBootstrap.reusableVertex}
               resolveFeature={knifeBootstrap.resolveFeature}
+              describeAbsent={describeAbsentTarget}
               resolveStore={knifeBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
@@ -4767,6 +4801,7 @@ export function App(): JSX.Element {
               ids={mergeBootstrap.ids}
               reusableVertex={mergeBootstrap.reusableVertex}
               resolveFeatures={mergeBootstrap.resolveFeatures}
+              describeAbsent={describeAbsentTarget}
               resolveStore={mergeBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
@@ -4792,6 +4827,7 @@ export function App(): JSX.Element {
               store={store}
               startProcess={reparentBootstrap.startProcess}
               resolveFeatures={reparentBootstrap.resolveFeatures}
+              describeAbsent={describeAbsentTarget}
               resolveStore={reparentBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
@@ -4824,6 +4860,7 @@ export function App(): JSX.Element {
               startProcess={ringEditBootstrap.startProcess}
               ids={ringEditBootstrap.ids}
               resolveFeature={ringEditBootstrap.resolveFeature}
+              describeAbsent={describeAbsentTarget}
               resolveStore={ringEditBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
               current={ringEditBootstrap.current}
@@ -4856,6 +4893,7 @@ export function App(): JSX.Element {
               startProcess={drillBootstrap.startProcess}
               ids={drillBootstrap.ids}
               resolveFeature={drillBootstrap.resolveFeature}
+              describeAbsent={describeAbsentTarget}
               resolveStore={drillBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
@@ -5267,7 +5305,7 @@ function cascadedImpactsOf(
 ): readonly CascadedImpact[] {
   return cascaded.map((c) => ({
     name: featureByIdAt(root, c.at, c.featureId)?.attributes.name ?? anyYearName(c.featureId) ?? '',
-    yearLabel: formatYear(c.at.year),
+    yearLabel: formatTimePoint(c.at),
     whole: c.whole,
   }));
 }

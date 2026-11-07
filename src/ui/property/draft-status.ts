@@ -16,10 +16,34 @@ import type { FeatureId } from '../../domain/ids';
 
 export type DraftStatusListener = (featureId: FeatureId | null) => void;
 
+/**
+ * 記録を変える操作を、打ちかけの板で止める口（B156）。素性欄が `featureId` の打ちかけを抱えていれば、
+ * 板を出して `true` を返す（`proceed` は［入力中の内容を捨てる］を選んだときだけ走る）。抱えていなければ
+ * 何もせず `false` を返す（呼び出し側がそのまま続ける）。
+ */
+export type DraftChangeGuard = (featureId: FeatureId, proceed: () => void) => boolean;
+
 /** 「いま打ちかけを抱えている地物」を伝える極小の pub/sub。 */
 export class PropertyDraftStatusStore {
   private dirtyFeatureId: FeatureId | null = null;
   private readonly listeners = new Set<DraftStatusListener>();
+  private guard: DraftChangeGuard | null = null;
+
+  /** 素性欄が板を出す手を預ける。返した関数で外す。 */
+  setGuard(guard: DraftChangeGuard): () => void {
+    this.guard = guard;
+    return () => {
+      if (this.guard === guard) this.guard = null;
+    };
+  }
+
+  /**
+   * 時刻レール・地図の右クリック・素性欄のボタンから記録を変える前に通す、**入口 1 か所**
+   * （教訓 5.75）。止めた（板を出した）なら `true`。
+   */
+  askBeforeChange(featureId: FeatureId, proceed: () => void): boolean {
+    return this.guard === null ? false : this.guard(featureId, proceed);
+  }
 
   /** いま打ちかけを抱えている地物（無ければ null）。 */
   get(): FeatureId | null {

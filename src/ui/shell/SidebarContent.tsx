@@ -97,6 +97,9 @@ function featureLookupOf(
     featureAt(featureId: FeatureId): Feature | null {
       return featuresAt(getRoot(), getTime()).find((f) => f.id === featureId) ?? null;
     },
+    featureAtTime(featureId: FeatureId, time: TimePoint): Feature | null {
+      return featuresAt(getRoot(), time).find((f) => f.id === featureId) ?? null;
+    },
   };
 }
 
@@ -187,6 +190,8 @@ export interface SidebarContentDeps<S> {
   readonly onPropertyModalChange?: (open: boolean) => void;
   /** 時刻レールの右クリック「この錨の開始年を変える」の要求の口（項目 6）。 */
   readonly anchorStartEdit?: AnchorStartEditStore;
+  /** 素性欄の打ちかけの口。記録を変える操作が板を出させるために、ホストが持って渡す（B156）。 */
+  readonly draftStatus?: PropertyDraftStatusStore;
   /**
    * Focus the camera on the feature just selected from a一覧 row (錨一覧 HB5-3 AND
    * 地物一覧 A1 — both導線 share the SAME fit path, the user's「地物一覧にも視点移動が
@@ -271,6 +276,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     onDraftConfirmChange,
     onPropertyModalChange,
     anchorStartEdit,
+    draftStatus: hostDraftStatus,
     onFocusFeatureCamera,
     addDraft,
     focusStore,
@@ -285,7 +291,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
   // 一覧が要求し、素性欄が受け取る。**DOM を名前で探さない**（結合点 #3 の反省）。
   const nameFieldFocus = new NameFieldFocusStore();
   // 「素性欄がいま打ちかけを抱えている地物」を一覧へ知らせる口（手直し B11 / N-04）。
-  const draftStatus = new PropertyDraftStatusStore();
+  const draftStatus = hostDraftStatus ?? new PropertyDraftStatusStore();
 
   const dispatch: EditDispatch = editDispatch ?? {
     // 教訓 5.7: the SAVE trigger is fully wired + observable; the live edit-apply

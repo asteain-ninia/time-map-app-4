@@ -50,10 +50,11 @@ import { EDIT_MODE } from '../state/session';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
+import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
-import { formatYear } from '../timeline/time-display';
+import { formatTimePoint } from '../timeline/time-display';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
 
@@ -108,6 +109,8 @@ export const NO_REPARENT_DRAW_SINK: ReparentDrawSink = {
 
 export interface ReparentToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /** U13 process-start adapter (host-bound; createLiveAffiliationBinding). */
   readonly startProcess: StartAffiliationProcess<S>;
   /** The features effective at the reparent anchor time (live-lookup). */
@@ -558,6 +561,12 @@ export function ReparentToolController<S>(
       : reparent.newParentId === null
         ? REPARENT_STRINGS.stage(2)
         : REPARENT_STRINGS.stage(3);
+  // 掴んだ地物が 1 件も引けない（その年に存在しない）ときは、上の帯と同じ言い方で言う（B158）。
+  const reparentAbsentText = useAbsentTargetText(
+    store,
+    props.describeAbsent,
+    reparent.targetIds[0] ?? reparent.targetId,
+  );
   const reparentTargetName = useMemo(() => {
     if (reparent.targetId === null) return null;
     const features = resolveFeatures();
@@ -568,7 +577,7 @@ export function ReparentToolController<S>(
       .map((id) => describeFeatureById(features, id))
       .filter((n): n is string => n !== null);
     const head = names[0];
-    if (head === undefined) return null;
+    if (head === undefined) return reparentAbsentText;
     const target =
       names.length === 1 ? head : REPARENT_STRINGS.targetWithRest(head, names.length - 1);
     if (optionsOpen) {
@@ -579,7 +588,7 @@ export function ReparentToolController<S>(
         ? REPARENT_STRINGS.parentUnset
         : (describeFeatureById(features, reparent.newParentId) ?? REPARENT_STRINGS.parentUnset);
     return REPARENT_STRINGS.targetWithParent(target, parent);
-  }, [reparent.targetId, reparent.targetIds, reparent.newParentId, optionsOpen, resolveFeatures]);
+  }, [reparent.targetId, reparent.targetIds, reparent.newParentId, optionsOpen, resolveFeatures, reparentAbsentText]);
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。
@@ -767,7 +776,7 @@ export function ReparentToolController<S>(
           initialChoice={optionsChoice}
           initialParentId={reparent.newParentId}
           eligibility={eligibility}
-          yearLabel={formatYear(anchorTime().year)}
+          yearLabel={formatTimePoint(anchorTime())}
           message={reparent.message}
           committing={deferred.busy}
           onConfirm={confirmFromDialog}

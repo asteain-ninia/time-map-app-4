@@ -45,6 +45,7 @@ import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { EDIT_TOOL_STRINGS } from '../shell/strings';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
+import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
 
@@ -96,6 +97,8 @@ export const NO_MERGE_DRAW_SINK: MergeDrawSink = {
 
 export interface MergeToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /**
    * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。結んでできる
    * 地物は無期限なので、移す側の地物は渡さない（空）。年の計算は確定と同じ（ホストが渡す）。
@@ -402,9 +405,11 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   const mergeArmedHoldsBar = mergeArmed && isMergeActive;
   const mergeStage =
     merge.flow === MERGE_FLOW.Choosing ? MERGE_STRINGS.stage(2) : MERGE_STRINGS.stage(1);
+  // 1 件目がその年に存在しないときは、上の帯と同じく「（この年には存在しません）」と言う（B158）。
+  const mergeAbsentText = useAbsentTargetText(store, props.describeAbsent, merge.targetIds[0] ?? null);
   const mergeTargetName = useMemo(
-    () => describeMergeTargets(resolveFeatures(), merge.targetIds),
-    [resolveFeatures, merge.targetIds],
+    () => describeMergeTargets(resolveFeatures(), merge.targetIds, mergeAbsentText),
+    [resolveFeatures, merge.targetIds, mergeAbsentText],
   );
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
@@ -585,12 +590,13 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
 function describeMergeTargets(
   features: readonly Feature[],
   targetIds: readonly FeatureId[],
+  absentFirst: string | null,
 ): string | null {
   const first = targetIds[0];
   if (first === undefined) return null;
   const feature = features.find((f) => f.id === first);
-  if (feature === undefined) return null;
-  const firstName = describeOptionBarTarget(feature);
+  if (feature === undefined && absentFirst === null) return null;
+  const firstName = feature === undefined ? (absentFirst ?? '') : describeOptionBarTarget(feature);
   const rest = targetIds.length - 1;
   return rest === 0 ? firstName : EDIT_TOOL_STRINGS.targetWithMore(firstName, rest);
 }

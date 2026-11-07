@@ -63,6 +63,7 @@ import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
+import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
@@ -115,6 +116,8 @@ export type CircleWorldRadius = () => number;
 
 export interface KnifeToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /**
    * オプションバー（設計書 §C.4）。**確定の列はここへ出す**（増分 5d / E-2）――
    * 地図の下端中央に浮かせていた列を降ろすことで、地図のクリックを奪う事故（K-2）が
@@ -1146,11 +1149,14 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         return KNIFE_STRINGS.stage(4);
     }
   }, [knife.state.phase]);
+  // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
+  // 「（この年には存在しません）」と言う（B158）。
+  const knifeAbsentText = useAbsentTargetText(store, props.describeAbsent, knife.targetId);
   const knifeTargetName = useMemo(() => {
-    if (knife.targetId === null) return null;
+    if (knife.targetId === null) return knifeAbsentText;
     const feature = resolveFeature(knife.targetId);
-    return feature === undefined ? null : describeOptionBarTarget(feature);
-  }, [knife.targetId, resolveFeature]);
+    return feature === undefined ? knifeAbsentText : describeOptionBarTarget(feature);
+  }, [knife.targetId, resolveFeature, knifeAbsentText]);
   // 継承先の板の「○○として残る」の名前（種別を添えない素の表示名）。
   const knifeTargetDisplayName = useMemo(() => {
     if (knife.targetId === null) return undefined;

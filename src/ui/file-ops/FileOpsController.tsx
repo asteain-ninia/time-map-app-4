@@ -32,7 +32,7 @@ import {
 } from '../../domain/persistence/pre-save';
 import { resolveAt } from '../../domain/anchor-series';
 import type { TimePoint } from '../../domain/time/time-point';
-import { formatYear } from '../timeline/time-display';
+import { formatTimePoint } from '../timeline/time-display';
 import type {
   BackupListing,
   LoadResponse,
@@ -757,7 +757,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const lines = preSaveConfirmLines(
           problems,
           (id, at) => nameOfFeatureIn(domain, id, at, calendar),
-          (at) => formatYear(at.year),
+          (at) => formatTimePoint(at),
         );
         preSaveWaitingRef.current = true;
         const confirmed = await new Promise<boolean>((resolve) => {

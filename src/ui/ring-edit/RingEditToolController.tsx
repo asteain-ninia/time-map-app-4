@@ -52,6 +52,7 @@ import { useTargetStillThere } from '../shell/useTargetStillThere';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
+import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { RING_KIND, type RingKind } from '../../domain/ring';
@@ -91,6 +92,8 @@ export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 export interface RingEditToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /** オプションバー（設計書 §C.4）。確定の列はここへ出す（増分 5d / E-2）。 */
   readonly optionBar?: OptionBarStore | undefined;
   /** U24→U13 confirm adapter (host-bound; createLiveEditBinding + confirmRingEdit). */
@@ -591,11 +594,14 @@ export function RingEditToolController<S>(
   // 空へ」と書くと、構えていない道具が構えている道具の押し込みを踏み消す。
   const ringStage =
     ring.targetId === null ? RING_EDIT_STRINGS.stage(1) : RING_EDIT_STRINGS.stage(2);
+  // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
+  // 「（この年には存在しません）」と言う（B158）。
+  const ringAbsentText = useAbsentTargetText(store, props.describeAbsent, ring.targetId);
   const ringTargetName = useMemo(() => {
-    if (ring.targetId === null) return null;
+    if (ring.targetId === null) return ringAbsentText;
     const feature = resolveFeature(ring.targetId);
-    return feature === undefined ? null : describeOptionBarTarget(feature);
-  }, [ring.targetId, resolveFeature]);
+    return feature === undefined ? ringAbsentText : describeOptionBarTarget(feature);
+  }, [ring.targetId, resolveFeature, ringAbsentText]);
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。

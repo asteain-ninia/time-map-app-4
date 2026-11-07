@@ -319,7 +319,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         // 手直し）。旧版は端で押すたびに「端の 0 年へ移動しました」と言っていたが、
         // 1 年も動いていないので画面が嘘をつく。
         if (compare(t.currentTime, edge, t.calendar) === 0) {
-          refuse(RAIL_STRINGS.alreadyAtEdge(formatYear(edge.year)));
+          refuse(RAIL_STRINGS.alreadyAtEdge(formatTimePoint(edge)));
           return;
         }
         // 下書きの板で止まったら、動いたとは言わない（B112）。動いたら、端で止まったことと
@@ -328,7 +328,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           pendingMoveRef.current = {
             point: edge,
             say: (trailers) => {
-              refuse(RAIL_STRINGS.stepClampedTo(formatYear(edge.year)) + trailers);
+              refuse(RAIL_STRINGS.stepClampedTo(formatTimePoint(edge)) + trailers);
             },
           };
         });
