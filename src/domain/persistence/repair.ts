@@ -1360,10 +1360,31 @@ function withoutIneffectiveOptions(
       note: KEEP_LEAF_WITH_CHILDREN_NOTE,
     };
   }
-  const effective = options.filter((o) => !intervalRepairHasNoEffect(o.id, inc, project, calendar));
+  const effective = options
+    .filter((o) => !intervalRepairHasNoEffect(o.id, inc, project, calendar))
+    .filter((o) => !(isDropOption(o.id) && isNeverParentEmptyAggregateRow(inc, project)));
   return effective.length === options.length
     ? { options }
     : { options: effective, note: PERSISTENCE_MESSAGES.repairNoEffectNote };
+}
+
+/**
+ * 下位領域を **どの年にも** 持たない集約地物の行か（所有者の裁定 2026-11-03「読み込みの修復で、下位領域を
+ * どの年にも持たない集約地物の行: 『読み込みから除外』は要らない。選べるのは『そのまま残す』か『末端地物に
+ * する』」）。この行からは除外の方法を外す。どの年・どの記録にも、この地物を上位領域にする地物が居ないかで
+ * 見る（自分の系列を持つかどうかは問わない）。
+ *
+ * 「末端地物にする」は足していない。集約地物は形を持たないので、末端にするには形の出どころが要るが、
+ * どの年にも下位領域が居ない集約地物には子の和も無い（形の無い末端は「形の無い末端」として別の違反になり、
+ * その行は除外しか選べない）。出どころの決め方は所有者の判断待ち（`docs/現状.md` の B149）。
+ */
+function isNeverParentEmptyAggregateRow(inc: Inconsistency, project: DomainProject): boolean {
+  if (inc.kind !== INCONSISTENCY.ShapePreservation || inc.detail !== 'aggregate-no-children') return false;
+  const id = inc.featureIds[0];
+  if (id === undefined) return false;
+  return !project.histories.some((h) =>
+    h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id !== id && f.parentId === id)),
+  );
 }
 
 /**
@@ -1409,8 +1430,10 @@ function withTriedOptionsMoved(
   const drops = settled.options.filter((o) => isDropOption(o.id));
   return {
     options: [...fresh, ...retried, ...drops],
+    // 残りが除外だけと言うのは、除外が本当に残っているときだけ（どの年にも下位領域の無い集約地物の行には
+    // 除外が無い）。
     note:
-      fresh.length > 0
+      fresh.length > 0 || drops.length === 0
         ? PERSISTENCE_MESSAGES.repairTriedMovedNote
         : PERSISTENCE_MESSAGES.repairTriedOnlyDropNote,
   };
