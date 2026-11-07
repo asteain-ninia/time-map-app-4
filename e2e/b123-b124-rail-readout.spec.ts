@@ -6,6 +6,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { formatYear } from '../src/ui/timeline/time-display';
 
 import {
@@ -118,7 +119,7 @@ test.describe('B124 — 時間軸のレーンに錨の名前を出す（帯に�
       await jumpToYear(page, 1200);
       await selectRow(page, PARENT_NAME, PARENT_ID);
       await page.getByTestId('sidebar-tab-properties').click();
-      await page.getByTestId('basic-info').getByLabel('名前').fill('のちの連邦');
+      await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel).fill('のちの連邦');
       await page.getByTestId('save-button').click();
       await expect(page.getByTestId('save-message')).toHaveCount(0);
 

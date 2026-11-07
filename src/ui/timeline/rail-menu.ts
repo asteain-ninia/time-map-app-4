@@ -19,6 +19,8 @@
 //
 // 組み立ては純粋で、可否と理由をここ 1 か所で決める（出す=起きる、教訓 5.6）。
 
+import { PROPERTY_STRINGS } from '../property/messages';
+
 import { RAIL_STRINGS } from './rail-strings';
 
 export const RAIL_MENU_ITEM = {
@@ -88,7 +90,10 @@ export function composeRailMenu(input: RailMenuInput): readonly RailMenuItem[] {
       // 削除より上に置く（地図の右クリックと同じ順。「消す」と言われる操作の実体はたいてい終わり）。
       item(
         RAIL_MENU_ITEM.EndAtAnchor,
-        RAIL_STRINGS.menuEndAtAnchor(input.endLabel),
+        // **素性欄のボタンと同じ文**（`PROPERTY_STRINGS.endHereLabel`）を引く ―― 同じ操作を
+        // 別の言い方で呼ぶと、別の操作に見える。文言の表は何も読み込まない決まりなので、
+        // 表どうしをつながず、ここで素性欄の表から引く。
+        PROPERTY_STRINGS.endHereLabel(input.endLabel),
         editReason ?? input.endRefusal,
       ),
       item(
