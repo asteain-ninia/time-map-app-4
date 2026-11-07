@@ -23,6 +23,7 @@
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -412,8 +413,8 @@ export function RingEditToolController<S>(
       // 大域の取り消しへ届く（分ける・穴あけと同じ形）。
       if (
         ringHasUndoPoint &&
-        (e.ctrlKey || e.metaKey) &&
-        (e.key === 'z' || e.key === 'Z')
+        // 点を戻す打鍵は 1 か所で決める（断りの判定と同じ 1 本。`shell/tool-keys.ts`）。
+        undoesToolPoint(DRAFTING_TOOL.RingEdit, e)
       ) {
         e.preventDefault();
         ring.undoLastVertex();

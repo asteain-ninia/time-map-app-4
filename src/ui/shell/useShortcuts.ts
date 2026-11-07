@@ -25,6 +25,7 @@ import {
   editableTargetFromEvent,
   isEditableTarget,
 } from './focus-guard';
+import type { ToolKeyStroke } from './tool-keys';
 import { MAP_FOCUS_ONLY_COMMANDS, NO_REPEAT_COMMANDS, focusIsOnMap } from './map-focus-scope';
 import {
   DISPATCH_RESULT,
@@ -65,7 +66,7 @@ export interface UseShortcutsOptions {
    * （Escape / Ctrl+Z）に断り文を出すと嘘になるので、何を言うかは呼び出し側が打鍵ごとに決める
    * （`focus-owner.ts` の `shortcutRefusalOf`）。
    */
-  readonly onSuspendedRefusal?: (id: CommandId) => void;
+  readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
 }
 
 /**
@@ -193,7 +194,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
         // 呼び出し側が組み合わせで見る（`focus-owner.ts` の `shortcutRefusalOf`）。
         if (e.defaultPrevented) return;
         // 実行はしない。**理由だけ**を呼び出し側へ渡す（preventDefault もしない）。
-        onSuspendedRefusal?.(id);
+        onSuspendedRefusal?.(id, e);
         return;
       }
 

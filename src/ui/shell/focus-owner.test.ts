@@ -9,6 +9,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { COMMAND_ID } from './commands';
+import { DRAFTING_TOOL, type ToolKeyStroke } from './tool-keys';
+
+/** 打鍵の形（Ctrl は ctrl が真のとき）。 */
+const key = (k: string, ctrl = false): ToolKeyStroke => ({ key: k, ctrlKey: ctrl, metaKey: false });
 
 import {
   FOCUS_OWNER,
@@ -107,12 +111,25 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
 
   it('B141: 道具の下書き中は、道具が受けない打鍵（U・Delete）にだけ断りを出す', () => {
     const tool = FOCUS_OWNER.ToolDrawing;
-    expect(shortcutRefusalOf(tool, COMMAND_ID.ToolsSurvey)).toBe(SHORTCUT_REFUSAL.Tool);
-    expect(shortcutRefusalOf(tool, COMMAND_ID.EditDelete)).toBe(SHORTCUT_REFUSAL.Tool);
+    const knife = [DRAFTING_TOOL.Knife];
+    expect(shortcutRefusalOf(tool, COMMAND_ID.ToolsSurvey, key('u'), knife)).toBe(SHORTCUT_REFUSAL.Tool);
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditDelete, key('Delete'), knife)).toBe(SHORTCUT_REFUSAL.Tool);
     // 道具が自分で受けて実際に効いている打鍵に「使えません」と言うと嘘になる。
-    expect(shortcutRefusalOf(tool, COMMAND_ID.EditDeselect)).toBeNull();
-    expect(shortcutRefusalOf(tool, COMMAND_ID.EditUndo)).toBeNull();
-    expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo)).toBeNull();
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditDeselect, key('Escape'), knife)).toBeNull();
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditUndo, key('z', true), knife)).toBeNull();
+  });
+
+  it('B141 の手直し: やり直しは打鍵の組み合わせで決める（分けるは Ctrl+Shift+Z を受け、Ctrl+Y は受けない）', () => {
+    const tool = FOCUS_OWNER.ToolDrawing;
+    const knife = [DRAFTING_TOOL.Knife];
+    // Ctrl+Shift+Z は分けるが z として受けて点を戻すので黙る。
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo, key('Z', true), knife)).toBeNull();
+    // Ctrl+Y はどの道具も受けないので、以前は黙って何も起きなかった。断る。
+    expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo, key('y', true), knife)).toBe(SHORTCUT_REFUSAL.Tool);
+    // 測るは点を戻さないので、測っている最中の Ctrl+Z も断る。
+    expect(
+      shortcutRefusalOf(tool, COMMAND_ID.EditUndo, key('z', true), [DRAFTING_TOOL.Survey]),
+    ).toBe(SHORTCUT_REFUSAL.Tool);
   });
 
   it('断りの種類は持ち主で決まり、Escape はどの持ち主でも黙る', () => {

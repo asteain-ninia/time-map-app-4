@@ -30,6 +30,7 @@
 // 積極的な状態だからで、載っていないうちに通すと行き先の無い打鍵になる。
 
 import { COMMAND_ID, type CommandId } from './commands';
+import { toolReceivesKey, type DraftingTool, type ToolKeyStroke } from './tool-keys';
 
 /** 鍵盤の持ち主の語彙（設計書 §D.1 の 6 値）。 */
 export const FOCUS_OWNER = {
@@ -152,7 +153,7 @@ export function promotesOnContextMenu(input: Pick<FocusOwnerInput, 'toolDrawing'
  * **B141: 道具の下書きを足した。** 以前は「道具が持っているときは Escape / Ctrl+Z が道具側で
  * 実際に効いているので、断り文を出すと嘘になる」として外していた。それが正しいのはその打鍵
  * だけで、分けるの線を引いている最中の `U`（測る）や Delete は、どの道具も受けずに黙って
- * 止まっていた。道具が自分で受ける打鍵だけを {@link TOOL_HANDLED_SHORTCUTS} で外す。
+ * 止まっていた。道具が自分で受ける打鍵だけを外す（打鍵の組み合わせで見る。`tool-keys.ts`）。
  */
 export function explainsRefusal(owner: FocusOwner): boolean {
   return (
@@ -161,24 +162,6 @@ export function explainsRefusal(owner: FocusOwner): boolean {
     owner === FOCUS_OWNER.ToolDrawing
   );
 }
-
-/**
- * **道具が下書きを持っているあいだ、道具が自分で受ける打鍵**（B141）。断り文を出さない。
- *
- * - Escape（選択の解除）: どの道具も下書きを捨てる・対象を離す段に使う。
- * - Ctrl+Z（取り消し）: 追加・分ける・輪郭・穴あけは打った点を 1 つ戻す。
- * - Ctrl+Y / Ctrl+Shift+Z（やり直し）: 道具は Ctrl+Shift+Z を `z` の打鍵として受け、点を戻す
- *   （`KnifeToolController` などは Shift を見ない）。断ると、実際に起きたことと食い違う。
- *
- * 戻す点が無い局面では取り消し・やり直しは大域へ通す（`App.tsx` の `HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT`）
- * ので、ここに来ない。7 つの道具（追加・分ける・結ぶ・所属変更・輪郭・穴あけ・測る）の打鍵の
- * 受け口は、どれもこの 3 つと Enter（大域の割り当てが無い）しか見ない（2026-11-07 に読んだ）。
- */
-export const TOOL_HANDLED_SHORTCUTS: ReadonlySet<CommandId> = new Set<CommandId>([
-  COMMAND_ID.EditDeselect,
-  COMMAND_ID.EditUndo,
-  COMMAND_ID.EditRedo,
-]);
 
 /** 止めた打鍵に添える断りの種類（B141）。次の一手が違うので、文も違う。 */
 export const SHORTCUT_REFUSAL = {
@@ -196,9 +179,20 @@ export type ShortcutRefusal = (typeof SHORTCUT_REFUSAL)[keyof typeof SHORTCUT_RE
  * 止めた打鍵に何を言うか（B141）。言わないなら null。
  *
  * Escape はダイアログ・板を閉じる打鍵で、道具では下書きを捨てる打鍵なので、どの持ち主でも黙る。
- * 道具が持っているときは、道具が自分で受ける打鍵（{@link TOOL_HANDLED_SHORTCUTS}）も黙る。
+ * 道具が持っているときは、作業中の道具が **その打鍵の組み合わせ**を自分で受けるなら黙る
+ * （`tool-keys.ts` の `toolReceivesKey`）。B141 の手直し: 以前はコマンド単位（取り消し・やり直し
+ * の全体）で外していたので、分けるが受けない Ctrl+Y まで黙っていた。同じ「やり直し」でも
+ * Ctrl+Shift+Z は分けるが z として受けて点を戻すので、組み合わせで見ないと決まらない。
+ *
+ * 戻す点が無い局面では取り消し・やり直しは大域へ通す（`App.tsx` の `HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT`）
+ * ので、ここに来ない。
  */
-export function shortcutRefusalOf(owner: FocusOwner, id: CommandId): ShortcutRefusal | null {
+export function shortcutRefusalOf(
+  owner: FocusOwner,
+  id: CommandId,
+  stroke?: ToolKeyStroke,
+  draftingTools: readonly DraftingTool[] = [],
+): ShortcutRefusal | null {
   if (id === COMMAND_ID.EditDeselect) return null;
   switch (owner) {
     case FOCUS_OWNER.Modal:
@@ -206,7 +200,9 @@ export function shortcutRefusalOf(owner: FocusOwner, id: CommandId): ShortcutRef
     case FOCUS_OWNER.Popover:
       return SHORTCUT_REFUSAL.Popover;
     case FOCUS_OWNER.ToolDrawing:
-      return TOOL_HANDLED_SHORTCUTS.has(id) ? null : SHORTCUT_REFUSAL.Tool;
+      return stroke !== undefined && draftingTools.some((tool) => toolReceivesKey(tool, stroke))
+        ? null
+        : SHORTCUT_REFUSAL.Tool;
     case FOCUS_OWNER.Text:
     case FOCUS_OWNER.Map:
     case FOCUS_OWNER.None:

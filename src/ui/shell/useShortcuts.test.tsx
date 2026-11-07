@@ -353,7 +353,7 @@ describe('止めている間の断り（B141）', () => {
   it('地図に焦点があるときの U は、止めた理由を呼び出し側へ渡す', () => {
     const refusal = mountRefusal();
     fireEvent.keyDown(document.body, { key: 'u' });
-    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.ToolsSurvey);
+    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.ToolsSurvey, expect.objectContaining({ key: expect.any(String) }));
   });
 
   it('地図の外に焦点があるときの U は、止めていなくても効かないので断らない', () => {
@@ -380,7 +380,7 @@ describe('止めている間の断り（B141）', () => {
     expect(refusal).not.toHaveBeenCalled();
     // 受けていない打鍵は今までどおり断る。
     fireEvent.keyDown(row, { key: 'Delete' });
-    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete);
+    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete, expect.objectContaining({ key: expect.any(String) }));
   });
 
   it('押しっぱなしの繰り返しでは断りを書き直さない', () => {
@@ -388,6 +388,6 @@ describe('止めている間の断り（B141）', () => {
     fireEvent.keyDown(window, { key: 'Delete', repeat: true });
     expect(refusal).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'Delete' });
-    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete);
+    expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete, expect.objectContaining({ key: expect.any(String) }));
   });
 });

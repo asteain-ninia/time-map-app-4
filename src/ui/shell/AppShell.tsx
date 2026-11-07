@@ -15,6 +15,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import type { SessionStore } from '../state/store';
 import { CommandRegistry, type CommandId } from './commands';
+import type { ToolKeyStroke } from './tool-keys';
 import { MapSizeStore } from './map-resize';
 import { buildDefaultKeymap } from './default-keymap';
 import { useShortcuts } from './useShortcuts';
@@ -90,7 +91,7 @@ export interface AppShellProps<S> {
    * 止めている間に「効かなかった」ことを伝える口（増分 3）。ダイアログ・板・道具の下書きが
    * 鍵盤を持っているときに呼び出し側が渡す（`focus-owner.ts` の `explainsRefusal`。B141）。
    */
-  readonly onSuspendedShortcut?: ((id: CommandId) => void) | undefined;
+  readonly onSuspendedShortcut?: ((id: CommandId, stroke: ToolKeyStroke) => void) | undefined;
   /**
    * メニューが開いた／閉じたことの報せ（増分 5 の手直し D4 / 設計書 §D.1 の「鍵盤の
    * 持ち主」）。メニューを開いているあいだは鍵盤の持ち主がメニューになるので、呼び出し
