@@ -160,7 +160,9 @@ function carveDirectDomains(
     const split = splitHistoryAt(original, boundaries, calendar);
     const entries = [...split.series.entries];
     const cuts: TimeInterval[] = [];
-    let touched = split !== original;
+    // 割っただけでは「変えた」と数えない（新しい面が直轄領に重ならないとき、中身の同じ錨が 1 本増えていた。
+    // 2026-11-08 の審査の 3(b)）。削った・無くした錨が 1 つでもあるときだけ、割った系列を使う。
+    let touched = false;
     entries.forEach((entry, i) => {
       if (!inside(entry.start, presence, calendar)) return;
       const dd = entry.anchor.snapshot.features.find((f) => f.id === ddId);
@@ -182,7 +184,9 @@ function carveDirectDomains(
         }
       }
       const cut = subtractAcrossSeam(ddShape, childShape, ddVertices.map((v) => v.coordinate));
-      if (cut.kind === 'rejected') return; // 削れない → 触らない。
+      // 削れない → この錨は触らない。重なりが残るが黙って消えはしない: 確定の重なりの検出は足した面が効く
+      // 後の年まで見る（`createLiveAddBinding` の B129 の検出）ので、残った年の「新しい面 × 直轄領」が板に出る。
+      if (cut.kind === 'rejected') return;
       if (cut.kind === 'empty') {
         // 覆い尽くされた: この錨の区間から直轄領を無くす。
         cuts.push({ start: entry.start, end: entryEffectiveEnd(entries, i, calendar) });
@@ -215,6 +219,35 @@ function carveDirectDomains(
     if (series.entries.length > 0) histories.push({ featureId: ddId, series });
   }
   return changed ? { ...root, histories } : root;
+}
+
+/**
+ * `parentId` が **どこかの年で** 「形を持ったまま下位領域を持つ」末端のまま残っているか（後始末の手順 3 が
+ * 形を解けず・面積を保てずに作り替えなかった年があるか）。見る年は、親が末端として載る錨の始まりと、親を
+ * 上位領域にする地物の錨の始まり（作り替えに失敗したときは親の錨が子の境で割れていないので、子の始まりでも
+ * 見る）。確定のあとに状態行で「整えられなかった」と言うかの判定（`ui/add-settle-note.ts`）。描いた年の親しか
+ * 見ないと、描いた年には集約地物で後の年に末端へ戻る錨がある形を見落とす（2026-11-08 の審査の 3(c)）。純粋。
+ */
+export function parentLeftLeafWithChildren(root: DomainProject, parentId: FeatureId, calendar: Calendar): boolean {
+  const times: TimePoint[] = [];
+  for (const h of root.histories) {
+    for (const e of h.series.entries) {
+      const fs = e.anchor.snapshot.features;
+      const here = fs.find((f) => f.id === parentId);
+      if ((here !== undefined && here.kind === FEATURE_KIND.Leaf) || fs.some((f) => f.parentId === parentId)) {
+        times.push(e.start);
+      }
+    }
+  }
+  return times.some((t) => {
+    const state = effectiveStateAt(root, t, calendar);
+    const parent = state.features.find((f) => f.id === parentId);
+    return (
+      parent !== undefined &&
+      parent.kind === FEATURE_KIND.Leaf &&
+      state.features.some((f) => f.id !== parentId && f.parentId === parentId)
+    );
+  });
 }
 
 /**

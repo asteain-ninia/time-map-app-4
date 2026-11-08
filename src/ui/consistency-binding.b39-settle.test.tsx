@@ -320,6 +320,22 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(reloadIssues(two)).toEqual([]);
   });
 
+  it('新しい面が直轄領に重ならない（親の外に描いた 2 人目）: 直轄領の錨は増えない（審査の 3(b)）', () => {
+    const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
+    const one = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;
+    const dd = [...directDomainIds(one)][0]!;
+    const ddBefore = one.histories.find((h) => h.featureId === dd)!;
+    expect(ddBefore.series.entries.map((e) => e.start.year)).toEqual([1000]);
+    // 1100 年に、親の外（重ならない所）へ上位領域を P にして描く。直轄領からは何も削れない。
+    const two = add(one, face('C2', box(50, 60, 10, 20), 1100, P), 1100).state;
+    const ddAfter = two.histories.find((h) => h.featureId === dd)!;
+    // 直す前は、割っただけの中身の同じ錨が 1100 年に 1 本増えていた（[1000, 1100]）。
+    expect(ddAfter.series.entries.map((e) => e.start.year)).toEqual([1000]);
+    expect(ddAfter).toBe(ddBefore);
+    expect(areaAt(two, dd, 1100)).toBeCloseTo(1500, 6);
+    expect(loadIssues(two)).toEqual([]);
+  });
+
   it('上位領域を直轄領にして足しても（画面の候補には出ないが）、直轄領の上位領域の下へ付け替え、鎖を作らない', () => {
     const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
     const one = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;

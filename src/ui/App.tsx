@@ -199,6 +199,7 @@ import {
 } from './shell/commands';
 import { alwaysDrawnIds } from './map/always-drawn';
 import { featureByIdAt, featuresAt, verticesAt, leafShapeAt, leafAtPoint } from './live-lookup';
+import { addCommitStatusText, addParentNotSettledNote } from './add-settle-note';
 import {
   buildVertexDeletePlan,
   reappearsAfterSliceDelete,
@@ -3333,12 +3334,10 @@ export function App(): JSX.Element {
     ): string | null => {
       recordCommit(result, preference, at);
       if (result.status !== PROCESS_STATUS.Committed) return null;
-      const features = featuresAt(result.state, at);
-      const parentId = features.find((f) => f.id === newFeatureId && f.kind === FEATURE_KIND.Leaf)?.parentId;
-      const parent = parentId === undefined ? undefined : features.find((f) => f.id === parentId);
-      return parent?.kind === FEATURE_KIND.Leaf ? APP_STRINGS.addParentNotSettled : null;
+      // 上位領域がどこかの年で末端のまま残っていれば言う（判定は `add-settle-note.ts`。単体で固定）。
+      return addParentNotSettledNote(result.state, newFeatureId, at, calendar);
     },
-    [recordCommit],
+    [recordCommit, calendar],
   );
 
   const onAddCommitted = useCallback(
@@ -3948,13 +3947,9 @@ export function App(): JSX.Element {
         const resolvedText = conflictResolvedMessage(conflictState.pending.conflicts);
         const resolved =
           resolvedText === null ? null : `${conflictState.resolvedNote?.(result.state) ?? ''}${resolvedText}`;
-        // 上位領域を整えられなかった追加（B39）は、解消の文の後ろに文を区切って足す。解消の文が無くても言う。
-        const text =
-          addNote === null
-            ? resolved
-            : resolved === null
-              ? addNote
-              : APP_STRINGS.resolvedThenAddParentNotSettled(resolved);
+        // 上位領域を整えられなかった追加（B39）は、解消の文の後ろに文を区切って足す。解消の文が無くても言う
+        // （組み立ては `add-settle-note.ts`。単体で固定）。
+        const text = addCommitStatusText(resolved, addNote);
         if (text !== null) statusMessageStoreRef.current?.success(text);
       }
       setConflictState(null);
