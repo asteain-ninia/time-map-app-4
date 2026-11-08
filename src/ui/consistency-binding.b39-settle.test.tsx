@@ -661,8 +661,9 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     }
     expect(areaAt(s, dd, 1000)).toBeCloseTo(1500, 6);
     expect(areaAt(s, dd, 1100)).toBeCloseTo(1600 - C_AREA_1100, 6);
-    // 直轄領は 1 つの id で、子の錨に合わせて区間ごとの錨を持つ。親の錨も同じ年で割れる（B190）。
-    expect(startsOf(s, P)).toEqual([1000, 1100]);
+    // 直轄領は 1 つの id で、子の形が変わる年で割れて区間ごとの錨を持つ。親の錨は、子の集合が変わらないので
+    // 1000 年の 1 本のまま（B190。直す前は親も 1100 年で割れ、利用者が置いていない錨が増えた）。
+    expect(startsOf(s, P)).toEqual([1000]);
     expect(startsOf(s, dd)).toEqual([1000, 1100]);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
@@ -843,7 +844,7 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     const lineNotYetMoved = () =>
       project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }]), lineHistory([{ year: 1000, l1: [20, 20] }])]);
 
-    it('1 人目、子が広がる向き: 2 つの順番で、どの年も親・直轄領・子の形が同じになる。順番 A は板に答える。錨の本数も違う（順番 A は親の錨が 1 本のまま）', () => {
+    it('1 人目、子が広がる向き: 2 つの順番で、どの年も親・直轄領・子の形が同じになる。順番 A は板に答える。親の錨はどちらも 1 本のまま', () => {
       // 順番 B。
       const b = addSnapped(parentWithMovingLine(), childOnLine(), 1000, [['l1', 'L']]).state;
       // 順番 A: 線の端はまだ動いていない。
@@ -861,8 +862,8 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
       expect(loadIssues(b)).toEqual([]);
       // 順番 A は、直轄領が描いた年の形のままなので「子 × 直轄領」の板が出る（B194。順番 B は黙って削る）。
       expect(movedA.boardShown).toBe(true);
-      // 記録の形は違う: 順番 B は親の錨が 1100 年で割れる（B190）が、順番 A では親は 1000 年の 1 本のまま。
-      expect(startsOf(b, P)).toEqual([1000, 1100]);
+      // 親の錨はどちらの順番でも 1000 年の 1 本（B190 を直す前は、順番 B で親の錨が 1100 年で割れた）。
+      expect(startsOf(b, P)).toEqual([1000]);
       expect(startsOf(a, P)).toEqual([1000]);
     });
 
