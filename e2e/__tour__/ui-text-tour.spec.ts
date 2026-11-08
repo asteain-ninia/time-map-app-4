@@ -321,7 +321,7 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         [8, 'edit.merge', '結合'],
         [9, 'edit.knife', '分割'],
         [10, 'edit.drill', '穴あけ'],
-        [11, 'edit.ring', 'リング編集'],
+        [11, 'edit.ring', '穴・飛び地'],
         [12, 'edit.vertex', '頂点'],
         [13, 'edit.move', '動かす'],
       ] as const) {

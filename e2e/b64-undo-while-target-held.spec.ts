@@ -46,7 +46,7 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
   for (const { label, tool, count, holdsTarget } of [
     { label: '分割', tool: 'tool-edit.knife', count: 'knife-point-count', holdsTarget: false },
     // 輪郭は面を掴んでいるあいだ、次の Ctrl+Z が面を離す（所有者の裁定）ので、名前を言うのは離したあと。
-    { label: 'リング編集', tool: 'tool-edit.ring', count: 'ring-edit-vertex-count', holdsTarget: true },
+    { label: '穴・飛び地', tool: 'tool-edit.ring', count: 'ring-edit-vertex-count', holdsTarget: true },
     { label: '穴あけ', tool: 'tool-edit.drill', count: 'drill-vertex-count', holdsTarget: false },
   ] as const) {
     test(`${label}: 点を打っているあいだ、元に戻す枠は履歴の名前を言わない`, async () => {

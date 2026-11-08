@@ -7,22 +7,22 @@
 
 export const RING_EDIT_STRINGS = {
   /** Guide: pick the target face whose rings to edit (no face selected yet). */
-  guideSelectTarget: '穴 / 飛び地を編集する面をクリックで選択してください。',
+  guideSelectTarget: '穴・飛び地を追加する面をクリックで選択してください。',
   /** Guide while placing the new ring's vertices (add sub-mode, face chosen). */
   guideDrawRing:
     '穴 / 飛び地の頂点をクリックで追加してください（面の内側なら穴、外側なら飛び地。3 点以上で確定できます）。',
   // 「領土リング」は内部語である。画面の第一表記は §H.1 のとおり「外周／穴／飛び地」で、
   // 消せるのは穴と飛び地だけなので、その 2 つを名指しする（増分 5 の手直し E2）。
   /** Guide: pick the face whose ring to delete (delete sub-mode, no face chosen yet). */
-  guideSelectDeleteTarget: '穴・飛び地を消す面をクリックで選択してください。',
+  guideSelectDeleteTarget: '穴・飛び地を削除する面をクリックで選択してください。',
   /** Guide in the delete sub-mode: click inside a ring to remove it. */
-  guideDeleteRing: '消したい穴・飛び地の内側をクリックしてください。',
+  guideDeleteRing: '削除したい穴・飛び地の内側をクリックしてください。',
   /**
    * The target-selection click missed every face (教訓 5.12: 無反応にしない). The
    * production hit-test is 穴透過, so the 面 must be picked on its SOLID fill — a
    * click in a hole void or off the map surfaces this instead of doing nothing.
    */
-  faceNotFound: '面が見つかりませんでした。編集する面の塗りつぶし部分をクリックしてください。',
+  faceNotFound: '面が見つかりませんでした。対象の面の塗りつぶし部分をクリックしてください。',
   /** The clicked feature was not an individual leaf face (aggregate / point / line). */
   selectLeafTarget: '末端地物を選択してください。',
   /** Confirm the drafted ring (穴 / 飛び地)。語は設計書 §C.4 の［輪郭を確定］を「リング」へ寄せた（2026-11-03 の裁定）。 */
@@ -44,8 +44,8 @@ export const RING_EDIT_STRINGS = {
    * 「リング」「モード」はどちらも §H.1 に無い内部語なので、**何が起きるか**をそのまま言う
    * （増分 5 の手直し E2）。
    */
-  switchToDelete: '穴・飛び地を消す',
-  switchToAdd: '穴・飛び地を足す',
+  switchToDelete: '穴・飛び地を削除',
+  switchToAdd: '穴・飛び地を追加',
   /**
    * 対象欄（240px）の頭に出す段階表示（設計書 §C.4 / バグ狩り #9）。**「手順」の 2 文字を
    * 必ず前に付ける** ―― 「1/2」だけだと「2 件中 1 件」と読み違えられる（§O の B-23）。
@@ -79,7 +79,7 @@ export const RING_REJECT_MESSAGES = {
   'no-enclosing-territory': '穴を作成できる領土が見つかりませんでした。領土の内側をクリックしてください。',
   'hierarchy-invalid': 'リングの階層構造が不正になるため、この形状は確定できません。',
   'target-not-found': '対象のリングが見つかりませんでした。',
-  // N-51 / 技術方針 §6.8。リング編集は利用者が頂点を打つ道具なので、追加の道具と同じ
+  // N-51 / 技術方針 §6.8。この道具は利用者が頂点を打つ道具なので、追加の道具と同じ
   // 「途中に点を打つ」という次の手をそのまま案内できる (文言も追加と同趣旨で揃える)。
   'long-edge':
     'この辺は世界を半周以上します。途中に点を打ってください（1 辺で経度 180 度以上は保存できません）。',

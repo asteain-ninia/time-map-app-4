@@ -409,7 +409,7 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
     // Switch to delete sub-mode.
     fireEvent.click(screen.getByTestId('ring-edit-submode'));
     // **画面の言葉を直書きしない**（開発ガイド §5.64。旧版は '削除' の 2 文字を直に
-    // 見ていたので、増分 5 の手直し E2 で案内文を「穴・飛び地を消す…」へ言い換えたときに
+    // 見ていたので、増分 5 の手直し E2 で案内文を「穴・飛び地を削除…」へ言い換えたときに
     // ここだけ置き去りになって落ちた）。見たいのは「消す側の案内に切り替わったか」なので、
     // 画面と同じ定数と突き合わせる。
     expect(screen.getByTestId('ring-edit-guide').textContent).toBe(
