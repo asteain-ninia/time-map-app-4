@@ -181,24 +181,27 @@ describe('吸着で共有に変わる確定（B100）', () => {
     expect(bodyIn(next, 'B', LATER, 's')).toEqual({ lon: 11, lat: 11 });
   });
 
-  it('吸着先が後の年に動くなら、その年から先へ付け替えを持ち込まない', () => {
+  it('吸着先が後の年に動くなら、その年から先は吸着先と一緒に動く（所有者の裁定 2026-11-08）', () => {
     const root = anchorLater(anchorLater(add(add(add(emptyProject(), T, A), T, B), T, D), B), D, [
       createVertex(asVertexId('d'), { lon: 14, lat: 23 }),
     ]);
     const next = snapShared(root);
 
-    // B の 1500 年は s のまま（d を引くと、同じ id の体が年の中で食い違う）。座標は揃えて配る。
-    expect(idsOf(next, 'B', LATER)).toContain('s');
-    expect(bodyIn(next, 'B', LATER, 's')).toEqual(D_CORNER);
+    // B の 1500 年の錨（s は動いていない）も d を引き、その年の吸着先の座標で持つ。
+    expect(idsOf(next, 'B', LATER)).toContain('d');
+    expect(idsOf(next, 'B', LATER)).not.toContain('s');
+    expect(bodyIn(next, 'B', LATER, 'd')).toEqual({ lon: 14, lat: 23 });
     expect(bodyIn(next, 'D', LATER, 'd')).toEqual({ lon: 14, lat: 23 });
-    // A は 1000 年の錨しか無く 1500 年をまたいで続くので、1500 年で割って先は s に戻す。手前は共有。
+    // A は 1000 年の錨しか無く 1500 年をまたいで続くので、1500 年で割って先は d を動いた座標で持つ。手前は吸着した時の座標。
     expect(idsOf(next, 'A', T)).toContain('d');
-    expect(idsOf(next, 'A', LATER)).toContain('s');
-    expect(idsOf(next, 'A', LATER)).not.toContain('d');
-    expect(bodyIn(next, 'A', LATER, 's')).toEqual(D_CORNER);
+    expect(bodyIn(next, 'A', T, 'd')).toEqual(D_CORNER);
+    expect(idsOf(next, 'A', LATER)).toContain('d');
+    expect(idsOf(next, 'A', LATER)).not.toContain('s');
+    expect(bodyIn(next, 'A', LATER, 'd')).toEqual({ lon: 14, lat: 23 });
     expect(next.histories.find((h) => h.featureId === A.feature.id)!.series.entries).toHaveLength(2);
-    // B には 1500 年の錨がもとからあるので増えない。
+    // B には 1500 年の錨がもとからあるので増えない。D には触らない。
     expect(next.histories.find((h) => h.featureId === B.feature.id)!.series.entries).toHaveLength(2);
+    expect(next.histories.find((h) => h.featureId === D.feature.id)).toBe(root.histories.find((h) => h.featureId === D.feature.id));
   });
 
   it('隣の面の同じ輪が吸着先も引いているなら、確定を断る（FR-32。長さ 0 の辺を記録しない）', () => {

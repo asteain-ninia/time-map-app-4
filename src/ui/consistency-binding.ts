@@ -121,9 +121,12 @@ import {
   participantDisplayName,
 } from './conflict/participant-name';
 import {
+  EDIT_OPERATION,
   editRejectionMessage,
+  isRingHierarchyRejection,
   ringHierarchyViolationsIntroduced,
   ringShapeViolationsIntroduced,
+  tagRejectionOperation,
 } from './ring-hierarchy-gate';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 import { formatTimePoint } from './timeline/time-display';
@@ -1069,7 +1072,8 @@ function applyResolutionAt(
     // 相手の頂点が後の年に本当に動くなら、その id を持ち込まない。削った面の写しはこの年の座標のまま後の年へ
     // 続くので、同じ id の体がその年で食い違う（読み込みの `vertex-coordinate-divergence`）。相手の動きに
     // 合わせて削った面を書き換えると、利用者が触っていない後の年の形が変わる。だからこの面だけ別の id で
-    // 同じ場所に置く。吸着の付け替え（`carryShareIntoLaterAnchors` の `until`）と同じ考え方。
+    // 同じ場所に置く。吸着（利用者が選んだ共有）は 2026-11-08 の裁定で「吸着先と一緒に動く」に変わったが、
+    // 板の解決が勝手に作る溶接は利用者が選んだ共有ではないので、ここはそのまま（揃えるなら所有者の判断）。
     const weld = buildWeldIndex([
       withoutVerticesMovingAfter(state, time, vertexBodiesOf(priority, vertices)),
       vertexBodiesOf(adjust, vertices),
@@ -1405,6 +1409,10 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       void resultState;
       return [];
     },
+    // 吸着した頂点が後の年に吸着先と一緒に動く（所有者の裁定 2026-11-08）ので、描いた年には正しい輪が
+    // 後の年で自分と交わることがある。形を変える編集と同じ関門で、確定する形の新しい自己交差・長さ 0 の
+    // 辺を断る（先に吸着してから吸着先を動かす順では編集の関門が断るので、順番によらず同じ）。
+    checkBeforeCommit: (finalState) => ringShapeViolationsIntroduced(access.getRoot(), finalState),
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
@@ -1417,15 +1425,30 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
   return {
     ports,
     startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+      withCreateRefusalMessage(
+        runGuarded(
+          access.getRoot(),
+          proposal,
+          bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+        ),
       ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache, detector),
+    applyResolutionsFor: (proposal) => {
+      const apply = createAccumulatingApply(access, ports, proposal, spatialCache, detector);
+      return (resolutions) => withCreateRefusalMessage(apply(resolutions));
+    },
   };
 };
+
+/**
+ * 追加・分けるの確定が形の関門（`checkBeforeCommit`）で断られたとき、文を「この形を確定しませんでした…」にする。
+ * 道具は `message` をそのまま出すので、ここで決める（「動かした形を…」は頂点の道具の文）。関門の違反でなければ
+ * そのまま返す。
+ */
+function withCreateRefusalMessage(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
+  if (result.status !== PROCESS_STATUS.Rejected || !isRingHierarchyRejection(result)) return result;
+  const tagged = tagRejectionOperation(result, EDIT_OPERATION.Create);
+  return { ...tagged, message: editRejectionMessage(tagged) };
+}
 
 /**
  * Build the live EDIT binding (U24 vertex-move / feature-move → U13). This is the
@@ -1545,18 +1568,37 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Split),
   };
+  // 新しい片が使い回した頂点は後の年に隣と一緒に動く（B154。所有者の裁定 2026-11-08）ので、追加と同じ
+  // 関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは **分けた片（継承先と新しい片）だけ**。
+  // 隣の面は共有辺の途中に切り口が入るだけで形は変わらないが、もとから自分の辺に頂点が触れている隣では、
+  // 切り口で辺が 2 つに割れて「触れている辺の組」が増え、関門が交差が増えたと読んで断った（GPT の審査）。
+  const portsFor = (proposal: EditProposal<SplitSnapshot>): ConsistencyPorts<DomainRoot, SplitSnapshot> => {
+    const pieces = new Set<FeatureId>([
+      proposal.snapshot.inheritorFeatureId,
+      ...(proposal.snapshot.newFeatures ?? [proposal.snapshot.newFeature]).map((f) => f.id),
+    ]);
+    return {
+      ...ports,
+      checkBeforeCommit: (finalState) =>
+        ringShapeViolationsIntroduced(access.getRoot(), finalState).filter((v) => pieces.has(v.featureId)),
+    };
+  };
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
   return {
     ports,
     startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+      withCreateRefusalMessage(
+        runGuarded(
+          access.getRoot(),
+          proposal,
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        ),
       ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache, detector),
+    applyResolutionsFor: (proposal) => {
+      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
+      return (resolutions) => withCreateRefusalMessage(apply(resolutions));
+    },
   };
 };
 

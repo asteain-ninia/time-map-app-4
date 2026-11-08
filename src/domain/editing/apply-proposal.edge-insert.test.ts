@@ -397,7 +397,7 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
     expect(idsOf(featureAt(after, 'B'))).toEqual([['s1', 'b1', 't', 'b2', 's2']]);
   });
 
-  it('共有先が後の年に動くなら、その年をまたぐ錨を割り、先は自分の id を吸着の座標で持つ（GPT の審査。吸着の付け替えと同じ区切り）', () => {
+  it('共有先が後の年に動くなら、その年をまたぐ錨を割り、先は共有先の id を動いた座標で持つ（所有者の裁定 2026-11-08: 一緒に動く）', () => {
     // t は 2500 年に動く。A・B の錨は 1 本で 2500 年をまたぐ。
     const root = project([
       singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
@@ -413,23 +413,26 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
       ),
       CAL,
     );
-    // 2500 年の手前は共有先の id。
+    // 2500 年の手前は共有先の id を吸着の座標で。
     expect(idsOf(featureAt(after, 'A', 0))).toEqual([['a0', 's1', 't', 's2', 'a3']]);
     expect(idsOf(featureAt(after, 'B', 0))).toEqual([['s1', 'b1', 'b2', 's2', 't']]);
-    // 2500 年からは自分の id を吸着の座標で持つ。共有先（T）の錨はそのまま。
-    expect(idsOf(featureAt(after, 'A', 2500))).toEqual([['a0', 's1', 'new-1', 's2', 'a3']]);
-    expect(idsOf(featureAt(after, 'B', 2500))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
-    expect(getVertex(storeOf(after, 'A', 2500), vid('new-1'))?.coordinate).toEqual(createCoordinate(10, 5));
-    expect(getVertex(storeOf(after, 'B', 2500), vid('new-1'))?.coordinate).toEqual(createCoordinate(10, 5));
-    expect(getVertex(storeOf(after, 'A', 2500), vid('t'))).toBeUndefined();
+    expect(getVertex(storeOf(after, 'A', 0), vid('t'))?.coordinate).toEqual(createCoordinate(10, 5));
+    // 2500 年からも共有先の id のまま、動いた座標で持つ。共有先（T）の錨はそのまま。
+    expect(idsOf(featureAt(after, 'A', 2500))).toEqual([['a0', 's1', 't', 's2', 'a3']]);
+    expect(idsOf(featureAt(after, 'B', 2500))).toEqual([['s1', 'b1', 'b2', 's2', 't']]);
+    expect(getVertex(storeOf(after, 'A', 2500), vid('t'))?.coordinate).toEqual(createCoordinate(12, 5));
+    expect(getVertex(storeOf(after, 'B', 2500), vid('t'))?.coordinate).toEqual(createCoordinate(12, 5));
+    expect(getVertex(storeOf(after, 'A', 2500), vid('new-1'))).toBeUndefined();
     expect(getVertex(storeOf(after, 'T', 2500), vid('t'))?.coordinate).toEqual(createCoordinate(12, 5));
     expect(after.histories.find((h) => h.featureId === asFeatureId('T'))).toBe(root.histories[2]);
+    expect(after.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries).toHaveLength(2);
+    expect(after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries).toHaveLength(2);
     expect(
       checkConsistency(after, CAL).inconsistencies.map((i) => i.kind),
     ).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
   });
 
-  it('共有先が動く年より後ろに始まる錨には自分の id が入る。その年に錨が始まる履歴は増えない', () => {
+  it('共有先が動く年に始まる錨には共有先の id が動いた座標で入る。その年に錨が始まる履歴は増えない', () => {
     // B は 2500 年にも錨を持つ（形は同じ）。A は 1 本で 2500 年をまたぐ。
     const mk = (anchorId: string, f: Feature, vs: readonly Vertex[]) =>
       createAnchor(asAnchorId(anchorId), createAnchorSnapshot([f], createVertexStore(vs)));
@@ -458,7 +461,8 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
       CAL,
     );
     expect(idsOf(featureAt(after, 'B', 0))).toEqual([['s1', 'b1', 'b2', 's2', 't']]);
-    expect(idsOf(featureAt(after, 'B', 2500))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
+    expect(idsOf(featureAt(after, 'B', 2500))).toEqual([['s1', 'b1', 'b2', 's2', 't']]);
+    expect(getVertex(storeOf(after, 'B', 2500), vid('t'))?.coordinate).toEqual(createCoordinate(12, 5));
     expect(after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries).toHaveLength(2);
     expect(after.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries).toHaveLength(2);
     expect(

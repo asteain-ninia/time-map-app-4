@@ -395,7 +395,7 @@ describe('吸着の付け替えは、頂点を引かない錨の先へも届く'
     expect(loadIssues(after).filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
   });
 
-  it('吸着先が後の年に動くなら、その年をまたいで続く錨は割って、先は自分の id に戻す（GPT の審査）', () => {
+  it('吸着先が後の年に動くなら、その年をまたいで続く錨は割って、先は吸着先の動いた座標で持つ（所有者の裁定 2026-11-08）', () => {
     // A の 2000 年の錨は終わりが無く 2500 年を越えて続く。D の d は 2500 年に動く。
     const Dmoved = corners('D', [['d', 23, 22], ['d1', 25, 22], ['d2', 25, 20], ['d3', 23, 20]]);
     const root = project([
@@ -412,12 +412,12 @@ describe('吸着の付け替えは、頂点を引かない錨の先へも届く'
     ]);
     expect(loadIssues(root)).toEqual([]);
     const after = snapped(root);
-    // 2500 年の手前は共有する。
+    // 2500 年の手前は吸着した時の座標で共有する。
     expect(citedAt(after, 'A', 'A', 2000)).toContain('d@13,22');
     expect(citedAt(after, 'B', 'B', 2000)).toContain('d@13,22');
-    // 2500 年からは自分の id を吸着先の座標で持つ（座標だけ揃う）。D の錨はそのまま。
-    expect(citedAt(after, 'A', 'A', 2500)).toContain('s@13,22');
-    expect(citedAt(after, 'B', 'B', 2500)).toContain('s@13,22');
+    // 2500 年からは吸着先の id を動いた座標で持つ（一緒に動く）。D の錨はそのまま。
+    expect(citedAt(after, 'A', 'A', 2500)).toContain('d@23,22');
+    expect(citedAt(after, 'B', 'B', 2500)).toContain('d@23,22');
     expect(citedAt(after, 'D', 'D', 2500)).toContain('d@23,22');
     expect(after.histories.find((h) => h.featureId === asFeatureId('D'))).toBe(
       root.histories.find((h) => h.featureId === asFeatureId('D')),
@@ -439,11 +439,12 @@ describe('吸着の付け替えは、頂点を引かない錨の先へも届く'
     expect(loadIssues(root)).toEqual([]);
     const after = snapped(root);
     expect(citedAt(after, 'A', 'A', 1000)).toContain('d@13,22');
-    expect(citedAt(after, 'A', 'A', 2500)).toContain('s@13,22');
+    expect(citedAt(after, 'A', 'A', 2500)).toContain('d@23,22');
+    expect(after.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries.map((e) => timePointYearOf(e.start))).toEqual([1000, 2500]);
     expect(loadIssues(after).filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
   });
 
-  it('吸着先が動く年に錨が始まっている履歴は割らない（錨が増えない）', () => {
+  it('吸着先が動く年に錨が始まっている履歴は割らない（錨が増えない）。その錨も吸着先の id を動いた座標で持つ', () => {
     const Dmoved = corners('D', [['d', 23, 22], ['d1', 25, 22], ['d2', 25, 20], ['d3', 23, 20]]);
     const root = project([
       history('A', [
@@ -457,8 +458,8 @@ describe('吸着の付け替えは、頂点を引かない錨の先へも届く'
     ]);
     const after = snapped(root);
     expect(citedAt(after, 'A', 'A', 1000)).toContain('d@13,22');
-    // 座標の引き継ぎは s が本当に動くまで届くので、2500 年の s は吸着先の座標。id は s のまま。
-    expect(citedAt(after, 'A', 'A', 2500)).toContain('s@13,22');
+    // 2500 年の錨の s は動いていない（座標の引き継ぎで吸着先の座標になる）ので付け替わり、その年の吸着先の座標で持つ。
+    expect(citedAt(after, 'A', 'A', 2500)).toContain('d@23,22');
     expect(after.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries).toHaveLength(2);
     expect(loadIssues(after).filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
   });
