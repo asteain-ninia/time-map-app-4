@@ -46,6 +46,7 @@ export type {
   PropertyEditIntent,
   PropertyEditValues,
   AnchorIntervalEditDispatch,
+  AnchorDeleteDescription,
   AnchorIntervalEditIntent,
   AnchorIntervalOp,
   GoverningAnchorSeries,

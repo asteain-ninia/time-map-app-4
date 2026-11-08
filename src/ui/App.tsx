@@ -201,6 +201,7 @@ import { alwaysDrawnIds } from './map/always-drawn';
 import { featureByIdAt, featuresAt, verticesAt, leafShapeAt, leafAtPoint } from './live-lookup';
 import {
   buildVertexDeletePlan,
+  reappearsAfterSliceDelete,
   runEditDelete,
   type EditDeleteSelection,
 } from './vertex-delete';
@@ -290,12 +291,14 @@ import {
   intervalCascadeStatus,
   type CascadedImpact,
   ANCHOR_INTERVAL_OP,
+  type AnchorDeleteDescription,
   isYearAligned,
   type DeleteImpactView,
   type EndHereImpactView,
 } from './property/index';
 import { PROPERTY_TEXT } from './property/messages';
 import { PropertyDraftStatusStore } from './property/draft-status';
+import { anchorDeleteOutcomeOf } from './property/existence-status';
 import { runEndHereGuarded } from './property/end-here-guard';
 import { formatYear } from './timeline/time-display';
 import type { ContextMenuRequest } from './map/live-context-menu-port';
@@ -2214,6 +2217,11 @@ export function App(): JSX.Element {
      * を 1 度だけ引いて、実際に閾値を割るときだけ出す。
      */
     readonly wholeFeature: boolean;
+    /**
+     * 地物そのものが消えるとき、後の年の記録で再び現れる年（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
+     * その年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる。
+     */
+    readonly reappearsAt: TimePoint | null;
   } | null>(null);
 
   const runDeleteFunnel = useCallback(
@@ -2291,7 +2299,15 @@ export function App(): JSX.Element {
           { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
         );
         if (plan === null) return; // 何も起きない（教訓 5.24 幽霊の取り消しを作らない）。
-        setPendingVertexDelete({ selection, wholeFeature: plan.kind === 'delete-feature' });
+        const s = store.getState();
+        setPendingVertexDelete({
+          selection,
+          wholeFeature: plan.kind === 'delete-feature',
+          reappearsAt:
+            plan.kind === 'delete-feature'
+              ? reappearsAfterSliceDelete(s.domain, plan.featureId, s.currentTime, calendar)
+              : null,
+        });
         return;
       }
       runDeleteFunnel(selection);
@@ -2739,8 +2755,8 @@ export function App(): JSX.Element {
   const [pendingRailAnchorDelete, setPendingRailAnchorDelete] = useState<{
     readonly featureId: FeatureId;
     readonly entry: AnchorEntry;
-    /** 押した瞬間に数えた、一緒に終わる集約地物（B78。素性欄の錨表と同じ口）。 */
-    readonly cascaded: readonly CascadedImpact[];
+    /** 押した瞬間に数えた、一緒に終わる集約地物（B78）と消した後のこの地物（1-3）。素性欄の錨表と同じ口。 */
+    readonly description: AnchorDeleteDescription;
   } | null>(null);
   const requestRailAnchorDelete = useCallback(
     (entry: AnchorEntry): void => {
@@ -2749,10 +2765,11 @@ export function App(): JSX.Element {
       setPendingRailAnchorDelete({
         featureId,
         entry,
-        cascaded:
-          anchorIntervalDispatchRef.current?.describeAnchorIntervalCascade?.(
+        description:
+          anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
             buildDeleteAnchorIntent(featureId, entry.anchor.id),
-          ) ?? [],
+            entry.start,
+          ) ?? { cascaded: [], outcome: null },
       });
     },
     [store],
@@ -4406,14 +4423,27 @@ export function App(): JSX.Element {
         if (status !== null) statusMessageStore.success(status);
         return true;
       },
-      // 押す前の板のための空打ち（B78）。確定と同じ組み立てを通して、記録はしない。
-      describeAnchorIntervalCascade: (intent) => {
+      // 押す前の板のための空打ち（B78・1-3）。確定と同じ組み立てを通して、記録はしない。消した後に
+      // 消した錨の年でこの地物がどうなるか（最初の錨なら次の錨まで存在しない）も、同じ空打ちの結果から決める。
+      describeAnchorDelete: (intent, deletedStart) => {
         const root = store.getState().domain;
-        const result = createAnchorIntervalCommandForRoot(root, intent);
-        return result.ok ? cascadedImpactsOf(root, result.cascaded, featureNameOf) : [];
+        const result = previewAnchorIntervalForRoot(root, intent);
+        if (!result.ok) return { cascaded: [], outcome: null };
+        const ownSeries = (r: DomainRoot) =>
+          r.histories.find((h) => h.featureId === intent.featureId)?.series ?? null;
+        return {
+          cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),
+          outcome: anchorDeleteOutcomeOf(
+            ownSeries(root),
+            ownSeries(result.finalState),
+            intent.featureId,
+            deletedStart,
+            calendar,
+          ),
+        };
       },
     }),
-    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding],
+    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding, calendar],
   );
   // 「この年に終わったことにする」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
   anchorIntervalDispatchRef.current = anchorIntervalDispatch;
@@ -4937,6 +4967,11 @@ export function App(): JSX.Element {
               describeAbsent={describeAbsentTarget}
               resolveStore={ringEditBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
+              describeReappearsAfterDelete={(featureId) => {
+                const s = store.getState();
+                const at = reappearsAfterSliceDelete(s.domain, featureId, s.currentTime, calendar);
+                return at === null ? null : formatTimePoint(at);
+              }}
               current={ringEditBootstrap.current}
               screenToWorld={screenToWorld}
               featureAtPoint={ringEditBootstrap.featureAtPoint}
@@ -5180,7 +5215,13 @@ export function App(): JSX.Element {
                       ),
                       // 閾値を割るときだけ「地物ごと消える」と言う（Fable #3）。
                       ...(pendingVertexDelete.wholeFeature
-                        ? [PROPERTY_STRINGS.vertexDeleteLineBelowThreshold]
+                        ? [
+                            pendingVertexDelete.reappearsAt === null
+                              ? PROPERTY_STRINGS.vertexDeleteLineBelowThreshold
+                              : PROPERTY_STRINGS.vertexDeleteLineBelowThresholdReappears(
+                                  formatTimePoint(pendingVertexDelete.reappearsAt),
+                                ),
+                          ]
                         : [PROPERTY_STRINGS.vertexDeleteLineSurvives]),
                     ],
                   },
@@ -5205,7 +5246,8 @@ export function App(): JSX.Element {
                 testIdPrefix="anchor-delete-impact"
                 {...anchorDeleteImpactView(
                   pendingRailAnchorDelete.entry.start,
-                  pendingRailAnchorDelete.cascaded,
+                  pendingRailAnchorDelete.description.cascaded,
+                  pendingRailAnchorDelete.description.outcome,
                 )}
                 onConfirm={() => {
                   const target = pendingRailAnchorDelete;
@@ -5906,7 +5948,7 @@ import {
   createLiveMergeBinding,
   createLiveAffiliationBinding,
   createDeleteFeatureCommandForRoot,
-  createAnchorIntervalCommandForRoot,
+  previewAnchorIntervalForRoot,
   anchorIntervalRecolorTime,
   createBulkKindLabelCommandForRoot,
   createChildIdsSyncAfterAddCommandForRoot,

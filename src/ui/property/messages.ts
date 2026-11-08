@@ -390,18 +390,50 @@ export const PROPERTY_STRINGS = {
     `${start}から始まる、この地物の姿の記録が 1 件消えます`,
   anchorDeleteLineFallback:
     'この年からは、1 つ前の記録の姿がそのまま続くようになります（形・名前・種別・上位領域）',
+  /**
+   * 最初の錨を消すとき（バグ狩り 2026-11-08 の 4 回目 1-3）。1 つ前の記録が無いので、次の記録の年まで
+   * 存在しなくなる（FR-54: 最初の錨の開始が存在の始まり）。
+   */
+  anchorDeleteLineFirst: (startsAt: string): string =>
+    `これは最初の記録なので、1 つ前の姿はありません。この地物は${startsAt}から始まるようになり、それより前の年には存在しなくなります（地図にも一覧にも出ません）`,
+  /** 地物を載せている最後の錨を消して、どの年にも存在しなくなるとき（1-3 の GPT の審査 1）。 */
+  anchorDeleteLineGone: 'この記録を消すと、この地物はどの年にも存在しなくなります',
+  /** 1 つ前の記録が先に終わっていて、消した年から存在しなくなるとき（1-3）。 */
+  anchorDeleteLineGap: (reappearsAt: string | null): string =>
+    reappearsAt === null
+      ? '1 つ前の記録はこの年より前に終わっているので、この年から先は、この地物は存在しなくなります'
+      : `1 つ前の記録はこの年より前に終わっているので、この年から、この地物は存在しなくなります（${reappearsAt}の記録で再び現れます）`,
+  /** 消す記録に終わりが打たれていて、消すと終わりの年が変わるとき（1-3）。 */
+  anchorDeleteLineEndChanged: (before: string | null, after: string | null): string =>
+    after === null
+      ? `この記録にあった終わり（${before ?? ''}）も無くなり、この地物はその後もずっと続くようになります`
+      : before === null
+        ? `この地物は${after}で終わるようになります`
+        : `この地物の終わりは、${before}から${after}に変わります`,
   anchorDeleteConfirm: 'この記録を消す',
   ringDeleteTitle: (kind: string): string => `${kind}を消します`,
   ringDeleteLineShape: (kind: string): string => `この面から${kind}が 1 つ消えます`,
   /** **最後の外周を消すと面ごと消える**（設計書 §A.3 が名指しした事前の文）。 */
   ringDeleteLineLastTerritory:
     'これはこの面の最後の外周です。消すと、この年からこの地物そのものが消えます',
+  /**
+   * 最後の外周を消すが、後の年の記録でこの地物が再び現れるとき（1-8 と同じ形。消すのはその年から次の
+   * 記録の前までで、後の記録は消えない）。
+   */
+  ringDeleteLineLastTerritoryReappears: (reappearsAt: string): string =>
+    `これはこの面の最後の外周です。消すと、この年からこの地物そのものが消えます。ただし${reappearsAt}の記録で再び現れます（後の記録は消えません）`,
   ringDeleteConfirm: 'このリングを消す',
   vertexDeleteTitle: (count: number): string => `頂点 ${String(count)} 個を消します`,
   vertexDeleteLineCount: (count: number): string => `選んでいる頂点 ${String(count)} 個が消えます`,
   /** 頂点が減りすぎると面・線として成り立たなくなる（事前の文）。 */
   vertexDeleteLineBelowThreshold:
     '残る頂点が形として成り立たない数になるため、この年からこの地物そのものが消えます',
+  /**
+   * 閾値を割るが、後の年の記録でこの地物が再び現れるとき（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
+   * その年から次の記録の前までで、後の記録は消えない（「終わったことにする」の「再び現れます」と同じ言い方）。
+   */
+  vertexDeleteLineBelowThresholdReappears: (reappearsAt: string): string =>
+    `残る頂点が形として成り立たない数になるため、この年からこの地物そのものが消えます。ただし${reappearsAt}の記録で再び現れます（後の記録は消えません）`,
   /** 閾値を割らないとき（地物は残る）。 */
   vertexDeleteLineSurvives: 'この地物は残ります（形が少し変わります）',
   vertexDeleteConfirm: 'この頂点を消す',

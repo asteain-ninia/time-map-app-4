@@ -99,3 +99,63 @@ export function featureSnapshotNear(
   }
   return found;
 }
+
+/**
+ * **錨を消したあと、消した錨の年にこの地物がどうなるか**（バグ狩り 2026-11-08 の 4 回目 1-3）。
+ *
+ * 錨を消す前の板は「この年からは、1 つ前の記録の姿がそのまま続く」と必ず言っていた。最初の錨には
+ * 1 つ前の記録が無いので、消すと次の錨の年まで地物が存在しなくなる（FR-54「最初の錨の開始時刻が
+ * 存在開始」のとおりで、動きは正しい）。1 つ前の記録に終わりが打たれていて隙間がある錨も同じで、
+ * 消した年から次の記録までは存在しない。文は錨の順番からではなく、**消した後の系列**（確定と同じ
+ * 組み立ての空打ちの結果）から決める。
+ *
+ * - `previous-continues` … 1 つ前の記録の姿が続く。消した記録に終わりがあって、終わりの年が変わる
+ *   ときは `endChange` に前後の終わりを入れる（最後の錨の終わりが消えて、ずっと続くようになる、など）。
+ * - `starts-later` … 消した錨より前に記録が無い。地物は `startsAt` から始まるようになる。
+ * - `absent` … 1 つ前の記録が先に終わっている。消した年からは存在せず、`reappearsAt` で再び現れる。
+ * - `gone` … 消した後の系列のどの錨にもこの地物が載っていない（地物を載せている最後の錨を消した。
+ *   GPT の審査 1: 0 年が空・2000 年に地物・3000 年が空の系列で 2000 年を消す形）。どの年にも存在しなくなる。
+ * 消した後の系列が分からない（空打ちが断られた）ときは null。呼び手は「続く」とも「消える」とも言わない
+ * （既定の文へ落とすと、分からないのに「1 つ前の姿が続く」と言ってしまう）。純粋。
+ */
+export type AnchorDeleteOutcome =
+  | {
+      readonly kind: 'previous-continues';
+      readonly endChange: { readonly before: TimePoint | null; readonly after: TimePoint | null } | null;
+    }
+  | { readonly kind: 'starts-later'; readonly startsAt: TimePoint }
+  | { readonly kind: 'absent'; readonly reappearsAt: TimePoint | null }
+  | { readonly kind: 'gone' };
+
+export function anchorDeleteOutcomeOf(
+  before: AnchorSeries | null,
+  after: AnchorSeries | null,
+  featureId: FeatureId,
+  deletedStart: TimePoint,
+  calendar: Calendar,
+): AnchorDeleteOutcome | null {
+  if (after === null) return null;
+  const now = existenceStatusAt(after, featureId, deletedStart, calendar);
+  switch (now.kind) {
+    case 'not-yet':
+      return { kind: 'starts-later', startsAt: now.startsAt };
+    case 'ended':
+      return { kind: 'absent', reappearsAt: now.reappearsAt };
+    case 'present': {
+      const was = existenceStatusAt(before, featureId, deletedStart, calendar);
+      const beforeEnd = was.kind === 'present' ? was.endsAt : null;
+      const same =
+        beforeEnd === null || now.endsAt === null
+          ? beforeEnd === now.endsAt
+          : compare(beforeEnd, now.endsAt, calendar) === 0;
+      return {
+        kind: 'previous-continues',
+        endChange: was.kind === 'present' && !same ? { before: beforeEnd, after: now.endsAt } : null,
+      };
+    }
+    case 'unknown':
+    default:
+      // 系列はあるのに、どの錨にもこの地物が載っていない ＝ どの年にも存在しなくなる。
+      return { kind: 'gone' };
+  }
+}

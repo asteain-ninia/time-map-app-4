@@ -112,6 +112,12 @@ export interface RingEditToolControllerProps<S> {
   readonly screenToWorld: ScreenToWorld;
   /** Feature id under a world point (host hit-test, individual leaf). */
   readonly featureAtPoint: FeatureAtPoint;
+  /**
+   * 最後の外周を消して地物がその年から消えるとき、後の年の記録で再び現れる年の表示（無ければ null）。
+   * 消すのはその年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる（バグ狩り
+   * 2026-11-08 の 4 回目 1-8 と同じ形。ホストが根から引く）。
+   */
+  readonly describeReappearsAfterDelete?: ((featureId: FeatureId) => string | null) | undefined;
   /** The provisional ring-edit render sink (U17). Defaults to a no-op. */
   readonly drawSink?: RingEditDrawSink | undefined;
   /** Forward camera-only events (wheel + non-left pointer) to the live dispatcher. */
@@ -170,6 +176,13 @@ export interface RingEditToolControllerProps<S> {
 const NOOP_COMMITTED = (): void => {
   /* host did not bind a commit handler; nothing to swap */
 };
+
+/** 最後の外周を消すときの文。後の年の記録で再び現れるなら、その年も言う（1-8 と同じ形）。 */
+function lastTerritoryLine(reappearsLabel: string | null): string {
+  return reappearsLabel === null
+    ? PROPERTY_STRINGS.ringDeleteLineLastTerritory
+    : PROPERTY_STRINGS.ringDeleteLineLastTerritoryReappears(reappearsLabel);
+}
 
 /** リングの種類を画面の言葉にする（設計書 §H.1 の「外周／穴／飛び地」）。 */
 function ringKindLabel(kind: RingKind): string {
@@ -717,7 +730,13 @@ export function RingEditToolController<S>(
                     PROPERTY_STRINGS.ringDeleteLineShape(
                       ringKindLabel(ring.pendingDelete.ringKind),
                     ),
-                    PROPERTY_STRINGS.ringDeleteLineLastTerritory,
+                    lastTerritoryLine(
+                      ring.pendingDelete.snapshot.deletedFeatureId === undefined
+                        ? null
+                        : (props.describeReappearsAfterDelete?.(
+                            ring.pendingDelete.snapshot.deletedFeatureId,
+                          ) ?? null),
+                    ),
                   ]
                 : [
                     PROPERTY_STRINGS.ringDeleteLineShape(

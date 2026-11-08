@@ -8,15 +8,19 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildVertexDeletePlan,
+  reappearsAfterSliceDelete,
   ringIdForVertexInFeature,
   runEditDelete,
   type VertexDeleteContext,
   type EditDeletePorts,
   type EditDeleteSelection,
 } from './vertex-delete';
-import { applyAddProposal } from '../domain/editing/apply-proposal';
+import { applyAddProposal, applyEditProposal } from '../domain/editing/apply-proposal';
+import { buildSnapshot } from '../domain/editing/index';
+import { getCalendar } from '../domain/time/calendar';
 import type { DomainProject } from '../domain/persistence/index';
-import { timePointYear, type TimePoint } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
+import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import {
   createLeafFeature,
@@ -592,5 +596,84 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
     expect(spy.conflicts).toBe(1);
     expect(spy.lastConflict?.preference).toBeUndefined();
     expect(spy.lastConflict?.clearVertexOwner).toBeUndefined();
+  });
+});
+
+// バグ狩り 2026-11-08 の 4 回目 1-8: 線を 2 点未満にすると板は「この年からこの地物そのものが消えます」と
+// 言うが、後の年に錨があると、その年からまた現れる。消すのはその年から次の錨の前までなので、板が
+// 再び現れる年を言う。年は本物の確定（binding → 取り消し単位）の結果と一致しなければならない。
+describe('reappearsAfterSliceDelete（形が成り立たなくなって消える地物が、後の年に再び現れる年）', () => {
+  const calendar = getCalendar('gregorian');
+  const LATER: TimePoint = timePointYear(2000);
+
+  /** T（1000 年）に描いた 3 点の線に、2000 年の錨（頂点を 1 つ動かした）を足す。 */
+  function lineWithLaterAnchor(): { project: DomainProject; feature: Feature } {
+    const { feature, vertices } = lineFixture(3);
+    const base = projectWith(feature, vertices);
+    const moved = createVertex(asVertexId('lv-2'), { lon: 2, lat: 1 });
+    const project = applyEditProposal(
+      base,
+      createEditProposal(feature.id, LATER, buildSnapshot({ feature, vertices: [moved] })),
+      calendar,
+    );
+    return { project, feature };
+  }
+
+  function commitBelowThreshold(project: DomainProject, at: TimePoint, featureId: FeatureId): DomainProject {
+    const plan = buildVertexDeletePlan(
+      { getRoot: () => project, getTime: () => at },
+      { ownerFeatureId: featureId, vertexIds: vset('lv-0', 'lv-1') },
+    );
+    if (plan?.kind !== 'delete-feature') throw new Error('expected delete-feature');
+    const binding = createVertexDeleteBinding({ getRoot: () => project });
+    const result = binding.startProcess(createEditProposal(plan.featureId, at, plan.snapshot));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error('not committed');
+    return execute(createHistory(project), result.command).history.state;
+  }
+
+  it('後の年に錨があれば、その年を返し、確定の後もその年から地物が再び現れる', () => {
+    const { project, feature } = lineWithLaterAnchor();
+    const at = timePointYear(1500);
+    expect(reappearsAfterSliceDelete(project, feature.id, at, calendar)).toEqual(LATER);
+    const after = commitBelowThreshold(project, at, feature.id);
+    expect(featuresAt(after, at).some((f) => f.id === feature.id)).toBe(false);
+    expect(featuresAt(after, timePointYear(1999)).some((f) => f.id === feature.id)).toBe(false);
+    expect(featuresAt(after, LATER).some((f) => f.id === feature.id)).toBe(true);
+  });
+
+  it('後の年に錨が無ければ null（その年から先は存在しない）', () => {
+    const { project, feature } = lineWithLaterAnchor();
+    expect(reappearsAfterSliceDelete(project, feature.id, LATER, calendar)).toBeNull();
+    const after = commitBelowThreshold(project, LATER, feature.id);
+    expect(featuresAt(after, timePointYear(3000)).some((f) => f.id === feature.id)).toBe(false);
+  });
+});
+
+// GPT の審査 2: 自分の系列を持たない面 F が、500 年は上位領域 P の系列に、2000 年 6 月 15 日からは別の上位領域
+// Q の系列に載っている。500 年で F を消す確定は P の写しからだけ外すので、Q の記録の F は残り、その日から
+// 再び現れる。再び現れる年は、F を載せている全部の系列から探す。
+describe('reappearsAfterSliceDelete は、別の系列で後に再び現れる記録も見る', () => {
+  const calendar = getCalendar('gregorian');
+  it('格納先の系列に後の記録が無くても、別の系列の後の記録の日を返す', () => {
+    const f = leafTile('f', 0, 0, 10, 10);
+    const later = timePointYearMonthDay(2000, 6, 15);
+    const root: DomainProject = {
+      ...emptyProject(),
+      histories: [
+        {
+          featureId: fid('p'),
+          series: {
+            entries: [
+              { anchor: anchorOf('p-0', [f.feature], f.vertices), start: timePointYear(0), end: timePointYear(1000) },
+            ],
+          },
+        },
+        {
+          featureId: fid('q'),
+          series: { entries: [{ anchor: anchorOf('q-0', [f.feature], f.vertices), start: later, end: null }] },
+        },
+      ],
+    };
+    expect(reappearsAfterSliceDelete(root, fid('f'), timePointYear(500), calendar)).toEqual(later);
   });
 });

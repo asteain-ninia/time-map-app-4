@@ -1843,6 +1843,17 @@ function runIntervalOp(
   }
 }
 
+/**
+ * 存続期間の編集を当てた根の空打ち（記録はしない。押す前の板が使う）。確定と同じ 1 本
+ * （{@link editIntervalState}）を通すので、板の文と確定の結果が食い違わない（1-3・B78）。
+ */
+export function previewAnchorIntervalForRoot(
+  root: DomainRoot,
+  intent: AnchorIntervalEditIntent,
+): ReturnType<typeof editIntervalState> {
+  return editIntervalState(root, intent);
+}
+
 /** 存続期間の編集を当てた根（記録はしない）。組み立てと確定の手続きが同じ 1 本を通る。 */
 function editIntervalState(
   root: DomainRoot,

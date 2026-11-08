@@ -22,6 +22,8 @@ import { FEATURE_KIND, type Feature } from '../domain/feature';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
+import type { Calendar } from '../domain/time/calendar';
+import { compare } from '../domain/time/normalized';
 import { featureByIdAt } from './live-lookup';
 import {
   createEditProposal,
@@ -94,6 +96,40 @@ export function ringIdForVertexInFeature(
     if (ring.vertexIds.includes(vertexId)) return ring.id;
   }
   return undefined;
+}
+
+/**
+ * **形が成り立たなくなってその年から地物が消えるとき、後の年の記録で再び現れる年**（バグ狩り
+ * 2026-11-08 の 4 回目 1-8）。
+ *
+ * 頂点を減らしすぎた削除（{@link buildVertexDeletePlan} の `delete-feature`）と最後の外周の削除は、
+ * どちらも「その年の写しから地物を外す」確定（`deletedFeatureId` の写し → `applyEditProposal` →
+ * `applyPastEdit`）で、効くのはその年から **次の錨の前まで** である。後の錨は書き換えないので、
+ * 後の年に錨があれば地物はその年から再び現れる（その年に編集した形が次の錨まで効くのと同じ作り）。
+ * 板は「この年からこの地物そのものが消えます」とだけ言っていたので、後の年に現れることを言わなかった。
+ *
+ * 確定が書き換えるのは `at` の時点でこの地物を載せている系列（`findHistoryContaining`。集約地物の下に
+ * 居る子なら親の系列）の写しだけで、**ほかの系列にある後の記録は残る**（GPT の審査 2: 500 年は上位領域 P、
+ * 2000 年 6 月 15 日からは別の上位領域 Q の系列に載っている面）。だから探すのは、この地物を載せている
+ * **全部の系列**の、`at` より後に始まる錨のうちいちばん早い開始。無ければ null（その年から先は存在しない）。
+ * 純粋。
+ */
+export function reappearsAfterSliceDelete(
+  root: DomainProject,
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): TimePoint | null {
+  let best: TimePoint | null = null;
+  for (const history of root.histories) {
+    for (const entry of history.series.entries) {
+      if (compare(entry.start, at, calendar) <= 0) continue;
+      if (best !== null && compare(entry.start, best, calendar) >= 0) continue;
+      if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
+      best = entry.start;
+    }
+  }
+  return best;
 }
 
 /**
