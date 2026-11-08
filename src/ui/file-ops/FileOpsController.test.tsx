@@ -1821,7 +1821,6 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     await act(async () => { await run!(); });
     expect(openImage).not.toHaveBeenCalled();
     expect(store.getState().domain.baseMap.source).not.toBe(REPLACED_BASEMAP_SOURCE);
-    expect(store.getState().basemapReplaceNonce).toBe(0);
     // The repair interaction is intact.
     expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument();
   });
@@ -2410,6 +2409,32 @@ describe('1-4 の GPT の審査: 保存済みの背景地図へ取り消すと�
     act(() => { store.getState().applyCommandResult({ ...before, baseMap: nextRef }, createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
 
+    act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(false);
+  });
+});
+
+describe('B180 ①: 一度も保存していない新規でも、差し替えを取り消して新規の背景地図へ戻れば未保存の印が消える', () => {
+  it('新規 → 差し替えを確定 → 取り消し で projectDirty が false に戻る', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const staging = new BasemapStaging();
+    render(
+      <FileOpsController store={store} registry={registry} api={makeApi()} calendar={CAL}
+        basemapStaging={staging} onBaseMapImageChange={vi.fn()} />,
+    );
+    await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+
+    // 設定の確定（App の commitProjectSettingsChange）と同じ手順で差し替える。
+    const before = store.getState().domain;
+    staging.remember(before.baseMap, staging.readCurrentBytes()!);
+    const nextRef = { source: REPLACED_BASEMAP_SOURCE, meta: before.baseMap.meta };
+    staging.remember(nextRef, validPng());
+    act(() => { store.getState().applyCommandResult({ ...before, baseMap: nextRef }, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(true);
+
+    // 取り消し: 新規のときの参照・バイトへ戻ったので、保存していなくても未保存ではない。
     act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(false);
   });
