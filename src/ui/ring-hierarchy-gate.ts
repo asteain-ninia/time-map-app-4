@@ -84,6 +84,8 @@ export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
 export const EDIT_OPERATION = {
   Move: 'move',
   DeleteVertex: 'delete-vertex',
+  /** 追加・分けるで新しい形を作る確定（吸着した頂点が後の年に吸着先と一緒に動いて壊れる形を断る）。 */
+  Create: 'create',
 } as const;
 export type EditOperation = (typeof EDIT_OPERATION)[keyof typeof EDIT_OPERATION];
 
@@ -489,13 +491,15 @@ export function isRingHierarchyRejection(rejected: RejectedResult): boolean {
 export function tagRejectionOperation(
   rejected: RejectedResult,
   operation: EditOperation,
-  vertexCount: number,
+  vertexCount?: number,
 ): RejectedResult {
   const detail = rejected.detail;
   if (!Array.isArray(detail) || !detail.some(isGateViolation)) return rejected;
   return {
     ...rejected,
-    detail: detail.map((v: unknown) => (isGateViolation(v) ? { ...v, operation, vertexCount } : v)),
+    detail: detail.map((v: unknown) =>
+      isGateViolation(v) ? { ...v, operation, ...(vertexCount === undefined ? {} : { vertexCount }) } : v,
+    ),
   };
 }
 
@@ -518,6 +522,9 @@ export function editRejectionMessage(rejected: RejectedResult): string {
     return (first.vertexCount ?? 1) > 1
       ? RING_HIERARCHY_GATE_STRINGS.refusedDeleteMany(phrase, where)
       : RING_HIERARCHY_GATE_STRINGS.refusedDeleteOne(phrase, where);
+  }
+  if (first.operation === EDIT_OPERATION.Create) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedCreate(phrase, where);
   }
   return RING_HIERARCHY_GATE_STRINGS.refusedMove(phrase, where);
 }

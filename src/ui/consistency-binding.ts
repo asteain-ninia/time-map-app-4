@@ -122,9 +122,12 @@ import {
   participantDisplayName,
 } from './conflict/participant-name';
 import {
+  EDIT_OPERATION,
   editRejectionMessage,
+  isRingHierarchyRejection,
   ringHierarchyViolationsIntroduced,
   ringShapeViolationsIntroduced,
+  tagRejectionOperation,
 } from './ring-hierarchy-gate';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
 import { formatTimePoint } from './timeline/time-display';
@@ -1412,15 +1415,30 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
   return {
     ports,
     startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+      withCreateRefusalMessage(
+        runGuarded(
+          access.getRoot(),
+          proposal,
+          bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+        ),
       ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache, detector),
+    applyResolutionsFor: (proposal) => {
+      const apply = createAccumulatingApply(access, ports, proposal, spatialCache, detector);
+      return (resolutions) => withCreateRefusalMessage(apply(resolutions));
+    },
   };
 };
+
+/**
+ * 追加・分けるの確定が形の関門（`checkBeforeCommit`）で断られたとき、文を「この形を確定しませんでした…」にする。
+ * 道具は `message` をそのまま出すので、ここで決める（「動かした形を…」は頂点の道具の文）。関門の違反でなければ
+ * そのまま返す。
+ */
+function withCreateRefusalMessage(result: ProcessResult<DomainRoot>): ProcessResult<DomainRoot> {
+  if (result.status !== PROCESS_STATUS.Rejected || !isRingHierarchyRejection(result)) return result;
+  const tagged = tagRejectionOperation(result, EDIT_OPERATION.Create);
+  return { ...tagged, message: editRejectionMessage(tagged) };
+}
 
 /**
  * Build the live EDIT binding (U24 vertex-move / feature-move → U13). This is the
@@ -1548,13 +1566,17 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
   return {
     ports,
     startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+      withCreateRefusalMessage(
+        runGuarded(
+          access.getRoot(),
+          proposal,
+          bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+        ),
       ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache, detector),
+    applyResolutionsFor: (proposal) => {
+      const apply = createAccumulatingApply(access, ports, proposal, spatialCache, detector);
+      return (resolutions) => withCreateRefusalMessage(apply(resolutions));
+    },
   };
 };
 

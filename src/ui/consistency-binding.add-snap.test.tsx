@@ -45,8 +45,11 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
+import { participantDisplayName } from './conflict/participant-name';
 import { createLiveAddBinding, createLiveKnifeBinding, type DomainRoot } from './consistency-binding';
 import { verticesAt } from './live-lookup';
+import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
+import { formatTimePoint } from './timeline/time-display';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -313,6 +316,16 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
     expect(result.kind).toBe(REJECTION_KIND.ConstraintViolation);
+    // 文は追加の道具がそのまま出すので、どの面のどの年の形がどう壊れるかを言う（文言の表から）。
+    expect(result.message).toBe(
+      RING_HIERARCHY_GATE_STRINGS.refusedCreate(
+        RING_BREAK_PHRASE_TEXT.selfCross,
+        RING_HIERARCHY_GATE_STRINGS.where(
+          participantDisplayName(O.feature, ADD_YEAR),
+          formatTimePoint(timePointYear(3000)),
+        ),
+      ),
+    );
   });
 
   it('吸着先が後の年に動かないなら、今までどおり 1 本の錨で共有する', () => {

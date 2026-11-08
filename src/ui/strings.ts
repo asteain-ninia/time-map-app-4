@@ -16,6 +16,9 @@ export const RING_HIERARCHY_GATE_STRINGS = {
     `この頂点を消すと${phrase}ので消せません${where}。頂点は消していません。`,
   refusedDeleteMany: (phrase: string, where: string): string =>
     `選んだ頂点を消すと${phrase}ので消せません${where}。頂点は消していません。`,
+  /** 追加・分けるで作る形が、引いた頂点が後の年に動くことで壊れるとき（吸着した頂点は吸着先と一緒に動く）。 */
+  refusedCreate: (phrase: string, where: string): string =>
+    `この形を確定しませんでした。${phrase}形になるためです${where}。引いた頂点がその年にそこへ動くためで、形を変えてください。`,
 } as const;
 
 /** 輪郭の壊れ方ごとの言い方（「〜形になるためです」「〜ので」の〜の部分。`ring-hierarchy-gate.ts`）。 */
