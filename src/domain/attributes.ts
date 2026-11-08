@@ -44,14 +44,17 @@ export function envelopeOfPeriods(
 ): { readonly startYear: Year; readonly endYear: Year } {
   let start = Number.POSITIVE_INFINITY;
   let end = Number.NEGATIVE_INFINITY;
+  let open = false;
   for (const p of periods) {
     start = Math.min(start, p.startYear);
     end = Math.max(end, p.endYear);
+    if (p.endYear === DECORATIVE_OPEN_END_YEAR) open = true;
   }
   if (!Number.isFinite(start) || !Number.isFinite(end)) {
     return { startYear: 0, endYear: DECORATIVE_OPEN_END_YEAR };
   }
-  return { startYear: start, endYear: end };
+  // 1 件でも「継続中」なら包絡も継続中（9999 より大きい具体的な年に負けて具体的な年に変わらない）。
+  return { startYear: start, endYear: open ? DECORATIVE_OPEN_END_YEAR : end };
 }
 
 export function basicAttributesEqual(a: BasicAttributes, b: BasicAttributes): boolean {

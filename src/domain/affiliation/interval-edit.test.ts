@@ -717,6 +717,56 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     expect(allIssues(result.histories)).toEqual([]);
   });
 
+  it('後の錨の開始を前の記録の終わりまで前へ動かしても、増えた区間で子の所属は変えない（GPT の審査 2）', () => {
+    // P は 1000〜1500 年に子 A、2000 年から子 B。B は 2000 年より前は最上位（自分の系列）。
+    // P の 2000 年の錨の開始を 1500 年へ動かす: 増えた 1500〜2000 年は前の終わりに接するが、延ばしたのではない。
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10);
+    const histories: readonly FeatureHistory[] = [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            entryOf('P', 1000, [aggregate('P', ['a']), a.feature], a.vertices, 1500),
+            entryOf('P', 2000, [aggregate('P', ['b'])], []),
+          ],
+        },
+      },
+      { featureId: fid('b'), series: { entries: [entryOf('b', 1000, [b.feature], b.vertices), entryOf('b', 2000, [withParentId(b.feature, fid('P'))], b.vertices)] } },
+    ];
+    expect(allIssues(histories)).toEqual([]);
+    const own = histories.find((h) => h.featureId === fid('P'))!;
+    const anchorId = own.series.entries[1]!.anchor.id;
+    const result = editFeatureInterval(histories, fid('P'), (s: AnchorSeries) => changeStart(s, anchorId, y(1500), calendar), calendar);
+    if (!result.ok) throw new Error('rejected');
+    expect(result.restored).toEqual([]);
+    expect(parentAt(result.histories, 'b', 1700)).toBeNull();
+  });
+
+  it('延ばした期間の全部に子が居なければ、後の錨に子が居ても断る（途中の空。GPT の審査 1）', () => {
+    // P は 1000〜1500 年に子 A（1500 年から別の上位領域 Q へ）、2000 年から子 B。P の最初の錨の終わりを外す。
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P');
+    const q = leafTile('qq', 50, 0, 10, 10);
+    const histories: readonly FeatureHistory[] = [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            entryOf('P', 1000, [aggregate('P', ['a'])], [], 1500),
+            entryOf('P', 2000, [aggregate('P', ['b']), b.feature], b.vertices),
+          ],
+        },
+      },
+      { featureId: fid('a'), series: { entries: [entryOf('a', 1000, [a.feature], a.vertices), entryOf('a', 1500, [withParentId(a.feature, fid('Q'))], a.vertices)] } },
+      { featureId: fid('Q'), series: { entries: [entryOf('Q', 1500, [aggregate('Q', ['a']), q.feature], q.vertices)] } },
+    ];
+    expect(allIssues(histories)).toEqual([]);
+    const result = setEndAt(histories, 'P', 1000, null);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason?.code).toBe('noChildrenToRestore');
+  });
+
   it('開始年を前へ動かした区間（B74 の形）では戻さない（終わりの側だけ）', () => {
     // a は 1000 年より前から最上位で居り、1000 年に agg の子になった形。agg の開始を 800 年へ動かしても
     // 800〜1000 年の a は最上位のまま（B74 は別の裁定「末端地物にする」で、この直しの対象ではない）。

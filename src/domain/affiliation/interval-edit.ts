@@ -918,10 +918,21 @@ function coreEdit(
   // 錨の写しに残る子の並び（`childIds`）だけなので、それを読む。その子がその区間で最上位なら戻し、別の
   // 上位領域の下に居る（所属が本当に変わっている記録）なら戻さず、子の並びから外す（下の揃え直し）。
   // 居候のまま（自分の系列が無い）の子は、延ばした錨の写しにそのまま居るので戻す相手ではない。
-  const presenceBefore = presenceOf(own.series, calendar);
-  const extended = subtractIntervals(presenceOf(run.series, calendar), presenceBefore, calendar).filter((g) =>
-    presenceBefore.some((iv) => iv.end !== null && compare(iv.end, g.start, calendar) === 0),
-  );
+  // 延ばした区間は **同じ錨（id も開始も同じ）の明示の終わりが後ろへ動いた分**で求める（GPT の審査 2）。
+  // 存在する区間の前後の差だけで見ると、後の錨の開始を前の記録の終わりまで前へ動かした形（増えた区間は
+  // 前の終わりに接する）も拾ってしまい、開始を前へ動かしただけなのに子の所属を変えることになる。錨を消す
+  // 編集（錨の数が減る）も対象にしない（消した錨の区間を 1 つ前の記録が埋めるのは、延ばすのとは別）。
+  const gained = subtractIntervals(presenceOf(run.series, calendar), presenceOf(own.series, calendar), calendar);
+  const grown: TimeInterval[] = [];
+  if (gained.length > 0 && own.series.entries.length === run.series.entries.length) {
+    run.series.entries.forEach((entry, i) => {
+      const was = own.series.entries.find((e) => e.anchor.id === entry.anchor.id);
+      if (was === undefined || was.end === null || compare(was.start, entry.start, calendar) !== 0) return;
+      const now = effectiveEnd(run.series.entries, i, calendar);
+      if (before(was.end, now, calendar)) grown.push({ start: was.end, end: now });
+    });
+  }
+  const extended = intersectIntervals(grown, gained, calendar);
   const restored: RestoredChild[] = [];
   if (extended.length > 0) {
     const trace = new Set<FeatureId>();
@@ -1002,24 +1013,25 @@ export function editFeatureInterval(
       e.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate),
     ) === true;
   if (isAggregate && first.value.extended.length > 0) {
-    // 終わりを外す・後ろへ延ばした期間のうち、戻した子も居なくなった後ろ側（延ばした期間の途中で下位領域が
-    // 終わった形）は、下位領域を全て失った集約地物の規則で終わらせる（5 回目の 1-1）。編集の前にはこの期間に
-    // 居なかったので、`before` を見ずに（新しく作った上位領域と同じ読み方で）延ばした期間の中だけを見る。
-    // 延ばした期間の全部に戻せる子が居なければ、子の居ない集約地物を作ることになるので断る。
-    const emptyTails = intersectIntervals(tailEmptyCuts(base, featureId, calendar, null), first.value.extended, calendar);
-    if (emptyTails.length > 0) {
-      if (subtractIntervals(first.value.extended, emptyTails, calendar).length === 0) {
+    // 終わりを外す・後ろへ延ばした期間のうち、戻した子が居ない区間（延ばした期間の途中で下位領域が終わった
+    // 形の後ろ側や、後の錨で再び現れるまでの間）は、下位領域を全て失った集約地物の規則で居なくする
+    // （5 回目の 1-1）。編集の前にはこの期間に居なかったので、前の状態は見ずに延ばした期間の中だけを見る
+    // （後ろ側だけでなく途中の空も。GPT の審査 1）。延ばした期間の全部に戻せる子が居なければ、子の居ない
+    // 集約地物を作ることになるので断る。
+    const emptyParts = intersectIntervals(emptyAggregateIntervals(base, featureId, calendar), first.value.extended, calendar);
+    if (emptyParts.length > 0) {
+      if (subtractIntervals(first.value.extended, emptyParts, calendar).length === 0) {
         return { ok: false, reason: { code: 'noChildrenToRestore' } };
       }
       const step = coreEdit(
         base,
         featureId,
-        (series) => ({ ok: true, series: cutSeries(series, featureId, emptyTails, calendar) }),
+        (series) => ({ ok: true, series: cutSeries(series, featureId, emptyParts, calendar) }),
         calendar,
       );
       if (step.ok) {
         base = step.value.histories;
-        for (const cut of emptyTails) cascaded.push({ featureId, at: cut.start, whole: false });
+        for (const cut of emptyParts) cascaded.push({ featureId, at: cut.start, whole: false });
         for (const p of step.value.touchedParents) queue.push(p);
       }
     }

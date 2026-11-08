@@ -4411,15 +4411,27 @@ export function App(): JSX.Element {
             '';
           // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。
           // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
-          const first = restored[0];
+          // 戻った年が違う子（途切れの後に現れた子）は年ごとに分けて言う（GPT の審査 4）。
+          const byYear = new Map<string, { readonly from: TimePoint; names: string[]; count: number }>();
+          for (const r of restored) {
+            const key = formatTimePoint(r.from);
+            const group = byYear.get(key) ?? { from: r.from, names: [], count: 0 };
+            group.count += 1;
+            const name = nameAt(r.featureId, r.from);
+            if (name !== '') group.names.push(name);
+            byYear.set(key, group);
+          }
           const restoredStatus =
-            first === undefined
+            byYear.size === 0
               ? null
-              : PROPERTY_STRINGS.intervalRestored(
-                  restored.length,
-                  summarizeNames(restored.map((r) => nameAt(r.featureId, r.from)).filter((n) => n !== '')),
-                  formatTimePoint(first.from),
-                );
+              : [...byYear.entries()]
+                  .sort((a, b) => compareTimePoints(a[1].from, b[1].from, calendar))
+                  .map(([year, g], k) => {
+                    const sentence = PROPERTY_STRINGS.intervalRestored(g.count, summarizeNames(g.names), year);
+                    // 2 文目からは頭の「存続期間を変えました。」を繰り返さない。
+                    return k === 0 ? sentence : sentence.slice(PROPERTY_STRINGS.intervalChanged.length);
+                  })
+                  .join('');
           const names = cascaded.filter((c) => !c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
           const wholeNames = cascaded.filter((c) => c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
           if (restoredStatus === null) return intervalCascadeStatus(names, wholeNames);
