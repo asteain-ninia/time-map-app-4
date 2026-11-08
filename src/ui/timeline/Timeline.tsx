@@ -50,7 +50,7 @@ import { STEP_UNIT, stepTimePoint, type StepDirection, type StepUnit } from './s
 import { useAnchorLane } from './useAnchorLane';
 import { useRailView } from './useRailView';
 import { useTimeline } from './useTimeline';
-import { usePlayback } from './usePlayback';
+import { usePlayback, type PlaybackEdgeNotice } from './usePlayback';
 
 /** ホイール 1 段のズームの刻み（`timebar.ZOOM_STEP` の指数）。 */
 const WHEEL_NOTCHES = 1;
@@ -126,7 +126,12 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     endAtAnchorRefusal,
   } = props;
   const t = useTimeline(store);
-  const playback = usePlayback(store, t.calendar);
+  // 4 回目の 1-10: 再生が端で始められない・端で止まったときの理由を状態行へ（送りのボタンの
+  // 「端の状態行」と同じ文・同じ口）。`refuse` はこのあとで作るので参照で渡す。
+  const playbackEdgeNoticeRef = useRef<(notice: PlaybackEdgeNotice) => void>(() => {});
+  const playback = usePlayback(store, t.calendar, 1, (notice) => {
+    playbackEdgeNoticeRef.current(notice);
+  });
   const rail = useRailView(store, t.calendar, t.currentTime);
   const lane = useAnchorLane(store, rail.view, t.calendar, t.timelineMin, getRoot);
   const activeTool = useStore(store, (s) => s.activeTool);
@@ -200,6 +205,14 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     },
     [statusMessages],
   );
+  playbackEdgeNoticeRef.current = (notice) => {
+    const edge = formatTimePoint(notice.edge);
+    refuse(
+      notice.kind === 'at-edge'
+        ? RAIL_STRINGS.alreadyAtEdge(edge)
+        : RAIL_STRINGS.playbackReachedEnd(edge),
+    );
+  };
 
   /**
    * **断りを引っ込める**（2026-09-07 の手直し）。
