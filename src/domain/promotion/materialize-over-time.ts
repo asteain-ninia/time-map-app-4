@@ -4,8 +4,10 @@
 // 確定の後始末（`editing/settle-after-add.ts`。B39）が共有する 1 本（開発ガイド §5.44）。2026-11-08 に
 // 修復の中から切り出した。中身は修復が 2026-10-04 に直した形のまま（B92・再検証 3-1）:
 //
-//   - 子が **現れる年** と **居なくなる年** で親（末端）の錨を割ってから、錨ごとに見る。親の錨の途中から
-//     居る子も見落とさず（1000 年に親・1100 年に子）、子の居なくなった年から後ろの片は元の末端のまま残る。
+//   - 子の **集合が変わる年**（現れる年・居なくなる年・顔ぶれの入れ替わる年）で親（末端）の錨を割ってから、
+//     錨ごとに見る。親の錨の途中から居る子も見落とさず（1000 年に親・1100 年に子）、子の居なくなった年から
+//     後ろの片は元の末端のまま残る。子の **形だけ** が変わる年（吸着先と一緒に動く B154、名前の変更）では親を
+//     割らず、直轄領の区間だけを割る（B190。2026-11-08）。
 //   - 直轄領の各区間の終わりは、親のその片が **実際に効いている終わり**（書かれた終わりと、親の次の錨の
 //     始まりの早いほう）。親の後ろの記録の上に古い直轄領が居残らない。
 //   - 形が解けない・面積が保てないときは、入力を **そのまま** 返す（壊すより残す。教訓 5.22）。
@@ -35,6 +37,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
+import { quantizeCoordinate } from '../geometry/index';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/validate';
@@ -159,16 +162,15 @@ export function splitHistoryAt(
 }
 
 /**
- * `targetId` が **末端として** 載っている錨を、`targetId` を親にする地物が **現れる年** と
- * **居なくなる年** で割る。子の居る片だけが「子を持つ末端」として作り替えの対象になり、子の居なく
- * なった年から後ろの片は元の末端のまま残る（2026-10-04、B39 の戻しの再検証 3-1・2-1）。純粋。
+ * `targetId` を親にする地物（子）の記録の境目の年（子を載せる錨の **始まり** と **実際に効く終わり**）。
+ * 子の集合や形が変わりうるのはこの年だけ。昇順で重複なし。純粋。
  */
-function splitLeafAtChildBoundaries(
+function childBoundaryCandidates(
   project: DomainProject,
   targetId: FeatureId,
   calendar: Calendar,
-): DomainProject {
-  const boundaries: TimePoint[] = [];
+): TimePoint[] {
+  const found: TimePoint[] = [];
   for (const history of project.histories) {
     const entries = history.series.entries;
     entries.forEach((entry, i) => {
@@ -176,19 +178,126 @@ function splitLeafAtChildBoundaries(
         (f) => f.id !== targetId && f.parentId === targetId,
       );
       if (!hasChild) return;
-      boundaries.push(entry.start);
+      found.push(entry.start);
       const end = entryEffectiveEnd(entries, i, calendar);
-      if (end !== null) boundaries.push(end);
+      if (end !== null) found.push(end);
     });
+  }
+  return sortUniqueTimes(found, calendar);
+}
+
+function sortUniqueTimes(times: readonly TimePoint[], calendar: Calendar): TimePoint[] {
+  const sorted = [...times].sort((a, b) => compare(a, b, calendar));
+  const out: TimePoint[] = [];
+  for (const t of sorted) {
+    const last = out[out.length - 1];
+    if (last === undefined || compare(last, t, calendar) !== 0) out.push(t);
+  }
+  return out;
+}
+
+function includesTime(times: readonly TimePoint[], t: TimePoint, calendar: Calendar): boolean {
+  return times.some((x) => compare(x, t, calendar) === 0);
+}
+
+/** `atTime` に効いている地物・頂点と、`targetId` の直接の子（作り直す直轄領 `excludeId` は数えない）。 */
+interface ChildrenAt {
+  readonly features: readonly Feature[];
+  readonly store: VertexStore;
+  /** 階層の森が数える直接の子（親がその年に居るときだけ。直轄領を作るときに引く並び）。 */
+  readonly childIds: readonly FeatureId[];
+  /** `targetId` を上位領域と書いている地物（親がその年に居なくても数える。集合の変わる年の判定に使う）。 */
+  readonly declaredChildIds: readonly FeatureId[];
+}
+
+function directChildrenAt(
+  project: DomainProject,
+  targetId: FeatureId,
+  excludeId: FeatureId | undefined,
+  atTime: TimePoint,
+  calendar: Calendar,
+): ChildrenAt {
+  const state = effectiveStateAt(project, atTime, calendar);
+  const features =
+    excludeId === undefined ? state.features : state.features.filter((f) => f.id !== excludeId);
+  const childIds = directChildIds(buildForest(features), targetId);
+  const declaredChildIds = features.filter((f) => f.id !== targetId && f.parentId === targetId).map((f) => f.id);
+  return { features, store: state.store, childIds, declaredChildIds };
+}
+
+/** 子の **集合** の鍵（id の並び。順序に依らない。区切り文字に依らない形で直列化する）。 */
+function childSetKey(childIds: readonly FeatureId[]): string {
+  return JSON.stringify(childIds.map(idToString).sort());
+}
+
+/**
+ * 子の **形** の鍵: 直接の子ごとの、解いた形（直轄領を作るときに引く `resolveFeatureArea` と同じ形）の座標の
+ * 並び。直轄領は「元の形 − 子の和」なので、この鍵が同じ年の間は直轄領の形も同じ。解けない子はその旨を鍵にする
+ * （作るときに失敗して入力をそのまま返す。今までと同じ）。
+ *
+ * 後始末の手順 2（`editing/settle-after-add.ts` の `childShapeChangeTimes`）は、既にある直轄領を削るために
+ * 新しい面 1 つの自分の錨どうしを比べる。ここは直轄領を **作る** ために、その年に効いている全部の子の解いた形を
+ * 比べる（居候の子・集約地物の子も含む）。比べる物が違うので別の関数。
+ */
+function childShapeKey(children: ChildrenAt): string {
+  const forest = buildForest(children.features);
+  const parts: unknown[] = [];
+  const sortedIds = [...children.childIds].sort((a, b) => idToString(a).localeCompare(idToString(b)));
+  for (const id of sortedIds) {
+    const res = resolveFeatureArea(forest, children.store, id);
+    if (res.status !== 'ok') {
+      parts.push([idToString(id), 'unresolved']);
+      continue;
+    }
+    const polygons = res.area.map((polygon) =>
+      polygon.map((ring) =>
+        ring.map((c) => {
+          const q = quantizeCoordinate(c);
+          return [q.lon, q.lat];
+        }),
+      ),
+    );
+    parts.push([idToString(id), polygons]);
+  }
+  return JSON.stringify(parts);
+}
+
+/**
+ * `targetId` が **末端として** 載っている錨を、`targetId` の **子の集合が変わる年** で割る（子が現れる年・
+ * 居なくなる年・顔ぶれが入れ替わる年）。子の居る片だけが「子を持つ末端」として作り替えの対象になり、子の居なく
+ * なった年から後ろの片は元の末端のまま残る（2026-10-04、B39 の戻しの再検証 3-1・2-1）。
+ *
+ * 子の錨の境目でも **集合の変わらない年では割らない**（B190。子の形が変わる・名前が変わるだけの年で親の錨を
+ * 割ると、利用者が置いていない錨が親の時間軸に増えた）。子の形が変わる年は直轄領の区間だけを割る
+ * （{@link materializeDirectDomainOverTime} の主ループ）。`forced` は、直轄領の要る・要らないが片の途中で
+ * 変わるとき（子が親を覆い尽くすようになる年）に、集約地物の子の並びを揃えるために割る年。純粋。
+ */
+function splitLeafAtChildSetChanges(
+  project: DomainProject,
+  targetId: FeatureId,
+  excludeId: FeatureId | undefined,
+  candidates: readonly TimePoint[],
+  forced: readonly TimePoint[],
+  calendar: Calendar,
+): DomainProject {
+  const boundaries: TimePoint[] = [...forced];
+  // 比べるのは「`targetId` を上位領域と書いている地物」の集合。親の居ない年（親より前から居る子。修復の入力）でも
+  // 子を数え、親が現れる年を集合の変化と読み違えない（GPT の審査）。
+  let previousKey = childSetKey([]);
+  for (const t of candidates) {
+    const key = childSetKey(directChildrenAt(project, targetId, excludeId, t, calendar).declaredChildIds);
+    if (key !== previousKey) boundaries.push(t);
+    previousKey = key;
   }
   if (boundaries.length === 0) return project;
   const isLeafHere = (entry: AnchorEntry): boolean => {
     const here = entry.anchor.snapshot.features.find((f) => f.id === targetId);
     return here !== undefined && here.kind === FEATURE_KIND.Leaf;
   };
+  const times = sortUniqueTimes(boundaries, calendar);
   let changed = false;
   const histories = project.histories.map((history) => {
-    const split = splitHistoryAt(history, boundaries, calendar, isLeafHere);
+    const split = splitHistoryAt(history, times, calendar, isLeafHere);
     if (split !== history) changed = true;
     return split;
   });
@@ -265,16 +374,34 @@ export function materializeDirectDomainOverTime(
   calendar: Calendar,
   options: MaterializeOverTimeOptions = {},
 ): DomainProject {
-  const project = splitLeafAtChildBoundaries(input, targetId, calendar);
+  return materializeWithForcedSplits(input, targetId, calendar, options, []);
+}
 
-  const mint = deterministicMint(project);
+/** 1 つの直轄領の区間を作った結果（主ループの小区間ごと）。 */
+interface BuiltInterval {
+  readonly start: TimePoint;
+  readonly end: TimePoint | null;
+  readonly directDomain: LeafFeature | undefined;
+  readonly vertices: readonly Vertex[];
+}
+
+/**
+ * {@link materializeDirectDomainOverTime} の本体。`forced` は親の錨を追加で割る年（直轄領の要る・要らないが
+ * 片の途中で変わるときだけ、その年を足してやり直す。足す年は入力の候補の年から取る有限個で、既に足した年では
+ * やり直さないので、必ず止まる）。
+ */
+function materializeWithForcedSplits(
+  input: DomainProject,
+  targetId: FeatureId,
+  calendar: Calendar,
+  options: MaterializeOverTimeOptions,
+  forced: readonly TimePoint[],
+): DomainProject {
   // 使い回すのは、**どの年も** `targetId` の直轄領のままの系列だけ。別の上位領域へ所属変更された年がある直轄領を
   // 使い回すと、その年からの記録（別の上位領域の下位領域としての記録）を新しい区間で上書きしてしまう
   // （2026-11-08 の GPT の審査 1）。そのときは新しい直轄領を採番する（直轄領が 2 つになるが、記録は残る）。
   const candidate =
-    options.reuseExistingDirectDomain === true
-      ? ownDirectDomainHistoryOf(project.histories, targetId)
-      : undefined;
+    options.reuseExistingDirectDomain === true ? ownDirectDomainHistoryOf(input.histories, targetId) : undefined;
   const existing =
     candidate !== undefined &&
     candidate.series.entries.every((e) => {
@@ -286,8 +413,16 @@ export function materializeDirectDomainOverTime(
   const template = existing?.series.entries
     .flatMap((e) => e.anchor.snapshot.features)
     .find((f): f is LeafFeature => f.id === existing.featureId && isDirectDomainLeaf(f));
+  // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
+  const reusedId = existing !== undefined && template !== undefined ? existing.featureId : undefined;
+
+  // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
+  const candidates = childBoundaryCandidates(input, targetId, calendar);
+  const project = splitLeafAtChildSetChanges(input, targetId, reusedId, candidates, forced, calendar);
+
+  const mint = deterministicMint(project);
   // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
-  const ddId = existing !== undefined && template !== undefined ? existing.featureId : asFeatureId(mint('f'));
+  const ddId = reusedId ?? asFeatureId(mint('f'));
   const ports: DirectDomainMintPorts = {
     nextVertexId: () => asVertexId(mint('v')),
     nextRingId: () => asRingId(mint('r')),
@@ -296,6 +431,10 @@ export function materializeDirectDomainOverTime(
 
   const promotions: LeafPromotion[] = [];
   const intervals: DirectDomainInterval[] = [];
+  /** 作り替えた全部の区間（直轄領の要らない区間も含む）。使い回す直轄領の古い区間をここで抜く。 */
+  const replaced: TimeInterval[] = [];
+  /** 直轄領の要る・要らないが片の途中で変わった年（親の錨をここで割ってやり直す）。 */
+  const extraForced: TimePoint[] = [];
 
   for (let hi = 0; hi < project.histories.length; hi += 1) {
     const history = project.histories[hi]!;
@@ -304,62 +443,96 @@ export function materializeDirectDomainOverTime(
       const here = entry.anchor.snapshot.features.find((f) => f.id === targetId);
       if (here === undefined || here.kind !== FEATURE_KIND.Leaf) continue; // この錨では末端でない。
 
-      const atTime = entry.start;
-      const state = effectiveStateAt(project, atTime, calendar);
-      // 使い回す直轄領がこの年にも（古い区間の続きとして）居たら、子には数えない。作り直す。
-      const features =
-        template === undefined ? state.features : state.features.filter((f) => f.id !== ddId);
-      const store = state.store;
-      const forest = buildForest(features);
-      const childIds = directChildIds(forest, targetId);
-      if (childIds.length === 0) continue; // この錨では子を持たない。
+      const entryEnd = entryEffectiveEnd(history.series.entries, ei, calendar);
+      const first = directChildrenAt(project, targetId, reusedId, entry.start, calendar);
+      if (first.childIds.length === 0) continue; // この錨では子を持たない。
 
-      const leaf = features.find((f) => f.id === targetId);
-      if (leaf === undefined || leaf.kind !== FEATURE_KIND.Leaf) return input; // 守り。
-
-      // 作り替える前の面積: 子を持つ末端は「元の形 ∪ 子の和」に解ける（resolve-shape）。
-      const areaBefore = resolveFeatureArea(forest, store, targetId);
-      if (areaBefore.status !== 'ok') return input;
-
-      const built = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports);
-      if (built.kind === 'unresolved') return input; // 差分が解けない → 何もしない（元の形を黙って失わない）。
-
-      let directDomain: LeafFeature | undefined;
-      let newVertices: readonly Vertex[] = [];
-      let promotedChildIds: readonly FeatureId[] = childIds;
-      if (built.kind === 'domain') {
-        // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う
-        // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
-        const source = template ?? built.directDomain;
-        directDomain = createLeafFeature(ddId, source.attributes, source.color, built.directDomain.shape, {
-          ...(template === undefined ? {} : commonOptionalOf(template)),
-          parentId: targetId,
-          ...(built.directDomain.directDomain === true ? { directDomain: true as const } : {}),
-        });
-        newVertices = built.newVertices;
-        promotedChildIds = [...childIds, ddId];
+      // 直轄領の区間は、親のこの片の中で **子の形が変わる年** でさらに割る（吸着先と一緒に動いて広がった子と、
+      // 描いた年の形で作った直轄領が重ならないように。B154・B190）。集合は片の中では変わらない（上で割った）。
+      const subStarts: TimePoint[] = [entry.start];
+      let previousKey = childShapeKey(first);
+      for (const t of candidates) {
+        if (compare(t, entry.start, calendar) <= 0) continue;
+        if (entryEnd !== null && compare(t, entryEnd, calendar) >= 0) break;
+        const key = childShapeKey(directChildrenAt(project, targetId, reusedId, t, calendar));
+        if (key !== previousKey) subStarts.push(t);
+        previousKey = key;
       }
-      // built.kind === 'empty' → 子が親を覆い尽くす → 直轄領の要らない集約地物。
 
-      const promoted = promoteFeature(leaf, promotedChildIds);
+      let promoted: Feature | undefined;
+      let firstKind: 'domain' | 'empty' | undefined;
+      const built: BuiltInterval[] = [];
+      for (let si = 0; si < subStarts.length; si += 1) {
+        const atTime = subStarts[si]!;
+        const subEnd = subStarts[si + 1] ?? entryEnd;
+        const children = si === 0 ? first : directChildrenAt(project, targetId, reusedId, atTime, calendar);
+        const { features, store, childIds } = children;
+        const forest = buildForest(features);
 
-      // 作り替えた後の面積 = 直轄領 ∪ 子 = 元の形 ∪ 子の和。前と同じであることを確かめる（面積の守りは
-      // ここだけ。読み込みの検査は集約地物を前の末端の形と比べない）。
-      const afterFeatures: Feature[] = features.map((f) => (f.id === targetId ? promoted : f));
-      if (directDomain !== undefined) afterFeatures.push(directDomain);
-      const afterStore =
-        directDomain !== undefined ? createVertexStore([...store.byId.values(), ...newVertices]) : store;
-      const areaAfter = resolveFeatureArea(buildForest(afterFeatures), afterStore, targetId);
-      if (areaAfter.status !== 'ok') return input;
-      if (!areasEqualWithinTolerance(areaBefore.area, areaAfter.area)) return input; // 面積が減る → 何もしない。
+        const leaf = features.find((f) => f.id === targetId);
+        if (leaf === undefined || leaf.kind !== FEATURE_KIND.Leaf) return input; // 守り。
+
+        // 作り替える前の面積: 子を持つ末端は「元の形 ∪ 子の和」に解ける（resolve-shape）。
+        const areaBefore = resolveFeatureArea(forest, store, targetId);
+        if (areaBefore.status !== 'ok') return input;
+
+        const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports);
+        if (result.kind === 'unresolved') return input; // 差分が解けない → 何もしない（元の形を黙って失わない）。
+
+        let directDomain: LeafFeature | undefined;
+        let newVertices: readonly Vertex[] = [];
+        let promotedChildIds: readonly FeatureId[] = childIds;
+        if (result.kind === 'domain') {
+          // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う
+          // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
+          const source = template ?? result.directDomain;
+          directDomain = createLeafFeature(ddId, source.attributes, source.color, result.directDomain.shape, {
+            ...(template === undefined ? {} : commonOptionalOf(template)),
+            parentId: targetId,
+            ...(result.directDomain.directDomain === true ? { directDomain: true as const } : {}),
+          });
+          newVertices = result.newVertices;
+          promotedChildIds = [...childIds, ddId];
+        }
+        // result.kind === 'empty' → 子が親を覆い尽くす → 直轄領の要らない集約地物。
+
+        const promotedHere = promoteFeature(leaf, promotedChildIds);
+
+        // 作り替えた後の面積 = 直轄領 ∪ 子 = 元の形 ∪ 子の和。前と同じであることを確かめる（面積の守りは
+        // ここだけ。読み込みの検査は集約地物を前の末端の形と比べない）。
+        const afterFeatures: Feature[] = features.map((f) => (f.id === targetId ? promotedHere : f));
+        if (directDomain !== undefined) afterFeatures.push(directDomain);
+        const afterStore =
+          directDomain !== undefined ? createVertexStore([...store.byId.values(), ...newVertices]) : store;
+        const areaAfter = resolveFeatureArea(buildForest(afterFeatures), afterStore, targetId);
+        if (areaAfter.status !== 'ok') return input;
+        if (!areasEqualWithinTolerance(areaBefore.area, areaAfter.area)) return input; // 面積が減る → 何もしない。
+
+        // 片の中で直轄領の要る・要らないや子の顔ぶれが変わったら、集約地物の子の並びが 1 本の錨では表せない。
+        // その年で親の錨も割ってやり直す。
+        if (si === 0) {
+          promoted = promotedHere;
+          firstKind = result.kind;
+        } else if (result.kind !== firstKind || childSetKey(childIds) !== childSetKey(first.childIds)) {
+          extraForced.push(atTime);
+        }
+        built.push({ start: atTime, end: subEnd, directDomain, vertices: newVertices });
+      }
+      if (promoted === undefined) return input; // 守り（小区間は必ず 1 つはある）。
 
       promotions.push({ historyIndex: hi, entryIndex: ei, promoted });
-      if (directDomain !== undefined) {
-        // 直轄領の区間は、親のこの片が実際に効いている区間（B92）。
-        const end = entryEffectiveEnd(history.series.entries, ei, calendar);
-        intervals.push({ start: entry.start, end, directDomain, vertices: newVertices });
+      for (const b of built) {
+        replaced.push({ start: b.start, end: b.end });
+        if (b.directDomain === undefined) continue;
+        // 直轄領の区間は、親のこの片（の小区間）が実際に効いている区間（B92）。
+        intervals.push({ start: b.start, end: b.end, directDomain: b.directDomain, vertices: b.vertices });
       }
     }
+  }
+
+  const newForced = extraForced.filter((t) => !includesTime(forced, t, calendar));
+  if (newForced.length > 0) {
+    return materializeWithForcedSplits(input, targetId, calendar, options, [...forced, ...newForced]);
   }
 
   if (promotions.length === 0) return input; // どの錨でも子を持つ末端ではなかった。
@@ -388,22 +561,14 @@ export function materializeDirectDomainOverTime(
     return { featureId: history.featureId, series: { entries } };
   });
 
-  if (intervals.length > 0) {
+  const existingIndex = template === undefined ? -1 : histories.findIndex((h) => h.featureId === ddId);
+  if (intervals.length > 0 || existingIndex >= 0) {
     // 直轄領は自分の系列（所属変更の作った地物と同じ）。作り替えた区間ごとに 1 本の錨。
     const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));
-    const existingIndex =
-      template === undefined ? -1 : histories.findIndex((h) => h.featureId === ddId);
-    // 使い回すときは、作り替えた区間を古い系列から先に抜いてから足す（古い区間の続きが新しい区間の
-    // 中に居残らない）。
+    // 使い回すときは、作り替えた **全部の** 区間（子が覆い尽くして直轄領の要らない区間も）を古い系列から先に
+    // 抜いてから足す（古い区間の続きが新しい区間の中に居残らない。GPT の審査）。
     const base: readonly AnchorEntry[] =
-      existingIndex < 0
-        ? []
-        : cutSeries(
-            histories[existingIndex]!.series,
-            ddId,
-            sorted.map((iv): TimeInterval => ({ start: iv.start, end: iv.end })),
-            calendar,
-          ).entries;
+      existingIndex < 0 ? [] : cutSeries(histories[existingIndex]!.series, ddId, replaced, calendar).entries;
     const added: AnchorEntry[] = [];
     for (const iv of sorted) {
       const store = pruneVertexStore(createVertexStore([...iv.vertices]), [iv.directDomain]);
@@ -419,7 +584,10 @@ export function materializeDirectDomainOverTime(
     if (existingIndex < 0) {
       histories.push({ featureId: ddId, series: { entries: added } });
     } else {
-      histories[existingIndex] = { featureId: ddId, series: normalizeSeries([...base, ...added], calendar) };
+      const series = normalizeSeries([...base, ...added], calendar);
+      // 全部の年で覆い尽くされたら、直轄領の系列ごと無くす（空の系列は持てない）。
+      if (series.entries.length > 0) histories[existingIndex] = { featureId: ddId, series };
+      else histories.splice(existingIndex, 1);
     }
   }
 
