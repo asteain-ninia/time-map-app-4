@@ -411,18 +411,18 @@ export const PROPERTY_STRINGS = {
         ? `この地物は${after}で終わるようになります`
         : `この地物の終わりは、${before}から${after}に変わります`,
   anchorDeleteConfirm: 'この記録を消す',
-  ringDeleteTitle: (kind: string): string => `${kind}を消します`,
+  ringDeleteTitle: (kind: string): string => `${kind}を削除します`,
   ringDeleteLineShape: (kind: string): string => `この面から${kind}が 1 つ消えます`,
   /** **最後の外周を消すと面ごと消える**（設計書 §A.3 が名指しした事前の文）。 */
   ringDeleteLineLastTerritory:
-    'これはこの面の最後の外周です。消すと、この年からこの地物そのものが消えます',
+    'これはこの面の最後の外周です。削除すると、この年からこの地物そのものが消えます',
   /**
    * 最後の外周を消すが、後の年の記録でこの地物が再び現れるとき（1-8 と同じ形。消すのはその年から次の
    * 記録の前までで、後の記録は消えない）。
    */
   ringDeleteLineLastTerritoryReappears: (reappearsAt: string): string =>
-    `これはこの面の最後の外周です。消すと、この年からこの地物そのものが消えます。ただし${reappearsAt}の記録で再び現れます（後の記録は消えません）`,
-  ringDeleteConfirm: 'このリングを消す',
+    `これはこの面の最後の外周です。削除すると、この年からこの地物そのものが消えます。ただし${reappearsAt}の記録で再び現れます（後の記録は消えません）`,
+  ringDeleteConfirm: 'この穴・飛び地を削除',
   vertexDeleteTitle: (count: number): string => `頂点 ${String(count)} 個を消します`,
   vertexDeleteLineCount: (count: number): string => `選んでいる頂点 ${String(count)} 個が消えます`,
   /** 頂点が減りすぎると面・線として成り立たなくなる（事前の文）。 */
