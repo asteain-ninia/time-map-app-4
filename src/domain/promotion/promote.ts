@@ -57,7 +57,7 @@ import {
 import { nextRawId, type IdGeneratorState, type TimeSource } from '../id-generator';
 import type { Vertex, VertexStore } from '../vertex';
 import { setVertex } from '../vertex';
-import { buildDirectDomainShape, directDomainName } from './direct-domain';
+import { buildDirectDomainShape, collectLeafShapeVertices, directDomainName } from './direct-domain';
 import { shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
 
 // ---------------------------------------------------------------------------
@@ -236,15 +236,17 @@ export function buildDirectDomainForLeaf(
   // **元の面の頂点 id を座標の一致で引き継ぐ**（B39 の手直し 2 回目 / 検証 2-4。開発ガイドの
   // 「共有する点は 1 つの出どころから」）。分け残しの外周は元の面の外周そのものなので、新しく
   // 採番すると、元の面と境を共有していた隣との共有が黙って切れる（座標は同じなので検査も
-  // 何も言わない。あとで隣の境の頂点を動かすと分け残しが付いてこない）。子を引いて新しく
-  // 生まれる角だけを採番する。
-  const ownVertices: Vertex[] = [];
-  for (const ring of leaf.shape.rings) {
-    for (const vid of ring.vertexIds) {
-      const body = vertices.byId.get(vid);
-      if (body !== undefined) ownVertices.push(body);
-    }
-  }
+  // 何も言わない。あとで隣の境の頂点を動かすと分け残しが付いてこない）。
+  // **子との境の頂点も、子の頂点 id を引き継ぐ**（B192。子孫の末端の形が引く頂点を同じ照合に
+  // 足す。`collectLeafShapeVertices`）。差分の結果に残る子の角は子の頂点そのものなので、座標の
+  // 照合で子の id に当たり、あとで子の角を動かすと分け残しも一緒に動く（FR-30。穴も重なりも
+  // 出ない。B152・B194）。元の面の頂点を先に並べるので、同じ座標に元の面と子の別 id があれば
+  // 元の面の id が勝つ（隣との共有を切らない）。親の辺と子の辺の交点（はみ出した子。B193）は
+  // どちらの頂点でもないので、今までどおり新しく採番する。
+  const ownVertices: Vertex[] = [
+    ...collectLeafShapeVertices(new Map([[leaf.id, leaf]]), forest.childrenOf, vertices, [leaf.id]),
+    ...collectLeafShapeVertices(forest.byId, forest.childrenOf, vertices, childIds),
+  ];
   // 子を全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。
   const subtracted = subtractAcrossSeam(
     originalShape,
