@@ -715,7 +715,7 @@ const UI_DIR_SCREEN: Readonly<Record<string, string>> = {
   drill: '穴あけの道具',
   merge: '結合の道具',
   reparent: '所属を変える道具',
-  'ring-edit': 'リング編集の道具',
+  'ring-edit': '穴・飛び地の道具',
   survey: '測量',
   'help-tools': 'ヘルプ・ツール（バージョン・ショートカット・診断）',
   coloring: '自動配色',

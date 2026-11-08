@@ -42,7 +42,7 @@ function passThroughPorts(): ConsistencyPorts<TestState, FeatureSnapshot> {
     applyResolution: (state) => state,
     makeCommand: (baseline, finalState): Command<TestState> => ({
       kind: RING_CMD_KIND,
-      label: 'リング編集',
+      label: '穴・飛び地',
       execute: () => ({ state: finalState, result: createCommandResult({}) }),
       undo: () => ({ state: baseline, result: createCommandResult({}) }),
       redo: () => ({ state: finalState, result: createCommandResult({}) }),

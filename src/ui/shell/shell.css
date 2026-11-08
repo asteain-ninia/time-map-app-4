@@ -463,10 +463,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
    * （`auto`）状態にして、どの道具にも手が届くようにしてある。 */
   overflow-x: hidden;
   overflow-y: auto;
-  /* 800×600 では縦に送れる形になり、標準のスクロール条（約 15px）が道具の名前の幅を食って
-   * 「◎ リング編集」が切れた（細い条にしても 11px 食って 9px 足りない）。条は出さない。
-   * ホイール・キーボードでは今までどおり送れる。 */
-  scrollbar-width: none;
+  /* 800×600 では縦に送れる形になり、標準のスクロール条（約 15px）が出る。所有者の裁定
+   * （2026-11-08）は「条は出たほうがよい」。条が食う幅は、窓が低いときだけレールの幅を
+   * 広げて賄う（下の `@media (max-height: 743px)`）。 */
 }
 
 .app-shell__map {
@@ -756,7 +755,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   flex-direction: column;
   gap: 8px;
-  /* 左右は 2px（4px だと「◎ リング編集」が 5px 切れた。B140 の手直し）。 */
+  /* 左右は 2px（4px だと名前が 5px 切れた。B140 の手直し）。 */
   padding: 6px 2px;
   min-width: 0;
 }
@@ -801,7 +800,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   /* 88px の中に収める。中身で幅が変わらないよう、はみ出しは切る。
      切れていないことは E2E が `scrollWidth <= clientWidth` で見る。
      文字に使えるのは 88 − 枠線 1（レールの右） − レールの余白 2×2 − ボタンの
-     padding 2×2 − ボタンの枠線 1×2 ＝ 77px。いちばん長い「◎ リング編集」で 75px。 */
+     padding 2×2 − ボタンの枠線 1×2 ＝ 77px。いちばん長い「◎ 穴・飛び地」で 75.3px（実測）。
+     縦スクロール条が出る低い窓では、レールの幅を 104px にして条の 15px ぶんを賄う。 */
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -2857,6 +2857,17 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 @media (max-height: 699px) {
   .app-shell {
     --rail-lane-h: 20px;
+  }
+}
+
+/* 窓が低くて道具の欄が縦に送れる形になる間（道具 12 個が要る 442px が入らない 743px 未満）は、
+ * 標準のスクロール条（約 15px）が名前の幅を食う。所有者の裁定（2026-11-08）で条は出す
+ * ことにしたので、いちばん長い名前「◎ 穴・飛び地」（75.3px）が条の分を引いても入るよう、
+ * 欄の幅だけ 88px から 104px に広げる（文字に使える幅 104−1−4−4−2−15＝78px）。
+ * 文字の大きさは変えない。1280×800 以上では条が出ないので 88px のまま。 */
+@media (max-height: 743px) {
+  .app-shell {
+    --shell-toolbar-w: 104px;
   }
 }
 

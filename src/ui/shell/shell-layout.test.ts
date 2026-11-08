@@ -376,7 +376,7 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     );
   });
 
-  it('道具のレールの左右の余白は、いちばん長い名前（◎ リング編集）が入る幅を残す', () => {
+  it('道具のレールの左右の余白は、いちばん長い名前（◎ 穴・飛び地）が入る幅を残す', () => {
     // 文字に使える幅 = 88 − 枠線 1 − レールの左右 − ボタンの左右 padding − ボタンの枠線 2。
     const railSide = px(decl(ruleBody('.toolbar'), 'padding')?.split(' ')[1], '.toolbar の padding（横）');
     const btnSide = px(
@@ -385,8 +385,25 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     );
     const railW = px(decl(ruleBody('.app-shell'), '--shell-toolbar-w'), '--shell-toolbar-w');
     const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2;
-    // 実測: 「◎ リング編集」は 75px（4px 余白では 70px しか無く 5px 切れた）。
+    // 実測: 「◎ 穴・飛び地」は 75.3px（4px 余白では 70px しか無く 5px 切れた）。
     expect(textWidth).toBeGreaterThanOrEqual(77);
+  });
+
+  it('窓が低くて縦スクロール条（約 15px）が出る間は、レールを広げて名前が入る幅を残す', () => {
+    // 条を出す裁定（2026-11-08）。条が出るのは道具 12 個が要る 442px が入らない窓
+    // （1366×768 で 24.8px 余る＝ 743.2px 未満）。条が出ない窓は上の検査が守る。
+    const block = mediaBlock('max-height: 743px');
+    const railW = px(decl(block.slice(block.indexOf('{')), '--shell-toolbar-w'), '低い窓の --shell-toolbar-w');
+    const railSide = px(decl(ruleBody('.toolbar'), 'padding')?.split(' ')[1], '.toolbar の padding（横）');
+    const btnSide = px(
+      decl(ruleBody('.toolbar button'), 'padding')?.split(' ')[1],
+      '.toolbar button の padding（横）',
+    );
+    const SCROLLBAR = 15;
+    const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2 - SCROLLBAR;
+    expect(textWidth).toBeGreaterThanOrEqual(76); // 75.3px を切り上げた値
+    // 条を隠す宣言（2026-11-08 の前の手当て）は戻さない。
+    expect(ruleBody('.app-shell__toolbar')).not.toContain('scrollbar-width');
   });
 
   it('道具のボタンは padding と枠線を高さの内側に入れる（border-box）', () => {

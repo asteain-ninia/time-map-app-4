@@ -481,7 +481,7 @@ async function pressEscapeUntilDisarmed(
 // =============================================================================
 // A1 / A2 / A3 — FR-22 穴追加・飛び地追加 / FR-24 リング削除
 // =============================================================================
-test.describe('VISUAL-A — FR-22 / FR-24 リング編集', () => {
+test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
   test('A1 穴を追加 / A2 飛び地を追加 / A3 リング削除', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
