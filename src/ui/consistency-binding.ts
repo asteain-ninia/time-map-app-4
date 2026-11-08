@@ -1070,7 +1070,8 @@ function applyResolutionAt(
     // 相手の頂点が後の年に本当に動くなら、その id を持ち込まない。削った面の写しはこの年の座標のまま後の年へ
     // 続くので、同じ id の体がその年で食い違う（読み込みの `vertex-coordinate-divergence`）。相手の動きに
     // 合わせて削った面を書き換えると、利用者が触っていない後の年の形が変わる。だからこの面だけ別の id で
-    // 同じ場所に置く。吸着の付け替え（`carryShareIntoLaterAnchors` の `until`）と同じ考え方。
+    // 同じ場所に置く。吸着（利用者が選んだ共有）は 2026-11-08 の裁定で「吸着先と一緒に動く」に変わったが、
+    // 板の解決が勝手に作る溶接は利用者が選んだ共有ではないので、ここはそのまま（揃えるなら所有者の判断）。
     const weld = buildWeldIndex([
       withoutVerticesMovingAfter(state, time, vertexBodiesOf(priority, vertices)),
       vertexBodiesOf(adjust, vertices),
@@ -1395,6 +1396,10 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       void resultState;
       return [];
     },
+    // 吸着した頂点が後の年に吸着先と一緒に動く（所有者の裁定 2026-11-08）ので、描いた年には正しい輪が
+    // 後の年で自分と交わることがある。形を変える編集と同じ関門で、確定する形の新しい自己交差・長さ 0 の
+    // 辺を断る（先に吸着してから吸着先を動かす順では編集の関門が断るので、順番によらず同じ）。
+    checkBeforeCommit: (finalState) => ringShapeViolationsIntroduced(access.getRoot(), finalState),
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
@@ -1532,6 +1537,9 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     checkTime: checkTimeOverExisting,
     checkConstraints,
     detectSpatial: () => [],
+    // 新しい片が使い回した頂点は後の年に隣と一緒に動く（B154。所有者の裁定 2026-11-08）ので、追加と同じ
+    // 関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。
+    checkBeforeCommit: (finalState) => ringShapeViolationsIntroduced(access.getRoot(), finalState),
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Split),
   };

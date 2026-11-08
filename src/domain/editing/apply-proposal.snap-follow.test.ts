@@ -1,0 +1,309 @@
+// 吸着した頂点の吸着先が後の年に別の位置へ動くとき、吸着した地物も **その年から先は一緒に動く**
+// （所有者の裁定 2026-11-08。G1・B154）。
+//
+// 中心の検査は「操作の順番によらない」: 「先に吸着してから後の年に吸着先を動かした」記録（共有頂点の移動が
+// その id を引く全部の記録へ錨を挿して一緒に動かす＝FR-30 の連動）と、「先に後の年で吸着先を動かしてから
+// 前の年で吸着した」記録が、錨の開始・終わり・id、引く頂点の id、頂点の座標まで同じになること。
+// 吸着の作り方は 3 つ（追加の道具、「頂点」の道具、辺に足した頂点）で、それぞれ両方の順で作って比べる。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor } from '../anchor';
+import { createAnchorEntry, resolveAt } from '../anchor-series';
+import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createEditProposal } from '../consistency/types';
+import { createLeafFeature, createLineFeature, referencedVertexIds, type Feature } from '../feature';
+import { createGeoParams } from '../geo/geo-params';
+import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { checkConsistency } from '../persistence/consistency';
+import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import { createShape, createTerritoryRing } from '../ring';
+import { getCalendar } from '../time/calendar';
+import { timePointYear } from '../time/time-point';
+import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { applyAddProposal, applyEditProposal } from './apply-proposal';
+import type { FeatureSnapshot } from './edit-flow';
+
+const calendar = getCalendar('gregorian');
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
+
+function emptyProject(): DomainProject {
+  return {
+    histories: [],
+    settings: {
+      calendarId: 'gregorian',
+      geo: createGeoParams(40000, 0.0034),
+      gridSpacingDeg: 10,
+      snapDistancePx: 50,
+      autoColorDefault: true,
+    },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+}
+
+type Corner = readonly [id: string, lon: number, lat: number];
+interface Piece {
+  readonly feature: Feature;
+  readonly vertices: readonly Vertex[];
+}
+const face = (name: string, list: readonly Corner[]): Piece => ({
+  feature: createLeafFeature(
+    asFeatureId(name),
+    createBasicAttributes(name, 0, 9999),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`r-${name}`), list.map(([id]) => asVertexId(id)))]),
+  ),
+  vertices: list.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),
+});
+const line = (name: string, list: readonly Corner[]): Piece => ({
+  feature: createLineFeature(
+    asFeatureId(name),
+    createBasicAttributes(name, 0, 9999),
+    COLOR,
+    list.map(([id]) => asVertexId(id)),
+  ),
+  vertices: list.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),
+});
+const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), { lon, lat });
+
+/** 追加の確定（吸着した頂点は既存の id をそのまま引く）。 */
+function add(root: DomainProject, year: number, piece: Piece): DomainProject {
+  return applyAddProposal(
+    root,
+    createEditProposal(piece.feature.id, timePointYear(year), {
+      feature: piece.feature,
+      vertices: piece.vertices,
+      sharedCandidateIds: new Map(),
+    }),
+    calendar,
+  );
+}
+
+/** 「頂点」の道具で頂点を動かす確定（形はそのまま、体だけ）。 */
+function move(root: DomainProject, piece: Piece, year: number, bodies: readonly Vertex[]): DomainProject {
+  const snapshot: FeatureSnapshot = { feature: piece.feature, vertices: bodies };
+  return applyEditProposal(root, createEditProposal(piece.feature.id, timePointYear(year), snapshot), calendar);
+}
+
+/** 「頂点」の道具で `dragged` を引いて `target` へ吸着させた確定（離した場所は吸着先そのものではない）。 */
+function snap(root: DomainProject, piece: Piece, year: number, dragged: string, released: Vertex, target: string): DomainProject {
+  const snapshot: FeatureSnapshot = {
+    feature: piece.feature,
+    vertices: [createVertex(asVertexId(dragged), released.coordinate)],
+    sharePair: { dragged: asVertexId(dragged), target: asVertexId(target) },
+  };
+  return applyEditProposal(root, createEditProposal(piece.feature.id, timePointYear(year), snapshot), calendar);
+}
+
+/** 記録の形（履歴ごとの錨の開始・終わり・id、地物が引く id の並び、頂点の体）。比べるための写し。 */
+function recordOf(root: DomainProject) {
+  return [...root.histories]
+    .sort((a, b) => String(a.featureId).localeCompare(String(b.featureId)))
+    .map((h) => ({
+      feature: String(h.featureId),
+      entries: h.series.entries.map((e) => ({
+        start: e.start.year,
+        end: e.end?.year ?? null,
+        anchor: String(e.anchor.id),
+        features: e.anchor.snapshot.features.map((f) => [String(f.id), ...referencedVertexIds(f).map(String)]),
+        vertices: [...e.anchor.snapshot.vertices.byId.values()]
+          .map((b) => `${String(b.id)}@${String(b.coordinate.lon)},${String(b.coordinate.lat)}`)
+          .sort(),
+      })),
+    }));
+}
+
+/** その年のその地物の、引く頂点の id と座標の並び。 */
+function citedAt(root: DomainProject, owner: string, year: number): readonly string[] {
+  const h = root.histories.find((x) => x.featureId === asFeatureId(owner));
+  if (h === undefined) return [];
+  const r = resolveAt(h.series, timePointYear(year), calendar);
+  if (r.kind !== 'present') return [];
+  const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(owner));
+  if (f === undefined) return [];
+  return referencedVertexIds(f).map((id) => {
+    const c = getVertex(r.entry.anchor.snapshot.vertices, id)?.coordinate;
+    return `${String(id)}@${String(c?.lon)},${String(c?.lat)}`;
+  });
+}
+const startsOf = (root: DomainProject, owner: string): readonly number[] =>
+  root.histories.find((h) => h.featureId === asFeatureId(owner))!.series.entries.map((e) => e.start.year);
+const historyOf = (root: DomainProject, owner: string): FeatureHistory | undefined =>
+  root.histories.find((h) => h.featureId === asFeatureId(owner));
+const issues = (root: DomainProject): readonly string[] =>
+  checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
+
+// 甲（K）: 0 年の四角。右上の角 k1 が吸着先。
+const K = face('K', [['k0', 0, 10], ['k1', 10, 10], ['k2', 10, 0], ['k3', 0, 0]]);
+// 乙（O）: 甲の右上に接する四角。左下の角に甲の k1 を使う。
+const O = face('O', [['k1', 10, 10], ['o1', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
+
+describe('追加の道具で吸着した頂点は、吸着先が後の年に動けば一緒に動く（B154。順番によらない）', () => {
+  it('先に吸着→後で動かす と 先に動かす→前の年で吸着 が同じ記録になる', () => {
+    const s0 = add(emptyProject(), 0, K);
+    const forward = move(add(s0, 2000, O), K, 3000, [v('k1', 8, 8)]);
+    const moved = move(s0, K, 3000, [v('k1', 8, 8)]);
+    const reverse = add(moved, 2000, O);
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(startsOf(reverse, 'O')).toEqual([2000, 3000]);
+    expect(citedAt(reverse, 'O', 2000)).toContain('k1@10,10');
+    expect(citedAt(reverse, 'O', 3000)).toContain('k1@8,8');
+    expect(issues(reverse)).toEqual([]);
+    // 吸着先の記録には触らない。
+    expect(historyOf(reverse, 'K')).toBe(historyOf(moved, 'K'));
+  });
+
+  it('吸着先が何度も動く（間に動かない錨がある）: 動く年ごとに錨が増え、動かない年には増えない', () => {
+    const s0 = add(emptyProject(), 0, K);
+    const edits = (root: DomainProject): DomainProject =>
+      move(move(move(root, K, 3000, [v('k1', 8, 8)]), K, 3500, [v('k2', 12, 0)]), K, 4000, [v('k1', 6, 6)]);
+    const forward = edits(add(s0, 2000, O));
+    const reverse = add(edits(s0), 2000, O);
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(startsOf(reverse, 'K')).toEqual([0, 3000, 3500, 4000]);
+    expect(startsOf(reverse, 'O')).toEqual([2000, 3000, 4000]);
+    expect(citedAt(reverse, 'O', 3500)).toContain('k1@8,8');
+    expect(citedAt(reverse, 'O', 4000)).toContain('k1@6,6');
+    expect(issues(reverse)).toEqual([]);
+  });
+
+  it('2 つの吸着先が別々の年に動く: 早い年から順に割り、それぞれの年の座標で持つ', () => {
+    const H = face('H', [['h0', 20, 10], ['h1', 30, 10], ['h2', 30, 0], ['h3', 20, 0]]);
+    const O2 = face('O', [['k1', 10, 10], ['h0', 20, 10], ['o2', 20, 20], ['o3', 10, 20]]);
+    const s0 = add(add(emptyProject(), 0, K), 0, H);
+    const edits = (root: DomainProject): DomainProject =>
+      move(move(root, H, 2500, [v('h0', 22, 8)]), K, 3000, [v('k1', 8, 8)]);
+    const forward = edits(add(s0, 2000, O2));
+    const reverse = add(edits(s0), 2000, O2);
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(startsOf(reverse, 'O')).toEqual([2000, 2500, 3000]);
+    expect(citedAt(reverse, 'O', 2500)).toEqual(expect.arrayContaining(['k1@10,10', 'h0@22,8']));
+    expect(citedAt(reverse, 'O', 3000)).toEqual(expect.arrayContaining(['k1@8,8', 'h0@22,8']));
+    expect(issues(reverse)).toEqual([]);
+  });
+
+  it('吸着先の地物が後の年に終わる: 変化点にならず、最後の座標のまま続く（先に吸着していた場合と同じ）', () => {
+    const ended: FeatureHistory = {
+      featureId: K.feature.id,
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-K-0'), { features: [K.feature], vertices: createVertexStore(K.vertices) }),
+            timePointYear(0),
+            timePointYear(3500),
+          ),
+        ],
+      },
+    };
+    const s0: DomainProject = { ...emptyProject(), histories: [ended] };
+    const after = add(s0, 2000, O);
+    expect(startsOf(after, 'O')).toEqual([2000]);
+    expect(citedAt(after, 'O', 4000)).toContain('k1@10,10');
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('線の追加でも同じ', () => {
+    const L = line('L', [['k1', 10, 10], ['l1', 20, 20]]);
+    const s0 = add(emptyProject(), 0, K);
+    const forward = move(add(s0, 2000, L), K, 3000, [v('k1', 8, 8)]);
+    const reverse = add(move(s0, K, 3000, [v('k1', 8, 8)]), 2000, L);
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(citedAt(reverse, 'L', 3000)).toEqual(['k1@8,8', 'l1@20,20']);
+    expect(issues(reverse)).toEqual([]);
+  });
+});
+
+// A（左）と B（右）は右辺 s・t を共有する。D は上の方の小さな面で、その左下の角 d が吸着先。
+// d が後の年に動く先は、動いた後も A・B・D が重ならず、D の輪が交わらない位置に取る。
+const A = face('A', [['a0', 0, 10], ['s', 10, 10], ['t', 10, 0], ['a3', 0, 0]]);
+const B = face('B', [['s', 10, 10], ['b1', 20, 10], ['b2', 20, 0], ['t', 10, 0]]);
+const D = face('D', [['d', 13, 22], ['d1', 15, 22], ['d2', 15, 24], ['d3', 13, 24]]);
+const RELEASED = v('s', 10, 24);
+const D_MOVED_1 = v('d', 11, 23);
+const D_MOVED_2 = v('d', 10, 25);
+
+describe('「頂点」の道具で吸着した頂点は、吸着先が後の年に動けば一緒に動く（G1。順番によらない）', () => {
+  const base = (): DomainProject => add(add(add(emptyProject(), 1000, A), 1000, B), 1000, D);
+
+  it('共有頂点を吸着させた A と隣の B の両方が、吸着先の動く年から動いた座標で持つ', () => {
+    const s0 = base();
+    const forward = move(snap(s0, A, 1000, 's', RELEASED, 'd'), D, 2500, [D_MOVED_1]);
+    const reverse = snap(move(s0, D, 2500, [D_MOVED_1]), A, 1000, 's', RELEASED, 'd');
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(startsOf(reverse, 'A')).toEqual([1000, 2500]);
+    expect(startsOf(reverse, 'B')).toEqual([1000, 2500]);
+    expect(citedAt(reverse, 'A', 1000)).toContain('d@13,22');
+    expect(citedAt(reverse, 'A', 2500)).toContain('d@11,23');
+    expect(citedAt(reverse, 'B', 2500)).toContain('d@11,23');
+    expect(issues(reverse)).toEqual([]);
+  });
+
+  it('吸着した頂点を後の錨で自分で別の位置に置いている: そこから先は自分の頂点のまま、一緒に動かない', () => {
+    // 2000 年に s を (11,11) へ動かしている（本当に動いた記録。s は共有なので A と B の両方の記録に入る）。
+    const s0 = move(base(), A, 2000, [v('s', 11, 11)]);
+    const forward = move(snap(s0, A, 1000, 's', RELEASED, 'd'), D, 2500, [D_MOVED_1]);
+    const reverse = snap(move(s0, D, 2500, [D_MOVED_1]), A, 1000, 's', RELEASED, 'd');
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(citedAt(reverse, 'A', 1000)).toContain('d@13,22');
+    expect(citedAt(reverse, 'B', 1000)).toContain('d@13,22');
+    // 2000 年からは自分の頂点 s を自分で置いた位置に持ち、d が 2500 年に動いても付いていかない。
+    for (const owner of ['A', 'B']) {
+      expect(citedAt(reverse, owner, 2000)).toContain('s@11,11');
+      expect(citedAt(reverse, owner, 2500)).toContain('s@11,11');
+      expect(startsOf(reverse, owner)).toEqual([1000, 2000]);
+    }
+    expect(issues(reverse)).toEqual([]);
+  });
+
+  it('吸着した地物に後の錨があり、その頂点は動かしていない: その錨も吸着先の id を動いた座標で持つ', () => {
+    // A は 3000 年にも錨を持つ（s は動いていない）。D の d は 2500 年と 3500 年に動く。
+    const s0 = move(base(), A, 3000, [v('a0', 1, 10)]);
+    const edits = (root: DomainProject): DomainProject =>
+      move(move(root, D, 2500, [D_MOVED_1]), D, 3500, [D_MOVED_2]);
+    const forward = edits(snap(s0, A, 1000, 's', RELEASED, 'd'));
+    const reverse = snap(edits(s0), A, 1000, 's', RELEASED, 'd');
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(startsOf(reverse, 'A')).toEqual([1000, 2500, 3000, 3500]);
+    expect(citedAt(reverse, 'A', 3000)).toContain('d@11,23');
+    expect(citedAt(reverse, 'A', 3500)).toContain('d@10,25');
+    expect(issues(reverse)).toEqual([]);
+  });
+});
+
+describe('辺に足した頂点を吸着で共有先へ付けたとき、共有先が後の年に動けば一緒に動く（順番によらない）', () => {
+  // A と B は辺 s1–s2 を共有する。T は線で、その端 t が辺の上 (10,5) に居る。
+  const A2 = face('A', [['a0', 0, 0], ['s1', 10, 0], ['s2', 10, 10], ['a3', 0, 10]]);
+  const B2 = face('B', [['s1', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['s2', 10, 10]]);
+  const T = line('T', [['t', 10, 5], ['t1', 40, 5]]);
+  const A_AFTER = face('A', [['a0', 0, 0], ['s1', 10, 0], ['new-1', 10, 5], ['s2', 10, 10], ['a3', 0, 10]]);
+  const insert = (root: DomainProject): DomainProject => {
+    const snapshot: FeatureSnapshot = {
+      feature: A_AFTER.feature,
+      vertices: [v('new-1', 10, 5)],
+      edgeInsert: { startVertexId: asVertexId('s1'), endVertexId: asVertexId('s2'), vertexId: asVertexId('new-1') },
+      sharePair: { dragged: asVertexId('new-1'), target: asVertexId('t') },
+    };
+    return applyEditProposal(root, createEditProposal(A2.feature.id, timePointYear(0), snapshot), calendar);
+  };
+
+  it('A と隣の B の両方が、共有先の動く年から動いた座標で持つ', () => {
+    const s0 = add(add(add(emptyProject(), 0, A2), 0, B2), 0, T);
+    const forward = move(insert(s0), T, 2500, [v('t', 12, 5)]);
+    const reverse = insert(move(s0, T, 2500, [v('t', 12, 5)]));
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(citedAt(reverse, 'A', 0)).toEqual(['a0@0,0', 's1@10,0', 't@10,5', 's2@10,10', 'a3@0,10']);
+    expect(citedAt(reverse, 'B', 0)).toContain('t@10,5');
+    expect(citedAt(reverse, 'A', 2500)).toContain('t@12,5');
+    expect(citedAt(reverse, 'B', 2500)).toContain('t@12,5');
+    expect(startsOf(reverse, 'A')).toEqual([0, 2500]);
+    expect(startsOf(reverse, 'B')).toEqual([0, 2500]);
+    expect(issues(reverse)).toEqual([]);
+  });
+});
