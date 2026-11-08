@@ -57,6 +57,7 @@ import {
   applySplitProposal,
   deriveAnchorId,
   findHistoryContaining,
+  followCitedVerticesAt,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
@@ -1069,22 +1070,20 @@ function applyResolutionAt(
     // Deliberately NOT a third feature: welding against an unrelated neighbour that
     // merely touches the result would manufacture linkage the user never asked for.
     //
-    // 相手の頂点が後の年に本当に動くなら、その id を持ち込まない。削った面の写しはこの年の座標のまま後の年へ
-    // 続くので、同じ id の体がその年で食い違う（読み込みの `vertex-coordinate-divergence`）。相手の動きに
-    // 合わせて削った面を書き換えると、利用者が触っていない後の年の形が変わる。だからこの面だけ別の id で
-    // 同じ場所に置く。吸着（利用者が選んだ共有）は 2026-11-08 の裁定で「吸着先と一緒に動く」に変わったが、
-    // 板の解決が勝手に作る溶接は利用者が選んだ共有ではないので、ここはそのまま（揃えるなら所有者の判断）。
-    const weld = buildWeldIndex([
-      withoutVerticesMovingAfter(state, time, vertexBodiesOf(priority, vertices)),
-      vertexBodiesOf(adjust, vertices),
-    ]);
+    // 相手の頂点が後の年に動く・別の頂点へ付け替えられるなら、削った面も **その年から一緒に動く**（所有者の
+    // 裁定 2026-11-08 午後。利用者が自分で吸着したのと同じ扱い）。溶接は相手の id をそのまま共有し、書いた
+    // あとで `followCitedVerticesAt` が後の年の錨を相手の動いた先の座標で挿す（吸着の後追いと同じ 1 本）。
+    // 以前は、後の年に動く相手の頂点は溶接せず別の id で同じ場所に置いていたので、後の年に隙間か重なりが
+    // できた。一緒に動いた結果、後の年で別の面と重なる・自分の輪が交わるなら、板のやり直しと形の関門が見る。
+    const weld = buildWeldIndex([vertexBodiesOf(priority, vertices), vertexBodiesOf(adjust, vertices)]);
     const built = shapeFromMultiPolygon(subtracted.shape, nextVertexId, nextRingId, weld);
     if (built === undefined) return undefined;
     // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
     if (!shapeKeepsArea(built.shape, built.vertices, subtracted.area)) return undefined;
 
     const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
-    return rewriteFeatureAtTime(state, adjustId, time, trimmed, built.vertices);
+    const written = rewriteFeatureAtTime(state, adjustId, time, trimmed, built.vertices);
+    return written === undefined ? undefined : followCitedVerticesAt(written, adjustId, time, calendar);
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
   // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ
@@ -1182,22 +1181,6 @@ function splitAtStops(state: DomainRoot, adjustId: FeatureId, times: readonly Ti
     work = { ...work, histories: work.histories.map((h, i) => (i === found.index ? history : h)) };
   }
   return work;
-}
-
-/** `bodies` のうち、`time` より後ろのどの錨でも同じ座標でいる頂点（その錨に無いのは動いたことにしない）。 */
-function withoutVerticesMovingAfter(state: DomainRoot, time: TimePoint, bodies: readonly Vertex[]): readonly Vertex[] {
-  const byId = new Map<VertexId, Vertex>(bodies.map((v) => [v.id, v]));
-  const moving = new Set<VertexId>();
-  for (const history of state.histories) {
-    for (const entry of history.series.entries) {
-      if (compareTime(entry.start, time, calendar) <= 0) continue;
-      for (const later of entry.anchor.snapshot.vertices.byId.values()) {
-        const body = byId.get(later.id);
-        if (body !== undefined && !quantizedEqual(later.coordinate, body.coordinate)) moving.add(later.id);
-      }
-    }
-  }
-  return moving.size === 0 ? bodies : bodies.filter((v) => !moving.has(v.id));
 }
 
 /**
@@ -2062,7 +2045,8 @@ export function anchorIntervalRecolorTime(
 //   前の年の形は変わらない。
 // - 座標の食い違いは板では解けない（どちらの座標を正とするかは重なりの優先と別の話で、片方を書き換えると
 //   利用者が触っていない年の形が変わる）。ほかの確定は書き込むときに食い違いを作らない作りで避けているが
-//   （`withoutVerticesMovingAfter`・座標の引き継ぎ）、存続期間の編集は形を書かないので避けようが無い。
+//   （吸着と板の溶接の後追い `followCitedVerticesAt`・座標の引き継ぎ）、存続期間の編集は形を書かないので
+//   避けようが無い。
 //   だから断って、どの地物のどの年かを状態行で言う。
 
 /** 存続期間の編集の提案の中身。組み立ては先に済ませ（U09 の断りを型のまま返すため）、結果の根を運ぶ。 */

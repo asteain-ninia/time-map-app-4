@@ -334,6 +334,52 @@ function citedBodiesOf(anchor: Anchor): ReadonlyMap<VertexId, WorldCoordinate> {
   return new Map([...anchor.snapshot.vertices.byId.values()].map((v) => [v.id, v.coordinate]));
 }
 
+/**
+ * **T に書き換えた地物が引く頂点を、ほかの記録の後の年の動きに追わせる**（所有者の裁定 2026-11-08 午後。
+ * 重なりの板で削った面を相手の頂点へ揃えるとき）。板の解決は削った面の輪を相手の頂点の id で組み直して T の
+ * 錨に書く（溶接）。相手の頂点が T より後ろの年に動く・別の頂点へ付け替えられるなら、削った面もその年から
+ * 一緒に動く ―― 利用者が自分で吸着したのと同じ扱い（{@link followReusedVertices} と同じ 1 本。§5.44）。
+ * 以前は、後の年に動く相手の頂点は溶接せず、別の id で同じ場所に置いていたので、後の年に隙間か重なりが
+ * できた。
+ *
+ * `featureId` を T に含む履歴の系列に掛ける。追う頂点は、その年の錨でその地物が引いている頂点。動きの列は
+ * ほかの履歴から採る。T に居なければ何もしない。一緒に動いた結果の重なり・自己交差は、呼ぶ側の確定の検査
+ * （重なりの板のやり直し・形の関門）が見る。純粋。
+ */
+export function followCitedVerticesAt(
+  root: DomainProject,
+  featureId: FeatureId,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): DomainProject {
+  const found = findHistoryContaining(root, featureId, anchorTime, calendar);
+  if (found === undefined) return root;
+  const { index, history } = found;
+  const effective = resolveAt(history.series, anchorTime, calendar);
+  if (effective.kind !== 'present') return root;
+  const snap = effective.entry.anchor.snapshot;
+  const feature = snap.features.find((f) => f.id === featureId);
+  if (feature === undefined) return root;
+  const candidates = new Map<VertexId, WorldCoordinate>();
+  for (const id of referencedVertexIds(feature)) {
+    const held = getVertex(snap.vertices, id);
+    if (held !== undefined) candidates.set(id, held.coordinate);
+  }
+  const series = followReusedVertices(
+    history.series,
+    history.featureId,
+    candidates,
+    root.histories.filter((_, i) => i !== index),
+    anchorTime,
+    calendar,
+  );
+  if (series === history.series) return root;
+  return withHistories(
+    root,
+    root.histories.map((h, i) => (i === index ? { featureId: h.featureId, series } : h)),
+  );
+}
+
 // --- split slice (U26 SplitSnapshot → inheritor update + new history) -------
 
 /**
