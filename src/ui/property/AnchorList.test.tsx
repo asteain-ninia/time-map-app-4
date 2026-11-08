@@ -289,6 +289,23 @@ describe('AnchorIntervalEditor — 開放端(継続中)は具体日付を捏造�
     expect(screen.getByTestId('anchor-interval-end-a2-open')).toHaveTextContent('継続中');
     expect(endClearB()).toBeDisabled();
   });
+
+  // 取り込み後の E2E（b131）で見つかった: 終わり 1500 の錨で［継続中にする］を押し、後の年の重なりの板で
+  // 「やめる」と、値は 1500 のままなのに欄だけが「継続中」になり、ボタンが押せなくなっていた（欄は押した
+  // 瞬間に自分を継続中へ切り替えていた。値が本当に変わったかは呼び手の鍵の作り直しで分かる）。
+  it('終わりのある錨で「継続中にする」を送っても値が変わらなければ、欄は終わりを示したままで、もう一度押せる', () => {
+    // renderWithSpy の呼び手は intent を受け取るだけで値を変えない（板で「やめる」のと同じ見え方）。
+    const intents = renderWithSpy(asAnchorId('a1'));
+    expect(endYear().value).toBe('1500');
+    fireEvent.click(endClear());
+    expect(intents).toHaveLength(1);
+    expect(endYear().value).toBe('1500');
+    expect(endYear()).toBeEnabled();
+    expect(screen.queryByTestId('anchor-interval-end-a1-open')).toBeNull();
+    expect(endClear()).toBeEnabled();
+    fireEvent.click(endClear());
+    expect(intents).toHaveLength(2);
+  });
 });
 
 describe('AnchorIntervalEditor — 年月日粒度が正しく dispatch される (FR-70)', () => {

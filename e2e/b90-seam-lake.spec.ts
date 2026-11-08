@@ -74,11 +74,19 @@ function savedDirectDomainRingKinds(path: string): readonly string[] {
   return kinds;
 }
 
-/** 開いたコピーへ上書き保存する。読み込んだ先への初回の上書きは確認の板が出る（V12）。 */
-async function saveOverCopy(page: Page): Promise<void> {
+/**
+ * 開いたコピーへ上書き保存する。読み込んだ先への初回の上書きは確認の板が出る（V12）。
+ * 書く中身がファイルと同じなら、書かずに「変更はありません」と言う（バグ狩り 2026-11-08-3 の 1-5）ので、
+ * 開き直しただけの状態から押すときは `expectUnchanged` で、その文を待つ。
+ */
+async function saveOverCopy(page: Page, options: { expectUnchanged?: boolean } = {}): Promise<void> {
   // 入力欄の外へ焦点を移してから押す（教訓 5.54）。
   await page.getByTestId('statusbar').click();
   await page.keyboard.press('Control+s');
+  if (options.expectUnchanged === true) {
+    await expect(page.getByTestId('statusbar-result')).toContainText('変更はありません');
+    return;
+  }
   const overwrite = page.getByTestId('overwrite-dialog');
   const asked = await overwrite
     .waitFor({ state: 'visible', timeout: 5_000 })
@@ -177,8 +185,9 @@ test.describe('B90 — 実データのコピーで', () => {
       // 湖は分け残しの上ではなく、陸は分け残しの上。
       expect(after.probeOwners).toEqual([null, null, null, domain.id]);
 
-      // 保存し直したファイルの輪の階層も同じで、次に開くときも板が出ない。
-      await saveOverCopy(page);
+      // 開き直した状態は保存したファイルと同じ（書き直す変更が無い。開き直しの修復で分け残しを作っていた
+      // 頃は、ここで修復のぶんが書かれた）。ファイルの輪の階層も同じで、次に開くときも板が出ない。
+      await saveOverCopy(page, { expectUnchanged: true });
       const kinds = savedDirectDomainRingKinds(copy);
       expect(kinds.filter((k) => k === 'hole')).toHaveLength(4);
       expect(kinds.filter((k) => k === 'territory')).toHaveLength(1);
