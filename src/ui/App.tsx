@@ -201,6 +201,7 @@ import { alwaysDrawnIds } from './map/always-drawn';
 import { featureByIdAt, featuresAt, verticesAt, leafShapeAt, leafAtPoint } from './live-lookup';
 import {
   buildVertexDeletePlan,
+  reappearsAfterSliceDelete,
   runEditDelete,
   type EditDeleteSelection,
 } from './vertex-delete';
@@ -2213,6 +2214,11 @@ export function App(): JSX.Element {
      * を 1 度だけ引いて、実際に閾値を割るときだけ出す。
      */
     readonly wholeFeature: boolean;
+    /**
+     * 地物そのものが消えるとき、後の年の記録で再び現れる年（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
+     * その年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる。
+     */
+    readonly reappearsAt: TimePoint | null;
   } | null>(null);
 
   const runDeleteFunnel = useCallback(
@@ -2290,7 +2296,15 @@ export function App(): JSX.Element {
           { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
         );
         if (plan === null) return; // 何も起きない（教訓 5.24 幽霊の取り消しを作らない）。
-        setPendingVertexDelete({ selection, wholeFeature: plan.kind === 'delete-feature' });
+        const s = store.getState();
+        setPendingVertexDelete({
+          selection,
+          wholeFeature: plan.kind === 'delete-feature',
+          reappearsAt:
+            plan.kind === 'delete-feature'
+              ? reappearsAfterSliceDelete(s.domain, plan.featureId, s.currentTime, calendar)
+              : null,
+        });
         return;
       }
       runDeleteFunnel(selection);
@@ -4950,6 +4964,11 @@ export function App(): JSX.Element {
               describeAbsent={describeAbsentTarget}
               resolveStore={ringEditBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
+              describeReappearsAfterDelete={(featureId) => {
+                const s = store.getState();
+                const at = reappearsAfterSliceDelete(s.domain, featureId, s.currentTime, calendar);
+                return at === null ? null : formatTimePoint(at);
+              }}
               current={ringEditBootstrap.current}
               screenToWorld={screenToWorld}
               featureAtPoint={ringEditBootstrap.featureAtPoint}
@@ -5188,7 +5207,13 @@ export function App(): JSX.Element {
                       ),
                       // 閾値を割るときだけ「地物ごと消える」と言う（Fable #3）。
                       ...(pendingVertexDelete.wholeFeature
-                        ? [PROPERTY_STRINGS.vertexDeleteLineBelowThreshold]
+                        ? [
+                            pendingVertexDelete.reappearsAt === null
+                              ? PROPERTY_STRINGS.vertexDeleteLineBelowThreshold
+                              : PROPERTY_STRINGS.vertexDeleteLineBelowThresholdReappears(
+                                  formatTimePoint(pendingVertexDelete.reappearsAt),
+                                ),
+                          ]
                         : [PROPERTY_STRINGS.vertexDeleteLineSurvives]),
                     ],
                   },

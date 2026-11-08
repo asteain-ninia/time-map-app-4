@@ -22,6 +22,9 @@ import { FEATURE_KIND, type Feature } from '../domain/feature';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
+import type { Calendar } from '../domain/time/calendar';
+import { compare } from '../domain/time/normalized';
+import { findHistoryContaining } from '../domain/editing/apply-proposal';
 import { featureByIdAt } from './live-lookup';
 import {
   createEditProposal,
@@ -94,6 +97,37 @@ export function ringIdForVertexInFeature(
     if (ring.vertexIds.includes(vertexId)) return ring.id;
   }
   return undefined;
+}
+
+/**
+ * **形が成り立たなくなってその年から地物が消えるとき、後の年の記録で再び現れる年**（バグ狩り
+ * 2026-11-08 の 4 回目 1-8）。
+ *
+ * 頂点を減らしすぎた削除（{@link buildVertexDeletePlan} の `delete-feature`）と最後の外周の削除は、
+ * どちらも「その年の写しから地物を外す」確定（`deletedFeatureId` の写し → `applyEditProposal` →
+ * `applyPastEdit`）で、効くのはその年から **次の錨の前まで** である。後の錨は書き換えないので、
+ * 後の年に錨があれば地物はその年から再び現れる（その年に編集した形が次の錨まで効くのと同じ作り）。
+ * 板は「この年からこの地物そのものが消えます」とだけ言っていたので、後の年に現れることを言わなかった。
+ *
+ * 見るのは確定が書き換える系列（`findHistoryContaining`。集約地物の下に居る子なら親の系列）で、`at`
+ * より後に始まり、その地物が載っている最初の錨の開始を返す。無ければ null（全部の年から、または
+ * その年から先は存在しない）。純粋。
+ */
+export function reappearsAfterSliceDelete(
+  root: DomainProject,
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): TimePoint | null {
+  const found = findHistoryContaining(root, featureId, at, calendar);
+  if (found === undefined) return null;
+  let best: TimePoint | null = null;
+  for (const entry of found.history.series.entries) {
+    if (compare(entry.start, at, calendar) <= 0) continue;
+    if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
+    if (best === null || compare(entry.start, best, calendar) < 0) best = entry.start;
+  }
+  return best;
 }
 
 /**

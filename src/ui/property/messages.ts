@@ -414,12 +414,24 @@ export const PROPERTY_STRINGS = {
   /** **最後の外周を消すと面ごと消える**（設計書 §A.3 が名指しした事前の文）。 */
   ringDeleteLineLastTerritory:
     'これはこの面の最後の外周です。消すと、この年からこの地物そのものが消えます',
+  /**
+   * 最後の外周を消すが、後の年の記録でこの地物が再び現れるとき（1-8 と同じ形。消すのはその年から次の
+   * 記録の前までで、後の記録は消えない）。
+   */
+  ringDeleteLineLastTerritoryReappears: (reappearsAt: string): string =>
+    `これはこの面の最後の外周です。消すと、この年からこの地物そのものが消えます。ただし${reappearsAt}の記録で再び現れます（後の記録は消えません）`,
   ringDeleteConfirm: 'このリングを消す',
   vertexDeleteTitle: (count: number): string => `頂点 ${String(count)} 個を消します`,
   vertexDeleteLineCount: (count: number): string => `選んでいる頂点 ${String(count)} 個が消えます`,
   /** 頂点が減りすぎると面・線として成り立たなくなる（事前の文）。 */
   vertexDeleteLineBelowThreshold:
     '残る頂点が形として成り立たない数になるため、この年からこの地物そのものが消えます',
+  /**
+   * 閾値を割るが、後の年の記録でこの地物が再び現れるとき（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
+   * その年から次の記録の前までで、後の記録は消えない（「終わったことにする」の「再び現れます」と同じ言い方）。
+   */
+  vertexDeleteLineBelowThresholdReappears: (reappearsAt: string): string =>
+    `残る頂点が形として成り立たない数になるため、この年からこの地物そのものが消えます。ただし${reappearsAt}の記録で再び現れます（後の記録は消えません）`,
   /** 閾値を割らないとき（地物は残る）。 */
   vertexDeleteLineSurvives: 'この地物は残ります（形が少し変わります）',
   vertexDeleteConfirm: 'この頂点を消す',
