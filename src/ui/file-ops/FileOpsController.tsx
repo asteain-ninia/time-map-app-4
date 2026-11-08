@@ -395,6 +395,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 開いた（修復していない）・書けた、で入れ替え、新規・世代から戻した・修復して開いた、では捨てる。
   const lastWrittenRef = useRef<WrittenContent | null>(null);
 
+  // 未保存の印の基準になる背景地図（参照とバイト。B180 ①）。店の基準（`savedDomain`）と同じ所で入れ替える:
+  // 新規・開いた（修復していない・世代から戻していない）・書けた。`lastWrittenRef` は保存先のパスの中身なので
+  // 新規では無く、差し替えを取り消して新規の背景地図へ戻っても未保存の印が付いたままだった。
+  const savedBaseMapRef = useRef<{ readonly ref: object; readonly bytes: Uint8Array } | null>(null);
+
   /** いまの保存先へ自動保存してよいか（A4-a: 確認前の宛先には 1 バイトも書かない）。 */
   const autoSaveArmed = useCallback((): boolean => {
     const path = contextRef.current.savePath;
@@ -531,10 +536,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       if (bytes === undefined || bytes === loadedAssetsRef.current.baseMapImage) return;
       loadedAssetsRef.current = { ...loadedAssetsRef.current, baseMapImage: bytes };
       onBaseMapImageChangeRef.current?.(bytes);
-      // 保存済みの基準と同じ参照・同じバイトへ戻ったなら、印は立てず（立っていれば下ろす）。
-      const last = lastWrittenRef.current?.snapshot;
-      const matchesSaved =
-        last !== undefined && last.domain.baseMap === ref && last.baseMapImage === bytes;
+      // 保存済み（新規・開いた・書けた）の基準と同じ参照・同じバイトへ戻ったなら、印は立てず（立っていれば下ろす）。
+      const saved = savedBaseMapRef.current;
+      const matchesSaved = saved !== null && saved.ref === ref && saved.bytes === bytes;
       s.markBaseMapBytesDirty(matchesSaved);
     });
   }, [store, staging]);
@@ -878,6 +882,17 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           // 書けた中身を、このパスの中身として覚える（上書き保存で書くのを省く比べの相手）。
           const written = savedSnapshotRef.current;
           lastWrittenRef.current = written === null ? null : { path, snapshot: written };
+          if (written !== null) {
+            savedBaseMapRef.current = { ref: written.domain.baseMap, bytes: written.baseMapImage };
+            // 書いている間に背景地図を取り消し・差し替えていたら、いまの画像はディスク（書けた中身）と
+            // 違うので印を立て直す（同じなら下ろす）。領域の比べ方は source・meta しか見ないので、
+            // この印が無いと、書いている間に前の画像へ戻した状態を保存済みと読む（GPT の審査）。
+            const live = store.getState();
+            live.markBaseMapBytesDirty(
+              live.domain.baseMap === written.domain.baseMap &&
+                loadedAssetsRef.current.baseMapImage === written.baseMapImage,
+            );
+          }
         }
         // Clear dirty ONLY if no edit OR settings change landed during the async
         // write (lost-edit guard): markClean compares the live domain AND both
@@ -1013,6 +1028,13 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           info?.repaired === true || restoredFrom !== null
             ? null
             : { path, snapshot: currentSnapshot(store.getState(), loadedAssetsRef.current) };
+        // 未保存の印の基準になる背景地図は、店の保存済みの基準と同じ条件で入れ替える（B180 ①）: 中身が
+        // どのファイルにも無い（世代から開いて修復した）ときだけ基準を作らない（上の `notOnDisk` と同じ）。
+        // 世代から開いただけ・普通のファイルを修復しただけなら、店は開いた中身を基準にするので、ここも揃える。
+        savedBaseMapRef.current =
+          restoredFrom !== null && info?.repaired === true
+            ? null
+            : { ref: store.getState().domain.baseMap, bytes: loadedAssetsRef.current.baseMapImage };
         // UC1 round-2: the domain is committed, so promote the SAVE DESTINATION too —
         // echo the staged token back to main, which moves `currentPath` onto this file
         // (the SAME commit point as the asset promotion).
@@ -1283,6 +1305,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // bytes from a previously-loaded project so 新規 after a load does not
       // write the old project's map image into the new file (教訓 5.2 全経路で破棄).
       resetLoadedAssets();
+      // 新規の背景地図（参照と空のバイト）を未保存の印の基準にする（B180 ①）。
+      savedBaseMapRef.current = {
+        ref: store.getState().domain.baseMap,
+        bytes: loadedAssetsRef.current.baseMapImage,
+      };
       // S7: a new project reverts the DISPLAY to the bundled preset (FR-03) — push empty
       // bytes so the renderer host drops any previously-loaded project's map image
       // (教訓 5.2 全経路で破棄, the display half of resetLoadedAssets).

@@ -148,37 +148,6 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect(s.projectDirty).toBe(false);
   });
 
-  it('replaceBaseMap (FR-04): swaps domain + marks dirty + bumps the replace nonce, WITHOUT a whole-state reset', () => {
-    // F2: a base-map replace is a base-map-only edit, not an external load/new. It must
-    // mark the project dirty (教訓 5.36) and SIGNAL itself (basemapReplaceNonce) so the
-    // history owner (App) preserves the edit undo/redo stacks — but it must NOT discard
-    // selection / tool / mode the way resetToDomain (load/new) does.
-    const store = makeStore(undefined, {
-      activeFeature: f('A'),
-      mode: EDIT_MODE.Edit,
-      activeTool: asToolId('add'),
-    });
-    expect(store.getState().basemapReplaceNonce).toBe(0);
-
-    store.getState().replaceBaseMap({ tag: 'basemap-swapped' });
-
-    const s = store.getState();
-    expect(s.domain.tag).toBe('basemap-swapped');
-    // A base-map replace dirties the project (like any edit).
-    expect(s.projectDirty).toBe(true);
-    // The distinguishing signal: the monotonic nonce bumped (App reads it to preserve
-    // history instead of re-rooting).
-    expect(s.basemapReplaceNonce).toBe(1);
-    // The session state is NOT reset (this is not a load/new whole-state swap).
-    expect(s.activeFeature).toEqual(f('A'));
-    expect(s.mode).toBe(EDIT_MODE.Edit);
-    expect(s.activeTool).toBe(asToolId('add'));
-
-    // A second replace bumps the nonce again (each replace is a distinct signal).
-    store.getState().replaceBaseMap({ tag: 'basemap-swapped-2' });
-    expect(store.getState().basemapReplaceNonce).toBe(2);
-  });
-
   it('re-resolves selection from a command result (NOT a blanket clear, 教訓 5.11)', () => {
     const store = makeStore(undefined, {
       activeFeature: f('A'),
@@ -825,7 +794,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   // undo/redo AFTER such a replace found the domain value-equal to the saved baseline and
   // FALSELY cleared projectDirty (applyUndoRedoResult), so the unsaved byte replacement
   // read as saved and was lost on close. The store keeps a baseMapBytesDirtySinceSave
-  // flag: SET by replaceBaseMap, CLEARED by EVERY clean baseline (save + LOAD / NEW),
+  // flag: SET by markBaseMapBytesDirty（差し替えの確定で FileOpsController が呼ぶ）, CLEARED by EVERY clean baseline (save + LOAD / NEW),
   // NEVER cleared by an undo/redo, and OR-ed into the undo/redo clean check. These tests
   // pin all three points (set / clear / OR) so a missing one (= wrong-clean or
   // wrong-dirty) is caught.
@@ -851,7 +820,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(false);
 
       // Replace the base-map BYTES only — source/meta (hence the tag) are unchanged.
-      store.getState().replaceBaseMap({ tag: 'd0' });
+      store.getState().setDomainState({ tag: 'd0' });
+      store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
       // Edit a feature, then undo it back to the saved domain value (d0).
@@ -870,7 +840,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     it('a save after a byte-only replace clears dirty, and a later edit + undo returns clean', () => {
       const store = replaceStore();
       store.getState().markProjectSaved();
-      store.getState().replaceBaseMap({ tag: 'd0' });
+      store.getState().setDomainState({ tag: 'd0' });
+      store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
       // Save persists the new bytes → clean (the byte flag is cleared).
@@ -890,7 +861,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     it('a LOAD (reflectLoadedProject) clears the byte-replace flag', () => {
       const store = replaceStore();
       store.getState().markProjectSaved();
-      store.getState().replaceBaseMap({ tag: 'd0' });
+      store.getState().setDomainState({ tag: 'd0' });
+      store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
       store.getState().reflectLoadedProject({ tag: 'd0' }, {});
@@ -904,7 +876,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     it('a NEW (resetToDomain) clears the byte-replace flag', () => {
       const store = replaceStore();
       store.getState().markProjectSaved();
-      store.getState().replaceBaseMap({ tag: 'd0' });
+      store.getState().setDomainState({ tag: 'd0' });
+      store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
       store.getState().resetToDomain({ tag: 'd0' });
@@ -920,7 +893,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     it('a load reflect (reflectLoadedProject) clears the byte-replace flag', () => {
       const store = replaceStore();
       store.getState().markProjectSaved();
-      store.getState().replaceBaseMap({ tag: 'd0' });
+      store.getState().setDomainState({ tag: 'd0' });
+      store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
       store.getState().reflectLoadedProject({ tag: 'd0' }, {});
@@ -948,7 +922,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       const store = replaceStore();
       store.getState().markProjectSaved(); // baseline at d0.
       // A preset→user replace changes source (→ a different tag than the saved d0).
-      store.getState().replaceBaseMap({ tag: 'd-user' });
+      store.getState().setDomainState({ tag: 'd-user' });
+      store.getState().markBaseMapBytesDirty();
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       // Undo returns to the post-replace state d-user, which differs from the saved d0.
       store.getState().applyUndoRedoResult({ tag: 'd-user' }, undoResult);
@@ -2283,11 +2258,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     group: 'invariant',
     why: '参照の差し替えだけ。道具にも鍵にも触れない。',
     run: (s) => s.getState().setDomainState({ tag: 'd1' }),
-  },
-  replaceBaseMap: {
-    group: 'invariant',
-    why: '下地の差し替えは「道具・鍵を保つ」と明示された経路なので、保った結果が式に合うかを見る。',
-    run: (s) => s.getState().replaceBaseMap({ tag: 'd1' }),
   },
   markBaseMapBytesDirty: {
     group: 'invariant',

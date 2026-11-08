@@ -353,17 +353,6 @@ export interface SessionStoreState<S> {
   readonly projectDirty: boolean;
   /** The most recent settings change, for subscriber notification (教訓 5.35). */
   readonly lastSettingsChange: SettingsChange | null;
-  /**
-   * Monotonic counter bumped ONLY by {@link SessionStoreActions.replaceBaseMap} (FR-04
-   * base-map差し替え). The history owner (App) observes the domain reference change
-   * through its store subscription and cannot otherwise tell a base-map-only replace
-   * from an external whole-state swap (file LOAD / NEW), which it re-roots the edit
-   * history on. A change in this counter alongside a domain swap identifies the replace
-   * so App PRESERVES the undo/redo stacks instead of destroying them (F2, 教訓 5.6:
-   * detect on the resulting state, not the input path). Starts at 0; never reset by a
-   * load/new (a stale-vs-new compare is all App needs, not an absolute value).
-   */
-  readonly basemapReplaceNonce: number;
 }
 
 // --- Actions ----------------------------------------------------------------
@@ -401,23 +390,11 @@ export interface SessionStoreActions<S> {
   /** Replace the domain-state reference without a command result (e.g. load). */
   setDomainState(nextDomain: S): void;
   /**
-   * FR-04 base-map差し替え: swap the domain reference for a BASE-MAP-ONLY replacement
-   * and mark the project dirty (like any edit, 教訓 5.36), AND bump
-   * {@link SessionStoreState.basemapReplaceNonce} so the history owner (App) knows this
-   * is a replace — NOT an external load/new — and PRESERVES the edit undo/redo stacks
-   * (F2). Unlike {@link resetToDomain} it does NOT discard selection / tool / mode /
-   * focus: a replace changes only the base map, not the features/vertices a selection
-   * points at, so the in-progress edit context must survive. The caller supplies a
-   * domain whose ONLY change from the current one is `baseMap` (the pure decision lives
-   * in file-ops/basemap-replace; this action is the single store sink).
-   */
-  replaceBaseMap(nextDomain: S): void;
-  /**
    * 背景地図の画像のバイトが、取り消し・やり直し・差し替えの確定で入れ替わった（バグ狩り 2026-11-08-4
    * の 1-4）。バイトは領域の外にあり、領域の比べ方（source / meta だけ）には映らないので、保存した
    * ファイルと違うかもしれない印を立て、未保存にする。印は実際の保存・読み込み・新規だけが下ろす
    * （`matchesSaved` が真のとき、つまり保存済みの参照・バイトへ戻ったときは下ろして計算し直す）。
-   * 領域の参照・履歴の印（`basemapReplaceNonce`）には触らない。
+   * 領域の参照には触らない。
    */
   markBaseMapBytesDirty(matchesSaved?: boolean): void;
   /**
@@ -1164,7 +1141,8 @@ export function createSessionStore<S>(
   // replacement read as saved and was lost on close. The store therefore keeps this
   // boolean: the base-map bytes MAY differ from the saved file since the last save. It
   // is SET true by the ONLY in-session path that changes the bytes while leaving the
-  // domain value-equal ({@link SessionStoreActions.replaceBaseMap}) and CLEARED false by
+  // domain value-equal ({@link SessionStoreActions.markBaseMapBytesDirty}, 背景地図の差し替えの
+  // 確定・取り消し・やり直しで `FileOpsController` が呼ぶ) and CLEARED false by
   // EVERY clean-baseline path (a real save → markProjectSaved, and the LOAD / NEW
   // reflects) — the SAME sites that (re)establish `savedDomain`, since a save persists
   // the current bytes and a load/new installs a fresh bytes baseline. An undo / redo
@@ -1385,7 +1363,6 @@ export function createSessionStore<S>(
     appSettingsHydrated: false,
     projectDirty: false,
     lastSettingsChange: null,
-    basemapReplaceNonce: 0,
 
     // -- bridge --------------------------------------------------------------
     applyCommandResult(nextDomain, result, preference) {
@@ -1593,29 +1570,6 @@ export function createSessionStore<S>(
       // clear the flag with markProjectSaved() in the SAME transition (教訓 5.36),
       // so a clean load/new ends with projectDirty=false while an edit leaves it true.
       set({ domain: nextDomain, projectDirty: true });
-    },
-
-    replaceBaseMap(nextDomain) {
-      // FR-04: a base-map-only replace. Dirty like any edit (教訓 5.36) AND bump the
-      // nonce so App's history subscription treats it as a replace (preserve the edit
-      // undo/redo stacks) rather than an external whole-state swap (re-root) — F2. It
-      // deliberately does NOT touch selection / tool / mode / focus (a base-map swap
-      // changes no features/vertices), so an in-progress edit context survives. The
-      // nonce and the domain swap land in ONE transition so App observes them together.
-      //
-      // F2 点4: a replace may change ONLY the IMAGE BYTES (kept source/meta for an
-      // already-user project), which live OUTSIDE the domain snapshot and so are
-      // invisible to `domainEquals`. Mark the bytes-since-save flag so a later
-      // undo / redo does NOT falsely clear projectDirty (see the flag declaration).
-      // Only a real save clears it; setting projectDirty=true here is the immediate
-      // dirty, the flag is what carries the byte divergence THROUGH the undo/redo
-      // recomputation.
-      baseMapBytesDirtySinceSave = true;
-      set({
-        domain: nextDomain,
-        projectDirty: true,
-        basemapReplaceNonce: get().basemapReplaceNonce + 1,
-      });
     },
 
     markBaseMapBytesDirty(matchesSaved = false) {
