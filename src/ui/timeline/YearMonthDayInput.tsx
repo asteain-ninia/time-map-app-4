@@ -155,14 +155,19 @@ export function YearMonthDayInput(props: YearMonthDayInputProps): JSX.Element {
   const handleClear = useCallback(() => {
     if (onClear === undefined) return;
     setError(null);
-    // 継続中にする returns the field to the OPEN state (F2). This matters when the value
-    // was ALREADY open (open→終了を指定→継続中にする): the caller's keyed remount does not
-    // fire (end stays null), so the local `specifying` toggle must reset here too.
-    setSpecifying(false);
     // もう継続中（値が null）なら、欄を閉じ直すだけで呼び手には知らせない（バグ狩り 2026-11-08-5 の
     // 1-2）。知らせると、何も変わらない「存続期間の変更」が取り消しの 1 手として積まれ、未保存の印が
-    // 付いた。継続中を表示している間（`!specifying`）はボタンそのものを押せなくする。
-    if (initialValue === null) return;
+    // 付いた。継続中を表示している間（`!specifying`）はボタンそのものを押せなくする。この場合は値が
+    // 変わらず呼び手の鍵の作り直しが起きないので、欄の側で継続中の表示へ戻す（開く→終了を指定→継続中にする）。
+    if (initialValue === null) {
+      setSpecifying(false);
+      return;
+    }
+    // 終わりのある値なら、継続中にするかどうかは呼び手が決める。受け入れられれば値が null になり、
+    // 呼び手が欄を作り直して継続中の表示になる。断られたり、後の年の重なりの板で「やめる」と値は
+    // そのままなので、欄もそのまま（終わりの年を示し、ボタンも押せる）にしておく。ここで先に継続中の
+    // 表示へ切り替えると、やめたあとに欄だけが「継続中」になり、［継続中にする］が押せなくなった
+    // （取り込み後の E2E b131 で見つかった）。
     onClear();
   }, [onClear, initialValue]);
 
