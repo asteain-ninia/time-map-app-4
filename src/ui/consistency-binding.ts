@@ -1555,11 +1555,23 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
     checkTime: checkTimeOverExisting,
     checkConstraints,
     detectSpatial: () => [],
-    // 新しい片が使い回した頂点は後の年に隣と一緒に動く（B154。所有者の裁定 2026-11-08）ので、追加と同じ
-    // 関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。
-    checkBeforeCommit: (finalState) => ringShapeViolationsIntroduced(access.getRoot(), finalState),
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Split),
+  };
+  // 新しい片が使い回した頂点は後の年に隣と一緒に動く（B154。所有者の裁定 2026-11-08）ので、追加と同じ
+  // 関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは **分けた片（継承先と新しい片）だけ**。
+  // 隣の面は共有辺の途中に切り口が入るだけで形は変わらないが、もとから自分の辺に頂点が触れている隣では、
+  // 切り口で辺が 2 つに割れて「触れている辺の組」が増え、関門が交差が増えたと読んで断った（GPT の審査）。
+  const portsFor = (proposal: EditProposal<SplitSnapshot>): ConsistencyPorts<DomainRoot, SplitSnapshot> => {
+    const pieces = new Set<FeatureId>([
+      proposal.snapshot.inheritorFeatureId,
+      ...(proposal.snapshot.newFeatures ?? [proposal.snapshot.newFeature]).map((f) => f.id),
+    ]);
+    return {
+      ...ports,
+      checkBeforeCommit: (finalState) =>
+        ringShapeViolationsIntroduced(access.getRoot(), finalState).filter((v) => pieces.has(v.featureId)),
+    };
   };
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
@@ -1570,11 +1582,11 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
         runGuarded(
           access.getRoot(),
           proposal,
-          bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
         ),
       ),
     applyResolutionsFor: (proposal) => {
-      const apply = createAccumulatingApply(access, ports, proposal, spatialCache, detector);
+      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
       return (resolutions) => withCreateRefusalMessage(apply(resolutions));
     },
   };

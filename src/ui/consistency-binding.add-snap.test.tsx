@@ -405,4 +405,35 @@ describe('分けるの新しい片が使い回した角が、後の年に動く�
     expect(issuesAfterReload(after)).toEqual([]);
     expect(result.command.undo(after).state).toBe(root);
   });
+
+  it('隣がもともと自分の辺に触れている面でも、共有辺の途中で分けるだけなら断らない（GPT の審査 2）', () => {
+    // S と N は辺 a–b を共有する。N は頂点 x が辺 a–b の途中に触れている（もとから自己接触）。
+    // S を経度 5 で分けると N の辺 a–b に切り口が入り、触れている辺の組が 2 から 4 に増えて見えるが、
+    // N の形は変わっていない。形の関門は分けた片だけを見る。
+    const S = face('S', [['a', 0, 0], ['f', 0, -10], ['g', 10, -10], ['b', 10, 0]]);
+    const N = face('N', [['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['x', 5, 0], ['d', 0, 10]]);
+    const root = project([
+      history('S', [{ year: 1000, features: [S.feature], vertices: S.vertices }]),
+      history('N', [{ year: 1000, features: [N.feature], vertices: N.vertices }]),
+    ]);
+    const store = createVertexStore(S.vertices);
+    const split = assembleSplitProposal({
+      target: S.feature,
+      store: store.byId,
+      result: executeSplit(S.feature, store, createOpenKnifeLine([createCoordinate(5, -11), createCoordinate(5, 1)]))!,
+      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      nonInherited: { attributes: createBasicAttributes('片', 0, 9999), color: COLOR },
+      ids: knifeIds(),
+    });
+    let n = 0;
+    const binding = createLiveKnifeBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+    });
+    const result = committed(binding.startProcess(splitToEdit(split, timePointYear(1000))));
+    // N には切り口が 1 つ入る（5 点 → 6 点）。
+    expect(citedAt(result.state, 'N', 1000)).toHaveLength(6);
+    expect(issuesAfterReload(result.state)).toEqual([]);
+  });
 });
