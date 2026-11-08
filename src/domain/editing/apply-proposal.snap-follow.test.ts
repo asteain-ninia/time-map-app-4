@@ -276,6 +276,216 @@ describe('「頂点」の道具で吸着した頂点は、吸着先が後の年�
   });
 });
 
+// 吸着先の頂点そのものが、後の年に別の頂点へ吸着し直される（id の付け替え）。所有者の答え（2026-11-08 午後）は
+// 「ついて行く」: 吸着した頂点はその年から付け替え先の id を引き、付け替え先の座標で持つ。その先の付け替え先の
+// 動きにも追う。先に吸着していた場合は、付け替えの確定がその id を引く全部の記録を付け替えるので、同じ形になる。
+describe('吸着先の頂点が後の年に別の頂点へ吸着し直される: 吸着した頂点もその年から付け替え先を引く（順番によらない）', () => {
+  // 丁（E）: 甲の右上に離れて居る四角。左下の角 e が、甲の k1 の付け替え先。
+  const E = face('E', [['e', 12, 12], ['e1', 20, 12], ['e2', 20, 20], ['e3', 12, 20]]);
+  // 乙（O）: 甲の上に接する三角。左下の角に甲の k1 を使う。
+  const O3 = face('O', [['k1', 10, 10], ['o1', 10, 15], ['o2', 5, 15]]);
+  const RELEASED_K1 = v('k1', 11.5, 11.8);
+
+  it('追加の道具で吸着した頂点: 付け替えの年から付け替え先の id を引き、付け替え先がさらに動けばそれにも追う', () => {
+    const s0 = add(add(emptyProject(), 0, K), 0, E);
+    const edits = (root: DomainProject): DomainProject =>
+      move(snap(root, K, 3000, 'k1', RELEASED_K1, 'e'), E, 4000, [v('e', 13, 13)]);
+    const forward = edits(add(s0, 1000, O3));
+    const edited = edits(s0);
+    const reverse = add(edited, 1000, O3);
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(startsOf(reverse, 'O')).toEqual([1000, 3000, 4000]);
+    expect(citedAt(reverse, 'O', 1000)).toEqual(['k1@10,10', 'o1@10,15', 'o2@5,15']);
+    expect(citedAt(reverse, 'O', 3000)).toEqual(['e@12,12', 'o1@10,15', 'o2@5,15']);
+    expect(citedAt(reverse, 'O', 4000)).toEqual(['e@13,13', 'o1@10,15', 'o2@5,15']);
+    expect(issues(reverse)).toEqual([]);
+    // 吸着先と付け替え先の記録には触らない。
+    expect(historyOf(reverse, 'K')).toBe(historyOf(edited, 'K'));
+    expect(historyOf(reverse, 'E')).toBe(historyOf(edited, 'E'));
+  });
+
+  it('線の追加でも同じ', () => {
+    const L = line('L', [['k1', 10, 10], ['l1', 20, 20]]);
+    const s0 = add(add(emptyProject(), 0, K), 0, E);
+    const forward = snap(add(s0, 2000, L), K, 3000, 'k1', RELEASED_K1, 'e');
+    const reverse = add(snap(s0, K, 3000, 'k1', RELEASED_K1, 'e'), 2000, L);
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(citedAt(reverse, 'L', 3000)).toEqual(['e@12,12', 'l1@20,20']);
+    expect(issues(reverse)).toEqual([]);
+  });
+
+  it('「頂点」の道具で吸着した頂点: 吸着した面と、その頂点を共有する隣も、付け替えの年から付け替え先を引く。自分の後の錨も揃う', () => {
+    // 戊（F）: D の左上に居る四角。左下の角 f が、D の d の付け替え先。A は 3000 年にも錨を持つ（s は動いていない）。
+    const F = face('F', [['f', 11, 23], ['f1', 9, 23], ['f2', 9, 26], ['f3', 11, 26]]);
+    const s0 = move(add(add(add(add(emptyProject(), 1000, A), 1000, B), 1000, D), 1000, F), A, 3000, [v('a0', 1, 10)]);
+    const forward = snap(snap(s0, A, 1000, 's', RELEASED, 'd'), D, 2500, 'd', v('d', 11.2, 22.8), 'f');
+    const reverse = snap(snap(s0, D, 2500, 'd', v('d', 11.2, 22.8), 'f'), A, 1000, 's', RELEASED, 'd');
+
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(startsOf(reverse, 'A')).toEqual([1000, 2500, 3000]);
+    expect(startsOf(reverse, 'B')).toEqual([1000, 2500]);
+    expect(citedAt(reverse, 'A', 1000)).toContain('d@13,22');
+    expect(citedAt(reverse, 'A', 2500)).toContain('f@11,23');
+    expect(citedAt(reverse, 'A', 3000)).toContain('f@11,23');
+    expect(citedAt(reverse, 'B', 2500)).toContain('f@11,23');
+    expect(issues(reverse)).toEqual([]);
+  });
+
+  it('吸着した地物が付け替え先の頂点も続けて引いている: 付け替えると並びが潰れるので追わず、吸着先の id のまま持つ', () => {
+    // 線 L は k1 と e を続けて引く。3000 年に k1 が e へ付け替わると、追えば [e, e, l2] になる（FR-32）。
+    const Lboth = line('L', [['k1', 10, 10], ['e', 12, 12], ['l2', 20, 5]]);
+    const s0 = add(add(emptyProject(), 0, K), 0, E);
+    const reverse = add(snap(s0, K, 3000, 'k1', RELEASED_K1, 'e'), 1000, Lboth);
+    expect(startsOf(reverse, 'L')).toEqual([1000]);
+    expect(citedAt(reverse, 'L', 3000)).toEqual(['k1@10,10', 'e@12,12', 'l2@20,5']);
+    expect(issues(reverse)).toEqual([]);
+  });
+});
+
+// GPT の静的審査（2026-11-08）で出た形。どれも「記録が食い違わない側」に倒す。
+describe('付け替えの後追いの境目（GPT の審査）', () => {
+  const E = face('E', [['e', 12, 12], ['e1', 20, 12], ['e2', 20, 20], ['e3', 12, 20]]);
+  const RELEASED_K1 = v('k1', 11.5, 11.8);
+
+  it('2 つの吸着先が同じ年に同じ頂点へ付け替わり、吸着した線がその 2 つを続けて引く: 2 つ目は潰れるので追わない', () => {
+    // A の角 d1 と B の角 d2 が、3000 年にどちらも C の角 e へ吸着し直される。線 L は d1, d2 を続けて引く。
+    const A1 = face('A', [['d1', 10, 10], ['a1', 0, 12], ['a2', 0, 8]]);
+    const B1 = face('B', [['d2', 10, 6], ['b1', 0, 6], ['b2', 0, 2]]);
+    const C1 = face('C', [['e', 12, 8], ['c1', 20, 8], ['c2', 20, 0]]);
+    const L = line('L', [['d1', 10, 10], ['d2', 10, 6], ['l', 5, 5]]);
+    const s0 = add(add(add(emptyProject(), 0, A1), 0, B1), 0, C1);
+    const edited = snap(snap(s0, A1, 3000, 'd1', v('d1', 11.8, 8.2), 'e'), B1, 3000, 'd2', v('d2', 11.9, 7.9), 'e');
+    const reverse = add(edited, 1000, L);
+    const ids = citedAt(reverse, 'L', 3000).map((s) => s.split('@')[0]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(citedAt(reverse, 'L', 3000)).toEqual(['e@12,8', 'd2@10,6', 'l@5,5']);
+    expect(issues(reverse)).toEqual([]);
+  });
+
+  it('潰れるので追わなかった線が、付け替え先をもとから引いている: 付け替え先が後の年に動けばその体は揃える', () => {
+    const Lboth = line('L', [['k1', 10, 10], ['e', 12, 12], ['l2', 20, 5]]);
+    const s0 = add(add(emptyProject(), 0, K), 0, E);
+    const edited = move(snap(s0, K, 3000, 'k1', RELEASED_K1, 'e'), E, 4000, [v('e', 13, 13)]);
+    const reverse = add(edited, 1000, Lboth);
+    expect(citedAt(reverse, 'L', 3000)).toEqual(['k1@10,10', 'e@12,12', 'l2@20,5']);
+    expect(citedAt(reverse, 'L', 4000)).toEqual(['k1@10,10', 'e@13,13', 'l2@20,5']);
+    expect(issues(reverse)).toEqual([]);
+  });
+
+  it('付け替え先がさらに別の頂点へ付け替わる（2 段）: 2 段目にも追う（順番によらない）', () => {
+    // 己（F）: 丁の右下の外に居る四角。左上の角 f が、丁の e の付け替え先（どの年もどの面とも重ならない位置）。
+    const F = face('F', [['f', 12.5, 11.5], ['f1', 20, 11.5], ['f2', 20, 5], ['f3', 12.5, 5]]);
+    const O3 = face('O', [['k1', 10, 10], ['o1', 10, 15], ['o2', 5, 15]]);
+    const s0 = add(add(add(emptyProject(), 0, K), 0, E), 0, F);
+    const edits = (root: DomainProject): DomainProject =>
+      snap(snap(root, K, 3000, 'k1', RELEASED_K1, 'e'), E, 4000, 'e', v('e', 12.4, 11.6), 'f');
+    const forward = edits(add(s0, 1000, O3));
+    const reverse = add(edits(s0), 1000, O3);
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(startsOf(reverse, 'O')).toEqual([1000, 3000, 4000]);
+    expect(citedAt(reverse, 'O', 3000)).toEqual(['e@12,12', 'o1@10,15', 'o2@5,15']);
+    expect(citedAt(reverse, 'O', 4000)).toEqual(['f@12.5,11.5', 'o1@10,15', 'o2@5,15']);
+    expect(issues(reverse)).toEqual([]);
+  });
+
+  it('吸着した地物が、後の錨で付け替え先の頂点を自分で引いている（別の吸着）: その錨を古い id へ巻き戻さない', () => {
+    // N は 1000 年に s を持ち、2000 年に s を E の e へ吸着済み。A の d は 3000 年に e へ吸着し直される。
+    // そのあとで、N の 1000 年の s を A の d へ吸着する。
+    // 線にして、形の重なりを話から外す。
+    const Al = line('A', [['d', 13, 22], ['a1', 15, 22]]);
+    const N = line('N', [['s', 10, 24], ['n1', 8, 26]]);
+    const s0 = add(add(add(emptyProject(), 1000, Al), 1000, E), 1000, N);
+    const prepared = snap(snap(s0, N, 2000, 's', v('s', 11.9, 12.1), 'e'), Al, 3000, 'd', v('d', 12.1, 11.9), 'e');
+    expect(citedAt(prepared, 'N', 2000)).toEqual(['e@12,12', 'n1@8,26']);
+    const after = snap(prepared, N, 1000, 's', v('s', 12.9, 22.1), 'd');
+    expect(citedAt(after, 'N', 1000)).toEqual(['d@13,22', 'n1@8,26']);
+    expect(citedAt(after, 'N', 2000)).toEqual(['e@12,12', 'n1@8,26']);
+    expect(citedAt(after, 'N', 3000)).toEqual(['e@12,12', 'n1@8,26']);
+    expect(startsOf(after, 'N')).toEqual([1000, 2000]);
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('同じ隣に別の頂点が入っても、ほかの記録がその年にまだ古い id を持っているなら付け替えではない: 追わない', () => {
+    // A の輪は 0 年 [p,d,q,r]、3000 年 [p,e,q,r]（d を消して同じ所に e を置いた形）。線 B は 0 年から d を引き続ける。
+    const A0 = face('A', [['p', 0, 10], ['d', 10, 10], ['q', 10, 0], ['r', 0, 0]]);
+    const A3 = face('A', [['p', 0, 10], ['e', 11, 11], ['q', 10, 0], ['r', 0, 0]]);
+    const histories: FeatureHistory[] = [
+      {
+        featureId: A0.feature.id,
+        series: {
+          entries: [
+            createAnchorEntry(createAnchor(asAnchorId('a-A-0'), { features: [A0.feature], vertices: createVertexStore(A0.vertices) }), timePointYear(0)),
+            createAnchorEntry(createAnchor(asAnchorId('a-A-3000'), { features: [A3.feature], vertices: createVertexStore(A3.vertices) }), timePointYear(3000)),
+          ],
+        },
+      },
+    ];
+    // B は手で組む（追加の確定を通すと、B 自身が A の記録だけを見て e へ追ってしまう）。
+    const Bp = line('B', [['d', 10, 10], ['b1', 20, 20]]);
+    histories.push({
+      featureId: Bp.feature.id,
+      series: {
+        entries: [
+          createAnchorEntry(createAnchor(asAnchorId('a-B-0'), { features: [Bp.feature], vertices: createVertexStore(Bp.vertices) }), timePointYear(0)),
+        ],
+      },
+    });
+    const s0: DomainProject = { ...emptyProject(), histories };
+    const Nl = line('N', [['d', 10, 10], ['n1', 20, 5]]);
+    const after = add(s0, 1000, Nl);
+    expect(startsOf(after, 'N')).toEqual([1000]);
+    expect(citedAt(after, 'N', 3000)).toEqual(['d@10,10', 'n1@20,5']);
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('ほかの記録に古い id の体だけが残っている（引いていない）: 付け替えを止めない（2 回目の審査 1）', () => {
+    // 線 B の 0 年の錨の頂点表には k1 の体が残っているが、B は k1 を引いていない（頂点を消した跡）。
+    const Bp = line('B', [['b1', 20, 20], ['b2', 25, 25]]);
+    const bHistory: FeatureHistory = {
+      featureId: Bp.feature.id,
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-B-0'), {
+              features: [Bp.feature],
+              vertices: createVertexStore([...Bp.vertices, v('k1', 10, 10)]),
+            }),
+            timePointYear(0),
+          ),
+        ],
+      },
+    };
+    const s0 = add(add({ ...emptyProject(), histories: [bHistory] }, 0, K), 0, E);
+    const O3 = face('O', [['k1', 10, 10], ['o1', 10, 15], ['o2', 5, 15]]);
+    const reverse = add(snap(s0, K, 3000, 'k1', RELEASED_K1, 'e'), 1000, O3);
+    expect(startsOf(reverse, 'O')).toEqual([1000, 3000]);
+    expect(citedAt(reverse, 'O', 3000)).toEqual(['e@12,12', 'o1@10,15', 'o2@5,15']);
+  });
+
+  it('頂点の id に区切りの文字が入っていても、隣の組を取り違えない（2 回目の審査 3）', () => {
+    // 線 A の 0 年の並び ["a|b", "d", "c"] と 3000 年の並び ["a", "e", "b|c"]。d の隣 ("a|b","c") と e の隣 ("a","b|c") は
+    // 文字列でつなぐと同じ鍵になるが、別の隣なので付け替えではない。
+    const A0 = line('A', [['a|b', 0, 10], ['d', 10, 10], ['c', 20, 10]]);
+    const A3 = line('A', [['a', 0, 10], ['e', 11, 11], ['b|c', 20, 10]]);
+    const histories: FeatureHistory[] = [
+      {
+        featureId: A0.feature.id,
+        series: {
+          entries: [
+            createAnchorEntry(createAnchor(asAnchorId('a-A-0'), { features: [A0.feature], vertices: createVertexStore(A0.vertices) }), timePointYear(0)),
+            createAnchorEntry(createAnchor(asAnchorId('a-A-3000'), { features: [A3.feature], vertices: createVertexStore(A3.vertices) }), timePointYear(3000)),
+          ],
+        },
+      },
+    ];
+    const Nl = line('N', [['d', 10, 10], ['n1', 20, 5]]);
+    const after = add({ ...emptyProject(), histories }, 1000, Nl);
+    expect(startsOf(after, 'N')).toEqual([1000]);
+    expect(citedAt(after, 'N', 3000)).toEqual(['d@10,10', 'n1@20,5']);
+  });
+});
+
 describe('辺に足した頂点を吸着で共有先へ付けたとき、共有先が後の年に動けば一緒に動く（順番によらない）', () => {
   // A と B は辺 s1–s2 を共有する。T は線で、その端 t が辺の上 (10,5) に居る。
   const A2 = face('A', [['a0', 0, 0], ['s1', 10, 0], ['s2', 10, 10], ['a3', 0, 10]]);
