@@ -28,6 +28,7 @@ import { createGeoParams } from '../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
+import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
@@ -581,5 +582,79 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
     if (!sameStart.ok) expect(sameStart.reason.code).toBe('noChange');
     const cleared = started(root, buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), null));
     expect(cleared.result.status).toBe(PROCESS_STATUS.Committed);
+  });
+});
+
+describe('終わらせた上位領域の終わりを外す・後ろへ延ばす（5 回目の 1-1）— 確定の手続きで、下位領域を戻す', () => {
+  // 上位領域 P の錨の中に下位領域 A・B が居る形（実データの州の形）。
+  const nestedRoot = (): DomainRoot =>
+    project([
+      history('P', [
+        {
+          year: 1000,
+          features: [
+            createAggregateFeature(asFeatureId('P'), createBasicAttributes('Pの名', 0, 9999), COLOR, [asFeatureId('A'), asFeatureId('B')]),
+            leaf('A', ids4('a'), 'P'),
+            leaf('B', ids4('b'), 'P'),
+          ],
+          vertices: [...bodies('a', box(0, 10, 0, 10)), ...bodies('b', box(10, 20, 0, 10))],
+        },
+      ]),
+    ]);
+  const parentAt = (r: DomainRoot, id: string, year: number): string | null | undefined => {
+    for (const h of r.histories) {
+      const res = resolveAt(h.series, timePointYear(year), calendar);
+      if (res.kind !== 'present') continue;
+      const f = res.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
+      if (f !== undefined) return f.parentId === undefined ? null : String(f.parentId);
+    }
+    return undefined;
+  };
+
+  it('1500 年で終わらせてから終わりを外すと、A・B は 1500 年から P の下へ戻り、保存の前の確認も開き直しの検査も何も言わない。取り消しは終わらせた直後へ戻る', () => {
+    const root = nestedRoot();
+    expect(loadIssues(root)).toEqual([]);
+    const ended = started(root, buildEndHereIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1500)));
+    expect(ended.result.status).toBe(PROCESS_STATUS.Committed);
+    if (ended.result.status !== PROCESS_STATUS.Committed) return;
+    const mid = ended.result.state;
+    expect(parentAt(mid, 'A', 1600)).toBeNull();
+    expect(loadIssues(reopened(mid))).toEqual([]);
+
+    const un = started(mid, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
+    expect(un.result.status).toBe(PROCESS_STATUS.Committed);
+    if (un.result.status !== PROCESS_STATUS.Committed) return;
+    expect(un.restored.map((r) => String(r.featureId)).sort()).toEqual(['A', 'B']);
+    expect(un.restored.map((r) => r.from.year)).toEqual([1500, 1500]);
+    const after = un.result.state;
+    expect(parentAt(after, 'A', 1600)).toBe('P');
+    expect(parentAt(after, 'B', 1600)).toBe('P');
+    expect(parentAt(after, 'A', 1200)).toBe('P');
+    // 保存の前の確認（年をまたぐ食い違い）も、開き直したときの読み込みの検査も、何も言わない。
+    expect(checkBeforeSave(after, calendar)).toEqual([]);
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(projectsEqual(reopened(after), after)).toBe(true);
+    // 取り消し 1 回で、終わらせた直後（A・B が最上位）へ戻る。
+    expect(un.result.command.undo(after).state).toBe(mid);
+  });
+
+  it('延ばした期間に戻せる下位領域が居なければ断り、何も積まない', () => {
+    const root = nestedRoot();
+    const ended = started(root, buildEndHereIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1500)));
+    if (ended.result.status !== PROCESS_STATUS.Committed) throw new Error('終わらせられなかった');
+    // 下位領域を 1500 年で両方とも終わらせる（最上位になった後の自分の系列で「この年に終わったことにする」）。
+    let mid = ended.result.state;
+    for (const id of ['A', 'B']) {
+      const own = mid.histories.find((h) => h.featureId === asFeatureId(id));
+      const res = own === undefined ? undefined : resolveAt(own.series, timePointYear(1500), calendar);
+      if (res?.kind !== 'present') throw new Error(`${id} が 1500 年に居ない`);
+      const r = started(mid, buildEndHereIntent(asFeatureId(id), res.entry.anchor.id, timePointYear(1500)));
+      if (r.result.status !== PROCESS_STATUS.Committed) throw new Error('終わらせられなかった');
+      mid = r.result.state;
+    }
+    expect(parentAt(mid, 'A', 1500)).toBeUndefined();
+    const un = bindingOf(mid).start(buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
+    expect(un.ok).toBe(false);
+    if (!un.ok) expect(un.reason.code).toBe('noChildrenToRestore');
   });
 });

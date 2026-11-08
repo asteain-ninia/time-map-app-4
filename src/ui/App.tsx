@@ -4392,25 +4392,43 @@ export function App(): JSX.Element {
         // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
         const cascadeStatus = (live: DomainRoot): string | null => {
           if (intent.op === ANCHOR_INTERVAL_OP.EndHere) return null;
+          // 名前は、終わった年には居ないこともある（延ばした期間の途中で下位領域が全部終わり、編集した
+          // 上位領域自身がその年で終わる形。5 回目の 1-1）ので、その年で引けなければ記録のどこかから引く。
+          const nameAnywhere = (r: DomainRoot, id: FeatureId): string | null => {
+            for (const h of r.histories) {
+              for (const e of h.series.entries) {
+                const name = e.anchor.snapshot.features.find((f) => f.id === id)?.attributes.name;
+                if (name !== undefined) return name;
+              }
+            }
+            return null;
+          };
+          const nameAt = (id: FeatureId, at: TimePoint): string =>
+            featureByIdAt(root, toYearPoint(at), id)?.attributes.name ??
+            featureByIdAt(live, toYearPoint(at), id)?.attributes.name ??
+            nameAnywhere(live, id) ??
+            nameAnywhere(root, id) ??
+            '';
           // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。
           // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
-          const restoredStatus = ((): string | null => {
-            const first = restored[0];
-            if (first === undefined) return null;
-            const names = restored
-              .map((r) => featureByIdAt(live, toYearPoint(r.from), r.featureId)?.attributes.name ?? '')
-              .filter((n) => n !== '');
-            return PROPERTY_STRINGS.intervalRestored(restored.length, summarizeNames(names), formatTimePoint(first.from));
-          })();
-          if (cascaded.length === 0) return restoredStatus;
-          const nameOf = (c: (typeof cascaded)[number]): string =>
-            featureByIdAt(root, toYearPoint(c.at), c.featureId)?.attributes.name ??
-            featureByIdAt(live, toYearPoint(c.at), c.featureId)?.attributes.name ??
-            '';
-          const names = cascaded.filter((c) => !c.whole).map(nameOf).filter((n) => n !== '');
-          const wholeNames = cascaded.filter((c) => c.whole).map(nameOf).filter((n) => n !== '');
-          const cascade = intervalCascadeStatus(names, wholeNames);
-          return restoredStatus === null ? cascade : cascade === null ? restoredStatus : `${restoredStatus}${cascade}`;
+          const first = restored[0];
+          const restoredStatus =
+            first === undefined
+              ? null
+              : PROPERTY_STRINGS.intervalRestored(
+                  restored.length,
+                  summarizeNames(restored.map((r) => nameAt(r.featureId, r.from)).filter((n) => n !== '')),
+                  formatTimePoint(first.from),
+                );
+          const names = cascaded.filter((c) => !c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
+          const wholeNames = cascaded.filter((c) => c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
+          if (restoredStatus === null) return intervalCascadeStatus(names, wholeNames);
+          // 戻した文の後ろに、一緒に終わったものを続ける（「存続期間を変えました。」を 2 回言わない）。
+          return (
+            restoredStatus +
+            (names.length > 0 ? PROPERTY_STRINGS.endHereDoneCascaded(names.join(PROPERTY_TEXT.nameSeparator)) : '') +
+            (wholeNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator)) : '')
+          );
         };
         if (result.status === PROCESS_STATUS.Rejected) {
           // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて
