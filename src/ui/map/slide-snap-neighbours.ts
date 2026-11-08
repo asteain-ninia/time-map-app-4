@@ -457,6 +457,15 @@ interface NeighboursBuild {
   readonly features: readonly Feature[];
   readonly index: SpatialIndex<NearTerminal>;
   readonly entries: readonly IndexEntry<NearTerminal>[];
+  /** 面（末端地物）の輪が引いている頂点 id の全部（線・点の頂点が面と共有されているかを見る。1-1）。 */
+  readonly terminalVertexIds: ReadonlySet<string>;
+  /** 面の輪の辺（続けて並ぶ 2 頂点）の鍵 {@link edgeKeyOf}。両向きとも入れる（1-1）。 */
+  readonly terminalEdgeKeys: ReadonlySet<string>;
+}
+
+/** 辺の鍵（向きを区別する。両向きを入れる側が 2 回呼ぶ）。 */
+function edgeKeyOf(a: string, b: string): string {
+  return `${a}\u0000${b}`;
 }
 
 /**
@@ -470,11 +479,26 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
   const features = featuresAt(root, time);
   const index = new SpatialIndex<NearTerminal>();
   const entries: IndexEntry<NearTerminal>[] = [];
+  const terminalVertexIds = new Set<string>();
+  const terminalEdgeKeys = new Set<string>();
   for (const f of features) {
     if (f.kind !== FEATURE_KIND.Leaf) continue;
     const geometry = resolveTerminalGeometry(f, store);
     if (geometry === undefined) continue;
     const { polygons, vertexIds, ownedVertexIds } = geometry;
+    for (const id of ownedVertexIds) terminalVertexIds.add(id);
+    for (const piece of vertexIds) {
+      for (const ring of piece) {
+        const n = ring.length;
+        if (n < 2) continue;
+        for (let i = 0; i < n; i += 1) {
+          const a = ring[i]! as unknown as string;
+          const b = ring[(i + 1) % n]! as unknown as string;
+          terminalEdgeKeys.add(edgeKeyOf(a, b));
+          terminalEdgeKeys.add(edgeKeyOf(b, a));
+        }
+      }
+    }
     if (polygons.length === 0) continue;
     const box = multiPolygonBBox(polygons);
     if (box === undefined) continue;
@@ -482,7 +506,47 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
     entries.push({ ref: near, minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY });
   }
   if (entries.length > 0) index.bulkLoad(entries);
-  return { store, features, index, entries };
+  return { store, features, index, entries, terminalVertexIds, terminalEdgeKeys };
+}
+
+/**
+ * **線・点の頂点を引くときに、面の縁で止める拘束をかけるか**（バグ狩り 2026-11-08 の 4 回目 1-1）。
+ *
+ * 面どうしは重ならない（FR-28）ので、面の頂点は隣の面の中へ入れずに縁を滑る。線・点は面と重なって
+ * よい（FR-29「線情報・点情報は面情報と重なってよく、線・点に排他性はない」）。以前はこの拘束を、
+ * 引いている頂点の持ち主を見ずにかけていたので、国の面の上に描いた線・点は押した点がもう面の内側に
+ * あり、`constrainSlide` が始点に止めて 0px になっていた（辺の中点から足す頂点も同じ）。
+ *
+ * 拘束をかけないのは、線・点の頂点を引いて **面の形が 1 つも変わらない** ときだけ:
+ *  - 引いて動く頂点（掴んだ頂点と、一緒に引く頂点）のどれも、面の輪が引いていない（吸着で面と共有した
+ *    頂点を線の側から引くと面の境界も動くので、面の側から引くのと同じ拘束を残す。FR-28 は動く面の
+ *    境界に対して成り立たなければならない）。見るのは頂点の **id**（HB4-2 と同じく、座標では
+ *    共有かどうかを言えない）。
+ *  - 辺から足す頂点は、その辺（両端の 2 頂点が続けて並ぶ）を面の輪も持っていない。持っていれば、確定で
+ *    足した頂点が面の輪にも入る（`apply-proposal.ts` の `applyEdgeInsertToHistories` →
+ *    `containersHaveEdge`。同じ「a と b が続けて並ぶ」の見方を、ここでは毎コマ舐めずに済むよう
+ *    (root, 時刻) ごとの辺の鍵で引く）。
+ * 面の頂点を引くとき・持ち主が分からないときは、今までどおり拘束をかける。
+ */
+function draggedLineOrPointLeavesAreasAlone(
+  session: DragSession,
+  draggedFeature: Feature | undefined,
+  moving: MovingVertexIds,
+  build: NeighboursBuild,
+): boolean {
+  if (draggedFeature === undefined) return false;
+  if (draggedFeature.kind !== FEATURE_KIND.Line && draggedFeature.kind !== FEATURE_KIND.Point) {
+    return false;
+  }
+  for (const id of moving) {
+    if (build.terminalVertexIds.has(id)) return false;
+  }
+  if (session.target.tool === EDIT_TOOL.EdgeAdd) {
+    const a = session.target.startVertexId as unknown as string;
+    const b = session.target.endVertexId as unknown as string;
+    if (build.terminalEdgeKeys.has(edgeKeyOf(a, b))) return false;
+  }
+  return true;
 }
 
 /**
@@ -706,7 +770,8 @@ export function createNeighboursQuery(
   return (preview, session): SlideSnapNeighbours => {
     const root = ctx.getRoot();
     const time = ctx.getTime();
-    const { store, features, index, entries } = memo(root, time);
+    const build = memo(root, time);
+    const { store, features, index, entries } = build;
     const draggedFeatureId = session.target.featureId;
 
     // The dragged feature itself (for the hole/enclave containment constraint).
@@ -746,6 +811,9 @@ export function createNeighboursQuery(
     // that deforms this frame, which is precisely the licence to stop treating its
     // incident edges as walls.
     const movingVertexIds: MovingVertexIds = movingVertexIdsOf(session);
+    // 線・点の頂点を引いて面の形が変わらないなら、面の辺も面の多角形も障害物にしない（1-1。FR-29）。
+    // 吸着の候補（面の頂点）は残す ―― 線は面の頂点へ吸着して共有できる（FR-30 / FR-31）。
+    const freeOfAreas = draggedLineOrPointLeavesAreasAlone(session, draggedFeature, movingVertexIds, build);
 
     // The query rectangle: a point around the preview, widened by the snap world
     // margin (so a vertex within the screen snap distance but outside the terminal
@@ -789,6 +857,7 @@ export function createNeighboursQuery(
     for (const hit of nearHits) {
       const near = hit.ref;
       nearFeatureIds.add(near.featureId);
+      if (freeOfAreas) continue; // 吸着の候補を絞るためだけに数える（1-1）。
       // HB4-2: a neighbour that references a MOVING vertex (FR-30 sharing) is not a
       // static obstacle — it deforms with the drag. Its INCIDENT edges are dropped;
       // every other edge of it stays a wall, so FR-28 still holds against the parts
@@ -943,7 +1012,8 @@ export function createNeighboursQuery(
     const companionIds = session.companionVertexIds;
     const primaryId = session.draggedVertexId;
     let movingSet: SlideSnapNeighbours['movingSet'];
-    if (companionIds !== undefined && companionIds.size > 0 && primaryId !== undefined) {
+    // 面に縛られない線・点の集合ドラッグは、一緒に引く頂点にも面の障害物を組まない（1-1）。
+    if (!freeOfAreas && companionIds !== undefined && companionIds.size > 0 && primaryId !== undefined) {
       const primaryVertex = getVertex(store, primaryId);
       if (primaryVertex !== undefined) {
         const primaryFrom = primaryVertex.coordinate;
