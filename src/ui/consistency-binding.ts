@@ -51,7 +51,6 @@ import type { FeatureSnapshot } from '../domain/editing/index';
 import {
   applyAddProposal,
   applyAffiliationProposal,
-  syncAggregateChildrenAfterAdd,
   applyDrillProposal,
   applyEditProposal,
   applyMergeProposal,
@@ -60,6 +59,7 @@ import {
   findHistoryContaining,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
+import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../domain/anchor';
 import {
   applyPastEdit,
@@ -99,7 +99,6 @@ import { nestRingsByContainment, type RawRing } from '../domain/promotion/direct
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
 import {
-  FEATURE_KIND,
   pruneVertexStore,
   referencedVertexIds,
   withKindLabel,
@@ -1385,7 +1384,18 @@ function createAccumulatingApply<Snapshot>(
  */
 export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
   const ports: ConsistencyPorts<DomainRoot, AddSnapshot> = {
-    applyProposal: (current, proposal) => applyAddProposal(current, proposal, calendar),
+    // **面の中に下位領域を描いたら、上位領域をこの場で整える**（B39。所有者の裁定 2026-11-03「直轄領を 1 つに
+    // 保つ。2 つ目以降は既存の直轄領から削って作る」）。試し当ての中で整えるので、重なりの検出・板を通った
+    // 確定・取り消しの単位が、整えた後の 1 つの状態を見る（`settleParentAfterAdd` の冒頭）。
+    // 追加そのもの（`applyAddProposal`）が、吸着先が後の年に動く所で新しい地物の錨を割る（B154）のは
+    // 整える前に済む。整える側は、その割れた錨ごとに直轄領を作り直す。
+    applyProposal: (current, proposal) =>
+      settleParentAfterAdd(
+        applyAddProposal(current, proposal, calendar),
+        proposal.featureId,
+        proposal.anchorTime,
+        calendar,
+      ),
     checkTime: checkTimeOver,
     checkConstraints,
     detectSpatial: (resultState) => {
@@ -1672,29 +1682,6 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
       createAccumulatingApply(access, ports, proposal, spatialCache, detector),
   };
 };
-
-/**
- * **集約地物の下に面を足したあと、集約地物の下位領域の並びを揃える命令**（B39 の 1 回目の直しで入れ、
- * 後始末を戻したあとも残したもの）。`root` は追加を当てた後の状態、`newFeatureId` はいま足した面。
- * その面の上位領域が `at` の年に集約地物なら、子の並び（`childIds`）を実際の所属に揃える
- * （`syncAggregateChildrenAfterAdd`。居候の集約地物は先に自分の系列へ起こす）。形も所属も
- * 変えない。集約地物の下でない・何も変わらないなら null（呼び出し側は追加だけを記録する）。
- * 追加と同じ取り消し単位に畳むのは呼び出し側（`createCompositeCommand`）。
- */
-export function createChildIdsSyncAfterAddCommandForRoot(
-  root: DomainRoot,
-  newFeatureId: FeatureId,
-  at: TimePoint,
-): Command<DomainRoot> | null {
-  const features = featuresAt(root, at);
-  const parentId = features.find((f) => f.id === newFeatureId)?.parentId;
-  if (parentId === undefined) return null;
-  const parent = features.find((f) => f.id === parentId);
-  if (parent === undefined || parent.kind !== FEATURE_KIND.Aggregate) return null;
-  const next = syncAggregateChildrenAfterAdd(root, parentId, calendar);
-  if (next === root) return null;
-  return makeCommand(root, next, [parentId], UI_COMMAND_LABEL.Add);
-}
 
 // --- U31 全錨削除 → DomainRoot whole-state-swap (FR-41 / FR-73 / FR-85) -------
 //

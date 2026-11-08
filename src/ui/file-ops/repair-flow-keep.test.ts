@@ -8,7 +8,11 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { deriveAnchorId } from '../../domain/anchor-id';
-import { createLeafFeature } from '../../domain/feature';
+import { FEATURE_KIND, createLeafFeature } from '../../domain/feature';
+import { alignMultiPolygon } from '../../domain/geo/index';
+import { buildForest } from '../../domain/hierarchy/forest';
+import { resolveFeatureArea } from '../../domain/hierarchy/resolve-shape';
+import { netLonLatArea } from '../../domain/promotion/subtract-across-seam';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -33,6 +37,7 @@ import {
   defaultRepairChoices,
   setRepairChoice,
 } from './repair-flow';
+import { featuresAt, verticesAt } from '../live-lookup';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -272,5 +277,65 @@ describe('勧められるまま押して記録が消えない（ガード）', (
     expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
     if (result.outcome !== REPAIR_OUTCOME.Applied) return;
     expect(result.project).toBe(project);
+  });
+});
+
+// 古いファイルの「子が途中で終わる」形を、板の流れ（行・既定・適用）で開く（2026-11-08。B39 の直しで
+// アプリの操作ではこの形のファイルを作れなくなったので、実アプリの E2E `b39-nest-flat` の 3 本目を外した。
+// その代わりに、同じ見方を板の流れの関数で固定する。審査 review-b39 の指摘 3）。
+describe('古いファイル: 子が途中で終わる形（1000 年に親・1100 年に子・1200 年に子が終わる）', () => {
+  const oldFile = (): DomainProject => ({
+    ...heavy3Project(),
+    histories: [
+      leafHistory('P', 0, 100, 1000),
+      {
+        ...leafHistory('C', 10, 30, 1100, asFeatureId('P')),
+        series: {
+          entries: leafHistory('C', 10, 30, 1100, asFeatureId('P')).series.entries.map((e) =>
+            createAnchorEntry(e.anchor, e.start, timePointYear(1200)),
+          ),
+        },
+      },
+    ],
+  });
+  const areaOf = (project: DomainProject, id: string, year: number): number => {
+    const t = timePointYear(year);
+    const r = resolveFeatureArea(buildForest(featuresAt(project, t)), verticesAt(project, t), asFeatureId(id));
+    if (r.status !== 'ok') throw new Error(`形が解けない: ${id}@${String(year)}`);
+    return netLonLatArea(alignMultiPolygon(r.area));
+  };
+
+  it('既定は「分け残しを作る」で理由の 1 行は出ない。「そのまま残す」を選ぶと記録を変えずに開く', () => {
+    const project = oldFile();
+    const rows = buildRepairRows(checkConsistency(project, CAL), { project, calendar: CAL });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.options[0]!.id).toBe(REPAIR_OPTION.MaterializeDirectDomain);
+    expect(rows[0]!.note).toBeUndefined();
+    const kept = applyChosenRepairs(
+      project,
+      rows,
+      setRepairChoice(EMPTY_REPAIR_CHOICES, rows[0]!.index, REPAIR_OPTION.KeepLeafWithChildren),
+      CAL,
+    );
+    expect(kept.outcome).toBe(REPAIR_OUTCOME.Applied);
+    if (kept.outcome !== REPAIR_OUTCOME.Applied) return;
+    expect(kept.project).toBe(project);
+    expect(kept.kept).toHaveLength(1);
+  });
+
+  it('勧められるまま押すと 1 回で解け、子の居る年だけ 親 →［子, 直轄領］。子の居なくなった年から親は元の形', () => {
+    const project = oldFile();
+    const rows = buildRepairRows(checkConsistency(project, CAL), { project, calendar: CAL });
+    const result = applyChosenRepairs(project, rows, defaultRepairChoices(rows), CAL);
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
+    if (result.outcome !== REPAIR_OUTCOME.Applied) return;
+    const at = (year: number) => featuresAt(result.project, timePointYear(year));
+    expect(at(1150).find((f) => f.id === asFeatureId('P'))?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(at(1150).filter((f) => f.parentId === asFeatureId('P')).map((f) => f.attributes.name).sort()).toEqual(
+      ['C', 'P 直轄領'].sort(),
+    );
+    expect(at(1300).find((f) => f.id === asFeatureId('P'))?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(areaOf(result.project, 'P', 1300)).toBeCloseTo(areaOf(result.project, 'P', 1050), 6);
+    expect(areaOf(result.project, 'P', 1150)).toBeCloseTo(areaOf(result.project, 'P', 1050), 6);
   });
 });

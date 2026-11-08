@@ -1,10 +1,11 @@
 // B105・B108 — 地図の幅いっぱいの面で、子を分けても形が崩れない。
 //
 // 実データのコピーの「ヴィオニア大陸付近の領域01」（`area-188`、経度 -180〜179.99、緯度 -90〜-59）で、
-// 実アプリの 面の中に描く → 描いた子を同じ親へ所属変更する → 保存 → 開き直す の経路を通す。
+// 実アプリの 面の中に描く → 保存 → 開き直す の経路を通す。面の中に描いた確定で親が集約地物 ＋ 分け残しに
+// なる（B39、2026-11-08）。それまでは描いた子を同じ親へ所属変更して分け残しを作っていた（分け残しの作り方は同じ 1 本）。
 //
 // 直す前は、中核の処理が作る案の分け残しの面積が 3,985 → 約 387（平方度）に崩れていた。崩れた面は
-// 子や隣の面と重なって見えるので、実アプリでは所属変更の確定が重なりの板で止まり、確定に届かなかった。
+// 子や隣の面と重なって見えるので、実アプリでは確定が重なりの板で止まり、確定に届かなかった。
 // だから選択の道具を押す前に、重なりの板が 0 枚であることを見る（板が出ていると押せずに待つだけになる）。
 //
 // 継ぎ目にかかる子と重なりの解決は B108 と B105 の続き（現状.md の履歴）。形の細かい検査は単体
@@ -116,25 +117,6 @@ async function drawBox(page: Page, box: Box): Promise<void> {
   await page.getByTestId('add-name').fill(CHILD_NAME);
 }
 
-/** 描いた子に一覧で印を付け、同じ親を選んで所属変更する。確定が子を持つ面の分け残しを作る。 */
-async function reparentChildToWide(page: Page): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(CHILD_NAME);
-  // 一覧には親も一緒に出るので、親でない行の印を付ける。
-  const childMark = page.locator(
-    `[data-testid^="ledger-mark-"]:not([data-testid="ledger-mark-${WIDE_ID}"])`,
-  );
-  await expect(childMark).toHaveCount(1);
-  await childMark.check();
-  await page.getByTestId('tool-edit.reparent').click();
-  await page.getByTestId('reparent-confirm').click();
-  // 773 件の一覧は窓の中だけ描くので、絞ってから押す。
-  await page.getByTestId('reparent-parent-existing-pick-filter').fill(WIDE_NAME);
-  await page.getByTestId(`reparent-parent-existing-pick-item-${WIDE_ID}`).click();
-  await page.getByTestId('reparent-options-confirm').click();
-  await expect(page.getByTestId('reparent-options-dialog')).toHaveCount(0);
-}
-
 /**
  * 重なりの板が出ていないこと。次の道具を押す前に見る。板が出たまま押すと、板に塞がれて時間切れに
  * なり、理由の分からない失敗になる。
@@ -164,7 +146,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test('面の中に描く → 同じ親へ所属変更 → 保存 → 開き直す で面積が保たれ、修復の板が出ない', async () => {
+  test('面の中に描く → 保存 → 開き直す で面積が保たれ、修復の板が出ない', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
     try {
@@ -183,11 +165,11 @@ test.describe('B105・B108 — 実データのコピーで', () => {
       });
       expect(beforeProbes.probeOwners).toEqual(Array<string>(5).fill(WIDE_ID));
 
+      // 面の中に描いた確定で、親は集約地物 ＋ 分け残しになる（B39。以前はここで同じ親へ所属変更して
+      // 分け残しを作っていた。所属変更と同じ分け残しの作り方を、追加の確定が通る）。
       await drawBox(page, CHILD);
       await page.getByTestId('add-save').click();
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
-
-      await reparentChildToWide(page);
       await expectNoConflictBoard(
         page,
         '重なりの板が出た。分け残しが崩れて、子や隣の面と重なって見えている（B105）',
@@ -225,24 +207,19 @@ test.describe('B105・B108 — 実データのコピーで', () => {
     }
   });
 
-  test('継ぎ目にかかる子を所属変更すると、両側とも引かれて重なりの板が出ない', async () => {
+  test('継ぎ目にかかる子を面の中に描くと、両側とも分け残しから引かれて重なりの板が出ない', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
     try {
-      await openWide(page, copy);
+      const before = await openWide(page, copy);
       await drawBox(page, SEAM_CHILD);
       await page.getByTestId('add-save').click();
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
 
-      // 観測の確かめ: 分ける前の子は親の中にあるので、重なりは継ぎ目の両側を足して子の面積と同じ。
-      // これが半分に出るなら、下の `maxPairOverlapKm2 === 0` は反対側の引き残しを見られない。
-      const drawn = await leafReport(page, { ids: [WIDE_ID], names: [CHILD_NAME] });
-      const drawnChild = drawn.entries.find((e) => e.name === CHILD_NAME);
-      if (drawnChild === undefined) throw new Error(`子が無い: ${JSON.stringify(drawn.entries)}`);
-      // 親の東の端は 179.99 なので、179.99〜180 の細い隙間のぶん（子の 1 %）だけ子より小さい。
-      expect(drawn.maxPairOverlapKm2 / (drawnChild.areaKm2 ?? 1)).toBeCloseTo(0.99, 2);
-
-      await reparentChildToWide(page);
+      // 面の中に描いた確定で、親は集約地物 ＋ 分け残しになる（B39）。継ぎ目の両側とも分け残しから
+      // 引かれていなければ、子と分け残しが重なる（下の `maxPairOverlapKm2 === 0`）。
+      // その 0 が測り方の見落とし（継ぎ目の反対側の半分を見ない）でないことは、分け残しが親から減った
+      // 面積で確かめる（下の 0.99）。
       await expectNoConflictBoard(
         page,
         '重なりの板が出た。継ぎ目の反対側の半分が分け残しから引かれていない（B108）',
@@ -261,6 +238,10 @@ test.describe('B105・B108 — 実データのコピーで', () => {
         }
         expect(after.maxPairOverlapKm2).toBe(0);
         expect(after.probeOwners).toEqual([child.id, child.id, domain.id]);
+        // 観測の確かめ（B39 の直しの前は、描いた子と親の重なりが子の面積の 0.99 になることを見ていた）:
+        // 親の東の端は 179.99 なので、179.99〜180 の細い隙間のぶん（子の 1 %）だけ子は親の外にある。
+        // だから分け残しが親から減った面積は子の 0.99。継ぎ目の片側しか引いていなければ 0.5 前後になる。
+        expect((before.areaKm2 - (domain.areaKm2 ?? 0)) / (child.areaKm2 ?? 1)).toBeCloseTo(0.99, 2);
       };
       await assertKept();
 
@@ -274,7 +255,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
     }
   });
 
-  test('継ぎ目にかかる子を描いて開き直すと、修復が 1 回で解ける', async () => {
+  test('継ぎ目にかかる子を描いて保存し、開き直しても修復の板は出ない（B39。以前は開き直しの修復で分け残しを作っていた）', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
     try {
@@ -284,26 +265,14 @@ test.describe('B105・B108 — 実データのコピーで', () => {
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
       await saveOverCopy(page);
 
-      // 子を持つ末端が修復の行になる。
-      const loading = loadProject(page, copy);
-      // 板で止まって落ちるとき、窓を閉じた読み込みの失敗で本当の理由が隠れないようにする。
-      loading.catch(() => undefined);
-      const board = page.getByTestId('repair-dialog');
-      await board.waitFor({ state: 'visible', timeout: 30_000 });
-      const materialize = board.locator('[data-testid$="-materialize-direct-domain"]');
-      await expect(materialize).toHaveCount(1);
-      await materialize.check();
-      await page.getByTestId('repair-apply').click();
-      await expect(board, '修復の板が閉じない。継ぎ目の半分が引かれず重なりの行が残っている（B108）').toHaveCount(0, {
-        timeout: 30_000,
-      });
-      expect(await loading).toBe('loaded');
-
+      expect(await loadProject(page, copy)).toBe('loaded');
+      await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
       await jumpToYear(page, YEAR);
       const after = await leafReport(page, {
         names: [CHILD_NAME, directDomainName],
         probes: [SEAM_EAST, SEAM_WEST, ON_LAND],
       });
+      expect(after.entries).toHaveLength(2);
       expect(after.maxPairOverlapKm2).toBe(0);
     } finally {
       await app.close();

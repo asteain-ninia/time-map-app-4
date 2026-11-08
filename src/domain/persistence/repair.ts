@@ -30,10 +30,9 @@ import {
   type AnchorEntry,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
-import type { Feature, LeafFeature } from '../feature';
+import type { Feature } from '../feature';
 import {
   FEATURE_KIND,
-  createLeafFeature,
   pruneVertexStore,
   referencedVertexIds,
   withAggregateChildIds,
@@ -51,24 +50,14 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { buildForest, directChildIds } from '../hierarchy/forest';
-import { resolveFeatureArea } from '../hierarchy/resolve-shape';
-import { HIERARCHY_VIOLATION, areasEqualWithinTolerance } from '../hierarchy/validate';
-import { buildDirectDomainForLeaf, promoteFeature, type DirectDomainMintPorts } from '../promotion';
-import { createIdGeneratorState, nextRawId } from '../id-generator';
+import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
+import { materializeDirectDomainOverTime } from '../promotion';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import {
-  asAnchorId,
-  asFeatureId,
-  asRingId,
-  asVertexId,
-  idToString,
-  type FeatureId,
-  type VertexId,
-} from '../ids';
+import type { FeatureId, VertexId } from '../ids';
 import { quantizedEqual } from '../geometry/index';
-import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertex, getVertex, type Vertex } from '../vertex';
 import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
 import {
   checkConsistency,
@@ -870,157 +859,11 @@ function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[], calend
 // project UNCHANGED). applyRepairChecked then reports it Unresolved and the Drop fallback remains,
 // so an imperfect materialisation can never corrupt or lose data (教訓 5.22 / 5.26).
 
-/** Collect EVERY raw feature / vertex / ring id anywhere in the project (採番衝突回避 種). */
-function collectRawIds(project: DomainProject): Set<string> {
-  const ids = new Set<string>();
-  for (const history of project.histories) {
-    ids.add(idToString(history.featureId));
-    for (const entry of history.series.entries) {
-      const snap = entry.anchor.snapshot;
-      for (const v of snap.vertices.byId.keys()) ids.add(idToString(v));
-      for (const f of snap.features) {
-        ids.add(idToString(f.id));
-        if (f.kind === FEATURE_KIND.Point) ids.add(idToString(f.vertexId));
-        else if (f.kind === FEATURE_KIND.Line) {
-          for (const vid of f.vertexIds) ids.add(idToString(vid));
-        } else if (f.kind === FEATURE_KIND.Leaf) {
-          for (const ring of f.shape.rings) {
-            ids.add(idToString(ring.id));
-            for (const vid of ring.vertexIds) ids.add(idToString(vid));
-          }
-        }
-      }
-    }
-  }
-  return ids;
-}
-
-/** The combined EFFECTIVE state at `atTime`, matching the consistency check's view. */
-function effectiveStateAt(
-  project: DomainProject,
-  atTime: TimePoint,
-  calendar: Calendar,
-): { readonly features: readonly Feature[]; readonly store: VertexStore } {
-  const features: Feature[] = [];
-  const seen = new Set<FeatureId>();
-  const vertices: Vertex[] = [];
-  for (const h of project.histories) {
-    const res = resolveAt(h.series, atTime, calendar);
-    if (res.kind !== 'present') continue;
-    const snap = res.entry.anchor.snapshot;
-    for (const f of snap.features) {
-      if (seen.has(f.id)) continue; // dedup by id (one feature owns one effective state).
-      seen.add(f.id);
-      features.push(f);
-    }
-    for (const v of snap.vertices.byId.values()) vertices.push(v);
-  }
-  return { features, store: createVertexStore(vertices) };
-}
-
-/** A deterministic anchor id for a materialised 直轄領 entry (unique per leaf id + start). */
-function directDomainAnchorId(ddId: FeatureId, start: TimePoint): string {
-  return `repair-dd:${idToString(ddId)}@${timePointKey(start)}`;
-}
-
-function timePointKey(tp: TimePoint): string {
-  switch (tp.granularity) {
-    case 'year':
-      return String(tp.year);
-    case 'yearMonth':
-      return `${tp.year}-${tp.month}`;
-    case 'yearMonthDay':
-      return `${tp.year}-${tp.month}-${tp.day}`;
-  }
-}
-
-/** One anchor-entry rewrite: promote the leaf to its aggregate in a specific snapshot. */
-interface LeafPromotion {
-  readonly historyIndex: number;
-  readonly entryIndex: number;
-  readonly promoted: Feature;
-}
-
-/** One 直轄領 existence interval: the materialised leaf + its private vertices, [start,end). */
-interface DirectDomainInterval {
-  readonly start: TimePoint;
-  readonly end: TimePoint | null;
-  readonly directDomain: LeafFeature;
-  readonly vertices: readonly Vertex[];
-}
-
-/** 錨 i が実際に効く終わり（自分の書かれた終わりか、次の錨の始まりの早いほう）。 */
-function entryEffectiveEnd(
-  entries: readonly AnchorEntry[],
-  i: number,
-  calendar: Calendar,
-): TimePoint | null {
-  const entry = entries[i];
-  if (entry === undefined) return null;
-  const next = entries[i + 1];
-  if (entry.end === null) return next?.start ?? null;
-  if (next === undefined) return entry.end;
-  return compare(entry.end, next.start, calendar) <= 0 ? entry.end : next.start;
-}
-
 /**
- * `targetId` が **末端として** 載っている錨を、`targetId` を親にする地物が **現れる年** と
- * **居なくなる年** で割る（割った後ろの片は前の片の写しで、前の片の終わりを引き継ぐ）。子の居る
- * 片だけが「子を持つ末端」として修復の対象になり、子の居なくなった年から後ろの片は元の末端の
- * まま残る。帳簿の割り方で、どの年の姿も変えない。純粋。
- *
- * 居なくなる年でも割る（2026-10-04、B39 の戻しの再検証 3-1・2-1）: 以前は割らずに、子の居なく
- * なった年から先も親を集約地物のまま続けていたので、分け残し（子のぶんの穴がある）だけが親の
- * 後ろの記録の上に居残り、親の土地に穴があいた・親の境の直しが黙って戻った・隣が除外された。
- * いまは分け残しの区間も親のその片の終わりで区切る（{@link materializeDirectDomain}）。
- */
-function splitLeafAtChildBoundaries(
-  project: DomainProject,
-  targetId: FeatureId,
-  calendar: Calendar,
-): DomainProject {
-  const boundaries: TimePoint[] = [];
-  for (const history of project.histories) {
-    const entries = history.series.entries;
-    entries.forEach((entry, i) => {
-      const hasChild = entry.anchor.snapshot.features.some(
-        (f) => f.id !== targetId && f.parentId === targetId,
-      );
-      if (!hasChild) return;
-      boundaries.push(entry.start);
-      const end = entryEffectiveEnd(entries, i, calendar);
-      if (end !== null) boundaries.push(end);
-    });
-  }
-  if (boundaries.length === 0) return project;
-  let changed = false;
-  const histories = project.histories.map((history) => {
-    let series = history.series;
-    for (const t of boundaries) {
-      const r = resolveAt(series, t, calendar);
-      if (r.kind !== 'present') continue;
-      if (compare(r.entry.start, t, calendar) === 0) continue;
-      const here = r.entry.anchor.snapshot.features.find((f) => f.id === targetId);
-      if (here === undefined || here.kind !== FEATURE_KIND.Leaf) continue;
-      const copy = withUniqueAnchorId(
-        series.entries,
-        createAnchor(deriveAnchorId(history.featureId, t), r.entry.anchor.snapshot),
-      );
-      series = normalizeSeries([...series.entries, createAnchorEntry(copy, t, r.entry.end)], calendar);
-    }
-    if (series === history.series) return history;
-    changed = true;
-    return { featureId: history.featureId, series };
-  });
-  return changed ? { ...project, histories } : project;
-}
-
-/**
- * Materialise the FR-37 直轄領 for a leaf-with-children inconsistency: at every anchor the
- * target leaf is a declared leaf that has children, replace the leaf with its shapeless
- * aggregate and generate a 直轄領 (元形状 − 子の和) child. Returns a NEW project (教訓 5.22);
- * on ANY unresolved geometry / area mismatch it returns the input project UNCHANGED so the
- * re-validation guard reports Unresolved rather than committing a lossy result.
+ * 子を持つ末端の修復: 末端が子を持つ全部の錨で、集約地物 ＋ 直轄領に作り替える。本体は面の中に
+ * 下位領域を描いた確定の後始末（B39）と共有する 1 本（`promotion/materialize-over-time.ts`。開発ガイド
+ * §5.44）。修復は直轄領を使い回さず、毎回新しく作る（いままでどおり）。形が解けない・面積が保てない
+ * ときは入力をそのまま返すので、再検査が「解消できなかった」と報せる。
  */
 function materializeDirectDomain(
   input: DomainProject,
@@ -1029,156 +872,7 @@ function materializeDirectDomain(
 ): DomainProject {
   const targetId = inc.featureIds[0];
   if (targetId === undefined) return input;
-
-  // **親の記録の続きのどの時点の子も見る**（2026-10-04、B39 の再検証 3-1）。以前は親の錨の
-  // 始まりの年にしか子を探さなかったので、1000 年に描いた親の中へ 1100 年に子を描くと、
-  // 1000 年には子が居ず何もせず、修復を押しても解けずに読み込みが止まった。子が現れる・
-  // 居なくなる年で親（末端）の錨を割ってから、錨ごとに見る（増分 7 の手直し 3 回目で他の
-  // 2 つの修復に入れた「区間」の考え方と同じ。割った錨は中身が同じ写しで、記録は変わらない）。
-  const project = splitLeafAtChildBoundaries(input, targetId, calendar);
-
-  // Deterministic, project-disjoint id minting (教訓 5.37 / 5.20 / NFR 5.8): the generator
-  // starts fresh, reads a FIXED time source, and skips every id already in the project, so
-  // the result is a pure idempotent function of the input and every new id is disjoint.
-  const reserved = collectRawIds(project);
-  let gen = createIdGeneratorState();
-  const now = (): number => 0;
-  const mint = (prefix: string): string => {
-    const r = nextRawId(prefix, gen, now, reserved);
-    gen = r.state;
-    reserved.add(r.value);
-    return r.value;
-  };
-  // ONE 直轄領 feature identity for this leaf, reused across every anchor (多錨: 単一同一性).
-  const ddId = asFeatureId(mint('f'));
-  const ports: DirectDomainMintPorts = {
-    nextVertexId: () => asVertexId(mint('v')),
-    nextRingId: () => asRingId(mint('r')),
-    nextFeatureId: () => asFeatureId(mint('f')),
-  };
-
-
-  const promotions: LeafPromotion[] = [];
-  const intervals: DirectDomainInterval[] = [];
-
-  for (let hi = 0; hi < project.histories.length; hi += 1) {
-    const history = project.histories[hi]!;
-    for (let ei = 0; ei < history.series.entries.length; ei += 1) {
-      const entry = history.series.entries[ei]!;
-      const here = entry.anchor.snapshot.features.find((f) => f.id === targetId);
-      if (here === undefined || here.kind !== FEATURE_KIND.Leaf) continue; // not a leaf here.
-
-      const atTime = entry.start;
-      const { features, store } = effectiveStateAt(project, atTime, calendar);
-      const forest = buildForest(features);
-      const childIds = directChildIds(forest, targetId);
-      if (childIds.length === 0) continue; // not a leaf-with-children at this anchor.
-
-      const leaf = features.find((f) => f.id === targetId);
-      if (leaf === undefined || leaf.kind !== FEATURE_KIND.Leaf) return input; // defensive.
-
-      // 面積 BEFORE: a declared leaf-with-children resolves to 元形状 ∪ 子の和 (resolve-shape).
-      const areaBefore = resolveFeatureArea(forest, store, targetId);
-      if (areaBefore.status !== 'ok') return input;
-
-      // 直轄領 geometry via the promotion unit's single source of truth (教訓 5.29).
-      const built = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports);
-      if (built.kind === 'unresolved') return input; // 差分解決不能 → bail (元形状の沈黙損失防止).
-
-      let directDomain: LeafFeature | undefined;
-      let newVertices: readonly Vertex[] = [];
-      let promotedChildIds: readonly FeatureId[] = childIds;
-      if (built.kind === 'domain') {
-        // Re-mint the 直轄領 under the ONE stable ddId (multi-anchor identity), keeping its
-        // attributes / color / shape and parenting it to the promoted leaf. 分け残しの印は
-        // 作り直しても運ぶ（所属変更・細分と **同じ印**を読み込みの修復も立てる。裁定
-        // 2026-09-07）。印の有無は生成元（buildDirectDomainForLeaf）にそのまま従う。
-        directDomain = createLeafFeature(
-          ddId,
-          built.directDomain.attributes,
-          built.directDomain.color,
-          built.directDomain.shape,
-          {
-            parentId: targetId,
-            ...(built.directDomain.directDomain === true ? { directDomain: true as const } : {}),
-          },
-        );
-        newVertices = built.newVertices;
-        promotedChildIds = [...childIds, ddId];
-      }
-      // built.kind === 'empty' → 子が親を完全被覆 → pure aggregate, no 直轄領 needed.
-
-      const promoted = promoteFeature(leaf, promotedChildIds);
-
-      // 面積 AFTER = union(直轄領, 子) = 元形状 ∪ 子の和. Assert it equals BEFORE (面積保存 guard):
-      // checkAggregateShapes will not catch an area loss here, so this is the sole guard.
-      const afterFeatures: Feature[] = features.map((f) => (f.id === targetId ? promoted : f));
-      if (directDomain !== undefined) afterFeatures.push(directDomain);
-      const afterStore =
-        directDomain !== undefined
-          ? createVertexStore([...store.byId.values(), ...newVertices])
-          : store;
-      const areaAfter = resolveFeatureArea(buildForest(afterFeatures), afterStore, targetId);
-      if (areaAfter.status !== 'ok') return input;
-      if (!areasEqualWithinTolerance(areaBefore.area, areaAfter.area)) return input; // 面積損失 → bail.
-
-      promotions.push({ historyIndex: hi, entryIndex: ei, promoted });
-      if (directDomain !== undefined) {
-        // 分け残しの区間は **親のこの片が実際に効いている区間**（書かれた終わりと、親の次の錨の
-        // 始まりの早いほう）で区切る（2026-10-04、B92）。書かれた終わりだけを写すと、終わりの無い
-        // 片の分け残しが親の後ろの記録の上に居残る。
-        const end = entryEffectiveEnd(history.series.entries, ei, calendar);
-        intervals.push({ start: entry.start, end, directDomain, vertices: newVertices });
-      }
-    }
-  }
-
-  if (promotions.length === 0) return input; // the leaf was never a leaf-with-children.
-
-  const promotionByKey = new Map<string, Feature>();
-  for (const p of promotions) promotionByKey.set(`${p.historyIndex}:${p.entryIndex}`, p.promoted);
-
-  // Rewrite each affected anchor snapshot: swap the leaf for its aggregate and prune the now-
-  // unreferenced shape vertices (削除は参照掃除まで 教訓 5.21; the aggregate cites no vertices,
-  // its 元形状 survives as the separate 直轄領 history). Untouched anchors keep referential
-  // identity (FR-55). Spread preserves optional project fields (uiSettings; see repair.ts spread).
-  const histories: FeatureHistory[] = project.histories.map((history, hi) => {
-    if (!promotions.some((p) => p.historyIndex === hi)) return history;
-    const entries = history.series.entries.map((entry, ei) => {
-      const promoted = promotionByKey.get(`${hi}:${ei}`);
-      if (promoted === undefined) return entry;
-      const snap = entry.anchor.snapshot;
-      const features = snap.features.map((f) => (f.id === targetId ? promoted : f));
-      return {
-        anchor: {
-          id: entry.anchor.id,
-          snapshot: createAnchorSnapshot(features, pruneVertexStore(snap.vertices, features)),
-        },
-        start: entry.start,
-        end: entry.end,
-      };
-    });
-    return { featureId: history.featureId, series: { entries } };
-  });
-
-  // Append the 直轄領 as its OWN history (mirrors the 所属変更 apply's createdIds path): one
-  // anchor per matching existence interval, ordered by start so the series is valid.
-  if (intervals.length > 0) {
-    const entries = [...intervals]
-      .sort((a, b) => compare(a.start, b.start, calendar))
-      .map((iv) => {
-        const store = pruneVertexStore(createVertexStore([...iv.vertices]), [iv.directDomain]);
-        const anchor = createAnchor(
-          asAnchorId(directDomainAnchorId(ddId, iv.start)),
-          createAnchorSnapshot([iv.directDomain], store),
-        );
-        return createAnchorEntry(anchor, iv.start, iv.end);
-      });
-    histories.push({ featureId: ddId, series: { entries } });
-  }
-
-  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
-  return { ...project, histories };
+  return materializeDirectDomainOverTime(input, targetId, calendar);
 }
 
 /**
@@ -1415,7 +1109,7 @@ function withoutIneffectiveOptions(
  *
  * 「末端地物にする」は足していない。集約地物は形を持たないので、末端にするには形の出どころが要るが、
  * どの年にも下位領域が居ない集約地物には子の和も無い（形の無い末端は「形の無い末端」として別の違反になり、
- * その行は除外しか選べない）。出どころの決め方は所有者の判断待ち（`docs/現状.md` の B149）。
+ * その行は除外しか選べない）。出どころの決め方は所有者の判断待ち（`docs/現状.md` の B151）。
  */
 function isNeverParentEmptyAggregateRow(inc: Inconsistency, project: DomainProject): boolean {
   if (inc.kind !== INCONSISTENCY.ShapePreservation || inc.detail !== 'aggregate-no-children') return false;
