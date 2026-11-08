@@ -129,6 +129,7 @@ function planColorChanges<S>(
   stateAfterStructure: S,
   current: AdjacencyGraph,
   palette: Palette,
+  keepable?: ReadonlySet<FeatureId>,
 ): ColorChange[] {
   const enabled = port.autoColorEnabledById(stateAfterStructure);
   const targets = new Set<FeatureId>();
@@ -146,7 +147,16 @@ function planColorChanges<S>(
     if (info !== null) pinnedFillByNode.set(id, info.fillColor);
   }
 
-  const plan = computeColorPlan(current, palette, targets, pinnedFillByNode);
+  // 保ってよい面（前から自動配色の面で、パレットが変わっていない）は、いまの色を渡す。
+  const keepFillById = new Map<FeatureId, string>();
+  if (keepable !== undefined) {
+    for (const id of targets) {
+      if (!keepable.has(id)) continue;
+      const info = port.colorOf(stateAfterStructure, id);
+      if (info !== null) keepFillById.set(id, info.fillColor);
+    }
+  }
+  const plan = computeColorPlan(current, palette, targets, pinnedFillByNode, keepFillById);
   const changes: ColorChange[] = [];
   for (const [id, featurePlan] of plan) {
     const before = port.colorOf(stateAfterStructure, id);
@@ -260,7 +270,19 @@ export function composeWithRecolor<S>(
     return structural;
   }
 
-  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current);
+  // バグ狩り 2026-11-08-4 の 1-6: 手で塗る・消すなどで塗り直しが走っても、**ぶつかっていない面の色は
+  // 保つ**（全部を最小の番号から詰め直すと、触っていない面の色が入れ替わった）。保ってよいのは、
+  // 前から自動配色の面で、パレットが変わっていないとき。パレットが変わるとき（FR-109）・新しい面・
+  // 自動配色を入れた面（FR-100）は従来どおり決め直す。
+  const samePalette =
+    palettes.previous.theme === palettes.current.theme &&
+    palettes.previous.baseColors.join(',') === palettes.current.baseColors.join(',');
+  let keepable: Set<FeatureId> | undefined;
+  if (samePalette) {
+    keepable = new Set<FeatureId>();
+    for (const [id, on] of port.autoColorEnabledById(baseline)) if (on) keepable.add(id);
+  }
+  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current, keepable);
   if (changes.length === 0) {
     // A recolor input changed but no auto-color target actually changes color →
     // nothing to recolor; keep it a single structural unit (no ghost change).
