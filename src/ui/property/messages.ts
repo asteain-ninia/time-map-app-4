@@ -322,7 +322,7 @@ export const PROPERTY_STRINGS = {
    * 「その年から」と言うと直前の文の年に読めるので、年を入れて言う。
    */
   intervalSelfEnds: (year: string): string =>
-    `${year}からは下位領域が 1 件も居ないので、この上位領域は${year}で終わります。`,
+    `${year}からは下位領域が 1 件も残らないので、この上位領域は${year}で終わります。`,
   intervalRestored: (count: number, names: string, year: string): string =>
     names === ''
       ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`
