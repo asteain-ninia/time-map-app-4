@@ -457,10 +457,13 @@ interface NeighboursBuild {
   readonly features: readonly Feature[];
   readonly index: SpatialIndex<NearTerminal>;
   readonly entries: readonly IndexEntry<NearTerminal>[];
-  /** 面（末端地物）の輪が引いている頂点 id の全部（線・点の頂点が面と共有されているかを見る。1-1）。 */
-  readonly terminalVertexIds: ReadonlySet<string>;
-  /** 面の輪の辺（続けて並ぶ 2 頂点）の鍵 {@link edgeKeyOf}。両向きとも入れる（1-1）。 */
-  readonly terminalEdgeKeys: ReadonlySet<string>;
+  /**
+   * 面（末端地物）の輪が引いている頂点 id の全部（線・点の頂点が面と共有されているかを見る。1-1）。
+   * 線・点を引くときにだけ要るので、初めて呼ばれたときに 1 回だけ作る（面を引くドラッグに手間を足さない）。
+   */
+  readonly terminalVertexIds: () => ReadonlySet<string>;
+  /** 面の輪の辺（続けて並ぶ 2 頂点）の鍵 {@link edgeKeyOf}。両向きとも入れる（1-1）。同じく遅れて作る。 */
+  readonly terminalEdgeKeys: () => ReadonlySet<string>;
 }
 
 /** 辺の鍵（向きを区別する。両向きを入れる側が 2 回呼ぶ）。 */
@@ -479,26 +482,11 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
   const features = featuresAt(root, time);
   const index = new SpatialIndex<NearTerminal>();
   const entries: IndexEntry<NearTerminal>[] = [];
-  const terminalVertexIds = new Set<string>();
-  const terminalEdgeKeys = new Set<string>();
   for (const f of features) {
     if (f.kind !== FEATURE_KIND.Leaf) continue;
     const geometry = resolveTerminalGeometry(f, store);
     if (geometry === undefined) continue;
     const { polygons, vertexIds, ownedVertexIds } = geometry;
-    for (const id of ownedVertexIds) terminalVertexIds.add(id);
-    for (const piece of vertexIds) {
-      for (const ring of piece) {
-        const n = ring.length;
-        if (n < 2) continue;
-        for (let i = 0; i < n; i += 1) {
-          const a = ring[i]! as unknown as string;
-          const b = ring[(i + 1) % n]! as unknown as string;
-          terminalEdgeKeys.add(edgeKeyOf(a, b));
-          terminalEdgeKeys.add(edgeKeyOf(b, a));
-        }
-      }
-    }
     if (polygons.length === 0) continue;
     const box = multiPolygonBBox(polygons);
     if (box === undefined) continue;
@@ -506,6 +494,33 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
     entries.push({ ref: near, minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY });
   }
   if (entries.length > 0) index.bulkLoad(entries);
+  let vertexIdsCache: Set<string> | undefined;
+  const terminalVertexIds = (): ReadonlySet<string> => {
+    if (vertexIdsCache !== undefined) return vertexIdsCache;
+    vertexIdsCache = new Set<string>();
+    for (const e of entries) for (const id of e.ref.ownedVertexIds) vertexIdsCache.add(id);
+    return vertexIdsCache;
+  };
+  let edgeKeysCache: Set<string> | undefined;
+  const terminalEdgeKeys = (): ReadonlySet<string> => {
+    if (edgeKeysCache !== undefined) return edgeKeysCache;
+    edgeKeysCache = new Set<string>();
+    for (const e of entries) {
+      for (const piece of e.ref.vertexIds) {
+        for (const ring of piece) {
+          const n = ring.length;
+          if (n < 2) continue;
+          for (let i = 0; i < n; i += 1) {
+            const a = ring[i]! as unknown as string;
+            const b = ring[(i + 1) % n]! as unknown as string;
+            edgeKeysCache.add(edgeKeyOf(a, b));
+            edgeKeysCache.add(edgeKeyOf(b, a));
+          }
+        }
+      }
+    }
+    return edgeKeysCache;
+  };
   return { store, features, index, entries, terminalVertexIds, terminalEdgeKeys };
 }
 
@@ -538,13 +553,14 @@ function draggedLineOrPointLeavesAreasAlone(
   if (draggedFeature.kind !== FEATURE_KIND.Line && draggedFeature.kind !== FEATURE_KIND.Point) {
     return false;
   }
+  const shared = build.terminalVertexIds();
   for (const id of moving) {
-    if (build.terminalVertexIds.has(id)) return false;
+    if (shared.has(id)) return false;
   }
   if (session.target.tool === EDIT_TOOL.EdgeAdd) {
     const a = session.target.startVertexId as unknown as string;
     const b = session.target.endVertexId as unknown as string;
-    if (build.terminalEdgeKeys.has(edgeKeyOf(a, b))) return false;
+    if (build.terminalEdgeKeys().has(edgeKeyOf(a, b))) return false;
   }
   return true;
 }
