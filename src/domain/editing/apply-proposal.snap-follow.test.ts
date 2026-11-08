@@ -438,6 +438,52 @@ describe('付け替えの後追いの境目（GPT の審査）', () => {
     expect(citedAt(after, 'N', 3000)).toEqual(['d@10,10', 'n1@20,5']);
     expect(issues(after)).toEqual([]);
   });
+
+  it('ほかの記録に古い id の体だけが残っている（引いていない）: 付け替えを止めない（2 回目の審査 1）', () => {
+    // 線 B の 0 年の錨の頂点表には k1 の体が残っているが、B は k1 を引いていない（頂点を消した跡）。
+    const Bp = line('B', [['b1', 20, 20], ['b2', 25, 25]]);
+    const bHistory: FeatureHistory = {
+      featureId: Bp.feature.id,
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-B-0'), {
+              features: [Bp.feature],
+              vertices: createVertexStore([...Bp.vertices, v('k1', 10, 10)]),
+            }),
+            timePointYear(0),
+          ),
+        ],
+      },
+    };
+    const s0 = add(add({ ...emptyProject(), histories: [bHistory] }, 0, K), 0, E);
+    const O3 = face('O', [['k1', 10, 10], ['o1', 10, 15], ['o2', 5, 15]]);
+    const reverse = add(snap(s0, K, 3000, 'k1', RELEASED_K1, 'e'), 1000, O3);
+    expect(startsOf(reverse, 'O')).toEqual([1000, 3000]);
+    expect(citedAt(reverse, 'O', 3000)).toEqual(['e@12,12', 'o1@10,15', 'o2@5,15']);
+  });
+
+  it('頂点の id に区切りの文字が入っていても、隣の組を取り違えない（2 回目の審査 3）', () => {
+    // 線 A の 0 年の並び ["a|b", "d", "c"] と 3000 年の並び ["a", "e", "b|c"]。d の隣 ("a|b","c") と e の隣 ("a","b|c") は
+    // 文字列でつなぐと同じ鍵になるが、別の隣なので付け替えではない。
+    const A0 = line('A', [['a|b', 0, 10], ['d', 10, 10], ['c', 20, 10]]);
+    const A3 = line('A', [['a', 0, 10], ['e', 11, 11], ['b|c', 20, 10]]);
+    const histories: FeatureHistory[] = [
+      {
+        featureId: A0.feature.id,
+        series: {
+          entries: [
+            createAnchorEntry(createAnchor(asAnchorId('a-A-0'), { features: [A0.feature], vertices: createVertexStore(A0.vertices) }), timePointYear(0)),
+            createAnchorEntry(createAnchor(asAnchorId('a-A-3000'), { features: [A3.feature], vertices: createVertexStore(A3.vertices) }), timePointYear(3000)),
+          ],
+        },
+      },
+    ];
+    const Nl = line('N', [['d', 10, 10], ['n1', 20, 5]]);
+    const after = add({ ...emptyProject(), histories }, 1000, Nl);
+    expect(startsOf(after, 'N')).toEqual([1000]);
+    expect(citedAt(after, 'N', 3000)).toEqual(['d@10,10', 'n1@20,5']);
+  });
 });
 
 describe('辺に足した頂点を吸着で共有先へ付けたとき、共有先が後の年に動けば一緒に動く（順番によらない）', () => {

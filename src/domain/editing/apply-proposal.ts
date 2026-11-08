@@ -2891,12 +2891,20 @@ function vertexTracksAfter(
     }
     return held;
   };
-  /** その年に効いているどれかの記録が、まだその id を持っているか（持っていれば付け替えの確定ではない。GPT の審査 5）。 */
-  const heldAnywhereAt = (id: VertexId, at: TimePoint): boolean =>
-    histories.some((h) => {
+  /**
+   * その年に効いている全記録の地物が引いている id の集合（付け替えの候補が出た年だけ、履歴ごとに 1 度解決して
+   * 作る。GPT の審査 5 と 2 回目の 1・2）。見るのは地物の引用で、頂点表に残っているだけの体（頂点を消した跡）は
+   * 数えない。どれかがまだ古い id を引いていれば、付け替えの確定ではない。
+   */
+  const citedIdsAt = (at: TimePoint): ReadonlySet<VertexId> => {
+    const cited = new Set<VertexId>();
+    for (const h of histories) {
       const r = resolveAt(h.series, at, calendar);
-      return r.kind === 'present' && getVertex(r.entry.anchor.snapshot.vertices, id) !== undefined;
-    });
+      if (r.kind !== 'present') continue;
+      for (const f of r.entry.anchor.snapshot.features) for (const id of referencedVertexIds(f)) cited.add(id);
+    }
+    return cited;
+  };
 
   let i = 0;
   while (i < later.length) {
@@ -2935,8 +2943,11 @@ function vertexTracksAfter(
         else if (known !== null && (found === null || found.id !== known.id)) replacements.set(origin, null);
       }
     }
+    let citedNow: ReadonlySet<VertexId> | undefined;
     for (const [origin, to] of replacements) {
-      if (to === null || heldAnywhereAt(current.get(origin)!.id, year)) continue;
+      if (to === null) continue;
+      citedNow ??= citedIdsAt(year);
+      if (citedNow.has(current.get(origin)!.id)) continue;
       note(origin, { start: year, id: to.id, coordinate: to.coordinate });
     }
   }
@@ -2974,8 +2985,9 @@ interface SlotOf {
  * 頂点が消えていても、消えた頂点の数と並びの長さの和で済む（GPT の審査 6）。
  */
 function replacementFinder(before: AnchorSnapshot, after: AnchorSnapshot): ReplacementFinder {
+  // 鍵は衝突しない符号化で作る（id に区切りの文字が入っていても隣の組を取り違えない。GPT の 2 回目の審査 3）。
   const keyOf = (closed: boolean, p: VertexId | undefined, q: VertexId | undefined): string =>
-    `${closed ? 'c' : 'o'}|${p === undefined ? '' : String(p)}|${q === undefined ? '' : String(q)}`;
+    JSON.stringify([closed, p ?? null, q ?? null]);
   let slots: Map<VertexId, SlotOf[]> | undefined;
   const slotsOf = (id: VertexId): readonly SlotOf[] => {
     if (slots === undefined) {
