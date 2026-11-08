@@ -21,7 +21,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { DECORATIVE_OPEN_END_YEAR, createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createPointFeature, withKindLabel, type Feature } from '../../domain/feature';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 
@@ -317,5 +317,22 @@ describe('Enter は「保存して次へ」（設計書 §I.2）', () => {
     renderForm();
     // 例外を投げない＝素通し。
     expect(() => fireEvent.keyDown(nameInput(), { key: 'Enter' })).not.toThrow();
+  });
+});
+
+// バグ狩り 2026-11-08-5 の 1-3: 飾りの終了年の「継続中」の値は、年の数字ではなく「続く」と同じ言葉で出す。
+describe('詳しい属性の終了年（5 回目の 1-3）', () => {
+  it('終了年が継続中の値なら「継続中」と出し、具体的な年ならその年を出す', () => {
+    const open = withKindLabel(
+      createPointFeature(fA, createBasicAttributes('続く国', 500, DECORATIVE_OPEN_END_YEAR), color, vA1),
+      '国',
+    );
+    render(<BasicInfoForm feature={open} editable values={valuesFromFeature(open)} onChange={vi.fn()} />);
+    expect(screen.getByTestId('decorative-start-year')).toHaveTextContent('500');
+    expect(screen.getByTestId('decorative-end-year')).toHaveTextContent(PROPERTY_STRINGS.existenceOpenEnd);
+    expect(screen.getByTestId('decorative-end-year')).not.toHaveTextContent(String(DECORATIVE_OPEN_END_YEAR));
+    cleanup();
+    renderForm();
+    expect(screen.getByTestId('decorative-end-year')).toHaveTextContent('1582');
   });
 });

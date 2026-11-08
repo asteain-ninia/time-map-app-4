@@ -31,7 +31,7 @@ import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
-import { timePointYear, type TimePoint } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonth, type TimePoint } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import {
   createAnchorIntervalCommandForRoot,
@@ -44,6 +44,7 @@ import {
   buildDeleteAnchorIntent,
   buildEndHereIntent,
   buildSetEndIntent,
+  intervalRejectionMessage,
   type AnchorIntervalEditIntent,
 } from './property/index';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
@@ -528,5 +529,57 @@ describe('子を終わらせて親が末端に戻ると、親の後の年の重�
     expect(done.status).toBe(PROCESS_STATUS.Committed);
     if (done.status !== PROCESS_STATUS.Committed) return;
     expect(loadIssues(reopened(done.state))).not.toContain(INCONSISTENCY.TerminalExclusion);
+  });
+});
+
+describe('同じ値を置き直す編集は 1 手として積まない（バグ狩り 2026-11-08-5 の 1-2）', () => {
+  // もう継続中の錨で［継続中にする］を押すと、何も変わらないのに「存続期間の変更を行いました」と言い、
+  // 未保存の印と取り消しの 1 手が増えた。素性欄の保存の「値が変わっていません」と同じ関門を通す。
+  const openRoot = (): DomainRoot =>
+    project([
+      history('A', [{ year: 1000, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+    ]);
+
+  it('もう継続中の錨に「継続中にする」(setEnd null) → 断る（noChange）。組み立ても確定の手続きも', () => {
+    const root = openRoot();
+    const intent = buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), null);
+    const built = createAnchorIntervalCommandForRoot(root, intent);
+    expect(built.ok).toBe(false);
+    if (built.ok) return;
+    expect(built.reason.code).toBe('noChange');
+    const begun = bindingOf(root).start(intent);
+    expect(begun.ok).toBe(false);
+    if (begun.ok) return;
+    expect(begun.reason.code).toBe('noChange');
+    expect(intervalRejectionMessage(begun.reason)).toBe('値が変わっていません。存続期間はそのままです。');
+  });
+
+  it('終わりのある錨に同じ終わりを置き直す → 断る。別の年なら通る', () => {
+    const root = project([
+      history('A', [{ year: 1000, end: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+    ]);
+    const same = bindingOf(root).start(buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1500)));
+    expect(same.ok).toBe(false);
+    if (!same.ok) expect(same.reason.code).toBe('noChange');
+    // 粒度が変わるのは変更（1500年 → 1500年3月）。
+    const finer = bindingOf(root).start(
+      buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYearMonth(1500, 3)),
+    );
+    expect(finer.ok).toBe(true);
+    const other = started(root, buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1700)));
+    expect(other.result.status).toBe(PROCESS_STATUS.Committed);
+  });
+
+  it('開始を同じ年へ「反映」→ 断る。終わりのある錨で「継続中にする」は通る（終わりが外れる）', () => {
+    const root = project([
+      history('A', [{ year: 1000, end: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+    ]);
+    const sameStart = bindingOf(root).start(
+      buildChangeStartIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1000)),
+    );
+    expect(sameStart.ok).toBe(false);
+    if (!sameStart.ok) expect(sameStart.reason.code).toBe('noChange');
+    const cleared = started(root, buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), null));
+    expect(cleared.result.status).toBe(PROCESS_STATUS.Committed);
   });
 });

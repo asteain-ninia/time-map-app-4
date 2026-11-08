@@ -568,6 +568,8 @@ export const PROPERTY_TEXT = {
   /** 存続期間を直せないとき（`interval-edit.ts` の `intervalRejectionMessage`）。 */
   intervalWouldBeEmpty: '地物には少なくとも 1 つの錨が必要です（最後の錨は削除できません）。',
   intervalAnchorNotFound: '対象の錨が見つかりません。',
+  /** 同じ値を置き直した（もう継続中の錨で［継続中にする］など）。1 手として積まない（1-2）。 */
+  intervalNoChange: '値が変わっていません。存続期間はそのままです。',
   intervalEndNotAfterStart: '終了は開始より後にしてください。',
   intervalEndBeyondNextEnd: '終了は次の錨の開始より前にしてください。',
   intervalStartNotBeforeEnd: '開始はこの錨の終了より前にしてください。',

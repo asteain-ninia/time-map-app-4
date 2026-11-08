@@ -21,7 +21,7 @@
 // 下位領域の和の算出 (複数独立リング) は U08→U06 に委譲され、本 module は「飛び地化
 // しても拒否しない」ことのみ保証する。
 
-import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, envelopeOfPeriods, type ColorInfo } from '../attributes';
 import {
   FEATURE_KIND,
   createAggregateFeature,
@@ -747,16 +747,10 @@ function aggregatePeriod(
     return { start: options.newAggregateStart, end: options.newAggregateEnd };
   }
   const byId = new Map(features.map((f) => [f.id, f] as const));
-  let start = Number.POSITIVE_INFINITY;
-  let end = Number.NEGATIVE_INFINITY;
-  for (const id of targetLeaves) {
-    const f = byId.get(id);
-    if (f === undefined) continue;
-    start = Math.min(start, f.attributes.startYear);
-    end = Math.max(end, f.attributes.endYear);
-  }
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return { start: 0, end: 0 };
-  const s = options.newAggregateStart ?? start;
-  const e = options.newAggregateEnd ?? end;
+  const envelope = envelopeOfPeriods(
+    targetLeaves.map((id) => byId.get(id)).filter((f): f is Feature => f !== undefined).map((f) => f.attributes),
+  );
+  const s = options.newAggregateStart ?? envelope.startYear;
+  const e = options.newAggregateEnd ?? envelope.endYear;
   return { start: s, end: e };
 }

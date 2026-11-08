@@ -159,8 +159,12 @@ export function YearMonthDayInput(props: YearMonthDayInputProps): JSX.Element {
     // was ALREADY open (open→終了を指定→継続中にする): the caller's keyed remount does not
     // fire (end stays null), so the local `specifying` toggle must reset here too.
     setSpecifying(false);
+    // もう継続中（値が null）なら、欄を閉じ直すだけで呼び手には知らせない（バグ狩り 2026-11-08-5 の
+    // 1-2）。知らせると、何も変わらない「存続期間の変更」が取り消しの 1 手として積まれ、未保存の印が
+    // 付いた。継続中を表示している間（`!specifying`）はボタンそのものを押せなくする。
+    if (initialValue === null) return;
     onClear();
-  }, [onClear]);
+  }, [onClear, initialValue]);
 
   // Reveal the date entry for an open-ended field (FR-70 F2). The draft stays EMPTY so the
   // user types the end explicitly — no fabricated default is ever emitted.
@@ -271,8 +275,15 @@ export function YearMonthDayInput(props: YearMonthDayInputProps): JSX.Element {
             {specifyLabel ?? YMD_INPUT_TEXT.specifyDefault}
           </button>
         )}
+        {/* 継続中を表示している間は押せない（押しても何も変わらない。1-2）。理由は title で読める。 */}
         {onClear !== undefined && (
-          <button type="button" data-testid={tid('clear')} onClick={handleClear}>
+          <button
+            type="button"
+            data-testid={tid('clear')}
+            disabled={!specifying}
+            title={!specifying ? YMD_INPUT_TEXT.alreadyOpenReason : undefined}
+            onClick={handleClear}
+          >
             {clearLabel ?? YMD_INPUT_TEXT.clearDefault}
           </button>
         )}

@@ -269,15 +269,25 @@ describe('AnchorIntervalEditor — 開放端(継続中)は具体日付を捏造�
     }
   });
 
-  it('「継続中にする」on an open anchor dispatches setEnd(null) (keeps 継続中)', () => {
+  // バグ狩り 2026-11-08-5 の 1-2: もう継続中の錨で［継続中にする］が押せ、何も変わらないのに
+  // 「存続期間の変更を行いました」と言い、未保存の印と取り消しの 1 手が増えた。
+  it('もう継続中の錨では「継続中にする」を押せず、何も送らない（1-2）', () => {
     const intents = renderWithSpy(asAnchorId('a2'));
+    expect(endClearB()).toBeDisabled();
+    expect(endClearB()).toHaveAttribute('title', 'すでに継続中です。');
     fireEvent.click(endClearB());
-    expect(intents).toHaveLength(1);
-    const intent = intents[0]!;
-    expect(intent.op).toBe(ANCHOR_INTERVAL_OP.SetEnd);
-    if (intent.op === ANCHOR_INTERVAL_OP.SetEnd) {
-      expect(intent.newEnd).toBeNull();
-    }
+    expect(intents).toHaveLength(0);
+  });
+
+  it('「終了を指定」を開いてから「継続中にする」で閉じ直しても、何も送らない（値は継続中のまま。1-2）', () => {
+    const intents = renderWithSpy(asAnchorId('a2'));
+    fireEvent.click(endSpecifyB());
+    expect(endClearB()).toBeEnabled();
+    fireEvent.click(endClearB());
+    expect(intents).toHaveLength(0);
+    // 欄は継続中の表示へ戻る。
+    expect(screen.getByTestId('anchor-interval-end-a2-open')).toHaveTextContent('継続中');
+    expect(endClearB()).toBeDisabled();
   });
 });
 

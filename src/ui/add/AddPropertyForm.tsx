@@ -21,6 +21,7 @@ import {
   createBasicAttributes,
   createColorInfo,
   withFillOpacity,
+  DECORATIVE_OPEN_END_YEAR,
   DEFAULT_NEW_FEATURE_FILL_OPACITY,
   type BasicAttributes,
   type ColorInfo,
@@ -121,10 +122,10 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
   const submit = (): void => {
     // 走っている間の Enter でもう 1 度送らない（器の側にも関門はある＝二重の守り）。
     if (busyLabel !== null) return;
-    // 年代は「いま見ている年」を継ぐ（G-8）。開始と終了に同じ年を入れるのは、
-    // これまで 0 / 0 を入れていたのと同じ形（飾りの 2 欄。実際の存続は錨が決める）で、
-    // 変えたのは **値の出どころ**だけである。
-    const attributes: BasicAttributes = createBasicAttributes(name, currentYear, currentYear);
+    // 年代は「いま見ている年」を継ぐ（G-8）。終了年は「継続中」（飾りの 2 欄で、実際の存続は錨が
+    // 決める）。以前は開始と終了に同じ年を入れていたので、右の欄の「詳しい属性」だけが
+    // 「500年 → 500年」と言って「続く」と食い違った（バグ狩り 2026-11-08-5 の 1-3）。
+    const attributes: BasicAttributes = createBasicAttributes(name, currentYear, DECORATIVE_OPEN_END_YEAR);
     const trimmedKind = kindLabel.trim();
     const color = defaultColorFor(props.autoColorDefault?.() ?? true);
     const properties: AddProperties =

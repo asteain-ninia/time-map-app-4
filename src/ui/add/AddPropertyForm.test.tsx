@@ -16,6 +16,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
+
 import { AddPropertyForm } from './AddPropertyForm';
 
 describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', () => {
@@ -76,5 +78,30 @@ describe('AddPropertyForm（新規面の自動配色の既定を設定から読�
 
   it('設定を渡されない器（従来）は自動配色を許可して生まれる', () => {
     expect(saveWith(undefined)).toBe(true);
+  });
+});
+
+// バグ狩り 2026-11-08-5 の 1-3: 画面で描いた面の「詳しい属性」の終了年が描いた年のままで、「続く」
+// （500年 → 継続中）と食い違った。終わりの無い地物として作るので、飾りの終了年は「継続中」の値にする。
+describe('AddPropertyForm（飾りの終了年は「継続中」。5 回目の 1-3）', () => {
+  it('保存した属性の開始年はいま見ている年、終了年は継続中の値で、見ている年ではない', () => {
+    const onSave = vi.fn();
+    render(
+      <AddPropertyForm
+        showParent={false}
+        parentCandidates={[]}
+        defaultParentId={null}
+        currentYear={500}
+        onChooseParent={vi.fn()}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />,
+    );
+    screen.getByTestId('add-save').click();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const props = onSave.mock.calls[0]![0] as { attributes: { startYear: number; endYear: number } };
+    expect(props.attributes.startYear).toBe(500);
+    expect(props.attributes.endYear).toBe(DECORATIVE_OPEN_END_YEAR);
+    expect(props.attributes.endYear).not.toBe(500);
   });
 });

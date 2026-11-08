@@ -28,7 +28,7 @@ import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
-import { createColorInfo, createBasicAttributes } from '../../domain/attributes';
+import { createColorInfo, createBasicAttributes, envelopeOfPeriods } from '../../domain/attributes';
 import {
   MERGE_STATUS,
   allowedMergeParentCandidates,
@@ -331,20 +331,11 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       const features = resolveFeatures();
       const byId = new Map(features.map((f) => [f.id, f] as const));
       const chosen = targetIds.map((id) => byId.get(id)).filter((f): f is Feature => f !== undefined);
-      let start = Number.POSITIVE_INFINITY;
-      let end = Number.NEGATIVE_INFINITY;
-      for (const f of chosen) {
-        start = Math.min(start, f.attributes.startYear);
-        end = Math.max(end, f.attributes.endYear);
-      }
-      if (!Number.isFinite(start) || !Number.isFinite(end)) {
-        start = 0;
-        end = 0;
-      }
+      const { startYear, endYear } = envelopeOfPeriods(chosen.map((f) => f.attributes));
       const first = chosen[0];
       const color = first?.color ?? createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
       return propertyNew({
-        attributes: createBasicAttributes(name, start, end),
+        attributes: createBasicAttributes(name, startYear, endYear),
         color,
       });
     },

@@ -15,7 +15,7 @@
 // real implementation. Tests inject fakes so the UI is exercised against the
 // fixed contract, not the real dependency (教訓 5.41).
 
-import type { AnchorSeries } from '../../domain/anchor-series';
+import type { AnchorSeries, RejectReason } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -173,6 +173,14 @@ export type AnchorIntervalEditIntent =
       /** 終わる年。 */
       readonly at: TimePoint;
     };
+
+/**
+ * 存続期間の編集を断る理由。中核（U09）の理由に、確定の手続きが足す「値が変わっていない」
+ * （バグ狩り 2026-11-08-5 の 1-2。もう継続中の錨で［継続中にする］を押しても、何も変わらない手を
+ * 取り消しの 1 手として積まない＝教訓 5.24）を加えたもの。中核の `setEnd` / `changeStart` は同じ値を
+ * 置き直しても ok を返す（往復の性質検査がそれに乗っている）ので、断るのは確定の手続きの側。
+ */
+export type IntervalRejectReason = RejectReason | { readonly code: 'noChange' };
 
 /*
  * 詳細文書（いまの作業メモ）に専用の dispatch 口があった（DetailDocumentDispatch /

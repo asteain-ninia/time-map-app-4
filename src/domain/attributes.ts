@@ -25,6 +25,35 @@ export function createBasicAttributes(
   return { name, startYear, endYear };
 }
 
+/**
+ * 飾りの終了年の「継続中」（バグ狩り 2026-11-08-5 の 1-3）。開始年・終了年は表示用の属性で、地物が
+ * いつ現れていつ消えるかは錨が決める（所有者の裁定 §N-5 の (A)）。画面で描いた面はこれまで「いま見ている年
+ * ／いま見ている年」で作られ、右の欄の「詳しい属性」だけが「500年 → 500年」と言って「続く」（500年 → 継続中）
+ * と食い違った。終わりの無い地物を作る所（追加・分けた片・結んだ面・新しい上位領域）はこの値を入れ、
+ * 画面はこの値を「継続中」と読む。実データの生成器（derle-map-visualizer の gimoza.js）も同じ 9999 を書く。
+ */
+export const DECORATIVE_OPEN_END_YEAR: Year = 9999;
+
+/**
+ * 複数の地物から作る地物（結んだ面・新しい上位領域）の飾りの開始年・終了年 = 元の地物の包絡
+ * （いちばん早い開始年・いちばん遅い終了年）。元が 1 件も無ければ 0 年から継続中。結ぶ道具・結合の
+ * 組み立て・所属変更の組み立てが同じ 1 本を使う（教訓 5.44: 同じ目的の写しを 3 本持たない）。
+ */
+export function envelopeOfPeriods(
+  periods: readonly Pick<BasicAttributes, 'startYear' | 'endYear'>[],
+): { readonly startYear: Year; readonly endYear: Year } {
+  let start = Number.POSITIVE_INFINITY;
+  let end = Number.NEGATIVE_INFINITY;
+  for (const p of periods) {
+    start = Math.min(start, p.startYear);
+    end = Math.max(end, p.endYear);
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    return { startYear: 0, endYear: DECORATIVE_OPEN_END_YEAR };
+  }
+  return { startYear: start, endYear: end };
+}
+
 export function basicAttributesEqual(a: BasicAttributes, b: BasicAttributes): boolean {
   return a.name === b.name && a.startYear === b.startYear && a.endYear === b.endYear;
 }

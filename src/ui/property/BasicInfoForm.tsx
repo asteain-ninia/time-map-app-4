@@ -21,6 +21,7 @@
 
 import { useMemo, type Ref } from 'react';
 
+import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
 import type { Feature } from '../../domain/feature';
 
 import type { PaletteThemeId } from '../../domain/coloring';
@@ -480,7 +481,12 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
 
         <div className="basic-info__field basic-info__field--readonly">
           <span>{PROPERTY_STRINGS.endYearLabel}</span>
-          <output data-testid="decorative-end-year">{feature.attributes.endYear}</output>
+          {/* 「継続中」の番兵は年の数字として見せない（1-3。「続く」の文と同じ言葉で読める）。 */}
+          <output data-testid="decorative-end-year">
+            {feature.attributes.endYear === DECORATIVE_OPEN_END_YEAR
+              ? PROPERTY_STRINGS.existenceOpenEnd
+              : feature.attributes.endYear}
+          </output>
         </div>
       </details>
     </section>
