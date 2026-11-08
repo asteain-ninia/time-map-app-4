@@ -326,7 +326,7 @@ describe('composeWithRecolor — 色がぶつかっていない面は塗り直�
         result: createCommandResult({ survived: [b] }),
       }),
       redo: (s) => paintB.execute(s),
-      undo: (s) => ({ state: base, result: createCommandResult({ survived: [b] }) }),
+      undo: () => ({ state: base, result: createCommandResult({ survived: [b] }) }),
     };
     const cmd = composeWithRecolor(paintB, base, full, samePalette, port);
     const after = cmd.execute(base).state;
