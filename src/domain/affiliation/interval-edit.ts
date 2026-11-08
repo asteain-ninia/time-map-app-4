@@ -38,6 +38,7 @@ import { deriveAnchorId } from '../anchor-id';
 import {
   FEATURE_KIND,
   isDirectDomainLeaf,
+  isTopLevelByUser,
   referencedVertexIds,
   withAggregateChildIds,
   withParentId,
@@ -242,11 +243,13 @@ export function clearParentWithin(
 }
 
 /**
- * `childId`（自分の系列を持つ）について、`intervals` の中で **最上位になっている**区間だけ親を `parentId` に
- * する（区間の境目で錨を割り、区間の外・別の親を指す錨には触らない。{@link clearParentWithin} の逆）。
- * 終わらせた集約地物の終わりを外す・後ろへ延ばしたときに、終わらせたときに最上位にした下位領域を延ばした
- * 期間だけ元の上位領域の下へ戻す（バグ狩り 2026-11-08-5 の 1-1。所有者の裁定 2026-11-08）。
- * `from` は戻した最初の年（何も戻さなければ null）。
+ * `childId`（自分の系列を持つ）について、`intervals` の中で **帳簿として最上位になっている**区間だけ親を
+ * `parentId` にする（区間の境目で錨を割り、区間の外・別の親を指す錨には触らない。{@link clearParentWithin}
+ * の逆）。終わらせた集約地物の終わりを外す・後ろへ延ばしたときに、終わらせたときに最上位にした下位領域を
+ * 延ばした期間だけ元の上位領域の下へ戻す（バグ狩り 2026-11-08-5 の 1-1。所有者の裁定 2026-11-08）。
+ * **利用者が所属変更で最上位にした記録**（`topLevelByUser` の印。B184 / 所有者の答え 2026-11-08「終わらせた
+ * 後にわざと独立させる形はよくある」）は、親が無くても戻さない ―― 終わらせたときに外れた記録と形は同じ
+ * （親が無い）で、印だけが違う。`from` は戻した最初の年（何も戻さなければ null）。
  */
 function setParentWithin(
   histories: readonly FeatureHistory[],
@@ -260,7 +263,7 @@ function setParentWithin(
   if (history === undefined || intervals.length === 0 || childId === parentId) return { histories, from: null };
   const topLevelHere = (entry: AnchorEntry): boolean => {
     const self = entry.anchor.snapshot.features.find((f) => f.id === childId);
-    return self !== undefined && self.parentId === undefined;
+    return self !== undefined && self.parentId === undefined && !isTopLevelByUser(self);
   };
   let series = history.series;
   for (const iv of intervals) {
@@ -915,8 +918,10 @@ function coreEdit(
   // （バグ狩り 2026-11-08-5 の 1-1。所有者の裁定 2026-11-08「終わらせる前の姿に戻る」）。延ばした区間
   // （前は居なくて後は居る）のうち、前の記録の終わりに続く区間だけが対象で、開始を前へ動かして増えた
   // 区間（B74。裁定は「末端地物にする」で、別の仕事）は触らない。誰が下位領域だったかの痕跡は、延ばした
-  // 錨の写しに残る子の並び（`childIds`）だけなので、それを読む。その子がその区間で最上位なら戻し、別の
-  // 上位領域の下に居る（所属が本当に変わっている記録）なら戻さず、子の並びから外す（下の揃え直し）。
+  // 錨の写しに残る子の並び（`childIds`）だけなので、それを読む。その子がその区間で帳簿の最上位（親が無く、
+  // 「利用者が最上位にした」印 `topLevelByUser` も無い）なら戻し、別の上位領域の下に居る（所属が本当に変わって
+  // いる記録）か、利用者が所属変更で最上位にした記録（印あり。B184 / 所有者の答え 2026-11-08）なら戻さず、
+  // 子の並びから外す（下の揃え直し）。
   // 居候のまま（自分の系列が無い）の子は、延ばした錨の写しにそのまま居るので戻す相手ではない。
   // 延ばした区間は **同じ錨（id も開始も同じ）の明示の終わりが後ろへ動いた分**で求める（GPT の審査 2）。
   // 存在する区間の前後の差だけで見ると、後の錨の開始を前の記録の終わりまで前へ動かした形（増えた区間は

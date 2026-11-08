@@ -19,6 +19,13 @@
 // なく、元の上位領域が無くなったことの帳簿なので、続きとみなして引き継ぐ。元の上位領域が居るのに
 // 最上位になっている記録は、利用者が独立させた記録なので止める。
 //
+// 利用者が選んだ独立かどうかは、まず **「利用者が所属変更で最上位にした」印**（`topLevelByUser`。
+// B184 / 所有者の答え 2026-11-08）で見る: 印のある記録は、元の上位領域が居ない年でも利用者の独立
+// なので止める。印の無い最上位の記録は、上の「元の上位領域が居るか」で見分ける（印を入れる前の
+// ファイルや、実データの生成器が書いた独立の記録には印が無いので、この見分けは残す）。印を書くのは
+// 所属変更の「最上位へ」の確定（`affiliation/proposal.ts`）と、ここの引き継ぎ（{@link applyParentCarry}
+// の行き先が最上位のとき）の 2 か所で、どちらも `withChosenParentId` を通る。
+//
 // ほかに止める所:
 //   - **途切れの後の記録**（`hasGapAfter`。利用者がわざと作った復活。「○年に終わったことにする」の
 //     「途切れの後に再び現れる記録は元の所属に戻る」と同じ扱い）。
@@ -33,7 +40,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { resolveAt, type AnchorEntry } from '../anchor-series';
-import { FEATURE_KIND, withParentId } from '../feature';
+import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -177,12 +184,16 @@ export function planParentCarry(
         stopsAt = entry.start;
         break;
       }
-      const parentId = entry.anchor.snapshot.features.find((f) => f.id === targetId)?.parentId;
+      const selfHere = entry.anchor.snapshot.features.find((f) => f.id === targetId);
+      const parentId = selfHere?.parentId;
       const unchanged =
         parentId === oldParentId ||
         // 元の上位領域がその年に居ないので最上位になっている記録は、本当の変更ではない（先頭の注記）。
+        // ただし「利用者が所属変更で最上位にした」印のある記録は利用者の独立なので止める（B184）。
         (parentId === undefined &&
           oldParentId !== undefined &&
+          selfHere !== undefined &&
+          !isTopLevelByUser(selfHere) &&
           !insideAny(entry.start, presenceOf(oldParentId), calendar));
       if (!unchanged) {
         stopsAt = entry.start;
@@ -203,7 +214,8 @@ export function planParentCarry(
 /**
  * 計画どおりに、移す地物の後ろの記録の所属を書き換える。**移す地物は自分の系列を持っていること**
  * （確定の手順 0 で起こしてある）。書き換えるのは所属だけで、始まり・終わり・錨の id・形は動かさない。
- * 何も書き換えなければ入力をそのまま返す。
+ * 利用者が選んだ所属なので `withChosenParentId` で書く（行き先が最上位なら「利用者が最上位にした」印を
+ * 立て、上位領域なら印を落とす。B184）。何も書き換えなければ入力をそのまま返す。
  */
 export function applyParentCarry(
   histories: readonly FeatureHistory[],
@@ -221,9 +233,12 @@ export function applyParentCarry(
     let changed = false;
     const entries = history.series.entries.map((entry) => {
       if (!plan.carried.some((t) => compare(t, entry.start, calendar) === 0)) return entry;
-      const features = entry.anchor.snapshot.features.map((f) =>
-        f.id === plan.targetId && f.parentId !== newParentId ? withParentId(f, newParentId) : f,
-      );
+      const features = entry.anchor.snapshot.features.map((f) => {
+        if (f.id !== plan.targetId) return f;
+        const alreadyChosen =
+          f.parentId === newParentId && (newParentId !== undefined || isTopLevelByUser(f));
+        return alreadyChosen ? f : withChosenParentId(f, newParentId);
+      });
       if (features.every((f, k) => f === entry.anchor.snapshot.features[k])) return entry;
       changed = true;
       return {

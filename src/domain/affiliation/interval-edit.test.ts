@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { resolveAt, changeStart, deleteAnchor, setEnd, type AnchorSeries } from '../anchor-series';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
-import { withParentId, type Feature } from '../feature';
+import { isTopLevelByUser, withChosenParentId, withParentId, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { checkConsistency } from '../persistence/consistency';
@@ -782,5 +782,91 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     if (!result.ok) throw new Error('rejected');
     expect(result.restored).toEqual([]);
     expect(parentAt(result.histories, 'a', 900)).toBeNull();
+  });
+
+  // --- B184: 終わらせたあとで利用者が所属変更で「最上位へ」にした下位領域は戻さない（所有者の答え 2026-11-08「よくある」） ---
+  //
+  // 終わらせたときに最上位になった記録と、利用者が最上位にした記録は、どちらも親が無い形で同じだったので、
+  // 「利用者が最上位にした」印（`topLevelByUser`。所属変更の確定と後の記録への引き継ぎが書く）で見分ける。
+
+  /** 終わらせたあとで、利用者が `id` を `fromYear` 以降の記録で「最上位へ」にした形（所属変更が書く印つきの記録）。 */
+  function chosenTopFrom(histories: readonly FeatureHistory[], id: string, fromYear: number): readonly FeatureHistory[] {
+    return histories.map((h) => {
+      if (h.featureId !== fid(id)) return h;
+      return {
+        featureId: h.featureId,
+        series: {
+          entries: h.series.entries.map((e) =>
+            e.start.year < fromYear
+              ? e
+              : {
+                  ...e,
+                  anchor: anchorOf(
+                    `${String(e.anchor.id)}-top`,
+                    e.anchor.snapshot.features.map((f) => (f.id === fid(id) ? withChosenParentId(f, undefined) : f)),
+                    [...e.anchor.snapshot.vertices.byId.values()],
+                  ),
+                },
+          ),
+        },
+      };
+    });
+  }
+
+  function markedAt(histories: readonly FeatureHistory[], id: string, year: number): boolean | undefined {
+    for (const h of histories) {
+      const r = resolveAt(h.series, y(year), calendar);
+      if (r.kind !== 'present') continue;
+      const f = r.entry.anchor.snapshot.features.find((x) => x.id === fid(id));
+      if (f !== undefined) return isTopLevelByUser(f);
+    }
+    return undefined;
+  }
+
+  it('B184 症状の出る入力: 利用者が「最上位へ」にした子（印つき）は戻さず、子の並びからも外す。印の無い子は戻る', () => {
+    const marked = chosenTopFrom(endedNested(), 'a', 1500);
+    expect(markedAt(marked, 'a', 1600)).toBe(true);
+    expect(markedAt(marked, 'b', 1600)).toBe(false);
+    expect(allIssues(marked)).toEqual([]);
+    const result = setEndAt(marked, 'agg', 1000, null);
+    if (!result.ok) throw new Error('rejected');
+    expect(result.restored.map((r) => String(r.featureId))).toEqual(['b']);
+    expect(parentAt(result.histories, 'a', 1600)).toBeNull();
+    expect(markedAt(result.histories, 'a', 1600)).toBe(true);
+    expect(parentAt(result.histories, 'b', 1600)).toBe('agg');
+    expect(markedAt(result.histories, 'b', 1600)).toBe(false);
+    expect(childIdsAt(result.histories, 'agg', 1600)).toEqual(['b']);
+    expect(allIssues(result.histories)).toEqual([]);
+  });
+
+  it('B184: 延ばした期間の子が全部「利用者が最上位にした」なら、戻せる子が居ないので断る', () => {
+    const marked = chosenTopFrom(chosenTopFrom(endedNested(), 'a', 1500), 'b', 1500);
+    const result = setEndAt(marked, 'agg', 1000, null);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason?.code).toBe('noChildrenToRestore');
+  });
+
+  it('B184: 利用者が最上位にした年が延ばした期間の途中なら、その年の手前までだけ戻す', () => {
+    // 1500 年で終わらせた agg。a は 2000 年の記録から利用者が「最上位へ」（1500〜2000 年の記録は終わらせたときの最上位のまま）。
+    const base = endedNested().map((h) => {
+      if (h.featureId !== fid('a')) return h;
+      const last = h.series.entries[h.series.entries.length - 1]!;
+      const later = {
+        ...last,
+        anchor: anchorOf(`${String(last.anchor.id)}-2000`, last.anchor.snapshot.features, [...last.anchor.snapshot.vertices.byId.values()]),
+        start: y(2000),
+      };
+      return { featureId: h.featureId, series: { entries: [...h.series.entries, later] } };
+    });
+    const marked = chosenTopFrom(base, 'a', 2000);
+    const result = setEndAt(marked, 'agg', 1000, null);
+    if (!result.ok) throw new Error('rejected');
+    expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
+    expect(parentAt(result.histories, 'a', 1600)).toBe('agg');
+    expect(parentAt(result.histories, 'a', 2000)).toBeNull();
+    expect(markedAt(result.histories, 'a', 2000)).toBe(true);
+    expect(childIdsAt(result.histories, 'agg', 1600)).toEqual(['a', 'b']);
+    expect(childIdsAt(result.histories, 'agg', 2000)).toEqual(['b']);
+    expect(allIssues(result.histories)).toEqual([]);
   });
 });

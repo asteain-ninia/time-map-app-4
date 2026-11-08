@@ -219,6 +219,7 @@ function serializeCommon(feature: Feature): {
   detailDocument?: string;
   referenceName?: string;
   directDomain?: true;
+  topLevelByUser?: true;
 } {
   // exactOptionalPropertyTypes: attach each optional key only when present — an
   // absent optional is OMITTED from the manifest, never written as `undefined`.
@@ -231,6 +232,7 @@ function serializeCommon(feature: Feature): {
     detailDocument?: string;
     referenceName?: string;
     directDomain?: true;
+    topLevelByUser?: true;
   } = {
     id: idToString(feature.id),
     attributes: serializeAttributes(feature.attributes),
@@ -246,6 +248,8 @@ function serializeCommon(feature: Feature): {
   if (feature.referenceName !== undefined) out.referenceName = feature.referenceName;
   // 分け残し（直轄領）の印: 立っているときだけ書く（印なしは鍵ごと書かない）。
   if (feature.directDomain === true) out.directDomain = true;
+  // 利用者が所属変更で最上位にした印: 同じ規律（立っているときだけ書く）。
+  if (feature.topLevelByUser === true) out.topLevelByUser = true;
   return out;
 }
 
@@ -458,6 +462,7 @@ function deserializeOptional(feature: PersistedFeature): {
   detailDocument?: string;
   referenceName?: string;
   directDomain?: true;
+  topLevelByUser?: true;
 } {
   const out: {
     kindLabel?: string;
@@ -465,6 +470,7 @@ function deserializeOptional(feature: PersistedFeature): {
     detailDocument?: string;
     referenceName?: string;
     directDomain?: true;
+    topLevelByUser?: true;
   } = {};
   if (feature.kindLabel !== undefined) out.kindLabel = feature.kindLabel;
   if (feature.parentId !== undefined) out.parentId = asFeatureId(feature.parentId);
@@ -477,6 +483,8 @@ function deserializeOptional(feature: PersistedFeature): {
   if (feature.referenceName !== undefined) out.referenceName = feature.referenceName;
   // 分け残し（直轄領）の印。集約に書かれていても createAggregateFeature が落とす。
   if (feature.directDomain === true) out.directDomain = true;
+  // 利用者が所属変更で最上位にした印。上位領域と一緒に書かれていても buildCommon が落とす。
+  if (feature.topLevelByUser === true) out.topLevelByUser = true;
   return out;
 }
 
@@ -672,6 +680,8 @@ function featuresEqual(a: Feature, b: Feature): boolean {
   if (a.referenceName !== b.referenceName) return false;
   // 分け残しの印も往復の同一性に入れる（落としても気づけない形にしない）。
   if (a.directDomain !== b.directDomain) return false;
+  // 利用者が最上位にした印も同じ（落としても気づけない形にしない）。
+  if (a.topLevelByUser !== b.topLevelByUser) return false;
   switch (a.kind) {
     case 'point':
       return a.vertexId === (b as typeof a).vertexId;

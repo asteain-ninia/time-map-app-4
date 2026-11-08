@@ -14,8 +14,12 @@
 //     the parent chain, never stored, so it cannot drift.
 //   - Top-level <=> no parent (FR-34 / FR-39): there is a single optional
 //     `parentId`; "is top-level" is derived from its absence. There is no
-//     separate boolean flag, so a contradictory "top-level AND has parent"
-//     state is unrepresentable.
+//     top-level flag. The optional `topLevelByUser` mark (B184) is NOT such a
+//     flag: it records WHY a record is top-level (the user chose it, as opposed
+//     to the parent having ended) and never decides top-level-ness. The type
+//     alone could hold both `parentId` and the mark, so the invariant "mark =>
+//     no parentId" is enforced by construction (`buildCommon` drops the mark
+//     when a parent is given; `withParentId` drops it on every write).
 //   - Vertices are referenced by ID (point: one VertexId; line: ordered
 //     VertexId[]), never embedded (tech policy R6).
 //   - `kindLabel` (FR-40) is a free display-only string with no bearing on
@@ -86,6 +90,26 @@ export interface FeatureCommon {
    * 「印なし」は鍵ごと無い形に一本化する（detailDocument の空文字と同じ規律）。
    */
   readonly directDomain?: true;
+  /**
+   * **利用者が所属変更で最上位にした印**（B184 / 所有者の答え 2026-11-08「終わらせた後にわざと
+   * 独立させる形はよくある」）。最上位かどうかは今までどおり `parentId` が無いことだけで決まる
+   * （FR-39。この印は最上位の旗ではなく「なぜ最上位か」の覚え書き）。最上位の記録には 2 つの
+   * 生まれ方がある:
+   *   - 利用者が所属変更で「最上位へ」を選んだ ―― この印が立つ。
+   *   - 上位領域が終わった・消えた・その年に居ないので帳簿として所属を外した（「○年に終わった
+   *     ことにする」B139、削除の昇格、所属変更・結ぶで親の居ない年を外す B135、読み込みの修復の
+   *     「最上位にする」、面の中に描いた面の後始末）―― 印は立たない。
+   * 印を読む所は 2 つ: 終わらせた上位領域の終わりを外す・後ろへ延ばしたときに下位領域を戻す判定
+   * （`affiliation/interval-edit.ts` の `setParentWithin`。印のある記録は戻さない）と、所属変更の
+   * 後の記録への引き継ぎ（`affiliation/parent-carry.ts`。印のある記録で止める）。
+   *
+   * 立てる所は {@link withChosenParentId}（所属変更の確定と、その後の記録への引き継ぎ）だけ。
+   * 上位領域を持つ記録には立てられない（{@link withParentId} で親を書くと落ち、`buildCommon` は
+   * 親と一緒に渡されても落とす）。値は `true` だけで、「印なし」は鍵ごと無い形に一本化する
+   * （`directDomain` と同じ規律）。印の無い記録は今までどおりに読む（印を入れる前のファイルは
+   * 全部の最上位の記録が印なし＝帳簿の最上位として扱われ、動きは変わらない）。
+   */
+  readonly topLevelByUser?: true;
 }
 
 /** FR-18: a single vertex. */
@@ -165,6 +189,8 @@ export interface OptionalCommonFields {
   readonly referenceName?: string;
   /** 分け残し（直轄領）の印（{@link FeatureCommon.directDomain}）。 */
   readonly directDomain?: true;
+  /** 利用者が所属変更で最上位にした印（{@link FeatureCommon.topLevelByUser}）。親と一緒なら落ちる。 */
+  readonly topLevelByUser?: true;
 }
 
 /**
@@ -261,6 +287,7 @@ function buildCommon(
     detailDocument?: string;
     referenceName?: string;
     directDomain?: true;
+    topLevelByUser?: true;
   } = { id, attributes, color };
   const kindLabel = normalizeKindLabel(optional.kindLabel);
   if (kindLabel !== undefined) common.kindLabel = kindLabel;
@@ -270,6 +297,9 @@ function buildCommon(
   const referenceName = normalizeReferenceName(optional.referenceName);
   if (referenceName !== undefined) common.referenceName = referenceName;
   if (optional.directDomain === true) common.directDomain = true;
+  // 「利用者が最上位にした」印は、上位領域を持つ記録には立てられない（最上位でないものに
+  // 「なぜ最上位か」は無い）。親と一緒に渡されたら落とす。
+  if (optional.topLevelByUser === true && optional.parentId === undefined) common.topLevelByUser = true;
   return common;
 }
 
@@ -291,13 +321,24 @@ export function commonOptionalOf(feature: Feature): OptionalCommonFields {
     detailDocument?: string;
     referenceName?: string;
     directDomain?: true;
+    topLevelByUser?: true;
   } = {};
   if (feature.kindLabel !== undefined) out.kindLabel = feature.kindLabel;
   if (feature.parentId !== undefined) out.parentId = feature.parentId;
   if (feature.detailDocument !== undefined) out.detailDocument = feature.detailDocument;
   if (feature.referenceName !== undefined) out.referenceName = feature.referenceName;
   if (feature.directDomain === true) out.directDomain = true;
+  if (feature.topLevelByUser === true) out.topLevelByUser = true;
   return out;
+}
+
+/**
+ * この最上位の記録は **利用者が所属変更で最上位にしたもの**か（{@link FeatureCommon.topLevelByUser}）。
+ * 偽なら、最上位であっても「上位領域が終わった・消えたので帳簿として外した」か、初めから最上位の記録。
+ * 上位領域を持つ記録では常に偽。読む所は `setParentWithin`（戻す判定）と `planParentCarry`（引き継ぎ）。
+ */
+export function isTopLevelByUser(feature: Feature): boolean {
+  return feature.parentId === undefined && feature.topLevelByUser === true;
 }
 
 /**
@@ -366,6 +407,7 @@ export function createAggregateFeature(
           ...(optional.referenceName !== undefined
             ? { referenceName: optional.referenceName }
             : {}),
+          ...(optional.topLevelByUser === true ? { topLevelByUser: true as const } : {}),
         };
   return {
     kind: FEATURE_KIND.Aggregate,
@@ -412,6 +454,11 @@ export function hasNoChildren(feature: AggregateFeature): boolean {
 // These preserve the concrete variant. parentId/kindLabel/detailDocument/referenceName accept
 // `undefined` to clear the optional field (re-deriving top-level for parentId).
 
+/**
+ * 所属を書き換える（帳簿の経路）。`undefined` は「上位領域が終わった・消えた・その年に居ないので
+ * 外す」の最上位で、**利用者が最上位にした印は立てない**。親を書くときも、前の記録に残っていた印は
+ * 落とす（印は上位領域を持つ記録には存在できない）。利用者の所属変更は {@link withChosenParentId}。
+ */
 export function withParentId<F extends Feature>(
   feature: F,
   parentId: FeatureId | undefined,
@@ -419,10 +466,26 @@ export function withParentId<F extends Feature>(
   const next: Record<string, unknown> = { ...feature };
   // exactOptionalPropertyTypes: clearing means removing the key entirely.
   delete next['parentId'];
+  delete next['topLevelByUser'];
   if (parentId !== undefined) {
     next['parentId'] = parentId;
   }
   return next as F;
+}
+
+/**
+ * **利用者が所属変更で選んだ所属**を書き換える（所属変更の確定と、その後の記録への引き継ぎ
+ * `applyParentCarry` の 2 か所だけが使う）。`undefined`（「最上位へ」）なら最上位にしたうえで
+ * {@link FeatureCommon.topLevelByUser} の印を立てる。上位領域を選んだなら {@link withParentId} と同じ
+ * （印は落ちる）。
+ */
+export function withChosenParentId<F extends Feature>(
+  feature: F,
+  parentId: FeatureId | undefined,
+): F {
+  const next = withParentId(feature, parentId);
+  if (parentId !== undefined) return next;
+  return { ...next, topLevelByUser: true as const };
 }
 
 /**
