@@ -46,7 +46,7 @@ import {
   type Feature,
 } from '../feature';
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
-import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../geometry/types';
+import { isMultiPolygonEmpty, quantizedEqual, type GeoMultiPolygon } from '../geometry/index';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -62,7 +62,7 @@ import { commonPartsAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../pr
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, getVertex, type Vertex } from '../vertex';
 
 import { syncAggregateChildrenAfterAdd } from './apply-proposal';
 
@@ -130,8 +130,62 @@ function overlapsAcrossSeam(subject: GeoMultiPolygon, clip: GeoMultiPolygon): bo
   return commons.some((common) => !isMultiPolygonEmpty(common));
 }
 
+/** 輪 1 つの形: 種類・親の輪・頂点の id と座標の並び（{@link childShapeChangeTimes} の比較の単位）。 */
+interface RingSignature {
+  readonly kind: string;
+  readonly parentRingId: string | undefined;
+  readonly vertices: readonly Vertex[];
+}
+
+/**
+ * `childId` の自分の系列で、**形（輪ごとの、種類・親の輪・引いている頂点の id と座標の並び）が前の錨と変わる**
+ * 錨の始まりの年。最初の錨は居る年の境目（`featurePresence`）が持つので入れない。形の変わらない錨は入れない。
+ * 輪の区切りも比べる（頂点の並びを平らにして比べると、2 つの三角形が 1 つの六角形になる形を同じと読む。
+ * 2026-11-08 の GPT の審査）。形を持たない・体の欠けた錨は、比べられないので変わる年に数える。
+ */
+function childShapeChangeTimes(root: DomainProject, childId: FeatureId, calendar: Calendar): TimePoint[] {
+  const history = root.histories.find((h) => h.featureId === childId);
+  if (history === undefined) return [];
+  const signatureOf = (entry: AnchorEntry): readonly RingSignature[] | undefined => {
+    const own = entry.anchor.snapshot.features.find((f) => f.id === childId);
+    if (own === undefined || own.kind !== FEATURE_KIND.Leaf) return undefined;
+    const out: RingSignature[] = [];
+    for (const ring of own.shape.rings) {
+      const vertices: Vertex[] = [];
+      for (const id of ring.vertexIds) {
+        const body = getVertex(entry.anchor.snapshot.vertices, id);
+        if (body === undefined) return undefined;
+        vertices.push(body);
+      }
+      out.push({
+        kind: ring.kind,
+        parentRingId: ring.parentRingId === undefined ? undefined : String(ring.parentRingId),
+        vertices,
+      });
+    }
+    return out;
+  };
+  const sameRing = (a: RingSignature, b: RingSignature): boolean =>
+    a.kind === b.kind &&
+    a.parentRingId === b.parentRingId &&
+    a.vertices.length === b.vertices.length &&
+    a.vertices.every((v, i) => v.id === b.vertices[i]!.id && quantizedEqual(v.coordinate, b.vertices[i]!.coordinate));
+  const sameShape = (a: readonly RingSignature[] | undefined, b: readonly RingSignature[] | undefined): boolean =>
+    a !== undefined && b !== undefined && a.length === b.length && a.every((ring, i) => sameRing(ring, b[i]!));
+  const entries = [...history.series.entries].sort((a, b) => compare(a.start, b.start, calendar));
+  const out: TimePoint[] = [];
+  let previous = entries.length > 0 ? signatureOf(entries[0]!) : undefined;
+  for (const entry of entries.slice(1)) {
+    const here = signatureOf(entry);
+    if (!sameShape(previous, here)) out.push(entry.start);
+    previous = here;
+  }
+  return out;
+}
+
 /**
  * 手順 2: `parentId` の直轄領（自分の系列を持つもの）から、`childId` を、`childId` が居る年の全部の錨で削る。
+ * 割る年は、新しい面の居る年の境目と、新しい面の形が変わる年（{@link childShapeChangeTimes}）。
  * 削れない形（差分が解けない・面積が合わない）の錨は触らない（重なりが残り、確定の重なりの板に出る）。
  */
 function carveDirectDomains(
@@ -147,6 +201,11 @@ function carveDirectDomains(
     boundaries.push(iv.start);
     if (iv.end !== null) boundaries.push(iv.end);
   }
+  // 新しい面の形が変わる年でも割る。吸着先が後の年に動く頂点へ吸着して描くと、追加の確定が新しい面の錨を
+  // その年で割り、先の片は動いた先の座標で持つ（吸着先と一緒に動く。所有者の裁定 2026-11-08。B154）。居る年の
+  // 境目だけで割ると、直轄領はその年も描いた年の形で削られたままになり、動いて広がったぶんが直轄領と重なって
+  // 確定の重なりの板に出た。形の変わらない錨（名前の変更など）では割らない（中身の同じ錨を増やさない。審査の 3(b)）。
+  boundaries.push(...childShapeChangeTimes(root, childId, calendar));
   const isOwnDirectDomain = (h: FeatureHistory): boolean =>
     h.series.entries.some((e) =>
       e.anchor.snapshot.features.some(
