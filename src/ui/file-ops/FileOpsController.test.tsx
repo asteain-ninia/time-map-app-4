@@ -32,6 +32,7 @@ vi.mock('./repair-flow', async (importActual) => {
 
 import { getCalendar } from '../../domain/time/calendar';
 import {
+  projectsEqual,
   serialize,
   type Manifest,
 } from '../../domain/persistence/index';
@@ -2435,6 +2436,92 @@ describe('B180 ①: 一度も保存していない新規でも、差し替えを
     expect(store.getState().projectDirty).toBe(true);
 
     // 取り消し: 新規のときの参照・バイトへ戻ったので、保存していなくても未保存ではない。
+    act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(false);
+  });
+});
+
+describe('B180 ① の GPT の審査: 書いている間の取り消しと、世代から開いた中身', () => {
+  /** 設定の確定と同じ手順で、背景地図の参照とバイトを入れ替える（取り消しの戻り先は呼び手が持つ）。 */
+  function replaceTo(
+    store: StoreApi<SessionStore<DomainProject>>,
+    staging: BasemapStaging,
+    nextRef: { source: string; meta: DomainProject['baseMap']['meta'] },
+    bytes: Uint8Array,
+  ): DomainProject {
+    const before = store.getState().domain;
+    if (staging.bytesOf(before.baseMap) === undefined) staging.remember(before.baseMap, staging.readCurrentBytes()!);
+    staging.remember(nextRef, bytes);
+    act(() => { store.getState().applyCommandResult({ ...before, baseMap: nextRef }, createCommandResult({})); });
+    return before;
+  }
+
+  it('差し替え B を書いている間に A へ取り消すと、書き終わった後も未保存のまま（表示は A、ディスクは B）', async () => {
+    // 領域は App と同じく値で比べる（B の参照は A と同じ source・meta なので、領域の比べ方では見分けが付かない）。
+    const store = createSessionStore<DomainProject>({ initialDomain: buildEmptyProject(), domainEquals: projectsEqual });
+    const registry = new CommandRegistry();
+    const staging = new BasemapStaging();
+    const saveResolvers: Array<(r: SaveResponse) => void> = [];
+    const api = makeApi({
+      saveAs: vi.fn(async () => ({ ok: true as const, path: '/tmp/p.gimoza' })),
+      save: vi.fn(() => new Promise<SaveResponse>((resolve) => { saveResolvers.push(resolve); })),
+    });
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+        basemapStaging={staging} onBaseMapImageChange={vi.fn()} />,
+    );
+    await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+
+    // A を差し替えて保存（名前を付けて保存。保存先が決まる）。
+    const refA = { source: REPLACED_BASEMAP_SOURCE, meta: store.getState().domain.baseMap.meta };
+    const bytesA = validPng();
+    replaceTo(store, staging, refA, bytesA);
+    await dispatchSave(registry);
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+    const domainA = store.getState().domain;
+
+    // B（同じ source・meta、別のバイト）へ差し替えて保存を始める（書き込みは止めておく）。
+    const refB = { source: refA.source, meta: refA.meta };
+    const bytesB = validPng();
+    replaceTo(store, staging, refB, bytesB);
+    await dispatchSave(registry);
+    await waitFor(() => expect(saveResolvers).toHaveLength(1));
+
+    // 書いている間に A へ取り消す。
+    act(() => { store.getState().applyUndoRedoResult(domainA, createCommandResult({})); });
+
+    // B の書き込みが終わる: ディスクは B、表示と保持は A なので、未保存のまま。
+    await act(async () => { saveResolvers[0]!({ ok: true, path: '/tmp/p.gimoza' }); });
+    expect(store.getState().projectDirty).toBe(true);
+  });
+
+  it('世代から開いた（修復していない）中身でも、差し替えを取り消して元へ戻れば未保存の印が消える', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const staging = new BasemapStaging();
+    const entry: BackupEntry = { id: 'b-1', savedAtMs: Date.UTC(2026, 9, 3), byteSize: 2048, featureCount: 3, sourceName: 'w.gimoza' };
+    const api = makeApi({
+      listBackups: vi.fn(async (): Promise<BackupListing> => ({ basis: 'file', sourceName: 'w.gimoza', entries: [entry] })),
+      openBackup: vi.fn(async (): Promise<LoadResponse> => ({
+        ok: true,
+        path: '/d/w.gimoza.bak.0001790000000000-0000',
+        manifest: serialize(buildEmptyProject()),
+        baseMapImage: new Uint8Array(),
+        commitToken: 'tok-backup',
+        restoredFrom: { sourceName: 'w.gimoza', savedAtMs: entry.savedAtMs },
+      })),
+    });
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+        basemapStaging={staging} onBaseMapImageChange={vi.fn()} />,
+    );
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpenBackup); });
+    const row = await screen.findByTestId('backup-row');
+    await act(async () => { fireEvent.click(row); });
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+
+    const before = replaceTo(store, staging, { source: REPLACED_BASEMAP_SOURCE, meta: store.getState().domain.baseMap.meta }, validPng());
+    expect(store.getState().projectDirty).toBe(true);
     act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(false);
   });

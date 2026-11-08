@@ -884,6 +884,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           lastWrittenRef.current = written === null ? null : { path, snapshot: written };
           if (written !== null) {
             savedBaseMapRef.current = { ref: written.domain.baseMap, bytes: written.baseMapImage };
+            // 書いている間に背景地図を取り消し・差し替えていたら、いまの画像はディスク（書けた中身）と
+            // 違うので印を立て直す（同じなら下ろす）。領域の比べ方は source・meta しか見ないので、
+            // この印が無いと、書いている間に前の画像へ戻した状態を保存済みと読む（GPT の審査）。
+            const live = store.getState();
+            live.markBaseMapBytesDirty(
+              live.domain.baseMap === written.domain.baseMap &&
+                loadedAssetsRef.current.baseMapImage === written.baseMapImage,
+            );
           }
         }
         // Clear dirty ONLY if no edit OR settings change landed during the async
@@ -1016,14 +1024,17 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         promotePendingAssets();
         // 修復していない普通のファイルなら、いまの中身がそのファイルの中身（上書き保存で書くのを省く相手）。
         // 修復した中身・世代から戻した中身は、そのパスのファイルと違うので覚えない（次の保存は書く）。
-        const onDisk = !(info?.repaired === true || restoredFrom !== null);
-        lastWrittenRef.current = onDisk
-          ? { path, snapshot: currentSnapshot(store.getState(), loadedAssetsRef.current) }
-          : null;
-        // 背景地図の基準も同じ条件で入れ替える（B180 ①。ディスクに無い中身は基準にしない）。
-        savedBaseMapRef.current = onDisk
-          ? { ref: store.getState().domain.baseMap, bytes: loadedAssetsRef.current.baseMapImage }
-          : null;
+        lastWrittenRef.current =
+          info?.repaired === true || restoredFrom !== null
+            ? null
+            : { path, snapshot: currentSnapshot(store.getState(), loadedAssetsRef.current) };
+        // 未保存の印の基準になる背景地図は、店の保存済みの基準と同じ条件で入れ替える（B180 ①）: 中身が
+        // どのファイルにも無い（世代から開いて修復した）ときだけ基準を作らない（上の `notOnDisk` と同じ）。
+        // 世代から開いただけ・普通のファイルを修復しただけなら、店は開いた中身を基準にするので、ここも揃える。
+        savedBaseMapRef.current =
+          restoredFrom !== null && info?.repaired === true
+            ? null
+            : { ref: store.getState().domain.baseMap, bytes: loadedAssetsRef.current.baseMapImage };
         // UC1 round-2: the domain is committed, so promote the SAVE DESTINATION too —
         // echo the staged token back to main, which moves `currentPath` onto this file
         // (the SAME commit point as the asset promotion).
