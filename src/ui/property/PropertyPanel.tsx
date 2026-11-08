@@ -69,7 +69,8 @@ import { formatTimePoint, formatYear } from '../timeline/time-display';
 
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
 
-import { anchorRowsOf, existenceRunsOf, type AnchorRow } from './anchor-diff';
+import { anchorRowsOf, type AnchorRow } from './anchor-diff';
+import { existenceLabelOf } from './existence-label';
 import { useModalChannels } from '../a11y/index';
 
 import { AnchorSection, type StartEditorSignal } from './AnchorSection';
@@ -918,15 +919,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    */
   const existenceLabel = useMemo<string | undefined>(() => {
     if (displaySeries === null || targetFeatureId === null) return undefined;
-    const runs = existenceRunsOf(displaySeries.entries, targetFeatureId, calendar);
-    if (runs.length === 0) return undefined;
-    return runs
-      .map((run) => {
-        const end =
-          run.end === null ? PROPERTY_STRINGS.existenceOpenEnd : formatTimePoint(run.end);
-        return `${formatTimePoint(run.start)} → ${end}`;
-      })
-      .join(PROPERTY_STRINGS.existenceRunSeparator);
+    return existenceLabelOf(displaySeries.entries, targetFeatureId, calendar);
   }, [displaySeries, targetFeatureId, calendar]);
 
   /**

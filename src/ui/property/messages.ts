@@ -521,6 +521,8 @@ export const PROPERTY_TEXT = {
   deleteCancelButton: 'キャンセル',
   /** 詳細の板（`DetailPanel.tsx`）。 */
   detailKindLabel: '種別',
+  /** 種別ラベルが付いていないとき（詳細のパネルの「種別」。4 回目の 1-7）。 */
+  detailKindNone: 'なし',
   detailYes: 'はい',
   detailNo: 'いいえ',
   /** 保存できなかったとき（`PropertyPanel.tsx`。`saveFailedPrefix` のうしろ）。 */

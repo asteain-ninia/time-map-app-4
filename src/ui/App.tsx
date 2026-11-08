@@ -330,6 +330,7 @@ import {
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
+import { detailLifetimeLabel } from './property/detail-lifetime';
 import { createProjectSettingsChangeCommand } from './settings/settings-command';
 import { BasemapStaging } from './file-ops/basemap-staging';
 import { projectSettingsOfRoot, toPersistedUiSettings } from './file-ops/ui-settings-bridge';
@@ -5061,6 +5062,11 @@ export function App(): JSX.Element {
                   (f) => f.id === fid,
                 )?.detailDocument ?? ''
               }
+              // 4 回目の 1-7: 「続く」は右の欄と同じ文（錨の並びから）。飾りの開始年・終了年は出さない。
+              lifetimeLabelOf={(fid) => {
+                const s = store.getState();
+                return detailLifetimeLabel(s.domain, fid, s.currentTime, calendar);
+              }}
               onClose={(id) => setDetailPanels((s) => closeDetailPanel(s, id))}
             />
             {/* HB-10 観測フック (Ctrl+Y redo の挙動 E2E): mirror the live undo/redo
