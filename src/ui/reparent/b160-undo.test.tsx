@@ -4,8 +4,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, resolveAt, type AnchorSeries } from '../../domain/anchor-series';
-import { parentExisting } from '../../domain/affiliation/decision';
+import { parentExisting, parentNone } from '../../domain/affiliation/decision';
 import { editFeatureInterval, endRunAt } from '../../domain/affiliation/interval-edit';
+import { isTopLevelByUser } from '../../domain/feature';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../../domain/consistency/types';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -98,6 +99,41 @@ describe('B160: 引き継ぐ確定の取り消し', () => {
     const undone = result.command.undo(after).state;
     expect(undone).toEqual(before);
     expect(parentAt(undone, 'P', 3400)).toBeNull();
+    const redone = result.command.redo(undone).state;
+    expect(redone).toEqual(after);
+  });
+
+  it('B184: 「最上位へ」の確定が書く印（確定の年と引き継いだ記録）も、取り消し 1 回で消え、やり直しで戻る', () => {
+    const before = root();
+    const at = y(3200);
+    const built = buildAffiliationProposalForTargets(featuresAt(before, at), [fid('P')], parentNone, {
+      idState: createIdGeneratorState(0, 0),
+      now: () => 1,
+      vertexStore: verticesAt(before, at),
+    });
+    if (built.status !== 'proposal') throw new Error(built.status);
+    let n = 0;
+    const binding = createLiveAffiliationBinding({
+      getRoot: () => before,
+      nextVertexId: () => asVertexId(`nv-${String((n += 1))}`),
+      nextRingId: () => asRingId(`nr-${String((n += 1))}`),
+    });
+    const result = binding.startProcess(toAffiliationEditProposal(built.proposal, at));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const after = result.state;
+    const markedAt = (state: DomainRoot, year: number): boolean | 'absent' => {
+      const f = featuresAt(state, y(year)).find((x) => x.id === fid('P'));
+      return f === undefined ? 'absent' : isTopLevelByUser(f);
+    };
+    expect(parentAt(after, 'P', 3200)).toBeNull();
+    expect(markedAt(after, 3200)).toBe(true);
+    expect(markedAt(after, 3400)).toBe(true);
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+
+    const undone = result.command.undo(after).state;
+    expect(undone).toEqual(before);
+    expect(parentAt(undone, 'P', 3200)).toBe('N');
+    expect(markedAt(undone, 3400)).toBe(false);
     const redone = result.command.redo(undone).state;
     expect(redone).toEqual(after);
   });

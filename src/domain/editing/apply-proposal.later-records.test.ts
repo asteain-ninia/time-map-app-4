@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry, resolveAt, type AnchorSeries } from '../anchor-series';
+import { createAnchorEntry, resolveAt, setEnd, type AnchorSeries } from '../anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
 import {
@@ -27,7 +27,7 @@ import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
-import type { Feature } from '../feature';
+import { isTopLevelByUser, type Feature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -531,5 +531,104 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
     expect(childIdsAt(next, created, 200)).toBe('absent');
     expect(childIdsAt(next, 'G', 200)).toEqual(['C']);
     expect(issues(next)).toEqual([]);
+  });
+});
+
+// --- B184: 「利用者が所属変更で最上位にした」記録を印で見分ける（所有者の答え 2026-11-08「よくある」） -------------
+//
+// 終わらせたときに最上位になった記録（帳簿）と、利用者が所属変更で「最上位へ」にした記録は、どちらも親が無い形で
+// 同じだった。所属変更の確定と後の記録への引き継ぎが `topLevelByUser` の印を書き、(1) 上位領域の終わりを外す・
+// 後ろへ延ばしたときに戻す判定と、(2) B160 の引き継ぎの「元の上位領域が居ないので最上位の記録は続きとみなす」の
+// 2 か所がこの印で見分ける。
+
+/** その年の記録に「利用者が最上位にした」印があるか（居なければ 'absent'）。 */
+function markedAt(root: DomainProject, id: string, year: number): boolean | 'absent' {
+  const f = featuresAt(root, year).find((x) => x.id === fid(id));
+  return f === undefined ? 'absent' : isTopLevelByUser(f);
+}
+
+/** 集約地物 `id` の、その年に効いている錨の終わりを置き直す（null = 継続中にする）。 */
+function setEndHere(root: DomainProject, id: string, year: number, newEnd: number | null) {
+  const own = root.histories.find((h) => h.featureId === fid(id))!;
+  const r = resolveAt(own.series, y(year), calendar);
+  if (r.kind !== 'present') throw new Error('absent');
+  const anchorId = r.entry.anchor.id;
+  const result = editFeatureInterval(
+    root.histories,
+    fid(id),
+    (s: AnchorSeries) => setEnd(s, anchorId, newEnd === null ? null : y(newEnd), calendar),
+    calendar,
+  );
+  if (!result.ok) throw new Error(`end edit failed: ${JSON.stringify(result.reason)}`);
+  return { root: { ...root, histories: result.histories }, restored: result.restored.map((x) => String(x.featureId)).sort() };
+}
+
+describe('B184: 利用者が所属変更で最上位にした記録は印で見分ける', () => {
+  it('所属変更「最上位へ」は、確定の年の記録と引き継いだ後の記録に印を書く。終わらせたときに最上位になった記録には無い', () => {
+    const before = endHere(project(), 'N', 3400);
+    const { next } = reparent(before, ['P'], parentNone, 3200);
+    expect(parentAt(next, 'P', 3200)).toBeNull();
+    expect(markedAt(next, 'P', 3200)).toBe(true);
+    // 3400 年の記録は N が居ないので最上位だった（帳簿）。引き継いだので利用者の独立の続きになり、印が付く。
+    expect(parentAt(next, 'P', 3400)).toBeNull();
+    expect(markedAt(next, 'P', 3400)).toBe(true);
+    // 終わらせたときに最上位になった Q には印が無い。
+    expect(markedAt(next, 'Q', 3400)).toBe(false);
+    expect(childIdsAt(next, 'N', 3200)).toEqual(['E', 'G', 'Q']);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('症状の出る入力: N の終わりを外すと Q・E・G は N の下へ戻るが、利用者が最上位にした P は戻らない', () => {
+    const before = endHere(project(), 'N', 3400);
+    const independent = reparent(before, ['P'], parentNone, 3200).next;
+    // 所属変更で N の記録は 3200 年で割れている（子の並びが変わる）ので、終わりを持つのは 3200 年からの片。
+    const { root: after, restored } = setEndHere(independent, 'N', 3300, null);
+    expect(restored).toEqual(['E', 'G', 'Q']);
+    expect(parentAt(after, 'P', 3500)).toBeNull();
+    expect(markedAt(after, 'P', 3500)).toBe(true);
+    expect(parentAt(after, 'Q', 3500)).toBe('N');
+    expect(childIdsAt(after, 'N', 3500)).toEqual(['E', 'G', 'Q']);
+    expect(issues(after)).toEqual([]);
+    expect(issuesAfterReopen(after)).toEqual([]);
+  });
+
+  it('症状の出ない入力: 所属変更していなければ、4 州とも N の下へ戻る（今までどおり）', () => {
+    const before = endHere(project(), 'N', 3400);
+    const { root: after, restored } = setEndHere(before, 'N', 3300, null);
+    expect(restored).toEqual(['E', 'G', 'P', 'Q']);
+    expect(parentAt(after, 'P', 3500)).toBe('N');
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('B160 の引き継ぎも印で止まる: 元の上位領域が居ない年の最上位の記録でも、利用者が最上位にした印があれば止める', () => {
+    const before = endHere(project(), 'N', 3400);
+    // 3500 年に P を「最上位へ」（3400 年から最上位だが、利用者の明示として 3500 年の記録に印が付く）。
+    const independent = reparent(before, ['P'], parentNone, 3500).next;
+    expect(markedAt(independent, 'P', 3500)).toBe(true);
+    expect(markedAt(independent, 'P', 3400)).toBe(false);
+    expect(issues(independent)).toEqual([]);
+
+    const { next } = reparent(independent, ['P'], parentExisting(fid('D')), 3200);
+    expect(parentAt(next, 'P', 3200)).toBe('D');
+    expect(parentAt(next, 'P', 3400)).toBe('D'); // 印の無い帳簿の最上位は続きとみなして引き継ぐ
+    expect(parentAt(next, 'P', 3500)).toBeNull(); // 印のある記録で止まる
+    expect(markedAt(next, 'P', 3500)).toBe(true);
+    expect(childIdsAt(next, 'D', 3400)).toEqual(['D1', 'P']);
+    expect(childIdsAt(next, 'D', 3500)).toEqual(['D1']);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('上位領域を選ぶ所属変更で印は落ちる（確定の年も、引き継いだ後の記録も）', () => {
+    const before = endHere(project(), 'N', 3400);
+    const independent = reparent(before, ['P'], parentNone, 3200).next;
+    const { next } = reparent(independent, ['P'], parentExisting(fid('D')), 3300);
+    expect(parentAt(next, 'P', 3300)).toBe('D');
+    expect(markedAt(next, 'P', 3300)).toBe(false);
+    expect(parentAt(next, 'P', 3400)).toBe('D');
+    expect(markedAt(next, 'P', 3400)).toBe(false);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
   });
 });

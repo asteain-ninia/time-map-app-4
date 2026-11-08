@@ -27,7 +27,7 @@ import {
   createAggregateFeature,
   toShapelessAggregate,
   withAggregateChildIds,
-  withParentId,
+  withChosenParentId,
   type Feature,
 } from '../feature';
 import { sweepAndPruneAnchor } from '../deletion/sweep';
@@ -427,9 +427,12 @@ function buildProposalForLeaves(
     }
   }
 
-  // 親子張り替え: 各末端対象の parentId を新親へ。`none` は参照を外す (最上位化)。
+  // 親子張り替え: 各末端対象の parentId を新親へ。`none` は参照を外す (最上位化)。利用者が選んだ所属
+  // なので `withChosenParentId`: `none` なら「利用者が最上位にした」印（`topLevelByUser`）を立て、上位
+  // 領域を選んだなら印を落とす（B184 / 所有者の答え 2026-11-08）。印は、終わらせた上位領域の終わりを
+  // 外す・延ばしたときの戻す判定と、後の記録への引き継ぎ（`parent-carry.ts`）が読む。
   const reparented = withCreated.map((f) =>
-    targetLeaves.includes(f.id) ? withParentId(f, realized.parentId) : f,
+    targetLeaves.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
   // 自動消滅判定 (結果状態, 教訓 5.6) + 参照掃除 + 連鎖剪定 (教訓 5.21)。

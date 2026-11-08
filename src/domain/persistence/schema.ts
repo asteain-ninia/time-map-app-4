@@ -240,6 +240,11 @@ const featureCommon = {
   // （所有者の裁定 2026-09-03「保存形式の後方互換は不要」。印の無い古いファイルも
   // そのまま読める ―― 印が無い＝分け残しとして扱わない、になるだけ）。
   directDomain: z.literal(true).optional(),
+  // 利用者が所属変更で最上位にした印（B184 / 所有者の答え 2026-11-08）。値は true だけ
+  // （印なしは鍵ごと書かない）。上位領域を持つ記録に書かれていても buildCommon が落とす。
+  // 版は上げない（印の無い古いファイルは、全部の最上位の記録を「上位領域が終わったので
+  // 外れた」として読む ―― 今までの動きのまま）。
+  topLevelByUser: z.literal(true).optional(),
 };
 
 export const pointFeatureSchema = z
