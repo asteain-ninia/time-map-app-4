@@ -14,8 +14,12 @@
 //     the parent chain, never stored, so it cannot drift.
 //   - Top-level <=> no parent (FR-34 / FR-39): there is a single optional
 //     `parentId`; "is top-level" is derived from its absence. There is no
-//     separate boolean flag, so a contradictory "top-level AND has parent"
-//     state is unrepresentable.
+//     top-level flag. The optional `topLevelByUser` mark (B184) is NOT such a
+//     flag: it records WHY a record is top-level (the user chose it, as opposed
+//     to the parent having ended) and never decides top-level-ness. The type
+//     alone could hold both `parentId` and the mark, so the invariant "mark =>
+//     no parentId" is enforced by construction (`buildCommon` drops the mark
+//     when a parent is given; `withParentId` drops it on every write).
 //   - Vertices are referenced by ID (point: one VertexId; line: ordered
 //     VertexId[]), never embedded (tech policy R6).
 //   - `kindLabel` (FR-40) is a free display-only string with no bearing on

@@ -137,4 +137,39 @@ describe('B160: 引き継ぐ確定の取り消し', () => {
     const redone = result.command.redo(undone).state;
     expect(redone).toEqual(after);
   });
+
+  it('B184: すでに最上位の年（N が終わった後の 3500 年）に「最上位へ」を確定でき、その記録に印が付く。取り消し 1 回で消える', () => {
+    // 所有者の形: 国を終わらせたあとで、州をわざと独立させる。終わった後の年では州はもう最上位なので、
+    // 所属は変わらないが「利用者が最上位にした」印だけが変わる。この確定がアプリと同じ束ねを通ること。
+    const before = root();
+    const at = y(3500);
+    expect(parentAt(before, 'P', 3500)).toBeNull();
+    const built = buildAffiliationProposalForTargets(featuresAt(before, at), [fid('P')], parentNone, {
+      idState: createIdGeneratorState(0, 0),
+      now: () => 1,
+      vertexStore: verticesAt(before, at),
+    });
+    if (built.status !== 'proposal') throw new Error(built.status);
+    let n = 0;
+    const binding = createLiveAffiliationBinding({
+      getRoot: () => before,
+      nextVertexId: () => asVertexId(`nv-${String((n += 1))}`),
+      nextRingId: () => asRingId(`nr-${String((n += 1))}`),
+    });
+    const result = binding.startProcess(toAffiliationEditProposal(built.proposal, at));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const after = result.state;
+    const markedAt = (state: DomainRoot, year: number): boolean | 'absent' => {
+      const f = featuresAt(state, y(year)).find((x) => x.id === fid('P'));
+      return f === undefined ? 'absent' : isTopLevelByUser(f);
+    };
+    expect(markedAt(after, 3400)).toBe(false); // 3400〜3500 年は N が終わったので最上位になった記録のまま
+    expect(markedAt(after, 3500)).toBe(true);
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+
+    const undone = result.command.undo(after).state;
+    expect(undone).toEqual(before);
+    const redone = result.command.redo(undone).state;
+    expect(redone).toEqual(after);
+  });
 });
