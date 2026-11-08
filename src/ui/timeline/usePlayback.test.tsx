@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
-import { createSessionStore } from '../state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 
 import { PLAYBACK_TICK_MS } from './playback';
 import { usePlayback } from './usePlayback';
@@ -96,6 +96,55 @@ describe('usePlayback — mid-play speed change (bughunt3)', () => {
     tick(5);
     // Time kept advancing across the speed change.
     expect(s.getState().currentTime.year).toBeGreaterThanOrEqual(before.year);
+    act(() => {
+      result.current.pause();
+    });
+  });
+});
+
+// バグ狩り 2026-11-08-4 の 1-10: 時間軸の端で［再生］を押しても、端に着いて止まっても、状態行は前の文の
+// ままで何も言わなかった（送りのボタンは端だと言う）。
+describe('usePlayback — 端で理由を言う（4 回目の 1-10）', () => {
+  it('すでに端に居て［再生］を押すと、再生を始めず端だと言う', () => {
+    const s = store();
+    act(() => {
+      s.getState().setCurrentTime(s.getState().timelineMax, TIME_CHANGE_SOURCE.NumericJump);
+    });
+    const notify = vi.fn();
+    const { result } = renderHook(() => usePlayback(s, cal, 1, notify));
+    act(() => {
+      result.current.play();
+    });
+    expect(result.current.isPlaying).toBe(false);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({ kind: 'at-edge', edge: s.getState().timelineMax });
+  });
+
+  it('再生の途中で端に着いて止まるときも、端だと言う', () => {
+    const s = store();
+    act(() => {
+      s.getState().setCurrentTime(timePointYear(s.getState().timelineMax.year - 1), TIME_CHANGE_SOURCE.NumericJump);
+    });
+    const notify = vi.fn();
+    const { result } = renderHook(() => usePlayback(s, cal, 1, notify));
+    act(() => {
+      result.current.setSpeed(10);
+      result.current.play();
+    });
+    tick(Math.round(3000 / PLAYBACK_TICK_MS));
+    expect(result.current.isPlaying).toBe(false);
+    expect(notify).toHaveBeenCalledWith({ kind: 'reached-end', edge: s.getState().timelineMax });
+  });
+
+  it('端でないなら何も言わず再生を始める', () => {
+    const s = store();
+    const notify = vi.fn();
+    const { result } = renderHook(() => usePlayback(s, cal, 1, notify));
+    act(() => {
+      result.current.play();
+    });
+    expect(result.current.isPlaying).toBe(true);
+    expect(notify).not.toHaveBeenCalled();
     act(() => {
       result.current.pause();
     });

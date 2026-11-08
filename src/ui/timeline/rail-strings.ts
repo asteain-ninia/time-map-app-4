@@ -154,6 +154,12 @@ export const RAIL_STRINGS = {
    */
   alreadyAtEdge: (edge: string): string =>
     `すでに時間軸の端の${edge}です。これより先はありません。範囲を広げるには設定を開いてください。`,
+  /**
+   * 再生が端に着いて止まったとき（バグ狩り 2026-11-08-4 の 1-10）。**1 年も動かなかった場合は
+   * {@link RAIL_STRINGS.alreadyAtEdge}** を使う。こちらは動いてきて端で止まった場合。
+   */
+  playbackReachedEnd: (edge: string): string =>
+    `時間軸の端の${edge}で再生を止めました。これより先はありません。範囲を広げるには設定を開いてください。`,
   /** 前後の錨が無いとき（`[` `]` が端で止まる）。 */
   noPreviousAnchor:
     'これより前に歴史の錨はありません。次の錨へは ] で移動できます。',

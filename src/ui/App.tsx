@@ -190,7 +190,7 @@ import {
 import { createCompositeCommand, type Command } from '../domain/command/index';
 import { createRedoPreferenceRegistry } from './state/redo-preference';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
-import { graftLiveBaseMap, reconcileHistoryOnExternalDomainSwap } from './state/history-reconcile';
+import { reconcileHistoryOnExternalDomainSwap } from './state/history-reconcile';
 import {
   COMMAND_ID,
   COMMAND_REFUSAL,
@@ -333,7 +333,9 @@ import {
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
+import { detailLifetimeLabel } from './property/detail-lifetime';
 import { createProjectSettingsChangeCommand } from './settings/settings-command';
+import { BasemapStaging } from './file-ops/basemap-staging';
 import { projectSettingsOfRoot, toPersistedUiSettings } from './file-ops/ui-settings-bridge';
 import type { ProjectSettings } from './state/settings';
 import {
@@ -623,6 +625,11 @@ export function App(): JSX.Element {
   // behind a ref so a registration does not re-render (the registerWindowClose
   // pattern, 技術方針 2.3). Null until the controller registers / after unmount
   // (教訓 5.2 全経路で破棄).
+  // 選んで設定の［保存］を待っている背景地図の画像と、背景地図の参照ごとのバイトの対応表
+  // （バグ狩り 2026-11-08-4 の 1-4）。FileOpsController と設定の確定が共有する 1 つ。
+  const basemapStagingRef = useRef<BasemapStaging | null>(null);
+  basemapStagingRef.current ??= new BasemapStaging();
+  const basemapStaging = basemapStagingRef.current;
   const basemapReplaceRef = useRef<(() => Promise<void>) | null>(null);
   const registerBasemapReplace: BasemapReplaceHook = useCallback((run) => {
     basemapReplaceRef.current = run;
@@ -1734,17 +1741,33 @@ export function App(): JSX.Element {
   // いま見ている年で見る。
   const commitProjectSettingsChange = useCallback(
     (next: ProjectSettings): void => {
-      const command = createProjectSettingsChangeCommand(store.getState().domain, next, () =>
-        toPersistedUiSettings(store.getState().projectSettings),
+      // 選んで置いてある背景地図の画像も同じ 1 手に入れる（バグ狩り 2026-11-08-4 の 1-4）。命令が持つのは
+      // 背景地図の参照だけで、画像のバイトは持たない（教訓 5.20）。バイトは対応表に参照ごとに 1 つ覚え、
+      // 差し替える前の参照にも「いまのバイト」を結んでおく（取り消しで保存用・表示用を戻すため）。
+      const staged = basemapStaging.take();
+      const domainBefore = store.getState().domain;
+      const nextBaseMap = staged === null ? undefined : { source: staged.source, meta: staged.meta };
+      const command = createProjectSettingsChangeCommand(
+        domainBefore,
+        next,
+        () => toPersistedUiSettings(store.getState().projectSettings),
+        nextBaseMap,
       );
       if (command === null) return;
+      if (staged !== null && nextBaseMap !== undefined) {
+        if (basemapStaging.bytesOf(domainBefore.baseMap) === undefined) {
+          const current = basemapStaging.readCurrentBytes();
+          if (current !== undefined) basemapStaging.remember(domainBefore.baseMap, current);
+        }
+        basemapStaging.remember(nextBaseMap, staged.bytes);
+      }
       // 範囲を狭めて表示年が丸まると、打ちかけの下書きを捨てたことを状態行で言う（B112）。確定の漏斗が
       // そのあとで言う「設定の変更を行いました」に上書きされないよう、補正の文を言い直す。
       keepRangeClampNotice(() => {
         recordCommand(command, undefined, store.getState().currentTime);
       });
     },
-    [store, recordCommand, keepRangeClampNotice],
+    [store, recordCommand, keepRangeClampNotice, basemapStaging],
   );
 
   // Keep the edit-session's commit-handler ref pointed at the current recordCommit.
@@ -1903,37 +1926,17 @@ export function App(): JSX.Element {
   // through the store and bumps the gate. `canRun` gates on stack availability so
   // an empty stack disables the menu item AND the shortcut together (FR-74).
   useEffect(() => {
-    // F2 TRUE FIX (Codex re-review): apply an undo/redo history step to the store,
-    // GRAFTING the LIVE base map onto the captured route so a base-map REPLACE (FR-04)
-    // is genuinely NON-undoable. The undo/redo commands are whole-state swaps that
-    // ignore their live input and return a route CAPTURED at commit time — carrying the
-    // base map that was current THEN (consistency-binding makeCommand). Without this
-    // graft, `edit → replace(B1) → undo` restored the captured B0 base map, so B1 was
-    // lost while the retained display (baseMapImageRef) / save (loadedAssetsRef) BYTES —
-    // which live OUTSIDE the domain snapshot and are NOT touched by undo/redo — stayed
-    // on B1 (an inconsistent B0-source-over-B1-bytes state). Grafting the live
-    // domain.baseMap keeps the CURRENT map across every feature-edit undo/redo, so all
-    // three references agree. A genuine NO-OP when no replace intervened
-    // (graftLiveBaseMap returns the captured state by identity), so ordinary undo/redo is
-    // byte-for-byte the pre-fix path — historyRef.current keeps the same history object,
-    // lastCommittedDomainRef the same reference, and no extra allocation/redraw happens.
-    // Runs on the SAME transition family that applyUndoRedoResult commits, and because
-    // lastCommittedDomainRef.current is set to the grafted domain BEFORE applyUndoRedoResult
-    // commits it, the reconcile subscription sees `s.domain === lastCommittedDomainRef`
-    // and does not mistake our own grafted undo/redo for an external swap.
+    // 取り消し・やり直しの 1 歩を店へ当てる。背景地図の差し替えは、設定の変更と同じ命令として履歴に
+    // 載る（バグ狩り 2026-11-08-4 の 1-4）ので、以前のように「いまの背景地図を接ぎ木して取り消せなく
+    // する」ことはしない。戻った根の背景地図の参照に合わせて、保存用・表示用の画像のバイトは
+    // FileOpsController の購読が合わせる。
     const applyHistoryStep = (
       step: HistoryStep<DomainRoot>,
       preference: NextTargetPreference | undefined,
     ): void => {
-      const grafted = graftLiveBaseMap(step.history.state, store.getState().domain);
-      // Keep historyRef.current.state in lock-step with the grafted domain so the
-      // history root === the store domain (a later edit's auto-recolor baseline and the
-      // next external-swap reconcile both read historyRef.current.state). Identity-stable
-      // when the graft was a no-op (same history object reused).
-      historyRef.current =
-        grafted === step.history.state ? step.history : { ...step.history, state: grafted };
-      lastCommittedDomainRef.current = grafted;
-      store.getState().applyUndoRedoResult(grafted, step.result, preference);
+      historyRef.current = step.history;
+      lastCommittedDomainRef.current = step.history.state;
+      store.getState().applyUndoRedoResult(step.history.state, step.result, preference);
       refreshUndoRedoEnabled();
     };
     const runUndo = (): void => {
@@ -5094,6 +5097,11 @@ export function App(): JSX.Element {
                   (f) => f.id === fid,
                 )?.detailDocument ?? ''
               }
+              // 4 回目の 1-7: 「続く」は右の欄と同じ文（錨の並びから）。飾りの開始年・終了年は出さない。
+              lifetimeLabelOf={(fid) => {
+                const s = store.getState();
+                return detailLifetimeLabel(s.domain, fid, s.currentTime, calendar);
+              }}
               onClose={(id) => setDetailPanels((s) => closeDetailPanel(s, id))}
             />
             {/* HB-10 観測フック (Ctrl+Y redo の挙動 E2E): mirror the live undo/redo
@@ -5298,6 +5306,7 @@ export function App(): JSX.Element {
               registerDropTarget={registerDropTarget}
               onBaseMapImageChange={handleBaseMapImageChange}
               registerBasemapReplace={registerBasemapReplace}
+              basemapStaging={basemapStaging}
               onModalOpenChange={setFileModalOpen}
               onBackupListModalChange={toolModalChange('backup-list')}
               // 増分 8E（G-10）: 背景地図の縦横比を聞く板も鍵盤の持ち主へ名乗る。
@@ -5324,6 +5333,7 @@ export function App(): JSX.Element {
               logger={logger}
               onRequestBasemapReplace={handleRequestBasemapReplace}
               onCommitProjectSettingsChange={commitProjectSettingsChange}
+              basemapStaging={basemapStaging}
               onModalOpenChange={setHelpModalOpen}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /

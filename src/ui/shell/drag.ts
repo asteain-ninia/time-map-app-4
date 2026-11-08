@@ -92,3 +92,29 @@ export function dragReducer(
 export function wasClick(lastDragging: DragState): boolean {
   return lastDragging.status === 'dragging' && !lastDragging.moved;
 }
+
+/** 浮かぶパネルの見出しが、窓の端から最低これだけは窓の中に残る（px。4 回目の 1-9）。 */
+export const PANEL_MIN_VISIBLE_PX = 48;
+
+/**
+ * 浮かぶパネルの位置を **窓の中に収める**（バグ狩り 2026-11-08-4 の 1-9。窓の外まで引けて、見出しも
+ * 閉じるボタンも掴めなくなった）。見出しの一部は必ず窓の中に残す: 上は窓の上端、下は見出しの高さ、
+ * 右は {@link PANEL_MIN_VISIBLE_PX}、左はパネルの右端がそれだけ窓に残るところまで。パネルの大きさや
+ * 窓の大きさが分からない（0 以下）向きは縛らない。
+ */
+export function clampPanelPosition(
+  position: Point,
+  panel: { readonly width: number; readonly headerHeight: number },
+  viewport: { readonly width: number; readonly height: number },
+): Point {
+  let { x, y } = position;
+  if (viewport.width > 0) {
+    x = Math.min(x, viewport.width - PANEL_MIN_VISIBLE_PX);
+    if (panel.width > 0) x = Math.max(x, PANEL_MIN_VISIBLE_PX - panel.width);
+  }
+  if (viewport.height > 0) {
+    y = Math.min(y, viewport.height - Math.max(panel.headerHeight, 1));
+  }
+  y = Math.max(y, 0);
+  return { x, y };
+}

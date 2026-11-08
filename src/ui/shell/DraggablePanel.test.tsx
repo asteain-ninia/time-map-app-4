@@ -3,7 +3,7 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DraggablePanel } from './DraggablePanel';
@@ -73,5 +73,43 @@ describe('DraggablePanel (FR-112, 教訓 5.8)', () => {
     );
     fireEvent.click(screen.getByLabelText('閉じる'));
     expect(onClose).toHaveBeenCalledWith('p5');
+  });
+});
+
+describe('DraggablePanel — 窓の外へ出ない（4 回目の 1-9）', () => {
+  it('窓の外まで引いても、見出しの一部が窓の中に残る', () => {
+    render(
+      <DraggablePanel id="pc" title="詳細" initialPosition={{ x: 100, y: 100 }} zIndex={1} />,
+    );
+    const panel = screen.getByTestId('panel-pc');
+    fireEvent.pointerDown(screen.getByTestId('panel-header-pc'), { clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: 99999, clientY: 99999 });
+    expect(parseFloat(panel.style.left)).toBeLessThan(window.innerWidth);
+    expect(parseFloat(panel.style.top)).toBeLessThan(window.innerHeight);
+    fireEvent.pointerUp(window);
+    // 離したあとも窓の中。
+    expect(parseFloat(panel.style.left)).toBeLessThan(window.innerWidth);
+    // 引き戻せる（掴んだまま戻すと、窓の中の位置に付いてくる）。
+    fireEvent.pointerDown(screen.getByTestId('panel-header-pc'), {
+      clientX: parseFloat(panel.style.left),
+      clientY: parseFloat(panel.style.top),
+    });
+    fireEvent.pointerMove(window, { clientX: 300, clientY: 200 });
+    expect(parseFloat(panel.style.left)).toBeLessThan(window.innerWidth / 2);
+  });
+
+  it('窓が小さくなったら、窓の中へ戻す', () => {
+    const original = window.innerWidth;
+    render(
+      <DraggablePanel id="pr" title="詳細" initialPosition={{ x: 900, y: 100 }} zIndex={1} />,
+    );
+    const panel = screen.getByTestId('panel-pr');
+    expect(panel.style.left).toBe('900px');
+    act(() => {
+      Object.defineProperty(window, 'innerWidth', { value: 500, configurable: true, writable: true });
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(parseFloat(panel.style.left)).toBeLessThan(500);
+    Object.defineProperty(window, 'innerWidth', { value: original, configurable: true, writable: true });
   });
 });

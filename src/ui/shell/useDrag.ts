@@ -33,6 +33,11 @@ export interface UseDragResult {
 export function useDrag(
   initial: Point,
   onClick?: () => void,
+  /**
+   * 位置を窓の中などに収める関数（4 回目の 1-9）。引いている間も、離したあとも、窓の大きさが
+   * 変わったときも、この関数を通した位置を使う（掴んだまま戻すと元の動きに付いてくる）。
+   */
+  clamp?: (position: Point) => Point,
 ): UseDragResult {
   const [state, setState] = useState<DragState>(IDLE_DRAG);
   // Keep the latest dragging state in a ref so the window release handler reads
@@ -40,7 +45,22 @@ export function useDrag(
   const stateRef = useRef<DragState>(IDLE_DRAG);
   stateRef.current = state;
   const positionRef = useRef<Point>(initial);
-  if (state.status === 'dragging') positionRef.current = state.position;
+  const clampRef = useRef(clamp);
+  clampRef.current = clamp;
+  if (state.status === 'dragging') {
+    positionRef.current = clamp !== undefined ? clamp(state.position) : state.position;
+  }
+  // 窓の大きさが変わったら、窓の中へ戻す。
+  const [, setResizeTick] = useState(0);
+  useEffect(() => {
+    if (clamp === undefined) return undefined;
+    const onResize = (): void => setResizeTick((n) => n + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [clamp !== undefined]);
+  if (clamp !== undefined && state.status !== 'dragging') {
+    positionRef.current = clamp(positionRef.current);
+  }
 
   const onPointerDown = useCallback(
     (e: { clientX: number; clientY: number }) => {

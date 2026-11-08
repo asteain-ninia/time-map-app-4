@@ -23,7 +23,7 @@ import {
   type CommandOutcome,
   type CommandResult,
 } from '../../domain/command/index';
-import type { DomainProject, UiSettings } from '../../domain/persistence/index';
+import type { BaseMapReference, DomainProject, UiSettings } from '../../domain/persistence/index';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { fromPersistedUiSettings, toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { isPaletteSettingKey, type ProjectSettings } from '../state/settings';
@@ -81,12 +81,26 @@ export function createProjectSettingsChangeCommand(
   root: DomainRoot,
   next: ProjectSettings,
   materialize: () => UiSettings,
+  baseMap?: BaseMapReference,
 ): Command<DomainRoot> | null {
   const base: UiSettings = root.uiSettings ?? materialize();
   const changed = changedProjectKeys(fromPersistedUiSettings(base), next);
-  if (changed.length === 0) return null;
-  const label = changed.every(isPaletteSettingKey) ? UI_COMMAND_LABEL.Palette : UI_COMMAND_LABEL.Settings;
-  const finalState: DomainRoot = { ...root, uiSettings: { ...base, ...toPersistedUiSettings(next) } };
+  // 背景地図の差し替え（バグ狩り 2026-11-08-4 の 1-4）。設定の鍵が変わらなくても命令を作る。命令が
+  // 持つのは背景地図の参照（source と meta）だけで、画像のバイトは持たない（教訓 5.20。バイトは
+  // `BasemapStaging` の対応表が参照ごとに 1 つ持つ）。
+  const baseMapChanged = baseMap !== undefined;
+  if (changed.length === 0 && !baseMapChanged) return null;
+  const label =
+    changed.length === 0
+      ? UI_COMMAND_LABEL.BaseMapReplace
+      : changed.every(isPaletteSettingKey) && !baseMapChanged
+        ? UI_COMMAND_LABEL.Palette
+        : UI_COMMAND_LABEL.Settings;
+  const finalState: DomainRoot = {
+    ...root,
+    ...(changed.length === 0 ? {} : { uiSettings: { ...base, ...toPersistedUiSettings(next) } }),
+    ...(baseMap !== undefined ? { baseMap } : {}),
+  };
   // 取り消しの戻り先は元の根そのもの（ui の節の有無まで）。節を足すと、保存した中身（節無し）と
   // 一致せず未保存の印が残る（GPT の審査）。節の無い根の設定は既定として店へ写し返される
   // （`projectSettingsOfRoot`）。

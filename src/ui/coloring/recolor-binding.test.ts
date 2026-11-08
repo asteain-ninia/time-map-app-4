@@ -394,3 +394,86 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire (Codex HIGH #2)',
     expect(fillOf(exec.state, 'B')).toBe(DEFAULT_BASE_COLORS[0]); // B manual, untouched
   });
 });
+
+// ---------------------------------------------------------------------------
+// domainRootColorPort.withColors — まとめ書き（4 回目のバグ狩りの 1-2）
+// ---------------------------------------------------------------------------
+
+describe('domainRootColorPort.withColors — 1 件ずつ withColor を重ねたのと同じ根', () => {
+  /** A（T に錨）・B（T-100 と T に錨）・C（T-100 だけ。T には居ない）・同じ錨に D・E が同居。 */
+  function mixedRoot(): DomainProject {
+    const featB0 = leafFeature('B', ['b1', 'b2', 'b3'], color(true, '#0000ff'));
+    const eB0 = createAnchorEntry(
+      createAnchor(asAnchorId('B@old'), createAnchorSnapshot([featB0], storeOf(['b1', 'b2', 'b3']))),
+      T_MINUS,
+      null,
+    );
+    const eB1 = createAnchorEntry(
+      createAnchor(asAnchorId('B@new'), createAnchorSnapshot([featB0], storeOf(['b1', 'b2', 'b3']))),
+      T,
+      null,
+    );
+    const featC = leafFeature('C', ['c1', 'c2', 'c3'], color(true, '#00ffff'));
+    const eC = createAnchorEntry(
+      createAnchor(asAnchorId('C@old'), createAnchorSnapshot([featC], storeOf(['c1', 'c2', 'c3']))),
+      T_MINUS,
+      T,
+    );
+    const featD = leafFeature('D', ['d1', 'd2', 'd3'], color(true, '#111111'));
+    const featE = leafFeature('E', ['e1', 'e2', 'e3'], color(true, '#222222'));
+    const eDE = createAnchorEntry(
+      createAnchor(
+        asAnchorId('DE@a'),
+        createAnchorSnapshot([featD, featE], storeOf(['d1', 'd2', 'd3', 'e1', 'e2', 'e3'])),
+      ),
+      T_MINUS,
+      null,
+    );
+    return rootWith(
+      [
+        historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#000000')), ['a1', 'a2', 'a3']),
+        { featureId: asFeatureId('B'), series: { entries: [eB0, eB1] } },
+        { featureId: asFeatureId('C'), series: { entries: [eC] } },
+        { featureId: asFeatureId('D'), series: { entries: [eDE] } },
+      ],
+      uiSettingsWith('ocean', ['#112244']),
+    );
+  }
+
+  const writes = ['A', 'B', 'C', 'D', 'E', 'ghost'].map((id, i) => ({
+    id: asFeatureId(id),
+    color: color(true, `#ff000${String(i)}`),
+  }));
+
+  it('居ない地物（C・ghost）は書かず、ほかは 1 件ずつと同じ形で書く', () => {
+    const root = mixedRoot();
+    const port = domainRootColorPort(T, calendar);
+    let sequential = root;
+    for (const w of writes) sequential = port.withColor(sequential, w.id, w.color);
+    const batched = domainRootColorPort(T, calendar).withColors!(root, writes);
+    expect(batched).toEqual(sequential);
+    expect(batched.uiSettings).toBe(root.uiSettings);
+    expect(fillOf(batched, 'E')).toBe('#ff0004');
+    expect(fillOf(batched, 'B', T_MINUS)).toBe('#0000ff'); // 前の錨は書かない
+  });
+
+  it('全部が居なければ、同じ根をそのまま返す', () => {
+    const root = mixedRoot();
+    const next = domainRootColorPort(T, calendar).withColors!(root, [
+      { id: asFeatureId('C'), color: color(true, '#123456') },
+      { id: asFeatureId('ghost'), color: color(true, '#123456') },
+    ]);
+    expect(next).toBe(root);
+  });
+
+  it('colorOf は featureByIdAt と同じ地物の色を読む（同じ id が 2 つあれば先のもの）', () => {
+    const first = historyAt(leafFeature('X', ['x1', 'x2', 'x3'], color(true, '#aaaaaa')), ['x1', 'x2', 'x3']);
+    const second = historyAt(leafFeature('X', ['x1', 'x2', 'x3'], color(true, '#bbbbbb')), ['x1', 'x2', 'x3']);
+    const root = rootWith([first, second]);
+    const port = domainRootColorPort(T, calendar);
+    expect(port.colorOf(root, asFeatureId('X'))?.fillColor).toBe(
+      featureByIdAt(root, T, asFeatureId('X'))?.color.fillColor,
+    );
+    expect(port.colorOf(root, asFeatureId('X'))?.fillColor).toBe('#aaaaaa');
+  });
+});
