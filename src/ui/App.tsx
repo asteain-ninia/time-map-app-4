@@ -290,12 +290,14 @@ import {
   intervalCascadeStatus,
   type CascadedImpact,
   ANCHOR_INTERVAL_OP,
+  type AnchorDeleteDescription,
   isYearAligned,
   type DeleteImpactView,
   type EndHereImpactView,
 } from './property/index';
 import { PROPERTY_TEXT } from './property/messages';
 import { PropertyDraftStatusStore } from './property/draft-status';
+import { anchorDeleteOutcomeOf } from './property/existence-status';
 import { runEndHereGuarded } from './property/end-here-guard';
 import { formatYear } from './timeline/time-display';
 import type { ContextMenuRequest } from './map/live-context-menu-port';
@@ -2736,8 +2738,8 @@ export function App(): JSX.Element {
   const [pendingRailAnchorDelete, setPendingRailAnchorDelete] = useState<{
     readonly featureId: FeatureId;
     readonly entry: AnchorEntry;
-    /** 押した瞬間に数えた、一緒に終わる集約地物（B78。素性欄の錨表と同じ口）。 */
-    readonly cascaded: readonly CascadedImpact[];
+    /** 押した瞬間に数えた、一緒に終わる集約地物（B78）と消した後のこの地物（1-3）。素性欄の錨表と同じ口。 */
+    readonly description: AnchorDeleteDescription;
   } | null>(null);
   const requestRailAnchorDelete = useCallback(
     (entry: AnchorEntry): void => {
@@ -2746,10 +2748,11 @@ export function App(): JSX.Element {
       setPendingRailAnchorDelete({
         featureId,
         entry,
-        cascaded:
-          anchorIntervalDispatchRef.current?.describeAnchorIntervalCascade?.(
+        description:
+          anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
             buildDeleteAnchorIntent(featureId, entry.anchor.id),
-          ) ?? [],
+            entry.start,
+          ) ?? { cascaded: [], outcome: null },
       });
     },
     [store],
@@ -4403,14 +4406,27 @@ export function App(): JSX.Element {
         if (status !== null) statusMessageStore.success(status);
         return true;
       },
-      // 押す前の板のための空打ち（B78）。確定と同じ組み立てを通して、記録はしない。
-      describeAnchorIntervalCascade: (intent) => {
+      // 押す前の板のための空打ち（B78・1-3）。確定と同じ組み立てを通して、記録はしない。消した後に
+      // 消した錨の年でこの地物がどうなるか（最初の錨なら次の錨まで存在しない）も、同じ空打ちの結果から決める。
+      describeAnchorDelete: (intent, deletedStart) => {
         const root = store.getState().domain;
-        const result = createAnchorIntervalCommandForRoot(root, intent);
-        return result.ok ? cascadedImpactsOf(root, result.cascaded, featureNameOf) : [];
+        const result = previewAnchorIntervalForRoot(root, intent);
+        if (!result.ok) return { cascaded: [], outcome: null };
+        const ownSeries = (r: DomainRoot) =>
+          r.histories.find((h) => h.featureId === intent.featureId)?.series ?? null;
+        return {
+          cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),
+          outcome: anchorDeleteOutcomeOf(
+            ownSeries(root),
+            ownSeries(result.finalState),
+            intent.featureId,
+            deletedStart,
+            calendar,
+          ),
+        };
       },
     }),
-    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding],
+    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding, calendar],
   );
   // 「この年に終わったことにする」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
   anchorIntervalDispatchRef.current = anchorIntervalDispatch;
@@ -5197,7 +5213,8 @@ export function App(): JSX.Element {
                 testIdPrefix="anchor-delete-impact"
                 {...anchorDeleteImpactView(
                   pendingRailAnchorDelete.entry.start,
-                  pendingRailAnchorDelete.cascaded,
+                  pendingRailAnchorDelete.description.cascaded,
+                  pendingRailAnchorDelete.description.outcome,
                 )}
                 onConfirm={() => {
                   const target = pendingRailAnchorDelete;
@@ -5896,7 +5913,7 @@ import {
   createLiveMergeBinding,
   createLiveAffiliationBinding,
   createDeleteFeatureCommandForRoot,
-  createAnchorIntervalCommandForRoot,
+  previewAnchorIntervalForRoot,
   anchorIntervalRecolorTime,
   createBulkKindLabelCommandForRoot,
   createChildIdsSyncAfterAddCommandForRoot,

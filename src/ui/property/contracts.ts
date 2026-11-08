@@ -21,6 +21,7 @@ import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { CascadedImpact } from './end-here-impact';
+import type { AnchorDeleteOutcome } from './existence-status';
 
 /**
  * Looks a feature up by id from the domain truth (錨ユニット / domain). Returns
@@ -106,10 +107,17 @@ export interface EditDispatch {
 export interface AnchorIntervalEditDispatch {
   dispatchAnchorInterval(intent: AnchorIntervalEditIntent): void;
   /**
-   * この編集を確定すると一緒に終わる集約地物（確定と同じ数え方の空打ち。B78）。錨を消す前の
-   * 板が使う。押した瞬間に 1 度だけ呼ぶ。
+   * 錨を消す前の板の中身を、確定と同じ組み立ての空打ちで数える（押した瞬間に 1 度だけ呼ぶ）:
+   * 一緒に終わる集約地物（B78）と、消した後に消した錨の年でこの地物がどうなるか（バグ狩り 2026-11-08 の
+   * 4 回目 1-3。最初の錨を消すと次の錨の年まで存在しなくなる）。`deletedStart` は消す錨の開始。
    */
-  describeAnchorIntervalCascade?(intent: AnchorIntervalEditIntent): readonly CascadedImpact[];
+  describeAnchorDelete?(intent: AnchorIntervalEditIntent, deletedStart: TimePoint): AnchorDeleteDescription;
+}
+
+/** {@link AnchorIntervalEditDispatch.describeAnchorDelete} の結果。 */
+export interface AnchorDeleteDescription {
+  readonly cascaded: readonly CascadedImpact[];
+  readonly outcome: AnchorDeleteOutcome | null;
 }
 
 /** The three存続期間 operations (FR-54〜FR-59, §5.6). A typed constant (教訓 5.19). */

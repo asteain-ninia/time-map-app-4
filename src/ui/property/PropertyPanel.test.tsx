@@ -641,9 +641,9 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
       store,
       {
         dispatchAnchorInterval: () => {},
-        describeAnchorIntervalCascade: (intent) => {
+        describeAnchorDelete: (intent) => {
           asked.push(intent);
-          return [{ name: '連邦 G', yearLabel: '1200年', whole: true }];
+          return { cascaded: [{ name: '連邦 G', yearLabel: '1200年', whole: true }], outcome: null };
         },
       },
       'a2',

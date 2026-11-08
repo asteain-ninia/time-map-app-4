@@ -1218,10 +1218,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 {...(intervalEditable
                   ? { featureId: feature.id, onEditInterval: handleEditInterval }
                   : {})}
-                {...(anchorIntervalDispatch?.describeAnchorIntervalCascade
+                {...(anchorIntervalDispatch?.describeAnchorDelete
                   ? {
-                      describeIntervalCascade: (intent: AnchorIntervalEditIntent) =>
-                        anchorIntervalDispatch.describeAnchorIntervalCascade?.(intent) ?? [],
+                      describeAnchorDelete: (intent: AnchorIntervalEditIntent, deletedStart: TimePoint) =>
+                        anchorIntervalDispatch.describeAnchorDelete?.(intent, deletedStart) ?? {
+                          cascaded: [],
+                          outcome: null,
+                        },
                     }
                   : {})}
                 onModalChange={propertyModals.channel('anchor-delete-impact')}

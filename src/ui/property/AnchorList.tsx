@@ -37,8 +37,9 @@ import { formatTimePoint } from '../timeline/time-display';
 import { YearMonthDayInput } from '../timeline/YearMonthDayInput';
 
 import { diffSentence, featureInSnapshot, type AnchorRow } from './anchor-diff';
-import type { AnchorIntervalEditIntent } from './contracts';
+import type { AnchorDeleteDescription, AnchorIntervalEditIntent } from './contracts';
 import { cascadedImpactLines, type CascadedImpact } from './end-here-impact';
+import type { AnchorDeleteOutcome } from './existence-status';
 import {
   buildChangeStartIntent,
   buildDeleteAnchorIntent,
@@ -127,8 +128,11 @@ export interface AnchorListProps {
   readonly featureId?: FeatureId;
   /** HB3-12: dispatch a存続期間 edit; returns an error message to show, or null. */
   readonly onEditInterval?: (intent: AnchorIntervalEditIntent) => string | null;
-  /** 錨を消すと一緒に終わる集約地物を尋ねる口（B78）。 */
-  readonly describeIntervalCascade?: (intent: AnchorIntervalEditIntent) => readonly CascadedImpact[];
+  /** 錨を消す前の板の中身を尋ねる口（一緒に終わる集約地物 B78、消した後のこの地物 1-3）。 */
+  readonly describeAnchorDelete?: (
+    intent: AnchorIntervalEditIntent,
+    deletedStart: TimePoint,
+  ) => AnchorDeleteDescription;
   /**
    * 「板が出ている」と名乗る口（司令塔の決定 (13)）。錨の削除の確認が出ている間、
    * 背後で Ctrl+Z / Delete が走らないようにする。
@@ -442,8 +446,8 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
           featureId={featureId}
           soleAnchor={soleAnchor}
           onEditInterval={onEditInterval}
-          {...(props.describeIntervalCascade
-            ? { describeIntervalCascade: props.describeIntervalCascade }
+          {...(props.describeAnchorDelete
+            ? { describeAnchorDelete: props.describeAnchorDelete }
             : {})}
           {...(props.onModalChange ? { onModalChange: props.onModalChange } : {})}
           openStartSignal={
@@ -464,6 +468,7 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
 export function anchorDeleteImpactView(
   start: TimePoint,
   cascaded: readonly CascadedImpact[] = [],
+  outcome: AnchorDeleteOutcome | null = null,
 ): {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
@@ -479,7 +484,7 @@ export function anchorDeleteImpactView(
         heading: PROPERTY_STRINGS.impactHeadingGone,
         lines: [
           PROPERTY_STRINGS.anchorDeleteLineRecord(formatTimePoint(start)),
-          PROPERTY_STRINGS.anchorDeleteLineFallback,
+          ...anchorDeleteOutcomeLines(outcome),
         ],
       },
       // 下位領域を全て失う集約地物が一緒に終わる・記録ごと無くなるときは、押す前に言う（B78）。
@@ -493,6 +498,32 @@ export function anchorDeleteImpactView(
     cancelLabel: PROPERTY_STRINGS.impactCancel,
     note: PROPERTY_STRINGS.impactUndoNote,
   };
+}
+
+/**
+ * 錨を消した後にこの地物がどうなるかの文（バグ狩り 2026-11-08 の 4 回目 1-3）。最初の錨・前の記録が先に
+ * 終わっている錨では「1 つ前の姿が続く」が嘘になるので、消した後の系列から決めた結果
+ * （{@link anchorDeleteOutcomeOf}）で言い分ける。結果が分からなければ今までの文。
+ */
+function anchorDeleteOutcomeLines(outcome: AnchorDeleteOutcome | null): readonly string[] {
+  const label = (t: TimePoint | null): string | null => (t === null ? null : formatTimePoint(t));
+  if (outcome === null) return [PROPERTY_STRINGS.anchorDeleteLineFallback];
+  switch (outcome.kind) {
+    case 'starts-later':
+      return [PROPERTY_STRINGS.anchorDeleteLineFirst(formatTimePoint(outcome.startsAt))];
+    case 'absent':
+      return [PROPERTY_STRINGS.anchorDeleteLineGap(label(outcome.reappearsAt))];
+    case 'previous-continues':
+      return outcome.endChange === null
+        ? [PROPERTY_STRINGS.anchorDeleteLineFallback]
+        : [
+            PROPERTY_STRINGS.anchorDeleteLineFallback,
+            PROPERTY_STRINGS.anchorDeleteLineEndChanged(
+              label(outcome.endChange.before),
+              label(outcome.endChange.after),
+            ),
+          ];
+  }
 }
 
 /**
@@ -550,7 +581,10 @@ function AnchorIntervalEditor(props: {
   readonly featureId: FeatureId;
   readonly soleAnchor: boolean;
   readonly onEditInterval: (intent: AnchorIntervalEditIntent) => string | null;
-  readonly describeIntervalCascade?: (intent: AnchorIntervalEditIntent) => readonly CascadedImpact[];
+  readonly describeAnchorDelete?: (
+    intent: AnchorIntervalEditIntent,
+    deletedStart: TimePoint,
+  ) => AnchorDeleteDescription;
   readonly onModalChange?: (open: boolean) => void;
   /** 0 でなければ、変わるたびに欄を開いて開始の欄へ焦点を置く（時刻レールの右クリック）。 */
   readonly openStartSignal?: number;
@@ -595,7 +629,7 @@ function AnchorIntervalEditor(props: {
    *
    * 値は押した瞬間に数えた「一緒に終わる集約地物」（B78）。`null` は板が閉じている。
    */
-  const [confirmingDelete, setConfirmingDelete] = useState<readonly CascadedImpact[] | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState<AnchorDeleteDescription | null>(null);
 
   const run = (intent: AnchorIntervalEditIntent): void => {
     setMessage(onEditInterval(intent));
@@ -649,7 +683,10 @@ function AnchorIntervalEditor(props: {
         title={soleAnchor ? PROPERTY_STRINGS.intervalDeleteSoleReason : undefined}
         onClick={() =>
           setConfirmingDelete(
-            props.describeIntervalCascade?.(buildDeleteAnchorIntent(featureId, anchorId)) ?? [],
+            props.describeAnchorDelete?.(buildDeleteAnchorIntent(featureId, anchorId), entry.start) ?? {
+              cascaded: [],
+              outcome: null,
+            },
           )
         }
       >
@@ -666,7 +703,7 @@ function AnchorIntervalEditor(props: {
       {confirmingDelete !== null && (
         <ImpactConfirmDialog
           testIdPrefix="anchor-delete-impact"
-          {...anchorDeleteImpactView(entry.start, confirmingDelete)}
+          {...anchorDeleteImpactView(entry.start, confirmingDelete.cascaded, confirmingDelete.outcome)}
           onConfirm={() => {
             setConfirmingDelete(null);
             run(buildDeleteAnchorIntent(featureId, anchorId));
