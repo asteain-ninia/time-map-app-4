@@ -336,6 +336,78 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(loadIssues(two)).toEqual([]);
   });
 
+  it('ごく小さい 2 人目（0.001×0.001 度）でも直轄領から削り、板は出ない（GPT の審査 2）', () => {
+    const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
+    const one = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;
+    // 直す前は、面積の差が許容差の中に入って「重ならない」と見なされ、削らずに重なりの板が出た。
+    const two = add(one, face('C2', box(30, 30.001, 30, 30.001), 1100, P), 1100).state;
+    expect(childrenOfAt(two, P, 1100)).toEqual(['C1', 'C2', 'P 直轄領'].sort());
+    const dd = [...directDomainIds(two)][0]!;
+    expect(areaAt(two, dd, 1100)).toBeLessThan(1500);
+    expect(areaAt(two, P, 1100)).toBeCloseTo(1600, 6);
+    expect(loadIssues(two)).toEqual([]);
+    expect(reloadIssues(two)).toEqual([]);
+  });
+
+  it('直轄領が後の年に別の上位領域へ移っている形: その直轄領は使い回さず、別の上位領域の下の記録を残す（GPT の審査 1）', () => {
+    // 1000 年の親 P（0〜40）、1100〜1500 年に子 C1 と直轄領 D（簡単のため東半分 20〜40 を直轄領とする形）。
+    // D は 1400 年に別の集約地物 Q の下へ移り、2000 年まで続く。P は 1500 年から離れた所（100〜140）の末端。
+    const Q = asFeatureId('Q');
+    const D = asFeatureId('D');
+    const C1 = asFeatureId('C1');
+    const pA = face('P', PARENT_BOX, 1000);
+    const pB = face('P', box(100, 140, 0, 40), 1000);
+    const c1 = face('C1', box(5, 15, 5, 15), 1100, P);
+    const dShape = createShape([
+      createTerritoryRing(asRingId('r-D'), ['d0', 'd1', 'd2', 'd3'].map((v) => asVertexId(v))),
+    ]);
+    const dVertices = box(20, 40, 0, 40).map(([lon, lat], i) => createVertex(asVertexId(`d${String(i)}`), { lon, lat }));
+    const dUnder = (parent: FeatureId) =>
+      createLeafFeature(D, createBasicAttributes('P 直轄領', 1100, 1100), COLOR, dShape, { parentId: parent, directDomain: true });
+    const pAgg = (children: readonly FeatureId[]) =>
+      createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), COLOR, children);
+    const qAgg = createAggregateFeature(Q, createBasicAttributes('Q', 1400, 1400), COLOR, [D]);
+    const ent = (owner: string, year: number, features: readonly Feature[], vertices: readonly Vertex[], end?: number) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features, vertices: createVertexStore(vertices) }),
+        Y(year),
+        end === undefined ? null : Y(end),
+      );
+    const root0 = project([
+      {
+        featureId: P,
+        series: {
+          entries: [
+            ent('P', 1000, [pA.feature], pA.vertices, 1100),
+            ent('P', 1100, [pAgg([C1, D])], [], 1400),
+            ent('P', 1400, [pAgg([C1])], [], 1500),
+            ent('P', 1500, [pB.feature], pB.vertices),
+          ],
+        },
+      },
+      { featureId: C1, series: { entries: [ent('C1', 1100, [c1.feature], c1.vertices, 1500)] } },
+      {
+        featureId: D,
+        series: { entries: [ent('D', 1100, [dUnder(P)], dVertices, 1400), ent('D', 1400, [dUnder(Q)], dVertices, 2000)] },
+      },
+      { featureId: Q, series: { entries: [ent('Q', 1400, [qAgg], [], 2000)] } },
+    ]);
+    expect(loadIssues(root0)).toEqual([]);
+    const dBefore = root0.histories.find((h) => h.featureId === D)!;
+    const one = add(root0, face('C2', box(110, 120, 10, 20), 1600, P), 1600).state;
+    // D の記録は触られない（直す前は 1600 年から P の直轄領として上書きされ、Q の下の 1600〜2000 年の記録が消えた）。
+    expect(one.histories.find((h) => h.featureId === D)).toBe(dBefore);
+    expect(at(one, 1700).find((f) => f.id === D)?.parentId).toBe(Q);
+    expect(childrenOfAt(one, Q, 1700)).toEqual(['P 直轄領']);
+    // P は 1600 年から別の id の直轄領を持つ。
+    expect(kindAt(one, P, 1600)).toBe(FEATURE_KIND.Aggregate);
+    expect(childrenOfAt(one, P, 1600)).toEqual(['C2', 'P 直轄領'].sort());
+    expect(directDomainIds(one).size).toBe(2);
+    expect(areaAt(one, P, 1600)).toBeCloseTo(1600, 6);
+    expect(loadIssues(one)).toEqual([]);
+    expect(reloadIssues(one)).toEqual([]);
+  });
+
   it('上位領域を直轄領にして足しても（画面の候補には出ないが）、直轄領の上位領域の下へ付け替え、鎖を作らない', () => {
     const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
     const one = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;

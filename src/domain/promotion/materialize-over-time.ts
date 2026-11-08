@@ -268,9 +268,20 @@ export function materializeDirectDomainOverTime(
   const project = splitLeafAtChildBoundaries(input, targetId, calendar);
 
   const mint = deterministicMint(project);
-  const existing =
+  // 使い回すのは、**どの年も** `targetId` の直轄領のままの系列だけ。別の上位領域へ所属変更された年がある直轄領を
+  // 使い回すと、その年からの記録（別の上位領域の下位領域としての記録）を新しい区間で上書きしてしまう
+  // （2026-11-08 の GPT の審査 1）。そのときは新しい直轄領を採番する（直轄領が 2 つになるが、記録は残る）。
+  const candidate =
     options.reuseExistingDirectDomain === true
       ? ownDirectDomainHistoryOf(project.histories, targetId)
+      : undefined;
+  const existing =
+    candidate !== undefined &&
+    candidate.series.entries.every((e) => {
+      const own = e.anchor.snapshot.features.find((f) => f.id === candidate.featureId);
+      return own !== undefined && isDirectDomainLeaf(own) && own.parentId === targetId;
+    })
+      ? candidate
       : undefined;
   const template = existing?.series.entries
     .flatMap((e) => e.anchor.snapshot.features)

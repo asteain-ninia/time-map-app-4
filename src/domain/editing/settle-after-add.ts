@@ -45,7 +45,8 @@ import {
   withParentId,
   type Feature,
 } from '../feature';
-import { alignMultiPolygon } from '../geo/index';
+import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
+import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../geometry/types';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -57,7 +58,7 @@ import {
   materializeDirectDomainOverTime,
   splitHistoryAt,
 } from '../promotion/materialize-over-time';
-import { netLonLatArea, shapeKeepsArea, subtractAcrossSeam } from '../promotion/subtract-across-seam';
+import { commonPartsAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../promotion/subtract-across-seam';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -116,9 +117,17 @@ function reparentOwnRecords(
   return { ...root, histories };
 }
 
-/** 面積が同じとみなせるか（引くものが重ならなかった）。 */
-function sameArea(a: number, b: number): boolean {
-  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+/**
+ * 直轄領 `subject` と新しい面 `clip` が重なるか（継ぎ目をまたぐ写しも見る）。面積の差で見ると、ごく小さい子
+ * （例: 1500 平方度の直轄領の中の 0.001×0.001 度）を「重ならない」と誤って見て削らず、確定の重なりの板が出た
+ * （2026-11-08 の GPT の審査 2）。重なりの検出と同じく、共通部分が空かどうかで見る。集合演算が断ったら
+ * 「重なる」とみなして削りへ進む（削れなければそこで止まる）。
+ */
+function overlapsAcrossSeam(subject: GeoMultiPolygon, clip: GeoMultiPolygon): boolean {
+  const ref = referenceLonForMultiPolygon(subject);
+  const commons = commonPartsAcrossSeam(alignMultiPolygon(subject, ref), alignMultiPolygon(clip, ref));
+  if (commons === undefined) return true;
+  return commons.some((common) => !isMultiPolygonEmpty(common));
 }
 
 /**
@@ -183,6 +192,7 @@ function carveDirectDomains(
           if (body !== undefined) ddVertices.push(body);
         }
       }
+      if (!overlapsAcrossSeam(ddShape, childShape)) return; // 重ならない → この錨は触らない。
       const cut = subtractAcrossSeam(ddShape, childShape, ddVertices.map((v) => v.coordinate));
       // 削れない → この錨は触らない。重なりが残るが黙って消えはしない: 確定の重なりの検出は足した面が効く
       // 後の年まで見る（`createLiveAddBinding` の B129 の検出）ので、残った年の「新しい面 × 直轄領」が板に出る。
@@ -193,7 +203,6 @@ function carveDirectDomains(
         touched = true;
         return;
       }
-      if (sameArea(cut.area, netLonLatArea(alignMultiPolygon(ddShape)))) return; // 重ならない。
       const built = buildDirectDomainShape(cut.shape, ports, ddVertices);
       if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, cut.area)) return;
       const carved = createLeafFeature(dd.id, dd.attributes, dd.color, built.shape, commonOptionalOf(dd));
