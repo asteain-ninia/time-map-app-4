@@ -49,6 +49,7 @@ export type {
   AnchorDeleteDescription,
   AnchorIntervalEditIntent,
   AnchorIntervalOp,
+  IntervalRejectReason,
   GoverningAnchorSeries,
 } from './contracts';
 export { ANCHOR_INTERVAL_OP } from './contracts';

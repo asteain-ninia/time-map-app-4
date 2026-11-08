@@ -9,7 +9,6 @@
 // Japanese message so the panel surfaces the domain's OWN testable reason (no silent
 // no-op, no second hand-rolled validation source — 単一の真実源, 教訓 5.26 / 5.29).
 
-import type { RejectReason } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
@@ -18,6 +17,7 @@ import { ymdErrorMessage } from '../timeline/ymd-draft';
 import {
   ANCHOR_INTERVAL_OP,
   type AnchorIntervalEditIntent,
+  type IntervalRejectReason,
 } from './contracts';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
@@ -70,7 +70,10 @@ export function buildDeleteAnchorIntent(
  * {@link ymdErrorMessage} — the SAME月日範囲メッセージ the input surfaces — so the range
  * text has one source (教訓 5.29) whether it is caught at the field or at the domain 砦.
  */
-export function intervalRejectionMessage(reason: RejectReason): string {
+export function intervalRejectionMessage(reason: IntervalRejectReason): string {
+  // 値が変わっていないのは失敗ではないので、「変更できません」を付けずに素性欄の保存の帯と同じ文で言う
+  // （バグ狩り 2026-11-08-5 の 1-2）。
+  if (reason.code === 'noChange') return PROPERTY_TEXT.intervalNoChange;
   const body = ((): string => {
     switch (reason.code) {
       case 'wouldBeEmpty':
@@ -83,6 +86,8 @@ export function intervalRejectionMessage(reason: RejectReason): string {
         return PROPERTY_TEXT.intervalEndBeyondNextEnd;
       case 'startNotBeforeEnd':
         return PROPERTY_TEXT.intervalStartNotBeforeEnd;
+      case 'noChildrenToRestore':
+        return PROPERTY_TEXT.intervalNoChildrenToRestore;
       case 'invalidTime':
         return ymdErrorMessage(reason.error);
     }

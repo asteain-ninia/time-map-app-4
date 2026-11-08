@@ -289,6 +289,7 @@ import {
   buildEndHereImpactView,
   buildEndHereIntent,
   intervalCascadeStatus,
+  summarizeNames,
   type CascadedImpact,
   ANCHOR_INTERVAL_OP,
   type AnchorDeleteDescription,
@@ -4381,7 +4382,7 @@ export function App(): JSX.Element {
         if (!begun.ok) {
           throw new Error(intervalRejectionMessage(begun.reason));
         }
-        const { result, proposal, cascaded } = begun;
+        const { result, proposal, cascaded, restored } = begun;
         // fr100: an interval edit's commit time is the BOUNDARY the op moved (new
         // start / new end / the deleted anchor's own start) — NOT the view time; the
         // recolor time is resolved by the single helper beside the command builder.
@@ -4390,14 +4391,68 @@ export function App(): JSX.Element {
         // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年に終わったことにする」は
         // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
         const cascadeStatus = (live: DomainRoot): string | null => {
-          if (intent.op === ANCHOR_INTERVAL_OP.EndHere || cascaded.length === 0) return null;
-          const nameOf = (c: (typeof cascaded)[number]): string =>
-            featureByIdAt(root, toYearPoint(c.at), c.featureId)?.attributes.name ??
-            featureByIdAt(live, toYearPoint(c.at), c.featureId)?.attributes.name ??
+          if (intent.op === ANCHOR_INTERVAL_OP.EndHere) return null;
+          // 名前は、終わった年には居ないこともある（延ばした期間の途中で下位領域が全部終わり、編集した
+          // 上位領域自身がその年で終わる形。5 回目の 1-1）ので、その年で引けなければ記録のどこかから引く。
+          const nameAnywhere = (r: DomainRoot, id: FeatureId): string | null => {
+            for (const h of r.histories) {
+              for (const e of h.series.entries) {
+                const name = e.anchor.snapshot.features.find((f) => f.id === id)?.attributes.name;
+                if (name !== undefined) return name;
+              }
+            }
+            return null;
+          };
+          const nameAt = (id: FeatureId, at: TimePoint): string =>
+            featureByIdAt(root, toYearPoint(at), id)?.attributes.name ??
+            featureByIdAt(live, toYearPoint(at), id)?.attributes.name ??
+            nameAnywhere(live, id) ??
+            nameAnywhere(root, id) ??
             '';
-          const names = cascaded.filter((c) => !c.whole).map(nameOf).filter((n) => n !== '');
-          const wholeNames = cascaded.filter((c) => c.whole).map(nameOf).filter((n) => n !== '');
-          return intervalCascadeStatus(names, wholeNames);
+          // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。
+          // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
+          // 戻った年が違う子（途切れの後に現れた子）は年ごとに分けて言う（GPT の審査 4）。
+          const byYear = new Map<string, { readonly from: TimePoint; names: string[]; count: number }>();
+          for (const r of restored) {
+            const key = formatTimePoint(r.from);
+            const group = byYear.get(key) ?? { from: r.from, names: [], count: 0 };
+            group.count += 1;
+            const name = nameAt(r.featureId, r.from);
+            if (name !== '') group.names.push(name);
+            byYear.set(key, group);
+          }
+          const restoredStatus =
+            byYear.size === 0
+              ? null
+              : [...byYear.entries()]
+                  .sort((a, b) => compareTimePoints(a[1].from, b[1].from, calendar))
+                  .map(([year, g], k) => {
+                    const sentence = PROPERTY_STRINGS.intervalRestored(g.count, summarizeNames(g.names), year);
+                    // 2 文目からは頭の「存続期間を変えました。」を繰り返さない。
+                    return k === 0 ? sentence : sentence.slice(PROPERTY_STRINGS.intervalChanged.length);
+                  })
+                  .join('');
+          // 編集した上位領域自身が、延ばした期間の途中で下位領域を全部失ってその年で終わる形は、年を入れて
+          // 別の文で言う（「その年から」では戻した年に読める）。ほかの集約地物は今までの文。
+          const selfText = cascaded
+            .filter((c) => c.featureId === intent.featureId && !c.whole)
+            .map((c) => PROPERTY_STRINGS.intervalSelfEnds(formatTimePoint(c.at)))
+            .join('');
+          const others = cascaded.filter((c) => c.featureId !== intent.featureId);
+          const names = others.filter((c) => !c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
+          const wholeNames = others.filter((c) => c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
+          if (restoredStatus === null) {
+            const base = intervalCascadeStatus(names, wholeNames);
+            if (selfText === '') return base;
+            return (base ?? PROPERTY_STRINGS.intervalChanged) + selfText;
+          }
+          // 戻した文の後ろに、一緒に終わったものを続ける（「存続期間を変えました。」を 2 回言わない）。
+          return (
+            restoredStatus +
+            selfText +
+            (names.length > 0 ? PROPERTY_STRINGS.endHereDoneCascaded(names.join(PROPERTY_TEXT.nameSeparator)) : '') +
+            (wholeNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator)) : '')
+          );
         };
         if (result.status === PROCESS_STATUS.Rejected) {
           // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて

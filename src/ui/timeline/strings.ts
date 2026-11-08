@@ -43,4 +43,6 @@ export const YMD_INPUT_TEXT = {
   confirmDefault: '反映',
   specifyDefault: '終了を指定',
   clearDefault: '未設定',
+  /** 継続中を表示している間は［継続中にする］を押せない（押しても何も変わらない。1-2）。 */
+  alreadyOpenReason: 'すでに継続中です。',
 } as const;

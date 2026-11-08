@@ -68,17 +68,17 @@ import {
   deleteAnchor,
   type AnchorEntry,
   type AnchorSeries,
-  type RejectReason,
   type SeriesResult,
   resolveAt,
 } from '../domain/anchor-series';
-import type { AnchorIntervalEditIntent } from './property/index';
+import type { AnchorIntervalEditIntent, IntervalRejectReason } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/index';
 import { deleteFeatureFromHistories } from '../domain/deletion/index';
 import {
   editFeatureInterval,
   endRunAt,
   type CascadedEnd,
+  type RestoredChild,
 } from '../domain/affiliation/interval-edit';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { validate as validateTimePoint } from '../domain/time/validate';
@@ -1814,8 +1814,36 @@ export type AnchorIntervalCommandResult =
        * 呼び手は黙らずに状態行へ出す（締め D）。
        */
       readonly cascaded: readonly CascadedEnd[];
+      /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域（5 回目の 1-1）。 */
+      readonly restored: readonly RestoredChild[];
     }
-  | { readonly ok: false; readonly reason: RejectReason };
+  | { readonly ok: false; readonly reason: IntervalRejectReason };
+
+/** 同じ時刻か（粒度まで同じ。500年 と 500年1月 は別の値として扱う＝粒度を落とす・上げる編集は変更）。 */
+function sameTimePoint(a: TimePoint | null, b: TimePoint | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.granularity !== b.granularity || a.year !== b.year) return false;
+  if (a.granularity === 'year' || b.granularity === 'year') return true;
+  if (a.month !== b.month) return false;
+  return a.granularity !== 'yearMonthDay' || b.granularity !== 'yearMonthDay' || a.day === b.day;
+}
+
+/**
+ * 開始・終了を **今と同じ値に置き直す**編集か（バグ狩り 2026-11-08-5 の 1-2）。もう継続中の錨で
+ * ［継続中にする］を押す、開始の欄をそのまま［反映］する、が当たる。何も変わらない手を取り消しの
+ * 1 手として積まず、未保存の印も付けない（教訓 5.24。素性欄の保存の `isNoOpEdit` と同じ関門）。
+ * 錨が見つからなければ false（組み立てが `anchorNotFound` で断る）。
+ */
+function intervalIntentChangesNothing(root: DomainRoot, intent: AnchorIntervalEditIntent): boolean {
+  if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd && intent.op !== ANCHOR_INTERVAL_OP.ChangeStart) return false;
+  const entry = root.histories
+    .find((h) => h.featureId === intent.featureId)
+    ?.series.entries.find((e) => e.anchor.id === intent.anchorId);
+  if (entry === undefined) return false;
+  return intent.op === ANCHOR_INTERVAL_OP.SetEnd
+    ? sameTimePoint(entry.end, intent.newEnd)
+    : sameTimePoint(entry.start, intent.newStart);
+}
 
 /**
  * Run the U09 op named by `intent` against `series`, returning the new series or the
@@ -1864,8 +1892,10 @@ function editIntervalState(
       readonly finalState: DomainRoot;
       readonly promoted: readonly FeatureId[];
       readonly cascaded: readonly CascadedEnd[];
+      readonly restored: readonly RestoredChild[];
     }
-  | { readonly ok: false; readonly reason: RejectReason } {
+  | { readonly ok: false; readonly reason: IntervalRejectReason } {
+  if (intervalIntentChangesNothing(root, intent)) return { ok: false, reason: { code: 'noChange' } };
   const edited = editFeatureInterval(
     root.histories,
     intent.featureId,
@@ -1880,6 +1910,7 @@ function editIntervalState(
     finalState: { ...root, histories: edited.histories },
     promoted: edited.promoted,
     cascaded: edited.cascaded,
+    restored: edited.restored,
   };
 }
 
@@ -1921,8 +1952,9 @@ export function createAnchorIntervalCommandForRoot(
   // undo (教訓 5.23): the root is immutable so the swap replays deterministically.
   return {
     ok: true,
-    command: intervalSwapCommand(root, finalState, [intent.featureId, ...promoted]),
+    command: intervalSwapCommand(root, finalState, [intent.featureId, ...promoted, ...edited.restored.map((r) => r.featureId)]),
     cascaded: edited.cascaded,
+    restored: edited.restored,
   };
 }
 
@@ -2016,7 +2048,7 @@ export interface IntervalSnapshot {
 
 /** 存続期間の編集を確定の手続きに掛けた結果。組み立てが断ったら U09 の理由をそのまま返す。 */
 export type IntervalProcessStart =
-  | { readonly ok: false; readonly reason: RejectReason }
+  | { readonly ok: false; readonly reason: IntervalRejectReason }
   | {
       readonly ok: true;
       /** 確定した・板で止まった・断った（断りの `message` はそのまま状態行へ出せる文）。 */
@@ -2024,6 +2056,8 @@ export type IntervalProcessStart =
       /** 止まったときに、板の適用の口（{@link LiveIntervalBinding.applyResolutionsFor}）へ渡す提案。 */
       readonly proposal: EditProposal<IntervalSnapshot>;
       readonly cascaded: readonly CascadedEnd[];
+      /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域（5 回目の 1-1）。 */
+      readonly restored: readonly RestoredChild[];
     };
 
 export interface LiveIntervalBinding {
@@ -2361,14 +2395,20 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         intent,
         base: root,
         finalState: edited.finalState,
-        touched: [intent.featureId, ...edited.promoted],
+        touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId)],
       });
       const result = runGuarded(
         root,
         proposal,
         bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopFor(proposal)),
       );
-      return { ok: true, result: withIntervalText(result, intent.op), proposal, cascaded: edited.cascaded };
+      return {
+        ok: true,
+        result: withIntervalText(result, intent.op),
+        proposal,
+        cascaded: edited.cascaded,
+        restored: edited.restored,
+      };
     },
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(

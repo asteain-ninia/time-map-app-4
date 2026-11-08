@@ -25,7 +25,7 @@
 // する (本 module は編集案を組むのみ)。共有状態は確定まで破壊更新しない (教訓 5.22):
 // 検証用の作業集合を組み、違反時は何も適用せず操作前状態相当の拒否を返す。
 
-import { createBasicAttributes, type BasicAttributes, type ColorInfo } from '../attributes';
+import { createBasicAttributes, envelopeOfPeriods, type BasicAttributes, type ColorInfo } from '../attributes';
 import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinate } from '../geo/index';
 import { countLongEdgesInMultiPolygon, subdivideLongEdges } from '../geo/long-edge';
 import { vertexCoordKey } from '../vertex-weld';
@@ -547,16 +547,9 @@ function resultPeriodOf(
   byId: ReadonlyMap<FeatureId, Feature>,
   targetIds: readonly FeatureId[],
 ): { readonly startYear: number; readonly endYear: number } {
-  let start = Number.POSITIVE_INFINITY;
-  let end = Number.NEGATIVE_INFINITY;
-  for (const id of targetIds) {
-    const f = byId.get(id);
-    if (f === undefined) continue;
-    start = Math.min(start, f.attributes.startYear);
-    end = Math.max(end, f.attributes.endYear);
-  }
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return { startYear: 0, endYear: 0 };
-  return { startYear: start, endYear: end };
+  return envelopeOfPeriods(
+    targetIds.map((id) => byId.get(id)).filter((f): f is Feature => f !== undefined).map((f) => f.attributes),
+  );
 }
 
 function leafOptional(

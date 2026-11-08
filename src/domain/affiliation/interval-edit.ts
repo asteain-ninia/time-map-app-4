@@ -241,6 +241,48 @@ export function clearParentWithin(
   });
 }
 
+/**
+ * `childId`（自分の系列を持つ）について、`intervals` の中で **最上位になっている**区間だけ親を `parentId` に
+ * する（区間の境目で錨を割り、区間の外・別の親を指す錨には触らない。{@link clearParentWithin} の逆）。
+ * 終わらせた集約地物の終わりを外す・後ろへ延ばしたときに、終わらせたときに最上位にした下位領域を延ばした
+ * 期間だけ元の上位領域の下へ戻す（バグ狩り 2026-11-08-5 の 1-1。所有者の裁定 2026-11-08）。
+ * `from` は戻した最初の年（何も戻さなければ null）。
+ */
+function setParentWithin(
+  histories: readonly FeatureHistory[],
+  childId: FeatureId,
+  parentId: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): { readonly histories: readonly FeatureHistory[]; readonly from: TimePoint | null } {
+  const index = histories.findIndex((h) => h.featureId === childId);
+  const history = index >= 0 ? histories[index] : undefined;
+  if (history === undefined || intervals.length === 0 || childId === parentId) return { histories, from: null };
+  const topLevelHere = (entry: AnchorEntry): boolean => {
+    const self = entry.anchor.snapshot.features.find((f) => f.id === childId);
+    return self !== undefined && self.parentId === undefined;
+  };
+  let series = history.series;
+  for (const iv of intervals) {
+    for (const t of iv.end === null ? [iv.start] : [iv.start, iv.end]) {
+      const r = resolveAt(series, t, calendar);
+      if (r.kind === 'present' && topLevelHere(r.entry)) series = splitSeriesAt(series, childId, t, calendar);
+    }
+  }
+  let from: TimePoint | null = null;
+  const entries = series.entries.map((entry) => {
+    if (!insideAny(entry.start, intervals, calendar) || !topLevelHere(entry)) return entry;
+    if (from === null || compare(entry.start, from, calendar) < 0) from = entry.start;
+    return withSnapshotFeatures(
+      entry,
+      entry.anchor.snapshot.features.map((f) => (f.id === childId ? withParentId(f, parentId) : f)),
+    );
+  });
+  if (from === null) return { histories, from: null };
+  const updated: FeatureHistory = { featureId: childId, series: normalizeSeries(entries, calendar) };
+  return { histories: histories.map((h, i) => (i === index ? updated : h)), from };
+}
+
 /** 時刻 t に居る地物のうち、親が `parentId` のものの id（重複は 1 つに）。 */
 function childrenAt(
   histories: readonly FeatureHistory[],
@@ -772,6 +814,13 @@ function isMarkedDirectDomainOf(
   );
 }
 
+/** 終わりを外す・後ろへ延ばした期間で、元の上位領域の下へ戻した下位領域（5 回目の 1-1）。 */
+export interface RestoredChild {
+  readonly featureId: FeatureId;
+  /** 戻した最初の年（延ばした期間の始まり）。 */
+  readonly from: TimePoint;
+}
+
 /** {@link editFeatureInterval} の結果。 */
 export type FeatureIntervalEditResult =
   | {
@@ -783,6 +832,8 @@ export type FeatureIntervalEditResult =
       readonly lost: readonly TimeInterval[];
       /** 後ろ側の子が 0 件になったので、その年から終わった集約地物（1-1）。 */
       readonly cascaded: readonly CascadedEnd[];
+      /** 終わりを外す・後ろへ延ばした期間で、元の所属へ戻した直接の子（5 回目の 1-1）。 */
+      readonly restored: readonly RestoredChild[];
     }
   /** `reason === null` は「自分の系列が無い」（呼び手が錨の id を添えて断る）。 */
   | { readonly ok: false; readonly reason: RejectReason | null };
@@ -793,6 +844,10 @@ interface CoreEdit {
   readonly lost: readonly TimeInterval[];
   /** 子の並びを揃えた集約地物（後ろ側が空になったかを見る相手）。 */
   readonly touchedParents: ReadonlySet<FeatureId>;
+  /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した直接の子（5 回目の 1-1）。 */
+  readonly restored: readonly RestoredChild[];
+  /** 前の記録の終わりに続けて延ばした期間（終わりを外した・後ろへ延ばした分。開始を前へ動かした分は入らない）。 */
+  readonly extended: readonly TimeInterval[];
 }
 
 type CoreResult =
@@ -854,10 +909,52 @@ function coreEdit(
   }
   const promoted = children.filter((id) => !directDomains.includes(id));
   base = clearParentWithin(base, promoted, featureId, lost, calendar);
+  const parents = new Set<FeatureId>();
+
+  // **終わりを外す・後ろへ延ばした期間では、終わらせたときに最上位にした下位領域を元の所属へ戻す**
+  // （バグ狩り 2026-11-08-5 の 1-1。所有者の裁定 2026-11-08「終わらせる前の姿に戻る」）。延ばした区間
+  // （前は居なくて後は居る）のうち、前の記録の終わりに続く区間だけが対象で、開始を前へ動かして増えた
+  // 区間（B74。裁定は「末端地物にする」で、別の仕事）は触らない。誰が下位領域だったかの痕跡は、延ばした
+  // 錨の写しに残る子の並び（`childIds`）だけなので、それを読む。その子がその区間で最上位なら戻し、別の
+  // 上位領域の下に居る（所属が本当に変わっている記録）なら戻さず、子の並びから外す（下の揃え直し）。
+  // 居候のまま（自分の系列が無い）の子は、延ばした錨の写しにそのまま居るので戻す相手ではない。
+  // 延ばした区間は **同じ錨（id も開始も同じ）の明示の終わりが後ろへ動いた分**で求める（GPT の審査 2）。
+  // 存在する区間の前後の差だけで見ると、後の錨の開始を前の記録の終わりまで前へ動かした形（増えた区間は
+  // 前の終わりに接する）も拾ってしまい、開始を前へ動かしただけなのに子の所属を変えることになる。錨を消す
+  // 編集（錨の数が減る）も対象にしない（消した錨の区間を 1 つ前の記録が埋めるのは、延ばすのとは別）。
+  const gained = subtractIntervals(presenceOf(run.series, calendar), presenceOf(own.series, calendar), calendar);
+  const grown: TimeInterval[] = [];
+  if (gained.length > 0 && own.series.entries.length === run.series.entries.length) {
+    run.series.entries.forEach((entry, i) => {
+      const was = own.series.entries.find((e) => e.anchor.id === entry.anchor.id);
+      if (was === undefined || was.end === null || compare(was.start, entry.start, calendar) !== 0) return;
+      const now = effectiveEnd(run.series.entries, i, calendar);
+      if (before(was.end, now, calendar)) grown.push({ start: was.end, end: now });
+    });
+  }
+  const extended = intersectIntervals(grown, gained, calendar);
+  const restored: RestoredChild[] = [];
+  if (extended.length > 0) {
+    const trace = new Set<FeatureId>();
+    run.series.entries.forEach((entry, i) => {
+      if (!overlapsAny(entry.start, effectiveEnd(run.series.entries, i, calendar), extended, calendar)) return;
+      const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+      if (self?.kind === FEATURE_KIND.Aggregate) for (const c of self.childIds) trace.add(c);
+    });
+    for (const childId of trace) {
+      if (!hasOwnSeries(base, childId)) continue;
+      const next = setParentWithin(base, childId, featureId, extended, calendar);
+      if (next.from === null) continue;
+      base = next.histories;
+      restored.push({ featureId: childId, from: next.from });
+    }
+    // 延ばした錨の子の並びは終わらせる前のままなので、戻さなかった子（別の所へ移した子・居なくなった子）を
+    // 外すために、自分の子の並びも揃える。
+    if (trace.size > 0) parents.add(featureId);
+  }
 
   // **編集した地物自身が、その年には居ない親を指す形にしない**（1-1。子の開始年を親より前へ
   // 動かす、など）。その区間だけ親を外す（区間の外の所属は触らない）。
-  const parents = new Set<FeatureId>();
   for (const [parentId, intervals] of absentParentIntervals(base, featureId, calendar)) {
     base = clearParentWithin(base, [featureId], parentId, intervals, calendar);
     parents.add(parentId);
@@ -887,7 +984,7 @@ function coreEdit(
     base = materializeOwnSeries(base, [...parents], calendar).histories;
     base = syncAggregateChildIds(base, parents, calendar);
   }
-  return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents } };
+  return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents, restored, extended } };
 }
 
 /**
@@ -907,20 +1004,47 @@ export function editFeatureInterval(
 ): FeatureIntervalEditResult {
   const first = coreEdit(histories, featureId, op, calendar);
   if (!first.ok) return first;
+  let base = first.value.histories;
   const queue: FeatureId[] = [...first.value.touchedParents];
-  const ownAfter = first.value.histories.find((h) => h.featureId === featureId);
+  const cascaded: CascadedEnd[] = [];
+  const ownAfter = base.find((h) => h.featureId === featureId);
   const isAggregate =
     ownAfter?.series.entries.some((e) =>
       e.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate),
     ) === true;
+  if (isAggregate && first.value.extended.length > 0) {
+    // 終わりを外す・後ろへ延ばした期間のうち、戻した子が居ない区間（延ばした期間の途中で下位領域が終わった
+    // 形の後ろ側や、後の錨で再び現れるまでの間）は、下位領域を全て失った集約地物の規則で居なくする
+    // （5 回目の 1-1）。編集の前にはこの期間に居なかったので、前の状態は見ずに延ばした期間の中だけを見る
+    // （後ろ側だけでなく途中の空も。GPT の審査 1）。延ばした期間の全部に戻せる子が居なければ、子の居ない
+    // 集約地物を作ることになるので断る。
+    const emptyParts = intersectIntervals(emptyAggregateIntervals(base, featureId, calendar), first.value.extended, calendar);
+    if (emptyParts.length > 0) {
+      if (subtractIntervals(first.value.extended, emptyParts, calendar).length === 0) {
+        return { ok: false, reason: { code: 'noChildrenToRestore' } };
+      }
+      const step = coreEdit(
+        base,
+        featureId,
+        (series) => ({ ok: true, series: cutSeries(series, featureId, emptyParts, calendar) }),
+        calendar,
+      );
+      if (step.ok) {
+        base = step.value.histories;
+        for (const cut of emptyParts) cascaded.push({ featureId, at: cut.start, whole: false });
+        for (const p of step.value.touchedParents) queue.push(p);
+      }
+    }
+  }
   if (isAggregate) queue.push(featureId);
-  const ended = endEmptiedTails(first.value.histories, queue, calendar, histories);
+  const ended = endEmptiedTails(base, queue, calendar, histories);
   return {
     ok: true,
     histories: ended.histories,
     promoted: first.value.promoted,
     lost: first.value.lost,
-    cascaded: ended.cascaded,
+    cascaded: [...cascaded, ...ended.cascaded],
+    restored: first.value.restored,
   };
 }
 

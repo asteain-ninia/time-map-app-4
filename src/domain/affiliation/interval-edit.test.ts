@@ -25,6 +25,7 @@ import { timePointYear } from '../time/time-point';
 import { materializeOwnSeries } from './materialize';
 import {
   childrenPromotedByEnding,
+  cutSeries,
   editFeatureInterval,
   emptyAggregateIntervals,
   endRunAt,
@@ -81,8 +82,13 @@ function endAt(histories: readonly FeatureHistory[], id: string, year: number) {
   return editFeatureInterval(histories, fid(id), (s: AnchorSeries) => setEnd(s, anchorId, y(year), calendar), calendar);
 }
 
+/** 読み込みの検査の報告（履歴だけの入れ物。§5.39 のキャストはここ 1 か所）。 */
+function reportOf(histories: readonly FeatureHistory[]) {
+  return checkConsistency({ histories } as unknown as DomainProject, calendar);
+}
+
 function treeIssues(histories: readonly FeatureHistory[]): string[] {
-  const report = checkConsistency({ histories } as unknown as DomainProject, calendar);
+  const report = reportOf(histories);
   return report.inconsistencies
     .filter((i) => i.kind === 'tree-topology')
     .map((i) => `${i.detail ?? ''}@${i.atTime?.year ?? '?'}:${i.featureIds.map(String).join(',')}`);
@@ -545,5 +551,236 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
       },
     ];
     expect(planEnding(histories, fid('a'), y(1400), calendar)?.trimmedLaterRecords).toBe(1);
+  });
+});
+
+// --- バグ狩り 2026-11-08-5 の 1-1: 終わらせた集約地物の終わりを外す・後ろへ延ばすと、下位領域を戻す ---------
+//
+// 所有者の裁定（2026-11-08）: 終わらせたときに最上位になった下位領域を、延ばした期間だけ元の上位領域の下へ戻す。
+// その間に別の所へ移した下位領域は戻さない。延ばした期間の途中で下位領域が終わっていれば、居る間だけ戻す。
+
+function allIssues(histories: readonly FeatureHistory[]): string[] {
+  const report = reportOf(histories);
+  return report.inconsistencies
+    .filter((i) => i.kind === 'tree-topology' || i.kind === 'shape-preservation')
+    .map((i) => `${i.kind}/${i.detail ?? ''}@${i.atTime?.year ?? '?'}:${i.featureIds.map(String).join(',')}`);
+}
+
+/** 集約地物 `id` の、その年に効いている錨に終わりを置き直す（`null` = 継続中にする）。 */
+function setEndAt(histories: readonly FeatureHistory[], id: string, atYear: number, newEnd: number | null) {
+  const own = histories.find((h) => h.featureId === fid(id))!;
+  const r = resolveAt(own.series, y(atYear), calendar);
+  if (r.kind !== 'present') throw new Error('absent');
+  const anchorId = r.entry.anchor.id;
+  return editFeatureInterval(
+    histories,
+    fid(id),
+    (s: AnchorSeries) => setEnd(s, anchorId, newEnd === null ? null : y(newEnd), calendar),
+    calendar,
+  );
+}
+
+describe('editFeatureInterval — 終わらせた集約地物の終わりを外す・後ろへ延ばす（5 回目の 1-1）', () => {
+  /** 居候の子 a・b を持つ agg を 1500 年で終わらせた形（a・b は 1500 年から最上位で、自分の系列を持つ）。 */
+  function endedNested(): readonly FeatureHistory[] {
+    const ended = endAt(nested(), 'agg', 1500);
+    if (!ended.ok) throw new Error('rejected');
+    expect(allIssues(ended.histories)).toEqual([]);
+    return ended.histories;
+  }
+
+  it('症状の出る入力: 終わりを外すと、延ばした区間で子が元の所属に戻り、記録の食い違いを作らない', () => {
+    const result = setEndAt(endedNested(), 'agg', 1000, null);
+    if (!result.ok) throw new Error('rejected');
+    expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
+    expect(result.restored[0]!.from.year).toBe(1500);
+    expect(parentAt(result.histories, 'a', 1600)).toBe('agg');
+    expect(parentAt(result.histories, 'b', 3000)).toBe('agg');
+    expect(childIdsAt(result.histories, 'agg', 1600)).toEqual(['a', 'b']);
+    expect(allIssues(result.histories)).toEqual([]);
+  });
+
+  it('症状の出ない入力: 末端地物を終わらせてから終わりを外しても、何も戻すものは無い', () => {
+    const a = leafTile('a', 0, 0, 10, 10);
+    const histories: readonly FeatureHistory[] = [{ featureId: fid('a'), series: { entries: [entryOf('a', 1000, [a.feature], a.vertices)] } }];
+    const ended = endAt(histories, 'a', 1500);
+    if (!ended.ok) throw new Error('rejected');
+    const result = setEndAt(ended.histories, 'a', 1000, null);
+    if (!result.ok) throw new Error('rejected');
+    expect(result.restored).toEqual([]);
+    expect(parentAt(result.histories, 'a', 1600)).toBeNull();
+    expect(allIssues(result.histories)).toEqual([]);
+  });
+
+  it('終わりを後ろの年（1800 年）へ置き直すと、1500〜1800 年だけ戻る', () => {
+    const result = setEndAt(endedNested(), 'agg', 1000, 1800);
+    if (!result.ok) throw new Error('rejected');
+    expect(parentAt(result.histories, 'a', 1700)).toBe('agg');
+    expect(parentAt(result.histories, 'a', 1800)).toBeNull();
+    expect(parentAt(result.histories, 'agg', 1800)).toBeUndefined();
+    expect(allIssues(result.histories)).toEqual([]);
+  });
+
+  it('その間に別の上位領域へ移した子は戻さず、子の並びからも外す', () => {
+    // 終わらせた後、a を 1500 年から q の下へ移した形。
+    const q = leafTile('qq', 50, 0, 10, 10);
+    const base = endedNested();
+    const moved = base.map((h) => {
+      if (h.featureId !== fid('a')) return h;
+      return {
+        featureId: h.featureId,
+        series: {
+          entries: h.series.entries.map((e) =>
+            e.start.year < 1500
+              ? e
+              : {
+                  ...e,
+                  anchor: anchorOf(
+                    `${String(e.anchor.id)}-q`,
+                    e.anchor.snapshot.features.map((f) => (f.id === fid('a') ? withParentId(f, fid('q')) : f)),
+                    [...e.anchor.snapshot.vertices.byId.values()],
+                  ),
+                },
+          ),
+        },
+      };
+    });
+    const withQ: readonly FeatureHistory[] = [
+      ...moved,
+      { featureId: fid('q'), series: { entries: [entryOf('q', 1500, [aggregate('q', ['a']), q.feature], q.vertices)] } },
+    ];
+    expect(allIssues(withQ)).toEqual([]);
+    const result = setEndAt(withQ, 'agg', 1000, null);
+    if (!result.ok) throw new Error('rejected');
+    expect(result.restored.map((r) => String(r.featureId))).toEqual(['b']);
+    expect(parentAt(result.histories, 'a', 1600)).toBe('q');
+    expect(parentAt(result.histories, 'b', 1600)).toBe('agg');
+    expect(childIdsAt(result.histories, 'agg', 1600)).toEqual(['b']);
+    expect(allIssues(result.histories)).toEqual([]);
+  });
+
+  it('延ばした期間の途中で子が終わっていれば、居る間だけ戻す。子が全部居なくなった年からは集約地物も終わる', () => {
+    const base = endedNested();
+    const aEnded = endAt(base, 'a', 1700);
+    if (!aEnded.ok) throw new Error('rejected');
+    const result = setEndAt(aEnded.histories, 'agg', 1000, null);
+    if (!result.ok) throw new Error('rejected');
+    expect(parentAt(result.histories, 'a', 1600)).toBe('agg');
+    expect(parentAt(result.histories, 'a', 1700)).toBeUndefined();
+    expect(childIdsAt(result.histories, 'agg', 1600)).toEqual(['a', 'b']);
+    expect(childIdsAt(result.histories, 'agg', 1800)).toEqual(['b']);
+    expect(allIssues(result.histories)).toEqual([]);
+
+    const bEnded = endAt(aEnded.histories, 'b', 1700);
+    if (!bEnded.ok) throw new Error('rejected');
+    const both = setEndAt(bEnded.histories, 'agg', 1000, null);
+    if (!both.ok) throw new Error('rejected');
+    expect(childIdsAt(both.histories, 'agg', 1600)).toEqual(['a', 'b']);
+    // 1700 年からは下位領域が 1 件も居ないので、集約地物もそこで終わる（削除・所属変更と同じ規則）。
+    expect(parentAt(both.histories, 'agg', 1700)).toBeUndefined();
+    expect(both.cascaded.map((c) => `${String(c.featureId)}@${String(c.at.year)}`)).toEqual(['agg@1700']);
+    expect(allIssues(both.histories)).toEqual([]);
+  });
+
+  it('延ばした期間に戻せる子が 1 件も居なければ断る（子の居ない集約地物を作らない）', () => {
+    // 終わらせた後に、a・b の 1500 年からの記録を無くした形（1500 年ちょうどからは居ない）。
+    const gone = endedNested().map((h) =>
+      h.featureId === fid('a') || h.featureId === fid('b')
+        ? { featureId: h.featureId, series: cutSeries(h.series, h.featureId, [{ start: y(1500), end: null }], calendar) }
+        : h,
+    );
+    expect(parentAt(gone, 'a', 1500)).toBeUndefined();
+    const result = setEndAt(gone, 'agg', 1000, null);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason?.code).toBe('noChildrenToRestore');
+  });
+
+  it('多段: 帝国 G ＞ 連邦 agg ＞ 州 a・b で、G の終わりを外すと agg だけが G の下へ戻り、a・b は agg の下のまま', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'agg');
+    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const histories: readonly FeatureHistory[] = [
+      {
+        featureId: fid('G'),
+        series: { entries: [entryOf('G', 1000, [aggregate('G', ['agg']), aggregate('agg', ['a', 'b'], 'G'), a.feature, b.feature], [...a.vertices, ...b.vertices])] },
+      },
+    ];
+    const ended = endAt(histories, 'G', 1500);
+    if (!ended.ok) throw new Error('rejected');
+    expect(ended.promoted.map(String)).toEqual(['agg']);
+    expect(parentAt(ended.histories, 'a', 1600)).toBe('agg');
+    const result = setEndAt(ended.histories, 'G', 1000, null);
+    if (!result.ok) throw new Error('rejected');
+    expect(result.restored.map((r) => String(r.featureId))).toEqual(['agg']);
+    expect(parentAt(result.histories, 'agg', 1600)).toBe('G');
+    expect(parentAt(result.histories, 'a', 1600)).toBe('agg');
+    expect(childIdsAt(result.histories, 'G', 1600)).toEqual(['agg']);
+    expect(allIssues(result.histories)).toEqual([]);
+  });
+
+  it('後の錨の開始を前の記録の終わりまで前へ動かしても、増えた区間で子の所属は変えない（GPT の審査 2）', () => {
+    // P は 1000〜1500 年に子 A、2000 年から子 B。B は 2000 年より前は最上位（自分の系列）。
+    // P の 2000 年の錨の開始を 1500 年へ動かす: 増えた 1500〜2000 年は前の終わりに接するが、延ばしたのではない。
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10);
+    const histories: readonly FeatureHistory[] = [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            entryOf('P', 1000, [aggregate('P', ['a']), a.feature], a.vertices, 1500),
+            entryOf('P', 2000, [aggregate('P', ['b'])], []),
+          ],
+        },
+      },
+      { featureId: fid('b'), series: { entries: [entryOf('b', 1000, [b.feature], b.vertices), entryOf('b', 2000, [withParentId(b.feature, fid('P'))], b.vertices)] } },
+    ];
+    expect(allIssues(histories)).toEqual([]);
+    const own = histories.find((h) => h.featureId === fid('P'))!;
+    const anchorId = own.series.entries[1]!.anchor.id;
+    const result = editFeatureInterval(histories, fid('P'), (s: AnchorSeries) => changeStart(s, anchorId, y(1500), calendar), calendar);
+    if (!result.ok) throw new Error('rejected');
+    expect(result.restored).toEqual([]);
+    expect(parentAt(result.histories, 'b', 1700)).toBeNull();
+  });
+
+  it('延ばした期間の全部に子が居なければ、後の錨に子が居ても断る（途中の空。GPT の審査 1）', () => {
+    // P は 1000〜1500 年に子 A（1500 年から別の上位領域 Q へ）、2000 年から子 B。P の最初の錨の終わりを外す。
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P');
+    const q = leafTile('qq', 50, 0, 10, 10);
+    const histories: readonly FeatureHistory[] = [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            entryOf('P', 1000, [aggregate('P', ['a'])], [], 1500),
+            entryOf('P', 2000, [aggregate('P', ['b']), b.feature], b.vertices),
+          ],
+        },
+      },
+      { featureId: fid('a'), series: { entries: [entryOf('a', 1000, [a.feature], a.vertices), entryOf('a', 1500, [withParentId(a.feature, fid('Q'))], a.vertices)] } },
+      { featureId: fid('Q'), series: { entries: [entryOf('Q', 1500, [aggregate('Q', ['a']), q.feature], q.vertices)] } },
+    ];
+    expect(allIssues(histories)).toEqual([]);
+    const result = setEndAt(histories, 'P', 1000, null);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason?.code).toBe('noChildrenToRestore');
+  });
+
+  it('開始年を前へ動かした区間（B74 の形）では戻さない（終わりの側だけ）', () => {
+    // a は 1000 年より前から最上位で居り、1000 年に agg の子になった形。agg の開始を 800 年へ動かしても
+    // 800〜1000 年の a は最上位のまま（B74 は別の裁定「末端地物にする」で、この直しの対象ではない）。
+    const a = leafTile('a', 0, 0, 10, 10);
+    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const histories: readonly FeatureHistory[] = [
+      { featureId: fid('a'), series: { entries: [entryOf('a', 500, [a.feature], a.vertices), entryOf('a', 1000, [withParentId(a.feature, fid('agg'))], a.vertices)] } },
+      { featureId: fid('agg'), series: { entries: [entryOf('agg', 1000, [aggregate('agg', ['a', 'b']), b.feature], b.vertices)] } },
+    ];
+    const own = histories.find((h) => h.featureId === fid('agg'))!;
+    const anchorId = own.series.entries[0]!.anchor.id;
+    const result = editFeatureInterval(histories, fid('agg'), (s: AnchorSeries) => changeStart(s, anchorId, y(800), calendar), calendar);
+    if (!result.ok) throw new Error('rejected');
+    expect(result.restored).toEqual([]);
+    expect(parentAt(result.histories, 'a', 900)).toBeNull();
   });
 });
