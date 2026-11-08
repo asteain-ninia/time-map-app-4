@@ -23,6 +23,7 @@ import {
   placeVertices,
   worldToClient,
 } from './helpers';
+import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 async function countListed(page: Page, name: string): Promise<number> {
   await page.getByTestId('sidebar-tab-list').click();
@@ -59,7 +60,7 @@ test('1-3: 最初の錨を消す板は、次の錨の年から始まると言い
     await jumpToYear(page, 2000);
     await selectInList(page, '', face.faceId);
     await page.getByTestId('sidebar-tab-properties').click();
-    await page.getByLabel('名前', { exact: true }).fill('二千年の名');
+    await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true }).fill('二千年の名');
     await page.getByTestId('save-button').click();
     await openPropertySection(page, 'anchor-section');
     await expect(page.locator('[data-testid^="anchor-row-"]')).toHaveCount(2);
@@ -97,7 +98,7 @@ test('1-3: 2 本目の錨を消す板は、今までどおり 1 つ前の姿が�
     await jumpToYear(page, 2000);
     await selectInList(page, '', face.faceId);
     await page.getByTestId('sidebar-tab-properties').click();
-    await page.getByLabel('名前', { exact: true }).fill('二千年の名');
+    await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true }).fill('二千年の名');
     await page.getByTestId('save-button').click();
     await openPropertySection(page, 'anchor-section');
     await expect(page.locator('[data-testid^="anchor-row-"]')).toHaveCount(2);
