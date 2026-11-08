@@ -50,7 +50,7 @@ import { isMultiPolygonEmpty, quantizedEqual, type GeoMultiPolygon } from '../ge
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { buildDirectDomainShape } from '../promotion/direct-domain';
+import { buildDirectDomainShape, collectLeafShapeVertices } from '../promotion/direct-domain';
 import {
   deterministicMint,
   effectiveStateAt,
@@ -244,13 +244,13 @@ function carveDirectDomains(
       const ddShape = resolveLeafShape(dd.shape, ddStore);
       const childShape = resolveLeafShape(child.shape, state.store);
       if (ddShape === undefined || childShape === undefined) return;
-      const ddVertices: Vertex[] = [];
-      for (const ring of dd.shape.rings) {
-        for (const vid of ring.vertexIds) {
-          const body = ddStore.byId.get(vid);
-          if (body !== undefined) ddVertices.push(body);
-        }
-      }
+      // 直轄領の自分の頂点を先に、新しい面の頂点をあとに並べる。削って新しく生まれる境の角は新しい面の
+      // 角そのものなので、座標の照合で新しい面の id に当たる（B192。1 人目の `buildDirectDomainForLeaf` と
+      // 同じ決まり。あとで新しい面の角を動かすと直轄領も一緒に動く）。
+      const ddVertices: Vertex[] = [
+        ...collectLeafShapeVertices(new Map([[dd.id, dd]]), new Map(), ddStore, [dd.id]),
+        ...collectLeafShapeVertices(new Map([[child.id, child]]), new Map(), state.store, [child.id]),
+      ];
       if (!overlapsAcrossSeam(ddShape, childShape)) return; // 重ならない → この錨は触らない。
       const cut = subtractAcrossSeam(ddShape, childShape, ddVertices.map((v) => v.coordinate));
       // 削れない → この錨は触らない。重なりが残るが黙って消えはしない: 確定の重なりの検出は足した面が効く

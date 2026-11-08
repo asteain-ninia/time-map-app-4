@@ -25,7 +25,8 @@ import {
   type GeoRing,
 } from '../geometry/index';
 import { rewrapRing, storedCoordinate } from '../geo/index';
-import type { RingId, VertexId } from '../ids';
+import { FEATURE_KIND, type Feature } from '../feature';
+import type { FeatureId, RingId, VertexId } from '../ids';
 import {
   createHoleRing,
   createShape,
@@ -33,7 +34,7 @@ import {
   type Ring,
   type Shape,
 } from '../ring';
-import { createVertex, type Vertex } from '../vertex';
+import { createVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { MSG_DIRECT_DOMAIN_NAME_SUFFIX } from './messages';
 
@@ -80,6 +81,55 @@ export interface DirectDomainIdPorts {
 // ---------------------------------------------------------------------------
 // 差分 GeoMultiPolygon → Shape (mint vertices + rings; 片落とし禁止 教訓 5.1)
 // ---------------------------------------------------------------------------
+
+/**
+ * `ids` の地物（と、その下の全部の子孫）のうち末端の形が引く頂点の体を、`store` から集めて返す
+ * （同じ id は 1 回。並びは地物の並び → 輪の並び → 頂点の並び）。
+ *
+ * **直轄領と境を接する相手の頂点を、直轄領に使い回させるための 1 本**（B192）。直轄領の形は
+ * 「元の形 − 子の和」の差分から組むので、子との境の頂点は計算で新しく生まれる。そのまま採番すると
+ * 座標は同じでも id が別になり、あとで子の角を動かしても直轄領は付いてこない（外へ動かすと重なりの板、
+ * 内へ動かすと穴。B152）。差分の結果に残る子の角は子の頂点そのものなので、ここで集めた体を
+ * {@link buildDirectDomainShape} の `reuseVertices` と、`subtractAcrossSeam` の「消えても戻す点」の
+ * 両方へ渡せば、座標の照合で子の id に当たる（共有頂点の連動 FR-30 で一緒に動く）。
+ *
+ * 集めるのは末端の形だけ（集約地物は形を持たない。子が集約地物なら、その下の末端 ― 子の直轄領も
+ * 含む ― が直轄領と境を接する）。子を持つ末端は、自分の形と子孫の形の両方。`store` に体の無い id は
+ * 飛ばす。純粋。
+ */
+export function collectLeafShapeVertices(
+  byId: ReadonlyMap<FeatureId, Feature>,
+  childrenOf: ReadonlyMap<FeatureId, readonly FeatureId[]>,
+  store: VertexStore,
+  ids: readonly FeatureId[],
+): Vertex[] {
+  const out: Vertex[] = [];
+  const seenVertex = new Set<VertexId>();
+  const seenFeature = new Set<FeatureId>();
+  const stack = [...ids].reverse();
+  while (stack.length > 0) {
+    const id = stack.pop();
+    if (id === undefined || seenFeature.has(id)) continue;
+    seenFeature.add(id);
+    const feature = byId.get(id);
+    if (feature === undefined) continue;
+    if (feature.kind === FEATURE_KIND.Leaf) {
+      for (const ring of feature.shape.rings) {
+        for (const vid of ring.vertexIds) {
+          if (seenVertex.has(vid)) continue;
+          seenVertex.add(vid);
+          const body = store.byId.get(vid);
+          if (body !== undefined) out.push(body);
+        }
+      }
+      // 末端でも子を持つことがある（形を持ったまま下位領域を持つ、修復前の形）。面積の解決（`resolveFeatureArea`）は
+      // その末端と子の和を引くので、頂点も同じ範囲を歩く（GPT の審査 2026-11-08 の 3）。
+    }
+    const kids = childrenOf.get(id) ?? [];
+    for (let i = kids.length - 1; i >= 0; i -= 1) stack.push(kids[i]!);
+  }
+  return out;
+}
 
 /** The materialised 直轄領 形状 plus every newly-minted vertex it references. */
 export interface BuiltDirectDomainShape {

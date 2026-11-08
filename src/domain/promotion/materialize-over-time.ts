@@ -37,6 +37,8 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
+import { restoreDroppedPoints } from '../geo/long-edge';
+import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import { quantizeCoordinate } from '../geometry/index';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
@@ -56,6 +58,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
+import { collectLeafShapeVertices } from './direct-domain';
 import { buildDirectDomainForLeaf, promoteFeature, type DirectDomainMintPorts } from './promote';
 
 /** プロジェクトのどこかにある地物・頂点・輪の id を全部（採番で避ける）。 */
@@ -162,21 +165,47 @@ export function splitHistoryAt(
 }
 
 /**
- * `targetId` を親にする地物（子）の記録の境目の年（子を載せる錨の **始まり** と **実際に効く終わり**）。
+ * `targetId` の子孫（どこかの錨で `targetId` を上位領域と書く地物と、そのまた下位領域、…）の id。
+ * 年を問わず全部の錨から集める（候補の年を拾うため。その年に本当に子孫かは `directChildrenAt` が見る）。
+ */
+function descendantIdsEver(project: DomainProject, targetId: FeatureId): ReadonlySet<FeatureId> {
+  const out = new Set<FeatureId>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const history of project.histories) {
+      for (const entry of history.series.entries) {
+        for (const f of entry.anchor.snapshot.features) {
+          if (f.id === targetId || out.has(f.id) || f.parentId === undefined) continue;
+          if (f.parentId === targetId || out.has(f.parentId)) {
+            out.add(f.id);
+            grew = true;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * `targetId` の子孫の記録の境目の年（子孫を載せる錨の **始まり** と **実際に効く終わり**）。
  * 子の集合や形が変わりうるのはこの年だけ。昇順で重複なし。純粋。
+ *
+ * 直接の子だけでなく孫以下の錨も見る（子が集約地物で孫の形だけが後の年で変わる形。候補が増えても、子の形の鍵
+ * （`childShapeKey`）が同じ年では直轄領を割らないので、錨は増えない。GPT の審査 2026-11-08 の 1）。
  */
 function childBoundaryCandidates(
   project: DomainProject,
   targetId: FeatureId,
   calendar: Calendar,
 ): TimePoint[] {
+  const descendants = descendantIdsEver(project, targetId);
   const found: TimePoint[] = [];
   for (const history of project.histories) {
     const entries = history.series.entries;
     entries.forEach((entry, i) => {
-      const hasChild = entry.anchor.snapshot.features.some(
-        (f) => f.id !== targetId && f.parentId === targetId,
-      );
+      const hasChild = entry.anchor.snapshot.features.some((f) => descendants.has(f.id));
       if (!hasChild) return;
       found.push(entry.start);
       const end = entryEffectiveEnd(entries, i, calendar);
@@ -249,7 +278,15 @@ function childShapeKey(children: ChildrenAt): string {
       parts.push([idToString(id), 'unresolved']);
       continue;
     }
-    const polygons = res.area.map((polygon) =>
+    // 直轄領は子の境の頂点を子の id で引く（B192）ので、和の形が同じでも、境の上の頂点（隣り合う孫の継ぎ目など、
+    // 和で消えて辺へ戻す点）が動いたら直轄領も割らないと、同じ id の体が年の間で食い違う。直轄領を作るときと
+    // 同じ戻し方（`restoreDroppedPoints`）で境の上の頂点を戻した形を鍵にする。境に乗らない頂点は鍵に入らない
+    // （動いても錨は増えない）。GPT の審査 2026-11-08 の 2。
+    const aligned = alignMultiPolygon(res.area, referenceLonForMultiPolygon(res.area));
+    const keep = collectLeafShapeVertices(forest.byId, forest.childrenOf, children.store, [id]).map(
+      (v) => v.coordinate,
+    );
+    const polygons = restoreDroppedPoints(aligned, keep).map((polygon) =>
       polygon.map((ring) =>
         ring.map((c) => {
           const q = quantizeCoordinate(c);

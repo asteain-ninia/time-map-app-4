@@ -247,11 +247,12 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
     expect(idsAfter.has(idToString(cId))).toBe(true);
   });
 
-  it('mints the 直轄領 feature/ring ids DISJOINT from every existing id; reuses only the original vertex ids at the same coordinate', () => {
+  it('mints the 直轄領 feature/ring ids DISJOINT from every existing id; vertex ids are the original and child vertices reused at the same coordinate (no fresh vertex for a child fully inside)', () => {
     const { project } = leafWithChildProject();
     const idsBefore = rawIds(project);
     // 元の頂点の座標（B39 の手直し 2 回目 / 検証 2-4: 分け残しは元の面の外周の頂点 id を座標の一致で
-    // 引き継ぐ ―― 隣との共有を切らない。新しく生まれる角だけを採番する）。
+    // 引き継ぐ ―― 隣との共有を切らない。B192（2026-11-08）からは子との境の頂点も子の id を引き継ぐので、
+    // 親の中に収まる子では新しく採番する頂点は無い）。
     const coordBefore = new Map<string, string>();
     for (const h of project.histories) {
       for (const e of h.series.entries) {
@@ -285,7 +286,7 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
       }
     }
     expect(introduced.size).toBeGreaterThan(0);
-    expect(fresh).toBeGreaterThan(0); // 子を引いて生まれた角は新しく採番する
+    expect(fresh).toBe(0); // 子との境の角は子の頂点 id を引く（B192）。親の辺と子の辺の交点だけが新しい採番になる
     for (const id of introduced) expect(idsBefore.has(id)).toBe(false);
   });
 
