@@ -19,7 +19,7 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature, createLineFeature, createPointFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { createShape, createTerritoryRing } from '../../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -173,5 +173,73 @@ describe('1-1: 面の上にある線・点の頂点は、面の縁で止めず�
     const { slid, neighbours } = slideOneFrame(project({ lineOnEdge: true }), session, { lon: 30, lat: 10 });
     expect(neighbours.edges.length).toBeGreaterThan(0);
     expect(slid.position.lon).toBeLessThanOrEqual(22);
+  });
+});
+
+/**
+ * 面 A（[0,20]²）に穴 H（[6,14]²）があり、穴の頂点 h-1 (14,6) を線 L（(10,10)→h-1）が共有している（B173）。
+ */
+function holeSharedWithLineProject(): DomainProject {
+  const a0 = createVertex(asVertexId('a-0'), createCoordinate(0, 0));
+  const a1 = createVertex(asVertexId('a-1'), createCoordinate(20, 0));
+  const a2 = createVertex(asVertexId('a-2'), createCoordinate(20, 20));
+  const a3 = createVertex(asVertexId('a-3'), createCoordinate(0, 20));
+  const h0 = createVertex(asVertexId('h-0'), createCoordinate(6, 6));
+  const h1 = createVertex(asVertexId('h-1'), createCoordinate(14, 6));
+  const h2 = createVertex(asVertexId('h-2'), createCoordinate(14, 14));
+  const h3 = createVertex(asVertexId('h-3'), createCoordinate(6, 14));
+  const l0 = createVertex(asVertexId('l-0'), createCoordinate(10, 10));
+  const territory = asRingId('leaf-a-r');
+  const a = createLeafFeature(
+    asFeatureId('leaf-a'),
+    createBasicAttributes('A国', 0, 100),
+    COLOR,
+    createShape([
+      createTerritoryRing(territory, [a0.id, a1.id, a2.id, a3.id]),
+      createHoleRing(asRingId('leaf-a-h'), [h0.id, h1.id, h2.id, h3.id], territory),
+    ]),
+  );
+  const line = createLineFeature(asFeatureId('line-l'), createBasicAttributes('街道', 0, 100), COLOR, [l0.id, h1.id]);
+  return {
+    histories: [
+      singleAnchorHistory('leaf-a', [a, line], createVertexStore([a0, a1, a2, a3, h0, h1, h2, h3, l0]), 0),
+    ],
+    settings: DEFAULT_SETTINGS,
+    baseMap: DEFAULT_BASEMAP,
+  };
+}
+
+describe('B173: 面の穴と共有した頂点を線の側から引いても、穴の頂点は面の外へ出ない（FR-89）', () => {
+  it('穴の頂点を線の側から面の外周の外へ引くと、面の側から引いたときと同じく外周で止まる', () => {
+    const fromLine = slideOneFrame(holeSharedWithLineProject(), vertexDrag('line-l', 'h-1', { lon: 14, lat: 6 }), {
+      lon: 30,
+      lat: 6,
+    });
+    expect(fromLine.neighbours.containment).toBeDefined();
+    expect(fromLine.slid.position.lon).toBeLessThanOrEqual(20);
+    // 面の側から引くとき（実機では `ringIdForVertex` が輪の id を入れる）と同じ位置で止まる。
+    const fromArea = slideOneFrame(
+      holeSharedWithLineProject(),
+      beginDrag(
+        {
+          tool: EDIT_TOOL.VertexMove,
+          featureId: asFeatureId('leaf-a'),
+          vertexId: asVertexId('h-1'),
+          ringId: asRingId('leaf-a-h'),
+        },
+        { lon: 14, lat: 6 },
+      ),
+      { lon: 30, lat: 6 },
+    );
+    expect(fromArea.slid.position.lon).toBeLessThanOrEqual(20);
+    expect(fromLine.slid.position).toEqual(fromArea.slid.position);
+  });
+
+  it('面の外周の頂点を線の側から引くときは、今までどおり留める範囲は無い', () => {
+    const { neighbours } = slideOneFrame(project({ shared: true }), vertexDrag('line-l', 'a-2', { lon: 20, lat: 20 }), {
+      lon: 21,
+      lat: 21,
+    });
+    expect(neighbours.containment).toBeUndefined();
   });
 });

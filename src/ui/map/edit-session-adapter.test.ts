@@ -608,6 +608,23 @@ describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
     expect(dispatcher.activeCount).toBe(0);
   });
 
+  // B174: 何も変わらなかった（押した位置へ戻して離した）ときは結果に地物が無いので、どの地物の辺を
+  // 引いたかは、確定に渡した局面から読む。線の辺なら「隣の地物の中へは引けない」の話をしない。
+  it('B174: 押した位置へ戻して離すと、確定に渡した局面（辺の持ち主の地物）が結果と一緒に届く', () => {
+    const received: { outcome: ReleaseOutcome<FakeState>; session: DragSession }[] = [];
+    const { dispatcher, log } = edgeSetup({
+      onReleased: (outcome, _tool, session) => received.push({ outcome, session }),
+    });
+    dispatcher.pointerDown(ptr(1, 10, 10));
+    dispatcher.pointerMove(ptr(1, 40, 40)); // しきい値を越えて引く
+    dispatcher.pointerUp(ptr(1, 10, 10)); // 押した位置へ戻して離す
+    expect(log.applyProposal).toBe(0);
+    expect(received).toHaveLength(1);
+    expect(received[0]!.outcome.kind).toBe('no-op');
+    expect(received[0]!.session.target.tool).toBe(EDIT_TOOL.EdgeAdd);
+    expect(received[0]!.session.target.featureId).toBe(asFeatureId('L'));
+  });
+
   it('an edge hit with NO minter injected stays plain selection (no half edit, no confirm)', () => {
     // Omit nextVertexId: begin must return false and no session / confirm is owed.
     const { dispatcher, log, outcomes } = setup(EDGE);

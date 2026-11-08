@@ -279,6 +279,60 @@ function nearestEdgeOf(
   return best;
 }
 
+/**
+ * 線分 from→to の内部が、候補のどれかの**厳密な内側**を通るなら、その候補（B163）。
+ *
+ * 交差の検出（{@link crossingParameter}）は始点でのふれあい（t≈0）を交差に数えないので、
+ * 候補の境界の上にある始点からそのまま内側へ向かう線分の**入口**は見つからない。出口の辺が
+ * あれば出口を入口と誤認してそこまで進み、出口も境界の上や頂点なら素通りしていた。
+ *
+ * 前提: from→to の途中に候補の辺との交差が無い（呼び手が最初の交差で切ってから渡す）。
+ * そのとき開区間の点は全部同じ側にあるので、中点 1 点で判定できる（辺を 1 周なめ直さない）。
+ * `skip` は、始点が丸めでそのほんの内側に読まれている持ち主（既存の接触の枝）で、見ない。
+ */
+function legEntersCandidate(
+  from: WorldCoordinate,
+  to: WorldCoordinate,
+  candidates: readonly CandidateTerminal[],
+  skip?: CandidateTerminal,
+): CandidateTerminal | undefined {
+  const motion = sub(to, from);
+  if (dot(motion, motion) < EPS2) return undefined;
+  const mid = add(from, { lon: motion.lon / 2, lat: motion.lat / 2 });
+  for (const c of candidates) {
+    if (c === skip) continue;
+    if (pointInPolygon(mid, c.polygon) === POINT_LOCATION.Inside) return c;
+  }
+  return undefined;
+}
+
+/**
+ * 接線の滑りの脚 from→to を、候補の中を通らない範囲に切り詰める（B163）。終点だけを見ると、
+ * 滑りの途中にある別の候補を横切れた。
+ *  - 途中で候補の辺を横切るなら、最初の交点まで（交点はその辺の直線の上へ投影して、丸めで
+ *    内側へ落ちないようにする。ほかの枝と同じ 1 本の投影）。
+ *  - 横切らなくても中点が候補の内側なら（from が境界の上で、そのまま中へ入る形）、from に留める。
+ * `skip` は {@link legEntersCandidate} と同じ持ち主の片で、中点の判定からだけ外す。辺は持ち主の
+ * ものも全部見る（持ち主の角を越える滑りは角で止まる。境界のちょうど上から滑る枝と同じ動き）。
+ * 地物の id で辺を外すと、同じ地物の別の片（飛び地）や同じ片の凹みの張り出しの辺まで見なくなり、
+ * 中点がその外なら横切れた（GPT の審査 1）。
+ */
+function clipSlideLeg(
+  from: WorldCoordinate,
+  to: WorldCoordinate,
+  edges: readonly BoundaryEdge[],
+  candidates: readonly CandidateTerminal[],
+  skip?: CandidateTerminal,
+): WorldCoordinate {
+  const contact = firstContact(from, to, edges);
+  let end = to;
+  if (contact !== undefined) {
+    const motion = sub(to, from);
+    end = projectOntoEdge(add(from, { lon: motion.lon * contact.t, lat: motion.lat * contact.t }), contact.edge);
+  }
+  return legEntersCandidate(from, end, candidates, skip) === undefined ? end : from;
+}
+
 export interface SlideInput {
   /** Where the dragged vertex started this frame (the previous accepted position). */
   readonly start: WorldCoordinate;
@@ -580,10 +634,12 @@ export function constrainSlide(input: SlideInput): SlideResult {
       }
       if (edge === undefined) break; // no edge to slide along → cannot move safely.
       const tangent = tangentialComponent(motion, edge.a, edge.b);
-      const slidTarget = add(pos, tangent);
       // If the tangential slide still lands inside, give up the rest of the motion
       // (a concave pocket): hold at the current position.
-      if (isInsideAnyCandidate(slidTarget, candidates) !== undefined) break;
+      if (isInsideAnyCandidate(add(pos, tangent), candidates) !== undefined) break;
+      // 滑りの途中にある別の候補は横切らない（B163）。持ち主は始点がそのほんの内側なので見ない。
+      const slidTarget = clipSlideLeg(pos, add(pos, tangent), edges, candidates, startInside);
+      if (len(sub(slidTarget, pos)) < EPS) break;
       collided = true;
       boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
       pos = slidTarget;
@@ -592,39 +648,46 @@ export function constrainSlide(input: SlideInput): SlideResult {
 
     // FRESH CROSSING: earliest proper crossing of the moved segment.
     const contact = firstContact(pos, target, edges);
-    if (contact === undefined) {
-      // No crossing AND start outside: but guard against the target landing inside
-      // via a path that only grazed (endpoint-touch). If the target is inside a
-      // candidate, hold at the pre-target position (don't penetrate).
-      if (isInsideAnyCandidate(target, candidates) !== undefined) {
-        // Slide along the nearest candidate's edge instead of penetrating.
-        const owner = isInsideAnyCandidate(target, candidates);
-        const edge = owner === undefined ? undefined : nearestEdgeOf(pos, owner, edges);
-        if (edge === undefined) {
-          // Cannot resolve: stop short at current position.
-          return { position: pos, boundaries, collided: collided || boundaries.length > 0 };
-        }
-        const tangent = tangentialComponent(sub(target, pos), edge.a, edge.b);
-        const slidTarget = add(pos, tangent);
-        collided = true;
-        boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
-        if (isInsideAnyCandidate(slidTarget, candidates) !== undefined) break;
-        pos = slidTarget;
-        break;
+    // 最初の交差まで（無ければ目的地まで）の脚。交差は始点でのふれあいを拾わないので、始点が候補の
+    // 境界の上でそのまま内側へ向かう形は、この脚の中点で見る（B163。`legEntersCandidate`）。
+    // 交差があるときの脚の終点は、下の fresh-crossing の `contactPoint` と同じ値（同じ投影）。
+    const legEnd =
+      contact === undefined
+        ? target
+        : projectOntoEdge(add(pos, { lon: motion.lon * contact.t, lat: motion.lat * contact.t }), contact.edge);
+    const entered = legEntersCandidate(pos, legEnd, candidates);
+    // 内側へ向かう始点（境界の上）、または交差の無いまま目的地が内側（頂点のすぐ手前から入る形）:
+    // 隣の中へは入れず、始点に近い辺に沿う成分だけを残す。
+    const penetrated = entered ?? (contact === undefined ? isInsideAnyCandidate(target, candidates) : undefined);
+    if (penetrated !== undefined) {
+      const edge = nearestEdgeOf(pos, penetrated, edges);
+      if (edge === undefined) {
+        // Cannot resolve: stop short at current position.
+        return { position: pos, boundaries, collided: collided || boundaries.length > 0 };
       }
+      const tangent = tangentialComponent(motion, edge.a, edge.b);
+      collided = true;
+      boundaries.push({ featureId: edge.featureId, edgeKey: edge.edgeKey });
+      // 滑った先が内側なら留まる（凹み）。滑りの途中の別の候補も横切らない（B163）。
+      if (isInsideAnyCandidate(add(pos, tangent), candidates) !== undefined) break;
+      const slidTarget = clipSlideLeg(pos, add(pos, tangent), edges, candidates);
+      if (len(sub(slidTarget, pos)) < EPS) break;
+      pos = slidTarget;
+      break;
+    }
+    if (contact === undefined) {
       pos = target;
       break;
     }
 
     // Move up to (just before) the contact point, then slide the remainder.
-    const motionToContact = { lon: motion.lon * contact.t, lat: motion.lat * contact.t };
     // The raw crossing parameter carries floating-point NORMAL error, so the point
     // `start + t·motion` lands a hair OFF the contacted edge line; on an OBLIQUE edge
     // that micro-offset can read as STRICTLY INSIDE the candidate. Project the contact
     // point exactly onto the contacted edge LINE so it sits on the boundary, not a hair
     // past it — the SAME correction the containment path already applies (技術方針 R2,
-    // 単一真実源: one projection helper for both slide paths).
-    const contactPoint = projectOntoEdge(add(pos, motionToContact), contact.edge);
+    // 単一真実源: one projection helper for both slide paths). (`legEnd` above.)
+    const contactPoint = legEnd;
     const remaining = sub(target, contactPoint);
     const tangent = tangentialComponent(remaining, contact.edge.a, contact.edge.b);
     collided = true;

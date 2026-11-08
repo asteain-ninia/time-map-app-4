@@ -742,3 +742,105 @@ describe('constrainSlide — 始点が候補の境界のほんの内側のとき
     expect(r.position.lon).toBeGreaterThan(-2);
   });
 });
+
+/** 線分 a→b を刻んで、どの点も候補の厳密な内側に無いことを見る（下書きが隣を横切って見えないこと）。 */
+function legStaysOutside(a: { lon: number; lat: number }, b: { lon: number; lat: number }, polygons: readonly GeoPolygon[]): boolean {
+  for (let i = 0; i <= 64; i += 1) {
+    const k = i / 64;
+    const p = { lon: a.lon + (b.lon - a.lon) * k, lat: a.lat + (b.lat - a.lat) * k };
+    if (polygons.some((poly) => isPointStrictlyInside(p, poly))) return false;
+  }
+  return true;
+}
+
+describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中を通る形（B163）', () => {
+  // 交差の検出は始点でのふれあい（t≈0）を外すので、境界の上から内側へ向かう線分の入口は見つからない。
+  // 出口が別の辺なら出口を入口と誤認してそこまで進み、出口も境界の上や頂点なら素通りしていた。
+  it('左辺の上から反対側の辺の上へ: 面を横切らない（素通りしていた形）', () => {
+    const r = constrainSlide({ start: coord(0, 2), target: coord(4, 2), edges: SQUARE_EDGES, candidates: [SQUARE_CAND] });
+    expect(r.position.lon).toBeLessThan(0.001);
+    expect(legStaysOutside(coord(0, 2), r.position, [SQUARE])).toBe(true);
+  });
+
+  it('左辺の上から面の向こう側へ: 出口の辺まで進まない', () => {
+    const r = constrainSlide({ start: coord(0, 2), target: coord(6, 2), edges: SQUARE_EDGES, candidates: [SQUARE_CAND] });
+    expect(r.position.lon).toBeLessThan(0.001);
+  });
+
+  it('左辺の上から斜めに上辺を抜ける引き: 面の中へ入らず、左辺に沿う成分だけが残る', () => {
+    const r = constrainSlide({ start: coord(0, 1), target: coord(1, 7), edges: SQUARE_EDGES, candidates: [SQUARE_CAND] });
+    expect(r.position.lon).toBeLessThan(0.001);
+    expect(legStaysOutside(coord(0, 1), r.position, [SQUARE])).toBe(true);
+  });
+
+  it('辺に沿う滑りの途中にある別の面 U は横切らない（終点だけを見ていた形）', () => {
+    const U: GeoPolygon = [[coord(-1, 5), coord(1, 5), coord(1, 7), coord(-1, 7)]];
+    const uEdges: BoundaryEdge[] = [
+      { featureId: 'U', edgeKey: 'u:0', a: coord(-1, 5), b: coord(1, 5) },
+      { featureId: 'U', edgeKey: 'u:1', a: coord(1, 5), b: coord(1, 7) },
+      { featureId: 'U', edgeKey: 'u:2', a: coord(1, 7), b: coord(-1, 7) },
+      { featureId: 'U', edgeKey: 'u:3', a: coord(-1, 7), b: coord(-1, 5) },
+    ];
+    const cands = [SQUARE_CAND, { featureId: 'U', polygon: U }];
+    // 丸めで T のほんの内側に読まれた始点（既存の接触の枝）から、T の左辺に沿って上へ滑る。
+    const fromInside = constrainSlide({
+      start: coord(0.0000001, 2),
+      target: coord(1, 8),
+      edges: [...SQUARE_EDGES, ...uEdges],
+      candidates: cands,
+    });
+    expect(fromInside.position.lat).toBeLessThanOrEqual(5);
+    expect(legStaysOutside(coord(0.0000001, 2), fromInside.position, [U])).toBe(true);
+    // 境界のちょうど上の始点からも同じ。
+    const fromBoundary = constrainSlide({
+      start: coord(0, 2),
+      target: coord(1, 8),
+      edges: [...SQUARE_EDGES, ...uEdges],
+      candidates: cands,
+    });
+    expect(fromBoundary.position.lat).toBeLessThanOrEqual(5);
+    expect(legStaysOutside(coord(0, 2), fromBoundary.position, [SQUARE, U])).toBe(true);
+  });
+
+  it('同じ地物の別の片（飛び地）も、辺に沿う滑りの途中で横切らない（GPT の審査 1）', () => {
+    // 片 A = T の本体 [0,4]²、片 B = 同じ地物 T の飛び地 [-1,1]×[8,9]。候補は片ごとに別の物。
+    const B: GeoPolygon = [[coord(-1, 8), coord(1, 8), coord(1, 9), coord(-1, 9)]];
+    const bEdges: BoundaryEdge[] = [
+      { featureId: 'T', edgeKey: 'b:0', a: coord(-1, 8), b: coord(1, 8) },
+      { featureId: 'T', edgeKey: 'b:1', a: coord(1, 8), b: coord(1, 9) },
+      { featureId: 'T', edgeKey: 'b:2', a: coord(1, 9), b: coord(-1, 9) },
+      { featureId: 'T', edgeKey: 'b:3', a: coord(-1, 9), b: coord(-1, 8) },
+    ];
+    const r = constrainSlide({
+      start: coord(0.0000001, 2),
+      target: coord(1, 12),
+      edges: [...SQUARE_EDGES, ...bEdges],
+      candidates: [SQUARE_CAND, { featureId: 'T', polygon: B }],
+    });
+    expect(r.position.lat).toBeLessThanOrEqual(8);
+    expect(legStaysOutside(coord(0.0000001, 2), r.position, [B])).toBe(true);
+  });
+
+  it('性質: 始点が T の周の上なら、始点から結果までの線分は T の中を通らない', () => {
+    // T の周の上の点: 辺の番号 0〜3 と辺の上の割合（格子に乗る値。拘束は始点を量子化して見るので、
+    // 検査の側が量子化前の非正規化数の始点から線分を刻むと、拘束の見ていない点を読むことになる）。
+    const onPerimeter = fc
+      .tuple(fc.integer({ min: 0, max: 3 }), fc.integer({ min: 0, max: 1000 }))
+      .map(([i, k]) => {
+        const e = SQUARE_EDGES[i]!;
+        return coord(e.a.lon + ((e.b.lon - e.a.lon) * k) / 1000, e.a.lat + ((e.b.lat - e.a.lat) * k) / 1000);
+      });
+    const anyTarget = fc.record({
+      lon: fc.double({ min: -6, max: 10, noNaN: true }),
+      lat: fc.double({ min: -6, max: 10, noNaN: true }),
+    });
+    fc.assert(
+      fc.property(onPerimeter, anyTarget, (start, target) => {
+        const r = constrainSlide({ start, target, edges: SQUARE_EDGES, candidates: [SQUARE_CAND] });
+        expect(isPointStrictlyInside(r.position, SQUARE)).toBe(false);
+        expect(legStaysOutside(start, r.position, [SQUARE])).toBe(true);
+      }),
+      { numRuns: 300, seed: 163 },
+    );
+  });
+});
