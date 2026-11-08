@@ -391,14 +391,28 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
 
   it('窓が低くて縦スクロール条（約 15px）が出る間は、レールを広げて名前が入る幅を残す', () => {
     // 条を出す裁定（2026-11-08）。条が出るのは道具 12 個が要る 442px が入らない窓
-    // （1366×768 で 24.8px 余る＝ 743.2px 未満）。条が出ない窓は上の検査が守る。
-    const block = mediaBlock('max-height: 743px');
-    const railW = px(decl(block.slice(block.indexOf('{')), '--shell-toolbar-w'), '低い窓の --shell-toolbar-w');
+    // （時刻レール 112px で 654px 未満、レーンが縮む 700px 未満では 104px で 646px 未満＝棒が出るのは 646px 未満）。条が出ない窓は上の検査が守る。
+    const block = mediaBlock('max-height: 650px');
+    // 幅の変数は **.app-shell に** 置く（grid 列とオーバーレイの橋が読む）。別の規則へ移すと効かない。
+    const railW = px(decl(ruleBody('.app-shell', block), '--shell-toolbar-w'), '低い窓の --shell-toolbar-w');
     const railSide = px(decl(ruleBody('.toolbar'), 'padding')?.split(' ')[1], '.toolbar の padding（横）');
     const btnSide = px(
       decl(ruleBody('.toolbar button'), 'padding')?.split(' ')[1],
       '.toolbar button の padding（横）',
     );
+    // 棒が出始める高さ（下の予算の検査と同じ計算）と、幅を広げる境界の突き合わせ。
+    const m = /@media\s*\(\s*max-height:\s*(\d+)px\s*\)\s*\{\s*\.app-shell\s*\{[^}]*--shell-toolbar-w/.exec(shellCss);
+    if (m === null) throw new Error('幅を広げる @media が見つからない');
+    const threshold = Number(m[1]);
+    const content =
+      12 +
+      8 * (groupSizes.length - 1) +
+      2 * groupSizes.reduce((a, n) => a + (n - 1), 0) +
+      32 * groupSizes.reduce((a, b) => a + b, 0);
+    const barStarts = 32 + 40 + 28 + 104 + content; // 646: レーンが縮んだ窓の下限側
+    const barStartsTall = 32 + 40 + 28 + TIMELINE_H + content; // 654
+    expect(threshold).toBeGreaterThanOrEqual(barStarts - 1);
+    expect(threshold).toBeLessThanOrEqual(barStartsTall);
     const SCROLLBAR = 15;
     const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2 - SCROLLBAR;
     expect(textWidth).toBeGreaterThanOrEqual(76); // 75.3px を切り上げた値
