@@ -802,6 +802,25 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     expect(legStaysOutside(coord(0, 2), fromBoundary.position, [SQUARE, U])).toBe(true);
   });
 
+  it('同じ地物の別の片（飛び地）も、辺に沿う滑りの途中で横切らない（GPT の審査 1）', () => {
+    // 片 A = T の本体 [0,4]²、片 B = 同じ地物 T の飛び地 [-1,1]×[8,9]。候補は片ごとに別の物。
+    const B: GeoPolygon = [[coord(-1, 8), coord(1, 8), coord(1, 9), coord(-1, 9)]];
+    const bEdges: BoundaryEdge[] = [
+      { featureId: 'T', edgeKey: 'b:0', a: coord(-1, 8), b: coord(1, 8) },
+      { featureId: 'T', edgeKey: 'b:1', a: coord(1, 8), b: coord(1, 9) },
+      { featureId: 'T', edgeKey: 'b:2', a: coord(1, 9), b: coord(-1, 9) },
+      { featureId: 'T', edgeKey: 'b:3', a: coord(-1, 9), b: coord(-1, 8) },
+    ];
+    const r = constrainSlide({
+      start: coord(0.0000001, 2),
+      target: coord(1, 12),
+      edges: [...SQUARE_EDGES, ...bEdges],
+      candidates: [SQUARE_CAND, { featureId: 'T', polygon: B }],
+    });
+    expect(r.position.lat).toBeLessThanOrEqual(8);
+    expect(legStaysOutside(coord(0.0000001, 2), r.position, [B])).toBe(true);
+  });
+
   it('性質: 始点が T の周の上なら、始点から結果までの線分は T の中を通らない', () => {
     // T の周の上の点: 辺の番号 0〜3 と辺の上の割合（格子に乗る値。拘束は始点を量子化して見るので、
     // 検査の側が量子化前の非正規化数の始点から線分を刻むと、拘束の見ていない点を読むことになる）。

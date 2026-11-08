@@ -230,11 +230,9 @@ function firstContact(
   start: WorldCoordinate,
   target: WorldCoordinate,
   edges: readonly BoundaryEdge[],
-  skipFeatureId?: string,
 ): Contact | undefined {
   let best: Contact | undefined;
   for (const edge of edges) {
-    if (skipFeatureId !== undefined && edge.featureId === skipFeatureId) continue;
     const t = crossingParameter(start, target, edge.a, edge.b);
     if (t === undefined) continue;
     if (best === undefined || t < best.t) best = { t, edge };
@@ -314,8 +312,10 @@ function legEntersCandidate(
  *  - 途中で候補の辺を横切るなら、最初の交点まで（交点はその辺の直線の上へ投影して、丸めで
  *    内側へ落ちないようにする。ほかの枝と同じ 1 本の投影）。
  *  - 横切らなくても中点が候補の内側なら（from が境界の上で、そのまま中へ入る形）、from に留める。
- * `skip` は {@link legEntersCandidate} と同じ持ち主で、その辺も見ない（辺に沿う滑りは、持ち主の
- * 角を越えても持ち主の外にあり、持ち主の中へ入るかは呼び手が終点で見ている）。
+ * `skip` は {@link legEntersCandidate} と同じ持ち主の片で、中点の判定からだけ外す。辺は持ち主の
+ * ものも全部見る（持ち主の角を越える滑りは角で止まる。境界のちょうど上から滑る枝と同じ動き）。
+ * 地物の id で辺を外すと、同じ地物の別の片（飛び地）や同じ片の凹みの張り出しの辺まで見なくなり、
+ * 中点がその外なら横切れた（GPT の審査 1）。
  */
 function clipSlideLeg(
   from: WorldCoordinate,
@@ -324,7 +324,7 @@ function clipSlideLeg(
   candidates: readonly CandidateTerminal[],
   skip?: CandidateTerminal,
 ): WorldCoordinate {
-  const contact = firstContact(from, to, edges, skip?.featureId);
+  const contact = firstContact(from, to, edges);
   let end = to;
   if (contact !== undefined) {
     const motion = sub(to, from);
