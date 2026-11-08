@@ -59,6 +59,7 @@ import {
   type BasemapReplaceHook,
 } from './FileOpsController';
 import { REPLACED_BASEMAP_SOURCE } from './basemap-replace';
+import { BasemapStaging } from './basemap-staging';
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 import { buildEmptyProject } from './save-context';
 import { REPAIR_OUTCOME } from './repair-flow';
@@ -1736,7 +1737,7 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
 });
 
 describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
-  it('a valid image swaps the store baseMap (source+meta+dirty), pushes display bytes, and saves them', async () => {
+  it('1-4: 選んだ画像は置くだけで地図は変わらず、確定（根の背景地図の参照の入れ替え）で表示・保存のバイトが合い、戻すと元のバイトへ戻る', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
     const png = validPng();
@@ -1749,6 +1750,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     let run: (() => Promise<void>) | null = null;
     const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
     const onBaseMapImageChange = vi.fn();
+    const staging = new BasemapStaging();
     render(
       <FileOpsController
         store={store}
@@ -1757,6 +1759,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
         calendar={CAL}
         registerBasemapReplace={registerBasemapReplace}
         onBaseMapImageChange={onBaseMapImageChange}
+        basemapStaging={staging}
       />,
     );
 
@@ -1765,42 +1768,32 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
 
     await act(async () => { await run!(); });
 
-    const s = store.getState();
-    // A preset project adopts the user marker source (so resolveDisplayedBasemap → user)…
-    expect(s.domain.baseMap.source).toBe(REPLACED_BASEMAP_SOURCE);
-    // … the meta is KEPT (座標契約 v2 — full-world for a preset project) …
-    expect(s.domain.baseMap.meta).toEqual({ lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 });
-    // … projectDirty is set (教訓 5.36) …
-    expect(s.projectDirty).toBe(true);
-    // … and the display bytes were pushed for immediate repaint (即時反映).
-    expect(onBaseMapImageChange).toHaveBeenCalledWith(png);
+    // 選んだだけ: 地図も未保存の印もバイトも動かない。置いてある。
+    expect(store.getState().domain.baseMap.source).toBe(PRESET_BASEMAP_ID);
+    expect(store.getState().projectDirty).toBe(false);
+    expect(onBaseMapImageChange).not.toHaveBeenCalled();
+    expect(staging.has()).toBe(true);
 
-    // 保存往復: the next save ships the replaced bytes into the .gimoza base-map asset.
+    // 設定の確定（App の commitProjectSettingsChange）と同じ手順: 置いたものを取り出し、
+    // 差し替え前の参照にも「いまのバイト」を結び、新しい参照へ画像を結んでから根を入れ替える。
+    const before = store.getState().domain;
+    const staged = staging.take()!;
+    expect(staged.source).toBe(REPLACED_BASEMAP_SOURCE);
+    expect(staged.meta).toEqual({ lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 });
+    const original = staging.readCurrentBytes()!;
+    staging.remember(before.baseMap, original);
+    const nextRef = { source: staged.source, meta: staged.meta };
+    staging.remember(nextRef, staged.bytes);
+    act(() => { store.getState().setDomainState({ ...before, baseMap: nextRef }); });
+
+    expect(onBaseMapImageChange).toHaveBeenLastCalledWith(png);
     await dispatchSave(registry);
     await waitFor(() => expect(savedReq).not.toBeNull());
     expect(savedReq!.baseMapImage).toBe(png);
-  });
 
-  it('F2: a valid replace uses the history-preserving store path (bumps basemapReplaceNonce, not a whole-state swap)', async () => {
-    // F2: the replace must go through store.replaceBaseMap (which signals a base-map
-    // replace so App preserves the edit undo/redo stacks), NOT the bare setDomainState
-    // that App would read as an external load/new and re-root the history on.
-    const store = makeStore();
-    const registry = new CommandRegistry();
-    const api = makeApi({ openImage: vi.fn(async () => validPng()) });
-    let run: (() => Promise<void>) | null = null;
-    const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
-    render(
-      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
-        registerBasemapReplace={registerBasemapReplace} onBaseMapImageChange={vi.fn()} />,
-    );
-    expect(store.getState().basemapReplaceNonce).toBe(0);
-
-    await act(async () => { await run!(); });
-
-    // The base-map-only replace path ran (nonce bumped) — the history-preserving signal.
-    expect(store.getState().basemapReplaceNonce).toBe(1);
-    expect(store.getState().domain.baseMap.source).toBe(REPLACED_BASEMAP_SOURCE);
+    // 取り消し（根が元の参照へ戻る）: 表示・保存のバイトも元へ戻る。
+    act(() => { store.getState().setDomainState(before); });
+    expect(onBaseMapImageChange).toHaveBeenLastCalledWith(original);
   });
 
   it('F1: a basemap replace is DROPPED while a load holds the file-ops mutex (repair dialog open)', async () => {
@@ -1861,7 +1854,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
 
     // Finish the replace so the mutex releases (clean teardown).
     await act(async () => { resolveImage(validPng()); await runPromise; });
-    expect(store.getState().domain.baseMap.source).toBe(REPLACED_BASEMAP_SOURCE);
+    expect(store.getState().domain.baseMap.source).toBe(PRESET_BASEMAP_ID);
   });
 
   it('cancel (openImage → null) leaves the project unchanged (no dirty, no display push)', async () => {

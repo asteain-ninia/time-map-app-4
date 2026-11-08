@@ -156,6 +156,54 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
   });
 });
 
+// バグ狩り 2026-11-08-4 の 1-4: 背景地図の差し替えも設定の変更と同じ 1 つの命令に入れる。
+describe('背景地図の差し替えも取り消しの 1 手（4 回目の 1-4）', () => {
+  const NEXT_MAP = {
+    source: 'assets/basemap.img',
+    meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
+  };
+
+  it('設定が変わっていなくても命令を作り、取り消しで元の参照へ戻り、やり直しで差し替えへ進む', () => {
+    const f = makeFunnel();
+    const before = f.store.getState().domain.baseMap;
+    const command = createProjectSettingsChangeCommand(
+      f.store.getState().domain,
+      f.store.getState().projectSettings,
+      f.materialize,
+      NEXT_MAP,
+    );
+    expect(command).not.toBeNull();
+    f.commit(command);
+    expect(f.store.getState().domain.baseMap).toBe(NEXT_MAP);
+    expect(f.labels).toEqual(['背景地図の差し替え']);
+    expect(f.store.getState().projectDirty).toBe(true);
+
+    f.undo();
+    expect(f.store.getState().domain.baseMap).toBe(before);
+    expect(f.store.getState().projectDirty).toBe(false);
+
+    f.redo();
+    expect(f.store.getState().domain.baseMap).toBe(NEXT_MAP);
+  });
+
+  it('設定の変更と同時でも 1 手で、操作名は「設定の変更」', () => {
+    const f = makeFunnel();
+    const before = f.store.getState().domain.baseMap;
+    f.commit(
+      createProjectSettingsChangeCommand(
+        f.store.getState().domain,
+        { ...f.store.getState().projectSettings, projectName: '同時' },
+        f.materialize,
+        NEXT_MAP,
+      ),
+    );
+    expect(f.labels).toEqual(['設定の変更']);
+    f.undo();
+    expect(f.store.getState().domain.baseMap).toBe(before);
+    expect(f.store.getState().projectSettings.projectName).toBe('');
+  });
+});
+
 // GPT の審査（1-4）: ui の節を持たない有効なプロジェクトで名前だけ変えて取り消すと、取り消しの戻り先に
 // 新しい uiSettings を足していたので、保存した中身（uiSettings 無し）と一致せず未保存の印が残った。
 describe('ui の節を持たないプロジェクト（1-4）', () => {

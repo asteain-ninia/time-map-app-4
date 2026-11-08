@@ -413,6 +413,13 @@ export interface SessionStoreActions<S> {
    */
   replaceBaseMap(nextDomain: S): void;
   /**
+   * 背景地図の画像のバイトが、取り消し・やり直し・差し替えの確定で入れ替わった（バグ狩り 2026-11-08-4
+   * の 1-4）。バイトは領域の外にあり、領域の比べ方（source / meta だけ）には映らないので、保存した
+   * ファイルと違うかもしれない印を立て、未保存にする。印は実際の保存・読み込み・新規だけが下ろす。
+   * 領域の参照・履歴の印（`basemapReplaceNonce`）には触らない。
+   */
+  markBaseMapBytesDirty(): void;
+  /**
    * Whole-state replacement for a LOAD / NEW (教訓 5.2 全経路で破棄 / 5.22 確定後のみ).
    * Swaps the domain AND atomically discards every piece of session state tied to
    * the OLD project — selection (active feature + vertex set), active tool, and the
@@ -1608,6 +1615,11 @@ export function createSessionStore<S>(
         projectDirty: true,
         basemapReplaceNonce: get().basemapReplaceNonce + 1,
       });
+    },
+
+    markBaseMapBytesDirty() {
+      baseMapBytesDirtySinceSave = true;
+      if (!get().projectDirty) set({ projectDirty: true });
     },
 
     resetToDomain(nextDomain) {

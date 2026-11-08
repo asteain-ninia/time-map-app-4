@@ -2289,6 +2289,11 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '下地の差し替えは「道具・鍵を保つ」と明示された経路なので、保った結果が式に合うかを見る。',
     run: (s) => s.getState().replaceBaseMap({ tag: 'd1' }),
   },
+  markBaseMapBytesDirty: {
+    group: 'invariant',
+    why: '画像のバイトの入れ替わりを未保存にするだけ。道具にも鍵にも触れない。',
+    run: (s) => s.getState().markBaseMapBytesDirty(),
+  },
   resetToDomain: {
     group: 'scenario',
     why: '読み込み・新規は鍵を読むだけへ戻し道具を外す ―― まさに 2 つを一緒に書く操作。',

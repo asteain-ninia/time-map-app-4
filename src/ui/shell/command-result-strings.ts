@@ -19,6 +19,7 @@ export const COMMAND_LABEL_TEXT = {
   palette: '配色の変更',
   // 設定の板の［保存］でプロジェクト設定を変えた（バグ狩り 2026-11-08-3 の 1-4。パレットだけなら palette）。
   settings: '設定の変更',
+  baseMapReplace: '背景地図の差し替え',
   unshare: '頂点の共有解除',
   // 「◯◯を行いました」に繋いだときに日本語として読める名詞句にする（増分 4 の手直し F3）。
   editName: '名前の変更',
