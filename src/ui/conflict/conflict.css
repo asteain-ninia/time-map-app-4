@@ -27,13 +27,22 @@
   z-index: 2; /* above the backdrop */
   max-width: 880px;
   width: 90%;
-  max-height: 88vh;
-  overflow: auto;
+  max-height: min(88vh, calc(100vh - 32px));
+  /* 縦 flex: 本文の領域だけがスクロールし、［適用］［キャンセル］の列は下端に残る（教訓 5.61）。 */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--c-surface);
   color: var(--c-text);
   border-radius: var(--radius-dialog);
   box-shadow: var(--shadow-dialog);
   padding: var(--dialog-pad);
+}
+
+.conflict-dialog__scroll {
+  flex: 1 1 auto;
+  min-height: 56px;
+  overflow-y: auto;
 }
 
 .conflict-dialog__title {
@@ -127,7 +136,8 @@
 
 .conflict-row__select {
   display: grid;
-  grid-template-columns: 1fr 2fr 1fr auto;
+  /* 名前の列を広く取る（B140）。時刻・種類・状態は中身の幅でよい。`minmax(0, …)` は教訓 5.50。 */
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
   gap: 8px;
   width: 100%;
   text-align: left;
@@ -203,6 +213,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex: 0 0 auto;
   margin-top: 12px;
   border-top: 1px solid var(--c-border);
   padding-top: 12px;
@@ -220,4 +231,41 @@
   flex: 0 0 auto;
   margin: 0 4px 0 0;
   font-weight: 700;
+}
+
+/* 1 組の参加者（色見本・番号札・名前）。日本語は語の途中でも折れるので、**組ごと**折り返す
+ * 単位にする（B140）。組が行の幅より長いときだけ、その中で折る。 */
+.conflict-participant {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* 窓が狭いとき（800×600 など）は、名前を **行の全幅の 2 段目**へ下ろす（B140）。1 段目は
+ * 時刻・種類・状態。名前の列が 180px ほどしか取れず、「デーレ共和国領海03」のような名前が
+ * 語の途中で折れていた。2 段目なら 2 つの名前を、「／」の所で折り返す組のまま並べられる。 */
+@media (max-width: 1100px) {
+  .conflict-row__select {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .conflict-row__time {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .conflict-row__kind {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .conflict-row__state {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .conflict-row__features {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }

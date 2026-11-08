@@ -47,6 +47,7 @@ import { OptionBarStore } from '../shell/option-bar';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
 import { TOOL_ID } from '../shell/tools';
+import { EDIT_TOOL_STRINGS } from '../shell/strings';
 
 import {
   DrillToolController,
@@ -95,6 +96,7 @@ const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
 const DEFAULT_COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
 const TARGET_ID = asFeatureId('leaf');
+const GONE_ID = asFeatureId('gone');
 
 /** Build a single-territory leaf on TARGET_ID from an explicit coordinate ring. */
 function leafFrom(
@@ -207,6 +209,7 @@ function mountDrill(
         startProcess={startProcess}
         ids={ids()}
         resolveFeature={resolveFeature}
+        describeAbsent={(_d, _t, id) => (id === GONE_ID ? { name: '消えた面' } : null)}
         resolveStore={resolveStore}
         anchorTime={() => timePointYear(1000)}
         screenToWorld={screenToWorld}
@@ -445,6 +448,14 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditDrill));
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
     expect(h.optionBar.get().target.name).toBeNull();
+    h.unmount();
+  });
+
+  it('選んだままその年に存在しない面は、対象欄が「存在しません」と言う（B158）', () => {
+    const h = mountDrill();
+    act(() => h.store.getState().setActiveFeature(GONE_ID));
+    act(() => h.store.getState().setActiveTool(TOOL_ID.EditDrill));
+    expect(h.optionBar.get().target.name).toBe(EDIT_TOOL_STRINGS.targetAbsent('消えた面'));
     h.unmount();
   });
 

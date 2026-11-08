@@ -198,6 +198,7 @@ export {
   DEFAULT_LEDGER_STATE,
   toggleExpanded,
   withExpanded,
+  withRevealed,
   toggleMarked,
   withMarked,
   clearMarked,

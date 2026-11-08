@@ -621,6 +621,23 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
     input.remove();
   });
 
+  it('日本語変換の最中の Escape（isComposing / keyCode 229）は、道具が「やめる」と読まない（バグ狩り 1-2）', () => {
+    mountApp();
+    drawTwoVertices();
+    const input = focusedInputWith({ type: 'text' });
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      const ev = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true, ...init });
+      act(() => {
+        input.dispatchEvent(ev);
+      });
+      expect(confirmShown()).toBe(false);
+      expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('2');
+      // 変換の取り消しは欄のもの。道具が止めない。
+      expect(ev.defaultPrevented).toBe(false);
+    }
+    input.remove();
+  });
+
   it('Escape / Ctrl+Z from a NON-editable focus still cancels / undoes (no regression)', () => {
     mountApp();
     drawTwoVertices();

@@ -47,7 +47,7 @@ import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createGeoParams } from '../domain/geo/geo-params';
 import type { AddSnapshot } from '../domain/add/index';
 import type { UiSettings } from '../domain/persistence/index';
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from './state/settings';
+import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
@@ -1713,7 +1713,6 @@ const UI_OCEAN: UiSettings = {
     defaultPaletteTheme: 'ocean',
     customPalette: ['#112244', '#334466'],
   },
-  app: { ...DEFAULT_APP_SETTINGS },
 };
 function withUi(project: DomainRoot): DomainRoot {
   return { ...project, uiSettings: UI_OCEAN };
@@ -2811,5 +2810,85 @@ describe('確定の手続きの入口の関門（読み込みの間。B120）', 
       release();
     }
     expect(binding.startProcess(proposal).status).toBe(PROCESS_STATUS.Committed);
+  });
+});
+
+describe('ドラッグ中の拘束は予告で、確定の守りは重なりの検出（B163 / 教訓 5.102）', () => {
+  it('拘束を通り抜けた頂点の移動でも、確定では重なりの検出が板で止め、記録は変わらない', async () => {
+    const { PointerDispatcher } = await import('./map/PointerDispatcher');
+    const { POINTER_BUTTON } = await import('./map/dispatch');
+    const { createEditSessionPort } = await import('./map/edit-session-adapter');
+    const { buildEditSnapshot, ringIdForLeafVertex } = await import('./map/edit-session-snapshot');
+    const { createLiveEditBinding } = await import('./consistency-binding');
+    const { RELEASE_OUTCOME } = await import('../domain/editing/index');
+    const { NO_MODIFIERS } = await import('./map/ports');
+    const { vertexHit } = await import('../domain/selection');
+    const { EDIT_MODE } = await import('./state/session');
+
+    // A は (0,0)-(2,2)、T は (4,0)-(6,2)。拘束（neighboursAt）を渡さない = 滑りが何も止めない状態。
+    const a = squareLeaf('f-a', 'va', 0, 0);
+    const t = squareLeaf('f-t', 'vt', 4, 0);
+    let root: DomainRoot = applyAddProposal(emptyProject(), {
+      featureId: a.feature.id,
+      anchorTime: timePointYear(1000),
+      snapshot: addSnapshot(a.feature, a.vertices),
+    });
+    root = applyAddProposal(root, {
+      featureId: t.feature.id,
+      anchorTime: timePointYear(1000),
+      snapshot: addSnapshot(t.feature, t.vertices),
+    });
+    const before = root;
+    const time = timePointYear(1000);
+    const dragged = a.vertices[2]!.id; // A の (2,2)
+
+    const editBinding = createLiveEditBinding({ getRoot: () => root });
+    const ctx = { getRoot: () => root, getTime: () => time };
+    let status = '';
+    const editSession = createEditSessionPort<DomainRoot>({
+      screenToWorld: (p) => ({ lon: p.x, lat: p.y }),
+      ringIdForVertex: (hit) => ringIdForLeafVertex(ctx, hit.featureId, hit.vertexId),
+      featureMoveAllowed: () => false,
+      anchorTime: () => time,
+      currentState: () => root,
+      runProcessFor: () => (proposal) => editBinding.startProcess(proposal),
+      buildSnapshot: (session) => buildEditSnapshot(ctx, session),
+      onReleased: (outcome) => {
+        if (outcome.kind !== RELEASE_OUTCOME.Processed) return;
+        status = outcome.result.status;
+        if (outcome.result.status === PROCESS_STATUS.Committed) {
+          root = outcome.result.command.execute(root).state;
+        }
+      },
+    });
+    const dispatcher = new PointerDispatcher({
+      getMode: () => EDIT_MODE.Edit,
+      camera: {
+        read: () => ({
+          camera: { centerLon: 0, centerLat: 0, zoom: 1 },
+          viewport: { widthCss: 800, heightCss: 600, devicePixelRatio: 1 },
+        }),
+        write: () => {},
+      },
+      hitTester: { hitTest: () => vertexHit(a.feature.id, dragged) },
+      selection: { start: () => {}, move: () => {}, end: () => {}, cancel: () => {} },
+      editSession,
+      add: { press: () => {} },
+      contextMenu: { request: () => {} },
+    });
+    const ptr = (x: number, y: number) => ({
+      pointerId: 1,
+      x,
+      y,
+      button: POINTER_BUTTON.Left,
+      modifiers: NO_MODIFIERS,
+    });
+    // (2,2) を (6,2) へ。A の辺 (2,0)-(6,2) が T の中を通る。
+    dispatcher.pointerDown(ptr(2, 2));
+    dispatcher.pointerMove({ ...ptr(6, 2), button: POINTER_BUTTON.Left });
+    dispatcher.pointerUp(ptr(6, 2));
+
+    expect(status).toBe(PROCESS_STATUS.ConflictsPending);
+    expect(root).toBe(before);
   });
 });

@@ -47,8 +47,8 @@
 // `checkConsistency` detects. This module trusts its inputs and does not re-validate
 // them (単一真実源: one consistency authority, not a second copy here).
 
-import { createCoordinate, type WorldCoordinate } from './coordinate';
-import { normalizeCoordinate } from './geo/seam';
+import type { WorldCoordinate } from './coordinate';
+import { normalizeCoordinate, storedCoordinate } from './geo/seam';
 import { quantizeCoordinate } from './geometry/quantize';
 import type { VertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
@@ -174,9 +174,9 @@ export function weldRingVertices(
     // the grid / non-seam is byte-unchanged」contract. Only an exact +180 (the one
     // non-representative value quantize can round UP to) is re-folded, by literal
     // substitution — no arithmetic, no drift.
-    const snapped = quantizeCoordinate(normalizeCoordinate(coord));
-    const body = snapped.lon === 180 ? createCoordinate(-180, snapped.lat) : snapped;
-    out.push(createVertex(mintVertexId(), body));
+    // The fold → quantize → exact +180 swap above is `storedCoordinate` (geo/seam.ts), the ONE
+    // definition every vertex-minting path shares (B148, 開発ガイド §5.44).
+    out.push(createVertex(mintVertexId(), storedCoordinate(coord)));
   }
   return out;
 }

@@ -378,6 +378,21 @@ export interface AppPrefs {
   readonly autoSaveIntervalMinutes: number;
   /** 保存ファイルごとに残す世代の数（増分 8D。FR-108）。 */
   readonly backupGenerations: number;
+  // --- 設定の「アプリ全体設定」のタブ（バグ狩り 2026-11-08-3 の 1-3）---------------------
+  // 以前はプロジェクトのファイル（`manifest.json` の `ui.app`）に入っていたので、新規・別の
+  // ファイル・起動し直しで黙って既定へ戻り、変えただけでプロジェクトに未保存の印が付いた。
+  // 画面の説明（「どのプロジェクトでも共通」）と要件（FR-110「アプリ全体に適用される設定」）
+  // のとおり、ここへ置く。範囲の規則は保存ファイルの読み込みと同じ `settings-constraints`。
+  /** 共有頂点スナップ距離（px。FR-110。0 で吸着しない）。 */
+  readonly snapDistancePx: number;
+  /** 描画更新頻度（FPS。FR-110。1〜60）。 */
+  readonly renderFps: number;
+  /** 全頂点マーカー表示上限（FR-110。0 以上の整数）。 */
+  readonly vertexMarkerCap: number;
+  /** アンドゥ履歴の上限（FR-74。1 以上の整数）。 */
+  readonly undoStackSize: number;
+  /** 重なり解決画面の使い方を出すか（FR-118）。 */
+  readonly showConflictGuide: boolean;
 }
 
 /** 自動保存の間隔（分）の範囲（両端を含む）。主プロセスの読み込みと設定画面が同じ値を引く。 */
@@ -413,6 +428,13 @@ export const DEFAULT_APP_PREFS: AppPrefs = {
   showFirstRunGuide: true,
   autoSaveIntervalMinutes: 5,
   backupGenerations: 10,
+  // FR-110 の既定（吸着 50px・60 FPS）、頂点の印の上限 2000、FR-74 の 100 操作
+  // （`domain/command/history` の `DEFAULT_HISTORY_LIMIT` と同じ。ui の settings.test が突き合わせる）。
+  snapDistancePx: 50,
+  renderFps: 60,
+  vertexMarkerCap: 2000,
+  undoStackSize: 100,
+  showConflictGuide: true,
 };
 
 export interface TimeMapApi {

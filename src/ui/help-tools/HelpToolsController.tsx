@@ -29,7 +29,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { useModalKeydown } from '../a11y/index';
 import type { SessionStore } from '../state/store';
-import type { PaletteSelection } from '../state/settings';
+import type { ProjectSettings } from '../state/settings';
 import {
   CommandRegistry,
   COMMAND_ID,
@@ -118,14 +118,17 @@ export interface HelpToolsControllerProps {
    */
   readonly logger?: DiagnosticLogger;
   /**
-   * FR-109 follow-up (ユーザー裁定) — commit a default-palette change as ONE UNDOABLE
-   * command (App wires it to the recordCommand funnel, so the palette change + its
-   * auto-recolor land in the same undo unit). Merged into the U38 設定ダイアログ's injected
-   * store port as `commitPaletteChange`; when absent the dialog falls back to the plain
-   * (non-undoable) per-key updateProjectSetting write for the palette (受け入れ基準: 結線
-   * が無ければ従来経路, never a crash). This controller only forwards the seam.
+   * 設定の板の［保存］で変わったプロジェクト設定を、取り消しの 1 手になる命令として確定する口
+   * （バグ狩り 2026-11-08-3 の 1-4。パレットは FR-109 の追記の裁定で以前から 1 手だった）。App が
+   * recordCommand の漏斗へつなぐ。設定の板の店の口へ `commitProjectSettingsChange` として混ぜる。
+   * 無ければ板は従来の鍵ごとの書き込みへ落ちる（取り消しには載らない）。ここは渡すだけ。
    */
-  readonly onCommitPaletteChange?: (palette: PaletteSelection) => void;
+  readonly onCommitProjectSettingsChange?: (next: ProjectSettings) => void;
+  /**
+   * 選んで［保存］を待っている背景地図の画像の置き場（バグ狩り 2026-11-08-4 の 1-4）。設定の板の
+   * 店の口へ「あるか」「捨てる」として混ぜる。ここは渡すだけ。
+   */
+  readonly basemapStaging?: { has(): boolean; discard(): void };
 }
 
 /**
@@ -196,14 +199,18 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
       // route through here). FR-04: the差し替えボタン起動点 is forwarded to the host's
       // replace runner (App → U39 FileOpsController); the dialog performs no
       // replacement itself (受け入れ基準 1).
-      // Merge the LIVE store slice with the FR-109 undoable palette seam into ONE
-      // injected port (the store owns the settings truth + the non-undoable per-key
-      // writes; commitPaletteChange is App's recordCommand funnel). Only attach the
-      // seam when provided (exactOptionalPropertyTypes: never write `undefined`).
+      // 店の口に、プロジェクト設定を取り消しの 1 手として確定する口（App の recordCommand の漏斗。
+      // 1-4）を混ぜて 1 つの口にする。渡されたときだけ付ける（exactOptionalPropertyTypes）。
       const settingsPort: SettingsStorePort = {
         ...store.getState(),
-        ...(props.onCommitPaletteChange !== undefined
-          ? { commitPaletteChange: props.onCommitPaletteChange }
+        ...(props.onCommitProjectSettingsChange !== undefined
+          ? { commitProjectSettingsChange: props.onCommitProjectSettingsChange }
+          : {}),
+        ...(props.basemapStaging !== undefined
+          ? {
+              hasStagedBaseMap: () => props.basemapStaging?.has() === true,
+              discardStagedBaseMap: () => props.basemapStaging?.discard(),
+            }
           : {}),
       };
       // 増分 8D: 「保存とバックアップ」の節は型付き IPC（アプリ側の設定と世代の一覧）を

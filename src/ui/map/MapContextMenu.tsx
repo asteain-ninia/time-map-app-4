@@ -33,6 +33,8 @@ import {
 } from 'react';
 import { useStore } from 'zustand';
 
+import { useRestoreFocusOnClose } from '../a11y/index';
+
 import { ContextMenu, type ContextMenuItem } from '../shell/ContextMenu';
 import { useMenuInWindow } from '../shell/useMenuInWindow';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
@@ -355,6 +357,12 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
   const { request, model, registry, mode, onClose, onSelectItem } = props;
   const { surveyItems, onRemoveSurveyLine } = props;
   const placed = useMenuInWindow(request.clientX, request.clientY);
+  // 開いたら焦点をメニューへ移し、閉じたら開いた所へ戻す（バグ狩り 3 回目 1-7 / 1-8 の作法。
+  // 行の Shift+F10 で開いたとき、焦点が一覧に残ると矢印で裏の一覧が動く）。
+  useRestoreFocusOnClose(request.returnFocusToOpener === true, placed.ref);
+  useEffect(() => {
+    placed.ref.current?.focus();
+  }, [placed.ref]);
   // **道具の局面の項目**（増分 5 からの送り / 設計書 §I.3）。オプションバーの確定欄を
   // そのまま項目にする ―― 「開くのに中身が無い」を減らし、写しも作らない。
   const optionBar = props.optionBar;
@@ -413,8 +421,42 @@ function DynamicContextMenu(props: DynamicContextMenuProps): JSX.Element {
       className="context-menu"
       data-testid="context-menu"
       ref={placed.ref}
+      tabIndex={-1}
       style={placed.style}
       onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        const items = Array.from(
+          e.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled])'),
+        );
+        const at = items.indexOf(document.activeElement as HTMLElement);
+        switch (e.key) {
+          case 'ArrowDown':
+            e.preventDefault();
+            e.stopPropagation();
+            items[at < 0 ? 0 : (at + 1) % items.length]?.focus();
+            return;
+          case 'ArrowUp':
+            e.preventDefault();
+            e.stopPropagation();
+            items[at <= 0 ? items.length - 1 : at - 1]?.focus();
+            return;
+          case 'Home':
+            e.preventDefault();
+            items[0]?.focus();
+            return;
+          case 'End':
+            e.preventDefault();
+            items[items.length - 1]?.focus();
+            return;
+          case 'Tab':
+            e.preventDefault();
+            onClose();
+            return;
+          default:
+            return;
+        }
+      }}
     >
       {/* 増分 8C（設計書 §E.1 V15）: 右クリックが測量の線に当たったときの「この線を消す」。
           **いちばん先頭に置く** ―― 押した相手そのもの（線は地物より上に描かれている）に

@@ -26,8 +26,7 @@
 // 検証用の作業集合を組み、違反時は何も適用せず操作前状態相当の拒否を返す。
 
 import { createBasicAttributes, type BasicAttributes, type ColorInfo } from '../attributes';
-import { quantizeCoordinate } from '../geometry/index';
-import { alignMultiPolygon, normalizeCoordinate, referenceLonForMultiPolygon } from '../geo/index';
+import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinate } from '../geo/index';
 import { countLongEdgesInMultiPolygon, subdivideLongEdges } from '../geo/long-edge';
 import { vertexCoordKey } from '../vertex-weld';
 import { union, BOOLEAN_OP_STATUS } from '../geometry/boolean-ops';
@@ -239,7 +238,8 @@ function buildShapeFromMultiPolygon(
           // continuous one: every leaf vertex in the store is representative, so a
           // seam-merged vertex must round-trip to the same branch its neighbours use
           // (resolveLeafShape re-aligns on read). FR-95 key matching relies on this.
-          vertices.push(createVertex(vid, quantizeCoordinate(normalizeCoordinate(c))));
+          // 畳んで目盛りに揃える 1 本（`storedCoordinate`。B148 で写しを寄せた）。
+          vertices.push(createVertex(vid, storedCoordinate(c)));
         }
         byCoord.set(key, vid);
       }
@@ -339,7 +339,7 @@ function buildExistingSeed(
   leafIds: readonly FeatureId[],
   reusable: VertexReuseCheck,
 ): ReadonlyMap<string, Vertex> {
-  // 使い回すのは後ろの錨に一度も出てこない頂点だけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
+  // 使い回すのは後ろの錨に一度も出てこない頂点で、体が量子化の目盛りの上にあるものだけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
   // 全部が使い回せるときだけ先の 1 つを種にする（分割の `seedFromGroups` と同じ規則）。
   const byKey = new Map<string, Vertex[]>();
   const seen = new Set<VertexId>();

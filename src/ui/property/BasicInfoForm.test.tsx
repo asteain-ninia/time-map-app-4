@@ -208,7 +208,7 @@ describe('上位領域（親）の欄（現状.md B27 / 設計書 §C.6）', () 
     expect(screen.queryByTestId('parent-row')).not.toBeInTheDocument();
   });
 
-  it('親の名前が出る。親が無いときは「上位領域なし」', () => {
+  it('親の名前が出る。親が無いときは「最上位」', () => {
     renderForm({ parentName: 'デーレ共和国' });
     expect(screen.getByTestId('parent-value').textContent).toBe('デーレ共和国');
     cleanup();

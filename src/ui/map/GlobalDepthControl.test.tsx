@@ -91,6 +91,14 @@ describe('GlobalDepthControl — 個別フォーカス (FR-43, 常設・disabled
     expect(screen.getByTestId('depth-focus-clear')).toBeDisabled();
   });
 
+  it('選んだ地物がその年に存在しないときは、名前の代わりに存在しないと言う（1-9）', () => {
+    renderControl({ activeFeatureLabel: null, activeFeatureAbsent: true });
+    const apply = screen.getByTestId('depth-focus-apply');
+    expect(apply).toBeDisabled();
+    expect(apply).toHaveTextContent('選んだ地物はこの年に存在しません');
+    expect(apply.textContent).not.toMatch(/area-/);
+  });
+
   it('offers「深掘り」for the selected feature and reports onApplyFocus', () => {
     const props = renderControl({ activeFeatureLabel: '神聖ラヴェイエ帝国', focusActive: false });
     const apply = screen.getByTestId('depth-focus-apply');

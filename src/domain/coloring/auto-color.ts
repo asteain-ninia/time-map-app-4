@@ -27,6 +27,9 @@ import { type AdjacencyGraph, neighborsOf } from './adjacency';
 import { deriveSelectedColor } from './color-math';
 import { baseColorCount, colorAtIndex, type Palette } from './palette';
 
+/** 保つ色を探すとき、基準色 1 色あたり何段の派生色まで調べるか（番号の上限 = 基準色数 × これ）。 */
+const KEEP_SEARCH_STEPS = 32;
+
 /** An empty pin map (the default: no manual fixed-colour neighbours to avoid). */
 const NO_PINS: ReadonlyMap<FeatureId, string> = new Map();
 
@@ -54,6 +57,11 @@ export type ColorPlan = ReadonlyMap<FeatureId, FeatureColorPlan>;
  *                  auto target never resolves to a manual neighbour's colour —
  *                  four-color回避 must hold across the auto/manual boundary too,
  *                  not just auto/auto (FR-101 規約). Defaults to none.
+ * @param keepFillById 現在の色を **保ってよい** 自動配色の面の、いまの塗り色（バグ狩り
+ *                  2026-11-08-4 の 1-6）。ここにある面は、その色がパレットの色で、隣のすでに決まった
+ *                  面・手で塗った隣の色とぶつからない限り **そのまま保つ**（保てる面を先に決め、
+ *                  残りを下の貪欲法で埋める）。ぶつかる面だけが変わる。渡さなければ（既定）従来どおり
+ *                  全部を最小の番号から詰め直す（パレットが変わったとき・新しい面・自動配色を入れた面）。
  * @returns a map from each target id to its {colorIndex, fillColor, selectedColor}.
  */
 export function computeColorPlan(
@@ -61,17 +69,50 @@ export function computeColorPlan(
   palette: Palette,
   autoColorTargets: ReadonlySet<FeatureId>,
   pinnedFillByNode: ReadonlyMap<FeatureId, string> = NO_PINS,
+  keepFillById: ReadonlyMap<FeatureId, string> = NO_PINS,
 ): ColorPlan {
   const plan = new Map<FeatureId, FeatureColorPlan>();
   // The resolved fill of each already-coloured auto target (its own greedy result),
   // so a later adjacent target avoids the concrete COLOUR — not merely the index —
   // which is also correct when a palette maps two indices to the same colour.
   const chosenFill = new Map<FeatureId, string>();
+  // 1 回目: 現在の色を保てる面を先に決める（新しい面が先に空き色を取って、保てた面を押し出さない）。
+  if (keepFillById.size > 0) {
+    let keepIndexByFill: Map<string, number> | undefined;
+    for (const id of graph.nodes) {
+      if (!autoColorTargets.has(id)) continue;
+      const keep = keepFillById.get(id);
+      if (keep === undefined) continue;
+      let blocked = false;
+      for (const neighbor of neighborsOf(graph, id)) {
+        if (chosenFill.get(neighbor) === keep || pinnedFillByNode.get(neighbor) === keep) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+      // 保つ色が「今のパレットから決定的に作れる色（基準色・派生色）」のどれかを調べる。前の塗り直しで
+      // 大きい番号の派生色になっていることがあるので、探す上限は今の面の数に縛らない（GPT の審査）。
+      if (keepIndexByFill === undefined) {
+        keepIndexByFill = new Map();
+        const limit = Math.max(baseColorCount(palette) * KEEP_SEARCH_STEPS, graph.nodes.length + 1);
+        for (let i = 0; i < limit; i += 1) {
+          const c = colorAtIndex(palette, i);
+          if (!keepIndexByFill.has(c)) keepIndexByFill.set(c, i);
+        }
+      }
+      const index = keepIndexByFill.get(keep);
+      if (index === undefined) continue; // パレットの色でない（手で塗った色など）→ 詰め直す側へ。
+      plan.set(id, { colorIndex: index, fillColor: keep, selectedColor: deriveSelectedColor(keep) });
+      chosenFill.set(id, keep);
+    }
+  }
   // Process in the graph's stable node order (教訓 5.19 決定性): each auto target
   // takes the LOWEST palette index whose RESOLVED fill is used by no already-
   // coloured auto neighbour and equals no adjacent manual (pinned) neighbour's fill.
   for (const id of graph.nodes) {
     if (!autoColorTargets.has(id)) continue;
+    if (plan.has(id)) continue; // 1 回目で保つと決めた面。
     const forbidden = new Set<string>();
     for (const neighbor of neighborsOf(graph, id)) {
       const assigned = chosenFill.get(neighbor);

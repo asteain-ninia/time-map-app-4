@@ -193,11 +193,11 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
 
       // 1600 年: 子はどれも最上位。1700 年: 子 0 は外の国のまま、子 1 も最上位（親は戻らない）。
       await jumpToYear(page, 1600);
-      expect(await parentOf(page, childName(0), childId(0))).toBe('上位領域なし');
-      expect(await parentOf(page, childName(1), childId(1))).toBe('上位領域なし');
+      expect(await parentOf(page, childName(0), childId(0))).toBe('最上位');
+      expect(await parentOf(page, childName(1), childId(1))).toBe('最上位');
       await jumpToYear(page, 1700);
       expect(await parentOf(page, childName(0), childId(0))).toBe(OUTSIDER_NAME);
-      expect(await parentOf(page, childName(1), childId(1))).toBe('上位領域なし');
+      expect(await parentOf(page, childName(1), childId(1))).toBe('最上位');
 
       // 取り消し・やり直しでも 1700 年の外の国との所属は残る。
       await blurToLedger(page);
@@ -217,7 +217,7 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
       await jumpToYear(page, 1700);
       expect(await parentOf(page, childName(0), childId(0))).toBe(OUTSIDER_NAME);
       await jumpToYear(page, 1600);
-      expect(await parentOf(page, childName(0), childId(0))).toBe('上位領域なし');
+      expect(await parentOf(page, childName(0), childId(0))).toBe('最上位');
     });
   });
 
@@ -239,7 +239,7 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
       expect(await reopenWithoutBoards(page, savePath)).toBe('loaded');
       await enterEditMode(page);
       await jumpToYear(page, 1600);
-      expect(await parentOf(page, childName(0), childId(0))).toBe('上位領域なし');
+      expect(await parentOf(page, childName(0), childId(0))).toBe('最上位');
     });
   });
 });

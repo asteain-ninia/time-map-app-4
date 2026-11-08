@@ -259,6 +259,11 @@ export interface LedgerBuildInput {
    * 起きないボタン ＝ C9 の②）。ここに入っている地物は、自動で開く対象でも畳む。
    */
   readonly collapsed?: ReadonlySet<FeatureId>;
+  /**
+   * 選んだ地物を見せるために開いた親（`LedgerState.revealed`）。開いて見えるが、**利用者が自分で
+   * 開いた親ではない**ので、絞り込み中は当たらない子を出さない（バグ狩り 2026-11-08 の 2 回目 1-6）。
+   */
+  readonly revealed?: ReadonlySet<FeatureId>;
   /** 絞り込み語（名前・種別ラベルの部分一致）。空なら絞らない。 */
   readonly query: string;
   /** true = 木、false = 平（絞り込み結果を平らに見る）。 */
@@ -298,6 +303,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     forest,
     expanded,
     collapsed = EMPTY_IDS,
+    revealed = EMPTY_IDS,
     query,
     tree,
     bundleIndex,
@@ -355,7 +361,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
 
   const rows: LedgerRow[] = [];
   const isExpanded = (id: FeatureId): boolean =>
-    !collapsed.has(id) && (expanded.has(id) || autoExpanded.has(id));
+    !collapsed.has(id) && (expanded.has(id) || revealed.has(id) || autoExpanded.has(id));
 
   if (!tree) {
     for (const f of features) {

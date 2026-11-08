@@ -20,6 +20,7 @@ import {
   ZOOM_LIMIT_FLOOR as DOMAIN_ZOOM_LIMIT_FLOOR,
 } from '../../domain/persistence/settings-constraints';
 import { DEFAULT_HISTORY_LIMIT } from '../../domain/command/history';
+import { DEFAULT_APP_PREFS } from '../../shell/ipc/contract';
 import { type TimePoint, timePointYear } from '../../domain/time/time-point';
 
 // --- Classification (the boundary) ------------------------------------------
@@ -27,8 +28,11 @@ import { type TimePoint, timePointYear } from '../../domain/time/time-point';
 /**
  * Where a setting lives. Project settings are part of the project document
  * (dirty-tracked, saved into the `.gimoza`); app settings are persisted at the
- * application level (independent of any project). This discriminant is the
- * single source of truth for save-context routing (教訓 5.36).
+ * application level (independent of any project): userData の `app-prefs.json`
+ * （`shell/io/app-prefs.ts`。読み書きは `ui/settings/app-settings-sync.ts`）。変えても
+ * プロジェクトは未保存にならず、新規・読み込みでも変わらない（バグ狩り 2026-11-08-3 の 1-3。
+ * 以前はプロジェクトのファイルに入っていた）。This discriminant is the single source of
+ * truth for save-context routing (教訓 5.36).
  */
 export const SETTINGS_SCOPE = {
   /** FR-109: part of the project document — dirty-marks the project on change. */
@@ -115,9 +119,8 @@ export interface AppSettings {
    * of undo units the live history retains; on overflow the OLDEST is evicted
    * (domain/command/history withLimit / trimUndoStack). Default
    * {@link DEFAULT_UNDO_STACK_SIZE} (== domain DEFAULT_HISTORY_LIMIT). A value < 1 is
-   * clamped to 1 by the history itself. An APP-wide setting (FR-110): it governs
-   * editing behaviour app-wide, so a change dirties the project (it is persisted in
-   * the project file's uiSettings like the other document-affecting app settings).
+   * clamped to 1 by the history itself. An APP-wide setting (設定の「アプリ全体設定」の
+   * タブにある): どのプロジェクトでも同じ上限で、変えてもプロジェクトは未保存にならない（1-3）。
    */
   readonly undoStackSize: number;
   /**
@@ -131,7 +134,7 @@ export interface AppSettings {
   /**
    * 初回起動のガイド 4 枚を出すか（FR-118 / 設計書 §H.3 の 1〜4。増分 6）。
    * `showConflictGuide` と **まったく同じ性格** の設定である ―― 初回の手引きの
-   * 出し入れであって、保存ファイルの中身を変えない（{@link COSMETIC_APP_KEY_SET}）。
+   * 出し入れであって、保存ファイルの中身を変えない。
    */
   readonly showFirstRunGuide: boolean;
 }
@@ -145,10 +148,10 @@ export type SettingKey = ProjectSettingKey | AppSettingKey;
 /**
  * The two project-settings fields that source the auto-recolor engine's palette
  * (FR-109 follow-up): the default palette theme + the custom base colours. They
- * are carried together because a palette CHANGE is committed as ONE undoable
- * command (root.uiSettings.project) that also drives an immediate auto-recolor —
- * NOT a plain non-undoable per-key store write like the other project settings.
- * Picked from {@link ProjectSettings} so the two shapes can never drift.
+ * are carried together because a palette CHANGE drives an immediate auto-recolor in
+ * the same undo unit. （1-4 から、設定の板の［保存］はパレットに限らずプロジェクト設定の変更を
+ * 全部 1 つの取り消せる命令にする＝`ui/settings/settings-command.ts`。パレットだけが変わったときは
+ * 操作名が「配色の変更」になる。）Picked from {@link ProjectSettings} so the two shapes can never drift.
  */
 export type PaletteSelection = Pick<ProjectSettings, 'defaultPaletteTheme' | 'customPalette'>;
 
@@ -215,41 +218,6 @@ export function isAppSettingKey(key: SettingKey): key is AppSettingKey {
   return APP_KEY_SET.has(key);
 }
 
-/**
- * App settings that are PURE first-time / cosmetic UX preferences whose loss on
- * quit is harmless — they revert to a harmless default and never represent
- * document content (bughunt2 finding).
- *
- * WHY this set exists (reconciling 教訓 5.36 single-dirty-basis): app settings are
- * persisted ONLY inside the project file's uiSettings, so a change to a
- * DOCUMENT-AFFECTING app setting (snap distance, render FPS, vertex-marker cap)
- * MUST arm `projectDirty` or the change is silently lost on quit (受け入れ基準 2).
- * But `showConflictGuide` is different: it is a one-shot "do not show this hint
- * again" flag (FR-118). Dismissing the hint INSIDE the conflict modal and then
- * CANCELLING the edit would otherwise leave the project dirty purely because a UI
- * hint was hidden — a surprising false unsaved-changes warning on quit. Because
- * its default is "show" and losing the suppression merely re-shows a harmless
- * guide, this preference must NOT, on its own, dirty the document. It still
- * round-trips into the file on the next genuine save (the persistence bridge is
- * unchanged), so a real save preserves it.
- *
- * This is a single-sourced classification (教訓 5.19): the store consults this set
- * rather than hard-coding the key, so the dirty/no-dirty decision lives once.
- */
-const COSMETIC_APP_KEY_SET: ReadonlySet<string> = new Set<AppSettingKey>([
-  'showConflictGuide',
-  'showFirstRunGuide',
-]);
-
-/**
- * Whether changing this app setting should mark the project document dirty.
- * `true` for document-affecting app settings (the default); `false` for pure
- * cosmetic/first-time-hint preferences (see {@link COSMETIC_APP_KEY_SET}).
- */
-export function appSettingDirtiesProject(key: AppSettingKey): boolean {
-  return !COSMETIC_APP_KEY_SET.has(key);
-}
-
 // --- Defaults ---------------------------------------------------------------
 
 /**
@@ -259,17 +227,22 @@ export function appSettingDirtiesProject(key: AppSettingKey): boolean {
  */
 export const DEFAULT_UNDO_STACK_SIZE = DEFAULT_HISTORY_LIMIT;
 
-/** FR-110 defaults: snap 50px, 60 FPS. Vertex-marker cap a conservative default. */
+/**
+ * FR-110 defaults: snap 50px, 60 FPS. Vertex-marker cap a conservative default.
+ * 値の真実源はアプリ側の設定ファイルの既定（`DEFAULT_APP_PREFS`。ファイルが無い・壊れている
+ * ときに主プロセスが返す値）。ここはそれを写すだけで、数を二度書かない（1-3）。取り消しの
+ * 上限が `DEFAULT_UNDO_STACK_SIZE` と同じことは `app-settings-sync.test.ts` が見る。
+ */
 export const DEFAULT_APP_SETTINGS: AppSettings = {
-  snapDistancePx: 50,
-  renderFps: 60,
-  vertexMarkerCap: 2000,
+  snapDistancePx: DEFAULT_APP_PREFS.snapDistancePx,
+  renderFps: DEFAULT_APP_PREFS.renderFps,
+  vertexMarkerCap: DEFAULT_APP_PREFS.vertexMarkerCap,
   // FR-118: the conflict-resolution guide is shown by default on first use.
-  showConflictGuide: true,
+  showConflictGuide: DEFAULT_APP_PREFS.showConflictGuide,
   // FR-118 / 設計書 §H.3: 初回起動のガイドも既定は出す。
-  showFirstRunGuide: true,
+  showFirstRunGuide: DEFAULT_APP_PREFS.showFirstRunGuide,
   // FR-74: the undo history retains 100 units by default (== DEFAULT_HISTORY_LIMIT).
-  undoStackSize: DEFAULT_UNDO_STACK_SIZE,
+  undoStackSize: DEFAULT_APP_PREFS.undoStackSize,
 };
 
 // Inclusive FPS bounds (FR-110: 1〜60 FPS). Single-sourced in the domain

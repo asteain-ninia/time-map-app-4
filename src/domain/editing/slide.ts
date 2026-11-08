@@ -474,6 +474,70 @@ function nearestParentEdge(
   return best;
 }
 
+/** 始点が候補の境界の上とみなせる距離（量子化の目盛り 1e-7 度の丸め 1 個ぶん強）。 */
+const ROUNDED_START_TOL = 1.5e-7;
+
+function distanceToSegment(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): number {
+  const ab = sub(b, a);
+  const ab2 = dot(ab, ab);
+  const k = ab2 < EPS2 ? 0 : Math.max(0, Math.min(1, dot(sub(p, a), ab) / ab2));
+  return len(sub(p, add(a, { lon: ab.lon * k, lat: ab.lat * k })));
+}
+
+function sameSegment(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate, d: WorldCoordinate): boolean {
+  const eq = (u: WorldCoordinate, v: WorldCoordinate): boolean => len(sub(u, v)) < EPS;
+  return (eq(a, c) && eq(b, d)) || (eq(a, d) && eq(b, c));
+}
+
+/**
+ * 始点が候補の中に読まれたのは、押した点が境界の上にあって量子化で丸められただけ、という形か。
+ * そうなら、外へ離れる引きは止めない。次を**全部**満たすときだけ true（隣の中へ入れない守りを弱めない）:
+ *   - 始点が候補の境界のちょうど 1 本の辺から丸めの幅以内にある（角・薄い面は 2 本以上で、対象外）。
+ *   - 目的地がどの候補の内側でもない（境界の上は、出発した側の同じ 1 本の辺の上だけ可）。
+ *   - 始点→目的地の線分が、その 1 本以外のどの候補の辺（輪の全部と渡された壁）ともまじわらない。
+ */
+function leavesFromRoundedStart(
+  start: WorldCoordinate,
+  target: WorldCoordinate,
+  owner: CandidateTerminal,
+  candidates: readonly CandidateTerminal[],
+  edges: readonly BoundaryEdge[],
+): boolean {
+  const boundaryTargetOwners: CandidateTerminal[] = [];
+  for (const c of candidates) {
+    const loc = pointInPolygon(target, c.polygon);
+    if (loc === POINT_LOCATION.Inside) return false;
+    if (loc === POINT_LOCATION.Boundary) boundaryTargetOwners.push(c);
+  }
+  const near: [WorldCoordinate, WorldCoordinate][] = [];
+  for (const ring of owner.polygon) {
+    for (let i = 0; i < ring.length; i += 1) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      if (distanceToSegment(start, a, b) <= ROUNDED_START_TOL) near.push([a, b]);
+    }
+  }
+  if (near.length !== 1) return false;
+  const [na, nb] = near[0]!;
+  // 境界の上の目的地は、出発した側の同じ 1 本の辺の上だけ通す（反対側の辺や頂点の上は通さない）。
+  if (
+    boundaryTargetOwners.some((c) => c !== owner) ||
+    (boundaryTargetOwners.length > 0 && distanceToSegment(target, na, nb) > EPS)
+  ) {
+    return false;
+  }
+  const crosses = (a: WorldCoordinate, b: WorldCoordinate): boolean =>
+    !sameSegment(a, b, na, nb) && crossingParameter(start, target, a, b) !== undefined;
+  for (const c of candidates) {
+    for (const ring of c.polygon) {
+      for (let i = 0; i < ring.length; i += 1) {
+        if (crosses(ring[i]!, ring[(i + 1) % ring.length]!)) return false;
+      }
+    }
+  }
+  return !edges.some((e) => crosses(e.a, e.b));
+}
+
 /**
  * Constrain a proposed move so the dragged面 vertex never ends INSIDE another
  * terminal: detect the first boundary crossing along the start→target segment,
@@ -508,6 +572,12 @@ export function constrainSlide(input: SlideInput): SlideResult {
     const startInside = isInsideAnyCandidate(pos, candidates);
     if (startInside !== undefined) {
       const edge = nearestEdgeOf(pos, startInside, edges);
+      // **丸めで境界のほんの内側に読まれた始点から、外へ離れる引きは止めない**（バグ狩り 2026-11-08 の
+      // 2 回目 1-7）。条件は `leavesFromRoundedStart` に集めた（守りを弱めない形に絞ってある）。
+      if (leavesFromRoundedStart(pos, target, startInside, candidates, edges)) {
+        pos = target;
+        break;
+      }
       if (edge === undefined) break; // no edge to slide along → cannot move safely.
       const tangent = tangentialComponent(motion, edge.a, edge.b);
       const slidTarget = add(pos, tangent);

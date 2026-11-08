@@ -312,11 +312,37 @@ function mapSnapshotFeatures(
  * whose snapshots no longer contain their owner feature — which the consistency
  * check `detectOrphanHistories` flags. Both must be removed atomically so a repair
  * cannot manufacture a new inconsistency (受け入れ基準5 適用後に新たな不整合を作らない).
+ *
+ * **消す地物の錨に居候している地物は、先に自分の系列へ起こす**（2026-11-08 の 3 回目のバグ狩り 1-1）。
+ * 自分の系列を持たない下位領域の記録は上位領域の錨の中にしか無いので、持ち主の歴史を捨てると
+ * 下位領域が丸ごと道連れになっていた（実データで行の対象 2 件のほかに州と海 59 件）。起こした
+ * 地物の親が消す地物なら、下の参照の掃除で最上位になる（孫は親を保つ。右の欄の「全部の年から消す」と
+ * 同じ扱い）。
  */
-function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
+function dropFeatures(
+  project: DomainProject,
+  ids: readonly FeatureId[],
+  calendar: Calendar,
+): DomainProject {
   const drop = new Set<FeatureId>(ids);
+  // 消す地物の歴史が重複していれば（壊れたファイル）、起こす写し元は先頭の 1 本だけにする（重複した
+  // 歴史を外す修復と同じく先頭を正とする）。後ろの写しからも起こすと、同じ年に錨が 2 枚できて時間の
+  // 矛盾を新しく作る。後ろの写しはどのみち下で消える。
+  const firstOwned = new Set<FeatureId>();
+  const deduped = project.histories.filter((h) => {
+    if (!drop.has(h.featureId)) return true;
+    if (firstOwned.has(h.featureId)) return false;
+    firstOwned.add(h.featureId);
+    return true;
+  });
+  const residents = new Set<FeatureId>();
+  for (const id of drop) {
+    for (const r of residentFeatureIds(deduped, id)) if (!drop.has(r)) residents.add(r);
+  }
+  const source =
+    residents.size === 0 ? project.histories : materializeOwnSeries(deduped, residents, calendar).histories;
   // Drop the histories owned by a removed feature (zombie-history prevention).
-  const histories = project.histories
+  const histories = source
     .filter((h) => !drop.has(h.featureId))
     .map((h) => ({
       featureId: h.featureId,
@@ -423,11 +449,24 @@ function idArraysEqual(a: readonly FeatureId[], b: readonly FeatureId[]): boolea
   return true;
 }
 
-/** Detach the given feature ids to top-level (clear parentId) in every snapshot. */
+/**
+ * 対象の地物を全部の年で最上位にする（どの錨でも親参照を外す）。**親の側の子の並びからも、全部の錨で
+ * 対象を外す**（2026-11-08 の 3 回目のバグ狩り 1-2）。親参照だけを外していたので、行の食い違いが
+ * 直らず、もとは揃っていた年に「子の並びに載っているのに親を指していない」食い違いができていた。
+ * 対象はどの年にも親を持たなくなるので、どの子の並びにも載らないのが正しい形で、時刻で割る必要は無い
+ * （自分の系列を持つ集約地物も、錨に居候している集約地物も同じに扱える）。子の並びが空になる
+ * 集約地物が出れば、再検証が新しい不整合として拾い、板は別の方法を選ばせる。純粋。
+ */
 function detachToTopLevel(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const detach = new Set<FeatureId>(ids);
   return mapSnapshotFeatures(project, (features) =>
-    features.map((f) => (detach.has(f.id) ? withParentId(f, undefined) : f)),
+    features.map((f) => {
+      let next = detach.has(f.id) ? withParentId(f, undefined) : f;
+      if (next.kind === FEATURE_KIND.Aggregate && next.childIds.some((c) => detach.has(c))) {
+        next = withAggregateChildIds(next, next.childIds.filter((c) => !detach.has(c)));
+      }
+      return next;
+    }),
   );
 }
 
@@ -784,9 +823,9 @@ function reconcileVertexCoordinates(project: DomainProject, calendar: Calendar):
 }
 
 /** Drop the FIRST of the overlapping pair (deterministic: the lower-ordered id). */
-function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
+function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[], calendar: Calendar): DomainProject {
   const first = ids[0];
-  return first === undefined ? project : dropFeatures(project, [first]);
+  return first === undefined ? project : dropFeatures(project, [first], calendar);
 }
 
 // --- FR-37 直轄領 materialisation (NON-DESTRUCTIVE leaf-with-children repair) -----
@@ -1191,7 +1230,7 @@ export function applyRepair(
     case REPAIR_OPTION.DropTopologyFeature:
     case REPAIR_OPTION.DropShapeRoleFeature:
     case REPAIR_OPTION.DropRingHierarchyFeature:
-      return dropFeatures(project, inc.featureIds);
+      return dropFeatures(project, inc.featureIds, calendar);
     case REPAIR_OPTION.MaterializeDirectDomain:
       return materializeDirectDomain(project, inc, calendar);
     case REPAIR_OPTION.KeepLeafWithChildren:
@@ -1207,14 +1246,14 @@ export function applyRepair(
     case REPAIR_OPTION.ReconcileChildIds:
       return reconcileChildIds(project, calendar);
     case REPAIR_OPTION.DropOverlappingFeature:
-      return dropOneOfPair(project, inc.featureIds);
+      return dropOneOfPair(project, inc.featureIds, calendar);
     case REPAIR_OPTION.DropAggregateFeature: {
       // Drop the aggregate (first id) and re-parent its children to top-level so
       // the sub-regions are not orphaned (空配列は真値, 教訓5.18).
       const aggregateId = inc.featureIds[0];
       if (aggregateId === undefined) return project;
       const detached = detachChildrenOf(project, [aggregateId]);
-      return dropFeatures(detached, [aggregateId]);
+      return dropFeatures(detached, [aggregateId], calendar);
     }
     case REPAIR_OPTION.NormalizeSeries:
       return normalizeHistories(project, inc.featureIds, calendar);

@@ -57,6 +57,12 @@ export const APP_STRINGS = {
   /** 増分 3 の手直し A6: 緯度 ±90 度の外（北極の上・南極の下）には場所が無い。 */
   editRefusedOutsideWorld:
     'そこは世界の外です（北緯 90 度より上・南緯 90 度より下には置けません）。地図の中へ動かしてください。',
+  /**
+   * 辺の中点を引いて離したのに、頂点が足されなかった（離した位置が押した位置と同じ）とき（バグ狩り
+   * 2026-11-08 の 2 回目 1-7）。隣の地物の中へは引けず、押した位置へ戻されるので、黙らずに言う。
+   */
+  edgeAddNotPlaced:
+    '辺に頂点を足しませんでした。離した位置が押した位置と同じです。隣の地物の中へは引けないので、隣と共有している辺は、自分の側へ引いてください。',
   shortcutBusy: (label: string): string =>
     `「${label}」はいま使えません。確認に答えてから、もう一度押してください。`,
   /**
@@ -257,7 +263,7 @@ export const LOCK_LABELS = {
  * **オプションバーの「道具名 112px」の欄はもう少し長い形を使う**（`EDIT_TOOL_STRINGS` と
  * `ADD_STRINGS.toolName*`）。設計書も §C.3（レール）は「▱ 面」、§C.4（帯）は
  * 「▱ 面を描く」と書き分けている ―― 幅が違うので同じ文字列は使えない。**語幹は必ず
- * 揃える**こと（「面」「線」「点」「輪郭」「分ける」「穴あけ」「所属」「結ぶ」）。
+ * 揃える**こと（「面」「線」「点」「リング編集」「分割」「穴あけ」「所属」「結ぶ」）。
  */
 export const TOOL_LABELS = {
   // 描く（内部の mode がここで add になる）
@@ -268,10 +274,10 @@ export const TOOL_LABELS = {
   'edit.select': '✦ 選択',
   'edit.vertex': '◇ 頂点',
   'edit.move': '✥ 動かす',
-  'edit.knife': '✂ 分ける',
+  'edit.knife': '✂ 分割',
   'edit.reparent': '⇄ 所属',
   'edit.merge': '∪ 結ぶ',
-  'edit.ring': '◎ 輪郭',
+  'edit.ring': '◎ リング編集',
   'edit.drill': '⊙ 穴あけ',
 } as const;
 
@@ -420,7 +426,7 @@ export const DRAFT_DISCARD_STRINGS = {
  * **書き方は追加の道具に揃えた**（`ui/add/strings.ts` の `toolNameFace: '▱ 面を描く'`）:
  * 記号 1 文字 ＋ 半角空白 ＋ 短い動詞句。12px の文字なので全角 4 文字＋記号でも
  * 112px（＝全角 9 文字ぶん）に収まる。語そのものは設計書 §C.4 の表の呼び名を使う
- * （「選択」「頂点」「分ける」「所属」「結ぶ」「輪郭」「穴あけ」）。表に載っていない
+ * （「選択」「頂点」「分割」「所属」「結ぶ」「リング編集」「穴あけ」。「分割」「リング編集」は 2026-11-03 の所有者の裁定で用語集へ寄せた）。表に載っていない
  * 「地物移動」だけは、同じ調子で「動かす」と名付けた。
  *
  * **文言はここに置き、ToolId との対応表は `tools.ts` に置く**。`tools.ts` は道具の
@@ -436,10 +442,10 @@ export const EDIT_TOOL_STRINGS = {
   select: OPTION_BAR_STRINGS.defaultToolName,
   vertex: '◇ 頂点',
   move: '✥ 動かす',
-  knife: '✂ 分ける',
+  knife: '✂ 分割',
   reparent: '⇄ 所属',
   merge: '∪ 結ぶ',
-  ring: '◎ 輪郭',
+  ring: '◎ リング編集',
   drill: '⊙ 穴あけ',
 
   /**
@@ -449,6 +455,12 @@ export const EDIT_TOOL_STRINGS = {
    * 同じ値の呼び名が画面の 2 か所で割れる＝教訓 5.29）。
    */
   target: (name: string, kind: string): string => `${name}（${kind}）`,
+  /**
+   * 選んだまま、その年には存在しない地物の対象欄（B26 / バグ狩り 1-4）。状態行・右の欄が
+   * 「選んだままです」と言っているのに、ここだけ「（選んでいません）」と言わない。
+   */
+  targetAbsent: (name: string | null): string =>
+    name === null ? '（この年には存在しません）' : `${name}（この年には存在しません）`,
   /**
    * 種別ラベル（FR-40。「州」「島国」など利用者が付ける自由な語）が付いているときは
    * 設計書の例どおり「・」で足す。付いていない地物のほうが多いので、上の 2 項目版と
@@ -480,7 +492,7 @@ export const SIDEBAR_CONTENT_STRINGS = {
   /** 系列の持ち主の名前が引けなかったときの言い方（内部 id は画面に出さない、U-1）。 */
   unknownOwnerName: '別の地物',
   /** 一覧のその場編集が対象を解決できないとき（G-23 の共通枠へ出す）。 */
-  quickEditNoTarget: 'この年にはその地物が居ないので直せません。',
+  quickEditNoTarget: 'この年にはその地物は存在しないので直せません。',
   /** 一覧のその場編集が、その年には保存できないとき。 */
   quickEditNotSavable: 'この年には保存できません。',
 } as const;
@@ -516,6 +528,9 @@ export const DISPLAY_CONTROL_STRINGS = {
   focusNoTargetLabel: '地物を選ぶと使えます',
   /** Title/hint for the disabled 深掘り button (why it is disabled). */
   focusNoTargetHint: '地物を選ぶと、その地物の上下だけを別の深さで見られます',
+  /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに言う。1-9）。 */
+  focusAbsentLabel: '選んだ地物はこの年に存在しません',
+  focusAbsentHint: '選んでいる地物がこの年に存在しないので、深掘りできません。地物が存在する年へ動かしてください',
   /** 深さの ＋ / − ボタンの読み上げ名（画面には記号しか出ない）。 */
   globalDepthDownLabel: '深さを下げる',
   globalDepthUpLabel: '深さを上げる',
@@ -554,7 +569,7 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   'time.stepForward100': '見ている年を 100 年ぶん先へ動かします',
   'time.prevAnchor': '選んでいる地物の、いまより前の記録がある年へ移ります',
   'time.nextAnchor': '選んでいる地物の、いまより後の記録がある年へ移ります',
-  'time.focusYear': '時刻レールの年の欄に焦点を入れます（数字を打って Enter で移動）',
+  'time.focusYear': '時間軸の年の欄に焦点を入れます（数字を打って Enter で移動）',
   'time.togglePlay': '時間の自動進行を始めます／止めます',
   'time.back': 'ひとつ前に見ていた年へ戻します',
   'tools.settings': 'プロジェクト設定を開きます',
@@ -587,7 +602,7 @@ export const TOOLTIPS: Readonly<Record<string, string>> = {
   'edit.select': '地物を選びます（動かすには［動かす］を使います）',
   'edit.vertex': '頂点と辺を選んで動かします（足す・消すもできます）',
   'edit.move': '地物をまるごと動かします',
-  'edit.knife': '地物を分けます（分断線を引きます）',
+  'edit.knife': '地物を分割します（分断線を引きます）',
   'edit.reparent': '地物の所属（上位領域）を変えます',
   'edit.merge': '複数の地物を 1 つに結びます',
   'edit.ring': '面に穴・飛び地を足したり、消したりします',

@@ -163,7 +163,11 @@ export function StatusBarContent<S>(props: StatusBarContentProps<S>): JSX.Elemen
           className="statusbar__value"
           data-testid="statusbar-last-saved"
           data-auto-save-armed={autoSaveArmed ? 'true' : 'false'}
-          title={autoSaveArmed ? undefined : STATUS_STRINGS.autoSaveHoldDetail}
+          title={
+            autoSaveArmed
+              ? lastSavedText(lastSavedAtMs, autoSaveArmed)
+              : `${lastSavedText(lastSavedAtMs, autoSaveArmed)}\n${STATUS_STRINGS.autoSaveHoldDetail}`
+          }
         >
           {lastSavedText(lastSavedAtMs, autoSaveArmed)}
         </span>

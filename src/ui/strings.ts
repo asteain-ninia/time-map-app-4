@@ -50,4 +50,40 @@ export const FEATURE_NAME_TEXT = {
 /** その時刻に見つからない地物を呼ぶ語（「名前のない地物」。`consistency-binding.ts`）。 */
 export const CONSISTENCY_BINDING_TEXT = {
   unknownFeatureWord: '地物',
+  /**
+   * 存続期間の編集で、存在するようになった年に共有頂点の座標が食い違うので断ったとき（B131）。
+   * `subject` は存在する年を変えた地物、`other` は同じ頂点を別の位置で持っている地物、`year` はその年の表記。
+   */
+  intervalVertexDivergence: (subject: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも存在するようにすると、${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
+  /**
+   * 上と同じだが、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき（集約地物の存続期間を
+   * 変えた。B131 の審査 5）。何を断られたかは利用者が触った地物の名前で言い、どの下位領域かを添える。
+   */
+  intervalVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}が${year}にも存在するようにすると、下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、変えませんでした。`,
+  /**
+   * 錨（ある年の記録）を消すのを、共有頂点が食い違うので断ったとき（バグ狩り 2026-11-08 の 2 回目 1-4）。
+   * 存続期間を変えたときの文（「○年にも存在するようにすると」）とは言い方を分ける: 消すと、前の記録の形が
+   * その年まで続く。消す錨の年と食い違う年は同じとは限らないので、食い違う年だけを言う。
+   */
+  anchorDeleteVertexDivergence: (subject: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。共有している頂点を、先に${year}で前の記録の位置へ動かしてそろえてから、もう一度消してください（共有の頂点は一緒に動きます）。`,
+  /** 上の文の、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき。 */
+  anchorDeleteVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。共有している頂点を、先に${year}で前の記録の位置へ動かしてそろえてから、もう一度消してください（共有の頂点は一緒に動きます）。`,
+} as const;
+
+/**
+ * 所属変更・結ぶの確定の板が出す、**選んだ上位領域が後の年に居なくなる**予告（B146）。確定すると、
+ * 親が居ない年だけ所属を外して最上位にし、再び現れた年から元の所属に戻る。「○年に終わったことに
+ * する」の板が下位領域について言う文（`endHereImpactPromoted`・`endHereImpactReappears`）に揃える。
+ */
+export const PARENT_ABSENCE_STRINGS = {
+  /** 名前が空の上位領域の呼び方。 */
+  unnamedParent: '名前のない上位領域',
+  /** 「上位領域「○○」は○年に終わるので、その年から最上位になります（○年に再び現れ、…）」。 */
+  parentEnds: (parentName: string, endLabel: string, reappearsLabel: string | null): string =>
+    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${endLabel}に終わるので、その年から最上位になります` +
+    (reappearsLabel === null ? '' : `（${reappearsLabel}に再び現れ、その年から元の所属に戻ります）`),
 } as const;

@@ -19,6 +19,7 @@
 // 別名を持つ（T-1: 役割で維持する ―― 「追加の下書きの確認」と「分断線の下書きの確認」は
 // 別の役割で、検査はどちらが出ているかを見分けられる必要がある）。
 
+import { isImeComposingKey } from '../ime-composition';
 import { DRAFT_DISCARD_STRINGS } from './strings';
 
 /** 何が起きて聞いているか（文言と、Escape の答え方が変わる＝設計書 §D.4.1 の 4）。 */
@@ -53,6 +54,17 @@ export type DiscardReason = (typeof DISCARD_REASON)[keyof typeof DISCARD_REASON]
  */
 export function confirmBlocksToolKey(open: boolean, key: string): boolean {
   return open && key !== 'Escape';
+}
+
+/**
+ * 道具の window の keydown が **この打鍵を受けない**とき真（入口 1 か所。教訓 5.75）。
+ * 板が開いている（{@link confirmBlocksToolKey}）か、**日本語変換の最中の打鍵**
+ * （変換を取り消す Esc・確定する Enter。`src/ui/ime-composition.ts` の判定）。
+ * 変換中の Esc を「やめる」と読むと、名前を打ちかけただけで「捨てますか」の板が出る
+ * （バグ狩り 2026-11-08 の 1-2）。
+ */
+export function toolKeyIgnored(open: boolean, e: globalThis.KeyboardEvent): boolean {
+  return confirmBlocksToolKey(open, e.key) || isImeComposingKey(e, false);
 }
 
 export interface DraftDiscardConfirmProps {

@@ -21,8 +21,7 @@
 
 import type { BasicAttributes, ColorInfo } from '../attributes';
 import { type WorldCoordinate } from '../coordinate';
-import { quantizeCoordinate } from '../geometry/index';
-import { normalizeCoordinate, storedCoordinate } from '../geo/index';
+import { storedCoordinate } from '../geo/index';
 import { vertexCoordKey } from '../vertex-weld';
 import type { GeoMultiPolygon } from '../geometry/types';
 import {
@@ -191,7 +190,7 @@ function createVertexPool(): VertexPool {
  * （B136。穴あけの `buildExistingSeed` と同じ作法）。分けた片の輪に同じ座標が出てきたら、
  * 新しい id を採番せずにこの頂点をそのまま使う。
  *
- * 使い回すのは、後ろの錨に一度も出てこない頂点だけ（`reusable`。`vertex-reuse.ts`）。同じ座標に
+ * 使い回すのは、後ろの錨に一度も出てこない頂点で、体が量子化の目盛りの上にあるものだけ（`reusable`・`seedFromGroups`。`vertex-reuse.ts`）。同じ座標に
  * 重なる古い頂点が 2 つ以上あるときは、その全部が後ろの錨に出てこないときだけ先の 1 つを種にし
  * （後のほうは `buildRemap` で先のほうへ畳む）、1 つでも出てくるなら種にしない（全部が新しい id へ
  * 寄る。畳んだ先が後ろで動いていると、畳んだ元を引く後ろの錨の記録が壊れる ―― GPT の 3 回目の審査）。
@@ -251,7 +250,8 @@ function buildShapeFromSide(
           // vertex must persist on the SAME branch as every other feature's
           // representative so save→load/整合性 concat and FR-95 共有頂点継続 align
           // (merge/proposal.ts と単一真実源).
-          pool.vertices.push(createVertex(vid, quantizeCoordinate(normalizeCoordinate(c))));
+          // 畳んで目盛りに揃える 1 本（`storedCoordinate`。B148 で写しを寄せた）。
+          pool.vertices.push(createVertex(vid, storedCoordinate(c)));
         }
       }
       byCoord.set(key, vid);

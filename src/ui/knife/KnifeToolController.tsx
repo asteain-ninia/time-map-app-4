@@ -59,14 +59,15 @@ import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { isToolUndoKey } from '../shell/tool-undo-key';
+import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
+import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
-  confirmBlocksToolKey,
+  toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
@@ -115,6 +116,8 @@ export type CircleWorldRadius = () => number;
 
 export interface KnifeToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /**
    * オプションバー（設計書 §C.4）。**確定の列はここへ出す**（増分 5d / E-2）――
    * 地図の下端中央に浮かせていた列を降ろすことで、地図のクリックを奪う事故（K-2）が
@@ -589,7 +592,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
       // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
       // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (confirmBlocksToolKey(knifeGuard.pending !== null, e.key)) return;
+      if (toolKeyIgnored(knifeGuard.pending !== null, e)) return;
       const target = editableTargetFromEvent(e);
       const inEditable = isEditableTarget(target);
       if (inEditable && e.key !== 'Escape') return;
@@ -685,7 +688,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (
         knife.state.phase === KNIFE_PHASE.DrawingCut &&
-        isToolUndoKey(e)
+        undoesToolPoint(DRAFTING_TOOL.Knife, e)
       ) {
         e.preventDefault();
         knife.undoCutPoint();
@@ -1146,11 +1149,14 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         return KNIFE_STRINGS.stage(4);
     }
   }, [knife.state.phase]);
+  // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
+  // 「（この年には存在しません）」と言う（B158）。
+  const knifeAbsentText = useAbsentTargetText(store, props.describeAbsent, knife.targetId);
   const knifeTargetName = useMemo(() => {
-    if (knife.targetId === null) return null;
+    if (knife.targetId === null) return knifeAbsentText;
     const feature = resolveFeature(knife.targetId);
-    return feature === undefined ? null : describeOptionBarTarget(feature);
-  }, [knife.targetId, resolveFeature]);
+    return feature === undefined ? knifeAbsentText : describeOptionBarTarget(feature);
+  }, [knife.targetId, resolveFeature, knifeAbsentText]);
   // 継承先の板の「○○として残る」の名前（種別を添えない素の表示名）。
   const knifeTargetDisplayName = useMemo(() => {
     if (knife.targetId === null) return undefined;

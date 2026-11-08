@@ -1,0 +1,60 @@
+// B148: 保存する頂点の体の座標は、経度を [-180, 180) へ畳んでから量子化の目盛りに揃える。
+//
+// 順番は「畳んでから揃える」。揃えてから畳むと、畳む足し算と引き算が目盛りの上の値を末尾の桁だけ
+// ずらす（190.1234567 は -169.87654329999998 になる）。揃えると 179.99999996 が 180 に丸まり上がる
+// ので、そのときだけ -180 に置き換える（算術を通さない。`vertex-weld.ts` と同じ扱い）。
+// 期待値は手で組んだ座標。
+
+import { describe, expect, it } from 'vitest';
+
+import { createCoordinate } from '../coordinate';
+import { quantizeCoordinate } from '../geometry/quantize';
+import { storedCoordinate } from './seam';
+
+function onGrid(c: { lon: number; lat: number }): boolean {
+  const q = quantizeCoordinate(c);
+  return q.lon === c.lon && q.lat === c.lat;
+}
+
+describe('storedCoordinate — 畳んでから目盛りに揃える（B148）', () => {
+  it('範囲の中で目盛りの上にある座標は、同じ値をそのまま返す', () => {
+    const c = createCoordinate(12.3456789, -45.6789012);
+    expect(storedCoordinate(c)).toBe(c);
+  });
+
+  it('範囲の中で目盛りの外にある座標は、目盛りに揃える（画面→世界の換算のまま置いた角）', () => {
+    expect(storedCoordinate(createCoordinate(12.491343490304693, 29.813019390581708))).toEqual(
+      createCoordinate(12.4913435, 29.8130194),
+    );
+    expect(storedCoordinate(createCoordinate(-32.22818559556787, -14.906509695290854))).toEqual(
+      createCoordinate(-32.2281856, -14.9065097),
+    );
+  });
+
+  it('範囲の外の座標は、畳んでから揃える（揃えてから畳むと目盛りから外れる値）', () => {
+    const stored = storedCoordinate(createCoordinate(190.1234567, 3));
+    expect(stored).toEqual(createCoordinate(-169.8765433, 3));
+    expect(onGrid(stored)).toBe(true);
+    expect(storedCoordinate(createCoordinate(370.0000001, 0))).toEqual(createCoordinate(10.0000001, 0));
+    expect(storedCoordinate(createCoordinate(-192.3456789, 0))).toEqual(createCoordinate(167.6543211, 0));
+  });
+
+  it('揃えて 180 に丸まり上がる経度は -180 にする（範囲の中でも外でも）', () => {
+    expect(storedCoordinate(createCoordinate(179.99999996, 1))).toEqual(createCoordinate(-180, 1));
+    expect(storedCoordinate(createCoordinate(-180.00000004, 1))).toEqual(createCoordinate(-180, 1));
+    expect(storedCoordinate(createCoordinate(539.99999996, 1))).toEqual(createCoordinate(-180, 1));
+  });
+
+  it('緯度も揃える（緯度は畳まない）', () => {
+    expect(storedCoordinate(createCoordinate(0, 89.99999996))).toEqual(createCoordinate(0, 90));
+    expect(storedCoordinate(createCoordinate(0, 10.00000004))).toEqual(createCoordinate(0, 10));
+  });
+
+  it('目盛りのちょうど半分の点は、1 つの向きに決めて揃える（辺の中点）', () => {
+    // 探索 explore-r1 の切り口の辺の中点（-99926419.5 目盛り。末尾の桁は計算のまま）。
+    const mid = createCoordinate((-10.4226374 + -9.5626465) / 2, (-14.9065097 + 29.8130194) / 2);
+    const stored = storedCoordinate(mid);
+    expect(onGrid(stored)).toBe(true);
+    expect(storedCoordinate(stored)).toBe(stored);
+  });
+});

@@ -78,7 +78,7 @@ import {
   DEFAULT_LEDGER_STATE,
   reconcileLedgerToLive,
   toggleExpanded as toggleLedgerExpandedRule,
-  withExpanded as withLedgerExpanded,
+  withRevealed as withLedgerRevealed,
   toggleMarked as toggleLedgerMarkedRule,
   withMarked as withLedgerMarked,
   clearMarked as clearLedgerMarked,
@@ -98,12 +98,10 @@ import type { DisplayGrabbabilityResolver } from './grabbability';
 import {
   type AppSettingKey,
   type AppSettings,
-  type PaletteSelection,
   type ProjectSettingKey,
   type ProjectSettings,
   type SettingsScope,
   SETTINGS_SCOPE,
-  appSettingDirtiesProject,
   classifySettingKey,
   clampRenderFps,
   DEFAULT_APP_SETTINGS,
@@ -111,7 +109,7 @@ import {
   DEFAULT_TIMELINE_MAX,
   DEFAULT_TIMELINE_MIN,
 } from './settings';
-import { isDocumentAffectingAppNoOp, isProjectNoOp } from '../settings/diff';
+import { isProjectNoOp } from '../settings/diff';
 import {
   type ActiveFeature,
   type Camera,
@@ -342,6 +340,12 @@ export interface SessionStoreState<S> {
   readonly projectSettings: ProjectSettings;
   readonly appSettings: AppSettings;
   /**
+   * アプリ全体設定をアプリ側の設定ファイルから読み終えたか（バグ狩り 2026-11-08-3 の 1-3）。
+   * 読み終わるまでは既定の値で動いている。初回起動のガイドは読み終わるまで出さない
+   * （「今後表示しない」を押した人に一瞬出さない）。立てるのは {@link SessionStoreActions.hydrateAppSettings} だけ。
+   */
+  readonly appSettingsHydrated: boolean;
+  /**
    * True when a PROJECT setting has changed since the last save (教訓 5.36: a
    * project-setting change marks the project document dirty). App-setting
    * changes do NOT set this — they persist at the app level.
@@ -408,6 +412,14 @@ export interface SessionStoreActions<S> {
    * in file-ops/basemap-replace; this action is the single store sink).
    */
   replaceBaseMap(nextDomain: S): void;
+  /**
+   * 背景地図の画像のバイトが、取り消し・やり直し・差し替えの確定で入れ替わった（バグ狩り 2026-11-08-4
+   * の 1-4）。バイトは領域の外にあり、領域の比べ方（source / meta だけ）には映らないので、保存した
+   * ファイルと違うかもしれない印を立て、未保存にする。印は実際の保存・読み込み・新規だけが下ろす
+   * （`matchesSaved` が真のとき、つまり保存済みの参照・バイトへ戻ったときは下ろして計算し直す）。
+   * 領域の参照・履歴の印（`basemapReplaceNonce`）には触らない。
+   */
+  markBaseMapBytesDirty(matchesSaved?: boolean): void;
   /**
    * Whole-state replacement for a LOAD / NEW (教訓 5.2 全経路で破棄 / 5.22 確定後のみ).
    * Swaps the domain AND atomically discards every piece of session state tied to
@@ -590,7 +602,10 @@ export interface SessionStoreActions<S> {
    * 有無だけでは開閉が決まらない（手直し B3）。
    */
   toggleLedgerExpanded(featureId: FeatureId, expandedNow: boolean): void;
-  /** 指定の地物を展開状態にする（Ctrl+P / 右クリックから 1 件を見せるとき）。 */
+  /**
+   * 指定の地物を開く（Ctrl+P / 右クリックから 1 件を見せるとき）。**利用者が自分で開いたものとは
+   * 別に覚える**（`LedgerState.revealed`）ので、絞り込みに当たらない子は出ない（バグ狩り 1-6）。
+   */
   expandLedgerPath(featureIds: Iterable<FeatureId>): void;
   /** 作業のまとまりを差し替える（null で解除）。 */
   setBundle(bundle: Bundle | null): void;
@@ -643,7 +658,18 @@ export interface SessionStoreActions<S> {
    * deriveTimelineState asserts it.
    */
   setProjectTimelineRangeYears(minYear: number, maxYear: number): void;
+  /**
+   * 利用者がアプリ全体設定を 1 つ変える（設定の板・ガイドの「今後表示しない」）。**プロジェクトは
+   * 未保存にならない**（1-3。置き場はアプリ側の設定ファイルで、書くのは `app-settings-sync`）。
+   * `lastSettingsChange` を立てるので、書き手はこれを見て書く。
+   */
   updateAppSetting<K extends AppSettingKey>(key: K, value: AppSettings[K]): void;
+  /**
+   * アプリ側の設定ファイルから読んだ（または書けなかったのでディスクの値へ戻す）アプリ全体設定を
+   * 丸ごと入れる（1-3）。利用者の変更ではないので `lastSettingsChange` を立てず、書き戻しも
+   * 起きない。プロジェクトは未保存にならない。{@link SessionState.appSettingsHydrated} を立てる。
+   */
+  hydrateAppSettings(settings: AppSettings): void;
   /**
    * ATOMIC LOAD / NEW reflect (bughunt2 finding): swap the domain AND replace the UI
    * settings in ONE transition that fully rolls back on failure. The timeline is derived
@@ -657,7 +683,6 @@ export interface SessionStoreActions<S> {
     nextDomain: S,
     settings: {
       readonly projectSettings?: ProjectSettings;
-      readonly appSettings?: AppSettings;
       /**
        * 保存ファイルに入っていた作業のまとまり（増分 4 の手直し D / 決定 (1)）。
        * 一覧のセッション状態は丸ごと捨てるが、**束だけはファイルの中身**なので、
@@ -674,6 +699,17 @@ export interface SessionStoreActions<S> {
   ): void;
   /** Clear the project-dirty flag (called after a save by the persistence unit). */
   markProjectSaved(): void;
+  /**
+   * 保存が書き終わったが、書いている間に中身が変わっていた（2026-11-08 の 3 回目のバグ狩り 1-5 の
+   * 審査）。**書けた中身を未保存の印の基準にし直し**、いまの中身がそれと同じかで印を決め直す。
+   * 保存の途中で取り消して書く前の中身へ戻すと、取り消しの時点では基準（書く前）と同じなので印が
+   * 消える。基準を直さないと、ディスクは書いた中身なのに印が無いまま残り、自動保存も止まる。
+   */
+  markProjectWritten(written: {
+    readonly domain: S;
+    readonly projectSettings: ProjectSettings;
+    readonly bundle: Bundle | null;
+  }): void;
 }
 
 export type SessionStore<S> = SessionStoreState<S> & SessionStoreActions<S>;
@@ -1011,23 +1047,15 @@ export interface CreateSessionStoreOptions<S> {
    */
   readonly liveFeatureIds?: () => ReadonlySet<FeatureId>;
   /**
-   * FR-109 follow-up — read the palette 2-field selection (defaultPaletteTheme /
-   * customPalette) out of the opaque domain root's persisted UI settings, or
-   * `undefined` when the root carries no uiSettings (a pre-`ui` project). Injected so
-   * the store can NARROWLY mirror a palette CHANGE that a command committed INTO the
-   * domain (root.uiSettings — the auto-recolor engine's palette source) back into the
-   * live `projectSettings` the settings dialog draft + the save-time overlay
-   * (toPersistedUiSettings) read — keeping the two in lock-step WITHOUT the store
-   * reaching into `S` (spec 依存: ルート状態を不変に受け渡す; mirror of {@link domainEquals}).
-   * Applied at the applyCommandResult / applyUndoRedoResult seam in BOTH directions so
-   * a commit and its undo/redo stay symmetric (教訓 5.23). ONLY the two palette fields
-   * are reflected — every other projectSettings field stays store-owned (never
-   * clobbered). When the reader returns `undefined` (no uiSettings) the palette is left
-   * untouched (store-owned), so an unrelated command that carries no uiSettings can
-   * never reset it. When OMITTED entirely the mirror is skipped (honest absence —
-   * opaque-domain tests that never change a palette).
+   * 不透明な根の保存される UI 設定から、プロジェクト設定の全体を読む（根が uiSettings を持たなければ
+   * `undefined`）。命令が根へ書いたプロジェクト設定の変更（設定の板の［保存］＝バグ狩り 2026-11-08-3 の
+   * 1-4、パレット＝FR-109 の追記）を、店のプロジェクト設定へ写し返すために注入する（店は `S` の中を
+   * 自分で見ない。{@link domainEquals} と同じ形）。applyCommandResult / applyUndoRedoResult の両方で
+   * 当てるので、確定・取り消し・やり直しが対称になる（教訓 5.23）。時間軸の範囲が変われば範囲と
+   * 表示年も導き直す。値が同じなら何もしない（普通の編集では割り当ても通知も増えない）。
+   * `undefined` を返す根（uiSettings の無い根）では店の値のまま。省けば写し返しはしない。
    */
-  readonly readDomainPalette?: (domain: S) => PaletteSelection | undefined;
+  readonly readDomainProjectSettings?: (domain: S) => ProjectSettings | undefined;
   /**
    * Calendar used ONLY to clamp `currentTime` into the timeline range on a
    * LOAD / NEW hydrate (the store does not resolve time itself). Defaults to the
@@ -1068,9 +1096,9 @@ export function createSessionStore<S>(
   // May be undefined: the FR-113 filter reconcile is then SKIPPED (honest absence —
   // the store never inspects the opaque domain to derive the live feature set itself).
   const liveFeatureIds = options.liveFeatureIds;
-  // May be undefined: the palette mirror is then SKIPPED (honest absence — the store
-  // never reaches into the opaque domain to read a palette itself; FR-109 follow-up).
-  const readDomainPalette = options.readDomainPalette;
+  // May be undefined: the settings mirror is then SKIPPED (honest absence — the store
+  // never reaches into the opaque domain to read settings itself; 1-4 / FR-109 follow-up).
+  const readDomainProjectSettings = options.readDomainProjectSettings;
   const calendar = options.calendar ?? getCalendar('gregorian');
   // 時刻の変更を差し止める関門（`addTimeChangeGate`。B112）。
   const timeChangeGates = new Set<TimeChangeGate>();
@@ -1112,7 +1140,7 @@ export function createSessionStore<S>(
 
   // The SETTINGS half of the saved / clean baseline (bughunt2: undo-dirty ignored
   // settings). The persisted project file carries BOTH the domain and the ui
-  // settings slice (projectSettings + the document-affecting appSettings), so the
+  // settings slice (projectSettings。アプリ全体設定は 1-3 からファイルに入らない), so the
   // clean/dirty truth must compare BOTH halves — not the domain alone. Without
   // these, a project that is domain-clean but settings-dirty (a setting changed
   // after the last save) was reported CLEAN after any unrelated undo / redo
@@ -1121,7 +1149,6 @@ export function createSessionStore<S>(
   // `savedDomain` on EVERY clean-baseline path; stay null until the first save /
   // load / new, mirroring `savedDomain` (a never-saved project is always dirty).
   let savedProjectSettings: ProjectSettings | null = null;
-  let savedAppSettings: AppSettings | null = null;
 
   // The BASE-MAP BYTES half of the saved / clean baseline (F2 確認レビュー 点4:
   // byte-only 背景地図差し替えの dirty 取りこぼし). The base-map IMAGE BYTES live
@@ -1148,6 +1175,12 @@ export function createSessionStore<S>(
   // its recomputation. It cannot be a bytes SNAPSHOT (the store never sees the external
   // bytes), so it is a since-save-dirty boolean rather than a `savedDomain`-style value.
   let baseMapBytesDirtySinceSave = false;
+
+  // 作業のまとまり（束）の基準（2026-11-08 の 3 回目のバグ狩り 1-5 の審査）。束は保存ファイルに載る
+  // （`FileOpsController` が保存の直前に manifest の `bundles` へ畳み込む）ので、取り消しで印を計算し
+  // 直すときも比べる。束は丸ごと差し替えるので参照で比べる。`undefined` は基準が無い（一度も保存して
+  // いない）。
+  let savedBundle: Bundle | null | undefined = undefined;
 
   // Build the initial selection TRUTH (U22 SelectionState) from the test/init
   // overrides, then derive the mirrors from it — there is no second source.
@@ -1194,7 +1227,7 @@ export function createSessionStore<S>(
     const captureSavedBaseline = (domain: S): void => {
       savedDomain = domain;
       savedProjectSettings = get().projectSettings;
-      savedAppSettings = get().appSettings;
+      savedBundle = get().ledger.bundle;
       // A save persists the current base-map bytes and a LOAD / NEW installs a fresh
       // bytes baseline, so at every clean baseline the bytes match the saved file —
       // clear the byte-replace dirty flag (F2 点4). Every savedDomain-writing site does
@@ -1203,18 +1236,11 @@ export function createSessionStore<S>(
       baseMapBytesDirtySinceSave = false;
     };
 
-    // True when the LIVE settings still match the saved baseline (both halves).
+    // True when the LIVE project settings still match the saved baseline.
     // Reuses the settings diff helpers (structural, handle the customPalette array)
     // so the no-op predicate the dialog uses and the dirty baseline agree (教訓 5.19
     // 単一のキー一覧). A null baseline (never saved) is never settings-clean.
-    //
-    // bughunt-review: the APP half compares ONLY document-affecting keys
-    // (isDocumentAffectingAppNoOp), consistent with `updateAppSetting`'s cosmetic
-    // exception — a pure cosmetic preference (showConflictGuide) deliberately does
-    // NOT dirty the project, so toggling it after a save and then undoing the domain
-    // back to saved must still read CLEAN. Comparing all keys (isAppNoOp) falsely
-    // reported settings-dirty and fired the unsaved-changes guard on quit. The
-    // PROJECT half has no analogous cosmetic exception, so it compares all keys.
+    // アプリ全体設定は比べない（1-3。プロジェクトのファイルに入らない）。
     // `projectOverride` lets a caller compare the POST-write projectSettings that a
     // SAME-set() change (the FR-109 palette mirror below) is about to commit, rather
     // than the pre-set live value — otherwise an undo back to the saved palette would
@@ -1222,36 +1248,28 @@ export function createSessionStore<S>(
     // ordering). Absent ⇒ the live value, the original behaviour.
     const settingsMatchSaved = (projectOverride?: ProjectSettings): boolean =>
       savedProjectSettings !== null &&
-      savedAppSettings !== null &&
-      isProjectNoOp(savedProjectSettings, projectOverride ?? get().projectSettings) &&
-      isDocumentAffectingAppNoOp(savedAppSettings, get().appSettings);
+      isProjectNoOp(savedProjectSettings, projectOverride ?? get().projectSettings);
 
-    // FR-109 follow-up — NARROWLY reflect a domain-committed palette change
-    // (root.uiSettings.project's two palette fields) into the live projectSettings, so
-    // the settings-dialog draft + the save-time overlay (toPersistedUiSettings) read the
-    // SAME palette the auto-recolor engine coloured with (二重真実源の解消). Returns the
-    // SAME reference when nothing changed — no injected reader, a root with no uiSettings
-    // (palette left store-owned), or values already equal — so the common edit / undo /
-    // redo path neither allocates nor re-notifies. NEVER touches any non-palette field
-    // (他の projectSettings 欄はクロバーしない). Called at the applyCommandResult AND
-    // applyUndoRedoResult seams so both directions stay symmetric (教訓 5.23).
-    const mirrorPaletteFromDomain = (current: ProjectSettings, nextDomain: S): ProjectSettings => {
-      if (readDomainPalette === undefined) return current;
-      const palette = readDomainPalette(nextDomain);
-      if (palette === undefined) return current; // no uiSettings — palette stays store-owned
-      if (
-        palette.defaultPaletteTheme === current.defaultPaletteTheme &&
-        current.customPalette.length === palette.customPalette.length &&
-        palette.customPalette.every((c, i) => c === current.customPalette[i])
-      ) {
-        return current;
-      }
-      return {
-        ...current,
-        defaultPaletteTheme: palette.defaultPaletteTheme,
-        customPalette: [...palette.customPalette],
-      };
+    // 命令が根へ書いたプロジェクト設定（設定の板の［保存］1-4・パレット FR-109 の追記）を店へ写し返す。
+    // 設定の板の下書き・保存の上書き（toPersistedUiSettings）・時間軸が、記録と同じ設定を読む
+    // （二重真実源の解消）。変わっていなければ同じ参照を返す（注入が無い・根に uiSettings が無い・
+    // 値が同じ）ので、普通の編集・取り消し・やり直しでは割り当ても通知も増えない。
+    const mirrorProjectSettingsFromDomain = (current: ProjectSettings, nextDomain: S): ProjectSettings => {
+      if (readDomainProjectSettings === undefined) return current;
+      const fromDomain = readDomainProjectSettings(nextDomain);
+      if (fromDomain === undefined) return current; // no uiSettings — settings stay store-owned
+      return isProjectNoOp(current, fromDomain) ? current : fromDomain;
     };
+    // 写し返しで時間軸の範囲が変わったら、範囲と表示年を導き直す（`setProjectTimelineRangeYears` と
+    // 同じ 1 か所の導出。年が丸まれば店の出口の関門が知らせる＝B112）。変わらなければ空。
+    const timelinePatchFor = (
+      before: ProjectSettings,
+      after: ProjectSettings,
+      selection: SelectionState,
+    ): Partial<SessionStore<S>> =>
+      before.timelineMinYear === after.timelineMinYear && before.timelineMaxYear === after.timelineMaxYear
+        ? {}
+        : deriveTimelineState(after, get().currentTime, selection, existence, calendar, timelineDisplayHeal);
 
     // Commit a CHANGED display-control value AND heal the vertex selection against it
     // in ONE set() (選択 heal の対称性: the display-axis sibling of setCurrentTime's
@@ -1364,6 +1382,7 @@ export function createSessionStore<S>(
     projectLoadNonce: 0,
     projectSettings: init.projectSettings ?? DEFAULT_PROJECT_SETTINGS,
     appSettings: init.appSettings ?? DEFAULT_APP_SETTINGS,
+    appSettingsHydrated: false,
     projectDirty: false,
     lastSettingsChange: null,
     basemapReplaceNonce: 0,
@@ -1399,12 +1418,10 @@ export function createSessionStore<S>(
       // reflects a fully-coherent post-commit state on its own (domain + focus +
       // feature-history-level re-resolved selection); the anchor-level tightening
       // below only ever REMOVES a ghost, never adds one.
-      // FR-109 follow-up: NARROWLY mirror a palette change the command committed into
-      // the domain (root.uiSettings) back into the live projectSettings, in the SAME
-      // set() so the two never drift. A no-op (same reference) for every non-palette
-      // command — the common case allocates / notifies nothing extra.
+      // 命令が根へ書いたプロジェクト設定（設定の板の［保存］・パレット）を、同じ set() で店へ写し返す
+      // （1-4 / FR-109 の追記）。範囲が変われば時間軸も導き直す。設定に触らない命令では同じ参照のまま。
       const curProjectSettings = get().projectSettings;
-      const nextProjectSettings = mirrorPaletteFromDomain(curProjectSettings, nextDomain);
+      const nextProjectSettings = mirrorProjectSettingsFromDomain(curProjectSettings, nextDomain);
       set({
         domain: nextDomain,
         projectDirty: true,
@@ -1415,6 +1432,7 @@ export function createSessionStore<S>(
           ? { projectSettings: nextProjectSettings }
           : {}),
         ...selectionPatch(reresolved),
+        ...timelinePatchFor(curProjectSettings, nextProjectSettings, reresolved),
       });
       // 第10波 #5: reresolveAfterStructureChange works at the FEATURE-HISTORY level
       // (CommandResult survived/created/deleted). A multi-anchor feature's TIME-SLICE
@@ -1492,18 +1510,16 @@ export function createSessionStore<S>(
       // previous hole). This recompute NEVER clears the flag (it only reads it); only a
       // real save / LOAD / NEW clears it, so the byte divergence survives every
       // undo / redo until the bytes are actually persisted.
-      // FR-109 follow-up: mirror the restored palette (root.uiSettings) into the live
-      // projectSettings — SYMMETRIC with applyCommandResult so an undo/redo of a palette
-      // command moves the store's palette in lock-step (教訓 5.23). `clean` MUST compare
-      // this POST-mirror value (not the pre-set live palette), else undoing a palette
-      // change back to the saved palette would read the still-live NEW palette and stay
-      // falsely dirty. A no-op (same reference) for every non-palette undo/redo.
+      // 戻した根のプロジェクト設定を店へ写し返す（applyCommandResult と対称。教訓 5.23）。`clean` は
+      // 写し返した後の値で比べる（前の値で比べると、保存した設定へ戻したのに未保存のまま残る）。
+      // 設定に触らない取り消し・やり直しでは同じ参照のまま。
       const curProjectSettings = get().projectSettings;
-      const nextProjectSettings = mirrorPaletteFromDomain(curProjectSettings, nextDomain);
+      const nextProjectSettings = mirrorProjectSettingsFromDomain(curProjectSettings, nextDomain);
       const clean =
         savedDomain !== null &&
         domainEquals(nextDomain, savedDomain) &&
         settingsMatchSaved(nextProjectSettings) &&
+        get().ledger.bundle === savedBundle &&
         !baseMapBytesDirtySinceSave;
       // COMMIT THE DOMAIN FIRST (第11波 Fix C, #4=#5): symmetric with
       // applyCommandResult (694-754). The injected existence resolver reads the LIVE
@@ -1526,6 +1542,7 @@ export function createSessionStore<S>(
           ? { projectSettings: nextProjectSettings }
           : {}),
         ...selectionPatch(next),
+        ...timelinePatchFor(curProjectSettings, nextProjectSettings, next),
       });
       // 第11波 Fix C (#4=#5): the sibling of the 第10波 #5 heal on applyCommandResult.
       // reresolveAfterStructureChange works at the FEATURE-HISTORY level, so undoing /
@@ -1601,6 +1618,22 @@ export function createSessionStore<S>(
       });
     },
 
+    markBaseMapBytesDirty(matchesSaved = false) {
+      if (matchesSaved) {
+        // 保存済みの参照・バイトへ戻った: 印を下ろし、ほかの基準で未保存かを計算し直す。
+        baseMapBytesDirtySinceSave = false;
+        const clean =
+          savedDomain !== null &&
+          domainEquals(get().domain, savedDomain) &&
+          settingsMatchSaved() &&
+          get().ledger.bundle === savedBundle;
+        set({ projectDirty: !clean });
+        return;
+      }
+      baseMapBytesDirtySinceSave = true;
+      if (!get().projectDirty) set({ projectDirty: true });
+    },
+
     resetToDomain(nextDomain) {
       // A LOAD / NEW is a fresh CLEAN baseline: record it (domain + the live
       // settings) as the saved reference so a later undo / redo back to this exact
@@ -1608,6 +1641,8 @@ export function createSessionStore<S>(
       // does NOT swap the settings slice, so the live projectSettings/appSettings ARE
       // the new baseline's settings.
       captureSavedBaseline(nextDomain);
+      // 束はこの set() で捨てる（一覧の状態は丸ごと既定へ戻す）ので、基準も「束なし」。
+      savedBundle = null;
       // Atomic whole-state swap for LOAD / NEW: new domain + discarded session
       // state + clean baseline, in ONE set() (教訓 5.2 全経路で破棄, 受け入れ基準 4
       // 同時初期化). selection/tool/mode/focus from the OLD project cannot survive:
@@ -2152,7 +2187,7 @@ export function createSessionStore<S>(
 
     expandLedgerPath(featureIds) {
       const cur = get().ledger;
-      const next = withLedgerExpanded(cur, featureIds);
+      const next = withLedgerRevealed(cur, featureIds);
       if (next !== cur) set({ ledger: next });
     },
 
@@ -2346,34 +2381,21 @@ export function createSessionStore<S>(
         key === 'renderFps'
           ? { ...next, renderFps: clampRenderFps(next.renderFps) }
           : next;
-      // bughunt root: app settings are persisted ONLY inside the project file's
-      // uiSettings (there is no separate app-settings store), and the unsaved-changes
-      // guard reads `projectDirty` as its single basis. Without marking the project
-      // dirty here, changing ONLY a document-affecting app setting (e.g. renderFps)
-      // and quitting passed the guard with no warning and the change was silently
-      // lost. The save path already folds appSettings into the manifest and the
-      // lost-edit guard already treats appSettings as a persisted slice
-      // (FileOpsController markClean), so such a change MUST arm the same dirty flag a
-      // project-setting change does (受け入れ基準 2 全経路: 設定だけの変更も取りこぼ
-      // さない, 教訓 5.36 単一基準).
-      //
-      // EXCEPTION (bughunt2 finding): a PURE cosmetic / first-time-hint preference
-      // (showConflictGuide, FR-118) must NOT, on its own, dirty the document. It is
-      // a one-shot "do not show this hint again" flag whose default is "show", so
-      // losing the suppression on quit merely re-shows a harmless guide — never
-      // document loss. Dismissing the hint INSIDE the conflict modal and then
-      // CANCELLING the edit would otherwise leave the project dirty purely because a
-      // UI hint was hidden, producing a surprising false unsaved-changes warning on
-      // quit. The cosmetic classification is single-sourced in `settings.ts`
-      // (appSettingDirtiesProject, 教訓 5.19), so the dirty basis stays singular and
-      // the decision lives once. The setting still round-trips into the file on the
-      // next genuine save (the persistence bridge is unchanged).
-      const dirties = appSettingDirtiesProject(key);
-      if (dirties && get().refuseEditDuringLoad()) return;
+      // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の
+      // 設定ファイルにあり、`app-settings-sync` が `lastSettingsChange` を見て書く）。だから
+      // **プロジェクトを未保存にしない**し、読み込みの間も断らない（プロジェクトの中身を変えない）。
+      // 以前はファイルの `ui.app` に入っていたので、変えただけで未保存の印が付き、新規・別の
+      // ファイル・起動し直しで黙って変わった。
       set({
         appSettings: clamped,
-        ...(dirties ? { projectDirty: true } : {}),
         lastSettingsChange: { scope, key },
+      });
+    },
+
+    hydrateAppSettings(settings) {
+      set({
+        appSettings: { ...settings, renderFps: clampRenderFps(settings.renderFps) },
+        appSettingsHydrated: true,
       });
     },
 
@@ -2393,13 +2415,12 @@ export function createSessionStore<S>(
       // this same set() replaces.
       const effectiveProject =
         settings.projectSettings ?? get().projectSettings;
-      const effectiveApp = settings.appSettings ?? get().appSettings;
       // 増分 8D の手直し: 中身がどのファイルにも無い（世代から開いて修復した）なら、clean の
       // 基準点を作らない（savedDomain = null は「一度も保存していない」＝決して clean にならない）。
       const notOnDisk = settings.notOnDisk === true;
       savedDomain = notOnDisk ? null : nextDomain;
       savedProjectSettings = effectiveProject;
-      savedAppSettings = effectiveApp;
+      savedBundle = settings.ledgerBundle ?? null;
       // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
       // byte-replace dirty flag (F2 点4; same as captureSavedBaseline, which this atomic
       // reflect does not use because it sets savedDomain directly).
@@ -2449,9 +2470,7 @@ export function createSessionStore<S>(
         ...(settings.projectSettings !== undefined
           ? { projectSettings: settings.projectSettings }
           : {}),
-        ...(settings.appSettings !== undefined
-          ? { appSettings: settings.appSettings }
-          : {}),
+        // アプリ全体設定は読み込み・新規で変えない（1-3。プロジェクトに属さない）。
         // -- clean baseline + derived range/time (both halves cleared dirty) --
         projectDirty: notOnDisk,
         // 反映で読み込みは終わり。反映のあとに走る処理を断らない（B120）。
@@ -2470,6 +2489,19 @@ export function createSessionStore<S>(
       // makes the project read dirty even after an unrelated undo / redo (bughunt2).
       captureSavedBaseline(get().domain);
       set({ projectDirty: false });
+    },
+
+    markProjectWritten(written) {
+      savedDomain = written.domain;
+      savedProjectSettings = written.projectSettings;
+      savedBundle = written.bundle;
+      // 背景地図のバイトの印はここでは下ろさない（書いている間に差し替えたかは店から見えない）。
+      const clean =
+        domainEquals(get().domain, written.domain) &&
+        settingsMatchSaved() &&
+        get().ledger.bundle === written.bundle &&
+        !baseMapBytesDirtySinceSave;
+      set({ projectDirty: !clean });
     },
     };
   });

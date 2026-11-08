@@ -42,3 +42,39 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
     expect(name).toHaveValue('バアカ・アルラーク国');
   });
 });
+
+// バグ狩り 2026-11-08-4 の 1-5: 設定の「新規面の自動配色を既定で有効にする」を外しても、新しい面は
+// 自動の配色のまま（色の既定が固定だった）。FR-109「新規面の自動配色既定値」。
+describe('AddPropertyForm（新規面の自動配色の既定を設定から読む。4 回目の 1-5）', () => {
+  function saveWith(autoColorDefault: (() => boolean) | undefined): boolean {
+    const onSave = vi.fn();
+    render(
+      <AddPropertyForm
+        showParent={false}
+        parentCandidates={[]}
+        defaultParentId={null}
+        currentYear={1200}
+        onChooseParent={vi.fn()}
+        onSave={onSave}
+        onCancel={vi.fn()}
+        {...(autoColorDefault !== undefined ? { autoColorDefault } : {})}
+      />,
+    );
+    screen.getByTestId('add-save').click();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const props = onSave.mock.calls[0]![0] as { color: { autoColorEnabled: boolean } };
+    return props.color.autoColorEnabled;
+  }
+
+  it('既定が「有効」なら、新しい面は自動配色を許可して生まれる', () => {
+    expect(saveWith(() => true)).toBe(true);
+  });
+
+  it('既定を外したら、新しい面は自動配色を外した（手の色の）状態で生まれる', () => {
+    expect(saveWith(() => false)).toBe(false);
+  });
+
+  it('設定を渡されない器（従来）は自動配色を許可して生まれる', () => {
+    expect(saveWith(undefined)).toBe(true);
+  });
+});

@@ -308,8 +308,9 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     }
   });
 
-  it('隣の境目が変わった後ろの錨で打ち切る（その錨とその先は触らない）', () => {
+  it('隣が共有辺を引かない後ろの錨は触らず、その先で元の境目に戻った錨には入れる（B144）', () => {
     // B は 1700 年に遠くへ移り（A と何も共有しない）、1800 年に元の形へ戻る。
+    // 以前は 1700 年で打ち切り、1800 年の B は切り口を持たず古い id のままだった（T 字・共有切れ）。
     const far = [v('f0', 30, 0), v('f1', 40, 0), v('f2', 40, 10), v('f3', 30, 10)];
     const bFar = leaf('B', ['f0', 'f1', 'f2', 'f3']);
     const root = project([
@@ -326,9 +327,37 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     const at = (entries: typeof bBefore, year: number) =>
       entries.find((e) => e.start.year === year)!;
     expect(at(bAfter, 1700)).toBe(at(bBefore, 1700));
-    expect(at(bAfter, 1800)).toBe(at(bBefore, 1800));
-    // 1500 年（分けた年）は切り口を持つ。
-    expect(tJunctions(after, 1500)).toEqual([]);
+    // 1500 年（分けた年）と、元の境目に戻った 1800 年は、切り口を持ち、片と同じ id を引く。
+    for (const year of [1500, 1800]) {
+      expect(tJunctions(after, year), `${String(year)} 年`).toEqual([]);
+      expect(idSplits(after, year), `${String(year)} 年`).toEqual([]);
+    }
+  });
+
+  it('隣が後ろの錨で辺の端を動かし、その先で元の座標に戻すと、戻った錨には切り口と付け替えが入る（審査の指摘 2・3）', () => {
+    // B は 700 年に s1 を (14,0) へ動かし（切り口 (10,5) は動いた辺の上に無い）、900 年に (10,0) へ戻す。
+    const moved = [v('s1', 14, 0), v('b1', 20, 0), v('b2', 20, 10), S2];
+    const root = project([
+      history('A', [[0, [A], A_V]]),
+      history('B', [
+        [0, [B_BACKWARD], B_V],
+        [700, [B_BACKWARD], moved],
+        [900, [B_BACKWARD], B_V],
+      ]),
+    ]);
+    const after = splitAt(root, 'A', 500, CUT);
+    // 700 年の B は記録どおり（切り口を入れない）。
+    expect(ringCoords(placed(after, 'B', 700))[0]!.map((x) => [x.at.lon, x.at.lat])).toEqual([
+      [14, 0],
+      [20, 0],
+      [20, 10],
+      [10, 10],
+    ]);
+    // 500 年と、元の座標に戻った 900 年は、切り口を持ち、片と同じ id を引く。
+    for (const year of [500, 900]) {
+      expect(tJunctions(after, year), `${String(year)} 年`).toEqual([]);
+      expect(idSplits(after, year), `${String(year)} 年`).toEqual([]);
+    }
   });
 
   it('継承先に後ろの錨があれば、その年から先の隣は記録どおり（継承先の古い形と同じ id）のまま', () => {
@@ -352,6 +381,11 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     expect(idAt(after, 'A', 1900, c(10, 0))).toBe('s1');
     expect(idAt(after, 'B', 1900, c(10, 0))).toBe('s1');
     expect(idAt(after, 'B', 1900, c(10, 5))).toBeUndefined();
+    // 継承先の錨が始まる 1800 年から B の次の錨（1900 年）までの間も、B は記録どおり（GPT の審査 2。
+    // B の 1700 年の錨は 1800 年をまたぐので、1800 年で割って先の片を元に戻す）。
+    expect(idAt(after, 'B', 1850, c(10, 0))).toBe('s1');
+    expect(idAt(after, 'A', 1850, c(10, 0))).toBe('s1');
+    expect(idAt(after, 'B', 1850, c(10, 5))).toBeUndefined();
     const bBefore = root.histories[1]!.series.entries.find((e) => e.start.year === 1900);
     const bAfter = after.histories
       .find((h) => h.featureId === asFeatureId('B'))!

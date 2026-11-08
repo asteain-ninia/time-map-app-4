@@ -245,7 +245,7 @@ export const LEDGER_STRINGS = {
   /** 上の書式の開き括弧。段の判定にも使うので 1 か所に置く。 */
   qualifierParentOpen: '〈',
   pathSeparator: ' › ',
-  noParent: '上位領域なし',
+  noParent: '最上位',
   /** 3 段目: 束の通し番号（あれば）と代表点の座標。 */
   qualifierPosition: (index: number | null, coordinate: string | null): string => {
     const parts: string[] = [];
@@ -364,7 +364,7 @@ export const BUNDLE_STRINGS = {
   presetUnavailable: (label: string): string => `${label}（まだ使えません）`,
   /** 束に残っているが、いまの年には居ないメンバー（手直し G2）。 */
   unavailableMembers: (n: number): string =>
-    `このまとまりの ${String(n)} 件は、いまの年には居ません（消したか、まだ現れていません）。送りでは飛ばします。`,
+    `このまとまりの ${String(n)} 件は、いまの年には存在しません（消したか、まだ現れていません）。送りでは飛ばします。`,
   /** 束の既定の式 10 種（設計書 §C.5 の表）。実データの命名規約はアプリが知らないので、
    *  式そのものを画面に出して編集できるようにする。 */
   presetKana1: '仮名: ○○付近の領域NN',

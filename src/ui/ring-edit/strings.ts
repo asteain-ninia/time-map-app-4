@@ -25,8 +25,8 @@ export const RING_EDIT_STRINGS = {
   faceNotFound: '面が見つかりませんでした。編集する面の塗りつぶし部分をクリックしてください。',
   /** The clicked feature was not an individual leaf face (aggregate / point / line). */
   selectLeafTarget: '末端地物を選択してください。',
-  /** Confirm the drafted ring (穴 / 飛び地)。語は設計書 §C.4 の［輪郭を確定］に揃える。 */
-  confirmRing: '輪郭を確定',
+  /** Confirm the drafted ring (穴 / 飛び地)。語は設計書 §C.4 の［輪郭を確定］を「リング」へ寄せた（2026-11-03 の裁定）。 */
+  confirmRing: 'リングを確定',
   /** 頂点取り消し (FR-78)。語は設計書 §C.4 の［1 つ戻す］に揃える（増分 5 の手直し E2）。 */
   undoVertex: '1 つ戻す',
   /**

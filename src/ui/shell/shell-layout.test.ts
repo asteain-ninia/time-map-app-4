@@ -376,6 +376,19 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     );
   });
 
+  it('道具のレールの左右の余白は、いちばん長い名前（◎ リング編集）が入る幅を残す', () => {
+    // 文字に使える幅 = 88 − 枠線 1 − レールの左右 − ボタンの左右 padding − ボタンの枠線 2。
+    const railSide = px(decl(ruleBody('.toolbar'), 'padding')?.split(' ')[1], '.toolbar の padding（横）');
+    const btnSide = px(
+      decl(ruleBody('.toolbar button'), 'padding')?.split(' ')[1],
+      '.toolbar button の padding（横）',
+    );
+    const railW = px(decl(ruleBody('.app-shell'), '--shell-toolbar-w'), '--shell-toolbar-w');
+    const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2;
+    // 実測: 「◎ リング編集」は 75px（4px 余白では 70px しか無く 5px 切れた）。
+    expect(textWidth).toBeGreaterThanOrEqual(77);
+  });
+
   it('道具のボタンは padding と枠線を高さの内側に入れる（border-box）', () => {
     // **これが手直し D2 の本体である。** `box-sizing` が既定（content-box）だと
     // `min-height: 32px` は「中身だけで 32px」の意味になり、実物は 32 ＋ padding 8 ＋
@@ -622,5 +635,29 @@ describe('初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）', ()
     // 器そのものは押下を通し、押せるのは中の板だけ（K-2 の型の事故を作らない）。
     expect(decl(box, 'pointer-events')).toBe('none');
     expect(decl(ruleBody('.first-run-guide__panel'), 'pointer-events')).toBe('auto');
+  });
+});
+
+describe('時刻レールの 2 つの文は 1 つの行を分け合う（B140 / 教訓 5.49・5.50）', () => {
+  // 実寸は E2E（`e2e/b140-text-fit.spec.ts`）が見る。ここは「重ならない構造」の宣言を固定する。
+  const texts = ruleBody('.rail__lane-texts');
+  const empty = ruleBody('.rail__lane-empty,\n.rail__lane-owner');
+
+  it('2 つの文を入れる器が flex の 1 行で、文はそれぞれ縮められて省略記号で切れる', () => {
+    expect(decl(texts, 'display')).toBe('flex');
+    expect(decl(empty, 'min-width')).toBe('0');
+    expect(decl(empty, 'overflow')).toBe('hidden');
+    expect(decl(empty, 'text-overflow')).toBe('ellipsis');
+    expect(decl(empty, 'white-space')).toBe('nowrap');
+    // 2 つを同じ箱へ重ねる絶対配置に戻さない。
+    expect(empty).not.toMatch(/position:\s*absolute/);
+  });
+});
+
+describe('右パネルの幅は全部の窓で 280px（B140 で広げたものを B102 のために戻した）', () => {
+  it('既定は 280px で、窓幅で広げる @media は無い（広げると B102 の上限の保証が崩れる。現状.md B159）', () => {
+    expect(decl(ruleBody('.app-shell'), '--shell-sidebar-w')).toBe('280px');
+    expect(shellCss).not.toMatch(/--shell-sidebar-w:\s*340px/);
+    expect(shellCss).not.toMatch(/@media \(min-width: 1500px\)/);
   });
 });

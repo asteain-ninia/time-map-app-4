@@ -253,14 +253,15 @@ describe('解決で共有した頂点の相手が、後の年で動く', () => {
     expect(loadIssues(root)).toEqual([]);
     const after = resolveKeeping(root, moveFace(root, 'A', 8), asFeatureId('B'), asFeatureId('A'));
     expect(loadIssues(after)).toEqual([]);
-    // A は 2000 年も、1500 年に削った形のまま（B の 2000 年の座標へ引きずられない）。
+    // A は B の 2000 年の座標へ引きずられない。重なりは B が遠くへ移る 2000 年に終わるので、A はその年から
+    // 動かした形に戻る（B153。前は 2000 年も削った形のままだった）。
     const lons = (year: number) =>
       featuresAt(after, timePointYear(year))
         .filter((f) => f.id === asFeatureId('A'))
         .flatMap((f) => referencedVertexIds(f))
         .map((id) => getVertex(verticesAt(after, timePointYear(year)), id)!.coordinate.lon);
     expect(Math.max(...lons(1500))).toBe(10);
-    expect(Math.max(...lons(2000))).toBe(10);
+    expect(Math.max(...lons(2000))).toBe(13);
   });
 
   it('系列の並びが B、A でも同じ', () => {

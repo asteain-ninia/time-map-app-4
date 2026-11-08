@@ -98,13 +98,16 @@ export interface ProjectSettings {
 }
 
 /**
- * The FULL UI session-settings surface as it round-trips through persistence
- * (FR-109 / FR-110). This is the plain, layering-safe SHAPE the domain persists;
- * the UI's `ProjectSettings` / `AppSettings` (ui/state/settings.ts) are assignable
- * to/from it by structural typing, so the UI bridge can write the live store slice
- * here on save and hydrate the store from it on load (二重真実源 を解消する単一の
- * 永続化先). Structurally identical to {@link PersistedUiSettings}; re-exported under
- * a domain name so callers depend on the domain layer, not the Zod inference.
+ * The PROJECT UI-settings surface as it round-trips through persistence (FR-109).
+ * This is the plain, layering-safe SHAPE the domain persists; the UI's
+ * `ProjectSettings` (ui/state/settings.ts) is assignable to/from it by structural
+ * typing, so the UI bridge can write the live store slice here on save and hydrate
+ * the store from it on load (二重真実源 を解消する単一の永続化先). Structurally
+ * identical to {@link PersistedUiSettings}; re-exported under a domain name so callers
+ * depend on the domain layer, not the Zod inference.
+ *
+ * アプリ全体設定（FR-110。旧 `app`）はここに入らない（バグ狩り 2026-11-08-3 の 1-3）。置き場は
+ * アプリ側の設定ファイル（`shell/io/app-prefs.ts`）。
  */
 export type UiSettings = PersistedUiSettings;
 
@@ -330,7 +333,6 @@ function serializeSettings(settings: ProjectSettings): PersistedSettings {
 function serializeUiSettings(ui: UiSettings): PersistedUiSettings {
   return {
     project: { ...ui.project, customPalette: [...ui.project.customPalette] },
-    app: { ...ui.app },
   };
 }
 
@@ -338,7 +340,6 @@ function serializeUiSettings(ui: UiSettings): PersistedUiSettings {
 function deserializeUiSettings(ui: PersistedUiSettings): UiSettings {
   return {
     project: { ...ui.project, customPalette: [...ui.project.customPalette] },
-    app: { ...ui.app },
   };
 }
 
@@ -770,16 +771,8 @@ function uiSettingsEqual(a: UiSettings | undefined, b: UiSettings | undefined): 
   for (let i = 0; i < pa.customPalette.length; i += 1) {
     if (pa.customPalette[i] !== pb.customPalette[i]) return false;
   }
-  const aa = a.app;
-  const ab = b.app;
-  return (
-    aa.snapDistancePx === ab.snapDistancePx &&
-    aa.renderFps === ab.renderFps &&
-    aa.vertexMarkerCap === ab.vertexMarkerCap &&
-    aa.showConflictGuide === ab.showConflictGuide &&
-    aa.showFirstRunGuide === ab.showFirstRunGuide &&
-    aa.undoStackSize === ab.undoStackSize
-  );
+  // アプリ全体設定（旧 `ui.app`）はプロジェクトの中身ではない（1-3。アプリ側の設定ファイルにある）。
+  return true;
 }
 
 function baseMapsEqual(a: BaseMapReference, b: BaseMapReference): boolean {

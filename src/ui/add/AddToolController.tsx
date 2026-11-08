@@ -49,13 +49,13 @@ import type { DrawPrimitive } from '../../render/map-renderer';
 import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { isToolUndoKey } from '../shell/tool-undo-key';
+import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch } from '../shell/useToolBarChrome';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
-  confirmBlocksToolKey,
+  toolKeyIgnored,
   type DiscardReason,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
@@ -592,7 +592,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
       // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
       // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (confirmBlocksToolKey(pendingRef.current !== null, e.key)) return;
+      if (toolKeyIgnored(pendingRef.current !== null, e)) return;
       const target = editableTargetFromEvent(e);
       const inEditable = isEditableTarget(target);
       if (inEditable && e.key !== 'Escape') return;
@@ -655,7 +655,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         add.completeShape();
         return;
       }
-      if (isToolUndoKey(e)) {
+      if (undoesToolPoint(DRAFTING_TOOL.Add, e)) {
         e.preventDefault();
         add.undo();
       }

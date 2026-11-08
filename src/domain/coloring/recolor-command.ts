@@ -54,7 +54,19 @@ export const RECOLOR_COMMAND_LABEL = MSG_RECOLOR_COMMAND_LABEL;
 export interface FeatureColorPort<S> {
   colorOf(state: S, id: FeatureId): ColorInfo | null;
   withColor(state: S, id: FeatureId, color: ColorInfo): S;
+  /**
+   * 並びの順に {@link withColor} を重ねたのと **同じ状態**を、まとめて 1 度で返す（任意）。
+   * 塗り直しは数千件を一度に書くことがあり、1 件ずつ書くと書くたびに状態全体を引き直す
+   * （4 回目のバグ狩りの 1-2）。持たない口では 1 件ずつ書く。
+   */
+  withColors?(state: S, writes: readonly FeatureColorWrite[]): S;
   autoColorEnabledById(state: S): ReadonlyMap<FeatureId, boolean>;
+}
+
+/** {@link FeatureColorPort.withColors} に渡す 1 件の色の書き込み。 */
+export interface FeatureColorWrite {
+  readonly id: FeatureId;
+  readonly color: ColorInfo;
 }
 
 /** The before/after adjacency snapshots the recolor decision turns on (教訓 5.6). */
@@ -98,16 +110,17 @@ function createColorChangeCommand<S>(
   changes: readonly ColorChange[],
 ): Command<S> {
   const result = touchedResult(changes);
-  const writeAfter = (state: S): CommandOutcome<S> => {
+  const afterWrites: readonly FeatureColorWrite[] = changes.map((c) => ({ id: c.id, color: c.after }));
+  const beforeWrites: readonly FeatureColorWrite[] = changes.map((c) => ({ id: c.id, color: c.before }));
+  // まとめて書ける口ならまとめて書く（結果は 1 件ずつと同じ。口の約束）。
+  const writeAll = (state: S, writes: readonly FeatureColorWrite[]): S => {
+    if (port.withColors !== undefined) return port.withColors(state, writes);
     let next = state;
-    for (const c of changes) next = port.withColor(next, c.id, c.after);
-    return { state: next, result };
+    for (const w of writes) next = port.withColor(next, w.id, w.color);
+    return next;
   };
-  const writeBefore = (state: S): CommandOutcome<S> => {
-    let next = state;
-    for (const c of changes) next = port.withColor(next, c.id, c.before);
-    return { state: next, result };
-  };
+  const writeAfter = (state: S): CommandOutcome<S> => ({ state: writeAll(state, afterWrites), result });
+  const writeBefore = (state: S): CommandOutcome<S> => ({ state: writeAll(state, beforeWrites), result });
   return {
     kind: RECOLOR_COMMAND_KIND,
     label: RECOLOR_COMMAND_LABEL,
@@ -129,6 +142,7 @@ function planColorChanges<S>(
   stateAfterStructure: S,
   current: AdjacencyGraph,
   palette: Palette,
+  keepable?: ReadonlySet<FeatureId>,
 ): ColorChange[] {
   const enabled = port.autoColorEnabledById(stateAfterStructure);
   const targets = new Set<FeatureId>();
@@ -146,7 +160,16 @@ function planColorChanges<S>(
     if (info !== null) pinnedFillByNode.set(id, info.fillColor);
   }
 
-  const plan = computeColorPlan(current, palette, targets, pinnedFillByNode);
+  // 保ってよい面（前から自動配色の面で、パレットが変わっていない）は、いまの色を渡す。
+  const keepFillById = new Map<FeatureId, string>();
+  if (keepable !== undefined) {
+    for (const id of targets) {
+      if (!keepable.has(id)) continue;
+      const info = port.colorOf(stateAfterStructure, id);
+      if (info !== null) keepFillById.set(id, info.fillColor);
+    }
+  }
+  const plan = computeColorPlan(current, palette, targets, pinnedFillByNode, keepFillById);
   const changes: ColorChange[] = [];
   for (const [id, featurePlan] of plan) {
     const before = port.colorOf(stateAfterStructure, id);
@@ -260,7 +283,19 @@ export function composeWithRecolor<S>(
     return structural;
   }
 
-  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current);
+  // バグ狩り 2026-11-08-4 の 1-6: 手で塗る・消すなどで塗り直しが走っても、**ぶつかっていない面の色は
+  // 保つ**（全部を最小の番号から詰め直すと、触っていない面の色が入れ替わった）。保ってよいのは、
+  // 前から自動配色の面で、パレットが変わっていないとき。パレットが変わるとき（FR-109）・新しい面・
+  // 自動配色を入れた面（FR-100）は従来どおり決め直す。
+  const samePalette =
+    palettes.previous.theme === palettes.current.theme &&
+    palettes.previous.baseColors.join(',') === palettes.current.baseColors.join(',');
+  let keepable: Set<FeatureId> | undefined;
+  if (samePalette) {
+    keepable = new Set<FeatureId>();
+    for (const [id, on] of port.autoColorEnabledById(baseline)) if (on) keepable.add(id);
+  }
+  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current, keepable);
   if (changes.length === 0) {
     // A recolor input changed but no auto-color target actually changes color →
     // nothing to recolor; keep it a single structural unit (no ghost change).

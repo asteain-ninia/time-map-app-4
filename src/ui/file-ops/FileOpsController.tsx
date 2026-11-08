@@ -32,7 +32,7 @@ import {
 } from '../../domain/persistence/pre-save';
 import { resolveAt } from '../../domain/anchor-series';
 import type { TimePoint } from '../../domain/time/time-point';
-import { formatYear } from '../timeline/time-display';
+import { formatTimePoint } from '../timeline/time-display';
 import type {
   BackupListing,
   LoadResponse,
@@ -43,7 +43,6 @@ import type {
 import type { ZoomRange } from '../../render/camera';
 
 import type { SessionStore } from '../state/store';
-import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { fileNameOf } from '../shell/status-format';
 import type { StatusMessageStore } from '../shell/status-message';
@@ -53,6 +52,7 @@ import { fromSavedBundle, toSavedBundle } from '../discovery/bundle';
 import { buildFileCommandPorts, cameraZoomRange, type FileOpsHost } from './bridge';
 import {
   fromPersistedUiSettings,
+  projectSettingsOfRoot,
   toPersistedUiSettings,
 } from './ui-settings-bridge';
 import {
@@ -82,6 +82,7 @@ import {
 } from './save-context';
 import { dropLoadCommand } from './file-commands';
 import { basemapReplaceResultText, runBasemapReplace } from './basemap-replace';
+import { BasemapStaging } from './basemap-staging';
 // 増分 8E（G-10）: 背景地図の縦横比を聞く板と、その置き場・補正。
 import {
   BASEMAP_ASPECT_STRINGS,
@@ -220,6 +221,12 @@ export interface FileOpsControllerProps {
    */
   readonly registerBasemapReplace?: BasemapReplaceHook;
   /**
+   * 選んだ背景地図を設定の［保存］まで置いておく場所と、背景地図の参照ごとの画像のバイトの対応表
+   * （バグ狩り 2026-11-08-4 の 1-4）。App が持ち、設定の確定（命令）と共有する。無ければ内部の
+   * 1 つを使う（単体試験）。
+   */
+  readonly basemapStaging?: BasemapStaging;
+  /**
    * 保存の素性（いまの保存先と、最後に保存できた時刻）をホストへ上げる（設計書 §H.6 / V12）。
    * ここが唯一「どのファイルへ保存するのか」を知っている場所なのに、これまで外へ出す口が
    * 無かったため、ウィンドウタイトルにも状態行にもファイル名が出せなかった。
@@ -304,6 +311,46 @@ function liveApi(injected?: TimeMapApi): TimeMapApi | null {
   return w.timeMapApi ?? null;
 }
 
+/**
+ * 保存が書く中身の入力（ドメイン・プロジェクト設定・作業のまとまり・背景地図のバイト。アプリ全体設定は
+ * ファイルに入らない＝1-3）。保存の直前に
+ * `buildSaveRequest` がこれから manifest と資産を作る。どれも変わるたびに丸ごと差し替わるので、
+ * 参照が全部同じなら書く中身も同じ。
+ */
+interface WrittenSnapshot {
+  readonly domain: DomainProject;
+  readonly projectSettings: SessionStore<DomainProject>['projectSettings'];
+  readonly bundle: SessionStore<DomainProject>['ledger']['bundle'];
+  readonly baseMapImage: Uint8Array;
+}
+
+/** あるパスのファイルと同じだと分かっている中身（{@link WrittenSnapshot}）。 */
+interface WrittenContent {
+  readonly path: string;
+  readonly snapshot: WrittenSnapshot;
+}
+
+function currentSnapshot(
+  state: SessionStore<DomainProject>,
+  assets: { readonly baseMapImage: Uint8Array },
+): WrittenSnapshot {
+  return {
+    domain: state.domain,
+    projectSettings: state.projectSettings,
+    bundle: state.ledger.bundle,
+    baseMapImage: assets.baseMapImage,
+  };
+}
+
+function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
+  return (
+    a.domain === b.domain &&
+    a.projectSettings === b.projectSettings &&
+    a.bundle === b.bundle &&
+    a.baseMapImage === b.baseMapImage
+  );
+}
+
 export function FileOpsController(props: FileOpsControllerProps): JSX.Element | null {
   const { store, registry, calendar, supplyZoomRange, registerWindowClose, registerDropTarget } =
     props;
@@ -339,6 +386,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // の 2 つだけ。**自動保存では載せない** — 自動保存が先に走ったせいで確認が一度も出ない、
   // という抜け道を作らないため。宣言がここにあるのは publishSaveStatus が読むからである。
   const overwriteConfirmedRef = useRef<Set<string>>(new Set());
+
+  // 最後にそのパスのファイルと同じだと分かっている中身（バグ狩り 2026-11-08-3 の 1-5 と、その GPT の審査）。
+  // 上書き保存で書くのを省くのは、**いま保存すれば書く中身がこれと同じ**ときだけにする。未保存の印は
+  // 保存する中身の全部を見ていない（保存の途中の取り消し・束）ので、印だけを根拠に省かない。
+  // 中身は保存の入力の参照（ドメイン・2 つの設定・束・背景地図のバイト）で持つ。どれも変わるたびに
+  // 丸ごと差し替わるので、参照が全部同じなら書く中身も同じ。参照が違えば中身が同じでも書く（安全側）。
+  // 開いた（修復していない）・書けた、で入れ替え、新規・世代から戻した・修復して開いた、では捨てる。
+  const lastWrittenRef = useRef<WrittenContent | null>(null);
 
   /** いまの保存先へ自動保存してよいか（A4-a: 確認前の宛先には 1 バイトも書かない）。 */
   const autoSaveArmed = useCallback((): boolean => {
@@ -457,6 +512,33 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const onBaseMapImageChangeRef = useRef(props.onBaseMapImageChange);
   onBaseMapImageChangeRef.current = props.onBaseMapImageChange;
 
+  // バグ狩り 2026-11-08-4 の 1-4 — 背景地図の差し替えの置き場とバイトの対応表。
+  const ownStagingRef = useRef<BasemapStaging | null>(null);
+  ownStagingRef.current ??= new BasemapStaging();
+  const staging: BasemapStaging = props.basemapStaging ?? ownStagingRef.current;
+  useEffect(() => {
+    // 設定の確定が、差し替える前の背景地図の参照へ「いまのバイト」を結び付けるのに使う読み口。
+    staging.bindCurrentBytes(() => loadedAssetsRef.current.baseMapImage);
+    // 根の背景地図の参照が変わったら（差し替えの確定・取り消し・やり直し）、その参照に結んだバイトへ
+    // 保存用・表示用を合わせる。結んでいない参照（読み込み・新規）は何もしない（そちらは読み込みの
+    // 流れが自分で合わせる）。
+    let lastRef = store.getState().domain.baseMap;
+    return store.subscribe((s) => {
+      const ref = s.domain.baseMap;
+      if (ref === lastRef) return;
+      lastRef = ref;
+      const bytes = staging.bytesOf(ref);
+      if (bytes === undefined || bytes === loadedAssetsRef.current.baseMapImage) return;
+      loadedAssetsRef.current = { ...loadedAssetsRef.current, baseMapImage: bytes };
+      onBaseMapImageChangeRef.current?.(bytes);
+      // 保存済みの基準と同じ参照・同じバイトへ戻ったなら、印は立てず（立っていれば下ろす）。
+      const last = lastWrittenRef.current?.snapshot;
+      const matchesSaved =
+        last !== undefined && last.domain.baseMap === ref && last.baseMapImage === bytes;
+      s.markBaseMapBytesDirty(matchesSaved);
+    });
+  }, [store, staging]);
+
   /**
    * UC1 — drop a STAGED (not yet committed) capture. Called on every load exit that did
    * not reflect: 修復中止 / 二度目も Unresolved / reject / cancel / 例外 (the exclusive
@@ -518,18 +600,15 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // and the flag must stay set (教訓 5.36 単一基準: 保存済み扱いはディスク内容と一致する時だけ).
   //
   // CRITICAL (the settings half of the lost-edit guard): the save request folds the
-  // store's projectSettings + appSettings into the manifest's uiSettings, so a save
-  // persists ALL THREE references (domain + the two settings slices). Comparing the
+  // store's projectSettings into the manifest's uiSettings, so a save persists BOTH
+  // references (domain + the project settings slice。アプリ全体設定はファイルに入らない＝
+  // バグ狩り 2026-11-08-3 の 1-3). Comparing the
   // domain reference ALONE would clear dirty even when a mid-write setting change
   // (e.g. zoomMax via updateProjectSetting) re-armed projectDirty without touching
   // the domain — silently losing that setting (the very state this snapshot guards).
   // The store swaps each slice WHOLESALE on every change (new object reference), so a
   // per-slice identity compare detects a mid-write change to ANY persisted slice.
-  interface SavedSnapshot {
-    readonly domain: DomainProject;
-    readonly projectSettings: SessionStore<DomainProject>['projectSettings'];
-    readonly appSettings: SessionStore<DomainProject>['appSettings'];
-  }
+  type SavedSnapshot = WrittenSnapshot;
   const savedSnapshotRef = useRef<SavedSnapshot | null>(null);
 
   // MED (save/load レース) symmetric guard — the SaveContext captured at save START.
@@ -542,23 +621,24 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const saveStartContextRef = useRef<SaveContext | null>(null);
 
   // Clear the single dirty source ONLY if NO change landed during the save's async
-  // write to ANY slice the save persisted (domain + projectSettings + appSettings).
+  // write to ANY slice the save persisted (domain + projectSettings).
   // The save path records the serialized snapshot in savedSnapshotRef; here we
   // compare each slice by reference identity (the store swaps each whole slice on any
   // change). If any differs, the on-disk content no longer matches the live state, so
   // dirty must stay set (受け入れ基準 2 全経路: 設定だけの変更も取りこぼさない).
-  const markClean = useCallback(() => {
+  //
+  // 書いている間に中身が変わっていたら、**書けた中身を未保存の印の基準にし直す**（2026-11-08 の 3 回目の
+  // バグ狩り 1-5 の GPT の審査）。保存の途中で取り消して書く前の中身へ戻すと、取り消しの時点では古い基準と
+  // 同じなので印が消える。何もしないと、ディスクは書いた中身なのに印が無いまま残る。別の文書へ移った
+  // あと（`sameDocument` が偽）の完了は、いまの文書の基準に触らない。
+  const markClean = useCallback((sameDocument: boolean) => {
     const snapshot = savedSnapshotRef.current;
-    if (snapshot === null) return;
-    const state = store.getState();
-    if (
-      snapshot.domain !== state.domain ||
-      snapshot.projectSettings !== state.projectSettings ||
-      snapshot.appSettings !== state.appSettings
-    ) {
+    if (snapshot === null || !sameDocument) return;
+    if (sameWrittenSnapshot(snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current))) {
+      store.getState().markProjectSaved();
       return;
     }
-    store.getState().markProjectSaved();
+    store.getState().markProjectWritten(snapshot);
   }, [store]);
 
   // 破壊的置換フローの相互排他ラッチ (5th bughunt #1/#2/#3 — concurrency data-loss/UX 根治).
@@ -692,16 +772,12 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     };
     const buildSaveRequest = (): SaveRequest => {
       // Capture the EXACT snapshot the lost-edit guard compares against: the LIVE
-      // store domain AND the two settings slices this save persists. onSaved can then
+      // store domain AND the project settings slice this save persists. onSaved can then
       // tell whether ANY persisted slice changed during the async write by reference
       // identity. We do NOT mutate any of them.
       const state = store.getState();
       const domain = state.domain;
-      savedSnapshotRef.current = {
-        domain,
-        projectSettings: state.projectSettings,
-        appSettings: state.appSettings,
-      };
+      savedSnapshotRef.current = currentSnapshot(state, loadedAssetsRef.current);
       // MED (save/load レース): snapshot the save context at START so onSaved can tell
       // whether a load reflected (swapped the context reference) during the async write.
       saveStartContextRef.current = contextRef.current;
@@ -717,10 +793,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       const bundle = state.ledger.bundle;
       const domainToSave: DomainProject = {
         ...domain,
-        uiSettings: toPersistedUiSettings({
-          projectSettings: state.projectSettings,
-          appSettings: state.appSettings,
-        }),
+        uiSettings: toPersistedUiSettings(state.projectSettings),
         ...(bundle === null ? {} : { bundles: [toSavedBundle(bundle)] }),
       };
       // BUG #6 fix: ship the RETAINED asset bytes (the base-map image captured on
@@ -757,7 +830,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const lines = preSaveConfirmLines(
           problems,
           (id, at) => nameOfFeatureIn(domain, id, at, calendar),
-          (at) => formatYear(at.year),
+          (at) => formatTimePoint(at),
         );
         preSaveWaitingRef.current = true;
         const confirmed = await new Promise<boolean>((resolve) => {
@@ -802,11 +875,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           // 新しく開いたファイルの「最終保存」を汚さないようにする。
           savedAtMsRef.current = Date.now();
           applyContext(contextAfterSave(contextRef.current, path));
+          // 書けた中身を、このパスの中身として覚える（上書き保存で書くのを省く比べの相手）。
+          const written = savedSnapshotRef.current;
+          lastWrittenRef.current = written === null ? null : { path, snapshot: written };
         }
         // Clear dirty ONLY if no edit OR settings change landed during the async
         // write (lost-edit guard): markClean compares the live domain AND both
         // settings slices to the serialized snapshot.
-        markClean();
+        markClean(sameDocument);
         // 保存先が動かなかった経路（レース時のガード）でも時刻は動くので、ここでも知らせる。
         // 自動保存の「待機中 → 動いた」も含め、素性の変化はすべてここから上がる。
         publishSaveStatus();
@@ -889,12 +965,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // clean にすると、閉じたときに何も聞かれずに修復が失われるので、未保存で始める。
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
         store.getState().reflectLoadedProject(project, {
-          ...(project.uiSettings === undefined
-            ? {
-                projectSettings: DEFAULT_PROJECT_SETTINGS,
-                appSettings: DEFAULT_APP_SETTINGS,
-              }
-            : fromPersistedUiSettings(project.uiSettings)),
+          // アプリ全体設定は渡さない（読み込みで変えない。1-3）。
+          projectSettings: projectSettingsOfRoot(project),
           ledgerBundle,
           ...(notOnDisk ? { notOnDisk: true } : {}),
         });
@@ -935,6 +1007,12 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // still names the OLD base map while the bytes are the NEW one — a wasted decode of
         // a mismatched desiredKey. Confirmed-then-push removes that wasted intermediate.
         promotePendingAssets();
+        // 修復していない普通のファイルなら、いまの中身がそのファイルの中身（上書き保存で書くのを省く相手）。
+        // 修復した中身・世代から戻した中身は、そのパスのファイルと違うので覚えない（次の保存は書く）。
+        lastWrittenRef.current =
+          info?.repaired === true || restoredFrom !== null
+            ? null
+            : { path, snapshot: currentSnapshot(store.getState(), loadedAssetsRef.current) };
         // UC1 round-2: the domain is committed, so promote the SAVE DESTINATION too —
         // echo the staged token back to main, which moves `currentPath` onto this file
         // (the SAME commit point as the asset promotion).
@@ -1189,10 +1267,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       store.getState().reflectLoadedProject(
         empty,
         empty.uiSettings !== undefined
-          ? fromPersistedUiSettings(empty.uiSettings)
+          ? { projectSettings: fromPersistedUiSettings(empty.uiSettings) }
           : {},
       );
       savedAtMsRef.current = null;
+      lastWrittenRef.current = null;
       statusMessagesRef.current?.clear();
       applyContext(buildNewProjectContext());
       // 増分 8D の手直し: 主プロセスにも「新規にした」と伝える（保存先・世代から戻した元の
@@ -1227,7 +1306,25 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // 新規で名前を付けて保存へ落ちる）保存は、これまでどおりラッチを取らずに走る
     // ——保存どうしの直列化は bridge の saveChain が担当する（lost-edit ガード）。
     registry.register(COMMAND_ID.FileSave, {
-      run: () => void runGuardedSave(ports, { takeLatch: true }),
+      run: () => {
+        // **書く中身がファイルと同じなら書かない**（バグ狩り 2026-11-08-3 の 1-5）。何も変えていない Ctrl+S
+        // でも毎回書き直し、世代の控えを 1 つ増やしていた（既定 10 個なので、前の作業の世代が押し出される）。
+        // 上書きの確認も出さない。比べるのは未保存の印ではなく、最後にこのパスへ書けた（開いた）中身
+        // （`lastWrittenRef`。印は保存する中身の全部を見ていない ―― GPT の審査）。保存先が未確定（新規・
+        // 世代から戻した）なら名前を付けて保存へ落ちるので今までどおり進む。
+        const last = lastWrittenRef.current;
+        const savePath = contextRef.current.savePath;
+        if (
+          !needsSaveAs(contextRef.current) &&
+          last !== null &&
+          last.path === savePath &&
+          sameWrittenSnapshot(last.snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current))
+        ) {
+          statusMessagesRef.current?.notice(OVERWRITE_STRINGS.noChanges);
+          return;
+        }
+        void runGuardedSave(ports, { takeLatch: true });
+      },
     });
     registry.register(COMMAND_ID.FileSaveAs, {
       run: () => void saveAsCommand(ports).then(reportSaveOutcome),
@@ -1335,28 +1432,20 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const aspectPrompt = aspectPromptRef.current;
   useEffect(() => {
     if (api === null || registerBasemapReplace === undefined) return undefined;
-    const run = (): Promise<void> =>
-      runExclusive(() =>
+    const run = (): Promise<void> => {
+      // 選び始めの印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。
+      const ticket = staging.begin();
+      return runExclusive(() =>
         runBasemapReplace({
           // main opens the image dialog + reads the file; renderer gets bytes | null.
           pickImageBytes: () => api.openImage(),
           getBaseMap: () => store.getState().domain.baseMap,
           applyReplacement: ({ source, meta, bytes }) => {
-            // (1) swap the domain baseMap reference via the HISTORY-PRESERVING store path
-            //     (F2): replaceBaseMap marks projectDirty (教訓 5.36), drives the host
-            //     getter to re-resolve preset→user on the next composite, AND signals a
-            //     base-map replace so App keeps the edit undo/redo stacks (does NOT re-root
-            //     the history as it would for an external load/new). Read the domain live
-            //     (post-decode-probe) so no stale capture races a concurrent edit.
-            const domain = store.getState().domain;
-            store.getState().replaceBaseMap({ ...domain, baseMap: { source, meta } });
-            // (2) retain the bytes for the SAVE round-trip (BUG #6 asset plumbing): the
-            //     next save ships them into assets/basemap.img, so a later load reflects
-            //     the replaced map (task §フェーズ1-3 保存/ロード往復).
-            loadedAssetsRef.current = { ...loadedAssetsRef.current, baseMapImage: bytes };
-            // (3) push the bytes to the renderer for immediate repaint through the SAME
-            //     onBaseMapImageChange path load / 新規 use (教訓 5.35 即時反映).
-            onBaseMapImageChangeRef.current?.(bytes);
+            // バグ狩り 2026-11-08-4 の 1-4: 選んだ画像は **ここでは何も書き換えず、置くだけ**にする。
+            // 設定の板の［保存］が、設定の変更と同じ 1 つの命令に入れて確定する（取り消しで戻る）。
+            // ［キャンセル］は置いたものを捨てる。確定のあとの保存用・表示用のバイトは、下の購読が
+            // 根の背景地図の参照から引いて合わせる（取り消し・やり直しでも同じ）。
+            staging.stage({ source, meta, bytes }, ticket);
           },
           // FR-115: a rejected image surfaces its日本語 reason on the existing alert sink.
           notify: (message: string) => {
@@ -1374,6 +1463,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         if (result.tone === 'success') statusMessagesRef.current?.success(result.text);
         else statusMessagesRef.current?.notice(result.text);
       });
+    };
     const cleanup = registerBasemapReplace(run);
     return typeof cleanup === 'function' ? cleanup : undefined;
   }, [api, store, registerBasemapReplace, runExclusive, aspectPrompt]);

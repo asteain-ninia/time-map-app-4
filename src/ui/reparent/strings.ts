@@ -6,6 +6,12 @@
 // 地物の名前を文へ差し込む形（名前が空ならカギ括弧を付けずに「名前のない地物」。B142）。
 import { FEATURE_NAME_TEXT } from '../strings';
 
+/** 年を 2 つまで並べ、それより多ければ「ほか n 件」（素性の欄の引き継ぎの予告と同じ作法）。 */
+function yearList(years: readonly string[]): string {
+  if (years.length <= 2) return years.join('・');
+  return `${years.slice(0, 2).join('・')}ほか ${String(years.length - 2)} 件`;
+}
+
 export const REPARENT_STRINGS = {
   /** Guide before a target is chosen (the first click). */
   guidePickTarget: '所属を変更する地物をクリックで選択してください。',
@@ -82,9 +88,9 @@ export const REPARENT_STRINGS = {
   parentCreate: '新しい上位領域を作る（連邦化・自治化）',
   /** 3 択の 3 つ目。 */
   parentNone: '最上位へ（独立）',
-  /** 用語集の 7 つ目（解体）の行き先を書いておく。3 択には入らない操作である。 */
+  /** 用語集の 7 つ目（解体）の行き先を書いておく。3 択には入らない操作である（B139: 実際の入口の名前で書く）。 */
   parentDismantleNote:
-    '解体（集約地物をやめて下位を全部ばらす）は、集約地物の素性欄から行います。',
+    '解体（集約地物をやめて下位領域を全部最上位にする）は、集約地物を選び、右の欄「選んだ地物」の「○年に終わったことにする」（その年から）か、右クリックの「全部の年から消す」（すべての年）から行います。',
   /** 既存から選ぶときの木の読み上げ名。 */
   parentExistingPickLabel: '上位領域にする地物',
   /** 木の絞り込み欄。 */
@@ -146,9 +152,24 @@ export const REPARENT_STRINGS = {
     withOrigin
       ? `${year}の記録が、移す地物・元の上位領域に増えます。`
       : `${year}の記録が、移す地物に増えます。`,
+  /**
+   * **移す地物の後の記録にも新しい所属を入れる**（B160）。素性の欄の「（○年の記録にも同じ値を
+   * 入れます）」と同じ作法で、年は 2 つまで並べ、それより多ければ件数で言う。
+   */
+  previewCarryLater: (years: readonly string[]): string =>
+    `移す地物の後の記録（${yearList(years)}）でも、所属を同じように変えます。`,
+  /**
+   * 引き継ぎが止まる記録（後の記録で所属が別に決まっている・途切れの後に再び現れる、B160）。
+   * そこから先は記録どおり。
+   */
+  previewCarryStops: (years: readonly string[]): string =>
+    `${yearList(years)}の記録から先は、記録にある所属のままにします。`,
+  /** 新しく作る上位領域が、後の年に下位領域を全部失って終わる（B160）。 */
+  previewCreatedEnds: (year: string): string =>
+    `新しく作る上位領域は、下位領域がなくなる${year}に終わります。`,
   /** 決定 (1): 集約地物の錨に居候している地物は、ここで自分の系列を持つ。 */
   previewMaterialize: (count: number): string =>
-    `${String(count)} 件は上位領域の記録の中に居るので、この操作で自分の歴史を持つようになります（全部の年の記録を写します）。`,
+    `${String(count)} 件は上位領域の記録の中にあるので、この操作で自分の歴史を持つようになります（全部の年の記録を写します）。`,
   /** 取り消しの一言（どの枝でも最後に出す）。 */
   previewUndo: '取り消しは Ctrl+Z 1 回です。',
   /** 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。 */

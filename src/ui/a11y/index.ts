@@ -4,7 +4,7 @@
 // math so every dialog / tablist reuses the SAME behaviour (教訓 5.13 単一の真実源),
 // never a re-inlined copy.
 
-export { useModalKeydown } from './focus-trap';
+export { useModalKeydown, useKeepFocusInModal, useRestoreFocusOnClose } from './focus-trap';
 export { useModalRegistration } from './useModalRegistration';
 export { useModalChannels, type ModalChannels } from './useModalChannels';
 export { nextTabForArrow } from './tablist';

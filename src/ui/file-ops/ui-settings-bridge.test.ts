@@ -17,44 +17,41 @@ import { fromPersistedUiSettings, toPersistedUiSettings } from './ui-settings-br
 
 describe('ui-settings bridge — gridVisible persistence (FR-13)', () => {
   it('WRITE always outputs gridVisible (from the store value)', () => {
-    const off = toPersistedUiSettings({
-      projectSettings: { ...DEFAULT_PROJECT_SETTINGS, gridVisible: false },
-      appSettings: DEFAULT_APP_SETTINGS,
-    });
+    const off = toPersistedUiSettings({ ...DEFAULT_PROJECT_SETTINGS, gridVisible: false });
     expect(off.project.gridVisible).toBe(false);
 
-    const on = toPersistedUiSettings({
-      projectSettings: { ...DEFAULT_PROJECT_SETTINGS, gridVisible: true },
-      appSettings: DEFAULT_APP_SETTINGS,
-    });
+    const on = toPersistedUiSettings({ ...DEFAULT_PROJECT_SETTINGS, gridVisible: true });
     expect(on.project.gridVisible).toBe(true);
   });
 
   it('round-trips gridVisible store→persisted→store (true and false)', () => {
     for (const gridVisible of [true, false]) {
-      const persisted = toPersistedUiSettings({
-        projectSettings: { ...DEFAULT_PROJECT_SETTINGS, gridVisible },
-        appSettings: DEFAULT_APP_SETTINGS,
-      });
+      const persisted = toPersistedUiSettings({ ...DEFAULT_PROJECT_SETTINGS, gridVisible });
       const live = fromPersistedUiSettings(persisted);
-      expect(live.projectSettings.gridVisible).toBe(gridVisible);
+      expect(live.gridVisible).toBe(gridVisible);
     }
   });
 
   it('READ defaults gridVisible to true when the `ui` block omits it (後方互換, 欠落=可視)', () => {
     // Simulate an existing pre-FR13 .gimoza: a valid `ui` block WITHOUT gridVisible.
-    const persisted = toPersistedUiSettings({
-      projectSettings: DEFAULT_PROJECT_SETTINGS,
-      appSettings: DEFAULT_APP_SETTINGS,
-    });
+    const persisted = toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS);
     const legacy: UiSettings = {
       project: { ...persisted.project },
-      app: { ...persisted.app },
     };
     delete (legacy.project as { gridVisible?: boolean }).gridVisible;
     expect('gridVisible' in legacy.project).toBe(false); // precondition
 
     const live = fromPersistedUiSettings(legacy);
-    expect(live.projectSettings.gridVisible).toBe(true);
+    expect(live.gridVisible).toBe(true);
+  });
+});
+
+// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに写さない。
+describe('ui-settings bridge — アプリ全体設定は写さない（1-3）', () => {
+  it('書き出す UiSettings は project だけ', () => {
+    const persisted = toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS);
+    expect(Object.keys(persisted)).toEqual(['project']);
+    expect(Object.keys(persisted.project)).not.toContain('snapDistancePx');
+    expect(DEFAULT_APP_SETTINGS.snapDistancePx).toBe(50); // 店の既定はそのまま
   });
 });

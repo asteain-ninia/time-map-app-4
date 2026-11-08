@@ -22,8 +22,7 @@
 
 import type { BasicAttributes, ColorInfo } from '../attributes';
 import { type WorldCoordinate } from '../coordinate';
-import { quantizeCoordinate } from '../geometry/index';
-import { normalizeCoordinate } from '../geo/index';
+import { storedCoordinate } from '../geo/index';
 import { vertexCoordKey } from '../vertex-weld';
 import type { GeoMultiPolygon } from '../geometry/types';
 import {
@@ -163,7 +162,8 @@ function buildShapeFromArea(
           vertices.push(reuse);
         } else {
           vid = ids.nextVertexId();
-          vertices.push(createVertex(vid, quantizeCoordinate(normalizeCoordinate(c))));
+          // 畳んで目盛りに揃える 1 本（`storedCoordinate`。B148 で写しを寄せた）。
+          vertices.push(createVertex(vid, storedCoordinate(c)));
         }
         byCoord.set(key, vid);
       }

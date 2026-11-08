@@ -7,10 +7,12 @@
 // といった形で記録が崩れうる（GPT の審査 1〜3 回目）。審査のたびに新しい形が出たので、条件を
 // 「後ろの錨のどれかがその id を引いていれば、座標が同じでも使い回さない」に倒した（司令塔の判断）。
 // こうすれば、後ろの錨に関わる頂点は直す前（全部を新しい id にしていた形）と同じ扱いになり、
-// 使い回すのは後ろの錨に一度も出てこない頂点だけになる。
+// 使い回すのは後ろの錨に一度も出てこない頂点だけになる（さらに、体が量子化の目盛りの上にあるものだけ。
+// `isOnQuantizeGrid`）。
 
 import type { AnchorSeries } from './anchor-series';
 import { referencedVertexIds } from './feature';
+import { isOnQuantizeGrid } from './geometry/quantize';
 import type { VertexId } from './ids';
 import type { Calendar } from './time/calendar';
 import { compare as compareTime } from './time/normalized';
@@ -35,7 +37,11 @@ export function seedFromGroups(
 ): ReadonlyMap<string, Vertex> {
   const seed = new Map<string, Vertex>();
   for (const [key, vertices] of byKey) {
-    if (vertices.every((v) => reusable(v))) seed.set(key, vertices[0]!);
+    // 体が量子化の目盛りの上にあるものだけを使い回す。B148 の直しより前は、面の道具で描いた頂点が目盛りの外に
+    // 保存されていた。そういう体を使い回すと、分けた片が「角は目盛りの外、切り口は目盛りの上」の混ざった形に
+    // なり、切り口の辺の中点に頂点を足したとき 2 片の間に細い重なりが検出された（探索 explore-r1）。
+    // B148 の直しのあとも残す: 直す前に保存したファイルの頂点（読み込みは揃えない）は目盛りの外にある。
+    if (vertices.every((v) => reusable(v) && isOnQuantizeGrid(v.coordinate))) seed.set(key, vertices[0]!);
   }
   return seed;
 }

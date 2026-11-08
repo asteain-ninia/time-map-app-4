@@ -41,6 +41,7 @@ import {
   isLegalNewParent,
   type ParentDecision,
 } from '../../domain/affiliation/index';
+import type { CarryDestination } from '../../domain/affiliation/parent-carry';
 
 import { buildReparentHighlight } from '../../render/reaffiliation-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -50,10 +51,11 @@ import { EDIT_MODE } from '../state/session';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
+import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
-import { formatYear } from '../timeline/time-display';
+import { formatTimePoint } from '../timeline/time-display';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
 
@@ -108,6 +110,8 @@ export const NO_REPARENT_DRAW_SINK: ReparentDrawSink = {
 
 export interface ReparentToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /** U13 process-start adapter (host-bound; createLiveAffiliationBinding). */
   readonly startProcess: StartAffiliationProcess<S>;
   /** The features effective at the reparent anchor time (live-lookup). */
@@ -194,6 +198,20 @@ export interface ReparentToolControllerProps<S> {
    * 道具は根を持たないので、ホストが数えて渡す（教訓 5.29 単一の真実源）。
    */
   readonly countWithoutOwnSeries?: ((featureIds: readonly FeatureId[]) => number) | undefined;
+  /**
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。年の計算は
+   * 確定と同じなので、ホストが根から作って渡す（板は根を持たない）。
+   */
+  readonly parentAbsenceNotice?:
+    | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
+    | undefined;
+  /**
+   * 移す地物の後の記録への引き継ぎの予告の文（B160）。年の計算は確定と同じなので、ホストが根から
+   * 作って渡す（板は根を持たない）。
+   */
+  readonly carryNotice?:
+    | ((destination: CarryDestination, targetIds: readonly FeatureId[]) => readonly string[])
+    | undefined;
 }
 
 const NOOP_COMMITTED = (): void => {
@@ -551,8 +569,14 @@ export function ReparentToolController<S>(
       : reparent.newParentId === null
         ? REPARENT_STRINGS.stage(2)
         : REPARENT_STRINGS.stage(3);
+  // 掴んだ地物が 1 件も引けない（その年に存在しない）ときは、上の帯と同じ言い方で言う（B158）。
+  const reparentAbsentText = useAbsentTargetText(
+    store,
+    props.describeAbsent,
+    reparent.targetIds[0] ?? reparent.targetId,
+  );
   const reparentTargetName = useMemo(() => {
-    if (reparent.targetId === null) return null;
+    if (reparent.targetId === null) return reparentAbsentText;
     const features = resolveFeatures();
     // **全件を名乗る**（反証 2-2）。旧版は先頭 1 件しか出していなかったので、3 件を
     // まとめて動かしているのに帯には 1 件ぶんの名前しか出ず、何件を相手にしているのかが
@@ -561,7 +585,7 @@ export function ReparentToolController<S>(
       .map((id) => describeFeatureById(features, id))
       .filter((n): n is string => n !== null);
     const head = names[0];
-    if (head === undefined) return null;
+    if (head === undefined) return reparentAbsentText;
     const target =
       names.length === 1 ? head : REPARENT_STRINGS.targetWithRest(head, names.length - 1);
     if (optionsOpen) {
@@ -572,7 +596,7 @@ export function ReparentToolController<S>(
         ? REPARENT_STRINGS.parentUnset
         : (describeFeatureById(features, reparent.newParentId) ?? REPARENT_STRINGS.parentUnset);
     return REPARENT_STRINGS.targetWithParent(target, parent);
-  }, [reparent.targetId, reparent.targetIds, reparent.newParentId, optionsOpen, resolveFeatures]);
+  }, [reparent.targetId, reparent.targetIds, reparent.newParentId, optionsOpen, resolveFeatures, reparentAbsentText]);
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。
@@ -754,12 +778,14 @@ export function ReparentToolController<S>(
         <ReparentOptionsDialog
           {...(onModalChange ? { onModalChange } : {})}
           materializingCount={props.countWithoutOwnSeries?.(reparent.plan.leafIds) ?? 0}
+          {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
+          {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
           features={resolveFeatures()}
           plan={reparent.plan}
           initialChoice={optionsChoice}
           initialParentId={reparent.newParentId}
           eligibility={eligibility}
-          yearLabel={formatYear(anchorTime().year)}
+          yearLabel={formatTimePoint(anchorTime())}
           message={reparent.message}
           committing={deferred.busy}
           onConfirm={confirmFromDialog}

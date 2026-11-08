@@ -99,7 +99,7 @@ describe('buildRepairNamer', () => {
       detail: 'owner-feature-absent',
     };
     expect(describeInconsistency(inc, namer)).toBe(
-      `${INCONSISTENCY_LABELS[INCONSISTENCY.OrphanHistory]}（対象: 持ち主の居ない歴史（中の地物: ラヴィエンド・ウィル同君王国、北州、名前のない面（1000年に作成） ほか 1 件））`,
+      `${INCONSISTENCY_LABELS[INCONSISTENCY.OrphanHistory]}（対象: 持ち主のない歴史（中の地物: ラヴィエンド・ウィル同君王国、北州、名前のない面（1000年に作成） ほか 1 件））`,
     );
   });
 
@@ -113,7 +113,7 @@ describe('buildRepairNamer', () => {
     const drop = repairOptionsFor(inc).find((o) => o.id === REPAIR_OPTION.DropOrphanHistory);
     expect(drop).toBeDefined();
     const text = repairOptionText(drop!, inc, namer);
-    expect(text).toContain('持ち主の居ない歴史（中に 4 件の地物の記録）');
+    expect(text).toContain('持ち主のない歴史（中に 4 件の地物の記録）');
     expect(text).not.toContain('空');
     // 名前の引き先が無い呼び出しでも「空」とは言わない（U14 の文も直した）。
     expect(repairOptionText(drop!)).not.toContain('空');

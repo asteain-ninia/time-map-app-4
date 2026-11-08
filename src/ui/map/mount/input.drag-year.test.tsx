@@ -113,6 +113,40 @@ describe('引いている最中の年 — 地図の入力の層', () => {
     expect(host.timeMoveRefused).toHaveBeenCalledTimes(1);
   });
 
+  describe('地図の外へ出ても引き続ける（B119）', () => {
+    it('掴んだ押下は押した要素へ入力を捕まえ、離したら外す', () => {
+      press();
+      expect(target.setPointerCapture).toHaveBeenCalledTimes(1);
+      release();
+      expect(target.releasePointerCapture).toHaveBeenCalledTimes(1);
+    });
+
+    it('地図の外の座標で離しても取り消さず、捕まえを外す（本物の確定は E2E の drag-year.spec.ts）', () => {
+      press();
+      target.dispatchEvent(
+        new PointerEvent('pointermove', { buttons: 1, pointerId: 1, bubbles: true, clientX: -300, clientY: -40 }),
+      );
+      target.dispatchEvent(
+        new PointerEvent('pointerup', { button: 0, pointerId: 1, bubbles: true, clientX: -300, clientY: -40 }),
+      );
+      expect(session.release).toHaveBeenCalledTimes(1);
+      expect(session.release.mock.calls[0]?.[0]).toEqual({ x: -300, y: -40 });
+      expect(session.cancel).not.toHaveBeenCalled();
+      expect(host.cancelled).not.toHaveBeenCalled();
+      expect(target.releasePointerCapture).toHaveBeenCalledTimes(1);
+    });
+
+    it('矩形選択（掴んでいない押下）も入力を捕まえる。板が開いたら畳む（覆いで `pointerleave` が来ないため）', () => {
+      session.begin.mockReturnValue(false);
+      press();
+      expect(target.setPointerCapture).toHaveBeenCalledTimes(1);
+      boardOpened.current?.();
+      release();
+      expect(selectionEnd).not.toHaveBeenCalled();
+      expect(target.releasePointerCapture).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('掴まなかった押下では止めない', () => {
     session.begin.mockReturnValue(false);
     press();

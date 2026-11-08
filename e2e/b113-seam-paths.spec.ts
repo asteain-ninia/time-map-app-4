@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
+import { OVERWRITE_STRINGS } from '../src/ui/file-ops/strings';
 import {
   armAddAreaTool,
   armVertexTool,
@@ -111,11 +112,18 @@ async function snapshotOf(page: Page, ids: readonly string[]): Promise<Snapshot>
   };
 }
 
-/** 全部の頂点の経度が範囲内で、保存したファイルも範囲内で、開き直しても頂点と面積が同じ。 */
+/**
+ * 全部の頂点の経度が範囲内で、保存したファイルも範囲内で、開き直しても頂点と面積が同じ。
+ *
+ * `alreadySaved`: 直前に同じ中身を保存して開き直しただけで、そのあと何も変えていないとき。
+ * 何も変えていない上書き保存は書かない決まり（バグ狩り 3 回目 1-5）なので、「保存しました」でなく
+ * 「変更はありません」が出る。ファイルは前の保存のものがそのまま残っている。
+ */
 async function expectSavedAndReloaded(
   page: Page,
   target: string,
   ids: readonly string[],
+  alreadySaved = false,
 ): Promise<Snapshot> {
   const before = await snapshotOf(page, ids);
   for (const [id, vs] of Object.entries(before.vertices)) {
@@ -123,7 +131,9 @@ async function expectSavedAndReloaded(
     for (const v of Object.values(vs)) expect(inRange(v.lon), `${id} の経度 ${String(v.lon)}`).toBe(true);
   }
   await page.keyboard.press('Control+s');
-  await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
+  await expect(page.getByTestId('statusbar-result')).toContainText(
+    alreadySaved ? OVERWRITE_STRINGS.noChanges : '保存しました',
+  );
   const lons = savedLons(target);
   expect(lons.length).toBeGreaterThan(0);
   expect(lons.filter((lon) => !inRange(lon))).toEqual([]);
@@ -279,7 +289,7 @@ test.describe('B113 の残り — 継ぎ目をまたぐ形の保存', () => {
       const b = new Set(Object.keys(saved.vertices[ids[1]!]!));
       expect(a.filter((v) => b.has(v)).length, '切り口の頂点の共有').toBeGreaterThanOrEqual(2);
 
-      const near = await expectSavedAndReloaded(page, target, [neighbour]);
+      const near = await expectSavedAndReloaded(page, target, [neighbour], true);
       expect(near.areas[neighbour]).toBeCloseTo(neighbourArea, 0);
       // 隣も切り口の頂点を引く: 切り口は両方の片と隣の 3 者で 1 つの頂点。
       const nearIds = new Set(Object.keys(near.vertices[neighbour]!));

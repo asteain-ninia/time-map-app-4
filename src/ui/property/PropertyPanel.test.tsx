@@ -6,6 +6,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { PropertyDraftStatusStore } from './draft-status';
 import { useStore } from 'zustand';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
@@ -32,6 +33,7 @@ import { ownerLookupFromMap } from '../../domain/selection';
 import { getCalendar } from '../../domain/time/calendar';
 import {
   timePointYear,
+  timePointYearMonth,
   timePointYearMonthDay,
   type TimePoint,
 } from '../../domain/time/time-point';
@@ -50,6 +52,7 @@ import type {
   PropertyEditIntent,
 } from './contracts';
 import { ANCHOR_INTERVAL_OP } from './contracts';
+import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { PropertyPanel } from './PropertyPanel';
 import { PROPERTY_STRINGS, formatAreaKm2 } from './messages';
 import { STYLE_STRINGS } from './style-section';
@@ -638,9 +641,9 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
       store,
       {
         dispatchAnchorInterval: () => {},
-        describeAnchorIntervalCascade: (intent) => {
+        describeAnchorDelete: (intent) => {
           asked.push(intent);
-          return [{ name: '連邦 G', yearLabel: '1200年', whole: true }];
+          return { cascaded: [{ name: '連邦 G', yearLabel: '1200年', whole: true }], outcome: null };
         },
       },
       'a2',
@@ -1367,6 +1370,152 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('織田領');
   });
 
+  it('同じ年のまま地物が居なくなったときは、［元の場所へ戻る］を押せなくして理由を言う（バグ狩り 1-5）', () => {
+    // 月の付いた年で名前を打ちかけ、時間軸の右クリックで同じ年に終わらせた形。戻る先が
+    // 「いまの年」そのものなので、押しても何も起きず板だけが残っていた。
+    const store = storeAt(timePointYearMonth(1600, 5));
+    // 終わらせると錨が入れ替わる（編集対象の同一性が変わる）。
+    const snap = createAnchorSnapshot([], createVertexStore([]));
+    const endedSeries: AnchorSeries = {
+      entries: [
+        createAnchorEntry(createAnchor(asAnchorId('z1'), snap), timePointYearMonthDay(1560, 1, 1), timePointYearMonth(1600, 5)),
+      ],
+    };
+    const panel = (present: boolean) => (
+      <PropertyPanel
+        store={store}
+        featureLookup={{ featureAt: (id) => (present && id === fA ? featureA() : null) }}
+        anchorLookup={present ? anchorLookup : { anchorSeriesOf: () => endedSeries }}
+        editDispatch={{ dispatchEdit: () => {} }}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />
+    );
+    const { rerender } = render(panel(true));
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+      target: { value: '打ちかけ' },
+    });
+    rerender(panel(false));
+
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-keep-reason')).toHaveTextContent(
+      PROPERTY_STRINGS.draftDiscardKeepUnavailable,
+    );
+    // 捨てる手は残る。
+    expect(screen.getByTestId('draft-discard-drop')).toBeEnabled();
+  });
+
+  it('別の時点で打っていて、その時点に地物が居ないときも、［元の場所へ戻る］を押せなくして理由を言う（B156）', () => {
+    // 1200 年で打ちかけ、1500 年へ動いた。いまの 1500 年には地物が居るが、戻り先の 1200 年には居ない
+    // （戻っても板が出直すだけ）。
+    const store = storeAt(timePointYear(1200));
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={{
+          featureAt: () => featureA(),
+          featureAtTime: (_id, time) => (time.year === 1200 ? null : featureA()),
+        }}
+        anchorLookup={anchorLookup}
+        editDispatch={{ dispatchEdit: () => {} }}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+      target: { value: '打ちかけ' },
+    });
+    act(() => {
+      store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.Slider);
+    });
+
+    expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+    expect(screen.getByTestId('draft-discard-keep')).toBeDisabled();
+    expect(screen.getByTestId('draft-discard-keep-reason')).toHaveTextContent(
+      PROPERTY_STRINGS.draftDiscardKeepUnavailable,
+    );
+    expect(screen.getByTestId('draft-discard-drop')).toBeEnabled();
+  });
+
+  describe('記録を変える操作は、打ちかけがあれば先に板で聞く（B156）', () => {
+    function mountWithStatus() {
+      const store = storeAt(timePointYear(1200));
+      const draftStatus = new PropertyDraftStatusStore();
+      render(
+        <PropertyPanel
+          store={store}
+          featureLookup={featureLookup}
+          anchorLookup={anchorLookup}
+          editDispatch={{ dispatchEdit: () => {} }}
+          calendar={cal}
+          ownerLookup={ownerLookup}
+          draftStatus={draftStatus}
+        />,
+      );
+      return { store, draftStatus };
+    }
+
+    it('打ちかけが無ければ止めない', () => {
+      const { draftStatus } = mountWithStatus();
+      const proceed = vi.fn();
+      expect(draftStatus.askBeforeChange(fA, proceed)).toBe(false);
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+    });
+
+    it('打ちかけがあれば板を出して止め、［捨てる］を選んだときだけ操作が走る', () => {
+      const { draftStatus } = mountWithStatus();
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+        target: { value: '打ちかけ' },
+      });
+      const proceed = vi.fn();
+      let stopped = false;
+      act(() => {
+        stopped = draftStatus.askBeforeChange(fA, proceed);
+      });
+      expect(stopped).toBe(true);
+      expect(proceed).not.toHaveBeenCalled();
+      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(proceed).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+    });
+
+    it('板がすでに出ているあいだに預けた操作も消えず、［捨てる］のあとに続く', () => {
+      const { draftStatus } = mountWithStatus();
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+        target: { value: '打ちかけ' },
+      });
+      const first = vi.fn();
+      const second = vi.fn();
+      act(() => {
+        draftStatus.askBeforeChange(fA, first);
+      });
+      act(() => {
+        expect(draftStatus.askBeforeChange(fA, second)).toBe(true);
+      });
+      expect(second).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).toHaveBeenCalledTimes(1);
+    });
+
+    it('［元の場所へ戻る］を選ぶと操作は走らず、打ちかけは残る', () => {
+      const { draftStatus } = mountWithStatus();
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
+        target: { value: '打ちかけ' },
+      });
+      const proceed = vi.fn();
+      act(() => {
+        draftStatus.askBeforeChange(fA, proceed);
+      });
+      fireEvent.click(screen.getByTestId('draft-discard-keep'));
+      expect(proceed).not.toHaveBeenCalled();
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
+    });
+  });
+
   it('打ちかけが無ければ確認は出ない（連拍で邪魔にならない）', () => {
     const store = storeAt(timePointYear(1200));
     renderPanel(store);
@@ -1818,5 +1967,42 @@ describe('PropertyPanel — 「続く」行は穴を隠さない（B3）', () =>
     const value = screen.getByTestId('existence-value');
     expect(value).toHaveTextContent('0年 → 2000年');
     expect(value).toHaveTextContent('3000年 → 継続中');
+  });
+});
+
+// バグ狩り 2026-11-08 の 1-3: 月の付いた時点で終わらせた地物の右の欄が、月を落として年だけを言っていた。
+describe('存在しない年の言い方は、月の付いた時点を月まで言う（バグ狩り 1-3）', () => {
+  const tile = leafTile('a', 0, 0, 10, 10);
+  const series: AnchorSeries = {
+    entries: [
+      {
+        anchor: anchorOf('a-1000', [tile.feature], tile.vertices),
+        start: timePointYear(1000),
+        end: timePointYearMonth(1500, 5),
+      },
+    ],
+  };
+
+  it('終わった時点が 1500年5月なら、「1500年で終わっています」と言わない', () => {
+    const store = createSessionStore<Record<string, never>>({
+      initialDomain: {},
+      initial: {
+        mode: EDIT_MODE.Edit,
+        activeFeature: fid('a'),
+        currentTime: timePointYearMonth(1500, 7),
+      },
+    });
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={{ featureAt: () => null }}
+        anchorLookup={{ anchorSeriesOf: () => series }}
+        editDispatch={{ dispatchEdit: () => {} }}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+    expect(screen.getByTestId('end-here-state')).toHaveTextContent('1500年5月');
+    expect(screen.getByTestId('property-absent-year')).toHaveTextContent('1500年7月');
   });
 });

@@ -63,7 +63,8 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       await expect(page.getByTestId('statusbar-result')).toContainText('2:1 に補正しました');
 
       // 保存したファイルの背景地図は 400×200（縦はそのまま、横に余白を足して 2:1）。
-      await page.getByTestId('settings-cancel').click();
+      // 選んだ画像は設定の［保存］で差し替わる（バグ狩り 2026-11-08-4 の 1-4）。
+      await page.getByTestId('settings-save').click();
       await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
@@ -96,7 +97,9 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       expect(baseMapFirst).toBeDefined();
       expect(await loadProject(page, target)).toBe('loaded');
       rmSync(target);
-      await page.keyboard.press('Control+s');
+      // 開き直した直後は変更が無いので、上書き保存は書かない（バグ狩り 2026-11-08-3 の 1-5）。
+      // 名前を付けて保存で同じ先へ書き直す。
+      await page.keyboard.press('Control+Shift+s');
       await expect.poll(() => existsSync(target), { timeout: 15_000 }).toBe(true);
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
       const second = unzipSync(new Uint8Array(readFileSync(target)));
@@ -130,14 +133,50 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
     }
   });
 
-  test('2:1 の画像なら聞かずに差し替える', async () => {
+  test('2:1 の画像なら聞かずに選べて、設定の［保存］で差し替わり、Ctrl+Z で元の画像へ戻る（1-4）', async () => {
+    test.setTimeout(120_000);
+    const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-basemap-aspect-'));
+    const target = join(workDir, 'undo.gimoza');
+    const { app, page } = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: target } });
+    try {
+      await stubImagePicker(app, await writePng(page, workDir, 400, 200));
+      await openSettingsAndReplace(page);
+      await expect(page.getByTestId('statusbar-result')).toHaveText(/背景地図の画像を選びました。/);
+      await expect(page.getByTestId('basemap-aspect-dialog')).toHaveCount(0);
+      await page.getByTestId('settings-save').click();
+      await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
+      await expect(page.getByTestId('statusbar-result')).toContainText('背景地図の差し替え');
+
+      await page.keyboard.press('Control+s');
+      await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
+      const replaced = unzipSync(new Uint8Array(readFileSync(target)))['assets/basemap.img']!;
+      expect((await samplePng(page, replaced, [[0, 0]])).width).toBe(400);
+
+      // Ctrl+Z で差し替え前（新規の既定の地図）へ戻り、保存し直すと画像が変わる。
+      await page.keyboard.press('Control+z');
+      await expect(page.getByTestId('statusbar-result')).toContainText('元に戻しました');
+      await page.keyboard.press('Control+s');
+      await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
+      const restored = unzipSync(new Uint8Array(readFileSync(target)))['assets/basemap.img'];
+      expect(restored === undefined || !Buffer.from(restored).equals(Buffer.from(replaced))).toBe(true);
+    } finally {
+      await app.close();
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  });
+
+  test('画像を選んでも設定の［キャンセル］で閉じれば、地図も未保存の印も変わらない（1-4）', async () => {
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-basemap-aspect-'));
     const { app, page } = await launchApp();
     try {
       await stubImagePicker(app, await writePng(page, workDir, 400, 200));
+      const identity = page.getByTestId('app-identity');
+      const before = await identity.textContent();
       await openSettingsAndReplace(page);
-      await expect(page.getByTestId('statusbar-result')).toHaveText(/背景地図を差し替えました。/);
-      await expect(page.getByTestId('basemap-aspect-dialog')).toHaveCount(0);
+      await expect(page.getByTestId('statusbar-result')).toHaveText(/背景地図の画像を選びました。/);
+      await page.getByTestId('settings-cancel').click();
+      await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
+      await expect(identity).toHaveText(before ?? '');
     } finally {
       await app.close();
       rmSync(workDir, { recursive: true, force: true });

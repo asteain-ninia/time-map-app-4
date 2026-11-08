@@ -39,10 +39,16 @@ import { ADD_STRINGS } from './strings';
 // new features default to a slightly TRANSLUCENT fill (DEFAULT_NEW_FEATURE_FILL_OPACITY
 // = 0.7) so overlapping 面 stay legible; the selected alpha stays opaque so a selected
 // feature pops. The user can edit both opacities later in the property panel (U33).
-const DEFAULT_COLOR: ColorInfo = withFillOpacity(
-  createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1'),
-  DEFAULT_NEW_FEATURE_FILL_OPACITY,
-);
+//
+// 自動配色を許可するかは、設定の「新規面の自動配色を既定で有効にする」（FR-109）で決まる
+// （バグ狩り 2026-11-08-4 の 1-5。以前は常に許可で固定だった）。外してあれば、同じ手の色
+// （この既定の色）のまま自動配色だけを外した状態で生まれる。
+function defaultColorFor(autoColorEnabled: boolean): ColorInfo {
+  return withFillOpacity(
+    createColorInfo(autoColorEnabled, '#90caf9', '#ffb300', '#0d47a1'),
+    DEFAULT_NEW_FEATURE_FILL_OPACITY,
+  );
+}
 
 export interface AddPropertyFormProps {
   /** Show the parent selector (face only; FR-77). */
@@ -72,6 +78,12 @@ export interface AddPropertyFormProps {
   readonly busyLabel?: string | null;
   /** 打ちかけの有無が変わったら呼ぶ（`AddDraftPrompt.onDirtyChange`）。 */
   readonly onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * 設定の「新規面の自動配色を既定で有効にする」を、保存の瞬間に読む口（4 回目の 1-5）。省略時は
+   * 「有効」（従来）。値を持たず口にするのは、板が開いている間に設定が変わっても保存の時点の値を
+   * 使うため。
+   */
+  readonly autoColorDefault?: () => boolean;
 }
 
 export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
@@ -114,10 +126,11 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     // 変えたのは **値の出どころ**だけである。
     const attributes: BasicAttributes = createBasicAttributes(name, currentYear, currentYear);
     const trimmedKind = kindLabel.trim();
+    const color = defaultColorFor(props.autoColorDefault?.() ?? true);
     const properties: AddProperties =
       trimmedKind === ''
-        ? { attributes, color: DEFAULT_COLOR }
-        : { attributes, color: DEFAULT_COLOR, kindLabel: trimmedKind };
+        ? { attributes, color }
+        : { attributes, color, kindLabel: trimmedKind };
     onSave(properties);
   };
 
@@ -232,6 +245,8 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
 export function AddDraftForm(props: {
   readonly store: AddDraftStore;
   readonly children?: ReactNode;
+  /** 設定の「新規面の自動配色を既定で有効にする」を読む口（4 回目の 1-5）。 */
+  readonly autoColorDefault?: () => boolean;
 }): JSX.Element | null {
   const prompt = useSyncExternalStore(
     (onChange) => props.store.subscribe(onChange),
@@ -239,7 +254,12 @@ export function AddDraftForm(props: {
     () => props.store.get(),
   );
   if (prompt === null) return <>{props.children ?? null}</>;
-  return <AddPropertyForm {...addPromptToFormProps(prompt)} />;
+  return (
+    <AddPropertyForm
+      {...addPromptToFormProps(prompt)}
+      {...(props.autoColorDefault !== undefined ? { autoColorDefault: props.autoColorDefault } : {})}
+    />
+  );
 }
 
 /**

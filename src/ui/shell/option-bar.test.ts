@@ -63,11 +63,11 @@ describe('OptionBarStore — スナップショットの同一性（useSyncExter
     const listener = vi.fn();
     store.subscribe(listener);
 
-    store.setToolName('✂ 分ける');
+    store.setToolName('✂ 分割');
     expect(listener).toHaveBeenCalledTimes(1);
     const first = store.get();
 
-    store.setToolName('✂ 分ける');
+    store.setToolName('✂ 分割');
     store.setTarget(null, null);
     store.setNextStep(null);
     store.setCommit([]);
@@ -235,11 +235,11 @@ describe('OptionBarStore.claim — 帯は 1 つの道具だけが持つ', () => 
     // 別の道具が持ってから、遅れて A の後片付けが走る。
     const second = Symbol('道具B');
     store.claim(second as unknown as object);
-    store.setToolName('✂ 分ける');
+    store.setToolName('✂ 分割');
     release();
 
     // B の中身は消えない（空振りする）。
-    expect(store.get().toolName).toBe('✂ 分ける');
+    expect(store.get().toolName).toBe('✂ 分割');
     expect(store.hasOwner()).toBe(true);
   });
 

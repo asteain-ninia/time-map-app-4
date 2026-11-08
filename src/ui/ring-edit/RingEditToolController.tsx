@@ -40,11 +40,11 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { isToolUndoKey } from '../shell/tool-undo-key';
+import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
-  confirmBlocksToolKey,
+  toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
 import type { DraftLostHandler } from '../shell/useDraftTimeGate';
@@ -52,6 +52,7 @@ import { useTargetStillThere } from '../shell/useTargetStillThere';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
+import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { RING_KIND, type RingKind } from '../../domain/ring';
@@ -91,6 +92,8 @@ export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 export interface RingEditToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /** オプションバー（設計書 §C.4）。確定の列はここへ出す（増分 5d / E-2）。 */
   readonly optionBar?: OptionBarStore | undefined;
   /** U24→U13 confirm adapter (host-bound; createLiveEditBinding + confirmRingEdit). */
@@ -109,6 +112,12 @@ export interface RingEditToolControllerProps<S> {
   readonly screenToWorld: ScreenToWorld;
   /** Feature id under a world point (host hit-test, individual leaf). */
   readonly featureAtPoint: FeatureAtPoint;
+  /**
+   * 最後の外周を消して地物がその年から消えるとき、後の年の記録で再び現れる年の表示（無ければ null）。
+   * 消すのはその年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる（バグ狩り
+   * 2026-11-08 の 4 回目 1-8 と同じ形。ホストが根から引く）。
+   */
+  readonly describeReappearsAfterDelete?: ((featureId: FeatureId) => string | null) | undefined;
   /** The provisional ring-edit render sink (U17). Defaults to a no-op. */
   readonly drawSink?: RingEditDrawSink | undefined;
   /** Forward camera-only events (wheel + non-left pointer) to the live dispatcher. */
@@ -167,6 +176,13 @@ export interface RingEditToolControllerProps<S> {
 const NOOP_COMMITTED = (): void => {
   /* host did not bind a commit handler; nothing to swap */
 };
+
+/** 最後の外周を消すときの文。後の年の記録で再び現れるなら、その年も言う（1-8 と同じ形）。 */
+function lastTerritoryLine(reappearsLabel: string | null): string {
+  return reappearsLabel === null
+    ? PROPERTY_STRINGS.ringDeleteLineLastTerritory
+    : PROPERTY_STRINGS.ringDeleteLineLastTerritoryReappears(reappearsLabel);
+}
 
 /** リングの種類を画面の言葉にする（設計書 §H.1 の「外周／穴／飛び地」）。 */
 function ringKindLabel(kind: RingKind): string {
@@ -377,7 +393,7 @@ export function RingEditToolController<S>(
       // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
       // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
       // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (confirmBlocksToolKey(ringGuard.pending !== null, e.key)) return;
+      if (toolKeyIgnored(ringGuard.pending !== null, e)) return;
       if (isEditableTarget(editableTargetFromEvent(e))) return;
       if (e.key === 'Escape') {
         // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
@@ -425,8 +441,8 @@ export function RingEditToolController<S>(
       // 所有者の裁定。2026-11-01 の B64 の取り込みで「受けずに大域の取り消しへ通す」に変えた
       // のを戻した）。離し方は上の Escape の 2 段目と同じで、道具は持ったまま、道具が昇格させた
       // 選択だけを元へ戻す。分ける・穴あけは今も、点が無ければ大域へ通す（裁定は輪郭だけ）。
-      // Ctrl+Shift+Z はやり直しの別名なので受けない（`isToolUndoKey`）。
-      if (ringHasUndoPoint && isToolUndoKey(e)) {
+      // Ctrl+Shift+Z はやり直しの別名なので受けない（`undoesToolPoint`）。
+      if (ringHasUndoPoint && undoesToolPoint(DRAFTING_TOOL.RingEdit, e)) {
         e.preventDefault();
         if (ring.draft !== null && ring.draft.vertices.length > 0) {
           ring.undoLastVertex();
@@ -591,11 +607,14 @@ export function RingEditToolController<S>(
   // 空へ」と書くと、構えていない道具が構えている道具の押し込みを踏み消す。
   const ringStage =
     ring.targetId === null ? RING_EDIT_STRINGS.stage(1) : RING_EDIT_STRINGS.stage(2);
+  // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
+  // 「（この年には存在しません）」と言う（B158）。
+  const ringAbsentText = useAbsentTargetText(store, props.describeAbsent, ring.targetId);
   const ringTargetName = useMemo(() => {
-    if (ring.targetId === null) return null;
+    if (ring.targetId === null) return ringAbsentText;
     const feature = resolveFeature(ring.targetId);
-    return feature === undefined ? null : describeOptionBarTarget(feature);
-  }, [ring.targetId, resolveFeature]);
+    return feature === undefined ? ringAbsentText : describeOptionBarTarget(feature);
+  }, [ring.targetId, resolveFeature, ringAbsentText]);
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。
@@ -711,7 +730,13 @@ export function RingEditToolController<S>(
                     PROPERTY_STRINGS.ringDeleteLineShape(
                       ringKindLabel(ring.pendingDelete.ringKind),
                     ),
-                    PROPERTY_STRINGS.ringDeleteLineLastTerritory,
+                    lastTerritoryLine(
+                      ring.pendingDelete.snapshot.deletedFeatureId === undefined
+                        ? null
+                        : (props.describeReappearsAfterDelete?.(
+                            ring.pendingDelete.snapshot.deletedFeatureId,
+                          ) ?? null),
+                    ),
                   ]
                 : [
                     PROPERTY_STRINGS.ringDeleteLineShape(

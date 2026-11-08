@@ -24,8 +24,8 @@ export const PROPERTY_STRINGS = {
   // --- 増分 4: 親（上位領域）欄と、線の長さ（現状.md B27 / G-1 / G-3）---------
   /** 親（所属）の欄名。用語は設計書 §H.1 の「上位領域」に合わせる。 */
   parentLabel: '上位領域',
-  /** 上位領域が無い（最上位）ときの表示。追加フォームの言い方に揃える（B44）。 */
-  parentNone: '上位領域なし',
+  /** 上位領域が無い（最上位）ときの表示。追加フォーム・結合・一覧の言い方に揃える（B44。「最上位」）。 */
+  parentNone: '最上位',
   /** 親欄の 3 ボタン（設計書 §C.6 の 3 択 ＝ FR-46 must の入口）。 */
   parentPickLabel: '別の上位領域を選ぶ',
   parentCreateLabel: '新しく作る',
@@ -157,7 +157,7 @@ export const PROPERTY_STRINGS = {
   intervalDeleteLabel: 'この錨を削除',
   /** 最後の 1 本の錨は消せない（消すと地物がどの年にも居なくなる。INV-5）。 */
   intervalDeleteSoleReason:
-    '最後の錨は消せません。これを消すと、この地物はどの年にも居なくなります。全部の年から消すときは素性欄の「全部の年から消す」を使ってください。',
+    '最後の錨は消せません。これを消すと、この地物はどの年にも存在しなくなります。全部の年から消すときは、右の欄の「取り返しのつかないこと」を開いた中の「この地物を全部の年から消す」を使ってください。',
   /** Title for the per-anchor存続期間 editor disclosure. */
   intervalEditTitle: '存続期間を編集',
   intervalEditFailedPrefix: '存続期間を変更できません: ',
@@ -216,7 +216,13 @@ export const PROPERTY_STRINGS = {
   draftDiscardTitle: '入力中の内容があります',
   draftDiscardBody: (where: string): string =>
     `${where}で入力した内容がまだ保存されていません。このままでは失われます。`,
+  /** 打ちかけの板に答えるまでの間に、押した時点の地物がなくなっていて、終わらせる操作を走らせないとき。 */
+  endHereGoneWhileAsking: (at: string): string =>
+    `${at}には、この地物はもう存在しないので、終わったことにする操作は行いませんでした。`,
   draftDiscardKeep: '元の場所へ戻る',
+  /** 打っていた地物が戻り先の時点に存在しないとき、［元の場所へ戻る］を押せなくする理由（バグ狩り 1-5）。 */
+  draftDiscardKeepUnavailable:
+    '入力していた地物は、入力していた時点には存在しないので、元の場所へ戻って続けることはできません。入力中の内容を捨てるか、別の年へ移ってください。',
   draftDiscardDrop: '入力中の内容を捨てる',
   /** 打ちかけの発生場所の言い方（地物名＋年）。 */
   draftOrigin: (featureName: string, year: string): string => `${featureName}（${year}）`,
@@ -296,7 +302,7 @@ export const PROPERTY_STRINGS = {
    * 同じく、記録ごと無くなる。
    */
   endHereImpactCascadedWhole: (name: string): string =>
-    `${aggregateName(name)}はどの年にも下位領域が居なくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）`,
+    `${aggregateName(name)}はどの年にも下位領域がなくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）`,
   /** 一緒に終わる後ろの記録の中の、別の上位領域への所属（4 回目 #2）。 */
   endHereImpactLaterAffiliation: (name: string, year: string): string =>
     `${year}からの${FEATURE_NAME_TEXT.quoted(name)}への所属も一緒に終わります（${FEATURE_NAME_TEXT.quoted(name)}の下位領域から外れます）`,
@@ -314,7 +320,7 @@ export const PROPERTY_STRINGS = {
     `下位領域を全て失った「${names}」も、その年から終わりました。`,
   /** 状態行: どの年にも下位領域が居なくなって記録ごと無くなった集約地物（4 回目 #1）。 */
   endHereDoneCascadedWhole: (names: string): string =>
-    `どの年にも下位領域が居なくなった「${names}」は、記録ごと無くなりました。`,
+    `どの年にも下位領域がなくなった「${names}」は、記録ごと無くなりました。`,
   /** 状態行: 一緒に終わった別の上位領域への所属（4 回目 #2）。 */
   endHereDoneLaterAffiliation: (names: string): string =>
     `「${names}」への後の年の所属も一緒に終わりました。`,
@@ -341,7 +347,7 @@ export const PROPERTY_STRINGS = {
   impactAnchors: (count: number, years: string): string =>
     `この地物の歴史の記録（錨）${String(count)} 件（${years}）`,
   impactNoOwnAnchors:
-    'この地物は自分の歴史を持たず、上位領域の記録の中に居ます（錨は 0 件）',
+    'この地物は自分の歴史を持たず、上位領域の記録の中にあります（錨は 0 件）',
   impactVertices: (count: number): string => `頂点 ${String(count)} 個`,
   impactVerticesGone: (count: number): string =>
     `この地物だけが使っていた頂点 ${String(count)} 個も一緒に消えます`,
@@ -384,18 +390,50 @@ export const PROPERTY_STRINGS = {
     `${start}から始まる、この地物の姿の記録が 1 件消えます`,
   anchorDeleteLineFallback:
     'この年からは、1 つ前の記録の姿がそのまま続くようになります（形・名前・種別・上位領域）',
+  /**
+   * 最初の錨を消すとき（バグ狩り 2026-11-08 の 4 回目 1-3）。1 つ前の記録が無いので、次の記録の年まで
+   * 存在しなくなる（FR-54: 最初の錨の開始が存在の始まり）。
+   */
+  anchorDeleteLineFirst: (startsAt: string): string =>
+    `これは最初の記録なので、1 つ前の姿はありません。この地物は${startsAt}から始まるようになり、それより前の年には存在しなくなります（地図にも一覧にも出ません）`,
+  /** 地物を載せている最後の錨を消して、どの年にも存在しなくなるとき（1-3 の GPT の審査 1）。 */
+  anchorDeleteLineGone: 'この記録を消すと、この地物はどの年にも存在しなくなります',
+  /** 1 つ前の記録が先に終わっていて、消した年から存在しなくなるとき（1-3）。 */
+  anchorDeleteLineGap: (reappearsAt: string | null): string =>
+    reappearsAt === null
+      ? '1 つ前の記録はこの年より前に終わっているので、この年から先は、この地物は存在しなくなります'
+      : `1 つ前の記録はこの年より前に終わっているので、この年から、この地物は存在しなくなります（${reappearsAt}の記録で再び現れます）`,
+  /** 消す記録に終わりが打たれていて、消すと終わりの年が変わるとき（1-3）。 */
+  anchorDeleteLineEndChanged: (before: string | null, after: string | null): string =>
+    after === null
+      ? `この記録にあった終わり（${before ?? ''}）も無くなり、この地物はその後もずっと続くようになります`
+      : before === null
+        ? `この地物は${after}で終わるようになります`
+        : `この地物の終わりは、${before}から${after}に変わります`,
   anchorDeleteConfirm: 'この記録を消す',
   ringDeleteTitle: (kind: string): string => `${kind}を消します`,
   ringDeleteLineShape: (kind: string): string => `この面から${kind}が 1 つ消えます`,
   /** **最後の外周を消すと面ごと消える**（設計書 §A.3 が名指しした事前の文）。 */
   ringDeleteLineLastTerritory:
     'これはこの面の最後の外周です。消すと、この年からこの地物そのものが消えます',
-  ringDeleteConfirm: 'この輪郭を消す',
+  /**
+   * 最後の外周を消すが、後の年の記録でこの地物が再び現れるとき（1-8 と同じ形。消すのはその年から次の
+   * 記録の前までで、後の記録は消えない）。
+   */
+  ringDeleteLineLastTerritoryReappears: (reappearsAt: string): string =>
+    `これはこの面の最後の外周です。消すと、この年からこの地物そのものが消えます。ただし${reappearsAt}の記録で再び現れます（後の記録は消えません）`,
+  ringDeleteConfirm: 'このリングを消す',
   vertexDeleteTitle: (count: number): string => `頂点 ${String(count)} 個を消します`,
   vertexDeleteLineCount: (count: number): string => `選んでいる頂点 ${String(count)} 個が消えます`,
   /** 頂点が減りすぎると面・線として成り立たなくなる（事前の文）。 */
   vertexDeleteLineBelowThreshold:
     '残る頂点が形として成り立たない数になるため、この年からこの地物そのものが消えます',
+  /**
+   * 閾値を割るが、後の年の記録でこの地物が再び現れるとき（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
+   * その年から次の記録の前までで、後の記録は消えない（「終わったことにする」の「再び現れます」と同じ言い方）。
+   */
+  vertexDeleteLineBelowThresholdReappears: (reappearsAt: string): string =>
+    `残る頂点が形として成り立たない数になるため、この年からこの地物そのものが消えます。ただし${reappearsAt}の記録で再び現れます（後の記録は消えません）`,
   /** 閾値を割らないとき（地物は残る）。 */
   vertexDeleteLineSurvives: 'この地物は残ります（形が少し変わります）',
   vertexDeleteConfirm: 'この頂点を消す',
@@ -515,6 +553,8 @@ export const PROPERTY_TEXT = {
   deleteCancelButton: 'キャンセル',
   /** 詳細の板（`DetailPanel.tsx`）。 */
   detailKindLabel: '種別',
+  /** 種別ラベルが付いていないとき（詳細のパネルの「種別」。4 回目の 1-7）。 */
+  detailKindNone: 'なし',
   detailYes: 'はい',
   detailNo: 'いいえ',
   /** 保存できなかったとき（`PropertyPanel.tsx`。`saveFailedPrefix` のうしろ）。 */

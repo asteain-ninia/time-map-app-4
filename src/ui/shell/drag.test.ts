@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   IDLE_DRAG,
+  PANEL_MIN_VISIBLE_PX,
+  clampPanelPosition,
   dragReducer,
   wasClick,
   type DragState,
@@ -86,5 +88,34 @@ describe('dragReducer (教訓 5.8: 全パスで開始・更新・終了)', () =>
     });
     s = dragReducer(s, { type: 'move', pointer: at(50, 0) });
     expect(wasClick(s)).toBe(false);
+  });
+});
+
+// バグ狩り 2026-11-08-4 の 1-9: 浮かぶパネルを窓の外まで引けて、見出しも閉じるボタンも掴めなくなった。
+describe('clampPanelPosition（見出しの一部を窓の中に残す。4 回目の 1-9）', () => {
+  const viewport = { width: 1280, height: 800 };
+  const panel = { width: 360, headerHeight: 28 };
+
+  it('窓の中なら動かさない', () => {
+    expect(clampPanelPosition({ x: 100, y: 120 }, panel, viewport)).toEqual({ x: 100, y: 120 });
+  });
+
+  it('右下へ大きく引いても、見出しの一部が窓の中に残る', () => {
+    const p = clampPanelPosition({ x: 2904, y: 1904 }, panel, viewport);
+    expect(p.x).toBeLessThanOrEqual(viewport.width - PANEL_MIN_VISIBLE_PX);
+    expect(p.y).toBeLessThanOrEqual(viewport.height - panel.headerHeight);
+  });
+
+  it('左上へ引いても、上へは出ず、左は見出しの一部が残る', () => {
+    const p = clampPanelPosition({ x: -5000, y: -300 }, panel, viewport);
+    expect(p.y).toBe(0);
+    expect(p.x + panel.width).toBeGreaterThanOrEqual(PANEL_MIN_VISIBLE_PX);
+  });
+
+  it('大きさが分からない（0）ときは、分からない向きを縛らない', () => {
+    expect(clampPanelPosition({ x: -50, y: 10 }, { width: 0, headerHeight: 0 }, viewport)).toEqual({
+      x: -50,
+      y: 10,
+    });
   });
 });

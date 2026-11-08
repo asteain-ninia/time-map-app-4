@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useModalKeydown } from '../a11y/index';
+import { useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import type { FeatureId } from '../../domain/ids';
 import type {
   Conflict,
@@ -136,10 +136,9 @@ export function ConflictResolutionModal<S>(
   const cancel = useCallback(() => resolution.cancel(), [resolution]);
   const onKeyDown = useModalKeydown(dialogRef, cancel);
 
-  // Focus the dialog on mount so Esc / Tab are captured from the start.
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
+  // 開いたときに板へ焦点を入れ（Esc / Tab を最初から受ける）、使い方の［閉じる］など押した
+  // ボタンが消えて焦点が body へ落ちたときも板へ戻す（バグ狩り 2026-11-08 の 2 回目 1-2）。
+  useKeepFocusInModal(dialogRef);
 
   const focusedConflict = conflicts.find((c) => c.id === focusedId) ?? null;
 
@@ -165,6 +164,9 @@ export function ConflictResolutionModal<S>(
         ref={dialogRef}
         onKeyDown={onKeyDown}
       >
+        {/* 見出しから本文までは縦に流れる領域。［適用］［キャンセル］の列は領域の外に置いて下端に
+            固定する（低い窓でも押せる。教訓 5.61 の縦 flex）。 */}
+        <div className="conflict-dialog__scroll" data-testid="conflict-dialog-scroll">
         <header className="conflict-dialog__header">
           <h2 className="conflict-dialog__title">{CONFLICT_STRINGS.title}</h2>
         </header>
@@ -261,12 +263,19 @@ export function ConflictResolutionModal<S>(
                       <span className="conflict-row__time">{row.timeLabel}</span>
                       <span className="conflict-row__features" data-testid="conflict-row-features">
                         {/* 色見本（増分 8E / V13 ③）。地図で塗られている色で 2 件を見分ける。 */}
-                        <ParticipantSwatch color={colorA} />
-                        <ParticipantTag tag={tagOf(conflict.a.featureId)} />
-                        {row.featureNames[0]}{CONFLICT_ROW_TEXT.participantSeparator}{' '}
-                        <ParticipantSwatch color={colorB} />
-                        <ParticipantTag tag={tagOf(conflict.b.featureId)} />
-                        {row.featureNames[1]}
+                        {/* 1 組を 1 つの塊にして、折り返すのは「／」の所だけにする（B140）。
+                            塊の中で折れると、名前が語の途中（「デー／レ共和国…」）で切れる。 */}
+                        <span className="conflict-participant">
+                          <ParticipantSwatch color={colorA} />
+                          <ParticipantTag tag={tagOf(conflict.a.featureId)} />
+                          {row.featureNames[0]}
+                        </span>
+                        {CONFLICT_ROW_TEXT.participantSeparator}{' '}
+                        <span className="conflict-participant">
+                          <ParticipantSwatch color={colorB} />
+                          <ParticipantTag tag={tagOf(conflict.b.featureId)} />
+                          {row.featureNames[1]}
+                        </span>
                       </span>
                       <span className="conflict-row__kind">{row.kindLabel}</span>
                       <span className="conflict-row__state">
@@ -336,6 +345,7 @@ export function ConflictResolutionModal<S>(
               </>
             ) : null}
           </section>
+        </div>
         </div>
 
         <footer className="conflict-dialog__footer">

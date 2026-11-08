@@ -159,6 +159,12 @@ export const SETTINGS_REJECTION_TEXT = {
   vertexMarkerCapRange: '全頂点マーカー表示上限は 0 以上の整数で入力してください。',
   undoStackSizeRange: 'アンドゥ履歴の上限は 1 以上の整数で入力してください。',
   notANumber: '数値を入力してください。',
+  /**
+   * 数の欄が空のまま［保存］された（バグ狩り 2026-11-08-3 の 1-12）。どの欄かを名前で言う ――
+   * 以前は空が 0 に読まれ、欄によって黙って前の値に戻ったり、最小と最大の順のような関係の
+   * ない理由で断られたりした。
+   */
+  empty: (label: string): string => `「${label}」が空です。数を入れてください。`,
   timelineYearBound: (max: string): string =>
     `タイムラインの年は整数かつ ±${max} 年以内で入力してください。`,
   /** 選べるグリッド間隔を並べるときの区切り。 */

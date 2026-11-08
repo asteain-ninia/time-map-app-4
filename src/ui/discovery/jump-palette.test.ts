@@ -98,6 +98,28 @@ describe('どこへでも移動 — 規則 2（地物名だけ・前方一致 �
     ).toEqual(['アアウェン州', '南アアウェン']);
   });
 
+  it('名前がぴったり同じ地物は、前方一致より先に出る（1-13。地物の並びが後でも）', () => {
+    const many = [
+      ...Array.from({ length: 14 }, (_, i) => ({
+        id: id(`z${String(i)}`),
+        name: `デーレ共和国領海${String(i)}`,
+        qualifier: null,
+      })),
+      { id: id('exact'), name: 'デーレ共和国', qualifier: null },
+    ];
+    const result = jumpCandidates({
+      query: 'デーレ共和国',
+      features: many,
+      commands,
+      yearLabel: (year) => `${String(year)}年 へ移動`,
+      timelineYears: WIDE_TIMELINE,
+      outOfTimelineLabel: () => '',
+      moreLabel: (n) => `ほかに ${String(n)} 件`,
+    });
+    const first = result.candidates[0];
+    expect(first?.kind === JUMP_CANDIDATE_KIND.Feature ? first.label : '').toBe('デーレ共和国');
+  });
+
   it('属性値・年・詳細文書は対象にしない（名前だけ）', () => {
     // 「州」を含む名前だけが出る。種別ラベルや説明は見ない。
     const result = run('州');

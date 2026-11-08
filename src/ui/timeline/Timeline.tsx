@@ -50,7 +50,7 @@ import { STEP_UNIT, stepTimePoint, type StepDirection, type StepUnit } from './s
 import { useAnchorLane } from './useAnchorLane';
 import { useRailView } from './useRailView';
 import { useTimeline } from './useTimeline';
-import { usePlayback } from './usePlayback';
+import { usePlayback, type PlaybackEdgeNotice } from './usePlayback';
 
 /** ホイール 1 段のズームの刻み（`timebar.ZOOM_STEP` の指数）。 */
 const WHEEL_NOTCHES = 1;
@@ -126,7 +126,12 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     endAtAnchorRefusal,
   } = props;
   const t = useTimeline(store);
-  const playback = usePlayback(store, t.calendar);
+  // 4 回目の 1-10: 再生が端で始められない・端で止まったときの理由を状態行へ（送りのボタンの
+  // 「端の状態行」と同じ文・同じ口）。`refuse` はこのあとで作るので参照で渡す。
+  const playbackEdgeNoticeRef = useRef<(notice: PlaybackEdgeNotice) => void>(() => {});
+  const playback = usePlayback(store, t.calendar, 1, (notice) => {
+    playbackEdgeNoticeRef.current(notice);
+  });
   const rail = useRailView(store, t.calendar, t.currentTime);
   const lane = useAnchorLane(store, rail.view, t.calendar, t.timelineMin, getRoot);
   const activeTool = useStore(store, (s) => s.activeTool);
@@ -200,6 +205,14 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     },
     [statusMessages],
   );
+  playbackEdgeNoticeRef.current = (notice) => {
+    const edge = formatTimePoint(notice.edge);
+    refuse(
+      notice.kind === 'at-edge'
+        ? RAIL_STRINGS.alreadyAtEdge(edge)
+        : RAIL_STRINGS.playbackReachedEnd(edge),
+    );
+  };
 
   /**
    * **断りを引っ込める**（2026-09-07 の手直し）。
@@ -319,7 +332,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         // 手直し）。旧版は端で押すたびに「端の 0 年へ移動しました」と言っていたが、
         // 1 年も動いていないので画面が嘘をつく。
         if (compare(t.currentTime, edge, t.calendar) === 0) {
-          refuse(RAIL_STRINGS.alreadyAtEdge(formatYear(edge.year)));
+          refuse(RAIL_STRINGS.alreadyAtEdge(formatTimePoint(edge)));
           return;
         }
         // 下書きの板で止まったら、動いたとは言わない（B112）。動いたら、端で止まったことと
@@ -328,7 +341,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           pendingMoveRef.current = {
             point: edge,
             say: (trailers) => {
-              refuse(RAIL_STRINGS.stepClampedTo(formatYear(edge.year)) + trailers);
+              refuse(RAIL_STRINGS.stepClampedTo(formatTimePoint(edge)) + trailers);
             },
           };
         });
@@ -791,13 +804,21 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
               <span className="rail__badge-sep" aria-hidden="true">
                 {EDIT_PLAN_STRINGS.badgeSeparator}
               </span>
-              <span className="rail__badge-note" data-testid="rail-edit-time-note">
+              <span
+                className="rail__badge-note"
+                data-testid="rail-edit-time-note"
+                title={editPlan.badgeNote}
+              >
                 {editPlan.badgeNote}
               </span>
             </>
           )}
         </span>
-        <span className="rail__span-note" data-testid="rail-span-note">
+        <span
+          className="rail__span-note"
+          data-testid="rail-span-note"
+          title={railSpanNote(spanDays, rail.view.pixelLength)}
+        >
           {railSpanNote(spanDays, rail.view.pixelLength)}
         </span>
         {/* 表示範囲の右端（B123、2026-11-03 の所有者の裁定）。左端と対になる形で **年だけ**を

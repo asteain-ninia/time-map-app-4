@@ -45,7 +45,7 @@ function perPixelText(daysPerPx: number): string {
 
 export const RAIL_STRINGS = {
   /** レール全体の読み上げ名（§H.1 の第一表記）。 */
-  railLabel: '時刻レール',
+  railLabel: '時間軸',
   /** 錨レーンの読み上げ名。§H.1 の第一表記は **歴史の帯**。 */
   laneLabel: '選んでいる地物の歴史の帯',
   /** 空状態その 1（何も選んでいない。設計書 §B.4「淡い 1 行」）。 */
@@ -80,9 +80,9 @@ export const RAIL_STRINGS = {
     `${String(amount)}${unitLabel}次へ進む`,
   jumpLabel: 'ジャンプ',
   jumpFieldTitle: '直接ジャンプ',
-  zoomInLabel: 'レールを拡大',
-  zoomOutLabel: 'レールを縮小',
-  zoomFitLabel: 'レールを全体表示',
+  zoomInLabel: '時間軸を拡大',
+  zoomOutLabel: '時間軸を縮小',
+  zoomFitLabel: '時間軸を全体表示',
   zoomMenuLabel: '拡大',
   prevAnchorLabel: '前の歴史の錨へ',
   nextAnchorLabel: '次の歴史の錨へ',
@@ -139,21 +139,27 @@ export const RAIL_STRINGS = {
   // --- 状態行へ出す断り（中身 6・7。§H.5「何が起きたか → なぜか → 次に何をするか」） ---
   /** 範囲外の年を打ったとき（**丸めない**）。 */
   outOfRange: (year: string, min: string, max: string): string =>
-    `${year}へは移動していません。時刻レールの範囲は${min}〜${max}です。範囲を広げるか、範囲の中の年を入れてください。`,
+    `${year}へは移動していません。時間軸の範囲は${min}〜${max}です。範囲を広げるか、範囲の中の年を入れてください。`,
   /**
    * 送りが端を越えたとき（決定 (4)、2026-09-07）。**端まで動かして、そう言う。**
    * 直接打った年（意図が明確）は動かさずに断るが、送りは「その向きへ進む」意図なので
    * 端で止めるほうが素直である。
    */
   stepClampedTo: (edge: string): string =>
-    `時刻レールの端の${edge}へ移動しました。これより先はありません。範囲を広げるには設定を開いてください。`,
+    `時間軸の端の${edge}へ移動しました。これより先はありません。範囲を広げるには設定を開いてください。`,
   /**
    * **すでに端に居るとき**（2026-09-07 の最終手直し）。旧版はここでも「端の 0 年へ
    * 移動しました」と言っていたが、**1 年も動いていない**ので画面が嘘をつく
    * （教訓 5.18: 値を偽らない）。
    */
   alreadyAtEdge: (edge: string): string =>
-    `すでに時刻レールの端の${edge}です。これより先はありません。範囲を広げるには設定を開いてください。`,
+    `すでに時間軸の端の${edge}です。これより先はありません。範囲を広げるには設定を開いてください。`,
+  /**
+   * 再生が端に着いて止まったとき（バグ狩り 2026-11-08-4 の 1-10）。**1 年も動かなかった場合は
+   * {@link RAIL_STRINGS.alreadyAtEdge}** を使う。こちらは動いてきて端で止まった場合。
+   */
+  playbackReachedEnd: (edge: string): string =>
+    `時間軸の端の${edge}で再生を止めました。これより先はありません。範囲を広げるには設定を開いてください。`,
   /** 前後の錨が無いとき（`[` `]` が端で止まる）。 */
   noPreviousAnchor:
     'これより前に歴史の錨はありません。次の錨へは ] で移動できます。',

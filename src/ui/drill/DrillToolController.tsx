@@ -43,11 +43,11 @@ import { type MapCameraInput, NOOP_MAP_CAMERA_INPUT } from '../map/index';
 import type { SessionStore } from '../state/store';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
-import { isToolUndoKey } from '../shell/tool-undo-key';
+import { DRAFTING_TOOL, undoesToolPoint } from '../shell/tool-keys';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
-  confirmBlocksToolKey,
+  toolKeyIgnored,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { useDraftSwitchGuard, type DraftSwitchGuard } from '../shell/useDraftSwitchGuard';
@@ -56,6 +56,7 @@ import { useTargetStillThere } from '../shell/useTargetStillThere';
 import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
+import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
 
 import type { AddDraftPrompt, AddDraftStore } from '../add/add-draft-store';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
@@ -93,6 +94,8 @@ export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 export interface DrillToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
+  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /** オプションバー（設計書 §C.4）。確定の列はここへ出す（増分 5d / E-2）。 */
   readonly optionBar?: OptionBarStore | undefined;
   /** U27→U13 process-start adapter (host-bound; createLiveDrillBinding). */
@@ -413,7 +416,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       // 述語は `shell/DraftDiscardConfirm` の {@link confirmBlocksToolKey} に 1 本ある）。
       // 旧版は Escape のときだけ板を見ていたので、板の中の Ctrl+Z が頂点を 1 つ減らし、
       // Enter が形を確定して素性入力へ進んだ ―― しかも状態行は「いま使えません」と言う。
-      if (confirmBlocksToolKey(drillGuard.pending !== null, e.key)) return;
+      if (toolKeyIgnored(drillGuard.pending !== null, e)) return;
       const target = editableTargetFromEvent(e);
       const inEditable = isEditableTarget(target);
       if (inEditable && e.key !== 'Escape') return;
@@ -484,7 +487,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (
         drill.flow === DRILL_FLOW.DrawingRegion &&
-        isToolUndoKey(e)
+        undoesToolPoint(DRAFTING_TOOL.Drill, e)
       ) {
         e.preventDefault();
         drill.undoLastVertex();
@@ -722,11 +725,14 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       : drill.targetId === null
         ? DRILL_STRINGS.stage(1)
         : DRILL_STRINGS.stage(2);
+  // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
+  // 「（この年には存在しません）」と言う（B158）。
+  const drillAbsentText = useAbsentTargetText(store, props.describeAbsent, drill.targetId);
   const drillTargetName = useMemo(() => {
-    if (drill.targetId === null) return null;
+    if (drill.targetId === null) return drillAbsentText;
     const feature = resolveFeature(drill.targetId);
-    return feature === undefined ? null : describeOptionBarTarget(feature);
-  }, [drill.targetId, resolveFeature]);
+    return feature === undefined ? drillAbsentText : describeOptionBarTarget(feature);
+  }, [drill.targetId, resolveFeature, drillAbsentText]);
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。

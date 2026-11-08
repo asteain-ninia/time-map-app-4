@@ -266,3 +266,45 @@ describe('draft→commit diff / no-op guard (教訓 5.24, 受け入れ基準 6)'
     expect(changedAppKeys(DEFAULT_APP_SETTINGS, appOf({ renderFps: 30 }))).toEqual(['renderFps']);
   });
 });
+
+// バグ狩り 2026-11-08-3 の 1-12: 欄を空にして［保存］すると、欄によって黙って前の値（0）に
+// 戻ったり、関係のない理由（最小と最大の順・0 より大きく）で断られたりした。空の欄は
+// NaN として下書きに入り、どの欄でも「その欄が空です」と言って断る（ほかの理由は出さない）。
+describe('空の欄は、どの欄でも「空です」と言って断る（1-12）', () => {
+  const projectNumeric = [
+    'equatorLengthKm',
+    'flattening',
+    'timelineMinYear',
+    'timelineMaxYear',
+    'zoomMin',
+    'zoomMax',
+    'areaLabelOccupancyThreshold',
+  ] as const;
+  for (const key of projectNumeric) {
+    it(`プロジェクト設定の ${key} が空なら、その欄の「空です」だけを返す`, () => {
+      const r = validateProjectSettings(projectOf({ [key]: Number.NaN }));
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.errors).toEqual([{ field: key, message: REJECTION.empty(key) }]);
+    });
+  }
+
+  const appNumeric = ['snapDistancePx', 'renderFps', 'vertexMarkerCap', 'undoStackSize'] as const;
+  for (const key of appNumeric) {
+    it(`アプリ全体設定の ${key} が空なら、その欄の「空です」だけを返す`, () => {
+      const r = validateAppSettings(appOf({ [key]: Number.NaN }));
+      expect(r.ok).toBe(false);
+      if (r.ok) return;
+      expect(r.errors).toEqual([{ field: key, message: REJECTION.empty(key) }]);
+    });
+  }
+
+  it('空の文は欄の名前を言う（どの欄か分かる）', () => {
+    expect(REJECTION.empty('timelineMaxYear')).toContain('タイムライン最大年');
+    expect(REJECTION.empty('snapDistancePx')).toContain('共有頂点スナップ距離');
+  });
+
+  it('プロジェクト名は空でも通す（新規の既定が空のため）', () => {
+    expect(validateProjectSettings(projectOf({ projectName: '' })).ok).toBe(true);
+  });
+});

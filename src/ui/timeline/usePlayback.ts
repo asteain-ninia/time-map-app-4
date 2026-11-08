@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { Calendar } from '../../domain/time/calendar';
+import { compare } from '../../domain/time/normalized';
 import { toYearPoint, type TimePoint } from '../../domain/time/time-point';
 import { TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 
@@ -33,11 +34,25 @@ export interface PlaybackController {
   readonly toggle: () => void;
 }
 
+/**
+ * 再生が端で理由を言いたいときの知らせ（バグ狩り 2026-11-08-4 の 1-10）。
+ *  - `at-edge`: すでに端に居て［再生］を押した（再生は始めない）。
+ *  - `reached-end`: 再生の途中で端に着いて止まった。
+ */
+export type PlaybackEdgeNotice = {
+  readonly kind: 'at-edge' | 'reached-end';
+  readonly edge: TimePoint;
+};
+
 export function usePlayback<S>(
   store: StoreApi<SessionStore<S>>,
   calendar: Calendar,
   direction: 1 | -1 = 1,
+  notifyEdge?: (notice: PlaybackEdgeNotice) => void,
 ): PlaybackController {
+  // 呼び出し側の関数は描画ごとに変わりうるので、参照で持つ（タイマーを作り直さない）。
+  const notifyEdgeRef = useRef(notifyEdge);
+  notifyEdgeRef.current = notifyEdge;
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState<PlaybackSpeed>(1);
 
@@ -82,6 +97,13 @@ export function usePlayback<S>(
 
   const play = useCallback(() => {
     if (timerRef.current !== null) return;
+    // すでに端に居て、その向きには進めないなら、始めずに端だと言う（送りのボタンと同じ扱い）。
+    const start = store.getState();
+    const edge = direction < 0 ? start.timelineMin : start.timelineMax;
+    if (compare(start.currentTime, edge, calendar) === 0) {
+      notifyEdgeRef.current?.({ kind: 'at-edge', edge });
+      return;
+    }
     accumulatorRef.current = INITIAL_PLAYBACK_ACCUMULATOR;
     preciseTimeRef.current = null;
     setIsPlaying(true);
@@ -115,6 +137,10 @@ export function usePlayback<S>(
         setIsPlaying(false);
         accumulatorRef.current = INITIAL_PLAYBACK_ACCUMULATOR;
         preciseTimeRef.current = null;
+        notifyEdgeRef.current?.({
+          kind: 'reached-end',
+          edge: direction < 0 ? state.timelineMin : state.timelineMax,
+        });
       }
     }, PLAYBACK_TICK_MS);
   }, [store, direction, calendar, clearTimer]);

@@ -66,6 +66,11 @@ export interface MergeOptionsDialogProps {
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
   ) => void;
+  /**
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。
+   * 年の計算は確定と同じ（ホストが渡す）。
+   */
+  readonly parentAbsenceNotice?: (parentId: FeatureId) => string | null;
   /** Close the dialog without merging (Esc / cancel button) → back to selecting. */
   readonly onCancel: () => void;
 }
@@ -130,6 +135,11 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     if (propertyDecision === null) return false;
     return true;
   }, [parentChoice, existingParentId, newParentName, propertyDecision]);
+
+  const absenceNotice =
+    parentChoice === PARENT_CHOICE.Existing && existingParentId !== null
+      ? (props.parentAbsenceNotice?.(existingParentId) ?? null)
+      : null;
 
   const confirm = useCallback(() => {
     if (!canConfirm || propertyDecision === null) return;
@@ -205,6 +215,11 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
                 ))
               )}
             </select>
+          )}
+          {parentChoice === PARENT_CHOICE.Existing && absenceNotice !== null && (
+            <p className="merge-options-dialog__hint" data-testid="merge-parent-absence-notice">
+              {absenceNotice}
+            </p>
           )}
 
           <label className="merge-options-dialog__choice">

@@ -98,6 +98,22 @@ describe('store.ledger — 一覧のセッション状態', () => {
     expect(store.getState().ledger).toBe(DEFAULT_LEDGER_STATE);
   });
 
+  it('選んだ地物を見せるための展開は、利用者が開いた集合ではなく `revealed` に入る（バグ狩り 1-6）', () => {
+    const store = createSessionStore<TestDomain>({ initialDomain: { tag: 'd0' } });
+    store.getState().toggleLedgerExpanded(f('a'), true); // 利用者が畳む
+    store.getState().expandLedgerPath([f('a'), f('b')]);
+    const ledger = store.getState().ledger;
+    expect(ledger.expanded.size).toBe(0);
+    expect(ledger.revealed.has(f('a'))).toBe(true);
+    expect(ledger.revealed.has(f('b'))).toBe(true);
+    // 畳んだ印は外れる（選んだ行を見せるため）。
+    expect(ledger.collapsed.has(f('a'))).toBe(false);
+    // 利用者が三角を押すと、見せるための印は外れて利用者の判断になる。
+    store.getState().toggleLedgerExpanded(f('a'), true);
+    expect(store.getState().ledger.revealed.has(f('a'))).toBe(false);
+    expect(store.getState().ledger.collapsed.has(f('a'))).toBe(true);
+  });
+
   it('構造が変わったら、展開集合を生きている地物だけに掃除する（教訓 5.5 / 5.11）', () => {
     // id で鍵を持つ集合なので、消えた id を残すと、取り消しで同じ id が戻ったときに
     // 古い展開状態が **別の地物へ** 付く（filter の強調 id とまったく同じ罠）。

@@ -8,7 +8,7 @@
 /** 操作名（「元に戻せます」「◯◯を行いました」に入る名詞句）。 */
 export const COMMAND_LABEL_TEXT = {
   // --- UI 側（`UI_COMMAND_LABEL` の全件） ---
-  edit: '素性の変更',
+  edit: '基本情報の変更',
   add: '地物の追加',
   split: '分割',
   drill: '穴あけ',
@@ -17,10 +17,16 @@ export const COMMAND_LABEL_TEXT = {
   delete: '地物の削除',
   interval: '存続期間の変更',
   palette: '配色の変更',
+  // 設定の板の［保存］でプロジェクト設定を変えた（バグ狩り 2026-11-08-3 の 1-4。パレットだけなら palette）。
+  settings: '設定の変更',
+  baseMapReplace: '背景地図の差し替え',
   unshare: '頂点の共有解除',
   // 「◯◯を行いました」に繋いだときに日本語として読める名詞句にする（増分 4 の手直し F3）。
-  editOverwrite: 'その年の錨の書き換え',
-  editNewAnchor: 'その年に錨を作る記録',
+  editName: '名前の変更',
+  editKind: '種別の変更',
+  editReference: '参照名の変更',
+  editColor: '色の変更',
+  editNote: '作業メモの変更',
   createAnchor: 'この年に錨を作る記録',
   // 輪郭の道具（増分 5 の手直し E3）。「リング」は内部語なので §H.1 の第一表記「穴・飛び地」で言う。
   ringAdd: '穴・飛び地の追加',

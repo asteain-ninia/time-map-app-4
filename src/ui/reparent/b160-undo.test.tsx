@@ -1,0 +1,104 @@
+// B160: 後の記録へ所属を引き継ぐ確定も、取り消し 1 回で確定の前へ戻り、やり直しで同じ結果に戻る。
+// アプリと同じ所属変更の束ね（createLiveAffiliationBinding）を通す。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchorEntry, resolveAt, type AnchorSeries } from '../../domain/anchor-series';
+import { parentExisting } from '../../domain/affiliation/decision';
+import { editFeatureInterval, endRunAt } from '../../domain/affiliation/interval-edit';
+import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
+import { PROCESS_STATUS } from '../../domain/consistency/types';
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { createGeoParams } from '../../domain/geo/geo-params';
+import { createIdGeneratorState } from '../../domain/id-generator';
+import { asRingId, asVertexId } from '../../domain/ids';
+import { checkConsistency } from '../../domain/persistence/consistency';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
+import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
+import { featuresAt, verticesAt } from '../live-lookup';
+
+const calendar = getCalendar('gregorian');
+const y = timePointYear;
+
+/** 国 N（州 P・Q）を 3400 年で終わらせた形と、国 D（州 D1）。 */
+function root(): DomainRoot {
+  const p = leafTile('P', 0, 0, 10, 10, 'N');
+  const q = leafTile('Q', 10, 0, 10, 10, 'N');
+  const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
+  const base: DomainRoot = {
+    histories: [
+      {
+        featureId: fid('N'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('n0', [aggregate('N', ['P', 'Q']), p.feature, q.feature], [...p.vertices, ...q.vertices]), y(0), null),
+          ],
+        },
+      },
+      {
+        featureId: fid('D'),
+        series: {
+          entries: [createAnchorEntry(anchorOf('d0', [aggregate('D', ['D1']), d1.feature], d1.vertices), y(0), null)],
+        },
+      },
+    ],
+    settings: {
+      calendarId: 'gregorian',
+      geo: createGeoParams(40000, 0.0034),
+      gridSpacingDeg: 10,
+      snapDistancePx: 50,
+      autoColorDefault: true,
+    },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+  const own = base.histories[0]!;
+  const r = resolveAt(own.series, y(3400), calendar);
+  if (r.kind !== 'present') throw new Error('absent');
+  const anchorId = r.entry.anchor.id;
+  const ended = editFeatureInterval(
+    base.histories,
+    fid('N'),
+    (s: AnchorSeries) => endRunAt(s, fid('N'), anchorId, y(3400), calendar),
+    calendar,
+  );
+  if (!ended.ok) throw new Error('end failed');
+  return { ...base, histories: ended.histories };
+}
+
+function parentAt(state: DomainRoot, id: string, year: number): string | null | 'absent' {
+  const f = featuresAt(state, y(year)).find((x) => x.id === fid(id));
+  if (f === undefined) return 'absent';
+  return f.parentId === undefined ? null : String(f.parentId);
+}
+
+describe('B160: 引き継ぐ確定の取り消し', () => {
+  it('取り消し 1 回で確定の前へ戻り、やり直しで同じ結果に戻る', () => {
+    const before = root();
+    const at = y(3200);
+    const built = buildAffiliationProposalForTargets(featuresAt(before, at), [fid('P')], parentExisting(fid('D')), {
+      idState: createIdGeneratorState(0, 0),
+      now: () => 1,
+      vertexStore: verticesAt(before, at),
+    });
+    if (built.status !== 'proposal') throw new Error(built.status);
+    let n = 0;
+    const binding = createLiveAffiliationBinding({
+      getRoot: () => before,
+      nextVertexId: () => asVertexId(`nv-${String((n += 1))}`),
+      nextRingId: () => asRingId(`nr-${String((n += 1))}`),
+    });
+    const result = binding.startProcess(toAffiliationEditProposal(built.proposal, at));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const after = result.state;
+    expect(parentAt(after, 'P', 3400)).toBe('D');
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+
+    const undone = result.command.undo(after).state;
+    expect(undone).toEqual(before);
+    expect(parentAt(undone, 'P', 3400)).toBeNull();
+    const redone = result.command.redo(undone).state;
+    expect(redone).toEqual(after);
+  });
+});

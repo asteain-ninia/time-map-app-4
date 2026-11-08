@@ -20,6 +20,7 @@ import {
   mergeAppPrefs,
   parseAppPrefs,
   readAppPrefs,
+  serialAppPrefsWriter,
   writeAppPrefs,
   type AppPrefsEnv,
   type AppPrefsFs,
@@ -230,5 +231,76 @@ describe('読み書き（失敗を例外にしない）', () => {
       userDataDir: DIR,
     };
     await expect(readAppPrefs(env)).resolves.toEqual(DEFAULT_APP_PREFS);
+  });
+});
+
+// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（吸着の距離・描画の頻度・頂点の印の上限・
+// 取り消しの上限・重なりの板の使い方）がプロジェクトのファイルに入っていたので、新規・別の
+// ファイル・起動し直しで黙って変わった。置き場をこの 1 枚へ移す。
+describe('アプリ全体設定（1-3）', () => {
+  it('既定は FR-110 / FR-74 / FR-118 の既定（50px・60FPS・2000・100・使い方を出す）', () => {
+    expect(DEFAULT_APP_PREFS).toMatchObject({
+      snapDistancePx: 50,
+      renderFps: 60,
+      vertexMarkerCap: 2000,
+      undoStackSize: 100,
+      showConflictGuide: true,
+    });
+  });
+
+  it('書いた値を読み戻せる', () => {
+    const text = JSON.stringify({
+      snapDistancePx: 12,
+      renderFps: 30,
+      vertexMarkerCap: 3000,
+      undoStackSize: 7,
+      showConflictGuide: false,
+    });
+    expect(parseAppPrefs(text)).toEqual({
+      ...DEFAULT_APP_PREFS,
+      snapDistancePx: 12,
+      renderFps: 30,
+      vertexMarkerCap: 3000,
+      undoStackSize: 7,
+      showConflictGuide: false,
+    });
+  });
+
+  it('範囲外・型違いは読むときは既定、併合では今の値のまま（保存ファイルの読み込みと同じ規則）', () => {
+    const broken = JSON.stringify({
+      snapDistancePx: -1,
+      renderFps: 0,
+      vertexMarkerCap: 1.5,
+      undoStackSize: 0,
+      showConflictGuide: 'no',
+    });
+    expect(parseAppPrefs(broken)).toEqual(DEFAULT_APP_PREFS);
+    const current = { ...DEFAULT_APP_PREFS, snapDistancePx: 12, renderFps: 30, vertexMarkerCap: 3000, undoStackSize: 7 };
+    expect(
+      mergeAppPrefs(current, { snapDistancePx: Number.NaN, renderFps: 61, vertexMarkerCap: -1, undoStackSize: 2.5 }),
+    ).toEqual(current);
+    expect(mergeAppPrefs(current, { snapDistancePx: 0, renderFps: 1, vertexMarkerCap: 0, undoStackSize: 1 })).toEqual({
+      ...current,
+      snapDistancePx: 0,
+      renderFps: 1,
+      vertexMarkerCap: 0,
+      undoStackSize: 1,
+    });
+  });
+
+  it('同時に頼まれた書き込みは順に書く（設定の板の［保存］が、アプリ全体設定と保存とバックアップを続けて書く）', async () => {
+    const fs = memoryFs();
+    const env: AppPrefsEnv = { fs, userDataDir: DIR };
+    const write = serialAppPrefsWriter(env);
+    const [a, b] = await Promise.all([
+      write({ snapDistancePx: 12 }),
+      write({ autoSaveIntervalMinutes: 9 }),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    expect(await readAppPrefs(env)).toEqual({
+      ...DEFAULT_APP_PREFS,
+      snapDistancePx: 12,
+      autoSaveIntervalMinutes: 9,
+    });
   });
 });

@@ -463,6 +463,10 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
    * （`auto`）状態にして、どの道具にも手が届くようにしてある。 */
   overflow-x: hidden;
   overflow-y: auto;
+  /* 800×600 では縦に送れる形になり、標準のスクロール条（約 15px）が道具の名前の幅を食って
+   * 「◎ リング編集」が切れた（細い条にしても 11px 食って 9px 足りない）。条は出さない。
+   * ホイール・キーボードでは今までどおり送れる。 */
+  scrollbar-width: none;
 }
 
 .app-shell__map {
@@ -752,7 +756,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 6px 4px;
+  /* 左右は 2px（4px だと「◎ リング編集」が 5px 切れた。B140 の手直し）。 */
+  padding: 6px 2px;
   min-width: 0;
 }
 
@@ -795,8 +800,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   box-sizing: border-box;
   /* 88px の中に収める。中身で幅が変わらないよう、はみ出しは切る。
      切れていないことは E2E が `scrollWidth <= clientWidth` で見る。
-     文字に使えるのは 88 − 枠線 1（レールの右） − レールの余白 4×2 − ボタンの
-     padding 4×2 − ボタンの枠線 1×2 ＝ 71px。いちばん長い「測量モード」で 60px。 */
+     文字に使えるのは 88 − 枠線 1（レールの右） − レールの余白 2×2 − ボタンの
+     padding 2×2 − ボタンの枠線 1×2 ＝ 77px。いちばん長い「◎ リング編集」で 75px。 */
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -804,7 +809,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   text-align: left;
   /* U-8 の下限（高さ 30px 以上）を満たしつつ、12 個が 1366×768 に収まる高さ。 */
   min-height: 32px;
-  padding: 4px 4px;
+  padding: 4px 2px;
   background: var(--c-surface);
   color: var(--c-text);
   border: 1px solid var(--c-border-strong);
@@ -2367,23 +2372,41 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   cursor: pointer;
 }
 
-/* 空状態（設計書 §H.4 / §B.4「淡い 1 行」）。**レーンの高さは空でも保つ**。 */
-.rail__lane-empty,
-.rail__lane-owner {
+/* 空状態（設計書 §H.4 / §B.4「淡い 1 行」）。**レーンの高さは空でも保つ**。
+ *
+ * 左の案内の文（`.rail__lane-empty`）と右の断り書き（`.rail__lane-owner`）は **1 つの行を
+ * 分け合う**（B140）。それぞれを絶対配置で同じ箱へ置くと、800×600 のように窓が狭いとき
+ * 2 つの文が同じ画素に重なって両方読めなかった。どちらも `min-width: 0` ＋ 省略記号で、
+ * 入り切らないぶんは切る（全文は canvas の `title` で読める）。 */
+.rail__lane-texts {
   position: absolute;
   inset: 0;
-  margin: 0;
   display: flex;
   align-items: center;
-  font-size: var(--font-size-small);
-  color: var(--c-text-muted);
+  gap: 12px;
   pointer-events: none;
   overflow: hidden;
+}
+
+.rail__lane-empty,
+.rail__lane-owner {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--font-size-small);
+  color: var(--c-text-muted);
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rail__lane-empty {
+  flex: 0 1 auto;
 }
 
 .rail__lane-owner {
-  justify-content: flex-end;
+  flex: 0 1 auto;
+  margin-left: auto;
+  text-align: right;
   opacity: 0.8;
 }
 
@@ -3794,4 +3817,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #664d00;
   font-size: var(--font-size-small);
   background: rgba(255, 214, 0, 0.16);
+}
+
+/* 開いたらメニュー自身が焦点を持つ（矢印で項目へ入る）。外枠に輪郭は出さない。 */
+.context-menu:focus {
+  outline: none;
 }

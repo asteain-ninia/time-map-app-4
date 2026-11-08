@@ -69,6 +69,15 @@ export function quantizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
   return createCoordinate(quantizeScalar(coord.lon), quantizeScalar(coord.lat));
 }
 
+/**
+ * 座標が量子化の目盛りの上にあるか（量子化しても 1 ビットも変わらない）。B148 で、新しく記録に入る頂点は
+ * 目盛りの上に揃う。偽になるのは、直す前に保存したファイルの頂点と、その体を吸着で写した頂点である。
+ */
+export function isOnQuantizeGrid(coord: WorldCoordinate): boolean {
+  const q = quantizeCoordinate(coord);
+  return q.lon === coord.lon && q.lat === coord.lat;
+}
+
 /** True iff two coordinates land on the same grid node after quantization. */
 export function quantizedEqual(a: WorldCoordinate, b: WorldCoordinate): boolean {
   const qa = quantizeCoordinate(a);

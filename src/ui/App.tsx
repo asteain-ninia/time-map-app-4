@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 
+import { resolveFocusTarget } from './map/focus-target';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isSelectTool } from './shell/tools';
@@ -52,6 +53,7 @@ import {
   type DetailPanelsState,
   type EditDispatch,
   type AnchorIntervalEditDispatch,
+  type AnchorIntervalEditIntent,
   type FeatureLookup as PropertyFeatureLookup,
 } from './property';
 import { Timeline } from './timeline/Timeline';
@@ -188,7 +190,7 @@ import {
 import type { Command } from '../domain/command/index';
 import { createRedoPreferenceRegistry } from './state/redo-preference';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
-import { graftLiveBaseMap, reconcileHistoryOnExternalDomainSwap } from './state/history-reconcile';
+import { reconcileHistoryOnExternalDomainSwap } from './state/history-reconcile';
 import {
   COMMAND_ID,
   COMMAND_REFUSAL,
@@ -199,6 +201,7 @@ import { alwaysDrawnIds } from './map/always-drawn';
 import { featureByIdAt, featuresAt, verticesAt, leafShapeAt, leafAtPoint } from './live-lookup';
 import {
   buildVertexDeletePlan,
+  reappearsAfterSliceDelete,
   runEditDelete,
   type EditDeleteSelection,
 } from './vertex-delete';
@@ -222,7 +225,8 @@ import {
   moveTrailerKey,
   type StatusAction,
 } from './shell/status-message';
-import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL } from './shell/command-result';
+import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
+import { propertyEditLabel } from './property/edit-label';
 import { BulkKindLabelDialog } from './property/BulkKindLabelDialog';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { markedDrawInputs } from './discovery/marked-shapes';
@@ -254,6 +258,7 @@ import {
   type MapCameraInput,
 } from './map/index';
 import { FirstRunGuide } from './shell/FirstRunGuide';
+import { startAppSettingsSync, type AppSettingsPrefsPort } from './settings/app-settings-sync';
 import { DepthOptions } from './map/DepthOptions';
 import { MapViewControls } from './map/MapViewControls';
 import { VertexCandidateList } from './map/VertexCandidateList';
@@ -264,6 +269,9 @@ import { buildForest } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import { planAffiliationTargets } from '../domain/affiliation/index';
 import { hasOwnSeries } from '../domain/affiliation/materialize';
+import type { CarryDestination } from '../domain/affiliation/parent-carry';
+import { parentAbsenceNotice } from './shell/parent-absence-notice';
+import { reparentCarryNotice } from './reparent/carry-notice';
 import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
 import { maxDerivedDepth } from '../domain/hierarchy/depth';
@@ -283,11 +291,15 @@ import {
   intervalCascadeStatus,
   type CascadedImpact,
   ANCHOR_INTERVAL_OP,
+  type AnchorDeleteDescription,
   isYearAligned,
   type DeleteImpactView,
   type EndHereImpactView,
 } from './property/index';
 import { PROPERTY_TEXT } from './property/messages';
+import { PropertyDraftStatusStore } from './property/draft-status';
+import { anchorDeleteOutcomeOf } from './property/existence-status';
+import { runEndHereGuarded } from './property/end-here-guard';
 import { formatYear } from './timeline/time-display';
 import type { ContextMenuRequest } from './map/live-context-menu-port';
 import {
@@ -321,9 +333,11 @@ import {
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
-import { createPaletteChangeCommand } from './coloring/palette-command';
-import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
-import type { PaletteSelection } from './state/settings';
+import { detailLifetimeLabel } from './property/detail-lifetime';
+import { createProjectSettingsChangeCommand } from './settings/settings-command';
+import { BasemapStaging } from './file-ops/basemap-staging';
+import { projectSettingsOfRoot, toPersistedUiSettings } from './file-ops/ui-settings-bridge';
+import type { ProjectSettings } from './state/settings';
 import {
   HIT_KIND,
   ownerLookupFromMap,
@@ -428,19 +442,11 @@ export function App(): JSX.Element {
           }
           return ids;
         },
-        // FR-109 follow-up: read the palette 2 fields out of the committed root's
-        // uiSettings so the store can mirror a palette command's change back into the
-        // live projectSettings (settings dialog + save overlay source). undefined when
-        // the root carries no uiSettings (a pre-`ui` project) — the store then leaves the
-        // palette store-owned. The ONLY place App reaches into DomainProject.uiSettings
-        // for the store (mirror of projectsEqual → uiSettingsEqual).
-        readDomainPalette: (domain) =>
-          domain.uiSettings === undefined
-            ? undefined
-            : {
-                defaultPaletteTheme: domain.uiSettings.project.defaultPaletteTheme,
-                customPalette: domain.uiSettings.project.customPalette,
-              },
+        // 確定した根の uiSettings からプロジェクト設定を読み、店へ写し返させる（設定の板の［保存］が
+        // 取り消しの 1 手＝1-4、パレット＝FR-109 の追記）。根が uiSettings を持たなければ undefined
+        // （店の値のまま）。App が店のために DomainProject.uiSettings を読むのはここだけ。
+        // ui の節を持たない根は既定の設定（読み込みと同じ規則。projectSettingsOfRoot が唯一の決め所）。
+        readDomainProjectSettings: projectSettingsOfRoot,
       }),
     [],
   );
@@ -619,6 +625,11 @@ export function App(): JSX.Element {
   // behind a ref so a registration does not re-render (the registerWindowClose
   // pattern, 技術方針 2.3). Null until the controller registers / after unmount
   // (教訓 5.2 全経路で破棄).
+  // 選んで設定の［保存］を待っている背景地図の画像と、背景地図の参照ごとのバイトの対応表
+  // （バグ狩り 2026-11-08-4 の 1-4）。FileOpsController と設定の確定が共有する 1 つ。
+  const basemapStagingRef = useRef<BasemapStaging | null>(null);
+  basemapStagingRef.current ??= new BasemapStaging();
+  const basemapStaging = basemapStagingRef.current;
   const basemapReplaceRef = useRef<(() => Promise<void>) | null>(null);
   const registerBasemapReplace: BasemapReplaceHook = useCallback((run) => {
     basemapReplaceRef.current = run;
@@ -813,6 +824,16 @@ export function App(): JSX.Element {
   const statusMessageStoreRef = useRef<StatusMessageStore | null>(null);
   statusMessageStoreRef.current ??= new StatusMessageStore();
   const statusMessageStore = statusMessageStoreRef.current;
+  // アプリ全体設定（吸着の距離・取り消しの上限など）は、プロジェクトではなくアプリ側の設定ファイルに
+  // 置く（バグ狩り 2026-11-08-3 の 1-3）。起動したら読み、利用者が変えたら書く。書けなかったら
+  // 状態行で言う。口が無い（jsdom の単体テスト）なら何もしない（既定のまま）。
+  useEffect(() => {
+    const api = (globalThis as { timeMapApi?: AppSettingsPrefsPort }).timeMapApi;
+    if (api === undefined) return undefined;
+    return startAppSettingsSync(store, api, (message) => {
+      statusMessageStoreRef.current?.failure(message);
+    });
+  }, [store]);
   // 引いている最中にファイルを開いた・新規にした（描画のあとで言う）。
   const dragCancelledByLoadRef = useRef(false);
   const loadStartNonceRef = useRef(0);
@@ -891,6 +912,21 @@ export function App(): JSX.Element {
       const joined = `${clamp.text}${text}`;
       rangeClampNoticeRef.current = { text: joined, timeKey };
       statusMessageStore.notice(joined);
+    },
+    [statusMessageStore],
+  );
+  /**
+   * 確定（設定の［保存］・取り消し・やり直し）を走らせ、その途中で表示年の補正の文（下書きを捨てた・
+   * 手放した。B112・B118）が出ていたら、確定の結果の文（「設定の変更を行いました」「元に戻しました: …」）
+   * のあとで言い直す。補正の文は店の出口の関門が確定の途中で出すので、何もしないと結果の文が上書きして
+   * 捨てたことが読めない（1-4 と GPT の審査）。保存・取り消し・やり直しはこの 1 本を通す。
+   */
+  const keepRangeClampNotice = useCallback(
+    (commit: () => void): void => {
+      const before = rangeClampNoticeRef.current;
+      commit();
+      const clamp = rangeClampNoticeRef.current;
+      if (clamp !== null && clamp !== before) statusMessageStore.notice(clamp.text);
     },
     [statusMessageStore],
   );
@@ -1037,7 +1073,7 @@ export function App(): JSX.Element {
    * **写しを作らずに 1 本を共有する**ため、`recordCommitRef` と同じ形で ref に late-bind する
    * （教訓 5.44: 共通ロジックの写しを残さない）。
    */
-  const anchorIntervalDispatchRef = useRef<AnchorIntervalEditDispatch | null>(null);
+  const anchorIntervalDispatchRef = useRef<HostAnchorIntervalDispatch | null>(null);
   /**
    * 印を配列で渡す口（所属変更の道具は配列を受ける）。集合の同一性で memo するので、
    * 印が動いたときだけ新しい配列になる。
@@ -1083,6 +1119,8 @@ export function App(): JSX.Element {
   // `recordCommitRef` と同じく ref に置く ―― 編集セッションの口は地図マウント時に 1 度だけ
   // 組み立てられるので、毎レンダーの関数を直接渡すと地図を組み直すことになる（技術方針 2.3）。
   const announceEditRefusalRef = useRef<((reason: EditRefusalKind) => void) | null>(null);
+  // 辺の中点を引いたのに頂点が足されなかったとき、理由を状態行へ出す口（バグ狩り 2026-11-08 の 2 回目 1-7）。
+  const announceEdgeAddUnmovedRef = useRef<(() => void) | null>(null);
   // ［動かす］で集約地物を引いたとき、動かない理由を状態行へ出す口。上と同じく ref に置く。
   const announceAggregateMoveBlockedRef = useRef<((block: AggregateMoveBlock) => void) | null>(null);
   const announceAggregateMovedRef = useRef<
@@ -1216,6 +1254,7 @@ export function App(): JSX.Element {
       nextRingIdRef,
       recordCommitRef,
       announceEditRefusalRef,
+      announceEdgeAddUnmovedRef,
       announceAggregateMoveBlockedRef,
       announceAggregateMovedRef,
       announceCarryForwardRef,
@@ -1310,6 +1349,7 @@ export function App(): JSX.Element {
         clientX,
         clientY,
         hit: { kind: HIT_KIND.FeatureBody, featureId },
+        returnFocusToOpener: true,
       });
     },
     [store],
@@ -1489,7 +1529,7 @@ export function App(): JSX.Element {
         if (absent !== null) {
           statusMessageStore.stageMoveTrailer(
             moveTrailerKey(s.currentTime),
-            APP_STRINGS.selectionAbsentAtYear(absent.name, formatYear(s.currentTime.year)),
+            APP_STRINGS.selectionAbsentAtYear(absent.name, formatTimePoint(s.currentTime)),
           );
         }
       }
@@ -1692,29 +1732,42 @@ export function App(): JSX.Element {
     [recordCommand],
   );
 
-  // FR-109 follow-up (ユーザー裁定): commit a default-palette change (defaultPaletteTheme
-  // / customPalette) as ONE UNDOABLE command through the SAME recordCommand funnel every
-  // other edit uses — so maybeComposeAutoRecolor detects the PaletteTransition and the
-  // auto-recolor rides in the SAME undo unit (Ctrl+Z reverts palette + colours together).
-  // The command writes the two fields INTO root.uiSettings.project (the recolor engine's
-  // palette source); when the root has no uiSettings (a pre-`ui` project) it materialises
-  // one from the LIVE store settings (toPersistedUiSettings) so every other uiSettings
-  // field agrees. The no-op guard (createPaletteChangeCommand → null) drops a phantom
-  // entry when the palette is unchanged. The anchor time is the current view time — the
-  // instant the recolor's adjacency is evaluated at. The settings dialog's confirm routes
-  // ONLY the palette pair here (its other changed keys stay the non-undoable store path).
-  const commitPaletteChange = useCallback(
-    (palette: PaletteSelection): void => {
-      const command = createPaletteChangeCommand(store.getState().domain, palette, () =>
-        toPersistedUiSettings({
-          projectSettings: store.getState().projectSettings,
-          appSettings: store.getState().appSettings,
-        }),
+  // 設定の板の［保存］で変わったプロジェクト設定を、ほかの編集と同じ recordCommand の漏斗に通して
+  // 取り消しの 1 手にする（バグ狩り 2026-11-08-3 の 1-4。FR-73。以前はパレットだけが命令で、ほかの
+  // 鍵は店へ書くだけだったので、直後の Ctrl+Z がその前の別の編集を黙って戻した）。命令は設定を
+  // root.uiSettings.project へ書き、店は確定・取り消し・やり直しのたびに写し返す
+  // （readDomainProjectSettings）。パレットが変われば maybeComposeAutoRecolor が塗り直しを同じ 1 手に
+  // 入れる（FR-109 の追記の裁定）。何も変わらなければ命令を作らない（教訓 5.24）。自動配色の隣接は
+  // いま見ている年で見る。
+  const commitProjectSettingsChange = useCallback(
+    (next: ProjectSettings): void => {
+      // 選んで置いてある背景地図の画像も同じ 1 手に入れる（バグ狩り 2026-11-08-4 の 1-4）。命令が持つのは
+      // 背景地図の参照だけで、画像のバイトは持たない（教訓 5.20）。バイトは対応表に参照ごとに 1 つ覚え、
+      // 差し替える前の参照にも「いまのバイト」を結んでおく（取り消しで保存用・表示用を戻すため）。
+      const staged = basemapStaging.take();
+      const domainBefore = store.getState().domain;
+      const nextBaseMap = staged === null ? undefined : { source: staged.source, meta: staged.meta };
+      const command = createProjectSettingsChangeCommand(
+        domainBefore,
+        next,
+        () => toPersistedUiSettings(store.getState().projectSettings),
+        nextBaseMap,
       );
-      if (command === null) return; // unchanged palette — no undo entry (教訓 5.24)
-      recordCommand(command, undefined, store.getState().currentTime);
+      if (command === null) return;
+      if (staged !== null && nextBaseMap !== undefined) {
+        if (basemapStaging.bytesOf(domainBefore.baseMap) === undefined) {
+          const current = basemapStaging.readCurrentBytes();
+          if (current !== undefined) basemapStaging.remember(domainBefore.baseMap, current);
+        }
+        basemapStaging.remember(nextBaseMap, staged.bytes);
+      }
+      // 範囲を狭めて表示年が丸まると、打ちかけの下書きを捨てたことを状態行で言う（B112）。確定の漏斗が
+      // そのあとで言う「設定の変更を行いました」に上書きされないよう、補正の文を言い直す。
+      keepRangeClampNotice(() => {
+        recordCommand(command, undefined, store.getState().currentTime);
+      });
     },
-    [store, recordCommand],
+    [store, recordCommand, keepRangeClampNotice, basemapStaging],
   );
 
   // Keep the edit-session's commit-handler ref pointed at the current recordCommit.
@@ -1813,6 +1866,9 @@ export function App(): JSX.Element {
       }
     },
   };
+  announceEdgeAddUnmovedRef.current = (): void => {
+    statusMessageStore.failure(APP_STRINGS.edgeAddNotPlaced);
+  };
   announceAggregateMoveBlockedRef.current = (block: AggregateMoveBlock): void => {
     statusMessageStore.failure(
       block === AGGREGATE_MOVE_BLOCK.NoLeaves
@@ -1870,37 +1926,17 @@ export function App(): JSX.Element {
   // through the store and bumps the gate. `canRun` gates on stack availability so
   // an empty stack disables the menu item AND the shortcut together (FR-74).
   useEffect(() => {
-    // F2 TRUE FIX (Codex re-review): apply an undo/redo history step to the store,
-    // GRAFTING the LIVE base map onto the captured route so a base-map REPLACE (FR-04)
-    // is genuinely NON-undoable. The undo/redo commands are whole-state swaps that
-    // ignore their live input and return a route CAPTURED at commit time — carrying the
-    // base map that was current THEN (consistency-binding makeCommand). Without this
-    // graft, `edit → replace(B1) → undo` restored the captured B0 base map, so B1 was
-    // lost while the retained display (baseMapImageRef) / save (loadedAssetsRef) BYTES —
-    // which live OUTSIDE the domain snapshot and are NOT touched by undo/redo — stayed
-    // on B1 (an inconsistent B0-source-over-B1-bytes state). Grafting the live
-    // domain.baseMap keeps the CURRENT map across every feature-edit undo/redo, so all
-    // three references agree. A genuine NO-OP when no replace intervened
-    // (graftLiveBaseMap returns the captured state by identity), so ordinary undo/redo is
-    // byte-for-byte the pre-fix path — historyRef.current keeps the same history object,
-    // lastCommittedDomainRef the same reference, and no extra allocation/redraw happens.
-    // Runs on the SAME transition family that applyUndoRedoResult commits, and because
-    // lastCommittedDomainRef.current is set to the grafted domain BEFORE applyUndoRedoResult
-    // commits it, the reconcile subscription sees `s.domain === lastCommittedDomainRef`
-    // and does not mistake our own grafted undo/redo for an external swap.
+    // 取り消し・やり直しの 1 歩を店へ当てる。背景地図の差し替えは、設定の変更と同じ命令として履歴に
+    // 載る（バグ狩り 2026-11-08-4 の 1-4）ので、以前のように「いまの背景地図を接ぎ木して取り消せなく
+    // する」ことはしない。戻った根の背景地図の参照に合わせて、保存用・表示用の画像のバイトは
+    // FileOpsController の購読が合わせる。
     const applyHistoryStep = (
       step: HistoryStep<DomainRoot>,
       preference: NextTargetPreference | undefined,
     ): void => {
-      const grafted = graftLiveBaseMap(step.history.state, store.getState().domain);
-      // Keep historyRef.current.state in lock-step with the grafted domain so the
-      // history root === the store domain (a later edit's auto-recolor baseline and the
-      // next external-swap reconcile both read historyRef.current.state). Identity-stable
-      // when the graft was a no-op (same history object reused).
-      historyRef.current =
-        grafted === step.history.state ? step.history : { ...step.history, state: grafted };
-      lastCommittedDomainRef.current = grafted;
-      store.getState().applyUndoRedoResult(grafted, step.result, preference);
+      historyRef.current = step.history;
+      lastCommittedDomainRef.current = step.history.state;
+      store.getState().applyUndoRedoResult(step.history.state, step.result, preference);
       refreshUndoRedoEnabled();
     };
     const runUndo = (): void => {
@@ -1917,8 +1953,11 @@ export function App(): JSX.Element {
       // last SAVED baseline (applyUndoRedoResult) instead of forcing it true, so undoing
       // back to the saved state clears the unsaved-changes warning. An ordinary edit
       // still dirties through applyCommandResult (recordCommand) — that path is unchanged.
-      applyHistoryStep(step, undefined);
-      statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
+      // 設定の取り消しで表示年が丸まったら、下書きを捨てた文を言い直す（保存と同じ 1 本）。
+      keepRangeClampNotice(() => {
+        applyHistoryStep(step, undefined);
+        statusMessageStore.success(RESULT_STRINGS.undone(undoneLabel));
+      });
     };
     const runRedo = (): void => {
       // Recover the preference the commit promoted for the command redo re-applies
@@ -1933,8 +1972,10 @@ export function App(): JSX.Element {
       if (step.history === historyRef.current) return;
       // Symmetric to runUndo: a redo recomputes dirty against the saved baseline (redoing
       // away from the saved state re-dirties; redoing back onto it stays clean).
-      applyHistoryStep(step, preference);
-      statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
+      keepRangeClampNotice(() => {
+        applyHistoryStep(step, preference);
+        statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
+      });
     };
     registry.register(COMMAND_ID.EditUndo, {
       run: runUndo,
@@ -1949,7 +1990,14 @@ export function App(): JSX.Element {
       registry.unregister(COMMAND_ID.EditUndo);
       registry.unregister(COMMAND_ID.EditRedo);
     };
-  }, [registry, store, refreshUndoRedoEnabled, statusMessageStore, restoreRemovedSurveyLine]);
+  }, [
+    registry,
+    store,
+    refreshUndoRedoEnabled,
+    statusMessageStore,
+    restoreRemovedSurveyLine,
+    keepRangeClampNotice,
+  ]);
 
   // 増分 8C の手直し（反証 #2）: 消した測量の線の覚えが変わったら、元に戻すの可否（メニュー・
   // 状態行の取り消し枠）を描き直し、覚えが捨てられたら状態行の［戻す］ボタンだけを外す。
@@ -2169,6 +2217,11 @@ export function App(): JSX.Element {
      * を 1 度だけ引いて、実際に閾値を割るときだけ出す。
      */
     readonly wholeFeature: boolean;
+    /**
+     * 地物そのものが消えるとき、後の年の記録で再び現れる年（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
+     * その年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる。
+     */
+    readonly reappearsAt: TimePoint | null;
   } | null>(null);
 
   const runDeleteFunnel = useCallback(
@@ -2235,7 +2288,7 @@ export function App(): JSX.Element {
         const absent = absentSelectionAt(s.domain, selection.activeFeature, s.currentTime, calendar);
         if (absent !== null) {
           statusMessageStore.failure(
-            APP_STRINGS.deleteRefusedAbsent(absent.name, formatYear(s.currentTime.year)),
+            APP_STRINGS.deleteRefusedAbsent(absent.name, formatTimePoint(s.currentTime)),
           );
           return;
         }
@@ -2246,7 +2299,15 @@ export function App(): JSX.Element {
           { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
         );
         if (plan === null) return; // 何も起きない（教訓 5.24 幽霊の取り消しを作らない）。
-        setPendingVertexDelete({ selection, wholeFeature: plan.kind === 'delete-feature' });
+        const s = store.getState();
+        setPendingVertexDelete({
+          selection,
+          wholeFeature: plan.kind === 'delete-feature',
+          reappearsAt:
+            plan.kind === 'delete-feature'
+              ? reappearsAfterSliceDelete(s.domain, plan.featureId, s.currentTime, calendar)
+              : null,
+        });
         return;
       }
       runDeleteFunnel(selection);
@@ -2489,6 +2550,37 @@ export function App(): JSX.Element {
   );
 
   /**
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146。所属変更・結ぶの板が使う）。年の計算は
+   * 確定と同じ `upcomingParentAbsence`。`targetIds` が空なら無期限の新しい地物（結ぶ）。
+   */
+  const parentAbsenceNoticeOf = useCallback(
+    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
+      const s = store.getState();
+      return parentAbsenceNotice(
+        s.domain.histories,
+        parentId,
+        featureNameOf(parentId) ?? '',
+        s.currentTime,
+        targetIds,
+        calendar,
+      );
+    },
+    [store, featureNameOf, calendar],
+  );
+
+  /**
+   * 移す地物の後の記録への引き継ぎの予告の文（B160。所属変更の板が使う）。年の計算は確定と同じ
+   * `planParentCarry` を、確定と同じく確定の前の記録に当てる。
+   */
+  const reparentCarryNoticeOf = useCallback(
+    (destination: CarryDestination, targetIds: readonly FeatureId[]): readonly string[] => {
+      const s = store.getState();
+      return reparentCarryNotice(s.domain.histories, targetIds, destination, s.currentTime, calendar);
+    },
+    [store, calendar],
+  );
+
+  /**
    * 印を付けた地物の所属をまとめて変える（増分 7 の中身 2b / V8）。印はそのままにして
    * **所属変更の道具を構えるだけ** ―― 道具が印を対象として引き継ぐ（`markedFeatureIds`）。
    */
@@ -2594,7 +2686,7 @@ export function App(): JSX.Element {
         statusMessageStore.failure(
           first === undefined
             ? PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed
-            : PROPERTY_STRINGS.notYetState(formatYear(first.start.year)),
+            : PROPERTY_STRINGS.notYetState(formatTimePoint(first.start)),
         );
         return;
       }
@@ -2618,9 +2710,11 @@ export function App(): JSX.Element {
         .filter((n) => n !== '');
       try {
         // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。
-        anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
+        const committed = anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
           buildEndHereIntent(featureId, entry.anchor.id, at),
         );
+        // 板で止まった（B131。終わらせるだけでは重なりは増えないので、普通は起きない）。板の確定が文を出す。
+        if (committed === false) return;
         // **終わらせても選択は保つ**（司令塔の決定 (12)）。確定後の選択の洗い直しは
         // 「その年に居ない地物」を外すので、押した瞬間に素性欄もレーンも空になり、
         // **終端が見えないまま**になっていた。ここで選び直せば、レーンに終端の印が
@@ -2661,8 +2755,8 @@ export function App(): JSX.Element {
   const [pendingRailAnchorDelete, setPendingRailAnchorDelete] = useState<{
     readonly featureId: FeatureId;
     readonly entry: AnchorEntry;
-    /** 押した瞬間に数えた、一緒に終わる集約地物（B78。素性欄の錨表と同じ口）。 */
-    readonly cascaded: readonly CascadedImpact[];
+    /** 押した瞬間に数えた、一緒に終わる集約地物（B78）と消した後のこの地物（1-3）。素性欄の錨表と同じ口。 */
+    readonly description: AnchorDeleteDescription;
   } | null>(null);
   const requestRailAnchorDelete = useCallback(
     (entry: AnchorEntry): void => {
@@ -2671,10 +2765,11 @@ export function App(): JSX.Element {
       setPendingRailAnchorDelete({
         featureId,
         entry,
-        cascaded:
-          anchorIntervalDispatchRef.current?.describeAnchorIntervalCascade?.(
+        description:
+          anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
             buildDeleteAnchorIntent(featureId, entry.anchor.id),
-          ) ?? [],
+            entry.start,
+          ) ?? { cascaded: [], outcome: null },
       });
     },
     [store],
@@ -2688,7 +2783,12 @@ export function App(): JSX.Element {
     readonly view: EndHereImpactView;
   } | null>(null);
 
-  const endFeatureHere = useCallback(
+  // 素性欄の打ちかけの口。「終わったことにする」を打ちかけの板で止めるために、素性欄と共有する（B156）。
+  const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
+  propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
+  const propertyDraftStatus = propertyDraftStatusRef.current;
+
+  const endFeatureHereCore = useCallback(
     /**
      * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の時点**（月日まで）。省略すると
      * いま見ている年（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
@@ -2731,7 +2831,7 @@ export function App(): JSX.Element {
         name: featureByIdAt(s.domain, a.from, a.parentId)?.attributes.name ??
           featureNameOf(a.parentId) ??
           '',
-        yearLabel: formatYear(a.from.year),
+        yearLabel: formatTimePoint(a.from),
       }));
       if (promoted.length === 0 && cascaded.length === 0 && laterAffiliations.length === 0) {
         commitEndHere(featureId, at, name);
@@ -2752,7 +2852,7 @@ export function App(): JSX.Element {
           promotedNames,
           ...(plan?.reappearsAt == null
             ? {}
-            : { reappearsLabel: formatYear(plan.reappearsAt.year) }),
+            : { reappearsLabel: formatTimePoint(plan.reappearsAt) }),
           trimmedCount: plan?.trimmedLaterRecords ?? 0,
           cascaded,
           laterAffiliations,
@@ -2760,6 +2860,35 @@ export function App(): JSX.Element {
       });
     },
     [store, calendar, endHereRefusalFor, statusMessageStore, featureNameOf, commitEndHere],
+  );
+
+  /**
+   * 「終わったことにする」の入口（素性欄のボタン・地図の右クリック・時刻レールの右クリックが全部ここを通る）。
+   * 素性欄がその地物の打ちかけを抱えているときは、操作の前に打ちかけの板で聞く（B156）。
+   * 断る理由があるときは板を出さず、そのまま理由を言う。
+   */
+  const endFeatureHere = useCallback(
+    (featureId: FeatureId, atOverride?: TimePoint): void => {
+      // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
+      const at = atOverride ?? toYearPoint(store.getState().currentTime);
+      if (endHereRefusalFor(featureId) !== null) {
+        endFeatureHereCore(featureId, atOverride);
+        return;
+      }
+      runEndHereGuarded(
+        {
+          askBeforeChange: (id, proceed) => propertyDraftStatus.askBeforeChange(id, proceed),
+          existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
+          run: (id, t) => endFeatureHereCore(id, t),
+          refuse: (t) =>
+            statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
+        },
+        featureId,
+        at,
+        () => endFeatureHereCore(featureId, atOverride),
+      );
+    },
+    [store, endHereRefusalFor, propertyDraftStatus, endFeatureHereCore, statusMessageStore],
   );
 
   /**
@@ -3928,8 +4057,17 @@ export function App(): JSX.Element {
       nextRingId: () => asRingId(sharedMint('r')),
     };
     return {
-      overwrite: createLiveEditBinding(access, UI_COMMAND_LABEL.EditOverwrite),
-      newAnchor: createLiveEditBinding(access, UI_COMMAND_LABEL.EditNewAnchor),
+      // 保存の操作名は変えた欄に合わせる（1-11）。束ねは label ごとに 1 つ。
+      byLabel: new Map<UiCommandLabel, ReturnType<typeof createLiveEditBinding>>(
+        [
+          UI_COMMAND_LABEL.Edit,
+          UI_COMMAND_LABEL.EditName,
+          UI_COMMAND_LABEL.EditKind,
+          UI_COMMAND_LABEL.EditReference,
+          UI_COMMAND_LABEL.EditColor,
+          UI_COMMAND_LABEL.EditNote,
+        ].map((label) => [label, createLiveEditBinding(access, label)] as const),
+      ),
       createAnchor: createLiveEditBinding(access, UI_COMMAND_LABEL.CreateAnchor),
     };
   }, [store, sharedMint]);
@@ -3943,6 +4081,13 @@ export function App(): JSX.Element {
    * **権限（読むだけ）はここに入れない** — それは permissions.ts の EDITING_COMMANDS が
    * 一括で行う（教訓 5.13。ここに 2 つ目の権限判定を書かない）。
    */
+  // 選んだまま存在しない年の地物の名前を引く口。上の帯と、自前の対象欄を持つ道具（所属変更・結ぶ・
+  // 分割・穴あけ・輪郭）が同じものを使う（B158）。
+  const describeAbsentTarget = useCallback(
+    (d: DomainRoot, t: TimePoint, id: FeatureId) => absentSelectionAt(d, id, t, calendar),
+    [calendar],
+  );
+
   const createAnchorRefusalFor = useCallback(
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return EDIT_PLAN_STRINGS.createAnchorHereNoTarget;
@@ -3950,13 +4095,13 @@ export function App(): JSX.Element {
       // 選んだまま存在しない年（B26）。その年の姿が無いので、写して錨を作れない。旧版は Ctrl+K と
       // レールの右クリックが何も言わずに終わっていた。
       if (featureByIdAt(store.getState().domain, at, featureId) === undefined) {
-        return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatYear(at.year));
+        return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatTimePoint(at));
       }
       if (!isYearAligned(at)) {
         return EDIT_PLAN_STRINGS.reasonNotYearAligned(formatTimePoint(at), formatYear(at.year));
       }
       if (anchorExistsAt(featureId, toYearPoint(at))) {
-        return EDIT_PLAN_STRINGS.createAnchorHereDisabledReason(formatYear(at.year));
+        return EDIT_PLAN_STRINGS.createAnchorHereDisabledReason(formatTimePoint(at));
       }
       return null;
     },
@@ -4050,9 +4195,8 @@ export function App(): JSX.Element {
         // Attribute / style edit: geometry is unchanged, so no vertex body moves.
         const snapshot: FeatureSnapshot = { feature: nextFeature, vertices: [] };
         const proposal = createEditProposal(intent.featureId, intent.editTime, snapshot);
-        const binding = anchorExistsAt(intent.featureId, intent.editTime)
-          ? propertyEditBindings.overwrite
-          : propertyEditBindings.newAnchor;
+        const binding = propertyEditBindings.byLabel.get(propertyEditLabel(feature, nextFeature));
+        if (binding === undefined) throw new Error(PROPERTY_TEXT.attributeEditFailed);
         const result = binding.startProcess(proposal);
         if (result.status === PROCESS_STATUS.Committed) {
           // fr100: the recolor anchors at intent.editTime (コマンドの時刻).
@@ -4101,7 +4245,7 @@ export function App(): JSX.Element {
             featureByIdAt(store.getState().domain, at, owner.history.featureId)?.attributes.name ?? '';
           if (ownerName !== '') {
             statusMessageStore.success(
-              EDIT_PLAN_STRINGS.createAnchorHereInOwner(ownerName, formatYear(at.year)),
+              EDIT_PLAN_STRINGS.createAnchorHereInOwner(ownerName, formatTimePoint(at)),
             );
           }
         }
@@ -4206,47 +4350,89 @@ export function App(): JSX.Element {
   // time move, 教訓 5.11). A REJECTED op (sole-anchor delete INV-5, start≥end, …) throws
   // the domain's own testable reason so the panel surfaces it honestly (no silent no-op,
   // HB-3 honest-failure discipline) and pushes NO command (no幽霊 undo entry, 教訓 5.24).
-  const anchorIntervalDispatch = useMemo<AnchorIntervalEditDispatch>(
+  // B131: 記録する前に、ほかの編集と同じ確定の手続き（後の年の重なり・共有頂点の座標の食い違い）を通す。
+  // 束ねは 1 本で、素性欄の存続期間の欄・「この年に終わったことにする」・時刻レールの右クリックが全部ここを通る。
+  const intervalBinding = useMemo(
+    () =>
+      createLiveIntervalBinding({
+        getRoot: () => store.getState().domain,
+        // 板で削った形を書き戻すときの id（ほかの束ねと同じ通し番号）。
+        nextVertexId: () => asVertexId(sharedMint('v')),
+        nextRingId: () => asRingId(sharedMint('r')),
+      }),
+    [store, sharedMint],
+  );
+  const anchorIntervalDispatch = useMemo<HostAnchorIntervalDispatch>(
     () => ({
       dispatchAnchorInterval: (intent) => {
         const root = store.getState().domain;
-        const result = createAnchorIntervalCommandForRoot(root, intent);
-        if (!result.ok) {
-          throw new Error(intervalRejectionMessage(result.reason));
+        const begun = intervalBinding.start(intent);
+        if (!begun.ok) {
+          throw new Error(intervalRejectionMessage(begun.reason));
         }
+        const { result, proposal, cascaded } = begun;
         // fr100: an interval edit's commit time is the BOUNDARY the op moved (new
         // start / new end / the deleted anchor's own start) — NOT the view time; the
         // recolor time is resolved by the single helper beside the command builder.
-        const recorded = recordCommand(
-          result.command,
-          { featureId: intent.featureId },
-          anchorIntervalRecolorTime(root, intent, store.getState().currentTime),
-        );
-        // 断られた（読み込みの間）。投げれば、欄は理由を出して入力を残し、呼び手は成功の文を出さない。
-        if (!recorded) throw new Error(APP_STRINGS.editRefusedDuringLoad);
+        const recolorAt = anchorIntervalRecolorTime(root, intent, store.getState().currentTime);
         // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
         // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年に終わったことにする」は
         // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
-        if (intent.op !== ANCHOR_INTERVAL_OP.EndHere && result.cascaded.length > 0) {
-          const live = store.getState().domain;
-          const nameOf = (c: (typeof result.cascaded)[number]): string =>
+        const cascadeStatus = (live: DomainRoot): string | null => {
+          if (intent.op === ANCHOR_INTERVAL_OP.EndHere || cascaded.length === 0) return null;
+          const nameOf = (c: (typeof cascaded)[number]): string =>
             featureByIdAt(root, toYearPoint(c.at), c.featureId)?.attributes.name ??
             featureByIdAt(live, toYearPoint(c.at), c.featureId)?.attributes.name ??
             '';
-          const names = result.cascaded.filter((c) => !c.whole).map(nameOf).filter((n) => n !== '');
-          const wholeNames = result.cascaded.filter((c) => c.whole).map(nameOf).filter((n) => n !== '');
-          const status = intervalCascadeStatus(names, wholeNames);
-          if (status !== null) statusMessageStore.success(status);
+          const names = cascaded.filter((c) => !c.whole).map(nameOf).filter((n) => n !== '');
+          const wholeNames = cascaded.filter((c) => c.whole).map(nameOf).filter((n) => n !== '');
+          return intervalCascadeStatus(names, wholeNames);
+        };
+        if (result.status === PROCESS_STATUS.Rejected) {
+          // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて
+          // 欄に入力を残す（呼び手は成功の文を出さない）。
+          statusMessageStore.failure(result.message);
+          throw new Error(result.message);
         }
+        if (result.status === PROCESS_STATUS.ConflictsPending) {
+          // 後の年で重なる（B131）。ほかの編集と同じ板で止める。確定の文は板の確定が出す。
+          setConflictState({
+            pending: result,
+            applyResolutions: intervalBinding.applyResolutionsFor(proposal),
+            anchorTime: recolorAt,
+            preference: { featureId: intent.featureId },
+            resolvedNote: (after) => cascadeStatus(after) ?? '',
+          });
+          return false;
+        }
+        const recorded = recordCommand(result.command, { featureId: intent.featureId }, recolorAt);
+        // 断られた（読み込みの間）。投げれば、欄は理由を出して入力を残し、呼び手は成功の文を出さない。
+        if (!recorded) throw new Error(APP_STRINGS.editRefusedDuringLoad);
+        const status = cascadeStatus(store.getState().domain);
+        if (status !== null) statusMessageStore.success(status);
+        return true;
       },
-      // 押す前の板のための空打ち（B78）。確定と同じ組み立てを通して、記録はしない。
-      describeAnchorIntervalCascade: (intent) => {
+      // 押す前の板のための空打ち（B78・1-3）。確定と同じ組み立てを通して、記録はしない。消した後に
+      // 消した錨の年でこの地物がどうなるか（最初の錨なら次の錨まで存在しない）も、同じ空打ちの結果から決める。
+      describeAnchorDelete: (intent, deletedStart) => {
         const root = store.getState().domain;
-        const result = createAnchorIntervalCommandForRoot(root, intent);
-        return result.ok ? cascadedImpactsOf(root, result.cascaded, featureNameOf) : [];
+        const result = previewAnchorIntervalForRoot(root, intent);
+        if (!result.ok) return { cascaded: [], outcome: null };
+        const ownSeries = (r: DomainRoot) =>
+          r.histories.find((h) => h.featureId === intent.featureId)?.series ?? null;
+        return {
+          cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),
+          outcome: anchorDeleteOutcomeOf(
+            ownSeries(root),
+            ownSeries(result.finalState),
+            intent.featureId,
+            deletedStart,
+            calendar,
+          ),
+        };
       },
     }),
-    [store, recordCommand, statusMessageStore, featureNameOf],
+    [store, recordCommand, statusMessageStore, featureNameOf, intervalBinding, calendar],
   );
   // 「この年に終わったことにする」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
   anchorIntervalDispatchRef.current = anchorIntervalDispatch;
@@ -4376,6 +4562,7 @@ export function App(): JSX.Element {
         onPropertyModalChange: toolModalChange('anchor-delete-impact'),
         // 項目 6: 時刻レールの右クリック「この錨の開始年を変える」の受け口。
         anchorStartEdit: anchorStartEditStore,
+        draftStatus: propertyDraftStatus,
         onFocusFeatureCamera: focusCameraOnFeature,
         // 増分 3 / N-15: 追加を確定したあとの素性入力を **素性欄の位置**に出す。
         addDraft: addDraftStore,
@@ -4424,6 +4611,7 @@ export function App(): JSX.Element {
       endHereRefusalFor,
       resolveDeleteImpactFor,
       anchorStartEditStore,
+      propertyDraftStatus,
     ],
   );
 
@@ -4610,6 +4798,7 @@ export function App(): JSX.Element {
               store={store}
               optionBar={optionBarStore}
               resolveFeature={featureByIdAt}
+              describeAbsent={describeAbsentTarget}
             />
             {/* 増分 5a: アプリバーを 32px 固定にするために、深さ・格子・測量の読み取りを
                 オプションバーの設定欄へ降ろした（設計書 §B.4「個別フォーカスの 4 部品は
@@ -4672,6 +4861,7 @@ export function App(): JSX.Element {
               ids={knifeBootstrap.ids}
               reusableVertex={knifeBootstrap.reusableVertex}
               resolveFeature={knifeBootstrap.resolveFeature}
+              describeAbsent={describeAbsentTarget}
               resolveStore={knifeBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
@@ -4703,6 +4893,7 @@ export function App(): JSX.Element {
               ids={mergeBootstrap.ids}
               reusableVertex={mergeBootstrap.reusableVertex}
               resolveFeatures={mergeBootstrap.resolveFeatures}
+              describeAbsent={describeAbsentTarget}
               resolveStore={mergeBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
@@ -4716,6 +4907,7 @@ export function App(): JSX.Element {
               onDrawingChange={setMergeDrawing}
               onModalChange={toolModalChange('merge')}
               markedFeatureIds={markedFeatureIdList}
+              parentAbsenceNotice={parentAbsenceNoticeOf}
             />
             {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
                 SAME store. Selecting 編集モード→所属変更 starts a session; the first map
@@ -4727,6 +4919,7 @@ export function App(): JSX.Element {
               store={store}
               startProcess={reparentBootstrap.startProcess}
               resolveFeatures={reparentBootstrap.resolveFeatures}
+              describeAbsent={describeAbsentTarget}
               resolveStore={reparentBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
@@ -4742,6 +4935,8 @@ export function App(): JSX.Element {
               markedFeatureIds={markedFeatureIdList}
               openOptionsRequest={reparentOpenRequest}
               countWithoutOwnSeries={countWithoutOwnSeries}
+              parentAbsenceNotice={parentAbsenceNoticeOf}
+              carryNotice={reparentCarryNoticeOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
                 bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the
@@ -4758,8 +4953,14 @@ export function App(): JSX.Element {
               startProcess={ringEditBootstrap.startProcess}
               ids={ringEditBootstrap.ids}
               resolveFeature={ringEditBootstrap.resolveFeature}
+              describeAbsent={describeAbsentTarget}
               resolveStore={ringEditBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
+              describeReappearsAfterDelete={(featureId) => {
+                const s = store.getState();
+                const at = reappearsAfterSliceDelete(s.domain, featureId, s.currentTime, calendar);
+                return at === null ? null : formatTimePoint(at);
+              }}
               current={ringEditBootstrap.current}
               screenToWorld={screenToWorld}
               featureAtPoint={ringEditBootstrap.featureAtPoint}
@@ -4790,6 +4991,7 @@ export function App(): JSX.Element {
               startProcess={drillBootstrap.startProcess}
               ids={drillBootstrap.ids}
               resolveFeature={drillBootstrap.resolveFeature}
+              describeAbsent={describeAbsentTarget}
               resolveStore={drillBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
@@ -4884,6 +5086,11 @@ export function App(): JSX.Element {
                   (f) => f.id === fid,
                 )?.detailDocument ?? ''
               }
+              // 4 回目の 1-7: 「続く」は右の欄と同じ文（錨の並びから）。飾りの開始年・終了年は出さない。
+              lifetimeLabelOf={(fid) => {
+                const s = store.getState();
+                return detailLifetimeLabel(s.domain, fid, s.currentTime, calendar);
+              }}
               onClose={(id) => setDetailPanels((s) => closeDetailPanel(s, id))}
             />
             {/* HB-10 観測フック (Ctrl+Y redo の挙動 E2E): mirror the live undo/redo
@@ -4997,7 +5204,13 @@ export function App(): JSX.Element {
                       ),
                       // 閾値を割るときだけ「地物ごと消える」と言う（Fable #3）。
                       ...(pendingVertexDelete.wholeFeature
-                        ? [PROPERTY_STRINGS.vertexDeleteLineBelowThreshold]
+                        ? [
+                            pendingVertexDelete.reappearsAt === null
+                              ? PROPERTY_STRINGS.vertexDeleteLineBelowThreshold
+                              : PROPERTY_STRINGS.vertexDeleteLineBelowThresholdReappears(
+                                  formatTimePoint(pendingVertexDelete.reappearsAt),
+                                ),
+                          ]
                         : [PROPERTY_STRINGS.vertexDeleteLineSurvives]),
                     ],
                   },
@@ -5022,7 +5235,8 @@ export function App(): JSX.Element {
                 testIdPrefix="anchor-delete-impact"
                 {...anchorDeleteImpactView(
                   pendingRailAnchorDelete.entry.start,
-                  pendingRailAnchorDelete.cascaded,
+                  pendingRailAnchorDelete.description.cascaded,
+                  pendingRailAnchorDelete.description.outcome,
                 )}
                 onConfirm={() => {
                   const target = pendingRailAnchorDelete;
@@ -5081,6 +5295,7 @@ export function App(): JSX.Element {
               registerDropTarget={registerDropTarget}
               onBaseMapImageChange={handleBaseMapImageChange}
               registerBasemapReplace={registerBasemapReplace}
+              basemapStaging={basemapStaging}
               onModalOpenChange={setFileModalOpen}
               onBackupListModalChange={toolModalChange('backup-list')}
               // 増分 8E（G-10）: 背景地図の縦横比を聞く板も鍵盤の持ち主へ名乗る。
@@ -5106,7 +5321,8 @@ export function App(): JSX.Element {
                  唯一のロガーを渡すだけで生きる。 */
               logger={logger}
               onRequestBasemapReplace={handleRequestBasemapReplace}
-              onCommitPaletteChange={commitPaletteChange}
+              onCommitProjectSettingsChange={commitProjectSettingsChange}
+              basemapStaging={basemapStaging}
               onModalOpenChange={setHelpModalOpen}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /
@@ -5201,7 +5417,7 @@ function cascadedImpactsOf(
 ): readonly CascadedImpact[] {
   return cascaded.map((c) => ({
     name: featureByIdAt(root, c.at, c.featureId)?.attributes.name ?? anyYearName(c.featureId) ?? '',
-    yearLabel: formatYear(c.at.year),
+    yearLabel: formatTimePoint(c.at),
     whole: c.whole,
   }));
 }
@@ -5462,11 +5678,14 @@ function GlobalDepthPanel(props: {
   }, [domain, currentTime]);
 
   // The focus target's short label (name→id fallback), or null when nothing is selected.
-  const activeFeatureLabel = useMemo(() => {
-    if (activeFeature === null) return null;
-    const f = featuresAt(domain, currentTime).find((x) => x.id === activeFeature);
-    return f ? featureDisplayName(f) : (activeFeature as unknown as string);
-  }, [activeFeature, domain, currentTime]);
+  const focusTarget = useMemo(
+    () =>
+      resolveFocusTarget(
+        activeFeature === null ? null : (activeFeature as unknown as string),
+        activeFeature === null ? [] : featuresAt(domain, currentTime),
+      ),
+    [activeFeature, domain, currentTime],
+  );
 
   const onGlobalDepth = useCallback(
     (depth: number): void => {
@@ -5507,7 +5726,8 @@ function GlobalDepthPanel(props: {
       globalDepth={displayControl.globalDepth}
       maxDepth={maxDepth}
       onGlobalDepth={onGlobalDepth}
-      activeFeatureLabel={activeFeatureLabel}
+      activeFeatureLabel={focusTarget.label}
+      activeFeatureAbsent={focusTarget.absent}
       focusActive={displayControl.focus.originId !== null}
       focusDepth={displayControl.focus.depth}
       focusEmphasize={displayControl.focus.emphasize}
@@ -5517,6 +5737,15 @@ function GlobalDepthPanel(props: {
       onClearFocus={onClearFocus}
     />
   );
+}
+
+/**
+ * 合成ルートが持つ存続期間の編集の口（B131）。断ったら理由の文で投げ、確定したら真、後の年の重なりで板を
+ * 出して止まったら偽を返す。板の確定は板の側が文を出すので、「この年に終わったことにする」は偽なら成功の文を
+ * 出さない。素性欄へは戻り値を見ない {@link AnchorIntervalEditDispatch} として渡す。
+ */
+interface HostAnchorIntervalDispatch extends AnchorIntervalEditDispatch {
+  dispatchAnchorInterval(intent: AnchorIntervalEditIntent): boolean;
 }
 
 /**
@@ -5708,9 +5937,10 @@ import {
   createLiveMergeBinding,
   createLiveAffiliationBinding,
   createDeleteFeatureCommandForRoot,
-  createAnchorIntervalCommandForRoot,
+  previewAnchorIntervalForRoot,
   anchorIntervalRecolorTime,
   createBulkKindLabelCommandForRoot,
+  createLiveIntervalBinding,
   setConsistencyProcessGate,
 } from './consistency-binding';
 import type { AddIdPorts } from '../domain/add/index';

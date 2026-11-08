@@ -64,7 +64,12 @@ describe('ReparentOptionsDialog — 3 択（増分 7 の中身 1）', () => {
       expect(text).toContain(word);
     }
     // 7 つ目（解体）は 3 択に入らない操作なので、行き先だけを書く。
-    expect(screen.getByTestId('reparent-dismantle-note').textContent).toContain('解体');
+    const note = screen.getByTestId('reparent-dismantle-note').textContent ?? '';
+    expect(note).toContain('解体');
+    // B139: 実際の入口の名前で案内する（素性欄のボタンと右クリックの項目）。
+    expect(note).toContain('終わったことにする');
+    expect(note).toContain('全部の年から消す');
+    expect(note).not.toContain('素性欄から行います');
   });
 
   it('開く枝は呼び出し側が決める（押した部品と枝が 1 本の線でつながる）', () => {
@@ -264,5 +269,51 @@ describe('ReparentOptionsDialog — 進行表示と断り（中身 9 / 拒否理
     expect(screen.getByTestId('reparent-options-message').textContent).toBe(
       '循環参照になります。',
     );
+  });
+});
+
+describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B146）', () => {
+  it('選んだ上位領域について予告が返れば、予告文に出る。返らなければ出ない', () => {
+    const notice = vi.fn((parentId: FeatureId) =>
+      parentId === asFeatureId('agg') ? '上位領域「agg-agg」は1600年に終わるので、その年から最上位になります' : null,
+    );
+    const { unmount } = mount({ initialParentId: asFeatureId('agg'), parentAbsenceNotice: notice });
+    expect(notice).toHaveBeenCalledWith(asFeatureId('agg'), [asFeatureId('lone')]);
+    expect(screen.getByTestId('reparent-preview').textContent).toContain('その年から最上位になります');
+    unmount();
+    mount({ initialParentId: asFeatureId('a'), parentAbsenceNotice: notice });
+    expect(screen.getByTestId('reparent-preview').textContent).not.toContain('最上位になります');
+  });
+
+  it('「最上位へ」「新しく作る」の枝では予告を呼ばない', () => {
+    const notice = vi.fn(() => '予告');
+    mount({ initialChoice: REPARENT_CHOICE.None, initialParentId: asFeatureId('agg'), parentAbsenceNotice: notice });
+    expect(notice).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B160）', () => {
+  it('どの枝でも行き先を渡して予告を呼び、返った文を予告文に出す', () => {
+    const notice = vi.fn(() => ['移す地物の後の記録（3400年）でも、所属を同じように変えます。']);
+    const { unmount } = mount({ initialParentId: asFeatureId('agg'), carryNotice: notice });
+    expect(notice).toHaveBeenCalledWith({ kind: 'existing', parentId: asFeatureId('agg') }, [asFeatureId('lone')]);
+    expect(screen.getByTestId('reparent-preview').textContent).toContain('3400年）でも、所属を同じように変えます');
+    unmount();
+    notice.mockClear();
+    const none = mount({ initialChoice: REPARENT_CHOICE.None, carryNotice: notice });
+    expect(notice).toHaveBeenCalledWith({ kind: 'top' }, [asFeatureId('lone')]);
+    none.unmount();
+    notice.mockClear();
+    mount({ initialChoice: REPARENT_CHOICE.Create, carryNotice: notice });
+    // 名前が空のあいだは決定が無いので呼ばない。名前を入れると「新しく作る」を渡す。
+    expect(notice).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
+    expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')]);
+  });
+
+  it('既存の上位領域を選んでいないあいだは呼ばない', () => {
+    const notice = vi.fn(() => ['予告']);
+    mount({ carryNotice: notice });
+    expect(notice).not.toHaveBeenCalled();
   });
 });

@@ -297,7 +297,8 @@ describe('参照名 referenceName (FR-98) — 任意の文字列 1 件', () => {
 });
 
 describe('ui settings — semantic range/order enforcement (bug-hunt regression)', () => {
-  // Regression (bug-hunt): uiProjectSettingsSchema / uiAppSettingsSchema validated
+  // （アプリ全体設定の範囲は 1-3 からプロジェクトのファイルに入らないので、`shell/io/app-prefs.test.ts`
+  // が見る。）Regression (bug-hunt): uiProjectSettingsSchema / uiAppSettingsSchema validated
   // every numeric setting as a bare finite number with NO range or ordering
   // refinement. A crafted / corrupted manifest could therefore load with
   // timelineMinYear > timelineMaxYear, renderFps = 0, zoomMin > zoomMax,
@@ -396,15 +397,6 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
     expect(manifestSchema.safeParse(zeroWidth).success).toBe(false);
   });
 
-  it('rejects renderFps outside [1, 60] (0, negative, > 60)', () => {
-    for (const fps of [0, -10, 61]) {
-      const m = manifestWithUi((ui) => {
-        ui.app.renderFps = fps;
-      });
-      expect(manifestSchema.safeParse(m).success).toBe(false);
-    }
-  });
-
   it('rejects zoomMin > zoomMax (reversed) and out-of-boundary zoom', () => {
     const reversed = manifestWithUi((ui) => {
       ui.project.zoomMin = 50;
@@ -456,23 +448,6 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
       ui.project.gridSpacingDeg = 7; // not one of 5/10/15/30
     });
     expect(manifestSchema.safeParse(spacing).success).toBe(false);
-  });
-
-  it('rejects a negative snap distance and a non-integer / negative marker cap', () => {
-    const snap = manifestWithUi((ui) => {
-      ui.app.snapDistancePx = -5;
-    });
-    expect(manifestSchema.safeParse(snap).success).toBe(false);
-
-    const fractionalCap = manifestWithUi((ui) => {
-      ui.app.vertexMarkerCap = 12.5;
-    });
-    expect(manifestSchema.safeParse(fractionalCap).success).toBe(false);
-
-    const negativeCap = manifestWithUi((ui) => {
-      ui.app.vertexMarkerCap = -1;
-    });
-    expect(manifestSchema.safeParse(negativeCap).success).toBe(false);
   });
 
   it('reports the offending field path so the boundary can surface it (教訓5.26)', () => {
@@ -535,5 +510,56 @@ describe('parse boundary — version handling (受け入れ基準3, FR-104)', ()
     // A discriminated union surfaces a discriminant error fast for a bad version.
     const res = manifestSchema.safeParse({ version: 'tmap/2' });
     expect(res.success).toBe(false);
+  });
+});
+
+// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（`ui.app`）はプロジェクトのファイルに入れない
+// （アプリ側の設定ファイルへ移した）。書き出しは `ui.project` だけ。読むときに `ui.app` が
+// あっても読み捨てる ―― 実データを作る生成器（`derle-map-visualizer/gimoza.js`）がまだ書いて
+// いるので、断ると所有者の実データが開けなくなる。中身は見ない（範囲外でも通す）。
+describe('ui.app はプロジェクトのファイルに入れない（1-3）', () => {
+  const withUi = () => ({
+    ...richValidProject(),
+    uiSettings: {
+      project: {
+        projectName: 'p',
+        projectDescription: 'd',
+        equatorLengthKm: 40000,
+        flattening: 0,
+        timelineMinYear: 0,
+        timelineMaxYear: 10000,
+        gridVisible: true,
+        gridSpacingDeg: 10,
+        gridColor: '#888888',
+        gridOpacity: 0.5,
+        baseMapId: '',
+        areaLabelOccupancyThreshold: 0.02,
+        newAreaAutoColorDefault: true,
+        defaultPaletteTheme: 'default',
+        customPalette: [],
+        zoomMin: 1,
+        zoomMax: 50,
+      },
+    },
+  });
+
+  it('書き出しには ui.app が無い', () => {
+    const manifest = serialize(withUi()) as { ui?: Record<string, unknown> };
+    expect(manifest.ui).toBeDefined();
+    expect('app' in (manifest.ui ?? {})).toBe(false);
+  });
+
+  it('ui.app を持つファイルも読め、読んだ結果に ui.app は残らない（範囲外の値でも）', () => {
+    const manifest = serialize(withUi()) as Record<string, unknown> & {
+      ui: Record<string, unknown>;
+    };
+    const withApp = {
+      ...manifest,
+      ui: { ...manifest.ui, app: { snapDistancePx: -5, renderFps: 0, undoStackSize: 7 } },
+    };
+    const parsed = manifestSchema.safeParse(withApp);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect('app' in (parsed.data.ui ?? {})).toBe(false);
   });
 });

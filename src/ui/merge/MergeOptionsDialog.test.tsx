@@ -407,3 +407,29 @@ describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, revie
     expect(document.activeElement).toBe(confirmBtn);
   });
 });
+
+describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146）', () => {
+  const CANDIDATES = [
+    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },
+    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b' },
+  ] as const;
+
+  it('既存の上位領域を選んだときだけ、予告が出る', () => {
+    const notice = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? '上位領域「leaf-a」は1600年に終わるので、その年から最上位になります' : null));
+    render(
+      <MergeOptionsDialog
+        parentCandidates={CANDIDATES}
+        propertyCandidates={CANDIDATES}
+        buildNewProperties={() => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } })}
+        parentAbsenceNotice={notice}
+        onConfirm={vi.fn() as never}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('merge-parent-absence-notice')).toBeNull();
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    expect(screen.getByTestId('merge-parent-absence-notice').textContent).toContain('その年から最上位になります');
+    fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
+    expect(screen.queryByTestId('merge-parent-absence-notice')).toBeNull();
+  });
+});

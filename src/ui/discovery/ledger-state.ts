@@ -39,6 +39,15 @@ export interface LedgerState {
    * これが無いと「絞り込み中は親の三角を押しても畳めない」になる。
    */
   readonly collapsed: ReadonlySet<FeatureId>;
+  /**
+   * **選んだ地物を見せるために開いた親**（バグ狩り 2026-11-08 の 2 回目 1-6）。
+   *
+   * `expanded`（利用者が三角を押して開いた親）とは分ける。利用者が自分で開いた親は、絞り込みに
+   * 当たらない子も出す（押しても何も起きないボタンを作らないため）が、選んだ地物のために
+   * こちらで開いた親は、そうではない ―― 絞り込みの結果を、当たらない兄弟で埋めてはいけない。
+   * 同じ集合に入れると、一覧で 1 つ選んだあとの絞り込みで、親の下の兄弟が全部並んだ。
+   */
+  readonly revealed: ReadonlySet<FeatureId>;
   /** いまの作業のまとまり（無ければ null）。 */
   readonly bundle: Bundle | null;
   /** 束の未処理だけに絞るか。 */
@@ -64,6 +73,7 @@ export const DEFAULT_LEDGER_STATE: LedgerState = {
   query: '',
   expanded: new Set(),
   collapsed: new Set(),
+  revealed: new Set(),
   bundle: null,
   onlyUnfinished: false,
   marked: new Set(),
@@ -86,6 +96,9 @@ export function toggleExpanded(
 ): LedgerState {
   const expanded = new Set(state.expanded);
   const collapsed = new Set(state.collapsed);
+  const revealed = new Set(state.revealed);
+  // 利用者が押したので、どちらの向きでも「見せるために開いた」印は外す（以後は利用者の判断）。
+  revealed.delete(featureId);
   if (expandedNow) {
     expanded.delete(featureId);
     collapsed.add(featureId);
@@ -93,7 +106,7 @@ export function toggleExpanded(
     expanded.add(featureId);
     collapsed.delete(featureId);
   }
-  return { ...state, expanded, collapsed };
+  return { ...state, expanded, collapsed, revealed };
 }
 
 /** 展開を明示的に設定する（Ctrl+P や右クリックから 1 件を見せるときに使う）。 */
@@ -114,6 +127,28 @@ export function withExpanded(
     if (collapsed.delete(id)) changed = true;
   }
   return changed ? { ...state, expanded: next, collapsed } : state;
+}
+
+/**
+ * 選んだ地物を見せるために、その先祖を開く（Ctrl+P・束の送り・絞り込みで消えた選択）。
+ * 利用者が自分で開いたもの（`expanded`）には数えない（`LedgerState.revealed`）。
+ */
+export function withRevealed(
+  state: LedgerState,
+  featureIds: Iterable<FeatureId>,
+): LedgerState {
+  const revealed = new Set(state.revealed);
+  const collapsed = new Set(state.collapsed);
+  let changed = false;
+  for (const id of featureIds) {
+    if (!revealed.has(id) && !state.expanded.has(id)) {
+      revealed.add(id);
+      changed = true;
+    }
+    // 自分で畳んだ印は外す（`withExpanded` と同じ。外さないと選んだ行が出てこない）。
+    if (collapsed.delete(id)) changed = true;
+  }
+  return changed ? { ...state, revealed, collapsed } : state;
 }
 
 /**
@@ -165,10 +200,15 @@ export function reconcileLedgerToLive(
   }
   // **印も同じ理由で掃除する**（増分 7）。所属変更・削除で消えた id を残すと、
   // 「3 件をまとめて」の件数が実物と食い違う。
+  const revealed = new Set<FeatureId>();
+  for (const id of state.revealed) {
+    if (liveFeatureIds.has(id)) revealed.add(id);
+    else changed = true;
+  }
   const marked = new Set<FeatureId>();
   for (const id of state.marked) {
     if (liveFeatureIds.has(id)) marked.add(id);
     else changed = true;
   }
-  return changed ? { ...state, expanded, collapsed, marked } : state;
+  return changed ? { ...state, expanded, collapsed, revealed, marked } : state;
 }

@@ -15,7 +15,7 @@ import {
   nodeDiagnosticLogFs,
   nodeFsOps,
   readAppPrefs,
-  writeAppPrefs,
+  serialAppPrefsWriter,
   type AppPrefsEnv,
   pruneDiagnosticLogs,
 } from '../io';
@@ -550,6 +550,8 @@ function wireIpc(): void {
   diagnosticLogEnv = buildDiagnosticLogEnv();
   // 決定 (2): アプリ側の設定の置き場（userData 直下の 1 枚）。
   const appPrefsEnv: AppPrefsEnv = { fs: nodeAppPrefsFs, userDataDir: app.getPath('userData') };
+  // 書き込みは 1 本ずつ順に（読む → 併合 → 書く を同時に走らせると、先の分が消える。1-3）。
+  const writeAppPrefsInOrder = serialAppPrefsWriter(appPrefsEnv);
   const logEnv = diagnosticLogEnv;
   void pruneDiagnosticLogs(logEnv);
 
@@ -663,7 +665,7 @@ function wireIpc(): void {
     // 決定 (2): アプリ側の設定（userData の JSON 1 枚）。プロジェクトとは別の置き場で、
     // 「初回ガイドを今後出さない」のような **この PC の覚え書き**だけを持つ。
     readAppPrefs: () => readAppPrefs(appPrefsEnv),
-    writeAppPrefs: (patch) => writeAppPrefs(appPrefsEnv, patch),
+    writeAppPrefs: writeAppPrefsInOrder,
     // FR-107 close ブリッジ: レンダラの終了確認判定をガードのハブへ渡す（受け口は
     // ここ 1 箇所 = ipcMain.handle の多重登録なし）。payload の検証はハブ側。
     acceptCloseVerdict: (payload, senderId) => {
