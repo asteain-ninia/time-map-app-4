@@ -27,6 +27,9 @@ import { type AdjacencyGraph, neighborsOf } from './adjacency';
 import { deriveSelectedColor } from './color-math';
 import { baseColorCount, colorAtIndex, type Palette } from './palette';
 
+/** 保つ色を探すとき、基準色 1 色あたり何段の派生色まで調べるか（番号の上限 = 基準色数 × これ）。 */
+const KEEP_SEARCH_STEPS = 32;
+
 /** An empty pin map (the default: no manual fixed-colour neighbours to avoid). */
 const NO_PINS: ReadonlyMap<FeatureId, string> = new Map();
 
@@ -75,6 +78,7 @@ export function computeColorPlan(
   const chosenFill = new Map<FeatureId, string>();
   // 1 回目: 現在の色を保てる面を先に決める（新しい面が先に空き色を取って、保てた面を押し出さない）。
   if (keepFillById.size > 0) {
+    let keepIndexByFill: Map<string, number> | undefined;
     for (const id of graph.nodes) {
       if (!autoColorTargets.has(id)) continue;
       const keep = keepFillById.get(id);
@@ -87,10 +91,18 @@ export function computeColorPlan(
         }
       }
       if (blocked) continue;
-      const limit = baseColorCount(palette) + graph.nodes.length + 1;
-      let index = 0;
-      while (index < limit && colorAtIndex(palette, index) !== keep) index += 1;
-      if (index >= limit) continue; // パレットの色でない（手で塗った色など）→ 詰め直す側へ。
+      // 保つ色が「今のパレットから決定的に作れる色（基準色・派生色）」のどれかを調べる。前の塗り直しで
+      // 大きい番号の派生色になっていることがあるので、探す上限は今の面の数に縛らない（GPT の審査）。
+      if (keepIndexByFill === undefined) {
+        keepIndexByFill = new Map();
+        const limit = Math.max(baseColorCount(palette) * KEEP_SEARCH_STEPS, graph.nodes.length + 1);
+        for (let i = 0; i < limit; i += 1) {
+          const c = colorAtIndex(palette, i);
+          if (!keepIndexByFill.has(c)) keepIndexByFill.set(c, i);
+        }
+      }
+      const index = keepIndexByFill.get(keep);
+      if (index === undefined) continue; // パレットの色でない（手で塗った色など）→ 詰め直す側へ。
       plan.set(id, { colorIndex: index, fillColor: keep, selectedColor: deriveSelectedColor(keep) });
       chosenFill.set(id, keep);
     }

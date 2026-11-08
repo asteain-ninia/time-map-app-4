@@ -2386,3 +2386,31 @@ describe('保存の前の確認の板が出ている間の自動保存', () => {
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
   });
 });
+
+describe('1-4 の GPT の審査: 保存済みの背景地図へ取り消すと未保存の印が消える', () => {
+  it('保存 → 差し替えを確定 → 取り消し で projectDirty が false に戻り、バイトも元へ戻る', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const api = makeApi({
+      save: vi.fn(async () => ({ ok: true as const, path: '/tmp/p.gimoza' })),
+      saveAs: vi.fn(async () => ({ ok: true as const, path: '/tmp/p.gimoza' })),
+    });
+    const staging = new BasemapStaging();
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+        basemapStaging={staging} onBaseMapImageChange={vi.fn()} />,
+    );
+    await dispatchSave(registry, store);
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+
+    const before = store.getState().domain;
+    staging.remember(before.baseMap, staging.readCurrentBytes()!);
+    const nextRef = { source: REPLACED_BASEMAP_SOURCE, meta: before.baseMap.meta };
+    staging.remember(nextRef, validPng());
+    act(() => { store.getState().applyCommandResult({ ...before, baseMap: nextRef }, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(true);
+
+    act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(false);
+  });
+});

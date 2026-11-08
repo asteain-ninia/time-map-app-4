@@ -22,11 +22,20 @@ export interface StagedBaseMap {
 
 export class BasemapStaging {
   private staged: StagedBaseMap | null = null;
+  /** 選んだ回の世代。捨てる・選び直すたびに進め、古い回の遅れて終わった処理を登録させない。 */
+  private generation = 0;
   private readonly bytesByRef = new WeakMap<object, Uint8Array>();
   private currentBytes: () => Uint8Array | undefined = () => undefined;
 
-  /** 選んだ画像を置く（前に置いたものは捨てる）。 */
-  stage(next: StagedBaseMap): void {
+  /** 画像を選び始める。返す印を `stage` に渡す（GPT の審査: 捨てたあとに終わった処理を登録しない）。 */
+  begin(): number {
+    this.generation += 1;
+    return this.generation;
+  }
+
+  /** 選んだ画像を置く（前に置いたものは捨てる）。`ticket` が古い（捨てた・選び直した）なら登録しない。 */
+  stage(next: StagedBaseMap, ticket: number): void {
+    if (ticket !== this.generation) return;
     this.staged = next;
   }
 
@@ -44,6 +53,7 @@ export class BasemapStaging {
 
   /** 置いたものを捨てる（設定の［キャンセル］・板を閉じたとき）。 */
   discard(): void {
+    this.generation += 1;
     this.staged = null;
   }
 

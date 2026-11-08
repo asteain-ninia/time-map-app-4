@@ -415,10 +415,11 @@ export interface SessionStoreActions<S> {
   /**
    * 背景地図の画像のバイトが、取り消し・やり直し・差し替えの確定で入れ替わった（バグ狩り 2026-11-08-4
    * の 1-4）。バイトは領域の外にあり、領域の比べ方（source / meta だけ）には映らないので、保存した
-   * ファイルと違うかもしれない印を立て、未保存にする。印は実際の保存・読み込み・新規だけが下ろす。
+   * ファイルと違うかもしれない印を立て、未保存にする。印は実際の保存・読み込み・新規だけが下ろす
+   * （`matchesSaved` が真のとき、つまり保存済みの参照・バイトへ戻ったときは下ろして計算し直す）。
    * 領域の参照・履歴の印（`basemapReplaceNonce`）には触らない。
    */
-  markBaseMapBytesDirty(): void;
+  markBaseMapBytesDirty(matchesSaved?: boolean): void;
   /**
    * Whole-state replacement for a LOAD / NEW (教訓 5.2 全経路で破棄 / 5.22 確定後のみ).
    * Swaps the domain AND atomically discards every piece of session state tied to
@@ -1617,7 +1618,18 @@ export function createSessionStore<S>(
       });
     },
 
-    markBaseMapBytesDirty() {
+    markBaseMapBytesDirty(matchesSaved = false) {
+      if (matchesSaved) {
+        // 保存済みの参照・バイトへ戻った: 印を下ろし、ほかの基準で未保存かを計算し直す。
+        baseMapBytesDirtySinceSave = false;
+        const clean =
+          savedDomain !== null &&
+          domainEquals(get().domain, savedDomain) &&
+          settingsMatchSaved() &&
+          get().ledger.bundle === savedBundle;
+        set({ projectDirty: !clean });
+        return;
+      }
       baseMapBytesDirtySinceSave = true;
       if (!get().projectDirty) set({ projectDirty: true });
     },

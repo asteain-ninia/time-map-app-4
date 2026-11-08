@@ -531,7 +531,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       if (bytes === undefined || bytes === loadedAssetsRef.current.baseMapImage) return;
       loadedAssetsRef.current = { ...loadedAssetsRef.current, baseMapImage: bytes };
       onBaseMapImageChangeRef.current?.(bytes);
-      s.markBaseMapBytesDirty();
+      // 保存済みの基準と同じ参照・同じバイトへ戻ったなら、印は立てず（立っていれば下ろす）。
+      const last = lastWrittenRef.current?.snapshot;
+      const matchesSaved =
+        last !== undefined && last.domain.baseMap === ref && last.baseMapImage === bytes;
+      s.markBaseMapBytesDirty(matchesSaved);
     });
   }, [store, staging]);
 
@@ -1428,8 +1432,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const aspectPrompt = aspectPromptRef.current;
   useEffect(() => {
     if (api === null || registerBasemapReplace === undefined) return undefined;
-    const run = (): Promise<void> =>
-      runExclusive(() =>
+    const run = (): Promise<void> => {
+      // 選び始めの印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。
+      const ticket = staging.begin();
+      return runExclusive(() =>
         runBasemapReplace({
           // main opens the image dialog + reads the file; renderer gets bytes | null.
           pickImageBytes: () => api.openImage(),
@@ -1439,7 +1445,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
             // 設定の板の［保存］が、設定の変更と同じ 1 つの命令に入れて確定する（取り消しで戻る）。
             // ［キャンセル］は置いたものを捨てる。確定のあとの保存用・表示用のバイトは、下の購読が
             // 根の背景地図の参照から引いて合わせる（取り消し・やり直しでも同じ）。
-            staging.stage({ source, meta, bytes });
+            staging.stage({ source, meta, bytes }, ticket);
           },
           // FR-115: a rejected image surfaces its日本語 reason on the existing alert sink.
           notify: (message: string) => {
@@ -1457,6 +1463,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         if (result.tone === 'success') statusMessagesRef.current?.success(result.text);
         else statusMessagesRef.current?.notice(result.text);
       });
+    };
     const cleanup = registerBasemapReplace(run);
     return typeof cleanup === 'function' ? cleanup : undefined;
   }, [api, store, registerBasemapReplace, runExclusive, aspectPrompt]);

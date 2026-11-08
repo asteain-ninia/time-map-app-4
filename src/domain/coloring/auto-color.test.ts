@@ -86,3 +86,26 @@ describe('auto-color: determinism (受け入れ基準2)', () => {
     expect([...a.entries()]).toEqual([...b.entries()]);
   });
 });
+
+// GPT の審査（4 回目の 1-6）: 基準色 1 色のパレットで互いに隣り合う 4 面を 0〜3 番（派生色）に塗り、3 番の面を
+// 残して他を消すと、保つ色の探索上限が小さすぎて「パレットの外」と見なし、基準色へ変えていた。
+describe('computeColorPlan — 派生色も保つ（keepFillById）', () => {
+  it('3 番の派生色の面だけが残っても、衝突がないので色を変えない', () => {
+    const ids = ['a', 'b', 'c', 'd'].map((k) => asFeatureId(k));
+    const palette = { theme: 't', baseColors: ['#4e79a7'] };
+    const edges: AdjacencyEdge[] = [];
+    for (let i = 0; i < 4; i += 1) for (let j = i + 1; j < 4; j += 1) edges.push({ a: ids[i]!, b: ids[j]! });
+    const full = computeColorPlan(buildAdjacencyGraph(ids, edges), palette, new Set(ids));
+    const d = ids[3]!;
+    expect(full.get(d)!.colorIndex).toBe(3);
+    const keepFill = full.get(d)!.fillColor;
+    const alone = computeColorPlan(
+      buildAdjacencyGraph([d], []),
+      palette,
+      new Set([d]),
+      new Map(),
+      new Map([[d, keepFill]]),
+    );
+    expect(alone.get(d)!.fillColor).toBe(keepFill);
+  });
+});
