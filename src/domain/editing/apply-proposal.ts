@@ -2847,12 +2847,18 @@ function vertexTracksAfter(
   if (later.length === 0) return out;
   later.sort((a, b) => compareTime(a.entry.start, b.entry.start, calendar));
 
-  // 追っている頂点の今の姿（T の id → 今の id と座標）と、その逆引き（今の id → T の id）。
+  // 追っている頂点の今の姿（T の id → 今の id と座標）と、その逆引き（今の id → T の id の列。付け替えで 2 つの
+  // 追っている頂点が同じ id に合流することがある。GPT の審査 2）。
   const current = new Map<VertexId, VertexState>();
-  const byCurrent = new Map<VertexId, VertexId>();
+  const byCurrent = new Map<VertexId, VertexId[]>();
+  const link = (id: VertexId, origin: VertexId): void => {
+    const list = byCurrent.get(id);
+    if (list === undefined) byCurrent.set(id, [origin]);
+    else list.push(origin);
+  };
   for (const [id, coordinate] of targets) {
     current.set(id, { id, coordinate });
-    byCurrent.set(id, id);
+    link(id, id);
   }
   const moves = new Map<VertexId, VertexMove[]>();
   const note = (origin: VertexId, move: VertexMove): void => {
@@ -2862,26 +2868,35 @@ function vertexTracksAfter(
       moves.set(origin, list);
     }
     list.push(move);
-    byCurrent.delete(current.get(origin)!.id);
+    const was = current.get(origin)!.id;
     current.set(origin, { id: move.id, coordinate: move.coordinate });
-    byCurrent.set(move.id, origin);
+    if (was === move.id) return;
+    const rest = (byCurrent.get(was) ?? []).filter((o) => o !== origin);
+    if (rest.length === 0) byCurrent.delete(was);
+    else byCurrent.set(was, rest);
+    link(move.id, origin);
   };
-  /** 頂点表が持つ、追っている頂点（T の id → 表にある今の id）。`ids` は今の id → T の id。 */
-  const heldIn = (store: VertexStore, ids: ReadonlyMap<VertexId, VertexId>): Map<VertexId, VertexId> => {
+  /** 頂点表が持つ、追っている頂点（T の id → 表にある今の id）。今の逆引きで見る。 */
+  const heldIn = (store: VertexStore): Map<VertexId, VertexId> => {
     const held = new Map<VertexId, VertexId>();
-    if (store.byId.size < ids.size) {
+    if (store.byId.size < byCurrent.size) {
       for (const v of store.byId.values()) {
-        const origin = ids.get(v.id);
-        if (origin !== undefined) held.set(origin, v.id);
+        const origins = byCurrent.get(v.id);
+        if (origins !== undefined) for (const origin of origins) held.set(origin, v.id);
       }
     } else {
-      for (const [id, origin] of ids) if (getVertex(store, id) !== undefined) held.set(origin, id);
+      for (const [id, origins] of byCurrent) {
+        if (getVertex(store, id) !== undefined) for (const origin of origins) held.set(origin, id);
+      }
     }
     return held;
   };
-  // T 以前の錨が持つ追っている頂点は、T の id のまま。
-  const originIds = new Map<VertexId, VertexId>([...targets.keys()].map((id) => [id, id]));
-  const heldByEntry = new Map<AnchorEntry, ReadonlyMap<VertexId, VertexId>>();
+  /** その年に効いているどれかの記録が、まだその id を持っているか（持っていれば付け替えの確定ではない。GPT の審査 5）。 */
+  const heldAnywhereAt = (id: VertexId, at: TimePoint): boolean =>
+    histories.some((h) => {
+      const r = resolveAt(h.series, at, calendar);
+      return r.kind === 'present' && getVertex(r.entry.anchor.snapshot.vertices, id) !== undefined;
+    });
 
   let i = 0;
   while (i < later.length) {
@@ -2890,14 +2905,13 @@ function vertexTracksAfter(
     while (j < later.length && compareTime(later[j]!.entry.start, year, calendar) === 0) j += 1;
     const group = later.slice(i, j);
     i = j;
-    // 1. 同じ id の座標の変化。この年にまだ持たれている頂点も覚える。
-    const stillHeld = new Set<VertexId>();
+    // 1. 同じ id の座標の変化。
+    const heldThisYear = new Map<AnchorEntry, ReadonlyMap<VertexId, VertexId>>();
     for (const { entry } of group) {
       const store = entry.anchor.snapshot.vertices;
-      const held = heldIn(store, byCurrent);
-      heldByEntry.set(entry, held);
+      const held = heldIn(store);
+      heldThisYear.set(entry, held);
       for (const [origin, id] of held) {
-        stillHeld.add(origin);
         const now = current.get(origin)!;
         const body = getVertex(store, id)!;
         if (now.id === id && !quantizedEqual(body.coordinate, now.coordinate)) {
@@ -2905,24 +2919,25 @@ function vertexTracksAfter(
         }
       }
     }
-    // 2. 付け替え: 前の錨が持っていて、この年の錨が持たない頂点の、同じ隣に入った別の id。
+    // 2. 付け替え: 前の錨が持っていて、この年の錨が持たない頂点の、同じ隣に入った別の id。前の錨が持つ id は
+    //    **この年の手前の今の id** で見る（T 以前の錨でも、前の年に付け替えられた後の錨でも同じ。GPT の審査 3）。
     const replacements = new Map<VertexId, VertexState | null>();
     for (const { entry, prev } of group) {
       if (prev === undefined) continue;
-      const prevHeld =
-        heldByEntry.get(prev) ??
-        (compareTime(prev.start, anchorTime, calendar) <= 0 ? heldIn(prev.anchor.snapshot.vertices, originIds) : undefined);
-      if (prevHeld === undefined) continue;
-      for (const [origin, before] of prevHeld) {
-        if (stillHeld.has(origin) || current.get(origin)!.id !== before) continue;
-        const found = replacementIn(prev.anchor.snapshot, before, entry.anchor.snapshot);
+      const nowHeld = heldThisYear.get(entry)!;
+      let finder: ReplacementFinder | undefined;
+      for (const [origin, before] of heldIn(prev.anchor.snapshot.vertices)) {
+        if (nowHeld.has(origin) || replacements.get(origin) === null) continue;
+        finder ??= replacementFinder(prev.anchor.snapshot, entry.anchor.snapshot);
+        const found = finder(before);
         const known = replacements.get(origin);
         if (known === undefined) replacements.set(origin, found);
         else if (known !== null && (found === null || found.id !== known.id)) replacements.set(origin, null);
       }
     }
     for (const [origin, to] of replacements) {
-      if (to !== null) note(origin, { start: year, id: to.id, coordinate: to.coordinate });
+      if (to === null || heldAnywhereAt(current.get(origin)!.id, year)) continue;
+      note(origin, { start: year, id: to.id, coordinate: to.coordinate });
     }
   }
   for (const [origin, list] of moves) {
@@ -2938,45 +2953,88 @@ function citationLists(feature: Feature): readonly EdgeBearingList[] {
   return vertexIdLists(feature);
 }
 
+/** `before` の錨で引いていた id から、`after` の錨でその id の代わりに入った id と体を引く口。無ければ null。 */
+type ReplacementFinder = (id: VertexId) => VertexState | null;
+
+/** 並びの中の 1 つの頂点の居場所（地物・並びの種類・前後の隣・その並びの id の集合）。 */
+interface SlotOf {
+  readonly featureId: FeatureId;
+  readonly closed: boolean;
+  readonly p: VertexId | undefined;
+  readonly q: VertexId | undefined;
+  readonly ids: ReadonlySet<VertexId>;
+}
+
 /**
- * `before` の錨で `id` を引いていた地物が、`after` の錨で同じ隣（前後の頂点）に 1 つだけ入れている別の id と
- * その体。無い・2 つ以上ある・体が無いなら null。{@link vertexTracksAfter} の付け替えの読み方。
+ * 錨の組（`before` → `after`）の付け替えの読み方（{@link vertexTracksAfter}）: `before` で `id` を引いていた地物が、
+ * `after` で同じ隣（前後の頂点）に 1 つだけ入れている、前にその並びに無かった別の id とその体。無い・2 つ以上
+ * ある・体が無いなら null。呼ぶのは `after` がその id を持たないときだけ。
+ *
+ * 索引は組ごとに 1 度だけ作る（前の錨: id → 居場所、後の錨: 地物ごとに「前後の隣 → 候補」）ので、後の錨で多くの
+ * 頂点が消えていても、消えた頂点の数と並びの長さの和で済む（GPT の審査 6）。
  */
-function replacementIn(before: AnchorSnapshot, id: VertexId, after: AnchorSnapshot): VertexState | null {
-  const afterById = new Map(after.features.map((f) => [f.id, f]));
-  const found = new Set<VertexId>();
-  const same = (a: VertexId | undefined, b: VertexId | undefined): boolean => a === b;
-  for (const feature of before.features) {
-    const next = afterById.get(feature.id);
-    if (next === undefined || next.kind !== feature.kind) continue;
-    const lists = citationLists(feature);
-    const nextLists = citationLists(next);
-    for (const { ids, closed } of lists) {
-      const n = ids.length;
-      for (let k = 0; k < n; k += 1) {
-        if (ids[k] !== id) continue;
-        const p = closed ? ids[(k - 1 + n) % n] : ids[k - 1];
-        const q = closed ? ids[(k + 1) % n] : ids[k + 1];
-        if (p === id || q === id) continue;
-        for (const { ids: after2, closed: closed2 } of nextLists) {
-          if (closed2 !== closed || after2.includes(id)) continue;
-          const m = after2.length;
-          for (let x = 0; x < m; x += 1) {
-            const candidate = after2[x]!;
-            // 前から同じ並びに居た id は付け替え先ではない（4 角の輪では向かいの角が同じ隣を持つ）。
-            if (ids.includes(candidate)) continue;
-            const p2 = closed2 ? after2[(x - 1 + m) % m] : after2[x - 1];
-            const q2 = closed2 ? after2[(x + 1) % m] : after2[x + 1];
-            if ((same(p2, p) && same(q2, q)) || (same(p2, q) && same(q2, p))) found.add(candidate);
+function replacementFinder(before: AnchorSnapshot, after: AnchorSnapshot): ReplacementFinder {
+  const keyOf = (closed: boolean, p: VertexId | undefined, q: VertexId | undefined): string =>
+    `${closed ? 'c' : 'o'}|${p === undefined ? '' : String(p)}|${q === undefined ? '' : String(q)}`;
+  let slots: Map<VertexId, SlotOf[]> | undefined;
+  const slotsOf = (id: VertexId): readonly SlotOf[] => {
+    if (slots === undefined) {
+      slots = new Map();
+      for (const feature of before.features) {
+        for (const { ids, closed } of citationLists(feature)) {
+          const n = ids.length;
+          const set = new Set(ids);
+          for (let k = 0; k < n; k += 1) {
+            const p = closed ? ids[(k - 1 + n) % n] : ids[k - 1];
+            const q = closed ? ids[(k + 1) % n] : ids[k + 1];
+            const own = ids[k]!;
+            if (p === own || q === own) continue;
+            const list = slots.get(own);
+            const slot: SlotOf = { featureId: feature.id, closed, p, q, ids: set };
+            if (list === undefined) slots.set(own, [slot]);
+            else list.push(slot);
           }
         }
       }
     }
-  }
-  if (found.size !== 1) return null;
-  const [to] = found;
-  const body = getVertex(after.vertices, to!);
-  return body === undefined ? null : { id: to!, coordinate: body.coordinate };
+    return slots.get(id) ?? [];
+  };
+  const afterById = new Map(after.features.map((f) => [f.id, f]));
+  const indexes = new Map<FeatureId, Map<string, VertexId[]>>();
+  const indexOf = (feature: Feature): Map<string, VertexId[]> => {
+    let index = indexes.get(feature.id);
+    if (index !== undefined) return index;
+    index = new Map();
+    for (const { ids, closed } of citationLists(feature)) {
+      const m = ids.length;
+      for (let x = 0; x < m; x += 1) {
+        const p = closed ? ids[(x - 1 + m) % m] : ids[x - 1];
+        const q = closed ? ids[(x + 1) % m] : ids[x + 1];
+        for (const key of [keyOf(closed, p, q), keyOf(closed, q, p)]) {
+          const list = index.get(key);
+          if (list === undefined) index.set(key, [ids[x]!]);
+          else list.push(ids[x]!);
+        }
+      }
+    }
+    indexes.set(feature.id, index);
+    return index;
+  };
+  return (id) => {
+    const found = new Set<VertexId>();
+    for (const slot of slotsOf(id)) {
+      const next = afterById.get(slot.featureId);
+      if (next === undefined) continue;
+      for (const candidate of indexOf(next).get(keyOf(slot.closed, slot.p, slot.q)) ?? []) {
+        // 前から同じ並びに居た id は付け替え先ではない（4 角の輪では向かいの角が同じ隣を持つ）。
+        if (candidate !== id && !slot.ids.has(candidate)) found.add(candidate);
+      }
+    }
+    if (found.size !== 1) return null;
+    const [to] = found;
+    const body = getVertex(after.vertices, to!);
+    return body === undefined ? null : { id: to!, coordinate: body.coordinate };
+  };
 }
 
 /** その頂点が `at` の年に持つべき id と座標（`at` 以前の最後の変化点。無ければ T の id と座標）。 */
@@ -2989,10 +3047,16 @@ function trackStateAt(origin: VertexId, track: VertexTrack, at: TimePoint, calen
   return out;
 }
 
-/** その頂点が T から先に持つ id の列（T の id → 付け替え先の順。重複なし）。 */
-function trackIdsOf(origin: VertexId, track: VertexTrack): readonly VertexId[] {
+/**
+ * その頂点が T から `at` の年までに持った id の列（T の id → 付け替え先の順。重複なし）。`at` より後に初めて
+ * 現れる id は入れない（その id を別の吸着で先に引いている錨を、古い id へ巻き戻さないため。GPT の審査 4）。
+ */
+function trackIdsUntil(origin: VertexId, track: VertexTrack, at: TimePoint, calendar: Calendar): readonly VertexId[] {
   const ids: VertexId[] = [origin];
-  for (const move of track.moves) if (!ids.includes(move.id)) ids.push(move.id);
+  for (const move of track.moves) {
+    if (compareTime(move.start, at, calendar) > 0) break;
+    if (!ids.includes(move.id)) ids.push(move.id);
+  }
   return ids;
 }
 
@@ -3012,7 +3076,7 @@ function alignSnapshotToTracks(
   citedOnly: boolean,
 ): AnchorSnapshot | null {
   const remap = new Map<VertexId, VertexId>();
-  const bodies: Vertex[] = [];
+  const bodies = new Map<VertexId, Vertex>();
   let cited: Set<VertexId> | undefined;
   const isCited = (id: VertexId): boolean => {
     if (cited === undefined) {
@@ -3021,29 +3085,35 @@ function alignSnapshotToTracks(
     }
     return cited.has(id);
   };
+  const mapped = (id: VertexId): VertexId => remap.get(id) ?? id;
   for (const [origin, track] of tracks) {
     const want = trackStateAt(origin, track, at, calendar);
-    const stale = trackIdsOf(origin, track).find((id) => id !== want.id && getVertex(snap.vertices, id) !== undefined);
-    if (stale !== undefined) {
-      if (!isCited(stale)) continue;
+    const stale = trackIdsUntil(origin, track, at, calendar).find(
+      (id) => id !== want.id && getVertex(snap.vertices, id) !== undefined,
+    );
+    if (stale !== undefined && isCited(stale)) {
+      // 同じ並びがその年の id も引いている（ここまでの付け替えで引くようになったものも含む）なら、付け替えると
+      // 潰れるので触らない（GPT の審査 1）。その場合でも、下でその年の id の体は揃える（GPT の審査 2）。
       const collapses = snap.features.some((f) =>
-        citationLists(f).some(({ ids }) => ids.includes(stale) && ids.includes(want.id)),
+        citationLists(f).some(({ ids }) => ids.includes(stale) && ids.some((id) => mapped(id) === want.id)),
       );
-      if (collapses) continue;
-      remap.set(stale, want.id);
-      bodies.push(createVertex(want.id, want.coordinate));
-      continue;
+      if (!collapses) {
+        remap.set(stale, want.id);
+        bodies.set(want.id, createVertex(want.id, want.coordinate));
+        continue;
+      }
     }
     const held = getVertex(snap.vertices, want.id);
     if (held === undefined || quantizedEqual(held.coordinate, want.coordinate)) continue;
     if (citedOnly && !isCited(want.id)) continue;
-    bodies.push(createVertex(want.id, want.coordinate));
+    bodies.set(want.id, createVertex(want.id, want.coordinate));
   }
-  if (remap.size === 0 && bodies.length === 0) return null;
-  if (remap.size === 0) return createAnchorSnapshot(snap.features, overlayBodies(snap.vertices, bodies));
+  if (remap.size === 0 && bodies.size === 0) return null;
+  const overlaid = overlayBodies(snap.vertices, [...bodies.values()]);
+  if (remap.size === 0) return createAnchorSnapshot(snap.features, overlaid);
   const features = snap.features.map((f) => repointThroughRemap(f, remap));
   // 付け替えで引かれなくなった古い id の体は剪定する（付け替えの確定と同じ `remapVertexStore`）。
-  return createAnchorSnapshot(features, remapVertexStore(overlayBodies(snap.vertices, bodies), [], features));
+  return createAnchorSnapshot(features, remapVertexStore(overlaid, [], features));
 }
 
 /** 頂点表に `bodies` を重ねる（同じ id は `bodies` が勝つ）。 */
