@@ -24,7 +24,6 @@ import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
 import type { Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
-import { findHistoryContaining } from '../domain/editing/apply-proposal';
 import { featureByIdAt } from './live-lookup';
 import {
   createEditProposal,
@@ -109,9 +108,11 @@ export function ringIdForVertexInFeature(
  * 後の年に錨があれば地物はその年から再び現れる（その年に編集した形が次の錨まで効くのと同じ作り）。
  * 板は「この年からこの地物そのものが消えます」とだけ言っていたので、後の年に現れることを言わなかった。
  *
- * 見るのは確定が書き換える系列（`findHistoryContaining`。集約地物の下に居る子なら親の系列）で、`at`
- * より後に始まり、その地物が載っている最初の錨の開始を返す。無ければ null（全部の年から、または
- * その年から先は存在しない）。純粋。
+ * 確定が書き換えるのは `at` の時点でこの地物を載せている系列（`findHistoryContaining`。集約地物の下に
+ * 居る子なら親の系列）の写しだけで、**ほかの系列にある後の記録は残る**（GPT の審査 2: 500 年は上位領域 P、
+ * 2000 年 6 月 15 日からは別の上位領域 Q の系列に載っている面）。だから探すのは、この地物を載せている
+ * **全部の系列**の、`at` より後に始まる錨のうちいちばん早い開始。無ければ null（その年から先は存在しない）。
+ * 純粋。
  */
 export function reappearsAfterSliceDelete(
   root: DomainProject,
@@ -119,13 +120,14 @@ export function reappearsAfterSliceDelete(
   at: TimePoint,
   calendar: Calendar,
 ): TimePoint | null {
-  const found = findHistoryContaining(root, featureId, at, calendar);
-  if (found === undefined) return null;
   let best: TimePoint | null = null;
-  for (const entry of found.history.series.entries) {
-    if (compare(entry.start, at, calendar) <= 0) continue;
-    if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
-    if (best === null || compare(entry.start, best, calendar) < 0) best = entry.start;
+  for (const history of root.histories) {
+    for (const entry of history.series.entries) {
+      if (compare(entry.start, at, calendar) <= 0) continue;
+      if (best !== null && compare(entry.start, best, calendar) >= 0) continue;
+      if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
+      best = entry.start;
+    }
   }
   return best;
 }
