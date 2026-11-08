@@ -33,7 +33,7 @@ import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
-import { serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
+import { projectsEqual, serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
 // deserialize は persistence の内側専用（R8）。このテストが自分で書き出した保存形を読むときだけ使う
 // （persistence/round-trip.test.ts と同じ使い方）。
 // eslint-disable-next-line no-restricted-imports
@@ -164,11 +164,16 @@ function issues(root: DomainProject): string[] {
   );
 }
 
+/** 保存して開き直した写し。 */
+function reopened(root: DomainProject): DomainProject {
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
+  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`parse:${parsed.outcome}`);
+  return deserialize(parsed.manifest);
+}
+
 /** 保存して開き直した写しにも、読み込みの検査が何も言わない。 */
 function issuesAfterReopen(root: DomainProject): string[] {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) return [`parse:${parsed.outcome}`];
-  return issues(deserialize(parsed.manifest));
+  return issues(reopened(root));
 }
 
 describe('B160: 所属を変えたあと、移す地物の後の年の記録', () => {
@@ -591,6 +596,22 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
     expect(childIdsAt(after, 'N', 3500)).toEqual(['E', 'G', 'Q']);
     expect(issues(after)).toEqual([]);
     expect(issuesAfterReopen(after)).toEqual([]);
+  });
+
+  it('保存して開き直しても印は残り（往復で同じ）、開き直した写しで N の終わりを外しても P は戻らない（GPT の審査）', () => {
+    const before = endHere(project(), 'N', 3400);
+    const independent = reparent(before, ['P'], parentNone, 3200).next;
+    const copy = reopened(independent);
+    expect(projectsEqual(copy, independent)).toBe(true);
+    expect(markedAt(copy, 'P', 3200)).toBe(true);
+    expect(markedAt(copy, 'P', 3400)).toBe(true);
+    expect(markedAt(copy, 'Q', 3400)).toBe(false);
+    const { root: after, restored } = setEndHere(copy, 'N', 3300, null);
+    expect(restored).toEqual(['E', 'G', 'Q']);
+    expect(parentAt(after, 'P', 3500)).toBeNull();
+    expect(markedAt(after, 'P', 3500)).toBe(true);
+    expect(issues(after)).toEqual([]);
+    expect(projectsEqual(reopened(after), after)).toBe(true);
   });
 
   it('症状の出ない入力: 所属変更していなければ、4 州とも N の下へ戻る（今までどおり）', () => {
