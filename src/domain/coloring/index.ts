@@ -71,6 +71,7 @@ export {
 
 export {
   type FeatureColorPort,
+  type FeatureColorWrite,
   type AdjacencyTransition,
   type PaletteTransition,
   RECOLOR_COMMAND_KIND,

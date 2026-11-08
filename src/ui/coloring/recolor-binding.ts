@@ -27,6 +27,7 @@ import type { Command } from '../../domain/command/command';
 import {
   type AdjacencyTransition,
   type FeatureColorPort,
+  type FeatureColorWrite,
   type Palette,
   type PaletteTransition,
   DEFAULT_PALETTE,
@@ -34,14 +35,17 @@ import {
   createPalette,
 } from '../../domain/coloring';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
-import { rewriteFeatureColorAtTime } from '../../domain/editing/apply-proposal';
-import { FEATURE_KIND } from '../../domain/feature';
+import {
+  rewriteFeatureColorAtTime,
+  rewriteFeatureColorsAtTime,
+} from '../../domain/editing/apply-proposal';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { getCalendar, type Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt, verticesAt } from '../live-lookup';
 
 /** The concrete live root the recolor is wired against (== consistency-binding's DomainRoot). */
 export type DomainRoot = DomainProject;
@@ -74,9 +78,13 @@ export function paletteFromRoot(root: DomainRoot): Palette {
  * so the planner never targets one, keeping plan and state in agreement.
  */
 export function domainRootColorPort(time: TimePoint, calendar: Calendar): FeatureColorPort<DomainRoot> {
+  // その年に居る地物を id で引く表を、根ごとに 1 度だけ作る（`featureByIdAt` と同じく、同じ id が
+  // 2 つあれば先のもの）。塗り直しの計画は対象の全部について色を読むので、毎回並びを頭から
+  // 探すと件数の 2 乗になる（4 回目のバグ狩りの 1-2。5,000 件で 1 回に約 20ms）。
+  const byIdOf = createFeatureByIdAt(time);
   return {
     colorOf(root: DomainRoot, id: FeatureId): ColorInfo | null {
-      const feature = featureByIdAt(root, time, id);
+      const feature = byIdOf(root).get(id);
       return feature === undefined ? null : feature.color;
     },
     autoColorEnabledById(root: DomainRoot): ReadonlyMap<FeatureId, boolean> {
@@ -92,10 +100,41 @@ export function domainRootColorPort(time: TimePoint, calendar: Calendar): Featur
     withColor(root: DomainRoot, id: FeatureId, color: ColorInfo): DomainRoot {
       // Guard the lossless no-op identity contract: an absent feature returns the
       // SAME root (colorOf reports null for it, so it is never planned anyway).
-      if (featureByIdAt(root, time, id) === undefined) return root;
+      if (!byIdOf(root).has(id)) return root;
       const histories = rewriteFeatureColorAtTime(root.histories, id, color, time, calendar);
       return { ...root, histories };
     },
+    // 塗り直しの数千件をまとめて書く（4 回目のバグ狩りの 1-2）。1 件ずつの withColor は、書くたびに
+    // 根が新しくなるので `featuresAt` の覚えが外れ、居るかの確かめのたびに全系列を引き直していた
+    // （件数 × 系列数。5,000 件で 1 件消すと 0 年で約 1 秒、3000 年で約 3 秒）。居るかは最初の根で
+    // 1 度だけ見る ―― 色だけの書き込みは、その年に居る地物の顔ぶれを変えないので、1 件ずつ書いて
+    // 毎回確かめたのと同じ答えになる。居ない地物は 1 件ずつのときと同じく書かない。
+    withColors(root: DomainRoot, writes: readonly FeatureColorWrite[]): DomainRoot {
+      const present = byIdOf(root);
+      const live = writes
+        .filter((w) => present.has(w.id))
+        .map((w) => ({ featureId: w.id, color: w.color }));
+      if (live.length === 0) return root;
+      const histories = rewriteFeatureColorsAtTime(root.histories, live, time, calendar);
+      return { ...root, histories };
+    },
+  };
+}
+
+/**
+ * `time` に居る地物を id で引く表を、根ごとに覚えて返す口を作る（純粋。根は変えない値なので、
+ * 同じ根には同じ表を返す）。中身は `featuresAt(root, time)` の並びで、同じ id は先のものを取る
+ * ―― `featureByIdAt`（live-lookup）の `find` と同じ答え。
+ */
+function createFeatureByIdAt(time: TimePoint): (root: DomainRoot) => ReadonlyMap<FeatureId, Feature> {
+  const memo = new WeakMap<DomainRoot, ReadonlyMap<FeatureId, Feature>>();
+  return (root) => {
+    const known = memo.get(root);
+    if (known !== undefined) return known;
+    const byId = new Map<FeatureId, Feature>();
+    for (const f of featuresAt(root, time)) if (!byId.has(f.id)) byId.set(f.id, f);
+    memo.set(root, byId);
+    return byId;
   };
 }
 

@@ -1,0 +1,158 @@
+// 色の書き込みをまとめて行う `rewriteFeatureColorsAtTime` が、1 件ずつ `rewriteFeatureColorAtTime`
+// を重ねたのと同じ系列を返すことの検査（4 回目のバグ狩りの 1-2）。
+//
+// まとめ書きは「どの系列に書くか」を元の系列の並びで 1 度だけ探し、同じ系列への書き込みを並びの
+// 順に重ねる。これが 1 件ずつ（書くたびに探し直す）と同じになるのは、色だけの書き込みがその年に
+// 効いている錨の地物の顔ぶれを変えないから。探し方の 3 段（自分の系列・載せている系列・どこにも
+// 居ないときの受け皿）と、同じ系列に 2 件書く形・錨の差し込みと書き替えの両方を揃えて比べる。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
+import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
+import {
+  createAggregateFeature,
+  createLeafFeature,
+  referencedVertexIds,
+  type Feature,
+} from '../feature';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import { createShape, createTerritoryRing } from '../ring';
+import { getCalendar } from '../time/calendar';
+import { timePointYear, type TimePoint } from '../time/time-point';
+import { createVertex, createVertexStore } from '../vertex';
+
+import {
+  rewriteFeatureColorAtTime,
+  rewriteFeatureColorsAtTime,
+  type FeatureColorWrite,
+} from './apply-proposal';
+
+const calendar = getCalendar('gregorian');
+
+function color(fill: string): ColorInfo {
+  return createColorInfo(true, fill, fill, '#0d0d0d');
+}
+
+function leaf(id: string, parent?: string): Feature {
+  const vids = [0, 1, 2].map((k) => asVertexId(`${id}-v${String(k)}`));
+  return createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(id, 0, 9999),
+    color('#90caf9'),
+    createShape([createTerritoryRing(asRingId(`${id}-r`), vids)]),
+    parent === undefined ? {} : { parentId: asFeatureId(parent) },
+  );
+}
+
+function verticesOf(features: readonly Feature[]): ReturnType<typeof createVertexStore> {
+  return createVertexStore(
+    [...new Set(features.flatMap((f) => referencedVertexIds(f)))].map((v, i) =>
+      createVertex(v, { lon: i, lat: 0 }),
+    ),
+  );
+}
+
+function entry(
+  anchorId: string,
+  features: readonly Feature[],
+  start: number,
+  end: number | null = null,
+): AnchorEntry {
+  return createAnchorEntry(
+    createAnchor(asAnchorId(anchorId), createAnchorSnapshot([...features], verticesOf(features))),
+    timePointYear(start),
+    end === null ? null : timePointYear(end),
+  );
+}
+
+function history(owner: string, entries: AnchorEntry[]): FeatureHistory {
+  return { featureId: asFeatureId(owner), series: { entries } };
+}
+
+/**
+ * 段 1〜3 と、同じ系列に 2 件書く形を全部含む系列の並び。
+ * - A・B: 自分の系列を持つ面（0 年に錨 1 本。A は 2000 年にも錨）。
+ * - P: 集約地物。下位領域 C1・C2 は P の錨に居候する（段 2。同じ系列に 2 件書く）。
+ * - D: 同じ持ち主の系列が 2 本ある壊れた形（0〜999 年と 1000 年〜）。後の年は 2 本目へ書く（段 2）。
+ * - G: 1000 年からしか居ない面（0 年に書くと段 3 の受け皿になる）。
+ * - E: 0〜1500 年で終わる面（終わりの後の年に書くと段 3）。
+ */
+function fixture(): readonly FeatureHistory[] {
+  const p = createAggregateFeature(
+    asFeatureId('P'),
+    createBasicAttributes('P', 0, 9999),
+    color('#000000'),
+    [asFeatureId('C1'), asFeatureId('C2')],
+  );
+  return [
+    history('A', [entry('A@0', [leaf('A')], 0), entry('A@2000', [leaf('A')], 2000)]),
+    history('B', [entry('B@0', [leaf('B')], 0)]),
+    history('P', [entry('P@0', [leaf('C1', 'P'), leaf('C2', 'P'), p], 0)]),
+    history('D', [entry('D@0', [leaf('D')], 0, 1000)]),
+    history('D', [entry('D@1000', [leaf('D')], 1000)]),
+    history('G', [entry('G@1000', [leaf('G')], 1000)]),
+    history('E', [entry('E@0', [leaf('E')], 0, 1500)]),
+  ];
+}
+
+function sequential(
+  histories: readonly FeatureHistory[],
+  writes: readonly FeatureColorWrite[],
+  at: TimePoint,
+): readonly FeatureHistory[] {
+  let next = histories;
+  for (const w of writes) next = rewriteFeatureColorAtTime(next, w.featureId, w.color, at, calendar);
+  return next;
+}
+
+const ALL: readonly FeatureId[] = ['A', 'B', 'C1', 'C2', 'D', 'G', 'E', 'P', 'ghost'].map((id) =>
+  asFeatureId(id),
+);
+
+describe('rewriteFeatureColorsAtTime — 1 件ずつ重ねたのと同じ系列（1-2）', () => {
+  for (const year of [0, 999, 1000, 1200, 2000, 3000]) {
+    it(`${String(year)} 年に全部の地物へ書く`, () => {
+      const at = timePointYear(year);
+      const writes = ALL.map((featureId, i) => ({ featureId, color: color(`#00000${String(i)}`) }));
+      const base = fixture();
+      expect(rewriteFeatureColorsAtTime(base, writes, at, calendar)).toEqual(
+        sequential(base, writes, at),
+      );
+    });
+  }
+
+  it('同じ系列の下位領域 2 件を逆の順でも、同じ地物へ 2 度書いても同じ', () => {
+    const at = timePointYear(500);
+    const base = fixture();
+    const writes: FeatureColorWrite[] = [
+      { featureId: asFeatureId('C2'), color: color('#111111') },
+      { featureId: asFeatureId('C1'), color: color('#222222') },
+      { featureId: asFeatureId('C2'), color: color('#333333') },
+      { featureId: asFeatureId('A'), color: color('#444444') },
+    ];
+    expect(rewriteFeatureColorsAtTime(base, writes, at, calendar)).toEqual(
+      sequential(base, writes, at),
+    );
+  });
+
+  it('書き込みが無ければ、元の並びをそのまま返す', () => {
+    const base = fixture();
+    expect(rewriteFeatureColorsAtTime(base, [], timePointYear(0), calendar)).toBe(base);
+  });
+
+  it('1 件ずつのときと同じく、書かない系列は同じものを使い回す', () => {
+    const base = fixture();
+    const next = rewriteFeatureColorsAtTime(
+      base,
+      [{ featureId: asFeatureId('B'), color: color('#555555') }],
+      timePointYear(0),
+      calendar,
+    );
+    expect(next[0]).toBe(base[0]);
+    expect(next[1]).not.toBe(base[1]);
+    expect(next[2]).toBe(base[2]);
+  });
+});
