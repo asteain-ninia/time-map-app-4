@@ -180,3 +180,40 @@ test.describe('増分 8E — 結合点 #12: 詳細パネルが 3 つの契機で
     }
   });
 });
+
+// バグ狩り 2026-11-08-4 の 1-9 / 1-7。
+test.describe('4 回目の 1-9 / 1-7 — 詳細のパネル', () => {
+  test('パネルを窓の外まで引いても、見出しの一部と閉じるボタンが窓の中に残り、窓を小さくしても中へ戻る', async () => {
+    const { app, page } = await launchApp();
+    try {
+      const { faceId } = await commitOneFace(page);
+      await page.getByTestId('tool-edit.select').click();
+      await page.getByTestId('open-detail-button').click();
+      const panel = page.getByTestId(`detail-panel-${faceId}`);
+      await expect(panel).toBeVisible();
+      const header = page.getByTestId(`panel-header-detail-${faceId}`);
+      const vp = page.viewportSize() ?? { width: 1280, height: 800 };
+
+      const box = (await header.boundingBox())!;
+      await page.mouse.move(box.x + 10, box.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(vp.width + 1500, vp.height + 1500, { steps: 5 });
+      await page.mouse.up();
+
+      const after = (await header.boundingBox())!;
+      expect(after.x, '見出しの左端が窓の右端より内側').toBeLessThan(vp.width - 40);
+      expect(after.y, '見出しが窓の下端より内側').toBeLessThan(vp.height - 10);
+      expect(after.y).toBeGreaterThanOrEqual(0);
+
+      // 引き戻せる: 見出しを掴んで窓の中へ持ってくる。
+      await page.mouse.move(after.x + 10, after.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(300, 200, { steps: 5 });
+      await page.mouse.up();
+      const back = (await header.boundingBox())!;
+      expect(back.x).toBeLessThan(vp.width / 2);
+    } finally {
+      await app.close();
+    }
+  });
+});

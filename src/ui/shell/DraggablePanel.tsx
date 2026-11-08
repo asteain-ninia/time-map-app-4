@@ -7,10 +7,10 @@
 // map input layer behind it; the layering is expressed via z-index + an overlay
 // the caller can place. Content is provided by later units (spec スコープ).
 
-import { type ReactNode } from 'react';
+import { useCallback, useRef, type ReactNode } from 'react';
 
 import { useDrag } from './useDrag';
-import type { Point } from './drag';
+import { clampPanelPosition, type Point } from './drag';
 import { SHELL_TEXT } from './strings';
 
 export interface DraggablePanelProps {
@@ -28,10 +28,26 @@ export interface DraggablePanelProps {
 
 export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
   const { id, title, initialPosition, zIndex, onFocusPanel, onClose, children } = props;
-  const drag = useDrag(initialPosition);
+  // 窓の外まで引けて戻せなくなるのを防ぐ（4 回目の 1-9）。見出しの一部は窓の中に残す。
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const clamp = useCallback(
+    (p: Point): Point =>
+      clampPanelPosition(
+        p,
+        {
+          width: panelRef.current?.offsetWidth ?? 0,
+          headerHeight: headerRef.current?.offsetHeight ?? 0,
+        },
+        { width: window.innerWidth, height: window.innerHeight },
+      ),
+    [],
+  );
+  const drag = useDrag(initialPosition, undefined, clamp);
 
   return (
     <div
+      ref={panelRef}
       className="draggable-panel"
       data-testid={`panel-${id}`}
       data-panel-id={id}
@@ -45,6 +61,7 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
       onPointerDownCapture={() => onFocusPanel?.(id)}
     >
       <div
+        ref={headerRef}
         className="draggable-panel__header"
         data-testid={`panel-header-${id}`}
         onPointerDown={(e) => drag.onPointerDown(e)}
