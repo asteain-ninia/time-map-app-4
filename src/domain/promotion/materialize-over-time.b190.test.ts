@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, createAggregateFeature, createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
 import { createGeoParams } from '../geo/geo-params';
 import { buildForest } from '../hierarchy/forest';
@@ -372,5 +372,114 @@ describe('B190 — 既にある直轄領を使い回す（追加の後始末の�
     expect(areaAt(s, P, 1100)).toBeCloseTo(1600, 6);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
+  });
+});
+
+// --- B192 の直しで増えた割り方（GPT の審査 2026-11-08 の 1・2） ----------------------------------------
+//
+// 直轄領は子の境の頂点を子の id で引くので、境の頂点の体が変わる年では直轄領も割らないと、同じ id の体が年の間で
+// 食い違う。子が集約地物のとき、(1) 孫の錨の年も候補に入れる、(2) 和の形が同じでも境の上の頂点（隣り合う孫の
+// 継ぎ目）が動いたら割る。
+
+/** 集約地物（親 P、子 childIds）を `years` の錨で持つ記録。 */
+function aggregateHistory(id: string, childIds: readonly string[], years: readonly number[]): FeatureHistory {
+  const feature = createAggregateFeature(
+    asFeatureId(id),
+    createBasicAttributes(id, 1000, 1000),
+    COLOR,
+    childIds.map((c) => asFeatureId(c)),
+    { parentId: P },
+  );
+  return {
+    featureId: asFeatureId(id),
+    series: {
+      entries: years.map((year) =>
+        createAnchorEntry(
+          createAnchor(asAnchorId(`a-${id}-${String(year)}`), { features: [feature], vertices: createVertexStore([]) }),
+          Y(year),
+          null,
+        ),
+      ),
+    },
+  };
+}
+
+const citedAt = (root: DomainProject, id: FeatureId, year: number): readonly string[] => {
+  const f = at(root, year).find((x) => x.id === id);
+  if (f === undefined || f.kind !== FEATURE_KIND.Leaf) return [];
+  return f.shape.rings.flatMap((r) => r.vertexIds.map((v) => String(v)));
+};
+
+describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点が動く年も含む（$name）', ({ options }) => {
+  const D = asFeatureId('D');
+
+  it('子 D が集約地物で、孫 G の角 g3 だけが 1100 年に (20,20) → (18,18) へ動く（D の錨は 1000 年だけ）: 直轄領は 1000・1100 に割れ、g3 を引き、検査は何も言わない', () => {
+    const g = (ne: readonly [number, number]) =>
+      face('G', 'G', [['g0', 10, 10], ['g1', 20, 10], ['g3', ne[0], ne[1]], ['g2', 10, 20]], D);
+    const root = project([
+      history('P', [{ year: 1000, face: parentP() }]),
+      aggregateHistory('D', ['G'], [1000]),
+      history('G', [
+        { year: 1000, face: g([20, 20]) },
+        { year: 1100, face: g([18, 18]) },
+      ]),
+    ]);
+    const s = materializeDirectDomainOverTime(root, P, calendar, options);
+    expect(s).not.toBe(root);
+    const dd = [...directDomainIds(s)][0]!;
+    expect(citedAt(s, dd, 1000)).toContain('g3');
+    expect(startsOf(s, dd)).toEqual([1000, 1100]);
+    expect(startsOf(s, P)).toEqual([1000]);
+    expect(areaAt(s, dd, 1000)).toBeCloseTo(1500, 6);
+    // 1100 年の G は (10,10)(20,10)(18,18)(10,20) の 80。直轄領は 1520、P は 1600 のまま。
+    expect(areaAt(s, dd, 1100)).toBeCloseTo(1520, 6);
+    expect(areaAt(s, P, 1100)).toBeCloseTo(1600, 6);
+    expect(loadIssues(s)).toEqual([]);
+    expect(reloadIssues(s)).toEqual([]);
+  });
+
+  it('子 D の下の孫 A・B が隣り合い、継ぎ目の頂点 (20,10)(20,20) が 1100 年に経度 22 へ動く（D の和は同じ長方形）: 直轄領は 1100 年でも割れて継ぎ目を引き、検査は何も言わない', () => {
+    const a = (x: number) => face('A', 'A', [['a0', 10, 10], ['j0', x, 10], ['j1', x, 20], ['a1', 10, 20]], D);
+    const b = (x: number) => face('B', 'B', [['j0', x, 10], ['b0', 30, 10], ['b1', 30, 20], ['j1', x, 20]], D);
+    const root = project([
+      history('P', [{ year: 1000, face: parentP() }]),
+      aggregateHistory('D', ['A', 'B'], [1000]),
+      history('A', [
+        { year: 1000, face: a(20) },
+        { year: 1100, face: a(22) },
+      ]),
+      history('B', [
+        { year: 1000, face: b(20) },
+        { year: 1100, face: b(22) },
+      ]),
+    ]);
+    const s = materializeDirectDomainOverTime(root, P, calendar, options);
+    expect(s).not.toBe(root);
+    const dd = [...directDomainIds(s)][0]!;
+    // 継ぎ目は和で消えるが辺へ戻され、直轄領の穴は j0・j1 を引く。
+    expect(citedAt(s, dd, 1000)).toEqual(expect.arrayContaining(['j0', 'j1']));
+    expect(startsOf(s, dd)).toEqual([1000, 1100]);
+    expect(startsOf(s, P)).toEqual([1000]);
+    expect(areaAt(s, dd, 1100)).toBeCloseTo(1400, 6);
+    expect(areaAt(s, P, 1100)).toBeCloseTo(1600, 6);
+    expect(loadIssues(s)).toEqual([]);
+    expect(reloadIssues(s)).toEqual([]);
+  });
+
+  it('孫の錨が 1100 年で名前だけ変わる（境の頂点は動かない）: 候補が増えても直轄領の錨は増えない', () => {
+    const g = (name: string) => face('G', name, [['g0', 10, 10], ['g1', 20, 10], ['g3', 20, 20], ['g2', 10, 20]], D);
+    const root = project([
+      history('P', [{ year: 1000, face: parentP() }]),
+      aggregateHistory('D', ['G'], [1000]),
+      history('G', [
+        { year: 1000, face: g('G') },
+        { year: 1100, face: g('G2') },
+      ]),
+    ]);
+    const s = materializeDirectDomainOverTime(root, P, calendar, options);
+    const dd = [...directDomainIds(s)][0]!;
+    expect(startsOf(s, dd)).toEqual([1000]);
+    expect(startsOf(s, P)).toEqual([1000]);
+    expect(loadIssues(s)).toEqual([]);
   });
 });

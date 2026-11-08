@@ -121,6 +121,34 @@ describe('B192 直轄領の子との境の頂点は、子の頂点 id を引く'
     expect(territory).not.toContain('C-3');
   });
 
+  it('親の辺の途中の頂点と同じ座標に子の別 id がある: 親の id が勝つ（隣との共有を切らない。GPT の審査 4）', () => {
+    // 親の南の辺に途中の頂点 P-2 (10,0)。子 C の南西の角 C-1 も (10,0)。差分の外周に残るこの点は親の id。
+    const parent = leafOf('P', [c(0, 0), c(10, 0), c(40, 0), c(40, 40), c(0, 40)]);
+    const r = domainOf(build(parent, [leafOf('C', box(10, 0, 20, 10), P)]));
+    const territory = ringIds(r, 'territory')[0]!;
+    expect(territory).toContain('P-2');
+    expect(territory).not.toContain('C-1');
+    expect(territory).toEqual(['C-2', 'C-3', 'C-4', 'P-1', 'P-2', 'P-3', 'P-4', 'P-5']);
+  });
+
+  it('子が「形を持ったまま子を持つ末端」（修復前の形）: 孫の角も孫の id で引く（GPT の審査 3）', () => {
+    // C (10..20) と、その子 G (20..30) が横に並ぶ。親から引くのは C ∪ G。
+    const parent = leafOf('P', box(0, 0, 40, 40));
+    const child = leafOf('C', box(10, 10, 20, 20), P);
+    const grand = leafOf('G', box(20, 10, 30, 20), asFeatureId('C'));
+    const store = createVertexStore([...parent.vertices, ...child.vertices, ...grand.vertices]);
+    const forest = buildForest([parent.feature, child.feature, grand.feature]);
+    let n = 0;
+    const r = domainOf(
+      buildDirectDomainForLeaf(parent.feature, forest, [asFeatureId('C')], store, {
+        nextVertexId: () => asVertexId(`new-${(n += 1)}`),
+        nextRingId: () => asRingId(`newr-${(n += 1)}`),
+        nextFeatureId: () => asFeatureId(`newf-${(n += 1)}`),
+      }),
+    );
+    expect(ringIds(r, 'hole')).toEqual([['C-1', 'C-2', 'C-3', 'C-4', 'G-2', 'G-3']]);
+  });
+
   it('子が集約地物（孫の末端が境を作る）: 穴の頂点は孫の id', () => {
     const parent = leafOf('P', box(0, 0, 40, 40));
     const grand = leafOf('G', box(10, 10, 20, 20), D);

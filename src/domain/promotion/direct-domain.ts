@@ -94,7 +94,8 @@ export interface DirectDomainIdPorts {
  * 両方へ渡せば、座標の照合で子の id に当たる（共有頂点の連動 FR-30 で一緒に動く）。
  *
  * 集めるのは末端の形だけ（集約地物は形を持たない。子が集約地物なら、その下の末端 ― 子の直轄領も
- * 含む ― が直轄領と境を接する）。`store` に体の無い id は飛ばす。純粋。
+ * 含む ― が直轄領と境を接する）。子を持つ末端は、自分の形と子孫の形の両方。`store` に体の無い id は
+ * 飛ばす。純粋。
  */
 export function collectLeafShapeVertices(
   byId: ReadonlyMap<FeatureId, Feature>,
@@ -121,7 +122,8 @@ export function collectLeafShapeVertices(
           if (body !== undefined) out.push(body);
         }
       }
-      continue;
+      // 末端でも子を持つことがある（形を持ったまま下位領域を持つ、修復前の形）。面積の解決（`resolveFeatureArea`）は
+      // その末端と子の和を引くので、頂点も同じ範囲を歩く（GPT の審査 2026-11-08 の 3）。
     }
     const kids = childrenOf.get(id) ?? [];
     for (let i = kids.length - 1; i >= 0; i -= 1) stack.push(kids[i]!);
