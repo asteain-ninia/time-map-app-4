@@ -186,8 +186,10 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
    * click that the wasDrag guard discarded (no confirm runs on a click).
    *
    * `tool` は確定した道具（B138）。重なりで止まった提案の適用の口を、確定と同じ束ねから取るため。
+   * `session` は確定に渡した最後の局面（捨てる前の写し）。何も変わらなかったとき（`NoOp`）は結果に
+   * 地物が無いので、どの地物の操作だったかはここから読む（B174）。
    */
-  readonly onReleased: (outcome: ReleaseOutcome<S>, tool: EditTool) => void;
+  readonly onReleased: (outcome: ReleaseOutcome<S>, tool: EditTool, session: DragSession) => void;
   /**
    * Notified with the LIVE drag session on EVERY transition (HB3-4): the new session
    * on `begin` / each `update`, and `null` on `release` / `cancel` (the transient is
@@ -504,7 +506,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
           });
           session = discardDrag();
           notifyPreview();
-          deps.onReleased(outcome, tool);
+          deps.onReleased(outcome, tool, placed);
           return;
         }
         session = discardDrag(); // 全経路破棄 (教訓5.2) — click leaves no transient.
@@ -528,9 +530,10 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       // HB3-4: clear the live preview BEFORE applying the committed outcome, so the
       // host stops drawing the transient and the committed geometry (now updated by
       // onReleased → recordCommit) is what draws next — no double-draw, no jump.
+      const released = session;
       session = discardDrag(); // 全経路破棄 (教訓5.2).
       notifyPreview(); // preview is gone (null).
-      deps.onReleased(outcome, tool);
+      deps.onReleased(outcome, tool, released);
     },
 
     cancel(): void {

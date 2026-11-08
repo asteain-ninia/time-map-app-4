@@ -140,8 +140,9 @@ export interface MountHitTestOptions {
   /**
    * 辺の中点を引いて離したのに頂点が足されなかった（押した位置のまま）とき、理由を画面へ出す口
    * （バグ狩り 2026-11-08 の 2 回目 1-7 / 教訓 5.86: 黙るのをやめる）。App.tsx が入れる。
+   * 引数は、辺の持ち主が線か（線の辺には「隣の地物の中へは引けない」の話が無い。B174）。
    */
-  readonly announceEdgeAddUnmovedRef?: MutableRefObject<(() => void) | null>;
+  readonly announceEdgeAddUnmovedRef?: MutableRefObject<((ownerIsLine: boolean) => void) | null>;
   /**
    * ［動かす］で集約地物を引いて離したのに動かせるものが無いとき、理由を画面へ出す口。確定へ進めない
    * （空の取り消しを積まない。教訓 5.24）。
@@ -531,7 +532,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // re-resolve selection to the edited feature (教訓5.11). A NoOp (zero-move / no
     // change) records nothing. 断られたら理由を出し、重なりで止まったら板を開く（B98）。
     // 止まった編集はここでは記録しない ―― 板の［適用］が記録し、［やめる］は何も残さない。
-    onReleased: (outcome, tool) => {
+    onReleased: (outcome, tool, session) => {
       // 断られたら理由を出す（A5 / A6）。何も記録されていないので、利用者から見ると
       // 「離したのに何も起きない」になる ―― 理由を出さないと原因が分からない。
       if (outcome.kind === RELEASE_OUTCOME.Refused) {
@@ -539,8 +540,11 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         return;
       }
       // 辺の中点を引いたのに押した位置のままで離した: 何も記録されない。理由を言う（黙らない）。
+      // 辺の持ち主が線なら、面の辺のための「隣の地物の中へは引けない」は言わない（B174）。
       if (outcome.kind === RELEASE_OUTCOME.NoOp && tool === EDIT_TOOL.EdgeAdd) {
-        options.announceEdgeAddUnmovedRef?.current?.();
+        const s = store.getState();
+        const ownerKind = featuresAt(s.domain, s.currentTime).find((f) => f.id === session.target.featureId)?.kind;
+        options.announceEdgeAddUnmovedRef?.current?.(ownerKind === FEATURE_KIND.Line);
         return;
       }
       if (outcome.kind !== RELEASE_OUTCOME.Processed) return;
