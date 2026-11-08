@@ -4432,12 +4432,24 @@ export function App(): JSX.Element {
                     return k === 0 ? sentence : sentence.slice(PROPERTY_STRINGS.intervalChanged.length);
                   })
                   .join('');
-          const names = cascaded.filter((c) => !c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
-          const wholeNames = cascaded.filter((c) => c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
-          if (restoredStatus === null) return intervalCascadeStatus(names, wholeNames);
+          // 編集した上位領域自身が、延ばした期間の途中で下位領域を全部失ってその年で終わる形は、年を入れて
+          // 別の文で言う（「その年から」では戻した年に読める）。ほかの集約地物は今までの文。
+          const selfText = cascaded
+            .filter((c) => c.featureId === intent.featureId && !c.whole)
+            .map((c) => PROPERTY_STRINGS.intervalSelfEnds(formatTimePoint(c.at)))
+            .join('');
+          const others = cascaded.filter((c) => c.featureId !== intent.featureId);
+          const names = others.filter((c) => !c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
+          const wholeNames = others.filter((c) => c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
+          if (restoredStatus === null) {
+            const base = intervalCascadeStatus(names, wholeNames);
+            if (selfText === '') return base;
+            return (base ?? PROPERTY_STRINGS.intervalChanged) + selfText;
+          }
           // 戻した文の後ろに、一緒に終わったものを続ける（「存続期間を変えました。」を 2 回言わない）。
           return (
             restoredStatus +
+            selfText +
             (names.length > 0 ? PROPERTY_STRINGS.endHereDoneCascaded(names.join(PROPERTY_TEXT.nameSeparator)) : '') +
             (wholeNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator)) : '')
           );

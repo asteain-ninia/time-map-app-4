@@ -317,6 +317,12 @@ export const PROPERTY_STRINGS = {
    * 状態行: 終わらせた上位領域の終わりを外す・後ろへ延ばして、終わらせたときに最上位になった下位領域を
    * 元の所属へ戻した（5 回目の 1-1。「下位領域 n 件は、この年から最上位になります」の対）。
    */
+  /**
+   * 状態行: 延ばした期間の途中で下位領域が全部居なくなり、編集した上位領域自身がその年で終わる（5 回目の 1-1）。
+   * 「その年から」と言うと直前の文の年に読めるので、年を入れて言う。
+   */
+  intervalSelfEnds: (year: string): string =>
+    `${year}からは下位領域が 1 件も居ないので、この上位領域は${year}で終わります。`,
   intervalRestored: (count: number, names: string, year: string): string =>
     names === ''
       ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`
