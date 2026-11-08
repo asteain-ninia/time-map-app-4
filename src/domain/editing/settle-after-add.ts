@@ -42,7 +42,6 @@ import {
   createLeafFeature,
   isDirectDomainLeaf,
   pruneVertexStore,
-  referencedVertexIds,
   withParentId,
   type Feature,
 } from '../feature';
@@ -131,29 +130,48 @@ function overlapsAcrossSeam(subject: GeoMultiPolygon, clip: GeoMultiPolygon): bo
   return commons.some((common) => !isMultiPolygonEmpty(common));
 }
 
+/** 輪 1 つの形: 種類・親の輪・頂点の id と座標の並び（{@link childShapeChangeTimes} の比較の単位）。 */
+interface RingSignature {
+  readonly kind: string;
+  readonly parentRingId: string | undefined;
+  readonly vertices: readonly Vertex[];
+}
+
 /**
- * `childId` の自分の系列で、**形（引いている頂点の id と座標の並び）が前の錨と変わる** 錨の始まりの年。最初の錨は
- * 居る年の境目（`featurePresence`）が持つので入れない。形の変わらない錨は入れない。
+ * `childId` の自分の系列で、**形（輪ごとの、種類・親の輪・引いている頂点の id と座標の並び）が前の錨と変わる**
+ * 錨の始まりの年。最初の錨は居る年の境目（`featurePresence`）が持つので入れない。形の変わらない錨は入れない。
+ * 輪の区切りも比べる（頂点の並びを平らにして比べると、2 つの三角形が 1 つの六角形になる形を同じと読む。
+ * 2026-11-08 の GPT の審査）。形を持たない・体の欠けた錨は、比べられないので変わる年に数える。
  */
 function childShapeChangeTimes(root: DomainProject, childId: FeatureId, calendar: Calendar): TimePoint[] {
   const history = root.histories.find((h) => h.featureId === childId);
   if (history === undefined) return [];
-  const signatureOf = (entry: AnchorEntry): readonly Vertex[] | undefined => {
+  const signatureOf = (entry: AnchorEntry): readonly RingSignature[] | undefined => {
     const own = entry.anchor.snapshot.features.find((f) => f.id === childId);
-    if (own === undefined) return undefined;
-    const out: Vertex[] = [];
-    for (const id of referencedVertexIds(own)) {
-      const body = getVertex(entry.anchor.snapshot.vertices, id);
-      if (body === undefined) return undefined;
-      out.push(body);
+    if (own === undefined || own.kind !== FEATURE_KIND.Leaf) return undefined;
+    const out: RingSignature[] = [];
+    for (const ring of own.shape.rings) {
+      const vertices: Vertex[] = [];
+      for (const id of ring.vertexIds) {
+        const body = getVertex(entry.anchor.snapshot.vertices, id);
+        if (body === undefined) return undefined;
+        vertices.push(body);
+      }
+      out.push({
+        kind: ring.kind,
+        parentRingId: ring.parentRingId === undefined ? undefined : String(ring.parentRingId),
+        vertices,
+      });
     }
     return out;
   };
-  const sameShape = (a: readonly Vertex[] | undefined, b: readonly Vertex[] | undefined): boolean =>
-    a !== undefined &&
-    b !== undefined &&
-    a.length === b.length &&
-    a.every((v, i) => v.id === b[i]!.id && quantizedEqual(v.coordinate, b[i]!.coordinate));
+  const sameRing = (a: RingSignature, b: RingSignature): boolean =>
+    a.kind === b.kind &&
+    a.parentRingId === b.parentRingId &&
+    a.vertices.length === b.vertices.length &&
+    a.vertices.every((v, i) => v.id === b.vertices[i]!.id && quantizedEqual(v.coordinate, b.vertices[i]!.coordinate));
+  const sameShape = (a: readonly RingSignature[] | undefined, b: readonly RingSignature[] | undefined): boolean =>
+    a !== undefined && b !== undefined && a.length === b.length && a.every((ring, i) => sameRing(ring, b[i]!));
   const entries = [...history.series.entries].sort((a, b) => compare(a.start, b.start, calendar));
   const out: TimePoint[] = [];
   let previous = entries.length > 0 ? signatureOf(entries[0]!) : undefined;
