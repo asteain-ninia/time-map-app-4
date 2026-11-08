@@ -517,15 +517,14 @@ function anchorDeleteOutcomeLines(outcome: AnchorDeleteOutcome | null): readonly
     case 'absent':
       return [PROPERTY_STRINGS.anchorDeleteLineGap(label(outcome.reappearsAt))];
     case 'previous-continues':
-      return outcome.endChange === null
-        ? [PROPERTY_STRINGS.anchorDeleteLineFallback]
-        : [
-            PROPERTY_STRINGS.anchorDeleteLineFallback,
-            PROPERTY_STRINGS.anchorDeleteLineEndChanged(
-              label(outcome.endChange.before),
-              label(outcome.endChange.after),
-            ),
-          ];
+      return [
+        PROPERTY_STRINGS.anchorDeleteLineFallback,
+        // 消す記録の終わりは 1 つ前の記録が引き継ぐ（B175）。終わりの年が変わるときだけ前後を言う。
+        ...(outcome.keptEnd !== null ? [PROPERTY_STRINGS.anchorDeleteLineEndKept(formatTimePoint(outcome.keptEnd))] : []),
+        ...(outcome.endChange !== null
+          ? [PROPERTY_STRINGS.anchorDeleteLineEndChanged(label(outcome.endChange.before), label(outcome.endChange.after))]
+          : []),
+      ];
   }
 }
 

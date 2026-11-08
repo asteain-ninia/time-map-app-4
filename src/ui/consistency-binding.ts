@@ -78,6 +78,7 @@ import {
   editFeatureInterval,
   endRunAt,
   type CascadedEnd,
+  type RestoredChild,
 } from '../domain/affiliation/interval-edit';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { validate as validateTimePoint } from '../domain/time/validate';
@@ -1813,6 +1814,8 @@ export type AnchorIntervalCommandResult =
        * 呼び手は黙らずに状態行へ出す（締め D）。
        */
       readonly cascaded: readonly CascadedEnd[];
+      /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域（5 回目の 1-1）。 */
+      readonly restored: readonly RestoredChild[];
     }
   | { readonly ok: false; readonly reason: IntervalRejectReason };
 
@@ -1889,6 +1892,7 @@ function editIntervalState(
       readonly finalState: DomainRoot;
       readonly promoted: readonly FeatureId[];
       readonly cascaded: readonly CascadedEnd[];
+      readonly restored: readonly RestoredChild[];
     }
   | { readonly ok: false; readonly reason: IntervalRejectReason } {
   if (intervalIntentChangesNothing(root, intent)) return { ok: false, reason: { code: 'noChange' } };
@@ -1906,6 +1910,7 @@ function editIntervalState(
     finalState: { ...root, histories: edited.histories },
     promoted: edited.promoted,
     cascaded: edited.cascaded,
+    restored: edited.restored,
   };
 }
 
@@ -1947,8 +1952,9 @@ export function createAnchorIntervalCommandForRoot(
   // undo (教訓 5.23): the root is immutable so the swap replays deterministically.
   return {
     ok: true,
-    command: intervalSwapCommand(root, finalState, [intent.featureId, ...promoted]),
+    command: intervalSwapCommand(root, finalState, [intent.featureId, ...promoted, ...edited.restored.map((r) => r.featureId)]),
     cascaded: edited.cascaded,
+    restored: edited.restored,
   };
 }
 
@@ -2050,6 +2056,8 @@ export type IntervalProcessStart =
       /** 止まったときに、板の適用の口（{@link LiveIntervalBinding.applyResolutionsFor}）へ渡す提案。 */
       readonly proposal: EditProposal<IntervalSnapshot>;
       readonly cascaded: readonly CascadedEnd[];
+      /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域（5 回目の 1-1）。 */
+      readonly restored: readonly RestoredChild[];
     };
 
 export interface LiveIntervalBinding {
@@ -2387,14 +2395,20 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         intent,
         base: root,
         finalState: edited.finalState,
-        touched: [intent.featureId, ...edited.promoted],
+        touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId)],
       });
       const result = runGuarded(
         root,
         proposal,
         bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector, stopFor(proposal)),
       );
-      return { ok: true, result: withIntervalText(result, intent.op), proposal, cascaded: edited.cascaded };
+      return {
+        ok: true,
+        result: withIntervalText(result, intent.op),
+        proposal,
+        cascaded: edited.cascaded,
+        restored: edited.restored,
+      };
     },
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(

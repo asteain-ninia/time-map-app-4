@@ -79,14 +79,23 @@ describe('anchorDeleteOutcomeOf（錨を消した後、消した錨の年にこ�
   });
 
   it('2 本目の錨を消すと、1 つ前の記録の姿が続く（終わりは変わらない）', () => {
-    expect(outcome([entry(0), entry(2000)], 1)).toEqual({ kind: 'previous-continues', endChange: null });
+    expect(outcome([entry(0), entry(2000)], 1)).toEqual({ kind: 'previous-continues', endChange: null, keptEnd: null });
   });
 
-  it('終わりのある最後の錨を消すと、1 つ前の姿が続き、終わりも無くなる', () => {
+  it('終わりのある最後の錨を消すと、1 つ前の姿が続き、終わりは 1 つ前の記録が引き継ぐ（B175。所有者の裁定）', () => {
     expect(outcome([entry(0), entry(2000, 3000)], 1)).toEqual({
       kind: 'previous-continues',
-      endChange: { before: timePointYear(3000), after: null },
+      endChange: null,
+      keptEnd: timePointYear(3000),
     });
+    const view = anchorDeleteImpactView(timePointYear(2000), [], {
+      kind: 'previous-continues',
+      endChange: null,
+      keptEnd: timePointYear(3000),
+    });
+    const lines = view.groups.flatMap((g) => g.lines);
+    expect(lines).toContain(PROPERTY_STRINGS.anchorDeleteLineFallback);
+    expect(lines).toContain(PROPERTY_STRINGS.anchorDeleteLineEndKept('3000年'));
   });
 
   it('1 つ前の記録が先に終わっている錨を消すと、その年から存在しない（後の錨で再び現れる）', () => {

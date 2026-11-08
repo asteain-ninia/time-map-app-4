@@ -903,3 +903,37 @@ describe('time routing (AC-7, FR-72)', () => {
     expect(validateSeries(s, cal).ok).toBe(true);
   });
 });
+
+// B175（所有者の裁定 2026-11-08）: 終わりのある錨を消しても、地物の終わりは残す。消した錨の終わりを
+// 1 つ前の錨が引き継ぐ（前の記録の姿が、同じ年まで続く）。
+describe('deleteAnchor — 消した錨の終わりは 1 つ前の錨が引き継ぐ（B175）', () => {
+  it('0 年（終わりなし）と 2000 年（3000 年で終わる）の 2 本で、2000 年の錨を消すと 0 年の記録が 3000 年で終わる', () => {
+    const s = series(entry(1, 0, null), entry(2, 2000, 3000));
+    const r = deleteAnchor(s, s.entries[1]!.anchor.id, cal);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.series.entries).toHaveLength(1);
+    expect(r.series.entries[0]!.end).toEqual(timePointYear(3000));
+  });
+
+  it('1 つ前の錨が先に終わっている（隙間がある）なら、その終わりはそのまま', () => {
+    const s = series(entry(1, 0, 1000), entry(2, 2000, 3000));
+    const r = deleteAnchor(s, s.entries[1]!.anchor.id, cal);
+    if (!r.ok) throw new Error('rejected');
+    expect(r.series.entries[0]!.end).toEqual(timePointYear(1000));
+  });
+
+  it('真ん中の錨（終わりあり、次の錨まで隙間）を消しても、隙間は残る', () => {
+    const s = series(entry(1, 0, null), entry(2, 2000, 2500), entry(3, 3000, null));
+    const r = deleteAnchor(s, s.entries[1]!.anchor.id, cal);
+    if (!r.ok) throw new Error('rejected');
+    expect(r.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([[0, 2500], [3000, null]]);
+  });
+
+  it('終わりの無い錨を消すのは今までどおり（前の記録が次の錨まで続く）', () => {
+    const s = series(entry(1, 0, null), entry(2, 2000, null), entry(3, 3000, null));
+    const r = deleteAnchor(s, s.entries[1]!.anchor.id, cal);
+    if (!r.ok) throw new Error('rejected');
+    expect(r.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([[0, null], [3000, null]]);
+  });
+});

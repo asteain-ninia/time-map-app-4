@@ -86,6 +86,8 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_TEXT.intervalEndBeyondNextEnd;
       case 'startNotBeforeEnd':
         return PROPERTY_TEXT.intervalStartNotBeforeEnd;
+      case 'noChildrenToRestore':
+        return PROPERTY_TEXT.intervalNoChildrenToRestore;
       case 'invalidTime':
         return ymdErrorMessage(reason.error);
     }

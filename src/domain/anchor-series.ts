@@ -143,7 +143,12 @@ export type RejectReason =
    * through the same domain `validate` (timePointSchema.superRefine), so the only
    * remaining entry path is an unvalidated in-memory (UI) edit.
    */
-  | { readonly code: 'invalidTime'; readonly error: TimeValidationError };
+  | { readonly code: 'invalidTime'; readonly error: TimeValidationError }
+  /**
+   * 終わらせた集約地物の終わりを外す・後ろへ延ばしたが、延ばした期間に戻せる下位領域が 1 件も居ない
+   * （下位領域の無い集約地物は作れない。バグ狩り 2026-11-08-5 の 1-1、`interval-edit.ts`）。
+   */
+  | { readonly code: 'noChildrenToRestore' };
 
 /** Outcome of a mutating operation: a new series, or a rejection reason. */
 export type SeriesResult =
@@ -676,6 +681,22 @@ export function deleteAnchor(
   if (index < 0) return reject({ code: 'anchorNotFound', id });
   if (series.entries.length <= 1) return reject({ code: 'wouldBeEmpty' });
 
-  const entries = series.entries.filter((_, i) => i !== index);
+  // **消した錨の終わりは、途切れずに続いていた 1 つ前の錨が引き継ぐ**（B175。所有者の裁定 2026-11-08）。
+  // 以前は錨を外すだけだったので、終わりのある最後の錨を消すと地物の終わりも消え、ずっと続くようになった。
+  // 錨を消すのは「その年からの姿を 1 つ前の姿に戻す」操作で、地物がいつ終わるかは変えない。1 つ前の錨が
+  // 先に終わっている（隙間がある）なら、その終わりはそのまま（消した錨の区間は居なくなる。今までどおり）。
+  const target = series.entries[index]!;
+  let prevIndex = -1;
+  series.entries.forEach((e, i) => {
+    if (i === index || compare(e.start, target.start, calendar) >= 0) return;
+    if (prevIndex < 0 || compare(e.start, series.entries[prevIndex]!.start, calendar) > 0) prevIndex = i;
+  });
+  const prev = prevIndex >= 0 ? series.entries[prevIndex] : undefined;
+  const contiguous = prev !== undefined && (prev.end === null || compare(prev.end, target.start, calendar) >= 0);
+  const entries = series.entries.flatMap((e, i) => {
+    if (i === index) return [];
+    if (i === prevIndex && contiguous) return [withEntryEnd(e, target.end)];
+    return [e];
+  });
   return ok(normalizeSeries(entries, calendar));
 }

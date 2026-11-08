@@ -15,7 +15,7 @@
 // 錨だけを区間として数える（錨が効くのは自分の終わりか次の錨の始まりの早いほうまで）。
 // 素性欄と時刻レールの見出しが同じ 1 本から決める（教訓 5.29）。純粋。
 
-import type { AnchorSeries } from '../../domain/anchor-series';
+import { resolveAt, type AnchorSeries } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
@@ -109,8 +109,9 @@ export function featureSnapshotNear(
  * 消した年から次の記録までは存在しない。文は錨の順番からではなく、**消した後の系列**（確定と同じ
  * 組み立ての空打ちの結果）から決める。
  *
- * - `previous-continues` … 1 つ前の記録の姿が続く。消した記録に終わりがあって、終わりの年が変わる
- *   ときは `endChange` に前後の終わりを入れる（最後の錨の終わりが消えて、ずっと続くようになる、など）。
+ * - `previous-continues` … 1 つ前の記録の姿が続く。消す記録に終わりがあって、1 つ前の記録がそれを引き継ぐ
+ *   （B175。所有者の裁定 2026-11-08）ときは `keptEnd` にその終わり。終わりの年が変わるときは `endChange` に
+ *   前後の終わり（1 つ前の記録が先に終わっていて消す記録の区間が居なくなる形は `absent` 側）。
  * - `starts-later` … 消した錨より前に記録が無い。地物は `startsAt` から始まるようになる。
  * - `absent` … 1 つ前の記録が先に終わっている。消した年からは存在せず、`reappearsAt` で再び現れる。
  * - `gone` … 消した後の系列のどの錨にもこの地物が載っていない（地物を載せている最後の錨を消した。
@@ -122,6 +123,8 @@ export type AnchorDeleteOutcome =
   | {
       readonly kind: 'previous-continues';
       readonly endChange: { readonly before: TimePoint | null; readonly after: TimePoint | null } | null;
+      /** 消す記録に打たれていた終わりを、1 つ前の記録がそのまま引き継いだ（B175）。 */
+      readonly keptEnd: TimePoint | null;
     }
   | { readonly kind: 'starts-later'; readonly startsAt: TimePoint }
   | { readonly kind: 'absent'; readonly reappearsAt: TimePoint | null }
@@ -148,9 +151,15 @@ export function anchorDeleteOutcomeOf(
         beforeEnd === null || now.endsAt === null
           ? beforeEnd === now.endsAt
           : compare(beforeEnd, now.endsAt, calendar) === 0;
+      // 消す錨そのものに打たれていた終わり（次の錨で区切られていただけなら null）。
+      const deletedEntry = before === null ? null : resolveAt(before, deletedStart, calendar);
+      const ownEnd = deletedEntry?.kind === 'present' ? deletedEntry.entry.end : null;
+      const kept =
+        ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? ownEnd : null;
       return {
         kind: 'previous-continues',
         endChange: was.kind === 'present' && !same ? { before: beforeEnd, after: now.endsAt } : null,
+        keptEnd: kept,
       };
     }
     case 'unknown':

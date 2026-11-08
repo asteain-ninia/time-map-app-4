@@ -289,6 +289,7 @@ import {
   buildEndHereImpactView,
   buildEndHereIntent,
   intervalCascadeStatus,
+  summarizeNames,
   type CascadedImpact,
   ANCHOR_INTERVAL_OP,
   type AnchorDeleteDescription,
@@ -4381,7 +4382,7 @@ export function App(): JSX.Element {
         if (!begun.ok) {
           throw new Error(intervalRejectionMessage(begun.reason));
         }
-        const { result, proposal, cascaded } = begun;
+        const { result, proposal, cascaded, restored } = begun;
         // fr100: an interval edit's commit time is the BOUNDARY the op moved (new
         // start / new end / the deleted anchor's own start) — NOT the view time; the
         // recolor time is resolved by the single helper beside the command builder.
@@ -4390,14 +4391,26 @@ export function App(): JSX.Element {
         // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年に終わったことにする」は
         // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
         const cascadeStatus = (live: DomainRoot): string | null => {
-          if (intent.op === ANCHOR_INTERVAL_OP.EndHere || cascaded.length === 0) return null;
+          if (intent.op === ANCHOR_INTERVAL_OP.EndHere) return null;
+          // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。
+          // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
+          const restoredStatus = ((): string | null => {
+            const first = restored[0];
+            if (first === undefined) return null;
+            const names = restored
+              .map((r) => featureByIdAt(live, toYearPoint(r.from), r.featureId)?.attributes.name ?? '')
+              .filter((n) => n !== '');
+            return PROPERTY_STRINGS.intervalRestored(restored.length, summarizeNames(names), formatTimePoint(first.from));
+          })();
+          if (cascaded.length === 0) return restoredStatus;
           const nameOf = (c: (typeof cascaded)[number]): string =>
             featureByIdAt(root, toYearPoint(c.at), c.featureId)?.attributes.name ??
             featureByIdAt(live, toYearPoint(c.at), c.featureId)?.attributes.name ??
             '';
           const names = cascaded.filter((c) => !c.whole).map(nameOf).filter((n) => n !== '');
           const wholeNames = cascaded.filter((c) => c.whole).map(nameOf).filter((n) => n !== '');
-          return intervalCascadeStatus(names, wholeNames);
+          const cascade = intervalCascadeStatus(names, wholeNames);
+          return restoredStatus === null ? cascade : cascade === null ? restoredStatus : `${restoredStatus}${cascade}`;
         };
         if (result.status === PROCESS_STATUS.Rejected) {
           // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて

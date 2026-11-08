@@ -313,6 +313,14 @@ export const PROPERTY_STRINGS = {
   /** 状態行: 存続期間の欄の編集で、下位領域を全て失った集約地物が一緒に終わった（手直し 3 回目）。 */
   /** 状態行: 存続期間を変えた（続く文の頭）。 */
   intervalChanged: '存続期間を変えました。',
+  /**
+   * 状態行: 終わらせた上位領域の終わりを外す・後ろへ延ばして、終わらせたときに最上位になった下位領域を
+   * 元の所属へ戻した（5 回目の 1-1。「下位領域 n 件は、この年から最上位になります」の対）。
+   */
+  intervalRestored: (count: number, names: string, year: string): string =>
+    names === ''
+      ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`
+      : `存続期間を変えました。下位領域 ${String(count)} 件（${names}）は、${year}からこの上位領域の下へ戻りました。`,
   intervalCascaded: (names: string): string =>
     `存続期間を変えました。下位領域を全て失った「${names}」は、その年から終わりました。`,
   /** 状態行: 一緒に終わった集約地物。 */
@@ -403,6 +411,9 @@ export const PROPERTY_STRINGS = {
     reappearsAt === null
       ? '1 つ前の記録はこの年より前に終わっているので、この年から先は、この地物は存在しなくなります'
       : `1 つ前の記録はこの年より前に終わっているので、この年から、この地物は存在しなくなります（${reappearsAt}の記録で再び現れます）`,
+  /** 消す記録に終わりが打たれていて、1 つ前の記録がその終わりを引き継ぐとき（B175）。 */
+  anchorDeleteLineEndKept: (end: string): string =>
+    `この記録の終わり（${end}）は 1 つ前の記録が引き継ぎ、この地物は${end}で終わったままです`,
   /** 消す記録に終わりが打たれていて、消すと終わりの年が変わるとき（1-3）。 */
   anchorDeleteLineEndChanged: (before: string | null, after: string | null): string =>
     after === null
@@ -570,6 +581,9 @@ export const PROPERTY_TEXT = {
   intervalAnchorNotFound: '対象の錨が見つかりません。',
   /** 同じ値を置き直した（もう継続中の錨で［継続中にする］など）。1 手として積まない（1-2）。 */
   intervalNoChange: '値が変わっていません。存続期間はそのままです。',
+  /** 延ばした期間に戻せる下位領域が 1 件も居ない（5 回目の 1-1。下位領域の無い集約地物は作れない）。 */
+  intervalNoChildrenToRestore:
+    '延ばした期間に、この上位領域の下へ戻せる下位領域が 1 件もありません（下位領域の無い上位領域は作れません）。先にその期間の下位領域を所属変更でこの上位領域の下へ入れるか、下位領域の存続期間を延ばしてください。',
   intervalEndNotAfterStart: '終了は開始より後にしてください。',
   intervalEndBeyondNextEnd: '終了は次の錨の開始より前にしてください。',
   intervalStartNotBeforeEnd: '開始はこの錨の終了より前にしてください。',
