@@ -752,6 +752,33 @@ function ringIdByVertex(feature: LeafFeature): ReadonlyMap<string, RingId> {
   return built;
 }
 
+/** 線の側から引く頂点を引いている面の輪（B173）。穴・飛び地の輪（親のある輪）を優先する。 */
+interface HostRing {
+  readonly leaf: LeafFeature;
+  readonly ringId: RingId;
+}
+
+/**
+ * 頂点 id を引いている面の輪を探す。留める範囲（FR-89）は親のある輪（穴と、穴の中の飛び地）に
+ * だけあるので、同じ頂点を外周と穴が両方引く面では親のある輪を返す。複数の面が引いていれば、
+ * 親のある輪を持つ最初の面（持ち主の順は `featuresAt` の順）。どの面も外周でしか引いていなければ
+ * 最初の面の外周を返し、呼び手の `containmentFor` が undefined にする。
+ */
+function findHostRing(build: NeighboursBuild, vertexId: string): HostRing | undefined {
+  let outerOnly: HostRing | undefined;
+  for (const entry of build.entries) {
+    if (!entry.ref.ownedVertexIds.has(vertexId)) continue;
+    const leaf = build.features.find((f) => f.id === entry.ref.featureId);
+    if (leaf === undefined || leaf.kind !== FEATURE_KIND.Leaf) continue;
+    for (const ring of leaf.shape.rings) {
+      if (!ring.vertexIds.includes(vertexId as unknown as VertexId)) continue;
+      if (ring.parentRingId !== undefined) return { leaf, ringId: ring.id };
+      outerOnly ??= { leaf, ringId: ring.id };
+    }
+  }
+  return outerOnly;
+}
+
 /**
  * Create the per-frame {@link SlideSnapNeighbours} query for the live edit session.
  * Returns a `neighboursAt(preview, session)` the adapter calls each move when a
@@ -782,6 +809,16 @@ export function createNeighboursQuery(
   // via resolveAt), so a timeline move also rebuilds. Both inputs are exactly what
   // `featuresAt` / `verticesAt` read, so keying on them is complete.
   const memo = createNeighboursBuildMemo();
+
+  // B173: 線の側から引く頂点を引いている面の輪。(組み立て, 頂点 id) が同じ間は同じ答えなので、
+  // 1 回のドラッグで 1 度だけ探す（毎コマ全部の面の輪をなめない）。
+  let hostMemo: { build: NeighboursBuild; vertexId: string; host: HostRing | undefined } | undefined;
+  const hostRingOf = (build: NeighboursBuild, vertexId: string): HostRing | undefined => {
+    if (hostMemo === undefined || hostMemo.build !== build || hostMemo.vertexId !== vertexId) {
+      hostMemo = { build, vertexId, host: findHostRing(build, vertexId) };
+    }
+    return hostMemo.host;
+  };
 
   return (preview, session): SlideSnapNeighbours => {
     const root = ctx.getRoot();
@@ -1020,6 +1057,14 @@ export function createNeighboursQuery(
         movingVertexIds,
         movingPositions(),
       );
+    } else if (draggedLeaf === undefined && !freeOfAreas && session.draggedVertexId !== undefined) {
+      // 線の側から、面の穴・飛び地の頂点（吸着で共有した頂点）を引く（B173）。掴んだ地物は線で輪が
+      // 無いので、その頂点を引いている面の輪を頂点の id から探し、面の側から引くのと同じ留める範囲を
+      // 組む（FR-89）。輪に親が無ければ（外周）`containmentFor` が undefined を返す。
+      const host = hostRingOf(build, session.draggedVertexId as unknown as string);
+      if (host !== undefined) {
+        containment = containmentFor(host.leaf, host.ringId, store, movingVertexIds, movingPositions());
+      }
     }
 
     // N725-9: the COMPANION obstacle bundles (FR-80 × FR-28/FR-89). Built only for a
