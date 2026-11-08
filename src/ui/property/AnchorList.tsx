@@ -503,12 +503,15 @@ export function anchorDeleteImpactView(
 /**
  * 錨を消した後にこの地物がどうなるかの文（バグ狩り 2026-11-08 の 4 回目 1-3）。最初の錨・前の記録が先に
  * 終わっている錨では「1 つ前の姿が続く」が嘘になるので、消した後の系列から決めた結果
- * （{@link anchorDeleteOutcomeOf}）で言い分ける。結果が分からなければ今までの文。
+ * （{@link anchorDeleteOutcomeOf}）で言い分ける。結果が分からなければ、続くとも消えるとも言わない
+ * （既定の文へ落とさない。GPT の審査 1）。
  */
 function anchorDeleteOutcomeLines(outcome: AnchorDeleteOutcome | null): readonly string[] {
   const label = (t: TimePoint | null): string | null => (t === null ? null : formatTimePoint(t));
-  if (outcome === null) return [PROPERTY_STRINGS.anchorDeleteLineFallback];
+  if (outcome === null) return [];
   switch (outcome.kind) {
+    case 'gone':
+      return [PROPERTY_STRINGS.anchorDeleteLineGone];
     case 'starts-later':
       return [PROPERTY_STRINGS.anchorDeleteLineFirst(formatTimePoint(outcome.startsAt))];
     case 'absent':

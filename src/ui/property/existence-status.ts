@@ -113,7 +113,10 @@ export function featureSnapshotNear(
  *   ときは `endChange` に前後の終わりを入れる（最後の錨の終わりが消えて、ずっと続くようになる、など）。
  * - `starts-later` … 消した錨より前に記録が無い。地物は `startsAt` から始まるようになる。
  * - `absent` … 1 つ前の記録が先に終わっている。消した年からは存在せず、`reappearsAt` で再び現れる。
- * 系列が無い・地物が載っていないときは null（呼び手は今までの文を出す）。純粋。
+ * - `gone` … 消した後の系列のどの錨にもこの地物が載っていない（地物を載せている最後の錨を消した。
+ *   GPT の審査 1: 0 年が空・2000 年に地物・3000 年が空の系列で 2000 年を消す形）。どの年にも存在しなくなる。
+ * 消した後の系列が分からない（空打ちが断られた）ときは null。呼び手は「続く」とも「消える」とも言わない
+ * （既定の文へ落とすと、分からないのに「1 つ前の姿が続く」と言ってしまう）。純粋。
  */
 export type AnchorDeleteOutcome =
   | {
@@ -121,7 +124,8 @@ export type AnchorDeleteOutcome =
       readonly endChange: { readonly before: TimePoint | null; readonly after: TimePoint | null } | null;
     }
   | { readonly kind: 'starts-later'; readonly startsAt: TimePoint }
-  | { readonly kind: 'absent'; readonly reappearsAt: TimePoint | null };
+  | { readonly kind: 'absent'; readonly reappearsAt: TimePoint | null }
+  | { readonly kind: 'gone' };
 
 export function anchorDeleteOutcomeOf(
   before: AnchorSeries | null,
@@ -130,6 +134,7 @@ export function anchorDeleteOutcomeOf(
   deletedStart: TimePoint,
   calendar: Calendar,
 ): AnchorDeleteOutcome | null {
+  if (after === null) return null;
   const now = existenceStatusAt(after, featureId, deletedStart, calendar);
   switch (now.kind) {
     case 'not-yet':
@@ -150,6 +155,7 @@ export function anchorDeleteOutcomeOf(
     }
     case 'unknown':
     default:
-      return null;
+      // 系列はあるのに、どの錨にもこの地物が載っていない ＝ どの年にも存在しなくなる。
+      return { kind: 'gone' };
   }
 }

@@ -97,6 +97,20 @@ describe('anchorDeleteOutcomeOf（錨を消した後、消した錨の年にこ�
     expect(outcome([entry(0, 1500), entry(2000)], 1)).toEqual({ kind: 'absent', reappearsAt: null });
   });
 
+  it('地物を載せている最後の錨を消すと、どの年にも存在しなくなる（GPT の審査 1）', () => {
+    // 0 年: 空、2000 年: L、3000 年: 空。2000 年の錨を消すと、残る錨のどれにも地物が無い。
+    const empty = (year: number) => ({
+      anchor: anchorOf(`e-${String(year)}`, [], []),
+      start: timePointYear(year),
+      end: null,
+    });
+    expect(outcome([empty(0), entry(2000), empty(3000)], 1)).toEqual({ kind: 'gone' });
+    const view = anchorDeleteImpactView(timePointYear(2000), [], { kind: 'gone' });
+    const lines = view.groups.find((g) => g.testId === 'gone')?.lines ?? [];
+    expect(lines).toContain(PROPERTY_STRINGS.anchorDeleteLineGone);
+    expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineFallback);
+  });
+
   it('板の文: 最初の錨では「1 つ前の姿が続く」と言わず、始まる年を言う', () => {
     const view = anchorDeleteImpactView(timePointYear(0), [], {
       kind: 'starts-later',
@@ -105,8 +119,8 @@ describe('anchorDeleteOutcomeOf（錨を消した後、消した錨の年にこ�
     const lines = view.groups.find((g) => g.testId === 'gone')?.lines ?? [];
     expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineFallback);
     expect(lines.join('\n')).toContain('2000年から始まる');
-    // 結果が分からないときは今までの文。
-    expect(anchorDeleteImpactView(timePointYear(0)).groups[0]!.lines).toContain(
+    // 結果が分からないときは、続くとも消えるとも言わない（既定の文へ落とさない。GPT の審査 1）。
+    expect(anchorDeleteImpactView(timePointYear(0)).groups[0]!.lines).not.toContain(
       PROPERTY_STRINGS.anchorDeleteLineFallback,
     );
   });

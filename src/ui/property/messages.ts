@@ -396,6 +396,8 @@ export const PROPERTY_STRINGS = {
    */
   anchorDeleteLineFirst: (startsAt: string): string =>
     `これは最初の記録なので、1 つ前の姿はありません。この地物は${startsAt}から始まるようになり、それより前の年には存在しなくなります（地図にも一覧にも出ません）`,
+  /** 地物を載せている最後の錨を消して、どの年にも存在しなくなるとき（1-3 の GPT の審査 1）。 */
+  anchorDeleteLineGone: 'この記録を消すと、この地物はどの年にも存在しなくなります',
   /** 1 つ前の記録が先に終わっていて、消した年から存在しなくなるとき（1-3）。 */
   anchorDeleteLineGap: (reappearsAt: string | null): string =>
     reappearsAt === null
