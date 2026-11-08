@@ -394,3 +394,53 @@ describe('composeWithRecolor — 色がぶつかっていない面は塗り直�
     expect(after.colors.get('D')!.fillColor).toBe('#444444');
   });
 });
+
+describe('composeWithRecolor — まとめて書ける口はまとめて書く（4 回目のバグ狩りの 1-2）', () => {
+  /** 1 件ずつの口と、同じ書き方をまとめて行う口。呼ばれた数を数える。 */
+  function countingBatchPort(): {
+    readonly port: FeatureColorPort<TestState>;
+    readonly calls: { single: number; batch: number; written: number };
+  } {
+    const calls = { single: 0, batch: 0, written: 0 };
+    const batchPort: FeatureColorPort<TestState> = {
+      ...port,
+      withColor: (s, id, c) => {
+        calls.single += 1;
+        return port.withColor(s, id, c);
+      },
+      withColors: (s, writes) => {
+        calls.batch += 1;
+        calls.written += writes.length;
+        let next = s;
+        for (const w of writes) next = port.withColor(next, w.id, w.color);
+        return next;
+      },
+    };
+    return { port: batchPort, calls };
+  }
+
+  it('確定・取り消し・やり直しのそれぞれで 1 度だけまとめて書き、1 件ずつの口は呼ばない', () => {
+    const base = baselineState();
+    const { port: batchPort, calls } = countingBatchPort();
+    const cmd = composeWithRecolor(structuralCommand(), base, adjacent, samePalette, batchPort);
+    calls.single = 0;
+    const exec = cmd.execute(base);
+    const undo = cmd.undo(exec.state);
+    cmd.redo(undo.state);
+    expect(calls.batch).toBe(3);
+    expect(calls.written).toBe(6); // A・B の 2 件 × 3 回
+    expect(calls.single).toBe(0);
+  });
+
+  it('まとめて書いた状態は、1 件ずつ書く口と同じ', () => {
+    const base = baselineState();
+    const { port: batchPort } = countingBatchPort();
+    const viaBatch = composeWithRecolor(structuralCommand(), base, adjacent, samePalette, batchPort);
+    const viaSingle = composeWithRecolor(structuralCommand(), base, adjacent, samePalette, port);
+    const e1 = viaBatch.execute(base);
+    const e2 = viaSingle.execute(base);
+    expect(e1.state).toEqual(e2.state);
+    expect(viaBatch.undo(e1.state).state).toEqual(viaSingle.undo(e2.state).state);
+    expect(viaBatch.redo(e1.state).state).toEqual(viaSingle.redo(e2.state).state);
+  });
+});
