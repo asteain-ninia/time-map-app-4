@@ -56,7 +56,8 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 
 import { editFeatureInterval, endRunAt } from '../domain/affiliation/interval-edit';
-import { createLiveAddBinding, type DomainRoot } from './consistency-binding';
+import { createLiveAddBinding, createLiveEditBinding, type DomainRoot } from './consistency-binding';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 
 const calendar = getCalendar('gregorian');
@@ -529,13 +530,20 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
 
 // --- 本体の変更との組み合わせ（2026-11-08 の取り込み） -------------------------------------------------
 //
-// 追加の確定は、吸着した頂点の吸着先が後の年に動くとき、その年で新しい面の錨を割る（B154。`applyAddProposal`）。
-// B39 の後始末はその後に走るので、割れた錨ごとに親を整える。ここでは「親の面の中に、後の年に動く頂点へ吸着して
-// 子を描く」4 つの形で、記録が食い違わない（読み込みの検査と保存 → 読み直しが空）・親の面積が年ごとに保たれる・
-// 取り消し 1 回で元に戻る、を見る。
+// 吸着した頂点は、吸着先が後の年に動けば **その年から一緒に動く**（所有者の裁定 2026-11-08。`applyAddProposal` の
+// `followReusedVertices`。B154）: 子はその年からも吸着先の id を引き続け、動いた先の座標で持つ。子の錨は動く年で
+// 割れる。B39 の後始末はその後に走るので、割れた錨ごとに親を整える。
+//   - 1 人目（集約化 `materializeDirectDomainOverTime`）: 子を持つ錨の始まりごとに親（末端）の錨を割り、その年の
+//     親の形から子を引いて直轄領を作るので、動いた年の子の形がそのまま効く。
+//   - 2 人目以降（直轄領から削る `carveDirectDomains`）: 直轄領を子の居る年の境目だけで割っていたので、動いた年も
+//     描いた年の形で削られたままになり、広がったぶんが直轄領と重なって板が出た（取り込みの直後に赤）。子の形が
+//     変わる年でも割るようにした。
+// ここでは「親の面の中に、後の年に動く頂点へ吸着して子を描く」4 つの形で、子が後の年も吸着先の頂点を動いた先の
+// 座標で共有する・親はどの年も集約地物 ＋ 直轄領・直轄領 ＋ 子の面積の和が親の面積（重なりも隙間も無い）・
+// 読み込みの検査と保存 → 読み直しが空・取り消し 1 回で元に戻る、を見る。
 //
 // 親の記録の形: 子の錨が動く年で割れると、親（末端）の錨もその年で割れ（読み込みの修復と同じ帳簿の割り方。
-// どの年の姿も変えない）、直轄領も区間ごとに錨を持つ。1 本目と 3 本目で親と直轄領の錨の始まりを見る。
+// どの年の姿も変えない。`docs/現状.md` の B190）、直轄領も区間ごとに錨を持つ。
 
 type IdCorner = readonly [id: string, lon: number, lat: number];
 
@@ -563,7 +571,10 @@ function snappedProposalOf(added: Face, year: number, shared: ReadonlyArray<read
 
 function addSnapped(root: DomainRoot, added: Face, year: number, shared: ReadonlyArray<readonly [string, string]>) {
   const result = createLiveAddBinding(access(root)).startProcess(snappedProposalOf(added, year, shared));
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  if (result.status !== PROCESS_STATUS.Committed) {
+    const why = result.status === PROCESS_STATUS.Rejected ? ` ${result.kind} ${result.message}` : '';
+    throw new Error(`確定しない: ${result.status}${why}`);
+  }
   return { state: result.state, command: result.command };
 }
 
@@ -583,52 +594,74 @@ function citedAt(root: DomainRoot, id: FeatureId, year: number): readonly string
 const bodyAt = (root: DomainRoot, year: number, id: string) =>
   getVertex(verticesAt(root, Y(year)), asVertexId(id))?.coordinate;
 
+/** その年の上位領域の下に居る地物（直轄領を含む）の面積の和。親の面積と同じなら、重なりも隙間も無い。 */
+function childrenAreaSumAt(root: DomainRoot, parent: FeatureId, year: number): number {
+  return at(root, year)
+    .filter((f) => f.parentId === parent)
+    .reduce((sum, f) => sum + areaAt(root, f.id, year), 0);
+}
+
 describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に動く頂点へ吸着して、面の中に子を描く（B154 と同時）', () => {
   const C = asFeatureId('C');
   const L = asFeatureId('L');
 
+  const lineL = (l1: readonly [number, number]) => ({
+    feature: createLineFeature(L, createBasicAttributes('L', 1000, 1000), COLOR, [asVertexId('l0'), asVertexId('l1')]),
+    vertices: [createVertex(asVertexId('l0'), { lon: 10, lat: 25 }), createVertex(asVertexId('l1'), { lon: l1[0], lat: l1[1] })],
+  });
+  const lineHistory = (entries: ReadonlyArray<{ readonly year: number; readonly l1: readonly [number, number] }>): FeatureHistory => ({
+    featureId: L,
+    series: {
+      entries: entries.map(({ year, l1 }) => {
+        const piece = lineL(l1);
+        return createAnchorEntry(
+          createAnchor(asAnchorId(`a-L-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
+          Y(year),
+        );
+      }),
+    },
+  });
+
   /** 親 P（1000 年）の中に線 L。L の端 l1 は 1100 年に (20,20) → (18,18) へ動く。 */
   function parentWithMovingLine(): DomainRoot {
-    const line = (l1: readonly [number, number]) => ({
-      feature: createLineFeature(L, createBasicAttributes('L', 1000, 1000), COLOR, [asVertexId('l0'), asVertexId('l1')]),
-      vertices: [createVertex(asVertexId('l0'), { lon: 10, lat: 25 }), createVertex(asVertexId('l1'), { lon: l1[0], lat: l1[1] })],
-    });
-    const a = line([20, 20]);
-    const b = line([18, 18]);
     return project([
       history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }]),
-      {
-        featureId: L,
-        series: {
-          entries: [
-            createAnchorEntry(createAnchor(asAnchorId('a-L-1000'), { features: [a.feature], vertices: createVertexStore(a.vertices) }), Y(1000)),
-            createAnchorEntry(createAnchor(asAnchorId('a-L-1100'), { features: [b.feature], vertices: createVertexStore(b.vertices) }), Y(1100)),
-          ],
-        },
-      },
+      lineHistory([
+        { year: 1000, l1: [20, 20] },
+        { year: 1100, l1: [18, 18] },
+      ]),
     ]);
   }
 
-  it('1 人目を線の端へ吸着: 子の錨は動く年で割れ、親は両方の年で集約地物 ＋ 直轄領、面積は 1600 のまま。検査は何も言わず、取り消し 1 回で戻る', () => {
+  // 子 C は l1 を南西の角にする 10×10。1100 年に l1 が (18,18) へ動くと、(18,18)(30,20)(30,30)(20,30) の 120。
+  const childOnLine = () => faceWithIds('C', [['l1', 20, 20], ['c1', 30, 20], ['c2', 30, 30], ['c3', 20, 30]], 1000, P);
+  const C_AREA_1100 = 120;
+
+  it('1 人目を線の端へ吸着: 子は 1100 年からも線の端を動いた先の座標で共有し、親は両方の年で集約地物 ＋ 直轄領（1500 → 1480）、面積は 1600 のまま。検査は何も言わず、取り消し 1 回で戻る', () => {
     const root0 = parentWithMovingLine();
     expect(loadIssues(root0)).toEqual([]);
-    const c = faceWithIds('C', [['l1', 20, 20], ['c1', 30, 20], ['c2', 30, 30], ['c3', 20, 30]], 1000, P);
-    const one = addSnapped(root0, c, 1000, [['l1', 'L']]);
+    const one = addSnapped(root0, childOnLine(), 1000, [['l1', 'L']]);
     const s = one.state;
-    // B154: 動く年で割れ、その年から先は自分の頂点。線の端は動いたまま。
+    // 吸着先と一緒に動く: 動く年で割れ、その年からも l1 を引き続け、動いた先の座標で持つ。
     expect(startsOf(s, C)).toEqual([1000, 1100]);
     expect(citedAt(s, C, 1000)).toContain('l1');
-    expect(citedAt(s, C, 1100)).not.toContain('l1');
+    expect(citedAt(s, C, 1100)).toContain('l1');
+    expect(bodyAt(s, 1000, 'l1')).toEqual({ lon: 20, lat: 20 });
     expect(bodyAt(s, 1100, 'l1')).toEqual({ lon: 18, lat: 18 });
-    // B39: 両方の年で整い、親の面積は保たれる。直轄領は 1 つの id で、子の錨に合わせて区間ごとの錨を持つ。
+    expect(areaAt(s, C, 1000)).toBeCloseTo(100, 6);
+    expect(areaAt(s, C, 1100)).toBeCloseTo(C_AREA_1100, 6);
+    // B39: 両方の年で整い、親の面積は保たれ、直轄領 ＋ 子 ＝ 親（重なりも隙間も無い）。
+    expect(directDomainIds(s).size).toBe(1);
+    const dd = [...directDomainIds(s)][0]!;
     for (const year of [1000, 1100, 1200]) {
       expect(kindAt(s, P, year)).toBe(FEATURE_KIND.Aggregate);
       expect(childrenOfAt(s, P, year)).toEqual(['C', 'P 直轄領'].sort());
       expect(areaAt(s, P, year)).toBeCloseTo(1600, 6);
+      expect(childrenAreaSumAt(s, P, year)).toBeCloseTo(1600, 6);
     }
-    expect(directDomainIds(s).size).toBe(1);
-    const dd = [...directDomainIds(s)][0]!;
-    expect(areaAt(s, dd, 1100)).toBeCloseTo(1500, 6);
+    expect(areaAt(s, dd, 1000)).toBeCloseTo(1500, 6);
+    expect(areaAt(s, dd, 1100)).toBeCloseTo(1600 - C_AREA_1100, 6);
+    // 直轄領は 1 つの id で、子の錨に合わせて区間ごとの錨を持つ。親の錨も同じ年で割れる（B190）。
     expect(startsOf(s, P)).toEqual([1000, 1100]);
     expect(startsOf(s, dd)).toEqual([1000, 1100]);
     expect(loadIssues(s)).toEqual([]);
@@ -636,25 +669,35 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     expect(one.command.undo(s).state).toBe(root0);
   });
 
-  it('2 人目を線の端へ吸着（直轄領から削る側）: 直轄領は子の居る年の全部の錨で削られ、検査は何も言わず、取り消し 1 回で 1 人目の後に戻る', () => {
+  it('2 人目を線の端へ吸着（直轄領から削る側）: 直轄領は子の形が変わる 1100 年でも割れて削られ（1400 → 1380）、検査は何も言わず、取り消し 1 回で 1 人目の後に戻る', () => {
     const root0 = parentWithMovingLine();
     const one = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;
-    const c = faceWithIds('C', [['l1', 20, 20], ['c1', 30, 20], ['c2', 30, 30], ['c3', 20, 30]], 1000, P);
-    const two = addSnapped(one, c, 1000, [['l1', 'L']]);
+    const dd = [...directDomainIds(one)][0]!;
+    expect(startsOf(one, dd)).toEqual([1000]);
+    // 直す前は、直轄領が 1000 年の形の子で削られたままで、1100 年に広がった子と重なって板が出た（確定しない）。
+    const two = addSnapped(one, childOnLine(), 1000, [['l1', 'L']]);
     const s = two.state;
     expect(startsOf(s, C)).toEqual([1000, 1100]);
+    expect(citedAt(s, C, 1100)).toContain('l1');
+    expect(bodyAt(s, 1100, 'l1')).toEqual({ lon: 18, lat: 18 });
+    expect(directDomainIds(s).size).toBe(1);
+    expect([...directDomainIds(s)][0]).toBe(dd);
     for (const year of [1000, 1100, 1200]) {
       expect(childrenOfAt(s, P, year)).toEqual(['C', 'C1', 'P 直轄領'].sort());
       expect(areaAt(s, P, year)).toBeCloseTo(1600, 6);
-      expect(areaAt(s, [...directDomainIds(s)][0]!, year)).toBeCloseTo(1400, 6);
+      expect(childrenAreaSumAt(s, P, year)).toBeCloseTo(1600, 6);
     }
-    expect(directDomainIds(s).size).toBe(1);
+    expect(areaAt(s, dd, 1000)).toBeCloseTo(1400, 6);
+    expect(areaAt(s, dd, 1100)).toBeCloseTo(1600 - 100 - C_AREA_1100, 6);
+    // 直轄領の錨は、子の形が変わる年で割れる（親は集約地物のまま。錨は増えない）。
+    expect(startsOf(s, dd)).toEqual([1000, 1100]);
+    expect(startsOf(s, P)).toEqual([1000]);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
     expect(two.command.undo(s).state).toBe(one);
   });
 
-  it('1 人目を親の角へ吸着し、親の角は後の年に動く（親の後ろの記録）: 子の錨は動く年で割れ、親は両方の年で元の形の面積を保つ', () => {
+  it('1 人目を親の角へ吸着し、親の角は後の年に動く（親の後ろの記録）: 子は 1100 年からも親の角を動いた先で共有し、親は両方の年で元の形の面積（1600・1800）を保つ', () => {
     // 親 P: 1000 年は 40×40。1100 年に南西の角 p0 を (0,0) → (-5,-5) へ動かす（面積 1800）。
     const p = (sw: readonly [number, number]) =>
       faceWithIds('P', [['p0', sw[0], sw[1]], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]], 1000);
@@ -666,34 +709,43 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     ]);
     expect(loadIssues(root0)).toEqual([]);
     expect(areaAt(root0, P, 1100)).toBeCloseTo(1800, 6);
-    // 子 C は親の南西の角 p0 を共有する。
+    // 子 C は親の南西の角 p0 を共有する 10×10。1100 年には (-5,-5)(10,0)(10,10)(0,10) の 150 になり、親の中に収まる。
     const c = faceWithIds('C', [['p0', 0, 0], ['c1', 10, 0], ['c2', 10, 10], ['c3', 0, 10]], 1000, P);
     const one = addSnapped(root0, c, 1000, [['p0', 'P']]);
     const s = one.state;
     expect(startsOf(s, C)).toEqual([1000, 1100]);
     expect(citedAt(s, C, 1000)).toContain('p0');
-    expect(citedAt(s, C, 1100)).not.toContain('p0');
+    expect(citedAt(s, C, 1100)).toContain('p0');
     expect(bodyAt(s, 1100, 'p0')).toEqual({ lon: -5, lat: -5 });
-    expect(kindAt(s, P, 1000)).toBe(FEATURE_KIND.Aggregate);
-    expect(kindAt(s, P, 1100)).toBe(FEATURE_KIND.Aggregate);
-    expect(childrenOfAt(s, P, 1000)).toEqual(['C', 'P 直轄領'].sort());
-    expect(childrenOfAt(s, P, 1100)).toEqual(['C', 'P 直轄領'].sort());
-    expect(areaAt(s, P, 1000)).toBeCloseTo(1600, 6);
-    expect(areaAt(s, P, 1100)).toBeCloseTo(1800, 6);
+    expect(areaAt(s, C, 1000)).toBeCloseTo(100, 6);
+    expect(areaAt(s, C, 1100)).toBeCloseTo(150, 6);
     expect(directDomainIds(s).size).toBe(1);
+    const dd = [...directDomainIds(s)][0]!;
+    for (const [year, parentArea] of [
+      [1000, 1600],
+      [1100, 1800],
+      [1200, 1800],
+    ] as const) {
+      expect(kindAt(s, P, year)).toBe(FEATURE_KIND.Aggregate);
+      expect(childrenOfAt(s, P, year)).toEqual(['C', 'P 直轄領'].sort());
+      expect(areaAt(s, P, year)).toBeCloseTo(parentArea, 6);
+      expect(childrenAreaSumAt(s, P, year)).toBeCloseTo(parentArea, 6);
+    }
+    expect(areaAt(s, dd, 1000)).toBeCloseTo(1500, 6);
+    expect(areaAt(s, dd, 1100)).toBeCloseTo(1800 - 150, 6);
     // 親の錨は所有者が書いた 2 本のまま（子の割れる年と同じ年なので増えない）。
     expect(startsOf(s, P)).toEqual([1000, 1100]);
-    expect(startsOf(s, [...directDomainIds(s)][0]!)).toEqual([1000, 1100]);
+    expect(startsOf(s, dd)).toEqual([1000, 1100]);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
     expect(one.command.undo(s).state).toBe(root0);
   });
 
-  it('2 人目を 1 人目の角へ吸着し、1 人目の角は後の年に内側へ動く: 記録は食い違わない（親に残る穴は B152 の裁定どおり）', () => {
+  it('2 人目を 1 人目の角へ吸着し、1 人目の角は後の年に内側へ動く: 2 人目はその年から一緒に広がり、直轄領はその年の形で削られる。記録は食い違わない（1 人目が縮んで残る穴は B152 の裁定どおり）', () => {
     const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
     const c1 = face('C1', C1_BOX, 1000, P); // 角は c10 (5,5)、c11 (15,5)、c12 (15,15)、c13 (5,15)
     const one = add(root0, c1, 1000).state;
-    // 1100 年に 1 人目の北東の角 c12 を (15,15) → (12,12) へ動かす（「頂点」の道具が作る記録の形）。
+    // 1100 年に 1 人目の北東の角 c12 を (15,15) → (12,12) へ動かす（「頂点」の道具が作る記録の形）。1 人目は 100 → 70。
     const movedVertices = c1.vertices.map((v) => (v.id === asVertexId('c12') ? createVertex(v.id, { lon: 12, lat: 12 }) : v));
     const histories = one.histories.map((h) =>
       h.featureId !== asFeatureId('C1')
@@ -716,23 +768,150 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     );
     const moved: DomainRoot = { ...one, histories };
     expect(loadIssues(moved)).toEqual([]);
+    // 2 人目 C は c12 を南西の角にする 10×10。1100 年には (12,12)(25,15)(25,25)(15,25) の 130 になる。広がった 30 の
+    // うち 90/13 は 1 人目が空けた所（直轄領に戻っていない穴）に入り、残り（30 − 90/13）が直轄領から削られる。
     const c2 = faceWithIds('C', [['c12', 15, 15], ['d1', 25, 15], ['d2', 25, 25], ['d3', 15, 25]], 1000, P);
     const two = addSnapped(moved, c2, 1000, [['c12', 'C1']]);
     const s = two.state;
     expect(startsOf(s, C)).toEqual([1000, 1100]);
-    expect(citedAt(s, C, 1100)).not.toContain('c12');
+    expect(citedAt(s, C, 1100)).toContain('c12');
     expect(bodyAt(s, 1100, 'c12')).toEqual({ lon: 12, lat: 12 });
+    expect(areaAt(s, C, 1100)).toBeCloseTo(130, 6);
+    expect(areaAt(s, asFeatureId('C1'), 1100)).toBeCloseTo(70, 6);
     expect(childrenOfAt(s, P, 1000)).toEqual(['C', 'C1', 'P 直轄領'].sort());
     expect(childrenOfAt(s, P, 1100)).toEqual(['C', 'C1', 'P 直轄領'].sort());
     expect(directDomainIds(s).size).toBe(1);
     const dd = [...directDomainIds(s)][0]!;
+    expect(startsOf(s, dd)).toEqual([1000, 1100]);
     expect(areaAt(s, dd, 1000)).toBeCloseTo(1400, 6);
     expect(areaAt(s, P, 1000)).toBeCloseTo(1600, 6);
-    // 1100 年: 1 人目が縮んだ 30 は直轄領に戻らない（B152。所有者の裁定で受け入れた動き）。
-    expect(areaAt(s, dd, 1100)).toBeCloseTo(1400, 6);
-    expect(areaAt(s, P, 1100)).toBeCloseTo(1570, 6);
+    expect(childrenAreaSumAt(s, P, 1000)).toBeCloseTo(1600, 6);
+    // 1100 年: 直轄領は 2 人目の広がったぶんだけ削られる。1 人目が縮んだ 30 は直轄領に戻らない（B152。所有者の裁定で
+    // 受け入れた動き）ので、親は 1600 から穴のぶん（30 − 90/13）だけ減る。直轄領 ＋ 子 ＝ 親（重なりは無い）。
+    const DD_1100 = 1400 - (30 - 90 / 13);
+    expect(areaAt(s, dd, 1100)).toBeCloseTo(DD_1100, 6);
+    expect(areaAt(s, P, 1100)).toBeCloseTo(DD_1100 + 70 + 130, 6);
+    expect(childrenAreaSumAt(s, P, 1100)).toBeCloseTo(DD_1100 + 70 + 130, 6);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
     expect(two.command.undo(s).state).toBe(moved);
+  });
+
+  // --- 操作の順番 ------------------------------------------------------------------------------------
+  //
+  // 順番 A: 先に子を描いて線の端へ吸着し、そのあと「頂点」の道具で 1100 年に線の端を動かす。
+  // 順番 B: 先に 1100 年に線の端を動かしておき、そのあと子を描いて吸着する（上の 1 本目・2 本目）。
+  //
+  // 子の記録（錨の割れる年・引く頂点の id・座標）は 2 つの順番で同じ（吸着先と一緒に動く決まりの狙い）。違うのは
+  // 直轄領の扱い（`docs/現状.md` の B194。根は B152・B192 ＝ 直轄領は子の後の動きを追わない）:
+  //   - 子が広がる向きに動く: 順番 B は後始末が直轄領を動いた年の形で削り、黙って確定する。順番 A は直轄領が
+  //     描いた年の形のままなので、動かす確定で「子 × 直轄領」の重なりの板が出て、子を残すと直轄領が削られる。
+  //     板に答えたあとの姿は同じ。
+  //   - 子が縮む向きに動く: 順番 B は直轄領がその年の子の形で作られる（親の面積は元のまま）。順番 A は直轄領が
+  //     描いた年の形のままなので、縮んだぶんが穴として残り、親の面積が減る（B152 の裁定どおりの動き）。姿が違う。
+  describe('操作の順番によらない（吸着と、吸着先を後の年に動かすこと）', () => {
+    /** 「頂点」の道具で L の端 l1 を 1100 年に `to` へ動かす確定（本物の束ね。板が出れば子を残して直轄領を削る）。 */
+    function moveLineEndAt1100(root: DomainRoot, to: readonly [number, number]): { state: DomainRoot; boardShown: boolean } {
+      const binding = createLiveEditBinding(access(root), UI_COMMAND_LABEL.VertexMove);
+      const piece = lineL(to);
+      const proposal = createEditProposal(L, Y(1100), { feature: piece.feature, vertices: [piece.vertices[1]!] });
+      const result = binding.startProcess(proposal);
+      if (result.status === PROCESS_STATUS.Committed) return { state: result.state, boardShown: false };
+      const pending = paused(result);
+      const dd = [...directDomainIds(root)][0]!;
+      const resolved = binding.applyResolutionsFor(proposal)(
+        pending.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C, adjustFeatureId: dd })),
+      );
+      if (resolved.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${resolved.status}`);
+      return { state: resolved.state, boardShown: true };
+    }
+
+    /** 年ごとの姿（種別・子の名前・親と各子の面積）。順番 A と B で比べる。 */
+    function shapesOf(root: DomainRoot) {
+      return [1000, 1100, 1200].map((year) => ({
+        year,
+        kind: kindAt(root, P, year),
+        children: childrenOfAt(root, P, year),
+        parent: Number(areaAt(root, P, year).toFixed(6)),
+        parts: at(root, year)
+          .filter((f) => f.parentId === P)
+          .map((f) => [f.attributes.name, Number(areaAt(root, f.id, year).toFixed(6))] as const)
+          .sort(),
+      }));
+    }
+
+    const lineNotYetMoved = () =>
+      project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }]), lineHistory([{ year: 1000, l1: [20, 20] }])]);
+
+    it('1 人目、子が広がる向き: 2 つの順番で、どの年も親・直轄領・子の形が同じになる。順番 A は板に答える。錨の本数も違う（順番 A は親の錨が 1 本のまま）', () => {
+      // 順番 B。
+      const b = addSnapped(parentWithMovingLine(), childOnLine(), 1000, [['l1', 'L']]).state;
+      // 順番 A: 線の端はまだ動いていない。
+      const drawn = addSnapped(lineNotYetMoved(), childOnLine(), 1000, [['l1', 'L']]).state;
+      expect(startsOf(drawn, C)).toEqual([1000]);
+      const movedA = moveLineEndAt1100(drawn, [18, 18]);
+      const a = movedA.state;
+      // 一緒に動く: 子の記録は 1100 年で割れ、l1 を動いた先で持つ（順番 B と同じ）。
+      expect(startsOf(a, C)).toEqual([1000, 1100]);
+      expect(citedAt(a, C, 1100)).toContain('l1');
+      expect(bodyAt(a, 1100, 'l1')).toEqual({ lon: 18, lat: 18 });
+      expect(shapesOf(a)).toEqual(shapesOf(b));
+      expect(loadIssues(a)).toEqual([]);
+      expect(reloadIssues(a)).toEqual([]);
+      expect(loadIssues(b)).toEqual([]);
+      // 順番 A は、直轄領が描いた年の形のままなので「子 × 直轄領」の板が出る（B194。順番 B は黙って削る）。
+      expect(movedA.boardShown).toBe(true);
+      // 記録の形は違う: 順番 B は親の錨が 1100 年で割れる（B190）が、順番 A では親は 1000 年の 1 本のまま。
+      expect(startsOf(b, P)).toEqual([1000, 1100]);
+      expect(startsOf(a, P)).toEqual([1000]);
+    });
+
+    it('2 人目、子が広がる向き: 2 つの順番で、どの年も親・直轄領・子の形が同じになる。順番 A は板に答える', () => {
+      const b = addSnapped(add(parentWithMovingLine(), face('C1', C1_BOX, 1000, P), 1000).state, childOnLine(), 1000, [['l1', 'L']]).state;
+      const drawn = addSnapped(add(lineNotYetMoved(), face('C1', C1_BOX, 1000, P), 1000).state, childOnLine(), 1000, [['l1', 'L']]).state;
+      const movedA = moveLineEndAt1100(drawn, [18, 18]);
+      const a = movedA.state;
+      expect(startsOf(a, C)).toEqual([1000, 1100]);
+      expect(shapesOf(a)).toEqual(shapesOf(b));
+      expect(loadIssues(a)).toEqual([]);
+      expect(reloadIssues(a)).toEqual([]);
+      expect(movedA.boardShown).toBe(true);
+    });
+
+    it('1 人目、子が縮む向き（l1 を (22,22) へ）: 子の記録は同じだが、順番 A は直轄領が描いた年の形のままで穴が残り（親 1580）、順番 B は直轄領がその年の子の形で作られる（親 1600）。B194', () => {
+      // 1100 年の子は (22,22)(30,20)(30,30)(20,30) の 80。
+      const movedLine = project([
+        history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }]),
+        lineHistory([
+          { year: 1000, l1: [20, 20] },
+          { year: 1100, l1: [22, 22] },
+        ]),
+      ]);
+      const b = addSnapped(movedLine, childOnLine(), 1000, [['l1', 'L']]).state;
+      const drawn = addSnapped(lineNotYetMoved(), childOnLine(), 1000, [['l1', 'L']]).state;
+      const movedA = moveLineEndAt1100(drawn, [22, 22]);
+      const a = movedA.state;
+      // 子の記録は同じ。
+      for (const s of [a, b]) {
+        expect(startsOf(s, C)).toEqual([1000, 1100]);
+        expect(citedAt(s, C, 1100)).toContain('l1');
+        expect(bodyAt(s, 1100, 'l1')).toEqual({ lon: 22, lat: 22 });
+        expect(areaAt(s, C, 1100)).toBeCloseTo(80, 6);
+        expect(loadIssues(s)).toEqual([]);
+        expect(reloadIssues(s)).toEqual([]);
+      }
+      // 縮む向きなので重なりは無く、順番 A に板は出ない。
+      expect(movedA.boardShown).toBe(false);
+      const ddA = [...directDomainIds(a)][0]!;
+      const ddB = [...directDomainIds(b)][0]!;
+      // 順番 B: 直轄領は 1100 年の子の形から作られ、親は 1600 のまま。
+      expect(areaAt(b, ddB, 1100)).toBeCloseTo(1520, 6);
+      expect(areaAt(b, P, 1100)).toBeCloseTo(1600, 6);
+      // 順番 A: 直轄領は描いた年の形（1500）のまま。縮んだ 20 は穴として残り、親は 1580（B152 の裁定どおり）。
+      expect(startsOf(a, ddA)).toEqual([1000]);
+      expect(areaAt(a, ddA, 1100)).toBeCloseTo(1500, 6);
+      expect(areaAt(a, P, 1100)).toBeCloseTo(1580, 6);
+      expect(shapesOf(a)).not.toEqual(shapesOf(b));
+    });
   });
 });
