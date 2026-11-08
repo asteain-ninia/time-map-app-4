@@ -87,6 +87,13 @@ export interface SettingsStorePort {
    * （時間軸の 2 つの端は {@link setProjectTimelineRangeYears} で一度に）。その経路は取り消しに載らない。
    */
   commitProjectSettingsChange?(next: ProjectSettings): void;
+  /**
+   * 選んで置いてある背景地図の画像があるか（バグ狩り 2026-11-08-4 の 1-4）。あれば［保存］は設定が
+   * 変わっていなくても {@link commitProjectSettingsChange} を呼び、画像の差し替えを同じ 1 手に入れる。
+   */
+  hasStagedBaseMap?(): boolean;
+  /** 置いてある背景地図の画像を捨てる（［キャンセル］・閉じるとき）。 */
+  discardStagedBaseMap?(): void;
 }
 
 // --- Confirm outcome (テスト可能な戻り値, 教訓 5.26) --------------------------
@@ -188,7 +195,8 @@ export function useSettingsDialog(
    * アプリ全体設定はプロジェクトの中身ではない＝1-3）。
    */
   const refusedDuringLoad = (changedProject: readonly ProjectSettingKey[]): boolean =>
-    changedProject.length > 0 && store.refuseEditDuringLoad?.() === true;
+    (changedProject.length > 0 || store.hasStagedBaseMap?.() === true) &&
+    store.refuseEditDuringLoad?.() === true;
 
   const confirm = useCallback((): ConfirmResult => {
     // K-6「読むだけ」の関門（教訓 5.13）。ここが**実際に書き込む唯一の場所**なので、
@@ -254,7 +262,8 @@ export function useSettingsDialog(
     // （パレットも時間軸の範囲も同じ 1 手）。鍵ごとに店へ書く経路は取り消しの履歴に載らず、直後の
     // Ctrl+Z がその前の別の編集を黙って戻した。
     const commitProjectSettingsChange = store.commitProjectSettingsChange;
-    if (changedProject.length > 0 && commitProjectSettingsChange !== undefined) {
+    const stagedBaseMap = store.hasStagedBaseMap?.() === true;
+    if ((changedProject.length > 0 || stagedBaseMap) && commitProjectSettingsChange !== undefined) {
       commitProjectSettingsChange(projectV.value);
     } else {
       // 取り消しの口が無い器（単体テストなど）: 従来どおり鍵ごとに店へ書く。
@@ -280,7 +289,7 @@ export function useSettingsDialog(
 
     setErrors([]); // A successful confirm clears the reason (教訓 5.12).
     const status =
-      changedProject.length === 0 && changedApp.length === 0
+      changedProject.length === 0 && changedApp.length === 0 && !stagedBaseMap
         ? CONFIRM_STATUS.NoOp
         : CONFIRM_STATUS.Applied;
     return { status, changedProject, changedApp, errors: [] };
@@ -292,6 +301,8 @@ export function useSettingsDialog(
     setProjectDraft(store.projectSettings);
     setAppDraft(store.appSettings);
     setErrors([]);
+    // 選んだだけで［保存］していない背景地図の画像も捨てる（1-4）。
+    store.discardStagedBaseMap?.();
   }, [store]);
 
   return { projectDraft, appDraft, errors, setProjectField, setAppField, confirm, cancel };

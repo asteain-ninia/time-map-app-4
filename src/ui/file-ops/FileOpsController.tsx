@@ -82,6 +82,7 @@ import {
 } from './save-context';
 import { dropLoadCommand } from './file-commands';
 import { basemapReplaceResultText, runBasemapReplace } from './basemap-replace';
+import { BasemapStaging } from './basemap-staging';
 // 増分 8E（G-10）: 背景地図の縦横比を聞く板と、その置き場・補正。
 import {
   BASEMAP_ASPECT_STRINGS,
@@ -219,6 +220,12 @@ export interface FileOpsControllerProps {
    * test can omit it.
    */
   readonly registerBasemapReplace?: BasemapReplaceHook;
+  /**
+   * 選んだ背景地図を設定の［保存］まで置いておく場所と、背景地図の参照ごとの画像のバイトの対応表
+   * （バグ狩り 2026-11-08-4 の 1-4）。App が持ち、設定の確定（命令）と共有する。無ければ内部の
+   * 1 つを使う（単体試験）。
+   */
+  readonly basemapStaging?: BasemapStaging;
   /**
    * 保存の素性（いまの保存先と、最後に保存できた時刻）をホストへ上げる（設計書 §H.6 / V12）。
    * ここが唯一「どのファイルへ保存するのか」を知っている場所なのに、これまで外へ出す口が
@@ -504,6 +511,33 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // render so it never goes stale.
   const onBaseMapImageChangeRef = useRef(props.onBaseMapImageChange);
   onBaseMapImageChangeRef.current = props.onBaseMapImageChange;
+
+  // バグ狩り 2026-11-08-4 の 1-4 — 背景地図の差し替えの置き場とバイトの対応表。
+  const ownStagingRef = useRef<BasemapStaging | null>(null);
+  ownStagingRef.current ??= new BasemapStaging();
+  const staging: BasemapStaging = props.basemapStaging ?? ownStagingRef.current;
+  useEffect(() => {
+    // 設定の確定が、差し替える前の背景地図の参照へ「いまのバイト」を結び付けるのに使う読み口。
+    staging.bindCurrentBytes(() => loadedAssetsRef.current.baseMapImage);
+    // 根の背景地図の参照が変わったら（差し替えの確定・取り消し・やり直し）、その参照に結んだバイトへ
+    // 保存用・表示用を合わせる。結んでいない参照（読み込み・新規）は何もしない（そちらは読み込みの
+    // 流れが自分で合わせる）。
+    let lastRef = store.getState().domain.baseMap;
+    return store.subscribe((s) => {
+      const ref = s.domain.baseMap;
+      if (ref === lastRef) return;
+      lastRef = ref;
+      const bytes = staging.bytesOf(ref);
+      if (bytes === undefined || bytes === loadedAssetsRef.current.baseMapImage) return;
+      loadedAssetsRef.current = { ...loadedAssetsRef.current, baseMapImage: bytes };
+      onBaseMapImageChangeRef.current?.(bytes);
+      // 保存済みの基準と同じ参照・同じバイトへ戻ったなら、印は立てず（立っていれば下ろす）。
+      const last = lastWrittenRef.current?.snapshot;
+      const matchesSaved =
+        last !== undefined && last.domain.baseMap === ref && last.baseMapImage === bytes;
+      s.markBaseMapBytesDirty(matchesSaved);
+    });
+  }, [store, staging]);
 
   /**
    * UC1 — drop a STAGED (not yet committed) capture. Called on every load exit that did
@@ -1398,28 +1432,20 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const aspectPrompt = aspectPromptRef.current;
   useEffect(() => {
     if (api === null || registerBasemapReplace === undefined) return undefined;
-    const run = (): Promise<void> =>
-      runExclusive(() =>
+    const run = (): Promise<void> => {
+      // 選び始めの印。処理が終わる前に設定が閉じられたら（discard）、終わっても登録されない。
+      const ticket = staging.begin();
+      return runExclusive(() =>
         runBasemapReplace({
           // main opens the image dialog + reads the file; renderer gets bytes | null.
           pickImageBytes: () => api.openImage(),
           getBaseMap: () => store.getState().domain.baseMap,
           applyReplacement: ({ source, meta, bytes }) => {
-            // (1) swap the domain baseMap reference via the HISTORY-PRESERVING store path
-            //     (F2): replaceBaseMap marks projectDirty (教訓 5.36), drives the host
-            //     getter to re-resolve preset→user on the next composite, AND signals a
-            //     base-map replace so App keeps the edit undo/redo stacks (does NOT re-root
-            //     the history as it would for an external load/new). Read the domain live
-            //     (post-decode-probe) so no stale capture races a concurrent edit.
-            const domain = store.getState().domain;
-            store.getState().replaceBaseMap({ ...domain, baseMap: { source, meta } });
-            // (2) retain the bytes for the SAVE round-trip (BUG #6 asset plumbing): the
-            //     next save ships them into assets/basemap.img, so a later load reflects
-            //     the replaced map (task §フェーズ1-3 保存/ロード往復).
-            loadedAssetsRef.current = { ...loadedAssetsRef.current, baseMapImage: bytes };
-            // (3) push the bytes to the renderer for immediate repaint through the SAME
-            //     onBaseMapImageChange path load / 新規 use (教訓 5.35 即時反映).
-            onBaseMapImageChangeRef.current?.(bytes);
+            // バグ狩り 2026-11-08-4 の 1-4: 選んだ画像は **ここでは何も書き換えず、置くだけ**にする。
+            // 設定の板の［保存］が、設定の変更と同じ 1 つの命令に入れて確定する（取り消しで戻る）。
+            // ［キャンセル］は置いたものを捨てる。確定のあとの保存用・表示用のバイトは、下の購読が
+            // 根の背景地図の参照から引いて合わせる（取り消し・やり直しでも同じ）。
+            staging.stage({ source, meta, bytes }, ticket);
           },
           // FR-115: a rejected image surfaces its日本語 reason on the existing alert sink.
           notify: (message: string) => {
@@ -1437,6 +1463,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         if (result.tone === 'success') statusMessagesRef.current?.success(result.text);
         else statusMessagesRef.current?.notice(result.text);
       });
+    };
     const cleanup = registerBasemapReplace(run);
     return typeof cleanup === 'function' ? cleanup : undefined;
   }, [api, store, registerBasemapReplace, runExclusive, aspectPrompt]);

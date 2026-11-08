@@ -124,6 +124,11 @@ export interface HelpToolsControllerProps {
    * 無ければ板は従来の鍵ごとの書き込みへ落ちる（取り消しには載らない）。ここは渡すだけ。
    */
   readonly onCommitProjectSettingsChange?: (next: ProjectSettings) => void;
+  /**
+   * 選んで［保存］を待っている背景地図の画像の置き場（バグ狩り 2026-11-08-4 の 1-4）。設定の板の
+   * 店の口へ「あるか」「捨てる」として混ぜる。ここは渡すだけ。
+   */
+  readonly basemapStaging?: { has(): boolean; discard(): void };
 }
 
 /**
@@ -200,6 +205,12 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
         ...store.getState(),
         ...(props.onCommitProjectSettingsChange !== undefined
           ? { commitProjectSettingsChange: props.onCommitProjectSettingsChange }
+          : {}),
+        ...(props.basemapStaging !== undefined
+          ? {
+              hasStagedBaseMap: () => props.basemapStaging?.has() === true,
+              discardStagedBaseMap: () => props.basemapStaging?.discard(),
+            }
           : {}),
       };
       // 増分 8D: 「保存とバックアップ」の節は型付き IPC（アプリ側の設定と世代の一覧）を

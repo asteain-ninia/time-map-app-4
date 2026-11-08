@@ -278,3 +278,119 @@ describe('composeWithRecolor — FR-100 type changes fire despite unchanged adja
     expect(isCompositeCommand(cmd)).toBe(false); // nothing relevant changed (教訓 5.25)
   });
 });
+
+// バグ狩り 2026-11-08-4 の 1-6: 自動の配色の面が並ぶ所で 1 つを手で塗る・消すと、色がぶつかっていない
+// 面まで塗り直されていた（空いた色から順に詰め直していた）。FR-101「塗り直しは共有境界の成立・解消、
+// 分割、結合のときだけ」を守りつつ、塗り直すときも **ぶつかる面だけ** 変える。
+describe('composeWithRecolor — 色がぶつかっていない面は塗り直さない（4 回目の 1-6）', () => {
+  const IDS = ['A', 'B', 'C', 'D'].map((k) => asFeatureId(k));
+  const [a, b, c, d] = IDS as [FeatureId, FeatureId, FeatureId, FeatureId];
+  /** 四隅を共有する 4 つの面 = どれもどれとも隣り合う。 */
+  const edges = [
+    { a, b },
+    { a, b: c },
+    { a, b: d },
+    { a: b, b: c },
+    { a: b, b: d },
+    { a: c, b: d },
+  ];
+  const full: AdjacencyTransition = {
+    previous: buildAdjacencyGraph(IDS, edges),
+    current: buildAdjacencyGraph(IDS, edges),
+  };
+
+  /** 描いた直後の姿: 4 面とも自動配色で、色は順に基準色の 0〜3 番。 */
+  function fourAuto(): TestState {
+    const colors = new Map<string, ColorInfo>();
+    DEFAULT_BASE_COLORS.slice(0, 4).forEach((fill, i) => {
+      colors.set(['A', 'B', 'C', 'D'][i]!, createColorInfo(true, fill, fill, '#000000'));
+    });
+    return {
+      colors,
+      autoEnabled: new Map([['A', true], ['B', true], ['C', true], ['D', true]]),
+      structureTag: 'before',
+    };
+  }
+
+  it('B を手で塗っても（B の新しい色はほかの面と同じでない）、A・C・D の色は変わらない', () => {
+    const base = fourAuto();
+    const paintB: Command<TestState> = {
+      kind: STRUCT_KIND,
+      label: '手で塗る',
+      execute: (s) => ({
+        state: {
+          ...s,
+          colors: new Map(s.colors).set('B', createColorInfo(false, '#123456', '#123456', '#000000')),
+          autoEnabled: new Map(s.autoEnabled).set('B', false),
+        },
+        result: createCommandResult({ survived: [b] }),
+      }),
+      redo: (s) => paintB.execute(s),
+      undo: () => ({ state: base, result: createCommandResult({ survived: [b] }) }),
+    };
+    const cmd = composeWithRecolor(paintB, base, full, samePalette, port);
+    const after = cmd.execute(base).state;
+    for (const id of ['A', 'C', 'D']) {
+      expect(after.colors.get(id)!.fillColor, `${id} は触らない`).toBe(base.colors.get(id)!.fillColor);
+    }
+    expect(after.colors.get('B')!.fillColor).toBe('#123456');
+  });
+
+  it('B を手で塗った色が C の色と同じなら、ぶつかる C だけが変わる', () => {
+    const base = fourAuto();
+    const sameAsC = DEFAULT_BASE_COLORS[2]!;
+    const paintB: Command<TestState> = {
+      kind: STRUCT_KIND,
+      label: '手で塗る',
+      execute: (s) => ({
+        state: {
+          ...s,
+          colors: new Map(s.colors).set('B', createColorInfo(false, sameAsC, sameAsC, '#000000')),
+          autoEnabled: new Map(s.autoEnabled).set('B', false),
+        },
+        result: createCommandResult({ survived: [b] }),
+      }),
+      redo: (s) => paintB.execute(s),
+      undo: () => ({ state: base, result: createCommandResult({ survived: [b] }) }),
+    };
+    const after = composeWithRecolor(paintB, base, full, samePalette, port).execute(base).state;
+    expect(after.colors.get('A')!.fillColor).toBe(base.colors.get('A')!.fillColor);
+    expect(after.colors.get('D')!.fillColor).toBe(base.colors.get('D')!.fillColor);
+    expect(after.colors.get('C')!.fillColor).not.toBe(sameAsC); // ぶつかるので C だけ変える
+  });
+
+  it('B を消しても（隣り合いが減るだけ）、残った面の色は変わらない', () => {
+    const base = fourAuto();
+    const remove: Command<TestState> = {
+      kind: STRUCT_KIND,
+      label: '消す',
+      execute: (s) => {
+        const colors = new Map(s.colors);
+        colors.delete('B');
+        const autoEnabled = new Map(s.autoEnabled);
+        autoEnabled.delete('B');
+        return { state: { ...s, colors, autoEnabled }, result: createCommandResult({ survived: [a, c, d] }) };
+      },
+      redo: (s) => remove.execute(s),
+      undo: () => ({ state: base, result: createCommandResult({ survived: [a, b, c, d] }) }),
+    };
+    const rest = [a, c, d];
+    const transition: AdjacencyTransition = {
+      previous: full.previous,
+      current: buildAdjacencyGraph(rest, [{ a, b: c }, { a, b: d }, { a: c, b: d }]),
+    };
+    const after = composeWithRecolor(remove, base, transition, samePalette, port).execute(base).state;
+    for (const id of ['A', 'C', 'D']) {
+      expect(after.colors.get(id)!.fillColor, `${id} は触らない`).toBe(base.colors.get(id)!.fillColor);
+    }
+  });
+
+  it('パレットが変わるときは、従来どおり全部を新しいパレットで塗り直す（FR-109）', () => {
+    const base = fourAuto();
+    const other = createPalette('ocean', ['#111111', '#222222', '#333333', '#444444']);
+    const cmd = composeWithRecolor(structuralCommand(), base, full, { previous: DEFAULT_PALETTE, current: other }, port);
+    const after = cmd.execute(base).state;
+    expect(after.colors.get('A')!.fillColor).toBe('#111111');
+    expect(after.colors.get('D')!.fillColor).toBe('#444444');
+  });
+});

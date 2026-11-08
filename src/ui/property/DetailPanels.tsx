@@ -34,6 +34,11 @@ export interface DetailPanelsProps {
   readonly detailDocumentOf: (featureId: FeatureId) => string;
   readonly onClose: (id: string) => void;
   /**
+   * 「続く」の文を引く口（右の欄と同じ `existenceLabelOf`。4 回目の 1-7）。省略時は行を出さない。
+   * いまの年・いまの根で都度引く（古い写しを持たない）。
+   */
+  readonly lifetimeLabelOf?: (featureId: FeatureId) => string | undefined;
+  /**
    * **時刻が動いたら描き直す**ための口（増分 8E / 設計書 §J.4 の結合点 #12）。
    *
    * パネルは「いまの年に在る姿」を `featureLookup` で都度引くが、引くのは **描くとき**
@@ -96,6 +101,7 @@ export function DetailPanels(props: DetailPanelsProps): JSX.Element {
             id={panel.id}
             feature={feature}
             detailDocument={detailDocumentOf(panel.featureId)}
+            lifetimeLabel={props.lifetimeLabelOf?.(panel.featureId)}
             initialPosition={panel.position}
             zIndex={zorder.indexOf(panel.id) + 1}
             onFocusPanel={handleFocus}

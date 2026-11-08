@@ -490,6 +490,39 @@ describe('project settings confirm routes to ONE undoable command (1-4)', () => 
     expect(store.getState().appSettings.snapDistancePx).toBe(12);
   });
 
+  // バグ狩り 2026-11-08-4 の 1-4: 選んだ背景地図の画像は［保存］まで効かせず、［キャンセル］で捨てる。
+  it('背景地図の画像を選んだだけ（設定は同じ）でも［保存］は命令を 1 回通る', () => {
+    const store = makeStore();
+    const { port, commitProjectSettingsChange } = spyPort(store);
+    const discard = vi.fn();
+    render(
+      <SettingsDialog
+        store={{ ...port, hasStagedBaseMap: () => true, discardStagedBaseMap: discard }}
+        canEdit
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(commitProjectSettingsChange).toHaveBeenCalledTimes(1);
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('［キャンセル］は選んだだけの背景地図の画像を捨て、命令は通らない', () => {
+    const store = makeStore();
+    const { port, commitProjectSettingsChange } = spyPort(store);
+    const discard = vi.fn();
+    render(
+      <SettingsDialog
+        store={{ ...port, hasStagedBaseMap: () => true, discardStagedBaseMap: discard }}
+        canEdit
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('settings-cancel'));
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(commitProjectSettingsChange).not.toHaveBeenCalled();
+  });
+
   it('falls back to updateProjectSetting for the palette when the seam is absent', () => {
     // The default portFrom carries NO commitProjectSettingsChange: the palette persists via the
     // ordinary (non-undoable) per-key path, preserving the pre-existing behaviour.

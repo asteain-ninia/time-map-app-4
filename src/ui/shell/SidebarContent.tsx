@@ -420,7 +420,12 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       addDraft === undefined ? (
         propertyPanel
       ) : (
-        <AddDraftForm store={addDraft}>{propertyPanel}</AddDraftForm>
+        <AddDraftForm
+          store={addDraft}
+          autoColorDefault={() => store.getState().projectSettings.newAreaAutoColorDefault}
+        >
+          {propertyPanel}
+        </AddDraftForm>
       ),
     ...(focusStore !== undefined ? { focusStore } : {}),
   };

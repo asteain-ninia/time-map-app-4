@@ -22,7 +22,7 @@ import {
   openPanel,
   panelIdFor,
 } from './detail-panels';
-import { PROPERTY_STRINGS } from './messages';
+import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
 const fA = asFeatureId('A');
@@ -182,6 +182,58 @@ describe('DetailPanels — 複数同時 / 個別ドラッグ / 個別閉じ (FR-
     );
     expect(screen.getByTestId('detail-panel-memo-empty')).toHaveTextContent(
       PROPERTY_STRINGS.detailDocEmpty,
+    );
+  });
+});
+
+// バグ狩り 2026-11-08-4 の 1-7: 詳細のパネルの「開始年・終了年」が飾りの属性（0 年・9999 年）を出し、
+// 「種別」が利用者の種別ではなく「末端地物」を出していた。右の欄と同じ真実源（錨の存続期間・種別ラベル）
+// から出す。
+describe('DetailPanels — 存続期間と種別は右の欄と同じ真実源（4 回目の 1-7）', () => {
+  const faceId = asFeatureId('F');
+  const lookupWith = (kindLabel: string | undefined): FeatureLookup => ({
+    featureAt: (id) => {
+      if (id !== faceId) return null;
+      const base = createPointFeature(
+        faceId,
+        createBasicAttributes('アルラーク国', 0, 9999),
+        color,
+        asVertexId('F-v'),
+      );
+      return kindLabel === undefined ? base : { ...base, kindLabel };
+    },
+  });
+  const renderPanel = (
+    kindLabel: string | undefined,
+    lifetimeLabelOf?: (id: FeatureId) => string | undefined,
+  ): void => {
+    render(
+      <DetailPanels
+        state={openPanel({ panels: [] }, faceId, { x: 40, y: 40 })}
+        featureLookup={lookupWith(kindLabel)}
+        detailDocumentOf={() => ''}
+        onClose={() => {}}
+        {...(lifetimeLabelOf !== undefined ? { lifetimeLabelOf } : {})}
+      />,
+    );
+  };
+
+  it('「続く」に錨の存続期間を出し、飾りの属性（0 年・9999 年）は出さない', () => {
+    renderPanel('海岸線まで国境界', () => '0年 → 3000年');
+    expect(screen.getByTestId('detail-panel-existence')).toHaveTextContent('0年 → 3000年');
+    expect(screen.queryByText(PROPERTY_STRINGS.endYearLabel)).toBeNull();
+    expect(screen.queryByText(/9999/)).toBeNull();
+  });
+
+  it('「種別」は利用者が付けた種別ラベルを出す（無ければ「なし」）', () => {
+    renderPanel('海岸線まで国境界', () => '0年 → 継続中');
+    expect(screen.getByTestId('detail-panel-kind-label')).toHaveTextContent('海岸線まで国境界');
+  });
+
+  it('種別ラベルが無いときは「なし」', () => {
+    renderPanel(undefined, () => '0年 → 継続中');
+    expect(screen.getByTestId('detail-panel-kind-label')).toHaveTextContent(
+      PROPERTY_TEXT.detailKindNone,
     );
   });
 });
