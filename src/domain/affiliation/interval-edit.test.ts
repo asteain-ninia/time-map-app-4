@@ -82,8 +82,13 @@ function endAt(histories: readonly FeatureHistory[], id: string, year: number) {
   return editFeatureInterval(histories, fid(id), (s: AnchorSeries) => setEnd(s, anchorId, y(year), calendar), calendar);
 }
 
+/** 読み込みの検査の報告（履歴だけの入れ物。§5.39 のキャストはここ 1 か所）。 */
+function reportOf(histories: readonly FeatureHistory[]) {
+  return checkConsistency({ histories } as unknown as DomainProject, calendar);
+}
+
 function treeIssues(histories: readonly FeatureHistory[]): string[] {
-  const report = checkConsistency({ histories } as unknown as DomainProject, calendar);
+  const report = reportOf(histories);
   return report.inconsistencies
     .filter((i) => i.kind === 'tree-topology')
     .map((i) => `${i.detail ?? ''}@${i.atTime?.year ?? '?'}:${i.featureIds.map(String).join(',')}`);
@@ -555,7 +560,7 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
 // その間に別の所へ移した下位領域は戻さない。延ばした期間の途中で下位領域が終わっていれば、居る間だけ戻す。
 
 function allIssues(histories: readonly FeatureHistory[]): string[] {
-  const report = checkConsistency({ histories } as unknown as DomainProject, calendar);
+  const report = reportOf(histories);
   return report.inconsistencies
     .filter((i) => i.kind === 'tree-topology' || i.kind === 'shape-preservation')
     .map((i) => `${i.kind}/${i.detail ?? ''}@${i.atTime?.year ?? '?'}:${i.featureIds.map(String).join(',')}`);
