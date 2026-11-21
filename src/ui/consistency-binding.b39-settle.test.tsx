@@ -826,6 +826,37 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     expect(two.command.undo(s).state).toBe(moved);
   });
 
+  it('1 人目を線の端 l1 へ吸着し、l1 は 1100 年に同じ座標のまま別の頂点 l1b へ付け替わっている: 子は 1100 年から l1b を引き、直轄領も 1100 年で割れて l1b を引く（B205。直す前は直轄領が l1 のままで共有が切れた）', () => {
+    // 線 L の 1100 年の錨は、端を同じ座標 (20,20) の l1b で持つ（付け替えの確定の後の記録の形）。
+    const remapped = {
+      feature: createLineFeature(L, createBasicAttributes('L', 1000, 1000), COLOR, [asVertexId('l0'), asVertexId('l1b')]),
+      vertices: [createVertex(asVertexId('l0'), { lon: 10, lat: 25 }), createVertex(asVertexId('l1b'), { lon: 20, lat: 20 })],
+    };
+    const lineWithRemap: FeatureHistory = {
+      featureId: L,
+      series: {
+        entries: [
+          lineHistory([{ year: 1000, l1: [20, 20] }]).series.entries[0]!,
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-L-1100'), { features: [remapped.feature], vertices: createVertexStore(remapped.vertices) }),
+            Y(1100),
+          ),
+        ],
+      },
+    };
+    const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }]), lineWithRemap]);
+    expect(loadIssues(root0)).toEqual([]);
+    const s = addSnapped(root0, childOnLine(), 1000, [['l1', 'L']]).state;
+    expect(startsOf(s, C)).toEqual([1000, 1100]);
+    expect(citedAt(s, C, 1100)).toContain('l1b');
+    const dd = [...directDomainIds(s)][0]!;
+    expect(startsOf(s, dd)).toEqual([1000, 1100]);
+    for (const year of [1000, 1100, 1200]) expect(unsharedUnder(s, P, year)).toEqual([]);
+    expect(startsOf(s, P)).toEqual([1000]);
+    expect(loadIssues(s)).toEqual([]);
+    expect(reloadIssues(s)).toEqual([]);
+  });
+
   // --- 操作の順番 ------------------------------------------------------------------------------------
   //
   // 順番 A: 先に子を描いて線の端へ吸着し、そのあと「頂点」の道具で 1100 年に線の端を動かす。

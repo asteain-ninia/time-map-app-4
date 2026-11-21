@@ -37,9 +37,6 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { restoreDroppedPoints } from '../geo/long-edge';
-import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
-import { quantizeCoordinate } from '../geometry/index';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/validate';
@@ -58,8 +55,12 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
-import { collectLeafShapeVertices } from './direct-domain';
-import { buildDirectDomainForLeaf, promoteFeature, type DirectDomainMintPorts } from './promote';
+import {
+  buildDirectDomainForLeaf,
+  directDomainBoundaryKey,
+  promoteFeature,
+  type DirectDomainMintPorts,
+} from './promote';
 
 /** プロジェクトのどこかにある地物・頂点・輪の id を全部（採番で避ける）。 */
 export function collectRawIds(project: DomainProject): Set<string> {
@@ -260,43 +261,19 @@ function childSetKey(childIds: readonly FeatureId[]): string {
 }
 
 /**
- * 子の **形** の鍵: 直接の子ごとの、解いた形（直轄領を作るときに引く `resolveFeatureArea` と同じ形）の座標の
- * 並び。直轄領は「元の形 − 子の和」なので、この鍵が同じ年の間は直轄領の形も同じ。解けない子はその旨を鍵にする
- * （作るときに失敗して入力をそのまま返す。今までと同じ）。
+ * 子の **形** の鍵: その年の直接の子の和から直轄領が引く境の形（座標と、その点で引く子の頂点 id）。作る側
+ * （`buildDirectDomainForLeaf`）と同じ作り方の 1 本（`promote.ts` の `directDomainBoundaryKey`）なので、この鍵が
+ * 同じ年の間は直轄領の形も引く id も同じ。和の内側の継ぎ目の点が動くだけでは割らず（B200）、子の頂点の id だけが
+ * 同じ座標で付け替わる年は割る（B205）。解けない和はその旨を鍵にする（作るときに失敗して入力をそのまま返す）。
  *
  * 後始末の手順 2（`editing/settle-after-add.ts` の `childShapeChangeTimes`）は、既にある直轄領を削るために
- * 新しい面 1 つの自分の錨どうしを比べる。ここは直轄領を **作る** ために、その年に効いている全部の子の解いた形を
- * 比べる（居候の子・集約地物の子も含む）。比べる物が違うので別の関数。
+ * 新しい面 1 つの自分の錨どうしを比べる。ここは直轄領を **作る** ために、その年に効いている全部の子の和を
+ * 比べる（居候の子・集約地物の子も含む）。比べる物が違うので別の関数（どちらも id と座標の両方を見る）。
  */
 function childShapeKey(children: ChildrenAt): string {
   const forest = buildForest(children.features);
-  const parts: unknown[] = [];
   const sortedIds = [...children.childIds].sort((a, b) => idToString(a).localeCompare(idToString(b)));
-  for (const id of sortedIds) {
-    const res = resolveFeatureArea(forest, children.store, id);
-    if (res.status !== 'ok') {
-      parts.push([idToString(id), 'unresolved']);
-      continue;
-    }
-    // 直轄領は子の境の頂点を子の id で引く（B192）ので、和の形が同じでも、境の上の頂点（隣り合う孫の継ぎ目など、
-    // 和で消えて辺へ戻す点）が動いたら直轄領も割らないと、同じ id の体が年の間で食い違う。直轄領を作るときと
-    // 同じ戻し方（`restoreDroppedPoints`）で境の上の頂点を戻した形を鍵にする。境に乗らない頂点は鍵に入らない
-    // （動いても錨は増えない）。GPT の審査 2026-11-08 の 2。
-    const aligned = alignMultiPolygon(res.area, referenceLonForMultiPolygon(res.area));
-    const keep = collectLeafShapeVertices(forest.byId, forest.childrenOf, children.store, [id]).map(
-      (v) => v.coordinate,
-    );
-    const polygons = restoreDroppedPoints(aligned, keep).map((polygon) =>
-      polygon.map((ring) =>
-        ring.map((c) => {
-          const q = quantizeCoordinate(c);
-          return [q.lon, q.lat];
-        }),
-      ),
-    );
-    parts.push([idToString(id), polygons]);
-  }
-  return JSON.stringify(parts);
+  return directDomainBoundaryKey(forest, children.store, sortedIds) ?? 'unresolved';
 }
 
 /**

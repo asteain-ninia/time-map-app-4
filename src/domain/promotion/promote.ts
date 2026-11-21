@@ -38,10 +38,11 @@ import {
 } from '../geo/index';
 import {
   isOk,
+  quantizeCoordinate,
   union as geoUnion,
   type GeoMultiPolygon,
 } from '../geometry/index';
-import { subdivideLongEdges } from '../geo/long-edge';
+import { restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
 import { sweepAndPruneAnchor } from '../deletion/sweep';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
 import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
@@ -50,6 +51,7 @@ import {
   asFeatureId,
   asRingId,
   asVertexId,
+  idToString,
   type FeatureId,
   type RingId,
   type VertexId,
@@ -57,6 +59,7 @@ import {
 import { nextRawId, type IdGeneratorState, type TimeSource } from '../id-generator';
 import type { Vertex, VertexStore } from '../vertex';
 import { setVertex } from '../vertex';
+import { vertexCoordKey } from '../vertex-weld';
 import { buildDirectDomainShape, collectLeafShapeVertices, directDomainName } from './direct-domain';
 import { shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
 
@@ -281,6 +284,57 @@ export function buildDirectDomainForLeaf(
     directDomain: true,
   });
   return { kind: 'domain', directDomain, newVertices: built.vertices, originalShape };
+}
+
+/**
+ * {@link buildDirectDomainForLeaf} が `childIds` から引く **境の形の鍵**: 子の和を、直轄領を作るときと同じく
+ * 子孫の末端の頂点を辺へ戻した形にし、その各点の座標と、直轄領がその点で引く子の頂点 id を並べたもの。
+ * 親の形が同じ間は、この鍵が同じなら作る直轄領も同じ（座標も引く id も）。
+ *
+ * 子ごとの形では作らない。和の内側にある継ぎ目の点（隣り合う子が共有する、境に乗らない点）は直轄領が引かない
+ * ので、動いても鍵を変えない（B200）。座標だけでなく id も入れるのは、子の頂点の id だけが同じ座標で付け替わる
+ * 年に、直轄領も新しい id を引き直すため（B205）。輪の始まりと片の並びは揃えてから比べる（集合演算の出力の
+ * 並びの違いで割らない）。和が解けなければ `undefined`（作るときも失敗する）。純粋。
+ */
+export function directDomainBoundaryKey(
+  forest: Forest,
+  store: VertexStore,
+  childIds: readonly FeatureId[],
+): string | undefined {
+  const union = unionChildAreas(forest, store, childIds);
+  if (union === undefined) return undefined;
+  const keep = collectLeafShapeVertices(forest.byId, forest.childrenOf, store, childIds);
+  // 直轄領の組み立て（`buildDirectDomainShape`）と同じく、同じ座標なら先に並んだ頂点の id を引く。
+  const idAt = new Map<string, string>();
+  for (const v of keep) {
+    const key = vertexCoordKey(v.coordinate);
+    if (!idAt.has(key)) idAt.set(key, idToString(v.id));
+  }
+  const aligned = alignMultiPolygon(union, referenceLonForMultiPolygon(union));
+  const polygons = restoreDroppedPoints(
+    aligned,
+    keep.map((v) => v.coordinate),
+  ).map((polygon) =>
+    polygon.map((ring) =>
+      canonicalRingStart(
+        ring.map((c) => {
+          const q = quantizeCoordinate(c);
+          return JSON.stringify([q.lon, q.lat, idAt.get(vertexCoordKey(c)) ?? null]);
+        }),
+      ),
+    ),
+  );
+  return JSON.stringify(polygons.map((p) => JSON.stringify(p)).sort());
+}
+
+/** 輪の点の並びを、いちばん小さい点から始まるように回す（向きは変えない）。 */
+function canonicalRingStart(points: readonly string[]): readonly string[] {
+  if (points.length === 0) return points;
+  let start = 0;
+  points.forEach((p, i) => {
+    if (p < points[start]!) start = i;
+  });
+  return [...points.slice(start), ...points.slice(0, start)];
 }
 
 // ---------------------------------------------------------------------------
