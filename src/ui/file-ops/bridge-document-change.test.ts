@@ -61,9 +61,10 @@ function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
 describe('B197: 保存は頼まれた時点の文書だけを書く', () => {
   it('板の答えを待つ間に文書が差し替わったら、［このまま保存する］でも書かずにやめる（保存）', async () => {
     const answer = deferred<PreSaveGateResult>();
-    const { host, api, onSaved, swapDocument } = makeHost({ gate: () => answer.promise });
+    const { host, api, onSaved, swapDocument, preSaveGate } = makeHost({ gate: () => answer.promise });
     const outcome = buildFileCommandPorts(host).save();
-    await Promise.resolve();
+    // 板が出る（preSaveGate が呼ばれる）まで待ってから差し替える。板の「後」の比べを確かめる。
+    await vi.waitFor(() => expect(preSaveGate).toHaveBeenCalledTimes(1));
     swapDocument();
     answer.resolve({ kind: 'proceed' });
     expect(await outcome).toEqual({ kind: SAVE_OUTCOME.DocumentChanged });
@@ -74,9 +75,10 @@ describe('B197: 保存は頼まれた時点の文書だけを書く', () => {
 
   it('名前を付けて保存でも同じ（いまの文書を新しい名前で書かない）', async () => {
     const answer = deferred<PreSaveGateResult>();
-    const { host, api, swapDocument } = makeHost({ gate: () => answer.promise });
+    const { host, api, swapDocument, preSaveGate } = makeHost({ gate: () => answer.promise });
     const outcome = buildFileCommandPorts(host).saveAs();
-    await Promise.resolve();
+    // 板が出る（preSaveGate が呼ばれる）まで待ってから差し替える。板の「後」の比べを確かめる。
+    await vi.waitFor(() => expect(preSaveGate).toHaveBeenCalledTimes(1));
     swapDocument();
     answer.resolve({ kind: 'proceed' });
     expect(await outcome).toEqual({ kind: SAVE_OUTCOME.DocumentChanged });
@@ -106,11 +108,35 @@ describe('B197: 保存は頼まれた時点の文書だけを書く', () => {
 
   it('文書が変わらなければ、板のあといつもどおり書く（対照）', async () => {
     const answer = deferred<PreSaveGateResult>();
-    const { host, api } = makeHost({ gate: () => answer.promise });
+    const { host, api, preSaveGate } = makeHost({ gate: () => answer.promise });
     const outcome = buildFileCommandPorts(host).save();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(preSaveGate).toHaveBeenCalledTimes(1));
     answer.resolve({ kind: 'proceed' });
     expect((await outcome).kind).toBe(SAVE_OUTCOME.Saved);
     expect(api.save).toHaveBeenCalledTimes(1);
+  });
+});
+
+// B206 の GPT の審査: ティックの時点では確認済みの保存先があっても、列で待つ間（開いたファイルの保存先の
+// 確定の返事を待つ間）に保存先が取り下げられることがある。自動保存はそのとき保存の画面を開かない。
+describe('自動保存は、書く直前に保存先が無ければ書かない', () => {
+  it('確定の返事を待つ間に保存先が外れたら、名前を付けて保存へ落ちずにやめる', async () => {
+    const commit = deferred<void>();
+    let needsSaveAs = false;
+    const { host, api } = makeHost();
+    const live = { ...host, needsSaveAs: () => needsSaveAs, loadCommitSettled: () => commit.promise } as FileOpsHost;
+    const outcome = buildFileCommandPorts(live).autoSave();
+    needsSaveAs = true; // 確定に失敗して取り下げた
+    commit.resolve();
+    expect(await outcome).toEqual({ kind: SAVE_OUTCOME.Cancelled });
+    expect(api.saveAs).not.toHaveBeenCalled();
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it('手動の保存は今までどおり名前を付けて保存へ落ちる（対照）', async () => {
+    const { host, api } = makeHost();
+    const live = { ...host, needsSaveAs: () => true } as FileOpsHost;
+    expect((await buildFileCommandPorts(live).save()).kind).toBe(SAVE_OUTCOME.Saved);
+    expect(api.saveAs).toHaveBeenCalledTimes(1);
   });
 });

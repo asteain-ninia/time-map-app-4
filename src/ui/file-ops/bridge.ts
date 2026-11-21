@@ -214,6 +214,10 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // save's actual start, not at dispatch time (otherwise a change made between dispatch and
     // turn would be missed).
     const useSaveAs = intent === 'saveAs' || host.needsSaveAs();
+    // 自動保存は、行き先が決まっていなければ書かない（A4-a: 保存の画面を勝手に開かない）。ティックの
+    // 時点では確認済みの保存先があっても、列で待つ間に保存先が外れることがある（開いたファイルの
+    // 保存先の確定に失敗して取り下げた。B206 の GPT の審査）。
+    if (useSaveAs && origin === 'auto') return { kind: SAVE_OUTCOME.Cancelled };
     const req = host.buildSaveRequest();
     const res: SaveResponse = useSaveAs ? await host.api.saveAs(req) : await host.api.save(req);
     if (res.ok) {
