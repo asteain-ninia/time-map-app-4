@@ -94,11 +94,35 @@ function makeStore(): StoreApi<SessionStore<DomainProject>> {
   return createSessionStore<DomainProject>({ initialDomain: buildEmptyProject() });
 }
 
-/** A stub TimeMapApi where each call's outcome is overridable per test. */
+/**
+ * A stub TimeMapApi where each call's outcome is overridable per test.
+ *
+ * 既定の保存と確定は、主プロセスの保存先を本物と同じ規則で写す（横断レビュー 2026-11-21 の「検査が
+ * 確かめていないもの」）: 読んだだけでは保存先は動かず、読み込みの印（commitToken）を確定したときに
+ * 動く（世代から開いたものは未確定へ戻す）。名前を付けて保存は選んだ先へ動かす。上書き保存は主プロセスの
+ * いまの保存先を返す（保存先が無ければ本物は保存の画面を出すので、選んだ先として既定のパスを返す）。
+ * 以前は上書き保存がいつも `/tmp/p.gimoza` を返し、開いたパスと保存後のパスが食い違ったまま回っていた。
+ * 読み込みの口を上書きした検査でも、返した印は預かる（確定の既定が合わせられるように）。
+ */
 function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
-  return {
-    save: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/p.gimoza' })),
-    saveAs: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/p.gimoza' })),
+  const SAVE_AS_PATH = '/tmp/p.gimoza';
+  let mainTarget: string | null = null;
+  let staged: { readonly token: string; readonly path: string; readonly restored: boolean } | null = null;
+  const stageFrom = (res: LoadResponse): LoadResponse => {
+    if (res.ok && res.commitToken !== undefined) {
+      staged = { token: res.commitToken, path: res.path, restored: res.restoredFrom !== undefined };
+    }
+    return res;
+  };
+  const merged: TimeMapApi = {
+    save: vi.fn(async (): Promise<SaveResponse> => {
+      mainTarget ??= SAVE_AS_PATH;
+      return { ok: true, path: mainTarget };
+    }),
+    saveAs: vi.fn(async (): Promise<SaveResponse> => {
+      mainTarget = SAVE_AS_PATH;
+      return { ok: true, path: SAVE_AS_PATH };
+    }),
     load: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
     loadDropped: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
     configureAutoSave: vi.fn(async () => ({ ok: true as const })),
@@ -113,15 +137,30 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     countBackupFeatures: vi.fn(async (): Promise<number | null> => null),
     endBackupChoice: vi.fn(async () => {}),
     countBackups: vi.fn(async (): Promise<BackupCount> => ({ basis: 'none' })),
-    forgetSaveTarget: vi.fn(async () => {}),
+    forgetSaveTarget: vi.fn(async () => {
+      mainTarget = null;
+      staged = null;
+    }),
     // FR-107 close ブリッジ購読（このコントローラは購読しない — App.tsx が host 側で
     // 繋ぐ）。契約の全面を満たすためのスタブ。
     onCloseRequest: vi.fn(() => () => {}),
     appendLog: vi.fn(async () => {}),
     openImage: vi.fn(async (): Promise<Uint8Array | null> => null),
     // UC1 round-2: the renderer commits a loaded file's token at the reflect commit point.
-    commitLoadedPath: vi.fn(async () => true),
+    commitLoadedPath: vi.fn(async (token: string) => {
+      if (staged === null || staged.token !== token) return false;
+      mainTarget = staged.restored ? null : staged.path;
+      staged = null;
+      return true;
+    }),
     ...overrides,
+  };
+  const { load, loadDropped, openBackup } = merged;
+  return {
+    ...merged,
+    load: vi.fn(async () => stageFrom(await load())),
+    loadDropped: vi.fn(async (p: string) => stageFrom(await loadDropped(p))),
+    openBackup: vi.fn(async (id: string) => stageFrom(await openBackup(id))),
   };
 }
 
