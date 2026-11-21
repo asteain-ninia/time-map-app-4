@@ -62,7 +62,7 @@ import {
 import { REPLACED_BASEMAP_SOURCE } from './basemap-replace';
 import { BasemapStaging } from './basemap-staging';
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
-import { buildEmptyProject } from './save-context';
+import { buildEmptyProject, type SaveStatus } from './save-context';
 import { REPAIR_OUTCOME } from './repair-flow';
 import { OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import { StatusMessageStore } from '../shell/status-message';
@@ -72,15 +72,57 @@ import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtur
 
 const CAL = getCalendar('gregorian');
 
+/** 地物 1 つ（最上位の末端地物）だけの企画。保存の前の検査に何も掛からない。 */
+function oneTileDomain(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10);
+  return {
+    ...buildEmptyProject(),
+    histories: [
+      {
+        featureId: fid('a'),
+        series: {
+          entries: [
+            { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: null },
+          ],
+        },
+      },
+    ],
+  };
+}
+
 function makeStore(): StoreApi<SessionStore<DomainProject>> {
   return createSessionStore<DomainProject>({ initialDomain: buildEmptyProject() });
 }
 
-/** A stub TimeMapApi where each call's outcome is overridable per test. */
+/**
+ * A stub TimeMapApi where each call's outcome is overridable per test.
+ *
+ * 既定の保存と確定は、主プロセスの保存先を本物と同じ規則で写す（横断レビュー 2026-11-21 の「検査が
+ * 確かめていないもの」）: 読んだだけでは保存先は動かず、読み込みの印（commitToken）を確定したときに
+ * 動く（世代から開いたものは未確定へ戻す）。名前を付けて保存は選んだ先へ動かす。上書き保存は主プロセスの
+ * いまの保存先を返す（保存先が無ければ本物は保存の画面を出すので、選んだ先として既定のパスを返す）。
+ * 以前は上書き保存がいつも `/tmp/p.gimoza` を返し、開いたパスと保存後のパスが食い違ったまま回っていた。
+ * 読み込みの口を上書きした検査でも、返した印は預かる（確定の既定が合わせられるように）。
+ */
 function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
-  return {
-    save: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/p.gimoza' })),
-    saveAs: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/p.gimoza' })),
+  const SAVE_AS_PATH = '/tmp/p.gimoza';
+  let mainTarget: string | null = null;
+  let staged: { readonly token: string; readonly path: string; readonly restored: boolean } | null = null;
+  const stageFrom = (res: LoadResponse): LoadResponse => {
+    if (res.ok && res.commitToken !== undefined) {
+      staged = { token: res.commitToken, path: res.path, restored: res.restoredFrom !== undefined };
+    }
+    return res;
+  };
+  const merged: TimeMapApi = {
+    save: vi.fn(async (): Promise<SaveResponse> => {
+      mainTarget ??= SAVE_AS_PATH;
+      return { ok: true, path: mainTarget };
+    }),
+    saveAs: vi.fn(async (): Promise<SaveResponse> => {
+      mainTarget = SAVE_AS_PATH;
+      return { ok: true, path: SAVE_AS_PATH };
+    }),
     load: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
     loadDropped: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
     configureAutoSave: vi.fn(async () => ({ ok: true as const })),
@@ -95,15 +137,30 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     countBackupFeatures: vi.fn(async (): Promise<number | null> => null),
     endBackupChoice: vi.fn(async () => {}),
     countBackups: vi.fn(async (): Promise<BackupCount> => ({ basis: 'none' })),
-    forgetSaveTarget: vi.fn(async () => {}),
+    forgetSaveTarget: vi.fn(async () => {
+      mainTarget = null;
+      staged = null;
+    }),
     // FR-107 close ブリッジ購読（このコントローラは購読しない — App.tsx が host 側で
     // 繋ぐ）。契約の全面を満たすためのスタブ。
     onCloseRequest: vi.fn(() => () => {}),
     appendLog: vi.fn(async () => {}),
     openImage: vi.fn(async (): Promise<Uint8Array | null> => null),
     // UC1 round-2: the renderer commits a loaded file's token at the reflect commit point.
-    commitLoadedPath: vi.fn(async () => {}),
+    commitLoadedPath: vi.fn(async (token: string) => {
+      if (staged === null || staged.token !== token) return false;
+      mainTarget = staged.restored ? null : staged.path;
+      staged = null;
+      return true;
+    }),
     ...overrides,
+  };
+  const { load, loadDropped, openBackup } = merged;
+  return {
+    ...merged,
+    load: vi.fn(async () => stageFrom(await load())),
+    loadDropped: vi.fn(async (p: string) => stageFrom(await loadDropped(p))),
+    openBackup: vi.fn(async (id: string) => stageFrom(await openBackup(id))),
   };
 }
 
@@ -318,13 +375,54 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
 });
 
 describe('キュー済み保存の宛先は直列化「実行時」に再評価する (HIGH-1: dispatch 時固定の data-loss 回帰)', () => {
-  it('保存A in-flight → 保存B キュー → 新規(discard) → A完了 → キュー保存は旧A.gimozaへ plain-save せず saveAs へ落ちる', async () => {
-    // The repro Codex flagged: a plain 保存 that queues behind an in-flight save fixes its
-    // save/saveAs decision AT DISPATCH. If a破壊的 context swap (新規, savePath=null) lands
-    // while it waits, running it as a plain `save` would atomic-write the NEW empty project's
-    // manifest/assets to the PREVIOUS file's currentPath (旧 A.gimoza) in main — silent
-    // data-loss. The destination MUST be re-evaluated at serialized EXECUTION time so the
-    // queued save falls to 名前を付けて保存 (main asks for a fresh destination) instead.
+  // The repro Codex flagged: a plain 保存 that queues behind an in-flight save fixed its
+  // save/saveAs decision AT DISPATCH. If the save target goes away while it waits, running it as a
+  // plain `save` atomic-writes to main's currentPath — a file the renderer no longer targets.
+  // The destination MUST be re-evaluated at serialized EXECUTION time.
+  //
+  // B197 / B202 のあと: 新規・開くで文書が差し替わる場合は、開く・新規が走っている保存を待ってから
+  // 差し替え（B202 (b)）、列の保存は頼まれた文書が変わっていればやめる（B197）。同じ文書のまま
+  // 保存先だけが外れるのは、読み込みの保存先の確定に失敗して取り下げた場合で、ここではその形を見る。
+  it('保存先の確定の返事を待つ間に保存A・保存B → 確定が失敗して取り下げ → A は saveAs、B は A が決めた先へ', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const save = vi.fn(async () => ({ ok: true as const, path: '/tmp/saveas.gimoza' }));
+    const saveAs = vi.fn(async () => ({ ok: true as const, path: '/tmp/saveas.gimoza' }));
+    let rejectCommit!: (e: unknown) => void;
+    const commitLoadedPath = vi.fn(
+      () => new Promise<boolean>((_resolve, reject) => { rejectCommit = reject; }),
+    );
+    const load = vi.fn(async (): Promise<LoadResponse> => ({
+      ok: true,
+      path: '/tmp/a.gimoza',
+      manifest: serialize(buildEmptyProject()),
+      baseMapImage: new Uint8Array(),
+      commitToken: 'tok-a',
+    }));
+    const api = makeApi({ save, saveAs, load, commitLoadedPath });
+    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
+
+    // 1) A を開く。保存先の確定（commitLoadedPath）は返事を止めておく。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(commitLoadedPath).toHaveBeenCalledWith('tok-a'));
+
+    // 2) 保存A・保存B を頼む。どちらも needsSaveAs=false で頼まれ、確定の返事を待つ。
+    await dispatchSave(registry, store);
+    await dispatchSave(registry, store);
+    expect(save).not.toHaveBeenCalled();
+    expect(saveAs).not.toHaveBeenCalled();
+
+    // 3) 確定が失敗する → 描画側は保存先を取り下げる（savePath=null）。文書は A のまま。
+    await act(async () => { rejectCommit(new Error('commit failed')); await Promise.resolve(); });
+
+    // 4) 保存A は実行時に生の保存先（null）を読み直して名前を付けて保存へ落ちる。保存B は、A が決めた
+    //    新しい先へ上書き保存する。前のファイル（主プロセスが指したまま）へ plain-save した保存は無い。
+    await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(saveAs.mock.invocationCallOrder[0]!).toBeLessThan(save.mock.invocationCallOrder[0]!);
+  });
+
+  it('保存A in-flight → 保存B キュー → 新規: 新規は保存が終わるのを待ち、新規の中身をどこへも書かない', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
     const saveResolvers: Array<(r: SaveResponse) => void> = [];
@@ -333,48 +431,33 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
       saveReqs.push(req);
       return new Promise<SaveResponse>((resolve) => { saveResolvers.push(resolve); });
     });
-    const saveAsReqs: SaveRequest[] = [];
-    const saveAs = vi.fn(async (req: SaveRequest) => {
-      saveAsReqs.push(req);
-      return { ok: true as const, path: '/tmp/saveas.gimoza' };
-    });
-    // Establish the save target via a CLEAN load (savePath=/tmp/a.gimoza, dirty cleared), so a
-    // following 保存 routes as a plain `save`, exactly the queued path under test.
     const load = vi.fn(async (): Promise<LoadResponse> => ({
       ok: true,
       path: '/tmp/a.gimoza',
-      manifest: serialize(buildEmptyProject()),
+      manifest: serialize(oneTileDomain()),
       baseMapImage: new Uint8Array(),
       commitToken: 'tok-a',
     }));
-    const api = makeApi({ save, saveAs, load });
+    const api = makeApi({ save, load });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
-
-    // 1) Load A → the established (never-nulled) save target is /tmp/a.gimoza.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
 
-    // 2) 保存A: needsSaveAs=false at dispatch → plain save, held in-flight (deferred).
     await dispatchSave(registry, store);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await dispatchSave(registry, store);
 
-    // 3) 保存B: also needsSaveAs=false at dispatch → queued behind A (not started yet).
-    await dispatchSave(registry);
-    expect(save).toHaveBeenCalledTimes(1);
-
-    // 4) 新規プロジェクト: a破壊的 context swap — savePath becomes null, domain empties. 保存A が
-    //    終わるまでは未保存の印が残っているので、未保存の確認に「保存せずに続行」で答える。
+    // 新規: 保存が走っている間は差し替えない（未保存の確認もまだ出さない）。
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
-    await act(async () => { fireEvent.click(screen.getByTestId('unsaved-discard')); });
-
-    // 5) 保存A completes → the chain advances and the QUEUED 保存B now actually runs.
+    expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
     await act(async () => { saveResolvers[0]!({ ok: true, path: '/tmp/a.gimoza' }); });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await act(async () => { saveResolvers[1]!({ ok: true, path: '/tmp/a.gimoza' }); });
 
-    // 6) The queued save re-checks the LIVE context (savePath=null) at execution and falls to
-    //    名前を付けて保存 — it does NOT plain-save the new project onto 旧 A.gimoza. Only 保存A ever
-    //    did a plain save; the queued one is a saveAs.
-    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
-    expect(save).toHaveBeenCalledTimes(1);
+    // 書き終わって未保存の印が下りたので、新規はそのまま進む。書いたのは 2 本とも A の中身。
+    await waitFor(() => expect(store.getState().domain.histories).toHaveLength(0));
+    expect(saveReqs.map((r) => r.manifest.histories.length)).toEqual([1, 1]);
+    expect(api.saveAs).not.toHaveBeenCalled();
   });
 });
 
@@ -1655,7 +1738,7 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     const registry = new CommandRegistry();
     let rejectCommit!: (e: unknown) => void;
     const commitLoadedPath = vi.fn(
-      () => new Promise<void>((_resolve, reject) => { rejectCommit = reject; }),
+      () => new Promise<boolean>((_resolve, reject) => { rejectCommit = reject; }),
     );
     const api = makeApi({ load: vi.fn(async () => okLoadWithToken('tok-b')), commitLoadedPath });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
@@ -1671,6 +1754,43 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     // A following 保存 must route to 名前を付けて保存 (needsSaveAs=true), NOT a plain save to a
     // stale target — so B's content can never be silently written to A.
     await dispatchSave(registry);
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  // B206: 主プロセスが照合に合わずに保存先を動かさなかった（false を返した）ときも、失敗と同じに取り下げる。
+  // 以前は例外のときしか取り下げなかったので、描画側だけが B を保存先と思い込み、次の上書き保存は
+  // 主プロセスが指したままの前のファイルへ B の中身を書いた。
+  it('commit が false を返したら（保存先を動かさなかった）savePath を退避し、次の保存は saveAs へ落ちる', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const commitLoadedPath = vi.fn(async () => false);
+    const api = makeApi({ load: vi.fn(async () => okLoadWithToken('tok-b')), commitLoadedPath });
+    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(commitLoadedPath).toHaveBeenCalledWith('tok-b'));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await dispatchSave(registry, store);
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  // B206: 確定の返事が来る前に押した上書き保存も、返事を待ってから行き先を決める。返事が「動かさなかった」
+  // なら名前を付けて保存へ落ちる（主プロセスが指したままの前のファイルへ書かない）。
+  it('確定の返事を待つ間に押した保存は、返事が false なら saveAs へ落ちる', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    let answerCommit!: (moved: boolean) => void;
+    const commitLoadedPath = vi.fn(() => new Promise<boolean>((resolve) => { answerCommit = resolve; }));
+    const api = makeApi({ load: vi.fn(async () => okLoadWithToken('tok-b')), commitLoadedPath });
+    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(commitLoadedPath).toHaveBeenCalledWith('tok-b'));
+    await dispatchSave(registry, store);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api.save).not.toHaveBeenCalled();
+    expect(api.saveAs).not.toHaveBeenCalled();
+    await act(async () => { answerCommit(false); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
     expect(api.save).not.toHaveBeenCalled();
   });
@@ -1704,9 +1824,9 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     const commitLoadedPath = vi.fn((token: string) => {
       if (token === 'tok-first') {
         firstCommitSeen = true;
-        return new Promise<void>((_resolve, reject) => { rejectFirst = reject; });
+        return new Promise<boolean>((_resolve, reject) => { rejectFirst = reject; });
       }
-      return Promise.resolve();
+      return Promise.resolve(true);
     });
     const loads: LoadResponse[] = [
       okLoadWithToken('tok-first', '/tmp/first.gimoza'),
@@ -2321,37 +2441,37 @@ describe('増分 8D: 以前の保存から開く — 世代は保存先になら
   });
 });
 
+/** 親 agg が 1200 年から、子 a は 1000 年から agg を指す（年をまたぐ食い違い＝止めずに聞く形）。 */
+function crossYearDomain(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10, 'agg');
+  const agg = aggregate('agg', ['a']);
+  return {
+    ...buildEmptyProject(),
+    histories: [
+      {
+        featureId: fid('agg'),
+        series: {
+          entries: [
+            { anchor: anchorOf('anchor-agg-1200', [agg], []), start: timePointYear(1200), end: null },
+          ],
+        },
+      },
+      {
+        featureId: fid('a'),
+        series: {
+          entries: [
+            { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: null },
+          ],
+        },
+      },
+    ],
+  };
+}
+
 // 統合ブランチの継ぎ目の検証 1-1: 保存の前の確認の板（台帳 #27）が答えを待っている間に来た自動保存の
 // ティックは落とす。板を待つ手動の保存は排他の鍵を取らないので、以前はティックが保存の列の後ろへ並び、
 // 利用者が［やめる］を選んだ直後に聞かずに書いていた（状態行は「やめました」のまま）。
 describe('保存の前の確認の板が出ている間の自動保存', () => {
-  /** 親 agg が 1200 年から、子 a は 1000 年から agg を指す（年をまたぐ食い違い＝止めずに聞く形）。 */
-  function crossYearDomain(): DomainProject {
-    const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a']);
-    return {
-      ...buildEmptyProject(),
-      histories: [
-        {
-          featureId: fid('agg'),
-          series: {
-            entries: [
-              { anchor: anchorOf('anchor-agg-1200', [agg], []), start: timePointYear(1200), end: null },
-            ],
-          },
-        },
-        {
-          featureId: fid('a'),
-          series: {
-            entries: [
-              { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: null },
-            ],
-          },
-        },
-      ],
-    };
-  }
-
   it('板で［やめる］を選んでも、板が出ている間に来たティックはあとから書かない', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -2524,5 +2644,244 @@ describe('B180 ① の GPT の審査: 書いている間の取り消しと、世
     expect(store.getState().projectDirty).toBe(true);
     act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(false);
+  });
+});
+
+// B197（横断レビュー 2026-11-21 の指摘 2）: 保存の前の確認の板を出したまま別のファイルを地図へ落として
+// 開き、残った板で［このまま保存する］を押すと、新しく開いたファイルの中身が、確認していない
+// そのファイルへ書かれていた。板の覆いは地図の上に敷かれているが、落とした操作は覆いから
+// `#app-shell` の受け口まで上ってくる（ここではコントローラ自身の受け口が同じ役をする）。
+describe('B197: 保存の前の確認の板を出している間に別のファイルを開いても、そのファイルへ書かない', () => {
+  function loadOf(path: string, token: string): LoadResponse {
+    return {
+      ok: true,
+      path,
+      manifest: serialize(buildEmptyProject()),
+      baseMapImage: new Uint8Array(),
+      commitToken: token,
+    };
+  }
+
+  function dropOn(el: Element, path: string): void {
+    fireEvent.drop(el, {
+      dataTransfer: { files: [Object.assign(new File([], 'b.gimoza'), { path })] },
+    });
+  }
+
+  it('A の板 → B を落とす → 板で［このまま保存する］: A の中身を A へ書いてから B を開き、B の中身は書かない', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const statusMessages = new StatusMessageStore();
+    const saveReqs: SaveRequest[] = [];
+    const api = makeApi({
+      load: vi.fn(async () => loadOf('/tmp/a.gimoza', 'tok-a')),
+      loadDropped: vi.fn(async (p: string) => loadOf(p, 'tok-b')),
+      save: vi.fn(async (req: SaveRequest): Promise<SaveResponse> => {
+        saveReqs.push(req);
+        return { ok: true, path: '/tmp/a.gimoza' };
+      }),
+    });
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL} statusMessages={statusMessages} />,
+    );
+    // 1) A を開き、一度上書きを確かめて保存する（以後 A への保存は確認を出さない）。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
+    await dispatchSave(registry, store);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+
+    // 2) 年をまたぐ食い違いを作って Ctrl+S → 上書きの確認は出ず、保存の前の確認の板が出る。
+    await act(async () => { store.getState().setDomainState(crossYearDomain()); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
+    expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
+
+    // 3) 板を出したまま、覆いの上へ B を落とす。開くは走っている保存（板を待っている）が終わるまで待つので、
+    //    未保存の確認はまだ出ず、B もまだ読まない（B202 (b)）。
+    await act(async () => { dropOn(screen.getByTestId('file-ops-backdrop'), '/tmp/b.gimoza'); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
+    expect(api.loadDropped).not.toHaveBeenCalled();
+
+    // 4) 板で［このまま保存する］: 頼んだとおり A の中身（履歴 2 本）を A へ書く。
+    await act(async () => { fireEvent.click(screen.getByTestId('pre-save-confirm')); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+    expect(saveReqs[1]!.manifest.histories).toHaveLength(2);
+
+    // 5) 書けたので未保存ではない。B はそのまま開き、B の中身はどこへも書かれない。
+    await waitFor(() => expect(api.loadDropped).toHaveBeenCalledWith('/tmp/b.gimoza'));
+    await waitFor(() => expect(store.getState().domain.histories).toHaveLength(0));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api.save).toHaveBeenCalledTimes(2);
+  });
+});
+
+// B202（横断レビュー 2026-11-21 の指摘 7）: 書いている間（0.4〜1 秒。B24 の実測）の編集の扱い。
+describe('B202: 書いている間の編集を、未保存の確認と「変更はありません」が取りこぼさない', () => {
+  async function renderOpenedWithHeldSave(): Promise<{
+    store: StoreApi<SessionStore<DomainProject>>;
+    registry: CommandRegistry;
+    api: TimeMapApi;
+    statusMessages: StatusMessageStore;
+    releases: ((r: SaveResponse) => void)[];
+  }> {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const statusMessages = new StatusMessageStore();
+    const releases: ((r: SaveResponse) => void)[] = [];
+    const api = makeApi({
+      load: vi.fn(async () => okLoad()),
+      // 書き込みは止めておき、検査が終わらせる。
+      save: vi.fn(() => new Promise<SaveResponse>((resolve) => { releases.push(resolve); })),
+    });
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL} statusMessages={statusMessages} />,
+    );
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
+    return { store, registry, api, statusMessages, releases };
+  }
+
+  async function settle(): Promise<void> {
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  }
+
+  it('(a) 未保存の確認で［保存して続行］→ 書いている間に編集 → 書き終わっても、新規にせずもう一度聞く', async () => {
+    const { store, registry, api, releases } = await renderOpenedWithHeldSave();
+    await touch(store);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+    await act(async () => { fireEvent.click(screen.getByTestId('unsaved-save')); });
+    const confirm = screen.queryByTestId('overwrite-confirm');
+    if (confirm !== null) await act(async () => { fireEvent.click(confirm); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    // 書いている間に編集する（ディスクに入らない）。
+    await touch(store);
+    const edited = store.getState().projectSettings;
+    await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
+    await settle();
+    // 新規にはならず（編集が残っている）、未保存の確認がもう一度出る。
+    expect(store.getState().projectSettings).toBe(edited);
+    expect(store.getState().projectDirty).toBe(true);
+    expect(screen.getByTestId('unsaved-dialog')).toBeInTheDocument();
+  });
+
+  it('(b) 書いている間に保存前の中身へ取り消してから新規: 書き終わるのを待ち、未保存として聞く', async () => {
+    const { store, registry, api, releases } = await renderOpenedWithHeldSave();
+    const a = store.getState().domain;
+    await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    // 書いている間に、保存前の中身（開いたときの中身）へ取り消す。印は下りる。
+    await act(async () => { store.getState().applyUndoRedoResult(a, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(false);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+    await settle();
+    // 書き終わるまでは新規にしない。
+    expect(store.getState().domain).toBe(a);
+    await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
+    await settle();
+    // ディスクは取り消した編集入り、画面は取り消したあと。未保存として聞く。
+    expect(store.getState().domain).toBe(a);
+    expect(screen.getByTestId('unsaved-dialog')).toBeInTheDocument();
+  });
+
+  it('(c) 書いている間に保存前の中身へ取り消して Ctrl+S: 「変更はありません」と言わず、書き終わったあとで書く', async () => {
+    const { store, registry, api, statusMessages, releases } = await renderOpenedWithHeldSave();
+    const a = store.getState().domain;
+    await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    await act(async () => { store.getState().applyUndoRedoResult(a, createCommandResult({})); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    expect(statusMessages.get()?.text).not.toBe(OVERWRITE_STRINGS.noChanges);
+    await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
+    // 並んだ 2 本目が、いまの中身（取り消したあと）を書く。
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+    await act(async () => { releases[1]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+  });
+});
+
+// B201（横断レビュー 2026-11-21 の指摘 6）: 自動保存の失敗と断りが、どこにも出なかった（ティックが
+// 結果を捨てていた）。ディスクがいっぱい・他のアプリが握っている・保存を止める種類の食い違いがある、
+// といった場合でも「最終保存」の時刻が古いまま残り、手で保存するまで気づけない。
+describe('B201: 自動保存が書けなかったことを「最終保存」の枠へ出す', () => {
+  async function renderArmed(save: TimeMapApi['save']): Promise<{
+    store: StoreApi<SessionStore<DomainProject>>;
+    registry: CommandRegistry;
+    statusMessages: StatusMessageStore;
+    seen: SaveStatus[];
+    tick: () => Promise<void>;
+    fire: () => Promise<void>;
+  }> {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const statusMessages = new StatusMessageStore();
+    const seen: SaveStatus[] = [];
+    let fireTick: (() => void) | null = null;
+    const api = makeApi({
+      save,
+      onAutoSaveTick: vi.fn((l: () => void) => { fireTick = l; return () => {}; }),
+    });
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+        statusMessages={statusMessages} onSaveStatusChange={(st) => seen.push(st)} />,
+    );
+    // 名前を付けて保存で行き先を確かめる（自動保存が動き出せる）。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    const fire = async (): Promise<void> => {
+      await act(async () => { fireTick!(); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    };
+    const tick = async (): Promise<void> => {
+      await touch(store);
+      await fire();
+    };
+    return { store, registry, statusMessages, seen, tick, fire };
+  }
+
+  it('書き込みに失敗したら、理由つきで枠に出す。「直前の結果」は書き替えない', async () => {
+    const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: false, reason: 'write-failed', message: 'ディスクがいっぱいです。' }));
+    const { statusMessages, seen, tick } = await renderArmed(save);
+    const before = statusMessages.get();
+    await tick();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(seen[seen.length - 1]!.autoSaveFailure).toBe(OVERWRITE_STRINGS.failedWith('ディスクがいっぱいです。'));
+    expect(statusMessages.get()).toBe(before);
+  });
+
+  it('次に書けたら消える', async () => {
+    const save = vi
+      .fn<TimeMapApi['save']>()
+      .mockResolvedValueOnce({ ok: false, reason: 'write-failed', message: '使用中です。' })
+      .mockResolvedValueOnce({ ok: true, path: '/tmp/p.gimoza' });
+    const { seen, tick } = await renderArmed(save);
+    await tick();
+    expect(seen[seen.length - 1]!.autoSaveFailure).not.toBeNull();
+    await tick();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(seen[seen.length - 1]!.autoSaveFailure).toBeNull();
+  });
+
+  it('保存を止める種類の食い違いで書かなかったときも出す', async () => {
+    const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/p.gimoza' }));
+    const { store, seen, fire } = await renderArmed(save);
+    // どの年にも居ない親を指す地物（開き直すと失われる形）。保存の前の検査が止める。
+    const orphan = leafTile('o', 0, 0, 10, 10, 'nobody');
+    await act(async () => {
+      store.getState().setDomainState({
+        ...buildEmptyProject(),
+        histories: [
+          {
+            featureId: fid('o'),
+            series: { entries: [{ anchor: anchorOf('anchor-o', [orphan.feature], orphan.vertices), start: timePointYear(1000), end: null }] },
+          },
+        ],
+      });
+    });
+    await fire();
+    expect(save).not.toHaveBeenCalled();
+    expect(seen[seen.length - 1]!.autoSaveFailure).toEqual(expect.any(String));
   });
 });

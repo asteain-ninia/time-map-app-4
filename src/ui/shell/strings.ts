@@ -324,6 +324,11 @@ export const STATUS_STRINGS = {
    */
   autoSaveHold: '（自動保存は待機中）',
   autoSaveHoldDetail: '自動保存は、上書きする先を一度確認してから始まります。',
+  /**
+   * 最終保存枠の断り書き（B201）。直前の自動保存が書けなかった。理由の文は title 属性に添える。
+   * 次に書けたときに消える。
+   */
+  autoSaveFailed: '（自動保存できませんでした）',
 } as const;
 
 /**

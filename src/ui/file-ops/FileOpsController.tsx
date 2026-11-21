@@ -376,6 +376,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 時刻は **セッションの事実** なので SaveContext には入れない（文書の属性ではない）。
   // プロジェクトを開き直すと null に戻り、状態行は「未保存」を出す。
   const savedAtMsRef = useRef<number | null>(null);
+  // 直前の自動保存が書けなかった理由（B201。SaveStatus.autoSaveFailure）。
+  const autoSaveFailureRef = useRef<string | null>(null);
   const onSaveStatusChangeRef = useRef(props.onSaveStatusChange);
   onSaveStatusChangeRef.current = props.onSaveStatusChange;
 
@@ -413,6 +415,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       autoSaveArmed: autoSaveArmed(),
       destinationRetracted: contextRef.current.destinationRetracted,
       restoredFrom: contextRef.current.restoredFrom,
+      autoSaveFailure: autoSaveFailureRef.current,
     });
   }, [autoSaveArmed]);
 
@@ -420,6 +423,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 上書き確認の前後で「保存文脈が差し替わったか」を、参照の同一性ではなく数で言える
   // ようにしておく（純粋な判定 decideSaveAfterConfirm へ渡すため）。
   const contextGenRef = useRef(0);
+
+  // 開いている **文書** の番号（B197）。上の保存文脈の世代と違い、保存では進まず、文書が差し替わった
+  // とき（開く・ドラッグ＆ドロップ・世代から開く＝reflectProject、新規＝initialiseNewProject）だけ進む。
+  // 保存は頼まれた時点のこの番号を控え、書く前に違えばやめる（bridge の performSave）。
+  const documentGenRef = useRef(0);
 
   // 状態行の「直前の結果」枠（設計書 §H.5）。保存の成否をここへ書く。これまで成功は
   // どこにも出ず、失敗だけが OS の警告ボックスに出ていた（C6 / N-21）。
@@ -503,6 +511,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // A を開く→不整合 B→修復中止→Ctrl+S が B.gimoza を A の内容で上書き破壊). `null` = nothing
   // staged (a no-op to promote / discard), mirroring `pendingAssetsRef`.
   const pendingLoadTokenRef = useRef<string | null>(null);
+
+  // 主プロセスへ送った保存先の確定（commitLoadedPath）の返事を待つ約束（B206）。保存はこれが落ち着いて
+  // から行き先を決める: 返事が「動かさなかった」なら描画側は保存先を取り下げるので、その前に始めた
+  // 上書き保存が、主プロセスの指したままの前のファイルへ新しい中身を書かないようにする。
+  const loadCommitRef = useRef<Promise<void>>(Promise.resolve());
 
   // 増分 8D — 「世代から開いた」印の預かり。トークンと同じ捕捉点で預かり、同じ捨て場所で
   // 捨てる。reflectProject はこれを見て **保存先を確定させない**保存文脈を作る。捨て損ねると、
@@ -817,6 +830,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       api: capturingApi,
       buildSaveRequest,
       needsSaveAs: () => needsSaveAs(contextRef.current),
+      documentGeneration: () => documentGenRef.current,
+      loadCommitSettled: () => loadCommitRef.current,
       // 保存の直前の整合検査（司令塔の決定 (3)。増分 7 の手直し 2 回目で年を見るように
       // 直した）。ストアの生の企画を見て、「開き直すと地物が失われる形」が混ざっていれば
       // 理由の文を返して保存を止める。**年をまたぐ食い違いだけなら止めずに板で聞く**
@@ -878,6 +893,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           // 保存できた時刻は **同じ文書のときだけ** 動かす（A6）。古いファイルの保存完了が
           // 新しく開いたファイルの「最終保存」を汚さないようにする。
           savedAtMsRef.current = Date.now();
+          // 書けたので、前の自動保存の失敗の知らせは消す（B201）。
+          autoSaveFailureRef.current = null;
           applyContext(contextAfterSave(contextRef.current, path));
           // 書けた中身を、このパスの中身として覚える（上書き保存で書くのを省く比べの相手）。
           const written = savedSnapshotRef.current;
@@ -985,8 +1002,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           ledgerBundle,
           ...(notOnDisk ? { notOnDisk: true } : {}),
         });
+        // 文書が差し替わった（B197）。前の文書のために頼まれていた保存は、もう書かない。
+        documentGenRef.current += 1;
         // 開き直したら「このセッションではまだ保存していない」へ戻す（状態行は「未保存」）。
         savedAtMsRef.current = null;
+        autoSaveFailureRef.current = null;
         // 直前の結果もここで消える（設計書 §H.5 の消える条件③「プロジェクトを開き直したとき」）。
         // 時間の経過や無関係な操作では消さない（教訓 5.12 / K-7）。
         statusMessagesRef.current?.clear();
@@ -1039,16 +1059,16 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // echo the staged token back to main, which moves `currentPath` onto this file
         // (the SAME commit point as the asset promotion).
         //
-        // IPC ORDER DEPENDENCY (documented, 所見明文化): this commit is NOT awaited by the
-        // load flow — a plain Save that follows is a separate user action. Correctness in the
-        // happy path relies on per-renderer IPC send-order: both this commit and any later
-        // save invoke are sent from THIS renderer in program order, so main processes the
-        // commit (moving `currentPath` onto this file) BEFORE the save writes. We do not,
-        // and cannot from here, order against a save that main is already mid-write on.
+        // ORDER: this commit is NOT awaited by the load flow, but every save awaits it
+        // (`loadCommitRef`, read by the bridge's performSave before it picks the destination —
+        // B206). So a 保存 pressed before main answers decides plain-save vs 名前を付けて保存 only
+        // after a failed commit has retracted the target below; it never plain-saves onto the
+        // file main still points at.
         //
         // HIGH-2 fail-safe (救済): the renderer has ALREADY adopted this file's path
         // (contextForLoadedFile above), but if the commit itself FAILS at main (reject /
-        // throw), main's `currentPath` never moved onto it — so a following plain 保存 would
+        // throw — or main answers false because the token did not match, B206), main's
+        // `currentPath` never moved onto it — so a following plain 保存 would
         // atomic-write THIS project's content to the PREVIOUS file's path (誤宛先=data-loss).
         // On failure we therefore RETRACT the renderer's save target (savePath→null) so the
         // next 保存 routes to 名前を付けて保存 (needsSaveAs=true) and main asks for a fresh
@@ -1059,13 +1079,15 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         pendingLoadTokenRef.current = null;
         if (commitToken !== null) {
           const committedContext = contextRef.current;
-          void (async () => {
+          loadCommitRef.current = (async () => {
+            let moved: boolean;
             try {
-              await api.commitLoadedPath(commitToken);
+              moved = await api.commitLoadedPath(commitToken);
             } catch {
-              if (contextRef.current === committedContext) {
-                applyContext(contextWithoutSaveTarget(contextRef.current));
-              }
+              moved = false;
+            }
+            if (!moved && contextRef.current === committedContext) {
+              applyContext(contextWithoutSaveTarget(contextRef.current));
             }
           })();
         }
@@ -1118,6 +1140,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         return;
       case SAVE_OUTCOME.Cancelled:
         statusMessagesRef.current?.notice(OVERWRITE_STRINGS.cancelled);
+        return;
+      case SAVE_OUTCOME.DocumentChanged:
+        statusMessagesRef.current?.notice(OVERWRITE_STRINGS.documentChanged);
         return;
       case SAVE_OUTCOME.WriteFailed:
         statusMessagesRef.current?.failure(OVERWRITE_STRINGS.failedWith(outcome.message));
@@ -1292,7 +1317,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           ? { projectSettings: fromPersistedUiSettings(empty.uiSettings) }
           : {},
       );
+      // 文書が差し替わった（B197。reflectProject と同じ）。
+      documentGenRef.current += 1;
       savedAtMsRef.current = null;
+      autoSaveFailureRef.current = null;
       lastWrittenRef.current = null;
       statusMessagesRef.current?.clear();
       applyContext(buildNewProjectContext());
@@ -1339,9 +1367,13 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 上書きの確認も出さない。比べるのは未保存の印ではなく、最後にこのパスへ書けた（開いた）中身
         // （`lastWrittenRef`。印は保存する中身の全部を見ていない ―― GPT の審査）。保存先が未確定（新規・
         // 世代から戻した）なら名前を付けて保存へ落ちるので今までどおり進む。
+        // 保存がまだ走っている間は省かない（B202 (c)）: `lastWrittenRef` は書き終わるまで前の中身のままなので、
+        // 書いている最中に前の中身へ取り消して押すと、ディスクは書いている中身になるのに「変更はありません」と
+        // 言っていた。列に並べれば、前の保存のあとで今の中身を書く。
         const last = lastWrittenRef.current;
         const savePath = contextRef.current.savePath;
         if (
+          !ports.savePending() &&
           !needsSaveAs(contextRef.current) &&
           last !== null &&
           last.path === savePath &&
@@ -1415,9 +1447,23 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // 何も編集していない日でもファイルの更新時刻とバックアップ世代が動いていた。
       if (!store.getState().projectDirty) return;
       // A4-c: 自動保存は「直前の結果」を書き替えない別の口を通る（bridge の autoSave）。
-      void ports.autoSave();
+      // B201: 書けなかったことは「最終保存」の枠へ出す（結果を捨てると、ディスクがいっぱい・他のアプリが
+      // 握っている・保存を止める食い違いがある、のどれでも何も出ず、手で保存するまで気づけなかった）。
+      // 書けたときは onSaved が消す。やめた（文書が変わった・保存の画面を閉じた）ときは何も言わない。
+      const noteFailure = (detail: string): void => {
+        autoSaveFailureRef.current = detail;
+        publishSaveStatus();
+      };
+      void ports.autoSave().then(
+        (outcome) => {
+          if (outcome.kind === SAVE_OUTCOME.WriteFailed) {
+            noteFailure(OVERWRITE_STRINGS.failedWith(outcome.message));
+          }
+        },
+        () => noteFailure(OVERWRITE_STRINGS.failed),
+      );
     });
-  }, [api, ports, store, autoSaveArmed]);
+  }, [api, ports, store, autoSaveArmed, publishSaveStatus]);
 
   // --- window-close interception with the SAME quit guard (FR-107) ----------
   useEffect(() => {

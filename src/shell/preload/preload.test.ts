@@ -140,6 +140,9 @@ describe('each API method invokes the correct shared channel (受け入れ基準
     const api = buildApi();
     await api.commitLoadedPath('tok-42');
     expect(invoke).toHaveBeenCalledWith(IPC_CHANNEL.CommitLoadedPath, 'tok-42');
+    // 主プロセスの答え（保存先を移したか。B206）をそのまま返す。
+    invoke.mockResolvedValueOnce(false);
+    expect(await api.commitLoadedPath('tok-43')).toBe(false);
   });
 
   // 増分 8D（設計書 §E.1 の V14）: 世代の一覧と、一覧の id で開く口の契約テスト 2 件。

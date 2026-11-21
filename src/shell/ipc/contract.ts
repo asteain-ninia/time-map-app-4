@@ -485,8 +485,12 @@ export interface TimeMapApi {
    * that never reached the domain — never moves the save destination. Best-effort:
    * fire-and-forget; a plain Save that follows is a separate action and IPC send-order
    * guarantees main sees this commit first.
+   *
+   * 戻り値は **保存先を移したか**（B206）。照合に合わない（印が違う・別の窓から・未信頼の送り手）と
+   * 主プロセスは保存先を動かさず false を返す。描画側は false を失敗と同じに扱い、保存先を取り下げる
+   * （主プロセスが前のファイルを指したまま、描画側だけが新しいファイルを保存先と思い込まないため）。
    */
-  readonly commitLoadedPath: (token: string) => Promise<void>;
+  readonly commitLoadedPath: (token: string) => Promise<boolean>;
   /**
    * アプリ側の設定を読む（決定 (2)）。読めなければ {@link DEFAULT_APP_PREFS} を返す
    * ―― 「読めなかった」を例外にしない（初回は当然まだファイルが無い）。

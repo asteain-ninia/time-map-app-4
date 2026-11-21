@@ -719,8 +719,24 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
       event: unknown,
       token: unknown,
     ) => unknown;
-    commitHandler({ sender: { id: 3 } }, res.commitToken);
+    expect(commitHandler({ sender: { id: 3 } }, res.commitToken)).toBe(true);
     expect(deps.currentPath.get()).toBe('/A.gimoza');
+  });
+
+  // B206（横断レビュー 2026-11-21 の疑い 11）: 照合に合わないコミットを黙って捨てると、描画側は新しい
+  // ファイルを保存先と思い込み、主プロセスは前のファイルを指したままになる。結果を返して描画側に伝える。
+  it('保存先を移したかを返す: 合えば true、印が古い・別の窓・2 度目は false', async () => {
+    const { deps } = makeDeps();
+    const resA = await handleLoadDropped(deps, '/A.gimoza', SENDER);
+    const resB = await handleLoadDropped(deps, '/B.gimoza', SENDER);
+    if (!resA.ok || !resB.ok) throw new Error('読み込みに失敗した');
+    expect(handleCommitLoadedPath(deps, resA.commitToken, SENDER)).toBe(false); // 印が古い
+    expect(handleCommitLoadedPath(deps, resB.commitToken, SENDER + 1)).toBe(false); // 別の窓
+    expect(handleCommitLoadedPath(deps, 42, SENDER)).toBe(false); // 文字列でない
+    expect(deps.currentPath.get()).toBeUndefined();
+    expect(handleCommitLoadedPath(deps, resB.commitToken, SENDER)).toBe(true);
+    expect(deps.currentPath.get()).toBe('/B.gimoza');
+    expect(handleCommitLoadedPath(deps, resB.commitToken, SENDER)).toBe(false); // 2 度目
   });
 });
 
@@ -829,7 +845,8 @@ describe('sender allowlist (isTrustedSender / Codex MED)', () => {
 
     // 非信頼 sender の commit は保存宛先を動かさない。
     deps.pendingLoadPath.set({ token: 't', path: '/x.gimoza' });
-    handlers.get(IPC_CHANNEL.CommitLoadedPath)!(evt(1), 't');
+    // 動かさなかったことを false で返す（描画側が保存先を取り下げる。B206）。
+    expect(handlers.get(IPC_CHANNEL.CommitLoadedPath)!(evt(1), 't')).toBe(false);
     expect(deps.currentPath.get()).toBeUndefined();
   });
 

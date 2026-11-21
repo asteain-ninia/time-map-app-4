@@ -6,6 +6,7 @@ import {
   decideAfterSave,
   decideUnsavedGuard,
   runUnsavedGuard,
+  type UnsavedChoice,
   type UnsavedGuardPorts,
 } from './unsaved-guard';
 
@@ -46,6 +47,7 @@ function ports(over: Partial<UnsavedGuardPorts>): UnsavedGuardPorts {
     isDirty: () => true,
     promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Cancel),
     save: () => Promise.resolve(true),
+    settleSaves: () => Promise.resolve(),
     ...over,
   };
 }
@@ -77,10 +79,71 @@ describe('runUnsavedGuard (the single async runner — 教訓 5.6 全経路同�
   });
 
   it('dirty + 保存 + save success → proceeds', async () => {
+    let dirty = true;
     const ok = await runUnsavedGuard(
-      ports({ promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save), save: () => Promise.resolve(true) }),
+      ports({
+        isDirty: () => dirty,
+        promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save),
+        save: () => {
+          dirty = false;
+          return Promise.resolve(true);
+        },
+      }),
     );
     expect(ok).toBe(true);
+  });
+
+  // B202 (a): 書いている間（0.4〜1 秒）に入った編集は、保存が書けても未保存のまま残る。以前は保存の
+  // 成功だけを見て先へ進んだので、その編集は開く・新規・閉じるで聞かれずに消えていた。
+  it('dirty + 保存 + save success でも、書いている間の編集で未保存なら、もう一度聞く', async () => {
+    const promptUnsaved = vi
+      .fn<() => Promise<UnsavedChoice>>()
+      .mockResolvedValueOnce(UNSAVED_CHOICE.Save)
+      .mockResolvedValueOnce(UNSAVED_CHOICE.Cancel);
+    const ok = await runUnsavedGuard(
+      // 保存は書けたが、印は立ったまま（書いている間に編集が入った）。
+      ports({ isDirty: () => true, promptUnsaved, save: () => Promise.resolve(true) }),
+    );
+    expect(promptUnsaved).toHaveBeenCalledTimes(2);
+    expect(ok).toBe(false);
+  });
+
+  it('聞き直しで［保存せずに続行］を選べば進む', async () => {
+    const promptUnsaved = vi
+      .fn<() => Promise<UnsavedChoice>>()
+      .mockResolvedValueOnce(UNSAVED_CHOICE.Save)
+      .mockResolvedValueOnce(UNSAVED_CHOICE.Discard);
+    const ok = await runUnsavedGuard(
+      ports({ isDirty: () => true, promptUnsaved, save: () => Promise.resolve(true) }),
+    );
+    expect(ok).toBe(true);
+  });
+
+  // B202 (b): 印は、走っている保存が落ち着いてから読む。書いている最中は印がディスクを表していない。
+  it('走っている保存が終わるまで待ってから印を読む', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const settled = new Promise<void>((r) => {
+      release = r;
+    });
+    const run = runUnsavedGuard(
+      ports({
+        settleSaves: async () => {
+          order.push('settle:start');
+          await settled;
+          order.push('settle:end');
+        },
+        isDirty: () => {
+          order.push('isDirty');
+          return false;
+        },
+      }),
+    );
+    await Promise.resolve();
+    expect(order).toEqual(['settle:start']);
+    release();
+    expect(await run).toBe(true);
+    expect(order).toEqual(['settle:start', 'settle:end', 'isDirty']);
   });
 
   it('dirty + 保存 + save failure → aborts (unsaved data protected)', async () => {

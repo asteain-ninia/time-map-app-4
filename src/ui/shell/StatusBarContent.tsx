@@ -52,6 +52,11 @@ export interface StatusBarContentProps<S> {
    * true（自動保存の素性を渡していないホストの表示を変えないため）。
    */
   readonly autoSaveArmed?: boolean;
+  /**
+   * 直前の自動保存が書けなかった理由の文（B201）。null か省略 = 書けている。あれば最終保存の枠に
+   * 短い断り書きを足して失敗の色で出し、理由は title 属性に添える。
+   */
+  readonly autoSaveFailure?: string | null;
 }
 
 /** 縮尺 1:N。ズームと赤道長からその場で導く（新しい真実源を作らない）。 */
@@ -123,18 +128,35 @@ function undoText(undo: UndoStatus): string {
   return `${STATUS_STRINGS.undoAvailablePrefix}${undo.lastLabel}${STATUS_STRINGS.undoShortcutSuffix}`;
 }
 
-/** 最終保存枠の中身。自動保存が待機中なら、その断り書きも同じ枠に出す。 */
-function lastSavedText(lastSavedAtMs: number | null, autoSaveArmed: boolean): string {
+/** 最終保存枠の中身。自動保存が待機中・書けなかったなら、その断り書きも同じ枠に出す。 */
+function lastSavedText(
+  lastSavedAtMs: number | null,
+  autoSaveArmed: boolean,
+  autoSaveFailed: boolean,
+): string {
   const saved =
     lastSavedAtMs === null
       ? STATUS_STRINGS.neverSaved
       : `${STATUS_STRINGS.lastSavedPrefix}${formatClock(lastSavedAtMs)}`;
-  return autoSaveArmed ? saved : `${saved}${STATUS_STRINGS.autoSaveHold}`;
+  const hold = autoSaveArmed ? '' : STATUS_STRINGS.autoSaveHold;
+  const failed = autoSaveFailed ? STATUS_STRINGS.autoSaveFailed : '';
+  return `${saved}${hold}${failed}`;
+}
+
+/** 最終保存枠の title（切れても全文が読めるよう、見えている文に理由を添える。B140）。 */
+function lastSavedTitle(text: string, autoSaveArmed: boolean, autoSaveFailure: string | null): string {
+  const details = [
+    ...(autoSaveArmed ? [] : [STATUS_STRINGS.autoSaveHoldDetail]),
+    ...(autoSaveFailure === null ? [] : [autoSaveFailure]),
+  ];
+  return [text, ...details].join('\n');
 }
 
 export function StatusBarContent<S>(props: StatusBarContentProps<S>): JSX.Element {
   const { store, cursorStore, messageStore, undo, lastSavedAtMs } = props;
   const autoSaveArmed = props.autoSaveArmed ?? true;
+  const autoSaveFailure = props.autoSaveFailure ?? null;
+  const savedText = lastSavedText(lastSavedAtMs, autoSaveArmed, autoSaveFailure !== null);
 
   return (
     <>
@@ -163,13 +185,10 @@ export function StatusBarContent<S>(props: StatusBarContentProps<S>): JSX.Elemen
           className="statusbar__value"
           data-testid="statusbar-last-saved"
           data-auto-save-armed={autoSaveArmed ? 'true' : 'false'}
-          title={
-            autoSaveArmed
-              ? lastSavedText(lastSavedAtMs, autoSaveArmed)
-              : `${lastSavedText(lastSavedAtMs, autoSaveArmed)}\n${STATUS_STRINGS.autoSaveHoldDetail}`
-          }
+          {...(autoSaveFailure === null ? {} : { 'data-tone': 'failure' })}
+          title={lastSavedTitle(savedText, autoSaveArmed, autoSaveFailure)}
         >
-          {lastSavedText(lastSavedAtMs, autoSaveArmed)}
+          {savedText}
         </span>
       </span>
     </>

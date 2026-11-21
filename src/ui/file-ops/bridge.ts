@@ -48,6 +48,17 @@ export interface FileOpsHost {
   /** Whether the current project still needs 名前を付けて保存 (no save path yet). */
   readonly needsSaveAs: () => boolean;
   /**
+   * いま開いている文書の番号（B197）。開く・新規・ドラッグ＆ドロップ・世代から開く、で文書が
+   * 差し替わったときだけ進む（保存では進まない）。保存は頼まれた時点の番号を控え、書く前に
+   * 番号が違えば何も書かずにやめる ―― 頼まれたのは前の文書の保存であって、いまの文書の保存ではない。
+   */
+  readonly documentGeneration: () => number;
+  /**
+   * 読み込みの保存先の確定（主プロセスへの commitLoadedPath）の返事が落ち着くまで待つ（B206）。確定に
+   * 失敗すると宿主は保存先を取り下げるので、保存はそのあとで行き先を決める。
+   */
+  readonly loadCommitSettled: () => Promise<void>;
+  /**
    * 保存の直前の整合検査（司令塔の決定 (3)。増分 7 の手直し 2 回目で年を見るように直した）。
    *   - `proceed`: 書いてよい。
    *   - `block`: 「開き直すと地物が失われる形」（持ち主の居ない系列／どの年にも居ない親を
@@ -151,6 +162,8 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
   // onSaved runs, its OWN snapshot (captured in buildSaveRequest) is the one the
   // lost-edit guard compares against, because no later save started in between.
   let saveChain: Promise<unknown> = Promise.resolve();
+  // 頼まれてまだ終わっていない保存の数（書いている 1 本と、その後ろに並んでいるもの。B202 (c)）。
+  let savesPending = 0;
 
   // `intent` is the caller's ASK, not the final destination:
   //   - 'saveAs' — an explicit 名前を付けて保存: ALWAYS writes through the Save-As dialog.
@@ -160,7 +173,17 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
   const performSave = async (
     intent: 'save' | 'saveAs',
     origin: SaveOrigin,
+    documentAtRequest: number,
   ): Promise<SaveOutcome> => {
+    // B197: 頼まれた文書がまだ開いているか。列に並んでいる間や、下の板の答えを待っている間に
+    // 別のファイルを開く・新規にすると、そのまま進めば **確認していない新しいファイルへ新しい中身を書く**
+    // （板を出したまま B を落として開き、板の［このまま保存する］で B.gimoza を上書きしていた）。
+    // 板を出す前（前の文書の食い違いを聞かない）と、板のあと（行き先と中身を決める直前）の 2 か所で見る。
+    const documentChanged = (): boolean => host.documentGeneration() !== documentAtRequest;
+    // 開いたファイルの保存先の確定の返事を先に待つ（B206。失敗なら宿主が保存先を取り下げ、下の
+    // needsSaveAs が名前を付けて保存へ落とす）。
+    await host.loadCommitSettled();
+    if (documentChanged()) return { kind: SAVE_OUTCOME.DocumentChanged };
     // 保存の直前の整合検査（司令塔の決定 (3)）: アプリ自身が「開き直すと地物が失われる
     // ファイル」を書かないようにする。直列化された区間の中、書き出しの前に見るので、
     // 待ち行列に並んでいる間に入った編集も見たうえで止められる。年をまたぐ食い違いは
@@ -169,6 +192,8 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     const gate = host.preSaveGate === undefined ? null : await host.preSaveGate(origin);
     if (gate?.kind === 'block') return { kind: SAVE_OUTCOME.WriteFailed, message: gate.message };
     if (gate?.kind === 'cancel') return { kind: SAVE_OUTCOME.Cancelled };
+    // 板の答えを待つ間に文書が差し替わっていたら、ここでやめる（下の 3 行と同じ同期の区間で見る）。
+    if (documentChanged()) return { kind: SAVE_OUTCOME.DocumentChanged };
     // HIGH-1 根治 — re-evaluate the DESTINATION at the moment this (possibly queued) save
     // actually runs. A plain 保存 that was dispatched while an earlier save was in flight is
     // queued behind it; between its dispatch and its turn a破壊的 context swap (新規 / load,
@@ -177,6 +202,9 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // file's currentPath in main — silent data-loss. Consulting host.needsSaveAs() HERE makes
     // such a queued save fall to 名前を付けて保存 (main asks for a fresh destination) instead, so
     // it can never overwrite the superseded file. An explicit 'saveAs' intent is unconditional.
+    // （B197 のあと: 新規・読み込みによる差し替えは、上の文書の番号の比べで先にやめる。ここで取り直す
+    // needsSaveAs が受け持つのは、同じ文書のまま保存先だけが外れた場合 ―― 読み込みの保存先の確定に
+    // 失敗して取り下げた（contextWithoutSaveTarget）場合である。）
     //
     // needsSaveAs() and buildSaveRequest() BOTH read the LIVE store, synchronously and with no
     // intervening await, so the destination decision and the serialized snapshot always
@@ -186,6 +214,10 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // save's actual start, not at dispatch time (otherwise a change made between dispatch and
     // turn would be missed).
     const useSaveAs = intent === 'saveAs' || host.needsSaveAs();
+    // 自動保存は、行き先が決まっていなければ書かない（A4-a: 保存の画面を勝手に開かない）。ティックの
+    // 時点では確認済みの保存先があっても、列で待つ間に保存先が外れることがある（開いたファイルの
+    // 保存先の確定に失敗して取り下げた。B206 の GPT の審査）。
+    if (useSaveAs && origin === 'auto') return { kind: SAVE_OUTCOME.Cancelled };
     const req = host.buildSaveRequest();
     const res: SaveResponse = useSaveAs ? await host.api.saveAs(req) : await host.api.save(req);
     if (res.ok) {
@@ -207,9 +239,25 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // Append to the chain so saves run strictly one-at-a-time. A prior save's
     // failure/rejection must NOT poison the chain, so we swallow it (catch) before
     // queueing the next save; this save's own outcome is still returned faithfully.
-    const result = saveChain.then(() => performSave(intent, origin));
+    // 文書の番号は **頼まれた時点**で控える（列に並んでいる間の差し替えも見分けるため。B197）。
+    const documentAtRequest = host.documentGeneration();
+    savesPending += 1;
+    const result = saveChain
+      .then(() => performSave(intent, origin, documentAtRequest))
+      .finally(() => {
+        savesPending -= 1;
+      });
     saveChain = result.catch(() => undefined);
     return result;
+  };
+
+  // 走っている保存が全部終わるまで待つ（B202 (b)）。待つ間に後ろへ並んだ保存も待つ。
+  const settleSaves = async (): Promise<void> => {
+    let tail: Promise<unknown>;
+    do {
+      tail = saveChain;
+      await tail;
+    } while (tail !== saveChain);
   };
 
   const loadVia = async (call: () => Promise<LoadResponse>): Promise<LoadTransport> =>
@@ -225,7 +273,9 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
       // Alt+F4 / OS シャットダウンの 6 経路が読み込み元を黙って上書きできていた。
       // save-vs-名前を付けて保存 の決定は直列化された実行時に performSave が行う（HIGH-1）。
       save: async () => saveSucceeded(await host.saveWithOverwriteConfirm()),
+      settleSaves,
     },
+    savePending: () => savesPending > 0,
     save: () => runSave('save'),
     saveAs: () => runSave('saveAs'),
     // FR-108 自動保存: 直列化も宛先の決定も lost-edit ガードも手動と同一（教訓 5.6）。
