@@ -57,7 +57,7 @@ import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import {
   buildDirectDomainForLeaf,
-  directDomainBoundaryKey,
+  directDomainShapeKey,
   promoteFeature,
   type DirectDomainMintPorts,
 } from './promote';
@@ -261,21 +261,20 @@ function childSetKey(childIds: readonly FeatureId[]): string {
 }
 
 /**
- * 子の **形** の鍵: その年の直接の子の和から直轄領が引く境の形（座標と、その点で引く頂点 id）。作る側
- * （`buildDirectDomainForLeaf`）と同じ作り方の 1 本（`promote.ts` の `directDomainBoundaryKey`）なので、この鍵が
- * 同じ年の間は直轄領の形も引く id も同じ。和の内側の継ぎ目の点が動くだけでは割らず（B200）、子の頂点の id だけが
- * 同じ座標で付け替わる年は割る（B205）。解けない和はその旨を鍵にする（作るときに失敗して入力をそのまま返す）。
+ * 子の **形** の鍵: その年の直接の子から作る直轄領の形（座標と、その点で引く頂点 id）。作る 1 本
+ * （`buildDirectDomainForLeaf`）をそのまま通す `promote.ts` の `directDomainShapeKey` なので、この鍵が同じ年の間は
+ * 直轄領の形も引く id も同じ。和の内側の継ぎ目の点が動くだけでは割らず（B200）、子の頂点の id だけが同じ座標で
+ * 付け替わる年は割る（B205）。子の並びも作るときと同じ（並べ替えると、同じ座標に別 id の子の頂点があるとき、
+ * 鍵と作る直轄領で勝つ id が違った。GPT の審査）。作れない形はその旨を鍵にする（作るときに失敗して入力をそのまま返す）。
  *
  * 後始末の手順 2（`editing/settle-after-add.ts` の `childShapeChangeTimes`）は、既にある直轄領を削るために
- * 新しい面 1 つの自分の錨どうしを比べる。ここは直轄領を **作る** ために、その年に効いている全部の子の和を
+ * 新しい面 1 つの自分の錨どうしを比べる。ここは直轄領を **作る** ために、その年に効いている全部の子から作る形を
  * 比べる（居候の子・集約地物の子も含む）。比べる物が違うので別の関数（どちらも id と座標の両方を見る）。
  */
 function childShapeKey(targetId: FeatureId, children: ChildrenAt): string {
   const leaf = children.features.find((f): f is LeafFeature => f.id === targetId && f.kind === FEATURE_KIND.Leaf);
   if (leaf === undefined) return 'unresolved';
-  const forest = buildForest(children.features);
-  const sortedIds = [...children.childIds].sort((a, b) => idToString(a).localeCompare(idToString(b)));
-  return directDomainBoundaryKey(leaf, forest, children.store, sortedIds) ?? 'unresolved';
+  return directDomainShapeKey(leaf, buildForest(children.features), children.store, children.childIds) ?? 'unresolved';
 }
 
 /**
@@ -378,7 +377,8 @@ export interface MaterializeOverTimeOptions {
   readonly reuseExistingDirectDomain?: boolean;
   /**
    * **新しく作る直轄領の id・名前・色**（所属変更の確定。板で上書きした名前と、提案が採番した id を運ぶ。B199）。
-   * 使い回す直轄領があればそちらが勝つ。渡さなければ今までどおり採番し、名前は元の面から作る。
+   * 使い回す直轄領があればそちらが勝つ。id がプロジェクトのどこかで使われていれば、id だけ採番し直す。渡さなければ
+   * 今までどおり採番し、名前は元の面から作る。
    */
   readonly directDomainTemplate?: LeafFeature;
 }
@@ -444,7 +444,11 @@ function materializeWithForcedSplits(
 
   const mint = deterministicMint(project);
   // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
-  const ddId = reusedId ?? options.directDomainTemplate?.id ?? asFeatureId(mint('f'));
+  // 型の id は、プロジェクトのどこにも無いときだけ使う。所属変更の提案は確定の年の地物だけを避けて採番するので、
+  // ほかの年にだけ居る地物と同じ id になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。
+  const templateId = options.directDomainTemplate?.id;
+  const templateIdFree = templateId !== undefined && !collectRawIds(project).has(idToString(templateId));
+  const ddId = reusedId ?? (templateIdFree ? templateId : asFeatureId(mint('f')));
   const ports: DirectDomainMintPorts = {
     nextVertexId: () => asVertexId(mint('v')),
     nextRingId: () => asRingId(mint('r')),

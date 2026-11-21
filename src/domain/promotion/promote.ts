@@ -42,7 +42,7 @@ import {
   union as geoUnion,
   type GeoMultiPolygon,
 } from '../geometry/index';
-import { restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
+import { subdivideLongEdges } from '../geo/long-edge';
 import { sweepAndPruneAnchor } from '../deletion/sweep';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
 import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
@@ -59,7 +59,6 @@ import {
 import { nextRawId, type IdGeneratorState, type TimeSource } from '../id-generator';
 import type { Vertex, VertexStore } from '../vertex';
 import { setVertex } from '../vertex';
-import { vertexCoordKey } from '../vertex-weld';
 import { buildDirectDomainShape, collectLeafShapeVertices, directDomainName } from './direct-domain';
 import { shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
 
@@ -284,46 +283,46 @@ export function buildDirectDomainForLeaf(
 }
 
 /**
- * {@link buildDirectDomainForLeaf} が `leaf` と `childIds` から引く **境の形の鍵**: 子の和を、直轄領を作るときと
- * 同じ頂点（元の面の頂点を先に、子孫の末端の頂点をあとに）を辺へ戻した形にし、その各点の座標と、直轄領がその点で
- * 引く頂点 id（同じ座標なら元の面の id が勝つ）を並べたもの。親の形が同じ間は、この鍵が同じなら作る直轄領も同じ
- * （座標も引く id も）。
+ * {@link buildDirectDomainForLeaf} が `leaf` と `childIds` から作る直轄領の **形の鍵**: 実際に組み立てた直轄領の輪ごとの、
+ * 各点の座標と引く頂点 id（使い回した頂点の id。新しく採番する点は id を入れない）。親の形と子の和が同じ間は、
+ * この鍵が同じなら作る直轄領も同じ（座標も引く id も）。作る 1 本をそのまま通すので、作り方とずれない。
  *
- * 子ごとの形では作らない。和の内側にある継ぎ目の点（隣り合う子が共有する、境に乗らない点）は直轄領が引かない
- * ので、動いても鍵を変えない（B200）。座標だけでなく id も入れるのは、子の頂点の id だけが同じ座標で付け替わる
- * 年に、直轄領も新しい id を引き直すため（B205）。輪の始まりと片の並びは揃えてから比べる（集合演算の出力の
- * 並びの違いで割らない）。和が解けなければ `undefined`（作るときも失敗する）。純粋。
+ * - 和の内側にある継ぎ目の点（隣り合う子が共有する、境に乗らない点）は直轄領が引かないので、動いても鍵は変わらない
+ *   （B200）。親の外にある子（B193）が動くだけでも変わらない。
+ * - 子の頂点の id だけが同じ座標で付け替わる年は、直轄領が引く id が変わるので鍵も変わる（B205）。同じ座標に元の面や
+ *   別の子の頂点があれば、作るときと同じ並びで先の頂点が勝つ。
+ * - 輪の始まりと輪の並びは揃えてから比べる（集合演算の出力の並びの違いで割らない）。
+ *
+ * 子が親を覆い尽くすなら `"empty"`、作れなければ `undefined`（作るときも失敗する）。純粋。
  */
-export function directDomainBoundaryKey(
+export function directDomainShapeKey(
   leaf: LeafFeature,
   forest: Forest,
   store: VertexStore,
   childIds: readonly FeatureId[],
 ): string | undefined {
-  const union = unionChildAreas(forest, store, childIds);
-  if (union === undefined) return undefined;
-  const keep = directDomainReuseVertices(leaf, forest, store, childIds);
-  // 直轄領の組み立て（`buildDirectDomainShape`）と同じく、同じ座標なら先に並んだ頂点の id を引く。
-  const idAt = new Map<string, string>();
-  for (const v of keep) {
-    const key = vertexCoordKey(v.coordinate);
-    if (!idAt.has(key)) idAt.set(key, idToString(v.id));
-  }
-  const aligned = alignMultiPolygon(union, referenceLonForMultiPolygon(union));
-  const polygons = restoreDroppedPoints(
-    aligned,
-    keep.map((v) => v.coordinate),
-  ).map((polygon) =>
-    polygon.map((ring) =>
-      canonicalRingStart(
-        ring.map((c) => {
-          const q = quantizeCoordinate(c);
-          return JSON.stringify([q.lon, q.lat, idAt.get(vertexCoordKey(c)) ?? null]);
-        }),
-      ),
-    ),
-  );
-  return JSON.stringify(polygons.map((p) => JSON.stringify(p)).sort());
+  // 新しく採番する点は、鍵では id を持たない（年ごとに採番し直すので比べない）。実在の id とぶつからない印で採る。
+  const MINTED = '\u0000minted:';
+  let n = 0;
+  const mint = (): string => `${MINTED}${String((n += 1))}`;
+  const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, {
+    nextVertexId: () => asVertexId(mint()),
+    nextRingId: () => asRingId(mint()),
+    nextFeatureId: () => asFeatureId(mint()),
+  });
+  if (result.kind === 'unresolved') return undefined;
+  if (result.kind === 'empty') return JSON.stringify('empty');
+  const bodies = new Map(result.newVertices.map((v) => [v.id, v] as const));
+  const rings = result.directDomain.shape.rings.map((ring) => {
+    const points = ring.vertexIds.map((vid) => {
+      const body = bodies.get(vid);
+      const q = body === undefined ? undefined : quantizeCoordinate(body.coordinate);
+      const id = idToString(vid);
+      return JSON.stringify([q?.lon ?? null, q?.lat ?? null, id.startsWith(MINTED) ? null : id]);
+    });
+    return JSON.stringify([ring.kind, canonicalRingStart(points)]);
+  });
+  return JSON.stringify(rings.sort());
 }
 
 /** 直轄領が座標の照合で使い回す頂点: 元の面の頂点を先に、子孫の末端の頂点をあとに（上の注記）。 */

@@ -609,4 +609,43 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     expect(startsOf(s, dd)).toEqual([1000]);
     expect(loadIssues(s)).toEqual([]);
   });
+
+  it('隣り合う子 B・A（並びは B が先）が (20,10) に同じ座標・別 id の角 b・a を持ち、1100 年に B だけが b を b2 へ付け替える: 直轄領は 1100 年もどちらかの子と同じ id を引く（GPT の審査: 鍵と作り方で子の並びが違うと割れなかった）', () => {
+    const aFace = face('A', 'A', [['a0', 10, 10], ['a', 20, 10], ['a2', 20, 20], ['a3', 10, 20]], P);
+    const bFace = (corner: string) => face('B', 'B', [[corner, 20, 10], ['b1', 30, 10], ['b2x', 30, 20], ['a2', 20, 20]], P);
+    const root = project([
+      history('P', [{ year: 1000, face: parentP() }]),
+      history('B', [
+        { year: 1000, face: bFace('b') },
+        { year: 1100, face: bFace('b2') },
+      ]),
+      history('A', [{ year: 1000, face: aFace }]),
+    ]);
+    const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
+    const dd = [...directDomainIds(s)][0]!;
+    for (const year of [1000, 1100]) {
+      const children = new Set([...citedAt(s, asFeatureId('A'), year), ...citedAt(s, asFeatureId('B'), year)]);
+      const atCorner = citedAt(s, dd, year).filter((v) => ['a', 'b', 'b2'].includes(v));
+      expect(atCorner).toHaveLength(1);
+      expect(children.has(atCorner[0]!)).toBe(true);
+    }
+    expect(loadIssues(s)).toEqual([]);
+  });
+
+  it('親の外に居る子（B193 の形）が 1100 年に動くだけ: 直轄領は親そのもので変わらないので割れない（GPT の審査）', () => {
+    const outside = (x: number) => face('C', 'C', [['o0', x, 10], ['o1', x + 10, 10], ['o2', x + 10, 20], ['o3', x, 20]], P);
+    const root = project([
+      history('P', [{ year: 1000, face: parentP() }]),
+      history('C', [
+        { year: 1000, face: outside(50) },
+        { year: 1100, face: outside(55) },
+      ]),
+    ]);
+    const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
+    const dd = [...directDomainIds(s)][0]!;
+    expect(startsOf(s, dd)).toEqual([1000]);
+    expect(areaAt(s, dd, 1100)).toBeCloseTo(1600, 6);
+    expect(loadIssues(s)).toEqual([]);
+  });
 });
+

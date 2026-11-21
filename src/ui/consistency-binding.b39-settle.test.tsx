@@ -609,6 +609,15 @@ function unsharedCoincident(root: DomainRoot, a: FeatureId, b: FeatureId, year: 
   return out;
 }
 
+/** その年に `id` が座標 (lon, lat) で引く頂点の id（引かなければ undefined）。 */
+function idAtCoord(root: DomainRoot, id: FeatureId, year: number, lon: number, lat: number): string | undefined {
+  const store = verticesAt(root, Y(year));
+  return citedAt(root, id, year).find((vid) => {
+    const c = getVertex(store, asVertexId(vid))?.coordinate;
+    return c !== undefined && c.lon === lon && c.lat === lat;
+  });
+}
+
 /** その年に上位領域 `parent` の下に居る地物（直轄領を含む）のどの 2 つの間でも、共有が切れている所。 */
 function unsharedUnder(root: DomainRoot, parent: FeatureId, year: number): readonly string[] {
   const ids = at(root, year)
@@ -1024,6 +1033,12 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
   it('C1 を残して C2 を削る: 直轄領と C2 は (15,8)・(15,12) を同じ id で引く。検査も読み直しも何も言わない', () => {
     const s = drawOverlapping(C1, C2);
     const dd = [...directDomainIds(s)][0]!;
+    // 削った角を両方が引き、同じ id である（「食い違いが無い」だけでは、どちらかが引いていなくても通る）。
+    for (const [lon, lat] of [[15, 8], [15, 12]] as const) {
+      const shared = idAtCoord(s, C2, 1000, lon, lat);
+      expect(shared).toBeDefined();
+      expect(idAtCoord(s, dd, 1000, lon, lat)).toBe(shared);
+    }
     expect(unsharedCoincident(s, dd, C2, 1000)).toEqual([]);
     expect(unsharedCoincident(s, dd, C1, 1000)).toEqual([]);
     expect(areaAt(s, P, 1000)).toBeCloseTo(1600, 6);
@@ -1035,6 +1050,11 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
   it('C2 を残して C1 を削る（逆の向き）: 直轄領と C1 も同じ座標の頂点を同じ id で引く', () => {
     const s = drawOverlapping(C2, C1);
     const dd = [...directDomainIds(s)][0]!;
+    for (const [lon, lat] of [[15, 8], [15, 12]] as const) {
+      const shared = idAtCoord(s, C1, 1000, lon, lat);
+      expect(shared).toBeDefined();
+      expect(idAtCoord(s, dd, 1000, lon, lat)).toBe(shared);
+    }
     expect(unsharedCoincident(s, dd, C1, 1000)).toEqual([]);
     expect(unsharedCoincident(s, dd, C2, 1000)).toEqual([]);
     expect(areaAt(s, P, 1000)).toBeCloseTo(1600, 6);
@@ -1093,6 +1113,12 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
     const s = result.state;
     const dd = [...directDomainIds(s)][0]!;
     for (const year of [100, 600]) {
+      expect(childrenOfAt(s, P, year)).toEqual(['C1', 'C2', 'P 直轄領'].sort());
+      for (const [lon, lat] of [[15, 8], [15, 12]] as const) {
+        const shared = idAtCoord(s, C2, year, lon, lat);
+        expect(shared).toBeDefined();
+        expect(idAtCoord(s, dd, year, lon, lat)).toBe(shared);
+      }
       expect(unsharedCoincident(s, dd, C2, year)).toEqual([]);
       expect(unsharedCoincident(s, dd, C1, year)).toEqual([]);
       expect(childrenAreaSumAt(s, P, year)).toBeCloseTo(areaAt(s, P, year), 6);

@@ -258,4 +258,37 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
       expect(dd.attributes.name).toBe('P の本領');
     }
   });
+
+  it('提案が採番した直轄領の id が、確定の年には居ない別の地物の id と同じでも、その地物の記録を残して別の id で作る（GPT の審査）', () => {
+    // 提案は確定の年の地物だけを避けて採番する（この入力では f-1-1）。-500〜-100 年にだけ居る地物 f-1-1 を置く。
+    const ghost = face('f-1-1', [['g0', -50, 0], ['g1', -40, 0], ['g2', -40, 10], ['g3', -50, 10]]);
+    const ghostHistory: FeatureHistory = {
+      featureId: asFeatureId('f-1-1'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-ghost'), { features: [ghost.feature], vertices: createVertexStore(ghost.vertices) }),
+            Y(-500),
+            Y(-100),
+          ),
+        ],
+      },
+    };
+    const root = project([
+      history('P', [{ year: 0, face: parentP() }]),
+      history('C1', [
+        { year: 0, face: c1([100, 10]) },
+        { year: 500, face: c1([105, 10]) },
+      ]),
+      ghostHistory,
+    ]);
+    expect(issues(root)).toEqual([]);
+    const s = reparentUnder(root, [C1], P, 0);
+    expect(issues(s)).toEqual([]);
+    expect(s.histories.filter((h) => h.featureId === asFeatureId('f-1-1'))).toEqual([ghostHistory]);
+    const dd = directDomainOf(s, 0)!;
+    expect(String(dd.id)).not.toBe('f-1-1');
+    expect(directDomainOf(s, 500)!.id).toBe(dd.id);
+  });
 });
+
