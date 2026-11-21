@@ -320,6 +320,7 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
       autoSaveArmed: false,
       destinationRetracted: false,
       restoredFrom: null,
+      autoSaveFailure: null,
     });
     // 読み込み後は保存先が確定し、まだこのセッションでは保存していない。
     const afterLoad = seen[seen.length - 1]!;

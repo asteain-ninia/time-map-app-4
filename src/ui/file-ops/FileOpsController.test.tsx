@@ -62,7 +62,7 @@ import {
 import { REPLACED_BASEMAP_SOURCE } from './basemap-replace';
 import { BasemapStaging } from './basemap-staging';
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
-import { buildEmptyProject } from './save-context';
+import { buildEmptyProject, type SaveStatus } from './save-context';
 import { REPAIR_OUTCOME } from './repair-flow';
 import { OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import { StatusMessageStore } from '../shell/status-message';
@@ -2760,5 +2760,89 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     await act(async () => { releases[1]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+  });
+});
+
+// B201（横断レビュー 2026-11-21 の指摘 6）: 自動保存の失敗と断りが、どこにも出なかった（ティックが
+// 結果を捨てていた）。ディスクがいっぱい・他のアプリが握っている・保存を止める種類の食い違いがある、
+// といった場合でも「最終保存」の時刻が古いまま残り、手で保存するまで気づけない。
+describe('B201: 自動保存が書けなかったことを「最終保存」の枠へ出す', () => {
+  async function renderArmed(save: TimeMapApi['save']): Promise<{
+    store: StoreApi<SessionStore<DomainProject>>;
+    registry: CommandRegistry;
+    statusMessages: StatusMessageStore;
+    seen: SaveStatus[];
+    tick: () => Promise<void>;
+    fire: () => Promise<void>;
+  }> {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const statusMessages = new StatusMessageStore();
+    const seen: SaveStatus[] = [];
+    let fireTick: (() => void) | null = null;
+    const api = makeApi({
+      save,
+      onAutoSaveTick: vi.fn((l: () => void) => { fireTick = l; return () => {}; }),
+    });
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+        statusMessages={statusMessages} onSaveStatusChange={(st) => seen.push(st)} />,
+    );
+    // 名前を付けて保存で行き先を確かめる（自動保存が動き出せる）。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    const fire = async (): Promise<void> => {
+      await act(async () => { fireTick!(); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    };
+    const tick = async (): Promise<void> => {
+      await touch(store);
+      await fire();
+    };
+    return { store, registry, statusMessages, seen, tick, fire };
+  }
+
+  it('書き込みに失敗したら、理由つきで枠に出す。「直前の結果」は書き替えない', async () => {
+    const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: false, reason: 'write-failed', message: 'ディスクがいっぱいです。' }));
+    const { statusMessages, seen, tick } = await renderArmed(save);
+    const before = statusMessages.get();
+    await tick();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(seen[seen.length - 1]!.autoSaveFailure).toBe(OVERWRITE_STRINGS.failedWith('ディスクがいっぱいです。'));
+    expect(statusMessages.get()).toBe(before);
+  });
+
+  it('次に書けたら消える', async () => {
+    const save = vi
+      .fn<TimeMapApi['save']>()
+      .mockResolvedValueOnce({ ok: false, reason: 'write-failed', message: '使用中です。' })
+      .mockResolvedValueOnce({ ok: true, path: '/tmp/p.gimoza' });
+    const { seen, tick } = await renderArmed(save);
+    await tick();
+    expect(seen[seen.length - 1]!.autoSaveFailure).not.toBeNull();
+    await tick();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(seen[seen.length - 1]!.autoSaveFailure).toBeNull();
+  });
+
+  it('保存を止める種類の食い違いで書かなかったときも出す', async () => {
+    const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/p.gimoza' }));
+    const { store, seen, fire } = await renderArmed(save);
+    // どの年にも居ない親を指す地物（開き直すと失われる形）。保存の前の検査が止める。
+    const orphan = leafTile('o', 0, 0, 10, 10, 'nobody');
+    await act(async () => {
+      store.getState().setDomainState({
+        ...buildEmptyProject(),
+        histories: [
+          {
+            featureId: fid('o'),
+            series: { entries: [{ anchor: anchorOf('anchor-o', [orphan.feature], orphan.vertices), start: timePointYear(1000), end: null }] },
+          },
+        ],
+      });
+    });
+    await fire();
+    expect(save).not.toHaveBeenCalled();
+    expect(seen[seen.length - 1]!.autoSaveFailure).toEqual(expect.any(String));
   });
 });

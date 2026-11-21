@@ -33,6 +33,7 @@ interface RenderOptions {
   readonly lastLabel?: string | null;
   readonly lastSavedAtMs?: number | null;
   readonly autoSaveArmed?: boolean;
+  readonly autoSaveFailure?: string | null;
 }
 
 function renderStatus(opts: RenderOptions = {}) {
@@ -48,6 +49,7 @@ function renderStatus(opts: RenderOptions = {}) {
         undo={{ canUndo: opts.canUndo ?? false, lastLabel: opts.lastLabel ?? null }}
         lastSavedAtMs={opts.lastSavedAtMs ?? null}
         autoSaveArmed={opts.autoSaveArmed ?? true}
+        autoSaveFailure={opts.autoSaveFailure ?? null}
       />
     </StatusBar>,
   );
@@ -168,6 +170,22 @@ describe('最終保存枠（設計書 §H.6 の表）', () => {
   it('保存できていれば時刻を出す', () => {
     renderStatus({ lastSavedAtMs: new Date(2026, 8, 3, 14, 3, 0).getTime() });
     expect(screen.getByTestId('statusbar-last-saved')).toHaveTextContent('最終保存 14:03');
+  });
+
+  // B201: 自動保存が書けなかったことを、同じ枠に失敗の色で出す（「直前の結果」は書き替えない）。
+  it('自動保存が書けなかったら、同じ枠に断り書きを出し、理由は title に添える', () => {
+    renderStatus({ lastSavedAtMs: Date.UTC(2026, 0, 1, 5, 3), autoSaveFailure: '保存できませんでした: 使用中です。' });
+    const frame = screen.getByTestId('statusbar-last-saved');
+    expect(frame).toHaveTextContent(STATUS_STRINGS.autoSaveFailed);
+    expect(frame).toHaveAttribute('data-tone', 'failure');
+    expect(frame.getAttribute('title')).toContain('保存できませんでした: 使用中です。');
+  });
+
+  it('書けていれば断り書きも失敗の色も無い', () => {
+    renderStatus({ lastSavedAtMs: Date.UTC(2026, 0, 1, 5, 3) });
+    const frame = screen.getByTestId('statusbar-last-saved');
+    expect(frame).not.toHaveTextContent(STATUS_STRINGS.autoSaveFailed);
+    expect(frame).not.toHaveAttribute('data-tone');
   });
 
   it('自動保存が待機中なら、同じ枠に静かに断り書きが出る（A4-a）', () => {

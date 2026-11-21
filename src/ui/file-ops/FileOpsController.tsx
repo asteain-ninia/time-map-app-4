@@ -376,6 +376,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 時刻は **セッションの事実** なので SaveContext には入れない（文書の属性ではない）。
   // プロジェクトを開き直すと null に戻り、状態行は「未保存」を出す。
   const savedAtMsRef = useRef<number | null>(null);
+  // 直前の自動保存が書けなかった理由（B201。SaveStatus.autoSaveFailure）。
+  const autoSaveFailureRef = useRef<string | null>(null);
   const onSaveStatusChangeRef = useRef(props.onSaveStatusChange);
   onSaveStatusChangeRef.current = props.onSaveStatusChange;
 
@@ -413,6 +415,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       autoSaveArmed: autoSaveArmed(),
       destinationRetracted: contextRef.current.destinationRetracted,
       restoredFrom: contextRef.current.restoredFrom,
+      autoSaveFailure: autoSaveFailureRef.current,
     });
   }, [autoSaveArmed]);
 
@@ -890,6 +893,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           // 保存できた時刻は **同じ文書のときだけ** 動かす（A6）。古いファイルの保存完了が
           // 新しく開いたファイルの「最終保存」を汚さないようにする。
           savedAtMsRef.current = Date.now();
+          // 書けたので、前の自動保存の失敗の知らせは消す（B201）。
+          autoSaveFailureRef.current = null;
           applyContext(contextAfterSave(contextRef.current, path));
           // 書けた中身を、このパスの中身として覚える（上書き保存で書くのを省く比べの相手）。
           const written = savedSnapshotRef.current;
@@ -1001,6 +1006,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         documentGenRef.current += 1;
         // 開き直したら「このセッションではまだ保存していない」へ戻す（状態行は「未保存」）。
         savedAtMsRef.current = null;
+        autoSaveFailureRef.current = null;
         // 直前の結果もここで消える（設計書 §H.5 の消える条件③「プロジェクトを開き直したとき」）。
         // 時間の経過や無関係な操作では消さない（教訓 5.12 / K-7）。
         statusMessagesRef.current?.clear();
@@ -1314,6 +1320,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // 文書が差し替わった（B197。reflectProject と同じ）。
       documentGenRef.current += 1;
       savedAtMsRef.current = null;
+      autoSaveFailureRef.current = null;
       lastWrittenRef.current = null;
       statusMessagesRef.current?.clear();
       applyContext(buildNewProjectContext());
@@ -1440,9 +1447,23 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // 何も編集していない日でもファイルの更新時刻とバックアップ世代が動いていた。
       if (!store.getState().projectDirty) return;
       // A4-c: 自動保存は「直前の結果」を書き替えない別の口を通る（bridge の autoSave）。
-      void ports.autoSave();
+      // B201: 書けなかったことは「最終保存」の枠へ出す（結果を捨てると、ディスクがいっぱい・他のアプリが
+      // 握っている・保存を止める食い違いがある、のどれでも何も出ず、手で保存するまで気づけなかった）。
+      // 書けたときは onSaved が消す。やめた（文書が変わった・保存の画面を閉じた）ときは何も言わない。
+      const noteFailure = (detail: string): void => {
+        autoSaveFailureRef.current = detail;
+        publishSaveStatus();
+      };
+      void ports.autoSave().then(
+        (outcome) => {
+          if (outcome.kind === SAVE_OUTCOME.WriteFailed) {
+            noteFailure(OVERWRITE_STRINGS.failedWith(outcome.message));
+          }
+        },
+        () => noteFailure(OVERWRITE_STRINGS.failed),
+      );
     });
-  }, [api, ports, store, autoSaveArmed]);
+  }, [api, ports, store, autoSaveArmed, publishSaveStatus]);
 
   // --- window-close interception with the SAME quit guard (FR-107) ----------
   useEffect(() => {

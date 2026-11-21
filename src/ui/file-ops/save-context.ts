@@ -114,6 +114,12 @@ export interface SaveStatus {
   readonly destinationRetracted: boolean;
   /** 世代から開いて、まだどこにも保存していないとき（増分 8D）。null = そうではない。 */
   readonly restoredFrom: RestoredFrom | null;
+  /**
+   * 直前の自動保存が書けなかった理由の文（B201）。null = 書けている、またはまだ試していない。
+   * 自動保存は状態行の「直前の結果」を書き替えない（A4-c）ので、書けなかったことは「最終保存」の枠に出す。
+   * 次に書けたとき（手動でも自動でも）と、別の文書へ差し替えたときに消える。
+   */
+  readonly autoSaveFailure: string | null;
 }
 
 /**

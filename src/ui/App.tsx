@@ -1053,6 +1053,7 @@ export function App(): JSX.Element {
     autoSaveArmed: false,
     destinationRetracted: false,
     restoredFrom: null,
+    autoSaveFailure: null,
   });
 
   // ウィンドウタイトルとアプリバーの素性表示が読む 2 つ（設計書 §H.6）。どちらも稀にしか
@@ -4785,6 +4786,8 @@ export function App(): JSX.Element {
             /* A4-a: 自動保存は上書き先を確認するまで本体ファイルに書かない。書いて
                いないことを黙っていると誤解のまま作業が進むので、最終保存の枠に出す。 */
             autoSaveArmed={saveStatus.autoSaveArmed}
+            /* B201: 自動保存が書けなかったことも同じ枠に出す（「直前の結果」は書き替えない）。 */
+            autoSaveFailure={saveStatus.autoSaveFailure}
           />
         }
         mapOverlay={
