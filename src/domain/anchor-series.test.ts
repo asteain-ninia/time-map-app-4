@@ -937,3 +937,12 @@ describe('deleteAnchor — 消した錨の終わりは 1 つ前の錨が引き�
     expect(r.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([[0, null], [3000, null]]);
   });
 });
+
+describe('normalizeSeries: 縮退した錨は短縮の基準にならない（B207）', () => {
+  it('開始より終わりが前の錨を先に捨て、前の錨の終わりをその開始まで縮めない', () => {
+    const s = normalizeSeries([entry(1, 0, 500), entry(2, 300, 200)], cal);
+    expect(s.entries).toHaveLength(1);
+    expect(s.entries[0]!.end).toEqual(timePointYear(500));
+    expect(resolveAt(s, timePointYear(400), cal).kind).toBe('present');
+  });
+});

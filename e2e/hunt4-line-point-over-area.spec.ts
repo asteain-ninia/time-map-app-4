@@ -10,6 +10,8 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
+import { APP_STRINGS } from '../src/ui/shell/strings';
+
 import {
   addInputLayerBox,
   armVertexTool,
@@ -92,7 +94,7 @@ test('1-1: 面の内側にある線・点を「頂点」の道具で引くと動
     const mid = await worldToClient(page, { lon: (l.lon + r.lon) / 2, lat: (l.lat + r.lat) / 2 });
     await drag8(page, mid, 0, -40);
     await expect.poll(async () => (await committedVertices(page, lineId)).size).toBe(3);
-    await expect(page.getByTestId('statusbar-result')).not.toContainText('辺に頂点を足しませんでした');
+    await expect(page.getByTestId('statusbar-result')).not.toContainText(APP_STRINGS.edgeAddNotPlacedLine);
 
     // 点を「頂点」の道具で引く。
     await page.getByTestId('tool-edit.select').click();
