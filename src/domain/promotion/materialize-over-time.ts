@@ -48,6 +48,7 @@ import {
   asVertexId,
   idToString,
   type FeatureId,
+  type VertexId,
 } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -449,8 +450,16 @@ function materializeWithForcedSplits(
   const templateId = options.directDomainTemplate?.id;
   const templateIdFree = templateId !== undefined && !collectRawIds(project).has(idToString(templateId));
   const ddId = reusedId ?? (templateIdFree ? templateId : asFeatureId(mint('f')));
+  // 区間を作る順（親の錨の古い順・小区間の古い順）に、前の区間で採番した頂点を後の区間へ渡す（同じ交点を同じ id に
+  // する。`buildDirectDomainForLeaf` の `earlierMinted`）。`mintedIds` は採番したがまだ渡していない頂点の id。
+  const mintedIds = new Set<VertexId>();
+  const mintedEarlier: Vertex[] = [];
   const ports: DirectDomainMintPorts = {
-    nextVertexId: () => asVertexId(mint('v')),
+    nextVertexId: () => {
+      const id = asVertexId(mint('v'));
+      mintedIds.add(id);
+      return id;
+    },
     nextRingId: () => asRingId(mint('r')),
     nextFeatureId: () => asFeatureId(mint('f')),
   };
@@ -502,13 +511,17 @@ function materializeWithForcedSplits(
         const areaBefore = resolveFeatureArea(forest, store, targetId);
         if (areaBefore.status !== 'ok') return input;
 
-        const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports);
+        const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports, undefined, mintedEarlier);
         if (result.kind === 'unresolved') return input; // 差分が解けない → 何もしない（元の形を黙って失わない）。
 
         let directDomain: LeafFeature | undefined;
         let newVertices: readonly Vertex[] = [];
         let promotedChildIds: readonly FeatureId[] = childIds;
         if (result.kind === 'domain') {
+          for (const v of result.newVertices) {
+            if (!mintedIds.delete(v.id)) continue;
+            mintedEarlier.push(v);
+          }
           // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う
           // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
           const source = template ?? result.directDomain;

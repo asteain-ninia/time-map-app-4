@@ -647,5 +647,32 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     expect(areaAt(s, dd, 1100)).toBeCloseTo(1600, 6);
     expect(loadIssues(s)).toEqual([]);
   });
+
+  it('親が 1000・1500 年に錨を持ち（1500 年は名前だけ）、子が親の南の辺をまたぐ: 辺と辺の交点 (5,0)・(15,0) は、直轄領のどの区間でも同じ id（GPT の審査: 区間ごとに採番し直すと、前の区間の id へ吸着した地物と後の区間で共有が切れる）', () => {
+    const renamed = face('P', 'P 改名', [['p0', 0, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]]);
+    const crossing = face('C', 'C', [['k0', 5, -5], ['k1', 15, -5], ['k2', 15, 15], ['k3', 5, 15]], P);
+    const root = project([
+      history('P', [
+        { year: 1000, face: parentP() },
+        { year: 1500, face: renamed },
+      ]),
+      history('C', [{ year: 1000, face: crossing }]),
+    ]);
+    const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
+    const dd = [...directDomainIds(s)][0]!;
+    expect(startsOf(s, dd)).toEqual([1000, 1500]);
+    const idAt = (year: number, lon: number, lat: number): string | undefined => {
+      const store = effectiveStateAt(s, Y(year), calendar).store;
+      return citedAt(s, dd, year).find((v) => {
+        const c = store.byId.get(asVertexId(v))?.coordinate;
+        return c !== undefined && c.lon === lon && c.lat === lat;
+      });
+    };
+    for (const [lon, lat] of [[5, 0], [15, 0]] as const) {
+      expect(idAt(1000, lon, lat)).toBeDefined();
+      expect(idAt(1500, lon, lat)).toBe(idAt(1000, lon, lat));
+    }
+    expect(loadIssues(s)).toEqual([]);
+  });
 });
 

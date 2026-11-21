@@ -29,6 +29,7 @@ import {
   createAggregateFeature,
   createLeafFeature,
   createLineFeature,
+  createPointFeature,
   isDirectDomainLeaf,
   referencedVertexIds,
   type Feature,
@@ -835,25 +836,42 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     expect(two.command.undo(s).state).toBe(moved);
   });
 
-  it('1 人目を線の端 l1 へ吸着し、l1 は 1100 年に同じ座標のまま別の頂点 l1b へ付け替わっている: 子は 1100 年から l1b を引き、直轄領も 1100 年で割れて l1b を引く（B205。直す前は直轄領が l1 のままで共有が切れた）', () => {
-    // 線 L の 1100 年の錨は、端を同じ座標 (20,20) の l1b で持つ（付け替えの確定の後の記録の形）。
-    const remapped = {
-      feature: createLineFeature(L, createBasicAttributes('L', 1000, 1000), COLOR, [asVertexId('l0'), asVertexId('l1b')]),
-      vertices: [createVertex(asVertexId('l0'), { lon: 10, lat: 25 }), createVertex(asVertexId('l1b'), { lon: 20, lat: 20 })],
-    };
-    const lineWithRemap: FeatureHistory = {
-      featureId: L,
+  it('1 人目を線の端 l1 へ吸着し、l1 は 1100 年に同じ座標の点 Q の頂点 l1b へ吸着し直されている: 子は 1100 年から l1b を引き、直轄領も 1100 年で割れて l1b を引く（B205。直す前は直轄領が l1 のままで共有が切れた）', () => {
+    // 点 Q は線の端と同じ (20,20) に別の頂点 l1b で居る。1100 年に「頂点」の道具で線の端 l1 を Q へ吸着し直す
+    // （本物の確定。付け替えの確定 `applyVertexRemapToHistories` が作る記録の形）。付け替え先は吸着先 Q も引くので、
+    // 後の年の付け替えとして読まれる（Q の居ない手書きの記録は、線が頂点を置き直しただけと読まれ、追われない）。
+    const Q = asFeatureId('Q');
+    const pointQ: FeatureHistory = {
+      featureId: Q,
       series: {
         entries: [
-          lineHistory([{ year: 1000, l1: [20, 20] }]).series.entries[0]!,
           createAnchorEntry(
-            createAnchor(asAnchorId('a-L-1100'), { features: [remapped.feature], vertices: createVertexStore(remapped.vertices) }),
-            Y(1100),
+            createAnchor(asAnchorId('a-Q-1000'), {
+              features: [createPointFeature(Q, createBasicAttributes('Q', 1000, 1000), COLOR, asVertexId('l1b'))],
+              vertices: createVertexStore([createVertex(asVertexId('l1b'), { lon: 20, lat: 20 })]),
+            }),
+            Y(1000),
           ),
         ],
       },
     };
-    const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }]), lineWithRemap]);
+    const before = project([
+      history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }]),
+      lineHistory([{ year: 1000, l1: [20, 20] }]),
+      pointQ,
+    ]);
+    const line = lineL([20, 20]);
+    const remap = createLiveEditBinding(access(before), UI_COMMAND_LABEL.VertexMove).startProcess(
+      createEditProposal(L, Y(1100), {
+        feature: line.feature,
+        vertices: [line.vertices[1]!],
+        sharePair: { dragged: asVertexId('l1'), target: asVertexId('l1b') },
+      }),
+    );
+    if (remap.status !== PROCESS_STATUS.Committed) throw new Error(`付け替えが確定しない: ${remap.status}`);
+    const root0 = remap.state;
+    expect(citedAt(root0, L, 1000)).toContain('l1');
+    expect(citedAt(root0, L, 1100)).toContain('l1b');
     expect(loadIssues(root0)).toEqual([]);
     const s = addSnapped(root0, childOnLine(), 1000, [['l1', 'L']]).state;
     expect(startsOf(s, C)).toEqual([1000, 1100]);

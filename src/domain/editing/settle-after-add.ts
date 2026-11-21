@@ -231,6 +231,10 @@ function carveDirectDomains(
     // 割っただけでは「変えた」と数えない（新しい面が直轄領に重ならないとき、中身の同じ錨が 1 本増えていた。
     // 2026-11-08 の審査の 3(b)）。削った・無くした錨が 1 つでもあるときだけ、割った系列を使う。
     let touched = false;
+    // 前の錨の削りで採番した頂点（直轄領の辺と新しい面の辺の交点など）。後の錨でも同じ座標に交点ができるなら
+    // 同じ id を使う。錨ごとに採番し直すと、同じ交点が年によって別の id になり、板の削りが溶接した下位領域
+    // （B198）は前の年の id を引いたまま、後の年の直轄領とは共有が切れた。
+    const mintedEarlier: Vertex[] = [];
     entries.forEach((entry, i) => {
       if (!inside(entry.start, presence, calendar)) return;
       const dd = entry.anchor.snapshot.features.find((f) => f.id === ddId);
@@ -262,8 +266,12 @@ function carveDirectDomains(
         touched = true;
         return;
       }
-      const built = buildDirectDomainShape(cut.shape, ports, ddVertices);
+      // 前の錨で採番した頂点は、照合で最後に当てる（直轄領と新しい面の頂点が先。消えた点を辺へ戻す候補には
+      // 入れない。辺の上に余計な点を足さない）。
+      const built = buildDirectDomainShape(cut.shape, ports, [...ddVertices, ...mintedEarlier]);
       if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, cut.area)) return;
+      const known = new Set([...ddVertices, ...mintedEarlier].map((v) => v.id));
+      for (const v of built.vertices) if (!known.has(v.id)) mintedEarlier.push(v);
       const carved = createLeafFeature(dd.id, dd.attributes, dd.color, built.shape, commonOptionalOf(dd));
       const features = entry.anchor.snapshot.features.map((f) => (f.id === ddId ? carved : f));
       const vertices = pruneVertexStore(
