@@ -228,6 +228,13 @@ export function buildDirectDomainForLeaf(
   vertices: VertexStore,
   ports: DirectDomainMintPorts,
   nameOverride?: string,
+  /**
+   * 同じ直轄領の前の区間で採番した頂点（`materializeDirectDomainOverTime` が区間を古い順に作るときに渡す）。
+   * 元の面・子の頂点より後に、同じ座標に当てる候補にだけ使う（消えた点を辺へ戻す候補には入れない）。区間ごとに
+   * 採番し直すと、親の辺と子の辺の交点のような直轄領だけの頂点が年によって別の id になり、前の区間の id へ
+   * 吸着した地物や、板で溶接した下位領域と、後の区間で共有が切れる（取り込み後の GPT の審査）。
+   */
+  earlierMinted: readonly Vertex[] = [],
 ): DirectDomainForLeafResult {
   const originalShape = resolveLeafShape(leaf.shape, vertices);
   if (originalShape === undefined) return { kind: 'unresolved', stage: 'original' };
@@ -261,7 +268,7 @@ export function buildDirectDomainForLeaf(
       nextVertexId: ports.nextVertexId,
       nextRingId: ports.nextRingId,
     },
-    ownVertices,
+    [...ownVertices, ...earlierMinted],
   );
   if (built === undefined) return { kind: 'unresolved', stage: 'build' };
   // **保存して読み直した形の面積を検算する**（所属変更には面積の守りがここしか無い）。
