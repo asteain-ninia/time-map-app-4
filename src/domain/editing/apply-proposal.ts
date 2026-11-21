@@ -342,42 +342,65 @@ function citedBodiesOf(anchor: Anchor): ReadonlyMap<VertexId, WorldCoordinate> {
  * 以前は、後の年に動く相手の頂点は溶接せず、別の id で同じ場所に置いていたので、後の年に隙間か重なりが
  * できた。
  *
- * `featureId` を T に含む履歴の系列に掛ける。追う頂点は、その年の錨でその地物が引いている頂点。動きの列は
- * ほかの履歴から採る。T に居なければ何もしない。一緒に動いた結果の重なり・自己交差は、呼ぶ側の確定の検査
- * （重なりの板のやり直し・形の関門）が見る。純粋。
+ * `after` の、`featureId` を T に含む履歴の系列に掛ける。追う頂点は、その年の錨でその地物が **この書き換えで
+ * 新しく引くようになった** 頂点（`before` の T でその地物が引いていなかった id。溶接で入った相手の頂点）。
+ * 元から引いていた頂点は、それを動かす・付け替える確定がその時にこの地物の記録にも配っているので、追わない。
+ * 動きの列は **書き換える前の** `before` の全部の記録から採る（{@link vertexTracksAfter} の約束。書き換える前の
+ * その地物自身の記録も入れる）。T に居なければ何もしない。一緒に動いた結果の重なり・自己交差は、呼ぶ側の確定の
+ * 検査（重なりの板のやり直し・形の関門）が見る。純粋。
+ *
+ * 以前は、その地物がその年に引く頂点を全部追い、判定からその地物自身の記録を外していた。前から居る面を削ると、
+ * 隣が後の年に削られて共有の頂点を落とし、同じ隣に別の頂点を入れただけの記録を付け替えと読み、触っていない
+ * 後の年から別の頂点へ付け替えていた（B196。横断レビューのお手紙 2026-11-21 の指摘 1）。
  */
 export function followCitedVerticesAt(
-  root: DomainProject,
+  before: DomainProject,
+  after: DomainProject,
   featureId: FeatureId,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): DomainProject {
-  const found = findHistoryContaining(root, featureId, anchorTime, calendar);
-  if (found === undefined) return root;
+  const found = findHistoryContaining(after, featureId, anchorTime, calendar);
+  if (found === undefined) return after;
   const { index, history } = found;
-  const effective = resolveAt(history.series, anchorTime, calendar);
-  if (effective.kind !== 'present') return root;
-  const snap = effective.entry.anchor.snapshot;
-  const feature = snap.features.find((f) => f.id === featureId);
-  if (feature === undefined) return root;
+  const feature = featureAt(history, featureId, anchorTime, calendar);
+  if (feature === undefined) return after;
+  const prior = findHistoryContaining(before, featureId, anchorTime, calendar);
+  const priorFeature = prior === undefined ? undefined : featureAt(prior.history, featureId, anchorTime, calendar);
+  const citedBefore = new Set(priorFeature === undefined ? [] : referencedVertexIds(priorFeature.feature));
   const candidates = new Map<VertexId, WorldCoordinate>();
-  for (const id of referencedVertexIds(feature)) {
-    const held = getVertex(snap.vertices, id);
+  for (const id of referencedVertexIds(feature.feature)) {
+    if (citedBefore.has(id)) continue;
+    const held = getVertex(feature.vertices, id);
     if (held !== undefined) candidates.set(id, held.coordinate);
   }
   const series = followReusedVertices(
     history.series,
     history.featureId,
     candidates,
-    root.histories.filter((_, i) => i !== index),
+    before.histories,
     anchorTime,
     calendar,
   );
-  if (series === history.series) return root;
+  if (series === history.series) return after;
   return withHistories(
-    root,
-    root.histories.map((h, i) => (i === index ? { featureId: h.featureId, series } : h)),
+    after,
+    after.histories.map((h, i) => (i === index ? { featureId: h.featureId, series } : h)),
   );
+}
+
+/** 履歴の `at` の錨にある地物 `featureId` と、その錨の頂点表。居なければ undefined。 */
+function featureAt(
+  history: FeatureHistory,
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): { readonly feature: Feature; readonly vertices: VertexStore } | undefined {
+  const effective = resolveAt(history.series, at, calendar);
+  if (effective.kind !== 'present') return undefined;
+  const snap = effective.entry.anchor.snapshot;
+  const feature = snap.features.find((f) => f.id === featureId);
+  return feature === undefined ? undefined : { feature, vertices: snap.vertices };
 }
 
 // --- split slice (U26 SplitSnapshot → inheritor update + new history) -------
@@ -457,19 +480,6 @@ export function applySplitProposal(
         // the same body → they agree, boundary stays sewn); only unrelated private
         // vertices drop, and every id the inheritor cites is present in the pool so no
         // dangling refs result (step-2 と対称・単一真実源 剪定).
-        // Prune the merged store to exactly what THIS snapshot's features (the
-        // inheritor + every sibling) cite. `vertices` = the whole split pool
-        // (`snapshot.vertices`), which also bundles the NEW piece(s)' PRIVATE vertices
-        // that the inheritor side never references. Baking the full pool here would
-        // seed the inheritor's history with orphan COPIES of those; a later move of one
-        // of them (updating the NEW feature's own history) then diverges from this stale
-        // copy, raising a spurious VertexCoordinateDivergence at load (第11波 データ整合
-        // HIGH #1 — the reverse-direction twin of the step-2 newFeature path below, both
-        // pruneVertexStore). The SHARED cut-boundary vertices ARE cited by the inheritor's
-        // new shape, so pruning keeps them (both the inheritor and the new feature retain
-        // the same body → they agree, boundary stays sewn); only unrelated private
-        // vertices drop, and every id the inheritor cites is present in the pool so no
-        // dangling refs result (step-2 と対称・単一真実源 剪定).
         const mergedVertices = pruneVertexStore(
           createVertexStore([...base.vertices.byId.values(), ...vertices]),
           features,
@@ -505,13 +515,16 @@ export function applySplitProposal(
     // cites is present in the pool so no dangling refs result (単一真実源 剪定).
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
     // 片が使い回した元の頂点（B136）が後の年に動くなら、片もその年から一緒に動く（B154。追加の吸着と同じ）。
+    // 動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。手順 1 で書き換えた継承先は、
+    // 片へ渡した頂点をもう引かないので、それを渡すと、隣が後の年にその頂点を落としただけの記録を付け替えと
+    // 読んでいた（B203。横断レビューのお手紙 2026-11-21 の疑い 8）。
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followReusedVertices(
         singleAnchorSeries(newAnchor, anchorTime),
         nf.id,
         citedBodiesOf(newAnchor),
-        histories.filter((h) => h.featureId !== nf.id),
+        root.histories.filter((h) => h.featureId !== nf.id),
         anchorTime,
         calendar,
       ),
@@ -2211,10 +2224,15 @@ export function applyEditProposal(
       // Merge the moved vertex bodies over the inherited store (a moved id replaces
       // its old body; untouched vertices ride along). createVertexStore keeps the
       // LAST body for a duplicate key, so the moved bodies (appended after) win.
-      const baseVertices = createVertexStore([
-        ...base.vertices.byId.values(),
-        ...movedVertices,
-      ]);
+      // この編集で地物が引かなくなり、同じ写しのどの地物も引かない頂点の体は落とす（頂点の削除・輪郭の
+      // 描き直し・地物の削除）。残すと、隣がその頂点を引き続けて後で動かしたとき、動かす確定は引いている
+      // 記録にしか体を配らないので、ここに古い座標の体が残り、読み込みが同じ頂点の座標の食い違いと言い、
+      // 画面ではその年の頂点表を 1 つにまとめるときに古い体が勝って、動かした頂点が元の位置に見えていた
+      // （B204。横断レビューのお手紙 2026-11-21 の疑い 9）。板の解決・分ける・結合の書き込みと同じ剪定。
+      const dropped = citationsDropped(base.features, editedFeatures, featureId);
+      const baseVertices = createVertexStore(
+        [...base.vertices.byId.values(), ...movedVertices].filter((v) => !dropped.has(v.id)),
+      );
       // FR-31 / 受け入れ基準12: a snap that survived to release carries a decided
       // share pair; collapse the dragged vertex onto the target id so the two
       // coincident vertices become ONE shared vertex AS PART OF this indivisible
@@ -2893,8 +2911,8 @@ function vertexTracksAfter(
   };
   /**
    * その年に効いている全記録の地物が引いている id の集合（付け替えの候補が出た年だけ、履歴ごとに 1 度解決して
-   * 作る。GPT の審査 5 と 2 回目の 1・2）。見るのは地物の引用で、頂点表に残っているだけの体（頂点を消した跡）は
-   * 数えない。どれかがまだ古い id を引いていれば、付け替えの確定ではない。
+   * 作る。GPT の審査 5 と 2 回目の 1・2）。見るのは地物の引用で、頂点表に残っているだけの体（引かれていない体。
+   * 頂点の削除の確定は落とす＝B204 だが、外から来た記録には残りうる）は数えない。どれかがまだ古い id を引いていれば、付け替えの確定ではない。
    */
   const citedIdsAt = (at: TimePoint): ReadonlySet<VertexId> => {
     const cited = new Set<VertexId>();
@@ -3465,6 +3483,23 @@ function featureReferences(feature: Feature, vertexId: VertexId): boolean {
     default:
       return false;
   }
+}
+
+/**
+ * 編集の前の写しで `featureId` が引いていて、編集の後の写しのどの地物も引かない頂点の id（{@link applyEditProposal}
+ * が頂点表から体を落とす頂点）。前からどの地物も引いていない体は数えない（この編集が作ったものではない）。
+ */
+function citationsDropped(
+  before: readonly Feature[],
+  after: readonly Feature[],
+  featureId: FeatureId,
+): ReadonlySet<VertexId> {
+  const edited = before.find((f) => f.id === featureId);
+  if (edited === undefined) return new Set();
+  const dropped = new Set(referencedVertexIds(edited));
+  if (dropped.size === 0) return dropped;
+  for (const f of after) for (const id of referencedVertexIds(f)) dropped.delete(id);
+  return dropped;
 }
 
 /**

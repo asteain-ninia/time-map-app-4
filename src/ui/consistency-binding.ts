@@ -1083,7 +1083,7 @@ function applyResolutionAt(
 
     const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
     const written = rewriteFeatureAtTime(state, adjustId, time, trimmed, built.vertices);
-    return written === undefined ? undefined : followCitedVerticesAt(written, adjustId, time, calendar);
+    return written === undefined ? undefined : followCitedVerticesAt(state, written, adjustId, time, calendar);
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
   // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ

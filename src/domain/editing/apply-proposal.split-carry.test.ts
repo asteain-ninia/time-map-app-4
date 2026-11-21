@@ -393,3 +393,47 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     expect(bAfter).toBe(bBefore);
   });
 });
+
+// B203（横断レビューのお手紙 2026-11-21 の疑い 8）: 分けるの新しい片が使い回した元の頂点（B136）を後の年の動きに
+// 追わせる判定に、継承先を書き換えた後の記録を渡していた。継承先はもうその頂点を引かないので、隣が後の年に
+// 削られてその頂点を落としただけの記録を「付け替え」と読み、片がその年から別の頂点へ付け替わっていた。
+describe('分けるの新しい片は、使い回した元の頂点が後の年に隣から落ちただけなら付け替わらない（B203）', () => {
+  // A（左）と N（右）は 0 年から辺 q–v–p を共有する。N は 3000 年に、三角 P に削られて v を落とし、同じ隣（p と q の
+  // 間）に P の頂点 y を引く（重なりの板で N を削った記録と同じ形）。
+  const Q = v('q', 10, 0);
+  const P_ = v('p', 10, 10);
+  const V = v('v', 10, 5);
+  const Y = v('y', 13, 5);
+  const A_V2 = [v('a0', 0, 0), Q, V, P_, v('a3', 0, 10)];
+  const A2 = leaf('A', ['a0', 'q', 'v', 'p', 'a3']);
+  const N0 = leaf('N', ['q', 'n1', 'n2', 'p', 'v']);
+  const N3 = leaf('N', ['q', 'n1', 'n2', 'p', 'y']);
+  const N_V = [Q, v('n1', 20, 0), v('n2', 20, 10), P_];
+  const PT = leaf('P', ['p', 'y', 'q']);
+  const base = (): DomainProject =>
+    project([
+      history('A', [[0, [A2], A_V2]]),
+      history('N', [
+        [0, [N0], [...N_V, V]],
+        [3000, [N3], [...N_V, Y]],
+      ]),
+      history('P', [[3000, [PT], [P_, Y, Q]]]),
+    ]);
+
+  it('A を 2000 年に縦に分け、右の小さい片が v を使い回す: 片は 3000 年も v を引き、錨は 1 本のまま', () => {
+    const after = splitAt(base(), 'A', 2000, [c(6, -1), c(6, 11)]);
+    const piece = leavesAt(after, 2000).find(
+      (p) => p.feature.id !== asFeatureId('A') && p.feature.id !== asFeatureId('N'),
+    );
+    expect(piece).toBeDefined();
+    const pieceId = String(piece!.feature.id);
+    // 前提: 片は v を元の id のまま引き、継承先は引かない。
+    expect(idAt(after, pieceId, 2000, c(10, 5))).toBe('v');
+    expect(idAt(after, 'A', 2000, c(10, 5))).toBeUndefined();
+
+    expect(idAt(after, pieceId, 3000, c(10, 5))).toBe('v');
+    expect(idAt(after, pieceId, 3000, c(13, 5))).toBeUndefined();
+    const pieceHistory = after.histories.find((h) => h.featureId === piece!.feature.id)!;
+    expect(pieceHistory.series.entries.map((e) => e.start.year)).toEqual([2000]);
+  });
+});

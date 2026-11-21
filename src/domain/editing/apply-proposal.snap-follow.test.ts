@@ -185,7 +185,9 @@ describe('追加の道具で吸着した頂点は、吸着先が後の年に動�
     expect(issues(reverse)).toEqual([]);
   });
 
-  it('吸着先の地物が後の年に終わる: 変化点にならず、最後の座標のまま続く（先に吸着していた場合と同じ）', () => {
+  it('吸着先の地物が後の年に終わる: 終わりは変化点にならず、最後の座標のまま続く（先に吸着していた場合と同じ）', () => {
+    // 甲は 3000 年に k1 を (8,8) へ動かし、3500 年に終わる。後の錨が 1 本あるので、動きの列を作る歩きが回る。
+    const kMoved = [v('k0', 0, 10), v('k1', 8, 8), v('k2', 10, 0), v('k3', 0, 0)];
     const ended: FeatureHistory = {
       featureId: K.feature.id,
       series: {
@@ -193,6 +195,11 @@ describe('追加の道具で吸着した頂点は、吸着先が後の年に動�
           createAnchorEntry(
             createAnchor(asAnchorId('a-K-0'), { features: [K.feature], vertices: createVertexStore(K.vertices) }),
             timePointYear(0),
+            timePointYear(3000),
+          ),
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-K-3000'), { features: [K.feature], vertices: createVertexStore(kMoved) }),
+            timePointYear(3000),
             timePointYear(3500),
           ),
         ],
@@ -200,8 +207,11 @@ describe('追加の道具で吸着した頂点は、吸着先が後の年に動�
     };
     const s0: DomainProject = { ...emptyProject(), histories: [ended] };
     const after = add(s0, 2000, O);
-    expect(startsOf(after, 'O')).toEqual([2000]);
-    expect(citedAt(after, 'O', 4000)).toContain('k1@10,10');
+    expect(startsOf(after, 'O')).toEqual([2000, 3000]);
+    expect(citedAt(after, 'O', 2000)).toContain('k1@10,10');
+    expect(citedAt(after, 'O', 3000)).toContain('k1@8,8');
+    // 甲が居なくなった後も、乙は最後の座標で持ち続ける（3500 年に錨を挿さない）。
+    expect(citedAt(after, 'O', 4000)).toContain('k1@8,8');
     expect(issues(after)).toEqual([]);
   });
 
@@ -440,7 +450,7 @@ describe('付け替えの後追いの境目（GPT の審査）', () => {
   });
 
   it('ほかの記録に古い id の体だけが残っている（引いていない）: 付け替えを止めない（2 回目の審査 1）', () => {
-    // 線 B の 0 年の錨の頂点表には k1 の体が残っているが、B は k1 を引いていない（頂点を消した跡）。
+    // 線 B の 0 年の錨の頂点表には k1 の体が残っているが、B は k1 を引いていない（外から来た記録に残る、引かれていない体）。
     const Bp = line('B', [['b1', 20, 20], ['b2', 25, 25]]);
     const bHistory: FeatureHistory = {
       featureId: Bp.feature.id,

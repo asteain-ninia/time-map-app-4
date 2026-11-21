@@ -34,7 +34,8 @@ import { extractTerminalShapes } from '../domain/spatial/terminals';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import { createLiveAddBinding, type DomainRoot } from './consistency-binding';
+import { createLiveAddBinding, createLiveShapeEditBinding, type DomainRoot } from './consistency-binding';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 
@@ -82,7 +83,7 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
 });
 
-const ADD_YEAR = timePointYear(2000);
+const ADD_YEAR = 2000;
 
 /** 「頂点」の道具で頂点を動かす確定（形はそのまま、体だけ）。 */
 function move(root: DomainRoot, piece: Piece, year: number, bodies: readonly Vertex[]): DomainRoot {
@@ -90,21 +91,22 @@ function move(root: DomainRoot, piece: Piece, year: number, bodies: readonly Ver
   return applyEditProposal(root, createEditProposal(piece.feature.id, timePointYear(year), snapshot), calendar);
 }
 
-function addProposal(piece: Piece) {
+function addProposal(piece: Piece, year = ADD_YEAR) {
   const snapshot: AddSnapshot = {
     feature: piece.feature,
     vertices: piece.vertices,
     sharedCandidateIds: new Map<VertexId, FeatureId>(),
   };
-  return createEditProposal(piece.feature.id, ADD_YEAR, snapshot);
+  return createEditProposal(piece.feature.id, timePointYear(year), snapshot);
 }
 
-function bindingFor(root: DomainRoot) {
+/** `prefix` は新しく作る頂点と輪の id の頭（1 つの筋で何度も削るときに、別の削りと id がぶつからないように）。 */
+function bindingFor(root: DomainRoot, prefix = 'new') {
   let n = 0;
   return createLiveAddBinding({
     getRoot: () => root,
-    nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
-    nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`${prefix}-v-${String((n += 1))}`),
+    nextRingId: () => asRingId(`${prefix}-r-${String((n += 1))}`),
   });
 }
 
@@ -127,8 +129,26 @@ function addAndTrim(root: DomainRoot, piece: Piece): {
   return { conflicts: first.conflicts, result };
 }
 
+/** 面 `piece` を `year` 年に足して板を出し、足した面を全部優先にして、前から居る相手を削る。 */
+function addAndTrimOthers(root: DomainRoot, piece: Piece, year: number): ProcessResult<DomainRoot> {
+  const proposal = addProposal(piece, year);
+  const binding = bindingFor(root, `new-${String(piece.feature.id)}`);
+  const first = binding.startProcess(proposal);
+  if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
+  return binding.applyResolutionsFor(proposal)(
+    first.conflicts.map((c) => {
+      const other = [c.a, c.b].find((p) => p.featureId !== piece.feature.id);
+      if (other === undefined) throw new Error('相手が居ない');
+      return { conflictId: c.id, priorityFeatureId: piece.feature.id, adjustFeatureId: other.featureId };
+    }),
+  );
+}
+
 function committed(result: ProcessResult<DomainRoot>) {
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  if (result.status !== PROCESS_STATUS.Committed) {
+    const pending = result.status === PROCESS_STATUS.ConflictsPending ? result.conflicts.map((c) => c.id).join(',') : '';
+    throw new Error(`確定しない: ${result.status} ${pending}`);
+  }
   return result;
 }
 
@@ -296,5 +316,118 @@ describe('重なりの板で削った面は、相手の頂点が後の年に動�
     expect(startsOf(after, 'Z')).toEqual([2000]);
     expect(citedAt(after, 'Z', 2000)).toContain('k1@10,10');
     expect(issuesAfterReload(after)).toEqual([]);
+  });
+});
+
+// B196（横断レビューのお手紙 2026-11-21 の指摘 1）: 前から居る面を板で削ると、その面が元から共有していた頂点まで
+// 後追いの候補に入り、判定から自分の記録が外れていたので、隣が後の年に削られて落としただけの頂点を「付け替え」と
+// 読んでいた。後追いするのは、この削りで新しく引くようになった相手の頂点だけ。
+describe('前から居る面を板で削っても、元から共有していた頂点は後の年に付け替わらない（B196）', () => {
+  // 戊（F, 左）と己（N, 右）は 0 年から辺 p–v–q を共有する。
+  const F = face('F', [['f0', 0, 0], ['q', 10, 0], ['v', 10, 5], ['p', 10, 10], ['f1', 0, 10]]);
+  const N = face('N', [['q', 10, 0], ['n1', 20, 0], ['n2', 20, 10], ['p', 10, 10], ['v', 10, 5]]);
+  // 庚（P）: 3000 年に N の角 p と q へ吸着して、N の中へ突き出す三角。板で P を優先にし、N を削る（N から v が落ちる）。
+  const P = face('P', [['p', 10, 10], ['y', 13, 5], ['q', 10, 0]]);
+  // 辛（Z）: 2000 年に F の左下の隅（v から遠い所）に重なる四角。板で Z を優先にし、F を削る。
+  const Zc = face('Z', [['z0', -5, -5], ['z1', 3, -5], ['z2', 3, 3], ['z3', -5, 3]]);
+  const trimN = (root: DomainRoot): DomainRoot => committed(addAndTrimOthers(root, P, 3000)).state;
+  const trimF = (root: DomainRoot): DomainRoot => committed(addAndTrimOthers(root, Zc, 2000)).state;
+
+  it('後の年に隣を削ってから前の年に自分を削る: 3000 年も v を引き、錨は増えず、どの年も重ならない（逆の順と同じ記録）', () => {
+    const base = project([history('F', 0, F), history('N', 0, N)]);
+    const nTrimmed = trimN(base);
+    expect(citedAt(nTrimmed, 'N', 3000).map((s) => s.split('@')[0])).not.toContain('v');
+    const forward = trimF(nTrimmed);
+    const reverse = trimN(trimF(base));
+
+    expect(startsOf(forward, 'F')).toEqual([0, 2000]);
+    expect(citedAt(forward, 'F', 3000)).toContain('v@10,5');
+    for (const year of [2000, 3000]) expect(overlapsAt(forward, year)).toEqual([]);
+    expect(issuesAfterReload(forward)).toEqual([]);
+    expect(recordOf(forward)).toEqual(recordOf(reverse));
+  });
+
+  it('自分が後の年に名前だけ変えた錨を持つ: その錨の v も付け替えない', () => {
+    const renamed: Piece = {
+      feature: createLeafFeature(
+        asFeatureId('F'),
+        createBasicAttributes('F2', 0, 9999),
+        COLOR,
+        createShape([createTerritoryRing(asRingId('r-F'), ['f0', 'q', 'v', 'p', 'f1'].map((id) => asVertexId(id)))]),
+      ),
+      vertices: F.vertices,
+    };
+    const fHistory: FeatureHistory = {
+      featureId: asFeatureId('F'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-F-0'), { features: [F.feature], vertices: createVertexStore(F.vertices) }),
+            timePointYear(0),
+            timePointYear(3500),
+          ),
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-F-3500'), {
+              features: [renamed.feature],
+              vertices: createVertexStore(renamed.vertices),
+            }),
+            timePointYear(3500),
+          ),
+        ],
+      },
+    };
+    const after = trimF(trimN(project([fHistory, history('N', 0, N)])));
+    expect(startsOf(after, 'F')).toEqual([0, 2000, 3500]);
+    expect(citedAt(after, 'F', 3000)).toContain('v@10,5');
+    expect(citedAt(after, 'F', 3500)).toContain('v@10,5');
+    for (const year of [2000, 3000, 3500]) expect(overlapsAt(after, year)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('隣が後の年に v を自分で削除し、同じ隣に別の頂点を置く（削除した頂点の体は残らない）: それでも v を引き続ける', () => {
+    // 己の 3000 年の輪は q, n1, n2, p, w。v を消して、p と q の間に w を置いた形。
+    const nRedrawn = face('N', [['q', 10, 0], ['n1', 20, 0], ['n2', 20, 10], ['p', 10, 10], ['w', 12, 5]]);
+    const redrawn = move(project([history('F', 0, F), history('N', 0, N)]), nRedrawn, 3000, [v('w', 12, 5)]);
+    expect(citedAt(redrawn, 'N', 3000).map((s) => s.split('@')[0])).toEqual(['q', 'n1', 'n2', 'p', 'w']);
+    const after = trimF(redrawn);
+    expect(startsOf(after, 'F')).toEqual([0, 2000]);
+    expect(citedAt(after, 'F', 3000)).toContain('v@10,5');
+    for (const year of [2000, 3000]) expect(overlapsAt(after, year)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('対照: 前から居る面を「頂点」の道具で隣へ押し込んで削ると、新しく共有した隣の角は後の年に一緒に動く（逆の順と同じ記録）', () => {
+    // 戊（F2）: 甲の右上に離れた四角。2000 年に左下の角 f0 を (5,5) へ引くと甲に重なる。板で甲を優先にし、F2 を削る。
+    // 削った形は甲の角 k1 を角に持つ。k1 は 3000 年に (9,9) へ動く。
+    const F2 = face('F2', [['f0', 12, 12], ['f1', 20, 12], ['f2', 20, 20], ['f3', 12, 20]]);
+    const pushAndTrim = (root: DomainRoot): DomainRoot => {
+      const proposal = createEditProposal(F2.feature.id, timePointYear(2000), {
+        feature: F2.feature,
+        vertices: [v('f0', 5, 5)],
+      } satisfies FeatureSnapshot);
+      let n = 0;
+      const binding = createLiveShapeEditBinding({
+        getRoot: () => root,
+        nextVertexId: () => asVertexId(`push-v-${String((n += 1))}`),
+        nextRingId: () => asRingId(`push-r-${String((n += 1))}`),
+      }, UI_COMMAND_LABEL.VertexMove);
+      const first = binding.startProcess(proposal);
+      if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
+      return committed(
+        binding.applyResolutionsFor(proposal)(
+          first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('K'), adjustFeatureId: F2.feature.id })),
+        ),
+      ).state;
+    };
+    const base = project([history('K', 0, K), history('F2', 0, F2)]);
+    const reverse = pushAndTrim(move(base, K, 3000, [v('k1', 9, 9)]));
+    const forward = move(pushAndTrim(base), K, 3000, [v('k1', 9, 9)]);
+
+    expect(citedAt(reverse, 'F2', 2000)).toContain('k1@10,10');
+    expect(citedAt(reverse, 'F2', 3000)).toContain('k1@9,9');
+    expect(startsOf(reverse, 'F2')).toEqual([0, 2000, 3000]);
+    for (const year of [2000, 3000]) expect(overlapsAt(reverse, year)).toEqual([]);
+    expect(issuesAfterReload(reverse)).toEqual([]);
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
   });
 });
