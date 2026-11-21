@@ -27,6 +27,7 @@ function makeHost(opts: { gate?: () => Promise<PreSaveGateResult>; save?: () => 
     buildSaveRequest: () => ({ manifest: serialize(buildEmptyProject()), baseMapImage: new Uint8Array() }),
     needsSaveAs: () => false,
     documentGeneration: () => documentGeneration,
+    loadCommitSettled: () => Promise.resolve(),
     preSaveGate,
     onSaved,
     isDirty: () => true,

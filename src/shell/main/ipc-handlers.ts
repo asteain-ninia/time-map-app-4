@@ -693,12 +693,16 @@ export async function handleOpenBackup(
  * already replaced by a later load, or a duplicate commit — is ignored; the pending entry
  * is NEVER consulted by Save (that reads `currentPath`), so an uncommitted stage is inert
  * until the next load overwrites it. Idempotent: the entry is cleared on promotion.
+ *
+ * 戻り値は保存先を移したか（B206）。以前は void で、照合に合わないと黙って捨てていたので、描画側は
+ * 新しいファイルを保存先と思い込んだまま、主プロセスは前のファイルを指し続けた（次の上書き保存が
+ * 前のファイルへ新しい中身を書く）。false を受けた描画側は保存先を取り下げる。
  */
 export function handleCommitLoadedPath(
   deps: IpcDeps,
   token: unknown,
   senderId: number,
-): void {
+): boolean {
   const pending = deps.pendingLoadPath.get();
   if (
     pending !== undefined &&
@@ -724,7 +728,9 @@ export function handleCommitLoadedPath(
     // MED: a load commit moved the save target — advance the generation so any save that
     // was in flight when this happened does NOT roll `currentPath` back on completion.
     deps.loadCommitCounter.bump();
+    return true;
   }
+  return false;
 }
 
 /**
@@ -899,7 +905,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   deps.registrar(IPC_CHANNEL.CommitLoadedPath, ((event: IpcSenderEvent, token: unknown) =>
     trusted(event)
       ? handleCommitLoadedPath(deps, token, event.sender.id)
-      : undefined) as (...args: never[]) => unknown);
+      : false) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.OpenImage, ((event: IpcSenderEvent) =>
     trusted(event) ? handleOpenImage(deps) : null) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.ConfigureAutoSave, ((event: IpcSenderEvent, c: AutoSaveConfig) =>

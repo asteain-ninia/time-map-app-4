@@ -120,7 +120,7 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     appendLog: vi.fn(async () => {}),
     openImage: vi.fn(async (): Promise<Uint8Array | null> => null),
     // UC1 round-2: the renderer commits a loaded file's token at the reflect commit point.
-    commitLoadedPath: vi.fn(async () => {}),
+    commitLoadedPath: vi.fn(async () => true),
     ...overrides,
   };
 }
@@ -344,11 +344,10 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
   // B197 / B202 のあと: 新規・開くで文書が差し替わる場合は、開く・新規が走っている保存を待ってから
   // 差し替え（B202 (b)）、列の保存は頼まれた文書が変わっていればやめる（B197）。同じ文書のまま
   // 保存先だけが外れるのは、読み込みの保存先の確定に失敗して取り下げた場合で、ここではその形を見る。
-  it('保存A in-flight → 保存B キュー → 保存先の確定に失敗して取り下げ → A完了 → キュー保存は plain-save せず saveAs へ落ちる', async () => {
+  it('保存先の確定の返事を待つ間に保存A・保存B → 確定が失敗して取り下げ → A は saveAs、B は A が決めた先へ', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
-    const saveResolvers: Array<(r: SaveResponse) => void> = [];
-    const save = vi.fn(() => new Promise<SaveResponse>((resolve) => { saveResolvers.push(resolve); }));
+    const save = vi.fn(async () => ({ ok: true as const, path: '/tmp/saveas.gimoza' }));
     const saveAs = vi.fn(async () => ({ ok: true as const, path: '/tmp/saveas.gimoza' }));
     let rejectCommit!: (e: unknown) => void;
     const commitLoadedPath = vi.fn(
@@ -368,24 +367,20 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(commitLoadedPath).toHaveBeenCalledWith('tok-a'));
 
-    // 2) 保存A: needsSaveAs=false → plain save, held in-flight (deferred).
+    // 2) 保存A・保存B を頼む。どちらも needsSaveAs=false で頼まれ、確定の返事を待つ。
     await dispatchSave(registry, store);
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-
-    // 3) 保存B: also needsSaveAs=false at dispatch → queued behind A (not started yet).
     await dispatchSave(registry, store);
-    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    expect(saveAs).not.toHaveBeenCalled();
 
-    // 4) 保存先の確定が失敗する → 描画側は保存先を取り下げる（savePath=null）。文書は A のまま。
+    // 3) 確定が失敗する → 描画側は保存先を取り下げる（savePath=null）。文書は A のまま。
     await act(async () => { rejectCommit(new Error('commit failed')); await Promise.resolve(); });
 
-    // 5) 保存A completes → the chain advances and the QUEUED 保存B now actually runs.
-    await act(async () => { saveResolvers[0]!({ ok: true, path: '/tmp/a.gimoza' }); });
-
-    // 6) The queued save re-checks the LIVE context (savePath=null) at execution and falls to
-    //    名前を付けて保存 — it does NOT plain-save. Only 保存A ever did a plain save.
+    // 4) 保存A は実行時に生の保存先（null）を読み直して名前を付けて保存へ落ちる。保存B は、A が決めた
+    //    新しい先へ上書き保存する。前のファイル（主プロセスが指したまま）へ plain-save した保存は無い。
     await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
-    expect(save).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(saveAs.mock.invocationCallOrder[0]!).toBeLessThan(save.mock.invocationCallOrder[0]!);
   });
 
   it('保存A in-flight → 保存B キュー → 新規: 新規は保存が終わるのを待ち、新規の中身をどこへも書かない', async () => {
@@ -1704,7 +1699,7 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     const registry = new CommandRegistry();
     let rejectCommit!: (e: unknown) => void;
     const commitLoadedPath = vi.fn(
-      () => new Promise<void>((_resolve, reject) => { rejectCommit = reject; }),
+      () => new Promise<boolean>((_resolve, reject) => { rejectCommit = reject; }),
     );
     const api = makeApi({ load: vi.fn(async () => okLoadWithToken('tok-b')), commitLoadedPath });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
@@ -1720,6 +1715,43 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     // A following 保存 must route to 名前を付けて保存 (needsSaveAs=true), NOT a plain save to a
     // stale target — so B's content can never be silently written to A.
     await dispatchSave(registry);
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  // B206: 主プロセスが照合に合わずに保存先を動かさなかった（false を返した）ときも、失敗と同じに取り下げる。
+  // 以前は例外のときしか取り下げなかったので、描画側だけが B を保存先と思い込み、次の上書き保存は
+  // 主プロセスが指したままの前のファイルへ B の中身を書いた。
+  it('commit が false を返したら（保存先を動かさなかった）savePath を退避し、次の保存は saveAs へ落ちる', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const commitLoadedPath = vi.fn(async () => false);
+    const api = makeApi({ load: vi.fn(async () => okLoadWithToken('tok-b')), commitLoadedPath });
+    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(commitLoadedPath).toHaveBeenCalledWith('tok-b'));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await dispatchSave(registry, store);
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  // B206: 確定の返事が来る前に押した上書き保存も、返事を待ってから行き先を決める。返事が「動かさなかった」
+  // なら名前を付けて保存へ落ちる（主プロセスが指したままの前のファイルへ書かない）。
+  it('確定の返事を待つ間に押した保存は、返事が false なら saveAs へ落ちる', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    let answerCommit!: (moved: boolean) => void;
+    const commitLoadedPath = vi.fn(() => new Promise<boolean>((resolve) => { answerCommit = resolve; }));
+    const api = makeApi({ load: vi.fn(async () => okLoadWithToken('tok-b')), commitLoadedPath });
+    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(commitLoadedPath).toHaveBeenCalledWith('tok-b'));
+    await dispatchSave(registry, store);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api.save).not.toHaveBeenCalled();
+    expect(api.saveAs).not.toHaveBeenCalled();
+    await act(async () => { answerCommit(false); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
     expect(api.save).not.toHaveBeenCalled();
   });
@@ -1753,9 +1785,9 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     const commitLoadedPath = vi.fn((token: string) => {
       if (token === 'tok-first') {
         firstCommitSeen = true;
-        return new Promise<void>((_resolve, reject) => { rejectFirst = reject; });
+        return new Promise<boolean>((_resolve, reject) => { rejectFirst = reject; });
       }
-      return Promise.resolve();
+      return Promise.resolve(true);
     });
     const loads: LoadResponse[] = [
       okLoadWithToken('tok-first', '/tmp/first.gimoza'),

@@ -54,6 +54,11 @@ export interface FileOpsHost {
    */
   readonly documentGeneration: () => number;
   /**
+   * 読み込みの保存先の確定（主プロセスへの commitLoadedPath）の返事が落ち着くまで待つ（B206）。確定に
+   * 失敗すると宿主は保存先を取り下げるので、保存はそのあとで行き先を決める。
+   */
+  readonly loadCommitSettled: () => Promise<void>;
+  /**
    * 保存の直前の整合検査（司令塔の決定 (3)。増分 7 の手直し 2 回目で年を見るように直した）。
    *   - `proceed`: 書いてよい。
    *   - `block`: 「開き直すと地物が失われる形」（持ち主の居ない系列／どの年にも居ない親を
@@ -175,6 +180,9 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // （板を出したまま B を落として開き、板の［このまま保存する］で B.gimoza を上書きしていた）。
     // 板を出す前（前の文書の食い違いを聞かない）と、板のあと（行き先と中身を決める直前）の 2 か所で見る。
     const documentChanged = (): boolean => host.documentGeneration() !== documentAtRequest;
+    // 開いたファイルの保存先の確定の返事を先に待つ（B206。失敗なら宿主が保存先を取り下げ、下の
+    // needsSaveAs が名前を付けて保存へ落とす）。
+    await host.loadCommitSettled();
     if (documentChanged()) return { kind: SAVE_OUTCOME.DocumentChanged };
     // 保存の直前の整合検査（司令塔の決定 (3)）: アプリ自身が「開き直すと地物が失われる
     // ファイル」を書かないようにする。直列化された区間の中、書き出しの前に見るので、
