@@ -2841,12 +2841,12 @@ interface VertexState {
  * なら、それが付け替え先である（点はその頂点そのもの）。見つからない・候補が 2 つ以上ある・同じ年のほかの
  * 履歴がまだ古い id を持っている（付け替えの確定ではない）なら追わない（記録が食い違わない側に倒す）。
  * もう 1 つ、**付け替え先は吸着先の地物にも引かれている**: その年に新しい id を引く地物のどれかが、その年の
- * 直前に古い id を引いていなかった（吸着先の面。前から居ても、その年に生まれても）ことを求める。新しい id を
- * 引くのが古い id を引いていた地物だけなら、利用者がその頂点を消して同じ所に頂点を置き直した記録（共有の辺の
- * 両側から消して辺に足した形も）で、付け替えではない。頂点の削除の確定は引かれなくなった体を落とす（B204）
- * ので、消した跡の体ではこの 2 つを見分けられない（GPT の審査 2026-11-22）。同じ面の別の輪の頂点への
- * 吸着し直しはこの決まりで追わない（記録が食い違わない側）。隣が板で削られ、相手の新しい面の頂点を同じ所に
- * 引いた記録は、相手の面が古い id を引いていないので付け替えと読む（現状.md の (1b)）。
+ * 直前に古い id を引いていなかった、または直前から新しい id を引いていた（吸着先の面。前から居ても、その年に
+ * 生まれても、同じ面の別の輪でも）ことを求める。新しい id を引くのが、直前に古い id を引いていて新しい id を
+ * 引いていなかった地物だけなら、利用者がその頂点を消して同じ所に頂点を置き直した記録（共有の辺の両側から
+ * 消して辺に足した形も）で、付け替えではない。頂点の削除の確定は引かれなくなった体を落とす（B204）ので、
+ * 消した跡の体ではこの 2 つを見分けられない（GPT の審査 2026-11-22）。隣が板で削られ、相手の新しい面の頂点を
+ * 同じ所に引いた記録は、相手の面が古い id を引いていないので付け替えと読む（現状.md の (1b)）。
  *
  * 錨ごとに、頂点表と追っている id の小さいほうを歩く（分けた片のように頂点の多い地物でも、全部の錨の頂点表を
  * 1 度ずつ見るだけで済む）。整った記録では、同じ年に同じ id を持つ履歴はどれも同じ座標を持つ（読み込みの検査が
@@ -2931,10 +2931,12 @@ function vertexTracksAfter(
     return cited;
   };
   /**
-   * `at` の年に `to` を引く地物のどれかが、その年の直前に `from` を引いていなかったか（付け替え先が吸着先の地物にも
-   * 引かれているか。上の注記の「もう 1 つ」）。その年より前に始まった錨の地物は、その年の直前も同じものを引いて
-   * いる（`from` を引いていれば `citedIdsAt` が先に止める）。その年に始まる錨の地物は、同じ系列の 1 つ前の錨で
-   * 同じ地物が `from` を引いていたかを見る（1 つ前が無い・その地物が居ないなら引いていない）。
+   * `at` の年に `to` を引く地物のどれかが吸着先の地物か（上の注記の「もう 1 つ」）。吸着先の地物とは、その年の
+   * 直前に `from` を引いていなかった地物か、直前から `to` を引いていた地物（同じ面の別の輪の頂点への吸着し直し、
+   * 別の輪で `from` も共有していた面への吸着し直し。GPT の 2 回目の審査 2）。その年より前に始まった錨の地物は、
+   * 直前も同じものを引いている（`from` を引いていれば `citedIdsAt` が先に止める）。その年に始まる錨の地物は、
+   * 同じ系列の 1 つ前の錨の同じ地物を見る（1 つ前が無い・その年の手前で終わっている・その地物が居ないなら、直前は
+   * 居なかった。GPT の 2 回目の審査 1）。
    */
   const citedAnewAt = (at: TimePoint, to: VertexId, from: VertexId): boolean => {
     for (const h of histories) {
@@ -2942,11 +2944,14 @@ function vertexTracksAfter(
       if (r.kind !== 'present') continue;
       const startsNow = compareTime(r.entry.start, at, calendar) === 0;
       const prev = startsNow ? h.series.entries[h.series.entries.indexOf(r.entry) - 1] : undefined;
+      const prevReaches = prev !== undefined && (prev.end === null || compareTime(prev.end, at, calendar) >= 0);
       for (const f of r.entry.anchor.snapshot.features) {
         if (!referencedVertexIds(f).includes(to)) continue;
         if (!startsNow) return true;
-        const before = prev?.anchor.snapshot.features.find((x) => x.id === f.id);
-        if (before === undefined || !referencedVertexIds(before).includes(from)) return true;
+        const before = prevReaches ? prev.anchor.snapshot.features.find((x) => x.id === f.id) : undefined;
+        if (before === undefined) return true;
+        const citedBefore = referencedVertexIds(before);
+        if (!citedBefore.includes(from) || citedBefore.includes(to)) return true;
       }
     }
     return false;
