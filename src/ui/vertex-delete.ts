@@ -187,8 +187,8 @@ export function buildVertexDeletePlan(
   if (!anyDeleted) return null; // every step was a no-op → no command (教訓 5.24).
 
   // The feature survived every delete. Build ONE snapshot from the FINAL feature; no
-  // vertex bodies move (a delete only removes id references), so `vertices: []`
-  // (editSlicePrunes study: the orphaned body is harmless — never drawn / detected).
+  // vertex bodies move (a delete only removes id references), so `vertices: []`.
+  // 引かれなくなった頂点の体は、確定（`applyEditProposal`）がその年の錨の頂点表から落とす（B204）。
   // NOTE: every SELECTED vertex was deleted, so none of the originally-selected
   // vertices survive on the final feature — the caller clears the vertex selection
   // (keeping the feature active). makeCommand reports deletion at feature-history
