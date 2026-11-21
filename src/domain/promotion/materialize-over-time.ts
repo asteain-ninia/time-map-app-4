@@ -37,9 +37,6 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { restoreDroppedPoints } from '../geo/long-edge';
-import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
-import { quantizeCoordinate } from '../geometry/index';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/validate';
@@ -58,8 +55,12 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
-import { collectLeafShapeVertices } from './direct-domain';
-import { buildDirectDomainForLeaf, promoteFeature, type DirectDomainMintPorts } from './promote';
+import {
+  buildDirectDomainForLeaf,
+  directDomainShapeKey,
+  promoteFeature,
+  type DirectDomainMintPorts,
+} from './promote';
 
 /** プロジェクトのどこかにある地物・頂点・輪の id を全部（採番で避ける）。 */
 export function collectRawIds(project: DomainProject): Set<string> {
@@ -260,43 +261,20 @@ function childSetKey(childIds: readonly FeatureId[]): string {
 }
 
 /**
- * 子の **形** の鍵: 直接の子ごとの、解いた形（直轄領を作るときに引く `resolveFeatureArea` と同じ形）の座標の
- * 並び。直轄領は「元の形 − 子の和」なので、この鍵が同じ年の間は直轄領の形も同じ。解けない子はその旨を鍵にする
- * （作るときに失敗して入力をそのまま返す。今までと同じ）。
+ * 子の **形** の鍵: その年の直接の子から作る直轄領の形（座標と、その点で引く頂点 id）。作る 1 本
+ * （`buildDirectDomainForLeaf`）をそのまま通す `promote.ts` の `directDomainShapeKey` なので、この鍵が同じ年の間は
+ * 直轄領の形も引く id も同じ。和の内側の継ぎ目の点が動くだけでは割らず（B200）、子の頂点の id だけが同じ座標で
+ * 付け替わる年は割る（B205）。子の並びも作るときと同じ（並べ替えると、同じ座標に別 id の子の頂点があるとき、
+ * 鍵と作る直轄領で勝つ id が違った。GPT の審査）。作れない形はその旨を鍵にする（作るときに失敗して入力をそのまま返す）。
  *
  * 後始末の手順 2（`editing/settle-after-add.ts` の `childShapeChangeTimes`）は、既にある直轄領を削るために
- * 新しい面 1 つの自分の錨どうしを比べる。ここは直轄領を **作る** ために、その年に効いている全部の子の解いた形を
- * 比べる（居候の子・集約地物の子も含む）。比べる物が違うので別の関数。
+ * 新しい面 1 つの自分の錨どうしを比べる。ここは直轄領を **作る** ために、その年に効いている全部の子から作る形を
+ * 比べる（居候の子・集約地物の子も含む）。比べる物が違うので別の関数（どちらも id と座標の両方を見る）。
  */
-function childShapeKey(children: ChildrenAt): string {
-  const forest = buildForest(children.features);
-  const parts: unknown[] = [];
-  const sortedIds = [...children.childIds].sort((a, b) => idToString(a).localeCompare(idToString(b)));
-  for (const id of sortedIds) {
-    const res = resolveFeatureArea(forest, children.store, id);
-    if (res.status !== 'ok') {
-      parts.push([idToString(id), 'unresolved']);
-      continue;
-    }
-    // 直轄領は子の境の頂点を子の id で引く（B192）ので、和の形が同じでも、境の上の頂点（隣り合う孫の継ぎ目など、
-    // 和で消えて辺へ戻す点）が動いたら直轄領も割らないと、同じ id の体が年の間で食い違う。直轄領を作るときと
-    // 同じ戻し方（`restoreDroppedPoints`）で境の上の頂点を戻した形を鍵にする。境に乗らない頂点は鍵に入らない
-    // （動いても錨は増えない）。GPT の審査 2026-11-08 の 2。
-    const aligned = alignMultiPolygon(res.area, referenceLonForMultiPolygon(res.area));
-    const keep = collectLeafShapeVertices(forest.byId, forest.childrenOf, children.store, [id]).map(
-      (v) => v.coordinate,
-    );
-    const polygons = restoreDroppedPoints(aligned, keep).map((polygon) =>
-      polygon.map((ring) =>
-        ring.map((c) => {
-          const q = quantizeCoordinate(c);
-          return [q.lon, q.lat];
-        }),
-      ),
-    );
-    parts.push([idToString(id), polygons]);
-  }
-  return JSON.stringify(parts);
+function childShapeKey(targetId: FeatureId, children: ChildrenAt): string {
+  const leaf = children.features.find((f): f is LeafFeature => f.id === targetId && f.kind === FEATURE_KIND.Leaf);
+  if (leaf === undefined) return 'unresolved';
+  return directDomainShapeKey(leaf, buildForest(children.features), children.store, children.childIds) ?? 'unresolved';
 }
 
 /**
@@ -397,6 +375,12 @@ export interface MaterializeOverTimeOptions {
    * （いままでどおり毎回新しく作る）。
    */
   readonly reuseExistingDirectDomain?: boolean;
+  /**
+   * **新しく作る直轄領の id・名前・色**（所属変更の確定。板で上書きした名前と、提案が採番した id を運ぶ。B199）。
+   * 使い回す直轄領があればそちらが勝つ。id がプロジェクトのどこかで使われていれば、id だけ採番し直す。渡さなければ
+   * 今までどおり採番し、名前は元の面から作る。
+   */
+  readonly directDomainTemplate?: LeafFeature;
 }
 
 /**
@@ -447,11 +431,12 @@ function materializeWithForcedSplits(
     })
       ? candidate
       : undefined;
-  const template = existing?.series.entries
+  const reused = existing?.series.entries
     .flatMap((e) => e.anchor.snapshot.features)
     .find((f): f is LeafFeature => f.id === existing.featureId && isDirectDomainLeaf(f));
   // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
-  const reusedId = existing !== undefined && template !== undefined ? existing.featureId : undefined;
+  const reusedId = existing !== undefined && reused !== undefined ? existing.featureId : undefined;
+  const template = reused ?? options.directDomainTemplate;
 
   // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
@@ -459,7 +444,11 @@ function materializeWithForcedSplits(
 
   const mint = deterministicMint(project);
   // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
-  const ddId = reusedId ?? asFeatureId(mint('f'));
+  // 型の id は、プロジェクトのどこにも無いときだけ使う。所属変更の提案は確定の年の地物だけを避けて採番するので、
+  // ほかの年にだけ居る地物と同じ id になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。
+  const templateId = options.directDomainTemplate?.id;
+  const templateIdFree = templateId !== undefined && !collectRawIds(project).has(idToString(templateId));
+  const ddId = reusedId ?? (templateIdFree ? templateId : asFeatureId(mint('f')));
   const ports: DirectDomainMintPorts = {
     nextVertexId: () => asVertexId(mint('v')),
     nextRingId: () => asRingId(mint('r')),
@@ -487,11 +476,11 @@ function materializeWithForcedSplits(
       // 直轄領の区間は、親のこの片の中で **子の形が変わる年** でさらに割る（吸着先と一緒に動いて広がった子と、
       // 描いた年の形で作った直轄領が重ならないように。B154・B190）。集合は片の中では変わらない（上で割った）。
       const subStarts: TimePoint[] = [entry.start];
-      let previousKey = childShapeKey(first);
+      let previousKey = childShapeKey(targetId, first);
       for (const t of candidates) {
         if (compare(t, entry.start, calendar) <= 0) continue;
         if (entryEnd !== null && compare(t, entryEnd, calendar) >= 0) break;
-        const key = childShapeKey(directChildrenAt(project, targetId, reusedId, t, calendar));
+        const key = childShapeKey(targetId, directChildrenAt(project, targetId, reusedId, t, calendar));
         if (key !== previousKey) subStarts.push(t);
         previousKey = key;
       }
@@ -598,7 +587,7 @@ function materializeWithForcedSplits(
     return { featureId: history.featureId, series: { entries } };
   });
 
-  const existingIndex = template === undefined ? -1 : histories.findIndex((h) => h.featureId === ddId);
+  const existingIndex = reusedId === undefined ? -1 : histories.findIndex((h) => h.featureId === ddId);
   if (intervals.length > 0 || existingIndex >= 0) {
     // 直轄領は自分の系列（所属変更の作った地物と同じ）。作り替えた区間ごとに 1 本の錨。
     const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));

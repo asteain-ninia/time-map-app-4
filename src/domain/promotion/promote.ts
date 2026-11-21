@@ -38,6 +38,7 @@ import {
 } from '../geo/index';
 import {
   isOk,
+  quantizeCoordinate,
   union as geoUnion,
   type GeoMultiPolygon,
 } from '../geometry/index';
@@ -50,6 +51,7 @@ import {
   asFeatureId,
   asRingId,
   asVertexId,
+  idToString,
   type FeatureId,
   type RingId,
   type VertexId,
@@ -243,10 +245,7 @@ export function buildDirectDomainForLeaf(
   // 出ない。B152・B194）。元の面の頂点を先に並べるので、同じ座標に元の面と子の別 id があれば
   // 元の面の id が勝つ（隣との共有を切らない）。親の辺と子の辺の交点（はみ出した子。B193）は
   // どちらの頂点でもないので、今までどおり新しく採番する。
-  const ownVertices: Vertex[] = [
-    ...collectLeafShapeVertices(new Map([[leaf.id, leaf]]), forest.childrenOf, vertices, [leaf.id]),
-    ...collectLeafShapeVertices(forest.byId, forest.childrenOf, vertices, childIds),
-  ];
+  const ownVertices = directDomainReuseVertices(leaf, forest, vertices, childIds);
   // 子を全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。
   const subtracted = subtractAcrossSeam(
     originalShape,
@@ -281,6 +280,72 @@ export function buildDirectDomainForLeaf(
     directDomain: true,
   });
   return { kind: 'domain', directDomain, newVertices: built.vertices, originalShape };
+}
+
+/**
+ * {@link buildDirectDomainForLeaf} が `leaf` と `childIds` から作る直轄領の **形の鍵**: 実際に組み立てた直轄領の輪ごとの、
+ * 各点の座標と引く頂点 id（使い回した頂点の id。新しく採番する点は id を入れない）。親の形と子の和が同じ間は、
+ * この鍵が同じなら作る直轄領も同じ（座標も引く id も）。作る 1 本をそのまま通すので、作り方とずれない。
+ *
+ * - 和の内側にある継ぎ目の点（隣り合う子が共有する、境に乗らない点）は直轄領が引かないので、動いても鍵は変わらない
+ *   （B200）。親の外にある子（B193）が動くだけでも変わらない。
+ * - 子の頂点の id だけが同じ座標で付け替わる年は、直轄領が引く id が変わるので鍵も変わる（B205）。同じ座標に元の面や
+ *   別の子の頂点があれば、作るときと同じ並びで先の頂点が勝つ。
+ * - 輪の始まりと輪の並びは揃えてから比べる（集合演算の出力の並びの違いで割らない）。
+ *
+ * 子が親を覆い尽くすなら `"empty"`、作れなければ `undefined`（作るときも失敗する）。純粋。
+ */
+export function directDomainShapeKey(
+  leaf: LeafFeature,
+  forest: Forest,
+  store: VertexStore,
+  childIds: readonly FeatureId[],
+): string | undefined {
+  // 新しく採番する点は、鍵では id を持たない（年ごとに採番し直すので比べない）。実在の id とぶつからない印で採る。
+  const MINTED = '\u0000minted:';
+  let n = 0;
+  const mint = (): string => `${MINTED}${String((n += 1))}`;
+  const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, {
+    nextVertexId: () => asVertexId(mint()),
+    nextRingId: () => asRingId(mint()),
+    nextFeatureId: () => asFeatureId(mint()),
+  });
+  if (result.kind === 'unresolved') return undefined;
+  if (result.kind === 'empty') return JSON.stringify('empty');
+  const bodies = new Map(result.newVertices.map((v) => [v.id, v] as const));
+  const rings = result.directDomain.shape.rings.map((ring) => {
+    const points = ring.vertexIds.map((vid) => {
+      const body = bodies.get(vid);
+      const q = body === undefined ? undefined : quantizeCoordinate(body.coordinate);
+      const id = idToString(vid);
+      return JSON.stringify([q?.lon ?? null, q?.lat ?? null, id.startsWith(MINTED) ? null : id]);
+    });
+    return JSON.stringify([ring.kind, canonicalRingStart(points)]);
+  });
+  return JSON.stringify(rings.sort());
+}
+
+/** 直轄領が座標の照合で使い回す頂点: 元の面の頂点を先に、子孫の末端の頂点をあとに（上の注記）。 */
+function directDomainReuseVertices(
+  leaf: LeafFeature,
+  forest: Forest,
+  store: VertexStore,
+  childIds: readonly FeatureId[],
+): Vertex[] {
+  return [
+    ...collectLeafShapeVertices(new Map([[leaf.id, leaf]]), new Map(), store, [leaf.id]),
+    ...collectLeafShapeVertices(forest.byId, forest.childrenOf, store, childIds),
+  ];
+}
+
+/** 輪の点の並びを、いちばん小さい点から始まるように回す（向きは変えない）。 */
+function canonicalRingStart(points: readonly string[]): readonly string[] {
+  if (points.length === 0) return points;
+  let start = 0;
+  points.forEach((p, i) => {
+    if (p < points[start]!) start = i;
+  });
+  return [...points.slice(start), ...points.slice(0, start)];
 }
 
 // ---------------------------------------------------------------------------

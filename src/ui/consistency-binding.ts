@@ -96,7 +96,7 @@ import { detectTerminalOverlaps, type OverlapPair } from '../domain/spatial/inde
 import { alignMultiPolygon } from '../domain/geo/seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk, quantizedEqual } from '../domain/geometry/index';
-import { nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
+import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
 import {
@@ -1067,7 +1067,14 @@ function applyResolutionAt(
     //       one apply (orchestrator U13), so without (B) round 2 would re-mint the
     //       whole ring and DESTROY round 1's weld, along with any pre-existing share
     //       the adjust already had (the FR-95 継続規則, extended to resolution).
-    // Deliberately NOT a third feature: welding against an unrelated neighbour that
+    //   (C) the 直轄領 of the adjust leaf's 上位領域 (nearest first). Not an unrelated
+    //       neighbour: a 直轄領 cites its descendants' boundary vertices by id (B192), and
+    //       the add settle carved it with the adjust's UNTRIMMED shape, so the corners
+    //       where the trim now cuts (a 2 人目 crossing the 1 人目's edge off its
+    //       vertices) already exist there as the 直轄領's own vertices. Without (C) the
+    //       trim mints a second id at the same coordinate and the 直轄領 stops following
+    //       the child (B198 — the B152/B194 hole/overlap again, through the board).
+    // Deliberately NOT any other feature: welding against an unrelated neighbour that
     // merely touches the result would manufacture linkage the user never asked for.
     //
     // 相手の頂点が後の年に動く・別の頂点へ付け替えられるなら、削った面も **その年から一緒に動く**（所有者の
@@ -1075,7 +1082,11 @@ function applyResolutionAt(
     // あとで `followCitedVerticesAt` が後の年の錨を相手の動いた先の座標で挿す（吸着の後追いと同じ 1 本）。
     // 以前は、後の年に動く相手の頂点は溶接せず別の id で同じ場所に置いていたので、後の年に隙間か重なりが
     // できた。一緒に動いた結果、後の年で別の面と重なる・自分の輪が交わるなら、板のやり直しと形の関門が見る。
-    const weld = buildWeldIndex([vertexBodiesOf(priority, vertices), vertexBodiesOf(adjust, vertices)]);
+    const weld = buildWeldIndex([
+      vertexBodiesOf(priority, vertices),
+      vertexBodiesOf(adjust, vertices),
+      ...enclosingDirectDomains(byId, adjustId).map((dd) => vertexBodiesOf(dd, vertices)),
+    ]);
     const built = shapeFromMultiPolygon(subtracted.shape, nextVertexId, nextRingId, weld);
     if (built === undefined) return undefined;
     // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
