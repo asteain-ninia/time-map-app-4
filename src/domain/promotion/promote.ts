@@ -247,7 +247,7 @@ export function buildDirectDomainForLeaf(
   // 元の面の id が勝つ（隣との共有を切らない）。親の辺と子の辺の交点（はみ出した子。B193）は
   // どちらの頂点でもないので、今までどおり新しく採番する。
   const ownVertices: Vertex[] = [
-    ...collectLeafShapeVertices(new Map([[leaf.id, leaf]]), forest.childrenOf, vertices, [leaf.id]),
+    ...collectLeafShapeVertices(new Map([[leaf.id, leaf]]), new Map(), vertices, [leaf.id]),
     ...collectLeafShapeVertices(forest.byId, forest.childrenOf, vertices, childIds),
   ];
   // 子を全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。
