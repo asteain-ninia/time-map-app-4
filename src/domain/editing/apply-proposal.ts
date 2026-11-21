@@ -2871,10 +2871,11 @@ interface VertexState {
  * なら、それが付け替え先である（点はその頂点そのもの）。見つからない・候補が 2 つ以上ある・同じ年のほかの
  * 履歴がまだ古い id を持っている（付け替えの確定ではない）なら追わない（記録が食い違わない側に倒す）。
  * もう 1 つ、**付け替え先は吸着先の地物にも引かれている**: その年に新しい id を引く地物のどれかが、その年の
- * 直前に古い id を引いていなかった、または直前から新しい id を引いていた（吸着先の面。前から居ても、その年に
- * 生まれても、同じ面の別の輪でも）ことを求める。新しい id を引くのが、直前に古い id を引いていて新しい id を
- * 引いていなかった地物だけなら、利用者がその頂点を消して同じ所に頂点を置き直した記録（共有の辺の両側から
- * 消して辺に足した形も）で、付け替えではない。頂点の削除の確定は引かれなくなった体を落とす（B204）ので、
+ * 直前に古い id を引いていなかった（吸着先の面。前から居ても、その年に生まれても、空きのあとに戻っても）ことを
+ * 求める。新しい id を引くのが直前に古い id を引いていた地物だけなら、利用者がその頂点を消して同じ所に頂点を
+ * 置き直した記録（共有の辺の両側から消して辺に足した形、別の輪に前からある頂点を使って描き直した形も）として、
+ * 付け替えと読まない。同じ面の別の輪の頂点への吸着し直しは、この描き直しと見分けられないので追わない（記録が
+ * 食い違わない側）。系列の 1 つ前の錨が空きの手前で終わっているなら、その年の違いは付け替えの候補にしない。頂点の削除の確定は引かれなくなった体を落とす（B204）ので、
  * 消した跡の体ではこの 2 つを見分けられない（GPT の審査 2026-11-22）。隣が板で削られ、相手の新しい面の頂点を
  * 同じ所に引いた記録は、相手の面が古い id を引いていないので付け替えと読む（現状.md の (1b)）。
  *
@@ -2962,11 +2963,14 @@ function vertexTracksAfter(
   };
   /**
    * `at` の年に `to` を引く地物のどれかが吸着先の地物か（上の注記の「もう 1 つ」）。吸着先の地物とは、その年の
-   * 直前に `from` を引いていなかった地物か、直前から `to` を引いていた地物（同じ面の別の輪の頂点への吸着し直し、
-   * 別の輪で `from` も共有していた面への吸着し直し。GPT の 2 回目の審査 2）。その年より前に始まった錨の地物は、
-   * 直前も同じものを引いている（`from` を引いていれば `citedIdsAt` が先に止める）。その年に始まる錨の地物は、
-   * 同じ系列の 1 つ前の錨の同じ地物を見る（1 つ前が無い・その年の手前で終わっている・その地物が居ないなら、直前は
-   * 居なかった。GPT の 2 回目の審査 1）。
+   * 直前に `from` を引いていなかった地物。その年より前に始まった錨の地物は、直前も同じものを引いている（`from` を
+   * 引いていれば `citedIdsAt` が先に止める）。その年に始まる錨の地物は、同じ系列の 1 つ前の錨の同じ地物を見る
+   * （1 つ前が無い・その年の手前で終わっている・その地物が居ないなら、直前は居なかった。GPT の 2 回目の審査 1）。
+   *
+   * 直前に `from` も `to` も引いていた地物（同じ面の別の輪の頂点への吸着し直し、別の輪で `from` も共有していた
+   * 面への吸着し直し）は吸着先と数えない。記録の形が、別の輪に前からある頂点を使って輪を描き直した形と同じで
+   * 見分けられず、描き直しを付け替えと読むと触っていない年の形が変わるので、追わない側に倒す（GPT の 3 回目の
+   * 審査 1。2 回目の審査 2 の形はこのため追わない）。
    */
   const citedAnewAt = (at: TimePoint, to: VertexId, from: VertexId): boolean => {
     for (const h of histories) {
@@ -2980,8 +2984,7 @@ function vertexTracksAfter(
         if (!startsNow) return true;
         const before = prevReaches ? prev.anchor.snapshot.features.find((x) => x.id === f.id) : undefined;
         if (before === undefined) return true;
-        const citedBefore = referencedVertexIds(before);
-        if (!citedBefore.includes(from) || citedBefore.includes(to)) return true;
+        if (!referencedVertexIds(before).includes(from)) return true;
       }
     }
     return false;
@@ -3012,7 +3015,9 @@ function vertexTracksAfter(
     //    **この年の手前の今の id** で見る（T 以前の錨でも、前の年に付け替えられた後の錨でも同じ。GPT の審査 3）。
     const replacements = new Map<VertexId, VertexState | null>();
     for (const { entry, prev } of group) {
-      if (prev === undefined) continue;
+      // 1 つ前の錨がこの年の手前で終わっている（空きのあとに戻った）なら、空きの前の姿と比べない。付け替えの
+      // 確定はその年に居る記録しか書き換えないので、空きをまたいだ違いは付け替えではない（GPT の 3 回目の審査 2）。
+      if (prev === undefined || (prev.end !== null && compareTime(prev.end, year, calendar) < 0)) continue;
       const nowHeld = heldThisYear.get(entry)!;
       let finder: ReplacementFinder | undefined;
       for (const [origin, before] of heldIn(prev.anchor.snapshot.vertices)) {
