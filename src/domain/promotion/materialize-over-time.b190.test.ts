@@ -588,4 +588,25 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
   });
+
+  it('子の角 k0 が親の辺の途中の頂点 p4 と同じ座標で、k0 の id だけが 1100 年に k0b へ付け替わる: 直轄領はそこで親の p4 を引くので割れない', () => {
+    // 親は南の辺の途中 (20,0) に p4 を持つ。子は (20,0)-(30,10) で、角 k0 が p4 と同じ座標。
+    const parentWithMid = face('P', 'P', [['p0', 0, 0], ['p4', 20, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]]);
+    const child = (k0: string) => face('C', 'C', [[k0, 20, 0], ['k1', 30, 0], ['k2', 30, 10], ['k3', 20, 10]], P);
+    const root = project([
+      history('P', [{ year: 1000, face: parentWithMid }]),
+      history('C', [
+        { year: 1000, face: child('k0') },
+        { year: 1100, face: child('k0b') },
+      ]),
+    ]);
+    const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
+    expect(directDomainIds(s).size).toBe(1);
+    const dd = [...directDomainIds(s)][0]!;
+    // 同じ座標なら元の面の id が勝つ（B192）ので、直轄領は 1000 年から p4 を引き、k0 も k0b も引かない。
+    expect(citedAt(s, dd, 1000)).toContain('p4');
+    expect(citedAt(s, dd, 1000)).not.toContain('k0');
+    expect(startsOf(s, dd)).toEqual([1000]);
+    expect(loadIssues(s)).toEqual([]);
+  });
 });

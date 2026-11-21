@@ -261,7 +261,7 @@ function childSetKey(childIds: readonly FeatureId[]): string {
 }
 
 /**
- * 子の **形** の鍵: その年の直接の子の和から直轄領が引く境の形（座標と、その点で引く子の頂点 id）。作る側
+ * 子の **形** の鍵: その年の直接の子の和から直轄領が引く境の形（座標と、その点で引く頂点 id）。作る側
  * （`buildDirectDomainForLeaf`）と同じ作り方の 1 本（`promote.ts` の `directDomainBoundaryKey`）なので、この鍵が
  * 同じ年の間は直轄領の形も引く id も同じ。和の内側の継ぎ目の点が動くだけでは割らず（B200）、子の頂点の id だけが
  * 同じ座標で付け替わる年は割る（B205）。解けない和はその旨を鍵にする（作るときに失敗して入力をそのまま返す）。
@@ -270,10 +270,12 @@ function childSetKey(childIds: readonly FeatureId[]): string {
  * 新しい面 1 つの自分の錨どうしを比べる。ここは直轄領を **作る** ために、その年に効いている全部の子の和を
  * 比べる（居候の子・集約地物の子も含む）。比べる物が違うので別の関数（どちらも id と座標の両方を見る）。
  */
-function childShapeKey(children: ChildrenAt): string {
+function childShapeKey(targetId: FeatureId, children: ChildrenAt): string {
+  const leaf = children.features.find((f): f is LeafFeature => f.id === targetId && f.kind === FEATURE_KIND.Leaf);
+  if (leaf === undefined) return 'unresolved';
   const forest = buildForest(children.features);
   const sortedIds = [...children.childIds].sort((a, b) => idToString(a).localeCompare(idToString(b)));
-  return directDomainBoundaryKey(forest, children.store, sortedIds) ?? 'unresolved';
+  return directDomainBoundaryKey(leaf, forest, children.store, sortedIds) ?? 'unresolved';
 }
 
 /**
@@ -470,11 +472,11 @@ function materializeWithForcedSplits(
       // 直轄領の区間は、親のこの片の中で **子の形が変わる年** でさらに割る（吸着先と一緒に動いて広がった子と、
       // 描いた年の形で作った直轄領が重ならないように。B154・B190）。集合は片の中では変わらない（上で割った）。
       const subStarts: TimePoint[] = [entry.start];
-      let previousKey = childShapeKey(first);
+      let previousKey = childShapeKey(targetId, first);
       for (const t of candidates) {
         if (compare(t, entry.start, calendar) <= 0) continue;
         if (entryEnd !== null && compare(t, entryEnd, calendar) >= 0) break;
-        const key = childShapeKey(directChildrenAt(project, targetId, reusedId, t, calendar));
+        const key = childShapeKey(targetId, directChildrenAt(project, targetId, reusedId, t, calendar));
         if (key !== previousKey) subStarts.push(t);
         previousKey = key;
       }

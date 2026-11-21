@@ -246,10 +246,7 @@ export function buildDirectDomainForLeaf(
   // 出ない。B152・B194）。元の面の頂点を先に並べるので、同じ座標に元の面と子の別 id があれば
   // 元の面の id が勝つ（隣との共有を切らない）。親の辺と子の辺の交点（はみ出した子。B193）は
   // どちらの頂点でもないので、今までどおり新しく採番する。
-  const ownVertices: Vertex[] = [
-    ...collectLeafShapeVertices(new Map([[leaf.id, leaf]]), new Map(), vertices, [leaf.id]),
-    ...collectLeafShapeVertices(forest.byId, forest.childrenOf, vertices, childIds),
-  ];
+  const ownVertices = directDomainReuseVertices(leaf, forest, vertices, childIds);
   // 子を全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。
   const subtracted = subtractAcrossSeam(
     originalShape,
@@ -287,9 +284,10 @@ export function buildDirectDomainForLeaf(
 }
 
 /**
- * {@link buildDirectDomainForLeaf} が `childIds` から引く **境の形の鍵**: 子の和を、直轄領を作るときと同じく
- * 子孫の末端の頂点を辺へ戻した形にし、その各点の座標と、直轄領がその点で引く子の頂点 id を並べたもの。
- * 親の形が同じ間は、この鍵が同じなら作る直轄領も同じ（座標も引く id も）。
+ * {@link buildDirectDomainForLeaf} が `leaf` と `childIds` から引く **境の形の鍵**: 子の和を、直轄領を作るときと
+ * 同じ頂点（元の面の頂点を先に、子孫の末端の頂点をあとに）を辺へ戻した形にし、その各点の座標と、直轄領がその点で
+ * 引く頂点 id（同じ座標なら元の面の id が勝つ）を並べたもの。親の形が同じ間は、この鍵が同じなら作る直轄領も同じ
+ * （座標も引く id も）。
  *
  * 子ごとの形では作らない。和の内側にある継ぎ目の点（隣り合う子が共有する、境に乗らない点）は直轄領が引かない
  * ので、動いても鍵を変えない（B200）。座標だけでなく id も入れるのは、子の頂点の id だけが同じ座標で付け替わる
@@ -297,13 +295,14 @@ export function buildDirectDomainForLeaf(
  * 並びの違いで割らない）。和が解けなければ `undefined`（作るときも失敗する）。純粋。
  */
 export function directDomainBoundaryKey(
+  leaf: LeafFeature,
   forest: Forest,
   store: VertexStore,
   childIds: readonly FeatureId[],
 ): string | undefined {
   const union = unionChildAreas(forest, store, childIds);
   if (union === undefined) return undefined;
-  const keep = collectLeafShapeVertices(forest.byId, forest.childrenOf, store, childIds);
+  const keep = directDomainReuseVertices(leaf, forest, store, childIds);
   // 直轄領の組み立て（`buildDirectDomainShape`）と同じく、同じ座標なら先に並んだ頂点の id を引く。
   const idAt = new Map<string, string>();
   for (const v of keep) {
@@ -325,6 +324,19 @@ export function directDomainBoundaryKey(
     ),
   );
   return JSON.stringify(polygons.map((p) => JSON.stringify(p)).sort());
+}
+
+/** 直轄領が座標の照合で使い回す頂点: 元の面の頂点を先に、子孫の末端の頂点をあとに（上の注記）。 */
+function directDomainReuseVertices(
+  leaf: LeafFeature,
+  forest: Forest,
+  store: VertexStore,
+  childIds: readonly FeatureId[],
+): Vertex[] {
+  return [
+    ...collectLeafShapeVertices(new Map([[leaf.id, leaf]]), new Map(), store, [leaf.id]),
+    ...collectLeafShapeVertices(forest.byId, forest.childrenOf, store, childIds),
+  ];
 }
 
 /** 輪の点の並びを、いちばん小さい点から始まるように回す（向きは変えない）。 */
