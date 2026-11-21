@@ -100,6 +100,13 @@ export interface UnsavedGuardPorts {
   readonly promptUnsaved: () => Promise<UnsavedChoice>;
   /** Perform a save (保存/必要なら名前を付けて保存). Resolves true iff it succeeded. */
   readonly save: () => Promise<boolean>;
+  /**
+   * 走っている保存（列に並んでいるものも）が全部終わるまで待つ（B202 (b)）。書いている間は未保存の印が
+   * ディスクの中身を表していない（書いている最中に保存前の中身へ取り消すと印が下りるが、ディスクには
+   * 取り消した編集入りの中身が書かれる）。書き終われば、保存の側が印を立て直す。だから印は、保存が
+   * 落ち着いてから読む。
+   */
+  readonly settleSaves: () => Promise<void>;
 }
 
 /**
@@ -108,23 +115,29 @@ export interface UnsavedGuardPorts {
  * function (教訓 5.6). It composes the pure decisions above with the injected
  * ports so the ONLY non-pure parts are the dialog + save calls.
  *
+ *   (first) wait for in-flight saves to settle, so dirty describes the disk (B202 (b)).
  *   not dirty            → true (no dialog).
  *   dirty → prompt:
  *     キャンセル          → false (keep state).
  *     保存せず続行        → true (discard).
  *     保存 → save:
- *       success          → true (continue).
  *       failure/cancel   → false (protect unsaved data, 注意点「保存失敗時の保護」).
+ *       success          → 印を見直す。書いている間に入った編集で未保存なら、もう一度聞く
+ *                          （B202 (a)。見直さずに進むと、その編集は聞かれずに消える）。
+ *                          未保存でなければ true (continue).
  */
 export async function runUnsavedGuard(ports: UnsavedGuardPorts): Promise<boolean> {
-  if (decideUnsavedGuard(ports.isDirty()) === GUARD_ACTION.Proceed) {
-    return true;
+  for (;;) {
+    await ports.settleSaves();
+    if (decideUnsavedGuard(ports.isDirty()) === GUARD_ACTION.Proceed) {
+      return true;
+    }
+    const choice = await ports.promptUnsaved();
+    const action = decideUnsavedGuard(true, choice);
+    if (action === GUARD_ACTION.Proceed) return true;
+    if (action === GUARD_ACTION.Abort) return false;
+    // SaveThenDecide: save, then continue ONLY on success — and only once nothing is left unsaved.
+    const saved = await ports.save();
+    if (decideAfterSave(saved) !== GUARD_ACTION.Proceed) return false;
   }
-  const choice = await ports.promptUnsaved();
-  const action = decideUnsavedGuard(true, choice);
-  if (action === GUARD_ACTION.Proceed) return true;
-  if (action === GUARD_ACTION.Abort) return false;
-  // SaveThenDecide: save, then continue ONLY on success.
-  const saved = await ports.save();
-  return decideAfterSave(saved) === GUARD_ACTION.Proceed;
 }

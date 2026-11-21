@@ -681,33 +681,43 @@ describe('保存完了の世代ガード（A6）', () => {
   it('保存中に別のプロジェクトを開いたら、その保存の結果は今の文書に書かない', async () => {
     // **以前は savedAtMs / 「保存しました（A）」がガードの外にあった**ので、B を開いた
     // 直後に「B は今保存された」と読める表示が出て、B を保存済みと誤認して終了しうる。
+    //
+    // B202 (b) のあと: 開く・新規は、走っている保存が終わるのを待ってから未保存の確認をする。だから
+    // この競り合いが起きるのは、開くがファイルを読んでいる間に保存を始めた場合である（ここではその形）。
     const statusMessages = new StatusMessageStore();
     const seen: SaveStatus[] = [];
+    let releaseLoad: ((r: LoadResponse) => void) | null = null;
     let releaseSave: ((r: SaveResponse) => void) | null = null;
-    const { registry, api } = await renderWithLoadedProject(
+    const { store, registry, api } = await renderWithLoadedProject(
       { statusMessages, onSaveStatusChange: (st: SaveStatus) => seen.push(st) },
       {
-        save: vi.fn(
-          () =>
-            new Promise<SaveResponse>((resolve) => {
-              releaseSave = resolve;
-            }),
-        ),
-        load: vi.fn(async () => okLoad()),
+        load: vi
+          .fn<() => Promise<LoadResponse>>()
+          .mockImplementationOnce(async () => okLoad())
+          .mockImplementationOnce(
+            () =>
+              new Promise<LoadResponse>((resolve) => {
+                releaseLoad = resolve;
+              }),
+          ),
+        save: vi
+          .fn<() => Promise<SaveResponse>>()
+          .mockImplementationOnce(async () => ({ ok: true, path: LOADED_PATH }))
+          .mockImplementationOnce(
+            () =>
+              new Promise<SaveResponse>((resolve) => {
+                releaseSave = resolve;
+              }),
+          ),
       },
     );
 
-    // 1 回目の保存で確認を済ませる（この保存は宙に浮いたままにする）。
-    await act(async () => {
-      registry.dispatch(COMMAND_ID.FileSave);
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('overwrite-confirm'));
-    });
+    // 1 回目の保存で確認を済ませる。
+    await dispatchSaveConfirming(registry);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
 
-    // 保存の完了を待たずに別のプロジェクトを開く（保存文脈が差し替わる）。保存が終わるまでは未保存の
-    // 印が残っているので、未保存の確認に「保存せずに続行」で答える。
+    // 何か変えてから別のプロジェクトを開く（読んでいる途中で止めておく）。
+    await touch(store);
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
     });
@@ -715,8 +725,18 @@ describe('保存完了の世代ガード（A6）', () => {
       fireEvent.click(screen.getByTestId('unsaved-discard'));
     });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(2));
-    const afterLoad = seen[seen.length - 1]!;
-    expect(afterLoad.savedAtMs).toBeNull();
+
+    // 読んでいる間に保存を始める（この保存は宙に浮いたままにする）。
+    await act(async () => {
+      registry.dispatch(COMMAND_ID.FileSave);
+    });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+
+    // 読み終わって B が開く（保存文脈が差し替わる）。
+    await act(async () => {
+      releaseLoad?.(okLoad());
+    });
+    await waitFor(() => expect(seen[seen.length - 1]!.savedAtMs).toBeNull());
 
     // ここで古い保存が完了する。**今の文書の最終保存時刻も直前の結果も汚さない。**
     await act(async () => {

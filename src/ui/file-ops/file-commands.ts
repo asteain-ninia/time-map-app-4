@@ -95,6 +95,11 @@ export interface FileCommandPorts {
    * 保存の直列化・宛先の決定・lost-edit ガードは手動と同一の経路を通る（教訓 5.6）。
    */
   readonly autoSave: () => Promise<SaveOutcome>;
+  /**
+   * 頼まれてまだ終わっていない保存があるか（書いている最中か、列に並んでいる。B202 (c)）。その間は
+   * 「最後に書けた中身」が古いので、「変更はありません」の近道で保存を省かない。
+   */
+  readonly savePending: () => boolean;
   /** Load (main opens the open dialog). Resolves the transport result. */
   readonly load: () => Promise<LoadTransport>;
   /** D&D load: hand the dropped path to main. Resolves the transport result. */

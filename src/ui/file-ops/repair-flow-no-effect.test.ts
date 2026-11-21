@@ -244,7 +244,7 @@ describe('出直した板で、いま効かなかった方法を既定にしな�
       );
     });
     const ports = {
-      guard: { isDirty: () => false, confirmUnsaved: vi.fn(), save: vi.fn() },
+      guard: { isDirty: () => false, promptUnsaved: vi.fn(), save: vi.fn(), settleSaves: () => Promise.resolve() },
       loadDropped: () =>
         Promise.resolve({ ok: true, path: 'x.gimoza', parse: { outcome: PARSE_OUTCOME.Ok, manifest: {} } }),
       toProject: () => p,

@@ -62,10 +62,12 @@ function makePorts(over: Partial<FileCommandPorts> = {}): FileCommandPorts {
       isDirty: () => false,
       promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Cancel),
       save: () => Promise.resolve(true),
+      settleSaves: () => Promise.resolve(),
     },
     save: () => Promise.resolve(SAVED),
     saveAs: () => Promise.resolve(SAVED),
     autoSave: () => Promise.resolve(SAVED),
+    savePending: () => false,
     load: () => Promise.resolve(okTransport()),
     loadDropped: () => Promise.resolve(okTransport()),
     listBackups: () => Promise.resolve({ basis: 'none' } as const),
@@ -145,6 +147,7 @@ describe('openCommand / dropLoadCommand (教訓 5.6 同一ガード・同一フ�
           isDirty: () => true,
           promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Cancel),
           save: () => Promise.resolve(true),
+          settleSaves: () => Promise.resolve(),
         },
         load,
       }),
@@ -298,6 +301,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
           isDirty: () => true,
           promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Cancel),
           save: () => Promise.resolve(true),
+          settleSaves: () => Promise.resolve(),
         },
       }),
       initialise,
@@ -306,12 +310,18 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
   });
 
   it('quit guard: dirty + 保存 + save success → may close', async () => {
+    // 保存が書けたら未保存の印は下りる（確認は保存のあとで印を見直す。B202 (a)）。
+    let dirty = true;
     const ok = await quitGuard(
       makePorts({
         guard: {
-          isDirty: () => true,
+          isDirty: () => dirty,
           promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save),
-          save: () => Promise.resolve(true),
+          save: () => {
+            dirty = false;
+            return Promise.resolve(true);
+          },
+          settleSaves: () => Promise.resolve(),
         },
       }),
     );
@@ -325,6 +335,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
           isDirty: () => true,
           promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save),
           save: () => Promise.resolve(false),
+          settleSaves: () => Promise.resolve(),
         },
       }),
     );
@@ -359,6 +370,7 @@ describe('openBackupCommand — 一覧 → 行を選ぶ → 未保存の確認 �
           return Promise.resolve(UNSAVED_CHOICE.Cancel);
         },
         save: () => Promise.resolve(true),
+        settleSaves: () => Promise.resolve(),
       },
       listBackups: () => {
         order.push('list');
@@ -385,6 +397,7 @@ describe('openBackupCommand — 一覧 → 行を選ぶ → 未保存の確認 �
         isDirty: () => true,
         promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Discard),
         save: () => Promise.resolve(true),
+        settleSaves: () => Promise.resolve(),
       },
       listBackups: () => Promise.resolve(LISTING),
       openBackup,
@@ -397,14 +410,17 @@ describe('openBackupCommand — 一覧 → 行を選ぶ → 未保存の確認 �
 
   it('未保存の確認で「保存」を選ぶと、保存は「1 回の終わり」より **前** に走る（一覧の世代が守られている間に保存する）', async () => {
     const order: string[] = [];
+    let dirty = true;
     const ports = makePorts({
       guard: {
-        isDirty: () => true,
+        isDirty: () => dirty,
         promptUnsaved: () => Promise.resolve(UNSAVED_CHOICE.Save),
         save: () => {
           order.push('save');
+          dirty = false;
           return Promise.resolve(true);
         },
+        settleSaves: () => Promise.resolve(),
       },
       listBackups: () => Promise.resolve(LISTING),
       openBackup: () => {
@@ -422,7 +438,7 @@ describe('openBackupCommand — 一覧 → 行を選ぶ → 未保存の確認 �
     const openBackup = vi.fn(() => Promise.resolve(okTransport()));
     const endBackupChoice = vi.fn();
     const ports = makePorts({
-      guard: { isDirty: () => true, promptUnsaved, save: () => Promise.resolve(true) },
+      guard: { isDirty: () => true, promptUnsaved, save: () => Promise.resolve(true), settleSaves: () => Promise.resolve() },
       listBackups: () => Promise.resolve(LISTING),
       openBackup,
       endBackupChoice,

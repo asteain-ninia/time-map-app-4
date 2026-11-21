@@ -157,6 +157,8 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
   // onSaved runs, its OWN snapshot (captured in buildSaveRequest) is the one the
   // lost-edit guard compares against, because no later save started in between.
   let saveChain: Promise<unknown> = Promise.resolve();
+  // 頼まれてまだ終わっていない保存の数（書いている 1 本と、その後ろに並んでいるもの。B202 (c)）。
+  let savesPending = 0;
 
   // `intent` is the caller's ASK, not the final destination:
   //   - 'saveAs' — an explicit 名前を付けて保存: ALWAYS writes through the Save-As dialog.
@@ -227,9 +229,23 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // queueing the next save; this save's own outcome is still returned faithfully.
     // 文書の番号は **頼まれた時点**で控える（列に並んでいる間の差し替えも見分けるため。B197）。
     const documentAtRequest = host.documentGeneration();
-    const result = saveChain.then(() => performSave(intent, origin, documentAtRequest));
+    savesPending += 1;
+    const result = saveChain
+      .then(() => performSave(intent, origin, documentAtRequest))
+      .finally(() => {
+        savesPending -= 1;
+      });
     saveChain = result.catch(() => undefined);
     return result;
+  };
+
+  // 走っている保存が全部終わるまで待つ（B202 (b)）。待つ間に後ろへ並んだ保存も待つ。
+  const settleSaves = async (): Promise<void> => {
+    let tail: Promise<unknown>;
+    do {
+      tail = saveChain;
+      await tail;
+    } while (tail !== saveChain);
   };
 
   const loadVia = async (call: () => Promise<LoadResponse>): Promise<LoadTransport> =>
@@ -245,7 +261,9 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
       // Alt+F4 / OS シャットダウンの 6 経路が読み込み元を黙って上書きできていた。
       // save-vs-名前を付けて保存 の決定は直列化された実行時に performSave が行う（HIGH-1）。
       save: async () => saveSucceeded(await host.saveWithOverwriteConfirm()),
+      settleSaves,
     },
+    savePending: () => savesPending > 0,
     save: () => runSave('save'),
     saveAs: () => runSave('saveAs'),
     // FR-108 自動保存: 直列化も宛先の決定も lost-edit ガードも手動と同一（教訓 5.6）。

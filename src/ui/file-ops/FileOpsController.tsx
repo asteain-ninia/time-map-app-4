@@ -1352,9 +1352,13 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 上書きの確認も出さない。比べるのは未保存の印ではなく、最後にこのパスへ書けた（開いた）中身
         // （`lastWrittenRef`。印は保存する中身の全部を見ていない ―― GPT の審査）。保存先が未確定（新規・
         // 世代から戻した）なら名前を付けて保存へ落ちるので今までどおり進む。
+        // 保存がまだ走っている間は省かない（B202 (c)）: `lastWrittenRef` は書き終わるまで前の中身のままなので、
+        // 書いている最中に前の中身へ取り消して押すと、ディスクは書いている中身になるのに「変更はありません」と
+        // 言っていた。列に並べれば、前の保存のあとで今の中身を書く。
         const last = lastWrittenRef.current;
         const savePath = contextRef.current.savePath;
         if (
+          !ports.savePending() &&
           !needsSaveAs(contextRef.current) &&
           last !== null &&
           last.path === savePath &&
