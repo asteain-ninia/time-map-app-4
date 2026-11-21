@@ -25,7 +25,7 @@ import {
   type GeoRing,
 } from '../geometry/index';
 import { rewrapRing, storedCoordinate } from '../geo/index';
-import { FEATURE_KIND, type Feature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import {
   createHoleRing,
@@ -127,6 +127,33 @@ export function collectLeafShapeVertices(
     }
     const kids = childrenOf.get(id) ?? [];
     for (let i = kids.length - 1; i >= 0; i -= 1) stack.push(kids[i]!);
+  }
+  return out;
+}
+
+/**
+ * `featureId` の上位領域（親・そのまた親、…）の直轄領を、近い上位領域から順に返す（`featureId` 自身は除く）。
+ *
+ * {@link collectLeafShapeVertices} の逆向き。直轄領は子孫の末端と境の頂点を同じ id で引く（B192）ので、子孫の
+ * 末端の形をあとで組み直す処理（重なりの板の削り）は、ここで集めた直轄領の頂点も溶接の候補に入れないと、
+ * 同じ座標に別の id を採番して共有を切る（B198）。`byId` はその年に効いている地物。上位領域の鎖が輪になって
+ * いても止まる。純粋。
+ */
+export function enclosingDirectDomains(
+  byId: ReadonlyMap<FeatureId, Feature>,
+  featureId: FeatureId,
+): Feature[] {
+  const out: Feature[] = [];
+  const seen = new Set<FeatureId>([featureId]);
+  let parentId = byId.get(featureId)?.parentId;
+  while (parentId !== undefined && !seen.has(parentId)) {
+    seen.add(parentId);
+    for (const f of byId.values()) {
+      if (f.id !== featureId && f.parentId === parentId && isDirectDomainLeaf(f)) {
+        out.push(f);
+      }
+    }
+    parentId = byId.get(parentId)?.parentId;
   }
   return out;
 }
