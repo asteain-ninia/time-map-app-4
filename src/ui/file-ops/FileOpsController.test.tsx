@@ -318,7 +318,7 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
 });
 
 describe('キュー済み保存の宛先は直列化「実行時」に再評価する (HIGH-1: dispatch 時固定の data-loss 回帰)', () => {
-  it('保存A in-flight → 保存B キュー → 新規(discard) → A完了 → キュー保存は旧A.gimozaへ plain-save せず saveAs へ落ちる', async () => {
+  it('保存A in-flight → 保存B キュー → 新規(discard) → A完了 → キュー保存は旧A.gimozaへ plain-save せず、新規の中身も書かずにやめる', async () => {
     // The repro Codex flagged: a plain 保存 that queues behind an in-flight save fixes its
     // save/saveAs decision AT DISPATCH. If a破壊的 context swap (新規, savePath=null) lands
     // while it waits, running it as a plain `save` would atomic-write the NEW empty project's
@@ -370,11 +370,12 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
     // 5) 保存A completes → the chain advances and the QUEUED 保存B now actually runs.
     await act(async () => { saveResolvers[0]!({ ok: true, path: '/tmp/a.gimoza' }); });
 
-    // 6) The queued save re-checks the LIVE context (savePath=null) at execution and falls to
-    //    名前を付けて保存 — it does NOT plain-save the new project onto 旧 A.gimoza. Only 保存A ever
-    //    did a plain save; the queued one is a saveAs.
-    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    // 6) The queued save does NOT plain-save the new project onto 旧 A.gimoza. B197 のあと: 保存B は
+    //    A の文書のために頼まれたものなので、新規に差し替わった時点でやめる（新規の中身を名前を付けて
+    //    保存で書きもしない）。保存A だけが書いた。
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(save).toHaveBeenCalledTimes(1);
+    expect(api.saveAs).not.toHaveBeenCalled();
   });
 });
 
@@ -2321,37 +2322,37 @@ describe('増分 8D: 以前の保存から開く — 世代は保存先になら
   });
 });
 
+/** 親 agg が 1200 年から、子 a は 1000 年から agg を指す（年をまたぐ食い違い＝止めずに聞く形）。 */
+function crossYearDomain(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10, 'agg');
+  const agg = aggregate('agg', ['a']);
+  return {
+    ...buildEmptyProject(),
+    histories: [
+      {
+        featureId: fid('agg'),
+        series: {
+          entries: [
+            { anchor: anchorOf('anchor-agg-1200', [agg], []), start: timePointYear(1200), end: null },
+          ],
+        },
+      },
+      {
+        featureId: fid('a'),
+        series: {
+          entries: [
+            { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: null },
+          ],
+        },
+      },
+    ],
+  };
+}
+
 // 統合ブランチの継ぎ目の検証 1-1: 保存の前の確認の板（台帳 #27）が答えを待っている間に来た自動保存の
 // ティックは落とす。板を待つ手動の保存は排他の鍵を取らないので、以前はティックが保存の列の後ろへ並び、
 // 利用者が［やめる］を選んだ直後に聞かずに書いていた（状態行は「やめました」のまま）。
 describe('保存の前の確認の板が出ている間の自動保存', () => {
-  /** 親 agg が 1200 年から、子 a は 1000 年から agg を指す（年をまたぐ食い違い＝止めずに聞く形）。 */
-  function crossYearDomain(): DomainProject {
-    const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const agg = aggregate('agg', ['a']);
-    return {
-      ...buildEmptyProject(),
-      histories: [
-        {
-          featureId: fid('agg'),
-          series: {
-            entries: [
-              { anchor: anchorOf('anchor-agg-1200', [agg], []), start: timePointYear(1200), end: null },
-            ],
-          },
-        },
-        {
-          featureId: fid('a'),
-          series: {
-            entries: [
-              { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: null },
-            ],
-          },
-        },
-      ],
-    };
-  }
-
   it('板で［やめる］を選んでも、板が出ている間に来たティックはあとから書かない', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -2524,5 +2525,72 @@ describe('B180 ① の GPT の審査: 書いている間の取り消しと、世
     expect(store.getState().projectDirty).toBe(true);
     act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(false);
+  });
+});
+
+// B197（横断レビュー 2026-11-21 の指摘 2）: 保存の前の確認の板を出したまま別のファイルを地図へ落として
+// 開き、残った板で［このまま保存する］を押すと、新しく開いたファイルの中身が、確認していない
+// そのファイルへ書かれていた。板の覆いは地図の上に敷かれているが、落とした操作は覆いから
+// `#app-shell` の受け口まで上ってくる（ここではコントローラ自身の受け口が同じ役をする）。
+describe('B197: 保存の前の確認の板を出している間に別のファイルを開いても、そのファイルへ書かない', () => {
+  function loadOf(path: string, token: string): LoadResponse {
+    return {
+      ok: true,
+      path,
+      manifest: serialize(buildEmptyProject()),
+      baseMapImage: new Uint8Array(),
+      commitToken: token,
+    };
+  }
+
+  function dropOn(el: Element, path: string): void {
+    fireEvent.drop(el, {
+      dataTransfer: { files: [Object.assign(new File([], 'b.gimoza'), { path })] },
+    });
+  }
+
+  it('A の板 → B を落として開く（保存しない）→ 残った板で［このまま保存する］: B の中身を書かない', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const statusMessages = new StatusMessageStore();
+    const saveReqs: SaveRequest[] = [];
+    const api = makeApi({
+      load: vi.fn(async () => loadOf('/tmp/a.gimoza', 'tok-a')),
+      loadDropped: vi.fn(async (p: string) => loadOf(p, 'tok-b')),
+      save: vi.fn(async (req: SaveRequest): Promise<SaveResponse> => {
+        saveReqs.push(req);
+        return { ok: true, path: '/tmp/a.gimoza' };
+      }),
+    });
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL} statusMessages={statusMessages} />,
+    );
+    // 1) A を開き、一度上書きを確かめて保存する（以後 A への保存は確認を出さない）。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
+    await dispatchSave(registry, store);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+
+    // 2) 年をまたぐ食い違いを作って Ctrl+S → 上書きの確認は出ず、保存の前の確認の板が出る。
+    await act(async () => { store.getState().setDomainState(crossYearDomain()); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
+    expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
+
+    // 3) 板を出したまま、覆いの上へ B を落とす。
+    await act(async () => { dropOn(screen.getByTestId('file-ops-backdrop'), '/tmp/b.gimoza'); });
+    // 4) 未保存の確認が出たら［保存せずに続行］。B が開く。
+    const discard = await screen.findByTestId('unsaved-discard', {}, { timeout: 200 }).catch(() => null);
+    if (discard !== null) await act(async () => { fireEvent.click(discard); });
+
+    // 5) 板が残っていれば［このまま保存する］を押す。
+    const confirm = screen.queryByTestId('pre-save-confirm');
+    if (confirm !== null) await act(async () => { fireEvent.click(confirm); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+    // 2 回目からの保存は、A の中身（食い違いのある企画。履歴 2 本）だけを書いてよい。
+    // 新しく開いた B の中身（空の企画）は、確認していない B へも、どこへも書かない。
+    const later = saveReqs.slice(1);
+    expect(later.map((r) => r.manifest.histories.length)).not.toContain(0);
   });
 });

@@ -421,6 +421,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // ようにしておく（純粋な判定 decideSaveAfterConfirm へ渡すため）。
   const contextGenRef = useRef(0);
 
+  // 開いている **文書** の番号（B197）。上の保存文脈の世代と違い、保存では進まず、文書が差し替わった
+  // とき（開く・ドラッグ＆ドロップ・世代から開く＝reflectProject、新規＝initialiseNewProject）だけ進む。
+  // 保存は頼まれた時点のこの番号を控え、書く前に違えばやめる（bridge の performSave）。
+  const documentGenRef = useRef(0);
+
   // 状態行の「直前の結果」枠（設計書 §H.5）。保存の成否をここへ書く。これまで成功は
   // どこにも出ず、失敗だけが OS の警告ボックスに出ていた（C6 / N-21）。
   const statusMessagesRef = useRef(props.statusMessages);
@@ -817,6 +822,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       api: capturingApi,
       buildSaveRequest,
       needsSaveAs: () => needsSaveAs(contextRef.current),
+      documentGeneration: () => documentGenRef.current,
       // 保存の直前の整合検査（司令塔の決定 (3)。増分 7 の手直し 2 回目で年を見るように
       // 直した）。ストアの生の企画を見て、「開き直すと地物が失われる形」が混ざっていれば
       // 理由の文を返して保存を止める。**年をまたぐ食い違いだけなら止めずに板で聞く**
@@ -985,6 +991,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           ledgerBundle,
           ...(notOnDisk ? { notOnDisk: true } : {}),
         });
+        // 文書が差し替わった（B197）。前の文書のために頼まれていた保存は、もう書かない。
+        documentGenRef.current += 1;
         // 開き直したら「このセッションではまだ保存していない」へ戻す（状態行は「未保存」）。
         savedAtMsRef.current = null;
         // 直前の結果もここで消える（設計書 §H.5 の消える条件③「プロジェクトを開き直したとき」）。
@@ -1118,6 +1126,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         return;
       case SAVE_OUTCOME.Cancelled:
         statusMessagesRef.current?.notice(OVERWRITE_STRINGS.cancelled);
+        return;
+      case SAVE_OUTCOME.DocumentChanged:
+        statusMessagesRef.current?.notice(OVERWRITE_STRINGS.documentChanged);
         return;
       case SAVE_OUTCOME.WriteFailed:
         statusMessagesRef.current?.failure(OVERWRITE_STRINGS.failedWith(outcome.message));
@@ -1292,6 +1303,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           ? { projectSettings: fromPersistedUiSettings(empty.uiSettings) }
           : {},
       );
+      // 文書が差し替わった（B197。reflectProject と同じ）。
+      documentGenRef.current += 1;
       savedAtMsRef.current = null;
       lastWrittenRef.current = null;
       statusMessagesRef.current?.clear();

@@ -46,6 +46,8 @@ import { REPAIR_STRINGS } from './strings';
  * - `cancelled` … 利用者がやめた（上書き確認の「やめる」／ネイティブダイアログを閉じた）。
  * - `destination-changed` … 上書き確認の最中に保存先が変わったので中止した（A2）。
  * - `busy` … 別のファイル操作が進行中で落とした（確認ダイアログを二重に開かないため）。
+ * - `document-changed` … 保存を頼んだあと、書く前に、開いている文書が別のものに差し替わった
+ *   （開く・新規・ドラッグ＆ドロップ。B197）。頼まれたのは前の文書の保存なので、何も書かずにやめた。
  * - `write-failed` … 書き込みに失敗した。`message` は main が返した日本語の理由。
  */
 export const SAVE_OUTCOME = {
@@ -53,6 +55,7 @@ export const SAVE_OUTCOME = {
   Cancelled: 'cancelled',
   DestinationChanged: 'destination-changed',
   Busy: 'busy',
+  DocumentChanged: 'document-changed',
   WriteFailed: 'write-failed',
 } as const;
 
@@ -63,6 +66,7 @@ export type SaveOutcome =
   | { readonly kind: typeof SAVE_OUTCOME.Cancelled }
   | { readonly kind: typeof SAVE_OUTCOME.DestinationChanged }
   | { readonly kind: typeof SAVE_OUTCOME.Busy }
+  | { readonly kind: typeof SAVE_OUTCOME.DocumentChanged }
   | { readonly kind: typeof SAVE_OUTCOME.WriteFailed; readonly message: string };
 
 /** 保存できたか（未保存ガードの「保存して続行」は成功したときだけ先へ進む）。 */
