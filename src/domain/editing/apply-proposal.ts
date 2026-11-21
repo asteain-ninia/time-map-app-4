@@ -101,6 +101,7 @@ import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import { materializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 
 // --- deterministic anchor id (repeatable purity) ----------------------------
 
@@ -222,23 +223,18 @@ function findHistoryContainingIn(
   return own;
 }
 
-/**
- * `featureId` を載せている錨のうち、`anchorTime` に効いているものの **書かれた終わり**（無ければ null）。
- * 終わりが `anchorTime` 以前なら（壊れたデータへの防御）null を返す。純粋。
- */
-function effectiveEndAt(
+/** `featureId` の、`at` に効いている記録の種類（居なければ undefined）。 */
+function featureKindAt(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
-  anchorTime: TimePoint,
+  at: TimePoint,
   calendar: Calendar,
-): TimePoint | null {
-  const found = findHistoryContainingIn(histories, featureId, anchorTime, calendar);
-  if (found === undefined) return null;
-  const effective = resolveAt(found.history.series, anchorTime, calendar);
-  if (effective.kind !== 'present') return null;
-  const end = effective.entry.end;
-  if (end === null || compareTime(end, anchorTime, calendar) <= 0) return null;
-  return end;
+): Feature['kind'] | undefined {
+  const found = findHistoryContainingIn(histories, featureId, at, calendar);
+  if (found === undefined) return undefined;
+  const effective = resolveAt(found.history.series, at, calendar);
+  if (effective.kind !== 'present') return undefined;
+  return effective.entry.anchor.snapshot.features.find((f) => f.id === featureId)?.kind;
 }
 
 function withHistories(
@@ -1893,19 +1889,17 @@ function recolorSeriesAt(
  * so the SAME apply discipline (drop deleted / rewrite survived / create new, all by
  * time-correct containment past-edits) folds it into the live project. U28's domain
  * core ({@link buildAffiliationProposal}) already assembled the complete after-state
- * (`nextFeatures`) plus the lifecycle id partitions. Most reparents mint no geometry
- * (aggregates are shapeless, FR-35), but FR-37 直轄領自動生成 (a 形状持ち末端 gaining
- * children) creates ONE 直轄領 末端地物 carrying the parent's 元形状 as a NEW leaf with NEW
- * vertices — those ride in `newVertices` (mirroring the merge slice's `nextVertices`) so the
- * created 直轄領's history gets its bodies. A plain reparent carries an empty `newVertices`.
+ * (`nextFeatures`) plus the lifecycle id partitions. Aggregates are shapeless (FR-35), so the
+ * snapshot carries no vertices: the FR-37 直轄領 (a 形状持ち末端 gaining children) in
+ * `nextFeatures` is only the TEMPLATE (id / name / colour) — apply rebuilds its shape year by
+ * year from the parent's own records (手順 3c, B199), so the proposal's minted vertices are
+ * not carried.
  */
 export interface AffiliationSnapshot {
   /** The expanded leaf targets whose parent was repointed (FR-48). */
   readonly targetIds: readonly FeatureId[];
   /** The complete after-state effective feature set (new aggregates / 直轄領 appended). */
   readonly nextFeatures: readonly Feature[];
-  /** Vertices minted for FR-37 直轄領 末端地物 (empty for a plain reparent). */
-  readonly newVertices: readonly Vertex[];
   /** New上位領域 (aggregate) + FR-37 直轄領 ids born here — each gets a fresh history. */
   readonly createdIds: readonly FeatureId[];
   /** Aggregates auto-pruned (emptied by the reparent) — removed at the anchor time. */
@@ -1919,7 +1913,6 @@ export function toAffiliationSnapshot(proposal: AffiliationProposal): Affiliatio
   return {
     targetIds: proposal.targetIds,
     nextFeatures: proposal.nextFeatures,
-    newVertices: proposal.newVertices,
     createdIds: proposal.createdIds,
     deletedIds: proposal.deletedIds,
     survivedTouchedIds: proposal.survivedTouchedIds,
@@ -1960,9 +1953,11 @@ export function toAffiliationEditProposal(
  *
  * Each touched feature's after-state is taken from `snapshot.nextFeatures` (the single
  * source of truth the proposal assembled, 教訓 5.29). Aggregates are shapeless (FR-35) so
- * they carry no vertices, but a FR-37 直轄領 末端地物 (in `createdIds`) does — its private
- * vertices ride in `snapshot.newVertices`, pruned into its own history (単一真実源 剪定,
- * same as the merge slice's created path). Pure: returns a NEW project.
+ * they carry no vertices. A 形状持ち末端 that gains children (FR-37) is NOT rewritten from
+ * its after-state: 手順 3c turns it into 集約地物 ＋ 直轄領 in every record that has children,
+ * through the same `materializeDirectDomainOverTime` the load repair and the add settle use
+ * (the proposal's 直轄領 is the template for its id / name / colour). Pure: returns a NEW
+ * project (throws on an internal inconsistency, which U13 turns into a refusal).
  */
 export function applyAffiliationProposal(
   root: DomainProject,
@@ -1974,6 +1969,27 @@ export function applyAffiliationProposal(
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
 
   let histories: readonly FeatureHistory[] = root.histories;
+
+  // **下位領域を得て集約地物 ＋ 直轄領になる、形を持つ末端**（FR-37）。確定の年の 1 本の錨だけで作り替えると、
+  // 直轄領は確定の年からの錨 1 本になり、移した地物の後の年の錨が境の頂点を動かしても（直轄領は同じ id を引く。
+  // B192）付いてこず、同じ id の座標が年によって食い違った（B199）。末端の後の年の錨（後の記録へ引き継いだ子を
+  // 持つ）も末端のまま残った（B154 の残り）。手順 2・3 ではこの末端と直轄領を書かず、手順 3c で、読み込みの
+  // 修復・追加の後始末と同じ 1 本（`materializeDirectDomainOverTime`）に、子の形が変わる年ごとに作り替えさせる。
+  // 見分けは種類の変化（確定の前は末端、提案の後は集約地物）。子が覆い尽くして直轄領の要らない形も同じ道を通る。
+  const promotedLeafIds = new Set<FeatureId>();
+  for (const id of snapshot.survivedTouchedIds) {
+    if (afterById.get(id)?.kind !== FEATURE_KIND.Aggregate) continue;
+    if (featureKindAt(root.histories, id, anchorTime, calendar) === FEATURE_KIND.Leaf) promotedLeafIds.add(id);
+  }
+  const directDomainTemplateOf = new Map<FeatureId, LeafFeature>();
+  for (const id of snapshot.createdIds) {
+    const created = afterById.get(id);
+    if (created?.kind !== FEATURE_KIND.Leaf || created.directDomain !== true) continue;
+    if (created.parentId !== undefined && promotedLeafIds.has(created.parentId)) {
+      directDomainTemplateOf.set(created.parentId, created);
+    }
+  }
+  const deferredCreatedIds = new Set<FeatureId>([...directDomainTemplateOf.values()].map((f) => f.id));
 
   // 後ろの記録への引き継ぎ（手順 3b）は、押す前の板と同じく **確定の前の記録** から数える
   // （教訓 5.26: 予告と確定で数え方を分けない）。
@@ -2011,6 +2027,7 @@ export function applyAffiliationProposal(
   // survives as the separate FR-37 直轄領 created in step 3), so its stale shape vertices
   // are pruned; no new vertices ride into a survived feature.
   for (const survivedId of snapshot.survivedTouchedIds) {
+    if (promotedLeafIds.has(survivedId)) continue; // 手順 3c で年ごとに作り替える。
     const after = afterById.get(survivedId);
     if (after === undefined) continue; // defensive: lifecycle set out of sync.
     histories = rewriteFeatureSnapshotAtTime(
@@ -2023,27 +2040,22 @@ export function applyAffiliationProposal(
     );
   }
 
-  // 3. Created features (new上位領域 / 中間階層 aggregates + FR-37 直轄領 末端地物): a fresh
-  // single-entry history each. Prune `newVertices` to exactly what THIS created feature
-  // cites (単一真実源 剪定, same as the merge slice's createdIds path): a shapeless aggregate
-  // prunes to an empty store, a 直轄領 leaf keeps only its own new vertices.
+  // 3. Created features (new上位領域 / 中間階層 aggregates): a fresh single-entry history
+  // each, with an empty vertex store (aggregates are shapeless). The FR-37 直轄領 is not
+  // written here — 手順 3c builds it year by year. 新しく作る集約地物の終わりは子と同じとは
+  // 限らないので付けない（B77 の残り）。
   for (const createdId of snapshot.createdIds) {
+    if (deferredCreatedIds.has(createdId)) continue; // 手順 3c で年ごとに作る。
     const created = afterById.get(createdId);
     if (created === undefined) continue;
-    const vertexStore = pruneVertexStore(createVertexStore(snapshot.newVertices), [created]);
-    const anchor = anchorFor([created], vertexStore, createdId, anchorTime);
-    // **分け残しは元の面と一緒に終わる**（B39 の 1 回目の直し。B77 のうち分け残しの分だけ）。
-    // 分け残しは元の面の土地の残りなので、元の面が 1500 年で終わるなら分け残しも
-    // 1500 年で終わるのが自然である（終わらせないと、元の面が消えた後の年にも土地だけが
-    // 居残る）。元の面（＝集約地物になった上位領域）の、この年に効いている錨の **書かれた
-    // 終わり** を写す。新しく作る集約地物のほうは子と同じとは限らないので触らない（B77 の残り）。
-    const end =
-      created.directDomain === true && created.parentId !== undefined
-        ? effectiveEndAt(root.histories, created.parentId, anchorTime, calendar)
-        : null;
+    if (created.kind !== FEATURE_KIND.Aggregate) {
+      // 形を持つ地物を作るのは直轄領だけで、直轄領は必ず手順 3c に回る。ここへ来たら提案と食い違っている。
+      throw new Error(`U44: affiliation created a shaped feature outside FR-37: ${idToString(createdId)}`);
+    }
+    const anchor = anchorFor([created], createVertexStore([]), createdId, anchorTime);
     const newHistory: FeatureHistory = {
       featureId: createdId,
-      series: { entries: [createAnchorEntry(anchor, anchorTime, end)] },
+      series: { entries: [createAnchorEntry(anchor, anchorTime, null)] },
     };
     const existing = histories.findIndex((h) => h.featureId === createdId);
     histories =
@@ -2060,6 +2072,24 @@ export function applyAffiliationProposal(
   // 全部失った後ろ側はその年から終わらせる（存続期間の編集と同じ `endEmptiedTails`。新しく作った
   // 上位領域は、編集の前には居ないので前の状態を見ない）。
   histories = applyParentCarry(histories, carryPlans, (id) => afterById.get(id)?.parentId, calendar);
+
+  // 3c. 手順 3b で子の後の記録が行き先を指すようになってから、行き先の形を持つ末端を、子を持つ全部の錨で
+  // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。直轄領は提案が作ったもの（id・名前・色）を
+  // 型にする。作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を
+  // 持つ末端を黙って確定しない。U13 の守りが内部エラーの断りに変える）。
+  for (const leafId of promotedLeafIds) {
+    const template = directDomainTemplateOf.get(leafId);
+    const promoted = materializeDirectDomainOverTime(
+      withHistories(root, histories),
+      leafId,
+      calendar,
+      template === undefined ? {} : { directDomainTemplate: template },
+    );
+    if (featureKindAt(promoted.histories, leafId, anchorTime, calendar) !== FEATURE_KIND.Aggregate) {
+      throw new Error(`U44: affiliation could not materialize the direct domain of ${idToString(leafId)} over time`);
+    }
+    histories = promoted.histories;
+  }
   const touchedParents = new Set<FeatureId>();
   for (const plan of carryPlans) {
     if (plan.oldParentId !== undefined) touchedParents.add(plan.oldParentId);

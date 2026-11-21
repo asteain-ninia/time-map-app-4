@@ -374,6 +374,11 @@ export interface MaterializeOverTimeOptions {
    * （いままでどおり毎回新しく作る）。
    */
   readonly reuseExistingDirectDomain?: boolean;
+  /**
+   * **新しく作る直轄領の id・名前・色**（所属変更の確定。板で上書きした名前と、提案が採番した id を運ぶ。B199）。
+   * 使い回す直轄領があればそちらが勝つ。渡さなければ今までどおり採番し、名前は元の面から作る。
+   */
+  readonly directDomainTemplate?: LeafFeature;
 }
 
 /**
@@ -424,11 +429,12 @@ function materializeWithForcedSplits(
     })
       ? candidate
       : undefined;
-  const template = existing?.series.entries
+  const reused = existing?.series.entries
     .flatMap((e) => e.anchor.snapshot.features)
     .find((f): f is LeafFeature => f.id === existing.featureId && isDirectDomainLeaf(f));
   // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
-  const reusedId = existing !== undefined && template !== undefined ? existing.featureId : undefined;
+  const reusedId = existing !== undefined && reused !== undefined ? existing.featureId : undefined;
+  const template = reused ?? options.directDomainTemplate;
 
   // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
@@ -436,7 +442,7 @@ function materializeWithForcedSplits(
 
   const mint = deterministicMint(project);
   // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
-  const ddId = reusedId ?? asFeatureId(mint('f'));
+  const ddId = reusedId ?? options.directDomainTemplate?.id ?? asFeatureId(mint('f'));
   const ports: DirectDomainMintPorts = {
     nextVertexId: () => asVertexId(mint('v')),
     nextRingId: () => asRingId(mint('r')),
@@ -575,7 +581,7 @@ function materializeWithForcedSplits(
     return { featureId: history.featureId, series: { entries } };
   });
 
-  const existingIndex = template === undefined ? -1 : histories.findIndex((h) => h.featureId === ddId);
+  const existingIndex = reusedId === undefined ? -1 : histories.findIndex((h) => h.featureId === ddId);
   if (intervals.length > 0 || existingIndex >= 0) {
     // 直轄領は自分の系列（所属変更の作った地物と同じ）。作り替えた区間ごとに 1 本の錨。
     const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));

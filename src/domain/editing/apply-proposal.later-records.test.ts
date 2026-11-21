@@ -141,6 +141,10 @@ function parentAt(root: DomainProject, id: string | FeatureId, year: number): st
   return f.parentId === undefined ? null : String(f.parentId);
 }
 
+function kindAt(root: DomainProject, id: string, year: number): string | undefined {
+  return featuresAt(root, year).find((x) => x.id === fid(id))?.kind;
+}
+
 function childIdsAt(root: DomainProject, id: string | FeatureId, year: number): string[] | 'absent' {
   const f = featuresAt(root, year).find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
   if (f === undefined) return 'absent';
@@ -376,9 +380,12 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     const { next } = reparent(root, ['P'], parentExisting(fid('D1')), 3200);
     expect(parentAt(next, 'P', 3200)).toBe('D1');
     expect(parentAt(next, 'P', 3500)).toBe('N');
-    // 行き先の D1 は 3400 年の記録では末端のままなので、[3400, 3500) は「子を持つ末端」になる。
-    // これは引き継ぎの前からある形（行き先の後ろの記録を集約地物へ変えない。docs/現状.md の B160 の残り）。
-    expect(issues(next).every((i) => i.startsWith('shape-preservation:leaf-with-children:D1'))).toBe(true);
+    // 行き先の D1 は 3400 年に後の記録を持つ。P は [3400, 3500) も D1 の下なので、D1 はその記録でも集約地物 ＋ 直轄領に
+    // 作り替わる（所属変更の手順 3c。B199 の直しから。直す前は 3400 年の D1 が「子を持つ末端」のまま残った）。
+    expect(kindAt(next, 'D1', 3400)).toBe('aggregate');
+    expect(kindAt(next, 'D1', 3500)).toBe('leaf');
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
   });
 });
 
