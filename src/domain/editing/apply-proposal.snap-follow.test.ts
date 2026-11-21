@@ -473,6 +473,28 @@ describe('付け替えの後追いの境目（GPT の審査）', () => {
     expect(citedAt(reverse, 'O', 3000)).toEqual(['e@12,12', 'o1@10,15', 'o2@5,15']);
   });
 
+  it('吸着先の面が後の年に自分で頂点を消し、同じ隣に別の頂点を置いた: 付け替えと読み、その年から置いた頂点を引く（現状.md の (1b)）', () => {
+    // 頂点を消す確定は、引かれなくなった体を頂点表から落とす（B204）。だから記録の形は付け替えの確定と区別が
+    // つかず、ほかに古い id を引く記録が無ければ付け替えと読む。B204 の前は消した跡の体が残り、追わなかった。
+    // 先に吸着してから同じ編集をすると、吸着した線は古い id を引き続ける（順番で記録が違う。現状.md の (1b)）。
+    const N = face('N', [['q', 10, 0], ['n1', 20, 0], ['n2', 20, 10], ['p', 10, 10], ['d', 10, 5]]);
+    const Nredrawn = face('N', [['q', 10, 0], ['n1', 20, 0], ['n2', 20, 10], ['p', 10, 10], ['w', 12, 5]]);
+    const redrawn = move(add(emptyProject(), 0, N), Nredrawn, 3000, [v('w', 12, 5)]);
+    const at3000 = resolveAt(historyOf(redrawn, 'N')!.series, timePointYear(3000), calendar);
+    if (at3000.kind !== 'present') throw new Error('N が 3000 年に居ない');
+    expect(getVertex(at3000.entry.anchor.snapshot.vertices, asVertexId('d'))).toBeUndefined();
+    const L = line('L', [['d', 10, 5], ['l1', 0, 5]]);
+    const after = add(redrawn, 1000, L);
+    expect(startsOf(after, 'L')).toEqual([1000, 3000]);
+    expect(citedAt(after, 'L', 1000)).toEqual(['d@10,5', 'l1@0,5']);
+    expect(citedAt(after, 'L', 3000)).toEqual(['w@12,5', 'l1@0,5']);
+    expect(issues(after)).toEqual([]);
+    // 逆の順（先に吸着してから描き直す）。
+    const forward = move(add(add(emptyProject(), 0, N), 1000, L), Nredrawn, 3000, [v('w', 12, 5)]);
+    expect(citedAt(forward, 'L', 3000)).toEqual(['d@10,5', 'l1@0,5']);
+    expect(issues(forward)).toEqual([]);
+  });
+
   it('頂点の id に区切りの文字が入っていても、隣の組を取り違えない（2 回目の審査 3）', () => {
     // 線 A の 0 年の並び ["a|b", "d", "c"] と 3000 年の並び ["a", "e", "b|c"]。d の隣 ("a|b","c") と e の隣 ("a","b|c") は
     // 文字列でつなぐと同じ鍵になるが、別の隣なので付け替えではない。
