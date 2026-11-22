@@ -387,7 +387,9 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
     const store = makeStore();
     const registry = new CommandRegistry();
     const save = vi.fn(async () => ({ ok: true as const, path: '/tmp/saveas.gimoza' }));
-    const saveAs = vi.fn(async () => ({ ok: true as const, path: '/tmp/saveas.gimoza' }));
+    // 保存A の書き込みは止めておく（書いている間に編集して、保存B に書く中身を持たせる。B210 (1)）。
+    let releaseSaveAs!: (r: SaveResponse) => void;
+    const saveAs = vi.fn(() => new Promise<SaveResponse>((resolve) => { releaseSaveAs = resolve; }));
     let rejectCommit!: (e: unknown) => void;
     const commitLoadedPath = vi.fn(
       () => new Promise<boolean>((_resolve, reject) => { rejectCommit = reject; }),
@@ -417,7 +419,10 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
 
     // 4) 保存A は実行時に生の保存先（null）を読み直して名前を付けて保存へ落ちる。保存B は、A が決めた
     //    新しい先へ上書き保存する。前のファイル（主プロセスが指したまま）へ plain-save した保存は無い。
+    //    保存B は番が来たときに中身を比べる（A と同じなら書かない）ので、A を書いている間に 1 つ変える。
     await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
+    await touch(store);
+    await act(async () => { releaseSaveAs({ ok: true, path: '/tmp/saveas.gimoza' }); });
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(saveAs.mock.invocationCallOrder[0]!).toBeLessThan(save.mock.invocationCallOrder[0]!);
   });
@@ -2881,6 +2886,35 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
     expect(statusMessages.get()?.text).not.toBe(OVERWRITE_STRINGS.noChanges);
     await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
     // 並んだ 2 本目が、いまの中身（取り消したあと）を書く。
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+    await act(async () => { releases[1]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+  });
+
+  // B210 (1): 並んだ保存は、自分の番が来たときに比べる。書いている中身と同じなら、もう 1 回は書かない
+  // （バックアップの世代を 1 つ無駄に使っていた）。
+  it('(d) 書いている間に、何も変えずに Ctrl+S: 書き終わったあとで「変更はありません」と言い、もう 1 回は書かない', async () => {
+    const { store, registry, api, statusMessages, releases } = await renderOpenedWithHeldSave();
+    const a = store.getState().domain;
+    await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
+    await settle();
+    await waitFor(() => expect(statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges));
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(store.getState().projectDirty).toBe(false);
+  });
+
+  it('(e) 書いている間に何も変えずに Ctrl+S したが、前の書き込みが失敗した: 並んだ保存が書く', async () => {
+    const { store, registry, api, releases } = await renderOpenedWithHeldSave();
+    const a = store.getState().domain;
+    await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await act(async () => { releases[0]!({ ok: false, reason: 'write-failed', message: 'disk full' }); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     await act(async () => { releases[1]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));

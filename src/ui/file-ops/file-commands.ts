@@ -57,6 +57,8 @@ export const SAVE_OUTCOME = {
   Busy: 'busy',
   DocumentChanged: 'document-changed',
   WriteFailed: 'write-failed',
+  /** 書く中身が、保存先のファイルへ最後に書けた（開いた）中身と同じなので書かなかった（B210 (1)）。 */
+  Unchanged: 'unchanged',
 } as const;
 
 export type SaveOutcomeKind = (typeof SAVE_OUTCOME)[keyof typeof SAVE_OUTCOME];
@@ -67,11 +69,15 @@ export type SaveOutcome =
   | { readonly kind: typeof SAVE_OUTCOME.DestinationChanged }
   | { readonly kind: typeof SAVE_OUTCOME.Busy }
   | { readonly kind: typeof SAVE_OUTCOME.DocumentChanged }
-  | { readonly kind: typeof SAVE_OUTCOME.WriteFailed; readonly message: string };
+  | { readonly kind: typeof SAVE_OUTCOME.WriteFailed; readonly message: string }
+  | { readonly kind: typeof SAVE_OUTCOME.Unchanged };
 
-/** 保存できたか（未保存ガードの「保存して続行」は成功したときだけ先へ進む）。 */
+/**
+ * 保存できたか（未保存ガードの「保存して続行」は成功したときだけ先へ進む）。書かなかった（中身が
+ * ファイルと同じ）も成功に数える ―― ファイルはいまの中身を持っている。
+ */
 export function saveSucceeded(outcome: SaveOutcome): boolean {
-  return outcome.kind === SAVE_OUTCOME.Saved;
+  return outcome.kind === SAVE_OUTCOME.Saved || outcome.kind === SAVE_OUTCOME.Unchanged;
 }
 
 /**
