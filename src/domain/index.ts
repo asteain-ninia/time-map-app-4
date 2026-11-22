@@ -921,6 +921,8 @@ export {
   MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_INTERNAL,
   affiliationRejectMessage,
+  msgAffiliationLaterDirectDomain,
+  AffiliationDirectDomainError,
 } from './affiliation/index';
 
 // U29: 末端→集約遷移 と 直轄領自動生成・集約地物の自動消滅 (FR-35 / FR-36 / FR-37 /

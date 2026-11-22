@@ -309,6 +309,15 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
     expect(notice).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
     expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')]);
+    // 新しく作る上位領域を既にある上位領域の下に置くなら、その置き場も渡す（後の年の輪を見るのに使う）。
+    notice.mockClear();
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
+    expect(notice).toHaveBeenLastCalledWith({ kind: 'created', underId: asFeatureId('agg') }, [asFeatureId('lone')]);
+    // 名前を打ち直しても、行き先が同じなら数え直さない。
+    notice.mockClear();
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部' } });
+    expect(notice).not.toHaveBeenCalled();
   });
 
   it('既存の上位領域を選んでいないあいだは呼ばない', () => {

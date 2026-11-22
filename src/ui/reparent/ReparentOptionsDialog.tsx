@@ -30,7 +30,7 @@ import {
   type AffiliationTargetPlan,
   type ParentDecision,
 } from '../../domain/affiliation/index';
-import { CARRY_DESTINATION, type CarryDestination } from '../../domain/affiliation/parent-carry';
+import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
 import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
@@ -215,24 +215,18 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
   /**
    * 後の記録への引き継ぎの予告（B160）。根を歩く計算なので、新しく作る上位領域の名前を打つたびには
-   * 数え直さない（行き先の種類と対象が変わったときだけ）。
+   * 数え直さない（行き先が変わったときだけ。行き先は決定から作り、中身を文字にして比べる）。新しく作る
+   * 上位領域を既にある上位領域の下に置くなら、その置き場も行き先に入る。
    */
-  const createReady = decision !== null;
   const carryNotice = props.carryNotice;
+  const carryDestinationKey =
+    decision === null || (choice === REPARENT_CHOICE.Existing && ineligibleLine !== null)
+      ? null
+      : JSON.stringify(carryDestinationOfDecision(decision));
   const carryLines = useMemo<readonly string[]>(() => {
-    if (carryNotice === undefined) return [];
-    const destination: CarryDestination | null =
-      choice === REPARENT_CHOICE.None
-        ? { kind: CARRY_DESTINATION.Top }
-        : choice === REPARENT_CHOICE.Create
-          ? createReady
-            ? { kind: CARRY_DESTINATION.Created }
-            : null
-          : existingParentId === null || ineligibleLine !== null
-            ? null
-            : { kind: CARRY_DESTINATION.Existing, parentId: existingParentId };
-    return destination === null ? [] : carryNotice(destination, plan.leafIds);
-  }, [carryNotice, choice, createReady, existingParentId, ineligibleLine, plan.leafIds]);
+    if (carryNotice === undefined || carryDestinationKey === null) return [];
+    return carryNotice(JSON.parse(carryDestinationKey) as CarryDestination, plan.leafIds);
+  }, [carryNotice, carryDestinationKey, plan.leafIds]);
 
   /** 予告文（設計書 §E.1 の V6・V7・V8。反証 2-3〜2-5 / Fable #2 で実際の増え方へ合わせた）。 */
   const previewLines = useMemo<readonly string[]>(() => {

@@ -67,4 +67,6 @@ export {
   MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_INTERNAL,
   affiliationRejectMessage,
+  msgAffiliationLaterDirectDomain,
 } from './messages';
+export { AffiliationDirectDomainError } from './direct-domain-refusal';

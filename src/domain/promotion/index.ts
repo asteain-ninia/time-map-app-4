@@ -35,6 +35,9 @@ export {
 } from './promote';
 
 export {
+  type DirectDomainOverTimeFailure,
   type MaterializeOverTimeOptions,
+  type MaterializeOverTimeResult,
   materializeDirectDomainOverTime,
+  tryMaterializeDirectDomainOverTime,
 } from './materialize-over-time';

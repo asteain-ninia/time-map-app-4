@@ -57,6 +57,7 @@ import {
 import { idToString, type FeatureId, type VertexId } from '../ids';
 import {
   FEATURE_KIND,
+  featureDisplayName,
   pruneVertexStore,
   referencedVertexIds,
   withColor,
@@ -86,6 +87,7 @@ import {
   endEmptiedTails,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
 } from '../affiliation/interval-edit';
+import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import {
   CARRY_DESTINATION,
   applyParentCarry,
@@ -101,7 +103,11 @@ import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds, materializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import {
+  collectRawIds,
+  ownDirectDomainHistoryOf,
+  tryMaterializeDirectDomainOverTime,
+} from '../promotion/materialize-over-time';
 
 // --- deterministic anchor id (repeatable purity) ----------------------------
 
@@ -1970,7 +1976,9 @@ export function toAffiliationEditProposal(
  * its after-state: 手順 3c turns it into 集約地物 ＋ 直轄領 in every record that has children,
  * through the same `materializeDirectDomainOverTime` the load repair and the add settle use
  * (the proposal's 直轄領 is the template for its id / name / colour). Pure: returns a NEW
- * project (throws on an internal inconsistency, which U13 turns into a refusal).
+ * project (throws on an internal inconsistency, which U13 turns into a refusal; a 後の年 whose
+ * shape yields no 直轄領 throws {@link AffiliationDirectDomainError}, which the live guard turns
+ * into a refusal naming the year and the feature).
  */
 export function applyAffiliationProposal(
   root: DomainProject,
@@ -2009,12 +2017,21 @@ export function applyAffiliationProposal(
   const createdSet = new Set<FeatureId>(snapshot.createdIds);
   const firstTarget = snapshot.targetIds[0];
   const newParentOfFirst = firstTarget === undefined ? undefined : afterById.get(firstTarget)?.parentId;
+  // 新しく作る上位領域の置き場は、新しく作ったものを上へたどって最初に当たる既にある上位領域（無ければ最上位）。
+  let createdUnder = newParentOfFirst;
+  const walked = new Set<FeatureId>();
+  while (createdUnder !== undefined && createdSet.has(createdUnder) && !walked.has(createdUnder)) {
+    walked.add(createdUnder);
+    createdUnder = afterById.get(createdUnder)?.parentId;
+  }
   const destination: CarryDestination =
     newParentOfFirst === undefined
       ? { kind: CARRY_DESTINATION.Top }
-      : createdSet.has(newParentOfFirst)
-        ? { kind: CARRY_DESTINATION.Created }
-        : { kind: CARRY_DESTINATION.Existing, parentId: newParentOfFirst };
+      : !createdSet.has(newParentOfFirst)
+        ? { kind: CARRY_DESTINATION.Existing, parentId: newParentOfFirst }
+        : createdUnder === undefined
+          ? { kind: CARRY_DESTINATION.Created }
+          : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
   const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar);
 
   // 0. 記録の置き場（司令塔の決定 (1)）: 移す地物が「自分の系列を持たない集約地物の下位領域」
@@ -2092,19 +2109,28 @@ export function applyAffiliationProposal(
   // 3c. 手順 3b で子の後の記録が行き先を指すようになってから、行き先の形を持つ末端を、子を持つ全部の錨で
   // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。直轄領は提案が作ったもの（id・名前・色）を
   // 型にする。作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を
-  // 持つ末端を黙って確定しない。U13 の守りが内部エラーの断りに変える）。
+  // 持つ末端を黙って確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
+  // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);
-    const promoted = materializeDirectDomainOverTime(
+    const result = tryMaterializeDirectDomainOverTime(
       withHistories(root, histories),
       leafId,
       calendar,
       template === undefined ? {} : { directDomainTemplate: template },
     );
-    if (featureKindAt(promoted.histories, leafId, anchorTime, calendar) !== FEATURE_KIND.Aggregate) {
+    if (result.kind === 'failed') {
+      const { at, leaf, stage } = result.failure;
+      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage);
+    }
+    if (
+      result.kind !== 'materialized' ||
+      featureKindAt(result.project.histories, leafId, anchorTime, calendar) !== FEATURE_KIND.Aggregate
+    ) {
+      // 確定の年に子を持つ末端のはずなのに、作り替える錨が無かった。提案と食い違っている。
       throw new Error(`U44: affiliation could not materialize the direct domain of ${idToString(leafId)} over time`);
     }
-    histories = promoted.histories;
+    histories = result.project.histories;
   }
   const touchedParents = new Set<FeatureId>();
   for (const plan of carryPlans) {
@@ -2129,6 +2155,46 @@ export function applyAffiliationProposal(
     histories = materializeOwnSeries(histories, [...touchedParents], calendar).histories;
     histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar);
     histories = endEmptiedTails(histories, touchedParents, calendar, root.histories, freshAggregates).histories;
+  }
+
+  // 行き先が確定の年には **集約地物** でも、後の年に形を持つ末端へ戻る記録を持つことがある（末端へ地物を移した
+  // 後、その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）。手順 3b で移した地物がその年にも行き先の
+  // 下に居るなら、その記録も同じ 1 本で集約地物 ＋ 直轄領に作り替える（作り替えないと「子を持つ末端」が残る）。
+  // 直轄領は、行き先が前から持っているものがあれば使い回す（所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。
+  // 末端へ戻る記録が無ければ何もしない。形が解けなければ、手順 3c と同じ断りで確定させない。
+  // - 子の並びを揃え、空になった後ろ側を終わらせた **後** に行う。先に行うと、新しく作った上位領域が置き場の
+  //   末端へ戻る年より前に終わる（下位領域が先に居なくなる）ときも、その空の上位領域を子に数えて作り替える。
+  // - 見る行き先は、移した地物の行き先と、新しく作った上位領域の置き場（どちらも既にある上位領域）。
+  // - 触るのは確定の年から後に始まる記録だけ（前の年に「子を持つ末端」の記録が残っていても、今回は直さない）。
+  // - 使い回す直轄領は **編集の前から** その行き先の直轄領だったもの。いま移した地物が別の上位領域の直轄領
+  //   だった（印を持つ）とき、それを使い回す相手に選ぶと、移した地物の形を行き先の残りの形で書き換えてしまう。
+  const laterLeafParents = new Set<FeatureId>();
+  for (const id of [...snapshot.targetIds, ...snapshot.createdIds]) {
+    const parentId = afterById.get(id)?.parentId;
+    if (parentId !== undefined && !createdSet.has(parentId) && !promotedLeafIds.has(parentId)) {
+      laterLeafParents.add(parentId);
+    }
+  }
+  const movedIds = new Set<FeatureId>(snapshot.targetIds);
+  for (const parentId of laterLeafParents) {
+    const revertsToLeaf = histories.some((h) =>
+      h.series.entries.some(
+        (e) =>
+          compareTime(e.start, anchorTime, calendar) >= 0 &&
+          e.anchor.snapshot.features.some((f) => f.id === parentId && f.kind === FEATURE_KIND.Leaf),
+      ),
+    );
+    if (!revertsToLeaf) continue;
+    const ownedBefore = ownDirectDomainHistoryOf(root.histories, parentId)?.featureId;
+    const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), parentId, calendar, {
+      notBefore: anchorTime,
+      ...(ownedBefore !== undefined && !movedIds.has(ownedBefore) ? { reuseDirectDomainId: ownedBefore } : {}),
+    });
+    if (result.kind === 'failed') {
+      const { at, leaf, stage } = result.failure;
+      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage);
+    }
+    if (result.kind === 'materialized') histories = result.project.histories;
   }
 
   // 4. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。手順 2 の書き込みは移す地物
