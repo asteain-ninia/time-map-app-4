@@ -214,6 +214,23 @@ async function clickMenuCommand(
   return true;
 }
 
+/** 設定を開き直し、保存されたズームの下限と上限を読んで閉じる。読めなければ null。 */
+async function readSavedZoomLimits(page: Page): Promise<{ min: number; max: number } | null> {
+  if (!(await clickMenuCommand(page, 'tools', 'tools.settings', { unlocked: true }))) return null;
+  await page.getByTestId('settings-tab-project').click().catch(() => undefined);
+  const minInput = page.locator('input[aria-label*="最小"][aria-label*="ズーム"]').first();
+  const maxInput = page.locator('input[aria-label*="最大"][aria-label*="ズーム"]').first();
+  const saved =
+    (await minInput.count()) > 0 && (await maxInput.count()) > 0
+      ? {
+          min: Number(await minInput.inputValue().catch(() => Number.NaN)),
+          max: Number(await maxInput.inputValue().catch(() => Number.NaN)),
+        }
+      : null;
+  await page.getByTestId('settings-cancel').click().catch(() => undefined);
+  return saved;
+}
+
 async function diagFeatureCount(page: Page): Promise<number> {
   if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return Number.NaN;
   await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
@@ -479,8 +496,14 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
               record('settings-rejected', `settings save rejected: ${JSON.stringify(errs)}`);
               await page.getByTestId('settings-cancel').click().catch(() => undefined);
             } else {
-              clamp = { min: TIGHT_MIN, max: TIGHT_MAX };
-              record('settings-clamp-applied', `zoom clamp now [${TIGHT_MIN}, ${TIGHT_MAX}]`);
+              // 板が閉じただけでは保存できたとは言えない。開き直して、保存した値を読み返す。
+              const saved = await readSavedZoomLimits(page);
+              if (saved !== null && saved.min === TIGHT_MIN && saved.max === TIGHT_MAX) {
+                clamp = { min: TIGHT_MIN, max: TIGHT_MAX };
+                record('settings-clamp-applied', `zoom clamp now [${TIGHT_MIN}, ${TIGHT_MAX}]`);
+              } else {
+                record('settings-clamp-not-saved', `reopened settings show ${JSON.stringify(saved)}`);
+              }
             }
           }
         } else {

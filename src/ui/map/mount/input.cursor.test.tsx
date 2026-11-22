@@ -24,8 +24,8 @@ describe('状態行のカーソル座標 — カメラが変わったときの�
   let cursor: CursorPositionStore;
   let zoom: number;
 
-  const move = (): void => {
-    target.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, bubbles: true, clientX: 100, clientY: 50 }));
+  const move = (clientX = 100, clientY = 50): void => {
+    target.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, bubbles: true, clientX, clientY }));
   };
   const setZoom = (next: number): void => {
     zoom = next;
@@ -53,7 +53,7 @@ describe('状態行のカーソル座標 — カメラが変わったときの�
         writeCamera: () => {},
         effectiveZoomRange: () => undefined,
         // 同じ画面の位置でも、倍率で指す世界の座標が変わる。
-        screenToWorld: () => ({ lon: 100 / zoom, lat: 50 / zoom }),
+        screenToWorld: (clientX: number, clientY: number) => ({ lon: clientX / zoom, lat: clientY / zoom }),
       } as unknown as Parameters<typeof createMountInput>[0]['ports'],
       hookTarget: target,
       mapCell: target,
@@ -85,6 +85,30 @@ describe('状態行のカーソル座標 — カメラが変わったときの�
     expect(cursor.get()).toEqual({ lon: 25, lat: 12.5 });
     setZoom(5);
     expect(cursor.get()).toEqual({ lon: 20, lat: 10 });
+  });
+
+  it('出し直すのは最後に動いた位置から（途中の位置ではない）', () => {
+    move(100, 50);
+    move(200, 80);
+    setZoom(5);
+    expect(cursor.get()).toEqual({ lon: 40, lat: 16 });
+  });
+
+  it('保留中の出し直しがあっても、地図の外へ出たら出ない', () => {
+    move();
+    // 間引きの間に 2 回目を入れて、保留の出し直しを作る。
+    move(200, 80);
+    target.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 1 }));
+    vi.advanceTimersByTime(1000);
+    expect(cursor.get()).toBeNull();
+  });
+
+  it('破棄したあとは、カメラが変わっても出し直さない', () => {
+    move();
+    input.dispose();
+    cursor.clear();
+    setZoom(5);
+    expect(cursor.get()).toBeNull();
   });
 
   it('ポインタが地図の外へ出たあとは、カメラが変わっても出し直さない', () => {
