@@ -181,8 +181,18 @@ async function featureListCount(page: Page): Promise<number> {
   return listedFeatureCount(page);
 }
 
-async function clickMenuCommand(page: Page, menu: string, commandId: string): Promise<boolean> {
-  await goView(page);
+/**
+ * メニューの命令を押す。既定では先に「読むだけ」へ戻す。`unlocked` を付けると逆に鍵を開けてから押す
+ * （プロジェクト設定のように、読むだけでは欄が無効になる板を開くとき。K-6）。
+ */
+async function clickMenuCommand(
+  page: Page,
+  menu: string,
+  commandId: string,
+  options: { readonly unlocked?: boolean } = {},
+): Promise<boolean> {
+  if (options.unlocked === true) await leaveViewMode(page);
+  else await goView(page);
   await page.getByTestId(`menu-${menu}`).click();
   const items = page.getByTestId(`menu-items-${menu}`);
   if (!(await items.isVisible().catch(() => false))) {
@@ -422,7 +432,8 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       // 2. SETTINGS / ZOOM-LIMIT round-trip — tighten the FR-10 clamp.
       // =====================================================================
       let clamp = { min: 0.1, max: 10000 };
-      if (await clickMenuCommand(page, 'tools', 'tools.settings')) {
+      // 鍵を開けてから設定を開く。読むだけのままだと欄が無効で、入れたつもりの値が入らない（B115）。
+      if (await clickMenuCommand(page, 'tools', 'tools.settings', { unlocked: true })) {
         await expect(page.getByTestId('settings-modal-root')).toBeVisible();
         await shot(page, 'settings-open');
         // Project tab holds the zoom-limit inputs.
@@ -437,25 +448,40 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
         const TIGHT_MIN = 0.5;
         const TIGHT_MAX = 4;
         if ((await useMin.count()) > 0 && (await useMax.count()) > 0) {
-          // 無効の欄へ fill すると、押せるようになるのを 30 秒待ってから握りつぶすだけになる
-          // （1 本で 60 秒失っていた）。押せるときだけ入れる（§5.100）。
-          if (await useMin.isEnabled().catch(() => false)) {
+          // 鍵は開けてあるので欄は有効のはず。有効でなければ、入れずに所見へ残す（§5.100）。
+          const filled =
+            (await useMin.isEnabled().catch(() => false)) && (await useMax.isEnabled().catch(() => false));
+          if (filled) {
             await useMin.fill(String(TIGHT_MIN)).catch(() => undefined);
-          }
-          if (await useMax.isEnabled().catch(() => false)) {
             await useMax.fill(String(TIGHT_MAX)).catch(() => undefined);
           }
+          // 入ったことを読み返して確かめてから、保存して所見を記録する。
+          const readBack = filled
+            ? {
+                min: Number(await useMin.inputValue().catch(() => Number.NaN)),
+                max: Number(await useMax.inputValue().catch(() => Number.NaN)),
+              }
+            : null;
+          const entered = readBack !== null && readBack.min === TIGHT_MIN && readBack.max === TIGHT_MAX;
           await shot(page, 'settings-zoom-edited');
-          await page.getByTestId('settings-save').click();
-          await page.waitForTimeout(200);
-          // If a rejection banner stayed open, the dialog won't close.
-          if ((await page.getByTestId('settings-modal-root').count()) > 0) {
-            const errs = await page.locator('[data-testid^="settings-error-"]').allTextContents().catch(() => []);
-            record('settings-rejected', `settings save rejected: ${JSON.stringify(errs)}`);
+          if (!entered) {
+            record(
+              'settings-zoom-not-entered',
+              `zoom inputs did not take the values (enabled=${filled}, readBack=${JSON.stringify(readBack)})`,
+            );
             await page.getByTestId('settings-cancel').click().catch(() => undefined);
           } else {
-            clamp = { min: TIGHT_MIN, max: TIGHT_MAX };
-            record('settings-clamp-applied', `zoom clamp now [${TIGHT_MIN}, ${TIGHT_MAX}]`);
+            await page.getByTestId('settings-save').click();
+            await page.waitForTimeout(200);
+            // If a rejection banner stayed open, the dialog won't close.
+            if ((await page.getByTestId('settings-modal-root').count()) > 0) {
+              const errs = await page.locator('[data-testid^="settings-error-"]').allTextContents().catch(() => []);
+              record('settings-rejected', `settings save rejected: ${JSON.stringify(errs)}`);
+              await page.getByTestId('settings-cancel').click().catch(() => undefined);
+            } else {
+              clamp = { min: TIGHT_MIN, max: TIGHT_MAX };
+              record('settings-clamp-applied', `zoom clamp now [${TIGHT_MIN}, ${TIGHT_MAX}]`);
+            }
           }
         } else {
           record('settings-zoom-inputs-missing', 'could not find zoomMin/zoomMax inputs');
