@@ -42,6 +42,8 @@ import {
   SHORTCUTS_STRINGS,
   formatTimestamp,
 } from '../shell/index';
+import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { DRAFT_LOSS_CAUSE, type DraftLostHandler } from '../shell/useDraftTimeGate';
 import { SettingsDialog } from '../settings/index';
 import type { BackupSettingsPort, SettingsStorePort } from '../settings/index';
 import {
@@ -129,6 +131,11 @@ export interface HelpToolsControllerProps {
    * 店の口へ「あるか」「捨てる」として混ぜる。ここは渡すだけ。
    */
   readonly basemapStaging?: { has(): boolean; discard(): void };
+  /**
+   * 捨てた打ちかけを状態行へ言う口（描く道具と同じ口。B112）。設定を開いたままプロジェクトが替わり、
+   * プロジェクト設定の打ちかけを捨てたときに呼ぶ（B215）。
+   */
+  readonly onDraftLost?: DraftLostHandler;
 }
 
 /**
@@ -151,6 +158,9 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   // （ここで独自のモード判定を書かない）。live 購読なので、ダイアログを開いたままモードを
   // 切り替えても追従する。
   const editable = useStore(store, (s) => canEdit(s.mode));
+  // B215: 読み込み・新規で描き直す。設定の板へ渡す口は描くときの店の写しなので、描き直さないと
+  // 替わったあとのプロジェクトの値と世代の印が板へ届かない（「読むだけ」のまま替わるとモードも動かない）。
+  useStore(store, (s) => s.projectLoadNonce);
 
   // HB-8 / HB-9 — register all five handlers on the shared registry and tear them
   // down on unmount (the ViewToggleViewMode pattern). Each handler只 opens a view;
@@ -221,6 +231,12 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
               discardStagedBaseMap: () => props.basemapStaging?.discard(),
             }
           : {}),
+        reportProjectDraftDiscarded: () =>
+          props.onDraftLost?.(
+            DRAFT_DISCARD_STRINGS.discardedSettings,
+            DRAFT_LOSS_CAUSE.ProjectSwitched,
+            store.getState().currentTime,
+          ),
       };
       // 増分 8D: 「保存とバックアップ」の節は型付き IPC（アプリ側の設定と世代の一覧）を
       // 直に使う。preload が公開していない環境（jsdom の単体試験）では渡さない。

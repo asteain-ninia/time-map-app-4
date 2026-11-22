@@ -31,6 +31,10 @@ import { timePointYear } from '../../domain/time/time-point';
 import { DiagnosticLogger, LOG_LEVEL } from '../discovery/index';
 
 import { BasemapStaging } from '../file-ops/basemap-staging';
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
+import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { DRAFT_LOSS_CAUSE } from '../shell/useDraftTimeGate';
+import { APP_FIELD_STRINGS } from '../settings/strings';
 
 import { HelpToolsController } from './HelpToolsController';
 
@@ -259,6 +263,78 @@ describe('dispatching each command opens its view (the 結線)', () => {
       staging.stage(staged, staging.begin());
       view.unmount();
       expect(staging.has()).toBe(false);
+    });
+  });
+
+  // B215: 設定を開いたまま別のプロジェクトへ替わったら（落としたファイルの読み込み・新規は設定を開いて
+  // いても届く）、プロジェクト設定の下書きを新しいプロジェクトの値で作り直す。残すと、入力欄が前の
+  // プロジェクトの値のまま出て、［保存］がその値を新しいプロジェクトへ入れる。
+  describe('B215: 設定を開いたままプロジェクトが替わったら、下書きを作り直す', () => {
+    const switchTo = (
+      store: StoreApi<SessionStore<DomainProject>>,
+      equatorLengthKm: number,
+    ): void => {
+      act(() => {
+        store.getState().reflectLoadedProject(buildEmptyProject(), {
+          projectSettings: { ...DEFAULT_PROJECT_SETTINGS, equatorLengthKm },
+        });
+      });
+    };
+
+    it('打ちかけがあれば捨てて新しい値を出し、状態行へ言う。［保存］は前の値を入れない', () => {
+      const store = makeEditableStore();
+      const registry = new CommandRegistry();
+      const onDraftLost = vi.fn();
+      render(
+        <HelpToolsController store={store} registry={registry} onDraftLost={onDraftLost} />,
+      );
+      dispatch(registry, COMMAND_ID.ToolsSettings);
+      fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '12345' } });
+
+      switchTo(store, 20000);
+      expect(screen.getByLabelText('赤道長 (km)')).toHaveValue(20000);
+      expect(onDraftLost).toHaveBeenCalledTimes(1);
+      expect(onDraftLost).toHaveBeenCalledWith(
+        DRAFT_DISCARD_STRINGS.discardedSettings,
+        DRAFT_LOSS_CAUSE.ProjectSwitched,
+        store.getState().currentTime,
+      );
+
+      // 読み込みは「読むだけ」へ戻すので、［保存］がプロジェクト設定を書くには編集へ戻す必要がある
+      // （板は画面全体を覆うので、実機では開いたまま戻す道は見つかっていない）。戻しても前の値は入らない。
+      act(() => {
+        store.getState().setMode(EDIT_MODE.Edit);
+      });
+      fireEvent.click(screen.getByTestId('settings-save'));
+      expect(store.getState().projectSettings.equatorLengthKm).toBe(20000);
+    });
+
+    it('読むだけで開いていても、入力欄は新しいプロジェクトの値になる。打ちかけが無ければ言わない', () => {
+      const store = makeStore();
+      const registry = new CommandRegistry();
+      const onDraftLost = vi.fn();
+      render(
+        <HelpToolsController store={store} registry={registry} onDraftLost={onDraftLost} />,
+      );
+      dispatch(registry, COMMAND_ID.ToolsSettings);
+      expect(screen.getByLabelText('赤道長 (km)')).toHaveValue(40075);
+
+      switchTo(store, 20000);
+      expect(screen.getByLabelText('赤道長 (km)')).toHaveValue(20000);
+      expect(onDraftLost).not.toHaveBeenCalled();
+    });
+
+    it('アプリ全体設定の打ちかけはプロジェクトに属さないので残す', () => {
+      const store = makeEditableStore();
+      const registry = new CommandRegistry();
+      render(<HelpToolsController store={store} registry={registry} />);
+      dispatch(registry, COMMAND_ID.ToolsSettings);
+      fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.renderFps), {
+        target: { value: '30' },
+      });
+
+      switchTo(store, 20000);
+      expect(screen.getByLabelText(APP_FIELD_STRINGS.renderFps)).toHaveValue(30);
     });
   });
 

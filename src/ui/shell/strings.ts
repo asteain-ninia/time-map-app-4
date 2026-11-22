@@ -428,6 +428,8 @@ export const DRAFT_DISCARD_STRINGS = {
     `表示年の範囲に合わせて ${year} へ移動したので、${what}。`,
   /** ファイルを開いた・新規にしたとき（聞かずに捨てる。B112）。 */
   projectSwitchedDiscarded: (what: string): string => `前の書類を閉じたので、${what}。`,
+  /** 設定を開いたまま書類が替わり、プロジェクト設定の打ちかけを捨てたとき（B215。上の文の `what`）。 */
+  discardedSettings: '設定の画面で打ちかけていたプロジェクト設定を捨てました',
 } as const;
 
 /**

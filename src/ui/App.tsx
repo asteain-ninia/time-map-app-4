@@ -5368,6 +5368,7 @@ export function App(): JSX.Element {
               onRequestBasemapReplace={handleRequestBasemapReplace}
               onCommitProjectSettingsChange={commitProjectSettingsChange}
               basemapStaging={basemapStaging}
+              onDraftLost={onToolDraftLost}
               onModalOpenChange={setHelpModalOpen}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /

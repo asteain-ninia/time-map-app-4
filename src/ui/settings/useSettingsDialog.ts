@@ -28,7 +28,7 @@
 // 通ってしまう）ので、**書き込みが起きるこの confirm() でもう一度確かめる**。
 // アプリ全体設定（FR-110）は所有者裁定どおり「読むだけ」でも変更できる。
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type {
   AppSettingKey,
@@ -58,6 +58,12 @@ export interface SettingsStorePort {
   readonly projectSettings: ProjectSettings;
   /** Current committed APP settings (the baseline). */
   readonly appSettings: AppSettings;
+  /**
+   * 読み込み・新規で動く世代の印（店の `projectLoadNonce`）。変わったら、プロジェクト設定の下書きを
+   * いまの {@link projectSettings} で作り直す（B215）。前のプロジェクトの値を残すと、入力欄が前の値の
+   * まま出て、［保存］がその値を新しいプロジェクトへ入れる。
+   */
+  readonly projectLoadNonce: number;
   /** U16: write ONE project setting (dirty-marks the project, notifies, 教訓 5.35). */
   updateProjectSetting<K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]): void;
   /**
@@ -94,6 +100,11 @@ export interface SettingsStorePort {
   hasStagedBaseMap?(): boolean;
   /** 置いてある背景地図の画像を捨てる（［キャンセル］・閉じるとき）。 */
   discardStagedBaseMap?(): void;
+  /**
+   * プロジェクトが替わって、プロジェクト設定の打ちかけを捨てたことを言う（B215）。打ちかけが無ければ
+   * 呼ばない。描く道具が打ちかけを捨てたときと同じく、状態行の「直前の結果」へ出す（B112）。
+   */
+  reportProjectDraftDiscarded?(): void;
 }
 
 // --- Confirm outcome (テスト可能な戻り値, 教訓 5.26) --------------------------
@@ -168,6 +179,21 @@ export function useSettingsDialog(
   const [projectDraft, setProjectDraft] = useState<ProjectSettings>(store.projectSettings);
   const [appDraft, setAppDraft] = useState<AppSettings>(store.appSettings);
   const [errors, setErrors] = useState<readonly SettingsValidationError[]>([]);
+
+  // B215: プロジェクト設定の下書きを作ったときの世代と値。読み込み・新規で世代が動いたら、下書きを
+  // いまのプロジェクトの値で作り直す。打ちかけ（作ったときの値から変えた欄）があれば、捨てたと言う。
+  // アプリ全体設定の下書きはプロジェクトに属さない（1-3）ので残す。断りの理由は捨てた下書きに対する
+  // ものなので消す。
+  const seedRef = useRef({ nonce: store.projectLoadNonce, settings: store.projectSettings });
+  useEffect(() => {
+    const seed = seedRef.current;
+    if (seed.nonce === store.projectLoadNonce) return;
+    const typed = changedProjectKeys(seed.settings, projectDraft).length > 0;
+    seedRef.current = { nonce: store.projectLoadNonce, settings: store.projectSettings };
+    setProjectDraft(store.projectSettings);
+    setErrors([]);
+    if (typed) store.reportProjectDraftDiscarded?.();
+  }, [store, projectDraft]);
 
   const setProjectField = useCallback(
     <K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]) => {
@@ -299,6 +325,7 @@ export function useSettingsDialog(
     // Discard the transient draft on the cancel path (教訓 5.2). Re-seed from the
     // committed baseline; clear the rejection reason (explicit close契機, 教訓 5.12).
     setProjectDraft(store.projectSettings);
+    seedRef.current = { nonce: store.projectLoadNonce, settings: store.projectSettings };
     setAppDraft(store.appSettings);
     setErrors([]);
     // 選んだだけで［保存］していない背景地図の画像も捨てる（1-4）。

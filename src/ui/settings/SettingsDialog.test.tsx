@@ -48,6 +48,7 @@ function portFrom(store: StoreApi<SessionStore<TestDomain>>): SettingsStorePort 
   return {
     projectSettings: s.projectSettings,
     appSettings: s.appSettings,
+    projectLoadNonce: s.projectLoadNonce,
     updateProjectSetting: s.updateProjectSetting,
     setProjectTimelineRangeYears: s.setProjectTimelineRangeYears,
     updateAppSetting: s.updateAppSetting,
