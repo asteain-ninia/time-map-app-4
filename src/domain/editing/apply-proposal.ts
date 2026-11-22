@@ -2162,7 +2162,7 @@ export function applyAffiliationProposal(
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);
-    const reused = directDomainToReuse(root.histories, leafId, movedIds)?.featureId;
+    const reused = directDomainToReuse(root.histories, leafId, movedIds, calendar)?.featureId;
     const result = tryMaterializeDirectDomainOverTime(
       withHistories(root, histories),
       leafId,
@@ -2249,7 +2249,7 @@ export function applyAffiliationProposal(
       ),
     );
     if (!revertsToLeaf) continue;
-    const ownedBefore = directDomainToReuse(root.histories, parentId, movedIds)?.featureId;
+    const ownedBefore = directDomainToReuse(root.histories, parentId, movedIds, calendar)?.featureId;
     const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), parentId, calendar, {
       notBefore: anchorTime,
       avoidIds: idsBeforeEdit(),

@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../anchor';
-import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
+import { createAnchorEntry, resolveAt, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
 import { parentExisting } from '../affiliation/decision';
 import { reusedDirectDomainName } from '../affiliation/preview';
@@ -519,5 +519,137 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
     expect(reusedBy(after)).toBe(D1);
     expect(reusedBy(after)).toBe(reusedBy(settled));
     expect(directDomainIds(after).sort()).toEqual([D, D1].sort());
+  });
+});
+
+// B219 の審査（2 回目）で出た形。使い回す直轄領の選び方と、所属変更の画面で付けた名前の届け先。
+describe('使い回す直轄領の選び方と、付けた名前の届け先（B219 の審査）', () => {
+  const Q = asFeatureId('Q');
+  const aggregateQ = (childIds: readonly FeatureId[]) =>
+    createAggregateFeature(Q, createBasicAttributes('Q', 1000, 1000), AUTO, childIds);
+
+  /** 3000 年に最上位の X を P の下へ移す（名前を付けるなら `override`）。 */
+  function reparentXAt3000(histories: readonly FeatureHistory[], override?: string): DomainProject {
+    const root = project(histories);
+    // 編集の前の記録は、移す X が P と重なっていること（これから P の下へ入れる）のほかは整っている。
+    expect(
+      checkConsistency(root, calendar).inconsistencies.filter((c) => c.featureIds.join() !== [P, X].join()),
+    ).toEqual([]);
+    const state = effectiveStateAt(root, Y(3000), calendar);
+    const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
+      idState: createIdGeneratorState(),
+      now: () => 7,
+      vertexStore: state.store,
+      reservedIds: collectRawIds(root),
+      ...(override === undefined ? {} : { directDomainNameOverride: override }),
+    });
+    if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
+    return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(3000)), calendar);
+  }
+
+  /** 3000 年に P の下へ X を描いた（`histories` の X を P の子にした）あとの追加の後始末。 */
+  const settleXAt3000 = (histories: readonly FeatureHistory[]): DomainProject =>
+    settleParentAfterAdd(project(histories), X, Y(3000), calendar);
+
+  /** その年に `id` を載せている系列の数（同じ id の記録が 2 つの系列にあれば 2）。 */
+  const recordsAt = (root: DomainProject, id: FeatureId, year: number): number =>
+    root.histories.filter((h) => {
+      const r = resolveAt(h.series, Y(year), calendar);
+      return r.kind === 'present' && r.entry.anchor.snapshot.features.some((f) => f.id === id);
+    }).length;
+
+  /** P の直轄領のうち、その年に居るもの。 */
+  const directDomainOfPAt = (root: DomainProject, year: number) =>
+    effectiveStateAt(root, Y(year), calendar).features.find((f) => isDirectDomainLeaf(f) && f.parentId === P);
+
+  // 審査の指摘 1: D は 1000〜2500 年に自分の系列で P の直轄領、3500 年からは Q の錨の中に Q の子として居る。
+  describe('使い回す候補が、後の年にほかの地物の錨の中に居る', () => {
+    function histories(xParent?: FeatureId): FeatureHistory[] {
+      const [p, d] = parentAndRenamedDirectDomain();
+      const movedD = rect('D', '移った領', [50, 0, 90, 20], AUTO, { parentId: Q });
+      const x = faceX(xParent);
+      return [
+        p!,
+        d!,
+        { featureId: Q, series: { entries: [entry('Q', [aggregateQ([D]), movedD.feature], movedD.vertices, 3500, null)] } },
+        { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } },
+      ];
+    }
+
+    it('所属変更は D を使い回さず、D の 3500 年からの記録（Q の子）はそのまま', () => {
+      const after = reparentXAt3000(histories());
+      expect(recordsAt(after, D, 3600)).toBe(1);
+      expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
+      expect(directDomainOfPAt(after, 3000)?.id).not.toBe(D);
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    });
+
+    it('追加の後始末も D を使い回さない', () => {
+      const after = settleXAt3000(histories(P));
+      expect(recordsAt(after, D, 3600)).toBe(1);
+      expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
+      expect(directDomainOfPAt(after, 3000)?.id).not.toBe(D);
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    });
+
+    it('所属変更のダイアログの予告も使い回さない（確定と同じ）', () => {
+      expect(reusedDirectDomainName(histories(), P, [X], Y(3000), calendar)).toBeUndefined();
+    });
+  });
+
+  // 審査の指摘 4: 記録の並びで先の D1 は P の直轄領だったあと Q の子へ移る（使い回せない）。次の D2 はどの年も
+  // P の直轄領のまま。
+  describe('記録の並びで先の候補が使い回せない', () => {
+    const D1 = asFeatureId('D1');
+    const D2 = asFeatureId('D2');
+    function histories(xParent?: FeatureId): FeatureHistory[] {
+      const p = leafP();
+      const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true });
+      const movedD1 = rect('D1', '別領', [50, 0, 90, 20], AUTO, { parentId: Q });
+      const d2 = rect('D2', OLD_NAME, [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true });
+      const x = faceX(xParent);
+      return [
+        {
+          featureId: P,
+          series: {
+            entries: [
+              entry('P', [aggregateP([D1])], [], 500, 1000),
+              entry('P', [aggregateP([D2])], [], 1000, 2500),
+              entry('P', [p.feature], p.vertices, 2500, null),
+            ],
+          },
+        },
+        {
+          featureId: D1,
+          series: {
+            entries: [
+              entry('D1', [d1.feature], d1.vertices, 500, 1000),
+              entry('D1', [movedD1.feature], movedD1.vertices, 1000, 2000),
+            ],
+          },
+        },
+        { featureId: Q, series: { entries: [entry('Q', [aggregateQ([D1])], [], 1000, 2000)] } },
+        { featureId: D2, series: { entries: [entry('D2', [d2.feature], d2.vertices, 1000, 2500)] } },
+        { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } },
+      ];
+    }
+
+    it('所属変更は、使い回せる次の D2 を使い回す', () => {
+      const after = reparentXAt3000(histories());
+      expect(directDomainOfPAt(after, 3000)?.id).toBe(D2);
+      expect(directDomainIds(after).sort()).toEqual([D1, D2].sort());
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    });
+
+    it('追加の後始末も D2 を使い回す', () => {
+      const after = settleXAt3000(histories(P));
+      expect(directDomainOfPAt(after, 3000)?.id).toBe(D2);
+      expect(directDomainIds(after).sort()).toEqual([D1, D2].sort());
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    });
+
+    it('所属変更のダイアログの予告も D2 の名前（確定と同じ）', () => {
+      expect(reusedDirectDomainName(histories(), P, [X], Y(3000), calendar)).toBe(OLD_NAME);
+    });
   });
 });

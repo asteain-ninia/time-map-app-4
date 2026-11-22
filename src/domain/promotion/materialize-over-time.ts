@@ -27,7 +27,7 @@ import {
   type AnchorEntry,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
-import { cutSeries, type TimeInterval } from '../affiliation/interval-edit';
+import { cutSeries, featurePresence, type TimeInterval } from '../affiliation/interval-edit';
 import {
   FEATURE_KIND,
   commonOptionalOf,
@@ -359,48 +359,51 @@ interface DirectDomainInterval {
 }
 
 /**
- * `parentId` の直轄領のうち、**自分の系列を持つ**ものの系列（最初に見つかったもの）。直轄領は
- * 作られるときに必ず自分の系列を持つ（所属変更・読み込みの修復・追加の後始末）。
+ * `history`（直轄領の自分の系列）を、`targetId` の直轄領として使い回してよいか。作り替えは使い回す直轄領の
+ * **自分の系列だけ** を書き換えるので、次のどちらかがあると、その年からの記録（別の上位領域の下位領域としての記録）を
+ * 新しい区間で上書きするか、同じ id が同じ年に 2 つの所属を持つ。そのときは新しい直轄領を採番する（直轄領が 2 つに
+ * なるが、記録は残る）。
+ * - 自分の系列に、`targetId` の直轄領でない記録がある（別の上位領域へ所属変更された年がある。2026-11-08 の GPT の審査 1）。
+ * - ほかの地物の錨の中にも記録がある（読み込んだ古い記録で、別の上位領域の下位領域として居候している年がある。
+ *   B219 の審査 1）。居る年の見方は {@link featurePresence}（自分の系列でも、居候先の錨でも）。
  */
-export function ownDirectDomainHistoryOf(
+function staysDirectDomainOf(
   histories: readonly FeatureHistory[],
-  parentId: FeatureId,
-): FeatureHistory | undefined {
-  return histories.find((h) =>
-    h.series.entries.some((e) =>
-      e.anchor.snapshot.features.some(
-        (f) => f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId === parentId,
-      ),
-    ),
-  );
+  history: FeatureHistory,
+  targetId: FeatureId,
+  calendar: Calendar,
+): boolean {
+  const ownSeriesOnly =
+    history.series.entries.length > 0 &&
+    history.series.entries.every((e) => {
+      const own = e.anchor.snapshot.features.find((f) => f.id === history.featureId);
+      return own !== undefined && isDirectDomainLeaf(own) && own.parentId === targetId;
+    });
+  if (!ownSeriesOnly) return false;
+  const elsewhere = histories.filter((h) => h !== history);
+  return featurePresence(elsewhere, history.featureId, calendar).length === 0;
 }
 
-/**
- * `history` が **どの年も** `targetId` の直轄領のままか（使い回してよい系列か）。別の上位領域へ所属変更された年が
- * ある直轄領を使い回すと、その年からの記録（別の上位領域の下位領域としての記録）を新しい区間で上書きしてしまう
- * （2026-11-08 の GPT の審査 1）。そのときは新しい直轄領を採番する（直轄領が 2 つになるが、記録は残る）。
- */
-function staysDirectDomainOf(history: FeatureHistory, targetId: FeatureId): boolean {
-  return history.series.entries.every((e) => {
-    const own = e.anchor.snapshot.features.find((f) => f.id === history.featureId);
-    return own !== undefined && isDirectDomainLeaf(own) && own.parentId === targetId;
-  });
-}
+/** 追加の後始末は、移す地物を持たない。 */
+const NO_FEATURE_IDS: ReadonlySet<FeatureId> = new Set();
 
 /**
- * 所属変更の確定が使い回す `targetId` の直轄領の系列（{@link MaterializeOverTimeOptions.reuseDirectDomainId} に
- * 渡すもの）。**編集の前の** 記録 `histories` から、追加の後始末と同じ決まり（{@link ownDirectDomainHistoryOf}。
- * 2 つ以上あれば記録の並びで先のもの）で引く。いま移す地物（`moving`）だった直轄領と、どの年も `targetId` の
- * 直轄領のままではない系列は使い回さない（無ければ undefined。新しく作る）。押す前の板の予告も同じ 1 本を使う。
+ * `targetId` の直轄領として使い回す系列。**条件を満たす候補のうち、記録の並びで最初のもの**（直轄領は作られるときに
+ * 必ず自分の系列を持つ。所属変更・読み込みの修復・追加の後始末）。いま移す地物（`moving`）だった直轄領と、
+ * 使い回せない系列（{@link staysDirectDomainOf}）は飛ばして次を見る（無ければ undefined。新しく作る）。
+ * 追加の後始末（{@link MaterializeOverTimeOptions.reuseExistingDirectDomain}）、所属変更の確定（**編集の前の** 記録に
+ * 当てて {@link MaterializeOverTimeOptions.reuseDirectDomainId} に渡す）、押す前の所属変更のダイアログの予告が、
+ * この 1 本で選ぶ。
  */
 export function directDomainToReuse(
   histories: readonly FeatureHistory[],
   targetId: FeatureId,
   moving: ReadonlySet<FeatureId>,
+  calendar: Calendar,
 ): FeatureHistory | undefined {
-  const own = ownDirectDomainHistoryOf(histories, targetId);
-  if (own === undefined || moving.has(own.featureId) || !staysDirectDomainOf(own, targetId)) return undefined;
-  return own;
+  return histories.find(
+    (h) => !moving.has(h.featureId) && staysDirectDomainOf(histories, h, targetId, calendar),
+  );
 }
 
 /** 使い回す直轄領の記録（始まりの古い順）。 */
@@ -455,7 +458,7 @@ export function reusedDirectDomainRecordAt(
 export interface MaterializeOverTimeOptions {
   /**
    * **既にある直轄領を使い回す**（B39。所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。`targetId` が
-   * ほかの年に直轄領（自分の系列を持つもの）を既に持っていれば、その id のまま、作り替えた年の区間を
+   * ほかの年に使い回せる直轄領（{@link directDomainToReuse}）を既に持っていれば、その id のまま、作り替えた年の区間を
    * その系列へ足す（名前・色などは、足す区間の直前に効いていたその直轄領の記録のもの。前に記録が無ければ
    * 直後の記録）。無ければ新しく作る。読み込みの修復は渡さない
    * （いままでどおり毎回新しく作る）。
@@ -570,17 +573,20 @@ function materializeWithForcedSplits(
   options: MaterializeOverTimeOptions,
   forced: readonly TimePoint[],
 ): MaterializeOverTimeResult {
-  // 使い回すのは、**どの年も** `targetId` の直轄領のままの系列だけ（`staysDirectDomainOf`）。
+  // 使い回すのは、使い回してよい系列だけ（`staysDirectDomainOf`）。
+  // 名指しされた系列も、渡した記録でもう一度確かめる。
   const reuseId = options.reuseDirectDomainId;
-  const candidate =
+  const named = reuseId === undefined ? undefined : input.histories.find((h) => h.featureId === reuseId);
+  const existing =
     reuseId !== undefined
-      ? input.histories.find((h) => h.featureId === reuseId)
+      ? named !== undefined && staysDirectDomainOf(input.histories, named, targetId, calendar)
+        ? named
+        : undefined
       : options.reuseExistingDirectDomain === true
-        ? ownDirectDomainHistoryOf(input.histories, targetId)
+        ? directDomainToReuse(input.histories, targetId, NO_FEATURE_IDS, calendar)
         : undefined;
-  const existing = candidate !== undefined && staysDirectDomainOf(candidate, targetId) ? candidate : undefined;
   // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
-  const reusedId = existing !== undefined && existing.series.entries.length > 0 ? existing.featureId : undefined;
+  const reusedId = existing?.featureId;
   // 使い回す直轄領の記録（**区間を抜く前** の系列）。新しい区間の名前・色などの型にする。呼び出し側が
   // 編集の前の系列を渡していれば、そちらから引く（`historiesBefore`）。
   const recordSource =
