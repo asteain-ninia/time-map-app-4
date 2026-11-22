@@ -243,7 +243,7 @@ function featureKindAt(
   return effective.entry.anchor.snapshot.features.find((f) => f.id === featureId)?.kind;
 }
 
-/** `at` の年に下位領域（`parentId` がそれを指す地物）を持つ、`ids` のうち最初の地物。無ければ undefined。 */
+/** `at` の年に下位領域（`parentId` がそれを指す地物）を持つ `ids` の地物（系列の順で最初に見つかったもの）。無ければ undefined。 */
 function targetWithChildAt(
   histories: readonly FeatureHistory[],
   ids: readonly FeatureId[],
@@ -2013,8 +2013,9 @@ export function applyAffiliationProposal(
   // `buildAffiliationProposalForTargets` は集約地物を直接の下位領域にしか展開しないので、連合を渡すと下位領域を
   // 持つ国が対象になる。後ろの記録への引き継ぎ（`planParentCarry`）は確定の年の **次の** 記録から、行き先が
   // 移す地物の下に居る年を見て止めるので、確定の年の記録が効いている間に行き先がその下へ入る年があると輪が
-  // できる。下位領域を持たない地物なら、その記録が効いている間に下へ入れる地物は無い（子の並びが変わる年で
-  // 記録が切れる）。内部の約束違反として投げ、画面の守り（`runGuarded`）が「内部エラー」の断りに変える。
+  // できる。下位領域を持たない地物なら、整合した記録では、その記録が効いている間に下へ入れる地物は無い（最初の
+  // 下位領域が入る年には、種類（末端→集約地物）か子の並びが変わるので記録が切れる）。内部の約束違反として投げ、
+  // 画面の守り（`runGuarded`）が「内部エラー」の断りに変える。
   const movedWithChildren = targetWithChildAt(root.histories, snapshot.targetIds, anchorTime, calendar);
   if (movedWithChildren !== undefined) {
     throw new Error(`U44: affiliation target has children at the anchor time (FR-48): ${idToString(movedWithChildren)}`);
