@@ -358,15 +358,35 @@ export function parentsToResyncAfterCut(
   plans: readonly EmptiedParentPlan[],
   calendar: Calendar,
 ): ReadonlySet<FeatureId> {
+  return new Set<FeatureId>([
+    ...plans.map((p) => p.featureId),
+    ...childrenToResyncAfterCut(historiesBefore, plans, calendar).keys(),
+  ]);
+}
+
+/**
+ * 計画 `plans` どおりに居ない区間を切った地物ごとに、**切った区間に** その上位領域だったものと、その下で居なく
+ * なった切った地物（上位領域 → 切った下位領域）。{@link parentsToResyncAfterCut} の上位領域の側はこれから取る。
+ * 結ぶの確定は、この組の子の出入りだけを揃える（`syncAggregateChildIds` の `onlyChildren`）。上位領域自身が
+ * 切られるときも組を作る（その上位領域が先に戻る年の記録から、まだ居ない下位領域を外す）。
+ */
+export function childrenToResyncAfterCut(
+  historiesBefore: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  calendar: Calendar,
+): ReadonlyMap<FeatureId, ReadonlySet<FeatureId>> {
   const lostOf = new Map<FeatureId, readonly TimeInterval[]>(plans.map((p) => [p.featureId, p.lost]));
-  const out = new Set<FeatureId>(lostOf.keys());
+  const out = new Map<FeatureId, Set<FeatureId>>();
   for (const h of historiesBefore) {
     h.series.entries.forEach((entry, i) => {
       for (const f of entry.anchor.snapshot.features) {
         const lost = f.parentId === undefined ? undefined : lostOf.get(f.id);
-        if (f.parentId === undefined || lost === undefined || out.has(f.parentId)) continue;
+        if (f.parentId === undefined || lost === undefined || out.get(f.parentId)?.has(f.id) === true) continue;
         const record: TimeInterval = { start: entry.start, end: effectiveEnd(h.series.entries, i, calendar) };
-        if (intersectIntervals([record], lost, calendar).length > 0) out.add(f.parentId);
+        if (intersectIntervals([record], lost, calendar).length === 0) continue;
+        const set = out.get(f.parentId);
+        if (set === undefined) out.set(f.parentId, new Set([f.id]));
+        else set.add(f.id);
       }
     });
   }

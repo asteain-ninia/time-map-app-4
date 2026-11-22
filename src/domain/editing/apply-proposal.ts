@@ -83,6 +83,7 @@ import type { MergeSnapshot } from '../merge/proposal';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
 import {
+  childrenToResyncAfterCut,
   parentsToResyncAfterCut,
   planEmptiedParents,
   planMergeEmptiedParents,
@@ -1695,22 +1696,26 @@ export function applyMergeProposal(
   // 子の並びに載らず、読み込みの検査が「子の並びの食い違い」と言っていた。結果の地物は無期限の新しい
   // 系列なので、後の記録の年も上位領域の下に居る（居ない年は手順 6 が所属を外している）。上位領域が
   // 居候なら先に自分の系列へ起こす（`detachWhereParentAbsent` と同じ 1 手）。
-  // 手順 0 で居ない区間を切った上位領域と、切った区間にその上位領域だったものも、所属変更と同じく揃える
-  // （後の記録の子の並びから、居ない年の上位領域を外し、戻る年の分を載せる）。結ぶ対象はここでも揃えない
-  // （結ぶは結んだ地物の後の記録を見ない。B218 の答え待ちの間の動き。`planMergeEmptiedParents` の注記）。
-  // 結ぶ対象の元の上位領域の後の記録は、前からの動きのまま揃えない（現状.md）。
+  // 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
+  // を揃える（居ない年の分を外し、戻る年の分を載せる。確定の年の書き換え（手順 2）は、切った下位領域をその記録の
+  // 終わりまで外しているので、戻る年に載せ直す）。ほかの子は書かれたまま残す: 結ぶは、結んだ地物の元の上位領域の
+  // 後の記録を見ない（前からの動き。現状.md）ので、全部の子を揃えると、その記録から結んだ地物まで外していた
+  // （GPT の 2 回目の審査の指摘 1）。切った上位領域自身の子の並びも、切った下位領域の分だけを揃える。結ぶ対象は
+  // ここでも揃えない（B218 の答え待ちの間の動き。`planMergeEmptiedParents` の注記）。
   const targetSet = new Set<FeatureId>(snapshot.targetIds);
   const resynced = new Set<FeatureId>();
   for (const createdId of snapshot.createdIds) {
     const parentId = afterById.get(createdId)?.parentId;
     if (parentId !== undefined) resynced.add(parentId);
   }
-  for (const id of parentsToResyncAfterCut(root.histories, emptiedParents, calendar)) {
-    if (!targetSet.has(id)) resynced.add(id);
+  const cutChildren = new Map<FeatureId, ReadonlySet<FeatureId>>();
+  for (const [parentId, children] of childrenToResyncAfterCut(root.histories, emptiedParents, calendar)) {
+    if (!targetSet.has(parentId) && !resynced.has(parentId)) cutChildren.set(parentId, children);
   }
-  if (resynced.size > 0) {
-    histories = materializeOwnSeries(histories, [...resynced], calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, resynced, calendar);
+  const touched = [...resynced, ...cutChildren.keys()];
+  if (touched.length > 0) {
+    histories = materializeOwnSeries(histories, touched, calendar).histories;
+    histories = syncAggregateChildIdsInHistories(histories, touched, calendar, cutChildren);
   }
 
   return withHistories(root, histories);

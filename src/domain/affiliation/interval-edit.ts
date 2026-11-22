@@ -341,17 +341,23 @@ function orderedLike(derived: readonly FeatureId[], declared: readonly FeatureId
  *
  * 子の並びは `parentId` の写し（U08 の単一真実源は `parentId`）なので、揃える向きは常に
  * 「`parentId` から子の並びを作り直す」で、逆はしない。
+ *
+ * `onlyChildren` に載せた集約地物は、**載せた子の出入りだけ** を実際の所属に揃え、ほかの子は書かれた
+ * 並びのまま残す（結ぶの確定が、居ない区間を切った上位領域の上位領域を揃えるときに使う。結ぶは結んだ地物の
+ * 元の上位領域の後の記録を見ないので、全部の子を揃えると、その記録から結んだ地物まで外してしまう）。
  */
 export function syncAggregateChildIds(
   histories: readonly FeatureHistory[],
   aggregateIds: Iterable<FeatureId>,
   calendar: Calendar,
+  onlyChildren?: ReadonlyMap<FeatureId, ReadonlySet<FeatureId>>,
 ): readonly FeatureHistory[] {
   let current = histories;
   for (const aggId of new Set<FeatureId>(aggregateIds)) {
     const index = current.findIndex((h) => h.featureId === aggId);
     const history = index >= 0 ? current[index] : undefined;
     if (history === undefined) continue;
+    const only = onlyChildren?.get(aggId);
 
     // 子になりうる地物（どこかの年で親がこの集約地物・または子の並びに載っている）の境目の時刻。
     const candidates = new Set<FeatureId>();
@@ -366,7 +372,10 @@ export function syncAggregateChildIds(
     for (const h of current) {
       h.series.entries.forEach((entry, i) => {
         const relevant = entry.anchor.snapshot.features.some(
-          (f) => f.id !== aggId && (f.parentId === aggId || candidates.has(f.id)),
+          (f) =>
+            f.id !== aggId &&
+            (only === undefined || only.has(f.id)) &&
+            (f.parentId === aggId || candidates.has(f.id)),
         );
         if (!relevant) return;
         boundaries.push(entry.start);
@@ -397,7 +406,11 @@ export function syncAggregateChildIds(
       // 区間ごとの実際の子（同じ並びが続く区間はつなぐ）。
       const segments: { start: TimePoint; kids: readonly FeatureId[] }[] = [];
       for (const t of times) {
-        const kids = childrenAt(current, aggId, t, calendar);
+        const actual = childrenAt(current, aggId, t, calendar);
+        const kids =
+          only === undefined
+            ? actual
+            : [...self.childIds.filter((c) => !only.has(c)), ...actual.filter((c) => only.has(c))];
         const last = segments[segments.length - 1];
         if (last !== undefined && sameIdSet(last.kids, kids)) continue;
         segments.push({ start: t, kids });
