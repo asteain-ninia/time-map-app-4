@@ -480,20 +480,23 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   }, []);
 
   /**
-   * **書く中身が、いまの保存先へ最後に書けた（開いた）中身と同じか**（バグ狩り 2026-11-08-3 の 1-5）。
+   * **書く中身が、いまの保存先へ最後に書けた（開いた）中身と同じなら**（バグ狩り 2026-11-08-3 の 1-5）、
+   * いまの中身を保存済みの基準にして未保存の印を下ろし、真を返す（ファイルはいまの中身を持っている）。
    * 比べるのは未保存の印ではなく `lastWrittenRef`（印は保存する中身の全部を見ていない ―― GPT の審査）。
+   * 中身が同じでも印が立っていることがある（作業のまとまりを作って解いた）ので、ここで下ろす。
    * 保存先が未確定（新規・世代から戻した）なら名前を付けて保存へ落ちるので、同じとは言わない。
    * Ctrl+S を押したとき（書いている保存が無いとき）と、列に並んだ上書き保存の番が来たとき（bridge の
-   * performSave。B210 (1)）の 2 か所が見る。
+   * performSave。B210 (1)）の 2 か所が呼ぶ。
    */
-  const writtenContentUnchanged = useCallback((): boolean => {
+  const adoptUnchangedContent = useCallback((): boolean => {
     const last = lastWrittenRef.current;
-    return (
+    const unchanged =
       !needsSaveAs(contextRef.current) &&
       last !== null &&
       last.path === contextRef.current.savePath &&
-      sameWrittenSnapshot(last.snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current))
-    );
+      sameWrittenSnapshot(last.snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current));
+    if (unchanged) store.getState().markProjectSaved();
+    return unchanged;
   }, [store]);
 
   // UC1 (data-loss) fix — the STAGING holder for a load's asset bytes.
@@ -851,7 +854,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       api: capturingApi,
       buildSaveRequest,
       needsSaveAs: () => needsSaveAs(contextRef.current),
-      writtenContentUnchanged,
+      adoptUnchangedContent,
       documentGeneration: () => documentGenRef.current,
       loadCommitSettled: () => loadCommitRef.current,
       // 保存の直前の整合検査（司令塔の決定 (3)。増分 7 の手直し 2 回目で年を見るように
@@ -1142,7 +1145,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     markClean,
     promotePendingAssets,
     discardPendingAssets,
-    writtenContentUnchanged,
+    adoptUnchangedContent,
   ]);
 
   const ports: FileCommandPorts | null = useMemo(
@@ -1397,12 +1400,12 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     registry.register(COMMAND_ID.FileSave, {
       run: () => {
         // **書く中身がファイルと同じなら書かない**（バグ狩り 2026-11-08-3 の 1-5。比べは
-        // `writtenContentUnchanged`）。何も変えていない Ctrl+S でも毎回書き直し、世代の控えを 1 つ増やしていた
+        // `adoptUnchangedContent`）。何も変えていない Ctrl+S でも毎回書き直し、世代の控えを 1 つ増やしていた
         // （既定 10 個なので、前の作業の世代が押し出される）。上書きの確認も出さない。
         // 保存がまだ走っている間はここで省かない（B202 (c)）: `lastWrittenRef` は書き終わるまで前の中身のままなので、
         // 書いている最中に前の中身へ取り消して押すと、ディスクは書いている中身になるのに「変更はありません」と
         // 言っていた。列に並べ、番が来たときに同じ比べをもう一度する（bridge の performSave。B210 (1)）。
-        if (!ports.savePending() && writtenContentUnchanged()) {
+        if (!ports.savePending() && adoptUnchangedContent()) {
           statusMessagesRef.current?.notice(OVERWRITE_STRINGS.noChanges);
           return;
         }
@@ -1430,7 +1433,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     reportSaveOutcome,
     promptBackupList,
     api,
-    writtenContentUnchanged,
+    adoptUnchangedContent,
   ]);
 
   // dirty tracking lives in ONE place now (spec §B 単一基準): the U16 store's

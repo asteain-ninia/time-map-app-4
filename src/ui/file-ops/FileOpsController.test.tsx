@@ -1164,6 +1164,44 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
   });
 
+  // B210 (1) の GPT の審査: 中身がファイルと同じでも未保存の印が立っていることがある（作業のまとまりを作って
+  // ［やめる］で解いた）。書かないだけで印を残すと、未保存の確認の［保存して続行］が同じ確認を出し続けた。
+  const bundleOn = (store: StoreApi<SessionStore<DomainProject>>): void => {
+    store.getState().setBundle({
+      presetId: 'kana-area',
+      label: '仮名',
+      kind: BUNDLE_KIND.Expression,
+      expression: '付近の領域[0-9]+$',
+      members: [{ featureId: asFeatureId('a'), baselineName: 'a', baselineKindLabel: '' }],
+      cursor: 0,
+      createdAt: '2026-09-05T00:00:00.000Z',
+    });
+  };
+
+  it('まとまりを作って解いたあとの Ctrl+S: 書かずに「変更はありません」と言い、未保存の印を下ろす', async () => {
+    const { store, registry, api, statusMessages } = await renderLoaded(async () => okLoad());
+    await act(async () => { bundleOn(store); store.getState().setBundle(null); });
+    expect(store.getState().projectDirty).toBe(true);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    expect(statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges);
+    expect(api.save).not.toHaveBeenCalled();
+    expect(store.getState().projectDirty).toBe(false);
+  });
+
+  it('まとまりを作って解いたあとの未保存の確認で［保存して続行］: 書かずに先へ進む（同じ確認を出し続けない）', async () => {
+    const { store, registry, api } = await renderLoaded(async () => okLoad());
+    await act(async () => { bundleOn(store); store.getState().setBundle(null); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+    await act(async () => { fireEvent.click(screen.getByTestId('unsaved-save')); });
+    const confirm = screen.queryByTestId('overwrite-confirm');
+    if (confirm !== null) await act(async () => { fireEvent.click(confirm); });
+    // 新規になった（主プロセスへ「保存先なし」を伝えるのは新規の初期化だけ）。
+    await waitFor(() => expect(api.forgetSaveTarget).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
+    expect(api.save).not.toHaveBeenCalled();
+    expect(store.getState().projectDirty).toBe(false);
+  });
+
   it('名前を付けて保存は、変更が無くても今までどおり書く', async () => {
     const { registry, api } = await renderLoaded(async () => okLoad());
     await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
