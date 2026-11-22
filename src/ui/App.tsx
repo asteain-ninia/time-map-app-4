@@ -2353,7 +2353,7 @@ export function App(): JSX.Element {
   const unshareTickRef = useRef(0);
   // 教訓 5.37 (5.37 重複チェック): EVERY project raw id — features / vertices / rings
   // across ALL anchors — so an unshare-minted vertex id can collide with nothing that
-  // exists at ANY time. Derived by the SAME collectProjectRawIds the shared minter
+  // exists at ANY time. Derived by the SAME collectRawIds the shared minter
   // scans, memoized per root IDENTITY (the root is immutable; a commit swaps it).
   const reservedRawIdsRef = useRef<{ root: DomainRoot | null; ids: ReadonlySet<string> }>({
     root: null,
@@ -2362,7 +2362,7 @@ export function App(): JSX.Element {
   const getReservedRawIds = useCallback((): ReadonlySet<string> => {
     const root = store.getState().domain;
     if (reservedRawIdsRef.current.root !== root) {
-      reservedRawIdsRef.current = { root, ids: collectProjectRawIds(root) };
+      reservedRawIdsRef.current = { root, ids: collectRawIds(root) };
     }
     return reservedRawIdsRef.current.ids;
   }, [store]);
@@ -5880,6 +5880,7 @@ import {
   type IdReservation,
 } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
+import { collectRawIds } from '../domain/promotion/materialize-over-time';
 
 // --- shared id minter (finding 3: single generator + reservation set) --------
 //
@@ -5890,31 +5891,6 @@ import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 // が無通知で失われる). So the composition root owns ONE minter, shared by both
 // tools, that on every mint passes the CURRENT full set of project ids PLUS the
 // ids it has already issued this session as the `existing` set nextRawId skips.
-
-/** Collect every raw feature / vertex / ring id present anywhere in the project. */
-export function collectProjectRawIds(root: DomainProject): Set<string> {
-  const ids = new Set<string>();
-  for (const history of root.histories) {
-    ids.add(history.featureId as unknown as string);
-    for (const entry of history.series.entries) {
-      const snap = entry.anchor.snapshot;
-      for (const v of snap.vertices.byId.keys()) ids.add(v as unknown as string);
-      for (const f of snap.features) {
-        ids.add(f.id as unknown as string);
-        if (f.kind === 'point') ids.add(f.vertexId as unknown as string);
-        else if (f.kind === 'line') {
-          for (const vid of f.vertexIds) ids.add(vid as unknown as string);
-        } else if (f.kind === 'leaf') {
-          for (const ring of f.shape.rings) {
-            ids.add(ring.id as unknown as string);
-            for (const vid of ring.vertexIds) ids.add(vid as unknown as string);
-          }
-        }
-      }
-    }
-  }
-  return ids;
-}
 
 /** A shared `mint(prefix)` over one generator state + a live-project reservation. */
 export type SharedIdMint = (prefix: string) => string;
@@ -5932,7 +5908,7 @@ export function createSharedIdMint(getRoot: () => DomainProject): SharedIdMint {
   let state: IdGeneratorState = createIdGeneratorState();
   let tick = 0;
   const issued = new Set<string>();
-  // PERF (bughunt2): collectProjectRawIds walks the WHOLE project
+  // PERF (bughunt2): collectRawIds walks the WHOLE project
   // (histories × entries × features × vertices/rings). The previous code re-ran
   // it on EVERY mint, so assembling one add proposal with V vertices did V+ full
   // traversals → O(V × project_size) per add/knife, quadratic on large projects.
@@ -5947,7 +5923,7 @@ export function createSharedIdMint(getRoot: () => DomainProject): SharedIdMint {
     const root = getRoot();
     if (root !== scannedRoot) {
       scannedRoot = root;
-      scannedIds = collectProjectRawIds(root);
+      scannedIds = collectRawIds(root);
     }
     // Issued ids are unioned into the cached project scan WITHOUT mutating it,
     // because nextRawId only READS `existing` (IdReservation = membership test);
@@ -6550,7 +6526,7 @@ function createReparentBootstrap(
   const resolveStore: ReparentResolveStore = () => verticesAt(getRoot(), getTime());
   // 上の 2 つは確定の年の切り口。新しく作る上位領域・直轄領の id は、別の年にだけ居る地物とも
   // ぶつかってはいけないので、プロジェクトの全部の年の id を別に渡す（B209）。
-  const resolveReservedIds: ReparentResolveReservedIds = () => collectProjectRawIds(getRoot());
+  const resolveReservedIds: ReparentResolveReservedIds = () => collectRawIds(getRoot());
   // HB3-16: 所属変更の対象/上位探索も INDIVIDUAL LEAF を拾う `leafAtPoint` (DECISIONS HB3-16).
   // 集約表示中(N=0)に集約体の下に隠れた個別 leaf を直接ターゲット/新上位に選べる必要がある。
   // `drawnAreaAt` だと描画されている集約体 id を返すため、同じ集約に属する兄弟 A,B を続けて
