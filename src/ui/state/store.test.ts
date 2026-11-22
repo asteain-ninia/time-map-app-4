@@ -1151,6 +1151,36 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(after.currentTime).toEqual(timePointYear(50));
   });
 
+  // 失敗した反映は、保存済みの基準（未保存の印を取り消しで計算し直すときの比べ相手）も変えない。
+  // 範囲を確かめるより先に基準を書き換えていたので、画面は元のままなのに、そのあとの取り消しでは
+  // 失敗した読み込みの中身と比べて「未保存か」を決めていた（ディスクの中身へ戻っても印が消えない）。
+  it('reflectLoadedProject that throws on an inverted range leaves the SAVED baseline untouched', () => {
+    const store = createSessionStore<TestDomain>({
+      initialDomain: { tag: 'd0' },
+      domainEquals: (a, b) => a.tag === b.tag,
+    });
+    store.getState().reflectLoadedProject({ tag: 'd0' }, {});
+    store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({ created: [f('A')] }));
+    expect(store.getState().projectDirty).toBe(true);
+
+    expect(() =>
+      store.getState().reflectLoadedProject(
+        { tag: 'inverted-load' },
+        {
+          projectSettings: {
+            ...DEFAULT_PROJECT_SETTINGS,
+            timelineMinYear: 500,
+            timelineMaxYear: 100,
+          },
+        },
+      ),
+    ).toThrow(/inverted timeline range/);
+
+    // 取り消しでディスクの中身（d0・いまの設定）へ戻ると、未保存の印は消える。
+    store.getState().applyUndoRedoResult({ tag: 'd0' }, createCommandResult({ deleted: [f('A')] }));
+    expect(store.getState().projectDirty).toBe(false);
+  });
+
   it('reflectLoadedProject applies domain + settings + derived range/time atomically on a valid project', () => {
     const store = makeStore(undefined, {
       activeFeature: f('A'),
