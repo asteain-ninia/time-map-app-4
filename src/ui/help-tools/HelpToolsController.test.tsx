@@ -30,6 +30,8 @@ import { timePointYear } from '../../domain/time/time-point';
 
 import { DiagnosticLogger, LOG_LEVEL } from '../discovery/index';
 
+import { BasemapStaging } from '../file-ops/basemap-staging';
+
 import { HelpToolsController } from './HelpToolsController';
 
 afterEach(() => cleanup());
@@ -198,6 +200,66 @@ describe('dispatching each command opens its view (the 結線)', () => {
     expect(button).toBeEnabled(); // wired ⇒ live起動点, not a dead button (教訓 5.7)
     fireEvent.click(button);
     expect(onRequestBasemapReplace).toHaveBeenCalledTimes(1);
+  });
+
+  // B180 の残り: 選んで置いた画像は設定を開いているあいだ地図に出るので、設定がどの経路で閉じても
+  // （［キャンセル］を通らない閉じ方でも）置いたものを捨てる。残ると、選んだ画像が地図に出たままになる。
+  describe('B180: 設定が閉じたら、選んで置いた背景地図を捨てる', () => {
+    const staged = {
+      source: 'assets/basemap.img',
+      meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
+      bytes: new Uint8Array([1]),
+    };
+
+    it('［キャンセル］で捨てる', () => {
+      const store = makeEditableStore();
+      const registry = new CommandRegistry();
+      const staging = new BasemapStaging();
+      render(<HelpToolsController store={store} registry={registry} basemapStaging={staging} />);
+      dispatch(registry, COMMAND_ID.ToolsSettings);
+      staging.stage(staged, staging.begin());
+      fireEvent.click(screen.getByTestId('settings-cancel'));
+      expect(staging.has()).toBe(false);
+    });
+
+    it('設定を開いたまま別の画面（このアプリについて）へ切り替わっても捨てる', () => {
+      const store = makeEditableStore();
+      const registry = new CommandRegistry();
+      const staging = new BasemapStaging();
+      render(<HelpToolsController store={store} registry={registry} basemapStaging={staging} />);
+      dispatch(registry, COMMAND_ID.ToolsSettings);
+      staging.stage(staged, staging.begin());
+      dispatch(registry, COMMAND_ID.HelpAbout);
+      expect(staging.has()).toBe(false);
+    });
+
+    it('読むだけへ切り替わったあとの［保存］（プロジェクト設定を書かない閉じ方）でも捨てる', () => {
+      const store = makeEditableStore();
+      const registry = new CommandRegistry();
+      const staging = new BasemapStaging();
+      render(<HelpToolsController store={store} registry={registry} basemapStaging={staging} />);
+      dispatch(registry, COMMAND_ID.ToolsSettings);
+      staging.stage(staged, staging.begin());
+      act(() => {
+        store.getState().setMode(EDIT_MODE.View);
+      });
+      fireEvent.click(screen.getByTestId('settings-save'));
+      expect(screen.queryByTestId('settings-dialog')).not.toBeInTheDocument();
+      expect(staging.has()).toBe(false);
+    });
+
+    it('設定を開いたまま部品ごと外れても捨てる', () => {
+      const store = makeEditableStore();
+      const registry = new CommandRegistry();
+      const staging = new BasemapStaging();
+      const view = render(
+        <HelpToolsController store={store} registry={registry} basemapStaging={staging} />,
+      );
+      dispatch(registry, COMMAND_ID.ToolsSettings);
+      staging.stage(staged, staging.begin());
+      view.unmount();
+      expect(staging.has()).toBe(false);
+    });
   });
 
   it('FR-04 regression: without a handler the差し替えボタン stays disabled', () => {

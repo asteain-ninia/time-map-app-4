@@ -23,6 +23,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeContext2D } from '../../render/fake-canvas';
 import { FULL_WORLD_META, PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 
+import { BasemapStaging, displayedBaseMapInput } from '../file-ops/basemap-staging';
+
 import { createAddHostPorts, type BaseMapInput } from './host-ports';
 
 // jsdom has no real 2D context — stub getContext to a recording FakeContext2D and give the
@@ -453,6 +455,89 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     // Bounded by the number of paints (one resolution each) — no self-arming growth.
     expect(decode.mock.calls.length).toBeLessThanOrEqual(afterMount + 2);
 
+    ports.dispose();
+    mount.remove();
+  });
+
+  // B180 の残り: 設定で選んだ画像は、置いてあるあいだだけ地図に出す。表示の読み口は
+  // `displayedBaseMapInput`（置いたもの、無ければ確定済み）で、置き場の合図で描き直す。
+  it('B180: 選んで置いた画像を地図に出し、捨てたら元の画像へ戻る（元の画像は復号し直さない。選び直しは最後のものを出す）', async () => {
+    const ctx = stubCanvas();
+    const mount = document.createElement('div');
+    document.body.appendChild(mount);
+
+    const committedBytes = pngBytes();
+    const firstPick = pngBytes();
+    const secondPick = pngBytes();
+    const images = new Map<Uint8Array, CanvasImageSource>([
+      [committedBytes, { marker: 'committed' } as unknown as CanvasImageSource],
+      [firstPick, { marker: 'first' } as unknown as CanvasImageSource],
+      [secondPick, { marker: 'second' } as unknown as CanvasImageSource],
+    ]);
+    const decode = vi.fn(async (bytes: Uint8Array) => images.get(bytes) ?? null);
+    const committed = { source: 'maps/derle-world.png', meta: FULL_WORLD_META };
+    const staging = new BasemapStaging();
+
+    const ports = createAddHostPorts(mount, {
+      baseMap: () => displayedBaseMapInput(committed, committedBytes, staging.peek()),
+      decodeBaseMapImage: decode,
+    });
+    const stop = staging.subscribe(() => ports.redraw());
+    await flush();
+    const lastDrawn = (): unknown => ctx.drawnImages[ctx.drawnImages.length - 1];
+    expect(lastDrawn()).toBe(images.get(committedBytes));
+
+    // 選ぶ → 地図に出る。
+    staging.stage({ source: committed.source, meta: FULL_WORLD_META, bytes: firstPick }, staging.begin());
+    await flush();
+    expect(lastDrawn()).toBe(images.get(firstPick));
+
+    // 選び直す → 最後に選んだものが出る。
+    staging.stage({ source: committed.source, meta: FULL_WORLD_META, bytes: secondPick }, staging.begin());
+    await flush();
+    expect(lastDrawn()).toBe(images.get(secondPick));
+
+    // 捨てる（［キャンセル］・Esc・×）→ 元の画像へ戻る。元の画像の復号は 1 回のまま。
+    staging.discard();
+    await flush();
+    expect(lastDrawn()).toBe(images.get(committedBytes));
+    expect(decode.mock.calls.filter(([b]) => b === committedBytes)).toHaveLength(1);
+
+    stop();
+    ports.dispose();
+    mount.remove();
+  });
+
+  it('B180: 同梱の地図のプロジェクトでも、選んで置いた画像を地図に出す（参照ごと置いたものを読む）', async () => {
+    const ctx = stubCanvas();
+    const mount = document.createElement('div');
+    document.body.appendChild(mount);
+
+    const picked = pngBytes();
+    const PICKED_IMG = { marker: 'picked' } as unknown as CanvasImageSource;
+    const decode = vi.fn(async () => PICKED_IMG);
+    const loadPreset = vi.fn(async () => PRESET_IMG);
+    const staging = new BasemapStaging();
+
+    const ports = createAddHostPorts(mount, {
+      baseMap: () => displayedBaseMapInput(presetInput, presetInput.bytes, staging.peek()),
+      decodeBaseMapImage: decode,
+      loadPresetBaseMapImage: loadPreset,
+    });
+    const stop = staging.subscribe(() => ports.redraw());
+    await flush();
+    const lastDrawn = (): unknown => ctx.drawnImages[ctx.drawnImages.length - 1];
+    expect(lastDrawn()).toBe(PRESET_IMG);
+
+    staging.stage({ source: 'assets/basemap.img', meta: FULL_WORLD_META, bytes: picked }, staging.begin());
+    await flush();
+    expect(lastDrawn()).toBe(PICKED_IMG);
+
+    staging.discard();
+    await flush();
+    expect(lastDrawn()).toBe(PRESET_IMG);
+
+    stop();
     ports.dispose();
     mount.remove();
   });

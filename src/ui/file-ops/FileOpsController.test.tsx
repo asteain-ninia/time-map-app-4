@@ -1917,6 +1917,48 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     expect(onBaseMapImageChange).toHaveBeenLastCalledWith(original);
   });
 
+  it('B180: 選んで置いただけ（地図に出しているあいだ）の上書き保存は元のバイトを書き、捨てても未保存の印・表示用のバイトは動かない', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const png = validPng();
+    const saved: SaveRequest[] = [];
+    const save = vi.fn(async (req: SaveRequest) => { saved.push(req); return { ok: true as const, path: '/tmp/p.gimoza' }; });
+    const api = makeApi({ openImage: vi.fn(async () => png), save, saveAs: save });
+    let run: (() => Promise<void>) | null = null;
+    const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
+    const onBaseMapImageChange = vi.fn();
+    const staging = new BasemapStaging();
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+        registerBasemapReplace={registerBasemapReplace} onBaseMapImageChange={onBaseMapImageChange}
+        basemapStaging={staging} />,
+    );
+    const original = staging.readCurrentBytes()!;
+    const domainBefore = store.getState().domain;
+
+    await act(async () => { await run!(); });
+    // 地図に出るのは置いたもの（表示の読み口が置き場を読む）。店・保存用・表示用のバイトは元のまま。
+    expect(staging.peek()?.bytes).toBe(png);
+    expect(staging.readCurrentBytes()).toBe(original);
+    expect(store.getState().domain).toBe(domainBefore);
+    expect(store.getState().projectDirty).toBe(false);
+
+    // 置いているあいだの上書き保存: 書くのは元の背景地図（選んだ画像は混ざらない）。
+    await dispatchSave(registry);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.baseMapImage).toBe(original);
+    expect(saved[0]!.baseMapImage).not.toBe(png);
+    expect(staging.peek()?.bytes).toBe(png);
+
+    // 捨てる（［キャンセル］・Esc・×）: 何も残らない。
+    act(() => { staging.discard(); });
+    expect(staging.peek()).toBeNull();
+    expect(staging.readCurrentBytes()).toBe(original);
+    expect(store.getState().domain).toBe(domainBefore);
+    expect(store.getState().projectDirty).toBe(false);
+    expect(onBaseMapImageChange).not.toHaveBeenCalled();
+  });
+
   it('F1: a basemap replace is DROPPED while a load holds the file-ops mutex (repair dialog open)', async () => {
     // The repro: an inconsistent Open suspends at the repair dialog, HOLDING the mutex.
     // A registered replace runner firing now must be serialized behind it (dropped),

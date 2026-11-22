@@ -10,6 +10,13 @@
 // 持たない。バイトは「背景地図の参照（オブジェクト）→ 画像」の弱い対応表（WeakMap）に、**1 つのまま**
 // 置く。取り消し・やり直しで根の背景地図の参照が変わったら、対応表から引いて保存用・表示用のバイトを
 // 合わせる（`FileOpsController` の購読）。参照が履歴から外れれば、バイトも一緒に解放される。
+//
+// **置いてあるあいだの表示（B180。所有者の裁定）**: 選んだ画像は、設定を開いているあいだだけ地図に出す。
+// 出すのは表示の読み口（`displayedBaseMapInput`）が「置いたもの、無ければ確定済み」を読むからで、店・
+// 保存用のバイト・未保存の印には触らない。だから捨てれば（［キャンセル］・Esc・×）元の画像へ戻り、
+// 置いているあいだの上書き保存・自動保存は確定済みのバイトを書く。置き場が変わったら合図を出し、
+// 地図はそれで描き直す。画像の復号は描画側が `createImageBitmap` で行い（Object URL は作らない）、
+// 復号の覚えはバイトの参照への弱い対応表なので、捨てたバイトは置き場が手放した時点で解放できる。
 
 import type { EquirectangularMeta } from '../../domain/basemap/index';
 
@@ -26,6 +33,26 @@ export class BasemapStaging {
   private generation = 0;
   private readonly bytesByRef = new WeakMap<object, Uint8Array>();
   private currentBytes: () => Uint8Array | undefined = () => undefined;
+  private readonly listeners = new Set<() => void>();
+
+  /** 置いたものが変わった（置いた・捨てた・取り出した）ときの合図を受ける。返す関数で外す。 */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private setStaged(next: StagedBaseMap | null): void {
+    if (this.staged === next) return;
+    this.staged = next;
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  /** 置いたものを、取り出さずに読む（表示の読み口が使う）。 */
+  peek(): StagedBaseMap | null {
+    return this.staged;
+  }
 
   /** 画像を選び始める。返す印を `stage` に渡す（GPT の審査: 捨てたあとに終わった処理を登録しない）。 */
   begin(): number {
@@ -36,7 +63,7 @@ export class BasemapStaging {
   /** 選んだ画像を置く（前に置いたものは捨てる）。`ticket` が古い（捨てた・選び直した）なら登録しない。 */
   stage(next: StagedBaseMap, ticket: number): void {
     if (ticket !== this.generation) return;
-    this.staged = next;
+    this.setStaged(next);
   }
 
   /** 置いたものがあるか。 */
@@ -47,14 +74,14 @@ export class BasemapStaging {
   /** 置いたものを取り出す（取り出すと空になる）。 */
   take(): StagedBaseMap | null {
     const out = this.staged;
-    this.staged = null;
+    this.setStaged(null);
     return out;
   }
 
   /** 置いたものを捨てる（設定の［キャンセル］・板を閉じたとき）。 */
   discard(): void {
     this.generation += 1;
-    this.staged = null;
+    this.setStaged(null);
   }
 
   /** いまの保存用のバイトの読み口（`FileOpsController` が結ぶ）。 */
@@ -75,4 +102,18 @@ export class BasemapStaging {
   bytesOf(ref: object): Uint8Array | undefined {
     return this.bytesByRef.get(ref);
   }
+}
+
+/**
+ * 地図に出す背景地図の入力を決める（B180）: 置いてあるもの（設定で選んで［保存］を待っている画像）が
+ * あればその参照・範囲・バイトの 3 つを、無ければ確定済みの参照とバイトを返す。参照ごと置いたものを
+ * 読むのは、同梱の地図のプロジェクトではバイトだけ替えても描画側が同梱の地図を選ぶため。
+ */
+export function displayedBaseMapInput(
+  committed: { readonly source: string; readonly meta: EquirectangularMeta },
+  committedBytes: Uint8Array,
+  staged: StagedBaseMap | null,
+): { readonly source: string; readonly meta: EquirectangularMeta; readonly bytes: Uint8Array } {
+  if (staged !== null) return { source: staged.source, meta: staged.meta, bytes: staged.bytes };
+  return { source: committed.source, meta: committed.meta, bytes: committedBytes };
 }
