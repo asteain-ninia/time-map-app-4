@@ -94,6 +94,14 @@ describe('状態行のカーソル座標 — カメラが変わったときの�
     expect(cursor.get()).toEqual({ lon: 40, lat: 16 });
   });
 
+  it('間引きの間に動いた最後の位置は、時間が経てば出る（保留が成り立っている）', () => {
+    move();
+    move(200, 80);
+    expect(cursor.get()).toEqual({ lon: 25, lat: 12.5 });
+    vi.advanceTimersByTime(1000);
+    expect(cursor.get()).toEqual({ lon: 50, lat: 20 });
+  });
+
   it('保留中の出し直しがあっても、地図の外へ出たら出ない', () => {
     move();
     // 間引きの間に 2 回目を入れて、保留の出し直しを作る。
