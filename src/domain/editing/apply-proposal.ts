@@ -2128,6 +2128,28 @@ export function applyAffiliationProposal(
     }
     histories = result.project.histories;
   }
+  // 行き先が確定の年には **集約地物** でも、後の年に形を持つ末端へ戻る記録を持つことがある（末端へ地物を移した
+  // 後、その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）。手順 3b で移した地物がその年にも行き先の
+  // 下に居るなら、その記録も同じ 1 本で集約地物 ＋ 直轄領に作り替える（作り替えないと「子を持つ末端」が残る）。
+  // 直轄領は、行き先が前から持っているものがあれば使い回す（所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。
+  // 末端へ戻る記録が無ければ何も変わらない。形が解けなければ、上と同じ断りで確定させない。
+  const laterLeafParents = new Set<FeatureId>();
+  for (const id of snapshot.targetIds) {
+    const parentId = afterById.get(id)?.parentId;
+    if (parentId !== undefined && !createdSet.has(parentId) && !promotedLeafIds.has(parentId)) {
+      laterLeafParents.add(parentId);
+    }
+  }
+  for (const parentId of laterLeafParents) {
+    const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), parentId, calendar, {
+      reuseExistingDirectDomain: true,
+    });
+    if (result.kind === 'failed') {
+      const { at, leaf, stage } = result.failure;
+      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage);
+    }
+    if (result.kind === 'materialized') histories = result.project.histories;
+  }
   const touchedParents = new Set<FeatureId>();
   for (const plan of carryPlans) {
     if (plan.oldParentId !== undefined) touchedParents.add(plan.oldParentId);

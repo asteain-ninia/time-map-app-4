@@ -789,6 +789,92 @@ describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の�
   });
 });
 
+// 行き先が確定の年には集約地物でも、後の年に形を持つ末端へ戻る記録を持つことがある（末端へ地物を移した後、
+// その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）。移した地物がその年にも行き先の下に居るなら、
+// その記録も集約地物 ＋ 直轄領に作り替える（確定の年に末端だった行き先と同じ扱い。2026-11-22 の GPT の再審査。
+// 直す前は「子を持つ末端」が残り、読み込みの検査が shape-preservation:leaf-with-children と言った）。
+describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ', () => {
+  /** その年の `parentId` の直轄領の id（無ければ null）。 */
+  const directDomainIdAt = (root: DomainProject, parentId: string, year: number): string | null => {
+    const dd = featuresAt(root, year).find(
+      (f) => f.kind === 'leaf' && f.directDomain === true && f.parentId === fid(parentId),
+    );
+    return dd === undefined ? null : String(dd.id);
+  };
+
+  it('B は 3200 年に州 C を持ち、3300 年に C が終わって末端へ戻る。3200 年に A を B へ移すと、3300 年からの B も集約地物 ＋ 直轄領になる', () => {
+    const a = leafTile('A', 0, 0, 10, 10);
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    const b33 = leafTile('B', 20, 0, 10, 10);
+    const root: DomainProject = {
+      ...project(),
+      histories: [
+        ownSeries('A', [[0, a.feature, a.vertices]]),
+        ownSeries('B', [
+          [0, aggregate('B', ['C']), []],
+          [3300, b33.feature, b33.vertices],
+        ]),
+        ownSeries('C', [[0, c.feature, c.vertices, 3300]]),
+      ],
+    };
+    expect(issues(root)).toEqual([]);
+    const { next } = reparent(root, ['A'], parentExisting(fid('B')), 3200);
+    expect(childIdsAt(next, 'B', 3200)).toEqual(['A', 'C']);
+    expect(parentAt(next, 'A', 3300)).toBe('B');
+    expect(kindAt(next, 'B', 3300)).toBe('aggregate');
+    expect(directDomainBoxAt(next, 'B', 3300)).toBe('20..30 x 0..10');
+    expect(directDomainBoxAt(next, 'B', 3200)).toBeNull();
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('アプリの操作で作る形: P を D1 へ移し（3500 年に P は R へ去る）、次に 3300 年に Q を D1 へ移す。3500 年からの D1 も集約地物で、直轄領は 1 つのまま', () => {
+    let root = reparent(project([0]), ['P'], parentExisting(fid('R')), 3500).next;
+    root = reparent(root, ['P'], parentExisting(fid('D1')), 3200).next;
+    // ここまでで、D1 は 3200〜3500 年だけ集約地物 ＋ 直轄領で、3500 年から末端へ戻っている。
+    expect(kindAt(root, 'D1', 3200)).toBe('aggregate');
+    expect(kindAt(root, 'D1', 3500)).toBe('leaf');
+    const before = directDomainIdAt(root, 'D1', 3200);
+    expect(before).not.toBeNull();
+
+    const { next } = reparent(root, ['Q'], parentExisting(fid('D1')), 3300);
+    expect(parentAt(next, 'Q', 3600)).toBe('D1');
+    expect(kindAt(next, 'D1', 3500)).toBe('aggregate');
+    expect(kindAt(next, 'D1', 3600)).toBe('aggregate');
+    // 直轄領は前からあるものを使い回す（1 つの上位領域に直轄領は 1 つ）。
+    for (const year of [3200, 3300, 3500, 3600]) expect(directDomainIdAt(next, 'D1', year)).toBe(before);
+    expect(directDomainBoxAt(next, 'D1', 3600)).toBe('0..10 x 40..50');
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('後の年に末端へ戻った記録の形が解けなければ、その年と地物を持つ断りを投げて確定しない', () => {
+    const a = leafTile('A', 0, 0, 10, 10);
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    const b33 = leafTile('B', 20, 0, 10, 10);
+    const root: DomainProject = {
+      ...project(),
+      histories: [
+        ownSeries('A', [[0, a.feature, a.vertices]]),
+        ownSeries('B', [
+          [0, aggregate('B', ['C']), []],
+          [3300, b33.feature, b33.vertices.slice(0, 3)],
+        ]),
+        ownSeries('C', [[0, c.feature, c.vertices, 3300]]),
+      ],
+    };
+    let thrown: unknown;
+    try {
+      reparent(root, ['A'], parentExisting(fid('B')), 3200);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(AffiliationDirectDomainError);
+    expect((thrown as AffiliationDirectDomainError).at.year).toBe(3300);
+    expect(String((thrown as AffiliationDirectDomainError).featureId)).toBe('B');
+  });
+});
+
 // 結ぶにも同じ形の写しがあった（§5.44）: 結果の地物の上位領域に後の記録があると、その年から子の並びに載らない。
 describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
   it('上位領域に後の記録（3500 年）があっても、その年の子の並びに結果の地物が載る', () => {
