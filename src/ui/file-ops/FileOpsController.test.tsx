@@ -1959,6 +1959,62 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     expect(onBaseMapImageChange).not.toHaveBeenCalled();
   });
 
+  // B180: 置いた画像は設定を開いているあいだ地図に出る。設定を開いたまま別のプロジェクトへ替わったら
+  // （ファイルを落として読み込む・新規）、置いたものを捨てる。残ると、前に選んだ画像が別のプロジェクトの
+  // 上に出たままになり、設定の［保存］でそのプロジェクトへ入ってしまう。
+  describe('B180: 置いたまま別のプロジェクトへ替わったら、置いた画像を捨てる', () => {
+    async function mountAndStage(apiOverrides: Parameters<typeof makeApi>[0] = {}): Promise<{
+      registry: CommandRegistry;
+      staging: BasemapStaging;
+      handlers: FileDropHandlers;
+    }> {
+      const store = makeStore();
+      const registry = new CommandRegistry();
+      const api = makeApi({ openImage: vi.fn(async () => validPng()), ...apiOverrides });
+      let run: (() => Promise<void>) | null = null;
+      const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
+      let handlers: FileDropHandlers | null = null;
+      const registerDropTarget: DropTargetHook = (h) => { handlers = h; return () => {}; };
+      const staging = new BasemapStaging();
+      render(
+        <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+          registerBasemapReplace={registerBasemapReplace} registerDropTarget={registerDropTarget}
+          onBaseMapImageChange={vi.fn()} basemapStaging={staging} />,
+      );
+      await act(async () => { await run!(); });
+      expect(staging.has()).toBe(true);
+      return { registry, staging, handlers: handlers! };
+    }
+    const dropEvent = (): React.DragEvent =>
+      ({
+        preventDefault: vi.fn(),
+        dataTransfer: { files: [Object.assign(new File([], 'p.gimoza'), { path: '/abs/p.gimoza' })] },
+      }) as unknown as React.DragEvent;
+
+    it('落としたファイルの読み込みが反映されたら捨てる', async () => {
+      const loadDropped = vi.fn(async () => okLoad());
+      const { staging, handlers } = await mountAndStage({ loadDropped });
+      await act(async () => { handlers.onDrop(dropEvent()); });
+      await waitFor(() => expect(loadDropped).toHaveBeenCalled());
+      await waitFor(() => expect(staging.has()).toBe(false));
+    });
+
+    it('新規でも捨てる', async () => {
+      const { registry, staging } = await mountAndStage();
+      await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+      await waitFor(() => expect(staging.has()).toBe(false));
+    });
+
+    it('読み込みが修復の中止で反映されなかったら、置いたものは残る（プロジェクトは替わっていない）', async () => {
+      const { staging, handlers } = await mountAndStage({ loadDropped: vi.fn(async () => brokenLoad()) });
+      await act(async () => { handlers.onDrop(dropEvent()); });
+      await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
+      await act(async () => { fireEvent.click(screen.getByTestId('repair-abort')); });
+      await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument());
+      expect(staging.has()).toBe(true);
+    });
+  });
+
   it('F1: a basemap replace is DROPPED while a load holds the file-ops mutex (repair dialog open)', async () => {
     // The repro: an inconsistent Open suspends at the repair dialog, HOLDING the mutex.
     // A registered replace runner firing now must be serialized behind it (dropped),

@@ -1041,6 +1041,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // before/independent of the commit could paint an intermediate frame whose domain
         // still names the OLD base map while the bytes are the NEW one — a wasted decode of
         // a mismatched desiredKey. Confirmed-then-push removes that wasted intermediate.
+        //
+        // B180: 設定で選んで置いてある背景地図の画像は、替わる前のプロジェクトのために選んだもの。
+        // 設定を開いたまま別のファイルが反映されたら（落としたファイルの読み込みは設定を開いていても
+        // 届く）ここで捨てる。残すと、新しいプロジェクトの上に出たままになり、設定の［保存］で入る。
+        staging.discard();
         promotePendingAssets();
         // 修復していない普通のファイルなら、いまの中身がそのファイルの中身（上書き保存で書くのを省く相手）。
         // 修復した中身・世代から戻した中身は、そのパスのファイルと違うので覚えない（次の保存は書く）。
@@ -1329,6 +1334,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // ファイルの名前が出て、一覧と世代の数も前のファイルのものになっていた。待たない ――
       // 次の保存はこのあとに送られるので、主プロセスは先にこれを受け取る（commitLoadedPath と同じ）。
       if (api !== null) void api.forgetSaveTarget().catch(() => undefined);
+      // B180: 設定で選んで置いてある背景地図の画像も、前のプロジェクトのものなので捨てる（読み込みと同じ）。
+      staging.discard();
       // BUG #6 fix: a new project has NO loaded assets — drop any retained base-map
       // bytes from a previously-loaded project so 新規 after a load does not
       // write the old project's map image into the new file (教訓 5.2 全経路で破棄).
