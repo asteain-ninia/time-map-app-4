@@ -387,7 +387,9 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
     const store = makeStore();
     const registry = new CommandRegistry();
     const save = vi.fn(async () => ({ ok: true as const, path: '/tmp/saveas.gimoza' }));
-    const saveAs = vi.fn(async () => ({ ok: true as const, path: '/tmp/saveas.gimoza' }));
+    // 保存A の書き込みは止めておく（書いている間に編集して、保存B に書く中身を持たせる。B210 (1)）。
+    let releaseSaveAs!: (r: SaveResponse) => void;
+    const saveAs = vi.fn(() => new Promise<SaveResponse>((resolve) => { releaseSaveAs = resolve; }));
     let rejectCommit!: (e: unknown) => void;
     const commitLoadedPath = vi.fn(
       () => new Promise<boolean>((_resolve, reject) => { rejectCommit = reject; }),
@@ -417,7 +419,10 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
 
     // 4) 保存A は実行時に生の保存先（null）を読み直して名前を付けて保存へ落ちる。保存B は、A が決めた
     //    新しい先へ上書き保存する。前のファイル（主プロセスが指したまま）へ plain-save した保存は無い。
+    //    保存B は番が来たときに中身を比べる（A と同じなら書かない）ので、A を書いている間に 1 つ変える。
     await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
+    await touch(store);
+    await act(async () => { releaseSaveAs({ ok: true, path: '/tmp/saveas.gimoza' }); });
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(saveAs.mock.invocationCallOrder[0]!).toBeLessThan(save.mock.invocationCallOrder[0]!);
   });
@@ -1157,6 +1162,44 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     await act(async () => { store.getState().applyUndoRedoResult(a, createCommandResult({})); });
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+  });
+
+  // B210 (1) の GPT の審査: 中身がファイルと同じでも未保存の印が立っていることがある（作業のまとまりを作って
+  // ［やめる］で解いた）。書かないだけで印を残すと、未保存の確認の［保存して続行］が同じ確認を出し続けた。
+  const bundleOn = (store: StoreApi<SessionStore<DomainProject>>): void => {
+    store.getState().setBundle({
+      presetId: 'kana-area',
+      label: '仮名',
+      kind: BUNDLE_KIND.Expression,
+      expression: '付近の領域[0-9]+$',
+      members: [{ featureId: asFeatureId('a'), baselineName: 'a', baselineKindLabel: '' }],
+      cursor: 0,
+      createdAt: '2026-09-05T00:00:00.000Z',
+    });
+  };
+
+  it('まとまりを作って解いたあとの Ctrl+S: 書かずに「変更はありません」と言い、未保存の印を下ろす', async () => {
+    const { store, registry, api, statusMessages } = await renderLoaded(async () => okLoad());
+    await act(async () => { bundleOn(store); store.getState().setBundle(null); });
+    expect(store.getState().projectDirty).toBe(true);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    expect(statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges);
+    expect(api.save).not.toHaveBeenCalled();
+    expect(store.getState().projectDirty).toBe(false);
+  });
+
+  it('まとまりを作って解いたあとの未保存の確認で［保存して続行］: 書かずに先へ進む（同じ確認を出し続けない）', async () => {
+    const { store, registry, api } = await renderLoaded(async () => okLoad());
+    await act(async () => { bundleOn(store); store.getState().setBundle(null); });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+    await act(async () => { fireEvent.click(screen.getByTestId('unsaved-save')); });
+    const confirm = screen.queryByTestId('overwrite-confirm');
+    if (confirm !== null) await act(async () => { fireEvent.click(confirm); });
+    // 新規になった（主プロセスへ「保存先なし」を伝えるのは新規の初期化だけ）。
+    await waitFor(() => expect(api.forgetSaveTarget).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
+    expect(api.save).not.toHaveBeenCalled();
+    expect(store.getState().projectDirty).toBe(false);
   });
 
   it('名前を付けて保存は、変更が無くても今までどおり書く', async () => {
@@ -2659,6 +2702,50 @@ describe('B180 ①: 一度も保存していない新規でも、差し替えを
   });
 });
 
+describe('B195: 起動直後の空のプロジェクト（［新規］を押していない）も、取り消して元へ戻せば未保存の印が消える', () => {
+  /** App と同じ作り方の店（起動直後の空のプロジェクトを保存済みの基準にする）。 */
+  function startupStore(): StoreApi<SessionStore<DomainProject>> {
+    return createSessionStore<DomainProject>({
+      initialDomain: buildEmptyProject(),
+      initialDomainIsSaved: true,
+      domainEquals: projectsEqual,
+    });
+  }
+
+  it('起動直後 → 地物を足す → 取り消し で projectDirty が false に戻る', async () => {
+    const store = startupStore();
+    const registry = new CommandRegistry();
+    render(<FileOpsController store={store} registry={registry} api={makeApi()} calendar={CAL} />);
+
+    const before = store.getState().domain;
+    act(() => { store.getState().applyCommandResult(oneTileDomain(), createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(true);
+
+    act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(false);
+  });
+
+  it('起動直後 → 背景地図を差し替え → 取り消し で projectDirty が false に戻る', async () => {
+    const store = startupStore();
+    const registry = new CommandRegistry();
+    const staging = new BasemapStaging();
+    render(
+      <FileOpsController store={store} registry={registry} api={makeApi()} calendar={CAL}
+        basemapStaging={staging} onBaseMapImageChange={vi.fn()} />,
+    );
+
+    const before = store.getState().domain;
+    staging.remember(before.baseMap, staging.readCurrentBytes()!);
+    const nextRef = { source: REPLACED_BASEMAP_SOURCE, meta: before.baseMap.meta };
+    staging.remember(nextRef, validPng());
+    act(() => { store.getState().applyCommandResult({ ...before, baseMap: nextRef }, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(true);
+
+    act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(false);
+  });
+});
+
 describe('B180 ① の GPT の審査: 書いている間の取り消しと、世代から開いた中身', () => {
   /** 設定の確定と同じ手順で、背景地図の参照とバイトを入れ替える（取り消しの戻り先は呼び手が持つ）。 */
   function replaceTo(
@@ -2749,7 +2836,8 @@ describe('B180 ① の GPT の審査: 書いている間の取り消しと、世
 // 開き、残った板で［このまま保存する］を押すと、新しく開いたファイルの中身が、確認していない
 // そのファイルへ書かれていた。板の覆いは地図の上に敷かれているが、落とした操作は覆いから
 // `#app-shell` の受け口まで上ってくる（ここではコントローラ自身の受け口が同じ役をする）。
-describe('B197: 保存の前の確認の板を出している間に別のファイルを開いても、そのファイルへ書かない', () => {
+// B210（2026-11-22 の所有者の答え）: 板を出している間に落としたファイルは、黙って開かない。答えたあとも開かない。
+describe('B197 / B210: 保存の前の確認の板を出している間に落としたファイルは開かず、そのファイルへ書かない', () => {
   function loadOf(path: string, token: string): LoadResponse {
     return {
       ok: true,
@@ -2766,7 +2854,13 @@ describe('B197: 保存の前の確認の板を出している間に別のファ�
     });
   }
 
-  it('A の板 → B を落とす → 板で［このまま保存する］: A の中身を A へ書いてから B を開き、B の中身は書かない', async () => {
+  /** A を開いて一度保存し、年をまたぐ食い違いを作って Ctrl+S → 保存の前の確認の板を出したまま B を落とす。 */
+  async function dropWhilePreSave(): Promise<{
+    store: StoreApi<SessionStore<DomainProject>>;
+    api: TimeMapApi;
+    saveReqs: SaveRequest[];
+    statusMessages: StatusMessageStore;
+  }> {
     const store = makeStore();
     const registry = new CommandRegistry();
     const statusMessages = new StatusMessageStore();
@@ -2794,22 +2888,56 @@ describe('B197: 保存の前の確認の板を出している間に別のファ�
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
     expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
 
-    // 3) 板を出したまま、覆いの上へ B を落とす。開くは走っている保存（板を待っている）が終わるまで待つので、
-    //    未保存の確認はまだ出ず、B もまだ読まない（B202 (b)）。
+    // 3) 板を出したまま、覆いの上へ B を落とす。開かず、未保存の確認も出さず、状態行にも何も出さない。
+    statusMessages.clear();
     await act(async () => { dropOn(screen.getByTestId('file-ops-backdrop'), '/tmp/b.gimoza'); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
     expect(api.loadDropped).not.toHaveBeenCalled();
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(statusMessages.get()).toBeNull();
+    return { store, api, saveReqs, statusMessages };
+  }
+
+  it('A の板 → B を落とす → 板で［このまま保存する］: A の中身を A へ書き、B は開かない', async () => {
+    const { store, api, saveReqs } = await dropWhilePreSave();
 
     // 4) 板で［このまま保存する］: 頼んだとおり A の中身（履歴 2 本）を A へ書く。
     await act(async () => { fireEvent.click(screen.getByTestId('pre-save-confirm')); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     expect(saveReqs[1]!.manifest.histories).toHaveLength(2);
 
-    // 5) 書けたので未保存ではない。B はそのまま開き、B の中身はどこへも書かれない。
+    // 5) 書けたので未保存ではない。落とした B は答えたあとも開かず、どこへも書かない。
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api.loadDropped).not.toHaveBeenCalled();
+    expect(store.getState().domain.histories).toHaveLength(2);
+    expect(api.save).toHaveBeenCalledTimes(2);
+  });
+
+  it('A の板 → B を落とす → 板で［やめる］: 何も書かず、B は開かない', async () => {
+    const { store, api } = await dropWhilePreSave();
+
+    await act(async () => { fireEvent.click(screen.getByTestId('pre-save-cancel')); });
+    await waitFor(() => expect(screen.queryByTestId('pre-save-dialog')).toBeNull());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api.save).toHaveBeenCalledTimes(1);
+    // 未保存の確認も出さない（落とした B を開く流れそのものが無い）。
+    expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
+    expect(api.loadDropped).not.toHaveBeenCalled();
+    expect(store.getState().domain.histories).toHaveLength(2);
+    expect(store.getState().projectDirty).toBe(true);
+  });
+
+  it('板を閉じたあとに落としたファイルは、いつもどおり開く', async () => {
+    const { store, api } = await dropWhilePreSave();
+    await act(async () => { fireEvent.click(screen.getByTestId('pre-save-confirm')); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+
+    await waitFor(() => expect(screen.queryByTestId('pre-save-dialog')).toBeNull());
+    await act(async () => { dropOn(screen.getByTestId('file-ops-dropzone'), '/tmp/b.gimoza'); });
     await waitFor(() => expect(api.loadDropped).toHaveBeenCalledWith('/tmp/b.gimoza'));
     await waitFor(() => expect(store.getState().domain.histories).toHaveLength(0));
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(api.save).toHaveBeenCalledTimes(2);
   });
 });
@@ -2894,6 +3022,35 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
     expect(statusMessages.get()?.text).not.toBe(OVERWRITE_STRINGS.noChanges);
     await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
     // 並んだ 2 本目が、いまの中身（取り消したあと）を書く。
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+    await act(async () => { releases[1]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+  });
+
+  // B210 (1): 並んだ保存は、自分の番が来たときに比べる。書いている中身と同じなら、もう 1 回は書かない
+  // （バックアップの世代を 1 つ無駄に使っていた）。
+  it('(d) 書いている間に、何も変えずに Ctrl+S: 書き終わったあとで「変更はありません」と言い、もう 1 回は書かない', async () => {
+    const { store, registry, api, statusMessages, releases } = await renderOpenedWithHeldSave();
+    const a = store.getState().domain;
+    await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
+    await settle();
+    await waitFor(() => expect(statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges));
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(store.getState().projectDirty).toBe(false);
+  });
+
+  it('(e) 書いている間に何も変えずに Ctrl+S したが、前の書き込みが失敗した: 並んだ保存が書く', async () => {
+    const { store, registry, api, releases } = await renderOpenedWithHeldSave();
+    const a = store.getState().domain;
+    await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    await act(async () => { releases[0]!({ ok: false, reason: 'write-failed', message: 'disk full' }); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     await act(async () => { releases[1]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));

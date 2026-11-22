@@ -1039,6 +1039,13 @@ export interface CreateSessionStoreOptions<S> {
    * gregorian calendar (FR-67 initial 暦設定), matching the timeline hook.
    */
   readonly calendar?: Calendar;
+  /**
+   * 真なら `initialDomain` と初期のプロジェクト設定を、保存済み（未保存の印が付かない）の基準にする
+   * （B195）。起動直後の空のプロジェクトは［新規］と同じ中身なので、編集を取り消して戻れば印が消える
+   * べきだが、基準は読み込み・新規・保存でしか作られず、起動直後はどれも通らないので、取り消しても
+   * 印が残っていた。偽（既定）なら基準を作らず、一度も保存していない扱いで始める。
+   */
+  readonly initialDomainIsSaved?: boolean;
   /** Initial session overrides (mostly for tests). */
   readonly initial?: Partial<
     Pick<
@@ -1108,7 +1115,8 @@ export function createSessionStore<S>(
   // 全 undo 後の dirty 解消). It is the ONE reference an undo / redo compares against
   // to decide whether the project is back to its saved state. It is set by EVERY
   // clean-baseline path (markProjectSaved on save, and the LOAD / NEW reflects which
-  // establish a fresh clean baseline) and stays null until the first save / load /
+  // establish a fresh clean baseline, plus the startup project when
+  // `initialDomainIsSaved` — B195) and stays null until the first save / load /
   // new — while null, an undo / redo can never be "clean" (a never-saved project is
   // always treated dirty once edited). It lives as a closure variable (not store
   // state) because it is internal bookkeeping no subscriber renders; the store keeps
@@ -1159,6 +1167,13 @@ export function createSessionStore<S>(
   // 直すときも比べる。束は丸ごと差し替えるので参照で比べる。`undefined` は基準が無い（一度も保存して
   // いない）。
   let savedBundle: Bundle | null | undefined = undefined;
+
+  // 起動直後の空のプロジェクトを基準にする（B195。`initialDomainIsSaved`）。束は起動直後は無い。
+  if (options.initialDomainIsSaved === true) {
+    savedDomain = options.initialDomain;
+    savedProjectSettings = init.projectSettings ?? DEFAULT_PROJECT_SETTINGS;
+    savedBundle = DEFAULT_LEDGER_STATE.bundle;
+  }
 
   // Build the initial selection TRUTH (U22 SelectionState) from the test/init
   // overrides, then derive the mirrors from it — there is no second source.

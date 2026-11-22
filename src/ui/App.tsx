@@ -393,6 +393,8 @@ export function App(): JSX.Element {
     () =>
       createSessionStore<DomainRoot>({
         initialDomain: buildEmptyProject(),
+        // 起動直後の空のプロジェクトも［新規］と同じく保存済みの基準にする（B195）。
+        initialDomainIsSaved: true,
         // bughunt (全 undo 後の dirty 解消): the store recomputes dirty after an undo /
         // redo by comparing the restored domain to the last-saved baseline. Commands
         // rebuild state via Immer, so the restored reference is value-equal-but-new — we

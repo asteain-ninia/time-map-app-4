@@ -670,6 +670,19 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(true);
     });
 
+    it('initialDomainIsSaved: the startup project is the clean baseline, so undo back to it reads clean (B195)', () => {
+      const store = createSessionStore<TestDomain>({
+        initialDomain: { tag: 'd0' },
+        initialDomainIsSaved: true,
+        domainEquals: (a, b) => a.tag === b.tag,
+      });
+      expect(store.getState().projectDirty).toBe(false);
+      store.getState().applyCommandResult({ tag: 'd1' }, edit);
+      expect(store.getState().projectDirty).toBe(true);
+      store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
+      expect(store.getState().projectDirty).toBe(false);
+    });
+
     it('undo to a state that differs from the saved baseline stays dirty', () => {
       const store = dirtyStore();
       // Save at d1 (the baseline is d1, not d0).

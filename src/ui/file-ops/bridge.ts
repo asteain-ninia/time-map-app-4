@@ -70,6 +70,17 @@ export interface FileOpsHost {
    */
   readonly preSaveGate?: (origin: SaveOrigin) => Promise<PreSaveGateResult>;
   /**
+   * 書く中身が、いまの保存先へ最後に書けた（開いた）中身と同じなら、いまの中身を保存済みの基準にして
+   * （未保存の印を下ろして）真を返す（B210 (1)）。上書き保存（`'save'`）は、列で自分の番が来たときに
+   * これを呼び、真なら書かずに {@link SAVE_OUTCOME.Unchanged} を返す。書いている間に押した Ctrl+S は、
+   * 頼んだ時点では前の書き込みの結果が分からないので列に並ぶ。番が来た時点なら前の書き込みは終わって
+   * いて、成功していればこの比べの相手が書けた中身に替わっている。
+   * 印を下ろすのは、中身が同じでも印が立っていることがあるから（作業のまとまりを作って解いた）。
+   * 下ろさないと、未保存の確認の［保存して続行］が同じ確認を出し続ける（GPT の審査）。
+   * 省略可（比べを持たない試験の宿主は、いつも書く）。
+   */
+  readonly adoptUnchangedContent?: () => boolean;
+  /**
    * Adopt a successful save (update save path + clear dirty, spec §A 保存後).
    *
    * `origin` は「誰が起こした保存か」（`'manual'` = 利用者の 保存 / 名前を付けて保存、
@@ -184,6 +195,11 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // needsSaveAs が名前を付けて保存へ落とす）。
     await host.loadCommitSettled();
     if (documentChanged()) return { kind: SAVE_OUTCOME.DocumentChanged };
+    // 中身がファイルと同じなら書かない（B210 (1)）。保存の前の確認の板より前に見る（同じ中身を書いた
+    // 前の保存が、もう聞いている）。
+    if (intent === 'save' && host.adoptUnchangedContent?.() === true) {
+      return { kind: SAVE_OUTCOME.Unchanged };
+    }
     // 保存の直前の整合検査（司令塔の決定 (3)）: アプリ自身が「開き直すと地物が失われる
     // ファイル」を書かないようにする。直列化された区間の中、書き出しの前に見るので、
     // 待ち行列に並んでいる間に入った編集も見たうえで止められる。年をまたぐ食い違いは
