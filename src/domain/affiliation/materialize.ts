@@ -12,20 +12,12 @@
 // なる）。教訓 5.21「削除は参照掃除と連鎖剪定まで行う」の裏返しで、こちらは
 // 「所属を動かすときは参照だけでなく記録の置き場まで動かす」。
 //
-// **記録が自分の系列とほかの地物の錨の中に分かれている地物**（ある年までは自分の系列、その先は上位領域の錨の
-// 中、など。年が重ならなければ読み込みの検査は何も言わない）も、ここで 1 本にまとめる。自分の系列が覆って
-// いない年の記録を、元の区切りのまま自分の系列へ足し、錨の中の写しは外す。同じ年に両方があれば自分の系列の
-// 側を正とする（読み込みの修復 `persistence/repair.ts` の `mergeOrphanRecordsIntoOwnSeries` と同じ向き）。
-// まとめないと、「その年の記録を書き換える」処理は錨の中の記録を、「自分の系列を切る・引き継ぐ」処理は
-// 自分の系列だけを見て食い違う（所属変更で消えるはずの上位領域が錨の中に残る・移す地物の引き継ぎの区間が
-// 空になって確定が内部エラーで止まる。B229 の審査）。
-//
 // 純粋: 入力を変更せず新しい histories を返す。呼び手はいずれも「全体差し替え」の
 // 命令なので、取り消しは構築時の histories をそのまま戻すことで対称になる
 // （系列の起こし・消しも同じ 1 段に含まれる）。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, normalizeSeries, withUniqueAnchorId, type AnchorEntry } from '../anchor-series';
+import type { AnchorEntry } from '../anchor-series';
 import { pruneVertexStore, type Feature } from '../feature';
 import { deriveAnchorId } from '../anchor-id';
 import { asAnchorId, idToString, type FeatureId } from '../ids';
@@ -34,12 +26,10 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { compare } from '../time/normalized';
 
-import { presenceOf, subtractIntervals } from './interval-edit';
-
 /** 結果: 起こした後の histories と、実際に系列を起こした地物の並び。 */
 export interface MaterializeOwnSeriesResult {
   readonly histories: readonly FeatureHistory[];
-  /** 新しく自分の系列を得た地物（もともと持っていて、錨の中の記録をまとめただけのものは含まない）。 */
+  /** 新しく自分の系列を得た地物（もともと持っていたものは含まない）。 */
   readonly materializedIds: readonly FeatureId[];
 }
 
@@ -56,9 +46,7 @@ export function hasOwnSeries(
 
 /**
  * `ownerId` の歴史の錨の中に居候している地物の id（`ownerId` 自身は除く）。
- * 自分の系列を別に持つ地物も、この錨の中に記録があれば含める（その系列が覆っていない年の記録が錨の中に
- * 残っていると、錨を切ったときに道連れで消える。{@link materializeOwnSeries} が自分の系列へまとめる）。
- * 集約地物を消す／終わらせる前に、
+ * 自分の系列を持つものは既に独立しているので除く。集約地物を消す／終わらせる前に、
  * 記録を起こすべき相手を数え上げるのに使う（孫も同じ錨に居るので一緒に拾える ―― 起こすのは
  * 孫も含めて全部。最上位にするのは直接の子だけで、それは `interval-edit.ts` が決める）。
  */
@@ -75,6 +63,7 @@ export function residentFeatureIds(
       if (f.id === ownerId) continue;
       if (seen.has(f.id)) continue;
       seen.add(f.id);
+      if (hasOwnSeries(histories, f.id)) continue;
       out.push(f.id);
     }
   }
@@ -118,8 +107,6 @@ function endOfCopy(hit: Occurrence, next: Occurrence | undefined, calendar: Cale
  * `featureIds` のうち自分の系列を持たないものについて、居候先の錨から全部の年の
  * 記録を選り分けて自分の系列を起こし、居候先の錨からは外す（FR-54〜FR-59 の
  * carry-forward の意味が保たれるよう、年の区切りは写し元をそのまま写す）。
- * 自分の系列を持つのに、ほかの地物の錨の中にも記録がある地物は、自分の系列が覆っていない年の記録を
- * 自分の系列へ足し、錨の中の写しを外す（先頭の注記）。
  *
  * - 頂点は写し元の錨から「その地物が参照する分だけ」を持って行く（単一真実源の剪定）。
  *   共有頂点は写し元にも残るので、兄弟の参照は切れない。
@@ -136,6 +123,7 @@ export function materializeOwnSeries(
   for (const id of featureIds) {
     if (seen.has(id)) continue;
     seen.add(id);
+    if (hasOwnSeries(histories, id)) continue;
     wanted.push(id);
   }
   if (wanted.length === 0) return { histories, materializedIds: [] };
@@ -167,42 +155,11 @@ export function materializeOwnSeries(
   const created: FeatureHistory[] = [];
   /** 起こした系列を置く位置: 写し元のうち最も前にある歴史の番号（直後に置く）。 */
   const placeAfter: number[] = [];
-  /** 自分の系列を持つ地物の系列へ足す、錨の中にあった記録（自分の系列の歴史の番号ごと）。 */
-  const gathered = new Map<number, readonly AnchorEntry[]>();
-  const markRemoval = (hit: Occurrence, id: FeatureId): void => {
-    const key = `${hit.historyIndex}/${hit.entryIndex}`;
-    const set = removals.get(key);
-    if (set === undefined) removals.set(key, new Set([id]));
-    else set.add(id);
-  };
 
   for (const id of wanted) {
     const hits = occurrences.get(id) ?? [];
     if (hits.length === 0) continue; // どこにも記録が無い（既に消えている）
     const ordered = [...hits].sort((a, b) => compare(a.start, b.start, calendar));
-    const ownIndex = histories.findIndex((h) => h.featureId === id);
-    const own = ownIndex >= 0 ? histories[ownIndex] : undefined;
-    if (own !== undefined) {
-      // 自分の系列が覆っていない年の分だけを、元の区切りのまま足す。
-      const covered = presenceOf(own.series, calendar);
-      const merged: AnchorEntry[] = [...own.series.entries];
-      for (const hit of ordered) {
-        markRemoval(hit, id);
-        if (hit.effectiveEnd !== null && compare(hit.start, hit.effectiveEnd, calendar) >= 0) continue;
-        const source = histories[hit.historyIndex]?.series.entries[hit.entryIndex];
-        if (source === undefined) continue;
-        const store = pruneVertexStore(source.anchor.snapshot.vertices, [hit.feature]);
-        for (const piece of subtractIntervals([{ start: hit.start, end: hit.effectiveEnd }], covered, calendar)) {
-          const anchor = withUniqueAnchorId(
-            merged,
-            createAnchor(deriveAnchorId(id, piece.start), createAnchorSnapshot([hit.feature], store)),
-          );
-          merged.push(createAnchorEntry(anchor, piece.start, piece.end));
-        }
-      }
-      gathered.set(ownIndex, merged.slice(own.series.entries.length));
-      continue;
-    }
     const entries: AnchorEntry[] = [];
     const usedAnchorIds = new Set<string>();
     for (let k = 0; k < ordered.length; k += 1) {
@@ -226,7 +183,10 @@ export function materializeOwnSeries(
         start: hit.start,
         end: endOfCopy(hit, ordered[k + 1], calendar),
       });
-      markRemoval(hit, id);
+      const key = `${hit.historyIndex}/${hit.entryIndex}`;
+      const set = removals.get(key);
+      if (set === undefined) removals.set(key, new Set([id]));
+      else set.add(id);
     }
     if (entries.length === 0) continue;
     created.push({ featureId: id, series: { entries } });
@@ -234,7 +194,7 @@ export function materializeOwnSeries(
     materializedIds.push(id);
   }
 
-  if (created.length === 0 && gathered.size === 0) return { histories, materializedIds: [] };
+  if (created.length === 0) return { histories, materializedIds: [] };
 
   // **起こした系列は写し元の歴史のすぐ後ろに置く**（末尾へ足さない）。歴史の並び順は
   // 意味を持つ: 時刻ごとに全系列の頂点を束ねるとき同じ id の頂点は後に来た方が勝ち、
@@ -271,11 +231,7 @@ export function materializeOwnSeries(
         end: entry.end,
       };
     });
-    const added = gathered.get(historyIndex);
-    if (added !== undefined && added.length > 0) {
-      // 錨の中にあった記録を足した自分の系列（時刻の順に並べ直す）。
-      rebuilt.push({ featureId: history.featureId, series: normalizeSeries([...entries, ...added], calendar) });
-    } else if (!changed) {
+    if (!changed) {
       rebuilt.push(history);
     } else if (entries.some((e) => e.anchor.snapshot.features.length > 0)) {
       rebuilt.push({ featureId: history.featureId, series: { entries } });
