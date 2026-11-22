@@ -243,6 +243,25 @@ function featureKindAt(
   return effective.entry.anchor.snapshot.features.find((f) => f.id === featureId)?.kind;
 }
 
+/** `at` の年に下位領域（`parentId` がそれを指す地物）を持つ `ids` の地物（系列の順で最初に見つかったもの）。無ければ undefined。 */
+function targetWithChildAt(
+  histories: readonly FeatureHistory[],
+  ids: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): FeatureId | undefined {
+  const idSet = new Set<FeatureId>(ids);
+  for (const h of histories) {
+    const effective = resolveAt(h.series, at, calendar);
+    if (effective.kind !== 'present') continue;
+    const child = effective.entry.anchor.snapshot.features.find(
+      (f) => f.parentId !== undefined && idSet.has(f.parentId),
+    );
+    if (child?.parentId !== undefined) return child.parentId;
+  }
+  return undefined;
+}
+
 function withHistories(
   root: DomainProject,
   histories: readonly FeatureHistory[],
@@ -1988,6 +2007,19 @@ export function applyAffiliationProposal(
   const { snapshot, anchorTime } = proposal;
   const afterById = new Map<FeatureId, Feature>();
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
+
+  // **直接移すのは、確定の年に下位領域を持たない地物だけ**（FR-48「直接の所属変更は末端地物に限り、集約地物は
+  // 全下位領域を対象に行う」）。画面は対象を末端まで畳んでから渡す（`planAffiliationTargets`）が、
+  // `buildAffiliationProposalForTargets` は集約地物を直接の下位領域にしか展開しないので、連合を渡すと下位領域を
+  // 持つ国が対象になる。後ろの記録への引き継ぎ（`planParentCarry`）は確定の年の **次の** 記録から、行き先が
+  // 移す地物の下に居る年を見て止めるので、確定の年の記録が効いている間に行き先がその下へ入る年があると輪が
+  // できる。下位領域を持たない地物なら、整合した記録では、その記録が効いている間に下へ入れる地物は無い（最初の
+  // 下位領域が入る年には、種類（末端→集約地物）か子の並びが変わるので記録が切れる）。内部の約束違反として投げ、
+  // 画面の守り（`runGuarded`）が「内部エラー」の断りに変える。
+  const movedWithChildren = targetWithChildAt(root.histories, snapshot.targetIds, anchorTime, calendar);
+  if (movedWithChildren !== undefined) {
+    throw new Error(`U44: affiliation target has children at the anchor time (FR-48): ${idToString(movedWithChildren)}`);
+  }
 
   let histories: readonly FeatureHistory[] = root.histories;
 
