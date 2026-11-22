@@ -263,10 +263,10 @@ export interface IpcDeps {
    * U15 sender allowlist (Codex MED): true iff the invoking `event.sender` is one
    * of OUR app windows' webContents. Every invoke handler is gated on it — an
    * untrusted sender (devtools, an injected frame) gets an inert refusal (a
-   * cancelled/no-op response, never a throw). Optional: absent (unit tests /
-   * legacy callers) ⇒ every sender is trusted, preserving prior behaviour.
+   * cancelled/no-op response, never a throw). Required: every caller states which
+   * senders it trusts (the unit tests pass it explicitly too).
    */
-  readonly isTrustedSender?: (senderId: number) => boolean;
+  readonly isTrustedSender: (senderId: number) => boolean;
 }
 
 const READ_FAILED_MSG = SHELL_MAIN_STRINGS.readFailed;
@@ -886,8 +886,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   // webContents id. An untrusted sender gets the channel's inert refusal value —
   // never a throw (a rejected invoke would surface as a preload failure and muddy
   // diagnosis, the handleCloseResponse 流儀).
-  const trusted = (event: IpcSenderEvent): boolean =>
-    deps.isTrustedSender === undefined || deps.isTrustedSender(event.sender.id);
+  const trusted = (event: IpcSenderEvent): boolean => deps.isTrustedSender(event.sender.id);
   const REFUSED = { ok: false, reason: 'cancelled' } as const;
 
   deps.registrar(IPC_CHANNEL.Save, ((event: IpcSenderEvent, req: SaveRequest) =>
