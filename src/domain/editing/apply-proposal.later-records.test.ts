@@ -19,6 +19,7 @@ import { parentCreate, parentExisting, parentNone, type ParentDecision } from '.
 import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
 import {
   CARRY_DESTINATION,
+  carryDestinationOfDecision,
   createdAggregateEndsAt,
   planParentCarry,
   upcomingParentAbsence,
@@ -717,6 +718,56 @@ describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の�
     expect(parentAt(next, 'A', 3300)).toBeNull();
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('新しく作る上位領域を既にある上位領域 B の下に置く: 3400 年に B が A の下位領域になっているなら、3400 年は記録どおり', () => {
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    const root = withHistories([
+      ownSeries('A', [
+        [0, a0.feature, a0.vertices],
+        [3400, aggregate('A', ['B', 'A2']), []],
+      ]),
+      ownSeries('A2', [[3400, a2.feature, a2.vertices]]),
+      ownSeries('B', [
+        [0, aggregate('B', ['C']), []],
+        [3400, aggregate('B', ['C'], 'A'), []],
+      ]),
+      ownSeries('C', [[0, c.feature, c.vertices]]),
+    ]);
+    const decision = parentCreate({ name: '新しい州' }, parentExisting(fid('B')));
+    // 押す前の予告は決定から、確定は提案の結果から、同じ行き先を作る。
+    const destination = carryDestinationOfDecision(decision);
+    expect(destination).toEqual({ kind: CARRY_DESTINATION.Created, underId: fid('B') });
+    const plans = planParentCarry(root.histories, [fid('A')], destination, y(3200), calendar);
+    expect(plans[0]?.carried).toEqual([]);
+    expect(plans[0]?.stopsAt?.year).toBe(3400);
+    expect(createdAggregateEndsAt(plans, calendar)?.year).toBe(3400);
+
+    const { next, proposal } = reparent(root, ['A'], decision, 3200);
+    const created = proposal.createdIds[0]!;
+    expect(parentAt(next, 'A', 3399)).toBe(String(created));
+    expect(parentAt(next, created, 3399)).toBe('B');
+    expect(parentAt(next, 'A', 3400)).toBeNull();
+    expect(parentAt(next, 'B', 3400)).toBe('A');
+    // A だけが下位領域だったので、新しく作った上位領域は 3400 年で終わる。
+    expect(childIdsAt(next, created, 3400)).toBe('absent');
+    expect(childIdsAt(next, 'B', 3400)).toEqual(['C']);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('行き先の作り方: 最上位へ・既にある上位領域・新しく作る（最上位に／既にある上位領域の下に／2 段）', () => {
+    expect(carryDestinationOfDecision(parentNone)).toEqual({ kind: CARRY_DESTINATION.Top });
+    expect(carryDestinationOfDecision(parentExisting(fid('B')))).toEqual({
+      kind: CARRY_DESTINATION.Existing,
+      parentId: fid('B'),
+    });
+    expect(carryDestinationOfDecision(parentCreate({ name: 'K' }, parentNone))).toEqual({
+      kind: CARRY_DESTINATION.Created,
+    });
+    expect(
+      carryDestinationOfDecision(parentCreate({ name: 'K' }, parentCreate({ name: 'L' }, parentExisting(fid('B'))))),
+    ).toEqual({ kind: CARRY_DESTINATION.Created, underId: fid('B') });
   });
 
   it('対照: 行き先が後の年も移す地物の下に居なければ、移す地物が集約地物になった後の記録にも引き継ぐ', () => {

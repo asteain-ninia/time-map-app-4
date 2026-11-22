@@ -2013,12 +2013,21 @@ export function applyAffiliationProposal(
   const createdSet = new Set<FeatureId>(snapshot.createdIds);
   const firstTarget = snapshot.targetIds[0];
   const newParentOfFirst = firstTarget === undefined ? undefined : afterById.get(firstTarget)?.parentId;
+  // 新しく作る上位領域の置き場は、新しく作ったものを上へたどって最初に当たる既にある上位領域（無ければ最上位）。
+  let createdUnder = newParentOfFirst;
+  const walked = new Set<FeatureId>();
+  while (createdUnder !== undefined && createdSet.has(createdUnder) && !walked.has(createdUnder)) {
+    walked.add(createdUnder);
+    createdUnder = afterById.get(createdUnder)?.parentId;
+  }
   const destination: CarryDestination =
     newParentOfFirst === undefined
       ? { kind: CARRY_DESTINATION.Top }
-      : createdSet.has(newParentOfFirst)
-        ? { kind: CARRY_DESTINATION.Created }
-        : { kind: CARRY_DESTINATION.Existing, parentId: newParentOfFirst };
+      : !createdSet.has(newParentOfFirst)
+        ? { kind: CARRY_DESTINATION.Existing, parentId: newParentOfFirst }
+        : createdUnder === undefined
+          ? { kind: CARRY_DESTINATION.Created }
+          : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
   const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar);
 
   // 0. 記録の置き場（司令塔の決定 (1)）: 移す地物が「自分の系列を持たない集約地物の下位領域」

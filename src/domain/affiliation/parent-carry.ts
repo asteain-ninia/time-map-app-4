@@ -29,7 +29,8 @@
 // ほかに止める所:
 //   - **途切れの後の記録**（`hasGapAfter`。利用者がわざと作った復活。「○年に終わったことにする」の
 //     「途切れの後に再び現れる記録は元の所属に戻る」と同じ扱い）。
-//   - **行き先が、移す地物の下（下位領域、またはその下）に居る年を含む記録**。移す地物の所属の欄は
+//   - **行き先（新しく作る上位領域なら、その置き場の既にある上位領域）が、移す地物の下（下位領域、
+//     またはその下）に居る年を含む記録**。移す地物の所属の欄は
 //     同じでも、行き先との上下が逆になっているので「所属が本当に変わっている記録」である。引き継ぐと
 //     互いを上位領域にする輪ができる（提案の段の循環の検査は確定の年しか見ない）。記録の始まりの年
 //     だけでなく、その記録が効いている間のどの年でも見る。
@@ -66,6 +67,7 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from './interval-edit';
+import { PARENT_DECISION, type ParentDecision } from './decision';
 import { materializeOwnSeries } from './materialize';
 
 /**
@@ -85,7 +87,27 @@ export const CARRY_DESTINATION = {
 export type CarryDestination =
   | { readonly kind: typeof CARRY_DESTINATION.Top }
   | { readonly kind: typeof CARRY_DESTINATION.Existing; readonly parentId: FeatureId }
-  | { readonly kind: typeof CARRY_DESTINATION.Created };
+  | {
+      readonly kind: typeof CARRY_DESTINATION.Created;
+      /**
+       * 新しく作る上位領域を置く、**既にある** 上位領域（何段か作るなら、いちばん上の新しい上位領域の置き場）。
+       * 最上位に作るなら無い。後の年にこれが移す地物の下に居ると、新しい上位領域を挟んで輪になる。
+       */
+      readonly underId?: FeatureId;
+    };
+
+/** 板の決定から行き先を作る（押す前の予告が使う。確定は提案の結果から同じ形を作る）。 */
+export function carryDestinationOfDecision(decision: ParentDecision): CarryDestination {
+  if (decision.kind === PARENT_DECISION.None) return { kind: CARRY_DESTINATION.Top };
+  if (decision.kind === PARENT_DECISION.Existing) {
+    return { kind: CARRY_DESTINATION.Existing, parentId: decision.parentId };
+  }
+  let above = decision.above;
+  while (above.kind === PARENT_DECISION.Create) above = above.above;
+  return above.kind === PARENT_DECISION.Existing
+    ? { kind: CARRY_DESTINATION.Created, underId: above.parentId }
+    : { kind: CARRY_DESTINATION.Created };
+}
 
 /** 移す地物 1 件の引き継ぎの計画。 */
 export interface ParentCarryPlan {
@@ -162,7 +184,13 @@ export function planParentCarry(
   calendar: Calendar,
 ): readonly ParentCarryPlan[] {
   const materialized = materializeOwnSeries(histories, targetIds, calendar).histories;
-  const destinationId = destination.kind === CARRY_DESTINATION.Existing ? destination.parentId : undefined;
+  // 後の年に移す地物の下に居てはいけない、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。
+  const destinationId =
+    destination.kind === CARRY_DESTINATION.Existing
+      ? destination.parentId
+      : destination.kind === CARRY_DESTINATION.Created
+        ? destination.underId
+        : undefined;
   let starts: readonly TimePoint[] | undefined;
   /**
    * `entries[i]` が効いている間のどこかで、行き先が `targetId` の下に居るか。下位領域を持てるのは集約地物
