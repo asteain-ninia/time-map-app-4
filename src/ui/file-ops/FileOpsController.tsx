@@ -1569,6 +1569,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     (e: React.DragEvent) => {
       e.preventDefault();
       if (ports === null) return;
+      // 保存の前の確認の板を出している間に落としたファイルは、黙って開かない（B210。2026-11-22 の所有者の
+      // 答え）。板を待つ保存は排他の鍵を取らないので、下の runExclusive では落ちず、答えを待ってから開いていた。
+      // 答えたあとにも開かない ―― 落とした操作はここで捨てる。状態行にも出さない。
+      if (preSaveWaitingRef.current) return;
       const file = e.dataTransfer.files[0];
       const droppedPath = (file as (File & { path?: string }) | undefined)?.path;
       if (droppedPath === undefined || droppedPath === '') return;

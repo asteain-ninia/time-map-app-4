@@ -2695,7 +2695,8 @@ describe('B180 ① の GPT の審査: 書いている間の取り消しと、世
 // 開き、残った板で［このまま保存する］を押すと、新しく開いたファイルの中身が、確認していない
 // そのファイルへ書かれていた。板の覆いは地図の上に敷かれているが、落とした操作は覆いから
 // `#app-shell` の受け口まで上ってくる（ここではコントローラ自身の受け口が同じ役をする）。
-describe('B197: 保存の前の確認の板を出している間に別のファイルを開いても、そのファイルへ書かない', () => {
+// B210（2026-11-22 の所有者の答え）: 板を出している間に落としたファイルは、黙って開かない。答えたあとも開かない。
+describe('B197 / B210: 保存の前の確認の板を出している間に落としたファイルは開かず、そのファイルへ書かない', () => {
   function loadOf(path: string, token: string): LoadResponse {
     return {
       ok: true,
@@ -2712,7 +2713,13 @@ describe('B197: 保存の前の確認の板を出している間に別のファ�
     });
   }
 
-  it('A の板 → B を落とす → 板で［このまま保存する］: A の中身を A へ書いてから B を開き、B の中身は書かない', async () => {
+  /** A を開いて一度保存し、年をまたぐ食い違いを作って Ctrl+S → 保存の前の確認の板を出したまま B を落とす。 */
+  async function dropWhilePreSave(): Promise<{
+    store: StoreApi<SessionStore<DomainProject>>;
+    api: TimeMapApi;
+    saveReqs: SaveRequest[];
+    statusMessages: StatusMessageStore;
+  }> {
     const store = makeStore();
     const registry = new CommandRegistry();
     const statusMessages = new StatusMessageStore();
@@ -2740,22 +2747,56 @@ describe('B197: 保存の前の確認の板を出している間に別のファ�
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
     expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
 
-    // 3) 板を出したまま、覆いの上へ B を落とす。開くは走っている保存（板を待っている）が終わるまで待つので、
-    //    未保存の確認はまだ出ず、B もまだ読まない（B202 (b)）。
+    // 3) 板を出したまま、覆いの上へ B を落とす。開かず、未保存の確認も出さず、状態行にも何も出さない。
+    statusMessages.clear();
     await act(async () => { dropOn(screen.getByTestId('file-ops-backdrop'), '/tmp/b.gimoza'); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
     expect(api.loadDropped).not.toHaveBeenCalled();
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(statusMessages.get()).toBeNull();
+    return { store, api, saveReqs, statusMessages };
+  }
+
+  it('A の板 → B を落とす → 板で［このまま保存する］: A の中身を A へ書き、B は開かない', async () => {
+    const { store, api, saveReqs } = await dropWhilePreSave();
 
     // 4) 板で［このまま保存する］: 頼んだとおり A の中身（履歴 2 本）を A へ書く。
     await act(async () => { fireEvent.click(screen.getByTestId('pre-save-confirm')); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     expect(saveReqs[1]!.manifest.histories).toHaveLength(2);
 
-    // 5) 書けたので未保存ではない。B はそのまま開き、B の中身はどこへも書かれない。
+    // 5) 書けたので未保存ではない。落とした B は答えたあとも開かず、どこへも書かない。
+    await waitFor(() => expect(store.getState().projectDirty).toBe(false));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api.loadDropped).not.toHaveBeenCalled();
+    expect(store.getState().domain.histories).toHaveLength(2);
+    expect(api.save).toHaveBeenCalledTimes(2);
+  });
+
+  it('A の板 → B を落とす → 板で［やめる］: 何も書かず、B は開かない', async () => {
+    const { store, api } = await dropWhilePreSave();
+
+    await act(async () => { fireEvent.click(screen.getByTestId('pre-save-cancel')); });
+    await waitFor(() => expect(screen.queryByTestId('pre-save-dialog')).toBeNull());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api.save).toHaveBeenCalledTimes(1);
+    // 未保存の確認も出さない（落とした B を開く流れそのものが無い）。
+    expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
+    expect(api.loadDropped).not.toHaveBeenCalled();
+    expect(store.getState().domain.histories).toHaveLength(2);
+    expect(store.getState().projectDirty).toBe(true);
+  });
+
+  it('板を閉じたあとに落としたファイルは、いつもどおり開く', async () => {
+    const { store, api } = await dropWhilePreSave();
+    await act(async () => { fireEvent.click(screen.getByTestId('pre-save-confirm')); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+
+    await waitFor(() => expect(screen.queryByTestId('pre-save-dialog')).toBeNull());
+    await act(async () => { dropOn(screen.getByTestId('file-ops-dropzone'), '/tmp/b.gimoza'); });
     await waitFor(() => expect(api.loadDropped).toHaveBeenCalledWith('/tmp/b.gimoza'));
     await waitFor(() => expect(store.getState().domain.histories).toHaveLength(0));
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(api.save).toHaveBeenCalledTimes(2);
   });
 });
