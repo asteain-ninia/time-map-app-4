@@ -29,7 +29,7 @@ import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
-import { isTopLevelByUser, type Feature } from '../feature';
+import { createLeafFeature, isTopLevelByUser, type Feature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -902,7 +902,11 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     // 移した後は「B を上位領域にする直轄領」に見えるので、使い回す相手に選ばれやすい形。
     const c1 = leafTile('C1', 0, 20, 10, 10, 'C');
     const dd = leafTile('Dd', 0, 0, 10, 10, 'C');
-    const ddFeature = { ...dd.feature, directDomain: true } as Feature;
+    if (dd.feature.kind !== 'leaf') throw new Error('leaf');
+    const ddFeature = createLeafFeature(dd.feature.id, dd.feature.attributes, dd.feature.color, dd.feature.shape, {
+      parentId: fid('C'),
+      directDomain: true,
+    });
     const root: DomainProject = {
       ...project(),
       histories: [
