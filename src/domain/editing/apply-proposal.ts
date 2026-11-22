@@ -82,8 +82,9 @@ import type { AddSnapshot } from '../add/proposal';
 import type { MergeSnapshot } from '../merge/proposal';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { planEmptiedParents } from '../affiliation/emptied-parents';
 import {
-  detachFromAbsentParents,
+  cutSeries,
   detachWhereParentAbsent,
   endEmptiedTails,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
@@ -2072,16 +2073,34 @@ export function applyAffiliationProposal(
   // 書き替えると、記録は元の親の錨に残ったままになり、親を消す／終わらせると子の
   // 記録ごと消える（実データで 60 州が丸ごと失われた）。だから所属を動かす前に、
   // 全部の年の記録を選り分けて自分の系列を起こし、親の錨からは外す。
-  // 自動で空になって消える集約地物の中に居候が残っていた場合も同じ（防御的）。
+  // 自動で空になって消える集約地物の中に居候が残っていた場合も同じ（防御的）。自動で消える集約地物も、
+  // 手順 1 で自分の系列を切るので、ここで起こす。
   histories = materializeOwnSeries(
     histories,
-    [...snapshot.targetIds, ...snapshot.deletedIds.flatMap((id) => residentFeatureIds(histories, id))],
+    [
+      ...snapshot.targetIds,
+      ...snapshot.deletedIds,
+      ...snapshot.deletedIds.flatMap((id) => residentFeatureIds(histories, id)),
+    ],
     calendar,
   ).histories;
 
-  // 1. Auto-pruned aggregates: drop each from its containing snapshot at the time.
-  for (const deletedId of snapshot.deletedIds) {
-    histories = removeFeatureAtTime(histories, deletedId, anchorTime, calendar);
+  // 1. 自動で消える上位領域（下位領域を全て失う集約地物）: **下位領域が居ない間だけ** 居なくする（B229。
+  // 所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」。`affiliation/emptied-parents.ts`）。
+  // 確定の年に効いていた記録を次の記録の手前まで消す作りだと、その下に居た地物が後の年に再び現れたとき、
+  // 上位領域が戻るかどうかが上位領域の側の後の記録の有無で変わり、戻らなければ居ない上位領域を指す記録が
+  // 残った。居ない区間は押す前の板の予告と同じ計画から取り、編集の前の記録からその区間だけを切る（区間の
+  // 外の記録は、編集の前の姿のまま残る）。
+  const emptiedParents = planEmptiedParents(root.histories, snapshot.deletedIds, carryPlans, anchorTime, calendar);
+  for (const { featureId: deletedId, lost } of emptiedParents) {
+    const index = histories.findIndex((h) => h.featureId === deletedId);
+    const own = index >= 0 ? histories[index] : undefined;
+    if (own === undefined) continue;
+    const series = cutSeries(own.series, deletedId, lost, calendar);
+    histories =
+      series.entries.length === 0
+        ? histories.filter((_, i) => i !== index)
+        : histories.map((h, i) => (i === index ? { featureId: deletedId, series } : h));
   }
 
   // 2. Survived-but-touched (reparented targets + re-synced parents): rewrite in place with
@@ -2176,7 +2195,17 @@ export function applyAffiliationProposal(
     const parentId = afterById.get(id)?.parentId;
     if (parentId !== undefined) touchedParents.add(parentId);
   }
-  for (const id of snapshot.deletedIds) touchedParents.add(id);
+  // 自動で消える上位領域と、その上位領域（消えない上位領域の後の記録の子の並びから、居ない年の分を外し、
+  // 戻る年の分を載せる）。
+  const deletedSet = new Set<FeatureId>(snapshot.deletedIds);
+  for (const id of deletedSet) touchedParents.add(id);
+  for (const h of root.histories) {
+    for (const entry of h.series.entries) {
+      for (const f of entry.anchor.snapshot.features) {
+        if (f.parentId !== undefined && deletedSet.has(f.id)) touchedParents.add(f.parentId);
+      }
+    }
+  }
   const freshAggregates = new Set<FeatureId>();
   for (const id of snapshot.createdIds) {
     const created = afterById.get(id);
@@ -2187,14 +2216,10 @@ export function applyAffiliationProposal(
     // 新しく作った上位領域の置き場（既存の上位領域）も、後の記録の子の並びを揃える（B160 の審査）。
     if (created?.parentId !== undefined && !createdSet.has(created.parentId)) touchedParents.add(created.parentId);
   }
-  // この確定で居なくなる年のできた上位領域（自動で消えるもの・後ろ側が空になって終わるもの）。手順 4 で使う。
-  const vanishedParents = new Set<FeatureId>(snapshot.deletedIds);
   if (touchedParents.size > 0) {
     histories = materializeOwnSeries(histories, [...touchedParents], calendar).histories;
     histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar);
-    const ended = endEmptiedTails(histories, touchedParents, calendar, root.histories, freshAggregates);
-    histories = ended.histories;
-    for (const end of ended.cascaded) vanishedParents.add(end.featureId);
+    histories = endEmptiedTails(histories, touchedParents, calendar, root.histories, freshAggregates).histories;
   }
 
   // 行き先が確定の年には **集約地物** でも、後の年に形を持つ末端へ戻る記録を持つことがある（末端へ地物を移した
@@ -2250,11 +2275,6 @@ export function applyAffiliationProposal(
     [...snapshot.targetIds, ...snapshot.createdIds],
     calendar,
   );
-  // 自動で消える上位領域は確定の年の記録から消えるだけなので、その下に居た地物（一緒に消える集約地物も）が
-  // 後の年に記録を持つと、その年から再び現れて、もう居ない上位領域を指したままになる（郡を移して空になった
-  // 州・国・連合が消えたあと、州の後の記録だけが残って居ない国を指した）。同じ後始末で、その区間だけ最上位に
-  // する。移した地物でも新しく作った地物でもないので、上の 1 本では拾えない。
-  histories = detachFromAbsentParents(histories, vanishedParents, calendar);
 
   return withHistories(root, histories);
 }

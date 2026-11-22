@@ -1,9 +1,9 @@
-// 所属変更で空になって消えた上位領域を、後の年の記録が指したままにしない。
+// 所属変更で空になって消えた上位領域は、下位領域が戻る年に戻る（B229）。
 //
 // 連合 F の下に国 A、A の下に州 X、X の下に郡 X1。別に国 B（郡 C）があり、3400 年から B は州 X の下位領域に
 // なる。3200 年に連合 F を選んで B へ移すと、画面は対象を末端まで畳んで郡 X1 だけを移す。空になった X・A・F は
-// 3200 年の記録から消えるが、X の 3400 年の記録（B を下位領域に持つ）は残り、もう居ない A を指していた
-// （読み込みの検査は「上位領域が居ない」と言い、次に開いたときに修復を聞かれる）。
+// 3200 年から消える。X の 3400 年の記録（B を下位領域に持つ）は残るので、X が再び現れる 3400 年に A・F も戻る
+// （直す前は A・F が戻らず、X の記録は居ない A を指して、読み込みの検査が「上位領域が居ない」と言っていた）。
 //
 // 確定は画面と同じ道（対象を畳む `planAffiliationTargets` → 提案 `buildAffiliationProposalForTargets` →
 // 本物の束ね `createLiveAffiliationBinding`）を通す。細かい形は
@@ -91,7 +91,7 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
   return out;
 }
 
-describe('所属変更: 空になって消えた上位領域を、後の年の記録が指したままにしない', () => {
+describe('所属変更: 空になって消えた上位領域は、下位領域が戻る年に戻る', () => {
   it('3200 年に連合 F を選んで B へ移すと確定し、確定した記録に読み込みの検査は何も言わない', () => {
     const root = union();
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
@@ -114,11 +114,15 @@ describe('所属変更: 空になって消えた上位領域を、後の年の�
     if (result.status !== PROCESS_STATUS.Committed) return;
     const next = result.state;
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
-    // 3400 年に再び現れる州 X は、もう居ない国 A から外れて最上位になる。B は X の下、X1 は B の下。
+    // 3200 年から 3400 年の手前まで、X・A・F は居ない。
+    const at3399 = new Set(featuresAt(next, 3399).map((f) => String(f.id)));
+    expect(['X', 'A', 'F'].filter((id) => at3399.has(id))).toEqual([]);
+    // 3400 年に州 X が再び現れ、国 A・連合 F も戻る（連合 F ＞ 国 A ＞ 州 X）。B は X の下、X1 は B の下。
     const at3400 = new Map(featuresAt(next, 3400).map((f) => [String(f.id), f]));
-    expect(at3400.has('A')).toBe(false);
-    expect(at3400.has('F')).toBe(false);
-    expect(at3400.get('X')?.parentId).toBeUndefined();
+    expect(at3400.has('F')).toBe(true);
+    expect(at3400.get('F')?.parentId).toBeUndefined();
+    expect(at3400.get('A')?.parentId).toBe(fid('F'));
+    expect(at3400.get('X')?.parentId).toBe(fid('A'));
     expect(at3400.get('B')?.parentId).toBe(fid('X'));
     expect(at3400.get('X1')?.parentId).toBe(fid('B'));
   });
