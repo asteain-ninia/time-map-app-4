@@ -30,7 +30,7 @@ import {
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, pointFeature } from '../../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
 import { featureByIdAt } from '../live-lookup';
@@ -265,33 +265,49 @@ function lodgedProject(ownSpans: ReadonlyArray<readonly [number, number | null]>
   };
 }
 
+/** 素性欄に打ちかけがあるか（あれば打ちかけの板で聞き、答えた後に押した年の地物の有無を見直す）。 */
+type DraftState = 'no-draft' | 'draft-answered';
+
 /**
- * 素性欄のボタンから状態行までを、App（`endFeatureHere` → `endFeatureHereCore` → `commitEndHere`）と
- * 同じ部品でつなぐ（App を描かずに確かめる。教訓 §5.41）。打ちかけは無い（板で止めない）。
- * 状態行へ出た文を返す。
+ * 素性欄のボタンから状態行までを、App（`endFeatureHere` → `runEndHereGuarded` → `endFeatureHereCore` →
+ * `commitEndHere`）と同じ部品でつなぐ（App を描かずに確かめる。教訓 §5.41）。状態行へ出た文を返す。
+ * `existsAt` は入口が使う関数を差し替えて、番人を本当に通っているかを確かめるときだけ渡す。
  */
-function pressEndHere(root: DomainProject, featureId: FeatureId, year: number): string[] {
+function pressEndHere(
+  root: DomainProject,
+  featureId: FeatureId,
+  year: number,
+  draft: DraftState,
+  existsAt: (id: FeatureId, t: TimePoint) => boolean = (id, t) => featureByIdAt(root, t, id) !== undefined,
+): string[] {
   const status: string[] = [];
   const at = timePointYear(year);
+  // endFeatureHereCore: 押す前の板は planEnding が数える。数えるものが無ければ確定（commitEndHere）へ進む。
+  const core = (id: FeatureId, t: TimePoint): void => {
+    expect(planEnding(root.histories, id, t, greg)).toBeNull();
+    const history = root.histories.find((h) => h.featureId === id)!;
+    const target = endHereTargetOf(root, history, t, greg);
+    if (target.kind === 'refused') status.push(target.message);
+  };
   runEndHereGuarded(
     {
-      askBeforeChange: () => false,
-      existsAt: (id, t) => featureByIdAt(root, t, id) !== undefined,
-      run: () => undefined,
+      askBeforeChange: (_id, proceed) => {
+        if (draft === 'no-draft') return false;
+        proceed();
+        return true;
+      },
+      existsAt,
+      run: core,
       refuse: (t) => status.push(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
     },
     featureId,
     at,
-    () => {
-      // endFeatureHereCore: 押す前の板は planEnding が数える。数えるものが無ければ確定へ進む。
-      expect(planEnding(root.histories, featureId, at, greg)).toBeNull();
-      const history = root.histories.find((h) => h.featureId === featureId)!;
-      const target = endHereTargetOf(root, history, at, greg);
-      if (target.kind === 'refused') status.push(target.message);
-    },
+    () => core(featureId, at),
   );
   return status;
 }
+
+const DRAFT_STATES: readonly DraftState[] = ['no-draft', 'draft-answered'];
 
 describe('自分の系列が途切れている年に、ほかの地物の記録の中に居る地物を終わらせようとしたとき', () => {
   it('整合検査はどちらの形も止めない（画面から届く）', () => {
@@ -303,13 +319,33 @@ describe('自分の系列が途切れている年に、ほかの地物の記録�
     const root = lodgedProject([[100, 150], [200, null]]);
     // その年の地図と素性欄に a は出ている（P の錨の中）。
     expect(featureByIdAt(root, timePointYear(170), fid('a'))?.parentId).toBe(fid('P'));
-    expect(pressEndHere(root, fid('a'), 170)).toEqual([inOtherRecordAt(170)]);
+    for (const draft of DRAFT_STATES) {
+      expect(pressEndHere(root, fid('a'), 170, draft)).toEqual([inOtherRecordAt(170)]);
+    }
   });
 
   it('自分の系列の始まる前（200 年から）の 170 年: 「200年から始まります」と言わない', () => {
     const root = lodgedProject([[200, null]]);
     expect(featureByIdAt(root, timePointYear(170), fid('a'))?.parentId).toBe(fid('P'));
-    expect(pressEndHere(root, fid('a'), 170)).toEqual([inOtherRecordAt(170)]);
+    for (const draft of DRAFT_STATES) {
+      expect(pressEndHere(root, fid('a'), 170, draft)).toEqual([inOtherRecordAt(170)]);
+    }
+  });
+
+  it('打ちかけの板に答えた後は、入口の番人（existsAt）を通ってから確定へ進む', () => {
+    // 番人が「居ない」と答えれば確定へ進まず、番人の文が出る（番人を通らないテストなら、ここが通らない）。
+    const root = lodgedProject([[100, 150], [200, null]]);
+    expect(pressEndHere(root, fid('a'), 170, 'draft-answered', () => false)).toEqual([goneAt(170)]);
+  });
+
+  it('自分の系列が空でも、ほかの地物の記録の中に居る年は、記録がほかの地物の記録の中にあると言う', () => {
+    // 断りの文の順（ほかの地物の記録の中に居るかを、空の系列の文より先に見る）を固定する。
+    const root = lodgedProject([]);
+    const history = root.histories[0]!;
+    expect(endHereTargetOf(root, history, timePointYear(170), greg)).toEqual({
+      kind: 'refused',
+      message: inOtherRecordAt(170),
+    });
   });
 
   it('どの記録にも居ない年は、今までどおり始まる前・もう存在しないと言う', () => {
