@@ -11,8 +11,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeatureId } from '../ids';
 
 import { deletionStateFromHistories } from './bundle';
-import { DELETE_VERDICT, hasReferencesInAnchor, judgeDeletion } from './eligibility';
-import { aggregate, anchorOf, fid, leafTile, randomHistories, stateOf } from './fixtures';
+import { DELETE_REJECT, DELETE_VERDICT, hasReferencesInAnchor, judgeDeletion } from './eligibility';
+import {
+  aggregate,
+  aggregateRingWithCenter,
+  anchorOf,
+  fid,
+  leafTile,
+  randomHistories,
+  stateOf,
+} from './fixtures';
 import { describeDeletionImpact } from './impact';
 import type { DeletionState } from './state';
 import { sweepDeletionState } from './sweep-state';
@@ -90,23 +98,48 @@ describe('掃除を渡しても、判定の答えは単独で呼んだときと�
     }
   });
 
-  it('比べ方の確かめ: 断られる削除・参照があって許される削除・剪定しなかった集約地物が実際に出る', () => {
-    let rejected = 0;
+  it('比べ方の確かめ: 掃除の後に穴が理由で断られる削除・参照があって許される削除・掃除の結果が違反を除いた削除が実際に出る', () => {
+    let reorganizationImpossible = 0;
     let referencedAllowed = 0;
-    let kept = 0;
+    let exemptionUsed = 0;
     for (let seed = 1; seed <= 300; seed += 1) {
       for (const state of statesOf(seed)) {
         for (const id of idsOf(state)) {
           const verdict = judgeDeletion(state, id);
-          if (verdict.kind === DELETE_VERDICT.Rejected) rejected += 1;
+          // 「どこにも居ない地物」の NotFound は数えない（毎回足すので、これを数えると空回りする）。
+          if (verdict.kind === DELETE_VERDICT.Rejected && verdict.reason === DELETE_REJECT.ReorganizationImpossible) {
+            reorganizationImpossible += 1;
+          }
           const referenced = state.anchors.some((a) => hasReferencesInAnchor(a.snapshot.features, id));
-          if (referenced && verdict.kind === DELETE_VERDICT.Allowed) referencedAllowed += 1;
-          if (referenced && sweepDeletionState(state, new Set([id])).keptAggregateIds.size > 0) kept += 1;
+          if (!referenced || verdict.kind !== DELETE_VERDICT.Allowed) continue;
+          referencedAllowed += 1;
+          // 掃除が「剪定しなかった集約地物」として返したものを判定が実際に違反から除いたか: 除く集合だけを
+          // 空にした掃除の結果を渡すと断られるなら、渡した掃除の結果が判定の答えを決めている。
+          const swept = sweepDeletionState(state, new Set([id]));
+          const withoutExemption = judgeDeletion(state, id, { ...swept, keptAggregateIds: new Set() });
+          if (withoutExemption.kind === DELETE_VERDICT.Rejected) exemptionUsed += 1;
         }
       }
     }
-    expect(rejected).toBeGreaterThan(0);
+    expect(reorganizationImpossible).toBeGreaterThan(0);
     expect(referencedAllowed).toBeGreaterThan(0);
-    expect(kept).toBeGreaterThan(0);
+    expect(exemptionUsed).toBeGreaterThan(0);
+  });
+});
+
+describe('掃除の後に穴が理由で断られる削除（3×3 の区画の中央を消す）', () => {
+  it('一覧の判定は単独の判定と同じく再編できないと断り、掃除は 1 回', () => {
+    const { features, vertices, aggId, centerId } = aggregateRingWithCenter();
+    const state = stateOf(anchorOf('an1', features, vertices));
+    const alone = judgeDeletion(state, centerId);
+    expect(alone.kind).toBe(DELETE_VERDICT.Rejected);
+    if (alone.kind === DELETE_VERDICT.Rejected) {
+      expect(alone.reason).toBe(DELETE_REJECT.ReorganizationImpossible);
+      expect(alone.featureIds).toContain(aggId);
+    }
+    sweeps.calls = 0;
+    const impact = describeDeletionImpact(state, centerId);
+    expect(sweeps.calls).toBe(1);
+    expect(dump(impact.verdict)).toBe(dump(alone));
   });
 });
