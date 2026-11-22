@@ -504,15 +504,18 @@ describe('resolveAt on an unsorted series (corrupt/legacy persistence input)', (
       fc.property(
         anchorSeriesArb(cal),
         fc.integer({ min: -1000, max: 5000 }),
-        fc.integer({ min: 0, max: 2 ** 31 - 1 }),
-        (sorted, queryYear, shuffleSeed) => {
+        fc.array(fc.nat(), { minLength: 32, maxLength: 32 }),
+        (sorted, queryYear, swaps) => {
           const query = timePointYear(queryYear);
           // A permutation of a VALID series is still semantically the same set of
           // entries; resolveAt must be order-independent — the effective entry is
-          // defined by start times, not array position. Shuffle deterministically.
+          // defined by start times, not array position.
+          // 並べ替え（Fisher–Yates。入れ替える位置は fast-check が選ぶので、どの順列も出る）。
+          // 種 1 つを位置に掛けて割る式は、たいてい 0 番と入れ替えるだけになり、6 本の系列でも
+          // 720 通りのうち数通りの並びしか作らなかった。
           const arr = [...sorted.entries];
           for (let i = arr.length - 1; i > 0; i--) {
-            const j = ((shuffleSeed * (i + 1)) >>> 0) % (i + 1);
+            const j = swaps[i % swaps.length]! % (i + 1);
             [arr[i], arr[j]] = [arr[j]!, arr[i]!];
           }
           const shuffled: AnchorSeries = { entries: arr };

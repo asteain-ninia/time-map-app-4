@@ -289,6 +289,7 @@ import {
   buildDeleteAnchorIntent,
   buildEndHereImpactView,
   buildEndHereIntent,
+  endHereTargetOf,
   intervalCascadeStatus,
   summarizeNames,
   type CascadedImpact,
@@ -2673,21 +2674,16 @@ export function App(): JSX.Element {
       const s = store.getState();
       const history = s.domain.histories.find((h) => h.featureId === featureId);
       if (history === undefined) return;
-      // いまの年に効いている錨（開始が現在時刻以下のうち最後のもの）。
-      const entry = [...history.series.entries]
-        .reverse()
-        .find((e) => compareTimePoints(e.start, at, calendar) <= 0);
-      if (entry === undefined) {
-        // 自分の年表はあるが、この年にはまだ始まっていない（B142 で直した。以前は空の名前で
-        // 「親の「」が持っている」と、事実と違う理由を言っていた）。
-        const first = history.series.entries[0];
-        statusMessageStore.failure(
-          first === undefined
-            ? PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed
-            : PROPERTY_STRINGS.notYetState(formatTimePoint(first.start)),
-        );
+      // いまの年に効いている錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く（教訓 §5.44）。
+      // 自分の年表はあるがこの年には効いている錨が無いときは、その年の記録がほかの地物の記録の
+      // 中にある・まだ始まっていない・もう存在しない、のどれかを言う（B142 で直した。以前は空の名前で
+      // 「親の「」が持っている」と、事実と違う理由を言っていた）。
+      const target = endHereTargetOf(s.domain, history, at, calendar);
+      if (target.kind === 'refused') {
+        statusMessageStore.failure(target.message);
         return;
       }
+      const entry = target.entry;
       // **黙らない**（手直し 3 回目 / 締め D）: 後ろの続いていた記録が一緒に終わる・下位領域を
       // 全て失った集約地物が一緒に終わるときは、状態行でもそう言う。確定と同じ 1 本で数える。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
