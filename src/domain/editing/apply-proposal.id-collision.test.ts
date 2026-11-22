@@ -19,7 +19,7 @@ import { createIdGeneratorState, nextRawId } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds } from '../promotion/materialize-over-time';
+import { collectRawIds, materializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 import { createGeoParams } from '../geo/geo-params';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
@@ -275,5 +275,90 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
   it('同じ記録から 2 回確定しても同じ結果になる（やり直しで id が食い違わない）', () => {
     const root = laterLeafProject();
     expect(confirm(root)).toEqual(confirm(root));
+  });
+
+  it('確定の年に形を持つ末端の行き先（子が覆い尽くし、後の年に縮む）でも、消えた上位領域の id を使わない', () => {
+    // P は 3000 年から (0,0)-(10,10) の末端。A は 3500 年に P と同じ形で、4000 年に (0,0)-(5,5) へ縮む。確定の年は
+    // 直轄領が要らず（提案は直轄領を作らない）、4000 年からの直轄領は時刻 0 の採番で作る。
+    const base = project();
+    const p = square('P', 0);
+    const big = square('A', 0);
+    const small = [
+      [0, 0],
+      [5, 0],
+      [5, 5],
+      [0, 5],
+    ].map((xy, i) => createVertex(asVertexId(`A-s${i}`), { lon: xy[0]!, lat: xy[1]! }));
+    const attrs = createBasicAttributes('A', 0, 9999);
+    const aAt = (ring: readonly Vertex[]): LeafFeature =>
+      createLeafFeature(asFeatureId('A'), attrs, color, createShape([createTerritoryRing(asRingId('A-r'), ring.map((v) => v.id))]), {
+        parentId: G,
+      });
+    const entry = (features: readonly Feature[], vertices: readonly Vertex[], start: number) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(`A-anc-${String(start)}`), createAnchorSnapshot(features, createVertexStore(vertices))),
+        timePointYear(start),
+        null,
+      );
+    const root: DomainProject = {
+      ...base,
+      histories: [
+        history('P', [p.feature], p.vertices, 3000, null),
+        history(
+          FIRST_DETERMINISTIC,
+          [createAggregateFeature(G, createBasicAttributes('G', 0, 9999), color, [asFeatureId('A')])],
+          [],
+          AT,
+          null,
+        ),
+        {
+          featureId: asFeatureId('A'),
+          series: { entries: [entry([aAt(big.vertices)], big.vertices, AT), entry([aAt(small)], small, 4000)] },
+        },
+      ],
+    };
+    const next = confirm(root);
+
+    expect(featuresAtYear(next, AT).some((f) => f.kind === 'leaf' && f.directDomain === true)).toBe(false);
+    const at4000 = featuresAtYear(next, 4000);
+    expect(at4000.find((f) => f.id === asFeatureId('A'))?.parentId).toBe(P);
+    const directDomain = at4000.find((f) => f.kind === 'leaf' && f.directDomain === true);
+    expect(directDomain?.parentId).toBe(P);
+    expect(collectRawIds(root).has(String(directDomain?.id))).toBe(false);
+  });
+
+  it('型の id が避ける id にあれば、名前はそのままで id だけ採番し直す', () => {
+    // 末端 P（3000 年から）の中に子 A が居る記録を、直轄領の型つきで作り替える。
+    const p = square('P', 0);
+    const inner = [
+      [2, 2],
+      [6, 2],
+      [6, 6],
+      [2, 6],
+    ].map((xy, i) => createVertex(asVertexId(`A-i${i}`), { lon: xy[0]!, lat: xy[1]! }));
+    const a = createLeafFeature(
+      asFeatureId('A'),
+      createBasicAttributes('A', 0, 9999),
+      color,
+      createShape([createTerritoryRing(asRingId('A-r'), inner.map((v) => v.id))]),
+      { parentId: P },
+    );
+    const root: DomainProject = {
+      ...project(),
+      histories: [history('P', [p.feature], p.vertices, 3000, null), history('A', [a], inner, 3000, null)],
+    };
+    const template = createLeafFeature(asFeatureId('gone'), createBasicAttributes('王領', 0, 9999), color, p.feature.shape, {
+      parentId: P,
+      directDomain: true,
+    });
+    const directDomainWith = (options: { avoidIds?: ReadonlySet<string> }) =>
+      featuresAtYear(
+        materializeDirectDomainOverTime(root, P, calendar, { directDomainTemplate: template, ...options }),
+        3000,
+      ).find((f) => f.kind === 'leaf' && f.directDomain === true);
+    expect(directDomainWith({})?.id).toBe(asFeatureId('gone'));
+    const avoided = directDomainWith({ avoidIds: new Set(['gone']) });
+    expect(avoided?.id).toBe(asFeatureId(FIRST_DETERMINISTIC));
+    expect(avoided?.attributes.name).toBe('王領');
   });
 });

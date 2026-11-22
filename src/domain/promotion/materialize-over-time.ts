@@ -408,6 +408,12 @@ export interface MaterializeOverTimeOptions {
    * 地物を指す）。`directDomainTemplate` の id も、ここにあれば使わずに採番し直す。
    */
   readonly avoidIds?: ReadonlySet<string>;
+  /**
+   * **使い回す直轄領の、編集の前の系列**（新しい区間の名前・色などの型を、渡した記録の系列ではなくここから引く）。
+   * 追加の後始末は、作り替える前に既にある直轄領から新しい面を削り、覆い尽くされた年の記録を無くす。その記録で
+   * 改名していたら、削った後の系列からは読めない。使い回す直轄領と別の地物の系列なら見ない。
+   */
+  readonly reusedRecordsBefore?: FeatureHistory;
 }
 
 /**
@@ -504,17 +510,22 @@ function materializeWithForcedSplits(
     })
       ? candidate
       : undefined;
-  // 使い回す直轄領の記録（**区間を抜く前** の系列。始まりの古い順）。新しい区間の名前・色などの型にする。
+  // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
+  const reusedId = existing !== undefined && existing.series.entries.length > 0 ? existing.featureId : undefined;
+  // 使い回す直轄領の記録（**区間を抜く前** の系列。始まりの古い順）。新しい区間の名前・色などの型にする。呼び出し側が
+  // 編集の前の系列を渡していれば、そちらから引く（`reusedRecordsBefore`）。
+  const before = options.reusedRecordsBefore;
+  const recordSource = before !== undefined && before.featureId === reusedId ? before : existing;
   const reusedRecords: ReusedRecord[] = [];
-  for (const e of existing?.series.entries ?? []) {
-    const own = e.anchor.snapshot.features.find(
-      (f): f is LeafFeature => f.id === existing?.featureId && isDirectDomainLeaf(f),
-    );
-    if (own !== undefined) reusedRecords.push({ start: e.start, record: own });
+  if (reusedId !== undefined) {
+    for (const e of recordSource?.series.entries ?? []) {
+      const own = e.anchor.snapshot.features.find(
+        (f): f is LeafFeature => f.id === reusedId && isDirectDomainLeaf(f) && f.parentId === targetId,
+      );
+      if (own !== undefined) reusedRecords.push({ start: e.start, record: own });
+    }
   }
   reusedRecords.sort((a, b) => compare(a.start, b.start, calendar));
-  // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
-  const reusedId = existing !== undefined && reusedRecords.length > 0 ? existing.featureId : undefined;
   // 区間ごとの型。使い回すときは、その区間の **直前に効いていた** 直轄領の記録（始まりが区間の始まり以前の、最後の
   // 記録）。保存した名前・色は後ろの記録へ引き継がれるので（`editing/carry-forward.ts`）、後からできる区間も同じ
   // 向きに読む。前に記録が無い区間（直轄領より前の年）だけ、直後の記録。系列の最初の記録を全部の区間の型にすると、

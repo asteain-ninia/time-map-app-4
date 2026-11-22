@@ -2188,11 +2188,14 @@ export function applyAffiliationProposal(
       ),
     );
     if (!revertsToLeaf) continue;
-    const ownedBefore = ownDirectDomainHistoryOf(root.histories, parentId)?.featureId;
+    const ownedHistoryBefore = ownDirectDomainHistoryOf(root.histories, parentId);
+    const ownedBefore = ownedHistoryBefore?.featureId;
     const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), parentId, calendar, {
       notBefore: anchorTime,
       avoidIds: idsBeforeEdit(),
-      ...(ownedBefore !== undefined && !movedIds.has(ownedBefore) ? { reuseDirectDomainId: ownedBefore } : {}),
+      ...(ownedHistoryBefore !== undefined && ownedBefore !== undefined && !movedIds.has(ownedBefore)
+        ? { reuseDirectDomainId: ownedBefore, reusedRecordsBefore: ownedHistoryBefore }
+        : {}),
     });
     if (result.kind === 'failed') {
       const { at, leaf, stage } = result.failure;

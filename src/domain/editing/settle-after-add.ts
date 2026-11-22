@@ -57,10 +57,12 @@ import {
   type DirectDomainIdPorts,
 } from '../promotion/direct-domain';
 import {
+  collectRawIds,
   deterministicMint,
   effectiveStateAt,
   entryEffectiveEnd,
   materializeDirectDomainOverTime,
+  ownDirectDomainHistoryOf,
   splitHistoryAt,
 } from '../promotion/materialize-over-time';
 import { commonPartsAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../promotion/subtract-across-seam';
@@ -467,10 +469,17 @@ export function settleParentAfterAdd(
   }
   if (parent.kind !== FEATURE_KIND.Leaf && parent.kind !== FEATURE_KIND.Aggregate) return current;
 
-  // 2. 既にある直轄領から削る。
+  // 2. 既にある直轄領から削る。新しい面が覆い尽くす年の直轄領の記録は、ここで無くなる。手順 3 が、その記録に
+  // あった改名を見失わず、その記録の id を新しい輪・頂点に振らないように、削る前の系列と id を取っておく。
+  const directDomainBefore = ownDirectDomainHistoryOf(current.histories, parentId);
+  const idsBefore = collectRawIds(current);
   current = carveDirectDomains(current, parentId, childId, calendar);
   // 3. 子を持つ末端の年を、集約地物 ＋ 直轄領に作り替える（直轄領は使い回す）。
-  current = materializeDirectDomainOverTime(current, parentId, calendar, { reuseExistingDirectDomain: true });
+  current = materializeDirectDomainOverTime(current, parentId, calendar, {
+    reuseExistingDirectDomain: true,
+    avoidIds: idsBefore,
+    ...(directDomainBefore === undefined ? {} : { reusedRecordsBefore: directDomainBefore }),
+  });
   // 4. 子の並びを揃える。
   if (featureAt(current, parentId, at, calendar)?.kind === FEATURE_KIND.Aggregate) {
     current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
