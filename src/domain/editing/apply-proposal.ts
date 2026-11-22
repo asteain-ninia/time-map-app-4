@@ -58,8 +58,10 @@ import { idToString, type FeatureId, type VertexId } from '../ids';
 import {
   FEATURE_KIND,
   featureDisplayName,
+  isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexIds,
+  withAttributes,
   withColor,
   withLeafShape,
   withLineVertexIds,
@@ -69,7 +71,7 @@ import {
   type LineFeature,
   type PointFeature,
 } from '../feature';
-import type { ColorInfo } from '../attributes';
+import { withName, type ColorInfo } from '../attributes';
 import {
   createVertex,
   createVertexStore,
@@ -105,7 +107,7 @@ import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   collectRawIds,
-  ownDirectDomainHistoryOf,
+  directDomainToReuse,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
 
@@ -1944,6 +1946,11 @@ export interface AffiliationSnapshot {
   readonly deletedIds: readonly FeatureId[];
   /** Continuing features whose parentId / childIds were repointed — rewritten in place. */
   readonly survivedTouchedIds: readonly FeatureId[];
+  /**
+   * 利用者が板で付けた直轄領の名前（空欄なら無い。{@link AffiliationProposal.directDomainNameOverride}）。行き先の
+   * ほかの年の直轄領を使い回すとき、確定の年からの改名として書く（B219）。
+   */
+  readonly directDomainNameOverride?: string;
 }
 
 /** Pack an {@link AffiliationProposal} into the U13 snapshot value. Pure. */
@@ -1954,6 +1961,9 @@ export function toAffiliationSnapshot(proposal: AffiliationProposal): Affiliatio
     createdIds: proposal.createdIds,
     deletedIds: proposal.deletedIds,
     survivedTouchedIds: proposal.survivedTouchedIds,
+    ...(proposal.directDomainNameOverride === undefined
+      ? {}
+      : { directDomainNameOverride: proposal.directDomainNameOverride }),
   };
 }
 
@@ -2142,17 +2152,27 @@ export function applyAffiliationProposal(
   histories = applyParentCarry(histories, carryPlans, (id) => afterById.get(id)?.parentId, calendar);
 
   // 3c. 手順 3b で子の後の記録が行き先を指すようになってから、行き先の形を持つ末端を、子を持つ全部の錨で
-  // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。直轄領は提案が作ったもの（id・名前・色）を
-  // 型にする。作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を
+  // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。行き先がほかの年に直轄領を持っていれば、
+  // それを使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに保つ」。追加の後始末と同じ決まりで選ぶ
+  // `directDomainToReuse`。新しい区間の名前・色はその直轄領の区間の直前の記録から取る）。板で名前を付けていれば、
+  // 確定の年からの改名として書く（所有者の答え 2026-11-22）。持ったことが無ければ、提案が作ったもの（id・名前・色）を
+  // 型に新しく作る。作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を
   // 持つ末端を黙って確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
   // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
+  const movedIds = new Set<FeatureId>(snapshot.targetIds);
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);
+    const reused = directDomainToReuse(root.histories, leafId, movedIds)?.featureId;
     const result = tryMaterializeDirectDomainOverTime(
       withHistories(root, histories),
       leafId,
       calendar,
-      { avoidIds: idsBeforeEdit(), ...(template === undefined ? {} : { directDomainTemplate: template }) },
+      {
+        avoidIds: idsBeforeEdit(),
+        historiesBefore: root.histories,
+        ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),
+        ...(template === undefined ? {} : { directDomainTemplate: template }),
+      },
     );
     if (result.kind === 'failed') {
       const { at, leaf, stage } = result.failure;
@@ -2166,6 +2186,16 @@ export function applyAffiliationProposal(
       throw new Error(`U44: affiliation could not materialize the direct domain of ${idToString(leafId)} over time`);
     }
     histories = result.project.histories;
+    if (reused !== undefined && snapshot.directDomainNameOverride !== undefined) {
+      histories = renameDirectDomainFrom(
+        withHistories(root, histories),
+        leafId,
+        reused,
+        snapshot.directDomainNameOverride,
+        anchorTime,
+        calendar,
+      ).histories;
+    }
   }
   const touchedParents = new Set<FeatureId>();
   for (const plan of carryPlans) {
@@ -2210,7 +2240,6 @@ export function applyAffiliationProposal(
       laterLeafParents.add(parentId);
     }
   }
-  const movedIds = new Set<FeatureId>(snapshot.targetIds);
   for (const parentId of laterLeafParents) {
     const revertsToLeaf = histories.some((h) =>
       h.series.entries.some(
@@ -2220,12 +2249,12 @@ export function applyAffiliationProposal(
       ),
     );
     if (!revertsToLeaf) continue;
-    const ownedBefore = ownDirectDomainHistoryOf(root.histories, parentId)?.featureId;
+    const ownedBefore = directDomainToReuse(root.histories, parentId, movedIds)?.featureId;
     const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), parentId, calendar, {
       notBefore: anchorTime,
       avoidIds: idsBeforeEdit(),
       historiesBefore: root.histories,
-      ...(ownedBefore !== undefined && !movedIds.has(ownedBefore) ? { reuseDirectDomainId: ownedBefore } : {}),
+      ...(ownedBefore !== undefined ? { reuseDirectDomainId: ownedBefore } : {}),
     });
     if (result.kind === 'failed') {
       const { at, leaf, stage } = result.failure;
@@ -2247,6 +2276,32 @@ export function applyAffiliationProposal(
   );
 
   return withHistories(root, histories);
+}
+
+/**
+ * 所属変更で使い回した直轄領 `ddId` の名前を、板で付けた名前 `name` へ、`at` からの改名として書く（B219。所有者の
+ * 答え 2026-11-22）。プロパティの保存と同じ 1 本（{@link applyEditProposal}: その年の錨を書き換え、後ろの記録へ
+ * 引き継ぐ）を通すので、同じ作り替えが後の年（子の形が変わる年）に作った区間も新しい名前になる。比べる「直前の名前」は、
+ * 作り替えが `at` の区間に入れた名前（その区間の直前に効いていた直轄領の記録の名前）。同じ名前なら何もしない。`at` に
+ * その直轄領が `parentId` の直轄領として居なければ（子が覆い尽くして直轄領の要らない年）、何もしない。
+ */
+function renameDirectDomainFrom(
+  root: DomainProject,
+  parentId: FeatureId,
+  ddId: FeatureId,
+  name: string,
+  at: TimePoint,
+  calendar: Calendar,
+): DomainProject {
+  const history = root.histories.find((h) => h.featureId === ddId);
+  if (history === undefined) return root;
+  const r = resolveAt(history.series, at, calendar);
+  if (r.kind !== 'present') return root;
+  const current = r.entry.anchor.snapshot.features.find((f) => f.id === ddId);
+  if (current === undefined || !isDirectDomainLeaf(current) || current.parentId !== parentId) return root;
+  if (current.attributes.name === name) return root;
+  const renamed = withAttributes(current, withName(current.attributes, name));
+  return applyEditProposal(root, createEditProposal(ddId, at, { feature: renamed, vertices: [] }), calendar);
 }
 
 /**

@@ -7,14 +7,15 @@
 // 決まり: 保存した名前・色は後ろの記録へ引き継がれる（`carry-forward.ts`）。新しい区間も後ろの記録なので、
 // 区間の始まりの直前に効いていた記録から取る。前に記録が無い区間（直轄領より前の年）は、直後の記録から取る。
 //
-// 使い回す経路は 2 つ（追加の確定の後始末と、所属変更の「後の年に末端へ戻る行き先」）。どちらも同じ 1 本
-// （`materializeDirectDomainOverTime`）なので、同じ入力から同じ名前・色になる。読み込みの修復は使い回さない
+// 使い回す経路は 3 つ（追加の確定の後始末と、所属変更の「後の年に末端へ戻る行き先」と、所属変更の「確定の年に
+// 形を持つ末端の行き先」B219）。どれも同じ 1 本（`materializeDirectDomainOverTime`）なので、同じ入力から同じ名前・色に
+// なる。読み込みの修復は使い回さない
 // （毎回新しく作り、名前は元の面から作る）ので、ここには無い。
 
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../anchor';
-import { createAnchorEntry } from '../anchor-series';
+import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
 import { parentExisting } from '../affiliation/decision';
 import { buildAffiliationProposal } from '../affiliation/proposal';
@@ -389,5 +390,114 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
     expect(featureAtYear(settled, D, 2300)).toBeUndefined();
     expect(templateFieldsAt(settled, 1500)).toEqual(ORIGINAL);
     expect(templateFieldsAt(settled, 2500)).toEqual(RENAMED);
+  });
+});
+
+// B219（所有者の答え 2026-11-22）: 所属変更の確定で、行き先が確定の年に形を持つ末端でも、行き先がほかの年に持っている
+// 直轄領を使い回す（裁定「直轄領を 1 つに保つ」2026-11-03）。所属変更の画面で付けた名前は、その年からの改名。
+describe('所属変更: 行き先が確定の年に形を持つ末端（B219）', () => {
+  /**
+   * 3000 年に最上位の X（3000 年に P の北半分の中に描いた面）を P の下へ移す。P は 1000〜2500 年に集約地物
+   * （直轄領 D）、2500 年から形を持つ末端。
+   */
+  function reparentAt3000(
+    override?: string,
+    histories: readonly FeatureHistory[] = parentAndRenamedDirectDomain(),
+    xEntries: readonly AnchorEntry[] = [entry('X', [faceX().feature], faceX().vertices, 3000, null)],
+  ): { readonly root: DomainProject; readonly after: DomainProject } {
+    const root = project([...histories, { featureId: X, series: { entries: xEntries } }]);
+    const state = effectiveStateAt(root, Y(3000), calendar);
+    const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
+      idState: createIdGeneratorState(),
+      now: () => 7,
+      vertexStore: state.store,
+      reservedIds: collectRawIds(root),
+      ...(override === undefined ? {} : { directDomainNameOverride: override }),
+    });
+    if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
+    return { root, after: applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(3000)), calendar) };
+  }
+
+  it('名前を付けなければ、D を使い回し、名前・色は D の直前の記録のまま', () => {
+    const { after } = reparentAt3000();
+    expect(directDomainIds(after)).toEqual([D]);
+    expect(featureAtYear(after, P, 3000)?.kind).toBe('aggregate');
+    expect(featureAtYear(after, X, 3000)?.parentId).toBe(P);
+    expect(templateFieldsAt(after, 3000)).toEqual(RENAMED);
+    expect(templateFieldsAt(after, 1500)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(after, 2200)).toEqual(RENAMED);
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('名前を付けると、D を使い回し、確定の年から D をその名前に改名する（色・種別ラベルは D のまま）', () => {
+    const { after } = reparentAt3000('新王領');
+    expect(directDomainIds(after)).toEqual([D]);
+    expect(templateFieldsAt(after, 3000)).toEqual({ ...RENAMED, name: '新王領' });
+    // 前の年の名前はそのまま。
+    expect(templateFieldsAt(after, 2200)).toEqual(RENAMED);
+    expect(templateFieldsAt(after, 1500)).toEqual(ORIGINAL);
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('D の直前の名前と同じ名前を付けても、改名の錨を足さない（付けなかったときと同じ記録）', () => {
+    expect(reparentAt3000(NEW_NAME).after).toEqual(reparentAt3000().after);
+  });
+
+  it('同じ確定が後の年に作る D の区間（移した地物の形が変わる年）も、付けた名前になる', () => {
+    // X は 3500 年に P の北半分の中で広がる。D は 3500 年で割れる。
+    const wide = rect('X', 'X', [10, 22, 35, 38], AUTO);
+    const { after } = reparentAt3000('新王領', parentAndRenamedDirectDomain(), [
+      entry('X', [faceX().feature], faceX().vertices, 3000, 3500),
+      entry('X', [wide.feature], wide.vertices, 3500, null),
+    ]);
+    expect(directDomainIds(after)).toEqual([D]);
+    const dStarts = after.histories.find((h) => h.featureId === D)?.series.entries.map((e) => e.start.year);
+    expect(dStarts).toContain(3500);
+    expect(featureAtYear(after, D, 3200)?.attributes.name).toBe('新王領');
+    expect(featureAtYear(after, D, 3600)?.attributes.name).toBe('新王領');
+    expect(featureAtYear(after, X, 3600)?.parentId).toBe(P);
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('行き先が一度も直轄領を持ったことが無ければ、今までどおり付けた名前で新しく作る', () => {
+    const p = leafP();
+    const { after } = reparentAt3000('新王領', [
+      { featureId: P, series: { entries: [entry('P', [p.feature], p.vertices, 1000, null)] } },
+    ]);
+    const ids = directDomainIds(after);
+    expect(ids).toHaveLength(1);
+    expect(ids[0]).not.toBe(D);
+    expect(featureAtYear(after, ids[0]!, 3000)?.attributes.name).toBe('新王領');
+    expect(featureAtYear(after, P, 3000)?.kind).toBe('aggregate');
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('直轄領が 2 つある記録では、追加の後始末と同じ直轄領を使い回す', () => {
+    // 記録の並びで先の D1 は 500〜1000 年、D は 1000〜2500 年。P は 2500 年から形を持つ末端。
+    const D1 = asFeatureId('D1');
+    const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true });
+    const [pHistory, dHistory] = parentAndRenamedDirectDomain();
+    const withTwo: FeatureHistory[] = [
+      {
+        featureId: P,
+        series: { entries: [entry('P', [aggregateP([D1])], [], 500, 1000), ...pHistory!.series.entries] },
+      },
+      { featureId: D1, series: { entries: [entry('D1', [d1.feature], d1.vertices, 500, 1000)] } },
+      dHistory!,
+    ];
+    const { after } = reparentAt3000(undefined, withTwo);
+    const x = faceX(P);
+    const settled = settleParentAfterAdd(
+      project([...withTwo, { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } }]),
+      X,
+      Y(3000),
+      calendar,
+    );
+    const reusedBy = (root: DomainProject) => featureAtYear(root, P, 3000)?.kind === 'aggregate'
+      ? effectiveStateAt(root, Y(3000), calendar).features.find((f) => isDirectDomainLeaf(f) && f.parentId === P)?.id
+      : undefined;
+    expect(reusedBy(after)).toBe(D1);
+    expect(reusedBy(after)).toBe(reusedBy(settled));
+    expect(directDomainIds(after).sort()).toEqual([D, D1].sort());
   });
 });

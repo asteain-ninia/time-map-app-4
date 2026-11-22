@@ -375,6 +375,83 @@ export function ownDirectDomainHistoryOf(
   );
 }
 
+/**
+ * `history` が **どの年も** `targetId` の直轄領のままか（使い回してよい系列か）。別の上位領域へ所属変更された年が
+ * ある直轄領を使い回すと、その年からの記録（別の上位領域の下位領域としての記録）を新しい区間で上書きしてしまう
+ * （2026-11-08 の GPT の審査 1）。そのときは新しい直轄領を採番する（直轄領が 2 つになるが、記録は残る）。
+ */
+function staysDirectDomainOf(history: FeatureHistory, targetId: FeatureId): boolean {
+  return history.series.entries.every((e) => {
+    const own = e.anchor.snapshot.features.find((f) => f.id === history.featureId);
+    return own !== undefined && isDirectDomainLeaf(own) && own.parentId === targetId;
+  });
+}
+
+/**
+ * 所属変更の確定が使い回す `targetId` の直轄領の系列（{@link MaterializeOverTimeOptions.reuseDirectDomainId} に
+ * 渡すもの）。**編集の前の** 記録 `histories` から、追加の後始末と同じ決まり（{@link ownDirectDomainHistoryOf}。
+ * 2 つ以上あれば記録の並びで先のもの）で引く。いま移す地物（`moving`）だった直轄領と、どの年も `targetId` の
+ * 直轄領のままではない系列は使い回さない（無ければ undefined。新しく作る）。押す前の板の予告も同じ 1 本を使う。
+ */
+export function directDomainToReuse(
+  histories: readonly FeatureHistory[],
+  targetId: FeatureId,
+  moving: ReadonlySet<FeatureId>,
+): FeatureHistory | undefined {
+  const own = ownDirectDomainHistoryOf(histories, targetId);
+  if (own === undefined || moving.has(own.featureId) || !staysDirectDomainOf(own, targetId)) return undefined;
+  return own;
+}
+
+/** 使い回す直轄領の記録（始まりの古い順）。 */
+function directDomainRecordsOf(
+  history: FeatureHistory | undefined,
+  ddId: FeatureId,
+  targetId: FeatureId,
+  calendar: Calendar,
+): ReusedRecord[] {
+  const records: ReusedRecord[] = [];
+  for (const e of history?.series.entries ?? []) {
+    const own = e.anchor.snapshot.features.find(
+      (f): f is LeafFeature => f.id === ddId && isDirectDomainLeaf(f) && f.parentId === targetId,
+    );
+    if (own !== undefined) records.push({ start: e.start, record: own });
+  }
+  return records.sort((a, b) => compare(a.start, b.start, calendar));
+}
+
+/**
+ * `atTime` から始まる区間の型: その区間の **直前に効いていた** 直轄領の記録（始まりが `atTime` 以前の、最後の
+ * 記録）。保存した名前・色は後ろの記録へ引き継がれるので（`editing/carry-forward.ts`）、後からできる区間も同じ
+ * 向きに読む。前に記録が無い区間（直轄領より前の年）だけ、直後の記録。系列の最初の記録を全部の区間の型にすると、
+ * 直轄領を改名した後にできる区間が、改名の前の名前・色に戻った。
+ */
+function recordInEffectAt(
+  records: readonly ReusedRecord[],
+  atTime: TimePoint,
+  calendar: Calendar,
+): LeafFeature | undefined {
+  let found = records[0]?.record;
+  for (const r of records) {
+    if (compare(r.start, atTime, calendar) > 0) break;
+    found = r.record;
+  }
+  return found;
+}
+
+/**
+ * 使い回す直轄領 `history`（{@link directDomainToReuse}）の、`atTime` から始まる区間に入る記録（名前・色などの型）。
+ * 作り替えが新しい区間に入れるものと同じ。所属変更の板が、空欄のときの名前として見せる。
+ */
+export function reusedDirectDomainRecordAt(
+  history: FeatureHistory,
+  targetId: FeatureId,
+  atTime: TimePoint,
+  calendar: Calendar,
+): LeafFeature | undefined {
+  return recordInEffectAt(directDomainRecordsOf(history, history.featureId, targetId, calendar), atTime, calendar);
+}
+
 export interface MaterializeOverTimeOptions {
   /**
    * **既にある直轄領を使い回す**（B39。所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。`targetId` が
@@ -493,9 +570,7 @@ function materializeWithForcedSplits(
   options: MaterializeOverTimeOptions,
   forced: readonly TimePoint[],
 ): MaterializeOverTimeResult {
-  // 使い回すのは、**どの年も** `targetId` の直轄領のままの系列だけ。別の上位領域へ所属変更された年がある直轄領を
-  // 使い回すと、その年からの記録（別の上位領域の下位領域としての記録）を新しい区間で上書きしてしまう
-  // （2026-11-08 の GPT の審査 1）。そのときは新しい直轄領を採番する（直轄領が 2 つになるが、記録は残る）。
+  // 使い回すのは、**どの年も** `targetId` の直轄領のままの系列だけ（`staysDirectDomainOf`）。
   const reuseId = options.reuseDirectDomainId;
   const candidate =
     reuseId !== undefined
@@ -503,42 +578,18 @@ function materializeWithForcedSplits(
       : options.reuseExistingDirectDomain === true
         ? ownDirectDomainHistoryOf(input.histories, targetId)
         : undefined;
-  const existing =
-    candidate !== undefined &&
-    candidate.series.entries.every((e) => {
-      const own = e.anchor.snapshot.features.find((f) => f.id === candidate.featureId);
-      return own !== undefined && isDirectDomainLeaf(own) && own.parentId === targetId;
-    })
-      ? candidate
-      : undefined;
+  const existing = candidate !== undefined && staysDirectDomainOf(candidate, targetId) ? candidate : undefined;
   // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
   const reusedId = existing !== undefined && existing.series.entries.length > 0 ? existing.featureId : undefined;
-  // 使い回す直轄領の記録（**区間を抜く前** の系列。始まりの古い順）。新しい区間の名前・色などの型にする。呼び出し側が
+  // 使い回す直轄領の記録（**区間を抜く前** の系列）。新しい区間の名前・色などの型にする。呼び出し側が
   // 編集の前の系列を渡していれば、そちらから引く（`historiesBefore`）。
   const recordSource =
     (reusedId === undefined ? undefined : options.historiesBefore?.find((h) => h.featureId === reusedId)) ?? existing;
-  const reusedRecords: ReusedRecord[] = [];
-  if (reusedId !== undefined) {
-    for (const e of recordSource?.series.entries ?? []) {
-      const own = e.anchor.snapshot.features.find(
-        (f): f is LeafFeature => f.id === reusedId && isDirectDomainLeaf(f) && f.parentId === targetId,
-      );
-      if (own !== undefined) reusedRecords.push({ start: e.start, record: own });
-    }
-  }
-  reusedRecords.sort((a, b) => compare(a.start, b.start, calendar));
-  // 区間ごとの型。使い回すときは、その区間の **直前に効いていた** 直轄領の記録（始まりが区間の始まり以前の、最後の
-  // 記録）。保存した名前・色は後ろの記録へ引き継がれるので（`editing/carry-forward.ts`）、後からできる区間も同じ
-  // 向きに読む。前に記録が無い区間（直轄領より前の年）だけ、直後の記録。系列の最初の記録を全部の区間の型にすると、
-  // 直轄領を改名した後にできる区間が、改名の前の名前・色に戻った。
-  const templateAt = (atTime: TimePoint): LeafFeature | undefined => {
-    let found = reusedRecords[0]?.record;
-    for (const r of reusedRecords) {
-      if (compare(r.start, atTime, calendar) > 0) break;
-      found = r.record;
-    }
-    return found ?? options.directDomainTemplate;
-  };
+  const reusedRecords =
+    reusedId === undefined ? [] : directDomainRecordsOf(recordSource, reusedId, targetId, calendar);
+  // 区間ごとの型。使い回すときは、その区間の直前に効いていた直轄領の記録（`recordInEffectAt`）。
+  const templateAt = (atTime: TimePoint): LeafFeature | undefined =>
+    recordInEffectAt(reusedRecords, atTime, calendar) ?? options.directDomainTemplate;
 
   // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
