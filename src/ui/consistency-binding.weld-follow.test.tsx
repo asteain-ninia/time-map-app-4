@@ -18,9 +18,9 @@ import {
   type ProcessResult,
 } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/proposal';
-import { applyEditProposal } from '../domain/editing/apply-proposal';
+import { applyAddProposal, applyEditProposal } from '../domain/editing/apply-proposal';
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
-import { createLeafFeature, referencedVertexIds, type Feature } from '../domain/feature';
+import { createLeafFeature, createLineFeature, referencedVertexIds, type Feature } from '../domain/feature';
 import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
 import { createGeoParams } from '../domain/geo/geo-params';
 import { buildForest } from '../domain/hierarchy/forest';
@@ -429,5 +429,57 @@ describe('前から居る面を板で削っても、元から共有していた�
     for (const year of [2000, 3000]) expect(overlapsAt(reverse, year)).toEqual([]);
     expect(issuesAfterReload(reverse)).toEqual([]);
     expect(recordOf(reverse)).toEqual(recordOf(forward));
+  });
+});
+
+// B213: 板の溶接で、削った面が前から引いていた角 d を、同じ座標にある相手の角 e に置き換える（相手の頂点へ
+// 揃える）。利用者が d を e へ吸着したのと同じ扱い（所有者の裁定 2026-11-08 の 3 行目）にする: その年に d を
+// 引いていた記録は全部 e を引き、書き置きを残す。前の年に d へ吸着した地物を後から足しても同じ記録になる。
+describe('板の溶接で削った面の角を相手の角に置き換えるのは、吸着と同じ扱い（B213）', () => {
+  // 庚（A）: 0〜10 の四角。右上の角 d。線 C は 0 年から d を引く（A と d を共有）。
+  const A = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
+  const lineOf = (name: string, list: readonly Corner[]): Piece => ({
+    feature: createLineFeature(
+      asFeatureId(name),
+      createBasicAttributes(name, 0, 9999),
+      COLOR,
+      list.map(([id]) => asVertexId(id)),
+    ),
+    vertices: list.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),
+  });
+  const C = lineOf('C', [['d', 10, 10], ['c1', 10, 30]]);
+  // 辛（P）: 2000 年に足す三角。角 e は A の角 d と同じ座標（吸着していない別の頂点）。A の右の縁に食い込む。
+  const P = face('P', [['e', 10, 10], ['t1', 8, 5], ['t2', 15, 5]]);
+  // 線 N は 1000 年に d へ吸着して足す。
+  const N = lineOf('N', [['d', 10, 10], ['n1', -10, 30]]);
+  const addAt = (root: DomainRoot, year: number, piece: Piece): DomainRoot =>
+    applyAddProposal(
+      root,
+      createEditProposal(piece.feature.id, timePointYear(year), {
+        feature: piece.feature,
+        vertices: piece.vertices,
+        sharedCandidateIds: new Map<VertexId, FeatureId>(),
+      } satisfies AddSnapshot),
+      calendar,
+    );
+  const trimA = (root: DomainRoot): DomainRoot => committed(addAndTrimOthers(root, P, 2000)).state;
+  const base = (): DomainRoot => project([history('A', 0, A), history('C', 0, C)]);
+
+  it('A は 2000 年から e を引き、d を引いていた線 C も e を引く。書き置きが 1 つ残る', () => {
+    const after = trimA(base());
+    expect(citedAt(after, 'A', 2000).map((s) => s.split('@')[0])).toContain('e');
+    expect(citedAt(after, 'C', 2000)).toEqual(['e@10,10', 'c1@10,30']);
+    expect(citedAt(after, 'C', 1000)).toEqual(['d@10,10', 'c1@10,30']);
+    expect(after.snapMarks).toEqual([{ at: timePointYear(2000), from: asVertexId('d'), to: asVertexId('e') }]);
+    for (const year of [1000, 2000]) expect(overlapsAt(after, year)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('前の年に d へ吸着した線を、削る前に足しても後から足しても同じ記録になる', () => {
+    const forward = trimA(addAt(base(), 1000, N));
+    const reverse = addAt(trimA(base()), 1000, N);
+    expect(citedAt(forward, 'N', 2000)).toEqual(['e@10,10', 'n1@-10,30']);
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(issuesAfterReload(reverse)).toEqual([]);
   });
 });
