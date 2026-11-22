@@ -132,11 +132,13 @@ export interface EmptiedParentPlan {
 
 /**
  * 下位領域の出入り（{@link planEmptiedParentsOf} に渡す）。`leaving` は、移す地物ごとに、編集の前の所属の
- * 下に居なくなる区間。`gaining` は、この確定で下位領域を得る既にある地物と、得ている区間。
+ * 下に居なくなる区間。`gaining` は、この確定で下位領域を得る既にある地物と、得ている区間。`untouched` は、
+ * 上位領域としてたどらない地物（結ぶ対象。結ぶは結んだ地物の後の記録を見ない）。
  */
 interface EmptiedParentMoves {
   readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
   readonly gaining?: { readonly featureId: FeatureId; readonly during: readonly TimeInterval[] };
+  readonly untouched?: ReadonlySet<FeatureId>;
 }
 
 /**
@@ -177,6 +179,8 @@ export function planEmptiedParents(
  * **結ぶ** の確定で自動で消える上位領域 `emptiedIds`（`aggregatesEmptiedByMove` で数えたもの）の計画。
  * 結ぶ対象 `targetIds` は、`at` に効いていた記録の間だけ元の上位領域の下に居なくなる。結果の地物は `at` から
  * ずっと `gainingId`（結果の地物の上位領域。新しく作るなら、その置き場。無ければ最上位）の下に居る。
+ * 結ぶ対象は、消える上位領域の後の年の上位領域であっても計画に入れない（結ぶは結んだ地物の後の記録を
+ * 見ない。B218 の答え待ちの間の動き。入れると、結んで消える集約地物の後の記録を切っていた）。
  * `histories` は **確定の前の記録**。
  */
 export function planMergeEmptiedParents(
@@ -192,10 +196,13 @@ export function planMergeEmptiedParents(
     const window = recordWindowAt(histories, targetId, at, calendar);
     if (window !== undefined) leaving.set(targetId, [window]);
   }
+  const untouched = new Set<FeatureId>(targetIds);
   return planEmptiedParentsOf(
     histories,
     emptiedIds,
-    gainingId === undefined ? { leaving } : { leaving, gaining: { featureId: gainingId, during: [{ start: at, end: null }] } },
+    gainingId === undefined
+      ? { leaving, untouched }
+      : { leaving, untouched, gaining: { featureId: gainingId, during: [{ start: at, end: null }] } },
     at,
     calendar,
   );
@@ -236,7 +243,8 @@ function planEmptiedParentsOf(
   at: TimePoint,
   calendar: Calendar,
 ): readonly EmptiedParentPlan[] {
-  const emptiedSet = new Set<FeatureId>(emptiedIds);
+  const untouched = moves.untouched ?? new Set<FeatureId>();
+  const emptiedSet = new Set<FeatureId>([...emptiedIds].filter((id) => !untouched.has(id)));
   if (emptiedSet.size === 0) return [];
   const windowOf = moves.leaving;
   const gainingId = moves.gaining?.featureId;
@@ -258,7 +266,7 @@ function planEmptiedParentsOf(
   const watchedSet = new Set<FeatureId>(watched);
   for (let i = 0; i < watched.length; i += 1) {
     for (const parentId of parentsOf.get(watched[i]!) ?? []) {
-      if (watchedSet.has(parentId)) continue;
+      if (watchedSet.has(parentId) || untouched.has(parentId)) continue;
       watchedSet.add(parentId);
       watched.push(parentId);
     }

@@ -1754,32 +1754,22 @@ export function applyMergeProposal(
   // 子の並びに載らず、読み込みの検査が「子の並びの食い違い」と言っていた。結果の地物は無期限の新しい
   // 系列なので、後の記録の年も上位領域の下に居る（居ない年は手順 6 が所属を外している）。上位領域が
   // 居候なら先に自分の系列へ起こす（`detachWhereParentAbsent` と同じ 1 手）。
-  // 結ぶ対象の元の上位領域と、手順 0 で居ない区間を切った上位領域・その上位領域も、所属変更と同じく揃える
-  // （後の記録の子の並びから、居なくなった結ぶ対象と居ない年の上位領域を外し、戻る年の分を載せる）。元の上位領域の
-  // 後ろ側が下位領域を全て失えば、その年から終わらせる（所属変更と同じ `endEmptiedTails`）。
-  const resultParents = new Set<FeatureId>();
+  // 手順 0 で居ない区間を切った上位領域と、切った区間にその上位領域だったものも、所属変更と同じく揃える
+  // （後の記録の子の並びから、居ない年の上位領域を外し、戻る年の分を載せる）。結ぶ対象はここでも揃えない
+  // （結ぶは結んだ地物の後の記録を見ない。B218 の答え待ちの間の動き。`planMergeEmptiedParents` の注記）。
+  // 結ぶ対象の元の上位領域の後の記録は、前からの動きのまま揃えない（現状.md）。
+  const targetSet = new Set<FeatureId>(snapshot.targetIds);
+  const resynced = new Set<FeatureId>();
   for (const createdId of snapshot.createdIds) {
     const parentId = afterById.get(createdId)?.parentId;
-    if (parentId !== undefined) resultParents.add(parentId);
+    if (parentId !== undefined) resynced.add(parentId);
   }
-  const oldParents = new Set<FeatureId>(
-    parentsToResyncAfterCut(root.histories, emptiedParents, calendar),
-  );
-  const targetSet = new Set<FeatureId>(snapshot.targetIds);
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, anchorTime, calendar);
-    if (r.kind !== 'present') continue;
-    for (const f of r.entry.anchor.snapshot.features) {
-      if (targetSet.has(f.id) && f.parentId !== undefined) oldParents.add(f.parentId);
-    }
+  for (const id of parentsToResyncAfterCut(root.histories, emptiedParents, calendar)) {
+    if (!targetSet.has(id)) resynced.add(id);
   }
-  const resynced = new Set<FeatureId>([...resultParents, ...oldParents]);
   if (resynced.size > 0) {
     histories = materializeOwnSeries(histories, [...resynced], calendar).histories;
     histories = syncAggregateChildIdsInHistories(histories, resynced, calendar);
-  }
-  if (oldParents.size > 0) {
-    histories = endEmptiedTails(histories, oldParents, calendar, root.histories, createdSet).histories;
   }
 
   return withHistories(root, histories);

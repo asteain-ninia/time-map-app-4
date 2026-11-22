@@ -283,38 +283,81 @@ describe('結ぶ: 下位領域を全て失った上位領域は、下位領域�
     const at3200 = byIdAt(next, 3200);
     expect(at3200.get('X1')?.parentId).toBe(at3200.get('Y1')?.parentId);
   });
+});
 
-  it('結果を最上位に置いても、国 B の後の記録が郡 C を子の並びに載せたままにならない', () => {
-    const root = union([
-      own('B', [
-        [0, aggregate('B', ['C', 'C2']), []],
-        [3400, aggregate('B', ['C', 'C2']), []],
-      ]),
-    ]);
+/** 終わりを書いた記録の並び（`end` が null なら次の記録の手前まで、最後なら無期限）。 */
+function ownWithEnds(
+  id: string,
+  records: ReadonlyArray<readonly [number, number | null, Feature, readonly Vertex[]]>,
+): FeatureHistory {
+  return {
+    featureId: fid(id),
+    series: {
+      entries: records.map(([start, end, feature, vertices]) =>
+        createAnchorEntry(
+          anchorOf(`anc-${id}-${String(start)}`, [feature], vertices),
+          Y(start),
+          end === null ? null : Y(end),
+        ),
+      ),
+    },
+  };
+}
+
+/**
+ * 国 A（州 X・郡 A2）と国 Y（郡 D）。州 X の下に郡 X1 が居る。郡 D は 3400 年に終わり、同じ年に州 X が国 Y の
+ * ただ 1 つの下位領域になる（州 X の 3400 年の記録は Y を指す）。`withX2` なら州 X の下に郡 X2 が 3300 年まで居る。
+ */
+function provinceMovesToY(withX2: boolean): DomainProject {
+  const a2 = leafTile('A2', 0, 20, 10, 10, 'A');
+  const x2 = leafTile('X2', 10, 20, 10, 10, 'X');
+  const d = leafTile('D', 10, 0, 10, 10, 'Y');
+  const xRecords: Array<readonly [number, number | null, Feature, readonly Vertex[]]> = withX2
+    ? [
+        [0, null, aggregate('X', ['X1', 'X2'], 'A'), []],
+        [3300, null, aggregate('X', ['X1'], 'A'), []],
+        [3400, null, aggregate('X', ['X1'], 'Y'), []],
+      ]
+    : [
+        [0, null, aggregate('X', ['X1'], 'A'), []],
+        [3400, null, aggregate('X', ['X1'], 'Y'), []],
+      ];
+  return project([
+    ownWithEnds('A', [
+      [0, null, aggregate('A', ['A2', 'X']), []],
+      [3400, null, aggregate('A', ['A2']), []],
+    ]),
+    ownWithEnds('A2', [[0, null, a2.feature, a2.vertices]]),
+    ownWithEnds('X', xRecords),
+    ownWithEnds('X1', [[0, null, x1.feature, x1.vertices]]),
+    ...(withX2 ? [ownWithEnds('X2', [[0, 3300, x2.feature, x2.vertices]])] : []),
+    ownWithEnds('Y', [
+      [0, null, aggregate('Y', ['D']), []],
+      [3400, null, aggregate('Y', ['X']), []],
+    ]),
+    ownWithEnds('D', [[0, 3400, d.feature, d.vertices]]),
+  ]);
+}
+
+/** 国 Y の、`year` 年以降に始まる記録。 */
+function laterRecordsOfY(root: DomainProject, year: number) {
+  const h = root.histories.find((x) => x.featureId === fid('Y'));
+  return (h?.series.entries ?? []).filter((e) => e.start.year >= year);
+}
+
+describe('結ぶ: 結んで消える集約地物の後の記録には触らない（B218 の答え待ちの間の動き）', () => {
+  it('州 X に郡 X2 が 3300 年まで居る形: 郡 X1 と国 Y を結んでも、国 Y の 3400 年の記録は元のまま', () => {
+    const root = provinceMovesToY(true);
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
-    const next = mergeAt3200(root, parentNone);
-    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root, parentNone, [fid('X1'), fid('Y')]);
+    expect(laterRecordsOfY(next, 3400)).toEqual(laterRecordsOfY(root, 3400));
   });
 
-  it('国 B のほかの下位領域の郡 C2 が 3300 年に終わるなら、結果を最上位に置くと B は 3300 年に終わる', () => {
-    // 所属変更で元の上位領域の後ろ側が空になるときと同じ（`endEmptiedTails`）。
-    const root = union([
-      own('B', [
-        [0, aggregate('B', ['C', 'C2']), []],
-        [3300, aggregate('B', ['C']), []],
-      ]),
-      {
-        featureId: fid('C2'),
-        series: {
-          entries: [createAnchorEntry(anchorOf('anc-C2-0', [c2.feature], c2.vertices), Y(0), Y(3300))],
-        },
-      },
-    ]);
+  it('州 X の下位領域が郡 X1 だけの形: 郡 X1 と国 Y を結んでも、国 Y の 3400 年の記録は元のまま', () => {
+    const root = provinceMovesToY(false);
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
-    const next = mergeAt3200(root, parentNone);
-    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
-    expect(presentAt(next, 3299, ['B', 'C2'])).toEqual(['B', 'C2']);
-    expect(presentAt(next, 3300, ['B', 'C2'])).toEqual([]);
+    const next = mergeAt3200(root, parentNone, [fid('X1'), fid('Y')]);
+    expect(laterRecordsOfY(next, 3400)).toEqual(laterRecordsOfY(root, 3400));
   });
 });
 
