@@ -242,6 +242,9 @@ describe('RepairDialog — 増分 8D（N-22）', () => {
     expect(describeInconsistencyDetail({ ...base, detail: 'count:3' })).toBe(
       '同じ地物の歴史が 3 本あります。',
     );
+    expect(describeInconsistencyDetail({ ...base, detail: 'point-line-parent' })).toBe(
+      '点情報か線情報を上位領域にしています（上位領域にできるのは面情報だけです）。',
+    );
     expect(describeInconsistencyDetail({ ...base, detail: 'INV-1' })).toBeNull();
     expect(describeInconsistencyDetail(base)).toBeNull();
   });
