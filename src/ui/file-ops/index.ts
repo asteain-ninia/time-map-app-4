@@ -39,7 +39,6 @@ export {
   buildNewProjectContext,
   contextForLoadedFile,
   contextAfterSave,
-  markDirty,
   needsSaveAs,
 } from './save-context';
 

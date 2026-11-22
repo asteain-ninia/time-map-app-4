@@ -10,7 +10,6 @@ import {
   contextForRestoredBackup,
   contextWithoutSaveTarget,
   decideSaveAfterConfirm,
-  markDirty,
   needsSaveAs,
   SAVE_AFTER_CONFIRM,
 } from './save-context';
@@ -22,7 +21,6 @@ describe('buildNewProjectContext (教訓 5.36 / 受け入れ基準 4 同時初�
     expect(ctx.backupTarget).toBeNull();
     expect(ctx.metadata).toEqual(EMPTY_PROJECT_METADATA);
     expect(ctx.baseMapId).toBe(PRESET_BASEMAP_ID); // 出界図 (FR-03)
-    expect(ctx.dirty).toBe(false); // clean baseline
     expect(ctx.exitGuardEnabled).toBe(true); // 終了確認ガード有効化
   });
 
@@ -36,7 +34,7 @@ describe('buildNewProjectContext (教訓 5.36 / 受け入れ基準 4 同時初�
 });
 
 describe('contextForLoadedFile (load establishes a fresh baseline)', () => {
-  it('adopts path + backup target, carries metadata/baseMap, clean dirty', () => {
+  it('adopts path + backup target, carries metadata/baseMap', () => {
     const ctx = contextForLoadedFile({
       path: '/tmp/world.gimoza',
       metadata: { name: '世界A', description: 'desc' },
@@ -46,26 +44,16 @@ describe('contextForLoadedFile (load establishes a fresh baseline)', () => {
     expect(ctx.backupTarget).toBe('/tmp/world.gimoza');
     expect(ctx.metadata).toEqual({ name: '世界A', description: 'desc' });
     expect(ctx.baseMapId).toBe('user-map');
-    expect(ctx.dirty).toBe(false);
     expect(ctx.exitGuardEnabled).toBe(true);
     expect(needsSaveAs(ctx)).toBe(false);
   });
 });
 
-describe('markDirty + contextAfterSave (baseline 一致, 教訓 5.24)', () => {
-  it('markDirty sets dirty true and is idempotent', () => {
-    const clean = buildNewProjectContext();
-    const dirty = markDirty(clean);
-    expect(dirty.dirty).toBe(true);
-    expect(markDirty(dirty)).toBe(dirty); // idempotent (returns same value)
-  });
-
-  it('contextAfterSave adopts the saved path as path+backup and clears dirty', () => {
-    const dirty = markDirty(buildNewProjectContext());
-    const saved = contextAfterSave(dirty, '/tmp/new.gimoza');
+describe('contextAfterSave', () => {
+  it('contextAfterSave adopts the saved path as path+backup', () => {
+    const saved = contextAfterSave(buildNewProjectContext(), '/tmp/new.gimoza');
     expect(saved.savePath).toBe('/tmp/new.gimoza');
     expect(saved.backupTarget).toBe('/tmp/new.gimoza');
-    expect(saved.dirty).toBe(false);
     // After the first save the project no longer needs 名前を付けて保存.
     expect(needsSaveAs(saved)).toBe(false);
   });
@@ -85,10 +73,9 @@ describe('contextWithoutSaveTarget (HIGH-2 fail-safe: 宛先を取り下げて�
     expect(retracted.backupTarget).toBeNull();
     // A retracted destination routes the next 保存 → 名前を付けて保存 (fresh destination).
     expect(needsSaveAs(retracted)).toBe(true);
-    // Only the destination is retracted — metadata / baseMap / dirty / guard are untouched.
+    // Only the destination is retracted — metadata / baseMap / guard are untouched.
     expect(retracted.metadata).toEqual(loaded.metadata);
     expect(retracted.baseMapId).toBe(loaded.baseMapId);
-    expect(retracted.dirty).toBe(loaded.dirty);
     expect(retracted.exitGuardEnabled).toBe(loaded.exitGuardEnabled);
   });
 });
@@ -145,7 +132,6 @@ describe('世代から開いたときの保存文脈（増分 8D / 設計書 §E
     expect(restored.savePath).toBeNull();
     expect(restored.backupTarget).toBeNull();
     expect(needsSaveAs(restored)).toBe(true);
-    expect(restored.dirty).toBe(false);
     expect(restored.restoredFrom).toEqual(restoredFrom);
     // 「保存先の取り下げ」（読み込みの確定に失敗した）とは別の状態。
     expect(restored.destinationRetracted).toBe(false);

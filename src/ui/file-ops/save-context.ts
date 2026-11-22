@@ -3,10 +3,13 @@
 //
 // 教訓 5.36 適用 (spec §D): a new project (and a freshly LOADED project) must
 // initialise NOT just the displayed domain data but, AS THE SAME save context,
-// also: the save-target path, the project metadata, the backup target, the dirty
-// flag, and the exit-confirmation guard. This module owns that bundle as ONE
-// immutable value built ONCE (`buildNewProjectContext` / `contextForLoadedFile`),
-// so a path can never be「表示だけ差し替えて保存先や dirty を取り残す」(受け入れ基準 4).
+// also: the save-target path, the project metadata, the backup target, and the
+// exit-confirmation guard. This module owns that bundle as ONE immutable value built
+// ONCE (`buildNewProjectContext` / `contextForLoadedFile`), so a path can never be
+//「表示だけ差し替えて保存先を取り残す」(受け入れ基準 4). The unsaved-changes flag is NOT
+// part of it: the single dirty truth is the session store's `projectDirty`
+// (spec §B 単一基準 / 教訓 5.30), which the LOAD / NEW reflect clears in the same
+// transition that swaps the domain.
 //
 // This is pure & framework-free (受け入れ基準 7): the React shell holds an instance
 // and swaps it wholesale; the bundle and its builders are unit-testable with no
@@ -47,8 +50,6 @@ export const EMPTY_PROJECT_METADATA: ProjectMetadata = {
  *   - `backupTarget`: the generation-backup target (= the save path). A new project
  *     has no backup series yet, so it does NOT inherit the previous project's
  *     series (spec §D バックアップ対象). Mirrors `savePath`.
- *   - `dirty`: unsaved-changes flag. A new project / a fresh load is CLEAN (the
- *     init / load is the save baseline, spec §D dirty / 教訓 5.24).
  *   - `exitGuardEnabled`: the exit-confirmation guard is armed for this context
  *     (spec §D 終了確認ガード). Always true so a later edit's dirty state is guarded.
  */
@@ -57,7 +58,6 @@ export interface SaveContext {
   readonly metadata: ProjectMetadata;
   readonly baseMapId: string;
   readonly backupTarget: string | null;
-  readonly dirty: boolean;
   readonly exitGuardEnabled: boolean;
   /**
    * 保存先を **取り下げた** 状態か（{@link contextWithoutSaveTarget}）。
@@ -79,8 +79,7 @@ export interface SaveContext {
 /**
  * Build the save context for a NEW project (spec §D / 教訓 5.36). Initialises ALL
  * fields together: empty path (→ 名前を付けて保存 on first save), empty metadata,
- * the PRESET 出界図 background (FR-03), no backup series, CLEAN dirty, and an armed
- * exit guard. Returns a fresh value each call (no shared mutable default).
+ * the PRESET 出界図 background (FR-03), no backup series, and an armed exit guard. Returns a fresh value each call (no shared mutable default).
  *
  * The displayed DOMAIN state (地物 0 件の空プロジェクト) is initialised by the
  * caller against the domain/persistence empty-project factory and committed in the
@@ -170,8 +169,6 @@ export function buildNewProjectContext(): SaveContext {
     // FR-03: a new project shows the preset 出界図 as its background.
     baseMapId: PRESET_BASEMAP_ID,
     backupTarget: null,
-    // 新規初期化を保存基点とみなす (clean, 教訓 5.24 baseline 一致).
-    dirty: false,
     exitGuardEnabled: true,
     // 保存先が無いのは「まだ決めていない」からで、取り下げたからではない。
     destinationRetracted: false,
@@ -182,8 +179,8 @@ export function buildNewProjectContext(): SaveContext {
 /**
  * Build the save context for a successfully LOADED file (spec §D 同じ保存文脈). The
  * load establishes a new save baseline: the load path becomes the save path AND
- * the backup target, metadata + base-map come from the file, and the project is
- * CLEAN (the load is the baseline, not a change). The exit guard stays armed.
+ * the backup target, and metadata + base-map come from the file. The exit guard
+ * stays armed.
  */
 export function contextForLoadedFile(args: {
   readonly path: string;
@@ -195,7 +192,6 @@ export function contextForLoadedFile(args: {
     metadata: args.metadata,
     baseMapId: args.baseMapId,
     backupTarget: args.path,
-    dirty: false,
     exitGuardEnabled: true,
     destinationRetracted: false,
     restoredFrom: null,
@@ -205,7 +201,7 @@ export function contextForLoadedFile(args: {
 /**
  * **世代から開いた**ときの保存文脈（増分 8D / 設計書 §E.1 の V14・§J.4 の #9 の ④）。
  *
- * 読み込みと同じく新しい基準点（clean）にするが、**保存先は確定させない**: `savePath` と
+ * 読み込みと同じく新しい文脈にするが、**保存先は確定させない**: `savePath` と
  * `backupTarget` は null で、次の保存は必ず「名前を付けて保存」へ落ちる（{@link needsSaveAs}）。
  * 世代そのもののパスを保存先にすると、次の Ctrl+S が世代を上書きする（設計書 §O の GPT V14）。
  * 主プロセスの側も同じ規則で保存先を未確定へ戻すので、両側のどちらか一方が壊れても
@@ -221,7 +217,6 @@ export function contextForRestoredBackup(args: {
     metadata: args.metadata,
     baseMapId: args.baseMapId,
     backupTarget: null,
-    dirty: false,
     exitGuardEnabled: true,
     destinationRetracted: false,
     restoredFrom: args.restoredFrom,
@@ -230,25 +225,19 @@ export function contextForRestoredBackup(args: {
 
 /**
  * Apply a successful SAVE to a context (spec §A 保存後): adopt the (possibly new,
- * from 名前を付けて保存) path as the save path AND backup target, and clear dirty
- * (the save is the new baseline, 教訓 5.24). Returns a new value (immutable).
+ * from 名前を付けて保存) path as the save path AND backup target. Returns a new value
+ * (immutable).
  */
 export function contextAfterSave(context: SaveContext, savedPath: string): SaveContext {
   return {
     ...context,
     savePath: savedPath,
     backupTarget: savedPath,
-    dirty: false,
     // 書けたのだから宛先は確定している。
     destinationRetracted: false,
     // 世代から開いたあとでも、書けた先が新しい保存先になる（増分 8D）。
     restoredFrom: null,
   };
-}
-
-/** Mark a context dirty after a domain change. Idempotent; returns a new value. */
-export function markDirty(context: SaveContext): SaveContext {
-  return context.dirty ? context : { ...context, dirty: true };
 }
 
 /**
@@ -258,7 +247,7 @@ export function markDirty(context: SaveContext): SaveContext {
  * a plain 保存 would then atomic-write THIS project's content to the PREVIOUS file's path.
  * Nulling `savePath` (and its mirror `backupTarget`) makes {@link needsSaveAs} true, so
  * main is asked for a fresh destination instead of silently targeting the wrong file. The
- * rest of the context (metadata / baseMapId / dirty / exit guard) is untouched — only the
+ * rest of the context (metadata / baseMapId / exit guard) is untouched — only the
  * destination is retracted. Returns a new value (immutable).
  */
 export function contextWithoutSaveTarget(context: SaveContext): SaveContext {

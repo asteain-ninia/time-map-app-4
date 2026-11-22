@@ -360,10 +360,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // / load / save. Held in a ref so the (async) ports always read the current
   // value without riding a re-render (the dialogs are the only React-visible state).
   //
-  // NOTE on dirty (spec §B 単一基準 / 教訓 5.30 過少共有の戒め): the SaveContext still
-  // carries a `dirty` field for value completeness, but it is NOT the dirty TRUTH.
-  // The single dirty source is the U16 store's `projectDirty`, which BOTH a domain
-  // edit (setDomainState / applyCommandResult) and a project-setting change
+  // NOTE on dirty (spec §B 単一基準 / 教訓 5.30 過少共有の戒め): the SaveContext carries
+  // NO dirty flag. The single dirty source is the U16 store's `projectDirty`, which
+  // BOTH a domain edit (applyCommandResult) and a project-setting change
   // (updateProjectSetting, e.g. ズーム制限) set, and `markProjectSaved()` clears.
   // `isDirty()` reads ONLY that flag, so the unsaved guard observes setting changes
   // and domain edits through one basis (受け入れ基準 2 全経路).
