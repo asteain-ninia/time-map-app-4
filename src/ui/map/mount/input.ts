@@ -225,6 +225,9 @@ export function createMountInput(options: MountInputOptions): MountInput {
   // always raced it). `publishCursorPosition.cancel()` on every leave / teardown drops
   // that pending call, so 地図外 = 非表示 holds unconditionally rather than by luck.
   let cursorReadoutDisposed = false;
+  // 最後のポインタ位置（地図の上にあるときだけ持つ）。拡大縮小などでカメラだけが変わると、同じ画面の
+  // 位置でも指す世界の座標が変わるので、カメラの変化でここから出し直す（BH1-26）。地図の外へ出たら捨てる。
+  let lastCursorClient: { readonly x: number; readonly y: number } | null = null;
   const publishCursorPosition = throttleTrailing(
     (clientX: number, clientY: number): void => {
       if (cursorReadoutDisposed) return;
@@ -234,6 +237,14 @@ export function createMountInput(options: MountInputOptions): MountInput {
     BROWSER_CLOCK,
   );
 
+  // カメラの更新は、宿主の onCameraChange が書き込み口 1 本でセッションの店へ写す（ホイール・キー・
+  // 視点合わせ・ウィンドウの大きさの変更も同じ）。店のカメラが替わったら、最後のポインタ位置から出し直す。
+  let prevCamera = store.getState().camera;
+  const unwatchCursorCamera = store.subscribe((s) => {
+    if (s.camera === prevCamera) return;
+    prevCamera = s.camera;
+    if (lastCursorClient !== null) publishCursorPosition(lastCursorClient.x, lastCursorClient.y);
+  });
   // **離した知らせを取りこぼした押下は、記録せずに取り消す**（2026-11-01。`docs/ui-redesign/README.md`
   // の B-3）。別の窓で離すと `pointerup` はこの窓へ届かない。残すと年が動かないままになり、次のクリックは
   // 「既に押下中」で無視され、その離しが古いドラッグの確定になる。地図の移動も畳むが、記録が無いので言わない。
@@ -323,6 +334,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
   // box-corrected screen→world (the SAME transform the hit-test uses, 教訓 5.29) so
   //「表示された座標」==「掴める座標」.
   const onCursorMove = (e: PointerEvent): void => {
+    lastCursorClient = { x: e.clientX, y: e.clientY };
     publishCursorPosition(e.clientX, e.clientY);
   };
   const onCursorLeave = (): void => {
@@ -330,6 +342,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
     // PENDING trailing publish FIRST — otherwise it lands after this clear and puts the
     // stale coordinate back (see the throttle note above).
     publishCursorPosition.cancel();
+    lastCursorClient = null;
     cursorPositionStore.clear();
   };
   const onPointerUp = (e: PointerEvent): void => {
@@ -582,6 +595,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
     // the last coordinate of a map that no longer exists. Cancel the pending call AND
     // keep the flag: cancel drops the timer we know about, the flag is the belt-and-
     // braces guard for any call already in flight (教訓 5.2 全経路で破棄).
+    unwatchCursorCamera();
     publishCursorPosition.cancel();
     cursorReadoutDisposed = true;
     cursorPositionStore.clear();
