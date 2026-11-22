@@ -486,4 +486,53 @@ describe('板の溶接で削った面の角を相手の角に置き換えるの�
     expect(recordOf(reverse)).toEqual(recordOf(forward));
     expect(issuesAfterReload(reverse)).toEqual([]);
   });
+
+  it('足した面が、角どうしで接する 2 つの面に重なる: 1 つ目の相手から入った角は自分の頂点ではないので、2 つ目の相手の角に置き換わっても 1 つ目の相手の記録は触らない', () => {
+    // P1（0〜10）の右上の角 x と P2（10〜20）の左下の角 y は、同じ座標 (10,10) にある別の頂点。
+    const P1 = face('P1', [['x0', 0, 0], ['x1', 10, 0], ['x', 10, 10], ['x3', 0, 10]]);
+    const P2 = face('P2', [['y', 10, 10], ['y1', 20, 10], ['y2', 20, 20], ['y3', 10, 20]]);
+    const Zp = face('Z', [['z0', 5, 5], ['z1', 15, 5], ['z2', 15, 15], ['z3', 5, 15]]);
+    const before = project([history('P1', 0, P1), history('P2', 0, P2)]);
+    const after = committed(addAndTrim(before, Zp).result).state;
+    expect(after.histories.find((h) => h.featureId === asFeatureId('P1'))).toBe(
+      before.histories.find((h) => h.featureId === asFeatureId('P1')),
+    );
+    expect(after.histories.find((h) => h.featureId === asFeatureId('P2'))).toBe(
+      before.histories.find((h) => h.featureId === asFeatureId('P2')),
+    );
+    expect(after.snapMarks).toBeUndefined();
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('重なりが後の年に終わる（B153）: 削りはその年で止まるが、置き換えた角は吸着と同じく後の錨でも相手の角のまま（同じ座標）', () => {
+    // A は 2500 年に左下の角を (5,0) へ寄せた錨を持ち、そこからは P と角 (10,10) でしか接しない（重なりが終わる）。
+    const A2500 = face('A', [['a0', 0, 0], ['a1', 5, 0], ['d', 10, 10], ['a3', 0, 10]]);
+    const aHistory: FeatureHistory = {
+      featureId: asFeatureId('A'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-A-0'), { features: [A.feature], vertices: createVertexStore(A.vertices) }),
+            timePointYear(0),
+            timePointYear(2500),
+          ),
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-A-2500'), { features: [A2500.feature], vertices: createVertexStore(A2500.vertices) }),
+            timePointYear(2500),
+          ),
+        ],
+      },
+    };
+    const root = project([aHistory, history('C', 0, C)]);
+    const forward = trimA(addAt(root, 1000, N));
+    const reverse = addAt(trimA(root), 1000, N);
+    expect(startsOf(reverse, 'A')).toEqual([0, 2000, 2500]);
+    expect(citedAt(reverse, 'A', 2500)).toEqual(['a0@0,0', 'a1@5,0', 'e@10,10', 'a3@0,10']);
+    expect(citedAt(reverse, 'C', 2500)).toEqual(['e@10,10', 'c1@10,30']);
+    for (const year of [2000, 2500]) expect(overlapsAt(reverse, year)).toEqual([]);
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(issuesAfterReload(reverse)).toEqual([]);
+  });
 });
+

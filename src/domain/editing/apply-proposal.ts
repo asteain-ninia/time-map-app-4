@@ -3080,14 +3080,17 @@ function vertexTracksAfter(
 ): Map<VertexId, VertexTrack> {
   const out = new Map<VertexId, VertexTrack>();
   if (targets.size === 0) return out;
-  // T より後ろの錨を全部集め、年の昇順に並べる（同じ年は履歴の順）。書き置きは年の昇順で持っている。
+  // T より後ろの錨と書き置きを集め、年の昇順に並べる（同じ年は、錨は履歴の順、書き置きは確定の順。書き置きは
+  // 年の昇順で持っているが、読み込んだファイルの並びは確かめていないので、ここでも安定に並べ直す）。
   const later: AnchorEntry[] = [];
   for (const history of histories) {
     for (const entry of history.series.entries) {
       if (compareTime(entry.start, anchorTime, calendar) > 0) later.push(entry);
     }
   }
-  const laterMarks = marks.filter((m) => compareTime(m.at, anchorTime, calendar) > 0);
+  const laterMarks = marks
+    .filter((m) => compareTime(m.at, anchorTime, calendar) > 0)
+    .sort((a, b) => compareTime(a.at, b.at, calendar));
   if (later.length === 0 && laterMarks.length === 0) return out;
   later.sort((a, b) => compareTime(a.start, b.start, calendar));
 
