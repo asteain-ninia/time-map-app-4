@@ -222,6 +222,13 @@ export const PROPERTY_STRINGS = {
    */
   endHereGoneWhileAsking: (at: string): string =>
     `${at}には、この地物はもう存在しないので、終わったことにする操作は行いませんでした。`,
+  /**
+   * 押した年に、地物の記録が自分の系列には無く、ほかの地物の記録（上位領域の錨など）の中にあるので、
+   * 終わらせる操作を走らせないとき（`endHereTargetOf`）。その年の地図と素性欄には地物が出ているので、
+   * 「存在しない」「○年から始まる」とは言わない。その年に終わりを打てるようにするかは決まっていない。
+   */
+  endHereInOtherRecord: (at: string): string =>
+    `${at}のこの地物の記録は、ほかの地物の記録の中にあるので、終わったことにする操作は行いませんでした。`,
   draftDiscardKeep: '元の場所へ戻る',
   /** 打っていた地物が戻り先の時点に存在しないとき、［元の場所へ戻る］を押せなくする理由（バグ狩り 1-5）。 */
   draftDiscardKeepUnavailable:

@@ -2675,9 +2675,10 @@ export function App(): JSX.Element {
       const history = s.domain.histories.find((h) => h.featureId === featureId);
       if (history === undefined) return;
       // いまの年に効いている錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く（教訓 §5.44）。
-      // 自分の年表はあるがこの年には効いている錨が無いときは、まだ始まっていない・もう存在しない
-      // と言う（B142 で直した。以前は空の名前で「親の「」が持っている」と、事実と違う理由を言っていた）。
-      const target = endHereTargetOf(history.series, at, calendar);
+      // 自分の年表はあるがこの年には効いている錨が無いときは、その年の記録がほかの地物の記録の
+      // 中にある・まだ始まっていない・もう存在しない、のどれかを言う（B142 で直した。以前は空の名前で
+      // 「親の「」が持っている」と、事実と違う理由を言っていた）。
+      const target = endHereTargetOf(s.domain, history, at, calendar);
       if (target.kind === 'refused') {
         statusMessageStore.failure(target.message);
         return;
