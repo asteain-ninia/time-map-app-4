@@ -26,6 +26,7 @@ import { FULL_WORLD_META, PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 import { BasemapStaging, displayedBaseMapInput } from '../file-ops/basemap-staging';
 
 import { createAddHostPorts, type BaseMapInput } from './host-ports';
+import { hostPortsOptions } from './fixtures';
 
 // jsdom has no real 2D context — stub getContext to a recording FakeContext2D and give the
 // canvas a measured box so the camera is a well-defined fit-all (800×600 → zoom 800/360).
@@ -106,14 +107,14 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     const USER_IMG = { marker: 'user' } as unknown as CanvasImageSource;
     const decode = vi.fn(async () => USER_IMG);
 
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: (): BaseMapInput => ({
         source: 'maps/derle-world.png',
         meta: FULL_WORLD_META,
         bytes: userBytes,
       }),
       decodeBaseMapImage: decode,
-    });
+    }));
 
     await flush();
 
@@ -141,11 +142,11 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     const decode = vi.fn(async () => ({}) as unknown as CanvasImageSource);
     const loadPreset = vi.fn(async () => PRESET_IMG);
 
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: (): BaseMapInput => presetInput,
       decodeBaseMapImage: decode,
       loadPresetBaseMapImage: loadPreset,
-    });
+    }));
 
     await flush();
 
@@ -164,7 +165,7 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     const decode = vi.fn(async () => ({}) as unknown as CanvasImageSource);
     const loadPreset = vi.fn(async () => PRESET_IMG);
 
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: (): BaseMapInput => ({
         source: 'maps/missing.png',
         meta: FULL_WORLD_META,
@@ -172,7 +173,7 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
       }),
       decodeBaseMapImage: decode,
       loadPresetBaseMapImage: loadPreset,
-    });
+    }));
 
     await flush();
     expect(decode).not.toHaveBeenCalled();
@@ -194,7 +195,7 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     // it BEFORE any decode → not loadable → preset (silent, 既存規約). Stable reference,
     // as the real retained-bytes ref is.
     const bombBytes = pngBytes(32768, 8192);
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: (): BaseMapInput => ({
         source: 'maps/bomb.png',
         meta: FULL_WORLD_META,
@@ -202,7 +203,7 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
       }),
       decodeBaseMapImage: decode,
       loadPresetBaseMapImage: loadPreset,
-    });
+    }));
 
     await flush();
     expect(decode).not.toHaveBeenCalled();
@@ -221,7 +222,7 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     const loadPreset = vi.fn(async () => PRESET_IMG);
 
     const corruptBytes = pngBytes(); // stable reference, as the real retained-bytes ref is
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: (): BaseMapInput => ({
         source: 'maps/corrupt.png',
         meta: FULL_WORLD_META,
@@ -229,7 +230,7 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
       }),
       decodeBaseMapImage: decode,
       loadPresetBaseMapImage: loadPreset,
-    });
+    }));
 
     await flush();
 
@@ -266,10 +267,10 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
       bytes: bytesA,
     };
 
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: (): BaseMapInput => current,
       decodeBaseMapImage: decode,
-    });
+    }));
 
     await flush();
     expect(decode).toHaveBeenCalledTimes(1);
@@ -306,10 +307,10 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     const decode = vi.fn((bytes: Uint8Array) => (bytes === bytesA ? dA.promise : dB.promise));
 
     let current: BaseMapInput = { source: 'maps/a.png', meta: FULL_WORLD_META, bytes: bytesA };
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: (): BaseMapInput => current,
       decodeBaseMapImage: decode,
-    });
+    }));
     await flush(); // A's decode is now in flight (unresolved)
 
     // Load B while A is still decoding.
@@ -342,11 +343,11 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
 
     // Start on the preset (a fresh app), so 'preset' is the APPLIED key.
     let current: BaseMapInput = presetInput;
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: (): BaseMapInput => current,
       decodeBaseMapImage: decode,
       loadPresetBaseMapImage: loadPreset,
-    });
+    }));
     await flush();
     expect(ctx.drawnImages).toContain(PRESET_IMG);
 
@@ -389,10 +390,10 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     const NEW_META = { lonWest: -180, lonEast: 180, latNorth: 45, latSouth: -45 }; // B: height 90°
     let current: BaseMapInput = { source: 'maps/old-a.png', meta: STALE_META, bytes: bytesB };
 
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: (): BaseMapInput => current,
       decodeBaseMapImage: decode,
-    });
+    }));
     await flush(); // a decode for {B bytes × STALE meta} is in flight
 
     // Phase 2 — the domain reflect lands (source + meta now B's) and triggers a redraw.
@@ -430,7 +431,7 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     const decode = vi.fn(async () => null);
     const loadPreset = vi.fn(async () => PRESET_IMG);
 
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       // CONTRACT VIOLATION on purpose (病的入力): a fresh byte array per read → a fresh
       // display key per read, so no resolution can ever apply. The host must degrade to
       // at most ONE resolution per paint, each dropped on landing WITHOUT re-arming —
@@ -443,7 +444,7 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
       }),
       decodeBaseMapImage: decode,
       loadPresetBaseMapImage: loadPreset,
-    });
+    }));
 
     await flush();
     const afterMount = decode.mock.calls.length;
@@ -478,10 +479,10 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     const committed = { source: 'maps/derle-world.png', meta: FULL_WORLD_META };
     const staging = new BasemapStaging();
 
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: () => displayedBaseMapInput(committed, committedBytes, staging.peek()),
       decodeBaseMapImage: decode,
-    });
+    }));
     const stop = staging.subscribe(() => ports.redraw());
     await flush();
     const lastDrawn = (): unknown => ctx.drawnImages[ctx.drawnImages.length - 1];
@@ -522,10 +523,10 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     let bytes = committedBytes;
     const staging = new BasemapStaging();
 
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: () => displayedBaseMapInput(committed, bytes, staging.peek()),
       decodeBaseMapImage: decode,
-    });
+    }));
     const stop = staging.subscribe(() => ports.redraw());
     await flush();
     staging.stage({ source: committed.source, meta: FULL_WORLD_META, bytes: picked }, staging.begin());
@@ -560,11 +561,11 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     const loadPreset = vi.fn(async () => PRESET_IMG);
     const staging = new BasemapStaging();
 
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       baseMap: () => displayedBaseMapInput(presetInput, presetInput.bytes, staging.peek()),
       decodeBaseMapImage: decode,
       loadPresetBaseMapImage: loadPreset,
-    });
+    }));
     const stop = staging.subscribe(() => ports.redraw());
     await flush();
     const lastDrawn = (): unknown => ctx.drawnImages[ctx.drawnImages.length - 1];

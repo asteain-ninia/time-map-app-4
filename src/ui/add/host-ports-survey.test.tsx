@@ -19,6 +19,7 @@ import { FakeContext2D } from '../../render/fake-canvas';
 import type { DrawPrimitive } from '../../render/map-renderer';
 
 import { createAddHostPorts, type FrameSummary } from './host-ports';
+import { hostPortsOptions } from './fixtures';
 
 function stubCanvas(): FakeContext2D {
   const ctx = new FakeContext2D();
@@ -76,11 +77,11 @@ describe('createAddHostPorts — the persistent survey slot (U37 / FR-15)', () =
     document.body.appendChild(mount);
 
     let frame: FrameSummary | null = null;
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       onFrameComposed: (summary) => {
         frame = summary;
       },
-    });
+    }));
 
     // 1) Push the survey batch: 2 lines + 2 endpoint markers reach the frame.
     ports.drawSurvey(SURVEY_BATCH);
