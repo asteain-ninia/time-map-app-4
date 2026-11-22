@@ -517,17 +517,117 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
   });
 });
 
-/** 地物 1 つの自分の系列（[年, その年の姿, 頂点] の並び）。 */
-function ownSeries(id: string, records: ReadonlyArray<readonly [number, Feature, readonly Vertex[]]>): FeatureHistory {
+/** 地物 1 つの自分の系列（[年, その年の姿, 頂点, 終わりの年（無ければ続く）] の並び）。 */
+function ownSeries(
+  id: string,
+  records: ReadonlyArray<readonly [number, Feature, readonly Vertex[], number?]>,
+): FeatureHistory {
   return {
     featureId: fid(id),
     series: {
-      entries: records.map(([s, feature, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${s}`, [feature], vertices), y(s), null),
+      entries: records.map(([s, feature, vertices, end]) =>
+        createAnchorEntry(anchorOf(`anc-${id}-${s}`, [feature], vertices), y(s), end === undefined ? null : y(end)),
       ),
     },
   };
 }
+
+// 下位領域を全部失った上位領域は、その年から終わる（空の殻を残さない）。ただし切るのは **集約地物として居る
+// 区間** だけ。同じ地物が後の年に形を持つ末端へ戻る記録（アプリ自身が作る。末端へ地物を移した後、その地物が
+// 去った年から行き先は末端へ戻る）まで切ると、所有者の記録が黙って消える（2026-11-22 の GPT の審査）。
+describe('空になった上位領域を終わらせても、後の年に末端へ戻る記録は残す', () => {
+  // N は州 P・Q を持つ。3500 年に Q が終わって P だけになり、3600 年に P が R へ移って N は形を持つ末端へ戻る。
+  function nationThatRevertsToLeaf(destination: readonly FeatureHistory[]): DomainProject {
+    const p = leafTile('P', 0, 0, 10, 10, 'N');
+    const p36 = leafTile('P', 0, 0, 10, 10, 'R');
+    const q = leafTile('Q', 10, 0, 10, 10, 'N');
+    const n36 = leafTile('N', 10, 0, 10, 10);
+    const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
+    return {
+      ...project(),
+      histories: [
+        ownSeries('N', [
+          [0, aggregate('N', ['P', 'Q']), []],
+          [3500, aggregate('N', ['P']), []],
+          [3600, n36.feature, n36.vertices],
+        ]),
+        ownSeries('P', [
+          [0, p.feature, p.vertices],
+          [3500, p.feature, p.vertices],
+          [3600, p36.feature, p36.vertices],
+        ]),
+        ownSeries('Q', [[0, q.feature, q.vertices, 3500]]),
+        ownSeries('R', [
+          [0, aggregate('R', ['R1']), []],
+          [3600, aggregate('R', ['P', 'R1']), []],
+        ]),
+        ownSeries('R1', [[0, r1.feature, r1.vertices]]),
+        ...destination,
+      ],
+    };
+  }
+  const d = leafTile('D', 0, 40, 10, 10);
+  const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
+  const leafDestination = [
+    ownSeries('D', [
+      [0, d.feature, d.vertices],
+      [3400, d.feature, d.vertices],
+    ]),
+  ];
+  const aggregateDestination = [
+    ownSeries('D', [[0, aggregate('D', ['D1']), []]]),
+    ownSeries('D1', [[0, d1.feature, d1.vertices]]),
+  ];
+
+  for (const [label, destination] of [
+    ['行き先が形を持つ末端', leafDestination],
+    ['行き先が集約地物', aggregateDestination],
+  ] as const) {
+    it(`所属変更（${label}）: 3200 年に P を D へ移すと、N は空になる 3500〜3600 年だけ居なくなり、3600 年からの末端の記録は残る`, () => {
+      const root = nationThatRevertsToLeaf(destination);
+      expect(issues(root)).toEqual([]);
+      const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
+      expect(parentAt(next, 'P', 3500)).toBe('D');
+      expect(childIdsAt(next, 'N', 3499)).toEqual(['Q']);
+      expect(kindAt(next, 'N', 3500)).toBeUndefined();
+      expect(kindAt(next, 'N', 3599)).toBeUndefined();
+      expect(kindAt(next, 'N', 3600)).toBe('leaf');
+      expect(kindAt(next, 'N', 3700)).toBe('leaf');
+      expect(issues(next)).toEqual([]);
+      expect(issuesAfterReopen(next)).toEqual([]);
+    });
+  }
+
+  it('存続期間の編集: P を 3550 年に終わらせると、N は 3550〜3600 年だけ居なくなり、3600 年からの末端の記録は残る', () => {
+    const next = endHere(nationThatRevertsToLeaf(aggregateDestination), 'P', 3550);
+    expect(childIdsAt(next, 'N', 3549)).toEqual(['P']);
+    expect(kindAt(next, 'N', 3550)).toBeUndefined();
+    expect(kindAt(next, 'N', 3600)).toBe('leaf');
+    expect(kindAt(next, 'N', 3700)).toBe('leaf');
+    expect(issues(next)).toEqual([]);
+  });
+
+  it('対照（存続期間の編集は今までどおり）: 末端へ戻らない上位領域は、空になった年から先がまとめて終わる', () => {
+    // N（州は P だけ。3500 年にも記録がある）の P を 3400 年に終わらせると、N も 3400 年から先ずっと居ない。
+    const p = leafTile('P', 0, 0, 10, 10, 'N');
+    const root: DomainProject = {
+      ...project(),
+      histories: [
+        ownSeries('N', [
+          [0, aggregate('N', ['P']), []],
+          [3500, aggregate('N', ['P']), []],
+        ]),
+        ownSeries('P', [[0, p.feature, p.vertices]]),
+      ],
+    };
+    const next = endHere(root, 'P', 3400);
+    expect(kindAt(next, 'N', 3399)).toBe('aggregate');
+    expect(kindAt(next, 'N', 3400)).toBeUndefined();
+    expect(kindAt(next, 'N', 3500)).toBeUndefined();
+    expect(issues(next)).toEqual([]);
+  });
+});
+
 
 // 引き継いだ先の年に、行き先が移す地物の下位（下位領域、またはその下）に居ると、互いを上位領域にする輪ができる
 // （提案の段の循環の検査は確定の年しか見ない）。その記録は「所属が本当に変わっている記録」なので、そこで止める

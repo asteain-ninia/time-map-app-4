@@ -647,6 +647,11 @@ interface ChildRun {
 /**
  * 集約地物 `aggId`（自分の系列を持つ）の、途切れずに続く記録ごとの「子が居るか」の区切り。
  * 子は、その時刻に居て親が `aggId` である地物（自分の系列でも、居候でも）。
+ *
+ * 続きは **集約地物として居る記録** だけで数える。同じ地物が形を持つ末端として居る記録（末端へ地物を移した
+ * 後、その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）は、子が居なくて当たり前なので、
+ * 「空になった後ろ側」に入れない。入れると、空の殻を終わらせる処理（`tailEmptyCuts`）や読み込みの修復
+ * （`emptyAggregateIntervals`）が、末端の記録まで切る。末端の記録の年は続きの終わりになる。
  */
 function childSegments(
   histories: readonly FeatureHistory[],
@@ -673,9 +678,18 @@ function childSegments(
 
   const runs: ChildRun[] = [];
   const entries = own.series.entries;
+  const isAggregateAt = (k: number): boolean =>
+    entries[k]!.anchor.snapshot.features.some((f) => f.id === aggId && f.kind === FEATURE_KIND.Aggregate);
   let i = 0;
   while (i < entries.length) {
-    const { first, last } = continuousRunOf(entries, i, calendar);
+    if (!isAggregateAt(i)) {
+      i += 1;
+      continue;
+    }
+    // `i` から、途切れず、集約地物のまま続く記録の終わりまで。
+    const first = i;
+    let last = i;
+    while (last + 1 < entries.length && !hasGapAfter(entries, last, calendar) && isAggregateAt(last + 1)) last += 1;
     const runStart = entries[first]!.start;
     const runEnd = effectiveEnd(entries, last, calendar);
     const times: TimePoint[] = [runStart];
