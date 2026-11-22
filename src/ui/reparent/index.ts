@@ -19,6 +19,7 @@ export {
   type ResolveFeatures,
   type ResolveAnchorTime,
   type ResolveVertexStore,
+  type ResolveReservedIds,
   type StartAffiliationProcess,
   useReparentTool,
 } from './useReparentTool';

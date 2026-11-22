@@ -66,6 +66,7 @@ import {
   useReparentTool,
   type ResolveAnchorTime,
   type ResolveFeatures,
+  type ResolveReservedIds,
   type ResolveVertexStore,
   type StartAffiliationProcess,
 } from './useReparentTool';
@@ -124,6 +125,8 @@ export interface ReparentToolControllerProps<S> {
    * Optional: a host without it falls back to the topological-only check.
    */
   readonly resolveStore?: ResolveVertexStore | undefined;
+  /** プロジェクトの全部の年の id（新しく作る上位領域・直轄領の採番で避ける。B209）。 */
+  readonly resolveReservedIds: ResolveReservedIds;
   /** Pointer client-coords → world (U17). */
   readonly screenToWorld: ScreenToWorld;
   /** Feature id under a world point (host LEAF hit-test, HB3-16). */
@@ -224,6 +227,7 @@ export function ReparentToolController<S>(
   const { store, startProcess, resolveFeatures, anchorTime, screenToWorld, featureAtPoint, onConflicts } =
     props;
   const resolveStore = props.resolveStore;
+  const resolveReservedIds = props.resolveReservedIds;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
   const resolveLeafShape = props.resolveLeafShape;
@@ -257,6 +261,7 @@ export function ReparentToolController<S>(
   const reparent = useReparentTool<S>({
     refuseCommit: () => store.getState().refuseEditDuringLoad(),
     resolveFeatures,
+    resolveReservedIds,
     anchorTime,
     startProcess,
     onCommitted,

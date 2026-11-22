@@ -13,8 +13,9 @@
 //      post-rejection click is a FRESH TARGET pick.
 
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { parentCreate, parentNone } from '../../domain/affiliation/decision';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import {
@@ -22,6 +23,7 @@ import {
   createLeafFeature,
   type Feature,
 } from '../../domain/feature';
+import { createIdGeneratorState, nextRawId } from '../../domain/id-generator';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../../domain/vertex';
@@ -100,10 +102,13 @@ function mount(opts: {
   features: readonly Feature[];
   startProcess: StartAffiliationProcess<unknown>;
   resolveStore?: VertexStore;
+  /** 確定の年の切り口には居ない（別の年にだけ居る）地物の id。 */
+  idsInOtherYears?: readonly string[];
 }) {
   return renderHook(() =>
     useReparentTool<unknown>({
       resolveFeatures: () => opts.features,
+      resolveReservedIds: () => new Set([...opts.features.map((f) => f.id as string), ...(opts.idsInOtherYears ?? [])]),
       anchorTime: () => ANCHOR,
       startProcess: opts.startProcess,
       ...(opts.resolveStore ? { resolveStore: () => opts.resolveStore! } : {}),
@@ -242,6 +247,35 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       expect(result.current.targetId).toBe(fid('A'));
       expect(result.current.newParentId).toBeNull();
       expect(result.current.flow).toBe(REPARENT_FLOW.PickParent);
+    });
+  });
+
+  // --- B209: 新しく作る上位領域の id は、別の年にだけ居る地物の id も避ける ----
+  describe('D. 新しい上位領域の採番は、プロジェクトの全部の年の id を避ける（B209）', () => {
+    it('確定の年に居ない地物と同じ id を、新しい上位領域に付けない', () => {
+      const NOW = 1_700_000_000_000;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+      try {
+        // 新しい採番器がこの時刻で最初に出す id を、別の年にだけ居る地物が持っている。
+        const taken = nextRawId('f', createIdGeneratorState(), () => NOW).value;
+        const a = squareLeaf('A', 0, 0);
+        const probe = commitProbe(COMMITTED);
+        const { result } = mount({
+          features: [a.feature],
+          startProcess: probe.startProcess,
+          idsInOtherYears: [taken],
+        });
+        act(() => result.current.start());
+        act(() => result.current.pick(fid('A')));
+        act(() => {
+          result.current.confirmWith(parentCreate({ name: '連邦' }, parentNone));
+        });
+        const snapshot = probe.lastProposal()?.snapshot;
+        expect(snapshot?.createdIds).toHaveLength(1);
+        expect(snapshot?.createdIds).not.toContain(fid(taken));
+      } finally {
+        clock.mockRestore();
+      }
     });
   });
 });

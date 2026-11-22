@@ -445,8 +445,9 @@ function materializeWithForcedSplits(
 
   const mint = deterministicMint(project);
   // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
-  // 型の id は、プロジェクトのどこにも無いときだけ使う。所属変更の提案は確定の年の地物だけを避けて採番するので、
-  // ほかの年にだけ居る地物と同じ id になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。
+  // 型の id は、プロジェクトのどこにも無いときだけ使う。所属変更の提案は、全部の年の id を渡されなければ確定の年の
+  // 地物だけを避けて採番するので（`BuildProposalOptions.reservedIds`。画面は渡す）、ほかの年にだけ居る地物と同じ
+  // id になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。
   const templateId = options.directDomainTemplate?.id;
   const templateIdFree = templateId !== undefined && !collectRawIds(project).has(idToString(templateId));
   const ddId = reusedId ?? (templateIdFree ? templateId : asFeatureId(mint('f')));

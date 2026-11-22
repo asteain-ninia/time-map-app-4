@@ -28,7 +28,7 @@ import {
 import type { Feature } from '../../domain/feature';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
-import { createIdGeneratorState } from '../../domain/id-generator';
+import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import {
@@ -69,6 +69,13 @@ export type ResolveAnchorTime = () => TimePoint;
  */
 export type ResolveVertexStore = () => VertexStore;
 
+/**
+ * プロジェクトの **全部の年** にある id（地物・頂点・輪）を引く口。`resolveFeatures` は確定の年の切り口
+ * なので、別の年にだけ居る地物の id は分からない。新しく作る上位領域の id がそれとぶつかると、確定が
+ * その地物の記録を置き換えていた（B209）。
+ */
+export type ResolveReservedIds = () => IdReservation;
+
 /** The U13 process-start adapter the host injects (createLiveAffiliationBinding). */
 export type StartAffiliationProcess<S> = (
   proposal: EditProposal<AffiliationSnapshot>,
@@ -79,6 +86,8 @@ export interface UseReparentToolOptions<S> {
   readonly anchorTime: ResolveAnchorTime;
   /** Live-lookup of the vertices at the anchor time → enables the shape-gap check (基準 5). */
   readonly resolveStore?: ResolveVertexStore;
+  /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
+  readonly resolveReservedIds: ResolveReservedIds;
   readonly startProcess: StartAffiliationProcess<S>;
   /** 確定を局面ごと断るなら真を返す（読み込みの間。理由は呼ばれた側が状態行へ出す）。 */
   readonly refuseCommit?: () => boolean;
@@ -238,7 +247,7 @@ function rejectionMessage(rejection: AffiliationRejected): string {
 }
 
 export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseReparentTool {
-  const { resolveFeatures, anchorTime, startProcess, refuseCommit } = options;
+  const { resolveFeatures, resolveReservedIds, anchorTime, startProcess, refuseCommit } = options;
   const resolveStore = options.resolveStore;
   const onCommitted = options.onCommitted;
   const onConflicts = options.onConflicts;
@@ -399,9 +408,10 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   // `decision`, threading the LIVE vertexStore so buildAffiliationProposal's post-reparent
   // 形状=和・隙間なし check (checkAggregateShapes via validateHierarchy) runs (基準 5 /
   // FR-35) — omitted previously, so the shape-gap check was silently skipped on every
-  // reparent (bughunt). idState is a fresh generator (its internal `existing` set is built
-  // from the live features, so a `create`-path id can never collide; existing/none mint
-  // nothing).
+  // reparent (bughunt). idState is a fresh generator; the proposal avoids the ids of the live
+  // features AND, through `reservedIds`, every id anywhere in the project's histories — the
+  // live features are only the cut at the anchor time, so a feature that exists in another
+  // year would otherwise be invisible to the minting (B209).
   //
   // **複数対象は `buildAffiliationProposalForTargets` の 1 呼び出しで確定する**（増分 7 の
   // 中身 2b）。1 件ずつ回すと「3 件ぶんの新しい上位領域」が 3 つ生まれ、取り消しも 3 手に
@@ -430,6 +440,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       const result = buildAffiliationProposalForTargets(features, fresh.leafIds, decision, {
         idState: createIdGeneratorState(),
         now: () => Date.now(),
+        reservedIds: resolveReservedIds(),
         ...(resolveStore ? { vertexStore: resolveStore() } : {}),
         ...(override !== undefined && override !== '' ? { directDomainNameOverride: override } : {}),
       });
@@ -458,7 +469,17 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
           return false;
       }
     },
-    [resolveFeatures, anchorTime, resolveStore, startProcess, onCommitted, onConflicts, reset, refuseCommit],
+    [
+      resolveFeatures,
+      resolveReservedIds,
+      anchorTime,
+      resolveStore,
+      startProcess,
+      onCommitted,
+      onConflicts,
+      reset,
+      refuseCommit,
+    ],
   );
 
   /**
