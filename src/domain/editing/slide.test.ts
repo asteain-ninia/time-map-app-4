@@ -929,3 +929,30 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     expect(r.position).toEqual({ lon: 0, lat: 0 });
   });
 });
+
+describe('constrainSlide — ほぼ平行な辺に沿って滑る引き（交点の分母が 0 に丸まる形）', () => {
+  it('凹んだ角から辺 (2,1.3)→(0,4) に沿って滑っても例外にならず、面の内側へ入らない', () => {
+    // 2 周目の線分が辺 (2,1.3)→(0,4) とほぼ平行のまま交わる。直す前は交点が無限大になり、RangeError で止まった。
+    const ring = [coord(0, 0), coord(4, 0), coord(4, 4), coord(2, 1.3), coord(0, 4)];
+    const poly: GeoPolygon = [ring];
+    const polyEdges: BoundaryEdge[] = ring.map((a, i) => ({
+      featureId: 'C',
+      edgeKey: `0:${String(i)}`,
+      a,
+      b: ring[(i + 1) % ring.length]!,
+    }));
+    const r = constrainSlide({
+      start: coord(2.0000007, 1.300001),
+      target: coord(0, 3.2996327500000002),
+      edges: polyEdges,
+      candidates: [{ featureId: 'C', polygon: poly }],
+    });
+    expect(Number.isFinite(r.position.lon)).toBe(true);
+    expect(Number.isFinite(r.position.lat)).toBe(true);
+    expect(r.collided).toBe(true);
+    expect(isPointStrictlyInside(r.position, poly)).toBe(false);
+    // 始点へ戻るのではなく、辺 (2,1.3)→(0,4) に沿って、目的地をその辺へ下ろした点まで進む。
+    expect(r.boundaries.map((b) => b.edgeKey)).toContain('0:3');
+    expect(r.position).toEqual({ lon: 0.3349852, lat: 3.54777 });
+  });
+});

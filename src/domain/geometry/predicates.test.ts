@@ -87,6 +87,90 @@ describe('segmentsIntersect (acceptance criterion 3 / FR-26 / 教訓5.38)', () =
     expect(r.point).toEqual(c(5, 5));
   });
 
+  it('ほぼ平行に交わる 2 本でも、交点は有限で両方の線分の箱の中にある（素朴な分母は 0 に丸まる）', () => {
+    // 4 つの向きの符号は厳密に互い違い（本当に交わっている）だが、交点の式の分母を浮動小数でそのまま
+    // 計算すると 0 になる組。直す前は交点が無限大になり、量子化が RangeError を投げた。
+    const p1 = c(1.999995107238579, 1.3000066052279182);
+    const p2 = c(0.3349851975199296, 3.547769983348095);
+    const p3 = c(2, 1.3);
+    const p4 = c(0, 4);
+    const tol = 1e-7; // 量子化の格子 1 つ
+    // 入力の倍精度の値から分数で厳密に求めて格子へ丸めた交点。
+    expect(segmentsIntersect(p1, p2, p3, p4).point).toEqual(c(1.4598481, 2.0292051));
+    // 引数の順を入れ替えた呼び方も同じ性質を満たす。
+    const calls = [
+      [p1, p2, p3, p4],
+      [p3, p4, p1, p2],
+      [p2, p1, p4, p3],
+    ] as const;
+    for (const [a1, a2, b1, b2] of calls) {
+      const r = segmentsIntersect(a1, a2, b1, b2);
+      expect(r.relation).toBe(SEGMENT_RELATION.Proper);
+      const pt = r.point!;
+      // 比は厳密に求めるので、どちらの線分の上で測っても同じ格子の点になる。
+      expect(pt).toEqual(segmentsIntersect(p1, p2, p3, p4).point);
+      for (const [a, b] of [[p1, p2], [p3, p4]] as const) {
+        expect(pt.lon).toBeGreaterThanOrEqual(Math.min(a.lon, b.lon) - tol);
+        expect(pt.lon).toBeLessThanOrEqual(Math.max(a.lon, b.lon) + tol);
+        expect(pt.lat).toBeGreaterThanOrEqual(Math.min(a.lat, b.lat) - tol);
+        expect(pt.lat).toBeLessThanOrEqual(Math.max(a.lat, b.lat) + tol);
+      }
+    }
+  });
+
+  it('格子の上の 4 点がほぼ平行に交わるとき、交点は厳密な位置に出て、引数の順で変わらない', () => {
+    // 向きの値（orient2d）は符号だけが厳密で、大きさは丸めを含む。その比で交点を求めると経度が
+    // 28.15 や 28.69 になり、座標の差の積で割る素朴な式でも 26.975 になる（GPT の審査の例）。
+    // 入力の倍精度の値から厳密に求めた交点は、経度 26.9624162。
+    const a1 = c(9.3, -5.321);
+    const a2 = c(49.7, -4.109);
+    const b1 = c(1.3, -5.561);
+    const b2 = c(60, -3.8);
+    const r = segmentsIntersect(a1, a2, b1, b2);
+    expect(r.relation).toBe(SEGMENT_RELATION.Proper);
+    expect(r.point).toEqual(c(26.9624162, -4.7911275));
+    expect(segmentsIntersect(b1, b2, a1, a2).point).toEqual(r.point);
+    expect(segmentsIntersect(a2, a1, b2, b1).point).toEqual(r.point);
+    expect(segmentsIntersect(b2, b1, a1, a2).point).toEqual(r.point);
+  });
+
+  it('交点が格子の境目の近くに来ても、線分の向きや順で格子 1 つぶん変わらない', () => {
+    // 期待値は、入力の倍精度の値から分数で厳密に求めて格子へ丸めたもの（GPT の審査の例）。
+    const cases = [
+      { a: [c(0, 0), c(0.0000415, 0)], b: [c(0, -1 / 128), c(0.0000415, 829 / 128)], at: c(0, 0) },
+      { a: [c(-1, 0), c(1.0000001, 0)], b: [c(-1, -1), c(1.0000001, 1)], at: c(1e-7, 0) },
+    ] as const;
+    for (const { a, b, at } of cases) {
+      expect(segmentsIntersect(a[0], a[1], b[0], b[1]).point).toEqual(at);
+      expect(segmentsIntersect(a[1], a[0], b[0], b[1]).point).toEqual(at);
+      expect(segmentsIntersect(b[0], b[1], a[0], a[1]).point).toEqual(at);
+      expect(segmentsIntersect(b[1], b[0], a[1], a[0]).point).toEqual(at);
+    }
+  });
+
+  it('向きの計算が桁落ちで符号を誤るほど小さい線分でも、例外にならず、交差としない', () => {
+    // orient2d は積が非正規化数になると符号を保証しない。下の 2 組は、向きの符号だけを見ると交差に
+    // 見えるが、厳密には平行（1 組目）・同じ側（2 組目）である（GPT の審査の例）。
+    const u = 2 ** -52;
+    const s = 2 ** -537;
+    const m = Number.MIN_VALUE;
+    const parallel = [
+      c((1.25 - u) * s, (3.25 + 2 * u) * s),
+      c((0.25 + 3 * u) * s, (1.25 - 6 * u) * s),
+      c((-1.25 + 8 * u) * s, (-1.75 - 16 * u) * s),
+      c((-0.25 + 4 * u) * s, (0.25 - 8 * u) * s),
+    ] as const;
+    const sameSide = [
+      c(29.5 + 16 * u, 12 * m),
+      c(14.5 - 8 * u, 6 * m),
+      c(2 - 3 * u, m),
+      c(32 - 16 * u, 13 * m),
+    ] as const;
+    for (const [q1, q2, q3, q4] of [parallel, sameSide]) {
+      expect(segmentsIntersect(q1, q2, q3, q4).relation).not.toBe(SEGMENT_RELATION.Proper);
+    }
+  });
+
   it('collinear overlap is its own case', () => {
     const r = segmentsIntersect(c(0, 0), c(10, 0), c(5, 0), c(15, 0));
     expect(r.relation).toBe(SEGMENT_RELATION.Collinear);

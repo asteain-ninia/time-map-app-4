@@ -17,8 +17,8 @@
 
 import { orient2d } from 'robust-predicates';
 
-import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
-import { quantizeCoordinate } from './quantize';
+import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
+import { QUANTIZE_SCALE, quantizeCoordinate } from './quantize';
 import type { GeoPolygon, GeoRing } from './types';
 
 // --- point-in-polygon -------------------------------------------------------
@@ -46,7 +46,8 @@ export type PointLocation = (typeof POINT_LOCATION)[keyof typeof POINT_LOCATION]
  * shared by every predicate below).
  *
  * Only the sign is contractually meaningful; callers compare against 0 / use the
- * returned magnitude solely as that sign.
+ * returned magnitude solely as that sign. （大きさは丸めを含むので、比を取って交点の位置に
+ * 使ってはいけない。交点は {@link exactCrossingPoint} が厳密に求める。）
  */
 function cross(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): number {
   return orient2d(a.lon, a.lat, b.lon, b.lat, c.lon, c.lat);
@@ -161,6 +162,102 @@ function onSegmentBox(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate
   );
 }
 
+/** 倍精度の値を「整数 × 2^指数」に分ける（厳密。値は有限であること）。 */
+const F64 = new Float64Array(1);
+const U64 = new BigUint64Array(F64.buffer);
+function decompose(value: number): { readonly mantissa: bigint; readonly exponent: number } {
+  F64[0] = value;
+  const bits = U64[0]!;
+  const biased = Number((bits >> 52n) & 0x7ffn);
+  const fraction = bits & 0xfffffffffffffn;
+  // 正規化数は隠れた 1 ビットを足す。非正規化数は指数 1 と同じ位取り。
+  const magnitude = biased === 0 ? fraction : fraction | (1n << 52n);
+  const mantissa = bits >> 63n === 0n ? magnitude : -magnitude;
+  return { mantissa, exponent: biased === 0 ? 1 : biased };
+}
+
+/** 倍精度の指数欄 1 の位取り（2^-1074）。{@link decompose} の整数 × 2^(指数 - 1075) が値になる。 */
+const EXPONENT_BIAS_BITS = 1075;
+const GRID_PER_DEGREE = BigInt(QUANTIZE_SCALE);
+
+/** 分数 numerator / denominator（denominator > 0）を、いちばん近い整数へ丸める（半分は +∞ 側。`Math.round` と同じ向き）。 */
+function roundRatio(numerator: bigint, denominator: bigint): bigint {
+  const doubled = 2n * numerator + denominator;
+  const divisor = 2n * denominator;
+  const truncated = doubled / divisor;
+  // BigInt の割り算は 0 の側へ切り捨てる。負で割り切れないときは 1 つ下げて床にする。
+  return doubled < 0n && truncated * divisor !== doubled ? truncated - 1n : truncated;
+}
+
+/**
+ * 交わっている（Proper）2 本の線分の交点を、量子化の格子の上の点として返す。入力の倍精度の値を
+ * そのまま整数に直し、交点も格子への丸めも整数だけで厳密に求める。だから引数の順（2 本の入れ替え、
+ * 向きの反転）で結果が変わらない。
+ *
+ * 交点は p1 + t (p2 - p1)、t = D1 / (D1 - D2)。D1・D2 は p1・p2 が線 p3→p4 のどちら側にどれだけ
+ * 離れているか（外積）で、交わっていれば符号が互い違いになり、分母は 0 にならない。
+ *
+ * 浮動小数の式を使わない理由（どれも実際に踏んだ）:
+ *   - 座標の差の積で分母 (p1-p2)×(p3-p4) を作る素朴な式は、ほぼ平行に交わる 2 本で分母が 0 に
+ *     丸まる。交点が無限大になり、量子化が RangeError を投げた（頂点を引いて辺に沿って滑る
+ *     2 周目で起きた）。
+ *   - `cross`（orient2d）の値の比 d1 / (d1 - d2) は例外にはならないが、orient2d は符号だけが
+ *     厳密で大きさは丸めを含むので、ほぼ平行な 2 本では交点が線に沿って 1 度以上ずれ、引数の
+ *     順でも変わる。
+ *   - 比だけを厳密に求めて倍精度で p1 + t (p2 - p1) を計算すると、格子の境目の近くで、線分の
+ *     向きによって格子 1 つぶん違う点になる。
+ * 分母が 0 に丸まったとき「交わらない」に倒す案も採らない: 向きの符号は厳密なので本当に
+ * 交わっており、関係だけを読む呼び出し元（自分の輪の交わり・重なり・輪の入れ子）が交差を
+ * 見落とす。
+ *
+ * `undefined` を返すのは、整数で求めた D1・D2 の符号が互い違いでないときだけ。orient2d の符号は
+ * 積が非正規化数まで小さくなると保証されない（座標の差が 1e-150 ほどの線分。格子 1e-7 より
+ * はるかに小さく、編集で作る座標では起きない）ので、そのときは交差としない。
+ */
+function exactCrossingPoint(
+  p1: WorldCoordinate,
+  p2: WorldCoordinate,
+  p3: WorldCoordinate,
+  p4: WorldCoordinate,
+): WorldCoordinate | undefined {
+  const parts = [p1.lon, p1.lat, p2.lon, p2.lat, p3.lon, p3.lat, p4.lon, p4.lat].map(decompose);
+  // 8 つの値を同じ位取りの整数へ揃える（いちばん小さい指数を基準にする。0 は位取りに関わらない）。
+  let minExponent = Infinity;
+  for (const part of parts) {
+    if (part.mantissa !== 0n && part.exponent < minExponent) minExponent = part.exponent;
+  }
+  const scaled = parts.map((part) =>
+    part.mantissa === 0n ? 0n : part.mantissa << BigInt(part.exponent - minExponent),
+  );
+  const [x1, y1, x2, y2, x3, y3, x4, y4] = scaled as [
+    bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint,
+  ];
+  const ex = x4 - x3;
+  const ey = y4 - y3;
+  let side1 = ex * (y1 - y3) - ey * (x1 - x3);
+  let side2 = ex * (y2 - y3) - ey * (x2 - x3);
+  if (side1 < 0n) {
+    side1 = -side1;
+    side2 = -side2;
+  }
+  if (side1 <= 0n || side2 >= 0n) return undefined;
+  // 交点の座標（揃えた位取りの整数の単位）= (c1・|D2| + c2・|D1|) / (|D1| + |D2|)。
+  const weight1 = -side2;
+  const weight2 = side1;
+  const total = weight1 + weight2;
+  // 整数 1 つは 2^(minExponent - 1075) 度。格子は 1 度に QUANTIZE_SCALE 個。
+  const shift = BigInt(minExponent - EXPONENT_BIAS_BITS);
+  const onGrid = (c1: bigint, c2: bigint): number => {
+    const numerator = (c1 * weight1 + c2 * weight2) * GRID_PER_DEGREE;
+    const cell =
+      shift >= 0n
+        ? roundRatio(numerator << shift, total)
+        : roundRatio(numerator, total << -shift);
+    return Number(cell) / QUANTIZE_SCALE;
+  };
+  return createCoordinate(onGrid(x1, x2), onGrid(y1, y2));
+}
+
 /**
  * Classify the intersection of two segments [p1,p2] and [p3,p4], distinguishing
  * a proper crossing, an endpoint-only touch, a collinear overlap, and disjoint
@@ -181,14 +278,9 @@ export function segmentsIntersect(
 
   // Proper crossing: each segment straddles the other's supporting line.
   if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
-    // Intersection point via parametric form.
-    const denom = (p1.lon - p2.lon) * (p3.lat - p4.lat) - (p1.lat - p2.lat) * (p3.lon - p4.lon);
-    const t =
-      ((p1.lon - p3.lon) * (p3.lat - p4.lat) - (p1.lat - p3.lat) * (p3.lon - p4.lon)) / denom;
-    const point = quantizeCoordinate({
-      lon: p1.lon + t * (p2.lon - p1.lon),
-      lat: p1.lat + t * (p2.lat - p1.lat),
-    });
+    const point = exactCrossingPoint(p1, p2, p3, p4);
+    // `undefined` は、向きの計算が桁落ちで符号を誤ったとき（{@link exactCrossingPoint}）。交差としない。
+    if (point === undefined) return { relation: SEGMENT_RELATION.Disjoint };
     return { relation: SEGMENT_RELATION.Proper, point };
   }
 
