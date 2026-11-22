@@ -114,6 +114,12 @@ export const REPARENT_STRINGS = {
   /** 分け残しが増えることの予告（設計書 §E.1 の V7）。 */
   directDomainNotice: (ownerName: string): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は自分の形を持っているので、子に分けなかった残りの領域が 1 件増えます。名前は今なら変えられます。`,
+  /**
+   * 行き先がほかの年に持つ直轄領を使い回すときの予告（B219。所有者の答え 2026-11-22: 直轄領を 1 つに保ち、
+   * 付けた名前はその年からの改名にする）。
+   */
+  directDomainReuseNotice: (ownerName: string, directDomainName: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自分の形を持っているので、子に分けなかった残りの領域は、ほかの年にもある直轄領「${directDomainName}」になります。名前を変えると、この年からの改名として記録します。`,
   /** 分け残しの名前欄の読み上げ名。 */
   directDomainNameLabel: '分け残しの名前',
 
@@ -178,6 +184,12 @@ export const REPARENT_STRINGS = {
   /** 分け残しが生まれる枝の予告（反証 2-5）。 */
   previewDirectDomain: (ownerName: string, directDomainName: string): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わり、いまの形は新しい末端「${directDomainName}」へ移ります。`,
+  /** 行き先のほかの年の直轄領を使い回す枝の予告（B219）。名前を変えないとき。 */
+  previewDirectDomainReuse: (ownerName: string, directDomainName: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わり、いまの形はほかの年にもある直轄領「${directDomainName}」へ移ります。`,
+  /** 行き先のほかの年の直轄領を使い回す枝の予告（B219）。名前を変えるとき。 */
+  previewDirectDomainReuseRename: (ownerName: string, directDomainName: string, newName: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わり、いまの形はほかの年にもある直轄領「${directDomainName}」へ移ります。直轄領の名前は、この年から「${newName}」に変わります。`,
   /** 断られた理由を板の本文に出す（Fable #6）。 */
   previewIneligible: (parentName: string, reason: string): string =>
     `「${parentName}」は行き先にできません: ${reason}`,

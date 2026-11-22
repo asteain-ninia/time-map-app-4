@@ -215,6 +215,13 @@ export interface ReparentToolControllerProps<S> {
   readonly carryNotice?:
     | ((destination: CarryDestination, targetIds: readonly FeatureId[]) => readonly string[])
     | undefined;
+  /**
+   * 行き先がほかの年に持っていて、確定が使い回す直轄領の名前（B219）。選び方は確定と同じなので、ホストが根から
+   * 作って渡す（板は根を持たない）。
+   */
+  readonly reusedDirectDomainName?:
+    | ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined)
+    | undefined;
 }
 
 const NOOP_COMMITTED = (): void => {
@@ -785,6 +792,7 @@ export function ReparentToolController<S>(
           materializingCount={props.countWithoutOwnSeries?.(reparent.plan.leafIds) ?? 0}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
+          {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
           features={resolveFeatures()}
           plan={reparent.plan}
           initialChoice={optionsChoice}

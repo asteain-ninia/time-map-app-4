@@ -27,7 +27,9 @@ import {
   type AnchorEntry,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
-import { cutSeries, type TimeInterval } from '../affiliation/interval-edit';
+import { cutSeries, featurePresence, type TimeInterval } from '../affiliation/interval-edit';
+import { withName } from '../attributes';
+import { carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import {
   FEATURE_KIND,
   commonOptionalOf,
@@ -359,26 +361,107 @@ interface DirectDomainInterval {
 }
 
 /**
- * `parentId` の直轄領のうち、**自分の系列を持つ**ものの系列（最初に見つかったもの）。直轄領は
- * 作られるときに必ず自分の系列を持つ（所属変更・読み込みの修復・追加の後始末）。
+ * `history`（直轄領の自分の系列）を、`targetId` の直轄領として使い回してよいか。作り替えは使い回す直轄領の
+ * **自分の系列だけ** を書き換えるので、次のどちらかがあると、その年からの記録（別の上位領域の下位領域としての記録）を
+ * 新しい区間で上書きするか、同じ id が同じ年に 2 つの所属を持つ。そのときは新しい直轄領を採番する（直轄領が 2 つに
+ * なるが、記録は残る）。
+ * - 自分の系列に、`targetId` の直轄領でない記録がある（別の上位領域へ所属変更された年がある。2026-11-08 の GPT の審査 1）。
+ * - ほかの地物の錨の中にも記録がある（読み込んだ古い記録で、別の上位領域の下位領域として居候している年がある。
+ *   B219 の審査 1）。居る年の見方は {@link featurePresence}（自分の系列でも、居候先の錨でも）。
  */
-export function ownDirectDomainHistoryOf(
+function staysDirectDomainOf(
   histories: readonly FeatureHistory[],
-  parentId: FeatureId,
+  history: FeatureHistory,
+  targetId: FeatureId,
+  calendar: Calendar,
+): boolean {
+  const ownSeriesOnly =
+    history.series.entries.length > 0 &&
+    history.series.entries.every((e) => {
+      const own = e.anchor.snapshot.features.find((f) => f.id === history.featureId);
+      return own !== undefined && isDirectDomainLeaf(own) && own.parentId === targetId;
+    });
+  if (!ownSeriesOnly) return false;
+  const elsewhere = histories.filter((h) => h !== history);
+  return featurePresence(elsewhere, history.featureId, calendar).length === 0;
+}
+
+/** 追加の後始末は、移す地物を持たない。 */
+const NO_FEATURE_IDS: ReadonlySet<FeatureId> = new Set();
+
+/**
+ * `targetId` の直轄領として使い回す系列。**条件を満たす候補のうち、記録の並びで最初のもの**（直轄領は作られるときに
+ * 必ず自分の系列を持つ。所属変更・読み込みの修復・追加の後始末）。いま移す地物（`moving`）だった直轄領と、
+ * 使い回せない系列（{@link staysDirectDomainOf}）は飛ばして次を見る（無ければ undefined。新しく作る）。
+ * 追加の後始末（{@link MaterializeOverTimeOptions.reuseExistingDirectDomain}）、所属変更の確定（**編集の前の** 記録に
+ * 当てて {@link MaterializeOverTimeOptions.reuseDirectDomainId} に渡す）、押す前の所属変更のダイアログの予告が、
+ * この 1 本で選ぶ。
+ */
+export function directDomainToReuse(
+  histories: readonly FeatureHistory[],
+  targetId: FeatureId,
+  moving: ReadonlySet<FeatureId>,
+  calendar: Calendar,
 ): FeatureHistory | undefined {
-  return histories.find((h) =>
-    h.series.entries.some((e) =>
-      e.anchor.snapshot.features.some(
-        (f) => f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId === parentId,
-      ),
-    ),
+  return histories.find(
+    (h) => !moving.has(h.featureId) && staysDirectDomainOf(histories, h, targetId, calendar),
   );
+}
+
+/** 使い回す直轄領の記録（始まりの古い順）。 */
+function directDomainRecordsOf(
+  history: FeatureHistory | undefined,
+  ddId: FeatureId,
+  targetId: FeatureId,
+  calendar: Calendar,
+): ReusedRecord[] {
+  const records: ReusedRecord[] = [];
+  const entries = history?.series.entries ?? [];
+  entries.forEach((e, i) => {
+    const own = e.anchor.snapshot.features.find(
+      (f): f is LeafFeature => f.id === ddId && isDirectDomainLeaf(f) && f.parentId === targetId,
+    );
+    if (own !== undefined) records.push({ start: e.start, end: entryEffectiveEnd(entries, i, calendar), record: own });
+  });
+  return records.sort((a, b) => compare(a.start, b.start, calendar));
+}
+
+/**
+ * `atTime` から始まる区間の型: その区間の **直前に効いていた** 直轄領の記録（始まりが `atTime` 以前の、最後の
+ * 記録）。保存した名前・色は後ろの記録へ引き継がれるので（`editing/carry-forward.ts`）、後からできる区間も同じ
+ * 向きに読む。前に記録が無い区間（直轄領より前の年）だけ、直後の記録。系列の最初の記録を全部の区間の型にすると、
+ * 直轄領を改名した後にできる区間が、改名の前の名前・色に戻った。
+ */
+function recordInEffectAt(
+  records: readonly ReusedRecord[],
+  atTime: TimePoint,
+  calendar: Calendar,
+): LeafFeature | undefined {
+  let found = records[0]?.record;
+  for (const r of records) {
+    if (compare(r.start, atTime, calendar) > 0) break;
+    found = r.record;
+  }
+  return found;
+}
+
+/**
+ * 使い回す直轄領 `history`（{@link directDomainToReuse}）の、`atTime` から始まる区間に入る記録（名前・色などの型）。
+ * 作り替えが新しい区間に入れるものと同じ。所属変更の板が、空欄のときの名前として見せる。
+ */
+export function reusedDirectDomainRecordAt(
+  history: FeatureHistory,
+  targetId: FeatureId,
+  atTime: TimePoint,
+  calendar: Calendar,
+): LeafFeature | undefined {
+  return recordInEffectAt(directDomainRecordsOf(history, history.featureId, targetId, calendar), atTime, calendar);
 }
 
 export interface MaterializeOverTimeOptions {
   /**
    * **既にある直轄領を使い回す**（B39。所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。`targetId` が
-   * ほかの年に直轄領（自分の系列を持つもの）を既に持っていれば、その id のまま、作り替えた年の区間を
+   * ほかの年に使い回せる直轄領（{@link directDomainToReuse}）を既に持っていれば、その id のまま、作り替えた年の区間を
    * その系列へ足す（名前・色などは、足す区間の直前に効いていたその直轄領の記録のもの。前に記録が無ければ
    * 直後の記録）。無ければ新しく作る。読み込みの修復は渡さない
    * （いままでどおり毎回新しく作る）。
@@ -415,6 +498,14 @@ export interface MaterializeOverTimeOptions {
    * 渡した記録から決める（ここに使い回す直轄領の系列が無ければ、渡した記録から引く）。
    */
   readonly historiesBefore?: readonly FeatureHistory[];
+  /**
+   * **この作り替えが新しく書く直轄領の区間のうち、`from` 以後に始まるものの名前**（所属変更のダイアログで付けた名前。
+   * B219）。使い回す直轄領の記録から取った名前・提案の型の名前・既定名称より勝つ。区間の外にある編集の前からの錨は
+   * 書き換えない（後の年の改名を消さない。B219 の審査 3 回目の 1）。新しく書く区間どうしでは、区間ごとの既定名称
+   * （その年の親の名前から作る）の違いに負けない（同 2）。使い回す直轄領の、`from` より後に改名した記録が効いている
+   * 年の区間（作り替えで作り直す編集の前からの錨）は、その記録の名前のまま（同 3）。
+   */
+  readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
 }
 
 /**
@@ -470,6 +561,8 @@ export function tryMaterializeDirectDomainOverTime(
 /** 使い回す直轄領の 1 本の記録と、その始まり。 */
 interface ReusedRecord {
   readonly start: TimePoint;
+  /** その記録が実際に効く終わり（終わりなしなら null）。 */
+  readonly end: TimePoint | null;
   readonly record: LeafFeature;
 }
 
@@ -493,55 +586,57 @@ function materializeWithForcedSplits(
   options: MaterializeOverTimeOptions,
   forced: readonly TimePoint[],
 ): MaterializeOverTimeResult {
-  // 使い回すのは、**どの年も** `targetId` の直轄領のままの系列だけ。別の上位領域へ所属変更された年がある直轄領を
-  // 使い回すと、その年からの記録（別の上位領域の下位領域としての記録）を新しい区間で上書きしてしまう
-  // （2026-11-08 の GPT の審査 1）。そのときは新しい直轄領を採番する（直轄領が 2 つになるが、記録は残る）。
+  // 使い回すのは、使い回してよい系列だけ（`staysDirectDomainOf`）。
+  // 名指しされた系列も、渡した記録でもう一度確かめる。
   const reuseId = options.reuseDirectDomainId;
-  const candidate =
-    reuseId !== undefined
-      ? input.histories.find((h) => h.featureId === reuseId)
-      : options.reuseExistingDirectDomain === true
-        ? ownDirectDomainHistoryOf(input.histories, targetId)
-        : undefined;
+  const named = reuseId === undefined ? undefined : input.histories.find((h) => h.featureId === reuseId);
   const existing =
-    candidate !== undefined &&
-    candidate.series.entries.every((e) => {
-      const own = e.anchor.snapshot.features.find((f) => f.id === candidate.featureId);
-      return own !== undefined && isDirectDomainLeaf(own) && own.parentId === targetId;
-    })
-      ? candidate
-      : undefined;
+    reuseId !== undefined
+      ? named !== undefined && staysDirectDomainOf(input.histories, named, targetId, calendar)
+        ? named
+        : undefined
+      : options.reuseExistingDirectDomain === true
+        ? directDomainToReuse(input.histories, targetId, NO_FEATURE_IDS, calendar)
+        : undefined;
   // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
-  const reusedId = existing !== undefined && existing.series.entries.length > 0 ? existing.featureId : undefined;
-  // 使い回す直轄領の記録（**区間を抜く前** の系列。始まりの古い順）。新しい区間の名前・色などの型にする。呼び出し側が
+  const reusedId = existing?.featureId;
+  // 使い回す直轄領の記録（**区間を抜く前** の系列）。新しい区間の名前・色などの型にする。呼び出し側が
   // 編集の前の系列を渡していれば、そちらから引く（`historiesBefore`）。
   const recordSource =
     (reusedId === undefined ? undefined : options.historiesBefore?.find((h) => h.featureId === reusedId)) ?? existing;
-  const reusedRecords: ReusedRecord[] = [];
-  if (reusedId !== undefined) {
-    for (const e of recordSource?.series.entries ?? []) {
-      const own = e.anchor.snapshot.features.find(
-        (f): f is LeafFeature => f.id === reusedId && isDirectDomainLeaf(f) && f.parentId === targetId,
-      );
-      if (own !== undefined) reusedRecords.push({ start: e.start, record: own });
-    }
-  }
-  reusedRecords.sort((a, b) => compare(a.start, b.start, calendar));
-  // 区間ごとの型。使い回すときは、その区間の **直前に効いていた** 直轄領の記録（始まりが区間の始まり以前の、最後の
-  // 記録）。保存した名前・色は後ろの記録へ引き継がれるので（`editing/carry-forward.ts`）、後からできる区間も同じ
-  // 向きに読む。前に記録が無い区間（直轄領より前の年）だけ、直後の記録。系列の最初の記録を全部の区間の型にすると、
-  // 直轄領を改名した後にできる区間が、改名の前の名前・色に戻った。
-  const templateAt = (atTime: TimePoint): LeafFeature | undefined => {
-    let found = reusedRecords[0]?.record;
-    for (const r of reusedRecords) {
-      if (compare(r.start, atTime, calendar) > 0) break;
-      found = r.record;
-    }
-    return found ?? options.directDomainTemplate;
+  const reusedRecords =
+    reusedId === undefined ? [] : directDomainRecordsOf(recordSource, reusedId, targetId, calendar);
+  // 区間ごとの型。使い回すときは、その区間の直前に効いていた直轄領の記録（`recordInEffectAt`）。
+  const templateAt = (atTime: TimePoint): LeafFeature | undefined =>
+    recordInEffectAt(reusedRecords, atTime, calendar) ?? options.directDomainTemplate;
+  // 使い回す直轄領が名前・色などを変えた記録の始まり。新しい区間をここでも割り、その年からの名前・色を残す（作り替えの
+  // 範囲の中で変えていた記録を、区間の始まりの記録で上書きして消さない。B219 の審査 3 回目の 3）。
+  const reusedChangeStarts = reusedRecords
+    .filter(
+      (r, i) =>
+        i > 0 &&
+        changedCarriedAttributes(carriedAttributesOf(reusedRecords[i - 1]!.record), carriedAttributesOf(r.record))
+          .length > 0,
+    )
+    .map((r) => r.start);
+  // 付けた名前（`directDomainName`）を付ける区間か。`from` 以後に始まる区間で、ただし使い回す直轄領の、`from` より後に
+  // 改名した記録が効いている年の区間（作り替えで作り直す編集の前からの錨）は、その記録の名前を残す。
+  const namedFrom = options.directDomainName;
+  const takesGivenName = (atTime: TimePoint): boolean => {
+    if (namedFrom === undefined || compare(atTime, namedFrom.from, calendar) < 0) return false;
+    return !reusedRecords.some(
+      (r, i) =>
+        i > 0 &&
+        reusedRecords[i - 1]!.record.attributes.name !== r.record.attributes.name &&
+        compare(r.start, namedFrom.from, calendar) > 0 &&
+        compare(r.start, atTime, calendar) <= 0 &&
+        (r.end === null || compare(atTime, r.end, calendar) < 0),
+    );
   };
 
   // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
+  const subCandidates = sortUniqueTimes([...candidates, ...reusedChangeStarts], calendar);
   const notBefore = options.notBefore;
   const inScope = (entry: AnchorEntry): boolean =>
     notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0;
@@ -594,13 +689,14 @@ function materializeWithForcedSplits(
 
       // 直轄領の区間は、親のこの片の中で **子の形が変わる年** でさらに割る（吸着先と一緒に動いて広がった子と、
       // 描いた年の形で作った直轄領が重ならないように。B154・B190）。集合は片の中では変わらない（上で割った）。
+      // 使い回す直轄領が名前・色などを変えた年でも割る（`reusedChangeStarts`）。
       const subStarts: TimePoint[] = [entry.start];
       let previousKey = childShapeKey(targetId, first);
-      for (const t of candidates) {
+      for (const t of subCandidates) {
         if (compare(t, entry.start, calendar) <= 0) continue;
         if (entryEnd !== null && compare(t, entryEnd, calendar) >= 0) break;
         const key = childShapeKey(targetId, directChildrenAt(project, targetId, reusedId, t, calendar));
-        if (key !== previousKey) subStarts.push(t);
+        if (key !== previousKey || includesTime(reusedChangeStarts, t, calendar)) subStarts.push(t);
         previousKey = key;
       }
 
@@ -644,7 +740,11 @@ function materializeWithForcedSplits(
           // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
           const template = templateAt(atTime);
           const source = template ?? result.directDomain;
-          directDomain = createLeafFeature(ddId, source.attributes, source.color, result.directDomain.shape, {
+          const attributes =
+            namedFrom !== undefined && takesGivenName(atTime)
+              ? withName(source.attributes, namedFrom.name)
+              : source.attributes;
+          directDomain = createLeafFeature(ddId, attributes, source.color, result.directDomain.shape, {
             ...(template === undefined ? {} : commonOptionalOf(template)),
             parentId: targetId,
             ...(result.directDomain.directDomain === true ? { directDomain: true as const } : {}),

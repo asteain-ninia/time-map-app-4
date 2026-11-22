@@ -96,6 +96,13 @@ export interface AffiliationProposal {
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 次の id-generator 状態 (新規地物採番後)。呼び出し側が引き継ぐ。 */
   readonly idState: IdGeneratorState;
+  /**
+   * 利用者が所属変更のダイアログで付けた直轄領の名前（{@link BuildProposalOptions.directDomainNameOverride}。空欄なら
+   * 無い）。確定の作り替えが新しく書く直轄領の区間のうち、確定の年から後のものの名前にする（B219）。行き先のほかの年の
+   * 直轄領を使い回すときも、確定の年は子が覆い尽くして直轄領が要らず後の年にできるとき（この提案は直轄領を作らない）も
+   * 届ける（B219 の審査 2）。空欄と、既定名称と同じ名前を打ったときを分けるために、直轄領の名前とは別に運ぶ。
+   */
+  readonly directDomainNameOverride?: string;
 }
 
 export interface AffiliationRejected {
@@ -503,6 +510,9 @@ function buildProposalForLeaves(
     deletedIds: [...swept.removedIds],
     survivedTouchedIds: [...survivedTouched],
     idState: dd.idState,
+    ...(options.directDomainNameOverride !== undefined && options.directDomainNameOverride !== ''
+      ? { directDomainNameOverride: options.directDomainNameOverride }
+      : {}),
   };
   return { status: 'proposal', proposal };
 }

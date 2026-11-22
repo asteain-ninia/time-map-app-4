@@ -268,7 +268,7 @@ import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
-import { planAffiliationTargets } from '../domain/affiliation/index';
+import { planAffiliationTargets, reusedDirectDomainName } from '../domain/affiliation/index';
 import { hasOwnSeries } from '../domain/affiliation/materialize';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
 import { parentAbsenceNotice } from './shell/parent-absence-notice';
@@ -2575,6 +2575,18 @@ export function App(): JSX.Element {
     (destination: CarryDestination, targetIds: readonly FeatureId[]): readonly string[] => {
       const s = store.getState();
       return reparentCarryNotice(s.domain.histories, targetIds, destination, s.currentTime, calendar);
+    },
+    [store, calendar],
+  );
+
+  /**
+   * 行き先がほかの年に持っていて、所属変更の確定が使い回す直轄領の名前（B219。所属変更の板が空欄のときの名前に
+   * 使う）。確定と同じ 1 本を、確定と同じく確定の前の記録に当てる。
+   */
+  const reusedDirectDomainNameOf = useCallback(
+    (ownerId: FeatureId, targetIds: readonly FeatureId[]): string | undefined => {
+      const s = store.getState();
+      return reusedDirectDomainName(s.domain.histories, ownerId, targetIds, s.currentTime, calendar);
     },
     [store, calendar],
   );
@@ -4982,6 +4994,7 @@ export function App(): JSX.Element {
               countWithoutOwnSeries={countWithoutOwnSeries}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
+              reusedDirectDomainName={reusedDirectDomainNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
                 bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the
