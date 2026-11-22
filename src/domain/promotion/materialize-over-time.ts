@@ -90,10 +90,15 @@ export function collectRawIds(project: DomainProject): Set<string> {
 
 /**
  * プロジェクトの id を避ける決定的な採番（時刻は 0 で固定）。返す関数は呼ぶたびに `reserved` へ
- * 足すので、続けて呼んでも同じ id を 2 度出さない。
+ * 足すので、続けて呼んでも同じ id を 2 度出さない。`alsoAvoid` は、`project` にはもう無いが避ける id
+ * （{@link MaterializeOverTimeOptions.avoidIds}）。
  */
-export function deterministicMint(project: DomainProject): (prefix: string) => string {
+export function deterministicMint(
+  project: DomainProject,
+  alsoAvoid?: ReadonlySet<string>,
+): (prefix: string) => string {
   const reserved = collectRawIds(project);
+  if (alsoAvoid !== undefined) for (const id of alsoAvoid) reserved.add(id);
   let gen = createIdGeneratorState();
   const now = (): number => 0;
   return (prefix) => {
@@ -395,6 +400,13 @@ export interface MaterializeOverTimeOptions {
    * 記録に「子を持つ末端」が残っていても（読み込みで「そのまま残す」を選んだ形）、今回の操作では作り替えない。
    */
   readonly notBefore?: TimePoint;
+  /**
+   * **採番で避ける id を足す**（渡した記録の id に加えて避ける）。所属変更の確定が、**編集の前の** 全部の id
+   * （`collectRawIds`）を渡す。確定は、空になった上位領域を消した後の記録を渡してくるので、渡された記録だけを
+   * 避けると、同じ確定で消えた地物の id を新しい直轄領・頂点・輪に振りうる（1 つの操作の前後で、同じ id が別の
+   * 地物を指す）。`directDomainTemplate` の id も、ここにあれば使わずに採番し直す。
+   */
+  readonly avoidIds?: ReadonlySet<string>;
 }
 
 /**
@@ -499,13 +511,17 @@ function materializeWithForcedSplits(
     notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0;
   const project = splitLeafAtChildSetChanges(input, targetId, reusedId, candidates, forced, calendar, inScope);
 
-  const mint = deterministicMint(project);
+  const mint = deterministicMint(project, options.avoidIds);
   // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
   // 型の id は、プロジェクトのどこにも無いときだけ使う。所属変更の提案は、全部の年の id を渡されなければ確定の年の
   // 地物だけを避けて採番するので（`BuildProposalOptions.reservedIds`。画面は渡す）、ほかの年にだけ居る地物と同じ
-  // id になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。
+  // id になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。避ける id（`avoidIds`）に
+  // あるときも同じ。
   const templateId = options.directDomainTemplate?.id;
-  const templateIdFree = templateId !== undefined && !collectRawIds(project).has(idToString(templateId));
+  const templateIdFree =
+    templateId !== undefined &&
+    !collectRawIds(project).has(idToString(templateId)) &&
+    options.avoidIds?.has(idToString(templateId)) !== true;
   const ddId = reusedId ?? (templateIdFree ? templateId : asFeatureId(mint('f')));
   // 区間を作る順（親の錨の古い順・小区間の古い順）に、前の区間で採番した頂点を後の区間へ渡す（同じ交点を同じ id に
   // する。`buildDirectDomainForLeaf` の `earlierMinted`）。`mintedIds` は採番したがまだ渡していない頂点の id。
