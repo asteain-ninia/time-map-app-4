@@ -33,6 +33,7 @@ import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { createLeafFeature, isTopLevelByUser, withKindLabel, type Feature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
+import { validateHierarchy } from '../hierarchy/validate';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
@@ -1888,6 +1889,9 @@ describe('B229 の審査の手直し: 消える上位領域の計画と確定が
       ]),
       ...nationD(),
     ]);
+    // 提案が Z を残す向きは採れない: 提案はその年の階層を検査に通してから確定するが、検査は下位領域の無い
+    // 集約地物を通さないので、Z がある間はどの所属変更も断ることになる。
+    expect(validateHierarchy(featuresAt(root, 3200)).ok).toBe(false);
     const { next, proposal } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     const emptied = aggregatesEmptiedByMove(featuresAt(root, 3200), [fid('P')], fid('D'));
     expect(emptied.map(String)).toEqual(['Z']);

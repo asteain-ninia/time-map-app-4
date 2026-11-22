@@ -129,9 +129,9 @@ export interface EmptiedParentPlan {
 }
 
 /**
- * `at` に所属を変えると自動で消える上位領域 `emptiedIds`、移す地物の元の上位領域（`carryPlans` の
- * `oldParentId`）、それらの上位領域（上へたどれる全部）のうち、居なくなる区間のあるものの計画（先頭の注記）。
- * `emptiedIds` の分は区間が空でも返す。
+ * `at` に所属を変えると自動で消える上位領域 `emptiedIds`、移す地物の元の上位領域（移す地物が、新しい所属の
+ * 効く区間に、編集の前の記録で指していた地物）、それらの上位領域（上へたどれる全部）のうち、居なくなる区間の
+ * あるものの計画（先頭の注記）。`emptiedIds` の分は区間が空でも返す。
  * `histories` は **確定の前の記録**、`carryPlans` は同じ記録から作った移す地物の引き継ぎの計画、
  * `destination` はその行き先。
  */
@@ -144,12 +144,6 @@ export function planEmptiedParents(
   calendar: Calendar,
 ): readonly EmptiedParentPlan[] {
   const emptiedSet = new Set<FeatureId>(emptiedIds);
-  // 起点: 自動で消える上位領域と、移す地物の元の上位領域（確定の年に下位領域が残るものは規則 2 だけが効く）。
-  const seeds = new Set<FeatureId>(emptiedSet);
-  for (const plan of carryPlans) {
-    if (plan.oldParentId !== undefined) seeds.add(plan.oldParentId);
-  }
-  if (seeds.size === 0) return [];
   const windowOf = new Map<FeatureId, readonly TimeInterval[]>();
   for (const plan of carryPlans) windowOf.set(plan.targetId, plan.window);
   // この確定で下位領域を得る既にある地物（行き先。新しく作る上位領域なら、その置き場）と、得ている区間。
@@ -161,18 +155,26 @@ export function planEmptiedParents(
         : undefined;
   const gained = gainingId === undefined ? [] : carriedWindows(carryPlans, calendar);
 
+  // 起点: 自動で消える上位領域と、移す地物の元の上位領域（移す地物が、新しい所属の効く区間に、編集の前の
+  // 記録で指していた地物。確定の年に下位領域が残るものは規則 2 だけが効く）。
   // 見る相手: 起点と、どこかの年にその上位領域になっている地物（上へたどれる全部。下から順）。
+  const seeds = new Set<FeatureId>(emptiedSet);
   const parentsOf = new Map<FeatureId, Set<FeatureId>>();
   for (const h of histories) {
-    for (const entry of h.series.entries) {
+    h.series.entries.forEach((entry, i) => {
       for (const f of entry.anchor.snapshot.features) {
         if (f.parentId === undefined || f.parentId === f.id) continue;
         const set = parentsOf.get(f.id);
         if (set === undefined) parentsOf.set(f.id, new Set([f.parentId]));
         else set.add(f.parentId);
+        const window = windowOf.get(f.id);
+        if (window === undefined || seeds.has(f.parentId)) continue;
+        const record: TimeInterval = { start: entry.start, end: effectiveEnd(h.series.entries, i, calendar) };
+        if (intersectIntervals([record], window, calendar).length > 0) seeds.add(f.parentId);
       }
-    }
+    });
   }
+  if (seeds.size === 0) return [];
   const watched = [...seeds];
   const watchedSet = new Set<FeatureId>(watched);
   for (let i = 0; i < watched.length; i += 1) {
@@ -269,4 +271,31 @@ export function planEmptiedParents(
     const back = after.find((iv) => compare(iv.start, firstLost.start, calendar) > 0);
     return [{ featureId: id, emptiedAtStart, lost, returnsAt: back === undefined ? null : back.start }];
   });
+}
+
+/**
+ * 計画 `plans` どおりに居ない区間を切った上位領域と、**切った区間に** その上位領域だったもの。確定は、これらの
+ * 子の並びを年ごとの実際の所属に揃える（消えない上位領域の後の記録の子の並びから、居ない年の分を外す）。
+ * 切った区間と重ならない年にだけ上位領域だった地物（国が昔属していた連合）は、子の並びが変わらないので
+ * 入れない（入れると、ほかの上位領域の錨に居候しているその地物を、理由なく自分の系列へ起こす）。
+ * `historiesBefore` は確定の前の記録。所属変更と結ぶの確定が同じ 1 本を使う。
+ */
+export function parentsToResyncAfterCut(
+  historiesBefore: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  calendar: Calendar,
+): ReadonlySet<FeatureId> {
+  const lostOf = new Map<FeatureId, readonly TimeInterval[]>(plans.map((p) => [p.featureId, p.lost]));
+  const out = new Set<FeatureId>(lostOf.keys());
+  for (const h of historiesBefore) {
+    h.series.entries.forEach((entry, i) => {
+      for (const f of entry.anchor.snapshot.features) {
+        const lost = f.parentId === undefined ? undefined : lostOf.get(f.id);
+        if (f.parentId === undefined || lost === undefined || out.has(f.parentId)) continue;
+        const record: TimeInterval = { start: entry.start, end: effectiveEnd(h.series.entries, i, calendar) };
+        if (intersectIntervals([record], lost, calendar).length > 0) out.add(f.parentId);
+      }
+    });
+  }
+  return out;
 }
