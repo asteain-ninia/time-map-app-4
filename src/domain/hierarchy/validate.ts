@@ -41,7 +41,12 @@ import { isMultiPolygonEmpty, type GeoMultiPolygon, type GeoPolygon } from '../g
 import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
 import { buildForest, directChildIds, walkToRoot, type Forest } from './forest';
-import { resolveFeatureArea, type ShapeResolution } from './resolve-shape';
+import {
+  mergePairwise,
+  resolveFeatureArea,
+  resolveOwnLeafArea,
+  type ShapeResolution,
+} from './resolve-shape';
 
 export const HIERARCHY_VIOLATION = {
   /** Explicit top-level flag disagrees with "has no parent" (FR-39). */
@@ -314,11 +319,16 @@ export function checkChildParentAgreement(forest: Forest): HierarchyViolation[] 
  * 判定は、その下位領域の面と、輪になっていないかだけから決まるので、下の木が前と同じ集約地物は
  * 前の判定を使い回せる（読み込みの検査の時刻断面ごとの使い回し、B137）。調べた集約地物の判定と
  * 順序は、全部を調べたときと同じ。
+ *
+ * `memo` を渡すと、同じ覚えを渡した前の呼び出しと、下位領域の下の木の面が同じ集約地物は、和を
+ * 作り直さずに前の判定を返す（{@link createAggregateShapeMemo}）。調べる範囲も、返す違反と順序も
+ * 変わらない。
  */
 export function checkAggregateShapes(
   forest: Forest,
   store: VertexStore,
   onlyFor?: ReadonlySet<FeatureId>,
+  memo?: AggregateShapeMemo,
 ): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
   // Cache resolved areas by FeatureId for the whole pass: an aggregate's derived
@@ -333,23 +343,24 @@ export function checkAggregateShapes(
     if (childIds.length === 0) continue; // not an aggregate (by result state).
     if (walkToRoot(forest, id).cyclic) continue; // cycle handled elsewhere.
 
-    // Resolve each DIRECT child's own area independently (片落とし禁止, 教訓5.1),
-    // keeping the per-child areas so a child's OWN holes can be distinguished from
-    // an inter-child gap. The union of these is the aggregate's derived area; we
-    // inspect it for gaps rather than comparing it against itself.
-    const childAreas = resolveChildAreas(forest, store, childIds, areaCache);
-    if (childAreas === undefined) {
-      out.push({ kind: HIERARCHY_VIOLATION.ShapeUnresolved, featureIds: [id] });
-      continue;
+    let verdict: AggregateShapeVerdict;
+    if (memo === undefined) {
+      verdict = aggregateShapeVerdict(forest, store, childIds, areaCache);
+    } else {
+      const signature = childAreaSignature(forest, store, childIds);
+      const remembered = memo.entries.get(id);
+      if (remembered !== undefined && sameSignature(remembered.signature, signature)) {
+        verdict = remembered.verdict;
+        memo.hits += 1;
+      } else {
+        verdict = aggregateShapeVerdict(forest, store, childIds, areaCache);
+        memo.entries.set(id, { signature, verdict });
+      }
     }
 
-    const gap = interChildGap(childAreas);
-    if (gap === undefined) {
-      // A boolean op rejected an intermediate: cannot confirm the invariant.
+    if (verdict === AGGREGATE_SHAPE_VERDICT.Unresolved) {
       out.push({ kind: HIERARCHY_VIOLATION.ShapeUnresolved, featureIds: [id] });
-      continue;
-    }
-    if (gap) {
+    } else if (verdict === AGGREGATE_SHAPE_VERDICT.Gap) {
       out.push({
         kind: HIERARCHY_VIOLATION.AggregateShapeMismatch,
         featureIds: [id, ...childIds],
@@ -357,6 +368,134 @@ export function checkAggregateShapes(
     }
   }
   return out;
+}
+
+const AGGREGATE_SHAPE_VERDICT = {
+  /** 下位領域の間に隙間が無い。 */
+  Tiled: 'tiled',
+  /** 下位領域の間に隙間がある。 */
+  Gap: 'gap',
+  /** 下位領域の面が解決できないか、集合演算が途中の結果を弾いた。 */
+  Unresolved: 'unresolved',
+} as const;
+
+type AggregateShapeVerdict = (typeof AGGREGATE_SHAPE_VERDICT)[keyof typeof AGGREGATE_SHAPE_VERDICT];
+
+/** 集約地物 1 つの判定（下位領域の並びと、各下位領域の下の木の面だけから決まる）。 */
+function aggregateShapeVerdict(
+  forest: Forest,
+  store: VertexStore,
+  childIds: readonly FeatureId[],
+  areaCache: Map<FeatureId, ShapeResolution>,
+): AggregateShapeVerdict {
+  // Resolve each DIRECT child's own area independently (片落とし禁止, 教訓5.1),
+  // keeping the per-child areas so a child's OWN holes can be distinguished from
+  // an inter-child gap. The union of these is the aggregate's derived area; we
+  // inspect it for gaps rather than comparing it against itself.
+  const childAreas = resolveChildAreas(forest, store, childIds, areaCache);
+  if (childAreas === undefined) return AGGREGATE_SHAPE_VERDICT.Unresolved;
+  const gap = interChildGap(childAreas);
+  // undefined: a boolean op rejected an intermediate, so the invariant cannot be confirmed.
+  if (gap === undefined) return AGGREGATE_SHAPE_VERDICT.Unresolved;
+  return gap ? AGGREGATE_SHAPE_VERDICT.Gap : AGGREGATE_SHAPE_VERDICT.Tiled;
+}
+
+// --- 前の判定の使い回し --------------------------------------------------------
+//
+// 削除の判定（`deletion/eligibility.ts`）は、錨が始まる時刻ごとの世界を 1 つずつこの検査に掛ける。
+// 時刻が違っても、ほとんどの集約地物は下位領域の形が前の時刻と同じで、和を作り直しても答えは
+// 変わらない（名前を変えただけの錨でも時刻は 1 つ増える）。
+//
+// 集約地物 1 つの判定が読むのは、下位領域の並びと、各下位領域の面である。下位領域の面は、その下の
+// 木を並びの順にたどり、地物ごとの「自分の面」（`resolveOwnLeafArea`）を和にしたものなので、
+// たどった順の「自分の面」の座標と下位領域の数を 1 列に並べれば、判定の入力をすべて写せる。
+// この列が前と同じなら、前の判定を返す。座標の値で比べるので、形が同じで別のオブジェクトの錨
+// （名前だけ変えた錨、読み込み直した錨）でも当たる。
+
+/** 判定の入力を写した列（数と目印だけ）。 */
+type AreaSignature = readonly (number | string)[];
+
+/**
+ * {@link checkAggregateShapes} の判定を、呼び出しをまたいで覚える入れ物。集約地物の id ごとに、
+ * 最後に調べたときの入力の写しと判定を持つ。
+ */
+export interface AggregateShapeMemo {
+  /** 覚えから答えた回数（検査用）。 */
+  hits: number;
+  readonly entries: Map<
+    FeatureId,
+    { readonly signature: AreaSignature; readonly verdict: AggregateShapeVerdict }
+  >;
+}
+
+/** 空の覚えを作る。使い回したい呼び出しの組（1 回の削除の判定など）ごとに 1 つ作る。 */
+export function createAggregateShapeMemo(): AggregateShapeMemo {
+  return { hits: 0, entries: new Map() };
+}
+
+const SIGNATURE_MARK = {
+  Missing: 'missing',
+  Failed: 'failed',
+  Revisit: 'revisit',
+} as const;
+
+/**
+ * 下位領域の面の解決（`resolveFeatureArea`）が読むものを、下位領域の並びの順に 1 列に並べる。
+ * 地物ごとに「自分の面」（片の数、輪ごとの点の数、座標）と直接の下位領域の数を書き、続けて
+ * その下位領域を同じ形で書く。列が同じなら、木の形も、和に渡る面も同じである。
+ */
+function childAreaSignature(
+  forest: Forest,
+  store: VertexStore,
+  childIds: readonly FeatureId[],
+): AreaSignature {
+  const out: (number | string)[] = [childIds.length];
+  for (const childId of childIds) {
+    // 面の解決と同じく、下位領域 1 つごとに「もう通った地物」を覚える（輪になった親子で止まる）。
+    const visited = new Set<FeatureId>([childId]);
+    const stack: FeatureId[] = [childId];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      const feature = forest.byId.get(id);
+      if (feature === undefined) {
+        out.push(SIGNATURE_MARK.Missing);
+        continue;
+      }
+      const own = resolveOwnLeafArea(feature, store);
+      if (own.status === 'failed') {
+        out.push(SIGNATURE_MARK.Failed);
+      } else {
+        out.push(own.area.length);
+        for (const piece of own.area) {
+          out.push(piece.length);
+          for (const ring of piece) {
+            out.push(ring.length);
+            for (const point of ring) out.push(point.lon, point.lat);
+          }
+        }
+      }
+      const below = directChildIds(forest, id);
+      out.push(below.length);
+      for (let i = below.length - 1; i >= 0; i -= 1) {
+        const next = below[i]!;
+        if (visited.has(next)) {
+          out.push(SIGNATURE_MARK.Revisit, i);
+          continue;
+        }
+        visited.add(next);
+        stack.push(next);
+      }
+    }
+  }
+  return out;
+}
+
+function sameSignature(a: AreaSignature, b: AreaSignature): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 /** Resolve every direct child's own derived area; undefined if any fails. */
@@ -408,15 +547,19 @@ function alignedDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPoly
   return isOk(diff) ? subdivideLongEdges(diff.result) : undefined;
 }
 
-/** Boolean union of a list of areas; undefined if any union is rejected. */
+/**
+ * Boolean union of a list of areas; undefined if any union is rejected.
+ *
+ * 2 つずつ組にして和を作る（{@link mergePairwise}）。それまでの和へ 1 つずつ足すと、足すたびに
+ * 和の全体を集合演算に通すので、下位領域の数の 2 乗で重くなる（下位領域 100 個の集約地物が
+ * 50 個ある世界 1 つで 1.2 秒）。どの面も必ず 1 度は和を通る: 1 つだけのときは空の面との和に
+ * 通すので、量子化と不変条件の検査（弾かれれば ShapeUnresolved）は下位領域 1 つの集約地物にも掛かる。
+ */
 function unionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | undefined {
-  let acc: GeoMultiPolygon = [];
-  for (const area of areas) {
-    const merged = alignedUnion(acc, area);
-    if (merged === undefined) return undefined;
-    acc = merged;
-  }
-  return acc;
+  const only = areas[0];
+  if (only === undefined) return [];
+  if (areas.length === 1) return alignedUnion([], only);
+  return mergePairwise(areas, alignedUnion);
 }
 
 /**
@@ -554,6 +697,11 @@ export interface ValidateOptions {
   readonly vertexStore?: VertexStore;
   /** Treat a 0-child declared aggregate as a violation (default: true). */
   readonly flagEmptyAggregates?: boolean;
+  /**
+   * 形状=和 の検査の判定を、同じ覚えを渡した前の呼び出しから使い回す
+   * （{@link createAggregateShapeMemo}。違反の中身と順序は変わらない）。
+   */
+  readonly aggregateShapeMemo?: AggregateShapeMemo;
 }
 
 /**
@@ -581,7 +729,9 @@ export function validateHierarchy(
     violations.push(...checkAggregateChildCounts(forest));
   }
   if (options.vertexStore !== undefined) {
-    violations.push(...checkAggregateShapes(forest, options.vertexStore));
+    violations.push(
+      ...checkAggregateShapes(forest, options.vertexStore, undefined, options.aggregateShapeMemo),
+    );
   }
 
   return { ok: violations.length === 0, violations };

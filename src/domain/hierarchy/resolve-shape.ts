@@ -231,34 +231,57 @@ function unionAreasPairwise(
   areas: readonly GeoMultiPolygon[],
   featureId: FeatureId,
 ): ShapeResolution {
-  let level: GeoMultiPolygon[] = areas.filter((a) => a.length > 0);
-  if (level.length === 0) return ok(EMPTY_MULTI_POLYGON);
+  const operands: GeoMultiPolygon[] = areas.filter((a) => a.length > 0);
+  if (operands.length === 0) return ok(EMPTY_MULTI_POLYGON);
+  let rejected: ShapeResolutionFailure | undefined;
+  const merged = mergePairwise(operands, (a, b) => {
+    const ref = a.length > 0 ? referenceLonForMultiPolygon(a) : referenceLonForMultiPolygon(b);
+    const result = union(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
+    if (result.status === BOOLEAN_OP_STATUS.Rejected) {
+      rejected = {
+        kind: SHAPE_RESOLUTION_FAILURE.UnionRejected,
+        featureId,
+        violations: result.violations,
+      };
+      return undefined;
+    }
+    // 派生の形の長い辺を刻む（B105）。集合演算は一直線上の点を消すので、幅の広い面の和は
+    // 経度 180 度以上の 1 本の辺を持ちうる。そのまま次の整列や画面へ渡すと別の形になる。
+    return subdivideLongEdges(result.result);
+  });
+  if (rejected !== undefined) return failed(rejected);
+  return ok(merged ?? EMPTY_MULTI_POLYGON);
+}
+
+/**
+ * 並びを 2 つずつ組にして `merge` で 1 つにまとめる（釣り合った木の形）。奇数の余りは次の段へ
+ * そのまま送る。`merge` が undefined を返したら、そこで止めて undefined を返す。並びが空なら
+ * undefined、1 つならそれをそのまま返す（`merge` は呼ばない）。
+ *
+ * 面の和を「それまでの和へ 1 つずつ足す」形で作ると、足すたびに和の全体を集合演算に通すので、
+ * 数の 2 乗で重くなる。派生の形の解決（上）と、集約地物の形の検査（`validate.ts`）が同じこれを使う。
+ */
+export function mergePairwise<T>(
+  items: readonly T[],
+  merge: (a: T, b: T) => T | undefined,
+): T | undefined {
+  let level: readonly T[] = items;
   while (level.length > 1) {
-    const next: GeoMultiPolygon[] = [];
+    const next: T[] = [];
     for (let i = 0; i < level.length; i += 2) {
       const a = level[i]!;
-      const b = level[i + 1];
-      if (b === undefined) {
+      if (i + 1 >= level.length) {
         // Odd one out: carries to the next level untouched.
         next.push(a);
         continue;
       }
-      const ref = a.length > 0 ? referenceLonForMultiPolygon(a) : referenceLonForMultiPolygon(b);
-      const merged = union(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
-      if (merged.status === BOOLEAN_OP_STATUS.Rejected) {
-        return failed({
-          kind: SHAPE_RESOLUTION_FAILURE.UnionRejected,
-          featureId,
-          violations: merged.violations,
-        });
-      }
-      // 派生の形の長い辺を刻む（B105）。集合演算は一直線上の点を消すので、幅の広い面の和は
-      // 経度 180 度以上の 1 本の辺を持ちうる。そのまま次の整列や画面へ渡すと別の形になる。
-      next.push(subdivideLongEdges(merged.result));
+      const merged = merge(a, level[i + 1]!);
+      if (merged === undefined) return undefined;
+      next.push(merged);
     }
     level = next;
   }
-  return ok(level[0] ?? EMPTY_MULTI_POLYGON);
+  return level[0];
 }
 
 export function resolveFeatureArea(
