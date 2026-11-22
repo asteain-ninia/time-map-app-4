@@ -843,4 +843,89 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
       { numRuns: 300, seed: 163 },
     );
   });
+
+  it('始点から格子 1 つの距離にある頂点を通る入口は、長い引きでも始点でのふれあいとして外さない', () => {
+    // 始点でのふれあいを線分の長さに対する比で外していたので、半周（180 度）引く 1 コマでは
+    // 格子 1 つ強の距離までの頂点が外れ、三角形を通り抜けて出口の辺で止まっていた。
+    const tri: GeoPolygon = [[coord(1e-7, 0), coord(2e-7, -1e-7), coord(2e-7, 1e-7)]];
+    const ring = tri[0]!;
+    const triEdges: BoundaryEdge[] = ring.map((a, i) => ({
+      featureId: 'V',
+      edgeKey: `v:${i}`,
+      a,
+      b: ring[(i + 1) % ring.length]!,
+    }));
+    const start = coord(0, 0);
+    const r = constrainSlide({ start, target: coord(180, 0), edges: triEdges, candidates: [{ featureId: 'V', polygon: tri }] });
+    // 入口の頂点 (1e-7,0) で止まり、そこに隣る辺に沿って外側を滑る（直す前は出口の辺 v:1 の上の
+    // (2e-7,0) で止まっていた）。
+    expect(r.collided).toBe(true);
+    expect(['v:0', 'v:2']).toContain(r.boundaries[0]?.edgeKey);
+    expect(r.position).not.toEqual({ lon: 2e-7, lat: 0 });
+    expect(isPointStrictlyInside(r.position, tri)).toBe(false);
+  });
+
+  it('目的地から格子 1 つ手前にある頂点を通る入口も、目的地でのふれあいとして外さない（鏡像）', () => {
+    // 目的地 (180,0) は三角形の向こうの辺の上、その格子 1 つ手前に先の頂点がある。比で見ると先の頂点が
+    // 目的地でのふれあいとして外れ、最後の格子 1 つぶん三角形の中を通って目的地まで進んでいた。
+    // 先の頂点の両脇の辺は縦に長くして、頂点から辺に沿う滑りが格子の半分に満たず、丸めで目的地へ戻らない形にする。
+    const tri: GeoPolygon = [[coord(180 - 1e-7, 0), coord(180, -1e-6), coord(180, 1e-6)]];
+    const ring = tri[0]!;
+    const triEdges: BoundaryEdge[] = ring.map((a, i) => ({
+      featureId: 'V',
+      edgeKey: `v:${i}`,
+      a,
+      b: ring[(i + 1) % ring.length]!,
+    }));
+    const r = constrainSlide({ start: coord(0, 0), target: coord(180, 0), edges: triEdges, candidates: [{ featureId: 'V', polygon: tri }] });
+    expect(r.collided).toBe(true);
+    expect(['v:0', 'v:2']).toContain(r.boundaries[0]?.edgeKey);
+    expect(r.position).toEqual({ lon: 180 - 1e-7, lat: 0 });
+  });
+
+  it('2 周目の始点が凹んだ角から格子 1 つ以内に来る短い引き: 止まる位置は角（GPT の審査の候補 1）', () => {
+    // 座標は格子 h の倍数。最初の当たりを左の辺の上 (-0.28h, 0) へ投影し、次の水平の脚は凹んだ角 V=(0,0) を
+    // 始点から格子 1 つ以内で通る。短い引きなので、角は始点でのふれあいとして外さず、角で止まる。
+    const h = 1e-7;
+    const pts: readonly [number, number][] = [[-2, 0], [0, 0], [-1, -10], [0, -1], [1, 9], [-2, 9]];
+    const poly: GeoPolygon = [pts.map(([x, y]) => coord(x * h, y * h))];
+    const ring = poly[0]!;
+    const polyEdges: BoundaryEdge[] = ring.map((a, i) => ({
+      featureId: 'C',
+      edgeKey: `c:${i}`,
+      a,
+      b: ring[(i + 1) % ring.length]!,
+    }));
+    const r = constrainSlide({
+      start: coord(-1 * h, -5 * h),
+      target: coord(91 * h, 639 * h),
+      edges: polyEdges,
+      candidates: [{ featureId: 'C', polygon: poly }],
+    });
+    expect(r.position).toEqual({ lon: 0, lat: 0 });
+    expect(isPointStrictlyInside(r.position, poly)).toBe(false);
+  });
+
+  it('2 周目の始点が角から格子の半分以内に来る短い引き: 角を外して辺に沿って面の内側を先の頂点まで進まない（GPT の審査の候補 2）', () => {
+    // 座標は格子 h の倍数。最初の当たりの後の始点は角 V=(0,0) から約 0.28h。端とみなす距離を格子の半分に
+    // していたときは V を外し、V から面の内側へ入って辺 V→(129,1) のすぐ内側を進み、(129,1) で止まっていた
+    // （確定する位置は境界の上だが、引いた頂点が隣の面の内側を格子 129 個ぶん通った）。短い引きでは端とみなす
+    // 距離を比のまま小さく保つので、V で止まる。穴は、最初の滑りの先を面の外にするために置いてある。
+    const h = 1e-7;
+    const rings: readonly (readonly [number, number])[][] = [
+      [[-128, -1], [0, 0], [129, 1], [169, 2], [600, 0], [-128, 100]],
+      [[300, 2], [400, 6], [400, 5]],
+    ];
+    const poly: GeoPolygon = rings.map((ring) => ring.map(([x, y]) => coord(x * h, y * h)));
+    const polyEdges: BoundaryEdge[] = poly.flatMap((ring, ri) =>
+      ring.map((a, i) => ({ featureId: 'C', edgeKey: `${String(ri)}:${String(i)}`, a, b: ring[(i + 1) % ring.length]! })),
+    );
+    const r = constrainSlide({
+      start: coord(-1 * h, -5 * h),
+      target: coord(299 * h, 2095 * h),
+      edges: polyEdges,
+      candidates: [{ featureId: 'C', polygon: poly }],
+    });
+    expect(r.position).toEqual({ lon: 0, lat: 0 });
+  });
 });
