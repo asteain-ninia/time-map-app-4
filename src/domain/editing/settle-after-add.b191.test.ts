@@ -100,6 +100,16 @@ describe('途切れて再び現れる上位領域の中に下位領域を描く�
     expect(parentAt(next, 1200)).toBe(P);
     expect(parentAt(next, 1550)).toBeUndefined();
     expect(parentAt(next, 1650)).toBe(P);
+    // 下位領域は上位領域の居ない年にも居て、形は変わらない（所属だけが変わる）。
+    const shapeAt = (year: number) => {
+      const state = effectiveStateAt(next, Y(year), calendar);
+      const c = state.features.find((f) => f.id === C);
+      if (c?.kind !== 'leaf') return undefined;
+      return c.shape.rings.map((r) => r.vertexIds.map((v) => state.store.byId.get(v)?.coordinate));
+    };
+    expect(shapeAt(1200)).toBeDefined();
+    expect(shapeAt(1550)).toEqual(shapeAt(1200));
+    expect(shapeAt(1650)).toEqual(shapeAt(1200));
     // 直轄領は上位領域の居る 2 つの区間に 1 本ずつ（上位領域そのものが居ない区間には作れない）。
     const dd = next.histories.find((h) => h.series.entries.some((e) => e.anchor.snapshot.features.some(isDirectDomainLeaf)));
     expect(dd?.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([

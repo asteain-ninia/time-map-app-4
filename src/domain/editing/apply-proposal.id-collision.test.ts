@@ -139,6 +139,29 @@ describe('所属変更で新しく作る上位領域の id（B209）', () => {
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
   });
 
+  it('上位領域を 2 段で作るときも、どちらの id も別の年の id を避け、互いにもぶつからない', () => {
+    const root = project();
+    const second = nextRawId('f', { counter: 1, time: NOW }, () => NOW).value;
+    const r = buildAffiliationProposal(
+      featuresAtYear(root, AT),
+      asFeatureId('A'),
+      parentCreate({ name: '州' }, parentCreate({ name: '連邦' }, parentNone)),
+      {
+        idState: createIdGeneratorState(),
+        now: () => NOW,
+        vertexStore: createVertexStore(verticesAtYear(root, AT)),
+        reservedIds: new Set([...collectRawIds(root), second]),
+      },
+    );
+    expect(r.status).toBe('proposal');
+    if (r.status !== 'proposal') return;
+    const created = r.proposal.createdIds;
+    expect(created).toHaveLength(2);
+    expect(new Set(created).size).toBe(2);
+    expect(created).not.toContain(asFeatureId(FIRST_MINTED));
+    expect(created).not.toContain(asFeatureId(second));
+  });
+
   it('既にある id の地物を新しく作る提案は、確定で断る（記録を置き換えない）', () => {
     const root = project();
     // 全部の年の id を渡さずに組むと、提案は X と同じ id の上位領域を作ろうとする。
