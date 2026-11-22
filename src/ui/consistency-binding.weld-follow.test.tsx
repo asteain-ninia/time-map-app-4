@@ -465,8 +465,12 @@ describe('板の溶接で削った面の角を相手の角に置き換えるの�
   const trimA = (root: DomainRoot): DomainRoot => committed(addAndTrimOthers(root, P, 2000)).state;
   const base = (): DomainRoot => project([history('A', 0, A), history('C', 0, C)]);
 
-  it('A は 2000 年から e を引き、d を引いていた線 C も e を引く。書き置きが 1 つ残る', () => {
-    const after = trimA(base());
+  it('A は 2000 年から e を引き、d を引いていた線 C も e を引く。書き置きが 1 つ残り、取り消し 1 回で消える', () => {
+    const before = base();
+    const result = committed(addAndTrimOthers(before, P, 2000));
+    const after = result.state;
+    expect(result.command.undo(after).state).toBe(before);
+    expect(result.command.redo(before).state).toBe(after);
     expect(citedAt(after, 'A', 2000).map((s) => s.split('@')[0])).toContain('e');
     expect(citedAt(after, 'C', 2000)).toEqual(['e@10,10', 'c1@10,30']);
     expect(citedAt(after, 'C', 1000)).toEqual(['d@10,10', 'c1@10,30']);

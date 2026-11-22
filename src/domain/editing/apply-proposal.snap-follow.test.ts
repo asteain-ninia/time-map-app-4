@@ -815,6 +815,16 @@ describe('B213: 吸着し直しは書き置きで読む（後から足しても�
     expect(issues(reverse)).toEqual([]);
   });
 
+  it('吸着し直した同じ年に、あとで吸着先を動かす: 後から足した地物も動いた座標で持つ', () => {
+    const s0 = add(add(emptyProject(), 0, Al), 0, E);
+    const edits = (root: DomainProject): DomainProject => move(snapDE(root), E, 3000, [v('e', 12, 6)]);
+    const forward = edits(add(s0, 1000, N));
+    const reverse = add(edits(s0), 1000, N);
+    expect(citedAt(forward, 'N', 3000)).toEqual(['e@12,6', 'n1@0,-10']);
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(issues(reverse)).toEqual([]);
+  });
+
   it('同じ年に吸着先がさらに別の頂点へ吸着し直される（d→e のあと e→f）: 後から足した地物も f を引く', () => {
     const F = line('F', [['f', 11.5, 5.5], ['f1', 20, 30]]);
     const El = line('E', [['e', 11, 5], ['e1', 20, 5]]);
