@@ -39,6 +39,21 @@ async function listedRowIds(page: Page): Promise<string[]> {
 
 const sorted = (ids: readonly string[]): string[] => [...ids].sort();
 
+/**
+ * 行が `expected` になり、そのまま `holdMs` のあいだ変わらないことを見る。選んだ地物が行から消えたときに親を
+ * 開く処理は、行を組み立てた**あと**に走る。開く前も、正しく開いた後も行は同じなので、一度一致した時点で
+ * 止めると開く前の行を見て通りうる。しばらく見続けて、開いた後に兄弟が並ぶ形（直す前の動き）を拾う。
+ */
+async function expectRowsToSettleOn(page: Page, expected: readonly string[], holdMs = 1000): Promise<void> {
+  const want = sorted(expected);
+  await expect.poll(() => listedRowIds(page)).toEqual(want);
+  const until = Date.now() + holdMs;
+  while (Date.now() < until) {
+    await page.waitForTimeout(100);
+    expect(await listedRowIds(page)).toEqual(want);
+  }
+}
+
 test('一覧で選んだあと絞り込みを変えても、見せるために開いた親は当たらない兄弟を出さない', async () => {
   const { app, page } = await launchApp();
   try {
@@ -59,17 +74,15 @@ test('一覧で選んだあと絞り込みを変えても、見せるために�
 
     // 絞り込みを 2 つ目の州へ変える。選んでいる州は当たらないので行から消え、一覧はその親を開いて見せ直す。
     await filter.fill(syntheticNestChildName(1));
-    // 親を開く処理は行を組み立てたあとに走るので、少し待ってから見る（待たずに見ると、開く前の行で通ってしまう）。
-    await page.waitForTimeout(300);
     // 当たった州とその親だけ。当たらない兄弟（3〜5 つ目の州）は出ない。選んでいる 1 つ目の州も、今は出さない。
-    await expect.poll(() => listedRowIds(page)).toEqual(sorted([SYNTHETIC_NEST_PARENT_ID, childId(1)]));
+    await expectRowsToSettleOn(page, [SYNTHETIC_NEST_PARENT_ID, childId(1)]);
     await expect(page.getByTestId('app-active-feature')).toHaveText(childId(0));
 
     // 当たった州は、そのまま押して選べる（バグ狩りでは兄弟に埋もれて押せない場面があった）。
     await page.getByTestId(`feature-list-item-${childId(1)}`).click();
     await expect(page.getByTestId('app-active-feature')).toHaveText(childId(1));
 
-    // 絞り込みを消すと、選択のために開いた親の下の州が全部見える（親を開く処理が上で確かに走っていた）。
+    // 絞り込みを消すと、選択のために開いた親の下の州が全部見える（今の動き）。
     await filter.fill('');
     await expect
       .poll(() => listedRowIds(page))
