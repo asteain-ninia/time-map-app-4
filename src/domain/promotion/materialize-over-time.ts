@@ -29,6 +29,7 @@ import {
 import { deriveAnchorId } from '../anchor-id';
 import { cutSeries, featurePresence, type TimeInterval } from '../affiliation/interval-edit';
 import { withName } from '../attributes';
+import { carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import {
   FEATURE_KIND,
   commonOptionalOf,
@@ -415,12 +416,13 @@ function directDomainRecordsOf(
   calendar: Calendar,
 ): ReusedRecord[] {
   const records: ReusedRecord[] = [];
-  for (const e of history?.series.entries ?? []) {
+  const entries = history?.series.entries ?? [];
+  entries.forEach((e, i) => {
     const own = e.anchor.snapshot.features.find(
       (f): f is LeafFeature => f.id === ddId && isDirectDomainLeaf(f) && f.parentId === targetId,
     );
-    if (own !== undefined) records.push({ start: e.start, record: own });
-  }
+    if (own !== undefined) records.push({ start: e.start, end: entryEffectiveEnd(entries, i, calendar), record: own });
+  });
   return records.sort((a, b) => compare(a.start, b.start, calendar));
 }
 
@@ -500,7 +502,8 @@ export interface MaterializeOverTimeOptions {
    * **この作り替えが新しく書く直轄領の区間のうち、`from` 以後に始まるものの名前**（所属変更のダイアログで付けた名前。
    * B219）。使い回す直轄領の記録から取った名前・提案の型の名前・既定名称より勝つ。区間の外にある編集の前からの錨は
    * 書き換えない（後の年の改名を消さない。B219 の審査 3 回目の 1）。新しく書く区間どうしでは、区間ごとの既定名称
-   * （その年の親の名前から作る）の違いに負けない（同 2）。
+   * （その年の親の名前から作る）の違いに負けない（同 2）。使い回す直轄領の、`from` より後に改名した記録が効いている
+   * 年の区間（作り替えで作り直す編集の前からの錨）は、その記録の名前のまま（同 3）。
    */
   readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
 }
@@ -558,6 +561,8 @@ export function tryMaterializeDirectDomainOverTime(
 /** 使い回す直轄領の 1 本の記録と、その始まり。 */
 interface ReusedRecord {
   readonly start: TimePoint;
+  /** その記録が実際に効く終わり（終わりなしなら null）。 */
+  readonly end: TimePoint | null;
   readonly record: LeafFeature;
 }
 
@@ -604,10 +609,34 @@ function materializeWithForcedSplits(
   // 区間ごとの型。使い回すときは、その区間の直前に効いていた直轄領の記録（`recordInEffectAt`）。
   const templateAt = (atTime: TimePoint): LeafFeature | undefined =>
     recordInEffectAt(reusedRecords, atTime, calendar) ?? options.directDomainTemplate;
+  // 使い回す直轄領が名前・色などを変えた記録の始まり。新しい区間をここでも割り、その年からの名前・色を残す（作り替えの
+  // 範囲の中で変えていた記録を、区間の始まりの記録で上書きして消さない。B219 の審査 3 回目の 3）。
+  const reusedChangeStarts = reusedRecords
+    .filter(
+      (r, i) =>
+        i > 0 &&
+        changedCarriedAttributes(carriedAttributesOf(reusedRecords[i - 1]!.record), carriedAttributesOf(r.record))
+          .length > 0,
+    )
+    .map((r) => r.start);
+  // 付けた名前（`directDomainName`）を付ける区間か。`from` 以後に始まる区間で、ただし使い回す直轄領の、`from` より後に
+  // 改名した記録が効いている年の区間（作り替えで作り直す編集の前からの錨）は、その記録の名前を残す。
   const namedFrom = options.directDomainName;
+  const takesGivenName = (atTime: TimePoint): boolean => {
+    if (namedFrom === undefined || compare(atTime, namedFrom.from, calendar) < 0) return false;
+    return !reusedRecords.some(
+      (r, i) =>
+        i > 0 &&
+        reusedRecords[i - 1]!.record.attributes.name !== r.record.attributes.name &&
+        compare(r.start, namedFrom.from, calendar) > 0 &&
+        compare(r.start, atTime, calendar) <= 0 &&
+        (r.end === null || compare(atTime, r.end, calendar) < 0),
+    );
+  };
 
   // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
+  const subCandidates = sortUniqueTimes([...candidates, ...reusedChangeStarts], calendar);
   const notBefore = options.notBefore;
   const inScope = (entry: AnchorEntry): boolean =>
     notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0;
@@ -660,13 +689,14 @@ function materializeWithForcedSplits(
 
       // 直轄領の区間は、親のこの片の中で **子の形が変わる年** でさらに割る（吸着先と一緒に動いて広がった子と、
       // 描いた年の形で作った直轄領が重ならないように。B154・B190）。集合は片の中では変わらない（上で割った）。
+      // 使い回す直轄領が名前・色などを変えた年でも割る（`reusedChangeStarts`）。
       const subStarts: TimePoint[] = [entry.start];
       let previousKey = childShapeKey(targetId, first);
-      for (const t of candidates) {
+      for (const t of subCandidates) {
         if (compare(t, entry.start, calendar) <= 0) continue;
         if (entryEnd !== null && compare(t, entryEnd, calendar) >= 0) break;
         const key = childShapeKey(targetId, directChildrenAt(project, targetId, reusedId, t, calendar));
-        if (key !== previousKey) subStarts.push(t);
+        if (key !== previousKey || includesTime(reusedChangeStarts, t, calendar)) subStarts.push(t);
         previousKey = key;
       }
 
@@ -711,7 +741,7 @@ function materializeWithForcedSplits(
           const template = templateAt(atTime);
           const source = template ?? result.directDomain;
           const attributes =
-            namedFrom !== undefined && compare(atTime, namedFrom.from, calendar) >= 0
+            namedFrom !== undefined && takesGivenName(atTime)
               ? withName(source.attributes, namedFrom.name)
               : source.attributes;
           directDomain = createLeafFeature(ddId, attributes, source.color, result.directDomain.shape, {

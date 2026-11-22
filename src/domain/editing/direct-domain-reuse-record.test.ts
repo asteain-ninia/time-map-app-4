@@ -791,4 +791,92 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     expect(directDomainOfPAt(after, 4100)?.attributes.name).toBe('本領');
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
+
+  // 指摘 3: 使い回す直轄領が作り替えの範囲の中で名前・色を変えていたら（読み込みで「そのまま残す」を選んだ、子を
+  // 持つ末端の下の直轄領）、作り直しても、その年からの名前・色を残す。
+  describe('使い回す直轄領が、作り替えの範囲の中の年に名前・色を変えている', () => {
+    const D1 = asFeatureId('D1');
+    const D2 = asFeatureId('D2');
+    /** P は 1000 年から形を持つ末端。3000 年から直轄領 D2 を子に持ち、D2 は 3500 年に名前と手で選んだ色を変える。 */
+    function histories(withD1: boolean, xParent?: FeatureId): FeatureHistory[] {
+      const p = leafP();
+      const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true });
+      const movedD1 = rect('D1', '別領', [50, 0, 90, 20], AUTO, { parentId: Q });
+      const d2 = rect('D2', OLD_NAME, [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true });
+      const d2Renamed = rect('D2', NEW_NAME, [0, 0, 40, 20], NEW_COLOR, { parentId: P, directDomain: true });
+      const x = faceX(xParent);
+      const pEntries = withD1
+        ? [entry('P', [aggregateP([D1])], [], 500, 1000), entry('P', [p.feature], p.vertices, 1000, null)]
+        : [entry('P', [p.feature], p.vertices, 1000, null)];
+      return [
+        { featureId: P, series: { entries: pEntries } },
+        ...(withD1
+          ? [
+              {
+                featureId: D1,
+                series: {
+                  entries: [
+                    entry('D1', [d1.feature], d1.vertices, 500, 1000),
+                    entry('D1', [movedD1.feature], movedD1.vertices, 1000, 2000),
+                  ],
+                },
+              },
+              { featureId: Q, series: { entries: [entry('Q', [aggregateQ([D1])], [], 1000, 2000)] } },
+            ]
+          : []),
+        {
+          featureId: D2,
+          series: {
+            entries: [
+              entry('D2', [d2.feature], d2.vertices, 3000, 3500),
+              entry('D2', [d2Renamed.feature], d2Renamed.vertices, 3500, null),
+            ],
+          },
+        },
+        { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } },
+      ];
+    }
+    const fieldsOfD2At = (root: DomainProject, year: number) => {
+      const d = featureAtYear(root, D2, year);
+      return d === undefined ? undefined : { name: d.attributes.name, color: d.color };
+    };
+
+    it.each([
+      ['先に使い回せない D1 がある', true],
+      ['D2 だけ', false],
+    ])('追加の後始末（%s）', (_label, withD1) => {
+      const after = settleXAt3000(histories(withD1, P));
+      expect(directDomainOfPAt(after, 3000)?.id).toBe(D2);
+      expect(fieldsOfD2At(after, 3200)).toEqual({ name: OLD_NAME, color: OLD_COLOR });
+      expect(fieldsOfD2At(after, 3600)).toEqual({ name: NEW_NAME, color: NEW_COLOR });
+    });
+
+    /** 3000 年に最上位の X を P の下へ移す（P は子 D2 を持つ末端のまま記録されている）。 */
+    function reparentOverKept(override?: string): DomainProject {
+      const root = project(histories(true));
+      const state = effectiveStateAt(root, Y(3000), calendar);
+      const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
+        idState: createIdGeneratorState(),
+        now: () => 7,
+        vertexStore: state.store,
+        reservedIds: collectRawIds(root),
+        ...(override === undefined ? {} : { directDomainNameOverride: override }),
+      });
+      if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
+      return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(3000)), calendar);
+    }
+
+    it('所属変更（同じ作り替えを通る）', () => {
+      const after = reparentOverKept();
+      expect(directDomainOfPAt(after, 3000)?.id).toBe(D2);
+      expect(fieldsOfD2At(after, 3200)).toEqual({ name: OLD_NAME, color: OLD_COLOR });
+      expect(fieldsOfD2At(after, 3600)).toEqual({ name: NEW_NAME, color: NEW_COLOR });
+    });
+
+    it('所属変更で名前を付けても、D2 が後の年に記録していた改名から後はその名前（色も残る）', () => {
+      const after = reparentOverKept('新王領');
+      expect(fieldsOfD2At(after, 3200)).toEqual({ name: '新王領', color: OLD_COLOR });
+      expect(fieldsOfD2At(after, 3600)).toEqual({ name: NEW_NAME, color: NEW_COLOR });
+    });
+  });
 });
