@@ -433,3 +433,41 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
     expect(screen.queryByTestId('merge-parent-absence-notice')).toBeNull();
   });
 });
+
+describe('MergeOptionsDialog — 自動で消える上位領域の予告', () => {
+  const CANDIDATES = [
+    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },
+    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b' },
+  ] as const;
+
+  it('結果の地物を得る地物を渡して数え直し、返った文を全部出す（新しく作る上位領域の名前を打っても数え直さない）', () => {
+    const notice = vi.fn((gaining: FeatureId | undefined) =>
+      gaining === asFeatureId('leaf-b') ? [] : ['「X」は下位領域を全て失うので、この年から自動で消えます。', '自動で消える「X」は、3400年から再び現れます。'],
+    );
+    render(
+      <MergeOptionsDialog
+        parentCandidates={CANDIDATES}
+        propertyCandidates={CANDIDATES}
+        buildNewProperties={() => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } })}
+        emptiedNotice={notice}
+        onConfirm={vi.fn() as never}
+        onCancel={vi.fn()}
+      />,
+    );
+    // 既定は最上位（結果の地物を得る地物は無い）。
+    expect(notice).toHaveBeenLastCalledWith(undefined);
+    expect(screen.getAllByTestId('merge-emptied-notice').map((p) => p.textContent)).toEqual([
+      '「X」は下位領域を全て失うので、この年から自動で消えます。',
+      '自動で消える「X」は、3400年から再び現れます。',
+    ]);
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    expect(notice).toHaveBeenLastCalledWith(asFeatureId('leaf-a'));
+    fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
+    expect(screen.queryAllByTestId('merge-emptied-notice')).toEqual([]);
+    fireEvent.click(screen.getByTestId('merge-parent-create'));
+    const calls = notice.mock.calls.length;
+    fireEvent.change(screen.getByTestId('merge-parent-create-name'), { target: { value: '新しい国' } });
+    expect(notice.mock.calls.length).toBe(calls);
+    expect(screen.getAllByTestId('merge-emptied-notice')).toHaveLength(2);
+  });
+});

@@ -12,20 +12,35 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
-import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
+import {
+  CREATE_TERMINAL,
+  parentCreateWithTerminal,
+  parentExisting,
+  parentNone,
+  type ParentDecision,
+} from '../../domain/affiliation/decision';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import {
+  buildMergeProposal,
+  mergeGainingParentId,
+  MERGE_STATUS,
+  toMergeEditProposal,
+  type MergeIdPorts,
+  type MergeProposal,
+} from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
+import { REPARENT_STRINGS } from '../reparent/strings';
+import { mergeEmptiedNotice } from './merge-emptied-notice';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -115,7 +130,28 @@ function mergeAt3200(
   decision: ParentDecision = parentExisting(fid('B')),
   targetIds: readonly FeatureId[] = [fid('X1'), fid('C')],
 ): DomainProject {
+  const { proposal, ids } = proposeAt3200(root, decision, targetIds);
+  const result = createLiveMergeBinding({
+    getRoot: () => root,
+    nextVertexId: ids.nextVertexId,
+    nextRingId: ids.nextRingId,
+  }).startProcess(toMergeEditProposal(proposal, Y(3200)));
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${JSON.stringify(result)}`);
+  return result.state;
+}
+
+/** 3200 年の結ぶの提案（画面と同じく、その年の地物から作る）。 */
+function proposeAt3200(
+  root: DomainProject,
+  decision: ParentDecision,
+  targetIds: readonly FeatureId[],
+): { readonly proposal: MergeProposal; readonly ids: MergeIdPorts } {
   let n = 0;
+  const ids: MergeIdPorts = {
+    nextFeatureId: () => asFeatureId(`R${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
+    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
+  };
   const merge = buildMergeProposal({
     features: featuresAt(root, 3200),
     vertices: createVertexStore(verticesAt(root, 3200)),
@@ -125,20 +161,10 @@ function mergeAt3200(
       kind: PROPERTY_DECISION.New,
       properties: { attributes: createBasicAttributes('R', 0, 1), color: x1.feature.color },
     },
-    ids: {
-      nextFeatureId: () => asFeatureId(`R${String((n += 1))}`),
-      nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
-      nextRingId: () => asRingId(`mr-${String((n += 1))}`),
-    },
+    ids,
   });
   if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`結ぶの提案が断られた: ${JSON.stringify(merge)}`);
-  const result = createLiveMergeBinding({
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`nv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`nr-${String((n += 1))}`),
-  }).startProcess(toMergeEditProposal(merge.proposal, Y(3200)));
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${JSON.stringify(result)}`);
-  return result.state;
+  return { proposal: merge.proposal, ids };
 }
 
 function byIdAt(root: DomainProject, year: number): Map<string, Feature> {
@@ -289,5 +315,47 @@ describe('結ぶ: 下位領域を全て失った上位領域は、下位領域�
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
     expect(presentAt(next, 3299, ['B', 'C2'])).toEqual(['B', 'C2']);
     expect(presentAt(next, 3300, ['B', 'C2'])).toEqual([]);
+  });
+});
+
+describe('結ぶの板の予告: 自動で消える上位領域と再び現れる年を、確定と同じ数え方で言う', () => {
+  const targets = [fid('X1'), fid('C')];
+  const cases: ReadonlyArray<readonly [string, ParentDecision]> = [
+    ['最上位', parentNone],
+    ['国 B の下', parentExisting(fid('B'))],
+    ['連合 F の下', parentExisting(fid('F'))],
+    ['元の上位領域の州 X の下', parentExisting(fid('X'))],
+    ['連合 F の下に新しく作る上位領域の下', parentCreateWithTerminal({ name: '新' }, { kind: CREATE_TERMINAL.ExistingTop, topId: fid('F') })],
+    ['最上位に新しく作る上位領域の下', parentCreateWithTerminal({ name: '新' }, { kind: CREATE_TERMINAL.NewTop })],
+  ];
+  for (const [label, decision] of cases) {
+    it(`${label}: 予告が言う地物と、確定でその年から居なくなる上位領域が同じ`, () => {
+      const root = union();
+      const { proposal } = proposeAt3200(root, decision, targets);
+      const lines = mergeEmptiedNotice(root.histories, targets, mergeGainingParentId(decision), Y(3200), calendar);
+      const names = proposal.emptiedIds.map((id) => `agg-${String(id)}`);
+      expect(lines).toEqual(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join('・'))]);
+      const next = mergeAt3200(root, decision, targets);
+      expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+      const gone = ['X', 'A', 'F', 'B'].filter((id) => !byIdAt(next, 3200).has(id));
+      expect(gone).toEqual(proposal.emptiedIds.map(String));
+    });
+  }
+
+  it('下位領域が 3400 年に戻るなら、その年から再び現れることも言う', () => {
+    const d = leafTile('D', 0, 20, 10, 10, 'X');
+    const root = union(
+      [
+        own('X', [
+          [0, aggregate('X', ['X1'], 'A'), []],
+          [3400, aggregate('X', ['D', 'X1'], 'A'), []],
+        ]),
+      ],
+      [own('D', [[3400, d.feature, d.vertices]])],
+    );
+    expect(mergeEmptiedNotice(root.histories, targets, fid('B'), Y(3200), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F'),
+      REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-A・agg-F', '3400年'),
+    ]);
   });
 });

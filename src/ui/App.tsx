@@ -272,6 +272,7 @@ import { planAffiliationTargets } from '../domain/affiliation/index';
 import { hasOwnSeries } from '../domain/affiliation/materialize';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
 import { parentAbsenceNotice } from './shell/parent-absence-notice';
+import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { reparentCarryNotice } from './reparent/carry-notice';
 import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
@@ -2564,6 +2565,18 @@ export function App(): JSX.Element {
       );
     },
     [store, featureNameOf, calendar],
+  );
+
+  /**
+   * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（結ぶの板が使う）。数え方は確定と同じ
+   * `aggregatesEmptiedByMove` と `planMergeEmptiedParents` を、確定と同じく確定の前の記録に当てる。
+   */
+  const mergeEmptiedNoticeOf = useCallback(
+    (targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined): readonly string[] => {
+      const s = store.getState();
+      return mergeEmptiedNotice(s.domain.histories, targetIds, gainingParentId, s.currentTime, calendar);
+    },
+    [store, calendar],
   );
 
   /**
@@ -4956,6 +4969,7 @@ export function App(): JSX.Element {
               onModalChange={toolModalChange('merge')}
               markedFeatureIds={markedFeatureIdList}
               parentAbsenceNotice={parentAbsenceNoticeOf}
+              emptiedNotice={mergeEmptiedNoticeOf}
             />
             {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
                 SAME store. Selecting 編集モード→所属変更 starts a session; the first map
