@@ -87,6 +87,34 @@ describe('segmentsIntersect (acceptance criterion 3 / FR-26 / 教訓5.38)', () =
     expect(r.point).toEqual(c(5, 5));
   });
 
+  it('ほぼ平行に交わる 2 本でも、交点は有限で両方の線分の箱の中にある（素朴な分母は 0 に丸まる）', () => {
+    // 4 つの向きの符号は厳密に互い違い（本当に交わっている）だが、交点の式の分母を浮動小数でそのまま
+    // 計算すると 0 になる組。直す前は交点が無限大になり、量子化が RangeError を投げた。
+    const p1 = c(1.999995107238579, 1.3000066052279182);
+    const p2 = c(0.3349851975199296, 3.547769983348095);
+    const p3 = c(2, 1.3);
+    const p4 = c(0, 4);
+    const tol = 1e-7; // 量子化の格子 1 つ
+    // 引数の順を入れ替えた呼び方も同じ性質を満たす（2 本は長い区間で 1e-16 ほどしか離れておらず、
+    // 向きの値は符号だけが厳密なので、交点の位置は線に沿って格子いくつぶんか動きうる。どれも両方の線分の上にある）。
+    const calls = [
+      [p1, p2, p3, p4],
+      [p3, p4, p1, p2],
+      [p2, p1, p4, p3],
+    ] as const;
+    for (const [a1, a2, b1, b2] of calls) {
+      const r = segmentsIntersect(a1, a2, b1, b2);
+      expect(r.relation).toBe(SEGMENT_RELATION.Proper);
+      const pt = r.point!;
+      for (const [a, b] of [[p1, p2], [p3, p4]] as const) {
+        expect(pt.lon).toBeGreaterThanOrEqual(Math.min(a.lon, b.lon) - tol);
+        expect(pt.lon).toBeLessThanOrEqual(Math.max(a.lon, b.lon) + tol);
+        expect(pt.lat).toBeGreaterThanOrEqual(Math.min(a.lat, b.lat) - tol);
+        expect(pt.lat).toBeLessThanOrEqual(Math.max(a.lat, b.lat) + tol);
+      }
+    }
+  });
+
   it('collinear overlap is its own case', () => {
     const r = segmentsIntersect(c(0, 0), c(10, 0), c(5, 0), c(15, 0));
     expect(r.relation).toBe(SEGMENT_RELATION.Collinear);

@@ -45,8 +45,12 @@ export type PointLocation = (typeof POINT_LOCATION)[keyof typeof POINT_LOCATION]
  * dependent and is therefore deliberately NOT used (单一真实源: one robust sign
  * shared by every predicate below).
  *
- * Only the sign is contractually meaningful; callers compare against 0 / use the
- * returned magnitude solely as that sign.
+ * The SIGN is the contract; callers compare against 0. The one place that also reads the
+ * magnitude is the crossing point in `segmentsIntersect` (t = d1 / (d1 - d2)): there the exact,
+ * opposite signs make t finite and within 0〜1, and the magnitudes only decide WHERE along the
+ * segment the point falls. orient2d does not promise an exact magnitude, so for two segments that
+ * cross almost in parallel that position is approximate (the point still lies on both segments to
+ * within rounding, because the two run that close together).
  */
 function cross(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): number {
   return orient2d(a.lon, a.lat, b.lon, b.lat, c.lon, c.lat);
@@ -181,10 +185,14 @@ export function segmentsIntersect(
 
   // Proper crossing: each segment straddles the other's supporting line.
   if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
-    // Intersection point via parametric form.
-    const denom = (p1.lon - p2.lon) * (p3.lat - p4.lat) - (p1.lat - p2.lat) * (p3.lon - p4.lon);
-    const t =
-      ((p1.lon - p3.lon) * (p3.lat - p4.lat) - (p1.lat - p3.lat) * (p3.lon - p4.lon)) / denom;
+    // 交点は p1→p2 の上の比 t = d1 / (d1 - d2) で求める。d1 と d2 は符号が厳密で互い違いなので、
+    // 分母は 0 にならず、t は必ず 0〜1 に収まる（ほぼ平行に交わる 2 本では、線に沿った位置は
+    // 近似になる。`cross` の注釈）。座標の差の積から分母を作り直す素朴な式
+    // （(p1-p2)×(p3-p4)）は使わない: ほぼ平行に交わる 2 本ではその分母が 0 に丸まり、交点が無限大に
+    // なって量子化が RangeError を投げた（頂点を引いて辺に沿って滑る 2 周目で起きた）。分母が 0 のとき
+    // 「交わらない」に倒す案も採らない: 向きの符号は厳密なので本当に交わっており、自分の輪の交わりや
+    // 重なりの判定が交差を見落とすことになる。
+    const t = d1 / (d1 - d2);
     const point = quantizeCoordinate({
       lon: p1.lon + t * (p2.lon - p1.lon),
       lat: p1.lat + t * (p2.lat - p1.lat),
