@@ -10,6 +10,7 @@ import { PropertyDraftStatusStore } from './draft-status';
 import { useStore } from 'zustand';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
+import { createCommandResult } from '../../domain/command/result';
 import {
   type AnchorSeries,
   createAnchorEntry,
@@ -1053,7 +1054,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
   const vF = asVertexId('F-v1');
 
   // A minimal live domain: exactly the slice the production anchorLookup reads
-  // (root.histories[].series), so setDomainState can swap it while selection/time hold.
+  // (root.histories[].series), so a commit (applyCommandResult) can swap it while selection/time hold.
   type LiveDomain = {
     readonly histories: readonly { readonly featureId: FeatureId; readonly series: AnchorSeries }[];
   };
@@ -1091,7 +1092,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
   // Mirrors SidebarContent.PropertyPanelHost: (1) a STABLE anchorLookup reading the LIVE
   // store domain (identity fixed across swaps — memoized on [store], NOT the domain), (2)
   // a host subscription to `domain` so the panel re-renders on a commit, and (3) a real
-  // setEnd dispatch that swaps the domain via setDomainState (selection/time preserved).
+  // setEnd dispatch that commits the domain via applyCommandResult (selection/time preserved).
   function LiveHost(props: { readonly store: ReturnType<typeof makeLiveStore> }): JSX.Element {
     const { store } = props;
     useStore(store, (s) => s.domain); // re-render the host (hence the panel) on a swap
@@ -1116,13 +1117,16 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
           if (history === undefined) return;
           const result = setEnd(history.series, intent.anchorId, intent.newEnd, cal);
           if (!result.ok) throw new Error('rejected');
-          store.getState().setDomainState({
-            histories: root.histories.map((h) =>
-              h.featureId === intent.featureId
-                ? { featureId: h.featureId, series: result.series }
-                : h,
-            ),
-          });
+          store.getState().applyCommandResult(
+            {
+              histories: root.histories.map((h) =>
+                h.featureId === intent.featureId
+                  ? { featureId: h.featureId, series: result.series }
+                  : h,
+              ),
+            },
+            createCommandResult({ survived: [intent.featureId] }),
+          );
         },
       }),
       [store],

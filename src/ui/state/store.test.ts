@@ -110,14 +110,14 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     const observed: string[] = [];
     store.subscribe((state) => observed.push(state.domain.tag));
 
-    store.getState().setDomainState({ tag: 'd1' });
-    store.getState().setDomainState({ tag: 'd2' });
+    store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({}));
+    store.getState().applyCommandResult({ tag: 'd2' }, createCommandResult({}));
 
     expect(observed).toEqual(['d1', 'd2']);
     expect(store.getState().domain.tag).toBe('d2');
   });
 
-  it('resetToDomain swaps domain AND discards old session state atomically (finding 4)', () => {
+  it('a LOAD / NEW (reflectLoadedProject) swaps domain AND discards old session state atomically (finding 4)', () => {
     const store = makeStore(undefined, {
       activeFeature: f('A'),
       vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1')]) },
@@ -132,7 +132,7 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     store.getState().updateProjectSetting('gridSpacingDeg', 7);
     expect(store.getState().projectDirty).toBe(true);
 
-    store.getState().resetToDomain({ tag: 'loaded' });
+    store.getState().reflectLoadedProject({ tag: 'loaded' }, {});
 
     const s = store.getState();
     expect(s.domain.tag).toBe('loaded');
@@ -833,7 +833,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(false);
 
       // Replace the base-map BYTES only — source/meta (hence the tag) are unchanged.
-      store.getState().setDomainState({ tag: 'd0' });
+      store.getState().applyCommandResult({ tag: 'd0' }, createCommandResult({}));
       store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
@@ -853,7 +853,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     it('a save after a byte-only replace clears dirty, and a later edit + undo returns clean', () => {
       const store = replaceStore();
       store.getState().markProjectSaved();
-      store.getState().setDomainState({ tag: 'd0' });
+      store.getState().applyCommandResult({ tag: 'd0' }, createCommandResult({}));
       store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
@@ -874,26 +874,11 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     it('a LOAD (reflectLoadedProject) clears the byte-replace flag', () => {
       const store = replaceStore();
       store.getState().markProjectSaved();
-      store.getState().setDomainState({ tag: 'd0' });
+      store.getState().applyCommandResult({ tag: 'd0' }, createCommandResult({}));
       store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
       store.getState().reflectLoadedProject({ tag: 'd0' }, {});
-      expect(store.getState().projectDirty).toBe(false);
-      store.getState().applyCommandResult({ tag: 'd1' }, edit);
-      store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
-      expect(store.getState().projectDirty).toBe(false);
-    });
-
-    // CLEAR (NEW): resetToDomain is the whole-state NEW path; it likewise clears the flag.
-    it('a NEW (resetToDomain) clears the byte-replace flag', () => {
-      const store = replaceStore();
-      store.getState().markProjectSaved();
-      store.getState().setDomainState({ tag: 'd0' });
-      store.getState().markBaseMapBytesDirty();
-      expect(store.getState().projectDirty).toBe(true);
-
-      store.getState().resetToDomain({ tag: 'd0' });
       expect(store.getState().projectDirty).toBe(false);
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
@@ -906,7 +891,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     it('a load reflect (reflectLoadedProject) clears the byte-replace flag', () => {
       const store = replaceStore();
       store.getState().markProjectSaved();
-      store.getState().setDomainState({ tag: 'd0' });
+      store.getState().applyCommandResult({ tag: 'd0' }, createCommandResult({}));
       store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
@@ -935,7 +920,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       const store = replaceStore();
       store.getState().markProjectSaved(); // baseline at d0.
       // A preset→user replace changes source (→ a different tag than the saved d0).
-      store.getState().setDomainState({ tag: 'd-user' });
+      store.getState().applyCommandResult({ tag: 'd-user' }, createCommandResult({}));
       store.getState().markBaseMapBytesDirty();
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       // Undo returns to the post-replace state d-user, which differs from the saved d0.
@@ -1192,7 +1177,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     const s = store.getState();
     // Domain swapped.
     expect(s.domain.tag).toBe('loaded');
-    // Old session state discarded (resetToDomain半).
+    // Old session state discarded.
     expect(s.activeFeature).toBeNull();
     expect(s.activeTool).toBeNull();
     expect(s.mode).toBe(EDIT_MODE.View);
@@ -2071,7 +2056,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(store.getState().displayControl).toBe(ref);
   });
 
-  // bughunt3 regression: resetToDomain (LOAD / NEW) must PRESERVE the displayControl
+  // bughunt3 regression: a LOAD / NEW (reflectLoadedProject) must PRESERVE the displayControl
   // reference when the focus is already cleared. The display pipeline's shared memos
   // (resolveDisplayFor / buildCommittedFeatures) and the Canvas redraw subscription
   // key on displayControl IDENTITY (reference == value). Before the fix the reset path
@@ -2079,14 +2064,14 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
   // but reference-NEW object on every load (even at the default globalDepth=0 / no
   // focus), busting every memo and forcing a redundant pipeline run + redraw although
   // depth and geometry were unchanged.
-  it('resetToDomain preserves the displayControl reference when focus is already cleared (bughunt3 identity)', () => {
+  it('reflectLoadedProject preserves the displayControl reference when focus is already cleared (bughunt3 identity)', () => {
     const store = makeStore();
     // A typical load baseline: a global depth set, no individual focus.
     store.getState().setGlobalDepth(2);
     const ref = store.getState().displayControl; // focus already NO_DISPLAY_FOCUS
     expect(ref.focus.originId).toBeNull();
 
-    store.getState().resetToDomain({ tag: 'loaded' });
+    store.getState().reflectLoadedProject({ tag: 'loaded' }, {});
 
     const after = store.getState().displayControl;
     // SAME reference: a load with no active focus is a memo HIT, not a new generation.
@@ -2096,13 +2081,13 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(after.focus.originId).toBeNull();
   });
 
-  it('resetToDomain still clears a STALE focus (and swaps the reference) on load', () => {
+  it('reflectLoadedProject still clears a STALE focus (and swaps the reference) on load', () => {
     const store = makeStore();
     store.getState().setGlobalDepth(2);
     store.getState().setDisplayFocus({ originId: f('A'), depth: 4, emphasize: true });
     const ref = store.getState().displayControl; // focus is ACTIVE here
 
-    store.getState().resetToDomain({ tag: 'loaded' });
+    store.getState().reflectLoadedProject({ tag: 'loaded' }, {});
 
     const after = store.getState().displayControl;
     // A real change (stale per-feature focus dropped) must swap the reference...
@@ -2267,20 +2252,10 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     run: (s) =>
       s.getState().applyUndoRedoResult({ tag: 'd1' }, createCommandResult({ survived: [A_FEATURE] })),
   },
-  setDomainState: {
-    group: 'invariant',
-    why: '参照の差し替えだけ。道具にも鍵にも触れない。',
-    run: (s) => s.getState().setDomainState({ tag: 'd1' }),
-  },
   markBaseMapBytesDirty: {
     group: 'invariant',
     why: '画像のバイトの入れ替わりを未保存にするだけ。道具にも鍵にも触れない。',
     run: (s) => s.getState().markBaseMapBytesDirty(),
-  },
-  resetToDomain: {
-    group: 'scenario',
-    why: '読み込み・新規は鍵を読むだけへ戻し道具を外す ―― まさに 2 つを一緒に書く操作。',
-    run: (s) => s.getState().resetToDomain({ tag: 'd1' }),
   },
   // -- 選択 -----------------------------------------------------------------
   setActiveFeature: {
@@ -2584,7 +2559,7 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
   },
   reflectLoadedProject: {
     group: 'scenario',
-    why: '読み込みの原子版。resetToDomain と同じ意味を持つので鍵と道具を一緒に書く。',
+    why: '読み込み・新規は鍵を読むだけへ戻し道具を外す ―― まさに 2 つを一緒に書く操作。',
     run: (s) => s.getState().reflectLoadedProject({ tag: 'd1' }, {}),
   },
   markProjectSaved: { group: 'invariant', why: '未保存の印だけ。', run: (s) => s.getState().markProjectSaved() },

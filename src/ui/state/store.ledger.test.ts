@@ -94,7 +94,7 @@ describe('store.ledger — 一覧のセッション状態', () => {
     const store = createSessionStore<TestDomain>({ initialDomain: { tag: 'd0' } });
     store.getState().setLedgerQuery('アアウェン');
     store.getState().setBundle(bundleOf(['a']));
-    store.getState().resetToDomain({ tag: 'd1' });
+    store.getState().reflectLoadedProject({ tag: 'd1' }, {});
     expect(store.getState().ledger).toBe(DEFAULT_LEDGER_STATE);
   });
 

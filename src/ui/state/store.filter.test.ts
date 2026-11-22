@@ -191,14 +191,6 @@ describe('FR-113 Phase 2 filter slice — emphasis actions', () => {
 });
 
 describe('FR-113 filter slice — LOAD / NEW reset (教訓 5.2)', () => {
-  it('resetToDomain resets the filter to the inert DEFAULT', () => {
-    const store = createSessionStore<TestDomain>({ initialDomain: { tag: 'd0' } });
-    store.getState().setFeatureHidden(f('X'), true);
-    store.getState().setFilterOpacity(0.2);
-    store.getState().resetToDomain({ tag: 'loaded' });
-    expect(store.getState().filter).toBe(DEFAULT_FILTER_STATE);
-  });
-
   it('reflectLoadedProject resets the filter to the inert DEFAULT', () => {
     const store = createSessionStore<TestDomain>({ initialDomain: { tag: 'd0' } });
     store.getState().setFeatureHidden(f('X'), true);

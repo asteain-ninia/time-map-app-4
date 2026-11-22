@@ -993,7 +993,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reflectProject: (project: DomainProject, path: string, info?: ReflectInfo) => {
         // 確定後のみ反映 (教訓 5.22): swap the domain, DISCARD the old project's
         // selection / tool / mode / focus, and clear dirty — all in ONE store
-        // transition via resetToDomain (受け入れ基準 4 同時初期化, 教訓 5.2 全経路で破棄).
+        // transition via reflectLoadedProject (受け入れ基準 4 同時初期化, 教訓 5.2 全経路で破棄).
         // A stale selection or focus from the previous project would otherwise
         // dangle against the new domain (finding 4).
         // 二重真実源 fix (the load half): hydrate the U16 store settings from the
@@ -1443,7 +1443,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   ]);
 
   // dirty tracking lives in ONE place now (spec §B 単一基準): the U16 store's
-  // `projectDirty`, set by BOTH setDomainState / applyCommandResult (domain edits)
+  // `projectDirty`, set by BOTH applyCommandResult (domain edits)
   // AND updateProjectSetting (project settings, e.g. ズーム制限 FR-109). The guard's
   // isDirty() reads that flag directly, so there is no second dirty source to drift
   // (教訓 5.30 過少共有の戒め) and no per-path subscribe hook to keep in sync.

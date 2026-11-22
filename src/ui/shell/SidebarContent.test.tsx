@@ -27,6 +27,7 @@ vi.mock('../live-lookup', async (importActual) => {
   };
 });
 
+import { createCommandResult } from '../../domain/command/result';
 import { applyAddProposal, applyEditProposal } from '../../domain/editing/apply-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -525,7 +526,10 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
       calendar,
     );
     act(() => {
-      store.getState().setDomainState(nextRoot);
+      store.getState().applyCommandResult(
+        nextRoot,
+        createCommandResult({ survived: [bigger.feature.id] }),
+      );
     });
 
     const after = screen.getByTestId('area-value').textContent;

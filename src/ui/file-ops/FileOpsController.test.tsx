@@ -262,7 +262,7 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
     // Mark dirty (a domain edit) so a save has something to clear.
-    act(() => { store.getState().setDomainState(buildEmptyProject()); });
+    act(() => { store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
 
     // Start the save (fresh project → Save As). It serializes the CURRENT domain.
@@ -270,7 +270,7 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
     await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
 
     // The user edits DURING the in-flight write: swap to a NEW domain reference.
-    act(() => { store.getState().setDomainState(buildEmptyProject()); });
+    act(() => { store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({})); });
 
     // Now the IPC write completes.
     await act(async () => { resolveSave({ ok: true, path: '/tmp/p.gimoza' }); });
@@ -364,7 +364,7 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
     const api = makeApi();
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    act(() => { store.getState().setDomainState(buildEmptyProject()); });
+    act(() => { store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
 
     await dispatchSave(registry);
@@ -474,7 +474,7 @@ describe('読み込み: same flow, reflects into the U16 store (受け入れ基�
     // A clean Open now reflects via the atomic whole-state swap reflectLoadedProject
     // (finding 4 + bughunt2): it discards stale selection/tool/focus, hydrates the
     // settings, AND clears dirty in one rollback-safe transition, rather than the
-    // bare setDomainState (which left them dangling) or the earlier non-atomic
+    // bare domain swap (which left them dangling) or the earlier non-atomic
     // two-call pair of swapping the domain and then the settings (which could strand a swapped domain
     // alongside old settings if the hydrate threw).
     const reflect = vi.spyOn(store.getState(), 'reflectLoadedProject');
@@ -515,7 +515,7 @@ describe('未保存警告ダイアログ (FR-107 / 受け入れ基準 2)', () =>
     // Simulate a domain edit: swap the domain reference (any edit path does this),
     // which re-arms dirty on the RESULT STATE (教訓 5.6).
     act(() => {
-      store.getState().setDomainState(buildEmptyProject());
+      store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({}));
     });
 
     await act(async () => {
@@ -603,7 +603,7 @@ describe('未保存警告ダイアログ (FR-107 / 受け入れ基準 2)', () =>
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
     act(() => {
-      store.getState().setDomainState(buildEmptyProject());
+      store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({}));
     });
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
@@ -1290,7 +1290,7 @@ describe('file-ops エントリは相互排他: ダイアログ表示中の並�
     });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    act(() => { store.getState().setDomainState(buildEmptyProject()); });
+    act(() => { store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
@@ -1948,7 +1948,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     staging.remember(before.baseMap, original);
     const nextRef = { source: staged.source, meta: staged.meta };
     staging.remember(nextRef, staged.bytes);
-    act(() => { store.getState().setDomainState({ ...before, baseMap: nextRef }); });
+    act(() => { store.getState().applyCommandResult({ ...before, baseMap: nextRef }, createCommandResult({})); });
 
     expect(onBaseMapImageChange).toHaveBeenLastCalledWith(png);
     await dispatchSave(registry);
@@ -1956,7 +1956,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     expect(savedReq!.baseMapImage).toBe(png);
 
     // 取り消し（根が元の参照へ戻る）: 表示・保存のバイトも元へ戻る。
-    act(() => { store.getState().setDomainState(before); });
+    act(() => { store.getState().applyCommandResult(before, createCommandResult({})); });
     expect(onBaseMapImageChange).toHaveBeenLastCalledWith(original);
   });
 
@@ -2629,7 +2629,7 @@ describe('保存の前の確認の板が出ている間の自動保存', () => {
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
 
     // 年をまたぐ食い違いのある企画にして（未保存になる）、手動で保存 → 板が出て待つ。
-    await act(async () => { store.getState().setDomainState(crossYearDomain()); });
+    await act(async () => { store.getState().applyCommandResult(crossYearDomain(), createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
@@ -2883,7 +2883,7 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
 
     // 2) 年をまたぐ食い違いを作って Ctrl+S → 上書きの確認は出ず、保存の前の確認の板が出る。
-    await act(async () => { store.getState().setDomainState(crossYearDomain()); });
+    await act(async () => { store.getState().applyCommandResult(crossYearDomain(), createCommandResult({})); });
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
     expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
@@ -3125,7 +3125,7 @@ describe('B201: 自動保存が書けなかったことを「最終保存」の�
     // どの年にも居ない親を指す地物（開き直すと失われる形）。保存の前の検査が止める。
     const orphan = leafTile('o', 0, 0, 10, 10, 'nobody');
     await act(async () => {
-      store.getState().setDomainState({
+      store.getState().applyCommandResult({
         ...buildEmptyProject(),
         histories: [
           {
@@ -3133,7 +3133,7 @@ describe('B201: 自動保存が書けなかったことを「最終保存」の�
             series: { entries: [{ anchor: anchorOf('anchor-o', [orphan.feature], orphan.vertices), start: timePointYear(1000), end: null }] },
           },
         ],
-      });
+      }, createCommandResult({}));
     });
     await fire();
     expect(save).not.toHaveBeenCalled();
