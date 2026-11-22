@@ -2561,6 +2561,50 @@ describe('B180 ①: 一度も保存していない新規でも、差し替えを
   });
 });
 
+describe('B195: 起動直後の空のプロジェクト（［新規］を押していない）も、取り消して元へ戻せば未保存の印が消える', () => {
+  /** App と同じ作り方の店（起動直後の空のプロジェクトを保存済みの基準にする）。 */
+  function startupStore(): StoreApi<SessionStore<DomainProject>> {
+    return createSessionStore<DomainProject>({
+      initialDomain: buildEmptyProject(),
+      initialDomainIsSaved: true,
+      domainEquals: projectsEqual,
+    });
+  }
+
+  it('起動直後 → 地物を足す → 取り消し で projectDirty が false に戻る', async () => {
+    const store = startupStore();
+    const registry = new CommandRegistry();
+    render(<FileOpsController store={store} registry={registry} api={makeApi()} calendar={CAL} />);
+
+    const before = store.getState().domain;
+    act(() => { store.getState().applyCommandResult(oneTileDomain(), createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(true);
+
+    act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(false);
+  });
+
+  it('起動直後 → 背景地図を差し替え → 取り消し で projectDirty が false に戻る', async () => {
+    const store = startupStore();
+    const registry = new CommandRegistry();
+    const staging = new BasemapStaging();
+    render(
+      <FileOpsController store={store} registry={registry} api={makeApi()} calendar={CAL}
+        basemapStaging={staging} onBaseMapImageChange={vi.fn()} />,
+    );
+
+    const before = store.getState().domain;
+    staging.remember(before.baseMap, staging.readCurrentBytes()!);
+    const nextRef = { source: REPLACED_BASEMAP_SOURCE, meta: before.baseMap.meta };
+    staging.remember(nextRef, validPng());
+    act(() => { store.getState().applyCommandResult({ ...before, baseMap: nextRef }, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(true);
+
+    act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
+    expect(store.getState().projectDirty).toBe(false);
+  });
+});
+
 describe('B180 ① の GPT の審査: 書いている間の取り消しと、世代から開いた中身', () => {
   /** 設定の確定と同じ手順で、背景地図の参照とバイトを入れ替える（取り消しの戻り先は呼び手が持つ）。 */
   function replaceTo(

@@ -397,11 +397,6 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 開いた（修復していない）・書けた、で入れ替え、新規・世代から戻した・修復して開いた、では捨てる。
   const lastWrittenRef = useRef<WrittenContent | null>(null);
 
-  // 未保存の印の基準になる背景地図（参照とバイト。B180 ①）。店の基準（`savedDomain`）と同じ所で入れ替える:
-  // 新規・開いた（修復していない・世代から戻していない）・書けた。`lastWrittenRef` は保存先のパスの中身なので
-  // 新規では無く、差し替えを取り消して新規の背景地図へ戻っても未保存の印が付いたままだった。
-  const savedBaseMapRef = useRef<{ readonly ref: object; readonly bytes: Uint8Array } | null>(null);
-
   /** いまの保存先へ自動保存してよいか（A4-a: 確認前の宛先には 1 バイトも書かない）。 */
   const autoSaveArmed = useCallback((): boolean => {
     const path = contextRef.current.savePath;
@@ -470,6 +465,15 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   }
   const loadedAssetsRef = useRef<LoadedAssets>({
     baseMapImage: new Uint8Array(),
+  });
+  // 未保存の印の基準になる背景地図（参照とバイト。B180 ①）。店の基準（`savedDomain`）と同じ所で入れ替える:
+  // 新規・開いた（修復していない・世代から戻していない）・書けた。`lastWrittenRef` は保存先のパスの中身なので
+  // 新規では無く、差し替えを取り消して新規の背景地図へ戻っても未保存の印が付いたままだった。
+  // 起動直後の空のプロジェクトの背景地図（参照と空のバイト）も、新規と同じく基準にする（B195。店の側の
+  // 基準は App が `initialDomainIsSaved` で作る）。
+  const savedBaseMapRef = useRef<{ readonly ref: object; readonly bytes: Uint8Array } | null>({
+    ref: store.getState().domain.baseMap,
+    bytes: loadedAssetsRef.current.baseMapImage,
   });
   const resetLoadedAssets = useCallback(() => {
     loadedAssetsRef.current = { baseMapImage: new Uint8Array() };
