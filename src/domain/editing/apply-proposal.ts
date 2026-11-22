@@ -103,7 +103,11 @@ import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import {
+  collectRawIds,
+  ownDirectDomainHistoryOf,
+  tryMaterializeDirectDomainOverTime,
+} from '../promotion/materialize-over-time';
 
 // --- deterministic anchor id (repeatable purity) ----------------------------
 
@@ -2132,17 +2136,32 @@ export function applyAffiliationProposal(
   // 後、その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）。手順 3b で移した地物がその年にも行き先の
   // 下に居るなら、その記録も同じ 1 本で集約地物 ＋ 直轄領に作り替える（作り替えないと「子を持つ末端」が残る）。
   // 直轄領は、行き先が前から持っているものがあれば使い回す（所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。
-  // 末端へ戻る記録が無ければ何も変わらない。形が解けなければ、上と同じ断りで確定させない。
+  // 末端へ戻る記録が無ければ何もしない。形が解けなければ、上と同じ断りで確定させない。
+  // - 見る行き先は、移した地物の行き先と、新しく作った上位領域の置き場（どちらも既にある上位領域）。
+  // - 触るのは確定の年から後に始まる記録だけ（前の年に「子を持つ末端」の記録が残っていても、今回は直さない）。
+  // - 使い回す直轄領は **編集の前から** その行き先の直轄領だったもの。いま移した地物が別の上位領域の直轄領
+  //   だった（印を持つ）とき、それを使い回す相手に選ぶと、移した地物の形を行き先の残りの形で書き換えてしまう。
   const laterLeafParents = new Set<FeatureId>();
-  for (const id of snapshot.targetIds) {
+  for (const id of [...snapshot.targetIds, ...snapshot.createdIds]) {
     const parentId = afterById.get(id)?.parentId;
     if (parentId !== undefined && !createdSet.has(parentId) && !promotedLeafIds.has(parentId)) {
       laterLeafParents.add(parentId);
     }
   }
+  const movedIds = new Set<FeatureId>(snapshot.targetIds);
   for (const parentId of laterLeafParents) {
+    const revertsToLeaf = histories.some((h) =>
+      h.series.entries.some(
+        (e) =>
+          compareTime(e.start, anchorTime, calendar) >= 0 &&
+          e.anchor.snapshot.features.some((f) => f.id === parentId && f.kind === FEATURE_KIND.Leaf),
+      ),
+    );
+    if (!revertsToLeaf) continue;
+    const ownedBefore = ownDirectDomainHistoryOf(root.histories, parentId)?.featureId;
     const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), parentId, calendar, {
-      reuseExistingDirectDomain: true,
+      notBefore: anchorTime,
+      ...(ownedBefore !== undefined && !movedIds.has(ownedBefore) ? { reuseDirectDomainId: ownedBefore } : {}),
     });
     if (result.kind === 'failed') {
       const { at, leaf, stage } = result.failure;

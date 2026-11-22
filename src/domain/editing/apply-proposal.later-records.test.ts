@@ -873,6 +873,104 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     expect((thrown as AffiliationDirectDomainError).at.year).toBe(3300);
     expect(String((thrown as AffiliationDirectDomainError).featureId)).toBe('B');
   });
+
+  /** B は 3200 年に州 X を持ち、3300 年に X が終わって末端（20..30 x 0..10）へ戻る。 */
+  function revertingB(): FeatureHistory[] {
+    const x = leafTile('X', 20, 0, 10, 10, 'B');
+    const b33 = leafTile('B', 20, 0, 10, 10);
+    return [
+      ownSeries('B', [
+        [0, aggregate('B', ['X']), []],
+        [3300, b33.feature, b33.vertices],
+      ]),
+      ownSeries('X', [[0, x.feature, x.vertices, 3300]]),
+    ];
+  }
+  /** その年の地物の形（外周の経度・緯度の範囲）。 */
+  function boxAt(root: DomainProject, id: string, year: number): string | null {
+    const f = featuresAt(root, year).find((x) => x.id === fid(id));
+    if (f === undefined || f.kind !== 'leaf') return null;
+    const store = createVertexStore(verticesAt(root, year));
+    const cs = f.shape.rings.flatMap((r) => r.vertexIds.map((v) => store.byId.get(v)!.coordinate));
+    const lons = cs.map((c) => c.lon);
+    const lats = cs.map((c) => c.lat);
+    return `${Math.min(...lons)}..${Math.max(...lons)} x ${Math.min(...lats)}..${Math.max(...lats)}`;
+  }
+
+  it('移す地物が別の上位領域の直轄領でも、行き先の直轄領として使い回さない（移した地物の形を書き換えない）', () => {
+    // C の直轄領 Dd（0..10 x 0..10。3200 年に現れる）を、その年に、後の年に末端へ戻る B へ移す。Dd のどの記録も
+    // 移した後は「B を上位領域にする直轄領」に見えるので、使い回す相手に選ばれやすい形。
+    const c1 = leafTile('C1', 0, 20, 10, 10, 'C');
+    const dd = leafTile('Dd', 0, 0, 10, 10, 'C');
+    const ddFeature = { ...dd.feature, directDomain: true } as Feature;
+    const root: DomainProject = {
+      ...project(),
+      histories: [
+        ownSeries('C', [
+          [0, aggregate('C', ['C1']), []],
+          [3200, aggregate('C', ['C1', 'Dd']), []],
+        ]),
+        ownSeries('C1', [[0, c1.feature, c1.vertices]]),
+        ownSeries('Dd', [[3200, ddFeature, dd.vertices]]),
+        ...revertingB(),
+      ],
+    };
+    expect(issues(root)).toEqual([]);
+    const { next } = reparent(root, ['Dd'], parentExisting(fid('B')), 3200);
+    expect(parentAt(next, 'Dd', 3400)).toBe('B');
+    expect(boxAt(next, 'Dd', 3200)).toBe('0..10 x 0..10');
+    expect(boxAt(next, 'Dd', 3400)).toBe('0..10 x 0..10');
+    expect(kindAt(next, 'B', 3400)).toBe('aggregate');
+    // B の元の形（20..30 x 0..10）は、新しく作った別の直轄領が持つ。
+    const kids = childIdsAt(next, 'B', 3400);
+    expect(kids).toHaveLength(2);
+    const fresh = (kids as string[]).find((k) => k !== 'Dd')!;
+    expect(boxAt(next, fresh, 3400)).toBe('20..30 x 0..10');
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('確定の年より前の記録には触らない（前の年に「子を持つ末端」の記録が残っていても、そのまま）', () => {
+    // B は 0〜100 年、形を持つ末端のまま Z を子に持つ（読み込みで「そのまま残す」を選んだ形）。
+    const a = leafTile('A', 0, 0, 10, 10);
+    const z = leafTile('Z', 40, 0, 10, 10, 'B');
+    const x = leafTile('X', 20, 0, 10, 10, 'B');
+    const bLeaf = leafTile('B', 20, 0, 10, 10);
+    const root: DomainProject = {
+      ...project(),
+      histories: [
+        ownSeries('A', [[0, a.feature, a.vertices]]),
+        ownSeries('B', [
+          [0, bLeaf.feature, bLeaf.vertices],
+          [100, aggregate('B', ['X']), []],
+          [3300, bLeaf.feature, bLeaf.vertices],
+        ]),
+        ownSeries('Z', [[0, z.feature, z.vertices, 100]]),
+        ownSeries('X', [[100, x.feature, x.vertices, 3300]]),
+      ],
+    };
+    const early = root.histories.find((h) => h.featureId === fid('B'))!.series.entries[0]!;
+    const { next } = reparent(root, ['A'], parentExisting(fid('B')), 3200);
+    expect(kindAt(next, 'B', 3300)).toBe('aggregate');
+    expect(kindAt(next, 'B', 50)).toBe('leaf');
+    // 0 年の記録は同じ参照のまま（割られても書き換えられてもいない）。
+    expect(next.histories.find((h) => h.featureId === fid('B'))!.series.entries[0]).toBe(early);
+  });
+
+  it('新しく作る上位領域を B の下に置き、B が後の年に末端へ戻るときも、その記録を集約地物 ＋ 直轄領に作り替える', () => {
+    const a = leafTile('A', 0, 0, 10, 10);
+    const root: DomainProject = {
+      ...project(),
+      histories: [ownSeries('A', [[0, a.feature, a.vertices]]), ...revertingB()],
+    };
+    const { next, proposal } = reparent(root, ['A'], parentCreate({ name: '新しい州' }, parentExisting(fid('B'))), 3200);
+    const created = String(proposal.createdIds[0]!);
+    expect(parentAt(next, created, 3400)).toBe('B');
+    expect(kindAt(next, 'B', 3400)).toBe('aggregate');
+    expect(directDomainBoxAt(next, 'B', 3400)).toBe('20..30 x 0..10');
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
 });
 
 // 結ぶにも同じ形の写しがあった（§5.44）: 結果の地物の上位領域に後の記録があると、その年から子の並びに載らない。

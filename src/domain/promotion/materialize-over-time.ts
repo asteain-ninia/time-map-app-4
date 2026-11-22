@@ -296,6 +296,7 @@ function splitLeafAtChildSetChanges(
   candidates: readonly TimePoint[],
   forced: readonly TimePoint[],
   calendar: Calendar,
+  inScope: (entry: AnchorEntry) => boolean,
 ): DomainProject {
   const boundaries: TimePoint[] = [...forced];
   // 比べるのは「`targetId` を上位領域と書いている地物」の集合。親の居ない年（親より前から居る子。修復の入力）でも
@@ -309,7 +310,7 @@ function splitLeafAtChildSetChanges(
   if (boundaries.length === 0) return project;
   const isLeafHere = (entry: AnchorEntry): boolean => {
     const here = entry.anchor.snapshot.features.find((f) => f.id === targetId);
-    return here !== undefined && here.kind === FEATURE_KIND.Leaf;
+    return here !== undefined && here.kind === FEATURE_KIND.Leaf && inScope(entry);
   };
   const times = sortUniqueTimes(boundaries, calendar);
   let changed = false;
@@ -383,6 +384,17 @@ export interface MaterializeOverTimeOptions {
    * 今までどおり採番し、名前は元の面から作る。
    */
   readonly directDomainTemplate?: LeafFeature;
+  /**
+   * **使い回す直轄領を id で名指しする**（`reuseExistingDirectDomain` より先に見る）。所属変更の確定が、編集の
+   * **前から** `targetId` の直轄領だったものを渡す。確定の途中の記録から探すと、いま `targetId` の下へ移した
+   * 地物が別の上位領域の直轄領だった（印を持つ）とき、それを使い回す相手に選んで形を書き換えてしまう。
+   */
+  readonly reuseDirectDomainId?: FeatureId;
+  /**
+   * **この年より前に始まる錨には触らない**（割りもしない）。所属変更の確定が確定の年を渡す。確定の年より前の
+   * 記録に「子を持つ末端」が残っていても（読み込みで「そのまま残す」を選んだ形）、今回の操作では作り替えない。
+   */
+  readonly notBefore?: TimePoint;
 }
 
 /**
@@ -458,8 +470,13 @@ function materializeWithForcedSplits(
   // 使い回すのは、**どの年も** `targetId` の直轄領のままの系列だけ。別の上位領域へ所属変更された年がある直轄領を
   // 使い回すと、その年からの記録（別の上位領域の下位領域としての記録）を新しい区間で上書きしてしまう
   // （2026-11-08 の GPT の審査 1）。そのときは新しい直轄領を採番する（直轄領が 2 つになるが、記録は残る）。
+  const reuseId = options.reuseDirectDomainId;
   const candidate =
-    options.reuseExistingDirectDomain === true ? ownDirectDomainHistoryOf(input.histories, targetId) : undefined;
+    reuseId !== undefined
+      ? input.histories.find((h) => h.featureId === reuseId)
+      : options.reuseExistingDirectDomain === true
+        ? ownDirectDomainHistoryOf(input.histories, targetId)
+        : undefined;
   const existing =
     candidate !== undefined &&
     candidate.series.entries.every((e) => {
@@ -477,7 +494,10 @@ function materializeWithForcedSplits(
 
   // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
-  const project = splitLeafAtChildSetChanges(input, targetId, reusedId, candidates, forced, calendar);
+  const notBefore = options.notBefore;
+  const inScope = (entry: AnchorEntry): boolean =>
+    notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0;
+  const project = splitLeafAtChildSetChanges(input, targetId, reusedId, candidates, forced, calendar, inScope);
 
   const mint = deterministicMint(project);
   // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
@@ -514,6 +534,7 @@ function materializeWithForcedSplits(
       const entry = history.series.entries[ei]!;
       const here = entry.anchor.snapshot.features.find((f) => f.id === targetId);
       if (here === undefined || here.kind !== FEATURE_KIND.Leaf) continue; // この錨では末端でない。
+      if (!inScope(entry)) continue; // 触らない年の錨。
 
       const entryEnd = entryEffectiveEnd(history.series.entries, ei, calendar);
       const first = directChildrenAt(project, targetId, reusedId, entry.start, calendar);
