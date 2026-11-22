@@ -87,6 +87,7 @@ import {
   parentsToResyncAfterCut,
   planEmptiedParents,
   planMergeEmptiedParents,
+  recordWindowAt,
   type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
 import {
@@ -94,6 +95,7 @@ import {
   detachWhereParentAbsent,
   endEmptiedTails,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
+  type TimeInterval,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import {
@@ -1702,20 +1704,42 @@ export function applyMergeProposal(
   // 後の記録を見ない（前からの動き。現状.md）ので、全部の子を揃えると、その記録から結んだ地物まで外していた
   // （GPT の 2 回目の審査の指摘 1）。切った上位領域自身の子の並びも、切った下位領域の分だけを揃える。結ぶ対象は
   // ここでも揃えない（B218 の答え待ちの間の動き。`planMergeEmptiedParents` の注記）。
+  // 結ぶ対象の元の上位領域（確定の年の所属）は、**確定の前に確定の年に効いていた記録の範囲だけ**、結ぶ対象の
+  // 出入りを揃える（範囲は区間を切る前の記録から取る）。手順 2 は結ぶ対象を確定の年の書き換えの終わりまでしか
+  // 外さないので、その記録を手順 0 で切って後ろに残った片（連合 F が 3400 年に戻るとき）は結ぶ対象を載せたまま
+  // だった。逆に、結ぶ対象がその範囲の中で後の記録から戻る年（郡 C の 3250 年の記録）には載せ直す。確定の前から
+  // 別にあった後の記録（国 P の 3400 年の記録）は見ない（GPT の 3 回目の審査の指摘 1・2）。
   const targetSet = new Set<FeatureId>(snapshot.targetIds);
   const resynced = new Set<FeatureId>();
   for (const createdId of snapshot.createdIds) {
     const parentId = afterById.get(createdId)?.parentId;
     if (parentId !== undefined) resynced.add(parentId);
   }
-  const cutChildren = new Map<FeatureId, ReadonlySet<FeatureId>>();
+  const partial = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
+  const syncChild = (parentId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
+    if (targetSet.has(parentId) || resynced.has(parentId)) return;
+    const children = partial.get(parentId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
+    children.set(childId, within);
+    partial.set(parentId, children);
+  };
   for (const [parentId, children] of childrenToResyncAfterCut(root.histories, emptiedParents, calendar)) {
-    if (!targetSet.has(parentId) && !resynced.has(parentId)) cutChildren.set(parentId, children);
+    for (const childId of children) syncChild(parentId, childId, null);
   }
-  const touched = [...resynced, ...cutChildren.keys()];
+  for (const targetId of snapshot.targetIds) {
+    const found = findHistoryContainingIn(root.histories, targetId, anchorTime, calendar);
+    const effective = found === undefined ? undefined : resolveAt(found.history.series, anchorTime, calendar);
+    const oldParentId =
+      effective?.kind === 'present'
+        ? effective.entry.anchor.snapshot.features.find((f) => f.id === targetId)?.parentId
+        : undefined;
+    if (oldParentId === undefined) continue;
+    const window = recordWindowAt(root.histories, oldParentId, anchorTime, calendar);
+    if (window !== undefined) syncChild(oldParentId, targetId, [window]);
+  }
+  const touched = [...resynced, ...partial.keys()];
   if (touched.length > 0) {
     histories = materializeOwnSeries(histories, touched, calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, touched, calendar, cutChildren);
+    histories = syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
   }
 
   return withHistories(root, histories);

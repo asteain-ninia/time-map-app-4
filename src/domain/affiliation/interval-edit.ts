@@ -343,14 +343,15 @@ function orderedLike(derived: readonly FeatureId[], declared: readonly FeatureId
  * 「`parentId` から子の並びを作り直す」で、逆はしない。
  *
  * `onlyChildren` に載せた集約地物は、**載せた子の出入りだけ** を実際の所属に揃え、ほかの子は書かれた
- * 並びのまま残す（結ぶの確定が、居ない区間を切った上位領域の上位領域を揃えるときに使う。結ぶは結んだ地物の
- * 元の上位領域の後の記録を見ないので、全部の子を揃えると、その記録から結んだ地物まで外してしまう）。
+ * 並びのまま残す。子ごとに区間を添えれば、その区間の中でだけ揃える（null は全部の年）。結ぶの確定が、居ない
+ * 区間を切った上位領域の上位領域と、結ぶ対象の元の上位領域を揃えるときに使う（結ぶは結んだ地物の元の上位領域の
+ * 後の記録を見ないので、全部の子・全部の年を揃えると、その記録から結んだ地物まで外してしまう）。
  */
 export function syncAggregateChildIds(
   histories: readonly FeatureHistory[],
   aggregateIds: Iterable<FeatureId>,
   calendar: Calendar,
-  onlyChildren?: ReadonlyMap<FeatureId, ReadonlySet<FeatureId>>,
+  onlyChildren?: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
 ): readonly FeatureHistory[] {
   let current = histories;
   for (const aggId of new Set<FeatureId>(aggregateIds)) {
@@ -358,6 +359,13 @@ export function syncAggregateChildIds(
     const history = index >= 0 ? current[index] : undefined;
     if (history === undefined) continue;
     const only = onlyChildren?.get(aggId);
+    /** 子 `c` を時刻 `t` に揃えるか（`onlyChildren` が無ければ全部の子を揃える）。 */
+    const syncs = (c: FeatureId, t: TimePoint): boolean => {
+      if (only === undefined) return true;
+      if (!only.has(c)) return false;
+      const within = only.get(c) ?? null;
+      return within === null || insideAny(t, within, calendar);
+    };
 
     // 子になりうる地物（どこかの年で親がこの集約地物・または子の並びに載っている）の境目の時刻。
     const candidates = new Set<FeatureId>();
@@ -382,6 +390,13 @@ export function syncAggregateChildIds(
         const end = effectiveEnd(h.series.entries, i, calendar);
         if (end !== null) boundaries.push(end);
       });
+    }
+    // 揃える区間の境目でも割る（区間の外は書かれた並びのまま）。
+    for (const within of only?.values() ?? []) {
+      for (const iv of within ?? []) {
+        boundaries.push(iv.start);
+        if (iv.end !== null) boundaries.push(iv.end);
+      }
     }
 
     const entries = history.series.entries;
@@ -410,7 +425,7 @@ export function syncAggregateChildIds(
         const kids =
           only === undefined
             ? actual
-            : [...self.childIds.filter((c) => !only.has(c)), ...actual.filter((c) => only.has(c))];
+            : [...self.childIds.filter((c) => !syncs(c, t)), ...actual.filter((c) => syncs(c, t))];
         const last = segments[segments.length - 1];
         if (last !== undefined && sameIdSet(last.kids, kids)) continue;
         segments.push({ start: t, kids });

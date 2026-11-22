@@ -211,9 +211,10 @@ export function planMergeEmptiedParents(
 
 /**
  * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間。居なければ undefined。記録は、結ぶの
- * 確定が結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryContainingIn`）で引く。
+ * 確定が結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryContainingIn`）で引く。結ぶの確定は、結ぶ対象の
+ * 元の上位領域の子の並びを揃える範囲もこれで取る。
  */
-function recordWindowAt(
+export function recordWindowAt(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   at: TimePoint,

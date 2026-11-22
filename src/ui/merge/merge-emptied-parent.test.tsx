@@ -458,6 +458,70 @@ describe('結ぶ: 居ない区間を切った上位領域の上位領域は、�
   });
 });
 
+describe('結ぶ: 結ぶ対象の元の上位領域は、確定の前にその年に効いていた記録の範囲だけ、結ぶ対象の出入りを揃える', () => {
+  it('連合 F が 3400 年に戻るとき、F の記録に結んだ郡 C が載り直さない', () => {
+    // 連合 F（国 A・郡 C）。国 A の下位領域は郡 G で、3300 年に最上位の州 X が A の下へ移り、G は 3300 年に終わる。
+    // 州 X（郡 X1）には 3400 年に郡 D が入る。3200 年に X1 と C を結んで最上位に置くと、州 X は 3200〜3400 年、
+    // 国 A と連合 F は 3300〜3400 年に居なくなる。F の 3400 年からの記録は、確定の前に 3200 年に効いていた記録
+    // （A と C を下位領域に持つ）を区間で切った残りなので、C を外す。
+    const cF = leafTile('C', 10, 0, 10, 10, 'F');
+    const g = leafTile('G', 0, 20, 10, 10, 'A');
+    const d = leafTile('D', 0, 40, 10, 10, 'X');
+    const x1Top = leafTile('X1', 0, 0, 10, 10, 'X');
+    const root = project([
+      ownWithEnds('F', [[0, null, aggregate('F', ['A', 'C']), []]]),
+      ownWithEnds('A', [
+        [0, null, aggregate('A', ['G'], 'F'), []],
+        [3300, null, aggregate('A', ['X'], 'F'), []],
+      ]),
+      ownWithEnds('G', [[0, 3300, g.feature, g.vertices]]),
+      ownWithEnds('X', [
+        [0, null, aggregate('X', ['X1']), []],
+        [3300, null, aggregate('X', ['X1'], 'A'), []],
+        [3400, null, aggregate('X', ['X1', 'D'], 'A'), []],
+      ]),
+      ownWithEnds('X1', [[0, null, x1Top.feature, x1Top.vertices]]),
+      ownWithEnds('C', [[0, null, cF.feature, cF.vertices]]),
+      ownWithEnds('D', [[3400, null, d.feature, d.vertices]]),
+    ]);
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root, parentNone, [fid('X1'), fid('C')]);
+    expect(presentAt(next, 3399, ['F', 'A', 'X'])).toEqual([]);
+    expect(presentAt(next, 3400, ['F', 'A', 'X'])).toEqual(['F', 'A', 'X']);
+    expect(childIdsAt(next, 'F', 3400)).toEqual(['A']);
+    const mismatchOfF = checkConsistency(next, calendar).inconsistencies.filter((i) => i.featureIds[0] === fid('F'));
+    expect(mismatchOfF).toEqual([]);
+  });
+
+  it('郡 C に 3250 年からの記録があれば、C はその年に国 P の下へ戻り、P の子の並びにも載る', () => {
+    // 3250 年に郡 C の頂点を動かした記録（所属は P のまま、形は結ぶ範囲の外）。結んだ郡 C は 3200〜3250 年だけ居ない。
+    const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
+    const base = provinceReturnsUnderP();
+    const cHistory = base.histories.find((h) => h.featureId === fid('C'))!;
+    const root = project(
+      base.histories.map((h) =>
+        h.featureId !== fid('C')
+          ? h
+          : ownWithEnds('C', [
+              [0, null, cHistory.series.entries[0]!.anchor.snapshot.features[0]!, [...cHistory.series.entries[0]!.anchor.snapshot.vertices.byId.values()]],
+              [3250, null, { ...cLater.feature, id: fid('C') }, cLater.vertices],
+            ]),
+      ),
+    );
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root, parentNone, [fid('X1'), fid('C')]);
+    expect(presentAt(next, 3200, ['C'])).toEqual([]);
+    expect(byIdAt(next, 3250).get('C')?.parentId).toBe(fid('P'));
+    expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
+    expect(childIdsAt(next, 'P', 3250)).toEqual(['C', 'E']);
+    expect(childIdsAt(next, 'P', 3300)).toEqual(['C', 'E', 'X']);
+    const mismatchOfP = checkConsistency(next, calendar).inconsistencies.filter((i) => i.featureIds[0] === fid('P'));
+    expect(mismatchOfP).toEqual([]);
+    // 国 P の 3400 年の記録は、確定の前から別にあった後の記録なので、元のまま。
+    expect(laterRecordsOf(next, 'P', 3400)).toEqual(laterRecordsOf(root, 'P', 3400));
+  });
+});
+
 describe('結ぶの板の予告: 自動で消える上位領域と再び現れる年を、確定と同じ数え方で言う', () => {
   const targets = [fid('X1'), fid('C')];
   const cases: ReadonlyArray<readonly [string, ParentDecision]> = [
