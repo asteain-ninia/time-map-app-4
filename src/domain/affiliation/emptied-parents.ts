@@ -60,18 +60,8 @@ import {
 } from './interval-edit';
 import { CARRY_DESTINATION, carriedWindows, type CarryDestination, type ParentCarryPlan } from './parent-carry';
 
-/**
- * その年の地物 `features` のうち、`targetIds` を別の上位領域へ移すと **下位領域を全て失う集約地物**
- * （空になった集約地物の上位領域も、それで空になれば含める。下から順）。`gainingParentId` は、この操作で
- * 下位領域を得る既にある地物（行き先。新しく作る上位領域なら、その置き場）で、空にならない。もともと
- * 下位領域を持たない集約地物は数えない。
- */
-export function aggregatesEmptiedByMove(
-  features: readonly Feature[],
-  targetIds: Iterable<FeatureId>,
-  gainingParentId: FeatureId | undefined,
-): readonly FeatureId[] {
-  const gone = new Set<FeatureId>(targetIds);
+/** その年の地物 `features` の、上位領域ごとの下位領域（`parentId` から数える）。 */
+function childrenByParent(features: readonly Feature[]): ReadonlyMap<FeatureId, readonly FeatureId[]> {
   const childrenOf = new Map<FeatureId, FeatureId[]>();
   for (const f of features) {
     if (f.parentId === undefined || f.parentId === f.id) continue;
@@ -79,7 +69,42 @@ export function aggregatesEmptiedByMove(
     if (list === undefined) childrenOf.set(f.parentId, [f.id]);
     else list.push(f.id);
   }
-  const out: FeatureId[] = [];
+  return childrenOf;
+}
+
+/**
+ * その年の地物 `features` のうち、**所属変更の前から下位領域を 1 件も持たない集約地物**（読み込みの検査が
+ * 「下位領域の無い集約地物」と言う、壊れた記録）。所属変更の確定は、その年の階層を検査に通すために、これも
+ * 一緒に消す（{@link aggregatesEmptiedByMove} が含める）。`gainingParentId`（この操作で下位領域を得る地物）は
+ * 空でなくなるので含めない。押す前の板は、これを「下位領域を全て失う」ものとは別の文で言う。
+ */
+export function aggregatesAlreadyEmpty(
+  features: readonly Feature[],
+  gainingParentId: FeatureId | undefined,
+): readonly FeatureId[] {
+  const childrenOf = childrenByParent(features);
+  return features.flatMap((f) =>
+    f.kind === FEATURE_KIND.Aggregate && f.id !== gainingParentId && !childrenOf.has(f.id) ? [f.id] : [],
+  );
+}
+
+/**
+ * その年の地物 `features` のうち、`targetIds` を別の上位領域へ移すと **自動で消える集約地物**: 下位領域を
+ * 全て失うもの（空になった集約地物の上位領域も、それで空になれば含める。下から順）と、もともと下位領域を
+ * 持たないもの（{@link aggregatesAlreadyEmpty}。先頭に並ぶ）。`gainingParentId` は、この操作で下位領域を
+ * 得る既にある地物（行き先。新しく作る上位領域なら、その置き場）で、空にならない。
+ *
+ * 所属変更の提案（`proposal.ts` の `deletedIds`）と押す前の板の予告（`ui/reparent`）が、この 1 本で数える
+ * （別々に数えると、もともと空の集約地物を提案だけが消し、板は何も言わなかった。B229 の審査）。
+ */
+export function aggregatesEmptiedByMove(
+  features: readonly Feature[],
+  targetIds: Iterable<FeatureId>,
+  gainingParentId: FeatureId | undefined,
+): readonly FeatureId[] {
+  const childrenOf = childrenByParent(features);
+  const out: FeatureId[] = [...aggregatesAlreadyEmpty(features, gainingParentId)];
+  const gone = new Set<FeatureId>([...targetIds, ...out]);
   for (let changed = true; changed; ) {
     changed = false;
     for (const f of features) {
@@ -314,4 +339,31 @@ function planEmptiedParentsOf(
     const back = after.find((iv) => compare(iv.start, firstLost.start, calendar) > 0);
     return [{ featureId: id, emptiedAtStart, lost, returnsAt: back === undefined ? null : back.start }];
   });
+}
+
+/**
+ * 計画 `plans` どおりに居ない区間を切った上位領域と、**切った区間に** その上位領域だったもの。確定は、これらの
+ * 子の並びを年ごとの実際の所属に揃える（消えない上位領域の後の記録の子の並びから、居ない年の分を外す）。
+ * 切った区間と重ならない年にだけ上位領域だった地物（国が昔属していた連合）は、子の並びが変わらないので
+ * 入れない（入れると、ほかの上位領域の錨に居候しているその地物を、理由なく自分の系列へ起こす）。
+ * `historiesBefore` は確定の前の記録。所属変更と結ぶの確定が同じ 1 本を使う。
+ */
+export function parentsToResyncAfterCut(
+  historiesBefore: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  calendar: Calendar,
+): ReadonlySet<FeatureId> {
+  const lostOf = new Map<FeatureId, readonly TimeInterval[]>(plans.map((p) => [p.featureId, p.lost]));
+  const out = new Set<FeatureId>(lostOf.keys());
+  for (const h of historiesBefore) {
+    h.series.entries.forEach((entry, i) => {
+      for (const f of entry.anchor.snapshot.features) {
+        const lost = f.parentId === undefined ? undefined : lostOf.get(f.id);
+        if (f.parentId === undefined || lost === undefined || out.has(f.parentId)) continue;
+        const record: TimeInterval = { start: entry.start, end: effectiveEnd(h.series.entries, i, calendar) };
+        if (intersectIntervals([record], lost, calendar).length > 0) out.add(f.parentId);
+      }
+    });
+  }
+  return out;
 }

@@ -326,3 +326,34 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
     expect(notice).not.toHaveBeenCalled();
   });
 });
+
+describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B229 の審査）', () => {
+  /** 国 agg（州 a・b）、下位領域の無い集約地物 hollow、独立した面 lone。 */
+  function worldWithHollow(): readonly Feature[] {
+    return [...world(), aggregate('hollow', [])];
+  }
+
+  it('下位領域を全て失う集約地物と、もともと下位領域を持たない集約地物を、別の文で言う', () => {
+    mount({
+      features: worldWithHollow(),
+      plan: { leafIds: [asFeatureId('a'), asFeatureId('b')], expansions: [], dropped: [] },
+      initialParentId: asFeatureId('lone'),
+    });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(REPARENT_STRINGS.previewAutoRemoved('agg-agg'));
+    expect(preview).toContain(REPARENT_STRINGS.previewAlreadyEmptyRemoved('agg-hollow'));
+    expect(REPARENT_STRINGS.previewAlreadyEmptyRemoved('空の国')).toBe(
+      '「空の国」は下位領域を持たないので、この年から自動で消えます。',
+    );
+  });
+
+  it('もともと下位領域を持たない集約地物を行き先に選べば、消えるとは言わない', () => {
+    mount({
+      features: worldWithHollow(),
+      plan: { leafIds: [asFeatureId('lone')], expansions: [], dropped: [] },
+      initialParentId: asFeatureId('hollow'),
+    });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).not.toContain('自動で消えます');
+  });
+});
