@@ -20,10 +20,10 @@
 //
 // 純粋: 入力を変更せず新しい histories を返す。
 
-import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
+import { createAnchor, createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { resolveAt, type AnchorEntry } from '../anchor-series';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
-import type { Feature } from '../feature';
+import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -193,14 +193,147 @@ export interface HistoryDeletionOutcome {
 }
 
 /**
+ * 系列ごとに、`targetId` の削除の掃除が **結果を変えうるか**（純粋。`histories` と同じ並び）。
+ *
+ * 掃除（`sweep.ts`）が地物を消す・書き換えるのは、対象そのもの・`parentId` を持つ地物・
+ * 集約地物だけで、判定に読むのも同じ顔ぶれである（集約地物が子を失ったかは、`parentId` で
+ * その集約地物を指す地物が居るかで決まる）。そこで、全部の錨を通して次のどれかに当たる
+ * **id** を集め、その id の地物を 1 件でも錨に持つ系列を「関わる」とする。
+ *   - 対象
+ *   - 集約地物（対象と無関係でも、子の居ない集約地物は同じ掃除で剪定される）
+ *   - `parentId` を持つ地物
+ * id で集めるので、同じ id の写しが複数の系列にあれば全部が関わる側に入る（束の中の同じ id は
+ * 後の系列が勝つ。写しの片方だけを束から外すと勝ち負けが変わる）。
+ *
+ * 関わらない系列の地物は、どの錨でも親を持たない点・線・面である。消えも書き換わりもせず、
+ * 束に居ても居なくても関わる側の掃除の結果を変えない（面が親として指されていても、掃除が
+ * 読むのは子の側の `parentId` と、集約地物の子の有無だけ）。`bundle.narrowing.test.ts` が
+ * 全系列を載せた結果と比べる。
+ *
+ * 「対象を指す系列だけ」までは絞れない: もとから子の居ない集約地物の剪定と、区間の途中に子が
+ * 居る集約地物の保護は、対象と無関係な集約地物にも掛かる。
+ */
+export function seriesInvolvedInDeletion(
+  histories: readonly FeatureHistory[],
+  targetId: FeatureId,
+): readonly boolean[] {
+  const ids = new Set<FeatureId>([targetId]);
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) {
+        if (f.kind === FEATURE_KIND.Aggregate || f.parentId !== undefined) ids.add(f.id);
+      }
+    }
+  }
+  return histories.map((h) =>
+    h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => ids.has(f.id))),
+  );
+}
+
+/**
+ * 掃除が触らない錨（関わらない系列の錨）。地物はそのままで、頂点の体だけを、地物が引くものに
+ * する（B40。`command.ts` の `planDeletion` が全部の錨にしているのと同じ `pruneVertexStore`）。
+ * 落とす頂点が無く並びも同じなら、元の錨をそのまま返す。
+ */
+function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
+  const { features, vertices } = entry.anchor.snapshot;
+  const pruned = pruneVertexStore(vertices, features);
+  if (pruned.byId.size === vertices.byId.size) {
+    const kept = pruned.byId.keys();
+    let same = true;
+    for (const id of vertices.byId.keys()) {
+      if (kept.next().value !== id) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return entry;
+  }
+  return {
+    anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, pruned)),
+    start: entry.start,
+    end: entry.end,
+  };
+}
+
+/**
+ * 起こした後の系列 `prepared` から `targetId` を消した系列を組む（純粋）。対象がどこにも
+ * 居なければ `null`。`involved`（`prepared` と同じ並び）が真の系列だけを束に載せて掃除し、
+ * 偽の系列は頂点の剪定だけをする。`involved` が {@link seriesInvolvedInDeletion} の答えを
+ * 含んでいれば、全部を真にしたときと同じ結果になる。
+ */
+export function sweepTargetFromHistories(
+  prepared: readonly FeatureHistory[],
+  involved: readonly boolean[],
+  targetId: FeatureId,
+  calendar: Calendar,
+): readonly FeatureHistory[] | null {
+  const onBundle: FeatureHistory[] = [];
+  /** 束に載せた系列の番号 → `prepared` の中の番号。 */
+  const preparedIndexOf: number[] = [];
+  prepared.forEach((history, index) => {
+    if (involved[index] !== true) return;
+    onBundle.push(history);
+    preparedIndexOf.push(index);
+  });
+
+  const { state: before, origins } = deletionStateFromHistories(onBundle, calendar);
+  if (isNoOpDeletion(before, targetId)) return null;
+
+  const outcome = createDeleteFeatureCommand(before, targetId).execute(before);
+  const afterAnchors = outcome.state.anchors;
+
+  const rebuiltEntries = new Map<number, AnchorEntry[]>();
+  onBundle.forEach((h, i) => {
+    const at = preparedIndexOf[i];
+    if (at !== undefined) rebuiltEntries.set(at, h.series.entries.map((e) => e));
+  });
+  afterAnchors.forEach((anchor, flatIndex) => {
+    const origin = origins[flatIndex];
+    if (origin === undefined) return;
+    const at = preparedIndexOf[origin.historyIndex];
+    const slot = at === undefined ? undefined : rebuiltEntries.get(at);
+    const entry = slot?.[origin.entryIndex];
+    if (slot === undefined || entry === undefined) return;
+    slot[origin.entryIndex] = { anchor, start: entry.start, end: entry.end };
+  });
+
+  const out: FeatureHistory[] = [];
+  prepared.forEach((history, index) => {
+    const swept = rebuiltEntries.get(index);
+    if (swept !== undefined) {
+      if (swept.every((e) => e.anchor.snapshot.features.length === 0)) return;
+      out.push({ featureId: history.featureId, series: { entries: swept } });
+      return;
+    }
+    const source = history.series.entries;
+    if (source.every((e) => e.anchor.snapshot.features.length === 0)) return;
+    const entries = source.map(entryWithPrunedVertices);
+    out.push(
+      entries.every((e, i) => e === source[i])
+        ? history
+        : { featureId: history.featureId, series: { entries } },
+    );
+  });
+  return out;
+}
+
+/**
  * `targetId` を全部の年から消した後の系列を組む（純粋）。対象がどこにも居なければ `null`
  * （取り消しの段を積まない ―― 教訓 5.24）。
  *
  * 1. 対象の錨に居候している子・孫を、全部の年ぶん自分の系列へ起こす（決定 (1)。60 州が
  *    丸ごと消えた件の直し）。
- * 2. 錨をその開始時刻の束（全系列）に載せて平らにし、U31 の削除（掃除＋連鎖剪定）を 1 回だけ走らせる。
+ * 2. 削除の掃除が結果を変えうる系列（{@link seriesInvolvedInDeletion}）の錨を、その開始時刻の
+ *    束に載せて平らにし、U31 の削除（掃除＋連鎖剪定）を 1 回だけ走らせる。関わらない系列は
+ *    束に載せない（B177。5,000 件 × 錨 10 本で、始まりの年ごとに全系列を束ねるのが確定の
+ *    いちばん重い所だった）。
  * 3. 掃除した錨を元の系列・元の位置へ書き戻す（開始・終了は変えない）。全部の錨が空に
  *    なった系列は落とす（持ち主の居ない空の系列を残さない）。
+ *
+ * 影響の一覧と判定（`describeDeletionImpact`・`judgeDeletion`）は、絞らない
+ * {@link deletionStateFromHistories} を使う。判定は掃除の後のその時刻の世界の全部を階層の
+ * 検査に掛けるので、関わらない系列を外すと検査する範囲が変わる。
  */
 export function deleteFeatureFromHistories(
   histories: readonly FeatureHistory[],
@@ -213,29 +346,13 @@ export function deleteFeatureFromHistories(
     calendar,
   ).histories;
 
-  const { state: before, origins } = deletionStateFromHistories(prepared, calendar);
-  if (isNoOpDeletion(before, targetId)) return null;
-
-  const outcome = createDeleteFeatureCommand(before, targetId).execute(before);
-  const afterAnchors = outcome.state.anchors;
-
-  const rebuiltEntries = prepared.map((h) => h.series.entries.map((e) => e));
-  afterAnchors.forEach((anchor, flatIndex) => {
-    const origin = origins[flatIndex];
-    if (origin === undefined) return;
-    const slot = rebuiltEntries[origin.historyIndex];
-    const entry = slot?.[origin.entryIndex];
-    if (slot === undefined || entry === undefined) return;
-    slot[origin.entryIndex] = { anchor, start: entry.start, end: entry.end };
-  });
-
-  const out: FeatureHistory[] = [];
-  prepared.forEach((history, historyIndex) => {
-    const entries = rebuiltEntries[historyIndex];
-    if (entries === undefined) return;
-    if (entries.every((e) => e.anchor.snapshot.features.length === 0)) return;
-    out.push({ featureId: history.featureId, series: { entries } });
-  });
+  const out = sweepTargetFromHistories(
+    prepared,
+    seriesInvolvedInDeletion(prepared, targetId),
+    targetId,
+    calendar,
+  );
+  if (out === null) return null;
 
   // 母集合は「起こした後」の系列の持ち主。居候から独立した子は消えたのではなく生き残る。
   const baselineIds = new Set<FeatureId>(prepared.map((h) => h.featureId));
