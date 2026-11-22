@@ -190,4 +190,53 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(nameAt(after, D, 2000)).toBe('王領');
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
+
+  it('確定の年は X が P を覆い尽くして分け残しが無く、3500 年にできるときも、付けた名前が 3500 年の D に届く（審査 2）', () => {
+    // X は 3000〜3500 年に P を覆い尽くし、3500 年から P の北半分の中へ縮む。
+    const cover = rect('X', 'X', [-5, -5, 45, 45]);
+    const small = rect('X', 'X', [20, 25, 30, 35]);
+    const base = root();
+    const before: DomainRoot = {
+      ...base,
+      histories: [
+        ...base.histories.filter((h) => h.featureId !== X),
+        {
+          featureId: X,
+          series: {
+            entries: [
+              entry('X', [cover.feature], cover.vertices, 3000, 3500),
+              entry('X', [small.feature], small.vertices, 3500, null),
+            ],
+          },
+        },
+      ],
+    };
+    const at = y(3000);
+    const live = createLiveAffiliationBinding({ getRoot: () => before });
+    let committed: ProcessResult<DomainRoot> | undefined;
+    const { result } = renderHook(() =>
+      useReparentTool<DomainRoot>({
+        resolveFeatures: () => featuresAt(before, at),
+        resolveStore: () => verticesAt(before, at),
+        resolveReservedIds: () => collectRawIds(before),
+        anchorTime: () => at,
+        startProcess: live.startProcess,
+        onCommitted: (r) => {
+          committed = r;
+        },
+      }),
+    );
+    act(() => result.current.start());
+    act(() => result.current.pick(X));
+    act(() => {
+      result.current.confirmWith(parentExisting(P), { directDomainNameOverride: '新王領' });
+    });
+    if (committed?.status !== PROCESS_STATUS.Committed) throw new Error(String(committed?.status));
+    const after = committed.state;
+    expect(directDomainIds(after)).toEqual([D]);
+    expect(nameAt(after, D, 3200)).toBeUndefined();
+    expect(nameAt(after, D, 3600)).toBe('新王領');
+    expect(nameAt(after, D, 2000)).toBe('王領');
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
 });

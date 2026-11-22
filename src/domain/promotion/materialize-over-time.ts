@@ -512,7 +512,15 @@ export interface DirectDomainOverTimeFailure {
 
 /** {@link tryMaterializeDirectDomainOverTime} の結果。 */
 export type MaterializeOverTimeResult =
-  | { readonly kind: 'materialized'; readonly project: DomainProject }
+  | {
+      readonly kind: 'materialized';
+      readonly project: DomainProject;
+      /**
+       * 作り替えが区間を書いた直轄領の id（使い回したもの、または新しく作ったもの）。どの区間も子が覆い尽くして
+       * 直轄領が要らなければ undefined。
+       */
+      readonly directDomainId: FeatureId | undefined;
+    }
   /** 子を持つ末端の錨が 1 つも無い（することが無い）。 */
   | { readonly kind: 'no-children' }
   /** 形が解けない・面積が保てない錨があった（何も書き換えていない）。 */
@@ -810,5 +818,9 @@ function materializeWithForcedSplits(
     }
   }
 
-  return { kind: 'materialized', project: { ...project, histories } };
+  return {
+    kind: 'materialized',
+    project: { ...project, histories },
+    directDomainId: intervals.length > 0 ? ddId : undefined,
+  };
 }

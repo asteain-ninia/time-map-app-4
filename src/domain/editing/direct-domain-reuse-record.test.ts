@@ -597,6 +597,46 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     });
   });
 
+  // 審査の指摘 2: 3000 年は X が P を覆い尽くして直轄領が要らず、3500 年に X が縮んで残りができる。
+  describe('確定の年に分け残しが無く、後の年にできる', () => {
+    const coverX = () => rect('X', 'X', [-5, -5, 45, 45], AUTO);
+    const xHistory = (): FeatureHistory => ({
+      featureId: X,
+      series: {
+        entries: [
+          entry('X', [coverX().feature], coverX().vertices, 3000, 3500),
+          entry('X', [faceX().feature], faceX().vertices, 3500, null),
+        ],
+      },
+    });
+
+    it('ほかの年の直轄領を使い回すとき、付けた名前が 3500 年の D に届く', () => {
+      const after = reparentXAt3000([...parentAndRenamedDirectDomain(), xHistory()], '新王領');
+      expect(directDomainIds(after)).toEqual([D]);
+      expect(featureAtYear(after, D, 3200)).toBeUndefined();
+      expect(featureAtYear(after, D, 3600)?.attributes.name).toBe('新王領');
+      // 前の年の名前はそのまま。
+      expect(templateFieldsAt(after, 2200)).toEqual(RENAMED);
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    });
+
+    it('名前を付けなければ、3500 年の D は直前の記録の名前', () => {
+      const after = reparentXAt3000([...parentAndRenamedDirectDomain(), xHistory()]);
+      expect(featureAtYear(after, D, 3600)?.attributes.name).toBe(NEW_NAME);
+    });
+
+    it('行き先が直轄領を持ったことが無くても、付けた名前が 3500 年に新しくできる直轄領に届く', () => {
+      const p = leafP();
+      const after = reparentXAt3000(
+        [{ featureId: P, series: { entries: [entry('P', [p.feature], p.vertices, 1000, null)] } }, xHistory()],
+        '新王領',
+      );
+      expect(directDomainOfPAt(after, 3200)).toBeUndefined();
+      expect(directDomainOfPAt(after, 3600)?.attributes.name).toBe('新王領');
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    });
+  });
+
   // 審査の指摘 4: 記録の並びで先の D1 は P の直轄領だったあと Q の子へ移る（使い回せない）。次の D2 はどの年も
   // P の直轄領のまま。
   describe('記録の並びで先の候補が使い回せない', () => {
