@@ -34,7 +34,7 @@ import { BasemapStaging } from '../file-ops/basemap-staging';
 import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { DRAFT_LOSS_CAUSE } from '../shell/useDraftTimeGate';
-import { APP_FIELD_STRINGS } from '../settings/strings';
+import { APP_FIELD_STRINGS, PROJECT_FIELD_STRINGS } from '../settings/strings';
 
 import { HelpToolsController } from './HelpToolsController';
 
@@ -289,10 +289,12 @@ describe('dispatching each command opens its view (the 結線)', () => {
         <HelpToolsController store={store} registry={registry} onDraftLost={onDraftLost} />,
       );
       dispatch(registry, COMMAND_ID.ToolsSettings);
-      fireEvent.change(screen.getByLabelText('赤道長 (km)'), { target: { value: '12345' } });
+      fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm), {
+        target: { value: '12345' },
+      });
 
       switchTo(store, 20000);
-      expect(screen.getByLabelText('赤道長 (km)')).toHaveValue(20000);
+      expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm)).toHaveValue(20000);
       expect(onDraftLost).toHaveBeenCalledTimes(1);
       expect(onDraftLost).toHaveBeenCalledWith(
         DRAFT_DISCARD_STRINGS.discardedSettings,
@@ -317,10 +319,10 @@ describe('dispatching each command opens its view (the 結線)', () => {
         <HelpToolsController store={store} registry={registry} onDraftLost={onDraftLost} />,
       );
       dispatch(registry, COMMAND_ID.ToolsSettings);
-      expect(screen.getByLabelText('赤道長 (km)')).toHaveValue(40075);
+      expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm)).toHaveValue(40075);
 
       switchTo(store, 20000);
-      expect(screen.getByLabelText('赤道長 (km)')).toHaveValue(20000);
+      expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm)).toHaveValue(20000);
       expect(onDraftLost).not.toHaveBeenCalled();
     });
 
