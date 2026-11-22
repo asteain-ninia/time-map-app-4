@@ -2132,11 +2132,38 @@ export function applyAffiliationProposal(
     }
     histories = result.project.histories;
   }
+  const touchedParents = new Set<FeatureId>();
+  for (const plan of carryPlans) {
+    if (plan.oldParentId !== undefined) touchedParents.add(plan.oldParentId);
+  }
+  for (const id of snapshot.targetIds) {
+    const parentId = afterById.get(id)?.parentId;
+    if (parentId !== undefined) touchedParents.add(parentId);
+  }
+  for (const id of snapshot.deletedIds) touchedParents.add(id);
+  const freshAggregates = new Set<FeatureId>();
+  for (const id of snapshot.createdIds) {
+    const created = afterById.get(id);
+    if (created?.kind === FEATURE_KIND.Aggregate) {
+      touchedParents.add(id);
+      freshAggregates.add(id);
+    }
+    // 新しく作った上位領域の置き場（既存の上位領域）も、後の記録の子の並びを揃える（B160 の審査）。
+    if (created?.parentId !== undefined && !createdSet.has(created.parentId)) touchedParents.add(created.parentId);
+  }
+  if (touchedParents.size > 0) {
+    histories = materializeOwnSeries(histories, [...touchedParents], calendar).histories;
+    histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar);
+    histories = endEmptiedTails(histories, touchedParents, calendar, root.histories, freshAggregates).histories;
+  }
+
   // 行き先が確定の年には **集約地物** でも、後の年に形を持つ末端へ戻る記録を持つことがある（末端へ地物を移した
   // 後、その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）。手順 3b で移した地物がその年にも行き先の
   // 下に居るなら、その記録も同じ 1 本で集約地物 ＋ 直轄領に作り替える（作り替えないと「子を持つ末端」が残る）。
   // 直轄領は、行き先が前から持っているものがあれば使い回す（所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。
-  // 末端へ戻る記録が無ければ何もしない。形が解けなければ、上と同じ断りで確定させない。
+  // 末端へ戻る記録が無ければ何もしない。形が解けなければ、手順 3c と同じ断りで確定させない。
+  // - 子の並びを揃え、空になった後ろ側を終わらせた **後** に行う。先に行うと、新しく作った上位領域が置き場の
+  //   末端へ戻る年より前に終わる（下位領域が先に居なくなる）ときも、その空の上位領域を子に数えて作り替える。
   // - 見る行き先は、移した地物の行き先と、新しく作った上位領域の置き場（どちらも既にある上位領域）。
   // - 触るのは確定の年から後に始まる記録だけ（前の年に「子を持つ末端」の記録が残っていても、今回は直さない）。
   // - 使い回す直轄領は **編集の前から** その行き先の直轄領だったもの。いま移した地物が別の上位領域の直轄領
@@ -2168,30 +2195,6 @@ export function applyAffiliationProposal(
       throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage);
     }
     if (result.kind === 'materialized') histories = result.project.histories;
-  }
-  const touchedParents = new Set<FeatureId>();
-  for (const plan of carryPlans) {
-    if (plan.oldParentId !== undefined) touchedParents.add(plan.oldParentId);
-  }
-  for (const id of snapshot.targetIds) {
-    const parentId = afterById.get(id)?.parentId;
-    if (parentId !== undefined) touchedParents.add(parentId);
-  }
-  for (const id of snapshot.deletedIds) touchedParents.add(id);
-  const freshAggregates = new Set<FeatureId>();
-  for (const id of snapshot.createdIds) {
-    const created = afterById.get(id);
-    if (created?.kind === FEATURE_KIND.Aggregate) {
-      touchedParents.add(id);
-      freshAggregates.add(id);
-    }
-    // 新しく作った上位領域の置き場（既存の上位領域）も、後の記録の子の並びを揃える（B160 の審査）。
-    if (created?.parentId !== undefined && !createdSet.has(created.parentId)) touchedParents.add(created.parentId);
-  }
-  if (touchedParents.size > 0) {
-    histories = materializeOwnSeries(histories, [...touchedParents], calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar);
-    histories = endEmptiedTails(histories, touchedParents, calendar, root.histories, freshAggregates).histories;
   }
 
   // 4. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。手順 2 の書き込みは移す地物

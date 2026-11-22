@@ -935,7 +935,8 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
   });
 
   it('確定の年より前の記録には触らない（前の年に「子を持つ末端」の記録が残っていても、そのまま）', () => {
-    // B は 0〜100 年、形を持つ末端のまま Z を子に持つ（読み込みで「そのまま残す」を選んだ形）。
+    // B は 50〜100 年、形を持つ末端のまま Z を子に持つ（読み込みで「そのまま残す」を選んだ形）。Z は B の 0 年の
+    // 記録の途中（50 年）に現れるので、作り替えるなら B の 0 年の記録を 50 年で割ることになる。
     const a = leafTile('A', 0, 0, 10, 10);
     const z = leafTile('Z', 40, 0, 10, 10, 'B');
     const x = leafTile('X', 20, 0, 10, 10, 'B');
@@ -949,7 +950,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
           [100, aggregate('B', ['X']), []],
           [3300, bLeaf.feature, bLeaf.vertices],
         ]),
-        ownSeries('Z', [[0, z.feature, z.vertices, 100]]),
+        ownSeries('Z', [[50, z.feature, z.vertices, 100]]),
         ownSeries('X', [[100, x.feature, x.vertices, 3300]]),
       ],
     };
@@ -957,8 +958,28 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     const { next } = reparent(root, ['A'], parentExisting(fid('B')), 3200);
     expect(kindAt(next, 'B', 3300)).toBe('aggregate');
     expect(kindAt(next, 'B', 50)).toBe('leaf');
-    // 0 年の記録は同じ参照のまま（割られても書き換えられてもいない）。
+    expect(kindAt(next, 'B', 75)).toBe('leaf');
+    // 0 年の記録は同じ参照のまま（書き換えられていない）で、50 年で割られてもいない。
+    const starts = next.histories.find((h) => h.featureId === fid('B'))!.series.entries.map((e) => e.start.year);
     expect(next.histories.find((h) => h.featureId === fid('B'))!.series.entries[0]).toBe(early);
+    expect(starts.filter((year) => year < 3200)).toEqual([0, 100]);
+  });
+
+  it('新しく作る上位領域が、置き場の B が末端へ戻る年より前に終わるなら、B は末端のまま（空の上位領域を子に数えない）', () => {
+    // A は 3250 年に終わるので、A だけを下位領域に持つ新しい上位領域も 3250 年で終わる。B は 3300 年に末端へ戻る。
+    const a = leafTile('A', 0, 0, 10, 10);
+    const root: DomainProject = {
+      ...project(),
+      histories: [ownSeries('A', [[0, a.feature, a.vertices, 3250]]), ...revertingB()],
+    };
+    const { next, proposal } = reparent(root, ['A'], parentCreate({ name: '新しい州' }, parentExisting(fid('B'))), 3200);
+    const created = proposal.createdIds[0]!;
+    expect(childIdsAt(next, 'B', 3249)).toEqual([String(created), 'X'].sort());
+    expect(childIdsAt(next, created, 3250)).toBe('absent');
+    expect(kindAt(next, 'B', 3300)).toBe('leaf');
+    expect(directDomainBoxAt(next, 'B', 3300)).toBeNull();
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
   });
 
   it('新しく作る上位領域を B の下に置き、B が後の年に末端へ戻るときも、その記録を集約地物 ＋ 直轄領に作り替える', () => {
