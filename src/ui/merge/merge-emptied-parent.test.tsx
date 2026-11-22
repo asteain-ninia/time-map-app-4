@@ -217,7 +217,7 @@ describe('結ぶ: 下位領域を全て失った上位領域は、下位領域�
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     const next = mergeAt3200(root);
     // 州 X の 3400 年の記録は、結んだ郡 X1 の元の上位領域の後の記録なので、結ぶは子の並びを揃えない（前からの
-    // 動き。現状.md）。読み込みの検査が言うのは、その記録が X1 を子の並びに載せたままの 1 件だけ。
+    // 動き。現状.md の B243）。読み込みの検査が言うのは、その記録が X1 を子の並びに載せたままの 1 件だけ。
     expect(
       checkConsistency(next, calendar).inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime]),
     ).toEqual([['child-parent-mismatch', ['X', 'X1'], Y(3400)]]);
@@ -426,7 +426,7 @@ describe('結ぶ: 居ない区間を切った上位領域の上位領域は、�
     // 州 X が居ない間は国 P の子の並びに載らず、戻った 3300 年から載る。
     expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
     expect(childIdsAt(next, 'P', 3300)).toEqual(['E', 'X']);
-    // 国 P の 3400 年の記録は、結んだ郡 C の元の上位領域の後の記録なので、結ぶは触らない（前からの動き。現状.md）。
+    // 国 P の 3400 年の記録は、結んだ郡 C の元の上位領域の後の記録なので、結ぶは触らない（前からの動き。現状.md の B243）。
     expect(laterRecordsOf(next, 'P', 3400)).toEqual(laterRecordsOf(root, 'P', 3400));
     // 州 X の 3300 年の記録も、結んだ郡 X1 の元の上位領域の後の記録なので触らない。
     expect(laterRecordsOf(next, 'X', 3300)).toEqual(laterRecordsOf(root, 'X', 3300));
