@@ -24,8 +24,13 @@
 //   2. その後の記録では、編集の前には下位領域が居て、この確定で居なくなった年（編集の前から下位領域の
 //      居ない年には触らない）。
 // 下位領域が居るかは、編集の前の記録の所属から数える。移す地物は、新しい所属が効く区間
-// （`parent-carry.ts` の `window`）では元の上位領域の下に居ない。一緒に消える上位領域は、それ自身が居ない
-// 区間では下位領域に数えない（下から順に決まる）。
+// （`parent-carry.ts` の `window`）では元の上位領域の下に居らず、行き先（新しく作る上位領域なら、その置き場）の
+// 下に居る。一緒に消える上位領域は、それ自身が居ない区間では下位領域に数えない（下から順に決まる）。
+//
+// **消える上位領域の、そのまた上位領域**（確定の年には消えないもの。ほかの下位領域が居る連合）も、同じ規則 2 で
+// 見る。ほかの下位領域が先に終わっていて、消えた国が戻るまでの間に下位領域が 1 件も居なくなる年は、その年だけ
+// 居なくする（後ろ側だけなら `endEmptiedTails` が終わらせるが、国が戻る年より前の途中の空は切らないので、
+// 下位領域の無い集約地物が残る）。
 //
 // 押す前の板の予告（`ui/reparent/carry-notice.ts`）と確定（`applyAffiliationProposal`）は、同じ
 // {@link planEmptiedParents} を確定の前の記録に当てて数える（教訓 5.26 / 5.29）。
@@ -47,7 +52,7 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from './interval-edit';
-import type { ParentCarryPlan } from './parent-carry';
+import { CARRY_DESTINATION, carriedWindows, type CarryDestination, type ParentCarryPlan } from './parent-carry';
 
 /**
  * その年の地物 `features` のうち、`targetIds` を別の上位領域へ移すと **下位領域を全て失う集約地物**
@@ -83,35 +88,70 @@ export function aggregatesEmptiedByMove(
   return out;
 }
 
-/** 自動で消える上位領域 1 件の計画。 */
+/** 下位領域が居ない間だけ居なくなる上位領域 1 件の計画。 */
 export interface EmptiedParentPlan {
   readonly featureId: FeatureId;
+  /** 確定の年に自動で消える上位領域か（false は、その上位領域で、後の年にだけ下位領域が居なくなるもの）。 */
+  readonly emptiedAtStart: boolean;
   /** 居なくなる区間（確定の年から先。古い順で重ならない）。 */
   readonly lost: readonly TimeInterval[];
-  /** 下位領域が戻るので再び現れる最初の年。戻らなければ null。 */
+  /** 居なくなった後、下位領域が戻るので再び現れる最初の年。戻らなければ null。 */
   readonly returnsAt: TimePoint | null;
 }
 
 /**
- * `at` に所属を変えると自動で消える上位領域 `emptiedIds` それぞれの、居なくなる区間と戻る年（先頭の注記）。
- * `histories` は **確定の前の記録**、`carryPlans` は同じ記録から作った移す地物の引き継ぎの計画。
+ * `at` に所属を変えると自動で消える上位領域 `emptiedIds` と、その上位領域（上へたどれる全部）のうち、
+ * 居なくなる区間のあるものの計画（先頭の注記）。`emptiedIds` の分は区間が空でも返す。
+ * `histories` は **確定の前の記録**、`carryPlans` は同じ記録から作った移す地物の引き継ぎの計画、
+ * `destination` はその行き先。
  */
 export function planEmptiedParents(
   histories: readonly FeatureHistory[],
   emptiedIds: Iterable<FeatureId>,
   carryPlans: readonly ParentCarryPlan[],
+  destination: CarryDestination,
   at: TimePoint,
   calendar: Calendar,
 ): readonly EmptiedParentPlan[] {
-  const emptied = [...new Set<FeatureId>(emptiedIds)];
-  if (emptied.length === 0) return [];
+  const emptiedSet = new Set<FeatureId>(emptiedIds);
+  if (emptiedSet.size === 0) return [];
   const windowOf = new Map<FeatureId, readonly TimeInterval[]>();
   for (const plan of carryPlans) windowOf.set(plan.targetId, plan.window);
+  // この確定で下位領域を得る既にある地物（行き先。新しく作る上位領域なら、その置き場）と、得ている区間。
+  const gainingId =
+    destination.kind === CARRY_DESTINATION.Existing
+      ? destination.parentId
+      : destination.kind === CARRY_DESTINATION.Created
+        ? destination.underId
+        : undefined;
+  const gained = gainingId === undefined ? [] : carriedWindows(carryPlans, calendar);
 
-  // 編集の前の記録を 1 度だけ歩いて、消える上位領域ごとに、居た区間と、それを指していた地物の区間を集める。
+  // 見る相手: 自動で消える上位領域と、どこかの年にその上位領域になっている地物（上へたどれる全部。下から順）。
+  const parentsOf = new Map<FeatureId, Set<FeatureId>>();
+  for (const h of histories) {
+    for (const entry of h.series.entries) {
+      for (const f of entry.anchor.snapshot.features) {
+        if (f.parentId === undefined || f.parentId === f.id) continue;
+        const set = parentsOf.get(f.id);
+        if (set === undefined) parentsOf.set(f.id, new Set([f.parentId]));
+        else set.add(f.parentId);
+      }
+    }
+  }
+  const watched = [...emptiedSet];
+  const watchedSet = new Set<FeatureId>(watched);
+  for (let i = 0; i < watched.length; i += 1) {
+    for (const parentId of parentsOf.get(watched[i]!) ?? []) {
+      if (watchedSet.has(parentId)) continue;
+      watchedSet.add(parentId);
+      watched.push(parentId);
+    }
+  }
+
+  // 編集の前の記録を歩いて、見る相手ごとに、居た区間と、それを指していた地物の区間を集める。
   const presence = new Map<FeatureId, TimeInterval[]>();
   const pointing = new Map<FeatureId, { readonly childId: FeatureId; readonly interval: TimeInterval }[]>();
-  for (const id of emptied) {
+  for (const id of watched) {
     presence.set(id, []);
     pointing.set(id, []);
   }
@@ -132,8 +172,11 @@ export function planEmptiedParents(
   const fromAt: readonly TimeInterval[] = [{ start: at, end: null }];
   /** 規則 1・2 の「下位領域が居なければ居なくなる」区間（下位領域が居る年を引く前）。 */
   const candidateOf = new Map<FeatureId, readonly TimeInterval[]>();
-  for (const id of emptied) {
-    const atRecord = presence.get(id)!.find((iv) => insideAny(at, [iv], calendar));
+  for (const id of watched) {
+    // 規則 1（確定の年に効いていた記録）は、確定の年に自動で消える上位領域だけ。
+    const atRecord = emptiedSet.has(id)
+      ? presence.get(id)!.find((iv) => insideAny(at, [iv], calendar))
+      : undefined;
     const hadChildren = intersectIntervals(
       mergeIntervals(pointing.get(id)!.map((p) => p.interval), calendar),
       fromAt,
@@ -148,23 +191,21 @@ export function planEmptiedParents(
     );
   }
 
-  // 一緒に消える上位領域は、それ自身が居ない区間では下位領域に数えないので、変わらなくなるまで繰り返す
+  // 一緒に居なくなる上位領域は、それ自身が居ない区間では下位領域に数えないので、変わらなくなるまで繰り返す
   // （居ない区間は広がるだけなので止まる。上限は念のため）。
-  const lostOf = new Map<FeatureId, readonly TimeInterval[]>(emptied.map((id) => [id, []]));
-  for (let round = 0; round <= emptied.length; round += 1) {
+  const lostOf = new Map<FeatureId, readonly TimeInterval[]>(watched.map((id) => [id, []]));
+  for (let round = 0; round <= watched.length; round += 1) {
     let changed = false;
-    for (const id of emptied) {
-      const withChildren = mergeIntervals(
-        pointing.get(id)!.flatMap((p) => {
-          let pieces: readonly TimeInterval[] = [p.interval];
-          const window = windowOf.get(p.childId);
-          if (window !== undefined) pieces = subtractIntervals(pieces, window, calendar);
-          const childLost = lostOf.get(p.childId);
-          if (childLost !== undefined) pieces = subtractIntervals(pieces, childLost, calendar);
-          return pieces;
-        }),
-        calendar,
-      );
+    for (const id of watched) {
+      const kept = pointing.get(id)!.flatMap((p) => {
+        let pieces: readonly TimeInterval[] = [p.interval];
+        const window = windowOf.get(p.childId);
+        if (window !== undefined) pieces = subtractIntervals(pieces, window, calendar);
+        const childLost = lostOf.get(p.childId);
+        if (childLost !== undefined) pieces = subtractIntervals(pieces, childLost, calendar);
+        return pieces;
+      });
+      const withChildren = mergeIntervals(id === gainingId ? [...kept, ...gained] : kept, calendar);
       const lost = subtractIntervals(candidateOf.get(id)!, withChildren, calendar);
       if (subtractIntervals(lost, lostOf.get(id)!, calendar).length === 0) continue;
       lostOf.set(id, lost);
@@ -173,10 +214,13 @@ export function planEmptiedParents(
     if (!changed) break;
   }
 
-  return emptied.map((id) => {
+  return watched.flatMap((id) => {
     const lost = lostOf.get(id)!;
+    const emptiedAtStart = emptiedSet.has(id);
+    const firstLost = lost[0];
+    if (firstLost === undefined) return emptiedAtStart ? [{ featureId: id, emptiedAtStart, lost, returnsAt: null }] : [];
     const after = subtractIntervals(mergeIntervals(presence.get(id)!, calendar), lost, calendar);
-    const back = lost.length === 0 ? undefined : after.find((iv) => compare(iv.start, at, calendar) > 0);
-    return { featureId: id, lost, returnsAt: back === undefined ? null : back.start };
+    const back = after.find((iv) => compare(iv.start, firstLost.start, calendar) > 0);
+    return [{ featureId: id, emptiedAtStart, lost, returnsAt: back === undefined ? null : back.start }];
   });
 }

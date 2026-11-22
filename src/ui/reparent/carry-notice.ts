@@ -78,8 +78,8 @@ export function reparentCarryNotice(
         ? destination.underId
         : undefined;
   const emptied = aggregatesEmptiedByMove(features, targetIds, gaining);
-  const returning = planEmptiedParents(histories, emptied, plans, at, calendar).flatMap((p) =>
-    p.returnsAt === null ? [] : [{ featureId: p.featureId, at: p.returnsAt }],
+  const returning = planEmptiedParents(histories, emptied, plans, destination, at, calendar).flatMap((p) =>
+    p.emptiedAtStart && p.returnsAt !== null ? [{ featureId: p.featureId, at: p.returnsAt }] : [],
   );
   const years = [...returning.map((r) => r.at)].sort((a, b) => compare(a, b, calendar));
   years.forEach((year, i) => {
