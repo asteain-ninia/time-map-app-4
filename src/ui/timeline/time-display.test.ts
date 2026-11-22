@@ -115,9 +115,8 @@ describe('clampToRange (U02 比較のみ)', () => {
   it('clamps below min and above max, passes through in-range values', () => {
     const min = timePointYear(0);
     const max = timePointYear(100);
-    // 端へ寄せるときは **境界の値をそのまま返す**（月日を補わない, U-14）。以前は
-    // ここだけ y/m/d へ展開しており、ストア側の同じ役目の関数（store.ts の
-    // clampTimeToRange）と規則が食い違っていた（教訓 5.44 の写し）。
+    // 端へ寄せるときは **境界の値をそのまま返す**（月日を補わない, U-14）。y/m/d へ
+    // 展開して返すと、範囲外へ送った瞬間に現在時刻へ「1月1日」が生える。
     expect(clampToRange(timePointYear(-50), min, max, cal)).toEqual(min);
     expect(clampToRange(timePointYear(200), min, max, cal)).toEqual(max);
     const inside = timePointYearMonthDay(50, 6, 15);

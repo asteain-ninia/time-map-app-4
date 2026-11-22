@@ -448,7 +448,7 @@ describe('受け入れ基準 3: time-change re-validation', () => {
   // 回帰 (bughunt2 finding): setCurrentTime did NOT clamp the incoming time into the
   // live [timelineMin, timelineMax] range — it committed the RAW time and
   // re-validated selection against it, unlike deriveTimelineState (which clamps via
-  // clampTimeToRange on the LOAD / NEW + dialog paths). The contract was asymmetric:
+  // clampToRange on the LOAD / NEW + dialog paths). The contract was asymmetric:
   // a non-UI caller (or a playback edge overshooting a bound) could set currentTime
   // outside the range, resolving the domain at a time with no committed features
   // (空表示) while selection was revalidated at that same out-of-range time — a
@@ -1275,7 +1275,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   // range, but the order rule timelineMinYear < timelineMaxYear lives only in U38's
   // validateProjectSettings, which the dialog runs BEFORE the store. A non-dialog
   // caller raising timelineMinYear above the current timelineMaxYear used to produce
-  // an inverted (min>=max) range, and clampTimeToRange would silently snap currentTime
+  // an inverted (min>=max) range, and clampToRange would silently snap currentTime
   // against it with no rejection (空表示). deriveTimelineState now asserts the
   // precondition and rejects an inverted range loudly instead of clamping.
   it('updateProjectSetting rejects an inverted timeline range (min above current max) instead of clamping (finding)', () => {

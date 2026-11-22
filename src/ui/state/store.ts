@@ -91,6 +91,8 @@ import { withCursor as withBundleCursor, type Bundle } from '../discovery/bundle
 // (`../shell/index`) ではなく module を直に読むのは、barrel が store を読む部品まで
 // 連れてきて輪になるためである。
 import { modeForTool, toolShowsVertexHandles } from '../shell/tools';
+// 時刻を範囲に収める決まりは 1 か所（教訓 5.44）。barrel ではなく module を直に読む（上と同じ理由）。
+import { clampToRange } from '../timeline/time-display';
 
 import type { ExistenceResolver } from './existence';
 import { ALWAYS_PRESENT_RESOLVER } from './existence';
@@ -872,27 +874,6 @@ function existenceAtTime(
 }
 
 /**
- * Clamp a candidate {@link TimePoint} into the inclusive [min, max] range using
- * U02 normalized (whole-day) comparison ONLY — the store does no calendar math of
- * its own, it defers to the injected/default calendar's normalize. Used when a
- * LOAD / NEW installs a new timeline range so a `currentTime` left over from the
- * previous project cannot dangle outside the new range (it would otherwise resolve
- * the domain at an out-of-range time and show nothing). Returns the candidate when
- * it is already inside, else the nearer bound.
- */
-function clampTimeToRange(
-  candidate: TimePoint,
-  min: TimePoint,
-  max: TimePoint,
-  calendar: Calendar,
-): TimePoint {
-  const c = normalize(candidate, calendar);
-  if (compareNormalized(c, normalize(min, calendar)) < 0) return min;
-  if (compareNormalized(c, normalize(max, calendar)) > 0) return max;
-  return candidate;
-}
-
-/**
  * The store patch that re-derives ALL project-dependent time state from a set of
  * project settings: the slider's range mirror (timelineMin/Max), a currentTime
  * re-clamped into that range, and the selection re-validated for the clamped time.
@@ -938,7 +919,7 @@ function deriveTimelineState(
   // hydrate comes through the persistence validation boundary. This is the SINGLE
   // place the range is derived (see above), so an inverted range here is a
   // programming error from an unvalidated caller, not a user input to clamp: without
-  // this guard clampTimeToRange would silently snap currentTime against a min>=max
+  // this guard clampToRange would silently snap currentTime against a min>=max
   // range (空表示 with no rejection). Reject it loudly so every (current and future)
   // caller is forced to pre-validate rather than letting an inverted range leak in.
   if (compareNormalized(
@@ -952,7 +933,7 @@ function deriveTimelineState(
         `validated (validateProjectSettings) before it reaches the store.`,
     );
   }
-  const clampedTime = clampTimeToRange(
+  const clampedTime = clampToRange(
     currentTime,
     timelineMin,
     timelineMax,
@@ -1791,7 +1772,7 @@ export function createSessionStore<S>(
       //
       // Finding (bughunt2): clamp the incoming time into the live timeline range
       // BEFORE it is committed and BEFORE selection is re-validated, exactly as
-      // deriveTimelineState does on the LOAD / NEW + dialog paths (clampTimeToRange).
+      // deriveTimelineState does on the LOAD / NEW + dialog paths (clampToRange).
       // The store — not each caller — must enforce the [timelineMin, timelineMax]
       // invariant: an out-of-range currentTime resolves the domain at a time with
       // no committed features (空表示) while selection is revalidated at that same
@@ -1800,7 +1781,7 @@ export function createSessionStore<S>(
       // this is a no-op on every live path; it only closes the asymmetry for a
       // future non-UI caller or a playback edge that overshoots a bound.
       const { selection, timelineMin, timelineMax } = get();
-      const clamped = clampTimeToRange(time, timelineMin, timelineMax, calendar);
+      const clamped = clampToRange(time, timelineMin, timelineMax, calendar);
       // **打ちかけの下書きを守る関門**（B112）。洗い直しより前に見る ―― 差し止めた変更で
       // 選択が外れると、あとから取り返せない。同じ年への要求も通す: 板のあいだの行き先の差し替えは、
       // 元の年へ戻す要求も見ないと途中の年を覚えたままになる。動きとして止めるかは関門が決める。
