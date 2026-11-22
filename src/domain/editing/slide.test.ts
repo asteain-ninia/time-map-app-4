@@ -843,4 +843,74 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
       { numRuns: 300, seed: 163 },
     );
   });
+
+  it('始点から格子 1 つの距離にある頂点を通る入口は、長い引きでも始点でのふれあいとして外さない', () => {
+    // 始点でのふれあいを線分の長さに対する比で外していたので、半周（180 度）引く 1 コマでは
+    // 格子 1 つ強の距離までの頂点が外れ、三角形を通り抜けて出口の辺で止まっていた。
+    const tri: GeoPolygon = [[coord(1e-7, 0), coord(2e-7, -1e-7), coord(2e-7, 1e-7)]];
+    const ring = tri[0]!;
+    const triEdges: BoundaryEdge[] = ring.map((a, i) => ({
+      featureId: 'V',
+      edgeKey: `v:${i}`,
+      a,
+      b: ring[(i + 1) % ring.length]!,
+    }));
+    const start = coord(0, 0);
+    const r = constrainSlide({ start, target: coord(180, 0), edges: triEdges, candidates: [{ featureId: 'V', polygon: tri }] });
+    // 入口の頂点 (1e-7,0) で止まり、そこに隣る辺に沿って外側を滑る（直す前は出口の辺 v:1 の上の
+    // (2e-7,0) で止まっていた）。
+    expect(r.collided).toBe(true);
+    expect(['v:0', 'v:2']).toContain(r.boundaries[0]?.edgeKey);
+    expect(r.position).not.toEqual({ lon: 2e-7, lat: 0 });
+    expect(isPointStrictlyInside(r.position, tri)).toBe(false);
+  });
+
+  it('目的地から格子 1 つ手前にある頂点を通る入口も、目的地でのふれあいとして外さない（鏡像）', () => {
+    // 目的地 (180,0) は三角形の向こうの辺の上、その格子 1 つ手前に先の頂点がある。比で見ると先の頂点が
+    // 目的地でのふれあいとして外れ、最後の格子 1 つぶん三角形の中を通って目的地まで進んでいた。
+    const tri: GeoPolygon = [[coord(180 - 1e-7, 0), coord(180, -1e-7), coord(180, 1e-7)]];
+    const ring = tri[0]!;
+    const triEdges: BoundaryEdge[] = ring.map((a, i) => ({
+      featureId: 'V',
+      edgeKey: `v:${i}`,
+      a,
+      b: ring[(i + 1) % ring.length]!,
+    }));
+    const r = constrainSlide({ start: coord(0, 0), target: coord(180, 0), edges: triEdges, candidates: [{ featureId: 'V', polygon: tri }] });
+    expect(r.collided).toBe(true);
+    expect(['v:0', 'v:2']).toContain(r.boundaries[0]?.edgeKey);
+    expect(r.position).not.toEqual({ lon: 180, lat: 0 });
+    expect(isPointStrictlyInside(r.position, tri)).toBe(false);
+  });
+
+  it('性質: 凹んだ角のすぐ近くで斜めの辺に当たって角へ滑る短い引きでも、面の中へ入らない', () => {
+    // 端とみなす距離を格子の半分にしたので、2 周目以降の格子に乗らない始点（辺へ投影した当たりの点）が
+    // 角から格子の半分以内にあると、角の頂点を端として外す。そのとき凹んだ角の向こうへ抜けないこと。
+    const reflex = coord(2, 1.3);
+    const chevron: GeoPolygon = [[coord(0, 0), coord(4, 0), coord(4, 4), reflex, coord(0, 4)]];
+    const ring = chevron[0]!;
+    const chevronEdges: BoundaryEdge[] = ring.map((a, i) => ({
+      featureId: 'C',
+      edgeKey: `c:${i}`,
+      a,
+      b: ring[(i + 1) % ring.length]!,
+    }));
+    const near = (spread: number) =>
+      fc.record({
+        lon: fc.double({ min: 2 - spread, max: 2 + spread, noNaN: true }),
+        lat: fc.double({ min: 1.3 - spread, max: 1.3 + spread, noNaN: true }),
+      });
+    // 始点は凹みの中（面の外）の、角のすぐ上。
+    const startAbove = fc.integer({ min: -20, max: 20 }).chain((dx) =>
+      fc.integer({ min: 1, max: 40 }).map((dy) => coord(2 + dx * 1e-7, 1.3 + dy * 1e-7)),
+    );
+    fc.assert(
+      fc.property(startAbove, fc.oneof(near(1e-6), near(1e-5)), (start, target) => {
+        if (isPointStrictlyInside(start, chevron)) return;
+        const r = constrainSlide({ start, target, edges: chevronEdges, candidates: [{ featureId: 'C', polygon: chevron }] });
+        expect(isPointStrictlyInside(r.position, chevron)).toBe(false);
+      }),
+      { numRuns: 3000, seed: 1632 },
+    );
+  });
 });

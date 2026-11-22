@@ -27,7 +27,7 @@
 // edge set once for the frame); convergence is by a small fixed iteration cap.
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { quantizeCoordinate, quantizeScalar } from '../geometry/quantize';
+import { QUANTIZE_SCALE, quantizeCoordinate, quantizeScalar } from '../geometry/quantize';
 import { rigidMoveDelta } from './rigid-delta';
 import {
   pointInPolygon,
@@ -146,6 +146,13 @@ const EPS = 1e-9;
  * 単一真実源: one length tolerance, its square for squared comparisons.
  */
 const EPS2 = EPS * EPS;
+/**
+ * 頂点のふれあいを、引く線分の端（始点・目的地）そのものとみなす距離。格子（量子化の目盛り）の半分。
+ * 格子に乗った別々の点は格子 1 つ以上離れるので、これより近いのは端と同じ点（丸めの残り）で、
+ * 格子 1 つ離れた隣の頂点は端とみなさない（B163）。線分の長さに対する比で見ると、許容が引く長さに
+ * 比例して、半周引く 1 コマでは格子 1 つ強の距離の頂点まで端とみなして外していた。
+ */
+const ENDPOINT_TOUCH_TOL = 0.5 / QUANTIZE_SCALE;
 /** Iteration cap for chained corner slides (角を回り込む連続接触). */
 const MAX_SLIDE_PASSES = 4;
 
@@ -172,8 +179,9 @@ function len(u: { lon: number; lat: number }): number {
  * through a polygon VERTEX — both edges adjacent to the tip classify as Endpoint
  * (never Proper), so without this a tip lying on the path would let the vertex
  * tunnel straight across the other terminal's interior. An Endpoint touch at the
- * very start (t≈0, existing contact) or at the very target (t≈1) is NOT a fresh
- * crossing here — those are handled by the existing-contact / target-inside paths.
+ * very start (existing contact) or at the very target (within {@link ENDPOINT_TOUCH_TOL})
+ * is NOT a fresh crossing here — those are handled by the existing-contact /
+ * target-inside paths.
  * Collinear runs are likewise left to those paths. 教訓5.38.
  */
 function crossingParameter(
@@ -195,8 +203,14 @@ function crossingParameter(
   if (t < -EPS || t > 1 + EPS) return undefined;
   // For an endpoint touch, only count it as a fresh crossing when the touch lies
   // strictly INSIDE the moved segment (a tip on the path). A touch at the moved
-  // segment's own start (existing contact) or target is excluded here.
-  if (isInteriorEndpoint && (t <= EPS || t >= 1 - EPS)) return undefined;
+  // segment's own start (existing contact) or target is excluded here. 端かどうかは
+  // 比ではなく距離で見る（{@link ENDPOINT_TOUCH_TOL}、B163）。
+  if (
+    isInteriorEndpoint &&
+    (len(sub(rel.point, start)) < ENDPOINT_TOUCH_TOL || len(sub(rel.point, target)) < ENDPOINT_TOUCH_TOL)
+  ) {
+    return undefined;
+  }
   return Math.max(0, Math.min(1, t));
 }
 
@@ -221,7 +235,7 @@ interface Contact {
 /** Find the earliest proper crossing of [start,target] among the candidate edges.
  *
  * SPECULATIVE (N725-9 敵対レビュー, 挙動継承): a segment that ENTERS a candidate exactly through
- * a vertex (an Endpoint touch, excluded at t≈0/1) and EXITS through an edge interior (a Proper
+ * a vertex (an Endpoint touch, excluded at the start or target) and EXITS through an edge interior (a Proper
  * crossing) is detected by the Proper exit, so the set path handles it identically to the
  * single-vertex {@link constrainSlide}. This mixed entry/exit case is therefore INHERITED, not
  * newly reasoned for the set — its correctness is exactly the single-vertex one, no more.
@@ -282,7 +296,7 @@ function nearestEdgeOf(
 /**
  * 線分 from→to の内部が、候補のどれかの**厳密な内側**を通るなら、その候補（B163）。
  *
- * 交差の検出（{@link crossingParameter}）は始点でのふれあい（t≈0）を交差に数えないので、
+ * 交差の検出（{@link crossingParameter}）は始点でのふれあい（始点から格子の半分より近い頂点）を交差に数えないので、
  * 候補の境界の上にある始点からそのまま内側へ向かう線分の**入口**は見つからない。出口の辺が
  * あれば出口を入口と誤認してそこまで進み、出口も境界の上や頂点なら素通りしていた。
  *
