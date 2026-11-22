@@ -1,0 +1,86 @@
+// B162（バグ狩り 2026-11-08 の 2 回目 1-6）: 一覧で地物を 1 つ選んだあと絞り込みを変えると、選んだ地物を
+// 見せるために開いた親の下に、絞り込みに当たらない兄弟が全部並んでいた。見せるために開いた親（`revealed`）は、
+// 利用者が三角を押して開いた親（`expanded`）と分け、絞り込み中は当たらない子を出さない。
+//
+// 単体（`ledger.test.ts`・一覧の状態）では固定してあるが、「行を押して選ぶ → 絞り込みを変える」の流れで
+// 一覧が親を開く（`FeatureLedger.tsx` の、選んだ地物が行に無いときに先祖を開く処理）ところは画面でしか通らない。
+// 合成プロジェクト（`loadSyntheticProject`）は平らなので、集約地物の下に州が並ぶ `loadSyntheticNested` を使う。
+//
+// 選んでいる地物の行が絞り込みで消えるときの見せ方は所有者が決めること（`docs/現状.md` の B162）。ここでは
+// 今の動き（当たらないので出さない）を書いておくだけにする。
+//
+//   npm run build && npx playwright test e2e/b162-ledger-filter-revealed.spec.ts
+
+import { expect, test, type Page } from '@playwright/test';
+
+import {
+  SYNTHETIC_NEST_PARENT_ID,
+  SYNTHETIC_NEST_OUTSIDER_ID,
+  syntheticNestChildName,
+} from '../src/ui/e2e/synthetic-project';
+
+import { enterEditMode, jumpToYear, launchApp, loadSyntheticNested } from './helpers';
+
+const CHILD_COUNT = 5;
+const childId = (i: number): string => `syn-nest-child-${String(i)}`;
+
+/**
+ * 一覧に出ている行の地物（`ledger-row-<id>` の id）を並べ替えて返す。最上位の並びは錨の中の順で決まり、
+ * この検査が見たいのは「どの行が出ているか」なので、順は見ない。
+ */
+async function listedRowIds(page: Page): Promise<string[]> {
+  const ids = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid^="ledger-row-"]')]
+      .map((el) => (el.getAttribute('data-testid') ?? '').slice('ledger-row-'.length))
+      .filter((id) => id !== ''),
+  );
+  return ids.sort();
+}
+
+const sorted = (ids: readonly string[]): string[] => [...ids].sort();
+
+test('一覧で選んだあと絞り込みを変えても、見せるために開いた親は当たらない兄弟を出さない', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await loadSyntheticNested(page, CHILD_COUNT, [1000, 1200]);
+    await enterEditMode(page);
+    await jumpToYear(page, 1000);
+    await page.getByTestId('sidebar-tab-list').click();
+    const filter = page.getByTestId('unified-list-filter');
+
+    // 何も選んでいなければ、親は閉じていて州は出ない（このあとの「開いた」が選択のためと分かるように）。
+    await expect.poll(() => listedRowIds(page)).toEqual(sorted([SYNTHETIC_NEST_PARENT_ID, SYNTHETIC_NEST_OUTSIDER_ID]));
+
+    // 1 つ目の州を絞り込みで探して、行を押して選ぶ。
+    await filter.fill(syntheticNestChildName(0));
+    await expect.poll(() => listedRowIds(page)).toEqual(sorted([SYNTHETIC_NEST_PARENT_ID, childId(0)]));
+    await page.getByTestId(`feature-list-item-${childId(0)}`).click();
+    await expect(page.getByTestId('app-active-feature')).toHaveText(childId(0));
+
+    // 絞り込みを 2 つ目の州へ変える。選んでいる州は当たらないので行から消え、一覧はその親を開いて見せ直す。
+    await filter.fill(syntheticNestChildName(1));
+    // 親を開く処理は行を組み立てたあとに走るので、少し待ってから見る（待たずに見ると、開く前の行で通ってしまう）。
+    await page.waitForTimeout(300);
+    // 当たった州とその親だけ。当たらない兄弟（3〜5 つ目の州）は出ない。選んでいる 1 つ目の州も、今は出さない。
+    await expect.poll(() => listedRowIds(page)).toEqual(sorted([SYNTHETIC_NEST_PARENT_ID, childId(1)]));
+    await expect(page.getByTestId('app-active-feature')).toHaveText(childId(0));
+
+    // 当たった州は、そのまま押して選べる（バグ狩りでは兄弟に埋もれて押せない場面があった）。
+    await page.getByTestId(`feature-list-item-${childId(1)}`).click();
+    await expect(page.getByTestId('app-active-feature')).toHaveText(childId(1));
+
+    // 絞り込みを消すと、選択のために開いた親の下の州が全部見える（親を開く処理が上で確かに走っていた）。
+    await filter.fill('');
+    await expect
+      .poll(() => listedRowIds(page))
+      .toEqual(
+        sorted([
+          SYNTHETIC_NEST_PARENT_ID,
+          ...Array.from({ length: CHILD_COUNT }, (_, i) => childId(i)),
+          SYNTHETIC_NEST_OUTSIDER_ID,
+        ]),
+      );
+  } finally {
+    await app.close();
+  }
+});
