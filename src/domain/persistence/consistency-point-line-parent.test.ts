@@ -28,8 +28,13 @@ import {
   squareLeaf,
 } from './fixtures';
 import { resolveAt } from '../anchor-series';
-import { withParentId, type Feature } from '../feature';
-import { asFeatureId } from '../ids';
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { createAnchorEntry } from '../anchor-series';
+import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createAggregateFeature, withAggregateChildIds, withParentId, type Feature } from '../feature';
+import { asAnchorId, asFeatureId } from '../ids';
+
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 import { timePointYear } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 
@@ -87,5 +92,51 @@ describe('読み込みの検査: 点情報・線情報を上位領域にして�
     expect(checkConsistency(repaired.project, CAL).inconsistencies).toEqual([]);
     expect(featureAt(repaired.project, 'prov', 0)?.parentId).toBeUndefined();
     expect(featureAt(repaired.project, 'city', 0)?.kind).toBe('point');
+  });
+
+  // 今の動きの固定。既存の「最上位にする」は全部の年で外す（指している年だけを外す直し方は無い）。
+  it('「最上位にする」は全部の年で外すので、ほかの年の正しい所属も外れる（修復としては未解決と数える）', () => {
+    const city = pointFeature('city', '都', 50, 50);
+    const province = squareLeaf('prov', '州', 0, 0);
+    const nation = createAggregateFeature(asFeatureId('nation'), createBasicAttributes('国', 0, 100), COLOR, [
+      province.feature.id,
+    ]);
+    const provinceAt = (year: number, parentId: string) =>
+      createAnchorEntry(
+        createAnchor(
+          asAnchorId(`prov-anc-${String(year)}`),
+          createAnchorSnapshot([withParentId(province.feature, asFeatureId(parentId))], createVertexStore(province.vertices)),
+        ),
+        timePointYear(year),
+        null,
+      );
+    const nationAt = (year: number, childIds: readonly string[]) =>
+      createAnchorEntry(
+        createAnchor(
+          asAnchorId(`nation-anc-${String(year)}`),
+          createAnchorSnapshot([withAggregateChildIds(nation, childIds.map(asFeatureId))], createVertexStore([])),
+        ),
+        timePointYear(year),
+        year === 0 ? timePointYear(100) : null,
+      );
+    // 0 年は国の下（正しい）。100 年から点情報の「都」を指す（国は 100 年で終わる）。
+    const root: DomainProject = {
+      histories: [
+        singleAnchorHistory('city', [city.feature], createVertexStore([city.vertex])),
+        { featureId: asFeatureId('nation'), series: { entries: [nationAt(0, ['prov'])] } },
+        { featureId: asFeatureId('prov'), series: { entries: [provinceAt(0, 'nation'), provinceAt(100, 'city')] } },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const before = checkConsistency(root, CAL).inconsistencies;
+    expect(before.map((i) => `${i.detail ?? ''}:${String(i.atTime?.year)}`)).toEqual([
+      `${HIERARCHY_DETAIL_POINT_LINE_PARENT}:100`,
+    ]);
+    const repaired = applyRepairChecked(root, before[0]!, REPAIR_OPTION.DetachToTopLevel, CAL);
+    expect(featureAt(repaired.project, 'prov', 100)?.parentId).toBeUndefined();
+    expect(featureAt(repaired.project, 'prov', 0)?.parentId).toBeUndefined(); // 正しかった 0 年の所属も外れる
+    expect(repaired.resolved).toBe(false);
+    expect(repaired.remaining.inconsistencies.map((i) => i.detail)).toEqual(['aggregate-no-children']);
   });
 });
