@@ -30,9 +30,9 @@ import {
   type AffiliationTargetPlan,
   type ParentDecision,
 } from '../../domain/affiliation/index';
+import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
-import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
-import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
+import { featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 
 import { ParentTreePicker } from './ParentTreePicker';
@@ -203,21 +203,23 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   /**
    * この操作で **子を全部失って自動で消える集約地物**（FR-35 の連鎖消滅。反証 2-4）。
    * 解体（3 択の「最上位へ」）はこれが主経路なので、予告に出ないと「集約地物が黙って
-   * 消えた」に見える。`features` と対象集合だけで決まるので板の中で数える。
+   * 消えた」に見える。`features` と対象集合だけで決まるので板の中で数える。空になった集約地物の上位領域も、
+   * それで空になれば含める（再び現れる年の予告 `carry-notice.ts` と同じ 1 本。B229）。数え方は提案と同じ
+   * `aggregatesEmptiedByMove` で、もともと下位領域を持たない集約地物（提案が一緒に消す）は別の文で言う。
    */
-  const autoRemovedNames = useMemo<readonly string[]>(() => {
-    const forest = buildForest(features);
-    const targets = new Set(plan.leafIds);
+  const autoRemoved = useMemo<{ readonly emptied: readonly string[]; readonly alreadyEmpty: readonly string[] }>(() => {
     const gaining = decision === null ? undefined : gainingParentId(decision);
-    const names: string[] = [];
-    for (const f of features) {
-      if (f.kind !== FEATURE_KIND.Aggregate) continue;
-      if (f.id === gaining) continue;
-      const children = directChildIds(forest, f.id);
-      if (children.length === 0) continue;
-      if (children.every((c) => targets.has(c))) names.push(featureDisplayName(f));
-    }
-    return names;
+    const namesOf = (ids: readonly FeatureId[]): string[] =>
+      ids.flatMap((id) => {
+        const feature = features.find((f) => f.id === id);
+        return feature === undefined ? [] : [featureDisplayName(feature)];
+      });
+    const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(features, gaining));
+    const all = aggregatesEmptiedByMove(features, plan.leafIds, gaining);
+    return {
+      emptied: namesOf(all.filter((id) => !alreadyEmpty.has(id))),
+      alreadyEmpty: namesOf(all.filter((id) => alreadyEmpty.has(id))),
+    };
   }, [features, plan.leafIds, decision]);
 
   /** 選んでいる行き先が候補として使えない理由（Fable #6: 板の本文に出す）。 */
@@ -271,8 +273,14 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       lines.push(REPARENT_STRINGS.previewMaterialize(materializingCount));
     }
     // 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。
-    if (autoRemovedNames.length > 0) {
-      lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemovedNames.join(REPARENT_TEXT.nameSeparator)));
+    if (autoRemoved.emptied.length > 0) {
+      lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemoved.emptied.join(REPARENT_TEXT.nameSeparator)));
+    }
+    // もともと下位領域を持たない集約地物（壊れた記録）も、この確定で一緒に消える。
+    if (autoRemoved.alreadyEmpty.length > 0) {
+      lines.push(
+        REPARENT_STRINGS.previewAlreadyEmptyRemoved(autoRemoved.alreadyEmpty.join(REPARENT_TEXT.nameSeparator)),
+      );
     }
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
     if (directDomain !== null) {
@@ -318,7 +326,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     nameOf,
     yearLabel,
     materializingCount,
-    autoRemovedNames,
+    autoRemoved,
     directDomain,
     directDomainName,
     ineligibleLine,

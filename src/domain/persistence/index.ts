@@ -103,6 +103,7 @@ export {
 // --- consistency checks (FR-106) --------------------------------------------
 export {
   INCONSISTENCY,
+  HIERARCHY_DETAIL_POINT_LINE_PARENT,
   type InconsistencyKind,
   type Inconsistency,
   type ConsistencyReport,

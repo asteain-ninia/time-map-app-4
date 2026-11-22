@@ -75,6 +75,44 @@ describe('reparentCarryNotice', () => {
     ]);
   });
 
+  it('自動で消える集約地物が、下位領域が戻る年に再び現れると言う（B229）', () => {
+    // 連合 F ＞ 国 A ＞ 州 X ＞ 郡 X1。国 B（郡 C）は 3400 年から州 X の下位領域になる。3200 年に X1 を B へ移す。
+    const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    const own = (id: string, records: ReadonlyArray<readonly [number, Parameters<typeof anchorOf>[1][number]]>) => ({
+      featureId: fid(id),
+      series: {
+        entries: records.map(([start, feature]) =>
+          createAnchorEntry(
+            anchorOf(`${id}-${String(start)}`, [feature], [...x1.vertices, ...c.vertices]),
+            y(start),
+            null,
+          ),
+        ),
+      },
+    });
+    const union: readonly FeatureHistory[] = [
+      own('F', [[0, aggregate('F', ['A'])]]),
+      own('A', [[0, aggregate('A', ['X'], 'F')]]),
+      own('X', [
+        [0, aggregate('X', ['X1'], 'A')],
+        [3400, aggregate('X', ['B', 'X1'], 'A')],
+      ]),
+      own('X1', [[0, x1.feature]]),
+      own('B', [
+        [0, aggregate('B', ['C'])],
+        [3400, aggregate('B', ['C'], 'X')],
+      ]),
+      own('C', [[0, c.feature]]),
+    ];
+    const toB = { kind: CARRY_DESTINATION.Existing, parentId: fid('B') } as const;
+    expect(reparentCarryNotice(union, [fid('X1')], toB, y(3200), calendar)).toEqual([
+      REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-A・agg-F', '3400年'),
+    ]);
+    // 3500 年に移すなら、州 X には B が残るので何も消えず、何も言わない。
+    expect(reparentCarryNotice(union, [fid('X1')], { kind: CARRY_DESTINATION.Top }, y(3500), calendar)).toEqual([]);
+  });
+
   it('後の記録が無ければ何も言わない', () => {
     expect(
       reparentCarryNotice(histories(), [fid('P')], { kind: CARRY_DESTINATION.Top }, y(3800), calendar),

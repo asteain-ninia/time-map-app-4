@@ -33,7 +33,7 @@
 //
 // Pure & framework-free.
 
-import { referencedVertexIds, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { assertNever } from '../assert-never';
 import type { AnchorSnapshot } from '../anchor';
 import type { Calendar } from '../time/calendar';
@@ -207,6 +207,39 @@ function detectTreeTopology(features: readonly Feature[], atTime: TimePoint): In
       featureNames: namesOf(features, v.featureIds),
       atTime,
       detail: v.kind,
+    });
+  }
+  out.push(...detectPointLineParents(features, atTime));
+  return out;
+}
+
+/**
+ * 点情報・線情報を上位領域として指している記録の `detail`。修復の画面の文（`ui/file-ops/repair-flow.ts`）が
+ * 同じ値で引く。
+ */
+export const HIERARCHY_DETAIL_POINT_LINE_PARENT = 'point-line-parent';
+
+/**
+ * **点情報・線情報を上位領域として指している地物**を拾う。上位領域になれるのは面情報だけ（FR-34）。下位領域を
+ * 持つ地物の検査（下の `detectShapePreservation`）は形を持つ末端しか見ないので、ここで別に見る。指している側の
+ * 地物ごとに 1 件を出す（直し方は「指している地物を最上位にする」で、指されている点情報・線情報は触らない）。
+ * 手で書いたファイルや壊れたファイルを読み込みで止めるための検査。
+ */
+function detectPointLineParents(features: readonly Feature[], atTime: TimePoint): Inconsistency[] {
+  const nonArea = new Set<FeatureId>();
+  for (const f of features) {
+    if (f.kind === FEATURE_KIND.Point || f.kind === FEATURE_KIND.Line) nonArea.add(f.id);
+  }
+  if (nonArea.size === 0) return [];
+  const out: Inconsistency[] = [];
+  for (const f of features) {
+    if (f.parentId === undefined || !nonArea.has(f.parentId)) continue;
+    out.push({
+      kind: INCONSISTENCY.TreeTopology,
+      featureIds: [f.id],
+      featureNames: namesOf(features, [f.id]),
+      atTime,
+      detail: HIERARCHY_DETAIL_POINT_LINE_PARENT,
     });
   }
   return out;

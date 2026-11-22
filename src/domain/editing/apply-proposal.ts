@@ -82,7 +82,9 @@ import type { AddSnapshot } from '../add/proposal';
 import type { MergeSnapshot } from '../merge/proposal';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { parentsToResyncAfterCut, planEmptiedParents } from '../affiliation/emptied-parents';
 import {
+  cutSeries,
   detachWhereParentAbsent,
   endEmptiedTails,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
@@ -1940,7 +1942,10 @@ export interface AffiliationSnapshot {
   readonly nextFeatures: readonly Feature[];
   /** New上位領域 (aggregate) + FR-37 直轄領 ids born here — each gets a fresh history. */
   readonly createdIds: readonly FeatureId[];
-  /** Aggregates auto-pruned (emptied by the reparent) — removed at the anchor time. */
+  /**
+   * Aggregates auto-pruned (emptied by the reparent) — absent from the anchor time for as long as
+   * they have no 下位領域, and back in the year a 下位領域 returns (B229, `affiliation/emptied-parents.ts`).
+   */
   readonly deletedIds: readonly FeatureId[];
   /** Continuing features whose parentId / childIds were repointed — rewritten in place. */
   readonly survivedTouchedIds: readonly FeatureId[];
@@ -1990,8 +1995,10 @@ export function toAffiliationEditProposal(
  * {@link applyMergeProposal}'s lifecycle discipline against the SAME time-correct
  * containment helpers (past-edit only the anchor at the time, preserve siblings):
  *   - `deletedIds`: aggregates auto-pruned by the reparent (emptied of all下位領域) —
- *     removed from their containing snapshot at the anchor time (own history dropped
- *     when emptied, 連鎖剪定);
+ *     cut out of their own series from the anchor time for as long as they have no
+ *     下位領域 (own history dropped when nothing is left, 連鎖剪定); a later year in which a
+ *     下位領域 returns keeps its pre-edit record, so the上位領域 chain above it comes back too
+ *     (B229, `affiliation/emptied-parents.ts`);
  *   - `survivedTouchedIds`: targets + existing parents whose parentId / childIds were
  *     repointed — rewritten in place with their after-state;
  *   - `createdIds`: new上位領域 born by a `create` decision (帰属 / 連邦化 / 自治化) —
@@ -2079,16 +2086,49 @@ export function applyAffiliationProposal(
   // 書き替えると、記録は元の親の錨に残ったままになり、親を消す／終わらせると子の
   // 記録ごと消える（実データで 60 州が丸ごと失われた）。だから所属を動かす前に、
   // 全部の年の記録を選り分けて自分の系列を起こし、親の錨からは外す。
-  // 自動で空になって消える集約地物の中に居候が残っていた場合も同じ（防御的）。
+  // 自動で空になって消える集約地物の中に居候が残っていた場合も同じ（防御的）。居なくなる区間のある
+  // 集約地物（自動で消えるものと、後の年にだけ下位領域が居なくなるその上位領域）は、手順 1 で自分の系列を
+  // 切るので、ここで起こす。
+  const emptiedParents = planEmptiedParents(
+    root.histories,
+    snapshot.deletedIds,
+    carryPlans,
+    destination,
+    anchorTime,
+    calendar,
+  );
+  const cutIds = emptiedParents.map((p) => p.featureId);
   histories = materializeOwnSeries(
     histories,
-    [...snapshot.targetIds, ...snapshot.deletedIds.flatMap((id) => residentFeatureIds(histories, id))],
+    [...snapshot.targetIds, ...cutIds, ...cutIds.flatMap((id) => residentFeatureIds(histories, id))],
     calendar,
   ).histories;
 
-  // 1. Auto-pruned aggregates: drop each from its containing snapshot at the time.
-  for (const deletedId of snapshot.deletedIds) {
-    histories = removeFeatureAtTime(histories, deletedId, anchorTime, calendar);
+  // 0b. 移す地物の後ろの記録へ新しい所属を引き継ぐ（規則と理由は下の手順 3b の注記）。**手順 1 が区間を切る
+  // 前に** 書く。引き継ぎは記録の始まりの年で相手を引き当てるので、移す地物が後の年に集約地物になり、手順 1 で
+  // その記録の前側が切られて始まりの年がずれると当たらず、戻った年から黙って元の所属へ戻っていた（B229 の審査）。
+  histories = applyParentCarry(histories, carryPlans, (id) => afterById.get(id)?.parentId, calendar);
+
+  // 1. 自動で消える上位領域（下位領域を全て失う集約地物）: **下位領域が居ない間だけ** 居なくする（B229。
+  // 所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」。`affiliation/emptied-parents.ts`）。
+  // 確定の年に効いていた記録を次の記録の手前まで消す作りだと、その下に居た地物が後の年に再び現れたとき、
+  // 上位領域が戻るかどうかが上位領域の側の後の記録の有無で変わり、戻らなければ居ない上位領域を指す記録が
+  // 残った。居ない区間は押す前の板の予告と同じ計画から取り、編集の前の記録からその区間だけを切る（区間の
+  // 外の記録は、編集の前の姿のまま残る）。消える上位領域のそのまた上位領域が、後の年にだけ下位領域を全て
+  // 失う区間も、同じ計画が返すので同じように切る。
+  for (const { featureId: cutId, emptiedAtStart, lost } of emptiedParents) {
+    const index = histories.findIndex((h) => h.featureId === cutId);
+    const own = index >= 0 ? histories[index] : undefined;
+    if (own === undefined) continue;
+    const series = cutSeries(own.series, cutId, lost, calendar);
+    if (emptiedAtStart && resolveAt(series, anchorTime, calendar).kind === 'present') {
+      // 提案は確定の年に消すと言っているのに、記録からはその年に下位領域が居ると読める。食い違っている。
+      throw new Error(`U44: affiliation auto-removed a feature that still has children: ${idToString(cutId)}`);
+    }
+    histories =
+      series.entries.length === 0
+        ? histories.filter((_, i) => i !== index)
+        : histories.map((h, i) => (i === index ? { featureId: cutId, series } : h));
   }
 
   // 2. Survived-but-touched (reparented targets + re-synced parents): rewrite in place with
@@ -2146,8 +2186,7 @@ export function applyAffiliationProposal(
   // 止める。そのうえで、触った上位領域（元・行き先・新しく作ったもの・自動で消えるもの）の子の並びを
   // 全部の年で実際の所属に揃え（親が居候なら先に自分の系列へ起こす。手順 4 と同じ 1 手）、下位領域を
   // 全部失った後ろ側はその年から終わらせる（存続期間の編集と同じ `endEmptiedTails`。新しく作った
-  // 上位領域は、編集の前には居ないので前の状態を見ない）。
-  histories = applyParentCarry(histories, carryPlans, (id) => afterById.get(id)?.parentId, calendar);
+  // 上位領域は、編集の前には居ないので前の状態を見ない）。引き継ぎの書き込みそのものは手順 0b で済ませてある。
 
   // 3c. 手順 3b で子の後の記録が行き先を指すようになってから、行き先の形を持つ末端を、子を持つ全部の錨で
   // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。行き先がほかの年に直轄領を持っていれば、
@@ -2198,7 +2237,9 @@ export function applyAffiliationProposal(
     const parentId = afterById.get(id)?.parentId;
     if (parentId !== undefined) touchedParents.add(parentId);
   }
-  for (const id of snapshot.deletedIds) touchedParents.add(id);
+  // 手順 1 で居ない区間を切った上位領域と、切った区間にその上位領域だったもの（消えない上位領域の後の記録の
+  // 子の並びから、居ない年の分を外す）。
+  for (const id of parentsToResyncAfterCut(root.histories, emptiedParents, calendar)) touchedParents.add(id);
   const freshAggregates = new Set<FeatureId>();
   for (const id of snapshot.createdIds) {
     const created = afterById.get(id);

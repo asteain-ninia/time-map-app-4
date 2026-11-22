@@ -59,7 +59,7 @@ export interface TimeInterval {
 }
 
 /** 錨 `i` が実際に効く終わり（自分の終わりか、次の錨の始まりの早いほう）。 */
-function effectiveEnd(
+export function effectiveEnd(
   entries: readonly AnchorEntry[],
   i: number,
   calendar: Calendar,

@@ -1,14 +1,19 @@
-// UI layer (reparent): **所属変更の板が出す、後の記録への引き継ぎの予告**（B160）。
+// UI layer (reparent): **所属変更の板が出す、後の記録への引き継ぎの予告**（B160）と、自動で消える集約地物が
+// 再び現れる年の予告（B229）。
 //
-// 年の計算は確定と同じ（`domain/affiliation/parent-carry.ts` の `planParentCarry` を、確定と同じく
-// 確定の前の記録に当てる。教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
+// 年の計算は確定と同じ（`domain/affiliation/parent-carry.ts` の `planParentCarry` と
+// `domain/affiliation/emptied-parents.ts` の `planEmptiedParents` を、確定と同じく確定の前の記録に当てる。
+// 教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
 
+import { resolveAt } from '../../domain/anchor-series';
+import { aggregatesEmptiedByMove, planEmptiedParents } from '../../domain/affiliation/emptied-parents';
 import {
   createdAggregateEndsAt,
   planParentCarry,
   CARRY_DESTINATION,
   type CarryDestination,
 } from '../../domain/affiliation/parent-carry';
+import { featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -16,7 +21,7 @@ import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { formatTimePoint } from '../timeline/time-display';
 
-import { REPARENT_STRINGS } from './strings';
+import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 
 /** 年の並びを古い順・重なりなしにして文字にする。 */
 function yearLabels(times: readonly TimePoint[], calendar: Calendar): string[] {
@@ -33,7 +38,7 @@ function yearLabels(times: readonly TimePoint[], calendar: Calendar): string[] {
 /**
  * `at` に `targetIds` を `destination` へ移すときの予告の文（無ければ空）。
  * 1. 後の記録にも新しい所属を入れる年、2. 所属が別に決まっているので止まる年、
- * 3. 新しく作る上位領域が下位領域を全部失って終わる年。
+ * 3. 新しく作る上位領域が下位領域を全部失って終わる年、4. 自動で消える集約地物が再び現れる年。
  */
 export function reparentCarryNotice(
   histories: readonly FeatureHistory[],
@@ -60,5 +65,35 @@ export function reparentCarryNotice(
     const end = createdAggregateEndsAt(plans, calendar);
     if (end !== null) lines.push(REPARENT_STRINGS.previewCreatedEnds(formatTimePoint(end)));
   }
+  // 自動で消える集約地物（その年の地物から数える。板の「自動で消えます」の文と同じ 1 本）が再び現れる年。
+  const features: Feature[] = [];
+  for (const h of histories) {
+    const r = resolveAt(h.series, at, calendar);
+    if (r.kind === 'present') features.push(...r.entry.anchor.snapshot.features);
+  }
+  const gaining =
+    destination.kind === CARRY_DESTINATION.Existing
+      ? destination.parentId
+      : destination.kind === CARRY_DESTINATION.Created
+        ? destination.underId
+        : undefined;
+  const emptied = aggregatesEmptiedByMove(features, targetIds, gaining);
+  const returning = planEmptiedParents(histories, emptied, plans, destination, at, calendar).flatMap((p) =>
+    p.emptiedAtStart && p.returnsAt !== null ? [{ featureId: p.featureId, at: p.returnsAt }] : [],
+  );
+  const years = [...returning.map((r) => r.at)].sort((a, b) => compare(a, b, calendar));
+  years.forEach((year, i) => {
+    const previous = years[i - 1];
+    if (previous !== undefined && compare(previous, year, calendar) === 0) return;
+    const names = returning
+      .filter((r) => compare(r.at, year, calendar) === 0)
+      .map((r) => {
+        const feature = features.find((f) => f.id === r.featureId);
+        return feature === undefined ? '' : featureDisplayName(feature);
+      });
+    lines.push(
+      REPARENT_STRINGS.previewEmptiedReturns(names.join(REPARENT_TEXT.nameSeparator), formatTimePoint(year)),
+    );
+  });
   return lines;
 }
