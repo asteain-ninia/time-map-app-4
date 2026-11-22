@@ -50,7 +50,12 @@ import { isMultiPolygonEmpty, quantizedEqual, type GeoMultiPolygon } from '../ge
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { buildDirectDomainShape, collectLeafShapeVertices } from '../promotion/direct-domain';
+import {
+  buildDirectDomainShape,
+  builtDirectDomainShapeKey,
+  collectLeafShapeVertices,
+  type DirectDomainIdPorts,
+} from '../promotion/direct-domain';
 import {
   deterministicMint,
   effectiveStateAt,
@@ -59,6 +64,7 @@ import {
   splitHistoryAt,
 } from '../promotion/materialize-over-time';
 import { commonPartsAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../promotion/subtract-across-seam';
+import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -183,9 +189,131 @@ function childShapeChangeTimes(root: DomainProject, childId: FeatureId, calendar
   return out;
 }
 
+/** 直轄領の錨 1 つを新しい面で削った結果。 */
+type CarveOutcome =
+  /** 触らない: 新しい面が居ない・重ならない・形が解けない・削れない。 */
+  | { readonly kind: 'untouched' }
+  /** 覆い尽くされた: この区間から直轄領を無くす。 */
+  | { readonly kind: 'covered' }
+  | {
+      readonly kind: 'carved';
+      readonly shape: Shape;
+      /** 削った形が引く頂点の体（使い回したものも、新しく採番したものも）。 */
+      readonly vertices: readonly Vertex[];
+      /** そのうち、この削りで新しく採番した頂点。 */
+      readonly minted: readonly Vertex[];
+    };
+
+/** 直轄領 1 つを削る間、変わらない入力。 */
+interface CarveContext {
+  readonly root: DomainProject;
+  readonly parentId: FeatureId;
+  readonly childId: FeatureId;
+  readonly ddId: FeatureId;
+  /** 新しい面の居る区間。 */
+  readonly presence: readonly TimeInterval[];
+  readonly calendar: Calendar;
+}
+
+/**
+ * 直轄領の錨 `entry` を、その始まりの年の新しい面で削る。`mintedEarlier` は前の錨の削りで採番した頂点で、照合で
+ * 最後に当てる（直轄領と新しい面の頂点が先。消えた点を辺へ戻す候補には入れない。辺の上に余計な点を足さない）。
+ */
+function carveEntry(
+  context: CarveContext,
+  entry: AnchorEntry,
+  ports: DirectDomainIdPorts,
+  mintedEarlier: readonly Vertex[],
+): CarveOutcome {
+  const { root, parentId, childId, ddId, presence, calendar } = context;
+  if (!inside(entry.start, presence, calendar)) return { kind: 'untouched' };
+  const dd = entry.anchor.snapshot.features.find((f) => f.id === ddId);
+  if (dd === undefined || dd.kind !== FEATURE_KIND.Leaf || dd.parentId !== parentId) return { kind: 'untouched' };
+  const state = effectiveStateAt(root, entry.start, calendar);
+  const child = state.features.find((f) => f.id === childId);
+  if (child === undefined || child.kind !== FEATURE_KIND.Leaf) return { kind: 'untouched' };
+  // 直轄領の頂点は、この錨の自分の頂点を正とする（保存されるのはこちら）。
+  const own = entry.anchor.snapshot.vertices;
+  const ddStore = createVertexStore([...state.store.byId.values(), ...own.byId.values()]);
+  const ddShape = resolveLeafShape(dd.shape, ddStore);
+  const childShape = resolveLeafShape(child.shape, state.store);
+  if (ddShape === undefined || childShape === undefined) return { kind: 'untouched' };
+  // 直轄領の自分の頂点を先に、新しい面の頂点をあとに並べる。削って新しく生まれる境の角は新しい面の
+  // 角そのものなので、座標の照合で新しい面の id に当たる（B192。1 人目の `buildDirectDomainForLeaf` と
+  // 同じ決まり。あとで新しい面の角を動かすと直轄領も一緒に動く）。
+  const ddVertices: Vertex[] = [
+    ...collectLeafShapeVertices(new Map([[dd.id, dd]]), new Map(), ddStore, [dd.id]),
+    ...collectLeafShapeVertices(new Map([[child.id, child]]), new Map(), state.store, [child.id]),
+  ];
+  if (!overlapsAcrossSeam(ddShape, childShape)) return { kind: 'untouched' }; // 重ならない → この錨は触らない。
+  const cut = subtractAcrossSeam(ddShape, childShape, ddVertices.map((v) => v.coordinate));
+  // 削れない → この錨は触らない。重なりが残るが黙って消えはしない: 確定の重なりの検出は足した面が効く
+  // 後の年まで見る（`createLiveAddBinding` の B129 の検出）ので、残った年の「新しい面 × 直轄領」が板に出る。
+  if (cut.kind === 'rejected') return { kind: 'untouched' };
+  if (cut.kind === 'empty') return { kind: 'covered' };
+  const reuse = [...ddVertices, ...mintedEarlier];
+  const built = buildDirectDomainShape(cut.shape, ports, reuse);
+  if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, cut.area)) return { kind: 'untouched' };
+  const known = new Set(reuse.map((v) => v.id));
+  return {
+    kind: 'carved',
+    shape: built.shape,
+    vertices: built.vertices,
+    minted: built.vertices.filter((v) => !known.has(v.id)),
+  };
+}
+
+/**
+ * 新しい面の形が変わる年 `shapeTimes` のうち、直轄領の系列 `original` を **割る必要のある年**: その年の新しい面で
+ * 削った直轄領（座標と、その点で引く頂点 id）が、すぐ前の区間の削った結果と違う年。
+ *
+ * 新しい面の形が変わっても、削った結果が同じ年では割らない（B208）。親の外へはみ出した面の、外の角だけが吸着先と
+ * 一緒に動く年がこれに当たる（直轄領に掛かる部分は変わらない）。割ると、中身の同じ錨が直轄領の時間軸に増えた。
+ * 比べる鍵は、直轄領を **作る** とき（`promote.ts` の `directDomainShapeKey`）と同じ 1 本
+ * （`builtDirectDomainShapeKey`）で、座標だけでなく引く id も見る（新しい面の境の角の id だけが同じ座標で
+ * 付け替わる年は割る。B205 と同じ）。
+ *
+ * 試しに全部の年で割って片ごとに削り、前の片と結果が同じ年を落とす（続けて同じなら続けて落ちる）。直轄領の錨が
+ * もともと始まる年と、新しい面の居る年の境目 `presenceBoundaries` は、ここでは決めない（どちらも必ず境目になる）。
+ */
+function shapeTimesThatChangeCarve(
+  context: CarveContext,
+  original: FeatureHistory,
+  presenceBoundaries: readonly TimePoint[],
+  shapeTimes: readonly TimePoint[],
+): TimePoint[] {
+  if (shapeTimes.length === 0) return [];
+  const { root, calendar } = context;
+  const sameTime = (a: TimePoint, b: TimePoint): boolean => compare(a, b, calendar) === 0;
+  const trial = splitHistoryAt(original, [...presenceBoundaries, ...shapeTimes], calendar).series.entries;
+  // 試しの採番も、本番と同じくプロジェクトの id を避ける（本物の id と同じ文字列を振ると、照合と鍵が狂う）。
+  // 試しに採番した頂点の id は鍵に入れない（本番で採番し直す）。
+  const mint = deterministicMint(root);
+  const ports: DirectDomainIdPorts = {
+    nextVertexId: () => asVertexId(mint('v')),
+    nextRingId: () => asRingId(mint('r')),
+  };
+  const keyOf = (entry: AnchorEntry): string => {
+    const outcome = carveEntry(context, entry, ports, []);
+    if (outcome.kind !== 'carved') return outcome.kind;
+    return builtDirectDomainShapeKey(outcome.shape, outcome.vertices, new Set(outcome.minted.map((v) => v.id)));
+  };
+  const out: TimePoint[] = [];
+  for (const t of shapeTimes) {
+    if (presenceBoundaries.some((b) => sameTime(b, t))) continue;
+    if (original.series.entries.some((e) => sameTime(e.start, t))) continue;
+    const i = trial.findIndex((e) => sameTime(e.start, t));
+    // 直轄領の錨が効いていない年は、試しでも割れていない（境目にしても何も起きない）。
+    if (i <= 0) continue;
+    if (keyOf(trial[i - 1]!) !== keyOf(trial[i]!)) out.push(t);
+  }
+  return out;
+}
+
 /**
  * 手順 2: `parentId` の直轄領（自分の系列を持つもの）から、`childId` を、`childId` が居る年の全部の錨で削る。
- * 割る年は、新しい面の居る年の境目と、新しい面の形が変わる年（{@link childShapeChangeTimes}）。
+ * 割る年は、新しい面の居る年の境目と、新しい面の形が変わる年（{@link childShapeChangeTimes}）のうち削った結果が
+ * 変わる年（{@link shapeTimesThatChangeCarve}）。
  * 削れない形（差分が解けない・面積が合わない）の錨は触らない（重なりが残り、確定の重なりの板に出る）。
  */
 function carveDirectDomains(
@@ -196,16 +324,17 @@ function carveDirectDomains(
 ): DomainProject {
   const presence = featurePresence(root.histories, childId, calendar);
   if (presence.length === 0) return root;
-  const boundaries: TimePoint[] = [];
+  const presenceBoundaries: TimePoint[] = [];
   for (const iv of presence) {
-    boundaries.push(iv.start);
-    if (iv.end !== null) boundaries.push(iv.end);
+    presenceBoundaries.push(iv.start);
+    if (iv.end !== null) presenceBoundaries.push(iv.end);
   }
   // 新しい面の形が変わる年でも割る。吸着先が後の年に動く頂点へ吸着して描くと、追加の確定が新しい面の錨を
   // その年で割り、先の片は動いた先の座標で持つ（吸着先と一緒に動く。所有者の裁定 2026-11-08。B154）。居る年の
   // 境目だけで割ると、直轄領はその年も描いた年の形で削られたままになり、動いて広がったぶんが直轄領と重なって
   // 確定の重なりの板に出た。形の変わらない錨（名前の変更など）では割らない（中身の同じ錨を増やさない。審査の 3(b)）。
-  boundaries.push(...childShapeChangeTimes(root, childId, calendar));
+  // 形が変わっても、削った結果の変わらない年では割らない（B208。直轄領ごとに下で決める）。
+  const shapeTimes = childShapeChangeTimes(root, childId, calendar);
   const isOwnDirectDomain = (h: FeatureHistory): boolean =>
     h.series.entries.some((e) =>
       e.anchor.snapshot.features.some(
@@ -215,7 +344,10 @@ function carveDirectDomains(
   if (!root.histories.some(isOwnDirectDomain)) return root;
 
   const mint = deterministicMint(root);
-  const ports = { nextVertexId: () => asVertexId(mint('v')), nextRingId: () => asRingId(mint('r')) };
+  const ports: DirectDomainIdPorts = {
+    nextVertexId: () => asVertexId(mint('v')),
+    nextRingId: () => asRingId(mint('r')),
+  };
   let changed = false;
   const histories: FeatureHistory[] = [];
   for (const original of root.histories) {
@@ -224,8 +356,13 @@ function carveDirectDomains(
       continue;
     }
     const ddId = original.featureId;
-    // 新しい面の居る区間の境目で、直轄領の錨を割る（区間の外の年には触らない）。
-    const split = splitHistoryAt(original, boundaries, calendar);
+    const context: CarveContext = { root, parentId, childId, ddId, presence, calendar };
+    // 新しい面の居る区間の境目と、削った結果の変わる年で、直轄領の錨を割る（区間の外の年には触らない）。
+    const split = splitHistoryAt(
+      original,
+      [...presenceBoundaries, ...shapeTimesThatChangeCarve(context, original, presenceBoundaries, shapeTimes)],
+      calendar,
+    );
     const entries = [...split.series.entries];
     const cuts: TimeInterval[] = [];
     // 割っただけでは「変えた」と数えない（新しい面が直轄領に重ならないとき、中身の同じ錨が 1 本増えていた。
@@ -236,46 +373,23 @@ function carveDirectDomains(
     // （B198）は前の年の id を引いたまま、後の年の直轄領とは共有が切れた。
     const mintedEarlier: Vertex[] = [];
     entries.forEach((entry, i) => {
-      if (!inside(entry.start, presence, calendar)) return;
-      const dd = entry.anchor.snapshot.features.find((f) => f.id === ddId);
-      if (dd === undefined || dd.kind !== FEATURE_KIND.Leaf || dd.parentId !== parentId) return;
-      const state = effectiveStateAt(root, entry.start, calendar);
-      const child = state.features.find((f) => f.id === childId);
-      if (child === undefined || child.kind !== FEATURE_KIND.Leaf) return;
-      // 直轄領の頂点は、この錨の自分の頂点を正とする（保存されるのはこちら）。
-      const own = entry.anchor.snapshot.vertices;
-      const ddStore = createVertexStore([...state.store.byId.values(), ...own.byId.values()]);
-      const ddShape = resolveLeafShape(dd.shape, ddStore);
-      const childShape = resolveLeafShape(child.shape, state.store);
-      if (ddShape === undefined || childShape === undefined) return;
-      // 直轄領の自分の頂点を先に、新しい面の頂点をあとに並べる。削って新しく生まれる境の角は新しい面の
-      // 角そのものなので、座標の照合で新しい面の id に当たる（B192。1 人目の `buildDirectDomainForLeaf` と
-      // 同じ決まり。あとで新しい面の角を動かすと直轄領も一緒に動く）。
-      const ddVertices: Vertex[] = [
-        ...collectLeafShapeVertices(new Map([[dd.id, dd]]), new Map(), ddStore, [dd.id]),
-        ...collectLeafShapeVertices(new Map([[child.id, child]]), new Map(), state.store, [child.id]),
-      ];
-      if (!overlapsAcrossSeam(ddShape, childShape)) return; // 重ならない → この錨は触らない。
-      const cut = subtractAcrossSeam(ddShape, childShape, ddVertices.map((v) => v.coordinate));
-      // 削れない → この錨は触らない。重なりが残るが黙って消えはしない: 確定の重なりの検出は足した面が効く
-      // 後の年まで見る（`createLiveAddBinding` の B129 の検出）ので、残った年の「新しい面 × 直轄領」が板に出る。
-      if (cut.kind === 'rejected') return;
-      if (cut.kind === 'empty') {
+      const outcome = carveEntry(context, entry, ports, mintedEarlier);
+      if (outcome.kind === 'untouched') return;
+      touched = true;
+      if (outcome.kind === 'covered') {
         // 覆い尽くされた: この錨の区間から直轄領を無くす。
         cuts.push({ start: entry.start, end: entryEffectiveEnd(entries, i, calendar) });
-        touched = true;
         return;
       }
-      // 前の錨で採番した頂点は、照合で最後に当てる（直轄領と新しい面の頂点が先。消えた点を辺へ戻す候補には
-      // 入れない。辺の上に余計な点を足さない）。
-      const built = buildDirectDomainShape(cut.shape, ports, [...ddVertices, ...mintedEarlier]);
-      if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, cut.area)) return;
-      const known = new Set([...ddVertices, ...mintedEarlier].map((v) => v.id));
-      for (const v of built.vertices) if (!known.has(v.id)) mintedEarlier.push(v);
-      const carved = createLeafFeature(dd.id, dd.attributes, dd.color, built.shape, commonOptionalOf(dd));
-      const features = entry.anchor.snapshot.features.map((f) => (f.id === ddId ? carved : f));
+      mintedEarlier.push(...outcome.minted);
+      const snapshot = entry.anchor.snapshot;
+      const features = snapshot.features.map((f) =>
+        f.id === ddId && f.kind === FEATURE_KIND.Leaf
+          ? createLeafFeature(f.id, f.attributes, f.color, outcome.shape, commonOptionalOf(f))
+          : f,
+      );
       const vertices = pruneVertexStore(
-        createVertexStore([...own.byId.values(), ...built.vertices]),
+        createVertexStore([...snapshot.vertices.byId.values(), ...outcome.vertices]),
         features,
       );
       entries[i] = {
@@ -283,7 +397,6 @@ function carveDirectDomains(
         start: entry.start,
         end: entry.end,
       };
-      touched = true;
     });
     if (!touched) {
       histories.push(original);

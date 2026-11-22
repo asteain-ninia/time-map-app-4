@@ -268,9 +268,10 @@ function childSetKey(childIds: readonly FeatureId[]): string {
  * 付け替わる年は割る（B205）。子の並びも作るときと同じ（並べ替えると、同じ座標に別 id の子の頂点があるとき、
  * 鍵と作る直轄領で勝つ id が違った。GPT の審査）。作れない形はその旨を鍵にする（作るときに失敗して入力をそのまま返す）。
  *
- * 後始末の手順 2（`editing/settle-after-add.ts` の `childShapeChangeTimes`）は、既にある直轄領を削るために
- * 新しい面 1 つの自分の錨どうしを比べる。ここは直轄領を **作る** ために、その年に効いている全部の子から作る形を
- * 比べる（居候の子・集約地物の子も含む）。比べる物が違うので別の関数（どちらも id と座標の両方を見る）。
+ * 後始末の手順 2（`editing/settle-after-add.ts` の `shapeTimesThatChangeCarve`）は、既にある直轄領を新しい面 1 つで
+ * **削った** 結果を比べる。ここは直轄領を **作る** ために、その年に効いている全部の子から作る形を比べる（居候の子・
+ * 集約地物の子も含む）。組み立てる元が違うので別の関数だが、組み立てた形から鍵を作る所は同じ 1 本
+ * （`direct-domain.ts` の `builtDirectDomainShapeKey`。id と座標の両方を見る）。
  */
 function childShapeKey(targetId: FeatureId, children: ChildrenAt): string {
   const leaf = children.features.find((f): f is LeafFeature => f.id === targetId && f.kind === FEATURE_KIND.Leaf);

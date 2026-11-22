@@ -38,7 +38,6 @@ import {
 } from '../geo/index';
 import {
   isOk,
-  quantizeCoordinate,
   union as geoUnion,
   type GeoMultiPolygon,
 } from '../geometry/index';
@@ -51,7 +50,6 @@ import {
   asFeatureId,
   asRingId,
   asVertexId,
-  idToString,
   type FeatureId,
   type RingId,
   type VertexId,
@@ -59,7 +57,12 @@ import {
 import { nextRawId, type IdGeneratorState, type TimeSource } from '../id-generator';
 import type { Vertex, VertexStore } from '../vertex';
 import { setVertex } from '../vertex';
-import { buildDirectDomainShape, collectLeafShapeVertices, directDomainName } from './direct-domain';
+import {
+  buildDirectDomainShape,
+  builtDirectDomainShapeKey,
+  collectLeafShapeVertices,
+  directDomainName,
+} from './direct-domain';
 import { shapeKeepsArea, subtractAcrossSeam } from './subtract-across-seam';
 
 // ---------------------------------------------------------------------------
@@ -308,28 +311,27 @@ export function directDomainShapeKey(
   store: VertexStore,
   childIds: readonly FeatureId[],
 ): string | undefined {
-  // 新しく採番する点は、鍵では id を持たない（年ごとに採番し直すので比べない）。実在の id とぶつからない印で採る。
-  const MINTED = '\u0000minted:';
+  // 新しく採番する点は、鍵では id を持たない（年ごとに採番し直すので比べない）。見分けるのは **ここで振った頂点 id の
+  // 集合** で、id の形（接頭辞）では見分けない（B214。同じ接頭辞を持つ本物の id が同じ座標で付け替わっても鍵が
+  // 変わらなかった）。仮の id は頂点ストアに既にある id を避けて振る（本物の id と同じ文字列になると、その本物の
+  // 点が「振った点」と読まれる）。輪・地物の仮の id は鍵に入らないので、頂点とは別の連番で振る。
   let n = 0;
-  const mint = (): string => `${MINTED}${String((n += 1))}`;
+  const minted = new Set<VertexId>();
+  const mintVertex = (): VertexId => {
+    let id = asVertexId(`\u0000minted:${String((n += 1))}`);
+    while (store.byId.has(id)) id = asVertexId(`\u0000minted:${String((n += 1))}`);
+    minted.add(id);
+    return id;
+  };
+  let others = 0;
   const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, {
-    nextVertexId: () => asVertexId(mint()),
-    nextRingId: () => asRingId(mint()),
-    nextFeatureId: () => asFeatureId(mint()),
+    nextVertexId: mintVertex,
+    nextRingId: () => asRingId(`key-ring-${String((others += 1))}`),
+    nextFeatureId: () => asFeatureId(`key-feature-${String((others += 1))}`),
   });
   if (result.kind === 'unresolved') return undefined;
   if (result.kind === 'empty') return JSON.stringify('empty');
-  const bodies = new Map(result.newVertices.map((v) => [v.id, v] as const));
-  const rings = result.directDomain.shape.rings.map((ring) => {
-    const points = ring.vertexIds.map((vid) => {
-      const body = bodies.get(vid);
-      const q = body === undefined ? undefined : quantizeCoordinate(body.coordinate);
-      const id = idToString(vid);
-      return JSON.stringify([q?.lon ?? null, q?.lat ?? null, id.startsWith(MINTED) ? null : id]);
-    });
-    return JSON.stringify([ring.kind, canonicalRingStart(points)]);
-  });
-  return JSON.stringify(rings.sort());
+  return builtDirectDomainShapeKey(result.directDomain.shape, result.newVertices, minted);
 }
 
 /** 直轄領が座標の照合で使い回す頂点: 元の面の頂点を先に、子孫の末端の頂点をあとに（上の注記）。 */
@@ -343,16 +345,6 @@ function directDomainReuseVertices(
     ...collectLeafShapeVertices(new Map([[leaf.id, leaf]]), new Map(), store, [leaf.id]),
     ...collectLeafShapeVertices(forest.byId, forest.childrenOf, store, childIds),
   ];
-}
-
-/** 輪の点の並びを、いちばん小さい点から始まるように回す（向きは変えない）。 */
-function canonicalRingStart(points: readonly string[]): readonly string[] {
-  if (points.length === 0) return points;
-  let start = 0;
-  points.forEach((p, i) => {
-    if (p < points[start]!) start = i;
-  });
-  return [...points.slice(start), ...points.slice(0, start)];
 }
 
 // ---------------------------------------------------------------------------
