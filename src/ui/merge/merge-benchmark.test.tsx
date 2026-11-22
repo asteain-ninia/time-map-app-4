@@ -1,10 +1,10 @@
 // REAL-DATA merge-flow benchmark for the derle world map (A5 — 実機報告「結合が重たい」).
 //
-// PURPOSE: the間引かない実データ `derle-world-full.gimoza`（722 地物・共有頂点 99,314）で
+// PURPOSE: the間引かない実データ `derle-world-full-2026-08-16.gimoza`（フル解像度）で
 // ユーザーが「地物の結合(merge)操作が重たい」と報告した。結合フロー全体
 // (buildMergeProposal → applyMergeProposal → 整合性検証(spatial) → undo command 生成) の
 // どの層が支配的かを実測で確定するため、UI(React) を起動せず純 TS 層でホットスポットを
-// 計測する。比較用に間引き版 `derle-world.gimoza`（16,546）も同じ計測にかける。
+// 計測する。比較用に間引き版 `derle-world-2026-08-16.gimoza` も同じ計測にかける。
 //
 // STYLE (既存 derle-benchmark.test.ts の流儀を踏襲): 壁時計を CI で ASSERT しない
 // (マシン依存)。performance.now() で各項目ウォームアップ 1 + 計測 3 回の中央値を
@@ -64,8 +64,8 @@ import { featuresAt, verticesAt, clearLiveLookupCache } from '../live-lookup';
 const TMAP_DIR = process.env.DERLE_TMAP_DIR;
 
 const CASES = [
-  { key: 'full', file: 'derle-world-full.gimoza', note: '99,314 shared vertices' },
-  { key: 'simplified', file: 'derle-world.gimoza', note: '16,546 shared vertices' },
+  { key: 'full', file: 'derle-world-full-2026-08-16.gimoza', note: 'full resolution' },
+  { key: 'simplified', file: 'derle-world-2026-08-16.gimoza', note: 'simplified (target 16,500 vertices)' },
 ] as const;
 
 /** All derle features are present at every time (verified in derle-benchmark). */

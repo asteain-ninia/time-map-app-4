@@ -1,10 +1,10 @@
 // REAL-DATA hotspot benchmark for the derle world map (NFR 5.1 / 5.2 / 5.8).
 //
 // PURPOSE (次の最適化ユニットの対象決定材料): the間引かない実データ
-// `derle-world-full.gimoza`（722 地物・共有頂点 99,314）はアプリで実用速度が出ない、と
+// `derle-world-full-2026-08-16.gimoza`（フル解像度）はアプリで実用速度が出ない、と
 // 報告された。どの層が支配的かを実測で確定するため、UI(React)を起動せず純 TS 層 +
-// fake-canvas でホットスポットを計測する。比較用に間引き版 `derle-world.gimoza`
-// （共有頂点 16,546）も同じ計測にかける。
+// fake-canvas でホットスポットを計測する。比較用に間引き版 `derle-world-2026-08-16.gimoza`
+// も同じ計測にかける。E2E と同じ 2026-08-16 版を読む（08-09 版は README の「検証」の注意どおり測らない）。
 //
 // STYLE (既存ベンチ流儀の踏襲): feature-benchmark.test.ts / spatial/benchmark.test.ts と
 // 同じく、壁時計 60FPS を CI で ASSERT しない（マシン依存）。performance.now() で
@@ -15,7 +15,7 @@
 // 無ければ test.skip（CI で赤にならない）。フォールバック既定値は置かない — 置くと
 // このマシンでは通常の `npm run test` に本ベンチ（数分）が毎回混入する
 // (Codex レビュー指摘 #6)。実行例:
-//   DERLE_TMAP_DIR=C:/!WORKSPACE/time-map-app/derle-import npx vitest run src/ui/map/derle-benchmark.test.ts
+//   DERLE_TMAP_DIR=E:/WORKSPACE/time-map-app-4/derle-import npx vitest run src/ui/map/derle-benchmark.test.ts
 //
 // PLACEMENT: このベンチはアプリが実際に走らせるホットスポット（committed-features /
 // display-resolution-cache / live-hit-test / live-existence — すべて ui 層）を直接
@@ -93,8 +93,8 @@ import { liveHitTestAt } from './live-hit-test';
 const TMAP_DIR = process.env.DERLE_TMAP_DIR;
 
 const CASES = [
-  { key: 'full', file: 'derle-world-full.gimoza', note: '99,314 shared vertices' },
-  { key: 'simplified', file: 'derle-world.gimoza', note: '16,546 shared vertices' },
+  { key: 'full', file: 'derle-world-full-2026-08-16.gimoza', note: 'full resolution' },
+  { key: 'simplified', file: 'derle-world-2026-08-16.gimoza', note: 'simplified (target 16,500 vertices)' },
 ] as const;
 
 /** The map surface the app measures at (matches the synthetic harness VP). */

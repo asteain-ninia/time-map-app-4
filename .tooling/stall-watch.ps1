@@ -1,5 +1,8 @@
 # Stall watch for long unattended runs (no LLM involved).
-# Run every 10 minutes by Task Scheduler (task "gimoza-stall-watch").
+# Not installed permanently (owner ruling 2026-10-31). Register it only for a long unattended run,
+# with an end date, and add your own notification: this script only writes a log line and notifies no one.
+# The schtasks one-liner (run via stall-watch.vbs, task name "gimoza-stall-watch") is in the increment-7 progress note
+# under docs/ui-redesign (section 12.4, item 1).
 # If the newest commit on any branch is older than the threshold, append one line to
 # .tooling/stall-watch.log (at most once per hour per stalled commit).
 # Every run overwrites .tooling/stall-watch.heartbeat.log so we can see the watcher itself is alive.
