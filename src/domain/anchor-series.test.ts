@@ -8,6 +8,7 @@ import {
   applyPastEdit,
   changeStart,
   createAnchorEntry,
+  createSeriesResolver,
   deleteAnchor,
   normalizeSeries,
   resolveAt,
@@ -27,6 +28,7 @@ import { createBasicAttributes, createColorInfo } from './attributes';
 import { createCoordinate } from './coordinate';
 import { createPointFeature } from './feature';
 import { getCalendar } from './time/calendar';
+import { normalize } from './time/normalized';
 import { asAnchorId, asFeatureId, asVertexId } from './ids';
 import {
   timePointYear,
@@ -522,6 +524,41 @@ describe('resolveAt on an unsorted series (corrupt/legacy persistence input)', (
             // Same start time selected (ties cannot occur in a valid series).
             expect(actual.entry.start).toEqual(expected.entry.start);
             expect(actual.entry.anchor.id).toBe(expected.entry.anchor.id);
+          }
+        },
+      ),
+    );
+  });
+});
+
+// --- createSeriesResolver: 始まりを 1 度だけ正規化した resolveAt（B177） ---------------
+
+describe('createSeriesResolver は resolveAt と同じ錨を返す（B177）', () => {
+  it('並べ替えた系列・同じ始まりの錨を足した系列でも、どの時刻でも同じ答え', () => {
+    fc.assert(
+      fc.property(
+        anchorSeriesArb(cal),
+        fc.array(fc.integer({ min: -1000, max: 5000 }), { minLength: 1, maxLength: 8 }),
+        fc.integer({ min: 0, max: 2 ** 31 - 1 }),
+        fc.boolean(),
+        (sorted, queryYears, shuffleSeed, withTie) => {
+          const arr = [...sorted.entries];
+          // 壊れた系列: 同じ始まりの錨をもう 1 本（resolveAt は後のほうを選ぶ）。
+          if (withTie) arr.push(createAnchorEntry(makeAnchor(9001, '-tie'), arr[0]!.start, null));
+          for (let i = arr.length - 1; i > 0; i--) {
+            const j = ((shuffleSeed * (i + 1)) >>> 0) % (i + 1);
+            [arr[i], arr[j]] = [arr[j]!, arr[i]!];
+          }
+          const series: AnchorSeries = { entries: arr };
+          const resolve = createSeriesResolver(series, cal);
+          for (const year of queryYears) {
+            const query = timePointYear(year);
+            const expected = resolveAt(series, query, cal);
+            const actual = resolve(normalize(query, cal));
+            expect(actual.kind).toBe(expected.kind);
+            if (expected.kind === 'present' && actual.kind === 'present') {
+              expect(actual.entry).toBe(expected.entry);
+            }
           }
         },
       ),

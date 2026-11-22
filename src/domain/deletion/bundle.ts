@@ -20,20 +20,21 @@
 //
 // 純粋: 入力を変更せず新しい histories を返す。
 
-import { createAnchor, createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
-import { resolveAt, type AnchorEntry } from '../anchor-series';
+import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
+import { createSeriesResolver, type AnchorEntry } from '../anchor-series';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { createDeleteFeatureCommand, isNoOpDeletion } from './command';
 import {
   createDeletionState,
+  type DeletionBundle,
   type DeletionBundleSlot,
   type DeletionState,
 } from './state';
@@ -58,8 +59,9 @@ function timeKey(t: TimePoint): string {
  * 系列の並びから、錨を「その時刻の全系列の束」に載せた削除の見方を組む（純粋）。
  *
  * 束は **相異なる開始時刻ごとに 1 つ**: その時刻に効いている各系列の錨の地物を系列の順に
- * 連結し、頂点も同じ順に重ねる（後の系列が勝つ ―― 画面の束ね方と同じ）。錨 (h, e) は、
- * e が自分の開始時刻に系列 h で効いている錨なら、その時刻の束の「h の範囲」に載る。
+ * 連結し、頂点も同じ順に重ねる（後の系列が勝つ ―― 画面の束ね方と同じ。頂点の表は判定が
+ * 読むときに組む）。錨 (h, e) は、e が自分の開始時刻に系列 h で効いている錨なら、その時刻の
+ * 束の「h の範囲」に載る。
  * 同じ時刻に始まる錨は同じ束を共有するので、掃除も判定も束ごとに 1 回で済む
  * （錨ごとに束を作ると、実データ 689 系列で数十秒かかった）。
  *
@@ -81,47 +83,59 @@ export function deletionStateFromHistories(
     /** 系列ごとの、束の地物列の中の範囲（効いていない系列は undefined）。 */
     readonly ranges: readonly ({ readonly from: number; readonly to: number } | undefined)[];
   }
+  // 系列ごとに、錨の始まりを 1 度だけ正規化した引き方（`resolveAt` と同じ規則。B177）。
+  // 束は相異なる始まりの時刻ごとに全部の系列を引くので、引くたびに正規化し直すと重い。
+  const resolvers = histories.map((h) => createSeriesResolver(h.series, calendar));
+  const rowAt = (t: TimePoint): (AnchorEntry | undefined)[] => {
+    const at = normalize(t, calendar);
+    return resolvers.map((resolve) => {
+      const r = resolve(at);
+      return r.kind === 'present' ? r.entry : undefined;
+    });
+  };
   const bundleByTime = new Map<string, Bundle>();
-  const bundles: AnchorSnapshot[] = [];
-  /** その時刻に効いている全系列の錨の地物を系列の順に連結した写し（区間の途中の束）。 */
-  const interiorByTime = new Map<string, AnchorSnapshot>();
-  const snapshotAt = (t: TimePoint): AnchorSnapshot => {
+  const bundles: DeletionBundle[] = [];
+  /** その時刻に効いている全系列の錨の地物を系列の順に連結したもの（区間の途中の束）。 */
+  const interiorByTime = new Map<string, readonly Feature[]>();
+  const featuresAt = (t: TimePoint): readonly Feature[] => {
     const key = timeKey(t);
     const known = bundleByTime.get(key);
-    if (known !== undefined) return bundles[known.index]!;
+    if (known !== undefined) return bundles[known.index]!.features;
     const cached = interiorByTime.get(key);
     if (cached !== undefined) return cached;
     const features: Feature[] = [];
-    const vertices: Vertex[] = [];
-    for (const h of histories) {
-      const r = resolveAt(h.series, t, calendar);
-      if (r.kind !== 'present') continue;
-      features.push(...r.entry.anchor.snapshot.features);
-      for (const v of r.entry.anchor.snapshot.vertices.byId.values()) vertices.push(v);
+    for (const entry of rowAt(t)) {
+      if (entry !== undefined) features.push(...entry.anchor.snapshot.features);
     }
-    const snapshot = createAnchorSnapshot(features, createVertexStore(vertices));
-    interiorByTime.set(key, snapshot);
-    return snapshot;
+    interiorByTime.set(key, features);
+    return features;
   };
   const bundleAt = (t: TimePoint): Bundle => {
     const key = timeKey(t);
     const cached = bundleByTime.get(key);
     if (cached !== undefined) return cached;
-    const row = histories.map((h) => {
-      const r = resolveAt(h.series, t, calendar);
-      return r.kind === 'present' ? r.entry : undefined;
-    });
+    const row = rowAt(t);
     const features: Feature[] = [];
-    const vertices: Vertex[] = [];
     const ranges = row.map((entry) => {
       if (entry === undefined) return undefined;
       const from = features.length;
       features.push(...entry.anchor.snapshot.features);
-      for (const v of entry.anchor.snapshot.vertices.byId.values()) vertices.push(v);
       return { from, to: features.length };
     });
+    // 頂点の表は判定の形の検査だけが読む（確定の経路では読まない）ので、読むときに同じ順で組む。
+    let store: VertexStore | null = null;
+    const vertices = (): VertexStore => {
+      if (store !== null) return store;
+      const all: Vertex[] = [];
+      for (const entry of row) {
+        if (entry === undefined) continue;
+        for (const v of entry.anchor.snapshot.vertices.byId.values()) all.push(v);
+      }
+      store = createVertexStore(all);
+      return store;
+    };
     const bundle: Bundle = { index: bundles.length, row, ranges };
-    bundles.push(createAnchorSnapshot(features, createVertexStore(vertices)));
+    bundles.push({ features, vertices });
     bundleByTime.set(key, bundle);
     return bundle;
   };
@@ -165,17 +179,17 @@ export function deletionStateFromHistories(
     boundaries = [...byKey.values()].sort((a, b) => compare(a, b, calendar));
     return boundaries;
   };
-  const interiorMemo = new Map<number, readonly AnchorSnapshot[]>();
-  const interior = (anchorIndex: number): readonly AnchorSnapshot[] => {
+  const interiorMemo = new Map<number, readonly (readonly Feature[])[]>();
+  const interior = (anchorIndex: number): readonly (readonly Feature[])[] => {
     const hit = interiorMemo.get(anchorIndex);
     if (hit !== undefined) return hit;
     const span = spans[anchorIndex];
     if (span === undefined) return [];
-    const out: AnchorSnapshot[] = [];
+    const out: (readonly Feature[])[] = [];
     for (const t of allBoundaries()) {
       if (compare(t, span.start, calendar) <= 0) continue;
       if (span.end !== null && compare(t, span.end, calendar) >= 0) break;
-      out.push(snapshotAt(t));
+      out.push(featuresAt(t));
     }
     interiorMemo.set(anchorIndex, out);
     return out;

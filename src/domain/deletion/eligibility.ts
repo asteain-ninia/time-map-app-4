@@ -168,7 +168,7 @@ export function judgeDeletion(
   bundleSurvivors.forEach((survivors, k) => {
     const bundle = state.bundling?.bundles[k];
     if (survivors === undefined || bundle === undefined) return;
-    collect(validateHierarchy(survivors, { vertexStore: bundle.vertices }));
+    collect(validateHierarchy(survivors, { vertexStore: bundle.vertices() }));
   });
   if (violating.length > 0) {
     return {

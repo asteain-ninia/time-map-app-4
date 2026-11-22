@@ -9,19 +9,16 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
-import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
-import type { Vertex } from '../vertex';
 
 import {
   deleteFeatureFromHistories,
   seriesInvolvedInDeletion,
   sweepTargetFromHistories,
 } from './bundle';
-import { aggregate, anchorOf, fid, leafTile } from './fixtures';
+import { aggregate, fid, history, leafTile, randomHistories } from './fixtures';
 
 const calendar = getCalendar('gregorian');
 
@@ -84,26 +81,6 @@ function expectSameForEveryTarget(histories: readonly FeatureHistory[]): void {
       sweepOnAll(histories, target),
     );
   }
-}
-
-interface EntrySpec {
-  readonly year: number;
-  readonly end?: number;
-  readonly features: readonly Feature[];
-  readonly vertices: readonly Vertex[];
-}
-
-function history(owner: string, specs: readonly EntrySpec[]): FeatureHistory {
-  return {
-    featureId: fid(owner),
-    series: {
-      entries: specs.map((s, i) => ({
-        anchor: anchorOf(`anchor-${owner}-${String(i)}`, s.features, s.vertices),
-        start: timePointYear(s.year),
-        end: s.end === undefined ? null : timePointYear(s.end),
-      })),
-    },
-  };
 }
 
 /** 最上位の面 1 件の系列（錨は `years` の本数）。 */
@@ -299,78 +276,3 @@ describe('関わらない系列は束に載せず、そのまま返す（B177）
     expect(seriesInvolvedInDeletion(histories, fid('T'))).toEqual([true, true, true, false, true, false]);
   });
 });
-
-/** 種から決まる乱数（mulberry32）。 */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/**
- * でたらめな系列の並び。正しい形に限らない: 親の指す先が居ない・同じ id が別の系列にも居る・
- * 錨ごとに種別や親が違う・同じ始まりの年の錨・終わりのある錨・余りの頂点、を混ぜる。
- */
-function randomHistories(seed: number): FeatureHistory[] {
-  const next = rng(seed);
-  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)]!;
-  const count = 3 + Math.floor(next() * 6);
-  const names = Array.from({ length: count }, (_, i) => `f${String(i)}`);
-  const isAggregate = names.map(() => next() < 0.35);
-  const years = [1000, 1100, 1200, 1300];
-
-  const parentOf = (self: string): string | undefined => {
-    const r = next();
-    if (r < 0.45) return undefined;
-    if (r < 0.5) return 'どこにも居ない親';
-    const other = pick(names);
-    return other === self ? undefined : other;
-  };
-  const copyOf = (name: string, forcedParent?: string): { feature: Feature; vertices: Vertex[] } => {
-    const index = names.indexOf(name);
-    const parent = forcedParent ?? parentOf(name);
-    // まれに、錨ごとに種別が入れ替わる（壊れたデータ）。
-    const asAggregate = next() < 0.05 ? !isAggregate[index] : isAggregate[index];
-    if (asAggregate === true) {
-      const children = names.filter((n) => n !== name && next() < 0.4);
-      return { feature: aggregate(name, children, parent), vertices: [] };
-    }
-    const tile = leafTile(name, index * 20, 0, 10 + Math.floor(next() * 3), 10, parent);
-    return { feature: tile.feature, vertices: tile.vertices };
-  };
-
-  const histories: FeatureHistory[] = [];
-  names.forEach((name, index) => {
-    if (next() < 0.15) return; // 自分の系列を持たない（居候だけ、またはどこにも居ない）
-    const entryCount = 1 + Math.floor(next() * 3);
-    const specs: EntrySpec[] = [];
-    let cursor = Math.floor(next() * 2);
-    for (let k = 0; k < entryCount && cursor < years.length; k += 1) {
-      const year = years[cursor]!;
-      const self = copyOf(name);
-      const features: Feature[] = [self.feature];
-      const vertices: Vertex[] = [...self.vertices];
-      if (isAggregate[index] === true) {
-        for (const other of names) {
-          if (other === name || next() >= 0.3) continue;
-          const resident = copyOf(other, name);
-          features.push(resident.feature);
-          vertices.push(...resident.vertices);
-        }
-      }
-      if (next() < 0.1) vertices.push(...leafTile(`余り${String(k)}`, 900, 0, 10, 10).vertices.slice(0, 1));
-      if (next() < 0.1) vertices.reverse();
-      const end = next() < 0.2 ? year + 50 + Math.floor(next() * 3) * 100 : undefined;
-      specs.push(end === undefined ? { year, features, vertices } : { year, end, features, vertices });
-      // まれに同じ始まりの年をもう 1 本（壊れた系列）。
-      cursor += next() < 0.08 ? 0 : 1 + Math.floor(next() * 2);
-    }
-    if (specs.length > 0) histories.push(history(name, specs));
-  });
-  return histories;
-}
