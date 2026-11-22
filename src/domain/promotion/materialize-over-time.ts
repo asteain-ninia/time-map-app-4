@@ -85,6 +85,12 @@ export function collectRawIds(project: DomainProject): Set<string> {
       }
     }
   }
+  // 吸着の書き置きが指す頂点も避ける（指す頂点が後で消えても書き置きは残る。同じ id を別の頂点に付けると、
+  // 書き置きがその頂点を指してしまう。B213）。
+  for (const m of project.snapMarks ?? []) {
+    ids.add(idToString(m.from));
+    ids.add(idToString(m.to));
+  }
   return ids;
 }
 
