@@ -152,6 +152,12 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
 
     expect(decode).not.toHaveBeenCalled();
     expect(ctx.drawnImages).toContain(PRESET_IMG);
+    // The preset is placed over the WHOLE 2:1 world (360° × 180°, 受け入れ基準 2): fit-all
+    // camera on 800×600 → zoom = 800/360 px/deg.
+    const zoom = 800 / 360;
+    const placed = ctx.drawImages[ctx.drawnImages.lastIndexOf(PRESET_IMG)]!;
+    expect(placed.w).toBeCloseTo(360 * zoom, 5);
+    expect(placed.h).toBeCloseTo(180 * zoom, 5);
 
     ports.dispose();
     mount.remove();

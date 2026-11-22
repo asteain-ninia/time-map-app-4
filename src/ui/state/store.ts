@@ -2357,10 +2357,13 @@ export function createSessionStore<S>(
       // too (the persisted file carries them): a setting changed after THIS save now
       // makes the project read dirty even after an unrelated undo / redo (bughunt2).
       //
-      // 保存済みの基準を作る所は 4 つで、どれも同じ 3 つ（領域・プロジェクト設定・束）と背景地図の
-      // バイトの印を書く: 起動直後（`initialDomainIsSaved`。B195）、読み込み・新規
-      // （reflectLoadedProject）、保存（ここ。いまの店の値）、書き込みの完了（markProjectWritten。
-      // 書いた値。背景地図のバイトの印は下ろさない）。
+      // 保存済みの基準（領域・プロジェクト設定・束）を書く所は 4 つ:
+      //   - 起動直後（`initialDomainIsSaved`。B195）。背景地図のバイトの印は初期値の false のまま。
+      //   - 読み込み・新規（reflectLoadedProject）。バイトの印を下ろす。世代から開いて修復した
+      //     ときは領域の基準を作らない（null ＝ 一度も保存していない扱いで、未保存で始まる）。
+      //   - 保存（ここ）。いまの店の値を基準にし、バイトの印を下ろす。
+      //   - 書き込みの完了（markProjectWritten）。書いた値を基準にし、バイトの印は保つ（書いている
+      //     間に差し替えたかは店から見えない）。
       savedDomain = get().domain;
       savedProjectSettings = get().projectSettings;
       savedBundle = get().ledger.bundle;

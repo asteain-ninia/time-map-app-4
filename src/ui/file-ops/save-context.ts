@@ -8,8 +8,9 @@
 // ONCE (`buildNewProjectContext` / `contextForLoadedFile`), so a path can never be
 //「表示だけ差し替えて保存先を取り残す」(受け入れ基準 4). The unsaved-changes flag is NOT
 // part of it: the single dirty truth is the session store's `projectDirty`
-// (spec §B 単一基準 / 教訓 5.30), which the LOAD / NEW reflect clears in the same
-// transition that swaps the domain.
+// (spec §B 単一基準 / 教訓 5.30), which the LOAD / NEW reflect sets in the same
+// transition that swaps the domain (clean, except a project opened from a backup
+// generation and repaired, which is not on disk and starts dirty).
 //
 // This is pure & framework-free (受け入れ基準 7): the React shell holds an instance
 // and swaps it wholesale; the bundle and its builders are unit-testable with no
