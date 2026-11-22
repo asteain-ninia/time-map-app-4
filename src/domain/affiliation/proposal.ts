@@ -47,6 +47,7 @@ import {
   type NewAggregateSpec,
   type ParentDecision,
 } from './decision';
+import { aggregatesEmptiedByMove } from './emptied-parents';
 import {
   MSG_AFFILIATION_HIERARCHY,
   MSG_AFFILIATION_INTERNAL,
@@ -452,7 +453,12 @@ function buildProposalForLeaves(
   // 張り替えにより全下位領域を失った集約地物を検出して消滅させる。
   // sweep は「明示削除対象」を起点にするが、ここでは明示削除はなく、張り替えで空に
   // なった集約のみを剪定したい。空集約の検出 → 連鎖剪定を sweep に委譲する。
-  const emptied = emptiedAggregateIds(reparented, realized.createdIds);
+  // 空になる集約地物は、押す前の板の予告と同じ 1 本（`aggregatesEmptiedByMove`）で数える。もともと下位領域を
+  // 持たない集約地物（壊れた記録）もここに入る: 下の階層の検査（`validateHierarchy`）は空の集約地物を
+  // 通さないので、残すと関係の無い所属変更まで断ることになる。
+  // 下位領域を得る既にある地物は、行き先そのものか、新しく作る上位領域（いちばん上のもの）の置き場。
+  const gainingId = realized.created.length === 0 ? realized.parentId : realized.created[0]?.parentId;
+  const emptied = new Set<FeatureId>(aggregatesEmptiedByMove(features, targetLeaves, gainingId));
   const swept = sweepAndPruneAnchor(reparented, emptied);
 
   // FR-37 直轄領自動生成 (教訓 5.7 デッドコード結線)。張り替えの結果、形状持ち末端 (leaf)
@@ -680,32 +686,6 @@ function validationVertexStore(
   if (base === undefined) return undefined;
   if (newVertices.length === 0) return base;
   return createVertexStore([...base.byId.values(), ...newVertices]);
-}
-
-/**
- * 張り替え後の地物集合で、全下位領域を失った集約地物の ID を返す。生成したばかりの
- * 新規集約 (createdIds) は、対象がこれから接続される/された側なので空でも消さない…
- * のではなく、結果状態で空ならば消す。ただし「対象を受け取る親」は張り替え済みなので
- * 通常は空にならない。元の集約 (対象を失った側) のみが空になる。判定は結果状態のみ
- * (教訓 5.6): 経路ではなく「直接下位領域 0 件か」で決める。
- *
- * 新規生成した集約が結果として空 (誰も接続されなかった) の場合は、それも消滅対象に
- * 含めると連邦化/自治化で誤って消える恐れがあるため除外する: 新規集約は対象の新親
- * として必ず 1 件以上の対象を受け取る前提で生成される。
- */
-function emptiedAggregateIds(
-  features: readonly Feature[],
-  createdIds: readonly FeatureId[],
-): ReadonlySet<FeatureId> {
-  const forest = buildForest(features);
-  const createdSet = new Set<FeatureId>(createdIds);
-  const out = new Set<FeatureId>();
-  for (const f of features) {
-    if (createdSet.has(f.id)) continue; // 新規集約は剪定対象から除外。
-    if (f.kind !== 'aggregate') continue;
-    if (!hasChildren(forest, f.id)) out.add(f.id); // 結果状態: 下位 0 件 (教訓 5.6)。
-  }
-  return out;
 }
 
 /**
