@@ -1333,7 +1333,7 @@ describe('所属変更で空になって消えた上位領域を、後の年の�
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => ({ ...project(), histories });
   /**
    * 連合 F（国 A ＞ 州 X ＞ 郡 X1）と国 B（郡 C）。3400 年に B が州 X の下へ入る。どれも無期限。
-   * `aRecordAt3400`: 国 A にも 3400 年の記録（改名）を置く。
+   * `aRecordAt3400`: 国 A にも 3400 年の記録を置く。
    */
   function union(aRecordAt3400 = false): DomainProject {
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
@@ -1346,7 +1346,7 @@ describe('所属変更で空になって消えた上位領域を、後の年の�
         aRecordAt3400
           ? [
               [0, a, []],
-              [3400, { ...a, name: 'A-3400' }, []],
+              [3400, a, []],
             ]
           : [[0, a, []]],
       ),
