@@ -39,8 +39,7 @@ import { checkConsistency, type DomainProject, type FeatureHistory } from '../..
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
-import { createAnchorIntervalCommandForRoot, createLiveMergeBinding, type DomainRoot } from '../consistency-binding';
-import { buildEndHereIntent } from '../property/index';
+import { createLiveMergeBinding } from '../consistency-binding';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 
@@ -132,31 +131,44 @@ function mergeAt3200(
   decision: ParentDecision = parentExisting(fid('B')),
   targetIds: readonly FeatureId[] = [fid('X1'), fid('C')],
 ): DomainProject {
-  const { proposal, ids } = proposeAt3200(root, decision, targetIds);
+  return mergeAt(root, 3200, decision, targetIds);
+}
+
+/** `year` 年に `targetIds` を結び、結果を `decision` に置いて確定した記録。作る id は `idPrefix` で始める。 */
+function mergeAt(
+  root: DomainProject,
+  year: number,
+  decision: ParentDecision,
+  targetIds: readonly FeatureId[],
+  idPrefix = '',
+): DomainProject {
+  const { proposal, ids } = proposeAt(root, year, decision, targetIds, idPrefix);
   const result = createLiveMergeBinding({
     getRoot: () => root,
     nextVertexId: ids.nextVertexId,
     nextRingId: ids.nextRingId,
-  }).startProcess(toMergeEditProposal(proposal, Y(3200)));
+  }).startProcess(toMergeEditProposal(proposal, Y(year)));
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${JSON.stringify(result)}`);
   return result.state;
 }
 
-/** 3200 年の結ぶの提案（画面と同じく、その年の地物から作る）。 */
-function proposeAt3200(
+/** `year` 年の結ぶの提案（画面と同じく、その年の地物から作る）。 */
+function proposeAt(
   root: DomainProject,
+  year: number,
   decision: ParentDecision,
   targetIds: readonly FeatureId[],
+  idPrefix = '',
 ): { readonly proposal: MergeProposal; readonly ids: MergeIdPorts } {
   let n = 0;
   const ids: MergeIdPorts = {
-    nextFeatureId: () => asFeatureId(`R${String((n += 1))}`),
-    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
+    nextFeatureId: () => asFeatureId(`${idPrefix}R${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`${idPrefix}mv-${String((n += 1))}`),
+    nextRingId: () => asRingId(`${idPrefix}mr-${String((n += 1))}`),
   };
   const merge = buildMergeProposal({
-    features: featuresAt(root, 3200),
-    vertices: createVertexStore(verticesAt(root, 3200)),
+    features: featuresAt(root, year),
+    vertices: createVertexStore(verticesAt(root, year)),
     targetIds,
     parentDecision: decision,
     propertyDecision: {
@@ -537,7 +549,7 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
   for (const [label, decision] of cases) {
     it(`${label}: 予告が言う地物と、確定でその年から居なくなる上位領域が同じ`, () => {
       const root = union();
-      const { proposal } = proposeAt3200(root, decision, targets);
+      const { proposal } = proposeAt(root, 3200, decision, targets);
       const lines = mergeEmptiedNotice(
         root.histories,
         featuresAt(root, 3200),
@@ -576,7 +588,7 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     // 集約地物 H は下位領域を 1 件も持たない（読み込みの検査が「下位領域の無い集約地物」と言う、壊れた記録）。
     // 結ぶの提案は所属変更と同じ数え方なので、H もその年から消す。
     const root = union([], [own('H', [[0, aggregate('H', []), []]])]);
-    const { proposal } = proposeAt3200(root, parentExisting(fid('B')), targets);
+    const { proposal } = proposeAt(root, 3200, parentExisting(fid('B')), targets);
     expect(proposal.emptiedIds.map(String)).toEqual(['H', 'X', 'A', 'F']);
     expect(mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F'),
@@ -623,21 +635,11 @@ function unionSharingPWithMovedC(): DomainProject {
   );
 }
 
-/**
- * 画面の「この年に終わったことにする」と同じ確定で、`id` を `year` 年に終わらせる。画面は自分の系列を持たない地物を
- * 断る（`App.endHereRefusalFor`）ので、そのときと確定が断ったときは元のまま返す。
- */
-function endHereAt(root: DomainProject, id: string, year: number): DomainProject {
-  const history = root.histories.find((h) => h.featureId === fid(id));
-  if (history === undefined) return root;
-  const effective = resolveAt(history.series, Y(year), calendar);
-  if (effective.kind !== 'present') return root;
-  const built = createAnchorIntervalCommandForRoot(
-    root as DomainRoot,
-    buildEndHereIntent(fid(id), effective.entry.anchor.id, Y(year)),
-  );
-  if (!built.ok) return root;
-  return built.command.execute(root as DomainRoot).state as DomainProject;
+/** `owner` の系列の、`year` 年に効いている記録に載っている地物。 */
+function featuresOfRecordAt(root: DomainProject, owner: string, year: number): string[] {
+  const h = root.histories.find((x) => x.featureId === fid(owner));
+  const r = h === undefined ? undefined : resolveAt(h.series, Y(year), calendar);
+  return r?.kind === 'present' ? r.entry.anchor.snapshot.features.map((f) => String(f.id)) : [];
 }
 
 function inconsistenciesOf(root: DomainProject): unknown[] {
@@ -645,7 +647,7 @@ function inconsistenciesOf(root: DomainProject): unknown[] {
 }
 
 describe('結ぶ: 別の地物の記録に同居する結ぶ対象の元の上位領域は、子の並びが変わるときだけ自分の系列へ起こす', () => {
-  it('3200 年に郡 C と郡 D を結んで最上位に置き、3500 年に国 P を終わらせても、消えた P を指す地物が残らない', () => {
+  it('3200 年に郡 C と郡 D を結んで最上位に置いても、子の並びが変わらない国 P は F の記録に同居したまま', () => {
     const root = unionSharingPWithMovedC();
     expect(inconsistenciesOf(root)).toEqual([]);
     const next = mergeAt3200(root, parentNone, [fid('C'), fid('D')]);
@@ -653,8 +655,10 @@ describe('結ぶ: 別の地物の記録に同居する結ぶ対象の元の上�
     expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
     expect(childIdsAt(next, 'P', 3400)).toEqual(['C', 'E']);
     expect(byIdAt(next, 3400).get('C')?.parentId).toBe(fid('P'));
-    const ended = endHereAt(next, 'P', 3500);
-    expect(inconsistenciesOf(ended)).toEqual([]);
+    // P は自分の系列を持たず、3500 年にも F の記録に載っている（起こすと、F に同居したままの C・E を
+    // 「この年に終わったことにする」が子として数えず、P を終わらせた年から C・E が消えた P を指していた）。
+    expect(next.histories.some((h) => h.featureId === fid('P'))).toBe(false);
+    expect(featuresOfRecordAt(next, 'F', 3500)).toContain('P');
   });
 
   it('子の並びが変わるとき（郡 C が自分の系列で 3250 年に国 P の下へ戻る）は、同居する P も 3250 年から C を載せる', () => {
@@ -692,5 +696,57 @@ describe('結ぶ: 別の地物の記録に同居する結ぶ対象の元の上�
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
     expect(childIdsAt(next, 'P', 3250)).toEqual(['C', 'E']);
+  });
+
+  it('同居先の F を先に揃えて F に錨ができても、後から起こす国 P はその錨を引き継がず、3300 年にもう一度結んでも検査が空', () => {
+    // 連合 F の記録に国 P と郡 E が同居し、P のもう 1 つの子の郡 C は自分の系列を持つ。F の直下に州 X（自分の系列）と、
+    // その唯一の子の郡 X1。形の編集で C に 3250 年、X1 に 3350 年の記録を作り、どちらも離れた所へ描き直す。3200 年に
+    // 隣り合う C と X1 を結んで最上位に置くと、州 X は 3200〜3350 年に居なくなり、F の子の並びを揃えると F に
+    // 3350 年の錨ができる。P はそのあとで起こすと、その錨まで写して 3350 年の錨を持ち、3300 年に C と最上位の郡 D を
+    // 結ぶと、P の揃える範囲がその錨の手前で終わり、3350 年から child-parent-mismatch P,C と言っていた（GPT の
+    // 5 回目の審査の指摘 1）。
+    const cP = leafTile('C', 10, 0, 10, 10, 'P');
+    const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
+    const e = leafTile('E', 0, 20, 10, 10, 'P');
+    const x1Later = leafTile('X1b', 0, 80, 10, 10, 'X');
+    const d = leafTile('D', 30, 60, 10, 10);
+    const shared: FeatureHistory = {
+      featureId: fid('F'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            anchorOf('anc-F-0', [aggregate('F', ['P', 'X']), aggregate('P', ['C', 'E'], 'F'), e.feature], e.vertices),
+            Y(0),
+            null,
+          ),
+        ],
+      },
+    };
+    const drawn = project([
+      shared,
+      own('X', [[0, aggregate('X', ['X1'], 'F'), []]]),
+      own('X1', [[0, x1.feature, x1.vertices]]),
+      own('C', [[0, cP.feature, cP.vertices]]),
+      own('D', [[0, d.feature, d.vertices]]),
+    ]);
+    const withC = applyEditProposal(
+      drawn,
+      createEditProposal(fid('C'), Y(3250), { feature: { ...cLater.feature, id: fid('C') }, vertices: cLater.vertices }),
+      calendar,
+    );
+    const root = applyEditProposal(
+      withC,
+      createEditProposal(fid('X1'), Y(3350), { feature: { ...x1Later.feature, id: fid('X1') }, vertices: x1Later.vertices }),
+      calendar,
+    );
+    expect(inconsistenciesOf(root)).toEqual([]);
+    const first = mergeAt(root, 3200, parentNone, [fid('C'), fid('X1')]);
+    expect(inconsistenciesOf(first)).toEqual([]);
+    expect(childIdsAt(first, 'P', 3250)).toEqual(['C', 'E']);
+    expect(laterRecordsOf(first, 'P', 3350)).toEqual([]);
+    const second = mergeAt(first, 3300, parentNone, [fid('C'), fid('D')], 'S');
+    expect(inconsistenciesOf(second)).toEqual([]);
+    expect(childIdsAt(second, 'P', 3300)).toEqual(['E']);
+    expect(childIdsAt(second, 'P', 3350)).toEqual(['E']);
   });
 });

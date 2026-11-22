@@ -1733,20 +1733,24 @@ export function applyMergeProposal(
     const window = recordWindowAt(root.histories, oldParentId, anchorTime, calendar);
     if (window !== undefined) syncChild(oldParentId, targetId, [window]);
   }
-  if (resynced.size > 0) {
-    histories = materializeOwnSeries(histories, [...resynced], calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, resynced, calendar);
-  }
   // 一部の子だけを揃える上位領域は、**揃えて子の並びが変わるときだけ**自分の系列へ起こす。別の地物の記録に
   // 同居している上位領域（連合 F の記録の国 P）を、変わらないのに起こすと、全部の年の記録が F から抜けて新しい
   // 錨に移る。すると、F の記録に同居したままの子（郡 C・E）を「この年に終わったことにする」が子として数えず、
-  // P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。変わるときは、ほかの確定と
-  // 同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が残る（起こした集約地物を
-  // 終わらせる側の、前からの穴。結果を P の下に置いて結んだときも同じ形になる）。
-  for (const parentId of partial.keys()) {
-    const raised = materializeOwnSeries(histories, [parentId], calendar).histories;
-    const synced = syncAggregateChildIdsInHistories(raised, [parentId], calendar, partial);
-    if (synced !== raised) histories = synced;
+  // P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。変わるかは、ここに来た時点の
+  // 記録で 1 件ずつ起こして揃えてみて決め、変わるものと結果の地物の上位領域を **まとめて起こしてから** 揃える。
+  // 1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が写して持ち、
+  // 次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。
+  // 変わるときは、ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が
+  // 残る（起こした集約地物を終わらせる側の、前からの穴。結果を P の下に置いて結んだときも同じ形になる）。
+  const entered = histories;
+  const changing = [...partial.keys()].filter((parentId) => {
+    const raised = materializeOwnSeries(entered, [parentId], calendar).histories;
+    return syncAggregateChildIdsInHistories(raised, [parentId], calendar, partial) !== raised;
+  });
+  const touched = [...resynced, ...changing];
+  if (touched.length > 0) {
+    histories = materializeOwnSeries(histories, touched, calendar).histories;
+    histories = syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
   }
 
   return withHistories(root, histories);
