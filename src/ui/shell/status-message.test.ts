@@ -75,6 +75,27 @@ describe('StatusMessageStore（設計書 §H.5）', () => {
 });
 
 // 増分 8C の手直し（反証 #2）: 結果の文に添えるボタン（「測量の線を消しました［戻す］」）。
+describe('StatusMessageStore — 同じ出来事の結果の後ろへ続ける（B215）', () => {
+  it('何も出ていなければ、そのまま中立の結末として出す', () => {
+    const store = new StatusMessageStore();
+    store.noticeAfter('前の書類を閉じたので、打ちかけを捨てました。');
+    expect(store.get()).toEqual({
+      text: '前の書類を閉じたので、打ちかけを捨てました。',
+      tone: STATUS_TONE.Neutral,
+    });
+  });
+
+  it('出ている結果は上書きせず、後ろへ続ける（句点が無ければ補う）', () => {
+    const store = new StatusMessageStore();
+    store.notice('修復して読み込みました。');
+    store.noticeAfter('打ちかけを捨てました。');
+    expect(store.get()?.text).toBe('修復して読み込みました。打ちかけを捨てました。');
+    store.notice('件数を数えました');
+    store.noticeAfter('打ちかけを捨てました。');
+    expect(store.get()?.text).toBe('件数を数えました。打ちかけを捨てました。');
+  });
+});
+
 describe('StatusMessageStore — 結果に添えるボタン（増分 8C の手直し）', () => {
   const action = { label: '戻す', run: () => undefined };
 

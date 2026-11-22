@@ -950,7 +950,9 @@ export function App(): JSX.Element {
           return;
         }
         case DRAFT_LOSS_CAUSE.ProjectSwitched:
-          statusMessageStore.notice(DRAFT_DISCARD_STRINGS.projectSwitchedDiscarded(what));
+          // 読み込み・新規は状態行を消してから反映の結果（修復した件数など）を出すので、いま出ている文は
+          // 同じ読み込みのもの。上書きせず後ろへ続ける（描く道具と設定の板が同時に捨てても両方読める。B215）。
+          statusMessageStore.noticeAfter(DRAFT_DISCARD_STRINGS.projectSwitchedDiscarded(what));
           return;
         case DRAFT_LOSS_CAUSE.SelectionMoved:
           selectionDiscardNoticeRef.current = what;

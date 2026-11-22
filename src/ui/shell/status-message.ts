@@ -130,6 +130,24 @@ export class StatusMessageStore {
     this.set(text, STATUS_TONE.Neutral);
   }
 
+  /**
+   * 中立の結末を、いま出ている結果の **後ろへ続けて** 出す（B215）。何も出ていなければ {@link notice} と同じ。
+   *
+   * 使うのは、同じ出来事の結果がすでに出ているとわかっているときだけ。読み込み・新規は状態行を消して
+   * から反映の結果（修復した件数など）を出し、打ちかけを捨てた知らせはそのあとで部品から届く。上書き
+   * すると読み込みの結果が読めなくなる。色味はいま出ている結果のものを残し、ボタンは外す（続けた文に
+   * 掛かるボタンではない）。
+   */
+  noticeAfter(text: string): void {
+    const current = this.message;
+    if (current === null) {
+      this.notice(text);
+      return;
+    }
+    const head = current.text.endsWith(SENTENCE_END) ? current.text : `${current.text}${SENTENCE_END}`;
+    this.set(`${head}${text}`, current.tone);
+  }
+
   /** 時刻 `key` への移動の知らせに続ける文を控える。 */
   stageMoveTrailer(key: string, text: string): void {
     if (text === '') return;

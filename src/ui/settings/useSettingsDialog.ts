@@ -30,11 +30,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type {
-  AppSettingKey,
-  AppSettings,
-  ProjectSettingKey,
-  ProjectSettings,
+import {
+  APP_SETTING_KEYS,
+  type AppSettingKey,
+  type AppSettings,
+  type ProjectSettingKey,
+  type ProjectSettings,
 } from '../state/settings';
 import { APP_STRINGS } from '../shell/strings';
 
@@ -180,10 +181,12 @@ export function useSettingsDialog(
   const [appDraft, setAppDraft] = useState<AppSettings>(store.appSettings);
   const [errors, setErrors] = useState<readonly SettingsValidationError[]>([]);
 
-  // B215: プロジェクト設定の下書きを作ったときの世代と値。読み込み・新規で世代が動いたら、下書きを
-  // いまのプロジェクトの値で作り直す。打ちかけ（作ったときの値から変えた欄）があれば、捨てたと言う。
-  // アプリ全体設定の下書きはプロジェクトに属さない（1-3）ので残す。断りの理由は捨てた下書きに対する
-  // ものなので消す。
+  // B215: プロジェクト設定の下書きの世代と、打ちかけかどうかを比べる相手（作ったとき、または最後に
+  // 確定したときの値）。読み込み・新規で世代が動いたら、下書きをいまのプロジェクトの値で作り直す。
+  // 打ちかけ（比べる相手から変えた欄）があれば、捨てたと言う。確定した値は打ちかけではない
+  // （保存とバックアップの確認待ちで、確定したあとも板が開いたままになる）。アプリ全体設定の下書きと
+  // その断りの理由はプロジェクトに属さない（1-3）ので残し、それ以外の理由（捨てた下書きへの理由・
+  // 読み込みの間の断り）は消す。
   const seedRef = useRef({ nonce: store.projectLoadNonce, settings: store.projectSettings });
   useEffect(() => {
     const seed = seedRef.current;
@@ -191,7 +194,7 @@ export function useSettingsDialog(
     const typed = changedProjectKeys(seed.settings, projectDraft).length > 0;
     seedRef.current = { nonce: store.projectLoadNonce, settings: store.projectSettings };
     setProjectDraft(store.projectSettings);
-    setErrors([]);
+    setErrors((prev) => prev.filter(isAppSettingError));
     if (typed) store.reportProjectDraftDiscarded?.();
   }, [store, projectDraft]);
 
@@ -312,6 +315,9 @@ export function useSettingsDialog(
     for (const key of changedApp) {
       writeApp(store, appV.value, key);
     }
+    // 確定した下書きは、このあとプロジェクトが替わっても打ちかけではない（B215）。比べるのは
+    // 下書きそのもの（検査で整えた値と比べると、整えただけの欄を打ちかけと読む）。
+    seedRef.current = { nonce: seedRef.current.nonce, settings: projectDraft };
 
     setErrors([]); // A successful confirm clears the reason (教訓 5.12).
     const status =
@@ -339,6 +345,11 @@ export function useSettingsDialog(
 const LOAD_REFUSAL_ERRORS: readonly SettingsValidationError[] = [
   { field: 'documentLoad', message: APP_STRINGS.editRefusedDuringLoad },
 ];
+
+/** アプリ全体設定の欄への断りの理由か（プロジェクトが替わっても残す。B215）。 */
+function isAppSettingError(error: SettingsValidationError): boolean {
+  return (APP_SETTING_KEYS as readonly string[]).includes(error.field);
+}
 
 /** The two timeline-range bound keys, written atomically (finding bughunt2). */
 function isTimelineKey(key: ProjectSettingKey): boolean {
