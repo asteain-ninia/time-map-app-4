@@ -25,6 +25,7 @@ import {
   upcomingParentAbsence,
 } from '../affiliation/parent-carry';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
+import { planAffiliationTargets } from '../affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
@@ -1267,5 +1268,62 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
     expect(markedAt(next, 'P', 3400)).toBe(false);
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
+  });
+});
+
+// 直接の所属変更は末端地物に限る（FR-48）。画面は対象を末端まで畳む（`planAffiliationTargets`）が、ドメインの
+// `buildAffiliationProposalForTargets` は集約地物を **直接の下位領域** にしか展開しないので、連合を渡すと下位領域を
+// 持つ国が対象になる。引き継ぎ（`planParentCarry`）は確定の年の **次の** 記録から見るので、確定の年の記録が効いて
+// いる間に行き先がその国の下へ入る年があると、互いを上位領域にする輪ができていた（読み込みの検査は
+// tree-topology:cycle と言う）。
+describe('所属変更の確定は、下位領域を持つ地物を直接移さない（FR-48）', () => {
+  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => ({ ...project(), histories });
+  /** 連合 F（国 A ＞ 州 X ＞ 郡 X1）と国 B（郡 C）。3400 年に B が州 X の下へ入る。どれも無期限。 */
+  function union(): DomainProject {
+    const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    return withHistories([
+      ownSeries('F', [[0, aggregate('F', ['A']), []]]),
+      ownSeries('A', [[0, aggregate('A', ['X'], 'F'), []]]),
+      ownSeries('X', [
+        [0, aggregate('X', ['X1'], 'A'), []],
+        [3400, aggregate('X', ['B', 'X1'], 'A'), []],
+      ]),
+      ownSeries('X1', [[0, x1.feature, x1.vertices]]),
+      ownSeries('B', [
+        [0, aggregate('B', ['C']), []],
+        [3400, aggregate('B', ['C'], 'X'), []],
+      ]),
+      ownSeries('C', [[0, c.feature, c.vertices]]),
+    ]);
+  }
+
+  it('連合 F を渡すと国 A（下位領域を持つ）が直接の対象になる。3200 年に B の下へ移すと 3400 年に輪ができるので、確定させない', () => {
+    const root = union();
+    expect(issues(root)).toEqual([]);
+    const r = buildAffiliationProposalForTargets(featuresAt(root, 3200), [fid('F')], parentExisting(fid('B')), {
+      idState: createIdGeneratorState(0, 0),
+      now: () => 1,
+      vertexStore: createVertexStore(verticesAt(root, 3200)),
+    });
+    expect(r.status).toBe('proposal');
+    if (r.status !== 'proposal') return;
+    expect(r.proposal.targetIds).toEqual([fid('A')]);
+    expect(() =>
+      applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, y(3200)), calendar),
+    ).toThrow(/U44/);
+  });
+
+  it('画面の経路（末端まで畳む）は郡 X1 だけを移すので、同じ形でも輪はできない', () => {
+    const root = union();
+    const leaves = planAffiliationTargets(featuresAt(root, 3200), [fid('F')]).leafIds;
+    expect(leaves).toEqual([fid('X1')]);
+    const { next } = reparent(root, leaves.map(String), parentExisting(fid('B')), 3200);
+    expect(parentAt(next, 'X1', 3200)).toBe('B');
+    expect(parentAt(next, 'B', 3400)).toBe('X');
+    // 輪だけを見る。X1 が去って空になった X・A・F は 3200 年から消えるが、X の 3400 年の記録（B を下位領域に
+    // 持つ）は残って居ない A を指す（読み込みの検査は tree-topology:dangling-parent と言う）。これは輪とは別の
+    // 課題として報告した。
+    expect(issues(next).filter((i) => i.startsWith('tree-topology:cycle'))).toEqual([]);
   });
 });
