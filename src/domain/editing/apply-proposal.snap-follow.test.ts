@@ -352,6 +352,8 @@ describe('吸着先の頂点が後の年に別の頂点へ吸着し直される:
     expect(startsOf(reverse, 'L')).toEqual([1000]);
     expect(citedAt(reverse, 'L', 3000)).toEqual(['k1@10,10', 'e@12,12', 'l2@20,5']);
     expect(issues(reverse)).toEqual([]);
+    // 先に L を足してから吸着し直すと、その年の L の並びが潰れるので、吸着の確定そのものが断られる（FR-32）。
+    expect(() => snap(add(s0, 1000, Lboth), K, 3000, 'k1', RELEASED_K1, 'e')).toThrow(/collapses a ring/);
   });
 });
 
