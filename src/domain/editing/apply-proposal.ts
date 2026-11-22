@@ -2096,6 +2096,11 @@ export function applyAffiliationProposal(
     calendar,
   ).histories;
 
+  // 0b. 移す地物の後ろの記録へ新しい所属を引き継ぐ（規則と理由は下の手順 3b の注記）。**手順 1 が区間を切る
+  // 前に** 書く。引き継ぎは記録の始まりの年で相手を引き当てるので、移す地物が後の年に集約地物になり、手順 1 で
+  // その記録の前側が切られて始まりの年がずれると当たらず、戻った年から黙って元の所属へ戻っていた（B229 の審査）。
+  histories = applyParentCarry(histories, carryPlans, (id) => afterById.get(id)?.parentId, calendar);
+
   // 1. 自動で消える上位領域（下位領域を全て失う集約地物）: **下位領域が居ない間だけ** 居なくする（B229。
   // 所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」。`affiliation/emptied-parents.ts`）。
   // 確定の年に効いていた記録を次の記録の手前まで消す作りだと、その下に居た地物が後の年に再び現れたとき、
@@ -2173,8 +2178,7 @@ export function applyAffiliationProposal(
   // 止める。そのうえで、触った上位領域（元・行き先・新しく作ったもの・自動で消えるもの）の子の並びを
   // 全部の年で実際の所属に揃え（親が居候なら先に自分の系列へ起こす。手順 4 と同じ 1 手）、下位領域を
   // 全部失った後ろ側はその年から終わらせる（存続期間の編集と同じ `endEmptiedTails`。新しく作った
-  // 上位領域は、編集の前には居ないので前の状態を見ない）。
-  histories = applyParentCarry(histories, carryPlans, (id) => afterById.get(id)?.parentId, calendar);
+  // 上位領域は、編集の前には居ないので前の状態を見ない）。引き継ぎの書き込みそのものは手順 0b で済ませてある。
 
   // 3c. 手順 3b で子の後の記録が行き先を指すようになってから、行き先の形を持つ末端を、子を持つ全部の錨で
   // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。直轄領は提案が作ったもの（id・名前・色）を
