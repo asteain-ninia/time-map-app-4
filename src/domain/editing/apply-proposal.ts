@@ -119,6 +119,7 @@ import {
 // --- deterministic anchor id (repeatable purity) ----------------------------
 
 import { deriveAnchorId } from '../anchor-id';
+import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
 
 export { deriveAnchorId };
 
@@ -139,35 +140,6 @@ function anchorFor(
 /** A single-entry series anchoring `anchor` at `anchorTime` (open-ended). */
 function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint): AnchorSeries {
   return { entries: [createAnchorEntry(anchor, anchorTime, null)] };
-}
-
-function findHistoryIn(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-): { readonly index: number; readonly history: FeatureHistory } | undefined {
-  const index = histories.findIndex((h) => h.featureId === featureId);
-  if (index < 0) return undefined;
-  const history = histories[index];
-  if (history === undefined) return undefined;
-  return { index, history };
-}
-
-/**
- * True iff the history's snapshot EFFECTIVE at `anchorTime` carries `featureId` as
- * one of its features. This is the time-correct containment test: a history may own
- * the feature id yet not be effective at the edit time (a duplicate-owner history
- * covering a disjoint period — Codex true-positive), in which case it must NOT be the
- * edit target. Pure.
- */
-function snapshotAtTimeContains(
-  history: FeatureHistory,
-  featureId: FeatureId,
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): boolean {
-  const resolution = resolveAt(history.series, anchorTime, calendar);
-  if (resolution.kind !== 'present') return false;
-  return resolution.entry.anchor.snapshot.features.some((f) => f.id === featureId);
 }
 
 /**
@@ -203,37 +175,6 @@ export function findHistoryContaining(
   calendar: Calendar,
 ): { readonly index: number; readonly history: FeatureHistory } | undefined {
   return findHistoryContainingIn(root.histories, featureId, anchorTime, calendar);
-}
-
-/**
- * {@link findHistoryContaining} over an arbitrary history list, so callers that thread
- * an evolving list (the merge slice, which rewrites across three steps) reuse the SAME
- * tiered, time-correct, cycle-safe containment lookup without re-wrapping a DomainProject
- * (single truth source, 教訓 5.30). Pure.
- */
-function findHistoryContainingIn(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): { readonly index: number; readonly history: FeatureHistory } | undefined {
-  // Tier 1: the history keyed by the id itself AND effective-containing at the time.
-  const own = findHistoryIn(histories, featureId);
-  if (own !== undefined && snapshotAtTimeContains(own.history, featureId, anchorTime, calendar)) {
-    return own;
-  }
-  // Tier 2: any history whose effective snapshot carries the feature at the time
-  // (child-inside-aggregate, OR the correct one among duplicate owners).
-  for (let index = 0; index < histories.length; index += 1) {
-    const history = histories[index];
-    if (history === undefined) continue;
-    if (snapshotAtTimeContains(history, featureId, anchorTime, calendar)) {
-      return { index, history };
-    }
-  }
-  // Tier 3: defensive fallback to the first own-keyed history (feature absent at the
-  // time everywhere — gated upstream; keeps a defined insertion target without throwing).
-  return own;
 }
 
 /** `featureId` の、`at` に効いている記録の種類（居なければ undefined）。 */

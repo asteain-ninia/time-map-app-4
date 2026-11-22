@@ -43,6 +43,7 @@
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
 import { resolveAt } from '../anchor-series';
+import { findHistoryContainingIn } from '../editing/containing-history';
 import { FEATURE_KIND, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -209,8 +210,8 @@ export function planMergeEmptiedParents(
 }
 
 /**
- * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間（自分の系列を先に見る）。
- * 居なければ undefined。
+ * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間。居なければ undefined。記録は、結ぶの
+ * 確定が結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryContainingIn`）で引く。
  */
 function recordWindowAt(
   histories: readonly FeatureHistory[],
@@ -218,17 +219,13 @@ function recordWindowAt(
   at: TimePoint,
   calendar: Calendar,
 ): TimeInterval | undefined {
-  const ordered = [
-    ...histories.filter((h) => h.featureId === featureId),
-    ...histories.filter((h) => h.featureId !== featureId),
-  ];
-  for (const h of ordered) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind !== 'present' || !r.entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
-    const i = h.series.entries.indexOf(r.entry);
-    return { start: at, end: effectiveEnd(h.series.entries, i, calendar) };
-  }
-  return undefined;
+  const found = findHistoryContainingIn(histories, featureId, at, calendar);
+  if (found === undefined) return undefined;
+  const { entries } = found.history.series;
+  const r = resolveAt(found.history.series, at, calendar);
+  // 探し方の最後の段（その年にはどこにも居ないときの自分の系列）は、居ないものとして扱う。
+  if (r.kind !== 'present' || !r.entry.anchor.snapshot.features.some((f) => f.id === featureId)) return undefined;
+  return { start: at, end: effectiveEnd(entries, entries.indexOf(r.entry), calendar) };
 }
 
 /**
