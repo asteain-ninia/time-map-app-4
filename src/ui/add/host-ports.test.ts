@@ -19,6 +19,7 @@ import {
   selectVisibleFeatures,
 } from '../../render/feature-layer';
 
+import { frameInputs } from './fixtures';
 import { composeFrame, composeFrameWithCount } from './host-ports';
 
 const VIEWPORT: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
@@ -39,13 +40,13 @@ describe('composeFrame', () => {
     const overlay: DrawPrimitive[] = [
       { kind: 'point', at: { lon: 0, lat: 0 }, radiusPx: 4, fill: '#f00' },
     ];
-    const prims = composeFrame({
+    const prims = composeFrame(frameInputs({
       baseImage: null,
       committed: [point('pt-1', 10, 20)],
       overlay,
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
+    }));
 
     // The committed point produced a point primitive.
     const committedPoint = prims.find(
@@ -67,13 +68,13 @@ describe('composeFrame', () => {
   });
 
   it('draws no committed primitives when there are none (grid still drawn)', () => {
-    const prims = composeFrame({
+    const prims = composeFrame(frameInputs({
       baseImage: null,
       committed: [],
       overlay: [],
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
+    }));
     expect(kinds(prims)).toContain('gridline');
     expect(prims.every((p) => p.kind !== 'point')).toBe(true);
   });
@@ -88,22 +89,22 @@ describe('composeFrame', () => {
       );
 
     it('a wider SPACING yields fewer graticule lines than the default', () => {
-      const dense = composeFrame({
+      const dense = composeFrame(frameInputs({
         baseImage: null,
         committed: [],
         overlay: [],
         camera: CAMERA,
         viewport: VIEWPORT,
         grid: { ...DEFAULT_GRID_STYLE, spacing: 5 },
-      });
-      const sparse = composeFrame({
+      }));
+      const sparse = composeFrame(frameInputs({
         baseImage: null,
         committed: [],
         overlay: [],
         camera: CAMERA,
         viewport: VIEWPORT,
         grid: { ...DEFAULT_GRID_STYLE, spacing: 30 },
-      });
+      }));
       expect(gridLines(dense).length).toBeGreaterThan(gridLines(sparse).length);
     });
 
@@ -113,14 +114,14 @@ describe('composeFrame', () => {
         color: '#123456',
         opacity: 0.25,
       };
-      const prims = composeFrame({
+      const prims = composeFrame(frameInputs({
         baseImage: null,
         committed: [],
         overlay: [],
         camera: CAMERA,
         viewport: VIEWPORT,
         grid: style,
-      });
+      }));
       const expectedStroke = withOpacity(style.color, style.opacity);
       // A normal (non-emphasized) gridline must carry the folded rgba() stroke; a
       // change to the project color/opacity therefore changes what is drawn.
@@ -135,60 +136,35 @@ describe('composeFrame', () => {
       expect(gridLines(prims).some((l) => l.stroke === defaultStroke)).toBe(false);
     });
 
-    it('falls back to DEFAULT_GRID_STYLE when no live grid is supplied', () => {
-      const prims = composeFrame({
-        baseImage: null,
-        committed: [],
-        overlay: [],
-        camera: CAMERA,
-        viewport: VIEWPORT,
-      });
-      const defaultStroke = withOpacity(
-        DEFAULT_GRID_STYLE.color,
-        DEFAULT_GRID_STYLE.opacity,
-      );
-      expect(gridLines(prims).some((l) => l.stroke === defaultStroke)).toBe(true);
-    });
   });
 
   // FR-13 ON/OFF切替 (受け入れ基準 9): the grid layer is driven by `gridEnabled`. It was
   // hard-coded `true` (グリッドを消せない — 結線の穴); now false ⇒ NO grid primitives, and
-  // true / omitted ⇒ the graticule is present (明示的空 vs 描画, 教訓 5.18).
+  // true ⇒ the graticule is present (明示的空 vs 描画, 教訓 5.18).
   describe('grid ON/OFF (FR-13 gridEnabled)', () => {
     it('gridEnabled=false draws NO grid primitives (no gridline, no grid label)', () => {
-      const prims = composeFrame({
+      const prims = composeFrame(frameInputs({
         baseImage: null,
         committed: [],
         overlay: [],
         camera: CAMERA,
         viewport: VIEWPORT,
         gridEnabled: false,
-      });
+      }));
       expect(prims.some((p) => p.kind === 'gridline')).toBe(false);
       // An empty project's ONLY label primitives are graticule labels, so none remain.
       expect(prims.some((p) => p.kind === 'label')).toBe(false);
     });
 
     it('gridEnabled=true draws the graticule', () => {
-      const prims = composeFrame({
+      const prims = composeFrame(frameInputs({
         baseImage: null,
         committed: [],
         overlay: [],
         camera: CAMERA,
         viewport: VIEWPORT,
         gridEnabled: true,
-      });
-      expect(prims.some((p) => p.kind === 'gridline')).toBe(true);
-    });
-
-    it('omitting gridEnabled defaults to ON (backward compatible)', () => {
-      const prims = composeFrame({
-        baseImage: null,
-        committed: [],
-        overlay: [],
-        camera: CAMERA,
-        viewport: VIEWPORT,
-      });
+      }));
       expect(prims.some((p) => p.kind === 'gridline')).toBe(true);
     });
 
@@ -196,14 +172,14 @@ describe('composeFrame', () => {
       const overlay: DrawPrimitive[] = [
         { kind: 'point', at: { lon: 0, lat: 0 }, radiusPx: 4, fill: '#f00' },
       ];
-      const prims = composeFrame({
+      const prims = composeFrame(frameInputs({
         baseImage: null,
         committed: [point('pt-1', 10, 20)],
         overlay,
         camera: CAMERA,
         viewport: VIEWPORT,
         gridEnabled: false,
-      });
+      }));
       expect(prims.some((p) => p.kind === 'gridline')).toBe(false);
       // The committed point feature is still drawn…
       expect(prims.some((p) => p.kind === 'point' && p.fill === STYLE.fill)).toBe(true);
@@ -213,20 +189,20 @@ describe('composeFrame', () => {
   });
 
   it('reflects a CHANGED committed set in the batch (time-change reflection)', () => {
-    const before = composeFrame({
+    const before = composeFrame(frameInputs({
       baseImage: null,
       committed: [point('pt-1', 10, 20)],
       overlay: [],
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
-    const after = composeFrame({
+    }));
+    const after = composeFrame(frameInputs({
       baseImage: null,
       committed: [point('pt-1', 10, 20), point('pt-2', 30, 40)],
       overlay: [],
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
+    }));
 
     const committedPointCount = (prims: readonly DrawPrimitive[]): number =>
       prims.filter((p) => p.kind === 'point' && p.fill === STYLE.fill).length;
@@ -254,13 +230,13 @@ describe('composeFrameWithCount visibleCount — single clip pass (bughunt round
       point('near-2', 1, 1),
       point('far-1', 170, 80), // off-screen at this zoom/center
     ];
-    const { visibleCount } = composeFrameWithCount({
+    const { visibleCount } = composeFrameWithCount(frameInputs({
       baseImage: null,
       committed,
       overlay: [],
       camera: ZOOMED_IN,
       viewport: VIEWPORT,
-    });
+    }));
     const expected = selectVisibleFeatures(
       committed,
       ZOOMED_IN,
@@ -277,13 +253,13 @@ describe('composeFrameWithCount visibleCount — single clip pass (bughunt round
   });
 
   it('reports 0 for an empty committed set (no spurious count)', () => {
-    const { visibleCount } = composeFrameWithCount({
+    const { visibleCount } = composeFrameWithCount(frameInputs({
       baseImage: null,
       committed: [],
       overlay: [],
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
+    }));
     expect(visibleCount).toBe(0);
   });
 });
@@ -302,14 +278,14 @@ describe('composeFrame base-map meta (S7)', () => {
 
   it('draws the base image at the SUPPLIED meta (a loaded user map)', () => {
     const meta = { lonWest: -180, lonEast: 180, latNorth: 85, latSouth: -85 };
-    const prims = composeFrame({
+    const prims = composeFrame(frameInputs({
       baseImage: IMG,
       baseMeta: meta,
       committed: [],
       overlay: [],
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
+    }));
     const bm = baseMapPrim(prims);
     expect(bm).toBeDefined();
     expect(bm!.image).toBe(IMG);
@@ -321,29 +297,14 @@ describe('composeFrame base-map meta (S7)', () => {
     }).toEqual(meta);
   });
 
-  it('falls back to the preset full-world meta when none is supplied', () => {
-    const prims = composeFrame({
-      baseImage: IMG,
-      committed: [],
-      overlay: [],
-      camera: CAMERA,
-      viewport: VIEWPORT,
-    });
-    const bm = baseMapPrim(prims);
-    expect(bm).toBeDefined();
-    // The preset spans the full 2:1 world (受け入れ基準 2).
-    expect(bm!.lonEast - bm!.lonWest).toBe(360);
-    expect(bm!.latNorth - bm!.latSouth).toBe(180);
-  });
-
   it('emits NO base-map primitive when there is no image (graticule-only fallback)', () => {
-    const prims = composeFrame({
+    const prims = composeFrame(frameInputs({
       baseImage: null,
       committed: [],
       overlay: [],
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
+    }));
     expect(baseMapPrim(prims)).toBeUndefined();
   });
 
@@ -353,13 +314,13 @@ describe('composeFrame base-map meta (S7)', () => {
       point('b', 10, 20),
       point('c', 30, 40),
     ];
-    const { visibleCount } = composeFrameWithCount({
+    const { visibleCount } = composeFrameWithCount(frameInputs({
       baseImage: null,
       committed,
       overlay: [],
       camera: CAMERA, // zoom 1: whole world visible
       viewport: VIEWPORT,
-    });
+    }));
     expect(visibleCount).toBe(committed.length);
   });
 });
@@ -369,7 +330,7 @@ describe('composeFrame base-map meta (S7)', () => {
 // (drawKnife/lastOverlay — knife/merge/reparent/ring/drill all share it and
 // overwrite each other), because FR-15 keeps the confirmed lines visible AFTER
 // survey mode is exited and while other tools draw. This pins the layer ORDER
-// (base → grid → committed → survey → editHandles → overlay) and the omitted-slot
+// (base → grid → committed → survey → editHandles → overlay) and the empty-slot
 // pass-through, so a survey line always draws above the map content but never
 // covers the edit handles / live tool draft.
 describe('composeFrame survey layer (U37 / FR-15 独立スロット)', () => {
@@ -402,7 +363,7 @@ describe('composeFrame survey layer (U37 / FR-15 独立スロット)', () => {
   ];
 
   it('composites survey ABOVE committed and UNDER editHandles + tool overlay', () => {
-    const prims = composeFrame({
+    const prims = composeFrame(frameInputs({
       baseImage: null,
       committed: [point('pt-1', 10, 20)],
       overlay,
@@ -410,7 +371,7 @@ describe('composeFrame survey layer (U37 / FR-15 独立スロット)', () => {
       survey: surveyPrims,
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
+    }));
 
     const committedIdx = prims.findIndex(
       (p) => p.kind === 'point' && p.fill === STYLE.fill,
@@ -430,35 +391,24 @@ describe('composeFrame survey layer (U37 / FR-15 独立スロット)', () => {
     expect(prims).toContain(surveyPrims[1]);
   });
 
-  it('an OMITTED survey slot is a pass-through (legacy callers unchanged)', () => {
-    const prims = composeFrame({
-      baseImage: null,
-      committed: [],
-      overlay: [],
-      camera: CAMERA,
-      viewport: VIEWPORT,
-    });
-    expect(prims.some((p) => p.kind === 'line' && p.stroke === SURVEY_STROKE)).toBe(
-      false,
-    );
-  });
-
   it('an EMPTY survey slot draws nothing extra (教訓 5.18: empty is a true frame)', () => {
-    const withEmpty = composeFrame({
+    const withEmpty = composeFrame(frameInputs({
       baseImage: null,
       committed: [],
       overlay: [],
       survey: [],
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
-    const without = composeFrame({
+    }));
+    const withLines = composeFrame(frameInputs({
       baseImage: null,
       committed: [],
       overlay: [],
+      survey: surveyPrims,
       camera: CAMERA,
       viewport: VIEWPORT,
-    });
-    expect(withEmpty.length).toBe(without.length);
+    }));
+    expect(withEmpty.some((p) => p.kind === 'line' && p.stroke === SURVEY_STROKE)).toBe(false);
+    expect(withLines.length).toBe(withEmpty.length + surveyPrims.length);
   });
 });

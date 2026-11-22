@@ -31,6 +31,7 @@ import type { Camera } from '../../render/camera';
 import type { DrawPrimitive } from '../../render/map-renderer';
 
 import { createAddHostPorts } from './host-ports';
+import { hostPortsOptions } from './fixtures';
 
 // jsdom provides no real 2D context — stub getContext to a recording FakeContext2D so the
 // renderer constructs, and give the canvas a measured box so the camera is a well-defined
@@ -92,9 +93,9 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
     document.body.appendChild(mount);
 
     const cameras: Camera[] = [];
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       onCameraChange: (c) => cameras.push(c),
-    });
+    }));
 
     // Inject the SAME scheduler wiring the composition root uses: the host's repaints go
     // through redraw(), capped at the configured FPS. 60 FPS so the frame budget never
@@ -147,7 +148,7 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
     const mount = document.createElement('div');
     document.body.appendChild(mount);
 
-    const ports = createAddHostPorts(mount, {});
+    const ports = createAddHostPorts(mount, hostPortsOptions());
     const fake = makeFakeScheduler();
     const scheduler = new FrameScheduler({
       draw: () => ports.redraw(),
@@ -187,7 +188,7 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
     const mount = document.createElement('div');
     document.body.appendChild(mount);
 
-    const ports = createAddHostPorts(mount, {});
+    const ports = createAddHostPorts(mount, hostPortsOptions());
     const fake = makeFakeScheduler();
     // 1 FPS ⇒ 1000ms per-frame budget. This is the exact repro from the finding: set
     // renderFps to 1, then pan — the pre-fix map redrew on every pointermove (uncapped).
@@ -228,7 +229,7 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
     const mount = document.createElement('div');
     document.body.appendChild(mount);
 
-    const ports = createAddHostPorts(mount, {});
+    const ports = createAddHostPorts(mount, hostPortsOptions());
     const base = ports.readCamera().camera;
     const clearsBefore = ctx.clearRects;
 

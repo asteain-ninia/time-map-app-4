@@ -845,7 +845,7 @@ function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[], calend
 //
 // ID SAFETY (最重要, 教訓 5.37 / 5.20): every minted id (直轄領 feature/vertex/ring) comes from
 // a DETERMINISTIC generator SEEDED with EVERY raw id already in the project (collectRawIds,
-// the domain twin of App の collectProjectRawIds) plus a FIXED time source, so the output is a
+// the same collector the app's shared minter uses) plus a FIXED time source, so the output is a
 // pure, idempotent function of the input and every new id is DISJOINT from all existing ids.
 // The 直轄領 feature id is minted ONCE and reused at every anchor the leaf is a
 // leaf-with-children at, so a MULTI-ANCHOR leaf yields ONE 直轄領 identity whose history spans

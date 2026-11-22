@@ -4,7 +4,9 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { collectProjectRawIds, createSharedIdMint } from './App';
+import { collectRawIds } from '../domain/promotion/materialize-over-time';
+
+import { createSharedIdMint } from './App';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_BASEMAP,
@@ -25,7 +27,7 @@ function projectWithOneLeaf(): DomainProject {
 
 describe('createSharedIdMint (finding 3: single generator + reservation set)', () => {
   it('collects every feature / vertex / ring id present in the project', () => {
-    const ids = collectProjectRawIds(projectWithOneLeaf());
+    const ids = collectRawIds(projectWithOneLeaf());
     // The leaf feature, its 4 vertices, its ring, plus the history featureId.
     expect(ids.has('seed')).toBe(true);
     expect(ids.has('seed-r')).toBe(true); // the ring id from squareLeaf
@@ -46,7 +48,7 @@ describe('createSharedIdMint (finding 3: single generator + reservation set)', (
 
   it('never mints an id that already exists in the loaded project', () => {
     const project = projectWithOneLeaf();
-    const existing = collectProjectRawIds(project);
+    const existing = collectRawIds(project);
     const mint = createSharedIdMint(() => project);
     for (let i = 0; i < 50; i += 1) {
       const id = mint('v');
@@ -55,12 +57,12 @@ describe('createSharedIdMint (finding 3: single generator + reservation set)', (
   });
 
   it('does NOT re-scan the whole project on every mint (bughunt2 perf)', () => {
-    // The old code called collectProjectRawIds(getRoot()) on EVERY mint, so
+    // The old code called collectRawIds(getRoot()) on EVERY mint, so
     // assembling one add proposal with V vertices did V+ full project
     // traversals → O(V × project_size). The root is immutable until commit, so
     // a stable root must be scanned exactly ONCE across many mints. We count how
     // often the project actually gets WALKED by wrapping the histories array in
-    // an access-counting proxy (collectProjectRawIds reads root.histories).
+    // an access-counting proxy (collectRawIds reads root.histories).
     const project = projectWithOneLeaf();
     let histAccesses = 0;
     const counting: DomainProject = new Proxy(project, {
@@ -93,7 +95,7 @@ describe('createSharedIdMint (finding 3: single generator + reservation set)', (
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
     };
-    const existingAfterCommit = collectProjectRawIds(current);
+    const existingAfterCommit = collectRawIds(current);
     const batchB = [mint('v'), mint('f'), mint('r')];
     // None of batch B may collide with the now-larger project…
     for (const id of batchB) expect(existingAfterCommit.has(id)).toBe(false);

@@ -224,15 +224,6 @@ describe('reset契約 matrix — the draft-only vs full-clear distinction (仕�
     expect(store.getState().survey.lines).toHaveLength(1);
   });
 
-  it('resetToDomain (LOAD/NEW): the whole slice is discarded (U37 §4.5)', () => {
-    const store = armed();
-    store.getState().resetToDomain({ tag: 'loaded' });
-    const s = store.getState().survey;
-    expect(s.active).toBe(false);
-    expect(s.draft).toBeNull();
-    expect(s.lines).toEqual([]);
-  });
-
   it('reflectLoadedProject (atomic LOAD/NEW): the whole slice is discarded', () => {
     const store = armed();
     store.getState().reflectLoadedProject({ tag: 'loaded' }, {});

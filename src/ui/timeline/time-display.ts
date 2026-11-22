@@ -262,7 +262,8 @@ export function isWithinRange(
 /**
  * Clamps a candidate TimePoint into [min, max] using U02 comparison only
  * (no UI day math). Returns the candidate, or the nearer bound if it falls
- * outside. Used so step/jump cannot leave the configured range.
+ * outside. Used so step/jump cannot leave the configured range, and by the session
+ * store (store.ts) for every time it commits — the ONE copy of this rule (教訓 5.44).
  */
 export function clampToRange(
   candidate: TimePoint,
@@ -274,10 +275,7 @@ export function clampToRange(
   const lo = normalize(min, calendar);
   const hi = normalize(max, calendar);
   // 端へ寄せるときは **境界の値をそのまま返す**（月日を補わない, U-14 / 教訓 5.18）。
-  // 以前はここだけ y/m/d へ展開していたので、範囲外へ送った瞬間に現在時刻へ
-  // 「1月1日」が生えた。セッションストア側の同じ役目の関数（store.ts の
-  // clampTimeToRange）は最初から境界をそのまま返しており、**同じ規則の写しが 2 つ
-  // あって片方だけ違う**状態だった（教訓 5.44）。丸めを入れる本増分で揃える。
+  // y/m/d へ展開して返すと、範囲外へ送った瞬間に現在時刻へ「1月1日」が生える。
   if (compareNormalized(c, lo) < 0) return min;
   if (compareNormalized(c, hi) > 0) return max;
   return candidate;

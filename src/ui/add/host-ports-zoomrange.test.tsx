@@ -21,6 +21,7 @@ import { FakeContext2D } from '../../render/fake-canvas';
 import type { Camera } from '../../render/camera';
 
 import { createAddHostPorts } from './host-ports';
+import { hostPortsOptions } from './fixtures';
 
 // jsdom provides no real 2D context — stub getContext to a recording FakeContext2D
 // so the renderer constructs, and give the canvas a measured box so the camera is a
@@ -56,9 +57,9 @@ describe('createAddHostPorts.setZoomRange re-clamps + reflects at once (FR-10 / 
     document.body.appendChild(mount);
 
     const cameras: Camera[] = [];
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       onCameraChange: (c) => cameras.push(c),
-    });
+    }));
 
     // Drive the live camera up to 50× through the renderer-backed write path, then
     // forget the initial-paint / write notifications so we observe only the effect of
@@ -88,9 +89,9 @@ describe('createAddHostPorts.setZoomRange re-clamps + reflects at once (FR-10 / 
     document.body.appendChild(mount);
 
     const cameras: Camera[] = [];
-    const ports = createAddHostPorts(mount, {
+    const ports = createAddHostPorts(mount, hostPortsOptions({
       onCameraChange: (c) => cameras.push(c),
-    });
+    }));
 
     const base = ports.readCamera().camera;
     ports.writeCamera({ ...base, zoom: 8 });

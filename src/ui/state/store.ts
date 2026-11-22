@@ -91,6 +91,8 @@ import { withCursor as withBundleCursor, type Bundle } from '../discovery/bundle
 // (`../shell/index`) ではなく module を直に読むのは、barrel が store を読む部品まで
 // 連れてきて輪になるためである。
 import { modeForTool, toolShowsVertexHandles } from '../shell/tools';
+// 時刻を範囲に収める決まりは 1 か所（教訓 5.44）。barrel ではなく module を直に読む（上と同じ理由）。
+import { clampToRange } from '../timeline/time-display';
 
 import type { ExistenceResolver } from './existence';
 import { ALWAYS_PRESENT_RESOLVER } from './existence';
@@ -185,7 +187,8 @@ export interface SessionStoreState<S> {
   // -- domain state reference (the bridge slot; NOT a copy of the truth) ------
   /**
    * The current immutable domain state. Swapped wholesale by `applyCommand
-   * Result` / `setDomainState`; subscribers observe the new value. This is a
+   * Result` / `applyUndoRedoResult` / `reflectLoadedProject`; subscribers observe the
+   * new value. This is a
    * REFERENCE to the domain truth, never a duplicate of features/anchors
    * (技術方針 2.5: ドメインの真実を Zustand に複製しない).
    */
@@ -387,8 +390,6 @@ export interface SessionStoreActions<S> {
     result: CommandResult,
     preference?: NextTargetPreference,
   ): void;
-  /** Replace the domain-state reference without a command result (e.g. load). */
-  setDomainState(nextDomain: S): void;
   /**
    * 背景地図の画像のバイトが、取り消し・やり直し・差し替えの確定で入れ替わった（バグ狩り 2026-11-08-4
    * の 1-4）。バイトは領域の外にあり、領域の比べ方（source / meta だけ）には映らないので、保存した
@@ -397,17 +398,6 @@ export interface SessionStoreActions<S> {
    * 領域の参照には触らない。
    */
   markBaseMapBytesDirty(matchesSaved?: boolean): void;
-  /**
-   * Whole-state replacement for a LOAD / NEW (教訓 5.2 全経路で破棄 / 5.22 確定後のみ).
-   * Swaps the domain AND atomically discards every piece of session state tied to
-   * the OLD project — selection (active feature + vertex set), active tool, and the
-   * individual display-control focus — in ONE transition, and marks the project
-   * CLEAN (this is a fresh baseline, not an edit). Without this, a stale selection
-   * pointing at a feature/vertex id that does not exist in the NEW domain, or a
-   * focus origin from the old project, would survive the swap. Mode is reset to
-   * View so no half-armed editing mode straddles the swap.
-   */
-  resetToDomain(nextDomain: S): void;
 
   // selection
   setActiveFeature(featureId: FeatureId | null): void;
@@ -872,27 +862,6 @@ function existenceAtTime(
 }
 
 /**
- * Clamp a candidate {@link TimePoint} into the inclusive [min, max] range using
- * U02 normalized (whole-day) comparison ONLY — the store does no calendar math of
- * its own, it defers to the injected/default calendar's normalize. Used when a
- * LOAD / NEW installs a new timeline range so a `currentTime` left over from the
- * previous project cannot dangle outside the new range (it would otherwise resolve
- * the domain at an out-of-range time and show nothing). Returns the candidate when
- * it is already inside, else the nearer bound.
- */
-function clampTimeToRange(
-  candidate: TimePoint,
-  min: TimePoint,
-  max: TimePoint,
-  calendar: Calendar,
-): TimePoint {
-  const c = normalize(candidate, calendar);
-  if (compareNormalized(c, normalize(min, calendar)) < 0) return min;
-  if (compareNormalized(c, normalize(max, calendar)) > 0) return max;
-  return candidate;
-}
-
-/**
  * The store patch that re-derives ALL project-dependent time state from a set of
  * project settings: the slider's range mirror (timelineMin/Max), a currentTime
  * re-clamped into that range, and the selection re-validated for the clamped time.
@@ -938,7 +907,7 @@ function deriveTimelineState(
   // hydrate comes through the persistence validation boundary. This is the SINGLE
   // place the range is derived (see above), so an inverted range here is a
   // programming error from an unvalidated caller, not a user input to clamp: without
-  // this guard clampTimeToRange would silently snap currentTime against a min>=max
+  // this guard clampToRange would silently snap currentTime against a min>=max
   // range (空表示 with no rejection). Reject it loudly so every (current and future)
   // caller is forced to pre-validate rather than letting an inverted range leak in.
   if (compareNormalized(
@@ -952,7 +921,7 @@ function deriveTimelineState(
         `validated (validateProjectSettings) before it reaches the store.`,
     );
   }
-  const clampedTime = clampTimeToRange(
+  const clampedTime = clampToRange(
     currentTime,
     timelineMin,
     timelineMax,
@@ -1210,25 +1179,6 @@ export function createSessionStore<S>(
       }
       rawSet(keepVertexRule(get(), patch));
     };
-    // Capture the CURRENT (live) domain + settings as the saved / clean baseline.
-    // Every clean-establishing path routes through here so the three references can
-    // never drift (single capture site, 二重の真実源 を作らない). `domain` is taken
-    // from the caller-supplied value when it is being swapped in the SAME set()
-    // (LOAD / NEW), else from the live store (save). Defined
-    // inside the store callback so it can read `get()` (the saved baseline lives in
-    // the enclosing factory closure).
-    const captureSavedBaseline = (domain: S): void => {
-      savedDomain = domain;
-      savedProjectSettings = get().projectSettings;
-      savedBundle = get().ledger.bundle;
-      // A save persists the current base-map bytes and a LOAD / NEW installs a fresh
-      // bytes baseline, so at every clean baseline the bytes match the saved file —
-      // clear the byte-replace dirty flag (F2 点4). Every savedDomain-writing site does
-      // this; reflectLoadedProject (which sets savedDomain directly,
-      // not via this helper) clear it explicitly for the same reason.
-      baseMapBytesDirtySinceSave = false;
-    };
-
     // True when the LIVE project settings still match the saved baseline.
     // Reuses the settings diff helpers (structural, handle the customPalette array)
     // so the no-op predicate the dialog uses and the dirty baseline agree (教訓 5.19
@@ -1578,15 +1528,6 @@ export function createSessionStore<S>(
       reconcileFilterToLive();
     },
 
-    setDomainState(nextDomain) {
-      if (get().refuseEditDuringLoad()) return;
-      // A domain swap (any edit path) marks the project dirty (spec §B 単一基準).
-      // A LOAD / NEW also swaps the domain but is a clean baseline; those paths
-      // clear the flag with markProjectSaved() in the SAME transition (教訓 5.36),
-      // so a clean load/new ends with projectDirty=false while an edit leaves it true.
-      set({ domain: nextDomain, projectDirty: true });
-    },
-
     markBaseMapBytesDirty(matchesSaved = false) {
       if (matchesSaved) {
         // 保存済みの参照・バイトへ戻った: 印を下ろし、ほかの基準で未保存かを計算し直す。
@@ -1601,51 +1542,6 @@ export function createSessionStore<S>(
       }
       baseMapBytesDirtySinceSave = true;
       if (!get().projectDirty) set({ projectDirty: true });
-    },
-
-    resetToDomain(nextDomain) {
-      // A LOAD / NEW is a fresh CLEAN baseline: record it (domain + the live
-      // settings) as the saved reference so a later undo / redo back to this exact
-      // state reads clean (bughunt 全 undo dirty + settings, bughunt2). resetToDomain
-      // does NOT swap the settings slice, so the live projectSettings/appSettings ARE
-      // the new baseline's settings.
-      captureSavedBaseline(nextDomain);
-      // 束はこの set() で捨てる（一覧の状態は丸ごと既定へ戻す）ので、基準も「束なし」。
-      savedBundle = null;
-      // Atomic whole-state swap for LOAD / NEW: new domain + discarded session
-      // state + clean baseline, in ONE set() (教訓 5.2 全経路で破棄, 受け入れ基準 4
-      // 同時初期化). selection/tool/mode/focus from the OLD project cannot survive:
-      // a stale id selected against the NEW domain, or a stale focus origin, would
-      // otherwise dangle. The display-control GLOBAL depth N is project-independent
-      // UI state and is intentionally preserved; only the individual focus M
-      // (originId / depth / emphasize) — which references a specific feature — is
-      // cleared (FR-42 / FR-43, 教訓 5.13: focus is the per-feature part).
-      set({
-        domain: nextDomain,
-        projectDirty: false,
-        mode: EDIT_MODE.View,
-        activeTool: null,
-        // Keep the global depth N (project-independent) and clear only the per-feature
-        // focus M; preserve the displayControl REFERENCE when focus is already cleared
-        // so a load with no active focus does not bust the display memos (bughunt3 —
-        // see clearedFocusControl).
-        displayControl: clearedFocusControl(get().displayControl),
-        // U37 §4.5: the survey slice (確定線 + draft + active) belongs to the OLD
-        // project's session — discard it wholesale on a LOAD / NEW (教訓 5.2).
-        survey: initialSurveyState(),
-        // FR-113: the display filter (種別/深度/個別非表示/不透明度) is OLD-project session
-        // state too — reset to the inert DEFAULT on a LOAD / NEW (受け入れ基準1, 教訓 5.2).
-        // DEFAULT_FILTER_STATE is a module const, so an already-default filter keeps its
-        // reference (no memo churn on a fresh load).
-        filter: DEFAULT_FILTER_STATE,
-        // 増分 4: 一覧のセッション状態（絞り込み・展開・作業のまとまり）も古い
-        // プロジェクトのものなので、読み込み・新規で丸ごと捨てる（教訓 5.2）。
-        ledger: DEFAULT_LEDGER_STATE,
-        // 手直し B10: 一覧のスクロール位置は画面側の状態なので、読み込みでは
-        // 捨てられない。印を動かして「先頭へ戻れ」と一覧へ伝える。
-        projectLoadNonce: get().projectLoadNonce + 1,
-        ...selectionPatch(EMPTY_SELECTION),
-      });
     },
 
     // -- selection (every mutation flows through U22's truth + builders) ------
@@ -1791,7 +1687,7 @@ export function createSessionStore<S>(
       //
       // Finding (bughunt2): clamp the incoming time into the live timeline range
       // BEFORE it is committed and BEFORE selection is re-validated, exactly as
-      // deriveTimelineState does on the LOAD / NEW + dialog paths (clampTimeToRange).
+      // deriveTimelineState does on the LOAD / NEW + dialog paths (clampToRange).
       // The store — not each caller — must enforce the [timelineMin, timelineMax]
       // invariant: an out-of-range currentTime resolves the domain at a time with
       // no committed features (空表示) while selection is revalidated at that same
@@ -1800,7 +1696,7 @@ export function createSessionStore<S>(
       // this is a no-op on every live path; it only closes the asymmetry for a
       // future non-UI caller or a playback edge that overshoots a bound.
       const { selection, timelineMin, timelineMax } = get();
-      const clamped = clampTimeToRange(time, timelineMin, timelineMax, calendar);
+      const clamped = clampToRange(time, timelineMin, timelineMax, calendar);
       // **打ちかけの下書きを守る関門**（B112）。洗い直しより前に見る ―― 差し止めた変更で
       // 選択が外れると、あとから取り返せない。同じ年への要求も通す: 板のあいだの行き先の差し替えは、
       // 元の年へ戻す要求も見ないと途中の年を覚えたままになる。動きとして止めるかは関門が決める。
@@ -2376,8 +2272,8 @@ export function createSessionStore<S>(
       // domain alongside the OLD settings/range. Here, if the incoming settings are
       // invalid we throw with NOTHING mutated; on success the domain swap, session
       // discard, settings hydrate, and derived range/time all land in ONE set().
-      // A LOAD / NEW is a fresh CLEAN baseline (this is the atomic resetToDomain +
-      // settings reflect); record the new domain AND the effective settings as
+      // A LOAD / NEW is a fresh CLEAN baseline (domain swap + session discard +
+      // settings reflect in one step); record the new domain AND the effective settings as
       // the saved reference so an undo / redo back to it reads clean (bughunt 全 undo
       // dirty + settings, bughunt2). The settings half must be the EFFECTIVE (post-
       // swap) values — incoming slice or kept current — not the live store values that
@@ -2391,12 +2287,11 @@ export function createSessionStore<S>(
       savedProjectSettings = effectiveProject;
       savedBundle = settings.ledgerBundle ?? null;
       // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
-      // byte-replace dirty flag (F2 点4; same as captureSavedBaseline, which this atomic
-      // reflect does not use because it sets savedDomain directly).
+      // byte-replace dirty flag (F2 点4; markProjectSaved does the same for a save).
       baseMapBytesDirtySinceSave = false;
-      // resetToDomain clears the selection to EMPTY before hydrate derives the range,
-      // so derive against EMPTY_SELECTION (the post-reset selection) — preserving the
-      // exact result of clearing the session first and deriving the range second.
+      // The selection is cleared to EMPTY in this same set(), so derive the range against
+      // EMPTY_SELECTION (the post-reset selection) — the exact result of clearing the
+      // session first and deriving the range second.
       //
       // **開いたら時間軸の始まりから見る**（B62。2026-11-03 の所有者の裁定。設計書 §D.2 の
       // 「プロジェクトを開き直す」の行の「既定へ」）。旧版は前のファイルで見ていた年を
@@ -2413,7 +2308,10 @@ export function createSessionStore<S>(
         timelineDisplayHeal,
       );
       set({
-        // -- resetToDomain half: new domain + discarded session state (教訓 5.2) --
+        // -- new domain + discarded session state (教訓 5.2 全経路で破棄, 受け入れ基準 4 同時初期化).
+        // selection/tool/mode/focus from the OLD project cannot survive: a stale id
+        // selected against the NEW domain, or a stale focus origin, would otherwise
+        // dangle. Mode is reset to View so no half-armed editing mode straddles the swap. --
         domain: nextDomain,
         mode: EDIT_MODE.View,
         activeTool: null,
@@ -2421,10 +2319,12 @@ export function createSessionStore<S>(
         // displayControl reference when focus is already none so an atomic load with no
         // active focus does not bust the display memos (see clearedFocusControl).
         displayControl: clearedFocusControl(get().displayControl),
-        // U37 §4.5: discard the survey slice wholesale (same as resetToDomain).
+        // U37 §4.5: the survey slice (確定線 + draft + active) belongs to the OLD
+        // project's session — discard it wholesale.
         survey: initialSurveyState(),
-        // FR-113: reset the display filter to the inert DEFAULT (same as resetToDomain —
-        // OLD-project session state, 受け入れ基準1, 教訓 5.2).
+        // FR-113: reset the display filter to the inert DEFAULT (OLD-project session
+        // state, 受け入れ基準1, 教訓 5.2). DEFAULT_FILTER_STATE is a module const, so an
+        // already-default filter keeps its reference (no memo churn on a fresh load).
         filter: DEFAULT_FILTER_STATE,
         // 増分 4: 一覧のセッション状態も同じ扱い（教訓 5.2）。**ただし束だけは
         // 保存ファイルの中身**なので、捨てたあとに載せ直す（手直し D / 決定 (1)）。
@@ -2456,7 +2356,20 @@ export function createSessionStore<S>(
       // the on-disk content (the saved reference, 単一基準). Capture the SETTINGS half
       // too (the persisted file carries them): a setting changed after THIS save now
       // makes the project read dirty even after an unrelated undo / redo (bughunt2).
-      captureSavedBaseline(get().domain);
+      //
+      // 保存済みの基準（領域・プロジェクト設定・束）を書く所は 4 つ:
+      //   - 起動直後（`initialDomainIsSaved`。B195）。背景地図のバイトの印は初期値の false のまま。
+      //   - 読み込み・新規（reflectLoadedProject）。バイトの印を下ろす。世代から開いて修復した
+      //     ときは領域の基準を作らない（null ＝ 一度も保存していない扱いで、未保存で始まる）。
+      //   - 保存（ここ）。いまの店の値を基準にし、バイトの印を下ろす。
+      //   - 書き込みの完了（markProjectWritten）。書いた値を基準にし、バイトの印は保つ（書いている
+      //     間に差し替えたかは店から見えない）。
+      savedDomain = get().domain;
+      savedProjectSettings = get().projectSettings;
+      savedBundle = get().ledger.bundle;
+      // A save persists the current base-map bytes, so the bytes match the saved file —
+      // clear the byte-replace dirty flag (F2 点4).
+      baseMapBytesDirtySinceSave = false;
       set({ projectDirty: false });
     },
 

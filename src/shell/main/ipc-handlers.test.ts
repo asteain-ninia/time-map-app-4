@@ -181,6 +181,8 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
     // FR-107 close ブリッジ: レンダラの終了確認判定 / 受領 ACK の受け口（既定は捨てる spy）.
     acceptCloseVerdict: vi.fn(),
     acceptCloseAck: vi.fn(),
+    // 送り手の許可一覧。既定は全部を信用する（許可一覧そのものの検査は下の describe で明示して渡す）。
+    isTrustedSender: () => true,
     ...overrides,
   };
   return { deps, disk, saveCalls };
@@ -848,13 +850,6 @@ describe('sender allowlist (isTrustedSender / Codex MED)', () => {
     // 動かさなかったことを false で返す（描画側が保存先を取り下げる。B206）。
     expect(handlers.get(IPC_CHANNEL.CommitLoadedPath)!(evt(1), 't')).toBe(false);
     expect(deps.currentPath.get()).toBeUndefined();
-  });
-
-  it('isTrustedSender 未指定なら従来どおり全 sender を受理する (後方互換)', async () => {
-    const { deps } = makeDeps();
-    const handlers = registeredHandlers(deps);
-    const res = (await handlers.get(IPC_CHANNEL.Load)!(evt(123))) as { ok: boolean };
-    expect(res.ok).toBe(true);
   });
 });
 

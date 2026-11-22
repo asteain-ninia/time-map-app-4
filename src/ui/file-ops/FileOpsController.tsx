@@ -360,10 +360,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // / load / save. Held in a ref so the (async) ports always read the current
   // value without riding a re-render (the dialogs are the only React-visible state).
   //
-  // NOTE on dirty (spec §B 単一基準 / 教訓 5.30 過少共有の戒め): the SaveContext still
-  // carries a `dirty` field for value completeness, but it is NOT the dirty TRUTH.
-  // The single dirty source is the U16 store's `projectDirty`, which BOTH a domain
-  // edit (setDomainState / applyCommandResult) and a project-setting change
+  // NOTE on dirty (spec §B 単一基準 / 教訓 5.30 過少共有の戒め): the SaveContext carries
+  // NO dirty flag. The single dirty source is the U16 store's `projectDirty`, which
+  // BOTH a domain edit (applyCommandResult) and a project-setting change
   // (updateProjectSetting, e.g. ズーム制限) set, and `markProjectSaved()` clears.
   // `isDirty()` reads ONLY that flag, so the unsaved guard observes setting changes
   // and domain edits through one basis (受け入れ基準 2 全経路).
@@ -994,7 +993,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reflectProject: (project: DomainProject, path: string, info?: ReflectInfo) => {
         // 確定後のみ反映 (教訓 5.22): swap the domain, DISCARD the old project's
         // selection / tool / mode / focus, and clear dirty — all in ONE store
-        // transition via resetToDomain (受け入れ基準 4 同時初期化, 教訓 5.2 全経路で破棄).
+        // transition via reflectLoadedProject (受け入れ基準 4 同時初期化, 教訓 5.2 全経路で破棄).
         // A stale selection or focus from the previous project would otherwise
         // dangle against the new domain (finding 4).
         // 二重真実源 fix (the load half): hydrate the U16 store settings from the
@@ -1444,7 +1443,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   ]);
 
   // dirty tracking lives in ONE place now (spec §B 単一基準): the U16 store's
-  // `projectDirty`, set by BOTH setDomainState / applyCommandResult (domain edits)
+  // `projectDirty`, set by BOTH applyCommandResult (domain edits)
   // AND updateProjectSetting (project settings, e.g. ズーム制限 FR-109). The guard's
   // isDirty() reads that flag directly, so there is no second dirty source to drift
   // (教訓 5.30 過少共有の戒め) and no per-path subscribe hook to keep in sync.

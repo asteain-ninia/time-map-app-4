@@ -20,12 +20,10 @@ import type { WorldCoordinate } from '../../domain/coordinate';
 import {
   buildBaseMapPrimitive,
   buildGridPrimitives,
-  DEFAULT_GRID_STYLE,
   type GridStyle,
 } from '../../render/grid-layer';
 import {
   buildFeaturePrimitivesWithVisible,
-  DEFAULT_LABEL_THRESHOLDS,
   DEFAULT_SCREEN_SIZES,
   type EvaluatedFeature,
   type LabelThresholds,
@@ -147,8 +145,12 @@ interface DesiredBaseMap {
  * Inputs the host needs to composite the COMMITTED feature layer (P0-A): a getter
  * for the U19 `EvaluatedFeature[]` effective at the current timeline instant. The
  * host reads it on EVERY paint, so the latest committed truth is always drawn
- * (single truth source — the host never caches a stale copy, 教訓 5.6). When absent
- * the host behaves exactly as before (base + grid + overlay only).
+ * (single truth source — the host never caches a stale copy, 教訓 5.6).
+ *
+ * Every getter / notifier below is REQUIRED: the composition root (`map/mount/render.ts`)
+ * wires all of them, and a forgotten wire must fail the type check rather than silently
+ * draw a default (教訓 5.7 結線の穴). Only the two decode seams stay optional — their
+ * defaults ARE the production implementations; tests inject fakes there.
  */
 export interface CreateAddHostPortsOptions {
   /**
@@ -156,14 +158,13 @@ export interface CreateAddHostPortsOptions {
    * with the current selection (FR-82). Called on every composite; a domain / time
    * / selection change is reflected by calling {@link AddHostPorts.redraw}.
    */
-  readonly committedFeatures?: () => readonly EvaluatedFeature[];
+  readonly committedFeatures: () => readonly EvaluatedFeature[];
   /**
    * Return the CURRENT label-visibility thresholds (FR-86 / FR-109). Read on every
    * composite so a project-setting change (e.g. `areaLabelOccupancyThreshold`)
-   * reflects at once when the host redraws (教訓 5.35). Defaults to
-   * {@link DEFAULT_LABEL_THRESHOLDS} when absent.
+   * reflects at once when the host redraws (教訓 5.35).
    */
-  readonly labelThresholds?: () => LabelThresholds;
+  readonly labelThresholds: () => LabelThresholds;
   /**
    * Return the CURRENT graticule style (FR-13 / FR-109 間隔・色・不透明度・表示). Read
    * on every composite so a project-setting change to the grid spacing / color /
@@ -171,26 +172,24 @@ export interface CreateAddHostPortsOptions {
    * mechanism as {@link labelThresholds}). The composition root derives this from
    * `projectSettings.gridSpacingDeg / gridColor / gridOpacity` (settings.ts) so the
    * SettingsDialog truth reaches the draw — without it the grid drew with a fixed
-   * {@link DEFAULT_GRID_STYLE} and panel changes were invisible. Defaults to
-   * {@link DEFAULT_GRID_STYLE} when absent (legacy callers / pre-mount).
+   * `DEFAULT_GRID_STYLE` and panel changes were invisible.
    */
-  readonly gridStyle?: () => GridStyle;
+  readonly gridStyle: () => GridStyle;
   /**
    * Return whether the graticule is currently VISIBLE (FR-13 ON/OFF切替 / FR-109).
    * Read on every composite so a project-setting toggle reflects at once when the
    * host redraws (教訓 5.35, the SAME即時反映 mechanism as {@link gridStyle}). The
    * composition root derives this from `projectSettings.gridVisible` (settings.ts).
-   * Defaults to `true` (可視) when absent (legacy callers / pre-mount) — without it
-   * the grid was hard-coded ON and could not be turned off (結線の穴, 教訓 5.7).
+   * Without it the grid was hard-coded ON and could not be turned off (結線の穴, 教訓 5.7).
    */
-  readonly gridVisible?: () => boolean;
+  readonly gridVisible: () => boolean;
   /**
    * Notified after every live camera change (pan / wheel zoom, HB-1). The
    * composition root uses it to mirror the live pan offset + zoom into DOM
    * observation hooks (data-pan-x / data-pan-y / data-zoom) so a behavioural E2E
    * can assert the camera actually moved (既存 app-active-feature マーカーと同方式).
    */
-  readonly onCameraChange?: (camera: Camera) => void;
+  readonly onCameraChange: (camera: Camera) => void;
   /**
    * Notified after every composite with the number of committed features that
    * SURVIVED the period-aware view clip this frame (HB-14 — 拡大すると地物が消える).
@@ -201,7 +200,7 @@ export interface CreateAddHostPortsOptions {
    * {@link composeFrame} drew (the same {@link selectVisibleFeatures} call), never
    * a recomputed estimate, so the hook and the draw cannot drift (教訓 5.29).
    */
-  readonly onVisibleFeatureCount?: (count: number) => void;
+  readonly onVisibleFeatureCount: (count: number) => void;
   /**
    * Return the EDIT-HANDLE primitives to composite over the committed features THIS
    * frame (HB3-9 / FR-87). The composition root computes them from
@@ -210,8 +209,7 @@ export interface CreateAddHostPortsOptions {
    * otherwise. Read on EVERY composite so the handles re-project against the live
    * camera and stay screen-fixed (FR-17) while the feature's fill scales with zoom; a
    * selection / time / domain / display change re-runs the getter on the next redraw
-   * (教訓 5.5). Defaults to none when absent (legacy callers / pre-mount). The handles
-   * draw ABOVE the committed features but UNDER the tool overlay (FR-78 仮表示 stays on
+   * (教訓 5.5). The handles draw ABOVE the committed features but UNDER the tool overlay (FR-78 仮表示 stays on
    * top), matching the back-to-front layer contract.
    *
    * FR-110 視野内カウント: the getter receives the SAME camera/viewport the frame
@@ -219,7 +217,7 @@ export interface CreateAddHostPortsOptions {
    * 表示上限 to the VISIBLE count (デカい地物もズームインすれば編集できる) without a
    * second camera truth source (教訓 5.29).
    */
-  readonly editHandles?: (view: {
+  readonly editHandles: (view: {
     readonly camera: Camera;
     readonly viewport: Viewport;
   }) => readonly DrawPrimitive[];
@@ -230,9 +228,9 @@ export interface CreateAddHostPortsOptions {
    * overlay-derived preview count. The composition root reports it here so the frame
    * summary's `hasLivePreview` (read by the __E2E__ observation hook) is true during an
    * edit drag too — letting a behavioural E2E assert the drag preview is genuinely live
-   * (received the session, scheduled a frame). Defaults to false when absent.
+   * (received the session, scheduled a frame).
    */
-  readonly editPreviewActive?: () => boolean;
+  readonly editPreviewActive: () => boolean;
   /**
    * Notified after every composite with a summary of the frame actually drawn THIS
    * paint (HB3-9 観測フック). The composition root mirrors it into the `window.__E2E__`
@@ -243,7 +241,7 @@ export interface CreateAddHostPortsOptions {
    * `renderer.drawBatch` (never a recomputed estimate), so the hook and the pixels
    * cannot drift (教訓 5.29). Holds NO truth — a pure mirror of the drawn frame.
    */
-  readonly onFrameComposed?: (summary: FrameSummary) => void;
+  readonly onFrameComposed: (summary: FrameSummary) => void;
   /**
    * Resolve the CURRENT project base-map to display (S7 出界図 結線 / FR-03). Returns
    * the project's stored `baseMap.source` + `baseMap.meta` and the loaded base-map
@@ -259,10 +257,9 @@ export interface CreateAddHostPortsOptions {
    * 二重デコード回避), and paints the result UNDER the grid at the resolved meta. When a
    * decode resolves, the host re-checks the LIVE desired display key {kind, source,
    * bytesId, meta} and applies only on a match (Codex #1/#2 — a mid-flight load / 新規
-   * can never pin a stale meta or paint a stale image). When absent the host keeps the
-   * legacy preset-only background (existing callers / tests).
+   * can never pin a stale meta or paint a stale image).
    */
-  readonly baseMap?: () => BaseMapInput;
+  readonly baseMap: () => BaseMapInput;
   /**
    * Decode GUARD-ACCEPTED base-map image BYTES to a paintable image (injection seam
    * for tests, S7). Defaults to {@link decodeBaseMapBitmap} (`createImageBitmap` on an
@@ -353,8 +350,8 @@ export interface AddHostPorts {
    * EVERY repaint through the single {@link FrameScheduler} the composition root owns,
    * so the configured render FPS caps even the highest-frequency interactions and N
    * input events within one frame collapse to ONE composite (受け入れ基準 5). Until it
-   * is set the host paints synchronously (the legacy behaviour, so pre-mount paints
-   * and tests without a scheduler still draw at once).
+   * is set the host paints synchronously (so the mount-time paints and tests without a
+   * scheduler still draw at once).
    *
    * IMPORTANT: this throttles only the COMPOSITE (the expensive
    * buildGrid/buildFeature/selectVisible recomposition). The camera state itself is
@@ -414,17 +411,20 @@ export interface AddHostPorts {
   dispose(): void;
 }
 
-/** The inputs to {@link composeFrame} for ONE frame's primitive composition. */
+/**
+ * The inputs to {@link composeFrame} for ONE frame's primitive composition. Every field
+ * is REQUIRED: the host passes all of them on every paint, so there is no default to
+ * drift from what the host draws.
+ */
 export interface FrameInputs {
   /** The decoded base-map image, or null until decoded / on decode failure. */
   readonly baseImage: CanvasImageSource | null;
   /**
-   * The equirectangular world rectangle the base image is pasted onto (S7). Defaults
-   * to {@link PRESET_BASEMAP_META}; for a loaded USER map the host passes the project's
-   * stored `baseMap.meta`, for the preset the full-world preset meta. Ignored when
-   * `baseImage` is null.
+   * The equirectangular world rectangle the base image is pasted onto (S7). For a
+   * loaded USER map the host passes the project's stored `baseMap.meta`, for the preset
+   * the full-world {@link PRESET_BASEMAP_META}. Ignored when `baseImage` is null.
    */
-  readonly baseMeta?: EquirectangularMeta;
+  readonly baseMeta: EquirectangularMeta;
   /** The committed features effective at the current time (P0-A). */
   readonly committed: readonly EvaluatedFeature[];
   /** The current tool-overlay primitives (FR-78 provisional add / knife). */
@@ -436,9 +436,9 @@ export interface FrameInputs {
    * from the single tool overlay ON PURPOSE (仕様書 §3): knife / merge / reparent /
    * ring / drill all share the overlay slot and overwrite each other, while the
    * survey lines must keep drawing after survey mode is exited and while other
-   * tools draw (FR-15). Defaults to none (legacy callers unchanged).
+   * tools draw (FR-15). Empty when there is no survey line.
    */
-  readonly survey?: readonly DrawPrimitive[];
+  readonly survey: readonly DrawPrimitive[];
   /**
    * **対象色の層**（`markedFeatures` の複数対象。増分 7 / 設計書 §D.5）。確定地物の
    * **上**、測量・ハンドル・道具のオーバーレイの **下**に置く ―― 印は「まとめて直す
@@ -448,32 +448,30 @@ export interface FrameInputs {
    * **道具のオーバーレイとは別のスロットである。** 印は道具を持っていなくても立って
    * いるので、道具が排他で使う 1 枚に相乗りさせると、道具を降りた瞬間に消えてしまう。
    */
-  readonly marked?: readonly DrawPrimitive[];
+  readonly marked: readonly DrawPrimitive[];
   /**
    * The edit-handle primitives for the active feature (HB3-9 / FR-87), composited
    * ABOVE the committed features and UNDER the {@link overlay}. Empty when not editing
-   * / no active feature. Defaults to none.
+   * / no active feature.
    */
-  readonly editHandles?: readonly DrawPrimitive[];
+  readonly editHandles: readonly DrawPrimitive[];
   /** The camera + viewport the grid / committed features are projected with. */
   readonly camera: Camera;
   readonly viewport: Viewport;
-  /** Label-visibility thresholds (FR-86); defaults to {@link DEFAULT_LABEL_THRESHOLDS}. */
-  readonly thresholds?: LabelThresholds;
+  /** Label-visibility thresholds (FR-86). */
+  readonly thresholds: LabelThresholds;
   /**
-   * Graticule style (FR-13 / FR-109 間隔・色・不透明度); defaults to
-   * {@link DEFAULT_GRID_STYLE}. The composition root supplies the live project
-   * setting so a panel change reflects in the draw (単一真実源, 教訓 5.29).
+   * Graticule style (FR-13 / FR-109 間隔・色・不透明度). The composition root supplies
+   * the live project setting so a panel change reflects in the draw (単一真実源, 教訓 5.29).
    */
-  readonly grid?: GridStyle;
+  readonly grid: GridStyle;
   /**
    * Graticule ON/OFF (FR-13 ON/OFF切替, 受け入れ基準 9). When `false` the grid layer
-   * emits NO primitives (buildGridPrimitives の enabled=false → 明示的空, 教訓 5.18);
-   * defaults to `true` (可視) so legacy callers / pre-mount keep drawing the grid.
+   * emits NO primitives (buildGridPrimitives の enabled=false → 明示的空, 教訓 5.18).
    * The composition root supplies the live project setting `gridVisible` so a toggle
    * reflects in the draw on the next redraw (単一真実源, 教訓 5.35).
    */
-  readonly gridEnabled?: boolean;
+  readonly gridEnabled: boolean;
 }
 
 /**
@@ -508,16 +506,16 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
     // S7: draw the base image at ITS resolved meta (the loaded user map's stored meta,
     // or the preset's full-world meta) — no longer hard-coded to the preset meta.
     primitives.push(
-      buildBaseMapPrimitive(inputs.baseImage, inputs.baseMeta ?? PRESET_BASEMAP_META),
+      buildBaseMapPrimitive(inputs.baseImage, inputs.baseMeta),
     );
   }
   primitives.push(
     ...buildGridPrimitives(
-      // FR-13 ON/OFF: was hard-coded `true` (the grid could not be turned off). Now
-      // driven by the live `gridVisible` project setting (default true = 可視 when the
-      // caller omits it). enabled=false ⇒ NO grid primitives (明示的空, 教訓 5.18).
-      inputs.gridEnabled ?? true,
-      inputs.grid ?? DEFAULT_GRID_STYLE,
+      // FR-13 ON/OFF: driven by the live `gridVisible` project setting (a hard-coded
+      // `true` made the grid impossible to turn off). enabled=false ⇒ NO grid
+      // primitives (明示的空, 教訓 5.18).
+      inputs.gridEnabled,
+      inputs.grid,
       inputs.camera,
       inputs.viewport,
     ),
@@ -528,7 +526,7 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
       camera: inputs.camera,
       viewport: inputs.viewport,
       sizes: DEFAULT_SCREEN_SIZES,
-      thresholds: inputs.thresholds ?? DEFAULT_LABEL_THRESHOLDS,
+      thresholds: inputs.thresholds,
     });
     primitives.push(...built.primitives);
     visibleCount = built.visibleCount;
@@ -537,12 +535,12 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
   // features (they are a measurement over the map content) but UNDER the edit
   // handles and the tool overlay, so they never cover an in-progress edit/draft.
   // 対象色（増分 7 / 設計書 §D.5）: 確定地物の上、測量の下。
-  if (inputs.marked !== undefined) primitives.push(...inputs.marked);
-  if (inputs.survey !== undefined) primitives.push(...inputs.survey);
+  primitives.push(...inputs.marked);
+  primitives.push(...inputs.survey);
   // HB3-9: the active feature's edit handles draw ABOVE the committed features (so a
   // handle sits on top of the shape it edits) but UNDER the tool overlay (FR-78 仮表示
   // / knife stays on top). Empty when not editing / no active feature.
-  if (inputs.editHandles !== undefined) primitives.push(...inputs.editHandles);
+  primitives.push(...inputs.editHandles);
   primitives.push(...inputs.overlay);
   return { primitives, visibleCount };
 }
@@ -569,7 +567,7 @@ export function composeFrame(inputs: FrameInputs): DrawPrimitive[] {
  */
 export function createAddHostPorts(
   mount: HTMLElement,
-  options: CreateAddHostPortsOptions = {},
+  options: CreateAddHostPortsOptions,
 ): AddHostPorts {
   const canvas = mount.ownerDocument.createElement('canvas');
   canvas.style.width = '100%';
@@ -601,11 +599,10 @@ export function createAddHostPorts(
   // UNDER the grid (背景 → 最背面). A decode failure leaves `baseImage` null →
   // graticule-only fallback (読込失敗 → グリッド維持), no console noise.
   //
-  // WHICH base map: when a `baseMap` getter is supplied (the live app), the host reads
-  // the project's stored source + retained bytes each composite and resolves the PROJECT
-  // map (the loaded user 4096×2048 image, perfectly feature-aligned) vs the bundled
-  // preset via `resolveDisplayedBasemap` (S7). Without the getter (legacy callers /
-  // tests) it keeps the preset-only background, exactly as before.
+  // WHICH base map: the `baseMap` getter gives the project's stored source + retained
+  // bytes each composite, and the host resolves the PROJECT map (the loaded user
+  // 4096×2048 image, perfectly feature-aligned) vs the bundled preset via
+  // `resolveDisplayedBasemap` (S7).
   let baseImage: CanvasImageSource | null = null;
   // The world rectangle `baseImage` is pasted onto (the resolved user meta or the
   // preset full-world meta). Defaults to the preset meta until the first decode lands.
@@ -658,14 +655,14 @@ export function createAddHostPorts(
   const paintWith = (overlay: readonly DrawPrimitive[]): void => {
     lastOverlay = overlay;
     // S7: re-resolve the displayed project base map from the live getter. A no-op
-    // unless a `baseMap` getter is supplied AND the resolved source/bytes changed (then
-    // it kicks off a decode and re-composites when it lands). Runs first so a load / new
+    // unless the resolved source/bytes changed (then it kicks off a decode and
+    // re-composites when it lands). Runs first so a load / new
     // that already triggers this redraw picks up the new map (教訓 5.6 結果状態で検出).
     ensureBaseMap();
     // Read the committed getter fresh so the latest domain / time / selection truth
     // is drawn (single truth source, 教訓 5.6). Capture it ONCE so the
     // visible-count hook below reports the SAME list the frame composes (no drift).
-    const committed = options.committedFeatures?.() ?? [];
+    const committed = options.committedFeatures();
     const camera = renderer.getCamera();
     const viewport = renderer.getViewport();
     // Compose the frame (base → grid → COMMITTED features → overlay) for the
@@ -685,14 +682,14 @@ export function createAddHostPorts(
       // not editing / no active feature (the getter returns []). FR-110 視野内カウント:
       // the getter receives THIS frame's camera/viewport (the same pair the composite
       // uses) so the visible-handle filter and the drawn frame agree by construction.
-      editHandles: options.editHandles?.({ camera, viewport }) ?? [],
+      editHandles: options.editHandles({ camera, viewport }),
       camera,
       viewport,
-      thresholds: options.labelThresholds?.() ?? DEFAULT_LABEL_THRESHOLDS,
-      grid: options.gridStyle?.() ?? DEFAULT_GRID_STYLE,
+      thresholds: options.labelThresholds(),
+      grid: options.gridStyle(),
       // FR-13 ON/OFF: read the live gridVisible setting so a toggle reflects on the
-      // next redraw (default true when the getter is absent — legacy callers).
-      gridEnabled: options.gridVisible?.() ?? true,
+      // next redraw.
+      gridEnabled: options.gridVisible(),
     });
     renderer.drawBatch({ primitives });
     // HB3-9 観測フック: summarise the frame ACTUALLY drawn (per-kind primitive counts +
@@ -700,64 +697,62 @@ export function createAddHostPorts(
     // selection, a tool draft shows a live preview, etc. Counted over the SAME array
     // passed to drawBatch (no recomputed estimate, 教訓 5.29); `preview` is the overlay
     // primitive count (FR-78 仮表示), which the per-kind counts above also include.
-    if (options.onFrameComposed !== undefined) {
-      let handle = 0;
-      let label = 0;
-      let shape = 0;
-      let point = 0;
-      let line = 0;
-      let dashedLine = 0;
-      const vertexHandlePositions: { lon: number; lat: number }[] = [];
-      for (const p of primitives) {
-        switch (p.kind) {
-          case 'handle':
-            handle += 1;
-            // HB3-4 観測フック: record vertex-handle world positions (preview positions
-            // during a live drag) so an E2E can assert follow-the-cursor + no-jump.
-            if (p.handleKind === 'vertex') {
-              vertexHandlePositions.push({ lon: p.at.lon, lat: p.at.lat });
-            }
-            break;
-          case 'label':
-            label += 1;
-            break;
-          case 'shape':
-            shape += 1;
-            break;
-          case 'point':
-            point += 1;
-            break;
-          case 'line':
-            line += 1;
-            // FR-82: the dash channel is what makes a line the 頂点選択コンテキスト outline.
-            if (p.dashPx !== undefined) dashedLine += 1;
-            break;
-          default:
-            break;
-        }
+    let handle = 0;
+    let label = 0;
+    let shape = 0;
+    let point = 0;
+    let line = 0;
+    let dashedLine = 0;
+    const vertexHandlePositions: { lon: number; lat: number }[] = [];
+    for (const p of primitives) {
+      switch (p.kind) {
+        case 'handle':
+          handle += 1;
+          // HB3-4 観測フック: record vertex-handle world positions (preview positions
+          // during a live drag) so an E2E can assert follow-the-cursor + no-jump.
+          if (p.handleKind === 'vertex') {
+            vertexHandlePositions.push({ lon: p.at.lon, lat: p.at.lat });
+          }
+          break;
+        case 'label':
+          label += 1;
+          break;
+        case 'shape':
+          shape += 1;
+          break;
+        case 'point':
+          point += 1;
+          break;
+        case 'line':
+          line += 1;
+          // FR-82: the dash channel is what makes a line the 頂点選択コンテキスト outline.
+          if (p.dashPx !== undefined) dashedLine += 1;
+          break;
+        default:
+          break;
       }
-      // HB3-4: a live preview is present iff the tool overlay has primitives OR an edit
-      // drag is in flight (the edit preview rides the editHandles layer, not the overlay).
-      const editPreview = options.editPreviewActive?.() ?? false;
-      options.onFrameComposed({
-        handle,
-        label,
-        shape,
-        point,
-        line,
-        dashedLine,
-        preview: overlay.length,
-        hasLivePreview: overlay.length > 0 || editPreview,
-        vertexHandlePositions,
-      });
     }
+    // HB3-4: a live preview is present iff the tool overlay has primitives OR an edit
+    // drag is in flight (the edit preview rides the editHandles layer, not the overlay).
+    const editPreview = options.editPreviewActive();
+    options.onFrameComposed({
+      handle,
+      label,
+      shape,
+      point,
+      line,
+      dashedLine,
+      preview: overlay.length,
+      hasLivePreview: overlay.length > 0 || editPreview,
+      vertexHandlePositions,
+    });
     // HB-14 観測フック: publish how many committed features survived the period-aware
     // view clip THIS frame. The count comes from the SAME `selectVisibleFeatures`
     // pass `buildFeaturePrimitivesWithVisible` already ran to build the primitives —
     // never a recomputed estimate (教訓 5.29) and never a second clip pass per frame
     // — so a zoom-in E2E can assert the candidate/clip set never wrongly drops to 0
     // while a feature is still on screen (再発防止, 既存 app-active-feature 方式).
-    options.onVisibleFeatureCount?.(visibleCount);
+    options.onVisibleFeatureCount(visibleCount);
   };
 
   // S7 — a stable identity per distinct byte array for the display key. A new load
@@ -929,8 +924,7 @@ export function createAddHostPorts(
 
   // S7 — ensure the painted base map matches the LIVE desired display. When the desired
   // key differs from both the applied and the pending one, kick off ONE resolution and
-  // re-composite when it lands. A no-op for legacy callers without a `baseMap` getter
-  // (the mount installs the preset directly).
+  // re-composite when it lands.
   //
   // STALENESS RULE (Codex #1/#2): whether a resolution may APPLY is decided when it
   // RESOLVES, by re-reading the live getter and comparing display keys — never by a
@@ -949,7 +943,6 @@ export function createAddHostPorts(
   // recursion such a getter costs at most one resolution per paint (bounded, FPS-capped).
   const ensureBaseMap = (): void => {
     const read = options.baseMap;
-    if (read === undefined) return;
     const desired = desiredBaseMap(read);
     // Already painted, or a resolution for this exact display is in flight → no-op.
     if (desired.key === baseAppliedKey || desired.key === basePendingKey) return;
@@ -978,9 +971,9 @@ export function createAddHostPorts(
   // writeCamera, tool-draft moves via drawAdd / drawKnife, resyncViewport, the
   // setZoomRange re-clamp) call `requestPaint()` instead of `paintWith` directly so
   // EVERY repaint can be coalesced and rate-capped by the composition root's single
-  // FrameScheduler. Default: paint synchronously with the last overlay (legacy
-  // behaviour, used pre-mount, during the async base-map decode, and in tests that
-  // build the host without a scheduler). `setRedrawRequester` swaps in the
+  // FrameScheduler. Default: paint synchronously with the last overlay (used at mount,
+  // before the composition root installs its scheduler, and in tests that build the
+  // host without a scheduler). `setRedrawRequester` swaps in the
   // scheduler-backed requester, whose draw closure re-enters `redraw()` → the SAME
   // synchronous `paintWith(lastOverlay)`, so the deferred composite always uses the
   // overlay/camera/viewport state that the caller stashed synchronously BEFORE the
@@ -1034,14 +1027,14 @@ export function createAddHostPorts(
     renderer.setViewport(next);
     if (wasUnmeasured && nowMeasured) {
       renderer.setCamera(initialCamera(next));
-      options.onCameraChange?.(renderer.getCamera());
+      options.onCameraChange(renderer.getCamera());
     } else if (renderer.getCamera() !== cameraBefore) {
       // 第7波 setviewport-reclamp: an ordinary (already-measured) resize can move the
       // effective zoom floor, so `setViewport` may re-clamp the live camera zoom. When
       // it does, mirror the fresh camera to the observation hooks / minimap so they do
       // not go stale (setViewport keeps camera identity stable when nothing changed, so
       // this fires ONLY on an actual re-clamp — the same getCamera() diff callers use).
-      options.onCameraChange?.(renderer.getCamera());
+      options.onCameraChange(renderer.getCamera());
     }
     // Route through the throttle: a ResizeObserver can fire at raw layout rate during a
     // window drag, so the (expensive) recomposition is coalesced/capped like pan/zoom.
@@ -1070,28 +1063,15 @@ export function createAddHostPorts(
   view?.addEventListener('resize', onWindowResize);
 
   // Initial paint: the graticule + any committed features are visible immediately.
+  // Its ensureBaseMap kicks off the base-map resolution from the live getter (the preset
+  // for a fresh project, the decoded user image for a loaded one) and repaints when it
+  // lands, keeping the last overlay so an in-progress tool draft is not wiped. Every
+  // later load / new / replace re-resolves through ensureBaseMap at the top of the
+  // redraw the store change already fires.
   paintWith([]);
   // Seed the observation hooks with the initial camera so data-pan-x/y/zoom exist
   // from first mount (a behavioural E2E reads a baseline before it pans, HB-1).
-  options.onCameraChange?.(renderer.getCamera());
-  // Kick off the base-map decode; re-composite when it lands (unless disposed),
-  // keeping the last overlay so an in-progress tool draft is not wiped.
-  if (options.baseMap === undefined) {
-    // Legacy preset-only path (existing callers / tests with no project base map): the
-    // bundled preset 出界図 is the whole background, decoded once here (unchanged).
-    void loadPreset().then((img) => {
-      if (disposed || img === null) return;
-      baseImage = img;
-      baseMeta = PRESET_BASEMAP_META;
-      paintWith(lastOverlay);
-    });
-  } else {
-    // S7 project-aware path: resolve the displayed base map from the live getter (the
-    // preset for a fresh project, the decoded user image for a loaded one) and repaint
-    // when it lands. Every later load / new / replace re-resolves through ensureBaseMap
-    // at the top of the redraw the store change already fires.
-    ensureBaseMap();
-  }
+  options.onCameraChange(renderer.getCamera());
 
   return {
     screenToWorld(clientX, clientY): WorldCoordinate {
@@ -1144,7 +1124,7 @@ export function createAddHostPorts(
       // wheel on every notch, so coalescing/capping the paint here is exactly what
       // FR-110 caps — without it pan/zoom repaint at raw input rate (bughunt round-2).
       renderer.setCamera(camera);
-      options.onCameraChange?.(camera);
+      options.onCameraChange(camera);
       requestPaint();
     },
     setZoomRange(range: ZoomRange): void {
@@ -1163,7 +1143,7 @@ export function createAddHostPorts(
       if (after.zoom !== before.zoom) {
         // Mirror the bounded zoom at once (FR-10 即時反映) and route the re-composite
         // through the throttle like every other repaint (single paint path).
-        options.onCameraChange?.(after);
+        options.onCameraChange(after);
         requestPaint();
       }
     },

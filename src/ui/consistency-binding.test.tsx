@@ -110,7 +110,7 @@ function addSnapshot(feature: LeafFeature, vertices: Vertex[]): AddSnapshot {
 // App holds the paused-conflict modal in React state (setConflictState) set ONLY in
 // onAddConflicts/onKnifeConflicts and cleared ONLY in onConflictCommitted/onConflictCancel.
 // A LOAD / NEW / drag-drop swaps the domain wholesale through the store
-// (reflectLoadedProject / resetToDomain), re-rooting App's history via the
+// (reflectLoadedProject, which LOAD and NEW both use), re-rooting App's history via the
 // store.subscribe bridge — but that bridge did NOT clear conflictState. So a modal
 // left open over the OLD project survived the load, still bound to the OLD proposal +
 // OLD root; a 確定/取消 then replayed a foreign baseline (mismatched feature/vertex ids)
@@ -183,48 +183,6 @@ describe('conflict modal is dismissed on an external whole-state swap (bughunt2 
     expect(store.getState().domain).toBe(projectB);
     expect(result.current.historyRef.current).not.toBe(historyBefore);
     expect(result.current.historyRef.current.state).toBe(projectB);
-  });
-
-  it('a NEW (resetToDomain) likewise clears a paused-conflict modal', async () => {
-    const { renderHook, act } = await import('@testing-library/react');
-    const { useEffect, useRef, useState } = await import('react');
-    const { createSessionStore } = await import('./state/store');
-    const { createHistory } = await import('../domain/command/history');
-
-    const a = squareLeaf('f-a', 'va', 0, 0);
-    const projectA: DomainRoot = applyAddProposal(emptyProject(), {
-      featureId: a.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(a.feature, a.vertices),
-    });
-    const freshProject = emptyProject(); // a NEW project baseline (FR-03)
-    const store = createSessionStore<DomainRoot>({ initialDomain: projectA });
-
-    const { result } = renderHook(() => {
-      const [conflictState, setConflictState] = useState<{ tag: string } | null>(null);
-      const lastCommittedDomainRef = useRef<DomainRoot>(store.getState().domain);
-      const historyRef = useRef(createHistory(store.getState().domain));
-      useEffect(() => {
-        return store.subscribe((s) => {
-          if (s.domain === lastCommittedDomainRef.current) return;
-          lastCommittedDomainRef.current = s.domain;
-          historyRef.current = createHistory(s.domain);
-          setConflictState(null);
-        });
-      }, []);
-      return { conflictState, setConflictState };
-    });
-
-    act(() => {
-      result.current.setConflictState({ tag: 'paused-on-A' });
-    });
-    expect(result.current.conflictState).not.toBeNull();
-
-    act(() => {
-      store.getState().resetToDomain(freshProject);
-    });
-    expect(result.current.conflictState).toBeNull();
-    expect(store.getState().domain).toBe(freshProject);
   });
 });
 

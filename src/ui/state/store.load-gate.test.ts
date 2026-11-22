@@ -32,7 +32,6 @@ function storeOf() {
 }
 
 const WRITES: ReadonlyArray<readonly [string, (s: ReturnType<typeof storeOf>) => void]> = [
-  ['setDomainState', (s) => s.getState().setDomainState({ tag: 'd1' })],
   ['updateProjectSetting', (s) => s.getState().updateProjectSetting('gridVisible', false)],
   ['setProjectTimelineRangeYears', (s) => s.getState().setProjectTimelineRangeYears(10, 20)],
   ['setBundle', (s) => s.getState().setBundle(BUNDLE)],

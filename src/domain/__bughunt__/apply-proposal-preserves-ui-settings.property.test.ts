@@ -58,6 +58,7 @@ const UI_SETTINGS: UiSettings = {
     flattening: 0.0034,
     timelineMinYear: -2000,
     timelineMaxYear: 3000,
+    gridVisible: false,
     gridSpacingDeg: 15,
     gridColor: '#abcdef',
     gridOpacity: 0.42,
