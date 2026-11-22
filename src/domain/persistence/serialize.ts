@@ -155,7 +155,7 @@ export interface DomainProject {
    */
   readonly bundles?: readonly PersistedBundle[];
   /**
-   * 吸着の書き置き（B213。`domain/snap-mark.ts`）。年の昇順。吸着の確定が足し、後追いが読む。無ければ節そのものを
+   * 吸着の書き置き（B213。`domain/snap-mark.ts`）。確定した順。吸着の確定が足し、後追いが読む。無ければ節そのものを
    * 書かない（吸着し直していない）。
    */
   readonly snapMarks?: readonly SnapMark[];
