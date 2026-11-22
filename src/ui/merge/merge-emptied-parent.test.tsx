@@ -20,8 +20,9 @@ import {
   type ParentDecision,
 } from '../../domain/affiliation/decision';
 import { createBasicAttributes } from '../../domain/attributes';
-import { PROCESS_STATUS } from '../../domain/consistency/index';
+import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { applyEditProposal } from '../../domain/editing/apply-proposal';
 import type { Feature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
@@ -38,7 +39,8 @@ import { checkConsistency, type DomainProject, type FeatureHistory } from '../..
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
-import { createLiveMergeBinding } from '../consistency-binding';
+import { createAnchorIntervalCommandForRoot, createLiveMergeBinding, type DomainRoot } from '../consistency-binding';
+import { buildEndHereIntent } from '../property/index';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 
@@ -583,5 +585,112 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     const next = mergeAt3200(root);
     expect(presentAt(next, 3200, ['H', 'X', 'A', 'F'])).toEqual([]);
     expect(presentAt(next, 3199, ['H'])).toEqual(['H']);
+  });
+});
+
+/**
+ * 連合 F の記録に、国 P（郡 C・E）と F 直下の郡 H が同居する形（P・C・E・H は自分の系列を持たない。読み込んだ
+ * 実データの形）。最上位の郡 D は郡 C と隣り合う。3400 年に郡 C の形を離れた所へ描き直して（画面の形の編集と
+ * 同じ確定 `applyEditProposal`。頂点は新しく作る）、F に 3400 年からの記録を作る。
+ */
+function unionSharingPWithMovedC(): DomainProject {
+  const cP = leafTile('C', 10, 0, 10, 10, 'P');
+  const e = leafTile('E', 0, 20, 10, 10, 'P');
+  const h = leafTile('H', 0, 40, 10, 10, 'F');
+  const d = leafTile('D', 20, 0, 10, 10);
+  const shared: FeatureHistory = {
+    featureId: fid('F'),
+    series: {
+      entries: [
+        createAnchorEntry(
+          anchorOf(
+            'anc-F-0',
+            [aggregate('F', ['P', 'H']), aggregate('P', ['C', 'E'], 'F'), cP.feature, e.feature, h.feature],
+            [...cP.vertices, ...e.vertices, ...h.vertices],
+          ),
+          Y(0),
+          null,
+        ),
+      ],
+    },
+  };
+  const root = project([shared, own('D', [[0, d.feature, d.vertices]])]);
+  const movedC = leafTile('Cb', 10, 60, 10, 10, 'P');
+  return applyEditProposal(
+    root,
+    createEditProposal(fid('C'), Y(3400), { feature: { ...movedC.feature, id: fid('C') }, vertices: movedC.vertices }),
+    calendar,
+  );
+}
+
+/**
+ * 画面の「この年に終わったことにする」と同じ確定で、`id` を `year` 年に終わらせる。画面は自分の系列を持たない地物を
+ * 断る（`App.endHereRefusalFor`）ので、そのときと確定が断ったときは元のまま返す。
+ */
+function endHereAt(root: DomainProject, id: string, year: number): DomainProject {
+  const history = root.histories.find((h) => h.featureId === fid(id));
+  if (history === undefined) return root;
+  const effective = resolveAt(history.series, Y(year), calendar);
+  if (effective.kind !== 'present') return root;
+  const built = createAnchorIntervalCommandForRoot(
+    root as DomainRoot,
+    buildEndHereIntent(fid(id), effective.entry.anchor.id, Y(year)),
+  );
+  if (!built.ok) return root;
+  return built.command.execute(root as DomainRoot).state as DomainProject;
+}
+
+function inconsistenciesOf(root: DomainProject): unknown[] {
+  return checkConsistency(root, calendar).inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime]);
+}
+
+describe('結ぶ: 別の地物の記録に同居する結ぶ対象の元の上位領域は、子の並びが変わるときだけ自分の系列へ起こす', () => {
+  it('3200 年に郡 C と郡 D を結んで最上位に置き、3500 年に国 P を終わらせても、消えた P を指す地物が残らない', () => {
+    const root = unionSharingPWithMovedC();
+    expect(inconsistenciesOf(root)).toEqual([]);
+    const next = mergeAt3200(root, parentNone, [fid('C'), fid('D')]);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
+    expect(childIdsAt(next, 'P', 3400)).toEqual(['C', 'E']);
+    expect(byIdAt(next, 3400).get('C')?.parentId).toBe(fid('P'));
+    const ended = endHereAt(next, 'P', 3500);
+    expect(inconsistenciesOf(ended)).toEqual([]);
+  });
+
+  it('子の並びが変わるとき（郡 C が自分の系列で 3250 年に国 P の下へ戻る）は、同居する P も 3250 年から C を載せる', () => {
+    const cP = leafTile('C', 10, 0, 10, 10, 'P');
+    const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
+    const e = leafTile('E', 0, 20, 10, 10, 'P');
+    const h = leafTile('H', 0, 40, 10, 10, 'F');
+    const d = leafTile('D', 20, 0, 10, 10);
+    const shared: FeatureHistory = {
+      featureId: fid('F'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            anchorOf(
+              'anc-F-0',
+              [aggregate('F', ['P', 'H']), aggregate('P', ['C', 'E'], 'F'), e.feature, h.feature],
+              [...e.vertices, ...h.vertices],
+            ),
+            Y(0),
+            null,
+          ),
+        ],
+      },
+    };
+    const root = project([
+      shared,
+      own('C', [
+        [0, cP.feature, cP.vertices],
+        [3250, { ...cLater.feature, id: fid('C') }, cLater.vertices],
+      ]),
+      own('D', [[0, d.feature, d.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    const next = mergeAt3200(root, parentNone, [fid('C'), fid('D')]);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
+    expect(childIdsAt(next, 'P', 3250)).toEqual(['C', 'E']);
   });
 });

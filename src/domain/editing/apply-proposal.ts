@@ -1727,19 +1727,26 @@ export function applyMergeProposal(
   }
   for (const targetId of snapshot.targetIds) {
     const found = findHistoryContainingIn(root.histories, targetId, anchorTime, calendar);
-    const effective = found === undefined ? undefined : resolveAt(found.history.series, anchorTime, calendar);
     const oldParentId =
-      effective?.kind === 'present'
-        ? effective.entry.anchor.snapshot.features.find((f) => f.id === targetId)?.parentId
-        : undefined;
+      found === undefined ? undefined : featureAt(found.history, targetId, anchorTime, calendar)?.feature.parentId;
     if (oldParentId === undefined) continue;
     const window = recordWindowAt(root.histories, oldParentId, anchorTime, calendar);
     if (window !== undefined) syncChild(oldParentId, targetId, [window]);
   }
-  const touched = [...resynced, ...partial.keys()];
-  if (touched.length > 0) {
-    histories = materializeOwnSeries(histories, touched, calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
+  if (resynced.size > 0) {
+    histories = materializeOwnSeries(histories, [...resynced], calendar).histories;
+    histories = syncAggregateChildIdsInHistories(histories, resynced, calendar);
+  }
+  // 一部の子だけを揃える上位領域は、**揃えて子の並びが変わるときだけ**自分の系列へ起こす。別の地物の記録に
+  // 同居している上位領域（連合 F の記録の国 P）を、変わらないのに起こすと、全部の年の記録が F から抜けて新しい
+  // 錨に移る。すると、F の記録に同居したままの子（郡 C・E）を「この年に終わったことにする」が子として数えず、
+  // P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。変わるときは、ほかの確定と
+  // 同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が残る（起こした集約地物を
+  // 終わらせる側の、前からの穴。結果を P の下に置いて結んだときも同じ形になる）。
+  for (const parentId of partial.keys()) {
+    const raised = materializeOwnSeries(histories, [parentId], calendar).histories;
+    const synced = syncAggregateChildIdsInHistories(raised, [parentId], calendar, partial);
+    if (synced !== raised) histories = synced;
   }
 
   return withHistories(root, histories);
