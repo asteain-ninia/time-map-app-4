@@ -539,20 +539,15 @@ describe('createSeriesResolver は resolveAt と同じ錨を返す（B177）', (
       fc.property(
         anchorSeriesArb(cal),
         fc.array(fc.integer({ min: -1000, max: 5000 }), { minLength: 1, maxLength: 8 }),
-        fc.integer({ min: 0, max: 2 ** 31 - 1 }),
+        fc.array(fc.nat(), { minLength: 32, maxLength: 32 }),
         fc.boolean(),
-        (sorted, queryYears, shuffleSeed, withTie) => {
+        (sorted, queryYears, swaps, withTie) => {
           const arr = [...sorted.entries];
           // 壊れた系列: 同じ始まりの錨をもう 1 本（resolveAt は後のほうを選ぶ）。
           if (withTie) arr.push(createAnchorEntry(makeAnchor(9001, '-tie'), arr[0]!.start, null));
-          // 種から決まる並べ替え（Fisher–Yates。同じ始まりの 2 本の前後も入れ替わる）。
-          let state = shuffleSeed >>> 0;
-          const nextIndex = (bound: number): number => {
-            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-            return state % bound;
-          };
+          // 並べ替え（Fisher–Yates。入れ替える位置は fast-check が選ぶ。同じ始まりの 2 本の前後も入れ替わる）。
           for (let i = arr.length - 1; i > 0; i--) {
-            const j = nextIndex(i + 1);
+            const j = swaps[i % swaps.length]! % (i + 1);
             [arr[i], arr[j]] = [arr[j]!, arr[i]!];
           }
           const series: AnchorSeries = { entries: arr };

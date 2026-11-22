@@ -131,6 +131,9 @@ function nestedStaggered(): FeatureHistory[] {
   out.push(history('P', [{ year: 0, features: [aggregate('P', childIds)], vertices: [] }]));
   const loose = leafTile('L', 500, 0, 10, 10);
   out.push(history('L', [{ year: 50, end: 150, features: [loose.feature], vertices: loose.vertices }]));
+  // 130 年は終わりだけの境目（どの錨も始まらないので、始まりの束が無い）。
+  const short = leafTile('M', 600, 0, 10, 10);
+  out.push(history('M', [{ year: 60, end: 130, features: [short.feature], vertices: short.vertices }]));
   return out;
 }
 
@@ -157,15 +160,21 @@ describe('束の組み立てを、素直な組み方と比べる（B177）', () 
     for (const b of bundling.bundles) expect(b.vertices()).toBe(b.vertices());
     const indexOf = (historyIndex: number, entryIndex: number): number =>
       origins.findIndex((o) => o.historyIndex === historyIndex && o.entryIndex === entryIndex);
-    // 系列 L（50〜150 年。並びの最後）の錨の区間の途中に、100・101・102 年（子の錨の始まり）が入る。
-    const loose = indexOf(histories.length - 1, 0);
+    // 系列 L（50〜150 年）の錨の区間の途中に、60 年（M の始まり）・100・101・102 年（子の錨の
+    // 始まり）・130 年（M の終わり）が入る。
+    const loose = indexOf(histories.length - 2, 0);
     const inside = bundling.interior!(loose);
-    expect(inside).toHaveLength(3);
+    expect(inside).toHaveLength(5);
     // 100 年は c0 の 2 本目の錨の始まりの束がある。その地物の列そのものを返す。
-    const at100 = bundling.slots[indexOf(0, 1)]!;
-    expect(inside[0]).toBe(bundling.bundles[at100.bundle]!.features);
+    const c0second = indexOf(0, 1);
+    const at100 = bundling.slots[c0second]!;
+    expect(inside[1]).toBe(bundling.bundles[at100.bundle]!.features);
+    // 始まりの束の無い 130 年も、錨をまたいで同じ列（c0 の 2 本目は 100〜200 年で、途中は 101・102・130・150 年）。
+    const c0inside = bundling.interior!(c0second);
+    expect(c0inside).toHaveLength(4);
+    expect(c0inside[2]).toBe(inside[4]);
     // 何度引いても同じ列。
-    expect(bundling.interior!(loose)[1]).toBe(inside[1]);
+    expect(bundling.interior!(loose)[4]).toBe(inside[4]);
   });
 
   it('比べ方の確かめ: でたらめな系列は、並んでいない系列・同じ始まりの錨・書き分けた同じ時点を実際に作る', () => {
