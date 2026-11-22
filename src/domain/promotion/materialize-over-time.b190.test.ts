@@ -589,6 +589,55 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     expect(reloadIssues(s)).toEqual([]);
   });
 
+  it('子の角の id が、鍵の中で仮に振る id と同じ接頭辞を持ち（手で書いたファイル）、1100 年に同じ座標の別の id へ付け替わる: 直轄領も 1100 年で割れ、その年から新しい id を引く（B214）', () => {
+    // 鍵は直轄領を試しに作り、新しく振った点の id を鍵から外す。外す点を接頭辞で見分けていたので、同じ接頭辞の
+    // 本物の id は「新しく振った点」と読まれ、付け替わっても鍵が変わらなかった。
+    const fake = (n: number) => `\u0000minted:${String(n)}`;
+    const child = (corner: string) => face('C', 'C', [[corner, 20, 20], ['c1', 30, 20], ['c2', 30, 30], ['c3', 20, 30]], P);
+    const root = project([
+      history('P', [{ year: 1000, face: parentP() }]),
+      history('C', [
+        { year: 1000, face: child(fake(1)) },
+        { year: 1100, face: child(fake(7)) },
+      ]),
+    ]);
+    const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
+    expect(directDomainIds(s).size).toBe(1);
+    const dd = [...directDomainIds(s)][0]!;
+    expect(startsOf(s, dd)).toEqual([1000, 1100]);
+    expect(startsOf(s, P)).toEqual([1000]);
+    expect(citedAt(s, dd, 1000)).toContain(fake(1));
+    expect(citedAt(s, dd, 1100)).toContain(fake(7));
+    expect(citedAt(s, dd, 1100)).not.toContain(fake(1));
+    expect(loadIssues(s)).toEqual([]);
+    expect(reloadIssues(s)).toEqual([]);
+  });
+
+  it('親からはみ出す子（交点を新しく振る形）の、親の中の角の id が、鍵が振る仮の id と同じ文字列（1 つ目）で、1100 年に同じ座標のまま 2 つ目と同じ文字列へ付け替わる: 直轄領も 1100 年で割れる（B214。仮の id は本物の id を避けて振る）', () => {
+    // 子は親の東の辺（lon=40）をまたぐ (35..45)×(10..20)。直轄領は交点 (40,10)・(40,20) を新しく振り、子の角
+    // (35,10)・(35,20) を子の id で引く。仮の id を本物の id と同じ文字列で振ると、本物の角が「振った点」と読まれる。
+    const fake = `\u0000minted:1`;
+    const fake2 = `\u0000minted:2`;
+    const child = (corner: string) => face('C', 'C', [[corner, 35, 10], ['c1', 45, 10], ['c2', 45, 20], ['c3', 35, 20]], P);
+    const root = project([
+      history('P', [{ year: 1000, face: parentP() }]),
+      history('C', [
+        { year: 1000, face: child(fake) },
+        { year: 1100, face: child(fake2) },
+      ]),
+    ]);
+    const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
+    expect(directDomainIds(s).size).toBe(1);
+    const dd = [...directDomainIds(s)][0]!;
+    expect(startsOf(s, dd)).toEqual([1000, 1100]);
+    expect(citedAt(s, dd, 1000)).toContain(fake);
+    expect(citedAt(s, dd, 1100)).toContain(fake2);
+    expect(citedAt(s, dd, 1100)).not.toContain(fake);
+    expect(areaAt(s, dd, 1100)).toBeCloseTo(1550, 6);
+    expect(loadIssues(s)).toEqual([]);
+    expect(reloadIssues(s)).toEqual([]);
+  });
+
   it('子の角 k0 が親の辺の途中の頂点 p4 と同じ座標で、k0 の id だけが 1100 年に k0b へ付け替わる: 直轄領はそこで親の p4 を引くので割れない', () => {
     // 親は南の辺の途中 (20,0) に p4 を持つ。子は (20,0)-(30,10) で、角 k0 が p4 と同じ座標。
     const parentWithMid = face('P', 'P', [['p0', 0, 0], ['p4', 20, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]]);

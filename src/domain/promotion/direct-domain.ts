@@ -20,13 +20,14 @@
 // module-private (we share the *idea*, not a leaked private function).
 
 import {
+  quantizeCoordinate,
   ringStrictlyContains,
   type GeoMultiPolygon,
   type GeoRing,
 } from '../geometry/index';
 import { rewrapRing, storedCoordinate } from '../geo/index';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import { idToString, type FeatureId, type RingId, type VertexId } from '../ids';
 import {
   createHoleRing,
   createShape,
@@ -323,4 +324,37 @@ export function buildDirectDomainShape(
 
   const rings = nestRingsByContainment(raws);
   return { shape: createShape(rings), vertices };
+}
+
+/**
+ * {@link buildDirectDomainShape} が組み立てた形の **鍵**: 輪ごとの、各点の座標と引く頂点 id。`mintedVertexIds`
+ * （その組み立てで新しく振った頂点）の点は id を入れない（振り直すたびに変わるので比べない）。輪の id も入れない。
+ * 輪の始まりと輪の並びは揃えてから比べる（集合演算の出力の並びの違いを違いと読まない）。2 つの組み立ての鍵が
+ * 同じなら、座標も、使い回した頂点の id も同じ。純粋。
+ */
+export function builtDirectDomainShapeKey(
+  shape: Shape,
+  vertices: readonly Vertex[],
+  mintedVertexIds: ReadonlySet<VertexId>,
+): string {
+  const bodies = new Map(vertices.map((v) => [v.id, v] as const));
+  const rings = shape.rings.map((ring) => {
+    const points = ring.vertexIds.map((vid) => {
+      const body = bodies.get(vid);
+      const q = body === undefined ? undefined : quantizeCoordinate(body.coordinate);
+      return JSON.stringify([q?.lon ?? null, q?.lat ?? null, mintedVertexIds.has(vid) ? null : idToString(vid)]);
+    });
+    return JSON.stringify([ring.kind, canonicalRingStart(points)]);
+  });
+  return JSON.stringify(rings.sort());
+}
+
+/** 輪の点の並びを、いちばん小さい点から始まるように回す（向きは変えない）。 */
+function canonicalRingStart(points: readonly string[]): readonly string[] {
+  if (points.length === 0) return points;
+  let start = 0;
+  points.forEach((p, i) => {
+    if (p < points[start]!) start = i;
+  });
+  return [...points.slice(start), ...points.slice(0, start)];
 }
