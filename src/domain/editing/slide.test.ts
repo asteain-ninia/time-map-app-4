@@ -882,4 +882,27 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     expect(['v:0', 'v:2']).toContain(r.boundaries[0]?.edgeKey);
     expect(r.position).toEqual({ lon: 180 - 1e-7, lat: 0 });
   });
+
+  it('2 周目の始点が凹んだ角から格子の半分以内に来て角を端として外しても、止まる位置は角（GPT の審査の候補）', () => {
+    // 座標は格子 h の倍数。最初の当たりを左の辺の上 (-0.28h, 0) へ投影し、次の水平の脚では凹んだ角 V=(0,0) が
+    // 始点から格子の半分以内なので端として外れ、角の先の細い部分を抜ける辺で当たりを取る。結果は角に丸まる。
+    const h = 1e-7;
+    const pts: readonly [number, number][] = [[-2, 0], [0, 0], [-1, -10], [0, -1], [1, 9], [-2, 9]];
+    const poly: GeoPolygon = [pts.map(([x, y]) => coord(x * h, y * h))];
+    const ring = poly[0]!;
+    const polyEdges: BoundaryEdge[] = ring.map((a, i) => ({
+      featureId: 'C',
+      edgeKey: `c:${i}`,
+      a,
+      b: ring[(i + 1) % ring.length]!,
+    }));
+    const r = constrainSlide({
+      start: coord(-1 * h, -5 * h),
+      target: coord(91 * h, 639 * h),
+      edges: polyEdges,
+      candidates: [{ featureId: 'C', polygon: poly }],
+    });
+    expect(r.position).toEqual({ lon: 0, lat: 0 });
+    expect(isPointStrictlyInside(r.position, poly)).toBe(false);
+  });
 });
