@@ -34,7 +34,7 @@ import { sweepAndPruneAnchor } from '../deletion/sweep';
 import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
 import { validateHierarchy } from '../hierarchy/validate';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { nextRawId, type IdGeneratorState, type TimeSource } from '../id-generator';
+import { nextRawId, type IdGeneratorState, type IdReservation, type TimeSource } from '../id-generator';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { buildDirectDomainForLeaf, type DirectDomainMintPorts } from '../promotion';
 import {
@@ -180,7 +180,7 @@ type RealizeResult =
  */
 function realizeDecision(
   decision: ParentDecision,
-  existing: ReadonlySet<string>,
+  existing: IdReservation,
   idState: IdGeneratorState,
   now: TimeSource,
   start: number,
@@ -196,8 +196,7 @@ function realizeDecision(
       // まず自身の集約地物 ID を採番する。
       const gen = nextRawId('f', idState, now, existing);
       const newId = asFeatureId(gen.value);
-      const taken = new Set(existing);
-      taken.add(gen.value);
+      const taken: IdReservation = { has: (id) => id === gen.value || existing.has(id) };
 
       // さらに上位 (above) を再帰実体化。生成された上位地物の親 ID を、この集約の
       // 親として使う。
@@ -252,6 +251,11 @@ function realizeDecision(
   }
 }
 
+/** `own`（あとから足しても見える）と `reserved` のどちらかにある id を「使用中」と答える見方。 */
+function reservedWith(own: ReadonlySet<string>, reserved: IdReservation | undefined): IdReservation {
+  return reserved === undefined ? own : { has: (id) => own.has(id) || reserved.has(id) };
+}
+
 function ok(realized: RealizedDecision): RealizeResult {
   return { ok: true, realized };
 }
@@ -290,6 +294,12 @@ export interface BuildProposalOptions {
   readonly idState: IdGeneratorState;
   /** 採番用の時刻ソース (注入, 教訓 5.15)。 */
   readonly now: TimeSource;
+  /**
+   * 採番で避ける id（プロジェクトの **全部の年** の地物・頂点・輪。`collectRawIds`）。`features` は
+   * 確定の年の切り口なので、別の年にだけ居る地物の id はここからしか分からない。渡さないと、新しく
+   * 作る上位領域がその地物と同じ id になりうる（確定は断る。B209）。
+   */
+  readonly reservedIds?: IdReservation;
   /**
    * 新規上位領域の存在期間 (省略時は対象群の存在期間の包絡を用いる)。集約は下位領域の
    * 和なので、下位を包含できる存在期間が必要。
@@ -387,18 +397,17 @@ function buildProposalForLeaves(
   decision: ParentDecision,
   options: BuildProposalOptions,
 ): ProposalResult {
-  // 既存 ID 集合 (採番衝突回避, 教訓 5.37)。
-  const existing = new Set<string>(features.map((f) => f.id));
+  // 既存 ID 集合 (採番衝突回避, 教訓 5.37)。確定の年の切り口と、ほかの年の id（`reservedIds`）。
+  const existing = reservedWith(new Set<string>(features.map((f) => f.id)), options.reservedIds);
 
   // 新規上位領域の存在期間: 指定がなければ対象群の包絡を用いる。
   const period = aggregatePeriod(features, targetLeaves, options);
 
-  // 決定の実体化 (新規集約地物の生成)。`existing` を破壊更新しないよう複製を渡す。
-  // 既存地物 byId は create→existing の確定前期間検証に用いる。
+  // 決定の実体化 (新規集約地物の生成)。既存地物 byId は create→existing の確定前期間検証に用いる。
   const byId = new Map<FeatureId, Feature>(features.map((f) => [f.id, f] as const));
   const realizeResult = realizeDecision(
     decision,
-    new Set(existing),
+    existing,
     options.idState,
     options.now,
     period.start,
@@ -558,11 +567,13 @@ function generateDirectDomains(
   const forest = buildForest(features);
 
   // 採番衝突回避 (教訓 5.37): 既存 feature id + vertex id を予約集合に (promote.ts と同型)。
+  // ほかの年の id（`reservedIds`）も避ける（B209）。
   const existing = new Set<string>(features.map((f) => f.id));
   for (const v of store.byId.keys()) existing.add(v);
+  const taken = reservedWith(existing, options.reservedIds);
   let gen = idState;
   const mint = (prefix: string): string => {
-    const r = nextRawId(prefix, gen, options.now, existing);
+    const r = nextRawId(prefix, gen, options.now, taken);
     gen = r.state;
     existing.add(r.value);
     return r.value;

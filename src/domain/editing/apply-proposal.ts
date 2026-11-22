@@ -101,7 +101,7 @@ import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { materializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import { collectRawIds, materializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 
 // --- deterministic anchor id (repeatable purity) ----------------------------
 
@@ -2057,6 +2057,10 @@ export function applyAffiliationProposal(
   // each, with an empty vertex store (aggregates are shapeless). The FR-37 直轄領 is not
   // written here — 手順 3c builds it year by year. 新しく作る集約地物の終わりは子と同じとは
   // 限らないので付けない（B77 の残り）。
+  // 新しく作る id は、プロジェクトのどの年にも無いこと。提案は確定の年の切り口から組むので、全部の年の id を
+  // 渡されずに採番すると、別の年にだけ居る地物と同じ id になりうる。そのまま書くとその地物の系列を置き換えて
+  // 記録が消えるので、確定させない（B209。U13 の守りが内部エラーの断りに変える）。
+  let idsBefore: ReadonlySet<string> | undefined;
   for (const createdId of snapshot.createdIds) {
     if (deferredCreatedIds.has(createdId)) continue; // 手順 3c で年ごとに作る。
     const created = afterById.get(createdId);
@@ -2065,16 +2069,15 @@ export function applyAffiliationProposal(
       // 形を持つ地物を作るのは直轄領だけで、直轄領は必ず手順 3c に回る。ここへ来たら提案と食い違っている。
       throw new Error(`U44: affiliation created a shaped feature outside FR-37: ${idToString(createdId)}`);
     }
+    idsBefore ??= collectRawIds(root);
+    if (idsBefore.has(idToString(createdId))) {
+      throw new Error(`U44: affiliation created an id already in the project: ${idToString(createdId)}`);
+    }
     const anchor = anchorFor([created], createVertexStore([]), createdId, anchorTime);
-    const newHistory: FeatureHistory = {
-      featureId: createdId,
-      series: { entries: [createAnchorEntry(anchor, anchorTime, null)] },
-    };
-    const existing = histories.findIndex((h) => h.featureId === createdId);
-    histories =
-      existing >= 0
-        ? histories.map((h, i) => (i === existing ? newHistory : h))
-        : [...histories, newHistory];
+    histories = [
+      ...histories,
+      { featureId: createdId, series: { entries: [createAnchorEntry(anchor, anchorTime, null)] } },
+    ];
   }
 
   // 3b. **移す地物の後ろの記録へ新しい所属を引き継ぐ**（B160。`affiliation/parent-carry.ts` の規則）。

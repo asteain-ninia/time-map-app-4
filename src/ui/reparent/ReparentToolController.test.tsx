@@ -34,6 +34,7 @@ import { createVertex, type Vertex } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
@@ -216,6 +217,7 @@ function mountReparent(
         describeAbsent={(_d, _t, id) => (id === asFeatureId('gone') ? { name: '消えた面' } : null)}
         startProcess={(options.startProcess ?? live.startProcess) as typeof live.startProcess}
         resolveFeatures={resolveFeatures}
+        resolveReservedIds={() => collectRawIds(store.getState().domain)}
         resolveStore={resolveStore}
         anchorTime={() => store.getState().currentTime}
         screenToWorld={screenToWorld}
@@ -610,6 +612,7 @@ describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through th
               store={store}
               startProcess={live.startProcess}
               resolveFeatures={resolveFeatures}
+              resolveReservedIds={() => collectRawIds(store.getState().domain)}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
               featureAtPoint={featureAtPoint}

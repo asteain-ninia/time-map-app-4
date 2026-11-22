@@ -4955,6 +4955,7 @@ export function App(): JSX.Element {
               resolveFeatures={reparentBootstrap.resolveFeatures}
               describeAbsent={describeAbsentTarget}
               resolveStore={reparentBootstrap.resolveStore}
+              resolveReservedIds={reparentBootstrap.resolveReservedIds}
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
               featureAtPoint={reparentBootstrap.featureAtPoint}
@@ -6495,6 +6496,7 @@ function createMergeBootstrap(
 import type {
   ResolveFeatures as ReparentResolveFeatures,
   ResolveVertexStore as ReparentResolveStore,
+  ResolveReservedIds as ReparentResolveReservedIds,
   StartAffiliationProcess,
   FeatureAtPoint as ReparentFeatureAtPoint,
 } from './reparent/index';
@@ -6504,6 +6506,8 @@ interface ReparentBootstrap<S> {
   readonly resolveFeatures: ReparentResolveFeatures;
   /** Live vertices at the anchor time → enables the post-reparent 形状=和 check (基準 5). */
   readonly resolveStore: ReparentResolveStore;
+  /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
+  readonly resolveReservedIds: ReparentResolveReservedIds;
   readonly featureAtPoint: ReparentFeatureAtPoint;
   /** Resolve a target / new-parent id → its leaf shape at the current time (HB3-15(c)). */
   readonly resolveLeafShape: (featureId: FeatureId) => GeoMultiPolygon | undefined;
@@ -6534,6 +6538,9 @@ function createReparentBootstrap(
   // every reparent (bughunt). Read at call time so a load / time move / edit is reflected
   // without a stale capture (教訓 5.6).
   const resolveStore: ReparentResolveStore = () => verticesAt(getRoot(), getTime());
+  // 上の 2 つは確定の年の切り口。新しく作る上位領域・直轄領の id は、別の年にだけ居る地物とも
+  // ぶつかってはいけないので、プロジェクトの全部の年の id を別に渡す（B209）。
+  const resolveReservedIds: ReparentResolveReservedIds = () => collectProjectRawIds(getRoot());
   // HB3-16: 所属変更の対象/上位探索も INDIVIDUAL LEAF を拾う `leafAtPoint` (DECISIONS HB3-16).
   // 集約表示中(N=0)に集約体の下に隠れた個別 leaf を直接ターゲット/新上位に選べる必要がある。
   // `drawnAreaAt` だと描画されている集約体 id を返すため、同じ集約に属する兄弟 A,B を続けて
@@ -6563,6 +6570,7 @@ function createReparentBootstrap(
   return {
     resolveFeatures,
     resolveStore,
+    resolveReservedIds,
     featureAtPoint,
     resolveLeafShape,
     startProcess,
