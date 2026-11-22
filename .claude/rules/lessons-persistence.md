@@ -30,7 +30,7 @@ paths:
 - 確かめ方: `src/shell/preload/preload.test.ts`、`src/shell/ipc/e2e-harness.test.ts`、`src/render/map-renderer.contract.test.ts`、`src/domain/selection/contracts.test.ts`、`src/domain/affiliation/adapter.test.ts`。
 
 ### 5.36 プロジェクト設定とアプリ全体設定の境界を先に定義する
-- 正しい道: プロジェクト固有設定とアプリ全体設定の境界を先に定義し、保存先と反映先を一貫させる。新規プロジェクト開始時は表示中データに加えて、保存先パス・メタデータ・バックアップ対象も同じ保存文脈として同時に初期化する（`buildNewProjectContext`）。未保存の印は保存文脈に入れず店（`projectDirty`）が持ち、読み込み・新規の反映（`reflectLoadedProject`）が表示中データの差し替えと同じ書き込みで下ろす。第 3 の区分「セッション限りの見え方」も用意する: `gridVisibleOverride` のようにセッション用の上書きを別に持ち（`null` = 上書きなし）、読むのは「上書きがあればそれ、無ければ設定」。上書きを書く経路は保存も dirty もしないので権限の関門が要らない。
+- 正しい道: プロジェクト固有設定とアプリ全体設定の境界を先に定義し、保存先と反映先を一貫させる。新規プロジェクト開始時は表示中データに加えて、保存先パス・メタデータ・バックアップ対象も同じ保存文脈として同時に初期化する（`buildNewProjectContext`）。未保存の印は保存文脈に入れず店（`projectDirty`）が持ち、読み込み・新規の反映（`reflectLoadedProject`）が表示中データの差し替えと同じ書き込みで決める（下ろす。世代から開いて修復した中身はどのファイルにも無いので立てる）。第 3 の区分「セッション限りの見え方」も用意する: `gridVisibleOverride` のようにセッション用の上書きを別に持ち（`null` = 上書きなし）、読むのは「上書きがあればそれ、無ければ設定」。上書きを書く経路は保存も dirty もしないので権限の関門が要らない。
 - 誤った道の兆候: 「保存したい既定値」と「いまだけ変えたい見え方」が同じ 1 つの鍵に同居している。グリッドの ON/OFF を押すだけで未保存の印が立つ。これに表示専用の関門を掛けると、起動直後は常に読むだけなので、開いて眺めるだけの人が一度もグリッドを消せない。直し方は関門をゆるめることではなく置き場を分けること。
 - 確かめ方: 設定の鍵を 1 つずつ「これを変えたら保存ファイルが変わるべきか」「読むだけの人が変えたいか」の 2 問で分類し、両方 yes なら鍵を 2 つに割る（「見え方かどうか」だけで分類すると取り違える）。`src/ui/shell/view-only-gate.test.tsx`、`src/ui/map/GridToggleControl.test.tsx`、`src/ui/file-ops/save-context.test.ts`、`src/ui/settings/SettingsDialog.test.tsx`。
 
