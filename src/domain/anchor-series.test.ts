@@ -545,8 +545,14 @@ describe('createSeriesResolver は resolveAt と同じ錨を返す（B177）', (
           const arr = [...sorted.entries];
           // 壊れた系列: 同じ始まりの錨をもう 1 本（resolveAt は後のほうを選ぶ）。
           if (withTie) arr.push(createAnchorEntry(makeAnchor(9001, '-tie'), arr[0]!.start, null));
+          // 種から決まる並べ替え（Fisher–Yates。同じ始まりの 2 本の前後も入れ替わる）。
+          let state = shuffleSeed >>> 0;
+          const nextIndex = (bound: number): number => {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+            return state % bound;
+          };
           for (let i = arr.length - 1; i > 0; i--) {
-            const j = ((shuffleSeed * (i + 1)) >>> 0) % (i + 1);
+            const j = nextIndex(i + 1);
             [arr[i], arr[j]] = [arr[j]!, arr[i]!];
           }
           const series: AnchorSeries = { entries: arr };

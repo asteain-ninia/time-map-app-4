@@ -150,6 +150,24 @@ describe('束の組み立てを、素直な組み方と比べる（B177）', () 
     );
   });
 
+  it('頂点の表は何度読んでも同じ表、区間の途中の束は始まりの束と同じ地物の列（掃除の覚えが当たる）', () => {
+    const histories = nestedStaggered();
+    const { state, origins } = deletionStateFromHistories(histories, calendar);
+    const bundling = state.bundling!;
+    for (const b of bundling.bundles) expect(b.vertices()).toBe(b.vertices());
+    const indexOf = (historyIndex: number, entryIndex: number): number =>
+      origins.findIndex((o) => o.historyIndex === historyIndex && o.entryIndex === entryIndex);
+    // 系列 L（50〜150 年。並びの最後）の錨の区間の途中に、100・101・102 年（子の錨の始まり）が入る。
+    const loose = indexOf(histories.length - 1, 0);
+    const inside = bundling.interior!(loose);
+    expect(inside).toHaveLength(3);
+    // 100 年は c0 の 2 本目の錨の始まりの束がある。その地物の列そのものを返す。
+    const at100 = bundling.slots[indexOf(0, 1)]!;
+    expect(inside[0]).toBe(bundling.bundles[at100.bundle]!.features);
+    // 何度引いても同じ列。
+    expect(bundling.interior!(loose)[1]).toBe(inside[1]);
+  });
+
   it('比べ方の確かめ: でたらめな系列は、並んでいない系列・同じ始まりの錨・書き分けた同じ時点を実際に作る', () => {
     let unsorted = 0;
     let tie = 0;
