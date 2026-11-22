@@ -84,7 +84,9 @@ export function describeDeletionImpact(
 
   const targets = new Set<FeatureId>([targetId]);
   // 掃除は実行（command.ts）と同じ 1 か所で行う（束があれば束で判定する。教訓 5.26）。
-  const { perAnchor } = sweepDeletionState(state, targets);
+  // 判定にも同じ結果を渡す（判定の中で掃除し直すと、参照のある地物では 2 回走っていた）。
+  const swept = sweepDeletionState(state, targets);
+  const { perAnchor } = swept;
   for (const [index, anchor] of state.anchors.entries()) {
     const features = anchor.snapshot.features;
     const target = features.find((f) => f.id === targetId);
@@ -105,10 +107,10 @@ export function describeDeletionImpact(
     //
     // **全部の錨で消えるものだけ**を「自動で消える」と言う（手直し 3 回目 / 再検証 #3）。
     // 一部の年の錨でだけ消え、ほかの年の錨に残る集約地物は「その年から消える」側に分ける。
-    const swept = perAnchor[index];
-    if (swept === undefined) continue;
-    for (const id of swept.removedIds) if (id !== targetId) removedSomewhere.add(id);
-    for (const f of swept.features) survivesSomewhere.add(f.id);
+    const anchorSwept = perAnchor[index];
+    if (anchorSwept === undefined) continue;
+    for (const id of anchorSwept.removedIds) if (id !== targetId) removedSomewhere.add(id);
+    for (const f of anchorSwept.features) survivesSomewhere.add(f.id);
   }
   const autoRemoved = [...removedSomewhere].filter((id) => !survivesSomewhere.has(id));
   const partlyRemoved = [...removedSomewhere].filter((id) => survivesSomewhere.has(id));
@@ -122,7 +124,7 @@ export function describeDeletionImpact(
     promotedChildIds: [...promoted],
     autoRemovedIds: autoRemoved,
     partlyRemovedIds: partlyRemoved,
-    verdict: judgeDeletion(state, targetId),
+    verdict: judgeDeletion(state, targetId, swept),
   };
 }
 
