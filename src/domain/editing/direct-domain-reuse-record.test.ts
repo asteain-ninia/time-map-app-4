@@ -711,4 +711,84 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       expect(reusedDirectDomainName(histories(), P, [X], Y(3000), calendar)).toBe(OLD_NAME);
     });
   });
+
+  // B219 の審査（3 回目）の指摘 1: 付けた名前は、この確定が新しく書いた直轄領の区間にだけ効く。編集の前からある
+  // 後の年の錨（ここでは 3400 年に改名した「東王領」）は書き換えない。
+  it('確定の年に分け残しが無いとき、付けた名前は後の年の既にある錨の名前を書き換えない', () => {
+    // P は 1000〜2500 年と 3400〜3600 年に集約地物（直轄領 D）、その間と 3600 年から形を持つ末端。D は 3400 年から
+    // 「東王領」。X は 3000〜3400 年に P を覆い尽くし、3400 年から P の北半分の中へ縮む。
+    const p = leafP();
+    const east = rect('D', '東王領', [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true });
+    const cover = rect('X', 'X', [-5, -5, 45, 45], AUTO);
+    const after = reparentXAt3000(
+      [
+        {
+          featureId: P,
+          series: {
+            entries: [
+              entry('P', [aggregateP([D])], [], 1000, 2500),
+              entry('P', [p.feature], p.vertices, 2500, 3400),
+              entry('P', [aggregateP([D])], [], 3400, 3600),
+              entry('P', [p.feature], p.vertices, 3600, null),
+            ],
+          },
+        },
+        {
+          featureId: D,
+          series: {
+            entries: [
+              entry('D', [oldD().feature], oldD().vertices, 1000, 2500),
+              entry('D', [east.feature], east.vertices, 3400, 3600),
+            ],
+          },
+        },
+        {
+          featureId: X,
+          series: {
+            entries: [
+              entry('X', [cover.feature], cover.vertices, 3000, 3400),
+              entry('X', [faceX().feature], faceX().vertices, 3400, null),
+            ],
+          },
+        },
+      ],
+      '新王領',
+    );
+    expect(directDomainIds(after)).toEqual([D]);
+    expect(featureAtYear(after, D, 3500)?.attributes.name).toBe('東王領');
+    expect(featureAtYear(after, D, 3700)?.attributes.name).toBe('新王領');
+    expect(featureAtYear(after, D, 2000)?.attributes.name).toBe(OLD_NAME);
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  // 指摘 2: 新しく作る直轄領に付けた名前は、新しく書いた区間全部に付く。作り替えが区間ごとに作る既定名称
+  // （親の名前から作る）の違いを、記録した改名と見なさない。
+  it('新しく作る直轄領に付けた名前は、親が後の年に改名しても、新しく書いた区間全部に付く', () => {
+    const p = leafP();
+    const renamedP = createLeafFeature(P, createBasicAttributes('新P', 1000, 1000), AUTO, p.feature.shape);
+    const cover = rect('X', 'X', [-5, -5, 45, 45], AUTO);
+    const after = reparentXAt3000(
+      [
+        {
+          featureId: P,
+          series: {
+            entries: [entry('P', [p.feature], p.vertices, 1000, 4000), entry('P', [renamedP], p.vertices, 4000, null)],
+          },
+        },
+        {
+          featureId: X,
+          series: {
+            entries: [
+              entry('X', [cover.feature], cover.vertices, 3000, 3500),
+              entry('X', [faceX().feature], faceX().vertices, 3500, null),
+            ],
+          },
+        },
+      ],
+      '本領',
+    );
+    expect(directDomainOfPAt(after, 3600)?.attributes.name).toBe('本領');
+    expect(directDomainOfPAt(after, 4100)?.attributes.name).toBe('本領');
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
 });

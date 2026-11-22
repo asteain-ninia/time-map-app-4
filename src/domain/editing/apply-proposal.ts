@@ -58,10 +58,8 @@ import { idToString, type FeatureId, type VertexId } from '../ids';
 import {
   FEATURE_KIND,
   featureDisplayName,
-  isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexIds,
-  withAttributes,
   withColor,
   withLeafShape,
   withLineVertexIds,
@@ -71,7 +69,7 @@ import {
   type LineFeature,
   type PointFeature,
 } from '../feature';
-import { withName, type ColorInfo } from '../attributes';
+import type { ColorInfo } from '../attributes';
 import {
   createVertex,
   createVertexStore,
@@ -1948,7 +1946,7 @@ export interface AffiliationSnapshot {
   readonly survivedTouchedIds: readonly FeatureId[];
   /**
    * 利用者が所属変更のダイアログで付けた直轄領の名前（空欄なら無い。{@link AffiliationProposal.directDomainNameOverride}）。
-   * 手順 3c の作り替えが区間を書いた直轄領へ、確定の年からの改名として書く（B219）。
+   * 手順 3c の作り替えが新しく書く直轄領の区間のうち、確定の年から後のものの名前にする（B219）。
    */
   readonly directDomainNameOverride?: string;
 }
@@ -2155,8 +2153,9 @@ export function applyAffiliationProposal(
   // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。行き先がほかの年に直轄領を持っていれば、
   // それを使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに保つ」。追加の後始末と同じ決まりで選ぶ
   // `directDomainToReuse`。新しい区間の名前・色はその直轄領の区間の直前の記録から取る）。持ったことが無ければ、
-  // 提案が作ったもの（id・名前・色）を型に新しく作る。所属変更のダイアログで名前を付けていれば、作り替えが区間を書いた
-  // 直轄領を、確定の年（そこに居なければ、その後で最初に居る年）からの改名として書く（所有者の答え 2026-11-22）。
+  // 提案が作ったもの（id・名前・色）を型に新しく作る。所属変更のダイアログで名前を付けていれば、この確定が新しく書く
+  // 直轄領の区間のうち確定の年から後のもの全部をその名前にする（所有者の答え 2026-11-22「その年からの改名」）。編集の前から
+  // ある錨の名前・色は書き換えない（B219 の審査 3 回目の 1・2）。
   // 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
   // 確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
   // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
@@ -2173,6 +2172,9 @@ export function applyAffiliationProposal(
         historiesBefore: root.histories,
         ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),
         ...(template === undefined ? {} : { directDomainTemplate: template }),
+        ...(snapshot.directDomainNameOverride === undefined
+          ? {}
+          : { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }),
       },
     );
     if (result.kind === 'failed') {
@@ -2187,18 +2189,6 @@ export function applyAffiliationProposal(
       throw new Error(`U44: affiliation could not materialize the direct domain of ${idToString(leafId)} over time`);
     }
     histories = result.project.histories;
-    // 付けた名前は、作り替えが区間を書いた直轄領（使い回したもの、または新しく作ったもの）へ届ける。確定の年に分け残しが
-    // 無く後の年にできるときも、その年から（B219 の審査 2）。
-    if (snapshot.directDomainNameOverride !== undefined && result.directDomainId !== undefined) {
-      histories = renameDirectDomainFrom(
-        withHistories(root, histories),
-        leafId,
-        result.directDomainId,
-        snapshot.directDomainNameOverride,
-        anchorTime,
-        calendar,
-      ).histories;
-    }
   }
   const touchedParents = new Set<FeatureId>();
   for (const plan of carryPlans) {
@@ -2279,40 +2269,6 @@ export function applyAffiliationProposal(
   );
 
   return withHistories(root, histories);
-}
-
-/**
- * 所属変更の作り替えが区間を書いた直轄領 `ddId` の名前を、所属変更のダイアログで付けた名前 `name` へ、`at` からの改名として
- * 書く（B219。所有者の答え 2026-11-22）。`at` にその直轄領が居ればその年から、居なければ（子が覆い尽くして直轄領の
- * 要らない年。B219 の審査 2）`at` の後でその直轄領が最初に居る年から。プロパティの保存と同じ 1 本（{@link applyEditProposal}:
- * その年の錨を書き換え、後ろの記録へ引き継ぐ）を通すので、同じ作り替えがさらに後の年（子の形が変わる年）に作った区間も
- * 新しい名前になる。比べる「直前の名前」は、作り替えがその年の区間に入れた名前（使い回すなら、その区間の直前に効いていた
- * 直轄領の記録の名前。新しく作るなら、提案が付けた名前か既定名称）。同じ名前なら何もしない。
- */
-function renameDirectDomainFrom(
-  root: DomainProject,
-  parentId: FeatureId,
-  ddId: FeatureId,
-  name: string,
-  at: TimePoint,
-  calendar: Calendar,
-): DomainProject {
-  const history = root.histories.find((h) => h.featureId === ddId);
-  if (history === undefined) return root;
-  const r = resolveAt(history.series, at, calendar);
-  const from =
-    r.kind === 'present'
-      ? { start: at, entry: r.entry }
-      : history.series.entries
-          .filter((e) => compareTime(e.start, at, calendar) > 0)
-          .map((e) => ({ start: e.start, entry: e }))
-          .sort((a, b) => compareTime(a.start, b.start, calendar))[0];
-  if (from === undefined) return root;
-  const current = from.entry.anchor.snapshot.features.find((f) => f.id === ddId);
-  if (current === undefined || !isDirectDomainLeaf(current) || current.parentId !== parentId) return root;
-  if (current.attributes.name === name) return root;
-  const renamed = withAttributes(current, withName(current.attributes, name));
-  return applyEditProposal(root, createEditProposal(ddId, from.start, { feature: renamed, vertices: [] }), calendar);
 }
 
 /**

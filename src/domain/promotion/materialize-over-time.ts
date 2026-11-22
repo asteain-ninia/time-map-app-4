@@ -28,6 +28,7 @@ import {
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
 import { cutSeries, featurePresence, type TimeInterval } from '../affiliation/interval-edit';
+import { withName } from '../attributes';
 import {
   FEATURE_KIND,
   commonOptionalOf,
@@ -495,6 +496,13 @@ export interface MaterializeOverTimeOptions {
    * 渡した記録から決める（ここに使い回す直轄領の系列が無ければ、渡した記録から引く）。
    */
   readonly historiesBefore?: readonly FeatureHistory[];
+  /**
+   * **この作り替えが新しく書く直轄領の区間のうち、`from` 以後に始まるものの名前**（所属変更のダイアログで付けた名前。
+   * B219）。使い回す直轄領の記録から取った名前・提案の型の名前・既定名称より勝つ。区間の外にある編集の前からの錨は
+   * 書き換えない（後の年の改名を消さない。B219 の審査 3 回目の 1）。新しく書く区間どうしでは、区間ごとの既定名称
+   * （その年の親の名前から作る）の違いに負けない（同 2）。
+   */
+  readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
 }
 
 /**
@@ -512,15 +520,7 @@ export interface DirectDomainOverTimeFailure {
 
 /** {@link tryMaterializeDirectDomainOverTime} の結果。 */
 export type MaterializeOverTimeResult =
-  | {
-      readonly kind: 'materialized';
-      readonly project: DomainProject;
-      /**
-       * 作り替えが区間を書いた直轄領の id（使い回したもの、または新しく作ったもの）。どの区間も子が覆い尽くして
-       * 直轄領が要らなければ undefined。
-       */
-      readonly directDomainId: FeatureId | undefined;
-    }
+  | { readonly kind: 'materialized'; readonly project: DomainProject }
   /** 子を持つ末端の錨が 1 つも無い（することが無い）。 */
   | { readonly kind: 'no-children' }
   /** 形が解けない・面積が保てない錨があった（何も書き換えていない）。 */
@@ -604,6 +604,7 @@ function materializeWithForcedSplits(
   // 区間ごとの型。使い回すときは、その区間の直前に効いていた直轄領の記録（`recordInEffectAt`）。
   const templateAt = (atTime: TimePoint): LeafFeature | undefined =>
     recordInEffectAt(reusedRecords, atTime, calendar) ?? options.directDomainTemplate;
+  const namedFrom = options.directDomainName;
 
   // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
@@ -709,7 +710,11 @@ function materializeWithForcedSplits(
           // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
           const template = templateAt(atTime);
           const source = template ?? result.directDomain;
-          directDomain = createLeafFeature(ddId, source.attributes, source.color, result.directDomain.shape, {
+          const attributes =
+            namedFrom !== undefined && compare(atTime, namedFrom.from, calendar) >= 0
+              ? withName(source.attributes, namedFrom.name)
+              : source.attributes;
+          directDomain = createLeafFeature(ddId, attributes, source.color, result.directDomain.shape, {
             ...(template === undefined ? {} : commonOptionalOf(template)),
             parentId: targetId,
             ...(result.directDomain.directDomain === true ? { directDomain: true as const } : {}),
@@ -818,9 +823,5 @@ function materializeWithForcedSplits(
     }
   }
 
-  return {
-    kind: 'materialized',
-    project: { ...project, histories },
-    directDomainId: intervals.length > 0 ? ddId : undefined,
-  };
+  return { kind: 'materialized', project: { ...project, histories } };
 }
