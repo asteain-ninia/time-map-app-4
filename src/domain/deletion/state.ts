@@ -12,7 +12,9 @@
 // exercised by both-side tests so callers and U31 agree by type, not by accident
 // (教訓 5.33 / 5.34).
 
-import type { Anchor, AnchorSnapshot } from '../anchor';
+import type { Anchor } from '../anchor';
+import type { Feature } from '../feature';
+import type { VertexStore } from '../vertex';
 
 /**
  * 錨 1 枚が「その時刻の全系列の束」のどこに居るか（所有者の裁定 2026-09-07 の直し）。
@@ -27,6 +29,18 @@ export interface DeletionBundleSlot {
 }
 
 /**
+ * その時刻の全系列の束 1 つ。地物は掃除と連鎖剪定が必ず読むので持ち、頂点の表は削除の判定の
+ * 形の検査（`eligibility.ts`）だけが読むので、読むときに組む（B177。確定の経路では一度も
+ * 読まれない）。
+ */
+export interface DeletionBundle {
+  /** その時刻に効いている全系列の錨の地物（系列順に連結）。 */
+  readonly features: readonly Feature[];
+  /** 同じ順に重ねた頂点の表（後の系列が勝つ ―― 画面の束ね方と同じ）。初めて呼ばれたときに組む。 */
+  readonly vertices: () => VertexStore;
+}
+
+/**
  * 錨を「その時刻の全系列の束」に載せる情報（任意）。束は相異なる開始時刻ごとに 1 つ
  * だけ作り、同じ時刻に始まる錨は同じ束を共有する（束を錨ごとに作ると、実データ
  * 689 系列で数十秒かかった）。`slots[i]` が無い錨（その錨が自分の開始時刻に効いて
@@ -34,16 +48,16 @@ export interface DeletionBundleSlot {
  */
 export interface DeletionBundling {
   /** 時刻ごとの束: その時刻に効いている全系列の錨の地物（系列順に連結）と頂点。 */
-  readonly bundles: readonly AnchorSnapshot[];
+  readonly bundles: readonly DeletionBundle[];
   /** `anchors` と同じ並び。錨 i が載っている束と範囲。 */
   readonly slots: readonly (DeletionBundleSlot | undefined)[];
   /**
-   * 錨 i の区間 [始まり, 実際の終わり) の **途中**にある全系列の境目の時刻ごとの束（増分 7 の
+   * 錨 i の区間 [始まり, 実際の終わり) の **途中**にある全系列の境目の時刻ごとの束の地物（増分 7 の
    * 手直し 2 回目 / 反証 #3・GPT #3）。集約地物の錨を連鎖剪定するのは、その錨の区間の
    * **どの時点でも**子が 1 件も居ないときだけにするための材料。必要になったときだけ組む
    * （その錨の集約地物が始まりの時刻で子を失ったときだけ呼ばれる）ので関数で持つ。
    */
-  readonly interior?: (anchorIndex: number) => readonly AnchorSnapshot[];
+  readonly interior?: (anchorIndex: number) => readonly (readonly Feature[])[];
 }
 
 /**

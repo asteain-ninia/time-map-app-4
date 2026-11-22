@@ -383,7 +383,36 @@ export function resolveAt(
   time: TimePoint,
   calendar: Calendar,
 ): Resolution {
+  return effectiveEntry(series.entries, undefined, normalize(time, calendar), calendar);
+}
+
+/**
+ * 同じ系列を何度も引く呼び手のための {@link resolveAt}（B177）。錨の始まりを **1 度だけ**正規化して
+ * 持ち、引くたびの答えは resolveAt と同じ 1 か所（`effectiveEntry`）で出す。引く時刻は正規化した値で
+ * 渡す（同じ時刻で多くの系列を引く呼び手が、時刻の正規化も 1 度で済ませられるように）。
+ *
+ * 削除の束（`deletion/bundle.ts`）は、相異なる始まりの時刻ごとに全部の系列を引く。resolveAt を
+ * そのまま呼ぶと、引くたびに系列の全部の錨の始まりを正規化し直していた。
+ */
+export function createSeriesResolver(
+  series: AnchorSeries,
+  calendar: Calendar,
+): (time: Normalized) => Resolution {
   const entries = series.entries;
+  const starts = entries.map((e) => normalize(e.start, calendar));
+  return (time) => effectiveEntry(entries, starts, time, calendar);
+}
+
+/**
+ * {@link resolveAt} の規則の 1 か所。`starts` は `entries` と同じ並びの正規化した始まり
+ * （無ければその場で正規化する）。
+ */
+function effectiveEntry(
+  entries: readonly AnchorEntry[],
+  starts: readonly Normalized[] | undefined,
+  t: Normalized,
+  calendar: Calendar,
+): Resolution {
   // The entry effective at `time` is the one with the GREATEST start <= time.
   //
   // A binary search would be tempting (INV-1 promises strictly ascending starts),
@@ -398,7 +427,7 @@ export function resolveAt(
   // is cheap: anchor series are per-feature and short. On a normalized series it
   // yields exactly the same entry the binary search did.
   //
-  // `time` is normalized exactly once. Ties on start cannot occur in a valid
+  // `time` is normalized exactly once (by the caller). Ties on start cannot occur in a valid
   // series (INV-1 forbids duplicate starts); should a corrupt / hand-edited /
   // legacy series carry them, the LAST occurrence wins (`>=` advances the index
   // on a tie). This MUST match normalizeSeries' duplicate-start collapse, which
@@ -408,11 +437,10 @@ export function resolveAt(
   // a NormalizeSeries repair, flipping which feature is effective at a tie time
   // and making applyRepairChecked see a spurious "new" overlap/topology
   // inconsistency that blocks the TimeConflict repair (bughunt2).
-  const t: Normalized = normalize(time, calendar);
   let idx = -1;
   let best: Normalized | null = null;
   for (let i = 0; i < entries.length; i++) {
-    const start = normalize(entries[i]!.start, calendar);
+    const start = starts === undefined ? normalize(entries[i]!.start, calendar) : starts[i]!;
     if (compareNormalized(start, t) > 0) continue; // start after time: not yet effective.
     if (best === null || compareNormalized(start, best) >= 0) {
       best = start;

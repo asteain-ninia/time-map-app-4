@@ -6,7 +6,6 @@
 // 判定（eligibility.ts）は全部ここを通るので、見せる影響と実際に起きることがずれない
 // （教訓 5.26 / 5.30）。
 
-import type { AnchorSnapshot } from '../anchor';
 import { FEATURE_KIND, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 
@@ -77,13 +76,13 @@ export function sweepDeletionState(
     if (list === undefined) anchorsOfBundle.set(slot.bundle, [index]);
     else list.push(index);
   });
-  // 区間の途中の束の掃除（保護なしの素の掃除。束の写しの同一性で覚える）。
-  const interiorCache = new Map<AnchorSnapshot, BundleSweep>();
-  const interiorSweep = (snapshot: AnchorSnapshot): BundleSweep => {
-    const hit = interiorCache.get(snapshot);
+  // 区間の途中の束の掃除（保護なしの素の掃除。束の地物の列の同一性で覚える）。
+  const interiorCache = new Map<readonly Feature[], BundleSweep>();
+  const interiorSweep = (features: readonly Feature[]): BundleSweep => {
+    const hit = interiorCache.get(features);
     if (hit !== undefined) return hit;
-    const done = sweepBundle(snapshot.features, targets);
-    interiorCache.set(snapshot, done);
+    const done = sweepBundle(features, targets);
+    interiorCache.set(features, done);
     return done;
   };
   const keptAggregateIds = new Set<FeatureId>();
@@ -109,8 +108,8 @@ export function sweepDeletionState(
           const original = bundle.features[j];
           if (original === undefined || original.kind !== FEATURE_KIND.Aggregate) continue;
           if (targets.has(original.id) || done.byPosition[j] !== null) continue;
-          const alive = interior(index).some((snapshot) =>
-            interiorSweep(snapshot).survivors.some((f) => f.id === original.id),
+          const alive = interior(index).some((features) =>
+            interiorSweep(features).survivors.some((f) => f.id === original.id),
           );
           if (alive) keep.add(original.id);
         }
