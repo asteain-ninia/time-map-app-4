@@ -675,6 +675,7 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       flattening: 0.0034,
       timelineMinYear: -500,
       timelineMaxYear: 2000,
+      gridVisible: false,
       gridSpacingDeg: 15,
       gridColor: '#abcdef',
       gridOpacity: 0.42,

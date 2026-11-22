@@ -322,6 +322,7 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
         flattening: 0.0034,
         timelineMinYear: -500,
         timelineMaxYear: 2000,
+        gridVisible: true,
         gridSpacingDeg: 10,
         gridColor: '#abcdef',
         gridOpacity: 0.5,
@@ -358,13 +359,16 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
     expect(manifestSchema.safeParse(manifest).success).toBe(true);
   });
 
-  // FR-13 グリッド ON/OFF: gridVisible is an OPTIONAL boolean in the `ui` block. A
-  // pre-FR13 manifest (validUi has no gridVisible) parses (欠落=可視, 後方互換), and a
-  // present boolean — true or false — is accepted.
-  it('accepts a ui block without gridVisible (pre-FR13) and with a boolean gridVisible', () => {
-    // The base validUi() carries NO gridVisible — the pre-FR13 back-compat case.
-    expect(manifestSchema.safeParse(manifestWithUi(() => {})).success).toBe(true);
+  // FR-13 グリッド ON/OFF: gridVisible is a REQUIRED boolean in the `ui` block (保存形式の
+  // 後方互換は考えない。鍵の無い `ui` を「可視」と読み替える補完は持たない)。
+  it('rejects a ui block without gridVisible (no back-compat fill)', () => {
+    const missing = manifestWithUi((ui) => {
+      delete ui.project.gridVisible;
+    });
+    expect(manifestSchema.safeParse(missing).success).toBe(false);
+  });
 
+  it('accepts a boolean gridVisible (true and false)', () => {
     const withTrue = manifestWithUi((ui) => {
       ui.project.gridVisible = true;
     });

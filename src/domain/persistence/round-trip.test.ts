@@ -302,10 +302,9 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
   });
 
   // FR-13 グリッド ON/OFF — the visibility flag round-trips through the FULL manifest
-  // boundary (serialize → JSON → parse → deserialize), and a pre-FR13 `ui` block (the
-  // flag stripped) still parses (optional 追記, 後方互換). The store-side default-fill
-  // (欠落=可視) is the bridge's job — pinned in ui-settings-bridge.test.ts.
-  function uiSettingsWith(over: Partial<{ gridVisible: boolean }>): UiSettings {
+  // boundary (serialize → JSON → parse → deserialize), and a `ui` block WITHOUT the flag
+  // is refused at that boundary (保存形式の後方互換は考えない。補完はしない)。
+  function uiSettingsWith(over: { gridVisible: boolean }): UiSettings {
     return {
       project: {
         projectName: 'g',
@@ -345,7 +344,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     }
   });
 
-  it('parses a pre-FR13 ui block (gridVisible stripped) — the key stays absent on restore', () => {
+  it('refuses a ui block with gridVisible stripped at the parse boundary', () => {
     const project: DomainProject = {
       ...richValidProject(),
       uiSettings: uiSettingsWith({ gridVisible: true }),
@@ -354,14 +353,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
       ui?: { project: Record<string, unknown> };
     };
     delete json.ui!.project['gridVisible'];
-    const parsed = parseManifest(json);
-    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
-    if (parsed.outcome === PARSE_OUTCOME.Ok) {
-      const restored = deserialize(parsed.manifest);
-      // deserialize carries it faithfully (absent → absent); the 欠落=可視 store default
-      // is applied by the load bridge, not here (ui-settings-bridge.test.ts).
-      expect('gridVisible' in (restored.uiSettings?.project ?? {})).toBe(false);
-    }
+    expect(parseManifest(json).outcome).not.toBe(PARSE_OUTCOME.Ok);
   });
 
   it('golden: a document-less project serializes byte-identically to the pre-FR98 manifest', () => {

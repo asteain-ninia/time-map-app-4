@@ -1,17 +1,15 @@
-// U39 ui-settings bridge tests — FR-13 gridVisible persistence + BACK-COMPAT.
+// U39 ui-settings bridge tests — FR-13 gridVisible persistence.
 //
 // The bridge is the ONLY store<->persisted mapping for the full UI settings surface
 // (FR-109 / FR-110). These pin the FR-13 gridVisible discipline:
 //   (a) round-trip store→persisted→store preserves gridVisible (true AND false);
-//   (b) WRITE always outputs gridVisible (常時書き, from the store value);
-//   (c) a persisted `ui` block WITHOUT gridVisible — an existing pre-FR13 .gimoza
-//       (derle-world.gimoza 等) — hydrates to the store with gridVisible=true
-//       (欠落=可視, the single back-compat default-fill point).
+//   (b) WRITE always outputs gridVisible (常時書き, from the store value).
+// A `ui` block WITHOUT gridVisible is rejected at the parse boundary (schema.test.ts);
+// there is no back-compat fill.
 
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../state/settings';
-import type { UiSettings } from '../../domain/persistence/index';
 
 import { fromPersistedUiSettings, toPersistedUiSettings } from './ui-settings-bridge';
 
@@ -30,19 +28,6 @@ describe('ui-settings bridge — gridVisible persistence (FR-13)', () => {
       const live = fromPersistedUiSettings(persisted);
       expect(live.gridVisible).toBe(gridVisible);
     }
-  });
-
-  it('READ defaults gridVisible to true when the `ui` block omits it (後方互換, 欠落=可視)', () => {
-    // Simulate an existing pre-FR13 .gimoza: a valid `ui` block WITHOUT gridVisible.
-    const persisted = toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS);
-    const legacy: UiSettings = {
-      project: { ...persisted.project },
-    };
-    delete (legacy.project as { gridVisible?: boolean }).gridVisible;
-    expect('gridVisible' in legacy.project).toBe(false); // precondition
-
-    const live = fromPersistedUiSettings(legacy);
-    expect(live.gridVisible).toBe(true);
   });
 });
 

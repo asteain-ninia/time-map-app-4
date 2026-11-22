@@ -37,8 +37,7 @@ export function toPersistedUiSettings(p: ProjectSettings): UiSettings {
       timelineMinYear: p.timelineMinYear,
       timelineMaxYear: p.timelineMaxYear,
       // FR-13: WRITE the grid-visibility flag ALWAYS (the store value is always
-      // present) so a saved manifest carries it — 常時書き + optional-read discipline
-      // (WRITE⊆READ). The back-compat default lives on the READ side below.
+      // present); the READ side requires it (WRITE⊆READ, no back-compat fill).
       gridVisible: p.gridVisible,
       gridSpacingDeg: p.gridSpacingDeg,
       gridColor: p.gridColor,
@@ -68,11 +67,7 @@ export function fromPersistedUiSettings(ui: UiSettings): ProjectSettings {
     flattening: p.flattening,
     timelineMinYear: p.timelineMinYear,
     timelineMaxYear: p.timelineMaxYear,
-    // FR-13 後方互換: an older manifest's `ui` block has NO gridVisible key —
-    // default to true (欠落=可視) so an existing .gimoza loads with the graticule
-    // shown, exactly as before this setting existed. THE single default-fill point
-    // for the store (the alpha-opacity 既定補完と同型).
-    gridVisible: p.gridVisible ?? true,
+    gridVisible: p.gridVisible,
     gridSpacingDeg: p.gridSpacingDeg,
     gridColor: p.gridColor,
     gridOpacity: p.gridOpacity,
