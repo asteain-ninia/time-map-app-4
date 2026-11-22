@@ -82,7 +82,11 @@ import type { AddSnapshot } from '../add/proposal';
 import type { MergeSnapshot } from '../merge/proposal';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
-import { planEmptiedParents } from '../affiliation/emptied-parents';
+import {
+  planEmptiedParents,
+  planMergeEmptiedParents,
+  type EmptiedParentPlan,
+} from '../affiliation/emptied-parents';
 import {
   cutSeries,
   detachWhereParentAbsent,
@@ -1556,6 +1560,66 @@ function synthesiseDrilledLeaf(featureId: FeatureId, snapshot: DrillSnapshot): L
 // --- merge slice (U30 MergeSnapshot → fold targets into one result) ---------
 
 /**
+ * **自動で消える上位領域** を、計画（`affiliation/emptied-parents.ts`）どおり、居なくなる区間だけ自分の系列から
+ * 切る（所属変更と結ぶの確定が通る 1 本。B229）。切る地物とその居候は、先に全部の年の記録を自分の系列へ
+ * 起こす（`alsoMaterialize` も一緒に起こす）。起こさずに切ると、居候の記録ごと切れる。区間の外の記録は、
+ * 編集の前の姿のまま残る。確定の年に消すはずの上位領域が、切った後もその年に居れば、提案と記録が食い違って
+ * いるので投げる。純粋。
+ */
+function cutEmptiedParents(
+  histories: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  alsoMaterialize: readonly FeatureId[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const cutIds = plans.map((p) => p.featureId);
+  let out = histories;
+  if (alsoMaterialize.length + cutIds.length > 0) {
+    out = materializeOwnSeries(
+      out,
+      [...alsoMaterialize, ...cutIds, ...cutIds.flatMap((id) => residentFeatureIds(out, id))],
+      calendar,
+    ).histories;
+  }
+  for (const { featureId: cutId, emptiedAtStart, lost } of plans) {
+    const index = out.findIndex((h) => h.featureId === cutId);
+    const own = index >= 0 ? out[index] : undefined;
+    if (own === undefined) continue;
+    const series = cutSeries(own.series, cutId, lost, calendar);
+    if (emptiedAtStart && resolveAt(series, anchorTime, calendar).kind === 'present') {
+      // 提案は確定の年に消すと言っているのに、記録からはその年に下位領域が居ると読める。食い違っている。
+      throw new Error(`U44: auto-removed a feature that still has children: ${idToString(cutId)}`);
+    }
+    out =
+      series.entries.length === 0
+        ? out.filter((_, i) => i !== index)
+        : out.map((h, i) => (i === index ? { featureId: cutId, series } : h));
+  }
+  return out;
+}
+
+/**
+ * {@link cutEmptiedParents} で居ない区間を切った上位領域 `cutIds` と、編集の前のどこかの年にその上位領域
+ * だったもの。後の記録の子の並びを、年ごとの実際の所属に揃える相手（居ない年の分を外し、戻る年の分を載せる）。
+ */
+function parentsToResyncAfterCut(
+  historiesBefore: readonly FeatureHistory[],
+  cutIds: readonly FeatureId[],
+): ReadonlySet<FeatureId> {
+  const cutSet = new Set<FeatureId>(cutIds);
+  const out = new Set<FeatureId>(cutIds);
+  for (const h of historiesBefore) {
+    for (const entry of h.series.entries) {
+      for (const f of entry.anchor.snapshot.features) {
+        if (f.parentId !== undefined && cutSet.has(f.id)) out.add(f.parentId);
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * Apply a merge (合体 / 結合) proposal to the project at the anchor time (FR-50 /
  * FR-94, 教訓 5.11 / 5.20 / 5.23). U30's {@link MergeSnapshot} carries the COMPLETE
  * after-state effective set (`nextFeatures` / `nextVertices`) plus the lifecycle ID
@@ -1589,6 +1653,28 @@ export function applyMergeProposal(
   const mergeVertices = [...snapshot.nextVertices.byId.values()];
 
   let histories: readonly FeatureHistory[] = root.histories;
+
+  // 0. **結ぶ対象を失って下位領域を全て失う上位領域**（`snapshot.emptiedIds`）は、所属変更と同じく、下位領域が
+  // 居ない間だけ居なくする（`affiliation/emptied-parents.ts`）。直す前は、結んだ地物だけを消していたので、
+  // 下位領域の無い上位領域が子の並びに結んだ地物を載せたまま残っていた。居ない区間は押す前の板の予告と同じ
+  // 計画から取る。結ぶ対象は確定の年に効いていた記録の間だけ元の上位領域の下に居なくなり、結果の地物は確定の
+  // 年からずっと行き先の下に居る。
+  const createdSet = new Set<FeatureId>(snapshot.createdIds);
+  let gainingId = afterById.get(snapshot.resultFeatureId)?.parentId;
+  const walked = new Set<FeatureId>();
+  while (gainingId !== undefined && createdSet.has(gainingId) && !walked.has(gainingId)) {
+    walked.add(gainingId);
+    gainingId = afterById.get(gainingId)?.parentId;
+  }
+  const emptiedParents = planMergeEmptiedParents(
+    root.histories,
+    snapshot.emptiedIds,
+    snapshot.targetIds,
+    gainingId,
+    anchorTime,
+    calendar,
+  );
+  histories = cutEmptiedParents(histories, emptiedParents, [], anchorTime, calendar);
 
   // 1. Deleted targets: drop each from its containing snapshot at the anchor time
   // (the result feature absorbs them). Process by containment so a folded child of an
@@ -1676,14 +1762,35 @@ export function applyMergeProposal(
   // 子の並びに載らず、読み込みの検査が「子の並びの食い違い」と言っていた。結果の地物は無期限の新しい
   // 系列なので、後の記録の年も上位領域の下に居る（居ない年は手順 6 が所属を外している）。上位領域が
   // 居候なら先に自分の系列へ起こす（`detachWhereParentAbsent` と同じ 1 手）。
+  // 結ぶ対象の元の上位領域と、手順 0 で居ない区間を切った上位領域・その上位領域も、所属変更と同じく揃える
+  // （後の記録の子の並びから、居なくなった結ぶ対象と居ない年の上位領域を外し、戻る年の分を載せる）。元の上位領域の
+  // 後ろ側が下位領域を全て失えば、その年から終わらせる（所属変更と同じ `endEmptiedTails`）。
   const resultParents = new Set<FeatureId>();
   for (const createdId of snapshot.createdIds) {
     const parentId = afterById.get(createdId)?.parentId;
     if (parentId !== undefined) resultParents.add(parentId);
   }
-  if (resultParents.size > 0) {
-    histories = materializeOwnSeries(histories, [...resultParents], calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, resultParents, calendar);
+  const oldParents = new Set<FeatureId>(
+    parentsToResyncAfterCut(
+      root.histories,
+      emptiedParents.map((p) => p.featureId),
+    ),
+  );
+  const targetSet = new Set<FeatureId>(snapshot.targetIds);
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, anchorTime, calendar);
+    if (r.kind !== 'present') continue;
+    for (const f of r.entry.anchor.snapshot.features) {
+      if (targetSet.has(f.id) && f.parentId !== undefined) oldParents.add(f.parentId);
+    }
+  }
+  const resynced = new Set<FeatureId>([...resultParents, ...oldParents]);
+  if (resynced.size > 0) {
+    histories = materializeOwnSeries(histories, [...resynced], calendar).histories;
+    histories = syncAggregateChildIdsInHistories(histories, resynced, calendar);
+  }
+  if (oldParents.size > 0) {
+    histories = endEmptiedTails(histories, oldParents, calendar, root.histories, createdSet).histories;
   }
 
   return withHistories(root, histories);
@@ -2090,11 +2197,6 @@ export function applyAffiliationProposal(
     calendar,
   );
   const cutIds = emptiedParents.map((p) => p.featureId);
-  histories = materializeOwnSeries(
-    histories,
-    [...snapshot.targetIds, ...cutIds, ...cutIds.flatMap((id) => residentFeatureIds(histories, id))],
-    calendar,
-  ).histories;
 
   // 1. 自動で消える上位領域（下位領域を全て失う集約地物）: **下位領域が居ない間だけ** 居なくする（B229。
   // 所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」。`affiliation/emptied-parents.ts`）。
@@ -2103,20 +2205,7 @@ export function applyAffiliationProposal(
   // 残った。居ない区間は押す前の板の予告と同じ計画から取り、編集の前の記録からその区間だけを切る（区間の
   // 外の記録は、編集の前の姿のまま残る）。消える上位領域のそのまた上位領域が、後の年にだけ下位領域を全て
   // 失う区間も、同じ計画が返すので同じように切る。
-  for (const { featureId: cutId, emptiedAtStart, lost } of emptiedParents) {
-    const index = histories.findIndex((h) => h.featureId === cutId);
-    const own = index >= 0 ? histories[index] : undefined;
-    if (own === undefined) continue;
-    const series = cutSeries(own.series, cutId, lost, calendar);
-    if (emptiedAtStart && resolveAt(series, anchorTime, calendar).kind === 'present') {
-      // 提案は確定の年に消すと言っているのに、記録からはその年に下位領域が居ると読める。食い違っている。
-      throw new Error(`U44: affiliation auto-removed a feature that still has children: ${idToString(cutId)}`);
-    }
-    histories =
-      series.entries.length === 0
-        ? histories.filter((_, i) => i !== index)
-        : histories.map((h, i) => (i === index ? { featureId: cutId, series } : h));
-  }
+  histories = cutEmptiedParents(histories, emptiedParents, snapshot.targetIds, anchorTime, calendar);
 
   // 2. Survived-but-touched (reparented targets + re-synced parents): rewrite in place with
   // their after-state (parentId / childIds repointed by the proposal). A 形状持ち末端 that
@@ -2212,15 +2301,7 @@ export function applyAffiliationProposal(
   }
   // 手順 1 で居ない区間を切った上位領域と、その上位領域（消えない上位領域の後の記録の子の並びから、居ない
   // 年の分を外し、戻る年の分を載せる）。
-  const cutSet = new Set<FeatureId>(cutIds);
-  for (const id of cutSet) touchedParents.add(id);
-  for (const h of root.histories) {
-    for (const entry of h.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        if (f.parentId !== undefined && cutSet.has(f.id)) touchedParents.add(f.parentId);
-      }
-    }
-  }
+  for (const id of parentsToResyncAfterCut(root.histories, cutIds)) touchedParents.add(id);
   const freshAggregates = new Set<FeatureId>();
   for (const id of snapshot.createdIds) {
     const created = afterById.get(id);

@@ -35,8 +35,14 @@
 // 押す前の板の予告（`ui/reparent/carry-notice.ts`）と確定（`applyAffiliationProposal`）は、同じ
 // {@link planEmptiedParents} を確定の前の記録に当てて数える（教訓 5.26 / 5.29）。
 //
+// **結ぶ** も同じ規則にする（{@link planMergeEmptiedParents}）。結んだ地物（結ぶ対象）は、確定の年に効いていた
+// 記録の間だけ元の上位領域の下に居なくなり（結ぶの確定はその記録だけを書き換える）、結果の地物は確定の年から
+// ずっと行き先の下に居る（無期限の新しい系列）。結ぶの板の予告（`ui/merge/merge-emptied-notice.ts`）と確定
+// （`applyMergeProposal`）が同じ 1 本を通る。
+//
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
+import { resolveAt } from '../anchor-series';
 import { FEATURE_KIND, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -100,6 +106,15 @@ export interface EmptiedParentPlan {
 }
 
 /**
+ * 下位領域の出入り（{@link planEmptiedParentsOf} に渡す）。`leaving` は、移す地物ごとに、編集の前の所属の
+ * 下に居なくなる区間。`gaining` は、この確定で下位領域を得る既にある地物と、得ている区間。
+ */
+interface EmptiedParentMoves {
+  readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
+  readonly gaining?: { readonly featureId: FeatureId; readonly during: readonly TimeInterval[] };
+}
+
+/**
  * `at` に所属を変えると自動で消える上位領域 `emptiedIds` と、その上位領域（上へたどれる全部）のうち、
  * 居なくなる区間のあるものの計画（先頭の注記）。`emptiedIds` の分は区間が空でも返す。
  * `histories` は **確定の前の記録**、`carryPlans` は同じ記録から作った移す地物の引き継ぎの計画、
@@ -113,10 +128,8 @@ export function planEmptiedParents(
   at: TimePoint,
   calendar: Calendar,
 ): readonly EmptiedParentPlan[] {
-  const emptiedSet = new Set<FeatureId>(emptiedIds);
-  if (emptiedSet.size === 0) return [];
-  const windowOf = new Map<FeatureId, readonly TimeInterval[]>();
-  for (const plan of carryPlans) windowOf.set(plan.targetId, plan.window);
+  const leaving = new Map<FeatureId, readonly TimeInterval[]>();
+  for (const plan of carryPlans) leaving.set(plan.targetId, plan.window);
   // この確定で下位領域を得る既にある地物（行き先。新しく作る上位領域なら、その置き場）と、得ている区間。
   const gainingId =
     destination.kind === CARRY_DESTINATION.Existing
@@ -124,7 +137,85 @@ export function planEmptiedParents(
       : destination.kind === CARRY_DESTINATION.Created
         ? destination.underId
         : undefined;
-  const gained = gainingId === undefined ? [] : carriedWindows(carryPlans, calendar);
+  return planEmptiedParentsOf(
+    histories,
+    emptiedIds,
+    gainingId === undefined
+      ? { leaving }
+      : { leaving, gaining: { featureId: gainingId, during: carriedWindows(carryPlans, calendar) } },
+    at,
+    calendar,
+  );
+}
+
+/**
+ * **結ぶ** の確定で自動で消える上位領域 `emptiedIds`（`aggregatesEmptiedByMove` で数えたもの）の計画。
+ * 結ぶ対象 `targetIds` は、`at` に効いていた記録の間だけ元の上位領域の下に居なくなる。結果の地物は `at` から
+ * ずっと `gainingId`（結果の地物の上位領域。新しく作るなら、その置き場。無ければ最上位）の下に居る。
+ * `histories` は **確定の前の記録**。
+ */
+export function planMergeEmptiedParents(
+  histories: readonly FeatureHistory[],
+  emptiedIds: Iterable<FeatureId>,
+  targetIds: readonly FeatureId[],
+  gainingId: FeatureId | undefined,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly EmptiedParentPlan[] {
+  const leaving = new Map<FeatureId, readonly TimeInterval[]>();
+  for (const targetId of targetIds) {
+    const window = recordWindowAt(histories, targetId, at, calendar);
+    if (window !== undefined) leaving.set(targetId, [window]);
+  }
+  return planEmptiedParentsOf(
+    histories,
+    emptiedIds,
+    gainingId === undefined ? { leaving } : { leaving, gaining: { featureId: gainingId, during: [{ start: at, end: null }] } },
+    at,
+    calendar,
+  );
+}
+
+/**
+ * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間（自分の系列を先に見る）。
+ * 居なければ undefined。
+ */
+function recordWindowAt(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): TimeInterval | undefined {
+  const ordered = [
+    ...histories.filter((h) => h.featureId === featureId),
+    ...histories.filter((h) => h.featureId !== featureId),
+  ];
+  for (const h of ordered) {
+    const r = resolveAt(h.series, at, calendar);
+    if (r.kind !== 'present' || !r.entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
+    const i = h.series.entries.indexOf(r.entry);
+    return { start: at, end: effectiveEnd(h.series.entries, i, calendar) };
+  }
+  return undefined;
+}
+
+/**
+ * 自動で消える上位領域 `emptiedIds` と、その上位領域（上へたどれる全部）のうち、居なくなる区間のあるものの
+ * 計画（先頭の注記）。`emptiedIds` の分は区間が空でも返す。`histories` は **確定の前の記録**、`moves` は
+ * 同じ記録から数えた下位領域の出入り。
+ */
+function planEmptiedParentsOf(
+  histories: readonly FeatureHistory[],
+  emptiedIds: Iterable<FeatureId>,
+  moves: EmptiedParentMoves,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly EmptiedParentPlan[] {
+  const emptiedSet = new Set<FeatureId>(emptiedIds);
+  if (emptiedSet.size === 0) return [];
+  const windowOf = moves.leaving;
+  const gainingId = moves.gaining?.featureId;
+  const gained = moves.gaining?.during ?? [];
 
   // 見る相手: 自動で消える上位領域と、どこかの年にその上位領域になっている地物（上へたどれる全部。下から順）。
   const parentsOf = new Map<FeatureId, Set<FeatureId>>();

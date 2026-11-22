@@ -1,0 +1,293 @@
+// 結ぶの確定で下位領域を全て失った上位領域は、所属変更と同じく、下位領域が居ない間だけ居なくなる。
+//
+// 連合 F の下に国 A、A の下に州 X、X の下に郡 X1。別に国 B（郡 C・C2）がある。3200 年に郡 X1 と郡 C を結び、
+// 結果を B の下に置くと、州 X は下位領域を全て失う（A・F も、それで下位領域を全て失う）。直す前は、結ぶの
+// 提案が消すのは結んだ 2 件だけで、州 X は下位領域が無いまま子の並びに X1 を載せて残り、読み込みの検査が
+// 「下位領域の無い集約地物」「子の並びの食い違い」と言っていた。
+//
+// 確定は画面と同じ道（その年の地物から提案 `buildMergeProposal` → 本物の束ね `createLiveMergeBinding`）を通す。
+//
+//   npx vitest run src/ui/merge/merge-emptied-parent.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
+import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
+import { createBasicAttributes } from '../../domain/attributes';
+import { PROCESS_STATUS } from '../../domain/consistency/index';
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import type { Feature } from '../../domain/feature';
+import { createGeoParams } from '../../domain/geo/geo-params';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
+import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { PROPERTY_DECISION } from '../../domain/merge/decision';
+import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
+import { createVertexStore, type Vertex } from '../../domain/vertex';
+import { createLiveMergeBinding } from '../consistency-binding';
+
+const calendar = getCalendar('gregorian');
+const Y = timePointYear;
+
+function own(id: string, records: ReadonlyArray<readonly [number, Feature, readonly Vertex[]]>): FeatureHistory {
+  return {
+    featureId: fid(id),
+    series: {
+      entries: records.map(([start, feature, vertices]) =>
+        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, [feature], vertices), Y(start), null),
+      ),
+    },
+  };
+}
+
+function project(histories: readonly FeatureHistory[]): DomainProject {
+  return {
+    histories,
+    settings: {
+      calendarId: 'gregorian',
+      geo: createGeoParams(40000, 0.0034),
+      gridSpacingDeg: 10,
+      snapDistancePx: 50,
+      autoColorDefault: true,
+    },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+}
+
+const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
+const c = leafTile('C', 10, 0, 10, 10, 'B');
+const c2 = leafTile('C2', 20, 0, 10, 10, 'B');
+const y1 = leafTile('Y1', 10, 0, 10, 10, 'Y');
+
+/** 連合 F ＞ 国 A ＞ 州 X ＞ 郡 X1 と、国 B（郡 C・C2）。`replace` は差し替える系列、`later` は足す系列。 */
+function union(replace: readonly FeatureHistory[] = [], later: readonly FeatureHistory[] = []): DomainProject {
+  const base = [
+    own('F', [[0, aggregate('F', ['A']), []]]),
+    own('A', [[0, aggregate('A', ['X'], 'F'), []]]),
+    own('X', [[0, aggregate('X', ['X1'], 'A'), []]]),
+    own('X1', [[0, x1.feature, x1.vertices]]),
+    own('B', [[0, aggregate('B', ['C', 'C2']), []]]),
+    own('C', [[0, c.feature, c.vertices]]),
+    own('C2', [[0, c2.feature, c2.vertices]]),
+  ];
+  return project([
+    ...base.map((h) => replace.find((r) => r.featureId === h.featureId) ?? h),
+    ...later,
+  ]);
+}
+
+/** 連合 F ＞ 国 A ＞ 州 X ＞ 郡 X1 と、国 B（郡 C2・州 Y ＞ 郡 Y1）。 */
+function unionWithProvinceY(): DomainProject {
+  return project([
+    own('F', [[0, aggregate('F', ['A']), []]]),
+    own('A', [[0, aggregate('A', ['X'], 'F'), []]]),
+    own('X', [[0, aggregate('X', ['X1'], 'A'), []]]),
+    own('X1', [[0, x1.feature, x1.vertices]]),
+    own('B', [[0, aggregate('B', ['C2', 'Y']), []]]),
+    own('Y', [[0, aggregate('Y', ['Y1'], 'B'), []]]),
+    own('Y1', [[0, y1.feature, y1.vertices]]),
+    own('C2', [[0, c2.feature, c2.vertices]]),
+  ]);
+}
+
+function featuresAt(root: DomainProject, year: number): Feature[] {
+  const out: Feature[] = [];
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, Y(year), calendar);
+    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
+  }
+  return out;
+}
+
+function verticesAt(root: DomainProject, year: number): Vertex[] {
+  const out: Vertex[] = [];
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, Y(year), calendar);
+    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
+  }
+  return out;
+}
+
+/** 3200 年に `targetIds`（既定は郡 X1 と郡 C）を結び、結果を `decision`（既定は国 B の下）に置いて確定した記録。 */
+function mergeAt3200(
+  root: DomainProject,
+  decision: ParentDecision = parentExisting(fid('B')),
+  targetIds: readonly FeatureId[] = [fid('X1'), fid('C')],
+): DomainProject {
+  let n = 0;
+  const merge = buildMergeProposal({
+    features: featuresAt(root, 3200),
+    vertices: createVertexStore(verticesAt(root, 3200)),
+    targetIds,
+    parentDecision: decision,
+    propertyDecision: {
+      kind: PROPERTY_DECISION.New,
+      properties: { attributes: createBasicAttributes('R', 0, 1), color: x1.feature.color },
+    },
+    ids: {
+      nextFeatureId: () => asFeatureId(`R${String((n += 1))}`),
+      nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
+      nextRingId: () => asRingId(`mr-${String((n += 1))}`),
+    },
+  });
+  if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`結ぶの提案が断られた: ${JSON.stringify(merge)}`);
+  const result = createLiveMergeBinding({
+    getRoot: () => root,
+    nextVertexId: () => asVertexId(`nv-${String((n += 1))}`),
+    nextRingId: () => asRingId(`nr-${String((n += 1))}`),
+  }).startProcess(toMergeEditProposal(merge.proposal, Y(3200)));
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${JSON.stringify(result)}`);
+  return result.state;
+}
+
+function byIdAt(root: DomainProject, year: number): Map<string, Feature> {
+  return new Map(featuresAt(root, year).map((f) => [String(f.id), f]));
+}
+
+function presentAt(root: DomainProject, year: number, ids: readonly string[]): string[] {
+  const at = byIdAt(root, year);
+  return ids.filter((id) => at.has(id));
+}
+
+describe('結ぶ: 下位領域を全て失った上位領域は、下位領域が居ない間だけ居なくなる', () => {
+  it('3200 年に郡 X1 と郡 C を結んで国 B の下に置くと、州 X・国 A・連合 F はその年から居なくなる', () => {
+    const root = union();
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    expect(presentAt(next, 3200, ['X', 'A', 'F'])).toEqual([]);
+    expect(presentAt(next, 3199, ['X', 'A', 'F'])).toEqual(['X', 'A', 'F']);
+    // 3200 年より前の記録は元のまま（州 X の下に郡 X1）。
+    expect(byIdAt(next, 3199).get('X1')?.parentId).toBe(fid('X'));
+  });
+
+  it('3400 年に別の郡 D が州 X の下に入る記録があれば、州 X・国 A・連合 F は 3400 年に戻る', () => {
+    // 郡 D は 3400 年に現れて州 X の下に入る。州 X の 3400 年の記録は、X1 と D を下位領域に持つ。
+    const d = leafTile('D', 0, 20, 10, 10, 'X');
+    const root = union(
+      [
+        own('X', [
+          [0, aggregate('X', ['X1'], 'A'), []],
+          [3400, aggregate('X', ['D', 'X1'], 'A'), []],
+        ]),
+      ],
+      [own('D', [[3400, d.feature, d.vertices]])],
+    );
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    expect(presentAt(next, 3399, ['X', 'A', 'F'])).toEqual([]);
+    const at3400 = byIdAt(next, 3400);
+    expect(at3400.get('F')?.parentId).toBeUndefined();
+    expect(at3400.get('A')?.parentId).toBe(fid('F'));
+    expect(at3400.get('X')?.parentId).toBe(fid('A'));
+    expect(at3400.get('D')?.parentId).toBe(fid('X'));
+    expect(at3400.has('X1')).toBe(false);
+  });
+
+  it('結果を連合 F の下に置くと、F は結果を下位領域に持つので残り、州 X・国 A だけが居なくなる', () => {
+    const next = mergeAt3200(union(), parentExisting(fid('F')));
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    expect(presentAt(next, 3200, ['X', 'A', 'F'])).toEqual(['F']);
+    expect(byIdAt(next, 3200).get('R1')?.parentId).toBe(fid('F'));
+  });
+
+  it('郡 X1 に 3500 年の記録があれば、X1 はその年に州 X の下へ戻るので、州 X・国 A・連合 F も 3500 年に戻る', () => {
+    // 結ぶは、結んだ地物の後の記録には触らない（前からの動き）。X1 の 3500 年の記録は残り、その年から X1 が
+    // 州 X の下に再び現れる。
+    // 3500 年の X1 は離れた所にあり、頂点も別（結果の地物と重ならない）。
+    const elsewhere = leafTile('X1b', 0, 40, 10, 10, 'X');
+    const x1Later: Feature = { ...elsewhere.feature, id: fid('X1') };
+    const root = union([
+      own('X1', [
+        [0, x1.feature, x1.vertices],
+        [3500, x1Later, elsewhere.vertices],
+      ]),
+    ]);
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    expect(presentAt(next, 3499, ['X', 'A', 'F'])).toEqual([]);
+    const at3500 = byIdAt(next, 3500);
+    expect(at3500.get('X1')?.parentId).toBe(fid('X'));
+    expect(at3500.get('X')?.parentId).toBe(fid('A'));
+    expect(at3500.get('A')?.parentId).toBe(fid('F'));
+    expect(at3500.has('F')).toBe(true);
+  });
+
+  it('郡 X1 が州 X の記録の中にある（自分の系列を持たない）形でも、3200 年より前の X と X1 は元のまま残る', () => {
+    const xWithX1: FeatureHistory = {
+      featureId: fid('X'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            anchorOf('anc-X-0', [aggregate('X', ['X1'], 'A'), x1.feature], x1.vertices),
+            Y(0),
+            null,
+          ),
+        ],
+      },
+    };
+    const root = project(union([xWithX1]).histories.filter((h) => h.featureId !== fid('X1')));
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    expect(presentAt(next, 3200, ['X', 'A', 'F', 'X1'])).toEqual([]);
+    const at3199 = byIdAt(next, 3199);
+    expect(at3199.get('X1')?.parentId).toBe(fid('X'));
+    expect(at3199.get('X')?.parentId).toBe(fid('A'));
+    expect(at3199.get('A')?.parentId).toBe(fid('F'));
+  });
+
+  it('集約地物どうしを結ぶ: 国 A のただ 1 つの下位領域の州 X と、国 B の州 Y を結ぶと、国 A と連合 F が居なくなる', () => {
+    const root = unionWithProvinceY();
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root, parentExisting(fid('B')), [fid('X'), fid('Y')]);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    expect(presentAt(next, 3200, ['X', 'Y', 'A', 'F'])).toEqual([]);
+    const at3200 = byIdAt(next, 3200);
+    expect(at3200.get('X1')?.parentId).toBe(at3200.get('Y1')?.parentId);
+  });
+
+  it('末端と集約地物を結ぶ: 州 X のただ 1 つの下位領域の郡 X1 と、国 B の州 Y を結ぶと、州 X・国 A・連合 F が居なくなる', () => {
+    const next = mergeAt3200(unionWithProvinceY(), parentExisting(fid('B')), [fid('X1'), fid('Y')]);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    expect(presentAt(next, 3200, ['X', 'Y', 'A', 'F'])).toEqual([]);
+    const at3200 = byIdAt(next, 3200);
+    expect(at3200.get('X1')?.parentId).toBe(at3200.get('Y1')?.parentId);
+  });
+
+  it('結果を最上位に置いても、国 B の後の記録が郡 C を子の並びに載せたままにならない', () => {
+    const root = union([
+      own('B', [
+        [0, aggregate('B', ['C', 'C2']), []],
+        [3400, aggregate('B', ['C', 'C2']), []],
+      ]),
+    ]);
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root, parentNone);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('国 B のほかの下位領域の郡 C2 が 3300 年に終わるなら、結果を最上位に置くと B は 3300 年に終わる', () => {
+    // 所属変更で元の上位領域の後ろ側が空になるときと同じ（`endEmptiedTails`）。
+    const root = union([
+      own('B', [
+        [0, aggregate('B', ['C', 'C2']), []],
+        [3300, aggregate('B', ['C']), []],
+      ]),
+      {
+        featureId: fid('C2'),
+        series: {
+          entries: [createAnchorEntry(anchorOf('anc-C2-0', [c2.feature], c2.vertices), Y(0), Y(3300))],
+        },
+      },
+    ]);
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const next = mergeAt3200(root, parentNone);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
+    expect(presentAt(next, 3299, ['B', 'C2'])).toEqual(['B', 'C2']);
+    expect(presentAt(next, 3300, ['B', 'C2'])).toEqual([]);
+  });
+});
