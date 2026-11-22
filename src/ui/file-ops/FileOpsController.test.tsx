@@ -1858,7 +1858,7 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
 });
 
 describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
-  it('1-4: 選んだ画像は置くだけで地図は変わらず、確定（根の背景地図の参照の入れ替え）で表示・保存のバイトが合い、戻すと元のバイトへ戻る', async () => {
+  it('1-4: 選んだ画像は置くだけで店の背景地図は変わらず、確定（根の背景地図の参照の入れ替え）で表示・保存のバイトが合い、戻すと元のバイトへ戻る', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
     const png = validPng();
@@ -1889,7 +1889,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
 
     await act(async () => { await run!(); });
 
-    // 選んだだけ: 地図も未保存の印もバイトも動かない。置いてある。
+    // 選んだだけ: 店の背景地図も未保存の印もバイトも動かない。置いてある（地図には置き場から出す＝B180）。
     expect(store.getState().domain.baseMap.source).toBe(PRESET_BASEMAP_ID);
     expect(store.getState().projectDirty).toBe(false);
     expect(onBaseMapImageChange).not.toHaveBeenCalled();

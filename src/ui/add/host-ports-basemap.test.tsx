@@ -508,6 +508,47 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     mount.remove();
   });
 
+  it('B180: ［保存］の移り目（置き場から取り出す → 確定済みが選んだものへ替わる）で、元の画像へ戻って描かない', async () => {
+    const ctx = stubCanvas();
+    const mount = document.createElement('div');
+    document.body.appendChild(mount);
+
+    const committedBytes = pngBytes();
+    const picked = pngBytes();
+    const COMMITTED_IMG = { marker: 'committed' } as unknown as CanvasImageSource;
+    const PICKED_IMG = { marker: 'picked' } as unknown as CanvasImageSource;
+    const decode = vi.fn(async (bytes: Uint8Array) => (bytes === picked ? PICKED_IMG : COMMITTED_IMG));
+    let committed = { source: 'maps/derle-world.png', meta: FULL_WORLD_META };
+    let bytes = committedBytes;
+    const staging = new BasemapStaging();
+
+    const ports = createAddHostPorts(mount, {
+      baseMap: () => displayedBaseMapInput(committed, bytes, staging.peek()),
+      decodeBaseMapImage: decode,
+    });
+    const stop = staging.subscribe(() => ports.redraw());
+    await flush();
+    staging.stage({ source: committed.source, meta: FULL_WORLD_META, bytes: picked }, staging.begin());
+    await flush();
+    expect(ctx.drawnImages[ctx.drawnImages.length - 1]).toBe(PICKED_IMG);
+
+    // 設定の確定と同じ順: 取り出す（合図で 1 回描き直す）→ 同じ同期の中で、確定済みが選んだものへ替わる。
+    const drawnBefore = ctx.drawnImages.length;
+    const taken = staging.take()!;
+    committed = { source: taken.source, meta: taken.meta };
+    bytes = taken.bytes;
+    ports.redraw();
+    await flush();
+
+    expect(ctx.drawnImages.slice(drawnBefore)).not.toContain(COMMITTED_IMG);
+    expect(ctx.drawnImages[ctx.drawnImages.length - 1]).toBe(PICKED_IMG);
+    expect(decode.mock.calls.filter(([b]) => b === picked)).toHaveLength(1);
+
+    stop();
+    ports.dispose();
+    mount.remove();
+  });
+
   it('B180: 同梱の地図のプロジェクトでも、選んで置いた画像を地図に出す（参照ごと置いたものを読む）', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
