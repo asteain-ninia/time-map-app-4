@@ -1321,9 +1321,135 @@ describe('所属変更の確定は、下位領域を持つ地物を直接移さ�
     const { next } = reparent(root, leaves.map(String), parentExisting(fid('B')), 3200);
     expect(parentAt(next, 'X1', 3200)).toBe('B');
     expect(parentAt(next, 'B', 3400)).toBe('X');
-    // 輪だけを見る。X1 が去って空になった X・A・F は 3200 年から消えるが、X の 3400 年の記録（B を下位領域に
-    // 持つ）は残って居ない A を指す（読み込みの検査は tree-topology:dangling-parent と言う）。これは輪とは別の
-    // 課題として報告した。
     expect(issues(next).filter((i) => i.startsWith('tree-topology:cycle'))).toEqual([]);
+  });
+});
+
+// 下位領域を全て失って自動で消える上位領域は、確定の年の記録から消える。後の記録を持たない上位領域はその先
+// ずっと居ないが、その下に居た地物（一緒に消える集約地物も）が後の年に記録を持つと、その年から再び現れる。
+// その記録が、もう居ない上位領域を指したまま残っていた（読み込みの検査は tree-topology:dangling-parent）。
+// 上位領域の居ない年には最上位にする（「○年に終わったことにする」で下位領域が最上位になる B139 と同じ扱い）。
+describe('所属変更で空になって消えた上位領域を、後の年の記録が指したままにしない', () => {
+  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => ({ ...project(), histories });
+  /**
+   * 連合 F（国 A ＞ 州 X ＞ 郡 X1）と国 B（郡 C）。3400 年に B が州 X の下へ入る。どれも無期限。
+   * `aRecordAt3400`: 国 A にも 3400 年の記録（改名）を置く。
+   */
+  function union(aRecordAt3400 = false): DomainProject {
+    const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    const a = aggregate('A', ['X'], 'F');
+    return withHistories([
+      ownSeries('F', [[0, aggregate('F', ['A']), []]]),
+      ownSeries(
+        'A',
+        aRecordAt3400
+          ? [
+              [0, a, []],
+              [3400, { ...a, name: 'A-3400' }, []],
+            ]
+          : [[0, a, []]],
+      ),
+      ownSeries('X', [
+        [0, aggregate('X', ['X1'], 'A'), []],
+        [3400, aggregate('X', ['B', 'X1'], 'A'), []],
+      ]),
+      ownSeries('X1', [[0, x1.feature, x1.vertices]]),
+      ownSeries('B', [
+        [0, aggregate('B', ['C']), []],
+        [3400, aggregate('B', ['C'], 'X'), []],
+      ]),
+      ownSeries('C', [[0, c.feature, c.vertices]]),
+    ]);
+  }
+  const moveX1 = (root: DomainProject): DomainProject => {
+    const leaves = planAffiliationTargets(featuresAt(root, 3200), [fid('F')]).leafIds;
+    expect(leaves).toEqual([fid('X1')]);
+    return reparent(root, leaves.map(String), parentExisting(fid('B')), 3200).next;
+  };
+
+  it('3200 年に郡 X1 を B へ移す。空になった州 X・国 A・連合 F は消え、3400 年に再び現れる X は最上位になる', () => {
+    const root = union();
+    expect(issues(root)).toEqual([]);
+    const next = moveX1(root);
+    // 3200 年から 3400 年の手前まで、X・A・F は居ない。
+    for (const id of ['X', 'A', 'F']) {
+      expect(parentAt(next, id, 3199)).not.toBe('absent');
+      expect(parentAt(next, id, 3200)).toBe('absent');
+      expect(parentAt(next, id, 3399)).toBe('absent');
+    }
+    // 3400 年: X の記録（B を下位領域に持つ）は残る。A はもう居ないので、X は最上位になる。
+    expect(parentAt(next, 'A', 3400)).toBe('absent');
+    expect(parentAt(next, 'F', 3400)).toBe('absent');
+    expect(parentAt(next, 'X', 3400)).toBeNull();
+    expect(childIdsAt(next, 'X', 3400)).toEqual(['B']);
+    expect(parentAt(next, 'B', 3400)).toBe('X');
+    expect(parentAt(next, 'X1', 3400)).toBe('B');
+    // 自動で最上位になった記録に、利用者が最上位にした印（B184）は付かない。
+    const x3400 = featuresAt(next, 3400).find((f) => f.id === fid('X'))!;
+    expect(isTopLevelByUser(x3400)).toBe(false);
+    // 確定の年より前の記録は触らない。
+    expect(parentAt(next, 'X', 3199)).toBe('A');
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('対照（今の動きの固定）: 国 A にも 3400 年の記録があれば、A も 3400 年に再び現れ、X は A の下のまま。A は居ない F から外れて最上位になる', () => {
+    const root = union(true);
+    expect(issues(root)).toEqual([]);
+    const next = moveX1(root);
+    expect(parentAt(next, 'A', 3399)).toBe('absent');
+    expect(parentAt(next, 'A', 3400)).toBeNull();
+    expect(parentAt(next, 'F', 3400)).toBe('absent');
+    expect(parentAt(next, 'X', 3400)).toBe('A');
+    expect(childIdsAt(next, 'A', 3400)).toEqual(['X']);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('後の年に末端へ戻る記録が残る形: 国 N（州 P）が連合 F の下に居て、3600 年に N は末端へ戻る。3200 年に P を D へ移すと、3600 年の N は最上位の末端になる', () => {
+    const p = leafTile('P', 0, 0, 10, 10, 'N');
+    const p36 = leafTile('P', 0, 0, 10, 10, 'R');
+    const n36 = leafTile('N', 10, 0, 10, 10, 'F');
+    const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
+    const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
+    const root = withHistories([
+      ownSeries('F', [[0, aggregate('F', ['N']), []]]),
+      ownSeries('N', [
+        [0, aggregate('N', ['P'], 'F'), []],
+        [3600, n36.feature, n36.vertices],
+      ]),
+      ownSeries('P', [
+        [0, p.feature, p.vertices],
+        [3600, p36.feature, p36.vertices],
+      ]),
+      ownSeries('D', [[0, aggregate('D', ['D1']), []]]),
+      ownSeries('D1', [[0, d1.feature, d1.vertices]]),
+      ownSeries('R', [
+        [0, aggregate('R', ['R1']), []],
+        [3600, aggregate('R', ['P', 'R1']), []],
+      ]),
+      ownSeries('R1', [[0, r1.feature, r1.vertices]]),
+    ]);
+    expect(issues(root)).toEqual([]);
+    const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
+    expect(parentAt(next, 'P', 3200)).toBe('D');
+    expect(parentAt(next, 'P', 3600)).toBe('R'); // 本当に変わっている記録で引き継ぎは止まる。
+    expect(parentAt(next, 'N', 3200)).toBe('absent');
+    expect(parentAt(next, 'F', 3600)).toBe('absent');
+    expect(kindAt(next, 'N', 3600)).toBe('leaf');
+    expect(parentAt(next, 'N', 3600)).toBeNull();
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('居ない上位領域を指していない地物は、自分の系列へ起こさない（国の錨に居候する州はそのまま）', () => {
+    // 実データの形（州は国の錨に居候）。3200 年に N の州を全部 D へ移すと N は消えるが、D の州 D1 は触らない。
+    const root = project();
+    const { next } = reparent(root, ['P', 'Q', 'E', 'G'], parentExisting(fid('D')), 3200);
+    expect(parentAt(next, 'N', 3200)).toBe('absent');
+    expect(next.histories.some((h) => h.featureId === fid('D1'))).toBe(false);
+    expect(next.histories.some((h) => h.featureId === fid('R1'))).toBe(false);
+    expect(issues(next)).toEqual([]);
   });
 });

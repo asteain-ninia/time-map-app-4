@@ -639,6 +639,46 @@ export function detachWhereParentAbsent(
   return current;
 }
 
+/**
+ * 居なくなった上位領域 `parentIds` を、**その上位領域の居ない年に** 指している記録を持つ地物を、その区間だけ
+ * 最上位にする（{@link detachWhereParentAbsent} と同じ後始末）。所属変更の確定が、下位領域を全て失って自動で
+ * 消える上位領域について通す。
+ *
+ * 要る理由: 自動で消える上位領域は **確定の年の記録** から消える。その上位領域が後の記録を持たなければ、
+ * その先ずっと居ない。一方、その下に居た地物（同じ確定で一緒に消える集約地物も）が後の年に記録を持つと、
+ * その年から再び現れ、その記録はもう居ない上位領域を指したままになる（読み込みの検査は「上位領域が居ない」と
+ * 言う）。集約地物を「○年に終わったことにする」と下位領域がその年から最上位になる（B139）のと同じ扱いにする。
+ *
+ * 触るのは、`parentIds` のどれかを居ない年に指している地物だけ（指していない地物を自分の系列へ起こさない）。
+ * 純粋。何も外すものが無ければ `histories` をそのまま返す。
+ */
+export function detachFromAbsentParents(
+  histories: readonly FeatureHistory[],
+  parentIds: Iterable<FeatureId>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const parents = new Set<FeatureId>(parentIds);
+  if (parents.size === 0) return histories;
+  const presenceCache = new Map<FeatureId, readonly TimeInterval[]>();
+  const stranded = new Set<FeatureId>();
+  for (const h of histories) {
+    h.series.entries.forEach((entry, i) => {
+      for (const f of entry.anchor.snapshot.features) {
+        if (f.parentId === undefined || !parents.has(f.parentId) || stranded.has(f.id)) continue;
+        const end = effectiveEnd(h.series.entries, i, calendar);
+        if (end !== null && compare(entry.start, end, calendar) >= 0) continue;
+        let presence = presenceCache.get(f.parentId);
+        if (presence === undefined) {
+          presence = featurePresence(histories, f.parentId, calendar);
+          presenceCache.set(f.parentId, presence);
+        }
+        if (subtractIntervals([{ start: entry.start, end }], presence, calendar).length > 0) stranded.add(f.id);
+      }
+    });
+  }
+  return stranded.size === 0 ? histories : detachWhereParentAbsent(histories, [...stranded], calendar);
+}
+
 interface ChildRun {
   readonly runEnd: TimePoint | null;
   readonly segments: readonly { readonly start: TimePoint; readonly count: number }[];
