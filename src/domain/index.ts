@@ -907,6 +907,7 @@ export {
   gainingParentId,
   type DirectDomainPreview,
   previewDirectDomain,
+  reusedDirectDomainName,
   type AffiliationState,
   AFFILIATION_COMMAND_KIND,
   AFFILIATION_COMMAND_LABEL,

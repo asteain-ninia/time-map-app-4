@@ -4,7 +4,8 @@
 // その手前で
 //   1. **対象を洗い直す**（その年に居ないもの・空の集約を外し、件数と理由を返す）、
 //   2. **集約を全下位領域へ展開する**（FR-48 後半。「対象は末端に限る」を壊さない）、
-//   3. **直轄領（分け残し）が 1 件増えるかどうかと、その既定名称**を返す
+//   3. **直轄領（分け残し）が 1 件増えるかどうかと、その既定名称**を返す（行き先がほかの年に持つ直轄領を確定が
+//      使い回すときは、その直轄領の名前。B219）
 // の 3 つを、確定と同じ述語・同じ規則で先に出す。
 //
 // **確定と別の規則を書かない**（教訓 5.26 / 5.29）。展開は {@link resolveTargetLeaves}、
@@ -15,7 +16,11 @@
 
 import { FEATURE_KIND, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
 import { defaultDirectDomainName } from '../promotion/direct-domain';
+import { directDomainToReuse, reusedDirectDomainRecordAt } from '../promotion/materialize-over-time';
+import type { Calendar } from '../time/calendar';
+import type { TimePoint } from '../time/time-point';
 
 import { PARENT_DECISION, type ParentDecision } from './decision';
 import { resolveTargetLeaves } from './proposal';
@@ -161,8 +166,30 @@ export interface DirectDomainPreview {
   readonly ownerId: FeatureId;
   /** その地物の名前（画面の予告文に出す）。 */
   readonly ownerName: string;
-  /** 既定名称「<元名> 直轄領」。利用者はこれを上書きできる。 */
+  /**
+   * 空欄のときの名前。新しく作るなら既定名称「<元名> 直轄領」、ほかの年の直轄領を使い回すならその直轄領の、
+   * この年の直前の名前（{@link reusedDirectDomainName}）。利用者はこれを上書きできる。
+   */
   readonly defaultName: string;
+  /** 確定が行き先のほかの年の直轄領を使い回すか（B219。上書きした名前は、この年からの改名になる）。 */
+  readonly reused: boolean;
+}
+
+/**
+ * 所属変更の確定が使い回す、行き先 `ownerId` のほかの年の直轄領の、`at` から入る名前（B219）。確定と同じ
+ * 1 本（`directDomainToReuse` で選び、`reusedDirectDomainRecordAt` で型を引く）を、確定と同じく編集の前の記録
+ * `histories` に当てる。使い回す直轄領が無ければ undefined（確定は新しく作る）。
+ */
+export function reusedDirectDomainName(
+  histories: readonly FeatureHistory[],
+  ownerId: FeatureId,
+  targetIds: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): string | undefined {
+  const history = directDomainToReuse(histories, ownerId, new Set(targetIds));
+  if (history === undefined) return undefined;
+  return reusedDirectDomainRecordAt(history, ownerId, at, calendar)?.attributes.name;
 }
 
 /**
@@ -179,6 +206,7 @@ export interface DirectDomainPreview {
 export function previewDirectDomain(
   features: readonly Feature[],
   decision: ParentDecision,
+  reusedNameOf?: (ownerId: FeatureId) => string | undefined,
 ): DirectDomainPreview | null {
   const ownerId = gainingParentId(decision);
   if (ownerId === undefined) return null;
@@ -187,5 +215,8 @@ export function previewDirectDomain(
   if (owner.kind === FEATURE_KIND.Aggregate) return null; // 集約は形を持たない（FR-35）。
   if (owner.kind !== FEATURE_KIND.Leaf) return null; // 点・線は親になれない（ParentKind で拒否）。
   const ownerName = owner.attributes.name;
-  return { ownerId, ownerName, defaultName: defaultDirectDomainName(ownerName) };
+  const reusedName = reusedNameOf?.(ownerId);
+  return reusedName === undefined
+    ? { ownerId, ownerName, defaultName: defaultDirectDomainName(ownerName), reused: false }
+    : { ownerId, ownerName, defaultName: reusedName, reused: true };
 }

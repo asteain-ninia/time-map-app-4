@@ -47,6 +47,7 @@ export {
   gainingParentId,
   type DirectDomainPreview,
   previewDirectDomain,
+  reusedDirectDomainName,
 } from './preview';
 
 export {

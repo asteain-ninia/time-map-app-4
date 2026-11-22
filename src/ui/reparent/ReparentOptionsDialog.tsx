@@ -98,6 +98,14 @@ export interface ReparentOptionsDialogProps {
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
   ) => readonly string[];
+  /**
+   * 行き先 `ownerId` がほかの年に持っていて、確定が使い回す直轄領の名前（B219。無ければ undefined）。選び方は
+   * 確定と同じ（ホストが根から作って渡す。板は根を持たない）。
+   */
+  readonly reusedDirectDomainName?: (
+    ownerId: FeatureId,
+    targetIds: readonly FeatureId[],
+  ) => string | undefined;
 }
 
 export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.Element {
@@ -179,9 +187,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
    * 分け残しが増える見込み（G-4 / FR-37）。**決定から先読みする**ので、既存の親が
    * 自分の形を持つ面のときと、新しく作る枝の置き場所が面のときの両方で出る。
    */
+  const reusedNameOf = props.reusedDirectDomainName;
   const directDomain = useMemo(
-    () => (decision === null ? null : previewDirectDomain(features, decision)),
-    [features, decision],
+    () =>
+      decision === null
+        ? null
+        : previewDirectDomain(
+            features,
+            decision,
+            reusedNameOf === undefined ? undefined : (ownerId) => reusedNameOf(ownerId, plan.leafIds),
+          ),
+    [features, decision, reusedNameOf, plan.leafIds],
   );
 
   /**
@@ -260,12 +276,18 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     }
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
     if (directDomain !== null) {
-      lines.push(
-        REPARENT_STRINGS.previewDirectDomain(
-          directDomain.ownerName,
-          directDomainName.trim() === '' ? directDomain.defaultName : directDomainName.trim(),
-        ),
-      );
+      const typed = directDomainName.trim();
+      if (!directDomain.reused) {
+        lines.push(
+          REPARENT_STRINGS.previewDirectDomain(directDomain.ownerName, typed === '' ? directDomain.defaultName : typed),
+        );
+      } else if (typed === '' || typed === directDomain.defaultName) {
+        lines.push(REPARENT_STRINGS.previewDirectDomainReuse(directDomain.ownerName, directDomain.defaultName));
+      } else {
+        lines.push(
+          REPARENT_STRINGS.previewDirectDomainReuseRename(directDomain.ownerName, directDomain.defaultName, typed),
+        );
+      }
     }
     // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。
     const withOrigin = plan.leafIds.some(
@@ -471,7 +493,9 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           >
             <legend>{REPARENT_STRINGS.directDomainHeading}</legend>
             <p className="reparent-options-dialog__note">
-              {REPARENT_STRINGS.directDomainNotice(directDomain.ownerName)}
+              {directDomain.reused
+                ? REPARENT_STRINGS.directDomainReuseNotice(directDomain.ownerName, directDomain.defaultName)
+                : REPARENT_STRINGS.directDomainNotice(directDomain.ownerName)}
             </p>
             <input
               type="text"

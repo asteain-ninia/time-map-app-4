@@ -18,6 +18,7 @@ import { createAnchor } from '../anchor';
 import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
 import { parentExisting } from '../affiliation/decision';
+import { reusedDirectDomainName } from '../affiliation/preview';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import {
   createAggregateFeature,
@@ -457,6 +458,25 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
     expect(featureAtYear(after, D, 3600)?.attributes.name).toBe('新王領');
     expect(featureAtYear(after, X, 3600)?.parentId).toBe(P);
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('板が空欄のときに見せる名前（reusedDirectDomainName）は、確定がその年に入れる名前と同じ', () => {
+    const { root, after } = reparentAt3000();
+    expect(reusedDirectDomainName(root.histories, P, [X], Y(3000), calendar)).toBe(
+      featureAtYear(after, D, 3000)?.attributes.name,
+    );
+    // 移す地物が使い回す直轄領そのものなら、使い回さない（確定と同じ）。
+    expect(reusedDirectDomainName(root.histories, P, [D], Y(3000), calendar)).toBeUndefined();
+    const p = leafP();
+    expect(
+      reusedDirectDomainName(
+        [{ featureId: P, series: { entries: [entry('P', [p.feature], p.vertices, 1000, null)] } }],
+        P,
+        [X],
+        Y(3000),
+        calendar,
+      ),
+    ).toBeUndefined();
   });
 
   it('行き先が一度も直轄領を持ったことが無ければ、今までどおり付けた名前で新しく作る', () => {
