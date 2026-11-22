@@ -5,6 +5,7 @@
 //
 //   npx vitest run src/ui/reparent/b219-reuse-direct-domain.test.tsx
 
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
@@ -12,7 +13,7 @@ import { createAnchorEntry } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { PROCESS_STATUS } from '../../domain/consistency/types';
+import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/types';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createAggregateFeature, createLeafFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
@@ -32,6 +33,8 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
+
+import { useReparentTool } from './useReparentTool';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -154,5 +157,37 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(nameAt(reopened, D, 3000)).toBe('新王領');
     expect(nameAt(reopened, D, 2000)).toBe('王領');
     expect(checkConsistency(reopened, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('画面の道（所属変更の道具の確定）でも、板で付けた名前が確定まで届き、D を改名する', () => {
+    const before = root();
+    const at = y(3000);
+    const live = createLiveAffiliationBinding({ getRoot: () => before });
+    let committed: ProcessResult<DomainRoot> | undefined;
+    const { result } = renderHook(() =>
+      useReparentTool<DomainRoot>({
+        resolveFeatures: () => featuresAt(before, at),
+        resolveStore: () => verticesAt(before, at),
+        resolveReservedIds: () => collectRawIds(before),
+        anchorTime: () => at,
+        startProcess: live.startProcess,
+        onCommitted: (r) => {
+          committed = r;
+        },
+      }),
+    );
+    act(() => result.current.start());
+    act(() => result.current.pick(X));
+    let ok = false;
+    act(() => {
+      ok = result.current.confirmWith(parentExisting(P), { directDomainNameOverride: '新王領' });
+    });
+    expect(ok).toBe(true);
+    if (committed?.status !== PROCESS_STATUS.Committed) throw new Error(String(committed?.status));
+    const after = committed.state;
+    expect(directDomainIds(after)).toEqual([D]);
+    expect(nameAt(after, D, 3000)).toBe('新王領');
+    expect(nameAt(after, D, 2000)).toBe('王領');
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 });
