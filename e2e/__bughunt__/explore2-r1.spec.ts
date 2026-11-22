@@ -38,7 +38,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 import {
   answerDraftDiscardIfAsked,
@@ -214,12 +214,19 @@ async function clickMenuCommand(
   return true;
 }
 
+/** 設定の［プロジェクト］の、ズームの下限と上限の欄。入れるときと読み返すときで同じ探し方を使う。 */
+function zoomLimitInputs(page: Page): { minInput: Locator; maxInput: Locator } {
+  return {
+    minInput: page.locator('input[aria-label*="最小"][aria-label*="ズーム"]').first(),
+    maxInput: page.locator('input[aria-label*="最大"][aria-label*="ズーム"]').first(),
+  };
+}
+
 /** 設定を開き直し、保存されたズームの下限と上限を読んで閉じる。読めなければ null。 */
 async function readSavedZoomLimits(page: Page): Promise<{ min: number; max: number } | null> {
   if (!(await clickMenuCommand(page, 'tools', 'tools.settings', { unlocked: true }))) return null;
   await page.getByTestId('settings-tab-project').click().catch(() => undefined);
-  const minInput = page.locator('input[aria-label*="最小"][aria-label*="ズーム"]').first();
-  const maxInput = page.locator('input[aria-label*="最大"][aria-label*="ズーム"]').first();
+  const { minInput, maxInput } = zoomLimitInputs(page);
   const saved =
     (await minInput.count()) > 0 && (await maxInput.count()) > 0
       ? {
@@ -458,8 +465,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
         const zoomMin = page.getByLabel('最小ズーム倍率').or(page.locator('input[aria-label*="最小ズーム"]'));
         const zoomMax = page.getByLabel('最大ズーム倍率').or(page.locator('input[aria-label*="最大ズーム"]'));
         // Fall back to nth number inputs if labels differ; query by aria-label text.
-        const minInput = page.locator('input[aria-label*="最小"][aria-label*="ズーム"]').first();
-        const maxInput = page.locator('input[aria-label*="最大"][aria-label*="ズーム"]').first();
+        const { minInput, maxInput } = zoomLimitInputs(page);
         const useMin = (await minInput.count()) > 0 ? minInput : zoomMin;
         const useMax = (await maxInput.count()) > 0 ? maxInput : zoomMax;
         const TIGHT_MIN = 0.5;
