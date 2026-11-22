@@ -9,9 +9,13 @@
 // Japanese message so the panel surfaces the domain's OWN testable reason (no silent
 // no-op, no second hand-rolled validation source — 単一の真実源, 教訓 5.26 / 5.29).
 
+import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
+import type { Calendar } from '../../domain/time/calendar';
+import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
+import { formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';
 
 import {
@@ -49,6 +53,42 @@ export function buildEndHereIntent(
   at: TimePoint,
 ): AnchorIntervalEditIntent {
   return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.EndHere, at };
+}
+
+/** {@link endHereTargetOf} の答え: 終わりを打つ錨か、打たずに状態行へ出す断りの文。 */
+export type EndHereTarget =
+  | { readonly kind: 'present'; readonly entry: AnchorEntry }
+  | { readonly kind: 'refused'; readonly message: string };
+
+/**
+ * 「この年に終わったことにする」が `at` に終わりを打つ錨（自分の系列を持つ地物）。
+ *
+ * **押す前の板と状態行が数える `planEnding` と同じ `resolveAt` で引く**（教訓 §5.44）。確定の側が
+ * 自分で配列を後ろから探していたときは、並んでいない系列で別の錨を、終わった後・途切れの中の年で
+ * 終わった錨を渡していた（後者は確定が「終了は次の錨の開始より前に」と断っていた）。
+ *
+ * その年に効いている錨が無ければ、始まる前の年はいちばん早い始まりの年を、終わった後・途切れの
+ * 中の年は「その年にはもう存在しない」を言う。
+ */
+export function endHereTargetOf(
+  series: AnchorSeries,
+  at: TimePoint,
+  calendar: Calendar,
+): EndHereTarget {
+  const r = resolveAt(series, at, calendar);
+  if (r.kind === 'present') return { kind: 'present', entry: r.entry };
+  let first: TimePoint | undefined;
+  for (const e of series.entries) {
+    if (first === undefined || compare(e.start, first, calendar) < 0) first = e.start;
+  }
+  if (first === undefined) return { kind: 'refused', message: PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed };
+  return {
+    kind: 'refused',
+    message:
+      compare(at, first, calendar) < 0
+        ? PROPERTY_STRINGS.notYetState(formatTimePoint(first))
+        : PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(at)),
+  };
 }
 
 /** Assemble a deleteAnchor存続期間 intent (remove this anchor). */
