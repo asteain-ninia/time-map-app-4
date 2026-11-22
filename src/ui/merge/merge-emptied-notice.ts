@@ -3,10 +3,14 @@
 //
 // 数え方は確定と同じ（消える上位領域は `aggregatesEmptiedByMove`、結果の地物を得る既にある地物は
 // `mergeGainingParentId`、再び現れる年は `planMergeEmptiedParents` を確定の前の記録に当てる。教訓 5.26 / 5.29）。
+// もともと下位領域を持たない集約地物（提案が一緒に消す）は、所属変更の板と同じく別の文で言う。
 // ここは文にするだけ。純粋。
 
-import { resolveAt } from '../../domain/anchor-series';
-import { aggregatesEmptiedByMove, planMergeEmptiedParents } from '../../domain/affiliation/emptied-parents';
+import {
+  aggregatesAlreadyEmpty,
+  aggregatesEmptiedByMove,
+  planMergeEmptiedParents,
+} from '../../domain/affiliation/emptied-parents';
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
@@ -17,29 +21,34 @@ import { REPARENT_STRINGS, REPARENT_TEXT } from '../reparent/strings';
 
 /**
  * `at` に `targetIds` を結び、結果の地物を `gainingParentId`（`mergeGainingParentId` で決定から求めたもの）の
- * 下に置くときの予告の文（無ければ空）。1. 自動で消える上位領域、2. それが再び現れる年。
+ * 下に置くときの予告の文（無ければ空）。1. 下位領域を全て失って自動で消える上位領域、2. もともと下位領域を
+ * 持たないので一緒に消える集約地物、3. 自動で消える上位領域が再び現れる年。`features` は結ぶの提案に渡すのと
+ * 同じ、`at` の年の地物（`live-lookup.ts` の `featuresAt`）。
  */
 export function mergeEmptiedNotice(
   histories: readonly FeatureHistory[],
+  features: readonly Feature[],
   targetIds: readonly FeatureId[],
   gainingParentId: FeatureId | undefined,
   at: TimePoint,
   calendar: Calendar,
 ): readonly string[] {
   if (targetIds.length === 0) return [];
-  const features: Feature[] = [];
-  for (const h of histories) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind === 'present') features.push(...r.entry.anchor.snapshot.features);
-  }
   const emptied = aggregatesEmptiedByMove(features, [...new Set(targetIds)], gainingParentId);
   if (emptied.length === 0) return [];
-  const names = emptied.flatMap((id) => {
-    const feature = features.find((f) => f.id === id);
-    return feature === undefined ? [] : [featureDisplayName(feature)];
-  });
+  const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(features, gainingParentId));
+  const namesOf = (ids: readonly FeatureId[]): string =>
+    ids
+      .flatMap((id) => {
+        const feature = features.find((f) => f.id === id);
+        return feature === undefined ? [] : [featureDisplayName(feature)];
+      })
+      .join(REPARENT_TEXT.nameSeparator);
+  const losing = emptied.filter((id) => !alreadyEmpty.has(id));
+  const hollow = emptied.filter((id) => alreadyEmpty.has(id));
   return [
-    REPARENT_STRINGS.previewAutoRemoved(names.join(REPARENT_TEXT.nameSeparator)),
+    ...(losing.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(namesOf(losing))]),
+    ...(hollow.length === 0 ? [] : [REPARENT_STRINGS.previewAlreadyEmptyRemoved(namesOf(hollow))]),
     ...emptiedReturnLines(
       planMergeEmptiedParents(histories, emptied, targetIds, gainingParentId, at, calendar),
       features,

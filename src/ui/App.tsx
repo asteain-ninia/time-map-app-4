@@ -2569,12 +2569,20 @@ export function App(): JSX.Element {
 
   /**
    * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（結ぶの板が使う）。数え方は確定と同じ
-   * `aggregatesEmptiedByMove` と `planMergeEmptiedParents` を、確定と同じく確定の前の記録に当てる。
+   * `aggregatesEmptiedByMove` と `planMergeEmptiedParents` を、確定と同じく確定の前の記録に当てる。その年の地物は、
+   * 結ぶの提案に渡すのと同じ `featuresAt`。
    */
   const mergeEmptiedNoticeOf = useCallback(
     (targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined): readonly string[] => {
       const s = store.getState();
-      return mergeEmptiedNotice(s.domain.histories, targetIds, gainingParentId, s.currentTime, calendar);
+      return mergeEmptiedNotice(
+        s.domain.histories,
+        featuresAt(s.domain, s.currentTime),
+        targetIds,
+        gainingParentId,
+        s.currentTime,
+        calendar,
+      );
     },
     [store, calendar],
   );

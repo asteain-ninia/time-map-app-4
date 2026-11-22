@@ -375,7 +375,14 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     it(`${label}: 予告が言う地物と、確定でその年から居なくなる上位領域が同じ`, () => {
       const root = union();
       const { proposal } = proposeAt3200(root, decision, targets);
-      const lines = mergeEmptiedNotice(root.histories, targets, mergeGainingParentId(decision), Y(3200), calendar);
+      const lines = mergeEmptiedNotice(
+        root.histories,
+        featuresAt(root, 3200),
+        targets,
+        mergeGainingParentId(decision),
+        Y(3200),
+        calendar,
+      );
       const names = proposal.emptiedIds.map((id) => `agg-${String(id)}`);
       expect(lines).toEqual(names.length === 0 ? [] : [REPARENT_STRINGS.previewAutoRemoved(names.join('・'))]);
       const next = mergeAt3200(root, decision, targets);
@@ -396,9 +403,24 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
       ],
       [own('D', [[3400, d.feature, d.vertices]])],
     );
-    expect(mergeEmptiedNotice(root.histories, targets, fid('B'), Y(3200), calendar)).toEqual([
+    expect(mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F'),
       REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-A・agg-F', '3400年'),
     ]);
+  });
+
+  it('もともと下位領域を持たない集約地物は、所属変更の板と同じく別の文で言い、確定でも一緒に消える', () => {
+    // 集約地物 H は下位領域を 1 件も持たない（読み込みの検査が「下位領域の無い集約地物」と言う、壊れた記録）。
+    // 結ぶの提案は所属変更と同じ数え方なので、H もその年から消す。
+    const root = union([], [own('H', [[0, aggregate('H', []), []]])]);
+    const { proposal } = proposeAt3200(root, parentExisting(fid('B')), targets);
+    expect(proposal.emptiedIds.map(String)).toEqual(['H', 'X', 'A', 'F']);
+    expect(mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F'),
+      REPARENT_STRINGS.previewAlreadyEmptyRemoved('agg-H'),
+    ]);
+    const next = mergeAt3200(root);
+    expect(presentAt(next, 3200, ['H', 'X', 'A', 'F'])).toEqual([]);
+    expect(presentAt(next, 3199, ['H'])).toEqual(['H']);
   });
 });
