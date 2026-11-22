@@ -409,11 +409,12 @@ export interface MaterializeOverTimeOptions {
    */
   readonly avoidIds?: ReadonlySet<string>;
   /**
-   * **使い回す直轄領の、編集の前の系列**（新しい区間の名前・色などの型を、渡した記録の系列ではなくここから引く）。
-   * 追加の後始末は、作り替える前に既にある直轄領から新しい面を削り、覆い尽くされた年の記録を無くす。その記録で
-   * 改名していたら、削った後の系列からは読めない。使い回す直轄領と別の地物の系列なら見ない。
+   * **編集の前の全部の系列**（使い回す直轄領の新しい区間の名前・色などの型を、渡した記録ではなく、ここにある
+   * その直轄領の系列から引く）。追加の後始末は、作り替える前に既にある直轄領から新しい面を削り、覆い尽くされた年の
+   * 記録を無くす。その記録で改名していたら、削った後の系列からは読めない。どの直轄領を使い回すかは、今までどおり
+   * 渡した記録から決める（ここに使い回す直轄領の系列が無ければ、渡した記録から引く）。
    */
-  readonly reusedRecordsBefore?: FeatureHistory;
+  readonly historiesBefore?: readonly FeatureHistory[];
 }
 
 /**
@@ -513,9 +514,9 @@ function materializeWithForcedSplits(
   // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
   const reusedId = existing !== undefined && existing.series.entries.length > 0 ? existing.featureId : undefined;
   // 使い回す直轄領の記録（**区間を抜く前** の系列。始まりの古い順）。新しい区間の名前・色などの型にする。呼び出し側が
-  // 編集の前の系列を渡していれば、そちらから引く（`reusedRecordsBefore`）。
-  const before = options.reusedRecordsBefore;
-  const recordSource = before !== undefined && before.featureId === reusedId ? before : existing;
+  // 編集の前の系列を渡していれば、そちらから引く（`historiesBefore`）。
+  const recordSource =
+    (reusedId === undefined ? undefined : options.historiesBefore?.find((h) => h.featureId === reusedId)) ?? existing;
   const reusedRecords: ReusedRecord[] = [];
   if (reusedId !== undefined) {
     for (const e of recordSource?.series.entries ?? []) {

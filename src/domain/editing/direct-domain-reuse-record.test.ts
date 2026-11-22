@@ -351,4 +351,41 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
     const before = collectRawIds(root);
     expect(d.shape.rings.map((r) => String(r.id)).filter((id) => before.has(id))).toEqual([]);
   });
+
+  it('直轄領が 2 つあり、削った後に使い回す相手が変わっても、選んだ直轄領の消えた記録の改名を引く（GPT の審査）', () => {
+    // 記録の並びで先の D1 は 2000〜2250 年だけ。D は 1000 年に古い名前、2250〜2500 年に改名した名前。2000 年に描く X が
+    // D1 の全部と D の改名の後の記録を覆い尽くすので、削った後に残る直轄領は D の 1000 年の記録だけ。
+    const D1 = asFeatureId('D1');
+    const x = rect('X', 'X', [0, 0, 40, 20], AUTO, { parentId: P });
+    const p = leafP();
+    const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true });
+    const root = project([
+      {
+        featureId: P,
+        series: {
+          entries: [
+            entry('P', [aggregateP([D])], [], 1000, 2000),
+            entry('P', [aggregateP([D1])], [], 2000, 2250),
+            entry('P', [aggregateP([D])], [], 2250, 2500),
+            entry('P', [p.feature], p.vertices, 2500, null),
+          ],
+        },
+      },
+      { featureId: D1, series: { entries: [entry('D1', [d1.feature], d1.vertices, 2000, 2250)] } },
+      {
+        featureId: D,
+        series: {
+          entries: [
+            entry('D', [oldD().feature], oldD().vertices, 1000, 2000),
+            entry('D', [renamedD().feature], renamedD().vertices, 2250, 2500),
+          ],
+        },
+      },
+      { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 2000, null)] } },
+    ]);
+    const settled = settleParentAfterAdd(root, X, Y(2000), calendar);
+    expect(directDomainIds(settled)).toEqual([D]);
+    expect(templateFieldsAt(settled, 1500)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(settled, 2500)).toEqual(RENAMED);
+  });
 });

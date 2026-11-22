@@ -253,15 +253,18 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
     return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, timePointYear(AT)), calendar);
   }
 
+  /** どこかの年の記録に集約地物として居る地物の id。 */
+  const aggregateIdsEver = (root: DomainProject) =>
+    root.histories.flatMap((h) =>
+      h.series.entries.flatMap((e) => e.anchor.snapshot.features.filter((f) => f.kind === 'aggregate').map((f) => f.id)),
+    );
+
   it('同じ確定で消えた上位領域の id を使わない', () => {
     const root = laterLeafProject();
     const next = confirm(root);
 
     // G はどの年にも居なくなり、4000 年からの P は集約地物 ＋ 直轄領 ＋ A。
-    const everAggregate = next.histories.flatMap((h) =>
-      h.series.entries.flatMap((e) => e.anchor.snapshot.features.filter((f) => f.kind === 'aggregate').map((f) => f.id)),
-    );
-    expect(everAggregate).not.toContain(G);
+    expect(aggregateIdsEver(next)).not.toContain(G);
     const at4000 = featuresAtYear(next, 4000);
     expect(at4000.find((f) => f.id === P)?.kind).toBe('aggregate');
     const directDomain = at4000.find((f) => f.kind === 'leaf' && f.directDomain === true);
@@ -319,6 +322,8 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
     };
     const next = confirm(root);
 
+    // G はどの年にも居なくなる（残っていれば、採番は直しが無くても G の id を避ける）。
+    expect(aggregateIdsEver(next)).not.toContain(G);
     expect(featuresAtYear(next, AT).some((f) => f.kind === 'leaf' && f.directDomain === true)).toBe(false);
     const at4000 = featuresAtYear(next, 4000);
     expect(at4000.find((f) => f.id === asFeatureId('A'))?.parentId).toBe(P);
