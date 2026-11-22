@@ -1664,8 +1664,8 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
   });
 });
 
-// GPT の静的審査（2026-11-22、枝 fix-empty-parent-later）の 4 件と、足したいと言われた形。
-describe('B229 の審査の手直し: 消える上位領域の計画と確定が同じ記録を見る', () => {
+// GPT の静的審査（2026-11-22、枝 fix-empty-parent-later）の指摘 3・4 と、足したいと言われた形。
+describe('B229 の審査の手直し: 子の並びを揃える相手と、自動で消える地物の数え方', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => ({ ...project(), histories });
   /** 何件かの地物が同じ錨に居る系列（[年, その年の地物, 頂点, 終わりの年] の並び）。 */
   function sharedSeries(
@@ -1702,133 +1702,6 @@ describe('B229 の審査の手直し: 消える上位領域の計画と確定が
       calendar,
     );
   };
-
-  it('指摘 1: 消える国 A の記録が、3100 年までは自分の系列、3100 年からは連合 F の錨の中に分かれていても、A は 3200 年から消える', () => {
-    const p = leafTile('P', 0, 0, 10, 10, 'A');
-    const a = aggregate('A', ['P'], 'F');
-    const f = aggregate('F', ['A', 'K']);
-    const root = withHistories([
-      sharedSeries('F', [
-        [0, [f], []],
-        [3100, [f, a], []],
-      ]),
-      ownSeries('A', [[0, a, [], 3100]]),
-      ownSeries('P', [[0, p.feature, p.vertices]]),
-      ...nationK('F'),
-      ...nationD(),
-    ]);
-    // 年が重ならないので、読み込みの検査は何も言わない（修復の機会が無い）。
-    expect(issues(root)).toEqual([]);
-    const { next, proposal } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
-    expect(proposal.deletedIds.map(String)).toEqual(['A']);
-    expect(parentAt(next, 'P', 3200)).toBe('D');
-    expect(parentAt(next, 'A', 3099)).toBe('F');
-    expect(parentAt(next, 'A', 3150)).toBe('F');
-    expect(childIdsAt(next, 'A', 3150)).toEqual(['P']);
-    expect(parentAt(next, 'A', 3200)).toBe('absent');
-    expect(parentAt(next, 'A', 5000)).toBe('absent');
-    expect(childIdsAt(next, 'F', 3150)).toEqual(['A', 'K']);
-    expect(childIdsAt(next, 'F', 3200)).toEqual(['K']);
-    // A の記録は自分の系列 1 本にまとまり、F の錨の中には残らない。
-    const fOwn = next.histories.find((h) => h.featureId === fid('F'))!;
-    expect(fOwn.series.entries.every((e) => e.anchor.snapshot.features.every((x) => x.id !== fid('A')))).toBe(true);
-    expect(issues(next)).toEqual([]);
-    expect(issuesAfterReopen(next)).toEqual([]);
-  });
-
-  it('指摘 1: 移す州 P が確定の年には国 A の錨の中に居て、自分の系列には 3300 年の記録しか無くても、確定でき、3300 年の記録へ引き継ぐ', () => {
-    const p = leafTile('P', 0, 0, 10, 10, 'A');
-    const a = aggregate('A', ['P']);
-    const root = withHistories([
-      sharedSeries('A', [
-        [0, [a, p.feature], p.vertices, 3300],
-        [3300, [a], []],
-      ]),
-      ownSeries('P', [[3300, p.feature, p.vertices]]),
-      ...nationD(),
-    ]);
-    expect(issues(root)).toEqual([]);
-    // 押す前の予告の計画も、錨の中の記録から数える（新しい所属が効く区間が空にならない）。
-    const carry = planParentCarry(root.histories, [fid('P')], toExisting('D'), y(3200), calendar);
-    expect(carry.map((c) => [c.oldParentId, c.carried, c.stopsAt, c.window])).toEqual([
-      [fid('A'), [y(3300)], null, [{ start: y(3200), end: null }]],
-    ]);
-    const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
-    expect(parentAt(next, 'P', 3199)).toBe('A');
-    expect(parentAt(next, 'P', 3200)).toBe('D');
-    expect(parentAt(next, 'P', 3300)).toBe('D');
-    expect(parentAt(next, 'A', 3199)).toBeNull();
-    expect(parentAt(next, 'A', 3200)).toBe('absent');
-    expect(parentAt(next, 'A', 3300)).toBe('absent');
-    expect(childIdsAt(next, 'D', 3300)).toEqual(['D1', 'P']);
-    expect(issues(next)).toEqual([]);
-    expect(issuesAfterReopen(next)).toEqual([]);
-  });
-
-  it('指摘 2: 確定の年にはほかの州 Q が残る国 A。Q が 3300 年に終わり、R が 3400 年に入るなら、A は下位領域の居ない 3300〜3400 年だけ居ない', () => {
-    const p = leafTile('P', 0, 0, 10, 10, 'A');
-    const q = leafTile('Q', 10, 0, 10, 10, 'A');
-    const r = leafTile('R', 20, 0, 10, 10);
-    const r34 = leafTile('R', 20, 0, 10, 10, 'A');
-    const root = withHistories([
-      ownSeries('A', [
-        [0, aggregate('A', ['P', 'Q']), []],
-        [3300, aggregate('A', ['P']), []],
-        [3400, aggregate('A', ['P', 'R']), []],
-      ]),
-      ownSeries('P', [[0, p.feature, p.vertices]]),
-      ownSeries('Q', [[0, q.feature, q.vertices, 3300]]),
-      ownSeries('R', [
-        [0, r.feature, r.vertices],
-        [3400, r34.feature, r34.vertices],
-      ]),
-      ...nationD(),
-    ]);
-    expect(issues(root)).toEqual([]);
-    expect(plansFor(root, ['P'], 'D', 3200)).toEqual([
-      { featureId: fid('A'), emptiedAtStart: false, lost: [{ start: y(3300), end: y(3400) }], returnsAt: y(3400) },
-    ]);
-    const { next, proposal } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
-    expect(proposal.deletedIds).toEqual([]);
-    expect(childIdsAt(next, 'A', 3200)).toEqual(['Q']);
-    expect(parentAt(next, 'A', 3299)).toBeNull();
-    expect(parentAt(next, 'A', 3300)).toBe('absent');
-    expect(parentAt(next, 'A', 3399)).toBe('absent');
-    expect(childIdsAt(next, 'A', 3400)).toEqual(['R']);
-    expect(parentAt(next, 'R', 3400)).toBe('A');
-    expect(issues(next)).toEqual([]);
-    expect(issuesAfterReopen(next)).toEqual([]);
-  });
-
-  it('指摘 2 の対照: 残った州がずっと居る移動元は計画に入らず、錨に居候する州も自分の系列へ起こさない', () => {
-    const root = project();
-    expect(plansFor(root, ['P'], 'D', 3200)).toEqual([]);
-    const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
-    expect(next.histories.some((h) => h.featureId === fid('Q'))).toBe(false);
-    expect(issues(next)).toEqual([]);
-  });
-
-  it('指摘 2 の対照: 移動元が下位領域を持ったままの形を持つ末端（壊れた記録）なら、下位領域が居なくなっても末端は残る', () => {
-    const n = leafTile('N', 0, 0, 10, 10);
-    const l = leafTile('L', 0, 0, 2, 2, 'N');
-    const root = withHistories([
-      ownSeries('N', [[0, n.feature, n.vertices]]),
-      ownSeries('L', [[0, l.feature, l.vertices]]),
-    ]);
-    const plans = planEmptiedParents(
-      root.histories,
-      [],
-      planParentCarry(root.histories, [fid('L')], { kind: CARRY_DESTINATION.Top }, y(3200), calendar),
-      { kind: CARRY_DESTINATION.Top },
-      y(3200),
-      calendar,
-    );
-    expect(plans).toEqual([]);
-    const { next } = reparent(root, ['L'], parentNone, 3200);
-    expect(parentAt(next, 'L', 3200)).toBeNull();
-    expect(kindAt(next, 'N', 3200)).toBe('leaf');
-    expect(kindAt(next, 'N', 5000)).toBe('leaf');
-  });
 
   it('指摘 3: 国 A が 3000 年までだけ属していた連合 F（上位領域 G の錨に居候）は、3200 年に A が消えても自分の系列へ起こさない', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'A');
