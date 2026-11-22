@@ -227,6 +227,7 @@ import {
 } from './shell/status-message';
 import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { propertyEditLabel } from './property/edit-label';
+import { anchorStartsAt, propertySaveResultText } from './property/save-result';
 import { BulkKindLabelDialog } from './property/BulkKindLabelDialog';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { markedDrawInputs } from './discovery/marked-shapes';
@@ -2426,19 +2427,12 @@ export function App(): JSX.Element {
   }, [sidebarFocusStore]);
 
   /**
-   * その時刻ちょうどに錨があるか（＝この保存は上書きか、新設か）。**編集が実際に
-   * 書き込まれる系列**をドメインと同じ `findHistoryContaining` で引いて判定する
-   * （集約地物の下位領域は親の系列に書かれる、設計書 §C.6 / 教訓 5.30 単一真実源）。
+   * その時刻ちょうどに錨があるか（＝この保存は上書きか、新設か）。判定は `anchorStartsAt`
+   * 1 か所で、保存の結果の文（B172）も同じものを使う。
    */
   const anchorExistsAt = useCallback(
-    (featureId: FeatureId, at: TimePoint): boolean => {
-      const root = store.getState().domain;
-      const found = findHistoryContaining(root, featureId, at, calendar);
-      if (found === undefined) return false;
-      return found.history.series.entries.some(
-        (e) => compareTimePoints(e.start, at, calendar) === 0,
-      );
-    },
+    (featureId: FeatureId, at: TimePoint): boolean =>
+      anchorStartsAt(store.getState().domain, featureId, at, calendar),
     [store, calendar],
   );
 
@@ -4175,10 +4169,23 @@ export function App(): JSX.Element {
         const proposal = createEditProposal(intent.featureId, intent.editTime, snapshot);
         const binding = propertyEditBindings.byLabel.get(propertyEditLabel(feature, nextFeature));
         if (binding === undefined) throw new Error(PROPERTY_TEXT.attributeEditFailed);
+        const before = store.getState().domain;
         const result = binding.startProcess(proposal);
         if (result.status === PROCESS_STATUS.Committed) {
           // fr100: the recolor anchors at intent.editTime (コマンドの時刻).
-          recordCommit(result, { featureId: intent.featureId }, intent.editTime);
+          if (!recordCommand(result.command, { featureId: intent.featureId }, intent.editTime)) return;
+          // recordCommand は「名前の変更を行いました」まで出す。その年に錨ができたかは保存の前後の根で
+          // 確かめ、できたときだけ後ろに続ける（B172）。操作名は変えないので、取り消しの文はそのまま。
+          statusMessageStore.success(
+            propertySaveResultText({
+              before,
+              after: store.getState().domain,
+              featureId: intent.featureId,
+              at: intent.editTime,
+              calendar,
+              label: result.command.label,
+            }),
+          );
           return;
         }
         if (result.status === PROCESS_STATUS.Rejected) {
@@ -4189,7 +4196,7 @@ export function App(): JSX.Element {
         throw new Error(PROPERTY_TEXT.attributeEditFailed);
       },
     }),
-    [store, propertyEditBindings, recordCommit, anchorExistsAt],
+    [store, propertyEditBindings, recordCommand, statusMessageStore, calendar],
   );
 
   /**

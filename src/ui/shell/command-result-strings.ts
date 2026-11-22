@@ -57,6 +57,11 @@ export const RESULT_STRINGS = {
     targetName === null || targetName === undefined || targetName === ''
       ? `${labelJa}を行いました`
       : `${targetName}: ${labelJa}を行いました`,
+  /**
+   * 右の欄の［保存］で、その年に錨が無かったので新しく作ったとき、結果の文の後ろに続ける文（B172）。
+   * 取り消し・やり直しの文には付けない（操作名は変えた欄の名前のまま）。
+   */
+  anchorCreatedHere: 'この年に錨を作りました',
   /** 元に戻す枠と取り消しの文で言う「何の操作か」（「南ケナ州の素性の変更」）。名前が無ければ操作名だけ。 */
   undoTarget: (labelJa: string, targetName: string | null): string =>
     targetName === null ? labelJa : `${targetName}の${labelJa}`,

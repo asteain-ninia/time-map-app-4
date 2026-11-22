@@ -22,6 +22,8 @@ import { tmpdir } from 'node:os';
 import { test, expect, type Page } from '@playwright/test';
 import { unzipSync, strFromU8 } from 'fflate';
 
+import { RESULT_STRINGS } from '../src/ui/shell/command-result-strings';
+
 import { commitOneFace, enterEditMode, jumpToYear, launchApp } from './helpers';
 
 /**
@@ -81,6 +83,8 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
         .poll(async () => anchorRowCount(page), { timeout: 10_000 })
         .toBe(2);
       await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
+      // 錨が増えたので、文の後ろに続ける（B172）。
+      await expect(page.getByTestId('statusbar-result')).toContainText(RESULT_STRINGS.anchorCreatedHere);
 
       // **0 年へ戻すと元の名前が出る**（＝0 年の錨は書き換わっていない）。
       await jumpToYear(page, 0);
@@ -114,6 +118,8 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await nameInput.fill('二回目');
       await page.getByTestId('save-button').click();
       await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
+      // 上書きで錨は増えないので、続けない（B172）。
+      await expect(page.getByTestId('statusbar-result')).not.toContainText(RESULT_STRINGS.anchorCreatedHere);
       expect(await anchorRowCount(page)).toBe(2);
       await expect(nameInput).toHaveValue('二回目');
     } finally {
