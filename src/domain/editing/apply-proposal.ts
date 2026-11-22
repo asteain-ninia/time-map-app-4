@@ -2077,7 +2077,11 @@ export function applyAffiliationProposal(
   // 新しく作る id は、プロジェクトのどの年にも無いこと。提案は確定の年の切り口から組むので、全部の年の id を
   // 渡されずに採番すると、別の年にだけ居る地物と同じ id になりうる。そのまま書くとその地物の系列を置き換えて
   // 記録が消えるので、確定させない（B209。U13 の守りが内部エラーの断りに変える）。
+  // 直轄領を作る採番（手順 3c と、その後の「後の年に末端へ戻る行き先」）も、編集の前の全部の id を避ける。どちらも
+  // 自動で消える上位領域を消した後の記録から作るので、渡した記録だけを避けると、同じ確定で消えた地物の id を
+  // 新しい直轄領に振りうる。
   let idsBefore: ReadonlySet<string> | undefined;
+  const idsBeforeEdit = (): ReadonlySet<string> => (idsBefore ??= collectRawIds(root));
   for (const createdId of snapshot.createdIds) {
     if (deferredCreatedIds.has(createdId)) continue; // 手順 3c で年ごとに作る。
     const created = afterById.get(createdId);
@@ -2086,8 +2090,7 @@ export function applyAffiliationProposal(
       // 形を持つ地物を作るのは直轄領だけで、直轄領は必ず手順 3c に回る。ここへ来たら提案と食い違っている。
       throw new Error(`U44: affiliation created a shaped feature outside FR-37: ${idToString(createdId)}`);
     }
-    idsBefore ??= collectRawIds(root);
-    if (idsBefore.has(idToString(createdId))) {
+    if (idsBeforeEdit().has(idToString(createdId))) {
       throw new Error(`U44: affiliation created an id already in the project: ${idToString(createdId)}`);
     }
     const anchor = anchorFor([created], createVertexStore([]), createdId, anchorTime);
@@ -2117,7 +2120,7 @@ export function applyAffiliationProposal(
       withHistories(root, histories),
       leafId,
       calendar,
-      template === undefined ? {} : { directDomainTemplate: template },
+      { avoidIds: idsBeforeEdit(), ...(template === undefined ? {} : { directDomainTemplate: template }) },
     );
     if (result.kind === 'failed') {
       const { at, leaf, stage } = result.failure;
@@ -2188,6 +2191,8 @@ export function applyAffiliationProposal(
     const ownedBefore = ownDirectDomainHistoryOf(root.histories, parentId)?.featureId;
     const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), parentId, calendar, {
       notBefore: anchorTime,
+      avoidIds: idsBeforeEdit(),
+      historiesBefore: root.histories,
       ...(ownedBefore !== undefined && !movedIds.has(ownedBefore) ? { reuseDirectDomainId: ownedBefore } : {}),
     });
     if (result.kind === 'failed') {

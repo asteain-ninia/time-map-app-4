@@ -1,0 +1,393 @@
+// 使い回す直轄領の新しい区間に入れる名前・色は、その区間の直前に効いていた直轄領の記録のもの。
+//
+// 直轄領を使い回すと（所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）、作り替えた年の区間が既にある直轄領の
+// 系列へ足される。その区間の名前・色を「系列で最初に見つけた記録」から取っていたので、直轄領を 2000 年に改名・
+// 色の変更をしたあとで 2500 年から使い回す区間ができると、その区間が 1000 年の古い名前・色に戻った。
+//
+// 決まり: 保存した名前・色は後ろの記録へ引き継がれる（`carry-forward.ts`）。新しい区間も後ろの記録なので、
+// 区間の始まりの直前に効いていた記録から取る。前に記録が無い区間（直轄領より前の年）は、直後の記録から取る。
+//
+// 使い回す経路は 2 つ（追加の確定の後始末と、所属変更の「後の年に末端へ戻る行き先」）。どちらも同じ 1 本
+// （`materializeDirectDomainOverTime`）なので、同じ入力から同じ名前・色になる。読み込みの修復は使い回さない
+// （毎回新しく作り、名前は元の面から作る）ので、ここには無い。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor } from '../anchor';
+import { createAnchorEntry } from '../anchor-series';
+import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
+import { parentExisting } from '../affiliation/decision';
+import { buildAffiliationProposal } from '../affiliation/proposal';
+import {
+  createAggregateFeature,
+  createLeafFeature,
+  isDirectDomainLeaf,
+  type Feature,
+  type LeafFeature,
+} from '../feature';
+import { createGeoParams } from '../geo/geo-params';
+import { createIdGeneratorState } from '../id-generator';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
+import {
+  collectRawIds,
+  effectiveStateAt,
+  materializeDirectDomainOverTime,
+} from '../promotion/materialize-over-time';
+import { createShape, createTerritoryRing } from '../ring';
+import { getCalendar } from '../time/calendar';
+import { timePointYear, type TimePoint } from '../time/time-point';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
+
+import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-proposal';
+import { settleParentAfterAdd } from './settle-after-add';
+
+const calendar = getCalendar('gregorian');
+const AUTO = createColorInfo(true, '#111111', '#222222', '#333333');
+const OLD_COLOR = createColorInfo(false, '#444444', '#555555', '#666666');
+const NEW_COLOR = createColorInfo(false, '#aa0000', '#bb0000', '#cc0000');
+const OLD_NAME = '王領';
+const NEW_NAME = '皇帝領';
+const Y = (y: number): TimePoint => timePointYear(y);
+const P = asFeatureId('P');
+const D = asFeatureId('D');
+const X = asFeatureId('X');
+
+interface Face {
+  readonly feature: LeafFeature;
+  readonly vertices: readonly Vertex[];
+}
+
+/** (west, south)-(east, north) の長方形の面。頂点 id は `<id>0`〜`<id>3`。 */
+function rect(
+  id: string,
+  name: string,
+  box: readonly [west: number, south: number, east: number, north: number],
+  color: ColorInfo,
+  optional: { parentId?: FeatureId; directDomain?: true; kindLabel?: string } = {},
+): Face {
+  const [w, s, e, n] = box;
+  const corners = [
+    [w, s],
+    [e, s],
+    [e, n],
+    [w, n],
+  ] as const;
+  const vertices = corners.map(([lon, lat], i) => createVertex(asVertexId(`${id.toLowerCase()}${String(i)}`), { lon, lat }));
+  const feature = createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(name, 1000, 1000),
+    color,
+    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
+    optional,
+  );
+  return { feature, vertices };
+}
+
+function entry(owner: string, features: readonly Feature[], vertices: readonly Vertex[], start: number, end: number | null) {
+  return createAnchorEntry(
+    createAnchor(asAnchorId(`a-${owner}-${String(start)}`), { features, vertices: createVertexStore(vertices) }),
+    Y(start),
+    end === null ? null : Y(end),
+  );
+}
+
+function project(histories: readonly FeatureHistory[]): DomainProject {
+  return {
+    histories,
+    settings: {
+      calendarId: 'gregorian',
+      geo: createGeoParams(40000, 0.0034),
+      gridSpacingDeg: 10,
+      snapDistancePx: 50,
+      autoColorDefault: true,
+    },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+}
+
+const aggregateP = (childIds: readonly FeatureId[]) =>
+  createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), AUTO, childIds);
+/** 形を持つ P: (0,0)-(40,40)。 */
+const leafP = () => rect('P', 'P', [0, 0, 40, 40], AUTO);
+/** 直轄領 D（P の南半分）。古い記録と、改名・色の変更・種別ラベルを付けた記録。 */
+const oldD = () => rect('D', OLD_NAME, [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true });
+const renamedD = () =>
+  rect('D', NEW_NAME, [0, 0, 40, 20], NEW_COLOR, { parentId: P, directDomain: true, kindLabel: '直轄' });
+/** P の北半分の中に居る面 X: (20,25)-(30,35)。 */
+const faceX = (parentId?: FeatureId) => rect('X', 'X', [20, 25, 30, 35], AUTO, parentId === undefined ? {} : { parentId });
+
+/**
+ * P は 1000〜2500 年に集約地物（下位領域は直轄領 D だけ）で、2500 年から形を持つ末端へ戻る。D は 1000 年の記録
+ * （古い名前・色）と、2000 年に改名・色の変更をした記録を持ち、2500 年に終わる。
+ */
+function parentAndRenamedDirectDomain(): FeatureHistory[] {
+  const p = leafP();
+  return [
+    {
+      featureId: P,
+      series: { entries: [entry('P', [aggregateP([D])], [], 1000, 2500), entry('P', [p.feature], p.vertices, 2500, null)] },
+    },
+    {
+      featureId: D,
+      series: {
+        entries: [
+          entry('D', [oldD().feature], oldD().vertices, 1000, 2000),
+          entry('D', [renamedD().feature], renamedD().vertices, 2000, 2500),
+        ],
+      },
+    },
+  ];
+}
+
+const featureAtYear = (root: DomainProject, id: FeatureId, year: number): Feature | undefined =>
+  effectiveStateAt(root, Y(year), calendar).features.find((f) => f.id === id);
+
+/** その年の直轄領 D の、型から来る欄（名前・色・種別ラベル）。 */
+function templateFieldsAt(root: DomainProject, year: number) {
+  const d = featureAtYear(root, D, year);
+  return d === undefined ? undefined : { name: d.attributes.name, color: d.color, kindLabel: d.kindLabel };
+}
+
+function directDomainIds(root: DomainProject): FeatureId[] {
+  const out = new Set<FeatureId>();
+  for (const h of root.histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) if (isDirectDomainLeaf(f)) out.add(f.id);
+    }
+  }
+  return [...out];
+}
+
+const RENAMED = { name: NEW_NAME, color: NEW_COLOR, kindLabel: '直轄' };
+const ORIGINAL = { name: OLD_NAME, color: OLD_COLOR, kindLabel: undefined };
+
+/** 追加の確定の後始末: 3000 年に P の中へ X を描く。 */
+function settleAfterAdd(): DomainProject {
+  const x = faceX(P);
+  const root = project([
+    ...parentAndRenamedDirectDomain(),
+    { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } },
+  ]);
+  return settleParentAfterAdd(root, X, Y(3000), calendar);
+}
+
+/** 所属変更: 2000 年から最上位に居る X を、2200 年に P の下へ移す（P は 2500 年に末端へ戻る）。 */
+function reparent(): DomainProject {
+  const x = faceX();
+  const root = project([
+    ...parentAndRenamedDirectDomain(),
+    { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 2000, null)] } },
+  ]);
+  const state = effectiveStateAt(root, Y(2200), calendar);
+  const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
+    idState: createIdGeneratorState(),
+    now: () => 7,
+    vertexStore: state.store,
+    reservedIds: collectRawIds(root),
+  });
+  if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
+  return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(2200)), calendar);
+}
+
+describe('使い回す直轄領の新しい区間の名前・色', () => {
+  it('追加の後始末: 2000 年に改名した直轄領を 3000 年から使い回すと、3000 年の区間は改名の後の名前・色', () => {
+    const s = settleAfterAdd();
+    expect(directDomainIds(s)).toEqual([D]);
+    expect(featureAtYear(s, P, 3000)?.kind).toBe('aggregate');
+    expect(templateFieldsAt(s, 3000)).toEqual(RENAMED);
+    // 前からの記録はそのまま。
+    expect(templateFieldsAt(s, 1500)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(s, 2200)).toEqual(RENAMED);
+    expect(checkConsistency(s, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('所属変更: 行き先が 2500 年に末端へ戻る年からの区間も、改名の後の名前・色', () => {
+    const s = reparent();
+    expect(directDomainIds(s)).toEqual([D]);
+    expect(featureAtYear(s, P, 2500)?.kind).toBe('aggregate');
+    expect(featureAtYear(s, X, 2500)?.parentId).toBe(P);
+    expect(templateFieldsAt(s, 2500)).toEqual(RENAMED);
+    expect(templateFieldsAt(s, 1500)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(s, 2200)).toEqual(RENAMED);
+    expect(checkConsistency(s, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('2 つの経路で、新しい区間の名前・色は同じ', () => {
+    expect(templateFieldsAt(settleAfterAdd(), 3000)).toEqual(templateFieldsAt(reparent(), 3000));
+  });
+
+  it('直轄領より前の年にできる区間は、直後の記録の名前・色', () => {
+    // P は 1000〜2000 年に子 X を持つ末端で、2000 年から集約地物（下位領域は X と直轄領 D）。D は 2000 年の記録
+    // （古い名前）と、2200 年に改名した記録を持つ。
+    const p = leafP();
+    const x = faceX(P);
+    const root = project([
+      {
+        featureId: P,
+        series: { entries: [entry('P', [p.feature], p.vertices, 1000, 2000), entry('P', [aggregateP([X, D])], [], 2000, null)] },
+      },
+      { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 1000, null)] } },
+      {
+        featureId: D,
+        series: {
+          entries: [
+            entry('D', [oldD().feature], oldD().vertices, 2000, 2200),
+            entry('D', [renamedD().feature], renamedD().vertices, 2200, null),
+          ],
+        },
+      },
+    ]);
+    const s = materializeDirectDomainOverTime(root, P, calendar, { reuseExistingDirectDomain: true });
+    expect(directDomainIds(s)).toEqual([D]);
+    expect(featureAtYear(s, P, 1000)?.kind).toBe('aggregate');
+    expect(templateFieldsAt(s, 1000)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(s, 2000)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(s, 2300)).toEqual(RENAMED);
+  });
+
+  it('前にも後ろにも記録がある区間（途切れの間）は、直前の記録の名前・色', () => {
+    // D は［1000, 1500）に古い名前、［3000, 終わりなし］に改名した名前。P は 1500〜3000 年に子 X を持つ末端。
+    const p = leafP();
+    const x = faceX(P);
+    const root = project([
+      {
+        featureId: P,
+        series: {
+          entries: [
+            entry('P', [aggregateP([D])], [], 1000, 1500),
+            entry('P', [p.feature], p.vertices, 1500, 3000),
+            entry('P', [aggregateP([D])], [], 3000, null),
+          ],
+        },
+      },
+      { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 1500, 3000)] } },
+      {
+        featureId: D,
+        series: {
+          entries: [
+            entry('D', [oldD().feature], oldD().vertices, 1000, 1500),
+            entry('D', [renamedD().feature], renamedD().vertices, 3000, null),
+          ],
+        },
+      },
+    ]);
+    const s = materializeDirectDomainOverTime(root, P, calendar, { reuseExistingDirectDomain: true });
+    expect(templateFieldsAt(s, 2000)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(s, 3500)).toEqual(RENAMED);
+  });
+
+  it('改名の錨と新しい区間が同じ年に始まるときは、その錨の名前・色', () => {
+    // D は 1000 年に古い名前、2500 年に改名した名前。P は 2500 年から子 X を持つ末端（D の 2500 年の記録は作り直す）。
+    const x = faceX(P);
+    const [p] = parentAndRenamedDirectDomain();
+    const root = project([
+      p!,
+      {
+        featureId: D,
+        series: {
+          entries: [
+            entry('D', [oldD().feature], oldD().vertices, 1000, 2500),
+            entry('D', [renamedD().feature], renamedD().vertices, 2500, null),
+          ],
+        },
+      },
+      { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 2500, null)] } },
+    ]);
+    const s = materializeDirectDomainOverTime(root, P, calendar, { reuseExistingDirectDomain: true });
+    expect(featureAtYear(s, P, 2500)?.kind).toBe('aggregate');
+    expect(templateFieldsAt(s, 2400)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(s, 2500)).toEqual(RENAMED);
+  });
+});
+
+// 追加の後始末は、作り替える前に、既にある直轄領から新しい面を削る。新しい面が直轄領を覆い尽くす年の記録は
+// 無くなるので、その記録にだけあった改名と id を、作り替えが見失う形（GPT の審査）。
+describe('追加の後始末で、新しい面が直轄領の改名の後の記録を覆い尽くす', () => {
+  /** 2000 年に P の南半分（D と同じ形）へ X を描く。D の 2000〜2500 年の記録は無くなり、2500 年から北半分に現れる。 */
+  function settleCovering(): { readonly root: DomainProject; readonly settled: DomainProject } {
+    const x = rect('X', 'X', [0, 0, 40, 20], AUTO, { parentId: P });
+    const [p] = parentAndRenamedDirectDomain();
+    // 改名の後の記録の輪の id は、時刻 0 の採番が 1 つ目に出す形。
+    const renamed = renamedD();
+    const renamedFeature = createLeafFeature(
+      D,
+      renamed.feature.attributes,
+      renamed.feature.color,
+      createShape([createTerritoryRing(asRingId('r-0-0'), renamed.vertices.map((v) => v.id))]),
+      { parentId: P, directDomain: true, kindLabel: '直轄' },
+    );
+    const root = project([
+      p!,
+      {
+        featureId: D,
+        series: {
+          entries: [
+            entry('D', [oldD().feature], oldD().vertices, 1000, 2000),
+            entry('D', [renamedFeature], renamed.vertices, 2000, 2500),
+          ],
+        },
+      },
+      { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 2000, null)] } },
+    ]);
+    return { root, settled: settleParentAfterAdd(root, X, Y(2000), calendar) };
+  }
+
+  it('2500 年からの区間は、消えた記録の改名の後の名前・色', () => {
+    const { settled } = settleCovering();
+    expect(directDomainIds(settled)).toEqual([D]);
+    expect(featureAtYear(settled, D, 2200)).toBeUndefined();
+    expect(templateFieldsAt(settled, 1500)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(settled, 2500)).toEqual(RENAMED);
+    expect(checkConsistency(settled, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('2500 年からの区間に新しく振る輪の id は、同じ確定で消えた記録の id を使わない', () => {
+    const { root, settled } = settleCovering();
+    const d = featureAtYear(settled, D, 2500);
+    expect(d?.kind).toBe('leaf');
+    if (d?.kind !== 'leaf') return;
+    // 新しい区間の輪の id は、編集の前のどの id とも違う。
+    const before = collectRawIds(root);
+    expect(d.shape.rings.map((r) => String(r.id)).filter((id) => before.has(id))).toEqual([]);
+  });
+
+  it('直轄領が 2 つあり、削った後に使い回す相手が変わっても、選んだ直轄領の消えた記録の改名を引く（GPT の審査）', () => {
+    // 記録の並びで先の D1 は 2000〜2250 年だけ。D は 1000 年に古い名前、2250〜2500 年に改名した名前。2000 年に描く X が
+    // D1 の全部と D の改名の後の記録を覆い尽くすので、削った後に残る直轄領は D の 1000 年の記録だけ。
+    const D1 = asFeatureId('D1');
+    const x = rect('X', 'X', [0, 0, 40, 20], AUTO, { parentId: P });
+    const p = leafP();
+    const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true });
+    const root = project([
+      {
+        featureId: P,
+        series: {
+          entries: [
+            entry('P', [aggregateP([D])], [], 1000, 2000),
+            entry('P', [aggregateP([D1])], [], 2000, 2250),
+            entry('P', [aggregateP([D])], [], 2250, 2500),
+            entry('P', [p.feature], p.vertices, 2500, null),
+          ],
+        },
+      },
+      { featureId: D1, series: { entries: [entry('D1', [d1.feature], d1.vertices, 2000, 2250)] } },
+      {
+        featureId: D,
+        series: {
+          entries: [
+            entry('D', [oldD().feature], oldD().vertices, 1000, 2000),
+            entry('D', [renamedD().feature], renamedD().vertices, 2250, 2500),
+          ],
+        },
+      },
+      { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 2000, null)] } },
+    ]);
+    const settled = settleParentAfterAdd(root, X, Y(2000), calendar);
+    expect(directDomainIds(settled)).toEqual([D]);
+    // D の改名の後の記録（2250〜2500 年）は、削られて無くなっている。
+    expect(featureAtYear(settled, D, 2300)).toBeUndefined();
+    expect(templateFieldsAt(settled, 1500)).toEqual(ORIGINAL);
+    expect(templateFieldsAt(settled, 2500)).toEqual(RENAMED);
+  });
+});

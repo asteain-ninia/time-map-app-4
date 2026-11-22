@@ -90,10 +90,15 @@ export function collectRawIds(project: DomainProject): Set<string> {
 
 /**
  * プロジェクトの id を避ける決定的な採番（時刻は 0 で固定）。返す関数は呼ぶたびに `reserved` へ
- * 足すので、続けて呼んでも同じ id を 2 度出さない。
+ * 足すので、続けて呼んでも同じ id を 2 度出さない。`alsoAvoid` は、`project` にはもう無いが避ける id
+ * （{@link MaterializeOverTimeOptions.avoidIds}）。
  */
-export function deterministicMint(project: DomainProject): (prefix: string) => string {
+export function deterministicMint(
+  project: DomainProject,
+  alsoAvoid?: ReadonlySet<string>,
+): (prefix: string) => string {
   const reserved = collectRawIds(project);
+  if (alsoAvoid !== undefined) for (const id of alsoAvoid) reserved.add(id);
   let gen = createIdGeneratorState();
   const now = (): number => 0;
   return (prefix) => {
@@ -374,7 +379,8 @@ export interface MaterializeOverTimeOptions {
   /**
    * **既にある直轄領を使い回す**（B39。所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）。`targetId` が
    * ほかの年に直轄領（自分の系列を持つもの）を既に持っていれば、その id のまま、作り替えた年の区間を
-   * その系列へ足す（名前・色などはその直轄領のもの）。無ければ新しく作る。読み込みの修復は渡さない
+   * その系列へ足す（名前・色などは、足す区間の直前に効いていたその直轄領の記録のもの。前に記録が無ければ
+   * 直後の記録）。無ければ新しく作る。読み込みの修復は渡さない
    * （いままでどおり毎回新しく作る）。
    */
   readonly reuseExistingDirectDomain?: boolean;
@@ -395,6 +401,20 @@ export interface MaterializeOverTimeOptions {
    * 記録に「子を持つ末端」が残っていても（読み込みで「そのまま残す」を選んだ形）、今回の操作では作り替えない。
    */
   readonly notBefore?: TimePoint;
+  /**
+   * **採番で避ける id を足す**（渡した記録の id に加えて避ける）。所属変更の確定が、**編集の前の** 全部の id
+   * （`collectRawIds`）を渡す。確定は、空になった上位領域を消した後の記録を渡してくるので、渡された記録だけを
+   * 避けると、同じ確定で消えた地物の id を新しい直轄領・頂点・輪に振りうる（1 つの操作の前後で、同じ id が別の
+   * 地物を指す）。`directDomainTemplate` の id も、ここにあれば使わずに採番し直す。
+   */
+  readonly avoidIds?: ReadonlySet<string>;
+  /**
+   * **編集の前の全部の系列**（使い回す直轄領の新しい区間の名前・色などの型を、渡した記録ではなく、ここにある
+   * その直轄領の系列から引く）。追加の後始末は、作り替える前に既にある直轄領から新しい面を削り、覆い尽くされた年の
+   * 記録を無くす。その記録で改名していたら、削った後の系列からは読めない。どの直轄領を使い回すかは、今までどおり
+   * 渡した記録から決める（ここに使い回す直轄領の系列が無ければ、渡した記録から引く）。
+   */
+  readonly historiesBefore?: readonly FeatureHistory[];
 }
 
 /**
@@ -447,6 +467,12 @@ export function tryMaterializeDirectDomainOverTime(
   return materializeWithForcedSplits(input, targetId, calendar, options, []);
 }
 
+/** 使い回す直轄領の 1 本の記録と、その始まり。 */
+interface ReusedRecord {
+  readonly start: TimePoint;
+  readonly record: LeafFeature;
+}
+
 /** 1 つの直轄領の区間を作った結果（主ループの小区間ごと）。 */
 interface BuiltInterval {
   readonly start: TimePoint;
@@ -485,12 +511,34 @@ function materializeWithForcedSplits(
     })
       ? candidate
       : undefined;
-  const reused = existing?.series.entries
-    .flatMap((e) => e.anchor.snapshot.features)
-    .find((f): f is LeafFeature => f.id === existing.featureId && isDirectDomainLeaf(f));
   // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
-  const reusedId = existing !== undefined && reused !== undefined ? existing.featureId : undefined;
-  const template = reused ?? options.directDomainTemplate;
+  const reusedId = existing !== undefined && existing.series.entries.length > 0 ? existing.featureId : undefined;
+  // 使い回す直轄領の記録（**区間を抜く前** の系列。始まりの古い順）。新しい区間の名前・色などの型にする。呼び出し側が
+  // 編集の前の系列を渡していれば、そちらから引く（`historiesBefore`）。
+  const recordSource =
+    (reusedId === undefined ? undefined : options.historiesBefore?.find((h) => h.featureId === reusedId)) ?? existing;
+  const reusedRecords: ReusedRecord[] = [];
+  if (reusedId !== undefined) {
+    for (const e of recordSource?.series.entries ?? []) {
+      const own = e.anchor.snapshot.features.find(
+        (f): f is LeafFeature => f.id === reusedId && isDirectDomainLeaf(f) && f.parentId === targetId,
+      );
+      if (own !== undefined) reusedRecords.push({ start: e.start, record: own });
+    }
+  }
+  reusedRecords.sort((a, b) => compare(a.start, b.start, calendar));
+  // 区間ごとの型。使い回すときは、その区間の **直前に効いていた** 直轄領の記録（始まりが区間の始まり以前の、最後の
+  // 記録）。保存した名前・色は後ろの記録へ引き継がれるので（`editing/carry-forward.ts`）、後からできる区間も同じ
+  // 向きに読む。前に記録が無い区間（直轄領より前の年）だけ、直後の記録。系列の最初の記録を全部の区間の型にすると、
+  // 直轄領を改名した後にできる区間が、改名の前の名前・色に戻った。
+  const templateAt = (atTime: TimePoint): LeafFeature | undefined => {
+    let found = reusedRecords[0]?.record;
+    for (const r of reusedRecords) {
+      if (compare(r.start, atTime, calendar) > 0) break;
+      found = r.record;
+    }
+    return found ?? options.directDomainTemplate;
+  };
 
   // 子の記録の境目の年のうち、子の集合が変わる年で親の錨を割る（B190）。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
@@ -499,13 +547,17 @@ function materializeWithForcedSplits(
     notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0;
   const project = splitLeafAtChildSetChanges(input, targetId, reusedId, candidates, forced, calendar, inScope);
 
-  const mint = deterministicMint(project);
+  const mint = deterministicMint(project, options.avoidIds);
   // 1 つの末端につき直轄領の id は 1 つ（どの錨でも同じ id）。
   // 型の id は、プロジェクトのどこにも無いときだけ使う。所属変更の提案は、全部の年の id を渡されなければ確定の年の
   // 地物だけを避けて採番するので（`BuildProposalOptions.reservedIds`。画面は渡す）、ほかの年にだけ居る地物と同じ
-  // id になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。
+  // id になりうる（同じ持ち主の系列が 2 本になる。GPT の審査）。そのときは採番し直す。避ける id（`avoidIds`）に
+  // あるときも同じ。
   const templateId = options.directDomainTemplate?.id;
-  const templateIdFree = templateId !== undefined && !collectRawIds(project).has(idToString(templateId));
+  const templateIdFree =
+    templateId !== undefined &&
+    !collectRawIds(project).has(idToString(templateId)) &&
+    options.avoidIds?.has(idToString(templateId)) !== true;
   const ddId = reusedId ?? (templateIdFree ? templateId : asFeatureId(mint('f')));
   // 区間を作る順（親の錨の古い順・小区間の古い順）に、前の区間で採番した頂点を後の区間へ渡す（同じ交点を同じ id に
   // する。`buildDirectDomainForLeaf` の `earlierMinted`）。`mintedIds` は採番したがまだ渡していない頂点の id。
@@ -590,6 +642,7 @@ function materializeWithForcedSplits(
           }
           // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う
           // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
+          const template = templateAt(atTime);
           const source = template ?? result.directDomain;
           directDomain = createLeafFeature(ddId, source.attributes, source.color, result.directDomain.shape, {
             ...(template === undefined ? {} : commonOptionalOf(template)),
