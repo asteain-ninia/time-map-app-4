@@ -6,7 +6,11 @@
 // 教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
 
 import { resolveAt } from '../../domain/anchor-series';
-import { aggregatesEmptiedByMove, planEmptiedParents } from '../../domain/affiliation/emptied-parents';
+import {
+  aggregatesEmptiedByMove,
+  planEmptiedParents,
+  type EmptiedParentPlan,
+} from '../../domain/affiliation/emptied-parents';
 import {
   createdAggregateEndsAt,
   planParentCarry,
@@ -78,10 +82,27 @@ export function reparentCarryNotice(
         ? destination.underId
         : undefined;
   const emptied = aggregatesEmptiedByMove(features, targetIds, gaining);
-  const returning = planEmptiedParents(histories, emptied, plans, destination, at, calendar).flatMap((p) =>
+  lines.push(
+    ...emptiedReturnLines(planEmptiedParents(histories, emptied, plans, destination, at, calendar), features, calendar),
+  );
+  return lines;
+}
+
+/**
+ * 自動で消える集約地物が、下位領域が戻る後の年に再び現れることを言う文（年ごとに 1 文。古い順）。`plans` は
+ * 確定と同じ計画（`planEmptiedParents`・`planMergeEmptiedParents`）、`features` は確定の年の地物（名前を引く）。
+ * 所属変更と結ぶの板が使う。
+ */
+export function emptiedReturnLines(
+  plans: readonly EmptiedParentPlan[],
+  features: readonly Feature[],
+  calendar: Calendar,
+): readonly string[] {
+  const returning = plans.flatMap((p) =>
     p.emptiedAtStart && p.returnsAt !== null ? [{ featureId: p.featureId, at: p.returnsAt }] : [],
   );
   const years = [...returning.map((r) => r.at)].sort((a, b) => compare(a, b, calendar));
+  const lines: string[] = [];
   years.forEach((year, i) => {
     const previous = years[i - 1];
     if (previous !== undefined && compare(previous, year, calendar) === 0) return;
