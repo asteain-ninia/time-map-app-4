@@ -18,6 +18,7 @@ import { createAnchorEntry, resolveAt, setEnd, type AnchorSeries } from '../anch
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
 import {
+  CARRY_DESTINATION,
   createdAggregateEndsAt,
   planParentCarry,
   upcomingParentAbsence,
@@ -46,6 +47,8 @@ import { applyAffiliationProposal, applyMergeProposal, toAffiliationEditProposal
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
+/** 行き先が既にある上位領域（引き継ぎの計画に渡す形）。 */
+const toExisting = (id: string) => ({ kind: CARRY_DESTINATION.Existing, parentId: fid(id) }) as const;
 
 interface Tile {
   feature: Feature;
@@ -333,7 +336,7 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
   it('押す前の予告と確定が同じ年を数える（引き継ぐ記録・止まる記録・新しい上位領域の終わる年）', () => {
     let root = reparent(project([0, 3500]), ['E'], parentExisting(fid('R')), 3700).next;
     root = reparent(root, ['G'], parentExisting(fid('R')), 3800).next;
-    const plans = planParentCarry(root.histories, [fid('E'), fid('G')], y(3200), calendar);
+    const plans = planParentCarry(root.histories, [fid('E'), fid('G')], { kind: CARRY_DESTINATION.Created }, y(3200), calendar);
     expect(plans.map((p) => [String(p.targetId), p.carried.map((t) => t.year), p.stopsAt?.year ?? null])).toEqual([
       ['E', [3500], 3700],
       // G の 3700 年の記録は、E が移って N の子の並びを揃えたときに割られた帳簿の記録（所属は N のまま）。
@@ -361,6 +364,39 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     expect(parentAt(next, 'P', 3600)).toBeNull();
   });
 
+});
+
+describe('行き先が後の年に居なくなる予告: 再び現れる年', () => {
+  /** D は 3600 年に終わり、3800 年に再び現れる。 */
+  function withGapInD(root: DomainProject): DomainProject {
+    const t = tiles();
+    const d1 = t.D1!;
+    const anchor = (s: number) => anchorOf(`anc-D-${s}`, [aggregate('D', ['D1']), d1.feature], d1.vertices);
+    const series: FeatureHistory = {
+      featureId: fid('D'),
+      series: { entries: [createAnchorEntry(anchor(0), y(0), y(3600)), createAnchorEntry(anchor(3800), y(3800), null)] },
+    };
+    return { ...root, histories: root.histories.map((h) => (h.featureId === fid('D') ? series : h)) };
+  }
+
+  it('引き継ぎが続いていれば、再び現れる年を言う', () => {
+    const root = withGapInD(project([0, 3500]));
+    const absence = upcomingParentAbsence(root.histories, fid('D'), y(3200), [fid('P')], calendar);
+    expect(absence?.from.year).toBe(3600);
+    expect(absence?.reappearsAt?.year).toBe(3800);
+  });
+
+  it('再び現れる年にちょうど引き継ぎが止まる（その年に P は R へ移っている）なら、再び現れる年は言わない', () => {
+    const root = withGapInD(reparent(project([0, 3500]), ['P'], parentExisting(fid('R')), 3800).next);
+    const absence = upcomingParentAbsence(root.histories, fid('D'), y(3200), [fid('P')], calendar);
+    expect(absence?.from.year).toBe(3600);
+    expect(absence?.reappearsAt).toBeNull();
+    const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
+    expect(parentAt(next, 'P', 3599)).toBe('D');
+    expect(parentAt(next, 'P', 3600)).toBeNull();
+    expect(parentAt(next, 'P', 3800)).toBe('R');
+    expect(issues(next)).toEqual([]);
+  });
 });
 
 /** 国 D の錨を `starts` の年に持つ（州 D1 はその錨の中に居る）。`d1At` の年は D1 の形を差し替える。 */
@@ -392,7 +428,7 @@ function directDomainBoxAt(root: DomainProject, parentId: string, year: number):
 describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
   it('行き先に後の記録（3400 年）があっても、移す地物の後の記録（3500 年）へ引き継ぐ', () => {
     const root = withNationD(project([0, 3500]), [0, 3400]);
-    const plans = planParentCarry(root.histories, [fid('P')], y(3200), calendar);
+    const plans = planParentCarry(root.histories, [fid('P')], toExisting('D1'), y(3200), calendar);
     expect(plans[0]?.carried.map((t) => t.year)).toEqual([3500]);
     expect(plans[0]?.stopsAt).toBeNull();
     const { next } = reparent(root, ['P'], parentExisting(fid('D1')), 3200);
@@ -419,7 +455,7 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
 
   it('行き先の後の記録（3400 年）の前後にある後の記録（3300 年・3500 年）を、どちらも引き継ぐ', () => {
     const root = withNationD(project([0, 3300, 3500]), [0, 3400]);
-    const plans = planParentCarry(root.histories, [fid('P')], y(3200), calendar);
+    const plans = planParentCarry(root.histories, [fid('P')], toExisting('D1'), y(3200), calendar);
     expect(plans[0]?.carried.map((t) => t.year)).toEqual([3300, 3500]);
     expect(plans[0]?.stopsAt).toBeNull();
     const { next } = reparent(root, ['P'], parentExisting(fid('D1')), 3200);
@@ -444,7 +480,7 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
   it('後の記録で所属が本当に変わっていれば（3500 年に R へ移っていた）、行き先が末端でもそこで止まり、行き先は末端へ戻る', () => {
     let root = reparent(project([0]), ['P'], parentExisting(fid('R')), 3500).next;
     root = withNationD(root, [0, 3400]);
-    const plans = planParentCarry(root.histories, [fid('P')], y(3200), calendar);
+    const plans = planParentCarry(root.histories, [fid('P')], toExisting('D1'), y(3200), calendar);
     expect(plans[0]?.carried).toEqual([]);
     expect(plans[0]?.stopsAt?.year).toBe(3500);
     const { next } = reparent(root, ['P'], parentExisting(fid('D1')), 3200);
@@ -477,6 +513,127 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
     // 3600 年の形を直せば確定する。
     const { next } = reparent(withNationD(project([0, 3500]), [0, 3600]), ['P'], parentExisting(fid('D1')), 3200);
     expect(kindAt(next, 'D1', 3600)).toBe('aggregate');
+    expect(issues(next)).toEqual([]);
+  });
+});
+
+/** 地物 1 つの自分の系列（[年, その年の姿, 頂点] の並び）。 */
+function ownSeries(id: string, records: ReadonlyArray<readonly [number, Feature, readonly Vertex[]]>): FeatureHistory {
+  return {
+    featureId: fid(id),
+    series: {
+      entries: records.map(([s, feature, vertices]) =>
+        createAnchorEntry(anchorOf(`anc-${id}-${s}`, [feature], vertices), y(s), null),
+      ),
+    },
+  };
+}
+
+// 引き継いだ先の年に、行き先が移す地物の下位（下位領域、またはその下）に居ると、互いを上位領域にする輪ができる
+// （提案の段の循環の検査は確定の年しか見ない）。その記録は「所属が本当に変わっている記録」なので、そこで止める
+// （2026-11-22 の GPT の審査。行き先が集約地物のときは B160 の直しから輪を確定できていた）。
+describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の下に居るなら、そこで止める', () => {
+  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => ({ ...project(), histories });
+  const a0 = leafTile('A', 0, 0, 10, 10);
+  const a2 = leafTile('A2', 0, 0, 10, 10, 'A');
+
+  it('行き先が集約地物: 3400 年に行き先 B が A の下位領域になっている。3200 年に A を B へ移しても、3400 年は記録どおり', () => {
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    const root = withHistories([
+      ownSeries('A', [
+        [0, a0.feature, a0.vertices],
+        [3400, aggregate('A', ['B', 'A2']), []],
+      ]),
+      ownSeries('A2', [[3400, a2.feature, a2.vertices]]),
+      ownSeries('B', [
+        [0, aggregate('B', ['C']), []],
+        [3400, aggregate('B', ['C'], 'A'), []],
+      ]),
+      ownSeries('C', [[0, c.feature, c.vertices]]),
+    ]);
+    expect(issues(root)).toEqual([]);
+    const plans = planParentCarry(root.histories, [fid('A')], toExisting('B'), y(3200), calendar);
+    expect(plans[0]?.carried).toEqual([]);
+    expect(plans[0]?.stopsAt?.year).toBe(3400);
+    const { next } = reparent(root, ['A'], parentExisting(fid('B')), 3200);
+    expect(parentAt(next, 'A', 3200)).toBe('B');
+    expect(parentAt(next, 'A', 3400)).toBeNull();
+    expect(parentAt(next, 'B', 3400)).toBe('A');
+    expect(childIdsAt(next, 'B', 3400)).toEqual(['C']);
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('行き先が形を持つ末端: 同じ形でも確定でき、3400 年は記録どおり（行き先は末端へ戻る）', () => {
+    const b0 = leafTile('B', 20, 0, 10, 10);
+    const b34 = leafTile('B', 20, 0, 10, 10, 'A');
+    const root = withHistories([
+      ownSeries('A', [
+        [0, a0.feature, a0.vertices],
+        [3400, aggregate('A', ['B', 'A2']), []],
+      ]),
+      ownSeries('A2', [[3400, a2.feature, a2.vertices]]),
+      ownSeries('B', [
+        [0, b0.feature, b0.vertices],
+        [3400, b34.feature, b34.vertices],
+      ]),
+    ]);
+    expect(issues(root)).toEqual([]);
+    const { next } = reparent(root, ['A'], parentExisting(fid('B')), 3200);
+    expect(parentAt(next, 'A', 3399)).toBe('B');
+    expect(kindAt(next, 'B', 3399)).toBe('aggregate');
+    expect(parentAt(next, 'A', 3400)).toBeNull();
+    expect(parentAt(next, 'B', 3400)).toBe('A');
+    expect(kindAt(next, 'B', 3400)).toBe('leaf');
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('記録の途中で下に入る: A の 3300 年の記録が効いている 3400 年に、行き先 B が A の下位領域 X の下へ入るなら、3300 年の記録で止める', () => {
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
+    const root = withHistories([
+      ownSeries('A', [
+        [0, a0.feature, a0.vertices],
+        [3300, aggregate('A', ['X']), []],
+      ]),
+      ownSeries('X', [
+        [3300, aggregate('X', ['X1'], 'A'), []],
+        [3400, aggregate('X', ['B', 'X1'], 'A'), []],
+      ]),
+      ownSeries('X1', [[3300, x1.feature, x1.vertices]]),
+      ownSeries('B', [
+        [0, aggregate('B', ['C']), []],
+        [3400, aggregate('B', ['C'], 'X'), []],
+      ]),
+      ownSeries('C', [[0, c.feature, c.vertices]]),
+    ]);
+    expect(issues(root)).toEqual([]);
+    const plans = planParentCarry(root.histories, [fid('A')], toExisting('B'), y(3200), calendar);
+    expect(plans[0]?.carried).toEqual([]);
+    expect(plans[0]?.stopsAt?.year).toBe(3300);
+    const { next } = reparent(root, ['A'], parentExisting(fid('B')), 3200);
+    expect(parentAt(next, 'A', 3299)).toBe('B');
+    expect(parentAt(next, 'A', 3300)).toBeNull();
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('対照: 行き先が後の年も移す地物の下に居なければ、移す地物が集約地物になった後の記録にも引き継ぐ', () => {
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    const root = withHistories([
+      ownSeries('A', [
+        [0, a0.feature, a0.vertices],
+        [3400, aggregate('A', ['A2']), []],
+      ]),
+      ownSeries('A2', [[3400, a2.feature, a2.vertices]]),
+      ownSeries('B', [[0, aggregate('B', ['C']), []]]),
+      ownSeries('C', [[0, c.feature, c.vertices]]),
+    ]);
+    const plans = planParentCarry(root.histories, [fid('A')], toExisting('B'), y(3200), calendar);
+    expect(plans[0]?.carried.map((t) => t.year)).toEqual([3400]);
+    const { next } = reparent(root, ['A'], parentExisting(fid('B')), 3200);
+    expect(parentAt(next, 'A', 3400)).toBe('B');
     expect(issues(next)).toEqual([]);
   });
 });
@@ -551,7 +708,7 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
       baseMap,
     };
     expect(issues(root)).toEqual([]);
-    const plans = planParentCarry(root.histories, [fid('A')], y(50), calendar);
+    const plans = planParentCarry(root.histories, [fid('A')], toExisting('D'), y(50), calendar);
     expect(plans[0]?.carried).toEqual([]);
     expect(plans[0]?.stopsAt?.year).toBe(200);
     const { next } = reparent(root, ['A'], parentExisting(fid('D')), 50);

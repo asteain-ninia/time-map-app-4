@@ -88,7 +88,12 @@ import {
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
-import { applyParentCarry, planParentCarry } from '../affiliation/parent-carry';
+import {
+  CARRY_DESTINATION,
+  applyParentCarry,
+  planParentCarry,
+  type CarryDestination,
+} from '../affiliation/parent-carry';
 import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { DrillSnapshot } from '../drill/proposal';
@@ -2006,7 +2011,15 @@ export function applyAffiliationProposal(
   // 後ろの記録への引き継ぎ（手順 3b）は、押す前の板と同じく **確定の前の記録** から数える
   // （教訓 5.26: 予告と確定で数え方を分けない）。
   const createdSet = new Set<FeatureId>(snapshot.createdIds);
-  const carryPlans = planParentCarry(root.histories, snapshot.targetIds, anchorTime, calendar);
+  const firstTarget = snapshot.targetIds[0];
+  const newParentOfFirst = firstTarget === undefined ? undefined : afterById.get(firstTarget)?.parentId;
+  const destination: CarryDestination =
+    newParentOfFirst === undefined
+      ? { kind: CARRY_DESTINATION.Top }
+      : createdSet.has(newParentOfFirst)
+        ? { kind: CARRY_DESTINATION.Created }
+        : { kind: CARRY_DESTINATION.Existing, parentId: newParentOfFirst };
+  const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar);
 
   // 0. 記録の置き場（司令塔の決定 (1)）: 移す地物が「自分の系列を持たない集約地物の下位領域」
   // なら、その記録は今まさに離れようとしている親の錨の中にある。parentId だけを

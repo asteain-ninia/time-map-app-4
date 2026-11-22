@@ -26,10 +26,15 @@
 // 所属変更の「最上位へ」の確定（`affiliation/proposal.ts`）と、ここの引き継ぎ（{@link applyParentCarry}
 // の行き先が最上位のとき）の 2 か所で、どちらも `withChosenParentId` を通る。
 //
-// ほかに止める所は **途切れの後の記録**（`hasGapAfter`。利用者がわざと作った復活。「○年に終わった
-// ことにする」の「途切れの後に再び現れる記録は元の所属に戻る」と同じ扱い）だけ。
+// ほかに止める所:
+//   - **途切れの後の記録**（`hasGapAfter`。利用者がわざと作った復活。「○年に終わったことにする」の
+//     「途切れの後に再び現れる記録は元の所属に戻る」と同じ扱い）。
+//   - **行き先が、移す地物の下（下位領域、またはその下）に居る年を含む記録**。移す地物の所属の欄は
+//     同じでも、行き先との上下が逆になっているので「所属が本当に変わっている記録」である。引き継ぐと
+//     互いを上位領域にする輪ができる（提案の段の循環の検査は確定の年しか見ない）。記録の始まりの年
+//     だけでなく、その記録が効いている間のどの年でも見る。
 //
-// **行き先の種類では止めない。** 行き先が確定の年に形を持つ末端（FR-37 の直轄領を生む形。州を持たない
+// **行き先が末端か集約地物かでは止めない。** 行き先が確定の年に形を持つ末端（FR-37 の直轄領を生む形。州を持たない
 // 国への割譲）でも、集約地物のときと同じ所まで引き継ぐ。行き先の後の記録は、確定の側が子を持つ全部の
 // 年で集約地物 ＋ 直轄領に作り替える（`promotion/materialize-over-time.ts`）。行き先の次の記録で
 // 止める案は採らない: 行き先に後の記録が 1 つあるかどうか（上位領域の錨に写っただけの記録でも）で、
@@ -45,7 +50,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { resolveAt, type AnchorEntry } from '../anchor-series';
-import { isTopLevelByUser, withChosenParentId } from '../feature';
+import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -64,8 +69,9 @@ import {
 import { materializeOwnSeries } from './materialize';
 
 /**
- * 行き先の種類（分岐識別子は定数を経由する、教訓 5.19）。引き継ぐ範囲は行き先の種類で変わらない。
- * 押す前の板が、新しく作る上位領域の終わる年を言うかどうかを決めるのに使う（`ui/reparent/carry-notice.ts`）。
+ * 行き先の種類（分岐識別子は定数を経由する、教訓 5.19）。既にある上位領域なら、後の年にそれが移す地物の
+ * 下に居ないかを見る（先頭の注記）。押す前の板は、新しく作る上位領域の終わる年を言うかどうかにも使う
+ * （`ui/reparent/carry-notice.ts`）。
  */
 export const CARRY_DESTINATION = {
   /** 最上位へ（独立）。 */
@@ -102,18 +108,82 @@ function ownEntriesOf(
   return materialized.find((h) => h.featureId === featureId)?.series.entries ?? [];
 }
 
+/** `at` の年の `featureId` の上位領域（最上位・居ない年は undefined）。 */
+function parentAtTime(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): FeatureId | undefined {
+  for (const h of histories) {
+    const r = resolveAt(h.series, at, calendar);
+    if (r.kind !== 'present') continue;
+    const f = r.entry.anchor.snapshot.features.find((x) => x.id === featureId);
+    if (f !== undefined) return f.parentId;
+  }
+  return undefined;
+}
+
+/** `at` の年に、`featureId` が `ancestorId` の下（下位領域、またはその下）に居るか。 */
+function isUnderAt(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  ancestorId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): boolean {
+  const seen = new Set<FeatureId>([featureId]);
+  let parent = parentAtTime(histories, featureId, at, calendar);
+  while (parent !== undefined && !seen.has(parent)) {
+    if (parent === ancestorId) return true;
+    seen.add(parent);
+    parent = parentAtTime(histories, parent, at, calendar);
+  }
+  return false;
+}
+
+/** 全部の系列の記録の始まり（古い順。上下の関係が変わりうる年）。 */
+function recordStarts(histories: readonly FeatureHistory[], calendar: Calendar): readonly TimePoint[] {
+  return histories
+    .flatMap((h) => h.series.entries.map((e) => e.start))
+    .sort((a, b) => compare(a, b, calendar));
+}
+
 /**
- * `at` に `targetIds` の所属を変えるとき、各地物の後ろの記録のどこまで新しい所属を引き継ぐか
- * （先頭の注記の規則。行き先には依らない）。**確定の前の記録**に当てる（確定の側も同じ記録から数える）。
+ * `at` に `targetIds` の所属を `destination` へ変えるとき、各地物の後ろの記録のどこまで新しい
+ * 所属を引き継ぐか（先頭の注記の規則）。**確定の前の記録**に当てる（確定の側も同じ記録から数える）。
  * `at` に居ない地物は、引き継ぎも区間も空。
  */
 export function planParentCarry(
   histories: readonly FeatureHistory[],
   targetIds: readonly FeatureId[],
+  destination: CarryDestination,
   at: TimePoint,
   calendar: Calendar,
 ): readonly ParentCarryPlan[] {
   const materialized = materializeOwnSeries(histories, targetIds, calendar).histories;
+  const destinationId = destination.kind === CARRY_DESTINATION.Existing ? destination.parentId : undefined;
+  let starts: readonly TimePoint[] | undefined;
+  /**
+   * `entries[i]` が効いている間のどこかで、行き先が `targetId` の下に居るか。下位領域を持てるのは集約地物
+   * だけなので、その記録で移す地物が集約地物のときだけ調べる（普通の州の記録では何も走らない）。
+   */
+  const destinationUnderTarget = (targetId: FeatureId, entries: readonly AnchorEntry[], i: number): boolean => {
+    if (destinationId === undefined) return false;
+    const entry = entries[i]!;
+    const selfHere = entry.anchor.snapshot.features.find((f) => f.id === targetId);
+    if (selfHere?.kind !== FEATURE_KIND.Aggregate) return false;
+    const next = entries[i + 1]?.start ?? null;
+    const end = entry.end !== null && (next === null || compare(entry.end, next, calendar) < 0) ? entry.end : next;
+    starts ??= recordStarts(histories, calendar);
+    const times = [
+      entry.start,
+      ...starts.filter(
+        (t) => compare(t, entry.start, calendar) > 0 && (end === null || compare(t, end, calendar) < 0),
+      ),
+    ];
+    return times.some((t) => isUnderAt(histories, destinationId, targetId, t, calendar));
+  };
   const presenceCache = new Map<FeatureId, readonly TimeInterval[]>();
   const presenceOf = (id: FeatureId): readonly TimeInterval[] => {
     let p = presenceCache.get(id);
@@ -158,7 +228,7 @@ export function planParentCarry(
           selfHere !== undefined &&
           !isTopLevelByUser(selfHere) &&
           !insideAny(entry.start, presenceOf(oldParentId), calendar));
-      if (!unchanged) {
+      if (!unchanged || destinationUnderTarget(targetId, entries, i)) {
         stopsAt = entry.start;
         break;
       }
@@ -268,17 +338,18 @@ export function upcomingParentAbsence(
   const window: readonly TimeInterval[] =
     targetIds.length === 0
       ? [{ start: at, end: null }]
-      : carriedWindows(planParentCarry(histories, targetIds, at, calendar), calendar);
+      : carriedWindows(
+          planParentCarry(histories, targetIds, { kind: CARRY_DESTINATION.Existing, parentId }, at, calendar),
+          calendar,
+        );
   const parentPresence = featurePresence(histories, parentId, calendar);
   const missing = subtractIntervals(window, parentPresence, calendar);
   const first = [...missing].sort((a, b) => compare(a.start, b.start, calendar))[0];
   if (first === undefined) return null;
   // 再び現れる年は **親の居る区間の次の始まり**。居ない区間の終わりは、移される側の終わりや
-  // 引き継ぎの止まる記録でもあるので、そのまま言わない。
+  // 引き継ぎの止まる記録でもあるので、そのまま言わない。その年に今回の所属がまだ効いているときだけ言う
+  // （ちょうどその年に引き継ぎが止まるなら、移す地物は記録どおりの所属になるので、戻るとは言わない）。
   const back = parentPresence.find((iv) => compare(iv.start, first.start, calendar) > 0);
-  const reappears =
-    back !== undefined && (first.end === null || compare(back.start, first.end, calendar) <= 0)
-      ? back.start
-      : null;
+  const reappears = back !== undefined && insideAny(back.start, window, calendar) ? back.start : null;
   return { from: first.start, reappearsAt: reappears };
 }

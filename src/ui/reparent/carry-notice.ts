@@ -43,7 +43,7 @@ export function reparentCarryNotice(
   calendar: Calendar,
 ): readonly string[] {
   if (targetIds.length === 0) return [];
-  const plans = planParentCarry(histories, targetIds, at, calendar);
+  const plans = planParentCarry(histories, targetIds, destination, at, calendar);
   const lines: string[] = [];
   const carried = yearLabels(
     plans.flatMap((p) => p.carried),
