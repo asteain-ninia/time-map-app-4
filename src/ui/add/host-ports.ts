@@ -20,12 +20,10 @@ import type { WorldCoordinate } from '../../domain/coordinate';
 import {
   buildBaseMapPrimitive,
   buildGridPrimitives,
-  DEFAULT_GRID_STYLE,
   type GridStyle,
 } from '../../render/grid-layer';
 import {
   buildFeaturePrimitivesWithVisible,
-  DEFAULT_LABEL_THRESHOLDS,
   DEFAULT_SCREEN_SIZES,
   type EvaluatedFeature,
   type LabelThresholds,
@@ -174,7 +172,7 @@ export interface CreateAddHostPortsOptions {
    * mechanism as {@link labelThresholds}). The composition root derives this from
    * `projectSettings.gridSpacingDeg / gridColor / gridOpacity` (settings.ts) so the
    * SettingsDialog truth reaches the draw — without it the grid drew with a fixed
-   * {@link DEFAULT_GRID_STYLE} and panel changes were invisible.
+   * `DEFAULT_GRID_STYLE` and panel changes were invisible.
    */
   readonly gridStyle: () => GridStyle;
   /**
@@ -413,17 +411,20 @@ export interface AddHostPorts {
   dispose(): void;
 }
 
-/** The inputs to {@link composeFrame} for ONE frame's primitive composition. */
+/**
+ * The inputs to {@link composeFrame} for ONE frame's primitive composition. Every field
+ * is REQUIRED: the host passes all of them on every paint, so there is no default to
+ * drift from what the host draws.
+ */
 export interface FrameInputs {
   /** The decoded base-map image, or null until decoded / on decode failure. */
   readonly baseImage: CanvasImageSource | null;
   /**
-   * The equirectangular world rectangle the base image is pasted onto (S7). Defaults
-   * to {@link PRESET_BASEMAP_META}; for a loaded USER map the host passes the project's
-   * stored `baseMap.meta`, for the preset the full-world preset meta. Ignored when
-   * `baseImage` is null.
+   * The equirectangular world rectangle the base image is pasted onto (S7). For a
+   * loaded USER map the host passes the project's stored `baseMap.meta`, for the preset
+   * the full-world {@link PRESET_BASEMAP_META}. Ignored when `baseImage` is null.
    */
-  readonly baseMeta?: EquirectangularMeta;
+  readonly baseMeta: EquirectangularMeta;
   /** The committed features effective at the current time (P0-A). */
   readonly committed: readonly EvaluatedFeature[];
   /** The current tool-overlay primitives (FR-78 provisional add / knife). */
@@ -435,9 +436,9 @@ export interface FrameInputs {
    * from the single tool overlay ON PURPOSE (仕様書 §3): knife / merge / reparent /
    * ring / drill all share the overlay slot and overwrite each other, while the
    * survey lines must keep drawing after survey mode is exited and while other
-   * tools draw (FR-15). Defaults to none (legacy callers unchanged).
+   * tools draw (FR-15). Empty when there is no survey line.
    */
-  readonly survey?: readonly DrawPrimitive[];
+  readonly survey: readonly DrawPrimitive[];
   /**
    * **対象色の層**（`markedFeatures` の複数対象。増分 7 / 設計書 §D.5）。確定地物の
    * **上**、測量・ハンドル・道具のオーバーレイの **下**に置く ―― 印は「まとめて直す
@@ -447,32 +448,30 @@ export interface FrameInputs {
    * **道具のオーバーレイとは別のスロットである。** 印は道具を持っていなくても立って
    * いるので、道具が排他で使う 1 枚に相乗りさせると、道具を降りた瞬間に消えてしまう。
    */
-  readonly marked?: readonly DrawPrimitive[];
+  readonly marked: readonly DrawPrimitive[];
   /**
    * The edit-handle primitives for the active feature (HB3-9 / FR-87), composited
    * ABOVE the committed features and UNDER the {@link overlay}. Empty when not editing
-   * / no active feature. Defaults to none.
+   * / no active feature.
    */
-  readonly editHandles?: readonly DrawPrimitive[];
+  readonly editHandles: readonly DrawPrimitive[];
   /** The camera + viewport the grid / committed features are projected with. */
   readonly camera: Camera;
   readonly viewport: Viewport;
-  /** Label-visibility thresholds (FR-86); defaults to {@link DEFAULT_LABEL_THRESHOLDS}. */
-  readonly thresholds?: LabelThresholds;
+  /** Label-visibility thresholds (FR-86). */
+  readonly thresholds: LabelThresholds;
   /**
-   * Graticule style (FR-13 / FR-109 間隔・色・不透明度); defaults to
-   * {@link DEFAULT_GRID_STYLE}. The composition root supplies the live project
-   * setting so a panel change reflects in the draw (単一真実源, 教訓 5.29).
+   * Graticule style (FR-13 / FR-109 間隔・色・不透明度). The composition root supplies
+   * the live project setting so a panel change reflects in the draw (単一真実源, 教訓 5.29).
    */
-  readonly grid?: GridStyle;
+  readonly grid: GridStyle;
   /**
    * Graticule ON/OFF (FR-13 ON/OFF切替, 受け入れ基準 9). When `false` the grid layer
-   * emits NO primitives (buildGridPrimitives の enabled=false → 明示的空, 教訓 5.18);
-   * defaults to `true` (可視) so legacy callers / pre-mount keep drawing the grid.
+   * emits NO primitives (buildGridPrimitives の enabled=false → 明示的空, 教訓 5.18).
    * The composition root supplies the live project setting `gridVisible` so a toggle
    * reflects in the draw on the next redraw (単一真実源, 教訓 5.35).
    */
-  readonly gridEnabled?: boolean;
+  readonly gridEnabled: boolean;
 }
 
 /**
@@ -507,16 +506,16 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
     // S7: draw the base image at ITS resolved meta (the loaded user map's stored meta,
     // or the preset's full-world meta) — no longer hard-coded to the preset meta.
     primitives.push(
-      buildBaseMapPrimitive(inputs.baseImage, inputs.baseMeta ?? PRESET_BASEMAP_META),
+      buildBaseMapPrimitive(inputs.baseImage, inputs.baseMeta),
     );
   }
   primitives.push(
     ...buildGridPrimitives(
-      // FR-13 ON/OFF: was hard-coded `true` (the grid could not be turned off). Now
-      // driven by the live `gridVisible` project setting (default true = 可視 when the
-      // caller omits it). enabled=false ⇒ NO grid primitives (明示的空, 教訓 5.18).
-      inputs.gridEnabled ?? true,
-      inputs.grid ?? DEFAULT_GRID_STYLE,
+      // FR-13 ON/OFF: driven by the live `gridVisible` project setting (a hard-coded
+      // `true` made the grid impossible to turn off). enabled=false ⇒ NO grid
+      // primitives (明示的空, 教訓 5.18).
+      inputs.gridEnabled,
+      inputs.grid,
       inputs.camera,
       inputs.viewport,
     ),
@@ -527,7 +526,7 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
       camera: inputs.camera,
       viewport: inputs.viewport,
       sizes: DEFAULT_SCREEN_SIZES,
-      thresholds: inputs.thresholds ?? DEFAULT_LABEL_THRESHOLDS,
+      thresholds: inputs.thresholds,
     });
     primitives.push(...built.primitives);
     visibleCount = built.visibleCount;
@@ -536,12 +535,12 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
   // features (they are a measurement over the map content) but UNDER the edit
   // handles and the tool overlay, so they never cover an in-progress edit/draft.
   // 対象色（増分 7 / 設計書 §D.5）: 確定地物の上、測量の下。
-  if (inputs.marked !== undefined) primitives.push(...inputs.marked);
-  if (inputs.survey !== undefined) primitives.push(...inputs.survey);
+  primitives.push(...inputs.marked);
+  primitives.push(...inputs.survey);
   // HB3-9: the active feature's edit handles draw ABOVE the committed features (so a
   // handle sits on top of the shape it edits) but UNDER the tool overlay (FR-78 仮表示
   // / knife stays on top). Empty when not editing / no active feature.
-  if (inputs.editHandles !== undefined) primitives.push(...inputs.editHandles);
+  primitives.push(...inputs.editHandles);
   primitives.push(...inputs.overlay);
   return { primitives, visibleCount };
 }

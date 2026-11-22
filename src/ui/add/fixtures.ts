@@ -8,7 +8,39 @@ import { FULL_WORLD_META, PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 import { DEFAULT_LABEL_THRESHOLDS } from '../../render/feature-layer';
 import { DEFAULT_GRID_STYLE } from '../../render/grid-layer';
 
-import type { BaseMapInput, CreateAddHostPortsOptions } from './host-ports';
+import { PRESET_BASEMAP_META } from '../map/base-map-asset';
+
+import type { BaseMapInput, CreateAddHostPortsOptions, FrameInputs } from './host-ports';
+
+/** 検査がふつう省く、1 フレームの合成の欄（中身の無い層・既定のラベルとグリッド）。 */
+type FrameInputDefaults =
+  | 'baseMeta'
+  | 'survey'
+  | 'marked'
+  | 'editHandles'
+  | 'thresholds'
+  | 'grid'
+  | 'gridEnabled';
+
+/**
+ * 1 フレームの合成（`composeFrame`）へ渡す値。描画口は毎フレーム全部の欄を渡すので、検査も
+ * 全部をそろえて渡す。省いた欄は、層は空・背景の位置はプリセット・ラベルとグリッドは既定・
+ * グリッドは表示。
+ */
+export function frameInputs(
+  given: Omit<FrameInputs, FrameInputDefaults> & Partial<Pick<FrameInputs, FrameInputDefaults>>,
+): FrameInputs {
+  return {
+    baseMeta: PRESET_BASEMAP_META,
+    survey: [],
+    marked: [],
+    editHandles: [],
+    thresholds: DEFAULT_LABEL_THRESHOLDS,
+    grid: DEFAULT_GRID_STYLE,
+    gridEnabled: true,
+    ...given,
+  };
+}
 
 /** 保存先も画像も無い、新規のプロジェクトの背景（プリセットへ解決される）。 */
 export const PRESET_BASE_MAP_INPUT: BaseMapInput = {
