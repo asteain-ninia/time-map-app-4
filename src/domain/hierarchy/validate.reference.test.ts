@@ -106,6 +106,10 @@ function rng(seed: number): () => number {
  * でたらめな升目の場面。升を集約地物へ割り振り、升の抜け（隙間になりうる）・升自身の穴・
  * 離れた升・少し重なる升・継ぎ目（経度 180 度）をまたぐ位置・半周を超える幅・入れ子の集約地物・
  * 解決できない升・並びの入れ替えを混ぜる。
+ *
+ * 3 回に 1 回は升の角をずらして、辺を斜めにする。隣り合う升は角を共有したまま（隙間なく並ぶ）で、
+ * 重なる升では傾きの違う辺が交わる。交点は量子化の格子に乗らないので、和の順序で途中の結果が
+ * 変わりうる形になる（軸に平行な箱だけでは、交点がいつも格子に乗る）。
  */
 function randomScene(seed: number): Scene {
   const next = rng(seed);
@@ -113,12 +117,26 @@ function randomScene(seed: number): Scene {
   const pick = <T>(xs: readonly T[]): T => xs[int(xs.length)]!;
   const cols = 1 + int(6);
   const rows = 1 + int(4);
-  const cellW = pick([2, 5, 10, 40, 60]);
-  const cellH = pick([2, 5, 10]);
   // 升の歩幅: 升と同じ（隣り合う）・升より広い（離れる）・升より狭い（重なる）。
   const stride = pick([1, 1, 1, 1.5, 0.9]);
+  // 升目の全体の幅は 200 度までにする（半周は超える）。全体が 240 度以上の升目では、素直な組み方も
+  // 下位領域の並びを逆にするだけで隙間の答えが変わる（8,000 通りのうち 11 通り。足すたびに整列の
+  // 基準経度が動くため）。そこでは和の順序を替えた本体とも答えが食い違いうる（同 8 通り）ので、
+  // 「同じ答え」を固定できない。手で組んだ 240 度・300 度の升目（下の継ぎ目と半周超えの検査）は同じ。
+  const cellW = pick([2, 5, 10, 40, 60].filter((w) => cols * w * stride <= 200));
+  const cellH = pick([2, 5, 10]);
   const lon0 = pick([0, -120, 150, 170, 175, -179, 60]);
   const lat0 = pick([0, -40, 30]);
+  const skewed = next() < 1 / 3;
+  // 升目の節（col, row）ごとに決まるずれ。升の 1 割までで、7 分の 1 刻み（格子に乗らない値）。
+  const shift = (a: number, b: number, salt: number): number =>
+    skewed ? ((((a * 31 + b * 17 + salt * 7 + seed) % 7) + 7) % 7 - 3) / 30 : 0;
+  const corner = (w: number, s: number, col: number, row: number, dx: number, dy: number): WorldCoordinate => {
+    // 隣り合う升（歩幅 1）は同じ節を見るので角が一致する。歩幅が違えば升ごとに別の節になる。
+    const a = stride === 1 ? col + dx : col * 2 + dx;
+    const b = stride === 1 ? row + dy : row * 2 + dy;
+    return c(w + dx * cellW + shift(a, b, 1) * cellW, s + dy * cellH + shift(a, b, 2) * cellH);
+  };
   const aggCount = 1 + int(3);
   const aggs: AggSpec[] = [];
   for (let g = 0; g < aggCount; g += 1) {
@@ -138,7 +156,7 @@ function randomScene(seed: number): Scene {
       const dropVertex = next() < 0.02;
       leaves.push({
         id: `t${String(col)}-${String(row)}`,
-        outer: box(w, s, w + cellW, s + cellH),
+        outer: [corner(w, s, col, row, 0, 0), corner(w, s, col, row, 1, 0), corner(w, s, col, row, 1, 1), corner(w, s, col, row, 0, 1)],
         ...(parent === undefined ? {} : { parent }),
         ...(hole === undefined ? {} : { hole }),
         ...(dropVertex ? { dropVertex } : {}),
@@ -256,9 +274,9 @@ describe('集約地物の形の検査は、1 つずつ足す素直な組み方�
     expect(got.map((v) => v.featureIds[0])).toEqual([asFeatureId('inner')]);
   });
 
-  it('でたらめな升目の場面 1,500 通り', () => {
+  it('でたらめな升目の場面 2,000 通り', () => {
     const kinds = new Map<string, number>();
-    for (let seed = 1; seed <= 1500; seed += 1) {
+    for (let seed = 1; seed <= 2000; seed += 1) {
       for (const v of expectSame(randomScene(seed))) kinds.set(v.kind, (kinds.get(v.kind) ?? 0) + 1);
     }
     // 入力が偏って「違反なし」しか比べていない、ということが無いこと。

@@ -554,6 +554,11 @@ function alignedDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPoly
  * 和の全体を集合演算に通すので、下位領域の数の 2 乗で重くなる（下位領域 100 個の集約地物が
  * 50 個ある世界 1 つで 1.2 秒）。どの面も必ず 1 度は和を通る: 1 つだけのときは空の面との和に
  * 通すので、量子化と不変条件の検査（弾かれれば ShapeUnresolved）は下位領域 1 つの集約地物にも掛かる。
+ *
+ * 和の順序で隙間の答えが変わる入力がある: 下位領域の全体が経度 240 度以上に広がる集約地物
+ * （整列の基準経度が、組む相手で動く）。これは 1 つずつ足す形でも同じで、下位領域の並びを逆に
+ * するだけで答えが変わった。200 度までの升目では、1 つずつ足す形と答えが一致する
+ * （`validate.reference.test.ts`）。
  */
 function unionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | undefined {
   const only = areas[0];
