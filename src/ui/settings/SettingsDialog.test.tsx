@@ -445,6 +445,7 @@ describe('project settings confirm routes to ONE undoable command (1-4)', () => 
       port: {
         projectSettings: s.projectSettings,
         appSettings: s.appSettings,
+        projectLoadNonce: s.projectLoadNonce,
         updateProjectSetting: updateProjectSetting as SettingsStorePort['updateProjectSetting'],
         setProjectTimelineRangeYears,
         updateAppSetting: s.updateAppSetting,
