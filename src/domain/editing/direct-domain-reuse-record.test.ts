@@ -385,6 +385,8 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
     ]);
     const settled = settleParentAfterAdd(root, X, Y(2000), calendar);
     expect(directDomainIds(settled)).toEqual([D]);
+    // D の改名の後の記録（2250〜2500 年）は、削られて無くなっている。
+    expect(featureAtYear(settled, D, 2300)).toBeUndefined();
     expect(templateFieldsAt(settled, 1500)).toEqual(ORIGINAL);
     expect(templateFieldsAt(settled, 2500)).toEqual(RENAMED);
   });
