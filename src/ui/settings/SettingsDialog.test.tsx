@@ -12,7 +12,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { timePointYear } from '../../domain/time/time-point';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { TIME_CHANGE_SOURCE } from '../state/store';
-import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
+import { DEFAULT_APP_SETTINGS, DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import { SettingsDialog } from './SettingsDialog';
 import {
@@ -48,6 +48,7 @@ function portFrom(store: StoreApi<SessionStore<TestDomain>>): SettingsStorePort 
   return {
     projectSettings: s.projectSettings,
     appSettings: s.appSettings,
+    projectLoadNonce: s.projectLoadNonce,
     updateProjectSetting: s.updateProjectSetting,
     setProjectTimelineRangeYears: s.setProjectTimelineRangeYears,
     updateAppSetting: s.updateAppSetting,
@@ -444,6 +445,7 @@ describe('project settings confirm routes to ONE undoable command (1-4)', () => 
       port: {
         projectSettings: s.projectSettings,
         appSettings: s.appSettings,
+        projectLoadNonce: s.projectLoadNonce,
         updateProjectSetting: updateProjectSetting as SettingsStorePort['updateProjectSetting'],
         setProjectTimelineRangeYears,
         updateAppSetting: s.updateAppSetting,
@@ -1138,5 +1140,62 @@ describe('読み込みの間の確定（B120）', () => {
     fireEvent.click(screen.getByTestId('settings-save'));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(refused).not.toHaveBeenCalled();
+  });
+});
+
+// B215: 設定を開いたまま読み込み・新規で世代の印が動いたら、プロジェクト設定の下書きを作り直す。
+// 板の部品ごとの検査は HelpToolsController.test.tsx（本物の店と結線）。ここは下書きの決まりを見る。
+describe('B215: プロジェクトが替わったときの下書きの作り直し', () => {
+  const portWith = (
+    projectSettings: SettingsStorePort['projectSettings'],
+    projectLoadNonce: number,
+    report: () => void,
+  ): SettingsStorePort => ({
+    projectSettings,
+    appSettings: DEFAULT_APP_SETTINGS,
+    projectLoadNonce,
+    updateProjectSetting: vi.fn(),
+    setProjectTimelineRangeYears: vi.fn(),
+    updateAppSetting: vi.fn(),
+    commitProjectSettingsChange: vi.fn(),
+    reportProjectDraftDiscarded: report,
+  });
+
+  it('確定済みの値は打ちかけではないので、替わっても「捨てた」と言わない', () => {
+    const report = vi.fn();
+    const first = portWith(DEFAULT_PROJECT_SETTINGS, 0, report);
+    const { result, rerender } = renderHook(({ port }) => useSettingsDialog(port, true), {
+      initialProps: { port: first },
+    });
+    act(() => result.current.setProjectField('equatorLengthKm', 12345));
+    // 保存とバックアップの確認待ちなどで、確定したあとも板が開いたままになる経路がある。
+    act(() => {
+      expect(result.current.confirm().status).toBe(CONFIRM_STATUS.Applied);
+    });
+    const next = { ...DEFAULT_PROJECT_SETTINGS, equatorLengthKm: 20000 };
+    rerender({ port: portWith(next, 1, report) });
+    expect(result.current.projectDraft).toBe(next);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('アプリ全体設定の下書きと、その断りの理由は残す（プロジェクト側の理由だけ消す）', () => {
+    const report = vi.fn();
+    const { result, rerender } = renderHook(({ port }) => useSettingsDialog(port, true), {
+      initialProps: { port: portWith(DEFAULT_PROJECT_SETTINGS, 0, report) },
+    });
+    act(() => {
+      result.current.setProjectField('equatorLengthKm', Number.NaN);
+      result.current.setAppField('renderFps', Number.NaN);
+    });
+    act(() => {
+      expect(result.current.confirm().status).toBe(CONFIRM_STATUS.Rejected);
+    });
+    expect(result.current.errors.map((e) => e.field).sort()).toEqual(
+      ['equatorLengthKm', 'renderFps'].sort(),
+    );
+    rerender({ port: portWith(DEFAULT_PROJECT_SETTINGS, 1, report) });
+    expect(result.current.appDraft.renderFps).toBeNaN();
+    expect(result.current.errors.map((e) => e.field)).toEqual(['renderFps']);
+    expect(report).toHaveBeenCalledTimes(1);
   });
 });

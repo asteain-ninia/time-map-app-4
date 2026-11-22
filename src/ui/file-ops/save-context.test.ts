@@ -21,7 +21,6 @@ describe('buildNewProjectContext (教訓 5.36 / 受け入れ基準 4 同時初�
     expect(ctx.backupTarget).toBeNull();
     expect(ctx.metadata).toEqual(EMPTY_PROJECT_METADATA);
     expect(ctx.baseMapId).toBe(PRESET_BASEMAP_ID); // 出界図 (FR-03)
-    expect(ctx.exitGuardEnabled).toBe(true); // 終了確認ガード有効化
   });
 
   it('a new project routes 保存 → 名前を付けて保存 (savePath null)', () => {
@@ -44,7 +43,6 @@ describe('contextForLoadedFile (load establishes a fresh baseline)', () => {
     expect(ctx.backupTarget).toBe('/tmp/world.gimoza');
     expect(ctx.metadata).toEqual({ name: '世界A', description: 'desc' });
     expect(ctx.baseMapId).toBe('user-map');
-    expect(ctx.exitGuardEnabled).toBe(true);
     expect(needsSaveAs(ctx)).toBe(false);
   });
 });
@@ -73,10 +71,9 @@ describe('contextWithoutSaveTarget (HIGH-2 fail-safe: 宛先を取り下げて�
     expect(retracted.backupTarget).toBeNull();
     // A retracted destination routes the next 保存 → 名前を付けて保存 (fresh destination).
     expect(needsSaveAs(retracted)).toBe(true);
-    // Only the destination is retracted — metadata / baseMap / guard are untouched.
+    // Only the destination is retracted — metadata / baseMap are untouched.
     expect(retracted.metadata).toEqual(loaded.metadata);
     expect(retracted.baseMapId).toBe(loaded.baseMapId);
-    expect(retracted.exitGuardEnabled).toBe(loaded.exitGuardEnabled);
   });
 });
 

@@ -3,14 +3,16 @@
 //
 // 教訓 5.36 適用 (spec §D): a new project (and a freshly LOADED project) must
 // initialise NOT just the displayed domain data but, AS THE SAME save context,
-// also: the save-target path, the project metadata, the backup target, and the
-// exit-confirmation guard. This module owns that bundle as ONE immutable value built
-// ONCE (`buildNewProjectContext` / `contextForLoadedFile`), so a path can never be
+// also: the save-target path, the project metadata and the backup target. This module
+// owns that bundle as ONE immutable value built ONCE (`buildNewProjectContext` /
+// `contextForLoadedFile`), so a path can never be
 //「表示だけ差し替えて保存先を取り残す」(受け入れ基準 4). The unsaved-changes flag is NOT
 // part of it: the single dirty truth is the session store's `projectDirty`
 // (spec §B 単一基準 / 教訓 5.30), which the LOAD / NEW reflect sets in the same
 // transition that swaps the domain (clean, except a project opened from a backup
-// generation and repaired, which is not on disk and starts dirty).
+// generation and repaired, which is not on disk and starts dirty). The exit-confirmation
+// guard (FR-107) is likewise not part of it: it is always armed and asks whenever that
+// flag is up.
 //
 // This is pure & framework-free (受け入れ基準 7): the React shell holds an instance
 // and swaps it wholesale; the bundle and its builders are unit-testable with no
@@ -51,15 +53,12 @@ export const EMPTY_PROJECT_METADATA: ProjectMetadata = {
  *   - `backupTarget`: the generation-backup target (= the save path). A new project
  *     has no backup series yet, so it does NOT inherit the previous project's
  *     series (spec §D バックアップ対象). Mirrors `savePath`.
- *   - `exitGuardEnabled`: the exit-confirmation guard is armed for this context
- *     (spec §D 終了確認ガード). Always true so a later edit's dirty state is guarded.
  */
 export interface SaveContext {
   readonly savePath: string | null;
   readonly metadata: ProjectMetadata;
   readonly baseMapId: string;
   readonly backupTarget: string | null;
-  readonly exitGuardEnabled: boolean;
   /**
    * 保存先を **取り下げた** 状態か（{@link contextWithoutSaveTarget}）。
    *
@@ -80,7 +79,7 @@ export interface SaveContext {
 /**
  * Build the save context for a NEW project (spec §D / 教訓 5.36). Initialises ALL
  * fields together: empty path (→ 名前を付けて保存 on first save), empty metadata,
- * the PRESET 出界図 background (FR-03), no backup series, and an armed exit guard. Returns a fresh value each call (no shared mutable default).
+ * the PRESET 出界図 background (FR-03), and no backup series. Returns a fresh value each call (no shared mutable default).
  *
  * The displayed DOMAIN state (地物 0 件の空プロジェクト) is initialised by the
  * caller against the domain/persistence empty-project factory and committed in the
@@ -170,7 +169,6 @@ export function buildNewProjectContext(): SaveContext {
     // FR-03: a new project shows the preset 出界図 as its background.
     baseMapId: PRESET_BASEMAP_ID,
     backupTarget: null,
-    exitGuardEnabled: true,
     // 保存先が無いのは「まだ決めていない」からで、取り下げたからではない。
     destinationRetracted: false,
     restoredFrom: null,
@@ -180,8 +178,7 @@ export function buildNewProjectContext(): SaveContext {
 /**
  * Build the save context for a successfully LOADED file (spec §D 同じ保存文脈). The
  * load establishes a new save baseline: the load path becomes the save path AND
- * the backup target, and metadata + base-map come from the file. The exit guard
- * stays armed.
+ * the backup target, and metadata + base-map come from the file.
  */
 export function contextForLoadedFile(args: {
   readonly path: string;
@@ -193,7 +190,6 @@ export function contextForLoadedFile(args: {
     metadata: args.metadata,
     baseMapId: args.baseMapId,
     backupTarget: args.path,
-    exitGuardEnabled: true,
     destinationRetracted: false,
     restoredFrom: null,
   };
@@ -218,7 +214,6 @@ export function contextForRestoredBackup(args: {
     metadata: args.metadata,
     baseMapId: args.baseMapId,
     backupTarget: null,
-    exitGuardEnabled: true,
     destinationRetracted: false,
     restoredFrom: args.restoredFrom,
   };
@@ -248,7 +243,7 @@ export function contextAfterSave(context: SaveContext, savedPath: string): SaveC
  * a plain 保存 would then atomic-write THIS project's content to the PREVIOUS file's path.
  * Nulling `savePath` (and its mirror `backupTarget`) makes {@link needsSaveAs} true, so
  * main is asked for a fresh destination instead of silently targeting the wrong file. The
- * rest of the context (metadata / baseMapId / exit guard) is untouched — only the
+ * rest of the context (metadata / baseMapId) is untouched — only the
  * destination is retracted. Returns a new value (immutable).
  */
 export function contextWithoutSaveTarget(context: SaveContext): SaveContext {

@@ -2265,30 +2265,19 @@ export function createSessionStore<S>(
     },
 
     reflectLoadedProject(nextDomain, settings) {
-      // ATOMIC reflect (bughunt2): derive the timeline BEFORE any set() so the only
+      // ATOMIC reflect (bughunt2): derive the timeline BEFORE any mutation so the only
       // step that can throw (deriveTimelineState on an inverted range) cannot leave
       // the store half-applied. A two-call form (swap the domain, then the settings)
       // would swap the domain first, so a throw there would strand the NEW
       // domain alongside the OLD settings/range. Here, if the incoming settings are
-      // invalid we throw with NOTHING mutated; on success the domain swap, session
-      // discard, settings hydrate, and derived range/time all land in ONE set().
-      // A LOAD / NEW is a fresh CLEAN baseline (domain swap + session discard +
-      // settings reflect in one step); record the new domain AND the effective settings as
-      // the saved reference so an undo / redo back to it reads clean (bughunt 全 undo
-      // dirty + settings, bughunt2). The settings half must be the EFFECTIVE (post-
-      // swap) values — incoming slice or kept current — not the live store values that
-      // this same set() replaces.
+      // invalid we throw with NOTHING mutated — neither the store nor the saved baseline
+      // below; on success the domain swap, session discard, settings hydrate, and derived
+      // range/time all land in ONE set().
       const effectiveProject =
         settings.projectSettings ?? get().projectSettings;
       // 増分 8D の手直し: 中身がどのファイルにも無い（世代から開いて修復した）なら、clean の
       // 基準点を作らない（savedDomain = null は「一度も保存していない」＝決して clean にならない）。
       const notOnDisk = settings.notOnDisk === true;
-      savedDomain = notOnDisk ? null : nextDomain;
-      savedProjectSettings = effectiveProject;
-      savedBundle = settings.ledgerBundle ?? null;
-      // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
-      // byte-replace dirty flag (F2 点4; markProjectSaved does the same for a save).
-      baseMapBytesDirtySinceSave = false;
       // The selection is cleared to EMPTY in this same set(), so derive the range against
       // EMPTY_SELECTION (the post-reset selection) — the exact result of clearing the
       // session first and deriving the range second.
@@ -2307,6 +2296,20 @@ export function createSessionStore<S>(
         // passed for signature symmetry (the single funnel, 教訓 5.6).
         timelineDisplayHeal,
       );
+      // A LOAD / NEW is a fresh CLEAN baseline (domain swap + session discard +
+      // settings reflect in one step); record the new domain AND the effective settings as
+      // the saved reference so an undo / redo back to it reads clean (bughunt 全 undo
+      // dirty + settings, bughunt2). The settings half must be the EFFECTIVE (post-
+      // swap) values — incoming slice or kept current — not the live store values that
+      // this same set() replaces. Written only AFTER the derive above succeeded: a reflect
+      // that throws must not leave the baseline pointing at the rejected project, or a later
+      // undo would decide 未保存 against content that never reached the screen.
+      savedDomain = notOnDisk ? null : nextDomain;
+      savedProjectSettings = effectiveProject;
+      savedBundle = settings.ledgerBundle ?? null;
+      // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
+      // byte-replace dirty flag (F2 点4; markProjectSaved does the same for a save).
+      baseMapBytesDirtySinceSave = false;
       set({
         // -- new domain + discarded session state (教訓 5.2 全経路で破棄, 受け入れ基準 4 同時初期化).
         // selection/tool/mode/focus from the OLD project cannot survive: a stale id

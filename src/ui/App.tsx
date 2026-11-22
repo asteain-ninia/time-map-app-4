@@ -886,7 +886,9 @@ export function App(): JSX.Element {
   useEffect(() => {
     if (!dragCancelledByLoadRef.current) return;
     dragCancelledByLoadRef.current = false;
-    statusMessageStore.notice(APP_STRINGS.dragCancelledByProject);
+    // 読み込みは反映の直後に状態行を消してから結果（修復した件数など）を出すので、いま出ている文は同じ
+    // 読み込みのもの。上書きせず後ろへ続ける（捨てた打ちかけの知らせと同じ。B215）。
+    statusMessageStore.noticeAfter(APP_STRINGS.dragCancelledByProject);
   }, [dragLoadNonce, statusMessageStore]);
   // 打ちかけを黙って消さない（設計書 §D.4.1 / §H.5 の「直前の結果」）。
   // 下書きを捨てた文（続いて対象を手放したら、同じ文の後ろへ続ける。B134）。
@@ -950,7 +952,9 @@ export function App(): JSX.Element {
           return;
         }
         case DRAFT_LOSS_CAUSE.ProjectSwitched:
-          statusMessageStore.notice(DRAFT_DISCARD_STRINGS.projectSwitchedDiscarded(what));
+          // 読み込み・新規は状態行を消してから反映の結果（修復した件数など）を出すので、いま出ている文は
+          // 同じ読み込みのもの。上書きせず後ろへ続ける（描く道具と設定の板が同時に捨てても両方読める。B215）。
+          statusMessageStore.noticeAfter(DRAFT_DISCARD_STRINGS.projectSwitchedDiscarded(what));
           return;
         case DRAFT_LOSS_CAUSE.SelectionMoved:
           selectionDiscardNoticeRef.current = what;
@@ -5368,6 +5372,7 @@ export function App(): JSX.Element {
               onRequestBasemapReplace={handleRequestBasemapReplace}
               onCommitProjectSettingsChange={commitProjectSettingsChange}
               basemapStaging={basemapStaging}
+              onDraftLost={onToolDraftLost}
               onModalOpenChange={setHelpModalOpen}
             />
             {/* 第6工程 NOTE: the six TOOL controllers (add / knife / merge / reparent /

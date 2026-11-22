@@ -28,13 +28,14 @@
 // 通ってしまう）ので、**書き込みが起きるこの confirm() でもう一度確かめる**。
 // アプリ全体設定（FR-110）は所有者裁定どおり「読むだけ」でも変更できる。
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type {
-  AppSettingKey,
-  AppSettings,
-  ProjectSettingKey,
-  ProjectSettings,
+import {
+  APP_SETTING_KEYS,
+  type AppSettingKey,
+  type AppSettings,
+  type ProjectSettingKey,
+  type ProjectSettings,
 } from '../state/settings';
 import { APP_STRINGS } from '../shell/strings';
 
@@ -58,6 +59,12 @@ export interface SettingsStorePort {
   readonly projectSettings: ProjectSettings;
   /** Current committed APP settings (the baseline). */
   readonly appSettings: AppSettings;
+  /**
+   * 読み込み・新規で動く世代の印（店の `projectLoadNonce`）。変わったら、プロジェクト設定の下書きを
+   * いまの {@link projectSettings} で作り直す（B215）。前のプロジェクトの値を残すと、入力欄が前の値の
+   * まま出て、［保存］がその値を新しいプロジェクトへ入れる。
+   */
+  readonly projectLoadNonce: number;
   /** U16: write ONE project setting (dirty-marks the project, notifies, 教訓 5.35). */
   updateProjectSetting<K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]): void;
   /**
@@ -94,6 +101,11 @@ export interface SettingsStorePort {
   hasStagedBaseMap?(): boolean;
   /** 置いてある背景地図の画像を捨てる（［キャンセル］・閉じるとき）。 */
   discardStagedBaseMap?(): void;
+  /**
+   * プロジェクトが替わって、プロジェクト設定の打ちかけを捨てたことを言う（B215）。打ちかけが無ければ
+   * 呼ばない。描く道具が打ちかけを捨てたときと同じく、状態行の「直前の結果」へ出す（B112）。
+   */
+  reportProjectDraftDiscarded?(): void;
 }
 
 // --- Confirm outcome (テスト可能な戻り値, 教訓 5.26) --------------------------
@@ -168,6 +180,23 @@ export function useSettingsDialog(
   const [projectDraft, setProjectDraft] = useState<ProjectSettings>(store.projectSettings);
   const [appDraft, setAppDraft] = useState<AppSettings>(store.appSettings);
   const [errors, setErrors] = useState<readonly SettingsValidationError[]>([]);
+
+  // B215: プロジェクト設定の下書きの世代と、打ちかけかどうかを比べる相手（作ったとき、または最後に
+  // 確定したときの値）。読み込み・新規で世代が動いたら、下書きをいまのプロジェクトの値で作り直す。
+  // 打ちかけ（比べる相手から変えた欄）があれば、捨てたと言う。確定した値は打ちかけではない
+  // （保存とバックアップの確認待ちで、確定したあとも板が開いたままになる）。アプリ全体設定の下書きと
+  // その断りの理由はプロジェクトに属さない（1-3）ので残し、それ以外の理由（捨てた下書きへの理由・
+  // 読み込みの間の断り）は消す。
+  const seedRef = useRef({ nonce: store.projectLoadNonce, settings: store.projectSettings });
+  useEffect(() => {
+    const seed = seedRef.current;
+    if (seed.nonce === store.projectLoadNonce) return;
+    const typed = changedProjectKeys(seed.settings, projectDraft).length > 0;
+    seedRef.current = { nonce: store.projectLoadNonce, settings: store.projectSettings };
+    setProjectDraft(store.projectSettings);
+    setErrors((prev) => prev.filter(isAppSettingError));
+    if (typed) store.reportProjectDraftDiscarded?.();
+  }, [store, projectDraft]);
 
   const setProjectField = useCallback(
     <K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]) => {
@@ -286,6 +315,9 @@ export function useSettingsDialog(
     for (const key of changedApp) {
       writeApp(store, appV.value, key);
     }
+    // 確定した下書きは、このあとプロジェクトが替わっても打ちかけではない（B215）。比べるのは
+    // 下書きそのもの（検査で整えた値と比べると、整えただけの欄を打ちかけと読む）。
+    seedRef.current = { nonce: seedRef.current.nonce, settings: projectDraft };
 
     setErrors([]); // A successful confirm clears the reason (教訓 5.12).
     const status =
@@ -299,6 +331,7 @@ export function useSettingsDialog(
     // Discard the transient draft on the cancel path (教訓 5.2). Re-seed from the
     // committed baseline; clear the rejection reason (explicit close契機, 教訓 5.12).
     setProjectDraft(store.projectSettings);
+    seedRef.current = { nonce: store.projectLoadNonce, settings: store.projectSettings };
     setAppDraft(store.appSettings);
     setErrors([]);
     // 選んだだけで［保存］していない背景地図の画像も捨てる（1-4）。
@@ -312,6 +345,11 @@ export function useSettingsDialog(
 const LOAD_REFUSAL_ERRORS: readonly SettingsValidationError[] = [
   { field: 'documentLoad', message: APP_STRINGS.editRefusedDuringLoad },
 ];
+
+/** アプリ全体設定の欄への断りの理由か（プロジェクトが替わっても残す。B215）。 */
+function isAppSettingError(error: SettingsValidationError): boolean {
+  return (APP_SETTING_KEYS as readonly string[]).includes(error.field);
+}
 
 /** The two timeline-range bound keys, written atomically (finding bughunt2). */
 function isTimelineKey(key: ProjectSettingKey): boolean {
