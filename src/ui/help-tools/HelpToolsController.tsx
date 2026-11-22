@@ -190,6 +190,15 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
     };
   }, [view, onModalOpenChange]);
 
+  // B180: 選んで置いた背景地図の画像は、設定を開いているあいだだけ地図に出る。設定がどの経路で
+  // 閉じても（［キャンセル］を通らない、読むだけでの［保存］・別の画面への切り替え・部品が外れる、でも）
+  // 置いたものをここ 1 か所で捨てる。［保存］で確定したあとは置き場が空なので、何も起きない。
+  const basemapStaging = props.basemapStaging;
+  useEffect(() => {
+    if (view !== HELP_VIEW.Settings || basemapStaging === undefined) return undefined;
+    return () => basemapStaging.discard();
+  }, [view, basemapStaging]);
+
   const close = (): void => setView(HELP_VIEW.None);
 
   switch (view) {

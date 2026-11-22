@@ -1858,7 +1858,7 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
 });
 
 describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
-  it('1-4: 選んだ画像は置くだけで地図は変わらず、確定（根の背景地図の参照の入れ替え）で表示・保存のバイトが合い、戻すと元のバイトへ戻る', async () => {
+  it('1-4: 選んだ画像は置くだけで店の背景地図は変わらず、確定（根の背景地図の参照の入れ替え）で表示・保存のバイトが合い、戻すと元のバイトへ戻る', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
     const png = validPng();
@@ -1889,7 +1889,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
 
     await act(async () => { await run!(); });
 
-    // 選んだだけ: 地図も未保存の印もバイトも動かない。置いてある。
+    // 選んだだけ: 店の背景地図も未保存の印もバイトも動かない。置いてある（地図には置き場から出す＝B180）。
     expect(store.getState().domain.baseMap.source).toBe(PRESET_BASEMAP_ID);
     expect(store.getState().projectDirty).toBe(false);
     expect(onBaseMapImageChange).not.toHaveBeenCalled();
@@ -1915,6 +1915,104 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     // 取り消し（根が元の参照へ戻る）: 表示・保存のバイトも元へ戻る。
     act(() => { store.getState().setDomainState(before); });
     expect(onBaseMapImageChange).toHaveBeenLastCalledWith(original);
+  });
+
+  it('B180: 選んで置いただけ（地図に出しているあいだ）の上書き保存は元のバイトを書き、捨てても未保存の印・表示用のバイトは動かない', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const png = validPng();
+    const saved: SaveRequest[] = [];
+    const save = vi.fn(async (req: SaveRequest) => { saved.push(req); return { ok: true as const, path: '/tmp/p.gimoza' }; });
+    const api = makeApi({ openImage: vi.fn(async () => png), save, saveAs: save });
+    let run: (() => Promise<void>) | null = null;
+    const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
+    const onBaseMapImageChange = vi.fn();
+    const staging = new BasemapStaging();
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+        registerBasemapReplace={registerBasemapReplace} onBaseMapImageChange={onBaseMapImageChange}
+        basemapStaging={staging} />,
+    );
+    const original = staging.readCurrentBytes()!;
+    const domainBefore = store.getState().domain;
+
+    await act(async () => { await run!(); });
+    // 地図に出るのは置いたもの（表示の読み口が置き場を読む）。店・保存用・表示用のバイトは元のまま。
+    expect(staging.peek()?.bytes).toBe(png);
+    expect(staging.readCurrentBytes()).toBe(original);
+    expect(store.getState().domain).toBe(domainBefore);
+    expect(store.getState().projectDirty).toBe(false);
+
+    // 置いているあいだの上書き保存: 書くのは元の背景地図（選んだ画像は混ざらない）。
+    await dispatchSave(registry);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.baseMapImage).toBe(original);
+    expect(saved[0]!.baseMapImage).not.toBe(png);
+    expect(staging.peek()?.bytes).toBe(png);
+
+    // 捨てる（［キャンセル］・Esc・×）: 何も残らない。
+    act(() => { staging.discard(); });
+    expect(staging.peek()).toBeNull();
+    expect(staging.readCurrentBytes()).toBe(original);
+    expect(store.getState().domain).toBe(domainBefore);
+    expect(store.getState().projectDirty).toBe(false);
+    expect(onBaseMapImageChange).not.toHaveBeenCalled();
+  });
+
+  // B180: 置いた画像は設定を開いているあいだ地図に出る。設定を開いたまま別のプロジェクトへ替わったら
+  // （ファイルを落として読み込む・新規）、置いたものを捨てる。残ると、前に選んだ画像が別のプロジェクトの
+  // 上に出たままになり、設定の［保存］でそのプロジェクトへ入ってしまう。
+  describe('B180: 置いたまま別のプロジェクトへ替わったら、置いた画像を捨てる', () => {
+    async function mountAndStage(apiOverrides: Parameters<typeof makeApi>[0] = {}): Promise<{
+      registry: CommandRegistry;
+      staging: BasemapStaging;
+      handlers: FileDropHandlers;
+    }> {
+      const store = makeStore();
+      const registry = new CommandRegistry();
+      const api = makeApi({ openImage: vi.fn(async () => validPng()), ...apiOverrides });
+      let run: (() => Promise<void>) | null = null;
+      const registerBasemapReplace: BasemapReplaceHook = (r) => { run = r; return () => {}; };
+      let handlers: FileDropHandlers | null = null;
+      const registerDropTarget: DropTargetHook = (h) => { handlers = h; return () => {}; };
+      const staging = new BasemapStaging();
+      render(
+        <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
+          registerBasemapReplace={registerBasemapReplace} registerDropTarget={registerDropTarget}
+          onBaseMapImageChange={vi.fn()} basemapStaging={staging} />,
+      );
+      await act(async () => { await run!(); });
+      expect(staging.has()).toBe(true);
+      return { registry, staging, handlers: handlers! };
+    }
+    const dropEvent = (): React.DragEvent =>
+      ({
+        preventDefault: vi.fn(),
+        dataTransfer: { files: [Object.assign(new File([], 'p.gimoza'), { path: '/abs/p.gimoza' })] },
+      }) as unknown as React.DragEvent;
+
+    it('落としたファイルの読み込みが反映されたら捨てる', async () => {
+      const loadDropped = vi.fn(async () => okLoad());
+      const { staging, handlers } = await mountAndStage({ loadDropped });
+      await act(async () => { handlers.onDrop(dropEvent()); });
+      await waitFor(() => expect(loadDropped).toHaveBeenCalled());
+      await waitFor(() => expect(staging.has()).toBe(false));
+    });
+
+    it('新規でも捨てる', async () => {
+      const { registry, staging } = await mountAndStage();
+      await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
+      await waitFor(() => expect(staging.has()).toBe(false));
+    });
+
+    it('読み込みが修復の中止で反映されなかったら、置いたものは残る（プロジェクトは替わっていない）', async () => {
+      const { staging, handlers } = await mountAndStage({ loadDropped: vi.fn(async () => brokenLoad()) });
+      await act(async () => { handlers.onDrop(dropEvent()); });
+      await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
+      await act(async () => { fireEvent.click(screen.getByTestId('repair-abort')); });
+      await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument());
+      expect(staging.has()).toBe(true);
+    });
   });
 
   it('F1: a basemap replace is DROPPED while a load holds the file-ops mutex (repair dialog open)', async () => {

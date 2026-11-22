@@ -1239,6 +1239,7 @@ export function App(): JSX.Element {
       rendererRef,
       zoomRangeRef,
       baseMapImageRef,
+      basemapStaging,
       fitCameraToFeatureRef,
       fitCameraToAllRef,
       zoomMapRef,

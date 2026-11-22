@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { BasemapStaging } from './basemap-staging';
+import { BasemapStaging, displayedBaseMapInput } from './basemap-staging';
 
 const META = { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 };
 const item = { source: 's', meta: META, bytes: new Uint8Array([1]) };
@@ -30,5 +30,64 @@ describe('BasemapStaging', () => {
     expect(s.has()).toBe(false);
     s.stage(item, second);
     expect(s.has()).toBe(true);
+  });
+});
+
+// B180 の残り: 選んだ画像は、設定を開いているあいだだけ地図に出す。出すのは置いてあるあいだだけで、
+// 店・保存用のバイトには触らない（表示の読み口が「置いたもの、無ければ確定済み」を読む）。
+describe('B180: 置いてある背景地図を、表示の読み口が優先して読む', () => {
+  const committed = { source: '', meta: META };
+  const committedBytes = new Uint8Array([9]);
+  const other = { source: 't', meta: META, bytes: new Uint8Array([2]) };
+
+  it('置いていなければ、確定済みの参照とバイトを読む', () => {
+    const s = new BasemapStaging();
+    expect(displayedBaseMapInput(committed, committedBytes, s.peek())).toEqual({
+      source: '',
+      meta: META,
+      bytes: committedBytes,
+    });
+  });
+
+  it('置いたら、置いたものの参照・範囲・バイトの 3 つを読む（読んでも置いたものは残る）', () => {
+    const s = new BasemapStaging();
+    s.stage(item, s.begin());
+    const shown = displayedBaseMapInput(committed, committedBytes, s.peek());
+    expect(shown.source).toBe('s');
+    expect(shown.bytes).toBe(item.bytes);
+    expect(s.has()).toBe(true);
+  });
+
+  it('選び直したら、最後に選んだものを読む', () => {
+    const s = new BasemapStaging();
+    s.stage(item, s.begin());
+    s.stage(other, s.begin());
+    expect(displayedBaseMapInput(committed, committedBytes, s.peek()).bytes).toBe(other.bytes);
+  });
+
+  it('捨てたら、確定済みへ戻る', () => {
+    const s = new BasemapStaging();
+    s.stage(item, s.begin());
+    s.discard();
+    expect(displayedBaseMapInput(committed, committedBytes, s.peek()).bytes).toBe(committedBytes);
+  });
+
+  it('置いた・捨てた・取り出したときに、描き直しの合図を出す（何も変わらないときは出さない）', () => {
+    const s = new BasemapStaging();
+    const seen: (Uint8Array | null)[] = [];
+    const stop = s.subscribe(() => seen.push(s.peek()?.bytes ?? null));
+    s.discard(); // 置いていない
+    const stale = s.begin();
+    s.begin();
+    s.stage(item, stale); // 古い回
+    expect(seen).toEqual([]);
+    s.stage(item, s.begin());
+    s.discard();
+    s.stage(other, s.begin());
+    s.take();
+    expect(seen).toEqual([item.bytes, null, other.bytes, null]);
+    stop();
+    s.stage(item, s.begin());
+    expect(seen).toHaveLength(4);
   });
 });

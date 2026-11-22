@@ -35,6 +35,7 @@ import { DEFAULT_GRID_STYLE, type GridStyle } from '../../../render/grid-layer';
 import { coerceGridSpacing } from '../../../domain/basemap/index';
 import type { FeatureId } from '../../../domain/ids';
 import type { E2EFrameSummary } from './observation';
+import { displayedBaseMapInput, type BasemapStaging } from '../../file-ops/basemap-staging';
 import type { MountStore, MountTransients } from './shared';
 
 /** {@link createMountRender} の入力。 */
@@ -51,6 +52,11 @@ export interface MountRenderOptions {
   readonly zoomRangeRef: MutableRefObject<ZoomRange | null>;
   /** S7 出界図 — 読み込んだ下地画像のバイト列。 */
   readonly baseMapImageRef: MutableRefObject<Uint8Array>;
+  /**
+   * 設定で選んで［保存］を待っている背景地図の置き場（B180）。置いてあるあいだは、それを地図に出す。
+   * 置き場が変わったら描き直す。
+   */
+  readonly basemapStaging: Pick<BasemapStaging, 'peek' | 'subscribe'>;
   /** HB5-3 錨起点の視点合わせ（ここで実体を入れる）。 */
   readonly fitCameraToFeatureRef: MutableRefObject<((featureId: FeatureId) => void) | null>;
   /** 全体表示（ここで実体を入れる）。 */
@@ -100,6 +106,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     rendererRef,
     zoomRangeRef,
     baseMapImageRef,
+    basemapStaging,
     fitCameraToFeatureRef,
     fitCameraToAllRef,
     zoomMapRef,
@@ -310,12 +317,18 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     // for the実機 report「海岸線と地物が南北にズレる」: the preset SVG's land was
     // normalized to a different height than the project image, so features drew
     // shifted; painting the project's own image removes the shift.
-    baseMap: () => {
-      const bm = store.getState().domain.baseMap;
-      return { source: bm.source, meta: bm.meta, bytes: baseMapImageRef.current };
-    },
+    // B180: 設定で選んで置いてある画像があれば、設定を開いているあいだはそれを出す（店と保存用の
+    // バイトには触らない。捨てれば確定済みへ戻る）。
+    baseMap: () =>
+      displayedBaseMapInput(
+        store.getState().domain.baseMap,
+        baseMapImageRef.current,
+        basemapStaging.peek(),
+      ),
   });
   rendererRef.current = ports;
+  // B180: 置き場が変わったら（選んだ・捨てた・確定で取り出した）描き直す。
+  const unsubscribeBasemapStaging = basemapStaging.subscribe(() => ports.redraw());
   // Apply any clamp range supplied before mount (FR-10 即時反映).
   if (zoomRangeRef.current !== null) ports.setZoomRange(zoomRangeRef.current);
 
@@ -457,6 +470,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
 
   const dispose = (): void => {
     unsubscribe?.();
+    unsubscribeBasemapStaging();
     redrawScheduler.dispose();
     ports.dispose();
     rendererRef.current = null;
