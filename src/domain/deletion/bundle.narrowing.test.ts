@@ -272,6 +272,21 @@ describe('関わらない系列は束に載せず、そのまま返す（B177）
     expect([...out.deleted]).toEqual([target]);
   });
 
+  it('入口の答えを値で固定する: ただ 1 件の子を消すと集約地物も消え、関係の無い面は残る', () => {
+    // 上の比べる検査は、絞った結果と全部を載せた結果が同じことしか見ない（両方が同じように
+    // 壊れても通る）。ここは系列・消えた地物・残った地物を値で持つ。
+    const histories = [
+      history('F', [{ year: 1000, features: [aggregate('F', ['T'])], vertices: [] }]),
+      plainLeaf('T', 0, [1000], 'F'),
+      plainLeaf('S', 40, [1000]),
+    ];
+    const out = deleteFeatureFromHistories(histories, fid('T'), calendar)!;
+    expect(out.histories.map((h) => h.featureId)).toEqual([fid('S')]);
+    expect(out.histories[0]).toBe(histories[2]);
+    expect([...out.deleted].sort()).toEqual([fid('F'), fid('T')]);
+    expect([...out.survived]).toEqual([fid('S')]);
+  });
+
   it('集約地物と、親を持つ地物の系列は関わる（親として指されるだけの面は関わらない）', () => {
     const histories = [
       plainLeaf('T', 0, [1000]),
