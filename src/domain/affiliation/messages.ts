@@ -63,6 +63,15 @@ export const MSG_AFFILIATION_REMAINDER_MISMATCH =
 export const MSG_AFFILIATION_DIFF_FAILED =
   '上位領域から下位領域のぶんを引いた残りの形を計算できなかったので確定しませんでした。別の上位領域を選ぶか、上位領域の形を分けてからやり直してください。';
 
+/**
+ * 確定の年ではなく **後の年** の形から直轄領を作れない（`direct-domain-refusal.ts`）。行き先は、
+ * 下位領域を持つ全部の年で集約地物 ＋ 直轄領に作り替えるので、作れない年が 1 つでもあれば確定しない。
+ * `year` はその形が始まる年、`name` は行き先（上位領域にする地物）のその年の名前。
+ */
+export function msgAffiliationLaterDirectDomain(year: string, name: string): string {
+  return `${year}の「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、所属変更を確定しませんでした。${year}へ移動して、「${name}」とその下位領域にする地物の形を直すか、別の上位領域を選んでから、やり直してください。`;
+}
+
 /** 想定外の内部不整合 (開発者向け)。 */
 export const MSG_AFFILIATION_INTERNAL =
   '内部処理で想定外の問題が発生しました。お手数ですが開発者へ報告してください。';

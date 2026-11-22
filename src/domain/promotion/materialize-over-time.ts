@@ -386,6 +386,27 @@ export interface MaterializeOverTimeOptions {
 }
 
 /**
+ * 作り替えられなかった年と、その年の末端と、止まった段。`resolve` は末端と子を合わせた形が解けない、
+ * `area-mismatch` は作り替えの前後で面積が合わない。ほかは `buildDirectDomainForLeaf` の段（`children` は
+ * 子の形が解けない。ほかは末端の形か、末端から子を引く計算）。
+ */
+export interface DirectDomainOverTimeFailure {
+  /** 作り替えられなかった区間の始まり。 */
+  readonly at: TimePoint;
+  /** その年の記録にある末端（`targetId`）。 */
+  readonly leaf: LeafFeature;
+  readonly stage: 'resolve' | 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
+}
+
+/** {@link tryMaterializeDirectDomainOverTime} の結果。 */
+export type MaterializeOverTimeResult =
+  | { readonly kind: 'materialized'; readonly project: DomainProject }
+  /** 子を持つ末端の錨が 1 つも無い（することが無い）。 */
+  | { readonly kind: 'no-children' }
+  /** 形が解けない・面積が保てない錨があった（何も書き換えていない）。 */
+  | { readonly kind: 'failed'; readonly failure: DirectDomainOverTimeFailure };
+
+/**
  * `targetId` が「子を持つ末端」として載っている **全部の錨** で、末端を集約地物に作り替え、直轄領
  * （元の形 − 子の和）を下位領域として足す。直轄領は 1 つの id で、作り替えた区間ごとに錨を持つ自分の系列。
  * 子を持つ末端の錨が無ければ、または形が解けない・面積が保てない錨が 1 つでもあれば、入力を **そのまま**
@@ -397,6 +418,20 @@ export function materializeDirectDomainOverTime(
   calendar: Calendar,
   options: MaterializeOverTimeOptions = {},
 ): DomainProject {
+  const result = tryMaterializeDirectDomainOverTime(input, targetId, calendar, options);
+  return result.kind === 'materialized' ? result.project : input;
+}
+
+/**
+ * {@link materializeDirectDomainOverTime} と同じ 1 本で、作り替えられなかったときに **どの年のどの段で**
+ * 止まったかを返す（所属変更の確定が、断る文に年と地物の名前を入れるのに使う）。
+ */
+export function tryMaterializeDirectDomainOverTime(
+  input: DomainProject,
+  targetId: FeatureId,
+  calendar: Calendar,
+  options: MaterializeOverTimeOptions = {},
+): MaterializeOverTimeResult {
   return materializeWithForcedSplits(input, targetId, calendar, options, []);
 }
 
@@ -419,7 +454,7 @@ function materializeWithForcedSplits(
   calendar: Calendar,
   options: MaterializeOverTimeOptions,
   forced: readonly TimePoint[],
-): DomainProject {
+): MaterializeOverTimeResult {
   // 使い回すのは、**どの年も** `targetId` の直轄領のままの系列だけ。別の上位領域へ所属変更された年がある直轄領を
   // 使い回すと、その年からの記録（別の上位領域の下位領域としての記録）を新しい区間で上書きしてしまう
   // （2026-11-08 の GPT の審査 1）。そのときは新しい直轄領を採番する（直轄領が 2 つになるが、記録は残る）。
@@ -506,15 +541,23 @@ function materializeWithForcedSplits(
         const { features, store, childIds } = children;
         const forest = buildForest(features);
 
+        const failed = (
+          stage: DirectDomainOverTimeFailure['stage'],
+          recorded: LeafFeature = here,
+        ): MaterializeOverTimeResult => ({
+          kind: 'failed',
+          failure: { at: atTime, leaf: recorded, stage },
+        });
         const leaf = features.find((f) => f.id === targetId);
-        if (leaf === undefined || leaf.kind !== FEATURE_KIND.Leaf) return input; // 守り。
+        if (leaf === undefined || leaf.kind !== FEATURE_KIND.Leaf) return failed('resolve'); // 守り。
 
         // 作り替える前の面積: 子を持つ末端は「元の形 ∪ 子の和」に解ける（resolve-shape）。
         const areaBefore = resolveFeatureArea(forest, store, targetId);
-        if (areaBefore.status !== 'ok') return input;
+        if (areaBefore.status !== 'ok') return failed('resolve', leaf);
 
         const result = buildDirectDomainForLeaf(leaf, forest, childIds, store, ports, undefined, mintedEarlier);
-        if (result.kind === 'unresolved') return input; // 差分が解けない → 何もしない（元の形を黙って失わない）。
+        // 差分が解けない → 何も書き換えない（元の形を黙って失わない）。
+        if (result.kind === 'unresolved') return failed(result.stage, leaf);
 
         let directDomain: LeafFeature | undefined;
         let newVertices: readonly Vertex[] = [];
@@ -546,8 +589,9 @@ function materializeWithForcedSplits(
         const afterStore =
           directDomain !== undefined ? createVertexStore([...store.byId.values(), ...newVertices]) : store;
         const areaAfter = resolveFeatureArea(buildForest(afterFeatures), afterStore, targetId);
-        if (areaAfter.status !== 'ok') return input;
-        if (!areasEqualWithinTolerance(areaBefore.area, areaAfter.area)) return input; // 面積が減る → 何もしない。
+        if (areaAfter.status !== 'ok') return failed('resolve', leaf);
+        // 面積が減る → 何も書き換えない。
+        if (!areasEqualWithinTolerance(areaBefore.area, areaAfter.area)) return failed('area-mismatch', leaf);
 
         // 片の中で直轄領の要る・要らないや子の顔ぶれが変わったら、集約地物の子の並びが 1 本の錨では表せない。
         // その年で親の錨も割ってやり直す。
@@ -559,7 +603,10 @@ function materializeWithForcedSplits(
         }
         built.push({ start: atTime, end: subEnd, directDomain, vertices: newVertices });
       }
-      if (promoted === undefined) return input; // 守り（小区間は必ず 1 つはある）。
+      if (promoted === undefined) {
+        // 守り（小区間は必ず 1 つはある）。
+        return { kind: 'failed', failure: { at: entry.start, leaf: here, stage: 'resolve' } };
+      }
 
       promotions.push({ historyIndex: hi, entryIndex: ei, promoted });
       for (const b of built) {
@@ -576,7 +623,7 @@ function materializeWithForcedSplits(
     return materializeWithForcedSplits(input, targetId, calendar, options, [...forced, ...newForced]);
   }
 
-  if (promotions.length === 0) return input; // どの錨でも子を持つ末端ではなかった。
+  if (promotions.length === 0) return { kind: 'no-children' }; // どの錨でも子を持つ末端ではなかった。
 
   const promotionByKey = new Map<string, Feature>();
   for (const p of promotions) promotionByKey.set(`${p.historyIndex}:${p.entryIndex}`, p.promoted);
@@ -632,5 +679,5 @@ function materializeWithForcedSplits(
     }
   }
 
-  return { ...project, histories };
+  return { kind: 'materialized', project: { ...project, histories } };
 }

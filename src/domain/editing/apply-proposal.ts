@@ -57,6 +57,7 @@ import {
 import { idToString, type FeatureId, type VertexId } from '../ids';
 import {
   FEATURE_KIND,
+  featureDisplayName,
   pruneVertexStore,
   referencedVertexIds,
   withColor,
@@ -86,6 +87,7 @@ import {
   endEmptiedTails,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
 } from '../affiliation/interval-edit';
+import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { applyParentCarry, planParentCarry } from '../affiliation/parent-carry';
 import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
 import { liesMidEdge } from '../knife/split-geometry';
@@ -96,7 +98,7 @@ import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds, materializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import { collectRawIds, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 
 // --- deterministic anchor id (repeatable purity) ----------------------------
 
@@ -1965,7 +1967,9 @@ export function toAffiliationEditProposal(
  * its after-state: 手順 3c turns it into 集約地物 ＋ 直轄領 in every record that has children,
  * through the same `materializeDirectDomainOverTime` the load repair and the add settle use
  * (the proposal's 直轄領 is the template for its id / name / colour). Pure: returns a NEW
- * project (throws on an internal inconsistency, which U13 turns into a refusal).
+ * project (throws on an internal inconsistency, which U13 turns into a refusal; a 後の年 whose
+ * shape yields no 直轄領 throws {@link AffiliationDirectDomainError}, which the live guard turns
+ * into a refusal naming the year and the feature).
  */
 export function applyAffiliationProposal(
   root: DomainProject,
@@ -2079,19 +2083,28 @@ export function applyAffiliationProposal(
   // 3c. 手順 3b で子の後の記録が行き先を指すようになってから、行き先の形を持つ末端を、子を持つ全部の錨で
   // 集約地物 ＋ 直轄領に作り替える（上の `promotedLeafIds` の注記）。直轄領は提案が作ったもの（id・名前・色）を
   // 型にする。作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を
-  // 持つ末端を黙って確定しない。U13 の守りが内部エラーの断りに変える）。
+  // 持つ末端を黙って確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
+  // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);
-    const promoted = materializeDirectDomainOverTime(
+    const result = tryMaterializeDirectDomainOverTime(
       withHistories(root, histories),
       leafId,
       calendar,
       template === undefined ? {} : { directDomainTemplate: template },
     );
-    if (featureKindAt(promoted.histories, leafId, anchorTime, calendar) !== FEATURE_KIND.Aggregate) {
+    if (result.kind === 'failed') {
+      const { at, leaf, stage } = result.failure;
+      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage);
+    }
+    if (
+      result.kind !== 'materialized' ||
+      featureKindAt(result.project.histories, leafId, anchorTime, calendar) !== FEATURE_KIND.Aggregate
+    ) {
+      // 確定の年に子を持つ末端のはずなのに、作り替える錨が無かった。提案と食い違っている。
       throw new Error(`U44: affiliation could not materialize the direct domain of ${idToString(leafId)} over time`);
     }
-    histories = promoted.histories;
+    histories = result.project.histories;
   }
   const touchedParents = new Set<FeatureId>();
   for (const plan of carryPlans) {

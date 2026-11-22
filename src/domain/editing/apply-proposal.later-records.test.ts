@@ -22,6 +22,7 @@ import {
   planParentCarry,
   upcomingParentAbsence,
 } from '../affiliation/parent-carry';
+import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
@@ -453,6 +454,30 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
     expect(kindAt(next, 'D1', 3500)).toBe('leaf');
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('行き先の後の記録（3600 年）の形が解けなければ、その年と地物を持つ断りを投げて確定しない（何も書き換えない）', () => {
+    // 3600 年の D1 は、形が引く頂点を 1 つ失っている（壊れた記録。画面の操作からこうなる入力は見つかっていない）。
+    const broken = leafTile('D1', 0, 40, 10, 10, 'D');
+    const root = withNationD(project([0, 3500]), [0, 3600], {
+      3600: { feature: broken.feature, vertices: broken.vertices.slice(0, 3) },
+    });
+    let thrown: unknown;
+    try {
+      reparent(root, ['P'], parentExisting(fid('D1')), 3200);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(AffiliationDirectDomainError);
+    const refusal = thrown as AffiliationDirectDomainError;
+    expect(String(refusal.featureId)).toBe('D1');
+    expect(refusal.featureName).toBe('leaf-D1');
+    expect(refusal.at.year).toBe(3600);
+    expect(refusal.stage).toBe('resolve');
+    // 3600 年の形を直せば確定する。
+    const { next } = reparent(withNationD(project([0, 3500]), [0, 3600]), ['P'], parentExisting(fid('D1')), 3200);
+    expect(kindAt(next, 'D1', 3600)).toBe('aggregate');
+    expect(issues(next)).toEqual([]);
   });
 });
 
