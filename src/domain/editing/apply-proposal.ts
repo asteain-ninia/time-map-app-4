@@ -86,8 +86,11 @@ import { planEmptiedParents } from '../affiliation/emptied-parents';
 import {
   cutSeries,
   detachWhereParentAbsent,
+  effectiveEnd,
   endEmptiedTails,
+  intersectIntervals,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
+  type TimeInterval,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import {
@@ -2210,16 +2213,21 @@ export function applyAffiliationProposal(
     const parentId = afterById.get(id)?.parentId;
     if (parentId !== undefined) touchedParents.add(parentId);
   }
-  // 手順 1 で居ない区間を切った上位領域と、その上位領域（消えない上位領域の後の記録の子の並びから、居ない
-  // 年の分を外し、戻る年の分を載せる）。
-  const cutSet = new Set<FeatureId>(cutIds);
-  for (const id of cutSet) touchedParents.add(id);
+  // 手順 1 で居ない区間を切った上位領域と、**切った区間に** その上位領域だったもの（消えない上位領域の後の
+  // 記録の子の並びから、居ない年の分を外す）。切った区間と重ならない年にだけ上位領域だった地物（国が昔
+  // 属していた連合）は、子の並びが変わらないので触らない（触ると、ほかの上位領域の錨に居候しているその地物を、
+  // 理由なく自分の系列へ起こす）。
+  const lostOf = new Map<FeatureId, readonly TimeInterval[]>(emptiedParents.map((p) => [p.featureId, p.lost]));
+  for (const id of cutIds) touchedParents.add(id);
   for (const h of root.histories) {
-    for (const entry of h.series.entries) {
+    h.series.entries.forEach((entry, i) => {
       for (const f of entry.anchor.snapshot.features) {
-        if (f.parentId !== undefined && cutSet.has(f.id)) touchedParents.add(f.parentId);
+        const lost = f.parentId === undefined ? undefined : lostOf.get(f.id);
+        if (f.parentId === undefined || lost === undefined || touchedParents.has(f.parentId)) continue;
+        const record: TimeInterval = { start: entry.start, end: effectiveEnd(h.series.entries, i, calendar) };
+        if (intersectIntervals([record], lost, calendar).length > 0) touchedParents.add(f.parentId);
       }
-    }
+    });
   }
   const freshAggregates = new Set<FeatureId>();
   for (const id of snapshot.createdIds) {
