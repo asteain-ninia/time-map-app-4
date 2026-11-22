@@ -883,9 +883,9 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     expect(r.position).toEqual({ lon: 180 - 1e-7, lat: 0 });
   });
 
-  it('2 周目の始点が凹んだ角から格子の半分以内に来て角を端として外しても、止まる位置は角（GPT の審査の候補）', () => {
-    // 座標は格子 h の倍数。最初の当たりを左の辺の上 (-0.28h, 0) へ投影し、次の水平の脚では凹んだ角 V=(0,0) が
-    // 始点から格子の半分以内なので端として外れ、角の先の細い部分を抜ける辺で当たりを取る。結果は角に丸まる。
+  it('2 周目の始点が凹んだ角から格子 1 つ以内に来る短い引き: 止まる位置は角（GPT の審査の候補 1）', () => {
+    // 座標は格子 h の倍数。最初の当たりを左の辺の上 (-0.28h, 0) へ投影し、次の水平の脚は凹んだ角 V=(0,0) を
+    // 始点から格子 1 つ以内で通る。短い引きなので、角は始点でのふれあいとして外さず、角で止まる。
     const h = 1e-7;
     const pts: readonly [number, number][] = [[-2, 0], [0, 0], [-1, -10], [0, -1], [1, 9], [-2, 9]];
     const poly: GeoPolygon = [pts.map(([x, y]) => coord(x * h, y * h))];
@@ -904,5 +904,28 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     });
     expect(r.position).toEqual({ lon: 0, lat: 0 });
     expect(isPointStrictlyInside(r.position, poly)).toBe(false);
+  });
+
+  it('2 周目の始点が角から格子の半分以内に来る短い引き: 角を外して辺に沿って面の内側を先の頂点まで進まない（GPT の審査の候補 2）', () => {
+    // 座標は格子 h の倍数。最初の当たりの後の始点は角 V=(0,0) から約 0.28h。端とみなす距離を格子の半分に
+    // していたときは V を外し、V から面の内側へ入って辺 V→(129,1) のすぐ内側を進み、(129,1) で止まっていた
+    // （確定する位置は境界の上だが、引いた頂点が隣の面の内側を格子 129 個ぶん通った）。短い引きでは端とみなす
+    // 距離を比のまま小さく保つので、V で止まる。穴は、最初の滑りの先を面の外にするために置いてある。
+    const h = 1e-7;
+    const rings: readonly (readonly [number, number])[][] = [
+      [[-128, -1], [0, 0], [129, 1], [169, 2], [600, 0], [-128, 100]],
+      [[300, 2], [400, 6], [400, 5]],
+    ];
+    const poly: GeoPolygon = rings.map((ring) => ring.map(([x, y]) => coord(x * h, y * h)));
+    const polyEdges: BoundaryEdge[] = poly.flatMap((ring, ri) =>
+      ring.map((a, i) => ({ featureId: 'C', edgeKey: `${String(ri)}:${String(i)}`, a, b: ring[(i + 1) % ring.length]! })),
+    );
+    const r = constrainSlide({
+      start: coord(-1 * h, -5 * h),
+      target: coord(299 * h, 2095 * h),
+      edges: polyEdges,
+      candidates: [{ featureId: 'C', polygon: poly }],
+    });
+    expect(r.position).toEqual({ lon: 0, lat: 0 });
   });
 });
