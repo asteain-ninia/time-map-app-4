@@ -951,5 +951,8 @@ describe('constrainSlide — ほぼ平行な辺に沿って滑る引き（交点
     expect(Number.isFinite(r.position.lat)).toBe(true);
     expect(r.collided).toBe(true);
     expect(isPointStrictlyInside(r.position, poly)).toBe(false);
+    // 始点へ戻るのではなく、辺 (2,1.3)→(0,4) に沿って、目的地をその辺へ下ろした点まで進む。
+    expect(r.boundaries.map((b) => b.edgeKey)).toContain('0:3');
+    expect(r.position).toEqual({ lon: 0.3349852, lat: 3.54777 });
   });
 });

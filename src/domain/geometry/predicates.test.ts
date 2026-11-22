@@ -95,6 +95,8 @@ describe('segmentsIntersect (acceptance criterion 3 / FR-26 / 教訓5.38)', () =
     const p3 = c(2, 1.3);
     const p4 = c(0, 4);
     const tol = 1e-7; // 量子化の格子 1 つ
+    // 入力の倍精度の値から分数で厳密に求めて格子へ丸めた交点。
+    expect(segmentsIntersect(p1, p2, p3, p4).point).toEqual(c(1.4598481, 2.0292051));
     // 引数の順を入れ替えた呼び方も同じ性質を満たす。
     const calls = [
       [p1, p2, p3, p4],
@@ -126,10 +128,47 @@ describe('segmentsIntersect (acceptance criterion 3 / FR-26 / 教訓5.38)', () =
     const b2 = c(60, -3.8);
     const r = segmentsIntersect(a1, a2, b1, b2);
     expect(r.relation).toBe(SEGMENT_RELATION.Proper);
-    expect(r.point!.lon).toBe(26.9624162);
+    expect(r.point).toEqual(c(26.9624162, -4.7911275));
     expect(segmentsIntersect(b1, b2, a1, a2).point).toEqual(r.point);
     expect(segmentsIntersect(a2, a1, b2, b1).point).toEqual(r.point);
     expect(segmentsIntersect(b2, b1, a1, a2).point).toEqual(r.point);
+  });
+
+  it('交点が格子の境目の近くに来ても、線分の向きや順で格子 1 つぶん変わらない', () => {
+    // 期待値は、入力の倍精度の値から分数で厳密に求めて格子へ丸めたもの（GPT の審査の例）。
+    const cases = [
+      { a: [c(0, 0), c(0.0000415, 0)], b: [c(0, -1 / 128), c(0.0000415, 829 / 128)], at: c(0, 0) },
+      { a: [c(-1, 0), c(1.0000001, 0)], b: [c(-1, -1), c(1.0000001, 1)], at: c(1e-7, 0) },
+    ] as const;
+    for (const { a, b, at } of cases) {
+      expect(segmentsIntersect(a[0], a[1], b[0], b[1]).point).toEqual(at);
+      expect(segmentsIntersect(a[1], a[0], b[0], b[1]).point).toEqual(at);
+      expect(segmentsIntersect(b[0], b[1], a[0], a[1]).point).toEqual(at);
+      expect(segmentsIntersect(b[1], b[0], a[1], a[0]).point).toEqual(at);
+    }
+  });
+
+  it('向きの計算が桁落ちで符号を誤るほど小さい線分でも、例外にならず、交差としない', () => {
+    // orient2d は積が非正規化数になると符号を保証しない。下の 2 組は、向きの符号だけを見ると交差に
+    // 見えるが、厳密には平行（1 組目）・同じ側（2 組目）である（GPT の審査の例）。
+    const u = 2 ** -52;
+    const s = 2 ** -537;
+    const m = Number.MIN_VALUE;
+    const parallel = [
+      c((1.25 - u) * s, (3.25 + 2 * u) * s),
+      c((0.25 + 3 * u) * s, (1.25 - 6 * u) * s),
+      c((-1.25 + 8 * u) * s, (-1.75 - 16 * u) * s),
+      c((-0.25 + 4 * u) * s, (0.25 - 8 * u) * s),
+    ] as const;
+    const sameSide = [
+      c(29.5 + 16 * u, 12 * m),
+      c(14.5 - 8 * u, 6 * m),
+      c(2 - 3 * u, m),
+      c(32 - 16 * u, 13 * m),
+    ] as const;
+    for (const [q1, q2, q3, q4] of [parallel, sameSide]) {
+      expect(segmentsIntersect(q1, q2, q3, q4).relation).not.toBe(SEGMENT_RELATION.Proper);
+    }
   });
 
   it('collinear overlap is its own case', () => {
