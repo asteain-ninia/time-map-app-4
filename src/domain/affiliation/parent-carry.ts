@@ -26,11 +26,16 @@
 // 所属変更の「最上位へ」の確定（`affiliation/proposal.ts`）と、ここの引き継ぎ（{@link applyParentCarry}
 // の行き先が最上位のとき）の 2 か所で、どちらも `withChosenParentId` を通る。
 //
-// ほかに止める所:
-//   - **途切れの後の記録**（`hasGapAfter`。利用者がわざと作った復活。「○年に終わったことにする」の
-//     「途切れの後に再び現れる記録は元の所属に戻る」と同じ扱い）。
-//   - 行き先が **確定の年には形を持つ末端**（FR-37 の直轄領を生む形。確定でその年だけ集約地物に
-//     なる）なら、行き先の次の記録から先（そこでは行き先はまだ末端なので、親にできない）。
+// ほかに止める所は **途切れの後の記録**（`hasGapAfter`。利用者がわざと作った復活。「○年に終わった
+// ことにする」の「途切れの後に再び現れる記録は元の所属に戻る」と同じ扱い）だけ。
+//
+// **行き先の種類では止めない。** 行き先が確定の年に形を持つ末端（FR-37 の直轄領を生む形。州を持たない
+// 国への割譲）でも、集約地物のときと同じ所まで引き継ぐ。行き先の後の記録は、確定の側が子を持つ全部の
+// 年で集約地物 ＋ 直轄領に作り替える（`promotion/materialize-over-time.ts`）。行き先の次の記録で
+// 止める案は採らない: 行き先に後の記録が 1 つあるかどうか（上位領域の錨に写っただけの記録でも）で、
+// 移す地物の後の記録が元の所属へ戻るかどうかが変わり、利用者からは理由が見えない（所有者の答え
+// 2026-11-22「具体的な例で使いやすい方を確かめて決める」。例は
+// `editing/apply-proposal.later-records.test.ts` の「行き先が形を持つ末端」）。
 //
 // 止まった先は記録どおり。行き先の子の並びは確定の側（`applyAffiliationProposal`）が、各年の
 // 実際の所属に揃える。押す前の板の予告（`ui/reparent`）と確定は、同じ {@link planParentCarry} を
@@ -40,7 +45,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { resolveAt, type AnchorEntry } from '../anchor-series';
-import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
+import { isTopLevelByUser, withChosenParentId } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -58,7 +63,10 @@ import {
 } from './interval-edit';
 import { materializeOwnSeries } from './materialize';
 
-/** 行き先の種類（分岐識別子は定数を経由する、教訓 5.19）。 */
+/**
+ * 行き先の種類（分岐識別子は定数を経由する、教訓 5.19）。引き継ぐ範囲は行き先の種類で変わらない。
+ * 押す前の板が、新しく作る上位領域の終わる年を言うかどうかを決めるのに使う（`ui/reparent/carry-notice.ts`）。
+ */
 export const CARRY_DESTINATION = {
   /** 最上位へ（独立）。 */
   Top: 'top',
@@ -94,59 +102,18 @@ function ownEntriesOf(
   return materialized.find((h) => h.featureId === featureId)?.series.entries ?? [];
 }
 
-/** `at` より後に `featureId` の記録が始まる最初の年（どの系列でも）。無ければ null。 */
-function nextRecordStart(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): TimePoint | null {
-  let next: TimePoint | null = null;
-  for (const h of histories) {
-    for (const e of h.series.entries) {
-      if (!e.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
-      if (compare(e.start, at, calendar) <= 0) continue;
-      if (next === null || compare(e.start, next, calendar) < 0) next = e.start;
-    }
-  }
-  return next;
-}
-
-/** `at` の年に `featureId` が形を持つ末端として居るか（FR-37 の直轄領を生む行き先）。 */
-function isLeafAt(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): boolean {
-  for (const h of histories) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind !== 'present') continue;
-    const f = r.entry.anchor.snapshot.features.find((x) => x.id === featureId);
-    if (f !== undefined) return f.kind !== FEATURE_KIND.Aggregate;
-  }
-  return false;
-}
-
 /**
- * `at` に `targetIds` の所属を `destination` へ変えるとき、各地物の後ろの記録のどこまで新しい
- * 所属を引き継ぐか（先頭の注記の規則）。**確定の前の記録**に当てる（確定の側も同じ記録から数える）。
+ * `at` に `targetIds` の所属を変えるとき、各地物の後ろの記録のどこまで新しい所属を引き継ぐか
+ * （先頭の注記の規則。行き先には依らない）。**確定の前の記録**に当てる（確定の側も同じ記録から数える）。
  * `at` に居ない地物は、引き継ぎも区間も空。
  */
 export function planParentCarry(
   histories: readonly FeatureHistory[],
   targetIds: readonly FeatureId[],
-  destination: CarryDestination,
   at: TimePoint,
   calendar: Calendar,
 ): readonly ParentCarryPlan[] {
   const materialized = materializeOwnSeries(histories, targetIds, calendar).histories;
-  // 行き先が確定の年に末端なら、行き先の次の記録から先へは引き継がない（そこでは行き先は末端のまま）。
-  const destinationLimit =
-    destination.kind === CARRY_DESTINATION.Existing &&
-    isLeafAt(histories, destination.parentId, at, calendar)
-      ? nextRecordStart(histories, destination.parentId, at, calendar)
-      : null;
   const presenceCache = new Map<FeatureId, readonly TimeInterval[]>();
   const presenceOf = (id: FeatureId): readonly TimeInterval[] => {
     let p = presenceCache.get(id);
@@ -177,10 +144,6 @@ export function planParentCarry(
     for (let i = index + 1; i < entries.length; i += 1) {
       const entry = entries[i]!;
       if (hasGapAfter(entries, i - 1, calendar)) {
-        stopsAt = entry.start;
-        break;
-      }
-      if (destinationLimit !== null && compare(entry.start, destinationLimit, calendar) >= 0) {
         stopsAt = entry.start;
         break;
       }
@@ -305,16 +268,7 @@ export function upcomingParentAbsence(
   const window: readonly TimeInterval[] =
     targetIds.length === 0
       ? [{ start: at, end: null }]
-      : carriedWindows(
-          planParentCarry(
-            histories,
-            targetIds,
-            { kind: CARRY_DESTINATION.Existing, parentId },
-            at,
-            calendar,
-          ),
-          calendar,
-        );
+      : carriedWindows(planParentCarry(histories, targetIds, at, calendar), calendar);
   const parentPresence = featurePresence(histories, parentId, calendar);
   const missing = subtractIntervals(window, parentPresence, calendar);
   const first = [...missing].sort((a, b) => compare(a.start, b.start, calendar))[0];

@@ -18,7 +18,6 @@ import { createAnchorEntry, resolveAt, setEnd, type AnchorSeries } from '../anch
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
 import {
-  CARRY_DESTINATION,
   createdAggregateEndsAt,
   planParentCarry,
   upcomingParentAbsence,
@@ -333,7 +332,7 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
   it('押す前の予告と確定が同じ年を数える（引き継ぐ記録・止まる記録・新しい上位領域の終わる年）', () => {
     let root = reparent(project([0, 3500]), ['E'], parentExisting(fid('R')), 3700).next;
     root = reparent(root, ['G'], parentExisting(fid('R')), 3800).next;
-    const plans = planParentCarry(root.histories, [fid('E'), fid('G')], { kind: CARRY_DESTINATION.Created }, y(3200), calendar);
+    const plans = planParentCarry(root.histories, [fid('E'), fid('G')], y(3200), calendar);
     expect(plans.map((p) => [String(p.targetId), p.carried.map((t) => t.year), p.stopsAt?.year ?? null])).toEqual([
       ['E', [3500], 3700],
       // G の 3700 年の記録は、E が移って N の子の並びを揃えたときに割られた帳簿の記録（所属は N のまま）。
@@ -361,27 +360,95 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     expect(parentAt(next, 'P', 3600)).toBeNull();
   });
 
-  it('行き先が形を持つ末端（FR-37 の分け残しを生む形）なら、行き先の次の記録から先へは引き継がない', () => {
-    const t = tiles();
-    let root = project([0, 3500]);
-    root = {
-      ...root,
-      histories: root.histories.map((h) => (h.featureId === fid('D') ? nationSeries('D', ['D1'], t, [0, 3400]) : h)),
-    };
-    const plans = planParentCarry(
-      root.histories,
-      [fid('P')],
-      { kind: CARRY_DESTINATION.Existing, parentId: fid('D1') },
-      y(3200),
-      calendar,
-    );
+});
+
+/** 国 D の錨を `starts` の年に持つ（州 D1 はその錨の中に居る）。`d1At` の年は D1 の形を差し替える。 */
+function withNationD(root: DomainProject, starts: readonly number[], d1At: Record<number, Tile> = {}): DomainProject {
+  const t = tiles();
+  const entries = starts.map((s) => {
+    const d1 = d1At[s] ?? t.D1!;
+    return createAnchorEntry(anchorOf(`anc-D-${s}`, [aggregate('D', ['D1']), d1.feature], d1.vertices), y(s), null);
+  });
+  const series: FeatureHistory = { featureId: fid('D'), series: { entries } };
+  return { ...root, histories: root.histories.map((h) => (h.featureId === fid('D') ? series : h)) };
+}
+
+/** その年の D1 の直轄領の形（外周の経度・緯度の範囲）。無ければ null。 */
+function directDomainBoxAt(root: DomainProject, parentId: string, year: number): string | null {
+  const dd = featuresAt(root, year).find((f) => f.kind === 'leaf' && f.directDomain === true && f.parentId === fid(parentId));
+  if (dd === undefined || dd.kind !== 'leaf') return null;
+  const store = createVertexStore(verticesAt(root, year));
+  const cs = dd.shape.rings.flatMap((r) => r.vertexIds.map((id) => store.byId.get(id)!.coordinate));
+  const lons = cs.map((c) => c.lon);
+  const lats = cs.map((c) => c.lat);
+  return `${Math.min(...lons)}..${Math.max(...lons)} x ${Math.min(...lats)}..${Math.max(...lats)}`;
+}
+
+// 行き先が確定の年に形を持つ末端（州を持たない国へ割譲する形。確定で集約地物 ＋ 直轄領になる）でも、引き継ぎは
+// 行き先が集約地物のときと同じ所まで届く（所有者の答え 2026-11-22「具体的な例で使いやすい方を確かめて決める」）。
+// 行き先の後の記録で止めていた間は、行き先に後の記録が 1 つあるかどうか（上位領域の錨に写っただけの記録でも）で、
+// 移す地物の後の記録が元の所属へ戻るかどうかが変わっていた。
+describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
+  it('行き先に後の記録（3400 年）があっても、移す地物の後の記録（3500 年）へ引き継ぐ', () => {
+    const root = withNationD(project([0, 3500]), [0, 3400]);
+    const plans = planParentCarry(root.histories, [fid('P')], y(3200), calendar);
+    expect(plans[0]?.carried.map((t) => t.year)).toEqual([3500]);
+    expect(plans[0]?.stopsAt).toBeNull();
+    const { next } = reparent(root, ['P'], parentExisting(fid('D1')), 3200);
+    expect(parentAt(next, 'P', 3200)).toBe('D1');
+    expect(parentAt(next, 'P', 3500)).toBe('D1');
+    expect(childIdsAt(next, 'N', 3500)).toEqual(['E', 'G', 'Q']);
+    // 行き先の D1 は、子を持つ全部の年で集約地物 ＋ 直轄領に作り替わる（所属変更の手順 3c。B199）。
+    for (const year of [3200, 3400, 3500, 3600]) {
+      expect(kindAt(next, 'D1', year)).toBe('aggregate');
+      expect(directDomainBoxAt(next, 'D1', year)).toBe('0..10 x 40..50');
+    }
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('行き先に後の記録があるかどうかで、移す地物の後の年の所属は変わらない', () => {
+    const without = reparent(project([0, 3500]), ['P'], parentExisting(fid('D1')), 3200).next;
+    const withLater = reparent(withNationD(project([0, 3500]), [0, 3400]), ['P'], parentExisting(fid('D1')), 3200).next;
+    for (const year of [3200, 3400, 3500, 3600]) {
+      expect(parentAt(without, 'P', year)).toBe('D1');
+      expect(parentAt(withLater, 'P', year)).toBe('D1');
+    }
+  });
+
+  it('行き先の後の記録（3400 年）の前後にある後の記録（3300 年・3500 年）を、どちらも引き継ぐ', () => {
+    const root = withNationD(project([0, 3300, 3500]), [0, 3400]);
+    const plans = planParentCarry(root.histories, [fid('P')], y(3200), calendar);
+    expect(plans[0]?.carried.map((t) => t.year)).toEqual([3300, 3500]);
+    expect(plans[0]?.stopsAt).toBeNull();
+    const { next } = reparent(root, ['P'], parentExisting(fid('D1')), 3200);
+    expect(parentAt(next, 'P', 3300)).toBe('D1');
+    expect(parentAt(next, 'P', 3500)).toBe('D1');
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('行き先が後の記録（3400 年）で形を広げていれば、その年から先の直轄領は広げた形になる', () => {
+    const root = withNationD(project([0, 3500]), [0, 3400], { 3400: leafTile('D1', 0, 40, 30, 10, 'D') });
+    const { next } = reparent(root, ['P'], parentExisting(fid('D1')), 3200);
+    expect(directDomainBoxAt(next, 'D1', 3200)).toBe('0..10 x 40..50');
+    expect(directDomainBoxAt(next, 'D1', 3400)).toBe('0..30 x 40..50');
+    expect(parentAt(next, 'P', 3500)).toBe('D1');
+    expect(kindAt(next, 'D1', 3500)).toBe('aggregate');
+    expect(directDomainBoxAt(next, 'D1', 3500)).toBe('0..30 x 40..50');
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
+  it('後の記録で所属が本当に変わっていれば（3500 年に R へ移っていた）、行き先が末端でもそこで止まり、行き先は末端へ戻る', () => {
+    let root = reparent(project([0]), ['P'], parentExisting(fid('R')), 3500).next;
+    root = withNationD(root, [0, 3400]);
+    const plans = planParentCarry(root.histories, [fid('P')], y(3200), calendar);
     expect(plans[0]?.carried).toEqual([]);
     expect(plans[0]?.stopsAt?.year).toBe(3500);
     const { next } = reparent(root, ['P'], parentExisting(fid('D1')), 3200);
-    expect(parentAt(next, 'P', 3200)).toBe('D1');
-    expect(parentAt(next, 'P', 3500)).toBe('N');
-    // 行き先の D1 は 3400 年に後の記録を持つ。P は [3400, 3500) も D1 の下なので、D1 はその記録でも集約地物 ＋ 直轄領に
-    // 作り替わる（所属変更の手順 3c。B199 の直しから。直す前は 3400 年の D1 が「子を持つ末端」のまま残った）。
+    expect(parentAt(next, 'P', 3499)).toBe('D1');
+    expect(parentAt(next, 'P', 3500)).toBe('R');
     expect(kindAt(next, 'D1', 3400)).toBe('aggregate');
     expect(kindAt(next, 'D1', 3500)).toBe('leaf');
     expect(issues(next)).toEqual([]);
@@ -459,7 +526,7 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
       baseMap,
     };
     expect(issues(root)).toEqual([]);
-    const plans = planParentCarry(root.histories, [fid('A')], { kind: CARRY_DESTINATION.Existing, parentId: fid('D') }, y(50), calendar);
+    const plans = planParentCarry(root.histories, [fid('A')], y(50), calendar);
     expect(plans[0]?.carried).toEqual([]);
     expect(plans[0]?.stopsAt?.year).toBe(200);
     const { next } = reparent(root, ['A'], parentExisting(fid('D')), 50);
