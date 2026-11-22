@@ -95,8 +95,7 @@ describe('segmentsIntersect (acceptance criterion 3 / FR-26 / 教訓5.38)', () =
     const p3 = c(2, 1.3);
     const p4 = c(0, 4);
     const tol = 1e-7; // 量子化の格子 1 つ
-    // 引数の順を入れ替えた呼び方も同じ性質を満たす（2 本は長い区間で 1e-16 ほどしか離れておらず、
-    // 向きの値は符号だけが厳密なので、交点の位置は線に沿って格子いくつぶんか動きうる。どれも両方の線分の上にある）。
+    // 引数の順を入れ替えた呼び方も同じ性質を満たす。
     const calls = [
       [p1, p2, p3, p4],
       [p3, p4, p1, p2],
@@ -106,6 +105,8 @@ describe('segmentsIntersect (acceptance criterion 3 / FR-26 / 教訓5.38)', () =
       const r = segmentsIntersect(a1, a2, b1, b2);
       expect(r.relation).toBe(SEGMENT_RELATION.Proper);
       const pt = r.point!;
+      // 比は厳密に求めるので、どちらの線分の上で測っても同じ格子の点になる。
+      expect(pt).toEqual(segmentsIntersect(p1, p2, p3, p4).point);
       for (const [a, b] of [[p1, p2], [p3, p4]] as const) {
         expect(pt.lon).toBeGreaterThanOrEqual(Math.min(a.lon, b.lon) - tol);
         expect(pt.lon).toBeLessThanOrEqual(Math.max(a.lon, b.lon) + tol);
@@ -113,6 +114,22 @@ describe('segmentsIntersect (acceptance criterion 3 / FR-26 / 教訓5.38)', () =
         expect(pt.lat).toBeLessThanOrEqual(Math.max(a.lat, b.lat) + tol);
       }
     }
+  });
+
+  it('格子の上の 4 点がほぼ平行に交わるとき、交点は厳密な位置に出て、引数の順で変わらない', () => {
+    // 向きの値（orient2d）は符号だけが厳密で、大きさは丸めを含む。その比で交点を求めると経度が
+    // 28.15 や 28.69 になり、座標の差の積で割る素朴な式でも 26.975 になる（GPT の審査の例）。
+    // 入力の倍精度の値から厳密に求めた交点は、経度 26.9624162。
+    const a1 = c(9.3, -5.321);
+    const a2 = c(49.7, -4.109);
+    const b1 = c(1.3, -5.561);
+    const b2 = c(60, -3.8);
+    const r = segmentsIntersect(a1, a2, b1, b2);
+    expect(r.relation).toBe(SEGMENT_RELATION.Proper);
+    expect(r.point!.lon).toBe(26.9624162);
+    expect(segmentsIntersect(b1, b2, a1, a2).point).toEqual(r.point);
+    expect(segmentsIntersect(a2, a1, b2, b1).point).toEqual(r.point);
+    expect(segmentsIntersect(b2, b1, a1, a2).point).toEqual(r.point);
   });
 
   it('collinear overlap is its own case', () => {

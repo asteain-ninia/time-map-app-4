@@ -45,12 +45,9 @@ export type PointLocation = (typeof POINT_LOCATION)[keyof typeof POINT_LOCATION]
  * dependent and is therefore deliberately NOT used (单一真实源: one robust sign
  * shared by every predicate below).
  *
- * The SIGN is the contract; callers compare against 0. The one place that also reads the
- * magnitude is the crossing point in `segmentsIntersect` (t = d1 / (d1 - d2)): there the exact,
- * opposite signs make t finite and within 0〜1, and the magnitudes only decide WHERE along the
- * segment the point falls. orient2d does not promise an exact magnitude, so for two segments that
- * cross almost in parallel that position is approximate (the point still lies on both segments to
- * within rounding, because the two run that close together).
+ * Only the sign is contractually meaningful; callers compare against 0 / use the
+ * returned magnitude solely as that sign. （大きさは丸めを含むので、比を取って交点の位置に
+ * 使ってはいけない。交点の比は {@link exactCrossingRatio} が厳密に求める。）
  */
 function cross(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): number {
   return orient2d(a.lon, a.lat, b.lon, b.lat, c.lon, c.lat);
@@ -165,6 +162,73 @@ function onSegmentBox(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate
   );
 }
 
+/** 倍精度の値を「整数 × 2^指数」に分ける（厳密。値は有限であること）。 */
+const F64 = new Float64Array(1);
+const U64 = new BigUint64Array(F64.buffer);
+function decompose(value: number): { readonly mantissa: bigint; readonly exponent: number } {
+  F64[0] = value;
+  const bits = U64[0]!;
+  const biased = Number((bits >> 52n) & 0x7ffn);
+  const fraction = bits & 0xfffffffffffffn;
+  // 正規化数は隠れた 1 ビットを足す。非正規化数は指数 1 と同じ位取り。
+  const magnitude = biased === 0 ? fraction : fraction | (1n << 52n);
+  const mantissa = bits >> 63n === 0n ? magnitude : -magnitude;
+  return { mantissa, exponent: biased === 0 ? 1 : biased };
+}
+
+/** 比を倍精度へ直すときの小数部のビット数（倍精度の 53 ビットより十分に多い）。 */
+const RATIO_BITS = 64n;
+const RATIO_SCALE = 2 ** 64;
+
+/**
+ * 交わっている（Proper）2 本の線分で、交点が p1→p2 の上のどこにあるかの比 t（0〜1）。
+ * 入力の倍精度の値をそのまま整数に直して、整数だけで厳密に求め、最後に 1 回だけ倍精度へ丸める。
+ *
+ * t = D1 / (D1 - D2)。D1・D2 は p1・p2 が線 p3→p4 のどちら側にどれだけ離れているか（外積）。
+ * 呼び出し側が交差と決めた後なので、D1 と D2 は符号が互い違いで、分母は 0 にならない。
+ *
+ * 浮動小数の式を使わない理由（どちらも実際に踏んだ）:
+ *   - 座標の差の積で分母 (p1-p2)×(p3-p4) を作る素朴な式は、ほぼ平行に交わる 2 本で分母が 0 に
+ *     丸まる。交点が無限大になり、量子化が RangeError を投げた（頂点を引いて辺に沿って滑る
+ *     2 周目で起きた）。
+ *   - `cross`（orient2d）の値の比 d1 / (d1 - d2) は例外にはならないが、orient2d は符号だけが
+ *     厳密で大きさは丸めを含むので、ほぼ平行な 2 本では交点が線に沿って 1 度以上ずれ、引数の
+ *     順でも変わる。
+ * 分母が 0 に丸まったとき「交わらない」に倒す案も採らない: 向きの符号は厳密なので本当に
+ * 交わっており、関係だけを読む呼び出し元（自分の輪の交わり・重なり・輪の入れ子）が交差を
+ * 見落とす。
+ */
+function exactCrossingRatio(
+  p1: WorldCoordinate,
+  p2: WorldCoordinate,
+  p3: WorldCoordinate,
+  p4: WorldCoordinate,
+): number {
+  const parts = [p1.lon, p1.lat, p2.lon, p2.lat, p3.lon, p3.lat, p4.lon, p4.lat].map(decompose);
+  // 8 つの値を同じ位取りの整数へ揃える（いちばん小さい指数を基準にする。0 は位取りに関わらない）。
+  let minExponent = Infinity;
+  for (const part of parts) {
+    if (part.mantissa !== 0n && part.exponent < minExponent) minExponent = part.exponent;
+  }
+  const scaled = parts.map((part) =>
+    part.mantissa === 0n ? 0n : part.mantissa << BigInt(part.exponent - minExponent),
+  );
+  const [x1, y1, x2, y2, x3, y3, x4, y4] = scaled as [
+    bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint,
+  ];
+  const ex = x4 - x3;
+  const ey = y4 - y3;
+  const side1 = ex * (y1 - y3) - ey * (x1 - x3);
+  const side2 = ex * (y2 - y3) - ey * (x2 - x3);
+  let numerator = side1;
+  let denominator = side1 - side2;
+  if (denominator < 0n) {
+    numerator = -numerator;
+    denominator = -denominator;
+  }
+  return Number((numerator << RATIO_BITS) / denominator) / RATIO_SCALE;
+}
+
 /**
  * Classify the intersection of two segments [p1,p2] and [p3,p4], distinguishing
  * a proper crossing, an endpoint-only touch, a collinear overlap, and disjoint
@@ -185,14 +249,7 @@ export function segmentsIntersect(
 
   // Proper crossing: each segment straddles the other's supporting line.
   if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
-    // 交点は p1→p2 の上の比 t = d1 / (d1 - d2) で求める。d1 と d2 は符号が厳密で互い違いなので、
-    // 分母は 0 にならず、t は必ず 0〜1 に収まる（ほぼ平行に交わる 2 本では、線に沿った位置は
-    // 近似になる。`cross` の注釈）。座標の差の積から分母を作り直す素朴な式
-    // （(p1-p2)×(p3-p4)）は使わない: ほぼ平行に交わる 2 本ではその分母が 0 に丸まり、交点が無限大に
-    // なって量子化が RangeError を投げた（頂点を引いて辺に沿って滑る 2 周目で起きた）。分母が 0 のとき
-    // 「交わらない」に倒す案も採らない: 向きの符号は厳密なので本当に交わっており、自分の輪の交わりや
-    // 重なりの判定が交差を見落とすことになる。
-    const t = d1 / (d1 - d2);
+    const t = exactCrossingRatio(p1, p2, p3, p4);
     const point = quantizeCoordinate({
       lon: p1.lon + t * (p2.lon - p1.lon),
       lat: p1.lat + t * (p2.lat - p1.lat),
