@@ -564,7 +564,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
 
   // 審査の指摘 1: D は 1000〜2500 年に自分の系列で P の直轄領、3500 年からは Q の錨の中に Q の子として居る。
   describe('使い回す候補が、後の年にほかの地物の錨の中に居る', () => {
-    function histories(xParent?: FeatureId): FeatureHistory[] {
+    function histories(xParent?: FeatureId, xStart = 3000): FeatureHistory[] {
       const [p, d] = parentAndRenamedDirectDomain();
       const movedD = rect('D', '移った領', [50, 0, 90, 20], AUTO, { parentId: Q });
       const x = faceX(xParent);
@@ -572,7 +572,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
         p!,
         d!,
         { featureId: Q, series: { entries: [entry('Q', [aggregateQ([D]), movedD.feature], movedD.vertices, 3500, null)] } },
-        { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } },
+        { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, xStart, null)] } },
       ];
     }
 
@@ -594,6 +594,25 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
 
     it('所属変更のダイアログの予告も使い回さない（確定と同じ）', () => {
       expect(reusedDirectDomainName(histories(), P, [X], Y(3000), calendar)).toBeUndefined();
+    });
+
+    it('所属変更の「後の年に末端へ戻る行き先」も D を使い回さない', () => {
+      // 2200 年（P は集約地物）に X を P の下へ移す。P は 2500 年に形を持つ末端へ戻る。
+      const root = project(histories(undefined, 2000));
+      const state = effectiveStateAt(root, Y(2200), calendar);
+      const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
+        idState: createIdGeneratorState(),
+        now: () => 7,
+        vertexStore: state.store,
+        reservedIds: collectRawIds(root),
+      });
+      if (r.status !== 'proposal') throw new Error(`提案が組めない: ${r.status}`);
+      const after = applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, Y(2200)), calendar);
+      expect(featureAtYear(after, P, 2600)?.kind).toBe('aggregate');
+      expect(recordsAt(after, D, 3600)).toBe(1);
+      expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
+      expect(directDomainOfPAt(after, 2600)?.id).not.toBe(D);
+      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     });
   });
 
