@@ -5,22 +5,19 @@
 // 裁定）。後からその地物を足した場合も同じ記録にするには、「この年に `from` を `to` へ吸着した」ことを知る
 // 必要がある。以前は記録の形（前の錨に居た頂点が消え、同じ隣に別の頂点が入った）から推し量っていたが、同じ形が
 // 描き直しや頂点の削除からも生まれ、面地物を描いた順番で結果が変わった。そこで吸着の確定がこの書き置きを残し、
-// 後追い（`editing/apply-proposal.ts` の `followLaterLife`）はこれだけを読む。
-//
-// 列は **確定した順** に持つ（年の順ではない）。後追いは、先に足していた場合に起きた付け替えを同じ順に掛け直す。
-// 後の年の吸着を先に確定してから前の年の吸着を確定した記録と、その逆とでは、先に足した地物の記録が違う（前の年の
-// 吸着は、もう付け替え済みの後ろの錨には届かない）ので、年の順に並べると確定の順が読めなくなる。同じ年・同じ組の
-// 吸着も確定ごとに残す（錨を消して戻した頂点をもう一度吸着した、など。間に挟まった別の吸着との前後が要る）。
+// 後追い（`editing/apply-proposal.ts` の `vertexTracksAfter`）はこれだけを読む。
 //
 // 置き場はプロジェクトの欄（`DomainProject.snapMarks`）である。吸着の付け替えはその年の全部の記録に及ぶので、
 // どの錨にも属さない。錨や履歴は多くの確定が中身から組み直すので、そこに置くと黙って落ちる。プロジェクトは
 // 確定が `{ ...root, histories }` で引き継ぎ、取り消しはプロジェクトを丸ごと戻すので、一緒に戻る。
 //
-// 書き置きは、指す頂点が後で消えても残す（その年までに `to` を引いた記録が 1 つも無ければ、読む側は何もしない）。
-// 消すと、後で地物の存続期間を延ばして `to` をその年に引くようになったときに、前の年に吸着した地物を後から足した
-// 場合と先に足した場合とで記録が違う。書き置きの id は採番で避ける（`promotion/materialize-over-time.ts` の
+// 書き置きは、指す頂点が後で消えても残す（その年に `to` を引く記録が無ければ、読む側は何もしない）。消すと、
+// 後で地物の存続期間を延ばして `to` をその年に引くようになったときに、前の年に吸着した地物を後から足した場合と
+// 先に足した場合とで記録が違う。書き置きの id は採番で避ける（`promotion/materialize-over-time.ts` の
 // `collectRawIds`）ので、別の頂点に同じ id が付いて書き置きが取り違えることはない。
 
+import type { Calendar } from './time/calendar';
+import { compare as compareTime } from './time/normalized';
 import type { TimePoint } from './time/time-point';
 import type { VertexId } from './ids';
 
@@ -31,7 +28,24 @@ export interface SnapMark {
   readonly to: VertexId;
 }
 
-/** 書き置きの列の末尾に 1 つ足す（確定した順）。純粋。 */
-export function appendSnapMark(marks: readonly SnapMark[] | undefined, mark: SnapMark): readonly SnapMark[] {
-  return [...(marks ?? []), mark];
+/**
+ * 書き置きの列に 1 つ足す（年の昇順。同じ年は足した順＝確定の順で、同じ年の d→e・e→f が順に読める）。
+ * 同じ書き置きがもうあれば足さない。純粋。
+ */
+export function appendSnapMark(
+  marks: readonly SnapMark[] | undefined,
+  mark: SnapMark,
+  calendar: Calendar,
+): readonly SnapMark[] {
+  const list = marks ?? [];
+  if (
+    list.some(
+      (m) => m.from === mark.from && m.to === mark.to && compareTime(m.at, mark.at, calendar) === 0,
+    )
+  ) {
+    return list;
+  }
+  let i = list.length;
+  while (i > 0 && compareTime(list[i - 1]!.at, mark.at, calendar) > 0) i -= 1;
+  return [...list.slice(0, i), mark, ...list.slice(i)];
 }
