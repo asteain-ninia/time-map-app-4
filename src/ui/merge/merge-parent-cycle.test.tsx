@@ -179,7 +179,12 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     expect(chainAt(root, 'D', 3200)).toEqual(['D']);
     expect(chainAt(root, 'D', 3400)).toEqual(['D', 'Y', 'X', 'A']);
     // 直す前は確定して、3400 年に D → Y → X → R1 → D の輪になっていた。
-    expectCycleRefusal(mergeAG(root, 3200, parentExisting(fid('D'))), 3400, 'agg-D');
+    const result = mergeAG(root, 3200, parentExisting(fid('D')));
+    expectCycleRefusal(result, 3400, 'agg-D');
+    // 画面の文は用語集の語だけで言う（「輪」「循環参照」は使わない）。
+    expect(result.status === PROCESS_STATUS.Rejected ? result.message : null).toBe(
+      '結合の結果地物を「agg-D」の下に置くと、3400年に「agg-D」が結果地物の下位領域の下に入るため置けません。別の上位領域を選んでください。',
+    );
   });
 
   it('新しい上位領域を作って国 D の下に置いても、3400 年に輪になるので断る', () => {
