@@ -47,6 +47,7 @@ import {
   type NewAggregateSpec,
   type ParentDecision,
 } from './decision';
+import { aggregatesEmptiedByMove } from './emptied-parents';
 import {
   MSG_AFFILIATION_HIERARCHY,
   MSG_AFFILIATION_INTERNAL,
@@ -96,6 +97,13 @@ export interface AffiliationProposal {
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 次の id-generator 状態 (新規地物採番後)。呼び出し側が引き継ぐ。 */
   readonly idState: IdGeneratorState;
+  /**
+   * 利用者が所属変更のダイアログで付けた直轄領の名前（{@link BuildProposalOptions.directDomainNameOverride}。空欄なら
+   * 無い）。確定の作り替えが新しく書く直轄領の区間のうち、確定の年から後のものの名前にする（B219）。行き先のほかの年の
+   * 直轄領を使い回すときも、確定の年は子が覆い尽くして直轄領が要らず後の年にできるとき（この提案は直轄領を作らない）も
+   * 届ける（B219 の審査 2）。空欄と、既定名称と同じ名前を打ったときを分けるために、直轄領の名前とは別に運ぶ。
+   */
+  readonly directDomainNameOverride?: string;
 }
 
 export interface AffiliationRejected {
@@ -452,7 +460,12 @@ function buildProposalForLeaves(
   // 張り替えにより全下位領域を失った集約地物を検出して消滅させる。
   // sweep は「明示削除対象」を起点にするが、ここでは明示削除はなく、張り替えで空に
   // なった集約のみを剪定したい。空集約の検出 → 連鎖剪定を sweep に委譲する。
-  const emptied = emptiedAggregateIds(reparented, realized.createdIds);
+  // 空になる集約地物は、押す前の板の予告と同じ 1 本（`aggregatesEmptiedByMove`）で数える。もともと下位領域を
+  // 持たない集約地物（壊れた記録）もここに入る: 下の階層の検査（`validateHierarchy`）は空の集約地物を
+  // 通さないので、残すと関係の無い所属変更まで断ることになる。
+  // 下位領域を得る既にある地物は、行き先そのものか、新しく作る上位領域（いちばん上のもの）の置き場。
+  const gainingId = realized.created.length === 0 ? realized.parentId : realized.created[0]?.parentId;
+  const emptied = new Set<FeatureId>(aggregatesEmptiedByMove(features, targetLeaves, gainingId));
   const swept = sweepAndPruneAnchor(reparented, emptied);
 
   // FR-37 直轄領自動生成 (教訓 5.7 デッドコード結線)。張り替えの結果、形状持ち末端 (leaf)
@@ -503,6 +516,9 @@ function buildProposalForLeaves(
     deletedIds: [...swept.removedIds],
     survivedTouchedIds: [...survivedTouched],
     idState: dd.idState,
+    ...(options.directDomainNameOverride !== undefined && options.directDomainNameOverride !== ''
+      ? { directDomainNameOverride: options.directDomainNameOverride }
+      : {}),
   };
   return { status: 'proposal', proposal };
 }
@@ -680,32 +696,6 @@ function validationVertexStore(
   if (base === undefined) return undefined;
   if (newVertices.length === 0) return base;
   return createVertexStore([...base.byId.values(), ...newVertices]);
-}
-
-/**
- * 張り替え後の地物集合で、全下位領域を失った集約地物の ID を返す。生成したばかりの
- * 新規集約 (createdIds) は、対象がこれから接続される/された側なので空でも消さない…
- * のではなく、結果状態で空ならば消す。ただし「対象を受け取る親」は張り替え済みなので
- * 通常は空にならない。元の集約 (対象を失った側) のみが空になる。判定は結果状態のみ
- * (教訓 5.6): 経路ではなく「直接下位領域 0 件か」で決める。
- *
- * 新規生成した集約が結果として空 (誰も接続されなかった) の場合は、それも消滅対象に
- * 含めると連邦化/自治化で誤って消える恐れがあるため除外する: 新規集約は対象の新親
- * として必ず 1 件以上の対象を受け取る前提で生成される。
- */
-function emptiedAggregateIds(
-  features: readonly Feature[],
-  createdIds: readonly FeatureId[],
-): ReadonlySet<FeatureId> {
-  const forest = buildForest(features);
-  const createdSet = new Set<FeatureId>(createdIds);
-  const out = new Set<FeatureId>();
-  for (const f of features) {
-    if (createdSet.has(f.id)) continue; // 新規集約は剪定対象から除外。
-    if (f.kind !== 'aggregate') continue;
-    if (!hasChildren(forest, f.id)) out.add(f.id); // 結果状態: 下位 0 件 (教訓 5.6)。
-  }
-  return out;
 }
 
 /**

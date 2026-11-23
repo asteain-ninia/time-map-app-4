@@ -199,6 +199,50 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
   });
 });
 
+// B219: 行き先がほかの年に持つ直轄領を確定が使い回すとき、空欄の名前はその直轄領の名前で、付けた名前はこの年からの
+// 改名になる（所有者の答え 2026-11-22）。
+describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B219）', () => {
+  const reused = { reusedDirectDomainName: (id: FeatureId) => (id === asFeatureId('lone') ? '王領' : undefined) };
+
+  it('空欄の名前はほかの年の直轄領の名前で、予告は新しい末端と言わない', () => {
+    mount({ initialParentId: asFeatureId('lone'), ...reused });
+    expect(screen.getByTestId('reparent-direct-domain-name')).toHaveAttribute('placeholder', '王領');
+    expect(screen.getByTestId('reparent-direct-domain').textContent).toBe(
+      REPARENT_STRINGS.directDomainHeading + REPARENT_STRINGS.directDomainReuseNotice('leaf-lone', '王領'),
+    );
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(REPARENT_STRINGS.previewDirectDomainReuse('leaf-lone', '王領'));
+    expect(preview).not.toContain('新しい末端');
+  });
+
+  it('名前を打つと、この年からの改名と予告し、確定へ渡す', () => {
+    const h = mount({ initialParentId: asFeatureId('lone'), ...reused });
+    fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '新王領' } });
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      REPARENT_STRINGS.previewDirectDomainReuseRename('leaf-lone', '王領', '新王領'),
+    );
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({ directDomainNameOverride: '新王領' });
+    h.unmount();
+  });
+
+  it('同じ名前を打っても、改名とは予告しない', () => {
+    mount({ initialParentId: asFeatureId('lone'), ...reused });
+    fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '王領' } });
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      REPARENT_STRINGS.previewDirectDomainReuse('leaf-lone', '王領'),
+    );
+  });
+
+  it('使い回す直轄領が無ければ、今までどおり既定名称の新しい末端', () => {
+    mount({ initialParentId: asFeatureId('lone'), reusedDirectDomainName: () => undefined });
+    expect(screen.getByTestId('reparent-direct-domain-name')).toHaveAttribute('placeholder', 'leaf-lone 直轄領');
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      REPARENT_STRINGS.previewDirectDomain('leaf-lone', 'leaf-lone 直轄領'),
+    );
+  });
+});
+
 describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・V7・V8）', () => {
   it('件数と行き先を言う（「3 件をまとめて『エテ連邦』の下に入れます」の形）', () => {
     mount({
@@ -324,5 +368,36 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
     const notice = vi.fn(() => ['予告']);
     mount({ carryNotice: notice });
     expect(notice).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B229 の審査）', () => {
+  /** 国 agg（州 a・b）、下位領域の無い集約地物 hollow、独立した面 lone。 */
+  function worldWithHollow(): readonly Feature[] {
+    return [...world(), aggregate('hollow', [])];
+  }
+
+  it('下位領域を全て失う集約地物と、もともと下位領域を持たない集約地物を、別の文で言う', () => {
+    mount({
+      features: worldWithHollow(),
+      plan: { leafIds: [asFeatureId('a'), asFeatureId('b')], expansions: [], dropped: [] },
+      initialParentId: asFeatureId('lone'),
+    });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(REPARENT_STRINGS.previewAutoRemoved('agg-agg'));
+    expect(preview).toContain(REPARENT_STRINGS.previewAlreadyEmptyRemoved('agg-hollow'));
+    expect(REPARENT_STRINGS.previewAlreadyEmptyRemoved('空の国')).toBe(
+      '「空の国」は下位領域を持たないので、この年から自動で消えます。',
+    );
+  });
+
+  it('もともと下位領域を持たない集約地物を行き先に選べば、消えるとは言わない', () => {
+    mount({
+      features: worldWithHollow(),
+      plan: { leafIds: [asFeatureId('lone')], expansions: [], dropped: [] },
+      initialParentId: asFeatureId('hollow'),
+    });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).not.toContain('自動で消えます');
   });
 });

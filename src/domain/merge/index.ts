@@ -50,6 +50,7 @@ export {
   type MergeProposalResult,
   type BuildMergeProposalInput,
   buildMergeProposal,
+  mergeGainingParentId,
   type MergeSnapshot,
   toMergeSnapshot,
   toMergeEditProposal,

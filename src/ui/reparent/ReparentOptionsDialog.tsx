@@ -30,9 +30,9 @@ import {
   type AffiliationTargetPlan,
   type ParentDecision,
 } from '../../domain/affiliation/index';
+import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
-import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
-import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
+import { featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 
 import { ParentTreePicker } from './ParentTreePicker';
@@ -98,6 +98,14 @@ export interface ReparentOptionsDialogProps {
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
   ) => readonly string[];
+  /**
+   * 行き先 `ownerId` がほかの年に持っていて、確定が使い回す直轄領の名前（B219。無ければ undefined）。選び方は
+   * 確定と同じ（ホストが根から作って渡す。板は根を持たない）。
+   */
+  readonly reusedDirectDomainName?: (
+    ownerId: FeatureId,
+    targetIds: readonly FeatureId[],
+  ) => string | undefined;
 }
 
 export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.Element {
@@ -179,29 +187,39 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
    * 分け残しが増える見込み（G-4 / FR-37）。**決定から先読みする**ので、既存の親が
    * 自分の形を持つ面のときと、新しく作る枝の置き場所が面のときの両方で出る。
    */
+  const reusedNameOf = props.reusedDirectDomainName;
   const directDomain = useMemo(
-    () => (decision === null ? null : previewDirectDomain(features, decision)),
-    [features, decision],
+    () =>
+      decision === null
+        ? null
+        : previewDirectDomain(
+            features,
+            decision,
+            reusedNameOf === undefined ? undefined : (ownerId) => reusedNameOf(ownerId, plan.leafIds),
+          ),
+    [features, decision, reusedNameOf, plan.leafIds],
   );
 
   /**
    * この操作で **子を全部失って自動で消える集約地物**（FR-35 の連鎖消滅。反証 2-4）。
    * 解体（3 択の「最上位へ」）はこれが主経路なので、予告に出ないと「集約地物が黙って
-   * 消えた」に見える。`features` と対象集合だけで決まるので板の中で数える。
+   * 消えた」に見える。`features` と対象集合だけで決まるので板の中で数える。空になった集約地物の上位領域も、
+   * それで空になれば含める（再び現れる年の予告 `carry-notice.ts` と同じ 1 本。B229）。数え方は提案と同じ
+   * `aggregatesEmptiedByMove` で、もともと下位領域を持たない集約地物（提案が一緒に消す）は別の文で言う。
    */
-  const autoRemovedNames = useMemo<readonly string[]>(() => {
-    const forest = buildForest(features);
-    const targets = new Set(plan.leafIds);
+  const autoRemoved = useMemo<{ readonly emptied: readonly string[]; readonly alreadyEmpty: readonly string[] }>(() => {
     const gaining = decision === null ? undefined : gainingParentId(decision);
-    const names: string[] = [];
-    for (const f of features) {
-      if (f.kind !== FEATURE_KIND.Aggregate) continue;
-      if (f.id === gaining) continue;
-      const children = directChildIds(forest, f.id);
-      if (children.length === 0) continue;
-      if (children.every((c) => targets.has(c))) names.push(featureDisplayName(f));
-    }
-    return names;
+    const namesOf = (ids: readonly FeatureId[]): string[] =>
+      ids.flatMap((id) => {
+        const feature = features.find((f) => f.id === id);
+        return feature === undefined ? [] : [featureDisplayName(feature)];
+      });
+    const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(features, gaining));
+    const all = aggregatesEmptiedByMove(features, plan.leafIds, gaining);
+    return {
+      emptied: namesOf(all.filter((id) => !alreadyEmpty.has(id))),
+      alreadyEmpty: namesOf(all.filter((id) => alreadyEmpty.has(id))),
+    };
   }, [features, plan.leafIds, decision]);
 
   /** 選んでいる行き先が候補として使えない理由（Fable #6: 板の本文に出す）。 */
@@ -255,17 +273,29 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       lines.push(REPARENT_STRINGS.previewMaterialize(materializingCount));
     }
     // 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。
-    if (autoRemovedNames.length > 0) {
-      lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemovedNames.join(REPARENT_TEXT.nameSeparator)));
+    if (autoRemoved.emptied.length > 0) {
+      lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemoved.emptied.join(REPARENT_TEXT.nameSeparator)));
+    }
+    // もともと下位領域を持たない集約地物（壊れた記録）も、この確定で一緒に消える。
+    if (autoRemoved.alreadyEmpty.length > 0) {
+      lines.push(
+        REPARENT_STRINGS.previewAlreadyEmptyRemoved(autoRemoved.alreadyEmpty.join(REPARENT_TEXT.nameSeparator)),
+      );
     }
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
     if (directDomain !== null) {
-      lines.push(
-        REPARENT_STRINGS.previewDirectDomain(
-          directDomain.ownerName,
-          directDomainName.trim() === '' ? directDomain.defaultName : directDomainName.trim(),
-        ),
-      );
+      const typed = directDomainName.trim();
+      if (!directDomain.reused) {
+        lines.push(
+          REPARENT_STRINGS.previewDirectDomain(directDomain.ownerName, typed === '' ? directDomain.defaultName : typed),
+        );
+      } else if (typed === '' || typed === directDomain.defaultName) {
+        lines.push(REPARENT_STRINGS.previewDirectDomainReuse(directDomain.ownerName, directDomain.defaultName));
+      } else {
+        lines.push(
+          REPARENT_STRINGS.previewDirectDomainReuseRename(directDomain.ownerName, directDomain.defaultName, typed),
+        );
+      }
     }
     // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。
     const withOrigin = plan.leafIds.some(
@@ -296,7 +326,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     nameOf,
     yearLabel,
     materializingCount,
-    autoRemovedNames,
+    autoRemoved,
     directDomain,
     directDomainName,
     ineligibleLine,
@@ -471,7 +501,9 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           >
             <legend>{REPARENT_STRINGS.directDomainHeading}</legend>
             <p className="reparent-options-dialog__note">
-              {REPARENT_STRINGS.directDomainNotice(directDomain.ownerName)}
+              {directDomain.reused
+                ? REPARENT_STRINGS.directDomainReuseNotice(directDomain.ownerName, directDomain.defaultName)
+                : REPARENT_STRINGS.directDomainNotice(directDomain.ownerName)}
             </p>
             <input
               type="text"

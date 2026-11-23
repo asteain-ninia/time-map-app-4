@@ -1,0 +1,70 @@
+// ある年に地物を載せている記録（系列）を探す 1 本。確定（`apply-proposal.ts` の各手順）と、確定と同じ区間を
+// 先に数える計画（`affiliation/emptied-parents.ts` の結ぶの計画）が同じものを使う（教訓 5.44。別々に探すと、
+// 書き込む系列と数える系列が食い違う）。純粋。
+
+import { resolveAt } from '../anchor-series';
+import type { FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
+import type { TimePoint } from '../time/time-point';
+
+/** `featureId` を名前に持つ最初の系列（その年に載せているかは見ない）。 */
+export function findHistoryIn(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+): { readonly index: number; readonly history: FeatureHistory } | undefined {
+  const index = histories.findIndex((h) => h.featureId === featureId);
+  if (index < 0) return undefined;
+  const history = histories[index];
+  if (history === undefined) return undefined;
+  return { index, history };
+}
+
+/**
+ * True iff the history's snapshot EFFECTIVE at `anchorTime` carries `featureId` as
+ * one of its features. This is the time-correct containment test: a history may own
+ * the feature id yet not be effective at the edit time (a duplicate-owner history
+ * covering a disjoint period — Codex true-positive), in which case it must NOT be the
+ * edit target. Pure.
+ */
+export function snapshotAtTimeContains(
+  history: FeatureHistory,
+  featureId: FeatureId,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): boolean {
+  const resolution = resolveAt(history.series, anchorTime, calendar);
+  if (resolution.kind !== 'present') return false;
+  return resolution.entry.anchor.snapshot.features.some((f) => f.id === featureId);
+}
+
+/**
+ * `findHistoryContaining`（`apply-proposal.ts`）over an arbitrary history list, so callers that thread
+ * an evolving list (the merge slice, which rewrites across three steps) reuse the SAME
+ * tiered, time-correct, cycle-safe containment lookup without re-wrapping a DomainProject
+ * (single truth source, 教訓 5.30). Pure.
+ */
+export function findHistoryContainingIn(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): { readonly index: number; readonly history: FeatureHistory } | undefined {
+  // Tier 1: the history keyed by the id itself AND effective-containing at the time.
+  const own = findHistoryIn(histories, featureId);
+  if (own !== undefined && snapshotAtTimeContains(own.history, featureId, anchorTime, calendar)) {
+    return own;
+  }
+  // Tier 2: any history whose effective snapshot carries the feature at the time
+  // (child-inside-aggregate, OR the correct one among duplicate owners).
+  for (let index = 0; index < histories.length; index += 1) {
+    const history = histories[index];
+    if (history === undefined) continue;
+    if (snapshotAtTimeContains(history, featureId, anchorTime, calendar)) {
+      return { index, history };
+    }
+  }
+  // Tier 3: defensive fallback to the first own-keyed history (feature absent at the
+  // time everywhere — gated upstream; keeps a defined insertion target without throwing).
+  return own;
+}
