@@ -432,10 +432,11 @@ describe('前から居る面を板で削っても、元から共有していた�
   });
 });
 
-// B213: 板の溶接で、削った面が前から引いていた角 d を、同じ座標にある相手の角 e に置き換える（相手の頂点へ
-// 揃える）。利用者が d を e へ吸着したのと同じ扱い（所有者の裁定 2026-11-08 の 3 行目）にする: その年に d を
-// 引いていた記録は全部 e を引き、書き置きを残す。前の年に d へ吸着した地物を後から足しても同じ記録になる。
-describe('板の溶接で削った面の角を相手の角に置き換えるのは、吸着と同じ扱い（B213）', () => {
+// B213: 板の溶接で、削った面が前から引いていた角 d が、同じ座標にある相手の角 e に置き換わる（相手の頂点へ
+// 揃える。基準 555edad4 からある動き）。変わるのは削った面の輪だけで、d を共有していたほかの記録（線 C など）は
+// d のまま残り、吸着したことの記録も残さない。ほかの記録もその年から e へ付け替える扱いは、所有者が別に確かめて
+// いる最中なので入れていない（所有者の答え 2026-11-23）。
+describe('板の溶接で削った面の角を相手の角に置き換えても、ほかの記録は付け替えない（B213）', () => {
   // 庚（A）: 0〜10 の四角。右上の角 d。線 C は 0 年から d を引く（A と d を共有）。
   const A = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
   const lineOf = (name: string, list: readonly Corner[]): Piece => ({
@@ -465,24 +466,24 @@ describe('板の溶接で削った面の角を相手の角に置き換えるの�
   const trimA = (root: DomainRoot): DomainRoot => committed(addAndTrimOthers(root, P, 2000)).state;
   const base = (): DomainRoot => project([history('A', 0, A), history('C', 0, C)]);
 
-  it('A は 2000 年から e を引き、d を引いていた線 C も e を引く。書き置きが 1 つ残り、取り消し 1 回で消える', () => {
+  it('A は 2000 年から e を引く。d を引いていた線 C は d のまま。吸着したことの記録は残らず、取り消し 1 回で元に戻る', () => {
     const before = base();
     const result = committed(addAndTrimOthers(before, P, 2000));
     const after = result.state;
     expect(result.command.undo(after).state).toBe(before);
     expect(result.command.redo(before).state).toBe(after);
     expect(citedAt(after, 'A', 2000).map((s) => s.split('@')[0])).toContain('e');
-    expect(citedAt(after, 'C', 2000)).toEqual(['e@10,10', 'c1@10,30']);
+    expect(citedAt(after, 'C', 2000)).toEqual(['d@10,10', 'c1@10,30']);
     expect(citedAt(after, 'C', 1000)).toEqual(['d@10,10', 'c1@10,30']);
-    expect(after.snapMarks).toEqual([{ at: timePointYear(2000), from: asVertexId('d'), to: asVertexId('e') }]);
+    expect(after.snapMarks).toBeUndefined();
     for (const year of [1000, 2000]) expect(overlapsAt(after, year)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
-  it('前の年に d へ吸着した線を、削る前に足しても後から足しても同じ記録になる', () => {
+  it('前の年に d へ吸着した線を、削る前に足しても後から足しても同じ記録になる（どちらも d のまま）', () => {
     const forward = trimA(addAt(base(), 1000, N));
     const reverse = addAt(trimA(base()), 1000, N);
-    expect(citedAt(forward, 'N', 2000)).toEqual(['e@10,10', 'n1@-10,30']);
+    expect(citedAt(forward, 'N', 2000)).toEqual(['d@10,10', 'n1@-10,30']);
     expect(recordOf(reverse)).toEqual(recordOf(forward));
     expect(issuesAfterReload(reverse)).toEqual([]);
   });
@@ -505,7 +506,7 @@ describe('板の溶接で削った面の角を相手の角に置き換えるの�
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
-  it('重なりが後の年に終わる（B153）: 削りはその年で止まるが、置き換えた角は吸着と同じく後の錨でも相手の角のまま（同じ座標）', () => {
+  it('重なりが後の年に終わる（B153）: 削りはその年で止まり、A の後の錨は自分の角 d のまま（同じ座標）。線 C も d のまま', () => {
     // A は 2500 年に左下の角を (5,0) へ寄せた錨を持ち、そこからは P と角 (10,10) でしか接しない（重なりが終わる）。
     const A2500 = face('A', [['a0', 0, 0], ['a1', 5, 0], ['d', 10, 10], ['a3', 0, 10]]);
     const aHistory: FeatureHistory = {
@@ -528,8 +529,8 @@ describe('板の溶接で削った面の角を相手の角に置き換えるの�
     const forward = trimA(addAt(root, 1000, N));
     const reverse = addAt(trimA(root), 1000, N);
     expect(startsOf(reverse, 'A')).toEqual([0, 2000, 2500]);
-    expect(citedAt(reverse, 'A', 2500)).toEqual(['a0@0,0', 'a1@5,0', 'e@10,10', 'a3@0,10']);
-    expect(citedAt(reverse, 'C', 2500)).toEqual(['e@10,10', 'c1@10,30']);
+    expect(citedAt(reverse, 'A', 2500)).toEqual(['a0@0,0', 'a1@5,0', 'd@10,10', 'a3@0,10']);
+    expect(citedAt(reverse, 'C', 2500)).toEqual(['d@10,10', 'c1@10,30']);
     for (const year of [2000, 2500]) expect(overlapsAt(reverse, year)).toEqual([]);
     expect(recordOf(reverse)).toEqual(recordOf(forward));
     expect(issuesAfterReload(reverse)).toEqual([]);

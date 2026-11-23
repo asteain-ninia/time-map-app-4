@@ -2468,7 +2468,16 @@ export function applyEditProposal(
           anchorTime,
           calendar,
         );
-  if (landing !== undefined) histories = repointAsSnap(histories, landing, anchorTime, calendar);
+  if (landing !== undefined) {
+    histories = applyVertexRemapToHistories(
+      histories,
+      new Map([[landing.pair.dragged, landing.pair.target]]),
+      [landing.targetBody],
+      anchorTime,
+      calendar,
+    );
+    histories = carryShareIntoLaterAnchors(histories, landing, anchorTime, calendar);
+  }
   // **辺に足した頂点を、その辺を共有するすべての地物にも入れる**（増分 8A の手直し・反証 重 2）。
   // 上の 2 本は「既に引かれている頂点の体」を配るだけなので、まだ誰も引いていない新しい
   // 頂点は届かない。対象の履歴も含めて全履歴を見る ―― 集約地物の下位領域どうしのように、隣が
@@ -2495,27 +2504,6 @@ export function applyEditProposal(
   return withSnapMark(withHistories(root, histories), landing, anchorTime, calendar);
 }
 
-/**
- * 吸着の付け替え（掴んだ頂点 → 吸着先）を、T に効いている全部の記録と、T より後ろの錨へ掛ける（吸着の確定の
- * 中身。「頂点」の道具の吸着と、板の溶接で削った面の角を相手の角に置き換えたとき {@link applyWeldSnaps} が
- * 同じ 1 本を通る。§5.44）。
- */
-function repointAsSnap(
-  histories: readonly FeatureHistory[],
-  landing: ShareLanding,
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): FeatureHistory[] {
-  const remapped = applyVertexRemapToHistories(
-    histories,
-    new Map([[landing.pair.dragged, landing.pair.target]]),
-    [landing.targetBody],
-    anchorTime,
-    calendar,
-  );
-  return carryShareIntoLaterAnchors(remapped, landing, anchorTime, calendar);
-}
-
 /** 吸着の書き置き（T に掴んだ頂点を吸着先へ吸着した）を足したプロジェクト（B213）。 */
 function withSnapMark(
   root: DomainProject,
@@ -2531,55 +2519,6 @@ function withSnapMark(
       calendar,
     ),
   };
-}
-
-/**
- * **重なりの板の溶接で、削った面が前から引いていた頂点を、同じ座標にある相手の頂点に置き換えたとき**、利用者が
- * その頂点を相手の頂点へ吸着したのと同じ確定にする（所有者の裁定 2026-11-08 の「重なりの板で削った面を相手の
- * 頂点へ揃えるとき」の行: 利用者が自分で吸着したのと同じ扱い。B213）。板の解決は削った面の輪だけを書き換える
- * ので、その頂点を共有していたほかの記録は古い id のまま残り、前の年にその頂点へ吸着した地物を後から足した
- * ときと記録が違っていた。ここで、その年にその頂点を引く全部の記録を相手の頂点へ付け替え（T より後ろの錨へも
- * 「頂点」の道具の吸着と同じ歩き方で持ち込み）、相手の頂点の後の年の動きに追わせ、書き置きを残す。
- *
- * `before` は板で削る前の記録（後の年の動きの列を採る。{@link vertexTracksAfter} の約束）、`after` は削った形を
- * 書いた記録。`pairs` は（削った面が前から引いていた頂点 → 同じ座標の相手の頂点）。同じ並びがその年に両方を
- * 引く記録があれば、付け替えると潰れる（FR-32）ので、その組は吸着として扱わない（付け替えず、書き置きも
- * 残さない）。純粋。
- */
-export function applyWeldSnaps(
-  before: DomainProject,
-  after: DomainProject,
-  pairs: readonly { readonly from: VertexId; readonly to: VertexId }[],
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): DomainProject {
-  let root = after;
-  for (const { from, to } of pairs) {
-    let targetBody: Vertex | undefined;
-    let collapses = false;
-    for (const history of root.histories) {
-      const resolution = resolveAt(history.series, anchorTime, calendar);
-      if (resolution.kind !== 'present') continue;
-      const { features, vertices } = resolution.entry.anchor.snapshot;
-      targetBody ??= getVertex(vertices, to);
-      collapses ||= features.some((f) =>
-        vertexIdLists(f).some(({ ids }) => ids.includes(from) && ids.includes(to)),
-      );
-    }
-    if (targetBody === undefined || collapses) continue;
-    const landing: ShareLanding = { pair: { dragged: from, target: to }, targetBody, movedVertices: [], draggedExisted: true };
-    const tracks = vertexTracksAfter(
-      before.histories,
-      before.snapMarks ?? [],
-      new Map([[to, targetBody.coordinate]]),
-      anchorTime,
-      calendar,
-    );
-    const repointed = repointAsSnap(root.histories, landing, anchorTime, calendar);
-    const followed = followVertexTracksAcross(root.histories, repointed, tracks, anchorTime, calendar);
-    root = withSnapMark(withHistories(root, followed), landing, anchorTime, calendar);
-  }
-  return root;
 }
 
 /**

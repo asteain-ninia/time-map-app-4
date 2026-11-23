@@ -57,7 +57,6 @@ import {
   applySplitProposal,
   deriveAnchorId,
   findHistoryContaining,
-  applyWeldSnaps,
   followCitedVerticesAt,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
@@ -113,7 +112,7 @@ import {
 } from '../domain/feature';
 import { createShape } from '../domain/ring';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
-import { buildWeldIndex, vertexCoordKey, weldRingVertices, type WeldIndex } from '../domain/vertex-weld';
+import { buildWeldIndex, weldRingVertices, type WeldIndex } from '../domain/vertex-weld';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { coordinatesEqual } from '../domain/coordinate';
@@ -1018,51 +1017,6 @@ function shapeFromMultiPolygon(
 }
 
 /**
- * 板の削りで、削った面 `adjust` が前から引いていた頂点のうち、削った形 `trimmed` では引かなくなり、代わりに同じ
- * 座標にある優先した面 `priority` の頂点を引くようになったものの組（削った面の頂点 → 相手の頂点）。溶接は優先
- * した面の頂点を先に当てる（{@link applyResolutionAt} の (A)）ので、角が相手の角とちょうど重なっていると相手の
- * 角に置き換わる。
- */
-function weldedOwnCorners(
-  adjust: Feature,
-  trimmed: Feature,
-  priority: Feature,
-  vertices: VertexStore,
-): { readonly from: VertexId; readonly to: VertexId }[] {
-  const now = new Set(referencedVertexIds(trimmed));
-  const partnerByKey = new Map<string, VertexId>();
-  for (const v of vertexBodiesOf(priority, vertices)) {
-    const key = vertexCoordKey(v.coordinate);
-    if (!partnerByKey.has(key)) partnerByKey.set(key, v.id);
-  }
-  const out: { from: VertexId; to: VertexId }[] = [];
-  for (const v of vertexBodiesOf(adjust, vertices)) {
-    if (now.has(v.id)) continue;
-    const to = partnerByKey.get(vertexCoordKey(v.coordinate));
-    if (to !== undefined && to !== v.id && now.has(to) && !out.some((p) => p.from === v.id)) out.push({ from: v.id, to });
-  }
-  return out;
-}
-
-/**
- * {@link weldedOwnCorners} の組のうち、置き換えた頂点が **板を出す前から** 削った面の頂点だったもの。同じ板の
- * 中で前の相手から入った頂点（その相手の頂点）を次の相手の頂点に置き換えても、利用者の頂点を吸着したことには
- * ならない（付け替えると、前の相手の記録まで書き換えてしまう）。板を出す前の記録 `before` の `time` に削った面が
- * 居なければ（足したばかりの面）、組は残らない。
- */
-function onlyOwnBeforeDialog(
-  pairs: readonly { readonly from: VertexId; readonly to: VertexId }[],
-  before: DomainRoot,
-  adjustId: FeatureId,
-  time: TimePoint,
-): { readonly from: VertexId; readonly to: VertexId }[] {
-  const prior = featuresAt(before, time).find((f) => f.id === adjustId);
-  if (prior === undefined) return [];
-  const own = new Set(referencedVertexIds(prior));
-  return pairs.filter((p) => own.has(p.from));
-}
-
-/**
  * U06 — apply one resolution: subtract the priority feature's overlap from the
  * adjust feature, writing the trimmed shape back into the trial state. Returns
  * the new state, or `undefined` when the boolean op was rejected / the adjust
@@ -1161,13 +1115,7 @@ function applyResolutionAt(
 
     const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
     const written = rewriteFeatureAtTime(state, adjustId, time, trimmed, built.vertices);
-    if (written === undefined) return undefined;
-    // 削った面が前から引いていた角を、同じ座標にある相手の角に置き換えたなら、利用者がその角を相手の角へ吸着した
-    // のと同じ確定にする（その年にその角を引く全部の記録を付け替え、書き置きを残す。B213）。
-    const followed = followCitedVerticesAt(state, written, adjustId, time, calendar);
-    const welded = weldedOwnCorners(adjust, trimmed, priority, vertices);
-    if (welded.length === 0) return followed;
-    return applyWeldSnaps(state, followed, onlyOwnBeforeDialog(welded, access.getRoot(), adjustId, time), time, calendar);
+    return written === undefined ? undefined : followCitedVerticesAt(state, written, adjustId, time, calendar);
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
   // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ
