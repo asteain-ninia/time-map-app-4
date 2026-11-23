@@ -63,3 +63,12 @@ export function mergeRejectMessage(kind: MergeRejectKind): string {
       return MSG_MERGE_VERTICAL;
   }
 }
+
+/**
+ * 結合の結果地物を置く上位領域が、確定の年かその後の年に結果地物の下（下位領域、またはその下）へ入るので、
+ * その年に所属が輪になる（B217。所有者の答え: 輪になる置き場への確定を断る。`parent-cycle-refusal.ts`）。
+ * `year` は輪になる最初の年、`name` は置き場にした上位領域の確定の年の名前。
+ */
+export function msgMergeParentCycle(year: string, name: string): string {
+  return `結合の結果地物を「${name}」の下に置くと、${year}に所属が輪になるため置けません。別の上位領域を選んでください。`;
+}
