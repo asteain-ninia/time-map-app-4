@@ -145,6 +145,7 @@ export {
   buildSetEndIntent,
   buildEndHereIntent,
   buildDeleteAnchorIntent,
+  endHereTargetOf,
   intervalRejectionMessage,
 } from './interval-edit';
 

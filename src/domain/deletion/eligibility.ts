@@ -20,7 +20,7 @@ import type { FeatureId } from '../ids';
 import { buildForest } from '../hierarchy/forest';
 import { validateHierarchy } from '../hierarchy/validate';
 
-import { sweepDeletionState } from './sweep-state';
+import { sweepDeletionState, type DeletionStateSweep } from './sweep-state';
 import type { DeletionState } from './state';
 
 export const DELETE_REJECT = {
@@ -120,10 +120,15 @@ export function hasReferencesInAnchor(
  *
  * The judgment never looks at a single time slice alone (受け入れ基準 1): "ある時刻
  * にだけ参照が残る" forces step-3 simulation over that anchor too.
+ *
+ * `swept` は、同じ `state` を `{targetId}` について掃除した結果（{@link sweepDeletionState}）。
+ * 掃除を先に済ませている呼び手（影響の一覧 `impact.ts`）が渡すと、手順 3 で掃除し直さない
+ * （1 回 19〜27ms）。渡さなければ手順 3 に来たときだけ掃除する。
  */
 export function judgeDeletion(
   state: DeletionState,
   targetId: FeatureId,
+  swept?: DeletionStateSweep,
 ): DeleteVerdict {
   // 1. existence across全錨.
   const existsSomewhere = state.anchors.some((a) =>
@@ -148,7 +153,7 @@ export function judgeDeletion(
   // **束ごとに 1 回**、掃除後のその時刻の世界を検査する（所有者の裁定 2026-09-07: 錨 1 枚
   // だけ見ると、子が自分の系列を持つ集約地物が「子が居ない」違反に見える）。束に載らない
   // 錨は従来どおり錨 1 枚で検査する。
-  const { perAnchor, bundleSurvivors, keptAggregateIds } = sweepDeletionState(state, targets);
+  const { perAnchor, bundleSurvivors, keptAggregateIds } = swept ?? sweepDeletionState(state, targets);
   const collect = (validation: ReturnType<typeof validateHierarchy>): void => {
     if (validation.ok) return;
     for (const v of validation.violations) {

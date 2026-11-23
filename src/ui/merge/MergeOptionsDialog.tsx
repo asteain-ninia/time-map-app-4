@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useModalKeydown } from '../a11y/index';
 import {
   CREATE_TERMINAL,
+  mergeGainingParentId,
   parentCreateWithTerminal,
   parentExisting,
   parentNone,
@@ -71,6 +72,12 @@ export interface MergeOptionsDialogProps {
    * 年の計算は確定と同じ（ホストが渡す）。
    */
   readonly parentAbsenceNotice?: (parentId: FeatureId) => string | null;
+  /**
+   * 結ぶ対象を失って下位領域を全て失い、自動で消える上位領域と、それが再び現れる年の予告の文（所属変更の板と
+   * 同じ 2 文）。引数は結果の地物を下位領域に得る既にある地物（`mergeGainingParentId`）。年の計算は確定と同じ
+   * （ホストが渡す）。
+   */
+  readonly emptiedNotice?: (gainingParentId: FeatureId | undefined) => readonly string[];
   /** Close the dialog without merging (Esc / cancel button) → back to selecting. */
   readonly onCancel: () => void;
 }
@@ -140,6 +147,14 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     parentChoice === PARENT_CHOICE.Existing && existingParentId !== null
       ? (props.parentAbsenceNotice?.(existingParentId) ?? null)
       : null;
+
+  // 根を歩く計算なので、新しく作る上位領域の名前を打つたびには数え直さない（得る地物が変わったときだけ）。
+  const gainingParentId = mergeGainingParentId(parentDecision);
+  const emptiedNotice = props.emptiedNotice;
+  const emptiedLines = useMemo<readonly string[]>(
+    () => emptiedNotice?.(gainingParentId) ?? [],
+    [emptiedNotice, gainingParentId],
+  );
 
   const confirm = useCallback(() => {
     if (!canConfirm || propertyDecision === null) return;
@@ -243,6 +258,11 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               onChange={(e) => setNewParentName(e.target.value)}
             />
           )}
+          {emptiedLines.map((line) => (
+            <p key={line} className="merge-options-dialog__hint" data-testid="merge-emptied-notice">
+              {line}
+            </p>
+          ))}
         </fieldset>
 
         {/* --- プロパティ (property) — the FR-52 2 択 ------------------------- */}

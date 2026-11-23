@@ -59,7 +59,7 @@ export interface TimeInterval {
 }
 
 /** 錨 `i` が実際に効く終わり（自分の終わりか、次の錨の始まりの早いほう）。 */
-function effectiveEnd(
+export function effectiveEnd(
   entries: readonly AnchorEntry[],
   i: number,
   calendar: Calendar,
@@ -341,17 +341,31 @@ function orderedLike(derived: readonly FeatureId[], declared: readonly FeatureId
  *
  * 子の並びは `parentId` の写し（U08 の単一真実源は `parentId`）なので、揃える向きは常に
  * 「`parentId` から子の並びを作り直す」で、逆はしない。
+ *
+ * `onlyChildren` に載せた集約地物は、**載せた子の出入りだけ** を実際の所属に揃え、ほかの子は書かれた
+ * 並びのまま残す。子ごとに区間を添えれば、その区間の中でだけ揃える（null は全部の年）。結ぶの確定が、居ない
+ * 区間を切った上位領域の上位領域と、結ぶ対象の元の上位領域を揃えるときに使う（結ぶは結んだ地物の元の上位領域の
+ * 後の記録を見ないので、全部の子・全部の年を揃えると、その記録から結んだ地物まで外してしまう）。
  */
 export function syncAggregateChildIds(
   histories: readonly FeatureHistory[],
   aggregateIds: Iterable<FeatureId>,
   calendar: Calendar,
+  onlyChildren?: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
 ): readonly FeatureHistory[] {
   let current = histories;
   for (const aggId of new Set<FeatureId>(aggregateIds)) {
     const index = current.findIndex((h) => h.featureId === aggId);
     const history = index >= 0 ? current[index] : undefined;
     if (history === undefined) continue;
+    const only = onlyChildren?.get(aggId);
+    /** 子 `c` を時刻 `t` に揃えるか（`onlyChildren` が無ければ全部の子を揃える）。 */
+    const syncs = (c: FeatureId, t: TimePoint): boolean => {
+      if (only === undefined) return true;
+      if (!only.has(c)) return false;
+      const within = only.get(c) ?? null;
+      return within === null || insideAny(t, within, calendar);
+    };
 
     // 子になりうる地物（どこかの年で親がこの集約地物・または子の並びに載っている）の境目の時刻。
     const candidates = new Set<FeatureId>();
@@ -366,13 +380,23 @@ export function syncAggregateChildIds(
     for (const h of current) {
       h.series.entries.forEach((entry, i) => {
         const relevant = entry.anchor.snapshot.features.some(
-          (f) => f.id !== aggId && (f.parentId === aggId || candidates.has(f.id)),
+          (f) =>
+            f.id !== aggId &&
+            (only === undefined || only.has(f.id)) &&
+            (f.parentId === aggId || candidates.has(f.id)),
         );
         if (!relevant) return;
         boundaries.push(entry.start);
         const end = effectiveEnd(h.series.entries, i, calendar);
         if (end !== null) boundaries.push(end);
       });
+    }
+    // 揃える区間の境目でも割る（区間の外は書かれた並びのまま）。
+    for (const within of only?.values() ?? []) {
+      for (const iv of within ?? []) {
+        boundaries.push(iv.start);
+        if (iv.end !== null) boundaries.push(iv.end);
+      }
     }
 
     const entries = history.series.entries;
@@ -397,7 +421,11 @@ export function syncAggregateChildIds(
       // 区間ごとの実際の子（同じ並びが続く区間はつなぐ）。
       const segments: { start: TimePoint; kids: readonly FeatureId[] }[] = [];
       for (const t of times) {
-        const kids = childrenAt(current, aggId, t, calendar);
+        const actual = childrenAt(current, aggId, t, calendar);
+        const kids =
+          only === undefined
+            ? actual
+            : [...self.childIds.filter((c) => !syncs(c, t)), ...actual.filter((c) => syncs(c, t))];
         const last = segments[segments.length - 1];
         if (last !== undefined && sameIdSet(last.kids, kids)) continue;
         segments.push({ start: t, kids });

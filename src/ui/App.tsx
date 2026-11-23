@@ -268,10 +268,11 @@ import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
-import { planAffiliationTargets } from '../domain/affiliation/index';
+import { planAffiliationTargets, reusedDirectDomainName } from '../domain/affiliation/index';
 import { hasOwnSeries } from '../domain/affiliation/materialize';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
 import { parentAbsenceNotice } from './shell/parent-absence-notice';
+import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { reparentCarryNotice } from './reparent/carry-notice';
 import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
@@ -289,6 +290,7 @@ import {
   buildDeleteAnchorIntent,
   buildEndHereImpactView,
   buildEndHereIntent,
+  endHereTargetOf,
   intervalCascadeStatus,
   summarizeNames,
   type CascadedImpact,
@@ -2567,6 +2569,26 @@ export function App(): JSX.Element {
   );
 
   /**
+   * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（結ぶの板が使う）。数え方は確定と同じ
+   * `aggregatesEmptiedByMove` と `planMergeEmptiedParents` を、確定と同じく確定の前の記録に当てる。その年の地物は、
+   * 結ぶの提案に渡すのと同じ `featuresAt`。
+   */
+  const mergeEmptiedNoticeOf = useCallback(
+    (targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined): readonly string[] => {
+      const s = store.getState();
+      return mergeEmptiedNotice(
+        s.domain.histories,
+        featuresAt(s.domain, s.currentTime),
+        targetIds,
+        gainingParentId,
+        s.currentTime,
+        calendar,
+      );
+    },
+    [store, calendar],
+  );
+
+  /**
    * 移す地物の後の記録への引き継ぎの予告の文（B160。所属変更の板が使う）。年の計算は確定と同じ
    * `planParentCarry` を、確定と同じく確定の前の記録に当てる。
    */
@@ -2574,6 +2596,18 @@ export function App(): JSX.Element {
     (destination: CarryDestination, targetIds: readonly FeatureId[]): readonly string[] => {
       const s = store.getState();
       return reparentCarryNotice(s.domain.histories, targetIds, destination, s.currentTime, calendar);
+    },
+    [store, calendar],
+  );
+
+  /**
+   * 行き先がほかの年に持っていて、所属変更の確定が使い回す直轄領の名前（B219。所属変更の板が空欄のときの名前に
+   * 使う）。確定と同じ 1 本を、確定と同じく確定の前の記録に当てる。
+   */
+  const reusedDirectDomainNameOf = useCallback(
+    (ownerId: FeatureId, targetIds: readonly FeatureId[]): string | undefined => {
+      const s = store.getState();
+      return reusedDirectDomainName(s.domain.histories, ownerId, targetIds, s.currentTime, calendar);
     },
     [store, calendar],
   );
@@ -2673,21 +2707,16 @@ export function App(): JSX.Element {
       const s = store.getState();
       const history = s.domain.histories.find((h) => h.featureId === featureId);
       if (history === undefined) return;
-      // いまの年に効いている錨（開始が現在時刻以下のうち最後のもの）。
-      const entry = [...history.series.entries]
-        .reverse()
-        .find((e) => compareTimePoints(e.start, at, calendar) <= 0);
-      if (entry === undefined) {
-        // 自分の年表はあるが、この年にはまだ始まっていない（B142 で直した。以前は空の名前で
-        // 「親の「」が持っている」と、事実と違う理由を言っていた）。
-        const first = history.series.entries[0];
-        statusMessageStore.failure(
-          first === undefined
-            ? PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed
-            : PROPERTY_STRINGS.notYetState(formatTimePoint(first.start)),
-        );
+      // いまの年に効いている錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く（教訓 §5.44）。
+      // 自分の年表はあるがこの年には効いている錨が無いときは、その年の記録がほかの地物の記録の
+      // 中にある・まだ始まっていない・もう存在しない、のどれかを言う（B142 で直した。以前は空の名前で
+      // 「親の「」が持っている」と、事実と違う理由を言っていた）。
+      const target = endHereTargetOf(s.domain, history, at, calendar);
+      if (target.kind === 'refused') {
+        statusMessageStore.failure(target.message);
         return;
       }
+      const entry = target.entry;
       // **黙らない**（手直し 3 回目 / 締め D）: 後ろの続いていた記録が一緒に終わる・下位領域を
       // 全て失った集約地物が一緒に終わるときは、状態行でもそう言う。確定と同じ 1 本で数える。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
@@ -4956,6 +4985,7 @@ export function App(): JSX.Element {
               onModalChange={toolModalChange('merge')}
               markedFeatureIds={markedFeatureIdList}
               parentAbsenceNotice={parentAbsenceNoticeOf}
+              emptiedNotice={mergeEmptiedNoticeOf}
             />
             {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
                 SAME store. Selecting 編集モード→所属変更 starts a session; the first map
@@ -4986,6 +5016,7 @@ export function App(): JSX.Element {
               countWithoutOwnSeries={countWithoutOwnSeries}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
+              reusedDirectDomainName={reusedDirectDomainNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
                 bound to the SAME store. Selecting 編集モード→穴・飛び地 arms a session; the

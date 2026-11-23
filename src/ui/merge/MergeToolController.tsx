@@ -106,6 +106,13 @@ export interface MergeToolControllerProps<S> {
   readonly parentAbsenceNotice?:
     | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
     | undefined;
+  /**
+   * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（所属変更の板と同じ 2 文）。
+   * `gainingParentId` は結果の地物を下位領域に得る既にある地物。年の計算は確定と同じ（ホストが渡す）。
+   */
+  readonly emptiedNotice?:
+    | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined) => readonly string[])
+    | undefined;
   /** U13 process-start adapter (host-bound; createLiveMergeBinding). */
   readonly startProcess: StartMergeProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
@@ -519,6 +526,15 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     [mapCameraInput],
   );
 
+  const hostEmptiedNotice = props.emptiedNotice;
+  const emptiedNotice = useMemo(
+    () =>
+      hostEmptiedNotice === undefined
+        ? undefined
+        : (gainingParentId: FeatureId | undefined) => hostEmptiedNotice(merge.targetIds, gainingParentId),
+    [hostEmptiedNotice, merge.targetIds],
+  );
+
   if (merge.flow === MERGE_FLOW.Idle) return null;
 
   return (
@@ -549,6 +565,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
           {...(props.parentAbsenceNotice
             ? { parentAbsenceNotice: (parentId: FeatureId) => props.parentAbsenceNotice?.(parentId, []) ?? null }
             : {})}
+          {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
           onConfirm={merge.confirmWith}
           onCancel={merge.cancelChoose}
         />
