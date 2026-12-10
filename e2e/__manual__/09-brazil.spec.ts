@@ -32,20 +32,20 @@
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import { readSourceText } from '../../src/test-support/read-source-text';
 import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { asFeatureId, type VertexId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
-import { PIECE_DIRECTION, type PieceDirection } from '../../src/domain/knife/piece-summary';
+import { PIECE_DIRECTION } from '../../src/domain/knife/piece-summary';
 import { RING_KIND } from '../../src/domain/ring';
 import { timePointYear } from '../../src/domain/time/time-point';
-import { KNIFE_DIRECTION_LABEL, KNIFE_STRINGS } from '../../src/ui/knife/strings';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { maxDeviationM, ringSelfCrosses, segmentsCross, thinPath, thinRing, type LonLat } from '../../manual/tools/thin';
-import { liveCamera, openDepthOptions, type WorldPos } from '../helpers';
-import { recordScenario, type ScenarioContext } from './recorder';
+import { openDepthOptions, type WorldPos } from '../helpers';
+import { drillHole, nameNewFeature, splitFace } from './edit-steps';
+import { recordScenario } from './recorder';
 import {
   anchorSpans,
   childIdsAtYear,
@@ -61,7 +61,7 @@ import {
   setListHeight,
   yearDigest,
 } from './sample';
-import { jumpYear, saveAsFromMenu, unlockEditing, yearText } from './steps';
+import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing, yearText } from './steps';
 
 const SAMPLE_ID = '09-brazil';
 const SAVED_FILE = '09-brazil-after.gimoza';
@@ -163,96 +163,6 @@ function crossesRings(a: LonLat, b: LonLat, rings: readonly (readonly LonLat[])[
   return rings.some((ring) => ring.some((p, i) => segmentsCross(a, b, p, ring[(i + 1) % ring.length]!)));
 }
 
-/**
- * 地図を `center` へ寄せ、1 度あたり `pxPerDeg` 画素ほどにする（区間の中。ホイールと引く操作だけ）。
- * 寄せる所が地図の外なら地図の真ん中で離れて入れ、寄せる所を真ん中へ引き、真ん中でホイールを回す。
- * 「選択」の道具で行う（面の上を引いても地図が動く）。
- */
-async function moveView(ctx: ScenarioContext, center: WorldPos, pxPerDeg: number, label: string): Promise<void> {
-  const { page } = ctx;
-  const map = await page.getByTestId('map-input-layer').boundingBox();
-  if (map === null) throw new Error('地図が無い');
-  const middle = { x: map.x + map.width / 2, y: map.y + map.height / 2 };
-  const margin = 60;
-  const onMap = (p: { x: number; y: number }) =>
-    p.x > map.x + margin && p.x < map.x + map.width - margin && p.y > map.y + margin && p.y < map.y + map.height - margin;
-  await ctx.glide(middle, { label });
-  for (let turn = 0; !onMap(await ctx.mapPoint(center)); turn += 1) {
-    if (turn >= 30) throw new Error('離れても寄せる所が地図に入らない');
-    await page.mouse.wheel(0, 120);
-    await ctx.pause(250);
-  }
-  await ctx.drag(await ctx.mapPoint(center), middle, { ms: 1000 });
-  let lastDirection = 0;
-  for (let turn = 0; turn < 40; turn += 1) {
-    const zoom = (await liveCamera(page)).zoom;
-    if (zoom <= pxPerDeg * 1.2 && zoom >= pxPerDeg / 1.2) break;
-    const direction = zoom < pxPerDeg ? -1 : 1;
-    if (lastDirection !== 0 && direction !== lastDirection) break;
-    lastDirection = direction;
-    await page.mouse.wheel(0, direction * 120);
-    await ctx.pause(250);
-  }
-  await ctx.pause(600);
-}
-
-/** 点を順に押す（面を選んだ後の、穴あけの輪や分断線の点）。最初の 1 点にだけ名前を付ける。 */
-async function clickPoints(ctx: ScenarioContext, points: readonly LonLat[], label: string): Promise<void> {
-  for (const [i, p] of points.entries()) {
-    await ctx.click(await ctx.mapPoint(asWorld(p)), i === 0 ? { label, ms: 300 } : { ms: 250 });
-  }
-}
-
-/** 新しい地物の欄に名前と種別を入れて保存する。 */
-async function nameNewFeature(ctx: ScenarioContext, value: { name: string; kind: string }): Promise<void> {
-  const form = ctx.page.getByTestId('add-property-form');
-  await expect(form).toBeVisible();
-  await ctx.type(ctx.page.getByTestId('add-name'), value.name, { label: `名前に${value.name}` });
-  await ctx.type(ctx.page.getByTestId('add-kind-label'), value.kind, { label: `種別に${value.kind}` });
-  await ctx.click(ctx.page.getByTestId('add-save'), { label: '保存' });
-  await expect(form).toHaveCount(0);
-  await expectNoConflict(ctx);
-}
-
-/** 分割: 面を選び、分断線の点（面の外の端・間引いた境の点・面の外の端）を打ち、継承先を選んで、新しい片に名前を付ける。 */
-async function split(
-  ctx: ScenarioContext,
-  pick: WorldPos,
-  cut: (typeof CUTS)[number],
-  keep: PieceDirection,
-  value: { name: string; kind: string },
-): Promise<void> {
-  const { page } = ctx;
-  await ctx.click(page.getByTestId('tool-edit.knife'), { label: '分割の道具' });
-  await ctx.click(await ctx.mapPoint(pick), { label: '分割する面を選ぶ' });
-  await clickPoints(ctx, cut.clicks, '分断線の点を順に打つ');
-  await ctx.pause(600);
-  await ctx.click(page.getByTestId('knife-confirm-cut'), { label: '分断線を確定' });
-  const dialog = page.getByTestId('knife-inheritor-dialog');
-  await expect(dialog).toBeVisible();
-  const choices: Locator = dialog.locator('[data-testid^="knife-choose-"]');
-  await expect(choices).toHaveCount(2);
-  await ctx.pause(1500);
-  // 選ぶ札は「番号（方角・面積）」（`KNIFE_STRINGS.pieceLabel`）。方角で引く。
-  const direction = KNIFE_DIRECTION_LABEL[keep];
-  const pattern = KNIFE_STRINGS.pieceLabel(0, direction, '@').slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('@', '.*');
-  const choice = choices.filter({ hasText: new RegExp(`^\\d+${pattern}$`) });
-  await expect(choice).toHaveCount(1);
-  await ctx.click(choice, { label: `${direction}の片を継承先に選ぶ` });
-  await expect(page.getByTestId('knife-inherit-sentence')).toContainText(KNIFE_STRINGS.pieceLabel(0, direction, null).slice(1, -1));
-  await ctx.pause(1500);
-  await ctx.click(page.getByTestId('knife-confirm-inheritor'), { label: '継承先を確定' });
-  await expect(dialog).toHaveCount(0);
-  await nameNewFeature(ctx, value);
-  await ctx.pause(1500);
-}
-
-/** 確定の後に「空間的な重なりの解決」の画面が出ていないこと（出たら、すり替えずにそこで落ちる）。 */
-async function expectNoConflict(ctx: ScenarioContext): Promise<void> {
-  await ctx.pause(300);
-  await expect(ctx.page.getByTestId('conflict-modal-root'), '空間的な重なりの解決の画面が出ていない').toHaveCount(0);
-}
-
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
@@ -324,14 +234,8 @@ recordScenario(SAMPLE_ID, {
     // 3. 連邦直轄区へ寄り、穴あけでゴイアスに穴をあける。
     await ctx.click(selectTool, { label: '選択の道具' });
     await ctx.press('Escape');
-    await moveView(ctx, VIEW.federalDistrict.center, VIEW.federalDistrict.pxPerDeg, '連邦直轄区の辺りへ寄る');
-    await ctx.click(page.getByTestId('tool-edit.drill'), { label: '穴あけの道具' });
-    await ctx.click(await ctx.mapPoint(PICK.goiasNearDf), { label: 'ゴイアスを選ぶ' });
-    await expect(page.getByTestId('option-bar-stage')).toHaveText('手順 2/3');
-    await clickPoints(ctx, DF_RING.points, '連邦直轄区の境の点を順に打つ');
-    await ctx.pause(600);
-    await ctx.click(page.getByTestId('drill-confirm'), { label: '穴あけを確定' });
-    await expectNoConflict(ctx);
+    await moveMapTo(ctx, VIEW.federalDistrict.center, VIEW.federalDistrict.pxPerDeg, '連邦直轄区の辺りへ寄る');
+    await drillHole(ctx, PICK.goiasNearDf, DF_RING.points.map(asWorld), { pick: 'ゴイアスを選ぶ', points: '連邦直轄区の境の点を順に打つ' });
     await nameNewFeature(ctx, NEW_FEATURES.federalDistrict);
     await ctx.pause(1500);
 
@@ -339,20 +243,22 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(selectTool, { label: '選択の道具' });
     await ctx.press('Escape');
     await jumpYear(ctx, MS_SPLIT, { label: `${yearText(MS_SPLIT)}へ` });
-    await moveView(ctx, VIEW.cutMatoGrosso.center, VIEW.cutMatoGrosso.pxPerDeg, 'マットグロッソの南へ動く');
-    await split(ctx, PICK.matoGrosso, CUTS[0]!, PIECE_DIRECTION.North, NEW_FEATURES.matoGrossoDoSul);
+    await moveMapTo(ctx, VIEW.cutMatoGrosso.center, VIEW.cutMatoGrosso.pxPerDeg, 'マットグロッソの南へ動く');
+    await splitFace(ctx, { pick: PICK.matoGrosso, points: CUTS[0]!.clicks.map(asWorld), keep: PIECE_DIRECTION.North, value: NEW_FEATURES.matoGrossoDoSul });
+    await ctx.pause(1500);
 
     // 5. 1988 年: ゴイアスを分割する（南の片が元のまま）。
     await ctx.click(selectTool, { label: '選択の道具' });
     await ctx.press('Escape');
     await jumpYear(ctx, TO_SPLIT, { label: `${yearText(TO_SPLIT)}へ` });
-    await moveView(ctx, VIEW.cutGoias.center, VIEW.cutGoias.pxPerDeg, 'ゴイアスの北へ動く');
-    await split(ctx, PICK.goiasNearCut, CUTS[1]!, PIECE_DIRECTION.South, NEW_FEATURES.tocantins);
+    await moveMapTo(ctx, VIEW.cutGoias.center, VIEW.cutGoias.pxPerDeg, 'ゴイアスの北へ動く');
+    await splitFace(ctx, { pick: PICK.goiasNearCut, points: CUTS[1]!.clicks.map(asWorld), keep: PIECE_DIRECTION.South, value: NEW_FEATURES.tocantins });
+    await ctx.pause(1500);
 
     // 6. 全体へ戻り、1950 年と 1988 年を見比べる。
     await ctx.click(selectTool, { label: '選択の道具' });
     await ctx.press('Escape');
-    await moveView(ctx, VIEW.after.center, VIEW.after.pxPerDeg, '全体へ戻る');
+    await moveMapTo(ctx, VIEW.after.center, VIEW.after.pxPerDeg, '全体へ戻る');
     await ctx.pause(1500);
     await jumpYear(ctx, START, { label: `${yearText(START)}へ戻る` });
     await expect(row(GOIAS)).toBeVisible();
