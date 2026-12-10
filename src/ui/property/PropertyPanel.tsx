@@ -14,8 +14,8 @@
 //   - 保存の行き先（上書きか、新しい錨か、押せないか）を {@link decideEditPlan} が決め、
 //     **押す前に**編集時刻バッジと保存ボタンの文言で見せる。
 //   - 渡す時刻は年へ丸める（錨の開始に月日を焼き付けない、U-14）。
-//   - 集約地物の下位領域は自分の系列を持たないので、**編集が実際に書き込まれる系列**
-//     （親の系列）を `governingSeriesOf` で引いて判定する（設計書 §C.6 / §N-15）。
+//   - 判定に使う系列は `governingSeriesOf` で引く（その地物の自分の系列と、その年の錨の規模。
+//     記録の置き場は下位領域も自分の系列だけ＝技術方針 §6.15。設計書 §C.6 / §N-15）。
 //
 // 下書き（名前・種別ラベル・参照名・見た目・作業メモ）は **このパネルが 1 つだけ持つ**。保存列は
 // 素性欄の下端に固定してあり（設計書 §C.6 / C7）、1 回の押下で全部が確定する
@@ -340,46 +340,32 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [featureLookup, targetFeatureId, currentTime, domain],
   );
 
-  // 自分の系列（無いこともある = 集約地物の下位領域）。`domain` が dep なのは上と同じ理由
-  // （存続期間の編集は根を差し替えるが選択も時刻も動かさない、教訓 5.5）。
+  // その地物の歴史の錨（自分の系列。記録の置き場は下位領域も自分の系列だけ＝技術方針 §6.15）。
+  // `domain` が dep なのは上と同じ理由（存続期間の編集は根を差し替えるが選択も時刻も動かさない、教訓 5.5）。
   const ownSeries = useMemo<AnchorSeries | null>(
     () => (targetFeatureId !== null ? anchorLookup.anchorSeriesOf(targetFeatureId) : null),
     [anchorLookup, targetFeatureId, domain],
   );
 
-  // **編集が実際に書き込まれる系列**（設計書 §C.6 / 裁定 §N-15）。ホストが口を配線して
-  // いなければ自分の系列で代用する（honest stub）。
+  // 保存の行き先の判定に使う系列と、その年の錨の規模（設計書 §C.6 / 裁定 §N-15）。ホストが口を配線して
+  // いなければ自分の系列で代用し、規模は言わない（honest stub）。
   const governing = useMemo<GoverningAnchorSeries | null>(() => {
     if (targetFeatureId === null) return null;
     const resolved = anchorLookup.governingSeriesOf?.(targetFeatureId, currentTime) ?? null;
     if (resolved !== null) return resolved;
     if (ownSeries === null) return null;
-    return {
-      series: ownSeries,
-      ownerFeatureId: targetFeatureId,
-      ownerName: null,
-      effectiveSize: null,
-    };
+    return { series: ownSeries, effectiveSize: null };
   }, [anchorLookup, targetFeatureId, currentTime, domain, ownSeries]);
 
-  // 錨表に出す行。自分の系列があればそのまま、借り物（親の系列）ならその子に関わる錨だけ
-  // に絞る（裁定 §N-15 の (A)。親の系列をそのまま出すと 60 人ぶんの他人の変化が混ざる）。
-  //
-  // **選り分けの結果は「系列の同一性 × 地物」で使い回す**（増分 2 の手直し B4 / GPT#4）。
-  // 選り分けは親の全錨 × その子の形の比較なので、時刻を動かすだけで走らせてはいけない。
-  // `governing.series` はドメインが差し替わったときだけ新しい参照になる（ホストの
-  // `anchorSeriesOf` / `governingSeriesOf` が根から引き直す）ので、その参照と地物 id を
-  // 鍵にすれば「ドメインが変わったときだけ再計算」になる。
-  const inherited = governing !== null && governing.ownerName !== null;
-  // **鍵にするのは `governing` ではなく `governing.series`**（2026-09-07、増分 6 の実測で
-  // 判明）。`governingSeriesOf(featureId, currentTime)` は **時刻を引数に取る**ので
-  // 毎回新しい入れ物を返す ―― 入れ物を鍵にすると、上のコメントが「やってはいけない」と
-  // 書いているそのもの（時刻を動かすだけで選り分けが走る）になっていた。中の `series` は
+  // 錨の一覧に出す系列。**鍵は `governing` ではなく `governing.series`**（2026-09-07、増分 6 の実測で
+  // 判明）。`governingSeriesOf(featureId, currentTime)` は **時刻を引数に取る**ので毎回新しい入れ物を
+  // 返す ―― 入れ物を鍵にすると、時刻を動かすだけで下の行の組み立てが走る。中の `series` は
   // ドメインが差し替わったときだけ新しい参照になるので、そちらを鍵にする。
   // 実測: 5 万錨を選んだまま 1 年送ると 1 コマが 3ms → 31ms になっていた。
+  const governingSeries = governing?.series ?? null;
   const displaySeries = useMemo<AnchorSeries | null>(
-    () => governing?.series ?? ownSeries,
-    [governing, ownSeries],
+    () => governingSeries ?? ownSeries,
+    [governingSeries, ownSeries],
   );
   // **いま見ている年に、選んでいる地物がどういう状態か**（司令塔の決定 (12) / 設計適合
   // 指摘 5・GPT #5・バグ狩り 2-3）。終わらせた年（以後）に選択を保ったまま「○○年で
@@ -397,8 +383,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   const anchorRows = useMemo<readonly AnchorRow[]>(() => {
     if (displaySeries === null || targetFeatureId === null) return [];
-    return anchorRowsOf(displaySeries.entries, targetFeatureId, { onlyRelevant: inherited });
-  }, [displaySeries, inherited, targetFeatureId]);
+    return anchorRowsOf(displaySeries.entries);
+  }, [displaySeries, targetFeatureId]);
 
   // FR-20 / FR-35: the DERIVED area (km²). KEYED TO THE TARGET ID, NOT the resolved
   // `feature` OBJECT, so a structural edit that keeps the id still re-derives (教訓 5.3).
@@ -464,8 +450,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // と「下書きをいつ作り直すか」の目印にだけ使う。
   const effectiveAnchorId = useMemo<AnchorId | null>(() => {
     if (displaySeries === null) return null;
-    // 目印を付ける相手は **錨表に出ている行** に限る（集約地物の下位領域では親の系列のうち
-    // その子に関わる錨だけが出る）。
+    // 選んだ錨は、いまの錨表に出ている行のときだけ使う（別の地物を選ぶ前に選んだ錨は捨てる）。
     if (
       selectedAnchorId !== null &&
       anchorRows.some((r) => r.entry.anchor.id === selectedAnchorId)
@@ -473,9 +458,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       return selectedAnchorId;
     }
     const r = resolveAt(displaySeries, currentTime, calendar);
-    if (r.kind !== 'present') return null;
-    const shown = anchorRows.some((row) => row.entry.anchor.id === r.entry.anchor.id);
-    return shown ? r.entry.anchor.id : null;
+    return r.kind === 'present' ? r.entry.anchor.id : null;
   }, [selectedAnchorId, displaySeries, anchorRows, currentTime, calendar]);
 
   // 教訓 5.6 / 5.15: anchor selection syncs the session current time to the
@@ -895,8 +878,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const editingAllowed = canEdit(mode);
   const editable = decision.editable && editingAllowed;
 
-  // 存続期間の編集は **自分の系列** のときだけ（借り物の親の系列を、子の画面から
-  // 書き換えさせない。§C.6 の「集約地物の下位領域の錨」は読むための表示である）。
+  // 存続期間の編集は **自分の系列** があるときだけ。
   // 確認が出ているあいだは **背後の編集をすべて止める**（A4 (c) / GPT#2。教訓 5.14:
   // 重なる UI は入力を受ける層も同時に設計する）。存続期間の操作・地物の削除・保存の
   // 3 つはこの枝で、Ctrl+K と Delete などの鍵盤は下の `onDraftConfirmChange` で
@@ -904,18 +886,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const intervalEditable =
     anchorIntervalDispatch !== undefined &&
     editable &&
-    !inherited &&
     ownSeries !== null &&
     pendingDiscard === null;
 
   /**
    * 本物の存続期間（U-23: 正本は錨の並び）を 1 行にする（増分 2 の手直し B3）。
-   *
-   * **親の系列そのものから出す。** 旧版は「錨表に出している並び」（集約地物の下位領域では
-   * 絞り込んだあと）の先頭と末尾だけを見ていたので、子の存在期間ではなく「その子に
-   * 関わる錨の最初と最後」を出していた。さらに **途中に存在しない期間（穴）があっても
-   * 1 本に見せていた**（設計 C4 / 反証 F7 / バグ狩り #7）。いまは
-   * 「0年 → 2000年、3000年 → 継続中」のように穴を隠さない。
+   * **途中に存在しない期間（穴）を隠さない**（設計 C4 / 反証 F7 / バグ狩り #7）。
+   * 「0年 → 2000年、3000年 → 継続中」のように出す。
    */
   const existenceLabel = useMemo<string | undefined>(() => {
     if (displaySeries === null || targetFeatureId === null) return undefined;
@@ -1181,21 +1158,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               {...(parentActions === null ? {} : parentActions)}
               {...(endHereAction === null ? {} : endHereAction)}
             />
-
-            {/* 集約地物の下位領域（実データで 86 件）は自分の歴史を持たない。**錨の欄ごと消す**の
-                をやめ、誰が持っているかを書いて、その子に関わる錨だけを出す（§C.6 / §N-15）。 */}
-            {inherited && governing !== null && (
-              <p className="property-panel__inherited" data-testid="inherited-anchor-notice">
-                <span>{PROPERTY_STRINGS.inheritedAnchorNotice(governing.ownerName ?? '')}</span>
-                <button
-                  type="button"
-                  data-testid="inherited-anchor-owner"
-                  onClick={() => store.getState().setActiveFeature(governing.ownerFeatureId)}
-                >
-                  {PROPERTY_STRINGS.inheritedAnchorGoToOwner}
-                </button>
-              </p>
-            )}
 
             {displaySeries !== null && (
               <AnchorSection

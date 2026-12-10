@@ -71,9 +71,7 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       await enterEditMode(page);
       await selectFeatureByName(page, CHILD_NAME);
 
-      // ① 開くときに揃えたので、**下位領域は自分の歴史の錨を持つ**（B58）。上位領域の系列を借りた
-      //    知らせは出ず、錨の欄は自分の 0 年の錨 1 行だけ。
-      await expect(page.getByTestId('inherited-anchor-notice')).toHaveCount(0);
+      // ① 開くときに揃えたので、**下位領域は自分の歴史の錨を持つ**（B58）。錨の欄は自分の 0 年の錨 1 行だけ。
       const rowsAtStart = await anchorRowCount(page);
       expect(rowsAtStart).toBe(1);
 
@@ -133,7 +131,6 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       // 兄弟自身の歴史に立つ。
       const before = await projectStats(page);
       await selectFeatureByName(page, '南ケナ州');
-      await expect(page.getByTestId('inherited-anchor-notice')).toHaveCount(0);
       const siblingRows = await anchorRowCount(page);
       expect(siblingRows).toBe(1);
 
@@ -152,7 +149,6 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
 
       // **アアウェン州の画面には、その 1200 年の錨は出ない**（兄弟の錨は兄弟の歴史にある）。
       await selectFeatureByName(page, CHILD_NAME);
-      await expect(page.getByTestId('inherited-anchor-notice')).toHaveCount(0);
       const ownRows = await page
         .locator('[data-testid^="anchor-row-"]')
         .allTextContents();

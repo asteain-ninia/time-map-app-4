@@ -14,7 +14,6 @@
 import {
   useCallback,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -72,8 +71,6 @@ export interface AnchorLaneProps {
   readonly calendar: Calendar;
   /** 選んでいる地物があるか（無いときは淡い 1 行を出す）。 */
   readonly hasSelection: boolean;
-  /** 集約地物の下位領域で、親の系列を借りているときの持ち主の名前。 */
-  readonly ownerName: string | null;
   /** 歴史の節目が時間軸の左端にしかないか（設計書 §H.4 の空状態）。 */
   readonly onlyOrigin: boolean;
   /** その年へ移動する。 */
@@ -154,7 +151,6 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     view,
     calendar,
     hasSelection,
-    ownerName,
     onlyOrigin,
     onJumpTo,
     onView,
@@ -167,8 +163,6 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
   } = props;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  /** 上位領域の名前の断り書き（右寄せ）。札がその下へ潜らないよう、幅を測る。 */
-  const ownerTextRef = useRef<HTMLSpanElement | null>(null);
   const bundleRef = useRef<HTMLDivElement | null>(null);
   const [bundle, setBundle] = useState<LaneBundle | null>(null);
   const closeBundle = useCallback(() => {
@@ -292,12 +286,8 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     const markHalf = Math.min(5, Math.floor(height / 2) - 1);
     let labels: readonly LaneLabel[] = [];
     if (emptyText === null && names.length > 0) {
-      const ownerEl = ownerTextRef.current;
-      const canvasRect = canvas.getBoundingClientRect();
-      const rightLimit =
-        ownerEl === null ? width : ownerEl.getBoundingClientRect().left - canvasRect.left;
       ctx.font = colors.labelFont;
-      const slots = laneLabelSlots(source, view, markHalf, rightLimit);
+      const slots = laneLabelSlots(source, view, markHalf, width);
       labels = fitLaneLabels(slots, (i) => names[i] ?? '', (text) => ctx.measureText(text).width);
       ctx.fillStyle = colors.label;
       ctx.textBaseline = 'middle';
@@ -335,7 +325,7 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
       ctx.fillRect(x, midY - barHeight / 2, 1, barHeight);
       ctx.globalAlpha = 1;
     }
-  }, [source, aggregate, view, metrics, names, emptyText, ownerName, onLabelsDrawn]);
+  }, [source, aggregate, view, metrics, names, emptyText, onLabelsDrawn]);
 
   const handlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -400,16 +390,8 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
     [onContextMenuAt, source, view, entries, calendar],
   );
 
-  const laneTitle = useMemo(() => {
-    if (!hasSelection) return RAIL_STRINGS.laneEmptyNoSelection;
-    const owner =
-      ownerName === null
-        ? null
-        : `${RAIL_STRINGS.laneInheritedPrefix}${ownerName}${RAIL_STRINGS.laneInheritedSuffix}`;
-    // 案内の文と断り書きが両方出ているときは、省略記号で切れても全文を読めるよう両方を入れる（B140）。
-    const shown = [emptyText, owner].filter((t): t is string => t !== null);
-    return shown.length === 0 ? RAIL_STRINGS.laneLabel : shown.join(' ');
-  }, [hasSelection, ownerName, emptyText]);
+  // 案内の文が省略記号で切れても全文を読めるよう、canvas の title にも入れる（B140）。
+  const laneTitle = !hasSelection ? RAIL_STRINGS.laneEmptyNoSelection : (emptyText ?? RAIL_STRINGS.laneLabel);
 
   return (
     <div className="rail__lane" data-testid="rail-lane">
@@ -423,22 +405,11 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
         onPointerDown={handlePointerDown}
         onContextMenu={handleContextMenu}
       />
-      {(emptyText !== null || ownerName !== null) && (
-        // 2 つの文は **同じ行を分け合う**（B140）。別々に絶対配置すると、800×600 のように
-        // 窓が狭いとき、左の案内の文と右の断り書きが同じ画素に重なって両方読めなかった。
+      {emptyText !== null && (
         <div className="rail__lane-texts" title={laneTitle}>
-          {emptyText !== null && (
-            <p className="rail__lane-empty" data-testid="anchor-lane-empty" data-kind={emptyKind}>
-              {emptyText}
-            </p>
-          )}
-          {ownerName !== null && (
-            <p className="rail__lane-owner" data-testid="anchor-lane-owner">
-              <span ref={ownerTextRef}>
-                {`${RAIL_STRINGS.laneInheritedPrefix}${ownerName}${RAIL_STRINGS.laneInheritedSuffix}`}
-              </span>
-            </p>
-          )}
+          <p className="rail__lane-empty" data-testid="anchor-lane-empty" data-kind={emptyKind}>
+            {emptyText}
+          </p>
         </div>
       )}
       {bundle !== null && (

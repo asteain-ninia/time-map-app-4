@@ -41,7 +41,7 @@ describe('AnchorSection — 錨表だけを出す（E1）', () => {
   it('リストを出し、時間バーの切替は出さない', () => {
     render(
       <AnchorSection
-        rows={anchorRowsOf(series().entries, fid)}
+        rows={anchorRowsOf(series().entries)}
         featureIdForDiff={fid}
         currentTime={now}
         calendar={cal}
@@ -59,7 +59,7 @@ describe('AnchorSection — 錨表だけを出す（E1）', () => {
     const onSelect = vi.fn();
     render(
       <AnchorSection
-        rows={anchorRowsOf(series().entries, fid)}
+        rows={anchorRowsOf(series().entries)}
         featureIdForDiff={fid}
         currentTime={now}
         calendar={cal}

@@ -16,7 +16,6 @@ describe('composeRailMenu — 錨の印の上', () => {
     const items = composeRailMenu({
       kind: 'anchor',
       editable: true,
-      inheritedOwner: null,
       soleAnchor: false,
       endLabel: '1200年',
       endRefusal: null,
@@ -34,7 +33,6 @@ describe('composeRailMenu — 錨の印の上', () => {
     const items = composeRailMenu({
       kind: 'anchor',
       editable: true,
-      inheritedOwner: null,
       soleAnchor: true,
       endLabel: '0年',
       endRefusal: null,
@@ -45,32 +43,10 @@ describe('composeRailMenu — 錨の印の上', () => {
     expect(items.find((i) => i.id === RAIL_MENU_ITEM.ChangeAnchorStart)!.enabled).toBe(true);
   });
 
-  it('上位領域から借りた印は、移動だけ押せて、直す項目は持ち主の名前つきの理由で灰色', () => {
-    const items = composeRailMenu({
-      kind: 'anchor',
-      editable: true,
-      inheritedOwner: 'デーレ共和国',
-      soleAnchor: false,
-      endLabel: '1200年',
-      endRefusal: '別の断り',
-    });
-    expect(items.find((i) => i.id === RAIL_MENU_ITEM.JumpToAnchor)!.enabled).toBe(true);
-    for (const id of [
-      RAIL_MENU_ITEM.ChangeAnchorStart,
-      RAIL_MENU_ITEM.EndAtAnchor,
-      RAIL_MENU_ITEM.DeleteAnchor,
-    ]) {
-      const it_ = items.find((i) => i.id === id)!;
-      expect(it_.enabled).toBe(false);
-      expect(it_.reason).toContain('デーレ共和国');
-    }
-  });
-
   it('読むだけのあいだは直す項目が灰色（移動は押せる）', () => {
     const items = composeRailMenu({
       kind: 'anchor',
       editable: false,
-      inheritedOwner: null,
       soleAnchor: false,
       endLabel: '1200年',
       endRefusal: null,
@@ -87,7 +63,6 @@ describe('composeRailMenu — 錨の年に終わったことにする（B66、20
     const items = composeRailMenu({
       kind: 'anchor',
       editable: true,
-      inheritedOwner: null,
       soleAnchor: false,
       endLabel: '1200年',
       endRefusal: null,
@@ -104,7 +79,6 @@ describe('composeRailMenu — 錨の年に終わったことにする（B66、20
     const items = composeRailMenu({
       kind: 'anchor',
       editable: true,
-      inheritedOwner: null,
       soleAnchor: true,
       endLabel: '0年',
       endRefusal: RAIL_STRINGS.menuReasonEndAtRunStart,
@@ -114,11 +88,10 @@ describe('composeRailMenu — 錨の年に終わったことにする（B66、20
     expect(end.reason).toBe(RAIL_STRINGS.menuReasonEndAtRunStart);
   });
 
-  it('読むだけ・借りた印の理由が先に立つ（ほかの直す項目と同じ順）', () => {
+  it('読むだけの理由が先に立つ（ほかの直す項目と同じ順）', () => {
     const viewOnly = composeRailMenu({
       kind: 'anchor',
       editable: false,
-      inheritedOwner: null,
       soleAnchor: false,
       endLabel: '1200年',
       endRefusal: RAIL_STRINGS.menuReasonEndAtRunStart,

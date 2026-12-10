@@ -1,0 +1,94 @@
+// E2E の合成データ（`synthetic-project.ts`）が、記録の置き場の決まり「錨には、その系列の持ち主の地物だけが
+// 載る」（技術方針 §6.15）を満たすこと。E2E の投入口はファイルを開く流れ（開くときに揃える）を通らずに
+// `reflectLoadedProject` で載せるので、組み立てた時点で揃った形でなければならない（B58-3a）。
+
+import { describe, expect, it } from 'vitest';
+
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import {
+  checkConsistency,
+  detectRecordsOutsideOwnSeries,
+  type DomainProject,
+} from '../../domain/persistence/index';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
+import { featuresAt } from '../live-lookup';
+
+import {
+  buildSyntheticAggregateMoveProject,
+  buildSyntheticAnchorProject,
+  buildSyntheticNestedProject,
+  buildSyntheticProject,
+  SYNTHETIC_ANCHOR_FEATURE_ID,
+  SYNTHETIC_ANCHOR_PARENT_ID,
+  SYNTHETIC_NEST_PARENT_ID,
+} from './synthetic-project';
+
+const calendar = getCalendar('gregorian');
+const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+
+function seriesOf(project: DomainProject, id: string) {
+  return project.histories.find((h) => String(h.featureId) === id)?.series;
+}
+
+describe('E2E の合成データは、どの組み立ても揃った形で、読み込みの検査を通る', () => {
+  const cases: readonly [string, () => DomainProject][] = [
+    ['末端地物の並び', () => buildSyntheticProject(base, 20)],
+    ['錨だらけの下位領域', () => buildSyntheticAnchorProject(base, 30)],
+    ['錨だらけの最上位の地物', () => buildSyntheticAnchorProject(base, 30, { asAggregateChild: false })],
+    ['同じ年に並ぶ錨', () => buildSyntheticAnchorProject(base, 12, { withinOneYear: 12 })],
+    ['入れ子', () => buildSyntheticNestedProject(base, 4, [1000, 1200])],
+    ['集約地物を動かす', () => buildSyntheticAggregateMoveProject(base)],
+  ];
+  it.each(cases)('%s', (_name, build) => {
+    const project = build();
+    expect(detectRecordsOutsideOwnSeries(project.histories)).toEqual([]);
+    expect(checkConsistency(project, calendar).inconsistencies).toEqual([]);
+  });
+});
+
+describe('錨だらけの合成データ', () => {
+  it('下位領域は自分の系列に全部の錨を持ち、集約地物は自分の系列に錨 1 本だけを持つ', () => {
+    const project = buildSyntheticAnchorProject(base, 30);
+    expect(seriesOf(project, SYNTHETIC_ANCHOR_FEATURE_ID)?.entries).toHaveLength(30);
+    expect(seriesOf(project, SYNTHETIC_ANCHOR_PARENT_ID)?.entries).toHaveLength(1);
+    // どの年にも、下位領域とその集約地物の 2 件が居て、下位領域の上位領域は集約地物。
+    for (const year of [0, 15, 29, 100]) {
+      const ids = featuresAt(project, timePointYear(year)).map((f) => String(f.id));
+      expect(ids.sort()).toEqual([SYNTHETIC_ANCHOR_PARENT_ID, SYNTHETIC_ANCHOR_FEATURE_ID].sort());
+    }
+    const child = featuresAt(project, timePointYear(10)).find(
+      (f) => String(f.id) === SYNTHETIC_ANCHOR_FEATURE_ID,
+    );
+    expect(child?.parentId === undefined ? null : String(child.parentId)).toBe(SYNTHETIC_ANCHOR_PARENT_ID);
+  });
+
+  it('最上位にするときは、系列は自分の 1 本だけ', () => {
+    const project = buildSyntheticAnchorProject(base, 5, { asAggregateChild: false });
+    expect(project.histories.map((h) => String(h.featureId))).toEqual([SYNTHETIC_ANCHOR_FEATURE_ID]);
+  });
+
+  it('5 万錨でも組み立ては速い（E2E の待ち時間にならない）', () => {
+    const started = performance.now();
+    const project = buildSyntheticAnchorProject(base, 50_000);
+    const ms = performance.now() - started;
+    expect(seriesOf(project, SYNTHETIC_ANCHOR_FEATURE_ID)?.entries).toHaveLength(50_000);
+    expect(ms).toBeLessThan(5_000);
+  });
+});
+
+describe('入れ子の合成データ', () => {
+  it('集約地物も下位領域も、年ごとの錨を自分の系列に持つ', () => {
+    const project = buildSyntheticNestedProject(base, 3, [1000, 1200]);
+    expect(seriesOf(project, SYNTHETIC_NEST_PARENT_ID)?.entries.map((e) => e.start.year)).toEqual([1000, 1200]);
+    for (let i = 0; i < 3; i += 1) {
+      expect(seriesOf(project, `syn-nest-child-${String(i)}`)?.entries.map((e) => e.start.year)).toEqual([
+        1000, 1200,
+      ]);
+    }
+    // 1000 年にも 1200 年にも、集約地物・下位領域 3 件・外の国が居る。
+    for (const year of [1000, 1200]) {
+      expect(featuresAt(project, timePointYear(year))).toHaveLength(5);
+    }
+  });
+});

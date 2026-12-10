@@ -1003,8 +1003,8 @@ export const ALL_TOOL_TESTIDS: readonly string[] = ALL_TOOLS.map((t) => `tool-${
 /**
  * **1 地物が `count` 本の錨を持つ**合成データを載せる（増分 6）。設計書 §F.2 の
  * 受け入れ条件（5 万錨で再集計 16ms 以内・ヒットテスト 1ms 以内）を実アプリで測る
- * ための投入口。`asAggregateChild` を立てると、実データの 86 件と同じ
- * 「自分の履歴を持たず親の系列に入っている」形になる。
+ * ための投入口。`asAggregateChild`（既定は立てる）を立てると、その地物を集約地物の下位領域にする
+ * （下位領域も集約地物も自分の系列を持つ。実データを開いて揃えた後と同じ形）。
  */
 export async function loadSyntheticAnchors(
   page: Page,
@@ -1049,7 +1049,6 @@ export async function loadSyntheticAnchors(
 /** 時刻レールの観測（`window.__E2E__.getAnchorLaneStats`）。 */
 export interface RailLaneStats {
   readonly featureId: string;
-  readonly inherited: boolean;
   readonly anchorCount: number;
   readonly inView: number;
   readonly width: number;
@@ -1166,10 +1165,9 @@ export const MAP_CELL_PARTS: readonly string[] = [
 ];
 
 /**
- * **集約地物 1 件の錨に `childCount` 件の子が居候する**合成データを載せる
- * （増分 7 の手直し A / 司令塔の決定 (1)(2)）。実データの「デーレ共和国 60 州」と
- * 同じ形なので、記録の置き場（親の錨から子の系列へ写す）が効いているかを画面から
- * 数えられる。
+ * **集約地物 1 件と、その下位領域 `childCount` 件**の合成データを載せる
+ * （増分 7 の手直し A / 司令塔の決定 (1)(2)）。実データの「デーレ共和国 60 州」を開いて揃えた
+ * 後と同じ形で、どれも自分の系列を持つ。錨は `years` のぶんだけ並ぶ。
  */
 export async function loadSyntheticNested(
   page: Page,

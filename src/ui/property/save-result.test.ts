@@ -101,34 +101,29 @@ describe('右の欄の保存の結果の文（B172）', () => {
     ).toBe('基本情報の変更を行いました。この年に錨を作りました');
   });
 
-  it('自分の年表を持たない下位領域の保存で、上位領域の年表に錨が増えたときも続ける', () => {
+  it('下位領域の保存で、下位領域の歴史の錨に錨が増えたときも続ける（上位領域の歴史の錨は増えない）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const own = (id: string, features: Parameters<typeof anchorOf>[1], vertices: Parameters<typeof anchorOf>[2]) => ({
+      featureId: fid(id),
+      series: { entries: [{ anchor: anchorOf(`anchor-${id}`, features, vertices), start: timePointYear(0), end: null }] },
+    });
     const before: DomainRoot = {
       ...emptyProject(),
       histories: [
-        {
-          featureId: fid('agg'),
-          series: {
-            entries: [
-              {
-                anchor: anchorOf('anchor-agg', [aggregate('agg', ['a', 'b']), a.feature, b.feature], [
-                  ...a.vertices,
-                  ...b.vertices,
-                ]),
-                start: timePointYear(0),
-                end: null,
-              },
-            ],
-          },
-        },
+        own('agg', [aggregate('agg', ['a', 'b'])], []),
+        own('a', [a.feature], a.vertices),
+        own('b', [b.feature], b.vertices),
       ],
     };
     const at = timePointYear(1200);
     const { command, after } = save(before, fid('a'), at, UI_COMMAND_LABEL.EditName, rename('あたらしい州'));
-    // 増えたのは上位領域の年表（子は自分の年表を持たないまま）。
-    expect(after.histories.map((h) => h.featureId)).toEqual([fid('agg')]);
-    expect(after.histories[0]?.series.entries).toHaveLength(2);
+    // 増えたのは下位領域の歴史の錨だけ。
+    expect(after.histories.map((h) => [h.featureId, h.series.entries.length])).toEqual([
+      [fid('agg'), 1],
+      [fid('a'), 2],
+      [fid('b'), 1],
+    ]);
     expect(
       propertySaveResultText({ before, after, featureId: fid('a'), at, calendar, label: command.label }),
     ).toBe('名前の変更を行いました。この年に錨を作りました');

@@ -69,7 +69,6 @@ function renderLane(options: {
   readonly years?: readonly TimePoint[];
   readonly hasSelection?: boolean;
   readonly onlyOrigin?: boolean;
-  readonly ownerName?: string | null;
   readonly onJumpTo?: (time: ReturnType<typeof timePointYear>) => void;
   readonly closeKey?: string;
   readonly onPopoverOpenChange?: (open: boolean) => void;
@@ -85,7 +84,6 @@ function renderLane(options: {
       view={view}
       calendar={calendar}
       hasSelection={options.hasSelection ?? false}
-      ownerName={options.ownerName ?? null}
       onlyOrigin={options.onlyOrigin ?? false}
       onJumpTo={options.onJumpTo ?? (() => {})}
       onView={() => {}}
@@ -185,7 +183,6 @@ describe('束の吹き出し（逃げ道 2。共有の器の作法）', () => {
         view={view}
         calendar={calendar}
         hasSelection
-        ownerName={null}
         onlyOrigin={false}
         onJumpTo={() => {}}
         onView={() => {}}

@@ -124,7 +124,7 @@ export {
   hasAnchorStartingAt,
 } from './edit-plan';
 
-// Pure logic: 錨どうしの差分（錨表の文 / 集約地物の下位領域の選り分け、増分 2 の中身 4・5）
+// Pure logic: 錨どうしの差分（錨表の文、増分 2 の中身 4・5）
 export {
   ANCHOR_CHANGE,
   ANCHOR_DIFF_STRINGS,
@@ -135,7 +135,6 @@ export {
   changesBetween,
   changeSentence,
   diffSentence,
-  isRelevantAnchor,
   anchorYearLabel,
 } from './anchor-diff';
 

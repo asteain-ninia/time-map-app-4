@@ -47,34 +47,20 @@ export interface FeatureLookup {
 export interface AnchorSeriesLookup {
   anchorSeriesOf(featureId: FeatureId): AnchorSeries | null;
   /**
-   * その地物の編集が **実際に書き込まれる** 系列を返す（設計書 §C.6「集約地物の下位領域の錨」/
-   * 裁定 §N-15）。自分の系列があればそれ、無ければ **その時刻に自分を含む親（集約地物）の
-   * 系列**である。
+   * その地物の歴史の錨（自分の系列）と、その時刻に効いている錨の規模を返す（設計書 §C.6 / 裁定 §N-15）。
+   * 記録の置き場は自分の系列だけ（技術方針 §6.15）なので、系列は {@link anchorSeriesOf} と同じもので、
+   * 足しているのは規模（保存の行き先の文が言う、増える量の概算）だけである。
    *
-   * なぜ別の口が要るか: {@link anchorSeriesOf} は `histories.find(h => h.featureId === id)`
-   * であり、実データの **86 件（3 つの集約地物の下位領域ぜんぶ）は必ず null を返す**。そのため
-   * 素性欄は錨の欄ごと消えていたし、「この保存は錨を作るのか上書きするのか」も判定できな
-   * かった。ドメイン側の編集（`applyEditProposal`）は `findHistoryContaining` で親の系列へ
-   * 書くので、**画面もその系列を見なければ嘘になる**（教訓 5.46: 結果を決めている経路を見る）。
-   *
-   * 未実装のホスト（テストの偽物など）では省略できる。省略時、素性欄は今までどおり
-   * 自分の系列だけを見る（honest stub — 無い機能を有るように見せない）。
+   * 未実装のホスト（テストの偽物など）では省略できる。省略時、素性欄は {@link anchorSeriesOf} の系列を見て、
+   * 規模は言わない（honest stub — 無い機能を有るように見せない）。
    */
   governingSeriesOf?(featureId: FeatureId, at: TimePoint): GoverningAnchorSeries | null;
 }
 
 /** {@link AnchorSeriesLookup.governingSeriesOf} の結果。 */
 export interface GoverningAnchorSeries {
-  /** 編集が書き込まれる系列（そのまま = 親の系列のこともある）。 */
+  /** 編集が書き込まれる系列（その地物の自分の系列）。 */
   readonly series: AnchorSeries;
-  /** その系列を持っている地物の id。 */
-  readonly ownerFeatureId: FeatureId;
-  /**
-   * 系列の持ち主の表示名。**自分の系列なら null**（借り物のときだけ名前を出す）。
-   * `null` かどうかが「自分の歴史か、親の歴史か」の判定そのものである（教訓 5.18 の
-   * 逆: 意味のある null を 1 つだけ持たせ、別のフラグを増やさない）。
-   */
-  readonly ownerName: string | null;
   /**
    * その時刻に実効なスナップショットの規模（地物数・頂点数）。新しい錨を 1 本作ると
    * これが丸ごと 1 部複製されるので、増える保存量の概算に使う（設計書 §A.3 / §D.3）。

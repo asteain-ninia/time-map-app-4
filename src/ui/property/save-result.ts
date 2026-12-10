@@ -2,7 +2,7 @@
 // 錨が増えたかは文に出ていなかった。**保存の前後の根を比べて**、その年の錨が新しくできたときだけ、
 // 結果の文の後ろに「この年に錨を作りました」を続ける。取り消しの文は操作名だけで言う（変えない）。
 import type { FeatureId } from '../../domain/ids';
-import { findHistoryContaining } from '../../domain/editing/apply-proposal';
+import { findHistoryIn } from '../../domain/editing/containing-history';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare as compareTimePoints } from '../../domain/time/normalized';
@@ -11,10 +11,8 @@ import { commandLabelJa, RESULT_STRINGS } from '../shell/command-result';
 import { SENTENCE_END } from '../shell/strings';
 
 /**
- * その時刻ちょうどに錨があるか。**編集が実際に書き込まれる系列**をドメインと同じ
- * `findHistoryContaining` で引いて判定する（集約地物の下位領域は上位領域の系列に書かれる。
- * 設計書 §C.6 / 教訓 5.30 単一真実源）。保存ボタンの出し分け（上書きか新設か）と、保存の結果の文が
- * これを使う。
+ * その地物の歴史の錨（自分の系列。記録の置き場は自分の系列だけ＝技術方針 §6.15）に、その時刻ちょうどに
+ * 始まる錨があるか。保存ボタンの出し分け（上書きか新設か）と、保存の結果の文がこれを使う。
  */
 export function anchorStartsAt(
   root: DomainProject,
@@ -22,7 +20,7 @@ export function anchorStartsAt(
   at: TimePoint,
   calendar: Calendar,
 ): boolean {
-  const found = findHistoryContaining(root, featureId, at, calendar);
+  const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) return false;
   return found.history.series.entries.some((e) => compareTimePoints(e.start, at, calendar) === 0);
 }

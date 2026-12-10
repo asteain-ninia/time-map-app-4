@@ -98,8 +98,8 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await jumpToYear(page, 1200);
 
       const before = await projectStats(page);
-      // 読み込んだ直後は「集約地物 + 外の国」の 2 系列しか無い（子は居候）。
-      expect(before.historyCount).toBe(2);
+      // 集約地物・下位領域・外の国が、どれも自分の歴史を持つ（技術方針 §6.15）。
+      expect(before.historyCount).toBe(CHILD_COUNT + 2);
       expect(before.featureCount).toBe(CHILD_COUNT + 2);
 
       await selectInLedger(page, PARENT_NAME, PARENT_ID);
@@ -108,7 +108,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       // 子は 1 件も消えていない（集約地物だけが消える）。
       const after = await projectStats(page);
       expect(after.featureCount).toBe(CHILD_COUNT + 1);
-      // **子が自分の歴史を持った**（居候のままなら親と一緒に消えていた）。
+      // 子は自分の歴史を持ったまま残る（消えたのは集約地物の歴史だけ）。
       expect(after.historyCount).toBe(CHILD_COUNT + 1);
 
       // 一覧にも 6 件そのまま出る。
@@ -123,12 +123,12 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await expect(page.getByTestId('parent-value')).toHaveText('最上位');
       await page.getByTestId('sidebar-tab-list').click();
 
-      // 取り消すと元に戻る（系列の起こしも同じ 1 段に含まれる）。
+      // 取り消すと元に戻る（1 段で集約地物の歴史が戻る）。
       await page.getByTestId('ledger-scroller').click({ position: { x: 5, y: 5 } });
       await page.keyboard.press('Control+z');
       await expect
         .poll(async () => (await projectStats(page)).historyCount, { timeout: 5000 })
-        .toBe(2);
+        .toBe(before.historyCount);
     } finally {
       await app.close();
     }
@@ -235,6 +235,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await loadSyntheticNested(page, 3);
       await enterEditMode(page);
       await jumpToYear(page, 1200);
+      const initial = await projectStats(page);
 
       const federate = async (name: string): Promise<void> => {
         await markInLedger(page, childName(0), childId(0));
@@ -269,7 +270,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       for (let i = 0; i < 3; i += 1) await page.keyboard.press('Control+z');
       await expect
         .poll(async () => (await projectStats(page)).historyCount, { timeout: 5000 })
-        .toBe(2);
+        .toBe(initial.historyCount);
       for (let i = 0; i < 3; i += 1) await page.keyboard.press('Control+y');
       await expect
         .poll(async () => (await projectStats(page)).historyCount, { timeout: 5000 })

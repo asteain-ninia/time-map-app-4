@@ -129,14 +129,12 @@ test.describe('B140 — 実データの写しで、切れと重なりを実寸�
 
         // --- 集約地物の下位領域（アアウェン州）を 1200 年に選ぶ ----------------
         // 開く流れが下位領域の記録を下位領域ごとの歴史の錨へ揃える（B58）ので、アアウェン州は自分の歴史の錨を
-        // 持つ。レールには「0 年の錨だけ」の文が出て、上位領域の歴史を借りている文（anchor-lane-owner）は出ない。
-        // 2 つの文が並ぶ形は実データでは作れなくなった（借りる表示そのものは B58-3a で片付ける）。
+        // 持ち、レールには「0 年の錨だけ」の文が出る。
         await page.getByTestId('unified-list-filter').fill('アアウェン州');
         await page.locator('[data-testid^="feature-list-item-"]').last().click();
         await leaveViewMode(page);
         await jumpToYear(page, 1200);
         await expect(page.getByTestId('anchor-lane-empty')).toHaveAttribute('data-kind', 'only-origin');
-        await expect(page.getByTestId('anchor-lane-owner')).toHaveCount(0);
         await page.waitForTimeout(300);
 
         // 文の外側がレーンの中に収まる（はみ出して隣の行へ重ならない）。

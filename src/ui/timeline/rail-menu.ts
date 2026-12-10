@@ -50,8 +50,6 @@ export type RailMenuInput =
       readonly kind: 'anchor';
       /** 直せるか（鍵が開いているか）。 */
       readonly editable: boolean;
-      /** 親の系列から借りた印なら、その持ち主の名前。自分の系列なら null。 */
-      readonly inheritedOwner: string | null;
       /** 系列の最後の 1 本か。 */
       readonly soleAnchor: boolean;
       /** その錨の時点（「1200年」。月日つきの錨は「1200年6月1日」）。終わらせる項目の名前に入れる。 */
@@ -77,13 +75,8 @@ function item(id: RailMenuItemId, label: string, reason: string | null): RailMen
 
 export function composeRailMenu(input: RailMenuInput): readonly RailMenuItem[] {
   if (input.kind === 'anchor') {
-    // 直す 3 項目の可否は同じ順で見る: 読むだけ → 借りた印 → 項目ごとの理由（最後の 1 本・
-    // 終わらせられない）。
-    const editReason = !input.editable
-      ? RAIL_STRINGS.menuReasonViewOnly
-      : input.inheritedOwner !== null
-        ? RAIL_STRINGS.menuReasonInherited(input.inheritedOwner)
-        : null;
+    // 直す 3 項目の可否は同じ順で見る: 読むだけ → 項目ごとの理由（最後の 1 本・終わらせられない）。
+    const editReason = !input.editable ? RAIL_STRINGS.menuReasonViewOnly : null;
     return [
       item(RAIL_MENU_ITEM.JumpToAnchor, RAIL_STRINGS.menuJumpToAnchor, null),
       item(RAIL_MENU_ITEM.ChangeAnchorStart, RAIL_STRINGS.menuChangeAnchorStart, editReason),

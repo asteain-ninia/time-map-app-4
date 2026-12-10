@@ -22,8 +22,6 @@ import {
 
 const PARENT_ID = 'syn-nest-parent';
 const PARENT_NAME = '合成の連邦';
-const CHILD_ID = 'syn-nest-child-0';
-const CHILD_NAME = '合成州 01';
 
 async function selectRow(page: Page, name: string, featureId: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
@@ -143,25 +141,6 @@ test.describe('B124 — 時間軸のレーンに錨の名前を出す（帯に�
       // 全体表示へ戻すと、入らない札はまた消える。
       await page.getByTestId('rail-zoom-fit').click();
       await expect.poll(() => labelTexts(page)).toEqual(['のちの連邦']);
-    } finally {
-      await app.close();
-    }
-  });
-
-  test('集約地物の下位領域: 右の断り書きの下へ札を潜らせない', async () => {
-    const { app, page } = await launchApp();
-    try {
-      await resizeWindow(page, 1280, 800);
-      await loadSyntheticNested(page, 2, [1000, 1200]);
-      await jumpToYear(page, 1500);
-      await selectRow(page, CHILD_NAME, CHILD_ID);
-      await expect(page.getByTestId('anchor-lane-owner')).toBeVisible();
-      await expect.poll(() => labelTexts(page)).toContain(CHILD_NAME);
-      const lane = (await page.getByTestId('anchor-lane').boundingBox())!;
-      const owner = (await page.getByTestId('anchor-lane-owner').locator('span').boundingBox())!;
-      for (const l of await railLaneLabels(page)) {
-        expect(lane.x + l.x + l.width).toBeLessThanOrEqual(owner.x);
-      }
     } finally {
       await app.close();
     }
