@@ -1,7 +1,32 @@
 /* gimoza マニュアル。
-   色・角の丸み・影・カードの並びは、asteain式統一フォントの入力機の表紙（#menu、リッチ表示）から写した。
-   ページの骨組み（上の題と目次・1 段の本文・前後のページ）は Nevi 資料集と出界の気候の記録から写した。
-   フォントは端末にあるものだけを使う（外から読み込まない）。 */
+   色・角の丸み・影・カードの並び・切り替えのボタンは、asteain式統一フォントの入力機の表紙（#menu、
+   リッチ表示）から写した。ページの骨組み（上の題と目次・1 段の本文・前後のページ）は Nevi 資料集と
+   出界の気候の記録から写した。
+   字は全部 asteain で組む。上の切り替えで「端末のフォント」を選ぶと、端末にあるフォントで組む
+   （site.js が html に data-font="device" を付ける）。 */
+
+/* asteain（所有者のフォント）。サイトの元に写したものを配る（外から読み込まない）。
+   写した元: E:\WORKSPACE\asteain式統一フォント の asteain.woff（85,780 バイト）。
+   写した時の先頭のコミットは 0df7f93、フォントのファイルを最後に変えたコミットは 9e5d8a7。
+   入れ替えるときは、元の asteain.woff を manual/site/asteain.woff へ写して、この 2 つの版を書き直す。 */
+@font-face {
+  font-family: "asteain";
+  src: url("asteain.woff") format("woff");
+}
+
+/* asteain に無い字（漢字の多く・記号）を出すフォント。asteain の画の太さ（ゴシックの標準の太さに近い）
+   にそろう物を、端末ごとに 1 つ選ぶ（local() は先に見つかった 1 つを使う）。
+   - BIZ UDPゴシック: Windows 10 以降に入っている。太さを測って asteain に最も近かった。
+   - ヒラギノ角ゴ W4: macOS と iOS。W3 だと細い見込み（測っていない）。
+   - Noto Sans CJK JP の Regular: Android と Linux（測ったのは同じ字形の Noto Sans JP）。
+   どれも無ければ、下の --font-asteain の並びの名前で探す。 */
+@font-face {
+  font-family: "asteain-fallback";
+  src: local("BIZ UDPGothic"), local("BIZUDPGothic"),
+    local("Hiragino Sans W4"), local("HiraginoSans-W4"),
+    local("Noto Sans CJK JP Regular"), local("NotoSansCJKjp-Regular"),
+    local("Noto Sans JP Regular"), local("NotoSansJP-Regular");
+}
 
 :root {
   --ink: #1c1f24;
@@ -18,9 +43,23 @@
   --border-strong: rgba(24, 32, 40, 0.28);
   --shadow: 0 16px 36px rgba(16, 22, 30, 0.22);
   --shadow-soft: 0 8px 18px rgba(16, 22, 30, 0.18);
+  --font-asteain: "asteain", "asteain-fallback", "BIZ UDPGothic", Meiryo, "Hiragino Sans", "Noto Sans CJK JP",
+    "Noto Sans JP", sans-serif;
+  --body: var(--font-asteain);
+  --mono: var(--font-asteain);
+  /* asteain は太さが 1 つなので、太字にしない。太字にすると、asteain の字はブラウザが機械的に太らせ
+     （込んだ字のすき間が埋まる）、代わりのフォントの漢字は太字の字形になって、1 行の中で太さがそろわない。 */
+  --strong: 400;
+  --synthesis: none;
+  color-scheme: light;
+}
+
+/* 端末のフォント（切り替えで選んだとき） */
+:root[data-font="device"] {
   --body: "Yu Gothic UI", "Hiragino Sans", "Noto Sans CJK JP", Meiryo, system-ui, sans-serif;
   --mono: Consolas, "BIZ UDGothic", ui-monospace, monospace;
-  color-scheme: light;
+  --strong: 700;
+  --synthesis: auto;
 }
 
 * { box-sizing: border-box; }
@@ -40,6 +79,7 @@ body {
   padding: 30px 18px 44px;
   color: var(--ink);
   font: 16px/1.8 var(--body);
+  font-synthesis-weight: var(--synthesis);
   overflow-wrap: break-word;
 }
 
@@ -73,8 +113,11 @@ code {
   overflow-wrap: anywhere;
 }
 
+button { font-family: inherit; }
+
 /* ---- 上の題と目次 ---- */
 .top { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.top-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .top .series { font-size: 14px; letter-spacing: 0.08em; color: var(--ink-muted); }
 .top .series a { color: inherit; border-bottom: 0; }
 nav.pages { display: flex; flex-wrap: wrap; gap: 8px; font-size: 15px; }
@@ -94,10 +137,35 @@ nav.pages a[aria-current="page"] {
   color: #fff;
 }
 
+/* フォントの切り替え（表紙の「入力機」「フォント収録領域サンプル」の切り替えボタンの形）。
+   スクリプトが動かないときは hidden のまま出さない（押しても効かないボタンを置かない）。
+   行の高さは決め打ちする。決めないと、asteain に無い字が代わりのフォントで出たボタンだけ高くなる。 */
+.font-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 14px; color: var(--ink-muted); }
+.font-switch[hidden] { display: none; }
+.switch-buttons button {
+  font-size: inherit;
+  line-height: 1.2;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, #ffffff 0%, #efe5d8 100%);
+  box-shadow: var(--shadow-soft);
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.08s ease, box-shadow 0.2s ease;
+}
+.switch-buttons button:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
+.switch-buttons button:active { transform: translateY(1px); box-shadow: 0 4px 10px rgba(16, 22, 30, 0.2); }
+/* 選んでいる方には、表紙のオン状態のトグルキーと同じ枠線を付ける */
+.switch-buttons button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -3px; }
+
 /* ---- 本文 ---- */
 main { padding-top: 8px; }
 main > p, main > section > p, main > section > ul, main > section > ol, main > ul.toc { max-width: 44em; }
-h1, h2, h3 { letter-spacing: 0.02em; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6); }
+h1, h2, h3 { font-weight: var(--strong); letter-spacing: 0.02em; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6); }
 h1 { font-size: clamp(1.8rem, 2vw + 1.4rem, 2.6rem); line-height: 1.35; margin: 0.6em 0 0.4em; }
 h2 { font-size: clamp(1.3rem, 1.2vw + 1rem, 1.7rem); line-height: 1.45; margin: 1.8em 0 0.5em; }
 h3 { font-size: clamp(1.1rem, 1vw + 0.9rem, 1.3rem); margin: 1.2em 0 0.3em; }
@@ -151,7 +219,7 @@ li { margin: 4px 0; }
 }
 .menu li:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .menu li:focus-within { border-color: var(--accent); }
-.menu .title { display: block; font-weight: 700; color: var(--ink); border-bottom: 0; }
+.menu .title { display: block; font-weight: var(--strong); color: var(--ink); border-bottom: 0; }
 .menu a.title { color: var(--accent-strong); }
 .menu .ops { display: block; margin-top: 4px; font-size: 0.9rem; line-height: 1.6; color: var(--ink-muted); }
 .menu li.pending { background: var(--surface-veil); box-shadow: none; }
@@ -236,5 +304,5 @@ footer.stamp { margin-top: 18px; font-size: 0.85rem; color: var(--ink-muted); }
 
 @media print {
   body { background: #fff; padding: 0; }
-  body::before, nav.pages, footer.next { display: none; }
+  body::before, nav.pages, .font-switch, footer.next { display: none; }
 }

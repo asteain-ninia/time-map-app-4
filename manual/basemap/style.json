@@ -1,0 +1,23 @@
+{
+  "name": "出界図の様式（分高面）",
+  "description": "標高の段ごとに 1 色で平たく塗る。陰影・ぼかし・縁取りの線は無い。経緯線・境界・文字は下絵に入れない（アプリが別に描く）。make-basemap.py はこの表を読んで塗る。",
+  "evidence": [
+    {
+      "file": "derle-import/イラレ出界図BUR080809.svg",
+      "what": "所有者の出界図。層「海」と「分高面」の下の「第一分高面」〜「第五分高面」の塗りの色。どの面も塗りだけで、線は無い。"
+    },
+    {
+      "file": "E:/WORKSPACE/_archive/planet_heightmap_generation/js/svg-import-tool-2.js",
+      "what": "冒頭の BANDS と SEA。段の名前・高さ（minMeters・maxMeters）・色。"
+    }
+  ],
+  "boundaryRule": "各段は minMeters 以上、maxMeters 未満。ちょうど 200 m は第二分高面に入る。根拠 2 は段から高さを作る向きの道具で、境の値は両側の段が共有しているため、どちらに入れるかはそこからは決まらない。下の段の下端を含み上端を含まない形に決めた。",
+  "sea": { "name": "海", "color": "#556fb5", "note": "海・湖・カスピ海を含む。陸か水かは標高ではなく Natural Earth の陸地と湖の面で決める。" },
+  "bands": [
+    { "code": 1, "name": "第一分高面", "minMeters": null, "maxMeters": 200, "color": "#7fb86e", "note": "根拠 2 の minMeters は 0。海面より低い陸（死海のまわりなど）もこの段に入れるので、下端を設けない。" },
+    { "code": 2, "name": "第二分高面", "minMeters": 200, "maxMeters": 500, "color": "#c7db7a" },
+    { "code": 3, "name": "第三分高面", "minMeters": 500, "maxMeters": 1000, "color": "#cc9a45" },
+    { "code": 4, "name": "第四分高面", "minMeters": 1000, "maxMeters": 2000, "color": "#995a32" },
+    { "code": 5, "name": "第五分高面", "minMeters": 2000, "maxMeters": null, "color": "#663301", "note": "根拠 2 の maxMeters は 6000（その道具が作る高さの上限）。地球には 6000 m を超える陸があるので、上端を設けない。" }
+  ]
+}
