@@ -168,8 +168,11 @@ function centralAngleRad(a: WorldCoordinate, b: WorldCoordinate): number {
   return 2 * Math.atan2(Math.sqrt(hClamped), Math.sqrt(1 - hClamped));
 }
 
-/** 大円の弧の両端がほぼ反対側にあり、弧が 1 本に決まらないとみなす sin(中心角)。 */
-const ANTIPODAL_SIN_TOLERANCE = 1e-9;
+/**
+ * 弧が 1 本に決まらないとみなす sin(中心角)。中心角が π に近ければ両端が反対側、0 に近ければ
+ * 両端がほぼ同じ点（緯度 ±90 の行の上で経度だけ違う 2 点は、同じ極の 1 点）。
+ */
+const DEGENERATE_ARC_SIN_TOLERANCE = 1e-9;
 
 function unitVector(c: WorldCoordinate): [number, number, number] {
   const lat = c.lat * DEG_TO_RAD;
@@ -195,8 +198,13 @@ function ellipsoidGreatCircleKm(
 ): number {
   if (omega === 0) return 0;
   const sinOmega = Math.sin(omega);
-  // 反対側の 2 点を結ぶ大円は無数にある。楕円体では極を通る子午線の半分が最短。
-  if (sinOmega < ANTIPODAL_SIN_TOLERANCE) return halfMeridianKm(body);
+  if (sinOmega < DEGENERATE_ARC_SIN_TOLERANCE) {
+    // 反対側の 2 点を結ぶ大円は無数にある。楕円体では極を通る子午線の半分が最短。
+    if (omega > Math.PI / 2) return halfMeridianKm(body);
+    // ほぼ同じ 2 点（1e-9 ラジアン、地球で 1 cm 未満）。向きで半径が変わる差は扁平率の程度で、
+    // この長さでは測れない大きさなので、赤道半径で測る。
+    return body.equatorialRadiusKm * omega;
+  }
   const z1 = unitVector(a)[2];
   const z2 = unitVector(b)[2];
   // 弧の上の点 p(t) = cos(tω)·p1 + sin(tω)·u（u は p1 に直交する単位ベクトル）の z 成分。

@@ -492,6 +492,26 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
     const ring = [c(10, 45), c(10.001, 45), c(10.001, 45.001), c(10, 45.001)];
     expectRelClose(ringAreaKm2(ring, WGS84), expected, 1e-6);
   });
+  it('two points on the pole row (same pole, different longitude) are 0 apart', () => {
+    // 審査の指摘: 扁平率 0.0034 で (−51.43, 90)→(51.43, 90) が半子午線（約 2 万 km）と出ていた。
+    const oblate = createGeoParams(40075, 0.0034);
+    for (const [lonA, lonB] of [[-51.43, 51.43], [0, 90], [-180, 180], [10, -170]] as const) {
+      expect(greatCircleDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBeLessThan(1e-6);
+      expect(greatCircleDistanceKm(c(lonA, -90), c(lonB, -90), oblate)).toBeLessThan(1e-6);
+      expect(equirectangularDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBeLessThan(1e-6);
+    }
+  });
+  it('two very close points on an ellipsoid are their tiny distance, not half a meridian', () => {
+    const oblate = createGeoParams(40075, 0.0034);
+    // 経度 1e-8 度 ≒ 1.1e-6 km（中心角 1.7e-10 ラジアンで、弧が 1 本に決まらない側に入る）。
+    expectRelClose(greatCircleDistanceKm(c(0, 0), c(1e-8, 0), oblate), (40075 / 360) * 1e-8, 1e-6);
+    // 中心角 1e-9 ラジアンを少し超える所でも、地図の上の直線の長さと合う（積分の側）。
+    expectRelClose(
+      greatCircleDistanceKm(c(0, 0), c(1e-6, 0), oblate),
+      equirectangularDistanceKm(c(0, 0), c(1e-6, 0), oblate),
+      1e-6,
+    );
+  });
   it('a near-antipodal pair on an ellipsoid is half a meridian', () => {
     const oblate = createGeoParams(40000, 0.05);
     expectRelClose(
