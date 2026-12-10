@@ -11,12 +11,11 @@
 
 import { resolveAt, type AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
-import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
+import type { DomainProject } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { featureByIdAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';
 
@@ -63,36 +62,29 @@ export type EndHereTarget =
   | { readonly kind: 'refused'; readonly message: string };
 
 /**
- * 「この年に終わったことにする」が `at` に終わりを打つ錨（`history` は地物自身の系列）。
+ * 「この年に終わったことにする」が `at` に終わりを打つ、地物 `featureId` 自身の歴史の錨。
  *
  * **押す前の板と状態行が数える `planEnding` と同じ `resolveAt` で引く**（教訓 §5.44）。確定の側が
  * 自分で配列を後ろから探していたときは、並んでいない系列で別の錨を、終わった後・途切れの中の年で
  * 終わった錨を渡していた（後者は確定が「終了は次の錨の開始より前に」と断っていた）。
  *
- * 自分の系列にその年に効いている錨が無いときは、終わりを打たずに断る。断りの文は次の順で決める。
- *   1. その年に地物がほかの地物の記録の中に居る（上位領域の錨が載せている年など）。地図と素性欄には
- *      出ているので、「存在しない」「○年から始まる」とは言わず、記録がほかの地物の記録の中にあると言う。
- *      居るかどうかは、画面が地物を出すときと同じ `featureByIdAt` で見る（自分で探す写しを作らない）。
- *      その年に終わりを打つ（ほかの地物の錨を書き換える）かは決まっていない。
- *   2. 自分の系列が空: 自分の歴史を持たない地物と同じ文（読み込みの検査が空の系列を止めるので、
- *      普通は届かない）。
- *   3. 始まる前の年: いちばん早い始まりの年。
- *   4. 終わった後・途切れの中の年: 「その年にはもう存在しない」。
+ * 記録は開くときに地物ごとの歴史の錨へ揃える（B58。`autoRepairOnLoad`）ので、その年に地物が居れば、
+ * 自分の系列にその年に効いている錨がある。無いときは終わりを打たずに断る。断りの文は次の順で決める。
+ *   1. 自分の系列が無い・空: 打つ錨が無い（読み込みの検査が空の系列を止めるので、普通は届かない）。
+ *   2. 始まる前の年: いちばん早い始まりの年。
+ *   3. 終わった後・途切れの中の年: 「その年にはもう存在しない」。
  */
 export function endHereTargetOf(
   root: DomainProject,
-  history: FeatureHistory,
+  featureId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
 ): EndHereTarget {
-  const series = history.series;
-  const r = resolveAt(series, at, calendar);
-  if (r.kind === 'present') return { kind: 'present', entry: r.entry };
-  if (featureByIdAt(root, at, history.featureId) !== undefined) {
-    return { kind: 'refused', message: PROPERTY_STRINGS.endHereInOtherRecord(formatTimePoint(at)) };
-  }
+  const series = root.histories.find((h) => h.featureId === featureId)?.series;
+  const r = series === undefined ? undefined : resolveAt(series, at, calendar);
+  if (r?.kind === 'present') return { kind: 'present', entry: r.entry };
   let first: TimePoint | undefined;
-  for (const e of series.entries) {
+  for (const e of series?.entries ?? []) {
     if (first === undefined || compare(e.start, first, calendar) < 0) first = e.start;
   }
   if (first === undefined) return { kind: 'refused', message: PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed };

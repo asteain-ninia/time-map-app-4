@@ -2161,13 +2161,6 @@ export function App(): JSX.Element {
   // 出なかった（消えたことに気づかないまま作業が進む）。所有者の裁定は「消す前に何が
   // 起きるかを必ず見せる」なので、どの経路も同じ `DeleteConfirmDialog` を通す。
   // 影響の一覧（道連れになる集約地物・昇格する子）の本格版は増分 7 に入る。
-  /**
-   * 「この年に終わったことにする」の断りを、右クリックの組み立てからも引けるようにする
-   * （反証 2-9）。判定は下の `endHereRefusalFor` 1 か所にあり、宣言の順が逆なので
-   * 参照だけを持ち回す（`resolveDeleteImpactRef` と同じ形）。
-   */
-  const endHereRefusalForRef = useRef<((featureId: FeatureId) => string | null) | null>(null);
-
   const [pendingDelete, setPendingDelete] = useState<{
     readonly featureId: FeatureId;
     readonly name: string | null;
@@ -2504,10 +2497,6 @@ export function App(): JSX.Element {
         // ドメインを引く。既に錨がある年では出したまま灰色にして理由を見せる
         // （「押せる項目を押したら拒否される」をなくす、出す=起きる, 教訓 5.6）。
         hasAnchorAt: (fid) => anchorExistsAt(fid, toYearPoint(s.currentTime)),
-        // 「この年に終わったことにする」の出し分け（反証 2-9）。**素性欄のボタンと
-        // 同じ関数**で判定する ―― 素性欄では灰色なのに右クリックでは押せて、押すと
-        // 状態行に断りが出るだけ、という不揃いを無くす（出す=起きる, 教訓 5.6）。
-        endHereBlocked: (fid) => endHereRefusalForRef.current?.(fid) != null,
         // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**を模型が
         // 運ぶので、「選んだ n 件をまとめて…」は出したときと同じ相手に発火する。
         markedFeatureIds: s.ledger.marked,
@@ -2723,52 +2712,18 @@ export function App(): JSX.Element {
    * **削除ではない。** いま見ている年に効いている錨の存続期間へ終了を打つ（U09 の
    * `setEnd`）。取り消しは Ctrl+Z 1 手で、既存の存続期間コマンド 1 本を通す
    * （2 つ目の経路を作らない＝教訓 5.30）。
-   */
-  const endHereRefusalFor = useCallback(
-    (featureId: FeatureId): string | null => {
-      const s = store.getState();
-      const own = s.domain.histories.find((h) => h.featureId === featureId);
-      if (own !== undefined) return null;
-      // 集約地物の下位領域（実データで 86 件）は自分の系列を持たない。親の錨に終了を打つと
-      // **親が終わって**しまうので、ここからは断って上位領域へ案内する（設計書 §C.6）。
-      // **親欄と同じ源から引く**（Fable #7）。旧版は「記録を持っている歴史の持ち主」
-      // だけを見ていたので、所属を変えた直後は **移す前の親の名前**が出ていた（古い名前）。
-      // まず地物自身の `parentId`（＝素性欄の親欄が出しているもの）を見て、それが
-      // 引けないときだけ記録の持ち主へ落ちる。どちらも引けなければ名前を出さない。
-      const feature = featureByIdAt(s.domain, s.currentTime, featureId);
-      const byParent =
-        feature?.parentId === undefined
-          ? undefined
-          : featureByIdAt(s.domain, s.currentTime, feature.parentId)?.attributes.name;
-      const found = findHistoryContaining(s.domain, featureId, s.currentTime, calendar);
-      const byHistory =
-        found === undefined
-          ? undefined
-          : featureByIdAt(s.domain, s.currentTime, found.history.featureId)?.attributes.name;
-      const ownerName = byParent ?? byHistory;
-      return ownerName === undefined || ownerName === ''
-        ? PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed
-        : PROPERTY_STRINGS.endHereNoOwnSeries(ownerName);
-    },
-    [store, calendar],
-  );
-  // 右クリックの組み立てから同じ判定を引けるようにする（反証 2-9）。
-  endHereRefusalForRef.current = endHereRefusalFor;
-
-  /**
-   * 終わりを打つ本体（板を通った後も、板を出さない地物も、ここ 1 本を通る）。
+   *
+   * ここは終わりを打つ本体（板を通った後も、板を出さない地物も、ここ 1 本を通る）。
    * `at` は **押した瞬間の年**（板が出ているあいだに年が動くことは無いが、控えた値で打つ）。
    */
   const commitEndHere = useCallback(
     (featureId: FeatureId, at: TimePoint, name: string): void => {
       const s = store.getState();
-      const history = s.domain.histories.find((h) => h.featureId === featureId);
-      if (history === undefined) return;
-      // いまの年に効いている錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く（教訓 §5.44）。
-      // 自分の年表はあるがこの年には効いている錨が無いときは、その年の記録がほかの地物の記録の
-      // 中にある・まだ始まっていない・もう存在しない、のどれかを言う（B142 で直した。以前は空の名前で
-      // 「親の「」が持っている」と、事実と違う理由を言っていた）。
-      const target = endHereTargetOf(s.domain, history, at, calendar);
+      // いまの年に効いている、この地物自身の錨。押す前の板（`planEnding`）と同じ `resolveAt` で引く
+      // （教訓 §5.44）。下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、終わりはこの地物の
+      // 錨にだけ打ち、上位領域の錨は書き換えない。効いている錨が無ければ、まだ始まっていない・もう存在しない、
+      // のどちらかを言う（B142 で直した。以前は空の名前で「親の「」が持っている」と、事実と違う理由を言っていた）。
+      const target = endHereTargetOf(s.domain, featureId, at, calendar);
       if (target.kind === 'refused') {
         statusMessageStore.failure(target.message);
         return;
@@ -2870,11 +2825,6 @@ export function App(): JSX.Element {
      * いま見ている年（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
      */
     (featureId: FeatureId, atOverride?: TimePoint): void => {
-      const refusal = endHereRefusalFor(featureId);
-      if (refusal !== null) {
-        statusMessageStore.failure(refusal);
-        return;
-      }
       const s = store.getState();
       const at = atOverride ?? toYearPoint(s.currentTime);
       // **名前は打つ前に取る**（Fable #6 / バグ狩り #6）。終了を打つとその年には
@@ -2933,22 +2883,17 @@ export function App(): JSX.Element {
         }),
       });
     },
-    [store, calendar, endHereRefusalFor, statusMessageStore, featureNameOf, commitEndHere],
+    [store, calendar, featureNameOf, commitEndHere],
   );
 
   /**
    * 「終わったことにする」の入口（素性欄のボタン・地図の右クリック・時刻レールの右クリックが全部ここを通る）。
    * 素性欄がその地物の打ちかけを抱えているときは、操作の前に打ちかけの板で聞く（B156）。
-   * 断る理由があるときは板を出さず、そのまま理由を言う。
    */
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
       // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
       const at = atOverride ?? toYearPoint(store.getState().currentTime);
-      if (endHereRefusalFor(featureId) !== null) {
-        endFeatureHereCore(featureId, atOverride);
-        return;
-      }
       runEndHereGuarded(
         {
           askBeforeChange: (id, proceed) => propertyDraftStatus.askBeforeChange(id, proceed),
@@ -2962,7 +2907,7 @@ export function App(): JSX.Element {
         () => endFeatureHereCore(featureId, atOverride),
       );
     },
-    [store, endHereRefusalFor, propertyDraftStatus, endFeatureHereCore, statusMessageStore],
+    [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore],
   );
 
   /**
@@ -2980,21 +2925,19 @@ export function App(): JSX.Element {
   );
   /**
    * 同じ項目を押せない理由（押す前に灰色にする＝出す=起きる、教訓 5.6）。**確定と同じ判定**
-   * を通す: 自分の系列を持たない地物は `endHereRefusalFor`、その年で終わらせると何も残らない
-   * （錨の年に現れたばかり）は確定が使う `planEnding` の空打ちが null を返すことで読む。
+   * を通す: その年で終わらせると何も残らない（錨の年に現れたばかり）は、確定が使う `planEnding` の
+   * 空打ちが null を返すことで読む。
    */
   const railEndAtAnchorRefusal = useCallback(
     (entry: AnchorEntry): string | null => {
       const s = store.getState();
       const featureId = s.selection.activeFeature;
       if (featureId === null) return null;
-      const refusal = endHereRefusalFor(featureId);
-      if (refusal !== null) return refusal;
       return endAtAnchorRefused(s.domain.histories, featureId, entry, calendar)
         ? RAIL_STRINGS.menuReasonEndAtRunStart
         : null;
     },
-    [store, calendar, endHereRefusalFor],
+    [store, calendar],
   );
 
   /**
@@ -4705,7 +4648,6 @@ export function App(): JSX.Element {
         onParentClear: (featureId) => enterReparentFor(featureId, REPARENT_CHOICE.None),
         // 削除の入口 A（設計書 §A.3）。
         onEndHere: endFeatureHere,
-        endHereDisabledReason: endHereRefusalFor,
         // 削除の入口 B の前に見せる影響の一覧（設計書 §A.3 / 中身 6）。
         resolveDeleteImpact: resolveDeleteImpactFor,
       }),
@@ -4727,7 +4669,6 @@ export function App(): JSX.Element {
       openLedgerRowMenu,
       enterReparentFor,
       endFeatureHere,
-      endHereRefusalFor,
       resolveDeleteImpactFor,
       anchorStartEditStore,
       propertyDraftStatus,

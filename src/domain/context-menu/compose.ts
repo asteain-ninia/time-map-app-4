@@ -128,10 +128,9 @@ export interface ComposeInput {
    */
   readonly hasAnchorAtCurrentTime?: boolean | undefined;
   /**
-   * 「この年に終わったことにする」を **打てないか**（反証 2-9）。素性欄のボタンと
-   * **同じ関数**（App の `endHereRefusalFor`）が出した結果を渡す ―― 判定を 2 つ持つと
-   * 「素性欄では灰色なのに右クリックでは押せる」が起きる（教訓 5.30）。
-   * 省略なら有効のまま出す。
+   * 「この年に終わったことにする」を **打てないか**（反証 2-9）。省略なら有効のまま出す。
+   * 画面（App）は渡さない: 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、
+   * どの地物もその年の自分の錨に終わりを打てる。押した後の可否は App 側の 1 か所が決める。
    */
   readonly endHereBlocked?: boolean | undefined;
   /**
@@ -369,10 +368,7 @@ function deleteItemFor(hasVertexSelection: boolean): ContextMenuItem {
 /**
  * 「この年に終わったことにする」の項目（設計書 §A.3 の入口 A / 反証 2-9）。
  *
- * **素性欄のボタンと同じ条件**で無効にする ―― 自分の歴史を持たない地物（集約地物の
- * 錨の中に居る子）は、ここから終わりを打つと **親が終わって**しまうので打てない。
- * 判定そのものは根を引かないと出せないので、呼び出し側が結果を渡す（教訓 5.30 単一の
- * 真実源: 素性欄の `endHereDisabledReason` と同じ関数から来る）。渡されなければ
+ * `blocked` が真のときだけ無効にする。画面は渡さない（下位領域も自分の歴史の錨を持つ。B58）ので
  * 有効のまま出し、押したときの可否は App 側の 1 か所が決める。
  */
 function endHereItem(blocked: boolean | undefined): ContextMenuItem {

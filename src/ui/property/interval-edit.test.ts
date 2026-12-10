@@ -19,12 +19,15 @@ import {
 } from '../../domain/anchor-series';
 import { anchorSeriesArb, makeAnchor } from '../../domain/anchor-series.arbitraries';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { FEATURE_KIND } from '../../domain/feature';
 import { asAnchorId, asFeatureId, type FeatureId } from '../../domain/ids';
 import {
   INCONSISTENCY,
   KEEP_REPAIR_OPTIONS,
   REPAIR_OPTION,
+  autoRepairOnLoad,
   checkConsistency,
+  detectRecordsOutsideOwnSeries,
   repairOptionsFor,
 } from '../../domain/persistence/index';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, pointFeature } from '../../domain/persistence/fixtures';
@@ -33,12 +36,13 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
+import { createAnchorIntervalCommandForRoot } from '../consistency-binding';
 import { featureByIdAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';
 
 import { runEndHereGuarded } from './end-here-guard';
-import { endHereTargetOf, intervalRejectionMessage } from './interval-edit';
+import { buildEndHereIntent, endHereTargetOf, intervalRejectionMessage } from './interval-edit';
 import { PROPERTY_STRINGS } from './messages';
 
 const PREFIX = PROPERTY_STRINGS.intervalEditFailedPrefix;
@@ -97,18 +101,16 @@ function entry(seed: number, start: number, end: number | null = null): AnchorEn
   return createAnchorEntry(makeAnchor(seed), timePointYear(start), end === null ? null : timePointYear(end));
 }
 
-/** 系列 1 本だけの世界（ほかの地物の記録には居ない）で、`year` 年に終わりを打つ錨を引く。 */
+/** 系列 1 本だけの世界で、`year` 年に終わりを打つ錨を引く。 */
 function targetOf(series: AnchorSeries, year: number): ReturnType<typeof endHereTargetOf> {
   const history: FeatureHistory = { featureId: fid('own'), series };
   const root: DomainProject = { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
-  return endHereTargetOf(root, history, timePointYear(year), greg);
+  return endHereTargetOf(root, fid('own'), timePointYear(year), greg);
 }
 
 const goneAt = (year: number): string =>
   PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(timePointYear(year)));
 const notYetFrom = (year: number): string => PROPERTY_STRINGS.notYetState(formatTimePoint(timePointYear(year)));
-const inOtherRecordAt = (year: number): string =>
-  PROPERTY_STRINGS.endHereInOtherRecord(formatTimePoint(timePointYear(year)));
 
 describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）', () => {
   it('並んでいない系列（始まりが 100・0・200）の 150 年は、始まりが 100 の錨', () => {
@@ -145,9 +147,14 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
     expect(targetOf(unsorted, 50)).toEqual(want);
   });
 
-  it('空の系列は、自分の歴史を持たない地物と同じ文（読み込みの検査が空の系列を止める）', () => {
+  it('空の系列と、自分の系列が無い地物は、打つ錨が無いと断る（読み込みの検査が空の系列を止める）', () => {
     const empty: AnchorSeries = { entries: [] };
     expect(targetOf(empty, 170)).toEqual({
+      kind: 'refused',
+      message: PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed,
+    });
+    const none: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    expect(endHereTargetOf(none, fid('own'), timePointYear(170), greg)).toEqual({
       kind: 'refused',
       message: PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed,
     });
@@ -225,14 +232,41 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
   });
 });
 
-// --- 自分の系列が途切れている年に、ほかの地物の記録の中に居る地物 -----------------------------
+// --- 下位領域の「この年に終わったことにする」（B58） ----------------------------------------------
 //
-// 地物 a の自分の系列に効いている錨が無い年でも、上位領域 P の錨が a を載せていれば、その年の地図と
-// 素性欄には a が出る。そこで押された「この年に終わったことにする」を、確定が自分の系列だけを見て
-// 「もう存在しない」「200年から始まります」と断っていた（事実と違う）。
+// 上位領域 P の歴史の錨の中に下位領域が書かれた形（取り込みの道具が作る形）も、自分の歴史の錨とほかの地物の
+// 歴史の錨に分かれた形（B232）も、開く流れ（`autoRepairOnLoad`）が地物ごとの歴史の錨へ揃える。揃えた後は、
+// 下位領域で押しても断らず、その下位領域の錨にだけ終わりを打つ（上位領域ごと終わらせない）。
 
-/** a の自分の系列は `ownSpans`。P の錨が [150, 200) に a を下位領域として載せる。 */
-function lodgedProject(ownSpans: ReadonlyArray<readonly [number, number | null]>): DomainProject {
+/** P の歴史の錨（1000 年から）に、下位領域 a・b が書かれた形（開く前のファイルの中身）。 */
+function nestedFile(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10, 'P');
+  const b = leafTile('b', 10, 0, 10, 10, 'P');
+  return {
+    histories: [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            {
+              anchor: anchorOf('anchor-P-1000', [aggregate('P', ['a', 'b']), a.feature, b.feature], [
+                ...a.vertices,
+                ...b.vertices,
+              ]),
+              start: timePointYear(1000),
+              end: null,
+            },
+          ],
+        },
+      },
+    ],
+    settings: DEFAULT_SETTINGS,
+    baseMap: DEFAULT_BASEMAP,
+  };
+}
+
+/** a の自分の系列は `ownSpans`。P の錨が [150, 200) に a を下位領域として載せる（開く前のファイルの中身）。 */
+function lodgedFile(ownSpans: ReadonlyArray<readonly [number, number | null]>): DomainProject {
   const top = leafTile('a', 0, 0, 10, 10);
   const child = leafTile('a', 0, 0, 10, 10, 'P');
   return {
@@ -265,12 +299,20 @@ function lodgedProject(ownSpans: ReadonlyArray<readonly [number, number | null]>
   };
 }
 
+/** 開く流れと同じく、地物ごとの歴史の錨へ揃える。 */
+function opened(file: DomainProject): DomainProject {
+  const root = autoRepairOnLoad(file, greg).project;
+  expect(detectRecordsOutsideOwnSeries(root.histories)).toEqual([]);
+  return root;
+}
+
 /** 素性欄に打ちかけがあるか（あれば打ちかけの板で聞き、答えた後に押した年の地物の有無を見直す）。 */
 type DraftState = 'no-draft' | 'draft-answered';
 
 /**
- * 素性欄のボタンから状態行までを、App（`endFeatureHere` → `runEndHereGuarded` → `endFeatureHereCore` →
- * `commitEndHere`）と同じ部品でつなぐ（App を描かずに確かめる。教訓 §5.41）。状態行へ出た文を返す。
+ * 素性欄のボタンから確定までを、App（`endFeatureHere` → `runEndHereGuarded` → `endFeatureHereCore` →
+ * `commitEndHere`）と同じ部品でつなぐ（App を描かずに確かめる。教訓 §5.41）。押す前の影響の板は飛ばす
+ * （板が出るかは `planEnding` で別に見る）。状態行へ出た断りの文と、確定した後の根（確定しなければ null）を返す。
  * `existsAt` は入口が使う関数を差し替えて、番人を本当に通っているかを確かめるときだけ渡す。
  */
 function pressEndHere(
@@ -279,15 +321,20 @@ function pressEndHere(
   year: number,
   draft: DraftState,
   existsAt: (id: FeatureId, t: TimePoint) => boolean = (id, t) => featureByIdAt(root, t, id) !== undefined,
-): string[] {
+): { readonly status: readonly string[]; readonly ended: DomainProject | null } {
   const status: string[] = [];
+  const done: DomainProject[] = [];
   const at = timePointYear(year);
-  // endFeatureHereCore: 押す前の板は planEnding が数える。数えるものが無ければ確定（commitEndHere）へ進む。
-  const core = (id: FeatureId, t: TimePoint): void => {
-    expect(planEnding(root.histories, id, t, greg)).toBeNull();
-    const history = root.histories.find((h) => h.featureId === id)!;
-    const target = endHereTargetOf(root, history, t, greg);
-    if (target.kind === 'refused') status.push(target.message);
+  // commitEndHere: 自分の錨を引き、確定と同じ存続期間のコマンドで終わりを打つ。
+  const commit = (id: FeatureId, t: TimePoint): void => {
+    const target = endHereTargetOf(root, id, t, greg);
+    if (target.kind === 'refused') {
+      status.push(target.message);
+      return;
+    }
+    const built = createAnchorIntervalCommandForRoot(root, buildEndHereIntent(id, target.entry.anchor.id, t));
+    if (!built.ok) throw new Error(JSON.stringify(built.reason));
+    done.push(built.command.execute(root).state);
   };
   runEndHereGuarded(
     {
@@ -297,66 +344,91 @@ function pressEndHere(
         return true;
       },
       existsAt,
-      run: core,
+      run: commit,
       refuse: (t) => status.push(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
     },
     featureId,
     at,
-    () => core(featureId, at),
+    () => commit(featureId, at),
   );
-  return status;
+  return { status, ended: done[0] ?? null };
 }
 
 const DRAFT_STATES: readonly DraftState[] = ['no-draft', 'draft-answered'];
 
-describe('自分の系列が途切れている年に、ほかの地物の記録の中に居る地物を終わらせようとしたとき', () => {
-  it('整合検査はどちらの形も止めない（画面から届く）', () => {
-    expect(checkConsistency(lodgedProject([[100, 150], [200, null]]), CAL).inconsistencies).toEqual([]);
-    expect(checkConsistency(lodgedProject([[200, null]]), CAL).inconsistencies).toEqual([]);
-  });
+/** その年の集約地物 `id` の下位領域の一覧（集約地物でなければ undefined）。 */
+function childIdsAt(root: DomainProject, year: number, id: string): readonly FeatureId[] | undefined {
+  const f = featureByIdAt(root, timePointYear(year), fid(id));
+  return f?.kind === FEATURE_KIND.Aggregate ? f.childIds : undefined;
+}
 
-  it('自分の系列の途切れの中（100〜150 年と 200 年から）の 170 年: 「もう存在しない」と言わない', () => {
-    const root = lodgedProject([[100, 150], [200, null]]);
-    // その年の地図と素性欄に a は出ている（P の錨の中）。
-    expect(featureByIdAt(root, timePointYear(170), fid('a'))?.parentId).toBe(fid('P'));
+describe('下位領域の「この年に終わったことにする」（B58: 開くときに地物ごとの歴史の錨へ揃える）', () => {
+  it('揃えた後は下位領域で押せて、下位領域だけが終わる。上位領域と兄弟は続く', () => {
+    const root = opened(nestedFile());
+    // 兄弟が残るので、押す前の影響の板は出ない（App は板を出さずに確定へ進む）。
+    const plan = planEnding(root.histories, fid('a'), timePointYear(1500), greg);
+    expect(plan?.promoted ?? []).toEqual([]);
+    expect(plan?.cascaded ?? []).toEqual([]);
     for (const draft of DRAFT_STATES) {
-      expect(pressEndHere(root, fid('a'), 170, draft)).toEqual([inOtherRecordAt(170)]);
+      const { status, ended } = pressEndHere(root, fid('a'), 1500, draft);
+      expect(status).toEqual([]);
+      if (ended === null) throw new Error('確定していない');
+      expect(featureByIdAt(ended, timePointYear(1499), fid('a'))?.parentId).toBe(fid('P'));
+      expect(featureByIdAt(ended, timePointYear(1500), fid('a'))).toBeUndefined();
+      expect(featureByIdAt(ended, timePointYear(3000), fid('a'))).toBeUndefined();
+      for (const year of [1500, 3000]) {
+        expect(childIdsAt(ended, year, 'P')).toEqual([fid('b')]);
+        expect(featureByIdAt(ended, timePointYear(year), fid('b'))?.parentId).toBe(fid('P'));
+      }
+      expect(childIdsAt(ended, 1499, 'P')).toEqual([fid('a'), fid('b')]);
+      expect(detectRecordsOutsideOwnSeries(ended.histories)).toEqual([]);
+      expect(checkConsistency(ended, CAL).inconsistencies).toEqual([]);
     }
   });
 
-  it('自分の系列の始まる前（200 年から）の 170 年: 「200年から始まります」と言わない', () => {
-    const root = lodgedProject([[200, null]]);
-    expect(featureByIdAt(root, timePointYear(170), fid('a'))?.parentId).toBe(fid('P'));
-    for (const draft of DRAFT_STATES) {
-      expect(pressEndHere(root, fid('a'), 170, draft)).toEqual([inOtherRecordAt(170)]);
+  it('揃えずに開いた形（自分の系列を持たない下位領域）では、押しても上位領域を終わらせず、打つ錨が無いと断る', () => {
+    // 開く流れが揃えない形（同じ年に中身の違う記録が 2 か所にあるファイルなど。違反の検出がデータ整合性チェックに
+    // 入るまで、修復のダイアログにも出ない）で届く。終わりを上位領域の錨に打たない。
+    const file = nestedFile();
+    expect(pressEndHere(file, fid('a'), 1500, 'no-draft')).toEqual({
+      status: [PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed],
+      ended: null,
+    });
+  });
+
+  it('自分の歴史の錨とほかの地物の歴史の錨に分かれた形（B232）も、開くと揃い、その年で押せば終わる', () => {
+    // 100〜150 年と 200 年からの自分の系列と、P の錨の 150〜200 年。200 年からだけの自分の系列と、P の錨の 150〜200 年。
+    for (const spans of [[[100, 150], [200, null]], [[200, null]]] as const) {
+      const root = opened(lodgedFile(spans));
+      for (const draft of DRAFT_STATES) {
+        const { status, ended } = pressEndHere(root, fid('a'), 170, draft);
+        expect(status).toEqual([]);
+        if (ended === null) throw new Error('確定していない');
+        expect(featureByIdAt(ended, timePointYear(160), fid('a'))?.parentId).toBe(fid('P'));
+        expect(featureByIdAt(ended, timePointYear(170), fid('a'))).toBeUndefined();
+        expect(featureByIdAt(ended, timePointYear(250), fid('a'))).toBeUndefined();
+        expect(detectRecordsOutsideOwnSeries(ended.histories)).toEqual([]);
+      }
     }
   });
 
   it('打ちかけの板に答えた後は、入口の番人（existsAt）を通ってから確定へ進む', () => {
     // 番人が「居ない」と答えれば確定へ進まず、番人の文が出る（番人を通らないテストなら、ここが通らない）。
-    const root = lodgedProject([[100, 150], [200, null]]);
-    expect(pressEndHere(root, fid('a'), 170, 'draft-answered', () => false)).toEqual([goneAt(170)]);
-  });
-
-  it('自分の系列が空でも、ほかの地物の記録の中に居る年は、記録がほかの地物の記録の中にあると言う', () => {
-    // 断りの文の順（ほかの地物の記録の中に居るかを、空の系列の文より先に見る）を固定する。
-    const root = lodgedProject([]);
-    const history = root.histories[0]!;
-    expect(endHereTargetOf(root, history, timePointYear(170), greg)).toEqual({
-      kind: 'refused',
-      message: inOtherRecordAt(170),
+    const root = opened(nestedFile());
+    expect(pressEndHere(root, fid('a'), 1500, 'draft-answered', () => false)).toEqual({
+      status: [goneAt(1500)],
+      ended: null,
     });
   });
 
   it('どの記録にも居ない年は、今までどおり始まる前・もう存在しないと言う', () => {
-    const root = lodgedProject([[100, 150], [300, null]]);
-    const history = root.histories[0]!;
+    const root = opened(lodgedFile([[100, 150], [300, null]]));
     expect(featureByIdAt(root, timePointYear(250), fid('a'))).toBeUndefined();
-    expect(endHereTargetOf(root, history, timePointYear(250), greg)).toEqual({
+    expect(endHereTargetOf(root, fid('a'), timePointYear(250), greg)).toEqual({
       kind: 'refused',
       message: goneAt(250),
     });
-    expect(endHereTargetOf(root, history, timePointYear(50), greg)).toEqual({
+    expect(endHereTargetOf(root, fid('a'), timePointYear(50), greg)).toEqual({
       kind: 'refused',
       message: notYetFrom(100),
     });
