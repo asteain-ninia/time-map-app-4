@@ -78,10 +78,28 @@ export function startServer(root: string, basePath: string = BASE_PATH): Promise
       res.writeHead(404).end();
       return;
     }
-    res.writeHead(200, {
-      'content-type': CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'content-length': statSync(file).size,
-    });
+    const size = statSync(file).size;
+    const type = CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
+    // 範囲の要求に答える（GitHub Pages も答える）。答えないと、Chromium は動画の途中へ移れない
+    // （`seekable` が空になり、手順の時刻を押しても 0 秒に戻る）。
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+    if (range !== null && (range[1] !== '' || range[2] !== '')) {
+      const start = range[1] === '' ? Math.max(0, size - Number(range[2])) : Number(range[1]);
+      const end = range[1] === '' || range[2] === '' ? size - 1 : Math.min(Number(range[2]), size - 1);
+      if (start > end || start >= size) {
+        res.writeHead(416, { 'content-range': `bytes */${size}` }).end();
+        return;
+      }
+      res.writeHead(206, {
+        'content-type': type,
+        'content-length': end - start + 1,
+        'content-range': `bytes ${start}-${end}/${size}`,
+        'accept-ranges': 'bytes',
+      });
+      createReadStream(file, { start, end }).pipe(res);
+      return;
+    }
+    res.writeHead(200, { 'content-type': type, 'content-length': size, 'accept-ranges': 'bytes' });
     createReadStream(file).pipe(res);
   });
   return new Promise((resolve, reject) => {

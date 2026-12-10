@@ -148,6 +148,12 @@ describe('リンクの確かめ', () => {
       expect((await fetch(`${server.origin}/time-map-app-4/`)).status).toBe(200);
       expect((await fetch(`${server.origin}/index.html`)).status).toBe(404);
       expect((await fetch(`${server.origin}/time-map-app-4/INDEX.html`)).status).toBe(404);
+      // 範囲の要求（動画の途中へ移るのに要る）
+      const part = await fetch(`${server.origin}/time-map-app-4/index.html`, { headers: { range: 'bytes=0-0' } });
+      expect(part.status).toBe(206);
+      expect(part.headers.get('content-range')).toBe('bytes 0-0/1');
+      expect(await part.text()).toBe('x');
+      expect((await fetch(`${server.origin}/time-map-app-4/index.html`, { headers: { range: 'bytes=5-' } })).status).toBe(416);
     } finally {
       await server.close();
     }
