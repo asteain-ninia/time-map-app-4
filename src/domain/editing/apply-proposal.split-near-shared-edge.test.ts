@@ -21,7 +21,7 @@ import { quantizeCoordinate } from '../geometry/quantize';
 import { buildForest } from '../hierarchy/forest';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
-import { createOpenKnifeLine } from '../knife/knife-line';
+import { createClosedKnifeLine, createOpenKnifeLine } from '../knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit, largestPieceIndex, type SplitResult } from '../knife/split-geometry';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
@@ -29,7 +29,7 @@ import { checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import { checkBeforeSave } from '../persistence/pre-save';
 import { manifestToProject, serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
-import { createShape, createTerritoryRing } from '../ring';
+import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
 import { extractTerminalShapes } from '../spatial/terminals';
 import { timePointYear } from '../time/time-point';
@@ -69,6 +69,28 @@ const EAST_ONLY: readonly Vertex[] = [
 const WEST_RING = ['s', 'm', 'n', 'w-n', 'w-s'];
 const EAST_RING = ['n', 'm', 's', 'e-s', 'e-n'];
 
+/**
+ * 西の面の形。分割は形で通る道が違う: 輪 1 本の面と穴のある面の開いた線は外周を切片で分け（穴は後で差し引く）、
+ * 飛び地のある面の開いた線と、閉じた線は、切り抜き形との交差と差で 2 つに分ける。
+ */
+const WEST_FORM = { Plain: 'plain', Holed: 'holed', WithExclave: 'with-exclave' } as const;
+type WestForm = (typeof WEST_FORM)[keyof typeof WEST_FORM];
+
+/** 西の面の北寄りの穴（どの分断線も通らない）。 */
+const WEST_HOLE: readonly Vertex[] = [
+  createVertex(asVertexId('h-0'), c(-53.8, -17.95)),
+  createVertex(asVertexId('h-1'), c(-53.8, -17.93)),
+  createVertex(asVertexId('h-2'), c(-53.7, -17.93)),
+  createVertex(asVertexId('h-3'), c(-53.7, -17.95)),
+];
+/** 西の面の南西の飛び地（どの分断線も、その延長も通らない）。 */
+const WEST_EXCLAVE: readonly Vertex[] = [
+  createVertex(asVertexId('x-0'), c(-54.6, -18.3)),
+  createVertex(asVertexId('x-1'), c(-54.5, -18.3)),
+  createVertex(asVertexId('x-2'), c(-54.5, -18.2)),
+  createVertex(asVertexId('x-3'), c(-54.6, -18.2)),
+];
+
 const leaf = (id: string, ids: readonly string[]): LeafFeature =>
   createLeafFeature(
     asFeatureId(id),
@@ -76,6 +98,24 @@ const leaf = (id: string, ids: readonly string[]): LeafFeature =>
     COLOR,
     createShape([createTerritoryRing(asRingId(`${id}-r`), ids.map((x) => asVertexId(x)))]),
   );
+
+function westLeaf(form: WestForm): { feature: LeafFeature; vertices: readonly Vertex[] } {
+  const outer = createTerritoryRing(asRingId('west-r'), WEST_RING.map((x) => asVertexId(x)));
+  const rings: Ring[] = [outer];
+  const vertices: Vertex[] = [...SHARED, ...WEST_ONLY];
+  if (form === WEST_FORM.Holed) {
+    rings.push(createHoleRing(asRingId('west-h'), WEST_HOLE.map((v) => v.id), outer.id));
+    vertices.push(...WEST_HOLE);
+  }
+  if (form === WEST_FORM.WithExclave) {
+    rings.push(createTerritoryRing(asRingId('west-x'), WEST_EXCLAVE.map((v) => v.id)));
+    vertices.push(...WEST_EXCLAVE);
+  }
+  return {
+    feature: createLeafFeature(asFeatureId('west'), createBasicAttributes('west', 0, 3000), COLOR, createShape(rings)),
+    vertices,
+  };
+}
 
 function history(feature: LeafFeature, vertices: readonly Vertex[]): FeatureHistory {
   return {
@@ -93,10 +133,11 @@ function history(feature: LeafFeature, vertices: readonly Vertex[]): FeatureHist
   };
 }
 
-function twoFaces(): DomainProject {
+function twoFaces(form: WestForm): DomainProject {
+  const west = westLeaf(form);
   return {
     histories: [
-      history(leaf('west', WEST_RING), [...SHARED, ...WEST_ONLY]),
+      history(west.feature, west.vertices),
       history(leaf('east', EAST_RING), [...SHARED, ...EAST_ONLY]),
     ],
     settings: DEFAULT_SETTINGS,
@@ -116,14 +157,18 @@ function world(root: DomainProject): { features: Feature[]; vertices: Vertex[] }
   return { features, vertices };
 }
 
-/** 西の面を `line` で分ける（画面の確定と同じ順: 分割の実行 → 提案 → 適用）。 */
-function splitWest(line: readonly WorldCoordinate[]): { result: SplitResult; after: DomainProject } {
-  const root = twoFaces();
+/** 西の面を `line` で分ける（画面の確定と同じ順: 分割の実行 → 提案 → 適用）。`closed` は閉じた分断線。 */
+function splitWest(
+  line: readonly WorldCoordinate[],
+  options: { readonly form?: WestForm; readonly closed?: boolean } = {},
+): { result: SplitResult; after: DomainProject } {
+  const root = twoFaces(options.form ?? WEST_FORM.Plain);
   const w = world(root);
   const west = w.features.find((f) => f.id === asFeatureId('west'));
   if (west?.kind !== 'leaf') throw new Error('西の面が無い');
   const store = createVertexStore(w.vertices);
-  const result = executeSplit(west, store, createOpenKnifeLine([...line]));
+  const knife = options.closed === true ? createClosedKnifeLine([...line]) : createOpenKnifeLine([...line]);
+  const result = executeSplit(west, store, knife);
   if (result === undefined) throw new Error('分けられない線');
   const proposal = assembleSplitProposal({
     target: west,
@@ -244,4 +289,37 @@ describe('分ける — 分断線の点が共有辺のすぐ内側にあって�
     expect(vertexIdAt(after, 'west', body.coordinate)).toBe(inserted);
     expectClean(after);
   });
+});
+
+describe('分ける — 面の形や線の閉じ方で通る道が違っても、すぐ内側の点を切り口に数えない', () => {
+  /** 東の面の中から、頂点 M の目盛り 1 つ西の点へ入り、西へ抜ける線。 */
+  const near = c(M.lon - STEP, M.lat);
+  const throughNearVertex = [c(M.lon + 0.045739, M.lat + 0.020197), near, c(-53.5, -18), WEST_OUT];
+  /** 共有辺 M–N の中点の目盛り 1 つ西。 */
+  const apex = c(MID.lon - STEP, MID.lat);
+
+  for (const form of [WEST_FORM.Holed, WEST_FORM.WithExclave]) {
+    it(`西の面が ${form}: 共有する頂点から目盛り 1 つ内側の点を通る線`, () => {
+      const { result, after } = splitWest(throughNearVertex, { form });
+      expectClean(after);
+      expect(cutKeys(result)).not.toContain(key(near));
+      expect(eastRing(after)).toEqual(EAST_RING);
+    });
+
+    it(`西の面が ${form}: 共有辺の途中から目盛り 1 つ内側で折り返す線`, () => {
+      const { result, after } = splitWest([c(-54.2, -18.05), apex, c(-54.2, -17.95)], { form });
+      expectClean(after);
+      expect(cutKeys(result)).not.toContain(key(apex));
+      expect(eastRing(after)).toEqual(EAST_RING);
+    });
+  }
+
+  for (const form of [WEST_FORM.Plain, WEST_FORM.Holed, WEST_FORM.WithExclave]) {
+    it(`西の面が ${form}: 角の 1 つが共有辺の目盛り 1 つ内側にある閉じた線`, () => {
+      const { result, after } = splitWest([apex, c(-53.5, -18.02), c(-53.5, -17.97)], { form, closed: true });
+      expectClean(after);
+      expect(cutKeys(result)).toEqual([]);
+      expect(eastRing(after)).toEqual(EAST_RING);
+    });
+  }
 });
