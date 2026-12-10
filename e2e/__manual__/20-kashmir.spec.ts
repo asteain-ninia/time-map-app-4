@@ -124,7 +124,8 @@ recordScenario(SAMPLE_ID, {
   prepare: async (page, files) => {
     await openSample(page, files, { sampleId: SAMPLE_ID, year: Y1963 });
     const box = (await page.getByTestId('map-input-layer').boundingBox())!;
-    await frameMapAt(page, VIEW_CENTER, Math.min(box.width / VIEW_SPAN.lon, box.height / VIEW_SPAN.lat));
+    // 縮尺は設定の「最大ズーム倍率」の既定（1 度あたり 50 画素）で止まるので、その少し手前まで。
+    await frameMapAt(page, VIEW_CENTER, Math.min(48, box.width / VIEW_SPAN.lon, box.height / VIEW_SPAN.lat));
     // 一覧は 10 行あり、鍵を開けた後に停戦線の行を選ぶ。「選んだ地物」の欄も要るので、半分ずつにする。
     await setListHeight(page, 230);
     const pristine = readProjectFile(sampleStartIn(files, SAMPLE_ID).pristinePath);
