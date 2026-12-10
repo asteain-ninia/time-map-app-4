@@ -85,8 +85,8 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
 const P: FeatureId = asFeatureId('P');
 
 describe('B191 の形の材料を読み込みの検査に掛ける', () => {
-  it('上位領域が存在しない 1500 年の C の dangling-parent だけを言う（ほかの食い違いを持たない材料）', () => {
-    expect(issues(b191Root())).toEqual(['tree-topology:dangling-parent@1500:C']);
+  it('何も言わない（上位領域が存在しない 1550 年の C は最上位と読む。材料はほかの食い違いを持たない）', () => {
+    expect(issues(b191Root())).toEqual([]);
   });
 });
 

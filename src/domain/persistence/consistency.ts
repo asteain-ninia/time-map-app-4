@@ -7,7 +7,9 @@
 //   (a) MissingVertexReference — a feature/ring references a vertex id absent
 //       from its snapshot's vertex store.
 //   (b) TreeTopology           — parent cycle / dangling parent / top-level flag
-//       mismatch (delegated to U08 validateHierarchy, cycle-safe 教訓5.28).
+//       mismatch (delegated to U08 validateHierarchy, cycle-safe 教訓5.28). その年に
+//       存在しない上位領域を指す記録は、その年は最上位と読むので言わない（B191。
+//       detectTreeTopology）。
 //   (c) ShapePreservation      — an aggregate carries a shape, or a leaf carries
 //       none (declared-kind vs payload). [Schema makes the worst form
 //       unrepresentable; this catches a leaf with an EMPTY shape, which is a
@@ -33,7 +35,7 @@
 //
 // Pure & framework-free.
 
-import { FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { assertNever } from '../assert-never';
 import type { AnchorSnapshot } from '../anchor';
 import type { Calendar } from '../time/calendar';
@@ -207,9 +209,44 @@ function detectMissingVertices(scopes: readonly SnapshotScope[], atTime: TimePoi
 
 // --- (b) tree topology (delegated to U08) -----------------------------------
 
-function detectTreeTopology(features: readonly Feature[], atTime: TimePoint): Inconsistency[] {
+/**
+ * 全部の系列の全部の錨のどこかに載っている地物の id。「どの年にも存在しない上位領域」（本当に壊れた参照）は
+ * この集合で見る（読み込みの検査と保存の前の検査が同じ 1 本を使う）。
+ */
+export function featureIdsInAnyAnchor(histories: readonly FeatureHistory[]): ReadonlySet<FeatureId> {
+  const ids = new Set<FeatureId>();
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) ids.add(f.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * **上位領域がその年に存在しない直轄領**の `detail`（B191 の計画の D7・注 4）。直轄領は上位領域の土地の残りなので、
+ * 上位領域が存在しない年には存在しない。修復の画面の文（`ui/file-ops/repair-flow.ts`）と修復の選択肢
+ * （`repair.ts`）が同じ値で引く。
+ */
+export const HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT = 'direct-domain-parent-absent';
+
+/**
+ * (b) の階層の検査。年の断面に居ない上位領域を指す記録（`dangling-parent`）は、**読む側でその年は最上位と読む**ので
+ * 食い違いと言わない（B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む」。読み方は
+ * `hierarchy/effective-parent.ts`）。言うのは次の 2 つだけ。
+ * - 指す上位領域が**どの年にも存在しない**（`everPresent` に無い）: 本当に壊れた参照。`dangling-parent` のまま。
+ * - 指しているのが印のある直轄領: {@link HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT}。
+ *
+ * 断面の述語（`hierarchy/validate.ts` の `checkDanglingParents`。この断面に居ない上位領域）は変えず、ここで振り分ける。
+ */
+function detectTreeTopology(
+  features: readonly Feature[],
+  atTime: TimePoint,
+  everPresent: ReadonlySet<FeatureId>,
+): Inconsistency[] {
   const result = validateHierarchy(features, { flagEmptyAggregates: false });
   const out: Inconsistency[] = [];
+  let byId: Map<FeatureId, Feature> | undefined;
   for (const v of result.violations) {
     // Only topology kinds here; aggregate-shape is handled by (e).
     if (
@@ -218,12 +255,23 @@ function detectTreeTopology(features: readonly Feature[], atTime: TimePoint): In
     ) {
       continue;
     }
+    let detail: string = v.kind;
+    if (v.kind === HIERARCHY_VIOLATION.DanglingParent) {
+      byId ??= new Map(features.map((f) => [f.id, f]));
+      const head = v.featureIds[0];
+      const feature = head === undefined ? undefined : byId.get(head);
+      const parentId = feature?.parentId;
+      if (feature !== undefined && parentId !== undefined && everPresent.has(parentId)) {
+        if (!isDirectDomainLeaf(feature)) continue;
+        detail = HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT;
+      }
+    }
     out.push({
       kind: INCONSISTENCY.TreeTopology,
       featureIds: v.featureIds,
       featureNames: namesOf(features, v.featureIds),
       atTime,
-      detail: v.kind,
+      detail,
     });
   }
   out.push(...detectPointLineParents(features, atTime));
@@ -1077,6 +1125,7 @@ function checkTimeSlice(
   atTime: TimePoint,
   calendar: Calendar,
   memo: SweepMemo | undefined,
+  everPresent: ReadonlySet<FeatureId>,
 ): Inconsistency[] {
   const features: Feature[] = [];
   const allVertices: Vertex[] = [];
@@ -1112,7 +1161,7 @@ function checkTimeSlice(
 
   return [
     ...detectMissingVertices(scopes, atTime),
-    ...detectTreeTopology(features, atTime),
+    ...detectTreeTopology(features, atTime, everPresent),
     ...detectShapePreservation(features, atTime),
     ...ringHierarchyInconsistenciesFrom(geometry.ringViolations, features, atTime),
     ...terminalExclusionsFrom(geometry.overlaps, features, atTime),
@@ -1135,6 +1184,7 @@ export function checkHierarchyOverTime(
   calendar: Calendar,
 ): Inconsistency[] {
   const out: Inconsistency[] = [];
+  const everPresent = featureIdsInAnyAnchor(histories);
   for (const atTime of distinctAnchorTimes(histories, calendar)) {
     const features: Feature[] = [];
     for (const h of histories) {
@@ -1142,7 +1192,7 @@ export function checkHierarchyOverTime(
       if (res.kind !== 'present') continue;
       for (const f of res.entry.anchor.snapshot.features) features.push(f);
     }
-    out.push(...detectTreeTopology(features, atTime));
+    out.push(...detectTreeTopology(features, atTime, everPresent));
     out.push(...detectShapePreservation(features, atTime));
   }
   return out;
@@ -1273,8 +1323,9 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   // いないので、覚え書きを持たない (形の鍵を作るぶんだけ損になる)。
   const times = distinctAnchorTimes(project.histories, calendar);
   const memo = times.length > 1 ? createSweepMemo() : undefined;
+  const everPresent = featureIdsInAnyAnchor(project.histories);
   for (const atTime of times) {
-    inconsistencies.push(...checkTimeSlice(project.histories, atTime, calendar, memo));
+    inconsistencies.push(...checkTimeSlice(project.histories, atTime, calendar, memo, everPresent));
   }
 
   return { ok: inconsistencies.length === 0, inconsistencies };
