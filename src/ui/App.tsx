@@ -269,12 +269,12 @@ import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
-import { planAffiliationTargets, reusedDirectDomainName } from '../domain/affiliation/index';
+import { planAffiliationTargets, reusedDirectDomainName, type DirectDomainPreview } from '../domain/affiliation/index';
 import { hasOwnSeries } from '../domain/affiliation/materialize';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
 import { parentAbsenceNotice } from './shell/parent-absence-notice';
 import type { MergeLaterAnchors } from '../domain/merge/decision';
-import { mergeDirectDomainNotice } from './merge/merge-direct-domain-notice';
+import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
 import { reparentCarryNotice } from './reparent/carry-notice';
@@ -2589,13 +2589,13 @@ export function App(): JSX.Element {
    * 結ぶの提案に渡すのと同じ `featuresAt`。
    */
   /**
-   * 結ぶの板の、結果地物の置き場が集約地物と直轄領に変わることの予告（B249。所属変更の板と同じ文）。確定と同じく
-   * 確定の前の記録に当てる。
+   * 結ぶの板の、結果地物の置き場が集約地物と直轄領に変わる見込み（B249。板は所属変更の板と同じ文と直轄領の名前の欄を
+   * 出す）。確定と同じく確定の前の記録に当てる。
    */
-  const mergeDirectDomainNoticeOf = useCallback(
-    (targetIds: readonly FeatureId[], gainingParentId: FeatureId): string | null => {
+  const mergeDirectDomainPreviewOf = useCallback(
+    (targetIds: readonly FeatureId[], gainingParentId: FeatureId): DirectDomainPreview | null => {
       const s = store.getState();
-      return mergeDirectDomainNotice(
+      return mergeDirectDomainPreview(
         s.domain.histories,
         featuresAt(s.domain, s.currentTime),
         targetIds,
@@ -5033,7 +5033,7 @@ export function App(): JSX.Element {
               parentAbsenceNotice={parentAbsenceNoticeOf}
               emptiedNotice={mergeEmptiedNoticeOf}
               laterAnchorsNotice={mergeLaterAnchorsNoticeOf}
-              directDomainNotice={mergeDirectDomainNoticeOf}
+              directDomainPreview={mergeDirectDomainPreviewOf}
             />
             {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
                 SAME store. Selecting 編集モード→所属変更 starts a session; the first map

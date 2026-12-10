@@ -30,6 +30,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
+import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId } from '../../domain/ids';
@@ -119,11 +120,11 @@ export interface MergeToolControllerProps<S> {
     | undefined;
   /**
    * 結果地物を下位領域に得る既にある地物 `gainingParentId` が形を持つ末端地物なら、確定がそれを集約地物と直轄領に
-   * 作り替えることの予告の文（B249。所属変更の板と同じ文。`merge-direct-domain-notice.ts`）。作り替えないなら null。
-   * 数え方は確定と同じ（ホストが渡す）。
+   * 作り替える見込み（B249。所属変更の板と同じ判定。`merge-direct-domain-notice.ts`）。作り替えないなら null。
+   * 数え方は確定と同じ（ホストが渡す）。板はこれで予告の文と直轄領の名前の欄を出す。
    */
-  readonly directDomainNotice?:
-    | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId) => string | null)
+  readonly directDomainPreview?:
+    | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId) => DirectDomainPreview | null)
     | undefined;
   /**
    * 結合で消える地物の後の年の錨の一覧の行（B218）。後の年の錨が無ければ空。数え方は確定と同じ（ホストが渡す）。
@@ -551,13 +552,13 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
             hostEmptiedNotice(merge.targetIds, gainingParentId, laterAnchors),
     [hostEmptiedNotice, merge.targetIds],
   );
-  const hostDirectDomainNotice = props.directDomainNotice;
-  const directDomainNotice = useMemo(
+  const hostDirectDomainPreview = props.directDomainPreview;
+  const directDomainPreview = useMemo(
     () =>
-      hostDirectDomainNotice === undefined
+      hostDirectDomainPreview === undefined
         ? undefined
-        : (gainingParentId: FeatureId) => hostDirectDomainNotice(merge.targetIds, gainingParentId),
-    [hostDirectDomainNotice, merge.targetIds],
+        : (gainingParentId: FeatureId) => hostDirectDomainPreview(merge.targetIds, gainingParentId),
+    [hostDirectDomainPreview, merge.targetIds],
   );
   // 一覧は対象が決まった後（ダイアログを開いている間）だけ数える。
   const hostLaterAnchorsNotice = props.laterAnchorsNotice;
@@ -598,7 +599,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
             ? { parentAbsenceNotice: (parentId: FeatureId) => props.parentAbsenceNotice?.(parentId, []) ?? null }
             : {})}
           {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
-          {...(directDomainNotice === undefined ? {} : { directDomainNotice })}
+          {...(directDomainPreview === undefined ? {} : { directDomainPreview })}
           laterAnchorLines={laterAnchorLines}
           onConfirm={merge.confirmWith}
           onCancel={merge.cancelChoose}

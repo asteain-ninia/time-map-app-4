@@ -8,6 +8,7 @@
 //
 //   npx vitest run src/ui/merge/merge-leaf-parent.test.tsx
 
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../../domain/anchor-series';
@@ -26,6 +27,7 @@ import {
   allowedMergeParentCandidates,
   buildMergeProposal,
   MERGE_LATER_ANCHORS,
+  propertyInherit,
   MERGE_STATUS,
   toMergeEditProposal,
   type MergeIdPorts,
@@ -59,7 +61,10 @@ import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow,
 import { featuresAt, verticesAt } from '../live-lookup';
 import { REPARENT_STRINGS } from '../reparent/strings';
 
-import { mergeDirectDomainNotice } from './merge-direct-domain-notice';
+import { mergeDirectDomainPreview } from './merge-direct-domain-notice';
+import { useMergeTool } from './useMergeTool';
+import { directDomainPreviewLine } from '../reparent/DirectDomainNameField';
+import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -154,6 +159,7 @@ function runMerge(
   targetIds: readonly string[],
   decision: ParentDecision,
   laterAnchors?: MergeLaterAnchors,
+  directDomainNameOverride?: string,
 ): ProcessResult<DomainRoot> {
   const ids = idPorts();
   const merge = buildMergeProposal({
@@ -167,6 +173,7 @@ function runMerge(
     },
     ids,
     ...(laterAnchors === undefined ? {} : { laterAnchors }),
+    ...(directDomainNameOverride === undefined ? {} : { directDomainNameOverride }),
   });
   if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`提案が断られた: ${JSON.stringify(merge)}`);
   return createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId }).startProcess(
@@ -180,20 +187,28 @@ function commitMerge(
   targetIds: readonly string[],
   decision: ParentDecision,
   laterAnchors?: MergeLaterAnchors,
+  directDomainNameOverride?: string,
 ) {
-  const result = runMerge(root, year, targetIds, decision, laterAnchors);
+  const result = runMerge(root, year, targetIds, decision, laterAnchors, directDomainNameOverride);
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${JSON.stringify(result)}`);
   return result;
 }
 
 /** 所属変更（画面と同じ束ね）で `targetIds` を `parentId` の下へ移す。 */
-function reparentAt(root: DomainProject, year: number, targetIds: readonly string[], parentId: string): DomainProject {
+function reparentAt(
+  root: DomainProject,
+  year: number,
+  targetIds: readonly string[],
+  parentId: string,
+  directDomainNameOverride?: string,
+): DomainProject {
   const t = Y(year);
   const built = buildAffiliationProposalForTargets(featuresAt(root, t), targetIds.map(fid), parentExisting(fid(parentId)), {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
     vertexStore: verticesAt(root, t),
     reservedIds: collectRawIds(root),
+    ...(directDomainNameOverride === undefined ? {} : { directDomainNameOverride }),
   });
   if (built.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(built)}`);
   let n = 0;
@@ -682,17 +697,12 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
   });
 });
 
-describe('予告: 合体のダイアログは、置き場が集約地物と直轄領に変わることを所属変更の板と同じ文で言う', () => {
-  it('新しく直轄領を作る形: 予告の直轄領の名前が、確定後の直轄領の名前と同じ', () => {
-    const before = base();
-    const notice = mergeDirectDomainNotice(before.histories, featuresAt(before, Y(3000)), [fid('A'), fid('B')], fid('P'), Y(3000), calendar);
-    const after = commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))).state;
-    const dd = at(after, 3000, directDomainsAt(after, 3000, 'P')[0]!);
-    expect(notice).toBe(REPARENT_STRINGS.previewDirectDomain('leaf-P', dd!.attributes.name));
-  });
+describe('予告と直轄領の名前: 合体のダイアログは、所属変更の板と同じ判定・同じ文・同じ欄で出す', () => {
+  const previewOf = (root: DomainProject, year: number, targets: readonly string[], parentId: string) =>
+    mergeDirectDomainPreview(root.histories, featuresAt(root, Y(year)), targets.map(fid), fid(parentId), Y(year), calendar);
 
-  it('P がほかの年に直轄領を持つ形: 使い回す直轄領の名前で予告し、確定もそれを使い回す', () => {
-    // P は 1000〜2500 年に集約地物（直轄領 D「王領」だけ）、2500 年から形を持つ末端。
+  /** P は 1000〜2500 年に集約地物（直轄領 D「王領」だけ）、2500 年から形を持つ末端。A・B は最上位。 */
+  function pWithOldDirectDomain(): DomainProject {
     const pAgg = aggregate('P', ['D']);
     const d = leafTile('D', 40, 0, 20, 20, 'P');
     const dFeature = createLeafFeature(
@@ -702,25 +712,95 @@ describe('予告: 合体のダイアログは、置き場が集約地物と直�
       createShape([createTerritoryRing(asRingId('r-D'), d.vertices.map((v) => v.id))]),
       { parentId: fid('P'), directDomain: true },
     );
-    const before = project([
+    return project([
       hist('A', [[0, null, [a.feature], a.vertices]]),
       hist('B', [[0, null, [b.feature], b.vertices]]),
       hist('P', [[1000, 2500, [pAgg], []], [2500, null, [p.feature], p.vertices]]),
       hist('D', [[1000, 2500, [dFeature], d.vertices]]),
     ]);
-    expect(inconsistenciesOf(before)).toEqual([]);
-    const notice = mergeDirectDomainNotice(before.histories, featuresAt(before, Y(3000)), [fid('A'), fid('B')], fid('P'), Y(3000), calendar);
-    expect(notice).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-P', '王領'));
-    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
-    expect(allDirectDomainIds(after)).toEqual(['D']);
-    expect(childIdsAt(after, 3000, 'P')).toEqual(['D', 'RES1']);
-    expect(at(after, 3000, 'D')?.attributes.name).toBe('王領');
+  }
+
+  it('新しく直轄領を作る形: 既定の名前が確定後の直轄領の名前と同じで、予告の文は所属変更の板と同じ', () => {
+    const before = base();
+    const preview = previewOf(before, 3000, ['A', 'B'], 'P');
+    expect(preview).toEqual({ ownerId: fid('P'), ownerName: 'leaf-P', defaultName: defaultDirectDomainName('leaf-P'), reused: false });
+    expect(directDomainPreviewLine(preview!, '')).toBe(REPARENT_STRINGS.previewDirectDomain('leaf-P', preview!.defaultName));
+    const after = commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))).state;
+    expect(at(after, 3000, directDomainsAt(after, 3000, 'P')[0]!)?.attributes.name).toBe(preview!.defaultName);
   });
 
-  it('置き場が確定の年に集約地物なら言わない（B250 の形も、所属変更の板と同じく言わない）', () => {
+  it('欄に入れた名前で直轄領ができ、所属変更で同じ名前を入れた結果と年ごとに一致する（取り消し・やり直し・開き直し）', () => {
+    const before = base();
+    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')), undefined, '  新王領  '));
+    const oracle = reparentAt(withUnion(before.histories, ab, 0), 3000, ['AB'], 'P', '新王領');
+    const names = (root: DomainProject) =>
+      years.map((y) => [y, kindAt(root, y, 'P'), directDomainsAt(root, y, 'P').map((id) => at(root, y, id)?.attributes.name)]);
+    expect(names(after)).toEqual(names(oracle));
+    expect(names(after)[1]).toEqual([3000, 'aggregate', ['新王領']]);
+    expect(at(reopen(after), 3000, directDomainsAt(after, 3000, 'P')[0]!)?.attributes.name).toBe('新王領');
+  });
+
+  it('P がほかの年に直轄領を持つ形: 使い回す直轄領の名前を既定にし、名前を入れるとその年からの改名になる（所属変更と同じ）', () => {
+    const before = pWithOldDirectDomain();
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const preview = previewOf(before, 3000, ['A', 'B'], 'P');
+    expect(preview).toEqual({ ownerId: fid('P'), ownerName: 'leaf-P', defaultName: '王領', reused: true });
+    expect(directDomainPreviewLine(preview!, '')).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-P', '王領'));
+    expect(directDomainPreviewLine(preview!, '新王領')).toBe(REPARENT_STRINGS.previewDirectDomainReuseRename('leaf-P', '王領', '新王領'));
+
+    const plain = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
+    expect(allDirectDomainIds(plain)).toEqual(['D']);
+    expect(childIdsAt(plain, 3000, 'P')).toEqual(['D', 'RES1']);
+    expect(at(plain, 3000, 'D')?.attributes.name).toBe('王領');
+
+    const renamed = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')), undefined, '新王領'));
+    expect(allDirectDomainIds(renamed)).toEqual(['D']);
+    expect(at(renamed, 3000, 'D')?.attributes.name).toBe('新王領');
+    expect(at(renamed, 2000, 'D')?.attributes.name).toBe('王領');
+    const oracle = reparentAt(withUnion(before.histories, ab, 0), 3000, ['AB'], 'P', '新王領');
+    for (const y of [2000, 3000, 4000]) expect(at(renamed, y, 'D')?.attributes.name).toBe(at(oracle, y, 'D')?.attributes.name);
+  });
+
+  it('画面の道（合体の道具の確定 confirmWith）でも、欄に入れた名前が確定まで届く', () => {
+    const before = base();
+    const at3000 = Y(3000);
+    const ids = idPorts();
+    const live = createLiveMergeBinding({ getRoot: () => before, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
+    let committed: ProcessResult<DomainRoot> | undefined;
+    const { result } = renderHook(() =>
+      useMergeTool<DomainRoot>({
+        resolveFeatures: () => featuresAt(before, at3000),
+        resolveStore: () => verticesAt(before, at3000),
+        anchorTime: () => at3000,
+        ids,
+        startProcess: live.startProcess,
+        onCommitted: (r) => {
+          committed = r;
+        },
+      }),
+    );
+    act(() => result.current.start());
+    act(() => result.current.setTargets([fid('A'), fid('B')]));
+    act(() =>
+      result.current.confirmWith(parentExisting(fid('P')), propertyInherit(fid('A')), MERGE_LATER_ANCHORS.EndAtMerge, {
+        directDomainNameOverride: '新王領',
+      }),
+    );
+    if (committed?.status !== PROCESS_STATUS.Committed) throw new Error(String(committed?.status));
+    const after = committed.state;
+    expect(inconsistenciesOf(after)).toEqual([]);
+    expect(directDomainsAt(after, 3000, 'P').map((id) => at(after, 3000, id)?.attributes.name)).toEqual(['新王領']);
+  });
+
+  it('置き場が確定の年に集約地物なら見込みは無く（欄も出ない）、B250 の形で名前を渡しても直轄領の名前を変えない', () => {
     const tiles = ['A', 'B', 'C', 'D'].map((id, i) => leafTile(id, i * 10, 0, 10, 10));
     const root0 = project(tiles.map((tile) => hist(String(tile.feature.id), [[0, String(tile.feature.id) === 'A' ? 3000 : null, [tile.feature], tile.vertices]])));
     const root = reparentAt(root0, 1000, ['A'], 'B');
-    expect(mergeDirectDomainNotice(root.histories, featuresAt(root, Y(1500)), [fid('C'), fid('D')], fid('B'), Y(1500), calendar)).toBeNull();
+    expect(previewOf(root, 1500, ['C', 'D'], 'B')).toBeNull();
+    const [dd] = allDirectDomainIds(root);
+    const nameBefore = at(root, 2000, dd!)?.attributes.name;
+    const after = expectSound(root, commitMerge(root, 1500, ['C', 'D'], parentExisting(fid('B')), undefined, '別の名前'));
+    expect(kindAt(after, 3000, 'B')).toBe('aggregate');
+    for (const y of [2000, 3000, 4000]) expect(at(after, y, dd!)?.attributes.name).toBe(nameBefore);
   });
 });

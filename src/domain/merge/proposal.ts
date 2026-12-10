@@ -157,6 +157,11 @@ export interface MergeProposal {
   readonly vertexRemap: VertexRemap;
   /** 結合で消える地物（`deletedIds`）の後の年の錨の扱い（B218。`decision.ts` の {@link MERGE_LATER_ANCHORS}）。 */
   readonly laterAnchors: MergeLaterAnchors;
+  /**
+   * 結果地物の置き場（形を持つ末端）を集約地物 ＋ 直轄領に作り替えるときの、直轄領の名前（ダイアログの欄で付けた名前。
+   * B249。所有者の答え 2026-12-10。所属変更の `AffiliationProposal.directDomainNameOverride` と同じ）。無ければ既定の名前。
+   */
+  readonly directDomainNameOverride?: string;
 }
 
 export interface MergeRejected {
@@ -509,6 +514,8 @@ export interface BuildMergeProposalInput {
   readonly reusable?: VertexReuseCheck;
   /** 結合で消える地物の後の年の錨の扱い（B218）。省略時は「結合した年で終わらせる」。 */
   readonly laterAnchors?: MergeLaterAnchors;
+  /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。空文字は「指定なし」。 */
+  readonly directDomainNameOverride?: string;
 }
 
 /**
@@ -607,8 +614,16 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
           realizedParent,
           emptied,
         );
-  if (assembled.status !== MERGE_STATUS.Proposal || input.laterAnchors === undefined) return assembled;
-  return { status: MERGE_STATUS.Proposal, proposal: { ...assembled.proposal, laterAnchors: input.laterAnchors } };
+  if (assembled.status !== MERGE_STATUS.Proposal) return assembled;
+  const nameOverride = input.directDomainNameOverride?.trim() ?? '';
+  return {
+    status: MERGE_STATUS.Proposal,
+    proposal: {
+      ...assembled.proposal,
+      ...(input.laterAnchors === undefined ? {} : { laterAnchors: input.laterAnchors }),
+      ...(nameOverride === '' ? {} : { directDomainNameOverride: nameOverride }),
+    },
+  };
 }
 
 /** 結果地物 (および新規上位領域) の存在期間 = 対象群の包絡。 */
@@ -863,6 +878,8 @@ export interface MergeSnapshot {
   readonly survivedTouchedIds: readonly FeatureId[];
   readonly vertexRemap: VertexRemap;
   readonly laterAnchors: MergeLaterAnchors;
+  /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。 */
+  readonly directDomainNameOverride?: string;
 }
 
 /** 編集案を U13 スナップショット値へ詰める。純粋。 */
@@ -879,6 +896,9 @@ export function toMergeSnapshot(proposal: MergeProposal): MergeSnapshot {
     survivedTouchedIds: proposal.survivedTouchedIds,
     vertexRemap: proposal.vertexRemap,
     laterAnchors: proposal.laterAnchors,
+    ...(proposal.directDomainNameOverride === undefined
+      ? {}
+      : { directDomainNameOverride: proposal.directDomainNameOverride }),
   };
 }
 

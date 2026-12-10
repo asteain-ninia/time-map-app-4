@@ -1928,7 +1928,10 @@ export function applyMergeProposal(
   // の下位領域が後の年に全部終わる年）で決まる。先に作り替えると、結果地物が終わった年から先の置き場が直轄領だけを下位領域
   // に持つ集約地物のまま残る（所属変更では、移す地物の終わりが作り替えの前から記録にあるので、置き場はその年から末端に戻る）。
   // 手順 7 は置き場を全部の年で揃えるが、末端のままの錨には触らない。
+  // ダイアログの欄で付けた直轄領の名前は、置き場が確定の年に末端のときだけ渡す（欄はそのときだけ出る。所属変更の手順 3c と
+  // 同じく、この作り替えが新しく書く直轄領の区間のうち確定の年から後のものに付く。B219）。
   if (gainingId !== undefined) {
+    const promoted = featureKindAt(root.histories, gainingId, anchorTime, calendar) === FEATURE_KIND.Leaf;
     histories = materializeDestinationDirectDomain(
       root,
       histories,
@@ -1937,9 +1940,12 @@ export function applyMergeProposal(
       anchorTime,
       calendar,
       {
-        promoted: featureKindAt(root.histories, gainingId, anchorTime, calendar) === FEATURE_KIND.Leaf,
+        promoted,
         avoidIds: collectRawIds(root),
         operation: MSG_MERGE_COMMAND_LABEL,
+        ...(promoted && snapshot.directDomainNameOverride !== undefined
+          ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
+          : {}),
       },
     );
   }

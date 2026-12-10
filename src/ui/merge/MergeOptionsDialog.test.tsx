@@ -54,6 +54,8 @@ import {
 } from './MergeToolController';
 import { MergeOptionsDialog } from './MergeOptionsDialog';
 import type { PropertyDecision } from '../../domain/merge/index';
+import type { DirectDomainPreview } from '../../domain/affiliation/preview';
+import { REPARENT_STRINGS } from '../reparent/strings';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
@@ -438,37 +440,78 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
   });
 });
 
-describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わる予告（B249）', () => {
+describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わる予告と、直轄領の名前の欄（B249）', () => {
   const CANDIDATES = [
     { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },
     { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b' },
+    { featureId: asFeatureId('leaf-c'), displayName: 'leaf-c' },
   ] as const;
+  const NEW_DD: DirectDomainPreview = { ownerId: asFeatureId('leaf-a'), ownerName: 'leaf-a', defaultName: 'leaf-a 直轄領', reused: false };
+  const REUSED_DD: DirectDomainPreview = { ownerId: asFeatureId('leaf-c'), ownerName: 'leaf-c', defaultName: '王領', reused: true };
+  const previewOf = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? NEW_DD : id === asFeatureId('leaf-c') ? REUSED_DD : null));
 
-  it('既存の上位領域に選んだ地物を渡し、返った文を出す（null なら出さない。最上位なら聞かない）', () => {
-    const notice = vi.fn((id: FeatureId) =>
-      id === asFeatureId('leaf-a') ? '「leaf-a」は形を持たない集約地物に変わり、いまの形は新しい末端「leaf-a 直轄領」へ移ります。' : null,
-    );
+  function renderWith(onConfirm = vi.fn()) {
     render(
       <MergeOptionsDialog
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={() => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } })}
-        directDomainNotice={notice}
-        onConfirm={vi.fn() as never}
+        directDomainPreview={previewOf}
+        onConfirm={onConfirm as never}
         onCancel={vi.fn()}
       />,
     );
+    return onConfirm;
+  }
+
+  it('既存の上位領域に形を持つ末端地物を選んだときだけ、所属変更の板と同じ予告の文と名前の欄を出す（最上位・集約地物なら出さない）', () => {
+    previewOf.mockClear();
+    renderWith();
     expect(screen.queryByTestId('merge-direct-domain-notice')).toBeNull();
-    expect(notice).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('merge-direct-domain')).toBeNull();
+    expect(previewOf).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
-    expect(notice).toHaveBeenLastCalledWith(asFeatureId('leaf-a'));
-    expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(
-      '「leaf-a」は形を持たない集約地物に変わり、いまの形は新しい末端「leaf-a 直轄領」へ移ります。',
-    );
+    expect(previewOf).toHaveBeenLastCalledWith(asFeatureId('leaf-a'));
+    expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(REPARENT_STRINGS.previewDirectDomain('leaf-a', 'leaf-a 直轄領'));
+    expect(screen.getByTestId('merge-direct-domain').textContent).toContain(REPARENT_STRINGS.directDomainHeading);
+    expect(screen.getByTestId('merge-direct-domain').textContent).toContain(REPARENT_STRINGS.directDomainNotice('leaf-a'));
+    expect(screen.getByTestId('merge-direct-domain-name').getAttribute('placeholder')).toBe('leaf-a 直轄領');
+    expect(screen.getByTestId('merge-direct-domain-name').getAttribute('aria-label')).toBe(REPARENT_STRINGS.directDomainNameLabel);
     fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
     expect(screen.queryByTestId('merge-direct-domain-notice')).toBeNull();
+    expect(screen.queryByTestId('merge-direct-domain')).toBeNull();
     fireEvent.click(screen.getByTestId('merge-parent-none'));
-    expect(screen.queryByTestId('merge-direct-domain-notice')).toBeNull();
+    expect(screen.queryByTestId('merge-direct-domain')).toBeNull();
+  });
+
+  it('入れた名前は予告の文に出て、確定へ渡る（前後の空白を落とす。空なら渡さない）', () => {
+    const onConfirm = renderWith();
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.EndAtMerge, {});
+    fireEvent.change(screen.getByTestId('merge-direct-domain-name'), { target: { value: '  新王領 ' } });
+    expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(REPARENT_STRINGS.previewDirectDomain('leaf-a', '新王領'));
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.EndAtMerge, {
+      directDomainNameOverride: '新王領',
+    });
+    // 欄が出ていない置き場に替えると、前に入れた名前を渡さない。
+    fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.EndAtMerge, {});
+  });
+
+  it('ほかの年の直轄領を使い回すときは、所属変更の板と同じく、その名前を既定にし、名前を変えると改名の文になる', () => {
+    renderWith();
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-c' } });
+    expect(screen.getByTestId('merge-direct-domain').textContent).toContain(REPARENT_STRINGS.directDomainReuseNotice('leaf-c', '王領'));
+    expect(screen.getByTestId('merge-direct-domain-name').getAttribute('placeholder')).toBe('王領');
+    expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-c', '王領'));
+    fireEvent.change(screen.getByTestId('merge-direct-domain-name'), { target: { value: '新王領' } });
+    expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(
+      REPARENT_STRINGS.previewDirectDomainReuseRename('leaf-c', '王領', '新王領'),
+    );
   });
 });
 
@@ -549,7 +592,7 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
     expect(reappear).toBeChecked();
     expect(notice).toHaveBeenLastCalledWith(undefined, MERGE_LATER_ANCHORS.Reappear);
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
-    expect(onConfirm).toHaveBeenCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.Reappear);
+    expect(onConfirm).toHaveBeenCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.Reappear, {});
   });
 
   it('後の年の錨が無ければ、欄ごと出さない', () => {
