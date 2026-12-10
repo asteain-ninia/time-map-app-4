@@ -13,13 +13,13 @@
 //
 // 使い方（各テストファイルの先頭。`vi.mock` は巻き上げられるので、工場の中で読み込む）:
 //   vi.mock('../persistence/consistency', async (importActual) =>
-//     (await import('./nested-base-consistency')).withoutRecordPlacement(await importActual()));
+//     (await import('./nested-base-consistency')).withoutRecordPlacement(
+//       await importActual<typeof import('../persistence/consistency')>(),
+//     ));
 // 修復（`persistence/repair.ts`）も同じ口から `checkConsistency` を読むので、`applyRepairChecked` の
 // 「解消した・新しい食い違いを作らない」の判定も同じ数え方になる。
 
-import type * as Consistency from '../persistence/consistency';
-
-type ConsistencyModule = typeof Consistency;
+type ConsistencyModule = typeof import('../persistence/consistency');
 
 /** `checkConsistency` の報告から、置き場の検出の行を除いた版を持つ同じ口を返す。 */
 export function withoutRecordPlacement(actual: ConsistencyModule): ConsistencyModule {

@@ -526,7 +526,7 @@ function nestedLoadProject(): DomainProject {
 async function expectAskedAsIs(project: DomainProject): Promise<void> {
   const reflectProject = vi.fn();
   const reportOwnSeriesMoved = vi.fn();
-  const promptRepair = vi.fn((_r: ConsistencyReport, _retry: boolean, _p?: DomainProject) => Promise.resolve(null));
+  const promptRepair = vi.fn<FileCommandPorts['promptRepair']>(() => Promise.resolve(null));
   await openCommand(
     makePorts({ toProject: () => project, checkConsistency: realCheckConsistency, reflectProject, reportOwnSeriesMoved, promptRepair }),
   );
