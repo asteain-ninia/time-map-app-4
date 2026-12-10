@@ -43,7 +43,6 @@ import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series'
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import type { FeatureSnapshot } from '../editing/edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { createGeoParams } from '../geo/geo-params';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -54,7 +53,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

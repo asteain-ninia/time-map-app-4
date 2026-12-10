@@ -38,7 +38,6 @@ import {
 import { createShape, createTerritoryRing, createHoleRing } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
-import { createGeoParams } from '../domain/geo/geo-params';
 import type { AddSnapshot } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 
@@ -50,7 +49,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

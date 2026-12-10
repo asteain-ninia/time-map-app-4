@@ -27,8 +27,8 @@ import {
   referencedVertexIds,
   type Feature,
 } from '../domain/feature';
-import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
 import { createGeoParams } from '../domain/geo/geo-params';
+import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
 import { buildForest } from '../domain/hierarchy/forest';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
@@ -95,7 +95,6 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: {
     calendarId: 'gregorian',
-    geo: createGeoParams(40000, 0.0034),
     gridSpacingDeg: 10,
     snapDistancePx: 50,
     autoColorDefault: true,
@@ -220,13 +219,16 @@ function overlapsAt(root: DomainRoot, year: number): readonly string[] {
   return detectTerminalOverlaps(terminals).map((p) => `${String(p.a)}-${String(p.b)}`);
 }
 
+/** 面積を比べるための測地の値（比べるのは面積どうしなので、値そのものは結果に効かない）。 */
+const AREA_GEO = createGeoParams(40075, 0);
+
 /** その年のその面の面積（km²）。 */
 function areaAt(root: DomainRoot, owner: string, year: number): number {
   const t = timePointYear(year);
   const f = featuresAt(root, t).find((x) => x.id === asFeatureId(owner));
   if (f === undefined || f.kind !== 'leaf') return Number.NaN;
   const shape = resolveLeafShape(f.shape, verticesAt(root, t));
-  return shape === undefined ? Number.NaN : multiPolygonAreaKm2(shape, root.settings.geo);
+  return shape === undefined ? Number.NaN : multiPolygonAreaKm2(shape, AREA_GEO);
 }
 
 // 甲（K）: 0 年の四角（0〜10）。右上の角 k1 が削った面と共有になる。

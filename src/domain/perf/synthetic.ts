@@ -35,7 +35,6 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 import type { DomainProject, FeatureHistory, ProjectSettings } from '../persistence/serialize';
 import { PRESET_BASEMAP_ID, FULL_WORLD_META } from '../basemap/preset';
-import { createGeoParams } from '../geo/geo-params';
 
 import { PERF_SCALE } from './thresholds';
 
@@ -200,7 +199,6 @@ function multiAnchorHistory(
 
 const SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
-  geo: createGeoParams(40000, 0.0034),
   gridSpacingDeg: 10,
   snapDistancePx: 50,
   autoColorDefault: true,

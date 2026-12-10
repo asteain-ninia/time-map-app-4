@@ -22,7 +22,6 @@ import type { Command } from '../../domain/command/index';
 import * as adjacencyModule from '../../domain/coloring/adjacency-from-features';
 import { DEFAULT_BASE_COLORS } from '../../domain/coloring';
 import { createLeafFeature, type Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   manifestToProject,
@@ -50,7 +49,6 @@ const OCEAN: PaletteSelection = { defaultPaletteTheme: 'ocean', customPalette: [
 
 const SETTINGS = {
   calendarId: 'gregorian' as const,
-  geo: createGeoParams(40000, 0.0034),
   gridSpacingDeg: 10,
   snapDistancePx: 50,
   autoColorDefault: true,

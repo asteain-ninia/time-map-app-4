@@ -12,7 +12,6 @@ import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { FEATURE_KIND, createAggregateFeature, createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
-import { createGeoParams } from '../geo/geo-params';
 import { buildForest } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -87,7 +86,6 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

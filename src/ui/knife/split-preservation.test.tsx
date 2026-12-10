@@ -61,7 +61,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40075, 0),
       gridSpacingDeg: 10,
       snapDistancePx: 8,
       autoColorDefault: true,

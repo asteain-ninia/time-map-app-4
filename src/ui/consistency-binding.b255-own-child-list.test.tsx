@@ -23,7 +23,6 @@ import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures'
 import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
 import { createBasicAttributes } from '../domain/attributes';
 import { FEATURE_KIND, createAggregateFeature, type Feature } from '../domain/feature';
-import { createGeoParams } from '../domain/geo/geo-params';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asRingId, asVertexId, type AnchorId } from '../domain/ids';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
@@ -95,7 +94,7 @@ function base(): DomainRoot {
       hist('C', 1000, [c.feature], c.vertices),
       hist('D', 1000, [d.feature], d.vertices),
     ],
-    settings: { calendarId: 'gregorian', geo: createGeoParams(40000, 0.0034), gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
   };
 }

@@ -26,7 +26,6 @@ import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MSG_MERGE_COMMAND_LABEL } from '../../domain/merge/messages';
@@ -110,7 +109,6 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

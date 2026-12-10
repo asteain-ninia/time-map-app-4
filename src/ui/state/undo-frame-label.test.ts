@@ -16,7 +16,6 @@ import {
   undo as historyUndo,
 } from '../../domain/command/index';
 import { createLeafFeature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -124,7 +123,6 @@ describe('対象の名前を引く', () => {
       }),
       settings: {
         calendarId: 'gregorian',
-        geo: createGeoParams(40000, 0.0034),
         gridSpacingDeg: 10,
         snapDistancePx: 50,
         autoColorDefault: true,

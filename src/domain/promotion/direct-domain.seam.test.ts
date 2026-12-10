@@ -28,7 +28,6 @@ import {
   type LeafFeature,
 } from '../feature';
 import { alignMultiPolygon, wrapLonDeg } from '../geo/index';
-import { createGeoParams } from '../geo/geo-params';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
@@ -213,7 +212,6 @@ function projectOf(...items: { feature: LeafFeature; vertices: Vertex[] }[]): Do
     histories: items.map(historyOf),
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

@@ -12,7 +12,6 @@ import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
 import { effectiveParentId } from '../hierarchy/effective-parent';
@@ -73,7 +72,6 @@ function drawn(): DomainProject {
     histories: [history('P', p, [[1000, 1500], [1600, null]]), history('C', c, [[1100, null]])],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
