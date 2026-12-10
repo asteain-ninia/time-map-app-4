@@ -21,6 +21,7 @@ import {
   startSession,
   undoVertex,
   updatePreview,
+  clearPreview,
 } from './session';
 
 const C = (lon: number, lat: number) => ({ lon, lat });
@@ -77,6 +78,18 @@ describe('updatePreview', () => {
   it('sets the cursor-follow preview point', () => {
     const s = updatePreview(startSession(ADD_TOOL_KIND.Line), C(2, 3));
     expect(s.preview).toEqual(C(2, 3));
+  });
+});
+
+describe('clearPreview', () => {
+  it('カーソルを追う点と吸着の予告を捨て、置いた頂点は残す', () => {
+    let s = startSession(ADD_TOOL_KIND.Face);
+    s = placeVertex(s, C(0, 0));
+    s = updatePreview(s, C(2, 3), { coordinate: C(2, 3), sharedCandidateId: asFeatureId('f1') });
+    const cleared = clearPreview(s);
+    expect(cleared.preview).toBeNull();
+    expect(cleared.previewSnap).toBeNull();
+    expect(cleared.vertices).toEqual(s.vertices);
   });
 });
 

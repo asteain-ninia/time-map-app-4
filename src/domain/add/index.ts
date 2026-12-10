@@ -26,6 +26,7 @@ export {
   placeVertex,
   isNestingInside,
   updatePreview,
+  clearPreview,
   UNDO_RESULT,
   type UndoResultKind,
   type UndoResult,
@@ -39,6 +40,7 @@ export {
 export {
   type ShapeDraft,
   draftCoordinates,
+  draftLookupCoordinates,
   MAX_EDGE_LON_SPAN_DEG,
   longEdgeStartIndexes,
   isClosedTool,

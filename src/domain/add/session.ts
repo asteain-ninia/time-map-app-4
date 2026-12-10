@@ -334,6 +334,16 @@ export function updatePreview(
   return { ...session, preview: coordinate, previewSnap };
 }
 
+/**
+ * カーソルを追う点と吸着の予告をまとめて捨てる。形を確定したら、もう次の頂点を置く
+ * ことはないので、カーソルの位置へ伸びる辺・仮の頂点・琥珀の輪は役目を終える。
+ * 置いた頂点はそのまま残す（保存するまで、確定した形として地図に見せる）。
+ */
+export function clearPreview(session: AddSession): AddSession {
+  if (session.preview === null && session.previewSnap === null) return session;
+  return { ...session, preview: null, previewSnap: null };
+}
+
 // --- Vertex undo (Ctrl+Z; FR-78, 取消が頂点 0 のときの振る舞い) --------------
 
 /**

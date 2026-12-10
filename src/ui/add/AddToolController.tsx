@@ -26,7 +26,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import {
   ADD_TOOL_KIND,
-  draftCoordinates,
+  draftLookupCoordinates,
   minVerticesFor,
   PARENT_TOP_LEVEL,
   parentSelectableFor,
@@ -1030,7 +1030,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     const known = new Set<FeatureId>((parentCandidates ?? []).map((c) => c.featureId));
     // `facesContaining` は内側から外側の順。候補一覧に居る（＝その年に選べる）
     // いちばん内側のものを採る。
-    return facesContaining(draftCoordinates(draft)).find((id) => known.has(id)) ?? null;
+    // 吸着した点は保存されている座標で引く（地図を 1 周送って描いても、親の角が親の線の上に載る）。
+    return facesContaining(draftLookupCoordinates(draft)).find((id) => known.has(id)) ?? null;
   }, [parentCandidates, facesContaining, draft, sessionTool]);
 
   useEffect(() => {
