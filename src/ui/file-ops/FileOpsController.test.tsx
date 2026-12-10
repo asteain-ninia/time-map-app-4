@@ -3146,7 +3146,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
   /** 上位領域 P の歴史の錨の中に、下位領域 a・b が書かれている（実データと同じ形）。 */
   function nestedDomain(): DomainProject {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
-    const b = leafTile('b', 10, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
     return {
       ...buildEmptyProject(),
       histories: [

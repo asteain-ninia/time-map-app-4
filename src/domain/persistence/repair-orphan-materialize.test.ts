@@ -36,7 +36,7 @@ const CAL = getCalendar('gregorian');
 /** 持ち主 P が錨から消え、子 a・b だけが残った古いファイルの形。外に Z が居る。 */
 function orphanProject(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'P');
-  const b = leafTile('b', 10, 0, 10, 10, 'P');
+  const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
   const z = leafTile('Z', 100, 0, 10, 10);
   const pEntries = [1000, 1200].map((year) => ({
     anchor: anchorOf(
@@ -250,8 +250,8 @@ function presentAt(project: DomainProject, id: string, year: number): Feature | 
  */
 function partlyOwnedProject(renamedOwn = false): DomainProject {
   const c1000 = leafTile('c', 0, 0, 10, 10, 'O');
-  const d1000 = leafTile('d', 10, 0, 10, 10, 'O');
-  const c1200 = leafTile('c', 0, 0, 10, 10);
+  const d1000 = leafTile('d', 10, 0, 10, 10, 'O', [c1000]);
+  const c1200 = leafTile('c', 0, 0, 10, 10, undefined, [c1000, d1000]);
   const own = renamedOwn
     ? withAttributes(c1200.feature, createBasicAttributes('別の名前', 0, 1))
     : c1200.feature;
@@ -317,7 +317,7 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
     fc.assert(
       fc.property(arb, ({ starts, own }) => {
         const years = [...starts].sort((a, b) => a - b).map((n) => 1000 + n * 10);
-        const tiles = [0, 1, 2, 3].map((i) => leafTile(`c${String(i)}`, i * 10, 0, 10, 10, 'O'));
+        const tiles = [0, 1, 2, 3].reduce<ReturnType<typeof leafTile>[]>((done, i) => [...done, leafTile(`c${String(i)}`, i * 10, 0, 10, 10, 'O', done)], []);
         const histories: FeatureHistory[] = [
           {
             featureId: fid('O'),
@@ -332,7 +332,7 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
         ];
         own.forEach((n, i) => {
           if (n === undefined) return;
-          const t = leafTile(`c${String(i)}`, i * 10, 0, 10, 10);
+          const t = leafTile(`c${String(i)}`, i * 10, 0, 10, 10, undefined, tiles);
           const year = 1000 + n * 10;
           histories.push({
             featureId: fid(`c${String(i)}`),

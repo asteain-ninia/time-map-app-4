@@ -70,9 +70,9 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
 }
 
 const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
-const c = leafTile('C', 10, 0, 10, 10, 'B');
-const c2 = leafTile('C2', 20, 0, 10, 10, 'B');
-const y1 = leafTile('Y1', 10, 0, 10, 10, 'Y');
+const c = leafTile('C', 10, 0, 10, 10, 'B', [x1]);
+const c2 = leafTile('C2', 20, 0, 10, 10, 'B', [c]);
+const y1 = leafTile('Y1', 10, 0, 10, 10, 'Y', [x1, c2]);
 
 /** 連合 F ＞ 国 A ＞ 州 X ＞ 郡 X1 と、国 B（郡 C・C2）。`replace` は差し替える系列、`later` は足す系列。 */
 function union(replace: readonly FeatureHistory[] = [], later: readonly FeatureHistory[] = []): DomainProject {
@@ -346,8 +346,8 @@ function ownWithEnds(
  */
 function provinceMovesToY(withX2: boolean): DomainProject {
   const a2 = leafTile('A2', 0, 20, 10, 10, 'A');
-  const x2 = leafTile('X2', 10, 20, 10, 10, 'X');
-  const d = leafTile('D', 10, 0, 10, 10, 'Y');
+  const x2 = leafTile('X2', 10, 20, 10, 10, 'X', [a2]);
+  const d = leafTile('D', 10, 0, 10, 10, 'Y', [x1]);
   const xRecords: Array<readonly [number, number | null, Feature, readonly Vertex[]]> = withX2
     ? [
         [0, null, aggregate('X', ['X1', 'X2'], 'A'), []],
@@ -413,7 +413,7 @@ describe('結合: 結合で消える集約地物の、下位領域の出入り�
  * 離れている。
  */
 function provinceReturnsUnderP(dYear = 3300): DomainProject {
-  const cP = leafTile('C', 10, 0, 10, 10, 'P');
+  const cP = leafTile('C', 10, 0, 10, 10, 'P', [x1]);
   const e = leafTile('E', 0, 20, 10, 10, 'P');
   const d = leafTile('D', 0, 40, 10, 10, 'X');
   return project([
@@ -470,7 +470,7 @@ describe('結ぶ: 居ない区間を切った上位領域の上位領域は、�
   it('上位領域自身も切られて先に戻るとき: 国 A が 3300 年に郡 G で戻り、州 X は 3400 年まで居ないなら、A の 3300 年の子の並びに X は載らない', () => {
     // 国 A ＞ 州 X ＞ 郡 X1 と、最上位の郡 C（X1 と隣り合う）。郡 G が 3300 年に A の下に入り、郡 D が 3400 年に X の
     // 下に入る。
-    const cTop = leafTile('C', 10, 0, 10, 10);
+    const cTop = leafTile('C', 10, 0, 10, 10, undefined, [x1]);
     const g = leafTile('G', 0, 20, 10, 10, 'A');
     const d = leafTile('D', 0, 40, 10, 10, 'X');
     const root = project([
@@ -503,7 +503,7 @@ describe('結ぶ: 結ぶ対象の元の上位領域は、確定の前にその�
     // 州 X（郡 X1）には 3400 年に郡 D が入る。3200 年に X1 と C を結んで最上位に置くと、州 X は 3200〜3400 年、
     // 国 A と連合 F は 3300〜3400 年に居なくなる。F の 3400 年からの記録は、確定の前に 3200 年に効いていた記録
     // （A と C を下位領域に持つ）を区間で切った残りなので、C を外す。
-    const cF = leafTile('C', 10, 0, 10, 10, 'F');
+    const cF = leafTile('C', 10, 0, 10, 10, 'F', [x1]);
     const g = leafTile('G', 0, 20, 10, 10, 'A');
     const d = leafTile('D', 0, 40, 10, 10, 'X');
     const x1Top = leafTile('X1', 0, 0, 10, 10, 'X');
@@ -681,7 +681,7 @@ function unionSharingPWithMovedC(): DomainProject {
   const cP = leafTile('C', 10, 0, 10, 10, 'P');
   const e = leafTile('E', 0, 20, 10, 10, 'P');
   const h = leafTile('H', 0, 40, 10, 10, 'F');
-  const d = leafTile('D', 20, 0, 10, 10);
+  const d = leafTile('D', 20, 0, 10, 10, undefined, [cP]);
   const shared: FeatureHistory = {
     featureId: fid('F'),
     series: {
@@ -734,7 +734,7 @@ describe('結ぶ: 別の地物の記録に同居する結ぶ対象の元の上�
     const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
     const e = leafTile('E', 0, 20, 10, 10, 'P');
     const h = leafTile('H', 0, 40, 10, 10, 'F');
-    const d = leafTile('D', 20, 0, 10, 10);
+    const d = leafTile('D', 20, 0, 10, 10, undefined, [cP]);
     const shared: FeatureHistory = {
       featureId: fid('F'),
       series: {
@@ -774,11 +774,11 @@ describe('結ぶ: 別の地物の記録に同居する結ぶ対象の元の上�
     // 3350 年の錨ができる。P はそのあとで起こすと、その錨まで写して 3350 年の錨を持ち、3300 年に C と最上位の郡 D を
     // 結ぶと、P の揃える範囲がその錨の手前で終わり、3350 年から child-parent-mismatch P,C と言っていた（GPT の
     // 5 回目の審査の指摘 1）。
-    const cP = leafTile('C', 10, 0, 10, 10, 'P');
+    const cP = leafTile('C', 10, 0, 10, 10, 'P', [x1]);
     const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
     const e = leafTile('E', 0, 20, 10, 10, 'P');
     const x1Later = leafTile('X1b', 0, 80, 10, 10, 'X');
-    const d = leafTile('D', 30, 60, 10, 10);
+    const d = leafTile('D', 30, 60, 10, 10, undefined, [cLater]);
     const shared: FeatureHistory = {
       featureId: fid('F'),
       series: {
@@ -840,11 +840,11 @@ describe('結合: 後の年の錨の年から再び現れる地物の、別の�
     // 居なくなり、F の子の並びを揃えると F に 3350 年の錨ができる。P がその錨まで写して持つと、3300 年に C と最上位の
     // 郡 D を結合したとき P の揃える範囲がその錨の手前で終わり、3350 年から child-parent-mismatch P,C と言っていた
     // （GPT の 5 回目の審査の指摘 1）。
-    const cP = leafTile('C', 10, 0, 10, 10, 'P');
+    const cP = leafTile('C', 10, 0, 10, 10, 'P', [x1]);
     const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
     const e = leafTile('E', 0, 20, 10, 10, 'P');
     const x1Later = leafTile('X1b', 0, 80, 10, 10, 'X');
-    const d = leafTile('D', 30, 60, 10, 10);
+    const d = leafTile('D', 30, 60, 10, 10, undefined, [cLater]);
     const shared: FeatureHistory = {
       featureId: fid('F'),
       series: {
@@ -895,8 +895,8 @@ describe('結合: B246 の例 1（前の結合が割った錨を、次の結合�
     const cP = leafTile('C', 10, 0, 10, 10, 'P');
     const e = leafTile('E', 0, 20, 10, 10, 'P');
     const yP = leafTile('Y', 20, 40, 10, 10, 'P');
-    const d1 = leafTile('D1', 20, 0, 10, 10);
-    const d2 = leafTile('D2', 30, 40, 10, 10);
+    const d1 = leafTile('D1', 20, 0, 10, 10, undefined, [cP]);
+    const d2 = leafTile('D2', 30, 40, 10, 10, undefined, [yP]);
     const shared: FeatureHistory = {
       featureId: fid('F'),
       series: {

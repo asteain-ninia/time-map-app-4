@@ -57,6 +57,9 @@ import type { DomainProject, FeatureHistory } from './serialize';
 import { resolveAt } from '../anchor-series';
 import { guestIdsOf } from '../affiliation/own-series';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
+import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from './consistency-seams';
+
+export { UNSHARED_SEAM_DETAIL };
 
 // --- inconsistency kinds (FR-106 7 種) --------------------------------------
 
@@ -129,6 +132,14 @@ export const INCONSISTENCY = {
    * 検出は {@link detectRecordsOutsideOwnSeries}。
    */
   RecordOutsideOwnSeries: 'record-outside-own-series',
+  /**
+   * 隣り合う面情報どうし（線情報どうし）が、見た目には境を共有しているのに共有頂点でつながっていない
+   * （座標が同じで id が違う頂点・T 字の継ぎ目）。片方の境を動かすと裂ける。地物の組と形ごとに 1 件で、
+   * `atTime` は最初に見つかった年。どの形かは `detail`（{@link UNSHARED_SEAM_DETAIL}）。検出は
+   * {@link detectUnsharedSeamInconsistencies}（**`checkConsistency` にはまだ入れていない**）。直し方は
+   * 「そのまま残す」だけ（知らせるだけ）。
+   */
+  UnsharedSeam: 'unshared-seam',
 } as const;
 
 export type InconsistencyKind = (typeof INCONSISTENCY)[keyof typeof INCONSISTENCY];
@@ -1332,6 +1343,31 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   }
 
   return { ok: inconsistencies.length === 0, inconsistencies };
+}
+
+// --- 共有頂点でつながっていない境 ------------------------------------------------
+
+/**
+ * 共有頂点でつながっていない境（座標が同じで id が違う頂点・T 字の継ぎ目）を、地物の組と形ごとに 1 件ずつ
+ * 返す。時刻の切り方は読み込みの検査と同じ（`distinctAnchorTimes`）。検出の本体は `consistency-seams.ts`。
+ *
+ * **`checkConsistency` にはまだ入れていない。** 単体の組み立て（`deletion/fixtures.ts` の `leafTile`・`shareCorners`
+ * など）と E2E の合成データ（`ui/e2e/synthetic-project.ts`）は隣と角を共有する形にしてある。入れると赤になる
+ * 既存の単体は、アプリの確定が残す形（穴あけの B281、B198 の残り、直轄領を作る確定など）を確かめるもの、
+ * 共有していない境をわざと入力にするもの、実データ（`derle-world-full-2026-08-16.gimoza` などの経度 ±180 の
+ * T 字 1 組）を開くもので、16 ファイル・67 件（2026-12-11 に数えた）。入れる段階は進め役が決める。純粋。
+ */
+export function detectUnsharedSeamInconsistencies(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+): Inconsistency[] {
+  return detectUnsharedSeams(histories, distinctAnchorTimes(histories, calendar), calendar).map((seam) => ({
+    kind: INCONSISTENCY.UnsharedSeam,
+    featureIds: seam.featureIds,
+    featureNames: seam.featureNames,
+    atTime: seam.atTime,
+    detail: seam.detail,
+  }));
 }
 
 // --- 記録の置き場（B58） ------------------------------------------------------

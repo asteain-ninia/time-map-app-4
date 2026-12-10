@@ -70,11 +70,13 @@ function own(id: string, records: ReadonlyArray<readonly [number, readonly Featu
   };
 }
 
-/** 最上位の面 A〜F（形を持つ末端地物）。 */
+/** 最上位の面 A〜F（形を持つ末端地物。隣と角の頂点を共有する）。 */
 function flat(): DomainProject {
+  const tiles: ReturnType<typeof leafTile>[] = [];
   return project(
     ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => {
-      const t = leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10);
+      const t = leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10, undefined, tiles);
+      tiles.push(t);
       return own(id, [[0, [t.feature], t.vertices]]);
     }),
   );
@@ -292,8 +294,8 @@ describe('F4 下位領域を終わらせると、上位領域は下位領域が�
 
   it('上位領域がほかの地物の錨の中に書かれている形: 連合 U の記録の中に国 N（州 A・後の年に州 R）。U は国 V も持つ', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'N');
-    const r = leafTile('R', 10, 0, 10, 10, 'N');
-    const v = leafTile('V', 20, 0, 10, 10, 'U');
+    const r = leafTile('R', 10, 0, 10, 10, 'N', [a]);
+    const v = leafTile('V', 20, 0, 10, 10, 'U', [r]);
     const s = project([
       own('U', [
         [0, [aggregate('U', ['N', 'V']), aggregate('N', ['A'], 'U'), v.feature], v.vertices],

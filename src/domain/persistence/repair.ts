@@ -124,6 +124,11 @@ export const REPAIR_OPTION = {
    * 持たない集約地物には区間の修復が効かず、ほかに除外しか無いので、記録を消さずに開く道を残す。
    */
   KeepEmptyAggregate: 'keep-empty-aggregate',
+  /**
+   * 共有頂点でつながっていない境（座標が同じで id が違う頂点・T 字の継ぎ目）→ **そのまま残して読み込む**
+   * （記録を何も変えない）。直し方の所有者の答えが無いので、知らせるだけの選択肢 1 つにしてある。
+   */
+  KeepUnsharedSeam: 'keep-unshared-seam',
   /** リング階層不整合（穴の親不在・包含/交差違反など）→ 当該地物を除外する。 */
   DropRingHierarchyFeature: 'drop-ring-hierarchy-feature',
   /** 末端排他違反 / 錨間オーバーラップ → 当該地物の一方を除外する。 */
@@ -179,6 +184,7 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
   [REPAIR_OPTION.KeepLeafWithChildren]: PERSISTENCE_MESSAGES.repairKeepLeafWithChildren,
   [REPAIR_OPTION.KeepOverlap]: PERSISTENCE_MESSAGES.repairKeepOverlap,
   [REPAIR_OPTION.KeepEmptyAggregate]: PERSISTENCE_MESSAGES.repairKeepEmptyAggregate,
+  [REPAIR_OPTION.KeepUnsharedSeam]: PERSISTENCE_MESSAGES.repairKeepUnsharedSeam,
   [REPAIR_OPTION.DropRingHierarchyFeature]:
     PERSISTENCE_MESSAGES.repairDropRingHierarchyFeature,
   [REPAIR_OPTION.DropOverlappingFeature]: PERSISTENCE_MESSAGES.repairDropOverlappingFeature,
@@ -292,6 +298,9 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
       return [];
     case INCONSISTENCY.RecordOutsideOwnSeries:
       return [opt(REPAIR_OPTION.MoveRecordsToOwnSeries)];
+    case INCONSISTENCY.UnsharedSeam:
+      // 知らせるだけ（選択肢が無いとファイルを開けない。アプリ自身の確定も T 字を残しうる。docs/現状.md の B198 の残り）。
+      return [opt(REPAIR_OPTION.KeepUnsharedSeam)];
   }
 }
 
@@ -948,6 +957,7 @@ export const KEEP_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOp
   REPAIR_OPTION.KeepLeafWithChildren,
   REPAIR_OPTION.KeepOverlap,
   REPAIR_OPTION.KeepEmptyAggregate,
+  REPAIR_OPTION.KeepUnsharedSeam,
 ]);
 
 /**
@@ -1219,6 +1229,7 @@ export function applyRepair(
     case REPAIR_OPTION.KeepLeafWithChildren:
     case REPAIR_OPTION.KeepOverlap:
     case REPAIR_OPTION.KeepEmptyAggregate:
+    case REPAIR_OPTION.KeepUnsharedSeam:
       return project; // 記録を変えない（読み込みの流れが、この行を残したまま開く）。
     case REPAIR_OPTION.DetachToTopLevel:
       return detachToTopLevel(project, inc.featureIds);

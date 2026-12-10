@@ -241,7 +241,7 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
 /** P の歴史の錨（1000 年から）に、下位領域 a・b が書かれた形（開く前のファイルの中身）。 */
 function nestedFile(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'P');
-  const b = leafTile('b', 10, 0, 10, 10, 'P');
+  const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
   return {
     histories: [
       {
@@ -268,7 +268,7 @@ function nestedFile(): DomainProject {
 /** a の自分の系列は `ownSpans`。P の錨が [150, 200) に a を下位領域として載せる（開く前のファイルの中身）。 */
 function lodgedFile(ownSpans: ReadonlyArray<readonly [number, number | null]>): DomainProject {
   const top = leafTile('a', 0, 0, 10, 10);
-  const child = leafTile('a', 0, 0, 10, 10, 'P');
+  const child = leafTile('a', 0, 0, 10, 10, 'P', [top]);
   return {
     histories: [
       {

@@ -313,7 +313,9 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     const root0 = project([history('P', [{ year: 1000, face: face('P', box(0, 20, 0, 10), 1000) }])]);
     const one = add(root0, face('C1', box(0, 10, 0, 10), 1000, P), 1000).state;
     expect(childrenOfAt(one, P, 1000)).toEqual(['C1', 'P 直轄領'].sort());
-    const two = add(one, face('C2', box(10, 20, 0, 10), 1100, P), 1100).state;
+    // 2 人目は 1 人目の東の辺の 2 頂点 c11・c12 へ吸着して描く（境を共有頂点でつなぐ）。
+    const c2 = faceWithIds('C2', [['c11', 10, 0], ['c21', 20, 0], ['c22', 20, 10], ['c12', 10, 10]], 1100, P);
+    const two = addSnapped(one, c2, 1100, [['c11', 'C1'], ['c12', 'C1']]).state;
     expect(childrenOfAt(two, P, 1050)).toEqual(['C1', 'P 直轄領'].sort());
     expect(childrenOfAt(two, P, 1100)).toEqual(['C1', 'C2']);
     expect(loadIssues(two)).toEqual([]);

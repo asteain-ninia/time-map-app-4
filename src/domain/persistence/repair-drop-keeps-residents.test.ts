@@ -46,7 +46,7 @@ function ownParents(project: DomainProject, id: string): (string | undefined)[] 
  */
 function aggregateWithResidents(): DomainProject {
   const a1 = leafTile('a1', 0, 0, 10, 10, 'a');
-  const b = leafTile('b', 10, 0, 10, 10, 'agg');
+  const b = leafTile('b', 10, 0, 10, 10, 'agg', [a1]);
   const x = leafTile('x', 40, 0, 10, 10);
   return {
     histories: [

@@ -10,7 +10,8 @@
 //
 // 引数:
 //   --sample-files <ディレクトリ>  見本の前後の .gimoza の置き場（既定 manual/out。生成器の書き出し先）
-// 動画の置き場は録画と同じ `MANUAL_VIDEO_DIR`（既定 manual/dist/videos）。
+// 動画の置き場は録画と同じ `MANUAL_VIDEO_DIR`（既定 manual/dist/videos）、操作の章の静止画は `MANUAL_STILL_DIR`
+// （既定 manual/dist/stills）。
 
 import { execSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -43,6 +44,7 @@ const result = buildSite({
   siteDir: join(manualDir, 'site'),
   samplesDir: join(manualDir, 'samples'),
   videoDir: resolve(process.env['MANUAL_VIDEO_DIR'] ?? join(manualDir, 'dist', 'videos')),
+  stillDir: resolve(process.env['MANUAL_STILL_DIR'] ?? join(manualDir, 'dist', 'stills')),
   sampleFilesDir: resolve(argValue('--sample-files') ?? join(manualDir, 'out')),
   outDir,
   stamp: {

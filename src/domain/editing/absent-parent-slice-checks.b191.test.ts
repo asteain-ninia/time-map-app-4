@@ -17,6 +17,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { deletionStateFromHistories } from '../deletion/bundle';
+import { shareCorners } from '../deletion/fixtures';
 import { judgeDeletion } from '../deletion/eligibility';
 
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-proposal';
@@ -24,14 +25,23 @@ import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-pro
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
-function square(id: string, ox: number, parentId?: string): { feature: LeafFeature; vertices: Vertex[] } {
+/** `shareWith` の四角と同じ座標の角は、その頂点を使う（隣と共有頂点でつなぐ）。 */
+function square(
+  id: string,
+  ox: number,
+  parentId?: string,
+  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
+): { feature: LeafFeature; vertices: Vertex[] } {
   const corners = [
     [ox, 0],
     [ox + 10, 0],
     [ox + 10, 10],
     [ox, 10],
   ];
-  const vertices = corners.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), { lon: c[0]!, lat: c[1]! }));
+  const vertices = shareCorners(
+    corners.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), { lon: c[0]!, lat: c[1]! })),
+    shareWith,
+  );
   const ring = createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id));
   const feature = createLeafFeature(
     asFeatureId(id),
@@ -56,7 +66,7 @@ function entry(tag: string, features: readonly Feature[], vertices: readonly Ver
  */
 function project(extraAnchor = true): DomainProject {
   const a = square('A', 0);
-  const b = square('B', 10);
+  const b = square('B', 10, undefined, [a]);
   const c = square('C', 40, 'P');
   const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [c.feature.id]);
   const hist = (id: string, entries: ReturnType<typeof entry>[]): FeatureHistory => ({

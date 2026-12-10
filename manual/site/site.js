@@ -60,12 +60,13 @@
   });
 })();
 
-// ---- 見本のページの、操作の手順の時刻 ----
+// ---- 見本のページと操作の章の、操作の手順の時刻 ----
 // 押すと、動画をその時刻へ移して再生する。
 document.addEventListener('click', (event) => {
   const button = event.target instanceof Element ? event.target.closest('button.seek') : null;
   if (button === null) return;
-  const video = document.querySelector('main video');
+  // 操作の章は 1 つのページに節ごとの動画があるので、押した時刻と同じ節の動画を動かす。
+  const video = button.closest('section')?.querySelector('video') ?? document.querySelector('main video');
   if (video === null) return;
   video.currentTime = Number(button.getAttribute('data-seek'));
   video.play().catch(() => {

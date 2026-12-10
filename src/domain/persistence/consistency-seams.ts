@@ -1,0 +1,316 @@
+// 境の継ぎ目の検査: 隣り合う面情報どうし（線情報どうし）が境を共有頂点で持っていない形を見つける。
+//
+// 共有頂点は「同じ頂点 id を 2 つの地物が引くこと」で表す（技術方針 §6.14）。次の 2 つの形は見た目には
+// 境を共有しているが、id では共有していないので、片方の境を動かすと裂ける。編集の道具は吸着で同じ id を
+// 引かせるが、外から作ったファイル・手で直したファイル・一部の確定（B198 の残り）は、この形を残しうる。
+//
+// 1. **座標が同じで id が違う頂点**（`detail` = {@link UNSHARED_SEAM_DETAIL.SameCoordinate}）: 2 つの地物が
+//    同じ格子（1e-7 度）に頂点を持つのに、そこで同じ id を 1 つも引いていない。「同じ格子」は吸着の
+//    突き合わせと同じ鍵（`vertex-weld.ts` の `vertexCoordKey`。経度 ±180 の折り返しも含む）。
+//    組は面情報どうしと線情報どうしだけ（頂点を共有できる組。FR-30）。種類の違う組で座標が同じなのは
+//    食い違いではない。
+// 2. **T 字の継ぎ目**（`detail` = {@link UNSHARED_SEAM_DETAIL.TJunction}）: 面情報の頂点が、別の面情報の
+//    頂点と頂点の間（辺の途中）に乗っているのに、相手にはその位置に頂点が無い。「乗る」の判定は分けるの
+//    切り口・所属変更の断りと同じ 1 本（`knife/split-geometry.ts` の `liesMidEdge`。格子 2 つ分の幅。
+//    開発ガイド §5.44）。線情報は交わってよい（FR-29）ので見ない。
+//
+// **どの年で見るか**: 全部の年。結果は 2 つの歴史の錨の組だけで決まる（頂点の座標はその錨の頂点表で引く）
+// ので、年ごとに地図を組み直さず、「同じ年に効いている錨の組」だけを 1 度ずつ調べる。効いている年は
+// 読み込みの検査と同じ時刻の切り方（`distinctAnchorTimes`）と同じ引き方（`resolveAt`）で決める。
+//
+// **報告の単位**: 地物の組ごと・形ごとに 1 件（年と頂点の数によらない）。`atTime` は最初に見つかった年。
+// 直し方は「そのまま残す」だけ（所有者の答えが無いので、知らせるだけにしてある）。純粋。
+
+import type { AnchorEntry } from '../anchor-series';
+import { resolveAt } from '../anchor-series';
+import type { WorldCoordinate } from '../coordinate';
+import { FEATURE_KIND, type Feature } from '../feature';
+import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';
+import type { FeatureId, VertexId } from '../ids';
+import { idToString } from '../ids';
+import { liesMidEdge } from '../knife/split-geometry';
+import type { Calendar } from '../time/calendar';
+import type { TimePoint } from '../time/time-point';
+import type { VertexStore } from '../vertex';
+import { vertexCoordKey } from '../vertex-weld';
+import type { FeatureHistory } from './serialize';
+
+/** 境の継ぎ目の `detail`。修復の画面の文（`ui/file-ops/repair-flow.ts`）が同じ値で引く。 */
+export const UNSHARED_SEAM_DETAIL = {
+  SameCoordinate: 'same-coordinate-different-vertex',
+  TJunction: 't-junction',
+} as const;
+
+export type UnsharedSeamDetail = (typeof UNSHARED_SEAM_DETAIL)[keyof typeof UNSHARED_SEAM_DETAIL];
+
+/** 見つけた継ぎ目 1 件（地物の組と形ごと）。`consistency.ts` が報告の形に組み直す。 */
+export interface UnsharedSeamFinding {
+  readonly detail: UnsharedSeamDetail;
+  /** 組の 2 つの地物（id の順）。 */
+  readonly featureIds: readonly [FeatureId, FeatureId];
+  /** 最初に見つかった年のその 2 つの地物の名前。 */
+  readonly featureNames: readonly [string, string];
+  /** 最初に見つかった年。 */
+  readonly atTime: TimePoint;
+}
+
+/** 歴史の錨 1 つに載っている、頂点を引く面情報・線情報 1 つ。 */
+interface Item {
+  readonly feature: Feature;
+  readonly group: 'area' | 'line';
+  readonly store: VertexStore;
+  /** この錨が効いている時刻の番号（`times` の添字。昇順）。 */
+  readonly slices: readonly number[];
+  /** 引いている頂点 id → その座標の鍵（体の無い頂点は入れない）。 */
+  readonly keyOf: ReadonlyMap<VertexId, string>;
+  /** 引いている頂点 id（体の無い頂点も入れる）。 */
+  readonly ids: ReadonlySet<VertexId>;
+  /** 引いている頂点の座標の鍵。 */
+  readonly keys: ReadonlySet<string>;
+}
+
+/** 2 つの錨が同じ年に効いているなら、その最初の時刻の番号。無ければ -1。 */
+function firstCommonSlice(a: readonly number[], b: readonly number[]): number {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const x = a[i]!;
+    const y = b[j]!;
+    if (x === y) return x;
+    if (x < y) i += 1;
+    else j += 1;
+  }
+  return -1;
+}
+
+/** 地物が引く頂点の並び（面情報は輪ごと、線情報は 1 本）。それ以外の地物は空。 */
+function vertexLists(feature: Feature): readonly (readonly VertexId[])[] {
+  if (feature.kind === FEATURE_KIND.Leaf) return feature.shape.rings.map((r) => r.vertexIds);
+  if (feature.kind === FEATURE_KIND.Line) return [feature.vertexIds];
+  return [];
+}
+
+/** 錨ごとに、その錨が効いている時刻の番号を集める（読み込みの検査と同じ引き方）。 */
+function slicesByEntry(
+  histories: readonly FeatureHistory[],
+  times: readonly TimePoint[],
+  calendar: Calendar,
+): Map<AnchorEntry, number[]> {
+  const out = new Map<AnchorEntry, number[]>();
+  for (const h of histories) {
+    for (let t = 0; t < times.length; t += 1) {
+      const r = resolveAt(h.series, times[t]!, calendar);
+      if (r.kind !== 'present') continue;
+      let list = out.get(r.entry);
+      if (list === undefined) out.set(r.entry, (list = []));
+      list.push(t);
+    }
+  }
+  return out;
+}
+
+function collectItems(histories: readonly FeatureHistory[], slices: Map<AnchorEntry, number[]>): Item[] {
+  const items: Item[] = [];
+  for (const h of histories) {
+    for (const entry of h.series.entries) {
+      const at = slices.get(entry);
+      if (at === undefined) continue;
+      const store = entry.anchor.snapshot.vertices;
+      for (const feature of entry.anchor.snapshot.features) {
+        if (feature.kind !== FEATURE_KIND.Leaf && feature.kind !== FEATURE_KIND.Line) continue;
+        const ids = new Set<VertexId>();
+        const keyOf = new Map<VertexId, string>();
+        for (const list of vertexLists(feature)) {
+          for (const id of list) {
+            if (ids.has(id)) continue;
+            ids.add(id);
+            const v = store.byId.get(id);
+            // 体の無い頂点は「存在しない頂点参照」の担当。
+            if (v !== undefined) keyOf.set(id, vertexCoordKey(v.coordinate));
+          }
+        }
+        items.push({
+          feature,
+          group: feature.kind === FEATURE_KIND.Leaf ? 'area' : 'line',
+          store,
+          slices: at,
+          keyOf,
+          ids,
+          keys: new Set(keyOf.values()),
+        });
+      }
+    }
+  }
+  return items;
+}
+
+/** 見つけた組を、地物の組と形ごとに最初の年の 1 件へまとめる。 */
+class FindingSink {
+  private readonly byKey = new Map<string, { slice: number; finding: UnsharedSeamFinding }>();
+
+  constructor(private readonly times: readonly TimePoint[]) {}
+
+  add(detail: UnsharedSeamDetail, x: Item, y: Item, slice: number): void {
+    const [a, b] = idToString(x.feature.id) <= idToString(y.feature.id) ? [x, y] : [y, x];
+    const key = `${detail}\u0000${idToString(a.feature.id)}\u0000${idToString(b.feature.id)}`;
+    const known = this.byKey.get(key);
+    if (known !== undefined && known.slice <= slice) return;
+    this.byKey.set(key, {
+      slice,
+      finding: {
+        detail,
+        featureIds: [a.feature.id, b.feature.id],
+        featureNames: [a.feature.attributes.name, b.feature.attributes.name],
+        atTime: this.times[slice]!,
+      },
+    });
+  }
+
+  /** 年の順、同じ年は形（座標が同じ → T 字）と地物 id の順。 */
+  result(): UnsharedSeamFinding[] {
+    const order: UnsharedSeamDetail[] = [UNSHARED_SEAM_DETAIL.SameCoordinate, UNSHARED_SEAM_DETAIL.TJunction];
+    return [...this.byKey.values()]
+      .sort(
+        (p, q) =>
+          p.slice - q.slice ||
+          order.indexOf(p.finding.detail) - order.indexOf(q.finding.detail) ||
+          idToString(p.finding.featureIds[0]).localeCompare(idToString(q.finding.featureIds[0])) ||
+          idToString(p.finding.featureIds[1]).localeCompare(idToString(q.finding.featureIds[1])),
+      )
+      .map((e) => e.finding);
+  }
+}
+
+// --- 1. 座標が同じで id が違う頂点 ------------------------------------------------
+
+function detectSameCoordinate(items: readonly Item[], sink: FindingSink): void {
+  // 座標の鍵 → その位置に頂点を持つ地物ごとの、そこで引く頂点 id（面情報と線情報は別々に集める）。
+  const byKey = new Map<string, Map<Item, Set<VertexId>>>();
+  for (const item of items) {
+    for (const [id, key] of item.keyOf) {
+      const groupKey = `${item.group}\u0000${key}`;
+      let here = byKey.get(groupKey);
+      if (here === undefined) byKey.set(groupKey, (here = new Map()));
+      let ids = here.get(item);
+      if (ids === undefined) here.set(item, (ids = new Set()));
+      ids.add(id);
+    }
+  }
+  for (const here of byKey.values()) {
+    if (here.size < 2) continue;
+    const list = [...here];
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        const [x, xIds] = list[i]!;
+        const [y, yIds] = list[j]!;
+        if (x.feature.id === y.feature.id) continue;
+        // その位置で同じ id を 1 つでも引いていれば、そこは共有頂点でつながっている。
+        if ([...xIds].some((id) => yIds.has(id))) continue;
+        const slice = firstCommonSlice(x.slices, y.slices);
+        if (slice >= 0) sink.add(UNSHARED_SEAM_DETAIL.SameCoordinate, x, y, slice);
+      }
+    }
+  }
+}
+
+// --- 2. T 字の継ぎ目 ----------------------------------------------------------------
+
+/** 辺を入れる升目の幅（度）。 */
+const CELL_DEG = 0.5;
+const CELLS_AROUND = Math.round(360 / CELL_DEG);
+/** 升目に入れるとき辺の外接の箱を広げる幅（`liesMidEdge` の幅 2 目盛りより広く取る）。 */
+const CELL_MARGIN_DEG = 1e-6;
+
+interface Edge {
+  readonly item: Item;
+  readonly a: WorldCoordinate;
+  readonly b: WorldCoordinate;
+  /** 外接の箱（経度は a の周。CELL_MARGIN_DEG だけ広げてある）。`liesMidEdge` の前のふるい。 */
+  readonly lonMin: number;
+  readonly lonMax: number;
+  readonly latMin: number;
+  readonly latMax: number;
+}
+
+/** 升目の番号（経度は 1 周で折り返す）。緯度の行は 1 周の升目の数ずつずらして 1 つの数にする。 */
+function cellOf(cx: number, cy: number): number {
+  return (cy + CELLS_AROUND) * CELLS_AROUND + (((cx % CELLS_AROUND) + CELLS_AROUND) % CELLS_AROUND);
+}
+
+function detectTJunctions(items: readonly Item[], sink: FindingSink): void {
+  const areas = items.filter((i) => i.group === 'area');
+  const grid = new Map<number, Edge[]>();
+  for (const item of areas) {
+    for (const list of vertexLists(item.feature)) {
+      const n = list.length;
+      for (let k = 0; k < n; k += 1) {
+        const a = item.store.byId.get(list[k]!)?.coordinate;
+        const b = item.store.byId.get(list[(k + 1) % n]!)?.coordinate;
+        if (a === undefined || b === undefined) continue;
+        // 辺は短い側を通る（`liesMidEdge` と同じ）。経度は a の周へ寄せた b で範囲を取る。
+        const bLon = anchorLonToRef(b.lon, a.lon);
+        const edge: Edge = {
+          item,
+          a,
+          b,
+          lonMin: Math.min(a.lon, bLon) - CELL_MARGIN_DEG,
+          lonMax: Math.max(a.lon, bLon) + CELL_MARGIN_DEG,
+          latMin: Math.min(a.lat, b.lat) - CELL_MARGIN_DEG,
+          latMax: Math.max(a.lat, b.lat) + CELL_MARGIN_DEG,
+        };
+        const x0 = Math.floor(edge.lonMin / CELL_DEG);
+        const x1 = Math.floor(edge.lonMax / CELL_DEG);
+        const y0 = Math.floor(edge.latMin / CELL_DEG);
+        const y1 = Math.floor(edge.latMax / CELL_DEG);
+        for (let cx = x0; cx <= x1 && cx < x0 + CELLS_AROUND; cx += 1) {
+          for (let cy = y0; cy <= y1; cy += 1) {
+            const cell = cellOf(cx, cy);
+            const bucket = grid.get(cell);
+            if (bucket === undefined) grid.set(cell, [edge]);
+            else bucket.push(edge);
+          }
+        }
+      }
+    }
+  }
+  for (const item of areas) {
+    for (const id of item.ids) {
+      const v = item.store.byId.get(id);
+      if (v === undefined) continue;
+      const p = normalizeCoordinate(v.coordinate);
+      const bucket = grid.get(cellOf(Math.floor(p.lon / CELL_DEG), Math.floor(p.lat / CELL_DEG)));
+      if (bucket === undefined) continue;
+      let key: string | undefined;
+      for (const edge of bucket) {
+        if (p.lat < edge.latMin || p.lat > edge.latMax) continue;
+        const lon = anchorLonToRef(p.lon, edge.a.lon);
+        if (lon < edge.lonMin || lon > edge.lonMax) continue;
+        const other = edge.item;
+        if (other.feature.id === item.feature.id) continue;
+        // 同じ id を引いている（共有頂点）・同じ位置に頂点がある（1 の担当）なら T 字ではない。
+        key ??= vertexCoordKey(p);
+        if (other.ids.has(id) || other.keys.has(key)) continue;
+        if (!liesMidEdge(p, edge.a, edge.b)) continue;
+        const slice = firstCommonSlice(item.slices, other.slices);
+        if (slice >= 0) sink.add(UNSHARED_SEAM_DETAIL.TJunction, item, other, slice);
+      }
+    }
+  }
+}
+
+/**
+ * 境の継ぎ目（座標が同じで id が違う頂点・T 字の継ぎ目）を、地物の組と形ごとに 1 件ずつ返す。`times` は
+ * 読み込みの検査の時刻の切り方（`distinctAnchorTimes`）。純粋。
+ */
+export function detectUnsharedSeams(
+  histories: readonly FeatureHistory[],
+  times: readonly TimePoint[],
+  calendar: Calendar,
+): UnsharedSeamFinding[] {
+  if (times.length === 0) return [];
+  const items = collectItems(histories, slicesByEntry(histories, times, calendar));
+  const sink = new FindingSink(times);
+  detectSameCoordinate(items, sink);
+  detectTJunctions(items, sink);
+  return sink.result();
+}

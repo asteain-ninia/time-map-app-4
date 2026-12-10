@@ -253,7 +253,7 @@ function expectSound(before: DomainProject, result: ProcessResult<DomainRoot>): 
 
 // 最上位の面情報 A・B（並んだ 10×10）と、離れた所の P（20×20）、点情報 T。
 const a = leafTile('A', 0, 0, 10, 10);
-const b = leafTile('B', 10, 0, 10, 10);
+const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
 const p = leafTile('P', 40, 0, 20, 20);
 const tVertex = createVertex(asVertexId('v-T'), createCoordinate(45, 5));
 
@@ -309,7 +309,7 @@ describe('B249: 合体の結果地物の上位領域に末端地物を選ぶと�
 
 describe('B250: 合体の結果地物を、後の年に末端地物へ戻る上位領域の下に置くと、その年からも集約地物と直轄領のまま続く', () => {
   it('A を 3000 年で終わらせ、1000 年に A を B の下へ移し、1500 年に C と D を合体して B の下に置く', () => {
-    const tiles = ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => leafTile(id, i * 10, 0, 10, 10));
+    const tiles = ['A', 'B', 'C', 'D', 'E', 'F'].reduce<ReturnType<typeof leafTile>[]>((done, id, i) => [...done, leafTile(id, i * 10, 0, 10, 10, undefined, done)], []);
     const root0 = project(
       tiles.map((tile) => hist(String(tile.feature.id), [[0, String(tile.feature.id) === 'A' ? 3000 : null, [tile.feature], tile.vertices]])),
     );
@@ -446,7 +446,7 @@ describe('形 4: P に後の年の錨がある', () => {
 describe('形 5: P が既に別の上位領域 Q の下位領域（入れ子になる）', () => {
   it('Q（P と S）の下の P に置く → P が Q の下の集約地物になる', () => {
     const pq = leafTile('P', 40, 0, 20, 20, 'Q');
-    const sq = leafTile('S', 60, 0, 10, 20, 'Q');
+    const sq = leafTile('S', 60, 0, 10, 20, 'Q', [pq]);
     const after = placeAndCompare(hist('P', [[0, null, [pq.feature], pq.vertices]]), [
       hist('Q', [[0, null, [aggregate('Q', ['P', 'S'])], []]]),
       hist('S', [[0, null, [sq.feature], sq.vertices]]),
@@ -460,7 +460,7 @@ describe('形 5: P が既に別の上位領域 Q の下位領域（入れ子に�
 describe('形 5 の続き: P が自分の歴史を持たず、上位領域 Q の錨の中にだけ書かれている（居候）', () => {
   it('Q の錨（Q・P・S）の中の P に置く → P が Q の下の集約地物になり、読み込みの検査が何も言わない', () => {
     const pq = leafTile('P', 40, 0, 20, 20, 'Q');
-    const sq = leafTile('S', 60, 0, 10, 20, 'Q');
+    const sq = leafTile('S', 60, 0, 10, 20, 'Q', [pq]);
     const before = project([
       hist('A', [[0, null, [a.feature], a.vertices]]),
       hist('B', [[0, null, [b.feature], b.vertices]]),
@@ -512,8 +512,8 @@ describe('形 8: 結合する地物が P の中にある・P と接する', () =
   it('A が P の穴を埋め、B が P の外で P と接する → 直轄領は穴のある P のまま、P は集約地物', () => {
     const aIn = leafTile('A', 45, 5, 10, 10);
     const pHole = pWithHole(aIn.vertices);
-    // B は P の東の辺に接する（P の頂点 (60,0)・(60,20) と B の西の辺が重なる）。
-    const bOut = leafTile('B', 60, 0, 10, 20);
+    // B は P の東の辺に接する（B の西の辺の両端は P の頂点 (60,0)・(60,20) を共有する）。
+    const bOut = leafTile('B', 60, 0, 10, 20, undefined, [p]);
     const before = project([
       hist('A', [[0, null, [aIn.feature], aIn.vertices]]),
       hist('B', [[0, null, [bOut.feature], [...bOut.vertices]]]),
@@ -535,7 +535,7 @@ describe('形 8: 結合する地物が P の中にある・P と接する', () =
 
   it('A・B が P の穴をちょうど埋める → 結果地物は P の穴、直轄領は穴のある P', () => {
     const aIn = leafTile('A', 45, 5, 5, 10);
-    const bIn = leafTile('B', 50, 5, 5, 10);
+    const bIn = leafTile('B', 50, 5, 5, 10, undefined, [aIn]);
     // 穴の輪は A・B の外側の頂点を引く（(45,5)・(55,5)・(55,15)・(45,15) と、(50,5)・(50,15)）。
     const holeVertices = [aIn.vertices[0]!, bIn.vertices[0]!, bIn.vertices[1]!, bIn.vertices[2]!, bIn.vertices[3]!, aIn.vertices[3]!];
     const pHole = pWithHole(holeVertices);
@@ -564,13 +564,13 @@ describe('形 8: 結合する地物が P の中にある・P と接する', () =
 
 // 形 6・7 の下地: 国 N（州 n1・n2）、国 R（州 s1）、最上位の末端地物 K。
 const n1 = leafTile('n1', 0, 0, 10, 10, 'N');
-const n2 = leafTile('n2', 10, 0, 10, 10, 'N');
-const s1 = leafTile('s1', 20, 0, 10, 10, 'R');
+const n2 = leafTile('n2', 10, 0, 10, 10, 'N', [n1]);
+const s1 = leafTile('s1', 20, 0, 10, 10, 'R', [n2]);
 const k = leafTile('K', 40, 0, 20, 20);
 
 describe('形 6: 混在の結合（集約地物と末端地物）で、置き場に末端地物を選ぶ', () => {
   it('国 N（州 n1・n2）と末端地物 A を合体して K の下に置く → 結果地物は集約地物、K は集約地物と直轄領', () => {
-    const aLeaf = leafTile('A', 20, 0, 10, 10);
+    const aLeaf = leafTile('A', 20, 0, 10, 10, undefined, [n2]);
     const before = project([
       hist('N', [[0, null, [aggregate('N', ['n1', 'n2'])], []]]),
       hist('n1', [[0, null, [n1.feature], n1.vertices]]),
@@ -596,7 +596,7 @@ describe('形 6: 混在の結合（集約地物と末端地物）で、置き場
 describe('形 6 の続き: 結果地物（集約地物）の下位領域が後の年に全部終わる', () => {
   it('n1・n2・A が 3400 年で終わる → 結果地物は 3400 年に終わり、K はその年から元の末端地物に戻る（所属変更と同じ）', () => {
     const ends = (tile: ReturnType<typeof leafTile>, id: string): FeatureHistory => hist(id, [[0, 3400, [tile.feature], tile.vertices]]);
-    const aLeaf = leafTile('A', 20, 0, 10, 10);
+    const aLeaf = leafTile('A', 20, 0, 10, 10, undefined, [n2]);
     const before = project([
       hist('N', [[0, 3400, [aggregate('N', ['n1', 'n2'])], []]]),
       ends(n1, 'n1'),
@@ -658,7 +658,7 @@ describe('結果地物に終わりがある（B77。結合の主体が全部あ�
   });
 
   it('B250 の形で、結果地物が置き場の末端へ戻る年より前に終わる → 置き場は作り替えない', () => {
-    const tiles = ['A', 'B', 'C', 'D'].map((id, i) => leafTile(id, i * 10, 0, 10, 10));
+    const tiles = ['A', 'B', 'C', 'D'].reduce<ReturnType<typeof leafTile>[]>((done, id, i) => [...done, leafTile(id, i * 10, 0, 10, 10, undefined, done)], []);
     const root0 = project(
       tiles.map((tile) => {
         const id = String(tile.feature.id);
@@ -831,7 +831,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
   });
 
   it('置き場が確定の年に集約地物なら見込みは無く（欄も出ない）、B250 の形で名前を渡しても直轄領の名前を変えない', () => {
-    const tiles = ['A', 'B', 'C', 'D'].map((id, i) => leafTile(id, i * 10, 0, 10, 10));
+    const tiles = ['A', 'B', 'C', 'D'].reduce<ReturnType<typeof leafTile>[]>((done, id, i) => [...done, leafTile(id, i * 10, 0, 10, 10, undefined, done)], []);
     const root0 = project(tiles.map((tile) => hist(String(tile.feature.id), [[0, String(tile.feature.id) === 'A' ? 3000 : null, [tile.feature], tile.vertices]])));
     const root = reparentAt(root0, 1000, ['A'], 'B');
     expect(previewOf(root, 1500, ['C', 'D'], 'B')).toBeNull();
