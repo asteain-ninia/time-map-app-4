@@ -22,7 +22,7 @@ import { buildSyntheticAggregateMoveProject, SYNTHETIC_MOVE_IDS as IDS } from '.
 import { featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { APP_STRINGS } from '../shell/strings';
-import { directAggregateMoveResult, editCommitNote, resolvedAggregateMoveResult } from './aggregate-move';
+import { aggregateMoveTrial, directAggregateMoveResult, editCommitNote, resolvedAggregateMoveResult } from './aggregate-move';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const T = timePointYear(1000);
@@ -95,6 +95,7 @@ const S1 = leaf('州1', 'G', ['a', 'b', 'c']);
 const S2 = leaf('州2', 'G', ['d', 'e', 's']);
 
 describe('集約地物を動かした確定の文', () => {
+  // ここの組は頂点を動かさない形で数え方だけを見るので、移動だけを当てた試しの根として `before` をそのまま渡す。
   const before = project([{ year: 1000, features: [G, S1, S2] }]);
   const plan = planAggregateMove(asFeatureId('G'), featuresAt(before, T));
 
@@ -222,10 +223,70 @@ describe('E2E の合成データで、画面と同じ確定の束ねを通す', 
     if (stateCAfter?.kind !== 'leaf') throw new Error('州 C が居ない');
     expect(stateCAfter.shape.rings[0]!.vertexIds.length).toBeGreaterThan(4);
 
-    const counted = resolvedAggregateMoveResult(root, result.state, at, movePlan);
+    const counted = resolvedAggregateMoveResult(aggregateMoveTrial(root, proposal), result.state, at, movePlan);
     expect(counted).toEqual({ movedLeafCount: 2, trimmedLeafCount: 1, fixedVertexCount: 3 });
     expect(editCommitNote(counted, null)).toBe(
       `${APP_STRINGS.moveAggregateDone(2, 3)}${APP_STRINGS.moveAggregateTrimmed(1)}`,
     );
+  });
+});
+
+describe('削りでできた角が、引く前の頂点の座標にたまたま戻る（GPT の審査の指摘）', () => {
+  // 下位領域 A（(0,-10)・d(5,0)・(0,10)・(-10,0)）と外の面 B（(0,-10)・(15,-10)・(15,10)・(0,10)・e(5,0)）は両端の
+  // 2 点を共有し、中央の点だけ［共有を解く］で d と e に分けてある（同じ座標の別の頂点）。A と離れた下位領域 C と
+  // まとめた集約地物 G を［動かす］で東へ 2 度引くと、両端は動かず d が (7,0) へ動いて A が B に食い込む。B を優先して
+  // A を削ると、A の角は e(5,0) になり、引く前の d と同じ座標に戻る。A は動いた分を削り戻されたので、削った数に入る。
+  const v = (id: string, lon: number, lat: number) => createVertex(asVertexId(id), { lon, lat });
+  const at = timePointYear(1000);
+  const one = (owner: string, features: readonly Feature[], vertices: readonly Vertex[]) => ({
+    featureId: asFeatureId(owner),
+    series: { entries: [createAnchorEntry(createAnchor(asAnchorId(`a-${owner}`), { features, vertices: createVertexStore(vertices) }), at)] },
+  });
+  const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR, [
+    asFeatureId('A'),
+    asFeatureId('C'),
+  ]);
+  const a = leaf('A', 'G', ['p0', 'd', 'p1', 'w']);
+  const c = leaf('C', 'G', ['c0', 'c1', 'c2', 'c3']);
+  const b = createLeafFeature(asFeatureId('B'), createBasicAttributes('B', 0, 9999), COLOR, ring('r-B', ['p0', 'b1', 'b2', 'p1', 'e']));
+  const root: DomainProject = {
+    ...project([]),
+    histories: [
+      one('G', [g, a, c], [v('p0', 0, -10), v('d', 5, 0), v('p1', 0, 10), v('w', -10, 0), v('c0', -30, -5), v('c1', -20, -5), v('c2', -20, 5), v('c3', -30, 5)]),
+      one('B', [b], [v('p0', 0, -10), v('b1', 15, -10), v('b2', 15, 10), v('p1', 0, 10), v('e', 5, 0)]),
+    ],
+  };
+
+  it('A は削った数に入り、動かした数は C の 1 件', () => {
+    const features = featuresAt(root, at);
+    const movePlan = planAggregateMove(asFeatureId('G'), features);
+    const moved = moveVertexSet(movePlan.movingVertexIds, verticesAt(root, at), { dLon: 2, dLat: 0 });
+    const proposal = createEditProposal(asFeatureId('G'), at, buildSnapshot({ feature: g, vertices: moved }));
+    let n = 0;
+    const binding = createLiveShapeEditBinding(
+      {
+        getRoot: () => root,
+        nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+        nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+      },
+      UI_COMMAND_LABEL.FeatureMove,
+    );
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((cf) => ({ conflictId: cf.id, priorityFeatureId: asFeatureId('B'), adjustFeatureId: asFeatureId('A') })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+    // 前提: A の角は e (5,0) に揃い、d は使われていない。
+    const aAfter = featuresAt(result.state, at).find((f) => f.id === asFeatureId('A'));
+    if (aAfter?.kind !== 'leaf') throw new Error('A が居ない');
+    expect(aAfter.shape.rings[0]!.vertexIds.map(String)).toContain('e');
+    expect(aAfter.shape.rings[0]!.vertexIds.map(String)).not.toContain('d');
+
+    expect(resolvedAggregateMoveResult(aggregateMoveTrial(root, proposal), result.state, at, movePlan)).toEqual({
+      movedLeafCount: 1,
+      trimmedLeafCount: 1,
+      fixedVertexCount: 2,
+    });
   });
 });

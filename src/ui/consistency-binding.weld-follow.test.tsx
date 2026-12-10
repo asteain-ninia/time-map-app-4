@@ -870,6 +870,60 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(after.snapMarks).toBeUndefined();
     expect(issuesAfterReload(after)).toEqual([]);
   });
+
+  it('削る面の別の輪が前から e を引いている: d を e に置き換えた輪では組にし、C も e に付け替える（GPT の審査の指摘）', () => {
+    // A は南西の四角の輪（角 d (0,0) を南東の C と共有）と、北東の飛び地の輪（原点に別の頂点 e を持つ三角）を持つ。
+    // 2 つの輪は原点で点で接するだけ。B は e に吸着した三角で、A の南西の輪の北の縁だけに食い込む。B を優先して A を
+    // 削ると、南西の輪では d に接する元の辺 (0,-10)→d が残り、角が e に置き換わる。
+    const aFeature = createLeafFeature(
+      asFeatureId('A'),
+      createBasicAttributes('A', 0, 9999),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('r-A'), ['a0', 'a1', 'd', 'a3'].map((id) => asVertexId(id))),
+        createTerritoryRing(asRingId('r-A2'), ['e', 'n1', 'n2'].map((id) => asVertexId(id))),
+      ]),
+    );
+    const aVertices = [v('a0', -10, -10), v('a1', 0, -10), v('d', 0, 0), v('a3', -10, 0), v('e', 0, 0), v('n1', 8, 2), v('n2', 2, 8)];
+    const C2 = face('C', [['a1', 0, -10], ['c1', 10, -10], ['c2', 10, 0], ['d', 0, 0]]);
+    const B2 = face('B', [['e', 0, 0], ['b1', -8, -8], ['b2', -8, 0]]);
+    const root = project([history('A', 0, { feature: aFeature, vertices: aVertices }), history('C', 0, C2)]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const after = committed(addAndTrimOthers(root, B2, 2000)).state;
+    expect(ids(after, 'A', 2000)).not.toContain('d');
+    expect(ids(after, 'C', 2000)).toContain('e');
+    expect(ids(after, 'C', 2000)).not.toContain('d');
+    expect(after.snapMarks).toEqual([MARK]);
+    expect(overlapsAt(after, 2000)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('対照: 前から e だった角の続きは組にしない。d の輪が丸ごと消え、残った輪の e の角の隣がたまたま d の辺の上にあっても、C は d のまま', () => {
+    // A は西の輪（原点の角 e）と東の輪（原点の角 d）を持ち、2 つの輪は原点から南へ同じ辺を別々の頂点で持つ（読み込みの
+    // 検査は何も言わない）。C は東の輪の北で d と x1 を共有する。B は e に吸着して東の輪を丸ごと覆う。B を優先して A を
+    // 削ると東の輪は消え、西の輪の e の角は削る前から e だった角そのもの。その隣 (0,-10) が d の辺の端と同じ座標でも、
+    // d が e に置き換わったのではない。
+    const aFeature = createLeafFeature(
+      asFeatureId('A'),
+      createBasicAttributes('A', 0, 9999),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('r-W'), ['w0', 'wa', 'e', 'w3'].map((id) => asVertexId(id))),
+        createTerritoryRing(asRingId('r-E'), ['d', 'x1', 'x2', 'db'].map((id) => asVertexId(id))),
+      ]),
+    );
+    const aVertices = [v('w0', -10, -10), v('wa', 0, -10), v('e', 0, 0), v('w3', -10, 0), v('d', 0, 0), v('x1', 10, 0), v('x2', 10, -10), v('db', 0, -10)];
+    const C2 = face('C', [['d', 0, 0], ['x1', 10, 0], ['c2', 10, 10], ['c3', 0, 10]]);
+    const B2 = face('B', [['e', 0, 0], ['b1', 11, 0], ['b2', 11, -11], ['b3', 0, -11]]);
+    const root = project([history('A', 0, { feature: aFeature, vertices: aVertices }), history('C', 0, C2)]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const after = committed(addAndTrimOthers(root, B2, 2000)).state;
+    expect(ids(after, 'A', 2000)).toEqual(['w0', 'wa', 'e', 'w3']);
+    expect(ids(after, 'C', 2000)).toContain('d');
+    expect(ids(after, 'C', 2000)).not.toContain('e');
+    expect(after.snapMarks).toBeUndefined();
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
 });
 
 describe('削った面の新しい辺が、優先した面の一直線上の頂点をまたぐと、その頂点を削った面にも入れる（B282）', () => {
