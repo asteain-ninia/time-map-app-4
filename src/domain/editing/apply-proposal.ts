@@ -180,6 +180,25 @@ function presenceEndAt(
 }
 
 /**
+ * `ids` のうち **最も遅い** {@link presenceEndAt}（どれか 1 つでも終わりが無ければ null）。合体（結合）の結果地物の
+ * 終わりに使う（B77。所有者の答え 2026-12-10「対象のうち最も遅い終わりを写す」）。純粋。
+ */
+function latestPresenceEndAt(
+  histories: readonly FeatureHistory[],
+  ids: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): TimePoint | null {
+  let latest: TimePoint | null = null;
+  for (const id of ids) {
+    const end = presenceEndAt(histories, id, at, calendar);
+    if (end === null) return null;
+    if (latest === null || compareTime(end, latest, calendar) > 0) latest = end;
+  }
+  return latest;
+}
+
+/**
  * Locate the history whose snapshot effective at `anchorTime` CONTAINS `featureId`,
  * even when that is not the history's own `featureId`. A single anchor snapshot can
  * carry multiple features (an aggregate's children live inside the aggregate's
@@ -1760,6 +1779,10 @@ export function applyMergeProposal(
 
   // 3. Created features (result feature + any new上位領域): a fresh single-entry
   // history each, anchored at the anchor time (replacing defensively if the id exists).
+  // **結果地物は、結合の主体のうち最も遅い終わりで終わる**（B77。{@link latestPresenceEndAt}。確定の前の記録で、確定の
+  // 年から途切れずに居続ける期間の終わりを数える）。新しく作る上位領域には終わりを書かない（結果地物が終わって下位領域を
+  // 全て失えば、手順 7b でその年から自動で消える）。
+  const resultEnd = latestPresenceEndAt(root.histories, snapshot.targetIds, anchorTime, calendar);
   for (const createdId of snapshot.createdIds) {
     const created = afterById.get(createdId);
     if (created === undefined) continue;
@@ -1775,7 +1798,7 @@ export function applyMergeProposal(
     const anchor = anchorFor([created], vertexStore, createdId, anchorTime);
     const newHistory: FeatureHistory = {
       featureId: createdId,
-      series: singleAnchorSeries(anchor, anchorTime),
+      series: singleAnchorSeries(anchor, anchorTime, createdId === snapshot.resultFeatureId ? resultEnd : null),
     };
     const existing = histories.findIndex((h) => h.featureId === createdId);
     histories =
@@ -1811,7 +1834,8 @@ export function applyMergeProposal(
   );
 
   // 6. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。結果の地物（と新しい上位領域）は
-  // 無期限の新しい系列で作るので、選んだ既存の上位領域が後の年で終わる（または途切れる）と、
+  // 結合の主体のうち最も遅い終わりまで（新しい上位領域は終わりの無い）新しい系列で作るので、選んだ既存の上位領域がそれより
+  // 前の年で終わる（または途切れる）と、
   // その年以降に居ない親を指したままになる。「○年に終わったことにする」で下位領域がその年から
   // 最上位になるのと同じ扱い（読み込みの修復 DetachToTopLevelWithin とも同じ 1 本）。5 の引き継ぎは
   // 結果の地物（createdIds）に触らないので、頂点の付け替えを先に済ませてから所属を割る。
@@ -1822,6 +1846,8 @@ export function applyMergeProposal(
   // だけ居た下位領域、所属が一度変わってから戻った記録）が、居ない地物を指して残らないようにする。
   // 後の年の錨の年から再び現れる結合の主体自身も、上位領域がまだ居ない年は所属を外す（N が 3400 年に R の下へ戻り、R が
   // 戻るのは 3500 年の形）。
+  // 手順 0b で結果地物へ引き継いだ下位領域の後の年の錨が、結果地物の終わり（B77）より後まで続くときも、ここで結果地物の
+  // 居ない年だけ最上位になる（下位領域は確定の年に消える地物を指しているので、この一覧に入る）。
   const pointingAtEnding = [
     ...idsPointingAtAfter(root.histories, deletedSet, anchorTime, calendar),
     ...later.fates.flatMap((fate) => (fate.reappearsAt === null ? [] : [fate.featureId])),
@@ -1829,8 +1855,8 @@ export function applyMergeProposal(
   if (pointingAtEnding.length > 0) histories = detachWhereParentAbsent(histories, pointingAtEnding, calendar);
 
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
-  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は無期限の新しい系列なので、
-  //   下位領域が後の年で終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
+  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は主体のうち最も遅い終わりまで
+  //   続く新しい系列なので、下位領域がそれより前に終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
   //   起こす（`detachWhereParentAbsent` と同じ 1 手）。
   // - 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
   //   を揃える（居ない年の分を外し、戻る年の分を載せる）。切った上位領域自身の子の並びも、切った下位領域の分だけ。
@@ -1920,7 +1946,7 @@ export function applyMergeProposal(
   }
 
   // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:
-  // 輪になる置き場への確定を断る）。結果地物は果てまで続く新しい系列なので、置き場が後の年に結果地物の
+  // 輪になる置き場への確定を断る）。結果地物は確定の年から続く新しい系列なので、置き場がその後の年に結果地物の
   // 下位領域（またはその下）になる記録を持つと、その年に互いを上位領域にする輪ができる。確かめるのは確定した
   // 後の記録そのもの（結果地物へ移った下位領域の後の記録も、置き場が居なくなって所属を外した年も入っている）。
   // 新しく作る上位領域を挟むときは、そのいちばん上を見る（輪はかならずそこと置き場を通る）。判定は所属変更の
