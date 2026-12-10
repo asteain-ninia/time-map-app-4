@@ -79,6 +79,7 @@ import {
 } from '../vertex';
 import { createEditProposal, type EditProposal } from '../consistency/types';
 import type { AddSnapshot } from '../add/proposal';
+import { MSG_MERGE_COMMAND_LABEL } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeSnapshot } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
@@ -107,6 +108,7 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
+import { MSG_AFFILIATION_COMMAND_LABEL } from '../affiliation/messages';
 import {
   CARRY_DESTINATION,
   applyParentCarry,
@@ -1920,6 +1922,40 @@ export function applyMergeProposal(
     histories = endEmptiedTails(histories, createdAggregates, calendar, root.histories, createdSet).histories;
   }
 
+  // 7c. **結果地物の置き場が形を持つ末端なら、所属変更と同じく集約地物 ＋ 直轄領に作り替える**（所属変更の確定と同じ 1 本
+  // `materializeDestinationDirectDomain`。直轄領は、置き場が編集の前から持っていたものがあれば使い回す。B219。作れない年が
+  // あれば、その年と名前を入れた文で断る）。直す前は、置き場が下位領域を持つ末端地物になり、開き直すと修復を聞かれた。
+  // - 置き場が確定の年に末端なら（B249。所有者の答え 2026-12-10「所属変更フローと同じにする」）、結果地物（と新しく作る
+  //   上位領域）を下位領域に持つ全部の錨を作り替える（所属変更の手順 3c と同じ）。
+  // - 確定の年に集約地物でも、後の年に末端へ戻るなら（B250。進め役の決定 2026-12-10）、確定の年から後に始まる錨のうち
+  //   下位領域を持つ末端の錨を作り替える（所属変更の「後の年に末端へ戻る行き先」と同じ）。結果地物は結合の主体のうち
+  //   最も遅い終わりまで続く（手順 3。B77）ので、それより前に置き場が末端へ戻る年からも下位領域を持つ。
+  // どちらも、結果地物の終わりが全部決まった **後** に行う。終わりは手順 3（結合の主体の終わり）と手順 7b（集約地物の結果地物
+  // の下位領域が後の年に全部終わる年）で決まる。先に作り替えると、結果地物が終わった年から先の置き場が直轄領だけを下位領域
+  // に持つ集約地物のまま残る（所属変更では、移す地物の終わりが作り替えの前から記録にあるので、置き場はその年から末端に戻る）。
+  // 手順 7 は置き場を全部の年で揃えるが、末端のままの錨には触らない。
+  // ダイアログの欄で付けた直轄領の名前は、置き場が確定の年に末端のときだけ渡す（欄はそのときだけ出る。所属変更の手順 3c と
+  // 同じく、この作り替えが新しく書く直轄領の区間のうち確定の年から後のものに付く。B219）。
+  if (gainingId !== undefined) {
+    const promoted = featureKindAt(root.histories, gainingId, anchorTime, calendar) === FEATURE_KIND.Leaf;
+    histories = materializeDestinationDirectDomain(
+      root,
+      histories,
+      gainingId,
+      new Set<FeatureId>(snapshot.targetIds),
+      anchorTime,
+      calendar,
+      {
+        promoted,
+        avoidIds: collectRawIds(root),
+        operation: MSG_MERGE_COMMAND_LABEL,
+        ...(promoted && snapshot.directDomainNameOverride !== undefined
+          ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
+          : {}),
+      },
+    );
+  }
+
   // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:
   // 輪になる置き場への確定を断る）。結果地物は確定の年から続く新しい系列なので、置き場がその後の年に結果地物の
   // 下位領域（またはその下）になる記録を持つと、その年に互いを上位領域にする輪ができる。確かめるのは確定した
@@ -2251,6 +2287,82 @@ export function toAffiliationEditProposal(
   return createEditProposal(first, anchorTime, toAffiliationSnapshot(proposal));
 }
 
+/** {@link materializeDestinationDirectDomain} の渡し方。 */
+interface DestinationDirectDomainOptions {
+  /**
+   * 行き先が **確定の年に** 形を持つ末端で、この確定で初めて下位領域を得るか。真なら、子を持つ末端の全部の錨を
+   * 作り替え（確定の年の錨は確定の年より前に始まっていることが多いので、年で区切らない）、確定の年に集約地物に
+   * ならなければ提案と食い違っているので投げる。偽なら（確定の年は集約地物）、確定の年から後に始まる錨だけを見て、
+   * 末端へ戻る錨が無ければ何もしない。
+   */
+  readonly promoted: boolean;
+  /** 採番で避ける id（編集の前の全部の id。`MaterializeOverTimeOptions.avoidIds`）。 */
+  readonly avoidIds: ReadonlySet<string>;
+  /** 作り替えられなかったときの断りの文が言う操作の名前（コマンドの名前。所属変更か結合）。 */
+  readonly operation: string;
+  /** 新しく作る直轄領の型（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
+  readonly directDomainTemplate?: LeafFeature;
+  /** 新しく書く直轄領の区間の名前（`MaterializeOverTimeOptions.directDomainName`）。 */
+  readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
+}
+
+/**
+ * **行き先の形を持つ末端を、下位領域を持つ錨で集約地物 ＋ 直轄領に作り替える**（FR-37）。読み込みの修復・追加の
+ * 後始末と同じ `tryMaterializeDirectDomainOverTime` を通す。所属変更の確定（手順 3c と、後の年に末端へ戻る行き先）と、
+ * 合体（結合）の確定（結果地物の置き場。B249・B250。所有者の答え 2026-12-10「所属変更フローと同じにする」）が通る
+ * 1 本（教訓 §5.44）。
+ * - 直轄領は、行き先が **編集の前から** 持っていたものがあれば使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに
+ *   保つ」。`directDomainToReuse` を編集の前の記録 `root.histories` に当てる）。`moving` は、いま移す地物。それが別の
+ *   上位領域の直轄領だった（印を持つ）とき、使い回す相手に選ぶと、移す地物の形を行き先の残りの形で書き換えてしまう。
+ *   結合では結合の主体を渡す（結合で消える直轄領を使い回さない）。
+ * - 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
+ *   確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた文の断りに変える
+ *   （`affiliation/direct-domain-refusal.ts`）。
+ * 作り替えた記録を返す（作り替える錨が無ければ `histories` のまま）。純粋。
+ */
+function materializeDestinationDirectDomain(
+  root: DomainProject,
+  histories: readonly FeatureHistory[],
+  destinationId: FeatureId,
+  moving: ReadonlySet<FeatureId>,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  options: DestinationDirectDomainOptions,
+): readonly FeatureHistory[] {
+  if (!options.promoted) {
+    const revertsToLeaf = histories.some((h) =>
+      h.series.entries.some(
+        (e) =>
+          compareTime(e.start, anchorTime, calendar) >= 0 &&
+          e.anchor.snapshot.features.some((f) => f.id === destinationId && f.kind === FEATURE_KIND.Leaf),
+      ),
+    );
+    if (!revertsToLeaf) return histories;
+  }
+  const reused = directDomainToReuse(root.histories, destinationId, moving, calendar)?.featureId;
+  const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), destinationId, calendar, {
+    ...(options.promoted ? {} : { notBefore: anchorTime }),
+    avoidIds: options.avoidIds,
+    historiesBefore: root.histories,
+    ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),
+    ...(options.directDomainTemplate === undefined ? {} : { directDomainTemplate: options.directDomainTemplate }),
+    ...(options.directDomainName === undefined ? {} : { directDomainName: options.directDomainName }),
+  });
+  if (result.kind === 'failed') {
+    const { at, leaf, stage, contact } = result.failure;
+    throw new AffiliationDirectDomainError(destinationId, featureDisplayName(leaf), at, stage, contact, options.operation);
+  }
+  if (!options.promoted) return result.kind === 'materialized' ? result.project.histories : histories;
+  if (
+    result.kind !== 'materialized' ||
+    featureKindAt(result.project.histories, destinationId, anchorTime, calendar) !== FEATURE_KIND.Aggregate
+  ) {
+    // 確定の年に子を持つ末端のはずなのに、作り替える錨が無かった。提案と食い違っている。
+    throw new Error(`U44: could not materialize the direct domain of ${idToString(destinationId)} over time`);
+  }
+  return result.project.histories;
+}
+
 /**
  * Apply an 所属変更 (reparent / affiliation-change) proposal to the project at the
  * anchor time (FR-46〜FR-49 / FR-94, 教訓 5.11 / 5.20 / 5.23). It mirrors
@@ -2445,33 +2557,15 @@ export function applyAffiliationProposal(
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);
-    const reused = directDomainToReuse(root.histories, leafId, movedIds, calendar)?.featureId;
-    const result = tryMaterializeDirectDomainOverTime(
-      withHistories(root, histories),
-      leafId,
-      calendar,
-      {
-        avoidIds: idsBeforeEdit(),
-        historiesBefore: root.histories,
-        ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),
-        ...(template === undefined ? {} : { directDomainTemplate: template }),
-        ...(snapshot.directDomainNameOverride === undefined
-          ? {}
-          : { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }),
-      },
-    );
-    if (result.kind === 'failed') {
-      const { at, leaf, stage, contact } = result.failure;
-      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage, contact);
-    }
-    if (
-      result.kind !== 'materialized' ||
-      featureKindAt(result.project.histories, leafId, anchorTime, calendar) !== FEATURE_KIND.Aggregate
-    ) {
-      // 確定の年に子を持つ末端のはずなのに、作り替える錨が無かった。提案と食い違っている。
-      throw new Error(`U44: affiliation could not materialize the direct domain of ${idToString(leafId)} over time`);
-    }
-    histories = result.project.histories;
+    histories = materializeDestinationDirectDomain(root, histories, leafId, movedIds, anchorTime, calendar, {
+      promoted: true,
+      avoidIds: idsBeforeEdit(),
+      operation: MSG_AFFILIATION_COMMAND_LABEL,
+      ...(template === undefined ? {} : { directDomainTemplate: template }),
+      ...(snapshot.directDomainNameOverride === undefined
+        ? {}
+        : { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }),
+    });
   }
   const touchedParents = new Set<FeatureId>();
   for (const plan of carryPlans) {
@@ -2519,26 +2613,11 @@ export function applyAffiliationProposal(
     }
   }
   for (const parentId of laterLeafParents) {
-    const revertsToLeaf = histories.some((h) =>
-      h.series.entries.some(
-        (e) =>
-          compareTime(e.start, anchorTime, calendar) >= 0 &&
-          e.anchor.snapshot.features.some((f) => f.id === parentId && f.kind === FEATURE_KIND.Leaf),
-      ),
-    );
-    if (!revertsToLeaf) continue;
-    const ownedBefore = directDomainToReuse(root.histories, parentId, movedIds, calendar)?.featureId;
-    const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), parentId, calendar, {
-      notBefore: anchorTime,
+    histories = materializeDestinationDirectDomain(root, histories, parentId, movedIds, anchorTime, calendar, {
+      promoted: false,
       avoidIds: idsBeforeEdit(),
-      historiesBefore: root.histories,
-      ...(ownedBefore !== undefined ? { reuseDirectDomainId: ownedBefore } : {}),
+      operation: MSG_AFFILIATION_COMMAND_LABEL,
     });
-    if (result.kind === 'failed') {
-      const { at, leaf, stage, contact } = result.failure;
-      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage, contact);
-    }
-    if (result.kind === 'materialized') histories = result.project.histories;
   }
 
   // 4. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。手順 2 の書き込みは移す地物

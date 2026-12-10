@@ -27,7 +27,7 @@
 
 import { createBasicAttributes, envelopeOfPeriods, type BasicAttributes, type ColorInfo } from '../attributes';
 import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinate } from '../geo/index';
-import { countLongEdgesInMultiPolygon, subdivideLongEdges } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
 import { vertexCoordKey } from '../vertex-weld';
 import { union, BOOLEAN_OP_STATUS } from '../geometry/boolean-ops';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
@@ -56,7 +56,9 @@ import { type WorldCoordinate } from '../coordinate';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
 import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
+import { affiliationRejectMessage } from '../affiliation/messages';
 import { aggregatesEmptiedByMove } from '../affiliation/emptied-parents';
+import { mergeParentVerdict } from './candidates';
 import {
   MERGE_LATER_ANCHORS,
   PROPERTY_DECISION,
@@ -155,6 +157,11 @@ export interface MergeProposal {
   readonly vertexRemap: VertexRemap;
   /** 結合で消える地物（`deletedIds`）の後の年の錨の扱い（B218。`decision.ts` の {@link MERGE_LATER_ANCHORS}）。 */
   readonly laterAnchors: MergeLaterAnchors;
+  /**
+   * 結果地物の置き場（形を持つ末端）を集約地物 ＋ 直轄領に作り替えるときの、直轄領の名前（ダイアログの欄で付けた名前。
+   * B249。所有者の答え 2026-12-10。所属変更の `AffiliationProposal.directDomainNameOverride` と同じ）。無ければ既定の名前。
+   */
+  readonly directDomainNameOverride?: string;
 }
 
 export interface MergeRejected {
@@ -163,11 +170,14 @@ export interface MergeRejected {
    * 機械可読な拒否種別。事前条件由来 ({@link MergeRejectKind}) に加え、組み立て段階で
    * 起きうる拒否をここに並べる。`'long-edge'` は「1 辺で経度 180 度以上を渡る辺」ができた
    * 場合 (N-51 / 技術方針 §6.8) — 保存形式が表現できない形なので確定させない。
+   * `'parent'` は結果地物の上位領域にできない地物を選んだ場合 (点情報・線情報・直轄領・結合対象の下位領域。
+   * 候補の一覧と同じ述語 `mergeParentVerdict`。B249) — `detail.reason` に所属変更の拒否種別を持つ。
    */
   readonly kind:
     | MergeRejectKind
     | 'union-rejected'
     | 'long-edge'
+    | 'parent'
     | 'inherit-source'
     | 'hierarchy'
     | 'internal';
@@ -284,6 +294,12 @@ function unionLeafShapes(
 ):
   | { readonly ok: true; readonly area: GeoMultiPolygon }
   | { readonly ok: false } {
+  // 和が消した一直線上の頂点を挿し直す候補（対象の末端が引く頂点の座標）。
+  const keepPoints: WorldCoordinate[] = [];
+  for (const vid of collectLeafVertexIds(forest, leafIds)) {
+    const vertex = getVertex(store, vid);
+    if (vertex !== undefined) keepPoints.push(vertex.coordinate);
+  }
   let acc: GeoMultiPolygon = [];
   for (const id of leafIds) {
     const f = forest.byId.get(id);
@@ -301,16 +317,30 @@ function unionLeafShapes(
     // leaf's own when the accumulator is empty) through the single alignment source
     // of truth before the op. For single-branch (non-seam) inputs this is the
     // identity, so the common case is unchanged.
-    // 途中の和に長い辺があると、整列で別の形になるので先に刻む（B105）。基準も刻んだ形から決める
-    // （長い辺のままだと裏回りの範囲の中央になり、次の面が別の周へ行く）。最後の和の長い辺は刻まずに
-    // 返す（呼び出し側が結合を断る）。
+    // 途中の和に長い辺が残っていると、整列で別の形になるので先に刻む（B105）。基準も刻んだ形から
+    // 決める（長い辺のままだと裏回りの範囲の中央になり、次の面が別の周へ行く）。最後の和の長い辺は
+    // 刻まずに返す（呼び出し側が結合を断る）。
     const kept = subdivideLongEdges(acc);
     const ref = acc.length > 0 ? referenceLonForMultiPolygon(kept) : referenceLonForMultiPolygon(area);
     const merged = union(alignMultiPolygon(kept, ref), alignMultiPolygon(area, ref));
     if (merged.status === BOOLEAN_OP_STATUS.Rejected) return { ok: false };
-    acc = merged.result;
+    acc = withDroppedPointsRestored(merged.result, keepPoints);
   }
   return { ok: true, area: acc };
+}
+
+/**
+ * 和の結果に長い辺があれば、和が消した一直線上の元の頂点を元の座標で辺へ挿し直す（B265。分け残しの
+ * `subtractAcrossSeam` と同じ作法）。対象の末端はどれも長い辺を持たないので、和の長い辺は和が途中の
+ * 頂点を消してできたもので、挿し直すと消える（南極点の行で世界を一周する面と隣の結合）。同じ座標へ
+ * 戻すので、頂点の使い回し（{@link buildExistingSeed}）で同じ id に当たる。長い辺が無い和は挿し直さない
+ * （普通の結合の頂点の数を変えない）。
+ */
+function withDroppedPointsRestored(
+  mp: GeoMultiPolygon,
+  keepPoints: readonly WorldCoordinate[],
+): GeoMultiPolygon {
+  return countLongEdgesInMultiPolygon(mp) > 0 ? restoreDroppedPoints(mp, keepPoints) : mp;
 }
 
 /**
@@ -504,6 +534,8 @@ export interface BuildMergeProposalInput {
   readonly reusable?: VertexReuseCheck;
   /** 結合で消える地物の後の年の錨の扱い（B218）。省略時は「結合した年で終わらせる」。 */
   readonly laterAnchors?: MergeLaterAnchors;
+  /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。空文字は「指定なし」。 */
+  readonly directDomainNameOverride?: string;
 }
 
 /**
@@ -545,6 +577,20 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
   const uniqueTargets = [...new Set(targetIds)];
   const mergeKind = classifyMerge(forest, uniqueTargets);
 
+  // 結果地物の上位領域の確定前検証 (候補の一覧と同じ述語, 教訓 5.26。B249)。ダイアログの候補に出ない地物
+  // (点情報・線情報・直轄領・結合対象の下位領域) を、ダイアログを通らない呼び出しでも上位領域にしない。新しく作る
+  // 上位領域を既にある地物の下に置くときは、その置き場を見る。
+  const gainingParentId = mergeGainingParentId(parentDecision);
+  if (gainingParentId !== undefined) {
+    const parentVerdict = mergeParentVerdict(forest, uniqueTargets, gainingParentId);
+    if (!parentVerdict.ok) {
+      return reject('parent', affiliationRejectMessage(parentVerdict.reason), {
+        parentId: gainingParentId,
+        reason: parentVerdict.reason,
+      });
+    }
+  }
+
   // プロパティ実体化 (FR-52)。
   const propsResult = resolvePropertyDecision(byId, propertyDecision);
   if (!propsResult.ok) return propsResult.rejection;
@@ -559,7 +605,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
   // 結ぶ対象を失って下位領域を全て失う上位領域は、所属変更と同じく自動で消える（結果の地物を下位領域に
   // 得る既にある地物は空にならない）。押す前の板の予告も同じ 1 本で数える（教訓 5.26）。
   const emptied = new Set<FeatureId>(
-    aggregatesEmptiedByMove(features, uniqueTargets, mergeGainingParentId(parentDecision)),
+    aggregatesEmptiedByMove(features, uniqueTargets, gainingParentId),
   );
 
   const resultFeatureId = ids.nextFeatureId();
@@ -588,8 +634,16 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
           realizedParent,
           emptied,
         );
-  if (assembled.status !== MERGE_STATUS.Proposal || input.laterAnchors === undefined) return assembled;
-  return { status: MERGE_STATUS.Proposal, proposal: { ...assembled.proposal, laterAnchors: input.laterAnchors } };
+  if (assembled.status !== MERGE_STATUS.Proposal) return assembled;
+  const nameOverride = input.directDomainNameOverride?.trim() ?? '';
+  return {
+    status: MERGE_STATUS.Proposal,
+    proposal: {
+      ...assembled.proposal,
+      ...(input.laterAnchors === undefined ? {} : { laterAnchors: input.laterAnchors }),
+      ...(nameOverride === '' ? {} : { directDomainNameOverride: nameOverride }),
+    },
+  };
 }
 
 /** 結果地物 (および新規上位領域) の存在期間 = 対象群の包絡。 */
@@ -631,11 +685,13 @@ function assembleLeafOnly(
     return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
   }
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
-  // なるので、頂点を採番する前にここで断る。`unioned.area` は `unionLeafShapes` が 1 本の
-  // 枝へ寄せた後の **連続経度** の値であり、代表値へ畳むのは buildShapeFromMultiPolygon の
-  // 中である。代表値の列に掛けると正常な日付変更線またぎ (179° → −179°) が 358° と出て
-  // 誤爆するので、必ず畳む前のこの位置で見る。述語は `domain/geo/long-edge.ts` の 1 本
-  // だけを呼ぶ (教訓 5.29 単一真実源)。
+  // なるので、頂点を採番する前にここで断る。和が一直線上の頂点を消してできた長い辺は
+  // `unionLeafShapes` が元の頂点を挿し直して消す（B265）ので、ここに届くのは、挿し直しても
+  // 残る長い辺（格子の上でちょうど一直線ではない点を和が消した場合など）。`unioned.area` は
+  // `unionLeafShapes` が 1 本の枝へ寄せた後の **連続経度** の値であり、代表値へ畳むのは
+  // buildShapeFromMultiPolygon の中である。代表値の列に掛けると正常な日付変更線またぎ
+  // (179° → −179°) が 358° と出て誤爆するので、必ず畳む前のこの位置で見る。述語は
+  // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
   if (countLongEdgesInMultiPolygon(unioned.area) > 0) {
     return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
   }
@@ -844,6 +900,8 @@ export interface MergeSnapshot {
   readonly survivedTouchedIds: readonly FeatureId[];
   readonly vertexRemap: VertexRemap;
   readonly laterAnchors: MergeLaterAnchors;
+  /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。 */
+  readonly directDomainNameOverride?: string;
 }
 
 /** 編集案を U13 スナップショット値へ詰める。純粋。 */
@@ -860,6 +918,9 @@ export function toMergeSnapshot(proposal: MergeProposal): MergeSnapshot {
     survivedTouchedIds: proposal.survivedTouchedIds,
     vertexRemap: proposal.vertexRemap,
     laterAnchors: proposal.laterAnchors,
+    ...(proposal.directDomainNameOverride === undefined
+      ? {}
+      : { directDomainNameOverride: proposal.directDomainNameOverride }),
   };
 }
 

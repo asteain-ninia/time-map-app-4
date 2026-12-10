@@ -265,7 +265,8 @@ function runGuarded<S, Snapshot>(
  * 確定の口が投げた例外を断りに変える（{@link runGuarded} と {@link runResolutionsGuarded} の 2 か所が
  * 同じ 1 本を使う。片方だけ直すと、競合を解決したあとの確定だけ別の文になる）。
  *
- * 所属変更が後の年の形から直轄領を作れないとき（`AffiliationDirectDomainError`）と、結合の結果地物を置く
+ * 所属変更が後の年の形から直轄領を作れないとき・結合の結果地物の置き場から直轄領を作れないとき
+ * （`AffiliationDirectDomainError`）と、結合の結果地物を置く
  * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）は、利用者が
  * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。直轄領を作れない原因が、
  * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。ほかは想定外なので、
@@ -278,11 +279,12 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
       kind: REJECTION_KIND.ConstraintViolation,
       message:
         error.midEdge === undefined
-          ? msgAffiliationLaterDirectDomain(formatTimePoint(error.at), error.featureName)
+          ? msgAffiliationLaterDirectDomain(formatTimePoint(error.at), error.featureName, error.operation)
           : msgAffiliationMidEdgeVertex(
               error.midEdge.vertexOwnerName,
               error.midEdge.edgeOwnerName,
               formatTimePoint(error.at),
+              error.operation,
             ),
       detail: error.message,
     };

@@ -8,7 +8,9 @@
 import { planAggregateMove, type AggregateMovePlan } from '../../domain/editing/move';
 import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
+import { liesMidEdge } from '../../domain/knife/split-geometry';
 import type { DomainProject } from '../../domain/persistence/index';
+import type { Shape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -82,6 +84,11 @@ export function directAggregateMoveResult(plan: AggregateMovePlan): AggregateMov
  * 重なりの解決を通った確定の結果を、確定の前後の根から数える。頂点が動くだけなら面の `shape` は同じ
  * オブジェクトのままで、解決が削ると新しい `shape` になる。押した年だけでなく、書き換わった後の年の
  * 錨も見る（後の年にだけ重なる相手のために、その年から削ることがある）。
+ *
+ * 優先した面の `shape` も新しくなることがある: 削った面の角が優先した面の辺の途中に乗ると、解決はその辺にも
+ * 同じ頂点を入れて共有頂点にする（B198。`consistency-binding.ts` の `shareTrimmedCorners`）。輪の数と元の
+ * 頂点の並びが同じで、増えた頂点がどれも元の辺の途中に乗っているだけなら、形は削られていないので数えない
+ * （{@link onlyMidEdgeInsertions}）。
  */
 export function resolvedAggregateMoveResult(
   before: DomainProject,
@@ -101,7 +108,12 @@ export function resolvedAggregateMoveResult(
       for (const feature of entry.anchor.snapshot.features) {
         if (!leafIds.has(feature.id) || feature.kind !== FEATURE_KIND.Leaf || trimmed.has(feature.id)) continue;
         const prior = featuresAt(before, entry.start).find((f) => f.id === feature.id);
-        if (prior === undefined || prior.kind !== FEATURE_KIND.Leaf || prior.shape !== feature.shape) {
+        if (
+          prior === undefined ||
+          prior.kind !== FEATURE_KIND.Leaf ||
+          (prior.shape !== feature.shape &&
+            !onlyMidEdgeInsertions(prior.shape, feature.shape, verticesAt(after, entry.start)))
+        ) {
           trimmed.add(feature.id);
         }
       }
@@ -120,6 +132,45 @@ export function resolvedAggregateMoveResult(
     trimmedLeafCount: trimmed.size,
     fixedVertexCount: plan.fixedVertexIds.filter((id) => cited.has(id)).length,
   };
+}
+
+/**
+ * `next` が `prior` の輪の辺の途中に頂点を入れただけの形か。輪の数が同じで、輪ごとに元の頂点が同じ巡りで
+ * 全部残り、増えた頂点はどれも、挟んでいる元の 2 頂点を結ぶ辺の途中に乗っている（判定は分割の切り口と同じ
+ * `liesMidEdge`。座標は `store`＝確定した後のその年の頂点）。削りは面積を減らすので、元の頂点を落とすか、
+ * 元の辺から外れた角を作るか、輪を足すかのどれかになり、この形にはならない。
+ */
+function onlyMidEdgeInsertions(prior: Shape, next: Shape, store: VertexStore): boolean {
+  if (prior.rings.length !== next.rings.length) return false;
+  return prior.rings.every((ring, i) => ringOnlyGainsMidEdge(ring.vertexIds, next.rings[i]!.vertexIds, store));
+}
+
+function ringOnlyGainsMidEdge(prior: readonly VertexId[], next: readonly VertexId[], store: VertexStore): boolean {
+  if (prior.length === 0) return next.length === 0;
+  const start = next.indexOf(prior[0]!);
+  if (start < 0) return false;
+  const original = new Set(prior);
+  const between: VertexId[] = [];
+  let p = 0;
+  for (let k = 1; k <= next.length; k += 1) {
+    const id = next[(start + k) % next.length]!;
+    if (!original.has(id)) {
+      between.push(id);
+      continue;
+    }
+    const q = (p + 1) % prior.length;
+    if (id !== prior[q]) return false;
+    const a = getVertex(store, prior[p]!);
+    const b = getVertex(store, prior[q]!);
+    if (a === undefined || b === undefined) return false;
+    for (const added of between) {
+      const v = getVertex(store, added);
+      if (v === undefined || !liesMidEdge(v.coordinate, a.coordinate, b.coordinate)) return false;
+    }
+    between.length = 0;
+    p = q;
+  }
+  return p === 0;
 }
 
 /**

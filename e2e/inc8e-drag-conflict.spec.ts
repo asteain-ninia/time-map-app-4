@@ -33,6 +33,7 @@ import {
   DEFAULT_FACE_HALF,
   drawFace,
   enterEditMode,
+  expectKeptWithSharedCorners,
   jumpToYear,
   launchApp,
   launchAppWithProject,
@@ -260,14 +261,20 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       expect(await projectStats(page)).toEqual(statsBefore);
       await expect(page.getByTestId('app-active-feature')).toHaveText(capeId);
 
-      // もう一度同じドラッグをして、島を残す → 岬が島の分だけ欠ける。
+      // もう一度同じドラッグをして、島を残す → 岬が島の分だけ欠ける。島の輪郭は変わらず、岬の 2 つの
+      // 切り口の角が島の辺の途中に共有頂点として入る（B198 の残り）。
       await drag(page, cx - 100, cy, cx + 150, cy);
       await expect(page.getByTestId('conflict-dialog')).toBeVisible();
       await keepFace(page.getByTestId('conflict-rows').locator('li').first(), '島');
       await page.getByTestId('conflict-apply').click();
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       const after = await drawnShapes(page);
-      expect(after[islandId]).toEqual(before[islandId]);
+      await expectKeptWithSharedCorners(
+        page,
+        { id: islandId, before: before[islandId]!, after: after[islandId]! },
+        capeId,
+        2,
+      );
       expect(after[capeId]!.flat().length).toBeGreaterThanOrEqual(1);
       expect(after[capeId]).not.toEqual(before[capeId]);
     } finally {
@@ -330,11 +337,12 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       await expect(row.getByTestId('conflict-row-features')).toContainText('D');
       await expect(page.getByTestId('conflict-rows').locator('li')).toHaveCount(1);
 
+      // D を残す: D の輪郭は変わらず、B の 2 つの切り口の角が D の辺の途中に共有頂点として入る（B198 の残り）。
       await keepFace(row, 'D');
       await page.getByTestId('conflict-apply').click();
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       const after = await drawnShapes(page);
-      expect(after[dId]).toEqual(before[dId]);
+      await expectKeptWithSharedCorners(page, { id: dId, before: before[dId]!, after: after[dId]! }, bId, 2);
       expect(after[bId]).not.toEqual(before[bId]);
       expect(after[aId]).not.toEqual(before[aId]);
     } finally {
@@ -440,11 +448,17 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const row = page.getByTestId('conflict-rows').locator('li').first();
       await expect(row.getByTestId('conflict-row-features')).toContainText('湾');
       await expect(row.getByTestId('conflict-row-features')).toContainText('島');
+      // 島を残す: 島の輪郭は変わらず、湾の穴の 2 つの切り口の角が島の辺の途中に共有頂点として入る（B198 の残り）。
       await keepFace(row, '島');
       await page.getByTestId('conflict-apply').click();
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       const after = await drawnShapes(page);
-      expect(after[islandId]).toEqual(before[islandId]);
+      await expectKeptWithSharedCorners(
+        page,
+        { id: islandId, before: before[islandId]!, after: after[islandId]! },
+        bayId,
+        2,
+      );
       expect(after[bayId]).not.toEqual(before[bayId]);
     } finally {
       await app.close();
@@ -480,11 +494,17 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const row = page.getByTestId('conflict-rows').locator('li').first();
       await expect(row.getByTestId('conflict-row-features')).toContainText('アルラーク国');
       await expect(row.getByTestId('conflict-row-features')).toContainText('島');
+      // 島を残す: 島の輪郭は変わらず、飛び地の 2 つの切り口の角が島の辺の途中に共有頂点として入る（B198 の残り）。
       await keepFace(row, '島');
       await page.getByTestId('conflict-apply').click();
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       const after = await drawnShapes(page);
-      expect(after[islandId]).toEqual(before[islandId]);
+      await expectKeptWithSharedCorners(
+        page,
+        { id: islandId, before: before[islandId]!, after: after[islandId]! },
+        arlakId,
+        2,
+      );
       expect(after[arlakId]).not.toEqual(before[arlakId]);
     } finally {
       await app.close();

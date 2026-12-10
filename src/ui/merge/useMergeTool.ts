@@ -187,6 +187,7 @@ export interface UseMergeToolActions {
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
     laterAnchors?: MergeLaterAnchors,
+    options?: { readonly directDomainNameOverride?: string },
   ) => void;
   /**
    * Build a「新規プロパティ」decision from a name only (FR-52 新規入力). The dialog stays
@@ -349,7 +350,12 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   // hardcoded behaviour when the user just confirms; the geometry (末端のみ論理和 / 集約のみ
   // 平坦化 / 混在) is decided inside buildMergeProposal. Re-validates again (教訓 5.26).
   const confirmWith = useCallback(
-    (parentDecision: ParentDecision, propertyDecision: PropertyDecision, laterAnchors?: MergeLaterAnchors): void => {
+    (
+      parentDecision: ParentDecision,
+      propertyDecision: PropertyDecision,
+      laterAnchors?: MergeLaterAnchors,
+      options?: { readonly directDomainNameOverride?: string },
+    ): void => {
       // 読み込みの間は局面を変えない（確定の手続きで断ると断りの画面へ移り、選んだ対象を捨てることになる）。
       if (refuseCommit?.() === true) return;
       const features = resolveFeatures();
@@ -369,6 +375,9 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         ids,
         ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
         ...(laterAnchors === undefined ? {} : { laterAnchors }),
+        ...(options?.directDomainNameOverride === undefined
+          ? {}
+          : { directDomainNameOverride: options.directDomainNameOverride }),
       });
       if (result.status === MERGE_STATUS.Rejected) {
         setMessage(rejectionMessage(result));

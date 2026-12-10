@@ -22,7 +22,6 @@ import {
   type MergeProposal,
 } from './proposal';
 import { parentNone, propertyNew } from './decision';
-import { MSG_MERGE_LONG_EDGE } from './messages';
 import { makeIdPorts, COLOR } from './fixtures';
 import { createBasicAttributes } from '../attributes';
 
@@ -334,11 +333,36 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
 // 1 辺で 180 度以上を渡る形は保存して読み直すと必ず別の形になる。追加の道具では既に
 // 断っているので、結合でも同じ関門を通す (増分 3 の手直し / 教訓 5.29 単一真実源)。
 
-describe('U30 結合 — 1 辺で経度 180 度以上を渡る結果は断る (N-51)', () => {
-  it('横長の面どうしを結合すると、外周が 1 本の長い辺に化けるので断られる', () => {
+/** 結果の末端地物を保存の値から読み直し、連続へ戻した形の面積（外周は足し、穴は引く）。 */
+function resultAreaAfterReload(p: MergeProposal): number {
+  const leaf = p.nextFeatures.find((f) => f.id === p.resultFeatureId) as LeafFeature;
+  const mp = alignMultiPolygon(resolveLeafShape(leaf.shape, p.nextVertices)!);
+  let area = 0;
+  for (const poly of mp) {
+    poly.forEach((ring, r) => {
+      let s = 0;
+      ring.forEach((q, i) => {
+        const n = ring[(i + 1) % ring.length]!;
+        s += q.lon * n.lat - n.lon * q.lat;
+      });
+      area += (r === 0 ? 1 : -1) * Math.abs(s / 2);
+    });
+  }
+  return area;
+}
+
+/** 結果の末端地物が引く頂点の id。 */
+function resultVertexIds(p: MergeProposal): ReadonlySet<VertexId> {
+  const leaf = p.nextFeatures.find((f) => f.id === p.resultFeatureId) as LeafFeature;
+  return new Set(leaf.shape.rings.flatMap((r) => r.vertexIds));
+}
+
+describe('U30 結合 — 和が消した一直線上の頂点を挿し直し、長い辺を作らない (N-51・B265)', () => {
+  it('横長の面どうしを結合しても、外周が 1 本の長い辺に化けず、形と頂点の id が残る', () => {
     // A は経度 [-170,0]、B は [0,170]。どちらも途中に頂点があるので 1 辺は 90 度以下 ――
-    // それぞれ単体では保存できる形である。ところが論理和は一直線上に並ぶ途中の頂点を
-    // 落とすので、結合後の下辺・上辺が −170°→170° の「1 本で 340 度」になってしまう。
+    // それぞれ単体では保存できる形である。論理和は一直線上に並ぶ途中の頂点を落とすので、
+    // そのままでは結合後の下辺・上辺が −170°→170° の「1 本で 340 度」になる。元の頂点を
+    // 挿し直すので、辺は 90 度以下のまま、保存の値から読み直しても形が変わらない。
     const a = quadLeaf('wa', [
       createCoordinate(-170, 0),
       createCoordinate(-90, 0),
@@ -368,11 +392,53 @@ describe('U30 結合 — 1 辺で経度 180 度以上を渡る結果は断る (N
       ids: makeIdPorts('wide'),
     });
 
-    expect(result.status).toBe(MERGE_STATUS.Rejected);
-    if (result.status === MERGE_STATUS.Rejected) {
-      expect(result.kind).toBe('long-edge');
-      expect(result.message).toBe(MSG_MERGE_LONG_EDGE);
-    }
+    const proposal = proposalOf(result);
+    expect(resultAreaAfterReload(proposal)).toBeCloseTo(340 * 10, 6);
+    const ids = resultVertexIds(proposal);
+    for (const id of ['wa-v1', 'wa-v4', 'wb-v1', 'wb-v4']) expect(ids.has(asVertexId(id))).toBe(true);
+  });
+
+  it('南極点の行で世界を一周する面と、その隣の面を結合できる（実データの area-188 の形）', () => {
+    // P は経度 -180..179 を一周し、南は緯度 -90 の行を 90 度ごとの頂点で戻る。Q は P の北の辺の
+    // 一部を共有する隣。和は緯度 -90 の行の途中の頂点を落とし、179°→−180° の 1 本（359 度）にする。
+    const p = quadLeaf('pole', [
+      createCoordinate(-180, -70),
+      createCoordinate(-90, -65),
+      createCoordinate(0, -70),
+      createCoordinate(90, -65),
+      createCoordinate(179, -70),
+      createCoordinate(179, -90),
+      createCoordinate(90, -90),
+      createCoordinate(0, -90),
+      createCoordinate(-90, -90),
+      createCoordinate(-180, -90),
+    ]);
+    const q = quadLeaf('north', [
+      createCoordinate(-90, -65),
+      createCoordinate(-90, -50),
+      createCoordinate(0, -50),
+      createCoordinate(0, -70),
+    ]);
+
+    const result = buildMergeProposal({
+      features: [p.feature, q.feature],
+      vertices: storeOf(p, q),
+      targetIds: [p.feature.id, q.feature.id],
+      parentDecision: parentNone,
+      propertyDecision: propertyNew({
+        attributes: createBasicAttributes('merged', 0, 100),
+        color: COLOR,
+      }),
+      ids: makeIdPorts('pole'),
+    });
+
+    const proposal = proposalOf(result);
+    // P: 北の折れ線と緯度 -90 の間（台形 4 つと 89 度幅の台形 1 つ）。Q: 北の台形。
+    const pArea = 90 * (20 + 25) / 2 + 90 * (25 + 20) / 2 + 90 * (20 + 25) / 2 + 89 * (25 + 20) / 2;
+    const qArea = 90 * (15 + 20) / 2;
+    expect(resultAreaAfterReload(proposal)).toBeCloseTo(pArea + qArea, 6);
+    const ids = resultVertexIds(proposal);
+    for (const id of ['pole-v6', 'pole-v7', 'pole-v8']) expect(ids.has(asVertexId(id))).toBe(true);
   });
 
   it('日付変更線をまたいで隣り合う面どうしの結合は断られない (誤爆防止)', () => {

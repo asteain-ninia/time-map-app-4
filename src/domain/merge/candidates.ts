@@ -2,9 +2,11 @@
 //
 // UI ダイアログへ供給する構造化データ (選択肢の候補集合) を純粋関数で算出する。
 // ダイアログの描画自体は UI 層の責務 (スコープ外)。本 module は:
-//   1. 親候補列挙: 対象時間に存在し、結果地物の上位領域として整合する (循環を生まない)
-//      既存面情報を列挙する。結合対象 (畳まれる側・継続する下位側) は上位候補に含めない
-//      (結果地物の上位がその下位になると階層が壊れるため)。
+//   1. 親候補列挙: 対象時間に存在し、結果地物の上位領域になれる既存の地物を列挙する。判定は所属変更の候補と
+//      同じ述語 (`affiliation/candidates.ts` の `isLegalNewParent`) を結合対象のそれぞれに当てる (B249。所有者の
+//      答え 2026-12-10「所属変更フローと同じにする」)。結合対象とその下位領域 (結果地物の上位がその下位になると
+//      階層が壊れる)、点情報・線情報 (面積を持たない)、直轄領 (さらに子を入れると直轄領の鎖が伸びる) は出さない。
+//      末端地物は出す (選ぶと、確定が集約地物と直轄領に作り替える。所属変更と同じ)。
 //   2. プロパティ引き継ぎ元候補列挙: 結合対象のうちプロパティ引き継ぎ元として選べる
 //      地物を列挙する。
 //
@@ -15,6 +17,7 @@
 // 結合の前提の判定 precondition.ts と同じ理由)。切り口に居る地物どうしは、その時間に
 // 両方とも存在するので、存在期間の重なりの判定も要らない。
 
+import { isLegalNewParent, type LegalityVerdict } from '../affiliation/candidates';
 import { featureDisplayName, type Feature } from '../feature';
 import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
@@ -27,41 +30,47 @@ export interface MergeCandidate {
 }
 
 /**
- * 親候補から除外すべき ID 集合: 結合対象すべてと、その全下位領域 (循環安全に列挙)。
- * 結果地物の下位になる集合を上位候補に含めると、結果地物→親→…→結合対象 という縦の
- * 巻き込み (循環/包含破壊) を生むため除外する。descendantIds は visited 集合で再入を
- * 遮断し壊れたデータでも有限終了する (教訓 5.28)。
+ * `candidateId` が結合の結果地物の上位領域になれるか (FR-52)。結合対象のそれぞれについて、所属変更の候補と同じ
+ * 述語 {@link isLegalNewParent} を当て、最初に断られた理由を返す (結果地物は結合対象の全部を引き継ぐので、
+ * どの対象にとっても合法な上位領域でなければならない)。`forest` は対象時間の切り口から組んだもの。
+ * `descendantsOf` は結合対象ごとの下位領域の集合 (一覧を算出するときに一度だけ数えて渡す。省略時は内部で数える)。
+ * 候補の一覧 ({@link allowedMergeParentCandidates}) と提案の組み立ての確定前検証 (`proposal.ts`) が同じ 1 本を
+ * 使う (教訓 5.26)。
  */
-function excludedParentIds(forest: Forest, targetIds: readonly FeatureId[]): ReadonlySet<FeatureId> {
-  const excluded = new Set<FeatureId>();
-  for (const id of targetIds) {
-    excluded.add(id);
-    for (const d of descendantIds(forest, id)) excluded.add(d);
+export function mergeParentVerdict(
+  forest: Forest,
+  targetIds: readonly FeatureId[],
+  candidateId: FeatureId,
+  descendantsOf?: ReadonlyMap<FeatureId, ReadonlySet<FeatureId>>,
+): LegalityVerdict {
+  for (const targetId of targetIds) {
+    const verdict = isLegalNewParent(forest, targetId, candidateId, descendantsOf?.get(targetId));
+    if (!verdict.ok) return verdict;
   }
-  return excluded;
+  return { ok: true };
 }
 
 /**
  * 親候補列挙 (公開する主関数の一つ): `(対象時間の切り口, 結合対象) → 合法な既存上位
- * 領域候補の ID と表示名のリスト` (FR-52)。
+ * 領域候補の ID と表示名のリスト` (FR-52)。判定は {@link mergeParentVerdict}。
  *
- * 候補は次をすべて満たす既存面情報:
- *   - 対象時間に存在する (= `features` に居る),
- *   - 結合対象でない・結合対象の下位領域でない (縦の巻き込み防止)。
- *
- * UI が候補を隠していても、確定前検証は別途事前条件 (precondition.ts) と確定後整合性
- * (U13 委譲) が走るため、不正候補が入っても拒否される (教訓 5.26)。
+ * UI が候補を隠していても、提案の組み立て (`buildMergeProposal`) が同じ述語で確定前に
+ * 断る (教訓 5.26)。
  */
 export function allowedMergeParentCandidates(
   features: readonly Feature[],
   targetIds: readonly FeatureId[],
 ): MergeCandidate[] {
   const forest = buildForest(features);
-  const excluded = excludedParentIds(forest, targetIds);
+  // 結合対象ごとの下位領域は候補に依らないので一度だけ数える (候補ごとに数え直すと O(n²) になる)。
+  // descendantIds は visited 集合で再入を遮断し壊れたデータでも有限終了する (教訓 5.28)。
+  const descendantsOf = new Map<FeatureId, ReadonlySet<FeatureId>>(
+    targetIds.map((id) => [id, new Set(descendantIds(forest, id))] as const),
+  );
 
   const out: MergeCandidate[] = [];
   for (const id of forest.orderedIds) {
-    if (excluded.has(id)) continue;
+    if (!mergeParentVerdict(forest, targetIds, id, descendantsOf).ok) continue;
     const f = forest.byId.get(id);
     if (f === undefined) continue;
     out.push({ featureId: id, displayName: featureDisplayName(f) });

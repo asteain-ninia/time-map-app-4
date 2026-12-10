@@ -28,6 +28,7 @@ import {
   type MergeIdPorts,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
+import { MSG_AFFILIATION_CYCLE } from '../../domain/affiliation/messages';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -123,14 +124,9 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
 }
 
 /** `year` 年に連合 A と連合 G を結合し、結果地物を `decision` に置く確定を、画面と同じ道で走らせる。 */
-function mergeAG(root: DomainProject, year: number, decision: ParentDecision): ProcessResult<DomainProject> {
-  let n = 0;
-  const ids: MergeIdPorts = {
-    nextFeatureId: () => asFeatureId(`R${String((n += 1))}`),
-    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
-  };
-  const merge = buildMergeProposal({
+/** 3200 年に連合 A と連合 G を結合する提案（`decision` に置く）。 */
+function proposeAG(root: DomainProject, year: number, decision: ParentDecision, ids: MergeIdPorts) {
+  return buildMergeProposal({
     features: featuresAt(root, year),
     vertices: createVertexStore(verticesAt(root, year)),
     targetIds: [fid('A'), fid('G')],
@@ -141,6 +137,16 @@ function mergeAG(root: DomainProject, year: number, decision: ParentDecision): P
     },
     ids,
   });
+}
+
+function mergeAG(root: DomainProject, year: number, decision: ParentDecision): ProcessResult<DomainProject> {
+  let n = 0;
+  const ids: MergeIdPorts = {
+    nextFeatureId: () => asFeatureId(`R${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
+    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
+  };
+  const merge = proposeAG(root, year, decision, ids);
   if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`結合の提案が断られた: ${JSON.stringify(merge)}`);
   return createLiveMergeBinding({
     getRoot: () => root,
@@ -193,11 +199,22 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     expectCycleRefusal(mergeAG(root, 3200, decision), 3400, 'agg-D');
   });
 
-  it('輪になる年が確定の年そのもの（D が 3200 年から Y の下）なら、置き場の候補に出ず、直接渡しても断る', () => {
+  it('輪になる年が確定の年そのもの（D が 3200 年から Y の下）なら、置き場の候補に出ず、直接渡しても提案の段で断る', () => {
     const root = world(3200, 'Y');
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     expect(allowedMergeParentCandidates(featuresAt(root, 3200), [fid('A'), fid('G')]).map((c) => String(c.featureId))).not.toContain('D');
-    expectCycleRefusal(mergeAG(root, 3200, parentExisting(fid('D'))), 3200, 'agg-D');
+    // 候補と同じ述語（所属変更の候補の述語。B249）で、提案の組み立てが断る。
+    const ids: MergeIdPorts = {
+      nextFeatureId: () => asFeatureId('R1'),
+      nextVertexId: () => asVertexId('mv-1'),
+      nextRingId: () => asRingId('mr-1'),
+    };
+    const merge = proposeAG(root, 3200, parentExisting(fid('D')), ids);
+    expect(merge.status).toBe(MERGE_STATUS.Rejected);
+    expect(merge.status === MERGE_STATUS.Rejected ? [merge.kind, merge.message] : null).toEqual([
+      'parent',
+      MSG_AFFILIATION_CYCLE,
+    ]);
   });
 
   it('D が Y の下に居たのが確定の年より前だけなら、断らない', () => {
