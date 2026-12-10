@@ -37,9 +37,10 @@ import {
   withAggregateChildIds,
   withParentId,
 } from '../feature';
-import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { materializeOwnSeries } from '../affiliation/materialize';
 import {
   isOrphanHistory,
+  liftGuestsOf,
   liftRecordsToOwnSeries,
   mergeRecordsIntoOwnSeries,
   scrubReferences,
@@ -351,12 +352,9 @@ function dropFeatures(
     firstOwned.add(h.featureId);
     return true;
   });
-  const residents = new Set<FeatureId>();
-  for (const id of drop) {
-    for (const r of residentFeatureIds(deduped, id)) if (!drop.has(r)) residents.add(r);
-  }
-  const source =
-    residents.size === 0 ? project.histories : materializeOwnSeries(deduped, residents, calendar).histories;
+  // 居候は自分の系列を持つもの（B238 の形）も含めて移す（`liftGuestsOf`）。消す地物自身が居候でも、移した系列は
+  // 下で消えるので、結果は変わらない。
+  const source = liftGuestsOf(deduped, drop, calendar);
   // Drop the histories owned by a removed feature (zombie-history prevention).
   const histories = source
     .filter((h) => !drop.has(h.featureId))
@@ -489,10 +487,10 @@ function removeEmptyAggregateIntervals(
   let histories: readonly FeatureHistory[] = project.histories;
   for (const id of ids) {
     if (emptyAggregateIntervals(histories, id, calendar).length === 0) continue;
-    // **切る前に、集約地物の錨に居候している地物を自分の系列へ起こす**（増分 7 の手直し 4 回目 #3。
-    // 存続期間の編集と同じ順）。起こさずに切ると、子でない居候の記録まで道連れに消えていた。
-    const residents = residentFeatureIds(histories, id);
-    if (residents.length > 0) histories = materializeOwnSeries(histories, residents, calendar).histories;
+    // **切る前に、集約地物の錨に居候している地物を自分の系列へ移す**（増分 7 の手直し 4 回目 #3。
+    // 存続期間の編集と同じ順・同じ 1 本 `liftGuestsOf`）。移さずに切ると、子でない居候の記録まで道連れに消えていた
+    // （自分の系列を持つ居候＝B238 の形も同じ）。
+    histories = liftGuestsOf(histories, [id], calendar);
     const intervals = emptyAggregateIntervals(histories, id, calendar);
     if (intervals.length === 0) continue;
     const index = histories.findIndex((h) => h.featureId === id);

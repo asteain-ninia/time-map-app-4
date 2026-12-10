@@ -425,3 +425,103 @@ describe('F4 全部の年から削除で途中の年から消える上位領域�
     expectSameAsVanish(root, [p, u]);
   });
 });
+
+// --- 自分の歴史の錨を持つ居候（B238 の形） ---------------------------------------------
+//
+// 1 つの地物の記録が、自分の歴史の錨と、ほかの地物の歴史の錨に年を分けて置かれた形（B238）。開くときの自動の揃えは、
+// ファイルのどこかに揃えると片方を捨てる形があると当てないので、この形のまま開くことがある。ほかの地物の歴史の錨を
+// 切る・落とす確定は、そこに居候している記録を、自分の歴史の錨へ移してから切る（道連れに消さない）。
+
+/** 面 `id` の、名前を `name` に替えた記録。 */
+function namedTile(id: string, x: number, name: string, parent?: string): { feature: Feature; vertices: Vertex[] } {
+  const t = leafTile(id, x, 0, 10, 10, parent);
+  return { feature: withAttributes(t.feature, createBasicAttributes(name, 0, 1)), vertices: t.vertices };
+}
+
+/**
+ * 面 X の自分の歴史の錨は 0〜1500 年。1500 年からの X の記録（名前 X-1500）は、面 P の 1500 年の歴史の錨に載る。
+ * `pAt1500` が偽なら、P は 1500 年の歴史の錨に載らない（形を無くした年の錨に X だけが残る形）。
+ */
+function guestInLeaf(pAt1500: boolean): DomainProject {
+  const a = leafTile('A', 0, 0, 10, 10);
+  const p = leafTile('P', 10, 0, 10, 10);
+  const x = leafTile('X', 30, 0, 10, 10);
+  const x1500 = namedTile('X', 30, 'X-1500');
+  return project([
+    own('A', [[0, [a.feature], a.vertices]]),
+    own('P', [
+      [1000, [p.feature], p.vertices],
+      [1500, pAt1500 ? [p.feature, x1500.feature] : [x1500.feature], pAt1500 ? [...p.vertices, ...x.vertices] : x.vertices],
+    ]),
+    own('X', [[0, [x.feature], x.vertices, 1500]]),
+  ]);
+}
+
+/** その年の地物 `id` の名前（居なければ undefined）。 */
+function nameAt(root: DomainProject, id: string, year: number): string | undefined {
+  return featureByIdAt(root, Y(year), fid(id))?.attributes.name;
+}
+
+describe('自分の歴史の錨を持つ居候の記録は、ほかの地物の歴史の錨を切っても落としても消えない（B238 の形）', () => {
+  it('前提: 手で組んだ形は、読み込みの検査も保存の前の確認も何も言わない', () => {
+    expectSaves(guestInLeaf(false));
+    expectSaves(guestInLeaf(true));
+    expect(nameAt(guestInLeaf(false), 'X', 1600)).toBe('X-1500');
+  });
+
+  it('持ち主の載る歴史の錨を削除して、居候だけが残る歴史を落とす（存続期間の編集）', () => {
+    const after = deleteAnchor(guestInLeaf(false), 'P', 1000);
+    expect(seriesOf(after, 'P')).toBeUndefined();
+    expect(nameAt(after, 'X', 1600)).toBe('X-1500');
+    expectSaves(after);
+  });
+
+  it('形を無くして、居候だけが残る歴史を落とす（削除の写しの確定）', () => {
+    const after = vanish(guestInLeaf(false), 'P', 1000);
+    expect(seriesOf(after, 'P')).toBeUndefined();
+    expect(nameAt(after, 'X', 1600)).toBe('X-1500');
+    expectSaves(after);
+  });
+
+  it('持ち主を途中の年で終わらせて、居候の載る区間を切る（存続期間の編集）', () => {
+    const after = endHere(guestInLeaf(true), 'P', 1200);
+    expect(nameAt(after, 'P', 1600)).toBeUndefined();
+    expect(nameAt(after, 'X', 1600)).toBe('X-1500');
+    expectSaves(after);
+  });
+
+  it('全部の年から削除する', () => {
+    const after = del(guestInLeaf(true), 'P');
+    expect(seriesOf(after, 'P')).toBeUndefined();
+    expect(nameAt(after, 'X', 1600)).toBe('X-1500');
+    expectSaves(after);
+  });
+
+  it('合体（結合）で消える地物の歴史の錨を切る', () => {
+    const after = merge(guestInLeaf(true), 1200, ['A', 'P']);
+    expect(nameAt(after, 'P', 1600)).toBeUndefined();
+    expect(nameAt(after, 'X', 1600)).toBe('X-1500');
+    expectSaves(after);
+  });
+
+  it('所属変更で下位領域を失う上位領域の歴史を落とす', () => {
+    // 国 Q（州 E）の 1000 年の歴史の錨に、X の 1000 年からの記録（X-1000）が載る。E を最上位へ移すと Q は消える。
+    const e = leafTile('E', 10, 0, 10, 10);
+    const eUnderQ = leafTile('E', 10, 0, 10, 10, 'Q');
+    const x = leafTile('X', 30, 0, 10, 10);
+    const x1000 = namedTile('X', 30, 'X-1000');
+    const root = project([
+      own('E', [
+        [0, [e.feature], e.vertices],
+        [1000, [eUnderQ.feature], eUnderQ.vertices],
+      ]),
+      own('Q', [[1000, [aggregate('Q', ['E']), x1000.feature], x1000.vertices]]),
+      own('X', [[0, [x.feature], x.vertices, 1000]]),
+    ]);
+    expectSaves(root);
+    const after = reparent(root, 1000, ['E'], parentNone);
+    expect(seriesOf(after, 'Q')).toBeUndefined();
+    expect(nameAt(after, 'X', 1100)).toBe('X-1000');
+    expectSaves(after);
+  });
+});

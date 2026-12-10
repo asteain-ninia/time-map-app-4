@@ -39,7 +39,7 @@ import { compare } from '../time/normalized';
 import type { VertexStore } from '../vertex';
 
 import { effectiveEnd, featurePresence, subtractIntervals, type TimeInterval } from './interval-edit';
-import { materializeOwnSeries } from './materialize';
+import { materializeOwnSeries, residentFeatureIds } from './materialize';
 
 /**
  * 持ち主が自分の系列のどの錨にも居ない（孤立した系列）か。読み込みの検出
@@ -351,6 +351,35 @@ export function mergeRecordsIntoOwnSeries(
     return { featureId: h.featureId, series: normalizeSeries(merged, calendar) };
   });
   return { histories: out, discarded, mergedIds, addedAnchors };
+}
+
+// --- 切る・落とす前の退避 -------------------------------------------------------
+
+/**
+ * **`ownerIds` の歴史の錨に居候している地物を全部、自分の歴史の錨へ移す**（その歴史を切る・落とす前の退避）。
+ * 自分の系列を持たない居候は `materializeOwnSeries` で起こし、既に自分の系列を持つ居候（B238 の形）は
+ * {@link mergeRecordsIntoOwnSeries} で自分の系列の覆っていない年へ足す。どちらかだけでは、もう片方の居候の記録が
+ * 歴史ごと切れる・落ちる。
+ *
+ * 同じ年に自分の系列にも記録があって中身が食い違うときは、自分の系列の側を残し、写し元の側を捨てる（揃える関数と
+ * 同じ決まり。2026-12-10 の進め役の仮決定）。
+ *
+ * 存続期間の編集・削除の写しの確定・所属変更と結ぶの上位領域の切り・結合で消える地物の切り・全部の年から削除が
+ * 通す 1 本（開発ガイド §5.44）。純粋。
+ */
+export function liftGuestsOf(
+  histories: readonly FeatureHistory[],
+  ownerIds: Iterable<FeatureId>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const owners = new Set<FeatureId>(ownerIds);
+  if (owners.size === 0) return histories;
+  const raised = materializeOwnSeries(
+    histories,
+    [...owners].flatMap((id) => residentFeatureIds(histories, id)),
+    calendar,
+  ).histories;
+  return mergeRecordsIntoOwnSeries(raised, (h) => owners.has(h.featureId), calendar).histories;
 }
 
 // --- 揃える関数 ---------------------------------------------------------------

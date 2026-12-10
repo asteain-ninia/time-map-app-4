@@ -203,4 +203,38 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     expect(parentAt(p, 'F', 1550)).toBeUndefined();
     expect(parentAt(p, 'F', 1200)).toBeNull();
   });
+
+  it('区間の修復は、集約地物の錨に居る、自分の歴史の錨を持つ居候の記録も道連れにしない（B238 の形）', () => {
+    // F の錨: 1000 年 {F{a}, a<F>}（1300 年で終わり）と、1500 年 {F{}, c}。c は自分の歴史の錨を 0〜1500 年に持ち、
+    // 1500 年からの記録（名前 c-1500）は F の錨にだけある。
+    const a = leafTile('a', 0, 0, 10, 10, 'F');
+    const c = leafTile('c', 20, 0, 10, 10);
+    const c1500 = { ...c.feature, attributes: { ...c.feature.attributes, name: 'c-1500' } };
+    const old = project([
+      {
+        featureId: fid('F'),
+        series: {
+          entries: [
+            { anchor: anchorOf('anchor-F-1000', [aggregate('F', ['a']), a.feature], a.vertices), start: y(1000), end: y(1300) },
+            { anchor: anchorOf('anchor-F-1500', [aggregate('F', []), c1500], c.vertices), start: y(1500), end: null },
+          ],
+        },
+      },
+      { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('anchor-c', [c.feature], c.vertices), start: y(0), end: y(1500) }] } },
+    ]);
+    const done = reopenWithDefaults(old);
+    expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
+    const p = done.project!;
+    expect(parentAt(p, 'F', 1550)).toBeUndefined();
+    const named = (year: number): string | undefined => {
+      for (const h of p.histories) {
+        const r = resolveAt(h.series, y(year), CAL);
+        const f = r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === fid('c')) : undefined;
+        if (f !== undefined) return f.attributes.name;
+      }
+      return undefined;
+    };
+    expect(named(1000)).toBe('leaf-c');
+    expect(named(1550)).toBe('c-1500');
+  });
 });

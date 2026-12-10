@@ -85,6 +85,7 @@ import type { MergeSnapshot } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { liftGuestsOf } from '../affiliation/own-series';
 import {
   childrenToResyncAfterCut,
   parentsToResyncAfterCut,
@@ -1611,8 +1612,9 @@ function synthesiseDrilledLeaf(featureId: FeatureId, snapshot: DrillSnapshot): L
 // --- merge slice (U30 MergeSnapshot → fold targets into one result) ---------
 
 /**
- * **自動で消える上位領域** を {@link cutEmptiedParents} で切る前に、切る地物とその居候の全部の年の記録を
- * 自分の系列へ起こす（`alsoMaterialize` も一緒に起こす）。起こさずに切ると、居候の記録ごと切れる。所属変更と
+ * **自動で消える上位領域** を {@link cutEmptiedParents} で切る前に、切る地物の全部の年の記録を自分の系列へ起こし
+ * （`alsoMaterialize` も一緒に起こす）、切る地物と `alsoLiftGuestsOf` の歴史の錨の居候を自分の系列へ移す
+ * （`liftGuestsOf`。自分の系列を持つ居候＝B238 の形も）。移さずに切ると、居候の記録ごと切れる。所属変更と
  * 結ぶの確定が通る 1 本。純粋。
  */
 function materializeBeforeCut(
@@ -1620,14 +1622,12 @@ function materializeBeforeCut(
   plans: readonly EmptiedParentPlan[],
   alsoMaterialize: readonly FeatureId[],
   calendar: Calendar,
+  alsoLiftGuestsOf: readonly FeatureId[] = [],
 ): readonly FeatureHistory[] {
   const cutIds = plans.map((p) => p.featureId);
-  if (alsoMaterialize.length + cutIds.length === 0) return histories;
-  return materializeOwnSeries(
-    histories,
-    [...alsoMaterialize, ...cutIds, ...cutIds.flatMap((id) => residentFeatureIds(histories, id))],
-    calendar,
-  ).histories;
+  if (alsoMaterialize.length + cutIds.length + alsoLiftGuestsOf.length === 0) return histories;
+  const raised = materializeOwnSeries(histories, [...alsoMaterialize, ...cutIds], calendar).histories;
+  return liftGuestsOf(raised, [...cutIds, ...alsoLiftGuestsOf], calendar);
 }
 
 /**
@@ -1738,17 +1738,14 @@ export function applyMergeProposal(
   );
   const deletedSet = new Set<FeatureId>(snapshot.deletedIds);
   const movedIds = later.carryPlans.map((plan) => plan.targetId);
-  // 消える地物と、その錨に居候している地物（「国 N の錨の中にだけ書かれている州」）は、区間を切る前に自分の系列へ
-  // 起こす（起こさずに切ると、居候の記録ごと切れる）。
+  // 消える地物と、その錨に居候している地物（「国 N の錨の中にだけ書かれている州」と、自分の系列も持つ地物＝B238 の形）は、
+  // 区間を切る前に自分の系列へ移す（移さずに切ると、居候の記録ごと切れる）。
   histories = materializeBeforeCut(
     histories,
     emptiedParents,
-    [
-      ...movedIds,
-      ...snapshot.deletedIds,
-      ...snapshot.deletedIds.flatMap((id) => residentFeatureIds(root.histories, id)),
-    ],
+    [...movedIds, ...snapshot.deletedIds],
     calendar,
+    snapshot.deletedIds,
   );
   histories = applyParentCarry(histories, later.carryPlans, (id) => afterById.get(id)?.parentId, calendar);
 
