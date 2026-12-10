@@ -1883,7 +1883,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     expect(committed.command.undo(root).state).toEqual(baseline);
   });
 
-  it('一致頂点ゼロ: 優先地物の頂点と重ならない境界は独立頂点のまま (溶接しすぎない)', () => {
+  it('一致頂点ゼロ: 優先地物の頂点 id は漏れず、辺の途中に乗る削った角は優先地物の辺にも入って共有頂点になる（B198）', () => {
     let root = emptyProject();
     const binding = makeBinding(() => root);
 
@@ -1911,10 +1911,18 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     if (committed.status !== PROCESS_STATUS.Committed) return;
     root = committed.command.execute(root).state;
 
-    // NO priority vertex id leaked into the adjust, and NOTHING is shared.
+    // NO priority vertex id leaked into the adjust (no priority vertex sits on its boundary)…
     const cIds = leafVertexIdsAt(root, T, 'f-c');
     for (const vid of ['va-0', 'va-1', 'va-2', 'va-3']) expect(cIds).not.toContain(vid);
-    expect(sortedSharedIds(root, T)).toEqual([]);
+    // …but the trimmed corners (2,0.5)・(2,1.5) lie mid-edge on f-a's right edge, so the trim inserts
+    // them into that edge too (B198: no T-junction). They are the only shared ids.
+    const shared = sortedSharedIds(root, T);
+    expect(shared).toHaveLength(2);
+    for (const id of shared) {
+      expect(cIds).toContain(id);
+      expect(leafVertexIdsAt(root, T, 'f-a')).toContain(id);
+    }
+    expect(leafVertexIdsAt(root, T, 'f-a')).toHaveLength(6);
     // The adjust's OWN untouched right-hand corners keep their original ids
     // (weld source (B): the adjust's own vertices, so a round never re-mints them).
     expect(cIds).toContain('vc-1');
@@ -2147,10 +2155,19 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     expect(adjIds).toContain('vp-2');
     // But NO bystander vertex id leaks into the trimmed adjust ring (kills M8)…
     for (const vid of ['vby-0', 'vby-1', 'vby-2', 'vby-3']) expect(adjIds).not.toContain(vid);
-    // …and the derived sharing set names ONLY the priority weld, never the bystander.
+    // …and the derived sharing set names ONLY the two conflict participants, never the bystander: the
+    // priority weld vp-2, and the trimmed corners (4,2)・(2,4) that lie mid-edge on f-p and are inserted
+    // into its edges (B198). The bystander's own vby-3 at (4,2) is not on f-p's edge a–b (it cites its own
+    // ids), so it is left alone.
     const shared = sortedSharedIds(root, T);
     for (const id of shared) expect(id).not.toMatch(/^vby-/);
-    expect(shared).toEqual(['vp-2']);
+    expect(shared).toHaveLength(3);
+    expect(shared).toContain('vp-2');
+    for (const id of shared) {
+      expect(adjIds).toContain(id);
+      expect(leafVertexIdsAt(root, T, 'f-p')).toContain(id);
+    }
+    expect(leafVertexIdsAt(root, T, 'f-by').sort()).toEqual(['vby-0', 'vby-1', 'vby-2', 'vby-3']);
     expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
   });
 });

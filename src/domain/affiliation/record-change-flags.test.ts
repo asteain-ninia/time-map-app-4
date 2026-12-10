@@ -1,0 +1,122 @@
+// 錨が「中身の変わる記録」か、アプリが帳簿のために割っただけの錨か（`recordChangeFlags`。B218・B246）。
+//
+// 結合のダイアログの後の年の錨の一覧と確定（`merge/later-anchors.ts`）、「この年に終わったことにする」の予告が
+// 同じ見分け方を使う。取り違えると、「後の年の錨の年から再び現れる」で、誰も書いていない年に地物が戻る。
+//
+//   npx vitest run src/domain/affiliation/record-change-flags.test.ts
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
+import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { withChosenParentId, type Feature } from '../feature';
+import type { FeatureHistory } from '../persistence/serialize';
+import { getCalendar } from '../time/calendar';
+import { timePointYear } from '../time/time-point';
+import { createVertex, type Vertex } from '../vertex';
+import { asVertexId } from '../ids';
+
+import { recordChangeFlags } from './interval-edit';
+
+const calendar = getCalendar('gregorian');
+const Y = timePointYear;
+
+type Rec = readonly [number, number | null, Feature, readonly Vertex[]];
+
+function entries(id: string, records: readonly Rec[]): AnchorEntry[] {
+  return records.map(([start, end, feature, vertices]) =>
+    createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, [feature], vertices), Y(start), end === null ? null : Y(end)),
+  );
+}
+
+function renamed(feature: Feature, name: string): Feature {
+  return { ...feature, attributes: { ...feature.attributes, name } };
+}
+
+/** 上位領域 `id` が `start`〜`end` に居る系列。 */
+function parentHistory(id: string, start: number, end: number | null): FeatureHistory {
+  return { featureId: fid(id), series: { entries: entries(id, [[start, end, aggregate(id, ['X']), []]]) } };
+}
+
+const x = leafTile('X', 0, 0, 10, 10, 'U');
+
+describe('recordChangeFlags: 中身の変わる記録だけを真にする', () => {
+  it('最初の錨・名前を変えた錨は真、中身が同じ写しは偽', () => {
+    const es = entries('X', [
+      [0, null, x.feature, x.vertices],
+      [3300, null, x.feature, x.vertices],
+      [3500, null, renamed(x.feature, '後の X'), x.vertices],
+    ]);
+    expect(recordChangeFlags(es, fid('X'), [parentHistory('U', 0, null)], calendar)).toEqual([true, false, true]);
+  });
+
+  it('集約地物の子の並びだけが違う錨は偽（子の並びは下位領域の所属の写し）', () => {
+    const es = entries('N', [
+      [0, null, aggregate('N', ['P', 'Q']), []],
+      [3400, null, aggregate('N', ['P']), []],
+      [3500, null, renamed(aggregate('N', ['P']), '後の N'), []],
+    ]);
+    expect(recordChangeFlags(es, fid('N'), [], calendar)).toEqual([true, false, true]);
+  });
+
+  it('頂点の id だけが違い、座標が同じ錨は偽。座標が動いた錨は真', () => {
+    const swapped = x.vertices.map((v, i) => createVertex(asVertexId(`w-${String(i)}`), v.coordinate));
+    const swappedFeature: Feature =
+      x.feature.kind === 'leaf'
+        ? {
+            ...x.feature,
+            shape: { rings: x.feature.shape.rings.map((r) => ({ ...r, vertexIds: swapped.map((v) => v.id) })) },
+          }
+        : x.feature;
+    const moved = x.vertices.map((v, i) =>
+      i === 0 ? createVertex(v.id, { lon: v.coordinate.lon + 1, lat: v.coordinate.lat }) : v,
+    );
+    const es = entries('X', [
+      [0, null, x.feature, x.vertices],
+      [3300, null, swappedFeature, swapped],
+      [3500, null, x.feature, moved],
+    ]);
+    expect(recordChangeFlags(es, fid('X'), [parentHistory('U', 0, null)], calendar)).toEqual([true, false, true]);
+  });
+
+  it('上位領域が居ないので所属を外しただけの錨は偽。上位領域が戻って所属が戻る錨も偽', () => {
+    // U は 3300〜3500 年に居ない（時間的飛び地）。X の 3300 年の錨は、そのときにアプリが所属を外して割った錨。
+    const u: FeatureHistory = {
+      featureId: fid('U'),
+      series: { entries: entries('U', [[0, 3300, aggregate('U', ['X']), []], [3500, null, aggregate('U', ['X']), []]]) },
+    };
+    const top = { ...x.feature };
+    delete (top as { parentId?: unknown }).parentId;
+    const es = entries('X', [
+      [0, null, x.feature, x.vertices],
+      [3300, null, top, x.vertices],
+      [3500, null, x.feature, x.vertices],
+    ]);
+    expect(recordChangeFlags(es, fid('X'), [u], calendar)).toEqual([true, false, false]);
+  });
+
+  it('上位領域が居るのに最上位になった錨と、利用者が最上位にした印のある錨は真', () => {
+    const top = { ...x.feature };
+    delete (top as { parentId?: unknown }).parentId;
+    const byUser = withChosenParentId(x.feature, undefined);
+    const es = entries('X', [
+      [0, null, x.feature, x.vertices],
+      [3300, null, top, x.vertices],
+    ]);
+    expect(recordChangeFlags(es, fid('X'), [parentHistory('U', 0, null)], calendar)).toEqual([true, true]);
+    const gone = parentHistory('U', 0, 3300);
+    const marked = entries('X', [
+      [0, null, x.feature, x.vertices],
+      [3300, null, byUser, x.vertices],
+    ]);
+    expect(recordChangeFlags(marked, fid('X'), [gone], calendar)).toEqual([true, true]);
+  });
+
+  it('時間的飛び地の後の錨は、中身が同じでも真', () => {
+    const es = entries('X', [
+      [0, 3300, x.feature, x.vertices],
+      [3500, null, x.feature, x.vertices],
+    ]);
+    expect(recordChangeFlags(es, fid('X'), [parentHistory('U', 0, null)], calendar)).toEqual([true, true]);
+  });
+});

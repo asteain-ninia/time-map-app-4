@@ -39,12 +39,11 @@ import {
   FEATURE_KIND,
   isDirectDomainLeaf,
   isTopLevelByUser,
-  referencedVertexIds,
   withAggregateChildIds,
   withParentId,
   type Feature,
 } from '../feature';
-import type { AnchorId, FeatureId } from '../ids';
+import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -212,6 +211,23 @@ export function clearParentWithin(
   intervals: readonly TimeInterval[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
+  return repointParentWithin(histories, childIds, parentId, undefined, intervals, calendar);
+}
+
+/**
+ * `childIds` の各地物（自分の系列を持つ）について、`intervals` の中だけ所属を `parentId` から `toParentId`
+ * （undefined なら最上位）へ付け替える（区間の境目で錨を割り、区間の外の所属はそのまま残す）。別の親を指す錨には
+ * 触らない。{@link clearParentWithin} と、結合で再び現れる地物の下へ下位領域を戻す確定（`applyMergeProposal`）が
+ * 同じ 1 本を通る。
+ */
+export function repointParentWithin(
+  histories: readonly FeatureHistory[],
+  childIds: readonly FeatureId[],
+  parentId: FeatureId,
+  toParentId: FeatureId | undefined,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
   if (intervals.length === 0 || childIds.length === 0) return histories;
   const targets = new Set<FeatureId>(childIds);
   return histories.map((history) => {
@@ -235,7 +251,7 @@ export function clearParentWithin(
       changed = true;
       return withSnapshotFeatures(
         entry,
-        entry.anchor.snapshot.features.map((f) => (f.id === id ? withParentId(f, undefined) : f)),
+        entry.anchor.snapshot.features.map((f) => (f.id === id ? withParentId(f, toParentId) : f)),
       );
     });
     if (!changed) return history;
@@ -1269,6 +1285,80 @@ export interface EndingPlan {
   readonly laterAffiliations: readonly { readonly parentId: FeatureId; readonly from: TimePoint }[];
 }
 
+/**
+ * 錨 `entry` の中の地物 `featureId` の **中身**（比べるための文字列。居なければ空）。子の並び（`childIds`）は
+ * 下位領域の所属の写し（U08）なので入れない。頂点は id でなく座標で比べる（id を付け替えただけの錨を同じと読む）。
+ * 所属は `parentId` を渡す（{@link recordChangeFlags} が、上位領域が居ないので外れただけの所属を前の所属に読み替える）。
+ */
+function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: FeatureId | undefined): string {
+  const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+  if (self === undefined) return '';
+  const coordOf = (value: unknown): string => {
+    const c = entry.anchor.snapshot.vertices.byId.get(value as VertexId)?.coordinate;
+    return c === undefined ? '' : `${String(c.lon)},${String(c.lat)}`;
+  };
+  // 所属は地物の欄から外して先頭に置く（読み替えた所属と、欄の並びの違いで食い違わないように）。
+  return JSON.stringify([parentId ?? null, self], (key, value: unknown) => {
+    if (key === 'childIds' || key === 'parentId') return undefined;
+    if (key === 'vertexIds' && Array.isArray(value)) return value.map(coordOf);
+    if (key === 'vertexId') return coordOf(value);
+    return value;
+  });
+}
+
+/**
+ * 地物 `featureId` の記録の並び `entries`（自分の系列。居候なら起こした形）の各錨が、**中身の変わる記録**か
+ * （B218・B246）。偽の錨は、アプリがほかの操作の帳簿のために割っただけの錨（中身が前の錨と同じ）で、利用者が
+ * その年に書いた記録ではない。真になるのは、最初の錨、時間的飛び地の後の錨、前の錨と中身が違う錨。
+ *
+ * 中身は {@link recordContentKey}（子の並びを除き、頂点は座標で比べる）。所属は、印（`topLevelByUser`）の無い
+ * 最上位で、前の錨の上位領域がその年に居ない（`histories` で数える）なら、前の所属のままと読む（「この年に
+ * 終わったことにする」・親の居ない年に所属を外す確定が割った錨。所属変更の引き継ぎ `parent-carry.ts` が
+ * 続きとみなす記録と同じ）。
+ *
+ * 「この年に終わったことにする」の押す前の予告（{@link planEnding} の `trimmedLaterRecords`）と、結合のダイアログの
+ * 後の年の錨の一覧・確定（`merge/later-anchors.ts`）が同じ 1 本で見分ける（教訓 §5.44）。純粋。
+ */
+export function recordChangeFlags(
+  entries: readonly AnchorEntry[],
+  featureId: FeatureId,
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly boolean[] {
+  const presenceCache = new Map<FeatureId, readonly TimeInterval[]>();
+  const presenceOfParent = (id: FeatureId): readonly TimeInterval[] => {
+    let p = presenceCache.get(id);
+    if (p === undefined) {
+      p = featurePresence(histories, id, calendar);
+      presenceCache.set(id, p);
+    }
+    return p;
+  };
+  let previousParent: FeatureId | undefined;
+  let previousKey: string | undefined;
+  return entries.map((entry, i) => {
+    const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+    const afterGap = i > 0 && hasGapAfter(entries, i - 1, calendar);
+    let parentId = self?.parentId;
+    if (
+      self !== undefined &&
+      parentId === undefined &&
+      !isTopLevelByUser(self) &&
+      previousParent !== undefined &&
+      i > 0 &&
+      !afterGap &&
+      !insideAny(entry.start, presenceOfParent(previousParent), calendar)
+    ) {
+      parentId = previousParent;
+    }
+    const key = recordContentKey(entry, featureId, parentId);
+    const changed = i === 0 || afterGap || key !== previousKey;
+    previousParent = parentId;
+    previousKey = key;
+    return changed;
+  });
+}
+
 export function planEnding(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
@@ -1294,22 +1384,14 @@ export function planEnding(
       : presenceOf(after.series, calendar).find((iv) => compare(iv.start, at, calendar) > 0);
   const keptIds = new Set(after?.series.entries.map((e) => e.anchor.id) ?? []);
   const entries = own.series.entries;
-  const contentOf = (entry: AnchorEntry | undefined): string => {
-    const self = entry?.anchor.snapshot.features.find((f) => f.id === featureId);
-    if (self === undefined || entry === undefined) return '';
-    const coords = referencedVertexIds(self).map((v) => {
-      const c = entry.anchor.snapshot.vertices.byId.get(v)?.coordinate;
-      return c === undefined ? '' : `${String(c.lon)},${String(c.lat)}`;
-    });
-    return JSON.stringify(self) + coords.join(';');
-  };
+  const changes = recordChangeFlags(entries, featureId, histories, calendar);
   let trimmedLaterRecords = 0;
   const parentAtAt = r.entry.anchor.snapshot.features.find((f) => f.id === featureId)?.parentId;
   const laterParents = new Map<FeatureId, TimePoint>();
   entries.forEach((e, i) => {
     if (compare(e.start, at, calendar) <= 0 || keptIds.has(e.anchor.id)) return;
     // 帳簿のために割られた錨（前の記録と中身が同じ）は数えない（4 回目 #5）。
-    if (contentOf(e) !== contentOf(entries[i - 1])) trimmedLaterRecords += 1;
+    if (changes[i] === true) trimmedLaterRecords += 1;
     const parentId = e.anchor.snapshot.features.find((f) => f.id === featureId)?.parentId;
     if (parentId !== undefined && parentId !== parentAtAt && !laterParents.has(parentId)) {
       laterParents.set(parentId, e.start);
