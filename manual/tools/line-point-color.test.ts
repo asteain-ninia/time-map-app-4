@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { deriveSelectedColor } from '../../src/domain/coloring/color-math';
 
-import { buildSampleProject, LINE_POINT_FILL_COLOR } from './build';
+import { buildSampleProject, LINE_POINT_FILL_COLOR, LINE_POINT_SELECTED_COLOR } from './build';
 import { ciede2000, ciede2000Lab, contrastRatio, type Lab } from './color-difference';
 import { parseSampleDefinition } from './definition';
 
@@ -51,19 +51,22 @@ describe('線情報と点情報の色', () => {
   it('下絵の 6 色のどれとも CIEDE2000 で 25 以上離れる（選んでいる間の色も）', () => {
     const colors = basemapColors();
     expect(colors).toHaveLength(6);
-    // 選んでいる間の色は、生成器と同じくアプリの規則（彩度と明るさを足す）で導く。
-    const selected = deriveSelectedColor(LINE_POINT_FILL_COLOR);
     for (const { name, color } of colors) {
       expect(ciede2000(LINE_POINT_FILL_COLOR, color), `${name} ${color}`).toBeGreaterThanOrEqual(MIN_DELTA_E00);
-      expect(ciede2000(selected, color), `選択中 ${name} ${color}`).toBeGreaterThanOrEqual(MIN_DELTA_E00);
+      expect(ciede2000(LINE_POINT_SELECTED_COLOR, color), `選択中 ${name} ${color}`).toBeGreaterThanOrEqual(MIN_DELTA_E00);
     }
   });
 
-  it('前の既定（パレットの 1 色目 #4e79a7）は海の色と見分けられない（この確かめが効くことの確認）', () => {
-    expect(ciede2000('#4e79a7', '#556fb5')).toBeLessThan(MIN_DELTA_E00);
+  it('選んでいる間の色は、選ぶ前の色と CIEDE2000 で 25 以上離れる', () => {
+    expect(ciede2000(LINE_POINT_FILL_COLOR, LINE_POINT_SELECTED_COLOR)).toBeGreaterThanOrEqual(MIN_DELTA_E00);
   });
 
-  it('生成器は線と点をこの色で作る（面はパレットの色のまま）', () => {
+  it('しきい値は見分けられない色を断る（パレットの 1 色目と海、アプリの規則で導いた選択中の色と元の色）', () => {
+    expect(ciede2000('#4e79a7', '#556fb5')).toBeLessThan(MIN_DELTA_E00);
+    expect(ciede2000(LINE_POINT_FILL_COLOR, deriveSelectedColor(LINE_POINT_FILL_COLOR))).toBeLessThan(MIN_DELTA_E00);
+  });
+
+  it('生成器は線と点をこの色で作る', () => {
     const d = parseSampleDefinition({
       id: 't',
       title: 't',
@@ -79,7 +82,7 @@ describe('線情報と点情報の色', () => {
     const colorOf = (id: string) => project.histories.find((h) => h.featureId === id)!.series.entries[0]!.anchor.snapshot.features[0]!.color;
     for (const id of ['p', 'l']) {
       expect(colorOf(id).fillColor).toBe(LINE_POINT_FILL_COLOR);
-      expect(colorOf(id).selectedColor).toBe(deriveSelectedColor(LINE_POINT_FILL_COLOR));
+      expect(colorOf(id).selectedColor).toBe(LINE_POINT_SELECTED_COLOR);
     }
   });
 });

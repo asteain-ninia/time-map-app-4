@@ -11,7 +11,8 @@
 // - 色: 面は自動配色の計画（`computeColorPlan`）でパレットの色にする（パレットに無い色だと、後の年で何かを
 //   消したときに塗り直されて錨が増える。現状.md の B178）。自動配色は同じ上位領域の下の隣だけを塗り分けるので、
 //   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。線情報と点情報は
-//   全部 1 つの決まった色（`LINE_POINT_FILL_COLOR`。下絵のどの色からも浮く色）で、定義では名指ししない。
+//   全部決まった色（`LINE_POINT_FILL_COLOR` と `LINE_POINT_SELECTED_COLOR`。下絵のどの色からも浮く色）で、
+//   定義では名指ししない。
 // - プロジェクトの土台: 新規作成と同じ `buildEmptyProject`。下絵はベースマップの差し替えと同じ参照
 //   （`assets/basemap.img`）にする。プリセットの参照のままだと出界図が映る。
 //
@@ -81,11 +82,14 @@ const AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '
  * 線情報と点情報の色（マゼンタ）。アプリは線と点を、塗りの色（選んでいる間は選択中の色）1 色で描き、
  * 文字も同じ色で書く。下絵（`manual/basemap/style.json` の海と第一〜第五分高面）のどの色からも浮く色にする。
  * 面のパレットの色は使わない（1 色目の #4e79a7 は海の #556fb5 とほとんど同じで、線と点が消える）。
- * 下絵の 6 色との差（CIEDE2000 で 25 以上）は line-point-color.test.ts が確かめる。
- * 選んでいる間の色はアプリの規則で導く（#ff5cff）。選ぶ前との差は CIEDE2000 で 6 ほどと小さい。
+ * 選んでいる間の色（シアン。描画の予備の選択色と同じ）は、アプリの規則（`deriveSelectedColor`）で導かずに
+ * 決める。導くと #ff5cff になり、選ぶ前と見分けにくい（CIEDE2000 で 6.4）。
+ * 下絵の 6 色との差と、選ぶ前と選んでいる間の差（どれも CIEDE2000 で 25 以上）は line-point-color.test.ts が
+ * 確かめる。
  */
 export const LINE_POINT_FILL_COLOR = '#ff00ff';
-const LINE_POINT_COLOR: ColorInfo = createColorInfo(true, LINE_POINT_FILL_COLOR, deriveSelectedColor(LINE_POINT_FILL_COLOR), BORDER_COLOR);
+export const LINE_POINT_SELECTED_COLOR = '#00e5ff';
+const LINE_POINT_COLOR: ColorInfo = createColorInfo(true, LINE_POINT_FILL_COLOR, LINE_POINT_SELECTED_COLOR, BORDER_COLOR);
 
 /** 組み立ての途中で起きたこと（断るほどではないが、報告に出すもの）。 */
 export interface BuildLog {
