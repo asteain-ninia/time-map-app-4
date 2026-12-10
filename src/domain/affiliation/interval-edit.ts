@@ -1156,7 +1156,8 @@ function coreEdit(
   // 「利用者が最上位にした」印 `topLevelByUser` も無い）なら戻し、別の上位領域の下に居る（所属が本当に変わって
   // いる記録）か、利用者が所属変更で最上位にした記録（印あり。B184 / 所有者の答え 2026-11-08）なら戻さず、
   // 子の並びから外す（下の揃え直し）。
-  // 居候のまま（自分の系列が無い）の子は、延ばした錨の写しにそのまま居るので戻す相手ではない。
+  // 自分の系列を持たない子（揃えずに開いたファイルで、延ばした錨の写しにそのまま居る下位領域）は、戻す 2 本
+  // （`setParentWithin`・`extendDirectDomainWithin`）が系列を見つけずに何もしない。
   // 延ばした区間は **同じ錨（id も開始も同じ）の明示の終わりが後ろへ動いた分**で求める（GPT の審査 2）。
   // 存在する区間の前後の差だけで見ると、後の錨の開始を前の記録の終わりまで前へ動かした形（増えた区間は
   // 前の終わりに接する）も拾ってしまい、開始を前へ動かしただけなのに子の所属を変えることになる。錨を消す
@@ -1181,7 +1182,6 @@ function coreEdit(
       if (self?.kind === FEATURE_KIND.Aggregate) for (const c of self.childIds) trace.add(c);
     });
     for (const childId of trace) {
-      if (!hasOwnSeries(base, childId)) continue;
       const next = setParentWithin(base, childId, featureId, extended, calendar);
       if (next.from === null) continue;
       base = next.histories;
@@ -1194,7 +1194,6 @@ function coreEdit(
     // `restored` には入れない（終わらせるときの `promoted` と同じく、直轄領は「最上位になる・戻る下位領域」に数えない）。
     const withChildren = intersectIntervals(extended, ownChildIntervals(base, featureId, calendar), calendar);
     for (const childId of trace) {
-      if (!hasOwnSeries(base, childId)) continue;
       base = extendDirectDomainWithin(base, childId, featureId, withChildren, calendar);
     }
     // 延ばした錨の子の並びは終わらせる前のままなので、戻さなかった子（別の所へ移した子・居なくなった子）を
