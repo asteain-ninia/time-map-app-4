@@ -554,3 +554,28 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
     expect(parentAt(next, 3500, 'N')).toBe('R');
   });
 });
+
+describe('結合: 再審査の指摘（時間的飛び地を挟んで戻る結合の主体の下位領域の一覧）', () => {
+  it('結合した年で終わらせる: 国 R が 3500 年に戻り、3600 年に R の下の上位領域 Q が消えるなら、R の 3600 年の一覧からも Q を外す', () => {
+    // 国 R（州 S）は 3300 年に一度終わり、3500 年に改名して S と戻る。3600 年に上位領域 Q が R の下に入り、国 X（郡 X1）が
+    // Q の下へ入る。3200 年に隣り合う X と R を結合して最上位に置き、結合した年で終わらせる。
+    const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
+    const sR = leafTile('S', 10, 0, 10, 10, 'R');
+    const root = project([
+      hist('R', [
+        [0, 3300, [aggregate('R', ['S'])], []],
+        [3500, null, [renamed(aggregate('R', ['S']), '後の R')], []],
+        [3600, null, [renamed(aggregate('R', ['S', 'Q']), '後の R')], []],
+      ]),
+      hist('S', [[0, 3300, [sR.feature], sR.vertices], [3500, null, [sR.feature], sR.vertices]]),
+      hist('Q', [[3600, null, [aggregate('Q', ['X'], 'R')], []]]),
+      hist('X', [[0, null, [aggregate('X', ['X1'])], []], [3600, null, [aggregate('X', ['X1'], 'Q')], []]]),
+      hist('X1', [[0, null, [x1.feature], x1.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    const next = mergeAt(root, 3200, ['X', 'R']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3600, ['R', 'Q', 'X'])).toEqual(['R']);
+    expect(childIdsAt(next, 'R', 3600)).toEqual(['S']);
+  });
+});

@@ -96,6 +96,8 @@ export interface MergeLaterPlan {
   readonly carryPlans: readonly ParentCarryPlan[];
   /** 結ぶ対象ごとの、元の上位領域の下に居なくなる区間（`planMergeEmptiedParents` に渡す）。 */
   readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
+  /** 結合で消える地物ごとの、結合の後も居る区間（時間的飛び地を挟んで戻る錨・再び現れる錨）。 */
+  readonly returning: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
   /**
    * 再び現れる消える地物の下へ戻る下位領域（(イ)）。下位領域ごとに、元の上位領域と、その上位領域の錨が下位領域を
    * 子の並びに載せている区間（結合の後も消える地物が居る年に限る）。確定は、この区間で結果地物を指す記録を、元の
@@ -194,5 +196,5 @@ export function planMergeLater(
       }
     }
   }
-  return { fates, carryPlans, leaving, returningChildren };
+  return { fates, carryPlans, leaving, returning, returningChildren };
 }

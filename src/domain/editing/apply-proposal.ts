@@ -98,6 +98,7 @@ import {
   detachWhereParentAbsent,
   effectiveEnd,
   endEmptiedTails,
+  intersectIntervals,
   mergeIntervals,
   repointParentWithin,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
@@ -1775,10 +1776,22 @@ export function applyMergeProposal(
     if (created?.parentId !== undefined) resynced.add(created.parentId);
   }
   const partial = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
+  // 結合で消える地物は、結合の後も居る年（時間的飛び地を挟んで戻る錨・再び現れる錨。計画の `returning`）だけ、ほかの
+  // 上位領域と同じに揃える（居なくなる年の記録は手順 1 で切ってある）。結合の後も続く結ぶ対象（混在の結合の末端）は
+  // 下位領域を持たないので揃えない。
+  const remainingOf = new Map<FeatureId, readonly TimeInterval[]>(
+    later.fates.map((fate) => [fate.featureId, later.returning.get(fate.featureId) ?? []]),
+  );
   const syncChild = (parentId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
-    if (targetSet.has(parentId) || resynced.has(parentId)) return;
+    if (resynced.has(parentId)) return;
+    let range = within;
+    if (targetSet.has(parentId)) {
+      const remaining = remainingOf.get(parentId) ?? [];
+      range = within === null ? remaining : intersectIntervals(within, remaining, calendar);
+      if (range.length === 0) return;
+    }
     const children = partial.get(parentId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
-    children.set(childId, within);
+    children.set(childId, range);
     partial.set(parentId, children);
   };
   for (const [parentId, children] of childrenToResyncAfterCut(root.histories, emptiedParents, calendar)) {
