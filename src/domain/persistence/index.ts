@@ -104,6 +104,7 @@ export {
 export {
   INCONSISTENCY,
   HIERARCHY_DETAIL_POINT_LINE_PARENT,
+  LINE_AREA_SHARED_VERTEX_DETAIL,
   type InconsistencyKind,
   type Inconsistency,
   type ConsistencyReport,

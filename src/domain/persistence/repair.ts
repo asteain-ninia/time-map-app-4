@@ -272,6 +272,9 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
       return [opt(REPAIR_OPTION.DropDuplicateOwnerHistories)];
     case INCONSISTENCY.VertexCoordinateDivergence:
       return [opt(REPAIR_OPTION.ReconcileVertexCoordinate)];
+    case INCONSISTENCY.LineAreaSharedVertex:
+      // 線情報と面情報の頂点の共有は、報せるだけで直し方を持たない（2026-12-10 の所有者の決定）。
+      return [];
   }
 }
 

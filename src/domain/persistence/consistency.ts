@@ -109,6 +109,13 @@ export const INCONSISTENCY = {
    * (FR-106 拡張).
    */
   VertexCoordinateDivergence: 'vertex-coordinate-divergence',
+  /**
+   * 線情報と面情報が同じ頂点 id を引いている。共有頂点を作れるのは面情報どうしと線情報どうしだけ
+   * （FR-30）で、編集の道具はこの組を作らない。手で書いたファイルや壊れたファイルを読み込みで
+   * 見つけるための検査で、修復は持たない。年をまたいで見る（頂点 id は年をまたいで同じ頂点を指し、
+   * 後の年への引き継ぎも id で追うので、別の年どうしでも同じ id なら連動する）。
+   */
+  LineAreaSharedVertex: 'line-area-shared-vertex',
 } as const;
 
 export type InconsistencyKind = (typeof INCONSISTENCY)[keyof typeof INCONSISTENCY];
@@ -1131,6 +1138,58 @@ export function checkHierarchyOverTime(
   return out;
 }
 
+// --- line × area shared vertex ------------------------------------------------
+
+/** 線情報と面情報が頂点を共有している記録の `detail`。修復の画面の文（`ui/file-ops/repair-flow.ts`）が同じ値で引く。 */
+export const LINE_AREA_SHARED_VERTEX_DETAIL = 'line-area-shared-vertex';
+
+//
+// 共有頂点を作れるのは面情報どうしと線情報どうしだけ（FR-30）。線情報と面情報が同じ頂点 id を
+// 引いていれば、その組を 1 件ずつ報せる（頂点ごと・年ごとには出さない。同じ組が何百の頂点・
+// 何十の錨で重なっても 1 件）。名前は、その地物を最初に見た錨のもの。
+
+function detectLineAreaSharedVertices(histories: readonly FeatureHistory[]): Inconsistency[] {
+  const lineOwners = new Map<VertexId, Set<FeatureId>>();
+  const areaOwners = new Map<VertexId, Set<FeatureId>>();
+  const names = new Map<FeatureId, string>();
+  const note = (owners: Map<VertexId, Set<FeatureId>>, feature: Feature): void => {
+    if (!names.has(feature.id)) names.set(feature.id, feature.attributes.name);
+    for (const id of referencedVertexIds(feature)) {
+      let set = owners.get(id);
+      if (set === undefined) owners.set(id, (set = new Set()));
+      set.add(feature.id);
+    }
+  };
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) {
+        if (f.kind === FEATURE_KIND.Line) note(lineOwners, f);
+        else if (f.kind === FEATURE_KIND.Leaf) note(areaOwners, f);
+      }
+    }
+  }
+  const out: Inconsistency[] = [];
+  const seen = new Set<string>();
+  for (const [vertexId, lines] of lineOwners) {
+    const areas = areaOwners.get(vertexId);
+    if (areas === undefined) continue;
+    for (const line of lines) {
+      for (const area of areas) {
+        const key = `${idToString(line)}\u0000${idToString(area)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          kind: INCONSISTENCY.LineAreaSharedVertex,
+          featureIds: [line, area],
+          featureNames: [names.get(line) ?? idToString(line), names.get(area) ?? idToString(area)],
+          detail: LINE_AREA_SHARED_VERTEX_DETAIL,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 // --- entry point ------------------------------------------------------------
 
 /**
@@ -1153,6 +1212,9 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
 
   // Duplicate-owner histories: two timelines keyed by one featureId.
   inconsistencies.push(...detectDuplicateOwnerHistories(project.histories));
+
+  // 線情報と面情報が頂点を共有している組（年をまたいで 1 組 1 件）。
+  inconsistencies.push(...detectLineAreaSharedVertices(project.histories));
 
   // (a)(b)(c)(d)(e)(g): per distinct anchor time-slice over the combined state.
   // 覚え書きはこの呼び出しの中だけで生き、掃引が終われば捨てられる (呼び出しをまたいだ
