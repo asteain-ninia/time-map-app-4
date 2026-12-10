@@ -52,6 +52,7 @@ import type { TimePoint } from '../time/time-point';
 
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { hasOwnSeries, materializeOwnSeries, residentFeatureIds } from './materialize';
+import { scrubReferencesToVanished } from './vanished-references';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -1256,7 +1257,8 @@ export function editFeatureInterval(
   }
   return {
     ok: true,
-    histories: ended.histories,
+    // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
+    histories: scrubReferencesToVanished(histories, ended.histories),
     promoted: first.value.promoted,
     lost: first.value.lost,
     cascaded: [...selfCascaded, ...cascadedFromFinal(histories, ended.histories, cutIds, calendar)],

@@ -1,8 +1,11 @@
 // どの年の錨にも居ない地物と、その地物への参照（上位領域としての所属と、集約地物の下位領域の一覧の載り）を扱う純関数。
+// 確定の後の掃除は {@link scrubReferencesToVanished}。
 //
 // 依存の少ない置き場にしてある。読み込みの検査（`persistence/consistency.ts`）と、確定の側（存続期間の編集
 // `interval-edit.ts` など）の両方から引くので、どちらにも依存しない。
 
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import type { AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, withAggregateChildIds, withParentId, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -42,4 +45,64 @@ export function scrubReferences(
     }
     return next;
   });
+}
+
+/** 入れ替わった（または無くなった）系列に載っていて、入れ替わった後の系列には載っていない地物。 */
+function candidatesOfVanish(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+): ReadonlySet<FeatureId> {
+  const kept = new Set<FeatureHistory>(after);
+  const replacedBefore = before.filter((h) => !kept.has(h));
+  if (replacedBefore.length === 0) return new Set();
+  const existed = new Set<FeatureHistory>(before);
+  const inReplacement = featureIdsInAnyAnchor(after.filter((h) => !existed.has(h)));
+  const out = new Set<FeatureId>();
+  for (const id of featureIdsInAnyAnchor(replacedBefore)) if (!inReplacement.has(id)) out.add(id);
+  return out;
+}
+
+/**
+ * 確定の前（`before`）にはどこかの年の錨に居て、確定の後（`after`）にはどの年の錨にも居ない地物への参照を、
+ * `after` の全部の記録から外す（{@link scrubReferences}）。その地物を指す所属は外れ（その記録は最上位になる）、
+ * 集約地物の下位領域の一覧からも外れる。
+ *
+ * 上位領域がその年に存在しないだけなら、記録は上位領域を指したまま残り、読む側がその年は最上位と読む（B191。
+ * 所有者の答え 2026-12-10「読む側で最上位と読む。錨は増やさない」）。その上位領域が後の確定で **どの年からも**
+ * 消えると、残った記録は壊れた参照（読み込みの検査の dangling-parent。保存も止まる）になるので、ここで外す。
+ *
+ * 削除（`deletion/bundle.ts`）は同じことを自分で済ませている。これは削除以外の道で地物がどの年からも消える
+ * 確定（所属変更・結合が空になった上位領域を切る処理、存続期間の編集の連鎖、形を無くした地物の後始末）が
+ * 最後に通す。消えた地物が無い・外す参照が無ければ `after` をそのまま返す（同じ参照）。比べるのは入れ替わった
+ * 系列だけなので、何も消えない確定では全部の記録を歩かない。純粋。
+ */
+export function scrubReferencesToVanished(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+): readonly FeatureHistory[] {
+  if (before === after) return after;
+  const candidates = candidatesOfVanish(before, after);
+  if (candidates.size === 0) return after;
+  const alive = featureIdsInAnyAnchor(after);
+  const vanished = new Set<FeatureId>([...candidates].filter((id) => !alive.has(id)));
+  if (vanished.size === 0) return after;
+  let changedAny = false;
+  const out = after.map((h) => {
+    let changed = false;
+    const entries = h.series.entries.map((e): AnchorEntry => {
+      const written = e.anchor.snapshot.features;
+      const features = scrubReferences(written, vanished);
+      if (features.every((f, i) => f === written[i])) return e;
+      changed = true;
+      return {
+        anchor: createAnchor(e.anchor.id, createAnchorSnapshot(features, e.anchor.snapshot.vertices)),
+        start: e.start,
+        end: e.end,
+      };
+    });
+    if (!changed) return h;
+    changedAny = true;
+    return { featureId: h.featureId, series: { entries } };
+  });
+  return changedAny ? out : after;
 }

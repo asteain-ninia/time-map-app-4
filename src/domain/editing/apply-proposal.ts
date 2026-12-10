@@ -108,6 +108,7 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
+import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { MSG_AFFILIATION_COMMAND_LABEL } from '../affiliation/messages';
 import {
   CARRY_DESTINATION,
@@ -1992,7 +1993,8 @@ export function applyMergeProposal(
     }
   }
 
-  return withHistories(root, histories);
+  // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
+  return withHistories(root, scrubReferencesToVanished(root.histories, histories));
 }
 
 /** `at` の年の `featureId` の上位領域（結ぶ・消すと同じ探し方 `findHistoryContainingIn` で引く。居ない・最上位なら undefined）。 */
@@ -2652,7 +2654,8 @@ export function applyAffiliationProposal(
     calendar,
   );
 
-  return withHistories(root, histories);
+  // 空になってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
+  return withHistories(root, scrubReferencesToVanished(root.histories, histories));
 }
 
 /**
@@ -2800,9 +2803,13 @@ export function applyEditProposal(
       featureId,
       calendar,
     );
+    // 下位領域を全て失ってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
     return withHistories(
       root,
-      settleParentsAfterVanish(root.histories, histories, featureId, featureBefore?.parentId, anchorTime, calendar),
+      scrubReferencesToVanished(
+        root.histories,
+        settleParentsAfterVanish(root.histories, histories, featureId, featureBefore?.parentId, anchorTime, calendar),
+      ),
     );
   }
 
@@ -2901,6 +2908,8 @@ export function applyEditProposal(
       anchorTime,
       calendar,
     );
+    // 下位領域を全て失ってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
+    histories = scrubReferencesToVanished(root.histories, histories);
   }
   if (landing === undefined) return withHistories(root, histories);
   // 辺に足したばかりの頂点は、ほかの記録が引いていないので書き置きを残さない。
