@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../domain/anchor-series';
+import { featureIdsInAnyAnchor } from '../domain/affiliation/vanished-references';
 import { parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
 import { planAffiliationTargets } from '../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
@@ -23,6 +24,8 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { PROPERTY_DECISION } from '../domain/merge/decision';
+import { buildMergeProposal, MERGE_LATER_ANCHORS, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
@@ -31,7 +34,12 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 
-import { createAnchorIntervalCommandForRoot, createLiveAffiliationBinding, createLiveKnifeBinding } from './consistency-binding';
+import {
+  createAnchorIntervalCommandForRoot,
+  createLiveAffiliationBinding,
+  createLiveKnifeBinding,
+  createLiveMergeBinding,
+} from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { buildChangeStartIntent } from './property/index';
 
@@ -139,6 +147,33 @@ function changeStart(root: DomainProject, id: string, year: number): DomainProje
   return built.command.execute(root).state;
 }
 
+/** `year` 年に `targetIds` を結ぶ（上位領域なし・新しい素性。結ぶ地物の後の年の錨は結んだ年で終わらせる）。 */
+function merge(root: DomainProject, year: number, targetIds: readonly string[]): DomainProject {
+  const t = Y(year);
+  const p = `m${String((seq += 1))}`;
+  let n = 0;
+  const ids = {
+    nextFeatureId: () => asFeatureId(`${p}M${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`${p}mv${String((n += 1))}`),
+    nextRingId: () => asRingId(`${p}mr${String((n += 1))}`),
+  };
+  const r = buildMergeProposal({
+    features: featuresAt(root, t),
+    vertices: verticesAt(root, t),
+    targetIds: targetIds.map(fid),
+    parentDecision: parentNone,
+    propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`${p}結合`, year, year), color: COLOR } },
+    ids,
+    laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge,
+  });
+  if (r.status !== MERGE_STATUS.Proposal) throw new Error(`proposal:${r.status}`);
+  const res = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId }).startProcess(
+    toMergeEditProposal(r.proposal, t),
+  );
+  if (res.status !== PROCESS_STATUS.Committed) throw new Error(`process:${res.status}`);
+  return res.state;
+}
+
 /** どの年にも存在しない上位領域を指す記録が無く（dangling-parent）、保存の前の確認が止めない。 */
 function expectSavable(root: DomainProject): void {
   expect(
@@ -154,11 +189,15 @@ const rawParentAt = (root: DomainProject, id: FeatureId | string, year: number):
   return p === undefined ? undefined : String(p);
 };
 
-describe('B191-3 の後、上位領域がどの年からも消える操作で、記録が壊れた参照にならない', () => {
+describe('B191: 上位領域がどの年からも消える操作で、記録が壊れた参照にならない', () => {
   it('1: P が居ない 1550 年に C を分割し、1100 年に C を「上位領域なし」へ移す（P が丸ごと消える）', () => {
-    const { state } = split(world([[1100, 1500]]), 'C', 1550, 5);
+    const { state, piece } = split(world([[1100, 1500]]), 'C', 1550, 5);
+    // 分割でできた片は、P の居ない 1550 年にも P を指す（所属を外す歴史の錨を書かない。段階 3）。
+    expect(rawParentAt(state, piece, 1550)).toBe('P');
     const moved = reparent(state, 1100, ['C'], parentNone);
     expect(moved.histories.some((h) => h.featureId === fid('P'))).toBe(false);
+    // P がどの年からも消えたので、片の所属は外れる（段階 3a の掃除）。
+    expect(rawParentAt(moved, piece, 1550)).toBeUndefined();
     expectSavable(moved);
   });
 
@@ -170,8 +209,10 @@ describe('B191-3 の後、上位領域がどの年からも消える操作で、
   });
 
   it('3: P が居ない 1550 年に C を分割し、C の開始年を 1600 年へ動かす（P が丸ごと消える）', () => {
-    const { state } = split(world([[1100, 1500]]), 'C', 1550, 5);
+    const { state, piece } = split(world([[1100, 1500]]), 'C', 1550, 5);
     const moved = changeStart(state, 'C', 1600);
+    expect(featureIdsInAnyAnchor(moved.histories).has(fid('P'))).toBe(false);
+    expect(rawParentAt(moved, piece, 1550)).toBeUndefined();
     expectSavable(moved);
   });
 
@@ -179,5 +220,30 @@ describe('B191-3 の後、上位領域がどの年からも消える操作で、
     const moved = reparent(world([[1100, 1500], [1600, null]]), 1550, ['C'], parentExisting(fid('Q')));
     expect(rawParentAt(moved, 'C', 1650)).toBe('Q');
     expectSavable(moved);
+  });
+
+  it('5: 1550 年に始まる X を、その年に Q と結ぶ（X が丸ごと消える。結合の確定の道）', () => {
+    // X は [1550, 1580) だけ居る末端地物。K は [1100, 1500)、L は 1600 年から居て、どちらも X を指す（X の居ない年
+    // なので、読む側は最上位と読む）。
+    const k = leafTile('K', 30, 0, 10, 10, 'X');
+    const l = leafTile('L', 40, 0, 10, 10, 'X');
+    const x = leafTile('X', 10, 10, 10, 10);
+    const base = world([[1100, 1500]]);
+    const root = {
+      ...base,
+      histories: [
+        ...base.histories,
+        hist('K', [[1100, 1500, [k.feature], k.vertices]]),
+        hist('L', [[1600, null, [l.feature], l.vertices]]),
+        hist('X', [[1550, 1580, [x.feature], x.vertices]]),
+      ],
+    };
+    expectSavable(root);
+    const merged = merge(root, 1550, ['X', 'Q']);
+    expect(featureIdsInAnyAnchor(merged.histories).has(fid('X'))).toBe(false);
+    // X がどの年からも消えたので、結んだ年より前の K も後の L も、所属が外れる（段階 3a の掃除）。
+    expect(rawParentAt(merged, 'K', 1200)).toBeUndefined();
+    expect(rawParentAt(merged, 'L', 1700)).toBeUndefined();
+    expectSavable(merged);
   });
 });

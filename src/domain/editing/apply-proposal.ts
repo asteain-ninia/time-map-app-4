@@ -96,9 +96,7 @@ import {
   type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
 import {
-  clearParentWithin,
   cutSeries,
-  effectiveEnd,
   endEmptiedTails,
   featurePresence,
   intersectIntervals,
@@ -108,7 +106,7 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
-import { featureIdsInAnyAnchor, scrubReferencesToVanished } from '../affiliation/vanished-references';
+import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { MSG_AFFILIATION_COMMAND_LABEL } from '../affiliation/messages';
 import {
   CARRY_DESTINATION,
@@ -1836,9 +1834,8 @@ export function applyMergeProposal(
   // その年に存在しなくても所属を外さない。その年は読む側で最上位と読み、上位領域が戻る年からまたその下位領域と読む
   // （B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
   // ただし、消える地物が**どの年にも残らない**（確定の年に始まった地物を結んだ）なら、それを指す記録は壊れた参照に
-  // なる（読み込みの検査の dangling-parent。保存も止まる）。その記録だけ所属を外す（手順 0b が結果地物へ引き継がなかった
-  // 記録）。
-  histories = clearParentsOfVanishedTargets(histories, snapshot.deletedIds, anchorTime, calendar);
+  // なる（読み込みの検査の dangling-parent。保存も止まる）。それは最後の掃除（`scrubReferencesToVanished`）が、
+  // 確定の年の前後を問わず外す。
 
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
   // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は主体のうち最も遅い終わりまで
@@ -2010,51 +2007,6 @@ function cutMergeEndingTargets(
         : out.map((h, i) => (i === index ? { featureId, series } : h));
   }
   return out;
-}
-
-/** `parentIds` のどれかを、`at` 以降に効く記録で上位領域にしている地物（`parentIds` 自身は除く。並びは最初に見つけた順）。 */
-function idsPointingAtAfter(
-  histories: readonly FeatureHistory[],
-  parentIds: ReadonlySet<FeatureId>,
-  at: TimePoint,
-  calendar: Calendar,
-): readonly FeatureId[] {
-  const out = new Set<FeatureId>();
-  for (const h of histories) {
-    h.series.entries.forEach((entry, i) => {
-      const end = effectiveEnd(h.series.entries, i, calendar);
-      if (end !== null && compareTime(end, at, calendar) <= 0) return;
-      for (const f of entry.anchor.snapshot.features) {
-        if (f.parentId !== undefined && parentIds.has(f.parentId) && !parentIds.has(f.id)) out.add(f.id);
-      }
-    });
-  }
-  return [...out];
-}
-
-/**
- * 結合で消える地物のうち、**どの年の錨にも残らない**もの（確定の年に始まった地物を結んだ）を指す記録の所属を外す
- * （指す地物が無いので、読み込みの検査の dangling-parent になり、保存も止まる）。消える地物が別の年に残るなら何もしない
- * （その年は読む側で最上位と読む。B191）。外す記録の持ち主は先に自分の系列へ起こす。純粋。
- */
-function clearParentsOfVanishedTargets(
-  histories: readonly FeatureHistory[],
-  deletedIds: readonly FeatureId[],
-  at: TimePoint,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  const alive = featureIdsInAnyAnchor(histories);
-  const vanished = deletedIds.filter((id) => !alive.has(id));
-  if (vanished.length === 0) return histories;
-  const pointing = idsPointingAtAfter(histories, new Set(vanished), at, calendar);
-  if (pointing.length === 0) return histories;
-  let current = materializeOwnSeries(histories, pointing, calendar).histories;
-  for (const id of pointing) {
-    for (const parentId of vanished) {
-      current = clearParentWithin(current, [id], parentId, featurePresence(current, id, calendar), calendar);
-    }
-  }
-  return current;
 }
 
 /**
