@@ -19,6 +19,7 @@ import {
   addInputLayerBox,
   armAddAreaTool,
   drawFace,
+  expectKeptWithSharedCorners,
   jumpToYear,
   launchApp,
   projectStats,
@@ -150,12 +151,18 @@ test.describe('増分 8E — 重なりを解消する（V13 の 7 手）', () =>
       expect(await drawnFeatureCount(page)).toBe(2);
 
       // 形そのもので確かめる（増分 8E の手直し。GPT 重 2）:
-      //   - 残す側（アルラーク国＝横長）の形は、重なる前とまったく同じ
+      //   - 残す側（アルラーク国＝横長）の輪郭は、重なる前と同じ。削られた側の 4 つの切り口の角が、
+      //     横長の上下の辺の途中に共有頂点として入る（B198 の残り。前の 4 頂点は同じ巡りで残る）
       //   - 削られた側（バアカ＝縦長）は、横長の帯の上と下の 2 片（飛び地）に分かれ、
       //     どの片も横長の帯の緯度の内側に入っていない（重なりが消えた）
       const after = await drawnShapes(page);
-      expect(after[keptId!]).toEqual(before[keptId!]);
       const adjustedId = Object.keys(after).find((id) => id !== keptId)!;
+      await expectKeptWithSharedCorners(
+        page,
+        { id: keptId!, before: before[keptId!]!, after: after[keptId!]! },
+        adjustedId,
+        4,
+      );
       const adjusted = after[adjustedId]!;
       expect(adjusted).toHaveLength(2);
       const band = latRange(before[keptId!]!);

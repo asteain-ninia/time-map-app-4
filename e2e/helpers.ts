@@ -1281,6 +1281,95 @@ export function changedVertexIds(
   return out.sort();
 }
 
+/** 地図に描いている 1 つの面の形（`__E2E__.getDrawnFeatureShapes` の値の 1 つ）: 片 → 環 → [経度, 緯度]。 */
+type DrawnPieces = readonly (readonly (readonly number[])[])[][];
+
+/** 描いた座標を同じ点と読む幅（度）。描画は経度を連続に直すので、目盛り（1e-7 度）より細かい揺れが出る。 */
+const DRAWN_EPS = 1e-6;
+
+function sameDrawnPoint(p: readonly number[], q: readonly number[]): boolean {
+  return Math.abs(p[0]! - q[0]!) <= DRAWN_EPS && Math.abs(p[1]! - q[1]!) <= DRAWN_EPS;
+}
+
+/** 点 `p` が辺 a→b の途中（両端を除く）に乗っているか。 */
+function onDrawnEdge(p: readonly number[], a: readonly number[], b: readonly number[]): boolean {
+  const dx = b[0]! - a[0]!;
+  const dy = b[1]! - a[1]!;
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return false;
+  const t = ((p[0]! - a[0]!) * dx + (p[1]! - a[1]!) * dy) / len2;
+  const x = a[0]! + dx * t - p[0]!;
+  const y = a[1]! + dy * t - p[1]!;
+  return t > 0 && t < 1 && Math.hypot(x, y) <= DRAWN_EPS;
+}
+
+/**
+ * 環 `after` が、環 `before` の頂点を同じ巡りで全部残し、間に辺の途中の点だけを足した形なら、足した点を返す。
+ * そうでなければ、何が違うかを言う文を返す。
+ */
+function midEdgeAdditions(
+  before: readonly (readonly number[])[],
+  after: readonly (readonly number[])[],
+): readonly (readonly number[])[] | string {
+  const start = after.findIndex((p) => sameDrawnPoint(p, before[0]!));
+  if (start < 0) return `前の頂点 ${JSON.stringify(before[0])} が無い`;
+  const added: (readonly number[])[] = [];
+  const between: (readonly number[])[] = [];
+  let i = 0;
+  for (let k = 1; k <= after.length; k += 1) {
+    const p = after[(start + k) % after.length]!;
+    const j = (i + 1) % before.length;
+    if (!sameDrawnPoint(p, before[j]!)) {
+      between.push(p);
+      continue;
+    }
+    for (const q of between) {
+      if (!onDrawnEdge(q, before[i]!, before[j]!)) {
+        return `足した点 ${JSON.stringify(q)} が前の辺 ${JSON.stringify([before[i], before[j]])} の上に無い`;
+      }
+    }
+    added.push(...between);
+    between.length = 0;
+    i = j;
+  }
+  return i === 0 && between.length === 0 ? added : '前の頂点が同じ巡りで残っていない';
+}
+
+/**
+ * 重なりの板で **残した面**（優先した面）の形を確かめる（B198 の残り）。残した面は削られないが、削った面の新しい
+ * 角が残した面の辺の途中に乗ると、その辺にも同じ頂点が入って共有頂点になる。見ること:
+ *   - 片と環の数は前と同じで、前の頂点が同じ巡りで全部残る（輪郭は変わらない）
+ *   - 増えた点はどれも、挟む前の 2 頂点の辺の途中に乗り、全部で `addedCount` 個
+ *   - 増えた点は、残した面と削った面（`adjustedId`）が同じ id で引く頂点（共有頂点。座標が同じだけの別の頂点ではない）
+ */
+export async function expectKeptWithSharedCorners(
+  page: Page,
+  kept: { readonly id: string; readonly before: DrawnPieces; readonly after: DrawnPieces },
+  adjustedId: string,
+  addedCount: number,
+): Promise<void> {
+  expect(kept.after.length, '残した面の片の数').toBe(kept.before.length);
+  const added: (readonly number[])[] = [];
+  kept.before.forEach((rings, piece) => {
+    expect(kept.after[piece]!.length, `残した面の片 ${String(piece)} の環の数`).toBe(rings.length);
+    rings.forEach((ring, r) => {
+      const got = midEdgeAdditions(ring, kept.after[piece]![r]!);
+      if (typeof got === 'string') throw new Error(`残した面の片 ${String(piece)} の環 ${String(r)}: ${got}`);
+      added.push(...got);
+    });
+  });
+  expect(added, '残した面の辺に入った共有頂点の数').toHaveLength(addedCount);
+  const keptVertices = [...(await committedVertices(page, kept.id))];
+  const adjustedVertices = await committedVertices(page, adjustedId);
+  for (const p of added) {
+    const ids = keptVertices
+      .filter(([, w]) => sameDrawnPoint([w.lon, w.lat], p))
+      .map(([id]) => id);
+    expect(ids, `残した面が ${JSON.stringify(p)} に引く頂点`).toHaveLength(1);
+    expect(adjustedVertices.has(ids[0]!), `削った面も ${ids[0]!} を引く（共有頂点）`).toBe(true);
+  }
+}
+
 /** いま描いているカメラ（地図の入力層の `data-zoom` / `data-pan-x` / `data-pan-y`）。 */
 export async function liveCamera(
   page: Page,

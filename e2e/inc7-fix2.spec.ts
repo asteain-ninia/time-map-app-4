@@ -21,6 +21,7 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
   clickClearOfStickyBars,
   enterEditMode,
@@ -181,15 +182,23 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
       expect(await parentOf(page, childName(0), childId(0))).toBe(OUTSIDER_NAME);
 
       // 1500 年に親を終わらせる。親の 1700 年の錨（所属変更が作った帳簿の記録）は途切れずに
-      // 続いているので一緒に終わる、と板が言う（手直し 3 回目。親は 1700 年に再び現れない）。
+      // 続いているので一緒に終わる（親は 1700 年に再び現れない。下の 1700 年の検査）。ただしこの錨は
+      // 子 0 が抜けたことだけが前の錨と違うので、「一緒に終わる後の年の錨」の件数には数えない
+      // （B218。中身の変わる記録だけを数える `recordChangeFlags`。実データの王国の単体と同じ形）。
+      // 板の「終わるもの」は終わる年の行だけで、状態行も件数を言わない（直す前は 1 件と言っていた）。
       await jumpToYear(page, 1500);
       await selectRow(page, PARENT_NAME, PARENT_ID);
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
-      await expect(page.getByTestId('end-here-impact-ends')).toContainText('一緒に終わります');
+      await expect(page.getByTestId('end-here-impact-ends')).toHaveText(
+        `${PROPERTY_STRINGS.endHereImpactHeadingEnds}${PROPERTY_STRINGS.endHereImpactLineEnds('1500年')}`,
+      );
       await expect(page.getByTestId('end-here-impact-promoted')).not.toContainText('再び現れます');
       await page.getByTestId('end-here-impact-confirm').click();
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
+      const done = page.getByTestId('statusbar-result');
+      await expect(done).toContainText(PROPERTY_STRINGS.endHereDone(PARENT_NAME, '1500年'));
+      await expect(done).not.toContainText(PROPERTY_STRINGS.endHereDoneTrimmed(1));
 
       // 1600 年: 子はどれも最上位。1700 年: 子 0 は外の国のまま、子 1 も最上位（親は戻らない）。
       await jumpToYear(page, 1600);
