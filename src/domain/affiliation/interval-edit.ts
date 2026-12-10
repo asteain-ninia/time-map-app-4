@@ -1308,7 +1308,10 @@ export function editFeatureInterval(
   }
   // 編集した地物自身が一緒に居なくなった区間は、利用者の編集だけを当てた記録（`first`）と最後の記録の差で数える
   // （ほかの集約地物と同じ {@link cascadedEndsOf} で、再び現れる年まで言う）。延ばした期間の空は上の B74 の段で
-  // 末端地物になるので、ここに入るのは、編集で後ろ側が空になって切った区間などである。
+  // 末端地物になるか断るので、ここに入るのは、ほかの地物の歴史の錨の中に下位領域の記録が残っている（居候の）ファイルの
+  // ときだけである（居候だけを持つ歴史の錨を消すと、前の歴史の錨が延びた年に下位領域が居ない。開くときの揃え（B58）が
+  // 当たらないファイルで残りうる。`aggregate-leaf-period.test.ts` の末尾）。居候の記録を読み込みの検査に入れたら、この行と
+  // 画面の文（`intervalSelfEnds*`）は要らなくなる。
   const selfGone = subtractIntervals(
     featurePresence(first.value.histories, featureId, calendar),
     featurePresence(ended.histories, featureId, calendar),

@@ -16,7 +16,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { changeStart, resolveAt, setEnd, type AnchorSeries } from '../anchor-series';
+import { changeStart, deleteAnchor, resolveAt, setEnd, type AnchorSeries } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import {
@@ -566,5 +566,32 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     } else {
       throw new Error(JSON.stringify(result));
     }
+  });
+});
+
+describe('編集した集約地物自身が居なくなる区間（`cascaded` に自分が載る行。画面の「○年で終わります」の文の元）', () => {
+  // B74 の後、延ばした期間の空は末端地物になるか断るので、自分が載る行は、ほかの地物の歴史の錨の中に下位領域の記録が
+  // 残っている（居候の）ファイルのときだけ届く。開くときの揃え（B58）が当たらないファイルで残りうる。
+  it('居候の下位領域 c だけを持つ 1200 年の歴史の錨を消すと、1000 年の錨が延びるが、a は 1200 年に終わっているので、F 自身が 1200 年で終わる', () => {
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vertexPool('a-'), 'F');
+    const c = leaf('c', [{ outer: square(20, 0, 30, 10) }], vertexPool('c-'), 'F');
+    const histories = [
+      own('F', [
+        [1000, [aggregateOf('F', ['a'])], []],
+        [1200, [aggregateOf('F', ['c']), c.feature], c.vertices],
+      ]),
+      own('a', [[1000, [a.feature], a.vertices, 1200]]),
+    ];
+    expect(issues(histories)).toEqual([]);
+    const anchorId = histories[0]!.series.entries[1]!.anchor.id;
+    const r = editFeatureInterval(histories, asFeatureId('F'), (s) => deleteAnchor(s, anchorId, calendar), calendar);
+    if (!r.ok) throw new Error(JSON.stringify(r.reason));
+    expect(r.cascaded.map((x) => [String(x.featureId), x.at.year, x.returnsAt?.year ?? null, x.whole])).toEqual([
+      ['F', 1200, null, false],
+    ]);
+    expect(r.leafPeriods).toEqual([]);
+    expect(featureAt(r.histories, 'F', 1100)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(featureAt(r.histories, 'F', 1300)).toBeUndefined();
+    expect(issues(r.histories)).toEqual([]);
   });
 });
