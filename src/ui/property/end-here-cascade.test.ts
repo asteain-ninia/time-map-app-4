@@ -600,20 +600,40 @@ describe('B284 終わりを外すと、一緒に終わった直轄領も戻る',
     expect(begun.ok ? 'ok' : begun.reason.code).toBe('noChildrenToRestore');
   });
 
-  it('戻る直轄領の土地に、終わらせた後に別の地物 X が置かれていれば、終わりを外す確定は競合解決のダイアログで止まる', () => {
+  it('戻る直轄領の土地に、終わらせた後に別の地物 X が置かれていれば、終わりを外す確定は競合解決のダイアログで止まり、X を優先すれば確定する', () => {
     const { s, db } = bWithDirectDomain();
     const ended = endHere(s, 'B', 2000);
     const x = leafTile('X', 12, 2, 6, 6);
     const placed = project([...ended.state.histories, own('X', [[2500, [x.feature], x.vertices]])]);
     expect(incons(placed)).toEqual([]);
-    const begun = createLiveIntervalBinding({
+    let n = 0;
+    const binding = createLiveIntervalBinding({
       getRoot: () => placed,
-      nextVertexId: () => asVertexId('iv'),
-      nextRingId: () => asRingId('ir'),
-    }).start(buildSetEndIntent(fid('B'), anchorStartingAt(placed, 'B', 1500), null));
+      nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
+      nextRingId: () => asRingId(`ir${String((n += 1))}`),
+    });
+    const begun = binding.start(buildSetEndIntent(fid('B'), anchorStartingAt(placed, 'B', 1500), null));
     if (!begun.ok) throw new Error(`断られた: ${JSON.stringify(begun.reason)}`);
     if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${begun.result.status}`);
-    expect(begun.result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort())).toEqual([[db, 'X'].sort()]);
+    const conflicts = begun.result.conflicts;
+    expect(conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort())).toEqual([[db, 'X'].sort()]);
+
+    const done = undoRedo(
+      binding.applyResolutionsFor(begun.proposal)(
+        conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: fid('X'), adjustFeatureId: fid(db) })),
+      ) as Parameters<typeof undoRedo>[0],
+    );
+    expectSound(placed, done, YEARS);
+    // 2000〜2500 年は終わらせる前の姿のまま。2500 年からは X が居て、直轄領は X の分だけ削れて B の下に残る。
+    for (const year of [2000, 2499]) expect(picture(done.state, year)).toBe(picture(s, year));
+    const shapeOf = (root: DomainProject, year: number): string => {
+      const f = byId(root, year).get(db);
+      return f?.kind === 'leaf' ? JSON.stringify(f.shape) : '';
+    };
+    expect(shapeOf(done.state, 2499)).toBe(shapeOf(s, 2499));
+    expect(shapeOf(done.state, 2500)).not.toBe(shapeOf(s, 2500));
+    expect(parentAt(done.state, db, 2500)).toBe('B');
+    expect(parentAt(done.state, 'X', 2500)).toBeNull();
   });
 });
 
