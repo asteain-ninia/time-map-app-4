@@ -23,7 +23,11 @@ export function fid(raw: string): FeatureId {
   return asFeatureId(raw);
 }
 
-/** A square leaf tile [x,x+w]x[y,y+h] with 4 fresh vertices, optional parent. */
+/**
+ * A square leaf tile [x,x+w]x[y,y+h] with 4 vertices, optional parent. 角の頂点は `v-<id>-<n>`。ただし
+ * `shareWith` の四角が同じ座標に頂点を持つ角は、その頂点（id ごと）を使う。隣り合う四角を同じ年に並べるときは
+ * 隣を渡して、境を共有頂点でつなぐ（アプリの吸着が作る形。つながない境はデータ整合性チェックが言う。B324）。
+ */
 export function leafTile(
   id: string,
   x: number,
@@ -31,6 +35,7 @@ export function leafTile(
   w: number,
   h: number,
   parentId?: string,
+  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
 ): { feature: Feature; vertices: Vertex[] } {
   const corners = [
     createCoordinate(x, y),
@@ -38,7 +43,13 @@ export function leafTile(
     createCoordinate(x + w, y + h),
     createCoordinate(x, y + h),
   ];
-  const vertices = corners.map((c, i) => createVertex(asVertexId(`v-${id}-${i}`), c));
+  const vertices = corners.map(
+    (c, i) =>
+      shareWith
+        .flatMap((t) => t.vertices)
+        .find((v) => v.coordinate.lon === c.lon && v.coordinate.lat === c.lat) ??
+      createVertex(asVertexId(`v-${id}-${i}`), c),
+  );
   const ring = createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id));
   const attrs = createBasicAttributes(`leaf-${id}`, 0, 1);
   const feature =

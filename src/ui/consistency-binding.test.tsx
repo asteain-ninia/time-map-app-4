@@ -1351,7 +1351,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
   // 取り消しは構築時の根をそのまま戻す（全体差し替えの命令）。
   it('keeps the destination aggregate of a moved child alive, and undo restores the root identity', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'Q');
-    const b = leafTile('b', 10, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
     const at = timePointYear(1000);
     const root: DomainRoot = {
       ...emptyProject(),

@@ -22,7 +22,7 @@ const CAL = getCalendar('gregorian');
 /** 連邦 agg（自分の系列）と、自分の系列を持つ子 a・b。a は 1200 年に終わったのに、agg の子の並びには a が残っている。 */
 function staleChildList(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
-  const b = leafTile('b', 10, 0, 10, 10, 'agg');
+  const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
   return {
     histories: [
       {
