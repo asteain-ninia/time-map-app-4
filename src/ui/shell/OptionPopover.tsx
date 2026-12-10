@@ -22,6 +22,10 @@
 //      黙って閉じる ―― 中身が古いまま開き続けるのを防ぐ。
 //   5. **開閉を呼び出し側へ報せる**（`onOpenChange`）。鍵盤の持ち主（`focusOwner` の
 //      `popover`）を App が 1 か所で導出できるようにするため（設計書 §D.1 / 結合点 #5）。
+//   6. **パネルには必ず `option-popover__layer` を付ける。** パネルは浮いていても DOM では
+//      アンカーと同じ包みの子なので、オプションバーの設定欄の `white-space: nowrap` を
+//      受け継ぐ。この class が文の折り返しを戻す（`shell.css`。［表示］の板の案内の文が
+//      1 行のまま 869px に延び、種別の行のボタンが板の外へ出た）。
 
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -140,7 +144,7 @@ export function OptionPopover(props: OptionPopoverProps): JSX.Element {
       <div
         id={panelId}
         ref={panelRef}
-        className={panelClassName}
+        className={`option-popover__layer ${panelClassName}`}
         data-testid={panelTestId}
         role="dialog"
         aria-label={ariaLabel}

@@ -504,6 +504,29 @@ describe('設定欄の畳み「≫」（手直し D3 / 設計書 §B.4）', () =
   });
 });
 
+describe('「◯◯ ▾」のパネルは帯の「折り返さない」を受け継がない（［表示］の板の種別の行）', () => {
+  it('器の class が文の折り返しを戻す（設定欄は nowrap のまま）', () => {
+    // パネルは DOM では設定欄の子なので、ここが無いと設定欄の nowrap を受け継ぎ、
+    // ［表示］の板の案内の文が 1 行のまま 869px に延びた（板は 346px）。
+    expect(decl(ruleBody('.option-popover__layer'), 'white-space')).toBe('normal');
+  });
+
+  it('［表示］の板の欄（fieldset）は中身の最長の 1 行まで広がらない', () => {
+    // fieldset の既定 `min-inline-size: min-content` のままだと、長い種別の名前
+    // （行は nowrap）で欄ごと延び、行のボタンが板の外へ出る。
+    const fieldset = ruleBody('.display-filter fieldset');
+    expect(decl(fieldset, 'min-inline-size')).toBe('0');
+    expect(decl(fieldset, 'min-width')).toBe('0');
+    // 点/線/面の項目は、並びきらないとき項目ごと次の行へ送る。
+    const kinds = ruleBody('.display-filter__kinds,\n.display-filter__emphasize-kinds');
+    expect(decl(kinds, 'flex-wrap')).toBe('wrap');
+    // 種別の名前は縮んで「…」になる（欄が広がらないときにだけ効く）。
+    const name = ruleBody('.display-filter__label-name');
+    expect(decl(name, 'min-width')).toBe('0');
+    expect(decl(name, 'text-overflow')).toBe('ellipsis');
+  });
+});
+
 describe('時刻レールの寸法契約（設計書 §C.7。増分 6）', () => {
   // **なぜ CSS を直接読むのか**は冒頭の見出しと同じ ―― jsdom はレイアウトを持たないので
   // px を測ると常に 0 で一致し、テストが永久に緑になる（教訓 5.49）。実寸は E2E が見る。
