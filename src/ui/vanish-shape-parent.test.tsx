@@ -13,6 +13,7 @@ import {
   childIdsAt,
   hist,
   issues,
+  issuesBesidesPlacement,
   leafOf,
   preSave,
   project,
@@ -46,11 +47,11 @@ const dropB = (app: VanishApp, year: number) =>
   expect(app.deleteVertices('B', year, ['b1', 'b2'])).toEqual({ status: 'committed', plan: 'delete-feature' });
 
 /** 確定のあと: 検査も保存の前の確認も何も言わず、保存して開き直しても同じ。取り消し・やり直しで行き来する。 */
-function expectClean(app: VanishApp, before: VanishApp['root']): void {
-  expect(issues(app.root)).toEqual([]);
+function expectClean(app: VanishApp, before: VanishApp['root'], issuesOf: typeof issues = issues): void {
+  expect(issuesOf(app.root)).toEqual([]);
   expect(preSave(app.root)).toEqual([]);
   const reopened = reopen(app.root);
-  expect(issues(reopened)).toEqual([]);
+  expect(issuesOf(reopened)).toEqual([]);
   expect(projectsEqual(reopened, app.root)).toBe(true);
   const after = app.root;
   app.undo();
@@ -62,12 +63,12 @@ function expectClean(app: VanishApp, before: VanishApp['root']): void {
 describe('H2: 下位領域の形を無くすと、上位領域の下位領域の一覧から外れる', () => {
   it('上位領域の記録の中の州 B を、錨のある年（1000 年）に頂点の削除で無くす', () => {
     const app = new VanishApp(project([hist('P', [inP(1000)])]));
-    expect(issues(app.root)).toEqual([]);
+    expect(issuesBesidesPlacement(app.root)).toEqual([]);
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1000), calendar)).toEqual([]);
     dropB(app, 1000);
     expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A']);
-    expectClean(app, before);
+    expectClean(app, before, issuesBesidesPlacement);
   });
 
   it('錨と錨の間の年（1200 年）に無くすと、後の錨（1500 年）で B が再び現れ、一覧にも戻る', () => {
@@ -77,7 +78,7 @@ describe('H2: 下位領域の形を無くすと、上位領域の下位領域の
     expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A', 'B']);
     expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
     expect(childIdsAt(app.root, 'P', 1500)).toEqual(['A', 'B']);
-    expectClean(app, before);
+    expectClean(app, before, issuesBesidesPlacement);
   });
 
   it('穴・飛び地の道具で最後の外周を削除する入口も同じ', () => {
@@ -86,7 +87,7 @@ describe('H2: 下位領域の形を無くすと、上位領域の下位領域の
     expect(app.deleteLastOuter('B', 1200)).toBe('committed');
     expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
     expect(childIdsAt(app.root, 'P', 1500)).toEqual(['A', 'B']);
-    expectClean(app, before);
+    expectClean(app, before, issuesBesidesPlacement);
   });
 
   it('自分の歴史を持つ州 B（錨のある年の後で無くす）', () => {
@@ -133,14 +134,14 @@ describe('H2: 下位領域の形を無くすと、上位領域の下位領域の
         ]),
       ]),
     );
-    expect(issues(app.root)).toEqual([]);
+    expect(issuesBesidesPlacement(app.root)).toEqual([]);
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([]);
     dropB(app, 1200);
     expect(childIdsAt(app.root, 'U', 1200)).toEqual(['P']);
     expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A', 'B']);
     expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
-    expectClean(app, before);
+    expectClean(app, before, issuesBesidesPlacement);
   });
 
   it('直轄領の形を無くすと、上位領域の土地が減るだけで、ほかの下位領域は残る', () => {
@@ -159,12 +160,12 @@ describe('H2: 下位領域の形を無くすと、上位領域の下位領域の
         ]),
       ]),
     );
-    expect(issues(app.root)).toEqual([]);
+    expect(issuesBesidesPlacement(app.root)).toEqual([]);
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([]);
     dropB(app, 1200);
     expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
-    expectClean(app, before);
+    expectClean(app, before, issuesBesidesPlacement);
   });
 });
 
@@ -212,7 +213,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
         ]),
       ]),
     );
-    expect(issues(app.root)).toEqual([]);
+    expect(issuesBesidesPlacement(app.root)).toEqual([]);
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved(['Pの名', 'Uの名'].join(REPARENT_TEXT.nameSeparator)),
@@ -221,7 +222,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expect(childIdsAt(app.root, 'U', 1000)).toEqual(['P']);
     expect(childIdsAt(app.root, 'U', 1200)).toBeNull();
     expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
-    expectClean(app, before);
+    expectClean(app, before, issuesBesidesPlacement);
   });
 
   it('入れ子: 連合 U にほかの国 Q が居れば、P だけ消えて U の一覧から外れる', () => {
@@ -236,7 +237,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
         ]),
       ]),
     );
-    expect(issues(app.root)).toEqual([]);
+    expect(issuesBesidesPlacement(app.root)).toEqual([]);
     const before = app.root;
     expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('Pの名'),
@@ -245,7 +246,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expect(childIdsAt(app.root, 'U', 1000)).toEqual(['P', 'Q']);
     expect(childIdsAt(app.root, 'U', 1200)).toEqual(['Q']);
     expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
-    expectClean(app, before);
+    expectClean(app, before, issuesBesidesPlacement);
   });
 
   it('連合 U に、もともと下位領域を持たない集約地物 Q が居ても、Q は消さず U も残る（P だけが消える）', () => {
@@ -261,7 +262,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
       ]),
     );
     // Q は前から壊れた記録（画面では、自分の歴史の P の開始年を前へ動かすなどで作れる。B74）。
-    const broken = issues(app.root);
+    const broken = issuesBesidesPlacement(app.root);
     expect(broken).toEqual(['shape-preservation/aggregate-no-children[Q]@1000']);
     expect(sliceDeleteEmptiedNotice(app.root, F('B'), Y(1200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('Pの名'),
@@ -270,7 +271,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expect(childIdsAt(app.root, 'U', 1200)).toEqual(['Q']);
     expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
     expect(childIdsAt(app.root, 'Q', 1200)).toEqual([]);
-    expect(issues(app.root).filter((i) => !i.startsWith('shape-preservation/aggregate-no-children[Q]'))).toEqual([]);
+    expect(issuesBesidesPlacement(app.root).filter((i) => !i.startsWith('shape-preservation/aggregate-no-children[Q]'))).toEqual([]);
   });
 
   it('後の年の錨（1500 年）で州 B がまた現れると、P は B が居ない間だけ消え、1500 年に戻る', () => {

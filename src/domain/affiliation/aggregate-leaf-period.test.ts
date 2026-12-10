@@ -582,7 +582,8 @@ describe('編集した集約地物自身が居なくなる区間（`cascaded` �
       ]),
       own('a', [[1000, [a.feature], a.vertices, 1200]]),
     ];
-    expect(issues(histories)).toEqual([]);
+    // 材料は居候の形（この題の形）なので、置き場の行（B58）だけを言う。
+    expect(issues(histories)).toEqual(['record-outside-own-series/record-outside-own-series@?:F,c']);
     const anchorId = histories[0]!.series.entries[1]!.anchor.id;
     const r = editFeatureInterval(histories, asFeatureId('F'), (s) => deleteAnchor(s, anchorId, calendar), calendar);
     if (!r.ok) throw new Error(JSON.stringify(r.reason));

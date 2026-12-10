@@ -14,11 +14,12 @@ import { resolveAt } from '../../domain/anchor-series';
 import { referencedVertexIds, type Feature } from '../../domain/feature';
 import {
   checkConsistency,
+  INCONSISTENCY,
   detectRecordsOutsideOwnSeries,
   distinctAnchorTimes,
 } from '../../domain/persistence/consistency';
 import { manifestToProject, type DomainProject, type FeatureHistory } from '../../domain/persistence/serialize';
-import { PARSE_OUTCOME } from '../../domain/persistence/index';
+import { autoRepairOnLoad, PARSE_OUTCOME } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexId } from '../../domain/ids';
@@ -117,6 +118,37 @@ describe.skipIf(!existsSync(realPath))('実データを開く流れ — 下位�
       expect(b.size).toBe(a.size);
       for (const [id, v] of a) expect(b.get(id), `${id} の ${JSON.stringify(tp)}`).toBe(v);
     }
-    expect(checkConsistency(after, calendar).inconsistencies).toEqual(checkConsistency(before, calendar).inconsistencies);
+    // 揃える前の検査は置き場の検出 3 件（上位領域ごと）だけで、揃えた後は何も言わない。
+    expect(checkConsistency(before, calendar).inconsistencies.map((i) => i.kind)).toEqual(
+      Array(3).fill(INCONSISTENCY.RecordOutsideOwnSeries),
+    );
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   }, 60_000);
+});
+
+// 置き場の違反は読み込みの検査に入っている（B58 の段階 2 の後半）。実データの 4 ファイルは、開くときに確かめずに
+// 揃うので、置き場の行は修復のダイアログに出ない。
+const REAL_DATA_FILES = [
+  'derle-world-full-2026-08-16.gimoza',
+  'derle-world-2026-08-16.gimoza',
+  'derle-world-full.gimoza',
+  'derle-world.gimoza',
+] as const;
+
+describe('実データの 4 ファイルは、開くときに揃い、置き場の行が出ない（B58）', () => {
+  for (const file of REAL_DATA_FILES) {
+    const path = join(dataDir, file);
+    it.skipIf(!existsSync(path))(`${file}`, () => {
+      const res = loadTmapBytes(path, new Uint8Array(readFileSync(path)));
+      if (!res.ok) throw new Error(`load failed: ${res.reason}`);
+      const before = manifestToProject(res.manifest);
+      const cal = getCalendar(before.settings.calendarId);
+      expect(detectRecordsOutsideOwnSeries(before.histories).length).toBeGreaterThan(0);
+      const auto = autoRepairOnLoad(before, cal);
+      expect(auto.project).not.toBe(before);
+      expect(auto.createdCount + auto.mergedCount).toBeGreaterThan(0);
+      const kinds = checkConsistency(auto.project, cal).inconsistencies.map((i) => i.kind);
+      expect(kinds.filter((k) => k === INCONSISTENCY.RecordOutsideOwnSeries)).toEqual([]);
+    }, 60_000);
+  }
 });

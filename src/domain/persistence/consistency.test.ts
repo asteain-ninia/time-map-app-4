@@ -929,9 +929,12 @@ describe('bug-hunt: childIds ⇔ parentId divergence (FR-106 / 教訓5.21)', () 
       childParentId === undefined
         ? child.feature
         : ({ ...child.feature, parentId: asFeatureId(childParentId) } as Feature);
-    const store = createVertexStore(child.vertices);
+    // 錨には、その系列の持ち主の地物だけが載る（B58）。子は自分の系列を上位領域の直後に持つ。
     return {
-      histories: [singleAnchorHistory(aggId, [agg, childFeature], store)],
+      histories: [
+        singleAnchorHistory(aggId, [agg], createVertexStore([])),
+        singleAnchorHistory(String(child.feature.id), [childFeature], createVertexStore(child.vertices)),
+      ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
     };
@@ -961,7 +964,8 @@ describe('bug-hunt: childIds ⇔ parentId divergence (FR-106 / 教訓5.21)', () 
     );
     const project: DomainProject = {
       histories: [
-        singleAnchorHistory('cd2-agg', [agg, realChild], createVertexStore(real.vertices)),
+        singleAnchorHistory('cd2-agg', [agg], createVertexStore([])),
+        singleAnchorHistory('cd2-real', [realChild], createVertexStore(real.vertices)),
       ],
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,

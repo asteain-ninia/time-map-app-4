@@ -2,7 +2,15 @@
 // ファイル単位でしか並列に分配されないので割ってある（開発ガイド §1.12）。
 
 import fc from 'fast-check';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
+
+// 土台は下位領域の記録を集約地物の歴史の錨の中に書いた形なので、置き場の検出は数えない（理由は
+// `nested-base-consistency.ts`）。修復もこの口から検査を読む。
+vi.mock('../persistence/consistency', async (importActual) =>
+  (await import('./nested-base-consistency')).withoutRecordPlacement(
+    await importActual<typeof import('../persistence/consistency')>(),
+  ),
+);
 
 import { expect } from '../../test-support/fast-expect';
 import { deleteAnchor } from '../anchor-series';

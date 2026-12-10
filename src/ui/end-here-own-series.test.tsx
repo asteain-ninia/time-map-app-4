@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { materializeOwnSeries } from '../domain/affiliation/materialize';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { checkConsistency } from '../domain/persistence/consistency';
+import { checkConsistency, INCONSISTENCY, type Inconsistency } from '../domain/persistence/consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { asAnchorId } from '../domain/ids';
@@ -20,6 +20,10 @@ import { timePointYear } from '../domain/time/time-point';
 import { createAnchorIntervalCommandForRoot, type DomainRoot } from './consistency-binding';
 import { featuresAt } from './live-lookup';
 import { buildSetEndIntent } from './property/index';
+
+/** 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にしたテスト（材料がその形）だけが使う。 */
+const besidesPlacement = (list: readonly Inconsistency[]): readonly Inconsistency[] =>
+  list.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries);
 
 const calendar = getCalendar('gregorian');
 
@@ -52,7 +56,7 @@ function project(): DomainRoot {
 describe('集約地物を終わらせる — 自分の系列を持つ子も最上位になる（決定 (2)）', () => {
   it('終わったあとの年に、どの子も消えた親を指さず、整合検査が空', () => {
     const root = project();
-    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    expect(besidesPlacement(checkConsistency(root, calendar).inconsistencies)).toEqual([]);
     const built = createAnchorIntervalCommandForRoot(
       root,
       buildSetEndIntent(fid('agg'), asAnchorId('anchor-agg-1000'), timePointYear(1500)),
@@ -66,7 +70,7 @@ describe('集約地物を終わらせる — 自分の系列を持つ子も最�
     // 終わる前の年は子のまま（記録は書き換えない）。
     const at1200 = featuresAt(after, timePointYear(1200));
     expect(at1200.find((f) => f.id === fid('a'))?.parentId).toBe(fid('agg'));
-    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+    expect(besidesPlacement(checkConsistency(after, calendar).inconsistencies)).toEqual([]);
     // 取り消しは構築時の根へ戻す。
     expect(built.command.undo(after).state).toBe(root);
   });

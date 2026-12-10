@@ -42,6 +42,7 @@ import {
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
+  INCONSISTENCY,
   manifestToProject,
   parseManifest,
   PARSE_OUTCOME,
@@ -169,8 +170,14 @@ function childrenOf(root: DomainProject, id: string, year: number): string[] | u
   return f?.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String).sort() : undefined;
 }
 
-function incons(root: DomainProject): string[] {
-  return checkConsistency(root, calendar).inconsistencies.map(
+/**
+ * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
+ * テスト（材料がその形）だけが渡す。
+ */
+function incons(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): string[] {
+  return checkConsistency(root, calendar)
+    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+    .map(
     (i) => `${i.detail}:${i.featureIds.map(String).join(',')}@${i.atTime === undefined || i.atTime === null ? '-' : String(yearOf(i.atTime))}`,
   );
 }
@@ -408,7 +415,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
       hist('N', [[0, 1500, [aggregate('N', ['P']), p.feature], p.vertices]]),
       hist('R', [[0, 1800, [aggregate('R', ['S']), s.feature], s.vertices]]),
     ]);
-    expect(incons(root)).toEqual([]);
+    expect(incons(root, { besidesPlacement: true })).toEqual([]);
     const done = merge(root, 1300, ['N', 'R']);
     expect(spans(done.state, RESULT)).toEqual(['1300-1800']);
     expect(childrenOf(done.state, RESULT, 1500)).toEqual(['S']);

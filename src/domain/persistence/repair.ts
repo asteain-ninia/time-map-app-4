@@ -150,8 +150,9 @@ export const REPAIR_OPTION = {
   /** 共有頂点の座標が同じ年の記録どうしで食い違う → その年の間だけ、正とする版へ揃える（B72）。 */
   ReconcileVertexCoordinate: 'reconcile-vertex-coordinate',
   /**
-   * 系列の持ち主ではない地物が錨に載っている（B58）→ **その地物ごとの系列へ移す**（記録は捨てない。
-   * 選択肢 1 つで既定）。本体は揃える関数（`affiliation/own-series.ts` の `liftRecordsToOwnSeries`）。
+   * 系列の持ち主ではない地物が錨に載っている（B58）→ **その地物ごとの系列へ移す**（選択肢 1 つで既定）。
+   * 同じ年の記録がその地物の系列にもあって中身が食い違うときは、そちらを残し、上位領域の歴史の錨の中の記録は
+   * 捨てる。本体は揃える関数（`affiliation/own-series.ts` の `liftRecordsToOwnSeries`）。
    * 開くときに板を出さずに当てる選択肢（{@link AUTO_APPLY_REPAIR_OPTIONS}）。
    */
   MoveRecordsToOwnSeries: 'move-records-to-own-series',
@@ -961,8 +962,10 @@ export const KEEP_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOp
 ]);
 
 /**
- * 開く流れが、修復の板を出さずに確かめずに当てる選択肢（B58。計画 §2 の案 C）。記録を捨てずに置き場だけを
- * 揃えるもので、どの年の見え方も変えない。結線は開く流れの側（B58-2）。
+ * 開く流れが、修復の板を出さずに確かめずに当てる選択肢（B58。計画 §2 の案 C）。結線は開く流れの側（B58-2）。
+ * 板を出さずに当てるのは、記録を捨てずに置き場だけを揃え、どの年の見え方も変えない形のときだけ
+ * （{@link autoRepairOnLoad}）。同じ選択肢を修復の板から当てると、同じ年に中身の食い違う記録があれば
+ * 上位領域の歴史の錨の中の側を捨てることがある（{@link moveRecordsToOwnSeries} の `discarded`）。
  */
 export const AUTO_APPLY_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOptionId>([
   REPAIR_OPTION.MoveRecordsToOwnSeries,
@@ -997,10 +1000,8 @@ export interface AutoRepairOnLoad {
 /**
  * **開く流れが、修復の板を出す前に確かめずに当てる修復**（B58。計画 §2 の案 C）。選択肢が
  * {@link AUTO_APPLY_REPAIR_OPTIONS} に入っている行（いまは「下位領域ごとの歴史の錨へ移す」だけ）を、どの年の
- * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返す。**その行は修復のダイアログには出ない**
- * （違反の検出をデータ整合性チェックに入れるのは次の段階。`docs/ui-redesign/README.md` の B-2 の仮決定 6）。
- * 開く流れは、反映する中身にほかの地物の歴史の錨の中の記録が残っていれば、その件数を画面の一番下の行で 1 回言う
- * （`countFeaturesOutsideOwnSeries`）。
+ * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返し、データ整合性チェックがその行（置き場の行）を
+ * 修復のダイアログに出す（B58 の段階 2 の後半）。
  *
  * 当てない形（2026-12-10 の進め役の決定）:
  * - 同じ年に中身の違う記録が 2 か所にあり、片方を捨てることになる（`discarded` が 1 以上）。

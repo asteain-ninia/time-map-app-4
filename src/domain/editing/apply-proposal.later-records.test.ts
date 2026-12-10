@@ -36,7 +36,7 @@ import { createLeafFeature, isTopLevelByUser, withKindLabel, type Feature } from
 import { validateHierarchy } from '../hierarchy/validate';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { checkConsistency } from '../persistence/consistency';
+import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { projectsEqual, serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
 // deserialize は persistence の内側専用（R8）。このテストが自分で書き出した保存形を読むときだけ使う
@@ -181,10 +181,15 @@ function reparent(root: DomainProject, ids: readonly string[], decision: ParentD
   return { next, proposal: r.proposal };
 }
 
+/**
+ * 読み込みの検査が言うこと。材料は上位領域の歴史の錨の中に下位領域を書いた形（実データの開く前の形）で、
+ * テストの中で足す錨も同じ形で書くので、置き場の検出（B58）は数えない。確定がこの形で通る枝（下位領域を
+ * 自分の歴史の錨へ起こす処理）は計画の B58-4b で消し、そのときに材料を揃った形へ書き直す。
+ */
 function issues(root: DomainProject): string[] {
-  return checkConsistency(root, calendar).inconsistencies.map(
-    (i) => `${i.kind}:${i.detail ?? ''}:${i.featureIds.map(String).join(',')}`,
-  );
+  return checkConsistency(root, calendar)
+    .inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+    .map((i) => `${i.kind}:${i.detail ?? ''}:${i.featureIds.map(String).join(',')}`);
 }
 
 /** 保存して開き直した写し。 */

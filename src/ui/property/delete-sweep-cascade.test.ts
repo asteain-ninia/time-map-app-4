@@ -30,6 +30,7 @@ import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal, type MergeIdPort
 import { MERGE_LATER_ANCHORS, PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
+  INCONSISTENCY,
   manifestToProject,
   parseManifest,
   PARSE_OUTCOME,
@@ -96,10 +97,10 @@ function flat(): DomainProject {
   );
 }
 
-function incons(root: DomainProject): string[] {
-  return checkConsistency(root, calendar).inconsistencies.map(
-    (i) => `${i.detail ?? ''}:${i.featureIds.map(String).join(',')}@${i.atTime == null ? '-' : String(i.atTime.year)}`,
-  );
+function incons(root: DomainProject, exceptPlacement = false): string[] {
+  return checkConsistency(root, calendar)
+    .inconsistencies.filter((i) => !exceptPlacement || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+    .map((i) => `${i.detail ?? ''}:${i.featureIds.map(String).join(',')}@${i.atTime == null ? '-' : String(i.atTime.year)}`);
 }
 
 function preSave(root: DomainProject): string[] {
@@ -117,6 +118,17 @@ function expectSaves(root: DomainProject): void {
   expect(incons(root)).toEqual([]);
   expect(preSave(root)).toEqual([]);
   expect(incons(reopen(root))).toEqual([]);
+}
+
+/**
+ * 居候の形そのものを題にする材料（確定の前）の確かめ: 読み込みの検査は置き場の行（B58）だけを言い、ほかは何も言わない。
+ * 保存の前の確認は何も言わず、保存して開き直しても同じ。
+ */
+function expectSavesAsGuestForm(root: DomainProject): void {
+  expect(checkConsistency(root, calendar).inconsistencies.some((i) => i.kind === INCONSISTENCY.RecordOutsideOwnSeries)).toBe(true);
+  expect(incons(root, true)).toEqual([]);
+  expect(preSave(root)).toEqual([]);
+  expect(incons(reopen(root), true)).toEqual([]);
 }
 
 /** 歴史の錨の並び（開始-終わり{載っている地物}）。歴史が無ければ undefined。 */
@@ -464,9 +476,9 @@ function nameAt(root: DomainProject, id: string, year: number): string | undefin
 }
 
 describe('自分の歴史の錨を持つ居候の記録は、ほかの地物の歴史の錨を切っても落としても消えない（B238 の形）', () => {
-  it('前提: 手で組んだ形は、読み込みの検査も保存の前の確認も何も言わない', () => {
-    expectSaves(guestInLeaf(false));
-    expectSaves(guestInLeaf(true));
+  it('前提: 手で組んだ形は、読み込みの検査が置き場の行だけを言い、保存の前の確認は何も言わない', () => {
+    expectSavesAsGuestForm(guestInLeaf(false));
+    expectSavesAsGuestForm(guestInLeaf(true));
     expect(nameAt(guestInLeaf(false), 'X', 1600)).toBe('X-1500');
   });
 
@@ -535,7 +547,7 @@ describe('自分の歴史の錨を持つ居候の記録は、ほかの地物の�
       own('c', [[0, [c.feature], c.vertices, 1500]]),
       own('P', [[1500, [aggregate('P', ['c']), cUnderP.feature], cUnderP.vertices]]),
     ]);
-    expectSaves(root);
+    expectSavesAsGuestForm(root);
     const after = endHere(root, 'P', 1700);
     expect(nameAt(after, 'P', 1800)).toBeUndefined();
     expect(featureByIdAt(after, Y(1600), fid('c'))?.parentId).toBe(fid('P'));
@@ -558,7 +570,7 @@ describe('自分の歴史の錨を持つ居候の記録は、ほかの地物の�
       own('Q', [[1000, [aggregate('Q', ['E']), x1000.feature], x1000.vertices]]),
       own('X', [[0, [x.feature], x.vertices, 1000]]),
     ]);
-    expectSaves(root);
+    expectSavesAsGuestForm(root);
     const after = reparent(root, 1000, ['E'], parentNone);
     expect(seriesOf(after, 'Q')).toBeUndefined();
     expect(nameAt(after, 'X', 1100)).toBe('X-1000');
