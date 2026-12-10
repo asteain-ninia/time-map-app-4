@@ -271,8 +271,9 @@ function citedElsewhereDuring(
       const end = entryEffectiveEnd(entries, i, calendar);
       if (end !== null && compare(end, span.start, calendar) <= 0) return;
       for (const f of entry.anchor.snapshot.features) {
-        if (f.id === ddId || f.kind !== FEATURE_KIND.Leaf) continue;
-        for (const ring of f.shape.rings) for (const id of ring.vertexIds) if (ids.has(id)) out.add(id);
+        // 面情報に限らず、線情報・点情報が使う頂点も落とさない。
+        if (f.id === ddId) continue;
+        for (const id of referencedVertexIds(f)) if (ids.has(id)) out.add(id);
       }
     });
   }

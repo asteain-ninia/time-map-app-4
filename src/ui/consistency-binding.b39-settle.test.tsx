@@ -28,6 +28,7 @@ import {
   FEATURE_KIND,
   createAggregateFeature,
   createLeafFeature,
+  createLineFeature,
   isDirectDomainLeaf,
   referencedVertexIds,
   type Feature,
@@ -1270,6 +1271,40 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     const dd = [...directDomainIds(s)][0]!;
     expect(idAtCoord(s, dd, 1000, 20, 40)).toBe('p3');
     expect(idAtCoord(s, dd, 1000, 10, 5)).toBeUndefined();
+  });
+
+  it('線情報が (10,5) の頂点を使っている: 直轄領のほかにその頂点を使う地物があるので、直轄領から落とさない', () => {
+    const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
+    const drawn = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;
+    // 2 人目の角 c20 と同じ頂点を使う線情報（画面では面情報と線情報は頂点を共有できないので、手で組む）。
+    const lineVertices = [createVertex(asVertexId('c20'), { lon: 10, lat: 5 }), createVertex(asVertexId('l1'), { lon: 10, lat: -10 })];
+    const line: FeatureHistory = {
+      featureId: asFeatureId('L'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-L-1000'), {
+              features: [createLineFeature(asFeatureId('L'), createBasicAttributes('L', 1000, 1000), COLOR, lineVertices.map((v) => v.id))],
+              vertices: createVertexStore(lineVertices),
+            }),
+            Y(1000),
+          ),
+        ],
+      },
+    };
+    const one: DomainRoot = { ...drawn, histories: [...drawn.histories, line] };
+    const c2 = face('C2', box(10, 20, 5, 15), 1000, P);
+    const proposal = proposalOf(c2, 1000);
+    const binding = createLiveAddBinding(access(one));
+    const first = paused(binding.startProcess(proposal));
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C1, adjustFeatureId: C2 })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const dd = [...directDomainIds(result.state)][0]!;
+    expect(idAtCoord(result.state, dd, 1000, 10, 5)).toBe('c20');
+    // 線情報の使わない (10,15) は、これまでどおり落とす。
+    expect(idAtCoord(result.state, dd, 1000, 10, 15)).toBeUndefined();
   });
 
   it('C2 を残したあと、1100 年に C2 の角 (20,5) を (20,3) へ動かす: 直轄領が一緒に動き、親の中に重なりも隙間もできない', () => {
