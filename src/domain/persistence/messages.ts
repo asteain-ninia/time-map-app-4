@@ -77,6 +77,8 @@ export const PERSISTENCE_MESSAGES = {
   repairKeepOverlap: 'そのまま残して読み込みます（重なりは残ります。記録は何も変えません）。',
   repairKeepEmptyAggregate:
     'この集約地物をそのまま残して読み込みます（記録は何も変えません。下位領域が無いので地図には描かれません。あとで整えてください）。',
+  repairKeepUnsharedSeam:
+    'そのまま残して読み込みます（記録は何も変えません。共有頂点でつながっていないので、境の頂点を動かすと境が離れます）。',
   repairDropRingHierarchyFeature:
     'リング階層（領土と穴の入れ子関係・包含）が壊れている地物を読み込みから除外します。',
   repairDropOverlappingFeature: '重なっている地物の一方を読み込みから除外します。',

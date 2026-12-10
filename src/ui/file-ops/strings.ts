@@ -253,6 +253,10 @@ export const REPAIR_DETAIL_TEXT = {
   pointPointSharedVertex:
     '点情報どうしが頂点を共有しています。頂点を共有できるのは、面情報どうしと線情報どうしだけです。',
   recordOutsideOwnSeries: '下位領域の歴史の錨が、上位領域の歴史の錨の中に書かれています。',
+  sameCoordinateDifferentVertex:
+    '同じ位置に、共有頂点ではない別々の頂点を持っています。片方の頂点を動かすと、境が離れます。',
+  tJunction:
+    '一方の頂点が、もう一方の頂点と頂点の間に乗っていて、もう一方にはその位置に頂点がありません。その頂点を動かすと、境が離れます。',
 } as const;
 
 /** 不整合の種類の名前（`repair-flow.ts` の `INCONSISTENCY_LABELS`）。 */
@@ -270,6 +274,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   vertexCoordinateDivergence: '共有頂点の座標が歴史間で食い違っている',
   forbiddenSharedVertex: '共有できない地物どうしの頂点の共有',
   recordOutsideOwnSeries: '上位領域の歴史の錨の中にある下位領域の記録',
+  unsharedSeam: '共有頂点でつながっていない境',
 } as const;
 
 /** 修復方法の文の言い換え（`repair-flow.ts` の `REPAIR_OPTION_TEXT_OVERRIDES`）。 */

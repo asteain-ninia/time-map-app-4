@@ -105,11 +105,13 @@ export {
   INCONSISTENCY,
   HIERARCHY_DETAIL_POINT_LINE_PARENT,
   FORBIDDEN_SHARED_VERTEX_DETAIL,
+  UNSHARED_SEAM_DETAIL,
   type InconsistencyKind,
   type Inconsistency,
   type ConsistencyReport,
   checkConsistency,
   detectRecordsOutsideOwnSeries,
+  detectUnsharedSeamInconsistencies,
 } from './consistency';
 
 // --- auto-repair framework (FR-106) -----------------------------------------
