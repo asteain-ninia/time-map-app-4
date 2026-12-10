@@ -1842,7 +1842,7 @@ export function applyMergeProposal(
   // 結合の主体のうち最も遅い終わりまで（新しい上位領域は終わりの無い）新しい系列で作るので、選んだ既存の上位領域がそれより
   // 前の年で終わる（または途切れる）と、
   // その年以降に居ない親を指したままになる。「○年に終わったことにする」で下位領域がその年から
-  // 最上位になるのと同じ扱い（読み込みの修復 DetachToTopLevelWithin とも同じ 1 本）。5 の引き継ぎは
+  // 最上位になるのと同じ扱い。5 の引き継ぎは
   // 結果の地物（createdIds）に触らないので、頂点の付け替えを先に済ませてから所属を割る。
   histories = detachWhereParentAbsent(histories, snapshot.createdIds, calendar);
 
@@ -2645,8 +2645,7 @@ export function applyAffiliationProposal(
   // 自身の終わりを引き継ぐので、3600 年で終わる親の下へ無期限の地物を 3500 年に移すと、
   // 3600 年以降に居ない親を指したままになる。移した地物と、新しく作った上位領域（既存の
   // 最上位の下に置いたもの）について、親が居ない区間だけ所属を外して最上位にする
-  // （「○年に終わったことにする」で下位領域がその年から最上位になる B139 と同じ扱い。
-  // 読み込みの修復 DetachToTopLevelWithin とも同じ 1 本）。
+  // （「○年に終わったことにする」で下位領域がその年から最上位になる B139 と同じ扱い）。
   histories = detachWhereParentAbsent(
     histories,
     [...snapshot.targetIds, ...snapshot.createdIds],

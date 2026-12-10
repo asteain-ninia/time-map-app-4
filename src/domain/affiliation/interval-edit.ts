@@ -649,8 +649,8 @@ export function absentParentIntervals(
 
 /**
  * `ids` の各地物について、**その年には居ない親**を指している区間だけ所属を外して最上位にする
- * （増分 7 の手直し 3 回目 1-2 の修復 DetachToTopLevelWithin と、所属変更・結ぶの確定が共有する
- * 1 本）。地物が自分の系列を持たなければ、先に全部の年の記録を自分の系列へ起こす（中身は
+ * （所属変更・結ぶ・分割・穴あけ・面情報の追加の確定の後始末が共有する 1 本。読み込みの修復はもう使わない。
+ * B191 の段階 2）。地物が自分の系列を持たなければ、先に全部の年の記録を自分の系列へ起こす（中身は
  * 捨てない）。親の子の並びも時刻ごとに揃える。
  *
  * 確定の経路で要る理由: 親の参照を書き込む `applyPastEdit` は、書き込む側の地物自身の終わりを
@@ -893,6 +893,31 @@ function directDomainIntervalsOf(
   return mergeIntervals(out, calendar);
 }
 
+/**
+ * 直轄領 `id`（自分の系列を持つ）の、`parentId` の直轄領として居る記録を、`intervals` の中だけ切る（その区間だけ
+ * 直轄領を無くす。区間の外と、別の上位領域の下・最上位に居た記録は触らない）。持ち主の載る錨が残らなければ
+ * 歴史ごと落とす。「この年に終わったことにする」などで上位領域が居なくなる区間（`coreEdit`）と、読み込みの修復の
+ * 「上位領域が存在しない年に残る直轄領」（B191 の計画の注 4）が共有する 1 本。切るものが無ければ `histories` を
+ * そのまま返す。純粋。
+ */
+export function cutDirectDomainWithin(
+  histories: readonly FeatureHistory[],
+  id: FeatureId,
+  parentId: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const cuts = intersectIntervals(intervals, directDomainIntervalsOf(histories, id, parentId, calendar), calendar);
+  if (cuts.length === 0) return histories;
+  const i = histories.findIndex((h) => h.featureId === id);
+  const h = i >= 0 ? histories[i] : undefined;
+  if (h === undefined) return histories;
+  const cut = cutSeries(h.series, id, cuts, calendar);
+  return !seriesCarriesOwner(cut, id)
+    ? histories.filter((_, k) => k !== i)
+    : histories.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
+}
+
 /** `parentId` を上位領域にしている、**直轄領でない**地物が居る区間（自分の系列でも居候でも。古い順・重ならない）。 */
 function ownChildIntervals(
   histories: readonly FeatureHistory[],
@@ -1050,17 +1075,9 @@ function coreEdit(
   // 切っていたので、移ってくる前に元の上位領域の下に居た年の分まで消えていた）。
   const directDomains: FeatureId[] = [];
   for (const id of children) {
-    const marked = directDomainIntervalsOf(base, id, featureId, calendar);
-    if (marked.length === 0) continue;
+    if (directDomainIntervalsOf(base, id, featureId, calendar).length === 0) continue;
     directDomains.push(id);
-    const i = base.findIndex((h) => h.featureId === id);
-    const h = i >= 0 ? base[i] : undefined;
-    if (h === undefined) continue;
-    const cut = cutSeries(h.series, id, intersectIntervals(lost, marked, calendar), calendar);
-    base =
-      !seriesCarriesOwner(cut, id)
-        ? base.filter((_, k) => k !== i)
-        : base.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
+    base = cutDirectDomainWithin(base, id, featureId, lost, calendar);
   }
   const promoted = children.filter((id) => !directDomains.includes(id));
   // 分け残しの、印の無いまま F を指している記録が居なくなる区間に残っていれば、それも外す（切った記録はもう無い）。

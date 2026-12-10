@@ -62,8 +62,8 @@ export const PERSISTENCE_MESSAGES = {
   // --- 修復の選択肢（repair.ts の LABELS） ---
   repairDropFeatureWithMissingVertex: '存在しない頂点を参照している地物を読み込みから除外します。',
   repairDetachToTopLevel: '親参照を解除して、この地物を最上位に変更します（全部の年で）。',
-  repairDetachToTopLevelWithin:
-    '上位領域が存在しない年の間だけ、この地物を最上位にします（ほかの年の所属と記録はそのまま残ります）。',
+  repairRemoveDirectDomainWhereParentAbsent:
+    '上位領域が存在しない年の間だけ、この直轄領を無くします（上位領域が存在する年の記録はそのまま残ります）。',
   repairRemoveEmptyAggregateIntervals:
     '下位領域が 1 件もない年の間だけ、この集約地物を無くします（下位領域がある年の記録はそのまま残ります）。',
   repairDropTopologyFeature: '階層が壊れている地物を読み込みから除外します。',

@@ -25,7 +25,8 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
-import { checkConsistency } from './consistency';
+import { checkConsistency, type Inconsistency } from './consistency';
+import { applyRepairChecked, REPAIR_OPTION, repairOptionsFor, repairOptionsInContext } from './repair';
 import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines, PRE_SAVE_PROBLEM } from './pre-save';
 import type { DomainProject, FeatureHistory } from './serialize';
 
@@ -181,5 +182,61 @@ describe('上位領域が存在しない年に残る直轄領（計画の D7・�
     expect(lines).toEqual([
       '「王国 直轄領」は「王国」の直轄領ですが、1500年には「王国」が存在しません → 次に開くと、上位領域が存在しない年の間だけ、この直轄領を無くします（ほかの年の記録は残ります）',
     ]);
+  });
+});
+
+/** 報告の中から、細目が `detail` の行を 1 つ取る。 */
+function rowOf(root: DomainProject, detail: string): Inconsistency {
+  const row = checkConsistency(root, calendar).inconsistencies.find((i) => i.detail === detail);
+  if (row === undefined) throw new Error(`行が無い: ${detail}`);
+  return row;
+}
+
+/** その地物の歴史の錨の［始まり, 終わり］（年）。 */
+function spansOf(root: DomainProject, id: string): (readonly [number, number | null])[] {
+  const h = root.histories.find((x) => x.featureId === asFeatureId(id));
+  return (h?.series.entries ?? []).map((e) => [e.start.year, e.end?.year ?? null] as const);
+}
+
+describe('読み込みの修復（B191-2）', () => {
+  it('直轄領の行: 既定は「上位領域が存在しない年の間だけ、この直轄領を無くす」で、その区間だけ切れ、新しい食い違いを作らない', () => {
+    const root = directDomainLeftOver();
+    const row = rowOf(root, 'direct-domain-parent-absent');
+    expect(repairOptionsFor(row).map((o) => o.id)).toEqual([
+      REPAIR_OPTION.RemoveDirectDomainWhereParentAbsent,
+      REPAIR_OPTION.DropTopologyFeature,
+    ]);
+    expect(repairOptionsInContext(row, root, calendar).options[0]?.id).toBe(REPAIR_OPTION.RemoveDirectDomainWhereParentAbsent);
+    const done = applyRepairChecked(root, row, REPAIR_OPTION.RemoveDirectDomainWhereParentAbsent, calendar);
+    expect(done.resolved).toBe(true);
+    expect(done.remaining.inconsistencies).toEqual([]);
+    expect(spansOf(done.project, 'D')).toEqual([
+      [1100, 1500],
+      [1600, null],
+    ]);
+    // 下位領域 C の記録は触らない（錨 1 本のまま、P を指す）。
+    expect(spansOf(done.project, 'C')).toEqual([[1100, null]]);
+  });
+
+  it('どの年にも存在しない上位領域の行: 選択肢は「全部の年で最上位」と「除外」（区間の修復は意味が無いので出さない）', () => {
+    const c = square('C', 0, 0, { parentId: asFeatureId('X') });
+    const root = project([history('C', [[1100, null, c.feature, c.vertices]])]);
+    const row = rowOf(root, 'dangling-parent');
+    expect(repairOptionsFor(row).map((o) => o.id)).toEqual([REPAIR_OPTION.DetachToTopLevel, REPAIR_OPTION.DropTopologyFeature]);
+    const done = applyRepairChecked(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
+    expect(done.resolved).toBe(true);
+    expect(done.remaining.inconsistencies).toEqual([]);
+  });
+
+  it('下位領域の無い集約地物の行: 集約地物が存在しない年にだけ指す地物は下位領域と数えず、除外の方法を出さない', () => {
+    // Q は [1000, 1100) だけ存在し、下位領域の一覧は空。C は Q が存在しない 1200 年から Q を指す（その年は最上位）。
+    const c = square('C', 0, 0, { parentId: asFeatureId('Q') });
+    const root = project([
+      history('Q', [[1000, 1100, aggregate('Q', []), []]]),
+      history('C', [[1200, null, c.feature, c.vertices]]),
+    ]);
+    const row = rowOf(root, 'aggregate-no-children');
+    expect(row.featureIds).toEqual([asFeatureId('Q')]);
+    expect(repairOptionsInContext(row, root, calendar).options.map((o) => o.id)).not.toContain(REPAIR_OPTION.DropShapeRoleFeature);
   });
 });
