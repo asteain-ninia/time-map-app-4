@@ -1,0 +1,223 @@
+// 結合の結果地物を既にある上位領域の下に置くと、後の年に所属が輪になる置き場への確定を断る（B217。所有者の答え: 案 A）。
+//
+// 連合 A（国 X ＞ 州 Y ＞ 郡 Y1）と連合 G（国 G1）を 3200 年に結合し、結果地物 R を国 D（郡 D1）の下に置く。D は
+// 3400 年から州 Y の下位領域になる記録を持つので、確定すると 3400 年に D → Y → X → R → D の輪になる。直す前は、
+// この輪のまま確定できていた。所属変更フローは、行き先が移す地物の下に居る年を含む記録で引き継ぎを止める
+// （`affiliation/parent-carry.ts`）が、結合の結果地物は確定の年から果てまで続く新しい系列なので、止める所が無い。
+//
+// 確定は画面と同じ道（その年の地物から提案 `buildMergeProposal` → 本物の束ね `createLiveMergeBinding`）を通す。
+//
+//   npx vitest run src/ui/merge/merge-parent-cycle.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
+import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
+import { createBasicAttributes } from '../../domain/attributes';
+import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import type { Feature } from '../../domain/feature';
+import { createGeoParams } from '../../domain/geo/geo-params';
+import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import {
+  allowedMergeParentCandidates,
+  buildMergeProposal,
+  MERGE_STATUS,
+  msgMergeParentCycle,
+  toMergeEditProposal,
+  type MergeIdPorts,
+} from '../../domain/merge/index';
+import { PROPERTY_DECISION } from '../../domain/merge/decision';
+import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
+import { createVertexStore, type Vertex } from '../../domain/vertex';
+import { createLiveMergeBinding } from '../consistency-binding';
+import { formatTimePoint } from '../timeline/time-display';
+
+const calendar = getCalendar('gregorian');
+const Y = timePointYear;
+
+type Record = readonly [number, Feature, readonly Vertex[]];
+
+function own(id: string, records: readonly Record[]): FeatureHistory {
+  return {
+    featureId: fid(id),
+    series: {
+      entries: records.map(([start, feature, vertices], i) => {
+        const next = records[i + 1];
+        return createAnchorEntry(
+          anchorOf(`anc-${id}-${String(start)}`, [feature], vertices),
+          Y(start),
+          next === undefined ? null : Y(next[0]),
+        );
+      }),
+    },
+  };
+}
+
+function project(histories: readonly FeatureHistory[]): DomainProject {
+  return {
+    histories,
+    settings: {
+      calendarId: 'gregorian',
+      geo: createGeoParams(40000, 0.0034),
+      gridSpacingDeg: 10,
+      snapDistancePx: 50,
+      autoColorDefault: true,
+    },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+}
+
+const y1 = leafTile('Y1', 0, 0, 10, 10, 'Y');
+const g1 = leafTile('G1', 10, 0, 10, 10, 'G');
+const d1 = leafTile('D1', 30, 0, 10, 10, 'D');
+const h1 = leafTile('H1', 50, 0, 10, 10, 'H');
+
+/**
+ * 連合 A ＞ 国 X ＞ 州 Y ＞ 郡 Y1、連合 G ＞ 国 G1、国 D ＞ 郡 D1、連合 H ＞ 郡 H1。`dUnder` の年から、D は
+ * `dParent` の下位領域になる（`dLeaves` があれば、その年から D は最上位に戻る）。
+ */
+function world(dUnder: number, dParent: 'Y' | 'H', dLeaves?: number): DomainProject {
+  const dRecords: Record[] = [
+    [0, aggregate('D', ['D1']), []],
+    [dUnder, aggregate('D', ['D1'], dParent), []],
+    ...(dLeaves === undefined ? [] : ([[dLeaves, aggregate('D', ['D1']), []]] as const)),
+  ];
+  const parentRecords = (id: 'Y' | 'H', children: readonly string[], parent?: string): Record[] => [
+    [0, aggregate(id, children, parent), []],
+    [dUnder, aggregate(id, [...children, 'D'], parent), []],
+    ...(dLeaves === undefined ? [] : ([[dLeaves, aggregate(id, children, parent), []]] as const)),
+  ];
+  return project([
+    own('A', [[0, aggregate('A', ['X']), []]]),
+    own('X', [[0, aggregate('X', ['Y'], 'A'), []]]),
+    dParent === 'Y' ? own('Y', parentRecords('Y', ['Y1'], 'X')) : own('Y', [[0, aggregate('Y', ['Y1'], 'X'), []]]),
+    own('Y1', [[0, y1.feature, y1.vertices]]),
+    own('G', [[0, aggregate('G', ['G1']), []]]),
+    own('G1', [[0, g1.feature, g1.vertices]]),
+    own('D', dRecords),
+    own('D1', [[0, d1.feature, d1.vertices]]),
+    dParent === 'H' ? own('H', parentRecords('H', ['H1'])) : own('H', [[0, aggregate('H', ['H1']), []]]),
+    own('H1', [[0, h1.feature, h1.vertices]]),
+  ]);
+}
+
+function featuresAt(root: DomainProject, year: number): Feature[] {
+  const out: Feature[] = [];
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, Y(year), calendar);
+    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
+  }
+  return out;
+}
+
+function verticesAt(root: DomainProject, year: number): Vertex[] {
+  const out: Vertex[] = [];
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, Y(year), calendar);
+    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
+  }
+  return out;
+}
+
+/** `year` 年に連合 A と連合 G を結合し、結果地物を `decision` に置く確定を、画面と同じ道で走らせる。 */
+function mergeAG(root: DomainProject, year: number, decision: ParentDecision): ProcessResult<DomainProject> {
+  let n = 0;
+  const ids: MergeIdPorts = {
+    nextFeatureId: () => asFeatureId(`R${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
+    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
+  };
+  const merge = buildMergeProposal({
+    features: featuresAt(root, year),
+    vertices: createVertexStore(verticesAt(root, year)),
+    targetIds: [fid('A'), fid('G')],
+    parentDecision: decision,
+    propertyDecision: {
+      kind: PROPERTY_DECISION.New,
+      properties: { attributes: createBasicAttributes('R', 0, 1), color: y1.feature.color },
+    },
+    ids,
+  });
+  if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`結合の提案が断られた: ${JSON.stringify(merge)}`);
+  return createLiveMergeBinding({
+    getRoot: () => root,
+    nextVertexId: ids.nextVertexId,
+    nextRingId: ids.nextRingId,
+  }).startProcess(toMergeEditProposal(merge.proposal, Y(year)));
+}
+
+/** `year` 年に `id` から上位領域を辿った列（輪になれば、2 度目に出た所で止める）。 */
+function chainAt(root: DomainProject, id: string, year: number): string[] {
+  const byId = new Map(featuresAt(root, year).map((f) => [String(f.id), f]));
+  const out = [id];
+  let parent = byId.get(id)?.parentId;
+  while (parent !== undefined) {
+    out.push(String(parent));
+    if (out.indexOf(String(parent)) !== out.length - 1) break;
+    parent = byId.get(String(parent))?.parentId;
+  }
+  return out;
+}
+
+function expectCycleRefusal(result: ProcessResult<DomainProject>, year: number, parentName: string): void {
+  expect(result.status).toBe(PROCESS_STATUS.Rejected);
+  if (result.status !== PROCESS_STATUS.Rejected) return;
+  expect(result.kind).toBe(REJECTION_KIND.ConstraintViolation);
+  expect(result.message).toBe(msgMergeParentCycle(formatTimePoint(Y(year)), parentName));
+}
+
+describe('結合: 結果地物を置くと後の年に所属が輪になる上位領域への確定を断る（B217）', () => {
+  it('3200 年に連合 A と連合 G を結合して国 D の下に置くと、3400 年に D → Y → X → R → D の輪になるので断る', () => {
+    const root = world(3400, 'Y');
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    // 確定の年には D は A の下に居ないので、置き場の候補には出る（候補を絞るのは確定の年の切り口だけ）。
+    expect(allowedMergeParentCandidates(featuresAt(root, 3200), [fid('A'), fid('G')]).map((c) => String(c.featureId))).toContain('D');
+    // D は 3400 年から、結合する連合 A の下（州 Y の下位領域）に入る。
+    expect(chainAt(root, 'D', 3200)).toEqual(['D']);
+    expect(chainAt(root, 'D', 3400)).toEqual(['D', 'Y', 'X', 'A']);
+    // 直す前は確定して、3400 年に D → Y → X → R1 → D の輪になっていた。
+    const result = mergeAG(root, 3200, parentExisting(fid('D')));
+    expectCycleRefusal(result, 3400, 'agg-D');
+    // 画面の文は用語集の語だけで言う（「輪」「循環参照」は使わない）。
+    expect(result.status === PROCESS_STATUS.Rejected ? result.message : null).toBe(
+      '結合の結果地物を「agg-D」の下に置くと、3400年に「agg-D」が結果地物の下位領域の下に入るため置けません。別の上位領域を選んでください。',
+    );
+  });
+
+  it('新しい上位領域を作って国 D の下に置いても、3400 年に輪になるので断る', () => {
+    const root = world(3400, 'Y');
+    const decision = parentCreateWithTerminal({ name: '新連合' }, { kind: CREATE_TERMINAL.ExistingTop, topId: fid('D') });
+    expectCycleRefusal(mergeAG(root, 3200, decision), 3400, 'agg-D');
+  });
+
+  it('輪になる年が確定の年そのもの（D が 3200 年から Y の下）なら、置き場の候補に出ず、直接渡しても断る', () => {
+    const root = world(3200, 'Y');
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    expect(allowedMergeParentCandidates(featuresAt(root, 3200), [fid('A'), fid('G')]).map((c) => String(c.featureId))).not.toContain('D');
+    expectCycleRefusal(mergeAG(root, 3200, parentExisting(fid('D'))), 3200, 'agg-D');
+  });
+
+  it('D が Y の下に居たのが確定の年より前だけなら、断らない', () => {
+    const root = world(2000, 'Y', 3100);
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const result = mergeAG(root, 3200, parentExisting(fid('D')));
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    expect(checkConsistency(result.state, calendar).inconsistencies).toEqual([]);
+  });
+
+  it('D の後の年の記録が R の下に入らない上位領域（連合 H）を指すなら、断らない', () => {
+    const root = world(3400, 'H');
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const result = mergeAG(root, 3200, parentExisting(fid('D')));
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    expect(checkConsistency(result.state, calendar).inconsistencies).toEqual([]);
+    const r = featuresAt(result.state, 3400).find((f) => String(f.parentId) === 'D' && String(f.id).startsWith('R'));
+    expect(r).toBeDefined();
+    expect(chainAt(result.state, String(r!.id), 3400)).toEqual([String(r!.id), 'D', 'H']);
+  });
+});

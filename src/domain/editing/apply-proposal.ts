@@ -79,6 +79,7 @@ import {
 } from '../vertex';
 import { createEditProposal, type EditProposal } from '../consistency/types';
 import type { AddSnapshot } from '../add/proposal';
+import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeSnapshot } from '../merge/proposal';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
@@ -101,6 +102,7 @@ import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refus
 import {
   CARRY_DESTINATION,
   applyParentCarry,
+  firstTimeUnder,
   planParentCarry,
   type CarryDestination,
 } from '../affiliation/parent-carry';
@@ -1595,9 +1597,12 @@ export function applyMergeProposal(
   // 年からずっと行き先の下に居る。
   const createdSet = new Set<FeatureId>(snapshot.createdIds);
   let gainingId = afterById.get(snapshot.resultFeatureId)?.parentId;
+  // 結果地物と、新しく作る上位領域のうち、いちばん上のもの（既にある上位領域 `gainingId` のすぐ下。手順 8）。
+  let topCreatedId = snapshot.resultFeatureId;
   const walked = new Set<FeatureId>();
   while (gainingId !== undefined && createdSet.has(gainingId) && !walked.has(gainingId)) {
     walked.add(gainingId);
+    topCreatedId = gainingId;
     gainingId = afterById.get(gainingId)?.parentId;
   }
   const emptiedParents = planMergeEmptiedParents(
@@ -1750,6 +1755,25 @@ export function applyMergeProposal(
   if (touched.length > 0) {
     histories = materializeOwnSeries(histories, touched, calendar).histories;
     histories = syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
+  }
+
+  // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:
+  // 輪になる置き場への確定を断る）。結果地物は果てまで続く新しい系列なので、置き場が後の年に結果地物の
+  // 下位領域（またはその下）になる記録を持つと、その年に互いを上位領域にする輪ができる。確かめるのは確定した
+  // 後の記録そのもの（結果地物へ移った下位領域の後の記録も、置き場が居なくなって所属を外した年も入っている）。
+  // 新しく作る上位領域を挟むときは、そのいちばん上を見る（輪はかならずそこと置き場を通る）。判定は所属変更の
+  // 引き継ぎを止める記録と同じ 1 本（`firstTimeUnder`。教訓 §5.44）。確定の年の輪は結合のダイアログの候補に
+  // もともと出ないが、ダイアログを通らない呼び出しもここで止める。
+  if (gainingId !== undefined) {
+    const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
+    if (cycleAt !== null) {
+      const parent = afterById.get(gainingId);
+      throw new MergeParentCycleError(
+        gainingId,
+        parent === undefined ? idToString(gainingId) : featureDisplayName(parent),
+        cycleAt,
+      );
+    }
   }
 
   return withHistories(root, histories);

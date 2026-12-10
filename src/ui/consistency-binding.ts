@@ -83,6 +83,8 @@ import {
 } from '../domain/affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
 import { msgAffiliationLaterDirectDomain } from '../domain/affiliation/messages';
+import { msgMergeParentCycle } from '../domain/merge/messages';
+import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { validate as validateTimePoint } from '../domain/time/validate';
 import { featuresAt, verticesAt } from './live-lookup';
@@ -258,8 +260,9 @@ function runGuarded<S, Snapshot>(
  * 確定の口が投げた例外を断りに変える（{@link runGuarded} と {@link runResolutionsGuarded} の 2 か所が
  * 同じ 1 本を使う。片方だけ直すと、競合を解決したあとの確定だけ別の文になる）。
  *
- * 所属変更が後の年の形から直轄領を作れないとき（`AffiliationDirectDomainError`）は、利用者が直せる
- * 入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。ほかは想定外なので、
+ * 所属変更が後の年の形から直轄領を作れないとき（`AffiliationDirectDomainError`）と、結合の結果地物を置く
+ * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）は、利用者が
+ * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。ほかは想定外なので、
  * 今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
  */
 export function rejectionOfThrow(error: unknown): RejectedResult {
@@ -268,6 +271,14 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
       status: PROCESS_STATUS.Rejected,
       kind: REJECTION_KIND.ConstraintViolation,
       message: msgAffiliationLaterDirectDomain(formatTimePoint(error.at), error.featureName),
+      detail: error.message,
+    };
+  }
+  if (error instanceof MergeParentCycleError) {
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: msgMergeParentCycle(formatTimePoint(error.at), error.parentName),
       detail: error.message,
     };
   }
