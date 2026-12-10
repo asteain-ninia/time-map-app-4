@@ -1515,6 +1515,20 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-color: var(--c-accent);
 }
 
+/* 「◯◯ ▾」の器（`OptionPopover`）が **どのパネルにも必ず付ける** class。
+ *
+ * パネルは `position: fixed` で浮いているが、DOM ではアンカーと同じ包み（オプションバーの
+ * `.option-bar__settings` の中の `.option-bar__slot`）の子である。設定欄は帯を 1 行に保つ
+ * ために `white-space: nowrap` を持つので、**書かないとパネルの中の文がそれを受け継いで
+ * 折り返さない**。［表示］の板では案内の文が 1 行のまま 869px に延び、種別の欄
+ * （`fieldset`）がそれに引きずられて、行のボタンが板（346px）の右の外へ出た。
+ * 同じパネルが「≫」の中へ畳まれたとき（親が帯そのもの）は折り返していたので、
+ * 置き場所で見た目が変わらないよう、器の側で戻す。ボタンや 1 行に保ちたい行は、
+ * それぞれの規則が自分で `nowrap` を書いている。 */
+.option-popover__layer {
+  white-space: normal;
+}
+
 .option-popover__panel[hidden] {
   display: none;
 }
@@ -1612,6 +1626,16 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   border-radius: var(--radius);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   font-size: 12px;
+}
+
+/* 板の中の欄（`fieldset`）は **板の幅より広がらない。** fieldset は既定で
+ * `min-inline-size: min-content` を持ち、中身のいちばん長い 1 行まで広がる。種別の行は
+ * 1 行に保つ（`nowrap`）ので、長い種別の名前があると欄ごと延び、行のボタンが板の右の
+ * 外へ出る（名前の「…」は欄が広がらないときにだけ効く）。素性欄の色の欄と同じ直し方
+ * （`property.css` の `.style-section__color`）。 */
+.display-filter fieldset {
+  min-inline-size: 0;
+  min-width: 0;
 }
 
 /* 種別（札）ごとの 1 行 × 3 トグル（設計書 §E.1 の V5(b)）。 */
@@ -3624,20 +3648,18 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   cursor: pointer;
 }
 
-/* 可視軸と強調軸 (FR-113 Phase 2) は同じ UI 言語 — 同じ枠・同じ行レイアウト。強調枠だけは
-   ヒント行を内包するので折り返しを許す。 */
+/* 可視軸と強調軸 (FR-113 Phase 2) は同じ UI 言語 — 同じ枠・同じ行レイアウト。3 つの
+   項目が板の幅に並びきらないときは、項目ごと次の行へ送る（項目の中では折り返さない。
+   下の `.display-filter__kind`）。 */
 .display-filter__kinds,
 .display-filter__emphasize-kinds {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin: 0;
   padding: 6px 8px;
   border: 1px solid var(--c-border);
   border-radius: var(--radius);
-}
-
-.display-filter__emphasize-kinds {
-  flex-wrap: wrap;
 }
 
 .display-filter__kinds legend,
@@ -3662,6 +3684,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   gap: 4px;
   font-size: 12px;
   color: var(--c-text);
+  /* 「点情報を出す」のような短い項目名を途中で割らない（「点情報を出／す」になる）。 */
+  white-space: nowrap;
 }
 
 .display-filter__opacity {
