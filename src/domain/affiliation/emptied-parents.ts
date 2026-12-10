@@ -262,6 +262,8 @@ export function planMergeEmptiedParents(
  * 持たない集約地物は、この操作と関係が無いので消さず、その上位領域に残る下位領域として数える（所属変更・結ぶは
  * 一緒に消す。{@link aggregatesEmptiedByMove}）。消すと数えると、その上位領域を「確定の年に消える」と計画しながら
  * 残る下位領域のせいで切れず、確定が投げていた。
+ * 確定の年に消えない上位領域（兄弟が居る）も、居なくなる区間の後の年に下位領域が居なくなる間だけ居なくなる（規則 2。
+ * 存続期間の編集の {@link planIntervalEmptiedParents} と同じ起点の取り方）。その計画は `emptiedAtStart` が false。
  * 押す前の板の予告（`ui/vertex-delete.ts`）と確定が、この 1 本を確定の前の記録 `histories` に当てる。
  */
 export function planVanishEmptiedParents(
@@ -278,7 +280,17 @@ export function planVanishEmptiedParents(
     if (r.kind === 'present') features.push(...r.entry.anchor.snapshot.features);
   }
   const emptied = aggregatesEmptiedUpward(features, [featureId], undefined);
-  return planEmptiedParentsOf(histories, emptied, { leaving: new Map([[featureId, [window]]]) }, at, calendar);
+  // 確定の年には兄弟が居て消えない上位領域も、居なくなる区間の後の年に下位領域が 1 件も居なくなるなら、その間だけ
+  // 居なくなる（規則 2。審査の指摘: 兄弟が先に居なくなっていると、確定の年の断面だけでは見えない）。見る起点は、
+  // 存続期間の編集・結ぶと同じく、居なくなる区間でこの地物が指していた上位領域（{@link parentsWithin}）。
+  const roots = parentsWithin(histories, featureId, [window], calendar);
+  return planEmptiedParentsOf(
+    histories,
+    emptied,
+    { leaving: new Map([[featureId, [window]]]), roots, onlyAggregateRecords: true },
+    at,
+    calendar,
+  );
 }
 
 /**

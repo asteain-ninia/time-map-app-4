@@ -22,6 +22,7 @@ import {
 } from './fixtures-vanish-shape';
 import { projectsEqual } from '../domain/persistence/serialize';
 
+import { PROPERTY_STRINGS } from './property/messages';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './reparent/strings';
 import { formatTimePoint } from './timeline/time-display';
 import { sliceDeleteEmptiedNotice } from './vertex-delete';
@@ -291,6 +292,70 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     const before = app.root;
     expect(app.deleteLastOuter('B', 1200)).toBe('committed');
     expect(starts(app.root, 'P')).toEqual(['1000-1200']);
+    expectClean(app, before);
+  });
+});
+
+describe('H2 の審査の指摘: 確定の年には兄弟が居るが、兄弟が先に居なくなった後の年だけ下位領域が 0 になる', () => {
+  /** 国 P（州 A・B。どれも自分の歴史を持つ）。`bLater` があれば B は 1800 年の錨も持つ。`inU` なら P は連合 U の下。 */
+  const ownAB = (opts: { readonly bLater?: boolean; readonly inU?: boolean } = {}) =>
+    project([
+      ...(opts.inU === true ? [hist('U', [{ year: 1000, features: [aggOf('U', ['P'])], vertices: [] }])] : []),
+      hist('P', [{ year: 1000, features: [aggOf('P', ['A', 'B'], opts.inU === true ? 'U' : undefined)], vertices: [] }]),
+      hist('A', [{ year: 1000, features: [la('P')], vertices: A5() }]),
+      hist('B', [
+        { year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] },
+        ...(opts.bLater === true ? [{ year: 1800, features: [lb('P')], vertices: [...S(), ...Bx()] }] : []),
+      ]),
+    ]);
+  /** 1500 年に A の形を無くす（P は B が残るので残る）。 */
+  const afterA = (app: VanishApp) => {
+    expect(app.deleteVertices('A', 1500, ['a0', 'a3', 'a4']).status).toBe('committed');
+    expect(issues(app.root)).toEqual([]);
+  };
+  const endsLine = (name: string, year: number) => PROPERTY_STRINGS.endHereImpactCascaded(name, formatTimePoint(Y(year)));
+  const returnsLine = (name: string, year: number) =>
+    PROPERTY_STRINGS.endHereImpactCascadedReturns(name, formatTimePoint(Y(year)));
+
+  it('後ろが全部空: 1200 年に B を無くすと、P は 1500 年から消える。確認はそれを言う', () => {
+    const app = new VanishApp(ownAB());
+    afterA(app);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([endsLine('Pの名', 1500)]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    expect(childIdsAt(app.root, 'P', 1500)).toBeNull();
+    expect(starts(app.root, 'P')?.at(-1)).toBe('1200-1500');
+    expectClean(app, before);
+  });
+
+  it('途中だけ空: B が 1800 年の錨で戻るなら、P は 1500〜1800 年だけ消え、1800 年に戻る', () => {
+    const app = new VanishApp(ownAB({ bLater: true }));
+    afterA(app);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
+      endsLine('Pの名', 1500),
+      returnsLine('Pの名', 1800),
+    ]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    expect(childIdsAt(app.root, 'P', 1500)).toBeNull();
+    expect(childIdsAt(app.root, 'P', 1800)).toEqual(['B']);
+    expectClean(app, before);
+  });
+
+  it('入れ子: 連合 U ＞ 国 P なら、U も 1500 年から消える', () => {
+    const app = new VanishApp(ownAB({ inU: true }));
+    afterA(app);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
+      endsLine('Pの名', 1500),
+      endsLine('Uの名', 1500),
+    ]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'U', 1200)).toEqual(['P']);
+    expect(childIdsAt(app.root, 'U', 1500)).toBeNull();
+    expect(childIdsAt(app.root, 'P', 1500)).toBeNull();
     expectClean(app, before);
   });
 });

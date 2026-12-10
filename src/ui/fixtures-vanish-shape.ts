@@ -4,7 +4,7 @@
 // 単体（`vanish-shape-*.test.ts`）だけが使う。
 
 import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry } from '../domain/anchor-series';
+import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import type { Command } from '../domain/command/command';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
@@ -144,10 +144,9 @@ export function starts(root: DomainRoot, owner: string): string[] | null {
 /** その年の上位領域 `aggId` の下位領域の一覧（集約地物で居なければ null）。 */
 export function childIdsAt(root: DomainRoot, aggId: string, year: number): string[] | null {
   for (const h of root.histories) {
-    const e = [...h.series.entries]
-      .filter((x) => x.start.year <= year && (x.end === null || year < x.end.year))
-      .pop();
-    const f = e?.anchor.snapshot.features.find((x) => x.id === asFeatureId(aggId));
+    const r = resolveAt(h.series, Y(year), calendar);
+    if (r.kind !== 'present') continue;
+    const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(aggId));
     if (f !== undefined) return f.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String) : null;
   }
   return null;
