@@ -150,12 +150,6 @@ export const REPAIR_STRINGS = {
    */
   movedToOwnSeries: (count: number): string =>
     `下位領域 ${String(count)} 件の記録を、それぞれの歴史の錨へ移しました。`,
-  /**
-   * 開くときに揃える形があったのに、移すと見え方が変わる（同じ年に中身の違う記録がある・持ち主の居ない歴史に
-   * 載っている）ので揃えずに開いた件数（B58）。その行は修復のダイアログに出ないので、黙って開かずに 1 回言う。
-   */
-  notMovedToOwnSeries: (count: number): string =>
-    `下位領域 ${String(count)} 件の記録は、移すと地図の見え方が変わるため、それぞれの歴史の錨へ移さずに開きました。`,
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',

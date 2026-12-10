@@ -520,24 +520,15 @@ function nestedLoadProject(): DomainProject {
 }
 
 /**
- * 揃えない形: 揃えずに、入力そのままで修復のダイアログを出し（置き場の行が入る）、中止なら何も反映せず、移した件数も
- * 移せなかった件数も言わない。
+ * 揃えない形: 揃えずに、入力そのままで修復のダイアログを出し（置き場の行が入る）、中止なら何も反映せず件数も言わない。
  * 行と直し方を選べることは `FileOpsController.test.tsx` の B58 の節が本物の板で確かめる。
  */
 async function expectAskedAsIs(project: DomainProject): Promise<void> {
   const reflectProject = vi.fn();
   const reportOwnSeriesMoved = vi.fn();
-  const reportOwnSeriesNotMoved = vi.fn();
   const promptRepair = vi.fn<FileCommandPorts['promptRepair']>(() => Promise.resolve(null));
   await openCommand(
-    makePorts({
-      toProject: () => project,
-      checkConsistency: realCheckConsistency,
-      reflectProject,
-      reportOwnSeriesMoved,
-      reportOwnSeriesNotMoved,
-      promptRepair,
-    }),
+    makePorts({ toProject: () => project, checkConsistency: realCheckConsistency, reflectProject, reportOwnSeriesMoved, promptRepair }),
   );
   expect(promptRepair).toHaveBeenCalledOnce();
   const [report, retry, asked] = promptRepair.mock.calls[0]!;
@@ -546,7 +537,6 @@ async function expectAskedAsIs(project: DomainProject): Promise<void> {
   expect(report.inconsistencies.map((i) => i.kind)).toContain(INCONSISTENCY.RecordOutsideOwnSeries);
   expect(reflectProject).not.toHaveBeenCalled();
   expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
-  expect(reportOwnSeriesNotMoved).not.toHaveBeenCalled();
 }
 
 describe('開くときに、上位領域の歴史の錨の中の下位領域の記録を揃える（B58。計画 §2 の案 C）', () => {
@@ -632,67 +622,6 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
       ],
     };
     await expectAskedAsIs(project);
-  });
-
-  it('揃えずに開いて修復のダイアログを通るときは、移せなかった件数を、修復した後の中身で数える', async () => {
-    // 揃えない形（持ち主の居ない歴史に a が載る）。修復のダイアログで、a は自分の歴史の錨を持ち、b だけが残る。
-    const a = leafTile('a', 0, 0, 10, 10, 'P');
-    const b = leafTile('b', 20, 0, 10, 10, 'P');
-    const project: DomainProject = {
-      ...FAKE_PROJECT,
-      histories: [
-        {
-          featureId: fid('P'),
-          series: {
-            entries: [
-              {
-                anchor: anchorOf('P-100', [a.feature, b.feature, aggregate('P', ['a', 'b'])], [...a.vertices, ...b.vertices]),
-                start: timePointYear(100),
-                end: null,
-              },
-            ],
-          },
-        },
-        { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-200', [a.feature], a.vertices), start: timePointYear(200), end: null }] } },
-      ],
-    };
-    const repaired: DomainProject = {
-      ...FAKE_PROJECT,
-      histories: [
-        {
-          featureId: fid('P'),
-          series: {
-            entries: [
-              { anchor: anchorOf('P-100', [b.feature, aggregate('P', ['a', 'b'])], b.vertices), start: timePointYear(100), end: null },
-            ],
-          },
-        },
-        { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('a-100', [a.feature], a.vertices), start: timePointYear(100), end: null }] } },
-      ],
-    };
-    const BROKEN: ConsistencyReport = {
-      ok: false,
-      inconsistencies: [{ kind: 'shape-preservation', featureIds: [], featureNames: ['A'], detail: 'leaf-empty-shape' }],
-    };
-    applyResults.push({ outcome: REPAIR_OUTCOME.Applied, project: repaired, discardedRecords: 0 });
-    const reportOwnSeriesNotMoved = vi.fn();
-    await openCommand(
-      makePorts({
-        toProject: () => project,
-        checkConsistency: () => BROKEN,
-        promptRepair: () => Promise.resolve(new Map([[0, 'x' as never]]) as RepairChoices),
-        reportOwnSeriesNotMoved,
-      }),
-    );
-    expect(reportOwnSeriesNotMoved).toHaveBeenCalledOnce();
-    expect(reportOwnSeriesNotMoved).toHaveBeenCalledWith(1);
-  });
-
-  it('揃えたときと、揃える形が無いときは、移せなかった件数を言わない', async () => {
-    const reportOwnSeriesNotMoved = vi.fn();
-    await openCommand(makePorts({ toProject: () => nestedLoadProject(), reportOwnSeriesNotMoved }));
-    await openCommand(makePorts({ reportOwnSeriesNotMoved }));
-    expect(reportOwnSeriesNotMoved).not.toHaveBeenCalled();
   });
 
   it('ほかの食い違いで修復のダイアログが出るときは、揃えた後の中身で聞き、修復の知らせの後に件数を言う', async () => {

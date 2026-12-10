@@ -109,7 +109,6 @@ export {
   type Inconsistency,
   type ConsistencyReport,
   checkConsistency,
-  countFeaturesOutsideOwnSeries,
   detectRecordsOutsideOwnSeries,
   detectUnsharedSeamInconsistencies,
 } from './consistency';
