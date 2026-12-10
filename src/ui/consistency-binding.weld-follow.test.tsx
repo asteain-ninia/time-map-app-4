@@ -33,14 +33,27 @@ import { buildForest } from '../domain/hierarchy/forest';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize, type FeatureHistory } from '../domain/persistence/index';
-import { createShape, createTerritoryRing } from '../domain/ring';
+import {
+  manifestToProject,
+  parseManifest,
+  PARSE_OUTCOME,
+  projectsEqual,
+  serialize,
+  type FeatureHistory,
+} from '../domain/persistence/index';
+import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
 import { extractTerminalShapes } from '../domain/spatial/terminals';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import { createLiveAddBinding, createLiveShapeEditBinding, type DomainRoot } from './consistency-binding';
+import {
+  createLiveAddBinding,
+  createLiveIntervalBinding,
+  createLiveShapeEditBinding,
+  type DomainRoot,
+} from './consistency-binding';
+import { buildChangeStartIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
@@ -495,6 +508,9 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     for (const year of [1000, 2000]) expect(overlapsAt(after, year)).toEqual([]);
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
+    const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(after))) as unknown);
+    if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
+    expect(projectsEqual(manifestToProject(parsed.manifest), after)).toBe(true);
     const undone = result.command.undo(after).state;
     expect(undone).toBe(before);
     expect(undone.snapMarks).toBeUndefined();
@@ -666,6 +682,85 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(ids(after, 'A', 2000)).toEqual(['e', 'g1', 'g2', 'g3']);
     expect(citedAt(after, 'C', 2000)).toContain('d1@10,10');
     expect(after.snapMarks).toEqual([{ at: timePointYear(2000), from: asVertexId('d2'), to: asVertexId('e') }]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('足した面情報が、角どうしで接する 2 つの面情報に重なる: 1 つ目の相手から入った角 x が 2 つ目の相手の角 y に揃うので、x を使う 1 つ目の相手も y に付け替え、後の年に y を動かしても隙間ができない', () => {
+    // P1（0〜10）の右上の角 x と P2（10〜20）の左下の角 y は、同じ座標 (10,10) にある別の頂点。Z は両方に重なる。
+    // 1 つ目の相手 P1 で削ると Z は x を引き、2 つ目の相手 P2 で削ると x は y に揃う。x を使う P1 を付け替えないと、
+    // 後の年に y を動かしたとき、Z と P2 は動き P1 は動かないので、Z と P1 の間に隙間ができる。
+    const P1 = face('P1', [['x0', 0, 0], ['x1', 10, 0], ['x', 10, 10], ['x3', 0, 10]]);
+    const P2 = face('P2', [['y', 10, 10], ['y1', 20, 10], ['y2', 20, 20], ['y3', 10, 20]]);
+    const Zp = face('Z', [['z0', 5, 5], ['z1', 15, 5], ['z2', 15, 15], ['z3', 5, 15]]);
+    const before = project([history('P1', 0, P1), history('P2', 0, P2)]);
+    const after = committed(addAndTrim(before, Zp).result).state;
+    expect(ids(after, 'Z', ADD_YEAR)).toContain('y');
+    expect(ids(after, 'Z', ADD_YEAR)).not.toContain('x');
+    expect(ids(after, 'P1', ADD_YEAR)).toContain('y');
+    expect(ids(after, 'P1', ADD_YEAR)).not.toContain('x');
+    expect(ids(after, 'P1', 1000)).toContain('x');
+    expect(after.snapMarks).toEqual([{ at: timePointYear(ADD_YEAR), from: asVertexId('x'), to: asVertexId('y') }]);
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    // P2 の輪は削りで Z の角が入っている（B198）ので、確定の後の形のまま y だけを動かす。
+    const p2Now = featuresAt(after, timePointYear(ADD_YEAR)).find((f) => f.id === asFeatureId('P2'))!;
+    const moved = move(after, { feature: p2Now, vertices: [] }, 3000, [v('y', 11, 11)]);
+    for (const owner of ['P1', 'P2', 'Z']) expect(citedAt(moved, owner, 3000)).toContain('y@11,11');
+    expect(overlapsAt(moved, 3000)).toEqual([]);
+    const owners = ['P1', 'P2', 'Z'];
+    expect(totalArea(moved, owners, 3000)).toBeCloseTo(totalArea(after, owners, ADD_YEAR), 6);
+  });
+
+  it('付け替えた面情報が e と一緒に後の年に動くと穴が外周の外へ出る: その組は付け替えず、確定した記録は読み込みの検査を通る（GPT の審査の指摘 6）', () => {
+    // C は 0〜40 の四角に 10〜30 の穴。穴の角 d は、穴の中の A（0〜2500 年）と共有する。P は 2500〜2800 年に穴の中に
+    // 居て、同じ座標に別の頂点 e を持つ。線 E は 0 年から e を引き、3000 年に e を C の外周の外 (-5,-5) へ動かす。
+    // P の開始を 2000 年へ前へ動かすと A と重なり、P を優先にして A を削ると d が e に揃う。C の穴も e に付け替えると、
+    // 3000 年に穴が外周を横切る（存続期間の編集の確定は、確定する形の輪の検査を通らない）。
+    const cFeature = createLeafFeature(
+      asFeatureId('C'),
+      createBasicAttributes('C', 0, 9999),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('r-C'), ['o0', 'o1', 'o2', 'o3'].map((id) => asVertexId(id))),
+        createHoleRing(asRingId('h-C'), ['d', 'h1', 'h2', 'h3'].map((id) => asVertexId(id)), asRingId('r-C')),
+      ]),
+    );
+    const cVertices = [v('o0', 0, 0), v('o1', 40, 0), v('o2', 40, 40), v('o3', 0, 40), v('d', 10, 10), v('h1', 30, 10), v('h2', 30, 30), v('h3', 10, 30)];
+    const Ain = face('A', [['d', 10, 10], ['a1', 20, 12], ['a2', 12, 20]]);
+    const Pin = face('P', [['e', 10, 10], ['p1', 28, 12], ['p2', 16, 13]]);
+    const E = lineOf('E', [['e', 10, 10], ['l1', 5, 5]]);
+    const E3000 = lineOf('E', [['e', -5, -5], ['l1', 5, 5]]);
+    const entry = (owner: string, year: number, piece: Piece, end?: number) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
+        timePointYear(year),
+        end === undefined ? null : timePointYear(end),
+      );
+    const root = project([
+      history('C', 0, { feature: cFeature, vertices: cVertices }),
+      { featureId: asFeatureId('A'), series: { entries: [entry('A', 0, Ain, 2500)] } },
+      { featureId: asFeatureId('P'), series: { entries: [entry('P', 2500, Pin, 2800)] } },
+      { featureId: asFeatureId('E'), series: { entries: [entry('E', 0, E, 3000), entry('E', 3000, E3000)] } },
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    let n = 0;
+    const binding = createLiveIntervalBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`iv-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`iv-r-${String((n += 1))}`),
+    });
+    const begun = binding.start(buildChangeStartIntent(asFeatureId('P'), asAnchorId('a-P-2500'), timePointYear(2000)));
+    if (!begun.ok) throw new Error('組み立てが断った');
+    if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${begun.result.status}`);
+    const after = committed(
+      binding.applyResolutionsFor(begun.proposal)(
+        begun.result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('P'), adjustFeatureId: asFeatureId('A') })),
+      ),
+    ).state;
+    expect(ids(after, 'A', 2000)).toContain('e');
+    expect(ids(after, 'C', 2000)).toContain('d');
+    expect(ids(after, 'C', 3000)).toContain('d');
+    expect(after.snapMarks).toBeUndefined();
     expect(issuesAfterReload(after)).toEqual([]);
   });
 });
