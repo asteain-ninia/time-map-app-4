@@ -62,7 +62,8 @@ function entry(tag: string, features: readonly Feature[], vertices: readonly Ver
 }
 
 /**
- * A・B は 3000 年から無期限（B は 3650 年に「この年に錨を作る」で錨を足した形）。P は子 C を持ち 3400〜3600 年。
+ * A・B は 3000 年から無期限（B は 3650 年に「この年に錨を作る」で錨を足した形）。P は子 C を持ち 3400〜3600 年
+ * （P・C はそれぞれ自分の歴史の錨を持つ）。
  */
 function project(extraAnchor = true): DomainProject {
   const a = square('A', 0);
@@ -77,7 +78,8 @@ function project(extraAnchor = true): DomainProject {
     histories: [
       hist('A', [entry('A-anc', [a.feature], a.vertices, 3000, null)]),
       hist('B', extraAnchor ? [entry('B-anc', [b.feature], b.vertices, 3000, 3650), entry('B-anc2', [b.feature], b.vertices, 3650, null)] : [entry('B-anc', [b.feature], b.vertices, 3000, null)]),
-      hist('P', [entry('P-anc', [p, c.feature], c.vertices, 3400, 3600)]),
+      hist('P', [entry('P-anc', [p], [], 3400, 3600)]),
+      hist('C', [entry('C-anc', [c.feature], c.vertices, 3400, 3600)]),
     ],
     settings: {
       calendarId: 'gregorian',
