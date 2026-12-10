@@ -5,7 +5,8 @@
 //   (1) the result's 上位領域 (parent): 親なし (最上位) / 既存の上位領域から選ぶ /
 //       新規上位領域を作成する — populated by `allowedMergeParentCandidates` (FR-52 親候補);
 //   (2) the プロパティ inheritance source: 結合対象のいずれかを引き継ぐ (per
-//       `propertyInheritCandidates`) / 新規入力 (`propertyNew`).
+//       `propertyInheritCandidates`) / 新規入力 (`propertyNew`);
+//   (3) 結合で消える地物に後の年の錨があるとき、その一覧と扱い（B218。`merge-later-anchors-notice.ts`）。
 // On 確定 it assembles the chosen {@link ParentDecision} + {@link PropertyDecision} and
 // hands them back; the seeded defaults (親なし + inherit-first) reproduce the prior
 // hardcoded behaviour so a plain 確定 still merges (FR-52 既定値).
@@ -24,12 +25,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useModalKeydown } from '../a11y/index';
 import {
   CREATE_TERMINAL,
+  MERGE_LATER_ANCHORS,
   mergeGainingParentId,
   parentCreateWithTerminal,
   parentExisting,
   parentNone,
   propertyInherit,
   type MergeCandidate,
+  type MergeLaterAnchors,
   type ParentDecision,
   type PropertyDecision,
 } from '../../domain/merge/index';
@@ -66,6 +69,7 @@ export interface MergeOptionsDialogProps {
   readonly onConfirm: (
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
+    laterAnchors: MergeLaterAnchors,
   ) => void;
   /**
    * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。
@@ -77,7 +81,14 @@ export interface MergeOptionsDialogProps {
    * 同じ 2 文）。引数は結果の地物を下位領域に得る既にある地物（`mergeGainingParentId`）。年の計算は確定と同じ
    * （ホストが渡す）。
    */
-  readonly emptiedNotice?: (gainingParentId: FeatureId | undefined) => readonly string[];
+  readonly emptiedNotice?: (
+    gainingParentId: FeatureId | undefined,
+    laterAnchors: MergeLaterAnchors,
+  ) => readonly string[];
+  /**
+   * 結合で消える地物の後の年の錨の一覧の行（B218。`mergeLaterAnchorLines`）。空なら欄ごと出さない。
+   */
+  readonly laterAnchorLines?: readonly string[];
   /** Close the dialog without merging (Esc / cancel button) → back to selecting. */
   readonly onCancel: () => void;
 }
@@ -101,6 +112,11 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     propertyCandidates[0]?.featureId ?? null,
   );
   const [newPropertyName, setNewPropertyName] = useState<string>('');
+
+  // 結合で消える地物の後の年の錨の扱い（B218）。既定は「結合した年で終わらせる」（進め役の決定。所有者の裁定では
+  // ない）。一覧が出ないとき（後の年の錨が無い）は、どちらでも結果は同じ。
+  const [laterAnchors, setLaterAnchors] = useState<MergeLaterAnchors>(MERGE_LATER_ANCHORS.EndAtMerge);
+  const laterAnchorLines = props.laterAnchorLines ?? [];
 
   // Esc cancels and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
   // shared trap (教訓 5.13 / 5.14), same as the other 5 modals.
@@ -152,14 +168,14 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const gainingParentId = mergeGainingParentId(parentDecision);
   const emptiedNotice = props.emptiedNotice;
   const emptiedLines = useMemo<readonly string[]>(
-    () => emptiedNotice?.(gainingParentId) ?? [],
-    [emptiedNotice, gainingParentId],
+    () => emptiedNotice?.(gainingParentId, laterAnchors) ?? [],
+    [emptiedNotice, gainingParentId, laterAnchors],
   );
 
   const confirm = useCallback(() => {
     if (!canConfirm || propertyDecision === null) return;
-    onConfirm(parentDecision, propertyDecision);
-  }, [canConfirm, parentDecision, propertyDecision, onConfirm]);
+    onConfirm(parentDecision, propertyDecision, laterAnchors);
+  }, [canConfirm, parentDecision, propertyDecision, laterAnchors, onConfirm]);
 
   return (
     <div className="merge-options-root" data-testid="merge-options-modal-root">
@@ -320,6 +336,41 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
             />
           )}
         </fieldset>
+
+        {/* --- 結合で消える地物の後の年の錨（B218）。後の年の錨が無ければ出さない。 ---------- */}
+        {laterAnchorLines.length > 0 && (
+          <fieldset
+            className="merge-options-dialog__section"
+            data-testid="merge-options-later-anchors"
+          >
+            <legend>{MERGE_OPTIONS_STRINGS.laterAnchorsHeading}</legend>
+            {laterAnchorLines.map((line) => (
+              <p key={line} className="merge-options-dialog__hint" data-testid="merge-later-anchors-line">
+                {line}
+              </p>
+            ))}
+            <label className="merge-options-dialog__choice">
+              <input
+                type="radio"
+                name="merge-later-anchors"
+                data-testid="merge-later-anchors-end-at-merge"
+                checked={laterAnchors === MERGE_LATER_ANCHORS.EndAtMerge}
+                onChange={() => setLaterAnchors(MERGE_LATER_ANCHORS.EndAtMerge)}
+              />
+              {MERGE_OPTIONS_STRINGS.laterAnchorsEndAtMerge}
+            </label>
+            <label className="merge-options-dialog__choice">
+              <input
+                type="radio"
+                name="merge-later-anchors"
+                data-testid="merge-later-anchors-reappear"
+                checked={laterAnchors === MERGE_LATER_ANCHORS.Reappear}
+                onChange={() => setLaterAnchors(MERGE_LATER_ANCHORS.Reappear)}
+              />
+              {MERGE_OPTIONS_STRINGS.laterAnchorsReappear}
+            </label>
+          </fieldset>
+        )}
 
         <footer className="merge-options-dialog__footer">
           <button

@@ -18,7 +18,7 @@
 import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import { buildForest } from '../hierarchy/forest';
-import { validateHierarchy } from '../hierarchy/validate';
+import { createAggregateShapeMemo, validateHierarchy } from '../hierarchy/validate';
 
 import { sweepDeletionState, type DeletionStateSweep } from './sweep-state';
 import type { DeletionState } from './state';
@@ -164,16 +164,21 @@ export function judgeDeletion(
       for (const id of v.featureIds) violating.push(id);
     }
   };
+  // 形の検査は、時刻をまたいで下位領域の形が同じ集約地物の判定を使い回す（調べる範囲は同じ）。
+  // 束は時刻ごとに 1 つあり、ほとんどの集約地物は隣の時刻と形が変わらない。
+  const aggregateShapeMemo = createAggregateShapeMemo();
   state.anchors.forEach((anchor, index) => {
     if (state.bundling?.slots[index] !== undefined) return;
     const swept = perAnchor[index];
     if (swept === undefined) return;
-    collect(validateHierarchy(swept.features, { vertexStore: anchor.snapshot.vertices }));
+    collect(
+      validateHierarchy(swept.features, { vertexStore: anchor.snapshot.vertices, aggregateShapeMemo }),
+    );
   });
   bundleSurvivors.forEach((survivors, k) => {
     const bundle = state.bundling?.bundles[k];
     if (survivors === undefined || bundle === undefined) return;
-    collect(validateHierarchy(survivors, { vertexStore: bundle.vertices() }));
+    collect(validateHierarchy(survivors, { vertexStore: bundle.vertices(), aggregateShapeMemo }));
   });
   if (violating.length > 0) {
     return {

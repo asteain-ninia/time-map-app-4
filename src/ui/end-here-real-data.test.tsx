@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 
 import { resolveAt } from '../domain/anchor-series';
 import { parentExisting } from '../domain/affiliation/decision';
-import { planEnding } from '../domain/affiliation/interval-edit';
+import { planEnding, recordChangeFlags } from '../domain/affiliation/interval-edit';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import {
   applyAffiliationProposal,
@@ -89,8 +89,18 @@ describe.skipIf(!existsSync(realPath))('実データ — 王国を終わらせ�
     expect(plan?.promoted).toContain(sea!.id);
     // 1700 年の錨は途切れずに続いている（帳簿の記録）ので一緒に終わり、王国は再び現れない。
     expect(plan?.reappearsAt).toBeNull();
-    expect(plan?.trimmedLaterRecords).toBeGreaterThanOrEqual(1);
+    // 王国の 1700 年の錨は、領海01 が抜けたこと（子の並び）だけが前の錨と違う、所属変更が足した帳簿の錨。
+    // 押す前の予告の「一緒に終わる後の年の錨」の件数は、中身の変わる記録だけを数える（`recordChangeFlags`。
+    // 結合のダイアログの後の年の錨の一覧と同じ見分け方。B218・B246）ので、この錨は数えず 0 になる。直す前は
+    // 錨の欄を子の並びまで比べていたので、この錨を 1 件と数えていた。
     const kingHistory = moved.histories.find((h) => h.featureId === king!.id)!;
+    expect(kingHistory.series.entries.some((e) => e.start.year === 1700)).toBe(true);
+    expect(
+      recordChangeFlags(kingHistory.series.entries, king!.id, moved.histories, calendar).filter(
+        (changed, i) => changed && kingHistory.series.entries[i]!.start.year > 1500,
+      ),
+    ).toEqual([]);
+    expect(plan?.trimmedLaterRecords).toBe(0);
     const effective = resolveAt(kingHistory.series, timePointYear(1500), calendar);
     if (effective.kind !== 'present') throw new Error('王国が 1500 年に居ない');
     const built = createAnchorIntervalCommandForRoot(

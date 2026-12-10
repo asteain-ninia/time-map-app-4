@@ -28,6 +28,7 @@ import {
   toShapelessAggregate,
   withAggregateChildIds,
   withChosenParentId,
+  featureDisplayName,
   type Feature,
 } from '../feature';
 import { sweepAndPruneAnchor } from '../deletion/sweep';
@@ -36,7 +37,12 @@ import { validateHierarchy } from '../hierarchy/validate';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { nextRawId, type IdGeneratorState, type IdReservation, type TimeSource } from '../id-generator';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
-import { buildDirectDomainForLeaf, type DirectDomainMintPorts } from '../promotion';
+import {
+  buildDirectDomainForLeaf,
+  findMidEdgeContact,
+  stageMayComeFromMidEdge,
+  type DirectDomainMintPorts,
+} from '../promotion';
 import {
   AFFILIATION_REJECT,
   isLegalNewParent,
@@ -56,6 +62,7 @@ import {
   MSG_AFFILIATION_REMAINDER_MISMATCH,
   MSG_AFFILIATION_TARGET_KIND,
   MSG_AFFILIATION_TARGET_MISSING,
+  msgAffiliationMidEdgeVertex,
   affiliationRejectMessage,
 } from './messages';
 
@@ -642,11 +649,25 @@ function generateDirectDomains(
         rejection: reject('long-edge', MSG_AFFILIATION_LONG_EDGE, { featureId: f.id }),
       };
     }
+    // 面情報の頂点が別の面情報の辺の途中に乗っている形（T 字）なら、その原因と直し方を言う（B198。目盛りへ丸めた
+    // 頂点が相手の辺から外れ、残りの面積が合わない）。元の形が解けないなど、T 字が原因でない段では言わない。
+    // 断りの種別は段のまま。
+    const contact =
+      result.kind === 'unresolved' && stageMayComeFromMidEdge(result.stage)
+        ? findMidEdgeContact(f, forest, childIds, store)
+        : undefined;
+    const message = (fallback: string): string =>
+      contact === undefined
+        ? fallback
+        : msgAffiliationMidEdgeVertex(
+            featureDisplayName(contact.vertexOwner),
+            featureDisplayName(contact.edgeOwner),
+          );
     if (result.kind === 'unresolved' && (result.stage === 'area-mismatch' || result.stage === 'add-up')) {
       // 残りの面積が合わない（B110）。半周の形とは限らないので、長い辺の文を使わない。
       return {
         status: 'rejected',
-        rejection: reject('remainder-mismatch', MSG_AFFILIATION_REMAINDER_MISMATCH, {
+        rejection: reject('remainder-mismatch', message(MSG_AFFILIATION_REMAINDER_MISMATCH), {
           featureId: f.id,
           stage: result.stage,
         }),
@@ -656,7 +677,7 @@ function generateDirectDomains(
       // 集合演算そのものが断った（残りの形を計算できない）。面積の話ではないので、文を分ける。
       return {
         status: 'rejected',
-        rejection: reject('diff-failed', MSG_AFFILIATION_DIFF_FAILED, { featureId: f.id }),
+        rejection: reject('diff-failed', message(MSG_AFFILIATION_DIFF_FAILED), { featureId: f.id }),
       };
     }
     if (result.kind === 'unresolved') {
@@ -664,7 +685,7 @@ function generateDirectDomains(
       // 失われるため、データ損失を防いで拒否する (教訓 5.26)。
       return {
         status: 'rejected',
-        rejection: reject('internal', MSG_AFFILIATION_INTERNAL, {
+        rejection: reject('internal', message(MSG_AFFILIATION_INTERNAL), {
           featureId: f.id,
           stage: result.stage,
         }),

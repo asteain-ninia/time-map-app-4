@@ -58,6 +58,7 @@ import {
   deriveAnchorId,
   findHistoryContaining,
   followCitedVerticesAt,
+  insertVertexIntoAreaEdge,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
@@ -82,7 +83,7 @@ import {
   type RestoredChild,
 } from '../domain/affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
-import { msgAffiliationLaterDirectDomain } from '../domain/affiliation/messages';
+import { msgAffiliationLaterDirectDomain, msgAffiliationMidEdgeVertex } from '../domain/affiliation/messages';
 import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
@@ -101,6 +102,8 @@ import { alignMultiPolygon } from '../domain/geo/seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk, quantizedEqual } from '../domain/geometry/index';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
+import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
+import { validateRingHierarchy } from '../domain/ring-hierarchy';
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
 import {
@@ -262,7 +265,8 @@ function runGuarded<S, Snapshot>(
  *
  * 所属変更が後の年の形から直轄領を作れないとき（`AffiliationDirectDomainError`）と、結合の結果地物を置く
  * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）は、利用者が
- * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。ほかは想定外なので、
+ * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。直轄領を作れない原因が、
+ * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。ほかは想定外なので、
  * 今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
  */
 export function rejectionOfThrow(error: unknown): RejectedResult {
@@ -270,7 +274,14 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
     return {
       status: PROCESS_STATUS.Rejected,
       kind: REJECTION_KIND.ConstraintViolation,
-      message: msgAffiliationLaterDirectDomain(formatTimePoint(error.at), error.featureName),
+      message:
+        error.midEdge === undefined
+          ? msgAffiliationLaterDirectDomain(formatTimePoint(error.at), error.featureName)
+          : msgAffiliationMidEdgeVertex(
+              error.midEdge.vertexOwnerName,
+              error.midEdge.edgeOwnerName,
+              formatTimePoint(error.at),
+            ),
       detail: error.message,
     };
   }
@@ -1148,10 +1159,134 @@ function applyResolutionAt(
     for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
       const next = trimAt(work, time, resolution, inside || times.length > 1, inside);
       if (next === undefined) return undefined;
-      work = next;
+      // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
+      // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
+      work = next === work ? work : shareTrimmedCorners(work, next, adjustId, resolution.priorityFeatureId, time);
     }
     return work;
   };
+}
+
+/**
+ * 重なりのダイアログで `adjustId` を削った年 `time` に、**その削りで新しくできた**頂点（削る前の `before` のその年の
+ * 削る面が引いていなかった頂点）のうち、優先した面（`priorityId`）の輪の辺の途中に乗っているものを、その辺にも
+ * 入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。削りと関係の無い頂点（離れた飛び地の、
+ * 前から優先した面に 1 点で触れているだけの角など）は入れない。入れると、その頂点を動かしたとき優先した面の境まで
+ * 付いてくる（GPT の審査の指摘 2）。
+ *
+ * 削りは優先した面の境まで引くので、削った面の新しい角は優先した面の辺の上に生まれる。優先した面の頂点に当たる
+ * 角は溶接（上の `buildWeldIndex`）で同じ id になるが、辺の途中の角は優先した面に頂点が無く T 字のまま残っていた。
+ * そのままだと、その角を動かしても優先した面の辺は動かず、どの地物の土地でもない隙間ができる。目盛りへ丸めた角は
+ * 相手の辺からわずかに外れるので、あとで削った面を優先した面の下位領域にする所属変更が、直轄領の面積の検算で断る。
+ *
+ * 入れ方は辺に頂点を足す確定と同じ 1 本（`insertVertexIntoAreaEdge`。開発ガイド §5.44）で、同じ辺を引くほかの
+ * 面情報（上位領域の直轄領など）にも入る。線情報には入れない。同じ辺に角が 2 つ乗ることがあるので、1 つ入れる
+ * たびに辺を探し直す。
+ *
+ * その年より後に別の座標を持つ頂点（削る前から削った面が持っていて、後の年の錨で動く角など）は入れない。入れた
+ * 錨はその座標のまま続くので、後の年に同じ id が 2 つの座標を持ち、読み込みの検査が食い違いを言う。そういう角は
+ * 削る前からの T 字のまま残る（優先した面を後の年に動く角へ付いて行かせるかは、所有者の裁定が無い）。
+ *
+ * 入れた結果、入れた面情報の領土リングどうしが重なる・穴が外へはみ出すなど、領土リングの検査
+ * （`validateRingHierarchy`。読み込みの検査と同じ 1 本）が新しく違反を言うなら、その頂点は入れない（T 字のまま
+ * 残す）。削りの切り口は目盛りへ丸めるので優先した面の辺からわずかに外へ出ることがあり、入れると辺が膨らんで、
+ * 同じ面の飛び地と重なる（GPT の審査の指摘 1）。後ろの錨へ引き継いだ分も見る。
+ */
+function shareTrimmedCorners(
+  before: DomainRoot,
+  trimmed: DomainRoot,
+  adjustId: FeatureId,
+  priorityId: FeatureId,
+  time: TimePoint,
+): DomainRoot {
+  const adjustBefore = featuresAt(before, time).find((f) => f.id === adjustId);
+  const old = new Set<VertexId>(adjustBefore === undefined ? [] : referencedVertexIds(adjustBefore));
+  let work = trimmed;
+  // 入れても優先した面に入らなかった頂点・入れない頂点は、もう試さない（同じ所を回らない）。
+  const tried = new Set<VertexId>(old);
+  for (;;) {
+    const features = featuresAt(work, time);
+    const adjust = features.find((f) => f.id === adjustId);
+    const priority = features.find((f) => f.id === priorityId);
+    if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf') return work;
+    const store = verticesAt(work, time);
+    const cited = new Set<VertexId>(priority.shape.rings.flatMap((ring) => ring.vertexIds));
+    let found: { readonly start: VertexId; readonly end: VertexId; readonly vertex: Vertex } | undefined;
+    search: for (const ring of adjust.shape.rings) {
+      for (const id of ring.vertexIds) {
+        if (cited.has(id) || tried.has(id)) continue;
+        const vertex = getVertex(store, id);
+        if (vertex === undefined) continue;
+        if (movesFrom(work, vertex, time)) {
+          tried.add(id);
+          continue;
+        }
+        for (const edgeRing of priority.shape.rings) {
+          const i = midEdgeIndexOnRing(vertex.coordinate, edgeRing, store);
+          if (i < 0) continue;
+          const ids = edgeRing.vertexIds;
+          found = { start: ids[i]!, end: ids[(i + 1) % ids.length]!, vertex };
+          break search;
+        }
+      }
+    }
+    if (found === undefined) return work;
+    tried.add(found.vertex.id);
+    const histories = insertVertexIntoAreaEdge(
+      work.histories,
+      { startVertexId: found.start, endVertexId: found.end },
+      found.vertex,
+      time,
+      calendar,
+    );
+    if (breaksRingHierarchy(work.histories, histories)) continue;
+    work = { ...work, histories };
+  }
+}
+
+/**
+ * `before` から `after` への書き換えで、どこかの錨の面情報の領土リングが、領土リングの検査
+ * （`validateRingHierarchy`）に新しく違反するようになったか。書き換えた系列の錨だけを見て、錨の開始の年に
+ * 効いていた前の形がもともと違反していたなら数えない。系列の並びは同じ（`insertVertexIntoAreaEdge` は
+ * 系列ごとに写す）。
+ */
+function breaksRingHierarchy(before: readonly FeatureHistory[], after: readonly FeatureHistory[]): boolean {
+  for (let i = 0; i < after.length; i += 1) {
+    const now = after[i]!;
+    const prev = before[i];
+    if (prev === now || prev === undefined) continue;
+    for (const entry of now.series.entries) {
+      const snap = entry.anchor.snapshot;
+      const was = resolveAt(prev.series, entry.start, calendar);
+      const prevSnap = was.kind === 'present' ? was.entry.anchor.snapshot : undefined;
+      if (prevSnap === snap) continue;
+      for (const f of snap.features) {
+        if (f.kind !== 'leaf') continue;
+        const oldF = prevSnap?.features.find((x) => x.id === f.id);
+        if (oldF === f) continue;
+        if (validateRingHierarchy(f.shape, snap.vertices).valid) continue;
+        const wasValid =
+          oldF === undefined ||
+          oldF.kind !== 'leaf' ||
+          prevSnap === undefined ||
+          validateRingHierarchy(oldF.shape, prevSnap.vertices).valid;
+        if (wasValid) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** 頂点 `vertex` の id が、`time` に効いている錨か後の錨のどこかで、`vertex` と違う座標を持つか。 */
+function movesFrom(state: DomainRoot, vertex: Vertex, time: TimePoint): boolean {
+  for (const history of state.histories) {
+    for (const entry of history.series.entries) {
+      if (entry.end !== null && compareTime(entry.end, time, calendar) <= 0) continue;
+      const body = getVertex(entry.anchor.snapshot.vertices, vertex.id);
+      if (body !== undefined && !quantizedEqual(body.coordinate, vertex.coordinate)) return true;
+    }
+  }
+  return false;
 }
 
 /** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */

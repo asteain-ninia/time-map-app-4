@@ -1090,6 +1090,8 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
 // (15,8)・(15,12) は直轄領が自分で採番する。板で C1 を残して C2 を削ると、C2 の新しい角も同じ座標に生まれる。
 // 直す前は、2 つが別の id だった（B192 で塞いだ穴と同じ型）。あとで C2 の角を動かすと直轄領が付いてこず、外へ
 // 動かすと「C2 × 直轄領」の板、内へ動かすと直轄領と C2 の間に穴ができた。
+// 板の削りは、C2 の角が乗る C1 の辺にも同じ頂点を入れる（B198 の残り）。直す前は C1 の東の辺が (15,8)・(15,12) に
+// 頂点を持たず（T 字）、C2 の角を動かすと C1 の辺は動かずに、誰の土地でもない三角形ができて親が 1593 に減った。
 describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っても、直轄領は削った角を 2 人目と共有する', () => {
   const C1 = asFeatureId('C1');
   const C2 = asFeatureId('C2');
@@ -1121,66 +1123,74 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
     );
   }
 
-  it('C1 を残して C2 を削る: 直轄領と C2 は (15,8)・(15,12) を同じ id で引く。検査も読み直しも何も言わない', () => {
+  it('C1 を残して C2 を削る: 直轄領・C2・C1 は (15,8)・(15,12) を同じ id で引く。検査も読み直しも何も言わない', () => {
     const s = drawOverlapping(C1, C2);
     const dd = [...directDomainIds(s)][0]!;
-    // 削った角を両方が引き、同じ id である（「食い違いが無い」だけでは、どちらかが引いていなくても通る）。
+    // 削った角を 3 つとも引き、同じ id である（「食い違いが無い」だけでは、どれかが引いていなくても通る）。C1 は
+    // 東の辺の途中にその角を頂点として持つ（T 字にしない。B198 の残り）。
     for (const [lon, lat] of [[15, 8], [15, 12]] as const) {
       const shared = idAtCoord(s, C2, 1000, lon, lat);
       expect(shared).toBeDefined();
       expect(idAtCoord(s, dd, 1000, lon, lat)).toBe(shared);
+      expect(idAtCoord(s, C1, 1000, lon, lat)).toBe(shared);
     }
     expect(unsharedCoincident(s, dd, C2, 1000)).toEqual([]);
     expect(unsharedCoincident(s, dd, C1, 1000)).toEqual([]);
+    expect(unsharedCoincident(s, C1, C2, 1000)).toEqual([]);
     expect(areaAt(s, P, 1000)).toBeCloseTo(1600, 6);
     expect(childrenAreaSumAt(s, P, 1000)).toBeCloseTo(1600, 6);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
   });
 
-  it('C2 を残して C1 を削る（逆の向き）: 直轄領と C1 も同じ座標の頂点を同じ id で引く', () => {
+  it('C2 を残して C1 を削る（逆の向き）: 直轄領・C1・C2 も同じ座標の頂点を同じ id で引く', () => {
     const s = drawOverlapping(C2, C1);
     const dd = [...directDomainIds(s)][0]!;
+    // C1 の切り欠きの角 (15,8)・(15,12) は C2 の南と北の辺の途中に乗るので、C2 もその頂点を持つ。
     for (const [lon, lat] of [[15, 8], [15, 12]] as const) {
       const shared = idAtCoord(s, C1, 1000, lon, lat);
       expect(shared).toBeDefined();
       expect(idAtCoord(s, dd, 1000, lon, lat)).toBe(shared);
+      expect(idAtCoord(s, C2, 1000, lon, lat)).toBe(shared);
     }
     expect(unsharedCoincident(s, dd, C1, 1000)).toEqual([]);
     expect(unsharedCoincident(s, dd, C2, 1000)).toEqual([]);
+    expect(unsharedCoincident(s, C1, C2, 1000)).toEqual([]);
     expect(areaAt(s, P, 1000)).toBeCloseTo(1600, 6);
     expect(loadIssues(s)).toEqual([]);
   });
 
-  // 動かした結果の親の面積は 1600 にならない（1593）。C1 の東の辺は (15,8) に頂点を持たない（C2 の角は C1 の辺の途中に
-  // 乗る T 字）ので、C2 と直轄領が一緒に動いても C1 の辺は動かず、(15,5)・動かした角・(15,12) の三角形（7）が誰の土地でも
-  // なくなる。板の削りが優先する側の辺に頂点を足さない、前からの動き（B198 の残り。`docs/現状.md`）。ここでは、
-  // 直轄領が C2 と一緒に動くこと（板が出ない・重ならない）を見る。
-  it('削った C2 の角 (15,8) を外の (17,6) へ動かしても、「C2 × 直轄領」の板は出ない。直轄領も一緒に動き、重ならない', () => {
+  // 削った角は C1 の東の辺にも頂点として入っている（上の注記）ので、C2 の角を動かすと C1・直轄領も一緒に動き、
+  // 親は 1600 のまま（直す前は (15,5)・動かした角・(15,12) の三角形 7 が誰の土地でもなくなり、1593 だった）。
+  it('削った C2 の角 (15,8) を外の (17,6) へ動かしても、「C2 × 直轄領」の板は出ない。C1 と直轄領も一緒に動き、親は 1600 のまま', () => {
     const s = drawOverlapping(C1, C2);
     const moved = moveC2CornerAt1000(s, [17, 6]);
     if (moved.status !== PROCESS_STATUS.Committed) throw new Error(moved.status);
     const m = moved.state;
     const dd = [...directDomainIds(m)][0]!;
     expect(unsharedCoincident(m, dd, C2, 1000)).toEqual([]);
-    // 直轄領 ＋ 子 ＝ 親（重なりは無い）。親は T 字の三角形のぶん減る（上の注記）。
+    expect(unsharedCoincident(m, C1, C2, 1000)).toEqual([]);
+    expect(idAtCoord(m, C1, 1000, 17, 6)).toBe(idAtCoord(m, C2, 1000, 17, 6));
+    // 直轄領 ＋ 子 ＝ 親（重なりも隙間も無い）。
     expect(childrenAreaSumAt(m, P, 1000)).toBeCloseTo(areaAt(m, P, 1000), 6);
-    expect(areaAt(m, P, 1000)).toBeCloseTo(1600 - 7, 6);
+    expect(areaAt(m, P, 1000)).toBeCloseTo(1600, 6);
     expect(loadIssues(m)).toEqual([]);
     expect(reloadIssues(m)).toEqual([]);
   });
 
-  it('削った C2 の角 (15,8) を内の (17,9) へ動かす: 直轄領が一緒に動き、直轄領と C2 の間に穴はできない（直す前は直轄領が残り 1593.5）', () => {
+  it('削った C2 の角 (15,8) を内の (17,9) へ動かす: C1 と直轄領が一緒に動き、穴はできない（直す前は直轄領が残り 1593.5、親は 1593）', () => {
     const s = drawOverlapping(C1, C2);
     const moved = moveC2CornerAt1000(s, [17, 9]);
     if (moved.status !== PROCESS_STATUS.Committed) throw new Error(moved.status);
     const m = moved.state;
     const dd = [...directDomainIds(m)][0]!;
     expect(unsharedCoincident(m, dd, C2, 1000)).toEqual([]);
+    expect(unsharedCoincident(m, C1, C2, 1000)).toEqual([]);
     expect(areaAt(m, C2, 1000)).toBeCloseTo(13.5, 6);
-    // 直轄領は C2 の角を追って 1480 → 1479.5。直轄領と C2 の間に穴は無い。残る 7 は C1 の辺との T 字（上の注記）。
+    // 直轄領は C2 の角を追って 1480 → 1479.5。C1 は東の辺が角を追って 7 増える。
     expect(areaAt(m, dd, 1000)).toBeCloseTo(1479.5, 6);
-    expect(areaAt(m, P, 1000)).toBeCloseTo(1600 - 7, 6);
+    expect(childrenAreaSumAt(m, P, 1000)).toBeCloseTo(areaAt(m, P, 1000), 6);
+    expect(areaAt(m, P, 1000)).toBeCloseTo(1600, 6);
     expect(loadIssues(m)).toEqual([]);
     expect(reloadIssues(m)).toEqual([]);
   });

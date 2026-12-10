@@ -69,7 +69,20 @@ export const MSG_AFFILIATION_DIFF_FAILED =
  * `year` はその形が始まる年、`name` は行き先（上位領域にする地物）のその年の名前。
  */
 export function msgAffiliationLaterDirectDomain(year: string, name: string): string {
-  return `${year}の「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、所属変更を確定しませんでした。${year}へ移動して、「${name}」とその下位領域にする地物の形を直すか、別の上位領域を選んでから、やり直してください。`;
+  return `${year}の「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、所属変更を確定しませんでした。${year}へ行って、「${name}」とその下位領域にする地物の形を直すか、別の上位領域を選んでから、やり直してください。`;
+}
+
+/**
+ * 直轄領を作れなかった原因が、面情報の頂点が別の面情報の辺の途中（相手の頂点の無い所）に乗っている形のとき
+ * （B198。`promotion/mid-edge-contact.ts` が見つける）。乗っている頂点は目盛りへ丸めた座標なので、相手の辺から
+ * わずかに外れ、上位領域から下位領域のぶんを引いた残りの面積が合わない。相手のその位置に頂点を足して共有頂点に
+ * すれば通る。`vertexOwner` は頂点が乗っている面情報、`edgeOwner` は頂点を持たない面情報の名前。`year` は後の
+ * 年で断るときだけ渡す（確定の年は画面に出ている年なので言わない）。
+ */
+export function msgAffiliationMidEdgeVertex(vertexOwner: string, edgeOwner: string, year?: string): string {
+  const where = year === undefined ? '' : `${year}の`;
+  const go = year === undefined ? '' : `${year}へ行って、`;
+  return `${where}「${vertexOwner}」の頂点が「${edgeOwner}」の頂点と頂点の間に乗っているため、直轄領を作れず、所属変更を確定しませんでした。${go}「${edgeOwner}」のその位置に頂点を足して「${vertexOwner}」の頂点に吸着させ、共有頂点にしてから、もう一度所属変更してください。`;
 }
 
 /** 想定外の内部不整合 (開発者向け)。 */
