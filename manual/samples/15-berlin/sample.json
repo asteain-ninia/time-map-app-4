@@ -35,7 +35,7 @@
       "name": "ベルリンの壁",
       "kindLabel": "壁",
       "from": 1961,
-      "path": { "source": "wall", "where": { "name": "berlin-wall" } }
+      "parts": [{ "source": "wall", "where": { "name": "berlin-wall" } }]
     }
   ],
   "references": [

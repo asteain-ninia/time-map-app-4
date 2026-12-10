@@ -1,0 +1,79 @@
+{
+  "id": "22-antarctic-claims",
+  "title": "南極の重なる領有の主張（1957 年）",
+  "projectName": "見本 22 南極の主張",
+  "timeline": { "min": 1900, "max": 2030 },
+  "sources": {},
+  "features": [
+    {
+      "kind": "line",
+      "id": "chile-claim",
+      "name": "チリ南極領",
+      "kindLabel": "チリの主張",
+      "from": 1940,
+      "memo": "チリの主張: 西経 53 度から 90 度、南緯 60 度より南（1940-11-06 の布告 1747）。アルゼンチン・英国の主張と重なる。",
+      "stepDeg": 1,
+      "path": [
+        [-90, -90],
+        [-90, -60],
+        [-53, -60],
+        [-53, -90]
+      ]
+    },
+    {
+      "kind": "line",
+      "id": "argentina-claim",
+      "name": "アルゼンチン南極",
+      "kindLabel": "アルゼンチンの主張",
+      "from": 1957,
+      "memo": "アルゼンチンの主張: 西経 25 度から 74 度、南緯 60 度より南（1957-02-28 の法令 2129 で繰り返した）。チリ・英国の主張と重なる。",
+      "stepDeg": 1,
+      "path": [
+        [-74, -90],
+        [-74, -60],
+        [-25, -60],
+        [-25, -90]
+      ]
+    }
+  ],
+  "references": [
+    {
+      "claim": "チリの主張は西経 53 度から 90 度、南緯 60 度より南。1940-11-06 の布告 1747（1955-06-21 に公布）",
+      "source": "Wikipedia 英語版「Chilean Antarctic Territory」: \"between longitudes 53°W and 90°W\"、\"south of 60°S latitude\"、\"Decree 1747, issued on 6 November 1940 and published on 21 June 1955\"",
+      "url": "https://en.wikipedia.org/wiki/Chilean_Antarctic_Territory"
+    },
+    {
+      "claim": "アルゼンチンの主張は西経 25 度と 74 度の経線と南緯 60 度で区切る。1957-02-28 の法令 2129 で、25 度から 74 度の主張を繰り返した",
+      "source": "Wikipedia 英語版「Argentine Antarctica」: \"delimited by the 25° West and 74° West meridians and the 60° South parallel\"、\"On 28 February 1957, Decree-Law No. 2129 repeated the claim between the meridians at 25° and 74° West\"",
+      "url": "https://en.wikipedia.org/wiki/Argentine_Antarctica"
+    },
+    {
+      "claim": "英国の主張（英領南極地域）は南緯 60 度より南、西経 20 度から 80 度。英領南極地域は 1962-03-03 にできた。主張のもとは 1908 年と 1917 年の勅許状",
+      "source": "Wikipedia 英語版「British Antarctic Territory」: \"It comprises the region south of 60°S latitude and between longitudes 20°W and 80°W\"、\"The territory was formed on 3 March 1962\"、\"dates back to letters patent of 1908 and 1917\"",
+      "url": "https://en.wikipedia.org/wiki/British_Antarctic_Territory"
+    },
+    {
+      "claim": "アルゼンチン・チリ・英国の主張は重なる。アルゼンチンの主張は英国（西経 20〜80 度）とチリ（西経 53〜90 度）の主張と一部重なる",
+      "source": "Wikipedia 英語版「Territorial claims in Antarctica」: \"There are overlaps among the territories claimed by Argentina, Chile, and the United Kingdom.\"。Wikipedia 英語版「Argentine Antarctica」: \"The claimed territory is overlapped in part by the British (20°W to 80°W) and the earlier Chilean (53°W to 90°W) claims.\"",
+      "url": "https://en.wikipedia.org/wiki/Territorial_claims_in_Antarctica"
+    },
+    {
+      "claim": "南極条約は 1959-12-01 に署名され、1961-06-23 に発効した。条約は主張を凍結し、新しい主張や広げることを止める（条約の第 4 条の原文は読んでいない）。条約の範囲は南緯 60 度より南",
+      "source": "Wikipedia 英語版「Antarctic Treaty System」: \"The main treaty was opened for signature on 1 December 1959, and officially entered into force on 23 June 1961.\"、\"for the purposes of the treaty system, Antarctica is defined as all the land and ice shelves south of 60°S latitude\"。Wikipedia 英語版「Chilean Antarctic Territory」: \"freezing territorial disputes and preventing the construction of new claims or the expansion of existing ones\"。Wikipedia 英語版「British Antarctic Territory」: \"does not in itself either recognise or dispute any territorial claims\"",
+      "url": "https://en.wikipedia.org/wiki/Antarctic_Treaty_System"
+    },
+    {
+      "claim": "地図の線の出典: 経線と南緯 60 度を、上の出典の経度・緯度で引いた（Natural Earth の層は使わない）",
+      "source": "上の Wikipedia の記事の経度・緯度"
+    }
+  ],
+  "notes": [
+    "書き方の型: 主張の範囲は面にすると重なる（末端地物は重なれない。FR-26）ので、主張ごとの範囲の縁を線情報で描く。線は重なってよい。種別を主張する国ごとに分け（「チリの主張」「アルゼンチンの主張」「英国の主張」）、表示 ▾ の種別ごとの見え方で、1 つの国の主張だけを見せたり、重ねて見せたりする。",
+    "線は、極（南緯 90 度）→ 西の経線を北へ南緯 60 度まで → 南緯 60 度を東へ → 東の経線を南へ極まで、の 1 本の道にした。極の上の辺は引かない（正距円筒の地図では極は横の 1 本の線になり、同じ点を 2 回通る線は作れない）。辺は 1 度ずつに刻んだ。",
+    "南緯 60 度の上では、主張どうしの線が同じ座標の点を通るので、生成器はそこを共有頂点にする（線情報どうしは頂点を共有できる。FR-30）。チリとアルゼンチンの線は西経 53〜74 度で頂点を共有する。",
+    "英国の主張は、録画で 1962 年に描く（グリッドで経度 10 度ごとに吸着させ、4 点で描ける）。始まりのファイルには入れない。英国の主張は 1908 年からだが、当時の範囲は今と違う（1908 年の勅許状は南緯 50 度より南）。範囲が今の形になった年は確かめていないので、英領南極地域ができた 1962 年に描く。",
+    "要確認: チリの 1940 年の布告に南緯 60 度の北の限りがあったか（出典は今の範囲として 60 度を書く）。アルゼンチンは 1942 年 1 月にも主張を言った（そのときの東西の範囲は確かめていない）ので、線は法令 2129 の 1957 年から。",
+    "南極大陸の面と南極条約の南緯 60 度の線は、見本 06 の題材なので置かない。ノルウェー・オーストラリア・フランス・ニュージーランドの主張は重ならないので置かない。米国とロシアが将来の主張の権利を残していることは、出典の本文で確かめられなかった（要確認）。",
+    "主張はどれも条約で凍結されていて、どの主張が正しいかをこの見本は言わない。"
+  ]
+}

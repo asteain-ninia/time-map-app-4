@@ -13,14 +13,14 @@
 //      親を指したまま。
 //
 //   **聞く**（年をまたぐ食い違い。読み込みの検査は年ごとに見るので、開くと修復を聞かれる）:
-//   3. その年に居ない親を指す parentId（親は別の年には居る）／集約地物の下位領域の並びがその年の
-//      実際の所属と食い違う／集約地物にその年の下位領域が無い／その年の所属が輪になる、など。判定は読み込みの検査と同じ
+//   3. 集約地物の下位領域の並びがその年の実際の所属と食い違う／集約地物にその年の下位領域が無い／
+//      上位領域が存在しない年に直轄領が残っている／その年の所属が輪になる、など。判定は読み込みの検査と同じ
 //      `checkHierarchyOverTime`（同じ時刻の切り方・同じ判定）。**保存を止めて利用者を
 //      行き止まりにしない**ために、理由（どの地物が・何年に・どの親を）を見せて
 //      ［このまま保存する（次に開くときに修復されます）］［やめる］を選ばせる。
 //
-// 以前は親の存否を「全部の年に居る地物の集合」で見ていたので、親が別の年に居れば 3 を
-// 通していた（`docs/現状.md` B67・GPT #4）。
+// その年に存在しない上位領域を指す記録（上位領域は別の年には存在する）は、止めも聞きもしない。その年は
+// 最上位と読む（B191。所有者の答え 2026-12-10）。
 //
 // 純粋: 入力を変更せず、問題の一覧を返すだけ。文言の組み立てもここ 1 か所。
 
@@ -31,8 +31,13 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
 import { emptyAggregateIntervals } from '../affiliation/interval-edit';
+import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 
-import { INCONSISTENCY, checkHierarchyOverTime } from './consistency';
+import {
+  HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
+  INCONSISTENCY,
+  checkHierarchyOverTime,
+} from './consistency';
 import type { DomainProject } from './serialize';
 import { PERSISTENCE_MESSAGES } from './messages';
 
@@ -42,8 +47,8 @@ export const PRE_SAVE_PROBLEM = {
   OrphanHistory: 'orphan-history',
   /** どの年にも居ない親を parentId が指している（止める）。 */
   DanglingParent: 'dangling-parent',
-  /** その年に居ない親を指している（親は別の年には居る。聞く）。 */
-  ParentAbsentThatYear: 'parent-absent-that-year',
+  /** 上位領域が存在しない年に、その直轄領が残っている（聞く。B191 の計画の D7）。 */
+  DirectDomainParentAbsent: 'direct-domain-parent-absent',
   /** 集約地物の下位領域の並びが、その年の実際の所属と食い違う（聞く）。 */
   ChildListMismatch: 'child-list-mismatch',
   /** 集約地物にその年の下位領域が 1 件も無い（聞く）。 */
@@ -89,13 +94,8 @@ export function checkBeforeSave(
 ): readonly PreSaveProblem[] {
   const problems: PreSaveProblem[] = [];
 
-  // すべての錨に居る地物 id を 1 度だけ集める（「どの年にも居ない」はこの集合で見る）。
-  const alive = new Set<FeatureId>();
-  for (const history of project.histories) {
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) alive.add(f.id);
-    }
-  }
+  // すべての錨に居る地物 id（「どの年にも居ない」はこの集合で見る。読み込みの検査と同じ 1 本）。
+  const alive = featureIdsInAnyAnchor(project.histories);
 
   for (const history of project.histories) {
     const ownerPresent = history.series.entries.some((e) =>
@@ -125,8 +125,8 @@ export function checkBeforeSave(
     }
   }
 
-  // 年をまたぐ食い違い（読み込みの検査と同じ判定）。上の「どの年にも居ない親」と同じ組は
-  // 重ねて出さない。同じ地物・同じ種類は最初の年だけ出す（年の数だけ並べない）。
+  // 年をまたぐ食い違い（読み込みの検査と同じ判定）。上の「どの年にも居ない親」は重ねて出さない。
+  // 同じ地物・同じ種類は最初の年だけ出す（年の数だけ並べない）。
   const parentAt = (id: FeatureId, at: TimePoint): FeatureId | undefined => {
     for (const history of project.histories) {
       const r = resolveAt(history.series, at, calendar);
@@ -140,16 +140,17 @@ export function checkBeforeSave(
   for (const inc of checkHierarchyOverTime(project.histories, calendar)) {
     const head = inc.featureIds[0];
     if (head === undefined) continue;
-    if (inc.detail === HIERARCHY_VIOLATION.DanglingParent) {
+    // どの年にも居ない親（読み込みの検査ではこれだけが dangling-parent）は、止める側で出している。
+    if (inc.detail === HIERARCHY_VIOLATION.DanglingParent) continue;
+    if (inc.detail === HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT) {
       const parentId = inc.atTime === undefined ? undefined : parentAt(head, inc.atTime);
-      if (parentId === undefined || !alive.has(parentId)) continue; // 止める側で出している
-      const key = `p:${String(head)}->${String(parentId)}`;
+      const key = `d:${String(head)}->${String(parentId)}`;
       if (seenYearly.has(key)) continue;
       seenYearly.add(key);
       problems.push({
-        kind: PRE_SAVE_PROBLEM.ParentAbsentThatYear,
+        kind: PRE_SAVE_PROBLEM.DirectDomainParentAbsent,
         featureId: head,
-        parentId,
+        ...(parentId === undefined ? {} : { parentId }),
         ...(inc.atTime === undefined ? {} : { atTime: inc.atTime }),
       });
       continue;
@@ -224,10 +225,10 @@ export function preSaveConfirmLines(
     const name = (id: FeatureId): string => nameOf(id, at) ?? nameOf(id, undefined) ?? String(id);
     // **次に開くときに、既定の修復が実際に何をするか**まで言う（増分 7 の手直し 3 回目 1-3）。
     // 既定の修復はどれも区間の単位で、ほかの年の記録には触らない（`repair.ts` の先頭の方法）。
-    if (p.kind === PRE_SAVE_PROBLEM.ParentAbsentThatYear && p.parentId !== undefined) {
+    if (p.kind === PRE_SAVE_PROBLEM.DirectDomainParentAbsent && p.parentId !== undefined) {
       lines.push(
-        PERSISTENCE_MESSAGES.preSaveParentAbsent(name(p.featureId), year, name(p.parentId)) +
-          PERSISTENCE_MESSAGES.preSaveParentAbsentRepair,
+        PERSISTENCE_MESSAGES.preSaveDirectDomainParentAbsent(name(p.featureId), year, name(p.parentId)) +
+          PERSISTENCE_MESSAGES.preSaveDirectDomainParentAbsentRepair,
       );
     } else if (p.kind === PRE_SAVE_PROBLEM.ChildListMismatch) {
       const related = (p.relatedIds ?? [])

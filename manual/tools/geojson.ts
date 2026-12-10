@@ -15,7 +15,6 @@ export type GeoJsonGeometry =
   | { readonly type: 'Point'; readonly coordinates: readonly number[] }
   | { readonly type: 'Polygon'; readonly coordinates: readonly (readonly (readonly number[])[])[] }
   | { readonly type: 'MultiPolygon'; readonly coordinates: readonly (readonly (readonly (readonly number[])[])[])[] }
-  | { readonly type: 'LineString'; readonly coordinates: readonly (readonly number[])[] }
   | { readonly type: string; readonly coordinates?: unknown };
 
 export interface GeoJsonCollection {
@@ -86,6 +85,21 @@ export function polygonsOf(feature: GeoJsonFeature, label: string): LonLatPolygo
   throw new Error(`${label}: 面ではない（${g.type}）`);
 }
 
+/** 線の地物を、部品（経度・緯度の列）の列にする。線でなければ例外。 */
+export function linesOf(feature: GeoJsonFeature, label: string): LonLatRing[] {
+  const g = feature.geometry;
+  if (g === null) throw new Error(`${label}: 形が無い`);
+  const toPath = (raw: readonly (readonly number[])[]): LonLatRing =>
+    raw.map((c) => {
+      const [lon, lat] = c;
+      if (typeof lon !== 'number' || typeof lat !== 'number') throw new Error(`${label}: 座標が数でない`);
+      return [lon, lat] as const;
+    });
+  if (g.type === 'LineString') return [toPath(g.coordinates as readonly (readonly number[])[])];
+  if (g.type === 'MultiLineString') return (g.coordinates as readonly (readonly (readonly number[])[])[]).map(toPath);
+  throw new Error(`${label}: 線ではない（${g.type}）`);
+}
+
 /** 点の地物の経度・緯度。点でなければ例外。 */
 export function pointOf(feature: GeoJsonFeature, label: string): readonly [number, number] {
   const g = feature.geometry;
@@ -93,15 +107,4 @@ export function pointOf(feature: GeoJsonFeature, label: string): readonly [numbe
   const [lon, lat] = g.coordinates as readonly number[];
   if (typeof lon !== 'number' || typeof lat !== 'number') throw new Error(`${label}: 座標が数でない`);
   return [lon, lat];
-}
-
-/** 線の地物（LineString）の経度・緯度の列。線でなければ例外。 */
-export function lineOf(feature: GeoJsonFeature, label: string): (readonly [number, number])[] {
-  const g = feature.geometry;
-  if (g === null || g.type !== 'LineString') throw new Error(`${label}: 線ではない`);
-  return (g.coordinates as readonly (readonly number[])[]).map((c) => {
-    const [lon, lat] = c;
-    if (typeof lon !== 'number' || typeof lat !== 'number') throw new Error(`${label}: 座標が数でない`);
-    return [lon, lat] as const;
-  });
 }

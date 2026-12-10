@@ -498,11 +498,17 @@ function buildProposalForLeaves(
   // 拒否。vertexStore を渡すと形状=和・隙間なし検査まで有効化される (基準 5 中核要件)。
   // 直轄領が参照する新規頂点を元ストアへ重ねた検証用ストアを渡す (でないと直轄領 leaf の
   // 形状が解決できず、生成したばかりの直轄領を自ら AggregateShapeMismatch で弾く)。
+  // 確定の前の断面に居ない上位領域を指していた記録（その上位領域が存在しない年の記録）は、確定の前から書かれて
+  // いた所属で、その年は読む側で最上位と読む（B191）。所属変更はそういう所属を作らないので、壊れた所属とは言わない
+  // （言うと、関係の無い地物の所属変更までその年は断られる）。どの年にも存在しない上位領域は、読み込みの検査と
+  // 保存の前の確認が言う。
+  const presentInSomeYear = new Set<FeatureId>();
+  for (const f of features) if (f.parentId !== undefined && !byId.has(f.parentId)) presentInSomeYear.add(f.parentId);
   const validationStore = validationVertexStore(options.vertexStore, dd.newVertices);
-  const validation = validateHierarchy(
-    synced.features,
-    validationStore !== undefined ? { vertexStore: validationStore } : {},
-  );
+  const validation = validateHierarchy(synced.features, {
+    presentInSomeYear,
+    ...(validationStore !== undefined ? { vertexStore: validationStore } : {}),
+  });
   if (!validation.ok) {
     return reject('hierarchy', MSG_AFFILIATION_HIERARCHY, validation.violations);
   }

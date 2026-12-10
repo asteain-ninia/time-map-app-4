@@ -155,25 +155,6 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
   });
 
-  it('線情報の経路を元データの線（LineString）から取り、1 つに絞れない元は断る', () => {
-    const c = collection(
-      ...TWO.features,
-      { type: 'Feature', properties: { NAME: 'W' }, geometry: { type: 'LineString', coordinates: [[1, 1], [2, 2], [3, 1]] } },
-      { type: 'Feature', properties: { NAME: 'X' }, geometry: { type: 'LineString', coordinates: [[1, 1], [2, 2]] } },
-      { type: 'Feature', properties: { NAME: 'X' }, geometry: { type: 'LineString', coordinates: [[3, 3], [4, 4]] } },
-    );
-    const d = def([
-      area('a', ['A']),
-      { kind: 'line', id: 'w', name: '壁', from: 1950, path: { source: 's', where: { NAME: 'W' } } },
-    ]);
-    const { project } = buildSampleProject(d, { s: c });
-    const line = project.histories.find((h) => h.featureId === 'w')!.series.entries[0]!.anchor.snapshot.features[0]!;
-    expect(line.kind === FEATURE_KIND.Line && line.vertexIds.length).toBe(3);
-    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
-    const twice = def([area('a', ['A']), { kind: 'line', id: 'x', name: '線', from: 1950, path: { source: 's', where: { NAME: 'X' } } }]);
-    expect(() => buildSampleProject(twice, { s: c })).toThrow(/1 つに絞れない/);
-  });
-
   it('終わりの年（to）を歴史の錨の終わりにし、読み直しても食い違い 0', () => {
     const d = def([
       { kind: 'aggregate', id: 'u', name: '連邦', from: 1950, to: 1960 },

@@ -25,6 +25,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { idToString, type FeatureId } from '../../domain/ids';
 import { repairTargetLabel, type RepairNamer } from './repair-names';
 import {
+  HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
   HIERARCHY_DETAIL_POINT_LINE_PARENT,
   KEEP_REPAIR_OPTIONS,
   FORBIDDEN_SHARED_VERTEX_DETAIL,
@@ -223,6 +224,7 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
   'dangling-parent': REPAIR_DETAIL_TEXT.danglingParent,
   'child-parent-mismatch': REPAIR_DETAIL_TEXT.childParentMismatch,
   [HIERARCHY_DETAIL_POINT_LINE_PARENT]: REPAIR_DETAIL_TEXT.pointLineParent,
+  [HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT]: REPAIR_DETAIL_TEXT.directDomainParentAbsent,
   'duplicate-id': REPAIR_DETAIL_TEXT.duplicateId,
   'leaf-empty-shape': REPAIR_DETAIL_TEXT.leafEmptyShape,
   'aggregate-no-children': REPAIR_DETAIL_TEXT.aggregateNoChildren,
