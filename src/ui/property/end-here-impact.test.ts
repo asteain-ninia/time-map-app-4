@@ -2,10 +2,11 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { anchorDeleteImpactView } from './AnchorList';
-import { buildEndHereImpactView, cascadedImpactLines, intervalCascadeStatus } from './end-here-impact';
+import { buildEndHereImpactView, cascadedImpactLines, cascadedReturnsStatus, intervalCascadeStatus } from './end-here-impact';
 
 describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨を消す板が同じ 1 本を使う）', () => {
   it('記録ごと無くなるものと、その年から終わるものを言い分け、同じ行を繰り返さない', () => {
@@ -19,6 +20,35 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
       '集約地物「連邦 G」はどの年にも下位領域がなくなるので、記録ごと無くなります（所属を変えて下位領域を全て失ったときと同じ）',
       '集約地物「王国 H」は下位領域を全て失うので、1500年から終わります',
     ]);
+  });
+
+  it('後の年に下位領域が戻るので再び現れるものは、終わる行のすぐ後にその年を言う（バグ狩り hunt6 の F4）', () => {
+    expect(
+      cascadedImpactLines([
+        { name: '国 N', yearLabel: '1500年', whole: false, returnsLabel: '2000年' },
+        { name: '王国 H', yearLabel: '1500年', whole: false },
+      ]),
+    ).toEqual([
+      '集約地物「国 N」は下位領域を全て失うので、1500年から終わります',
+      '一緒に終わる集約地物「国 N」は、2000年から再び現れます',
+      '集約地物「王国 H」は下位領域を全て失うので、1500年から終わります',
+    ]);
+  });
+
+  it('画面の一番下の行: 再び現れる年ごとに 1 文、古い順。名前の引けないものは言わない', () => {
+    const y = timePointYear;
+    expect(
+      cascadedReturnsStatus(
+        [
+          { name: '国 N', at: y(2000) },
+          { name: '連合 U', at: y(1800) },
+          { name: '国 M', at: y(2000) },
+          { name: '', at: y(1900) },
+        ],
+        getCalendar('gregorian'),
+      ),
+    ).toBe('一緒に終わった「連合 U」は、1800年から再び現れます。一緒に終わった「国 N・国 M」は、2000年から再び現れます。');
+    expect(cascadedReturnsStatus([], getCalendar('gregorian'))).toBe('');
   });
 
   it('錨を消す板: 一緒に無くなるものを「一緒に終わるもの」の群で言う。無ければ群は空', () => {

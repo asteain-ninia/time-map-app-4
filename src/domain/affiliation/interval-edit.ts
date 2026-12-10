@@ -50,6 +50,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
+import { planIntervalEmptiedParents } from './emptied-parents';
 import { hasOwnSeries, materializeOwnSeries, residentFeatureIds } from './materialize';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
@@ -778,7 +779,8 @@ function childPresenceSplit(
  *   「この年から自動で消える」のと同じ扱い（4 回目 #1。手直し 3 回目は編集の **後** の状態で
  *   「最初から子が居ない」と判定していたので、殻が残り、開き直すと除外しか選べなかった）。
  * - 編集の前から空だった区間（関係の無い編集・最初から子が居ない集約地物）には触らない（4 回目 #4）。
- * - 途中だけ空の続きは返さない（後ろ側に子が居る）。
+ * - 途中だけ空の続きは返さない（後ろ側に子が居る）。存続期間の編集では、その途中の空を
+ *   {@link editFeatureInterval} が `emptied-parents.ts` の `planIntervalEmptiedParents` で先に切る（F4）。
  * - `before` が null なら編集の前を見ず、子の居た続きの後ろ側が空なら返す（この確定で新しく作った
  *   上位領域。編集の前には居ないので、前の状態では決められない。B160）。
  */
@@ -841,6 +843,10 @@ export interface CascadedEnd {
   readonly at: TimePoint;
   /** その地物の記録が全部無くなった（どの年にも子が居なくなった）か。 */
   readonly whole: boolean;
+  /**
+   * 下位領域が戻るので、居なくなった後に再び現れる年（途中の年だけ居なくなる形。F4）。後ろ側が全部切れるなら null。
+   */
+  readonly returnsAt: TimePoint | null;
 }
 
 /**
@@ -1069,6 +1075,32 @@ export function editFeatureInterval(
   let base = first.value.histories;
   const queue: FeatureId[] = [...first.value.touchedParents];
   const cascaded: CascadedEnd[] = [];
+  // **編集した地物が居なくなる区間で下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくし、戻る年に
+  // 戻す**（バグ狩り hunt6 の F4。所属変更・結ぶの B229 と同じ規則と同じ計画 `planIntervalEmptiedParents`）。
+  // 後ろ側だけを見る `endEmptiedTails` は、後の年に別の下位領域が入る上位領域の途中の空を切らないので、下位領域の
+  // 無い集約地物が残っていた。上位領域の上位領域も、同じ計画が下から順に返す。切るのは区間を切る
+  // `coreEdit`（居候を起こし、子の並びを揃える）で、`endEmptiedTails` と同じ 1 本。区間を切った上位領域が
+  // 後ろ側まで空になっていれば、ここで切り終わるので `endEmptiedTails` は何もしない。
+  for (const plan of planIntervalEmptiedParents(histories, featureId, first.value.lost, calendar)) {
+    if (plan.lost.length === 0) continue;
+    const aggId = plan.featureId;
+    base = materializeOwnSeries(base, [aggId], calendar).histories;
+    const step = coreEdit(
+      base,
+      aggId,
+      (series) => ({ ok: true, series: cutSeries(series, aggId, plan.lost, calendar) }),
+      calendar,
+    );
+    if (!step.ok) continue;
+    base = step.value.histories;
+    const after = base.find((h) => h.featureId === aggId);
+    for (const cut of plan.lost) {
+      const back =
+        after !== undefined && cut.end !== null && resolveAt(after.series, cut.end, calendar).kind === 'present';
+      cascaded.push({ featureId: aggId, at: cut.start, whole: after === undefined, returnsAt: back ? cut.end : null });
+    }
+    for (const p of step.value.touchedParents) queue.push(p);
+  }
   const ownAfter = base.find((h) => h.featureId === featureId);
   const isAggregate =
     ownAfter?.series.entries.some((e) =>
@@ -1093,7 +1125,7 @@ export function editFeatureInterval(
       );
       if (step.ok) {
         base = step.value.histories;
-        for (const cut of emptyParts) cascaded.push({ featureId, at: cut.start, whole: false });
+        for (const cut of emptyParts) cascaded.push({ featureId, at: cut.start, whole: false, returnsAt: null });
         for (const p of step.value.touchedParents) queue.push(p);
       }
     }
@@ -1141,7 +1173,7 @@ export function endEmptiedTails(
     if (!step.ok) continue;
     base = step.value.histories;
     const whole = !base.some((h) => h.featureId === aggId);
-    for (const cut of cuts) cascaded.push({ featureId: aggId, at: cut.start, whole });
+    for (const cut of cuts) cascaded.push({ featureId: aggId, at: cut.start, whole, returnsAt: null });
     for (const p of step.value.touchedParents) queue.push(p);
   }
   return { histories: base, cascaded };

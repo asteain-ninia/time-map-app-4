@@ -308,6 +308,12 @@ export const PROPERTY_STRINGS = {
   endHereImpactCascaded: (name: string, year: string): string =>
     `${aggregateName(name)}は下位領域を全て失うので、${year}から終わります`,
   /**
+   * 一緒に終わる集約地物が、後の年に下位領域が戻るので再び現れる（バグ狩り hunt6 の F4）。所属変更・結ぶの板の
+   * 「自動で消える「○○」は、○年から再び現れます。」（B229）と同じ言い方。
+   */
+  endHereImpactCascadedReturns: (name: string, year: string): string =>
+    `一緒に終わる${aggregateName(name)}は、${year}から再び現れます`,
+  /**
    * どの年にも下位領域が居なくなる集約地物（4 回目 #1）。所属変更で下位領域を全て失った集約地物と
    * 同じく、記録ごと無くなる。
    */
@@ -342,6 +348,9 @@ export const PROPERTY_STRINGS = {
   /** 状態行: 一緒に終わった集約地物。 */
   endHereDoneCascaded: (names: string): string =>
     `下位領域を全て失った「${names}」も、その年から終わりました。`,
+  /** 状態行: 一緒に終わった集約地物が、後の年に下位領域が戻るので再び現れる（F4。年ごとに 1 文）。 */
+  endHereDoneCascadedReturns: (names: string, year: string): string =>
+    `一緒に終わった「${names}」は、${year}から再び現れます。`,
   /** 状態行: どの年にも下位領域が居なくなって記録ごと無くなった集約地物（4 回目 #1）。 */
   endHereDoneCascadedWhole: (names: string): string =>
     `どの年にも下位領域がなくなった「${names}」は、記録ごと無くなりました。`,

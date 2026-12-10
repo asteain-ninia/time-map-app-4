@@ -290,6 +290,7 @@ import {
   buildDeleteAnchorIntent,
   buildEndHereImpactView,
   buildEndHereIntent,
+  cascadedReturnsStatus,
   endHereTargetOf,
   intervalCascadeStatus,
   summarizeNames,
@@ -2735,6 +2736,13 @@ export function App(): JSX.Element {
       const laterNames = (plan?.laterAffiliations ?? [])
         .map((a) => nameAnyYear(a.parentId, a.from))
         .filter((n) => n !== '');
+      // 一緒に終わった集約地物のうち、後の年に下位領域が戻るので再び現れるもの（バグ狩り hunt6 の F4）。
+      const returnsText = cascadedReturnsStatus(
+        (plan?.cascaded ?? []).flatMap((c) =>
+          c.whole || c.returnsAt === null ? [] : [{ name: nameAnyYear(c.featureId, c.at), at: c.returnsAt }],
+        ),
+        calendar,
+      );
       try {
         // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。
         const committed = anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
@@ -2753,7 +2761,8 @@ export function App(): JSX.Element {
             (trimmed > 0 ? PROPERTY_STRINGS.endHereDoneTrimmed(trimmed) : '') +
             (laterNames.length > 0 ? PROPERTY_STRINGS.endHereDoneLaterAffiliation(laterNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
             (cascadedNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascaded(cascadedNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
-            (wholeNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator)) : ''),
+            (wholeNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
+            returnsText,
         );
       } catch (e) {
         statusMessageStore.failure(e instanceof Error ? e.message : String(e));
@@ -4450,17 +4459,23 @@ export function App(): JSX.Element {
           const others = cascaded.filter((c) => c.featureId !== intent.featureId);
           const names = others.filter((c) => !c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
           const wholeNames = others.filter((c) => c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
+          // 一緒に終わったもののうち、後の年に下位領域が戻るので再び現れるもの（バグ狩り hunt6 の F4）。
+          const returnsText = cascadedReturnsStatus(
+            others.flatMap((c) => (c.whole || c.returnsAt === null ? [] : [{ name: nameAt(c.featureId, c.at), at: c.returnsAt }])),
+            calendar,
+          );
           if (restoredStatus === null) {
             const base = intervalCascadeStatus(names, wholeNames);
-            if (selfText === '') return base;
-            return (base ?? PROPERTY_STRINGS.intervalChanged) + selfText;
+            if (selfText === '') return base === null ? null : base + returnsText;
+            return (base ?? PROPERTY_STRINGS.intervalChanged) + selfText + returnsText;
           }
           // 戻した文の後ろに、一緒に終わったものを続ける（「存続期間を変えました。」を 2 回言わない）。
           return (
             restoredStatus +
             selfText +
             (names.length > 0 ? PROPERTY_STRINGS.endHereDoneCascaded(names.join(PROPERTY_TEXT.nameSeparator)) : '') +
-            (wholeNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator)) : '')
+            (wholeNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
+            returnsText
           );
         };
         if (result.status === PROCESS_STATUS.Rejected) {
@@ -5500,6 +5515,8 @@ function cascadedImpactsOf(
     name: featureByIdAt(root, c.at, c.featureId)?.attributes.name ?? anyYearName(c.featureId) ?? '',
     yearLabel: formatTimePoint(c.at),
     whole: c.whole,
+    // 下位領域が戻るので再び現れる年（F4）。
+    ...(c.returnsAt === null ? {} : { returnsLabel: formatTimePoint(c.returnsAt) }),
   }));
 }
 

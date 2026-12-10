@@ -12,7 +12,11 @@
 // 「この年から最上位になります」と言うと嘘になる）。終わらせる地物が後の年の錨で再び
 // 現れるなら、その年も渡す（子が最上位なのはその年まで）。純粋なので単体で固定できる。
 
+import type { Calendar } from '../../domain/time/calendar';
+import { compare } from '../../domain/time/normalized';
+import type { TimePoint } from '../../domain/time/time-point';
 import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
+import { formatTimePoint } from '../timeline/time-display';
 
 import { summarizeNames } from './delete-impact';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
@@ -22,22 +26,49 @@ export interface CascadedImpact {
   readonly name: string;
   readonly yearLabel: string;
   readonly whole?: boolean;
+  /** 下位領域が戻るので再び現れる年の表示（途中の年だけ居なくなる形。F4）。後ろ側が全部切れるなら省く。 */
+  readonly returnsLabel?: string;
 }
 
 /**
  * 一緒に終わる集約地物の行。「この年に終わったことにする」の板と錨を消す板が同じ 1 本を使う
  * （B78、教訓 5.44）。1 つの地物に切れ目がいくつもあると同じ文が並ぶので、同じ行はまとめる。
+ * 後の年に再び現れるなら、終わる行のすぐ後にその年を言う（F4）。
  */
 export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readonly string[] {
   return [
     ...new Set(
-      cascaded.map((c) =>
+      cascaded.flatMap((c) =>
         c.whole === true
-          ? PROPERTY_STRINGS.endHereImpactCascadedWhole(c.name)
-          : PROPERTY_STRINGS.endHereImpactCascaded(c.name, c.yearLabel),
+          ? [PROPERTY_STRINGS.endHereImpactCascadedWhole(c.name)]
+          : [
+              PROPERTY_STRINGS.endHereImpactCascaded(c.name, c.yearLabel),
+              ...(c.returnsLabel === undefined ? [] : [PROPERTY_STRINGS.endHereImpactCascadedReturns(c.name, c.returnsLabel)]),
+            ],
       ),
     ),
   ];
+}
+
+/**
+ * 画面の一番下の行に続ける、一緒に終わった集約地物が再び現れる年の文（年ごとに 1 文。古い順）。名前の引けない
+ * ものは言わない。無ければ空文字。「この年に終わったことにする」と存続期間の欄の編集が同じ 1 本を使う（F4）。
+ */
+export function cascadedReturnsStatus(
+  returning: readonly { readonly name: string; readonly at: TimePoint }[],
+  calendar: Calendar,
+): string {
+  const byYear = new Map<string, string[]>();
+  for (const r of [...returning].sort((a, b) => compare(a.at, b.at, calendar))) {
+    if (r.name === '') continue;
+    const yearLabel = formatTimePoint(r.at);
+    const names = byYear.get(yearLabel) ?? [];
+    if (!names.includes(r.name)) names.push(r.name);
+    byYear.set(yearLabel, names);
+  }
+  return [...byYear]
+    .map(([year, names]) => PROPERTY_STRINGS.endHereDoneCascadedReturns(names.join(PROPERTY_TEXT.nameSeparator), year))
+    .join('');
 }
 
 /**

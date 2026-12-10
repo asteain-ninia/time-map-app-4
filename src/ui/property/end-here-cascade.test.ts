@@ -1,27 +1,33 @@
-// 「この年に終わったことにする」の確定が、直轄領を正しく動かすこと（バグ狩り hunt6 の F8）。
+// 「この年に終わったことにする」の確定が、上位領域と直轄領を正しく動かすこと（バグ狩り hunt6 の F4・F8）。
 //
+// F4: 下位領域を終わらせると、上位領域が、後の年に下位領域が戻るまでの途中の年だけ下位領域の無い集約地物として
+//     残っていた。所属変更・合体（結合）と同じく（B229。所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域
+//     も戻す」）、下位領域が居ない間だけ居なくし、戻る年に戻す。押す前の板もその年を言う。
 // F8: 終わらせる地物の直轄領が、後の年に別の上位領域から移ってきたものだと、移ってくる前の年の分まで消えていた。
 //     直轄領を切るのは、その直轄領が終わらせる地物を指している年だけにする。
 //
-// 操作は画面と同じ道（所属変更の提案 → 本物の束ね、終わらせるは `createLiveIntervalBinding`）で確定し、
+// 操作は画面と同じ道（所属変更・合体の提案 → 本物の束ね、終わらせるは `createLiveIntervalBinding`）で確定し、
 // 確定の後に、読み込みの検査・取り消し・やり直し・保存して開き直す、を見る。
 //
 //   npx vitest run src/ui/property/end-here-cascade.test.ts
 
 import { describe, expect, it } from 'vitest';
 
-import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
+import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { planEnding } from '../../domain/affiliation/interval-edit';
 import { planAffiliationTargets } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createAnchorEntry } from '../../domain/anchor-series';
+import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import type { Feature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { createIdGeneratorState } from '../../domain/id-generator';
-import { asRingId, asVertexId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal, type MergeIdPorts } from '../../domain/merge/index';
+import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
   manifestToProject,
@@ -35,10 +41,10 @@ import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
-import { createLiveAffiliationBinding, createLiveIntervalBinding } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveIntervalBinding, createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 
-import { buildEndHereIntent, endHereTargetOf } from './interval-edit';
+import { buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -145,6 +151,32 @@ function reparent(root: DomainProject, year: number, targets: readonly string[],
   return undoRedo(res as Parameters<typeof undoRedo>[0]).state;
 }
 
+/** 合体（結合）。結果の地物の id は `m<連番>R<n>`。 */
+function merge(root: DomainProject, year: number, targets: readonly string[], decision: ParentDecision): DomainProject {
+  const t = Y(year);
+  const features = featuresAt(root, t);
+  const p = `m${String((seq += 1))}`;
+  let n = 0;
+  const ids: MergeIdPorts = {
+    nextFeatureId: () => asFeatureId(`${p}R${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`${p}v${String((n += 1))}`),
+    nextRingId: () => asRingId(`${p}r${String((n += 1))}`),
+  };
+  const m = buildMergeProposal({
+    features,
+    vertices: verticesAt(root, t),
+    targetIds: targets.map(fid),
+    parentDecision: decision,
+    propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`${p}R`, 0, 1), color: features[0]!.color } },
+    ids,
+  } as Parameters<typeof buildMergeProposal>[0]);
+  if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m).slice(0, 300)}`);
+  const res = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId }).startProcess(
+    toMergeEditProposal(m.proposal, t),
+  );
+  return undoRedo(res as Parameters<typeof undoRedo>[0]).state;
+}
+
 /** 存続期間の欄の操作を画面と同じ入口（`createLiveIntervalBinding.start`）で確定する。 */
 function live(root: DomainProject, intent: Parameters<ReturnType<typeof createLiveIntervalBinding>['start']>[0]): Done {
   let n = 0;
@@ -168,6 +200,14 @@ function endHere(root: DomainProject, id: string, year: number): Done & { readon
   return { ...live(root, buildEndHereIntent(fid(id), target.entry.anchor.id, t)), plan };
 }
 
+/** `id` の、その年に効いている錨の終わりを外す（存続期間の欄の「終わり」を空にする）。 */
+function clearEnd(root: DomainProject, id: string, year: number): Done {
+  const history = root.histories.find((h) => h.featureId === fid(id));
+  const entry = history?.series.entries.find((e) => e.start.year <= year && (e.end === null || e.end.year >= year));
+  if (entry === undefined) throw new Error('錨が無い');
+  return live(root, buildSetEndIntent(fid(id), entry.anchor.id, null));
+}
+
 /** 確定の後の共通の確かめ（検査・取り消し・やり直し・開き直し）。 */
 function expectSound(before: DomainProject, done: Done, years: readonly number[]): void {
   expect(incons(done.state)).toEqual([]);
@@ -183,9 +223,174 @@ function expectSound(before: DomainProject, done: Done, years: readonly number[]
 /** 押す前の板の材料の「一緒に終わるもの」（id@年→戻る年）。 */
 function cascadedOf(plan: ReturnType<typeof planEnding>): string[] {
   return (plan?.cascaded ?? []).map(
-    (c) => `${String(c.featureId)}@${String(c.at.year)}${c.whole ? '(whole)' : ''}`,
+    (c) => `${String(c.featureId)}@${String(c.at.year)}${c.returnsAt == null ? '' : `→${String(c.returnsAt.year)}`}${c.whole ? '(whole)' : ''}`,
   );
 }
+
+/** 所属変更で新しく作った集約地物（最上位の面 A〜F でないもの）。 */
+const isNewAggregate = (f: Feature): boolean => f.kind === 'aggregate' && !['A', 'B', 'C', 'D', 'E', 'F'].includes(String(f.id));
+
+// --- F4 ------------------------------------------------------------------------------
+
+describe('F4 下位領域を終わらせると、上位領域は下位領域が居ない間だけ居なくなり、戻る年に戻る', () => {
+  it('例の形: 1500 年に A の上位領域 N を作り、2000 年に A と B を合体して N の下に置く。A を 1500 年で終わらせる', () => {
+    let s = flat();
+    s = reparent(s, 1500, ['A'], parentCreate({ name: 'N' }, parentNone));
+    const n = idOf(s, 1500, isNewAggregate);
+    s = merge(s, 2000, ['A', 'B'], parentExisting(fid(n)));
+    const r = idOf(s, 2000, (f) => f.parentId === fid(n));
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, 'A', 1500);
+    expectSound(s, done, [1499, 1500, 1999, 2000]);
+    expect(parentAt(done.state, n, 1499)).toBeUndefined(); // N は 1500 年に作った
+    expect(parentAt(done.state, n, 1500)).toBeUndefined();
+    expect(parentAt(done.state, n, 1999)).toBeUndefined();
+    expect(childrenAt(done.state, n, 2000)).toEqual([r]);
+    // 押す前の板: N は 1500 年から居なくなり、2000 年に戻る。
+    expect(cascadedOf(done.plan)).toEqual([`${n}@1500→2000`]);
+  });
+
+  it('存続期間の欄で終わりを打つ（A の 1500 年の記録の終わりを 1600 年にする）ときも、N は 1600〜2000 年だけ居なくなる', () => {
+    let s = flat();
+    s = reparent(s, 1500, ['A'], parentCreate({ name: 'N' }, parentNone));
+    const n = idOf(s, 1500, isNewAggregate);
+    s = merge(s, 2000, ['A', 'B'], parentExisting(fid(n)));
+    const entry = s.histories.find((h) => h.featureId === fid('A'))?.series.entries.find((e) => e.start.year === 1500);
+    if (entry === undefined) throw new Error('A の 1500 年の記録が無い');
+
+    const done = live(s, buildSetEndIntent(fid('A'), entry.anchor.id, Y(1600)));
+    expectSound(s, done, [1599, 1600, 1999, 2000]);
+    expect(childrenAt(done.state, n, 1599)).toEqual(['A']);
+    expect(parentAt(done.state, n, 1600)).toBeUndefined();
+    expect(childrenAt(done.state, n, 2000)).toHaveLength(1);
+  });
+
+  it('入れ子: 連合 U ＞ 国 N ＞ 州 A。N が途中だけ空になると U も途中だけ空になり、どちらも戻る年に戻る', () => {
+    let s = flat();
+    s = reparent(s, 1500, ['A'], parentCreate({ name: 'N' }, parentCreate({ name: 'U' }, parentNone)));
+    const n = idOf(s, 1500, (f) => f.kind === 'aggregate' && f.parentId !== undefined);
+    const u = idOf(s, 1500, (f) => f.kind === 'aggregate' && f.parentId === undefined);
+    s = merge(s, 2000, ['A', 'B'], parentExisting(fid(n)));
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, 'A', 1500);
+    expectSound(s, done, [1500, 1999, 2000]);
+    for (const id of [n, u]) expect(parentAt(done.state, id, 1700)).toBeUndefined();
+    expect(parentAt(done.state, n, 2000)).toBe(u);
+    expect(childrenAt(done.state, u, 2000)).toEqual([n]);
+    expect(cascadedOf(done.plan).sort()).toEqual([`${n}@1500→2000`, `${u}@1500→2000`].sort());
+  });
+
+  it('上位領域がほかの地物の錨の中に書かれている形: 連合 U の記録の中に国 N（州 A・後の年に州 R）。U は国 V も持つ', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'N');
+    const r = leafTile('R', 10, 0, 10, 10, 'N');
+    const v = leafTile('V', 20, 0, 10, 10, 'U');
+    const s = project([
+      own('U', [
+        [0, [aggregate('U', ['N', 'V']), aggregate('N', ['A'], 'U'), v.feature], v.vertices],
+        [2000, [aggregate('U', ['N', 'V']), aggregate('N', ['A', 'R'], 'U'), v.feature], v.vertices],
+      ]),
+      own('A', [[0, [a.feature], a.vertices]]),
+      own('R', [[2000, [r.feature], r.vertices]]),
+    ]);
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, 'A', 1500);
+    expectSound(s, done, [1499, 1500, 1999, 2000]);
+    expect(childrenAt(done.state, 'N', 1499)).toEqual(['A']);
+    expect(parentAt(done.state, 'N', 1700)).toBeUndefined();
+    expect(childrenAt(done.state, 'U', 1700)).toEqual(['V']);
+    expect(childrenAt(done.state, 'N', 2000)).toEqual(['R']);
+    expect(childrenAt(done.state, 'U', 2000)).toEqual(['N', 'V']);
+    expect(cascadedOf(done.plan)).toEqual(['N@1500→2000']);
+  });
+
+  it('下位領域が戻らない形（後ろ側が全部空）は、今までどおり後ろ側を切る', () => {
+    let s = flat();
+    s = reparent(s, 1000, ['A', 'B'], parentCreate({ name: 'N' }, parentNone));
+    const n = idOf(s, 1000, isNewAggregate);
+    s = endHere(s, 'B', 1200).state;
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, 'A', 1500);
+    expectSound(s, done, [1499, 1500, 3000]);
+    expect(childrenAt(done.state, n, 1499)).toEqual(['A']);
+    expect(parentAt(done.state, n, 1500)).toBeUndefined();
+    expect(parentAt(done.state, n, 3000)).toBeUndefined();
+    expect(cascadedOf(done.plan)).toEqual([`${n}@1500`]);
+  });
+
+  it('確定の年には空にならない形（B239 の「終わらせる」版）: N に A・B。B は 1700 年に終わり、C が 1800 年に入る。A を 1500 年で終わらせる', () => {
+    let s = flat();
+    s = reparent(s, 1500, ['A', 'B'], parentCreate({ name: 'N' }, parentNone));
+    const n = idOf(s, 1500, isNewAggregate);
+    s = endHere(s, 'B', 1700).state;
+    s = reparent(s, 1800, ['C'], parentExisting(fid(n)));
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, 'A', 1500);
+    expectSound(s, done, [1500, 1700, 1799, 1800]);
+    expect(childrenAt(done.state, n, 1600)).toEqual(['B']);
+    expect(parentAt(done.state, n, 1750)).toBeUndefined();
+    expect(childrenAt(done.state, n, 1800)).toEqual(['C']);
+    expect(cascadedOf(done.plan)).toEqual([`${n}@1700→1800`]);
+  });
+});
+
+// --- F4 と「終わりを外す」 ----------------------------------------------------------------
+
+// 終わりを外すと、終わらせたときに最上位にした下位領域は延ばした期間だけ元の上位領域の下へ戻る（裁定 2026-11-08）。
+// 一緒に終わった上位領域（ここでは U）は、後ろ側が全部切れた形でも途中だけ切れた形でも、終わりを外しても戻らない
+// （戻す仕組みは無い。後ろ側の形は F4 の直しの前から同じ。途中だけの形は、直す前は U が下位領域の無い集約地物として
+// 残っていたので、終わりを外すと N がその中へ戻っていた）。
+describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 の裁定: 延ばした期間だけ下位領域を元の上位領域の下へ戻す）', () => {
+  /** 連合 U ＞ 国 N ＞ 州 A を 1000 年に作る。 */
+  function union(): { readonly s: DomainProject; readonly n: string; readonly u: string } {
+    const s = reparent(flat(), 1000, ['A'], parentCreate({ name: 'N' }, parentCreate({ name: 'U' }, parentNone)));
+    return {
+      s,
+      n: idOf(s, 1000, (f) => f.kind === 'aggregate' && f.parentId !== undefined),
+      u: idOf(s, 1000, (f) => f.kind === 'aggregate' && f.parentId === undefined),
+    };
+  }
+
+  it('集約地物を終わらせる形: U には 2000 年から国 C が入る。N を 1500 年で終わらせると U は 1500〜2000 年だけ居ない。N の終わりを外すと A は N の下へ戻る', () => {
+    const { s: s0, n, u } = union();
+    const s = reparent(s0, 2000, ['C'], parentExisting(fid(u)));
+    expect(incons(s)).toEqual([]);
+
+    const ended = endHere(s, n, 1500);
+    expectSound(s, ended, [1499, 1500, 2000]);
+    expect(ended.plan?.promoted).toEqual([fid('A')]);
+    expect(cascadedOf(ended.plan)).toEqual([`${u}@1500→2000`]);
+    expect(parentAt(ended.state, u, 1700)).toBeUndefined();
+    expect(childrenAt(ended.state, u, 2000)).toEqual(['C']);
+
+    const done = clearEnd(ended.state, n, 1000);
+    expectSound(ended.state, done, [1499, 1500, 1999, 2000]);
+    expect(parentAt(done.state, 'A', 1500)).toBe(n);
+    expect(parentAt(done.state, 'A', 2000)).toBe(n);
+    // U は 1500〜2000 年に戻らないので、N はその間は最上位で、2000 年から U の下に戻る。
+    expect(parentAt(done.state, u, 1700)).toBeUndefined();
+    expect(parentAt(done.state, n, 1700)).toBeNull();
+    expect(parentAt(done.state, n, 2000)).toBe(u);
+    expect(childrenAt(done.state, u, 2000)).toEqual(['C', n].sort());
+  });
+
+  it('対照: 後ろ側が全部空になる形（U ＞ N ＞ A だけ）。N を終わらせてから終わりを外すと、A は N の下へ戻り、U は戻らない', () => {
+    const { s, n, u } = union();
+    const ended = endHere(s, n, 1500);
+    expectSound(s, ended, [1499, 1500, 2000]);
+    expect(cascadedOf(ended.plan)).toEqual([`${u}@1500`]);
+
+    const done = clearEnd(ended.state, n, 1000);
+    expectSound(ended.state, done, [1499, 1500, 2000]);
+    expect(parentAt(done.state, 'A', 1500)).toBe(n);
+    expect(parentAt(done.state, u, 1500)).toBeUndefined();
+    expect(parentAt(done.state, n, 1500)).toBeNull();
+  });
+});
 
 // --- F8 ------------------------------------------------------------------------------
 
