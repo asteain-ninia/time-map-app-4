@@ -30,7 +30,16 @@ export {
   propertyInherit,
   propertyNew,
   isTopLevelDecision,
+  MERGE_LATER_ANCHORS,
+  type MergeLaterAnchors,
 } from './decision';
+
+export {
+  type MergeTargetFate,
+  type MergeLaterPlan,
+  planMergeTargetFates,
+  planMergeLater,
+} from './later-anchors';
 
 export {
   type MergeCandidate,
@@ -51,6 +60,7 @@ export {
   type BuildMergeProposalInput,
   buildMergeProposal,
   mergeGainingParentId,
+  mergeEndingTargets,
   type MergeSnapshot,
   toMergeSnapshot,
   toMergeEditProposal,

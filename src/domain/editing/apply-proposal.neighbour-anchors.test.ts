@@ -28,7 +28,7 @@ import {
   toEditProposal,
 } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
-import { parentNone, propertyNew } from '../merge/decision';
+import { MERGE_LATER_ANCHORS, parentNone, propertyNew, type MergeLaterAnchors } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
@@ -121,7 +121,7 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
   return { proposal, after: applySplitProposal(root, toEditProposal(proposal, timePointYear(year)), CAL) };
 }
 
-function mergeAt(root: DomainProject, targetIds: readonly string[], year: number) {
+function mergeAt(root: DomainProject, targetIds: readonly string[], year: number, laterAnchors?: MergeLaterAnchors) {
   const world = at(root, year);
   const built = buildMergeProposal({
     features: world.features,
@@ -131,6 +131,7 @@ function mergeAt(root: DomainProject, targetIds: readonly string[], year: number
     propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color: COLOR }),
     ids: makeIdPorts(),
     reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),
+    ...(laterAnchors === undefined ? {} : { laterAnchors }),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
   return {
@@ -376,6 +377,21 @@ describe('結ぶ — 後の錨で動く頂点は結んだ国に使い回さな�
     expect(resultIds).not.toContain('a3');
     expect(resultIds).toContain('b1');
     expect(resultIds).toContain('b2');
+    // 既定の「結合した年で終わらせる」（B218）なので、A の 1000 年の錨は無くなる。
+    expect(() => coordsAt(after, 'A', 1000)).toThrow('A は 1000 年に居ない');
+  });
+
+  it('後の年の錨の年から再び現れるなら、A は 1000 年に動いた形で戻り、結んだ国と食い違わない', () => {
+    const root = project([
+      historyOver('A', [
+        [0, [A], A_V],
+        [1000, [A], A_MOVED_V],
+      ]),
+      history('B', [BH], BH_V),
+    ]);
+    const { after } = mergeAt(root, ['A', 'B'], 500, MERGE_LATER_ANCHORS.Reappear);
+    expect(divergences(after, 500)).toEqual([]);
+    expect(divergences(after, 1000)).toEqual([]);
     expect(coordsAt(after, 'A', 1000)).toEqual([
       [20, 0],
       [30, 0],
