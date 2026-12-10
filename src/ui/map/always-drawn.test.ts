@@ -14,7 +14,14 @@ import { buildForest } from '../../domain/hierarchy/forest';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { createShape } from '../../domain/ring';
 
-import { alwaysDrawnIds, describeForcedDraw, raiseAlwaysDrawn } from './always-drawn';
+import { DISPLAY_VERDICT } from '../../domain/display';
+
+import {
+  alwaysDrawnIds,
+  describeForcedDraw,
+  missingAlwaysDrawnDecisions,
+  raiseAlwaysDrawn,
+} from './always-drawn';
 
 const attrs = createBasicAttributes('X', 0, 100);
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -73,15 +80,58 @@ describe('重ね順（設計書 §D.6 の規則 3）', () => {
     expect(out.map((i) => i.id)).toEqual(['x', 'y', 'p', 'c']);
   });
 
-  it('**道筋の中どうしの前後関係は導出どおり**（p が c より先のまま）', () => {
+  it('**道筋の中どうしの前後関係は、集合の並び（根が下、選んだ地物が上）に従う**', () => {
+    // 元の描画列の並びは地物の並び順で、深さの順ではない。後から作った上位領域
+    // （所属変更の「新しい上位領域を作る」）は下位領域より後ろに並ぶので、元の並びを
+    // 保つと上位領域が選んだ地物の上に重なり、選んだ面が隠れた（マニュアルの見本 03・04）。
     const out = raiseAlwaysDrawn(drawn, new Set([f('c'), f('p')]), idOf);
-    // 集合の並びではなく、**元の描画列の並び**が残る（FR-113 の導出規則を変えない）。
-    expect(out.map((i) => i.id).slice(2)).toEqual(['p', 'c']);
+    expect(out.map((i) => i.id).slice(2)).toEqual(['c', 'p']);
+  });
+
+  it('必ず描く集合は根から選んだ地物の順に並ぶので、そのまま重ね順になる', () => {
+    const forest = forestOf([
+      ['leaf', 'mid'],
+      ['other', null],
+      ['root', null],
+      ['mid', 'root'],
+    ]);
+    const path = alwaysDrawnIds(forest, f('leaf'));
+    expect([...path]).toEqual([f('root'), f('mid'), f('leaf')]);
+    const list = [{ id: 'leaf' }, { id: 'other' }, { id: 'root' }, { id: 'mid' }];
+    expect(raiseAlwaysDrawn(list, path, idOf).map((i) => i.id)).toEqual([
+      'other',
+      'root',
+      'mid',
+      'leaf',
+    ]);
   });
 
   it('必ず描くものが無ければ同じ配列をそのまま返す（memo を外さない）', () => {
     expect(raiseAlwaysDrawn(drawn, new Set(), idOf)).toBe(drawn);
     expect(raiseAlwaysDrawn(drawn, new Set([f('zzz')]), idOf)).toBe(drawn);
+  });
+});
+
+describe('描画列に入っていない道筋の地物（形を別に解いて足すもの）', () => {
+  const path: ReadonlySet<FeatureId> = new Set([f('root'), f('mid'), f('leaf')]);
+  const areas = new Set<FeatureId>([f('root'), f('mid'), f('leaf')]);
+
+  it('描かれていないものだけを、根から選んだ地物の順に返す', () => {
+    const missing = missingAlwaysDrawnDecisions(path, new Set([f('root')]), areas);
+    expect([...missing.keys()]).toEqual([f('mid'), f('leaf')]);
+    for (const d of missing.values()) {
+      expect(d.verdict).toBe(DISPLAY_VERDICT.Real);
+      expect(d.emphasized).toBe(false);
+    }
+  });
+
+  it('面情報でないもの（点情報・線情報）は足さない', () => {
+    const missing = missingAlwaysDrawnDecisions(new Set([f('pt')]), new Set(), areas);
+    expect(missing.size).toBe(0);
+  });
+
+  it('全部描かれていれば空', () => {
+    expect(missingAlwaysDrawnDecisions(path, areas, areas).size).toBe(0);
   });
 });
 

@@ -276,6 +276,79 @@ describe('buildCommittedFeatures', () => {
   });
 });
 
+// 不具合（マニュアルの見本 03・04 の録画）: 選んだ面が、上の集約地物の面に隠れて色が付かない。
+// 必ず描く道筋（設計書 §D.6 の規則 1）の重ね順は「本来の深さから導出した順」（規則 3）なので、
+// 上位領域ほど下、選んだ地物がいちばん上でなければならない。
+describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () => {
+  /**
+   * 共同体 → 連邦 → 2 国 の 3 段。連邦は所属変更の「新しい上位領域を作る」で後から
+   * 作られた形にするため、地物の並びでは 2 国より後ろに置く（見本 04 のマリ連邦と同じ）。
+   */
+  function nested(): DomainProject {
+    const sen = squareLeaf('sen', 'セネガル', 0, 0, 10);
+    const sud = squareLeaf('sud', 'スーダン', 20, 0, 10);
+    const fc = createAggregateFeature(
+      asFeatureId('fc'),
+      createBasicAttributes('共同体', 0, 100),
+      createColorInfo(true, '#aaaaaa', '#bbbbbb', '#cccccc'),
+      [asFeatureId('mali')],
+    );
+    const mali = createAggregateFeature(
+      asFeatureId('mali'),
+      createBasicAttributes('連邦', 0, 100),
+      createColorInfo(true, '#dddddd', '#eeeeee', '#ffffff'),
+      [asFeatureId('sen'), asFeatureId('sud')],
+      { parentId: asFeatureId('fc') },
+    );
+    const senChild = { ...sen.feature, parentId: asFeatureId('mali') } as Feature;
+    const sudChild = { ...sud.feature, parentId: asFeatureId('mali') } as Feature;
+    const anchor = createAnchor(
+      asAnchorId('fc-anc'),
+      createAnchorSnapshot(
+        [senChild, sudChild, fc, mali],
+        createVertexStore([...sen.vertices, ...sud.vertices]),
+      ),
+    );
+    return {
+      histories: [
+        {
+          featureId: asFeatureId('fc'),
+          series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL),
+        },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+  }
+
+  const atDepth = (globalDepth: number): DisplayControlInput => ({
+    globalDepth,
+    focus: { originId: null, depth: 0, emphasize: false },
+  });
+
+  it.each([0, 1, 2])('深さ %i でセネガルを選ぶと、セネガルが面の列のいちばん上で、上位領域はその下', (depth) => {
+    const sen = asFeatureId('sen');
+    const areas = buildCommittedFeatures(nested(), timePointYear(0), sen, atDepth(depth)).filter(
+      (f) => f.kind === 'area',
+    );
+    const ids = areas.map((f) => f.id);
+    // 選んだ面がいちばん上（列の最後）に、選択の色で描かれる。
+    expect(ids[ids.length - 1]).toBe('sen');
+    expect(areas[areas.length - 1]?.selected).toBe(true);
+    // 道筋の中は、根に近いほど下。
+    const pathOrder: readonly string[] = ['fc', 'mali', 'sen'];
+    const onPath = ids.filter((id) => pathOrder.includes(id));
+    expect(onPath).toEqual(pathOrder.filter((id) => onPath.includes(id)));
+  });
+
+  it('選んでいなければ、深さ 0 で描くのは共同体の 1 枚だけ（名札も 1 つ）', () => {
+    const areas = buildCommittedFeatures(nested(), timePointYear(0), null, atDepth(0)).filter(
+      (f) => f.kind === 'area',
+    );
+    expect(areas.map((f) => f.id)).toEqual(['fc']);
+  });
+});
+
 // bughunt2 回帰: a camera-only frame must NOT rebuild the EvaluatedFeature[] batch.
 // `ports.redraw()` re-reads the committed-features getter once per drawn frame; during a
 // sustained pan/zoom (FR-110 caps the rate, not the cost) the four inputs (root / time /
