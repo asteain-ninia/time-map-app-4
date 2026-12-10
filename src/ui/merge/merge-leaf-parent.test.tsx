@@ -44,7 +44,6 @@ import {
 import {
   PARSE_OUTCOME,
   checkConsistency,
-  INCONSISTENCY,
   manifestToProject,
   parseManifest,
   projectsEqual,
@@ -135,14 +134,9 @@ function allDirectDomainIds(root: DomainProject): string[] {
   return [...out].sort();
 }
 
-/**
- * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
- * テスト（材料がその形）だけが渡す。
- */
-function inconsistenciesOf(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): unknown[] {
+function inconsistenciesOf(root: DomainProject): unknown[] {
   return checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
+    .inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
 }
 
 function idPorts(): MergeIdPorts {
@@ -247,18 +241,17 @@ function reopen(root: DomainProject): DomainProject {
 function expectSound(
   before: DomainProject,
   result: ProcessResult<DomainRoot>,
-  options: { readonly besidesPlacement?: boolean } = {},
 ): DomainProject {
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(String(result.status));
   const after = result.state;
-  expect(inconsistenciesOf(after, options)).toEqual([]);
+  expect(inconsistenciesOf(after)).toEqual([]);
   expect(checkBeforeSave(after, calendar)).toEqual([]);
   const undone = result.command.undo(after).state;
   expect(undone).toEqual(before);
   expect(result.command.redo(undone).state).toEqual(after);
   const reopened = reopen(after);
   expect(projectsEqual(reopened, after)).toBe(true);
-  expect(inconsistenciesOf(reopened, options)).toEqual([]);
+  expect(inconsistenciesOf(reopened)).toEqual([]);
   return after;
 }
 
@@ -465,27 +458,6 @@ describe('形 5: P が既に別の上位領域 Q の下位領域（入れ子に�
     expect(parentAt(after, 3000, 'P')).toBe('Q');
     expect(childIdsAt(after, 3000, 'Q')).toEqual(['P', 'S']);
     expect(childIdsAt(after, 2999, 'Q')).toEqual(['P', 'S']);
-  });
-});
-
-describe('形 5 の続き: P が自分の歴史を持たず、上位領域 Q の錨の中にだけ書かれている（居候）', () => {
-  it('Q の錨（Q・P・S）の中の P に置く → P が Q の下の集約地物になり、読み込みの検査が何も言わない', () => {
-    const pq = leafTile('P', 40, 0, 20, 20, 'Q');
-    const sq = leafTile('S', 60, 0, 10, 20, 'Q', [pq]);
-    const before = project([
-      hist('A', [[0, null, [a.feature], a.vertices]]),
-      hist('B', [[0, null, [b.feature], b.vertices]]),
-      hist('Q', [[0, null, [aggregate('Q', ['P', 'S']), pq.feature, sq.feature], [...pq.vertices, ...sq.vertices]]]),
-    ]);
-    expect(inconsistenciesOf(before, { besidesPlacement: true })).toEqual([]);
-    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))), {
-      besidesPlacement: true,
-    });
-    expect(kindAt(after, 3000, 'P')).toBe('aggregate');
-    expect(parentAt(after, 3000, 'P')).toBe('Q');
-    expect(directDomainsAt(after, 3000, 'P')).toHaveLength(1);
-    expect(kindAt(after, 2999, 'P')).toBe('leaf');
-    expect(childIdsAt(after, 3000, 'Q')).toEqual(['P', 'S']);
   });
 });
 

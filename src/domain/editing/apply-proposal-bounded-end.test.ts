@@ -35,6 +35,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
+import { eachInOwnSeries } from '../deletion/fixtures';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
@@ -257,9 +258,10 @@ const rows: readonly Row[] = [
     },
   },
   {
-    site: 'removeFeatureAtTime と rewriteFeatureSnapshotAtTime（結ぶ: 集約地物の錨の中の子を結ぶ）',
+    site: 'removeFeatureAtTime と rewriteFeatureSnapshotAtTime（結ぶ: 集約地物の子を結ぶ）',
     run: () => {
-      // 集約地物 P（[0, END)）の錨に a・b・d が居候している。a と b を P の下のまま結ぶ。
+      // 集約地物 P（[0, END)）の子 a・b・d（P の錨に並べて書き、どれも自分の歴史の錨を持つ形へ写す）。a と b を P の
+      // 下のまま結ぶ。
       const a = square('a', ['a0', 'sc1', 'sc2', 'a3'], 0, 0);
       const b = square('b', ['sc1', 'b1', 'b2', 'sc2'], 10, 0);
       const d = square('d', ['d0', 'd1', 'd2', 'd3'], 50, 0);
@@ -267,7 +269,7 @@ const rows: readonly Row[] = [
       const agg = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), color, children.map((c) => c.id));
       const all: Feature[] = [agg, ...children];
       const vertices = [...a.vertices, ...b.vertices, ...d.vertices];
-      const root = projectOf([boundedHistory('P', all, vertices)]);
+      const root = projectOf(eachInOwnSeries([boundedHistory('P', all, vertices)], calendar));
       const built = buildMergeProposal({
         features: all,
         vertices: createVertexStore(vertices),

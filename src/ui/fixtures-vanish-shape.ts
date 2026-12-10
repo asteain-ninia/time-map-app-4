@@ -16,7 +16,7 @@ import {
   type LeafFeature,
 } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
-import { checkConsistency, INCONSISTENCY, type Inconsistency } from '../domain/persistence/consistency';
+import { checkConsistency, type Inconsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
 import { manifestToProject, serialize, type FeatureHistory } from '../domain/persistence/serialize';
@@ -113,15 +113,6 @@ export function project(histories: readonly FeatureHistory[]): DomainRoot {
 /** 読み込みの検査の結果を「種類/詳細[地物]@年」の文字列で。 */
 export const issues = (root: DomainRoot): string[] =>
   checkConsistency(root, calendar).inconsistencies.map(issueText);
-
-/**
- * {@link issues} のうち、置き場の検出（B58）を除いたもの。上位領域の歴史の錨の中に下位領域を書いた形を
- * 題にしたテスト（材料がその形）だけが使う。
- */
-export const issuesBesidesPlacement = (root: DomainRoot): string[] =>
-  checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map(issueText);
 
 function issueText(i: Inconsistency): string {
   return `${i.kind}${i.detail ? `/${i.detail}` : ''}[${i.featureIds.join(',')}]@${i.atTime ? String(i.atTime.year) : ''}`;

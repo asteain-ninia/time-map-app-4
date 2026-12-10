@@ -85,8 +85,6 @@ import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeSnapshot } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
 import type { AffiliationProposal } from '../affiliation/proposal';
-import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
-import { liftGuestsOf } from '../affiliation/own-series';
 import {
   childrenToResyncAfterCut,
   parentsToResyncAfterCut,
@@ -815,13 +813,9 @@ function withSnapMarksRenamedFrom(
  * **分割・穴あけで生まれた地物の上位領域の子の並び（`childIds`）を揃える**（F7）。新しい地物は元の地物の
  * 上位領域を写す（FR-44）が、確定は上位領域の側の並びを書き換えないので、揃えないと読み込みの検査が
  * 「子の並びの食い違い」と言い、開き直すと修復を聞かれる。揃え方は追加の後始末と同じ 1 本
- * （{@link syncAggregateChildrenAfterAdd}。居候の上位領域は先に自分の系列へ起こし、自分の系列の全部の錨を
- * 年ごとの実際の所属から作り直す）なので、後の年の錨の並びにも、その年に上位領域を指す新しい地物が載る。
- *
- * **揃える前に、上位領域とその錨の中に書かれた地物を全部、自分の系列へ起こす**（{@link materializeOwnSeries}。
- * 居候している子を先に起こしてから集約地物の錨を書き換える、終わらせる確定と同じ型）。揃えると上位領域の錨は
- * 新しい地物の年で割れる。錨の中に別の下位領域が書かれたままだと、その形が割った錨にも写り、後でその下位領域の
- * 形を前の年で変えたとき、変えた形が割った年で止まって元の形に戻る（GPT の審査 1 回目）。
+ * （{@link syncAggregateChildrenAfterAdd}。上位領域の自分の系列の全部の錨を年ごとの実際の所属から作り直す）
+ * なので、後の年の錨の並びにも、その年に上位領域を指す新しい地物が載る。揃えると上位領域の錨は新しい地物の年で
+ * 割れるが、錨には上位領域だけが載る（記録の置き場は 1 通り。B58）ので、ほかの下位領域の形は写らない。
  *
  * 新しい地物は元の地物の生の所属を写す（計画の D8）。上位領域が存在しない年の新しい地物は、その年は読む側で
  * 最上位と読み（B191）、上位領域が戻る年からその下位領域と読む（戻る年の記録の子の並びにも、この揃えで載る）。
@@ -835,13 +829,7 @@ function syncParentsOfNewFeatures(
   const parentIds = new Set<FeatureId>();
   for (const f of newFeatures) if (f.parentId !== undefined) parentIds.add(f.parentId);
   if (parentIds.size === 0) return root;
-  let histories = materializeOwnSeries(root.histories, parentIds, calendar).histories;
-  histories = materializeOwnSeries(
-    histories,
-    [...parentIds].flatMap((id) => residentFeatureIds(histories, id)),
-    calendar,
-  ).histories;
-  let current = histories === root.histories ? root : withHistories(root, histories);
+  let current = root;
   for (const parentId of parentIds) current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
   return current;
 }
@@ -1702,28 +1690,9 @@ function applyDrilledShape(feature: Feature, snapshot: DrillSnapshot): LeafFeatu
 // --- merge slice (U30 MergeSnapshot → fold targets into one result) ---------
 
 /**
- * **自動で消える上位領域** を {@link cutEmptiedParents} で切る前に、切る地物の全部の年の記録を自分の系列へ起こし
- * （`alsoMaterialize` も一緒に起こす）、切る地物と `alsoLiftGuestsOf` の歴史の錨の居候を自分の系列へ移す
- * （`liftGuestsOf`。自分の系列を持つ居候＝B238 の形も）。移さずに切ると、居候の記録ごと切れる。所属変更と
- * 結ぶの確定が通る 1 本。純粋。
- */
-function materializeBeforeCut(
-  histories: readonly FeatureHistory[],
-  plans: readonly EmptiedParentPlan[],
-  alsoMaterialize: readonly FeatureId[],
-  calendar: Calendar,
-  alsoLiftGuestsOf: readonly FeatureId[] = [],
-): readonly FeatureHistory[] {
-  const cutIds = plans.map((p) => p.featureId);
-  if (alsoMaterialize.length + cutIds.length + alsoLiftGuestsOf.length === 0) return histories;
-  const raised = materializeOwnSeries(histories, [...alsoMaterialize, ...cutIds], calendar).histories;
-  return liftGuestsOf(raised, [...cutIds, ...alsoLiftGuestsOf], calendar);
-}
-
-/**
  * **自動で消える上位領域** を、計画（`affiliation/emptied-parents.ts`）どおり、居なくなる区間だけ自分の系列から
- * 切る（所属変更と結ぶの確定が通る 1 本。B229）。先に {@link materializeBeforeCut} で自分の系列へ起こしてある
- * こと。区間の外の記録は、編集の前の姿のまま残る。確定の年に消すはずの上位領域が、切った後もその年に居れば、
+ * 切る（所属変更と結ぶの確定が通る 1 本。B229）。上位領域の錨には上位領域だけが載る（記録の置き場は 1 通り。
+ * B58）ので、ほかの地物の記録は一緒に切れない。区間の外の記録は、編集の前の姿のまま残る。確定の年に消すはずの上位領域が、切った後もその年に居れば、
  * 提案と記録が食い違っているので投げる。切った後に持ち主の載る錨が残らなければ（中身の無い錨だけが残る形も。
  * `ownerless-history.ts`、B270）系列ごと落とす。純粋。
  */
@@ -1825,16 +1794,6 @@ export function applyMergeProposal(
     anchorTime,
     calendar,
     later.leaving,
-  );
-  const movedIds = later.carryPlans.map((plan) => plan.targetId);
-  // 消える地物と、その錨に居候している地物（「国 N の錨の中にだけ書かれている州」と、自分の系列も持つ地物＝B238 の形）は、
-  // 区間を切る前に自分の系列へ移す（移さずに切ると、居候の記録ごと切れる）。
-  histories = materializeBeforeCut(
-    histories,
-    emptiedParents,
-    [...movedIds, ...snapshot.deletedIds],
-    calendar,
-    snapshot.deletedIds,
   );
   histories = applyParentCarry(histories, later.carryPlans, (id) => afterById.get(id)?.parentId, calendar);
 
@@ -1941,8 +1900,7 @@ export function applyMergeProposal(
 
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
   // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は主体のうち最も遅い終わりまで
-  //   続く新しい系列なので、下位領域がそれより前に終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
-  //   起こす。
+  //   続く新しい系列なので、下位領域がそれより前に終わる・所属が変わる年からその下位領域を外す（B244）。
   // - 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
   //   を揃える（居ない年の分を外し、戻る年の分を載せる）。切った上位領域自身の子の並びも、切った下位領域の分だけ。
   // - 結ぶ対象の元の上位領域（確定の年の所属）は、結ぶ対象の出入りだけを揃える。範囲は、結ぶ対象が元の上位領域の
@@ -2004,7 +1962,6 @@ export function applyMergeProposal(
       if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
     }
   }
-  // 一部の子だけを揃える上位領域は、揃えて子の並びが変わるときだけ自分の系列へ起こす（{@link syncChildIdsPartly}）。
   histories = syncChildIdsPartly(histories, resynced, partial, calendar);
   // 7b. **下位領域が 1 つも居なくなった年から、結果地物（と新しく作った上位領域）は自動で消える**（B244。所属変更で
   // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。結果地物の
@@ -2089,7 +2046,7 @@ function parentAtIn(
 
 /**
  * 結合で消える地物を、行く末（`merge/later-anchors.ts`）の居なくなる区間だけ自分の系列から切る（区間の外の錨は残る）。
- * 地物は自分の系列を持っていること（手順 0 で起こしてある）。持ち主の載る錨が残らなければ（中身の無い錨だけが
+ * 地物の記録は自分の系列にある（記録の置き場は 1 通り。B58）。持ち主の載る錨が残らなければ（中身の無い錨だけが
  * 残る形も。`ownerless-history.ts`、B270）系列ごと落とす。純粋。
  */
 function cutMergeEndingTargets(
@@ -2573,14 +2530,9 @@ export function applyAffiliationProposal(
           : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
   const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar);
 
-  // 0. 記録の置き場（司令塔の決定 (1)）: 移す地物が「自分の系列を持たない集約地物の下位領域」
-  // なら、その記録は今まさに離れようとしている親の錨の中にある。parentId だけを
-  // 書き替えると、記録は元の親の錨に残ったままになり、親を消す／終わらせると子の
-  // 記録ごと消える（実データで 60 州が丸ごと失われた）。だから所属を動かす前に、
-  // 全部の年の記録を選り分けて自分の系列を起こし、親の錨からは外す。
-  // 自動で空になって消える集約地物の中に居候が残っていた場合も同じ（防御的）。居なくなる区間のある
-  // 集約地物（自動で消えるものと、後の年にだけ下位領域が居なくなるその上位領域）は、手順 1 で自分の系列を
-  // 切るので、ここで起こす。
+  // 0. 居なくなる区間のある集約地物（自動で消えるものと、後の年にだけ下位領域が居なくなるその上位領域）の計画。
+  // 手順 1 で自分の系列を切る。移す地物の記録は自分の系列にある（記録の置き場は 1 通り。B58）ので、親の錨を
+  // 切っても一緒には消えない（直す前は親の錨の中の州が丸ごと失われた。実データで 60 州）。
   const emptiedParents = planEmptiedParents(
     root.histories,
     snapshot.deletedIds,
@@ -2589,7 +2541,6 @@ export function applyAffiliationProposal(
     anchorTime,
     calendar,
   );
-  histories = materializeBeforeCut(histories, emptiedParents, snapshot.targetIds, calendar);
 
   // 0b. 移す地物の後ろの記録へ新しい所属を引き継ぐ（規則と理由は下の手順 3b の注記）。**手順 1 が区間を切る
   // 前に** 書く。引き継ぎは記録の始まりの年で相手を引き当てるので、移す地物が後の年に集約地物になり、手順 1 で
@@ -2658,7 +2609,7 @@ export function applyAffiliationProposal(
   // 手順 2 の書き込みは移す地物の次の記録の手前までしか効かないので、引き継がないと次の記録の年から
   // 黙って元の所属へ戻り、しかも行き先の子の並びには残って食い違っていた。所属が本当に変わる記録で
   // 止める。そのうえで、触った上位領域（元・行き先・新しく作ったもの・自動で消えるもの）の子の並びを
-  // 全部の年で実際の所属に揃え（親が居候なら先に自分の系列へ起こす。手順 4 と同じ 1 手）、下位領域を
+  // 全部の年で実際の所属に揃え、下位領域を
   // 全部失った後ろ側はその年から終わらせる（存続期間の編集と同じ `endEmptiedTails`。新しく作った
   // 上位領域は、編集の前には居ないので前の状態を見ない）。引き継ぎの書き込みそのものは手順 0b で済ませてある。
 
@@ -2707,7 +2658,6 @@ export function applyAffiliationProposal(
     if (created?.parentId !== undefined && !createdSet.has(created.parentId)) touchedParents.add(created.parentId);
   }
   if (touchedParents.size > 0) {
-    histories = materializeOwnSeries(histories, [...touchedParents], calendar).histories;
     histories = syncAggregateChildIdsInHistories(histories, touchedParents, calendar);
     histories = endEmptiedTails(histories, touchedParents, calendar, root.histories, freshAggregates).histories;
   }
@@ -2750,13 +2700,8 @@ export function applyAffiliationProposal(
  * **集約地物の下に面を足したあと、子の並び（`childIds`）を揃える**（B39 の 1 回目の直しで入れ、
  * 後始末を戻したあとも残したもの）。追加は新しい系列を足すだけで親の子の並びを書き換えないので、
  * 揃えないと次に開いたときに「子の並びの食い違い」で修復を聞かれる。揃える向きは常に
- * `parentId` から（U08）。地物の形・所属は何も変えない（分け残しも削らない）。
- *
- * 集約地物が自分の系列を持たず別の集約地物の錨に居候している（実データの州の形）なら、
- * 揃える前に自分の系列へ起こす（司令塔の決定 (1) の「記録の置き場」。所属変更の手順 0 と
- * 同じ 1 本）。子の並びを年ごとに揃える `syncAggregateChildIds` は自分の系列を持つ
- * 集約地物しか見ないので、起こさないと居候の親の子の並びが古いまま残る。既に自分の系列を
- * 持っていれば何もしない。
+ * `parentId` から（U08）。地物の形・所属は何も変えない（分け残しも削らない）。集約地物の記録は
+ * 自分の系列にある（記録の置き場は 1 通り。B58）。
  *
  * 純粋。何も変わらなければ `root` をそのまま返す。
  */
@@ -2765,8 +2710,7 @@ export function syncAggregateChildrenAfterAdd(
   parentId: FeatureId,
   calendar: Calendar,
 ): DomainProject {
-  let histories = materializeOwnSeries(root.histories, [parentId], calendar).histories;
-  histories = syncAggregateChildIdsInHistories(histories, [parentId], calendar);
+  const histories = syncAggregateChildIdsInHistories(root.histories, [parentId], calendar);
   return histories === root.histories ? root : withHistories(root, histories);
 }
 
@@ -3011,11 +2955,10 @@ export function applyEditProposal(
  *
  * 1. 下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくする（FR-35。計画は押す前の板と同じ
  *    `planVanishEmptiedParents` を確定の前の記録 `before` に当てる。切り方は所属変更・結ぶと同じ
- *    {@link materializeBeforeCut}・{@link cutEmptiedParents}）。
+ *    {@link cutEmptiedParents}）。
  * 2. 元の上位領域 `parentId` の下位領域の一覧から、居なくなった区間（`at` に効いていた記録の間）だけ外す。後の記録で
  *    再び現れれば、そこからは一覧に残る（B176）。1 で切った上位領域を載せていた上位領域（連合）も、切った区間だけ
- *    揃える。ほかの子・ほかの年の一覧は書かれたまま残す（前からの食い違いを黙って書き換えない）。揃えて一覧が
- *    変わる上位領域だけを自分の系列へ起こす（結ぶの確定の手順 7 と同じ）。
+ *    揃える。ほかの子・ほかの年の一覧は書かれたまま残す（前からの食い違いを黙って書き換えない）。
  *
  * `histories` は削除を当てた後の記録。純粋。
  *
@@ -3033,8 +2976,7 @@ export function settleParentsAfterVanish(
   const window = recordWindowAt(before, vanishedId, at, calendar);
   if (parentId === undefined || window === undefined) return histories;
   const plans = planVanishEmptiedParents(before, vanishedId, at, calendar);
-  let out = materializeBeforeCut(histories, plans, [], calendar);
-  out = cutEmptiedParents(out, plans, at, calendar);
+  const out = cutEmptiedParents(histories, plans, at, calendar);
 
   const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
   const syncChild = (aggId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
@@ -3052,15 +2994,9 @@ export function settleParentsAfterVanish(
 /**
  * 上位領域の下位領域の一覧を揃える（結ぶの確定の手順 7 と、形を無くした地物の後始末 {@link settleParentsAfterVanish} が
  * 通す 1 本）。`whole` は全部の子・全部の年で揃える上位領域、`partial` は載せた子の出入りだけを（区間を添えれば、その
- * 区間の中でだけ）揃える上位領域（`syncAggregateChildIds` の `onlyChildren`）。`partial` の上位領域は、**揃えて一覧が
- * 変わるときだけ** 自分の系列へ起こす。別の地物の記録に同居している上位領域（連合 F の記録の国 P）を、変わらないのに
- * 起こすと、全部の年の記録が F から抜けて新しい錨に移り、F の記録に同居したままの子（郡 C・E）を「この年に終わった
- * ことにする」が子として数えず、P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。
- * 変わるかは、ここに来た時点の記録で 1 件ずつ起こして揃えてみて決め、変わるものと `whole` を **まとめて起こしてから**
- * 揃える。1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が
- * 写して持ち、次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。変わるときは
- * ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が残る（起こした
- * 集約地物を終わらせる側の、前からの穴。現状.md の B245）。純粋。
+ * 区間の中でだけ）揃える上位領域（`syncAggregateChildIds` の `onlyChildren`）。揃えて一覧が変わらない上位領域は
+ * 書き換えない（同じ参照のまま）。上位領域の錨には上位領域だけが載る（記録の置き場は 1 通り。B58）ので、揃えて
+ * 錨を割っても、ほかの地物の記録は写らない。純粋。
  */
 function syncChildIdsPartly(
   histories: readonly FeatureHistory[],
@@ -3068,14 +3004,9 @@ function syncChildIdsPartly(
   partial: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  const changing = [...partial.keys()].filter((aggId) => {
-    const raised = materializeOwnSeries(histories, [aggId], calendar).histories;
-    return syncAggregateChildIdsInHistories(raised, [aggId], calendar, partial) !== raised;
-  });
-  const touched = [...whole, ...changing];
+  const touched = [...whole, ...partial.keys()];
   if (touched.length === 0) return histories;
-  const raised = materializeOwnSeries(histories, touched, calendar).histories;
-  return syncAggregateChildIdsInHistories(raised, touched, calendar, partial);
+  return syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
 }
 
 /** 吸着の付け替えの組と、吸着先の確定済みの体（{@link ShareLanding} のうち付け替えに使う所）。 */

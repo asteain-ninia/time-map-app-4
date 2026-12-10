@@ -11,11 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { deriveAnchorId } from '../anchor-id';
-import { createAnchorEntry, resolveAt } from '../anchor-series';
+import { resolveAt } from '../anchor-series';
 import {
-  createAggregateFeature,
   createLeafFeature,
   isDirectDomainLeaf,
   type Feature,
@@ -28,11 +25,10 @@ import { createIdGeneratorState } from '../id-generator';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import type { DomainProject } from '../persistence/serialize';
-import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
+import { checkConsistency } from '../persistence/consistency';
 import {
   applyAddProposal,
   applyAffiliationProposal,
-  syncAggregateChildrenAfterAdd,
   toAffiliationEditProposal,
 } from '../editing/apply-proposal';
 import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
@@ -121,43 +117,6 @@ function reparentUnderLeaf(root: DomainProject, childId: FeatureId, parentId: Fe
 }
 
 describe('B39 の手直しのうち残したもの', () => {
-  it('居候の集約地物の下に面を足すと、子の並びを揃える（自分の系列へ起こしてから）。形も所属も変えない', () => {
-    // 「国」K の錨に、集約地物 P と その子 A が居候している（実データの州の形）。
-    const country = asFeatureId('K');
-    const a = square('A', 0, 0, 40, 40, P);
-    const pAgg = createAggregateFeature(P, createBasicAttributes('P', 0, 3000), COLOR, [a.feature.id], {
-      parentId: country,
-    });
-    const k = createAggregateFeature(country, createBasicAttributes('国', 0, 3000), COLOR, [P]);
-    const snapshot = createAnchorSnapshot([k, pAgg, a.feature], createVertexStore(a.vertices));
-    let root: DomainProject = {
-      ...emptyProject(),
-      histories: [
-        {
-          featureId: country,
-          series: { entries: [createAnchorEntry(createAnchor(deriveAnchorId(country, T0), snapshot), T0, null)] },
-        },
-      ],
-    };
-    // 材料は上位領域の歴史の錨に下位領域が書かれた形（この題の形）なので、置き場の検出（B58）は数えない。
-    const others = (r: DomainProject) =>
-      checkConsistency(r, calendar).inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries);
-    expect(others(root)).toHaveLength(0);
-    const b = square('B', 50, 0, 90, 40, P);
-    root = add(root, b);
-    // 揃えなければ「子の並びの食い違い」が出る。
-    const kinds = checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
-    expect(kinds).toContain(INCONSISTENCY.TreeTopology);
-    const synced = syncAggregateChildrenAfterAdd(root, P, calendar);
-    const remaining = others(synced);
-    expect(remaining, JSON.stringify(remaining)).toHaveLength(0);
-    // P は自分の系列を持つようになり、子の並びは A と B。形と所属は変わらない。
-    expect(synced.histories.some((h) => h.featureId === P)).toBe(true);
-    const pAt0 = effectiveAt(synced, T0).features.find((f) => f.id === P);
-    expect(pAt0?.kind).toBe('aggregate');
-    if (pAt0?.kind === 'aggregate') expect([...pAt0.childIds].sort()).toEqual([a.feature.id, b.feature.id].sort());
-    expect(effectiveAt(synced, T0).features.find((f) => f.id === b.feature.id)).toEqual(b.feature);
-  });
 
   it('分け残しを作るとき、元の面の頂点 id を引き継ぎ、隣との共有が切れない（T 字 0）', () => {
     const p = square('P', 0, 0, 100, 100);

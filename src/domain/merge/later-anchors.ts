@@ -35,7 +35,6 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { CARRY_DESTINATION, planParentCarry, type ParentCarryPlan } from '../affiliation/parent-carry';
-import { materializeOwnSeries } from '../affiliation/materialize';
 import { FEATURE_KIND } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -66,9 +65,8 @@ export function planMergeTargetFates(
   laterAnchors: MergeLaterAnchors,
   calendar: Calendar,
 ): readonly MergeTargetFate[] {
-  const materialized = materializeOwnSeries(histories, endingIds, calendar).histories;
   return endingIds.flatMap((featureId): MergeTargetFate[] => {
-    const entries = materialized.find((h) => h.featureId === featureId)?.series.entries ?? [];
+    const entries = histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
     const resolved = resolveAt({ entries }, at, calendar);
     if (resolved.kind !== 'present') return [];
     const index = entries.indexOf(resolved.entry);
@@ -129,7 +127,7 @@ export function planMergeLater(
   const fates = planMergeTargetFates(histories, endingIds, at, laterAnchors, calendar);
   const ending = new Set<FeatureId>(endingIds);
   const survivors = [...new Set(targetIds)].filter((id) => !ending.has(id));
-  // `at` に消える地物の下位領域だったもの（自分の系列でも、居候でも。並びは記録の並び）。
+  // `at` に消える地物の下位領域だったもの（並びは記録の並び）。
   const children: FeatureId[] = [];
   const seen = new Set<FeatureId>(targetIds);
   for (const h of histories) {
@@ -171,14 +169,9 @@ export function planMergeLater(
   const returningChildren: { childId: FeatureId; parentId: FeatureId; during: TimeInterval[] }[] = [];
   const reappearing = fates.filter((f) => f.reappearsAt !== null);
   if (reappearing.length > 0) {
-    const materialized = materializeOwnSeries(
-      histories,
-      reappearing.map((f) => f.featureId),
-      calendar,
-    ).histories;
     for (const fate of reappearing) {
       const back = returning.get(fate.featureId) ?? [];
-      const entries = materialized.find((h) => h.featureId === fate.featureId)?.series.entries ?? [];
+      const entries = histories.find((h) => h.featureId === fate.featureId)?.series.entries ?? [];
       const during = new Map<FeatureId, TimeInterval[]>();
       entries.forEach((entry, i) => {
         const self = entry.anchor.snapshot.features.find((f) => f.id === fate.featureId);
