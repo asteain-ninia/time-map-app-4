@@ -1,0 +1,51 @@
+{
+  "id": "01-czechoslovakia",
+  "title": "チェコスロバキアの分離（1993 年）の直前",
+  "projectName": "見本 01 チェコスロバキアの分離",
+  "timeline": { "min": 1900, "max": 2000 },
+  "sources": { "countries": "ne_10m_admin_0_countries" },
+  "features": [
+    {
+      "kind": "aggregate",
+      "id": "czechoslovakia",
+      "name": "チェコスロバキア",
+      "kindLabel": "連邦",
+      "from": 1969
+    },
+    {
+      "kind": "area",
+      "id": "czech",
+      "name": "チェコ",
+      "kindLabel": "構成共和国",
+      "parent": "czechoslovakia",
+      "from": 1969,
+      "parts": [{ "source": "countries", "where": { "ADM0_A3": "CZE" } }]
+    },
+    {
+      "kind": "area",
+      "id": "slovakia",
+      "name": "スロバキア",
+      "kindLabel": "構成共和国",
+      "parent": "czechoslovakia",
+      "from": 1969,
+      "parts": [{ "source": "countries", "where": { "ADM0_A3": "SVK" } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "1993-01-01 に 2 国に分かれた（連邦の最終日は 1992-12-31）",
+      "source": "Wikipedia 英語版「Dissolution of Czechoslovakia」: \"took effect on 31 December 1992\"、\"On 1 January 1993, all Czechoslovak citizens automatically became citizens\"",
+      "url": "https://en.wikipedia.org/wiki/Dissolution_of_Czechoslovakia"
+    },
+    {
+      "claim": "1968〜69 年にチェコ社会主義共和国とスロバキア社会主義共和国の連邦になった（施行 1969-01-01 は要確認）",
+      "source": "Wikipedia 英語版「Czechoslovakia」: \"in 1968–69, Czechoslovakia was turned into a federation of the Czech Socialist Republic and Slovak Socialist Republic.\"",
+      "url": "https://en.wikipedia.org/wiki/Czechoslovakia"
+    }
+  ],
+  "notes": [
+    "始まりの年は、2 つの構成共和国ができた連邦化の 1969 年にした。録画は 1993 年で集約地物を終わらせ、2 つの面を最上位に残す。",
+    "形は今の国境（Natural Earth）。1969〜1992 年の外の国境と今の国境の差は、要確認（大きな変更は無いはず）。",
+    "構成共和国の名前は 1969〜1990 年は「チェコ社会主義共和国」「スロバキア社会主義共和国」。見本では今の呼び名にした。"
+  ]
+}
