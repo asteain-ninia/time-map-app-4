@@ -18,7 +18,7 @@
 //   録画: ［深さ ▾］で深さを 1 → 地図でアーザード・カシミールを選び、種別・上位領域・作業メモ → シアチェン氷河の
 //         上位領域が最上位 → 停戦線の名前と種別 → ［表示 ▾］で係争地を目立たせて戻す・パキスタンの主張とインドの主張を
 //         交互に隠して戻す → 1972 年へ → 鍵を開ける → 一覧で停戦線を選び、名前と種別を「実効支配線」に、作業メモに
-//         書き足して［1972年に錨を作って保存］→ 1984 年へ → 地図でシアチェン氷河を選び、作業メモに書き足して
+//         書き足して［1972年に錨を作って保存］→ 1984 年へ → 一覧でシアチェン氷河を選び、作業メモに書き足して
 //         ［1984年に錨を作って保存］→ 1963 年と 1984 年で線の名前を見比べる → ファイル → 名前を付けて保存。
 //   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」の 6 つ。
 
@@ -28,7 +28,7 @@ import { asFeatureId } from '../../src/domain/ids';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { DISPLAY_CONTROL_STRINGS } from '../../src/ui/shell/strings';
-import { liveCamera, worldToClient, type WorldPos } from '../helpers';
+import { worldToClient, type WorldPos } from '../helpers';
 import { propertyField, typeIntoProperty } from './edit-steps';
 import {
   appendToMemo,
@@ -101,8 +101,6 @@ const VIEW_CENTER = { lon: 76.5, lat: 34.8 } as const;
 const VIEW_SPAN = { lon: 10, lat: 6.5 } as const;
 /** 停戦線を押す点を探す範囲。 */
 const KASHMIR_BOX = { west: 72, east: 81, south: 32, north: 37.5 } as const;
-/** 鍵を開けた後に地図で面を押すとき、押す点からいちばん近い辺までに要る画素（頂点を掴む半径より十分に大きく）。 */
-const MIN_CLEARANCE_PX = 20;
 
 /** 準備で選んだ、地図で押す点。 */
 const picks: { azad?: LinePick; siachen?: LinePick; line?: LinePick } = {};
@@ -132,9 +130,6 @@ recordScenario(SAMPLE_ID, {
     picks.azad = deepInsidePoint(pristine, Y1963, AZAD_KASHMIR);
     picks.siachen = deepInsidePoint(pristine, Y1963, SIACHEN);
     picks.line = clearLinePoint(pristine, Y1963, LINE, KASHMIR_BOX);
-    const { zoom } = await liveCamera(page);
-    // シアチェン氷河は鍵を開けた後にも地図で押すので、頂点を掴まないほど辺から離れていること。
-    expect(picks.siachen.clearanceDeg * zoom, 'シアチェン氷河を押す点と辺の間（画素）').toBeGreaterThan(MIN_CLEARANCE_PX);
     for (const name of ['azad', 'siachen', 'line'] as const) await expectOnMap(page, pickOf(name), name);
   },
   act: async (ctx) => {
@@ -239,9 +234,11 @@ recordScenario(SAMPLE_ID, {
     // 7. 1984 年: 地図でシアチェン氷河を選び、作業メモに書き足して、錨を作って保存する（上位領域は変えない）。
     await jumpYear(ctx, Y1984, { label: `${yearText(Y1984)}へ` });
     await ctx.pause(1000);
-    await ctx.click(await ctx.mapPoint(pickOf('siachen')), { label: '地図でシアチェン氷河を選ぶ（1984 年）' });
+    // シアチェン氷河は小さく、鍵を開けた後に地図で押すと輪の頂点を掴む（いちばん辺から離れた点でも 7 画素で、
+    // 掴む半径の内）。一覧の行で選ぶ。
+    await ctx.scrollUntilVisible(row(SIACHEN), page.getByTestId('ledger-scroller'));
+    await ctx.click(row(SIACHEN), { label: '一覧でシアチェン氷河を選ぶ（1984 年）' });
     await expect(active).toHaveText(SIACHEN);
-    await expect(page.getByTestId('app-active-vertex')).toHaveText('');
     await ctx.pause(800);
     await appendToMemo(ctx, SIACHEN_MEMO_ADDITION, { label: '作業メモに書き足す（1984 年）', delayMs: 35 });
     await ctx.pause(800);
