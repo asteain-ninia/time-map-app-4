@@ -90,6 +90,7 @@ import {
   parentsWithin,
   planEmptiedParents,
   planMergeEmptiedParents,
+  planVanishEmptiedParents,
   recordWindowAt,
   type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
@@ -133,6 +134,7 @@ import {
 
 import { deriveAnchorId } from '../anchor-id';
 import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
+import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
 
 export { deriveAnchorId };
 
@@ -1877,25 +1879,8 @@ export function applyMergeProposal(
       if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
     }
   }
-  // 一部の子だけを揃える上位領域は、**揃えて子の並びが変わるときだけ**自分の系列へ起こす。別の地物の記録に
-  // 同居している上位領域（連合 F の記録の国 P）を、変わらないのに起こすと、全部の年の記録が F から抜けて新しい
-  // 錨に移る。すると、F の記録に同居したままの子（郡 C・E）を「この年に終わったことにする」が子として数えず、
-  // P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。変わるかは、ここに来た時点の
-  // 記録で 1 件ずつ起こして揃えてみて決め、変わるものと全部の年で揃えるものを **まとめて起こしてから** 揃える。
-  // 1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が写して持ち、
-  // 次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。
-  // 変わるときは、ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が
-  // 残る（起こした集約地物を終わらせる側の、前からの穴。現状.md の B245）。
-  const entered = histories;
-  const changing = [...partial.keys()].filter((parentId) => {
-    const raised = materializeOwnSeries(entered, [parentId], calendar).histories;
-    return syncAggregateChildIdsInHistories(raised, [parentId], calendar, partial) !== raised;
-  });
-  const touched = [...resynced, ...changing];
-  if (touched.length > 0) {
-    histories = materializeOwnSeries(histories, touched, calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
-  }
+  // 一部の子だけを揃える上位領域は、揃えて子の並びが変わるときだけ自分の系列へ起こす（{@link syncChildIdsPartly}）。
+  histories = syncChildIdsPartly(histories, resynced, partial, calendar);
   // 7b. **下位領域が 1 つも居なくなった年から、結果地物（と新しく作った上位領域）は自動で消える**（B244。所属変更で
   // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。結果地物の
   // 下位領域は、後の年に戻ってこない（引き継ぎは時間的飛び地の後で止まる）ので、空になるのは後ろ側だけ。
@@ -2672,15 +2657,22 @@ export function applyEditProposal(
     calendar,
   );
 
-  // If the rewrite emptied the OWN history (the feature was its sole occupant and
-  // it was deleted), drop the whole history rather than keep an empty snapshot.
+  // 削除の写しで、自分の歴史に持ち主の載る錨が 1 本も残らなければ、中身の無い錨を残さず歴史ごと落とす
+  // （`ownerless-history.ts`。存続期間の編集と同じ判定）。
   if (
     snapshot.deletedFeatureId !== undefined &&
     history.featureId === featureId &&
-    seriesHasNoFeatures(updatedSeries)
+    !seriesCarriesOwner(updatedSeries, featureId)
   ) {
-    const histories = root.histories.filter((_, i) => i !== index);
-    return withHistories(root, histories);
+    const histories = withoutOwnerlessHistory(
+      root.histories.map((h, i) => (i === index ? { featureId, series: updatedSeries } : h)),
+      featureId,
+      calendar,
+    );
+    return withHistories(
+      root,
+      settleParentsAfterVanish(root.histories, histories, featureId, featureBefore?.parentId, anchorTime, calendar),
+    );
   }
 
   // **保存した属性を前へ引き継ぐ**（A1 / 反証 F1）。錨は「その時点の全体の写し」なので、
@@ -2712,7 +2704,7 @@ export function applyEditProposal(
   );
 
   const newHistory: FeatureHistory = { featureId: history.featureId, series: carriedWithVertices };
-  let histories = root.histories.map((h, i) => (i === index ? newHistory : h));
+  let histories: readonly FeatureHistory[] = root.histories.map((h, i) => (i === index ? newHistory : h));
 
   // 共有頂点移動の全履歴反映 (FR-59 一体編集 / 教訓5.20, Codex bug-hunt true-positive):
   // a moved VertexId may be SHARED — a neighbour feature living in ITS OWN history can
@@ -2786,6 +2778,16 @@ export function applyEditProposal(
       calendar,
     );
   }
+  if (snapshot.deletedFeatureId !== undefined) {
+    histories = settleParentsAfterVanish(
+      root.histories,
+      histories,
+      featureId,
+      featureBefore?.parentId,
+      anchorTime,
+      calendar,
+    );
+  }
   if (landing === undefined) return withHistories(root, histories);
   histories = followVertexTracksAcross(root.histories, histories, tracks, anchorTime, calendar);
   // **吸着の書き置きを残す**（B213。所有者の答え 2026-11-22、案 A）。この年に掴んだ頂点を引いていた記録は上で
@@ -2793,6 +2795,77 @@ export function applyEditProposal(
   // この書き置きを読んで同じ記録にする。辺に足したばかりの頂点は、ほかの記録が引いていないので残さない。
   if (!landing.draggedExisted) return withHistories(root, histories);
   return withSnapMark(withHistories(root, histories), landing, anchorTime, calendar);
+}
+
+/**
+ * **形を無くして `at` の年から居なくなった地物 `vanishedId` の、上位領域の後始末**（バグ狩り 6 回目の H2）。削除の写しの
+ * 確定は `at` に効いていた記録から地物を外すだけなので、上位領域の下位領域の一覧に残り、最後の下位領域なら下位領域の
+ * 無い上位領域が残っていた。
+ *
+ * 1. 下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくする（FR-35。計画は押す前の板と同じ
+ *    `planVanishEmptiedParents` を確定の前の記録 `before` に当てる。切り方は所属変更・結ぶと同じ
+ *    {@link materializeBeforeCut}・{@link cutEmptiedParents}）。
+ * 2. 元の上位領域 `parentId` の下位領域の一覧から、居なくなった区間（`at` に効いていた記録の間）だけ外す。後の記録で
+ *    再び現れれば、そこからは一覧に残る（B176）。1 で切った上位領域を載せていた上位領域（連合）も、切った区間だけ
+ *    揃える。ほかの子・ほかの年の一覧は書かれたまま残す（前からの食い違いを黙って書き換えない）。揃えて一覧が
+ *    変わる上位領域だけを自分の系列へ起こす（結ぶの確定の手順 7 と同じ）。
+ *
+ * `histories` は削除を当てた後の記録。純粋。
+ */
+function settleParentsAfterVanish(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  vanishedId: FeatureId,
+  parentId: FeatureId | undefined,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const window = recordWindowAt(before, vanishedId, at, calendar);
+  if (parentId === undefined || window === undefined) return histories;
+  const plans = planVanishEmptiedParents(before, vanishedId, at, calendar);
+  let out = materializeBeforeCut(histories, plans, [], calendar);
+  out = cutEmptiedParents(out, plans, at, calendar);
+
+  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
+  const syncChild = (aggId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
+    const children = only.get(aggId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
+    children.set(childId, within);
+    only.set(aggId, children);
+  };
+  for (const [aggId, children] of childrenToResyncAfterCut(before, plans, calendar)) {
+    for (const childId of children) syncChild(aggId, childId, null);
+  }
+  syncChild(parentId, vanishedId, [window]);
+  return syncChildIdsPartly(out, [], only, calendar);
+}
+
+/**
+ * 上位領域の下位領域の一覧を揃える（結ぶの確定の手順 7 と、形を無くした地物の後始末 {@link settleParentsAfterVanish} が
+ * 通す 1 本）。`whole` は全部の子・全部の年で揃える上位領域、`partial` は載せた子の出入りだけを（区間を添えれば、その
+ * 区間の中でだけ）揃える上位領域（`syncAggregateChildIds` の `onlyChildren`）。`partial` の上位領域は、**揃えて一覧が
+ * 変わるときだけ** 自分の系列へ起こす。別の地物の記録に同居している上位領域（連合 F の記録の国 P）を、変わらないのに
+ * 起こすと、全部の年の記録が F から抜けて新しい錨に移り、F の記録に同居したままの子（郡 C・E）を「この年に終わった
+ * ことにする」が子として数えず、P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。
+ * 変わるかは、ここに来た時点の記録で 1 件ずつ起こして揃えてみて決め、変わるものと `whole` を **まとめて起こしてから**
+ * 揃える。1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が
+ * 写して持ち、次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。変わるときは
+ * ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が残る（起こした
+ * 集約地物を終わらせる側の、前からの穴。現状.md の B245）。純粋。
+ */
+function syncChildIdsPartly(
+  histories: readonly FeatureHistory[],
+  whole: Iterable<FeatureId>,
+  partial: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const changing = [...partial.keys()].filter((aggId) => {
+    const raised = materializeOwnSeries(histories, [aggId], calendar).histories;
+    return syncAggregateChildIdsInHistories(raised, [aggId], calendar, partial) !== raised;
+  });
+  const touched = [...whole, ...changing];
+  if (touched.length === 0) return histories;
+  const raised = materializeOwnSeries(histories, touched, calendar).histories;
+  return syncAggregateChildIdsInHistories(raised, touched, calendar, partial);
 }
 
 /** 吸着の書き置き（T に掴んだ頂点を吸着先へ吸着した）を足したプロジェクト（B213）。 */
@@ -3918,11 +3991,6 @@ function computeEditedFeatures(
   return baseFeatures.some((f) => f.id === featureId)
     ? baseFeatures.map((f) => (f.id === featureId ? after : f))
     : [...baseFeatures, after];
-}
-
-/** True iff every entry's snapshot carries no features (a wholly-emptied series). */
-function seriesHasNoFeatures(series: AnchorSeries): boolean {
-  return series.entries.every((e) => e.anchor.snapshot.features.length === 0);
 }
 
 /** Defensive leaf synthesis when no inheritor history exists (should not occur). */
