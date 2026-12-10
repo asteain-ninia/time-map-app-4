@@ -64,10 +64,7 @@ async function selectByName(page: Page, name: string): Promise<void> {
 
 /**
  * **自分の履歴を持つ地物**を 1 つ選ぶ（開くときに揃えるので、実データの 775 件の全部がこれ。B58）。
- *
- * 名前で決め打ちにしない ―― 実データのどれが「親の系列を借りる側」なのかは
- * ファイルの中身で決まるので、**レーンの観測（`inherited`）に聞く**のがいちばん確かで
- * ある（教訓 5.46: 結果を実際に決めている経路を確かめる）。返すのは選んだ行の文字。
+ * レーンに錨が出ることを観測で確かめる。返すのは選んだ行の文字。
  */
 async function selectFeatureWithOwnHistory(page: Page): Promise<string> {
   await page.getByTestId('sidebar-tab-list').click();
@@ -82,7 +79,7 @@ async function selectFeatureWithOwnHistory(page: Page): Promise<string> {
     await row.click();
     await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
     const stats = await railLaneStats(page);
-    if (!stats.inherited && stats.anchorCount > 0) {
+    if (stats.anchorCount > 0) {
       return ((await row.textContent()) ?? '').trim();
     }
   }
@@ -285,14 +282,8 @@ test.describe('増分 6 の探索 — 実データのコピーでレールから
       // --- ⑥ 集約地物の下位領域は、開くときに揃えた自分の歴史の錨をレーンに出す（B58）---------
       await selectByName(page, CHILD_NAME);
       const childStats = await railLaneStats(page);
-      if (childStats.inherited) {
-        record('child-inherited', `${CHILD_NAME} が「上位領域の系列を借りている」と出る（開くときに揃えたはず）`);
-      }
       if (childStats.anchorCount !== 1) {
         record('child-lane-count', `${CHILD_NAME} のレーンの錨が ${String(childStats.anchorCount)} 本（自分の 0 年の 1 本のはず）`);
-      }
-      if ((await page.getByTestId('anchor-lane-owner').count()) !== 0) {
-        record('child-owner-shown', '上位領域の系列を借りている持ち主の名前が画面に出る（開くときに揃えたはず）');
       }
 
       // --- 正準ファイルを触っていないこと（教訓 5.48）------------------------

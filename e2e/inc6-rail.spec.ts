@@ -249,7 +249,6 @@ test.describe('増分 6 — V11（選んだ地物の変化年が軸から読め�
 
       const stats = await railLaneStats(page);
       expect(stats.anchorCount).toBe(10);
-      expect(stats.inherited).toBe(false);
       // 0〜9 年は 1 万年の軸では同じ画素列に重なる（＝密度帯 1 本）。
       expect(stats.shapeCount).toBeGreaterThan(0);
       expect(stats.shapeCount).toBeLessThanOrEqual(stats.width);
@@ -280,7 +279,7 @@ test.describe('増分 6 — V11（選んだ地物の変化年が軸から読め�
     }
   });
 
-  test('集約地物の下位領域を選んでもレーンが空にならない（裁定 §N-15 の (A)）', async () => {
+  test('集約地物の下位領域を選ぶと、レーンはその下位領域の歴史の錨を全部描く（B58-3a）', async () => {
     const { app, page } = await launchApp();
     try {
       await loadSyntheticAnchors(page, 20, { asAggregateChild: true });
@@ -288,14 +287,10 @@ test.describe('増分 6 — V11（選んだ地物の変化年が軸から読め�
       await page.getByTestId('list-shape-flat').click();
       await page.getByTestId('unified-list-filter').fill('合成の錨だらけ');
       await page.locator('[data-testid^="feature-list-item-"]').first().click();
-      await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
+      await expect(page.getByTestId('app-active-feature')).toHaveText('syn-anchor-child');
 
-      const stats = await railLaneStats(page);
-      // **自分の履歴を持たないのにレーンは空でない**（親の系列から選り分けた）。
-      expect(stats.inherited).toBe(true);
-      expect(stats.anchorCount).toBeGreaterThan(0);
-      // 借りていることを画面にも書く（設計書 §C.6）。
-      await expect(page.getByTestId('anchor-lane-owner')).toHaveText(/合成の集約地物/);
+      // 下位領域も自分の歴史の錨を持つ（技術方針 §6.15）ので、20 本ぜんぶが自分の錨。
+      await expect.poll(async () => (await railLaneStats(page)).anchorCount).toBe(20);
     } finally {
       await app.close();
     }
@@ -336,35 +331,6 @@ test.describe('増分 6 — 規模（設計書 §F.2 の受け入れ条件）', 
         afterHit.lastHitTestMs,
         `ヒットテスト ${String(afterHit.lastHitTestMs)}ms`,
       ).toBeLessThanOrEqual(1);
-    } finally {
-      await app.close();
-    }
-  });
-
-  test('集約地物の下位領域でも同じ（系列を引く経路が違うので別に測る）', async () => {
-    test.setTimeout(180_000);
-    const { app, page } = await launchApp();
-    try {
-      await resizeWindow(page, 1280, 800);
-      await loadSyntheticAnchors(page, 50_000, { asAggregateChild: true });
-      await page.getByTestId('sidebar-tab-list').click();
-      await page.getByTestId('list-shape-flat').click();
-      await page.getByTestId('unified-list-filter').fill('合成の錨だらけ');
-      await page.locator('[data-testid^="feature-list-item-"]').first().click();
-      await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
-
-      const lane = (await page.getByTestId('anchor-lane').boundingBox())!;
-      await page.mouse.move(lane.x + lane.width / 2, lane.y + lane.height / 2);
-      await page.mouse.wheel(0, -100);
-      await page.waitForTimeout(200);
-
-      const stats = await railLaneStats(page);
-      expect(stats.inherited).toBe(true);
-      expect(stats.shapeCount).toBeLessThanOrEqual(stats.width);
-      expect(
-        stats.lastAggregateMs,
-        `集約地物の下位領域の再集計 ${String(stats.lastAggregateMs)}ms`,
-      ).toBeLessThanOrEqual(16);
     } finally {
       await app.close();
     }

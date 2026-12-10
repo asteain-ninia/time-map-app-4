@@ -189,12 +189,15 @@ test.describe('［動かす］で集約地物を引く', () => {
       await drag(page, INSIDE_B, 6, -4);
       const after = await shapes(page);
       expect(movedIds(before, after).length).toBeGreaterThan(0);
-      // 連邦の系列と、自分の系列を持つ州 C に 1 本ずつ。隣の国と西の国には増えない。
-      expect((await projectStats(page)).anchorCount).toBe(stats.anchorCount + 2);
-      // 1500 年の錨へ引き継いだことも言う（連邦の錨 1 本と州 C の錨 1 本）。
+      // 動かした州 A・州 B・州 C の歴史の錨に 1 本ずつ（下位領域も自分の歴史の錨を持つ。技術方針 §6.15）。
+      // 形を持たない連邦・地方と、隣の国・西の国には増えない。
+      const afterMove = await projectStats(page);
+      expect(afterMove.anchorCount).toBe(stats.anchorCount + 3);
+      // 1500 年の錨へ引き継いだことも言う（1500 年に錨を持つのは州 C だけ。州 A・州 B の 1200 年の錨は
+      // そのまま後の年へ続く）。
       await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.moveAggregateDone(3, 3));
       await expect(page.getByTestId(STATUS)).toContainText(
-        APP_STRINGS.vertexCarriedForward(1200, 1500, 2),
+        APP_STRINGS.vertexCarriedForward(1200, 1500, 1),
       );
 
       await jumpToYear(page, 1000);
@@ -211,11 +214,16 @@ test.describe('［動かす］で集約地物を引く', () => {
       const loading = loadProject(page, target);
       expect(await loading).toBe('loaded');
       await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
+      // 合成データは揃った形なので、開き直しても下位領域の記録を移さない（歴史も歴史の錨も同じ数）。
+      const reopened = await projectStats(page);
+      expect(reopened).toEqual(afterMove);
       await jumpToYear(page, 1200);
       expect(await shapes(page)).toEqual(after);
       await jumpToYear(page, 1000);
       expect(await shapes(page)).toEqual(before);
-      expect((await projectStats(page)).anchorCount).toBe(stats.anchorCount + 2);
+      // 1500 年の錨へ引き継いだ形も、開き直した後に残る。
+      await jumpToYear(page, 1500);
+      expect(await shapes(page)).toEqual(at1500);
     } finally {
       await app.close();
       rmSync(workDir, { recursive: true, force: true });
@@ -350,7 +358,8 @@ test.describe('［動かす］で集約地物を引く', () => {
       await expect(page.getByTestId(STATUS)).toContainText(
         `${APP_STRINGS.moveAggregateDone(2, 3)}${APP_STRINGS.moveAggregateTrimmed(1)}`,
       );
-      await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.vertexCarriedForward(1000, 1500, 2));
+      // 1500 年に錨を持つのは州 C だけ（州 B は削られたので、引き継ぐのは州 C の 1500 年の錨 1 本）。
+      await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.vertexCarriedForward(1000, 1500, 1));
       expect(await shapes(page)).not.toEqual(before);
       await page.getByTestId(STATUS).click();
       await page.keyboard.press('Control+z');

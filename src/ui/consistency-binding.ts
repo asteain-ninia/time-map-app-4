@@ -1098,7 +1098,16 @@ function applyResolutionAt(
     // 面の全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。処理は
     // 分け残しと同じ 1 本（開発ガイド §5.44）。引いた結果を整列し直さない（1 つの連続の枠にある）。
     // 全部覆われたら何も残らないので断り、利用者に別の優先を選んでもらう（地物を黙って消さない）。
-    const adjustPoints = vertexBodiesOf(adjust, vertices).map((v) => v.coordinate);
+    // 打ち直す点には、優先した面の頂点のうち削る前の削る面の輪の上に無いものも足す（B282）。削った面の新しい辺は
+    // 優先した面の辺そのものなので、その上の一直線上の頂点（辺に足しただけで曲げていない頂点）も削った面の頂点に
+    // なるはずだが、集合演算は一直線上の点を消す。戻した点は下の溶接の (A) で優先した面の id に当たり、共有頂点に
+    // なる（後の年にその頂点を動かすと削った面も付いて来る）。削る前の削る面の輪の上にある優先した面の頂点は、
+    // 削りと関係なく外から触れているだけの点なので戻さない（入れると、利用者が頼んでいない共有ができる。
+    // 逆向きの `shareTrimmedCorners` と同じ線）。
+    const adjustPoints = [
+      ...vertexBodiesOf(adjust, vertices).map((v) => v.coordinate),
+      ...offRings(vertexBodiesOf(priority, vertices), adjust, vertices).map((v) => v.coordinate),
+    ];
     const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints);
     if (subtracted.kind !== 'ok') return undefined;
     // HB3-10 — WELD the trimmed boundary onto the vertices that are already there,
@@ -1173,6 +1182,40 @@ function applyResolutionAt(
     }
     return work;
   };
+}
+
+/** {@link offRings} が辺を緯度の帯で先に落とすときの余白（度）。`liesMidEdge` の幅（目盛り 2 つ）より十分広い。 */
+const OFF_RINGS_LAT_SLACK = 1e-4;
+
+/**
+ * `candidates` のうち、`feature` の輪の上（輪の頂点と同じ点、または辺の途中）に無いもの（B282。削りの戻す点の
+ * 絞り込み）。同じ点かは溶接と同じ量子化の鍵で、辺の途中かは `liesMidEdge`（経度 ±180 をまたぐ辺も見る）で見る。
+ * 頂点の多い面どうしの削りを遅くしないよう、輪の座標は 1 度だけ引き、辺を緯度 1 度ごとの帯に分けて、点と同じ帯の
+ * 辺だけを見る（緯度は周をまたがない）。
+ */
+function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: VertexStore): Vertex[] {
+  const corners = new Set<string>();
+  const bands = new Map<number, { a: Vertex['coordinate']; b: Vertex['coordinate'] }[]>();
+  for (const ring of feature.shape.rings) {
+    const coords = ring.vertexIds.map((id) => getVertex(store, id)?.coordinate);
+    coords.forEach((a, i) => {
+      if (a === undefined) return;
+      corners.add(vertexCoordKey(a));
+      const b = coords[(i + 1) % coords.length];
+      if (b === undefined) return;
+      const last = Math.floor(Math.max(a.lat, b.lat) + OFF_RINGS_LAT_SLACK);
+      for (let band = Math.floor(Math.min(a.lat, b.lat) - OFF_RINGS_LAT_SLACK); band <= last; band += 1) {
+        const list = bands.get(band);
+        if (list === undefined) bands.set(band, [{ a, b }]);
+        else list.push({ a, b });
+      }
+    });
+  }
+  return candidates.filter((v) => {
+    if (corners.has(vertexCoordKey(v.coordinate))) return false;
+    const edges = bands.get(Math.floor(v.coordinate.lat)) ?? [];
+    return !edges.some((e) => liesMidEdge(v.coordinate, e.a, e.b));
+  });
 }
 
 /** 削る前の削る面の角 1 つ（id・座標・輪の前後の頂点）。 */

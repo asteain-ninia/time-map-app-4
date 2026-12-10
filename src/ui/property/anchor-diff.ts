@@ -1,25 +1,21 @@
 // UI layer (U32 / property panel): 隣り合う 2 本の錨を見比べて「その年に何が変わったか」
 // を出す純粋ロジック（設計書 §C.6 の錨表 / §N-15 / 実装計画 増分 2 の中身 4・5）。
 //
-// **同じ計算が 2 か所で要る**ので 1 つにまとめてある（教訓 5.29 単一の真実源）。
-//   - 錨表の行に添える差分の文（「1200年 — 名前が変わった: アアウェン州 → 北アアウェン州」）。
-//     現物の行は「0年 → 継続中」しか書いておらず、錨が 10 本に育つと同じ行が 10 行並んで
-//     **その年に何が起きたのか読み取れない**（現状分析 N-45）。
-//   - 集約地物の下位領域（実データで 86 件 = 3 つの集約の子ぜんぶ）を選んだときに、親の系列から
-//     **その子に関わる錨だけ**を選り分ける判定（裁定 §N-15 の (A)）。
+// 錨表の行に添える差分の文（「1200年 — 名前が変わった: アアウェン州 → 北アアウェン州」）を作る。
+// 現物の行は「0年 → 継続中」しか書いておらず、錨が 10 本に育つと同じ行が 10 行並んで
+// **その年に何が起きたのか読み取れない**（現状分析 N-45）。
 //
 // **比べる語彙は「保存の対象」と同じ広さでなければならない**（増分 2 の手直し B1 /
 // バグ狩り #1 / GPT#3 / 設計 B4）。旧版は名前・種別ラベル・親・頂点だけを見ていたので、
-//   - 見た目だけ・詳細文書（いまの作業メモ）だけを直して作った錨が、集約地物の下位領域の錨表から消えた、
-//   - その行の文が「この地物に関する変化はありません」と **嘘をついた**、
-//   - リングの構成だけが変わった錨（穴を開けた・外周を分けた）も落ちた。
+//   - 見た目だけ・詳細文書（いまの作業メモ）だけを直して作った錨の行の文が「この地物に関する変化は
+//     ありません」と **嘘をついた**、
+//   - リングの構成だけが変わった錨（穴を開けた・外周を分けた）も「変化なし」と言った。
 // いまは保存の対象（名前・種別ラベル・参照名・見た目・作業メモ）＋親＋形の全部を見る。
 // 形は頂点の並びと座標に加えて、**地物の種類・リングの種別 / ID / 親リング / 境界**まで
 // 見る。
 //
-// **「前の錨」は 1 か所でしか決めない**（増分 2 の手直し B2 / 設計 B4）。旧版は
-// 選り分け（親の系列の隣）と行の文（絞り込んだあとの隣）で別々に決めていた。いまは
-// {@link anchorRowsOf} が組（錨とその前の錨）を作り、選り分けも行の文もその組を使う。
+// **「前の錨」は 1 か所でしか決めない**（増分 2 の手直し B2 / 設計 B4）。{@link anchorRowsOf} が
+// 組（錨とその前の錨）を作り、行の文はその組を使う。
 //
 // 保存形式には何も足さない（既存データから計算する）。
 
@@ -82,7 +78,7 @@ export interface ParentNameResolvers {
   readonly after: (id: FeatureId) => string;
 }
 
-/** 名前を引かない（選り分けの判定は名前を使わないので、文字列は要らない）。 */
+/** 名前を引かない（変化の有無だけを見るときは、文字列は要らない）。 */
 const NO_PARENT_NAMES: ParentNameResolvers = { before: () => '', after: () => '' };
 
 /** スナップショットからその地物を引く（居なければ null）。 */
@@ -295,47 +291,20 @@ export function diffSentence(
   return changes.map(changeSentence).join(ANCHOR_DIFF_STRINGS.separator);
 }
 
-/**
- * その錨がこの地物に「関わる」か（裁定 §N-15 の (A)）。前後 2 本を見比べて、保存の対象・
- * 親・形のどれかが変わっていれば関わる。最初の錨は、そこにこの地物が居れば関わる。
- */
-export function isRelevantAnchor(
-  previous: AnchorEntry | null,
-  current: AnchorEntry,
-  featureId: FeatureId,
-): boolean {
-  return changesBetween(previous, current, featureId).length > 0;
-}
-
-/**
- * 錨表に出す 1 行ぶんの材料。**「前の錨」をここで 1 回だけ決める**（B2）。旧版は
- * 選り分け（親の系列の隣）と行の文（絞り込んだあとの隣）で別々に決めていたので、
- * 同じ画面の 2 つの表示が別の根拠を持っていた。
- */
+/** 錨表に出す 1 行ぶんの材料。**「前の錨」をここで 1 回だけ決める**（B2）。 */
 export interface AnchorRow {
   readonly entry: AnchorEntry;
   /** 元の系列での 1 つ前の錨（先頭なら null）。 */
   readonly previous: AnchorEntry | null;
 }
 
-/**
- * 系列を行の並びにする。`onlyRelevant` を立てると、その地物に関わる錨だけに絞る
- * （集約地物の下位領域は親の系列を借りるので、60 人ぶんの他人の変化を混ぜない。§N-15 の (A)）。
- * **絞ったあとも「前の錨」は元の系列の隣のまま**なので、飛ばした錨があっても前後関係は
- * 崩れない。
- */
-export function anchorRowsOf(
-  entries: readonly AnchorEntry[],
-  featureId: FeatureId,
-  options?: { readonly onlyRelevant?: boolean },
-): readonly AnchorRow[] {
-  const onlyRelevant = options?.onlyRelevant ?? false;
+/** 系列を行の並びにする（その地物の歴史の錨を全部、並びのまま）。 */
+export function anchorRowsOf(entries: readonly AnchorEntry[]): readonly AnchorRow[] {
   const out: AnchorRow[] = [];
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i];
     if (entry === undefined) continue;
     const previous = i === 0 ? null : (entries[i - 1] ?? null);
-    if (onlyRelevant && !isRelevantAnchor(previous, entry, featureId)) continue;
     out.push({ entry, previous });
   }
   return out;
@@ -350,12 +319,9 @@ export function anchorYearLabel(entry: AnchorEntry): string {
  * その地物が **実際に存在している期間** を、系列から連続した区間の並びとして出す
  * （増分 2 の手直し B3 / 設計 C4 / 反証 F7 / バグ狩り #7）。
  *
- * 旧版の「続く」行は `displaySeries`（集約地物の下位領域では **絞り込んだあと**の並び）の
- * 先頭と末尾だけを見ていたので、
- *   - 子の存在期間ではなく「その子に関わる錨の最初と最後」を出していた、
- *   - 途中に存在しない期間（穴）があっても「0年 → 継続中」と 1 本に見せていた。
- * ここでは **親の系列そのもの** を歩き、「その錨にこの地物が居るか」と「前の錨の終わりが
- * 次の錨の始まりに繋がっているか」の 2 つで区間を切る。
+ * 旧版の「続く」行は錨表の並びの先頭と末尾だけを見ていたので、途中に存在しない期間（穴）が
+ * あっても「0年 → 継続中」と 1 本に見せていた。ここでは系列を歩き、「その錨にこの地物が居るか」と
+ * 「前の錨の終わりが次の錨の始まりに繋がっているか」の 2 つで区間を切る。
  */
 export interface ExistenceRun {
   readonly start: TimePoint;

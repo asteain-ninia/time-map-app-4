@@ -2373,11 +2373,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 /* 空状態（設計書 §H.4 / §B.4「淡い 1 行」）。**レーンの高さは空でも保つ**。
- *
- * 左の案内の文（`.rail__lane-empty`）と右の断り書き（`.rail__lane-owner`）は **1 つの行を
- * 分け合う**（B140）。それぞれを絶対配置で同じ箱へ置くと、800×600 のように窓が狭いとき
- * 2 つの文が同じ画素に重なって両方読めなかった。どちらも `min-width: 0` ＋ 省略記号で、
- * 入り切らないぶんは切る（全文は canvas の `title` で読める）。 */
+ * 案内の文は `min-width: 0` ＋ 省略記号で、入り切らないぶんは切る（全文は canvas の `title` で読める。B140）。 */
 .rail__lane-texts {
   position: absolute;
   inset: 0;
@@ -2388,8 +2384,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow: hidden;
 }
 
-.rail__lane-empty,
-.rail__lane-owner {
+.rail__lane-empty {
+  flex: 0 1 auto;
   margin: 0;
   min-width: 0;
   font-size: var(--font-size-small);
@@ -2397,17 +2393,6 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.rail__lane-empty {
-  flex: 0 1 auto;
-}
-
-.rail__lane-owner {
-  flex: 0 1 auto;
-  margin-left: auto;
-  text-align: right;
-  opacity: 0.8;
 }
 
 /* 空状態その 2（0 年にしか節目が無い）は **印そのものは描かれている**ので、左端の

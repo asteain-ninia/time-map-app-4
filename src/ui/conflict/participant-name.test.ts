@@ -1,7 +1,7 @@
 // 増分 8E（N-18）: 重なり解決の呼び名は **内部 ID を決して出さない**。
 //
-// 名前があれば名前、空なら「名前のない面（1500年に作成）」。作成の年は、その地物を載せた
-// いちばん早い錨の開始（集約地物の系列に居候している子でも探せる）。
+// 名前があれば名前、空なら「名前のない面（1500年に作成）」。作成の年は、自分の歴史の錨のうち
+// その地物を載せたいちばん早い錨の開始。
 
 import { describe, expect, it } from 'vitest';
 
@@ -123,24 +123,16 @@ describe('createdAtOf — いちばん早い錨の開始', () => {
     expect(createdAtOf([h], asFeatureId('f-a'), calendar)).toEqual(timePointYear(1200));
   });
 
-  it('集約地物の系列に居候している子は、その子が初めて載った錨で数える', () => {
-    const child = leaf('f-child', '');
-    const other = leaf('f-other', '');
-    const owner = history('g-owner', [
-      [1000, [other]],
-      [1300, [other, child]],
+  it('自分の歴史の錨のうち、その地物を載せていない錨（中身の無い錨）は数えない', () => {
+    const f = leaf('f-a', '');
+    const h = history('f-a', [
+      [1000, []],
+      [1300, [f]],
     ]);
-    expect(createdAtOf([owner], asFeatureId('f-child'), calendar)).toEqual(timePointYear(1300));
+    expect(createdAtOf([h], asFeatureId('f-a'), calendar)).toEqual(timePointYear(1300));
   });
 
-  it('複数の系列に載っていれば、全系列でいちばん早いもの', () => {
-    const f = leaf('f-x', '');
-    const a = history('h-a', [[1400, [f]]]);
-    const b = history('h-b', [[900, [f]]]);
-    expect(createdAtOf([a, b], asFeatureId('f-x'), calendar)).toEqual(timePointYear(900));
-  });
-
-  it('どこにも載っていなければ undefined', () => {
+  it('自分の歴史の錨が無ければ undefined', () => {
     expect(createdAtOf([], asFeatureId('f-none'), calendar)).toBeUndefined();
   });
 });

@@ -552,6 +552,14 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
     ];
     expect(planEnding(histories, fid('a'), y(1400), calendar)?.trimmedLaterRecords).toBe(1);
   });
+
+  it('#5: 形を無くした年の中身の無い錨（地物が載っていない）は、一緒に終わる後ろの記録に数えない（B287）', () => {
+    const a = leafTile('a', 0, 0, 10, 10);
+    const histories: readonly FeatureHistory[] = [
+      { featureId: fid('a'), series: { entries: [entryOf('a', 1000, [a.feature], a.vertices), entryOf('a', 3000, [], [])] } },
+    ];
+    expect(planEnding(histories, fid('a'), y(2000), calendar)?.trimmedLaterRecords).toBe(0);
+  });
 });
 
 // --- バグ狩り 2026-11-08-5 の 1-1: 終わらせた集約地物の終わりを外す・後ろへ延ばすと、下位領域を戻す ---------

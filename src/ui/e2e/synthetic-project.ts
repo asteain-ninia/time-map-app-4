@@ -82,9 +82,9 @@ export function buildSyntheticProject(base: DomainProject, count: number): Domai
  * その形をその場で作る口を開ける。5 万錨入りの `.gimoza` はリポジトリへ置けない
  * （錨 1 本＝スナップショット 1 部なので、実データ換算で数百 MB になる）。
  *
- * `asAggregateChild` を立てると **集約地物の下位領域**の形にする ―― 自分の履歴を持たず、
- * 親（集約地物）の系列に自分が入っている。§F.2 の「集約地物の下位領域でも同じ条件を満たす」
- * を測るための形で、実データの 86 件と同じ構造である。
+ * `asAggregateChild`（既定は立てる）を立てると、その地物を **集約地物の下位領域** にする。記録の置き場は
+ * 下位領域も自分の系列だけ（技術方針 §6.15。開くときに揃える）なので、下位領域は自分の系列に `count` 本の
+ * 錨を持ち、集約地物は自分の系列に 1 本だけ錨を持つ（実データを開いて揃えた後と同じ形）。
  */
 export function buildSyntheticAnchorProject(
   base: DomainProject,
@@ -107,9 +107,7 @@ export function buildSyntheticAnchorProject(
   const parentId = asFeatureId('syn-anchor-parent');
   const entries = [];
   for (let i = 0; i < count; i += 1) {
-    // 形をわずかに動かして「その錨で何かが変わった」ようにする ―― 集約地物の下位領域の
-    // 選り分け（`isRelevantAnchor`）が全部を「関わる」と判定する形にしておかないと、
-    // 母数が 0 になって測りたいものが測れない。
+    // 形をわずかに動かして「その錨で何かが変わった」ようにする（錨の一覧の行の文が「変化なし」で埋まらない）。
     const lon = -10 + (i % 1000) * 0.001;
     const lat = 10 + Math.floor(i / 1000) * 0.001;
     const vertices = [
@@ -135,20 +133,8 @@ export function buildSyntheticAnchorProject(
         ...(asChild ? { parentId } : {}),
       },
     );
-    const features = asChild
-      ? [
-          createAggregateFeature(
-            parentId,
-            createBasicAttributes('合成の集約地物', 0, 9999),
-            color,
-            [childId],
-            { kindLabel: '合成の国' },
-          ),
-          child,
-        ]
-      : [child];
     const anchor = createAnchor(asAnchorId(`syn-anchor-a${String(i)}`), {
-      features,
+      features: [child],
       vertices: createVertexStore(vertices),
     });
     // 既定は 1 年に 1 本（0 年・1 年・…）。`withinOneYear` を渡した先頭のぶんだけは
@@ -159,11 +145,32 @@ export function buildSyntheticAnchorProject(
         : timePointYear(withinOneYear > 0 ? 1201 + i : i);
     entries.push(createAnchorEntry(anchor, start));
   }
-  // 系列の持ち主は、集約地物の下位領域のときは **親**（実データと同じ形）。
-  return {
-    ...base,
-    histories: [{ featureId: asChild ? parentId : childId, series: { entries } }],
+  const childHistory: FeatureHistory = { featureId: childId, series: { entries } };
+  const first = entries[0];
+  if (!asChild || first === undefined) return { ...base, histories: [childHistory] };
+  // 集約地物は自分の系列に 1 本だけ。下位領域の最初の錨と同じ時点から、終わらずに続く。
+  const parent = createAggregateFeature(
+    parentId,
+    createBasicAttributes('合成の集約地物', 0, 9999),
+    color,
+    [childId],
+    { kindLabel: '合成の国' },
+  );
+  const parentHistory: FeatureHistory = {
+    featureId: parentId,
+    series: {
+      entries: [
+        createAnchorEntry(
+          createAnchor(asAnchorId('syn-anchor-parent-a'), {
+            features: [parent],
+            vertices: createVertexStore([]),
+          }),
+          first.start,
+        ),
+      ],
+    },
   };
+  return { ...base, histories: [parentHistory, childHistory] };
 }
 
 /** 合成した錨だらけの地物の id（E2E がそのまま選べるように公開する）。 */
@@ -171,7 +178,7 @@ export const SYNTHETIC_ANCHOR_FEATURE_ID = 'syn-anchor-child';
 /** 同じく集約地物（親）の id。 */
 export const SYNTHETIC_ANCHOR_PARENT_ID = 'syn-anchor-parent';
 
-/** 合成の入れ子（集約地物 + その錨に居候する子）の id（E2E がそのまま選べるように公開）。 */
+/** 合成の入れ子（集約地物 + その下位領域）の id（E2E がそのまま選べるように公開）。 */
 export const SYNTHETIC_NEST_PARENT_ID = 'syn-nest-parent';
 export const SYNTHETIC_NEST_PARENT_NAME = '合成の連邦';
 export const SYNTHETIC_NEST_OUTSIDER_ID = 'syn-nest-outsider';
@@ -184,10 +191,10 @@ export function syntheticNestChildName(index: number): string {
 /**
  * **記録の置き場の検査のための合成データ**（司令塔の決定 (1)(2)。増分 7 の手直し A）。
  *
- * 実データの「デーレ共和国 60 州」と同じ形を作る ―― 集約地物 1 件が系列を持ち、
- * その錨のスナップショットの中に `childCount` 件の子が居る（**子は自分の系列を
- * 持たない**）。錨は `years` のぶんだけ並べるので、「全部の年の記録を写す」が
- * 効いているかを画面から数えられる。
+ * 実データの「デーレ共和国 60 州」を開いて揃えた後と同じ形を作る ―― 集約地物 1 件と、その下位領域
+ * `childCount` 件が、それぞれ自分の系列を持つ（記録の置き場は自分の系列だけ。技術方針 §6.15）。
+ * 錨は集約地物にも下位領域にも `years` のぶんだけ並べるので、「全部の年の記録」が効いているかを画面から
+ * 数えられる（集約地物の錨は中身が年で変わらない。「この年に錨を作る」で作った錨と同じ形）。
  *
  * 別の親へ移す先として、最上位の面「合成の外の国」を 1 件だけ自分の系列つきで置く。
  * 子は横に並べた正方形で、集約地物の形＝子の和になる（FR-35 を満たす）。
@@ -225,34 +232,50 @@ export function buildSyntheticNestedProject(
     return { vertices, ringId: `r-${idPart}` };
   };
 
-  const entries = years.map((year) => {
-    const vertices: ReturnType<typeof createVertex>[] = [];
-    const children = childIds.map((childId, i) => {
-      const t = tile(`${String(i)}-${String(year)}`, i, 0);
-      vertices.push(...t.vertices);
-      return createLeafFeature(
-        childId,
-        createBasicAttributes(syntheticNestChildName(i), 0, 9999),
-        color,
-        createShape([createTerritoryRing(asRingId(t.ringId), t.vertices.map((v) => v.id))]),
-        { kindLabel: '合成の州', parentId },
-      );
-    });
-    const parent = createAggregateFeature(
-      parentId,
-      createBasicAttributes(SYNTHETIC_NEST_PARENT_NAME, 0, 9999),
-      color,
-      childIds,
-      { kindLabel: '合成の国' },
-    );
-    return createAnchorEntry(
-      createAnchor(asAnchorId(`syn-nest-a-${String(year)}`), {
-        features: [parent, ...children],
-        vertices: createVertexStore(vertices),
+  const firstYear = years[0] ?? 1000;
+  const parent = createAggregateFeature(
+    parentId,
+    createBasicAttributes(SYNTHETIC_NEST_PARENT_NAME, 0, 9999),
+    color,
+    childIds,
+    { kindLabel: '合成の国' },
+  );
+  const parentHistory: FeatureHistory = {
+    featureId: parentId,
+    series: {
+      entries: years.map((year) =>
+        createAnchorEntry(
+          createAnchor(asAnchorId(`syn-nest-a-${String(year)}`), {
+            features: [parent],
+            vertices: createVertexStore([]),
+          }),
+          timePointYear(year),
+        ),
+      ),
+    },
+  };
+  const childHistories = childIds.map((childId, i): FeatureHistory => ({
+    featureId: childId,
+    series: {
+      entries: years.map((year) => {
+        const t = tile(`${String(i)}-${String(year)}`, i, 0);
+        const child = createLeafFeature(
+          childId,
+          createBasicAttributes(syntheticNestChildName(i), 0, 9999),
+          color,
+          createShape([createTerritoryRing(asRingId(t.ringId), t.vertices.map((v) => v.id))]),
+          { kindLabel: '合成の州', parentId },
+        );
+        return createAnchorEntry(
+          createAnchor(asAnchorId(`syn-nest-a-${String(i)}-${String(year)}`), {
+            features: [child],
+            vertices: createVertexStore(t.vertices),
+          }),
+          timePointYear(year),
+        );
       }),
-      timePointYear(year),
-    );
-  });
+    },
+  }));
 
   const outsiderTile = tile('outsider', 0, 4);
   const outsider = createLeafFeature(
@@ -271,7 +294,8 @@ export function buildSyntheticNestedProject(
   return {
     ...base,
     histories: [
-      { featureId: parentId, series: { entries } },
+      parentHistory,
+      ...childHistories,
       {
         featureId: outsiderId,
         series: {
@@ -281,7 +305,7 @@ export function buildSyntheticNestedProject(
                 features: [outsider],
                 vertices: createVertexStore(outsiderTile.vertices),
               }),
-              timePointYear(years[0] ?? 1000),
+              timePointYear(firstYear),
             ),
           ],
         },
@@ -315,18 +339,19 @@ const MOVE_TILE_DEG = 20;
  * `buildSyntheticNestedProject` の子は頂点を共有しないので、共有の扱いを確かめられない。こちらは
  * 東西に並べた帯で、隣どうしが同じ頂点 id を引く。
  *
- *     連邦（集約。系列あり。錨 1000・1500）
- *       ├ 地方（集約。連邦の錨に居る）
- *       │   ├ 州 A（連邦の錨に居る。穴あり。西南の角を西の国と共有）
- *       │   └ 州 B（連邦の錨に居る。飛び地あり）
- *       ├ 州 C（自分の系列を持つ。錨 1000・1500。東の辺を隣の国と共有）
- *       └ 州 D（1500 年の連邦の錨にだけ居る）
+ *     連邦（集約。錨 1000・1500。1500 年から州 D が加わる）
+ *       ├ 地方（集約。錨 1000）
+ *       │   ├ 州 A（錨 1000。穴あり。西南の角を西の国と共有）
+ *       │   └ 州 B（錨 1000。飛び地あり）
+ *       ├ 州 C（錨 1000・1500。東の辺を隣の国と共有）
+ *       └ 州 D（錨 1500。1500 年から居る）
  *     隣の国（最上位の末端。自分の系列）
  *     西の国（最上位の末端。州 A の西南の角だけを引き、州 A の南西に角 1 点で接する）
  *     町（点情報。州 A の上に描かれ、頂点は共有しない）
  *     封じられた連合（集約）— 州の西の辺を西の囲み、東の辺を東の囲み（どちらも外の面情報）が
  *       引き、州の頂点が全部外と共有なので何も動かせない
  *
+ * どの地物も自分の系列を持つ（記録の置き場は自分の系列だけ。技術方針 §6.15）。
  * 共有頂点を作れるのは面情報どうしと線情報どうしだけなので、外との共有はどれも面情報で作る。
  * 読み込みの検査（`checkConsistency`）を通る（`synthetic-project.aggregate-move.test.ts`）。
  */
@@ -429,7 +454,6 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
       stateC.id,
       ...(withD ? [stateD.id] : []),
     ]);
-  const ownVertices = [b0, t0, b1, t1, ...holeA, b2, t2, ...islandB];
   const entry = (
     idPart: string,
     year: number,
@@ -474,12 +498,19 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
       {
         featureId: federationId,
         series: {
-          entries: [
-            entry('fed', 1000, [federation(false), region, stateA, stateB], ownVertices),
-            entry('fed', 1500, [federation(true), region, stateA, stateB, stateD], [...ownVertices, ...boxD]),
-          ],
+          entries: [entry('fed', 1000, [federation(false)], []), entry('fed', 1500, [federation(true)], [])],
         },
       },
+      { featureId: regionId, series: { entries: [entry('region', 1000, [region], [])] } },
+      {
+        featureId: stateA.id,
+        series: { entries: [entry('a', 1000, [stateA], [b0, b1, t1, t0, ...holeA])] },
+      },
+      {
+        featureId: stateB.id,
+        series: { entries: [entry('b', 1000, [stateB], [b1, b2, t2, t1, ...islandB])] },
+      },
+      { featureId: stateD.id, series: { entries: [entry('d', 1500, [stateD], boxD)] } },
       {
         featureId: stateC.id,
         series: {
@@ -495,9 +526,10 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
       },
       { featureId: westLand.id, series: { entries: [entry('w', 1000, [westLand], westBody)] } },
       { featureId: town.id, series: { entries: [entry('t', 1000, [town], [townBody])] } },
+      { featureId: sealedId, series: { entries: [entry('s', 1000, [sealed], [])] } },
       {
-        featureId: sealedId,
-        series: { entries: [entry('s', 1000, [sealed, sealedState], sealedBox)] },
+        featureId: sealedState.id,
+        series: { entries: [entry('ss', 1000, [sealedState], sealedBox)] },
       },
       {
         featureId: sealedWest.id,

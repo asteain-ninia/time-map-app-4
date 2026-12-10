@@ -14,9 +14,7 @@
 export interface AnchorLaneStats {
   /** レーンが描いている地物の id（選択が無ければ空文字）。 */
   readonly featureId: string;
-  /** 集約地物の下位領域か（親の系列から選り分けたレーンか）。 */
-  readonly inherited: boolean;
-  /** レーンの母数（集約地物の下位領域なら選り分けたあとの本数）。 */
+  /** レーンの母数（選んでいる地物の歴史の錨の本数）。 */
   readonly anchorCount: number;
   /** いま表示範囲に入っている錨の本数。 */
   readonly inView: number;
@@ -95,7 +93,6 @@ export function readRailObservation(): RailObservation | null {
 /** レールが載っていないときに返す既定値（口そのものは常に生やす）。 */
 export const ABSENT_LANE_STATS: AnchorLaneStats = {
   featureId: '',
-  inherited: false,
   anchorCount: 0,
   inView: 0,
   width: 0,

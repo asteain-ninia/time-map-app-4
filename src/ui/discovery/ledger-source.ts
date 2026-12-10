@@ -21,7 +21,7 @@ import type { DomainFeatureKind } from './axes';
 import type { LedgerFeature } from './ledger';
 import type { HiddenReason } from './visibility';
 
-/** 錨の本数を地物ごとに数える（自分の系列を持たない地物は 0）。 */
+/** 錨の本数を地物ごとに数える（自分の歴史の錨の本数）。 */
 export function anchorCountsOf(root: DomainProject): Map<FeatureId, number> {
   const out = new Map<FeatureId, number>();
   for (const history of root.histories) {

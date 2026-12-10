@@ -871,3 +871,94 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(issuesAfterReload(after)).toEqual([]);
   });
 });
+
+describe('削った面の新しい辺が、優先した面の一直線上の頂点をまたぐと、その頂点を削った面にも入れる（B282）', () => {
+  // Q（20〜40 の四角）は西の辺の途中 (20,10) に頂点 qm を持つ（「頂点」の道具で辺に足しただけで、曲げていない）。
+  // A（0〜25 × 2〜18）は Q の西の辺にまたがる。A を足して Q を優先すると、A の新しい東の辺は Q の西の辺の上を通る。
+  // 集合演算は一直線上の qm を落とすので、直す前は A が qm を持たず（T 字）、後の年に qm を動かすと A が付いて来なかった。
+  const Q = face('Q', [['q0', 20, 0], ['q1', 40, 0], ['q2', 40, 20], ['q3', 20, 20], ['qm', 20, 10]]);
+  const A = face('A', [['a0', 0, 2], ['a1', 25, 2], ['a2', 25, 18], ['a3', 0, 18]]);
+  const ids = (root: DomainRoot, owner: string, year: number): readonly string[] =>
+    citedAt(root, owner, year).map((s) => s.split('@')[0]!);
+  const totalArea = (root: DomainRoot, owners: readonly string[], year: number): number =>
+    owners.reduce((sum, owner) => sum + areaAt(root, owner, year), 0);
+  /** その年のその面情報を、確定の後の形のまま（B198 で頂点が入っていても）頂点だけ動かす。 */
+  const moveNow = (root: DomainRoot, owner: string, year: number, bodies: readonly Vertex[]): DomainRoot => {
+    const now = featuresAt(root, timePointYear(ADD_YEAR)).find((f) => f.id === asFeatureId(owner))!;
+    return move(root, { feature: now, vertices: [] }, year, bodies);
+  };
+
+  it('A は 2000 年から qm を同じ id で引き、3000 年に qm を動かすと A も一緒に動く（隙間も重なりもできない）', () => {
+    const before = project([history('Q', 0, Q)]);
+    const trimmed = addAndTrim(before, A);
+    const after = committed(trimmed.result).state;
+    expect(citedAt(after, 'A', ADD_YEAR)).toContain('qm@20,10');
+    // A の新しい東の辺の頂点は、どれも Q も引く（同じ座標の別の頂点も T 字も無い）。
+    const qIds = new Set(ids(after, 'Q', ADD_YEAR));
+    expect(citedAt(after, 'A', ADD_YEAR).filter((c) => c.includes('@20,')).every((c) => qIds.has(c.split('@')[0]!))).toBe(true);
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(committed(trimmed.result).command.undo(after).state).toBe(before);
+
+    const moved = moveNow(after, 'Q', 3000, [v('qm', 23, 10)]);
+    expect(citedAt(moved, 'A', 3000)).toContain('qm@23,10');
+    expect(overlapsAt(moved, 3000)).toEqual([]);
+    expect(totalArea(moved, ['A', 'Q'], 3000)).toBeCloseTo(totalArea(moved, ['A', 'Q'], ADD_YEAR), 6);
+    expect(issuesAfterReload(moved)).toEqual([]);
+  });
+
+  it('先に 3000 年に qm を動かしてから 2000 年に A を足して削る: A は 3000 年から qm を動いた座標で持つ', () => {
+    const moved = move(project([history('Q', 0, Q)]), Q, 3000, [v('qm', 23, 10)]);
+    const after = committed(addAndTrim(moved, A).result).state;
+    expect(citedAt(after, 'A', ADD_YEAR)).toContain('qm@20,10');
+    expect(citedAt(after, 'A', 3000)).toContain('qm@23,10');
+    for (const year of [ADD_YEAR, 3000]) expect(overlapsAt(after, year)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('Q が A の中に丸ごと入る（A に穴があく）: 穴の輪も qm を引く', () => {
+    const Qin = face('Q', [['q0', 10, 10], ['q1', 20, 10], ['q2', 20, 20], ['q3', 10, 20], ['qm', 10, 15]]);
+    const Abig = face('A', [['a0', 0, 0], ['a1', 30, 0], ['a2', 30, 30], ['a3', 0, 30]]);
+    const after = committed(addAndTrim(project([history('Q', 0, Qin)]), Abig).result).state;
+    expect(ids(after, 'A', ADD_YEAR)).toEqual(expect.arrayContaining(['q0', 'q1', 'q2', 'q3', 'qm']));
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('付け替えと同時に起きる: A の角 d が B の角 e に揃って C も e に付け替わり、A の新しい辺の上にある B の一直線上の頂点 bm も A が引く', () => {
+    // 上の「付け替える」の形（A・C が d を共有し、D が同じ座標に e を持つ）で、B の斜めの南の辺 (0,8)→(10,10) の
+    // 中点 (5,9) に頂点 bm がある。B を優先して A を削ると、A の新しい北の辺はその斜めの辺で、bm を通る。
+    const Ad = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
+    const C = face('C', [['a1', 10, 0], ['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
+    const D = face('D', [['e', 10, 10], ['c2', 20, 10], ['x', 20, 20], ['b1', 10, 20]]);
+    const B = face('B', [['e', 10, 10], ['b1', 10, 20], ['b2', 0, 20], ['b3', 0, 8], ['bm', 5, 9]]);
+    const root = project([history('A', 0, Ad), history('C', 0, C), history('D', 0, D)]);
+    const after = committed(addAndTrimOthers(root, B, ADD_YEAR)).state;
+    expect(ids(after, 'A', ADD_YEAR)).toEqual(expect.arrayContaining(['e', 'bm', 'b3']));
+    expect(ids(after, 'A', ADD_YEAR)).not.toContain('d');
+    expect(ids(after, 'C', ADD_YEAR)).toContain('e');
+    expect(after.snapMarks).toEqual([{ at: timePointYear(ADD_YEAR), from: asVertexId('d'), to: asVertexId('e') }]);
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+
+    const owners = ['A', 'B', 'C', 'D'];
+    const moved = moveNow(after, 'B', 3000, [v('bm', 5, 8.5)]);
+    expect(citedAt(moved, 'A', 3000)).toContain('bm@5,8.5');
+    expect(overlapsAt(moved, 3000)).toEqual([]);
+    expect(totalArea(moved, owners, 3000)).toBeCloseTo(totalArea(moved, owners, ADD_YEAR), 6);
+    const movedE = moveNow(moved, 'D', 3500, [v('e', 11, 11)]);
+    for (const owner of owners) expect(citedAt(movedE, owner, 3500)).toContain('e@11,11');
+    expect(totalArea(movedE, owners, 3500)).toBeCloseTo(totalArea(movedE, owners, ADD_YEAR), 6);
+    expect(issuesAfterReload(movedE)).toEqual([]);
+  });
+
+  it('入れない: 優先した面の頂点が、削った面に残る元の辺へ外から乗っているだけなら、削った面に入れない', () => {
+    // Qt は Q の北に、A の北の辺 (0,18)→(25,18) の途中 (10,18) に先を付けた三角を持つ（削る前からの T 字）。
+    // (10,18) は削りでできた辺ではないので、A に入れない（入れると、利用者が頼んでいない共有ができる）。
+    const Qt = face('Q', [['q0', 20, -5], ['q1', 40, -5], ['q2', 40, 25], ['q3', 20, 25], ['qt', 10, 18], ['q5', 20, 19]]);
+    const after = committed(addAndTrim(project([history('Q', 0, Qt)]), A).result).state;
+    expect(ids(after, 'A', ADD_YEAR)).not.toContain('qt');
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+});

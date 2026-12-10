@@ -649,28 +649,25 @@ describe('reappearsAfterSliceDelete（形が成り立たなくなって消える
   });
 });
 
-// GPT の審査 2: 自分の系列を持たない面 F が、500 年は上位領域 P の系列に、2000 年 6 月 15 日からは別の上位領域
-// Q の系列に載っている。500 年で F を消す確定は P の写しからだけ外すので、Q の記録の F は残り、その日から
-// 再び現れる。再び現れる年は、F を載せている全部の系列から探す。
-describe('reappearsAfterSliceDelete は、別の系列で後に再び現れる記録も見る', () => {
+// GPT の審査 2: 面 F が 500 年は錨に載り、1000 年で途切れて、2000 年 6 月 15 日からの錨で再び現れる。500 年で
+// F を消す確定は 500 年から次の錨の前までだけ外すので、その日から再び現れる。下位領域も自分の歴史の錨を持つ
+// （開くときに揃える。B58）ので、探すのは F 自身の歴史の錨。
+describe('reappearsAfterSliceDelete は、途切れた後に再び現れる記録の日を返す', () => {
   const calendar = getCalendar('gregorian');
-  it('格納先の系列に後の記録が無くても、別の系列の後の記録の日を返す', () => {
+  it('途切れの後の錨（月日つき）の日を返す', () => {
     const f = leafTile('f', 0, 0, 10, 10);
     const later = timePointYearMonthDay(2000, 6, 15);
     const root: DomainProject = {
       ...emptyProject(),
       histories: [
         {
-          featureId: fid('p'),
+          featureId: fid('f'),
           series: {
             entries: [
-              { anchor: anchorOf('p-0', [f.feature], f.vertices), start: timePointYear(0), end: timePointYear(1000) },
+              { anchor: anchorOf('f-0', [f.feature], f.vertices), start: timePointYear(0), end: timePointYear(1000) },
+              { anchor: anchorOf('f-1', [f.feature], f.vertices), start: later, end: null },
             ],
           },
-        },
-        {
-          featureId: fid('q'),
-          series: { entries: [{ anchor: anchorOf('q-0', [f.feature], f.vertices), start: later, end: null }] },
         },
       ],
     };

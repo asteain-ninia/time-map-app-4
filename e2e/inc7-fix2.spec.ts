@@ -11,7 +11,7 @@
 //   B-8  時刻の移動で外した印の件数が、「○○年へ移動しました」と 1 つの文で読める。
 //   B-9  まとめて種別を付けて確定したら印が外れる。
 //   B-10 終わらせた年に、選択を保ったまま「○○年で終わっています」と読める（見出しも「もう」）。
-//   D5   集約地物の下位領域でレールの「この年に錨を作る」を押すと、どこに記録が増えたかを言う。
+//   D5   集約地物の下位領域でレールの「この年に錨を作る」を押すと、下位領域自身の歴史の錨に記録が増える（B58）。
 //
 // **画面の言葉は直書きしない**（教訓 5.64）。件数・年・名前のように意味のある部分だけを読む。
 
@@ -382,8 +382,8 @@ test.describe('B-10 — 終わらせた年に、選択を保ったまま「○�
 // D5: 集約地物の下位領域でレールの「この年に錨を作る」
 // ---------------------------------------------------------------------------
 
-test.describe('D5 — 集約地物の下位領域でレールの「この年に錨を作る」を押すと、どこに増えたかを言う', () => {
-  test('親の年表に記録が増え、状態行が移動と合わせて「上位領域『○○』の年表に」と言う', async () => {
+test.describe('D5 — 集約地物の下位領域でレールの「この年に錨を作る」を押すと、下位領域の歴史の錨に増える（B58）', () => {
+  test('下位領域のレールに印が 1 本増え（全体でも 1 本だけ増える）、状態行は移動と合わせて言う', async () => {
     const { app, page } = await launchApp();
     try {
       await nested(page, 2, [1000], 1000);
@@ -398,9 +398,9 @@ test.describe('D5 — 集約地物の下位領域でレールの「この年に�
       const menu = page.getByTestId('context-menu');
       await menu.locator('[data-rail-item="createAnchorHere"]').click();
       await expect.poll(async () => (await projectStats(page)).anchorCount).toBe(before + 1);
-      const result = page.getByTestId('statusbar-result');
-      await expect(result).toContainText(PARENT_NAME);
-      await expect(result).toContainText('移動しました');
+      // 全体で 1 本増え、それが下位領域自身の歴史の錨に増えた（上位領域の歴史の錨には増えない）。
+      await expect.poll(async () => (await railLaneStats(page)).anchorCount).toBe(2);
+      await expect(page.getByTestId('statusbar-result')).toContainText('移動しました');
     } finally {
       await app.close();
     }

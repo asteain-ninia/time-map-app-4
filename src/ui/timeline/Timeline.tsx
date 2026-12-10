@@ -682,7 +682,6 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       return composeRailMenu({
         kind: 'anchor',
         editable,
-        inheritedOwner: lane.inherited ? (lane.ownerName ?? '') : null,
         soleAnchor: (lane.governingSeries?.entries.length ?? 0) <= 1,
         // その錨の **時点** で終わらせる（B66 の裁定「その錨の年で地物を終わらせる」）。月日つきの
         // 錨は月日まで言う（束の吹き出しの行と同じ `formatTimePoint`）。
@@ -845,7 +844,6 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           view={rail.view}
           calendar={t.calendar}
           hasSelection={lane.featureId !== null}
-          ownerName={lane.ownerName}
           onlyOrigin={lane.onlyOrigin}
           onJumpTo={jumpTo}
           onView={rail.setView}

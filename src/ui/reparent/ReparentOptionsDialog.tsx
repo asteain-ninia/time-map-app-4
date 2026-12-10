@@ -76,12 +76,6 @@ export interface ReparentOptionsDialogProps {
   ) => void;
   /** 板を閉じる（選んだ地物は保つ）。 */
   readonly onCancel: () => void;
-  /**
-   * 対象のうち **自分の歴史をまだ持っていない**件数（司令塔の決定 (1)）。この操作で
-   * 自分の系列が起きるので、予告にそう書く。ホストが根を見て数えて渡す（板は根を
-   * 持たないので、ここで数え直さない＝教訓 5.29）。
-   */
-  readonly materializingCount?: number;
   /** 「板が出ている」と名乗る口（司令塔の決定 (13)）。 */
   readonly onModalChange?: (open: boolean) => void;
   /**
@@ -124,7 +118,6 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     onCancel,
     onModalChange,
   } = props;
-  const materializingCount = props.materializingCount ?? 0;
   const dialogRef = useRef<HTMLDivElement | null>(null);
   // 出ている間は自分で名乗る（決定 (13)）。
   useModalRegistration(onModalChange, true);
@@ -270,10 +263,6 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     if (missing > 0) lines.push(REPARENT_STRINGS.previewDroppedMissing(missing));
     const empty = plan.dropped.filter((d) => d.reason === 'empty-aggregate').length;
     if (empty > 0) lines.push(REPARENT_STRINGS.previewDroppedEmpty(empty));
-    // 決定 (1): 集約地物の錨に居候している対象は、この操作で自分の系列を持つ。
-    if (materializingCount > 0) {
-      lines.push(REPARENT_STRINGS.previewMaterialize(materializingCount));
-    }
     // 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。
     if (autoRemoved.emptied.length > 0) {
       lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemoved.emptied.join(REPARENT_TEXT.nameSeparator)));
@@ -317,7 +306,6 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     existingParentId,
     nameOf,
     yearLabel,
-    materializingCount,
     autoRemoved,
     directDomain,
     directDomainName,
