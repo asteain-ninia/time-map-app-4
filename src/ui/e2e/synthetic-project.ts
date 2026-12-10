@@ -193,8 +193,8 @@ export function syntheticNestChildName(index: number): string {
  *
  * 実データの「デーレ共和国 60 州」を開いて揃えた後と同じ形を作る ―― 集約地物 1 件と、その下位領域
  * `childCount` 件が、それぞれ自分の系列を持つ（記録の置き場は自分の系列だけ。技術方針 §6.15）。
- * 下位領域の錨は `years` のぶんだけ並べるので、「全部の年の記録」が効いているかを画面から数えられる。
- * 集約地物は自分の記録が年で変わらないので、最初の年の錨 1 本だけを持つ。
+ * 錨は集約地物にも下位領域にも `years` のぶんだけ並べるので、「全部の年の記録」が効いているかを画面から
+ * 数えられる（集約地物の錨は中身が年で変わらない。「この年に錨を作る」で作った錨と同じ形）。
  *
  * 別の親へ移す先として、最上位の面「合成の外の国」を 1 件だけ自分の系列つきで置く。
  * 子は横に並べた正方形で、集約地物の形＝子の和になる（FR-35 を満たす）。
@@ -243,15 +243,15 @@ export function buildSyntheticNestedProject(
   const parentHistory: FeatureHistory = {
     featureId: parentId,
     series: {
-      entries: [
+      entries: years.map((year) =>
         createAnchorEntry(
-          createAnchor(asAnchorId(`syn-nest-a-${String(firstYear)}`), {
+          createAnchor(asAnchorId(`syn-nest-a-${String(year)}`), {
             features: [parent],
             vertices: createVertexStore([]),
           }),
-          timePointYear(firstYear),
+          timePointYear(year),
         ),
-      ],
+      ),
     },
   };
   const childHistories = childIds.map((childId, i): FeatureHistory => ({

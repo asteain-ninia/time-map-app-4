@@ -72,7 +72,7 @@ export interface E2eHarnessActions {
   /**
    * **集約地物 1 件と、その下位領域 `childCount` 件**の合成データを載せる
    * （増分 7 の手直し A / 司令塔の決定 (1)(2)）。実データの「デーレ共和国 60 州」を開いて揃えた
-   * 後と同じ形で、どれも自分の系列を持つ。下位領域の錨は `years` のぶんだけ並ぶ。所有者: ui/App。
+   * 後と同じ形で、どれも自分の系列を持つ。錨は `years` のぶんだけ並ぶ。所有者: ui/App。
    */
   readonly loadSyntheticNested: (childCount: number, years?: readonly number[]) => void;
   /**

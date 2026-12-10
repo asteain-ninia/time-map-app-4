@@ -78,9 +78,9 @@ describe('錨だらけの合成データ', () => {
 });
 
 describe('入れ子の合成データ', () => {
-  it('下位領域は年ごとの錨を自分の系列に持ち、集約地物は最初の年の錨 1 本だけを持つ', () => {
+  it('集約地物も下位領域も、年ごとの錨を自分の系列に持つ', () => {
     const project = buildSyntheticNestedProject(base, 3, [1000, 1200]);
-    expect(seriesOf(project, SYNTHETIC_NEST_PARENT_ID)?.entries.map((e) => e.start.year)).toEqual([1000]);
+    expect(seriesOf(project, SYNTHETIC_NEST_PARENT_ID)?.entries.map((e) => e.start.year)).toEqual([1000, 1200]);
     for (let i = 0; i < 3; i += 1) {
       expect(seriesOf(project, `syn-nest-child-${String(i)}`)?.entries.map((e) => e.start.year)).toEqual([
         1000, 1200,
