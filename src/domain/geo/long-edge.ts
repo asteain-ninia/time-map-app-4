@@ -88,32 +88,6 @@ export function countLongEdgesInMultiPolygon(mp: GeoMultiPolygon): number {
   return count;
 }
 
-/**
- * 経度の幅（連続経度の最大 − 最小）が 360 度に届く輪の **本数** を数える（格子の整数で比べる）。
- *
- * そういう輪は、どの辺も短くても、畳むと 2 つの点（経度が 360 度違う点）が同じ座標になり、1 つの輪が
- * 同じ頂点を 2 回引く（FR-32 に反する）。世界をぐるりと巻く帯は 1 つの輪では表せないので、長い辺と同じく
- * 保存できない形として断る。幅が 360 度にわずかに届かない輪（南極点の行で世界を一周する面）は、畳んでも
- * 同じ座標が出ないので数えない。集合演算でこの形ができるのは合体（結合）の和だけ（分割・穴あけ・削りの
- * 結果は元の面の内側に収まる）。**渡す多角形は連続経度でなければならない。**
- */
-export function ringsSpanningFullTurn(mp: GeoMultiPolygon): number {
-  let count = 0;
-  for (const polygon of mp) {
-    for (const ring of polygon) {
-      let min = Number.POSITIVE_INFINITY;
-      let max = Number.NEGATIVE_INFINITY;
-      for (const c of ring) {
-        const lon = toCell(c.lon);
-        if (lon < min) min = lon;
-        if (lon > max) max = lon;
-      }
-      if (max - min >= TURN_CELLS) count += 1;
-    }
-  }
-  return count;
-}
-
 /** 長い辺を刻むときの、1 辺の経度差の上限（度）。{@link MAX_EDGE_LON_SPAN_DEG} より十分小さい。 */
 export const LONG_EDGE_FILL_STEP_DEG = 90;
 

@@ -30,7 +30,6 @@ import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinate } from
 import {
   countLongEdgesInMultiPolygon,
   restoreDroppedPoints,
-  ringsSpanningFullTurn,
   subdivideLongEdges,
 } from '../geo/long-edge';
 import { vertexCoordKey } from '../vertex-weld';
@@ -289,6 +288,26 @@ function buildShapeFromMultiPolygon(
   // 連続の枠にある。輪を 1 本ずつ寄せ直すと、外周と穴が境の両側に分かれて穴が 1 周ずれる）。
   const rings = nestRingsByContainment(raws);
   return { shape: createShape(rings), vertices, byCoord };
+}
+
+/**
+ * 和のどれかの輪が、頂点の組み立て（{@link buildShapeFromMultiPolygon}）と同じ座標の鍵に畳んだとき、同じ鍵を
+ * 2 回持つか。組み立ては同じ鍵に同じ頂点を当てるので、そのまま組み立てると 1 つの輪が同じ頂点 id を 2 回引く
+ * （FR-32 に反する）。経度をちょうど一周する帯（−120〜240° の帯の両端）がこの形になる（GPT の審査）。
+ * 経度の幅では決めない。幅が 360 度に届いても、両端の緯度が違えば鍵は重ならず、保存して読み直せる。
+ */
+function ringRevisitsCoordinate(mp: GeoMultiPolygon): boolean {
+  for (const polygon of mp) {
+    for (const ring of polygon) {
+      const seen = new Set<string>();
+      for (const c of ring) {
+        const key = coordKey(c);
+        if (seen.has(key)) return true;
+        seen.add(key);
+      }
+    }
+  }
+  return false;
 }
 
 /** 末端対象群の形状を U06 の和で畳む。退化拒否は呼び出し側へ伝播。 */
@@ -686,7 +705,7 @@ function assembleLeafOnly(
   // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
   // 経度をちょうど一周する帯（−120〜240° など）も同じ理由・同じ文で断る。どの辺も短いが、畳むと両端が同じ
   // 座標になり、外周が同じ頂点を 2 回引く（GPT の審査）。戻す前は 360 度の長い辺として断られていた形である。
-  if (countLongEdgesInMultiPolygon(unioned.area) > 0 || ringsSpanningFullTurn(unioned.area) > 0) {
+  if (countLongEdgesInMultiPolygon(unioned.area) > 0 || ringRevisitsCoordinate(unioned.area)) {
     return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
   }
   // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法）。ただし後ろの

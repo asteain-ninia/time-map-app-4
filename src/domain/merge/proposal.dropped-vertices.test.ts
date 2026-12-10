@@ -66,7 +66,7 @@ function idAt(features: readonly Feature[], store: VertexStore, id: string, lon:
   });
 }
 
-describe('合体（結合）— 経度をちょうど一周する和は断る（GPT の審査）', () => {
+describe('合体（結合）— 畳むと同じ輪に同じ座標が 2 回出る和（経度をちょうど一周する帯）は断る（GPT の審査）', () => {
   // A は経度 −120〜0°、B は 0〜240°（上下の辺の 120° に途中の頂点。240° は保存では −120° なので、
   // B は A の西の 2 角へも吸着している）。どちらも各辺が 180 度未満で、検査を通る。A・B の和は −120〜240°
   // の帯で、上下の辺の途中の頂点を戻すと長い辺は無くなる。ところが −120° と 240° は畳むと同じ座標なので、
@@ -88,6 +88,48 @@ describe('合体（結合）— 経度をちょうど一周する和は断る（
     if (r.status !== MERGE_STATUS.Rejected) return;
     expect(r.kind).toBe('long-edge');
     expect(r.message).toBe(MSG_MERGE_LONG_EDGE);
+  });
+
+  function mergeOf(features: readonly Feature[], vertices: readonly Vertex[], targets: readonly string[]) {
+    return buildMergeProposal({
+      features,
+      vertices: createVertexStore(vertices),
+      targetIds: targets.map((t) => fid(t)),
+      parentDecision: parentNone,
+      propertyDecision: propertyNew({ attributes: createBasicAttributes('結果', 0, 100), color: COLOR }),
+      ids: makeIdPorts(),
+    });
+  }
+
+  it('経度の幅が 360 度に届いても、両端の緯度が違って同じ座標が 2 回出ない和は断らない（GPT の再審査）', () => {
+    // 連続経度で A: (0,0)→(90,10)→(170,30)→(190,34)→(90,20)→(0,4)、
+    // B: (170,30)→(270,40)→(360,60)→(360,64)→(270,44)→(190,34)。A と B は (170,30)–(190,34) の辺だけを共有する。
+    // 和の両端は経度 0° と 360° だが、緯度が 0〜4° と 60〜64° で違うので、畳んでも座標は重ならず、保存して読み直せる。
+    // 頂点の体は保存と同じく畳んだ値で持つ。
+    const vs = [
+      v('p0', 0, 0), v('p1', 90, 10), v('p2', 170, 30), v('p3', -170, 34), v('p4', 90, 20), v('p5', 0, 4),
+      v('q1', -90, 40), v('q2', 0, 60), v('q3', 0, 64), v('q4', -90, 44),
+    ];
+    const r = mergeOf(
+      [leaf('A', ['p0', 'p1', 'p2', 'p3', 'p4', 'p5']), leaf('B', ['p2', 'q1', 'q2', 'q3', 'q4', 'p3'])],
+      vs,
+      ['A', 'B'],
+    );
+    expect(r.status).toBe(MERGE_STATUS.Proposal);
+  });
+
+  it('南極点の行で世界を一周する面（幅が 360 度にわずかに届かない）と北の隣の合体は断らない', () => {
+    const vs = [
+      v('c0', -180, -90), v('c1', -60, -90), v('c2', 60, -90), v('c3', 179.99, -90),
+      v('c4', 179.99, -80), v('c5', 60, -80), v('c6', -60, -80), v('c7', -180, -80),
+      v('d2', 60, -70), v('d3', -60, -70),
+    ];
+    const r = mergeOf(
+      [leaf('P', ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']), leaf('Q', ['c6', 'c5', 'd2', 'd3'])],
+      vs,
+      ['P', 'Q'],
+    );
+    expect(r.status).toBe(MERGE_STATUS.Proposal);
   });
 
   it('組み立てた結果地物のどの輪も、同じ頂点 id を 2 回引かない（継ぎ目をまたぐ合体・3 者の角の合体）', () => {
