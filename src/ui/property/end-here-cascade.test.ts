@@ -196,9 +196,7 @@ function live(
 /** 「この年に終わったことにする」（画面の入口の断りも通す）。押す前の板の材料（`planEnding`）も返す。 */
 function endHere(root: DomainProject, id: string, year: number): Done & { readonly plan: ReturnType<typeof planEnding> } {
   const t = Y(year);
-  const history = root.histories.find((h) => h.featureId === fid(id));
-  if (history === undefined) throw new Error('自分の系列が無い');
-  const target = endHereTargetOf(root, history, t, calendar);
+  const target = endHereTargetOf(root, fid(id), t, calendar);
   if (target.kind === 'refused') throw new Error(target.message);
   const plan = planEnding(root.histories, fid(id), t, calendar);
   return { ...live(root, buildEndHereIntent(fid(id), target.entry.anchor.id, t)), plan };
