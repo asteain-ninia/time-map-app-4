@@ -1,0 +1,58 @@
+{
+  "id": "11-vatican",
+  "title": "バチカン市国の成立（1929 年）の直前のローマ県",
+  "projectName": "見本 11 バチカン市国",
+  "timeline": { "min": 1900, "max": 1950 },
+  "sources": { "states": "ne_10m_admin_1_states_provinces" },
+  "features": [
+    { "kind": "aggregate", "id": "italy", "name": "イタリア王国", "kindLabel": "王国", "from": 1928, "to": 1934 },
+    {
+      "kind": "area",
+      "id": "rome-province",
+      "name": "ローマ県",
+      "kindLabel": "県",
+      "parent": "italy",
+      "from": 1928,
+      "to": 1934,
+      "parts": [
+        { "source": "states", "where": { "iso_3166_2": "IT-RM" } },
+        { "source": "states", "where": { "iso_3166_2": "IT-LT" }, "omit": [[13.4234, 40.7948]] },
+        { "source": "states", "where": { "adm0_a3": "VAT" } }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "claim": "ラテラノ条約は 1929-02-11 に署名され、1929-06-07 に批准されて効力を持った。これでバチカン市国ができた",
+      "source": "Wikipedia 英語版「Vatican City」: \"This situation was resolved on 11 February 1929, when the Lateran Treaty between the Holy See and the Kingdom of Italy was signed\"、\"The treaty, which was ratified and took effect on 7 June 1929, established the independent state of Vatican City\"",
+      "url": "https://en.wikipedia.org/wiki/Vatican_City"
+    },
+    {
+      "claim": "バチカン市国の境は 1929 年の条約で決まり、壁と建物の並びに沿う",
+      "source": "Wikipedia 英語版「Vatican City」: \"When the Lateran Treaty of 1929 that gave the state its form was being prepared, the boundaries of the proposed territory were influenced by the fact that much of it was all but enclosed by this loop.\"、\"For some tracts of the frontier, there was no wall, but the line of certain buildings supplied part of the boundary, and for a small part of the frontier a modern wall was constructed.\"",
+      "url": "https://en.wikipedia.org/wiki/Vatican_City"
+    },
+    {
+      "claim": "バチカン市国の面積は 0.49 km²（1930 年の地図帳では 44 ha）",
+      "source": "Wikipedia 英語版「Vatican City」の基本情報: area_km2 = 0.49。注: \"The De Agostini Atlas Calendar listed the area of Vatican City as 44 ha (0.44 km2) in its 1930 edition\"",
+      "url": "https://en.wikipedia.org/wiki/Vatican_City"
+    },
+    {
+      "claim": "ローマ県は 1927 年にフロジノーネ県・リエーティ県・ヴィテルボ県を分けて小さくなり、1934 年にリットリア県（今のラティーナ県）を分けてさらに小さくなった。1929 年のローマ県は、今のローマ（大都市）と今のラティーナ県のおよその和",
+      "source": "Wikipedia イタリア語版「Provincia di Roma」: \"Nel 1927 il territorio provinciale venne fortemente ridotto per l'istituzione delle nuove provincie di Frosinone, di Rieti e di Viterbo\"、\"Nel 1934 il territorio provinciale fu ulteriormente ridotto per l'istituzione della nuova Provincia di Littoria (attuale Latina).\"",
+      "url": "https://it.wikipedia.org/wiki/Provincia_di_Roma"
+    },
+    {
+      "claim": "1927 年にテッラ・ディ・ラヴォーロ県を廃して、ソーラとガエータの郡とポンツァ島をローマ県へ移した。ガエータの郡は 1934 年にリットリア県へ移り、ヴェントテーネ島はそれまでナポリ県だった",
+      "source": "Wikipedia イタリア語版「Provincia di Caserta」: \"Nel 1927 il governo Mussolini decise di sopprimere la provincia di Terra di Lavoro, in conseguenza di ciò la parte della provincia da Castelforte in su, cioè il circondario di Sora e il circondario di Gaeta, compresa l'isola di Ponza, passò alla provincia di Roma\"、\"L'ex circondario di Gaeta, compresi i comuni che nel frattempo erano passati alla provincia di Roma, passò poi, nel 1934, alla provincia di Littoria, come pure Ventotene, che sino ad allora aveva fatto parte della provincia di Napoli\"",
+      "url": "https://it.wikipedia.org/wiki/Provincia_di_Caserta"
+    }
+  ],
+  "notes": [
+    "面は「ローマ県」1 つで、形は今の Natural Earth の州の単位のローマ（IT-RM）・ラティーナ（IT-LT）・バチカン（VA-X01~）の和。ローマの面にあるバチカンの穴は、バチカンとの和で埋まる（生成した面に穴の輪は無い）。ラティーナの島の多角形（東経 13.42 度・北緯 40.79 度、ヴェントテーネ島）は、1934 年までナポリ県だったので omit で除いた。ポンツァ島は 1927 年からローマ県だが、Natural Earth の 10m に面が無いので描いていない。",
+    "1929 年のローマ県が今のローマ＋ラティーナと同じ形かは要確認。分かっている違いと疑い: (1) ポンツァ島が無い（上の注）。(2) ガエータの郡は 1927 年にローマ県へ移った後、同じ年のフロジノーネ県の設置でどちらに入ったか、出典の文が読み分けられない。(3) 1934 年より後の、ラティーナ県と隣の県の間の町の移し替え。",
+    "ローマ県とイタリア王国は 1928〜1934 年だけ置いた。1927 年の県の組み替えは数か月かけて行われたので 1928 年から、1934 年にリットリア県が分かれて形が変わるのでそこで終える。",
+    "イタリア王国は形を持たない集約地物。1929 年のイタリアの国境は今と違う（イストリアなど）ので、国の形は描かない。",
+    "バチカンの穴あけは録画で行う。Natural Earth のバチカン（6 頂点）は東西約 110 m・南北約 130 m の小さな形で、地球の上で約 0.012 km² しかなく、本当の約 0.44〜0.49 km² の 40 分の 1 ほど。Natural Earth の形をなぞっても本当の境にならない。境の点をどこから取るかは要確認（scenario.md の「決めてほしいこと」）。アプリの面積は正距円筒の地図の上の値で、北緯 42 度では地球の上の値の約 1.34 倍に出る。"
+  ]
+}
