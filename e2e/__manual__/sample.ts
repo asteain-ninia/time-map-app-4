@@ -26,8 +26,7 @@ import { effectiveParentId } from '../../src/domain/hierarchy/effective-parent';
 import type { FeatureId } from '../../src/domain/ids';
 import { manifestToProject, type DomainProject } from '../../src/domain/persistence/index';
 import { timePointYear } from '../../src/domain/time/time-point';
-import { loadTmapBytes } from '../../src/shell/io/load';
-import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
+import { loadTmapBytes } from '../../src/shell/io/load';import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
 import { verifySampleBytes, type VerifyReport } from '../../manual/tools/verify';
 import { jumpToYear, loadProject } from '../helpers';
 
@@ -203,6 +202,21 @@ export function childIdsAtYear(project: DomainProject, year: number, parent: Fea
 }
 
 /**
+ * その年の形だけの要約（頂点の座標と、面ごとの輪の頂点の並び）。名前・種別・上位領域が変わる年どうしで、
+ * 形が変わっていないことを比べるのに使う。
+ */
+export function shapeDigest(project: DomainProject, year: number): string {
+  const time = timePointYear(year);
+  const vertices = [...verticesAt(project, time).byId.values()]
+    .map((v) => [String(v.id), v.coordinate.lon, v.coordinate.lat] as const)
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  const rings = featuresAt(project, time)
+    .flatMap((f) => (f.kind === 'leaf' ? [[String(f.id), f.shape] as const] : []))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  return JSON.stringify({ vertices, rings }, digestReplacer);
+}
+
+/**
  * その年の姿の要約（居る地物の全部の値と、その年の頂点の座標）。2 つのファイルで同じ年の要約が等しければ、
  * その年の地図と一覧は同じに見える。Map と Set は鍵で整列して並べる。
  */
@@ -212,9 +226,12 @@ export function yearDigest(project: DomainProject, year: number): string {
   const vertices = [...verticesAt(project, time).byId.values()]
     .map((v) => [String(v.id), v.coordinate.lon, v.coordinate.lat] as const)
     .sort((a, b) => a[0].localeCompare(b[0]));
-  return JSON.stringify({ features, vertices }, (_key, value: unknown) => {
-    if (value instanceof Map) return [...value.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-    if (value instanceof Set) return [...value.values()].map(String).sort();
-    return value;
-  });
+  return JSON.stringify({ features, vertices }, digestReplacer);
+}
+
+/** 要約の JSON で、Map と Set を鍵で整列して並べる。 */
+function digestReplacer(_key: string, value: unknown): unknown {
+  if (value instanceof Map) return [...value.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  if (value instanceof Set) return [...value.values()].map(String).sort();
+  return value;
 }
