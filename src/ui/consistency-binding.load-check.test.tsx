@@ -35,6 +35,7 @@ import { executeSplit } from '../domain/knife/split-geometry';
 import { makeIdPorts } from '../domain/merge/fixtures';
 import {
   buildMergeProposal,
+  MERGE_LATER_ANCHORS,
   MERGE_STATUS,
   parentNone,
   propertyNew,
@@ -560,7 +561,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('結合: 相手が後の錨を持つと、結果の面がその錨に重なる', () => {
+  it('結合: 相手が後の錨を持っても、結合した年で終わらせるので、結果の面はその錨に重ならない（B218）', () => {
     const a = leaf('A');
     const b = leaf('B');
     const root = project([
@@ -578,6 +579,33 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: attrs, color: COLOR }),
       ids: makeIdPorts(),
+    });
+    if (built.status !== MERGE_STATUS.Proposal) throw new Error(built.status);
+    const result = createLiveMergeBinding(access(root)).startProcess(toMergeEditProposal(built.proposal, T));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(loadIssues(result.state)).toEqual([]);
+  });
+
+  it('結合: 相手が後の錨を持ち、その年から再び現れるなら、結果の面がその錨に重なる（競合解決で決める）', () => {
+    const a = leaf('A');
+    const b = leaf('B');
+    const bLater = { ...b, attributes: { ...b.attributes, name: '後の B' } };
+    const root = project([
+      history('A', [{ year: 1000, features: [a], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+      history('B', [
+        { year: 1000, features: [b], vertices: bodies('b', box(10, 20, 0, 10)) },
+        { year: 1500, features: [bLater], vertices: bodies('b', box(10, 20, 0, 10)) },
+      ]),
+    ]);
+    expect(loadIssues(root)).toEqual([]);
+    const built = buildMergeProposal({
+      features: [a, b],
+      vertices: createVertexStore([...bodies('a', box(0, 10, 0, 10)), ...bodies('b', box(10, 20, 0, 10))]),
+      targetIds: [a.id, b.id],
+      parentDecision: parentNone,
+      propertyDecision: propertyNew({ attributes: attrs, color: COLOR }),
+      ids: makeIdPorts(),
+      laterAnchors: MERGE_LATER_ANCHORS.Reappear,
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error(built.status);
     const proposal = toMergeEditProposal(built.proposal, T);

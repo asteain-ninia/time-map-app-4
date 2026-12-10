@@ -576,15 +576,16 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(issuesAfterReload(reverse)).toEqual([]);
   });
 
-  it('d を引く線情報は付け替えない（線情報の d の体は残る）。面情報の C は付け替える', () => {
+  it('付け替えるのは面情報だけ: 読み込みの検査が言う壊れた形（線情報 L が面情報の頂点 d を引く。画面からは作れない）でも、L は付け替えず、検査の言うことは増えない', () => {
     const L = lineOf('L', [['d', 10, 10], ['l1', 30, -10]]);
     const root = project([history('A', 0, A), history('C', 0, C), history('D', 0, D), history('L', 0, L)]);
+    const kinds = (r: DomainRoot) => checkConsistency(r, calendar).inconsistencies.map((i) => i.kind);
+    expect(kinds(root)).toContain('forbidden-shared-vertex');
     const after = trimA(root);
     expect(citedAt(after, 'L', 2000)).toEqual(['d@10,10', 'l1@30,-10']);
     expect(startsOf(after, 'L')).toEqual([0]);
     expect(citedAt(after, 'C', 2000)).toContain('e@10,10');
-    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
-    expect(issuesAfterReload(after)).toEqual([]);
+    expect(kinds(after)).toEqual(kinds(root));
   });
 
   it('削る面が上位領域の下位領域で、上位領域の直轄領が d を共有する: 直轄領も e に付け替える', () => {
@@ -759,7 +760,8 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
 
   it('付け替えた面情報が e と一緒に後の年に動くと穴が外周の外へ出る: その組は付け替えず、確定した記録は読み込みの検査を通る（GPT の審査の指摘 6）', () => {
     // C は 0〜40 の四角に 10〜30 の穴。穴の角 d は、穴の中の A（0〜2500 年）と共有する。P は 2500〜2800 年に穴の中に
-    // 居て、同じ座標に別の頂点 e を持つ。線 E は 0 年から e を引き、3000 年に e を C の外周の外 (-5,-5) へ動かす。
+    // 居て、同じ座標に別の頂点 e を持つ。面 E は 0 年から穴の中で e を角に持つ細い三角で、3000 年に e ごと C の外周の
+    // 外へ移る（E はどの年もほかの面と重ならない）。
     // P の開始を 2000 年へ前へ動かすと A と重なり、P を優先にして A を削ると d が e に揃う。C の穴も e に付け替えると、
     // 3000 年に穴が外周を横切る（存続期間の編集の確定は、確定する形の輪の検査を通らない）。
     const cFeature = createLeafFeature(
@@ -774,8 +776,8 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     const cVertices = [v('o0', 0, 0), v('o1', 40, 0), v('o2', 40, 40), v('o3', 0, 40), v('d', 10, 10), v('h1', 30, 10), v('h2', 30, 30), v('h3', 10, 30)];
     const Ain = face('A', [['d', 10, 10], ['a1', 20, 12], ['a2', 12, 20]]);
     const Pin = face('P', [['e', 10, 10], ['p1', 28, 12], ['p2', 16, 13]]);
-    const E = lineOf('E', [['e', 10, 10], ['l1', 5, 5]]);
-    const E3000 = lineOf('E', [['e', -5, -5], ['l1', 5, 5]]);
+    const E = face('E', [['e', 10, 10], ['q1', 10.3, 14], ['q2', 10.1, 14]]);
+    const E3000 = face('E', [['e', -5, -5], ['q1', -2, -5], ['q2', -5, -2]]);
     const entry = (owner: string, year: number, piece: Piece, end?: number) =>
       createAnchorEntry(
         createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),

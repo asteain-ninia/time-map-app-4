@@ -27,6 +27,7 @@ import { repairTargetLabel, type RepairNamer } from './repair-names';
 import {
   HIERARCHY_DETAIL_POINT_LINE_PARENT,
   KEEP_REPAIR_OPTIONS,
+  FORBIDDEN_SHARED_VERTEX_DETAIL,
   REPAIR_OPTION,
   applyRepairWithReport,
   checkConsistency,
@@ -230,6 +231,11 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
   'inter-child-gap': REPAIR_DETAIL_TEXT.interChildGap,
   'same-time-spatial-conflict': REPAIR_DETAIL_TEXT.sameTimeSpatialConflict,
   'owner-feature-absent': REPAIR_DETAIL_TEXT.ownerFeatureAbsent,
+  [FORBIDDEN_SHARED_VERTEX_DETAIL.LineArea]: REPAIR_DETAIL_TEXT.lineAreaSharedVertex,
+  [FORBIDDEN_SHARED_VERTEX_DETAIL.PointArea]: REPAIR_DETAIL_TEXT.pointAreaSharedVertex,
+  [FORBIDDEN_SHARED_VERTEX_DETAIL.PointLine]: REPAIR_DETAIL_TEXT.pointLineSharedVertex,
+  [FORBIDDEN_SHARED_VERTEX_DETAIL.PointPoint]: REPAIR_DETAIL_TEXT.pointPointSharedVertex,
+  'record-outside-own-series': REPAIR_DETAIL_TEXT.recordOutsideOwnSeries,
 };
 
 /**
@@ -291,6 +297,8 @@ export const INCONSISTENCY_LABELS = {
   'orphan-history': INCONSISTENCY_LABEL_TEXT.orphanHistory,
   'duplicate-owner-history': INCONSISTENCY_LABEL_TEXT.duplicateOwnerHistory,
   'vertex-coordinate-divergence': INCONSISTENCY_LABEL_TEXT.vertexCoordinateDivergence,
+  'forbidden-shared-vertex': INCONSISTENCY_LABEL_TEXT.forbiddenSharedVertex,
+  'record-outside-own-series': INCONSISTENCY_LABEL_TEXT.recordOutsideOwnSeries,
 } as const satisfies Record<Inconsistency['kind'], string>;
 
 // --- user choices (per-inconsistency repair option) -------------------------

@@ -118,6 +118,11 @@ export interface RingEditToolControllerProps<S> {
    * 2026-11-08 の 4 回目 1-8 と同じ形。ホストが根から引く）。
    */
   readonly describeReappearsAfterDelete?: ((featureId: FeatureId) => string | null) | undefined;
+  /**
+   * 最後の外周を消して地物がその年から消えるとき、下位領域を全て失って自動で消える上位領域の予告の文（無ければ空。
+   * バグ狩り 6 回目の H2。頂点の削除の確認と同じ `sliceDeleteEmptiedNotice` をホストが根から引く）。
+   */
+  readonly describeEmptiedAfterDelete?: ((featureId: FeatureId) => readonly string[]) | undefined;
   /** The provisional ring-edit render sink (U17). Defaults to a no-op. */
   readonly drawSink?: RingEditDrawSink | undefined;
   /** Forward camera-only events (wheel + non-left pointer) to the live dispatcher. */
@@ -743,6 +748,15 @@ export function RingEditToolController<S>(
                       ringKindLabel(ring.pendingDelete.ringKind),
                     ),
                   ],
+            },
+            // 下位領域を全て失って自動で消える上位領域（H2）。行が無ければ器は群を出さない。
+            {
+              testId: 'auto',
+              heading: PROPERTY_STRINGS.impactHeadingAuto,
+              lines:
+                ring.pendingDelete.lastTerritory && ring.pendingDelete.snapshot.deletedFeatureId !== undefined
+                  ? (props.describeEmptiedAfterDelete?.(ring.pendingDelete.snapshot.deletedFeatureId) ?? [])
+                  : [],
             },
           ]}
           confirmLabel={PROPERTY_STRINGS.ringDeleteConfirm}

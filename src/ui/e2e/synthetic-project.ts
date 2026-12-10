@@ -18,7 +18,6 @@ import { createAnchorEntry } from '../../domain/anchor-series';
 import {
   createAggregateFeature,
   createLeafFeature,
-  createLineFeature,
   createPointFeature,
   type Feature,
 } from '../../domain/feature';
@@ -300,11 +299,12 @@ export const SYNTHETIC_MOVE_IDS = {
   stateC: 'syn-move-c',
   stateD: 'syn-move-d',
   neighbour: 'syn-move-neighbour',
-  road: 'syn-move-road',
+  westLand: 'syn-move-west',
   town: 'syn-move-town',
   sealed: 'syn-move-sealed',
   sealedState: 'syn-move-sealed-state',
-  sealedRoad: 'syn-move-sealed-road',
+  sealedWest: 'syn-move-sealed-west',
+  sealedEast: 'syn-move-sealed-east',
 } as const;
 
 /** 下位の末端地物の 1 辺（度）。 */
@@ -317,14 +317,18 @@ const MOVE_TILE_DEG = 20;
  *
  *     連邦（集約。系列あり。錨 1000・1500）
  *       ├ 地方（集約。連邦の錨に居る）
- *       │   ├ 州 A（連邦の錨に居る。穴あり。西南の角を線情報と共有）
+ *       │   ├ 州 A（連邦の錨に居る。穴あり。西南の角を西の国と共有）
  *       │   └ 州 B（連邦の錨に居る。飛び地あり）
  *       ├ 州 C（自分の系列を持つ。錨 1000・1500。東の辺を隣の国と共有）
  *       └ 州 D（1500 年の連邦の錨にだけ居る）
  *     隣の国（最上位の末端。自分の系列）
- *     街道（線情報。州 A の西南の角を引く）
+ *     西の国（最上位の末端。州 A の西南の角だけを引き、州 A の南西に角 1 点で接する）
  *     町（点情報。州 A の上に描かれ、頂点は共有しない）
- *     封じられた連合（集約）— 州の頂点を全部、外の線情報が引いているので何も動かせない
+ *     封じられた連合（集約）— 州の西の辺を西の囲み、東の辺を東の囲み（どちらも外の面情報）が
+ *       引き、州の頂点が全部外と共有なので何も動かせない
+ *
+ * 共有頂点を作れるのは面情報どうしと線情報どうしだけなので、外との共有はどれも面情報で作る。
+ * 読み込みの検査（`checkConsistency`）を通る（`synthetic-project.aggregate-move.test.ts`）。
  */
 export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainProject {
   const ids = SYNTHETIC_MOVE_IDS;
@@ -354,8 +358,19 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
   const holeA = box('hole-a', -34, LAT + 6, 8);
   const islandB = box('island-b', -14, LAT + 30, 8);
   const boxD = box('d', -40, LAT - 30, 15);
-  const roadEnd = v('road-end', -60, LAT - 10);
-  const sealedBox = box('sealed', 40, LAT + 30, 15);
+  // 西の国は州 A の西南の角 b0 から南西へ広がる（x ≤ -40・y ≤ 0 の側）。州 A とは b0 の 1 点でしか
+  // 接せず、1500 年の州 D とも、E2E が連邦・地方を (6,-4)・(8,6)・(26,6) だけ引いた形とも重ならない。
+  const westBody = [v('west0', -60, LAT - 10), v('west1', -42, LAT - 10), b0, v('west3', -60, LAT)];
+  // 封じられた州は 40〜55 の四角（左下・右下・右上・左上の順）。西の囲みは西の辺を、東の囲みは東の辺を引く。
+  const [sealed0, sealed1, sealed2, sealed3] = [
+    v('sealed0', 40, LAT + 30),
+    v('sealed1', 55, LAT + 30),
+    v('sealed2', 55, LAT + 45),
+    v('sealed3', 40, LAT + 45),
+  ] as const;
+  const sealedBox = [sealed0, sealed1, sealed2, sealed3];
+  const sealedWestBody = [v('sealed-w0', 30, LAT + 30), sealed0, sealed3, v('sealed-w3', 30, LAT + 45)];
+  const sealedEastBody = [sealed1, v('sealed-e1', 65, LAT + 30), v('sealed-e2', 65, LAT + 45), sealed2];
 
   const federationId = asFeatureId(ids.federation);
   const regionId = asFeatureId(ids.region);
@@ -399,7 +414,12 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
     color,
     createShape([createTerritoryRing(asRingId('mv-rn'), idsOf([b3, b4, t4, t3]))]),
   );
-  const road = createLineFeature(asFeatureId(ids.road), attrs('街道'), color, idsOf([b0, roadEnd]));
+  const westLand = createLeafFeature(
+    asFeatureId(ids.westLand),
+    attrs('西の国'),
+    color,
+    createShape([createTerritoryRing(asRingId('mv-rw'), idsOf(westBody))]),
+  );
   const region = createAggregateFeature(regionId, attrs('地方'), color, [stateA.id, stateB.id], {
     parentId: federationId,
   });
@@ -435,11 +455,17 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
     { parentId: sealedId },
   );
   const sealed = createAggregateFeature(sealedId, attrs('封じられた連合'), color, [sealedState.id]);
-  const sealedRoad = createLineFeature(
-    asFeatureId(ids.sealedRoad),
-    attrs('環状道'),
+  const sealedWest = createLeafFeature(
+    asFeatureId(ids.sealedWest),
+    attrs('西の囲み'),
     color,
-    idsOf(sealedBox),
+    createShape([createTerritoryRing(asRingId('mv-rsw'), idsOf(sealedWestBody))]),
+  );
+  const sealedEast = createLeafFeature(
+    asFeatureId(ids.sealedEast),
+    attrs('東の囲み'),
+    color,
+    createShape([createTerritoryRing(asRingId('mv-rse'), idsOf(sealedEastBody))]),
   );
 
   return {
@@ -467,15 +493,19 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
         featureId: neighbour.id,
         series: { entries: [entry('n', 1000, [neighbour], [b3, b4, t4, t3])] },
       },
-      { featureId: road.id, series: { entries: [entry('r', 1000, [road], [b0, roadEnd])] } },
+      { featureId: westLand.id, series: { entries: [entry('w', 1000, [westLand], westBody)] } },
       { featureId: town.id, series: { entries: [entry('t', 1000, [town], [townBody])] } },
       {
         featureId: sealedId,
         series: { entries: [entry('s', 1000, [sealed, sealedState], sealedBox)] },
       },
       {
-        featureId: sealedRoad.id,
-        series: { entries: [entry('sr', 1000, [sealedRoad], sealedBox)] },
+        featureId: sealedWest.id,
+        series: { entries: [entry('sw', 1000, [sealedWest], sealedWestBody)] },
+      },
+      {
+        featureId: sealedEast.id,
+        series: { entries: [entry('se', 1000, [sealedEast], sealedEastBody)] },
       },
     ],
   };

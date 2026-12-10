@@ -15,7 +15,6 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   createAggregateFeature,
   createLeafFeature,
-  createLineFeature,
   type Feature,
   type LeafFeature,
 } from '../feature';
@@ -28,7 +27,7 @@ import {
   toEditProposal,
 } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
-import { parentNone, propertyNew } from '../merge/decision';
+import { MERGE_LATER_ANCHORS, parentNone, propertyNew, type MergeLaterAnchors } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
@@ -121,7 +120,7 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
   return { proposal, after: applySplitProposal(root, toEditProposal(proposal, timePointYear(year)), CAL) };
 }
 
-function mergeAt(root: DomainProject, targetIds: readonly string[], year: number) {
+function mergeAt(root: DomainProject, targetIds: readonly string[], year: number, laterAnchors?: MergeLaterAnchors) {
   const world = at(root, year);
   const built = buildMergeProposal({
     features: world.features,
@@ -131,6 +130,7 @@ function mergeAt(root: DomainProject, targetIds: readonly string[], year: number
     propertyDecision: propertyNew({ attributes: createBasicAttributes('結んだ国', 0, 3000), color: COLOR }),
     ids: makeIdPorts(),
     reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),
+    ...(laterAnchors === undefined ? {} : { laterAnchors }),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(built).slice(0, 200));
   return {
@@ -376,6 +376,21 @@ describe('結ぶ — 後の錨で動く頂点は結んだ国に使い回さな�
     expect(resultIds).not.toContain('a3');
     expect(resultIds).toContain('b1');
     expect(resultIds).toContain('b2');
+    // 既定の「結合した年で終わらせる」（B218）なので、A の 1000 年の錨は無くなる。
+    expect(() => coordsAt(after, 'A', 1000)).toThrow('A は 1000 年に居ない');
+  });
+
+  it('後の年の錨の年から再び現れるなら、A は 1000 年に動いた形で戻り、結んだ国と食い違わない', () => {
+    const root = project([
+      historyOver('A', [
+        [0, [A], A_V],
+        [1000, [A], A_MOVED_V],
+      ]),
+      history('B', [BH], BH_V),
+    ]);
+    const { after } = mergeAt(root, ['A', 'B'], 500, MERGE_LATER_ANCHORS.Reappear);
+    expect(divergences(after, 500)).toEqual([]);
+    expect(divergences(after, 1000)).toEqual([]);
     expect(coordsAt(after, 'A', 1000)).toEqual([
       [20, 0],
       [30, 0],
@@ -414,68 +429,37 @@ describe('結ぶ — 後の錨で動く頂点は結んだ国に使い回さな�
 
 // --- GPT の再審査の指摘 2 件 -------------------------------------------------------------------
 
-/** 線地物 `id` が `year` 年に引く座標の並び（その履歴の頂点表で解決）。 */
-function lineCoordsAt(root: DomainProject, id: string, year: number): [number, number][] {
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), CAL);
-    if (r.kind !== 'present') continue;
-    const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
-    if (f?.kind !== 'line') continue;
-    return f.vertexIds.map((vid) => {
-      const body = getVertex(r.entry.anchor.snapshot.vertices, vid)!;
-      return [body.coordinate.lon, body.coordinate.lat];
-    });
-  }
-  throw new Error(`${id} は ${String(year)} 年に線として居ない`);
-}
-
-function lineIdsAt(root: DomainProject, id: string, year: number): string[] {
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), CAL);
-    if (r.kind !== 'present') continue;
-    const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
-    if (f?.kind !== 'line') continue;
-    return f.vertexIds.map((x) => String(x));
-  }
-  throw new Error(`${id} は ${String(year)} 年に線として居ない`);
-}
-
 describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、その錨が持つ座標を巻き戻さない（GPT の再審査 1）', () => {
-  it('線が共有する 2 点のうち、片方だけ付け替える錨で、もう片方の記録された座標はそのまま', () => {
-    // A は 600 年で終わる。線 L は A の下の辺の a0(0,0)・s1(10,0) を共有し、700 年に a0 を (-1,0) へ、
+  it('隣の面が共有する 2 点のうち、片方だけ付け替える錨で、もう片方の記録された座標はそのまま', () => {
+    // A は 600 年で終わる。隣の面 L は A の下の辺の a0(0,0)・s1(10,0) を共有し、700 年に a0 を (-1,0) へ、
     // 1000 年に s1 を (11,0) へ動かす。500 年に x=6 で分け、左が A を継ぐ。s1 は後で動くので新しい片は
     // 新しい id を使い、a0 は継承先だけが引くので元の id のまま。
-    const lineAt = (a0: [number, number], s1: [number, number]) => [
+    const lVertices = (a0: [number, number], s1: [number, number]) => [
       v('l0', -5, -5),
       v('a0', ...a0),
       v('s1', ...s1),
       v('l3', 15, -5),
     ];
-    const line = createLineFeature(
-      asFeatureId('L'),
-      createBasicAttributes('L線', 0, 3000),
-      COLOR,
-      ['l0', 'a0', 's1', 'l3'].map((x) => asVertexId(x)),
-    );
+    const lLeaf = leaf('L', ['l0', 'a0', 's1', 'l3']);
     const root = project([
       historyOver('A', [[0, [A], A_V]], 600),
       historyOver('L', [
-        [0, [line], lineAt([0, 0], [10, 0])],
-        [700, [line], lineAt([-1, 0], [10, 0])],
-        [1000, [line], lineAt([-1, 0], [11, 0])],
+        [0, [lLeaf], lVertices([0, 0], [10, 0])],
+        [700, [lLeaf], lVertices([-1, 0], [10, 0])],
+        [1000, [lLeaf], lVertices([-1, 0], [11, 0])],
       ]),
     ]);
     const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
     // 700 年の L の a0 は記録どおり (-1,0)（付け替えの合成で (0,0) に戻されない）。
-    // （辺 a0–s1 は線 x=6 に切られるので、切り口 (6,0) も線に入る。FR-95）
-    expect(lineCoordsAt(after, 'L', 700)).toEqual([
+    // （辺 a0–s1 は線 x=6 に切られるので、切り口 (6,0) も L の輪に入る。FR-95）
+    expect(coordsAt(after, 'L', 700)).toEqual([
       [-5, -5],
       [-1, 0],
       [6, 0],
       [10, 0],
       [15, -5],
     ]);
-    expect(lineCoordsAt(after, 'L', 1000)).toEqual([
+    expect(coordsAt(after, 'L', 1000)).toEqual([
       [-5, -5],
       [-1, 0],
       [6, 0],
@@ -485,10 +469,10 @@ describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、そ�
     // 500・700 年の L は新しい片と同じ id で (10,0) を引く（共有が続く）。1000 年は動いたので旧 id のまま。
     const piece = after.histories.find((h) => !['A', 'L'].includes(String(h.featureId)))!;
     const pieceIds = ringIdsAt(after, String(piece.featureId), 500);
-    const newS1 = pieceIds.find((id) => !['a0', 's1', 's2', 'a3'].includes(id) && lineIdsAt(after, 'L', 500).includes(id));
+    const newS1 = pieceIds.find((id) => !['a0', 's1', 's2', 'a3'].includes(id) && ringIdsAt(after, 'L', 500).includes(id));
     expect(newS1).toBeDefined();
-    expect(lineIdsAt(after, 'L', 700)).toContain(newS1!);
-    expect(lineIdsAt(after, 'L', 1000)).toContain('s1');
+    expect(ringIdsAt(after, 'L', 700)).toContain(newS1!);
+    expect(ringIdsAt(after, 'L', 1000)).toContain('s1');
     for (const year of [500, 700, 1000]) expect(divergences(after, year)).toEqual([]);
   });
 });
@@ -547,9 +531,9 @@ describe('結ぶ — 付け替えを、座標の変わらない後ろの錨に�
 // --- GPT の 3 回目の審査 -------------------------------------------------------------------------
 
 describe('分ける — 同じ座標に別の id を持つ接点は、どちらかが後ろの錨に出てくれば畳まない（GPT の 3 回目の審査 1）', () => {
-  it('二つの領土の接点 p・q を引く線の、後ろの錨の q の座標が、動いた p の座標につながらない', () => {
+  it('二つの領土の接点 p・q を引く隣の面の、後ろの錨の q の座標が、動いた p の座標につながらない', () => {
     // A は [-10,0]×[-10,0] と [0,10]×[0,10] の二領土。接点 (0,0) を別の id p（右の領土）・q（左の領土）で
-    // 引く。A は 600 年で終わる。線 L は [p, u, q]（u=(-5,5)）を引き、700 年の錨で p だけ (-1,-1) へ動く。
+    // 引く。A は 600 年で終わる。隣の面 L は [p, u, q]（u=(-5,5)）を引き、700 年の錨で p だけ (-1,-1) へ動く。
     // 500 年に x=6 で分け、いちばん大きい片（左の領土）が A を継ぐ。
     const aTwo = createLeafFeature(
       asFeatureId('A'),
@@ -570,27 +554,22 @@ describe('分ける — 同じ座標に別の id を持つ接点は、どちら�
       v('q', 0, 0),
       v('m3', -10, 0),
     ];
-    const line = createLineFeature(
-      asFeatureId('L'),
-      createBasicAttributes('L線', 0, 3000),
-      COLOR,
-      ['p', 'u', 'q'].map((x) => asVertexId(x)),
-    );
+    const lLeaf = leaf('L', ['p', 'u', 'q']);
     const root = project([
       historyOver('A', [[0, [aTwo], aV]], 600),
       historyOver('L', [
-        [0, [line], [v('p', 0, 0), v('u', -5, 5), v('q', 0, 0)]],
-        [700, [line], [v('p', -1, -1), v('u', -5, 5), v('q', 0, 0)]],
+        [0, [lLeaf], [v('p', 0, 0), v('u', -5, 5), v('q', 0, 0)]],
+        [700, [lLeaf], [v('p', -1, -1), v('u', -5, 5), v('q', 0, 0)]],
       ]),
     ]);
     const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
     // 700 年の L は記録どおり。q が動いた p の座標 (-1,-1) につながらない。
-    expect(lineCoordsAt(after, 'L', 700)).toEqual([
+    expect(coordsAt(after, 'L', 700)).toEqual([
       [-1, -1],
       [-5, 5],
       [0, 0],
     ]);
-    expect(lineCoordsAt(after, 'L', 500)).toEqual([
+    expect(coordsAt(after, 'L', 500)).toEqual([
       [0, 0],
       [-5, 5],
       [0, 0],
@@ -600,21 +579,11 @@ describe('分ける — 同じ座標に別の id を持つ接点は、どちら�
 });
 
 describe('結ぶ — 参照の無い中間の錨を挟んでも付け替えを引き継ぐ（B144。GPT の 3 回目の審査 2）', () => {
-  it('線が中間の錨で共有頂点を引かず、その後の錨で再び引くと、再び引く錨でも結んだ国と同じ id を引く', () => {
-    // A・B は 600 年で終わる。線 L は A の角 a3(0,10) を引く。700 年の錨では引かず（800 年で終わる）、
+  it('隣の面が中間の錨で共有頂点を引かず、その後の錨で再び引くと、再び引く錨でも結んだ国と同じ id を引く', () => {
+    // A・B は 600 年で終わる。隣の面 L は A の角 a3(0,10) を引く。700 年の錨では引かず（800 年で終わる）、
     // 900 年に再び a3 を引き、1000 年に a3 を動かす。500 年に A と B を結ぶ。
-    const lineWith = createLineFeature(
-      asFeatureId('L'),
-      createBasicAttributes('L線', 0, 3000),
-      COLOR,
-      ['x0', 'a3', 'x2'].map((x) => asVertexId(x)),
-    );
-    const lineWithout = createLineFeature(
-      asFeatureId('L'),
-      createBasicAttributes('L線', 0, 3000),
-      COLOR,
-      ['x0', 'x2'].map((x) => asVertexId(x)),
-    );
+    const lWith = leaf('L', ['x0', 'a3', 'x2']);
+    const lWithout = leaf('L', ['x0', 'x1', 'x2']);
     const lV = (a3: [number, number]) => [v('x0', -5, 10), v('a3', ...a3), v('x2', 0, 15)];
     const entry = (year: number, end: number | null, features: Feature[], vertices: Vertex[]) =>
       createAnchorEntry(
@@ -626,10 +595,10 @@ describe('結ぶ — 参照の無い中間の錨を挟んでも付け替えを�
       featureId: asFeatureId('L'),
       series: normalizeSeries(
         [
-          entry(0, 700, [lineWith], lV([0, 10])),
-          entry(700, 800, [lineWithout], [v('x0', -5, 10), v('x2', 0, 15)]),
-          entry(900, 1000, [lineWith], lV([0, 10])),
-          entry(1000, null, [lineWith], lV([1, 10])),
+          entry(0, 700, [lWith], lV([0, 10])),
+          entry(700, 800, [lWithout], [v('x0', -5, 10), v('x1', -5, 15), v('x2', 0, 15)]),
+          entry(900, 1000, [lWith], lV([0, 10])),
+          entry(1000, null, [lWith], lV([1, 10])),
         ],
         CAL,
       ),
@@ -642,37 +611,36 @@ describe('結ぶ — 参照の無い中間の錨を挟んでも付け替えを�
     const { proposal, after } = mergeAt(root, ['A', 'B'], 500);
     const resultIds = ringIdsAt(after, String(proposal.resultFeatureId), 500);
     const newA3 = resultIds.find(
-      (id) => !['a0', 's1', 's2', 'a3', 'b1', 'b2', 'b3'].includes(id) && lineIdsAt(after, 'L', 500).includes(id),
+      (id) => !['a0', 's1', 's2', 'a3', 'b1', 'b2', 'b3'].includes(id) && ringIdsAt(after, 'L', 500).includes(id),
     );
     expect(newA3).toBeDefined();
     // 900 年の L も結んだ国と同じ id で (0,10) を引く（直す前は 700 年の錨で付け替えるものが無く引き継ぎが止まった）。
-    expect(lineIdsAt(after, 'L', 900)).toContain(newA3!);
+    expect(ringIdsAt(after, 'L', 900)).toContain(newA3!);
     // 動く 1000 年は旧 id のまま。
-    expect(lineIdsAt(after, 'L', 1000)).toContain('a3');
+    expect(ringIdsAt(after, 'L', 1000)).toContain('a3');
     for (const year of [500, 700, 900, 1000]) expect(divergences(after, year)).toEqual([]);
   });
 
-  it('止めるのは動いた頂点だけで、同じ線の動いていない別の頂点は先の錨でも付け替える', () => {
-    // A・B は 600 年で終わる。線 L は A の角 a3(0,10)・s2(10,10) を引く。700 年の錨は a3 だけを引き、a3 を
+  it('止めるのは動いた頂点だけで、同じ隣の面の動いていない別の頂点は先の錨でも付け替える', () => {
+    // A・B は 600 年で終わる。隣の面 L は A の角 a3(0,10)・s2(10,10) を引く。700 年の錨は a3 だけを引き、a3 を
     // (1,10) へ動かしている。900 年の錨は s2 だけを（動かさずに）引く。500 年に A と B を結ぶ。
-    const lineOf3 = (ids: readonly string[]) =>
-      createLineFeature(asFeatureId('L'), createBasicAttributes('L線', 0, 3000), COLOR, ids.map((x) => asVertexId(x)));
+    const lOf = (ids: readonly string[]) => leaf('L', ids);
     const lHistory: FeatureHistory = {
       featureId: asFeatureId('L'),
       series: normalizeSeries(
         [
           createAnchorEntry(
-            createAnchor(asAnchorId('L-0'), createAnchorSnapshot([lineOf3(['x0', 'a3', 's2'])], createVertexStore([v('x0', -5, 15), v('a3', 0, 10), v('s2', 10, 10)]))),
+            createAnchor(asAnchorId('L-0'), createAnchorSnapshot([lOf(['x0', 'a3', 's2'])], createVertexStore([v('x0', -5, 15), v('a3', 0, 10), v('s2', 10, 10)]))),
             timePointYear(0),
             timePointYear(700),
           ),
           createAnchorEntry(
-            createAnchor(asAnchorId('L-700'), createAnchorSnapshot([lineOf3(['x0', 'a3'])], createVertexStore([v('x0', -5, 15), v('a3', 1, 10)]))),
+            createAnchor(asAnchorId('L-700'), createAnchorSnapshot([lOf(['x0', 'x1', 'a3'])], createVertexStore([v('x0', -5, 15), v('x1', -5, 20), v('a3', 1, 10)]))),
             timePointYear(700),
             timePointYear(900),
           ),
           createAnchorEntry(
-            createAnchor(asAnchorId('L-900'), createAnchorSnapshot([lineOf3(['x0', 's2'])], createVertexStore([v('x0', -5, 15), v('s2', 10, 10)]))),
+            createAnchor(asAnchorId('L-900'), createAnchorSnapshot([lOf(['x0', 'x1', 's2'])], createVertexStore([v('x0', -5, 15), v('x1', -5, 20), v('s2', 10, 10)]))),
             timePointYear(900),
             null,
           ),
@@ -687,12 +655,12 @@ describe('結ぶ — 参照の無い中間の錨を挟んでも付け替えを�
     ]);
     const { proposal, after } = mergeAt(root, ['A', 'B'], 500);
     const resultIds = ringIdsAt(after, String(proposal.resultFeatureId), 500);
-    const [, newA3, newS2] = lineIdsAt(after, 'L', 500);
+    const [, newA3, newS2] = ringIdsAt(after, 'L', 500);
     expect(resultIds).toContain(newA3);
     expect(resultIds).toContain(newS2);
     // 700 年は a3 が動いているので旧 id のまま、900 年の s2 は結んだ国と同じ id。
-    expect(lineIdsAt(after, 'L', 700)).toEqual(['x0', 'a3']);
-    expect(lineIdsAt(after, 'L', 900)).toEqual(['x0', newS2]);
+    expect(ringIdsAt(after, 'L', 700)).toEqual(['x0', 'x1', 'a3']);
+    expect(ringIdsAt(after, 'L', 900)).toEqual(['x0', 'x1', newS2]);
     for (const year of [500, 700, 900]) expect(divergences(after, year)).toEqual([]);
   });
 });
@@ -722,38 +690,30 @@ function historyOfEntries(
   };
 }
 
-const lineOf = (id: string, ids: readonly string[]) =>
-  createLineFeature(
-    asFeatureId(id),
-    createBasicAttributes(`${id}線`, 0, 3000),
-    COLOR,
-    ids.map((x) => asVertexId(x)),
-  );
-
 describe('分ける — 参照の無い中間の錨を挟んでも付け替えを引き継ぐ（B144）', () => {
-  it('線が中間の錨で共有頂点を引かず、その後の錨で再び引くと、再び引く錨でも新しい片と同じ id を引く', () => {
-    // A は 600 年で終わる。線 L は A の右上の角 s2(10,10) を引く。700 年の錨では引かず（800 年で終わる）、
+  it('隣の面が中間の錨で共有頂点を引かず、その後の錨で再び引くと、再び引く錨でも新しい片と同じ id を引く', () => {
+    // A は 600 年で終わる。隣の面 L は A の右上の角 s2(10,10) を引く。700 年の錨では引かず（800 年で終わる）、
     // 900 年に再び s2 を引き、1000 年に s2 を動かす。500 年に x=6 で分け、左が A を継ぐ（右が新しい片）。
     const lV = (s2: [number, number]) => [v('x0', 15, 15), v('s2', ...s2), v('x2', 15, 5)];
-    const bare = [v('x0', 15, 15), v('x2', 15, 5)];
+    const bare = [v('x0', 15, 15), v('x1', 20, 10), v('x2', 15, 5)];
     const root = project([
       historyOver('A', [[0, [A], A_V]], 600),
       historyOfEntries('L', [
-        [0, 700, [lineOf('L', ['x0', 's2', 'x2'])], lV([10, 10])],
-        [700, 800, [lineOf('L', ['x0', 'x2'])], bare],
-        [900, 1000, [lineOf('L', ['x0', 's2', 'x2'])], lV([10, 10])],
-        [1000, null, [lineOf('L', ['x0', 's2', 'x2'])], lV([12, 12])],
+        [0, 700, [leaf('L', ['x0', 's2', 'x2'])], lV([10, 10])],
+        [700, 800, [leaf('L', ['x0', 'x1', 'x2'])], bare],
+        [900, 1000, [leaf('L', ['x0', 's2', 'x2'])], lV([10, 10])],
+        [1000, null, [leaf('L', ['x0', 's2', 'x2'])], lV([12, 12])],
       ]),
     ]);
     const { proposal, after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
     const pieceIds = ringIdsAt(after, String(proposal.newFeature.id), 500);
-    const newS2 = lineIdsAt(after, 'L', 500).find((id) => id !== 's2' && pieceIds.includes(id));
+    const newS2 = ringIdsAt(after, 'L', 500).find((id) => id !== 's2' && pieceIds.includes(id));
     expect(newS2).toBeDefined();
-    expect(lineIdsAt(after, 'L', 900)).toContain(newS2!);
-    expect(lineIdsAt(after, 'L', 900)).not.toContain('s2');
+    expect(ringIdsAt(after, 'L', 900)).toContain(newS2!);
+    expect(ringIdsAt(after, 'L', 900)).not.toContain('s2');
     // 動く 1000 年は旧 id のまま、記録どおりの座標。
-    expect(lineIdsAt(after, 'L', 1000)).toContain('s2');
-    expect(lineCoordsAt(after, 'L', 1000)).toEqual([
+    expect(ringIdsAt(after, 'L', 1000)).toContain('s2');
+    expect(coordsAt(after, 'L', 1000)).toEqual([
       [15, 15],
       [12, 12],
       [15, 5],
@@ -761,16 +721,16 @@ describe('分ける — 参照の無い中間の錨を挟んでも付け替え�
     for (const year of [500, 700, 900, 1000]) expect(divergences(after, year)).toEqual([]);
   });
 
-  it('線が中間の錨で切られた辺を引かず、その後の錨で再び引くと、再び引く錨にも切り口の点が入る', () => {
-    // A は 600 年で終わる。線 L は A の下の辺 a0(0,0)–s1(10,0) を引く。700 年の錨では引かず、900 年に
+  it('隣の面が中間の錨で切られた辺を引かず、その後の錨で再び引くと、再び引く錨にも切り口の点が入る', () => {
+    // A は 600 年で終わる。隣の面 L は A の下の辺 a0(0,0)–s1(10,0) を引く。700 年の錨では引かず、900 年に
     // 再び引く。500 年に x=6 で分けると、下の辺は (6,0) で切られる（FR-95）。
     const lV = [v('l0', -5, -5), v('a0', 0, 0), v('s1', 10, 0), v('l3', 15, -5)];
     const root = project([
       historyOver('A', [[0, [A], A_V]], 600),
       historyOfEntries('L', [
-        [0, 700, [lineOf('L', ['l0', 'a0', 's1', 'l3'])], lV],
-        [700, 800, [lineOf('L', ['l0', 'l3'])], [v('l0', -5, -5), v('l3', 15, -5)]],
-        [900, null, [lineOf('L', ['l0', 'a0', 's1', 'l3'])], lV],
+        [0, 700, [leaf('L', ['l0', 'a0', 's1', 'l3'])], lV],
+        [700, 800, [leaf('L', ['l0', 'l1', 'l3'])], [v('l0', -5, -5), v('l1', 5, -10), v('l3', 15, -5)]],
+        [900, null, [leaf('L', ['l0', 'a0', 's1', 'l3'])], lV],
       ]),
     ]);
     const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
@@ -781,11 +741,11 @@ describe('分ける — 参照の無い中間の錨を挟んでも付け替え�
       [10, 0],
       [15, -5],
     ];
-    expect(lineCoordsAt(after, 'L', 500)).toEqual(withSeam);
-    expect(lineCoordsAt(after, 'L', 900)).toEqual(withSeam);
+    expect(coordsAt(after, 'L', 500)).toEqual(withSeam);
+    expect(coordsAt(after, 'L', 900)).toEqual(withSeam);
     // 切り口の点は片と同じ id。
-    const seamId = lineIdsAt(after, 'L', 500)[2]!;
-    expect(lineIdsAt(after, 'L', 900)[2]).toBe(seamId);
+    const seamId = ringIdsAt(after, 'L', 500)[2]!;
+    expect(ringIdsAt(after, 'L', 900)[2]).toBe(seamId);
     for (const year of [500, 700, 900]) expect(divergences(after, year)).toEqual([]);
   });
 });
@@ -831,9 +791,9 @@ describe('結ぶ — 集約地物の中間の錨にその頂点を引く子が�
 // --- B145: 切られた辺の端が後ろの錨で動いて切り口が辺から外れるなら、その錨には切り口を入れない ---------
 
 describe('分ける — 切り口が後ろの錨の辺から外れるなら、その錨には切り口を入れない（B145）', () => {
-  // A は 600 年で終わる。線 L は A の下の辺 a0(0,0)–s1(10,0) を引く。500 年に x=6 で分けると下の辺は
+  // A は 600 年で終わる。隣の面 L は A の下の辺 a0(0,0)–s1(10,0) を引く。500 年に x=6 で分けると下の辺は
   // (6,0) で切られる。L の 700 年の錨では辺の端が動いている。
-  const lineL = lineOf('L', ['l0', 'a0', 's1', 'l3']);
+  const lLeaf = leaf('L', ['l0', 'a0', 's1', 'l3']);
   const lAt = (a0: [number, number], s1: [number, number]) => [
     v('l0', -5, -5),
     v('a0', ...a0),
@@ -844,17 +804,17 @@ describe('分ける — 切り口が後ろの錨の辺から外れるなら、�
     const root = project([
       historyOver('A', [[0, [A], A_V]], 600),
       historyOver('L', [
-        [0, [lineL], lAt([0, 0], [10, 0])],
-        [700, [lineL], lAt(a0, s1)],
+        [0, [lLeaf], lAt([0, 0], [10, 0])],
+        [700, [lLeaf], lAt(a0, s1)],
       ]),
     ]);
     return splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]).after;
   };
 
-  it('端が辺の延長上でない所へ動いた錨には入れず、その錨の線は記録どおり', () => {
+  it('端が辺の延長上でない所へ動いた錨には入れず、その錨の隣の面は記録どおり', () => {
     const after = run([0, 0], [10, 3]);
     // 500 年の L には切り口が入る（分けた年）。
-    expect(lineCoordsAt(after, 'L', 500)).toEqual([
+    expect(coordsAt(after, 'L', 500)).toEqual([
       [-5, -5],
       [0, 0],
       [6, 0],
@@ -862,7 +822,7 @@ describe('分ける — 切り口が後ろの錨の辺から外れるなら、�
       [15, -5],
     ]);
     // 700 年は (6,0) が動いた辺 (0,0)–(10,3) の上に無いので入れない。
-    expect(lineCoordsAt(after, 'L', 700)).toEqual([
+    expect(coordsAt(after, 'L', 700)).toEqual([
       [-5, -5],
       [0, 0],
       [10, 3],
@@ -874,7 +834,7 @@ describe('分ける — 切り口が後ろの錨の辺から外れるなら、�
   it('端が辺の延長上を動いても、切り口が辺の外に出た錨には入れない', () => {
     // a0 が (8,0) へ動くと、辺は (8,0)–(10,0) になり (6,0) はその外。
     const after = run([8, 0], [10, 0]);
-    expect(lineCoordsAt(after, 'L', 700)).toEqual([
+    expect(coordsAt(after, 'L', 700)).toEqual([
       [-5, -5],
       [8, 0],
       [10, 0],
@@ -885,46 +845,46 @@ describe('分ける — 切り口が後ろの錨の辺から外れるなら、�
 });
 
 describe('結ぶ — 動いてから元の座標に戻った頂点は、戻った錨で再び付け替える（審査の指摘 3）', () => {
-  it('線が後ろの錨で共有頂点を動かし、その先で元の座標に戻すと、戻った錨では結んだ国と同じ id を引く', () => {
-    // A・B は 600 年で終わる。線 L は A の角 a3(0,10) を引き、700 年に (1,10) へ動かし、900 年に戻す。
+  it('隣の面が後ろの錨で共有頂点を動かし、その先で元の座標に戻すと、戻った錨では結んだ国と同じ id を引く', () => {
+    // A・B は 600 年で終わる。隣の面 L は A の角 a3(0,10) を引き、700 年に (1,10) へ動かし、900 年に戻す。
     const lV = (a3: [number, number]) => [v('x0', -5, 10), v('a3', ...a3), v('x2', 0, 15)];
-    const line = lineOf('L', ['x0', 'a3', 'x2']);
+    const lLeaf = leaf('L', ['x0', 'a3', 'x2']);
     const root = project([
       historyOver('A', [[0, [A], A_V]], 600),
       historyOver('B', [[0, [BH], BH_V]], 600),
       historyOfEntries('L', [
-        [0, 700, [line], lV([0, 10])],
-        [700, 900, [line], lV([1, 10])],
-        [900, null, [line], lV([0, 10])],
+        [0, 700, [lLeaf], lV([0, 10])],
+        [700, 900, [lLeaf], lV([1, 10])],
+        [900, null, [lLeaf], lV([0, 10])],
       ]),
     ]);
     const { proposal, after } = mergeAt(root, ['A', 'B'], 500);
     const resultIds = ringIdsAt(after, String(proposal.resultFeatureId), 500);
-    const newA3 = lineIdsAt(after, 'L', 500)[1]!;
+    const newA3 = ringIdsAt(after, 'L', 500)[1]!;
     expect(newA3).not.toBe('a3');
     expect(resultIds).toContain(newA3);
-    expect(lineIdsAt(after, 'L', 700)[1]).toBe('a3');
-    expect(lineCoordsAt(after, 'L', 700)[1]).toEqual([1, 10]);
-    expect(lineIdsAt(after, 'L', 900)[1]).toBe(newA3);
+    expect(ringIdsAt(after, 'L', 700)[1]).toBe('a3');
+    expect(coordsAt(after, 'L', 700)[1]).toEqual([1, 10]);
+    expect(ringIdsAt(after, 'L', 900)[1]).toBe(newA3);
     for (const year of [500, 700, 900]) expect(divergences(after, year)).toEqual([]);
   });
 });
 
 describe('分ける — 同じ辺の切り口が 2 つあり、後ろの錨の辺に片方だけ乗るなら、乗るほうだけ入れる（GPT の審査 1）', () => {
-  it('線が後ろの錨で辺を縮めると、縮めた辺の途中にある切り口だけが入る', () => {
-    // A は 600 年で終わる。線 L は A の下の辺 a0(0,0)–s1(10,0) を引き、700 年の錨で s1 を (5,0) へ動かす。
+  it('隣の面が後ろの錨で辺を縮めると、縮めた辺の途中にある切り口だけが入る', () => {
+    // A は 600 年で終わる。隣の面 L は A の下の辺 a0(0,0)–s1(10,0) を引き、700 年の錨で s1 を (5,0) へ動かす。
     // 500 年に刃物を (3,-1)→(3,5)→(7,5)→(7,-1) と通すと、下の辺に切り口 (3,0)・(7,0) ができる。
-    const lineL = lineOf('L', ['l0', 'a0', 's1', 'l3']);
+    const lLeaf = leaf('L', ['l0', 'a0', 's1', 'l3']);
     const lAt = (s1: [number, number]) => [v('l0', -5, -5), v('a0', 0, 0), v('s1', ...s1), v('l3', 15, -5)];
     const root = project([
       historyOver('A', [[0, [A], A_V]], 600),
       historyOver('L', [
-        [0, [lineL], lAt([10, 0])],
-        [700, [lineL], lAt([5, 0])],
+        [0, [lLeaf], lAt([10, 0])],
+        [700, [lLeaf], lAt([5, 0])],
       ]),
     ]);
     const { after } = splitAt(root, 'A', 500, [c(3, -1), c(3, 5), c(7, 5), c(7, -1)]);
-    expect(lineCoordsAt(after, 'L', 500)).toEqual([
+    expect(coordsAt(after, 'L', 500)).toEqual([
       [-5, -5],
       [0, 0],
       [3, 0],
@@ -932,7 +892,7 @@ describe('分ける — 同じ辺の切り口が 2 つあり、後ろの錨の�
       [10, 0],
       [15, -5],
     ]);
-    expect(lineCoordsAt(after, 'L', 700)).toEqual([
+    expect(coordsAt(after, 'L', 700)).toEqual([
       [-5, -5],
       [0, 0],
       [3, 0],
@@ -940,16 +900,16 @@ describe('分ける — 同じ辺の切り口が 2 つあり、後ろの錨の�
       [15, -5],
     ]);
     // 入った (3,0) は 500 年と同じ id（片と共有する）。
-    expect(lineIdsAt(after, 'L', 700)[2]).toBe(lineIdsAt(after, 'L', 500)[2]);
+    expect(ringIdsAt(after, 'L', 700)[2]).toBe(ringIdsAt(after, 'L', 500)[2]);
     for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
   });
 });
 
 describe('分ける — 引き継ぎは継承先の次の錨の年で割り、その先は記録どおりに戻す（GPT の審査 2）', () => {
-  it('線が中間の錨で引かず、継承先の次の錨をまたぐ錨で再び引くと、またぐ錨を割り、その年から先は旧 id', () => {
-    // A は 900 年に錨を持つ（分ける前の形のまま。角 a3 を旧 id で引く）。線 L は a3(0,10) を引き、700 年の錨
+  it('隣の面が中間の錨で引かず、継承先の次の錨をまたぐ錨で再び引くと、またぐ錨を割り、その年から先は旧 id', () => {
+    // A は 900 年に錨を持つ（分ける前の形のまま。角 a3 を旧 id で引く）。隣の面 L は a3(0,10) を引き、700 年の錨
     // では引かず（800 年まで）、800 年から終わりの無い錨で再び引く。500 年に x=6 で分け、左が A を継ぐ。
-    const line = lineOf('L', ['x0', 'a3', 'x2']);
+    const lLeaf = leaf('L', ['x0', 'a3', 'x2']);
     const lV = [v('x0', -5, 10), v('a3', 0, 10), v('x2', 0, 15)];
     const root = project([
       historyOver('A', [
@@ -957,22 +917,22 @@ describe('分ける — 引き継ぎは継承先の次の錨の年で割り、�
         [900, [A], A_V],
       ]),
       historyOfEntries('L', [
-        [0, 700, [line], lV],
-        [700, 800, [lineOf('L', ['x0', 'x2'])], [v('x0', -5, 10), v('x2', 0, 15)]],
-        [800, null, [line], lV],
+        [0, 700, [lLeaf], lV],
+        [700, 800, [leaf('L', ['x0', 'x1', 'x2'])], [v('x0', -5, 10), v('x1', -10, 15), v('x2', 0, 15)]],
+        [800, null, [lLeaf], lV],
       ]),
     ]);
     const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
-    const inheritorA3 = ringIdsAt(after, 'A', 500).find((id) => id !== 'a3' && lineIdsAt(after, 'L', 500).includes(id));
+    const inheritorA3 = ringIdsAt(after, 'A', 500).find((id) => id !== 'a3' && ringIdsAt(after, 'L', 500).includes(id));
     expect(inheritorA3).toBeDefined();
     // 800〜900 年は継承先と同じ新しい id。
-    expect(lineIdsAt(after, 'L', 850)[1]).toBe(inheritorA3);
+    expect(ringIdsAt(after, 'L', 850)[1]).toBe(inheritorA3);
     // 900 年から先は、継承先が記録どおり旧 id の a3 に戻るので、L も旧 id（共有が続く）。
     for (const year of [900, 950]) {
-      expect(lineIdsAt(after, 'L', year)[1], `${String(year)} 年`).toBe('a3');
+      expect(ringIdsAt(after, 'L', year)[1], `${String(year)} 年`).toBe('a3');
       expect(ringIdsAt(after, 'A', year)).toContain('a3');
     }
-    expect(lineCoordsAt(after, 'L', 950)).toEqual([
+    expect(coordsAt(after, 'L', 950)).toEqual([
       [-5, 10],
       [0, 10],
       [0, 15],

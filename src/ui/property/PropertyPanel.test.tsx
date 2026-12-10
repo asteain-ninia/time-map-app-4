@@ -22,6 +22,13 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import { shapeAreaKm2 } from '../../domain/geo/geodesy';
 import { createLeafFeature, createPointFeature, type Feature } from '../../domain/feature';
 import {
+  B191_ABSENT_YEAR,
+  B191_CHILD,
+  B191_PARENT_NAME,
+  B191_RETURNED_YEAR,
+  b191Root,
+} from '../../domain/hierarchy/fixtures-b191';
+import {
   asAnchorId,
   asFeatureId,
   asRingId,
@@ -29,6 +36,7 @@ import {
   type FeatureId,
   type VertexId,
 } from '../../domain/ids';
+import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { ownerLookupFromMap } from '../../domain/selection';
 import { getCalendar } from '../../domain/time/calendar';
@@ -2008,5 +2016,41 @@ describe('存在しない年の言い方は、月の付いた時点を月まで�
     );
     expect(screen.getByTestId('end-here-state')).toHaveTextContent('1500年5月');
     expect(screen.getByTestId('property-absent-year')).toHaveTextContent('1500年7月');
+  });
+});
+
+// B191: 上位領域がその年に存在しないとき、右の欄の上位領域の欄は最上位と出す。地物の引き方は合成ルート
+// （`shell/SidebarContent.tsx` の `featureLookupOf`）と同じく、いま見ている年の断面から引く。
+describe('PropertyPanel — その年に存在しない上位領域（B191）', () => {
+  const root = b191Root();
+  function renderAt(year: number) {
+    const store = createSessionStore<Record<string, never>>({
+      initialDomain: {},
+      initial: { mode: EDIT_MODE.Edit, activeFeature: B191_CHILD, currentTime: timePointYear(year) },
+    });
+    const sliceAt = (time: TimePoint) => effectiveStateAt(root, time, cal).features;
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={{
+          featureAt: (id) => sliceAt(store.getState().currentTime).find((f) => f.id === id) ?? null,
+          featureAtTime: (id, time) => sliceAt(time).find((f) => f.id === id) ?? null,
+        }}
+        anchorLookup={{ anchorSeriesOf: (id) => root.histories.find((h) => h.featureId === id)?.series ?? null }}
+        editDispatch={{ dispatchEdit: () => {} }}
+        calendar={cal}
+        ownerLookup={ownerLookupFromMap(new Map())}
+      />,
+    );
+  }
+
+  it('上位領域が存在しない年は、上位領域の欄が最上位', () => {
+    renderAt(B191_ABSENT_YEAR);
+    expect(screen.getByTestId('parent-value')).toHaveTextContent(PROPERTY_STRINGS.parentNone);
+  });
+
+  it('上位領域が戻った年は、上位領域の欄に上位領域の名前が出る', () => {
+    renderAt(B191_RETURNED_YEAR);
+    expect(screen.getByTestId('parent-value')).toHaveTextContent(B191_PARENT_NAME);
   });
 });

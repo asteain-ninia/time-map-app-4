@@ -108,6 +108,42 @@ export const POINT_CONTAINMENT_PREDICATES = ['pointInPolygon'];
 /** 走査の例外の注記。直前の行に `// 1 点の判定: 理由` と書く。 */
 export const FIRST_VERTEX_PROBE_NOTE = '1 点の判定:';
 
+// ---- §5.44 その年の上位領域は effectiveParentId で読む（B191） ----
+
+/**
+ * 画面（`src/ui`）と描画（`src/render`）の本体で、`.parentId` を生のまま読んでよいファイルと、その理由。
+ *
+ * 地物の記録の `parentId` は、上位領域がその年に存在しなくても上位領域を指したまま残る（B191 の所有者の答え
+ * 「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。年の断面で「その年の上位領域」を読む
+ * ときは `src/domain/hierarchy/effective-parent.ts` の `effectiveParentId`（か、それを通る `buildForest`）を使う。
+ * 生の値で足りるのは、記録どうしの比較・記録への写し・その年で引き直して居なければ落とす読み方だけで、その
+ * 理由をここに書く。走査は `src/test-support/test-lesson-rules.test.ts`。一覧に無いファイルで読むと落ち、
+ * 一覧にあるのに読まなくなったファイルも落ちる（一覧を実態に合わせる）。
+ *
+ * 名前で拾うので、地物でないもの（一覧の行・行き先・後の記録の所属）の `parentId` も当たる。
+ */
+export const RAW_PARENT_ID_READ_FILES = {
+  'src/ui/App.tsx':
+    '「終わったことにする」の断りの親の名前はその年で引き直す（featureByIdAt。居なければ記録の持ち主へ落ちる）。後の記録の所属（laterAffiliations）は、その記録の年で名前を引く',
+  'src/ui/add-settle-note.ts':
+    '描いた地物の記録の上位領域が、どこかの年に下位領域を持つ末端地物のまま残ったかを見る（年をまたぐ問いで、記録の所属で引く）',
+  'src/ui/add/snap-ports.ts':
+    '当たった面を指す地物がその年に居るかを見る（その面はその年に居るので実効と同じ）。断り文の親の名前はその年で引き直し、居なければ出さない。描いた形を含む面は effectiveParentId でたどる',
+  'src/ui/consistency-binding.ts':
+    '確定の前後の記録どうしの比較。下位領域を持つかを引くのはその年に居る地物だけなので、居ない親の id が集合に混じっても効かない',
+  'src/ui/discovery/FeatureLedger.tsx':
+    '選んだ地物の家族に親の id を足すだけ。その年に居ない親は一覧の行に無いので効かない（親子は森で引く）',
+  'src/ui/discovery/ledger-source.ts':
+    '一覧の材料へ記録の所属を写す（親子は森で引く）。代表点の子の束は集約地物の側から引くので、居ない親の束は使われない',
+  'src/ui/discovery/ledger.ts':
+    '同名の見分けの親の名前を、その年の一覧の行から引く。引けなければ「最上位」と出す',
+  'src/ui/property/PropertyPanel.tsx':
+    '上位領域の欄。名前はその年の地物で引き直し（featureAt）、居なければ最上位と出す',
+  'src/ui/property/anchor-diff.ts': '錨と錨の差分。記録どうしの比較なので生の値が正しい',
+  'src/ui/reparent/ParentTreePicker.tsx': '親選びの木の材料へ記録の所属を写す。木は森（buildForest）で組む',
+  'src/ui/reparent/carry-notice.ts': '行き先（CarryDestination）の上位領域。地物の記録ではなく、行き先はその年に居る',
+};
+
 // ---- §5.64 と §5.39 の走査 ----
 
 /** 走査の対象（リポジトリ直下からの相対パス）。 */
