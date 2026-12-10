@@ -121,6 +121,7 @@ import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import { appendSnapMark, type SnapMark } from '../snap-mark';
 import {
   collectRawIds,
   directDomainToReuse,
@@ -270,6 +271,7 @@ export function applyAddProposal(
     featureId,
     citedBodiesOf(anchor),
     existing === undefined ? root.histories : root.histories.filter((_, i) => i !== existing.index),
+    root.snapMarks ?? [],
     anchorTime,
     calendar ?? getCalendar(root.settings.calendarId),
   );
@@ -301,11 +303,12 @@ function followReusedVertices(
   featureId: FeatureId,
   candidates: ReadonlyMap<VertexId, WorldCoordinate>,
   others: readonly FeatureHistory[],
+  marks: readonly SnapMark[],
   anchorTime: TimePoint,
   calendar: Calendar,
 ): AnchorSeries {
   if (candidates.size === 0) return series;
-  const tracks = vertexTracksAfter(others, candidates, anchorTime, calendar);
+  const tracks = vertexTracksAfter(others, marks, candidates, anchorTime, calendar);
   return followVertexTracksIn(series, featureId, tracks, anchorTime, calendar);
 }
 
@@ -317,7 +320,7 @@ function citedBodiesOf(anchor: Anchor): ReadonlyMap<VertexId, WorldCoordinate> {
 /**
  * **T に書き換えた地物が引く頂点を、ほかの記録の後の年の動きに追わせる**（所有者の裁定 2026-11-08 午後。
  * 重なりの板で削った面を相手の頂点へ揃えるとき）。板の解決は削った面の輪を相手の頂点の id で組み直して T の
- * 錨に書く（溶接）。相手の頂点が T より後ろの年に動く・別の頂点へ付け替えられるなら、削った面もその年から
+ * 錨に書く（溶接）。相手の頂点が T より後ろの年に動く・別の頂点へ吸着し直されるなら、削った面もその年から
  * 一緒に動く ―― 利用者が自分で吸着したのと同じ扱い（{@link followReusedVertices} と同じ 1 本。§5.44）。
  * 以前は、後の年に動く相手の頂点は溶接せず、別の id で同じ場所に置いていたので、後の年に隙間か重なりが
  * できた。
@@ -328,10 +331,6 @@ function citedBodiesOf(anchor: Anchor): ReadonlyMap<VertexId, WorldCoordinate> {
  * 動きの列は **書き換える前の** `before` の全部の記録から採る（{@link vertexTracksAfter} の約束。書き換える前の
  * その地物自身の記録も入れる）。T に居なければ何もしない。一緒に動いた結果の重なり・自己交差は、呼ぶ側の確定の
  * 検査（重なりの板のやり直し・形の関門）が見る。純粋。
- *
- * 以前は、その地物がその年に引く頂点を全部追い、判定からその地物自身の記録を外していた。前から居る面を削ると、
- * 隣が後の年に削られて共有の頂点を落とし、同じ隣に別の頂点を入れただけの記録を付け替えと読み、触っていない
- * 後の年から別の頂点へ付け替えていた（B196。横断レビューのお手紙 2026-11-21 の指摘 1）。
  */
 export function followCitedVerticesAt(
   before: DomainProject,
@@ -359,6 +358,7 @@ export function followCitedVerticesAt(
     history.featureId,
     candidates,
     before.histories,
+    before.snapMarks ?? [],
     anchorTime,
     calendar,
   );
@@ -494,10 +494,8 @@ export function applySplitProposal(
     // boundary stays sewn); only unrelated private vertices are dropped, and every id `nf`
     // cites is present in the pool so no dangling refs result (単一真実源 剪定).
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
-    // 片が使い回した元の頂点（B136）が後の年に動くなら、片もその年から一緒に動く（B154。追加の吸着と同じ）。
-    // 動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。手順 1 で書き換えた継承先は、
-    // 片へ渡した頂点をもう引かないので、それを渡すと、隣が後の年にその頂点を落としただけの記録を付け替えと
-    // 読んでいた（B203。横断レビューのお手紙 2026-11-21 の疑い 8）。
+    // 片が使い回した元の頂点（B136）が後の年に動く・吸着し直されるなら、片もその年から一緒に動く（B154。追加の
+    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followReusedVertices(
@@ -505,6 +503,7 @@ export function applySplitProposal(
         nf.id,
         citedBodiesOf(newAnchor),
         root.histories.filter((h) => h.featureId !== nf.id),
+        root.snapMarks ?? [],
         anchorTime,
         calendar,
       ),
@@ -573,7 +572,52 @@ export function applySplitProposal(
     histories = restoreRecordedFrom(root.histories, histories, snapshot.inheritorFeatureId, carryUntil, calendar);
   }
 
-  return withHistories(root, histories);
+  // 7. 新しい片の上位領域の子の並びを揃える（F7）。
+  return syncParentsOfNewFeatures(
+    withHistories(root, histories),
+    snapshot.newFeatures ?? [snapshot.newFeature],
+    calendar,
+  );
+}
+
+/**
+ * **分割・穴あけで生まれた地物の上位領域の子の並び（`childIds`）を揃える**（F7）。新しい地物は元の地物の
+ * 上位領域を写す（FR-44）が、確定は上位領域の側の並びを書き換えないので、揃えないと読み込みの検査が
+ * 「子の並びの食い違い」と言い、開き直すと修復を聞かれる。揃え方は追加の後始末と同じ 1 本
+ * （{@link syncAggregateChildrenAfterAdd}。居候の上位領域は先に自分の系列へ起こし、自分の系列の全部の錨を
+ * 年ごとの実際の所属から作り直す）なので、後の年の錨の並びにも、その年に上位領域を指す新しい地物が載る。
+ *
+ * **揃える前に、上位領域とその錨の中に書かれた地物を全部、自分の系列へ起こす**（{@link materializeOwnSeries}。
+ * 居候している子を先に起こしてから集約地物の錨を書き換える、終わらせる確定と同じ型）。揃えると上位領域の錨は
+ * 新しい地物の年で割れる。錨の中に別の下位領域が書かれたままだと、その形が割った錨にも写り、後でその下位領域の
+ * 形を前の年で変えたとき、変えた形が割った年で止まって元の形に戻る（GPT の審査 1 回目）。
+ *
+ * 新しい地物は終わりを持たないので、上位領域が後の年に居なくなると、その年から居ない上位領域を指す
+ * （読み込みの検査の「上位領域が居ない」）。揃える前に、追加の後始末と同じく、上位領域が居ない区間だけ
+ * 所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も変えない。純粋。
+ */
+function syncParentsOfNewFeatures(
+  root: DomainProject,
+  newFeatures: readonly Feature[],
+  calendar: Calendar,
+): DomainProject {
+  const parentIds = new Set<FeatureId>();
+  for (const f of newFeatures) if (f.parentId !== undefined) parentIds.add(f.parentId);
+  if (parentIds.size === 0) return root;
+  let histories = materializeOwnSeries(root.histories, parentIds, calendar).histories;
+  histories = materializeOwnSeries(
+    histories,
+    [...parentIds].flatMap((id) => residentFeatureIds(histories, id)),
+    calendar,
+  ).histories;
+  histories = detachWhereParentAbsent(
+    histories,
+    newFeatures.map((f) => f.id),
+    calendar,
+  );
+  let current = histories === root.histories ? root : withHistories(root, histories);
+  for (const parentId of parentIds) current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
+  return current;
 }
 
 /**
@@ -1482,7 +1526,8 @@ export function applyDrillProposal(
       ? histories.map((h, i) => (i === newExists ? newHistory : h))
       : [...histories, newHistory];
 
-  return withHistories(root, histories);
+  // 3. 新しい地物の上位領域の子の並びを揃える（F7。分割と同じ 1 本）。
+  return syncParentsOfNewFeatures(withHistories(root, histories), [nf], calendar);
 }
 
 /** Swap the original's shape to the holed shape; throws if it is not a leaf (FR-45). */
@@ -2385,8 +2430,8 @@ export function applyAffiliationProposal(
       },
     );
     if (result.kind === 'failed') {
-      const { at, leaf, stage } = result.failure;
-      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage);
+      const { at, leaf, stage, contact } = result.failure;
+      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage, contact);
     }
     if (
       result.kind !== 'materialized' ||
@@ -2459,8 +2504,8 @@ export function applyAffiliationProposal(
       ...(ownedBefore !== undefined ? { reuseDirectDomainId: ownedBefore } : {}),
     });
     if (result.kind === 'failed') {
-      const { at, leaf, stage } = result.failure;
-      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage);
+      const { at, leaf, stage, contact } = result.failure;
+      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage, contact);
     }
     if (result.kind === 'materialized') histories = result.project.histories;
   }
@@ -2695,6 +2740,7 @@ export function applyEditProposal(
       ? new Map<VertexId, VertexTrack>()
       : vertexTracksAfter(
           root.histories,
+          root.snapMarks ?? [],
           new Map([[landing.pair.target, landing.targetBody.coordinate]]),
           anchorTime,
           calendar,
@@ -2726,10 +2772,30 @@ export function applyEditProposal(
       calendar,
     );
   }
-  if (landing !== undefined) {
-    histories = followVertexTracksAcross(root.histories, histories, tracks, anchorTime, calendar);
-  }
-  return withHistories(root, histories);
+  if (landing === undefined) return withHistories(root, histories);
+  histories = followVertexTracksAcross(root.histories, histories, tracks, anchorTime, calendar);
+  // **吸着の書き置きを残す**（B213。所有者の答え 2026-11-22、案 A）。この年に掴んだ頂点を引いていた記録は上で
+  // 全部吸着先へ付け替えた。前の年に掴んだ頂点へ吸着した地物を後から足したときも、後追い（`vertexTracksAfter`）が
+  // この書き置きを読んで同じ記録にする。辺に足したばかりの頂点は、ほかの記録が引いていないので残さない。
+  if (!landing.draggedExisted) return withHistories(root, histories);
+  return withSnapMark(withHistories(root, histories), landing, anchorTime, calendar);
+}
+
+/** 吸着の書き置き（T に掴んだ頂点を吸着先へ吸着した）を足したプロジェクト（B213）。 */
+function withSnapMark(
+  root: DomainProject,
+  landing: ShareLanding,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): DomainProject {
+  return {
+    ...root,
+    snapMarks: appendSnapMark(
+      root.snapMarks,
+      { at: anchorTime, from: landing.pair.dragged, to: landing.pair.target },
+      calendar,
+    ),
+  };
 }
 
 /**
@@ -2813,6 +2879,8 @@ function beforeBodiesAcrossHistories(
  *   続けて並ぶ輪が無い錨と、a・b の座標が T の時点と違う錨には入れずに先へ進む（B150 とその審査の
  *   指摘 1・2）。
  * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。
+ * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りは面情報だけに入れる。
+ *   {@link insertVertexIntoAreaEdge}）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
@@ -2823,6 +2891,7 @@ function applyEdgeInsertToHistories(
   movedVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  takes: (feature: Feature) => boolean = () => true,
 ): FeatureHistory[] {
   const added = movedVertices.find((v) => v.id === insert.vertexId);
   if (added === undefined) return [...histories];
@@ -2856,6 +2925,7 @@ function applyEdgeInsertToHistories(
   ): readonly Feature[] | null => {
     let changed = false;
     const next = features.map((f) => {
+      if (!takes(f)) return f;
       const out = insertEdgeVertexIntoContainers(f, startIds, endIds, seamIds, seam, store);
       if (out !== f) changed = true;
       return out;
@@ -2869,8 +2939,8 @@ function applyEdgeInsertToHistories(
     const resolution = resolveAt(series, anchorTime, calendar);
     if (
       resolution.kind === 'present' &&
-      resolution.entry.anchor.snapshot.features.some((f) =>
-        containersTakingEdgeVertex(f, startIds, endIds, seamIds),
+      resolution.entry.anchor.snapshot.features.some(
+        (f) => takes(f) && containersTakingEdgeVertex(f, startIds, endIds, seamIds),
       )
     ) {
       series = applyPastEdit(
@@ -2906,7 +2976,7 @@ function applyEdgeInsertToHistories(
     // 入れる錨の形は、T の時点で足した（置いた）頂点がそのまま入った形になる（直す前と同じ）。
     series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap) => {
       if (!mayHoldEdge(snap.vertices)) return null;
-      if (!snap.features.some((f) => containersHaveEdge(f, startIds, endIds, seamIds))) {
+      if (!snap.features.some((f) => takes(f) && containersHaveEdge(f, startIds, endIds, seamIds))) {
         return null;
       }
       if (!edgeEndsUnmoved(snap.vertices, insert.startVertexId, insert.endVertexId, endsAtT)) return null;
@@ -2916,6 +2986,33 @@ function applyEdgeInsertToHistories(
     });
     return series === history.series ? history : { featureId: history.featureId, series };
   });
+}
+
+/**
+ * 重なりのダイアログの削りで、削った面の頂点 `vertex` が優先した面の辺 a–b の途中に乗ったとき、その辺にも同じ
+ * 頂点を入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。入れ方は辺に頂点を足す
+ * 確定と同じ 1 本（{@link applyEdgeInsertToHistories}。T の時点の錨に入れ、端が動いていない後ろの錨へも引き継ぐ。
+ * 同じ辺を引くほかの面情報 ―― 上位領域の直轄領など ―― にも入る）。**面情報だけに入れる**（線情報と面情報が頂点を
+ * 共有する仕組みは外すと決まった。所有者の決定 2026-11-23）。
+ *
+ * 純関数。変化の無い履歴は同じ値を返す。
+ */
+export function insertVertexIntoAreaEdge(
+  histories: readonly FeatureHistory[],
+  edge: { readonly startVertexId: VertexId; readonly endVertexId: VertexId },
+  vertex: Vertex,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): FeatureHistory[] {
+  return applyEdgeInsertToHistories(
+    histories,
+    { startVertexId: edge.startVertexId, endVertexId: edge.endVertexId, vertexId: vertex.id },
+    undefined,
+    [vertex],
+    anchorTime,
+    calendar,
+    (f) => f.kind === FEATURE_KIND.Leaf,
+  );
 }
 
 /** 辺の両端 a・b の、T の時点の座標（確定後の T の写しから引く。無ければ提案の頂点から。どちらにも無ければ undefined）。 */
@@ -3082,6 +3179,11 @@ interface ShareLanding {
   readonly targetBody: Vertex;
   /** 掴んだ頂点を吸着先の座標へ置き直した、提案の頂点の一覧。 */
   readonly movedVertices: readonly Vertex[];
+  /**
+   * 掴んだ頂点が、確定の前からその年の記録にある頂点か（辺に足したばかりの頂点は、ほかの記録が引いていないので
+   * 偽）。真なら吸着の書き置きを残す（B213）。
+   */
+  readonly draggedExisted: boolean;
 }
 
 /**
@@ -3102,6 +3204,7 @@ function resolveShareLanding(
   if (pair === undefined || pair.dragged === pair.target) return undefined;
   const { dragged, target } = pair;
   let held: Vertex | undefined;
+  let draggedExisted = false;
   const assertKeepsContainers = (feature: Feature): void => {
     for (const { ids } of vertexIdLists(feature)) {
       if (ids.includes(dragged) && ids.includes(target)) {
@@ -3116,6 +3219,7 @@ function resolveShareLanding(
     const { features, vertices } = resolution.entry.anchor.snapshot;
     for (const feature of features) assertKeepsContainers(feature);
     held ??= getVertex(vertices, target);
+    draggedExisted ||= getVertex(vertices, dragged) !== undefined;
   }
   const draggedBody = snapshot.vertices.find((v) => v.id === dragged);
   const targetBody =
@@ -3127,6 +3231,7 @@ function resolveShareLanding(
     movedVertices: snapshot.vertices.map((v) =>
       v.id === dragged ? createVertex(dragged, targetBody.coordinate) : v,
     ),
+    draggedExisted,
   };
 }
 
@@ -3194,27 +3299,19 @@ interface VertexState {
 
 /**
  * `targets`（頂点 id → T の時点の座標）のそれぞれが **T より後ろのどれかの錨で本当に動く**（同じ id を
- * 別の座標で持つ）年と動いた先の座標、**別の頂点へ付け替えられる**（吸着し直される）年と付け替え先の id・
- * 座標を、年の昇順に集める（吸着先の「後の年の動き」の列。所有者の裁定 2026-11-08: 吸着した頂点は吸着先が
- * 後の年に動けばその年から先も一緒に動く。同日午後の答え: 吸着先が後の年に別の頂点へ吸着し直されても
- * ついて行く）。付け替えの後は付け替え先の id を追う（その id がさらに動く・付け替えられるのにも追う）。
- * 同じ座標のまま続く錨は変化点にならず、動かない頂点は結果に入らない。「頂点」で引いた吸着（G1）、追加の
- * 道具と分けるの新しい片（B154）、辺に足した頂点の吸着、重なりの板の溶接が、同じこの 1 本を使う（§5.44）。
- * 純粋。
+ * 別の座標で持つ）年と動いた先の座標、**別の頂点へ吸着し直される**年と吸着先の id・座標を、年の昇順に集める
+ * （吸着先の「後の年の動き」の列。所有者の裁定 2026-11-08: 吸着した頂点は吸着先が後の年に動けばその年から先も
+ * 一緒に動く。同日午後の答え: 吸着先が後の年に別の頂点へ吸着し直されてもついて行く）。吸着し直しの後は吸着先の
+ * id を追う（その id がさらに動く・吸着し直されるのにも追う）。同じ座標のまま続く錨は変化点にならず、動かない
+ * 頂点は結果に入らない。「頂点」で引いた吸着（G1）、追加の道具と分けるの新しい片（B154）、辺に足した頂点の吸着、
+ * 重なりの板の溶接が、同じこの 1 本を使う（§5.44）。純粋。
  *
- * **付け替えの読み方**: 付け替えの確定は、その id を引く全部の記録のその年の錨から古い id を消し、同じ場所に
- * 新しい id を入れる（{@link applyVertexRemapToHistories}）。だから、ある履歴の前の錨がその id を引いていて、
- * 次の錨が引いておらず、同じ地物の同じ輪（線）の同じ隣（前後の頂点が同じ）に別の id が 1 つだけ入っている
- * なら、それが付け替え先である（点はその頂点そのもの）。見つからない・候補が 2 つ以上ある・同じ年のほかの
- * 履歴がまだ古い id を持っている（付け替えの確定ではない）なら追わない（記録が食い違わない側に倒す）。
- * もう 1 つ、**付け替え先は吸着先の地物にも引かれている**: その年に新しい id を引く地物のどれかが、その年の
- * 直前に古い id を引いていなかった（吸着先の面。前から居ても、その年に生まれても、空きのあとに戻っても）ことを
- * 求める。新しい id を引くのが直前に古い id を引いていた地物だけなら、利用者がその頂点を消して同じ所に頂点を
- * 置き直した記録（共有の辺の両側から消して辺に足した形、別の輪に前からある頂点を使って描き直した形も）として、
- * 付け替えと読まない。同じ面の別の輪の頂点への吸着し直しは、この描き直しと見分けられないので追わない（記録が
- * 食い違わない側）。系列の 1 つ前の錨が空きの手前で終わっているなら、その年の違いは付け替えの候補にしない。頂点の削除の確定は引かれなくなった体を落とす（B204）ので、
- * 消した跡の体ではこの 2 つを見分けられない（GPT の審査 2026-11-22）。隣が板で削られ、相手の新しい面の頂点を
- * 同じ所に引いた記録は、相手の面が古い id を引いていないので付け替えと読む（現状.md の (1b)）。
+ * **吸着し直しは書き置き（`marks`。`domain/snap-mark.ts`）だけで読む**（B213。所有者の答え 2026-11-22、案 A）。
+ * 書き置き「`at` の年に `from` を `to` へ吸着した」は、追っている頂点のその年の手前の id が `from` なら、その年から
+ * `to` を、その年に `to` を引く記録の座標で持つ、と読む。同じ年の書き置きは確定の順にたどる（d→e のあとの e→f
+ * なら f。隣り合う 2 頂点のそれぞれの吸着し直しは 1 つずつ）。行き着いた頂点をその年に引く記録が無い（吸着先が
+ * 後で消えた）なら読まない（座標が決まらない）。以前は記録の形（前の錨に居た頂点が消え、同じ隣に別の頂点が入った）から推し量って
+ * いたが、同じ形が描き直し・頂点の削除・板の削りからも生まれ、面地物を描いた順番で結果が変わった。
  *
  * 錨ごとに、頂点表と追っている id の小さいほうを歩く（分けた片のように頂点の多い地物でも、全部の錨の頂点表を
  * 1 度ずつ見るだけで済む）。整った記録では、同じ年に同じ id を持つ履歴はどれも同じ座標を持つ（読み込みの検査が
@@ -3223,24 +3320,29 @@ interface VertexState {
  */
 function vertexTracksAfter(
   histories: readonly FeatureHistory[],
+  marks: readonly SnapMark[],
   targets: ReadonlyMap<VertexId, WorldCoordinate>,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): Map<VertexId, VertexTrack> {
   const out = new Map<VertexId, VertexTrack>();
   if (targets.size === 0) return out;
-  // T より後ろの錨を全部集め、年の昇順に並べる（同じ年は履歴の順。付け替えは年ごとにまとめて読む）。
-  const later: { readonly entry: AnchorEntry; readonly prev: AnchorEntry | undefined }[] = [];
+  // T より後ろの錨と書き置きを集め、年の昇順に並べる（同じ年は、錨は履歴の順、書き置きは確定の順。書き置きは
+  // 年の昇順で持っているが、読み込んだファイルの並びは確かめていないので、ここでも安定に並べ直す）。
+  const later: AnchorEntry[] = [];
   for (const history of histories) {
-    history.series.entries.forEach((entry, i, entries) => {
-      if (compareTime(entry.start, anchorTime, calendar) > 0) later.push({ entry, prev: entries[i - 1] });
-    });
+    for (const entry of history.series.entries) {
+      if (compareTime(entry.start, anchorTime, calendar) > 0) later.push(entry);
+    }
   }
-  if (later.length === 0) return out;
-  later.sort((a, b) => compareTime(a.entry.start, b.entry.start, calendar));
+  const laterMarks = marks
+    .filter((m) => compareTime(m.at, anchorTime, calendar) > 0)
+    .sort((a, b) => compareTime(a.at, b.at, calendar));
+  if (later.length === 0 && laterMarks.length === 0) return out;
+  later.sort((a, b) => compareTime(a.start, b.start, calendar));
 
-  // 追っている頂点の今の姿（T の id → 今の id と座標）と、その逆引き（今の id → T の id の列。付け替えで 2 つの
-  // 追っている頂点が同じ id に合流することがある。GPT の審査 2）。
+  // 追っている頂点の今の姿（T の id → 今の id と座標）と、その逆引き（今の id → T の id の列。吸着し直しで 2 つの
+  // 追っている頂点が同じ id に合流することがある）。
   const current = new Map<VertexId, VertexState>();
   const byCurrent = new Map<VertexId, VertexId[]>();
   const link = (id: VertexId, origin: VertexId): void => {
@@ -3284,63 +3386,36 @@ function vertexTracksAfter(
     return held;
   };
   /**
-   * その年に効いている全記録の地物が引いている id の集合（付け替えの候補が出た年だけ、履歴ごとに 1 度解決して
-   * 作る。GPT の審査 5 と 2 回目の 1・2）。見るのは地物の引用で、頂点表に残っているだけの体（引かれていない体。
-   * 頂点の削除の確定は落とす＝B204 だが、外から来た記録には残りうる）は数えない。どれかがまだ古い id を
-   * 引いていれば、付け替えの確定ではない。
+   * `at` の年に `id` を引く記録の、その頂点の座標（その年に効いている錨の、地物が引いている体）。無ければ
+   * undefined。書き置きが追っている頂点に当たったときだけ呼ぶ。
    */
-  const citedIdsAt = (at: TimePoint): ReadonlySet<VertexId> => {
-    const cited = new Set<VertexId>();
+  const citedBodyAt = (at: TimePoint, id: VertexId): WorldCoordinate | undefined => {
     for (const h of histories) {
       const r = resolveAt(h.series, at, calendar);
       if (r.kind !== 'present') continue;
-      for (const f of r.entry.anchor.snapshot.features) for (const id of referencedVertexIds(f)) cited.add(id);
+      const { features, vertices } = r.entry.anchor.snapshot;
+      const body = getVertex(vertices, id);
+      if (body !== undefined && features.some((f) => referencedVertexIds(f).includes(id))) return body.coordinate;
     }
-    return cited;
-  };
-  /**
-   * `at` の年に `to` を引く地物のどれかが吸着先の地物か（上の注記の「もう 1 つ」）。吸着先の地物とは、その年の
-   * 直前に `from` を引いていなかった地物。その年より前に始まった錨の地物は、直前も同じものを引いている（`from` を
-   * 引いていれば `citedIdsAt` が先に止める）。その年に始まる錨の地物は、同じ系列の 1 つ前の錨の同じ地物を見る
-   * （1 つ前が無い・その年の手前で終わっている・その地物が居ないなら、直前は居なかった。GPT の 2 回目の審査 1）。
-   *
-   * 直前に `from` も `to` も引いていた地物（同じ面の別の輪の頂点への吸着し直し、別の輪で `from` も共有していた
-   * 面への吸着し直し）は吸着先と数えない。記録の形が、別の輪に前からある頂点を使って輪を描き直した形と同じで
-   * 見分けられず、描き直しを付け替えと読むと触っていない年の形が変わるので、追わない側に倒す（GPT の 3 回目の
-   * 審査 1。2 回目の審査 2 の形はこのため追わない）。
-   */
-  const citedAnewAt = (at: TimePoint, to: VertexId, from: VertexId): boolean => {
-    for (const h of histories) {
-      const r = resolveAt(h.series, at, calendar);
-      if (r.kind !== 'present') continue;
-      const startsNow = compareTime(r.entry.start, at, calendar) === 0;
-      const prev = startsNow ? h.series.entries[h.series.entries.indexOf(r.entry) - 1] : undefined;
-      const prevReaches = prev !== undefined && (prev.end === null || compareTime(prev.end, at, calendar) >= 0);
-      for (const f of r.entry.anchor.snapshot.features) {
-        if (!referencedVertexIds(f).includes(to)) continue;
-        if (!startsNow) return true;
-        const before = prevReaches ? prev.anchor.snapshot.features.find((x) => x.id === f.id) : undefined;
-        if (before === undefined) return true;
-        if (!referencedVertexIds(before).includes(from)) return true;
-      }
-    }
-    return false;
+    return undefined;
   };
 
   let i = 0;
-  while (i < later.length) {
-    const year = later[i]!.entry.start;
-    let j = i;
-    while (j < later.length && compareTime(later[j]!.entry.start, year, calendar) === 0) j += 1;
-    const group = later.slice(i, j);
-    i = j;
+  let k = 0;
+  while (i < later.length || k < laterMarks.length) {
+    const nextEntry = later[i]?.start;
+    const nextMark = laterMarks[k]?.at;
+    const year =
+      nextEntry === undefined
+        ? nextMark!
+        : nextMark === undefined || compareTime(nextEntry, nextMark, calendar) <= 0
+          ? nextEntry
+          : nextMark;
     // 1. 同じ id の座標の変化。
-    const heldThisYear = new Map<AnchorEntry, ReadonlyMap<VertexId, VertexId>>();
-    for (const { entry } of group) {
-      const store = entry.anchor.snapshot.vertices;
-      const held = heldIn(store);
-      heldThisYear.set(entry, held);
-      for (const [origin, id] of held) {
+    while (i < later.length && compareTime(later[i]!.start, year, calendar) === 0) {
+      const store = later[i]!.anchor.snapshot.vertices;
+      i += 1;
+      for (const [origin, id] of heldIn(store)) {
         const now = current.get(origin)!;
         const body = getVertex(store, id)!;
         if (now.id === id && !quantizedEqual(body.coordinate, now.coordinate)) {
@@ -3348,31 +3423,19 @@ function vertexTracksAfter(
         }
       }
     }
-    // 2. 付け替え: 前の錨が持っていて、この年の錨が持たない頂点の、同じ隣に入った別の id。前の錨が持つ id は
-    //    **この年の手前の今の id** で見る（T 以前の錨でも、前の年に付け替えられた後の錨でも同じ。GPT の審査 3）。
-    const replacements = new Map<VertexId, VertexState | null>();
-    for (const { entry, prev } of group) {
-      // 1 つ前の錨がこの年の手前で終わっている（空きのあとに戻った）なら、空きの前の姿と比べない。付け替えの
-      // 確定はその年に居る記録しか書き換えないので、空きをまたいだ違いは付け替えではない（GPT の 3 回目の審査 2）。
-      if (prev === undefined || (prev.end !== null && compareTime(prev.end, year, calendar) < 0)) continue;
-      const nowHeld = heldThisYear.get(entry)!;
-      let finder: ReplacementFinder | undefined;
-      for (const [origin, before] of heldIn(prev.anchor.snapshot.vertices)) {
-        if (nowHeld.has(origin) || replacements.get(origin) === null) continue;
-        finder ??= replacementFinder(prev.anchor.snapshot, entry.anchor.snapshot);
-        const found = finder(before);
-        const known = replacements.get(origin);
-        if (known === undefined) replacements.set(origin, found);
-        else if (known !== null && (found === null || found.id !== known.id)) replacements.set(origin, null);
-      }
+    // 2. 吸着し直し: この年の書き置きを確定の順にたどり（d→e のあとの e→f は f まで）、行き着いた id を、その年に
+    //    その id を引く記録の座標で持つ。途中の id（e）はその年にはもう誰も引いていない。
+    const reached = new Map<VertexId, VertexId>();
+    while (k < laterMarks.length && compareTime(laterMarks[k]!.at, year, calendar) === 0) {
+      const mark = laterMarks[k]!;
+      k += 1;
+      for (const origin of byCurrent.get(mark.from) ?? []) if (!reached.has(origin)) reached.set(origin, mark.to);
+      for (const [origin, id] of reached) if (id === mark.from) reached.set(origin, mark.to);
     }
-    let citedNow: ReadonlySet<VertexId> | undefined;
-    for (const [origin, to] of replacements) {
-      if (to === null) continue;
-      citedNow ??= citedIdsAt(year);
-      const from = current.get(origin)!.id;
-      if (citedNow.has(from) || !citedAnewAt(year, to.id, from)) continue;
-      note(origin, { start: year, id: to.id, coordinate: to.coordinate });
+    for (const [origin, id] of reached) {
+      if (id === current.get(origin)!.id) continue;
+      const coordinate = citedBodyAt(year, id);
+      if (coordinate !== undefined) note(origin, { start: year, id, coordinate });
     }
   }
   for (const [origin, list] of moves) {
@@ -3386,91 +3449,6 @@ function vertexTracksAfter(
 function citationLists(feature: Feature): readonly EdgeBearingList[] {
   if (feature.kind === FEATURE_KIND.Point) return [{ ids: [(feature as PointFeature).vertexId], closed: false }];
   return vertexIdLists(feature);
-}
-
-/** `before` の錨で引いていた id から、`after` の錨でその id の代わりに入った id と体を引く口。無ければ null。 */
-type ReplacementFinder = (id: VertexId) => VertexState | null;
-
-/** 並びの中の 1 つの頂点の居場所（地物・並びの種類・前後の隣・その並びの id の集合）。 */
-interface SlotOf {
-  readonly featureId: FeatureId;
-  readonly closed: boolean;
-  readonly p: VertexId | undefined;
-  readonly q: VertexId | undefined;
-  readonly ids: ReadonlySet<VertexId>;
-}
-
-/**
- * 錨の組（`before` → `after`）の付け替えの読み方（{@link vertexTracksAfter}）: `before` で `id` を引いていた地物が、
- * `after` で同じ隣（前後の頂点）に 1 つだけ入れている、前にその並びに無かった別の id とその体。無い・2 つ以上
- * ある・体が無いなら null。呼ぶのは `after` がその id を持たないときだけ。
- *
- * 索引は組ごとに 1 度だけ作る（前の錨: id → 居場所、後の錨: 地物ごとに「前後の隣 → 候補」）ので、後の錨で多くの
- * 頂点が消えていても、消えた頂点の数と並びの長さの和で済む（GPT の審査 6）。
- */
-function replacementFinder(before: AnchorSnapshot, after: AnchorSnapshot): ReplacementFinder {
-  // 鍵は衝突しない符号化で作る（id に区切りの文字が入っていても隣の組を取り違えない。GPT の 2 回目の審査 3）。
-  const keyOf = (closed: boolean, p: VertexId | undefined, q: VertexId | undefined): string =>
-    JSON.stringify([closed, p ?? null, q ?? null]);
-  let slots: Map<VertexId, SlotOf[]> | undefined;
-  const slotsOf = (id: VertexId): readonly SlotOf[] => {
-    if (slots === undefined) {
-      slots = new Map();
-      for (const feature of before.features) {
-        for (const { ids, closed } of citationLists(feature)) {
-          const n = ids.length;
-          const set = new Set(ids);
-          for (let k = 0; k < n; k += 1) {
-            const p = closed ? ids[(k - 1 + n) % n] : ids[k - 1];
-            const q = closed ? ids[(k + 1) % n] : ids[k + 1];
-            const own = ids[k]!;
-            if (p === own || q === own) continue;
-            const list = slots.get(own);
-            const slot: SlotOf = { featureId: feature.id, closed, p, q, ids: set };
-            if (list === undefined) slots.set(own, [slot]);
-            else list.push(slot);
-          }
-        }
-      }
-    }
-    return slots.get(id) ?? [];
-  };
-  const afterById = new Map(after.features.map((f) => [f.id, f]));
-  const indexes = new Map<FeatureId, Map<string, VertexId[]>>();
-  const indexOf = (feature: Feature): Map<string, VertexId[]> => {
-    let index = indexes.get(feature.id);
-    if (index !== undefined) return index;
-    index = new Map();
-    for (const { ids, closed } of citationLists(feature)) {
-      const m = ids.length;
-      for (let x = 0; x < m; x += 1) {
-        const p = closed ? ids[(x - 1 + m) % m] : ids[x - 1];
-        const q = closed ? ids[(x + 1) % m] : ids[x + 1];
-        for (const key of [keyOf(closed, p, q), keyOf(closed, q, p)]) {
-          const list = index.get(key);
-          if (list === undefined) index.set(key, [ids[x]!]);
-          else list.push(ids[x]!);
-        }
-      }
-    }
-    indexes.set(feature.id, index);
-    return index;
-  };
-  return (id) => {
-    const found = new Set<VertexId>();
-    for (const slot of slotsOf(id)) {
-      const next = afterById.get(slot.featureId);
-      if (next === undefined) continue;
-      for (const candidate of indexOf(next).get(keyOf(slot.closed, slot.p, slot.q)) ?? []) {
-        // 前から同じ並びに居た id は付け替え先ではない（4 角の輪では向かいの角が同じ隣を持つ）。
-        if (candidate !== id && !slot.ids.has(candidate)) found.add(candidate);
-      }
-    }
-    if (found.size !== 1) return null;
-    const [to] = found;
-    const body = getVertex(after.vertices, to!);
-    return body === undefined ? null : { id: to!, coordinate: body.coordinate };
-  };
 }
 
 /** その頂点が `at` の年に持つべき id と座標（`at` 以前の最後の変化点。無ければ T の id と座標）。 */
