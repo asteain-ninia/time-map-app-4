@@ -1,0 +1,130 @@
+// B231 — いくつもの面を 1 つの経度の枠へ載せる基準（`commonLonFrame`）と、その枠への載せ方
+// （`placeInLonFrame`・`isInLonFrameWindow`）。
+//
+// 基準は面の並びによらず 1 つに決まり、一周しない集まりでは、どの片も基準 ±180 度の窓に収まる。
+// 期待値はどれも、手で組んだ形から書いている（実装の出力を写さない）。
+
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import type { GeoMultiPolygon } from '../geometry/index';
+import {
+  LON_FRAME_WRAP_SHIFTS,
+  LONGITUDE_PERIOD,
+  commonLonFrame,
+  isInLonFrameWindow,
+  placeInLonFrame,
+  wrapLonDeg,
+} from './index';
+
+const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
+
+/** 連続の経度で書いた四角を、保存される経度（代表区間へ畳んだ値）で返す。辺は 30 度ごとに点を打つ。 */
+function storedBox(west: number, south: number, east: number, north: number): WorldCoordinate[] {
+  const out: WorldCoordinate[] = [];
+  const steps = Math.max(1, Math.ceil((east - west) / 30));
+  const at = (i: number): number => west + ((east - west) * i) / steps;
+  for (let i = 0; i < steps; i += 1) out.push(c(at(i), south));
+  out.push(c(east, south), c(east, north));
+  for (let i = steps - 1; i > 0; i -= 1) out.push(c(at(i), north));
+  out.push(c(west, north));
+  return out.map((p) => c(wrapLonDeg(p.lon), p.lat));
+}
+
+const area = (west: number, east: number, south = 0, north = 10): GeoMultiPolygon => [
+  [storedBox(west, south, east, north)],
+];
+
+/** 載せたあとの、全部の片の経度の範囲。 */
+function lonRange(placed: readonly GeoMultiPolygon[]): { min: number; max: number } {
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const mp of placed) {
+    for (const piece of mp) {
+      for (const p of piece[0] ?? []) {
+        min = Math.min(min, p.lon);
+        max = Math.max(max, p.lon);
+      }
+    }
+  }
+  return { min, max };
+}
+
+describe('commonLonFrame: 面の集まりに共通の経度の基準', () => {
+  it('覆わない最も広い区間の真裏を基準にする', () => {
+    // 覆うのは 0〜100 と 200〜250。覆わない区間は 100〜200（幅 100）と 250〜360（幅 110）。
+    // 広いほう（250〜360、中央 305）の真裏 125 が基準。
+    expect(commonLonFrame([area(0, 100), area(200, 250)])).toEqual({ ref: 125, wraps: false });
+  });
+
+  it('継ぎ目をまたぐ面でも、覆わない区間で基準を決める', () => {
+    // 170〜200（保存は 170〜-160）と -100〜-80。覆わない区間は -160〜-100（60）と -80〜170（250）。
+    // 広いほうの中央 45 の真裏 -135。
+    const frame = commonLonFrame([area(170, 200), area(-100, -80)]);
+    expect(frame.wraps).toBe(false);
+    expect(frame.ref).toBe(-135);
+  });
+
+  it('同じ幅の区間が 2 つあれば、経度の小さいほうを選ぶ（並びで変わらない）', () => {
+    // 0〜10 と 180〜190。覆わない区間は 10〜180 と 190〜360（どちらも 170）。経度の小さいほう
+    // （-170 から始まる 190〜360）の中央 -85 の真裏 95。
+    expect(commonLonFrame([area(0, 10), area(180, 190)])).toEqual({ ref: 95, wraps: false });
+    expect(commonLonFrame([area(180, 190), area(0, 10)])).toEqual({ ref: 95, wraps: false });
+  });
+
+  it('接する面のあいだには区間を作らない', () => {
+    // -180〜0 と 0〜180 は一周を覆う。
+    expect(commonLonFrame([area(-180, 0), area(0, 180)]).wraps).toBe(true);
+    // 120 度ずつ 3 枚（継ぎ目をまたぐものを含む）。
+    expect(commonLonFrame([area(100, 220), area(220, 340), area(-20, 100)]).wraps).toBe(true);
+  });
+
+  it('1 枚で一周する面と、極を覆う面は一周とする', () => {
+    expect(commonLonFrame([area(-180, 180, -90, -65), area(0, 10)])).toEqual({ ref: 0, wraps: true });
+    expect(commonLonFrame([area(-180, 180, 65, 90)])).toEqual({ ref: 0, wraps: true });
+  });
+
+  it('空の集まりは基準 0 の窓', () => {
+    expect(commonLonFrame([])).toEqual({ ref: 0, wraps: false });
+    expect(commonLonFrame([[]])).toEqual({ ref: 0, wraps: false });
+  });
+
+  it('でたらめな面の集まり: 並びを変えても同じ基準で、一周しなければ全部の片が窓に収まる（性質）', () => {
+    const areaArb = fc
+      .record({ west: fc.integer({ min: -180, max: 179 }), width: fc.integer({ min: 1, max: 200 }) })
+      .map(({ west, width }) => area(west, west + width));
+    fc.assert(
+      fc.property(fc.array(areaArb, { minLength: 1, maxLength: 8 }), (areas) => {
+        const frame = commonLonFrame(areas);
+        expect(commonLonFrame([...areas].reverse())).toEqual(frame);
+        if (frame.wraps) return;
+        const { min, max } = lonRange(placeInLonFrame(areas, frame));
+        expect(min).toBeGreaterThanOrEqual(frame.ref - LONGITUDE_PERIOD / 2);
+        expect(max).toBeLessThanOrEqual(frame.ref + LONGITUDE_PERIOD / 2);
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+describe('placeInLonFrame・isInLonFrameWindow: 枠への載せ方', () => {
+  it('一周しない枠では、面ごとに 1 つずつ載せる', () => {
+    const areas = [area(170, 200), area(-100, -80)];
+    const placed = placeInLonFrame(areas, commonLonFrame(areas));
+    expect(placed).toHaveLength(2);
+    // 基準 -135 の窓（-315〜45）に、170〜200 は -190〜-160 として入る。
+    expect(lonRange([placed[0]!])).toEqual({ min: -190, max: -160 });
+    expect(lonRange([placed[1]!])).toEqual({ min: -100, max: -80 });
+  });
+
+  it('一周する枠では、面ごとに ±360 度の写しを並べ、窓に中央がある片だけを窓の中と言う', () => {
+    const areas = [area(-180, 180, -90, -65)];
+    const frame = commonLonFrame(areas);
+    const placed = placeInLonFrame(areas, frame);
+    expect(placed).toHaveLength(LON_FRAME_WRAP_SHIFTS.length);
+    expect(lonRange(placed)).toEqual({ min: -540, max: 540 });
+    const inWindow = placed.filter((mp) => isInLonFrameWindow(mp[0]!, frame));
+    expect(inWindow).toEqual([placed[1]]);
+  });
+});

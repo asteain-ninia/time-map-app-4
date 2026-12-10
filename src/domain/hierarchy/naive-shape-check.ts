@@ -4,6 +4,10 @@
 // 集合演算に通す）、和の穴から下位領域自身の穴を引いた残りを隙間とする。前の検査の結果は使い回さない。
 // 本体の検査を速くしても同じ違反を返すことを、これと突き合わせて見る
 // （`validate.reference.test.ts`、`deletion/eligibility.reference.test.ts`）。
+//
+// 足すたびに整列の基準経度を取り直すので、下位領域の全体が経度 210 度を超える集約地物では、並びに
+// よって本当の隙間を見落とす（B231。本体は基準を集約地物ごとに 1 つ決める）。突き合わせはそれより
+// 狭い入力で行う。
 
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import { subdivideLongEdges } from '../geo/long-edge';
