@@ -27,7 +27,11 @@
 
 import { createBasicAttributes, envelopeOfPeriods, type BasicAttributes, type ColorInfo } from '../attributes';
 import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinate } from '../geo/index';
-import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
+import {
+  countLongEdgesInMultiPolygon,
+  subdivideLongEdges,
+  withDroppedPointsRestored,
+} from '../geo/long-edge';
 import { vertexCoordKey } from '../vertex-weld';
 import { union, BOOLEAN_OP_STATUS } from '../geometry/boolean-ops';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
@@ -324,23 +328,9 @@ function unionLeafShapes(
     const ref = acc.length > 0 ? referenceLonForMultiPolygon(kept) : referenceLonForMultiPolygon(area);
     const merged = union(alignMultiPolygon(kept, ref), alignMultiPolygon(area, ref));
     if (merged.status === BOOLEAN_OP_STATUS.Rejected) return { ok: false };
-    acc = withDroppedPointsRestored(merged.result, keepPoints);
+    acc = withDroppedPointsRestored([merged.result], keepPoints)[0]!;
   }
   return { ok: true, area: acc };
-}
-
-/**
- * 和の結果に長い辺があれば、和が消した一直線上の元の頂点を元の座標で辺へ挿し直す（B265。分け残しの
- * `subtractAcrossSeam` と同じ作法）。対象の末端はどれも長い辺を持たないので、和の長い辺は和が途中の
- * 頂点を消してできたもので、挿し直すと消える（南極点の行で世界を一周する面と隣の結合）。同じ座標へ
- * 戻すので、頂点の使い回し（{@link buildExistingSeed}）で同じ id に当たる。長い辺が無い和は挿し直さない
- * （普通の結合の頂点の数を変えない）。
- */
-function withDroppedPointsRestored(
-  mp: GeoMultiPolygon,
-  keepPoints: readonly WorldCoordinate[],
-): GeoMultiPolygon {
-  return countLongEdgesInMultiPolygon(mp) > 0 ? restoreDroppedPoints(mp, keepPoints) : mp;
 }
 
 /**

@@ -30,13 +30,14 @@
 
 import { type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, referenceLonForMultiPolygon, unwrapRingAnchored } from '../geo/index';
-import { countLongEdgesInMultiPolygon } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, withDroppedPointsRestored } from '../geo/long-edge';
 import {
   difference,
   intersection,
   isMultiPolygonEmpty,
   isOk,
   pointInPolygon,
+  quantizeCoordinate,
   POINT_LOCATION,
   type PointLocation,
   ringSelfIntersects,
@@ -259,8 +260,13 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.InvalidShape);
   }
 
-  const holedOriginal = holed.result;
-  const newRegion = carved.result;
+  // 集合演算が一直線上の途中の頂点を消して長い辺ができたら、元の面と範囲の点を両方の面へ挿し直す
+  // （B273。南極点の行で世界を一周する面。合体（結合）・分割と同じ 1 本）。両方へ戻すのは、穴の縁を
+  // 共有するため。長い辺が無ければ変わらない。範囲の点は格子の上へ丸めて渡す（結果は格子の上にある）。
+  const [holedOriginal, newRegion] = withDroppedPointsRestored(
+    [holed.result, carved.result],
+    [...targetMp.flat(2), ...regionPts.map(quantizeCoordinate)],
+  ) as [GeoMultiPolygon, GeoMultiPolygon];
 
   // Both sides must be non-empty: an empty carved region means the region did not
   // overlap the interior; an empty holed-original means the region consumed the
@@ -275,7 +281,8 @@ export function checkDrillable(
   }
 
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
-  // なるので、確定させずにここで断る。見ているのは `targetMp` / `regionPts` と同じ **連続
+  // なるので、確定させずにここで断る。ここに届くのは、挿し直しても残る長い辺。
+  // 見ているのは `targetMp` / `regionPts` と同じ **連続
   // 経度** の系 (R3 で 1 本の枝へ寄せた後) の値である。代表値 ([-180,180) へ畳んだ値) に
   // 掛けると、正常な日付変更線またぎ (179° → −179°) が 358° と出て誤爆する。述語は
   // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。両側を見るのは

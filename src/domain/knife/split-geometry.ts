@@ -29,7 +29,7 @@ import {
   referenceLonForMultiPolygon,
   unwrapRing,
 } from '../geo/index';
-import { countLongEdgesInMultiPolygon } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, withDroppedPointsRestored } from '../geo/long-edge';
 import {
   difference,
   EMPTY_MULTI_POLYGON,
@@ -1250,9 +1250,16 @@ export function checkSplittable(
     }
   }
 
+  // 集合演算が一直線上の途中の頂点を消して片に長い辺ができたら、元の面と線の点を全部の片へ
+  // 挿し直す（B272。南極点の行で世界を一周する面。合体（結合）・穴あけと同じ 1 本）。長い辺が
+  // 無ければ片は変わらない（普通の分割の消えた頂点は `executeSplit` の
+  // `restoreDroppedBoundaryVertices` が戻す）。
+  pieces = withDroppedPointsRestored(pieces, [...targetMp.flat(2), ...linePts]);
+
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
-  // なるので、確定させずにここで断る。ここで見るのは `targetMp` / `linePts` と同じ **連続
-  // 経度** の系 (R3 で 1 本の枝へ寄せた後) の値である。代表値 ([-180,180) へ畳んだ値) に
+  // なるので、確定させずにここで断る。ここに届くのは、挿し直しても残る長い辺。ここで見るのは
+  // `targetMp` / `linePts` と同じ **連続経度** の系 (R3 で 1 本の枝へ寄せた後) の値である。
+  // 代表値 ([-180,180) へ畳んだ値) に
   // 掛けると、正常な日付変更線またぎ (179° → −179°) が 358° と出て誤爆する。述語は
   // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
   for (const p of pieces) {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
+import { alignMultiPolygon } from '../geo/index';
 import type { GeoMultiPolygon } from '../geometry/index';
 import {
   SPLIT_CHECK_STATUS,
@@ -15,7 +17,15 @@ import {
   createClosedKnifeLine,
   createOpenKnifeLine,
 } from './knife-line';
-import { aggregate, squareLeaf, squareWithHole, squareWithHoleEnclave, unitSquare } from './fixtures';
+import { INHERITANCE_SIDE, assembleSplitProposal, createInheritanceChoice } from './proposal';
+import {
+  aggregate,
+  freshIdPorts,
+  squareLeaf,
+  squareWithHole,
+  squareWithHoleEnclave,
+  unitSquare,
+} from './fixtures';
 
 const c = (lon: number, lat: number) => createCoordinate(lon, lat);
 
@@ -624,18 +634,121 @@ function wideLeaf() {
   ]);
 }
 
-describe('checkSplittable — 1 辺で経度 180 度以上を渡る切り口は断る (N-51)', () => {
-  it('横長の面を横向きに切ると、外周が 1 本の長い辺に化けるので断られる', () => {
+/** 片の面積（連続へ戻してから、外周は足し、穴は引く）。 */
+function pieceArea(mp: GeoMultiPolygon): number {
+  let total = 0;
+  for (const poly of alignMultiPolygon(mp)) {
+    poly.forEach((ring, r) => {
+      let s = 0;
+      ring.forEach((p, i) => {
+        const q = ring[(i + 1) % ring.length]!;
+        s += p.lon * q.lat - q.lon * p.lat;
+      });
+      total += (r === 0 ? 1 : -1) * Math.abs(s / 2);
+    });
+  }
+  return total;
+}
+
+/** 分割の提案を組み、片が引く頂点の id を全部集める。 */
+function splitProposalVertexIds(
+  feature: ReturnType<typeof squareLeaf>['feature'],
+  store: ReturnType<typeof squareLeaf>['store'],
+  line: ReturnType<typeof createOpenKnifeLine>,
+): ReadonlySet<string> {
+  const result = executeSplit(feature, store, line);
+  if (result === undefined) throw new Error('切れない');
+  const proposal = assembleSplitProposal({
+    target: feature,
+    store: store.byId,
+    result,
+    choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+    nonInherited: {
+      attributes: createBasicAttributes('新しい片', 0, 100),
+      color: createColorInfo(false, '#abc', '#def', '#123'),
+    },
+    ids: freshIdPorts(),
+  });
+  const shapes = [proposal.inheritorShape, ...proposal.newFeatures.map((f) => f.shape)];
+  return new Set(shapes.flatMap((s) => s.rings.flatMap((r) => r.vertexIds.map(String))));
+}
+
+/**
+ * 緯度 -90 の行を通って経度 -180..179 を一周する面（実データの area-188 の形）。南の行は 90 度ごとの
+ * 頂点で戻るので、1 辺はどれも 90 度以下。面積は北の折れ線と緯度 -90 の間の台形 4 つ。
+ */
+function polarCapLeaf() {
+  return squareLeaf('pole', [
+    c(-180, -70),
+    c(-90, -65),
+    c(0, -70),
+    c(90, -65),
+    c(179, -70),
+    c(179, -90),
+    c(90, -90),
+    c(0, -90),
+    c(-90, -90),
+    c(-180, -90),
+  ]);
+}
+const POLAR_CAP_AREA = (90 * 45) / 2 * 3 + (89 * 45) / 2;
+
+describe('checkSplittable — 集合演算が消した一直線上の頂点を挿し直し、長い辺を作らない (N-51・B272)', () => {
+  it('横長の面を横向きに切っても、片の辺が 1 本の長い辺に化けず、形と頂点の id が残る', () => {
     const { feature, store } = wideLeaf();
     // 緯度 5 を西端の外から東端の外まで貫く分断線 (1 辺はどれも 90 度以下で引く)。
-    // 切った結果は [-170,170]×[0,5] などになるが、集合演算が一直線上に並ぶ途中の頂点を
-    // 落とすため、下辺が −170°→170° の「1 本で 340 度」になってしまう。
+    // 集合演算は一直線上に並ぶ途中の頂点を落とし、片の下辺を −170°→170° の 1 本にする。
+    // 元の頂点を挿し直すので、どの辺も 90 度以下のまま。
     const line = createOpenKnifeLine([c(-175, 5), c(-90, 5), c(0, 5), c(90, 5), c(175, 5)]);
     const res = checkSplittable(feature, store, line);
-    expect(res.status).toBe(SPLIT_CHECK_STATUS.NotSplittable);
-    if (res.status === SPLIT_CHECK_STATUS.NotSplittable) {
-      expect(res.reason).toBe(SPLIT_REJECT.LongEdge);
-      expect(res.message).toBe(SPLIT_REJECT_MESSAGE[SPLIT_REJECT.LongEdge]);
+    if (res.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(res.reason);
+    const areas = res.pieces!.map((p) => pieceArea(p.area));
+    expect(areas[0]).toBeCloseTo(340 * 5, 6);
+    expect(areas[1]).toBeCloseTo(340 * 5, 6);
+    const ids = splitProposalVertexIds(feature, store, line);
+    for (const id of ['wide-v1', 'wide-v2', 'wide-v3', 'wide-v6', 'wide-v7', 'wide-v8']) {
+      expect(ids.has(id)).toBe(true);
+    }
+  });
+
+  it('南極点の行で世界を一周する面から、閉じた線で小さな四角を切り出せる', () => {
+    const { feature, store } = polarCapLeaf();
+    const line = createClosedKnifeLine([c(0, -88), c(1, -88), c(1, -87), c(0, -87)]);
+    const res = checkSplittable(feature, store, line);
+    if (res.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(res.reason);
+    const areas = res.pieces!.map((p) => pieceArea(p.area)).sort((a, b) => a - b);
+    expect(areas[0]).toBeCloseTo(1, 6);
+    expect(areas[1]).toBeCloseTo(POLAR_CAP_AREA - 1, 6);
+    const ids = splitProposalVertexIds(feature, store, line);
+    for (const id of ['pole-v6', 'pole-v7', 'pole-v8']) expect(ids.has(id)).toBe(true);
+  });
+
+  it('南極点の行で世界を一周する面を、開いた線で南北に 2 つへ切れる', () => {
+    const { feature, store } = polarCapLeaf();
+    // 経度 10 を、面の北の外から南極点の外まで貫く。
+    const line = createOpenKnifeLine([c(10, -50), c(10, -95)]);
+    const res = checkSplittable(feature, store, line);
+    if (res.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(res.reason);
+    const areas = res.pieces!.map((p) => pieceArea(p.area));
+    expect(areas.length).toBe(2);
+    // 切り口と北の辺の交点は格子へ丸めるので、面積は格子の幅ぶんだけずれうる。
+    expect(areas[0]! + areas[1]!).toBeCloseTo(POLAR_CAP_AREA, 4);
+    const ids = splitProposalVertexIds(feature, store, line);
+    for (const id of ['pole-v6', 'pole-v7', 'pole-v8']) expect(ids.has(id)).toBe(true);
+  });
+
+  it('長い辺が片方の片にしか無くても、切り口の上の線の点は両方の片に戻る（切り口の頂点が食い違わない）', () => {
+    const { feature, store } = polarCapLeaf();
+    // 西の片（経度 -180..10）の南の辺だけが長くなる。線の途中の点 (10,-80) は切り口の上にある。
+    const line = createOpenKnifeLine([c(10, -50), c(10, -80), c(10, -95)]);
+    const res = checkSplittable(feature, store, line);
+    if (res.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(res.reason);
+    expect(res.pieces!.length).toBe(2);
+    for (const piece of res.pieces!) {
+      const has = piece.area.some((poly) =>
+        poly.some((ring) => ring.some((p) => p.lon === 10 && p.lat === -80)),
+      );
+      expect(has).toBe(true);
     }
   });
 

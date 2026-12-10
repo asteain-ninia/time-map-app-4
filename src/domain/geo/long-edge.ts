@@ -230,3 +230,25 @@ export function restoreDroppedPoints(
 
   return mp.map((polygon) => polygon.map(restoreOnRing));
 }
+
+/**
+ * 1 回の集合演算の結果（合体（結合）の和、分割の片の全部、穴あけの穴をあけた面と新しい面）のどれかに
+ * 長い辺があれば、全部の結果へ {@link restoreDroppedPoints} で `keepPoints` を挿し直す。長い辺が
+ * 1 本も無ければ、結果をそのまま返す（普通の操作の頂点の数を変えない）。
+ *
+ * 入力の面に長い辺が無ければ、結果の長い辺は集合演算が一直線上の途中の頂点を消してできたもので、
+ * 元の頂点を戻すと消える（南極点の行で世界を一周する面。B265・B272・B273）。利用者は点を打って
+ * 避けられないので、断らずに戻す。挿し直しても残る長い辺は、呼び出し側が今のとおり断る。
+ *
+ * 長い辺の有無を結果ごとでなく演算ごとに決めるのは、結果どうしが辺を共有するため（分割の 2 つの片は
+ * 切り口を、穴あけの 2 つの面は穴の縁を共有する）。片方にだけ戻すと、共有する辺の頂点が食い違う。
+ * `keepPoints` には、演算に渡した面の頂点を全部（分割の線・穴あけの範囲の点も）、格子の上の座標で渡す。
+ * 同じ座標へ戻すので、提案の組み立ての頂点の使い回しで同じ id に当たる。
+ */
+export function withDroppedPointsRestored(
+  results: readonly GeoMultiPolygon[],
+  keepPoints: readonly WorldCoordinate[],
+): GeoMultiPolygon[] {
+  if (!results.some((mp) => countLongEdgesInMultiPolygon(mp) > 0)) return [...results];
+  return results.map((mp) => restoreDroppedPoints(mp, keepPoints));
+}

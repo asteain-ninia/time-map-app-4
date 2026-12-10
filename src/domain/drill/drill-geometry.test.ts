@@ -292,20 +292,100 @@ function wideLeaf() {
   ]);
 }
 
-describe('checkDrillable — 1 辺で経度 180 度以上を渡る結果は断る (N-51)', () => {
-  it('横長の面に穴をあけると、外周が 1 本の長い辺に化けるので断られる', () => {
-    // 集合演算は一直線上に並ぶ途中の頂点を落とすため、穴と関係の無い上下の外周が
-    // −170°→170° の「1 本で 340 度」になってしまう ―― 保存して読み直すと別の形になる。
+/** 穴あけの提案を組み、穴をあけた元の面と新しい地物が引く頂点の id を全部集める。 */
+function drillProposalVertexIds(
+  feature: ReturnType<typeof squareLeaf>['feature'],
+  store: ReturnType<typeof squareLeaf>['store'],
+  region: readonly ReturnType<typeof createCoordinate>[],
+): ReadonlySet<string> {
+  const geometry = executeDrill(feature, store, region);
+  if (geometry === undefined) throw new Error('穴をあけられない');
+  const proposal = assembleDrillProposal({
+    target: feature,
+    store,
+    geometry,
+    newProperties: {
+      attributes: createBasicAttributes('新地物', 1500, 1600),
+      color: createColorInfo(true, '#abc', '#0f0', '#000'),
+    },
+    ids: freshIdPorts(),
+  });
+  const shapes = [proposal.holedShape, proposal.newFeature.shape];
+  return new Set(shapes.flatMap((s) => s.rings.flatMap((r) => r.vertexIds.map(String))));
+}
+
+/**
+ * 緯度 -90 の行を通って経度 -180..179 を一周する面（実データの area-188 の形）。南の行は 90 度ごとの
+ * 頂点で戻るので、1 辺はどれも 90 度以下。面積は北の折れ線と緯度 -90 の間の台形 4 つ。
+ */
+function polarCapLeaf() {
+  return squareLeaf('pole', [
+    createCoordinate(-180, -70),
+    createCoordinate(-90, -65),
+    createCoordinate(0, -70),
+    createCoordinate(90, -65),
+    createCoordinate(179, -70),
+    createCoordinate(179, -90),
+    createCoordinate(90, -90),
+    createCoordinate(0, -90),
+    createCoordinate(-90, -90),
+    createCoordinate(-180, -90),
+  ]);
+}
+const POLAR_CAP_AREA = (90 * 45) / 2 * 3 + (89 * 45) / 2;
+
+describe('checkDrillable — 集合演算が消した一直線上の頂点を挿し直し、長い辺を作らない (N-51・B273)', () => {
+  it('横長の面に穴をあけても、外周が 1 本の長い辺に化けず、形と頂点の id が残る', () => {
+    // 集合演算は一直線上に並ぶ途中の頂点を落とし、穴と関係の無い上下の外周を
+    // −170°→170° の 1 本にする。元の頂点を挿し直すので、どの辺も 90 度以下のまま。
     const { feature, store } = wideLeaf();
-    const res = checkDrillable(feature, store, [
+    const region = [
       createCoordinate(-5, 3),
       createCoordinate(5, 3),
       createCoordinate(5, 7),
       createCoordinate(-5, 7),
-    ]);
-    expect(res.status).toBe(DRILL_CHECK_STATUS.NotDrillable);
-    if (res.status === DRILL_CHECK_STATUS.NotDrillable) {
-      expect(res.reason).toBe(DRILL_REJECT.LongEdge);
+    ];
+    const res = checkDrillable(feature, store, region);
+    if (res.status !== DRILL_CHECK_STATUS.Drillable) throw new Error(res.reason);
+    expect(area(res.holedOriginal)).toBeCloseTo(340 * 10 - 40, 6);
+    expect(area(res.newRegion)).toBeCloseTo(40, 6);
+    const ids = drillProposalVertexIds(feature, store, region);
+    for (const id of ['wide-v1', 'wide-v2', 'wide-v3', 'wide-v6', 'wide-v7', 'wide-v8']) {
+      expect(ids.has(id)).toBe(true);
+    }
+  });
+
+  it('南極点の行で世界を一周する面に、小さな四角の穴をあけられる', () => {
+    const { feature, store } = polarCapLeaf();
+    const region = [
+      createCoordinate(0, -88),
+      createCoordinate(1, -88),
+      createCoordinate(1, -87),
+      createCoordinate(0, -87),
+    ];
+    const res = checkDrillable(feature, store, region);
+    if (res.status !== DRILL_CHECK_STATUS.Drillable) throw new Error(res.reason);
+    expect(area(res.holedOriginal)).toBeCloseTo(POLAR_CAP_AREA - 1, 6);
+    expect(area(res.newRegion)).toBeCloseTo(1, 6);
+    const ids = drillProposalVertexIds(feature, store, region);
+    for (const id of ['pole-v6', 'pole-v7', 'pole-v8']) expect(ids.has(id)).toBe(true);
+  });
+
+  it('長い辺が穴をあけた面にしか無くても、穴の縁の上の範囲の点は両方の面に戻る（穴の縁の頂点が食い違わない）', () => {
+    const { feature, store } = polarCapLeaf();
+    // 範囲の点 (0.5,-88) は南の縁の途中にある。新しい面には長い辺が無い。
+    const region = [
+      createCoordinate(0, -88),
+      createCoordinate(0.5, -88),
+      createCoordinate(1, -88),
+      createCoordinate(1, -87),
+      createCoordinate(0, -87),
+    ];
+    const res = checkDrillable(feature, store, region);
+    if (res.status !== DRILL_CHECK_STATUS.Drillable) throw new Error(res.reason);
+    for (const mp of [res.holedOriginal, res.newRegion]) {
+      const has = mp.some((poly) => poly.some((ring) => ring.some((p) => p.lon === 0.5 && p.lat === -88)));
+      expect(has).toBe(true);
     }
   });
 
