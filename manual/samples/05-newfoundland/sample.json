@@ -1,0 +1,79 @@
+{
+  "id": "05-newfoundland",
+  "title": "ラブラドールの境が決まった後のニューファンドランド（1927 年）",
+  "projectName": "見本 05 ニューファンドランド",
+  "timeline": { "min": 1900, "max": 2010 },
+  "sources": { "states": "ne_10m_admin_1_states_provinces" },
+  "features": [
+    {
+      "kind": "area",
+      "id": "newfoundland",
+      "name": "ニューファンドランド",
+      "kindLabel": "自治領",
+      "from": 1927,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": "CA-NL" } }]
+    },
+    {
+      "kind": "aggregate",
+      "id": "canada",
+      "name": "カナダ",
+      "kindLabel": "連邦",
+      "from": 1867
+    },
+    {
+      "kind": "area",
+      "id": "nova-scotia",
+      "name": "ノバスコシア",
+      "kindLabel": "州",
+      "parent": "canada",
+      "from": 1867,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": "CA-NS" } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "ニューファンドランドは 1907-09-26 に自治領になった",
+      "source": "Wikipedia 英語版「Dominion of Newfoundland」の情報欄: 自治領の始まりを \"26 September 1907\" と書く",
+      "url": "https://en.wikipedia.org/wiki/Dominion_of_Newfoundland"
+    },
+    {
+      "claim": "ラブラドールとケベックの境は 1927 年に枢密院司法委員会の判断で決まった。それより前、ラブラドールの範囲（海岸の帯か、もっと奥までか）は争われていた。判断の日は資料により 1927-03-01 と 1927-04-01 の 2 通り（年はどちらも 1927）",
+      "source": "Wikipedia 英語版「Labrador–Quebec border」: \"On 1 March 1927, the Judicial Committee issued a decision that sided with Newfoundland's interpretation of the border.\"、\"Labrador was limited to the coastal strip\"（1763 年の時点）。Wikipedia 英語版「Dominion of Newfoundland」: \"with a ruling on 1 April 1927\"",
+      "url": "https://en.wikipedia.org/wiki/Labrador%E2%80%93Quebec_border"
+    },
+    {
+      "claim": "1934-02-16 に自治が止められ、英国が任命した委員会が治めた",
+      "source": "Wikipedia 英語版「Dominion of Newfoundland」: \"on 16 February 1934, the British government appointed six commissioners.\"",
+      "url": "https://en.wikipedia.org/wiki/Dominion_of_Newfoundland"
+    },
+    {
+      "claim": "1949-03-31 に 10 番目の州としてカナダに加わった。2001-12-06 に州の名前がニューファンドランド・ラブラドールに変わった",
+      "source": "Wikipedia 英語版「Newfoundland and Labrador」: \"On March 31, 1949, it became the tenth and most recent province to join the Canadian Confederation as \\\"Newfoundland\\\".\"、\"On December 6, 2001, the Constitution of Canada was amended to change the province's name\"",
+      "url": "https://en.wikipedia.org/wiki/Newfoundland_and_Labrador"
+    },
+    {
+      "claim": "自治領は互いに対等で、英国にも従属しない（1926 年のバルフォア宣言）。そのため自治領のカナダとニューファンドランドを、英国の下位領域にしない",
+      "source": "Wikipedia 英語版「Balfour Declaration of 1926」: \"They are autonomous Communities within the British Empire, equal in status, in no way subordinate one to another\"",
+      "url": "https://en.wikipedia.org/wiki/Balfour_Declaration_of_1926"
+    },
+    {
+      "claim": "ノバスコシアは 1867-07-01 にカナダの最初の州の 1 つになった",
+      "source": "Wikipedia 英語版「Nova Scotia」の情報欄: \"1 July 1867 (1st, with New Brunswick, Ontario, Quebec)\"",
+      "url": "https://en.wikipedia.org/wiki/Nova_Scotia"
+    },
+    {
+      "claim": "ケベック州政府は 1927 年の判断を正式には認めておらず、境の一部を争っている",
+      "source": "Wikipedia 英語版「Labrador–Quebec border」: \"Quebec has never officially recognised the decision of the Privy Council.\"、\"The government of Quebec disputes part of the boundary.\"",
+      "url": "https://en.wikipedia.org/wiki/Labrador%E2%80%93Quebec_border"
+    }
+  ],
+  "notes": [
+    "始まりの年は、ラブラドールの境が決まった 1927 年にした。見本の一覧の「1907 年」（自治領になった年）から始めると、1907〜1926 年のラブラドールを今の形で描くことになり、当時の形と大きく違う（当時は境が争われていた）。自治領になったのは 1907 年で、始まりのファイルでは 1927 年から自治領として現れる。",
+    "形は今のニューファンドランド・ラブラドール州（Natural Earth の州の単位。島とラブラドールなど多くの輪）。",
+    "要確認（進め役の判断がいる）:ラブラドールとケベックの境は、ケベック州政府が今も正式には認めていない。国と国の争いではなく、カナダ政府と Natural Earth は 1927 年の境で描く。見本の一覧の「避けた地域」には入っていないが、「いま係争中の地域は描かない」に当たるかは進め役が決める。",
+    "隣のケベックは置かない。ケベックの形は 1912 年・1927 年に変わり、上のとおり境の一部をケベック州政府が争っている。",
+    "英国（イギリス帝国）は上位領域にしない。自治領は対等で英国に従属しない（バルフォア宣言）ことに加え、英国の下にニューファンドランドだけを置くと、1949 年に移したときに集約地物が下位領域を全て失って自動で消える。",
+    "カナダの集約地物には下位領域が要るので、1867 年からのノバスコシア州を 1 つだけ置いた。ノバスコシアが 1867 年から今と同じ形かは、出典で直接は確かめられていない（要確認。変わった記録は見つからない）。カナダの種別ラベルは、時代で変わらない「連邦」にした。",
+    "1934 年の委員会の統治の間も、法の上では自治領のままだった（要確認）。録画では種別ラベルを「委員会統治」に変えて、自治が止まったことを表す。"
+  ]
+}
