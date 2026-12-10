@@ -29,15 +29,17 @@ import { expect } from '@playwright/test';
 import { readSourceText } from '../../src/test-support/read-source-text';
 import { FEATURE_KIND } from '../../src/domain/feature';
 import { asFeatureId, type VertexId } from '../../src/domain/ids';
-import type { DomainProject } from '../../src/domain/persistence/index';
 import { RING_KIND } from '../../src/domain/ring';
 import { timePointYear } from '../../src/domain/time/time-point';
+import { createGeoParams } from '../../src/domain/geo/geo-params';
+import { ringAreaKm2 } from '../../src/domain/geo/geodesy';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { PROJECT_FIELD_STRINGS } from '../../src/ui/settings/strings';
 import { maxDeviationM, ringSelfCrosses, thinRing, type LonLat } from '../../manual/tools/thin';
 import { liveCamera } from '../helpers';
 import { recordScenario } from './recorder';
 import {
+  anchorSpans,
   expectSampleFileClean,
   featuresAtYear,
   frameMapAt,
@@ -73,23 +75,13 @@ const ROME_OUTSIDE_VATICAN = { lon: 12.437, lat: 41.9037 } as const;
 const WEST = CLICKS.points.reduce((a, b) => (b[0] < a[0] ? b : a));
 const EAST = CLICKS.points.reduce((a, b) => (b[0] > a[0] ? b : a));
 
-/** 地球の上の面積（km²）。輪の緯度の平均で経度を縮めた平らな座標で測る（1 km の形なら差は無視できる）。 */
+/** 地球の上の面積（km²）。アプリの面積の欄と同じ関数（`ringAreaKm2`。B325 から惑星の上で測る）で、設定の楕円体で測る。 */
 function groundAreaKm2(ring: readonly LonLat[]): number {
-  const k = (Math.PI / 180) * 6_371_008.8;
-  const c = Math.cos((ring.reduce((s, p) => s + p[1], 0) / ring.length) * (Math.PI / 180));
-  let twice = 0;
-  for (let i = 0; i < ring.length; i += 1) {
-    const p = ring[i]!;
-    const q = ring[(i + 1) % ring.length]!;
-    twice += p[0] * k * c * (q[1] * k) - q[0] * k * c * (p[1] * k);
-  }
-  return Math.abs(twice / 2) / 1e6;
-}
-
-function spans(project: DomainProject, id: string): [number, number | null][] {
-  const history = project.histories.find((h) => String(h.featureId) === id);
-  if (history === undefined) throw new Error(`${id} の歴史が無い`);
-  return history.series.entries.map((e) => [e.start.year, e.end === null ? null : e.end.year]);
+  const geo = createGeoParams(Number(SETTINGS.equatorLengthKm), Number(SETTINGS.flattening));
+  return ringAreaKm2(
+    ring.map((p) => ({ lon: p[0], lat: p[1] })),
+    geo,
+  );
 }
 
 recordScenario(SAMPLE_ID, {
@@ -175,7 +167,7 @@ recordScenario(SAMPLE_ID, {
     await expect(options).toHaveCount(0);
     await ctx.pause(800);
 
-    // 6. 面積を見せる（正距円筒の地図の上の値。ページで地球の上の値と比べる）。
+    // 6. 面積を見せる（地球の上の値。B325 から、アプリの面積の欄は惑星の上で測る）。
     await ctx.click(page.getByTestId('tool-edit.select'));
     await ctx.click(await ctx.mapPoint(VATICAN_CENTER), { label: '面積を見せる' });
     await expect(active).toHaveText(vaticanId);
@@ -209,11 +201,11 @@ recordScenario(SAMPLE_ID, {
     // データ整合性チェックの食い違い 0 ほか。穴あけの継ぎ目は頂点を共有しない（B281）ので、その分だけ除く。
     expectSampleFileClean(report, [{ year: AFTER, sourceId: ROME, newId: String(vatican!.id), vertexCount: CLICKS.points.length }]);
     expect(vatican!.kindLabel).toBe(VATICAN_KIND);
-    expect(spans(saved, String(vatican!.id))).toEqual([[AFTER, null]]);
+    expect(anchorSpans(saved, String(vatican!.id))).toEqual([[AFTER, null]]);
     expect(topLevelIdsAtYear(saved, AFTER)).toEqual([ITALY, String(vatican!.id)].sort());
     // ローマ県の錨は 1928 年（穴なし）と 1929 年（穴あり）で、終わりの年は無い（定義の notes。ローマ県に終わりを
     // 付けると、穴あけでできるバチカン市国が同じ年に黙って終わる。B77）。1928 年の錨は次の錨まで続く（終わりは空）。
-    expect(spans(saved, ROME)).toEqual([
+    expect(anchorSpans(saved, ROME)).toEqual([
       [BEFORE, null],
       [AFTER, null],
     ]);
@@ -247,6 +239,9 @@ recordScenario(SAMPLE_ID, {
     // 打った境と OpenStreetMap の境のずれ（ページに書く数）。
     const deviation = Math.max(maxDeviationM(BOUNDARY.ring, drawn, true), maxDeviationM(drawn, BOUNDARY.ring, true));
     expect(deviation, '打った境と OpenStreetMap の境のずれ（m）').toBeLessThan(60);
+    // 面積の欄の値（地球の上）は、本当のバチカン市国（約 0.49 km²）に近い。
+    expect(groundAreaKm2(drawn), '打った境の地球の上の面積（km²）').toBeGreaterThan(0.47);
+    expect(groundAreaKm2(drawn)).toBeLessThan(0.51);
     console.log(
       `[11-vatican] 打った点 ${String(drawn.length)}（OpenStreetMap の関係 ${String(BOUNDARY.relationId)} 版 ${String(BOUNDARY.version)} の ${String(BOUNDARY.ring.length)} 点から間引き。間引きのずれ ${CLICKS.maxDeviationM.toFixed(1)} m）、` +
         `打った境と OpenStreetMap の境のずれの最大 ${deviation.toFixed(1)} m、` +
