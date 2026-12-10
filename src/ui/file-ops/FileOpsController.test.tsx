@@ -3329,8 +3329,9 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     // a は 100 年（P の歴史の錨から）と 200 年（持ち主の居ない歴史から）の 2 本を自分の歴史の錨に持つ。
     const a = domain.histories.find((h) => h.featureId === fid('a'))!;
     expect(a.series.entries.map((e) => e.start.year)).toEqual([100, 200]);
-    // 3 行目の既定（親参照を外して最上位に。全部の年で）も当たる（前からの動き）。
-    expect(a.series.entries.map((e) => e.anchor.snapshot.features[0]!.parentId)).toEqual([undefined, undefined]);
+    // 3 行目（「同じ地物が複数あります。」）は置き場の行で揃えると解けるので、その既定（親参照を外して最上位に。
+    // 全部の年で）は当てない。a は P の下位領域のまま（進め役の仮決定 21）。
+    expect(a.series.entries.map((e) => e.anchor.snapshot.features[0]!.parentId)).toEqual([fid('P'), fid('P')]);
   });
 
   it('(b) 孤立した歴史の行で「捨てる」を選ぶと、その歴史の記録は揃える処理で救われずに消え、ほかは揃う', async () => {
