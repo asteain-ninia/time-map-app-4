@@ -270,7 +270,6 @@ import './map/grid-toggle.css';
 import { buildForest } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import { planAffiliationTargets, reusedDirectDomainName, type DirectDomainPreview } from '../domain/affiliation/index';
-import { hasOwnSeries } from '../domain/affiliation/materialize';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
 import { parentAbsenceNotice } from './shell/parent-absence-notice';
 import type { MergeLaterAnchors } from '../domain/merge/decision';
@@ -282,7 +281,7 @@ import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edi
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
 import { maxDerivedDepth } from '../domain/hierarchy/depth';
 import { FEATURE_KIND, featureDisplayName } from '../domain/feature';
-import { findHistoryContaining, reportVertexCarryForward } from '../domain/editing/apply-proposal';
+import { reportVertexCarryForward } from '../domain/editing/apply-proposal';
 import { compare as compareTimePoints } from '../domain/time/normalized';
 import { toYearPoint } from '../domain/time/time-point';
 import {
@@ -2542,18 +2541,6 @@ export function App(): JSX.Element {
   );
 
   /**
-   * 対象のうち **自分の歴史をまだ持っていない**件数（司令塔の決定 (1) の予告に使う）。
-   * 集約地物の錨に居候している地物は、所属を変えた瞬間に自分の系列が起きる。
-   */
-  const countWithoutOwnSeries = useCallback(
-    (featureIds: readonly FeatureId[]): number => {
-      const histories = store.getState().domain.histories;
-      return featureIds.filter((id) => !hasOwnSeries(histories, id)).length;
-    },
-    [store],
-  );
-
-  /**
    * 選んだ上位領域が後の年に居なくなるときの予告の文（B146。所属変更・結ぶの板が使う）。年の計算は
    * 確定と同じ `upcomingParentAbsence`。`targetIds` が空なら無期限の新しい地物（結ぶ）。
    */
@@ -4243,26 +4230,10 @@ export function App(): JSX.Element {
       const proposal = createEditProposal(featureId, at, snapshot);
       const result = propertyEditBindings.createAnchor.startProcess(proposal);
       if (result.status === PROCESS_STATUS.Committed) {
-        // 自分の年表を持たない集約地物の下位領域では、記録は **上位領域の年表**に増える。子の
-        // レーンには印が増えないので、どこに増えたかを名前で言う（バグ狩り 2-4: 押しても
-        // 何も起きなかったように見えていた）。
-        const before = store.getState().domain;
-        const owner = hasOwnSeries(before.histories, featureId)
-          ? undefined
-          : findHistoryContaining(before, featureId, at, calendar);
         recordCommit(result, { featureId }, at);
-        if (owner !== undefined) {
-          const ownerName =
-            featureByIdAt(store.getState().domain, at, owner.history.featureId)?.attributes.name ?? '';
-          if (ownerName !== '') {
-            statusMessageStore.success(
-              EDIT_PLAN_STRINGS.createAnchorHereInOwner(ownerName, formatTimePoint(at)),
-            );
-          }
-        }
       }
     },
-    [store, propertyEditBindings, recordCommit, calendar, statusMessageStore],
+    [store, propertyEditBindings, recordCommit],
   );
 
   // FR-85 — the プロパティタブ「地物を削除」button. The {@link DeleteFeatureButton}
@@ -5000,7 +4971,6 @@ export function App(): JSX.Element {
               onModalChange={toolModalChange('reparent')}
               markedFeatureIds={markedFeatureIdList}
               openOptionsRequest={reparentOpenRequest}
-              countWithoutOwnSeries={countWithoutOwnSeries}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}

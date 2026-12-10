@@ -173,9 +173,6 @@ export const REPARENT_STRINGS = {
   /** 新しく作る上位領域が、後の年に下位領域を全部失って終わる（B160）。 */
   previewCreatedEnds: (year: string): string =>
     `新しく作る上位領域は、下位領域がなくなる${year}に終わります。`,
-  /** 決定 (1): 集約地物の錨に居候している地物は、ここで自分の系列を持つ。 */
-  previewMaterialize: (count: number): string =>
-    `${String(count)} 件は上位領域の記録の中にあるので、この操作で自分の歴史を持つようになります（全部の年の記録を写します）。`,
   /** 取り消しの一言（どの枝でも最後に出す）。 */
   previewUndo: '取り消しは Ctrl+Z 1 回です。',
   /** 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。 */

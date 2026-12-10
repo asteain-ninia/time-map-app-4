@@ -196,12 +196,6 @@ export interface ReparentToolControllerProps<S> {
     | null
     | undefined;
   /**
-   * 対象のうち **自分の歴史をまだ持っていない**件数を数える口（司令塔の決定 (1)）。
-   * 板の予告に「この操作で自分の歴史を持つようになります」を出すために使う。
-   * 道具は根を持たないので、ホストが数えて渡す（教訓 5.29 単一の真実源）。
-   */
-  readonly countWithoutOwnSeries?: ((featureIds: readonly FeatureId[]) => number) | undefined;
-  /**
    * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。年の計算は
    * 確定と同じなので、ホストが根から作って渡す（板は根を持たない）。
    */
@@ -789,7 +783,6 @@ export function ReparentToolController<S>(
       {optionsChoice !== null && (
         <ReparentOptionsDialog
           {...(onModalChange ? { onModalChange } : {})}
-          materializingCount={props.countWithoutOwnSeries?.(reparent.plan.leafIds) ?? 0}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
