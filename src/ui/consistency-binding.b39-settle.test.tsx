@@ -33,7 +33,6 @@ import {
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
-import { createGeoParams } from '../domain/geo/geo-params';
 import { buildForest } from '../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
@@ -113,7 +112,6 @@ function project(histories: readonly FeatureHistory[]): DomainRoot {
     histories,
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
@@ -479,7 +477,7 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     }
   });
 
-  it('終わりのある上位領域（1000〜1500 年）の中に 1100 年に描く: 1500 年からは最上位。検査は何も言わない', () => {
+  it('終わりのある上位領域（1000〜1500 年）の中に 1100 年に描く: 1500 年からは最上位と読む（所属は P のまま、錨は増えない。B191）。検査は何も言わない', () => {
     const p = face('P', PARENT_BOX, 1000);
     const root0 = project([
       {
@@ -498,7 +496,10 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(loadIssues(root0)).toEqual([]);
     const one = add(root0, face('C1', C1_BOX, 1100, P), 1100).state;
     expect(childrenOfAt(one, P, 1200)).toEqual(['C1', 'P 直轄領'].sort());
-    expect(at(one, 1600).find((f) => f.id === asFeatureId('C1'))?.parentId).toBeUndefined();
+    const c1At1600 = at(one, 1600).find((f) => f.id === asFeatureId('C1'));
+    expect(c1At1600?.parentId).toBe(P);
+    expect(at(one, 1600).some((f) => f.id === P)).toBe(false);
+    expect(one.histories.find((h) => h.featureId === asFeatureId('C1'))?.series.entries.map((e) => e.start.year)).toEqual([1100]);
     expect(at(one, 1600).some((f) => isDirectDomainLeaf(f))).toBe(false);
     expect(loadIssues(one)).toEqual([]);
     expect(reloadIssues(one)).toEqual([]);

@@ -32,23 +32,28 @@ import { deriveAnchorId } from '../anchor-id';
 import type { Feature } from '../feature';
 import {
   FEATURE_KIND,
+  isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexIds,
   withAggregateChildIds,
   withParentId,
 } from '../feature';
-import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { materializeOwnSeries } from '../affiliation/materialize';
 import {
   isOrphanHistory,
+  liftGuestsOf,
   liftRecordsToOwnSeries,
   mergeRecordsIntoOwnSeries,
-  scrubReferences,
 } from '../affiliation/own-series';
+import { scrubReferences } from '../affiliation/vanished-references';
 import {
-  absentParentIntervals,
+  cutDirectDomainWithin,
   cutSeries,
-  detachWhereParentAbsent as detachWhereParentAbsentIn,
+  effectiveEnd,
   emptyAggregateIntervals,
+  featurePresence,
+  intersectIntervals,
+  subtractIntervals,
   syncAggregateChildIds,
 } from '../affiliation/interval-edit';
 import { buildForest, directChildIds } from '../hierarchy/forest';
@@ -65,6 +70,7 @@ import {
   checkConsistency,
   detectRecordsOutsideOwnSeries,
   distinctAnchorTimes,
+  HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
   INCONSISTENCY,
   SHAPE_DETAIL_LEAF_WITH_CHILDREN,
   type Inconsistency,
@@ -80,10 +86,11 @@ export const REPAIR_OPTION = {
   /** ツリー位相不整合 → 親参照を切って最上位化する（全部の年で）。 */
   DetachToTopLevel: 'detach-to-top-level',
   /**
-   * その年に居ない親を指している → **親が居ない区間だけ**最上位にする（増分 7 の手直し 3 回目 1-2。
-   * ほかの年の所属はそのまま。既定）。
+   * 上位領域が存在しない年に残る直轄領 → **上位領域が存在しない区間だけ**その直轄領を無くす（上位領域が存在する
+   * 年の記録はそのまま。既定。B191 の計画の注 4）。「この年に終わったことにする」で直轄領を一緒に無くすのと
+   * 同じ 1 本（`affiliation/interval-edit.ts` の `cutDirectDomainWithin`）。
    */
-  DetachToTopLevelWithin: 'detach-to-top-level-within',
+  RemoveDirectDomainWhereParentAbsent: 'remove-direct-domain-where-parent-absent',
   /**
    * 下位領域が 1 件も無い集約地物 → **子の居ない区間だけ**その集約地物を無くす（子の居る年の記録は
    * そのまま。増分 7 の手直し 3 回目 1-2。既定）。一度も子を持たない集約地物には効かない。
@@ -164,8 +171,8 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
   [REPAIR_OPTION.DropFeatureWithMissingVertex]:
     PERSISTENCE_MESSAGES.repairDropFeatureWithMissingVertex,
   [REPAIR_OPTION.DetachToTopLevel]: PERSISTENCE_MESSAGES.repairDetachToTopLevel,
-  [REPAIR_OPTION.DetachToTopLevelWithin]:
-    PERSISTENCE_MESSAGES.repairDetachToTopLevelWithin,
+  [REPAIR_OPTION.RemoveDirectDomainWhereParentAbsent]:
+    PERSISTENCE_MESSAGES.repairRemoveDirectDomainWhereParentAbsent,
   [REPAIR_OPTION.RemoveEmptyAggregateIntervals]:
     PERSISTENCE_MESSAGES.repairRemoveEmptyAggregateIntervals,
   [REPAIR_OPTION.DropTopologyFeature]: PERSISTENCE_MESSAGES.repairDropTopologyFeature,
@@ -214,7 +221,8 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
       // authoritative parent relation (the source of truth the whole hierarchy /
       // shape path reads). Detach / drop are still offered as fallbacks. Other
       // topology sub-causes (cycle / dangling-parent / top-level-flag) keep the
-      // original detach / drop options only.
+      // original detach / drop options only. dangling-parent は、指す上位領域がどの年にも存在しない
+      // 形だけになった（その年だけ存在しない形は食い違いでない。B191）ので、全部の年で最上位にする。
       if (inc.detail === HIERARCHY_VIOLATION.ChildParentMismatch) {
         return [
           opt(REPAIR_OPTION.ReconcileChildIds),
@@ -222,14 +230,10 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
           opt(REPAIR_OPTION.DropTopologyFeature),
         ];
       }
-      // その年に居ない親を指す形は、**親が居ない区間だけ**外すのを既定にする（増分 7 の手直し
-      // 3 回目 1-2）。全部の年で外すと、ほかの年の正しい所属まで消える。
-      if (inc.detail === HIERARCHY_VIOLATION.DanglingParent) {
-        return [
-          opt(REPAIR_OPTION.DetachToTopLevelWithin),
-          opt(REPAIR_OPTION.DetachToTopLevel),
-          opt(REPAIR_OPTION.DropTopologyFeature),
-        ];
+      // 上位領域が存在しない年に残る直轄領は、**その区間だけ**直轄領を無くすのを既定にする。最上位にする
+      // 方法は出さない（直轄領は上位領域の土地の残りで、最上位の直轄領は無い）。
+      if (inc.detail === HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT) {
+        return [opt(REPAIR_OPTION.RemoveDirectDomainWhereParentAbsent), opt(REPAIR_OPTION.DropTopologyFeature)];
       }
       return [opt(REPAIR_OPTION.DetachToTopLevel), opt(REPAIR_OPTION.DropTopologyFeature)];
     case INCONSISTENCY.ShapePreservation:
@@ -360,12 +364,9 @@ function dropFeatures(
     firstOwned.add(h.featureId);
     return true;
   });
-  const residents = new Set<FeatureId>();
-  for (const id of drop) {
-    for (const r of residentFeatureIds(deduped, id)) if (!drop.has(r)) residents.add(r);
-  }
-  const source =
-    residents.size === 0 ? project.histories : materializeOwnSeries(deduped, residents, calendar).histories;
+  // 居候は自分の系列を持つもの（B238 の形）も含めて移す（`liftGuestsOf`）。消す地物自身が居候でも、移した系列は
+  // 下で消えるので、結果は変わらない。
+  const source = liftGuestsOf(deduped, drop, calendar);
   // Drop the histories owned by a removed feature (zombie-history prevention).
   const histories = source
     .filter((h) => !drop.has(h.featureId))
@@ -471,17 +472,34 @@ function detachToTopLevel(project: DomainProject, ids: readonly FeatureId[]): Do
 }
 
 /**
- * その年に居ない親を指している地物の親を、**親が居ない区間だけ**外す（増分 7 の手直し 3 回目 1-2）。
- * 地物が自分の系列を持たなければ、先に全部の年の記録を自分の系列へ起こす（中身は捨てない）。
- * 親の子の並びも時刻ごとに揃える。純粋。
+ * 上位領域が存在しない年に残る直轄領を、**上位領域が存在しない区間だけ**無くす（B191 の計画の注 4）。直轄領の
+ * 記録が指す上位領域ごとに、直轄領が居て上位領域が居ない区間を切る。本体は「この年に終わったことにする」と共有する
+ * 1 本（`cutDirectDomainWithin`）。自分の系列を持たない直轄領には効かない（そのまま返す）。純粋。
  */
-function detachWhereParentAbsent(
+function removeDirectDomainWhereParentAbsent(
   project: DomainProject,
   ids: readonly FeatureId[],
   calendar: Calendar,
 ): DomainProject {
-  // 本体は所属変更・結ぶの確定と共有する 1 本（interval-edit.ts）。
-  const histories = detachWhereParentAbsentIn(project.histories, ids, calendar);
+  let histories: readonly FeatureHistory[] = project.histories;
+  for (const id of ids) {
+    const own = histories.find((h) => h.featureId === id);
+    if (own === undefined) continue;
+    const parents = new Set<FeatureId>();
+    for (const entry of own.series.entries) {
+      for (const f of entry.anchor.snapshot.features) {
+        if (f.id === id && isDirectDomainLeaf(f) && f.parentId !== undefined) parents.add(f.parentId);
+      }
+    }
+    for (const parentId of parents) {
+      const absent = subtractIntervals(
+        featurePresence(histories, id, calendar),
+        featurePresence(histories, parentId, calendar),
+        calendar,
+      );
+      histories = cutDirectDomainWithin(histories, id, parentId, absent, calendar);
+    }
+  }
   return histories === project.histories ? project : { ...project, histories };
 }
 
@@ -498,10 +516,10 @@ function removeEmptyAggregateIntervals(
   let histories: readonly FeatureHistory[] = project.histories;
   for (const id of ids) {
     if (emptyAggregateIntervals(histories, id, calendar).length === 0) continue;
-    // **切る前に、集約地物の錨に居候している地物を自分の系列へ起こす**（増分 7 の手直し 4 回目 #3。
-    // 存続期間の編集と同じ順）。起こさずに切ると、子でない居候の記録まで道連れに消えていた。
-    const residents = residentFeatureIds(histories, id);
-    if (residents.length > 0) histories = materializeOwnSeries(histories, residents, calendar).histories;
+    // **切る前に、集約地物の錨に居候している地物を自分の系列へ移す**（増分 7 の手直し 4 回目 #3。
+    // 存続期間の編集と同じ順・同じ 1 本 `liftGuestsOf`）。移さずに切ると、子でない居候の記録まで道連れに消えていた
+    // （自分の系列を持つ居候＝B238 の形も同じ）。
+    histories = liftGuestsOf(histories, [id], calendar);
     const intervals = emptyAggregateIntervals(histories, id, calendar);
     if (intervals.length === 0) continue;
     const index = histories.findIndex((h) => h.featureId === id);
@@ -979,7 +997,10 @@ export interface AutoRepairOnLoad {
 /**
  * **開く流れが、修復の板を出す前に確かめずに当てる修復**（B58。計画 §2 の案 C）。選択肢が
  * {@link AUTO_APPLY_REPAIR_OPTIONS} に入っている行（いまは「下位領域ごとの歴史の錨へ移す」だけ）を、どの年の
- * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返し、その行は板に出る。
+ * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返す。**その行は修復のダイアログには出ない**
+ * （違反の検出をデータ整合性チェックに入れるのは次の段階。`docs/ui-redesign/README.md` の B-2 の仮決定 6）。
+ * 開く流れは、反映する中身にほかの地物の歴史の錨の中の記録が残っていれば、その件数を画面の一番下の行で 1 回言う
+ * （`countFeaturesOutsideOwnSeries`）。
  *
  * 当てない形（2026-12-10 の進め役の決定）:
  * - 同じ年に中身の違う記録が 2 か所にあり、片方を捨てることになる（`discarded` が 1 以上）。
@@ -989,10 +1010,10 @@ export interface AutoRepairOnLoad {
  * 純粋。
  */
 export function autoRepairOnLoad(project: DomainProject, calendar: Calendar): AutoRepairOnLoad {
-  const unchanged: AutoRepairOnLoad = { project, createdCount: 0, mergedCount: 0 };
   const rows = detectRecordsOutsideOwnSeries(project.histories).filter((inc) =>
     repairOptionsFor(inc).some((o) => AUTO_APPLY_REPAIR_OPTIONS.has(o.id)),
   );
+  const unchanged: AutoRepairOnLoad = { project, createdCount: 0, mergedCount: 0 };
   if (rows.length === 0) return unchanged;
   const lifted = liftRecordsToOwnSeries(project.histories, calendar);
   if (lifted.discarded > 0) return unchanged;
@@ -1058,7 +1079,7 @@ function withoutIneffectiveOptions(
   }
   const effective = options
     .filter((o) => !intervalRepairHasNoEffect(o.id, inc, project, calendar))
-    .filter((o) => !(isDropOption(o.id) && isNeverParentEmptyAggregateRow(inc, project)));
+    .filter((o) => !(isDropOption(o.id) && isNeverParentEmptyAggregateRow(inc, project, calendar)));
   return effective.length === options.length
     ? { options }
     : { options: effective, note: PERSISTENCE_MESSAGES.repairNoEffectNote };
@@ -1068,25 +1089,33 @@ function withoutIneffectiveOptions(
  * 下位領域を **どの年にも** 持たない集約地物の行か（所有者の裁定 2026-11-03「読み込みの修復で、下位領域を
  * どの年にも持たない集約地物の行: 『読み込みから除外』は要らない。選べるのは『そのまま残す』か『末端地物に
  * する』」）。この行からは除外の方法を外す。どの年・どの記録にも、この地物を上位領域にする地物が居ないかで
- * 見る（自分の系列を持つかどうかは問わない）。
+ * 見る（自分の系列を持つかどうかは問わない）。数えるのは、この集約地物が存在する年の記録だけ（存在しない年に
+ * この地物を指す記録は、その年は最上位と読むので下位領域ではない。B191）。
  *
  * 「末端地物にする」は足していない。集約地物は形を持たないので、末端にするには形の出どころが要るが、
  * どの年にも下位領域が居ない集約地物には子の和も無い（形の無い末端は「形の無い末端」として別の違反になり、
  * その行は除外しか選べない）。出どころの決め方は所有者の判断待ち（`docs/現状.md` の B151）。
  */
-function isNeverParentEmptyAggregateRow(inc: Inconsistency, project: DomainProject): boolean {
+function isNeverParentEmptyAggregateRow(inc: Inconsistency, project: DomainProject, calendar: Calendar): boolean {
   if (inc.kind !== INCONSISTENCY.ShapePreservation || inc.detail !== 'aggregate-no-children') return false;
   const id = inc.featureIds[0];
   if (id === undefined) return false;
+  const presence = featurePresence(project.histories, id, calendar);
   return !project.histories.some((h) =>
-    h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id !== id && f.parentId === id)),
+    h.series.entries.some((e, i) => {
+      if (!e.anchor.snapshot.features.some((f) => f.id !== id && f.parentId === id)) return false;
+      const end = effectiveEnd(h.series.entries, i, calendar);
+      return intersectIntervals([{ start: e.start, end }], presence, calendar).length > 0;
+    }),
   );
 }
 
 /**
- * 年を区切る修復（子の居ない区間だけ無くす・親の居ない区間だけ外す）が何も変えられないか（B79）。
- * 実際の修復と同じ関数を見るので、「効かない」の判定と修復の結果が食い違わない。親を外すほうは、
- * 修復が先に自分の系列を起こすので（入力と同じものが返らない）、外す区間があるかで見る。
+ * 年を区切る修復（子の居ない区間だけ無くす）が何も変えられないか（B79）。実際の修復と同じ関数を見るので、
+ * 「効かない」の判定と修復の結果が食い違わない。
+ *
+ * 上位領域が存在しない区間だけ直轄領を無くす修復は、ここで外さない。その行には、ほかに除外しか無いので、
+ * 外すと既定が記録を消す方法になる（自分の系列を持たない直轄領には効かず、出直した板で選び直す）。
  */
 function intervalRepairHasNoEffect(
   optionId: RepairOptionId,
@@ -1096,12 +1125,6 @@ function intervalRepairHasNoEffect(
 ): boolean {
   if (optionId === REPAIR_OPTION.RemoveEmptyAggregateIntervals) {
     return removeEmptyAggregateIntervals(project, inc.featureIds, calendar) === project;
-  }
-  if (optionId === REPAIR_OPTION.DetachToTopLevelWithin) {
-    return inc.featureIds.every((id) => {
-      const histories = materializeOwnSeries(project.histories, [id], calendar).histories;
-      return absentParentIntervals(histories, id, calendar).size === 0;
-    });
   }
   return false;
 }
@@ -1210,8 +1233,8 @@ export function applyRepair(
       return project; // 記録を変えない（読み込みの流れが、この行を残したまま開く）。
     case REPAIR_OPTION.DetachToTopLevel:
       return detachToTopLevel(project, inc.featureIds);
-    case REPAIR_OPTION.DetachToTopLevelWithin:
-      return detachWhereParentAbsent(project, inc.featureIds, calendar);
+    case REPAIR_OPTION.RemoveDirectDomainWhereParentAbsent:
+      return removeDirectDomainWhereParentAbsent(project, inc.featureIds, calendar);
     case REPAIR_OPTION.RemoveEmptyAggregateIntervals:
       return removeEmptyAggregateIntervals(project, inc.featureIds, calendar);
     case REPAIR_OPTION.ReconcileChildIds:

@@ -17,7 +17,6 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { COLOR, freshIdPorts, unitSquare } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import {
@@ -42,7 +41,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

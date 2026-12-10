@@ -12,15 +12,20 @@ const year = z.number().int();
 /** 元データの地物の選び方: 属性の値が一致するもの（値の配列なら、どれかに一致するもの）。 */
 const whereSchema = z.record(z.string(), z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()]))]));
 
+const lonLat = z.tuple([z.number(), z.number()]);
+
 const partSchema = z
   .object({
     /** `sources` の別名。 */
     source: z.string(),
     where: whereSchema,
+    /**
+     * 選んだ地物の多角形のうち、この経度・緯度の点を内側に含むものを除く（今の州に入っているが、当時は
+     * 別の単位だった島など）。どの多角形にも入らない点は書き誤りとして断る。
+     */
+    omit: z.array(lonLat).min(1).optional(),
   })
   .strict();
-
-const lonLat = z.tuple([z.number(), z.number()]);
 
 const common = {
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, '地物の id は小文字の英数字とハイフン'),
@@ -44,6 +49,12 @@ const areaSchema = z
     ...common,
     /** 面の元。2 つ以上なら和を 1 つの面にする（その間の境は消える）。 */
     parts: z.array(partSchema).min(1),
+    /**
+     * 塗りの色をパレットの何番目にするか（0 から）。書かなければ自動配色の計画の色。
+     * 自動配色は同じ上位領域の下の隣どうしだけを塗り分けるので、上位領域の違う隣（係争地の両側など）を
+     * 塗り分けたいときに書く。パレットの色なので、後で塗り直されない（現状.md の B178）。
+     */
+    colorIndex: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -60,8 +71,16 @@ const lineSchema = z
   .object({
     kind: z.literal('line'),
     ...common,
-    /** 経度・緯度の列。経度は連続の値で書く（170 → 190 は日付変更線をまたいで東へ 20 度）。 */
-    path: z.array(lonLat).min(2),
+    /**
+     * 経度・緯度の列。経度は連続の値で書く（170 → 190 は日付変更線をまたいで東へ 20 度）。
+     * `parts` とどちらか一方だけを書く。
+     */
+    path: z.array(lonLat).min(2).optional(),
+    /**
+     * 元データの線（LineString・MultiLineString）。選んだ線の部品を端どうしでつなぎ、1 本の道にする
+     * （つながらない・枝分かれする・輪になるなら断る。アプリの線情報は 1 本の道で、同じ点を 2 回通れない）。
+     */
+    parts: z.array(partSchema).min(1).optional(),
     /** 辺をこの度数以下に刻む（緯線など、まっすぐ描きたい長い辺）。 */
     stepDeg: z.number().positive().optional(),
   })
@@ -86,6 +105,11 @@ export const sampleDefinitionSchema = z
     projectName: z.string().min(1),
     /** 時間軸の範囲（設定の「タイムラインの範囲」）。 */
     timeline: z.object({ min: year, max: year }).strict(),
+    /**
+     * 設定の「最大ズーム倍率」（書かなければ新規作成の既定）。数十 km の範囲に点が集まる見本で、既定の倍率では
+     * 寄り切れないときに上げる。範囲の検査はアプリの読み込みの関門（0.1〜10000）が行う。
+     */
+    zoomMax: z.number().positive().optional(),
     /** 別名 → 元データの鍵（`sources.ts` の DATASETS）。 */
     sources: z.record(z.string(), z.string().refine(isDatasetKey, '元データの鍵が sources.ts に無い')),
     features: z.array(sampleFeatureSchema).min(1),
@@ -112,7 +136,11 @@ export const sampleDefinitionSchema = z
           ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i, 'parent'], message: `上位領域 ${f.parent} は集約地物の id で` });
         }
       }
-      const parts = f.kind === 'area' ? f.parts : f.kind === 'point' && !Array.isArray(f.at) ? [f.at] : [];
+      if (f.kind === 'line' && (f.path === undefined) === (f.parts === undefined)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i], message: '線は path と parts のどちらか一方だけを書く' });
+      }
+      const parts =
+        f.kind === 'area' || f.kind === 'line' ? (f.parts ?? []) : f.kind === 'point' && !Array.isArray(f.at) ? [f.at] : [];
       for (const p of parts) {
         if (!(p.source in d.sources)) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i], message: `sources に別名 ${p.source} が無い` });

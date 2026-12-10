@@ -27,8 +27,8 @@ import {
   referencedVertexIds,
   type Feature,
 } from '../domain/feature';
-import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
 import { createGeoParams } from '../domain/geo/geo-params';
+import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
 import { buildForest } from '../domain/hierarchy/forest';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
@@ -95,7 +95,6 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: {
     calendarId: 'gregorian',
-    geo: createGeoParams(40000, 0.0034),
     gridSpacingDeg: 10,
     snapDistancePx: 50,
     autoColorDefault: true,
@@ -220,13 +219,16 @@ function overlapsAt(root: DomainRoot, year: number): readonly string[] {
   return detectTerminalOverlaps(terminals).map((p) => `${String(p.a)}-${String(p.b)}`);
 }
 
+/** 面積を比べるための測地の値（比べるのは面積どうしなので、値そのものは結果に効かない）。 */
+const AREA_GEO = createGeoParams(40075, 0);
+
 /** その年のその面の面積（km²）。 */
 function areaAt(root: DomainRoot, owner: string, year: number): number {
   const t = timePointYear(year);
   const f = featuresAt(root, t).find((x) => x.id === asFeatureId(owner));
   if (f === undefined || f.kind !== 'leaf') return Number.NaN;
   const shape = resolveLeafShape(f.shape, verticesAt(root, t));
-  return shape === undefined ? Number.NaN : multiPolygonAreaKm2(shape, root.settings.geo);
+  return shape === undefined ? Number.NaN : multiPolygonAreaKm2(shape, AREA_GEO);
 }
 
 // 甲（K）: 0 年の四角（0〜10）。右上の角 k1 が削った面と共有になる。
@@ -1020,7 +1022,8 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
   // B310: qm が後の年に同じ辺の上を A の新しい角の外まで滑る（3000 年に (20,19)。Q の形は変わらない）。A が qm を
   // 共有して付いて行くと、3000 年の A の東の辺は (20,2)→(20,19)→(20,18) と折り返す。解決の全部の年を削り終えても
   // 輪が壊れているなら、その頂点は戻さない（共有しない。B282 の前と同じ形）。
-  const slid = (root: DomainRoot, to: readonly [number, number]): DomainRoot => move(root, Q, 3000, [v('qm', to[0], to[1])]);
+  const slid = (root: DomainRoot, to: readonly [number, number], alsoMoves: readonly Vertex[] = []): DomainRoot =>
+    move(root, Q, 3000, [v('qm', to[0], to[1]), ...alsoMoves]);
   /** 面の追加の道: 先に 3000 年に qm を `to` へ動かしてから、2000 年に A を足して Q を優先する。 */
   const addThroughQ = (to: readonly [number, number]) => {
     const before = slid(project([history('Q', 0, Q)]), to);
@@ -1030,7 +1033,7 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
    * 存続期間の道: Q は 2500 年に描いて 3000 年に qm を `to` へ動かし、A は 0 年に描いて 2400 年で終わらせておく。
    * A の終わりを外すと 2500 年から Q と重なるので、Q を優先する。
    */
-  const extendThroughQ = (to: readonly [number, number]) => {
+  const extendThroughQ = (to: readonly [number, number], shape: Piece = A, alsoMoves: readonly Vertex[] = []) => {
     const entry = (owner: string, year: number, piece: Piece, end?: number) =>
       createAnchorEntry(
         createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
@@ -1040,9 +1043,10 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     const before = slid(
       project([
         { featureId: asFeatureId('Q'), series: { entries: [entry('Q', 2500, Q)] } },
-        { featureId: asFeatureId('A'), series: { entries: [entry('A', 0, A, 2400)] } },
+        { featureId: asFeatureId('A'), series: { entries: [entry('A', 0, shape, 2400)] } },
       ]),
       to,
+      alsoMoves,
     );
     expect(issuesAfterReload(before)).toEqual([]);
     let n = 0;
@@ -1095,5 +1099,15 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
       expect(ringShapeViolationsIntroduced(before, after)).toEqual([]);
       expect(issuesAfterReload(after)).toEqual([]);
     }
+  });
+
+  it('戻さずに削り直しても別の理由で輪が壊れるときも、戻した頂点は共有しない（折り返しを記録に入れない。お手紙 2026-12-10 の指摘 4）', () => {
+    // A の南の辺を Q の角 q0 (20,0) に揃え、3000 年に q0 を (20,19) へ動かす（A の輪は q0 に付いて行って自分と交わる。
+    // qm とは関係の無い壊れ）。qm も同じ年に (20,19.5) へ滑る。qm を共有すると、A の東の辺はさらに (20,19)→(20,19.5)→(20,18)
+    // と折り返す。存続期間の編集の確定には輪の形の関門が無い（B322）ので、壊れた形のどちらかが確定する。
+    const Abottom = face('A', [['a0', 0, 0], ['a1', 25, 0], ['a2', 25, 18], ['a3', 0, 18]]);
+    const { after } = extendThroughQ([20, 19.5], Abottom, [v('q0', 20, 19)]);
+    for (const year of [2500, 3000]) expect(ids(after, 'A', year)).not.toContain('qm');
+    expect(ids(after, 'A', 3000)).toContain('q0');
   });
 });

@@ -26,7 +26,6 @@ import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtur
 import { drillRegion, toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
@@ -82,7 +81,7 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
 function project(histories: readonly FeatureHistory[]): DomainProject {
   return {
     histories,
-    settings: { calendarId: 'gregorian', geo: createGeoParams(40000, 0.0034), gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
   };
 }
@@ -405,7 +404,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expectSettled(done, [1000, 2000]);
   });
 
-  it('上位領域が州より先に終わるとき、新しい地物はその年から州と同じく最上位になる', () => {
+  it('上位領域が州より先に終わるとき、新しい地物はその年から最上位と読む（所属は P のまま。B191）', () => {
     // 国 P（自分の歴史を持つ）を 2500 年に終わらせると、州 A・B はその年から最上位で続く（B139）。新しい地物は
     // A と一緒に続く（A が終わらないので終わらない。B77）ので、2500 年から最上位。A は 2500 年からの錨で分割前の
     // 形に戻るので新しい地物と重なり、競合解決のダイアログが出る。新しい地物を優先して解く。
@@ -426,7 +425,8 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expect(spans(done.state, piece)).toEqual(['2000-']);
     const pieceAt2500 = featureAt(done.state, piece, 2500);
     expect(pieceAt2500?.kind).toBe(FEATURE_KIND.Leaf);
-    expect(pieceAt2500?.parentId).toBeUndefined();
+    // 記録の所属は P のまま写す（計画の D8）。P は 2500 年に存在しないので、その年は最上位と読む。
+    expect(pieceAt2500?.parentId).toBe(fid('P'));
     expectSettled(done, [2000, 2500]);
   });
 });

@@ -9,7 +9,6 @@ import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/ind
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
 import { withAttributes, withKindLabel, type Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import type { FeatureId } from '../../domain/ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
@@ -28,7 +27,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

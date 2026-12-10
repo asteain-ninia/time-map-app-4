@@ -66,6 +66,9 @@ import { normalizeCoordinate as normalizeCoordinate31004 } from '../geo/index';
 import type { VertexId as VertexId31004 } from '../ids';
 import { unwrapRing as unwrapRing41001, alignMultiPolygon as alignMultiPolygon41001, referenceLonForMultiPolygon as referenceLonForMultiPolygon41001 } from '../geo/index';
 
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
+
 export const SEED = 1001;
 export const RUNS = 400;
 
@@ -440,7 +443,6 @@ export const RUNS_1004 = 400;
 
 export const PROJECT_SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
-  geo: createGeoParams(40075, 0),
   gridSpacingDeg: 1,
   snapDistancePx: 8,
   autoColorDefault: true,
@@ -744,7 +746,7 @@ export const anchorCmdArb: fc.Arbitrary<AnchorCmd> = fc.oneof(
 //        子の和 must hold over the K+1 children. Two-kind targeting is never tested.
 //
 //   (M2) smallerSide-driven inheritance (FR-93): drive INHERITANCE_SIDE from
-//        `smallerSide(exec)` — the real preview the UI seeds — and assert the
+//        `smallerSide(exec, KNIFE_TEST_GEO)` — the real preview the UI seeds — and assert the
 //        inheritor side's resolved filled area is ≤ the new feature's. Every earlier
 //        seed used a fixed/random side, never the area-derived preview, so a defect
 //        wiring smallerSide → inheritance choice would slip through.
@@ -1184,7 +1186,7 @@ export const coupledCmdArb: fc.Arbitrary<CoupledCmd> = fc.oneof(
 // This block opens those three:
 //
 //   (Y1) smallerSide-driven split → merge-back (op ∘ inverse-op): cut a holey leaf,
-//        choose the inheritor = `smallerSide(exec)`, assert the inheritor's resolved
+//        choose the inheritor = `smallerSide(exec, KNIFE_TEST_GEO)`, assert the inheritor's resolved
 //        filled area ≤ the new feature's (FR-93小さい方), then merge the two products
 //        back and assert the merged filled area == the original (no area lost across
 //        the smallerSide → split → merge round-trip). Both products' shapes must
@@ -1289,7 +1291,7 @@ export function applySplitDiagonal(
     target: leaf,
     store: world.store.byId,
     result: { pieces, sideA: check.sideA, sideB: check.sideB, edgeCuts: exec.edgeCuts },
-    choice: createInheritanceChoiceAt(smallestPieceIndex(exec)),
+    choice: createInheritanceChoiceAt(smallestPieceIndex(exec, KNIFE_TEST_GEO)),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
   });

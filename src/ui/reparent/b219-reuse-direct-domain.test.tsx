@@ -16,7 +16,6 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/types';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createAggregateFeature, createLeafFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import {
@@ -97,7 +96,6 @@ function root(): DomainRoot {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

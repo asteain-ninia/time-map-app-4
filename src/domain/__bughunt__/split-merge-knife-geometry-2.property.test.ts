@@ -87,6 +87,10 @@ import {
   worldToProject,
   worldsIdentical,
 } from './split-merge-knife-geometry.arbitraries';
+import { createGeoParams } from '../geo/geo-params';
+
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 // --- (R4) candidate enumeration soundness ------------------------------------
 
@@ -668,7 +672,7 @@ describe('seed=31003 — smallerSide-driven split then merge-back conserves area
         if (exec === undefined) return; // not splittable here → vacuous.
 
         // FR-93: the UI seeds the inheritance side from the 小さい方 preview.
-        const smaller = smallerSide(exec); // 'a' | 'b'
+        const smaller = smallerSide(exec, KNIFE_TEST_GEO); // 'a' | 'b'
         const choice = createInheritanceChoice(
           smaller === 'a' ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B,
         );

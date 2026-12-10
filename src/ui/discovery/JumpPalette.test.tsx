@@ -6,7 +6,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { timePointYear } from '../../domain/time/time-point';
 import type { DomainRoot } from '../consistency-binding';
 import { CommandRegistry } from '../shell/commands';
@@ -19,7 +18,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

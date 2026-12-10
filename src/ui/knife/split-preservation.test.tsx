@@ -44,6 +44,9 @@ import { createVertex, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
+
 const COLOR_A = createColorInfo(true, '#123456', '#ffb300', '#0d47a1');
 const COLOR_B = createColorInfo(true, '#654321', '#ffb300', '#0d47a1');
 const COLOR_NEW = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -58,7 +61,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40075, 0),
       gridSpacingDeg: 10,
       snapDistancePx: 8,
       autoColorDefault: true,
@@ -259,7 +261,7 @@ describe('増分 8B の手直し — 隣と共有辺を持つ分割の、確定�
       target: a,
       store: store.byId,
       result,
-      choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+      choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
       nonInherited: {
         attributes: createBasicAttributes('新しい片', 1500, 1500),
         color: COLOR_NEW,

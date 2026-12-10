@@ -445,53 +445,31 @@ export const snapMarkSchema = z
 // --- settings (FR-109: プロジェクト固有設定 + FR-110: アプリ全体設定) -------
 
 /**
- * Geodesic params (FR-109: 赤道長・扁平率) — mirrors the U04 GeoParams.
+ * Project-scoped settings (FR-109).
  *
- * SEMANTIC range enforcement (bug-hunt fix): the structural shape validates
- * `equatorKm`/`flattening` only as bare finite numbers, which is NOT enough — a
- * degenerate `equatorKm <= 0` or `flattening >= 1` (or `< 0`) makes the U04
- * `kmPerLatDeg = equatorKm/360 * (1 - flattening)` collapse to 0 (or invert), so
- * EVERY area/distance silently returns 0 for the whole session. The richer `ui`
- * block already guards its own copy of these (uiProjectSettingsSchema.superRefine
- * below), but that block is `.optional()`: a manifest carrying a degenerate
- * `settings.project.geo` and no `ui` block passed straight through to
- * deserializeGeo → createGeoParams. The range RULES are single-sourced in
- * `./settings-constraints` (shared with the UI confirm path); we enforce the SAME
- * predicates here so the legacy geo path can never disagree with the UI form, each
- * failing field reported with its own `path` (教訓 5.26 拒否理由は path 付き).
+ * 測地の値（赤道長・扁平率）はここに **入れない**。置き場は `ui.project` の `equatorLengthKm`・
+ * `flattening` の 1 か所だけで、面積・長さ・測る道具はその値で測る（範囲の検査も
+ * `uiProjectSettingsSchema` がする）。`ui` の無いファイルは設定の既定で開く。
+ *
+ * 書き出しは `geo` を書かない。**読むときに `geo` があっても読み捨てる**（中身は見ないので、壊れた
+ * 値でも開ける）。保存形式の後方互換は考えない決まりだが、所有者の実データを作る生成器
+ * （`derle-map-visualizer/gimoza.js`）がまだ `settings.project.geo` を書いているので、断ると実データが
+ * 開けなくなる。生成器が書かなくなったら、`geo` の行と変換を消して `.strict()` で断る形にしてよい
+ * （現状.md の B326。`uiSettingsSchema` の `app` と同じ扱い）。
  */
-export const geoParamsSchema = z
-  .object({
-    equatorKm: finiteNumber,
-    flattening: finiteNumber,
-  })
-  .strict()
-  .superRefine((geo, ctx) => {
-    if (!isValidEquatorKm(geo.equatorKm)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['equatorKm'],
-        message: 'equator length must be a finite positive km value',
-      });
-    }
-    if (!isValidFlattening(geo.flattening)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['flattening'],
-        message: 'flattening must be in [0, 1)',
-      });
-    }
-  });
-
-/** Project-scoped settings (FR-109). */
 export const projectSettingsSchema = z
   .object({
     calendarId: z.literal('gregorian'),
-    geo: geoParamsSchema,
+    geo: z.unknown().optional(),
     gridSpacingDeg: finiteNumber,
     snapDistancePx: finiteNumber,
   })
-  .strict();
+  .strict()
+  .transform(({ calendarId, gridSpacingDeg, snapDistancePx }) => ({
+    calendarId,
+    gridSpacingDeg,
+    snapDistancePx,
+  }));
 
 /** App-wide settings (FR-110). */
 export const appSettingsSchema = z
@@ -509,7 +487,7 @@ export const settingsSchema = z
 
 // --- UI settings (FR-109 / FR-110: the FULL session-settings surface) --------
 //
-// The legacy `settings` block above carries only the narrow geodesy/grid/snap
+// The legacy `settings` block above carries only the narrow calendar/grid/snap
 // subset the early domain modelled. The actual user-facing settings panel (U38)
 // owns a much richer PROJECT/APP settings surface (zoom limits, timeline bounds,
 // grid color/opacity, area-label threshold, palette, project name/description …)
@@ -763,7 +741,6 @@ export type PersistedAnchorSnapshot = z.infer<typeof anchorSnapshotSchema>;
 export type PersistedAnchor = z.infer<typeof anchorSchema>;
 export type PersistedAnchorEntry = z.infer<typeof anchorEntrySchema>;
 export type PersistedFeatureHistory = z.infer<typeof featureHistorySchema>;
-export type PersistedGeoParams = z.infer<typeof geoParamsSchema>;
 export type PersistedProjectSettings = z.infer<typeof projectSettingsSchema>;
 export type PersistedAppSettings = z.infer<typeof appSettingsSchema>;
 export type PersistedSettings = z.infer<typeof settingsSchema>;

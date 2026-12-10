@@ -6,7 +6,7 @@ import { serialize, type DomainProject } from '../../src/domain/persistence/inde
 import { createVertex, createVertexStore } from '../../src/domain/vertex';
 import { buildTmap } from '../../src/shell/io/tmap';
 
-import { buildSampleProject, SampleBuildError } from './build';
+import { buildSampleProject, EARTH_EQUATOR_LENGTH_KM, EARTH_FLATTENING, SampleBuildError } from './build';
 import { parseSampleDefinition } from './definition';
 import type { GeoJsonCollection, GeoJsonFeature } from './geojson';
 import { checkSampleTopology, TOPOLOGY_PROBLEM } from './topology';
@@ -96,6 +96,16 @@ describe('見本の生成器', () => {
     expect(report.topology).toEqual([]);
   });
 
+  it('測地の値は地球の値を画面の設定と同じ 1 か所（ui.project）にだけ書く', () => {
+    const { project } = buildSampleProject(def([area('a', ['A'])]), { s: TWO });
+    expect(project.uiSettings?.project).toMatchObject({ equatorLengthKm: 40075, flattening: 0 });
+    expect([EARTH_EQUATOR_LENGTH_KM, EARTH_FLATTENING]).toEqual([40075, 0]);
+    // 保存ファイルのほかの場所に、赤道長や扁平率の写しを書かない（現状.md の B326）。
+    const { ui, ...rest } = JSON.parse(JSON.stringify(serialize(project))) as { ui: { project: Record<string, unknown> } };
+    expect(ui.project).toMatchObject({ equatorLengthKm: 40075, flattening: 0 });
+    expect(JSON.stringify(rest)).not.toMatch(/"(geo|equatorKm|equatorLengthKm|flattening)"/);
+  });
+
   it('複数の元の和を 1 つの面にし、集合演算が消した一直線上の点を挿し直して隣と共有する', () => {
     // A∪B の上の辺 (0,10)-(20,10) の途中の (10,10) は和で消えるが、上の面 C が引いている。
     const c = collection(
@@ -145,6 +155,26 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
   });
 
+  it('zoomMax を設定の「最大ズーム倍率」に書き、書かなければ新規作成の既定のまま', () => {
+    const raw = { id: 't', title: 't', projectName: 't', timeline: { min: 1900, max: 2000 }, sources: { s: 'ne_10m_admin_0_countries' } };
+    const features = [area('a', ['A'])];
+    const plain = buildSampleProject(parseSampleDefinition({ ...raw, features }), { s: TWO }).project;
+    const raised = buildSampleProject(parseSampleDefinition({ ...raw, features, zoomMax: 1000 }), { s: TWO }).project;
+    expect(raised.uiSettings?.project.zoomMax).toBe(1000);
+    expect(plain.uiSettings?.project.zoomMax).not.toBe(1000);
+    expect(verifySampleBytes(bytesOf(raised), raised).ok).toBe(true);
+  });
+
+  it('1 つの元が選んだ地物が 2 つ以上なら地物ごとに和を取り、穴に入った地物で穴を埋める', () => {
+    const c = collection(polygonFeature('A', [square(0, 0, 10, 10), square(4, 4, 6, 6)]), polygonFeature('H', [square(4, 4, 6, 6)]), polygonFeature('B', [square(10, 0, 20, 10)]));
+    const d = def([{ kind: 'area', id: 'u', name: '和', from: 1950, parts: [{ source: 's', where: { NAME: ['A', 'H', 'B'] } }] }]);
+    const { project, log } = buildSampleProject(d, { s: c });
+    const { feature } = leaf(project, 'u');
+    expect(feature.shape.rings.length).toBe(1);
+    expect(log.unioned).toEqual(['u']);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+  });
+
   it('終わりの年（to）を歴史の錨の終わりにし、読み直しても食い違い 0', () => {
     const d = def([
       { kind: 'aggregate', id: 'u', name: '連邦', from: 1950, to: 1960 },
@@ -157,9 +187,51 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
   });
 
+  it('下位領域の始まりの年が違う集約地物は、顔ぶれが変わる年ごとに錨を分け、読み直しても食い違い 0', () => {
+    const d = def([
+      { kind: 'aggregate', id: 'u', name: '連邦', from: 1950 },
+      area('a', ['A'], { parent: 'u' }),
+      area('b', ['B'], { parent: 'u', from: 1970, to: 1990 }),
+    ]);
+    const { project } = buildSampleProject(d, { s: TWO });
+    const u = project.histories.find((h) => h.featureId === 'u')!.series.entries;
+    const spans = u.map((e) => {
+      const f = e.anchor.snapshot.features[0]!;
+      return [e.start, e.end, f.kind === FEATURE_KIND.Aggregate ? f.childIds : []];
+    });
+    const y = (year: number) => ({ granularity: 'year', year });
+    expect(spans).toEqual([
+      [y(1950), y(1970), ['a']],
+      [y(1970), y(1990), ['a', 'b']],
+      [y(1990), null, ['a']],
+    ]);
+    const report = verifySampleBytes(bytesOf(project), project);
+    expect(report.inconsistencies).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
+  it('下位領域の居ない区間がある集約地物を断る', () => {
+    const d = def([{ kind: 'aggregate', id: 'u', name: '連邦', from: 1940 }, area('a', ['A'], { parent: 'u' })]);
+    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940 年からの区間に下位領域が無い/);
+  });
+
   it('自分と交わる輪を断る（アプリの読み込みの検査は見ない。B323）', () => {
     const c = collection(polygonFeature('X', [[[0, 0], [10, 10], [10, 0], [0, 10]]]));
     expect(() => buildSampleProject(def([area('x', ['X'])]), { s: c })).toThrow(SampleBuildError);
+  });
+
+  it('omit の点を含む多角形（当時は別の単位だった島など）を除き、どれにも入らない点は断る', () => {
+    const c = collection(polygonFeature('M', [square(0, 0, 10, 10)], [square(20, 0, 22, 2)], [square(30, 0, 32, 2)]));
+    const withOmit = (omit: [number, number][]) =>
+      def([{ kind: 'area', id: 'm', name: 'm', from: 1950, parts: [{ source: 's', where: { NAME: 'M' }, omit }] }]);
+    const { project } = buildSampleProject(withOmit([[21, 1]]), { s: c });
+    const rings = leaf(project, 'm').feature.shape.rings;
+    expect(rings).toHaveLength(2);
+    const store = project.histories[0]!.series.entries[0]!.anchor.snapshot.vertices;
+    const xs = [...store.byId.values()].map((v) => v.coordinate.lon);
+    expect(xs.some((x) => x >= 20 && x <= 22)).toBe(false);
+    expect(xs.some((x) => x >= 30)).toBe(true);
+    expect(() => buildSampleProject(withOmit([[50, 50]]), { s: c })).toThrow(/omit の点/);
   });
 
   it('定義の誤りを読み込みで断る', () => {

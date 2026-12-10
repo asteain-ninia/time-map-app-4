@@ -1,13 +1,15 @@
 // Public barrel for the U04 geodesy module (domain layer, pure, no external
-// geodesy library). Distance / length / area on the equirectangular map, scaled
-// by injected equator length + flattening (FR-05 / FR-14 / FR-19 / FR-20 /
-// FR-109). World-seam (±360°) handling is shared from ./longitude.
+// geodesy library). Distance / length / area measured on the planet — the
+// ellipsoid of revolution given by the injected equator length + flattening (a
+// sphere when the flattening is 0) — never on the flat map (FR-05 / FR-14 /
+// FR-19 / FR-20 / FR-109, B325). World-seam (±360°) handling is shared from
+// ./longitude.
 
 export {
   type GeoParams,
-  type GeoScalars,
+  type GeoBody,
   createGeoParams,
-  deriveScalars,
+  deriveBody,
 } from './geo-params';
 
 export {

@@ -1,0 +1,93 @@
+{
+  "id": "03-dakota",
+  "title": "ダコタ準州の分割（1889 年）の直前",
+  "projectName": "見本 03 ダコタ準州の分割",
+  "timeline": { "min": 1850, "max": 1900 },
+  "sources": { "states": "ne_10m_admin_1_states_provinces" },
+  "features": [
+    {
+      "kind": "aggregate",
+      "id": "usa",
+      "name": "アメリカ合衆国",
+      "kindLabel": "連邦",
+      "from": 1858
+    },
+    {
+      "kind": "area",
+      "id": "dakota",
+      "name": "ダコタ準州",
+      "kindLabel": "準州",
+      "parent": "usa",
+      "from": 1882,
+      "parts": [
+        { "source": "states", "where": { "iso_3166_2": "US-ND" } },
+        { "source": "states", "where": { "iso_3166_2": "US-SD" } }
+      ]
+    },
+    {
+      "kind": "area",
+      "id": "minnesota",
+      "name": "ミネソタ",
+      "parent": "usa",
+      "from": 1858,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": "US-MN" } }]
+    },
+    {
+      "kind": "area",
+      "id": "montana",
+      "name": "モンタナ",
+      "parent": "usa",
+      "from": 1873,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": "US-MT" } }]
+    },
+    {
+      "kind": "area",
+      "id": "wyoming",
+      "name": "ワイオミング",
+      "parent": "usa",
+      "from": 1868,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": "US-WY" } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "ダコタ準州は 1861 年にでき、1868 年までに今の南北ダコタの境になった。ただしケヤパハ川の北の土地は 1882 年にネブラスカへ移った。1882 年から 1889 年まで、形は今の南北ダコタの和である",
+      "source": "Wikipedia 英語版「Dakota Territory」: \"It became an organized territory on March 2, 1861.\"、\"By 1868, creation of new territories reduced Dakota Territory to the present boundaries of the Dakotas.\"、ケヤパハ川の北の土地について \"was originally part of Dakota Territory, but was transferred to Nebraska in 1882.\"",
+      "url": "https://en.wikipedia.org/wiki/Dakota_Territory"
+    },
+    {
+      "claim": "1889-11-02 にノースダコタとサウスダコタが同時に州になった",
+      "source": "Wikipedia 英語版「Dakota Territory」: \"North Dakota and South Dakota became states simultaneously on November 2, 1889.\"",
+      "url": "https://en.wikipedia.org/wiki/Dakota_Territory"
+    },
+    {
+      "claim": "準州の都は 1883 年にヤンクトンからビスマルク（今のノースダコタ）へ移った",
+      "source": "Wikipedia 英語版「Dakota Territory」: \"moved the territorial capital from Yankton to Bismarck in 1883.\"",
+      "url": "https://en.wikipedia.org/wiki/Dakota_Territory"
+    },
+    {
+      "claim": "モンタナ準州は 1864 年にでき、1873 年に「失われたダコタ」を足して今の形になった。1889-11-08 に州",
+      "source": "Wikipedia 英語版「Montana Territory」: \"signed into law by President Abraham Lincoln on May 26, 1864\"、失われたダコタについて \"annexed and thereby incorporated into Gallatin County, Montana\"（1873 年）、\"admitted to the Union as the State of Montana on November 8, 1889\"",
+      "url": "https://en.wikipedia.org/wiki/Montana_Territory"
+    },
+    {
+      "claim": "ワイオミング準州は 1868 年にでき、境は今のワイオミング州と同じ。1890-07-10 に州",
+      "source": "Wikipedia 英語版「Wyoming Territory」: \"The boundaries of the Wyoming Territory were identical to those of the modern State of Wyoming\"、\"On July 25, 1868, President Andrew Johnson signed the Wyoming Organic Act creating the Wyoming Territory\"、\"On July 10, 1890, the territory was admitted as the forty-fourth state\"",
+      "url": "https://en.wikipedia.org/wiki/Wyoming_Territory"
+    },
+    {
+      "claim": "ミネソタは 1858 年に州になり、準州の西の部分は後にダコタ準州になった",
+      "source": "Wikipedia 英語版「Minnesota Territory」: \"when the eastern portion of the territory was admitted to the Union as the state of Minnesota\"、\"the western portion became unorganized territory and shortly after was reorganized as part of the Dakota Territory\"（州になった日は記事の中で May 11 と May 24 の 2 通りある）",
+      "url": "https://en.wikipedia.org/wiki/Minnesota_Territory"
+    }
+  ],
+  "notes": [
+    "ダコタ準州の始まりの年は、形が今の南北ダコタの和になった 1882 年にした。準州そのものは 1861 年からある。1868〜1881 年はケヤパハ川の北の土地を含み、今の形と違う。",
+    "隣はミネソタ・モンタナ・ワイオミングだけを置いた。ミネソタは 1858 年、モンタナは 1873 年、ワイオミングは 1868 年から今と同じ形とした。ワイオミングは出典に「今と同じ」とある。モンタナは 1873 年の後に境が変わった記録が見つからない。ミネソタが 1858 年から今と同じ形かは、出典で直接は確かめられていない（要確認。大きな変更の記録は見つからない）。",
+    "ネブラスカとアイオワは置かない。ネブラスカの北の境は 1882 年に変わり、東の境（ミズーリ川）はアイオワとの間で後にも動いた記憶がある（要確認。確かめていないので置かない）。",
+    "境が川の所（ミネソタとの境のレッド川など）は、川の流れが変わった分の細かな差があるかもしれない（要確認）。",
+    "隣の種別ラベルは付けない。1889 年にモンタナは準州から州になり、ワイオミングは 1890 年に州になるので、付けると録画の後の年で事実と違う種別が残る。",
+    "アメリカ合衆国の集約地物の始まりの年は、いちばん早い下位領域（ミネソタ）の 1858 年にした。合衆国そのものの始まりではない。",
+    "南北ダコタの境の両端（モンタナとの三つ角、ミネソタとの三つ角）は、ダコタ準州の外周の頂点で、モンタナ・ミネソタと共有している。録画の分割の線は、この 2 点を通る直線の延長で引く（scenario.md）。"
+  ]
+}

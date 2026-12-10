@@ -18,7 +18,6 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { alignMultiPolygon } from '../../domain/geo/index';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../../domain/hierarchy/resolve-shape';
 import { createIdGeneratorState } from '../../domain/id-generator';
@@ -80,7 +79,6 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

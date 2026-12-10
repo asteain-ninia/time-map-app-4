@@ -150,6 +150,12 @@ export const REPAIR_STRINGS = {
    */
   movedToOwnSeries: (count: number): string =>
     `下位領域 ${String(count)} 件の記録を、それぞれの歴史の錨へ移しました。`,
+  /**
+   * 開くときに揃える形があったのに、移すと見え方が変わる（同じ年に中身の違う記録がある・持ち主の居ない歴史に
+   * 載っている）ので揃えずに開いた件数（B58）。その行は修復のダイアログに出ないので、黙って開かずに 1 回言う。
+   */
+  notMovedToOwnSeries: (count: number): string =>
+    `下位領域 ${String(count)} 件の記録は、移すと地図の見え方が変わるため、それぞれの歴史の錨へ移さずに開きました。`,
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
@@ -233,7 +239,8 @@ export const REPAIR_FLOW_TEXT = {
 export const REPAIR_DETAIL_TEXT = {
   topLevelMismatch: '最上位かどうかの印と、親の有無が食い違っています。',
   cycle: '親をたどると自分に戻ってきます。',
-  danglingParent: '親として指している地物が見つかりません。',
+  danglingParent: '上位領域として指している地物が、どの年にも存在しません。',
+  directDomainParentAbsent: '直轄領ですが、この年には上位領域が存在しません。',
   childParentMismatch: '下位領域の一覧と、各地物が指している親が食い違っています。',
   pointLineParent: '点情報か線情報を上位領域にしています（上位領域にできるのは面情報だけです）。',
   duplicateId: '同じ地物が複数あります。',

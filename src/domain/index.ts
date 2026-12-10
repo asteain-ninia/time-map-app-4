@@ -239,9 +239,9 @@ export {
 // U04: geodesy (equirectangular / great-circle distance, length, area) — pure.
 export {
   type GeoParams,
-  type GeoScalars,
+  type GeoBody,
   createGeoParams,
-  deriveScalars,
+  deriveBody,
   wrapLonDeg,
   shortestLonDeltaDeg,
   unwrapLonSequence,
@@ -833,6 +833,7 @@ export {
   executeSplit,
   smallerSide,
   smallestPieceIndex,
+  pieceAreasKm2,
   INHERITANCE_SIDE,
   type InheritanceSide,
   type InheritanceChoice,
@@ -922,6 +923,7 @@ export {
   MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_INTERNAL,
   affiliationRejectMessage,
+  msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
   AffiliationDirectDomainError,
 } from './affiliation/index';

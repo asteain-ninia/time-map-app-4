@@ -200,6 +200,19 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
     h.unmount();
   });
 
+  it('親を別の形を持つ面に選び直すと、名前の欄は空（その面の既定名称）に戻り、前に打った名前を渡さない', () => {
+    const h = mount({ initialParentId: asFeatureId('lone') });
+    fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '本国' } });
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-expand-agg'));
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-b'));
+    const input = screen.getByTestId('reparent-direct-domain-name');
+    expect(input).toHaveAttribute('placeholder', 'leaf-b 直轄領');
+    expect(input).toHaveProperty('value', '');
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.onConfirm.mock.calls[0]?.[1]).toEqual({});
+    h.unmount();
+  });
+
   it('空欄のままなら上書きを渡さない（既定名称「<元名> 直轄領」のまま）', () => {
     const h = mount({ initialParentId: asFeatureId('lone') });
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));

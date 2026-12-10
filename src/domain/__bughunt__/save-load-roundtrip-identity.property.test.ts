@@ -47,7 +47,6 @@ import {
   withColor,
   type Feature,
 } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { buildForest } from '../hierarchy/forest';
 import { validateHierarchy } from '../hierarchy/validate';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -91,7 +90,6 @@ const SEED = 6004;
 
 const SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
-  geo: createGeoParams(40000, 0.0034),
   gridSpacingDeg: 10,
   snapDistancePx: 50,
   autoColorDefault: true,
@@ -236,8 +234,6 @@ function allCoordsFinite(project: DomainProject): boolean {
     project.baseMap.meta.lonEast,
     project.baseMap.meta.latNorth,
     project.baseMap.meta.latSouth,
-    project.settings.geo.equatorKm,
-    project.settings.geo.flattening,
     project.settings.gridSpacingDeg,
     project.settings.snapDistancePx,
   ]) {

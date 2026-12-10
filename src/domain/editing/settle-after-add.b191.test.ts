@@ -1,24 +1,20 @@
 // B191: 上位領域の記録が途切れて再び現れる形（[1000, 1500) と [1600, 終わりなし]）の中に、1100 年に
 // 下位領域を描いたときの、下位領域の錨。
 //
-// いまの動き: 追加の確定の後始末（`settleParentAfterAdd` の手順 5、`detachWhereParentAbsent`）が、
-// 上位領域の居ない [1500, 1600) だけ下位領域の所属を外すので、下位領域の錨は 1100・1500・1600 の 3 本に
-// なる（P の下 → 最上位 → P の下）。
+// 下位領域の錨は 1100 年の 1 本で、所属は P のまま。上位領域の居ない [1500, 1600) は、読む側で最上位と読む。
 //
-// 3 本は余分な写しではなく、所属の 3 つの状態の記録そのもの: 所属（`parentId`）は地物の錨の中に書くので、
-// 錨を 1 本にすると 1550 年にも「P の下」と読め、読み込みの検査が「上位領域が居ない」と言う（下の 2 本目）。
-// 減らすには「上位領域の居ない年の所属は、読む側で最上位と読む」へ扱いごと変える必要があり、所有者の
-// 判断を待っている（`docs/現状.md` の B191）。ここは今の動きと、その根拠を固定する。
+// 所有者の答え（2026-12-10）は「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」。前は追加の
+// 確定の後始末が [1500, 1600) だけ所属を外し、錨が 1100・1500・1600 の 3 本になっていた（段階 B191-3 でやめた）。
 
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
+import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
+import { effectiveParentId } from '../hierarchy/effective-parent';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
@@ -76,7 +72,6 @@ function drawn(): DomainProject {
     histories: [history('P', p, [[1000, 1500], [1600, null]]), history('C', c, [[1100, null]])],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
@@ -93,14 +88,22 @@ const problems = (root: DomainProject): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
 
 describe('途切れて再び現れる上位領域の中に下位領域を描く（B191）', () => {
-  it('いまの動き: 下位領域の錨は 1100・1500・1600 の 3 本で、姿は正しく、読み込みの検査は何も言わない', () => {
+  it('下位領域の錨は 1100 年の 1 本。1550 年は最上位と読み、1650 年は P の下。直轄領は 2 本。読み込みの検査は何も言わない', () => {
     const next = settleParentAfterAdd(drawn(), C, Y(1100), calendar);
 
-    expect(startsOf(next, C)).toEqual([1100, 1500, 1600]);
-    expect(parentAt(next, 1200)).toBe(P);
-    expect(parentAt(next, 1550)).toBeUndefined();
-    expect(parentAt(next, 1650)).toBe(P);
-    // 下位領域は上位領域の居ない年にも居て、形は変わらない（所属だけが変わる）。
+    expect(startsOf(next, C)).toEqual([1100]);
+    // 記録の所属は、上位領域の居ない年も P のまま。
+    expect(parentAt(next, 1550)).toBe(P);
+    // 読む側（その年の実効の上位領域）は、1550 年だけ最上位。
+    const effectiveAt = (year: number) => {
+      const slice = at(next, year);
+      const c = slice.find((f) => f.id === C)!;
+      return effectiveParentId(c, new Set(slice.map((f) => f.id)));
+    };
+    expect(effectiveAt(1200)).toBe(P);
+    expect(effectiveAt(1550)).toBeUndefined();
+    expect(effectiveAt(1650)).toBe(P);
+    // 下位領域は上位領域の居ない年にも居て、形は変わらない。
     const shapeAt = (year: number) => {
       const state = effectiveStateAt(next, Y(year), calendar);
       const c = state.features.find((f) => f.id === C);
@@ -110,38 +113,15 @@ describe('途切れて再び現れる上位領域の中に下位領域を描く�
     expect(shapeAt(1200)).toBeDefined();
     expect(shapeAt(1550)).toEqual(shapeAt(1200));
     expect(shapeAt(1650)).toEqual(shapeAt(1200));
-    // 直轄領は上位領域の居る 2 つの区間に 1 本ずつ（上位領域そのものが居ない区間には作れない）。
+    // 直轄領は上位領域の居る 2 つの区間に 1 本ずつ（上位領域そのものが居ない区間には存在しない。計画の D7）。
     const dd = next.histories.find((h) => h.series.entries.some((e) => e.anchor.snapshot.features.some(isDirectDomainLeaf)));
     expect(dd?.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([
       [1100, 1500],
       [1600, null],
     ]);
+    // 上位領域が戻る 1600 年の記録の下位領域の一覧に C が載る。
+    const p1650 = at(next, 1650).find((f) => f.id === P);
+    expect(p1650?.kind === FEATURE_KIND.Aggregate ? p1650.childIds : []).toContain(C);
     expect(problems(next)).toEqual([]);
-  });
-
-  it('根拠: 所属を外した 2 本を「P の下」に戻すと（＝錨 1 本と同じ中身）、読み込みの検査が上位領域が居ないと言う', () => {
-    const next = settleParentAfterAdd(drawn(), C, Y(1100), calendar);
-    const withP = at(next, 1200).find((f) => f.id === C)!;
-    const single: DomainProject = {
-      ...next,
-      histories: next.histories.map((h) =>
-        h.featureId !== C
-          ? h
-          : {
-              featureId: C,
-              series: {
-                entries: h.series.entries.map((e) =>
-                  createAnchorEntry(
-                    createAnchor(e.anchor.id, { features: [withP], vertices: e.anchor.snapshot.vertices }),
-                    e.start,
-                    e.end,
-                  ),
-                ),
-              },
-            },
-      ),
-    };
-    expect(parentAt(single, 1550)).toBe(P);
-    expect(problems(single)).toEqual(['tree-topology:dangling-parent']);
   });
 });

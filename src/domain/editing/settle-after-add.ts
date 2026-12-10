@@ -24,15 +24,14 @@
 //   3. 上位領域が「形を持ったまま子を持つ」末端の年は、集約地物 ＋ 直轄領に作り替える（直轄領は 1 つの id を
 //      使い回す）。形が解けない・面積が保てないときは作り替えない（そのまま。開き直すと修復を聞かれる）。
 //   4. 上位領域の子の並びを年ごとに揃える（居候の集約地物は先に自分の系列へ起こす）。
-//   5. 上位領域が居なくなる年からは、足した面を最上位にする（足した面は終わりなく続くので、終わりのある
-//      上位領域の下に描くと、その後の年に居ない上位領域を指したままになる。所属変更の確定の手順 4 と同じ
-//      1 本。「○年に終わったことにする」で下位領域がその年から最上位になる B139 と同じ扱い）。
+//   上位領域が居なくなる年も、足した面の所属は上位領域のまま書く。その年は読む側で最上位と読み
+//   （`hierarchy/effective-parent.ts`）、上位領域が戻る年からまたその下位領域と読む（B191。所有者の答え
+//   2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { resolveAt, type AnchorEntry } from '../anchor-series';
 import {
   cutSeries,
-  detachWhereParentAbsent,
   featurePresence,
   type TimeInterval,
 } from '../affiliation/interval-edit';
@@ -483,13 +482,7 @@ export function settleParentAfterAdd(
   if (featureAt(current, parentId, at, calendar)?.kind === FEATURE_KIND.Aggregate) {
     current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
   }
-  // 5. 上位領域が居ない年は最上位。
-  const detached = detachWhereParentAbsent(current.histories, [childId], calendar);
-  if (detached !== current.histories) {
-    current = { ...current, histories: detached };
-    if (featureAt(current, parentId, at, calendar)?.kind === FEATURE_KIND.Aggregate) {
-      current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
-    }
-  }
+  // 上位領域が存在しない年も、新しい面の所属は上位領域のまま書く（その年は読む側で最上位と読む。B191。所有者の
+  // 答え 2026-12-10「錨は増やさない」）。上位領域が戻る年の記録の子の並びには、手順 4 の揃えで載る。
   return current;
 }

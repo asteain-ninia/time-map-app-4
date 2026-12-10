@@ -150,7 +150,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     expect(parentAt(done.project!, 'F', 1500)).toBeUndefined();
   });
 
-  it('古いファイル: その年に居ない親を指す子は、既定で「親が居ない年の間だけ最上位」（ほかの年の所属は残る）', () => {
+  it('古いファイル: その年に存在しない上位領域を指す子は、食い違いと言わず、修復の板を出さずに開く（B191。その年は最上位と読む）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const b = leafTile('b', 10, 0, 10, 10, 'F');
     const old = project([
@@ -158,14 +158,8 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1100), end: null }] } },
       { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
     ]);
-    const inc = checkConsistency(old, CAL).inconsistencies.find(
-      (i) => i.kind === INCONSISTENCY.TreeTopology && i.detail === 'dangling-parent',
-    )!;
-    expect(repairOptionsFor(inc)[0]?.id).toBe(REPAIR_OPTION.DetachToTopLevelWithin);
-    const done = reopenWithDefaults(old);
-    expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
-    expect(parentAt(done.project!, 'a', 1150)).toBeNull();
-    expect(parentAt(done.project!, 'a', 1300)).toBe('F');
+    expect(checkConsistency(old, CAL).inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology)).toEqual([]);
+    expect(reopenWithDefaults(old).outcome).toBe('clean');
   });
 
   it('一度も子を持たない集約地物は、区間の修復では消さない（未解決のまま次の方法を選ぶ。締め C）', () => {
@@ -202,5 +196,39 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     expect(parentAt(p, 'b', 3000)).toBeNull();
     expect(parentAt(p, 'F', 1550)).toBeUndefined();
     expect(parentAt(p, 'F', 1200)).toBeNull();
+  });
+
+  it('区間の修復は、集約地物の錨に居る、自分の歴史の錨を持つ居候の記録も道連れにしない（B238 の形）', () => {
+    // F の錨: 1000 年 {F{a}, a<F>}（1300 年で終わり）と、1500 年 {F{}, c}。c は自分の歴史の錨を 0〜1500 年に持ち、
+    // 1500 年からの記録（名前 c-1500）は F の錨にだけある。
+    const a = leafTile('a', 0, 0, 10, 10, 'F');
+    const c = leafTile('c', 20, 0, 10, 10);
+    const c1500 = { ...c.feature, attributes: { ...c.feature.attributes, name: 'c-1500' } };
+    const old = project([
+      {
+        featureId: fid('F'),
+        series: {
+          entries: [
+            { anchor: anchorOf('anchor-F-1000', [aggregate('F', ['a']), a.feature], a.vertices), start: y(1000), end: y(1300) },
+            { anchor: anchorOf('anchor-F-1500', [aggregate('F', []), c1500], c.vertices), start: y(1500), end: null },
+          ],
+        },
+      },
+      { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('anchor-c', [c.feature], c.vertices), start: y(0), end: y(1500) }] } },
+    ]);
+    const done = reopenWithDefaults(old);
+    expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
+    const p = done.project!;
+    expect(parentAt(p, 'F', 1550)).toBeUndefined();
+    const named = (year: number): string | undefined => {
+      for (const h of p.histories) {
+        const r = resolveAt(h.series, y(year), CAL);
+        const f = r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === fid('c')) : undefined;
+        if (f !== undefined) return f.attributes.name;
+      }
+      return undefined;
+    };
+    expect(named(1000)).toBe('leaf-c');
+    expect(named(1550)).toBe('c-1500');
   });
 });

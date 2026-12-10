@@ -1,0 +1,349 @@
+// マニュアルの静的サイトを組み立てる（ファイルを読み書きする部分。外枠は `render.ts`）。
+//
+// 材料:
+//   - ページの元 `manual/site/`: `site.json`（ページの並び）・`samples.json`（見本の一覧）・
+//     `pages/*.html`（本文の断片）・`style.css`・`site.js`
+//   - 見本ごとの入力 `manual/samples/<見本の id>/page.json`（無い見本は「準備中」）
+//   - 動画 `manual/dist/videos/<名前>.webm`（`npm run e2e:manual` が書く）
+//   - 見本の前後の .gimoza（既定は生成器が書く `manual/out/`）
+// 出すもの: `manual/dist/site/`（追跡しない）。前の中身は消してから書く。
+
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+
+import { z } from 'zod';
+
+import {
+  escapeHtml,
+  fillPlaceholders,
+  parseClock,
+  relativeHref,
+  renderLayout,
+  SCREEN_NAME_PATTERN,
+  LAYOUT_ASSETS,
+  type BuildStamp,
+  type NavPage,
+} from './render';
+
+// ---------------------------------------------------------------------------
+// ページの元の形
+// ---------------------------------------------------------------------------
+
+const SiteSchema = z.object({
+  title: z.string().min(1),
+  pages: z
+    .array(
+      z.object({
+        file: z.string().regex(/^[a-z0-9-]+\.html$/),
+        nav: z.string().min(1),
+        title: z.string().min(1),
+        source: z.string().min(1),
+      }),
+    )
+    .min(1),
+  /** 見本の一覧のページ（`pages` のどれか）。見本のページの「戻る」先。 */
+  sampleListPage: z.string(),
+  /** 録画についてのページ（`pages` のどれか）。見本のページの動画の下から指す。 */
+  recordingPage: z.string(),
+  assets: z.array(z.string().regex(/^[a-z0-9-]+\.[a-z]+$/)),
+});
+
+const SampleListSchema = z.object({
+  groups: z
+    .array(
+      z.object({
+        heading: z.string().min(1),
+        note: z.string().optional(),
+        items: z.array(
+          z.object({
+            /** 見本の番号（`01`）か、番号の無いものは置き場の名前そのもの。 */
+            id: z.string().regex(/^[a-z0-9-]+$/),
+            title: z.string().min(1),
+            ops: z.string().min(1),
+          }),
+        ),
+      }),
+    )
+    .min(1),
+});
+
+/** 見本 1 本ぶんの入力（`manual/samples/<id>/page.json`）。文は素の文字で書く（HTML は書けない）。 */
+export const SamplePageSchema = z.object({
+  title: z.string().min(1),
+  /** 何年の出来事か（`1993`・`1867〜1959` など）。 */
+  years: z.string().min(1),
+  /** 何が起きたか（段落ごと）。 */
+  summary: z.array(z.string().min(1)).min(1),
+  /** 始まりの状態（段落ごと）。 */
+  start: z.array(z.string().min(1)).min(1),
+  /** 動画の名前（`manual/dist/videos/<名前>.webm`）。 */
+  video: z.string().regex(/^[a-z0-9-]+$/),
+  /** 操作の手順。`at` は動画の時刻（`m:ss`）。 */
+  steps: z.array(z.object({ at: z.string(), text: z.string().min(1) })).min(1),
+  /** 前後のファイル。`file` は見本のファイルの置き場からのパス。 */
+  downloads: z.array(z.object({ label: z.string().min(1), file: z.string().min(1) })),
+  /** ダウンロードが無いときに、その理由として出す文。 */
+  downloadsNote: z.string().optional(),
+  /** 出典。URL はリンクにせず、文字のまま出す（サイトの外へのリンクを置かない）。 */
+  sources: z.array(z.object({ text: z.string().min(1), url: z.string().optional() })).min(1),
+});
+export type SamplePage = z.infer<typeof SamplePageSchema>;
+
+// ---------------------------------------------------------------------------
+// 組み立て
+// ---------------------------------------------------------------------------
+
+export interface BuildInput {
+  /** `manual/site` */
+  readonly siteDir: string;
+  /** `manual/samples` */
+  readonly samplesDir: string;
+  /** 動画の置き場（`manual/dist/videos`）。 */
+  readonly videoDir: string;
+  /** 見本の前後の .gimoza の置き場（既定は `manual/out`）。 */
+  readonly sampleFilesDir: string;
+  /** 書き出し先（`manual/dist/site`）。 */
+  readonly outDir: string;
+  readonly stamp: BuildStamp;
+}
+
+export interface BuildResult {
+  /** 書いたファイル（サイトの根からのパス）。 */
+  readonly files: readonly string[];
+  /** 組み立てたページの文字（サイトの根からのパス → HTML）。 */
+  readonly pages: ReadonlyMap<string, string>;
+  /** 見本の数（番号のある見本のうち、できたもの / 一覧の全部）。 */
+  readonly samples: { readonly ready: number; readonly total: number };
+}
+
+function readJson<T>(path: string, schema: z.ZodType<T>): T {
+  const parsed = schema.safeParse(JSON.parse(readFileSync(path, 'utf8')) as unknown);
+  if (!parsed.success) {
+    throw new Error(`${path} の形が違います: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join(' / ')}`);
+  }
+  return parsed.data;
+}
+
+/** 一覧の 1 項目に当たる見本の置き場の名前（`01` なら `01-` で始まる置き場）。無ければ null。 */
+export function findSampleDir(samplesDir: string, id: string): string | null {
+  if (!existsSync(samplesDir)) return null;
+  const hits = readdirSync(samplesDir).filter(
+    (name) =>
+      (name === id || name.startsWith(`${id}-`)) && existsSync(join(samplesDir, name, 'page.json')),
+  );
+  if (hits.length > 1) throw new Error(`見本 ${id} のページの入力が 2 つ以上あります: ${hits.join(', ')}`);
+  return hits[0] ?? null;
+}
+
+function paragraphs(texts: readonly string[]): string {
+  return texts.map((t) => `<p>${escapeHtml(t)}</p>`).join('\n');
+}
+
+function formatClock(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** 文の中の画面の名前（かっこの中身。出た順・重なりなし）。 */
+export function screenNamesIn(texts: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const t of texts) {
+    for (const m of t.matchAll(SCREEN_NAME_PATTERN)) {
+      const name = m[1] ?? '';
+      if (!out.includes(name)) out.push(name);
+    }
+  }
+  return out;
+}
+
+/** 見本 1 本のページの本文。動画とファイルのリンクはこのページ（`samples/<id>.html`）からの相対。 */
+export function renderSampleBody(
+  page: SamplePage,
+  downloads: readonly { label: string; href: string }[],
+  recordingHref: string,
+): string {
+  const steps = page.steps
+    .map((s) => {
+      const sec = parseClock(s.at);
+      return `<li><button type="button" class="seek" data-seek="${sec}">${formatClock(sec)}</button><span>${escapeHtml(s.text)}</span></li>`;
+    })
+    .join('\n');
+  const files =
+    downloads.length === 0
+      ? `<p>${escapeHtml(page.downloadsNote ?? 'この見本には、ダウンロードできるファイルはありません。')}</p>`
+      : `<ul>\n${downloads.map((d) => `<li><a href="${escapeHtml(d.href)}" download>${escapeHtml(d.label)}</a></li>`).join('\n')}\n</ul>`;
+  const sources = page.sources
+    .map((s) => `<li>${escapeHtml(s.text)}${s.url === undefined ? '' : `<br><code class="url">${escapeHtml(s.url)}</code>`}</li>`)
+    .join('\n');
+  const names = screenNamesIn([...page.summary, ...page.start, ...page.steps.map((s) => s.text)]);
+  const nameList =
+    names.length === 0 ? '<p>ありません。</p>' : `<ul class="names">\n${names.map((n) => `<li>［${escapeHtml(n)}］</li>`).join('\n')}\n</ul>`;
+  return `<p class="lead">${escapeHtml(page.years)}</p>
+<section>
+<h2>何が起きたか</h2>
+${paragraphs(page.summary)}
+</section>
+<section>
+<h2>始まりの状態</h2>
+${paragraphs(page.start)}
+</section>
+<section>
+<h2>動画</h2>
+<figure class="video-box">
+<video controls preload="metadata" width="1280" height="800" src="../videos/${escapeHtml(page.video)}.webm"></video>
+<figcaption>本物のアプリを実際のマウスとキーで操作して録りました（<a href="${escapeHtml(recordingHref)}">録画について</a>）。手順の時刻を押すと、その場面へ移ります。</figcaption>
+</figure>
+</section>
+<section>
+<h2>操作の手順</h2>
+<ol class="steps">
+${steps}
+</ol>
+</section>
+<section>
+<h2>前後のファイル</h2>
+${files}
+</section>
+<section>
+<h2>出典</h2>
+<ul class="sources">
+${sources}
+</ul>
+</section>
+<section>
+<h2>この見本で使う画面の名前</h2>
+${nameList}
+</section>`;
+}
+
+interface ListedSample {
+  readonly id: string;
+  readonly title: string;
+  readonly ops: string;
+  /** できている見本の置き場の名前。準備中なら null。 */
+  readonly dir: string | null;
+}
+
+/** 見本の一覧（`samples.html` に差し込む）。準備中の見本はリンクにしない。 */
+export function renderSampleList(
+  groups: readonly { heading: string; note?: string | undefined; items: readonly ListedSample[] }[],
+): string {
+  return groups
+    .map((g) => {
+      const items = g.items
+        .map((it) => {
+          const ico = /^\d+$/.test(it.id) ? it.id : '試';
+          const title =
+            it.dir === null
+              ? `<span class="title">${escapeHtml(it.title)}</span> <span class="badge">準備中</span>`
+              : `<a class="title" href="samples/${escapeHtml(it.dir)}.html">${escapeHtml(it.title)}</a>`;
+          const cls = it.dir === null ? ' class="pending"' : '';
+          return `<li data-ico="${escapeHtml(ico)}"${cls}>${title}<span class="ops">${escapeHtml(it.ops)}</span></li>`;
+        })
+        .join('\n');
+      const note = g.note === undefined ? '' : `<p>${escapeHtml(g.note)}</p>\n`;
+      return `<h2>${escapeHtml(g.heading)}</h2>\n${note}<ul class="menu">\n${items}\n</ul>`;
+    })
+    .join('\n');
+}
+
+function copyInto(outDir: string, rel: string, from: string, written: string[]): void {
+  const to = join(outDir, ...rel.split('/'));
+  mkdirSync(dirname(to), { recursive: true });
+  copyFileSync(from, to);
+  written.push(rel);
+}
+
+function writeInto(outDir: string, rel: string, text: string, written: string[]): void {
+  const to = join(outDir, ...rel.split('/'));
+  mkdirSync(dirname(to), { recursive: true });
+  writeFileSync(to, text);
+  written.push(rel);
+}
+
+export function buildSite(input: BuildInput): BuildResult {
+  const site = readJson(join(input.siteDir, 'site.json'), SiteSchema);
+  const list = readJson(join(input.siteDir, 'samples.json'), SampleListSchema);
+
+  // 外枠（`render.ts`）が全部のページから読む 2 つ
+  for (const asset of LAYOUT_ASSETS) {
+    if (!site.assets.includes(asset)) throw new Error(`site.json: assets に ${asset} がありません（どのページも読みます）`);
+  }
+  for (const key of ['sampleListPage', 'recordingPage'] as const) {
+    if (!site.pages.some((p) => p.file === site[key])) throw new Error(`site.json: ${key} の ${site[key]} が pages にありません`);
+  }
+
+  rmSync(input.outDir, { recursive: true, force: true });
+  mkdirSync(input.outDir, { recursive: true });
+  const written: string[] = [];
+  const pages = new Map<string, string>();
+  // GitHub Pages の Jekyll に通させない（`_` で始まる名前を落とさない・そのまま配る）。
+  writeInto(input.outDir, '.nojekyll', '', written);
+  for (const asset of site.assets) copyInto(input.outDir, asset, join(input.siteDir, asset), written);
+
+  // 見本の一覧と、できている見本のページ
+  const listed = list.groups.map((g) => ({
+    heading: g.heading,
+    note: g.note,
+    items: g.items.map((it) => ({ ...it, dir: findSampleDir(input.samplesDir, it.id) })),
+  }));
+  const ready = listed.flatMap((g) => g.items).filter((it) => it.dir !== null);
+  const numbered = listed.flatMap((g) => g.items).filter((it) => /^\d+$/.test(it.id));
+  const nav: NavPage[] = site.pages.map((p) => ({ file: p.file, nav: p.nav }));
+  const values: Record<string, string> = {
+    commit: escapeHtml(input.stamp.commit),
+    samples: renderSampleList(listed),
+    'sample-count': String(numbered.length),
+    'sample-ready': String(numbered.filter((it) => it.dir !== null).length),
+  };
+
+  site.pages.forEach((p, i) => {
+    const source = readFileSync(join(input.siteDir, p.source), 'utf8');
+    const prev = site.pages[i - 1];
+    const next = site.pages[i + 1];
+    const html = renderLayout({
+      siteTitle: site.title,
+      pageTitle: p.title,
+      path: p.file,
+      nav,
+      current: p.file,
+      body: fillPlaceholders(source, values, p.source),
+      prev: prev === undefined ? null : { file: prev.file, label: prev.nav },
+      next: next === undefined ? null : { file: next.file, label: next.nav },
+      stamp: input.stamp,
+    });
+    writeInto(input.outDir, p.file, html, written);
+    pages.set(p.file, html);
+  });
+
+  const listPage = site.sampleListPage;
+  for (const { dir } of ready) {
+    if (dir === null) continue;
+    const page = readJson(join(input.samplesDir, dir, 'page.json'), SamplePageSchema);
+    const path = `samples/${dir}.html`;
+    const video = join(input.videoDir, `${page.video}.webm`);
+    if (!existsSync(video)) throw new Error(`見本 ${dir} の動画がありません: ${video}`);
+    copyInto(input.outDir, `videos/${page.video}.webm`, video, written);
+    const downloads = page.downloads.map((d) => {
+      const from = join(input.sampleFilesDir, d.file);
+      if (!existsSync(from) || !statSync(from).isFile()) throw new Error(`見本 ${dir} のファイルがありません: ${from}`);
+      const rel = `files/${dir}/${basename(d.file)}`;
+      copyInto(input.outDir, rel, from, written);
+      return { label: d.label, href: relativeHref(path, rel) };
+    });
+    const html = renderLayout({
+      siteTitle: site.title,
+      pageTitle: page.title,
+      path,
+      nav,
+      current: listPage,
+      body: renderSampleBody(page, downloads, relativeHref(path, site.recordingPage)),
+      prev: { file: listPage, label: '見本の一覧' },
+      next: null,
+      stamp: input.stamp,
+    });
+    writeInto(input.outDir, path, html, written);
+    pages.set(path, html);
+  }
+
+  return { files: written, pages, samples: { ready: numbered.filter((it) => it.dir !== null).length, total: numbered.length } };
+}

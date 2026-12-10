@@ -39,11 +39,11 @@ import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId } from '../../domain/ids';
 import { featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
-import { multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
   largestPieceIndex,
+  pieceAreasKm2,
   smallestPieceIndex,
   shouldCloseOnCircleClick,
   splitsIntoManyPieces,
@@ -349,9 +349,16 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     store.getState().setActiveTool(null);
   }, [unpromoteOwnTarget, store]);
 
+  // 片の大小（既定の継承先・小さい方の枠）は、板に出す面積と同じプロジェクトの惑星で測る（B325）。
+  const resolveGeoParams = useCallback(() => {
+    const settings = store.getState().projectSettings;
+    return createGeoParams(settings.equatorLengthKm, settings.flattening);
+  }, [store]);
+
   const knife = useKnifeTool<S>({
     resolveFeature,
     resolveStore,
+    resolveGeoParams,
     anchorTime,
     ids,
     ...(reusableVertex === undefined ? {} : { reusableVertex }),
@@ -444,15 +451,19 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     (s) => s.projectSettings.equatorLengthKm,
   );
   const flattening = useStore(store, (s) => s.projectSettings.flattening);
+  const geoParams = useMemo(
+    () => createGeoParams(equatorLengthKm, flattening),
+    [equatorLengthKm, flattening],
+  );
+  // 板の面積と、小さい方の枠の片は、同じ `pieceAreasKm2` の数から出す（教訓 5.44）。
   const pieceAreas = useMemo((): readonly string[] | undefined => {
     if (knifeState.phase !== KNIFE_PHASE.ChoosingInheritor) return undefined;
-    const geo = createGeoParams(equatorLengthKm, flattening);
-    const pieces = knifeState.result.pieces ?? [
-      knifeState.result.sideA,
-      knifeState.result.sideB,
-    ];
-    return pieces.map((p) => formatAreaKm2(multiPolygonAreaKm2(p.area, geo)));
-  }, [knifeState, equatorLengthKm, flattening]);
+    return pieceAreasKm2(knifeState.result, geoParams).map(formatAreaKm2);
+  }, [knifeState, geoParams]);
+  const smallestIndex = useMemo((): number | undefined => {
+    if (knifeState.phase !== KNIFE_PHASE.ChoosingInheritor) return undefined;
+    return smallestPieceIndex(knifeState.result, geoParams);
+  }, [knifeState, geoParams]);
 
   // W3-AB fix-forward: when the target stops resolving (FR-113 hidden / no longer effective
   // at the current time), the session must not keep a ghost target — drop back to 対象選択
@@ -650,7 +661,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
           e.preventDefault();
           const inheritChosen =
             knife.state.phase === KNIFE_PHASE.EnteringProperties &&
-            knife.state.inheritIndex !== largestPieceIndex(knife.state.result);
+            knife.state.inheritIndex !== largestPieceIndex(knife.state.result, geoParams);
           if (
             propertiesDirtyRef.current ||
             inheritChosen ||
@@ -709,6 +720,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knife.undoCutPoint,
     unpromoteOwnTarget,
     knifeGuard,
+    geoParams,
   ]);
 
   // --- bughunt3 (H2 / H1): report the in-progress knife to the host so it suspends
@@ -1192,6 +1204,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife={knife}
       guard={knifeGuard}
       pieceAreas={pieceAreas}
+      smallestIndex={smallestIndex}
       targetName={knifeTargetDisplayName}
       twoPiecesNote={twoPiecesNote}
       onMapPointerDown={onMapPointerDown}
@@ -1212,6 +1225,8 @@ interface KnifeToolChromeProps<S> {
   readonly guard: DraftSwitchGuard;
   /** 継承先の板に出す片ごとの面積（V10 / N-09）。 */
   readonly pieceAreas: readonly string[] | undefined;
+  /** 小さい方の枠を付ける片（FR-93）。板の面積と同じ数で決める。 */
+  readonly smallestIndex: number | undefined;
   /** 切る前の地物の名前（「○○として残る」の 1 文）。 */
   readonly targetName: string | undefined;
   /** 穴・飛び地で 2 つにまとまる注記（V10 ③④）。 */
@@ -1379,7 +1394,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
               knife.state.result.sideB,
             ]
           ).map((piece) => piece.area)}
-          smallestIndex={smallestPieceIndex(knife.state.result)}
+          smallestIndex={props.smallestIndex ?? 0}
           selectedIndex={knife.state.selectedIndex}
           areas={props.pieceAreas}
           targetName={props.targetName}

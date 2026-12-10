@@ -1,7 +1,7 @@
 // UI layer (shell): **所属変更・結ぶの確定の板が出す、親が後の年に居なくなる予告**（B146）。
 //
-// 年の計算は確定と同じ（`domain/affiliation/parent-carry.ts` の `upcomingParentAbsence` が
-// `detachWhereParentAbsent` と同じ材料を使う）。ここは文にするだけ。純粋。
+// 年の計算は `domain/affiliation/parent-carry.ts` の `upcomingParentAbsence`（今回の所属が効く区間と、親の居る
+// 区間の差）。その区間は、移した・結んだ地物を読む側で最上位と読む（B191）。ここは文にするだけ。純粋。
 
 import { upcomingParentAbsence } from '../../domain/affiliation/parent-carry';
 import type { FeatureId } from '../../domain/ids';

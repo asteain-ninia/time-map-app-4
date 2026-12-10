@@ -14,7 +14,6 @@ import {
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { wrapLonDeg } from '../../domain/geo/longitude';
 import { WORLD_LON_SPAN_DEG } from '../../render';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
@@ -34,7 +33,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

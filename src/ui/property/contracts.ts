@@ -104,6 +104,11 @@ export interface AnchorIntervalEditDispatch {
 export interface AnchorDeleteDescription {
   readonly cascaded: readonly CascadedImpact[];
   readonly outcome: AnchorDeleteOutcome | null;
+  /**
+   * 確定が「消しても記録が変わらない」と断る形（`IntervalRejectReason` の `deleteChangesNothing`）なら、その断りの文。
+   * 押す前の板は開かず、この文を出す（予告と確定が同じ答えを出す。教訓 5.26）。ほかの断りは今までどおり確定が言う。
+   */
+  readonly refusal?: string;
 }
 
 /** The three存続期間 operations (FR-54〜FR-59, §5.6). A typed constant (教訓 5.19). */
@@ -166,7 +171,15 @@ export type AnchorIntervalEditIntent =
  * 取り消しの 1 手として積まない＝教訓 5.24）を加えたもの。中核の `setEnd` / `changeStart` は同じ値を
  * 置き直しても ok を返す（往復の性質検査がそれに乗っている）ので、断るのは確定の手続きの側。
  */
-export type IntervalRejectReason = RejectReason | { readonly code: 'noChange' };
+export type IntervalRejectReason =
+  | RejectReason
+  | { readonly code: 'noChange' }
+  /**
+   * 歴史の錨を消しても、記録が消す前と同じになる（B255 の残り）。下位領域の一覧だけが 1 つ前と違う集約地物の
+   * 歴史の錨は、消しても、その年からの一覧を実際の所属に揃えるので同じ年に同じ記録がまたできる。何も変わらない手を
+   * 取り消しの 1 手として積まない（教訓 5.24）。開始・終わりの編集で記録が同じになる形は `noChange` で言う。
+   */
+  | { readonly code: 'deleteChangesNothing' };
 
 /*
  * 詳細文書（いまの作業メモ）に専用の dispatch 口があった（DetailDocumentDispatch /

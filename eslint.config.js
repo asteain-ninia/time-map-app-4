@@ -11,9 +11,11 @@ import {
 import {
   CORE_MODULES,
   DEV_DEPENDENCY_FILES,
+  GEODESY_OWNER_FILE,
   RAW_TEXT_READ_EXEMPT_FILES,
   RAW_TEXT_READ_FILES,
   RING_NESTING_OWNER_FILE,
+  geodesyRestrictedSyntax,
   rawTextReadRestrictedSyntax,
   ringNestingRestrictedSyntax,
   reactWheelRestrictedSyntax,
@@ -112,7 +114,8 @@ export default tseslint.config(
     // derle-import: デーレ界の実データ置き場と、その .gimoza を調べる補助(アプリコード外)。
     // `_*`: 調査・検証のために一時的に置く使い捨てスクリプト(.gitignore 済み)。
     //   これを除外していないと、調査のたびに lint が数百件赤くなって本物の指摘が埋もれる。
-    ignores: ['out/**', 'dist/**', 'build/**', 'node_modules/**', 'derle-import/**', '_*'],
+    // manual/dist: マニュアルの書き出し（組み立てたサイトと動画）。元は manual/site と manual/tools にある。
+    ignores: ['out/**', 'dist/**', 'build/**', 'node_modules/**', 'derle-import/**', 'manual/dist/**', '_*'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -147,12 +150,13 @@ export default tseslint.config(
     files: ['src/**/*.{ts,tsx}'],
     ignores: [...UI_TEXT_TABLE_FILES, ...UI_TEXT_EXEMPT_FILES],
     rules: {
-      // 入れ子の写しの禁止（§5.44）と React の onWheel の禁止（§5.81）も同じ規則の条件に足す。
+      // 入れ子と測り方の写しの禁止（§5.44）と React の onWheel の禁止（§5.81）も同じ規則の条件に足す。
       // 規則は後の設定が丸ごと上書きする。
       'no-restricted-syntax': [
         'error',
         ...uiTextRestrictedSyntax(),
         ...ringNestingRestrictedSyntax(),
+        ...geodesyRestrictedSyntax(),
         ...reactWheelRestrictedSyntax(),
       ],
     },
@@ -162,6 +166,13 @@ export default tseslint.config(
     files: [RING_NESTING_OWNER_FILE],
     rules: {
       'no-restricted-syntax': ['error', ...uiTextRestrictedSyntax()],
+    },
+  },
+  {
+    // 面積・長さ・距離を測る唯一の置き場（§5.44）。
+    files: [GEODESY_OWNER_FILE],
+    rules: {
+      'no-restricted-syntax': ['error', ...uiTextRestrictedSyntax(), ...ringNestingRestrictedSyntax()],
     },
   },
   {
@@ -177,6 +188,15 @@ export default tseslint.config(
       ecmaVersion: 2022,
       sourceType: 'module',
       globals: { ...globals.node },
+    },
+  },
+  {
+    // マニュアルのサイトの中で、読者のブラウザが読むスクリプト。
+    files: ['manual/site/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'script',
+      globals: { ...globals.browser },
     },
   },
   {

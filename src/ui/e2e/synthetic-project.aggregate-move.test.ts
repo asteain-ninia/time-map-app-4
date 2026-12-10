@@ -6,7 +6,6 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId } from '../../domain/ids';
 import { checkConsistency, type DomainProject } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
@@ -21,7 +20,6 @@ function base(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

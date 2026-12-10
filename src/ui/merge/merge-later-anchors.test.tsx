@@ -11,13 +11,13 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import { parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   buildMergeProposal,
@@ -57,7 +57,7 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
 function project(histories: readonly FeatureHistory[]): DomainProject {
   return {
     histories,
-    settings: { calendarId: 'gregorian', geo: createGeoParams(40000, 0.0034), gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
   };
 }
@@ -94,7 +94,16 @@ function presentAt(root: DomainProject, year: number, ids: readonly string[]): s
   return ids.filter((id) => at.has(id));
 }
 
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, year: number, id: string): string | undefined {
+  const byId = byIdAt(root, year);
+  const f = byId.get(id);
+  const p = f === undefined ? undefined : effectiveParentId(f, { has: (x) => byId.has(String(x)) });
+  return p === undefined ? undefined : String(p);
+}
+
+/** その年の記録に書かれた所属（読む側の読み替えをしない）。 */
+function rawParentAt(root: DomainProject, year: number, id: string): string | undefined {
   const p = byIdAt(root, year).get(id)?.parentId;
   return p === undefined ? undefined : String(p);
 }
@@ -359,6 +368,8 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
       expect(inconsistenciesOf(next)).toEqual([]);
       expect(presentAt(next, 3500, ['N'])).toEqual([]);
       expect(parentAt(next, 3500, 'Z')).toBeUndefined();
+      // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+      expect(rawParentAt(next, 3500, 'Z')).toBe('N');
       expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
     }
   });
@@ -570,6 +581,8 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(presentAt(next, 3400, ['N', 'R'])).toEqual(['N']);
     expect(parentAt(next, 3400, 'N')).toBeUndefined();
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    expect(rawParentAt(next, 3400, 'N')).toBe('R');
     expect(parentAt(next, 3500, 'N')).toBe('R');
   });
 });

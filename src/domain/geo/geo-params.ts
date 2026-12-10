@@ -9,9 +9,8 @@ export interface GeoParams {
   /** Length of the equator (latitude 0) once around the map, in km. */
   readonly equatorKm: number;
   /**
-   * Flattening f (dimensionless): how much shorter the meridian circumference
-   * is than the equatorial one. f = 0 is a true sphere; the latitude scale is
-   * multiplied by (1 - f) per spec §4.3.
+   * Flattening f (dimensionless): the planet is the ellipsoid of revolution whose
+   * polar radius is (1 − f) times the equatorial radius. f = 0 is a true sphere.
    */
   readonly flattening: number;
 }
@@ -20,30 +19,30 @@ export function createGeoParams(equatorKm: number, flattening: number): GeoParam
   return { equatorKm, flattening };
 }
 
-// --- Derived base scalars (single helper — every function shares these) ------
+// --- Derived body (single helper — every measure shares it) -----------------
 //
-// 教訓 5.30 / "single source of truth": the km-per-degree scalars and the
-// sphere radius are derived in exactly one place so distance / length / area
-// cannot drift apart. Spec §4.3 fixes the formulas; do not recompute them ad hoc
-// in the consumers.
+// 教訓 5.30 / "single source of truth": the radii of the body are derived in
+// exactly one place so distance / length / area cannot drift apart. Do not
+// recompute them ad hoc in the consumers.
 
-const DEGREES_PER_TURN = 360;
 const TWO_PI = 2 * Math.PI;
 
-export interface GeoScalars {
-  /** km per degree of longitude along the equator: equatorKm / 360. */
-  readonly kmPerLonDegAtEquator: number;
-  /** km per degree of latitude: (equatorKm / 360) * (1 - flattening). */
-  readonly kmPerLatDeg: number;
-  /** Sphere radius used by the great-circle metric: equatorKm / (2π). */
-  readonly sphereRadiusKm: number;
+/** The ellipsoid of revolution the measures run on (a sphere when f = 0). */
+export interface GeoBody {
+  /** Equatorial radius a = equatorKm / (2π), km. */
+  readonly equatorialRadiusKm: number;
+  /** Polar radius b = a · (1 − f), km. */
+  readonly polarRadiusKm: number;
+  /** First eccentricity squared e² = f · (2 − f). 0 for a sphere. */
+  readonly eccentricitySquared: number;
 }
 
-export function deriveScalars(geoParams: GeoParams): GeoScalars {
-  const kmPerLonDegAtEquator = geoParams.equatorKm / DEGREES_PER_TURN;
+export function deriveBody(geoParams: GeoParams): GeoBody {
+  const a = geoParams.equatorKm / TWO_PI;
+  const f = geoParams.flattening;
   return {
-    kmPerLonDegAtEquator,
-    kmPerLatDeg: kmPerLonDegAtEquator * (1 - geoParams.flattening),
-    sphereRadiusKm: geoParams.equatorKm / TWO_PI,
+    equatorialRadiusKm: a,
+    polarRadiusKm: a * (1 - f),
+    eccentricitySquared: f * (2 - f),
   };
 }

@@ -9,14 +9,12 @@ import { describe, expect, it } from 'vitest';
 
 import { isCompositeCommand } from '../../domain/command/command';
 import type { DomainProject, UiSettings } from '../../domain/persistence/index';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import { createPaletteChangeCommand } from './palette-command';
 
 const SETTINGS = {
   calendarId: 'gregorian' as const,
-  geo: createGeoParams(40000, 0.0034),
   gridSpacingDeg: 10,
   snapDistancePx: 50,
   autoColorDefault: true,

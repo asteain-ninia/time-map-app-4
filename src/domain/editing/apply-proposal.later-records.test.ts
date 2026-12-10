@@ -14,6 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt, setEnd, type AnchorSeries } from '../anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { aggregatesEmptiedByMove, planEmptiedParents } from '../affiliation/emptied-parents';
@@ -32,7 +33,6 @@ import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { createLeafFeature, isTopLevelByUser, withKindLabel, type Feature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { validateHierarchy } from '../hierarchy/validate';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -98,7 +98,6 @@ function project(nStarts: readonly number[] = [0]): DomainProject {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
@@ -142,8 +141,18 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
 }
 
 /** その年の親（最上位なら null、居なければ 'absent'）。 */
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, id: string | FeatureId, year: number): string | null {
-  const f = featuresAt(root, year).find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
+  const slice = featuresAt(root, year);
+  const f = slice.find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
+  if (f === undefined) return 'absent';
+  const p = effectiveParentId(f, new Set(slice.map((x) => x.id)));
+  return p === undefined ? null : String(p);
+}
+
+/** その年の記録に書かれた所属（読む側の読み替えをしない。最上位なら null、居なければ 'absent'）。 */
+function rawParentAt(root: DomainProject, id: string, year: number): string | null {
+  const f = featuresAt(root, year).find((x) => x.id === fid(id));
   if (f === undefined) return 'absent';
   return f.parentId === undefined ? null : String(f.parentId);
 }
@@ -292,6 +301,8 @@ describe('B160: 所属を変えたあと、移す地物の後の年の記録', (
     expect(parentAt(next, 'P', 3400)).toBe('D');
     expect(parentAt(next, 'P', 3599)).toBe('D');
     expect(parentAt(next, 'P', 3600)).toBeNull();
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    expect(rawParentAt(next, 'P', 3600)).toBe('D');
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
   });
@@ -366,6 +377,7 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'P', 3599)).toBe('D');
     expect(parentAt(next, 'P', 3600)).toBeNull();
+    expect(rawParentAt(next, 'P', 3600)).toBe('D');
   });
 
 });
@@ -398,6 +410,7 @@ describe('行き先が後の年に居なくなる予告: 再び現れる年', ()
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'P', 3599)).toBe('D');
     expect(parentAt(next, 'P', 3600)).toBeNull();
+    expect(rawParentAt(next, 'P', 3600)).toBe('D');
     expect(parentAt(next, 'P', 3800)).toBe('R');
     expect(issues(next)).toEqual([]);
   });
