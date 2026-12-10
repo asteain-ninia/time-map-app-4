@@ -2170,7 +2170,6 @@ import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { createPointFeature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asVertexId } from '../../domain/ids';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
@@ -2196,7 +2195,6 @@ function brokenLoad(): LoadResponse {
     histories: [history],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

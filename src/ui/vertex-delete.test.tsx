@@ -33,7 +33,6 @@ import { createShape, createTerritoryRing, createHoleRing } from '../domain/ring
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import type { NextTargetPreference } from '../domain/selection/index';
-import { createGeoParams } from '../domain/geo/geo-params';
 import { createVertexDeleteBinding } from './consistency-binding';
 import { createEditProposal, PROCESS_STATUS, type RejectedResult } from '../domain/consistency/index';
 import { createHistory, execute } from '../domain/command/history';
@@ -48,7 +47,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

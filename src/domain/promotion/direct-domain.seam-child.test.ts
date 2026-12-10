@@ -15,7 +15,6 @@ import { buildAffiliationProposal } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type LeafFeature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { alignMultiPolygon, wrapLonDeg } from '../geo/index';
 import { intersection, isOk, type GeoMultiPolygon, type GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
@@ -326,7 +325,6 @@ describe('B108 読み込みの修復', () => {
       })),
       settings: {
         calendarId: 'gregorian',
-        geo: createGeoParams(40000, 0.0034),
         gridSpacingDeg: 10,
         snapDistancePx: 50,
         autoColorDefault: true,

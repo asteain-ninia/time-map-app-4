@@ -28,7 +28,6 @@ import {
   type Feature,
 } from '../domain/feature';
 import { createCoordinate } from '../domain/coordinate';
-import { createGeoParams } from '../domain/geo/geo-params';
 import { freshIdPorts as knifeIds } from '../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import {
@@ -93,7 +92,6 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: {
     calendarId: 'gregorian',
-    geo: createGeoParams(40000, 0.0034),
     gridSpacingDeg: 10,
     snapDistancePx: 50,
     autoColorDefault: true,

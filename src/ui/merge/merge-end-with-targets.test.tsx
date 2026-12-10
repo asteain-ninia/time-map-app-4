@@ -29,7 +29,6 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId, type AnchorId } from '../../domain/ids';
 import {
   buildMergeProposal,
@@ -81,7 +80,7 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
 function project(histories: readonly FeatureHistory[]): DomainProject {
   return {
     histories,
-    settings: { calendarId: 'gregorian', geo: createGeoParams(40000, 0.0034), gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
   };
 }

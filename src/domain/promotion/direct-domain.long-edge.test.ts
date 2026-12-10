@@ -23,7 +23,6 @@ import {
   type LeafFeature,
 } from '../feature';
 import { alignMultiPolygon, wrapLonDeg } from '../geo/index';
-import { createGeoParams } from '../geo/geo-params';
 import { countLongEdgesInMultiPolygon } from '../geo/long-edge';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
@@ -169,7 +168,6 @@ function projectOf(...items: Built[]): DomainProject {
     })),
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

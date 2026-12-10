@@ -20,7 +20,6 @@ import {
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
 import { createAggregateFeature, createLeafFeature, referencedVertexIds, type Feature } from '../domain/feature';
-import { createGeoParams } from '../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
 import type { FeatureHistory } from '../domain/persistence/serialize';
@@ -79,7 +78,6 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: {
     calendarId: 'gregorian',
-    geo: createGeoParams(40000, 0.0034),
     gridSpacingDeg: 10,
     snapDistancePx: 50,
     autoColorDefault: true,

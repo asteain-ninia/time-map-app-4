@@ -31,7 +31,6 @@ import { createAnchorEntry, normalizeSeries } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, withLat, withLon } from '../coordinate';
 import { createPointFeature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { asAnchorId, asFeatureId, asVertexId } from '../ids';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -62,7 +61,6 @@ function projectWithCoord(lon: number, lat: number): DomainProject {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

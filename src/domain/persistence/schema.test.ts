@@ -123,46 +123,37 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
     expect(manifestSchema.safeParse(clone).success).toBe(false);
   });
 
-  it('rejects degenerate legacy geo params on settings.project.geo (silent area/distance zeroing defence)', () => {
-    // Regression (bug-hunt2): geoParamsSchema validated equatorKm/flattening only as
-    // bare finite numbers. The richer `ui` block guards its own copy, but `ui` is
-    // OPTIONAL — a manifest carrying a degenerate `settings.project.geo` and NO `ui`
-    // block passed parseManifest, reached deserializeGeo → createGeoParams, and made
-    // the measured body degenerate (equator radius 0, or polar radius
-    // equatorKm/2π * (1 - flattening) collapsing to 0), silently zeroing or breaking
-    // EVERY area/distance for the whole session. The schema must reject it at the
-    // load boundary, reusing the same ./settings-constraints predicates as the UI.
+  it('settings.project.geo は読むときに捨てる（壊れた値でも開け、読んだ結果に残らない。B326）', () => {
+    // 測地の値の置き場は `ui.project` の 1 か所だけで、`settings.project.geo` はアプリのどの計算も
+    // 読まない。実データの生成器がまだ書くので、断らずに捨てる（`ui.app` と同じ扱い）。中身は見ない
+    // ―― 以前はここで範囲を検査していたが、読まない値の検査でファイルが開けなくなるだけだった。
     const manifest = serialize(richValidProject());
+    expect('geo' in manifest.settings.project).toBe(false);
 
-    // equatorKm = 0 (non-positive equator → the body has radius 0).
-    const zeroEquator = structuredClone(manifest);
-    zeroEquator.settings.project.geo.equatorKm = 0;
-    const zeroEquatorRes = manifestSchema.safeParse(zeroEquator);
-    expect(zeroEquatorRes.success).toBe(false);
-    if (!zeroEquatorRes.success) {
-      // The rejection is reported with a path at the offending field (教訓 5.26).
-      const hasEquatorPath = zeroEquatorRes.error.issues.some(
-        (issue) => issue.path[issue.path.length - 1] === 'equatorKm',
-      );
-      expect(hasEquatorPath).toBe(true);
+    for (const geo of [
+      { equatorKm: 42035, flattening: 0 },
+      { equatorKm: 0, flattening: 0 },
+      { equatorKm: 40075, flattening: 1 },
+      { equatorKm: 40075, flattening: -0.1 },
+      { unknownKey: true },
+      'x',
+      null,
+    ]) {
+      const withGeo = structuredClone(manifest) as unknown as {
+        settings: { project: Record<string, unknown> };
+      };
+      withGeo.settings.project['geo'] = geo;
+      const res = manifestSchema.safeParse(withGeo);
+      expect(res.success).toBe(true);
+      if (res.success) expect(res.data).toEqual(manifest);
     }
 
-    // flattening = 1 (degenerate geodesy → polar radius equatorKm/2π * 0 = 0).
-    const degenerateFlattening = structuredClone(manifest);
-    degenerateFlattening.settings.project.geo.flattening = 1;
-    expect(manifestSchema.safeParse(degenerateFlattening).success).toBe(false);
-
-    // flattening < 0 (inverted geodesy) is likewise rejected.
-    const invertedFlattening = structuredClone(manifest);
-    invertedFlattening.settings.project.geo.flattening = -0.1;
-    expect(manifestSchema.safeParse(invertedFlattening).success).toBe(false);
-
-    // A valid geo block (Earth-ish) still passes — the guard is range-only, not a
-    // blanket reject of the legacy path.
-    const validGeo = structuredClone(manifest);
-    validGeo.settings.project.geo.equatorKm = 40000;
-    validGeo.settings.project.geo.flattening = 0.0034;
-    expect(manifestSchema.safeParse(validGeo).success).toBe(true);
+    // 捨てるのは `geo` だけ。知らない鍵は今までどおり断る。
+    const withUnknown = structuredClone(manifest) as unknown as {
+      settings: { project: Record<string, unknown> };
+    };
+    withUnknown.settings.project['geodesy'] = { equatorKm: 40075, flattening: 0 };
+    expect(manifestSchema.safeParse(withUnknown).success).toBe(false);
   });
 
   it('rejects a snapshot with duplicate vertex ids (last-write-wins collapse defence)', () => {

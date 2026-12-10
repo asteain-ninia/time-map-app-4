@@ -27,7 +27,6 @@ import {
 } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { FEATURE_KIND, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
@@ -95,7 +94,6 @@ function project(kingdomAt3600: Face): DomainProject {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

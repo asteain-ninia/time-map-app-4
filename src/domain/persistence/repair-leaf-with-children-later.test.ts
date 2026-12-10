@@ -23,7 +23,6 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
@@ -45,7 +44,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

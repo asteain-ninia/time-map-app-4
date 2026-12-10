@@ -30,7 +30,6 @@ import { resolveAt } from '../anchor-series';
 import type { AddSnapshot } from '../add/proposal';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject } from '../persistence/serialize';
-import { createGeoParams } from '../geo/geo-params';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 
 const calendar = getCalendar('gregorian');
@@ -44,7 +43,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

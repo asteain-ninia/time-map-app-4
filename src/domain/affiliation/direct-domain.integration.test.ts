@@ -28,7 +28,6 @@ import { areasEqualWithinTolerance } from '../hierarchy/validate';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { resolveAt } from '../anchor-series';
-import { createGeoParams } from '../geo/geo-params';
 import type { DomainProject } from '../persistence/serialize';
 import { checkConsistency } from '../persistence/consistency';
 import { applyAddProposal } from '../editing/apply-proposal';
@@ -48,7 +47,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
