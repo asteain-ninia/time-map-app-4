@@ -1,0 +1,76 @@
+{
+  "id": "14-poland-partitions",
+  "title": "ポーランドの分割（1772・1793・1795 年）の直前",
+  "projectName": "見本 14 ポーランドの分割",
+  "timeline": { "min": 1760, "max": 1820 },
+  "sources": { "cliopatria": "cliopatria_plc_1771" },
+  "features": [
+    {
+      "kind": "aggregate",
+      "id": "commonwealth",
+      "name": "ポーランド・リトアニア共和国",
+      "kindLabel": "連合国家",
+      "from": 1769
+    },
+    {
+      "kind": "area",
+      "id": "commonwealth-lands",
+      "name": "王冠領とリトアニア大公国",
+      "kindLabel": "共和国の領土",
+      "parent": "commonwealth",
+      "from": 1769,
+      "parts": [{ "source": "cliopatria", "where": { "Name": "Polish-Lithuanian Commonwealth", "FromYear": 1769 }, "omit": [[20.368, 49.2169]] }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "分割はハプスブルク君主国・プロイセン王国・ロシア帝国の 3 国が行った",
+      "source": "Wikipedia 英語版「Partitions of Poland」: \"The partitions were conducted by the Habsburg monarchy, the Kingdom of Prussia, and the Russian Empire\"",
+      "url": "https://en.wikipedia.org/wiki/Partitions_of_Poland"
+    },
+    {
+      "claim": "第 1 次分割は 1772 年（2 月にウィーンで合意に署名、9 月 22 日に批准）。共和国は領土の約 30% を失った",
+      "source": "Wikipedia 英語版「Partitions of Poland」: \"In February 1772, the agreement of partition was signed in Vienna.\"、批准は \"on 22 September 1772\"、\"By this partition, the Polish–Lithuanian Commonwealth lost about 30% of its territory and half of its population\"",
+      "url": "https://en.wikipedia.org/wiki/Partitions_of_Poland"
+    },
+    {
+      "claim": "第 1 次分割で、プロイセンは王領プロイセンの大部分（グダニスクを除く）とクヤヴィの一部（トルンを除く）を、オーストリアはクラクフの町を除くガリツィア全体などを、ロシアはおよそドヴィナ川とドニエプル川の線より東（ポーランド領リヴォニアを含む）を取った",
+      "source": "Wikipedia 英語版「Partitions of Poland」: \"Prussia took most of Royal Prussia (except Gdańsk)\"、\"parts of Kuyavia (but not the city of Toruń)\"、\"To Austria fell Zator and Oświęcim\"、\"the whole of Galicia, less the city of Kraków\"、\"Russia received Polish territory east of the line formed roughly by the Dvina and Dnieper rivers\"、\"including Polish Livonia\"",
+      "url": "https://en.wikipedia.org/wiki/Partitions_of_Poland"
+    },
+    {
+      "claim": "第 2 次分割は 1793 年 1 月 23 日の条約で、オーストリアは加わらず、ロシアとプロイセンが取った",
+      "source": "Wikipedia 英語版「Partitions of Poland」: \"the partition treaty was signed during the Grodno Sejm on 23 January 1793 (without Austria)\"、\"Russia and Prussia helped themselves to enough land so that only one-third of the 1772 population remained in Poland.\"",
+      "url": "https://en.wikipedia.org/wiki/Partitions_of_Poland"
+    },
+    {
+      "claim": "第 3 次分割は 1795 年 10 月 24 日の条約で、残りを 3 国で分け、共和国は無くなった。プロイセンはワルシャワを、オーストリアはルブリンとクラクフを、ロシアはヴィリニュスを取った",
+      "source": "Wikipedia 英語版「Partitions of Poland」: \"On 24 October 1795, their representatives signed a treaty, dividing the remaining territories of the commonwealth between their three countries.\"、\"With this partition, the commonwealth ceased to exist.\"、\"the Prussian part (new provinces of New East Prussia and New Silesia)\"、\"1 million people with Warsaw\"、\"the Austrian 47,000 km2 (18,147 sq mi) with 1.2 million and Lublin and Kraków\"、\"The Russian part included 120,000 km2 (46,332 sq mi) and 1.2 million people with Vilnius.\"",
+      "url": "https://en.wikipedia.org/wiki/Partitions_of_Poland"
+    },
+    {
+      "claim": "ワルシャワ公国は 1807 年のティルジットの条約でつくられ、およそプロイセンの第 2 次・第 3 次分割の領域からなる。ただしグダニスク（ダンツィヒ）は自由市に、ビャウィストクのまわりはロシアになった",
+      "source": "Wikipedia 英語版「Duchy of Warsaw」: \"created by French Emperor Napoleon I, as part of the Treaty of Tilsit with Prussia\"、\"the area of the duchy covered roughly the areas of the 2nd and 3rd Prussian partitions\"、\"with the exception of Danzig (Gdańsk), which became the Free City of Danzig\"、\"and of the district around Białystok, which became part of Russia.\"",
+      "url": "https://en.wikipedia.org/wiki/Duchy_of_Warsaw"
+    },
+    {
+      "claim": "スピシュの 16 の町などは 1412 年からポーランドに質入れされていたが、1769 年にハプスブルク君主国が占領した",
+      "source": "Wikipedia 英語版「Spiš」: \"In 1412, under the Treaty of Lubowla, 16 towns, two castles and a number of villages in Spiš were pawned to Poland\"、\"In 1769, the Polish Spisz County was invaded and occupied by the Habsburg monarchy\"",
+      "url": "https://en.wikipedia.org/wiki/Spi%C5%A1"
+    },
+    {
+      "claim": "共和国の 1769〜1771 年の形と、分断線の元にした後の年の形",
+      "source": "Cliopatria v0.2.2（Seshat Global History Databank、CC BY 4.0）の行「Polish-Lithuanian Commonwealth」（1769〜1771・1772〜1774・1792〜1793 年）、「Kingdom of Prussia」「Habsburg Monarchy」（1796 年）。境は約 0.07 度（約 8 km）に平滑化してある",
+      "url": "https://github.com/Seshat-Global-History-Databank/cliopatria/tree/v0.2.2"
+    }
+  ],
+  "notes": [
+    "形は Cliopatria の 1769〜1771 年の行で、境は約 8 km に平滑化した粗い形。隣の国（プロイセン・ハプスブルク君主国・ロシア）は、この間に形が変わるので置かない。分割で生まれる片は、録画で所属変更の「新しい上位領域を作る」で 3 国の集約地物の下に入れる。",
+    "始まりの年は 1769 年にした（Cliopatria のこの形の行の始まり）。共和国そのものは 1569 年のルブリン合同から続く（出典は未確認）。",
+    "Cliopatria の 1769〜1771 年の行には、東経 20.3〜20.5 度・北緯 49.1〜49.3 度に小さな多角形がある。1769 年にハプスブルク君主国が占領したスピシュの質入れの町のあたりと見られる（要確認）ので、omit で除いた。",
+    "Cliopatria は王冠領とリトアニア大公国を分けていないので、面は 1 つにした。",
+    "グダニスクとトルンは 1793 年まで共和国に残ったが、見本では 1772 年のプロイセンの片に入る（分割の道具の線は、町を輪で囲んで残せない）。Cliopatria の 1772 年の行では、グダニスクのまわりが別の小さな多角形になっている。",
+    "Cliopatria は第 2 次分割を 1792〜1793 年の行に入れているが、条約は 1793 年 1 月 23 日なので、見本では 1793 年に分ける。",
+    "ポーランド領リヴォニアの東の端（ダウガフピルスのあたり）は、Cliopatria の平滑化で面のわずかに外に出る（要確認）。"
+  ]
+}
