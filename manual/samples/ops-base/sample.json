@@ -1,0 +1,37 @@
+{
+  "id": "ops-base",
+  "title": "操作の章の始まりのファイル（中欧の 3 つの国）",
+  "projectName": "操作の練習",
+  "timeline": { "min": 1800, "max": 2000 },
+  "sources": { "countries": "ne_110m_admin_0_countries" },
+  "features": [
+    {
+      "kind": "area",
+      "id": "czech",
+      "name": "チェコ",
+      "kindLabel": "国",
+      "from": 1900,
+      "parts": [{ "source": "countries", "where": { "ADM0_A3": "CZE" } }]
+    },
+    {
+      "kind": "area",
+      "id": "slovakia",
+      "name": "スロバキア",
+      "kindLabel": "国",
+      "from": 1900,
+      "parts": [{ "source": "countries", "where": { "ADM0_A3": "SVK" } }]
+    },
+    {
+      "kind": "area",
+      "id": "hungary",
+      "name": "ハンガリー",
+      "kindLabel": "国",
+      "from": 1900,
+      "parts": [{ "source": "countries", "where": { "ADM0_A3": "HUN" } }]
+    }
+  ],
+  "notes": [
+    "マニュアルの操作の章（manual/operations/）の録画の始まりのファイル。歴史の出来事ではなく、操作を見せるための練習の地図。",
+    "形は今の国境（Natural Earth の 1:110m）。頂点が少ないので、頂点の操作が見やすい。年は 1900 年から続くことにした（史実ではない）。"
+  ]
+}

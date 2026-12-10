@@ -10,5 +10,6 @@
   ],
   "sampleListPage": "samples.html",
   "recordingPage": "recording.html",
+  "operations": "operations.json",
   "assets": ["style.css", "site.js", "asteain.woff"]
 }
