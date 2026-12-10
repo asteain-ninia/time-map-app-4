@@ -496,11 +496,18 @@ describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、そ�
     expect(pieceIds).toContain(s1At700);
     expect(ringIdsAt(after, 'A', 700)).toContain(s1At700);
     expect(ringIdsAt(after, 'A', 1000)).toContain('s1');
-    // 新しくできた地物の終わり（1200 年）から先の L は記録どおり（切り口も新しい id も持たない）。
-    expect(ringIdsAt(after, 'L', 1300)).toEqual(['l0', 'a0', 's1', 'l3']);
+    // a0 は継承先だけが引く頂点なので、動いた 700・1000 年の錨でも名前だけ新しい id に替わる（座標は記録どおり。
+    // 1 つの角が年で呼び名を変えない。B278 の審査の指摘 1）。
+    expect(ringIdsAt(after, 'L', 700)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
+    expect(ringIdsAt(after, 'L', 1000)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
+    expect(ringIdsAt(after, 'A', 1000)).toContain(ringIdsAt(after, 'L', 500)[1]);
+    // 新しくできた地物の終わり（1200 年）から先も、L は記録どおりの古い id に戻さない（戻すと、その前に L の角へ
+    // 吸着した面と終わりの年から別れる。B278 の審査の指摘 2）。座標は記録どおり。
+    expect(ringIdsAt(after, 'L', 1300)).toEqual(ringIdsAt(after, 'L', 1000));
     expect(coordsAt(after, 'L', 1300)).toEqual([
       [-5, -5],
       [-1, 0],
+      [6, 0],
       [11, 0],
       [15, -5],
     ]);
@@ -605,6 +612,61 @@ describe('分ける — 同じ座標に別の id を持つ接点は、どちら�
       [-5, 5],
       [0, 0],
     ]);
+    for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
+  });
+
+  it('元の地物が続き、後ろの錨で同じく p だけ動くときも、継承先と隣の後ろの錨で p・q はつながらず、q は共有を保つ（B278 の審査の低）', () => {
+    // 上と同じ形で、A は終わらず、700 年の錨で L と同じく p だけ (-1,-1) へ動く。継承先の後ろの錨も付け替えの対象
+    // なので（B278）、畳まれる p・q の付け替えが、継承先と隣の両方の後ろの錨で記録の座標を壊さないかを見る。
+    const aTwo = createLeafFeature(
+      asFeatureId('A'),
+      createBasicAttributes('A国', 0, 3000),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('A-r1'), ['p', 's1', 's2', 'a3'].map((x) => asVertexId(x))),
+        createTerritoryRing(asRingId('A-r2'), ['m0', 'm1', 'q', 'm3'].map((x) => asVertexId(x))),
+      ]),
+    );
+    const aV = (p: [number, number]) => [
+      v('p', ...p),
+      v('s1', 10, 0),
+      v('s2', 10, 10),
+      v('a3', 0, 10),
+      v('m0', -10, -10),
+      v('m1', 0, -10),
+      v('q', 0, 0),
+      v('m3', -10, 0),
+    ];
+    const lLeaf = leaf('L', ['p', 'u', 'q']);
+    const root = project([
+      historyOver('A', [
+        [0, [aTwo], aV([0, 0])],
+        [700, [aTwo], aV([-1, -1])],
+      ]),
+      historyOver('L', [
+        [0, [lLeaf], [v('p', 0, 0), v('u', -5, 5), v('q', 0, 0)]],
+        [700, [lLeaf], [v('p', -1, -1), v('u', -5, 5), v('q', 0, 0)]],
+      ]),
+    ]);
+    const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
+    expect(coordsAt(after, 'L', 700)).toEqual([
+      [-1, -1],
+      [-5, 5],
+      [0, 0],
+    ]);
+    // 700 年の A の左の領土の接点 q は (0,0) のまま、右の領土の p は (-1,-1) のまま。
+    const aAt700 = at(after, 700).features.find((f) => f.id === asFeatureId('A'));
+    if (aAt700?.kind !== 'leaf') throw new Error('A が居ない');
+    const store700 = createVertexStore(at(after, 700).vertices);
+    const ringCoordsOf = (i: number) =>
+      aAt700.shape.rings[i]!.vertexIds.map((id) => {
+        const body = getVertex(store700, id)!;
+        return [body.coordinate.lon, body.coordinate.lat];
+      });
+    expect(ringCoordsOf(0)[0]).toEqual([-1, -1]);
+    expect(ringCoordsOf(1)[2]).toEqual([0, 0]);
+    // L と A は 700 年も q の位置 (0,0) を同じ id で引く。
+    expect(aAt700.shape.rings[1]!.vertexIds[2]).toBe(asVertexId(ringIdsAt(after, 'L', 700)[2]!));
     for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
   });
 });

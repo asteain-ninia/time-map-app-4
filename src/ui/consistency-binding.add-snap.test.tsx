@@ -34,6 +34,7 @@ import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import {
   assembleSplitProposal,
   createInheritanceChoice,
+  createInheritanceChoiceAt,
   INHERITANCE_SIDE,
   toEditProposal as splitToEdit,
 } from '../domain/knife/proposal';
@@ -45,6 +46,7 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
+import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { participantDisplayName } from './conflict/participant-name';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import {
@@ -504,5 +506,115 @@ describe('吸着したことの記録は、取り消し・やり直しで一緒�
     expect(citedAt(addP(redone), 'P', 2000)[0]).toBe('k1@10,10');
     expect(citedAt(addP(redone), 'P', 3000)[0]).toBe('e@12,12');
     expect(issuesAfterReload(addP(redone))).toEqual([]);
+  });
+});
+
+// B278 の直し（a9343ac4）への GPT の審査の指摘 1・2: 分割の後に、継承先や隣の面の角へ吸着した面が、その角の後の年の
+// 記録を追うか。分割は後ろの歴史の錨で頂点の id を新しい id へ付け替えるので、付け替えた年と付け替えない年で同じ角が
+// 別の id になると、その間に吸着した面は付け替えた id を追い、付け替えない年から角と別れる。
+describe('分割の後に、継承先や隣の面の角へ吸着した面が、その角の後の年の記録を追う（B278 の審査）', () => {
+  // P = (0,0)-(20,20)。1200 年に y=10 で南北に分け、南を継承先にする（競合解決では新しい北の片を優先）。
+  const P = face('P', [
+    ['p0', 0, 0],
+    ['p1', 20, 0],
+    ['p2', 20, 20],
+    ['p3', 0, 20],
+  ]);
+
+  function splitSouth(root: DomainRoot): DomainRoot {
+    const at = timePointYear(1200);
+    const store = createVertexStore(P.vertices);
+    const result = executeSplit(P.feature, store, createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)]));
+    if (result === undefined) throw new Error('分けられない線');
+    const south = (result.pieces ?? []).findIndex((piece) => piece.area.flat(2).every((point) => point.lat <= 10));
+    expect(south).toBeGreaterThanOrEqual(0);
+    const ids = knifeIds();
+    const split = assembleSplitProposal({
+      target: P.feature,
+      store: store.byId,
+      result,
+      choice: createInheritanceChoiceAt(south),
+      nonInherited: { attributes: createBasicAttributes('北の片', 0, 9999), color: COLOR },
+      ids,
+      reusable: createVertexReuseCheck(root.histories, at, calendar),
+    });
+    const proposal = splitToEdit(split, at);
+    const binding = createLiveKnifeBinding({ getRoot: () => root, ...ids });
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) return committed(first).state;
+    return committed(
+      binding.applyResolutionsFor(proposal)(
+        first.conflicts.map((conflict) => ({
+          conflictId: conflict.id,
+          priorityFeatureId: split.newFeature.id,
+          adjustFeatureId: P.feature.id,
+        })),
+      ),
+    ).state;
+  }
+
+  /** 2000 年に、地物 `owner` の (0,0) の角へ吸着した三角 O を西に描く。 */
+  function addWest(root: DomainRoot, owner: string): DomainRoot {
+    expect(issuesAfterReload(root)).toEqual([]);
+    const corner = citedAt(root, owner, 2000).find((vertex) => vertex.endsWith('@0,0'));
+    expect(corner).toBeDefined();
+    const id = corner!.split('@')[0]!;
+    const O = face('O', [
+      [id, 0, 0],
+      ['o1', -4, 4],
+      ['o2', -4, 1],
+    ]);
+    const state = add(root, addProposal(O.feature, O.vertices, [[id, owner]])).state;
+    expect(issuesAfterReload(state)).toEqual([]);
+    expect(citedAt(state, 'O', 2000)).toContain(corner);
+    return state;
+  }
+
+  /** その年に地物 `owner` が座標 (lon,lat) で引く頂点の「id@座標」。 */
+  const cornerAt = (root: DomainRoot, owner: string, year: number, lon: number, lat: number) =>
+    citedAt(root, owner, year).find((vertex) => vertex.endsWith(`@${String(lon)},${String(lat)}`));
+
+  it('継承先の角へ吸着した面は、継承先の角が後の年（3000 年）に動くと一緒に動く', () => {
+    const renamed = { ...P.feature, attributes: createBasicAttributes('改名後の P', 0, 9999) };
+    const moved = P.vertices.map((vertex) =>
+      vertex.id === asVertexId('p0') ? createVertex(vertex.id, createCoordinate(0, 2)) : vertex,
+    );
+    const root = project([
+      history('P', [
+        { year: 1000, features: [P.feature], vertices: P.vertices },
+        { year: 1400, features: [renamed], vertices: P.vertices },
+        { year: 3000, features: [renamed], vertices: moved },
+      ]),
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const state = addWest(splitSouth(root), 'P');
+    const pCorner = cornerAt(state, 'P', 3000, 0, 2);
+    expect(pCorner).toBeDefined();
+    expect(citedAt(state, 'O', 3000)).toContain(pCorner);
+  });
+
+  it('分割でできた片が元の地物と一緒に終わっても、残る隣の面の角への吸着は続く', () => {
+    const N = face('N', [
+      ['p0', 0, 0],
+      ['n1', -4, 0],
+      ['n2', -4, -4],
+    ]);
+    const renamed = { ...N.feature, attributes: createBasicAttributes('改名後の N', 0, 9999) };
+    const p = history('P', [{ year: 1000, features: [P.feature], vertices: P.vertices }]);
+    const root = project([
+      { ...p, series: { entries: [createAnchorEntry(p.series.entries[0]!.anchor, timePointYear(1000), timePointYear(2500))] } },
+      history('N', [
+        { year: 1000, features: [N.feature], vertices: N.vertices },
+        { year: 3500, features: [renamed], vertices: N.vertices },
+      ]),
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const state = addWest(splitSouth(root), 'N');
+    expect(citedAt(state, 'P', 2500)).toEqual([]);
+    for (const year of [2500, 3600]) {
+      const nCorner = cornerAt(state, 'N', year, 0, 0);
+      expect(nCorner, `${String(year)} 年`).toBeDefined();
+      expect(citedAt(state, 'O', year), `${String(year)} 年`).toContain(nCorner);
+    }
   });
 });
