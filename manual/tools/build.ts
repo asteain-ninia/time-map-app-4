@@ -40,6 +40,8 @@ import { LONG_EDGE_FILL_STEP_DEG, longEdgeStartIndexes, restoreDroppedPoints, su
 import { storedCoordinate } from '../../src/domain/geo/seam';
 import {
   BOOLEAN_OP_STATUS,
+  POINT_LOCATION,
+  pointInPolygon,
   quantizeMultiPolygon,
   quantizeScalar,
   ringHasZeroLengthEdge,
@@ -122,7 +124,11 @@ function dropRepeats(mp: GeoMultiPolygon): GeoMultiPolygon {
 function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collections: Collections, log: BuildLog): GeoMultiPolygon {
   const label = `${feature.id}（${feature.name}）`;
   const groups: LonLatPolygon[][] = feature.parts.map((part) =>
-    selectFeatures(collectionOf(collections, part), part).flatMap((f) => polygonsOf(f, label)),
+    omitPolygons(
+      selectFeatures(collectionOf(collections, part), part).flatMap((f) => polygonsOf(f, label)),
+      part,
+      label,
+    ),
   );
   const all = groups.flat();
   const touchesPlus = all.some((p) => polygonLons(p).includes(180) && !polygonLons(p).includes(-180));
@@ -174,6 +180,20 @@ function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collect
     }
   }
   return mp;
+}
+
+/** 元の `omit` に書いた点を内側に含む多角形を除く。どの多角形にも入らない点があれば断る（書き誤り）。 */
+function omitPolygons(polygons: LonLatPolygon[], part: SamplePart, label: string): LonLatPolygon[] {
+  if (part.omit === undefined) return polygons;
+  const geo = (p: LonLatPolygon): GeoPolygon => p.map((r) => r.map(toCoord));
+  const hits = (p: LonLatPolygon, at: readonly [number, number]) =>
+    pointInPolygon(toCoord(at), geo(p)) === POINT_LOCATION.Inside;
+  for (const at of part.omit) {
+    if (!polygons.some((p) => hits(p, at))) {
+      throw new SampleBuildError(`${label}: omit の点 ${JSON.stringify(at)} を含む多角形が無い`);
+    }
+  }
+  return polygons.filter((p) => !part.omit!.some((at) => hits(p, at)));
 }
 
 function collectionOf(collections: Collections, part: SamplePart): GeoJsonCollection {
