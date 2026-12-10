@@ -135,19 +135,6 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
     );
   });
 
-  it('同じ錨の写しの中の兄弟（集約地物の下位領域どうし）にも入る', () => {
-    const root = project([
-      singleAnchorHistory('G', [A, B], createVertexStore([...A_V, ...B_V]), 0),
-    ]);
-    const after = applyEditProposal(
-      root,
-      createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot()),
-      CAL,
-    );
-    expect(idsOf(featureAt(after, 'A'))).toEqual([['a0', 's1', 'new-1', 's2', 'a3']]);
-    expect(idsOf(featureAt(after, 'B'))).toEqual([['s1', 'b1', 'b2', 's2', 'new-1']]);
-  });
-
   it('飛び地の輪の辺に足すと、親の穴の輪（逆向きに引いている）にも入る', () => {
     // 親 P は大きな四角に穴を持ち、穴は飛び地 E の輪を逆向きに引いている。
     const pV = [v('p0', -50, -50), v('p1', 50, -50), v('p2', 50, 50), v('p3', -50, 50)];

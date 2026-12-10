@@ -867,14 +867,12 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
  * module の写像表が画面へ出す日本語を決める（教訓 5.51 出口 1 か所で写像する）。
  */
 /**
- * どこかの年の錨に居る地物の id（系列の持ち主と、錨の中の居候の両方）。
+ * どこかの年の錨に居る地物の id（系列の持ち主と、錨に載っている地物）。
  *
- * **地物の増減は地物の id で数える**（増分 7 の手直し 2 回目 / 設計適合 指摘 2）。旧版は
- * 系列の id（＝自分の系列を持つ地物）の差で数えていたので、所属変更で集約地物の下位領域の
- * 記録を自分の系列へ起こす（決定 (1)）と系列が 1 本増え、それを「新しく作られた地物」と
- * 読んでいた。取り消しではその裏返しで「消えた地物」になり、地物は親の錨に戻って居るのに
- * 選択が外れていた。母集合は `App` の `liveFeatureIds`（決定 (10)）と同じ「どこかの年に
- * 居る地物」。
+ * **地物の増減は地物の id で数える**（増分 7 の手直し 2 回目 / 設計適合 指摘 2）。旧版は系列の id の差で数えて
+ * いたので、系列の数と地物の数がずれる形（下位領域の記録が上位領域の錨の中にあった頃の、所属変更で系列が 1 本
+ * 増える形）で、取り消しのたびに選択が外れていた。母集合は `App` の `liveFeatureIds`（決定 (10)）と同じ
+ * 「どこかの年に居る地物」。
  */
 function featureIdsInHistories(root: DomainRoot): Set<FeatureId> {
   const ids = new Set<FeatureId>();
@@ -1587,11 +1585,8 @@ function rewriteFeatureAtTime(
   feature: Feature,
   newVertices: readonly Vertex[],
 ): DomainRoot | undefined {
-  // The adjust feature may live INSIDE a multi-feature snapshot (e.g. an
-  // aggregate's child leaf), so resolve by snapshot containment, not only by
-  // history.featureId — otherwise a resolvable spatial conflict on such a leaf
-  // would fall through to an internal rejection instead of being trimmed (shares
-  // the U44 containment lookup so apply-proposal and the U06 write-back agree).
+  // 削る面の自分の歴史へ書く（持ち主が重複した壊れたファイルでは、その年に効いている方。確定と同じ探し方
+  // `findHistoryContaining`。記録の置き場は自分の歴史の錨の 1 通り。B58）。
   const found = findHistoryContaining(state, featureId, anchorTime, calendar);
   if (found === undefined) return undefined;
   const { index, history } = found;
@@ -1603,6 +1598,9 @@ function rewriteFeatureAtTime(
       // Base the new anchor on the state effective at anchorTime: swap only the
       // adjust feature for its trimmed form and carry the difference's new
       // vertices alongside the inherited ones (the whole snapshot is one unit).
+      // その年の自分の歴史の錨に地物が載っていない（引いたのが、その年にどこにも居ないときの自分の歴史。探し方の
+      // 最後の段）なら、削った形を足す。画面の確定は時刻の関門がその年に居ない地物を断るので、ここには来ない見込み
+      // （単体の全件で一度も通らなかった。B58-4b）。
       const base =
         effective.kind === 'present'
           ? effective.entry.anchor.snapshot
@@ -1629,8 +1627,7 @@ function rewriteFeatureAtTime(
     calendar,
   );
 
-  // Preserve the OWNING history's id (it may be an aggregate that carries the
-  // adjust leaf as a child); only the feature inside the snapshot was trimmed.
+  // Preserve the OWNING history's id; only the feature inside the snapshot was trimmed.
   const newHistory: FeatureHistory = { featureId: history.featureId, series: newSeries };
   const histories = state.histories.map((h, i) => (i === index ? newHistory : h));
   // SPREAD to preserve ALL of state's fields — including the optional
@@ -2383,7 +2380,6 @@ export function createAnchorIntervalCommandForRoot(
 ): AnchorIntervalCommandResult {
   // 記録の置き場（司令塔の決定 (2)）と所属の記録（増分 7 の手直し 2 回目）:
   // 存続期間を動かして地物が **居なくなる区間**では、
-  //   - その錨に居候している子・孫を先に自分の系列へ起こし（道連れに消さない）、
   //   - その区間の中だけ、この地物を指している直接の子の親を外す（区間の外・別の親を指す
   //     錨は触らない。孫は外さない）、
   //   - この地物の親の子の並びを時刻ごとの実際の所属に揃える（揃えないと、アプリが
@@ -2491,7 +2487,7 @@ export interface IntervalSnapshot {
   /** 組み立てた時の根と、その結果。板の適用のときに根が変わっていれば組み立て直す。 */
   readonly base: DomainRoot;
   readonly finalState: DomainRoot;
-  /** 確定で生き残りとして言う地物（対象と、自分の系列へ起こした子）。 */
+  /** 確定で生き残りとして言う地物（対象と、最上位になった子・上位領域の下へ戻った子）。 */
   readonly touched: readonly FeatureId[];
 }
 

@@ -205,15 +205,9 @@ function latestPresenceEndAt(
 }
 
 /**
- * Locate the history whose snapshot effective at `anchorTime` CONTAINS `featureId`,
- * even when that is not the history's own `featureId`. A single anchor snapshot can
- * carry multiple features (an aggregate's children live inside the aggregate's
- * history snapshot — see persistence fixtures `[...children, agg]`), so keying only
- * on `history.featureId` misses a child leaf that is a valid edit / adjust target.
- * Resolving by containment lets the op rewrite that child IN PLACE within its owning
- * snapshot, preserving siblings (Codex U44 true-positive: otherwise a duplicate
- * same-id history is appended). 分割・穴あけは、見つけた歴史がほかの地物の歴史なら書かずに止める
- * （{@link reshapeInOwnHistory}。B58-4b）。
+ * `featureId` の歴史のうち、`anchorTime` に効いている錨がその地物を載せているものを引く（確定が書く先）。記録の置き場は
+ * 自分の歴史の錨の 1 通り（B58。開くときに揃い、どの確定もほかの地物の歴史の錨へ書かない）なので、見るのは
+ * `featureId` を持ち主とする歴史だけ。
  *
  * TIME-CORRECTNESS (Codex U44 true-positive, duplicate-owner histories): the lookup
  * MUST return the history that actually carries the feature AT `anchorTime`, not merely
@@ -222,14 +216,13 @@ function latestPresenceEndAt(
  * period must land in the later history — never blindly in the first (earlier) one. So:
  *   1. Prefer an own-keyed history that is EFFECTIVE-CONTAINING at the time (common case:
  *      a single owner history that spans the edit time → returned immediately).
- *   2. Otherwise scan ALL histories for one whose effective snapshot contains the feature
- *      at the time (catches the child-inside-aggregate case AND the right duplicate owner).
+ *   2. Otherwise scan the other own-keyed histories (duplicate owners) for one whose
+ *      effective snapshot contains the feature at the time.
  *   3. Only if none is effective-containing fall back to the first own-keyed history (so
  *      an edit at a time the feature is absent everywhere still has a defined target — the
  *      orchestrator's checkTime gate normally rejects this, and applyPastEdit then inserts
  *      a fresh anchor in that owner's series rather than throwing).
- * Returns the first match within each tier (ids are unique across one effective slice, so
- * tier 1/2 yield at most one). Pure.
+ * Returns the first match within each tier. Pure.
  */
 export function findHistoryContaining(
   root: DomainProject,
@@ -581,10 +574,8 @@ function featureAt(
  *   （`ui/consistency-binding.ts` の `checkTimeOverExisting`）より前に試しの確定を作るので、その年に居ない地物を
  *   分ける提案もここへ来る。ここで投げると、関門の「その年には居ない」の断りが「内部エラー」の断りに変わる。
  *   居ない地物の形を作って足す枝は持たない（試しの確定は関門が捨て、確定まで進まない）。
- * - `at` に `featureId` を載せている歴史が **ほかの地物の歴史**（下位領域が上位領域の歴史の錨の中に書かれた形）
- *   なら、置き場の違反なので投げる（画面では確定の守りが「内部エラー」の断りにする）。ファイルを開くときに記録は
- *   自分の歴史の錨へ揃い、どの確定もこの形を作らない（`ui/own-series-after-commits.property.test.tsx`）ので、届かない。
- *   書き込みの側で記録を自分の歴史へ移す処理は、開くときの揃える処理の 2 つ目になる（教訓 §5.44。B238）ので持たない。
+ * - 書く先は {@link findHistoryContainingIn} が引く `featureId` 自身の歴史だけ。ファイルを開くときに記録は自分の歴史の
+ *   錨へ揃い、どの確定もほかの地物の歴史の錨へ書かない（`ui/own-series-after-commits.property.test.tsx`）。
  */
 function reshapeInOwnHistory(
   histories: readonly FeatureHistory[],
@@ -596,9 +587,6 @@ function reshapeInOwnHistory(
 ): FeatureHistory[] | undefined {
   const found = findHistoryContainingIn(histories, featureId, at, calendar);
   if (found === undefined || !snapshotAtTimeContains(found.history, featureId, at, calendar)) return undefined;
-  if (found.history.featureId !== featureId) {
-    throw new Error(`U44: ${idToString(featureId)} is recorded outside its own history (B58)`);
-  }
   const series = applyPastEdit(
     found.history.series,
     at,
@@ -638,7 +626,7 @@ function reshapeInOwnHistory(
  * (Codex true-positive — selection must see both). Pure.
  *
  * 継ぐ地物の形は自分の歴史の錨にだけ書く（{@link reshapeInOwnHistory}）。その年に継ぐ地物が居なければ `root` を
- * そのまま返し、ほかの地物の歴史の錨の中に記録があれば投げる。
+ * そのまま返す。
  */
 export function applySplitProposal(
   root: DomainProject,
@@ -1619,7 +1607,7 @@ function applyInheritorShape(feature: Feature, snapshot: SplitSnapshot): LeafFea
  * fresh ids inside the interior, so no other feature cites them.
  *
  * 元の地物の形は自分の歴史の錨にだけ書く（{@link reshapeInOwnHistory}。分割と同じ 1 本）。その年に元の地物が
- * 居なければ `root` をそのまま返し、ほかの地物の歴史の錨の中に記録があれば投げる。Pure (returns a NEW project,
+ * 居なければ `root` をそのまま返す。Pure (returns a NEW project,
  * never mutates `root`).
  */
 export function applyDrillProposal(

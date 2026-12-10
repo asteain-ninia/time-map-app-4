@@ -8,6 +8,7 @@ import { createEditProposal } from '../consistency/types';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
+import { eachInOwnSeries } from '../deletion/fixtures';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createBasicAttributes } from '../attributes';
@@ -194,7 +195,10 @@ describe('applySplitProposal', () => {
   // B58-4b: 継ぐ地物の形は自分の歴史の錨にだけ書く。上位領域の歴史の錨の中に下位領域が書かれた形（揃えていない形）は、
   // 開くときに揃うので確定まで来ない。来たら置き場の違反として投げる（画面では「内部エラー」の断り）。
   describe('継ぐ地物の形は自分の歴史の錨にだけ書く（B58-4b）', () => {
-    /** 集約地物 agg の歴史の錨の中に、子 child（自分の歴史を持たない）が書かれた形。 */
+    /**
+     * 集約地物 agg の歴史の錨の中に、子 child（自分の歴史を持たない）が書かれた形。開くときに揃うので画面には入らない
+     * 形だが、確定がほかの地物の歴史へ書かないことを確かめるために組む（計画の B58-4b の「単体で固定すること」）。
+     */
     function childInsideAggregate(): DomainProject {
       const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
       const childWithParent = { ...child.feature, parentId: asFeatureId('agg') } as Feature;
@@ -244,18 +248,18 @@ describe('applySplitProposal', () => {
       };
     }
 
-    it('分割: 継ぐ地物の記録が上位領域の歴史の錨の中にあれば、置き場の違反として投げる', () => {
+    it('分割: 継ぐ地物の記録がほかの地物の歴史の錨の中にしか無ければ、その歴史へは書かず、何も変えない', () => {
       const root = childInsideAggregate();
-      expect(() =>
+      expect(
         applySplitProposal(root, createEditProposal(asFeatureId('child'), timePointYear(50), splitChildSnapshot()), calendar),
-      ).toThrow(/outside its own history/);
+      ).toBe(root);
     });
 
-    it('穴あけ: 元の地物の記録が上位領域の歴史の錨の中にあれば、置き場の違反として投げる', () => {
+    it('穴あけ: 元の地物の記録がほかの地物の歴史の錨の中にしか無ければ、その歴史へは書かず、何も変えない', () => {
       const root = childInsideAggregate();
-      expect(() =>
+      expect(
         applyDrillProposal(root, createEditProposal(asFeatureId('child'), timePointYear(50), drillChildSnapshot()), calendar),
-      ).toThrow(/outside its own history/);
+      ).toBe(root);
     });
 
     // 確定の口は時刻の関門より前に試しの確定を作るので、その年に居ない地物の提案でも投げない（関門が「その年には
@@ -1104,9 +1108,9 @@ describe('applyMergeProposal', () => {
 // --- 増分 2 の手直し: 保存の意味論 -------------------------------------------
 
 describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / 反証 F1）', () => {
-  // 集約地物の下では、兄弟を直すたびに **親の系列** に錨が立つ。その錨は
-  // 「その時点の全体の写し」なので、直していない子の **旧名** も一緒に写っている。
-  // 引き継ぎが無いと「1000 年で改名 → 2000 年で旧名に戻る」が起きる。
+  // 子の後の年に錨があると、その錨には直す前の **旧名** が書かれている。引き継ぎが無いと「1000 年で改名 →
+  // 2000 年で旧名に戻る」が起きる（直す前は、下位領域が上位領域の錨の中に書かれていて、兄弟を直すたびに立つ
+  // 上位領域の錨がこの形を作った。いまは記録の置き場が 1 通り（B58）で、材料も子ごとの歴史の錨に写す）。
   function aggregateProject(): {
     root: DomainProject;
     childA: ReturnType<typeof asFeatureId>;
@@ -1130,12 +1134,15 @@ describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / �
     );
     const root: DomainProject = {
       ...emptyProject(),
-      histories: [
-        {
-          featureId: agg.id,
-          series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], calendar),
-        },
-      ],
+      histories: eachInOwnSeries(
+        [
+          {
+            featureId: agg.id,
+            series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], calendar),
+          },
+        ],
+        calendar,
+      ),
     };
     return { root, childA: childA.id, childB: childB.id, aggId: agg.id };
   }
@@ -1172,7 +1179,7 @@ describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / �
 
   it('兄弟を 2000 年で直したあと 1000 年で改名すると、2000 年でも 3000 年でも新名になる', () => {
     const { root, childA, childB } = aggregateProject();
-    // ① 兄弟を 2000 年と 3000 年で直す（親の系列に錨が 2 本立つ）。
+    // ① 兄弟を 2000 年と 3000 年で直す。
     let p = renameAt(root, childB, 2000, '兄弟（改）');
     p = renameAt(p, childB, 3000, '兄弟（再改）');
     expect(nameAt(p, childA, 2000)).toBe('旧名');

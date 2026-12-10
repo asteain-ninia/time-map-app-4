@@ -29,8 +29,9 @@ import {
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
+import { eachInOwnSeries } from '../domain/deletion/fixtures';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
+import { checkConsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -117,12 +118,6 @@ const access = (root: DomainRoot) => {
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
 
-/** {@link loadIssues} のうち、置き場の検出（B58）を除いたもの。上位領域の歴史の錨の中に下位領域を書いた形を
- * 題にしたテスト（材料がその形）だけが使う。 */
-const loadIssuesBesidesPlacement = (root: DomainRoot): readonly string[] =>
-  checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map((i) => i.kind);
 function reopened(root: DomainRoot): DomainRoot {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
   if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
@@ -158,20 +153,15 @@ function resolveTrimming<S>(
   binding: Binding<S>,
   proposal: EditProposal<S>,
   adjust: string,
-  issues: (root: DomainRoot) => readonly string[] = loadIssues,
 ): DomainRoot {
   const first = binding.startProcess(proposal);
   if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
-  return checkedCommit(root, binding.applyResolutionsFor(proposal)(trimming(first.conflicts, adjust)), issues);
+  return checkedCommit(root, binding.applyResolutionsFor(proposal)(trimming(first.conflicts, adjust)));
 }
-function checkedCommit(
-  root: DomainRoot,
-  done: ProcessResult<DomainRoot>,
-  issues: (root: DomainRoot) => readonly string[] = loadIssues,
-): DomainRoot {
+function checkedCommit(root: DomainRoot, done: ProcessResult<DomainRoot>): DomainRoot {
   if (done.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${done.status}`);
-  expect(issues(done.state)).toEqual([]);
-  expect(issues(reopened(done.state))).toEqual([]);
+  expect(loadIssues(done.state)).toEqual([]);
+  expect(loadIssues(reopened(done.state))).toEqual([]);
   const executed = done.command.execute(root).state;
   expect(executed).toBe(done.state);
   expect(projectsEqual(done.command.undo(executed).state, root)).toBe(true);
@@ -325,9 +315,10 @@ describe('面の移動: 削った面は、重なりの終わる年で元の形�
     expect(anchorYears(after, 'A')).toEqual([1000, 1200, 1500, 1800]);
   });
 
-  it('集約地物の下位領域を削る: 集約地物の系列を重なりの終わる年で割り、その年からは動かした形', () => {
+  it('集約地物の下位領域を削る: 下位領域の系列を重なりの終わる年で割り、その年からは動かした形', () => {
     const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('Gの名', 0, 9999), COLOR, [asFeatureId('A')]);
-    const root = project([
+    // G の錨に A を並べて書き、A の自分の歴史の錨へ写す（ファイルを開いた後の形。B58）。
+    const root = project(eachInOwnSeries([
       {
         featureId: asFeatureId('G'),
         series: {
@@ -344,13 +335,14 @@ describe('面の移動: 削った面は、重なりの終わる年で元の形�
         },
       },
       history('X', [{ year: 1500, end: 1700, lon: [10, 15] }]),
-    ]);
-    expect(loadIssuesBesidesPlacement(root)).toEqual([]);
-    const after = resolveTrimming(root, shapeBinding(root), moveAggregate(root, 'G', 8), 'A', loadIssuesBesidesPlacement);
+    ], calendar));
+    expect(loadIssues(root)).toEqual([]);
+    const after = resolveTrimming(root, shapeBinding(root), moveAggregate(root, 'G', 8), 'A');
     expect(lonAt(after, 'A', 1000)).toBe('8,13');
     expect(lonAt(after, 'A', 1500)).toBe('8,10');
     expect(lonAt(after, 'A', 1700)).toBe('8,13');
-    expect(anchorYears(after, 'G')).toEqual([1000, 1500, 1700]);
+    expect(anchorYears(after, 'A')).toEqual([1000, 1500, 1700]);
+    expect(anchorYears(after, 'G')).toEqual([1000]);
   });
 
   it('元の形に戻した年に別の相手が現れるなら、その年からはその相手で削る（戻した形を重なったまま確定しない）', () => {
