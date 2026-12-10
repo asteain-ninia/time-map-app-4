@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createLiveAddBinding,
   createLiveKnifeBinding,
+  createLiveDrillBinding,
   createLiveEditBinding,
   createLiveShapeEditBinding,
   createLiveMergeBinding,
@@ -36,6 +37,7 @@ import {
   buildDeleteAnchorIntent,
 } from './property/index';
 import type { SplitSnapshot } from '../domain/knife/index';
+import type { DrillSnapshot } from '../domain/drill/index';
 import { timePointYear } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../domain/feature';
@@ -321,6 +323,36 @@ describe('createLiveAddBinding', () => {
 
     const result = binding.startProcess(proposal);
 
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    if (result.status === PROCESS_STATUS.Rejected) {
+      expect(result.kind).toBe(REJECTION_KIND.TimeViolation);
+    }
+  });
+
+  it('穴あけでも、元の地物がその年に居なければ「内部エラー」でなく時刻の断りになる（B58-4b）', () => {
+    // 確定の口は時刻の関門より前に試しの確定を作る。穴あけの確定がその年に居ない地物で投げると、時刻の断りが
+    // 「内部エラー」の断りに変わる。分割の上の単体と対の形。
+    const original = squareLeaf('f-orig', 'vo', 0, 0);
+    const root: DomainRoot = applyAddProposal(emptyProject(), {
+      featureId: original.feature.id,
+      anchorTime: timePointYear(1000),
+      snapshot: addSnapshot(original.feature, original.vertices),
+    });
+    const binding = createLiveDrillBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId('vx'),
+      nextRingId: () => asRingId('rx'),
+    });
+    const hole = squareLeaf('f-hole', 'vh', 20, 20);
+    const snapshot: DrillSnapshot = {
+      originalFeatureId: original.feature.id,
+      holedShape: original.feature.shape,
+      newFeature: hole.feature,
+      inheritedParentId: undefined,
+      vertices: [...original.vertices, ...hole.vertices],
+      touchedFeatureIds: [original.feature.id, hole.feature.id],
+    };
+    const result = binding.startProcess(createEditProposal(original.feature.id, timePointYear(500), snapshot));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status === PROCESS_STATUS.Rejected) {
       expect(result.kind).toBe(REJECTION_KIND.TimeViolation);
