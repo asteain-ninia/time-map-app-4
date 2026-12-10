@@ -430,6 +430,36 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(loadIssues(two)).toEqual([]);
   });
 
+  it('上位領域の下に居る末端の中に描く（上位領域も末端も自分の歴史の錨を持つ。開いた後の実データの州の形）。検査は何も言わない', () => {
+    const G = asFeatureId('G');
+    const p = face('P', PARENT_BOX, 0, G);
+    const g = createAggregateFeature(G, createBasicAttributes('G', 0, 0), COLOR, [P]);
+    const root0 = project([
+      {
+        featureId: G,
+        series: { entries: [createAnchorEntry(createAnchor(asAnchorId('a-G-0'), { features: [g], vertices: createVertexStore([]) }), Y(0))] },
+      },
+      {
+        featureId: P,
+        series: {
+          entries: [
+            createAnchorEntry(createAnchor(asAnchorId('a-P-0'), { features: [p.feature], vertices: createVertexStore(p.vertices) }), Y(0)),
+          ],
+        },
+      },
+    ]);
+    expect(loadIssues(root0)).toEqual([]);
+    const one = add(root0, face('C1', C1_BOX, 100, P), 100).state;
+    expect(kindAt(one, P, 50)).toBe(FEATURE_KIND.Leaf);
+    expect(childrenOfAt(one, P, 100)).toEqual(['C1', 'P 直轄領'].sort());
+    expect(childrenOfAt(one, G, 100)).toEqual(['P']);
+    expect(loadIssues(one)).toEqual([]);
+    const two = add(one, face('C2', C2_BOX, 100, P), 100).state;
+    expect(childrenOfAt(two, P, 100)).toEqual(['C1', 'C2', 'P 直轄領'].sort());
+    expect(loadIssues(two)).toEqual([]);
+    expect(loadIssues(reopenedOf(two))).toEqual([]);
+  });
+
   it('同じ形を「足しただけ」で保存して読み込みの修復を勧められるまま当てた結果と、親と直轄領の面積が年ごとに同じ', () => {
     const root0 = project([
       history('P', [
