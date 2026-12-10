@@ -58,6 +58,11 @@
       "url": "https://en.wikipedia.org/wiki/French_Community"
     },
     {
+      "claim": "1961 年まで共同体に残った国にセネガルが入っている（ただし Mali Federation の記事は、連邦が共同体の中にあった期間を 1960-06-20 までと書く。下の notes の要確認）",
+      "source": "Wikipedia 英語版「French Community」: セネガルの 1960-08-20 の項 \"secedes from the Mali Federation and becomes an independent state in its own right, but still within the Community\"、\"By 1961, only the Central African Republic, Chad, Congo, Gabon, the Malagasy Republic and Senegal\"（\"still belonged to the Community\" と続く）。Wikipedia 英語版「Mali Federation」: \"within the French Community (November 1958 – 20 June 1960)\"",
+      "url": "https://en.wikipedia.org/wiki/French_Community"
+    },
+    {
       "claim": "セネガルとマリの境は 1895 年に植民地どうしの境として引かれ、1960 年の後に変わった記録は無い",
       "source": "Wikipedia 英語版「Mali–Senegal border」: 境を引いた日について 1895 年 6 月 16 日。独立の後の変更は書かれていない",
       "url": "https://en.wikipedia.org/wiki/Mali%E2%80%93Senegal_border"
@@ -75,6 +80,7 @@
     "フランス共同体の下位領域は、地図に映すセネガルとスーダン共和国だけ。ほかの加盟国とフランス本国は置かない。",
     "スーダン共和国は今のスーダン（ハルツームが都の国）とは別の国で、今のマリにあたる。",
     "セネガル共和国とスーダン共和国の始まりの年は、共同体の中の自治の共和国になった 1958 年にした（スーダン共和国は 1958-11-24。セネガルの日付は出典で確かめていない＝要確認）。",
+    "要確認: セネガルが 1960 年の独立の後も共同体に残ったかは、資料で書き方が違う。French Community の記事は残ったと書き（1961 年まで残った国に入る）、Mali Federation の記事は連邦が共同体の中にあった期間を 1960-06-20 までと書く。録画は前者に従い、セネガルを共同体の下へ移す（直轄化）。後者が正しければ、セネガルも最上位へ移し（独立）、共同体は 1960 年に下位領域を失って自動で消える形になる。",
     "録画で 1960 年にマリ共和国を最上位にすると、フランス共同体の下位領域はセネガルだけが残るので、共同体は消えない。共同体が 1960 年の終わりに働かなくなったことは録画では扱わない（正式に無くなったのは 1995 年）。"
   ]
 }
