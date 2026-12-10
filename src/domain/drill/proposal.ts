@@ -266,6 +266,8 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   const builtNew = buildShapeFromArea(geometry.newRegion, ids);
 
   // 上位領域の初期継承 (FR-45): the new feature's parent == the original's parent.
+  // 記録の生の所属を写す（その年に上位領域が存在しなくても。B191 の計画の D8。
+  // `editing/raw-parent-on-write.b191.test.ts`）。
   const inheritedParentId = target.parentId;
 
   const newFeatureId = ids.nextFeatureId();

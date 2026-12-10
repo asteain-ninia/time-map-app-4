@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { FEATURE_KIND } from '../feature';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
+import { asFeatureId } from '../ids';
 import { isAlternationValid, RING_KIND } from '../ring';
 import { containerKey } from '../shared-vertex';
 import { timePointYear } from '../time/time-point';
@@ -451,59 +451,24 @@ describe('FR-95 shared-edge mid cut → U11 SharedEdgeCutSpec (受け入れ基�
     }
   });
 
-  it('does NOT match a line container\'s phantom wrap edge as a partner (open path has no closing edge)', () => {
-    // Regression (bug-hunt): findPartnerEdge iterated every container as if it
-    // were a CLOSED ring (b = ids[(i+1)%n]), wrapping last→first. A 'line'
-    // container's path is OPEN — it has no closing edge. If a cut edge's two
-    // endpoints happen to be the FIRST and LAST vertices of a line, the phantom
-    // wrap edge was matched and a shared-edge cut was targeted at the wrong
-    // position (edgeStart n-1, a non-existent edge).
-    const { feature, proposal: base } = setup();
-    // Two endpoint vertex ids for the cut edge, plus a middle line vertex.
-    const startVid = asVertexId('phantom-a');
-    const endVid = asVertexId('phantom-b');
-    const midVid = asVertexId('phantom-mid');
-    // A synthetic proposal whose single shared-edge cut cites those endpoints
-    // (toSharedEdgeCutSpecs reads only `sharedEdgeCuts`).
-    const proposal = {
-      ...base,
-      sharedEdgeCuts: [
-        {
-          featureId: feature.id,
-          ringId: asRingId('r0'),
-          edgeStartIndex: 0,
-          edgeStartVertexId: startVid,
-          edgeEndVertexId: endVid,
-          cutCoordinate: c(10, 5),
-        },
-      ],
-    };
-
-    // The line path: [end, mid, start]. Its FIRST (end) and LAST (start) vertices
-    // are the cut edge's endpoints — the phantom wrap edge last↔first would
-    // FALSELY match if the open line were treated as a closed ring.
-    const lineKey = containerKey({ kind: 'line', featureId: asFeatureId('line-1') });
+  it('線の入れ物は、切った辺の 2 頂点を続けて引いていても相手にならない（面と線は頂点を共有しない。FR-30）', () => {
+    const { left, right, store } = sharedEdgePair();
+    const result = executeSplit(left, store, createOpenKnifeLine([c(-5, 5), c(25, 5)]));
+    if (!result) throw new Error('expected splittable');
+    const proposal = assembleSplitProposal({
+      target: left,
+      store: store.byId,
+      result,
+      choice: createInheritanceChoice(INHERITANCE_SIDE.A),
+      nonInherited: { attributes: ATTRS, color: COLOR },
+      ids: freshIdPorts(),
+    });
+    expect(proposal.sharedEdgeCuts.length).toBeGreaterThanOrEqual(1);
     const containers = new Map<string, readonly VertexId[]>([
-      [lineKey, [endVid, midVid, startVid]],
+      [containerKey({ kind: 'ring', featureId: left.id, ringId: 'left-r0' }), left.shape.rings[0]!.vertexIds],
+      [containerKey({ kind: 'line', featureId: asFeatureId('line-1') }), right.shape.rings[0]!.vertexIds],
     ]);
-
-    const specs = toSharedEdgeCutSpecs(proposal, containers);
-    // The open line has NO closing edge, so no partner is resolved on the wrap.
-    expect(specs.find((s) => s.partner.containerKey === lineKey)).toBeUndefined();
-    expect(specs.length).toBe(0);
-
-    // Sanity: a REAL interior edge of the same line (mid→start at i=1) DOES match,
-    // proving the fix only excludes the phantom wrap, not genuine open-path edges.
-    const realEdge = toSharedEdgeCutSpecs(
-      {
-        ...proposal,
-        sharedEdgeCuts: [
-          { ...proposal.sharedEdgeCuts[0]!, edgeStartVertexId: midVid, edgeEndVertexId: startVid },
-        ],
-      },
-      containers,
-    );
-    expect(realEdge.find((s) => s.partner.containerKey === lineKey)?.partner.edgeStart).toBe(1);
+    expect(toSharedEdgeCutSpecs(proposal, containers)).toEqual([]);
   });
 
   it('produces NO partner spec when the cut edge is not shared', () => {

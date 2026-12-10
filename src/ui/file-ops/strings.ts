@@ -238,6 +238,15 @@ export const REPAIR_DETAIL_TEXT = {
   interChildGap: '下位領域どうしのあいだに隙間があります。',
   sameTimeSpatialConflict: '同じ時刻に重なっています。',
   ownerFeatureAbsent: 'この歴史の持ち主の地物が、どの年にも存在しません。',
+  lineAreaSharedVertex:
+    '線情報と面情報が頂点を共有しています。頂点を共有できるのは、面情報どうしと線情報どうしだけです。',
+  pointAreaSharedVertex:
+    '点情報と面情報が頂点を共有しています。頂点を共有できるのは、面情報どうしと線情報どうしだけです。',
+  pointLineSharedVertex:
+    '点情報と線情報が頂点を共有しています。頂点を共有できるのは、面情報どうしと線情報どうしだけです。',
+  pointPointSharedVertex:
+    '点情報どうしが頂点を共有しています。頂点を共有できるのは、面情報どうしと線情報どうしだけです。',
+  recordOutsideOwnSeries: '下位領域の歴史の錨が、上位領域の歴史の錨の中に書かれています。',
 } as const;
 
 /** 不整合の種類の名前（`repair-flow.ts` の `INCONSISTENCY_LABELS`）。 */
@@ -253,6 +262,8 @@ export const INCONSISTENCY_LABEL_TEXT = {
   orphanHistory: '所有地物が存在しない孤立した歴史',
   duplicateOwnerHistory: '同一地物を所有する歴史の重複',
   vertexCoordinateDivergence: '共有頂点の座標が歴史間で食い違っている',
+  forbiddenSharedVertex: '共有できない地物どうしの頂点の共有',
+  recordOutsideOwnSeries: '上位領域の歴史の錨の中にある下位領域の記録',
 } as const;
 
 /** 修復方法の文の言い換え（`repair-flow.ts` の `REPAIR_OPTION_TEXT_OVERRIDES`）。 */

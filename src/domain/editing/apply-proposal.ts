@@ -91,6 +91,7 @@ import {
   parentsWithin,
   planEmptiedParents,
   planMergeEmptiedParents,
+  planVanishEmptiedParents,
   recordWindowAt,
   type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
@@ -99,6 +100,7 @@ import {
   detachWhereParentAbsent,
   effectiveEnd,
   endEmptiedTails,
+  featurePresence,
   intersectIntervals,
   mergeIntervals,
   repointParentWithin,
@@ -134,6 +136,7 @@ import {
 
 import { deriveAnchorId } from '../anchor-id';
 import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
+import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
 
 export { deriveAnchorId };
 
@@ -151,9 +154,52 @@ function anchorFor(
   );
 }
 
-/** A single-entry series anchoring `anchor` at `anchorTime` (open-ended). */
-function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint): AnchorSeries {
-  return { entries: [createAnchorEntry(anchor, anchorTime, null)] };
+/** `anchor` を `anchorTime` から `end` まで（null は終わり無し）効かせる 1 本の錨の系列。 */
+function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint, end: TimePoint | null = null): AnchorSeries {
+  return { entries: [createAnchorEntry(anchor, anchorTime, end)] };
+}
+
+/**
+ * **地物 `featureId` が `at` から途切れずに居続ける区間の終わり**（null は終わり無し。`at` に居なければ null）。
+ * 自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える（{@link featurePresence}）。
+ *
+ * 分割・穴あけで新しくできる地物の終わりに使う（B77。所有者の答え 2026-12-10「元と一緒に終わる」）。`at` に
+ * 効いている錨の書かれた終わりだけを見ると、次の 2 つの形で元の地物より先まで残る。
+ * - 元の地物が `at` より後に錨を持つ（形を変えた年など）。「この年に終わったことにする」は終わりを最後の錨に
+ *   しか書かないので、`at` の錨の書かれた終わりは null のまま。
+ * - 元の地物が上位領域の歴史の錨の中に書かれていて、上位領域の次の錨に載らないことで終わる。
+ * 一度終わって後の年にまた現れる地物は、`at` を含む区間の終わりで止め、後の年の記録には付いて行かない。純粋。
+ */
+function presenceEndAt(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): TimePoint | null {
+  for (const interval of featurePresence(histories, featureId, calendar)) {
+    if (compareTime(interval.start, at, calendar) > 0) break;
+    if (interval.end === null || compareTime(at, interval.end, calendar) < 0) return interval.end;
+  }
+  return null;
+}
+
+/**
+ * `ids` のうち **最も遅い** {@link presenceEndAt}（どれか 1 つでも終わりが無ければ null）。合体（結合）の結果地物の
+ * 終わりに使う（B77。所有者の答え 2026-12-10「対象のうち最も遅い終わりを写す」）。純粋。
+ */
+function latestPresenceEndAt(
+  histories: readonly FeatureHistory[],
+  ids: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): TimePoint | null {
+  let latest: TimePoint | null = null;
+  for (const id of ids) {
+    const end = presenceEndAt(histories, id, at, calendar);
+    if (end === null) return null;
+    if (latest === null || compareTime(end, latest, calendar) > 0) latest = end;
+  }
+  return latest;
 }
 
 /**
@@ -480,6 +526,8 @@ export function applySplitProposal(
   // indivisible undo unit alongside the inheritor update (FR-94 generalized). For a
   // plain 2-piece split `newFeatures` has length 1 (identical to the old single-feature
   // path). Each is appended, or defensively replaced if its id already exists.
+  // 新しくできた地物は元の地物と一緒に終わる（B77。{@link presenceEndAt}。確定の前の記録から引く）。
+  const sourceEnd = presenceEndAt(root.histories, inheritorId, anchorTime, calendar);
   for (const nf of snapshot.newFeatures ?? [snapshot.newFeature]) {
     // Each new feature gets a FRESH single-feature history, so its snapshot store must
     // carry ONLY the vertices this one feature cites — never the whole split pool
@@ -497,11 +545,12 @@ export function applySplitProposal(
     // cites is present in the pool so no dangling refs result (単一真実源 剪定).
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
     // 片が使い回した元の頂点（B136）が後の年に動く・吸着し直されるなら、片もその年から一緒に動く（B154。追加の
-    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。
+    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。終わりの後の年の
+    // 動きでは割らない（その年には片が居ない）。
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followReusedVertices(
-        singleAnchorSeries(newAnchor, anchorTime),
+        singleAnchorSeries(newAnchor, anchorTime, sourceEnd),
         nf.id,
         citedBodiesOf(newAnchor),
         root.histories.filter((h) => h.featureId !== nf.id),
@@ -594,9 +643,10 @@ export function applySplitProposal(
  * 新しい地物の年で割れる。錨の中に別の下位領域が書かれたままだと、その形が割った錨にも写り、後でその下位領域の
  * 形を前の年で変えたとき、変えた形が割った年で止まって元の形に戻る（GPT の審査 1 回目）。
  *
- * 新しい地物は終わりを持たないので、上位領域が後の年に居なくなると、その年から居ない上位領域を指す
- * （読み込みの検査の「上位領域が居ない」）。揃える前に、追加の後始末と同じく、上位領域が居ない区間だけ
- * 所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も変えない。純粋。
+ * 新しい地物は元の地物と一緒に終わる（B77）が、上位領域が元の地物より先に終わる（元の地物は上位領域の終わりから
+ * 最上位で続く）と、その年から居ない上位領域を指す（読み込みの検査の「上位領域が居ない」）。揃える前に、追加の
+ * 後始末と同じく、上位領域が居ない区間だけ所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も
+ * 変えない。純粋。
  */
 function syncParentsOfNewFeatures(
   root: DomainProject,
@@ -681,7 +731,7 @@ function nextEntryStartAfter(
  *   だけを新しい id へ付け替える（{@link repointSnapshotWhereUnmoved}）。座標が違う錨（記録された
  *   歴史でその頂点が動いている。付け替えると同じ id の体が年ごとに食い違う）では付け替えず、
  *   その先の錨で元の座標に戻っていれば、そこでまた付け替える。
- * - **切り口**: 切られた辺の両端（古い id か新しい id）が続けて並ぶ輪・線へ、切り口の点を入れる
+ * - **切り口**: 切られた辺の両端（古い id か新しい id）が続けて並ぶ輪へ、切り口の点を入れる
  *   （T の時点と同じ {@link insertSeamsIntoFeature}）。ただし **切り口がその錨の辺の途中に乗るときだけ**
  *   （{@link liesMidEdge}。B145）。端がその錨で辺の延長上でない所へ動いている、または延長上でも切り口が
  *   辺の外に出ているなら、入れると辺から外れた点ができて隣の形が変わる。切り口の点は片と同じ id で
@@ -689,7 +739,7 @@ function nextEntryStartAfter(
  *   その錨ではこの辺の共有をやめ、先の錨はまた錨ごとに見る（端が元に戻れば入る）。
  *   切り口は作り方からして分けた年に必ず辺の上にあるので、「辺の上に乗るか」で判定してよい
  *   （辺に足した頂点は辺の外にあることがあるので、別の判定を使う。{@link applyEdgeInsertToHistories}）。
- * - **その頂点・その辺を引かない錨は触らずに先へ進む**（B144。線が途中の錨で共有頂点を引かない、
+ * - **その頂点・その辺を引かない錨は触らずに先へ進む**（B144。隣が途中の錨で共有頂点を引かない、
  *   集約地物の途中の錨にその子が居ない、空白の期間を挟む）。以前は何も起きなかった錨で履歴ごと
  *   打ち切っていたので、後の錨で再び引くと同じ座標の別 id になって共有が切れた。頂点表に関係する
  *   id が 1 つも無い錨は、地物を歩かずに飛ばす（審査の指摘 4。後ろの錨の数に比例して遅くなっていた）。
@@ -735,7 +785,7 @@ function carrySplitIntoLaterAnchors(
     let features: readonly Feature[] = repointed.features;
     let store: VertexStore = repointed.store;
     let touched = repointed.touched;
-    // (b) 切り口: 両端が続けて並び、切り口がその錨の辺の上に乗る輪・線へ（T の時点と同じ並べ方）。
+    // (b) 切り口: 両端が続けて並び、切り口がその錨の辺の上に乗る輪へ（T の時点と同じ並べ方）。
     for (const { group, startIds, endIds, seamIds } of seamEdges) {
       const takes = features.some(
         (f) => f.id !== inheritorId && featureHasSharedEdge(f, startIds, endIds, seamIds),
@@ -1020,7 +1070,7 @@ function remapVertexStore(
   // 元の錨に無い id の体だけを足す（新しい id が体を持つように）。元の錨にある id の体はその錨の
   // 記録のまま: `splitVertices` には座標の変わらない元の頂点の体も混じる（B136 で使い回すようになった）
   // ので、上書きすると、後ろの錨でその頂点が別の座標へ動いている記録を分けた年の座標へ巻き戻して
-  // しまう（GPT の再審査 1。線が共有する 2 点のうち片方だけ付け替える錨で、もう片方が戻った）。
+  // しまう（GPT の再審査 1。隣が共有する 2 点のうち片方だけ付け替える錨で、もう片方が戻った）。
   const byId = new Map(base.byId);
   for (const v of splitVertices) if (!byId.has(v.id)) byId.set(v.id, v);
   return pruneVertexStore({ byId }, features);
@@ -1211,8 +1261,10 @@ function insertSeamsIntoNeighbour(
 }
 
 /**
- * True iff a feature has a container whose consecutive pair cites the endpoint ids and
+ * True iff a LEAF feature has a ring whose consecutive pair cites the endpoint ids and
  * whose edge is not already fully cut (at least one of the edge's seam ids is missing).
+ * Only areas take a split's seams: the split target is always an area, and an area's
+ * vertices are shared with areas only (FR-30), so a line never holds its edge.
  */
 function featureHasSharedEdge(
   feature: Feature,
@@ -1220,17 +1272,18 @@ function featureHasSharedEdge(
   endIds: ReadonlySet<VertexId>,
   seamIds: ReadonlySet<VertexId>,
 ): boolean {
-  for (const { ids, closed } of vertexIdLists(feature)) {
-    if (edgeIndexFor(ids, startIds, endIds, seamIds, closed) >= 0) return true;
-  }
-  return false;
+  if (feature.kind !== FEATURE_KIND.Leaf) return false;
+  return feature.shape.rings.some(
+    (ring) => edgeIndexFor(ring.vertexIds, startIds, endIds, seamIds, true) >= 0,
+  );
 }
 
 /**
- * Insert all of an edge's seam ids into the matching edge of every container of a
+ * Insert all of an edge's seam ids into the matching edge of every ring of a LEAF
  * feature, ordered along the edge by each seam's distance from the edge start. The
  * vertex store resolves the matched endpoint + already-present node coordinates so the
- * seams are spliced in the geometrically correct sequence (FR-95). Pure.
+ * seams are spliced in the geometrically correct sequence (FR-95). Any other feature is
+ * returned unchanged (see {@link featureHasSharedEdge}). Pure.
  */
 function insertSeamsIntoFeature(
   feature: Feature,
@@ -1240,47 +1293,28 @@ function insertSeamsIntoFeature(
   store: VertexStore,
   pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[],
 ): Feature {
+  if (feature.kind !== FEATURE_KIND.Leaf) return feature;
   const seamIds = new Set(seams.map((s) => s.vertex.id));
-  // `pick` があれば、見つけた辺の両端（その輪・線が引く id）で、その辺の上に乗る切り口だけを選ぶ
+  // `pick` があれば、見つけた辺の両端（その輪が引く id）で、その辺の上に乗る切り口だけを選ぶ
   // （後ろの錨では端が動いていることがある。B145。同じ辺の切り口は 1 つずつ選ぶ。GPT の審査 1）。
-  // 1 つも乗らない輪・線には入れない。
-  const edgeAt = (ids: readonly VertexId[], closed: boolean): { idx: number; seams: readonly SeamInsertion[] } => {
-    const idx = edgeIndexFor(ids, startIds, endIds, seamIds, closed);
+  // 1 つも乗らない輪には入れない。
+  const edgeAt = (ids: readonly VertexId[]): { idx: number; seams: readonly SeamInsertion[] } => {
+    const idx = edgeIndexFor(ids, startIds, endIds, seamIds, true);
     if (idx < 0 || pick === undefined) return { idx, seams };
     const picked = pick(ids[idx]!, ids[(idx + 1) % ids.length]!);
     return picked.length === 0 ? { idx: -1, seams } : { idx, seams: picked };
   };
-  switch (feature.kind) {
-    case FEATURE_KIND.Line: {
-      // A line is an OPEN polyline: it has no wrap-around last->first edge, so the
-      // seam may only land on a real interior edge (closed = false). Treating it as a
-      // ring would splice the seam onto a phantom closing edge and corrupt the line.
-      const at = edgeAt(feature.vertexIds, false);
-      if (at.idx < 0) return feature;
-      return withLineVertexIds(
-        feature as LineFeature,
-        spliceSeamsAfter(feature.vertexIds, at.idx, at.seams, store),
-      ) as Feature;
-    }
-    case FEATURE_KIND.Leaf: {
-      const rings = (feature as LeafFeature).shape.rings;
-      let changed = false;
-      const nextRings: Ring[] = rings.map((ring) => {
-        const at = edgeAt(ring.vertexIds, true);
-        if (at.idx < 0) return ring;
-        changed = true;
-        const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
-        return ring.kind === RING_KIND.Territory
-          ? withTerritoryRingVertexIds(ring, ids)
-          : withHoleRingVertexIds(ring, ids);
-      });
-      return changed
-        ? (withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature)
-        : feature;
-    }
-    default:
-      return feature; // points / aggregates carry no edge.
-  }
+  let changed = false;
+  const nextRings: Ring[] = feature.shape.rings.map((ring) => {
+    const at = edgeAt(ring.vertexIds);
+    if (at.idx < 0) return ring;
+    changed = true;
+    const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
+    return ring.kind === RING_KIND.Territory
+      ? withTerritoryRingVertexIds(ring, ids)
+      : withHoleRingVertexIds(ring, ids);
+  });
+  return changed ? (withLeafShape(feature, createShape(nextRings)) as Feature) : feature;
 }
 
 /** A container's ordered vertexId list plus whether its last->first edge is real. */
@@ -1516,11 +1550,12 @@ export function applyDrillProposal(
   // path (applyMergeProposal step 3, pruneVertexStore) — keeping only its interior ring
   // vertices (all present in `builtNew.vertices` → the store), so the anchor is
   // self-complete with no dangling refs (単一真実源 剪定).
+  // 新しくできた地物は穴をあけた地物と一緒に終わる（B77。分割と同じ {@link presenceEndAt}）。
   const nf = snapshot.newFeature;
   const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
   const newHistory: FeatureHistory = {
     featureId: nf.id,
-    series: singleAnchorSeries(newAnchor, anchorTime),
+    series: singleAnchorSeries(newAnchor, anchorTime, presenceEndAt(root.histories, originalId, anchorTime, calendar)),
   };
   const newExists = histories.findIndex((h) => h.featureId === nf.id);
   histories =
@@ -1732,6 +1767,10 @@ export function applyMergeProposal(
 
   // 3. Created features (result feature + any new上位領域): a fresh single-entry
   // history each, anchored at the anchor time (replacing defensively if the id exists).
+  // **結果地物は、結合の主体のうち最も遅い終わりで終わる**（B77。{@link latestPresenceEndAt}。確定の前の記録で、確定の
+  // 年から途切れずに居続ける期間の終わりを数える）。新しく作る上位領域には終わりを書かない（結果地物が終わって下位領域を
+  // 全て失えば、手順 7b でその年から自動で消える）。
+  const resultEnd = latestPresenceEndAt(root.histories, snapshot.targetIds, anchorTime, calendar);
   for (const createdId of snapshot.createdIds) {
     const created = afterById.get(createdId);
     if (created === undefined) continue;
@@ -1747,7 +1786,7 @@ export function applyMergeProposal(
     const anchor = anchorFor([created], vertexStore, createdId, anchorTime);
     const newHistory: FeatureHistory = {
       featureId: createdId,
-      series: singleAnchorSeries(anchor, anchorTime),
+      series: singleAnchorSeries(anchor, anchorTime, createdId === snapshot.resultFeatureId ? resultEnd : null),
     };
     const existing = histories.findIndex((h) => h.featureId === createdId);
     histories =
@@ -1783,7 +1822,8 @@ export function applyMergeProposal(
   );
 
   // 6. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。結果の地物（と新しい上位領域）は
-  // 無期限の新しい系列で作るので、選んだ既存の上位領域が後の年で終わる（または途切れる）と、
+  // 結合の主体のうち最も遅い終わりまで（新しい上位領域は終わりの無い）新しい系列で作るので、選んだ既存の上位領域がそれより
+  // 前の年で終わる（または途切れる）と、
   // その年以降に居ない親を指したままになる。「○年に終わったことにする」で下位領域がその年から
   // 最上位になるのと同じ扱い（読み込みの修復 DetachToTopLevelWithin とも同じ 1 本）。5 の引き継ぎは
   // 結果の地物（createdIds）に触らないので、頂点の付け替えを先に済ませてから所属を割る。
@@ -1794,6 +1834,8 @@ export function applyMergeProposal(
   // だけ居た下位領域、所属が一度変わってから戻った記録）が、居ない地物を指して残らないようにする。
   // 後の年の錨の年から再び現れる結合の主体自身も、上位領域がまだ居ない年は所属を外す（N が 3400 年に R の下へ戻り、R が
   // 戻るのは 3500 年の形）。
+  // 手順 0b で結果地物へ引き継いだ下位領域の後の年の錨が、結果地物の終わり（B77）より後まで続くときも、ここで結果地物の
+  // 居ない年だけ最上位になる（下位領域は確定の年に消える地物を指しているので、この一覧に入る）。
   const pointingAtEnding = [
     ...idsPointingAtAfter(root.histories, deletedSet, anchorTime, calendar),
     ...later.fates.flatMap((fate) => (fate.reappearsAt === null ? [] : [fate.featureId])),
@@ -1801,8 +1843,8 @@ export function applyMergeProposal(
   if (pointingAtEnding.length > 0) histories = detachWhereParentAbsent(histories, pointingAtEnding, calendar);
 
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
-  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は無期限の新しい系列なので、
-  //   下位領域が後の年で終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
+  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は主体のうち最も遅い終わりまで
+  //   続く新しい系列なので、下位領域がそれより前に終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
   //   起こす（`detachWhereParentAbsent` と同じ 1 手）。
   // - 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
   //   を揃える（居ない年の分を外し、戻る年の分を載せる）。切った上位領域自身の子の並びも、切った下位領域の分だけ。
@@ -1865,25 +1907,8 @@ export function applyMergeProposal(
       if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
     }
   }
-  // 一部の子だけを揃える上位領域は、**揃えて子の並びが変わるときだけ**自分の系列へ起こす。別の地物の記録に
-  // 同居している上位領域（連合 F の記録の国 P）を、変わらないのに起こすと、全部の年の記録が F から抜けて新しい
-  // 錨に移る。すると、F の記録に同居したままの子（郡 C・E）を「この年に終わったことにする」が子として数えず、
-  // P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。変わるかは、ここに来た時点の
-  // 記録で 1 件ずつ起こして揃えてみて決め、変わるものと全部の年で揃えるものを **まとめて起こしてから** 揃える。
-  // 1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が写して持ち、
-  // 次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。
-  // 変わるときは、ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が
-  // 残る（起こした集約地物を終わらせる側の、前からの穴。現状.md の B245）。
-  const entered = histories;
-  const changing = [...partial.keys()].filter((parentId) => {
-    const raised = materializeOwnSeries(entered, [parentId], calendar).histories;
-    return syncAggregateChildIdsInHistories(raised, [parentId], calendar, partial) !== raised;
-  });
-  const touched = [...resynced, ...changing];
-  if (touched.length > 0) {
-    histories = materializeOwnSeries(histories, touched, calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
-  }
+  // 一部の子だけを揃える上位領域は、揃えて子の並びが変わるときだけ自分の系列へ起こす（{@link syncChildIdsPartly}）。
+  histories = syncChildIdsPartly(histories, resynced, partial, calendar);
   // 7b. **下位領域が 1 つも居なくなった年から、結果地物（と新しく作った上位領域）は自動で消える**（B244。所属変更で
   // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。結果地物の
   // 下位領域は、後の年に戻ってこない（引き継ぎは時間的飛び地の後で止まる）ので、空になるのは後ろ側だけ。
@@ -1920,7 +1945,7 @@ export function applyMergeProposal(
   }
 
   // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:
-  // 輪になる置き場への確定を断る）。結果地物は果てまで続く新しい系列なので、置き場が後の年に結果地物の
+  // 輪になる置き場への確定を断る）。結果地物は確定の年から続く新しい系列なので、置き場がその後の年に結果地物の
   // 下位領域（またはその下）になる記録を持つと、その年に互いを上位領域にする輪ができる。確かめるのは確定した
   // 後の記録そのもの（結果地物へ移った下位領域の後の記録も、置き場が居なくなって所属を外した年も入っている）。
   // 新しく作る上位領域を挟むときは、そのいちばん上を見る（輪はかならずそこと置き場を通る）。判定は所属変更の
@@ -2731,15 +2756,22 @@ export function applyEditProposal(
     calendar,
   );
 
-  // If the rewrite emptied the OWN history (the feature was its sole occupant and
-  // it was deleted), drop the whole history rather than keep an empty snapshot.
+  // 削除の写しで、自分の歴史に持ち主の載る錨が 1 本も残らなければ、中身の無い錨を残さず歴史ごと落とす
+  // （`ownerless-history.ts`。存続期間の編集と同じ判定）。
   if (
     snapshot.deletedFeatureId !== undefined &&
     history.featureId === featureId &&
-    seriesHasNoFeatures(updatedSeries)
+    !seriesCarriesOwner(updatedSeries, featureId)
   ) {
-    const histories = root.histories.filter((_, i) => i !== index);
-    return withHistories(root, histories);
+    const histories = withoutOwnerlessHistory(
+      root.histories.map((h, i) => (i === index ? { featureId, series: updatedSeries } : h)),
+      featureId,
+      calendar,
+    );
+    return withHistories(
+      root,
+      settleParentsAfterVanish(root.histories, histories, featureId, featureBefore?.parentId, anchorTime, calendar),
+    );
   }
 
   // **保存した属性を前へ引き継ぐ**（A1 / 反証 F1）。錨は「その時点の全体の写し」なので、
@@ -2771,7 +2803,7 @@ export function applyEditProposal(
   );
 
   const newHistory: FeatureHistory = { featureId: history.featureId, series: carriedWithVertices };
-  let histories = root.histories.map((h, i) => (i === index ? newHistory : h));
+  let histories: readonly FeatureHistory[] = root.histories.map((h, i) => (i === index ? newHistory : h));
 
   // 共有頂点移動の全履歴反映 (FR-59 一体編集 / 教訓5.20, Codex bug-hunt true-positive):
   // a moved VertexId may be SHARED — a neighbour feature living in ITS OWN history can
@@ -2845,6 +2877,16 @@ export function applyEditProposal(
       calendar,
     );
   }
+  if (snapshot.deletedFeatureId !== undefined) {
+    histories = settleParentsAfterVanish(
+      root.histories,
+      histories,
+      featureId,
+      featureBefore?.parentId,
+      anchorTime,
+      calendar,
+    );
+  }
   if (landing === undefined) return withHistories(root, histories);
   histories = followVertexTracksAcross(root.histories, histories, tracks, anchorTime, calendar);
   // **吸着の書き置きを残す**（B213。所有者の答え 2026-11-22、案 A）。この年に掴んだ頂点を引いていた記録は上で
@@ -2852,6 +2894,77 @@ export function applyEditProposal(
   // この書き置きを読んで同じ記録にする。辺に足したばかりの頂点は、ほかの記録が引いていないので残さない。
   if (!landing.draggedExisted) return withHistories(root, histories);
   return withSnapMark(withHistories(root, histories), landing, anchorTime, calendar);
+}
+
+/**
+ * **形を無くして `at` の年から居なくなった地物 `vanishedId` の、上位領域の後始末**（バグ狩り 6 回目の H2）。削除の写しの
+ * 確定は `at` に効いていた記録から地物を外すだけなので、上位領域の下位領域の一覧に残り、最後の下位領域なら下位領域の
+ * 無い上位領域が残っていた。
+ *
+ * 1. 下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくする（FR-35。計画は押す前の板と同じ
+ *    `planVanishEmptiedParents` を確定の前の記録 `before` に当てる。切り方は所属変更・結ぶと同じ
+ *    {@link materializeBeforeCut}・{@link cutEmptiedParents}）。
+ * 2. 元の上位領域 `parentId` の下位領域の一覧から、居なくなった区間（`at` に効いていた記録の間）だけ外す。後の記録で
+ *    再び現れれば、そこからは一覧に残る（B176）。1 で切った上位領域を載せていた上位領域（連合）も、切った区間だけ
+ *    揃える。ほかの子・ほかの年の一覧は書かれたまま残す（前からの食い違いを黙って書き換えない）。揃えて一覧が
+ *    変わる上位領域だけを自分の系列へ起こす（結ぶの確定の手順 7 と同じ）。
+ *
+ * `histories` は削除を当てた後の記録。純粋。
+ */
+function settleParentsAfterVanish(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  vanishedId: FeatureId,
+  parentId: FeatureId | undefined,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const window = recordWindowAt(before, vanishedId, at, calendar);
+  if (parentId === undefined || window === undefined) return histories;
+  const plans = planVanishEmptiedParents(before, vanishedId, at, calendar);
+  let out = materializeBeforeCut(histories, plans, [], calendar);
+  out = cutEmptiedParents(out, plans, at, calendar);
+
+  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
+  const syncChild = (aggId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
+    const children = only.get(aggId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
+    children.set(childId, within);
+    only.set(aggId, children);
+  };
+  for (const [aggId, children] of childrenToResyncAfterCut(before, plans, calendar)) {
+    for (const childId of children) syncChild(aggId, childId, null);
+  }
+  syncChild(parentId, vanishedId, [window]);
+  return syncChildIdsPartly(out, [], only, calendar);
+}
+
+/**
+ * 上位領域の下位領域の一覧を揃える（結ぶの確定の手順 7 と、形を無くした地物の後始末 {@link settleParentsAfterVanish} が
+ * 通す 1 本）。`whole` は全部の子・全部の年で揃える上位領域、`partial` は載せた子の出入りだけを（区間を添えれば、その
+ * 区間の中でだけ）揃える上位領域（`syncAggregateChildIds` の `onlyChildren`）。`partial` の上位領域は、**揃えて一覧が
+ * 変わるときだけ** 自分の系列へ起こす。別の地物の記録に同居している上位領域（連合 F の記録の国 P）を、変わらないのに
+ * 起こすと、全部の年の記録が F から抜けて新しい錨に移り、F の記録に同居したままの子（郡 C・E）を「この年に終わった
+ * ことにする」が子として数えず、P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。
+ * 変わるかは、ここに来た時点の記録で 1 件ずつ起こして揃えてみて決め、変わるものと `whole` を **まとめて起こしてから**
+ * 揃える。1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が
+ * 写して持ち、次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。変わるときは
+ * ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が残る（起こした
+ * 集約地物を終わらせる側の、前からの穴。現状.md の B245）。純粋。
+ */
+function syncChildIdsPartly(
+  histories: readonly FeatureHistory[],
+  whole: Iterable<FeatureId>,
+  partial: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const changing = [...partial.keys()].filter((aggId) => {
+    const raised = materializeOwnSeries(histories, [aggId], calendar).histories;
+    return syncAggregateChildIdsInHistories(raised, [aggId], calendar, partial) !== raised;
+  });
+  const touched = [...whole, ...changing];
+  if (touched.length === 0) return histories;
+  const raised = materializeOwnSeries(histories, touched, calendar).histories;
+  return syncAggregateChildIdsInHistories(raised, touched, calendar, partial);
 }
 
 /** 吸着の書き置き（T に掴んだ頂点を吸着先へ吸着した）を足したプロジェクト（B213）。 */
@@ -3977,11 +4090,6 @@ function computeEditedFeatures(
   return baseFeatures.some((f) => f.id === featureId)
     ? baseFeatures.map((f) => (f.id === featureId ? after : f))
     : [...baseFeatures, after];
-}
-
-/** True iff every entry's snapshot carries no features (a wholly-emptied series). */
-function seriesHasNoFeatures(series: AnchorSeries): boolean {
-  return series.entries.every((e) => e.anchor.snapshot.features.length === 0);
 }
 
 /** Defensive leaf synthesis when no inheritor history exists (should not occur). */

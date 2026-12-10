@@ -18,6 +18,8 @@ export {
   asAggregate,
 } from './forest';
 
+export { type PresentFeatureIds, effectiveParentId } from './effective-parent';
+
 export {
   DEPTH_UNDEFINED,
   derivedDepth,

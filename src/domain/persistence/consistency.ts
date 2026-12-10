@@ -53,6 +53,7 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { resolveAt } from '../anchor-series';
+import { guestIdsOf } from '../affiliation/own-series';
 
 // --- inconsistency kinds (FR-106 7 種) --------------------------------------
 
@@ -109,6 +110,21 @@ export const INCONSISTENCY = {
    * (FR-106 拡張).
    */
   VertexCoordinateDivergence: 'vertex-coordinate-divergence',
+  /**
+   * 頂点を共有できない組（線情報と面情報、点情報とほかの地物、点情報どうし）が同じ頂点 id を
+   * 引いている。共有頂点を作れるのは面情報どうしと線情報どうしだけ（FR-30）で、編集の道具はこの組を
+   * 作らない。手で書いたファイルや壊れたファイルを読み込みで見つけるための検査で、修復は持たない。
+   * 年をまたいで見る（頂点 id は年をまたいで同じ頂点を指し、後の年への引き継ぎも id で追うので、
+   * 別の年どうしでも同じ id なら連動する）。どの組かは `detail`（{@link FORBIDDEN_SHARED_VERTEX_DETAIL}）。
+   */
+  ForbiddenSharedVertex: 'forbidden-shared-vertex',
+  /**
+   * 歴史の錨に、その系列の持ち主ではない地物が載っている（B58。決まり「錨には、その系列の持ち主の
+   * 地物だけが載る」、2026-12-10 の所有者の答え）。取り込みの道具が作る「上位領域の錨の中に下位領域が
+   * まとめて書かれた」形と、守りの枝が作りうる B238 の形を拾う。系列ごとに 1 件で、`featureIds` は
+   * ［持ち主, 載っている地物…］。検出は {@link detectRecordsOutsideOwnSeries}。
+   */
+  RecordOutsideOwnSeries: 'record-outside-own-series',
 } as const;
 
 export type InconsistencyKind = (typeof INCONSISTENCY)[keyof typeof INCONSISTENCY];
@@ -1131,6 +1147,99 @@ export function checkHierarchyOverTime(
   return out;
 }
 
+// --- forbidden shared vertex ----------------------------------------------------
+
+/**
+ * 頂点を共有できない組の `detail`（どの種類どうしか）。修復の画面の文（`ui/file-ops/repair-flow.ts`）が
+ * 同じ値で引く。
+ */
+export const FORBIDDEN_SHARED_VERTEX_DETAIL = {
+  LineArea: 'line-area-shared-vertex',
+  PointArea: 'point-area-shared-vertex',
+  PointLine: 'point-line-shared-vertex',
+  PointPoint: 'point-point-shared-vertex',
+} as const;
+
+/** 頂点を引く地物の種類（集約地物は頂点を引かない）。並びは報せるときの順（点・線・面）。 */
+type VertexOwnerKind = typeof FEATURE_KIND.Point | typeof FEATURE_KIND.Line | typeof FEATURE_KIND.Leaf;
+const OWNER_RANK: Readonly<Record<VertexOwnerKind, number>> = {
+  [FEATURE_KIND.Point]: 0,
+  [FEATURE_KIND.Line]: 1,
+  [FEATURE_KIND.Leaf]: 2,
+};
+
+/** `a` が `b` 以下の順の種類の組が頂点を共有できないなら、その `detail`。共有できる組（面どうし・線どうし）は null。 */
+function forbiddenSharingDetail(a: VertexOwnerKind, b: VertexOwnerKind): string | null {
+  if (a === FEATURE_KIND.Point) {
+    if (b === FEATURE_KIND.Point) return FORBIDDEN_SHARED_VERTEX_DETAIL.PointPoint;
+    return b === FEATURE_KIND.Line ? FORBIDDEN_SHARED_VERTEX_DETAIL.PointLine : FORBIDDEN_SHARED_VERTEX_DETAIL.PointArea;
+  }
+  if (a === FEATURE_KIND.Line && b === FEATURE_KIND.Leaf) return FORBIDDEN_SHARED_VERTEX_DETAIL.LineArea;
+  return null;
+}
+
+//
+// 共有頂点を作れるのは面情報どうしと線情報どうしだけ（FR-30）。それ以外の組が同じ頂点 id を
+// 引いていれば、その組を 1 件ずつ報せる（頂点ごと・年ごとには出さない。同じ組が何百の頂点・
+// 何十の錨で重なっても 1 件）。名前は、その地物を最初に見た錨のもの。組の並びは点・線・面の順
+// （同じ種類どうしは id の順）。
+
+function detectForbiddenSharedVertices(histories: readonly FeatureHistory[]): Inconsistency[] {
+  const owners = new Map<VertexId, Map<FeatureId, VertexOwnerKind>>();
+  const names = new Map<FeatureId, string>();
+  const note = (feature: Feature, kind: VertexOwnerKind, id: VertexId): void => {
+    if (!names.has(feature.id)) names.set(feature.id, feature.attributes.name);
+    let byFeature = owners.get(id);
+    if (byFeature === undefined) owners.set(id, (byFeature = new Map()));
+    byFeature.set(feature.id, kind);
+  };
+  // 1) 点情報・線情報が引く頂点。どちらも無ければ（実データの大半）面情報を歩かない。
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) {
+        if (f.kind !== FEATURE_KIND.Point && f.kind !== FEATURE_KIND.Line) continue;
+        for (const id of referencedVertexIds(f)) note(f, f.kind, id);
+      }
+    }
+  }
+  if (owners.size === 0) return [];
+  // 2) その頂点を引く面情報。
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) {
+        if (f.kind !== FEATURE_KIND.Leaf) continue;
+        for (const id of referencedVertexIds(f)) if (owners.has(id)) note(f, FEATURE_KIND.Leaf, id);
+      }
+    }
+  }
+  const out: Inconsistency[] = [];
+  const seen = new Set<string>();
+  for (const byFeature of owners.values()) {
+    if (byFeature.size < 2) continue;
+    const list = [...byFeature].sort(
+      ([ia, ka], [ib, kb]) => OWNER_RANK[ka] - OWNER_RANK[kb] || idToString(ia).localeCompare(idToString(ib)),
+    );
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        const [first, firstKind] = list[i]!;
+        const [second, secondKind] = list[j]!;
+        const detail = forbiddenSharingDetail(firstKind, secondKind);
+        if (detail === null) continue;
+        const key = `${idToString(first)}\u0000${idToString(second)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          kind: INCONSISTENCY.ForbiddenSharedVertex,
+          featureIds: [first, second],
+          featureNames: [names.get(first) ?? idToString(first), names.get(second) ?? idToString(second)],
+          detail,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 // --- entry point ------------------------------------------------------------
 
 /**
@@ -1154,6 +1263,9 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   // Duplicate-owner histories: two timelines keyed by one featureId.
   inconsistencies.push(...detectDuplicateOwnerHistories(project.histories));
 
+  // 頂点を共有できない組（線情報と面情報、点情報とほかの地物。年をまたいで 1 組 1 件）。
+  inconsistencies.push(...detectForbiddenSharedVertices(project.histories));
+
   // (a)(b)(c)(d)(e)(g): per distinct anchor time-slice over the combined state.
   // 覚え書きはこの呼び出しの中だけで生き、掃引が終われば捨てられる (呼び出しをまたいだ
   // 状態は持たない = 同じ入力なら常に同じ報告)。断面が 1 本しかないなら使い回す相手が
@@ -1165,4 +1277,35 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   }
 
   return { ok: inconsistencies.length === 0, inconsistencies };
+}
+
+// --- 記録の置き場（B58） ------------------------------------------------------
+
+/** {@link INCONSISTENCY.RecordOutsideOwnSeries} の `detail`。 */
+export const RECORD_OUTSIDE_OWN_SERIES_DETAIL = 'record-outside-own-series';
+
+/**
+ * 決まり「錨には、その系列の持ち主の地物だけが載る」の違反を、系列ごとに 1 件ずつ返す。`featureIds` は
+ * ［持ち主, 載っている地物（最初に現れた順）…］。判定は揃える関数と同じ述語
+ * （`affiliation/own-series.ts` の `guestIdsOf`）。直し方は修復の「下位領域ごとの歴史の錨へ移す」。
+ *
+ * **`checkConsistency` にはまだ入れていない**（B58-1）。入れると、居候の形を入力にした既存の単体が
+ * 赤になるので、開くときに揃える結線（B58-2）と一緒に入れる。純粋。
+ */
+export function detectRecordsOutsideOwnSeries(histories: readonly FeatureHistory[]): Inconsistency[] {
+  const out: Inconsistency[] = [];
+  for (const h of histories) {
+    const guests = guestIdsOf(h);
+    if (guests.length === 0) continue;
+    const features: Feature[] = [];
+    for (const e of h.series.entries) for (const f of e.anchor.snapshot.features) features.push(f);
+    const featureIds = [h.featureId, ...guests];
+    out.push({
+      kind: INCONSISTENCY.RecordOutsideOwnSeries,
+      featureIds,
+      featureNames: namesOf(features, featureIds),
+      detail: RECORD_OUTSIDE_OWN_SERIES_DETAIL,
+    });
+  }
+  return out;
 }

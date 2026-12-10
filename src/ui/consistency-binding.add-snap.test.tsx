@@ -24,7 +24,6 @@ import type { FeatureSnapshot } from '../domain/editing/edit-flow';
 import {
   createLeafFeature,
   createLineFeature,
-  createPointFeature,
   referencedVertexIds,
   type Feature,
 } from '../domain/feature';
@@ -245,28 +244,31 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
-  it('点の追加で甲の角へ吸着しても同じ', () => {
-    const root = kMovesAt3000();
-    const P = createPointFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, asVertexId('k1'));
-    const after = add(root, addProposal(P, [createVertex(asVertexId('k1'), { lon: 10, lat: 10 })], [['k1', 'K']])).state;
-    expect(bodyAt(after, 3000, 'k1')).toEqual({ lon: 8, lat: 8 });
-    expect(citedAt(after, 'P', 2000)).toEqual(['k1@10,10']);
-    expect(citedAt(after, 'P', 3000)).toEqual(['k1@8,8']);
-    expect(startsOf(after, 'P')).toEqual([2000, 3000]);
-    expect(issuesAfterReload(after)).toEqual([]);
-  });
-
-  it('線の追加で甲の角へ吸着しても同じ', () => {
-    const root = kMovesAt3000();
+  it('線の追加で、3000 年に動く川（線）の端へ吸着しても同じ（線情報どうしの共有）', () => {
+    const river = createLineFeature(asFeatureId('R'), createBasicAttributes('R', 0, 9999), COLOR, [
+      asVertexId('r0'),
+      asVertexId('r1'),
+    ]);
+    const riverAt = (end: readonly [number, number]) => [
+      createVertex(asVertexId('r0'), { lon: 0, lat: 30 }),
+      createVertex(asVertexId('r1'), { lon: end[0], lat: end[1] }),
+    ];
+    const root = project([
+      history('R', [
+        { year: 0, features: [river], vertices: riverAt([10, 30]) },
+        { year: 3000, features: [river], vertices: riverAt([8, 28]) },
+      ]),
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
     const L = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), COLOR, [
-      asVertexId('k1'),
+      asVertexId('r1'),
       asVertexId('l1'),
     ]);
-    const vertices = [createVertex(asVertexId('k1'), { lon: 10, lat: 10 }), createVertex(asVertexId('l1'), { lon: 20, lat: 20 })];
-    const after = add(root, addProposal(L, vertices, [['k1', 'K']])).state;
-    expect(bodyAt(after, 3000, 'k1')).toEqual({ lon: 8, lat: 8 });
-    expect(citedAt(after, 'L', 2000)).toEqual(['k1@10,10', 'l1@20,20']);
-    expect(citedAt(after, 'L', 3000)).toEqual(['k1@8,8', 'l1@20,20']);
+    const vertices = [createVertex(asVertexId('r1'), { lon: 10, lat: 30 }), createVertex(asVertexId('l1'), { lon: 20, lat: 40 })];
+    const after = add(root, addProposal(L, vertices, [['r1', 'R']])).state;
+    expect(bodyAt(after, 3000, 'r1')).toEqual({ lon: 8, lat: 28 });
+    expect(citedAt(after, 'L', 2000)).toEqual(['r1@10,30', 'l1@20,40']);
+    expect(citedAt(after, 'L', 3000)).toEqual(['r1@8,28', 'l1@20,40']);
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
@@ -456,15 +458,15 @@ describe('分けるの新しい片が使い回した角が、後の年に動く�
 // createLiveShapeEditBinding と、追加の道具の createLiveAddBinding）を通す。年の順の形の記録の比べは
 // `domain/editing/apply-proposal.snap-scope.test.ts`。
 describe('吸着したことの記録は、取り消し・やり直しで一緒に戻る（B213 の約束の範囲 (d)）', () => {
-  const E = {
-    feature: createLineFeature(asFeatureId('E'), createBasicAttributes('E', 0, 9999), COLOR, [asVertexId('e'), asVertexId('e1')]),
-    vertices: [createVertex(asVertexId('e'), { lon: 12, lat: 12 }), createVertex(asVertexId('e1'), { lon: 30, lat: 12 })],
-  };
-  const before = project([
+  // 吸着し直す先は面（右下へ細く延びる三角 E の角 e）。甲の右上に角 k1 で接する三角 P を 2000 年に追加の道具で
+  // 足す。k1 が e へ移っても、甲・E・P は角 1 点で接するだけで重ならない（共有頂点を作れるのは、面情報どうしと
+  // 線情報どうしだけ）。
+  const Eface = face('E', [['e', 12, 12], ['ef1', 30, 8], ['ef2', 30, 4]]);
+  const beforeFaces = project([
     history('K', [{ year: 0, features: [K.feature], vertices: K.vertices }]),
-    history('E', [{ year: 0, features: [E.feature], vertices: E.vertices }]),
+    history('E', [{ year: 0, features: [Eface.feature], vertices: Eface.vertices }]),
   ]);
-  /** 3000 年に、甲の右上の角 k1 を「頂点」の道具で線 E の e へ吸着する。 */
+  /** 3000 年に、甲の右上の角 k1 を「頂点」の道具で面 E の角 e へ吸着する。 */
   function snapK1ToE(root: DomainRoot) {
     const snapshot: FeatureSnapshot = {
       feature: K.feature,
@@ -479,42 +481,19 @@ describe('吸着したことの記録は、取り消し・やり直しで一緒�
     }, UI_COMMAND_LABEL.VertexMove);
     return committed(binding.startProcess(createEditProposal(K.feature.id, timePointYear(3000), snapshot)));
   }
-  const N = {
-    feature: createLineFeature(asFeatureId('N'), createBasicAttributes('N', 0, 9999), COLOR, [asVertexId('k1'), asVertexId('n1')]),
-    vertices: [createVertex(asVertexId('k1'), { lon: 10, lat: 10 }), createVertex(asVertexId('n1'), { lon: 10, lat: 30 })],
-  };
-  /** 2000 年に、甲の k1 へ吸着した線 N を追加の道具で足す。 */
-  const addN = (root: DomainRoot): DomainRoot => add(root, addProposal(N.feature, N.vertices, [['k1', 'K']])).state;
-
-  it('確定で記録が 1 つ残り、取り消すと記録ごと前の状態に戻り、やり直すと戻る', () => {
-    const result = snapK1ToE(before);
-    const after = result.state;
-    expect(after.snapMarks).toEqual([{ at: timePointYear(3000), from: asVertexId('k1'), to: asVertexId('e') }]);
-    expect(result.command.undo(after).state).toBe(before);
-    expect(before.snapMarks).toBeUndefined();
-    expect(result.command.redo(before).state).toBe(after);
-  });
-
-  it('取り消したあとで k1 へ吸着した線を足すと、3000 年も k1 のまま。やり直した記録に足すと 3000 年から e を引く', () => {
-    const result = snapK1ToE(before);
-    const undone = result.command.undo(result.state).state;
-    expect(citedAt(addN(undone), 'N', 3000)).toEqual(['k1@10,10', 'n1@10,30']);
-    const redone = result.command.redo(undone).state;
-    expect(citedAt(addN(redone), 'N', 3000)).toEqual(['e@12,12', 'n1@10,30']);
-    expect(issuesAfterReload(addN(redone))).toEqual([]);
-  });
-
-  // 面情報どうしの同じ形: 吸着し直す先も面（右下へ細く延びる三角 E の角 e）にし、甲の右上に角 k1 で接する
-  // 三角 P を 2000 年に追加の道具で足す。k1 が e へ移っても、甲・E・P は角 1 点で接するだけで重ならない。
-  const Eface = face('E', [['e', 12, 12], ['ef1', 30, 8], ['ef2', 30, 4]]);
-  const beforeFaces = project([
-    history('K', [{ year: 0, features: [K.feature], vertices: K.vertices }]),
-    history('E', [{ year: 0, features: [Eface.feature], vertices: Eface.vertices }]),
-  ]);
   const P = face('P', [['k1', 10, 10], ['p1', 20, 25], ['p2', 10, 25]]);
   const addP = (root: DomainRoot): DomainRoot => add(root, addProposal(P.feature, P.vertices, [['k1', 'K']])).state;
 
-  it('面どうし: 取り消したあとで k1 へ吸着した面を足すと、3000 年も k1 のまま。やり直した記録に足すと 3000 年から e を引く', () => {
+  it('確定で記録が 1 つ残り、取り消すと記録ごと前の状態に戻り、やり直すと戻る', () => {
+    const result = snapK1ToE(beforeFaces);
+    const after = result.state;
+    expect(after.snapMarks).toEqual([{ at: timePointYear(3000), from: asVertexId('k1'), to: asVertexId('e') }]);
+    expect(result.command.undo(after).state).toBe(beforeFaces);
+    expect(beforeFaces.snapMarks).toBeUndefined();
+    expect(result.command.redo(beforeFaces).state).toBe(after);
+  });
+
+  it('取り消したあとで k1 へ吸着した面を足すと、3000 年も k1 のまま。やり直した記録に足すと 3000 年から e を引く', () => {
     expect(issuesAfterReload(beforeFaces)).toEqual([]);
     const result = snapK1ToE(beforeFaces);
     expect(result.state.snapMarks).toEqual([{ at: timePointYear(3000), from: asVertexId('k1'), to: asVertexId('e') }]);

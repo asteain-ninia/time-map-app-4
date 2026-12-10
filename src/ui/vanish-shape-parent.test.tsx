@@ -1,0 +1,391 @@
+// H2（バグ狩り 6 回目）: 下位領域の形を無くす（頂点の削除で 3 点未満にする・穴・飛び地の道具で最後の外周を削除する）と、
+// その年から下位領域は居なくなるのに、上位領域の下位領域の一覧に残っていた。最後の下位領域なら、下位領域の無い
+// 上位領域も残っていた。確定は、居なくなった区間だけ一覧から外し、下位領域を全て失った上位領域を、下位領域が
+// 居ない間だけ自動で消す（FR-35。所属変更・結ぶと同じ `planEmptiedParents` の規則）。押す前の板もそれを言う。
+import { describe, expect, it } from 'vitest';
+
+import {
+  F,
+  VanishApp,
+  Y,
+  aggOf,
+  calendar,
+  childIdsAt,
+  hist,
+  issues,
+  leafOf,
+  preSave,
+  project,
+  reopen,
+  starts,
+  verts,
+} from './fixtures-vanish-shape';
+import { projectsEqual } from '../domain/persistence/serialize';
+
+import { PROPERTY_STRINGS } from './property/messages';
+import { REPARENT_STRINGS, REPARENT_TEXT } from './reparent/strings';
+import { formatTimePoint } from './timeline/time-display';
+import { sliceDeleteEmptiedNotice } from './vertex-delete';
+
+const A5 = () => verts([['a0', 0, 0], ['s0', 10, 0], ['s1', 10, 10], ['a3', 0, 10], ['a4', 0, 5]]);
+const S = () => verts([['s0', 10, 0], ['s1', 10, 10]]);
+const Bx = () => verts([['b1', 20, 0], ['b2', 20, 10]]);
+const Qx = () => verts([['q0', 30, 0], ['q1', 40, 0], ['q2', 40, 10]]);
+const la = (p?: string) => leafOf('A', ['a0', 's0', 's1', 'a3', 'a4'], p === undefined ? {} : { parent: p });
+const lb = (p?: string) => leafOf('B', ['s0', 'b1', 'b2', 's1'], p === undefined ? {} : { parent: p });
+const lq = (p?: string) => leafOf('Q', ['q0', 'q1', 'q2'], p === undefined ? {} : { parent: p });
+/** 国 P（州 A・B）が P の記録の中に書かれた形。 */
+const inP = (year: number) => ({
+  year,
+  features: [aggOf('P', ['A', 'B']), la('P'), lb('P')],
+  vertices: [...A5(), ...Bx()],
+});
+/** 国 P（州 B だけ）が P の記録の中に書かれた形。 */
+const onlyB = (year: number) => ({ year, features: [aggOf('P', ['B']), lb('P')], vertices: [...S(), ...Bx()] });
+const dropB = (app: VanishApp, year: number) =>
+  expect(app.deleteVertices('B', year, ['b1', 'b2'])).toEqual({ status: 'committed', plan: 'delete-feature' });
+
+/** 確定のあと: 検査も保存の前の確認も何も言わず、保存して開き直しても同じ。取り消し・やり直しで行き来する。 */
+function expectClean(app: VanishApp, before: VanishApp['root']): void {
+  expect(issues(app.root)).toEqual([]);
+  expect(preSave(app.root)).toEqual([]);
+  const reopened = reopen(app.root);
+  expect(issues(reopened)).toEqual([]);
+  expect(projectsEqual(reopened, app.root)).toBe(true);
+  const after = app.root;
+  app.undo();
+  expect(app.root).toBe(before);
+  app.redo();
+  expect(app.root).toBe(after);
+}
+
+describe('H2: 下位領域の形を無くすと、上位領域の下位領域の一覧から外れる', () => {
+  it('上位領域の記録の中の州 B を、錨のある年（1000 年）に頂点の削除で無くす', () => {
+    const app = new VanishApp(project([hist('P', [inP(1000)])]));
+    expect(issues(app.root)).toEqual([]);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1000), calendar)).toEqual([]);
+    dropB(app, 1000);
+    expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A']);
+    expectClean(app, before);
+  });
+
+  it('錨と錨の間の年（1200 年）に無くすと、後の錨（1500 年）で B が再び現れ、一覧にも戻る', () => {
+    const app = new VanishApp(project([hist('P', [inP(1000), inP(1500)])]));
+    const before = app.root;
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A', 'B']);
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    expect(childIdsAt(app.root, 'P', 1500)).toEqual(['A', 'B']);
+    expectClean(app, before);
+  });
+
+  it('穴・飛び地の道具で最後の外周を削除する入口も同じ', () => {
+    const app = new VanishApp(project([hist('P', [inP(1000), inP(1500)])]));
+    const before = app.root;
+    expect(app.deleteLastOuter('B', 1200)).toBe('committed');
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    expect(childIdsAt(app.root, 'P', 1500)).toEqual(['A', 'B']);
+    expectClean(app, before);
+  });
+
+  it('自分の歴史を持つ州 B（錨のある年の後で無くす）', () => {
+    const app = new VanishApp(
+      project([
+        hist('P', [{ year: 1000, features: [aggOf('P', ['A', 'B'])], vertices: [] }]),
+        hist('A', [{ year: 1000, features: [la('P')], vertices: A5() }]),
+        hist('B', [{ year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] }]),
+      ]),
+    );
+    expect(issues(app.root)).toEqual([]);
+    const before = app.root;
+    dropB(app, 1200);
+    expect(starts(app.root, 'B')).toEqual(['1000', '1200']);
+    expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A', 'B']);
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    expectClean(app, before);
+  });
+
+  it('自分の歴史が錨 1 本の州 B を、その錨の年に無くす（B の歴史は残らない）', () => {
+    const app = new VanishApp(
+      project([
+        hist('P', [{ year: 1000, features: [aggOf('P', ['A', 'B'])], vertices: [] }]),
+        hist('A', [{ year: 1000, features: [la('P')], vertices: A5() }]),
+        hist('B', [{ year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] }]),
+      ]),
+    );
+    const before = app.root;
+    dropB(app, 1000);
+    expect(starts(app.root, 'B')).toBeNull();
+    expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A']);
+    expectClean(app, before);
+  });
+
+  it('国 P（州 A・B）が連合 U の記録の中に書かれていても、P の一覧から B だけが外れ、U の一覧は変わらない', () => {
+    const app = new VanishApp(
+      project([
+        hist('U', [
+          {
+            year: 1000,
+            features: [aggOf('U', ['P']), aggOf('P', ['A', 'B'], 'U'), la('P'), lb('P')],
+            vertices: [...A5(), ...Bx()],
+          },
+        ]),
+      ]),
+    );
+    expect(issues(app.root)).toEqual([]);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'U', 1200)).toEqual(['P']);
+    expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A', 'B']);
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    expectClean(app, before);
+  });
+
+  it('直轄領の形を無くすと、上位領域の土地が減るだけで、ほかの下位領域は残る', () => {
+    const app = new VanishApp(
+      project([
+        hist('P', [
+          {
+            year: 1000,
+            features: [
+              aggOf('P', ['A', 'B']),
+              la('P'),
+              leafOf('B', ['s0', 'b1', 'b2', 's1'], { parent: 'P', directDomain: true }),
+            ],
+            vertices: [...A5(), ...Bx()],
+          },
+        ]),
+      ]),
+    );
+    expect(issues(app.root)).toEqual([]);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    expectClean(app, before);
+  });
+});
+
+describe('H2: 最後の下位領域を無くすと、上位領域はその年から自動で消える（FR-35）', () => {
+  it('州 A・B を順に無くすと、2 件目で国 P も消える。板はそれを予告する', () => {
+    const app = new VanishApp(project([hist('P', [inP(1000)])]));
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('A'), Y(1200), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+    ]);
+    expect(app.deleteVertices('A', 1200, ['a0', 'a3', 'a4']).status).toBe('committed');
+    expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A', 'B']);
+    expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
+    expect(starts(app.root, 'P')).toEqual(['1000-1200']);
+    expectClean(app, before);
+  });
+
+  it('自分の歴史を持つ州 B が唯一の下位領域', () => {
+    const app = new VanishApp(
+      project([
+        hist('P', [{ year: 1000, features: [aggOf('P', ['B'])], vertices: [] }]),
+        hist('B', [{ year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] }]),
+      ]),
+    );
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+    ]);
+    dropB(app, 1200);
+    expect(starts(app.root, 'P')).toEqual(['1000-1200']);
+    expectClean(app, before);
+  });
+
+  it('入れ子: 連合 U ＞ 国 P ＞ 州 B だけなら、P も U も消える', () => {
+    const app = new VanishApp(
+      project([
+        hist('U', [
+          {
+            year: 1000,
+            features: [aggOf('U', ['P']), aggOf('P', ['B'], 'U'), lb('P')],
+            vertices: [...S(), ...Bx()],
+          },
+        ]),
+      ]),
+    );
+    expect(issues(app.root)).toEqual([]);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved(['Pの名', 'Uの名'].join(REPARENT_TEXT.nameSeparator)),
+    ]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'U', 1000)).toEqual(['P']);
+    expect(childIdsAt(app.root, 'U', 1200)).toBeNull();
+    expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
+    expectClean(app, before);
+  });
+
+  it('入れ子: 連合 U にほかの国 Q が居れば、P だけ消えて U の一覧から外れる', () => {
+    const app = new VanishApp(
+      project([
+        hist('U', [
+          {
+            year: 1000,
+            features: [aggOf('U', ['P', 'Q']), aggOf('P', ['B'], 'U'), lb('P'), lq('U')],
+            vertices: [...S(), ...Bx(), ...Qx()],
+          },
+        ]),
+      ]),
+    );
+    expect(issues(app.root)).toEqual([]);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+    ]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'U', 1000)).toEqual(['P', 'Q']);
+    expect(childIdsAt(app.root, 'U', 1200)).toEqual(['Q']);
+    expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
+    expectClean(app, before);
+  });
+
+  it('連合 U に、もともと下位領域を持たない集約地物 Q が居ても、Q は消さず U も残る（P だけが消える）', () => {
+    const app = new VanishApp(
+      project([
+        hist('U', [
+          {
+            year: 1000,
+            features: [aggOf('U', ['P', 'Q']), aggOf('P', ['B'], 'U'), aggOf('Q', [], 'U'), lb('P')],
+            vertices: [...S(), ...Bx()],
+          },
+        ]),
+      ]),
+    );
+    // Q は前から壊れた記録（画面では、自分の歴史の P の開始年を前へ動かすなどで作れる。B74）。
+    const broken = issues(app.root);
+    expect(broken).toEqual(['shape-preservation/aggregate-no-children[Q]@1000']);
+    expect(sliceDeleteEmptiedNotice(app.root, F('B'), Y(1200), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+    ]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'U', 1200)).toEqual(['Q']);
+    expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
+    expect(childIdsAt(app.root, 'Q', 1200)).toEqual([]);
+    expect(issues(app.root).filter((i) => !i.startsWith('shape-preservation/aggregate-no-children[Q]'))).toEqual([]);
+  });
+
+  it('後の年の錨（1500 年）で州 B がまた現れると、P は B が居ない間だけ消え、1500 年に戻る', () => {
+    const app = new VanishApp(project([hist('P', [onlyB(1000), onlyB(1500)])]));
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+      REPARENT_STRINGS.previewEmptiedReturns('Pの名', formatTimePoint(Y(1500))),
+    ]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'P', 1000)).toEqual(['B']);
+    expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
+    expect(childIdsAt(app.root, 'P', 1500)).toEqual(['B']);
+    expectClean(app, before);
+  });
+
+  it('穴・飛び地の道具で、唯一の下位領域の最後の外周を削除しても同じ', () => {
+    const app = new VanishApp(project([hist('P', [onlyB(1000)])]));
+    const before = app.root;
+    expect(app.deleteLastOuter('B', 1200)).toBe('committed');
+    expect(starts(app.root, 'P')).toEqual(['1000-1200']);
+    expectClean(app, before);
+  });
+});
+
+describe('H2 の審査の指摘: 確定の年には兄弟が居るが、兄弟が先に居なくなった後の年だけ下位領域が 0 になる', () => {
+  /** 国 P（州 A・B。どれも自分の歴史を持つ）。`bLater` があれば B は 1800 年の錨も持つ。`inU` なら P は連合 U の下。 */
+  const ownAB = (opts: { readonly bLater?: boolean; readonly inU?: boolean } = {}) =>
+    project([
+      ...(opts.inU === true ? [hist('U', [{ year: 1000, features: [aggOf('U', ['P'])], vertices: [] }])] : []),
+      hist('P', [{ year: 1000, features: [aggOf('P', ['A', 'B'], opts.inU === true ? 'U' : undefined)], vertices: [] }]),
+      hist('A', [{ year: 1000, features: [la('P')], vertices: A5() }]),
+      hist('B', [
+        { year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] },
+        ...(opts.bLater === true ? [{ year: 1800, features: [lb('P')], vertices: [...S(), ...Bx()] }] : []),
+      ]),
+    ]);
+  /** 1500 年に A の形を無くす（P は B が残るので残る）。 */
+  const afterA = (app: VanishApp) => {
+    expect(app.deleteVertices('A', 1500, ['a0', 'a3', 'a4']).status).toBe('committed');
+    expect(issues(app.root)).toEqual([]);
+  };
+  const endsLine = (name: string, year: number) => PROPERTY_STRINGS.endHereImpactCascaded(name, formatTimePoint(Y(year)));
+  const returnsLine = (name: string, year: number) =>
+    PROPERTY_STRINGS.endHereImpactCascadedReturns(name, formatTimePoint(Y(year)));
+
+  it('後ろが全部空: 1200 年に B を無くすと、P は 1500 年から消える。確認はそれを言う', () => {
+    const app = new VanishApp(ownAB());
+    afterA(app);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([endsLine('Pの名', 1500)]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    expect(childIdsAt(app.root, 'P', 1500)).toBeNull();
+    expect(starts(app.root, 'P')?.at(-1)).toBe('1200-1500');
+    expectClean(app, before);
+  });
+
+  it('途中だけ空: B が 1800 年の錨で戻るなら、P は 1500〜1800 年だけ消え、1800 年に戻る', () => {
+    const app = new VanishApp(ownAB({ bLater: true }));
+    afterA(app);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
+      endsLine('Pの名', 1500),
+      returnsLine('Pの名', 1800),
+    ]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'P', 1200)).toEqual(['A']);
+    expect(childIdsAt(app.root, 'P', 1500)).toBeNull();
+    expect(childIdsAt(app.root, 'P', 1800)).toEqual(['B']);
+    expectClean(app, before);
+  });
+
+  it('入れ子: 連合 U ＞ 国 P なら、U も 1500 年から消える', () => {
+    const app = new VanishApp(ownAB({ inU: true }));
+    afterA(app);
+    const before = app.root;
+    expect(sliceDeleteEmptiedNotice(before, F('B'), Y(1200), calendar)).toEqual([
+      endsLine('Pの名', 1500),
+      endsLine('Uの名', 1500),
+    ]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'U', 1200)).toEqual(['P']);
+    expect(childIdsAt(app.root, 'U', 1500)).toBeNull();
+    expect(childIdsAt(app.root, 'P', 1500)).toBeNull();
+    expectClean(app, before);
+  });
+});
+
+describe('H4 の下位領域の形: 形を無くした州の前の錨を削除すると、上位領域の一覧からも外れる', () => {
+  const own = (children: readonly string[]) =>
+    project([
+      hist('P', [{ year: 1000, features: [aggOf('P', children)], vertices: [] }]),
+      ...(children.includes('A') ? [hist('A', [{ year: 1000, features: [la('P')], vertices: A5() }])] : []),
+      hist('B', [{ year: 1000, features: [lb('P')], vertices: [...S(), ...Bx()] }]),
+    ]);
+
+  it('ほかの州 A が居れば、P は残り、どの年の一覧からも B が外れる', () => {
+    const app = new VanishApp(own(['A', 'B']));
+    dropB(app, 1200);
+    const before = app.root;
+    expect(app.deleteAnchor('B', 1000)).toBe('committed');
+    expect(starts(app.root, 'B')).toBeNull();
+    expect(childIdsAt(app.root, 'P', 1000)).toEqual(['A']);
+    expectClean(app, before);
+  });
+
+  it('B が唯一の下位領域なら、P もどの年にも居なくなる', () => {
+    const app = new VanishApp(own(['B']));
+    dropB(app, 1200);
+    expect(starts(app.root, 'P')).toEqual(['1000-1200']);
+    const before = app.root;
+    expect(app.deleteAnchor('B', 1000)).toBe('committed');
+    expect(starts(app.root, 'B')).toBeNull();
+    expect(starts(app.root, 'P')).toBeNull();
+    expectClean(app, before);
+  });
+});

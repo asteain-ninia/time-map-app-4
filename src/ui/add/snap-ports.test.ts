@@ -17,16 +17,24 @@ import { createEditProposal } from '../../domain/consistency/index';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
 import {
   createLeafFeature,
+  createLineFeature,
   createPointFeature,
   withParentId,
   type Feature,
 } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
+import {
+  B191_ABSENT_YEAR,
+  B191_CHILD,
+  B191_PARENT,
+  B191_RETURNED_YEAR,
+  b191Root,
+} from '../../domain/hierarchy/fixtures-b191';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
-import type { AddSnapshot } from '../../domain/add/index';
+import { ADD_TOOL_KIND, type AddSnapshot } from '../../domain/add/index';
 import type { Camera, Viewport } from '../../render';
 import { DEFAULT_FILTER_STATE } from '../discovery/index';
 import type { DomainRoot } from '../consistency-binding';
@@ -99,6 +107,23 @@ function commitPoint(
   return commit(root, { feature, vertices: [v] });
 }
 
+/** 線情報を 1 つ確定する（頂点 id は `${vPrefix}-${i}`）。 */
+function commitLine(
+  root: DomainRoot,
+  idRaw: string,
+  vPrefix: string,
+  coords: readonly (readonly [number, number])[],
+): DomainRoot {
+  const vertices = coords.map(([lon, lat], i) => createVertex(asVertexId(`${vPrefix}-${i}`), { lon, lat }));
+  const feature = createLineFeature(
+    asFeatureId(idRaw),
+    createBasicAttributes(idRaw, 0, 0),
+    color,
+    vertices.map((v) => v.id),
+  );
+  return commit(root, { feature, vertices });
+}
+
 function commit(root: DomainRoot, f: { feature: Feature; vertices: Vertex[] }): DomainRoot {
   const snapshot: AddSnapshot = {
     feature: f.feature,
@@ -134,7 +159,7 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
     // 10 px/度・中心 (2,2) の 200×200。(4,4) は画面の (120, 80)。
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     // 頂点 (4,4) の 0.5 度 ＝ 5px 外を押す。
-    const hit = ports.resolveProximity({ lon: 4.5, lat: 4 });
+    const hit = ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face);
     expect(hit).not.toBeNull();
     expect(hit?.coordinate).toEqual({ lon: 4, lat: 4 });
     expect(hit?.featureId).toBe(asFeatureId('f-a'));
@@ -145,7 +170,7 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
     const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     // 3 度 ＝ 30px 離れている（許容 12px の外）。
-    expect(ports.resolveProximity({ lon: 7, lat: 4 })).toBeNull();
+    expect(ports.resolveProximity({ lon: 7, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
   });
 
   it('吸着を切ってあれば、当たる場所でも null（判定はここ 1 か所）', () => {
@@ -155,13 +180,13 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
       vertex: true,
       tolerancePx: 12,
     });
-    expect(off.resolveProximity({ lon: 4.5, lat: 4 })).toBeNull();
+    expect(off.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
     const noVertex = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 }, {
       enabled: true,
       vertex: false,
       tolerancePx: 12,
     });
-    expect(noVertex.resolveProximity({ lon: 4.5, lat: 4 })).toBeNull();
+    expect(noVertex.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
   });
 
   it('許容 px を狭めると、同じクリックで吸着しなくなる', () => {
@@ -172,8 +197,8 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
       vertex: true,
       tolerancePx: 2,
     });
-    expect(wide.resolveProximity({ lon: 4.5, lat: 4 })).not.toBeNull();
-    expect(narrow.resolveProximity({ lon: 4.5, lat: 4 })).toBeNull();
+    expect(wide.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face)).not.toBeNull();
+    expect(narrow.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
   });
 
   it('B102: 全体図では許容 px の内側でも、地図上の上限の度数より遠い頂点へは吸着しない', () => {
@@ -181,12 +206,12 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
     const wide = { enabled: true, vertex: true, tolerancePx: 50 };
     // 2 px/度。頂点 (4,4) から 8 度 ＝ 16px。許容 50px の内側で、上限 7.3 度の外。
     const low = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 2 }, wide);
-    expect(low.resolveProximity({ lon: 12, lat: 4 })).toBeNull();
+    expect(low.resolveProximity({ lon: 12, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
     // 7 度なら上限の内側。
-    expect(low.resolveProximity({ lon: 11, lat: 4 })?.vertexId).toBe(asVertexId('v-a-2'));
+    expect(low.resolveProximity({ lon: 11, lat: 4 }, ADD_TOOL_KIND.Face)?.vertexId).toBe(asVertexId('v-a-2'));
     // 寄った表示（10 px/度）では許容の 50px がそのまま効く。3 度 ＝ 30px。
     const high = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 }, wide);
-    expect(high.resolveProximity({ lon: 7, lat: 4 })?.vertexId).toBe(asVertexId('v-a-2'));
+    expect(high.resolveProximity({ lon: 7, lat: 4 }, ADD_TOOL_KIND.Face)?.vertexId).toBe(asVertexId('v-a-2'));
   });
 
   it('B102: 日付変更線の向こうの頂点も、上限の度数は最短の向きで測る', () => {
@@ -194,8 +219,8 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
     const wide = { enabled: true, vertex: true, tolerancePx: 50 };
     const ports = portsFor(root, { centerLon: 180, centerLat: 2, zoom: 2 }, wide);
     // 頂点 (-177, 4) の複製は 183 度。そこから 7 度は内側、8 度は外。
-    expect(ports.resolveProximity({ lon: 176, lat: 4 })?.vertexId).toBe(asVertexId('v-a-3'));
-    expect(ports.resolveProximity({ lon: 175, lat: 4 })).toBeNull();
+    expect(ports.resolveProximity({ lon: 176, lat: 4 }, ADD_TOOL_KIND.Face)?.vertexId).toBe(asVertexId('v-a-3'));
+    expect(ports.resolveProximity({ lon: 175, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
   });
 
   it('**日付変更線の向こうで描いているときは、押した位置と同じ周回へ寄せて返す**', () => {
@@ -205,7 +230,7 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
     const root = commit(emptyProject(), leaf);
     const ports = portsFor(root, { centerLon: 187, centerLat: 2, zoom: 10 });
     // -173 の複製は 187 に描かれている。その 0.5 度（5px）外を押す。
-    const hit = ports.resolveProximity({ lon: 186.5, lat: 4 });
+    const hit = ports.resolveProximity({ lon: 186.5, lat: 4 }, ADD_TOOL_KIND.Face);
     expect(hit).not.toBeNull();
     // 下書きへ入れる座標は **押した位置と同じ周回**（187）。ここを元の値のままにすると、
     // 隣の頂点との経度差が 360 度近くになり、N-51 が誤爆する。
@@ -220,7 +245,7 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
   it('同じ周回で描いているときは、2 つの座標が一致する（普通の場合は何も変わらない）', () => {
     const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
-    const hit = ports.resolveProximity({ lon: 4.5, lat: 4 });
+    const hit = ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face);
     expect(hit?.coordinate).toEqual(hit?.bodyCoordinate);
   });
 
@@ -236,7 +261,62 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
       }),
       readCamera: () => null,
     });
-    expect(ports.resolveProximity({ lon: 4, lat: 4 })).toBeNull();
+    expect(ports.resolveProximity({ lon: 4, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
+  });
+});
+
+describe('createAddSnapPorts — 吸着先は描いている地物と同じ種類だけ（FR-30）', () => {
+  // 共有頂点を作れるのは面情報どうしと線情報どうしだけ。線を描いて面の頂点の近くで押しても、
+  // 面を描いて線の頂点の近くで押しても、候補は出ない（吸着の印も出ない）。
+
+  it('線を描いているとき、面の頂点の近くを押しても候補は出ない', () => {
+    const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
+    expect(ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Line)).toBeNull();
+    // 同じ場所でも、面を描いているなら吸着する（場所のせいではない）。
+    expect(ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face)?.vertexId).toBe(
+      asVertexId('v-a-2'),
+    );
+  });
+
+  it('面を描いているとき、線の頂点の近くを押しても候補は出ない', () => {
+    const root = commitLine(emptyProject(), 'l-a', 'v-l', [
+      [0, 0],
+      [4, 4],
+    ]);
+    const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
+    expect(ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
+    // 線を描いているなら、線の頂点へ吸着する（線情報どうしの共有は残っている）。
+    const hit = ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Line);
+    expect(hit?.featureId).toBe(asFeatureId('l-a'));
+    expect(hit?.vertexId).toBe(asVertexId('v-l-1'));
+  });
+
+  it('手前に別の種類の頂点があっても、その後ろの同じ種類の頂点へ吸着する', () => {
+    // 面の角 (4,4) と、それより押した点に近い線の頂点 (4.4,4)。
+    let root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    root = commitLine(root, 'l-a', 'v-l', [
+      [4.4, 4],
+      [8, 8],
+    ]);
+    const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
+    const asFace = ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face);
+    expect(asFace?.featureId).toBe(asFeatureId('f-a'));
+    expect(asFace?.vertexId).toBe(asVertexId('v-a-2'));
+    const asLine = ports.resolveProximity({ lon: 4.3, lat: 4 }, ADD_TOOL_KIND.Line);
+    expect(asLine?.featureId).toBe(asFeatureId('l-a'));
+    expect(asLine?.vertexId).toBe(asVertexId('v-l-0'));
+  });
+
+  it('点を置く道具は、どの頂点にも吸着しない', () => {
+    let root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    root = commitLine(root, 'l-a', 'v-l', [
+      [0, 4],
+      [4, 8],
+    ]);
+    const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
+    expect(ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Point)).toBeNull();
+    expect(ports.resolveProximity({ lon: 0, lat: 4 }, ADD_TOOL_KIND.Point)).toBeNull();
   });
 });
 
@@ -260,17 +340,18 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     expect(hit?.onBoundary).toBe(true);
   });
 
-  it('D6: 点情報の頂点には吸着しない（司令塔の決定 3。所有者が覆せる）', () => {
-    // 国境の角を都市（点情報）と共有すると、国境を動かすたびに都市が動く。FR-30 が
-    // 共有を定めているのは「複数の面情報や線情報」であって点情報は入っていない。
+  it('D6: 点情報の頂点には、面でも線でも吸着しない', () => {
+    // 国境の角を都市（点情報）と共有すると、国境を動かすたびに都市が動く。点情報は
+    // どの地物とも頂点を共有しない（FR-30）。
     const leaf = squareLeaf('f-a', 'v-a', 0, 0, 4);
     let root = commit(emptyProject(), leaf);
     root = commitPoint(root, 'pt-city', 'v-city', 2, 2);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     // 都市の真上を狙っても吸着しない。
-    expect(ports.resolveProximity({ lon: 2, lat: 2 })).toBeNull();
+    expect(ports.resolveProximity({ lon: 2, lat: 2 }, ADD_TOOL_KIND.Face)).toBeNull();
+    expect(ports.resolveProximity({ lon: 2, lat: 2 }, ADD_TOOL_KIND.Line)).toBeNull();
     // 面の角には今までどおり吸着する。
-    const onCorner = ports.resolveProximity({ lon: 0, lat: 0 });
+    const onCorner = ports.resolveProximity({ lon: 0, lat: 0 }, ADD_TOOL_KIND.Face);
     expect(onCorner?.featureId).toBe(asFeatureId('f-a'));
   });
 
@@ -332,5 +413,34 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     expect(ports.terminalAt({ lon: 50, lat: 50 })).toBeNull();
+  });
+});
+
+// B191: 上位領域がその年に存在しないとき、その下位領域は最上位と読む。描いた形を含む面の候補に、
+// その年に存在しない上位領域を入れない（候補は「いま描いた形を丸ごと含む面」なので、存在しない面は含めない）。
+describe('createAddSnapPorts — その年に存在しない上位領域（B191）', () => {
+  const portsAt = (year: number) => {
+    const ctx: AddSnapContext = {
+      root: b191Root(),
+      time: timePointYear(year),
+      displayControl: DEFAULT_DISPLAY_CONTROL,
+      filter: DEFAULT_FILTER_STATE,
+      snap: { enabled: true, vertex: true, tolerancePx: 12 },
+    };
+    return createAddSnapPorts({ readContext: () => ctx, readCamera: () => null });
+  };
+  // C（(10,10)-(20,20)）の内側の 3 点。
+  const insideC = [
+    { lon: 12, lat: 12 },
+    { lon: 18, lat: 12 },
+    { lon: 15, lat: 18 },
+  ];
+
+  it('上位領域が存在しない年は、下位領域だけを返し、上位領域の id を返さない', () => {
+    expect(portsAt(B191_ABSENT_YEAR).facesContaining(insideC)).toEqual([B191_CHILD]);
+  });
+
+  it('上位領域が戻った年は、下位領域 → 上位領域の順に返す', () => {
+    expect(portsAt(B191_RETURNED_YEAR).facesContaining(insideC)).toEqual([B191_CHILD, B191_PARENT]);
   });
 });

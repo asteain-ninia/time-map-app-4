@@ -21,8 +21,18 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
+import {
+  B191_ABSENT_YEAR,
+  B191_CHILD,
+  B191_NEIGHBOUR,
+  B191_RETURNED_YEAR,
+  b191Root,
+} from '../hierarchy/fixtures-b191';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createShape, createTerritoryRing, type Ring } from '../ring';
+import { getCalendar } from '../time/calendar';
+import { timePointYear } from '../time/time-point';
 import {
   buildReverseIndex,
   createSharedVertexState,
@@ -76,6 +86,9 @@ function verticesForLeaves(features: readonly Feature[]): VertexStore {
 function fid(id: string): FeatureId {
   return asFeatureId(id);
 }
+
+/** 層の検査で子が指す集約地物 G（同じ年に居る上位領域）。 */
+const aggregateG = createAggregateFeature(fid('G'), createBasicAttributes('G', 0, 0), color, [fid('CHILD'), fid('S1'), fid('S2')]);
 
 /** Undirected neighbour test over the built graph. */
 function adjacent(features: readonly Feature[], a: string, b: string): boolean {
@@ -156,13 +169,31 @@ describe('buildAdjacencyFromLeaves — same-layer (同一階層) scoping (FR-101
     // no edge, so the cross-layer co-citation never constrains the colorer.
     const top = leaf('TOP', ['t1', 'x', 't3']); // top-level (no parent)
     const child = leaf('CHILD', ['x', 'c2', 'c3'], 'G'); // child of aggregate G
-    expect(adjacent([top, child], 'TOP', 'CHILD')).toBe(false);
+    // G 自身も同じ年に居る（居なければ CHILD はその年は最上位と読む。B191）。
+    expect(adjacent([top, child, aggregateG], 'TOP', 'CHILD')).toBe(false);
   });
 
   it('joins two sibling child leaves of the same aggregate that share a vertex', () => {
     const s1 = leaf('S1', ['p', 'q', 's1a'], 'G');
     const s2 = leaf('S2', ['p', 'q', 's2a'], 'G'); // same parent G, shares p,q
-    expect(adjacent([s1, s2], 'S1', 'S2')).toBe(true);
+    expect(adjacent([s1, s2, aggregateG], 'S1', 'S2')).toBe(true);
+  });
+});
+
+// B191: 上位領域がその年に存在しないとき、その下位領域は最上位の層に入る（読む側で最上位と読む）。
+describe('buildAdjacencyFromLeaves — その年に存在しない上位領域（B191）', () => {
+  const slice = (year: number) => effectiveStateAt(b191Root(), timePointYear(year), getCalendar('gregorian'));
+  const edgeCD = (year: number): boolean => {
+    const { features, store } = slice(year);
+    return neighborsOf(buildAdjacencyFromLeaves(features, store), B191_CHILD).includes(B191_NEIGHBOUR);
+  };
+
+  it('上位領域が存在しない年は、下位領域と隣の最上位の面が同じ層で隣り合う', () => {
+    expect(edgeCD(B191_ABSENT_YEAR)).toBe(true);
+  });
+
+  it('上位領域が戻った年は、下位領域は上位領域の層に戻り、最上位の面と隣り合わない', () => {
+    expect(edgeCD(B191_RETURNED_YEAR)).toBe(false);
   });
 });
 

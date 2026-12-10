@@ -104,10 +104,12 @@ export {
 export {
   INCONSISTENCY,
   HIERARCHY_DETAIL_POINT_LINE_PARENT,
+  FORBIDDEN_SHARED_VERTEX_DETAIL,
   type InconsistencyKind,
   type Inconsistency,
   type ConsistencyReport,
   checkConsistency,
+  detectRecordsOutsideOwnSeries,
 } from './consistency';
 
 // --- auto-repair framework (FR-106) -----------------------------------------
@@ -125,4 +127,5 @@ export {
   type RepairApplication,
   applyRepairChecked,
   applyRepairWithReport,
+  AUTO_APPLY_REPAIR_OPTIONS,
 } from './repair';
