@@ -138,9 +138,10 @@ describe('地物を消すと、誰も引かなくなった頂点の体も消え�
       calendar,
     );
 
+    // 材料は上位領域の歴史の錨に下位領域が書かれた形（この題の形）なので、置き場の検出（B58）は数えない。
     const report = checkConsistency(reopen(moved), calendar);
     expect(report.inconsistencies.filter((i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence)).toEqual([]);
-    expect(report.ok).toBe(true);
+    expect(report.inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)).toEqual([]);
   });
 
   it('修復の「読み込みから除外」でも、除外した地物だけが引いていた頂点は表に残らない', () => {

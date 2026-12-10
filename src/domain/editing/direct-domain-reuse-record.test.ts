@@ -30,7 +30,7 @@ import {
 import { createGeoParams } from '../geo/geo-params';
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
+import { checkConsistency, INCONSISTENCY, type DomainProject, type FeatureHistory } from '../persistence/index';
 import {
   collectRawIds,
   effectiveStateAt,
@@ -531,9 +531,12 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
   /** 3000 年に最上位の X を P の下へ移す（名前を付けるなら `override`）。 */
   function reparentXAt3000(histories: readonly FeatureHistory[], override?: string): DomainProject {
     const root = project(histories);
-    // 編集の前の記録は、移す X が P と重なっていること（これから P の下へ入れる）のほかは整っている。
+    // 編集の前の記録は、移す X が P と重なっていること（これから P の下へ入れる）のほかは整っている。D の記録を
+    // Q の歴史の錨の中にも書いた材料（下の「後の年にほかの地物の錨の中に居る」）の置き場の検出（B58）は数えない。
     expect(
-      checkConsistency(root, calendar).inconsistencies.filter((c) => c.featureIds.join() !== [P, X].join()),
+      checkConsistency(root, calendar).inconsistencies.filter(
+        (c) => c.featureIds.join() !== [P, X].join() && c.kind !== INCONSISTENCY.RecordOutsideOwnSeries,
+      ),
     ).toEqual([]);
     const state = effectiveStateAt(root, Y(3000), calendar);
     const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
@@ -564,6 +567,9 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
 
   // 審査の指摘 1: D は 1000〜2500 年に自分の系列で P の直轄領、3500 年からは Q の錨の中に Q の子として居る。
   describe('使い回す候補が、後の年にほかの地物の錨の中に居る', () => {
+    /** 材料は D の記録を Q の歴史の錨の中にも書いた形（この題の形）なので、置き場の検出（B58）は数えない。 */
+    const othersThanPlacement = (root: DomainProject) =>
+      checkConsistency(root, calendar).inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries);
     function histories(xParent?: FeatureId, xStart = 3000): FeatureHistory[] {
       const [p, d] = parentAndRenamedDirectDomain();
       const movedD = rect('D', '移った領', [50, 0, 90, 20], AUTO, { parentId: Q });
@@ -581,7 +587,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       expect(recordsAt(after, D, 3600)).toBe(1);
       expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
       expect(directDomainOfPAt(after, 3000)?.id).not.toBe(D);
-      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+      expect(othersThanPlacement(after)).toEqual([]);
     });
 
     it('追加の後始末も D を使い回さない', () => {
@@ -589,7 +595,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       expect(recordsAt(after, D, 3600)).toBe(1);
       expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
       expect(directDomainOfPAt(after, 3000)?.id).not.toBe(D);
-      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+      expect(othersThanPlacement(after)).toEqual([]);
     });
 
     it('所属変更のダイアログの予告も使い回さない（確定と同じ）', () => {
@@ -612,7 +618,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       expect(recordsAt(after, D, 3600)).toBe(1);
       expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
       expect(directDomainOfPAt(after, 2600)?.id).not.toBe(D);
-      expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+      expect(othersThanPlacement(after)).toEqual([]);
     });
   });
 

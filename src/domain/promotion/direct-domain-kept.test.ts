@@ -141,15 +141,18 @@ describe('B39 の手直しのうち残したもの', () => {
         },
       ],
     };
-    expect(checkConsistency(root, calendar).inconsistencies).toHaveLength(0);
+    // 材料は上位領域の歴史の錨に下位領域が書かれた形（この題の形）なので、置き場の検出（B58）は数えない。
+    const others = (r: DomainProject) =>
+      checkConsistency(r, calendar).inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries);
+    expect(others(root)).toHaveLength(0);
     const b = square('B', 50, 0, 90, 40, P);
     root = add(root, b);
     // 揃えなければ「子の並びの食い違い」が出る。
     const kinds = checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
     expect(kinds).toContain(INCONSISTENCY.TreeTopology);
     const synced = syncAggregateChildrenAfterAdd(root, P, calendar);
-    const report = checkConsistency(synced, calendar);
-    expect(report.inconsistencies, JSON.stringify(report.inconsistencies)).toHaveLength(0);
+    const remaining = others(synced);
+    expect(remaining, JSON.stringify(remaining)).toHaveLength(0);
     // P は自分の系列を持つようになり、子の並びは A と B。形と所属は変わらない。
     expect(synced.histories.some((h) => h.featureId === P)).toBe(true);
     const pAt0 = effectiveAt(synced, T0).features.find((f) => f.id === P);

@@ -190,7 +190,8 @@ describe('分ける — 形の変わらない隣には錨を増やさない（B1
     const root = project([history('A', [A], A_V), history('G', [g, bChild], B_V)]);
     const { after } = splitAt(root, 'A', 1500, CORNER_CUT);
     expect(historyOf(after, 'G')).toBe(historyOf(root, 'G'));
-    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    // 材料は上位領域の歴史の錨の中に下位領域を書いた形（この題の形）なので、置き場の検出（B58）は数えない。
+    expect(checkConsistency(after, CAL).inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)).toEqual([]);
   });
 });
 
@@ -219,7 +220,8 @@ describe('結ぶ — 形の変わらない隣には錨を増やさない（B136�
     const root = project([history('A', [A], A_V), history('B', [B2], B2_V), history('G', [g, cChild], C_V)]);
     const { after } = mergeAt(root, ['A', 'B'], 1500);
     expect(historyOf(after, 'G')).toBe(historyOf(root, 'G'));
-    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    // 材料は上位領域の歴史の錨の中に下位領域を書いた形（この題の形）なので、置き場の検出（B58）は数えない。
+    expect(checkConsistency(after, CAL).inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)).toEqual([]);
   });
 });
 

@@ -29,7 +29,7 @@ import {
 } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { checkConsistency } from '../persistence/consistency';
+import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { createGeoParams } from '../geo/geo-params';
 import { createShape, createTerritoryRing } from '../ring';
@@ -95,7 +95,7 @@ function history(
   };
 }
 
-/** A・B は 3000 年から無期限。P は既存の子 C を持ち、3400 年から 3600 年で終わる。 */
+/** A・B は 3000 年から無期限。P は既存の子 C を持ち、3400 年から 3600 年で終わる（P・C はそれぞれ自分の歴史の錨を持つ）。 */
 function project(): DomainProject {
   const a = square('A', 0);
   const b = square('B', 10); // A と辺を接する（結ぶ用）
@@ -105,7 +105,8 @@ function project(): DomainProject {
     histories: [
       history('A', [a.feature], a.vertices, 3000, null),
       history('B', [b.feature], b.vertices, 3000, null),
-      history('P', [p, c.feature], c.vertices, 3400, PARENT_END),
+      history('P', [p], [], 3400, PARENT_END),
+      history('C', [c.feature], c.vertices, 3400, PARENT_END),
     ],
     settings: {
       calendarId: 'gregorian',
@@ -274,7 +275,12 @@ describe('親が途切れて再び現れ、しかも親が祖父の錨に居候�
     expect(childIdsAt(next, asFeatureId('G'), REAPPEAR)).toEqual([asFeatureId('P')]);
 
     const report = checkConsistency(next, calendar);
-    expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
+    // 材料は上位領域の歴史の錨の中に下位領域を書いた形（この題の形）なので、置き場の検出（B58）は数えない。
+    expect(
+      report.inconsistencies
+        .filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+        .map((i) => `${i.kind}:${i.detail ?? ''}`),
+    ).toEqual([]);
   });
 
   it('結ぶ: 結んだ地物も、居ない区間だけ最上位で、再び現れた年の親の子の並びに載る', () => {
@@ -304,7 +310,12 @@ describe('親が途切れて再び現れ、しかも親が祖父の錨に居候�
     expect(parentAt(next, resultId, REAPPEAR)).toBe(asFeatureId('P'));
     expect(childIdsAt(next, asFeatureId('P'), REAPPEAR)).toContain(resultId);
     const report = checkConsistency(next, calendar);
-    expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
+    // 材料は上位領域の歴史の錨の中に下位領域を書いた形（この題の形）なので、置き場の検出（B58）は数えない。
+    expect(
+      report.inconsistencies
+        .filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+        .map((i) => `${i.kind}:${i.detail ?? ''}`),
+    ).toEqual([]);
   });
 });
 
