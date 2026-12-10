@@ -13,7 +13,16 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
+import { parentExisting } from '../domain/affiliation/decision';
+import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
+import {
+  PROCESS_STATUS,
+  createEditProposal,
+  type ConflictsPendingResult,
+  type ProcessResult,
+} from '../domain/consistency/index';
+import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { createIdGeneratorState } from '../domain/id-generator';
 import { createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../domain/feature';
 import { alignMultiPolygon } from '../domain/geo/index';
 import { buildForest } from '../domain/hierarchy/forest';
@@ -30,7 +39,12 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 
-import { createLiveAddBinding, createLiveEditBinding, type DomainRoot } from './consistency-binding';
+import {
+  createLiveAddBinding,
+  createLiveAffiliationBinding,
+  createLiveEditBinding,
+  type DomainRoot,
+} from './consistency-binding';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 
@@ -63,6 +77,18 @@ function face(id: string, corners: readonly Corner[], year: number, parent?: Fea
     COLOR,
     createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
     parent === undefined ? {} : { parentId: parent },
+  );
+  return { feature, vertices };
+}
+
+/** 頂点の id を指定した、上位領域を持たない面。 */
+function faceWithIds(id: string, corners: ReadonlyArray<readonly [string, number, number]>, year: number): Face {
+  const vertices = corners.map(([v, lon, lat]) => createVertex(asVertexId(v), { lon, lat }));
+  const feature = createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(id, year, year),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
   );
   return { feature, vertices };
 }
@@ -115,6 +141,41 @@ function add(root: DomainRoot, added: Face, year: number): DomainRoot {
       sharedCandidateIds: new Map<never, never>(),
     }),
   );
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  return result.state;
+}
+
+/** 板（重なりのダイアログ）で `priority` を優先して追加を確定する。削られるのは相手の側。 */
+function addResolving(root: DomainRoot, added: Face, year: number, priority: FeatureId, other: FeatureId): DomainRoot {
+  const proposal = createEditProposal(added.feature.id, Y(year), {
+    feature: added.feature,
+    vertices: added.vertices,
+    sharedCandidateIds: new Map<never, never>(),
+  });
+  const binding = createLiveAddBinding(access(root));
+  const first = paused(binding.startProcess(proposal));
+  const adjust = priority === added.feature.id ? other : added.feature.id;
+  const result = binding.applyResolutionsFor(proposal)(
+    first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
+  );
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  return result.state;
+}
+
+function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<DomainRoot> {
+  if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${result.status}`);
+  return result;
+}
+
+/** 画面と同じ道（所属変更の提案 → 本物の束ね）で、`year` に `ids` を `parent` の下へ移す。 */
+function reparentUnder(root: DomainRoot, ids: readonly FeatureId[], parent: FeatureId, year: number): DomainRoot {
+  const r = buildAffiliationProposalForTargets(at(root, year), ids, parentExisting(parent), {
+    idState: createIdGeneratorState(0, 0),
+    now: () => 1,
+    vertexStore: verticesAt(root, Y(year)),
+  });
+  if (r.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${r.status}`);
+  const result = createLiveAffiliationBinding(access(root)).startProcess(toAffiliationEditProposal(r.proposal, Y(year)));
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
   return result.state;
 }
@@ -240,5 +301,60 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
     expect(areaAt(moved, P, 1100)).toBeCloseTo(1450 + 100 + 90, 6);
     expect(seams(moved)).toEqual([]);
     expect(loadIssues(moved)).toEqual([]);
+  });
+
+  describe('はみ出した下位領域が、上位領域と東の辺を共有する外の隣 N に重なる（後始末は重なりのダイアログより先に走る）', () => {
+    const N = asFeatureId('N');
+    const base = () =>
+      project([
+        history('P', 1000, faceWithIds('P', [['p0', 0, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]], 1000)),
+        history('N', 1000, faceWithIds('N', [['p1', 40, 0], ['n1', 60, 0], ['n2', 60, 40], ['p2', 40, 40]], 1000)),
+      ]);
+    // 交点 (40,10)・(40,20) は N の西の辺 p1–p2 の途中にも乗る。どちらを優先しても、直轄領・下位領域・N の 3 つが
+    // 同じ頂点を引く。交点を下位領域にだけ入れていた版では、N を優先すると、削りの角を N の辺へ入れる処理が、削る前
+    // から下位領域が引いていた交点を新しい角と数えず、N の辺の途中に交点が残った。
+    const crossingsShared = (s: DomainRoot): void => {
+      const dd = directDomainId(s);
+      const crossings = cited(s, dd, 1000).filter((v) => v.endsWith('@40,10') || v.endsWith('@40,20'));
+      expect(crossings).toHaveLength(2);
+      for (const v of crossings) {
+        expect(cited(s, C, 1000)).toContain(v);
+        expect(cited(s, N, 1000)).toContain(v);
+      }
+      expect(seams(s)).toEqual([]);
+      expect(loadIssues(s)).toEqual([]);
+    };
+
+    it('1 人目・N を優先（下位領域を削る）', () => {
+      crossingsShared(addResolving(base(), face('C', STRADDLE_BOX, 1000, P), 1000, N, N));
+    });
+
+    it('1 人目・下位領域を優先（N を削る）', () => {
+      crossingsShared(addResolving(base(), face('C', STRADDLE_BOX, 1000, P), 1000, C, N));
+    });
+
+    it('2 人目・N を優先', () => {
+      const one = add(base(), face('C1', box(5, 15, 5, 15), 1000, P), 1000);
+      crossingsShared(addResolving(one, face('C', STRADDLE_BOX, 1000, P), 1000, N, N));
+    });
+
+    it('2 人目・下位領域を優先', () => {
+      const one = add(base(), face('C1', box(5, 15, 5, 15), 1000, P), 1000);
+      crossingsShared(addResolving(one, face('C', STRADDLE_BOX, 1000, P), 1000, C, N));
+    });
+  });
+
+  it('所属変更で、上位領域の東の辺をまたぐ最上位の面を、その上位領域の下へ移す: 直轄領の交点を、移した面も同じ頂点で引く', () => {
+    const root0 = project([
+      history('P', 1000, face('P', PARENT_BOX, 1000)),
+      history('C', 1000, face('C', STRADDLE_BOX, 1000)),
+    ]);
+    const s = reparentUnder(root0, [C], P, 1000);
+    const dd = directDomainId(s);
+    const crossings = cited(s, dd, 1000).filter((v) => v.endsWith('@40,10') || v.endsWith('@40,20'));
+    expect(crossings).toHaveLength(2);
+    for (const v of crossings) expect(cited(s, C, 1000)).toContain(v);
+    expect(seams(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 });

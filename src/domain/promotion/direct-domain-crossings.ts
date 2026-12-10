@@ -12,8 +12,12 @@
 // 同じ辺を引くほかの面情報にも入る。入れると領土リングの検査が新しく違反を言う頂点は入れない（T 字のまま残す。
 // B198 の (エ)）。
 //
-// 入れる年は、直轄領の歴史の錨が始まる年と、下位領域（上位領域の子孫の末端）の歴史の錨のうち交点がその辺の途中に
-// 乗る錨が始まる年。後ろへの引き継ぎは辺の端が動いた歴史の錨を飛ばすが、はみ出した外の角だけが動く年は直轄領を
+// 入れる相手は、交点が辺の途中に乗る全部の面情報。下位領域のほか、上位領域と辺を共有する外の隣にも乗る（はみ出した
+// 下位領域がその隣に重なる形）。後始末は重なりの競合解決より先に走るので、ここで外の隣に入れないと、競合解決の削りが
+// 削った角を隣の辺へ入れる処理（`shareTrimmedCorners`）は、削る前から下位領域が引いている交点を「新しい角」と数えず、
+// 隣の辺の途中に交点が残る。
+//
+// 入れる年は、直轄領の歴史の錨が始まる年と、ほかの面情報の歴史の錨のうち交点がその辺の途中に乗る錨が始まる年。後ろへの引き継ぎは辺の端が動いた歴史の錨を飛ばすが、はみ出した外の角だけが動く年は直轄領を
 // 割らない（B208）ので、その年の下位領域の錨にも、その年に効いている直轄領が引く交点を入れる必要がある。
 //
 // 入れるのは、組み立てで新しく採番した頂点だけ（B198 の (ウ) と同じ。前からある上位領域の角まで入れると、その角を
@@ -23,9 +27,9 @@
 import { insertVertexIntoAreaEdge } from '../editing/apply-proposal';
 import { breaksRingHierarchy } from '../editing/ring-hierarchy-guard';
 import { FEATURE_KIND, type Feature } from '../feature';
-import { buildForest, descendantIds } from '../hierarchy/forest';
 import { idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import type { Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -34,9 +38,12 @@ import { getVertex, type Vertex, type VertexStore } from '../vertex';
 import { effectiveStateAt } from './materialize-over-time';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 
+/** 緯度の幅で輪を飛ばすときの余裕（辺の途中の判定の許容より十分に大きい）。 */
+const LAT_MARGIN_DEG = 1e-6;
+
 /**
- * 直轄領 `directDomainId` の組み立てで新しく採番した頂点 `minted` のうち、上位領域の子孫の末端（下位領域）の辺の途中に
- * 乗るものを、その辺にも入れる（上の注記）。何も入らなければ `project` をそのまま返す。純粋。
+ * 直轄領 `directDomainId` の組み立てで新しく採番した頂点 `minted` のうち、ほかの面情報の辺の途中に乗るものを、
+ * その辺にも入れる（上の注記）。何も入らなければ `project` をそのまま返す。純粋。
  */
 export function shareDirectDomainCrossings(
   project: DomainProject,
@@ -64,8 +71,8 @@ export function shareDirectDomainCrossings(
 }
 
 /**
- * 交点を入れる年の候補（古い順。同じ年は 1 度）: 直轄領の歴史の錨の始まりと、上位領域の子孫の末端を持つ歴史の錨の
- * うち、その錨の形で交点のどれかが辺の途中に乗るものの始まり。
+ * 交点を入れる年の候補（古い順。同じ年は 1 度）: 直轄領の歴史の錨の始まりと、ほかの面情報を持つ歴史の錨のうち、
+ * その錨の形で交点のどれかが辺の途中に乗るものの始まり。輪ごとに緯度の幅を先に見て、交点の無い輪の辺は調べない。
  */
 function insertionTimes(
   project: DomainProject,
@@ -74,13 +81,6 @@ function insertionTimes(
   calendar: Calendar,
 ): TimePoint[] {
   const times: TimePoint[] = own.series.entries.map((e) => e.start);
-  const parents = new Set<FeatureId>();
-  for (const entry of own.series.entries) {
-    for (const f of entry.anchor.snapshot.features) {
-      if (f.id === own.featureId && f.parentId !== undefined) parents.add(f.parentId);
-    }
-  }
-  const under = subtreeIds(project.histories, parents);
   for (const history of project.histories) {
     if (history === own) continue;
     for (const entry of history.series.entries) {
@@ -89,8 +89,7 @@ function insertionTimes(
         (f) =>
           f.kind === FEATURE_KIND.Leaf &&
           f.id !== own.featureId &&
-          under.has(f.id) &&
-          crossings.some((v) => f.shape.rings.some((ring) => midEdgeIndexOnRing(v.coordinate, ring, snap.vertices) >= 0)),
+          f.shape.rings.some((ring) => ringCarriesCrossing(ring, snap.vertices, crossings)),
       );
       if (crosses) times.push(entry.start);
     }
@@ -99,30 +98,22 @@ function insertionTimes(
   return times.filter((t, i) => i === 0 || compare(times[i - 1]!, t, calendar) !== 0);
 }
 
-/** どこかの歴史の錨で `roots` の下に居たことのある地物の id（年を問わない。候補を絞るだけなので広めでよい）。 */
-function subtreeIds(histories: readonly FeatureHistory[], roots: ReadonlySet<FeatureId>): Set<FeatureId> {
-  const childrenOf = new Map<FeatureId, Set<FeatureId>>();
-  for (const history of histories) {
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        if (f.parentId === undefined) continue;
-        const kids = childrenOf.get(f.parentId) ?? new Set<FeatureId>();
-        kids.add(f.id);
-        childrenOf.set(f.parentId, kids);
-      }
-    }
+/** 輪の辺のどれかの途中に、`crossings` のどれかが乗るか。緯度の幅の外の交点は辺を調べない。 */
+function ringCarriesCrossing(ring: Ring, store: VertexStore, crossings: readonly Vertex[]): boolean {
+  let south = Number.POSITIVE_INFINITY;
+  let north = Number.NEGATIVE_INFINITY;
+  for (const id of ring.vertexIds) {
+    const lat = getVertex(store, id)?.coordinate.lat;
+    if (lat === undefined) continue;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
   }
-  const out = new Set<FeatureId>();
-  const stack = [...roots];
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    for (const kid of childrenOf.get(id) ?? []) {
-      if (out.has(kid)) continue;
-      out.add(kid);
-      stack.push(kid);
-    }
-  }
-  return out;
+  return crossings.some(
+    (v) =>
+      v.coordinate.lat >= south - LAT_MARGIN_DEG &&
+      v.coordinate.lat <= north + LAT_MARGIN_DEG &&
+      midEdgeIndexOnRing(v.coordinate, ring, store) >= 0,
+  );
 }
 
 /** 辺の途中に交点が乗っている所 1 つ。 */
@@ -134,7 +125,7 @@ interface Crossing {
 }
 
 /**
- * 年 `t` に効いている直轄領が引く交点のうち、その年の上位領域の子孫の末端の辺の途中に乗るものを、1 つずつ入れる。
+ * 年 `t` に効いている直轄領が引く交点のうち、その年のほかの面情報の辺の途中に乗るものを、1 つずつ入れる。
  * 同じ辺に交点が 2 つ乗ることがあるので、1 つ入れるたびに探し直す（`ui/consistency-binding.ts` の
  * `shareTrimmedCorners` と同じ回し方）。入れても何も変わらない・領土リングを壊す組は、もう試さない。
  */
@@ -169,7 +160,7 @@ function crossingKey(vertexId: VertexId, owner: FeatureId): string {
   return JSON.stringify([idToString(vertexId), idToString(owner)]);
 }
 
-/** その年の直轄領が引く交点が、上位領域の子孫の末端の辺の途中に乗っている所を 1 つ。無ければ undefined。 */
+/** その年の直轄領が引く交点が、ほかの面情報の辺の途中に乗っている所を 1 つ。無ければ undefined。 */
 function findCrossing(
   features: readonly Feature[],
   store: VertexStore,
@@ -178,14 +169,13 @@ function findCrossing(
   tried: ReadonlySet<string>,
 ): Crossing | undefined {
   const dd = features.find((f) => f.id === directDomainId);
-  if (dd === undefined || dd.kind !== FEATURE_KIND.Leaf || dd.parentId === undefined) return undefined;
-  const under = new Set(descendantIds(buildForest(features), dd.parentId));
+  if (dd === undefined || dd.kind !== FEATURE_KIND.Leaf) return undefined;
   const crossings = dd.shape.rings.flatMap((ring) => ring.vertexIds).filter((id) => minted.has(id));
   for (const id of crossings) {
     const vertex = getVertex(store, id);
     if (vertex === undefined) continue;
     for (const f of features) {
-      if (f.kind !== FEATURE_KIND.Leaf || f.id === directDomainId || !under.has(f.id)) continue;
+      if (f.kind !== FEATURE_KIND.Leaf || f.id === directDomainId) continue;
       if (tried.has(crossingKey(id, f.id))) continue;
       for (const ring of f.shape.rings) {
         if (ring.vertexIds.includes(id)) continue;
