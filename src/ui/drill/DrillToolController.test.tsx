@@ -502,10 +502,12 @@ describe('DrillToolController — rejection surfaces the domain message (教訓 
     expect(screen.getByTestId('drill-message').textContent).toContain('内側');
     h.unmount();
   });
+});
 
-  it('1 辺で経度 180 度以上を渡る結果になる穴あけは断られ、理由が日本語で出る (N-51)', () => {
-    // 横長の面に穴をあけると、穴と関係の無い外周が「1 本で 340 度」に化ける ―― 保存して
-    // 読み直すと必ず別の形になるので、確定させずに理由を出す。
+describe('DrillToolController — 集合演算が消した頂点を挿し直し、横長の面にも穴をあけられる (N-51・B273)', () => {
+  it('横長の面にも穴をあけられる（集合演算が消した外周の頂点を挿し直す。B273）', () => {
+    // 集合演算は穴と関係の無い外周の途中の頂点を消し、「1 本で 340 度」の辺にする。元の頂点を
+    // 挿し直すので長い辺は残らず、断られずに確定へ進む。
     const h = mountDrill(committed, wideTargetLeaf());
     activateDrill(h.store);
     clickInput(5, 5); // 対象の面を選ぶ (頂点は置かれない)
@@ -515,9 +517,8 @@ describe('DrillToolController — rejection surfaces the domain message (教訓 
     clickInput(-5, 15);
     fireEvent.click(screen.getByTestId('drill-confirm'));
     fireEvent.submit(screen.getByTestId('add-property-form'));
-    expect(h.startProcess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('drill-message').textContent).toContain('世界を半周以上');
-    expect(screen.getByTestId('drill-message').textContent).toContain('別の場所に穴をあけて');
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('drill-message')).not.toBeInTheDocument();
     h.unmount();
   });
 });
