@@ -89,6 +89,10 @@ describe('B191 の形の材料を読み込みの検査に掛ける', () => {
   it('何も言わない（上位領域が存在しない 1550 年の C は最上位と読む。材料はほかの食い違いを持たない）', () => {
     expect(issues(b191Root())).toEqual([]);
   });
+
+  it('保存の前の検査も、止めも聞きもしない', () => {
+    expect(checkBeforeSave(b191Root(), calendar)).toEqual([]);
+  });
 });
 
 describe('「その年に存在しない上位領域」を緩めても、ほかの検査は言い続ける（B191-2）', () => {
@@ -216,6 +220,39 @@ describe('読み込みの修復（B191-2）', () => {
     ]);
     // 下位領域 C の記録は触らない（錨 1 本のまま、P を指す）。
     expect(spansOf(done.project, 'C')).toEqual([[1100, null]]);
+  });
+
+  it('自分の歴史の錨を持たない直轄領の行でも、既定は除外にならない（区間の修復は効かないが外さない）', () => {
+    // 直轄領 D の記録は、最上位の地物 X の歴史の錨の中にだけある（P が存在しない 1500 年にも残る）。
+    const x = square('X', 30, 0);
+    const d = square('D', 10, 0, { parentId: P, directDomain: true });
+    const c = square('C', 0, 0, { parentId: P });
+    const root = project([
+      history('P', [
+        [1100, 1500, aggregate('P', ['C', 'D']), []],
+        [1600, null, aggregate('P', ['C', 'D']), []],
+      ]),
+      history('C', [[1100, null, c.feature, c.vertices]]),
+      {
+        featureId: asFeatureId('X'),
+        series: {
+          entries: [
+            createAnchorEntry(
+              createAnchor(asAnchorId('a-X'), { features: [x.feature, d.feature], vertices: createVertexStore([...x.vertices, ...d.vertices]) }),
+              timePointYear(1100),
+              null,
+            ),
+          ],
+        },
+      },
+    ]);
+    const row = rowOf(root, 'direct-domain-parent-absent');
+    expect(repairOptionsInContext(row, root, calendar).options.map((o) => o.id)).toEqual([
+      REPAIR_OPTION.RemoveDirectDomainWhereParentAbsent,
+      REPAIR_OPTION.DropTopologyFeature,
+    ]);
+    // 当てても何も変わらない（出直した板で、前回の方法を先頭から外して選び直す。B79 の流れ）。
+    expect(applyRepairChecked(root, row, REPAIR_OPTION.RemoveDirectDomainWhereParentAbsent, calendar).project).toBe(root);
   });
 
   it('どの年にも存在しない上位領域の行: 選択肢は「全部の年で最上位」と「除外」（区間の修復は意味が無いので出さない）', () => {

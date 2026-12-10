@@ -1100,8 +1100,11 @@ function isNeverParentEmptyAggregateRow(inc: Inconsistency, project: DomainProje
 }
 
 /**
- * 年を区切る修復（子の居ない区間だけ集約地物を無くす・上位領域が存在しない区間だけ直轄領を無くす）が何も
- * 変えられないか（B79）。実際の修復と同じ関数を見るので、「効かない」の判定と修復の結果が食い違わない。
+ * 年を区切る修復（子の居ない区間だけ無くす）が何も変えられないか（B79）。実際の修復と同じ関数を見るので、
+ * 「効かない」の判定と修復の結果が食い違わない。
+ *
+ * 上位領域が存在しない区間だけ直轄領を無くす修復は、ここで外さない。その行には、ほかに除外しか無いので、
+ * 外すと既定が記録を消す方法になる（自分の系列を持たない直轄領には効かず、出直した板で選び直す）。
  */
 function intervalRepairHasNoEffect(
   optionId: RepairOptionId,
@@ -1111,9 +1114,6 @@ function intervalRepairHasNoEffect(
 ): boolean {
   if (optionId === REPAIR_OPTION.RemoveEmptyAggregateIntervals) {
     return removeEmptyAggregateIntervals(project, inc.featureIds, calendar) === project;
-  }
-  if (optionId === REPAIR_OPTION.RemoveDirectDomainWhereParentAbsent) {
-    return removeDirectDomainWhereParentAbsent(project, inc.featureIds, calendar) === project;
   }
   return false;
 }
