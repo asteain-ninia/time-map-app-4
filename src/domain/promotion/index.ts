@@ -41,3 +41,10 @@ export {
   materializeDirectDomainOverTime,
   tryMaterializeDirectDomainOverTime,
 } from './materialize-over-time';
+
+export {
+  type MidEdgeContact,
+  findMidEdgeContact,
+  midEdgeIndexOnRing,
+  stageMayComeFromMidEdge,
+} from './mid-edge-contact';

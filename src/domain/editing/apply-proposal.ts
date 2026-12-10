@@ -81,11 +81,13 @@ import { createEditProposal, type EditProposal } from '../consistency/types';
 import type { AddSnapshot } from '../add/proposal';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeSnapshot } from '../merge/proposal';
+import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
 import {
   childrenToResyncAfterCut,
   parentsToResyncAfterCut,
+  parentsWithin,
   planEmptiedParents,
   planMergeEmptiedParents,
   recordWindowAt,
@@ -94,7 +96,11 @@ import {
 import {
   cutSeries,
   detachWhereParentAbsent,
+  effectiveEnd,
   endEmptiedTails,
+  intersectIntervals,
+  mergeIntervals,
+  repointParentWithin,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
   type TimeInterval,
 } from '../affiliation/interval-edit';
@@ -566,7 +572,52 @@ export function applySplitProposal(
     histories = restoreRecordedFrom(root.histories, histories, snapshot.inheritorFeatureId, carryUntil, calendar);
   }
 
-  return withHistories(root, histories);
+  // 7. 新しい片の上位領域の子の並びを揃える（F7）。
+  return syncParentsOfNewFeatures(
+    withHistories(root, histories),
+    snapshot.newFeatures ?? [snapshot.newFeature],
+    calendar,
+  );
+}
+
+/**
+ * **分割・穴あけで生まれた地物の上位領域の子の並び（`childIds`）を揃える**（F7）。新しい地物は元の地物の
+ * 上位領域を写す（FR-44）が、確定は上位領域の側の並びを書き換えないので、揃えないと読み込みの検査が
+ * 「子の並びの食い違い」と言い、開き直すと修復を聞かれる。揃え方は追加の後始末と同じ 1 本
+ * （{@link syncAggregateChildrenAfterAdd}。居候の上位領域は先に自分の系列へ起こし、自分の系列の全部の錨を
+ * 年ごとの実際の所属から作り直す）なので、後の年の錨の並びにも、その年に上位領域を指す新しい地物が載る。
+ *
+ * **揃える前に、上位領域とその錨の中に書かれた地物を全部、自分の系列へ起こす**（{@link materializeOwnSeries}。
+ * 居候している子を先に起こしてから集約地物の錨を書き換える、終わらせる確定と同じ型）。揃えると上位領域の錨は
+ * 新しい地物の年で割れる。錨の中に別の下位領域が書かれたままだと、その形が割った錨にも写り、後でその下位領域の
+ * 形を前の年で変えたとき、変えた形が割った年で止まって元の形に戻る（GPT の審査 1 回目）。
+ *
+ * 新しい地物は終わりを持たないので、上位領域が後の年に居なくなると、その年から居ない上位領域を指す
+ * （読み込みの検査の「上位領域が居ない」）。揃える前に、追加の後始末と同じく、上位領域が居ない区間だけ
+ * 所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も変えない。純粋。
+ */
+function syncParentsOfNewFeatures(
+  root: DomainProject,
+  newFeatures: readonly Feature[],
+  calendar: Calendar,
+): DomainProject {
+  const parentIds = new Set<FeatureId>();
+  for (const f of newFeatures) if (f.parentId !== undefined) parentIds.add(f.parentId);
+  if (parentIds.size === 0) return root;
+  let histories = materializeOwnSeries(root.histories, parentIds, calendar).histories;
+  histories = materializeOwnSeries(
+    histories,
+    [...parentIds].flatMap((id) => residentFeatureIds(histories, id)),
+    calendar,
+  ).histories;
+  histories = detachWhereParentAbsent(
+    histories,
+    newFeatures.map((f) => f.id),
+    calendar,
+  );
+  let current = histories === root.histories ? root : withHistories(root, histories);
+  for (const parentId of parentIds) current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
+  return current;
 }
 
 /**
@@ -1459,7 +1510,8 @@ export function applyDrillProposal(
       ? histories.map((h, i) => (i === newExists ? newHistory : h))
       : [...histories, newHistory];
 
-  return withHistories(root, histories);
+  // 3. 新しい地物の上位領域の子の並びを揃える（F7。分割と同じ 1 本）。
+  return syncParentsOfNewFeatures(withHistories(root, histories), [nf], calendar);
 }
 
 /** Swap the original's shape to the holed shape; throws if it is not a leaf (FR-45). */
@@ -1574,11 +1626,13 @@ export function applyMergeProposal(
 
   let histories: readonly FeatureHistory[] = root.histories;
 
-  // 0. **結ぶ対象を失って下位領域を全て失う上位領域**（`snapshot.emptiedIds`）は、所属変更と同じく、下位領域が
-  // 居ない間だけ居なくする（`affiliation/emptied-parents.ts`）。直す前は、結んだ地物だけを消していたので、
-  // 下位領域の無い上位領域が子の並びに結んだ地物を載せたまま残っていた。居ない区間は押す前の板の予告と同じ
-  // 計画から取る。結ぶ対象は確定の年に効いていた記録の間だけ元の上位領域の下に居なくなり、結果の地物は確定の
-  // 年からずっと行き先の下に居る。
+  // 0. **結合で消える地物の後の年の錨**（B218。所有者の答え 2026-11-23・2026-12-10。`merge/later-anchors.ts`）。
+  // 結合で消える地物（`deletedIds`）は、ダイアログで選んだ扱いどおりの区間（`fates` の `gone`）だけ居なくなる。
+  // 居なくなる区間は、ダイアログの一覧と同じ計画を確定の前の記録に当てて取る（教訓 5.26）。直す前は結合した年の
+  // 錨からだけ外していたので、後の年の錨の年から、消えた地物が下位領域と一緒にまた現れていた。
+  // **結ぶ対象を失って下位領域を全て失う上位領域**（`snapshot.emptiedIds`）と、消える地物の元の上位領域（B243）は、
+  // 所属変更と同じく、下位領域が居ない間だけ居なくする（`affiliation/emptied-parents.ts`）。居ない区間は押す前の
+  // 板の予告と同じ計画から取る。結果の地物は確定の年からずっと行き先の下に居る。
   const createdSet = new Set<FeatureId>(snapshot.createdIds);
   let gainingId = afterById.get(snapshot.resultFeatureId)?.parentId;
   // 結果地物と、新しく作る上位領域のうち、いちばん上のもの（既にある上位領域 `gainingId` のすぐ下。手順 8）。
@@ -1589,6 +1643,20 @@ export function applyMergeProposal(
     topCreatedId = gainingId;
     gainingId = afterById.get(gainingId)?.parentId;
   }
+  // 0b. **結果地物の下へ移る地物の後の年の錨も、上位領域を結果地物に変える**（所属変更の引き継ぎと同じ規則。
+  // `affiliation/parent-carry.ts`）。移るのは、確定の年に消える地物の下位領域だったものと、結合の後も続く結ぶ対象
+  // （混在の結合の末端）。後の年の錨の所属が移る前のままなら結果地物へ書き換え、所属が本当に変わっている錨・
+  // 時間的飛び地の後の錨・消える地物がこの確定の後も居る年（時間的飛び地を挟んで戻る錨）に始まる錨で止める。
+  // 引き継ぎは記録の始まりの年で相手を引き当てるので、区間を切る前に書く（所属変更の手順 0b と同じ順）。
+  const later = planMergeLater(
+    root.histories,
+    snapshot.targetIds,
+    snapshot.deletedIds,
+    gainingId,
+    anchorTime,
+    snapshot.laterAnchors,
+    calendar,
+  );
   const emptiedParents = planMergeEmptiedParents(
     root.histories,
     snapshot.emptiedIds,
@@ -1596,16 +1664,28 @@ export function applyMergeProposal(
     gainingId,
     anchorTime,
     calendar,
+    later.leaving,
   );
-  histories = materializeBeforeCut(histories, emptiedParents, [], calendar);
-  histories = cutEmptiedParents(histories, emptiedParents, anchorTime, calendar);
+  const deletedSet = new Set<FeatureId>(snapshot.deletedIds);
+  const movedIds = later.carryPlans.map((plan) => plan.targetId);
+  // 消える地物と、その錨に居候している地物（「国 N の錨の中にだけ書かれている州」）は、区間を切る前に自分の系列へ
+  // 起こす（起こさずに切ると、居候の記録ごと切れる）。
+  histories = materializeBeforeCut(
+    histories,
+    emptiedParents,
+    [
+      ...movedIds,
+      ...snapshot.deletedIds,
+      ...snapshot.deletedIds.flatMap((id) => residentFeatureIds(root.histories, id)),
+    ],
+    calendar,
+  );
+  histories = applyParentCarry(histories, later.carryPlans, (id) => afterById.get(id)?.parentId, calendar);
 
-  // 1. Deleted targets: drop each from its containing snapshot at the anchor time
-  // (the result feature absorbs them). Process by containment so a folded child of an
-  // aggregate snapshot is removed in place while siblings survive.
-  for (const deletedId of snapshot.deletedIds) {
-    histories = removeFeatureAtTime(histories, deletedId, anchorTime, calendar);
-  }
+  // 1. 結合で消える地物を、居なくなる区間だけ自分の系列から切る（結果地物がそれを吸収する）。区間の外の錨
+  // （時間的飛び地を挟んで後に戻る錨）は残る。
+  histories = cutMergeEndingTargets(histories, later.fates, calendar);
+  histories = cutEmptiedParents(histories, emptiedParents, anchorTime, calendar);
 
   // 2. Survived-but-touched features: rewrite each in place with its after-state
   // (parentId / childIds repointed by the proposal), carrying the merge's vertices.
@@ -1620,6 +1700,16 @@ export function applyMergeProposal(
       anchorTime,
       calendar,
     );
+  }
+
+  // 2b. **「後の年の錨の年から再び現れる」を選んだとき、下位領域もその年から元の上位領域の下に戻す**（B218 の (イ)）。
+  // 消える地物の錨が下位領域を子の並びに載せている年に、下位領域の記録（手順 0b の引き継ぎと手順 2 の書き込みで
+  // 結果地物を指すもの）を消える地物へ付け替える。下位領域が自分の錨を持たず、結合した年の記録がその年をまたいで
+  // 続く形（国 N だけに後の年の錨がある形）のため。引き継ぎがその年に始まる錨で止まっていれば、付け替える記録は無い。
+  for (const { childId, parentId, during } of later.returningChildren) {
+    const resultParentId = afterById.get(childId)?.parentId;
+    if (resultParentId === undefined) continue;
+    histories = repointParentWithin(histories, [childId], resultParentId, parentId, during, calendar);
   }
 
   // 3. Created features (result feature + any new上位領域): a fresh single-entry
@@ -1681,55 +1771,91 @@ export function applyMergeProposal(
   // 結果の地物（createdIds）に触らないので、頂点の付け替えを先に済ませてから所属を割る。
   histories = detachWhereParentAbsent(histories, snapshot.createdIds, calendar);
 
-  // 7. **結果の地物の上位領域の子の並びを、全部の年で実際の所属に揃える**（B160 と同じ形）。手順 2 は
-  // 上位領域を押した年の記録だけで書き換えるので、上位領域に後の記録があると、その年から結果の地物が
-  // 子の並びに載らず、読み込みの検査が「子の並びの食い違い」と言っていた。結果の地物は無期限の新しい
-  // 系列なので、後の記録の年も上位領域の下に居る（居ない年は手順 6 が所属を外している）。上位領域が
-  // 居候なら先に自分の系列へ起こす（`detachWhereParentAbsent` と同じ 1 手）。
-  // 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
-  // を揃える（居ない年の分を外し、戻る年の分を載せる。確定の年の書き換え（手順 2）は、切った下位領域をその記録の
-  // 終わりまで外しているので、戻る年に載せ直す）。ほかの子は書かれたまま残す: 結ぶは、結んだ地物の元の上位領域の
-  // 後の記録を見ない（前からの動き。現状.md の B243）ので、全部の子を揃えると、その記録から結んだ地物まで外していた
-  // （GPT の 2 回目の審査の指摘 1）。切った上位領域自身の子の並びも、切った下位領域の分だけを揃える。結ぶ対象は
-  // ここでも揃えない（B218 の答え待ちの間の動き。`planMergeEmptiedParents` の注記）。
-  // 結ぶ対象の元の上位領域（確定の年の所属）は、**確定の前に確定の年に効いていた記録の範囲だけ**、結ぶ対象の
-  // 出入りを揃える（範囲は区間を切る前の記録から取る）。手順 2 は結ぶ対象を確定の年の書き換えの終わりまでしか
-  // 外さないので、その記録を手順 0 で切って後ろに残った片（連合 F が 3400 年に戻るとき）は結ぶ対象を載せたまま
-  // だった。逆に、結ぶ対象がその範囲の中で後の記録から戻る年（郡 C の 3250 年の記録）には載せ直す。確定の前から
-  // 別にあった後の記録（国 P の 3400 年の記録）は見ない（GPT の 3 回目の審査の指摘 1・2）。
+  // 6b. **消える地物を指したまま残る記録は、居ない年だけ所属を外す**（「この年に終わったことにする」で下位領域が
+  // その年から最上位になるのと同じ扱い。B139）。手順 0b が結果地物へ引き継がなかった記録（消える地物の後の年の錨に
+  // だけ居た下位領域、所属が一度変わってから戻った記録）が、居ない地物を指して残らないようにする。
+  // 後の年の錨の年から再び現れる結合の主体自身も、上位領域がまだ居ない年は所属を外す（N が 3400 年に R の下へ戻り、R が
+  // 戻るのは 3500 年の形）。
+  const pointingAtEnding = [
+    ...idsPointingAtAfter(root.histories, deletedSet, anchorTime, calendar),
+    ...later.fates.flatMap((fate) => (fate.reappearsAt === null ? [] : [fate.featureId])),
+  ];
+  if (pointingAtEnding.length > 0) histories = detachWhereParentAbsent(histories, pointingAtEnding, calendar);
+
+  // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
+  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は無期限の新しい系列なので、
+  //   下位領域が後の年で終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
+  //   起こす（`detachWhereParentAbsent` と同じ 1 手）。
+  // - 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
+  //   を揃える（居ない年の分を外し、戻る年の分を載せる）。切った上位領域自身の子の並びも、切った下位領域の分だけ。
+  // - 結ぶ対象の元の上位領域（確定の年の所属）は、結ぶ対象の出入りだけを揃える。範囲は、結ぶ対象が元の上位領域の
+  //   下に居なくなる区間（手順 0。結合で消える地物なら居なくなる区間。B243）と、確定の前に確定の年に効いていた元の
+  //   上位領域の記録の範囲（手順 2 が書き換えた範囲。区間を切る前の記録から取る）を合わせたもの。範囲の中で後の記録
+  //   から戻る年には載せ直す。
+  // ほかの子は書かれたまま残す（全部の子を揃えると、確定と関係の無い前からの食い違いまで書き換える）。
   const targetSet = new Set<FeatureId>(snapshot.targetIds);
   const resynced = new Set<FeatureId>();
+  const createdAggregates = new Set<FeatureId>();
   for (const createdId of snapshot.createdIds) {
-    const parentId = afterById.get(createdId)?.parentId;
-    if (parentId !== undefined) resynced.add(parentId);
+    const created = afterById.get(createdId);
+    if (created?.kind === FEATURE_KIND.Aggregate) {
+      resynced.add(createdId);
+      createdAggregates.add(createdId);
+    }
+    if (created?.parentId !== undefined) resynced.add(created.parentId);
   }
   const partial = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
+  // 結合で消える地物は、結合の後も居る年（時間的飛び地を挟んで戻る錨・再び現れる錨。計画の `returning`）だけ、ほかの
+  // 上位領域と同じに揃える（居なくなる年の記録は手順 1 で切ってある）。結合の後も続く結ぶ対象（混在の結合の末端）は
+  // 下位領域を持たないので揃えない。
+  const remainingOf = new Map<FeatureId, readonly TimeInterval[]>(
+    later.fates.map((fate) => [fate.featureId, later.returning.get(fate.featureId) ?? []]),
+  );
   const syncChild = (parentId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
-    if (targetSet.has(parentId) || resynced.has(parentId)) return;
+    if (resynced.has(parentId)) return;
+    let range = within;
+    if (targetSet.has(parentId)) {
+      const remaining = remainingOf.get(parentId) ?? [];
+      range = within === null ? remaining : intersectIntervals(within, remaining, calendar);
+      if (range.length === 0) return;
+    }
     const children = partial.get(parentId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
-    children.set(childId, within);
+    children.set(childId, range);
     partial.set(parentId, children);
   };
   for (const [parentId, children] of childrenToResyncAfterCut(root.histories, emptiedParents, calendar)) {
     for (const childId of children) syncChild(parentId, childId, null);
   }
   for (const targetId of snapshot.targetIds) {
-    const found = findHistoryContainingIn(root.histories, targetId, anchorTime, calendar);
-    const oldParentId =
-      found === undefined ? undefined : featureAt(found.history, targetId, anchorTime, calendar)?.feature.parentId;
+    const oldParentId = parentAtIn(root.histories, targetId, anchorTime, calendar);
     if (oldParentId === undefined) continue;
+    // 手順 2 が書き換えた元の上位領域の記録の範囲（確定の前に確定の年に効いていた記録）と、結ぶ対象が居なくなる
+    // 区間を合わせる（後の年の錨の年から再び現れる結ぶ対象は、その範囲の中で戻る年に載せ直す）。
     const window = recordWindowAt(root.histories, oldParentId, anchorTime, calendar);
-    if (window !== undefined) syncChild(oldParentId, targetId, [window]);
+    const within = mergeIntervals(
+      [...(later.leaving.get(targetId) ?? []), ...(window === undefined ? [] : [window])],
+      calendar,
+    );
+    if (within.length > 0) syncChild(oldParentId, targetId, within);
+  }
+  // 結ぶ対象が、居なくなる区間の中の後の年の錨で指していた上位領域（3400 年に上位領域 Q の下へ入る郡 X）も、その区間の
+  // 分だけ結ぶ対象の出入りを揃える（計画の起点と同じ `parentsWithin`）。
+  for (const targetId of snapshot.targetIds) {
+    const planned = later.leaving.get(targetId);
+    if (planned === undefined) continue;
+    for (const laterParentId of parentsWithin(root.histories, targetId, planned, calendar)) {
+      if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
+    }
   }
   // 一部の子だけを揃える上位領域は、**揃えて子の並びが変わるときだけ**自分の系列へ起こす。別の地物の記録に
   // 同居している上位領域（連合 F の記録の国 P）を、変わらないのに起こすと、全部の年の記録が F から抜けて新しい
   // 錨に移る。すると、F の記録に同居したままの子（郡 C・E）を「この年に終わったことにする」が子として数えず、
   // P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。変わるかは、ここに来た時点の
-  // 記録で 1 件ずつ起こして揃えてみて決め、変わるものと結果の地物の上位領域を **まとめて起こしてから** 揃える。
+  // 記録で 1 件ずつ起こして揃えてみて決め、変わるものと全部の年で揃えるものを **まとめて起こしてから** 揃える。
   // 1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が写して持ち、
   // 次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。
   // 変わるときは、ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が
-  // 残る（起こした集約地物を終わらせる側の、前からの穴。結果を P の下に置いて結んだときも同じ形になる）。
+  // 残る（起こした集約地物を終わらせる側の、前からの穴。現状.md の B245）。
   const entered = histories;
   const changing = [...partial.keys()].filter((parentId) => {
     const raised = materializeOwnSeries(entered, [parentId], calendar).histories;
@@ -1739,6 +1865,12 @@ export function applyMergeProposal(
   if (touched.length > 0) {
     histories = materializeOwnSeries(histories, touched, calendar).histories;
     histories = syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
+  }
+  // 7b. **下位領域が 1 つも居なくなった年から、結果地物（と新しく作った上位領域）は自動で消える**（B244。所属変更で
+  // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。結果地物の
+  // 下位領域は、後の年に戻ってこない（引き継ぎは時間的飛び地の後で止まる）ので、空になるのは後ろ側だけ。
+  if (createdAggregates.size > 0) {
+    histories = endEmptiedTails(histories, createdAggregates, calendar, root.histories, createdSet).histories;
   }
 
   // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:
@@ -1763,49 +1895,58 @@ export function applyMergeProposal(
   return withHistories(root, histories);
 }
 
-/**
- * Remove `featureId` from whatever history snapshot is effective at `anchorTime`,
- * past-editing that history so only the anchor at the time changes (siblings of a
- * multi-feature snapshot survive). When the removal empties the feature's OWN history
- * (it was the sole occupant) the whole history is dropped (no幽霊 series). Histories
- * not carrying the feature at the time are returned untouched. Pure.
- */
-function removeFeatureAtTime(
+/** `at` の年の `featureId` の上位領域（結ぶ・消すと同じ探し方 `findHistoryContainingIn` で引く。居ない・最上位なら undefined）。 */
+function parentAtIn(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
-  anchorTime: TimePoint,
+  at: TimePoint,
+  calendar: Calendar,
+): FeatureId | undefined {
+  const found = findHistoryContainingIn(histories, featureId, at, calendar);
+  return found === undefined ? undefined : featureAt(found.history, featureId, at, calendar)?.feature.parentId;
+}
+
+/**
+ * 結合で消える地物を、行く末（`merge/later-anchors.ts`）の居なくなる区間だけ自分の系列から切る（区間の外の錨は残る）。
+ * 地物は自分の系列を持っていること（手順 0 で起こしてある）。何も残らなければ系列ごと落とす。純粋。
+ */
+function cutMergeEndingTargets(
+  histories: readonly FeatureHistory[],
+  fates: readonly MergeTargetFate[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  const found = findHistoryContainingIn(histories, featureId, anchorTime, calendar);
-  if (found === undefined) return histories;
-  const { index, history } = found;
-  const updatedSeries = applyPastEdit(
-    history.series,
-    anchorTime,
-    (effective): Anchor => {
-      const base =
-        effective.kind === 'present'
-          ? effective.entry.anchor.snapshot
-          : createAnchorSnapshot([], createVertexStore([]));
-      const features = base.features.filter((f) => f.id !== featureId);
-      // Prune to what the REMAINING features reference (referencedVertexIds — single
-      // source of truth 波7/10/11, 教訓 5.30 / 削除は参照掃除まで 教訓 5.21): when the
-      // removed feature lived inside a multi-feature snapshot (a merged leaf that was a
-      // child of an aggregate's snapshot), its private boundary vertices would otherwise
-      // linger as orphans in that snapshot's store (実測: an aggregate storing 9,650
-      // vertices for 0 referenced after its child was merged away). Sibling-shared
-      // vertices are still cited by a remaining feature, so they are retained.
-      const store = pruneVertexStore(base.vertices, features);
-      return anchorFor(features, store, history.featureId, anchorTime);
-    },
-    calendar,
-  );
-  if (history.featureId === featureId && seriesHasNoFeatures(updatedSeries)) {
-    return histories.filter((_, i) => i !== index);
+  let out = histories;
+  for (const { featureId, gone } of fates) {
+    const index = out.findIndex((h) => h.featureId === featureId);
+    const own = index >= 0 ? out[index] : undefined;
+    if (own === undefined) continue;
+    const series = cutSeries(own.series, featureId, [gone], calendar);
+    out =
+      series.entries.length === 0
+        ? out.filter((_, i) => i !== index)
+        : out.map((h, i) => (i === index ? { featureId, series } : h));
   }
-  return histories.map((h, i) =>
-    i === index ? { featureId: history.featureId, series: updatedSeries } : h,
-  );
+  return out;
+}
+
+/** `parentIds` のどれかを、`at` 以降に効く記録で上位領域にしている地物（`parentIds` 自身は除く。並びは最初に見つけた順）。 */
+function idsPointingAtAfter(
+  histories: readonly FeatureHistory[],
+  parentIds: ReadonlySet<FeatureId>,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureId[] {
+  const out = new Set<FeatureId>();
+  for (const h of histories) {
+    h.series.entries.forEach((entry, i) => {
+      const end = effectiveEnd(h.series.entries, i, calendar);
+      if (end !== null && compareTime(end, at, calendar) <= 0) return;
+      for (const f of entry.anchor.snapshot.features) {
+        if (f.parentId !== undefined && parentIds.has(f.parentId) && !parentIds.has(f.id)) out.add(f.id);
+      }
+    });
+  }
+  return [...out];
 }
 
 /**
@@ -2273,8 +2414,8 @@ export function applyAffiliationProposal(
       },
     );
     if (result.kind === 'failed') {
-      const { at, leaf, stage } = result.failure;
-      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage);
+      const { at, leaf, stage, contact } = result.failure;
+      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage, contact);
     }
     if (
       result.kind !== 'materialized' ||
@@ -2347,8 +2488,8 @@ export function applyAffiliationProposal(
       ...(ownedBefore !== undefined ? { reuseDirectDomainId: ownedBefore } : {}),
     });
     if (result.kind === 'failed') {
-      const { at, leaf, stage } = result.failure;
-      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage);
+      const { at, leaf, stage, contact } = result.failure;
+      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage, contact);
     }
     if (result.kind === 'materialized') histories = result.project.histories;
   }
@@ -2722,6 +2863,8 @@ function beforeBodiesAcrossHistories(
  *   続けて並ぶ輪が無い錨と、a・b の座標が T の時点と違う錨には入れずに先へ進む（B150 とその審査の
  *   指摘 1・2）。
  * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。
+ * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りは面情報だけに入れる。
+ *   {@link insertVertexIntoAreaEdge}）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
@@ -2732,6 +2875,7 @@ function applyEdgeInsertToHistories(
   movedVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  takes: (feature: Feature) => boolean = () => true,
 ): FeatureHistory[] {
   const added = movedVertices.find((v) => v.id === insert.vertexId);
   if (added === undefined) return [...histories];
@@ -2765,6 +2909,7 @@ function applyEdgeInsertToHistories(
   ): readonly Feature[] | null => {
     let changed = false;
     const next = features.map((f) => {
+      if (!takes(f)) return f;
       const out = insertEdgeVertexIntoContainers(f, startIds, endIds, seamIds, seam, store);
       if (out !== f) changed = true;
       return out;
@@ -2778,8 +2923,8 @@ function applyEdgeInsertToHistories(
     const resolution = resolveAt(series, anchorTime, calendar);
     if (
       resolution.kind === 'present' &&
-      resolution.entry.anchor.snapshot.features.some((f) =>
-        containersTakingEdgeVertex(f, startIds, endIds, seamIds),
+      resolution.entry.anchor.snapshot.features.some(
+        (f) => takes(f) && containersTakingEdgeVertex(f, startIds, endIds, seamIds),
       )
     ) {
       series = applyPastEdit(
@@ -2815,7 +2960,7 @@ function applyEdgeInsertToHistories(
     // 入れる錨の形は、T の時点で足した（置いた）頂点がそのまま入った形になる（直す前と同じ）。
     series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap) => {
       if (!mayHoldEdge(snap.vertices)) return null;
-      if (!snap.features.some((f) => containersHaveEdge(f, startIds, endIds, seamIds))) {
+      if (!snap.features.some((f) => takes(f) && containersHaveEdge(f, startIds, endIds, seamIds))) {
         return null;
       }
       if (!edgeEndsUnmoved(snap.vertices, insert.startVertexId, insert.endVertexId, endsAtT)) return null;
@@ -2825,6 +2970,33 @@ function applyEdgeInsertToHistories(
     });
     return series === history.series ? history : { featureId: history.featureId, series };
   });
+}
+
+/**
+ * 重なりのダイアログの削りで、削った面の頂点 `vertex` が優先した面の辺 a–b の途中に乗ったとき、その辺にも同じ
+ * 頂点を入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。入れ方は辺に頂点を足す
+ * 確定と同じ 1 本（{@link applyEdgeInsertToHistories}。T の時点の錨に入れ、端が動いていない後ろの錨へも引き継ぐ。
+ * 同じ辺を引くほかの面情報 ―― 上位領域の直轄領など ―― にも入る）。**面情報だけに入れる**（線情報と面情報が頂点を
+ * 共有する仕組みは外すと決まった。所有者の決定 2026-11-23）。
+ *
+ * 純関数。変化の無い履歴は同じ値を返す。
+ */
+export function insertVertexIntoAreaEdge(
+  histories: readonly FeatureHistory[],
+  edge: { readonly startVertexId: VertexId; readonly endVertexId: VertexId },
+  vertex: Vertex,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): FeatureHistory[] {
+  return applyEdgeInsertToHistories(
+    histories,
+    { startVertexId: edge.startVertexId, endVertexId: edge.endVertexId, vertexId: vertex.id },
+    undefined,
+    [vertex],
+    anchorTime,
+    calendar,
+    (f) => f.kind === FEATURE_KIND.Leaf,
+  );
 }
 
 /** 辺の両端 a・b の、T の時点の座標（確定後の T の写しから引く。無ければ提案の頂点から。どちらにも無ければ undefined）。 */

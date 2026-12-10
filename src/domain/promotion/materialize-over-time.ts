@@ -58,6 +58,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
+import { findMidEdgeContact, stageMayComeFromMidEdge, type MidEdgeContact } from './mid-edge-contact';
 import {
   buildDirectDomainForLeaf,
   directDomainShapeKey,
@@ -525,6 +526,11 @@ export interface DirectDomainOverTimeFailure {
   /** その年の記録にある末端（`targetId`）。 */
   readonly leaf: LeafFeature;
   readonly stage: 'resolve' | 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
+  /**
+   * その年に、面情報の頂点が別の面情報の辺の途中に乗っている所（T 字。B198）があれば 1 つ。断りの文が原因と
+   * 直し方を言うのに使う。T 字が原因になりうる段で止まったときだけ探す（`stageMayComeFromMidEdge`）。
+   */
+  readonly contact?: MidEdgeContact;
 }
 
 /** {@link tryMaterializeDirectDomainOverTime} の結果。 */
@@ -719,10 +725,15 @@ function materializeWithForcedSplits(
         const failed = (
           stage: DirectDomainOverTimeFailure['stage'],
           recorded: LeafFeature = here,
-        ): MaterializeOverTimeResult => ({
-          kind: 'failed',
-          failure: { at: atTime, leaf: recorded, stage },
-        });
+        ): MaterializeOverTimeResult => {
+          const contact = stageMayComeFromMidEdge(stage)
+            ? findMidEdgeContact(recorded, forest, childIds, store)
+            : undefined;
+          return {
+            kind: 'failed',
+            failure: { at: atTime, leaf: recorded, stage, ...(contact === undefined ? {} : { contact }) },
+          };
+        };
         const leaf = features.find((f) => f.id === targetId);
         if (leaf === undefined || leaf.kind !== FEATURE_KIND.Leaf) return failed('resolve'); // 守り。
 

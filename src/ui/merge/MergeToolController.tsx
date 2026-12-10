@@ -33,7 +33,7 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId } from '../../domain/ids';
-import type { MergeSnapshot, MergeIdPorts } from '../../domain/merge/index';
+import type { MergeLaterAnchors, MergeSnapshot, MergeIdPorts } from '../../domain/merge/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildMergeHighlight } from '../../render/reaffiliation-batch';
@@ -111,8 +111,16 @@ export interface MergeToolControllerProps<S> {
    * `gainingParentId` は結果の地物を下位領域に得る既にある地物。年の計算は確定と同じ（ホストが渡す）。
    */
   readonly emptiedNotice?:
-    | ((targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined) => readonly string[])
+    | ((
+        targetIds: readonly FeatureId[],
+        gainingParentId: FeatureId | undefined,
+        laterAnchors: MergeLaterAnchors,
+      ) => readonly string[])
     | undefined;
+  /**
+   * 結合で消える地物の後の年の錨の一覧の行（B218）。後の年の錨が無ければ空。数え方は確定と同じ（ホストが渡す）。
+   */
+  readonly laterAnchorsNotice?: ((targetIds: readonly FeatureId[]) => readonly string[]) | undefined;
   /** U13 process-start adapter (host-bound; createLiveMergeBinding). */
   readonly startProcess: StartMergeProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
@@ -531,8 +539,16 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     () =>
       hostEmptiedNotice === undefined
         ? undefined
-        : (gainingParentId: FeatureId | undefined) => hostEmptiedNotice(merge.targetIds, gainingParentId),
+        : (gainingParentId: FeatureId | undefined, laterAnchors: MergeLaterAnchors) =>
+            hostEmptiedNotice(merge.targetIds, gainingParentId, laterAnchors),
     [hostEmptiedNotice, merge.targetIds],
+  );
+  // 一覧は対象が決まった後（ダイアログを開いている間）だけ数える。
+  const hostLaterAnchorsNotice = props.laterAnchorsNotice;
+  const choosing = merge.flow === MERGE_FLOW.Choosing;
+  const laterAnchorLines = useMemo<readonly string[]>(
+    () => (choosing && hostLaterAnchorsNotice !== undefined ? hostLaterAnchorsNotice(merge.targetIds) : []),
+    [choosing, hostLaterAnchorsNotice, merge.targetIds],
   );
 
   if (merge.flow === MERGE_FLOW.Idle) return null;
@@ -566,6 +582,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
             ? { parentAbsenceNotice: (parentId: FeatureId) => props.parentAbsenceNotice?.(parentId, []) ?? null }
             : {})}
           {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
+          laterAnchorLines={laterAnchorLines}
           onConfirm={merge.confirmWith}
           onCancel={merge.cancelChoose}
         />
