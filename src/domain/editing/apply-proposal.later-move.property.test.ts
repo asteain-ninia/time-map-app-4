@@ -2,9 +2,9 @@
 // 後の錨の記録された座標はそのままで、隣との共有は（その頂点を引き続けている間は）本当に動く年まで続く
 // （B136 の直しへの GPT の審査 1〜3 回目。合成の形の単体テストは `apply-proposal.neighbour-anchors.test.ts`）。
 //
-// 形: A=(0,0)-(10,10)。右の辺 s1–s2 を B=(10,0)-(20,10) と、下の辺 a0–s1 を線 L（l0, a0, s1, l3）と、
+// 形: A=(0,0)-(10,10)。右の辺 s1–s2 を B=(10,0)-(20,10) と、下の辺 a0–s1 を隣の面 L（l0, a0, s1, l3）と、
 // 上の辺 a3–s2 を集約地物 G の子 C=(0,10)-(10,20)（G の錨の中身に埋まる）と共有する。無作為に、A に
-// 二つ目の領土 [-10,0]×[-10,0] を足し、その接点 (0,0) を a0 とは別の id q で引かせ、線 L2（a0, u, q）に
+// 二つ目の領土 [-10,0]×[-10,0] を足し、その接点 (0,0) を a0 とは別の id q で引かせ、隣の面 L2（a0, u, q）に
 // 同じ座標の別 id 2 つを引かせる。後の年 y1 < y2 < y3 に、頂点のうち無作為に選んだものが同じ id のまま
 // 1 回だけ動き、無作為にその後の年に元の座標へ戻る（共有する頂点はそれを引く履歴の全部で同じ年に同じだけ
 // 動く。戻るのも同じ）。各履歴は y1〜y3 の無作為な
@@ -23,7 +23,6 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   createAggregateFeature,
   createLeafFeature,
-  createLineFeature,
   referencedVertexIds,
   type Feature,
 } from '../feature';
@@ -57,7 +56,7 @@ const A_IDS = ['a0', 's1', 's2', 'a3'] as const;
 const A2_IDS = ['m0', 'm1', 'q', 'm3'] as const; // 二つ目の領土。q は a0 と同じ座標の別 id。
 const B_IDS = ['s1', 'b1', 'b2', 's2'] as const;
 const L_IDS = ['l0', 'a0', 's1', 'l3'] as const;
-const L_BARE_IDS = ['l0', 'l3'] as const; // 共有頂点を引かない中間の錨
+const L_BARE_IDS = ['l0', 'l1', 'l3'] as const; // 共有頂点を引かない中間の錨
 const L2_IDS = ['a0', 'u', 'q'] as const;
 const C_IDS = ['a3', 's2', 'c2', 'c3'] as const;
 const MOVABLE = ['a0', 's1', 's2', 'a3', 'b1', 'b2', 'q', 'c2'] as const;
@@ -69,6 +68,7 @@ const BASE: Record<string, [number, number]> = {
   b1: [20, 0],
   b2: [20, 10],
   l0: [-5, -5],
+  l1: [5, -10],
   l3: [15, -5],
   m0: [-10, -10],
   m1: [0, -10],
@@ -120,15 +120,6 @@ function leafOf(id: string, name: string, ids: readonly string[], parentId?: Fea
     COLOR,
     createShape([ring(`${id}-r`, ids)]),
     parentId === undefined ? {} : { parentId },
-  );
-}
-
-function lineOf(id: string, name: string, ids: readonly string[]): Feature {
-  return createLineFeature(
-    asFeatureId(id),
-    createBasicAttributes(name, 0, 3000),
-    COLOR,
-    ids.map((x) => asVertexId(x)),
   );
 }
 
@@ -243,10 +234,10 @@ const worldArb: fc.Arbitrary<World> = fc
     const lSpecs: AnchorSpec[] = [0, ...lYears].map((year) => {
       const movesHere = L_IDS.some((id) => changesAt(schedule.get(id), year));
       if (year === lBareYear && !movesHere) {
-        const spec: AnchorSpec = { year, ids: L_BARE_IDS, make: (n) => [lineOf('L', n, L_BARE_IDS)] };
+        const spec: AnchorSpec = { year, ids: L_BARE_IDS, make: (n) => [leafOf('L', n, L_BARE_IDS)] };
         return lBare?.gap === true ? { ...spec, end: year + 20 } : spec;
       }
-      return { year, ids: L_IDS, make: (n) => [lineOf('L', n, L_IDS)] };
+      return { year, ids: L_IDS, make: (n) => [leafOf('L', n, L_IDS)] };
     });
 
     const gId = asFeatureId('G');
@@ -262,7 +253,7 @@ const worldArb: fc.Arbitrary<World> = fc
       historyOf('G', simple(C_IDS, gMake, gAnchors), schedule, null),
     ];
     if (two) {
-      histories.push(historyOf('L2', simple(L2_IDS, (n) => [lineOf('L2', n, L2_IDS)], l2Anchors), schedule, null));
+      histories.push(historyOf('L2', simple(L2_IDS, (n) => [leafOf('L2', n, L2_IDS)], l2Anchors), schedule, null));
     }
     return { root: project(histories), t, years };
   });
@@ -289,9 +280,8 @@ function coordKeysOf(f: Feature, store: VertexStore): string[] {
   return referencedVertexIds(f).map((id) => vertexCoordKey(getVertex(store, id)!.coordinate));
 }
 
-/** 地物の輪・線ごとの頂点 id の並び（輪は閉じる）。 */
+/** 地物の輪ごとの頂点 id の並び（輪は閉じる）。 */
 function containersOf(f: Feature): { readonly ids: readonly VertexId[]; readonly closed: boolean }[] {
-  if (f.kind === 'line') return [{ ids: f.vertexIds, closed: false }];
   if (f.kind === 'leaf') return f.shape.rings.map((r) => ({ ids: r.vertexIds, closed: true }));
   return [];
 }
@@ -306,7 +296,7 @@ function distanceToSegment(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoord
 }
 
 /**
- * 後の錨に足された点（切り口）は、その錨の辺の上にある（B145）: 元に無い点は、輪・線の並びで前後の
+ * 後の錨に足された点（切り口）は、その錨の辺の上にある（B145）: 元に無い点は、輪の並びで前後の
  * 元の点を結ぶ辺の上に乗っている（その錨の形を変えない）。
  */
 function assertAddedPointsOnEdges(
@@ -484,7 +474,7 @@ function laterEntries(h: FeatureHistory, t: number): AnchorEntry[] {
   return h.series.entries.filter((e) => e.start.year > t);
 }
 
-describe('後の錨で頂点が動く・名前だけ変わる・線や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
+describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
   it('分ける: ばらつき無し、後の錨の座標はそのまま、隣との共有は継承先の次の錨の手前まで続く', () => {
     fc.assert(
       fc.property(worldArb, fc.integer({ min: 2, max: 8 }), ({ root, t, years }, cutX) => {

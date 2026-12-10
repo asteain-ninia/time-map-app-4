@@ -739,13 +739,11 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     expect(two.command.undo(s).state).toBe(one);
   });
 
-  it('2 人目が親の外へはみ出し、外の角だけを後の年に動く線の端へ吸着: 直轄領から削る形は 1000 年も 1100 年も同じなので、直轄領の錨は 1000 年の 1 本のまま（B208）', () => {
-    // 線 M は親の外。端 m1 は 1100 年に (50,15) → (52,15) へ動く（どちらも親の東の辺 lon=40 の外）。
+  it('2 人目が親の外へはみ出し、外の角だけを後の年に動く外の面の角へ吸着: 直轄領から削る形は 1000 年も 1100 年も同じなので、直轄領の錨は 1000 年の 1 本のまま（B208）', () => {
+    // 面 M は親の外の三角。西の角 m1 は 1100 年に (50,15) → (52,15) へ動く（どちらも親の東の辺 lon=40 の外）。
     const M = asFeatureId('M');
-    const lineM = (lon: number) => ({
-      feature: createLineFeature(M, createBasicAttributes('M', 1000, 1000), COLOR, [asVertexId('m0'), asVertexId('m1')]),
-      vertices: [createVertex(asVertexId('m0'), { lon: 60, lat: 15 }), createVertex(asVertexId('m1'), { lon, lat: 15 })],
-    });
+    const faceM = (lon: number) =>
+      faceWithIds('M', [['m1', lon, 15], ['m0', 60, 10], ['m2', 60, 20]], 1000);
     const mHistory: FeatureHistory = {
       featureId: M,
       series: {
@@ -753,7 +751,7 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
           [1000, 50],
           [1100, 52],
         ].map(([year, lon]) => {
-          const piece = lineM(lon!);
+          const piece = faceM(lon!);
           return createAnchorEntry(
             createAnchor(asAnchorId(`a-M-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
             Y(year!),

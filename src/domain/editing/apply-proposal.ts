@@ -629,7 +629,7 @@ function nextEntryStartAfter(
  *   だけを新しい id へ付け替える（{@link repointSnapshotWhereUnmoved}）。座標が違う錨（記録された
  *   歴史でその頂点が動いている。付け替えると同じ id の体が年ごとに食い違う）では付け替えず、
  *   その先の錨で元の座標に戻っていれば、そこでまた付け替える。
- * - **切り口**: 切られた辺の両端（古い id か新しい id）が続けて並ぶ輪・線へ、切り口の点を入れる
+ * - **切り口**: 切られた辺の両端（古い id か新しい id）が続けて並ぶ輪へ、切り口の点を入れる
  *   （T の時点と同じ {@link insertSeamsIntoFeature}）。ただし **切り口がその錨の辺の途中に乗るときだけ**
  *   （{@link liesMidEdge}。B145）。端がその錨で辺の延長上でない所へ動いている、または延長上でも切り口が
  *   辺の外に出ているなら、入れると辺から外れた点ができて隣の形が変わる。切り口の点は片と同じ id で
@@ -637,7 +637,7 @@ function nextEntryStartAfter(
  *   その錨ではこの辺の共有をやめ、先の錨はまた錨ごとに見る（端が元に戻れば入る）。
  *   切り口は作り方からして分けた年に必ず辺の上にあるので、「辺の上に乗るか」で判定してよい
  *   （辺に足した頂点は辺の外にあることがあるので、別の判定を使う。{@link applyEdgeInsertToHistories}）。
- * - **その頂点・その辺を引かない錨は触らずに先へ進む**（B144。線が途中の錨で共有頂点を引かない、
+ * - **その頂点・その辺を引かない錨は触らずに先へ進む**（B144。隣が途中の錨で共有頂点を引かない、
  *   集約地物の途中の錨にその子が居ない、空白の期間を挟む）。以前は何も起きなかった錨で履歴ごと
  *   打ち切っていたので、後の錨で再び引くと同じ座標の別 id になって共有が切れた。頂点表に関係する
  *   id が 1 つも無い錨は、地物を歩かずに飛ばす（審査の指摘 4。後ろの錨の数に比例して遅くなっていた）。
@@ -683,7 +683,7 @@ function carrySplitIntoLaterAnchors(
     let features: readonly Feature[] = repointed.features;
     let store: VertexStore = repointed.store;
     let touched = repointed.touched;
-    // (b) 切り口: 両端が続けて並び、切り口がその錨の辺の上に乗る輪・線へ（T の時点と同じ並べ方）。
+    // (b) 切り口: 両端が続けて並び、切り口がその錨の辺の上に乗る輪へ（T の時点と同じ並べ方）。
     for (const { group, startIds, endIds, seamIds } of seamEdges) {
       const takes = features.some(
         (f) => f.id !== inheritorId && featureHasSharedEdge(f, startIds, endIds, seamIds),
@@ -968,7 +968,7 @@ function remapVertexStore(
   // 元の錨に無い id の体だけを足す（新しい id が体を持つように）。元の錨にある id の体はその錨の
   // 記録のまま: `splitVertices` には座標の変わらない元の頂点の体も混じる（B136 で使い回すようになった）
   // ので、上書きすると、後ろの錨でその頂点が別の座標へ動いている記録を分けた年の座標へ巻き戻して
-  // しまう（GPT の再審査 1。線が共有する 2 点のうち片方だけ付け替える錨で、もう片方が戻った）。
+  // しまう（GPT の再審査 1。隣が共有する 2 点のうち片方だけ付け替える錨で、もう片方が戻った）。
   const byId = new Map(base.byId);
   for (const v of splitVertices) if (!byId.has(v.id)) byId.set(v.id, v);
   return pruneVertexStore({ byId }, features);
@@ -1159,8 +1159,10 @@ function insertSeamsIntoNeighbour(
 }
 
 /**
- * True iff a feature has a container whose consecutive pair cites the endpoint ids and
+ * True iff a LEAF feature has a ring whose consecutive pair cites the endpoint ids and
  * whose edge is not already fully cut (at least one of the edge's seam ids is missing).
+ * Only areas take a split's seams: the split target is always an area, and an area's
+ * vertices are shared with areas only (FR-30), so a line never holds its edge.
  */
 function featureHasSharedEdge(
   feature: Feature,
@@ -1168,17 +1170,18 @@ function featureHasSharedEdge(
   endIds: ReadonlySet<VertexId>,
   seamIds: ReadonlySet<VertexId>,
 ): boolean {
-  for (const { ids, closed } of vertexIdLists(feature)) {
-    if (edgeIndexFor(ids, startIds, endIds, seamIds, closed) >= 0) return true;
-  }
-  return false;
+  if (feature.kind !== FEATURE_KIND.Leaf) return false;
+  return feature.shape.rings.some(
+    (ring) => edgeIndexFor(ring.vertexIds, startIds, endIds, seamIds, true) >= 0,
+  );
 }
 
 /**
- * Insert all of an edge's seam ids into the matching edge of every container of a
+ * Insert all of an edge's seam ids into the matching edge of every ring of a LEAF
  * feature, ordered along the edge by each seam's distance from the edge start. The
  * vertex store resolves the matched endpoint + already-present node coordinates so the
- * seams are spliced in the geometrically correct sequence (FR-95). Pure.
+ * seams are spliced in the geometrically correct sequence (FR-95). Any other feature is
+ * returned unchanged (see {@link featureHasSharedEdge}). Pure.
  */
 function insertSeamsIntoFeature(
   feature: Feature,
@@ -1188,47 +1191,28 @@ function insertSeamsIntoFeature(
   store: VertexStore,
   pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[],
 ): Feature {
+  if (feature.kind !== FEATURE_KIND.Leaf) return feature;
   const seamIds = new Set(seams.map((s) => s.vertex.id));
-  // `pick` があれば、見つけた辺の両端（その輪・線が引く id）で、その辺の上に乗る切り口だけを選ぶ
+  // `pick` があれば、見つけた辺の両端（その輪が引く id）で、その辺の上に乗る切り口だけを選ぶ
   // （後ろの錨では端が動いていることがある。B145。同じ辺の切り口は 1 つずつ選ぶ。GPT の審査 1）。
-  // 1 つも乗らない輪・線には入れない。
-  const edgeAt = (ids: readonly VertexId[], closed: boolean): { idx: number; seams: readonly SeamInsertion[] } => {
-    const idx = edgeIndexFor(ids, startIds, endIds, seamIds, closed);
+  // 1 つも乗らない輪には入れない。
+  const edgeAt = (ids: readonly VertexId[]): { idx: number; seams: readonly SeamInsertion[] } => {
+    const idx = edgeIndexFor(ids, startIds, endIds, seamIds, true);
     if (idx < 0 || pick === undefined) return { idx, seams };
     const picked = pick(ids[idx]!, ids[(idx + 1) % ids.length]!);
     return picked.length === 0 ? { idx: -1, seams } : { idx, seams: picked };
   };
-  switch (feature.kind) {
-    case FEATURE_KIND.Line: {
-      // A line is an OPEN polyline: it has no wrap-around last->first edge, so the
-      // seam may only land on a real interior edge (closed = false). Treating it as a
-      // ring would splice the seam onto a phantom closing edge and corrupt the line.
-      const at = edgeAt(feature.vertexIds, false);
-      if (at.idx < 0) return feature;
-      return withLineVertexIds(
-        feature as LineFeature,
-        spliceSeamsAfter(feature.vertexIds, at.idx, at.seams, store),
-      ) as Feature;
-    }
-    case FEATURE_KIND.Leaf: {
-      const rings = (feature as LeafFeature).shape.rings;
-      let changed = false;
-      const nextRings: Ring[] = rings.map((ring) => {
-        const at = edgeAt(ring.vertexIds, true);
-        if (at.idx < 0) return ring;
-        changed = true;
-        const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
-        return ring.kind === RING_KIND.Territory
-          ? withTerritoryRingVertexIds(ring, ids)
-          : withHoleRingVertexIds(ring, ids);
-      });
-      return changed
-        ? (withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature)
-        : feature;
-    }
-    default:
-      return feature; // points / aggregates carry no edge.
-  }
+  let changed = false;
+  const nextRings: Ring[] = feature.shape.rings.map((ring) => {
+    const at = edgeAt(ring.vertexIds);
+    if (at.idx < 0) return ring;
+    changed = true;
+    const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
+    return ring.kind === RING_KIND.Territory
+      ? withTerritoryRingVertexIds(ring, ids)
+      : withHoleRingVertexIds(ring, ids);
+  });
+  return changed ? (withLeafShape(feature, createShape(nextRings)) as Feature) : feature;
 }
 
 /** A container's ordered vertexId list plus whether its last->first edge is real. */

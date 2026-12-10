@@ -109,7 +109,7 @@ export interface AggregateMovePlan {
   readonly leaves: readonly LeafFeature[];
   /** 動かす頂点。下位領域どうしだけで共有している頂点もここに入る。 */
   readonly movingVertexIds: readonly VertexId[];
-  /** 動かさない頂点。{@link leaves} が引く頂点のうち、外の地物もその年に引いているもの。 */
+  /** 動かさない頂点。{@link leaves} が引く頂点のうち、外の面情報もその年に引いているもの。 */
   readonly fixedVertexIds: readonly VertexId[];
   /** 動く頂点を 1 つ以上持つ末端地物の数（状態行が言う「動かした下位領域の数」）。 */
   readonly movedLeafCount: number;
@@ -119,7 +119,8 @@ export interface AggregateMovePlan {
  * 集約地物を動かす計画を立てる。`features` は **その年に居る地物の全部** を渡す（表示の絞り込みを
  * 通さない。隠している下位領域も下位領域なので動かす）。
  *
- * 「外」は下位の末端地物以外の、頂点を引くものの全部（面・線・点）。判定はその年の参照だけで見る。
+ * 「外」は下位の末端地物以外の面情報（末端地物）。面情報の頂点を共有できるのは面情報だけ（FR-30）
+ * なので、線情報・点情報は数えない。判定はその年の参照だけで見る。
  * 他の年の参照は見ない（後の年への座標の引き継ぎは `applyVertexCarryForward` の役目）。
  * 引いた地物が居ない・集約地物でないときは、中身が空の計画を返す。純粋。
  */
@@ -140,7 +141,7 @@ export function planAggregateMove(
   }
   const outside = new Set<VertexId>();
   for (const feature of features) {
-    if (leafIds.has(feature.id)) continue;
+    if (feature.kind !== FEATURE_KIND.Leaf || leafIds.has(feature.id)) continue;
     for (const id of referencedVertexIds(feature)) outside.add(id);
   }
   const moving: VertexId[] = [];
