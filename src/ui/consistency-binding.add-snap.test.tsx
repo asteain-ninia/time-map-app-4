@@ -617,4 +617,56 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
       expect(citedAt(state, 'O', year), `${String(year)} 年`).toContain(nCorner);
     }
   });
+
+  // お手紙 file-zukan 2026-12-10 の指摘 4: 分割は、新しくできた地物が引かない角の名前を分けた年から先の全部の錨で替える。
+  // 分けた年より後の吸着したことの記録（分ける前に確定したもの）が古い名前のままだと、その記録を読む後追いが、
+  // 後から追加した地物を付いて行かせない。
+  it('後の年（1500 年）に継承先の角へ吸着してから、前の年（1200 年）に分割しても、吸着した角へ後から吸着した面は 1500 年から付いて行く', () => {
+    // 甲（K）: P の西の三角。角 k1 (-1,-1) を 1500 年に P の角 p0 (0,0) へ吸着する。
+    const Kw = face('K', [['k1', -1, -1], ['ka', -10, -5], ['kb', -10, 5]]);
+    const root = project([
+      history('P', [{ year: 1000, features: [P.feature], vertices: P.vertices }]),
+      history('K', [{ year: 1000, features: [Kw.feature], vertices: Kw.vertices }]),
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const snapToP = (r: DomainRoot): DomainRoot => {
+      const snapshot: FeatureSnapshot = {
+        feature: Kw.feature,
+        vertices: [createVertex(asVertexId('k1'), { lon: -0.1, lat: -0.1 })],
+        sharePair: { dragged: asVertexId('k1'), target: asVertexId('p0') },
+      };
+      let n = 0;
+      const binding = createLiveShapeEditBinding(
+        {
+          getRoot: () => r,
+          nextVertexId: () => asVertexId(`snap-v-${String((n += 1))}`),
+          nextRingId: () => asRingId(`snap-r-${String((n += 1))}`),
+        },
+        UI_COMMAND_LABEL.VertexMove,
+      );
+      return committed(binding.startProcess(createEditProposal(Kw.feature.id, timePointYear(1500), snapshot))).state;
+    };
+    // 乙（O）: 1300 年に甲の角 k1 へ吸着した、南西の三角。
+    const O = face('O', [['k1', -1, -1], ['o1', -5, -10], ['o2', 2, -10]]);
+    const addO = (r: DomainRoot): DomainRoot => {
+      const snapshot: AddSnapshot = {
+        feature: O.feature,
+        vertices: O.vertices,
+        sharedCandidateIds: new Map([[asVertexId('k1'), asFeatureId('K')]]),
+      };
+      return committed(bindingFor(r).startProcess(createEditProposal(O.feature.id, timePointYear(1300), snapshot))).state;
+    };
+    // 先に追加した場合: 乙を足す → 1500 年に吸着 → 1200 年に分割。
+    const first = splitSouth(snapToP(addO(root)));
+    // 最後に追加した場合: 1500 年に吸着 → 1200 年に分割 → 乙を足す。
+    const last = addO(splitSouth(snapToP(root)));
+    expect(issuesAfterReload(last)).toEqual([]);
+    const kCorner = cornerAt(last, 'K', 1500, 0, 0);
+    expect(kCorner).toBeDefined();
+    expect(cornerAt(first, 'O', 1500, 0, 0)).toBe(cornerAt(first, 'K', 1500, 0, 0));
+    expect(citedAt(last, 'O', 1500)).toContain(kCorner);
+    // 採番の順が違うので、新しい id の番号は比べず座標で比べる。
+    const coordinates = (r: DomainRoot) => citedAt(r, 'O', 1500).map((v) => v.split('@')[1]);
+    expect(coordinates(last)).toEqual(coordinates(first));
+  });
 });

@@ -624,12 +624,41 @@ export function applySplitProposal(
   //   （形は変わらない）。
   histories = carrySplitIntoLaterAnchors(histories, snapshot, vertices, anchorTime, calendar);
 
+  // 6. **分けた年から先の吸着したことの記録も、同じ名前の替え方で替える**（お手紙 file-zukan 2026-12-10 の指摘 4）。
+  // 手順 5 は、新しくできた地物が引かない 1 対 1 の付け替え（`rename`）を、分けた年から先の全部の錨で座標によらず
+  // 行う。その年より後の記録（分ける前に確定した吸着）が古い名前のままだと、後追い（`vertexTracksAfter`）は
+  // 吸着先をその年に引く記録を見つけられず、前の年に吸着した地物を後から足したときに付いて行かせない。
+  // 座標が同じ錨だけの付け替え（`unmovedOnly`）は錨ごとに違うので、記録 1 行では表せず、替えない（`docs/現状.md`
+  // の B213 の残りの (オ) の採らなかった案と同じ理由）。
+  const { rename } = partitionSplitRemap(snapshot.vertexRemap, snapshot.newFeatures ?? [snapshot.newFeature]);
+  const renamed = withSnapMarksRenamedFrom(withHistories(root, histories), rename, anchorTime, calendar);
+
   // 7. 新しい片の上位領域の子の並びを揃える（F7）。
-  return syncParentsOfNewFeatures(
-    withHistories(root, histories),
-    snapshot.newFeatures ?? [snapshot.newFeature],
-    calendar,
-  );
+  return syncParentsOfNewFeatures(renamed, snapshot.newFeatures ?? [snapshot.newFeature], calendar);
+}
+
+/**
+ * 吸着したことの記録のうち `from` の年から先のものの頂点を、`rename` で名前だけ替えたプロジェクト（分割の手順 6）。
+ * 替える記録が無ければ `root` をそのまま返す。純関数。
+ */
+function withSnapMarksRenamedFrom(
+  root: DomainProject,
+  rename: VertexRemap,
+  from: TimePoint,
+  calendar: Calendar,
+): DomainProject {
+  const marks = root.snapMarks;
+  if (marks === undefined || rename.size === 0) return root;
+  let changed = false;
+  const next = marks.map((mark) => {
+    if (compareTime(mark.at, from, calendar) < 0) return mark;
+    const markFrom = rename.get(mark.from) ?? mark.from;
+    const markTo = rename.get(mark.to) ?? mark.to;
+    if (markFrom === mark.from && markTo === mark.to) return mark;
+    changed = true;
+    return { at: mark.at, from: markFrom, to: markTo };
+  });
+  return changed ? { ...root, snapMarks: next } : root;
 }
 
 /**
