@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest';
+
+import { FEATURE_KIND, type Feature, type LeafFeature } from '../../src/domain/feature';
+import { asVertexId } from '../../src/domain/ids';
+import { serialize, type DomainProject } from '../../src/domain/persistence/index';
+import { createVertex, createVertexStore } from '../../src/domain/vertex';
+import { buildTmap } from '../../src/shell/io/tmap';
+
+import { buildSampleProject, SampleBuildError } from './build';
+import { parseSampleDefinition } from './definition';
+import type { GeoJsonCollection, GeoJsonFeature } from './geojson';
+import { checkSampleTopology, TOPOLOGY_PROBLEM } from './topology';
+import { verifySampleBytes } from './verify';
+
+/** 見出しだけの 2:1 の PNG（アプリの下絵の関門は見出しの寸法だけを見る）。 */
+function tinyPng(): Uint8Array {
+  const b = new Uint8Array(33);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  b.set([0, 0, 0, 4, 0, 0, 0, 2, 8, 2, 0, 0, 0], 16);
+  return b;
+}
+
+type Ring = [number, number][];
+function polygonFeature(name: string, ...polys: Ring[][]): GeoJsonFeature {
+  const close = (r: Ring): Ring => [...r, r[0]!];
+  return {
+    type: 'Feature',
+    properties: { NAME: name },
+    geometry: { type: 'MultiPolygon', coordinates: polys.map((p) => p.map(close)) },
+  };
+}
+const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+];
+function collection(...features: GeoJsonFeature[]): GeoJsonCollection {
+  return { type: 'FeatureCollection', features };
+}
+
+function def(features: unknown[]) {
+  return parseSampleDefinition({
+    id: 't',
+    title: 't',
+    projectName: 't',
+    timeline: { min: 1900, max: 2000 },
+    sources: { s: 'ne_10m_admin_0_countries' },
+    features,
+  });
+}
+const area = (id: string, names: string[], extra: Record<string, unknown> = {}) => ({
+  kind: 'area',
+  id,
+  name: id,
+  from: 1950,
+  parts: names.map((n) => ({ source: 's', where: { NAME: n } })),
+  ...extra,
+});
+
+function bytesOf(project: DomainProject): Uint8Array {
+  return buildTmap({ manifest: serialize(project), baseMapImage: tinyPng() });
+}
+
+function leaf(project: DomainProject, id: string): { feature: LeafFeature; history: DomainProject['histories'][number] } {
+  const history = project.histories.find((h) => h.featureId === id)!;
+  const feature = history.series.entries[0]!.anchor.snapshot.features.find((f) => f.id === id) as Feature;
+  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error('not leaf');
+  return { feature, history };
+}
+
+const TWO = collection(polygonFeature('A', [square(0, 0, 10, 10)]), polygonFeature('B', [square(10, 0, 20, 10)]));
+
+describe('見本の生成器', () => {
+  it('隣り合う面の境は同じ頂点 id を引き、各地物が自分の歴史の錨を持ち、読み直しても食い違い 0・揃え直し 0', () => {
+    const d = def([
+      { kind: 'aggregate', id: 'u', name: '連邦', from: 1950 },
+      area('a', ['A'], { parent: 'u' }),
+      area('b', ['B'], { parent: 'u' }),
+    ]);
+    const { project } = buildSampleProject(d, { s: TWO });
+    const a = leaf(project, 'a').feature.shape.rings[0]!.vertexIds;
+    const b = leaf(project, 'b').feature.shape.rings[0]!.vertexIds;
+    expect(a.filter((v) => b.includes(v))).toHaveLength(2);
+    // 地物ごとに 1 本の歴史で、錨には持ち主だけが載る（B58 の揃った形）。
+    expect(project.histories.map((h) => h.featureId)).toEqual(['u', 'a', 'b']);
+    for (const h of project.histories) {
+      expect(h.series.entries[0]!.anchor.snapshot.features.map((f) => f.id)).toEqual([h.featureId]);
+    }
+    expect(project.baseMap.source).toBe('assets/basemap.img');
+    // 隣り合う面はパレットの違う色。
+    expect(leaf(project, 'a').feature.color.fillColor).not.toBe(leaf(project, 'b').feature.color.fillColor);
+    const report = verifySampleBytes(bytesOf(project), project);
+    expect(report).toMatchObject({ ok: true, recordsOutsideOwnSeries: 0, autoRealigned: 0, roundTripEqual: true, basemap: 'ok' });
+    expect(report.inconsistencies).toEqual([]);
+    expect(report.topology).toEqual([]);
+  });
+
+  it('複数の元の和を 1 つの面にし、集合演算が消した一直線上の点を挿し直して隣と共有する', () => {
+    // A∪B の上の辺 (0,10)-(20,10) の途中の (10,10) は和で消えるが、上の面 C が引いている。
+    const c = collection(
+      polygonFeature('A', [square(0, 0, 10, 10)]),
+      polygonFeature('B', [square(10, 0, 20, 10)]),
+      polygonFeature('C', [[[0, 10], [10, 10], [20, 10], [20, 20], [0, 20]]]),
+    );
+    const { project, log } = buildSampleProject(def([area('ab', ['A', 'B']), area('c', ['C'])]), { s: c });
+    expect(log.unioned).toEqual(['ab']);
+    const ab = leaf(project, 'ab').feature.shape.rings;
+    expect(ab).toHaveLength(1);
+    const cv = leaf(project, 'c').feature.shape.rings[0]!.vertexIds;
+    expect(ab[0]!.vertexIds.filter((v) => cv.includes(v))).toHaveLength(3);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+  });
+
+  it('±180 度で切れた面を継ぎ直し、全周する輪は +180 の頂点をずらして長い辺を刻む', () => {
+    const c = collection(
+      polygonFeature('R', [square(170, 60, 180, 70)], [square(-180, 60, -170, 70)]),
+      polygonFeature('ANT', [[[-180, -70], [-90, -72], [0, -70], [90, -72], [180, -70], [180, -90], [-180, -90]]]),
+    );
+    const { project, log } = buildSampleProject(def([area('r', ['R']), area('ant', ['ANT'])]), { s: c });
+    expect(log.stitched).toEqual(['r']);
+    expect(log.nudged).toEqual(['ant']);
+    expect(leaf(project, 'r').feature.shape.rings).toHaveLength(1);
+    const report = verifySampleBytes(bytesOf(project), project);
+    expect(report.inconsistencies).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
+  it('集約地物の 3 段・点情報・刻んだ線情報を書ける', () => {
+    const c = collection(
+      ...TWO.features,
+      { type: 'Feature', properties: { NAME: 'P' }, geometry: { type: 'Point', coordinates: [5, 5] } },
+    );
+    const d = def([
+      { kind: 'aggregate', id: 'top', name: '共同体', from: 1950 },
+      { kind: 'aggregate', id: 'mid', name: '連邦', from: 1950, parent: 'top' },
+      area('a', ['A'], { parent: 'mid' }),
+      area('b', ['B'], { parent: 'mid' }),
+      { kind: 'point', id: 'p', name: '都', from: 1950, at: { source: 's', where: { NAME: 'P' } } },
+      { kind: 'line', id: 'l', name: '南緯 60 度', from: 1950, path: [[-180, -60], [179, -60]], stepDeg: 5 },
+    ]);
+    const { project } = buildSampleProject(d, { s: c });
+    const line = project.histories.find((h) => h.featureId === 'l')!.series.entries[0]!.anchor.snapshot.features[0]!;
+    expect(line.kind === FEATURE_KIND.Line && line.vertexIds.length).toBeGreaterThan(70);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+  });
+
+  it('自分と交わる輪を断る（アプリの読み込みの検査は見ない。B323）', () => {
+    const c = collection(polygonFeature('X', [[[0, 0], [10, 10], [10, 0], [0, 10]]]));
+    expect(() => buildSampleProject(def([area('x', ['X'])]), { s: c })).toThrow(SampleBuildError);
+  });
+
+  it('定義の誤りを読み込みで断る', () => {
+    expect(() => def([area('a', ['A'], { parent: 'nope' })])).toThrow(/上位領域/);
+    expect(() =>
+      parseSampleDefinition({ id: 't', title: 't', projectName: 't', timeline: { min: 0, max: 1 }, sources: { s: 'nope' }, features: [] }),
+    ).toThrow(/元データの鍵/);
+  });
+});
+
+describe('生成器の形の検査（わざと壊した入力）', () => {
+  it('座標が同じで id が違う頂点を拾い、確かめが通らない', () => {
+    const { project } = buildSampleProject(def([area('a', ['A']), area('b', ['B'])]), { s: TWO });
+    const { feature, history } = leaf(project, 'b');
+    const shared = feature.shape.rings[0]!.vertexIds.find((v) => leaf(project, 'a').feature.shape.rings[0]!.vertexIds.includes(v))!;
+    const entry = history.series.entries[0]!;
+    const body = entry.anchor.snapshot.vertices.byId.get(shared)!;
+    const fresh = createVertex(asVertexId('v-fresh'), body.coordinate);
+    const ring = feature.shape.rings[0]!;
+    const broken: Feature = {
+      ...feature,
+      shape: { rings: [{ ...ring, vertexIds: ring.vertexIds.map((v) => (v === shared ? fresh.id : v)) }] },
+    };
+    const store = createVertexStore([...[...entry.anchor.snapshot.vertices.byId.values()].filter((v) => v.id !== shared), fresh]);
+    const brokenProject: DomainProject = {
+      ...project,
+      histories: project.histories.map((h) =>
+        h !== history
+          ? h
+          : { ...h, series: { entries: [{ ...entry, anchor: { ...entry.anchor, snapshot: { features: [broken], vertices: store } } }] } },
+      ),
+    };
+    expect(checkSampleTopology(brokenProject).map((p) => p.kind)).toContain(TOPOLOGY_PROBLEM.SameCoordinateDifferentId);
+    expect(verifySampleBytes(bytesOf(brokenProject), brokenProject).ok).toBe(false);
+  });
+
+  it('境の片側にしか無い頂点（T 字の継ぎ目）を拾い、確かめが通らない', () => {
+    const c = collection(
+      polygonFeature('A', [[[0, 0], [10, 0], [10, 5], [10, 10], [0, 10]]]),
+      polygonFeature('B', [square(10, 0, 20, 10)]),
+    );
+    const { project } = buildSampleProject(def([area('a', ['A']), area('b', ['B'])]), { s: c });
+    const problems = checkSampleTopology(project);
+    expect(problems.map((p) => p.kind)).toEqual([TOPOLOGY_PROBLEM.TJunction]);
+    expect(problems[0]!.featureIds).toEqual(['a', 'b']);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(false);
+  });
+});

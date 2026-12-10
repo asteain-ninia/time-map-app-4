@@ -28,3 +28,7 @@ _*.json
 # UI 再設計の調査スクショ（358 枚・数十 MB。文書からパスで参照するだけなので追跡しない）
 docs/ui-redesign/調査/shots/
 docs/ui-redesign/調査/*/shots/
+
+# マニュアルの見本: 取り寄せた元データと生成した .gimoza（npm run manual:sample で作り直せる）
+manual/.cache/
+manual/out/

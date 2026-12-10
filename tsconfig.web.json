@@ -9,6 +9,7 @@
     "src/domain/**/*.ts",
     "src/render/**/*.ts",
     "src/ui/**/*.ts",
-    "src/ui/**/*.tsx"
+    "src/ui/**/*.tsx",
+    "manual/tools/**/*.ts"
   ]
 }
