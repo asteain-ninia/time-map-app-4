@@ -1,0 +1,85 @@
+{
+  "id": "08-japan-capitals",
+  "title": "日本の都の移り変わり（藤原京から平安京まで）",
+  "projectName": "見本 08 日本の都の移り変わり",
+  "timeline": { "min": 690, "max": 2000 },
+  "sources": {},
+  "features": [
+    { "kind": "point", "id": "fujiwara", "name": "藤原京", "kindLabel": "都", "from": 694, "to": 710, "at": [135.807222, 34.502222] },
+    { "kind": "point", "id": "heijo", "name": "平城京", "kindLabel": "都", "from": 710, "at": [135.795556, 34.691111] },
+    { "kind": "point", "id": "kuni", "name": "恭仁京", "kindLabel": "都", "from": 740, "to": 744, "at": [135.862778, 34.765556] },
+    { "kind": "point", "id": "naniwa", "name": "難波京", "kindLabel": "都", "from": 744, "to": 745, "at": [135.523278, 34.680653] },
+    { "kind": "point", "id": "nagaoka", "name": "長岡京", "kindLabel": "都", "from": 784, "to": 794, "at": [135.703167, 34.9435] },
+    { "kind": "point", "id": "heian", "name": "平安京", "kindLabel": "都", "from": 794, "at": [135.740069, 35.017961] }
+  ],
+  "references": [
+    {
+      "claim": "藤原京は 694〜710 年の都。座標は 34°30′08″N 135°48′26″E",
+      "source": "Wikipedia 英語版「Fujiwara-kyō」: \"Fujiwara-kyō (藤原京) was the Imperial capital of Japan for sixteen years, between 694 and 710.\"。座標は同じ記事の {{Coord|34|30|08|N|135|48|26|E}}",
+      "url": "https://en.wikipedia.org/wiki/Fujiwara-ky%C5%8D"
+    },
+    {
+      "claim": "平城京は 710〜740 年と 745〜784 年の都（途中で一度途切れて、また都になった）",
+      "source": "Wikipedia 英語版「Heijō-kyō」: \"Heijō-kyō … was the Capital of Japan during most of the Nara period, from 710 to 740 and again from 745 to 784.\"",
+      "url": "https://en.wikipedia.org/wiki/Heij%C5%8D-ky%C5%8D"
+    },
+    {
+      "claim": "745 年に平城京へ都が戻り、784 年に長岡京へ移った（日本語の記事でも同じ）",
+      "source": "Wikipedia 日本語版「平城京」: 「恭仁京や難波京への遷都によって平城京は一時的に放棄されるが、745年（天平17年）には、再び平城京に遷都され、その後784年（延暦3年）、長岡京に遷都されるまで政治の中心地であった。」",
+      "url": "https://ja.wikipedia.org/wiki/%E5%B9%B3%E5%9F%8E%E4%BA%AC"
+    },
+    {
+      "claim": "平城京の点は平城宮の跡の座標 34°41′28″N 135°47′44″E",
+      "source": "Wikipedia 英語版「Heijō Palace」の {{coord|34|41|28|N|135|47|44|E}}",
+      "url": "https://en.wikipedia.org/wiki/Heij%C5%8D_Palace"
+    },
+    {
+      "claim": "恭仁京は 740〜744 年の都。座標は 34°45′56″N 135°51′46″E",
+      "source": "Wikipedia 英語版「Kuni-kyō」: \"Kuni-kyō … was the capital of Japan between 740 and 744\"、\"the capital was moved from Heijō-kyō by decree of Emperor Shōmu on December 15, 740.\"。座標は {{coord|34|45|56|N|135|51|46|E}}",
+      "url": "https://en.wikipedia.org/wiki/Kuni-ky%C5%8D"
+    },
+    {
+      "claim": "難波京は 744 年に都になり、次は紫香楽宮。座標は 34°40′50.35″N 135°31′23.8″E",
+      "source": "Wikipedia 英語版「Naniwa-kyō」の継承の表: before=Kuni-kyō、after=Shigaraki Palace、years=744。座標は {{coord|34|40|50.35|N|135|31|23.8|E}}",
+      "url": "https://en.wikipedia.org/wiki/Naniwa-ky%C5%8D"
+    },
+    {
+      "claim": "紫香楽宮は 745 年に都とされた（同じ 745 年に平城京へ戻ったので、見本では省いた）",
+      "source": "Wikipedia 英語版「Shigaraki Palace」: \"In 745, Kōka was officially proclaimed as the capital.\"",
+      "url": "https://en.wikipedia.org/wiki/Shigaraki_Palace"
+    },
+    {
+      "claim": "長岡京は 784〜794 年の都。座標は 34°56′36.6″N 135°42′11.4″E",
+      "source": "Wikipedia 英語版「Nagaoka-kyō」: \"Nagaoka-kyō (長岡京) was the capital of Japan from 784 to 794.\"。座標は {{coord|34|56|36.6|N|135|42|11.4|E}}",
+      "url": "https://en.wikipedia.org/wiki/Nagaoka-ky%C5%8D"
+    },
+    {
+      "claim": "平安京は 794 年に置かれた都。座標は 35°1′4.66″N 135°44′24.25″E",
+      "source": "Wikipedia 英語版「Heian-kyō」: \"Heian-kyō … was the imperial capital of Japan established by Emperor Kanmu in 794 in what is now Kyoto.\"。座標は {{Coord|35|1|4.66|N|135|44|24.25|E}}",
+      "url": "https://en.wikipedia.org/wiki/Heian-ky%C5%8D"
+    },
+    {
+      "claim": "天皇と政府は 1868〜1869 年に東京へ移ったが、都を移すと定めた詔は出ていない。今も東京を首都と直接定める法律は無い",
+      "source": "Wikipedia 英語版「Capital of Japan」: \"Kyoto served as the imperial capital from 794 until the Emperor and the government moved to Tokyo in 1868–1869, a move that was never formally proclaimed by edict.\"、\"No law currently in force directly designates Tokyo as the capital of Japan.\"",
+      "url": "https://en.wikipedia.org/wiki/Capital_of_Japan"
+    },
+    {
+      "claim": "1869 年に天皇が再び東京へ行き、東京城を皇城と改めた（録画で東京を置く年を 1869 年にした根拠）",
+      "source": "Wikipedia 英語版「Capital of Japan」: \"He returned to Kyoto at the end of the year and travelled to Tokyo again in 1869.\"、\"On the 28th day of the third month (9 May 1869), after his arrival, Tokyo Castle was renamed the Imperial Castle (皇城, kōjō).\"",
+      "url": "https://en.wikipedia.org/wiki/Capital_of_Japan"
+    },
+    {
+      "claim": "録画で置く東京の点は皇居の座標 35.6824°N 139.7527°E",
+      "source": "Wikipedia 英語版「Tokyo Imperial Palace」の {{coord|35.6824|139.7527}}",
+      "url": "https://en.wikipedia.org/wiki/Tokyo_Imperial_Palace"
+    }
+  ],
+  "notes": [
+    "点の座標は、Natural Earth に奈良などの点が無いため、Wikipedia の記事の座標（宮の跡）を度分秒から十進に直して書いた。",
+    "年は年ちょうどに丸めた。740 年の恭仁京への遷都は 12 月で、744 年の難波京、745 年の紫香楽宮と平城京への還都は同じ年の中で続く。紫香楽宮（745 年）は平城京へ戻った年と同じ年なので省いた。",
+    "難波京の終わり 745 年は、次の紫香楽宮が 745 年に都とされたことからの推定（難波京の記事には 744 年しか無い）。要確認。",
+    "始まりのファイルの平城京は 710 年から終わりなし。740〜745 年の途切れと 784 年の終わりは録画で付ける（scenario.md）。",
+    "東京へ移った年は 1868 年（江戸を東京と改めた年）と 1869 年（天皇が再び東京へ行き、そのまま留まった年）の両方の言い方がある。見本では 1869 年にし、都を定めた法令は無いことを説明のページに書く。",
+    "平安京の点は都としての平安京で、1869 年に終わらせる（京都という町が終わるのではない）。"
+  ]
+}
