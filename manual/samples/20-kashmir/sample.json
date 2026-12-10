@@ -52,7 +52,7 @@
       "kindLabel": "係争地",
       "parent": "china",
       "from": 1963,
-      "memo": "施政: 中国（1950 年代に道路を通し、1962 年の中印戦争の後も押さえる）。主張: インド（ラダックの一部として）。上位領域は実効支配を表し、どちらの主張が正しいかの判断ではない。",
+      "memo": "施政: 中国（1950 年代に中国が通した道路が、1962 年の中印戦争の引き金の 1 つになった）。主張: インド（ラダックの一部として）。上位領域は実効支配を表し、どちらの主張が正しいかの判断ではない。",
       "colorIndex": 3,
       "parts": [{ "source": "disputed", "where": { "BRK_A3": "B07" } }]
     },
@@ -63,7 +63,7 @@
       "kindLabel": "係争地",
       "parent": "china",
       "from": 1963,
-      "memo": "施政: 中国。1963-03-02 の中パ協定で、パキスタンは主張を取り下げた。主張: インド（この協定を認めていない）。上位領域は実効支配を表し、どちらの主張が正しいかの判断ではない。",
+      "memo": "施政: 中国。1963-03-02 の中パ協定で中国の側になった（パキスタンが手放したのは地図の上の主張だけだった、とする見方もある）。主張: インド（この協定を認めず、渓谷をジャンムー・カシミールに含める）。上位領域は実効支配を表し、どちらの主張が正しいかの判断ではない。",
       "colorIndex": 4,
       "parts": [{ "source": "disputed", "where": { "BRK_A3": "B06" } }]
     },
@@ -73,7 +73,7 @@
       "name": "シアチェン氷河",
       "kindLabel": "係争地",
       "from": 1963,
-      "memo": "停戦線の北の端（NJ9842）から先は、境が引かれていない。インドもパキスタンも自分の側だと言う。どちらの上位領域にも入れない（最上位に置く）。",
+      "memo": "停戦線の北の端（NJ9842）から先は、境が引かれていない。インドとパキスタンが争う。どちらの上位領域にも入れない（最上位に置く）。",
       "colorIndex": 2,
       "parts": [{ "source": "disputed", "where": { "BRK_A3": "B45" } }]
     },
@@ -116,7 +116,7 @@
       "name": "インドの主張の線（ギルギット・バルティスタン）",
       "kindLabel": "インドの主張",
       "from": 1963,
-      "parts": [{ "source": "claims", "where": { "NAME": "Indian claim", "BRK_A3": "B08" } }]
+      "parts": [{ "source": "claims", "where": { "NAME": "Indian claim", "BRK_A3": "B08", "FCLASS_IN": "International boundary (verify)" } }]
     },
     {
       "kind": "line",
@@ -169,7 +169,7 @@
       "url": "https://en.wikipedia.org/wiki/Line_of_Control"
     },
     {
-      "claim": "地図の形と線の出典: 面は Natural Earth v5.1.2 の ne_10m_admin_0_disputed_areas（BRK_A3 が B05・B09・B08・B07・B06・B45）。停戦線は ne_10m_admin_0_boundary_lines_land の FEATURECLA \"Line of control (please verify)\" のうち ne_id 1746709141・1746709127・1746709133（NJ9842 から南西へ）。主張の線は ne_10m_admin_0_boundary_lines_disputed_areas の NAME \"Indian claim\"（BRK_A3 が B07・B06・B09・B08）と \"Pakistani claim\"（B05）",
+      "claim": "地図の形と線の出典: 面は Natural Earth v5.1.2 の ne_10m_admin_0_disputed_areas（BRK_A3 が B05・B09・B08・B07・B06・B45）。停戦線は ne_10m_admin_0_boundary_lines_land の FEATURECLA \"Line of control (please verify)\" のうち ne_id 1746709141・1746709127・1746709133（NJ9842 から南西へ）。主張の線は ne_10m_admin_0_boundary_lines_disputed_areas の NAME \"Indian claim\"（BRK_A3 が B07・B06・B09・B08。B08 は FCLASS_IN が \"International boundary (verify)\" の地物だけ）と \"Pakistani claim\"（B05）",
       "source": "Natural Earth v5.1.2（manual/元データ.md）",
       "url": "https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson"
     }
@@ -182,6 +182,9 @@
     "形は全部、今の Natural Earth の係争地の層。1963 年の停戦線は、今の実効支配線で代用した（1972 年の線は 1949 年の線と細かい所のほかは同じ、と出典にある。1971 年の戦争で動いた所は描けない）。",
     "インドの州ジャンムー・カシミールは 2019 年にジャンムー・カシミールとラダックの 2 つの連邦直轄領に分かれた（Wikipedia の Line of Control は今の分け方を書くが、年月日は確かめていない＝要確認）。見本では扱わない。",
     "隣（インド・パキスタン・中国の係争していない土地）は置かない。国の単位の層と係争地の層は層が違い、並べると重なる・頂点が一致しない。",
+    "B08（ギルギット・バルティスタン）の \"Indian claim\" は 2 地物ある。42 点の方は FCLASS_IN・FCLASS_PK とも \"Admin-1 boundary\" で、ギルギット・バルティスタンとアーザード・カシミールの境（2 片が共有する 39 頂点と一致した）なので外した。インドの主張の線は、主張する側の FCLASS_IN が \"International boundary (verify)\" のものだけにした（パキスタンの主張の線は FCLASS_PK が同じ値）。",
+    "陸の境の線のうち ne_id 1746708757（FEATURECLA \"Line of control (please verify)\"、ジャンムーの南の 48 点。北緯 32.3〜32.8 度）は停戦線に入れなかった。実効支配線の南の端（東経 74.31 度・北緯 32.81 度）から東南へ延びる線で、インドの側の FCLASS_IN は \"International boundary (verify)\"、パキスタンの側の FCLASS_PK は \"Admin-1 boundary\" と、両側の見方が割れている。この区間をどう呼ぶかは出典で確かめていない（要確認）。",
+    "要件定義書 §6 は、線情報を「国境線は表さず」と定義する。この見本の停戦線と主張の線は、面の境の代わりではなく、境の上に重ねる注記の線として置く（面の境は面情報どうしの共有頂点が表す）。この使い方で用語集と食い違わないかは、所有者に聞く。",
     "主張の線は、各側が自分の国境だと言う線のうち、Natural Earth が係争地の片の外側に引いたもの。中国の主張の線（アクサイチンの西の端など）は、片どうしの境と重なるので線情報にしていない。デムチョクなど、カシミールの外の中印の係争地は置かない。",
     "地名は、施政している側の行政上の名前にした。もう一方の側が使う呼び名（例: インドはパキスタン側を「パキスタンの占領するカシミール」と呼ぶ）は、出典の英語版で原文を確かめられなかったので、作業メモには書いていない（要確認）。"
   ]
