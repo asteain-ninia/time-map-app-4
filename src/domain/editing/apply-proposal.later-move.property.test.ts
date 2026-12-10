@@ -36,7 +36,7 @@ import {
   toEditProposal,
 } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
-import { parentNone, propertyNew } from '../merge/decision';
+import { MERGE_LATER_ANCHORS, parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
@@ -349,8 +349,11 @@ function assertLaterAnchorsKeepCoordinates(
   after: DomainProject,
   t: number,
   until: number | null = null,
+  ended: ReadonlySet<FeatureId> = new Set(),
 ): void {
   for (const hb of before.histories) {
+    // 結合で消えて「結合した年で終わらせる」を選んだ地物は、後の年の錨ごと終わる（B218）ので見ない。
+    if (ended.has(hb.featureId)) continue;
     const ha = after.histories.find((h) => h.featureId === hb.featureId);
     expect(ha).toBeDefined();
     for (const eb of hb.series.entries) {
@@ -532,6 +535,34 @@ describe('後の錨で頂点が動く・名前だけ変わる・線や集約地�
           propertyDecision: propertyNew({ attributes: createBasicAttributes('結', 0, 3000), color: COLOR }),
           ids: makeIdPorts(),
           reusable: createVertexReuseCheck(root.histories, timePointYear(t), CAL),
+        });
+        if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
+        const after = applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(t)), CAL);
+        expect(divergenceCount(after)).toBe(0);
+        assertLaterAnchorsKeepCoordinates(root, after, t, null, new Set([asFeatureId('A'), asFeatureId('B')]));
+        const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
+        const times = [t, ...years, ...years.map((y) => y + 10), 2600];
+        assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
+        assertNoTJunctions(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
+      }),
+      { numRuns: 400 },
+    );
+  });
+
+  it('結ぶ（後の年の錨の年から再び現れる）: ばらつき無し、結んだ元の後の錨の座標もそのまま、隣との共有は本当に動く年まで続く', () => {
+    fc.assert(
+      fc.property(worldArb, ({ root, t, years }) => {
+        expect(divergenceCount(root)).toBe(0);
+        const w = at(root, t);
+        const built = buildMergeProposal({
+          features: w.features,
+          vertices: createVertexStore(w.vertices),
+          targetIds: [asFeatureId('A'), asFeatureId('B')],
+          parentDecision: parentNone,
+          propertyDecision: propertyNew({ attributes: createBasicAttributes('結', 0, 3000), color: COLOR }),
+          ids: makeIdPorts(),
+          reusable: createVertexReuseCheck(root.histories, timePointYear(t), CAL),
+          laterAnchors: MERGE_LATER_ANCHORS.Reappear,
         });
         if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
         const after = applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(t)), CAL);
