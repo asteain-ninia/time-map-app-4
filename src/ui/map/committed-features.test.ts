@@ -264,6 +264,73 @@ describe('buildCommittedFeatures', () => {
     if (line && line.kind === 'line') expect(line.points).toHaveLength(2);
   });
 
+  // B128 / 設計案 2026-11-08 §2.2 の案 A: 選んでいる地物の上位領域は、今の深さで描かれて
+  // いないときは枠線だけで示す（塗らない）。今の深さで描かれているものは選択によって覆われない。
+  describe('B128: 深さで開いている上位領域は枠線だけ', () => {
+    const aggColor = createColorInfo(true, '#abcdef', '#fedcba', '#012345');
+    function twoLevel(): DomainProject {
+      const a = squareLeaf('leaf-a', 'A州', 0, 0, 10);
+      const b = squareLeaf('leaf-b', 'B州', 20, 0, 10);
+      const agg = createAggregateFeature(
+        asFeatureId('agg-1'),
+        createBasicAttributes('共和国', 0, 100),
+        aggColor,
+        [asFeatureId('leaf-a'), asFeatureId('leaf-b')],
+      );
+      const aChild = { ...a.feature, parentId: asFeatureId('agg-1') } as Feature;
+      const bChild = { ...b.feature, parentId: asFeatureId('agg-1') } as Feature;
+      const anchor = createAnchor(
+        asAnchorId('agg-1-anc'),
+        createAnchorSnapshot([aChild, bChild, agg], createVertexStore([...a.vertices, ...b.vertices])),
+      );
+      const history: FeatureHistory = {
+        featureId: asFeatureId('agg-1'),
+        series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL),
+      };
+      return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+    }
+    const depth = (n: number): DisplayControlInput => ({
+      globalDepth: n,
+      focus: { originId: null, depth: 0, emphasize: false },
+    });
+    const sel = (id: string) => id as unknown as FeatureId;
+    const LEAF_FILL = 'rgba(16, 32, 48, 0.5)'; // 部品の色 #102030 × 塗りの不透明度 0.5
+    const LEAF_SELECTED = 'rgba(64, 80, 96, 0.75)'; // #405060 × 0.75
+    const TRANSPARENT = /^rgba\(\d+, \d+, \d+, 0\)$/;
+    const order = (drawn: readonly { id: string }[], id: string) => drawn.findIndex((f) => f.id === id);
+
+    it('深さ 1・州を選んでいる: 共和国は塗らずに枠線だけ、横の州は自分の色のまま、枠線は州より上', () => {
+      const drawn = buildCommittedFeatures(twoLevel(), timePointYear(0), sel('leaf-a'), depth(1));
+      const fills = drawnFeatureFills(drawn);
+      expect(fills['agg-1']).toMatch(TRANSPARENT);
+      expect(drawn.find((f) => f.id === 'agg-1')?.style.stroke).toBe('#012345');
+      expect(fills['leaf-b']).toBe(LEAF_FILL);
+      expect(fills['leaf-a']).toBe(LEAF_SELECTED);
+      expect(order(drawn, 'agg-1')).toBeGreaterThan(order(drawn, 'leaf-b'));
+      expect(order(drawn, 'agg-1')).toBeGreaterThan(order(drawn, 'leaf-a'));
+    });
+
+    it('深さ 1・共和国そのものを選んでいる: 共和国は枠線だけ（選択の色の枠）、州は両方とも自分の色', () => {
+      const drawn = buildCommittedFeatures(twoLevel(), timePointYear(0), sel('agg-1'), depth(1));
+      const fills = drawnFeatureFills(drawn);
+      expect(fills['agg-1']).toMatch(TRANSPARENT);
+      expect(drawn.find((f) => f.id === 'agg-1')?.style.stroke).toBe('#fedcba');
+      expect(fills['leaf-a']).toBe(LEAF_FILL);
+      expect(fills['leaf-b']).toBe(LEAF_FILL);
+      expect(order(drawn, 'agg-1')).toBeGreaterThan(order(drawn, 'leaf-a'));
+      expect(order(drawn, 'agg-1')).toBeGreaterThan(order(drawn, 'leaf-b'));
+    });
+
+    it('深さ 0・州を選んでいる: 共和国は今までどおり塗って描き、選んだ州を上に重ねる', () => {
+      const drawn = buildCommittedFeatures(twoLevel(), timePointYear(0), sel('leaf-a'), depth(0));
+      const fills = drawnFeatureFills(drawn);
+      expect(fills['agg-1']).toBe('#abcdef');
+      expect(fills['leaf-a']).toBe(LEAF_SELECTED);
+      expect(fills['leaf-b']).toBeUndefined();
+      expect(order(drawn, 'leaf-a')).toBeGreaterThan(order(drawn, 'agg-1'));
+    });
+  });
+
   it('marks the active feature selected (FR-82) without changing structure', () => {
     const root = project();
     const selected = 'pt-1' as unknown as FeatureId;

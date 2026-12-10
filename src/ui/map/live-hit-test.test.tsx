@@ -41,11 +41,12 @@ import {
 } from '../../domain/feature';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import type { AddSnapshot } from '../../domain/add/index';
 import { worldToScreen, screenToWorld, wrapTurnsForLonSpan } from '../../render';
 import type { Camera, Viewport } from '../../render';
+import type { DisplayControlInput } from '../../render/display-pipeline';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -1607,6 +1608,176 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
       corner,
     );
     expect(hit.kind).toBe(HIT_KIND.Empty);
+  });
+});
+
+// --- B128: 選んでいる地物の上位領域は、押しても選ばれない ----------------------------
+//
+// 設計書 §D.6 の規則 1（選んでいる地物と上位領域までの道筋を必ず描く）は、深さで開いていて
+// 描かれていない上位領域を、下位領域を合わせた形で塗って描画列のいちばん上に重ねていた。
+// 当たり判定も同じ列を上から見るので、**横の地物を押しても上位領域が選ばれた**。
+// 直しの規則（設計案 2026-11-08 §2.2 の案 A）: 選んでいる地物の上位領域は、今の深さで描かれて
+// いないときは枠線だけで示し、押しても選ばれない。今の深さで描かれているものは選択によって
+// 覆われない。地図で押すと、いま描かれているもののうち、押した所にあるものが選ばれる。
+describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押しても選ばれない', () => {
+  const time = timePointYear(1000);
+  afterEachClearCaches();
+
+  /** 集約地物 agg の下に A [0,4]² と B [6,10]×[0,4]。 */
+  function twoLevel(): { root: DomainRoot; agg: FeatureId; a: FeatureId; b: FeatureId } {
+    const a = squareLeaf('f-a', 'va', 0, 0);
+    const b = squareLeaf('f-b', 'vb', 6, 0);
+    const agg = asFeatureId('f-agg');
+    let root = commit(
+      emptyProject(),
+      { feature: createAggregateFeature(agg, createBasicAttributes('f-agg', 0, 0), color, [a.feature.id, b.feature.id]), vertices: [] },
+      1000,
+    );
+    root = commit(root, { feature: withParentId(a.feature, agg), vertices: a.vertices }, 1000);
+    root = commit(root, { feature: withParentId(b.feature, agg), vertices: b.vertices }, 1000);
+    return { root, agg, a: a.feature.id, b: b.feature.id };
+  }
+
+  /**
+   * 3 段: 連邦 fed の下に 共和国 rep（集約地物。S1 [0,4]²・S2 [6,10]×[0,4]）と王国 nor
+   * （末端地物 [20,24]×[0,4]）。深さ 1 では rep が集約の形、nor が自分の形で描かれる。
+   */
+  function threeLevel(): {
+    root: DomainRoot;
+    fed: FeatureId;
+    rep: FeatureId;
+    nor: FeatureId;
+    s1: FeatureId;
+    s2: FeatureId;
+  } {
+    const s1 = squareLeaf('f-s1', 'v1', 0, 0);
+    const s2 = squareLeaf('f-s2', 'v2', 6, 0);
+    const nor = squareLeaf('f-nor', 'vn', 20, 0);
+    const fed = asFeatureId('f-fed');
+    const rep = asFeatureId('f-rep');
+    let root = commit(
+      emptyProject(),
+      { feature: createAggregateFeature(fed, createBasicAttributes('f-fed', 0, 0), color, [rep, nor.feature.id]), vertices: [] },
+      1000,
+    );
+    root = commit(
+      root,
+      {
+        feature: withParentId(
+          createAggregateFeature(rep, createBasicAttributes('f-rep', 0, 0), color, [s1.feature.id, s2.feature.id]),
+          fed,
+        ),
+        vertices: [],
+      },
+      1000,
+    );
+    root = commit(root, { feature: withParentId(s1.feature, rep), vertices: s1.vertices }, 1000);
+    root = commit(root, { feature: withParentId(s2.feature, rep), vertices: s2.vertices }, 1000);
+    root = commit(root, { feature: withParentId(nor.feature, fed), vertices: nor.vertices }, 1000);
+    return { root, fed, rep, nor: nor.feature.id, s1: s1.feature.id, s2: s2.feature.id };
+  }
+
+  const depth = (n: number): DisplayControlInput => ({
+    globalDepth: n,
+    focus: { originId: null, depth: 0, emphasize: false },
+  });
+  const IN_A = { lon: 2, lat: 2 };
+  const IN_B = { lon: 8, lat: 2 };
+  const IN_NOR = { lon: 22, lat: 2 };
+
+  function bodyAt(
+    root: DomainRoot,
+    displayControl: DisplayControlInput,
+    activeFeature: FeatureId | null,
+    at: { lon: number; lat: number },
+  ): FeatureId | null {
+    const hit = liveHitTestAt({ root, time, toScreen, displayControl, activeFeature, point: toScreen(at) }, at);
+    return hit.kind === HIT_KIND.FeatureBody ? hit.featureId : null;
+  }
+
+  // 設計案 §2.2 の案 A の表を 1 行ずつ。
+  it('深さ 1・A を選んでいる・横の B を押す → B（上位領域ではない）', () => {
+    const { root, a, b } = twoLevel();
+    expect(bodyAt(root, depth(1), a, IN_B)).toBe(b);
+  });
+
+  it('深さ 1・A を選んでいる・A そのものを押す → A のまま', () => {
+    const { root, a } = twoLevel();
+    expect(bodyAt(root, depth(1), a, IN_A)).toBe(a);
+  });
+
+  it('深さ 1・集約地物を（一覧から）選んでいる・A を押す → A', () => {
+    const { root, agg, a } = twoLevel();
+    expect(bodyAt(root, depth(1), agg, IN_A)).toBe(a);
+  });
+
+  it('深さ 0・選択なし・A を押す → 集約地物（今までどおり）', () => {
+    const { root, agg } = twoLevel();
+    expect(bodyAt(root, depth(0), null, IN_A)).toBe(agg);
+  });
+
+  it('深さ 0・A を（一覧から）選んでいる・B を押す → 集約地物、A を押す → A', () => {
+    const { root, agg, a } = twoLevel();
+    expect(bodyAt(root, depth(0), a, IN_B)).toBe(agg);
+    // 深さ 0 で畳まれている A は、選んでいるあいだ自分の形で塗って描くので掴める（手直し B7）。
+    expect(bodyAt(root, depth(0), a, IN_A)).toBe(a);
+  });
+
+  it('「この地物の上下だけ見る」で開いた集約地物の中でも、横の B を押せば B', () => {
+    const { root, agg, a, b } = twoLevel();
+    const focused = { globalDepth: 0, focus: { originId: agg, depth: 1, emphasize: false } };
+    expect(bodyAt(root, focused, a, IN_B)).toBe(b);
+  });
+
+  it('途中の集約地物（共和国）を選んでいる・横の王国を押す → 王国（連邦ではない）', () => {
+    const { root, rep, nor } = threeLevel();
+    expect(bodyAt(root, depth(1), rep, IN_NOR)).toBe(nor);
+    // 共和国そのものは深さ 1 で集約の形として描かれているので、押せば共和国。
+    expect(bodyAt(root, depth(1), rep, IN_A)).toBe(rep);
+  });
+
+  it('深さ 2・共和国を選んでいる・S2 を押す → S2。S1 を選んでいて S2 を押す → S2', () => {
+    const { root, rep, s1, s2 } = threeLevel();
+    expect(bodyAt(root, depth(2), rep, IN_B)).toBe(s2);
+    expect(bodyAt(root, depth(2), s1, IN_B)).toBe(s2);
+    expect(bodyAt(root, depth(2), s1, IN_A)).toBe(s1);
+  });
+
+  it('深さ 0・S1 を選んでいる: S1 を押せば S1、S2 を押せば描かれている連邦（共和国は描かれていない）', () => {
+    const { root, fed, s1 } = threeLevel();
+    expect(bodyAt(root, depth(0), s1, IN_A)).toBe(s1);
+    expect(bodyAt(root, depth(0), s1, IN_B)).toBe(fed);
+  });
+
+  // 深さ・「この地物の上下だけ見る」・選んでいるものを総当たりにして、規則を 1 つの式で見る:
+  // 選んでいるときの当たりは、選んでいないときの当たりか、選んでいる地物そのものだけ。
+  // 選んでいる地物そのものになるのは、深さで畳まれていて塗って描いている（手直し B7）とき。
+  it('総当たり: 選んでいても、当たりは「選んでいないときの当たり」か「選んでいる地物そのもの」', () => {
+    const { root, fed, rep, nor, s1, s2 } = threeLevel();
+    const ids = [fed, rep, nor, s1, s2];
+    const controls: DisplayControlInput[] = [
+      depth(0),
+      depth(1),
+      depth(2),
+      ...[fed, rep].flatMap((originId) =>
+        [0, 1, 2].map((m) => ({ globalDepth: 0, focus: { originId, depth: m, emphasize: false } })),
+      ),
+    ];
+    const failures: string[] = [];
+    for (const control of controls) {
+      for (const at of [IN_A, IN_B, IN_NOR]) {
+        const none = bodyAt(root, control, null, at);
+        for (const sel of ids) {
+          const got = bodyAt(root, control, sel, at);
+          if (got !== none && got !== sel) {
+            failures.push(
+              `N=${control.globalDepth} focus=${String(control.focus.originId)}/${control.focus.depth} sel=${sel} at=${at.lon} → ${String(got)}（選んでいないとき ${String(none)}）`,
+            );
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
   });
 });
 
