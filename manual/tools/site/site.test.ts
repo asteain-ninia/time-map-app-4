@@ -16,7 +16,7 @@ import type { CatalogEntry } from '../../../scripts/ui-text-catalog';
 import { buildSite, findSampleDir, screenNamesIn, type BuildInput } from './build';
 import { checkLinks, extractCssUrls, extractRefs, forbiddenRef, resolveExact, startServer } from './links';
 import { buildNameIndex, checkScreenNames, isKnownScreenName, loadRepoCatalog, visibleText } from './names';
-import { fillPlaceholders, markScreenNames, parseClock, relativeHref } from './render';
+import { FONT_SWITCH, fillPlaceholders, markScreenNames, parseClock, relativeHref, renderLayout } from './render';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const STAMP = { commit: 'abc1234', dirty: false, builtAt: '2026-12-10' } as const;
@@ -55,6 +55,20 @@ describe('ページの外枠', () => {
     expect(markScreenNames('<a title="［保存］">［保存］を押す</a>')).toBe(
       '<a title="［保存］"><span class="ui-name">［保存］</span>を押す</a>',
     );
+  });
+
+  it('ヘッダのフォントの切り替えは隠して書き、スクリプトを描画の前に読む', () => {
+    const html = renderLayout({
+      siteTitle: '手引き', pageTitle: '手引き', path: 'samples/a.html', nav: [], current: null, body: '',
+      prev: null, next: null, stamp: STAMP,
+    });
+    expect(html).toContain(FONT_SWITCH);
+    expect(FONT_SWITCH).toMatch(/class="font-switch[^"]*"[^>]*hidden>/);
+    expect(FONT_SWITCH).toContain('data-font="asteain" aria-pressed="true"');
+    expect(FONT_SWITCH).toContain('data-font="device"');
+    // サイトの文なので、画面の名前の印で囲まない
+    expect(screenNamesIn([visibleText(FONT_SWITCH)])).toEqual([]);
+    expect(html).toContain('<script src="../site.js"></script>');
   });
 
   it('知らない差し込みの名前は例外', () => {
