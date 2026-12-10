@@ -38,8 +38,10 @@ import { readSourceText } from '../../src/test-support/read-source-text';
 import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { asFeatureId, type VertexId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
+import { PIECE_DIRECTION, type PieceDirection } from '../../src/domain/knife/piece-summary';
 import { RING_KIND } from '../../src/domain/ring';
 import { timePointYear } from '../../src/domain/time/time-point';
+import { KNIFE_DIRECTION_LABEL, KNIFE_STRINGS } from '../../src/ui/knife/strings';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { maxDeviationM, ringSelfCrosses, segmentsCross, thinPath, thinRing, type LonLat } from '../../manual/tools/thin';
 import { liveCamera, openDepthOptions, type WorldPos } from '../helpers';
@@ -228,7 +230,7 @@ async function split(
   ctx: ScenarioContext,
   pick: WorldPos,
   cut: (typeof CUTS)[number],
-  keep: '北' | '南',
+  keep: PieceDirection,
   value: { name: string; kind: string },
 ): Promise<void> {
   const { page } = ctx;
@@ -242,8 +244,13 @@ async function split(
   const choices: Locator = dialog.locator('[data-testid^="knife-choose-"]');
   await expect(choices).toHaveCount(2);
   await ctx.pause(1500);
-  await ctx.click(choices.filter({ hasText: `（${keep}・` }), { label: `${keep}の片を継承先に選ぶ` });
-  await expect(page.getByTestId('knife-inherit-sentence')).toContainText(`${keep}・`);
+  // 選ぶ札は「番号（方角・面積）」（`KNIFE_STRINGS.pieceLabel`）。方角で引く。
+  const direction = KNIFE_DIRECTION_LABEL[keep];
+  const pattern = KNIFE_STRINGS.pieceLabel(0, direction, '@').slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('@', '.*');
+  const choice = choices.filter({ hasText: new RegExp(`^\\d+${pattern}$`) });
+  await expect(choice).toHaveCount(1);
+  await ctx.click(choice, { label: `${direction}の片を継承先に選ぶ` });
+  await expect(page.getByTestId('knife-inherit-sentence')).toContainText(KNIFE_STRINGS.pieceLabel(0, direction, null).slice(1, -1));
   await ctx.pause(1500);
   await ctx.click(page.getByTestId('knife-confirm-inheritor'), { label: '継承先を確定' });
   await expect(dialog).toHaveCount(0);
@@ -344,14 +351,14 @@ recordScenario(SAMPLE_ID, {
     await ctx.press('Escape');
     await jumpYear(ctx, MS_SPLIT, { label: `${yearText(MS_SPLIT)}へ` });
     await moveView(ctx, VIEW.cutMatoGrosso.center, VIEW.cutMatoGrosso.pxPerDeg, 'マットグロッソの南へ動く');
-    await split(ctx, PICK.matoGrosso, CUTS[0]!, '北', NEW_FEATURES.matoGrossoDoSul);
+    await split(ctx, PICK.matoGrosso, CUTS[0]!, PIECE_DIRECTION.North, NEW_FEATURES.matoGrossoDoSul);
 
     // 5. 1988 年: ゴイアスを分割する（南の片が元のまま）。
     await ctx.click(selectTool, { label: '選択の道具' });
     await ctx.press('Escape');
     await jumpYear(ctx, TO_SPLIT, { label: `${yearText(TO_SPLIT)}へ` });
     await moveView(ctx, VIEW.cutGoias.center, VIEW.cutGoias.pxPerDeg, 'ゴイアスの北へ動く');
-    await split(ctx, PICK.goiasNearCut, CUTS[1]!, '南', NEW_FEATURES.tocantins);
+    await split(ctx, PICK.goiasNearCut, CUTS[1]!, PIECE_DIRECTION.South, NEW_FEATURES.tocantins);
 
     // 6. 全体へ戻り、1950 年と 1988 年を見比べる。
     await ctx.click(selectTool, { label: '選択の道具' });
