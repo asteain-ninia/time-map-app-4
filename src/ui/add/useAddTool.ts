@@ -125,9 +125,12 @@ export interface UseAddToolOptions<S> {
    * hook never re-implements the distance test (spec §やらないこと).
    *
    * **吸着の ON/OFF・許容 px も供給元が持つ**（増分 3）。切ってあるときは供給元が null を
-   * 返す。ここで二重に判定しない（教訓 5.29 単一真実源）。
+   * 返す。ここで二重に判定しない（教訓 5.29 単一真実源）。**どの種類の地物の頂点を候補に
+   * するか**（描いている道具と同じ種類だけ）も供給元が決めるので、描いている道具を渡す。
    */
-  readonly resolveProximity?: ((raw: WorldCoordinate) => AddProximityCandidate | null) | undefined;
+  readonly resolveProximity?:
+    | ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null)
+    | undefined;
   /**
    * FR-29: その座標が **どの末端地物の内側か**（内側でなければ null）。U10 の当たり判定が
    * 供給する。線・点には排他が無いので、フックが道具の種類で先に振り分ける（教訓 5.25）。
@@ -325,7 +328,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const proximity =
         suppressSnap || !toolCanShare(current.tool)
           ? null
-          : (resolveProximity?.(raw) ?? null);
+          : (resolveProximity?.(raw, current.tool) ?? null);
       const resolved = resolveSnap({
         raw,
         gridSnap: current.gridSnap,
@@ -414,7 +417,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const proximity =
         suppressSnap || previewTool === undefined || !toolCanShare(previewTool)
           ? null
-          : (resolveProximity?.(raw) ?? null);
+          : (resolveProximity?.(raw, previewTool) ?? null);
       const previewSnap: PreviewSnap | null =
         proximity === null
           ? null
@@ -596,11 +599,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
 /**
  * その道具が **共有頂点を作ってよいか**（増分 3 の手直し 2 回目 / 司令塔の決定 3）。
  *
- * 点情報は共有に参加しない ―― FR-30 が共有を定めているのは「複数の面情報や線情報」で
- * あって点情報は入っていないし、都市（点情報）が国境の角と繋がって一緒に動くのは
- * 意味が通らない。**相手側の除外**（面・線が点情報の頂点に吸着しない）は供給元
- * `ui/add/snap-ports.ts` が持ち、**自分側の除外**（点の道具が面・線の頂点に吸着しない）が
- * これである。両側を塞がないと、向きを変えれば同じ連動が作れてしまう。
+ * 点情報はどの地物とも頂点を共有しない（FR-30。共有頂点を作れるのは面情報どうしと線情報どうし
+ * だけ）。都市（点情報）が国境の角と繋がって一緒に動くのは意味が通らない。吸着の候補を
+ * 「描いている道具と同じ種類の頂点だけ」に絞るのは供給元 `ui/add/snap-ports.ts` で、ここは
+ * 点の道具のときに供給元へ問い合わせもしない（カーソルが動くたびの当たり判定を回さない）。
  */
 function toolCanShare(tool: AddToolKind): boolean {
   return tool !== ADD_TOOL_KIND.Point;

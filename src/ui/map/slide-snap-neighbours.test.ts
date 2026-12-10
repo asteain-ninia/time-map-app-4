@@ -174,8 +174,8 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
   });
 
   it('D6: 点情報の頂点は共有の候補にしない（国境を動かすと都市が動く、を起こさない）', () => {
-    // 司令塔の決定 3（所有者が覆せる）: FR-30 が共有を定めているのは「複数の面情報や
-    // 線情報」であって点情報は入っていない。
+    // 点情報はどの地物とも頂点を共有しない（FR-30。共有頂点を作れるのは面情報どうしと
+    // 線情報どうしだけ）。
     const a = squareLeaf('leaf-a', 'A国', 0, 0, 10);
     const city = createPointFeature(
       asFeatureId('pt-city'),

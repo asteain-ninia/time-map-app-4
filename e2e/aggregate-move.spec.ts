@@ -1,7 +1,8 @@
 // ［動かす］で集約地物を引くと、下の州をまとめて動かす。共有頂点は不動（所有者の裁定 2026-11-01）。
 //
 // 合成データは `buildSyntheticAggregateMoveProject`: 州どうしが頂点を共有し、州 C は隣の国と、州 A は
-// 線情報と頂点を共有する。州 C だけ自分の系列を持つので、記録の置き場の両方の形を通る。
+// 西の国と頂点を共有する（外との共有はどれも面情報）。州 C だけ自分の系列を持つので、記録の置き場の
+// 両方の形を通る。
 
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,9 +35,10 @@ const ALL_FEATURES = [
   IDS.stateC,
   IDS.stateD,
   IDS.neighbour,
-  IDS.road,
+  IDS.westLand,
   IDS.sealedState,
-  IDS.sealedRoad,
+  IDS.sealedWest,
+  IDS.sealedEast,
 ] as const;
 
 type Shapes = Record<string, Record<string, WorldPos>>;
@@ -138,7 +140,7 @@ test.describe('［動かす］で集約地物を引く', () => {
 
       await drag(page, INSIDE_B, 6, -4);
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
-      // 動かした州 3 件、動かさなかった頂点 3 個（隣の国と 2 個、街道と 1 個）。
+      // 動かした州 3 件、動かさなかった頂点 3 個（隣の国と 2 個、西の国と 1 個）。
       await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.moveAggregateDone(3, 3));
       await expect(page.getByTestId('app-active-feature')).toHaveText(IDS.federation);
 
@@ -155,9 +157,9 @@ test.describe('［動かす］で集約地物を引く', () => {
       // 内側の境界: 州 A と州 B が引く同じ頂点が、両方で同じ座標にある。
       expect(after[IDS.stateA]!['mv-b1']).toEqual(after[IDS.stateB]!['mv-b1']);
       expect(after[IDS.stateB]!['mv-t2']).toEqual(after[IDS.stateC]!['mv-t2']);
-      // 隣の国・線情報・関係のない地物は 1 つも変わらない。
+      // 隣の国・西の国・関係のない地物は 1 つも変わらない。
       expect(after[IDS.neighbour]).toEqual(before[IDS.neighbour]);
-      expect(after[IDS.road]).toEqual(before[IDS.road]);
+      expect(after[IDS.westLand]).toEqual(before[IDS.westLand]);
       expect(after[IDS.sealedState]).toEqual(before[IDS.sealedState]);
       // 押した年に錨があるので、地物も錨も増えない。
       expect(await projectStats(page)).toEqual(stats);
@@ -187,7 +189,7 @@ test.describe('［動かす］で集約地物を引く', () => {
       await drag(page, INSIDE_B, 6, -4);
       const after = await shapes(page);
       expect(movedIds(before, after).length).toBeGreaterThan(0);
-      // 連邦の系列と、自分の系列を持つ州 C に 1 本ずつ。隣の国と線情報には増えない。
+      // 連邦の系列と、自分の系列を持つ州 C に 1 本ずつ。隣の国と西の国には増えない。
       expect((await projectStats(page)).anchorCount).toBe(stats.anchorCount + 2);
       // 1500 年の錨へ引き継いだことも言う（連邦の錨 1 本と州 C の錨 1 本）。
       await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.moveAggregateDone(3, 3));
@@ -260,7 +262,7 @@ test.describe('［動かす］で集約地物を引く', () => {
       const before = await shapes(page);
 
       await drag(page, INSIDE_B, 8, 6);
-      // 州 A・州 B の 2 件。州 C と共有する東の辺 2 個と、線情報の 1 個は動かない。
+      // 州 A・州 B の 2 件。州 C と共有する東の辺 2 個と、西の国と共有する 1 個は動かない。
       await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.moveAggregateDone(2, 3));
       await expect(page.getByTestId('app-active-feature')).toHaveText(IDS.region);
       const after = await shapes(page);
@@ -367,7 +369,8 @@ test.describe('［動かす］で集約地物を引く', () => {
       const stats = await projectStats(page);
       const canUndo = await page.getByTestId('app-can-undo').textContent();
 
-      // 州 A の左下 mv-b0 は街道と共有して動かない。それを挟んで残りが向こう側へ越える。
+      // 州 A の左下 mv-b0 は西の国と共有して動かない。それを挟んで残りが向こう側へ越える。
+      // （越えた形は西の国にも重なるが、輪郭が交わる形の断りが重なりの板より先に出る。）
       await drag(page, INSIDE_B, -30, -10);
       await expect(page.getByTestId(STATUS)).toContainText(RING_BREAK_PHRASE_TEXT.selfCross);
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);

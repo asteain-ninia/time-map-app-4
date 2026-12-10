@@ -321,14 +321,9 @@ function alignedToBranch(p: WorldCoordinate, ref: WorldCoordinate): WorldCoordin
   return k === 0 ? p : { lon: p.lon + k * LONGITUDE_PERIOD, lat: p.lat };
 }
 
-/** The world-coordinate vertices a feature owns (point / line / leaf rings), with ids. */
+/** The world-coordinate vertices a line / leaf feature owns, with ids (points never share). */
 function featureSnapCandidates(feature: Feature, store: VertexStore): SnapCandidate[] {
   const out: SnapCandidate[] = [];
-  if (feature.kind === FEATURE_KIND.Point) {
-    const v = getVertex(store, feature.vertexId);
-    if (v !== undefined) out.push({ vertexId: v.id, position: v.coordinate });
-    return out;
-  }
   if (feature.kind === FEATURE_KIND.Line) {
     for (const vid of feature.vertexIds) {
       const v = getVertex(store, vid);
@@ -457,18 +452,6 @@ interface NeighboursBuild {
   readonly features: readonly Feature[];
   readonly index: SpatialIndex<NearTerminal>;
   readonly entries: readonly IndexEntry<NearTerminal>[];
-  /**
-   * 面（末端地物）の輪が引いている頂点 id の全部（線・点の頂点が面と共有されているかを見る。1-1）。
-   * 線・点を引くときにだけ要るので、初めて呼ばれたときに 1 回だけ作る（面を引くドラッグに手間を足さない）。
-   */
-  readonly terminalVertexIds: () => ReadonlySet<string>;
-  /** 面の輪の辺（続けて並ぶ 2 頂点）の鍵 {@link edgeKeyOf}。両向きとも入れる（1-1）。同じく遅れて作る。 */
-  readonly terminalEdgeKeys: () => ReadonlySet<string>;
-}
-
-/** 辺の鍵（向きを区別する。両向きを入れる側が 2 回呼ぶ）。 */
-function edgeKeyOf(a: string, b: string): string {
-  return `${a}\u0000${b}`;
 }
 
 /**
@@ -494,75 +477,21 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
     entries.push({ ref: near, minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY });
   }
   if (entries.length > 0) index.bulkLoad(entries);
-  let vertexIdsCache: Set<string> | undefined;
-  const terminalVertexIds = (): ReadonlySet<string> => {
-    if (vertexIdsCache !== undefined) return vertexIdsCache;
-    vertexIdsCache = new Set<string>();
-    for (const e of entries) for (const id of e.ref.ownedVertexIds) vertexIdsCache.add(id);
-    return vertexIdsCache;
-  };
-  let edgeKeysCache: Set<string> | undefined;
-  const terminalEdgeKeys = (): ReadonlySet<string> => {
-    if (edgeKeysCache !== undefined) return edgeKeysCache;
-    edgeKeysCache = new Set<string>();
-    for (const e of entries) {
-      for (const piece of e.ref.vertexIds) {
-        for (const ring of piece) {
-          const n = ring.length;
-          if (n < 2) continue;
-          for (let i = 0; i < n; i += 1) {
-            const a = ring[i]! as unknown as string;
-            const b = ring[(i + 1) % n]! as unknown as string;
-            edgeKeysCache.add(edgeKeyOf(a, b));
-            edgeKeysCache.add(edgeKeyOf(b, a));
-          }
-        }
-      }
-    }
-    return edgeKeysCache;
-  };
-  return { store, features, index, entries, terminalVertexIds, terminalEdgeKeys };
+  return { store, features, index, entries };
 }
 
 /**
- * **線・点の頂点を引くときに、面の縁で止める拘束をかけるか**（バグ狩り 2026-11-08 の 4 回目 1-1）。
+ * **線・点の頂点を引くときは、面の縁で止める拘束をかけない**（バグ狩り 2026-11-08 の 4 回目 1-1）。
  *
  * 面どうしは重ならない（FR-28）ので、面の頂点は隣の面の中へ入れずに縁を滑る。線・点は面と重なって
- * よい（FR-29「線情報・点情報は面情報と重なってよく、線・点に排他性はない」）。以前はこの拘束を、
- * 引いている頂点の持ち主を見ずにかけていたので、国の面の上に描いた線・点は押した点がもう面の内側に
- * あり、`constrainSlide` が始点に止めて 0px になっていた（辺の中点から足す頂点も同じ）。
- *
- * 拘束をかけないのは、線・点の頂点を引いて **面の形が 1 つも変わらない** ときだけ:
- *  - 引いて動く頂点（掴んだ頂点と、一緒に引く頂点）のどれも、面の輪が引いていない（吸着で面と共有した
- *    頂点を線の側から引くと面の境界も動くので、面の側から引くのと同じ拘束を残す。FR-28 は動く面の
- *    境界に対して成り立たなければならない）。見るのは頂点の **id**（HB4-2 と同じく、座標では
- *    共有かどうかを言えない）。
- *  - 辺から足す頂点は、その辺（両端の 2 頂点が続けて並ぶ）を面の輪も持っていない。持っていれば、確定で
- *    足した頂点が面の輪にも入る（`apply-proposal.ts` の `applyEdgeInsertToHistories` →
- *    `containersHaveEdge`。同じ「a と b が続けて並ぶ」の見方を、ここでは毎コマ舐めずに済むよう
- *    (root, 時刻) ごとの辺の鍵で引く）。
- * 面の頂点を引くとき・持ち主が分からないときは、今までどおり拘束をかける。
+ * よい（FR-29「線情報・点情報は面情報と重なってよく、線・点に排他性はない」）。線・点の頂点はどの面とも
+ * 共有しない（共有頂点を作れるのは面情報どうしと線情報どうしだけ。FR-30）ので、線・点の頂点を引いても、
+ * 辺から足しても、面の形は 1 つも変わらない。拘束をかけると、国の面の上に描いた線・点は押した点が
+ * もう面の内側にあり、`constrainSlide` が始点に止めて 0px になる。
+ * 面の頂点を引くとき・持ち主が分からないときは拘束をかける。
  */
-function draggedLineOrPointLeavesAreasAlone(
-  session: DragSession,
-  draggedFeature: Feature | undefined,
-  moving: MovingVertexIds,
-  build: NeighboursBuild,
-): boolean {
-  if (draggedFeature === undefined) return false;
-  if (draggedFeature.kind !== FEATURE_KIND.Line && draggedFeature.kind !== FEATURE_KIND.Point) {
-    return false;
-  }
-  const shared = build.terminalVertexIds();
-  for (const id of moving) {
-    if (shared.has(id)) return false;
-  }
-  if (session.target.tool === EDIT_TOOL.EdgeAdd) {
-    const a = session.target.startVertexId as unknown as string;
-    const b = session.target.endVertexId as unknown as string;
-    if (build.terminalEdgeKeys().has(edgeKeyOf(a, b))) return false;
-  }
-  return true;
+function draggedLineOrPoint(draggedFeature: Feature | undefined): boolean {
+  return draggedFeature?.kind === FEATURE_KIND.Line || draggedFeature?.kind === FEATURE_KIND.Point;
 }
 
 /**
@@ -752,33 +681,6 @@ function ringIdByVertex(feature: LeafFeature): ReadonlyMap<string, RingId> {
   return built;
 }
 
-/** 線の側から引く頂点を引いている面の輪（B173）。穴・飛び地の輪（親のある輪）を優先する。 */
-interface HostRing {
-  readonly leaf: LeafFeature;
-  readonly ringId: RingId;
-}
-
-/**
- * 頂点 id を引いている面の輪を探す。留める範囲（FR-89）は親のある輪（穴と、穴の中の飛び地）に
- * だけあるので、同じ頂点を外周と穴が両方引く面では親のある輪を返す。複数の面が引いていれば、
- * 親のある輪を持つ最初の面（持ち主の順は `featuresAt` の順）。どの面も外周でしか引いていなければ
- * 最初の面の外周を返し、呼び手の `containmentFor` が undefined にする。
- */
-function findHostRing(build: NeighboursBuild, vertexId: string): HostRing | undefined {
-  let outerOnly: HostRing | undefined;
-  for (const entry of build.entries) {
-    if (!entry.ref.ownedVertexIds.has(vertexId)) continue;
-    const leaf = build.features.find((f) => f.id === entry.ref.featureId);
-    if (leaf === undefined || leaf.kind !== FEATURE_KIND.Leaf) continue;
-    for (const ring of leaf.shape.rings) {
-      if (!ring.vertexIds.includes(vertexId as unknown as VertexId)) continue;
-      if (ring.parentRingId !== undefined) return { leaf, ringId: ring.id };
-      outerOnly ??= { leaf, ringId: ring.id };
-    }
-  }
-  return outerOnly;
-}
-
 /**
  * Create the per-frame {@link SlideSnapNeighbours} query for the live edit session.
  * Returns a `neighboursAt(preview, session)` the adapter calls each move when a
@@ -809,16 +711,6 @@ export function createNeighboursQuery(
   // via resolveAt), so a timeline move also rebuilds. Both inputs are exactly what
   // `featuresAt` / `verticesAt` read, so keying on them is complete.
   const memo = createNeighboursBuildMemo();
-
-  // B173: 線の側から引く頂点を引いている面の輪。(組み立て, 頂点 id) が同じ間は同じ答えなので、
-  // 1 回のドラッグで 1 度だけ探す（毎コマ全部の面の輪をなめない）。
-  let hostMemo: { build: NeighboursBuild; vertexId: string; host: HostRing | undefined } | undefined;
-  const hostRingOf = (build: NeighboursBuild, vertexId: string): HostRing | undefined => {
-    if (hostMemo === undefined || hostMemo.build !== build || hostMemo.vertexId !== vertexId) {
-      hostMemo = { build, vertexId, host: findHostRing(build, vertexId) };
-    }
-    return hostMemo.host;
-  };
 
   return (preview, session): SlideSnapNeighbours => {
     const root = ctx.getRoot();
@@ -864,9 +756,8 @@ export function createNeighboursQuery(
     // that deforms this frame, which is precisely the licence to stop treating its
     // incident edges as walls.
     const movingVertexIds: MovingVertexIds = movingVertexIdsOf(session);
-    // 線・点の頂点を引いて面の形が変わらないなら、面の辺も面の多角形も障害物にしない（1-1。FR-29）。
-    // 吸着の候補（面の頂点）は残す ―― 線は面の頂点へ吸着して共有できる（FR-30 / FR-31）。
-    const freeOfAreas = draggedLineOrPointLeavesAreasAlone(session, draggedFeature, movingVertexIds, build);
+    // 線・点の頂点を引いても面の形は変わらないので、面の辺も面の多角形も障害物にしない（1-1。FR-29）。
+    const freeOfAreas = draggedLineOrPoint(draggedFeature);
 
     // The query rectangle: a point around the preview, widened by the snap world
     // margin (so a vertex within the screen snap distance but outside the terminal
@@ -908,9 +799,10 @@ export function createNeighboursQuery(
     }
     const nearFeatureIds = new Set<string>();
     for (const hit of nearHits) {
+      // 線・点を引くときは、面は障害物にも吸着の候補にもならない（1-1。FR-29 / FR-30）。
+      if (freeOfAreas) continue;
       const near = hit.ref;
       nearFeatureIds.add(near.featureId);
-      if (freeOfAreas) continue; // 吸着の候補を絞るためだけに数える（1-1）。
       // HB4-2: a neighbour that references a MOVING vertex (FR-30 sharing) is not a
       // static obstacle — it deforms with the drag. Its INCIDENT edges are dropped;
       // every other edge of it stays a wall, so FR-28 still holds against the parts
@@ -952,10 +844,10 @@ export function createNeighboursQuery(
       }
     }
 
-    // Snap candidates: vertices of OTHER features (terminals AND points/lines) whose
-    // owner is near the preview. We narrow to features that the bbox query selected
-    // (areas) PLUS point/line features whose own vertex is within the margin — so a
-    // point/line vertex can also be a share target without scanning every vertex.
+    // Snap candidates: vertices of OTHER features **of the dragged feature's own kind**
+    // (FR-30: 共有頂点を作れるのは面情報どうしと線情報どうしだけ。点情報はどの地物とも共有しない).
+    // An area drag narrows to the terminals the bbox query selected; a line drag takes the
+    // line vertices within the margin of the preview.
     //
     // **候補は掴んでいる点と同じ周回で返す**（増分 3 の手直し A3。バグ狩り #2）。
     // 近い／遠いの判定（`withinMargin`）は最短方向で見るので日付変更線の向こうの頂点も
@@ -970,12 +862,13 @@ export function createNeighboursQuery(
       if (!withinMargin(c.position, preview, margin)) return;
       snapCandidates.push({ vertexId: c.vertexId, position: alignedToBranch(c.position, preview) });
     };
-    // **点情報は共有に参加しない**（増分 3 の手直し D6。司令塔の決定 3。所有者が覆せる）。
-    // FR-30 が共有を定めているのは「複数の面情報や線情報」であって点情報は入っていない。
-    // 国境の角を都市（点情報）と共有すると、国境を動かすたびに都市が動く ―― 点情報は
-    // 「そこにある 1 点」なので、他の地物に連動して動くのは意味が通らない。掴んでいる側が
-    // 点情報のときも同じ（向きを変えても連動は連動である）。
-    const draggedIsPoint = draggedFeature?.kind === FEATURE_KIND.Point;
+    // **吸着先は、掴んでいる地物と同じ種類の地物の頂点だけ**（FR-30）。面なら面情報、線なら線情報。
+    // 点情報は「そこにある 1 点」で、ほかの地物に連動して動くのは意味が通らないので、どの地物とも
+    // 共有しない（掴んでいる側が点情報なら候補は無い）。持ち主が分からないときも候補を出さない。
+    const snapKind =
+      draggedFeature?.kind === FEATURE_KIND.Leaf || draggedFeature?.kind === FEATURE_KIND.Line
+        ? draggedFeature.kind
+        : null;
     // FR-32: 掴んだ頂点と同じ輪・線にある頂点へは吸着しない。付け替えると同じ頂点が 2 度並ぶ
     // （共有頂点なら隣の面の輪も見る。B100）。候補の持ち主は近い面なので、調べるのも近い面だけ。
     const ringMates = new Set<string>();
@@ -1005,16 +898,13 @@ export function createNeighboursQuery(
         if (!ringMates.has(c.vertexId)) pushIfNear(c);
       }
     };
-    for (const f of features) {
-      if (f.id === draggedFeatureId) continue;
-      if (draggedIsPoint || f.kind === FEATURE_KIND.Point) continue;
-      if (f.kind === FEATURE_KIND.Leaf) {
-        if (!nearFeatureIds.has(f.id)) continue; // only near terminals contribute vertices.
+    if (snapKind !== null) {
+      for (const f of features) {
+        if (f.id === draggedFeatureId || f.kind !== snapKind) continue;
+        // Area: only near terminals contribute vertices. Line: every vertex within the margin.
+        if (f.kind === FEATURE_KIND.Leaf && !nearFeatureIds.has(f.id)) continue;
         pushSnapCandidates(f);
-        continue;
       }
-      // Line: include vertices within the margin of the preview.
-      pushSnapCandidates(f);
     }
 
     // Hole / enclave containment for the dragged vertex (FR-89), when applicable.
@@ -1057,14 +947,6 @@ export function createNeighboursQuery(
         movingVertexIds,
         movingPositions(),
       );
-    } else if (draggedLeaf === undefined && !freeOfAreas && session.draggedVertexId !== undefined) {
-      // 線の側から、面の穴・飛び地の頂点（吸着で共有した頂点）を引く（B173）。掴んだ地物は線で輪が
-      // 無いので、その頂点を引いている面の輪を頂点の id から探し、面の側から引くのと同じ留める範囲を
-      // 組む（FR-89）。輪に親が無ければ（外周）`containmentFor` が undefined を返す。
-      const host = hostRingOf(build, session.draggedVertexId as unknown as string);
-      if (host !== undefined) {
-        containment = containmentFor(host.leaf, host.ringId, store, movingVertexIds, movingPositions());
-      }
     }
 
     // N725-9: the COMPANION obstacle bundles (FR-80 × FR-28/FR-89). Built only for a
