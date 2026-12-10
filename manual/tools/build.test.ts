@@ -145,6 +145,16 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
   });
 
+  it('zoomMax を設定の「最大ズーム倍率」に書き、書かなければ新規作成の既定のまま', () => {
+    const raw = { id: 't', title: 't', projectName: 't', timeline: { min: 1900, max: 2000 }, sources: { s: 'ne_10m_admin_0_countries' } };
+    const features = [area('a', ['A'])];
+    const plain = buildSampleProject(parseSampleDefinition({ ...raw, features }), { s: TWO }).project;
+    const raised = buildSampleProject(parseSampleDefinition({ ...raw, features, zoomMax: 1000 }), { s: TWO }).project;
+    expect(raised.uiSettings?.project.zoomMax).toBe(1000);
+    expect(plain.uiSettings?.project.zoomMax).not.toBe(1000);
+    expect(verifySampleBytes(bytesOf(raised), raised).ok).toBe(true);
+  });
+
   it('終わりの年（to）を歴史の錨の終わりにし、読み直しても食い違い 0', () => {
     const d = def([
       { kind: 'aggregate', id: 'u', name: '連邦', from: 1950, to: 1960 },

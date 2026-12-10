@@ -91,6 +91,11 @@ export const sampleDefinitionSchema = z
     projectName: z.string().min(1),
     /** 時間軸の範囲（設定の「タイムラインの範囲」）。 */
     timeline: z.object({ min: year, max: year }).strict(),
+    /**
+     * 設定の「最大ズーム倍率」（書かなければ新規作成の既定）。数十 km の範囲に点が集まる見本で、既定の倍率では
+     * 寄り切れないときに上げる。範囲の検査はアプリの読み込みの関門（0.1〜10000）が行う。
+     */
+    zoomMax: z.number().positive().optional(),
     /** 別名 → 元データの鍵（`sources.ts` の DATASETS）。 */
     sources: z.record(z.string(), z.string().refine(isDatasetKey, '元データの鍵が sources.ts に無い')),
     features: z.array(sampleFeatureSchema).min(1),

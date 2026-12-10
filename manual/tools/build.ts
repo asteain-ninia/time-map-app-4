@@ -383,6 +383,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
         projectName: def.projectName,
         timelineMinYear: def.timeline.min,
         timelineMaxYear: def.timeline.max,
+        ...(def.zoomMax === undefined ? {} : { zoomMax: def.zoomMax }),
       },
     },
   };
