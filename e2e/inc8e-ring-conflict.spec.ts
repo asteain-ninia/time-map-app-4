@@ -23,6 +23,7 @@ import {
   armAddAreaTool,
   drawFace,
   enterEditMode,
+  expectKeptWithSharedCorners,
   jumpToYear,
   launchApp,
   launchAppWithProject,
@@ -215,8 +216,14 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       await expectNoDiscardBoard(page);
 
       const after = await drawnShapes(page);
-      // バアカはそのまま。アルラーク国は元の面と、飛び地の左右の 2 片で計 3 片。
-      expect(after[baakaId]).toEqual(before[baakaId]);
+      // バアカの輪郭はそのまま。飛び地の 4 つの切り口の角が、バアカの左右の辺の途中に共有頂点として入る
+      // （B198 の残り）。アルラーク国は元の面と、飛び地の左右の 2 片で計 3 片。
+      await expectKeptWithSharedCorners(
+        page,
+        { id: baakaId, before: before[baakaId]!, after: after[baakaId]! },
+        arlakId,
+        4,
+      );
       expect(after[arlakId]!.length).toBe(3);
     } finally {
       await app.close();
