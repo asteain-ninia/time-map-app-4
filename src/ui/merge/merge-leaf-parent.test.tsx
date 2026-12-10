@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../../domain/anchor-series';
-import { parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
+import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
@@ -401,6 +401,40 @@ describe('形 5: P が既に別の上位領域 Q の下位領域（入れ子に�
     expect(parentAt(after, 3000, 'P')).toBe('Q');
     expect(childIdsAt(after, 3000, 'Q')).toEqual(['P', 'S']);
     expect(childIdsAt(after, 2999, 'Q')).toEqual(['P', 'S']);
+  });
+});
+
+describe('形 5 の続き: P が自分の歴史を持たず、上位領域 Q の錨の中にだけ書かれている（居候）', () => {
+  it('Q の錨（Q・P・S）の中の P に置く → P が Q の下の集約地物になり、読み込みの検査が何も言わない', () => {
+    const pq = leafTile('P', 40, 0, 20, 20, 'Q');
+    const sq = leafTile('S', 60, 0, 10, 20, 'Q');
+    const before = project([
+      hist('A', [[0, null, [a.feature], a.vertices]]),
+      hist('B', [[0, null, [b.feature], b.vertices]]),
+      hist('Q', [[0, null, [aggregate('Q', ['P', 'S']), pq.feature, sq.feature], [...pq.vertices, ...sq.vertices]]]),
+    ]);
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
+    expect(kindAt(after, 3000, 'P')).toBe('aggregate');
+    expect(parentAt(after, 3000, 'P')).toBe('Q');
+    expect(directDomainsAt(after, 3000, 'P')).toHaveLength(1);
+    expect(kindAt(after, 2999, 'P')).toBe('leaf');
+    expect(childIdsAt(after, 3000, 'Q')).toEqual(['P', 'S']);
+  });
+});
+
+describe('新しく作る上位領域を、末端地物 P の下に置く（ダイアログには無い決定。確定の口は受ける）', () => {
+  it('結果地物 → 新しい上位領域 N → P。P が集約地物（N と直轄領）になる', () => {
+    const before = base();
+    const decision = parentCreateWithTerminal({ name: 'N' }, { kind: CREATE_TERMINAL.ExistingTop, topId: fid('P') });
+    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], decision));
+    // 提案は新しい上位領域 N を先に採番する（RES1）。結果地物は RES2。
+    expect(parentAt(after, 3000, 'RES2')).toBe('RES1');
+    expect(parentAt(after, 3000, 'RES1')).toBe('P');
+    expect(kindAt(after, 3000, 'P')).toBe('aggregate');
+    const dd = directDomainsAt(after, 3000, 'P');
+    expect(dd).toHaveLength(1);
+    expect(childIdsAt(after, 3000, 'P')).toEqual(['RES1', dd[0]!].sort());
   });
 });
 
