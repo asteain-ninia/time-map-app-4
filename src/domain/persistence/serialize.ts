@@ -63,6 +63,7 @@ import {
   timePointYearMonthDay,
   type TimePoint,
 } from '../time/time-point';
+import type { SnapMark } from '../snap-mark';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import {
   SCHEMA_VERSION,
@@ -81,6 +82,7 @@ import {
   type PersistedRing,
   type PersistedSettings,
   type PersistedShape,
+  type PersistedSnapMark,
   type PersistedTimePoint,
   type PersistedUiSettings,
   type PersistedVertex,
@@ -152,6 +154,11 @@ export interface DomainProject {
    * ここは読まない）。無ければ節そのものを書かない。
    */
   readonly bundles?: readonly PersistedBundle[];
+  /**
+   * 吸着の書き置き（B213。`domain/snap-mark.ts`）。年の昇順。吸着の確定が足し、後追いが読む。無ければ節そのものを
+   * 書かない（吸着し直していない）。
+   */
+  readonly snapMarks?: readonly SnapMark[];
 }
 
 // ============================================================================
@@ -381,9 +388,17 @@ export function serialize(project: DomainProject): Manifest {
       : { ...base, ui: serializeUiSettings(project.uiSettings) };
   // 束の節も同じ規律（無ければ書かない ＝ 既存のファイルと同じ形になる）。値は
   // 平坦なデータなので、写しを作って manifest がストアの値を指さないようにする。
-  return project.bundles === undefined || project.bundles.length === 0
-    ? withUi
-    : { ...withUi, bundles: project.bundles.map(serializeBundle) };
+  const withBundles =
+    project.bundles === undefined || project.bundles.length === 0
+      ? withUi
+      : { ...withUi, bundles: project.bundles.map(serializeBundle) };
+  return project.snapMarks === undefined || project.snapMarks.length === 0
+    ? withBundles
+    : { ...withBundles, snapMarks: project.snapMarks.map(serializeSnapMark) };
+}
+
+function serializeSnapMark(m: SnapMark): PersistedSnapMark {
+  return { at: serializeTimePoint(m.at), from: idToString(m.from), to: idToString(m.to) };
 }
 
 function serializeBundle(b: PersistedBundle): PersistedBundle {
@@ -600,9 +615,17 @@ export function deserialize(manifest: Manifest): DomainProject {
     manifest.ui === undefined
       ? base
       : { ...base, uiSettings: deserializeUiSettings(manifest.ui) };
-  return manifest.bundles === undefined
-    ? withUi
-    : { ...withUi, bundles: manifest.bundles.map(serializeBundle) };
+  const withBundles =
+    manifest.bundles === undefined
+      ? withUi
+      : { ...withUi, bundles: manifest.bundles.map(serializeBundle) };
+  return manifest.snapMarks === undefined
+    ? withBundles
+    : { ...withBundles, snapMarks: manifest.snapMarks.map(deserializeSnapMark) };
+}
+
+function deserializeSnapMark(m: PersistedSnapMark): SnapMark {
+  return { at: deserializeTimePoint(m.at), from: asVertexId(m.from), to: asVertexId(m.to) };
 }
 
 /**
@@ -812,6 +835,15 @@ export function projectsEqual(a: DomainProject, b: DomainProject): boolean {
   return (
     settingsEqual(a.settings, b.settings) &&
     baseMapsEqual(a.baseMap, b.baseMap) &&
-    uiSettingsEqual(a.uiSettings, b.uiSettings)
+    uiSettingsEqual(a.uiSettings, b.uiSettings) &&
+    snapMarksEqual(a.snapMarks ?? [], b.snapMarks ?? [])
   );
+}
+
+function snapMarksEqual(a: readonly SnapMark[], b: readonly SnapMark[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((m, i) => {
+    const n = b[i]!;
+    return m.from === n.from && m.to === n.to && timePointsEqual(m.at, n.at);
+  });
 }
