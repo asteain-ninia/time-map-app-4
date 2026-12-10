@@ -28,7 +28,7 @@ import { featurePresence } from '../../domain/affiliation/interval-edit';
 import { createBasicAttributes } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../../domain/deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type AnchorId } from '../../domain/ids';
 import {
@@ -42,7 +42,6 @@ import {
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
-  INCONSISTENCY,
   manifestToProject,
   parseManifest,
   PARSE_OUTCOME,
@@ -170,14 +169,8 @@ function childrenOf(root: DomainProject, id: string, year: number): string[] | u
   return f?.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String).sort() : undefined;
 }
 
-/**
- * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
- * テスト（材料がその形）だけが渡す。
- */
-function incons(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): string[] {
-  return checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map(
+function incons(root: DomainProject): string[] {
+  return checkConsistency(root, calendar).inconsistencies.map(
     (i) => `${i.detail}:${i.featureIds.map(String).join(',')}@${i.atTime === undefined || i.atTime === null ? '-' : String(yearOf(i.atTime))}`,
   );
 }
@@ -408,14 +401,20 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expectSettled(done, [1300, 1500, 1800]);
   });
 
-  it('国 N の終わりを存続期間の欄で入れ、州が国の歴史の錨の中に書かれている形: 結果地物は国の終わりで終わる', () => {
+  it('国 N・R の終わりを存続期間の欄で入れ、州も国と同じ年に終わる形: 結果地物は国の終わりで終わる', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'N');
     const s = leafTile('S', 10, 0, 10, 10, 'R', [p]);
-    const root = project([
-      hist('N', [[0, 1500, [aggregate('N', ['P']), p.feature], p.vertices]]),
-      hist('R', [[0, 1800, [aggregate('R', ['S']), s.feature], s.vertices]]),
-    ]);
-    expect(incons(root, { besidesPlacement: true })).toEqual([]);
+    const root = project(
+      eachInOwnSeries(
+        [
+          hist('N', [[0, 1500, [aggregate('N', ['P']), p.feature], p.vertices]]),
+          hist('R', [[0, 1800, [aggregate('R', ['S']), s.feature], s.vertices]]),
+        ],
+        calendar,
+      ),
+    );
+    expect(spans(root, 'P')).toEqual(['0-1500']);
+    expect(incons(root)).toEqual([]);
     const done = merge(root, 1300, ['N', 'R']);
     expect(spans(done.state, RESULT)).toEqual(['1300-1800']);
     expect(childrenOf(done.state, RESULT, 1500)).toEqual(['S']);

@@ -1,6 +1,6 @@
 // 所属変更の後の年の記録（B160。2026-11-08 の 2 回目のバグ狩り 1-1）。
 //
-// 実データの形: 国（集約地物）が自分の系列を持ち、州（末端）はその錨の中に居候している。
+// 材料は、国（集約地物）と州（末端）がそれぞれ自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）。
 // 正統ノル王国 N を 3400 年で終わらせたあと、3200 年にペレッサ P をデーレ共和国 D へ移すと、
 // 確定は 3200 年の記録だけを書き換えていたので、P の次の記録（3400 年の「終わったことにする」で
 // 最上位になった記録）から P は最上位へ戻るのに、D の子の並びには 3400 年以降も P が残り、
@@ -31,12 +31,12 @@ import { planAffiliationTargets } from '../affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
-import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../deletion/fixtures';
 import { createLeafFeature, isTopLevelByUser, withKindLabel, type Feature } from '../feature';
 import { validateHierarchy } from '../hierarchy/validate';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
+import { checkConsistency } from '../persistence/consistency';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { projectsEqual, serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
 // deserialize は persistence の内側専用（R8）。このテストが自分で書き出した保存形を読むときだけ使う
@@ -51,6 +51,14 @@ import { applyAffiliationProposal, applyMergeProposal, toAffiliationEditProposal
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
+/**
+ * 材料を、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）にする。材料は国の歴史の錨に州を並べて
+ * 書き、ここで州ごとの歴史の錨へ写す（錨の区切りはそのまま）。
+ */
+function aligned(root: DomainProject): DomainProject {
+  return { ...root, histories: eachInOwnSeries(root.histories, calendar) };
+}
+
 /** 行き先が既にある上位領域（引き継ぎの計画に渡す形）。 */
 const toExisting = (id: string) => ({ kind: CARRY_DESTINATION.Existing, parentId: fid(id) }) as const;
 
@@ -90,8 +98,11 @@ function nationSeries(
   };
 }
 
-/** `nStarts`: N の錨の始まり（3500 を足すと「ペレッサに 3500 年の記録を作った」形）。 */
-function project(nStarts: readonly number[] = [0]): DomainProject {
+/**
+ * 国の歴史の錨に州を並べて書いた材料（{@link aligned} を通す前）。`nStarts`: N の錨の始まり（3500 を足すと、州にも
+ * 3500 年の錨ができる。「ペレッサに 3500 年の記録を作った」形）。
+ */
+function rawProject(nStarts: readonly number[] = [0]): DomainProject {
   const t = tiles();
   return {
     histories: [
@@ -107,6 +118,11 @@ function project(nStarts: readonly number[] = [0]): DomainProject {
     },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
   };
+}
+
+/** {@link rawProject} を、どの地物も自分の歴史の錨を持つ形にしたもの。 */
+function project(nStarts: readonly number[] = [0]): DomainProject {
+  return aligned(rawProject(nStarts));
 }
 
 /** 「○年に終わったことにする」と同じ（その年から先の途切れずに続く記録をまとめて終わらせる）。 */
@@ -181,15 +197,10 @@ function reparent(root: DomainProject, ids: readonly string[], decision: ParentD
   return { next, proposal: r.proposal };
 }
 
-/**
- * 読み込みの検査が言うこと。材料は上位領域の歴史の錨の中に下位領域を書いた形（実データの開く前の形）で、
- * テストの中で足す錨も同じ形で書くので、置き場の検出（B58）は数えない。確定がこの形で通る枝（下位領域を
- * 自分の歴史の錨へ起こす処理）は計画の B58-4b で消し、そのときに材料を揃った形へ書き直す。
- */
+/** 読み込みの検査が言うこと。 */
 function issues(root: DomainProject): string[] {
   return checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map((i) => `${i.kind}:${i.detail ?? ''}:${i.featureIds.map(String).join(',')}`);
+    .inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}:${i.featureIds.map(String).join(',')}`);
 }
 
 /** 保存して開き直した写し。 */
@@ -330,8 +341,8 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     // N を 3400 年で終わらせ、3600 年に再び現れる記録を足す（途切れ [3400, 3600)）。
     const t = tiles();
     const revived = nationSeries('N', ['P', 'Q', 'E', 'G'], t, [0]).series.entries[0]!;
-    let root = project();
-    root = {
+    let root = rawProject();
+    root = aligned({
       ...root,
       histories: root.histories.map((h) =>
         h.featureId === fid('N')
@@ -346,7 +357,7 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
             }
           : h,
       ),
-    };
+    });
     // 途切れの後では P は N の下に戻る。復活は利用者の記録なので変えない。
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'P', 3399)).toBe('D');
@@ -362,8 +373,8 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     const plans = planParentCarry(root.histories, [fid('E'), fid('G')], { kind: CARRY_DESTINATION.Created }, y(3200), calendar);
     expect(plans.map((p) => [String(p.targetId), p.carried.map((t) => t.year), p.stopsAt?.year ?? null])).toEqual([
       ['E', [3500], 3700],
-      // G の 3700 年の記録は、E が移って N の子の並びを揃えたときに割られた帳簿の記録（所属は N のまま）。
-      ['G', [3500, 3700], 3800],
+      // N の子の並びを揃えて N の錨が 3700 年で割られても、G の自分の歴史の錨は割られない。
+      ['G', [3500], 3800],
     ]);
     expect(createdAggregateEndsAt(plans, calendar)?.year).toBe(3800);
 
@@ -400,7 +411,7 @@ describe('行き先が後の年に居なくなる予告: 再び現れる年', ()
       featureId: fid('D'),
       series: { entries: [createAnchorEntry(anchor(0), y(0), y(3600)), createAnchorEntry(anchor(3800), y(3800), null)] },
     };
-    return { ...root, histories: root.histories.map((h) => (h.featureId === fid('D') ? series : h)) };
+    return aligned({ ...root, histories: root.histories.filter((h) => h.featureId !== fid('D1')).map((h) => (h.featureId === fid('D') ? series : h)) });
   }
 
   it('引き継ぎが続いていれば、再び現れる年を言う', () => {
@@ -424,7 +435,7 @@ describe('行き先が後の年に居なくなる予告: 再び現れる年', ()
   });
 });
 
-/** 国 D の錨を `starts` の年に持つ（州 D1 はその錨の中に居る）。`d1At` の年は D1 の形を差し替える。 */
+/** 国 D と州 D1 が、どちらも `starts` の年に錨を持つ。`d1At` の年は D1 の形を差し替える。 */
 function withNationD(root: DomainProject, starts: readonly number[], d1At: Record<number, Tile> = {}): DomainProject {
   const t = tiles();
   const entries = starts.map((s) => {
@@ -432,7 +443,7 @@ function withNationD(root: DomainProject, starts: readonly number[], d1At: Recor
     return createAnchorEntry(anchorOf(`anc-D-${s}`, [aggregate('D', ['D1']), d1.feature], d1.vertices), y(s), null);
   });
   const series: FeatureHistory = { featureId: fid('D'), series: { entries } };
-  return { ...root, histories: root.histories.map((h) => (h.featureId === fid('D') ? series : h)) };
+  return aligned({ ...root, histories: root.histories.filter((h) => h.featureId !== fid('D1')).map((h) => (h.featureId === fid('D') ? series : h)) });
 }
 
 /** その年の D1 の直轄領の形（外周の経度・緯度の範囲）。無ければ null。 */
@@ -568,7 +579,7 @@ describe('空になった上位領域を終わらせても、後の年に末端�
     const q = leafTile('Q', 10, 0, 10, 10, 'N', [p]);
     const n36 = leafTile('N', 10, 0, 10, 10, undefined, [p]);
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
-    return {
+    return aligned({
       ...project(),
       histories: [
         ownSeries('N', [
@@ -589,7 +600,7 @@ describe('空になった上位領域を終わらせても、後の年に末端�
         ownSeries('R1', [[0, r1.feature, r1.vertices]]),
         ...destination,
       ],
-    };
+    });
   }
   const d = leafTile('D', 0, 40, 10, 10);
   const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
@@ -635,7 +646,7 @@ describe('空になった上位領域を終わらせても、後の年に末端�
   it('対照（存続期間の編集は今までどおり）: 末端へ戻らない上位領域は、空になった年から先がまとめて終わる', () => {
     // N（州は P だけ。3500 年にも記録がある）の P を 3400 年に終わらせると、N も 3400 年から先ずっと居ない。
     const p = leafTile('P', 0, 0, 10, 10, 'N');
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       ...project(),
       histories: [
         ownSeries('N', [
@@ -644,7 +655,7 @@ describe('空になった上位領域を終わらせても、後の年に末端�
         ]),
         ownSeries('P', [[0, p.feature, p.vertices]]),
       ],
-    };
+    });
     const next = endHere(root, 'P', 3400);
     expect(kindAt(next, 'N', 3399)).toBe('aggregate');
     expect(kindAt(next, 'N', 3400)).toBeUndefined();
@@ -658,7 +669,7 @@ describe('空になった上位領域を終わらせても、後の年に末端�
 // （提案の段の循環の検査は確定の年しか見ない）。その記録は「所属が本当に変わっている記録」なので、そこで止める
 // （2026-11-22 の GPT の審査。行き先が集約地物のときは B160 の直しから輪を確定できていた）。
 describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の下に居るなら、そこで止める', () => {
-  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => ({ ...project(), histories });
+  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   const a0 = leafTile('A', 0, 0, 10, 10);
   const a2 = leafTile('A2', 0, 0, 10, 10, 'A');
 
@@ -830,7 +841,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     const a = leafTile('A', 0, 0, 10, 10);
     const c = leafTile('C', 20, 0, 10, 10, 'B');
     const b33 = leafTile('B', 20, 0, 10, 10);
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       ...project(),
       histories: [
         ownSeries('A', [[0, a.feature, a.vertices]]),
@@ -840,7 +851,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
         ]),
         ownSeries('C', [[0, c.feature, c.vertices, 3300]]),
       ],
-    };
+    });
     expect(issues(root)).toEqual([]);
     const { next } = reparent(root, ['A'], parentExisting(fid('B')), 3200);
     expect(childIdsAt(next, 'B', 3200)).toEqual(['A', 'C']);
@@ -876,7 +887,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     const a = leafTile('A', 0, 0, 10, 10);
     const c = leafTile('C', 20, 0, 10, 10, 'B');
     const b33 = leafTile('B', 20, 0, 10, 10);
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       ...project(),
       histories: [
         ownSeries('A', [[0, a.feature, a.vertices]]),
@@ -886,7 +897,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
         ]),
         ownSeries('C', [[0, c.feature, c.vertices, 3300]]),
       ],
-    };
+    });
     let thrown: unknown;
     try {
       reparent(root, ['A'], parentExisting(fid('B')), 3200);
@@ -931,7 +942,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
       parentId: fid('C'),
       directDomain: true,
     });
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       ...project(),
       histories: [
         ownSeries('C', [
@@ -942,7 +953,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
         ownSeries('Dd', [[3200, ddFeature, dd.vertices]]),
         ...revertingB(),
       ],
-    };
+    });
     expect(issues(root)).toEqual([]);
     const { next } = reparent(root, ['Dd'], parentExisting(fid('B')), 3200);
     expect(parentAt(next, 'Dd', 3400)).toBe('B');
@@ -965,7 +976,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     const z = leafTile('Z', 40, 0, 10, 10, 'B');
     const x = leafTile('X', 20, 0, 10, 10, 'B');
     const bLeaf = leafTile('B', 20, 0, 10, 10);
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       ...project(),
       histories: [
         ownSeries('A', [[0, a.feature, a.vertices]]),
@@ -977,7 +988,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
         ownSeries('Z', [[50, z.feature, z.vertices, 100]]),
         ownSeries('X', [[100, x.feature, x.vertices, 3300]]),
       ],
-    };
+    });
     const early = root.histories.find((h) => h.featureId === fid('B'))!.series.entries[0]!;
     const { next } = reparent(root, ['A'], parentExisting(fid('B')), 3200);
     expect(kindAt(next, 'B', 3300)).toBe('aggregate');
@@ -992,10 +1003,10 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
   it('新しく作る上位領域が、置き場の B が末端へ戻る年より前に終わるなら、B は末端のまま（空の上位領域を子に数えない）', () => {
     // A は 3250 年に終わるので、A だけを下位領域に持つ新しい上位領域も 3250 年で終わる。B は 3300 年に末端へ戻る。
     const a = leafTile('A', 0, 0, 10, 10);
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       ...project(),
       histories: [ownSeries('A', [[0, a.feature, a.vertices, 3250]]), ...revertingB()],
-    };
+    });
     const { next, proposal } = reparent(root, ['A'], parentCreate({ name: '新しい州' }, parentExisting(fid('B'))), 3200);
     const created = proposal.createdIds[0]!;
     expect(childIdsAt(next, 'B', 3249)).toEqual([String(created), 'X'].sort());
@@ -1008,10 +1019,10 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
 
   it('新しく作る上位領域を B の下に置き、B が後の年に末端へ戻るときも、その記録を集約地物 ＋ 直轄領に作り替える', () => {
     const a = leafTile('A', 0, 0, 10, 10);
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       ...project(),
       histories: [ownSeries('A', [[0, a.feature, a.vertices]]), ...revertingB()],
-    };
+    });
     const { next, proposal } = reparent(root, ['A'], parentCreate({ name: '新しい州' }, parentExisting(fid('B'))), 3200);
     const created = String(proposal.createdIds[0]!);
     expect(parentAt(next, created, 3400)).toBe('B');
@@ -1028,15 +1039,15 @@ describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
     const t = tiles();
     const a = leafTile('A', 0, 20, 10, 10);
     const b = leafTile('B', 10, 20, 10, 10, undefined, [a]);
-    const root = project();
-    const withLater: DomainProject = {
+    const root = rawProject();
+    const withLater: DomainProject = aligned({
       ...root,
       histories: [
         ...root.histories.map((h) => (h.featureId === fid('D') ? nationSeries('D', ['D1'], t, [0, 3500]) : h)),
         { featureId: fid('A'), series: { entries: [createAnchorEntry(anchorOf('a0', [a.feature], a.vertices), y(0), null)] } },
         { featureId: fid('B'), series: { entries: [createAnchorEntry(anchorOf('b0', [b.feature], b.vertices), y(0), null)] } },
       ],
-    };
+    });
     let n = 0;
     const r = buildMergeProposal({
       features: featuresAt(withLater, 3200),
@@ -1062,19 +1073,19 @@ describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
 });
 
 
-// GPT の審査（2026-11-08）で出た 3 形。どれも上位領域の錨に埋め込まれた（居候の）地物が絡む。
-describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', () => {
+// GPT の審査（2026-11-08）で出た 3 形。
+describe('B160 の審査の手直し: 途切れて再び現れる地物・上位領域の下の上位領域', () => {
   const settings = project().settings;
   const baseMap = project().baseMap;
   const entry = (id: string, year: number, features: readonly Feature[], vertices: readonly Vertex[], end: number | null = null) =>
     createAnchorEntry(anchorOf(`anc-${id}-${String(year)}`, features, vertices), y(year), end === null ? null : y(end));
 
-  it('埋め込まれた地物が途切れて再び現れる（N の錨の 100 年に居ない）なら、再び現れた 200 年では止まる', () => {
+  it('移す地物が途切れて再び現れる（100 年に居ない）なら、再び現れた 200 年では止まる', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'N');
     const q = leafTile('Q', 10, 0, 10, 10, 'N', [a]);
     const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
     const both = [aggregate('N', ['A', 'Q']), a.feature, q.feature];
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       histories: [
         {
           featureId: fid('N'),
@@ -1090,7 +1101,7 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
       ],
       settings,
       baseMap,
-    };
+    });
     expect(issues(root)).toEqual([]);
     const plans = planParentCarry(root.histories, [fid('A')], toExisting('D'), y(50), calendar);
     expect(plans[0]?.carried).toEqual([]);
@@ -1109,7 +1120,7 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
     const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
     const p = (kids: string[]) => aggregate('P', kids, 'G');
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       histories: [
         { featureId: fid('G'), series: { entries: [entry('G', 0, [aggregate('G', ['P'])], [])] } },
         { featureId: fid('P'), series: { entries: [entry('P', 0, [p(['A', 'B'])], []), entry('P', 200, [p(['A'])], [])] } },
@@ -1128,7 +1139,7 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
       ],
       settings,
       baseMap,
-    };
+    });
     expect(issues(root)).toEqual([]);
     const { next } = reparent(root, ['A'], parentExisting(fid('D')), 100);
     expect(childIdsAt(next, 'P', 100)).toEqual(['B']);
@@ -1136,13 +1147,13 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
     expect(issues(next)).toEqual([]);
   });
 
-  it('埋め込まれた上位領域 G の下に新しく作った K が後の年に終わると、G の子の並びからも外れる', () => {
-    // A は最上位で、200 年から R の下。G は H の錨に埋め込まれ、子 C だけを持つ（A の元の上位領域ではない）。
+  it('上位領域 H の下の G の下に新しく作った K が後の年に終わると、G の子の並びからも外れる', () => {
+    // A は最上位で、200 年から R の下。G は H の下に居て、子 C だけを持つ（A の元の上位領域ではない）。
     const c = leafTile('C', 0, 0, 10, 10, 'G');
     const a = leafTile('A', 10, 0, 10, 10, undefined, [c]);
     const aR = leafTile('A', 10, 0, 10, 10, 'R', [c]);
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
-    const root: DomainProject = {
+    const root: DomainProject = aligned({
       histories: [
         {
           featureId: fid('H'),
@@ -1161,7 +1172,7 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
       ],
       settings,
       baseMap,
-    };
+    });
     expect(issues(root)).toEqual([]);
     const { next, proposal } = reparent(root, ['A'], parentCreate({ name: 'K' }, parentExisting(fid('G'))), 100);
     const created = proposal.createdIds[0]!;
@@ -1293,7 +1304,7 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
 // いる間に行き先がその国の下へ入る年があると、互いを上位領域にする輪ができていた（読み込みの検査は
 // tree-topology:cycle と言う）。
 describe('所属変更の確定は、下位領域を持つ地物を直接移さない（FR-48）', () => {
-  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => ({ ...project(), histories });
+  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 連合 F（国 A ＞ 州 X ＞ 郡 X1）と国 B（郡 C）。3400 年に B が州 X の下へ入る。どれも無期限。 */
   function union(): DomainProject {
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
@@ -1348,7 +1359,7 @@ describe('所属変更の確定は、下位領域を持つ地物を直接移さ�
 // 後の記録があるかどうかで、つながりが残るかどうかを変えない。戻した上位領域の姿（名前・色・種別ラベル）は、
 // 編集の前にその年に効いていた記録のもの。
 describe('所属変更で空になって消えた上位領域は、下位領域が戻る年に戻る（B229）', () => {
-  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => ({ ...project(), histories });
+  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 3400 年から州 X の下へ入る国 B（郡 C）。 */
   function nationB(): FeatureHistory[] {
     const c = leafTile('C', 20, 0, 10, 10, 'B');
@@ -1445,7 +1456,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     expect(kindLabelAt(next, 'A', 3400)).toBe('王国');
   });
 
-  it('実データの形（州 X と郡 X1 が国 A の錨に居候）でも、結果は同じ。押す前の予告の計画も同じ年を言う', () => {
+  it('押す前の予告: 自動で消える地物は提案と同じで、計画はどれも 3400 年に戻ると言う', () => {
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
     const a = aggregate('A', ['X'], 'F');
     const root = withHistories([
@@ -1655,8 +1666,8 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     expect(issuesAfterReopen(next)).toEqual([]);
   });
 
-  it('下位領域が戻らない上位領域は、消えたまま。関係の無い地物は自分の系列へ起こさない（国の錨に居候する州はそのまま）', () => {
-    // 実データの形（州は国の錨に居候）。3200 年に N の州を全部 D へ移すと N は消え、D の州 D1 は触らない。
+  it('下位領域が戻らない上位領域は、消えたまま', () => {
+    // 3200 年に N の州を全部 D へ移すと N は消える。
     const root = project();
     const { next } = reparent(root, ['P', 'Q', 'E', 'G'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'N', 3200)).toBe('absent');
@@ -1672,15 +1683,13 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     expect(plans).toEqual([
       { featureId: fid('N'), emptiedAtStart: true, lost: [{ start: y(3200), end: null }], returnsAt: null },
     ]);
-    expect(next.histories.some((h) => h.featureId === fid('D1'))).toBe(false);
-    expect(next.histories.some((h) => h.featureId === fid('R1'))).toBe(false);
     expect(issues(next)).toEqual([]);
   });
 });
 
 // GPT の静的審査（2026-11-22、枝 fix-empty-parent-later）の指摘 3・4 と、足したいと言われた形。
 describe('B229 の審査の手直し: 子の並びを揃える相手と、自動で消える地物の数え方', () => {
-  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => ({ ...project(), histories });
+  const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 何件かの地物が同じ錨に居る系列（[年, その年の地物, 頂点, 終わりの年] の並び）。 */
   function sharedSeries(
     id: string,
@@ -1717,7 +1726,7 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     );
   };
 
-  it('指摘 3: 国 A が 3000 年までだけ属していた連合 F（上位領域 G の錨に居候）は、3200 年に A が消えても自分の系列へ起こさない', () => {
+  it('指摘 3: 国 A が 3000 年までだけ属していた連合 F は、3200 年に A が消えても子の並びが変わらない', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'A');
     const g = aggregate('G', ['F']);
     const root = withHistories([
@@ -1737,14 +1746,13 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'A', 3199)).toBeNull();
     expect(parentAt(next, 'A', 3200)).toBe('absent');
-    expect(next.histories.some((h) => h.featureId === fid('F'))).toBe(false);
     expect(childIdsAt(next, 'F', 2999)).toEqual(['A', 'K']);
     expect(childIdsAt(next, 'F', 3200)).toEqual(['K']);
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
   });
 
-  it('指摘 3 の対照: 切った区間に上位領域だった連合 F は、G の錨に居候していても起こして子の並びを揃える', () => {
+  it('指摘 3 の対照: 切った区間に上位領域だった連合 F は、子の並びを揃える', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'A');
     const g = aggregate('G', ['F']);
     const root = withHistories([

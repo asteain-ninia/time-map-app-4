@@ -32,14 +32,14 @@ import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { deleteFeatureFromHistories, deletionStateFromHistories } from './bundle';
 import { describeDeletionImpact } from './impact';
 import { judgeDeletion, DELETE_VERDICT } from './eligibility';
-import { aggregate, anchorOf, fid, leafTile } from './fixtures';
+import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from './fixtures';
 
 const calendar = getCalendar('gregorian');
 const MOVE_YEAR = 1200;
 
 /**
- * 実データと同じ形: 集約地物 P が系列を持ち、その錨（1000 年・1200 年）に子 a・b・c が
- * 居候している。外に最上位の末端 Q（自分の系列つき）と、関係の無い末端 Z を置く。
+ * 集約地物 P と子 a・b・c が、どれも 1000 年・1200 年に自分の歴史の錨を持つ（ファイルを開いた後の形。B58）。
+ * 外に最上位の末端 Q と、関係の無い末端 Z を置く。
  */
 function nestedRoot(): DomainProject {
   const entries = [1000, MOVE_YEAR].map((year) => {
@@ -77,7 +77,7 @@ function nestedRoot(): DomainProject {
       },
     },
   ];
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  return { histories: eachInOwnSeries(histories, calendar), settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
 }
 
 /** その時刻に効いている地物と頂点（全系列の束）。 */

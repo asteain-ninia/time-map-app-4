@@ -60,34 +60,6 @@ function own(): DomainProject {
   };
 }
 
-function resident(): DomainProject {
-  const a = leafTile('a', 0, 0, 10, 10, 'F');
-  const b = leafTile('b', 10, 0, 10, 10, 'F');
-  const c = leafTile('c', 20, 0, 10, 10, 'F');
-  return {
-    histories: [
-      {
-        featureId: fid('F'),
-        series: {
-          entries: [
-            {
-              anchor: anchorOf(
-                'anchor-F',
-                [aggregate('F', ['a', 'b', 'c']), a.feature, b.feature, c.feature],
-                [...a.vertices, ...b.vertices, ...c.vertices],
-              ),
-              start: y(1000),
-              end: null,
-            },
-          ],
-        },
-      },
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-  };
-}
-
 function mulberry(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -193,15 +165,12 @@ describe('削除で子の居ない殻を残さない（B73）', () => {
     expect(checkConsistency(manifestToProject(parsed.manifest), CAL).inconsistencies).toEqual([]);
   });
 
-  it.each([
-    ['子が自分の系列を持つ形', own],
-    ['子が集約地物の錨に居る形', resident],
-  ] as const)('%s: 存続期間の編集と所属の変更を重ねたあとで消しても、殻が増えない', (_name, make) => {
+  it('存続期間の編集と所属の変更を重ねたあとで消しても、殻が増えない', () => {
     let edits = 0;
     const shells: string[] = [];
     for (let seed = 1; seed <= 300; seed += 1) {
       const rnd = mulberry(seed);
-      let p = make();
+      let p = own();
       const log: string[] = [];
       const count = 1 + Math.floor(rnd() * 5);
       for (let k = 0; k < count; k += 1) {

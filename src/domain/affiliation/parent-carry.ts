@@ -70,7 +70,6 @@ import {
   type TimeInterval,
 } from './interval-edit';
 import { PARENT_DECISION, type ParentDecision } from './decision';
-import { materializeOwnSeries } from './materialize';
 
 /**
  * 行き先の種類（分岐識別子は定数を経由する、教訓 5.19）。既にある上位領域なら、後の年にそれが移す地物の
@@ -124,12 +123,12 @@ export interface ParentCarryPlan {
   readonly window: readonly TimeInterval[];
 }
 
-/** 地物の自分の系列の記録（居候なら、居候先の記録を自分の系列へ起こした形で見る）。 */
+/** 地物の自分の系列の記録（記録の置き場は 1 通り。B58）。 */
 function ownEntriesOf(
-  materialized: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
   featureId: FeatureId,
 ): readonly AnchorEntry[] {
-  return materialized.find((h) => h.featureId === featureId)?.series.entries ?? [];
+  return histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
 }
 
 /** `at` の年の `featureId` の上位領域（最上位・居ない年は undefined）。 */
@@ -222,7 +221,6 @@ export function planParentCarry(
   calendar: Calendar,
   returning?: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
 ): readonly ParentCarryPlan[] {
-  const materialized = materializeOwnSeries(histories, targetIds, calendar).histories;
   // 後の年に移す地物の下に居てはいけない、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。
   const destinationId =
     destination.kind === CARRY_DESTINATION.Existing
@@ -260,7 +258,7 @@ export function planParentCarry(
   for (const targetId of targetIds) {
     if (seen.has(targetId)) continue;
     seen.add(targetId);
-    const entries = ownEntriesOf(materialized, targetId);
+    const entries = ownEntriesOf(histories, targetId);
     const resolved = resolveAt({ entries }, at, calendar);
     const index = resolved.kind === 'present' ? entries.indexOf(resolved.entry) : -1;
     const current = index >= 0 ? entries[index] : undefined;
@@ -309,8 +307,8 @@ export function planParentCarry(
 }
 
 /**
- * 計画どおりに、移す地物の後ろの記録の所属を書き換える。**移す地物は自分の系列を持っていること**
- * （確定の手順 0 で起こしてある）。書き換えるのは所属だけで、始まり・終わり・錨の id・形は動かさない。
+ * 計画どおりに、移す地物の後ろの記録の所属を書き換える。移す地物の記録は自分の系列にある（記録の置き場は
+ * 1 通り。B58）。書き換えるのは所属だけで、始まり・終わり・錨の id・形は動かさない。
  * 利用者が選んだ所属なので `withChosenParentId` で書く（行き先が最上位なら「利用者が最上位にした」印を
  * 立て、上位領域なら印を落とす。B184）。何も書き換えなければ入力をそのまま返す。
  */
