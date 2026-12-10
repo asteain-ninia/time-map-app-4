@@ -560,7 +560,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('結合: 相手が後の錨を持つと、結果の面がその錨に重なる', () => {
+  it('結合: 相手が後の錨を持っても、結合した年で終わらせるので、結果の面はその錨に重ならない（B218）', () => {
     const a = leaf('A');
     const b = leaf('B');
     const root = project([
@@ -580,14 +580,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       ids: makeIdPorts(),
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error(built.status);
-    const proposal = toMergeEditProposal(built.proposal, T);
-    const binding = createLiveMergeBinding(access(root));
-    const first = paused(binding.startProcess(proposal));
-    expect(first.conflicts[0]!.slices).toEqual([timePointYear(1500)]);
-    const merged = first.conflicts[0]!.a.featureId === b.id ? first.conflicts[0]!.b.featureId : first.conflicts[0]!.a.featureId;
-    const result = binding.applyResolutionsFor(proposal)(
-      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: b.id, adjustFeatureId: merged })),
-    );
+    const result = createLiveMergeBinding(access(root)).startProcess(toMergeEditProposal(built.proposal, T));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(loadIssues(result.state)).toEqual([]);
   });

@@ -376,12 +376,8 @@ describe('結ぶ — 後の錨で動く頂点は結んだ国に使い回さな�
     expect(resultIds).not.toContain('a3');
     expect(resultIds).toContain('b1');
     expect(resultIds).toContain('b2');
-    expect(coordsAt(after, 'A', 1000)).toEqual([
-      [20, 0],
-      [30, 0],
-      [30, 10],
-      [20, 10],
-    ]);
+    // 既定の「結合した年で終わらせる」（B218）なので、A の 1000 年の錨は無くなる。
+    expect(() => coordsAt(after, 'A', 1000)).toThrow('A は 1000 年に居ない');
   });
 
   it('共有頂点を持つ隣が後の錨で動き、そのとき結んだ元が終わっていても、結んだ国と食い違わない', () => {

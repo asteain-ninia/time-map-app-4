@@ -349,8 +349,11 @@ function assertLaterAnchorsKeepCoordinates(
   after: DomainProject,
   t: number,
   until: number | null = null,
+  ended: ReadonlySet<FeatureId> = new Set(),
 ): void {
   for (const hb of before.histories) {
+    // 結合で消えて「結合した年で終わらせる」を選んだ地物は、後の年の錨ごと終わる（B218）ので見ない。
+    if (ended.has(hb.featureId)) continue;
     const ha = after.histories.find((h) => h.featureId === hb.featureId);
     expect(ha).toBeDefined();
     for (const eb of hb.series.entries) {
@@ -536,7 +539,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・線や集約地�
         if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
         const after = applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(t)), CAL);
         expect(divergenceCount(after)).toBe(0);
-        assertLaterAnchorsKeepCoordinates(root, after, t);
+        assertLaterAnchorsKeepCoordinates(root, after, t, null, new Set([asFeatureId('A'), asFeatureId('B')]));
         const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);

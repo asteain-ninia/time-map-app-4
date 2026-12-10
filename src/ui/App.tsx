@@ -272,6 +272,7 @@ import { planAffiliationTargets, reusedDirectDomainName } from '../domain/affili
 import { hasOwnSeries } from '../domain/affiliation/materialize';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
 import { parentAbsenceNotice } from './shell/parent-absence-notice';
+import { MERGE_LATER_ANCHORS } from '../domain/merge/decision';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { reparentCarryNotice } from './reparent/carry-notice';
 import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
@@ -2581,6 +2582,7 @@ export function App(): JSX.Element {
         featuresAt(s.domain, s.currentTime),
         targetIds,
         gainingParentId,
+        MERGE_LATER_ANCHORS.EndAtMerge,
         s.currentTime,
         calendar,
       );

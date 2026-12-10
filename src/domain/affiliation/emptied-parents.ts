@@ -35,10 +35,11 @@
 // 押す前の板の予告（`ui/reparent/carry-notice.ts`）と確定（`applyAffiliationProposal`）は、同じ
 // {@link planEmptiedParents} を確定の前の記録に当てて数える（教訓 5.26 / 5.29）。
 //
-// **結ぶ** も同じ規則にする（{@link planMergeEmptiedParents}）。結んだ地物（結ぶ対象）は、確定の年に効いていた
-// 記録の間だけ元の上位領域の下に居なくなり（結ぶの確定はその記録だけを書き換える）、結果の地物は確定の年から
-// ずっと行き先の下に居る（無期限の新しい系列）。結ぶの板の予告（`ui/merge/merge-emptied-notice.ts`）と確定
-// （`applyMergeProposal`）が同じ 1 本を通る。
+// **結ぶ** も同じ規則にする（{@link planMergeEmptiedParents}）。結合で消える地物は、結合で居なくなる区間
+// （`merge/later-anchors.ts` の `planMergeTargetFates`。B218）だけ元の上位領域の下に居なくなり、結果の地物は
+// 確定の年からずっと行き先の下に居る（無期限の新しい系列）。消える地物の元の上位領域も規則 2 で見る（B243。
+// 後の年に下位領域が 1 件も居なくなる年だけ居なくなる）。結ぶの板の予告（`ui/merge/merge-emptied-notice.ts`）と
+// 確定（`applyMergeProposal`）が同じ 1 本を通る。
 //
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
@@ -134,12 +135,14 @@ export interface EmptiedParentPlan {
 /**
  * 下位領域の出入り（{@link planEmptiedParentsOf} に渡す）。`leaving` は、移す地物ごとに、編集の前の所属の
  * 下に居なくなる区間。`gaining` は、この確定で下位領域を得る既にある地物と、得ている区間。`untouched` は、
- * 上位領域としてたどらない地物（結ぶ対象。結ぶは結んだ地物の後の記録を見ない）。
+ * 上位領域としてたどらない地物（結ぶ対象。確定が自分で区間を切るか、残す）。`roots` は、確定の年には消えないが
+ * 規則 2 で見る地物（結合で消える地物の元の上位領域。B243）。
  */
 interface EmptiedParentMoves {
   readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
   readonly gaining?: { readonly featureId: FeatureId; readonly during: readonly TimeInterval[] };
   readonly untouched?: ReadonlySet<FeatureId>;
+  readonly roots?: readonly FeatureId[];
 }
 
 /**
@@ -178,11 +181,12 @@ export function planEmptiedParents(
 
 /**
  * **結ぶ** の確定で自動で消える上位領域 `emptiedIds`（`aggregatesEmptiedByMove` で数えたもの）の計画。
- * 結ぶ対象 `targetIds` は、`at` に効いていた記録の間だけ元の上位領域の下に居なくなる。結果の地物は `at` から
- * ずっと `gainingId`（結果の地物の上位領域。新しく作るなら、その置き場。無ければ最上位）の下に居る。
- * 結ぶ対象は、消える上位領域の後の年の上位領域であっても計画に入れない（結ぶは結んだ地物の後の記録を
- * 見ない。B218 の答え待ちの間の動き。入れると、結んで消える集約地物の後の記録を切っていた）。
- * `histories` は **確定の前の記録**。
+ * 結ぶ対象は、`leaving`（`merge/later-anchors.ts` の `planMergeLater`）の区間だけ元の上位領域の下に居なくなる
+ * （結合で消える地物は居なくなる区間、結合の後も続く混在の結合の末端は結果地物の下へ移る区間）。`leaving` に
+ * 無い結ぶ対象は、`at` に効いていた記録の間だけ居なくなる。結果の地物は `at` からずっと `gainingId`（結果の地物の
+ * 上位領域。新しく作るなら、その置き場。無ければ最上位）の下に居る。結ぶ対象は計画に入れない（消える地物は確定が
+ * 自分で区間を切る）。`leaving` に載せた結ぶ対象の元の上位領域（`at` の所属）は、確定の年に消えなくても規則 2 で
+ * 見る（B243。後の年に下位領域が 1 件も居なくなる年だけ居なくなる）。`histories` は **確定の前の記録**。
  */
 export function planMergeEmptiedParents(
   histories: readonly FeatureHistory[],
@@ -191,19 +195,31 @@ export function planMergeEmptiedParents(
   gainingId: FeatureId | undefined,
   at: TimePoint,
   calendar: Calendar,
+  leavingOf: ReadonlyMap<FeatureId, readonly TimeInterval[]> = new Map(),
 ): readonly EmptiedParentPlan[] {
   const leaving = new Map<FeatureId, readonly TimeInterval[]>();
+  const roots: FeatureId[] = [];
   for (const targetId of targetIds) {
+    const planned = leavingOf.get(targetId);
     const window = recordWindowAt(histories, targetId, at, calendar);
-    if (window !== undefined) leaving.set(targetId, [window]);
+    if (planned !== undefined) leaving.set(targetId, planned);
+    else if (window !== undefined) leaving.set(targetId, [window]);
+    if (planned === undefined) continue;
+    const found = findHistoryContainingIn(histories, targetId, at, calendar);
+    const resolved = found === undefined ? undefined : resolveAt(found.history.series, at, calendar);
+    const parentId =
+      resolved?.kind === 'present'
+        ? resolved.entry.anchor.snapshot.features.find((f) => f.id === targetId)?.parentId
+        : undefined;
+    if (parentId !== undefined) roots.push(parentId);
   }
   const untouched = new Set<FeatureId>(targetIds);
   return planEmptiedParentsOf(
     histories,
     emptiedIds,
     gainingId === undefined
-      ? { leaving, untouched }
-      : { leaving, untouched, gaining: { featureId: gainingId, during: [{ start: at, end: null }] } },
+      ? { leaving, untouched, roots }
+      : { leaving, untouched, roots, gaining: { featureId: gainingId, during: [{ start: at, end: null }] } },
     at,
     calendar,
   );
@@ -243,7 +259,8 @@ function planEmptiedParentsOf(
 ): readonly EmptiedParentPlan[] {
   const untouched = moves.untouched ?? new Set<FeatureId>();
   const emptiedSet = new Set<FeatureId>([...emptiedIds].filter((id) => !untouched.has(id)));
-  if (emptiedSet.size === 0) return [];
+  const roots = (moves.roots ?? []).filter((id) => !untouched.has(id) && !emptiedSet.has(id));
+  if (emptiedSet.size === 0 && roots.length === 0) return [];
   const windowOf = moves.leaving;
   const gainingId = moves.gaining?.featureId;
   const gained = moves.gaining?.during ?? [];
@@ -260,7 +277,7 @@ function planEmptiedParentsOf(
       }
     }
   }
-  const watched = [...emptiedSet];
+  const watched = [...new Set<FeatureId>([...emptiedSet, ...roots])];
   const watchedSet = new Set<FeatureId>(watched);
   for (let i = 0; i < watched.length; i += 1) {
     for (const parentId of parentsOf.get(watched[i]!) ?? []) {
