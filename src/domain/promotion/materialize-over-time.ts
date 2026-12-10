@@ -68,7 +68,7 @@ import {
 } from './promote';
 
 /** プロジェクトのどこかにある地物・頂点・輪の id を全部（採番で避ける）。 */
-export function collectRawIds(project: DomainProject): Set<string> {
+export function collectRawIds(project: Pick<DomainProject, 'histories' | 'snapMarks'>): Set<string> {
   const ids = new Set<string>();
   for (const history of project.histories) {
     ids.add(idToString(history.featureId));
@@ -104,7 +104,7 @@ export function collectRawIds(project: DomainProject): Set<string> {
  * （{@link MaterializeOverTimeOptions.avoidIds}）。
  */
 export function deterministicMint(
-  project: DomainProject,
+  project: Pick<DomainProject, 'histories' | 'snapMarks'>,
   alsoAvoid?: ReadonlySet<string>,
 ): (prefix: string) => string {
   const reserved = collectRawIds(project);
@@ -121,7 +121,7 @@ export function deterministicMint(
 
 /** その年に効いている全部の地物と頂点（読み込みの検査と同じ見方。同じ id の地物は先に見えたほう）。 */
 export function effectiveStateAt(
-  project: DomainProject,
+  project: Pick<DomainProject, 'histories'>,
   atTime: TimePoint,
   calendar: Calendar,
 ): { readonly features: readonly Feature[]; readonly store: VertexStore } {

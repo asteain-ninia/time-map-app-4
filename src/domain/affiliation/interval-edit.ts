@@ -148,8 +148,9 @@ export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], cale
  * 系列を時刻 `t` で 2 つに割る（`t` に効いている錨が `t` より前に始まっているときだけ）。
  * 後ろの片は前の片の写しで、**前の片の終わりを引き継ぐ**（`applyPastEdit` の挿入は終わりを
  * 引き継がないので、終わりのある錨を割ると後ろの片が永遠に続いてしまう ―― ここでは使わない）。
+ * 集約地物の空の区間を末端地物にする処理（`aggregate-leaf-period.ts`）も、区間の境をこれで割る。
  */
-function splitSeriesAt(
+export function splitSeriesAt(
   series: AnchorSeries,
   ownerId: FeatureId,
   t: TimePoint,
