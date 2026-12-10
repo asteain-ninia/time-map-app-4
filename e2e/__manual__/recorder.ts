@@ -59,6 +59,12 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 /** 動画の置き場（`.gitignore` 済み。動画はコミットしない）。`MANUAL_VIDEO_DIR` で変えられる。 */
 export const MANUAL_VIDEO_DIR = resolve(process.env['MANUAL_VIDEO_DIR'] ?? join(projectRoot, 'manual', 'dist', 'videos'));
 
+/**
+ * 操作の章の静止画の置き場（`.gitignore` 済み）。`MANUAL_STILL_DIR` で変えられる。動画を録れない操作
+ * （OS の窓を通る操作）の節に、本物の画面を写して添える。
+ */
+export const MANUAL_STILL_DIR = resolve(process.env['MANUAL_STILL_DIR'] ?? join(projectRoot, 'manual', 'dist', 'stills'));
+
 /** 録る大きさ（アプリの既定の窓の大きさ。`src/shell/main/index.ts` の `createWindow`）。 */
 export const VIDEO_SIZE = { width: 1280, height: 800 } as const;
 

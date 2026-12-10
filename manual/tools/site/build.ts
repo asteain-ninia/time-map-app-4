@@ -2,9 +2,10 @@
 //
 // 材料:
 //   - ページの元 `manual/site/`: `site.json`（ページの並び）・`samples.json`（見本の一覧）・
-//     `pages/*.html`（本文の断片）・`style.css`・`site.js`
+//     `operations.json`（操作の章の節）・`pages/*.html`（本文の断片）・`style.css`・`site.js`
 //   - 見本ごとの入力 `manual/samples/<見本の id>/page.json`（無い見本は「準備中」）
 //   - 動画 `manual/dist/videos/<名前>.webm`（`npm run e2e:manual` が書く）
+//   - 操作の章の静止画 `manual/dist/stills/<名前>.png`（同じく `npm run e2e:manual` が書く）
 //   - 見本の前後の .gimoza（既定は生成器が書く `manual/out/`）
 // 出すもの: `manual/dist/site/`（追跡しない）。前の中身は消してから書く。
 
@@ -45,8 +46,53 @@ const SiteSchema = z.object({
   sampleListPage: z.string(),
   /** 録画についてのページ（`pages` のどれか）。見本のページの動画の下から指す。 */
   recordingPage: z.string(),
+  /** 操作の章の節の並び（`manual/site/` の中のファイル）。ページの元の `{{operations}}` に差し込む。 */
+  operations: z.string().optional(),
   assets: z.array(z.string().regex(/^[a-z0-9-]+\.[a-z]+$/)),
 });
+
+const stepSchema = z.object({ at: z.string(), text: z.string().min(1) });
+
+/**
+ * 操作の章の節（`manual/site/operations.json`）。文は素の文字で書く（HTML は書けない）。
+ * 動画のある節は手順に動画の時刻を書く。動画を録れない節（OS の窓を通る操作）は、`noVideo` に理由を書き、
+ * 本物の画面の静止画（`still`。`manual/dist/stills/` の物）を添えられる。
+ */
+export const OperationsSchema = z.object({
+  sections: z
+    .array(
+      z
+        .object({
+          /** ページの中の印（`operations.html#<id>`）。 */
+          id: z.string().regex(/^[a-z0-9-]+$/),
+          title: z.string().min(1),
+          /** 何ができるか（段落ごと）。 */
+          lead: z.array(z.string().min(1)).min(1),
+          /** 録画の始まりの状態（段落ごと）。 */
+          start: z.array(z.string().min(1)).optional(),
+          /** 動画の名前（`manual/dist/videos/<名前>.webm`）。 */
+          video: z.string().regex(/^[a-z0-9-]+$/).optional(),
+          /** 動画を録らなかった理由（`video` が無いときに書く）。 */
+          noVideo: z.string().min(1).optional(),
+          /** 操作の手順。`at` は動画の時刻（`m:ss`）。動画のある節だけに書く。 */
+          steps: z.array(stepSchema).optional(),
+          /** 本物の画面の静止画（`manual/dist/stills/<file>`）。 */
+          still: z.object({ file: z.string().regex(/^[a-z0-9-]+\.png$/), caption: z.string().min(1) }).optional(),
+          /** 気をつけること（段落ごと）。 */
+          notes: z.array(z.string().min(1)).optional(),
+        })
+        .superRefine((s, ctx) => {
+          if ((s.video === undefined) === (s.noVideo === undefined)) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: `節 ${s.id}: video と noVideo のどちらか一方だけを書く` });
+          }
+          if ((s.video === undefined) !== (s.steps === undefined)) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: `節 ${s.id}: steps は動画のある節にだけ書く（動画の時刻を指すので）` });
+          }
+        }),
+    )
+    .min(1),
+});
+export type Operations = z.infer<typeof OperationsSchema>;
 
 const SampleListSchema = z.object({
   groups: z
@@ -79,7 +125,7 @@ export const SamplePageSchema = z.object({
   /** 動画の名前（`manual/dist/videos/<名前>.webm`）。 */
   video: z.string().regex(/^[a-z0-9-]+$/),
   /** 操作の手順。`at` は動画の時刻（`m:ss`）。 */
-  steps: z.array(z.object({ at: z.string(), text: z.string().min(1) })).min(1),
+  steps: z.array(stepSchema).min(1),
   /** 前後のファイル。`file` は見本のファイルの置き場からのパス。 */
   downloads: z.array(z.object({ label: z.string().min(1), file: z.string().min(1) })),
   /** ダウンロードが無いときに、その理由として出す文。 */
@@ -100,6 +146,8 @@ export interface BuildInput {
   readonly samplesDir: string;
   /** 動画の置き場（`manual/dist/videos`）。 */
   readonly videoDir: string;
+  /** 操作の章の静止画の置き場（`manual/dist/stills`）。 */
+  readonly stillDir: string;
   /** 見本の前後の .gimoza の置き場（既定は `manual/out`）。 */
   readonly sampleFilesDir: string;
   /** 書き出し先（`manual/dist/site`）。 */
@@ -155,18 +203,56 @@ export function screenNamesIn(texts: readonly string[]): string[] {
   return out;
 }
 
+/** 動画の枠（見本のページと操作の章で同じ物）。`src` と `recordingHref` は、置くページからの相対。 */
+export function renderVideoFigure(src: string, recordingHref: string): string {
+  return `<figure class="video-box">
+<video controls preload="metadata" width="1280" height="800" src="${escapeHtml(src)}"></video>
+<figcaption>本物のアプリを実際のマウスとキーで操作して録りました（<a href="${escapeHtml(recordingHref)}">録画について</a>）。手順の時刻を押すと、その場面へ移ります。</figcaption>
+</figure>`;
+}
+
+/** 操作の手順の並び。時刻のボタンを押すと、同じ節の動画（無ければページの最初の動画）をその時刻へ移す（`site.js`）。 */
+export function renderStepList(steps: readonly { at: string; text: string }[]): string {
+  const items = steps
+    .map((s) => {
+      const sec = parseClock(s.at);
+      return `<li><button type="button" class="seek" data-seek="${sec}">${formatClock(sec)}</button><span>${escapeHtml(s.text)}</span></li>`;
+    })
+    .join('\n');
+  return `<ol class="steps">\n${items}\n</ol>`;
+}
+
+/**
+ * 操作の章の本文（`{{operations}}` に差し込む。目次と節）。動画と静止画のリンクはサイトの根のページからの相対。
+ */
+export function renderOperations(ops: Operations, recordingHref: string): string {
+  const toc = ops.sections.map((s) => `<li><a href="#${escapeHtml(s.id)}">${escapeHtml(s.title)}</a></li>`).join('\n');
+  const sections = ops.sections
+    .map((s) => {
+      const parts = [`<section id="${escapeHtml(s.id)}">`, `<h2>${escapeHtml(s.title)}</h2>`, paragraphs(s.lead)];
+      if (s.start !== undefined) parts.push('<h3>始まりの状態</h3>', paragraphs(s.start));
+      if (s.video !== undefined) parts.push('<h3>動画</h3>', renderVideoFigure(`videos/${s.video}.webm`, recordingHref));
+      if (s.noVideo !== undefined) parts.push('<h3>動画</h3>', `<p>${escapeHtml(s.noVideo)}</p>`);
+      if (s.still !== undefined) {
+        parts.push(
+          `<figure class="still-box">\n<img src="stills/${escapeHtml(s.still.file)}" alt="${escapeHtml(s.still.caption)}" width="1280" height="800">\n<figcaption>${escapeHtml(s.still.caption)}</figcaption>\n</figure>`,
+        );
+      }
+      if (s.steps !== undefined) parts.push('<h3>操作の手順</h3>', renderStepList(s.steps));
+      if (s.notes !== undefined) parts.push('<h3>気をつけること</h3>', paragraphs(s.notes));
+      parts.push('</section>');
+      return parts.join('\n');
+    })
+    .join('\n');
+  return `<ul class="toc">\n${toc}\n</ul>\n${sections}`;
+}
+
 /** 見本 1 本のページの本文。動画とファイルのリンクはこのページ（`samples/<id>.html`）からの相対。 */
 export function renderSampleBody(
   page: SamplePage,
   downloads: readonly { label: string; href: string }[],
   recordingHref: string,
 ): string {
-  const steps = page.steps
-    .map((s) => {
-      const sec = parseClock(s.at);
-      return `<li><button type="button" class="seek" data-seek="${sec}">${formatClock(sec)}</button><span>${escapeHtml(s.text)}</span></li>`;
-    })
-    .join('\n');
   const files =
     downloads.length === 0
       ? `<p>${escapeHtml(page.downloadsNote ?? 'この見本には、ダウンロードできるファイルはありません。')}</p>`
@@ -188,16 +274,11 @@ ${paragraphs(page.start)}
 </section>
 <section>
 <h2>動画</h2>
-<figure class="video-box">
-<video controls preload="metadata" width="1280" height="800" src="../videos/${escapeHtml(page.video)}.webm"></video>
-<figcaption>本物のアプリを実際のマウスとキーで操作して録りました（<a href="${escapeHtml(recordingHref)}">録画について</a>）。手順の時刻を押すと、その場面へ移ります。</figcaption>
-</figure>
+${renderVideoFigure(`../videos/${page.video}.webm`, recordingHref)}
 </section>
 <section>
 <h2>操作の手順</h2>
-<ol class="steps">
-${steps}
-</ol>
+${renderStepList(page.steps)}
 </section>
 <section>
 <h2>前後のファイル</h2>
@@ -295,6 +376,24 @@ export function buildSite(input: BuildInput): BuildResult {
     'sample-count': String(numbered.length),
     'sample-ready': String(numbered.filter((it) => it.dir !== null).length),
   };
+
+  // 操作の章: 節の動画と静止画を写し、本文を `{{operations}}` に差し込む（ページはサイトの根に置く）。
+  if (site.operations !== undefined) {
+    const ops = readJson(join(input.siteDir, site.operations), OperationsSchema);
+    for (const s of ops.sections) {
+      if (s.video !== undefined) {
+        const video = join(input.videoDir, `${s.video}.webm`);
+        if (!existsSync(video)) throw new Error(`操作の章の節 ${s.id} の動画がありません: ${video}`);
+        copyInto(input.outDir, `videos/${s.video}.webm`, video, written);
+      }
+      if (s.still !== undefined) {
+        const still = join(input.stillDir, s.still.file);
+        if (!existsSync(still)) throw new Error(`操作の章の節 ${s.id} の静止画がありません: ${still}`);
+        copyInto(input.outDir, `stills/${s.still.file}`, still, written);
+      }
+    }
+    values['operations'] = renderOperations(ops, site.recordingPage);
+  }
 
   site.pages.forEach((p, i) => {
     const source = readFileSync(join(input.siteDir, p.source), 'utf8');

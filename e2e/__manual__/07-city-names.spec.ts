@@ -20,16 +20,16 @@
 //   検査（録画の後）: 保存したファイルを読み直し、地物が 2 つのまま、錨の始まりの年と名前が筋書きのとおり、
 //         どの錨にも終わりが無い、点の位置が始まりのファイルと同じ、データ整合性チェックの食い違いが 0。
 
-import { expect, type Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 
 import { asFeatureId, type FeatureId } from '../../src/domain/ids';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
-import { liveCamera, worldToClient } from '../helpers';
 import { propertyField } from './edit-steps';
 import { recordScenario, type ScenarioContext } from './recorder';
 import {
   expectSampleFileClean,
+  frameMap,
   openSample,
   publishSampleFiles,
   readSavedSample,
@@ -80,26 +80,6 @@ const VIEW_ZOOM = 14;
 /** 選びを外すために押す、何も無い所（黒海の北の陸の上。どちらの点からも 5 度以上離れている）。 */
 const EMPTY = { lon: 36, lat: 48 } as const;
 
-/** 準備（録画の外）: 地図を `VIEW_CENTER` に寄せ、縮尺を `VIEW_ZOOM` ほどにする（ホイールで寄り、引いて真ん中へ）。 */
-async function frameCities(page: Page): Promise<void> {
-  for (let i = 0; i < 60 && (await liveCamera(page)).zoom < VIEW_ZOOM; i += 1) {
-    const at = await worldToClient(page, VIEW_CENTER);
-    await page.mouse.move(at.x, at.y);
-    await page.mouse.wheel(0, -100);
-    await page.waitForTimeout(60);
-  }
-  const map = (await page.getByTestId('map-input-layer').boundingBox())!;
-  const from = await worldToClient(page, VIEW_CENTER);
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2, { steps: 12 });
-  await page.mouse.up();
-  const cam = await liveCamera(page);
-  expect(cam.zoom, '縮尺').toBeGreaterThanOrEqual(VIEW_ZOOM);
-  expect(Math.abs(cam.centerLat - VIEW_CENTER.lat), '真ん中の緯度').toBeLessThan(1);
-  expect(Math.abs(cam.centerLon - VIEW_CENTER.lon), '真ん中の経度').toBeLessThan(1);
-}
-
 /** 地図で点を押して選ぶ（もう選んであれば押さない）。 */
 async function selectPoint(ctx: ScenarioContext, id: FeatureId, label: string): Promise<void> {
   const active = ctx.page.getByTestId('app-active-feature');
@@ -112,7 +92,7 @@ recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
     await openSample(page, files, { sampleId: SAMPLE_ID, year: FIRST });
-    await frameCities(page);
+    await frameMap(page, VIEW_CENTER, VIEW_ZOOM);
     await expect(page.getByTestId('app-active-feature')).toHaveText('');
     // 一覧は 2 行が見えれば足りる。鍵を開けた後の「選んだ地物」の欄を広くして、歴史の錨の並びが収まるようにする。
     await setListHeight(page, 210);

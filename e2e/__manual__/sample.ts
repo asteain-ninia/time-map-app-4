@@ -29,7 +29,7 @@ import { timePointYear } from '../../src/domain/time/time-point';
 import { loadTmapBytes } from '../../src/shell/io/load';
 import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
 import { verifySampleBytes, type VerifyReport } from '../../manual/tools/verify';
-import { jumpToYear, loadProject } from '../helpers';
+import { jumpToYear, liveCamera, loadProject, worldToClient, type WorldPos } from '../helpers';
 
 import type { ScenarioFiles } from './recorder';
 
@@ -139,6 +139,29 @@ export async function setListHeight(page: Page, listHeightPx: number): Promise<v
   await page.mouse.up();
   const after = await page.getByTestId('sidebar-panel-list').boundingBox();
   expect(Math.abs((after?.height ?? 0) - listHeightPx), '一覧の高さが指定のとおりになったか').toBeLessThan(6);
+}
+
+/**
+ * 準備（録画の外）: 地図を `center` に寄せ、縮尺を `zoom`（1 度あたりの画素）ほどにする。ホイールで寄り、
+ * 引いて真ん中へ動かす。寄せる地物が 1 つに決まらない（2 つの都市・いくつかの国を一度に見せる）ときに使う。
+ */
+export async function frameMap(page: Page, center: WorldPos, zoom: number): Promise<void> {
+  for (let i = 0; i < 60 && (await liveCamera(page)).zoom < zoom; i += 1) {
+    const at = await worldToClient(page, center);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, -100);
+    await page.waitForTimeout(60);
+  }
+  const map = (await page.getByTestId('map-input-layer').boundingBox())!;
+  const from = await worldToClient(page, center);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2, { steps: 12 });
+  await page.mouse.up();
+  const cam = await liveCamera(page);
+  expect(cam.zoom, '縮尺').toBeGreaterThanOrEqual(zoom);
+  expect(Math.abs(cam.centerLat - center.lat), '真ん中の緯度').toBeLessThan(1);
+  expect(Math.abs(cam.centerLon - center.lon), '真ん中の経度').toBeLessThan(1);
 }
 
 /** 保存したファイル（と、比べる元の始まりのファイル）を読んだもの。 */

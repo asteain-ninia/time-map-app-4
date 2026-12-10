@@ -1,7 +1,7 @@
 // マニュアルのサイトの組み立て（`npm run manual:site`）の部品を固定する。
 //
-// 動画（`manual/dist/videos`）と見本のファイル（`manual/out`）は追跡していないので、ここでは読まない。
-// 組み立ては一時フォルダの材料で確かめ、最後の 1 本だけ、追跡しているページの元（`manual/site` と
+// 動画（`manual/dist/videos`）・静止画（`manual/dist/stills`）と見本のファイル（`manual/out`）は追跡していないので、
+// ここでは読まない。組み立ては一時フォルダの材料で確かめ、最後の 1 本だけ、追跡しているページの元（`manual/site` と
 // `manual/samples/*/page.json`）を本物の文言の目録と突き合わせる（アプリ側で画面の名前を変えたら、
 // ここが赤になる）。
 
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { CatalogEntry } from '../../../scripts/ui-text-catalog';
-import { buildSite, findSampleDir, screenNamesIn, type BuildInput } from './build';
+import { buildSite, findSampleDir, OperationsSchema, screenNamesIn, type BuildInput } from './build';
 import { checkLinks, extractCssUrls, extractRefs, forbiddenRef, resolveExact, startServer } from './links';
 import { buildNameIndex, checkScreenNames, isKnownScreenName, loadRepoCatalog, visibleText } from './names';
 import { FONT_SWITCH, fillPlaceholders, markScreenNames, parseClock, relativeHref, renderLayout } from './render';
@@ -264,11 +264,63 @@ describe('組み立て', () => {
       siteDir: join(root, 'site'),
       samplesDir: join(root, 'samples'),
       videoDir: join(root, 'videos'),
+      stillDir: join(root, 'stills'),
       sampleFilesDir: join(root, 'out'),
       outDir: join(root, 'dist', 'site'),
       stamp: STAMP,
     };
   }
+
+  /** 操作の章を足した組み立ての材料（動画の節と、動画を録れない静止画の節）。 */
+  function withOperations(): BuildInput {
+    const input = fixture();
+    const site = JSON.parse(readFileSync(join(input.siteDir, 'site.json'), 'utf8')) as Record<string, unknown>;
+    put(input.siteDir, 'site.json', JSON.stringify({
+      ...site,
+      pages: [...(site['pages'] as unknown[]), { file: 'ops.html', nav: '操作', title: '操作', source: 'pages/ops.html' }],
+      operations: 'ops.json',
+    }));
+    put(input.siteDir, 'pages/ops.html', '<p class="lead">操作</p>\n{{operations}}');
+    put(input.siteDir, 'ops.json', JSON.stringify({ sections: [
+      { id: 'draw', title: '描く', lead: ['面を描きます'], video: 'op-draw', steps: [{ at: '0:05', text: '［保存］を押す' }] },
+      { id: 'image', title: '差し替え', lead: ['画像を選びます'], noVideo: 'OS の窓は録れません', still: { file: 'op-image.png', caption: '設定の画面' } },
+    ] }));
+    put(input.videoDir, 'op-draw.webm', 'v');
+    put(input.stillDir, 'op-image.png', 'p');
+    return input;
+  }
+
+  it('操作の章は節ごとに動画か静止画を写し、時刻のボタンを節の中に置き、リンクが全部通る', async () => {
+    const input = withOperations();
+    const r = buildSite(input);
+    expect(r.files).toContain('videos/op-draw.webm');
+    expect(r.files).toContain('stills/op-image.png');
+    const ops = r.pages.get('ops.html') ?? '';
+    expect(ops).toContain('<a href="#draw">描く</a>');
+    expect(ops).toMatch(/<section id="draw">[\s\S]*src="videos\/op-draw\.webm"[\s\S]*data-seek="5"[\s\S]*<\/section>/);
+    expect(ops).toMatch(/<section id="image">[\s\S]*OS の窓は録れません[\s\S]*src="stills\/op-image\.png"[\s\S]*<\/section>/);
+    expect(ops).toContain('href="rec.html"');
+    const server = await startServer(input.outDir);
+    try {
+      expect((await checkLinks(input.outDir, server.origin)).problems).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('操作の章の動画や静止画が無ければ失敗し、動画と手順の書き方の食い違いを断る', () => {
+    const input = withOperations();
+    rmSync(join(input.videoDir, 'op-draw.webm'));
+    expect(() => buildSite(input)).toThrow('動画がありません');
+    const input2 = withOperations();
+    rmSync(join(input2.stillDir, 'op-image.png'));
+    expect(() => buildSite(input2)).toThrow('静止画がありません');
+    const input3 = withOperations();
+    put(input3.siteDir, 'ops.json', JSON.stringify({ sections: [
+      { id: 'x', title: 'x', lead: ['x'], noVideo: '録れない', steps: [{ at: '0:01', text: 'x' }] },
+    ] }));
+    expect(() => buildSite(input3)).toThrow('steps は動画のある節にだけ');
+  });
 
   it('できている見本はリンク、無い見本は準備中。動画とファイルを写し、リンクが全部通る', async () => {
     const input = fixture();
@@ -336,10 +388,18 @@ describe('追跡しているページの元', () => {
       put(videoDir, `${page.video}.webm`, '');
       for (const d of page.downloads) put(sampleFilesDir, d.file, '');
     }
+    // 操作の章の節の動画と静止画も、operations.json が名指しする名前で空のものを置く
+    const stillDir = join(root, 'stills');
+    const ops = OperationsSchema.parse(JSON.parse(readFileSync(join(repoRoot, 'manual', 'site', 'operations.json'), 'utf8')));
+    for (const s of ops.sections) {
+      if (s.video !== undefined) put(videoDir, `${s.video}.webm`, '');
+      if (s.still !== undefined) put(stillDir, s.still.file, '');
+    }
     const r = buildSite({
       siteDir: join(repoRoot, 'manual', 'site'),
       samplesDir,
       videoDir,
+      stillDir,
       sampleFilesDir,
       outDir: join(root, 'site'),
       stamp: STAMP,
