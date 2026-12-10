@@ -160,7 +160,7 @@ export class VanishApp {
   private readonly undone: { readonly command: Command<DomainRoot> }[] = [];
   private readonly access = { getRoot: (): DomainRoot => this.root };
   private readonly vdel = createVertexDeleteBinding(this.access);
-  private readonly ringEdit = createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.RingAdd);
+  private readonly ringEdit = createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.RingDelete);
   private readonly interval = createLiveIntervalBinding(this.access);
 
   constructor(root: DomainRoot) {

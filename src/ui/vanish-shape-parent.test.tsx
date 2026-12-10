@@ -20,6 +20,8 @@ import {
   starts,
   verts,
 } from './fixtures-vanish-shape';
+import { projectsEqual } from '../domain/persistence/serialize';
+
 import { REPARENT_STRINGS, REPARENT_TEXT } from './reparent/strings';
 import { formatTimePoint } from './timeline/time-display';
 import { sliceDeleteEmptiedNotice } from './vertex-delete';
@@ -48,6 +50,7 @@ function expectClean(app: VanishApp, before: VanishApp['root']): void {
   expect(preSave(app.root)).toEqual([]);
   const reopened = reopen(app.root);
   expect(issues(reopened)).toEqual([]);
+  expect(projectsEqual(reopened, app.root)).toBe(true);
   const after = app.root;
   app.undo();
   expect(app.root).toBe(before);
@@ -242,6 +245,31 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expect(childIdsAt(app.root, 'U', 1200)).toEqual(['Q']);
     expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
     expectClean(app, before);
+  });
+
+  it('連合 U に、もともと下位領域を持たない集約地物 Q が居ても、Q は消さず U も残る（P だけが消える）', () => {
+    const app = new VanishApp(
+      project([
+        hist('U', [
+          {
+            year: 1000,
+            features: [aggOf('U', ['P', 'Q']), aggOf('P', ['B'], 'U'), aggOf('Q', [], 'U'), lb('P')],
+            vertices: [...S(), ...Bx()],
+          },
+        ]),
+      ]),
+    );
+    // Q は前から壊れた記録（画面では、自分の歴史の P の開始年を前へ動かすなどで作れる。B74）。
+    const broken = issues(app.root);
+    expect(broken).toEqual(['shape-preservation/aggregate-no-children[Q]@1000']);
+    expect(sliceDeleteEmptiedNotice(app.root, F('B'), Y(1200), calendar)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+    ]);
+    dropB(app, 1200);
+    expect(childIdsAt(app.root, 'U', 1200)).toEqual(['Q']);
+    expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
+    expect(childIdsAt(app.root, 'Q', 1200)).toEqual([]);
+    expect(issues(app.root).filter((i) => !i.startsWith('shape-preservation/aggregate-no-children[Q]'))).toEqual([]);
   });
 
   it('後の年の錨（1500 年）で州 B がまた現れると、P は B が居ない間だけ消え、1500 年に戻る', () => {

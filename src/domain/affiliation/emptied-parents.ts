@@ -103,9 +103,22 @@ export function aggregatesEmptiedByMove(
   targetIds: Iterable<FeatureId>,
   gainingParentId: FeatureId | undefined,
 ): readonly FeatureId[] {
+  const alreadyEmpty = aggregatesAlreadyEmpty(features, gainingParentId);
+  return [...alreadyEmpty, ...aggregatesEmptiedUpward(features, [...targetIds, ...alreadyEmpty], gainingParentId)];
+}
+
+/**
+ * その年の地物 `features` のうち、`goneIds` が居なくなると下位領域を全て失う集約地物（空になった集約地物の
+ * 上位領域も、それで空になれば含める。下から順）。`gainingParentId` は空にならない。
+ */
+function aggregatesEmptiedUpward(
+  features: readonly Feature[],
+  goneIds: Iterable<FeatureId>,
+  gainingParentId: FeatureId | undefined,
+): readonly FeatureId[] {
   const childrenOf = childrenByParent(features);
-  const out: FeatureId[] = [...aggregatesAlreadyEmpty(features, gainingParentId)];
-  const gone = new Set<FeatureId>([...targetIds, ...out]);
+  const out: FeatureId[] = [];
+  const gone = new Set<FeatureId>(goneIds);
   for (let changed = true; changed; ) {
     changed = false;
     for (const f of features) {
@@ -214,8 +227,10 @@ export function planMergeEmptiedParents(
  * 最後の外周を削除する。バグ狩り 6 回目の H2）で、下位領域を全て失って自動で消える上位領域の計画（FR-35）。
  * 削除の確定（`applyEditProposal` の削除の写し）は `at` に効いていた記録だけを書き換えるので、地物はその記録の間だけ
  * 上位領域の下に居なくなり、後の記録で再び現れれば、そこからは元の上位領域の下に戻る（B176）。行き先は無い。
- * 消える上位領域は `at` の年の地物から下から順に数える（所属変更・結ぶと同じ {@link aggregatesEmptiedByMove}）。ただし
- * もともと下位領域を持たない集約地物は、この操作と関係が無いので含めない（所属変更・結ぶは一緒に消す）。
+ * 消える上位領域は `at` の年の地物から下から順に数える（所属変更・結ぶと同じ数え方）。ただし、もともと下位領域を
+ * 持たない集約地物は、この操作と関係が無いので消さず、その上位領域に残る下位領域として数える（所属変更・結ぶは
+ * 一緒に消す。{@link aggregatesEmptiedByMove}）。消すと数えると、その上位領域を「確定の年に消える」と計画しながら
+ * 残る下位領域のせいで切れず、確定が投げていた。
  * 押す前の板の予告（`ui/vertex-delete.ts`）と確定が、この 1 本を確定の前の記録 `histories` に当てる。
  */
 export function planVanishEmptiedParents(
@@ -231,8 +246,7 @@ export function planVanishEmptiedParents(
     const r = resolveAt(h.series, at, calendar);
     if (r.kind === 'present') features.push(...r.entry.anchor.snapshot.features);
   }
-  const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(features, undefined));
-  const emptied = aggregatesEmptiedByMove(features, [featureId], undefined).filter((id) => !alreadyEmpty.has(id));
+  const emptied = aggregatesEmptiedUpward(features, [featureId], undefined);
   return planEmptiedParentsOf(histories, emptied, { leaving: new Map([[featureId, [window]]]) }, at, calendar);
 }
 
