@@ -87,6 +87,11 @@ import {
   worldToProject21003,
   worldsIdentical,
 } from './split-merge-knife-geometry.arbitraries';
+import { createGeoParams } from '../geo/geo-params';
+import { multiPolygonAreaKm2 } from '../geo/geodesy';
+
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 // ---------------------------------------------------------------------------
 // 1. Split invariants (open vertical cut across holes / enclaves / nesting)
@@ -227,12 +232,12 @@ describe('metamorphic: split determinism + smallerSide', () => {
         // Re-validation is the identity: same sides, same areas.
         expect(JSON.stringify(exec.sideA.area)).toBe(JSON.stringify(check.sideA.area));
         expect(JSON.stringify(exec.sideB.area)).toBe(JSON.stringify(check.sideB.area));
-        expect(exec.sideA.areaKm2).toBe(check.sideA.areaKm2);
-        expect(exec.sideB.areaKm2).toBe(check.sideB.areaKm2);
+        expect(multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO)).toBe(multiPolygonAreaKm2(check.sideA.area, KNIFE_TEST_GEO));
+        expect(multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO)).toBe(multiPolygonAreaKm2(check.sideB.area, KNIFE_TEST_GEO));
         // smallerSide names the side whose km2 is <= the other.
-        const smaller = smallerSide(exec);
-        const aK = exec.sideA.areaKm2;
-        const bK = exec.sideB.areaKm2;
+        const smaller = smallerSide(exec, KNIFE_TEST_GEO);
+        const aK = multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO);
+        const bK = multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO);
         if (smaller === 'a') expect(aK).toBeLessThanOrEqual(bK);
         else expect(bK).toBeLessThanOrEqual(aK);
       }),
@@ -1638,7 +1643,7 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
 // --- (M2) smallerSide-driven inheritance (FR-93 preview wiring) --------------
 
 describe('seed=21003 — smallerSide-driven inheritance keeps the SMALLER side as inheritor', () => {
-  it('choosing INHERITANCE_SIDE from smallerSide(exec) makes the inheritor area ≤ the new feature area', () => {
+  it('choosing INHERITANCE_SIDE from smallerSide(exec, KNIFE_TEST_GEO) makes the inheritor area ≤ the new feature area', () => {
     fc.assert(
       fc.property(dim, dim, flags(), (w, h, f) => {
         const params = makeParams(w, h, f);
@@ -1651,7 +1656,7 @@ describe('seed=21003 — smallerSide-driven inheritance keeps the SMALLER side a
         if (exec === undefined) return;
 
         // The FR-93 preview hint — the real value the UI seeds the choice with.
-        const smaller = smallerSide(exec);
+        const smaller = smallerSide(exec, KNIFE_TEST_GEO);
         const choice = createInheritanceChoice(
           smaller === 'a' ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B,
         );
@@ -1676,8 +1681,8 @@ describe('seed=21003 — smallerSide-driven inheritance keeps the SMALLER side a
         expect(inhArea).toBeLessThanOrEqual(newArea + slack);
 
         // The geometry sides agree with smallerSide's km2 verdict.
-        if (smaller === 'a') expect(exec.sideA.areaKm2).toBeLessThanOrEqual(exec.sideB.areaKm2);
-        else expect(exec.sideB.areaKm2).toBeLessThanOrEqual(exec.sideA.areaKm2);
+        if (smaller === 'a') expect(multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO)).toBeLessThanOrEqual(multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO));
+        else expect(multiPolygonAreaKm2(exec.sideB.area, KNIFE_TEST_GEO)).toBeLessThanOrEqual(multiPolygonAreaKm2(exec.sideA.area, KNIFE_TEST_GEO));
 
         // Both rebuilt shapes alternate + finite vertices (sanity over the chosen side).
         expect(isAlternationValid(proposal.inheritorShape)).toBe(true);

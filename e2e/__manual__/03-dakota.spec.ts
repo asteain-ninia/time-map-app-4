@@ -24,6 +24,8 @@
 import { expect, type Page } from '@playwright/test';
 
 import type { Feature } from '../../src/domain/feature';
+import { createGeoParams } from '../../src/domain/geo/geo-params';
+import { ringAreaKm2 } from '../../src/domain/geo/geodesy';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { asFeatureId } from '../../src/domain/ids';
 import { timePointYear } from '../../src/domain/time/time-point';
@@ -75,8 +77,11 @@ const CUT_EAST = { lon: -95.556342, lat: 45.941716 } as const;
 const TRIPLE_WEST = { lon: -104.044891, lat: 45.942021 } as const;
 const TRIPLE_EAST = { lon: -96.556342, lat: 45.941752 } as const;
 const TRIPLE_TOLERANCE_DEG = 0.05;
-/** 北の片の面積の比（Natural Earth の南北ダコタの面積の比）と、許す幅。 */
-const NORTH_AREA_RATIO = 0.492;
+/**
+ * 北の片の面積の比（Natural Earth の南北ダコタを、アプリと同じ `ringAreaKm2` で地球の上で測った
+ * 比 182,644 ÷ (182,644 + 199,332) = 0.478。実際の州の面積の比も 0.478）と、許す幅。
+ */
+const NORTH_AREA_RATIO = 0.478;
 const NORTH_AREA_TOLERANCE = 0.005;
 
 /** その年の地物（無ければ落とす）。 */
@@ -102,15 +107,12 @@ function coordinatesAt(project: DomainProject, year: number): (id: string) => { 
   };
 }
 
-/** 輪の面積（経度・緯度の平面での面積。比で確かめるのに使う）。 */
-function planarArea(ring: readonly string[], at: (id: string) => { lon: number; lat: number }): number {
-  let twice = 0;
-  for (let i = 0; i < ring.length; i += 1) {
-    const p = at(ring[i]!);
-    const q = at(ring[(i + 1) % ring.length]!);
-    twice += p.lon * q.lat - q.lon * p.lat;
-  }
-  return Math.abs(twice / 2);
+/** 面積を測る惑星（新規作成の既定。画面の面積と同じ。比なので赤道長には依らない）。 */
+const EARTH = createGeoParams(40075, 0);
+
+/** 輪の面積（km²。アプリの面積と同じ関数で、地球の上で測る）。 */
+function ringArea(ring: readonly string[], at: (id: string) => { lon: number; lat: number }): number {
+  return ringAreaKm2(ring.map(at), EARTH);
 }
 
 /** 輪の頂点の id と座標を並べた要約（形が同じかを比べる）。 */
@@ -317,8 +319,8 @@ recordScenario(SAMPLE_ID, {
       );
     }
     // 7. 北の片の面積は、南北の和のおよそ 49%。
-    const northArea = northRings.reduce((sum, r) => sum + planarArea(r, at), 0);
-    const southArea = southRings.reduce((sum, r) => sum + planarArea(r, at), 0);
+    const northArea = northRings.reduce((sum, r) => sum + ringArea(r, at), 0);
+    const southArea = southRings.reduce((sum, r) => sum + ringArea(r, at), 0);
     expect(Math.abs(northArea / (northArea + southArea) - NORTH_AREA_RATIO), '北の片の面積の比').toBeLessThan(
       NORTH_AREA_TOLERANCE,
     );

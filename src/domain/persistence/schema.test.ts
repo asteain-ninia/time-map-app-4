@@ -128,12 +128,13 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
     // bare finite numbers. The richer `ui` block guards its own copy, but `ui` is
     // OPTIONAL — a manifest carrying a degenerate `settings.project.geo` and NO `ui`
     // block passed parseManifest, reached deserializeGeo → createGeoParams, and made
-    // kmPerLatDeg = equatorKm/360 * (1 - flattening) collapse to 0, silently zeroing
+    // the measured body degenerate (equator radius 0, or polar radius
+    // equatorKm/2π * (1 - flattening) collapsing to 0), silently zeroing or breaking
     // EVERY area/distance for the whole session. The schema must reject it at the
     // load boundary, reusing the same ./settings-constraints predicates as the UI.
     const manifest = serialize(richValidProject());
 
-    // equatorKm = 0 (non-positive equator → kmPerLatDeg = 0).
+    // equatorKm = 0 (non-positive equator → the body has radius 0).
     const zeroEquator = structuredClone(manifest);
     zeroEquator.settings.project.geo.equatorKm = 0;
     const zeroEquatorRes = manifestSchema.safeParse(zeroEquator);
@@ -146,7 +147,7 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
       expect(hasEquatorPath).toBe(true);
     }
 
-    // flattening = 1 (degenerate geodesy → kmPerLatDeg = equatorKm/360 * 0 = 0).
+    // flattening = 1 (degenerate geodesy → polar radius equatorKm/2π * 0 = 0).
     const degenerateFlattening = structuredClone(manifest);
     degenerateFlattening.settings.project.geo.flattening = 1;
     expect(manifestSchema.safeParse(degenerateFlattening).success).toBe(false);
