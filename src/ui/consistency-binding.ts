@@ -58,6 +58,7 @@ import {
   deriveAnchorId,
   findHistoryContaining,
   followCitedVerticesAt,
+  insertVertexIntoAreaEdge,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
@@ -101,6 +102,7 @@ import { alignMultiPolygon } from '../domain/geo/seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk, quantizedEqual } from '../domain/geometry/index';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
+import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
 import {
@@ -1156,10 +1158,64 @@ function applyResolutionAt(
     for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
       const next = trimAt(work, time, resolution, inside || times.length > 1, inside);
       if (next === undefined) return undefined;
-      work = next;
+      // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
+      // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
+      work = next === work ? work : shareTrimmedCorners(next, adjustId, resolution.priorityFeatureId, time);
     }
     return work;
   };
+}
+
+/**
+ * 重なりのダイアログで `adjustId` を削った年 `time` に、削った面の頂点のうち優先した面（`priorityId`）の輪の辺の
+ * 途中に乗っているものを、その辺にも入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。
+ *
+ * 削りは優先した面の境まで引くので、削った面の新しい角は優先した面の辺の上に生まれる。優先した面の頂点に当たる
+ * 角は溶接（上の `buildWeldIndex`）で同じ id になるが、辺の途中の角は優先した面に頂点が無く T 字のまま残っていた。
+ * そのままだと、その角を動かしても優先した面の辺は動かず、どの地物の土地でもない隙間ができる。目盛りへ丸めた角は
+ * 相手の辺からわずかに外れるので、あとで削った面を優先した面の下位領域にする所属変更が、直轄領の面積の検算で断る。
+ *
+ * 入れ方は辺に頂点を足す確定と同じ 1 本（`insertVertexIntoAreaEdge`。開発ガイド §5.44）で、同じ辺を引くほかの
+ * 面情報（上位領域の直轄領など）にも入る。線情報には入れない。同じ辺に角が 2 つ乗ることがあるので、1 つ入れる
+ * たびに辺を探し直す。
+ */
+function shareTrimmedCorners(state: DomainRoot, adjustId: FeatureId, priorityId: FeatureId, time: TimePoint): DomainRoot {
+  let work = state;
+  // 入れても優先した面に入らなかった頂点（辺を引く輪が見つからなかった）は、もう試さない（同じ所を回らない）。
+  const tried = new Set<VertexId>();
+  for (;;) {
+    const features = featuresAt(work, time);
+    const adjust = features.find((f) => f.id === adjustId);
+    const priority = features.find((f) => f.id === priorityId);
+    if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf') return work;
+    const store = verticesAt(work, time);
+    const cited = new Set<VertexId>(priority.shape.rings.flatMap((ring) => ring.vertexIds));
+    let found: { readonly start: VertexId; readonly end: VertexId; readonly vertex: Vertex } | undefined;
+    search: for (const ring of adjust.shape.rings) {
+      for (const id of ring.vertexIds) {
+        if (cited.has(id) || tried.has(id)) continue;
+        const vertex = getVertex(store, id);
+        if (vertex === undefined) continue;
+        for (const edgeRing of priority.shape.rings) {
+          const i = midEdgeIndexOnRing(vertex.coordinate, edgeRing, store);
+          if (i < 0) continue;
+          const ids = edgeRing.vertexIds;
+          found = { start: ids[i]!, end: ids[(i + 1) % ids.length]!, vertex };
+          break search;
+        }
+      }
+    }
+    if (found === undefined) return work;
+    tried.add(found.vertex.id);
+    const histories = insertVertexIntoAreaEdge(
+      work.histories,
+      { startVertexId: found.start, endVertexId: found.end },
+      found.vertex,
+      time,
+      calendar,
+    );
+    work = { ...work, histories };
+  }
 }
 
 /** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */

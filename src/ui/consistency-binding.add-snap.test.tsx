@@ -294,7 +294,13 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(citedAt(after, 'O', 3000)).toContain('k1@5,15');
     expect(citedAt(after, 'O', 3000).length).toBeGreaterThan(4);
     expect(bodyAt(after, 3000, 'k1')).toEqual({ lon: 5, lat: 15 });
-    expect(after.histories.find((h) => h.featureId === asFeatureId('W'))).toBe(root.histories[1]);
+    // W は 3000 年まで触らない。乙の削った角 (6,16)・(8,18) は W の西と北の辺の途中に乗るので、W も 3000 年から
+    // その角を同じ id の頂点として持つ（共有頂点。B198）。
+    expect(startsOf(after, 'W')).toEqual([0, 3000]);
+    expect(citedAt(after, 'W', 2000)).toEqual(citedAt(root, 'W', 2000));
+    const cornersOnW = citedAt(after, 'W', 3000).filter((c) => !c.startsWith('w'));
+    expect(cornersOnW.sort()).toEqual(citedAt(after, 'O', 3000).filter((c) => /@(6,16|8,18)$/.test(c)).sort());
+    expect(cornersOnW).toHaveLength(2);
     expect(issuesAfterReload(after)).toEqual([]);
     expect(result.command.undo(after).state).toBe(root);
   });
