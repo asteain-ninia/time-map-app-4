@@ -169,6 +169,7 @@ export {
   cascadedDoneStatus,
   cascadedImpactsFrom,
   intervalCascadeStatus,
+  intervalSelfEndsStatus,
 } from './end-here-impact';
 // 項目 6: 錨を消す前の板の中身（錨表と時刻レールの右クリックで共有）と、開始年の欄を開く口。
 export { anchorDeleteImpactView } from './AnchorList';

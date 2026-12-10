@@ -297,6 +297,7 @@ import {
   cascadedImpactsFrom,
   endHereTargetOf,
   intervalCascadeStatus,
+  intervalSelfEndsStatus,
   summarizeNames,
   type CascadedImpact,
   ANCHOR_INTERVAL_OP,
@@ -4409,11 +4410,9 @@ export function App(): JSX.Element {
                   })
                   .join('');
           // 編集した上位領域自身が、延ばした期間の途中で下位領域を全部失ってその年で終わる形は、年を入れて
-          // 別の文で言う（「その年から」では戻した年に読める）。ほかの集約地物は今までの文。
-          const selfText = cascaded
-            .filter((c) => c.featureId === intent.featureId && !c.whole)
-            .map((c) => PROPERTY_STRINGS.intervalSelfEnds(formatTimePoint(c.at)))
-            .join('');
+          // 別の文で言う（「その年から」では戻した年に読める）。後の年に再び現れるなら、その年も言う。
+          // ほかの集約地物は今までの文。
+          const selfText = intervalSelfEndsStatus(cascaded, intent.featureId, calendar);
           // ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・記録ごと無くなるか・再び現れる年。
           // バグ狩り hunt6 の F4 の審査）。
           const others = cascadedImpactsFrom(
