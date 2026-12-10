@@ -82,12 +82,7 @@ import {
 } from '../../domain/editing/handles';
 import type { ScreenPoint } from '../../render';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import {
-  DISPLAY_VERDICT,
-  resolveDisplayShapes,
-  type DisplayDecision,
-  type ResolvedDisplayShape,
-} from '../../domain/display';
+import { resolveDisplayShapes, type ResolvedDisplayShape } from '../../domain/display';
 import { pointInPolygon, POINT_LOCATION } from '../../domain/geometry/predicates';
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import { DEFAULT_FILTER_STATE, type FilterState } from '../discovery/index';
@@ -97,7 +92,7 @@ import {
   vertexOwners,
   type DisplayResolution,
 } from './display-resolution-cache';
-import { alwaysDrawnIds } from './always-drawn';
+import { alwaysDrawnIds, missingAlwaysDrawnDecisions, raiseAlwaysDrawn } from './always-drawn';
 import {
   isFeatureVisibleUnderFilter,
   resolveFilteredDisplay,
@@ -796,7 +791,8 @@ function collectCandidateRefs<Ref>(
 }
 
 /**
- * 「必ず描く」ぶんの面の形（設計書 §D.6 の規則 1・3）。**描画列のいちばん上**にある順に返す。
+ * 「必ず描く」ぶんの面の形（設計書 §D.6 の規則 1・3）。描画列のいちばん上に積まれる分を、
+ * 描画と同じ順（下から上。根に近い上位領域が先、選んだ地物が最後）で返す。呼び出し側は末尾から当てる。
  *
  * FR-42 に畳まれて `resolved.shapes` に 1 本も入っていない地物は、描画側と **同じ 1 本**
  * （`resolveDisplayShapes`）で解き直す（教訓 5.29 単一真実源）。
@@ -827,22 +823,17 @@ function raisedAlwaysDrawnShapes(
   let value: readonly ResolvedDisplayShape[] = EMPTY_RAISED;
   if (alwaysDrawn.size > 0) {
     const raised: ResolvedDisplayShape[] = areas.filter((a) => alwaysDrawn.has(a.featureId));
-    const drawnShapeIds = new Set(areas.map((a) => a.featureId));
-    const missing: [FeatureId, DisplayDecision][] = [];
-    for (const id of alwaysDrawn) {
-      if (drawnShapeIds.has(id)) continue;
-      if (!resolution.areaFeaturesById.has(id)) continue;
-      missing.push([id, { featureId: id, verdict: DISPLAY_VERDICT.Real, emphasized: false }]);
-    }
-    if (missing.length > 0) {
-      const extra = resolveDisplayShapes(
-        resolution.forest,
-        resolution.vertices,
-        new Map(missing),
-      );
+    // 何を足すかも、どの順に積むかも、描画（`committed-features.ts`）と同じ 1 本で決める。
+    const missing = missingAlwaysDrawnDecisions(
+      alwaysDrawn,
+      new Set(areas.map((a) => a.featureId)),
+      resolution.areaFeaturesById,
+    );
+    if (missing.size > 0) {
+      const extra = resolveDisplayShapes(resolution.forest, resolution.vertices, missing);
       raised.push(...extra.shapes);
     }
-    value = raised;
+    value = raiseAlwaysDrawn(raised, alwaysDrawn, (a) => a.featureId);
   }
   raisedCache = { resolution, selected, value };
   return value;

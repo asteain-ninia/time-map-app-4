@@ -21,7 +21,7 @@ import {
 } from '../../domain/persistence/fixtures';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
-import { createAggregateFeature, createLineFeature } from '../../domain/feature';
+import { createAggregateFeature, createLineFeature, withParentId } from '../../domain/feature';
 import { createCoordinate } from '../../domain/coordinate';
 import { createVertex } from '../../domain/vertex';
 import { asVertexId } from '../../domain/ids';
@@ -273,6 +273,98 @@ describe('buildCommittedFeatures', () => {
 
     const none = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);
     expect(none.find((f) => f.id === 'pt-1')?.selected).toBe(false);
+  });
+});
+
+// 不具合（マニュアルの見本 03・04 の録画）: 選んだ面が、上の集約地物の面に隠れて色が付かない。
+// 必ず描く道筋（設計書 §D.6 の規則 1）の重ね順は「本来の深さから導出した順」（規則 3）なので、
+// 上位領域ほど下、選んだ地物がいちばん上でなければならない。
+describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () => {
+  /**
+   * 共同体 → 連邦 → 2 国 の 3 段。連邦は所属変更の「新しい上位領域を作る」で後から
+   * 作られた形にするため、地物の並びでは 2 国より後ろに置く（見本 04 のマリ連邦と同じ）。
+   */
+  function nested(): DomainProject {
+    const sen = squareLeaf('sen', 'セネガル', 0, 0, 10);
+    const sud = squareLeaf('sud', 'スーダン', 20, 0, 10);
+    const fc = createAggregateFeature(
+      asFeatureId('fc'),
+      createBasicAttributes('共同体', 0, 100),
+      createColorInfo(true, '#aaaaaa', '#bbbbbb', '#cccccc'),
+      [asFeatureId('mali')],
+    );
+    const mali = createAggregateFeature(
+      asFeatureId('mali'),
+      createBasicAttributes('連邦', 0, 100),
+      createColorInfo(true, '#dddddd', '#eeeeee', '#ffffff'),
+      [asFeatureId('sen'), asFeatureId('sud')],
+      { parentId: asFeatureId('fc') },
+    );
+    const senChild = withParentId(sen.feature, asFeatureId('mali'));
+    const sudChild = withParentId(sud.feature, asFeatureId('mali'));
+    const anchor = createAnchor(
+      asAnchorId('fc-anc'),
+      createAnchorSnapshot(
+        [senChild, sudChild, fc, mali],
+        createVertexStore([...sen.vertices, ...sud.vertices]),
+      ),
+    );
+    return {
+      histories: [
+        {
+          featureId: asFeatureId('fc'),
+          series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL),
+        },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+  }
+
+  const atDepth = (globalDepth: number): DisplayControlInput => ({
+    globalDepth,
+    focus: { originId: null, depth: 0, emphasize: false },
+  });
+
+  it.each([0, 1, 2])('深さ %i でセネガルを選ぶと、セネガルが面の列のいちばん上で、上位領域はその下', (depth) => {
+    const sen = asFeatureId('sen');
+    const areas = buildCommittedFeatures(nested(), timePointYear(0), sen, atDepth(depth)).filter(
+      (f) => f.kind === 'area',
+    );
+    const ids = areas.map((f) => f.id);
+    // 選んだ面がいちばん上（列の最後）に、選択の色で描かれる。
+    expect(ids[ids.length - 1]).toBe('sen');
+    expect(areas[areas.length - 1]?.selected).toBe(true);
+    // 道筋の中は、根に近いほど下。
+    const pathOrder: readonly string[] = ['fc', 'mali', 'sen'];
+    const onPath = ids.filter((id) => pathOrder.includes(id));
+    expect(onPath).toEqual(pathOrder.filter((id) => onPath.includes(id)));
+  });
+
+  it.each([0, 1, 2])('深さ %i で途中の連邦を選ぶと、連邦がいちばん上で、共同体はその下', (depth) => {
+    const areas = buildCommittedFeatures(
+      nested(),
+      timePointYear(0),
+      asFeatureId('mali'),
+      atDepth(depth),
+    ).filter((f) => f.kind === 'area');
+    const ids = areas.map((f) => f.id);
+    expect(ids[ids.length - 1]).toBe('mali');
+    expect(areas[areas.length - 1]?.selected).toBe(true);
+    if (ids.includes('fc')) expect(ids.indexOf('fc')).toBeLessThan(ids.indexOf('mali'));
+  });
+
+  // 名札の重なり（共同体と連邦の名札が同じ所に出る）は、上位領域と下の地物が一緒に描かれる
+  // ときだけ起きる。選んでいなければ、どの深さでも上位領域とその下の地物は一緒に描かれない。
+  it.each([
+    [0, ['fc']],
+    [1, ['mali']],
+    [2, ['sen', 'sud']],
+  ] as const)('選んでいなければ、深さ %i で描く面は %j だけ', (depth, expected) => {
+    const areas = buildCommittedFeatures(nested(), timePointYear(0), null, atDepth(depth)).filter(
+      (f) => f.kind === 'area',
+    );
+    expect(areas.map((f) => f.id)).toEqual(expected);
   });
 });
 

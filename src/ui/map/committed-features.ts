@@ -61,13 +61,9 @@ import type {
 } from '../../render/feature-layer';
 import { DEFAULT_FILTER_STATE, type FilterState } from '../discovery/index';
 
-import {
-  DISPLAY_VERDICT,
-  resolveDisplayShapes,
-  type DisplayDecision,
-} from '../../domain/display';
+import { resolveDisplayShapes, type DisplayDecision } from '../../domain/display';
 
-import { alwaysDrawnIds, raiseAlwaysDrawn } from './always-drawn';
+import { alwaysDrawnIds, missingAlwaysDrawnDecisions, raiseAlwaysDrawn } from './always-drawn';
 import { resolveDisplayFor } from './display-resolution-cache';
 import { resolveFilteredDisplay, type FilteredDisplay } from './filtered-display';
 
@@ -185,6 +181,9 @@ function drawnOpacity(verdict: { readonly visible: boolean; readonly opacity: nu
   if (verdict === undefined || !verdict.visible) return 1;
   return verdict.opacity;
 }
+
+/** 何も選んでいないときの、形を別に解いて足すものの空の表。 */
+const EMPTY_MISSING: ReadonlyMap<FeatureId, DisplayDecision> = new Map();
 
 /** Style used only if a resolved area's source feature cannot be found (defensive). */
 const FALLBACK_STYLE: FeatureStyle = {
@@ -323,7 +322,8 @@ export function computeCommittedFeatures(
 
   // **選択したものは必ず地図に見える**（設計書 §D.6 / C10）。選択中の地物と親までの
   // 道筋を集め、①表示条件で culls されても描き ②FR-42 が畳んで `resolved.shapes` に
-  // 入っていなければ自分の形を別に解いて足し ③重ね順を保ったまま描画列の上へ重ねる。
+  // 入っていなければ自分の形を別に解いて足し ③描画列の上へ、根が下・選んだ地物が上の
+  // 順で重ねる。
   const alwaysDrawn = alwaysDrawnIds(forest, selectedId);
 
   // FR-113 verdicts for THIS (resolution, filter) — the SAME single computation the
@@ -349,14 +349,17 @@ export function computeCommittedFeatures(
   // おける深さ 1 の州）は、**自分の形をここで解いて足す**。解き方はドメインの 1 本
   // （`resolveDisplayShapes`）をそのまま使い、幾何の作り方をここで書き直さない
   // （教訓 5.29。経度の継ぎ目の展開もそこが面倒を見る）。
-  const missing: [FeatureId, DisplayDecision][] = [];
-  for (const id of alwaysDrawn) {
-    if (out.some((f) => f.id === (id as unknown as string))) continue;
-    if (!areaFeaturesById.has(id)) continue;
-    missing.push([id, { featureId: id, verdict: DISPLAY_VERDICT.Real, emphasized: false }]);
-  }
-  if (missing.length > 0) {
-    const extra = resolveDisplayShapes(forest, vertices, new Map(missing));
+  // 何を足すかは当たり判定と同じ 1 本（`missingAlwaysDrawnDecisions`）で決める。
+  const missing =
+    alwaysDrawn.size === 0
+      ? EMPTY_MISSING
+      : missingAlwaysDrawnDecisions(
+          alwaysDrawn,
+          new Set(resolved.shapes.map((s) => s.featureId)),
+          areaFeaturesById,
+        );
+  if (missing.size > 0) {
+    const extra = resolveDisplayShapes(forest, vertices, missing);
     for (const shape of extra.shapes) {
       const feature = areaFeaturesById.get(shape.featureId);
       out.push(
@@ -452,9 +455,9 @@ export function computeCommittedFeatures(
     }
   }
 
-  // ③**重ね順**: 必ず描くものを、順序を保ったまま描画列の最後（＝いちばん上）へ
-  // まとめて重ねる。道筋の中どうしの前後関係は導出どおりのままなので、FR-113 の
-  // 導出規則そのものは変えていない（設計書 §D.6 の「重ね順の 1 行決め」）。
+  // ③**重ね順**: 必ず描くものを描画列の最後（＝いちばん上）へまとめて重ねる。道筋の
+  // 中どうしは、FR-113 の導出（階層深度・親子関係）どおり上位領域が下、選んだ地物が
+  // いちばん上（設計書 §D.6 の「重ね順の 1 行決め」。並べ方は `raiseAlwaysDrawn`）。
   // 必ず描くものが 1 つも無ければ、`raiseAlwaysDrawn` は **同じ配列をそのまま返す**
   // （並べ替えの費用も、新しい配列の割り当ても発生しない）。
   return raiseAlwaysDrawn(out, alwaysDrawn, (f) => f.id as unknown as FeatureId) as
