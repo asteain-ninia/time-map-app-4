@@ -235,6 +235,7 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
   [FORBIDDEN_SHARED_VERTEX_DETAIL.PointArea]: REPAIR_DETAIL_TEXT.pointAreaSharedVertex,
   [FORBIDDEN_SHARED_VERTEX_DETAIL.PointLine]: REPAIR_DETAIL_TEXT.pointLineSharedVertex,
   [FORBIDDEN_SHARED_VERTEX_DETAIL.PointPoint]: REPAIR_DETAIL_TEXT.pointPointSharedVertex,
+  'record-outside-own-series': REPAIR_DETAIL_TEXT.recordOutsideOwnSeries,
 };
 
 /**
@@ -297,6 +298,7 @@ export const INCONSISTENCY_LABELS = {
   'duplicate-owner-history': INCONSISTENCY_LABEL_TEXT.duplicateOwnerHistory,
   'vertex-coordinate-divergence': INCONSISTENCY_LABEL_TEXT.vertexCoordinateDivergence,
   'forbidden-shared-vertex': INCONSISTENCY_LABEL_TEXT.forbiddenSharedVertex,
+  'record-outside-own-series': INCONSISTENCY_LABEL_TEXT.recordOutsideOwnSeries,
 } as const satisfies Record<Inconsistency['kind'], string>;
 
 // --- user choices (per-inconsistency repair option) -------------------------

@@ -21,9 +21,8 @@
 //
 // Pure & framework-free.
 
-import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
+import { createAnchor, type AnchorSnapshot } from '../anchor';
 import {
-  createAnchorEntry,
   normalizeSeries,
   resolveAt,
   withUniqueAnchorId,
@@ -40,14 +39,17 @@ import {
 } from '../feature';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
 import {
+  isOrphanHistory,
+  liftRecordsToOwnSeries,
+  mergeRecordsIntoOwnSeries,
+  scrubReferences,
+} from '../affiliation/own-series';
+import {
   absentParentIntervals,
   cutSeries,
   detachWhereParentAbsent as detachWhereParentAbsentIn,
   emptyAggregateIntervals,
-  presenceOf,
-  subtractIntervals,
   syncAggregateChildIds,
-  type TimeInterval,
 } from '../affiliation/interval-edit';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
@@ -134,6 +136,12 @@ export const REPAIR_OPTION = {
   DropDuplicateOwnerHistories: 'drop-duplicate-owner-histories',
   /** 共有頂点の座標が同じ年の記録どうしで食い違う → その年の間だけ、正とする版へ揃える（B72）。 */
   ReconcileVertexCoordinate: 'reconcile-vertex-coordinate',
+  /**
+   * 系列の持ち主ではない地物が錨に載っている（B58）→ **その地物ごとの系列へ移す**（記録は捨てない。
+   * 選択肢 1 つで既定）。本体は揃える関数（`affiliation/own-series.ts` の `liftRecordsToOwnSeries`）。
+   * 開くときに板を出さずに当てる選択肢（{@link AUTO_APPLY_REPAIR_OPTIONS}）。
+   */
+  MoveRecordsToOwnSeries: 'move-records-to-own-series',
 } as const;
 
 export type RepairOptionId = (typeof REPAIR_OPTION)[keyof typeof REPAIR_OPTION];
@@ -178,6 +186,7 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
     PERSISTENCE_MESSAGES.repairDropDuplicateOwnerHistories,
   [REPAIR_OPTION.ReconcileVertexCoordinate]:
     PERSISTENCE_MESSAGES.repairReconcileVertexCoordinate,
+  [REPAIR_OPTION.MoveRecordsToOwnSeries]: PERSISTENCE_MESSAGES.repairMoveRecordsToOwnSeries,
 };
 
 /**
@@ -276,6 +285,8 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
       // 頂点を共有できない組（線情報と面情報、点情報とほかの地物）は、報せるだけで直し方を持たない
       // （2026-12-10 の所有者の決定）。
       return [];
+    case INCONSISTENCY.RecordOutsideOwnSeries:
+      return [opt(REPAIR_OPTION.MoveRecordsToOwnSeries)];
   }
 }
 
@@ -379,31 +390,6 @@ function dropFeatures(
     }));
   // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
   return { ...project, histories };
-}
-
-/**
- * Scrub every reference to a removed id out of the surviving features, BOTH
- * directions (教訓5.21): clear a parentId pointing at a removed feature and drop
- * removed ids from any aggregate's childIds. Pure: returns a new feature list,
- * reusing unchanged feature instances.
- */
-function scrubReferences(
-  features: readonly Feature[],
-  removed: ReadonlySet<FeatureId>,
-): Feature[] {
-  return features.map((f) => {
-    let next = f;
-    if (next.parentId !== undefined && removed.has(next.parentId)) {
-      next = withParentId(next, undefined);
-    }
-    if (next.kind === FEATURE_KIND.Aggregate) {
-      const kept = next.childIds.filter((cid) => !removed.has(cid));
-      if (kept.length !== next.childIds.length) {
-        next = withAggregateChildIds(next, kept);
-      }
-    }
-    return next;
-  });
 }
 
 /**
@@ -561,16 +547,6 @@ function dropHistories(project: DomainProject, ids: readonly FeatureId[]): Domai
     ...project,
     histories: project.histories.filter((h) => !(drop.has(h.featureId) && isOrphanHistory(h))),
   };
-}
-
-/**
- * 持ち主が自分の歴史のどの錨にも居ない（孤立した歴史）か。検出
- * （`consistency.ts` の `detectOrphanHistories`）と同じ述語で、修復の側はこれ 1 本を見る。
- */
-function isOrphanHistory(history: FeatureHistory): boolean {
-  return !history.series.entries.some((e) =>
-    e.anchor.snapshot.features.some((f) => f.id === history.featureId),
-  );
 }
 
 /**
@@ -880,88 +856,10 @@ function materializeDirectDomain(
 }
 
 /**
- * 孤立した歴史の居候のうち、**既に自分の系列を持っている**地物の記録を、その系列が
- * 覆っていない年の分だけ自分の系列へ時刻順に足す（増分 7 の手直し 2 回目 / 反証 #2・GPT #1）。
- *
- * 以前は「既に自分の系列がある」居候を起こさずに孤立した歴史ごと落としていたので、一部の
- * 年だけ自分の系列を持つ子の、その外の年の記録が黙って消えていた。同じ年に両方の記録が
- * あるときは自分の系列の側を正とし、中身が食い違っていた孤立した歴史の側の記録は数える
- * （`discarded`。修復の報告に件数を出す）。純粋。
- */
-function mergeOrphanRecordsIntoOwnSeries(
-  histories: readonly FeatureHistory[],
-  ownerIds: readonly FeatureId[],
-  residentsWithOwn: ReadonlySet<FeatureId>,
-  calendar: Calendar,
-): { readonly histories: readonly FeatureHistory[]; readonly discarded: number } {
-  if (residentsWithOwn.size === 0) return { histories, discarded: 0 };
-  const owners = new Set<FeatureId>(ownerIds);
-  const additions = new Map<FeatureId, AnchorEntry[]>();
-  let discarded = 0;
-  for (const orphan of histories) {
-    if (!owners.has(orphan.featureId) || !isOrphanHistory(orphan)) continue;
-    const entries = orphan.series.entries;
-    entries.forEach((entry, i) => {
-      const next = entries[i + 1];
-      const end =
-        entry.end === null
-          ? (next?.start ?? null)
-          : next !== undefined && compare(next.start, entry.end, calendar) < 0
-            ? next.start
-            : entry.end;
-      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-      for (const f of entry.anchor.snapshot.features) {
-        if (!residentsWithOwn.has(f.id)) continue;
-        const own = histories.find((h) => h.featureId === f.id && !isOrphanHistory(h));
-        if (own === undefined) continue;
-        const covered = presenceOf(own.series, calendar);
-        const record: TimeInterval = { start: entry.start, end };
-        const uncovered = subtractIntervals([record], covered, calendar);
-        const store = pruneVertexStore(entry.anchor.snapshot.vertices, [f]);
-        const list = additions.get(f.id) ?? [];
-        for (const piece of uncovered) {
-          list.push(
-            createAnchorEntry(
-              createAnchor(deriveAnchorId(f.id, piece.start), createAnchorSnapshot([f], store)),
-              piece.start,
-              piece.end,
-            ),
-          );
-        }
-        additions.set(f.id, list);
-        // 覆われていた年に、自分の系列と違う中身があったか（あれば捨てた記録として数える）。
-        const overlap = subtractIntervals([record], uncovered, calendar)[0];
-        if (overlap !== undefined) {
-          const r = resolveAt(own.series, overlap.start, calendar);
-          const mine = r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === f.id) : undefined;
-          // 居なくなった持ち主を指す親は修復で外れるので、中身の比較では見ない。
-          const comparable =
-            f.parentId !== undefined && owners.has(f.parentId) ? withParentId(f, undefined) : f;
-          const mineComparable =
-            mine?.parentId !== undefined && owners.has(mine.parentId) ? withParentId(mine, undefined) : mine;
-          if (mineComparable === undefined || JSON.stringify(mineComparable) !== JSON.stringify(comparable)) {
-            discarded += 1;
-          }
-        }
-      }
-    });
-  }
-  if (additions.size === 0) return { histories, discarded };
-  const out = histories.map((h) => {
-    const extra = additions.get(h.featureId);
-    if (extra === undefined || extra.length === 0 || isOrphanHistory(h)) return h;
-    const merged: AnchorEntry[] = [...h.series.entries];
-    for (const e of extra) merged.push(createAnchorEntry(withUniqueAnchorId(merged, e.anchor), e.start, e.end));
-    return { featureId: h.featureId, series: normalizeSeries(merged, calendar) };
-  });
-  return { histories: out, discarded };
-}
-
-/**
  * 孤立した歴史（持ち主が全スナップショットに不在）の中に残っている地物を、地物ごとの
  * 歴史へ移す（司令塔の決定 (3)）。移し終えて空になった歴史は落とす。中身を捨てないので
  * 古いファイルの救済になる。既に自分の系列を持つ居候は、その系列が覆っていない年の記録を
- * 足す（{@link mergeOrphanRecordsIntoOwnSeries}）。純粋。
+ * 足す（`affiliation/own-series.ts` の `mergeRecordsIntoOwnSeries`。揃える関数と共有する 1 本）。純粋。
  */
 function materializeOrphanHistories(
   project: DomainProject,
@@ -979,8 +877,12 @@ function materializeOrphanHistoriesWithReport(
   // 起こす相手は **孤立した方の歴史の居候だけ**（項目 10。持ち主の居る同 id の歴史を
   // 読まない）。
   const residents = orphanResidentIds(project.histories, ownerIds);
-  const withOwn = orphanResidentsWithOwnSeries(project.histories, ownerIds);
-  const merged = mergeOrphanRecordsIntoOwnSeries(project.histories, ownerIds, withOwn, calendar);
+  const owners = new Set<FeatureId>(ownerIds);
+  const merged = mergeRecordsIntoOwnSeries(
+    project.histories,
+    (h) => owners.has(h.featureId) && isOrphanHistory(h),
+    calendar,
+  );
   const histories: readonly FeatureHistory[] = materializeOwnSeries(
     merged.histories,
     residents,
@@ -1017,24 +919,6 @@ function materializeOrphanHistoriesWithReport(
   };
 }
 
-/** 孤立した歴史の居候のうち、既に自分の系列を持つもの（{@link orphanResidentIds} の裏）。 */
-function orphanResidentsWithOwnSeries(
-  histories: readonly FeatureHistory[],
-  ownerIds: readonly FeatureId[],
-): ReadonlySet<FeatureId> {
-  const owners = new Set<FeatureId>(ownerIds);
-  const out = new Set<FeatureId>();
-  for (const history of histories) {
-    if (!owners.has(history.featureId) || !isOrphanHistory(history)) continue;
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        if (histories.some((h) => h.featureId === f.id && !isOrphanHistory(h))) out.add(f.id);
-      }
-    }
-  }
-  return out;
-}
-
 /**
  * {@link applyRepair} と同じ修復を当て、**捨てた記録の件数**も返す（修復の報告に出す）。
  * 件数が出るのはいまのところ「各地物に自分の年表を作って残す」だけ（同じ年に自分の系列の
@@ -1046,6 +930,30 @@ export const KEEP_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOp
   REPAIR_OPTION.KeepOverlap,
   REPAIR_OPTION.KeepEmptyAggregate,
 ]);
+
+/**
+ * 開く流れが、修復の板を出さずに確かめずに当てる選択肢（B58。計画 §2 の案 C）。記録を捨てずに置き場だけを
+ * 揃えるもので、どの年の見え方も変えない。結線は開く流れの側（B58-2）。
+ */
+export const AUTO_APPLY_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOptionId>([
+  REPAIR_OPTION.MoveRecordsToOwnSeries,
+]);
+
+/**
+ * 系列の持ち主ではない地物を、その地物ごとの系列へ移す（B58）。**どの行に当てても、全部の系列を 1 度に
+ * 揃える**（子の並びを揃える修復と同じく、プロジェクト全体に効く）。行ごとに写し元を絞ると、先に当てた行で
+ * 捨てる記録が、後の行で起こす地物の錨に隠れて増えうる。本体は揃える関数 1 本（`liftRecordsToOwnSeries`）。
+ * 純粋。
+ */
+function moveRecordsToOwnSeries(
+  project: DomainProject,
+  calendar: Calendar,
+): { readonly project: DomainProject; readonly discarded: number } {
+  const lifted = liftRecordsToOwnSeries(project.histories, calendar);
+  if (lifted.histories === project.histories) return { project, discarded: 0 };
+  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  return { project: { ...project, histories: lifted.histories }, discarded: lifted.discarded };
+}
 
 /** {@link repairOptionsInContext} の結果: 並べた選択肢と、並びを変えた理由（1 行。無ければ省略）。 */
 export interface RepairOptionsInContext {
@@ -1205,6 +1113,13 @@ export function applyRepairWithReport(
     const done = materializeOrphanHistoriesWithReport(project, inc.featureIds, calendar);
     return { project: done.project, discardedRecords: done.discarded };
   }
+  if (
+    optionId === REPAIR_OPTION.MoveRecordsToOwnSeries &&
+    repairOptionsFor(inc).some((o) => o.id === optionId)
+  ) {
+    const done = moveRecordsToOwnSeries(project, calendar);
+    return { project: done.project, discardedRecords: done.discarded };
+  }
   return { project: applyRepair(project, inc, optionId, calendar), discardedRecords: 0 };
 }
 
@@ -1269,6 +1184,8 @@ export function applyRepair(
       return dropDuplicateOwnerHistories(project, inc.featureIds);
     case REPAIR_OPTION.ReconcileVertexCoordinate:
       return reconcileVertexCoordinates(project, calendar);
+    case REPAIR_OPTION.MoveRecordsToOwnSeries:
+      return moveRecordsToOwnSeries(project, calendar).project;
   }
 }
 

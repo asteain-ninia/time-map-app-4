@@ -109,6 +109,7 @@ export {
   type Inconsistency,
   type ConsistencyReport,
   checkConsistency,
+  detectRecordsOutsideOwnSeries,
 } from './consistency';
 
 // --- auto-repair framework (FR-106) -----------------------------------------
@@ -126,4 +127,5 @@ export {
   type RepairApplication,
   applyRepairChecked,
   applyRepairWithReport,
+  AUTO_APPLY_REPAIR_OPTIONS,
 } from './repair';
