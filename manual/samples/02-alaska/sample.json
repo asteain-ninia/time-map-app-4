@@ -1,0 +1,63 @@
+{
+  "id": "02-alaska",
+  "title": "アラスカの売却（1867 年）の直前",
+  "projectName": "見本 02 アラスカ",
+  "timeline": { "min": 1850, "max": 1970 },
+  "sources": { "states": "ne_10m_admin_1_states_provinces" },
+  "features": [
+    {
+      "kind": "area",
+      "id": "alaska",
+      "name": "ロシア領アメリカ",
+      "kindLabel": "ロシアの植民地",
+      "from": 1825,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": "US-AK" } }]
+    },
+    {
+      "kind": "aggregate",
+      "id": "usa",
+      "name": "アメリカ合衆国",
+      "kindLabel": "連邦",
+      "from": 1859
+    },
+    {
+      "kind": "area",
+      "id": "oregon",
+      "name": "オレゴン",
+      "kindLabel": "州",
+      "parent": "usa",
+      "from": 1859,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": "US-OR" } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "1867 年にロシアから合衆国へ移った（条約の署名は 1867-03-30、引き渡しの式は 1867-10-18）",
+      "source": "Wikipedia 英語版「Alaska Purchase」: \"resulted in the transfer of Russian America to the United States\"、\"The transfer ceremony took place in Sitka on October 18, 1867.\"（署名の日は同じ記事の冒頭と情報欄の March 30）",
+      "url": "https://en.wikipedia.org/wiki/Alaska_Purchase"
+    },
+    {
+      "claim": "買った後の呼び名と区分: 1867〜1884 年はアラスカ管区（Department of Alaska）、1884〜1912 年はアラスカ地区（District of Alaska）、1912 年から準州、1959 年に州",
+      "source": "Wikipedia 英語版「Territory of Alaska」: \"The territory was previously Russian America, 1784–1867; the Department of Alaska, 1867–1884\"、\"the District of Alaska, 1884–1912\"、\"was an organized incorporated territory of the United States from August 24, 1912\"、\"On January 3, 1959, Alaska became the 49th state.\"",
+      "url": "https://en.wikipedia.org/wiki/Territory_of_Alaska"
+    },
+    {
+      "claim": "南東部（パンハンドル）とカナダの境は、1825 年の英露の取り決めの文言があいまいで、買った後も争われ、1903 年の仲裁で決まった。今の形はその後の境である",
+      "source": "Wikipedia 英語版「Alaska boundary dispute」: \"which had existed since 1825 between Britain and Russia\"、\"the Canada–Alaska border continued to be disputed\"、\"Eventually, Anglo-American negotiations led to the dispute being resolved by arbitration in 1903.\"",
+      "url": "https://en.wikipedia.org/wiki/Alaska_boundary_dispute"
+    },
+    {
+      "claim": "オレゴンは 1859-02-14 に今と同じ境で州になった（合衆国の下位領域として置く）",
+      "source": "Wikipedia 英語版「Oregon Territory」: \"On February 14, 1859, the territory entered the Union as the U.S. state of Oregon within its current boundaries.\"",
+      "url": "https://en.wikipedia.org/wiki/Oregon_Territory"
+    }
+  ],
+  "notes": [
+    "形は今のアラスカ州（Natural Earth の州の単位）。南東部（パンハンドル）の境は 1903 年の仲裁で決まったもので、1825〜1903 年は境がはっきりしていなかった。今の形で代用している（事実として当時の形とは違う）。",
+    "ロシア帝国は上位領域（集約地物）にしない。ロシア帝国の地物で、当時と今の形が同じと言えるものが無く、アラスカだけを下に置くと、1867 年にアラスカを移した時点で集約地物が下位領域を全て失い、自動で消える（ロシア帝国が 1867 年に終わったように見える）。そのため、ロシア領アメリカは最上位に置き、種別ラベルで「ロシアの植民地」と書いた。",
+    "アメリカ合衆国の集約地物には下位領域が要るので、1859 年から今と同じ境のオレゴン州を 1 つだけ置いた。始まりの年は 1859 年（オレゴンの州の始まり）で、合衆国そのものの始まりではない。",
+    "隣のカナダ側（ブリティッシュコロンビア・ユーコン）は置かない。1867 年には、ブリティッシュコロンビアはまだカナダに加わっておらず（1871 年に加入、要確認）、ユーコンの区分も無かった。",
+    "ロシア領アメリカの始まりの年は、英露の取り決めで東の境（西経 141 度）が決まった 1825 年にした。ロシア領アメリカ自体は 1784 年からある（上の Territory of Alaska の引用）。",
+    "アラスカは経度 180 度をまたぐ（アリューシャン列島の西の島は東経）。録画は中心経度を 180 度にしてから始める。"
+  ]
+}
