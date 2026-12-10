@@ -40,7 +40,6 @@ import {
 } from '../feature';
 import {
   isOrphanHistory,
-  liftGuestsOf,
   liftRecordsToOwnSeries,
   moveRecordsOutOf,
 } from '../affiliation/own-series';
@@ -342,17 +341,15 @@ function mapSnapshotFeatures(
  * check `detectOrphanHistories` flags. Both must be removed atomically so a repair
  * cannot manufacture a new inconsistency (受け入れ基準5 適用後に新たな不整合を作らない).
  *
- * **消す地物の錨に居候している地物は、先に自分の系列へ起こす**（2026-11-08 の 3 回目のバグ狩り 1-1）。
- * 自分の系列を持たない下位領域の記録は上位領域の錨の中にしか無いので、持ち主の歴史を捨てると
- * 下位領域が丸ごと道連れになっていた（実データで行の対象 2 件のほかに州と海 59 件）。起こした
- * 地物の親が消す地物なら、下の参照の掃除で最上位になる（孫は親を保つ。右の欄の「全部の年から消す」と
+ * 消す地物を親にしていた地物は、下の参照の掃除で最上位になる（孫は親を保つ。右の欄の「全部の年から消す」と
  * 同じ扱い）。
+ *
+ * **消す地物の歴史の錨には、持ち主のほかの地物は載っていない前提で捨てる**（B58。記録の置き場は自分の歴史の錨
+ * だけ）。修復のダイアログは行を報告の順に当て、置き場の行（下位領域ごとの歴史の錨へ移す）は、この修復を使う行
+ * （年ごとの行）より前に並ぶので、ここに来るときには揃っている（開くときに確かめずに揃えた形も同じ）。揃って
+ * いない記録を直接渡すと、消す地物の歴史の錨に載っていた地物の記録も一緒に消える。
  */
-function dropFeatures(
-  project: DomainProject,
-  ids: readonly FeatureId[],
-  calendar: Calendar,
-): DomainProject {
+function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const drop = new Set<FeatureId>(ids);
   // 消す地物の歴史が重複していれば（壊れたファイル）、起こす写し元は先頭の 1 本だけにする（重複した
   // 歴史を外す修復と同じく先頭を正とする）。後ろの写しからも起こすと、同じ年に錨が 2 枚できて時間の
@@ -364,11 +361,8 @@ function dropFeatures(
     firstOwned.add(h.featureId);
     return true;
   });
-  // 居候は自分の系列を持つもの（B238 の形）も含めて移す（`liftGuestsOf`）。消す地物自身が居候でも、移した系列は
-  // 下で消えるので、結果は変わらない。
-  const source = liftGuestsOf(deduped, drop, calendar);
   // Drop the histories owned by a removed feature (zombie-history prevention).
-  const histories = source
+  const histories = deduped
     .filter((h) => !drop.has(h.featureId))
     .map((h) => ({
       featureId: h.featureId,
@@ -415,7 +409,9 @@ function dropFeatures(
  * だけで子を数え直すと子の並びが空になり、時刻ごとの検査では食い違いが残ったまま
  * （修復しても「解消できなかった」）になっていた。自分の系列を持つ集約地物は、時刻ごとの
  * 実際の所属で揃える（`syncAggregateChildIds`。区間の途中で子が出入りすれば錨を割る）。
- * 錨に居候している集約地物（自分の系列を持たない）だけは、従来どおりその錨の中で揃える。
+ * 自分の歴史を持たない集約地物（揃っていない記録で、ほかの地物の歴史の錨の中に書かれたもの）だけは、その錨の
+ * 中で揃える。修復のダイアログでは置き場の行が先に揃えるので、この枝は、揃っていない記録を直接渡したとき
+ * （保存と読み込みの探索の性質テスト）にだけ働く。
  */
 function reconcileChildIds(project: DomainProject, calendar: Calendar): DomainProject {
   const owners = new Set<FeatureId>(project.histories.map((h) => h.featureId));
@@ -455,7 +451,7 @@ function idArraysEqual(a: readonly FeatureId[], b: readonly FeatureId[]): boolea
  * 対象を外す**（2026-11-08 の 3 回目のバグ狩り 1-2）。親参照だけを外していたので、行の食い違いが
  * 直らず、もとは揃っていた年に「子の並びに載っているのに親を指していない」食い違いができていた。
  * 対象はどの年にも親を持たなくなるので、どの子の並びにも載らないのが正しい形で、時刻で割る必要は無い
- * （自分の系列を持つ集約地物も、錨に居候している集約地物も同じに扱える）。子の並びが空になる
+ * （どの錨に書かれた子の並びも同じに扱える）。子の並びが空になる
  * 集約地物が出れば、再検証が新しい不整合として拾い、板は別の方法を選ばせる。純粋。
  */
 function detachToTopLevel(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
@@ -474,7 +470,7 @@ function detachToTopLevel(project: DomainProject, ids: readonly FeatureId[]): Do
 /**
  * 上位領域が存在しない年に残る直轄領を、**上位領域が存在しない区間だけ**無くす（B191 の計画の注 4）。直轄領の
  * 記録が指す上位領域ごとに、直轄領が居て上位領域が居ない区間を切る。本体は「この年に終わったことにする」と共有する
- * 1 本（`cutDirectDomainWithin`）。自分の系列を持たない直轄領には効かない（そのまま返す）。純粋。
+ * 1 本（`cutDirectDomainWithin`）。自分の歴史を持たない直轄領（揃っていない記録）には効かない（そのまま返す）。純粋。
  */
 function removeDirectDomainWhereParentAbsent(
   project: DomainProject,
@@ -505,8 +501,13 @@ function removeDirectDomainWhereParentAbsent(
 
 /**
  * 下位領域の居ない集約地物を、**子の居ない区間だけ**無くす（増分 7 の手直し 3 回目 1-2）。一度も
- * 子を持たない集約地物・自分の系列を持たない集約地物には効かない（そのまま返す ―― 未解決として
- * 次の方法を選ぶことになる）。上位領域の子の並びも時刻ごとに揃える。純粋。
+ * 子を持たない集約地物・自分の歴史を持たない集約地物（揃っていない記録）には効かない（そのまま返す ―― 未解決として
+ * 次の方法を選ぶことになる）。上位領域の子の並びも時刻ごとに揃える。
+ *
+ * 切る集約地物の歴史の錨には、持ち主のほかの地物は載っていない前提で切る（B58。{@link dropFeatures} と同じく、
+ * 修復のダイアログでは置き場の行が先に揃える）。ダイアログを開くときの「押しても効かない方法を出さない」判定
+ * （{@link intervalRepairHasNoEffect}）は揃える前の記録でもこの関数を呼ぶが、効くかどうかの答えは、切る前に
+ * 移していた作りと変わらない（区間が無ければどちらも何もせず、区間があればどちらも記録を変える）。純粋。
  */
 function removeEmptyAggregateIntervals(
   project: DomainProject,
@@ -515,11 +516,6 @@ function removeEmptyAggregateIntervals(
 ): DomainProject {
   let histories: readonly FeatureHistory[] = project.histories;
   for (const id of ids) {
-    if (emptyAggregateIntervals(histories, id, calendar).length === 0) continue;
-    // **切る前に、集約地物の錨に居候している地物を自分の系列へ移す**（増分 7 の手直し 4 回目 #3。
-    // 存続期間の編集と同じ順・同じ 1 本 `liftGuestsOf`）。移さずに切ると、子でない居候の記録まで道連れに消えていた
-    // （自分の系列を持つ居候＝B238 の形も同じ）。
-    histories = liftGuestsOf(histories, [id], calendar);
     const intervals = emptyAggregateIntervals(histories, id, calendar);
     if (intervals.length === 0) continue;
     const index = histories.findIndex((h) => h.featureId === id);
@@ -803,9 +799,9 @@ function reconcileVertexCoordinates(project: DomainProject, calendar: Calendar):
 }
 
 /** Drop the FIRST of the overlapping pair (deterministic: the lower-ordered id). */
-function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[], calendar: Calendar): DomainProject {
+function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const first = ids[0];
-  return first === undefined ? project : dropFeatures(project, [first], calendar);
+  return first === undefined ? project : dropFeatures(project, [first]);
 }
 
 // --- FR-37 直轄領 materialisation (NON-DESTRUCTIVE leaf-with-children repair) -----
@@ -1079,7 +1075,7 @@ function isNeverParentEmptyAggregateRow(inc: Inconsistency, project: DomainProje
  * 「効かない」の判定と修復の結果が食い違わない。
  *
  * 上位領域が存在しない区間だけ直轄領を無くす修復は、ここで外さない。その行には、ほかに除外しか無いので、
- * 外すと既定が記録を消す方法になる（自分の系列を持たない直轄領には効かず、出直した板で選び直す）。
+ * 外すと既定が記録を消す方法になる（自分の歴史を持たない直轄領には効かず、出直した板で選び直す）。
  */
 function intervalRepairHasNoEffect(
   optionId: RepairOptionId,
@@ -1187,7 +1183,7 @@ export function applyRepair(
     case REPAIR_OPTION.DropTopologyFeature:
     case REPAIR_OPTION.DropShapeRoleFeature:
     case REPAIR_OPTION.DropRingHierarchyFeature:
-      return dropFeatures(project, inc.featureIds, calendar);
+      return dropFeatures(project, inc.featureIds);
     case REPAIR_OPTION.MaterializeDirectDomain:
       return materializeDirectDomain(project, inc, calendar);
     case REPAIR_OPTION.KeepLeafWithChildren:
@@ -1204,14 +1200,14 @@ export function applyRepair(
     case REPAIR_OPTION.ReconcileChildIds:
       return reconcileChildIds(project, calendar);
     case REPAIR_OPTION.DropOverlappingFeature:
-      return dropOneOfPair(project, inc.featureIds, calendar);
+      return dropOneOfPair(project, inc.featureIds);
     case REPAIR_OPTION.DropAggregateFeature: {
       // Drop the aggregate (first id) and re-parent its children to top-level so
       // the sub-regions are not orphaned (空配列は真値, 教訓5.18).
       const aggregateId = inc.featureIds[0];
       if (aggregateId === undefined) return project;
       const detached = detachChildrenOf(project, [aggregateId]);
-      return dropFeatures(detached, [aggregateId], calendar);
+      return dropFeatures(detached, [aggregateId]);
     }
     case REPAIR_OPTION.NormalizeSeries:
       return normalizeHistories(project, inc.featureIds, calendar);
