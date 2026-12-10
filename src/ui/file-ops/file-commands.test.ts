@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
+import { createBasicAttributes } from '../../domain/attributes';
+import { withAttributes } from '../../domain/feature';
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { detectRecordsOutsideOwnSeries } from '../../domain/persistence/index';
 import {
   PARSE_OUTCOME,
   type ConsistencyReport,
@@ -482,5 +487,161 @@ describe('openBackupCommand — 一覧 → 行を選ぶ → 未保存の確認 �
     await openBackupCommand(ports, () => Promise.resolve('stale'));
     expect(notify).toHaveBeenCalledOnce();
     expect(reflectProject).not.toHaveBeenCalled();
+  });
+});
+
+// --- B58: 開くときに、上位領域の歴史の錨の中の下位領域の記録を確かめずに揃える ---------------------------
+
+/** 上位領域 P の歴史の錨の中に、下位領域 a・b が書かれている（実データと同じ形）。 */
+function nestedLoadProject(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10, 'P');
+  const b = leafTile('b', 10, 0, 10, 10, 'P');
+  return {
+    ...FAKE_PROJECT,
+    histories: [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            {
+              anchor: anchorOf('P-0', [a.feature, b.feature, aggregate('P', ['a', 'b'])], [...a.vertices, ...b.vertices]),
+              start: timePointYear(0),
+              end: null,
+            },
+          ],
+        },
+      },
+    ],
+  };
+}
+
+describe('開くときに、上位領域の歴史の錨の中の下位領域の記録を揃える（B58。計画 §2 の案 C）', () => {
+  it('修復のダイアログを出さずに揃えて反映し、修復したときと同じ扱いにして、件数を 1 回言う', async () => {
+    const reflectProject = vi.fn();
+    const reportOwnSeriesMoved = vi.fn();
+    const promptRepair = vi.fn(() => Promise.resolve(null));
+    const checkConsistency = vi.fn(() => CLEAN_REPORT);
+    await openCommand(
+      makePorts({ toProject: () => nestedLoadProject(), reflectProject, reportOwnSeriesMoved, promptRepair, checkConsistency }),
+    );
+    expect(promptRepair).not.toHaveBeenCalled();
+    expect(reflectProject).toHaveBeenCalledOnce();
+    const [reflected, path, info] = reflectProject.mock.calls[0] as unknown as [DomainProject, string, unknown];
+    expect(path).toBe('/tmp/x.gimoza');
+    expect(info).toEqual({ repaired: true });
+    expect(reflected.histories.map((h) => String(h.featureId))).toEqual(['P', 'a', 'b']);
+    expect(detectRecordsOutsideOwnSeries(reflected.histories)).toEqual([]);
+    // 検査は揃えた後の中身に掛ける。
+    expect(checkConsistency).toHaveBeenCalledWith(reflected, CAL);
+    expect(reportOwnSeriesMoved).toHaveBeenCalledOnce();
+    expect(reportOwnSeriesMoved).toHaveBeenCalledWith(2);
+  });
+
+  it('揃える形が無ければ、今までどおり反映し（修復の扱いにしない）、件数を言わない', async () => {
+    const reflectProject = vi.fn();
+    const reportOwnSeriesMoved = vi.fn();
+    await openCommand(makePorts({ reflectProject, reportOwnSeriesMoved }));
+    expect(reflectProject).toHaveBeenCalledWith(FAKE_PROJECT, '/tmp/x.gimoza');
+    expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
+  });
+
+  it('当てない形（捨てる記録が出る）は入力のまま反映し、件数を言わない（検出が読み込みの検査に入るのは次の段階）', async () => {
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const other = withAttributes(c.feature, createBasicAttributes('別の名前', 0, 1));
+    const project: DomainProject = {
+      ...FAKE_PROJECT,
+      histories: [
+        {
+          featureId: fid('P'),
+          series: {
+            entries: [
+              { anchor: anchorOf('P-100', [p.feature], p.vertices), start: timePointYear(100), end: null },
+              {
+                anchor: anchorOf('P-150', [p.feature, other], [...p.vertices, ...c.vertices]),
+                start: timePointYear(150),
+                end: null,
+              },
+            ],
+          },
+        },
+        {
+          featureId: fid('c'),
+          series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null }] },
+        },
+      ],
+    };
+    const reflectProject = vi.fn();
+    const reportOwnSeriesMoved = vi.fn();
+    await openCommand(makePorts({ toProject: () => project, reflectProject, reportOwnSeriesMoved }));
+    expect(reflectProject).toHaveBeenCalledWith(project, '/tmp/x.gimoza');
+    expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
+  });
+
+  it('当てない形（持ち主の居ない歴史が変わる）は入力のまま反映する', async () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const b = leafTile('b', 20, 0, 10, 10, 'P');
+    const project: DomainProject = {
+      ...FAKE_PROJECT,
+      histories: [
+        {
+          featureId: fid('P'),
+          series: {
+            entries: [
+              {
+                anchor: anchorOf('P-100', [a.feature, b.feature, aggregate('P', ['a', 'b'])], [...a.vertices, ...b.vertices]),
+                start: timePointYear(100),
+                end: null,
+              },
+            ],
+          },
+        },
+        // 持ち主 O の居ない歴史に、自分の系列を持たない a も載っている。
+        { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-200', [a.feature], a.vertices), start: timePointYear(200), end: null }] } },
+      ],
+    };
+    const reflectProject = vi.fn();
+    const reportOwnSeriesMoved = vi.fn();
+    await openCommand(makePorts({ toProject: () => project, reflectProject, reportOwnSeriesMoved }));
+    expect(reflectProject).toHaveBeenCalledWith(project, '/tmp/x.gimoza');
+    expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
+  });
+
+  it('ほかの食い違いで修復のダイアログが出るときは、揃えた後の中身で聞き、修復の知らせの後に件数を言う', async () => {
+    const order: string[] = [];
+    const BROKEN: ConsistencyReport = {
+      ok: false,
+      inconsistencies: [{ kind: 'shape-preservation', featureIds: [], featureNames: ['A'], detail: 'leaf-empty-shape' }],
+    };
+    applyResults.push({ outcome: REPAIR_OUTCOME.Applied, project: FAKE_PROJECT, discardedRecords: 2 });
+    const promptRepair = vi.fn((_r: ConsistencyReport, _retry: boolean, p?: DomainProject) => {
+      order.push(`prompt:${String(p?.histories.length)}`);
+      return Promise.resolve(new Map([[0, 'x' as never]]) as RepairChoices);
+    });
+    await openCommand(
+      makePorts({
+        toProject: () => nestedLoadProject(),
+        checkConsistency: () => BROKEN,
+        promptRepair,
+        reflectProject: (_p, _path, info) => order.push(`reflect:${String(info?.repaired)}`),
+        reportRepairDiscards: (n) => order.push(`discards:${String(n)}`),
+        reportOwnSeriesMoved: (n) => order.push(`moved:${String(n)}`),
+      }),
+    );
+    expect(order).toEqual(['prompt:3', 'reflect:true', 'discards:2', 'moved:2']);
+  });
+
+  it('中止すると何も反映せず、件数も言わない', async () => {
+    const BROKEN: ConsistencyReport = {
+      ok: false,
+      inconsistencies: [{ kind: 'shape-preservation', featureIds: [], featureNames: ['A'], detail: 'leaf-empty-shape' }],
+    };
+    const reflectProject = vi.fn();
+    const reportOwnSeriesMoved = vi.fn();
+    await openCommand(
+      makePorts({ toProject: () => nestedLoadProject(), checkConsistency: () => BROKEN, reflectProject, reportOwnSeriesMoved }),
+    );
+    expect(reflectProject).not.toHaveBeenCalled();
+    expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
   });
 });

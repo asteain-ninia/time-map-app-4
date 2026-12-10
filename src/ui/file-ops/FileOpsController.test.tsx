@@ -3140,3 +3140,91 @@ describe('B201: 自動保存が書けなかったことを「最終保存」の�
     expect(seen[seen.length - 1]!.autoSaveFailure).toEqual(expect.any(String));
   });
 });
+
+describe('開くときに、上位領域の歴史の錨の中の下位領域の記録を揃える（B58。計画 §2 の案 C）', () => {
+  /** 上位領域 P の歴史の錨の中に、下位領域 a・b が書かれている（実データと同じ形）。 */
+  function nestedDomain(): DomainProject {
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P');
+    return {
+      ...buildEmptyProject(),
+      histories: [
+        {
+          featureId: fid('P'),
+          series: {
+            entries: [
+              {
+                anchor: anchorOf('anchor-P', [a.feature, b.feature, aggregate('P', ['a', 'b'])], [...a.vertices, ...b.vertices]),
+                start: timePointYear(1000),
+                end: null,
+              },
+            ],
+          },
+        },
+      ],
+    };
+  }
+
+  const PATH = '/tmp/nested.gimoza';
+  const loadOf = (domain: DomainProject) => async (): Promise<LoadResponse> => ({
+    ok: true,
+    path: PATH,
+    manifest: serialize(domain),
+    baseMapImage: new Uint8Array(),
+    commitToken: 'tok-nested',
+  });
+
+  async function openWith(load: () => Promise<LoadResponse>, saved: SaveRequest[]) {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const statusMessages = new StatusMessageStore();
+    const api = makeApi({
+      load: vi.fn(load),
+      save: vi.fn(async (req: SaveRequest): Promise<SaveResponse> => {
+        saved.push(req);
+        return { ok: true, path: PATH };
+      }),
+    });
+    render(
+      <FileOpsController store={store} registry={registry} api={api} calendar={CAL} statusMessages={statusMessages} />,
+    );
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(store.getState().domain.histories.length).toBeGreaterThan(0));
+    return { store, registry, api, statusMessages };
+  }
+
+  it('修復のダイアログを出さずに揃え、件数を 1 回言い、未保存の印は付けない。次の上書き保存は揃えた形を書く', async () => {
+    const saved: SaveRequest[] = [];
+    const { store, registry, api, statusMessages } = await openWith(loadOf(nestedDomain()), saved);
+    expect(screen.queryByTestId('repair-dialog')).toBeNull();
+    expect(store.getState().domain.histories.map((h) => String(h.featureId))).toEqual(['P', 'a', 'b']);
+    expect(statusMessages.get()?.text).toBe(REPAIR_STRINGS.movedToOwnSeries(2));
+    expect(store.getState().projectDirty).toBe(false);
+
+    // 次の上書き保存: 「変更はありません」で省かずに書く（揃えた中身はファイルと違う）。初回の上書きなので、
+    // 上書きの確認が出る（このセッションで初めて、開いたファイルへ書くため）。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+    expect(screen.queryAllByTestId('overwrite-confirm')).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getAllByTestId('overwrite-confirm')[0]!); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    const written = saved[0]!.manifest;
+    expect(written.histories.map((h) => h.featureId)).toEqual(['P', 'a', 'b']);
+    expect(written.histories[0]!.entries[0]!.anchor.snapshot.features.map((f) => f.id)).toEqual(['P']);
+  });
+
+  it('揃えた形で書いたファイルをもう一度開くと、件数を言わず、そのまま反映する', async () => {
+    const saved: SaveRequest[] = [];
+    const first = await openWith(loadOf(nestedDomain()), saved);
+    const lifted = first.store.getState().domain;
+    cleanup();
+    const again = await openWith(loadOf(lifted), []);
+    expect(again.statusMessages.get()).toBeNull();
+    expect(again.store.getState().domain.histories.map((h) => String(h.featureId))).toEqual(['P', 'a', 'b']);
+    // 揃える必要の無いファイルは、開いたままの Ctrl+S で書かない（今までどおり）。
+    await act(async () => { again.registry.dispatch(COMMAND_ID.FileSave); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(again.api.save).not.toHaveBeenCalled();
+    expect(again.statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges);
+  });
+});

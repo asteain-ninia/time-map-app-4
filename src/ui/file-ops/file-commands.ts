@@ -15,10 +15,11 @@
 // (単一の真実源, spec §やらないこと).
 
 import type { Calendar } from '../../domain/time/calendar';
-import type {
-  ConsistencyReport,
-  DomainProject,
-  Inconsistency,
+import {
+  autoRepairOnLoad,
+  type ConsistencyReport,
+  type DomainProject,
+  type Inconsistency,
 } from '../../domain/persistence/index';
 import type { BackupListing } from '../../shell/ipc/contract';
 
@@ -169,6 +170,11 @@ export interface FileCommandPorts {
    * （2026-10-04、B39 の再検証 3-1）。記録は変えていないので、利用者が後で整えられるよう言う。
    */
   readonly reportRepairKept?: (count: number, discarded: number) => void;
+  /**
+   * 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を下位領域ごとの歴史の錨へ移したら、反映の
+   * あとで件数を知らせる（B58）。修復の知らせ（捨てた・残した）があれば、その後ろへ続ける。省略可。
+   */
+  readonly reportOwnSeriesMoved?: (count: number) => void;
 }
 
 /** 反映のときに添える事情（増分 8D の手直し）。 */
@@ -215,13 +221,24 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   }
 
   // Ok parse: deserialize, run U14, classify with the report.
-  const project = ports.toProject(pre.parse);
+  // **検査の前に、確かめずに揃える**（B58。計画 §2 の案 C）: 上位領域の歴史の錨の中に書かれた下位領域の記録を、
+  // 下位領域ごとの歴史の錨へ移す。どの年の見え方も変えない形だけを当てる（捨てる記録が出る・持ち主の居ない
+  // 歴史が変わる形は当てず、入力のまま進む）。揃えた中身はファイルと違うので、反映は修復したときと同じ扱い
+  // （`repaired: true`。開いた直後は未保存の印を付けず、次の上書き保存で揃えた形を書く）。
+  const auto = autoRepairOnLoad(ports.toProject(pre.parse), ports.calendar);
+  const project = auto.project;
+  const moved = auto.createdCount + auto.mergedCount;
   const report = ports.checkConsistency(project, ports.calendar);
   const step = classifyLoad(transport, report);
 
   if (step.kind === LOAD_STEP.ReflectDirect) {
     // 空レポートは正当値 (教訓 5.18): reflect without a repair dialog.
-    ports.reflectProject(project, transport.ok ? transport.path : '');
+    if (moved > 0) {
+      ports.reflectProject(project, transport.ok ? transport.path : '', { repaired: true });
+      ports.reportOwnSeriesMoved?.(moved);
+    } else {
+      ports.reflectProject(project, transport.ok ? transport.path : '');
+    }
     return;
   }
   if (step.kind !== LOAD_STEP.Repair) return; // unreachable for an Ok parse
@@ -237,6 +254,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   if (applied.outcome === REPAIR_OUTCOME.Applied) {
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
     reportOutcome(ports, applied.discardedRecords, applied.kept);
+    if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
     return;
   }
   if (applied.outcome === REPAIR_OUTCOME.Unresolved) {
@@ -267,6 +285,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
     if (retried.outcome === REPAIR_OUTCOME.Applied) {
       ports.reflectProject(retried.project, transport.ok ? transport.path : '', { repaired: true });
       reportOutcome(ports, applied.discardedRecords + retried.discardedRecords, retried.kept);
+      if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
       return;
     }
     // BUG #5: the SECOND attempt is ALSO Unresolved (or Incomplete, which cannot
