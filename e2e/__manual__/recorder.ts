@@ -13,6 +13,11 @@
 //   3. 検査 `verify(page)` … 録画を止めた後。結果を確かめる（`evaluate` も使ってよい）。
 //      **検査が落ちた回は動画を出さない**（一時の置き場ごと捨て、前回の同じ名前の動画も消す）。
 //
+// 保存の行き先: `E2E_SAVE_AS_PATH` は起動のときにしか読まれないので、`recordScenario` が起動の前に一時の
+// 置き場（{@link ScenarioFiles}）を作り、「名前を付けて保存」の行き先を `savedPath` へ向けて起動する。
+// 置き場は `prepare` と `verify` に渡る。見本のファイルを作って開く準備と、保存したファイルの確かめは
+// `sample.ts` の部品を使う（手本は `01-czechoslovakia.spec.ts`）。
+//
 // 録り方（2026-12-10 に 3 通りを実測して選んだ。`docs/` には書いていない）:
 //   - Playwright の `page.screencast.start({ path, size })`（1.61 で確かめた）。中身は Chromium の画面の流し取り
 //     （CDP の `Page.startScreencast`）で、窓を出さない画面外描き（`E2E_TEST=1` の `offscreen`）のままコマが届く。
@@ -27,14 +32,25 @@
 // 人が目で追える速さ: `ctx.click`・`ctx.drag` はポインタを 16ms ごとに少しずつ動かし（`page.mouse.move` の
 // `steps` は待ちを挟まないので一瞬で終わる）、押す前・離した後に短く止まる。文字は 1 文字ずつ打つ。
 // 待ちを足したいときは `ctx.pause(ms)`。
+//
+// 押す先が窓の外にあるとき、`ctx.click` は**自分では巻かずに止まる**（Playwright の
+// `scrollIntoViewIfNeeded` は入力なしに画面が跳ぶので使わない）。欄の中で下にある物は、先に
+// `ctx.scrollUntilVisible(物, 巻く欄)` でホイールを回して見せてから押す。窓の中でも巻く欄の外に隠れている物は
+// 見分けられない（押すと隠している物に当たる）ので、右の欄の中の物は先に scrollUntilVisible を通す。
+//
+// 動画の記録: 通った回だけ、動画の横に `<名前>.json`（{@link RecordingLog}）を書く。録画したコミット（と、
+// コミットしていない変更があったかの印）・録画した日時・区間の操作ごとの時刻（録画の頭からの秒）。操作には
+// `ctx.click(物, { label: '1993 年へ' })` のように短い名前を付けられ、見本のページの手順の時刻はここから取る。
+// 操作の無い場面（姿を見せて待つ所）は `ctx.mark('名前')` で時刻に名前を付ける。2026-12-10 に、記録の
+// 時刻と動画のコマ（確認の板が閉じたコマ）を突き合わせ、0.3 秒の内で合うことを確かめた。
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { launchApp, worldToClient, type WorldPos } from '../helpers';
 
@@ -164,32 +180,89 @@ export interface Point {
 /** 押す先。ロケータならその真ん中、点ならそこ。 */
 export type Target = Locator | Point;
 
+/**
+ * 区間の操作に付ける指定。`label` は動画の記録（`<名前>.json` の `operations`）に残る短い名前で、
+ * 見本のページの手順と結ぶのに使う。
+ */
+export interface StepOptions {
+  readonly label?: string;
+}
+
 /** 録画の区間（`act`）に渡すもの。実入力だけで操作する口しか無い。 */
 export interface ScenarioContext {
   /** 見張りつきのページ。`mouse`・`keyboard`・ロケータの操作と、読むだけの確かめに使う。 */
   readonly page: Page;
   /** ポインタを `to` まで人の速さで動かす。 */
-  glide(to: Target, options?: { readonly ms?: number }): Promise<void>;
+  glide(to: Target, options?: StepOptions & { readonly ms?: number }): Promise<void>;
   /** 動かして、止まって、押して離す。 */
-  click(target: Target, options?: { readonly ms?: number }): Promise<void>;
+  click(target: Target, options?: StepOptions & { readonly ms?: number }): Promise<void>;
   /** `from` で押し、`to` まで引いて離す（頂点を引く・面を動かす・年を引く）。 */
-  drag(from: Target, to: Target, options?: { readonly ms?: number }): Promise<void>;
+  drag(from: Target, to: Target, options?: StepOptions & { readonly ms?: number }): Promise<void>;
   /** 欄を押して、中身を全部選び、1 文字ずつ打つ。 */
-  type(field: Locator, text: string, options?: { readonly delayMs?: number }): Promise<void>;
+  type(field: Locator, text: string, options?: StepOptions & { readonly delayMs?: number }): Promise<void>;
+  /** キーを 1 つ押す（`Escape`・`Control+z` など。Playwright の `keyboard.press` の書き方）。 */
+  press(key: string, options?: StepOptions): Promise<void>;
+  /**
+   * `target` が `within`（巻ける欄）の中に収まって見えるまで、`within` の上でホイールを回す。
+   * 既に見えていれば何もしない。見えたら押せるので、続けて `click` する。
+   */
+  scrollUntilVisible(target: Locator, within: Locator, options?: StepOptions): Promise<void>;
   /** 地図の経緯度 → 窓の座標（地図の部品の属性を読むだけ。`e2e/helpers.ts` の `worldToClient`）。 */
   mapPoint(world: WorldPos): Promise<Point>;
   /** ただ待つ（画面の変化を見せる）。 */
   pause(ms: number): Promise<void>;
+  /** 操作を伴わない場面（「1992 年の姿を見せる」など）に、いまの時刻で名前を付ける。 */
+  mark(label: string): void;
+}
+
+/** 動画の記録の、操作 1 つぶん。`seconds` は録画の頭からの秒（操作を始めた時刻。0.1 秒刻み）。 */
+export interface RecordedOperation {
+  readonly seconds: number;
+  readonly op: 'glide' | 'click' | 'drag' | 'type' | 'press' | 'scroll' | 'mark';
+  readonly label?: string;
+}
+
+/** 動画の横に書く記録（`<名前>.json`）。 */
+export interface RecordingLog {
+  /** 動画のファイルの名前。 */
+  readonly video: string;
+  /** 録画したコミット（`git rev-parse --short HEAD`）。 */
+  readonly commit: string;
+  /** 作業ツリーにコミットしていない変更があったか。 */
+  readonly dirty: boolean;
+  /** 録画を始めた日時（手元の時計。`2026-12-10T22:18:05+09:00` の形）。 */
+  readonly recordedAt: string;
+  /** 動画の長さ（秒。録画の頭から止めるまで）。 */
+  readonly seconds: number;
+  readonly operations: readonly RecordedOperation[];
+}
+
+/** 録画の 1 回ぶんの一時の置き場。起動の前に作り、終わったら置き場ごと消す。 */
+export interface ScenarioFiles {
+  /** 一時の置き場（作業コピーの外。OS の一時フォルダの下）。見本のファイルもここに作る。 */
+  readonly workDir: string;
+  /** 「名前を付けて保存」の行き先（`E2E_SAVE_AS_PATH`）。画面の題に名前が出る。 */
+  readonly savedPath: string;
 }
 
 /** 1 本のシナリオ。 */
 export interface Scenario {
+  /**
+   * 「名前を付けて保存」で書くファイルの名前（画面の題と状態行に出るので、読む人に通じる名前にする）。
+   * 既定は `<動画の名前>-saved.gimoza`。
+   */
+  readonly savedFileName?: string;
   /** 録画の前の準備。`evaluate` や E2E の投入口を使ってよい。 */
-  readonly prepare?: (page: Page) => Promise<void>;
+  readonly prepare?: (page: Page, files: ScenarioFiles) => Promise<void>;
   /** 録画の区間。実入力だけ（ファイルの頭の注釈）。 */
   readonly act: (ctx: ScenarioContext) => Promise<void>;
   /** 録画の後の検査。落ちたら動画を出さない。 */
-  readonly verify: (page: Page) => Promise<void>;
+  readonly verify: (page: Page, files: ScenarioFiles) => Promise<void>;
+  /**
+   * 全部が通って動画を書き出した後に呼ぶ。見本の前後のファイルを `manual/out/` へ写すのに使う
+   * （`sample.ts` の `publishSampleFiles`）。落ちた回は呼ばない。
+   */
+  readonly publish?: (files: ScenarioFiles) => void;
 }
 
 /**
@@ -202,39 +275,82 @@ export function recordScenario(name: string, scenario: Scenario): void {
   test(name, async () => {
     const finalPath = join(MANUAL_VIDEO_DIR, `${name}.webm`);
     const stillsDir = join(MANUAL_VIDEO_DIR, `${name}-stills`);
+    const logPath = join(MANUAL_VIDEO_DIR, `${name}.json`);
     // 落ちた回に前回の動画が残って「通った」ように見えないよう、先に消す。
     rmSync(finalPath, { force: true });
     rmSync(stillsDir, { recursive: true, force: true });
+    rmSync(logPath, { force: true });
+    const revision = gitRevision();
     const work = mkdtempSync(join(tmpdir(), 'gimoza-manual-'));
+    const files: ScenarioFiles = { workDir: work, savedPath: join(work, scenario.savedFileName ?? `${name}-saved.gimoza`) };
     const recorded = join(work, `${name}.webm`);
-    const { app, page } = await launchApp({ extraArgs: ['--force-device-scale-factor=1'] });
+    const { app, page } = await launchApp({
+      extraArgs: ['--force-device-scale-factor=1'],
+      extraEnv: { E2E_SAVE_AS_PATH: files.savedPath },
+    });
     try {
-      await scenario.prepare?.(page);
+      await scenario.prepare?.(page, files);
       await page.evaluate(POINTER_RING_SCRIPT);
-      const ctx = contextFor(page);
+      const operations: RecordedOperation[] = [];
+      let startedAt = Date.now();
+      const ctx = contextFor(page, (op, label) => {
+        const seconds = Math.round((Date.now() - startedAt) / 100) / 10;
+        operations.push(label === undefined ? { seconds, op } : { seconds, op, label });
+      });
       // 録画の最初のコマから輪が見えるよう、地図の真ん中に置いてから始める。
       const map = await page.getByTestId('map-input-layer').boundingBox();
       if (map !== null) await jump(page, { x: map.x + map.width / 2, y: map.y + map.height / 2 });
+      const recordedAt = new Date();
       await page.screencast.start({ path: recorded, size: VIDEO_SIZE });
+      startedAt = Date.now();
+      let stoppedAt = startedAt;
       try {
         await page.waitForTimeout(500);
         await scenario.act(ctx);
         await page.waitForTimeout(800);
       } finally {
+        stoppedAt = Date.now();
         await page.screencast.stop();
       }
-      await scenario.verify(page);
+      await scenario.verify(page, files);
       // ここまで全部通ったときだけ書き出す（静止画も一時の置き場で作ってから写す）。
       const workStills = join(work, 'stills');
       if (process.env['MANUAL_STILLS'] === '1') writeStills(recorded, workStills);
       mkdirSync(MANUAL_VIDEO_DIR, { recursive: true });
       copyFileSync(recorded, finalPath);
+      const log: RecordingLog = {
+        video: basename(finalPath),
+        ...revision,
+        recordedAt: localDateTime(recordedAt),
+        seconds: Math.round((stoppedAt - startedAt) / 100) / 10,
+        operations,
+      };
+      writeFileSync(logPath, `${JSON.stringify(log, null, 2)}\n`);
       if (existsSync(workStills)) cpSync(workStills, stillsDir, { recursive: true });
+      scenario.publish?.(files);
     } finally {
       await app.close();
       rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
     }
   });
+}
+
+/** 録画したコミット。作業ツリーにコミットしていない変更があれば `dirty`（動画と見本のページの版の食い違いを見つける）。 */
+function gitRevision(): { readonly commit: string; readonly dirty: boolean } {
+  const git = (...args: string[]): string => execFileSync('git', args, { cwd: projectRoot, encoding: 'utf8' }).trim();
+  return { commit: git('rev-parse', '--short', 'HEAD'), dirty: git('status', '--porcelain') !== '' };
+}
+
+/** 手元の時計の日時（`toISOString` は UTC なので、時差を付けて書く）。 */
+function localDateTime(d: Date): string {
+  const two = (n: number): string => String(n).padStart(2, '0');
+  const offset = -d.getTimezoneOffset();
+  const sign = offset >= 0 ? '+' : '-';
+  const abs = Math.abs(offset);
+  return (
+    `${String(d.getFullYear())}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}` +
+    `${sign}${two(Math.floor(abs / 60))}:${two(abs % 60)}`
+  );
 }
 
 /** いまのポインタの位置（`page.mouse` は位置を教えないので、ここで覚える）。 */
@@ -248,10 +364,41 @@ async function jump(page: Page, to: Point): Promise<void> {
 async function resolvePoint(target: Target): Promise<Point> {
   if (!isLocatorLike(target)) return target as Point;
   const locator = target as Locator;
-  await locator.scrollIntoViewIfNeeded();
+  // 巻いて見せることはしない（入力なしに画面が跳ぶ）。見えていなければ止まって、巻き方を言う。
   const box = await locator.boundingBox();
   if (box === null) throw new Error('押す先が画面に無い');
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  if (center.x < 0 || center.y < 0 || center.x > VIDEO_SIZE.width || center.y > VIDEO_SIZE.height) {
+    throw new Error(
+      `押す先が窓の外にある（${String(Math.round(center.x))}, ${String(Math.round(center.y))}）。` +
+        '先に ctx.scrollUntilVisible で欄を巻いて見せる',
+    );
+  }
+  return center;
+}
+
+/** ホイールの 1 回ぶん（画素）と、回す間隔。1 回で少しずつ動くのを見せる。 */
+const WHEEL = { deltaPx: 60, gapMs: 120, maxTurns: 60, marginPx: 4 } as const;
+
+async function scrollUntilVisible(page: Page, target: Locator, within: Locator): Promise<void> {
+  for (let turn = 0; ; turn += 1) {
+    const area = await within.boundingBox();
+    const box = await target.boundingBox();
+    if (area === null || box === null) throw new Error('巻く欄か、見せる物が画面に無い');
+    const top = area.y + WHEEL.marginPx;
+    const bottom = area.y + area.height - WHEEL.marginPx;
+    if (box.y >= top && box.y + box.height <= bottom) return;
+    if (turn >= WHEEL.maxTurns) throw new Error(`${String(WHEEL.maxTurns)} 回巻いても、見せる物が欄の中に入らない`);
+    if (turn === 0) {
+      await glideTo(page, { x: area.x + area.width / 2, y: area.y + area.height / 2 }, PACE.moveMs);
+      await page.waitForTimeout(PACE.hoverMs);
+    }
+    // 下にはみ出していれば下へ、上にはみ出していれば上へ。行き過ぎない分だけ回す。
+    const need = box.y + box.height > bottom ? box.y + box.height - bottom : box.y - top;
+    const delta = Math.sign(need) * Math.min(WHEEL.deltaPx, Math.abs(need) + WHEEL.marginPx);
+    await page.mouse.wheel(0, delta);
+    await page.waitForTimeout(WHEEL.gapMs);
+  }
 }
 
 async function glideTo(page: Page, to: Point, ms: number): Promise<void> {
@@ -270,11 +417,15 @@ async function glideTo(page: Page, to: Point, ms: number): Promise<void> {
   pointerAt.set(page, to);
 }
 
-function contextFor(page: Page): ScenarioContext {
+function contextFor(page: Page, log: (op: RecordedOperation['op'], label: string | undefined) => void): ScenarioContext {
   return {
     page: guarded(page, 'page'),
-    glide: async (to, options) => glideTo(page, await resolvePoint(to), options?.ms ?? PACE.moveMs),
+    glide: async (to, options) => {
+      log('glide', options?.label);
+      await glideTo(page, await resolvePoint(to), options?.ms ?? PACE.moveMs);
+    },
     click: async (target, options) => {
+      log('click', options?.label);
       await glideTo(page, await resolvePoint(target), options?.ms ?? PACE.moveMs);
       await page.waitForTimeout(PACE.hoverMs);
       await page.mouse.down();
@@ -283,6 +434,7 @@ function contextFor(page: Page): ScenarioContext {
       await page.waitForTimeout(PACE.afterMs);
     },
     drag: async (from, to, options) => {
+      log('drag', options?.label);
       await glideTo(page, await resolvePoint(from), PACE.moveMs);
       await page.waitForTimeout(PACE.hoverMs);
       await page.mouse.down();
@@ -293,16 +445,31 @@ function contextFor(page: Page): ScenarioContext {
       await page.waitForTimeout(PACE.afterMs);
     },
     type: async (field, text, options) => {
+      log('type', options?.label);
       const at = await resolvePoint(field);
       await glideTo(page, at, PACE.moveMs);
       await page.waitForTimeout(PACE.hoverMs);
       await page.mouse.click(at.x, at.y);
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type(text, { delay: options?.delayMs ?? PACE.typeDelayMs });
+      // 押した所が欄でなかった（欄が巻く欄の外に隠れていた）ときに、ここで気づく。
+      await expect(field, '打った文字が欄に入ったか（欄が隠れていれば ctx.scrollUntilVisible で先に見せる）').toHaveValue(text);
       await page.waitForTimeout(PACE.afterMs);
+    },
+    press: async (key, options) => {
+      log('press', options?.label);
+      await page.keyboard.press(key);
+      await page.waitForTimeout(PACE.afterMs);
+    },
+    scrollUntilVisible: async (target, within, options) => {
+      log('scroll', options?.label);
+      await scrollUntilVisible(page, target, within);
     },
     mapPoint: (world) => worldToClient(page, world),
     pause: (ms) => page.waitForTimeout(ms),
+    mark: (label) => {
+      log('mark', label);
+    },
   };
 }
 

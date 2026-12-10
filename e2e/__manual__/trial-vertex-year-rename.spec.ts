@@ -52,6 +52,7 @@ recordScenario('trial-vertex-year-rename', {
 
     // 右の欄で名前を変えて保存
     const name = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true });
+    await ctx.scrollUntilVisible(name, page.getByTestId('property-panel-body'));
     await ctx.type(name, NEW_NAME);
     await ctx.click(page.getByTestId('save-button'));
     await expect(page.getByTestId('save-message')).toHaveCount(0);
