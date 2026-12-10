@@ -75,6 +75,13 @@ export const CONSISTENCY_BINDING_TEXT = {
   /** 上の文の、食い違う頂点を引いているのが `subject` の下位領域 `part` のとき。 */
   anchorDeleteVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
     `${FEATURE_NAME_TEXT.quoted(subject)}の記録を消すと、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}が${FEATURE_NAME_TEXT.quoted(other)}と共有している頂点の位置が食い違うので、消しませんでした。共有している頂点を、先に${year}で前の記録の位置へ動かしてそろえてから、もう一度消してください（共有の頂点は一緒に動きます）。`,
+  /**
+   * 競合解決で下位領域を削ると、集約地物 `aggregate` の下位領域どうしのあいだに `year` から隙間ができるので
+   * 断ったとき（B348。集約地物は内部に隙間を作らない、FR-39）。読み込みの検査の文（「下位領域どうしのあいだに
+   * 隙間があります。」）と同じ言い方にする。
+   */
+  trimAggregateGap: (aggregate: string, year: string): string =>
+    `この解決で${FEATURE_NAME_TEXT.quoted(aggregate, FEATURE_NAME_TEXT.unnamedAggregate)}の下位領域を削ると、${year}から下位領域どうしのあいだに隙間ができるので、確定しませんでした。`,
 } as const;
 
 /**
