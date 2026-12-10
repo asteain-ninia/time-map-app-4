@@ -327,3 +327,72 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
     expectSaves(after);
   });
 });
+
+// --- F4 ------------------------------------------------------------------------------
+
+// F4: 連合 U ＞ 国 P（州 A・B）で、2999 年に B を P の外へ移してから A を全部の年から削除すると、P は 2999 年から
+//     下位領域を失って消えるのに、U の下位領域の一覧に P が残り（U の 1000 年の歴史の錨は 2999 年で割られない）、
+//     U の下位領域が P だけなら下位領域の無い U が残っていた。形を無くす・終わらせると同じ形になる。
+
+/** U ＞ P（A・B）。`withQ` なら U ＞ Q（E・F）も。2999 年に B を `to` へ移し、`backAt` の年に B を P へ戻す。 */
+function nested(opts: { readonly withQ: boolean; readonly to: 'Q' | 'top'; readonly backAt?: number }): {
+  readonly root: DomainProject;
+  readonly p: string;
+  readonly u: string;
+} {
+  let root = reparent(flat(), 1000, ['A', 'B'], parentCreate({ name: 'P' }, parentCreate({ name: 'U' }, parentNone)));
+  const p = nameId(root, 1000, 'P');
+  const u = nameId(root, 1000, 'U');
+  if (opts.withQ) root = reparent(root, 1000, ['E', 'F'], parentCreate({ name: 'Q' }, parentExisting(fid(u))));
+  root = reparent(root, 2999, ['B'], opts.to === 'Q' ? parentExisting(fid(nameId(root, 1000, 'Q'))) : parentNone);
+  if (opts.backAt !== undefined) root = reparent(root, opts.backAt, ['B'], parentExisting(fid(p)));
+  return { root, p, u };
+}
+
+/** その年の集約地物 `id` の下位領域の一覧（並べ替え済み）。居なければ undefined。 */
+function childrenAt(root: DomainProject, id: string, year: number): string[] | undefined {
+  const f = featureByIdAt(root, Y(year), fid(id));
+  return f?.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String).sort() : undefined;
+}
+
+const F4_YEARS = [1000, 2998, 2999, 3499, 3500, 4000];
+
+/** 削除の結果が、A を 1000 年に形を無くした結果と、上位領域の出入りと下位領域の一覧で同じ。 */
+function expectSameAsVanish(root: DomainProject, ids: readonly string[]): void {
+  const deleted = del(root, 'A');
+  const vanished = vanish(root, 'A', 1000);
+  for (const year of F4_YEARS) {
+    for (const id of ids) expect([year, id, childrenAt(deleted, id, year)]).toEqual([year, id, childrenAt(vanished, id, year)]);
+  }
+  expectSaves(deleted);
+}
+
+describe('F4 全部の年から削除で途中の年から消える上位領域は、その上の上位領域の下位領域の一覧からも外れる', () => {
+  it('U ＞ P（A・B）、U ＞ Q（E・F）。2999 年に B を Q へ所属変更 → A を全部の年から削除すると、2999 年から U の一覧に P が居ない', () => {
+    const { root, p, u } = nested({ withQ: true, to: 'Q' });
+    const deleted = del(root, 'A');
+    expect(childrenAt(deleted, p, 2999)).toBeUndefined();
+    expect(childrenAt(deleted, u, 2998)).toEqual([p, nameId(root, 1000, 'Q')].sort());
+    expect(childrenAt(deleted, u, 2999)).toEqual([nameId(root, 1000, 'Q')]);
+    expectSaves(deleted);
+    expectSameAsVanish(root, [p, u]);
+  });
+
+  it('U の下位領域が P だけなら、U も 2999 年から居なくなる（形を無くすと同じ）', () => {
+    const { root, p, u } = nested({ withQ: false, to: 'top' });
+    const deleted = del(root, 'A');
+    expect(childrenAt(deleted, u, 2998)).toEqual([p]);
+    expect(childrenAt(deleted, u, 2999)).toBeUndefined();
+    expectSaves(deleted);
+    expectSameAsVanish(root, [p, u]);
+  });
+
+  it('3500 年に B が P へ戻るなら、P は 2999〜3500 年だけ U の一覧から外れ、3500 年から戻る（形を無くすと同じ）', () => {
+    const { root, p, u } = nested({ withQ: true, to: 'Q', backAt: 3500 });
+    const deleted = del(root, 'A');
+    expect(childrenAt(deleted, u, 3499)).toEqual([nameId(root, 1000, 'Q')]);
+    expect(childrenAt(deleted, u, 3500)).toEqual([p, nameId(root, 1000, 'Q')].sort());
+    expectSaves(deleted);
+    expectSameAsVanish(root, [p, u]);
+  });
+});

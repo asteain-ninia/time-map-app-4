@@ -2903,8 +2903,11 @@ export function applyEditProposal(
  *    変わる上位領域だけを自分の系列へ起こす（結ぶの確定の手順 7 と同じ）。
  *
  * `histories` は削除を当てた後の記録。純粋。
+ *
+ * 全部の年から削除の掃除（`deletion/bundle.ts` の `deleteFeatureFromHistories`）で、下位領域を全て失って一部の年の
+ * 記録からだけ外れた集約地物も、外れた記録ごとにこの 1 本を通す（バグ狩り hunt7a の F4。B285。教訓 §5.44）。
  */
-function settleParentsAfterVanish(
+export function settleParentsAfterVanish(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   vanishedId: FeatureId,

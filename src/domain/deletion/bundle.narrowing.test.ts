@@ -16,6 +16,7 @@ import { getCalendar } from '../time/calendar';
 import {
   deleteFeatureFromHistories,
   seriesInvolvedInDeletion,
+  settlePartlyVanished,
   sweepTargetFromHistories,
 } from './bundle';
 import { aggregate, fid, history, leafTile, randomHistories } from './fixtures';
@@ -27,6 +28,15 @@ function dump(histories: readonly FeatureHistory[] | null): string {
   return JSON.stringify(histories, (_key, value: unknown) =>
     value instanceof Map ? ['<Map>', ...(value as Map<unknown, unknown>).entries()] : value,
   );
+}
+
+/** 系列を組んだ結果の写し。投げたら、その文。 */
+function outcome(build: () => readonly FeatureHistory[] | null): string {
+  try {
+    return dump(build());
+  } catch (e) {
+    return `投げた: ${(e as Error).message}`;
+  }
 }
 
 function prepare(histories: readonly FeatureHistory[], target: FeatureId): readonly FeatureHistory[] {
@@ -76,9 +86,13 @@ function expectSameForEveryTarget(histories: readonly FeatureHistory[]): void {
     expect(sweepNarrowed(histories, target), `対象 ${String(target)}`).toBe(
       sweepOnAll(histories, target),
     );
-    // 入口（居候の起こしを含む）も同じ系列を返す。
-    expect(dump(deleteFeatureFromHistories(histories, target, calendar)?.histories ?? null)).toBe(
-      sweepOnAll(histories, target),
+    // 入口（居候の起こしと、一部の年から外れた集約地物の後始末を含む）も、全系列を載せた掃除に同じ後始末を当てた
+    // 系列を返す。後始末は形を無くす確定と同じ 1 本で、壊れた系列（始まりの重なる錨・循環・同じ id の写し）では計画と
+    // 記録が食い違って投げることがある（U44）。読み込みの検査を通らない形なので、両方が同じに投げることまでを比べる。
+    const prepared = prepare(histories, target);
+    const swept = sweepTargetFromHistories(prepared, prepared.map(() => true), target, calendar);
+    expect(outcome(() => deleteFeatureFromHistories(histories, target, calendar)?.histories ?? null)).toBe(
+      outcome(() => (swept === null ? null : settlePartlyVanished(prepared, swept, target, calendar))),
     );
   }
 }
