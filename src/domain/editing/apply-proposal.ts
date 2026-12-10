@@ -98,6 +98,7 @@ import {
   detachWhereParentAbsent,
   effectiveEnd,
   endEmptiedTails,
+  featurePresence,
   intersectIntervals,
   mergeIntervals,
   repointParentWithin,
@@ -149,9 +150,33 @@ function anchorFor(
   );
 }
 
-/** A single-entry series anchoring `anchor` at `anchorTime` (open-ended). */
-function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint): AnchorSeries {
-  return { entries: [createAnchorEntry(anchor, anchorTime, null)] };
+/** `anchor` を `anchorTime` から `end` まで（null は終わり無し）効かせる 1 本の錨の系列。 */
+function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint, end: TimePoint | null = null): AnchorSeries {
+  return { entries: [createAnchorEntry(anchor, anchorTime, end)] };
+}
+
+/**
+ * **地物 `featureId` が `at` から途切れずに居続ける区間の終わり**（null は終わり無し。`at` に居なければ null）。
+ * 自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える（{@link featurePresence}）。
+ *
+ * 分割・穴あけで新しくできる地物の終わりに使う（B77。所有者の答え 2026-12-10「元と一緒に終わる」）。`at` に
+ * 効いている錨の書かれた終わりだけを見ると、次の 2 つの形で元の地物より先まで残る。
+ * - 元の地物が `at` より後に錨を持つ（形を変えた年など）。「この年に終わったことにする」は終わりを最後の錨に
+ *   しか書かないので、`at` の錨の書かれた終わりは null のまま。
+ * - 元の地物が上位領域の歴史の錨の中に書かれていて、上位領域の次の錨に載らないことで終わる。
+ * 一度終わって後の年にまた現れる地物は、`at` を含む区間の終わりで止め、後の年の記録には付いて行かない。純粋。
+ */
+function presenceEndAt(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): TimePoint | null {
+  for (const interval of featurePresence(histories, featureId, calendar)) {
+    if (compareTime(interval.start, at, calendar) > 0) break;
+    if (interval.end === null || compareTime(at, interval.end, calendar) < 0) return interval.end;
+  }
+  return null;
 }
 
 /**
@@ -478,6 +503,8 @@ export function applySplitProposal(
   // indivisible undo unit alongside the inheritor update (FR-94 generalized). For a
   // plain 2-piece split `newFeatures` has length 1 (identical to the old single-feature
   // path). Each is appended, or defensively replaced if its id already exists.
+  // 新しくできた地物は元の地物と一緒に終わる（B77。{@link presenceEndAt}。確定の前の記録から引く）。
+  const sourceEnd = presenceEndAt(root.histories, inheritorId, anchorTime, calendar);
   for (const nf of snapshot.newFeatures ?? [snapshot.newFeature]) {
     // Each new feature gets a FRESH single-feature history, so its snapshot store must
     // carry ONLY the vertices this one feature cites — never the whole split pool
@@ -495,11 +522,12 @@ export function applySplitProposal(
     // cites is present in the pool so no dangling refs result (単一真実源 剪定).
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
     // 片が使い回した元の頂点（B136）が後の年に動く・吸着し直されるなら、片もその年から一緒に動く（B154。追加の
-    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。
+    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。終わりの後の年の
+    // 動きでは割らない（その年には片が居ない）。
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followReusedVertices(
-        singleAnchorSeries(newAnchor, anchorTime),
+        singleAnchorSeries(newAnchor, anchorTime, sourceEnd),
         nf.id,
         citedBodiesOf(newAnchor),
         root.histories.filter((h) => h.featureId !== nf.id),
@@ -592,9 +620,10 @@ export function applySplitProposal(
  * 新しい地物の年で割れる。錨の中に別の下位領域が書かれたままだと、その形が割った錨にも写り、後でその下位領域の
  * 形を前の年で変えたとき、変えた形が割った年で止まって元の形に戻る（GPT の審査 1 回目）。
  *
- * 新しい地物は終わりを持たないので、上位領域が後の年に居なくなると、その年から居ない上位領域を指す
- * （読み込みの検査の「上位領域が居ない」）。揃える前に、追加の後始末と同じく、上位領域が居ない区間だけ
- * 所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も変えない。純粋。
+ * 新しい地物は元の地物と一緒に終わる（B77）が、上位領域が元の地物より先に終わる（元の地物は上位領域の終わりから
+ * 最上位で続く）と、その年から居ない上位領域を指す（読み込みの検査の「上位領域が居ない」）。揃える前に、追加の
+ * 後始末と同じく、上位領域が居ない区間だけ所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も
+ * 変えない。純粋。
  */
 function syncParentsOfNewFeatures(
   root: DomainProject,
@@ -1514,11 +1543,12 @@ export function applyDrillProposal(
   // path (applyMergeProposal step 3, pruneVertexStore) — keeping only its interior ring
   // vertices (all present in `builtNew.vertices` → the store), so the anchor is
   // self-complete with no dangling refs (単一真実源 剪定).
+  // 新しくできた地物は穴をあけた地物と一緒に終わる（B77。分割と同じ {@link presenceEndAt}）。
   const nf = snapshot.newFeature;
   const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
   const newHistory: FeatureHistory = {
     featureId: nf.id,
-    series: singleAnchorSeries(newAnchor, anchorTime),
+    series: singleAnchorSeries(newAnchor, anchorTime, presenceEndAt(root.histories, originalId, anchorTime, calendar)),
   };
   const newExists = histories.findIndex((h) => h.featureId === nf.id);
   histories =
