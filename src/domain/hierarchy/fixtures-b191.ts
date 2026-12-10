@@ -19,7 +19,6 @@ import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
@@ -94,7 +93,6 @@ export function b191Root(): DomainProject {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

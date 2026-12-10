@@ -21,7 +21,6 @@ import type { FeatureSnapshot } from '../editing/edit-flow';
 import { applyAddProposal, applyDrillProposal, applyEditProposal } from '../editing/apply-proposal';
 import { getCalendar } from '../time/calendar';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
-import { createGeoParams } from '../geo/geo-params';
 import type { DomainProject } from '../persistence/serialize';
 import {
   DRILL_STATUS,
@@ -371,7 +370,6 @@ describe('隣接地物と外周頂点を共有する末端の穴あけ (data整�
       histories: [],
       settings: {
         calendarId: 'gregorian',
-        geo: createGeoParams(40000, 0.0034),
         gridSpacingDeg: 10,
         snapDistancePx: 50,
         autoColorDefault: true,
@@ -483,7 +481,6 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
       histories: [],
       settings: {
         calendarId: 'gregorian',
-        geo: createGeoParams(40000, 0.0034),
         gridSpacingDeg: 10,
         snapDistancePx: 50,
         autoColorDefault: true,

@@ -11,7 +11,6 @@ import { buildAffiliationProposalForTargets } from '../../domain/affiliation/pro
 import { PROCESS_STATUS } from '../../domain/consistency/types';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asRingId, asVertexId } from '../../domain/ids';
 import { checkConsistency } from '../../domain/persistence/consistency';
@@ -47,7 +46,6 @@ function root(): DomainRoot {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

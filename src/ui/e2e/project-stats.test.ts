@@ -17,7 +17,6 @@ import {
   createPointFeature,
   type Feature,
 } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -84,7 +83,6 @@ function sampleProject(): DomainProject {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0),
       gridSpacingDeg: 10,
       snapDistancePx: 12,
       autoColorDefault: true,

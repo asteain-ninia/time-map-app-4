@@ -33,7 +33,6 @@ import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { createLeafFeature, isTopLevelByUser, withKindLabel, type Feature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { validateHierarchy } from '../hierarchy/validate';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -99,7 +98,6 @@ function project(nStarts: readonly number[] = [0]): DomainProject {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

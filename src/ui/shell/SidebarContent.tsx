@@ -472,11 +472,11 @@ function advanceBundleCursor<S>(deps: {
  * union, the SAME source the map draws), converted to km² by the geodesy area kernel.
  * Point / line features and unresolvable / childless shapes yield `undefined` (no row).
  *
- * WHY the LIVE UI settings (not domain.settings.geo): the project's geodesic
- * parameters live in the UI store's `projectSettings` (equatorLengthKm / flattening,
- * FR-109); the domain-side `settings.geo` is only synced at save. Reading the store
- * slices here subscribes the host so an equator/flattening edit reflects immediately
- * (単一真実源: the same values the survey readout derives from).
+ * WHY the LIVE UI settings: the project's geodesic parameters live ONLY in the UI
+ * store's `projectSettings` (equatorLengthKm / flattening, FR-109; persisted as
+ * `ui.project`) — the domain-side `settings` carries no geodesy values. Reading the
+ * store slices here subscribes the host so an equator/flattening edit reflects
+ * immediately (単一真実源: the same values the survey readout derives from).
  */
 function PropertyPanelHost<S>(props: {
   readonly store: StoreApi<SessionStore<S>>;

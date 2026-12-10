@@ -13,7 +13,6 @@ import { resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createEditProposal } from '../consistency/types';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import type { DomainProject } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
@@ -33,7 +32,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

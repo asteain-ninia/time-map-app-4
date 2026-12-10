@@ -12,7 +12,6 @@ import { beginDrag, EDIT_TOOL, updateDrag } from '../../domain/editing/drag-sess
 import { confirmRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
 import { coord, fid, territory, vid } from '../../domain/editing/fixtures';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asAnchorId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { createShape } from '../../domain/ring';
@@ -87,7 +86,6 @@ function project(): DomainProject {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

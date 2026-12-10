@@ -22,7 +22,6 @@ import {
   withParentId,
   type Feature,
 } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import {
   B191_ABSENT_YEAR,
   B191_CHILD,
@@ -50,7 +49,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

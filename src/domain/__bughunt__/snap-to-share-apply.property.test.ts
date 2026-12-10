@@ -41,7 +41,6 @@ import { resolveAt } from '../anchor-series';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import type { FeatureSnapshot } from '../editing/edit-flow';
 import type { DomainProject } from '../persistence/serialize';
-import { createGeoParams } from '../geo/geo-params';
 import {
   buildReverseIndex,
   createSharedVertexState,
@@ -58,7 +57,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

@@ -33,7 +33,6 @@ import {
   type Feature,
   type LeafFeature,
 } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type {
   DomainProject,
@@ -60,7 +59,6 @@ const calendar = getCalendar('gregorian');
 
 const SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
-  geo: createGeoParams(40000, 0.0034),
   gridSpacingDeg: 10,
   snapDistancePx: 50,
   autoColorDefault: true,

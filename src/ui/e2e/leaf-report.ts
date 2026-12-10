@@ -7,11 +7,13 @@
 //
 // **純関数にしてある**（教訓 5.41: E2E で検証できない範囲は純関数化して単体テストで補う）。
 // 登録は App.tsx が行い、E2E ブリッジがあるときだけ window に生える（本番では何も出ない）。
-// 面積と重なりは U06 の集合演算とプロジェクトの測地設定で測る（表示の座標変換を通らない）。
+// 面積と重なりは U06 の集合演算と、画面と同じ測地の値（`ui.project` の赤道長・扁平率。無ければ設定の
+// 既定）で測る（表示の座標変換を通らない）。
 
 import type { ColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { FEATURE_KIND, type LeafFeature } from '../../domain/feature';
+import { createGeoParams } from '../../domain/geo/geo-params';
 import { multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { alignMultiPolygon, LONGITUDE_PERIOD, referenceLonForMultiPolygon } from '../../domain/geo/seam';
 import { pointInPolygon, POINT_LOCATION, type GeoMultiPolygon } from '../../domain/geometry/index';
@@ -20,6 +22,7 @@ import type { DomainProject } from '../../domain/persistence/serialize';
 import { commonPartsAcrossSeam } from '../../domain/promotion/subtract-across-seam';
 import type { TimePoint } from '../../domain/time/time-point';
 
+import { projectSettingsOfRoot } from '../file-ops/ui-settings-bridge';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 /** どの末端地物を報告するか。id と名前のどちらに当たっても採る（両方空なら何も採らない）。 */
@@ -76,7 +79,9 @@ export function leafReport(
   const ids = new Set(query.ids ?? []);
   const names = new Set(query.names ?? []);
   const store = verticesAt(project, time);
-  const geo = project.settings.geo;
+  // 右の欄の面積・測る道具と同じ値で測る（店の `projectSettings` は根からこの関数で写される）。
+  const { equatorLengthKm, flattening } = projectSettingsOfRoot(project);
+  const geo = createGeoParams(equatorLengthKm, flattening);
   const leaves = featuresAt(project, time).filter(
     (f): f is LeafFeature =>
       f.kind === FEATURE_KIND.Leaf && (ids.has(String(f.id)) || names.has(f.attributes.name)),
