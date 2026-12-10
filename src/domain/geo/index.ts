@@ -40,6 +40,7 @@ export {
   normalizeCoordinate,
   storedCoordinate,
   storedCoordinateOnBranchOf,
+  samePointAcrossSeam,
   isRepresentativeRing,
   unwrapRing,
   unwrapRingClosed,

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
 import { quantizeCoordinate } from '../geometry/quantize';
-import { storedCoordinate, storedCoordinateOnBranchOf } from './seam';
+import { samePointAcrossSeam, storedCoordinate, storedCoordinateOnBranchOf } from './seam';
 
 function onGrid(c: { lon: number; lat: number }): boolean {
   const q = quantizeCoordinate(c);
@@ -79,10 +79,30 @@ describe('storedCoordinateOnBranchOf — 元の頂点と同じ点の新しい体
     );
   });
 
+  it('範囲の外で記録された元の頂点（190・-190・540）には合わせず、畳んだ値を返す', () => {
+    for (const lon of [190, -190, 540]) {
+      const c = createCoordinate(lon, 4);
+      expect(storedCoordinateOnBranchOf(c, c)).toEqual(storedCoordinate(c));
+    }
+  });
+
   it('継ぎ目から離れた点は storedCoordinate と同じ値', () => {
     for (const lon of [190.1234567, -170, 12.3456789, 179.5]) {
       const c = createCoordinate(lon, 3);
       expect(storedCoordinateOnBranchOf(c, storedCoordinate(c))).toEqual(storedCoordinate(c));
     }
+  });
+});
+
+describe('samePointAcrossSeam — 継ぎ目をまたいで同じ点と読む（B344）', () => {
+  it('経度 180 と -180、190 と -170、目盛りの外の 179.99999996 と -180 は同じ点', () => {
+    expect(samePointAcrossSeam(createCoordinate(180, 10), createCoordinate(-180, 10))).toBe(true);
+    expect(samePointAcrossSeam(createCoordinate(190, 10), createCoordinate(-170, 10))).toBe(true);
+    expect(samePointAcrossSeam(createCoordinate(179.99999996, 10), createCoordinate(-180, 10))).toBe(true);
+  });
+
+  it('目盛り 1 つ違う点・緯度の違う点は別の点', () => {
+    expect(samePointAcrossSeam(createCoordinate(180, 10), createCoordinate(179.9999999, 10))).toBe(false);
+    expect(samePointAcrossSeam(createCoordinate(180, 10), createCoordinate(-180, 10.0000001))).toBe(false);
   });
 });
