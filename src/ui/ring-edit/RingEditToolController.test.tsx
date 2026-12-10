@@ -55,6 +55,8 @@ import {
   type ScreenToWorld,
   type FeatureAtPoint,
 } from './RingEditToolController';
+import { PROPERTY_STRINGS } from '../property/messages';
+import { REPARENT_STRINGS } from '../reparent/strings';
 import { RING_EDIT_STRINGS } from './strings';
 
 // --- Fixtures ---------------------------------------------------------------
@@ -144,7 +146,10 @@ const refusedOutcome: ReleaseOutcome<S> = {
   reason: EDIT_REFUSAL.LongDrag,
 };
 
-function mountRing(outcome: ReleaseOutcome<S> = committedOutcome): Harness {
+function mountRing(
+  outcome: ReleaseOutcome<S> = committedOutcome,
+  describeEmptiedAfterDelete?: (featureId: typeof TARGET_ID) => readonly string[],
+): Harness {
   const { feature, store: vstore } = targetLeaf();
   const store = createSessionStore<S>({
     initialDomain: { tag: 'initial' },
@@ -186,6 +191,7 @@ function mountRing(outcome: ReleaseOutcome<S> = committedOutcome): Harness {
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}
+        describeEmptiedAfterDelete={describeEmptiedAfterDelete}
       />
     </>,
   );
@@ -424,6 +430,36 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
     expect(screen.getByTestId('ring-delete-impact')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('ring-delete-impact-confirm'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
+    h.unmount();
+  });
+
+  it('最後の外周を消すときは、自動で消える上位領域を「自動で消える地物」の群で予告する（H2）', () => {
+    const notice = REPARENT_STRINGS.previewAutoRemoved('Pの名');
+    const asked: (typeof TARGET_ID)[] = [];
+    const h = mountRing(committedOutcome, (featureId) => {
+      asked.push(featureId);
+      return [notice];
+    });
+    activateRing(h.store);
+    fireEvent.click(screen.getByTestId('ring-edit-submode'));
+    selectTargetFace();
+    // 外周と穴の間（[0,20]² の外周の中で、穴 [5,15]² の外）を押すと、最後の外周を消す。
+    clickInput(2, 2);
+    expect(asked).toEqual([TARGET_ID]);
+    const auto = screen.getByTestId('ring-delete-impact-auto');
+    expect(auto.textContent).toContain(PROPERTY_STRINGS.impactHeadingAuto);
+    expect(auto.textContent).toContain(notice);
+    h.unmount();
+  });
+
+  it('穴を消すときは、自動で消える上位領域の群を出さない', () => {
+    const h = mountRing(committedOutcome, () => ['出ないはずの文']);
+    activateRing(h.store);
+    fireEvent.click(screen.getByTestId('ring-edit-submode'));
+    selectTargetFace();
+    clickInput(10, 10);
+    expect(screen.getByTestId('ring-delete-impact')).toBeInTheDocument();
+    expect(screen.queryByTestId('ring-delete-impact-auto')).not.toBeInTheDocument();
     h.unmount();
   });
 

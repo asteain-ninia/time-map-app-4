@@ -16,15 +16,18 @@
 // 3点未満でリード削除 U07 / 領土0で面削除 / 点は点情報削除 — all decided by deleteVertex,
 // edit-ops.ts). Pure: the caller passes the live root + time + selection.
 
+import { planVanishEmptiedParents } from '../domain/affiliation/emptied-parents';
 import { deleteVertex, type FeatureEditResult } from '../domain/editing/index';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
-import { FEATURE_KIND, type Feature } from '../domain/feature';
+import { FEATURE_KIND, featureDisplayName, type Feature } from '../domain/feature';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
 import type { Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
-import { featureByIdAt } from './live-lookup';
+import { featureByIdAt, featuresAt } from './live-lookup';
+import { emptiedReturnLines } from './reparent/carry-notice';
+import { REPARENT_STRINGS, REPARENT_TEXT } from './reparent/strings';
 import {
   createEditProposal,
   PROCESS_STATUS,
@@ -130,6 +133,33 @@ export function reappearsAfterSliceDelete(
     }
   }
   return best;
+}
+
+/**
+ * **形が成り立たなくなってその年から地物が消えるとき、下位領域を全て失って自動で消える上位領域の予告**（バグ狩り
+ * 6 回目の H2）。頂点の削除と穴・飛び地の道具の最後の外周の削除の確認が、「一緒に消えるもの」の後に出す。文は
+ * 所属変更・結ぶの板と同じ 2 つ（「…は下位領域を全て失うので、この年から自動で消えます。」と、後の年に下位領域が
+ * 戻るなら「自動で消える…は、○年から再び現れます。」）。数え方は確定と同じ `planVanishEmptiedParents` を、確定の
+ * 前の記録に当てる（教訓 5.26）。消える上位領域が無ければ空。純粋。
+ */
+export function sliceDeleteEmptiedNotice(
+  root: DomainProject,
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly string[] {
+  const plans = planVanishEmptiedParents(root.histories, featureId, at, calendar);
+  const features = featuresAt(root, at);
+  const names = plans.flatMap((p) => {
+    if (!p.emptiedAtStart) return [];
+    const feature = features.find((f) => f.id === p.featureId);
+    return feature === undefined ? [] : [featureDisplayName(feature)];
+  });
+  if (names.length === 0) return [];
+  return [
+    REPARENT_STRINGS.previewAutoRemoved(names.join(REPARENT_TEXT.nameSeparator)),
+    ...emptiedReturnLines(plans, features, calendar),
+  ];
 }
 
 /**

@@ -210,6 +210,33 @@ export function planMergeEmptiedParents(
 }
 
 /**
+ * **形を無くして `at` の年から居なくなる地物** `featureId`（頂点の削除で形が成り立たなくなる・穴・飛び地の道具で
+ * 最後の外周を削除する。バグ狩り 6 回目の H2）で、下位領域を全て失って自動で消える上位領域の計画（FR-35）。
+ * 削除の確定（`applyEditProposal` の削除の写し）は `at` に効いていた記録だけを書き換えるので、地物はその記録の間だけ
+ * 上位領域の下に居なくなり、後の記録で再び現れれば、そこからは元の上位領域の下に戻る（B176）。行き先は無い。
+ * 消える上位領域は `at` の年の地物から下から順に数える（所属変更・結ぶと同じ {@link aggregatesEmptiedByMove}）。ただし
+ * もともと下位領域を持たない集約地物は、この操作と関係が無いので含めない（所属変更・結ぶは一緒に消す）。
+ * 押す前の板の予告（`ui/vertex-delete.ts`）と確定が、この 1 本を確定の前の記録 `histories` に当てる。
+ */
+export function planVanishEmptiedParents(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly EmptiedParentPlan[] {
+  const window = recordWindowAt(histories, featureId, at, calendar);
+  if (window === undefined) return [];
+  const features: Feature[] = [];
+  for (const h of histories) {
+    const r = resolveAt(h.series, at, calendar);
+    if (r.kind === 'present') features.push(...r.entry.anchor.snapshot.features);
+  }
+  const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(features, undefined));
+  const emptied = aggregatesEmptiedByMove(features, [featureId], undefined).filter((id) => !alreadyEmpty.has(id));
+  return planEmptiedParentsOf(histories, emptied, { leaving: new Map([[featureId, [window]]]) }, at, calendar);
+}
+
+/**
  * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間。居なければ undefined。記録は、結ぶの
  * 確定が結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryContainingIn`）で引く。結ぶの確定は、結ぶ対象の
  * 元の上位領域の子の並びを揃える範囲もこれで取る。

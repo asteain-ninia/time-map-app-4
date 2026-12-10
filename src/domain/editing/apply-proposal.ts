@@ -88,6 +88,7 @@ import {
   parentsToResyncAfterCut,
   planEmptiedParents,
   planMergeEmptiedParents,
+  planVanishEmptiedParents,
   recordWindowAt,
   type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
@@ -2529,7 +2530,10 @@ export function applyEditProposal(
       featureId,
       calendar,
     );
-    return withHistories(root, histories);
+    return withHistories(
+      root,
+      settleParentsAfterVanish(root.histories, histories, featureId, featureBefore?.parentId, anchorTime, calendar),
+    );
   }
 
   // **保存した属性を前へ引き継ぐ**（A1 / 反証 F1）。錨は「その時点の全体の写し」なので、
@@ -2561,7 +2565,7 @@ export function applyEditProposal(
   );
 
   const newHistory: FeatureHistory = { featureId: history.featureId, series: carriedWithVertices };
-  let histories = root.histories.map((h, i) => (i === index ? newHistory : h));
+  let histories: readonly FeatureHistory[] = root.histories.map((h, i) => (i === index ? newHistory : h));
 
   // 共有頂点移動の全履歴反映 (FR-59 一体編集 / 教訓5.20, Codex bug-hunt true-positive):
   // a moved VertexId may be SHARED — a neighbour feature living in ITS OWN history can
@@ -2635,6 +2639,16 @@ export function applyEditProposal(
       calendar,
     );
   }
+  if (snapshot.deletedFeatureId !== undefined) {
+    histories = settleParentsAfterVanish(
+      root.histories,
+      histories,
+      featureId,
+      featureBefore?.parentId,
+      anchorTime,
+      calendar,
+    );
+  }
   if (landing === undefined) return withHistories(root, histories);
   histories = followVertexTracksAcross(root.histories, histories, tracks, anchorTime, calendar);
   // **吸着の書き置きを残す**（B213。所有者の答え 2026-11-22、案 A）。この年に掴んだ頂点を引いていた記録は上で
@@ -2642,6 +2656,55 @@ export function applyEditProposal(
   // この書き置きを読んで同じ記録にする。辺に足したばかりの頂点は、ほかの記録が引いていないので残さない。
   if (!landing.draggedExisted) return withHistories(root, histories);
   return withSnapMark(withHistories(root, histories), landing, anchorTime, calendar);
+}
+
+/**
+ * **形を無くして `at` の年から居なくなった地物 `vanishedId` の、上位領域の後始末**（バグ狩り 6 回目の H2）。削除の写しの
+ * 確定は `at` に効いていた記録から地物を外すだけなので、上位領域の下位領域の一覧に残り、最後の下位領域なら下位領域の
+ * 無い上位領域が残っていた。
+ *
+ * 1. 下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくする（FR-35。計画は押す前の板と同じ
+ *    `planVanishEmptiedParents` を確定の前の記録 `before` に当てる。切り方は所属変更・結ぶと同じ
+ *    {@link materializeBeforeCut}・{@link cutEmptiedParents}）。
+ * 2. 元の上位領域 `parentId` の下位領域の一覧から、居なくなった区間（`at` に効いていた記録の間）だけ外す。後の記録で
+ *    再び現れれば、そこからは一覧に残る（B176）。1 で切った上位領域を載せていた上位領域（連合）も、切った区間だけ
+ *    揃える。ほかの子・ほかの年の一覧は書かれたまま残す（前からの食い違いを黙って書き換えない）。揃えて一覧が
+ *    変わる上位領域だけを自分の系列へ起こす（結ぶの確定の手順 7 と同じ）。
+ *
+ * `histories` は削除を当てた後の記録。純粋。
+ */
+function settleParentsAfterVanish(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  vanishedId: FeatureId,
+  parentId: FeatureId | undefined,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const window = recordWindowAt(before, vanishedId, at, calendar);
+  if (parentId === undefined || window === undefined) return histories;
+  const plans = planVanishEmptiedParents(before, vanishedId, at, calendar);
+  let out = materializeBeforeCut(histories, plans, [], calendar);
+  out = cutEmptiedParents(out, plans, at, calendar);
+
+  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
+  const syncChild = (aggId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
+    const children = only.get(aggId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
+    children.set(childId, within);
+    only.set(aggId, children);
+  };
+  for (const [aggId, children] of childrenToResyncAfterCut(before, plans, calendar)) {
+    for (const childId of children) syncChild(aggId, childId, null);
+  }
+  syncChild(parentId, vanishedId, [window]);
+  const entered = out;
+  const changing = [...only.keys()].filter((aggId) => {
+    const raised = materializeOwnSeries(entered, [aggId], calendar).histories;
+    return syncAggregateChildIdsInHistories(raised, [aggId], calendar, only) !== raised;
+  });
+  if (changing.length === 0) return out;
+  out = materializeOwnSeries(out, changing, calendar).histories;
+  return syncAggregateChildIdsInHistories(out, changing, calendar, only);
 }
 
 /** 吸着の書き置き（T に掴んだ頂点を吸着先へ吸着した）を足したプロジェクト（B213）。 */
