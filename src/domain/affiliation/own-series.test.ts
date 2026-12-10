@@ -25,7 +25,8 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, type Vertex } from '../vertex';
 
-import { guestIdsOf, liftRecordsToOwnSeries, mergeRecordsIntoOwnSeries } from './own-series';
+import { cutSeries, editFeatureInterval } from './interval-edit';
+import { guestIdsOf, liftGuestsOf, liftRecordsToOwnSeries, mergeRecordsIntoOwnSeries } from './own-series';
 
 const CAL = getCalendar('gregorian');
 
@@ -368,5 +369,40 @@ describe('liftRecordsToOwnSeries — もう一度揃えても何も変わらな�
   it('居候が無ければ入力をそのまま返す', () => {
     const before = realShape('none').filter((h) => h.featureId !== fid('agg'));
     expect(liftRecordsToOwnSeries(before, CAL).histories).toBe(before);
+  });
+});
+
+describe('liftGuestsOf — 切る・落とす前の退避は、切らない年の見え方を変えない', () => {
+  // P の歴史の錨: 100 年に P、180 年に P と c。c の自分の歴史の錨: 100〜180 年に c、180 年からは c が載らず g（自分の
+  // 歴史の錨を 100〜180 年に持つ）だけ。P を 300 年で終わらせても、200 年の c は残る（審査の探針 L1n）。
+  function shape(): readonly FeatureHistory[] {
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const g = leafTile('g', 50, 0, 10, 10);
+    return [
+      { featureId: fid('P'), series: { entries: [entry('P-100', 100, [p.feature], p.vertices), entry('P-180', 180, [p.feature, c.feature], [...p.vertices, ...c.vertices])] } },
+      { featureId: fid('c'), series: { entries: [entry('c-100', 100, [c.feature], c.vertices, 180), entry('c-180', 180, [g.feature], g.vertices)] } },
+      { featureId: fid('g'), series: { entries: [entry('g-100', 100, [g.feature], g.vertices, 180)] } },
+    ];
+  }
+
+  it('居候の自分の歴史の錨に、ほかの地物だけが載る錨があっても、居候の記録を捨てない', () => {
+    const before = shape();
+    expect(recordAt(before, 'c', 200)).toBeDefined();
+    const lifted = liftGuestsOf(before, [fid('P')], CAL);
+    expect(recordAt(lifted, 'c', 200)).toBeDefined();
+    expect(recordAt(lifted, 'g', 200)).toBeDefined();
+  });
+
+  it('P を 300 年で終わらせても、200 年の c は残る（存続期間の編集）', () => {
+    const before = shape();
+    const P = fid('P');
+    const r = editFeatureInterval(before, P, (series) => ({ ok: true, series: cutSeries(series, P, [{ start: timePointYear(300), end: null }], CAL) }), CAL);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(recordAt(r.histories, 'c', 200)).toBeDefined();
+    expect(recordAt(r.histories, 'g', 200)).toBeDefined();
+    expect(recordAt(r.histories, 'P', 200)).toBeDefined();
+    expect(recordAt(r.histories, 'P', 400)).toBeUndefined();
   });
 });
