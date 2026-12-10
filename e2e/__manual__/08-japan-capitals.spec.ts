@@ -219,7 +219,7 @@ recordScenario(SAMPLE_ID, {
     ] as const) {
       expect(featuresAtYear(saved, year).some((f) => String(f.id) === HEIJO.id), `${yearText(year)}に平城京が居るか`).toBe(present);
     }
-    // 東京は 1869 年からで終わりなし、皇居の近く（クリックの位置なので 1 画素ほどずれてよい）。
+    // 東京は 1869 年からで終わりなし、皇居の座標（押す位置は経度・緯度から計算するので、ほぼその座標ちょうどになる）。
     const tokyo = featuresAtYear(saved, TOKYO_YEAR).find((f) => f.attributes.name === TOKYO_NAME);
     expect(tokyo, '東京の点').toBeDefined();
     expect(tokyo!.kindLabel).toBe(CAPITAL_KIND);
