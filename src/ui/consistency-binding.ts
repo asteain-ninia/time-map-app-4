@@ -1178,6 +1178,10 @@ function applyResolutionAt(
  * 入れ方は辺に頂点を足す確定と同じ 1 本（`insertVertexIntoAreaEdge`。開発ガイド §5.44）で、同じ辺を引くほかの
  * 面情報（上位領域の直轄領など）にも入る。線情報には入れない。同じ辺に角が 2 つ乗ることがあるので、1 つ入れる
  * たびに辺を探し直す。
+ *
+ * その年より後に別の座標を持つ頂点（削る前から削った面が持っていて、後の年の錨で動く角など）は入れない。入れた
+ * 錨はその座標のまま続くので、後の年に同じ id が 2 つの座標を持ち、読み込みの検査が食い違いを言う。そういう角は
+ * 削る前からの T 字のまま残る（優先した面を後の年に動く角へ付いて行かせるかは、所有者の裁定が無い）。
  */
 function shareTrimmedCorners(state: DomainRoot, adjustId: FeatureId, priorityId: FeatureId, time: TimePoint): DomainRoot {
   let work = state;
@@ -1196,6 +1200,10 @@ function shareTrimmedCorners(state: DomainRoot, adjustId: FeatureId, priorityId:
         if (cited.has(id) || tried.has(id)) continue;
         const vertex = getVertex(store, id);
         if (vertex === undefined) continue;
+        if (movesFrom(work, vertex, time)) {
+          tried.add(id);
+          continue;
+        }
         for (const edgeRing of priority.shape.rings) {
           const i = midEdgeIndexOnRing(vertex.coordinate, edgeRing, store);
           if (i < 0) continue;
@@ -1216,6 +1224,18 @@ function shareTrimmedCorners(state: DomainRoot, adjustId: FeatureId, priorityId:
     );
     work = { ...work, histories };
   }
+}
+
+/** 頂点 `vertex` の id が、`time` に効いている錨か後の錨のどこかで、`vertex` と違う座標を持つか。 */
+function movesFrom(state: DomainRoot, vertex: Vertex, time: TimePoint): boolean {
+  for (const history of state.histories) {
+    for (const entry of history.series.entries) {
+      if (entry.end !== null && compareTime(entry.end, time, calendar) <= 0) continue;
+      const body = getVertex(entry.anchor.snapshot.vertices, vertex.id);
+      if (body !== undefined && !quantizedEqual(body.coordinate, vertex.coordinate)) return true;
+    }
+  }
+  return false;
 }
 
 /** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */
