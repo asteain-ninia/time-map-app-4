@@ -8,6 +8,8 @@
 //     ただし元データの線は頂点が細かく、鍵を開けたままではどこを押しても頂点を掴む（2026-12-11 の実測: 西サハラの
 //     砂の壁で、いちばん離れた点でも 4 画素）。結果の `clearanceDeg` に縮尺を掛けて掴む半径と比べ、足りなければ
 //     地図で押すのは鍵を閉じている間（頂点を掴まない）だけにし、鍵を開けた後は一覧の行で選ぶ。
+//   - `deepInsidePoint`（録画の外）: 面情報の内側で、輪の辺からいちばん離れた点を選ぶ（地図で面を押す所）。
+//   - `showMemo`（録画の区間）: 作業メモの節を開いて、見出しが欄の上の端に来るまで送る（長い作業メモを見せる）。
 //   - `appendToMemo`（録画の区間）: 「選んだ地物」の作業メモの末尾に書き足す。`ctx.type` は欄の中身を全部選んでから
 //     打つので、元の文を残して足すときはこちらを使う（欄を押し、Ctrl+End で末尾へ動かしてから 1 文字ずつ打つ）。
 //   - `openDisplayMenu`・`toggleKindLabel`・`closeDisplayMenu`（録画の区間）: オプションバーの［表示 ▾］を開き、
@@ -101,6 +103,49 @@ export function clearLinePoint(project: DomainProject, year: number, lineId: str
 }
 
 /**
+ * 録画の外: `year` 年の面情報（末端地物）`leafId` の内側で、輪の辺からいちばん離れた点を選ぶ（輪の外接矩形を
+ * 60×60 に刻んだ格子の点から。内側かどうかは輪の全部の辺との交差の数の偶奇で見る）。地図で面を押す所に使う。
+ * `clearanceDeg` は、いちばん近い辺までの度。経度の 180 度のまたぎは見ない。
+ */
+export function deepInsidePoint(project: DomainProject, year: number, leafId: string): LinePick {
+  const time = timePointYear(year);
+  const byId = verticesAt(project, time).byId;
+  const feature = featuresAt(project, time).find((f) => String(f.id) === leafId);
+  if (feature?.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(year)} 年に面情報 ${leafId} が無い`);
+  const segments: Segment[] = feature.shape.rings.flatMap((r) => {
+    const path = r.vertexIds.map((id) => {
+      const v = byId.get(id);
+      if (v === undefined) throw new Error(`${String(year)} 年に頂点 ${String(id)} が無い`);
+      return v.coordinate;
+    });
+    return path.map((a, i): Segment => [a, path[(i + 1) % path.length]!]);
+  });
+  const lons = segments.map(([a]) => a.lon);
+  const lats = segments.map(([a]) => a.lat);
+  const [west, east, south, north] = [Math.min(...lons), Math.max(...lons), Math.min(...lats), Math.max(...lats)];
+  const crossesOddly = (p: WorldPos): boolean => {
+    let odd = false;
+    for (const [a, b] of segments) {
+      if (a.lat > p.lat !== b.lat > p.lat && p.lon < a.lon + ((p.lat - a.lat) / (b.lat - a.lat)) * (b.lon - a.lon)) odd = !odd;
+    }
+    return odd;
+  };
+  let best: LinePick | null = null;
+  const n = 60;
+  for (let i = 1; i < n; i += 1) {
+    for (let j = 1; j < n; j += 1) {
+      const p = { lon: west + ((east - west) * i) / n, lat: south + ((north - south) * j) / n };
+      if (!crossesOddly(p)) continue;
+      let clearance = Infinity;
+      for (const s of segments) clearance = Math.min(clearance, distanceToSegment(p, s));
+      if (best === null || clearance > best.clearanceDeg) best = { at: p, clearanceDeg: clearance };
+    }
+  }
+  if (best === null) throw new Error(`面情報 ${leafId} の内側に格子の点が無い`);
+  return best;
+}
+
+/**
  * 「選んだ地物」の作業メモの末尾に `text` を書き足す（鍵を開けて地物を選んでいること）。節が畳まれていれば見出しを
  * 押して開き、欄を押して Ctrl+End で末尾へ動かしてから 1 文字ずつ打つ。打った後の欄が「元の文＋`text`」であることを
  * 確かめる。`options.label` は欄を押す操作に付く。
@@ -127,6 +172,36 @@ export async function appendToMemo(
   await page.keyboard.type(text, { delay: options?.delayMs ?? 45 });
   await expect(memo, '作業メモの末尾に書き足せたか（元の文が残っているか）').toHaveValue(before + text);
   await expect(summary).toHaveText(PROPERTY_STRINGS.detailDocumentTitleWithLength((before + text).length));
+}
+
+/**
+ * 「選んだ地物」の作業メモの節を開き（畳まれていれば見出しを押す）、見出しが欄の上の端に来るまで欄をホイールで送って、
+ * 作業メモをできるだけ多く見せる。長い作業メモは欄に収まらないので、`scrollUntilVisible` で本文の全部を
+ * 見せようとすると止まる。`options.label` は最初の入力（見出しへ送るか、見出しを押す）に付く。
+ */
+export async function showMemo(ctx: ScenarioContext, options?: StepOptions): Promise<void> {
+  const { page } = ctx;
+  const panelBody = page.getByTestId('property-panel-body');
+  const section = page.getByTestId('detail-document-section');
+  const summary = page.getByTestId('detail-document-summary');
+  await ctx.scrollUntilVisible(summary, panelBody, options);
+  if ((await section.getAttribute('open')) === null) {
+    await ctx.click(summary, options);
+    await expect(section).toHaveAttribute('open', '');
+  }
+  const area = await panelBody.boundingBox();
+  if (area === null) throw new Error('「選んだ地物」の欄が無い');
+  await ctx.glide({ x: area.x + area.width / 2, y: area.y + area.height / 2 });
+  for (let turn = 0; turn < 30; turn += 1) {
+    const box = await summary.boundingBox();
+    if (box === null) throw new Error('作業メモの見出しが無い');
+    const gap = box.y - area.y - 4;
+    if (gap <= 2) break;
+    await page.mouse.wheel(0, Math.min(60, gap));
+    await ctx.pause(120);
+    const after = await summary.boundingBox();
+    if (after !== null && Math.abs(after.y - box.y) < 1) break; // 欄の一番下まで送った
+  }
 }
 
 /** オプションバーの［表示 ▾］を開く。 */

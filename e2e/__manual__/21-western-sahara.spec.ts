@@ -27,7 +27,7 @@ import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { DISPLAY_CONTROL_STRINGS } from '../../src/ui/shell/strings';
 import { worldToClient } from '../helpers';
 import { propertyField, typeIntoProperty } from './edit-steps';
-import { appendToMemo, clearLinePoint, closeDisplayMenu, openDisplayMenu, toggleKindLabel } from './line-memo';
+import { appendToMemo, clearLinePoint, closeDisplayMenu, openDisplayMenu, showMemo, toggleKindLabel } from './line-memo';
 import { recordScenario } from './recorder';
 import {
   anchorSpans,
@@ -128,10 +128,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.scrollUntilVisible(page.getByTestId('parent-row'), panelBody, { label: '上位領域を見せる' });
     await expect(page.getByTestId('parent-value')).toHaveText(WESTERN_SAHARA_NAME);
     await ctx.pause(1500);
-    const summary = page.getByTestId('detail-document-summary');
-    await ctx.scrollUntilVisible(summary, panelBody);
-    await ctx.click(summary, { label: '作業メモを開く' });
-    await ctx.scrollUntilVisible(page.getByTestId('detail-doc-text'), panelBody);
+    await showMemo(ctx, { label: '作業メモを開く' });
     await expect(page.getByTestId('detail-doc-text')).toContainText('実効支配: ポリサリオ戦線');
     await ctx.pause(3000);
 
@@ -142,7 +139,7 @@ recordScenario(SAMPLE_ID, {
     await expect(nameField).toHaveValue(BERM_NAME);
     await expect(kindField).toHaveValue(CEASEFIRE_KIND);
     await ctx.pause(1500);
-    await ctx.scrollUntilVisible(page.getByTestId('detail-doc-text'), panelBody, { label: '作業メモを見せる' });
+    await showMemo(ctx, { label: '作業メモを見せる' });
     await expect(page.getByTestId('detail-doc-text')).toContainText('1987-04-16');
     await ctx.pause(2500);
     // 選んだ地物は表示の条件から外れても描かれるので、隠す前に選びを外す。
