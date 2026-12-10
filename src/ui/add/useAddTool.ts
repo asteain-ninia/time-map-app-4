@@ -125,9 +125,12 @@ export interface UseAddToolOptions<S> {
    * hook never re-implements the distance test (spec §やらないこと).
    *
    * **吸着の ON/OFF・許容 px も供給元が持つ**（増分 3）。切ってあるときは供給元が null を
-   * 返す。ここで二重に判定しない（教訓 5.29 単一真実源）。
+   * 返す。ここで二重に判定しない（教訓 5.29 単一真実源）。**どの種類の地物の頂点を候補に
+   * するか**（描いている道具と同じ種類だけ）も供給元が決めるので、描いている道具を渡す。
    */
-  readonly resolveProximity?: ((raw: WorldCoordinate) => AddProximityCandidate | null) | undefined;
+  readonly resolveProximity?:
+    | ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null)
+    | undefined;
   /**
    * FR-29: その座標が **どの末端地物の内側か**（内側でなければ null）。U10 の当たり判定が
    * 供給する。線・点には排他が無いので、フックが道具の種類で先に振り分ける（教訓 5.25）。
@@ -325,7 +328,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const proximity =
         suppressSnap || !toolCanShare(current.tool)
           ? null
-          : (resolveProximity?.(raw) ?? null);
+          : (resolveProximity?.(raw, current.tool) ?? null);
       const resolved = resolveSnap({
         raw,
         gridSnap: current.gridSnap,
@@ -414,7 +417,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const proximity =
         suppressSnap || previewTool === undefined || !toolCanShare(previewTool)
           ? null
-          : (resolveProximity?.(raw) ?? null);
+          : (resolveProximity?.(raw, previewTool) ?? null);
       const previewSnap: PreviewSnap | null =
         proximity === null
           ? null

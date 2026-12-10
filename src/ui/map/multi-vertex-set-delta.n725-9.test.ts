@@ -36,7 +36,7 @@ import {
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { createVertex, createVertexStore, getVertex } from '../../domain/vertex';
-import { createLeafFeature, createLineFeature } from '../../domain/feature';
+import { createLeafFeature } from '../../domain/feature';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { POINT_LOCATION, pointInPolygon } from '../../domain/geometry/predicates';
@@ -472,37 +472,49 @@ describe('FR-89: 随伴する穴リング頂点が親領域の外へ出ない (N
 // 4. スナップとの合成 (裁定 追加条件 i)
 // ---------------------------------------------------------------------------
 
+/**
+ * スナップの的: 角 `pin-v` が (lon, lat) にある小さな三角形の **面**。引いているのは面 A の頂点なので、
+ * 的も面にする（共有頂点を作れるのは面情報どうしと線情報どうしだけ。FR-30）。三角形は角から右上へ
+ * 広がり、主頂点の通り道（緯度 0 の線）とも随伴の通り道とも重ならない。
+ */
+function withPinAt(lon: number, lat: number): DomainProject {
+  const root = companionObstacleProject();
+  return {
+    ...root,
+    histories: [
+      ...root.histories,
+      singleAnchorHistory(
+        'pin',
+        [
+          createLeafFeature(
+            asFeatureId('pin'),
+            createBasicAttributes('目印', 0, 100),
+            COLOR,
+            createShape([
+              createTerritoryRing(asRingId('pin-r'), [
+                asVertexId('pin-v'),
+                asVertexId('pin-v2'),
+                asVertexId('pin-v3'),
+              ]),
+            ]),
+          ),
+        ],
+        createVertexStore([
+          createVertex(asVertexId('pin-v'), createCoordinate(lon, lat)),
+          createVertex(asVertexId('pin-v2'), createCoordinate(lon + 2, lat + 0.5)),
+          createVertex(asVertexId('pin-v3'), createCoordinate(lon + 2, lat + 2)),
+        ]),
+        0,
+      ),
+    ],
+  };
+}
+
 describe('引き戻しが起きたフレームでは主頂点のスナップが残らない (N725-9 条件 i)', () => {
   it('生の到達点でしか届かない候補は共有ペアにならない (縮んだ位置で判定するから)', () => {
-    // (12,0) にスナップ候補 (別地物の点) を置く。主頂点の生の到達点は (12,0) なので
+    // (12,0) にスナップ候補 (別の面の角) を置く。主頂点の生の到達点は (12,0) なので
     // 距離 0 = 必ず届くが、随伴の壁で (11,0) まで縮むと距離 1 > 閾値 0.5 で外れる。
-    const root = companionObstacleProject();
-    const withSnapTarget: DomainProject = {
-      ...root,
-      histories: [
-        ...root.histories,
-        singleAnchorHistory(
-          'pin',
-          [
-            // **線**の頂点を的にする（増分 3 の手直し D6）。点情報は共有に参加しない
-            // （FR-30 が共有を定めているのは面情報と線情報だけ）ので、点情報を的に置くと
-            // この検査が「引き戻しでスナップが外れる」ではなく「そもそも候補に入らない」を
-            // 見てしまう。ここで見たいのは前者なので、線に置き換えた。
-            createLineFeature(
-              asFeatureId('pin'),
-              createBasicAttributes('目印', 0, 100),
-              COLOR,
-              [asVertexId('pin-v'), asVertexId('pin-v2')],
-            ),
-          ],
-          createVertexStore([
-            createVertex(asVertexId('pin-v'), createCoordinate(12, 0)),
-            createVertex(asVertexId('pin-v2'), createCoordinate(60, 60)),
-          ]),
-          0,
-        ),
-      ],
-    };
+    const withSnapTarget = withPinAt(12, 0);
     const h = liveHarness(withSnapTarget, selectionOf(LEAF_A, A_BR, A_TR), 8, 0.5);
     h.port.begin(grab(LEAF_A, A_BR), { x: 10, y: 0 }, NO_MODIFIERS);
     h.port.update({ x: 12, y: 0 });
@@ -518,33 +530,6 @@ describe('引き戻しが起きたフレームでは主頂点のスナップが�
   });
 
   // --- 必須3 [MED-2] スナップが剛体性を破らない (両分岐) ---------------------
-
-  function withPinAt(lon: number, lat: number): DomainProject {
-    const root = companionObstacleProject();
-    return {
-      ...root,
-      histories: [
-        ...root.histories,
-        singleAnchorHistory(
-          'pin',
-          [
-            // 上と同じ理由で **線** にする（点情報は共有に参加しない）。
-            createLineFeature(
-              asFeatureId('pin'),
-              createBasicAttributes('目印', 0, 100),
-              COLOR,
-              [asVertexId('pin-v'), asVertexId('pin-v2')],
-            ),
-          ],
-          createVertexStore([
-            createVertex(asVertexId('pin-v'), createCoordinate(lon, lat)),
-            createVertex(asVertexId('pin-v2'), createCoordinate(60, 60)),
-          ]),
-          0,
-        ),
-      ],
-    };
-  }
 
   it('必須3 分岐A: d_snap が随伴を障害物へ押し込むなら snap を捨てる (拘束>スナップ)', () => {
     // 引き戻し主頂点 (11,0) が pin(11.4,0.3) に snap (距離0.5≤0.6)。しかし

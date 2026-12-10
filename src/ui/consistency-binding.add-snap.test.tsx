@@ -249,17 +249,31 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
-  it('線の追加で甲の角へ吸着しても同じ', () => {
-    const root = kMovesAt3000();
+  it('線の追加で、3000 年に動く川（線）の端へ吸着しても同じ（線情報どうしの共有）', () => {
+    const river = createLineFeature(asFeatureId('R'), createBasicAttributes('R', 0, 9999), COLOR, [
+      asVertexId('r0'),
+      asVertexId('r1'),
+    ]);
+    const riverAt = (end: readonly [number, number]) => [
+      createVertex(asVertexId('r0'), { lon: 0, lat: 30 }),
+      createVertex(asVertexId('r1'), { lon: end[0], lat: end[1] }),
+    ];
+    const root = project([
+      history('R', [
+        { year: 0, features: [river], vertices: riverAt([10, 30]) },
+        { year: 3000, features: [river], vertices: riverAt([8, 28]) },
+      ]),
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
     const L = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), COLOR, [
-      asVertexId('k1'),
+      asVertexId('r1'),
       asVertexId('l1'),
     ]);
-    const vertices = [createVertex(asVertexId('k1'), { lon: 10, lat: 10 }), createVertex(asVertexId('l1'), { lon: 20, lat: 20 })];
-    const after = add(root, addProposal(L, vertices, [['k1', 'K']])).state;
-    expect(bodyAt(after, 3000, 'k1')).toEqual({ lon: 8, lat: 8 });
-    expect(citedAt(after, 'L', 2000)).toEqual(['k1@10,10', 'l1@20,20']);
-    expect(citedAt(after, 'L', 3000)).toEqual(['k1@8,8', 'l1@20,20']);
+    const vertices = [createVertex(asVertexId('r1'), { lon: 10, lat: 30 }), createVertex(asVertexId('l1'), { lon: 20, lat: 40 })];
+    const after = add(root, addProposal(L, vertices, [['r1', 'R']])).state;
+    expect(bodyAt(after, 3000, 'r1')).toEqual({ lon: 8, lat: 28 });
+    expect(citedAt(after, 'L', 2000)).toEqual(['r1@10,30', 'l1@20,40']);
+    expect(citedAt(after, 'L', 3000)).toEqual(['r1@8,28', 'l1@20,40']);
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
