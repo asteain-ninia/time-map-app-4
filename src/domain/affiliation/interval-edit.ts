@@ -843,20 +843,29 @@ export interface CascadedEnd {
   readonly whole: boolean;
 }
 
-/** `id` が（どこかの錨で）`parentId` を親にする **印のある分け残し**（末端）か。 */
-function isMarkedDirectDomainOf(
+/**
+ * `id`（自分の系列を持つ）が、`parentId` を親にする **印のある分け残し**（末端）として居る区間（古い順・重ならない）。
+ * 空なら、どの年にも `parentId` の分け残しではない。
+ */
+function directDomainIntervalsOf(
   histories: readonly FeatureHistory[],
   id: FeatureId,
   parentId: FeatureId,
-): boolean {
+  calendar: Calendar,
+): readonly TimeInterval[] {
   const own = histories.find((h) => h.featureId === id);
-  return (
-    own?.series.entries.some((e) =>
-      e.anchor.snapshot.features.some(
-        (f) => f.id === id && isDirectDomainLeaf(f) && f.parentId === parentId,
-      ),
-    ) === true
-  );
+  if (own === undefined) return [];
+  const out: TimeInterval[] = [];
+  own.series.entries.forEach((entry, i) => {
+    const marked = entry.anchor.snapshot.features.some(
+      (f) => f.id === id && isDirectDomainLeaf(f) && f.parentId === parentId,
+    );
+    if (!marked) return;
+    const end = effectiveEnd(own.series.entries, i, calendar);
+    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+    out.push({ start: entry.start, end });
+  });
+  return mergeIntervals(out, calendar);
 }
 
 /** 終わりを外す・後ろへ延ばした期間で、元の上位領域の下へ戻した下位領域（5 回目の 1-1）。 */
@@ -939,21 +948,27 @@ function coreEdit(
   // **印のある分け残しは最上位へ昇格させず、一緒に居なくする**（B39 の手直し 2 回目 / 検証 2-3。
   // 司令塔の決定）。分け残しは元の面の土地の残りとして導かれた面で、本物の子ではない。
   // 集約地物を「この年に終わった」にしたのに分け残しだけが最上位の面として残ると、終わらせた
-  // はずの土地が地図に居残る（印のせいで上位領域の候補にも出ない）。居なくなる区間で、その
-  // 分け残しの記録を切る（区間の外は触らない）。
-  const directDomains = children.filter((id) => isMarkedDirectDomainOf(base, id, featureId));
-  for (const ddId of directDomains) {
-    const i = base.findIndex((h) => h.featureId === ddId);
+  // はずの土地が地図に居残る（印のせいで上位領域の候補にも出ない）。居なくなる区間のうち、**その
+  // 分け残しが F の分け残しとして居る年だけ** 記録を切る（区間の外と、別の上位領域の下・最上位に居た年は
+  // 触らない。バグ狩り hunt6 の F8: 後の年に別の上位領域から移ってきた分け残しを、居なくなる区間全体で
+  // 切っていたので、移ってくる前に元の上位領域の下に居た年の分まで消えていた）。
+  const directDomains: FeatureId[] = [];
+  for (const id of children) {
+    const marked = directDomainIntervalsOf(base, id, featureId, calendar);
+    if (marked.length === 0) continue;
+    directDomains.push(id);
+    const i = base.findIndex((h) => h.featureId === id);
     const h = i >= 0 ? base[i] : undefined;
     if (h === undefined) continue;
-    const cut = cutSeries(h.series, ddId, lost, calendar);
+    const cut = cutSeries(h.series, id, intersectIntervals(lost, marked, calendar), calendar);
     base =
       cut.entries.length === 0
         ? base.filter((_, k) => k !== i)
-        : base.map((x, k) => (k === i ? { featureId: ddId, series: cut } : x));
+        : base.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
   }
   const promoted = children.filter((id) => !directDomains.includes(id));
-  base = clearParentWithin(base, promoted, featureId, lost, calendar);
+  // 分け残しの、印の無いまま F を指している記録が居なくなる区間に残っていれば、それも外す（切った記録はもう無い）。
+  base = clearParentWithin(base, children, featureId, lost, calendar);
   const parents = new Set<FeatureId>();
 
   // **終わりを外す・後ろへ延ばした期間では、終わらせたときに最上位にした下位領域を元の所属へ戻す**
