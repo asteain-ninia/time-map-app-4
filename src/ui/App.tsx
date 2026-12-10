@@ -35,6 +35,7 @@ import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
 import {
   AGGREGATE_MOVE_BLOCK,
   aggregateMoveAt,
+  aggregateMoveTrial,
   directAggregateMoveResult,
   editCommitNote,
   resolvedAggregateMoveResult,
@@ -1926,7 +1927,12 @@ export function App(): JSX.Element {
         editCommitNote(
           aggregateMove === undefined
             ? null
-            : resolvedAggregateMoveResult(before, after, proposal.anchorTime, aggregateMove.plan),
+            : resolvedAggregateMoveResult(
+                aggregateMoveTrial(before, proposal),
+                after,
+                proposal.anchorTime,
+                aggregateMove.plan,
+              ),
           carried,
         ),
     });

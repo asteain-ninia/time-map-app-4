@@ -5,12 +5,16 @@
 // 並びと同じ集約地物なら計算し直さない。`featuresAt` は (根, 年) が同じなら同じ配列を返すので、
 // 配列の同一性を鍵にすれば古い計画を返さない（読み方は `live-lookup.ts` の覚えと同じ）。
 
+import type { EditProposal } from '../../domain/consistency/index';
+import { applyEditProposal } from '../../domain/editing/apply-proposal';
+import type { FeatureSnapshot } from '../../domain/editing/edit-flow';
 import { planAggregateMove, type AggregateMovePlan } from '../../domain/editing/move';
 import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import { liesMidEdge } from '../../domain/knife/split-geometry';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { Shape } from '../../domain/ring';
+import { getCalendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
 import { vertexCoordKey } from '../../domain/vertex-weld';
@@ -82,9 +86,26 @@ export function directAggregateMoveResult(plan: AggregateMovePlan): AggregateMov
 }
 
 /**
- * 重なりの解決を通った確定の結果を、確定の前後の根から数える。頂点が動くだけなら面の `shape` は同じ
- * オブジェクトのままで、解決が削ると新しい `shape` になる。押した年だけでなく、書き換わった後の年の
- * 錨も見る（後の年にだけ重なる相手のために、その年から削ることがある）。
+ * 集約地物を動かす提案を、重なりの解決を通さずに当てた試しの根（確定の検査が重なりを見つけたときの形）。
+ * {@link resolvedAggregateMoveResult} はこれと、解決を通って確定した根を比べる。確定の束ねが試しの根を作るのと
+ * 同じ 1 本（`applyEditProposal`）。
+ */
+export function aggregateMoveTrial(
+  before: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+): DomainProject {
+  return applyEditProposal(before, proposal, getCalendar(before.settings.calendarId));
+}
+
+/**
+ * 重なりの解決を通った確定の結果を、移動だけを当てた試しの根 `moved`（{@link aggregateMoveTrial}）と、解決の後の
+ * 根 `after` から数える。頂点が動くだけなら面の `shape` は同じオブジェクトのままで、解決が削ると新しい `shape`
+ * になる。押した年だけでなく、書き換わった後の年の錨も見る（後の年にだけ重なる相手のために、その年から削る
+ * ことがある）。
+ *
+ * 比べる相手は、引く前の根ではなく移動の後の試しの根にする（GPT の審査の指摘）。引く前の根と比べると、動いた
+ * 頂点が削りで引く前の座標へたまたま戻ったとき（動いた角が削られて、引く前と同じ場所にある相手の角に揃う）、
+ * 削った形を「同じ場所で頂点を付け替えただけ」と読み、削った数から落とす。
  *
  * 優先した面の `shape` も新しくなることがある: 削った面の角が優先した面の辺の途中に乗ると、解決はその辺にも
  * 同じ頂点を入れて共有頂点にする（B198。`consistency-binding.ts` の `shareTrimmedCorners`）。輪の数と元の
@@ -94,23 +115,23 @@ export function directAggregateMoveResult(plan: AggregateMovePlan): AggregateMov
  * 別の頂点に替わっただけなら、それも元の頂点が残っていると読む。
  */
 export function resolvedAggregateMoveResult(
-  before: DomainProject,
+  moved: DomainProject,
   after: DomainProject,
   time: TimePoint,
   plan: AggregateMovePlan,
 ): AggregateMoveResult {
   const leafIds = new Set<FeatureId>(plan.leaves.map((leaf) => leaf.id));
   const trimmed = new Set<FeatureId>();
-  const beforeById = new Map(before.histories.map((h) => [h.featureId, h]));
+  const movedById = new Map(moved.histories.map((h) => [h.featureId, h]));
   for (const history of after.histories) {
-    const priorHistory = beforeById.get(history.featureId);
+    const priorHistory = movedById.get(history.featureId);
     if (priorHistory === history) continue;
     const priorAnchors = new Set(priorHistory?.series.entries.map((e) => e.anchor) ?? []);
     for (const entry of history.series.entries) {
       if (priorAnchors.has(entry.anchor)) continue;
       for (const feature of entry.anchor.snapshot.features) {
         if (!leafIds.has(feature.id) || feature.kind !== FEATURE_KIND.Leaf || trimmed.has(feature.id)) continue;
-        const prior = featuresAt(before, entry.start).find((f) => f.id === feature.id);
+        const prior = featuresAt(moved, entry.start).find((f) => f.id === feature.id);
         if (
           prior === undefined ||
           prior.kind !== FEATURE_KIND.Leaf ||
@@ -118,7 +139,7 @@ export function resolvedAggregateMoveResult(
             !onlyMidEdgeInsertions(
               prior.shape,
               feature.shape,
-              verticesAt(before, entry.start),
+              verticesAt(moved, entry.start),
               verticesAt(after, entry.start),
             ))
         ) {
@@ -149,8 +170,8 @@ export function resolvedAggregateMoveResult(
  * なり、この形にはならない。
  *
  * 元の頂点が、同じ座標（溶接と同じ量子化の鍵 `vertexCoordKey`）にある別の頂点へ付け替わっただけなら、その頂点は
- * 残っていると読む（重なりの解決の付け替え。`applyWeldSnap`）。座標は、元の頂点は確定の前のその年の頂点
- * `priorStore`、新しい頂点は確定した後のその年の頂点 `nextStore` で引く。
+ * 残っていると読む（重なりの解決の付け替え。`applyWeldSnap`）。座標は、元の頂点は移動だけを当てた試しの根の
+ * その年の頂点 `priorStore`、新しい頂点は確定した後のその年の頂点 `nextStore` で引く。
  */
 function onlyMidEdgeInsertions(prior: Shape, next: Shape, priorStore: VertexStore, nextStore: VertexStore): boolean {
   if (prior.rings.length !== next.rings.length) return false;
