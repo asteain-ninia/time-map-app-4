@@ -351,6 +351,14 @@ export const PROPERTY_STRINGS = {
    */
   intervalAggregateWithoutChildren: (from: string): string =>
     `${from}からの年にはこの地物の下位領域が無いので、集約地物の歴史の錨をその年へ広げられません。下位領域の無い年は、末端地物の歴史の錨で表してください。`,
+  /**
+   * 同じく、存続期間を直せない理由: 編集で所属の変わった年に、この地物の上位領域になる地物がこの地物の下（下位領域、
+   * またはその下）に居ることになる（B346。`domain/affiliation/interval-parent-cycle.ts`）。`year` はそうなる最初の年、
+   * `name` はその年の上位領域の名前。「輪」「循環参照」は用語集（`docs/要件定義書.md` §6）に無いので使わない
+   * （結合の `msgMergeParentCycle` と同じ）。
+   */
+  intervalParentBelowSelf: (year: string, name: string): string =>
+    `${year}に、この地物が「${name}」の下位領域になり、「${name}」もこの地物の下に入ることになります。先に所属変更で、どちらかの所属を変えてください。`,
   intervalRestored: (count: number, names: string, year: string): string =>
     names === ''
       ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`

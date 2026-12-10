@@ -42,7 +42,13 @@ import { formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';
 
 import { runEndHereGuarded } from './end-here-guard';
-import { buildEndHereIntent, endHereTargetOf, intervalRejectionMessage } from './interval-edit';
+import type { IntervalRejectReason } from './contracts';
+import {
+  anchorDeleteRefusalMessage,
+  buildEndHereIntent,
+  endHereTargetOf,
+  intervalRejectionMessage,
+} from './interval-edit';
 import { PROPERTY_STRINGS } from './messages';
 
 const PREFIX = PROPERTY_STRINGS.intervalEditFailedPrefix;
@@ -56,6 +62,7 @@ describe('intervalRejectionMessage (FR-70)', () => {
     { code: 'startNotBeforeEnd' },
     { code: 'invalidTime', error: 'month-out-of-range' },
     { code: 'aggregateWithoutChildren', from: timePointYear(-50) },
+    { code: 'parentBelowSelf', at: timePointYear(2500), parentId: asFeatureId('b'), parentName: '乙国' },
   ];
 
   it('maps every reason to a non-empty prefixed 日本語 message (網羅)', () => {
@@ -94,6 +101,41 @@ describe('intervalRejectionMessage (FR-70)', () => {
       `${PREFIX}${PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(timePointYear(500)))}`,
     );
     expect(PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(timePointYear(500)))).toContain('500年');
+  });
+
+  it('上位領域がこの地物の下に居ることになる編集（B346）は、その最初の年と上位領域の名前を言う', () => {
+    const message = intervalRejectionMessage({
+      code: 'parentBelowSelf',
+      at: timePointYear(2500),
+      parentId: asFeatureId('b'),
+      parentName: '乙国',
+    });
+    expect(message).toBe(
+      `${PREFIX}${PROPERTY_STRINGS.intervalParentBelowSelf(formatTimePoint(timePointYear(2500)), '乙国')}`,
+    );
+    expect(message).toContain('2500年');
+    expect(message).toContain('「乙国」');
+  });
+});
+
+describe('anchorDeleteRefusalMessage（歴史の錨を消す前の板を開かずに言う断り）', () => {
+  it('確定が必ず断る 3 つの理由は、確定と同じ文を返す', () => {
+    const reasons: readonly IntervalRejectReason[] = [
+      { code: 'deleteChangesNothing' },
+      { code: 'aggregateWithoutChildren', from: timePointYear(500) },
+      { code: 'parentBelowSelf', at: timePointYear(2500), parentId: asFeatureId('b'), parentName: '乙国' },
+    ];
+    for (const r of reasons) expect(anchorDeleteRefusalMessage(r)).toBe(intervalRejectionMessage(r));
+  });
+
+  it('ほかの理由は返さない（板を開き、確定が言う）', () => {
+    const reasons: readonly IntervalRejectReason[] = [
+      { code: 'wouldBeEmpty' },
+      { code: 'anchorNotFound', id: asAnchorId('x') },
+      { code: 'noChange' },
+      { code: 'leafPeriodShapeUnresolved' },
+    ];
+    for (const r of reasons) expect(anchorDeleteRefusalMessage(r)).toBeUndefined();
   });
 });
 

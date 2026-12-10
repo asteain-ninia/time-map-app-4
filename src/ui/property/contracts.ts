@@ -105,8 +105,7 @@ export interface AnchorDeleteDescription {
   readonly cascaded: readonly CascadedImpact[];
   readonly outcome: AnchorDeleteOutcome | null;
   /**
-   * 確定が「消しても記録が変わらない」と断る形（`IntervalRejectReason` の `deleteChangesNothing`）と、消すと下位領域の
-   * 無い年へ集約地物の歴史の錨が広がるので断る形（`aggregateWithoutChildren`。B74 の直し残し 6-d）なら、その断りの文。
+   * 確定が必ず断る形（`interval-edit.ts` の `anchorDeleteRefusalMessage` が挙げる理由）なら、その断りの文。
    * 押す前の板は開かず、この文を出す（予告と確定が同じ答えを出す。教訓 5.26）。ほかの断りは今までどおり確定が言う。
    */
   readonly refusal?: string;

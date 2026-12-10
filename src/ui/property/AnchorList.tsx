@@ -686,7 +686,8 @@ function AnchorIntervalEditor(props: {
             cascaded: [],
             outcome: null,
           };
-          // 消しても記録が変わらない歴史の錨は、板を開かずに、確定と同じ断りの文をこの欄で言う（B255 の残り）。
+          // 確定が必ず断る歴史の錨（消しても記録が変わらない B255 の残り・下位領域の無い集約地物になる B74・上位領域が
+          // この地物の下に居ることになる B346）は、板を開かずに、確定と同じ断りの文をこの欄で言う。
           if (description.refusal !== undefined) {
             setMessage(description.refusal);
             return;
