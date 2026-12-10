@@ -133,6 +133,31 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
 }
 
 /**
+ * 存続期間の欄の編集で、編集した上位領域 `featureId` 自身が下位領域を全部失って居なくなる区間の文（区間ごとに
+ * 1 文。年の古い順）。その後の年に再び現れるなら、同じ文でその年を言う（hunt8 の新 1）。「その年から」では直前の
+ * 文の年に読めるので、年を入れて言う（5 回目の 1-1）。どの年にも居なくなる行（`whole`）とほかの地物の行は言わない
+ * （ほかの地物は {@link cascadedDoneStatus}）。無ければ空文字。
+ */
+export function intervalSelfEndsStatus(
+  cascaded: readonly CascadedEnd[],
+  featureId: FeatureId,
+  calendar: Calendar,
+): string {
+  return cascaded
+    .filter((c) => c.featureId === featureId && !c.whole)
+    .sort((a, b) => compare(a.at, b.at, calendar))
+    .map((c) => {
+      const year = formatTimePoint(c.at);
+      if (c.returnsAt === null) return PROPERTY_STRINGS.intervalSelfEnds(year);
+      const returns = formatTimePoint(c.returnsAt);
+      return c.returnsAsLeaf
+        ? PROPERTY_STRINGS.intervalSelfEndsReturnsAsLeaf(year, returns)
+        : PROPERTY_STRINGS.intervalSelfEndsReturns(year, returns);
+    })
+    .join('');
+}
+
+/**
  * 存続期間の欄の編集で集約地物が一緒に終わったときの状態行。名前が 1 つも引けなければ `null`
  * （B78 で検査できるよう、`App` の中から出した）。
  */

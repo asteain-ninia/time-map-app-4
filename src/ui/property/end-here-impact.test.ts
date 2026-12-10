@@ -2,11 +2,12 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { asFeatureId } from '../../domain/ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { anchorDeleteImpactView } from './AnchorList';
-import { buildEndHereImpactView, cascadedDoneStatus, cascadedImpactLines, intervalCascadeStatus } from './end-here-impact';
+import { buildEndHereImpactView, cascadedDoneStatus, cascadedImpactLines, intervalCascadeStatus, intervalSelfEndsStatus } from './end-here-impact';
 
 const y = timePointYear;
 const calendar = getCalendar('gregorian');
@@ -108,6 +109,41 @@ describe('存続期間の編集のあとの状態行の文（B78）', () => {
   it('名前が 1 つも無ければ何も言わない', () => {
     expect(intervalCascadeStatus([], calendar)).toBeNull();
     expect(intervalCascadeStatus([{ name: '', yearLabel: '1500年', whole: false }], calendar)).toBeNull();
+  });
+});
+
+describe('存続期間の編集で、編集した上位領域自身が居なくなる区間の文（hunt8 の新 1）', () => {
+  const P = asFeatureId('P');
+  const Q = asFeatureId('Q');
+  it('区間ごとに年の古い順に 1 文。再び現れる年があれば同じ文で言い、末端地物として現れるならそう言う', () => {
+    expect(
+      intervalSelfEndsStatus(
+        [
+          { featureId: P, at: y(3500), whole: false, returnsAt: y(4000), returnsAsLeaf: true },
+          { featureId: Q, at: y(1500), whole: false, returnsAt: null, returnsAsLeaf: false },
+          { featureId: P, at: y(2500), whole: false, returnsAt: y(3001), returnsAsLeaf: false },
+          { featureId: P, at: y(4500), whole: false, returnsAt: null, returnsAsLeaf: false },
+        ],
+        P,
+        calendar,
+      ),
+    ).toBe(
+      '2500年からは下位領域が 1 件も残らないので、この上位領域は2500年で終わり、3001年から再び現れます。' +
+        '3500年からは下位領域が 1 件も残らないので、この上位領域は3500年で終わり、4000年から末端地物として再び現れます。' +
+        '4500年からは下位領域が 1 件も残らないので、この上位領域は4500年で終わります。',
+    );
+  });
+  it('どの年にも居なくなる行と、ほかの地物の行は言わない', () => {
+    expect(
+      intervalSelfEndsStatus(
+        [
+          { featureId: P, at: y(2500), whole: true, returnsAt: null, returnsAsLeaf: false },
+          { featureId: Q, at: y(2500), whole: false, returnsAt: null, returnsAsLeaf: false },
+        ],
+        P,
+        calendar,
+      ),
+    ).toBe('');
   });
 });
 
