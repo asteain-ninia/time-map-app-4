@@ -209,7 +209,7 @@ export interface SurveyReadout {
   readonly startDisplay: CoordinateDisplay;
   /** End lat/lon in BOTH 度分秒 + 十進 forms (FR-16). */
   readonly endDisplay: CoordinateDisplay;
-  /** Equirectangular (map-plane) distance, km (FR-14). */
+  /** Length on the planet of the straight map line (the solid line), km (FR-14, B325). */
   readonly equirectangularKm: number;
   /** Great-circle (sphere shortest-path) distance, km (FR-14). */
   readonly greatCircleKm: number;

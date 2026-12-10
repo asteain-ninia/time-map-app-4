@@ -484,6 +484,17 @@ describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わ�
     expect(screen.queryByTestId('merge-direct-domain')).toBeNull();
   });
 
+  it('上位領域を別の末端地物に選び直すと、名前の欄は空（その地物の既定の名前）に戻り、前に入れた名前を渡さない', () => {
+    const onConfirm = renderWith();
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    fireEvent.change(screen.getByTestId('merge-direct-domain-name'), { target: { value: '新王領' } });
+    fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-c' } });
+    expect(screen.getByTestId('merge-direct-domain-name')).toHaveProperty('value', '');
+    expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-c', '王領'));
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(onConfirm).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.EndAtMerge, {});
+  });
+
   it('入れた名前は予告の文に出て、確定へ渡る（前後の空白を落とす。空なら渡さない）', () => {
     const onConfirm = renderWith();
     fireEvent.click(screen.getByTestId('merge-parent-existing'));

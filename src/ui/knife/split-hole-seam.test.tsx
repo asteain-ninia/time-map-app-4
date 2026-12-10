@@ -36,6 +36,9 @@ import { createVertex, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
+
 const COLOR = createColorInfo(true, '#123456', '#ffb300', '#0d47a1');
 const BEFORE = timePointYear(1000);
 const SPLIT_AT = timePointYear(1500);
@@ -185,7 +188,7 @@ describe('増分 8B の再手直し — 穴を斜めに横切る線の切り口�
       target: sea,
       store: store.byId,
       result,
-      choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+      choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
       nonInherited: { attributes: createBasicAttributes('新しい海', 1500, 1500), color: COLOR },
       ids: {
         nextFeatureId: () => asFeatureId(`nf-${String(n++)}`),
@@ -234,7 +237,7 @@ describe('増分 8B の再手直し — 片の頂点が無い切り口は黙っ�
       target: sea,
       store: store.byId,
       result,
-      choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+      choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
       nonInherited: { attributes: createBasicAttributes('新しい海', 1500, 1500), color: COLOR },
       ids: {
         nextFeatureId: () => asFeatureId(`nf-${String(n++)}`),

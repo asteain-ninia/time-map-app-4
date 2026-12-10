@@ -450,8 +450,8 @@ export const snapMarkSchema = z
  * SEMANTIC range enforcement (bug-hunt fix): the structural shape validates
  * `equatorKm`/`flattening` only as bare finite numbers, which is NOT enough — a
  * degenerate `equatorKm <= 0` or `flattening >= 1` (or `< 0`) makes the U04
- * `kmPerLatDeg = equatorKm/360 * (1 - flattening)` collapse to 0 (or invert), so
- * EVERY area/distance silently returns 0 for the whole session. The richer `ui`
+ * polar radius `equatorKm/2π * (1 - flattening)` collapse to 0 (or invert), so
+ * EVERY area/distance silently returns 0 (or NaN) for the whole session. The richer `ui`
  * block already guards its own copy of these (uiProjectSettingsSchema.superRefine
  * below), but that block is `.optional()`: a manifest carrying a degenerate
  * `settings.project.geo` and no `ui` block passed straight through to

@@ -12,7 +12,7 @@
 // 純粋。
 
 import type { AnchorSeries } from '../anchor-series';
-import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { liftGuestsOf } from '../affiliation/own-series';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -24,8 +24,8 @@ export function seriesCarriesOwner(series: AnchorSeries, ownerId: FeatureId): bo
 
 /**
  * `ownerId` の歴史が持ち主の載る錨を 1 本も持たなければ、その歴史を落とした `histories`。その歴史の錨に居候している
- * 地物（集約地物の錨に書かれた下位領域）は、落とす前に自分の系列へ起こす（道連れに消さない）。持ち主が載っていれば、
- * または歴史が無ければ、`histories` をそのまま返す。
+ * 地物（集約地物の錨に書かれた下位領域と、自分の系列も持つ地物＝B238 の形）は、落とす前に自分の系列へ移す
+ * （`liftGuestsOf`。道連れに消さない）。持ち主が載っていれば、または歴史が無ければ、`histories` をそのまま返す。
  */
 export function withoutOwnerlessHistory(
   histories: readonly FeatureHistory[],
@@ -34,7 +34,5 @@ export function withoutOwnerlessHistory(
 ): readonly FeatureHistory[] {
   const own = histories.find((h) => h.featureId === ownerId);
   if (own === undefined || seriesCarriesOwner(own.series, ownerId)) return histories;
-  const residents = residentFeatureIds(histories, ownerId);
-  const raised = residents.length === 0 ? histories : materializeOwnSeries(histories, residents, calendar).histories;
-  return raised.filter((h) => h.featureId !== ownerId);
+  return liftGuestsOf(histories, [ownerId], calendar).filter((h) => h.featureId !== ownerId);
 }

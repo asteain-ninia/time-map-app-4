@@ -43,6 +43,10 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
 import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import { loadTmapBytes } from '../shell/io/load';
+import { createGeoParams } from '../domain/geo/geo-params';
+
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
 const dataDir =
@@ -162,7 +166,7 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
       target: alruk,
       store: w3000.store.byId,
       result,
-      choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+      choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
       nonInherited: { attributes: createBasicAttributes('アルラーク分領', 3000, 3000), color: alruk.color },
       ids,
       // App の配線と同じ判定（後の錨で動く頂点は使い回さない。実データには 3000 年より後ろの錨が無い）。

@@ -39,6 +39,10 @@ import { createVertex, createVertexStore, getVertex, type Vertex, type VertexSto
 import { storedCoordinate } from '../geo/seam';
 import { applyEditProposal, applySplitProposal } from './apply-proposal';
 import { computeHandles } from './handles';
+import { createGeoParams } from '../geo/geo-params';
+
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const T = timePointYear(0);
@@ -94,7 +98,7 @@ function split(corners: readonly WorldCoordinate[] = CORNERS): { root: DomainPro
     target: a,
     store: world(root).store.byId,
     result,
-    choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+    choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
     nonInherited: { attributes: createBasicAttributes('片', 0, 3000), color: COLOR },
     ids: freshIdPorts(),
   });

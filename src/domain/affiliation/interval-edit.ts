@@ -51,7 +51,8 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { planIntervalEmptiedParents } from './emptied-parents';
-import { hasOwnSeries, materializeOwnSeries, residentFeatureIds } from './materialize';
+import { hasOwnSeries, materializeOwnSeries } from './materialize';
+import { liftGuestsOf } from './own-series';
 import { scrubReferencesToVanished } from './vanished-references';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
@@ -1056,14 +1057,10 @@ function coreEdit(
     calendar,
   );
 
-  // 居なくなる区間があるなら、F の錨に居候している子・孫を先に自分の系列へ起こす。**全部の
-  // 錨**（終わらせる範囲の後ろの錨にだけ居る子も）の記録を起こしてから錨を切り詰める（締め B）。
-  // 錨の id は変わらないので、`op` は起こした後の系列にもそのまま当てられる。
-  let base: readonly FeatureHistory[] = histories;
-  if (lost.length > 0) {
-    const residents = residentFeatureIds(base, featureId);
-    if (residents.length > 0) base = materializeOwnSeries(base, residents, calendar).histories;
-  }
+  // 居なくなる区間があるなら、F の錨に居候している子・孫を先に自分の系列へ移す（自分の系列を持たないものは起こし、
+  // 持つもの＝B238 の形は記録をまとめる。`liftGuestsOf`）。**全部の錨**（終わらせる範囲の後ろの錨にだけ居る子も）の
+  // 記録を移してから錨を切り詰める（締め B）。錨の id は変わらないので、`op` は移した後の系列にもそのまま当てられる。
+  let base: readonly FeatureHistory[] = lost.length > 0 ? liftGuestsOf(histories, [featureId], calendar) : histories;
   const index = base.findIndex((h) => h.featureId === featureId);
   const history = index >= 0 ? base[index] : undefined;
   if (history === undefined) return { ok: false, reason: null };
