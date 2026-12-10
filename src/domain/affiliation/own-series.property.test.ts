@@ -3,7 +3,8 @@
 //
 // 見え方 = その年に居る地物の中身（id ごと）と、各地物が参照する頂点の座標（全部の系列のその年に効く錨の
 // 頂点表を、系列の並びの順に重ね、同じ id は後勝ちで引いたもの）。地物の並び順は比べない（揃えると集約
-// 地物が下位領域より前に来るのが正しい）。どの地物も参照していない頂点は描かれないので比べない。
+// 地物が下位領域より前に来るのが正しい）。材料の錨は参照する頂点だけを持つので、重ねた頂点表そのもの
+// （id と座標の全部）も比べる。
 //
 // 年は、揃える前と後の両方の錨の境（始まりと終わり）を全部見る。境のあいだは状態が変わらない。
 //
@@ -173,6 +174,17 @@ function buildHistories(plan: Plan): FeatureHistory[] {
   return rootHistories;
 }
 
+/** その年の頂点表（全部の系列のその年の錨の頂点表を、系列の並びの順に重ねて後勝ち）: id → 座標。 */
+function vertexTableAt(histories: readonly FeatureHistory[], time: TimePoint): [string, string][] {
+  const vertices = new Map<string, string>();
+  for (const h of histories) {
+    const r = resolveAt(h.series, time, CAL);
+    if (r.kind !== 'present') continue;
+    for (const v of r.entry.anchor.snapshot.vertices.byId.values()) vertices.set(String(v.id), JSON.stringify(v.coordinate));
+  }
+  return [...vertices.entries()].sort();
+}
+
 /** その年の見え方: 地物 id → 中身と参照する頂点の座標（重ねた頂点表から後勝ちで引く）。 */
 function visibleAt(histories: readonly FeatureHistory[], time: TimePoint): Map<string, string[]> {
   const features: Feature[] = [];
@@ -221,6 +233,8 @@ describe('liftRecordsToOwnSeries — 揃えても、どの年の見え方も変�
           const a = visibleAt(before, t);
           const b = visibleAt(after, t);
           expect([...b.entries()].sort()).toEqual([...a.entries()].sort());
+          // 材料の錨は参照する頂点だけを持つので、重ねた頂点表そのもの（id と座標の全部）も同じになる。
+          expect(vertexTableAt(after, t)).toEqual(vertexTableAt(before, t));
         }
         // 決まりを満たす: どの系列の錨にも持ち主だけ。
         for (const h of after) expect(guestIdsOf(h)).toEqual([]);

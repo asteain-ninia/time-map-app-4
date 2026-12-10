@@ -247,6 +247,61 @@ describe('liftRecordsToOwnSeries — 自分の系列とほかの錨に分かれ�
     expect(recordAt(histories, 'c', 175)?.attributes.name).toBe('c-150');
     for (const h of histories) expect(guestIdsOf(h)).toEqual([]);
   });
+
+  it('足す記録の途中に、持ち主の載っていない自分の系列の錨が始まっても、その年から隠れない', () => {
+    // c の自分の系列: 100〜150 年と、300 年からの持ち主の載っていない錨。P の錨は 150 年から c を
+    // 載せている（終わり無し）。足した記録を切らずに置くと、300 年から c の空の錨が効いて c が消える。
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const before: FeatureHistory[] = [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            entry('P-100', 100, [p.feature], p.vertices),
+            entry('P-150', 150, [p.feature, renamed(c.feature, 'c-150')], [...p.vertices, ...c.vertices]),
+          ],
+        },
+      },
+      {
+        featureId: fid('c'),
+        series: { entries: [entry('c-100', 100, [c.feature], c.vertices, 150), entry('c-300', 300, [], [])] },
+      },
+    ];
+    expect(recordAt(before, 'c', 350)?.attributes.name).toBe('c-150');
+    const { histories, discarded } = liftRecordsToOwnSeries(before, CAL);
+    expect(discarded).toBe(0);
+    expect(recordAt(histories, 'c', 175)?.attributes.name).toBe('c-150');
+    expect(recordAt(histories, 'c', 350)?.attributes.name).toBe('c-150');
+    for (const h of histories) expect(guestIdsOf(h)).toEqual([]);
+  });
+
+  it('置き換える自分の系列の錨に載っていた、自分の系列を持たない居候も失わない', () => {
+    // 上の形で、c の 300 年の錨（c は載っていない）に、自分の系列を持たない g が載っている。
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const g = leafTile('g', 50, 0, 10, 10);
+    const before: FeatureHistory[] = [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            entry('P-100', 100, [p.feature], p.vertices),
+            entry('P-150', 150, [p.feature, c.feature], [...p.vertices, ...c.vertices]),
+          ],
+        },
+      },
+      {
+        featureId: fid('c'),
+        series: { entries: [entry('c-100', 100, [c.feature], c.vertices, 150), entry('c-300', 300, [g.feature], g.vertices)] },
+      },
+    ];
+    const { histories } = liftRecordsToOwnSeries(before, CAL);
+    expect(recordAt(histories, 'g', 350)).toBeDefined();
+    expect(recordAt(histories, 'c', 350)).toBeDefined();
+    expect(startsOf(historyOf(histories, 'g'))).toEqual([300]);
+    for (const h of histories) expect(guestIdsOf(h)).toEqual([]);
+  });
 });
 
 describe('liftRecordsToOwnSeries — もう一度揃えても何も変わらない', () => {

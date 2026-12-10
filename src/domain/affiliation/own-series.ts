@@ -143,6 +143,30 @@ function withoutFeatures(entry: AnchorEntry, drop: ReadonlySet<FeatureId>): Anch
 
 // --- 自分の系列を持つ地物の記録をまとめる -------------------------------------
 
+/**
+ * 区間を、自分の系列の錨の始まりで切る。覆っていない年の途中に、持ち主の載っていない錨が始まっていると、
+ * 足した錨がその錨に隠される（その年から、効く錨がそちらに替わる）。始まりで切っておけば、足した片が同じ
+ * 始まりの錨を置き換える（`normalizeSeries` は同じ始まりの錨のうち後に渡したものを残す）。
+ */
+function cutAtEntryStarts(
+  pieces: readonly TimeInterval[],
+  entries: readonly AnchorEntry[],
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const out: TimeInterval[] = [];
+  for (const piece of pieces) {
+    let start = piece.start;
+    for (const e of entries) {
+      if (compare(e.start, start, calendar) <= 0) continue;
+      if (piece.end !== null && compare(e.start, piece.end, calendar) >= 0) continue;
+      out.push({ start, end: e.start });
+      start = e.start;
+    }
+    out.push({ start, end: piece.end });
+  }
+  return out;
+}
+
 /** {@link mergeRecordsIntoOwnSeries} の結果。 */
 export interface MergeIntoOwnSeriesResult {
   readonly histories: readonly FeatureHistory[];
@@ -181,6 +205,8 @@ function ownSeriesIndex(histories: readonly FeatureHistory[]): ReadonlyMap<Featu
  *   比べない。
  * - 足した記録の頂点は、写し元の錨から「その地物が参照する分だけ」を持って行く。写し元の錨では
  *   参照されなくなった頂点を剪定する。
+ * - 覆っていない年の途中に、自分の系列の持ち主の載っていない錨が始まるなら、その始まりで切って足す
+ *   （足した片が、同じ始まりのその錨を置き換える。切らないと、その年から足した記録が隠れる）。
  * - 足した錨は自分の系列の位置に入る（写し元の直後ではない）。頂点の座標が系列のあいだで食い違う
  *   データでは、後勝ちの勝ち負けが変わりうる。
  *
@@ -240,9 +266,10 @@ export function mergeRecordsIntoOwnSeries(
         if (end !== null && compare(entry.start, end, calendar) >= 0) continue; // 効いていない錨
         const record: TimeInterval = { start: entry.start, end };
         const uncovered = subtractIntervals([record], coveredOf(f.id, own), calendar);
+        const pieces = cutAtEntryStarts(uncovered, own.series.entries, calendar);
         const store = pruneVertexStore(entry.anchor.snapshot.vertices, [f]);
         const list = additions.get(targetIndex) ?? [];
-        for (const piece of uncovered) {
+        for (const piece of pieces) {
           list.push(
             createAnchorEntry(
               createAnchor(deriveAnchorId(f.id, piece.start), createAnchorSnapshot([f], store)),
@@ -377,9 +404,9 @@ function collapseRecords(
  * **居候を全部、自分の系列へ移す**（B58 の揃える関数。決まり「錨には、その系列の持ち主の地物だけが
  * 載る」を満たす形にする）。`isSource` で、居候を外す系列を絞れる（既定は全部の系列）。
  *
- * 1. 既に自分の系列を持つ居候は {@link mergeRecordsIntoOwnSeries} でまとめる（B238 の形）。
- * 2. 自分の系列を持たない居候は `materializeOwnSeries` で起こす。起こした系列は写し元の系列の直後に
+ * 1. 自分の系列を持たない居候は `materializeOwnSeries` で起こす。起こした系列は写し元の系列の直後に
  *    置く（頂点の後勝ちを保つ）。
+ * 2. 既に自分の系列を持つ居候は {@link mergeRecordsIntoOwnSeries} でまとめる（B238 の形）。
  * 3. 移した錨を畳む（決めごと c）。
  *    - 下位領域の側: 起こした写しと、自分の系列へ足した錨のうち、前の錨と中身が同じもの。
  *    - 上位領域の側: 自分は変わらず居候だけが変わった錨（{@link sourceSideCollapsible}）。
@@ -396,20 +423,21 @@ export function liftRecordsToOwnSeries(
 ): LiftRecordsResult {
   const sources = histories.filter((h) => isSource(h) && guestIdsOf(h).length > 0);
   if (sources.length === 0) return { histories, createdIds: [], mergedIds: [], discarded: 0 };
-  const sourceSet = new Set<FeatureHistory>(sources);
-  const fromSource = (h: FeatureHistory): boolean => sourceSet.has(h);
+  const sourceIds = new Set<FeatureId>(sources.map((h) => h.featureId));
 
   const collapsibleSource = sourceSideCollapsible(sources);
   const owned = new Set<FeatureId>(histories.map((h) => h.featureId));
   const withoutOwn: FeatureId[] = [];
   for (const h of sources) for (const id of guestIdsOf(h)) if (!owned.has(id)) withoutOwn.push(id);
 
-  const merged = mergeRecordsIntoOwnSeries(histories, fromSource, calendar);
-  const created = materializeOwnSeries(merged.histories, withoutOwn, calendar);
+  // 起こすのを先にする。まとめる処理は、足した片で自分の系列の持ち主の載っていない錨を置き換えることが
+  // あり、その錨にまだ起こしていない居候が載っていると、その記録が先に消える。
+  const created = materializeOwnSeries(histories, withoutOwn, calendar);
   const createdSet = new Set<FeatureId>(created.materializedIds);
+  const merged = mergeRecordsIntoOwnSeries(created.histories, (h) => sourceIds.has(h.featureId), calendar);
 
   const collapsed = collapseRecords(
-    created.histories,
+    merged.histories,
     (h, e) =>
       createdSet.has(h.featureId) ||
       merged.addedAnchors.has(e.anchor) ||
