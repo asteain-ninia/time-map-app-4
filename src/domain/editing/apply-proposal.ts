@@ -2373,7 +2373,18 @@ function materializeDestinationDirectDomain(
   });
   if (result.kind === 'failed') {
     const { at, leaf, stage, contact } = result.failure;
-    throw new AffiliationDirectDomainError(destinationId, featureDisplayName(leaf), at, stage, contact, options.operation);
+    // 作れなかった区間が確定の年に始まるなら、いま画面に出ている年の形の話（確定の年に下位領域を得るので、行き先の
+    // 錨は確定の年で割られ、その片の始まりが確定の年になる）。断りの文が年を言い分けられるように持たせる（B198 の (2)）。
+    const atCommitYear = compareTime(at, anchorTime, calendar) === 0;
+    throw new AffiliationDirectDomainError(
+      destinationId,
+      featureDisplayName(leaf),
+      at,
+      stage,
+      contact,
+      options.operation,
+      atCommitYear,
+    );
   }
   if (!options.promoted) return result.kind === 'materialized' ? result.project.histories : histories;
   if (
