@@ -209,12 +209,15 @@ describe('分割 — 一直線上の元の頂点を片に戻す（継ぎ目の�
   const A_M = leaf('A', ['a0', 's1', 'm', 's2', 'a3']);
   const A_M_V = [...A_V, M];
 
-  it('対照: 集合演算だけでは、共有辺の中点（一直線上の頂点）が片から落ちる', () => {
+  it('下見の片（checkSplittable）も、集合演算が消した共有辺の中点（一直線上の頂点）を持つ', () => {
+    // 集合演算は中点を消すが、`checkSplittable` が長い辺の有無によらず元の頂点を片の辺へ戻すので、
+    // 下見の片も確定の片と同じ頂点を持つ（B279・B280 と同じ決まり。以前は下見の片には無く、確定の
+    // `executeSplit` だけが戻していた）。
     const store = createVertexStore(A_M_V);
     const check = checkSplittable(A_M, store, createOpenKnifeLine([c(5, -1), c(5, 11)]));
     if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error('分けられない線');
     const coords = (check.pieces ?? []).flatMap((p) => p.area.flat(2));
-    expect(coords.some((p) => p.lon === 10 && p.lat === 5)).toBe(false);
+    expect(coords.some((p) => p.lon === 10 && p.lat === 5)).toBe(true);
   });
 
   it('executeSplit は、どの片にも無い元の頂点を、それが乗る片の辺へ戻す', () => {
@@ -263,6 +266,31 @@ describe('分割 — 一直線上の元の頂点を片に戻す（継ぎ目の�
         expect(idAt(after, 'B', 0, c(10, 5))).toBe('m');
       });
     }
+  }
+});
+
+describe('分割 — 切り口が一直線上の共有頂点のすぐ横を通っても、片がその頂点を引く', () => {
+  // 線 y=5+k 目盛りは、共有辺の中点 m=(10,5) の k 目盛り北で共有辺を横切る。切り口の点と m の間は
+  // k 目盛りしかない。集合演算は m を消すので、戻さないと B だけが m を引く T 字になり、後で m を
+  // 動かすと隙間ができる。戻すと 1〜2 目盛りの短い辺ができるが、長さ 0 ではないので保存できる。
+  const A_M = leaf('A', ['a0', 's1', 'm', 's2', 'a3']);
+  const B_M = leaf('B', ['b1', 'b2', 's2', 'm', 's1']);
+  for (const k of [1, 2]) {
+    it(`切り口が m の ${String(k)} 目盛り横: 分けたあと T 字 0、m は片と隣が同じ id で引く`, () => {
+      const root = project([
+        history('A', [[0, [A_M], [...A_V, M]]]),
+        history('B', [[0, [B_M], [...B_V, M]]]),
+      ]);
+      const y = 5 + k * 1e-7;
+      const after = splitAt(root, 'A', 1500, [c(-1, y), c(11, y)]);
+      expect(tJunctions(after, 1500)).toEqual([]);
+      expect(idSplits(after, 1500)).toEqual([]);
+      const pieceWithM = leavesAt(after, 1500).find(
+        (p) => p.feature.id !== asFeatureId('B') && idAt(after, String(p.feature.id), 1500, c(10, 5)) !== undefined,
+      );
+      expect(pieceWithM).toBeDefined();
+      expect(idAt(after, String(pieceWithM!.feature.id), 1500, c(10, 5))).toBe(idAt(after, 'B', 1500, c(10, 5)));
+    });
   }
 });
 

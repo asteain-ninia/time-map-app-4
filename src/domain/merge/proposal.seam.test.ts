@@ -213,12 +213,18 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
     //     体のまま結果地物が引く (B136。以前は周期同一の新頂点へ remap していた)。整列前は
     //     新頂点が 190° で格納され、−170° 角の旧頂点が coordKey 不一致で取りこぼされていた
     //     (FR-95 取りこぼし。今の形では「元の id を引かず新しい id になる」として現れる)。
+    //     継ぎ目の端 (±180,0)・(±180,10) は、和の南北の辺の一直線上に乗るので集合演算が消すが、
+    //     長い辺の有無によらず元の頂点を戻す (B279) ので、結果地物の辺に残る。周期同一の 2 点は
+    //     先に出た a の id で引き、b の id はそこへ畳む対応になる。合わせて 6 つの旧頂点を引く。
     const resultLeaf = proposal.nextFeatures.find((f) => f.id === proposal.resultFeatureId);
     if (resultLeaf?.kind !== 'leaf') throw new Error('結果は末端');
     const cited = new Set(resultLeaf.shape.rings.flatMap((r) => r.vertexIds));
     const oldIds = [...a.feature.shape.rings, ...b.feature.shape.rings].flatMap((r) => r.vertexIds);
-    expect(oldIds.filter((id) => cited.has(id)).length).toBe(4);
-    expect(proposal.vertexRemap.size).toBe(0);
+    expect(oldIds.filter((id) => cited.has(id)).length).toBe(6);
+    expect([...proposal.vertexRemap].map(([from, to]) => `${String(from)}→${String(to)}`).sort()).toEqual([
+      'b-v0→a-v1',
+      'b-v3→a-v2',
+    ]);
   });
 
   it('シームから離れた通常 2 末端の結合は不変 (整列は恒等; 非隣接は飛び地で全片採用)', () => {

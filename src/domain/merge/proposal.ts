@@ -29,8 +29,8 @@ import { createBasicAttributes, envelopeOfPeriods, type BasicAttributes, type Co
 import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinate } from '../geo/index';
 import {
   countLongEdgesInMultiPolygon,
+  restoreDroppedPoints,
   subdivideLongEdges,
-  withDroppedPointsRestored,
 } from '../geo/long-edge';
 import { vertexCoordKey } from '../vertex-weld';
 import { union, BOOLEAN_OP_STATUS } from '../geometry/boolean-ops';
@@ -298,7 +298,8 @@ function unionLeafShapes(
 ):
   | { readonly ok: true; readonly area: GeoMultiPolygon }
   | { readonly ok: false } {
-  // 和が消した一直線上の頂点を挿し直す候補（対象の末端が引く頂点の座標）。
+  // 和が消した一直線上の頂点を挿し直す候補（対象の末端が引く頂点の座標）。長い辺の有無によらず毎回戻す。
+  // 結合の主体どうしの境の端にある角を隣も引いていると、消えたままでは隣との共有が切れる（B279）。
   const keepPoints: WorldCoordinate[] = [];
   for (const vid of collectLeafVertexIds(forest, leafIds)) {
     const vertex = getVertex(store, vid);
@@ -328,7 +329,7 @@ function unionLeafShapes(
     const ref = acc.length > 0 ? referenceLonForMultiPolygon(kept) : referenceLonForMultiPolygon(area);
     const merged = union(alignMultiPolygon(kept, ref), alignMultiPolygon(area, ref));
     if (merged.status === BOOLEAN_OP_STATUS.Rejected) return { ok: false };
-    acc = withDroppedPointsRestored([merged.result], keepPoints)[0]!;
+    acc = restoreDroppedPoints(merged.result, keepPoints);
   }
   return { ok: true, area: acc };
 }
