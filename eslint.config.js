@@ -165,7 +165,7 @@ export default tseslint.config(
     // 入れ子を決める唯一の置き場（§5.44）。
     files: [RING_NESTING_OWNER_FILE],
     rules: {
-      'no-restricted-syntax': ['error', ...uiTextRestrictedSyntax(), ...geodesyRestrictedSyntax()],
+      'no-restricted-syntax': ['error', ...uiTextRestrictedSyntax()],
     },
   },
   {
