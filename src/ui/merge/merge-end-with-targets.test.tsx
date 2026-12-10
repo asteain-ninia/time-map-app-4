@@ -16,7 +16,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
-import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
+import {
+  CREATE_TERMINAL,
+  parentCreateWithTerminal,
+  parentExisting,
+  parentNone,
+  type ParentDecision,
+} from '../../domain/affiliation/decision';
 import { featurePresence } from '../../domain/affiliation/interval-edit';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
@@ -175,6 +181,8 @@ interface Done {
   readonly state: DomainProject;
   readonly undo: DomainProject;
   readonly redo: DomainProject;
+  /** 結果地物の id。 */
+  readonly resultId: string;
 }
 
 function idPorts(): MergeIdPorts {
@@ -189,7 +197,7 @@ function idPorts(): MergeIdPorts {
 interface MergeOptions {
   readonly laterAnchors?: MergeLaterAnchors;
   readonly decision?: ParentDecision;
-  /** 競合解決のダイアログが出たら、この地物を優先し結果地物を調整して解く。 */
+  /** 競合解決のダイアログが出ることを確かめ、この地物を優先し結果地物を調整して解く（出なければ投げる）。 */
   readonly resolveFor?: string;
 }
 
@@ -213,7 +221,8 @@ function merge(root: DomainProject, year: number, targetIds: readonly string[], 
   const edit = toMergeEditProposal(proposal.proposal, t);
   const binding = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
   let res = binding.startProcess(edit);
-  if (options.resolveFor !== undefined && res.status === PROCESS_STATUS.ConflictsPending) {
+  if (options.resolveFor !== undefined) {
+    if (res.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合解決のダイアログが出ない: ${res.status}`);
     const priority = fid(options.resolveFor);
     res = binding.applyResolutionsFor(edit)(
       res.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: proposal.proposal.resultFeatureId })),
@@ -222,7 +231,7 @@ function merge(root: DomainProject, year: number, targetIds: readonly string[], 
   if (res.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${res.status}`);
   const undo = res.command.undo(res.state).state;
   const redo = res.command.redo(undo).state;
-  return { before: root, state: res.state, undo, redo };
+  return { before: root, state: res.state, undo, redo, resultId: String(proposal.proposal.resultFeatureId) };
 }
 
 /** 確定の後の共通の確かめ（検査・保存の前の検査・取り消し・やり直し・開き直し）。 */
@@ -335,8 +344,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
    * 国 N（州 P）と国 R（州 S）。どれも自分の歴史を持つ。`nEnd`・`rEnd` 年に国を「この年に終わったことにする」で
    * 終わらせる（州はその年から最上位で続く。B139）。
    *
-   * 合体すると、州の後の年の錨も上位領域が結果地物に変わる（B218 の引き継ぎ）。国が終わって最上位になっただけの錨は
-   * 中身が同じと読むので、州は国の終わりの後も結果地物の下に居る。結果地物が終わる年から最上位になる。
+   * 合体すると、州の後の年の錨も上位領域が結果地物に変わる（B218 の引き継ぎ。`affiliation/parent-carry.ts` の
+   * `planParentCarry` は、元の上位領域が居ない年に最上位になっただけの錨を所属の変更と読まずに引き継ぐ）ので、州は国の
+   * 終わりの後も結果地物の下に居る。結果地物が終わる年から最上位になる。
    */
   function twoCountries(nEnd: number | null, rEnd: number | null, under?: string): DomainProject {
     const hs: FeatureHistory[] = [
@@ -463,4 +473,33 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expect(parentAt(done.state, 'S', 1800)).toBeUndefined();
     expectSettled(done, [1300, 1500, 1800]);
   });
+
+  for (const [label, terminal] of [
+    ['最上位に新しく作る上位領域', { kind: CREATE_TERMINAL.NewTop }],
+    ['連合 F の下に新しく作る上位領域', { kind: CREATE_TERMINAL.ExistingTop, topId: fid('F') }],
+  ] as const) {
+    it(`結果地物を${label}の下に置く: 新しい上位領域も結果地物と同じ 1800 年に消える`, () => {
+      // 連合 F（郡 C だけを持つ）は合体と関係なく続く。
+      let root = project([
+        leafHist('A', 0, [[0, null]]),
+        leafHist('B', 10, [[0, null]]),
+        hist('F', [[0, null, [aggregate('F', ['C'])], []]]),
+        leafHist('C', 40, [[0, null]], 'F'),
+      ]);
+      root = endHere(root, 'A', 1500);
+      root = endHere(root, 'B', 1800);
+      expect(incons(root)).toEqual([]);
+      const done = merge(root, 1300, ['A', 'B'], { decision: parentCreateWithTerminal({ name: '新' }, terminal) });
+      const created = parentAt(done.state, done.resultId, 1300);
+      if (created === undefined) throw new Error('新しい上位領域が無い');
+      expect(spans(done.state, done.resultId)).toEqual(['1300-1800']);
+      expect(childrenOf(done.state, created, 1300)).toEqual([done.resultId]);
+      expect(spans(done.state, created)).toEqual(['1300-1800']);
+      if (terminal.kind === CREATE_TERMINAL.ExistingTop) {
+        expect(childrenOf(done.state, 'F', 1300)).toEqual(['C', created].sort());
+        expect(childrenOf(done.state, 'F', 1800)).toEqual(['C']);
+      }
+      expectSettled(done, [1300, 1500, 1800]);
+    });
+  }
 });
