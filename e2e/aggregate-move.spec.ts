@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import { SYNTHETIC_MOVE_IDS as IDS } from '../src/ui/e2e/synthetic-project';
+import { REPAIR_STRINGS } from '../src/ui/file-ops/strings';
 import { APP_STRINGS } from '../src/ui/shell/strings';
 import { RING_BREAK_PHRASE_TEXT } from '../src/ui/strings';
 import {
@@ -211,11 +212,25 @@ test.describe('［動かす］で集約地物を引く', () => {
       const loading = loadProject(page, target);
       expect(await loading).toBe('loaded');
       await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
+      // 開くときに、上位領域の歴史の錨に書かれた下位領域の記録を、下位領域ごとの歴史の錨へ移す（B58 の段階 2 の
+      // 前半）。合成データ（読み込みの検査を通さずに載せる）は、地方・州 A・州 B・州 D を連邦の錨に、封じられた
+      // 州を封じられた連合の錨に書いているので、この 5 件が自分の歴史を持つ。どの年の見え方も変わらない
+      // （下の形の比べ）。
+      await expect(page.getByTestId(STATUS)).toContainText(REPAIR_STRINGS.movedToOwnSeries(5));
+      const reopened = await projectStats(page);
+      expect(reopened.historyCount).toBe(stats.historyCount + 5);
       await jumpToYear(page, 1200);
       expect(await shapes(page)).toEqual(after);
       await jumpToYear(page, 1000);
       expect(await shapes(page)).toEqual(before);
-      expect((await projectStats(page)).anchorCount).toBe(stats.anchorCount + 2);
+      // 1500 年の錨へ引き継いだ形も、開き直した後に残る。
+      await jumpToYear(page, 1500);
+      expect(await shapes(page)).toEqual(at1500);
+      // 錨の数は、引いた分の 2 本（連邦 1200・州 C 1200）に、揃えた分の差し引き 6 本が足される:
+      // 地方 1 本（1000。1500 は中身が同じなので畳む）・州 A 2 本（1000・1200。1500 は 1200 と同じなので畳む）・
+      // 州 B 2 本（同じ）・州 D 1 本（1500）・封じられた州 1 本（1000）の 7 本を起こし、連邦の 1200 の錨は
+      // 連邦自身が変わらず下位領域だけが変わった錨なので 1000 の錨へ畳む（-1）。合計 12 → 18。
+      expect(reopened.anchorCount).toBe(stats.anchorCount + 2 + 6);
     } finally {
       await app.close();
       rmSync(workDir, { recursive: true, force: true });

@@ -16,7 +16,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { COMMAND_LABEL_TEXT } from '../src/ui/shell/command-result-strings';
-import { OVERWRITE_STRINGS } from '../src/ui/file-ops/strings';
+import { OVERWRITE_STRINGS, REPAIR_STRINGS } from '../src/ui/file-ops/strings';
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 
 import { commitOneFace, enterEditMode, launchApp, launchAppWithProject } from './helpers';
@@ -204,7 +204,13 @@ test.describe('実データのコピーを開いてから上書き保存する�
       await expect(page.getByTestId('app-identity-file')).toHaveText(REAL_DATA_FILE);
       expect(await page.title()).toBe(`gimoza — デーレ界 — ${REAL_DATA_FILE}`);
 
-      // 読み込み直後は clean なので未保存の印は無い。
+      // 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を、下位領域ごとの歴史の錨へ移し、
+      // 件数を 1 回言う（B58 の段階 2 の前半）。実データでは 86 件（単体の
+      // src/ui/file-ops/load-own-series-real-data.test.ts が同じファイルで数える）。
+      await expect(page.getByTestId('statusbar-result')).toContainText(
+        REPAIR_STRINGS.movedToOwnSeries(86),
+      );
+      // 揃えても未保存の印は付けない（修復して開いたときと同じ決まり）。
       await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
       // ③ このセッションではまだ保存していない。読み込んだ先への上書きはまだ確認して
       // いないので、自動保存も待機中である（A4-a: 確認前の宛先には 1 バイトも書かない）。
@@ -212,11 +218,19 @@ test.describe('実データのコピーを開いてから上書き保存する�
         '未保存（自動保存は待機中）',
       );
 
-      // --- 変更が無ければ書かない（バグ狩り 2026-11-08-3 の 1-5）。確認も出さない ---------
+      // --- 揃えて開いたので、何も編集していなくても Ctrl+S は揃えた形を書こうとする -------------
+      // 揃えた中身はファイルの中身と違うので、「変更はありません」で省かない（B58）。開いたファイルへの
+      // このセッションで初めての上書きなので、上書きの確認が出る。やめればファイルは 1 バイトも動かない。
+      // 所有者に聞いている件（揃えて開いた後の最初の上書き保存で、上書きの確認が出てよいか）の答えで、
+      // この期待は変わりうる。
       await page.keyboard.press('Control+s');
-      await expect(page.getByTestId('statusbar-result')).toContainText(OVERWRITE_STRINGS.noChanges);
+      await expect(page.getByTestId('overwrite-dialog')).toBeVisible();
+      await expect(page.getByTestId('overwrite-path')).toContainText(workingCopy);
+      await page.getByTestId('overwrite-cancel').click();
       await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
+      await expect(page.getByTestId('statusbar-result')).toContainText('ファイルは変わっていません');
       expect(statSync(workingCopy).mtimeMs).toBe(copyBefore.mtimeMs);
+      await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
 
       // 設定でプロジェクト名を変えて、未保存の変更を作る。
       await renameProject(page, 'デーレ界（上書きの確かめ）');
@@ -250,6 +264,15 @@ test.describe('実データのコピーを開いてから上書き保存する�
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
       await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
+
+      // --- 書いた後は、変更が無ければ書かない（バグ狩り 2026-11-08-3 の 1-5）。確認も出さない ---------
+      // 開いた直後は揃えた分がファイルと違うので見られない。書いた後の中身で確かめる。
+      await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
+      const savedOnce = statSync(workingCopy).mtimeMs;
+      await page.keyboard.press('Control+s');
+      await expect(page.getByTestId('statusbar-result')).toContainText(OVERWRITE_STRINGS.noChanges);
+      await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
+      expect(statSync(workingCopy).mtimeMs).toBe(savedOnce);
     } finally {
       await app.close();
       rmSync(workDir, { recursive: true, force: true });
