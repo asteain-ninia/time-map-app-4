@@ -218,22 +218,22 @@ function detectMissingVertices(scopes: readonly SnapshotScope[], atTime: TimePoi
 export const HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT = 'direct-domain-parent-absent';
 
 /**
- * (b) の階層の検査。年の断面に居ない上位領域を指す記録（`dangling-parent`）は、**読む側でその年は最上位と読む**ので
- * 食い違いと言わない（B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む」。読み方は
+ * (b) の階層の検査。年の断面に居ない上位領域を指す記録は、**読む側でその年は最上位と読む**ので食い違いと言わない
+ * （B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む」。読み方は
  * `hierarchy/effective-parent.ts`）。言うのは次の 2 つだけ。
- * - 指す上位領域が**どの年にも存在しない**（`everPresent` に無い）: 本当に壊れた参照。`dangling-parent` のまま。
- * - 指しているのが印のある直轄領: {@link HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT}。
- *
- * 断面の述語（`hierarchy/validate.ts` の `checkDanglingParents`。この断面に居ない上位領域）は変えず、ここで振り分ける。
+ * - 指す上位領域が**どの年にも存在しない**（`everPresent` に無い）: 本当に壊れた参照（`dangling-parent`）。判定は
+ *   断面の検査（`hierarchy/validate.ts` の `checkDanglingParents`）に `everPresent` を渡して行う。所属変更の確定の前の
+ *   検査と削除の判定も同じ 1 本を通る（教訓 §5.44）。
+ * - 上位領域がその年に存在しない、印のある直轄領: {@link HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT}（読み込みの検査
+ *   だけが言う。直轄領は上位領域の土地の残りなので、上位領域が存在しない年には存在しない）。
  */
 function detectTreeTopology(
   features: readonly Feature[],
   atTime: TimePoint,
   everPresent: ReadonlySet<FeatureId>,
 ): Inconsistency[] {
-  const result = validateHierarchy(features, { flagEmptyAggregates: false });
+  const result = validateHierarchy(features, { flagEmptyAggregates: false, presentInSomeYear: everPresent });
   const out: Inconsistency[] = [];
-  let byId: Map<FeatureId, Feature> | undefined;
   for (const v of result.violations) {
     // Only topology kinds here; aggregate-shape is handled by (e).
     if (
@@ -242,26 +242,42 @@ function detectTreeTopology(
     ) {
       continue;
     }
-    let detail: string = v.kind;
-    if (v.kind === HIERARCHY_VIOLATION.DanglingParent) {
-      byId ??= new Map(features.map((f) => [f.id, f]));
-      const head = v.featureIds[0];
-      const feature = head === undefined ? undefined : byId.get(head);
-      const parentId = feature?.parentId;
-      if (feature !== undefined && parentId !== undefined && everPresent.has(parentId)) {
-        if (!isDirectDomainLeaf(feature)) continue;
-        detail = HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT;
-      }
-    }
     out.push({
       kind: INCONSISTENCY.TreeTopology,
       featureIds: v.featureIds,
       featureNames: namesOf(features, v.featureIds),
       atTime,
-      detail,
+      detail: v.kind,
     });
   }
+  out.push(...detectDirectDomainsParentAbsent(features, atTime, everPresent));
   out.push(...detectPointLineParents(features, atTime));
+  return out;
+}
+
+/**
+ * 上位領域がその年の断面に居ない（どこかの年には存在する）、印のある直轄領。どの年にも存在しない上位領域を指す
+ * 直轄領は `dangling-parent` として先に言うので、ここでは言わない。
+ */
+function detectDirectDomainsParentAbsent(
+  features: readonly Feature[],
+  atTime: TimePoint,
+  everPresent: ReadonlySet<FeatureId>,
+): Inconsistency[] {
+  let present: Set<FeatureId> | undefined;
+  const out: Inconsistency[] = [];
+  for (const f of features) {
+    if (!isDirectDomainLeaf(f) || f.parentId === undefined || !everPresent.has(f.parentId)) continue;
+    present ??= new Set(features.map((x) => x.id));
+    if (present.has(f.parentId)) continue;
+    out.push({
+      kind: INCONSISTENCY.TreeTopology,
+      featureIds: [f.id],
+      featureNames: namesOf(features, [f.id]),
+      atTime,
+      detail: HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
+    });
+  }
   return out;
 }
 
