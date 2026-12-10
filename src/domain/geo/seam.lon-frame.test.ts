@@ -79,6 +79,15 @@ describe('commonLonFrame: 面の集まりに共通の経度の基準', () => {
     expect(commonLonFrame([area(100, 220), area(220, 340), area(-20, 100)]).wraps).toBe(true);
   });
 
+  it('格子に乗らない座標で接する面のあいだにも区間を作らない（端を別々に丸める）', () => {
+    // B148 より前に保存したファイルの頂点は、量子化の格子（1e-7 度）に乗らないまま読み込まれる。
+    // 西の片の終わりと東の片の始まりは同じ座標 10.00000006。始まりと幅を別々に丸めると、西の
+    // 終わりが 10.0000000、東の始まりが 10.0000001 になり、偽の切れ目になる。
+    const areas = [area(0.00000004, 10.00000006), area(10.00000006, 20), area(20, 140), area(140, 260), area(260, 360.00000004)];
+    expect(commonLonFrame(areas).wraps).toBe(true);
+    expect(commonLonFrame([...areas].reverse()).wraps).toBe(true);
+  });
+
   it('1 枚で一周する面と、極を覆う面は一周とする', () => {
     expect(commonLonFrame([area(-180, 180, -90, -65), area(0, 10)])).toEqual({ ref: 0, wraps: true });
     expect(commonLonFrame([area(-180, 180, 65, 90)])).toEqual({ ref: 0, wraps: true });

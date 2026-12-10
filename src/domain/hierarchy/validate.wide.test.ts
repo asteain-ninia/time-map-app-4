@@ -320,6 +320,27 @@ describe('下位領域の並びによらず、同じ答えを出す（B231）', 
     }
   });
 
+  it('格子に乗らない座標（B148 より前のファイル）で接する升目の、囲まれた隙間を見落とさない', () => {
+    // 上下の列は同じ座標 10.00000006 で東西に分かれ、中段の真ん中（経度 5〜15）が空いている。
+    // 離れた所の葉 3 つで経度の残り（20〜360.00000004）を覆うので、下位領域の全体は一周する。
+    const cut = 10.00000006;
+    const west = 0.00000004;
+    const children: Child[] = [
+      { id: 'sw', outer: box(west, 0, cut, 10) },
+      { id: 'se', outer: box(cut, 0, 20, 10) },
+      { id: 'nw', outer: box(west, 20, cut, 30) },
+      { id: 'ne', outer: box(cut, 20, 20, 30) },
+      { id: 'mw', outer: box(west, 10, 5, 20) },
+      { id: 'me', outer: box(15, 10, 20, 20) },
+      { id: 'far1', outer: box(20, -50, 140, -40) },
+      { id: 'far2', outer: box(140, -50, 260, -40) },
+      { id: 'far3', outer: box(260, -50, 360 + west, -40) },
+    ];
+    expectEveryOrder(children, GAP);
+    // 真ん中を埋めれば隙間でない。
+    expectEveryOrder([...children, { id: 'mid', outer: box(5, 10, 15, 20) }], 'ok');
+  });
+
   it('1 枚で一周する面（南極大陸）は、赤道の小国と並べても、湖があっても隙間でない', () => {
     const antarctica = strip(-180, -90, 180, -65);
     const small = { id: 'x', outer: box(0, 0, 10, 10) };

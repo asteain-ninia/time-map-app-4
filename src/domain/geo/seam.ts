@@ -588,9 +588,12 @@ export function commonLonFrame(
         if (c.lon < min) min = c.lon;
         if (c.lon > max) max = c.lon;
       }
-      const width = quantizeScalar(max - min);
+      // 両端をそれぞれ格子へ丸めてから幅を取る。始まりと幅を別々に丸めると、格子に乗らない座標
+      // （B148 より前に保存したファイルの頂点）で接する片の、終わりと始まりが 1 目盛りずれる。
+      const qMin = quantizeScalar(min);
+      const width = quantizeScalar(quantizeScalar(max) - qMin);
       if (width >= LONGITUDE_PERIOD) return { ref: 0, wraps: true };
-      const start = quantizeScalar(wrapLonDeg(min));
+      const start = quantizeScalar(wrapLonDeg(qMin));
       intervals.push({ start, end: quantizeScalar(start + width) });
     }
   }
