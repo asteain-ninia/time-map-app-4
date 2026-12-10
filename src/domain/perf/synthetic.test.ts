@@ -70,14 +70,12 @@ describe('generateSyntheticProject — scale (NFR 5.2 / 受け入れ基準 2)', 
 
   it('full 5,000×10 scale: object count is exact and mean anchors == 10', () => {
     const project = generateSyntheticProject();
-    // Each generated object yields exactly one history (aggregates absorb their
-    // children INTO the aggregate history, so the history count equals the object
-    // count minus the children they absorbed). The total ANCHOR mean over the
+    // Each generated object yields exactly one history (aggregates and their
+    // children each keep their own history). The total ANCHOR mean over the
     // produced histories must remain 10 (NFR 5.2).
     const totalAnchors = totalAnchorCount(project);
     const mean = totalAnchors / project.histories.length;
     expect(mean).toBeCloseTo(PERF_SCALE.meanAnchorsPerFeature, 1);
-    // The project is non-trivial (thousands of histories) at the NFR scale.
-    expect(project.histories.length).toBeGreaterThan(1000);
+    expect(project.histories.length).toBe(PERF_SCALE.objectCount);
   });
 });

@@ -291,19 +291,21 @@ export function generateSyntheticProject(
         leafCells.set(id, cell);
         continue;
       }
-      // Rebuild the child leaves WITH the aggregate as parent, in their own cells,
-      // and put the whole group (children + aggregate) into the aggregate history.
-      const childFeatures: Feature[] = [];
-      const childVerts: ReturnType<typeof createVertex>[] = [];
+      // Rebuild the child leaves WITH the aggregate as parent, in their own cells.
+      // 錨には、その系列の持ち主の地物だけが載る（B58。技術方針 §6.15）ので、子は自分の系列を
+      // 持ったまま（錨の本数も同じ）親を指す形に作り直す。
       for (const childId of freeChildren) {
         const childCell = leafCells.get(childId)!;
         const built = buildLeaf(childId, childCell, false, false);
         const reparented = { ...built.feature, parentId: asFeatureId(id) } as Feature;
-        childFeatures.push(reparented);
-        childVerts.push(...built.vertices);
-        // Remove the standalone history we pushed earlier for this child.
         const idx = histories.findIndex((h) => h.featureId === asFeatureId(childId));
-        if (idx >= 0) histories.splice(idx, 1);
+        const childAnchors = histories[idx]!.series.entries.length;
+        histories[idx] = multiAnchorHistory(
+          childId,
+          [reparented],
+          createVertexStore(built.vertices),
+          childAnchors,
+        );
       }
       const aggregate = createAggregateFeature(
         asFeatureId(id),
@@ -311,10 +313,7 @@ export function generateSyntheticProject(
         STYLE,
         freeChildren.map((c) => asFeatureId(c)),
       );
-      const groupFeatures: Feature[] = [...childFeatures, aggregate];
-      histories.push(
-        multiAnchorHistory(id, groupFeatures, createVertexStore(childVerts), anchors),
-      );
+      histories.push(multiAnchorHistory(id, [aggregate], createVertexStore([]), anchors));
     }
   }
 
