@@ -323,6 +323,15 @@ export const PROPERTY_STRINGS = {
    */
   intervalSelfEnds: (year: string): string =>
     `${year}からは下位領域が 1 件も残らないので、この上位領域は${year}で終わります。`,
+  /**
+   * 同じく、その後の年に下位領域が入るので再び現れる（延ばした期間の途中だけ空の形。合体（結合）で終わった上位領域の
+   * 終わりを外し、上位領域を指したまま残る後の年の記録で下位領域が入る、など。hunt8 の新 1）。
+   */
+  intervalSelfEndsReturns: (year: string, returns: string): string =>
+    `${year}からは下位領域が 1 件も残らないので、この上位領域は${year}で終わり、${returns}から再び現れます。`,
+  /** 同じく、戻る年に形を持つ末端地物として現れる。 */
+  intervalSelfEndsReturnsAsLeaf: (year: string, returns: string): string =>
+    `${year}からは下位領域が 1 件も残らないので、この上位領域は${year}で終わり、${returns}から末端地物として再び現れます。`,
   intervalRestored: (count: number, names: string, year: string): string =>
     names === ''
       ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`

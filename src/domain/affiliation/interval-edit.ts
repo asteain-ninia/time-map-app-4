@@ -1224,8 +1224,6 @@ export function editFeatureInterval(
   if (!first.ok) return first;
   let base = first.value.histories;
   const queue: FeatureId[] = [...first.value.touchedParents];
-  /** 編集した地物自身が、延ばした期間の途中で下位領域を失って居なくなった年（5 回目の 1-1）。 */
-  const selfCascaded: CascadedEnd[] = [];
   /** 一緒に居なくなる区間を切った、ほかの集約地物（切った順）。 */
   const cutIds: FeatureId[] = [];
   // **編集した地物が居なくなる区間で下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくし、戻る年に
@@ -1273,9 +1271,6 @@ export function editFeatureInterval(
       );
       if (step.ok) {
         base = step.value.histories;
-        for (const cut of emptyParts) {
-          selfCascaded.push({ featureId, at: cut.start, whole: false, returnsAt: null, returnsAsLeaf: false });
-        }
         for (const p of step.value.touchedParents) queue.push(p);
       }
     }
@@ -1283,16 +1278,27 @@ export function editFeatureInterval(
   if (isAggregate) queue.push(featureId);
   const ended = endEmptiedTails(base, queue, calendar, histories);
   for (const c of ended.cascaded) {
-    if (c.featureId === featureId) selfCascaded.push(c);
-    else if (!cutIds.includes(c.featureId)) cutIds.push(c.featureId);
+    if (c.featureId !== featureId && !cutIds.includes(c.featureId)) cutIds.push(c.featureId);
   }
+  // 編集した地物自身が一緒に居なくなった区間は、利用者の編集だけを当てた記録（`first`）と最後の記録の差で数える
+  // （延ばした期間の途中の空も、後ろ側の空も。ほかの集約地物と同じ {@link cascadedEndsOf} で、再び現れる年まで言う）。
+  // 直す前は切った手順ごとに「再び現れる年なし」で数えたので、延ばした期間の空の後に、P を指したまま残る記録で
+  // 下位領域が入る年（合体（結合）で終わった上位領域の終わりを外した形。hunt8 の新 1）に再び現れることを言わなかった。
+  const selfGone = subtractIntervals(
+    featurePresence(first.value.histories, featureId, calendar),
+    featurePresence(ended.histories, featureId, calendar),
+    calendar,
+  );
   return {
     ok: true,
     // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
     histories: scrubReferencesToVanished(histories, ended.histories),
     promoted: first.value.promoted,
     lost: first.value.lost,
-    cascaded: [...selfCascaded, ...cascadedFromFinal(histories, ended.histories, cutIds, calendar)],
+    cascaded: [
+      ...cascadedEndsOf(ended.histories, featureId, selfGone, calendar),
+      ...cascadedFromFinal(histories, ended.histories, cutIds, calendar),
+    ],
     restored: first.value.restored,
   };
 }
@@ -1327,25 +1333,41 @@ function cascadedFromFinal(
   ids: readonly FeatureId[],
   calendar: Calendar,
 ): readonly CascadedEnd[] {
-  const out: CascadedEnd[] = [];
-  for (const id of ids) {
-    const now = featurePresence(after, id, calendar);
-    const gone = subtractIntervals(featurePresence(before, id, calendar), now, calendar);
-    const whole = now.length === 0;
-    for (const iv of gone) {
-      const end = iv.end;
-      const back = whole || end === null ? undefined : now.find((p) => compare(p.start, end, calendar) >= 0);
-      const returnsAt = back?.start ?? null;
-      out.push({
-        featureId: id,
-        at: iv.start,
-        whole,
-        returnsAt,
-        returnsAsLeaf: returnsAt !== null && kindAt(after, id, returnsAt, calendar) === FEATURE_KIND.Leaf,
-      });
-    }
-  }
-  return out;
+  return ids.flatMap((id) =>
+    cascadedEndsOf(
+      after,
+      id,
+      subtractIntervals(featurePresence(before, id, calendar), featurePresence(after, id, calendar), calendar),
+      calendar,
+    ),
+  );
+}
+
+/**
+ * 地物 `id` が居なくなった区間 `gone`（昇順・隣り合う区間はつないだもの）を、最後の記録 `after` で言うこと
+ * にする（{@link cascadedFromFinal} と、編集した地物自身の行が共有する 1 本）。区間ごとに 1 行で、その始まり、
+ * どの年にも居なくなったか、その後に最初に再び現れる年と、そのとき形を持つ末端地物として現れるか。
+ */
+function cascadedEndsOf(
+  after: readonly FeatureHistory[],
+  id: FeatureId,
+  gone: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly CascadedEnd[] {
+  const now = featurePresence(after, id, calendar);
+  const whole = now.length === 0;
+  return gone.map((iv) => {
+    const end = iv.end;
+    const back = whole || end === null ? undefined : now.find((p) => compare(p.start, end, calendar) >= 0);
+    const returnsAt = back?.start ?? null;
+    return {
+      featureId: id,
+      at: iv.start,
+      whole,
+      returnsAt,
+      returnsAsLeaf: returnsAt !== null && kindAt(after, id, returnsAt, calendar) === FEATURE_KIND.Leaf,
+    };
+  });
 }
 
 /**
