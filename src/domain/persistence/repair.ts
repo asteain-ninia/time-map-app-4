@@ -38,9 +38,10 @@ import {
   withAggregateChildIds,
   withParentId,
 } from '../feature';
-import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { materializeOwnSeries } from '../affiliation/materialize';
 import {
   isOrphanHistory,
+  liftGuestsOf,
   liftRecordsToOwnSeries,
   mergeRecordsIntoOwnSeries,
 } from '../affiliation/own-series';
@@ -354,12 +355,9 @@ function dropFeatures(
     firstOwned.add(h.featureId);
     return true;
   });
-  const residents = new Set<FeatureId>();
-  for (const id of drop) {
-    for (const r of residentFeatureIds(deduped, id)) if (!drop.has(r)) residents.add(r);
-  }
-  const source =
-    residents.size === 0 ? project.histories : materializeOwnSeries(deduped, residents, calendar).histories;
+  // 居候は自分の系列を持つもの（B238 の形）も含めて移す（`liftGuestsOf`）。消す地物自身が居候でも、移した系列は
+  // 下で消えるので、結果は変わらない。
+  const source = liftGuestsOf(deduped, drop, calendar);
   // Drop the histories owned by a removed feature (zombie-history prevention).
   const histories = source
     .filter((h) => !drop.has(h.featureId))
@@ -509,10 +507,10 @@ function removeEmptyAggregateIntervals(
   let histories: readonly FeatureHistory[] = project.histories;
   for (const id of ids) {
     if (emptyAggregateIntervals(histories, id, calendar).length === 0) continue;
-    // **切る前に、集約地物の錨に居候している地物を自分の系列へ起こす**（増分 7 の手直し 4 回目 #3。
-    // 存続期間の編集と同じ順）。起こさずに切ると、子でない居候の記録まで道連れに消えていた。
-    const residents = residentFeatureIds(histories, id);
-    if (residents.length > 0) histories = materializeOwnSeries(histories, residents, calendar).histories;
+    // **切る前に、集約地物の錨に居候している地物を自分の系列へ移す**（増分 7 の手直し 4 回目 #3。
+    // 存続期間の編集と同じ順・同じ 1 本 `liftGuestsOf`）。移さずに切ると、子でない居候の記録まで道連れに消えていた
+    // （自分の系列を持つ居候＝B238 の形も同じ）。
+    histories = liftGuestsOf(histories, [id], calendar);
     const intervals = emptyAggregateIntervals(histories, id, calendar);
     if (intervals.length === 0) continue;
     const index = histories.findIndex((h) => h.featureId === id);
@@ -989,7 +987,10 @@ export interface AutoRepairOnLoad {
 /**
  * **開く流れが、修復の板を出す前に確かめずに当てる修復**（B58。計画 §2 の案 C）。選択肢が
  * {@link AUTO_APPLY_REPAIR_OPTIONS} に入っている行（いまは「下位領域ごとの歴史の錨へ移す」だけ）を、どの年の
- * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返し、その行は板に出る。
+ * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返す。**その行は修復のダイアログには出ない**
+ * （違反の検出をデータ整合性チェックに入れるのは次の段階。`docs/ui-redesign/README.md` の B-2 の仮決定 6）。
+ * 開く流れは、反映する中身にほかの地物の歴史の錨の中の記録が残っていれば、その件数を画面の一番下の行で 1 回言う
+ * （`countFeaturesOutsideOwnSeries`）。
  *
  * 当てない形（2026-12-10 の進め役の決定）:
  * - 同じ年に中身の違う記録が 2 か所にあり、片方を捨てることになる（`discarded` が 1 以上）。
@@ -999,10 +1000,10 @@ export interface AutoRepairOnLoad {
  * 純粋。
  */
 export function autoRepairOnLoad(project: DomainProject, calendar: Calendar): AutoRepairOnLoad {
-  const unchanged: AutoRepairOnLoad = { project, createdCount: 0, mergedCount: 0 };
   const rows = detectRecordsOutsideOwnSeries(project.histories).filter((inc) =>
     repairOptionsFor(inc).some((o) => AUTO_APPLY_REPAIR_OPTIONS.has(o.id)),
   );
+  const unchanged: AutoRepairOnLoad = { project, createdCount: 0, mergedCount: 0 };
   if (rows.length === 0) return unchanged;
   const lifted = liftRecordsToOwnSeries(project.histories, calendar);
   if (lifted.discarded > 0) return unchanged;

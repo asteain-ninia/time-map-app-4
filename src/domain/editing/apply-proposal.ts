@@ -85,6 +85,7 @@ import type { MergeSnapshot } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { liftGuestsOf } from '../affiliation/own-series';
 import {
   childrenToResyncAfterCut,
   parentsToResyncAfterCut,
@@ -124,7 +125,7 @@ import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { appendSnapMark, type SnapMark } from '../snap-mark';
+import { appendSnapMark, sameSnapMark, type SnapMark } from '../snap-mark';
 import { vertexCoordKey } from '../vertex-weld';
 import {
   collectRawIds,
@@ -622,12 +623,58 @@ export function applySplitProposal(
   //   （形は変わらない）。
   histories = carrySplitIntoLaterAnchors(histories, snapshot, vertices, anchorTime, calendar);
 
+  // 6. **分けた年から先の吸着したことの記録も、同じ名前の替え方で替える**（お手紙 file-zukan 2026-12-10 の指摘 4）。
+  // 手順 5 は、新しくできた地物が引かない 1 対 1 の付け替え（`rename`）を、分けた年から先の全部の錨で座標によらず
+  // 行う。その年より後の記録（分ける前に確定した吸着）が古い名前のままだと、後追い（`vertexTracksAfter`）は
+  // 吸着先をその年に引く記録を見つけられず、前の年に吸着した地物を後から足したときに付いて行かせない。
+  // 座標が同じ錨だけの付け替え（`unmovedOnly`）は錨ごとに違うので、記録 1 行では表せず、替えない（`docs/現状.md`
+  // の B213 の残りの (オ) の採らなかった案と同じ理由）。
+  const { rename } = partitionSplitRemap(snapshot.vertexRemap, snapshot.newFeatures ?? [snapshot.newFeature]);
+  const renamed = withSnapMarksRenamedFrom(withHistories(root, histories), rename, anchorTime, calendar);
+
   // 7. 新しい片の上位領域の子の並びを揃える（F7）。
-  return syncParentsOfNewFeatures(
-    withHistories(root, histories),
-    snapshot.newFeatures ?? [snapshot.newFeature],
-    calendar,
-  );
+  return syncParentsOfNewFeatures(renamed, snapshot.newFeatures ?? [snapshot.newFeature], calendar);
+}
+
+/**
+ * 吸着したことの記録のうち `from` の年から先のものの頂点を、`rename` で名前だけ替えたプロジェクト（分割の手順 6）。
+ * - 吸着先（`to`）は、その場で新しい名前に替える。古い名前は、分けた年から先のどの錨にも出てこない。
+ * - 掴んだ頂点（`from`）が替わるなら、元の記録を残し、新しい名前の記録をすぐ後ろに足す。分ける前の年に古い名前の
+ *   頂点へ吸着した地物は、分けた年に新しい名前へ付いて行かず（`docs/現状.md` の B213 の残りの (オ)）、古い名前を
+ *   追い続ける。元の記録を替えてしまうと、その地物が吸着に当たらなくなる。
+ * 足す記録は `appendSnapMark` を通さない（あれは同じ年の記録の末尾へ足すので、同じ年の d→e・e→f の並びの途中に
+ * 入れられない）。同じ記録を 2 つ置かない判定（`sameSnapMark`）だけを同じにする。
+ * 替える記録が無ければ `root` をそのまま返す。純関数。
+ */
+function withSnapMarksRenamedFrom(
+  root: DomainProject,
+  rename: VertexRemap,
+  from: TimePoint,
+  calendar: Calendar,
+): DomainProject {
+  const marks = root.snapMarks;
+  if (marks === undefined || rename.size === 0) return root;
+  let changed = false;
+  const next: SnapMark[] = [];
+  const put = (mark: SnapMark): void => {
+    if (!next.some((m) => sameSnapMark(m, mark, calendar))) next.push(mark);
+  };
+  for (const mark of marks) {
+    if (compareTime(mark.at, from, calendar) < 0) {
+      put(mark);
+      continue;
+    }
+    const markTo = rename.get(mark.to) ?? mark.to;
+    const renamedFrom = rename.get(mark.from);
+    if (markTo === mark.to && renamedFrom === undefined) {
+      put(mark);
+      continue;
+    }
+    changed = true;
+    put(markTo === mark.to ? mark : { at: mark.at, from: mark.from, to: markTo });
+    if (renamedFrom !== undefined) put({ at: mark.at, from: renamedFrom, to: markTo });
+  }
+  return changed ? { ...root, snapMarks: next } : root;
 }
 
 /**
@@ -1604,8 +1651,9 @@ function synthesiseDrilledLeaf(featureId: FeatureId, snapshot: DrillSnapshot): L
 // --- merge slice (U30 MergeSnapshot → fold targets into one result) ---------
 
 /**
- * **自動で消える上位領域** を {@link cutEmptiedParents} で切る前に、切る地物とその居候の全部の年の記録を
- * 自分の系列へ起こす（`alsoMaterialize` も一緒に起こす）。起こさずに切ると、居候の記録ごと切れる。所属変更と
+ * **自動で消える上位領域** を {@link cutEmptiedParents} で切る前に、切る地物の全部の年の記録を自分の系列へ起こし
+ * （`alsoMaterialize` も一緒に起こす）、切る地物と `alsoLiftGuestsOf` の歴史の錨の居候を自分の系列へ移す
+ * （`liftGuestsOf`。自分の系列を持つ居候＝B238 の形も）。移さずに切ると、居候の記録ごと切れる。所属変更と
  * 結ぶの確定が通る 1 本。純粋。
  */
 function materializeBeforeCut(
@@ -1613,14 +1661,12 @@ function materializeBeforeCut(
   plans: readonly EmptiedParentPlan[],
   alsoMaterialize: readonly FeatureId[],
   calendar: Calendar,
+  alsoLiftGuestsOf: readonly FeatureId[] = [],
 ): readonly FeatureHistory[] {
   const cutIds = plans.map((p) => p.featureId);
-  if (alsoMaterialize.length + cutIds.length === 0) return histories;
-  return materializeOwnSeries(
-    histories,
-    [...alsoMaterialize, ...cutIds, ...cutIds.flatMap((id) => residentFeatureIds(histories, id))],
-    calendar,
-  ).histories;
+  if (alsoMaterialize.length + cutIds.length + alsoLiftGuestsOf.length === 0) return histories;
+  const raised = materializeOwnSeries(histories, [...alsoMaterialize, ...cutIds], calendar).histories;
+  return liftGuestsOf(raised, [...cutIds, ...alsoLiftGuestsOf], calendar);
 }
 
 /**
@@ -1730,17 +1776,14 @@ export function applyMergeProposal(
     later.leaving,
   );
   const movedIds = later.carryPlans.map((plan) => plan.targetId);
-  // 消える地物と、その錨に居候している地物（「国 N の錨の中にだけ書かれている州」）は、区間を切る前に自分の系列へ
-  // 起こす（起こさずに切ると、居候の記録ごと切れる）。
+  // 消える地物と、その錨に居候している地物（「国 N の錨の中にだけ書かれている州」と、自分の系列も持つ地物＝B238 の形）は、
+  // 区間を切る前に自分の系列へ移す（移さずに切ると、居候の記録ごと切れる）。
   histories = materializeBeforeCut(
     histories,
     emptiedParents,
-    [
-      ...movedIds,
-      ...snapshot.deletedIds,
-      ...snapshot.deletedIds.flatMap((id) => residentFeatureIds(root.histories, id)),
-    ],
+    [...movedIds, ...snapshot.deletedIds],
     calendar,
+    snapshot.deletedIds,
   );
   histories = applyParentCarry(histories, later.carryPlans, (id) => afterById.get(id)?.parentId, calendar);
 
