@@ -33,7 +33,6 @@ import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from
 import { executeSplit } from '../../domain/knife/split-geometry';
 import {
   checkConsistency,
-  INCONSISTENCY,
   manifestToProject,
   parseManifest,
   PARSE_OUTCOME,
@@ -110,14 +109,9 @@ function countryWithStates(): DomainProject {
 
 // --- 見る部品 ---------------------------------------------------------------------------------
 
-/**
- * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
- * テスト（材料がその形）だけが渡す。
- */
-function incons(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): string[] {
+function incons(root: DomainProject): string[] {
   return checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map(
+    .inconsistencies.map(
     (i) =>
       `${i.detail}:${i.featureIds.map(String).join(',')}@${
         i.atTime === undefined || i.atTime === null ? '-' : String((i.atTime as { year: number }).year)
