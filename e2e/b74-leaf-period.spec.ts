@@ -2,12 +2,14 @@
 // 末端地物になる（所有者の答え 2026-12-10）。単体（`src/domain/affiliation/aggregate-leaf-period.test.ts`・
 // `src/ui/consistency-binding.b74-leaf-period.test.tsx`）は記録の形を、ここは画面の操作から保存・開き直しまでを見る。
 //
-// 合成の入れ子（連邦と州 2 件。どれも 1000 年から）で、次の順に押す。
-//   1. 連邦の開始年を 900 年へ動かす → 画面の一番下の行がそう言い、900〜1000 年は末端地物として一覧と地図に出る。
+// 1000 年に画面で州 2 件を描き、新しい上位領域「ローマ帝国」の下へ入れて（連邦化）、次の順に押す。合成の入れ子
+// （`loadSyntheticNested`）は一辺 0.05° の四角で、ズームの上限でも数 px にしかならず、頂点を掴んで動かせないので
+// 使わない。
+//   1. ローマ帝国の開始年を 900 年へ動かす → 画面の一番下の行がそう言い、900〜1000 年は末端地物として一覧に出る。
 //      取り消し 1 回で戻り、やり直せる。
 //   2. 900 年で「頂点」の道具で角を内側へ動かして縮める。
 //   3. さらに開始年を 800 年へ動かす → 800〜900 年も縮めた形のまま（形を写し直さない）。取り消し 1 回で戻る。
-//   4. 保存して開き直す → 保存の前の板も修復の板も出ず、850 年は縮めた形の末端地物、1100 年は州の連邦のまま。
+//   4. 保存して開き直す → 保存の前の板も修復の板も出ず、850 年は縮めた形の末端地物、1100 年は州の上位領域のまま。
 //
 // 窓は表示しない（`launchApp` の既定）。
 
@@ -20,28 +22,29 @@ import { expect, test, type Page } from '@playwright/test';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import {
+  addInputLayerBox,
+  armAddAreaTool,
   armVertexTool,
+  besideSquareX,
   clickClearOfStickyBars,
   committedVertices,
+  drawFace,
   enterEditMode,
   jumpToYear,
   launchApp,
   leafReport,
   listedFeatureCount,
   loadProject,
-  loadSyntheticNested,
   openPropertySection,
+  squareCorners,
   worldToClient,
   type LaunchedApp,
   type LoadProjectOutcome,
 } from './helpers';
 
-const PARENT_ID = 'syn-nest-parent';
-const PARENT_NAME = '合成の連邦';
-/** 連邦の最初の歴史の錨。開始年を前へ動かしても、この錨が id を保ったまま末端地物になる。 */
-const FIRST_ANCHOR = 'syn-nest-a-1000';
-const childId = (i: number): string => `syn-nest-child-${String(i)}`;
-const childName = (i: number): string => `合成州 ${String(i + 1).padStart(2, '0')}`;
+const PARENT_NAME = 'ローマ帝国';
+const CHILD_NAMES = ['ラティウム', 'エトルリア'] as const;
+const FACE_HALF = 90;
 
 async function revealRow(page: Page, name: string, featureId: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
@@ -63,11 +66,17 @@ async function countListed(page: Page, year: number, name: string): Promise<numb
   return listedFeatureCount(page);
 }
 
-/** その年に連邦が末端地物として居ればその面積（km²）、居なければ（集約地物か居ない）null。 */
-async function parentLeafArea(page: Page, year: number): Promise<number | null> {
+/** その年に地物 `id` が末端地物として居ればその面積（km²）、居なければ（集約地物か居ない）null。 */
+async function leafArea(page: Page, id: string, year: number): Promise<number | null> {
   await jumpToYear(page, year);
-  const report = await leafReport(page, { ids: [PARENT_ID] });
+  const report = await leafReport(page, { ids: [id] });
   return report.entries[0]?.areaKm2 ?? null;
+}
+
+/** 面積が同じ（測り方の丸めの差だけ）。 */
+function expectSameArea(actual: number | null, expected: number): void {
+  expect(actual).not.toBeNull();
+  expect(Math.abs(actual! - expected) / expected).toBeLessThan(1e-6);
 }
 
 async function parentOf(page: Page, name: string, featureId: string): Promise<string> {
@@ -76,14 +85,52 @@ async function parentOf(page: Page, name: string, featureId: string): Promise<st
   return (await page.getByTestId('parent-value').textContent()) ?? '';
 }
 
-/** 選んでいる連邦の最初の歴史の錨の開始年を、素性欄の存続期間の欄で直す。 */
-async function changeFirstAnchorStart(page: Page, year: number): Promise<void> {
-  await selectRow(page, PARENT_NAME, PARENT_ID);
+/**
+ * ローマ帝国のいちばん古い歴史の錨の開始年を、素性欄の存続期間の欄で直す。開始年を前へ動かした錨は id を保った
+ * まま末端地物になるので、2 回目もいちばん古い錨（同じ錨）を動かす。
+ */
+async function changeFirstAnchorStart(page: Page, parentId: string, year: number): Promise<void> {
+  await selectRow(page, PARENT_NAME, parentId);
   await page.getByTestId('sidebar-tab-properties').click();
   await openPropertySection(page, 'anchor-section');
-  await clickClearOfStickyBars(page.getByTestId(`anchor-interval-summary-${FIRST_ANCHOR}`));
-  await page.getByTestId(`anchor-interval-start-${FIRST_ANCHOR}-year`).fill(String(year));
-  await clickClearOfStickyBars(page.getByTestId(`anchor-interval-start-${FIRST_ANCHOR}-confirm`));
+  await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
+  await page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-year"]').first().fill(String(year));
+  await clickClearOfStickyBars(
+    page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-confirm"]').first(),
+  );
+}
+
+/** 1000 年に州 2 件を描き、印を付けて新しい上位領域「ローマ帝国」の下へ入れる。州の id とローマ帝国の id を返す。 */
+async function foundEmpire(page: Page): Promise<{ readonly childIds: readonly string[]; readonly parentId: string }> {
+  await jumpToYear(page, 1000);
+  await armAddAreaTool(page);
+  const b = await addInputLayerBox(page);
+  const cx = b.x + b.width / 2 - FACE_HALF - 8;
+  const cy = b.y + b.height / 2;
+  const first = await drawFace(page, squareCorners(cx, cy, FACE_HALF), { name: CHILD_NAMES[0] });
+  const second = await drawFace(page, squareCorners(besideSquareX(cx, FACE_HALF), cy, FACE_HALF), {
+    name: CHILD_NAMES[1],
+  });
+  await enterEditMode(page);
+  for (const [i, id] of [first, second].entries()) {
+    await revealRow(page, CHILD_NAMES[i]!, id);
+    await page.getByTestId(`ledger-mark-${id}`).check();
+  }
+  await page.getByTestId('tool-edit.reparent').click();
+  await page.getByTestId('reparent-confirm').click();
+  await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
+  await page.getByTestId('reparent-parent-create').check();
+  await page.getByTestId('reparent-parent-create-name').fill(PARENT_NAME);
+  await page.getByTestId('reparent-options-confirm').click();
+  await expect(page.getByTestId('reparent-options-dialog')).toHaveCount(0);
+  await page.getByTestId('tool-edit.select').click();
+  await page.getByTestId('sidebar-tab-list').click();
+  await page.getByTestId('unified-list-filter').fill(PARENT_NAME);
+  const row = page.locator('[data-testid^="feature-list-item-"]').first();
+  await expect(row).toBeVisible();
+  const parentId = ((await row.getAttribute('data-testid')) ?? '').replace('feature-list-item-', '');
+  expect(parentId).not.toBe('');
+  return { childIds: [first, second], parentId };
 }
 
 async function blurToLedger(page: Page): Promise<void> {
@@ -129,27 +176,25 @@ test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばし
   test('延ばす → 末端地物が出る → 頂点の道具で縮める → さらに延ばす → 取り消し 1 回で戻る → 保存して開き直しても板が出ない', async () => {
     test.setTimeout(180_000);
     await withSavePath(async ({ page }, savePath) => {
-      await loadSyntheticNested(page, 2, [1000]);
-      await enterEditMode(page);
+      const { childIds, parentId } = await foundEmpire(page);
       await jumpToYear(page, 1000);
-      const wholeArea = (await leafReport(page, { ids: [childId(0), childId(1)] })).totalAreaKm2;
+      const wholeArea = (await leafReport(page, { ids: [...childIds] })).totalAreaKm2;
       expect(wholeArea).toBeGreaterThan(0);
 
       // 1. 開始年を 900 年へ。一番下の行が、末端地物にした期間と形の元の年、直せる年を言う。
-      await changeFirstAnchorStart(page, 900);
+      await changeFirstAnchorStart(page, parentId, 900);
       await expect(page.getByTestId('statusbar-result')).toContainText(
         PROPERTY_STRINGS.intervalLeafPeriodFollowing('900年', '1000年'),
       );
-      // 950 年は、州 2 件を合わせた形の末端地物として一覧に出る。州はまだ居ない。1100 年は州の連邦のまま。
+      // 950 年は、州 2 件を合わせた形の末端地物として一覧に出る。州はまだ居ない。1100 年は州の上位領域のまま。
       expect(await countListed(page, 950, PARENT_NAME)).toBe(1);
-      expect(await countListed(page, 950, '合成州')).toBe(0);
-      const copied = await parentLeafArea(page, 950);
-      expect(copied).not.toBeNull();
-      expect(copied!).toBeCloseTo(wholeArea, 3);
-      expect(await parentLeafArea(page, 1100)).toBeNull();
+      expect(await countListed(page, 950, CHILD_NAMES[0])).toBe(0);
+      const copied = await leafArea(page, parentId, 950);
+      expectSameArea(copied, wholeArea);
+      expect(await leafArea(page, parentId, 1100)).toBeNull();
       expect(await countListed(page, 1100, PARENT_NAME)).toBe(1);
 
-      // 取り消し 1 回で、連邦は 950 年から居なくなる。やり直すと戻る。
+      // 取り消し 1 回で、ローマ帝国は 950 年から居なくなる。やり直すと戻る。
       await blurToLedger(page);
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('app-can-redo')).toHaveText('1');
@@ -159,43 +204,43 @@ test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばし
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       expect(await countListed(page, 950, PARENT_NAME)).toBe(1);
 
-      // 2. 900 年で、「頂点」の道具で右上の角を内側へ動かして縮める。
+      // 2. 900 年で、「頂点」の道具で東の州の北東の角を内側へ動かして縮める。
       await jumpToYear(page, 900);
-      await selectRow(page, PARENT_NAME, PARENT_ID);
-      await page.getByTestId('map-fit-all').click();
+      await selectRow(page, PARENT_NAME, parentId);
       await armVertexTool(page);
-      const before = await committedVertices(page, PARENT_ID);
-      const points = [...before.entries()];
-      expect(points.length).toBeGreaterThanOrEqual(4);
+      await expect.poll(async () => (await committedVertices(page, parentId)).size).toBeGreaterThanOrEqual(8);
+      const points = [...(await committedVertices(page, parentId)).entries()];
       const [cornerId, corner] = points.reduce((a, c) => (c[1].lon + c[1].lat > a[1].lon + a[1].lat ? c : a));
+      // 東の州の 4 隅（北東の角の近くの 4 点）の真ん中へ向けて動かす。
+      const east = [...points].sort((a, b) => b[1].lon - a[1].lon).slice(0, 4).map(([, p]) => p);
       const centre = {
-        lon: points.reduce((s, [, p]) => s + p.lon, 0) / points.length,
-        lat: points.reduce((s, [, p]) => s + p.lat, 0) / points.length,
+        lon: east.reduce((t, p) => t + p.lon, 0) / east.length,
+        lat: east.reduce((t, p) => t + p.lat, 0) / east.length,
       };
       const from = await worldToClient(page, corner);
       const to = await worldToClient(page, {
-        lon: corner.lon + (centre.lon - corner.lon) * 0.4,
-        lat: corner.lat + (centre.lat - corner.lat) * 0.4,
+        lon: corner.lon + (centre.lon - corner.lon) * 0.5,
+        lat: corner.lat + (centre.lat - corner.lat) * 0.5,
       });
       await page.mouse.move(from.x, from.y);
       await page.mouse.down();
       await page.mouse.move(to.x, to.y, { steps: 8 });
       await page.mouse.up();
-      await expect.poll(async () => (await committedVertices(page, PARENT_ID)).get(cornerId)?.lon).not.toBe(corner.lon);
-      const shrunk = await parentLeafArea(page, 900);
+      await expect.poll(async () => (await committedVertices(page, parentId)).get(cornerId)?.lon).not.toBe(corner.lon);
+      const shrunk = await leafArea(page, parentId, 900);
       expect(shrunk).not.toBeNull();
-      expect(shrunk!).toBeLessThan(copied! * 0.99);
+      expect(shrunk!).toBeLessThan(copied! * 0.97);
 
       // 3. さらに開始年を 800 年へ。動かした歴史の錨は末端地物なので、800〜900 年も縮めた形のまま延びる
       //    （下位領域の形を写し直さない）。
-      await changeFirstAnchorStart(page, 800);
-      expect((await parentLeafArea(page, 850))!).toBeCloseTo(shrunk!, 3);
-      expect((await parentLeafArea(page, 950))!).toBeCloseTo(shrunk!, 3);
+      await changeFirstAnchorStart(page, parentId, 800);
+      expectSameArea(await leafArea(page, parentId, 850), shrunk!);
+      expectSameArea(await leafArea(page, parentId, 950), shrunk!);
       // 取り消し 1 回で、800〜900 年には居なくなる（900 年からは縮めた形のまま）。やり直すと戻る。
       await blurToLedger(page);
       await page.keyboard.press('Control+z');
       expect(await countListed(page, 850, PARENT_NAME)).toBe(0);
-      expect((await parentLeafArea(page, 950))!).toBeCloseTo(shrunk!, 3);
+      expectSameArea(await leafArea(page, parentId, 950), shrunk!);
       await blurToLedger(page);
       await page.keyboard.press('Control+y');
       expect(await countListed(page, 850, PARENT_NAME)).toBe(1);
@@ -207,11 +252,12 @@ test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばし
       await expect(page.getByTestId('pre-save-dialog')).toHaveCount(0);
       expect(await reopenWithoutBoards(page, savePath)).toBe('loaded');
       await enterEditMode(page);
-      expect((await parentLeafArea(page, 850))!).toBeCloseTo(shrunk!, 3);
-      expect(await parentLeafArea(page, 1100)).toBeNull();
+      expectSameArea(await leafArea(page, parentId, 850), shrunk!);
+      expect(await leafArea(page, parentId, 1100)).toBeNull();
       await jumpToYear(page, 1100);
-      expect(await parentOf(page, childName(0), childId(0))).toBe(PARENT_NAME);
-      expect(await parentOf(page, childName(1), childId(1))).toBe(PARENT_NAME);
+      for (const [i, id] of childIds.entries()) {
+        expect(await parentOf(page, CHILD_NAMES[i]!, id)).toBe(PARENT_NAME);
+      }
     });
   });
 });
