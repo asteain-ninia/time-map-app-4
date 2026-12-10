@@ -161,7 +161,7 @@ describe('リンクの確かめ', () => {
     try {
       const r = await checkLinks(root, server.origin);
       expect(r.stylesheets).toEqual(['css/s.css']);
-      expect(r.pages.sort()).toEqual(['index.html', 'sub/p.html']);
+      expect([...r.pages].sort()).toEqual(['index.html', 'sub/p.html']);
       expect(r.problems.map((p) => `${p.page} ${p.ref} ${p.problem}`).sort()).toEqual(
         ['- font/unused.woff どのページからも辿れない', 'css/s.css missing.png 404 で返った'].sort(),
       );
