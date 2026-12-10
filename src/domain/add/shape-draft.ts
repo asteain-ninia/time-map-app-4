@@ -56,6 +56,20 @@ export function draftCoordinates(draft: ShapeDraft): readonly WorldCoordinate[] 
   return draft.vertices.map((v) => v.coordinate);
 }
 
+/**
+ * 下書きの各点が **どの面の内側か・線の上か** を引くときに渡す座標。吸着した点は吸着先の
+ * **保存されている座標**（`sharedVertexCoordinate`）、それ以外は置いた座標。
+ *
+ * 下書きの座標（{@link draftCoordinates}）は押した位置と同じ周回へ寄せてあるので、地図を 1 周
+ * 送って描くと、吸着した点は「保存された経度 + 360」になる。面の判定はそれを正準の周回へ
+ * 畳み戻して（- 360）から厳密な `pointInPolygon` に掛けるので、足して引いた値が保存された経度と
+ * 末尾の桁で食い違い、頂点が自分の面の線の上に載らなくなる（教訓 5.45）。形を作る・保存する
+ * 用途には使わない（そちらは周回を合わせた {@link draftCoordinates}）。
+ */
+export function draftLookupCoordinates(draft: ShapeDraft): readonly WorldCoordinate[] {
+  return draft.vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
+}
+
 // --- Rejection (machine code + Japanese message handled at UI; 教訓 5.26) ----
 
 /**
