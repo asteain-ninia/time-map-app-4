@@ -127,7 +127,10 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
     const proposal = splitInAbsentYear();
     const piece = proposal.newFeatures[0]!.id;
     const next = applySplitProposal(b191Root(), toEditProposal(proposal, ABSENT), calendar);
-    expect(featureAt(next, B191_ABSENT_YEAR, piece)?.parentId).toBeUndefined();
+    // 片は 1550 年に居て、所属が無い（`?.parentId` だけでは、片がその年に居ない形と見分けられない）。
+    const inAbsentYear = featureAt(next, B191_ABSENT_YEAR, piece);
+    expect(inAbsentYear).toBeDefined();
+    expect(inAbsentYear?.parentId).toBeUndefined();
     expect(featureAt(next, B191_RETURNED_YEAR, piece)?.parentId).toBe(B191_PARENT);
     expect(next.histories.find((h) => h.featureId === piece)?.series.entries.map((e) => e.start.year)).toEqual([
       B191_ABSENT_YEAR,
