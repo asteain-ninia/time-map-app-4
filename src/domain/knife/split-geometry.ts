@@ -1332,6 +1332,49 @@ export interface SplitResult {
 }
 
 /**
+ * 片の頂点のうち、**元の外周・穴の上にあるもの**の座標の鍵（格子へ丸めた座標を `keyOf` に通した値）。
+ *
+ * 片の辺を、引いている片の輪の数で分ける。片どうしは重ならないので、元の外周・穴の上の辺は 1 枚の片だけが
+ * 引き、切り口の線の上の辺は両側の 2 枚が同じ 2 点で引く。引く輪が 1 つだけの辺の両端を集める。切り口の
+ * 線の上にあって面の内側にある頂点（分断線の点）は、どの辺も 2 枚が引くので入らない。両側の片で切り口の
+ * 線の頂点の並びが食い違う辺は 1 枚ずつに数えるので、その端は入る（切り口を落とす側へは倒さない）。純関数。
+ */
+function pieceBoundaryVertexKeys(
+  pieces: readonly GeoMultiPolygon[],
+  keyOf: (p: WorldCoordinate) => string,
+): Set<string> {
+  const ringKeys: string[][] = [];
+  for (const piece of pieces) {
+    for (const poly of piece) {
+      for (const ring of poly) ringKeys.push(ring.map((raw) => keyOf(quantizeCoordinate(raw))));
+    }
+  }
+  const edgeKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const uses = new Map<string, number>();
+  const eachEdge = (visit: (a: string, b: string) => void): void => {
+    for (const keys of ringKeys) {
+      const n = keys.length;
+      for (let i = 0; i < n; i += 1) {
+        const a = keys[i]!;
+        const b = keys[(i + 1) % n]!;
+        if (a !== b) visit(a, b);
+      }
+    }
+  };
+  eachEdge((a, b) => {
+    const k = edgeKey(a, b);
+    uses.set(k, (uses.get(k) ?? 0) + 1);
+  });
+  const out = new Set<string>();
+  eachEdge((a, b) => {
+    if (uses.get(edgeKey(a, b)) !== 1) return;
+    out.add(a);
+    out.add(b);
+  });
+  return out;
+}
+
+/**
  * Compute every 共有辺途中切断点 (FR-95) **from the vertices the pieces actually have**
  * (増分 8B の再手直し / 再検証 3-1・2-1): every piece vertex that is NOT an original
  * target vertex and lies on an original target edge (strictly between its ends, within
@@ -1349,6 +1392,14 @@ export interface SplitResult {
  * line never crossed, and those were never transferred at all. Taking the cut points from
  * the pieces makes the neighbour's node and the piece's vertex ONE source, whatever path
  * produced it; it also works for a closed cut that crosses the boundary.
+ *
+ * 候補にするのは **元の外周・穴の上にある片の頂点だけ**である。分断線の点は片の頂点になるが、面の
+ * 内側にあれば元の辺を切っていない ―― それが元の辺から {@link RING_SPOT_TOLERANCE} 以内にあるとき
+ * （共有する頂点や辺をねらって打った点が、目盛り 1〜2 つ内側に入ったとき）に切り口に数えると、片の外周は
+ * 元の辺のまま、隣の辺だけがその点へ折れて、隣と片が細く重なる。格子へ丸めた本物の切り口も辺から
+ * 目盛り半分ほど離れるので、辺からの距離では見分けられない。見分けるのは片の辺の引かれ方である:
+ * 元の外周・穴の上の辺は 1 枚の片だけが引き、切り口の線の上の辺は両側の 2 枚が引く。引く片が 1 枚だけの
+ * 辺の端になっている頂点が、元の外周・穴の上の頂点である（{@link pieceBoundaryVertexKeys}）。
  *
  * Every candidate is assigned to its NEAREST original edge only (a point near a corner is
  * not inserted into both edges). Coordinates are in the seam-anchored system the pieces
@@ -1394,6 +1445,7 @@ function computeEdgeCuts(
 
   const cuts: EdgeCutPoint[] = [];
   const seen = new Set<string>();
+  const onBoundary = pieceBoundaryVertexKeys(pieces, keyOf);
   const tol2 = RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
   for (const piece of pieces) {
     for (const poly of piece) {
@@ -1401,7 +1453,7 @@ function computeEdgeCuts(
         for (const raw of ring) {
           const p = quantizeCoordinate(raw);
           const key = keyOf(p);
-          if (original.has(key) || seen.has(key)) continue;
+          if (original.has(key) || seen.has(key) || !onBoundary.has(key)) continue;
           let best: Edge | undefined;
           let bestD2 = Number.POSITIVE_INFINITY;
           for (const e of edges) {
