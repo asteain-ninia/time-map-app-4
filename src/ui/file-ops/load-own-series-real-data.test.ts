@@ -14,6 +14,7 @@ import { resolveAt } from '../../domain/anchor-series';
 import { referencedVertexIds, type Feature } from '../../domain/feature';
 import {
   checkConsistency,
+  INCONSISTENCY,
   detectRecordsOutsideOwnSeries,
   distinctAnchorTimes,
 } from '../../domain/persistence/consistency';
@@ -117,6 +118,10 @@ describe.skipIf(!existsSync(realPath))('実データを開く流れ — 下位�
       expect(b.size).toBe(a.size);
       for (const [id, v] of a) expect(b.get(id), `${id} の ${JSON.stringify(tp)}`).toBe(v);
     }
-    expect(checkConsistency(after, calendar).inconsistencies).toEqual(checkConsistency(before, calendar).inconsistencies);
+    // 揃える前の検査は置き場の検出 3 件（上位領域ごと）だけで、揃えた後は何も言わない。
+    expect(checkConsistency(before, calendar).inconsistencies.map((i) => i.kind)).toEqual(
+      Array(3).fill(INCONSISTENCY.RecordOutsideOwnSeries),
+    );
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   }, 60_000);
 });

@@ -223,7 +223,8 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   // Ok parse: deserialize, run U14, classify with the report.
   // **検査の前に、確かめずに揃える**（B58。計画 §2 の案 C）: 上位領域の歴史の錨の中に書かれた下位領域の記録を、
   // 下位領域ごとの歴史の錨へ移す。どの年の見え方も変えない形だけを当てる（捨てる記録が出る・持ち主の居ない
-  // 歴史が変わる形は当てず、入力のまま進む）。揃えた中身はファイルと違うので、反映は修復したときと同じ扱い
+  // 歴史が変わる形は当てず、入力のまま進む。その形は検査が置き場の行を言うので、修復のダイアログで聞く）。
+  // 揃えた中身はファイルと違うので、反映は修復したときと同じ扱い
   // （`repaired: true`。開いた直後は未保存の印を付けず、次の上書き保存で揃えた形を書く）。
   const auto = autoRepairOnLoad(ports.toProject(pre.parse), ports.calendar);
   const project = auto.project;

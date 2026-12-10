@@ -32,11 +32,15 @@ vi.mock('./repair-flow', async (importActual) => {
 
 import { getCalendar } from '../../domain/time/calendar';
 import {
+  checkConsistency,
+  detectRecordsOutsideOwnSeries,
   projectsEqual,
+  REPAIR_OPTION,
   serialize,
   type Manifest,
 } from '../../domain/persistence/index';
 import type { DomainProject } from '../../domain/persistence/index';
+import { PERSISTENCE_MESSAGES } from '../../domain/persistence/messages';
 import {
   DEFAULT_APP_PREFS,
   type BackupCount,
@@ -64,7 +68,7 @@ import { BasemapStaging } from './basemap-staging';
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 import { buildEmptyProject, type SaveStatus } from './save-context';
 import { REPAIR_OUTCOME } from './repair-flow';
-import { OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { INCONSISTENCY_LABEL_TEXT, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import { StatusMessageStore } from '../shell/status-message';
 import { createCommandResult } from '../../domain/command/result';
 import { BUNDLE_KIND } from '../discovery/index';
@@ -3226,5 +3230,124 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(again.api.save).not.toHaveBeenCalled();
     expect(again.statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges);
+  });
+
+  // --- 開くときに揃えない 2 つの形（B58 の段階 2 の後半）: 置き場の検出が読み込みの検査に入ったので、
+  // 修復のダイアログに行として出て、直し方を選べる。
+  /** (a) c が自分の歴史の錨（100 年から）を持ち、P の 150 年の歴史の錨にも中身の違う c が書かれている。 */
+  function conflictingRecordDomain(): DomainProject {
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const other = { ...c.feature, attributes: createBasicAttributes('別の名前', 0, 1) };
+    return {
+      ...buildEmptyProject(),
+      histories: [
+        {
+          featureId: fid('P'),
+          series: {
+            entries: [
+              { anchor: anchorOf('P-100', [p.feature], p.vertices), start: timePointYear(100), end: null },
+              { anchor: anchorOf('P-150', [p.feature, other], [...p.vertices, ...c.vertices]), start: timePointYear(150), end: null },
+            ],
+          },
+        },
+        { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null }] } },
+      ],
+    };
+  }
+
+  /** (b) 自分の歴史の錨を持たない a が、P の歴史の錨と、持ち主 O の居ない歴史の錨の両方に書かれている。 */
+  function orphanCarrierDomain(): DomainProject {
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const b = leafTile('b', 20, 0, 10, 10, 'P');
+    return {
+      ...buildEmptyProject(),
+      histories: [
+        {
+          featureId: fid('P'),
+          series: {
+            entries: [
+              {
+                anchor: anchorOf('P-100', [b.feature, a.feature, aggregate('P', ['a', 'b'])], [...b.vertices, ...a.vertices]),
+                start: timePointYear(100),
+                end: null,
+              },
+            ],
+          },
+        },
+        { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-200', [a.feature], a.vertices), start: timePointYear(200), end: null }] } },
+      ],
+    };
+  }
+
+  async function openToDialog(domain: DomainProject) {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    const statusMessages = new StatusMessageStore();
+    const api = makeApi({ load: vi.fn(loadOf(domain)) });
+    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} statusMessages={statusMessages} />);
+    await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+    await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
+    return { store, statusMessages };
+  }
+
+  const placementRowText = INCONSISTENCY_LABEL_TEXT.recordOutsideOwnSeries;
+
+  it('(a) 同じ年に中身の違う記録が 2 か所にある形: 開く前に行が出て、移すと揃い、捨てた件数を言う', async () => {
+    const { store, statusMessages } = await openToDialog(conflictingRecordDomain());
+    // 置き場の行と、前からある「同じ地物が複数あります」（150 年に c が 2 か所）の行。
+    const rows = screen.getAllByTestId(/^repair-row-\d+$/);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(placementRowText);
+    expect(rows[0]).toHaveTextContent(PERSISTENCE_MESSAGES.repairMoveRecordsToOwnSeries);
+    // 直し方は 1 つなので、選ぶ欄ではなく「こう直します」の 1 行で出る。
+    // 開く前は何も反映していない。
+    expect(store.getState().domain.histories).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByTestId('repair-apply')); });
+    await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).toBeNull());
+    const domain = store.getState().domain;
+    expect(domain.histories.map((h) => String(h.featureId))).toEqual(['P', 'c']);
+    expect(detectRecordsOutsideOwnSeries(domain.histories)).toEqual([]);
+    expect(checkConsistency(domain, CAL).inconsistencies).toEqual([]);
+    expect(statusMessages.get()?.text).toBe(REPAIR_STRINGS.discarded(1));
+  });
+
+  it('(b) 持ち主の居ない歴史にも載っている形: 孤立した歴史の行と置き場の行が出て、既定のまま当てると揃う', async () => {
+    const { store } = await openToDialog(orphanCarrierDomain());
+    // 孤立した歴史の行、置き場の行、前からある「同じ地物が複数あります」（200 年に a が 2 か所）の行。
+    const rows = screen.getAllByTestId(/^repair-row-\d+$/);
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent(placementRowText);
+    expect(screen.getByTestId(`repair-option-0-${REPAIR_OPTION.MaterializeOrphanHistory}`)).toBeChecked();
+    await act(async () => { fireEvent.click(screen.getByTestId('repair-apply')); });
+    await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).toBeNull());
+    const domain = store.getState().domain;
+    expect(domain.histories.map((h) => String(h.featureId)).sort()).toEqual(['P', 'a', 'b']);
+    expect(detectRecordsOutsideOwnSeries(domain.histories)).toEqual([]);
+    expect(checkConsistency(domain, CAL).inconsistencies).toEqual([]);
+    // a は 100 年（P の歴史の錨から）と 200 年（持ち主の居ない歴史から）の 2 本を自分の歴史の錨に持つ。
+    const a = domain.histories.find((h) => h.featureId === fid('a'))!;
+    expect(a.series.entries.map((e) => e.start.year)).toEqual([100, 200]);
+    // 3 行目の既定（親参照を外して最上位に。全部の年で）も当たる（前からの動き）。
+    expect(a.series.entries.map((e) => e.anchor.snapshot.features[0]!.parentId)).toEqual([undefined, undefined]);
+  });
+
+  it('(b) 孤立した歴史の行で「捨てる」を選ぶと、その歴史の記録は揃える処理で救われずに消え、ほかは揃う', async () => {
+    const { store } = await openToDialog(orphanCarrierDomain());
+    await act(async () => { fireEvent.click(screen.getByTestId(`repair-option-0-${REPAIR_OPTION.DropOrphanHistory}`)); });
+    await act(async () => { fireEvent.click(screen.getByTestId('repair-apply')); });
+    await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).toBeNull());
+    const domain = store.getState().domain;
+    expect(domain.histories.map((h) => String(h.featureId)).sort()).toEqual(['P', 'a', 'b']);
+    expect(checkConsistency(domain, CAL).inconsistencies).toEqual([]);
+    const a = domain.histories.find((h) => h.featureId === fid('a'))!;
+    expect(a.series.entries.map((e) => e.start.year)).toEqual([100]);
+  });
+
+  it('中止すると、どちらの形でも何も反映しない', async () => {
+    const { store } = await openToDialog(conflictingRecordDomain());
+    await act(async () => { fireEvent.click(screen.getByTestId('repair-abort')); });
+    await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).toBeNull());
+    expect(store.getState().domain.histories).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@
 //   - 直し方は「下位領域ごとの歴史の錨へ移す」1 つで既定。開く流れが確かめずに当てる選択肢に入っている。
 //   - 修復を当てても、`checkConsistency` に新しい食い違いが出ない（`applyRepairChecked`）。
 //   - 同じ年に食い違う記録を捨てた件数を、修復の報告に返す（`applyRepairWithReport`）。
-// 検出はまだ `checkConsistency` に入れていない（B58-2 で入れる）ことも固定する。
+//   - 読み込みの検査（`checkConsistency`）が同じ検出を言う（B58 の段階 2 の後半で入れた）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -71,9 +71,9 @@ describe('記録の置き場の検出（B58）', () => {
     expect(found[0]!.featureNames).toEqual(['agg-A', 'A0-1200', 'leaf-A1', 'leaf-A2']);
   });
 
-  it('まだ checkConsistency には入っていない（B58-2 で入れる）', () => {
-    const report = checkConsistency(nestedProject(), CAL);
-    expect(report.inconsistencies).toEqual([]);
+  it('読み込みの検査も同じ 3 件を言い、ほかは言わない', () => {
+    const project = nestedProject();
+    expect(checkConsistency(project, CAL).inconsistencies).toEqual(detectRecordsOutsideOwnSeries(project.histories));
   });
 });
 
