@@ -344,6 +344,13 @@ export const PROPERTY_STRINGS = {
   /** 同じく、区間に終わりが無い（ずっと先まで末端地物として続く）。 */
   intervalLeafPeriodPrecedingOpen: (from: string): string =>
     `${from}からは、${from}の直前の下位領域を合わせた形を写した末端地物として続きます。形は${from}へ移ると直せます。`,
+  /**
+   * 存続期間を直せない理由（`interval-edit.ts` の `intervalRejectionMessage`。前に `intervalEditFailedPrefix` が付く）:
+   * 集約地物の歴史の錨が、同じ地物が末端地物として居た年などへ広がり、そこに下位領域が居ない（B74 の直し残し 6-d）。
+   * `from` は下位領域の無い集約地物になる最初の年。
+   */
+  intervalAggregateWithoutChildren: (from: string): string =>
+    `${from}からの年にはこの地物の下位領域が無いので、集約地物の歴史の錨をその年へ広げられません。下位領域の無い年は、末端地物の歴史の錨で表してください。`,
   intervalRestored: (count: number, names: string, year: string): string =>
     names === ''
       ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`

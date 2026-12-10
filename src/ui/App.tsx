@@ -4455,8 +4455,9 @@ export function App(): JSX.Element {
         const root = store.getState().domain;
         const result = previewAnchorIntervalForRoot(root, intent);
         if (!result.ok) {
-          // 消しても記録が変わらない歴史の錨は、板を開かずに確定と同じ断りの文を言う（B255 の残り）。
-          return result.reason.code === 'deleteChangesNothing'
+          // 消しても記録が変わらない歴史の錨（B255 の残り）と、消すと下位領域の無い年へ集約地物の歴史の錨が広がる
+          // 歴史の錨（B74 の直し残し 6-d。末端地物の期間の歴史の錨を消す形）は、板を開かずに確定と同じ断りの文を言う。
+          return result.reason.code === 'deleteChangesNothing' || result.reason.code === 'aggregateWithoutChildren'
             ? { cascaded: [], outcome: null, refusal: intervalRejectionMessage(result.reason) }
             : { cascaded: [], outcome: null };
         }

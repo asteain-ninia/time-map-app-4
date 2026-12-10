@@ -140,6 +140,8 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_TEXT.intervalLeafPeriodChildrenPresent;
       case 'leafPeriodFormerChildrenPresent':
         return PROPERTY_TEXT.intervalLeafPeriodFormerChildrenPresent;
+      case 'aggregateWithoutChildren':
+        return PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(reason.from));
       case 'invalidTime':
         return ymdErrorMessage(reason.error);
     }

@@ -55,6 +55,7 @@ describe('intervalRejectionMessage (FR-70)', () => {
     { code: 'endBeyondNextEnd' },
     { code: 'startNotBeforeEnd' },
     { code: 'invalidTime', error: 'month-out-of-range' },
+    { code: 'aggregateWithoutChildren', from: timePointYear(-50) },
   ];
 
   it('maps every reason to a non-empty prefixed 日本語 message (網羅)', () => {
@@ -86,6 +87,13 @@ describe('intervalRejectionMessage (FR-70)', () => {
         `${PREFIX}${ymdErrorMessage(error)}`,
       );
     }
+  });
+
+  it('下位領域の無い年へ集約地物の歴史の錨を広げる編集（B74 の直し残し 6-d）は、その最初の年を言う', () => {
+    expect(intervalRejectionMessage({ code: 'aggregateWithoutChildren', from: timePointYear(500) })).toBe(
+      `${PREFIX}${PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(timePointYear(500)))}`,
+    );
+    expect(PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(timePointYear(500)))).toContain('500年');
   });
 });
 

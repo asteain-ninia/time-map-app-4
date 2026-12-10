@@ -160,7 +160,13 @@ export type RejectReason =
    * しようとしたが、写す形の元になる元の下位領域（`featureIds`）が、その区間にほかの上位領域の下や最上位としてまだ
    * 居る（B74。始まりの側と同じく断る。進め役の決定 2026-12-11）。
    */
-  | { readonly code: 'leafPeriodFormerChildrenPresent'; readonly featureIds: readonly FeatureId[] };
+  | { readonly code: 'leafPeriodFormerChildrenPresent'; readonly featureIds: readonly FeatureId[] }
+  /**
+   * 存続期間の編集で、集約地物の歴史の錨が、同じ地物が集約地物ではなかった年（末端地物の期間・居なかった年）へ広がり、
+   * そこに下位領域が居ない（B74 の直し残し 6-d。`affiliation/interval-edit.ts` の `editFeatureInterval`）。`from` は、
+   * 下位領域の無い集約地物になる最初の年。
+   */
+  | { readonly code: 'aggregateWithoutChildren'; readonly from: TimePoint };
 
 /** Outcome of a mutating operation: a new series, or a rejection reason. */
 export type SeriesResult =

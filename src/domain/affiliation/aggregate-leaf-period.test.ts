@@ -595,3 +595,113 @@ describe('編集した集約地物自身が居なくなる区間（`cascaded` �
     expect(issues(r.histories)).toEqual([]);
   });
 });
+
+describe('末端地物の期間へ集約地物の歴史の錨を広げる編集は断る（B74 の直し残し 6-d）', () => {
+  // B74 で、延ばした期間のうち下位領域の居ない区間は末端地物になる（所有者の答え 2026-12-10「下位領域ができた年から
+  // 集約地物」）。その後、同じ地物が末端地物として居た年へ集約地物の歴史の錨を広げる（開始年を前へ動かす・末端地物の
+  // 歴史の錨を消す・その開始年を後ろへ動かす・集約地物の歴史の錨を末端地物の歴史の錨より後ろへ動かす）と、居る区間は
+  // 増えないので末端地物にする段を通らず、下位領域の無い集約地物が残っていた。断って理由を言う。
+
+  /** F の `index` 番目の歴史の錨に、開始・終わり・削除の編集を当てる。 */
+  function editAnchor(histories: readonly FeatureHistory[], index: number, op: 'start' | 'end' | 'delete', year: number | null = null) {
+    const series = histories.find((h) => h.featureId === asFeatureId('F'))!.series;
+    const anchorId = series.entries[index]!.anchor.id;
+    return editFeatureInterval(
+      histories,
+      asFeatureId('F'),
+      (s: AnchorSeries) =>
+        op === 'start'
+          ? changeStart(s, anchorId, Y(year!), calendar)
+          : op === 'end'
+            ? setEnd(s, anchorId, year === null ? null : Y(year), calendar)
+            : deleteAnchor(s, anchorId, calendar),
+      calendar,
+    );
+  }
+  /** F の歴史の錨の並び（`開始:種類`）。 */
+  const kindsOf = (histories: readonly FeatureHistory[]) =>
+    histories
+      .find((h) => h.featureId === asFeatureId('F'))!
+      .series.entries.map((e) => `${String(e.start.year)}:${e.anchor.snapshot.features.find((f) => f.id === asFeatureId('F'))?.kind ?? '-'}`);
+
+  /** 開始の側: federation の F の開始を -100 年へ動かした後（-100 年の末端地物、0 年の集約地物）。 */
+  function startSide(): readonly FeatureHistory[] {
+    const r = moveStart(federation(), 'F', 0, -100);
+    if (!r.ok) throw new Error(JSON.stringify(r.reason));
+    return r.histories;
+  }
+  /** 終わりの側: 下位領域が全部 500 年に終わる F の終わりを外した後（0 年の集約地物、500 年の末端地物）。 */
+  function endSide(): readonly FeatureHistory[] {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
+    const r = moveEnd(
+      [own('F', [[0, [aggregateOf('F', ['a', 'b'])], [], 500]]), own('a', [[0, [a.feature], a.vertices, 500]]), own('b', [[0, [b.feature], b.vertices, 500]])],
+      'F',
+      0,
+      null,
+    );
+    if (!r.ok) throw new Error(JSON.stringify(r.reason));
+    return r.histories;
+  }
+  /** 利用者が描いた末端地物 F（-500 年から。a より狭い）が、0 年に a・b の上位領域になった形（B74 を通らない）。 */
+  function drawnLeaf(): readonly FeatureHistory[] {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
+    const F = leaf('F', [{ outer: square(2, 2, 8, 8) }], vertexPool('q'));
+    return [own('F', [[-500, [F.feature], F.vertices], [0, [aggregateOf('F', ['a', 'b'])], []]]), own('a', [[0, [a.feature], a.vertices]]), own('b', [[0, [b.feature], b.vertices]])];
+  }
+  /** 末端地物の歴史の錨が 2 本（-100 年と -50 年。形が違う）続いてから、0 年に集約地物になる形。 */
+  function twoLeafAnchors(): readonly FeatureHistory[] {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
+    const F1 = leaf('F', [{ outer: square(0, 0, 10, 10) }], vertexPool('q'));
+    const F2 = leaf('F', [{ outer: square(0, 0, 20, 10) }], vertexPool('s'));
+    return [
+      own('F', [[-100, [F1.feature], F1.vertices], [-50, [F2.feature], F2.vertices], [0, [aggregateOf('F', ['a', 'b'])], []]]),
+      own('a', [[0, [a.feature], a.vertices]]),
+      own('b', [[0, [b.feature], b.vertices]]),
+    ];
+  }
+
+  it('前提: 4 つの形はどれも読み込みの検査が何も言わない', () => {
+    expect(kindsOf(startSide())).toEqual(['-100:leaf', '0:aggregate']);
+    expect(kindsOf(endSide())).toEqual(['0:aggregate', '500:leaf']);
+    for (const base of [startSide(), endSide(), drawnLeaf(), twoLeafAnchors()]) expect(issues(base)).toEqual([]);
+  });
+
+  it.each([
+    ['開始の側: 集約地物の開始年を末端地物の期間（-50 年）へ動かす', startSide, 1, 'start', -50, -50],
+    ['開始の側: 集約地物の開始年を末端地物の歴史の錨より前（-150 年）へ動かす', startSide, 1, 'start', -150, -150],
+    ['終わりの側: 末端地物の歴史の錨（500 年）を消す', endSide, 1, 'delete', null, 500],
+    ['終わりの側: 末端地物の歴史の錨の開始年を後ろ（600 年）へ動かす', endSide, 1, 'start', 600, 500],
+    ['終わりの側: 集約地物の歴史の錨の開始年を末端地物の歴史の錨より後ろ（600 年）へ動かす', endSide, 0, 'start', 600, 600],
+    ['利用者が描いた末端地物: 集約地物の開始年を -100 年へ動かす', drawnLeaf, 1, 'start', -100, -100],
+    ['末端地物の歴史の錨が 2 本: 集約地物の開始年を 1 本目の期間（-80 年）へ動かす', twoLeafAnchors, 2, 'start', -80, -80],
+    ['末端地物の歴史の錨が 2 本: 集約地物の開始年を 2 本目の期間（-30 年）へ動かす', twoLeafAnchors, 2, 'start', -30, -30],
+  ] as const)('%s と、下位領域の無い年に集約地物が残るので断り、その年を言う', (_label, base, index, op, year, from) => {
+    const result = editAnchor(base(), index, op, year);
+    expect(result.ok ? 'ok' : result.reason).toEqual({ code: 'aggregateWithoutChildren', from: Y(from) });
+  });
+
+  it('末端地物の期間へ広げない編集は、今までどおり確定し、読み込みの検査が何も言わない', () => {
+    const cases: readonly [string, () => readonly FeatureHistory[], number, 'start' | 'end' | 'delete', number | null, readonly string[]][] = [
+      ['末端地物の開始年をさらに前へ', startSide, 0, 'start', -200, ['-200:leaf', '0:aggregate']],
+      ['末端地物の開始年を後ろへ（末端地物の期間の中）', startSide, 0, 'start', -50, ['-50:leaf', '0:aggregate']],
+      ['末端地物の歴史の錨を消す', startSide, 0, 'delete', null, ['0:aggregate']],
+      ['末端地物の期間に終わりを打つ', startSide, 0, 'end', -50, ['-100:leaf', '0:aggregate']],
+      ['集約地物の期間に終わりを打つ', startSide, 1, 'end', 100, ['-100:leaf', '0:aggregate']],
+      ['終わりの側の末端地物に終わりを打つ', endSide, 1, 'end', 700, ['0:aggregate', '500:leaf']],
+      ['終わりの側の集約地物の開始年を前へ（延ばした期間は B74 の末端地物）', endSide, 0, 'start', -50, ['-50:leaf', '0:aggregate', '500:leaf']],
+      ['2 本目の末端地物の歴史の錨を消す', twoLeafAnchors, 1, 'delete', null, ['-100:leaf', '0:aggregate']],
+    ];
+    for (const [label, base, index, op, year, kinds] of cases) {
+      const result = editAnchor(base(), index, op, year);
+      if (!result.ok) throw new Error(`${label}: ${JSON.stringify(result.reason)}`);
+      expect([label, kindsOf(result.histories)]).toEqual([label, kinds]);
+      expect([label, issues(result.histories)]).toEqual([label, []]);
+    }
+  });
+});

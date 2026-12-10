@@ -24,8 +24,10 @@ import type { SnapMark } from '../domain/snap-mark';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import { createLiveIntervalBinding, type DomainRoot } from './consistency-binding';
-import { buildChangeStartIntent } from './property/index';
+import { createLiveIntervalBinding, previewAnchorIntervalForRoot, type DomainRoot } from './consistency-binding';
+import { buildChangeStartIntent, buildDeleteAnchorIntent, buildSetEndIntent, intervalRejectionMessage } from './property/index';
+import { PROPERTY_STRINGS } from './property/messages';
+import { formatTimePoint } from './timeline/time-display';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -237,5 +239,62 @@ describe('末端地物にした区間がほかの末端地物と重なると、�
         root.histories.find((h) => h.featureId === asFeatureId(id)),
       );
     }
+  });
+});
+
+describe('末端地物にした区間へ集約地物の歴史の錨を広げる編集は、確定の手続きが断り、理由の文で年を言う（B74 の直し残し 6-d）', () => {
+  // 最初の一手（開始を -100 年へ動かす）で -100〜0 年が末端地物になった後、すぐ次の一手で、0 年からの集約地物の
+  // 歴史の錨の開始を -50 年へ動かす。前は確定し、-50〜0 年が下位領域の無い集約地物になっていた。
+  it('集約地物の歴史の錨の開始を -50 年へ動かすと断り、記録は変わらない', () => {
+    const first = bindingOf(federation()).start(moveFStartTo(-100));
+    if (!first.ok || first.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
+    const after1 = first.result.state;
+    const fHistory = after1.histories.find((h) => h.featureId === asFeatureId('F'))!;
+    const aggregateAnchor = fHistory.series.entries.find((e) =>
+      e.anchor.snapshot.features.some((f) => f.id === asFeatureId('F') && f.kind === FEATURE_KIND.Aggregate),
+    )!;
+    expect(aggregateAnchor.start.year).toBe(0);
+    const second = bindingOf(after1).start(buildChangeStartIntent(asFeatureId('F'), aggregateAnchor.anchor.id, Y(-50)));
+    expect(second.ok).toBe(false);
+    if (second.ok) return;
+    expect(second.reason).toEqual({ code: 'aggregateWithoutChildren', from: Y(-50) });
+    expect(intervalRejectionMessage(second.reason)).toBe(
+      `${PROPERTY_STRINGS.intervalEditFailedPrefix}${PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(Y(-50)))}`,
+    );
+    // 最初の一手の後の記録は、保存の前の確認も開き直しの検査も何も言わないまま。
+    expect(checkBeforeSave(after1, calendar)).toEqual([]);
+    expect(loadIssues(reopened(after1))).toEqual([]);
+  });
+  it('終わりの側: 末端地物にした区間（500 年から）の歴史の錨を消すと、押す前の空打ちも確定も同じ理由で断る', () => {
+    // F（0 年からの集約地物）と a・b（0 年から 500 年まで F の下）。F の終わりを外すと 500 年から末端地物として続く。
+    const aIds = ['p0', 'p1', 'p2', 'p3'];
+    const bIds = ['p1', 'p4', 'p5', 'p2'];
+    const root = project([
+      history('F', [
+        {
+          year: 0,
+          end: 500,
+          features: [
+            createAggregateFeature(asFeatureId('F'), createBasicAttributes('ローマ帝国', 0, 9999), COLOR, [asFeatureId('a'), asFeatureId('b')]),
+          ],
+          vertices: [],
+        },
+      ]),
+      history('a', [{ year: 0, end: 500, features: [leaf('a', aIds, 'F')], vertices: bodies(aIds, box(0, 10, 0, 10)) }]),
+      history('b', [{ year: 0, end: 500, features: [leaf('b', bIds, 'F')], vertices: bodies(bIds, box(10, 20, 0, 10)) }]),
+    ]);
+    const first = bindingOf(root).start(buildSetEndIntent(asFeatureId('F'), asAnchorId('a-F-0'), null));
+    if (!first.ok || first.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
+    const after1 = first.result.state;
+    expect(featureAt(after1, 'F', 600)?.kind).toBe(FEATURE_KIND.Leaf);
+    const leafAnchor = after1.histories
+      .find((h) => h.featureId === asFeatureId('F'))!
+      .series.entries.find((e) => e.start.year === 500)!;
+    const intent = buildDeleteAnchorIntent(asFeatureId('F'), leafAnchor.anchor.id);
+    const expected = { code: 'aggregateWithoutChildren', from: Y(500) };
+    const preview = previewAnchorIntervalForRoot(after1, intent);
+    expect(preview.ok ? 'ok' : preview.reason).toEqual(expected);
+    const second = bindingOf(after1).start(intent);
+    expect(second.ok ? 'ok' : second.reason).toEqual(expected);
   });
 });
