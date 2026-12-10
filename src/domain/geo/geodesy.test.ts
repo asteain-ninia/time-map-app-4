@@ -477,6 +477,21 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
     expectRelClose(equirectangularDistanceKm(a, b, tiny), equirectangularDistanceKm(a, b, EARTH), 1e-7);
     expectRelClose(ringAreaKm2(ring, tiny), ringAreaKm2(ring, EARTH), 1e-7);
   });
+  it('a tiny square on WGS84 is M·N·cosφ·Δφ·Δλ (short edges stay accurate)', () => {
+    // 0.001 度四方（約 110 m 四方）。帯の面積の関数は a² の大きさの値の差なので、短い辺で
+    // 丸めに負けていないかを見る。M・N は北緯 45 度の子午線・卯酉線曲率半径。
+    const a = 6378.137;
+    const f = 1 / 298.257223563;
+    const e2 = f * (2 - f);
+    const s = Math.sin(45.0005 * DEG);
+    const w = 1 - e2 * s * s;
+    const m = (a * (1 - e2)) / (w * Math.sqrt(w));
+    const n = a / Math.sqrt(w);
+    const d = 0.001 * DEG;
+    const expected = m * n * Math.cos(45.0005 * DEG) * d * d;
+    const ring = [c(10, 45), c(10.001, 45), c(10.001, 45.001), c(10, 45.001)];
+    expectRelClose(ringAreaKm2(ring, WGS84), expected, 1e-6);
+  });
   it('a near-antipodal pair on an ellipsoid is half a meridian', () => {
     const oblate = createGeoParams(40000, 0.05);
     expectRelClose(

@@ -53,6 +53,12 @@ const GL_WEIGHTS = [
 ] as const;
 /** 積分の許す誤差（積分の大きさに対する比）。 */
 const QUADRATURE_RELATIVE_TOLERANCE = 1e-12;
+/**
+ * 被積分関数の大きさに対する、丸めの雑音の床（倍精度の丸めの数十倍）。帯の面積の関数は
+ * 短い辺でも a² の大きさの値どうしを比べるので、割っても差が丸めより小さくならない。
+ * 床が無いと、短い辺ごとに割る深さの上限まで割り続ける。
+ */
+const QUADRATURE_NOISE_FLOOR = 1e-14;
 const QUADRATURE_MAX_DEPTH = 12;
 
 function gaussLegendre(g: (t: number) => number, lo: number, hi: number): number {
@@ -65,9 +71,21 @@ function gaussLegendre(g: (t: number) => number, lo: number, hi: number): number
   return sum * half;
 }
 
-/** `g` を [lo, hi] で積分する。`scale` は積分の大きさの目安（許す誤差の基準）。 */
-function integrate(g: (t: number) => number, lo: number, hi: number, scale: number): number {
-  const tolerance = QUADRATURE_RELATIVE_TOLERANCE * scale;
+/**
+ * `g` を [lo, hi] で積分する。`scale` は積分の大きさの目安、`magnitude` は |g| の上限の目安で、
+ * 許す誤差は「scale の相対 1e-12」と「magnitude の丸めの床」の大きいほう。
+ */
+function integrate(
+  g: (t: number) => number,
+  lo: number,
+  hi: number,
+  scale: number,
+  magnitude: number = scale,
+): number {
+  const tolerance = Math.max(
+    QUADRATURE_RELATIVE_TOLERANCE * scale,
+    QUADRATURE_NOISE_FLOOR * magnitude,
+  );
   const refine = (a: number, b: number, whole: number, depth: number): number => {
     const mid = (a + b) / 2;
     const left = gaussLegendre(g, a, mid);
@@ -301,7 +319,7 @@ function meanZoneAlongEdge(
     const mean = Math.sin((lat1 + lat2) / 2) * sinc(dLat / 2);
     return a * a * (mean - Math.sin(refLat));
   }
-  return integrate((t) => zone(lat1 + dLat * t), 0, 1, a * a * Math.abs(dLat));
+  return integrate((t) => zone(lat1 + dLat * t), 0, 1, a * a * Math.abs(dLat), 2 * a * a);
 }
 
 /**
