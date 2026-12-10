@@ -107,7 +107,7 @@ function anyDirectDomainRecord(root: DomainProject): boolean {
 }
 
 const problems = (root: DomainProject): string[] => [
-  ...checkConsistency(root, CAL).inconsistencies.map((i) => i.detail),
+  ...checkConsistency(root, CAL).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`),
   ...checkBeforeSave(root, CAL).map((p) => p.kind),
 ];
 
@@ -145,7 +145,7 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
 
     expect(directDomainAt(after, 2000, 'C')).toBeDefined();
     expect(directDomainAt(after, 1500, 'C')).toBeUndefined();
-    expect(checkConsistency(after, CAL).inconsistencies.map((i) => i.detail)).not.toContain(
+    expect(checkConsistency(after, CAL).inconsistencies.map((i) => i.detail ?? '')).not.toContain(
       'direct-domain-parent-absent',
     );
   });
@@ -164,7 +164,7 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     );
     expect(cAt2000.kind).toBe('present');
     expect(directDomainAt(after, 2000, 'C')).toBeDefined();
-    expect(checkConsistency(after, CAL).inconsistencies.map((i) => i.detail)).not.toContain(
+    expect(checkConsistency(after, CAL).inconsistencies.map((i) => i.detail ?? '')).not.toContain(
       'direct-domain-parent-absent',
     );
   });
