@@ -150,7 +150,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     expect(parentAt(done.project!, 'F', 1500)).toBeUndefined();
   });
 
-  it('古いファイル: その年に居ない親を指す子は、既定で「親が居ない年の間だけ最上位」（ほかの年の所属は残る）', () => {
+  it('古いファイル: その年に存在しない上位領域を指す子は、食い違いと言わず、修復の板を出さずに開く（B191。その年は最上位と読む）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const b = leafTile('b', 10, 0, 10, 10, 'F');
     const old = project([
@@ -158,14 +158,8 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1100), end: null }] } },
       { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
     ]);
-    const inc = checkConsistency(old, CAL).inconsistencies.find(
-      (i) => i.kind === INCONSISTENCY.TreeTopology && i.detail === 'dangling-parent',
-    )!;
-    expect(repairOptionsFor(inc)[0]?.id).toBe(REPAIR_OPTION.DetachToTopLevelWithin);
-    const done = reopenWithDefaults(old);
-    expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
-    expect(parentAt(done.project!, 'a', 1150)).toBeNull();
-    expect(parentAt(done.project!, 'a', 1300)).toBe('F');
+    expect(checkConsistency(old, CAL).inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology)).toEqual([]);
+    expect(reopenWithDefaults(old).outcome).toBe('clean');
   });
 
   it('一度も子を持たない集約地物は、区間の修復では消さない（未解決のまま次の方法を選ぶ。締め C）', () => {

@@ -167,18 +167,24 @@ export function judgeDeletion(
   // 形の検査は、時刻をまたいで下位領域の形が同じ集約地物の判定を使い回す（調べる範囲は同じ）。
   // 束は時刻ごとに 1 つあり、ほとんどの集約地物は隣の時刻と形が変わらない。
   const aggregateShapeMemo = createAggregateShapeMemo();
+  // 断面に居ない上位領域を指す記録は、その上位領域が削除の前にどこかの年に居たなら壊れた所属と言わない（その年は
+  // 読む側で最上位と読む。B191）。削除で全部の年から消える地物を指す記録は、削除の確定の最後の掃除が外す
+  // （`deletion/bundle.ts`）。削除の対象そのものを指す記録は掃除が外すはずなので、外れていなければ言う。
+  const presentInSomeYear = new Set<FeatureId>();
+  for (const a of state.anchors) for (const f of a.snapshot.features) presentInSomeYear.add(f.id);
+  presentInSomeYear.delete(targetId);
   state.anchors.forEach((anchor, index) => {
     if (state.bundling?.slots[index] !== undefined) return;
     const swept = perAnchor[index];
     if (swept === undefined) return;
     collect(
-      validateHierarchy(swept.features, { vertexStore: anchor.snapshot.vertices, aggregateShapeMemo }),
+      validateHierarchy(swept.features, { vertexStore: anchor.snapshot.vertices, aggregateShapeMemo, presentInSomeYear }),
     );
   });
   bundleSurvivors.forEach((survivors, k) => {
     const bundle = state.bundling?.bundles[k];
     if (survivors === undefined || bundle === undefined) return;
-    collect(validateHierarchy(survivors, { vertexStore: bundle.vertices(), aggregateShapeMemo }));
+    collect(validateHierarchy(survivors, { vertexStore: bundle.vertices(), aggregateShapeMemo, presentInSomeYear }));
   });
   if (violating.length > 0) {
     return {
