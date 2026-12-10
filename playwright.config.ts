@@ -89,7 +89,7 @@ export default defineConfig({
     {
       // 毎回の検査。探索用を除いた全部。
       name: 'main',
-      testIgnore: ['**/__bughunt__/**', '**/__visual__/**', '**/__tour__/**'],
+      testIgnore: ['**/__bughunt__/**', '**/__visual__/**', '**/__tour__/**', '**/__manual__/**'],
     },
     {
       // 探索的なバグ狩り・見た目の記録。別コマンド (npm run e2e:explore) で回す。
@@ -103,6 +103,18 @@ export default defineConfig({
       name: 'tour',
       testMatch: ['**/__tour__/**/*.spec.ts'],
       timeout: 600_000,
+      retries: 0,
+    },
+    {
+      // 利用者向けマニュアルの動画の録画（`e2e/__manual__/`）。**毎回の検査ではない** ――
+      // `npm run e2e:manual` だけが走らせる。録画は時間の流れそのものを撮るので、並列にすると
+      // CPU の取り合いで動きがかくつく。1 本ずつ流し、やり直しもしない（落ちた回は動画を出さない）。
+      name: 'manual',
+      testMatch: ['**/__manual__/**/*.spec.ts'],
+      workers: 1,
+      // 記録の取り込み（trace）は画面の写しを撮り続けるので、録画のコマを奪う。録画の回には要らない。
+      use: { trace: 'off' },
+      timeout: 300_000,
       retries: 0,
     },
   ],
