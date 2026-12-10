@@ -26,6 +26,7 @@ import { asFeatureId, type FeatureId } from '../../src/domain/ids';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { liveCamera, worldToClient } from '../helpers';
+import { propertyField } from './edit-steps';
 import { recordScenario, type ScenarioContext } from './recorder';
 import {
   expectSampleFileClean,
@@ -121,7 +122,7 @@ recordScenario(SAMPLE_ID, {
     const row = (id: string) => page.getByTestId(`feature-list-item-${id}`);
     const active = page.getByTestId('app-active-feature');
     const panelBody = page.getByTestId('property-panel-body');
-    const name = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true });
+    const name = propertyField(ctx, 'name');
     const save = page.getByTestId('save-button');
 
     // 1. 紀元前 667 年の姿。ビザンティオンの点だけがある（サンクトペテルブルクは 1703 年から）。

@@ -32,6 +32,7 @@ import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { timePointYear } from '../../src/domain/time/time-point';
+import { openReparentOptions, pickTool, propertyField, typeIntoProperty } from './edit-steps';
 import { recordScenario, type Point, type ScenarioContext } from './recorder';
 import {
   childIdsAtYear,
@@ -124,9 +125,8 @@ recordScenario(SAMPLE_ID, {
     const { page } = ctx;
     const active = page.getByTestId('app-active-feature');
     const panelBody = page.getByTestId('property-panel-body');
-    const basicInfo = page.getByTestId('basic-info');
-    const nameField = basicInfo.getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true });
-    const kindField = basicInfo.getByLabel(PROPERTY_STRINGS.kindLabelLabel, { exact: true });
+    const nameField = propertyField(ctx, 'name');
+    const kindField = propertyField(ctx, 'kindLabel');
     const parentValue = page.getByTestId('parent-value');
     const saveButton = page.getByTestId('save-button');
     const readout = page.getByTestId('center-lon-readout');
@@ -167,12 +167,9 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(page.getByTestId(`ledger-mark-${ALASKA}`), { label: '一覧で印を付ける' });
     await expect(page.getByTestId('ledger-marked-count')).toContainText('1');
     await ctx.pause(1000);
-    await ctx.click(page.getByTestId('tool-edit.reparent'), { label: '所属の道具' });
-    await expect(page.getByTestId('tool-edit.reparent')).toHaveAttribute('aria-pressed', 'true');
+    await pickTool(ctx, 'edit.reparent', { label: '所属の道具' });
     await ctx.pause(1000);
-    await ctx.click(page.getByTestId('reparent-confirm'), { label: '所属変更を確定' });
-    const dialog = page.getByTestId('reparent-options-dialog');
-    await expect(dialog).toBeVisible();
+    const dialog = await openReparentOptions(ctx, { label: '所属変更を確定' });
     await ctx.pause(1800);
     await ctx.click(page.getByTestId(`reparent-parent-existing-pick-item-${USA}`), { label: '板でアメリカ合衆国を選ぶ' });
     await expect(page.getByTestId('reparent-preview')).toContainText(REPARENT_STRINGS.previewInto(1, USA_NAME));
@@ -191,10 +188,8 @@ recordScenario(SAMPLE_ID, {
     await ctx.scrollUntilVisible(page.getByTestId('parent-row'), panelBody);
     await expect(parentValue).toHaveText(USA_NAME);
     await ctx.pause(1500);
-    await ctx.scrollUntilVisible(nameField, panelBody);
-    await ctx.type(nameField, ALASKA_NAME, { label: '名前をアラスカに' });
-    await ctx.scrollUntilVisible(kindField, panelBody);
-    await ctx.type(kindField, SOLD_KIND, { label: '種別を管区に' });
+    await typeIntoProperty(ctx, 'name', ALASKA_NAME, { label: '名前をアラスカに' });
+    await typeIntoProperty(ctx, 'kindLabel', SOLD_KIND, { label: '種別を管区に' });
     await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(SOLD)));
     await ctx.pause(800);
     await ctx.click(saveButton, { label: '1867 年の錨を上書き保存' });
@@ -206,8 +201,7 @@ recordScenario(SAMPLE_ID, {
       await jumpYear(ctx, year, { label: `${String(year)} 年へ` });
       await expect(active).toHaveText(ALASKA);
       await ctx.pause(800);
-      await ctx.scrollUntilVisible(kindField, panelBody);
-      await ctx.type(kindField, kind, { label: `種別を${kind}に` });
+      await typeIntoProperty(ctx, 'kindLabel', kind, { label: `種別を${kind}に` });
       await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(year)));
       await ctx.pause(600);
       await ctx.click(saveButton, { label: `${String(year)} 年に錨を作って保存` });

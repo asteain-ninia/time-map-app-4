@@ -30,8 +30,8 @@ import { timePointYear } from '../../src/domain/time/time-point';
 import { KNIFE_STRINGS } from '../../src/ui/knife/strings';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
-import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { DISPLAY_CONTROL_STRINGS } from '../../src/ui/shell/strings';
+import { pickTool, propertyField, typeIntoProperty } from './edit-steps';
 import { recordScenario } from './recorder';
 import {
   childIdsAtYear,
@@ -136,9 +136,8 @@ recordScenario(SAMPLE_ID, {
     const { page } = ctx;
     const active = page.getByTestId('app-active-feature');
     const panelBody = page.getByTestId('property-panel-body');
-    const basicInfo = page.getByTestId('basic-info');
-    const nameField = basicInfo.getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true });
-    const kindField = basicInfo.getByLabel(PROPERTY_STRINGS.kindLabelLabel, { exact: true });
+    const nameField = propertyField(ctx, 'name');
+    const kindField = propertyField(ctx, 'kindLabel');
     const parentValue = page.getByTestId('parent-value');
     const saveButton = page.getByTestId('save-button');
     const row = (id: string) => page.getByTestId(`feature-list-item-${id}`);
@@ -177,9 +176,7 @@ recordScenario(SAMPLE_ID, {
     // 2. 1889 年: ［✂ 分割］でダコタ準州を南北に分ける。
     await stepYear(ctx, 1, SPLIT, { label: '1889 年へ' });
     await ctx.pause(1000);
-    const knife = page.getByTestId('tool-edit.knife');
-    await ctx.click(knife, { label: '分割の道具' });
-    await expect(knife).toHaveAttribute('aria-pressed', 'true');
+    await pickTool(ctx, 'edit.knife', { label: '分割の道具' });
     await ctx.pause(800);
     await ctx.click(await ctx.mapPoint(IN_SOUTH), { label: '分割する面を選ぶ' });
     await expect(page.getByTestId('option-bar-target')).toContainText(DAKOTA_NAME);
@@ -229,8 +226,7 @@ recordScenario(SAMPLE_ID, {
     await expect(nameField).toHaveValue(DAKOTA_NAME);
     await ctx.pause(1000);
     await ctx.type(nameField, SOUTH_NAME, { label: '南の片の名前' });
-    await ctx.scrollUntilVisible(kindField, panelBody);
-    await ctx.type(kindField, STATE_KIND, { label: '南の片の種別' });
+    await typeIntoProperty(ctx, 'kindLabel', STATE_KIND, { label: '南の片の種別' });
     await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(SPLIT)));
     await ctx.pause(600);
     await ctx.click(saveButton, { label: '1889 年の錨を上書き保存' });

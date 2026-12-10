@@ -25,6 +25,7 @@ import { asFeatureId } from '../../src/domain/ids';
 import { LONGITUDE_SHIFT_TEXT } from '../../src/ui/map/strings';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
+import { propertyField } from './edit-steps';
 import { recordScenario } from './recorder';
 import {
   expectSampleFileClean,
@@ -104,9 +105,8 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(600);
     await ctx.click(await ctx.mapPoint(ON_LINE), { label: '地図で線を選ぶ' });
     await expect(active).toHaveText(LINE);
-    const basicInfo = page.getByTestId('basic-info');
-    await expect(basicInfo.getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true })).toHaveValue(LINE_NAME);
-    await expect(basicInfo.getByLabel(PROPERTY_STRINGS.kindLabelLabel, { exact: true })).toHaveValue(LINE_KIND);
+    await expect(propertyField(ctx, 'name')).toHaveValue(LINE_NAME);
+    await expect(propertyField(ctx, 'kindLabel')).toHaveValue(LINE_KIND);
     await ctx.pause(1500);
 
     // 5. 作業メモの欄を開いて、第 6 条の要点を打つ。
