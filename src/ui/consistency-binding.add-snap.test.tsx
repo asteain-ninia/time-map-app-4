@@ -497,4 +497,18 @@ describe('吸着したことの記録は、取り消し・やり直しで一緒�
     expect(citedAt(addN(redone), 'N', 3000)).toEqual(['e@12,12', 'n1@10,30']);
     expect(issuesAfterReload(addN(redone))).toEqual([]);
   });
+
+  // 面情報どうしの同じ形: 甲の右上に角 k1 で接する面 P を、2000 年に追加の道具で足す。
+  const P = face('P', [['k1', 10, 10], ['p1', 20, 12], ['p2', 20, 25], ['p3', 10, 25]]);
+  const addP = (root: DomainRoot): DomainRoot => add(root, addProposal(P.feature, P.vertices, [['k1', 'K']])).state;
+
+  it('面どうし: 取り消したあとで k1 へ吸着した面を足すと、3000 年も k1 のまま。やり直した記録に足すと 3000 年から e を引く', () => {
+    const result = snapK1ToE(before);
+    const undone = result.command.undo(result.state).state;
+    expect(citedAt(addP(undone), 'P', 3000)[0]).toBe('k1@10,10');
+    const redone = result.command.redo(undone).state;
+    expect(citedAt(addP(redone), 'P', 2000)[0]).toBe('k1@10,10');
+    expect(citedAt(addP(redone), 'P', 3000)[0]).toBe('e@12,12');
+    expect(issuesAfterReload(addP(redone))).toEqual([]);
+  });
 });

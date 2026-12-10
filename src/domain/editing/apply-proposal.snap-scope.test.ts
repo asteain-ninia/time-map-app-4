@@ -158,12 +158,19 @@ const F = line('F', [['f', 13, 14], ['f1', 30, 30]]);
 // 線 L: 1000 年に追加の道具で d へ吸着して足す。線 X: 0 年から居て、1000 年に自分の頂点 x を「頂点」の道具で d へ吸着する。
 const L = line('L', [['d', 10, 10], ['l1', 10, 30]]);
 const X = line('X', [['x', 9, 9], ['x1', -10, 30]]);
-const world = (): DomainProject => add(add(add(add(emptyProject(), 0, A), 0, E), 0, F), 0, X);
+// 面どうしの吸着（線情報と面情報の頂点の共有は別の作業で無くすので、面情報どうしの例も持つ）。面 B: 1000 年に
+// 追加の道具で、角を A の角 d へ吸着して足す（A の右に、d が下の各年のどこへ動いても重ならない形で接する）。
+// 面 Y: 0 年から A の上に居て、1000 年に自分の角 y を「頂点」の道具で d へ吸着する（同じく重ならない）。
+const B = face('B', [['d', 10, 10], ['b1', 20, 5], ['b2', 20, 0], ['b3', 11, 0]]);
+const Y = face('Y', [['y', 5, 20], ['y1', 15, 30], ['y2', 0, 30]]);
+const world = (): DomainProject => add(add(add(add(add(emptyProject(), 0, A), 0, E), 0, F), 0, X), 0, Y);
 
-/** 吸着の作り方 2 通り。どちらも 1000 年に d へ吸着する。 */
+/** 吸着の作り方 4 通り（線と面のそれぞれで、追加の道具と「頂点」の道具）。どれも 1000 年に d へ吸着する。 */
 const SNAPPERS = [
-  { name: '追加の道具で足した線', owner: 'L', snapIn: (root: DomainProject) => add(root, 1000, L), own: 'd@' },
-  { name: '「頂点」の道具で吸着した線', owner: 'X', snapIn: (root: DomainProject) => snapAt(root, 'X', 1000, 'x', 'd'), own: 'd@' },
+  { name: '追加の道具で足した線', owner: 'L', snapIn: (root: DomainProject) => add(root, 1000, L) },
+  { name: '「頂点」の道具で吸着した線', owner: 'X', snapIn: (root: DomainProject) => snapAt(root, 'X', 1000, 'x', 'd') },
+  { name: '追加の道具で足した面', owner: 'B', snapIn: (root: DomainProject) => add(root, 1000, B) },
+  { name: '「頂点」の道具で吸着した面', owner: 'Y', snapIn: (root: DomainProject) => snapAt(root, 'Y', 1000, 'y', 'd') },
 ] as const;
 
 /** 吸着を先にしてから `edits`（forward）と、`edits` を済ませてから吸着（reverse）。 */
@@ -178,7 +185,7 @@ function bothOrders(
 describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う素直な形', () => {
   for (const snapper of SNAPPERS) {
     describe(snapper.name, () => {
-      it('(a) 1000 年に d へ吸着し、2000 年に A の角 d を動かす: 吸着した線も 2000 年から d と一緒に動く（先に吸着しても最後に吸着しても同じ記録）', () => {
+      it('(a) 1000 年に d へ吸着し、2000 年に A の角 d を動かす: 吸着した地物も 2000 年から d と一緒に動く（先に吸着しても最後に吸着しても同じ記録）', () => {
         const { forward, reverse } = bothOrders(snapper, (root) => moveAt(root, 'A', 2000, [v('d', 11, 11)]));
         expect(citedAt(forward, snapper.owner, 1000)[0]).toBe('d@10,10');
         expect(citedAt(forward, snapper.owner, 2000)[0]).toBe('d@11,11');
@@ -196,7 +203,7 @@ describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う
         expect(issues(reverse)).toEqual([]);
       });
 
-      it('(b) の続き: 2000 年に d→e、3000 年に e→f、4000 年に f を動かす（年の順）: 吸着した線もそれぞれの年から付いて行く', () => {
+      it('(b) の続き: 2000 年に d→e、3000 年に e→f、4000 年に f を動かす（年の順）: 吸着した地物もそれぞれの年から付いて行く', () => {
         const edits = (root: DomainProject): DomainProject =>
           moveAt(snapAt(snapAt(root, 'A', 2000, 'd', 'e'), 'E', 3000, 'e', 'f'), 'F', 4000, [v('f', 14, 15)]);
         const { forward, reverse } = bothOrders(snapper, edits);
@@ -208,7 +215,7 @@ describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う
         expect(issues(reverse)).toEqual([]);
       });
 
-      it('(b) の続き: 2000 年に d→e のあと、3000 年に e を動かす: 吸着した線も 3000 年から e と一緒に動く', () => {
+      it('(b) の続き: 2000 年に d→e のあと、3000 年に e を動かす: 吸着した地物も 3000 年から e と一緒に動く', () => {
         const edits = (root: DomainProject): DomainProject => moveAt(snapAt(root, 'A', 2000, 'd', 'e'), 'E', 3000, [v('e', 15, 12)]);
         const { forward, reverse } = bothOrders(snapper, edits);
         expect(citedAt(forward, snapper.owner, 2000)[0]).toBe('e@12,12');
@@ -217,7 +224,7 @@ describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う
         expect(issues(reverse)).toEqual([]);
       });
 
-      it('同じ年に d→e のあと e→f（その年に初めて現れた線 G の頂点 e を経由する）: 吸着した線も f を引く（GPT の 2 回目の審査 2）', () => {
+      it('同じ年に d→e のあと e→f（その年に初めて現れた線 G の頂点 e を経由する）: 吸着した地物も f を引く（GPT の 2 回目の審査 2）', () => {
         // 線 G は 2000 年に足す。G の e は、その年の e→f の確定でその場で f に替わるので、2000 年に e を引く記録は残らない。
         const G = line('G', [['g', 11, 11], ['g1', 30, 20]]);
         const edits = (root: DomainProject): DomainProject =>
@@ -231,19 +238,22 @@ describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う
     });
   }
 
-  it('(c) 吸着した線を足したあとの、年の順の操作は確定がそのまま付け替える（吸着したことの記録を読まない）。(a)(b) の forward と同じ記録', () => {
-    // L を足してから、2000 年 d→e、3000 年 e を動かす。後追いは L を足した確定の中でしか読まれないので、記録の
-    // 有無で結果が変わらない（記録を外した根でも同じ）。
-    const withMarks = moveAt(snapAt(add(world(), 1000, L), 'A', 2000, 'd', 'e'), 'E', 3000, [v('e', 15, 12)]);
-    const s1 = add(world(), 1000, L);
-    const snapped = snapAt(s1, 'A', 2000, 'd', 'e');
-    const withoutMarks = moveAt(
-      { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap },
-      'E',
-      3000,
-      [v('e', 15, 12)],
-    );
-    expect(recordOf(withoutMarks)).toEqual(recordOf(withMarks));
-    expect(withMarks.snapMarks?.map((m) => `${String(m.at.year)}:${String(m.from)}>${String(m.to)}`)).toEqual(['2000:d>e']);
-  });
+  for (const piece of [L, B]) {
+    it(`(c) 吸着した地物 ${String(piece.feature.id)} を足したあとの、年の順の操作は確定がそのまま付け替える（吸着したことの記録を読まない）。(a)(b) の forward と同じ記録`, () => {
+      // 地物を足してから、2000 年 d→e、3000 年 e を動かす。後追いは地物を足した確定の中でしか読まれないので、
+      // 記録の有無で結果が変わらない（記録を外した根でも同じ）。
+      const withMarks = moveAt(snapAt(add(world(), 1000, piece), 'A', 2000, 'd', 'e'), 'E', 3000, [v('e', 15, 12)]);
+      const s1 = add(world(), 1000, piece);
+      const snapped = snapAt(s1, 'A', 2000, 'd', 'e');
+      const withoutMarks = moveAt(
+        { histories: snapped.histories, settings: snapped.settings, baseMap: snapped.baseMap },
+        'E',
+        3000,
+        [v('e', 15, 12)],
+      );
+      expect(citedAt(withMarks, String(piece.feature.id), 3000)[0]).toBe('e@15,12');
+      expect(recordOf(withoutMarks)).toEqual(recordOf(withMarks));
+      expect(withMarks.snapMarks?.map((m) => `${String(m.at.year)}:${String(m.from)}>${String(m.to)}`)).toEqual(['2000:d>e']);
+    });
+  }
 });
