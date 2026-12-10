@@ -752,9 +752,20 @@ function leafBox(leaf: LeafFeature, store: VertexStore): BBox | undefined {
   return shape === undefined ? undefined : continuousBox(shape);
 }
 
-/** 2 つの錨の同じ面が、同じ形で親も同じか。 */
-function sameLeafGeometry(a: LeafFeature, b: LeafFeature, aStore: VertexStore, bStore: VertexStore): boolean {
-  if (a.parentId !== b.parentId || a.shape !== b.shape) return false;
+/**
+ * 2 つの錨の同じ地物が、**形と所属** で同じか。形は面の輪（輪の種類・入れ子・引く頂点の並び）と、その頂点の
+ * 座標。所属は上位領域（`parentId`）と、集約地物なら下位領域の並び（`childIds`）。名前や色だけを変えた記録は真。
+ * 重なり（末端の形と、どれが末端か）も集約地物の隙間（下位領域の形）も、これが真の地物では変わらない。
+ * 点と線は偽（呼ぶ側が種類ごとに扱う）。
+ */
+function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bStore: VertexStore): boolean {
+  if (a.parentId !== b.parentId) return false;
+  if (a.kind === FEATURE_KIND.Aggregate) {
+    return b.kind === FEATURE_KIND.Aggregate && sameIdList(a.childIds, b.childIds);
+  }
+  if (a.kind !== FEATURE_KIND.Leaf || b.kind !== FEATURE_KIND.Leaf || !sameRings(a.shape.rings, b.shape.rings)) {
+    return false;
+  }
   for (const id of referencedVertexIds(a)) {
     const av = getVertex(aStore, id);
     const bv = getVertex(bStore, id);
@@ -765,12 +776,27 @@ function sameLeafGeometry(a: LeafFeature, b: LeafFeature, aStore: VertexStore, b
   return true;
 }
 
+function sameIdList<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a === b || (a.length === b.length && a.every((x, i) => x === b[i]));
+}
+
+/** 輪の並びが、種類・id・入れ子・頂点の並びで同じか（記録のオブジェクトが別でもよい）。 */
+function sameRings(a: LeafFeature['shape']['rings'], b: LeafFeature['shape']['rings']): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((r, i) => {
+    const s = b[i]!;
+    return r.kind === s.kind && r.id === s.id && r.parentRingId === s.parentRingId && sameIdList(r.vertexIds, s.vertexIds);
+  });
+}
+
 /**
  * 切れ目が、形の変わった面の重なりを変えないかを、全部の地物を組み立てずに決める口を作る。実データで
  * 切れ目を増やすのはほとんどが遠くの地物の改名なので、切れ目ごとに全部を組み立てると、後の年が 50 あれば
  * 確定 1 回が約 3.5 秒になる（実測）。真を返してよいのは、その切れ目で錨の変わる履歴がどれも
  *   - この編集で書き換えた履歴ではなく（書き換えたなら形の変わった面そのものが変わりうる）、
- *   - 面の形が同じか、変わった面が形の変わった面を囲む矩形に届かず、形の変わった面の子でもない
+ *   - 形と所属が前の切れ目と同じか（{@link sameShapeAndAffiliation}。名前だけ変えた記録）、そうでなければ、
+ *     変わった面が形の変わった面を囲む矩形に届かず、形の変わった面そのものでもその子でもない
  * ときだけ。迷ったら偽（全部を組み立てて調べる）。
  *
  * 競合解決の削りの隙間の関門（{@link trimGapsIntroduced}）も、見張る地物（削られた地物と上位領域の下の木）を
@@ -819,10 +845,12 @@ function quietSliceTest(
       const beforeStore = beforeSnap?.vertices ?? emptyStore;
       const nowStore = nowSnap?.vertices ?? emptyStore;
       for (const feature of [...beforeFeatures, ...nowFeatures]) {
-        if (previous.involved.has(feature.id)) return false;
-        if (feature.parentId !== undefined && previous.involved.has(feature.parentId)) return false;
         const a = beforeById.get(feature.id);
         const b = nowById.get(feature.id);
+        // 形と所属が前の切れ目と同じ地物（名前だけ変えた記録など）は、見張る地物でも重なりも隙間も変えない。
+        if (a !== undefined && b !== undefined && sameShapeAndAffiliation(a, b, beforeStore, nowStore)) continue;
+        if (previous.involved.has(feature.id)) return false;
+        if (feature.parentId !== undefined && previous.involved.has(feature.parentId)) return false;
         // 子が来る・去ると親が末端かどうかが変わり、親の形の重なりが消える・現れる（子は遠くてもよい）。
         if (a?.parentId !== b?.parentId) return false;
         // 面でないものは面積を持たない。
@@ -831,7 +859,6 @@ function quietSliceTest(
           if (feature.kind !== 'aggregate') continue;
           return false;
         }
-        if (a?.kind === 'leaf' && b?.kind === 'leaf' && sameLeafGeometry(a, b, beforeStore, nowStore)) continue;
         if (box === undefined) continue;
         const aBox = a?.kind === 'leaf' ? leafBox(a, beforeStore) : undefined;
         const bBox = b?.kind === 'leaf' ? leafBox(b, nowStore) : undefined;
@@ -1851,8 +1878,9 @@ function trimGapsIntroduced(
   const afterMemo = createAggregateShapeMemo();
   const beforeMemo = createAggregateShapeMemo();
   const later = laterSlices(committed, finalState, anchorTime);
-  // 見張る地物（削られた地物・その上位領域・上位領域の下の木）が変わらない切れ目は、前の切れ目と同じ判定なので
-  // 組み立てない（重なりの検出と同じ口。後の年が 50 あれば、全部を組み立てると確定 1 回が約 0.4 秒延びた）。
+  // 見張る地物（削られた地物・その上位領域・上位領域の下の木）の形と所属が変わらない切れ目は、前の切れ目と同じ
+  // 判定なので組み立てない（重なりの検出と同じ口。名前だけ変えた記録も飛ばす。後の年が 50 あれば、全部を
+  // 組み立てると確定 1 回が約 0.4 秒延びた）。
   const quiet = later.length === 0 ? undefined : quietSliceTest(committed, finalState);
   let watched: QuietSliceBasis | undefined;
   let previousTime = anchorTime;

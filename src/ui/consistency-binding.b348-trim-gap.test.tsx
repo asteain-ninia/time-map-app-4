@@ -235,3 +235,69 @@ describe('B348: 描いた面を優先して下位領域を削ると、下位領�
     expect(loadIssues(result.state)).toEqual([]);
   });
 });
+
+describe('B348: 後の年に別の下位領域の形や所属が変わって隙間になる年を飛ばさない（名前だけ変わる年は飛ばしてよい）', () => {
+  // P の下位領域 A(0..10,0..10)・D・E。描く面 X(5..10,2..8) は A の東の縁に接して A だけに重なるので、描いた面を
+  // 優先すると A の東に入り江ができる。1000 年には入り江の口（x=10、y=2..8）が P の外へ開いているので隙間ではない。
+  // B は 1000 年には口をふさがない形（10..20,8..10）で、1500 年の B の記録で口がふさがると、そこから隙間になる。
+  // B の歴史は X と接するだけで削られない（この編集で書き換わらない）ので、1500 年は「静かな切れ目」の判定を通る。
+  function withLaterB(laterCorners: readonly Corner[], laterParent: string | undefined, laterName = 'Bの名'): DomainRoot {
+    const children = [tile('A', box(0, 10, 0, 10), 'P'), tile('D', box(0, 10, 10, 20), 'P'), tile('E', box(10, 20, 10, 20), 'P')];
+    const early = tile('B', box(10, 20, 8, 10), 'P');
+    const late = tile('B', laterCorners, laterParent);
+    const lateFeature = { ...late.feature, attributes: createBasicAttributes(laterName, 0, 9999) };
+    const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, ['A', 'B', 'D', 'E'].map(asFeatureId));
+    return project([
+      history('P', [p], []),
+      ...children.map((c) => history(String(c.feature.id), [c.feature], c.vertices)),
+      historyOf('B', [
+        { year: 0, features: [early.feature], vertices: early.vertices },
+        { year: 1500, features: [lateFeature], vertices: late.vertices },
+      ]),
+    ]);
+  }
+  const X = box(5, 10, 2, 8);
+  const at1500 = CONSISTENCY_BINDING_TEXT.trimAggregateGap('P', formatTimePoint(timePointYear(1500)));
+
+  it('1500 年に B の形が変わって入り江の口がふさがると、その年を言って断る', () => {
+    const root = withLaterB(box(10, 20, 0, 10), 'P');
+    expect(loadIssues(root)).toEqual([]);
+    const result = addResolving(root, X, 'drawn');
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
+    expect(result.message).toBe(at1500);
+  });
+
+  it('1500 年に、口をふさぐ形の最上位の面 B が P の下位領域になっても、その年を言って断る', () => {
+    const top = tile('B', box(10, 20, 0, 10));
+    const child = tile('B', box(10, 20, 0, 10), 'P');
+    const pOf = (ids: readonly string[]) =>
+      createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, ids.map(asFeatureId));
+    const root = project(
+      withLaterB(box(10, 20, 0, 10), 'P').histories.map((h) => {
+        if (h.featureId === asFeatureId('B')) {
+          return historyOf('B', [
+            { year: 0, features: [top.feature], vertices: top.vertices },
+            { year: 1500, features: [child.feature], vertices: child.vertices },
+          ]);
+        }
+        if (h.featureId !== asFeatureId('P')) return h;
+        return historyOf('P', [
+          { year: 0, features: [pOf(['A', 'D', 'E'])], vertices: [] },
+          { year: 1500, features: [pOf(['A', 'B', 'D', 'E'])], vertices: [] },
+        ]);
+      }),
+    );
+    expect(loadIssues(root)).toEqual([]);
+    const result = addResolving(root, X, 'drawn');
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
+    expect(result.message).toBe(at1500);
+  });
+
+  it('1500 年の B の記録が名前だけ違うなら、口は開いたままで確定する', () => {
+    const root = withLaterB(box(10, 20, 8, 10), 'P', 'B後');
+    expect(loadIssues(root)).toEqual([]);
+    const result = addResolving(root, X, 'drawn');
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(loadIssues(result.state)).toEqual([]);
+  });
+});
