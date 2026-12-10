@@ -47,11 +47,16 @@ function emptyProject(): DomainProject {
   };
 }
 
-function squareLeaf(idRaw: string, vRaw: readonly string[], lons: readonly number[]): {
+function squareLeaf(
+  idRaw: string,
+  vRaw: readonly string[],
+  lons: readonly number[],
+  lats: readonly number[] = [],
+): {
   feature: LeafFeature;
   vertices: ReturnType<typeof createVertex>[];
 } {
-  const vertices = vRaw.map((v, i) => createVertex(asVertexId(v), { lon: lons[i] ?? 0, lat: 0 }));
+  const vertices = vRaw.map((v, i) => createVertex(asVertexId(v), { lon: lons[i] ?? 0, lat: lats[i] ?? 0 }));
   const ring = createTerritoryRing(asRingId(`r-${idRaw}`), vertices.map((v) => v.id));
   const feature = createLeafFeature(
     asFeatureId(idRaw),
@@ -335,8 +340,10 @@ describe('applySplitProposal', () => {
     // new shape gains a seam node, but the neighbour's matching edge must ALSO gain
     // the SAME seam vertex id (the discarded second half of FR-95). seamVertex 'cut0'
     // rides in the snapshot vertices at the seam coordinate.
-    const target = squareLeaf('f-tgt', ['e0', 'e1', 't2'], [0, 10, 5]);
-    const neighbour = squareLeaf('f-nbr', ['e0', 'e1', 'b2'], [0, 10, 5]);
+    // 面積のある三角（辺 e0-e1 の北と南）。一直線に並べると、相手の 3 つ目の角が共有辺の途中に乗り、
+    // 追加の確定がそれを辺 e0-e1 の途中へ入れる（B324 の C-3）ので、e0 と e1 が続かなくなる。
+    const target = squareLeaf('f-tgt', ['e0', 'e1', 't2'], [0, 10, 5], [0, 0, 5]);
+    const neighbour = squareLeaf('f-nbr', ['e0', 'e1', 'b2'], [0, 10, 5], [0, 0, -5]);
 
     let root = applyAddProposal(emptyProject(), {
       featureId: target.feature.id,
@@ -420,8 +427,10 @@ describe('applySplitProposal', () => {
     // the same edge matched nothing and the neighbour was left missing it (boundary
     // tear on a later move). This asserts BOTH seams land and in the correct order even
     // though the cuts are listed REVERSED (cut7 before cut3) in sharedEdgeCuts.
-    const target = squareLeaf('f-tgt', ['e0', 'e1', 't2'], [0, 10, 5]);
-    const neighbour = squareLeaf('f-nbr', ['e0', 'e1', 'b2'], [0, 10, 5]);
+    // 面積のある三角（辺 e0-e1 の北と南）。一直線に並べると、相手の 3 つ目の角が共有辺の途中に乗り、
+    // 追加の確定がそれを辺 e0-e1 の途中へ入れる（B324 の C-3）ので、e0 と e1 が続かなくなる。
+    const target = squareLeaf('f-tgt', ['e0', 'e1', 't2'], [0, 10, 5], [0, 0, 5]);
+    const neighbour = squareLeaf('f-nbr', ['e0', 'e1', 'b2'], [0, 10, 5], [0, 0, -5]);
 
     let root = applyAddProposal(emptyProject(), {
       featureId: target.feature.id,
