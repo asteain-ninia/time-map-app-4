@@ -1426,8 +1426,9 @@ export async function openVertexCandidatesOnTinySquare(
  * **保存の前の確認の板**（設計書 §B.5 の台帳 #27。増分 7 の手直し 2 回目）を開く。本体の取り込みで、
  * 台帳の K-2 走査（`inc5-shell.spec.ts`）と「板 × 打鍵」（`inc7-fix-ui.spec.ts`）に載せるために足した。
  * 年をまたぐ所属の食い違い（900〜1000 年は、下位領域の一覧に載る地物がまだ居ない連邦）を、合成データで直接
- * 載せる（`parentStartsAt`）。画面の編集ではもう作れない（連邦の開始年を前へ動かすと、延ばした期間は末端地物に
- * なる。B74）。そのうえで Ctrl+S を押す。板は **行き先を決める前** に出るので、保存の行き先の差し替えは要らない。
+ * 載せる（`parentStartsAt`）。連邦の開始年を前へ動かすだけでは、延ばした期間が末端地物になるので作れない（B74）。
+ * B74 の直し残し（同じ地物が末端地物として居た期間へ、集約地物の歴史の錨を動かす・消す形）が残る間は画面でも
+ * 作れるが、手順が直し残しに頼っていて不安定なので使わない。そのうえで Ctrl+S を押す。板は **行き先を決める前** に出るので、保存の行き先の差し替えは要らない。
  */
 export async function openPreSaveBoard(page: Page): Promise<void> {
   await loadSyntheticNested(page, 2, [1000], { parentStartsAt: 900 });
