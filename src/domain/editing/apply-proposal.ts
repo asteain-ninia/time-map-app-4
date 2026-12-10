@@ -210,10 +210,11 @@ function latestPresenceEndAt(
  * even when that is not the history's own `featureId`. A single anchor snapshot can
  * carry multiple features (an aggregate's children live inside the aggregate's
  * history snapshot — see persistence fixtures `[...children, agg]`), so keying only
- * on `history.featureId` misses a child leaf that is a valid split / adjust target.
+ * on `history.featureId` misses a child leaf that is a valid edit / adjust target.
  * Resolving by containment lets the op rewrite that child IN PLACE within its owning
  * snapshot, preserving siblings (Codex U44 true-positive: otherwise a duplicate
- * same-id history is appended).
+ * same-id history is appended). 分割・穴あけは、見つけた歴史がほかの地物の歴史なら書かずに止める
+ * （{@link reshapeInOwnHistory}。B58-4b）。
  *
  * TIME-CORRECTNESS (Codex U44 true-positive, duplicate-owner histories): the lookup
  * MUST return the history that actually carries the feature AT `anchorTime`, not merely
