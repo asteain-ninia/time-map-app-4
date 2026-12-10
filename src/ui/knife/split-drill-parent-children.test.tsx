@@ -86,11 +86,13 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
   };
 }
 
-/** 最上位の面 A〜F（10 度角の 3 × 2 枚）。どれも 0 年から自分の系列を持つ。 */
+/** 最上位の面 A〜F（10 度角の 3 × 2 枚。隣と角の頂点を共有する）。どれも 0 年から自分の系列を持つ。 */
 function flat(): DomainProject {
+  const tiles: ReturnType<typeof leafTile>[] = [];
   return project(
     ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => {
-      const t = leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10);
+      const t = leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10, undefined, tiles);
+      tiles.push(t);
       return hist(id, [[0, null, [t.feature], t.vertices]]);
     }),
   );
@@ -99,7 +101,7 @@ function flat(): DomainProject {
 /** 国 P（州 A・B）。州は国の錨の中に書かれている（実データの形）。 */
 function countryWithResidentStates(): DomainProject {
   const a = leafTile('A', 0, 0, 10, 10, 'P');
-  const b = leafTile('B', 10, 0, 10, 10, 'P');
+  const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
   return project([hist('P', [[0, null, [aggregate('P', ['A', 'B']), a.feature, b.feature], [...a.vertices, ...b.vertices]]])]);
 }
 
@@ -336,9 +338,9 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
   it('国の錨の中の州が後の年に別の上位領域の下へ移っても、新しい地物はその年も元の国の下位領域の一覧に載る', () => {
     // 3000 年から、A は右半分の形で Q の下に居る（左半分の新しい地物と重ならない形にしておく）。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
-    const b = leafTile('B', 10, 0, 10, 10, 'P');
+    const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     // 頂点は別の id で持つ（同じ id を別の位置に置くと、新しい地物が使い回した頂点が 3000 年に動いてしまう）。
-    const right = leafTile('A-right', 5, 0, 5, 10, 'Q');
+    const right = leafTile('A-right', 5, 0, 5, 10, 'Q', [b]);
     const aRight = { feature: { ...right.feature, id: fid('A') }, vertices: right.vertices };
     const root = project([
       hist('P', [
@@ -362,7 +364,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     // 国 P は 0 年と 3000 年に錨を持ち、どちらにも州 A・B が書かれている（実データの形）。2000 年に A を分割すると、
     // A は 3000 年から分割前の形に戻るので新しい地物と重なり、ダイアログが出る。新しい地物を優先して解く。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
-    const b = leafTile('B', 10, 0, 10, 10, 'P');
+    const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     const record = [aggregate('P', ['A', 'B']), a.feature, b.feature];
     const root = project([
       hist('P', [
@@ -381,8 +383,8 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
 
   it('入れ子（連合 U ＞ 国 P ＞ 州 A。どれも U の錨の中）で州 A を分割すると、P の下位領域の一覧だけが変わる', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
-    const b = leafTile('B', 10, 0, 10, 10, 'P');
-    const c = leafTile('C', 20, 0, 10, 10, 'U');
+    const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
+    const c = leafTile('C', 20, 0, 10, 10, 'U', [b]);
     const root = project([
       hist('U', [
         [
@@ -409,7 +411,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     // A と一緒に続く（A が終わらないので終わらない。B77）ので、2500 年から最上位。A は 2500 年からの錨で分割前の
     // 形に戻るので新しい地物と重なり、競合解決のダイアログが出る。新しい地物を優先して解く。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
-    const b = leafTile('B', 10, 0, 10, 10, 'P');
+    const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     let root = project([
       hist('P', [[0, null, [aggregate('P', ['A', 'B'])], []]]),
       hist('A', [[0, null, [a.feature], a.vertices]]),
@@ -621,7 +623,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
 
     it(`${label}: 国の歴史の錨の中に書かれた州が国と一緒に 2500 年に終わるなら、新しくできた地物も 2500 年に終わり、一覧からも外れる`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
-      const b = leafTile('B', 10, 0, 10, 10, 'P');
+      const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
         hist('P', [[0, 2500, [aggregate('P', ['A', 'B']), a.feature, b.feature], [...a.vertices, ...b.vertices]]]),
       ]);
@@ -634,7 +636,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
 
     it(`${label}: 国の歴史の錨の中の州が 3000 年に国から居なくなるなら、新しくできた地物も 3000 年に終わり、その年の国の一覧から外れる`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
-      const b = leafTile('B', 10, 0, 10, 10, 'P');
+      const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
         hist('P', [
           [0, null, [aggregate('P', ['A', 'B']), a.feature, b.feature], [...a.vertices, ...b.vertices]],

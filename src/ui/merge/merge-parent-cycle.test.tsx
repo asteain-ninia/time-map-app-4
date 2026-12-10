@@ -70,7 +70,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
 }
 
 const y1 = leafTile('Y1', 0, 0, 10, 10, 'Y');
-const g1 = leafTile('G1', 10, 0, 10, 10, 'G');
+const g1 = leafTile('G1', 10, 0, 10, 10, 'G', [y1]);
 const d1 = leafTile('D1', 30, 0, 10, 10, 'D');
 const h1 = leafTile('H1', 50, 0, 10, 10, 'H');
 

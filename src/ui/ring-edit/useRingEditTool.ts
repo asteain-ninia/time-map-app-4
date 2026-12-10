@@ -449,6 +449,9 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           return;
         case PROCESS_STATUS.ConflictsPending:
           // FR-62: 止める。下書きは捨てない（板が閉じるまで、行き先は決まっていない）。
+          // カーソルを追う辺と仮の頂点は次に置く点の下見なので捨てる。残すと、確定のボタンへ
+          // 向かったポインタが地図を出た所への辺が、板を閉じるまで地図に残る。
+          setDraft((d) => (d === null || d.preview === null ? d : { ...d, preview: null }));
           setMessage(null);
           setConflictPaused(true);
           onConflicts?.(outcome.result, outcome.proposal);
@@ -652,9 +655,14 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     ],
   );
 
-  const updatePreviewAction = useCallback((point: WorldCoordinate) => {
-    setDraft((d) => (d === null ? d : { ...d, preview: point }));
-  }, []);
+  const updatePreviewAction = useCallback(
+    (point: WorldCoordinate) => {
+      // 止まっている間は置く点が無いので、下見を出さない。
+      if (conflictPaused) return;
+      setDraft((d) => (d === null ? d : { ...d, preview: point }));
+    },
+    [conflictPaused],
+  );
 
   const undoLastVertex = useCallback(() => {
     setDraft((d) => {

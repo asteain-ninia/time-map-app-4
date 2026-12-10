@@ -26,6 +26,7 @@ export {
   placeVertex,
   isNestingInside,
   updatePreview,
+  clearPreview,
   UNDO_RESULT,
   type UndoResultKind,
   type UndoResult,

@@ -28,6 +28,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
+import { shareCorners } from '../deletion/fixtures';
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
@@ -49,10 +50,12 @@ const AT = 3500;
 const PARENT_END = 3600;
 const REAPPEAR = 3700;
 
+/** `shareWith` の四角と同じ座標の角は、その頂点を使う（隣と共有頂点でつなぐ）。 */
 function square(
   id: string,
   ox: number,
   parentId?: string,
+  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
 ): { feature: LeafFeature; vertices: Vertex[] } {
   const corners = [
     [ox, 0],
@@ -60,8 +63,9 @@ function square(
     [ox + 10, 10],
     [ox, 10],
   ];
-  const vertices = corners.map((c, i) =>
-    createVertex(asVertexId(`${id}-v${i}`), { lon: c[0]!, lat: c[1]! }),
+  const vertices = shareCorners(
+    corners.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), { lon: c[0]!, lat: c[1]! })),
+    shareWith,
   );
   const ring = createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id));
   const feature = createLeafFeature(
@@ -98,7 +102,7 @@ function history(
 /** A・B は 3000 年から無期限。P は既存の子 C を持ち、3400 年から 3600 年で終わる。 */
 function project(): DomainProject {
   const a = square('A', 0);
-  const b = square('B', 10); // A と辺を接する（結ぶ用）
+  const b = square('B', 10, undefined, [a]); // A と辺を接する（結ぶ用）
   const c = square('C', 40, 'P');
   const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [c.feature.id]);
   return {
@@ -124,7 +128,7 @@ function project(): DomainProject {
  */
 function projectWithResidentParent(): DomainProject {
   const a = square('A', 0);
-  const b = square('B', 10);
+  const b = square('B', 10, undefined, [a]);
   const c = square('C', 40, 'P');
   const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [c.feature.id], {
     parentId: asFeatureId('G'),
@@ -324,7 +328,7 @@ describe('親が途切れて再び現れ、しかも親が祖父の錨に居候�
 describe('上位領域が存在しない年に、その下位領域どうしを結ぶ（B191）', () => {
   it('P が戻る年の下位領域の一覧には結んで消えた X・Y が載らず、C だけが載る。検査は何も言わない', () => {
     const x = square('X', 0, 'P');
-    const y = square('Y', 10, 'P');
+    const y = square('Y', 10, 'P', [x]);
     const c = square('C', 40, 'P');
     const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [
       asFeatureId('X'),

@@ -29,6 +29,7 @@ import {
   UNDO_RESULT,
   assembleAddProposal,
   canConfirm,
+  clearPreview,
   confirmShape,
   isNestingInside,
   placeVertex,
@@ -286,6 +287,10 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   // 厳格モードは更新関数を 2 回呼ぶ）。
   const sessionRef = useRef<AddSession | null>(null);
   sessionRef.current = session;
+  // カーソル移動は描画フレームまで遅れて届く（`AddToolController` の間引き）。確定より前に
+  // 予約された移動が確定の後に届いても、下見を戻さないために局面を写しで読む。
+  const phaseRef = useRef<AddPhase>(phase);
+  phaseRef.current = phase;
 
   // The SINGLE reset契約 every exit path funnels through (教訓 5.2). Discards the
   // session, the confirmed draft and any message together.
@@ -308,6 +313,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       // `placeAt` と続けて呼ぶ。React の state はこの入力が終わるまで反映されないので、
       // 写しを先に更新しておかないと最初の 1 点が黙って落ちる（教訓 5.7 の型の欠陥）。
       sessionRef.current = fresh;
+      phaseRef.current = ADD_PHASE.Drawing;
       setDraft(null);
       setMessage(null);
       setMessageSticky(false);
@@ -417,6 +423,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
 
   const preview = useCallback(
     (raw: WorldCoordinate, suppressSnap = false) => {
+      // 下見は作図中だけのもの。形を確定した後（素性の入力・競合の待ち・断り）は置く点が無い。
+      if (phaseRef.current !== ADD_PHASE.Drawing) return;
       // 予告（増分 3 / 設計書 §E.1 の V2）: **確定したらどこへ置かれるか**をカーソル移動の
       // たびに解く。共有相手が居るときだけ琥珀の輪が出る（`render/add-batch`）。
       // 供給元は R-tree 索引つきの当たり判定なので、1 移動あたりの費用は候補数に比例する。
@@ -507,7 +515,9 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       setMessage(null);
       setMessageSticky(false);
       setPhase(ADD_PHASE.PropertyForm);
-      return current;
+      // カーソルを追う辺・仮の頂点・琥珀の輪は「次に置く点」の下見なので、確定したら捨てる。
+      // 残すと、確定のボタンへ向かったポインタが地図を出た所への辺が、保存まで地図に残る。
+      return clearPreview(current);
     });
   }, []);
 
