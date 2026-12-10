@@ -73,10 +73,10 @@ export function featureCallName(
 }
 
 /**
- * その地物が **最初に記録された時刻**（どの系列でも、その地物を載せたいちばん早い錨の開始）。
+ * その地物が **最初に記録された時刻**（自分の歴史の錨のうち、その地物を載せたいちばん早い錨の開始）。
  *
- * 地物は集約地物の系列の中に居候していることがある（子が自分の系列を持たない）ので、
- * 自分の id の系列だけでなく、**載せている錨を全系列から探す**。見つからなければ undefined。
+ * 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、自分の系列だけを見る。地物を載せて
+ * いない錨（形を無くした年の中身の無い錨など）は数えない。見つからなければ undefined。
  */
 export function createdAtOf(
   histories: readonly FeatureHistory[],
@@ -84,16 +84,9 @@ export function createdAtOf(
   calendar: Calendar,
 ): TimePoint | undefined {
   let earliest: TimePoint | undefined;
-  for (const history of histories) {
-    for (const entry of history.series.entries) {
-      if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
-      if (earliest === undefined || compare(entry.start, earliest, calendar) < 0) {
-        earliest = entry.start;
-      }
-      // 系列の錨は開始の早い順に並んでいる（INV）ので、この系列で最初に見つかったものが
-      // この系列でいちばん早い。残りは見なくてよい。
-      break;
-    }
+  for (const entry of histories.find((h) => h.featureId === featureId)?.series.entries ?? []) {
+    if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
+    if (earliest === undefined || compare(entry.start, earliest, calendar) < 0) earliest = entry.start;
   }
   return earliest;
 }

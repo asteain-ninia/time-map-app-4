@@ -303,24 +303,22 @@ function introducedRingFlaw(
   return grownFlaw(reborn, gone);
 }
 
-/** 編集の前の、その年のその面と、それを引く頂点。同じ系列に無ければ（居候から系列へ起きた等）全体から引く。 */
+/**
+ * 編集の前の、その年のその面と、それを引く頂点。編集の前の自分の歴史の錨から引く（下位領域も自分の歴史の錨を
+ * 持つ。開くときに揃える。B58）。編集の前に無かった面（分割で生まれた面など）は undefined。
+ */
 function priorLeafAt(
-  before: DomainProject,
   history: FeatureHistory | undefined,
   featureId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
 ): { readonly leaf: LeafFeature; readonly store: VertexStore } | undefined {
-  if (history !== undefined) {
-    const resolution = resolveAt(history.series, at, calendar);
-    if (resolution.kind === 'present') {
-      const snapshot = resolution.entry.anchor.snapshot;
-      const own = snapshot.features.find((f) => f.id === featureId);
-      if (own !== undefined) return isLeaf(own) ? { leaf: own, store: snapshot.vertices } : undefined;
-    }
-  }
-  const found = featuresAt(before, at).find((f) => f.id === featureId);
-  return found !== undefined && isLeaf(found) ? { leaf: found, store: verticesAt(before, at) } : undefined;
+  if (history === undefined) return undefined;
+  const resolution = resolveAt(history.series, at, calendar);
+  if (resolution.kind !== 'present') return undefined;
+  const snapshot = resolution.entry.anchor.snapshot;
+  const own = snapshot.features.find((f) => f.id === featureId);
+  return own !== undefined && isLeaf(own) ? { leaf: own, store: snapshot.vertices } : undefined;
 }
 
 /**
@@ -351,7 +349,7 @@ export function ringShapeViolationsIntroduced(
       const { features, vertices } = entry.anchor.snapshot;
       for (const feature of features) {
         if (!isLeaf(feature)) continue;
-        const prior = priorLeafAt(before, priorHistory, feature.id, at, calendar);
+        const prior = priorLeafAt(priorHistory, feature.id, at, calendar);
         const breaks = introducedRingFlaw(feature, vertices, prior);
         if (breaks === undefined) continue;
         out.push({

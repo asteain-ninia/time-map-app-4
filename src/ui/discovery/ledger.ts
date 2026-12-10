@@ -34,7 +34,7 @@ export interface LedgerFeature {
   readonly parentId: FeatureId | null;
   /** 行頭の色ドット（塗り色）。 */
   readonly color: string;
-  /** 錨の本数（自分の系列を持たない地物は 0）。 */
+  /** 錨の本数（自分の歴史の錨の本数）。 */
   readonly anchorCount: number;
   /**
    * いま地図に描かれていない（表示条件のどれかで隠れている）か。
