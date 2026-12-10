@@ -16,6 +16,8 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { PROPERTY_STRINGS } from '../src/ui/property/messages';
+
 import {
   clickClearOfStickyBars,
   enterEditMode,
@@ -291,7 +293,7 @@ test.describe('自動保存 — 年をまたぐ食い違いを聞かずに書い
       // 別の州の名前を変えて、自動保存に書かせる。自動保存は聞く相手が居ないので、食い違いを聞かずに書く。
       await selectRow(page, childName(2), childId(2));
       await page.getByTestId('sidebar-tab-properties').click();
-      await page.getByTestId('basic-info').getByLabel('名前').fill('改名した州');
+      await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel).fill('改名した州');
       await page.getByTestId('save-button').click();
       await expect(page.getByTestId('property-title-name')).toHaveText('改名した州');
       await app.evaluate(({ BrowserWindow }) => {
