@@ -26,7 +26,8 @@ import { effectiveParentId } from '../../src/domain/hierarchy/effective-parent';
 import type { FeatureId } from '../../src/domain/ids';
 import { manifestToProject, type DomainProject } from '../../src/domain/persistence/index';
 import { timePointYear } from '../../src/domain/time/time-point';
-import { loadTmapBytes } from '../../src/shell/io/load';import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
+import { loadTmapBytes } from '../../src/shell/io/load';
+import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
 import { verifySampleBytes, type VerifyReport } from '../../manual/tools/verify';
 import { jumpToYear, loadProject } from '../helpers';
 
