@@ -37,6 +37,13 @@ export const DATASETS = {
   ne_50m_lakes: ne('ne_50m_lakes', 'd350b75978b26fe839b797c2c529b2fb8f47fb3983c03f4964e36d5df9378a52'),
   ne_10m_lakes_historic: ne('ne_10m_lakes_historic', '43913ce0f5c18fe4d551d628b836af0da59ba193631767b5012a7f97b6a5b615'),
   ne_10m_populated_places_simple: ne('ne_10m_populated_places_simple', 'fd3fa867a320cbd5c5b6bb5bc550afeec2939fb2cef688e508007282a55ac42f'),
+  // 係争地の見本（20- から）が使う層。
+  ne_10m_admin_0_disputed_areas: ne('ne_10m_admin_0_disputed_areas', '9cafef8b7dfb6b164dc58f218f981f4ace9f716f6c03795d4c62d1ac9f3d50f5'),
+  ne_10m_admin_0_boundary_lines_land: ne('ne_10m_admin_0_boundary_lines_land', '74d9c16229c095fde65943a9919e337682f044bcebccb120764f38edf3b70f4a'),
+  ne_10m_admin_0_boundary_lines_disputed_areas: ne(
+    'ne_10m_admin_0_boundary_lines_disputed_areas',
+    '69f19da764e6982b43aebae4b1a356ffe74c33f2a3cdb462637c0ba8e969c30b',
+  ),
 } as const satisfies Record<string, SourceDataset>;
 
 export type DatasetKey = keyof typeof DATASETS;
