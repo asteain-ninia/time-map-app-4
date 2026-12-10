@@ -10,6 +10,7 @@ export declare function ringNestingRestrictedSyntax(): readonly { selector: stri
 export declare function reactWheelRestrictedSyntax(): readonly { selector: string; message: string }[];
 export declare const POINT_CONTAINMENT_PREDICATES: readonly string[];
 export declare const FIRST_VERTEX_PROBE_NOTE: string;
+export declare const RAW_PARENT_ID_READ_FILES: Readonly<Record<string, string>>;
 export declare const SCAN_TEST_FILE_PATTERN: RegExp;
 export declare const SCAN_FIXTURE_FILE_PATTERN: RegExp;
 export declare const TEXT_QUERY_NAME_PATTERN: RegExp;

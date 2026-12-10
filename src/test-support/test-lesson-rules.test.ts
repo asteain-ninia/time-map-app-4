@@ -4,6 +4,7 @@
 //   - §5.39 オブジェクトリテラルをドメイン型へキャストしない
 //   - §5.65 見た目のベースラインの置き場と名前が変わっていない
 //   - §5.44 輪の包含を先頭の頂点 1 点で判定しない
+//   - §5.44 その年の上位領域は effectiveParentId で読む（B191。画面と描画で生の parentId を読むファイルの一覧）
 //
 // 設定値と対象の一覧は `scripts/test-lesson-rules.mjs` の 1 か所にある。§5.64 と §5.39 は
 // 既存の違反が多いので、件数をそこの上限と比べる。
@@ -21,6 +22,7 @@ import {
   CAST_NOTE,
   FIRST_VERTEX_PROBE_NOTE,
   POINT_CONTAINMENT_PREDICATES,
+  RAW_PARENT_ID_READ_FILES,
   SCAN_FIXTURE_FILE_PATTERN,
   SCAN_TEST_FILE_PATTERN,
   SNAPSHOT_FILES,
@@ -494,5 +496,79 @@ describe('§5.44 道具の点を戻す打鍵は表を引く', () => {
       const text = readSourceText(resolve(repoRoot, file));
       expect(text, file).toContain(`undoesToolPoint(DRAFTING_TOOL.${tool},`);
     }
+  });
+});
+
+// ---- §5.44 その年の上位領域は effectiveParentId で読む（B191） ----
+
+/** `.parentId`・`?.parentId`・`['parentId']` の読みと、`{ parentId }` の分割代入（代入の左辺は除く）。 */
+function findParentIdReads(file: string, text: string): Finding[] {
+  const sf = parseSource(file, text);
+  const out: Finding[] = [];
+  const isAssignedTo = (node: ts.Node): boolean => {
+    const parent = node.parent;
+    return (
+      ts.isBinaryExpression(parent) &&
+      parent.left === node &&
+      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    );
+  };
+  const report = (node: ts.Node): void => {
+    out.push({ file, line: lineOf(sf, node) + 1, text: node.getText(sf).slice(0, 60) });
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(node) && node.name.text === 'parentId' && !isAssignedTo(node)) report(node);
+    if (
+      ts.isElementAccessExpression(node) &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      node.argumentExpression.text === 'parentId' &&
+      !isAssignedTo(node)
+    ) {
+      report(node);
+    }
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+      const key = node.propertyName ?? node.name;
+      if (ts.isIdentifier(key) && key.text === 'parentId') report(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+describe('§5.44 その年の上位領域は effectiveParentId で読む（B191）', () => {
+  const finds = (body: string): number => findParentIdReads('src/ui/x.ts', body).length;
+
+  it('走査の道具が生の読みと分割代入を拾い、書き込みと記録への写しのキーを通す', () => {
+    expect(finds(`const p = f.parentId;`)).toBe(1);
+    expect(finds(`const p = f?.parentId;`)).toBe(1);
+    expect(finds(`const p = f['parentId'];`)).toBe(1);
+    expect(finds(`const { parentId } = f;`)).toBe(1);
+    expect(finds(`const { parentId: p } = f;`)).toBe(1);
+    expect(finds(`features.map(({ id, parentId }) => [id, parentId]);`)).toBe(1);
+    expect(finds(`if (a.parentId !== b.parentId) {}`)).toBe(2);
+    expect(finds(`const p = effectiveParentId(f, present);`)).toBe(0);
+    expect(finds(`const row = { parentId: x };`)).toBe(0);
+    expect(finds(`row.parentId = x;`)).toBe(0);
+  });
+
+  it('src/ui と src/render の本体で生の parentId を読むファイルが、一覧（理由つき）と一致する', () => {
+    const isBody = (f: string): boolean =>
+      (f.startsWith('src/ui/') || f.startsWith('src/render/')) &&
+      !/\.test(-d)?\.tsx?$/.test(f) &&
+      !SCAN_FIXTURE_FILE_PATTERN.test(f);
+    const found = scan(isBody, findParentIdReads);
+    const reading = [...new Set(found.map((f) => f.file))].sort();
+    const listed = Object.keys(RAW_PARENT_ID_READ_FILES).sort();
+    const unlisted = found.filter((f) => !listed.includes(f.file));
+    expect(
+      unlisted.map((f) => `${f.file}:${String(f.line)} ${f.text}`),
+      'その年の上位領域は src/domain/hierarchy/effective-parent.ts の effectiveParentId（か buildForest）で読む。生のまま読んでよいなら、scripts/test-lesson-rules.mjs の RAW_PARENT_ID_READ_FILES に理由つきで足す（開発ガイド §5.44。B191）',
+    ).toEqual([]);
+    expect(
+      listed.filter((f) => !reading.includes(f)),
+      'もう生の parentId を読んでいないファイルが一覧に残っている。scripts/test-lesson-rules.mjs の RAW_PARENT_ID_READ_FILES から外す',
+    ).toEqual([]);
   });
 });
