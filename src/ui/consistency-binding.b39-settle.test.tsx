@@ -781,6 +781,88 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     expect(two.command.undo(s).state).toBe(moved);
   });
 
+  // --- 吸着先が後の年に別の頂点へ吸着し直される（B205・B208） ---------------------------------------------
+  //
+  // 親 P の中に 1 人目 C1（5〜15 の四角。北東の角 c12 (15,15)）と、C1 の北に角 1 点で接する兄弟 F（細い三角。
+  // 南東の角 f は c12 と同じ座標の別の頂点）。1100 年に「頂点」の道具で C1 の c12 を F の f へ吸着し直す（本物の
+  // 確定。吸着したことの記録が残る。B213）。2 人目 C は c12 を南西の角にする 10×10 で、c12 へ吸着して描く。
+  // 直轄領は C1・C の穴の角として c12 を共有する。
+  //   - B205: 2 人目を吸着し直しの後で足しても、2 人目は 1100 年から f を引き、直轄領も 1100 年で割れて f を引く。
+  //   - B208: 座標は変わらず id だけが c12 → f へ付け替わる 1100 年でも、直轄領から削った結果は f を引く。
+  //   - 年の順（2 人目を描いてから吸着し直す）と、2 人目を最後に足す形が同じ記録になる（技術方針 §6.13 の範囲）。
+  describe('吸着先が後の年に別の頂点へ吸着し直される（B205・B208。面情報どうし）', () => {
+    const C1 = asFeatureId('C1');
+    const F = asFeatureId('F');
+    const c1Face = () => face('C1', C1_BOX, 1000, P); // 角は c10 (5,5)、c11 (15,5)、c12 (15,15)、c13 (5,15)
+    const fFace = () => faceWithIds('F', [['f', 15, 15], ['f1', 14, 25], ['f2', 10, 25]], 1000, P); // 面積 20
+    const second = () => faceWithIds('C', [['c12', 15, 15], ['d1', 25, 15], ['d2', 25, 25], ['d3', 15, 25]], 1000, P);
+    const base = (): DomainRoot =>
+      add(add(project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]), c1Face(), 1000).state, fFace(), 1000)
+        .state;
+
+    /** 「頂点」の道具で 1100 年に C1 の c12 を F の f へ吸着し直す確定（離した所は f と同じ座標）。 */
+    function reSnapAt1100(root: DomainRoot): DomainRoot {
+      const result = createLiveEditBinding(access(root), UI_COMMAND_LABEL.VertexMove).startProcess(
+        createEditProposal(C1, Y(1100), {
+          feature: c1Face().feature,
+          vertices: [createVertex(asVertexId('c12'), { lon: 15, lat: 15 })],
+          sharePair: { dragged: asVertexId('c12'), target: asVertexId('f') },
+        }),
+      );
+      if (result.status !== PROCESS_STATUS.Committed) throw new Error(`吸着し直しが確定しない: ${result.status}`);
+      return result.state;
+    }
+
+    /** 年ごとの、親の下の地物が引く頂点と面積（直轄領は「直轄領」と呼ぶ）。2 つの順番で比べる。 */
+    function recordUnder(root: DomainRoot) {
+      const dd = [...directDomainIds(root)][0]!;
+      return [1000, 1100, 1200].map((year) => ({
+        year,
+        parts: [C1, F, C, dd].map((id) => ({
+          who: id === dd ? '直轄領' : String(id),
+          cited: [...citedAt(root, id, year)].sort(),
+          area: Number(areaAt(root, id, year).toFixed(6)),
+        })),
+        starts: { C: startsOf(root, C), dd: startsOf(root, dd), P: startsOf(root, P) },
+      }));
+    }
+
+    it('2 人目を吸着し直しの後で足す: 2 人目は 1100 年から f を引き、直轄領も 1100 年で割れて f を引く（B205・B208）', () => {
+      const resnapped = reSnapAt1100(base());
+      const dd = [...directDomainIds(resnapped)][0]!;
+      // 前提: 吸着し直しの確定が、1 人目と直轄領を 1100 年から f へ付け替え、記録を 1 つ残す。
+      expect(citedAt(resnapped, C1, 1100)).toContain('f');
+      expect(citedAt(resnapped, dd, 1100)).toContain('f');
+      expect(citedAt(resnapped, dd, 1100)).not.toContain('c12');
+      expect(resnapped.snapMarks).toEqual([{ at: Y(1100), from: asVertexId('c12'), to: asVertexId('f') }]);
+      expect(loadIssues(resnapped)).toEqual([]);
+
+      const s = addSnapped(resnapped, second(), 1000, [['c12', 'C1']]).state;
+      expect(startsOf(s, C)).toEqual([1000, 1100]);
+      expect(citedAt(s, C, 1000)).toContain('c12');
+      expect(citedAt(s, C, 1100)).toContain('f');
+      expect(citedAt(s, C, 1100)).not.toContain('c12');
+      expect([...directDomainIds(s)]).toEqual([dd]);
+      // 直轄領から削った形の座標は同じ（1600 − 100 − 20 − 100）で、引く id だけが変わる。
+      expect(areaAt(s, dd, 1000)).toBeCloseTo(1380, 6);
+      expect(areaAt(s, dd, 1100)).toBeCloseTo(1380, 6);
+      expect(startsOf(s, dd)).toEqual([1000, 1100]);
+      expect(citedAt(s, dd, 1100)).toContain('f');
+      expect(citedAt(s, dd, 1100)).not.toContain('c12');
+      for (const year of [1100, 1200]) expect(unsharedUnder(s, P, year)).toEqual([]);
+      expect(startsOf(s, P)).toEqual([1000]);
+      expect(loadIssues(s)).toEqual([]);
+      expect(reloadIssues(s)).toEqual([]);
+    });
+
+    it('年の順（2 人目を描いてから吸着し直す）と、2 人目を最後に足す形が同じ記録になる', () => {
+      const drawnFirst = reSnapAt1100(addSnapped(base(), second(), 1000, [['c12', 'C1']]).state);
+      const drawnLast = addSnapped(reSnapAt1100(base()), second(), 1000, [['c12', 'C1']]).state;
+      expect(recordUnder(drawnLast)).toEqual(recordUnder(drawnFirst));
+      expect(loadIssues(drawnFirst)).toEqual([]);
+    });
+  });
+
   // --- 操作の順番 ------------------------------------------------------------------------------------
   //
   // 順番 A: 先に 2 人目を描いて 1 人目の角 c12 へ吸着し、そのあと「頂点」の道具で 1100 年に 1 人目の角を動かす。
