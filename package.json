@@ -23,6 +23,7 @@
     "e2e:manual": "playwright test --project=manual --workers=1",
     "ui-text:catalog": "vite-node scripts/ui-text-catalog-cli.ts",
     "ui-text:tour-match": "vite-node scripts/ui-text-tour-match-cli.ts",
+    "manual:sample": "vite-node manual/tools/cli.ts --",
     "e2e:all": "playwright test",
     "test:e2e": "electron-vite build && playwright test --project=main",
     "test:e2e:all": "electron-vite build && playwright test"

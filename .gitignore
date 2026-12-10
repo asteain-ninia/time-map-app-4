@@ -31,3 +31,7 @@ docs/ui-redesign/調査/*/shots/
 
 # 利用者向けマニュアルの書き出し（動画・静止画）。動画はコミットしない（e2e/__manual__/recorder.ts）。
 manual/dist/
+
+# マニュアルの見本: 取り寄せた元データと生成した .gimoza（npm run manual:sample で作り直せる）
+manual/.cache/
+manual/out/
