@@ -306,6 +306,8 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(areaAt(two, P, 1000)).toBeCloseTo(1600, 6);
     // 面積だけでなく、直轄領・1 人目・削った 2 人目が同じ座標の頂点を同じ id で引く（削った角 (15,5)・(15,15) は 1 人目の角。B198）。
     expect(unsharedUnder(two, P, 1000)).toEqual([]);
+    // 直轄領に、削られる前の 2 人目の角 (10,5)・(10,15) が 1 人目の辺の途中に残らない（B324 の C-2）。
+    expect(detectUnsharedSeamInconsistencies(two.histories, calendar)).toEqual([]);
     expect(loadIssues(two)).toEqual([]);
     expect(reloadIssues(two)).toEqual([]);
   });
@@ -1110,5 +1112,171 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
     expect(areaAt(s, P, 600)).toBeCloseTo(2000, 6);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
+  });
+});
+
+// B324 の C-2: 2 人目の角が 1 人目の辺の上に乗る形で食い込み、板で片方を削る。追加の後始末は削る前の 2 人目で
+// 直轄領を削るので、2 人目の角 (10,5)・(10,15) が直轄領の切り欠きの辺に入る。そのあと板が 2 人目（または 1 人目）を
+// 削ると、削られた面が引かなくなった頂点を直轄領だけが引き、残った面の辺の途中に乗る（T 字）。直す前は、残った面の
+// 角を後の年に動かすと、直轄領の辺がその点で折れたまま残り、親の中に重なりか隙間ができた。
+describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに残らない', () => {
+  const C1 = asFeatureId('C1');
+  const C2 = asFeatureId('C2');
+
+  /** 1000 年に P の中に C1 を描き、C1 の南と北の辺の上に角を持つ C2 を描いて、板で片方を削る。 */
+  function drawOnEdges(priority: FeatureId, adjust: FeatureId): DomainRoot {
+    const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
+    const one = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;
+    const c2 = face('C2', box(10, 20, 5, 15), 1000, P);
+    const proposal = proposalOf(c2, 1000);
+    const binding = createLiveAddBinding(access(one));
+    const first = paused(binding.startProcess(proposal));
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    return result.state;
+  }
+
+  /** `id` の (from) の角を `year` 年に `to` へ「頂点」の道具で動かす。 */
+  function moveCorner(
+    root: DomainRoot,
+    id: FeatureId,
+    year: number,
+    from: readonly [number, number],
+    to: readonly [number, number],
+  ): DomainRoot {
+    const feature = at(root, year).find((f) => f.id === id)!;
+    const vid = idAtCoord(root, id, year, from[0], from[1]);
+    if (vid === undefined) throw new Error(`角が無い: ${String(id)} ${from.join(',')}`);
+    const moved = createLiveEditBinding(access(root), UI_COMMAND_LABEL.VertexMove).startProcess(
+      createEditProposal(id, Y(year), {
+        feature,
+        vertices: [createVertex(asVertexId(vid), { lon: to[0], lat: to[1] })],
+      }),
+    );
+    if (moved.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${moved.status}`);
+    return moved.state;
+  }
+
+  it('C1 を残して C2 を削る: 直轄領は (10,5)・(10,15) を引かず、継ぎ目の検出も検査も何も言わない', () => {
+    const s = drawOnEdges(C1, C2);
+    const dd = [...directDomainIds(s)][0]!;
+    for (const [lon, lat] of [[10, 5], [10, 15]] as const) {
+      expect(idAtCoord(s, dd, 1000, lon, lat)).toBeUndefined();
+    }
+    expect(areaAt(s, dd, 1000)).toBeCloseTo(1450, 6);
+    expect(childrenAreaSumAt(s, P, 1000)).toBeCloseTo(1600, 6);
+    expect(detectUnsharedSeamInconsistencies(s.histories, calendar)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
+    expect(reloadIssues(s)).toEqual([]);
+  });
+
+  it('C2 を残して C1 を削る（逆の向き）: 直轄領は 1 人目の元の角 (15,5)・(15,15) を引かず、継ぎ目の検出も検査も何も言わない', () => {
+    const s = drawOnEdges(C2, C1);
+    const dd = [...directDomainIds(s)][0]!;
+    for (const [lon, lat] of [[15, 5], [15, 15]] as const) {
+      expect(idAtCoord(s, dd, 1000, lon, lat)).toBeUndefined();
+    }
+    expect(childrenAreaSumAt(s, P, 1000)).toBeCloseTo(1600, 6);
+    expect(detectUnsharedSeamInconsistencies(s.histories, calendar)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
+  });
+
+  for (const to of [[15, 3], [15, 7]] as const) {
+    it(`C1 を残したあと、1100 年に C1 の角 (15,5) を (${to.join(',')}) へ動かす: 直轄領が一緒に動き、親の中に重なりも隙間もできない`, () => {
+      const m = moveCorner(drawOnEdges(C1, C2), C1, 1100, [15, 5], to);
+      expect(childrenAreaSumAt(m, P, 1100)).toBeCloseTo(areaAt(m, P, 1100), 6);
+      expect(areaAt(m, P, 1100)).toBeCloseTo(1600, 6);
+      expect(detectUnsharedSeamInconsistencies(m.histories, calendar)).toEqual([]);
+      expect(loadIssues(m)).toEqual([]);
+    });
+  }
+
+  it('親が 0 年と 500 年に記録を持つ（100 年に C1、100 年に C2 を板で削る）: 100 年も 600 年も、直轄領は (10,5)・(10,15) を引かない', () => {
+    const root0 = project([
+      history('P', [
+        { year: 0, face: face('P', PARENT_BOX, 0) },
+        { year: 500, face: face('P', box(0, 50, 0, 40), 0) },
+      ]),
+    ]);
+    const one = add(root0, face('C1', C1_BOX, 100, P), 100).state;
+    const c2 = face('C2', box(10, 20, 5, 15), 100, P);
+    const proposal = proposalOf(c2, 100);
+    const binding = createLiveAddBinding(access(one));
+    const first = paused(binding.startProcess(proposal));
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C1, adjustFeatureId: C2 })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const s = result.state;
+    const dd = [...directDomainIds(s)][0]!;
+    for (const year of [100, 600]) {
+      for (const [lon, lat] of [[10, 5], [10, 15]] as const) expect(idAtCoord(s, dd, year, lon, lat)).toBeUndefined();
+      expect(childrenAreaSumAt(s, P, year)).toBeCloseTo(areaAt(s, P, year), 6);
+    }
+    expect(detectUnsharedSeamInconsistencies(s.histories, calendar)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
+  });
+
+  it('C1 が 1500 年で終わる（板の削りは 1500 年で止まる）: 1500 年からは元の形の C2 が (10,5)・(10,15) を引くので、直轄領もその年から引く', () => {
+    const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
+    const drawn = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;
+    const c1 = drawn.histories.find((h) => h.featureId === C1)!;
+    const ended = editFeatureInterval(
+      drawn.histories,
+      C1,
+      (series) => endRunAt(series, C1, c1.series.entries[0]!.anchor.id, Y(1500), calendar),
+      calendar,
+    );
+    if (!ended.ok) throw new Error('終わらせられない');
+    const one: DomainRoot = { ...drawn, histories: ended.histories };
+    const c2 = face('C2', box(10, 20, 5, 15), 1000, P);
+    const proposal = proposalOf(c2, 1000);
+    const binding = createLiveAddBinding(access(one));
+    const first = paused(binding.startProcess(proposal));
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C1, adjustFeatureId: C2 })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const s = result.state;
+    const dd = [...directDomainIds(s)][0]!;
+    for (const [lon, lat] of [[10, 5], [10, 15]] as const) {
+      expect(idAtCoord(s, dd, 1000, lon, lat)).toBeUndefined();
+      expect(idAtCoord(s, dd, 1600, lon, lat)).toBe(idAtCoord(s, C2, 1600, lon, lat));
+    }
+    // 1500 年からの 1 行は別の形: 終わった C1 の元の角 (15,5)・(15,15) が直轄領に残り、元の形の C2 の辺の途中に乗る。
+    // 板を通さずに、C1 が終わった後の 1500 年に C2 を描いても同じ行が出る（板の削りとは関係が無い）。
+    expect(
+      detectUnsharedSeamInconsistencies(s.histories, calendar).map(
+        (i) => `${i.detail ?? ''}:${i.featureNames.join('|')}@${String(i.atTime?.year)}`,
+      ),
+    ).toEqual(['t-junction:C2|P 直轄領@1500']);
+  });
+
+  it('対照: 上位領域の辺の途中に利用者が置いた頂点 (20,40) は、削りと関係が無いので直轄領に残る', () => {
+    const corners: readonly Corner[] = [[0, 0], [40, 0], [40, 40], [20, 40], [0, 40]];
+    const root0 = project([history('P', [{ year: 1000, face: face('P', corners, 1000) }])]);
+    const one = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;
+    const c2 = face('C2', box(10, 20, 5, 15), 1000, P);
+    const proposal = proposalOf(c2, 1000);
+    const binding = createLiveAddBinding(access(one));
+    const first = paused(binding.startProcess(proposal));
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: C1, adjustFeatureId: C2 })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const s = result.state;
+    const dd = [...directDomainIds(s)][0]!;
+    expect(idAtCoord(s, dd, 1000, 20, 40)).toBe('p3');
+    expect(idAtCoord(s, dd, 1000, 10, 5)).toBeUndefined();
+  });
+
+  it('C2 を残したあと、1100 年に C2 の角 (20,5) を (20,3) へ動かす: 直轄領が一緒に動き、親の中に重なりも隙間もできない', () => {
+    const m = moveCorner(drawOnEdges(C2, C1), C2, 1100, [20, 5], [20, 3]);
+    expect(childrenAreaSumAt(m, P, 1100)).toBeCloseTo(areaAt(m, P, 1100), 6);
+    expect(areaAt(m, P, 1100)).toBeCloseTo(1600, 6);
+    expect(detectUnsharedSeamInconsistencies(m.histories, calendar)).toEqual([]);
+    expect(loadIssues(m)).toEqual([]);
   });
 });
