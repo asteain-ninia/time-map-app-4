@@ -23,7 +23,7 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
-import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, withAttributes, type Feature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
@@ -47,11 +47,13 @@ import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   createDeleteFeatureCommandForRoot,
   createLiveAffiliationBinding,
+  createLiveEditBinding,
   createLiveIntervalBinding,
   createLiveMergeBinding,
   createVertexDeleteBinding,
 } from '../consistency-binding';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { buildVertexDeletePlan } from '../vertex-delete';
 
 import { buildDeleteAnchorIntent, buildEndHereIntent, endHereTargetOf } from './interval-edit';
@@ -187,6 +189,17 @@ function merge(root: DomainProject, year: number, targets: readonly string[], la
   });
   if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m).slice(0, 300)}`);
   const res = createLiveMergeBinding(access(root, p)).startProcess(toMergeEditProposal(m.proposal, t));
+  return committed(res as Parameters<typeof committed>[0]);
+}
+
+/** 右の欄で名前を変えて保存する（その年に歴史の錨ができる）。 */
+function rename(root: DomainProject, id: string, year: number, name: string): DomainProject {
+  const f = featureByIdAt(root, Y(year), fid(id));
+  if (f === undefined) throw new Error(`${id} が ${String(year)} 年に居ない`);
+  const next = withAttributes(f, createBasicAttributes(name, f.attributes.startYear, f.attributes.endYear));
+  const res = createLiveEditBinding(access(root, `n${String((seq += 1))}`), UI_COMMAND_LABEL.EditName).startProcess(
+    createEditProposal(fid(id), Y(year), { feature: next, vertices: [] }),
+  );
   return committed(res as Parameters<typeof committed>[0]);
 }
 
@@ -335,7 +348,12 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
 //     U の下位領域が P だけなら下位領域の無い U が残っていた。形を無くす・終わらせると同じ形になる。
 
 /** U ＞ P（A・B）。`withQ` なら U ＞ Q（E・F）も。2999 年に B を `to` へ移し、`backAt` の年に B を P へ戻す。 */
-function nested(opts: { readonly withQ: boolean; readonly to: 'Q' | 'top'; readonly backAt?: number }): {
+function nested(opts: {
+  readonly withQ: boolean;
+  readonly to: 'Q' | 'top';
+  readonly backAt?: number;
+  readonly renameAt?: number;
+}): {
   readonly root: DomainProject;
   readonly p: string;
   readonly u: string;
@@ -346,6 +364,7 @@ function nested(opts: { readonly withQ: boolean; readonly to: 'Q' | 'top'; reado
   if (opts.withQ) root = reparent(root, 1000, ['E', 'F'], parentCreate({ name: 'Q' }, parentExisting(fid(u))));
   root = reparent(root, 2999, ['B'], opts.to === 'Q' ? parentExisting(fid(nameId(root, 1000, 'Q'))) : parentNone);
   if (opts.backAt !== undefined) root = reparent(root, opts.backAt, ['B'], parentExisting(fid(p)));
+  if (opts.renameAt !== undefined) root = rename(root, p, opts.renameAt, 'P2');
   return { root, p, u };
 }
 
@@ -355,7 +374,7 @@ function childrenAt(root: DomainProject, id: string, year: number): string[] | u
   return f?.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String).sort() : undefined;
 }
 
-const F4_YEARS = [1000, 2998, 2999, 3499, 3500, 4000];
+const F4_YEARS = [1000, 2998, 2999, 3199, 3200, 3499, 3500, 4000];
 
 /** 削除の結果が、A を 1000 年に形を無くした結果と、上位領域の出入りと下位領域の一覧で同じ。 */
 function expectSameAsVanish(root: DomainProject, ids: readonly string[]): void {
@@ -392,6 +411,18 @@ describe('F4 全部の年から削除で途中の年から消える上位領域�
     const deleted = del(root, 'A');
     expect(childrenAt(deleted, u, 3499)).toEqual([nameId(root, 1000, 'Q')]);
     expect(childrenAt(deleted, u, 3500)).toEqual([p, nameId(root, 1000, 'Q')].sort());
+    expectSaves(deleted);
+    expectSameAsVanish(root, [p, u]);
+  });
+
+  it.each([
+    ['U の下位領域が P だけ', false],
+    ['U ＞ Q も居る', true],
+  ] as const)('%s: B が去った後の 3200 年に P の名前を変えて歴史の錨をもう 1 本作っても、P の 2 本の錨の両方で後始末する', (_name, withQ) => {
+    const { root, p, u } = nested({ withQ, to: withQ ? 'Q' : 'top', renameAt: 3200 });
+    const deleted = del(root, 'A');
+    expect(childrenAt(deleted, p, 3200)).toBeUndefined();
+    expect(childrenAt(deleted, u, 3200)).toEqual(withQ ? [nameId(root, 1000, 'Q')] : undefined);
     expectSaves(deleted);
     expectSameAsVanish(root, [p, u]);
   });
