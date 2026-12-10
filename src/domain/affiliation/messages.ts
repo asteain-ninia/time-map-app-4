@@ -66,10 +66,15 @@ export const MSG_AFFILIATION_DIFF_FAILED =
 /**
  * 確定の年ではなく **後の年** の形から直轄領を作れない（`direct-domain-refusal.ts`）。行き先は、
  * 下位領域を持つ全部の年で集約地物 ＋ 直轄領に作り替えるので、作れない年が 1 つでもあれば確定しない。
- * `year` はその形が始まる年、`name` は行き先（上位領域にする地物）のその年の名前。
+ * `year` はその形が始まる年、`name` は行き先（上位領域にする地物）のその年の名前。`operation` は確定しなかった
+ * 操作の名前（コマンドの名前。合体（結合）の結果地物の置き場を作り替えるときは「結合」。B249）。
  */
-export function msgAffiliationLaterDirectDomain(year: string, name: string): string {
-  return `${year}の「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、所属変更を確定しませんでした。${year}へ行って、「${name}」とその下位領域にする地物の形を直すか、別の上位領域を選んでから、やり直してください。`;
+export function msgAffiliationLaterDirectDomain(
+  year: string,
+  name: string,
+  operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+): string {
+  return `${year}の「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、${operation}を確定しませんでした。${year}へ行って、「${name}」とその下位領域にする地物の形を直すか、別の上位領域を選んでから、やり直してください。`;
 }
 
 /**
@@ -77,12 +82,18 @@ export function msgAffiliationLaterDirectDomain(year: string, name: string): str
  * （B198。`promotion/mid-edge-contact.ts` が見つける）。乗っている頂点は目盛りへ丸めた座標なので、相手の辺から
  * わずかに外れ、上位領域から下位領域のぶんを引いた残りの面積が合わない。相手のその位置に頂点を足して共有頂点に
  * すれば通る。`vertexOwner` は頂点が乗っている面情報、`edgeOwner` は頂点を持たない面情報の名前。`year` は後の
- * 年で断るときだけ渡す（確定の年は画面に出ている年なので言わない）。
+ * 年で断るときだけ渡す（確定の年は画面に出ている年なので言わない）。`operation` は確定しなかった操作の名前
+ * （{@link msgAffiliationLaterDirectDomain} と同じ）。
  */
-export function msgAffiliationMidEdgeVertex(vertexOwner: string, edgeOwner: string, year?: string): string {
+export function msgAffiliationMidEdgeVertex(
+  vertexOwner: string,
+  edgeOwner: string,
+  year?: string,
+  operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+): string {
   const where = year === undefined ? '' : `${year}の`;
   const go = year === undefined ? '' : `${year}へ行って、`;
-  return `${where}「${vertexOwner}」の頂点が「${edgeOwner}」の頂点と頂点の間に乗っているため、直轄領を作れず、所属変更を確定しませんでした。${go}「${edgeOwner}」のその位置に頂点を足して「${vertexOwner}」の頂点に吸着させ、共有頂点にしてから、もう一度所属変更してください。`;
+  return `${where}「${vertexOwner}」の頂点が「${edgeOwner}」の頂点と頂点の間に乗っているため、直轄領を作れず、${operation}を確定しませんでした。${go}「${edgeOwner}」のその位置に頂点を足して「${vertexOwner}」の頂点に吸着させ、共有頂点にしてから、もう一度${operation}してください。`;
 }
 
 /** 想定外の内部不整合 (開発者向け)。 */

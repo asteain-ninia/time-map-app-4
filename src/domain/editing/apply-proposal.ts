@@ -79,6 +79,7 @@ import {
 } from '../vertex';
 import { createEditProposal, type EditProposal } from '../consistency/types';
 import type { AddSnapshot } from '../add/proposal';
+import { MSG_MERGE_COMMAND_LABEL } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeSnapshot } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
@@ -105,6 +106,7 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
+import { MSG_AFFILIATION_COMMAND_LABEL } from '../affiliation/messages';
 import {
   CARRY_DESTINATION,
   applyParentCarry,
@@ -1798,6 +1800,24 @@ export function applyMergeProposal(
   ];
   if (pointingAtEnding.length > 0) histories = detachWhereParentAbsent(histories, pointingAtEnding, calendar);
 
+  // 6c. **結果地物の置き場が確定の年に形を持つ末端なら、所属変更と同じく集約地物 ＋ 直轄領に作り替える**（B249。所有者の
+  // 答え 2026-12-10「所属変更フローと同じにする」）。所属変更の手順 3c と同じ 1 本（`materializeDestinationDirectDomain`）で、
+  // 結果地物（と新しく作る上位領域）を下位領域に持つ全部の錨を作り替える。直轄領は、置き場が編集の前から持っていたものが
+  // あれば使い回す（B219）。作れない年があれば、その年と名前を入れた文で断る。直す前は、置き場が末端のまま結果地物を
+  // 下位領域に持ち、開き直すと修復を聞かれた。子の並びを揃える手順 7 の前に行う（所属変更と同じ順）。
+  const mergeMovedIds = new Set<FeatureId>(snapshot.targetIds);
+  let idsBefore: ReadonlySet<string> | undefined;
+  const idsBeforeEdit = (): ReadonlySet<string> => (idsBefore ??= collectRawIds(root));
+  const placedOnLeaf =
+    gainingId !== undefined && featureKindAt(root.histories, gainingId, anchorTime, calendar) === FEATURE_KIND.Leaf;
+  if (gainingId !== undefined && placedOnLeaf) {
+    histories = materializeDestinationDirectDomain(root, histories, gainingId, mergeMovedIds, anchorTime, calendar, {
+      promoted: true,
+      avoidIds: idsBeforeEdit(),
+      operation: MSG_MERGE_COMMAND_LABEL,
+    });
+  }
+
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
   // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は無期限の新しい系列なので、
   //   下位領域が後の年で終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
@@ -2231,6 +2251,8 @@ interface DestinationDirectDomainOptions {
   readonly promoted: boolean;
   /** 採番で避ける id（編集の前の全部の id。`MaterializeOverTimeOptions.avoidIds`）。 */
   readonly avoidIds: ReadonlySet<string>;
+  /** 作り替えられなかったときの断りの文が言う操作の名前（コマンドの名前。所属変更か結合）。 */
+  readonly operation: string;
   /** 新しく作る直轄領の型（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
   readonly directDomainTemplate?: LeafFeature;
   /** 新しく書く直轄領の区間の名前（`MaterializeOverTimeOptions.directDomainName`）。 */
@@ -2239,11 +2261,13 @@ interface DestinationDirectDomainOptions {
 
 /**
  * **行き先の形を持つ末端を、下位領域を持つ錨で集約地物 ＋ 直轄領に作り替える**（FR-37）。読み込みの修復・追加の
- * 後始末と同じ `tryMaterializeDirectDomainOverTime` を通す。所属変更の確定（手順 3c と、後の年に末端へ戻る行き先）が
- * 通る 1 本。
+ * 後始末と同じ `tryMaterializeDirectDomainOverTime` を通す。所属変更の確定（手順 3c と、後の年に末端へ戻る行き先）と、
+ * 合体（結合）の確定（結果地物の置き場。B249・B250。所有者の答え 2026-12-10「所属変更フローと同じにする」）が通る
+ * 1 本（教訓 §5.44）。
  * - 直轄領は、行き先が **編集の前から** 持っていたものがあれば使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに
  *   保つ」。`directDomainToReuse` を編集の前の記録 `root.histories` に当てる）。`moving` は、いま移す地物。それが別の
  *   上位領域の直轄領だった（印を持つ）とき、使い回す相手に選ぶと、移す地物の形を行き先の残りの形で書き換えてしまう。
+ *   結合では結合の主体を渡す（結合で消える直轄領を使い回さない）。
  * - 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
  *   確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた文の断りに変える
  *   （`affiliation/direct-domain-refusal.ts`）。
@@ -2279,7 +2303,7 @@ function materializeDestinationDirectDomain(
   });
   if (result.kind === 'failed') {
     const { at, leaf, stage, contact } = result.failure;
-    throw new AffiliationDirectDomainError(destinationId, featureDisplayName(leaf), at, stage, contact);
+    throw new AffiliationDirectDomainError(destinationId, featureDisplayName(leaf), at, stage, contact, options.operation);
   }
   if (!options.promoted) return result.kind === 'materialized' ? result.project.histories : histories;
   if (
@@ -2489,6 +2513,7 @@ export function applyAffiliationProposal(
     histories = materializeDestinationDirectDomain(root, histories, leafId, movedIds, anchorTime, calendar, {
       promoted: true,
       avoidIds: idsBeforeEdit(),
+      operation: MSG_AFFILIATION_COMMAND_LABEL,
       ...(template === undefined ? {} : { directDomainTemplate: template }),
       ...(snapshot.directDomainNameOverride === undefined
         ? {}
@@ -2544,6 +2569,7 @@ export function applyAffiliationProposal(
     histories = materializeDestinationDirectDomain(root, histories, parentId, movedIds, anchorTime, calendar, {
       promoted: false,
       avoidIds: idsBeforeEdit(),
+      operation: MSG_AFFILIATION_COMMAND_LABEL,
     });
   }
 
