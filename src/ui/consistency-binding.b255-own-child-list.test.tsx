@@ -4,6 +4,9 @@
 // 「年をまたぐ食い違い」として聞かれ、開き直すと修復を聞かれた。所有者の答え（B39）「確定でその場で整え、開き直しの
 // 修復を聞かない」に合わせ、確定が自分の一覧も実際の所属（下位領域の側の所属）に揃える。
 //
+// 下位領域の一覧だけが 1 つ前と違う歴史の錨（所属変更が一覧を変えるために作った歴史の錨）は、消しても同じ年に同じ記録が
+// またできる。記録が変わらない手は確定せず、取り消しにも積まない（教訓 5.24）。押す前の空打ちも同じ理由で断る。
+//
 // 見本は画面と同じ道で作る: 所属変更は提案 `buildAffiliationProposalForTargets` → 本物の束ね
 // `createLiveAffiliationBinding`、存続期間の編集は本物の束ね `createLiveIntervalBinding`（押す前の空打ちは
 // `previewAnchorIntervalForRoot`）。
@@ -18,7 +21,8 @@ import { buildAffiliationProposalForTargets } from '../domain/affiliation/propos
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
-import { FEATURE_KIND, type Feature } from '../domain/feature';
+import { createBasicAttributes } from '../domain/attributes';
+import { FEATURE_KIND, createAggregateFeature, type Feature } from '../domain/feature';
 import { createGeoParams } from '../domain/geo/geo-params';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asRingId, asVertexId, type AnchorId } from '../domain/ids';
@@ -37,7 +41,14 @@ import {
   type DomainRoot,
 } from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
-import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
+import {
+  buildChangeStartIntent,
+  buildDeleteAnchorIntent,
+  buildSetEndIntent,
+  intervalRejectionMessage,
+  type AnchorIntervalEditIntent,
+} from './property/index';
+import { PROPERTY_TEXT } from './property/messages';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -46,6 +57,21 @@ function hist(id: string, year: number, features: readonly Feature[], vertices: 
   return {
     featureId: fid(id),
     series: { entries: [createAnchorEntry(anchorOf(`anc-${id}-${String(year)}`, features, vertices), Y(year), null)] },
+  };
+}
+
+/** 集約地物 `id` の歴史に、`year` 年の歴史の錨を足す（`name` を渡せばその年から改名。渡さなければ 1 つ前と同じ中身）。 */
+function withSecondAnchor(history: FeatureHistory, year: number, name?: string): FeatureHistory {
+  const id = String(history.featureId);
+  const first = history.series.entries[0]!.anchor.snapshot.features.find((f) => f.id === history.featureId)!;
+  if (first.kind !== FEATURE_KIND.Aggregate) throw new Error(`${id} は集約地物でない`);
+  const feature =
+    name === undefined ? first : createAggregateFeature(first.id, createBasicAttributes(name, 0, 1), first.color, first.childIds);
+  return {
+    featureId: history.featureId,
+    series: {
+      entries: [...history.series.entries, createAnchorEntry(anchorOf(`anc-${id}-${String(year)}`, [feature], []), Y(year), null)],
+    },
   };
 }
 
@@ -99,14 +125,53 @@ function moved(): DomainRoot {
   return reparentAt(base(), 1500, 'A', 'Q');
 }
 
-/** 画面と同じ道（存続期間の編集の束ね）で確定した記録。 */
-function commitInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
+/**
+ * P と Q が 1500 年に改名している（1500 年の歴史の錨に、下位領域の一覧のほかの違いがある）記録で、1500 年に州 A を
+ * P から Q へ移した記録。1500 年の歴史の錨を消すと名前が 1000 年のものに戻るので、記録が変わる。
+ */
+function movedWithRename(): DomainRoot {
+  const root = base();
+  const renamed: DomainRoot = {
+    ...root,
+    histories: root.histories.map((h) =>
+      h.featureId === fid('P') ? withSecondAnchor(h, 1500, '新 P') : h.featureId === fid('Q') ? withSecondAnchor(h, 1500, '新 Q') : h,
+    ),
+  };
+  return reparentAt(renamed, 1500, 'A', 'Q');
+}
+
+/** `year` 年の `id` の名前。 */
+function nameAt(root: DomainRoot, id: string, year: number): string | undefined {
+  return featuresAt(root, Y(year)).find((x) => x.id === fid(id))?.attributes.name;
+}
+
+/** 画面と同じ道（存続期間の編集の束ね）で確定を試した結果。 */
+function startInterval(root: DomainRoot, intent: AnchorIntervalEditIntent) {
   let n = 0;
-  const started = createLiveIntervalBinding({
+  return createLiveIntervalBinding({
     getRoot: () => root,
     nextVertexId: () => asVertexId(`iv-${String((n += 1))}`),
     nextRingId: () => asRingId(`ir-${String((n += 1))}`),
   }).start(intent);
+}
+
+/**
+ * 「消しても記録が変わらない」と断ることを確かめる: 確定は断り（確定しないので取り消しに積む物も無い）、押す前の空打ちも
+ * 同じ理由で断り、断りの文は文言の表の 1 本。
+ */
+function expectDeleteRefused(root: DomainRoot, id: string, year: number): void {
+  const intent = buildDeleteAnchorIntent(fid(id), anchorIdOf(root, id, year));
+  const started = startInterval(root, intent);
+  expect(started.ok ? started.result.status : started.reason.code).toBe('deleteChangesNothing');
+  const preview = previewAnchorIntervalForRoot(root, intent);
+  expect(preview.ok ? 'ok' : preview.reason.code).toBe('deleteChangesNothing');
+  if (started.ok) return;
+  expect(intervalRejectionMessage(started.reason)).toBe(PROPERTY_TEXT.intervalDeleteChangesNothing);
+}
+
+/** 画面と同じ道（存続期間の編集の束ね）で確定した記録。 */
+function commitInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
+  const started = startInterval(root, intent);
   if (!started.ok) throw new Error(`組み立てが断った: ${started.reason.code}`);
   if (started.result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${started.result.status}`);
   // 取り消し 1 回で元の記録に戻る。
@@ -180,16 +245,19 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
     expect(resolveAt(root.histories.find((h) => h.featureId === fid('P'))!.series, Y(1500), calendar).kind).toBe('present');
   });
 
-  it('元の上位領域 P の 1500 年の歴史の錨を削除する: 1000 年の歴史の錨が延びても、1500 年からの一覧に Q へ移った A を載せない', () => {
-    const root = moved();
+  it('元の上位領域 P の 1500 年の歴史の錨（改名もしている）を削除する: 1000 年の歴史の錨が延びて名前は戻るが、1500 年からの一覧に Q へ移った A を載せない', () => {
+    const root = movedWithRename();
+    expect([nameAt(root, 'P', 1499), nameAt(root, 'P', 1500)]).toEqual(['agg-P', '新 P']);
     const after = expectSettled(root, buildDeleteAnchorIntent(fid('P'), anchorIdOf(root, 'P', 1500)), YEARS);
+    expect([nameAt(after, 'P', 1499), nameAt(after, 'P', 1500)]).toEqual(['agg-P', 'agg-P']);
     expect([listAt(after, 'P', 1499), listAt(after, 'P', 1500)]).toEqual([['A', 'B', 'E'], ['B', 'E']]);
     expect(actualAt(after, 'Q', 1500)).toEqual(['A', 'C', 'D']);
   });
 
-  it('行き先 Q の 1500 年の歴史の錨を削除する: 1000 年の歴史の錨が延びても、1500 年からの一覧に A を載せる', () => {
-    const root = moved();
+  it('行き先 Q の 1500 年の歴史の錨（改名もしている）を削除する: 1000 年の歴史の錨が延びて名前は戻るが、1500 年からの一覧に A を載せる', () => {
+    const root = movedWithRename();
     const after = expectSettled(root, buildDeleteAnchorIntent(fid('Q'), anchorIdOf(root, 'Q', 1500)), YEARS);
+    expect([nameAt(after, 'Q', 1499), nameAt(after, 'Q', 1500)]).toEqual(['agg-Q', 'agg-Q']);
     expect([listAt(after, 'Q', 1499), listAt(after, 'Q', 1500)]).toEqual([['C', 'D'], ['A', 'C', 'D']]);
   });
 
@@ -238,23 +306,15 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
   });
 
   it('延びた歴史の錨が覆う年の途中で州がもう 1 つ移っていても、その年ごとに揃える（1500 年に A、1600 年に B が Q へ）', () => {
-    const root = reparentAt(moved(), 1600, 'B', 'Q');
+    const root = reparentAt(movedWithRename(), 1600, 'B', 'Q');
     expect([listAt(root, 'P', 1500), listAt(root, 'P', 1600)]).toEqual([['B', 'E'], ['E']]);
-    // 1500 年の歴史の錨を削除する: 1000 年の歴史の錨が 1600 年の手前まで延びる。1600 年の歴史の錨は触らない。
+    // 1500 年の歴史の錨（改名もしている）を削除する: 1000 年の歴史の錨が 1600 年の手前まで延びる。1600 年の歴史の錨は触らない。
     const first = expectSettled(root, buildDeleteAnchorIntent(fid('P'), anchorIdOf(root, 'P', 1500)), YEARS);
     expect([listAt(first, 'P', 1499), listAt(first, 'P', 1500), listAt(first, 'P', 1600)]).toEqual([['A', 'B', 'E'], ['B', 'E'], ['E']]);
     // 開始年を 1650 年にする: 1000 年の歴史の錨が 1650 年から先を覆う（1600〜1650 年は 1600 年の歴史の錨のまま）。
     const second = expectSettled(root, buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1000), Y(1650)), [...YEARS, 1649, 1650]);
     expect([listAt(second, 'P', 1500), listAt(second, 'P', 1600), listAt(second, 'P', 1650)]).toEqual([['B', 'E'], ['E'], ['E']]);
     expect([listAt(second, 'Q', 1600), listAt(second, 'Q', 1650)]).toEqual([['A', 'B', 'C', 'D'], ['A', 'B', 'C', 'D']]);
-  });
-
-  it('消した歴史の錨が下位領域の一覧だけの違いだったときは、揃え直した歴史の錨が同じ年にでき、記録は消す前と同じになる', () => {
-    // 所属変更が P の一覧を変えるために作った 1500 年の歴史の錨は、名前も色も 1000 年と同じ。消すと 1000 年の歴史の錨が
-    // 延びるが、1500 年からの一覧は実際の所属（A が居ない）に揃えるので、同じ年に同じ中身の歴史の錨がまたできる。
-    const root = moved();
-    const after = commitInterval(root, buildDeleteAnchorIntent(fid('P'), anchorIdOf(root, 'P', 1500)));
-    expect(projectsEqual(after, root)).toBe(true);
   });
 
   it('揃えるのは一覧が入れ替わった年だけ: 開始年を前へ動かして増えた年（B74 の形）の一覧は、今までどおり書かれたまま', () => {
@@ -269,5 +329,59 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
       'P',
       900,
     ]);
+  });
+});
+
+describe('B255 の残り: 消しても記録が変わらない歴史の錨の削除は断り、取り消しに積まない', () => {
+  // 所属変更が上位領域の一覧を変えるために作った歴史の錨は、名前も色も 1 つ前と同じ。消すと 1 つ前の歴史の錨が延びるが、
+  // その年からの一覧を実際の所属に揃えるので、同じ年に同じ中身の歴史の錨がまたできる。直す前は確定が通り、記録が
+  // 1 つも変わらないのに取り消しの 1 手が積まれていた。
+
+  it('元の上位領域 P・行き先 Q の、所属変更が作った 1500 年の歴史の錨', () => {
+    const root = moved();
+    expectDeleteRefused(root, 'P', 1500);
+    expectDeleteRefused(root, 'Q', 1500);
+  });
+
+  it('途中でもう 1 つ州が移る形（1500 年に A、1600 年に B）の、1500 年と 1600 年の歴史の錨', () => {
+    const root = reparentAt(moved(), 1600, 'B', 'Q');
+    expectDeleteRefused(root, 'P', 1500);
+    expectDeleteRefused(root, 'P', 1600);
+  });
+
+  it('途切れのある集約地物（1000 年の歴史の錨を 1450 年で終わらせた P）の、後の歴史の錨（1600 年）', () => {
+    const seq = reparentAt(moved(), 1600, 'B', 'Q');
+    const gapped = commitInterval(seq, buildSetEndIntent(fid('P'), anchorIdOf(seq, 'P', 1000), Y(1450)));
+    expect([listAt(gapped, 'P', 1460), listAt(gapped, 'P', 1500), listAt(gapped, 'P', 1600)]).toEqual([null, ['B', 'E'], ['E']]);
+    expectDeleteRefused(gapped, 'P', 1600);
+  });
+
+  it('利用者が作った歴史の錨（1 つ前と同じ中身）に、後から一覧の変化だけが書かれた形: 揃え直しでできる歴史の錨は id が違うが、中身が同じなので断る', () => {
+    const root0 = base();
+    const withAnchor: DomainRoot = {
+      ...root0,
+      histories: root0.histories.map((h) => (h.featureId === fid('P') ? withSecondAnchor(h, 1500) : h)),
+    };
+    const root = reparentAt(withAnchor, 1500, 'A', 'Q');
+    expect(String(anchorIdOf(root, 'P', 1500))).toBe('anc-P-1500');
+    expect([listAt(root, 'P', 1499), listAt(root, 'P', 1500)]).toEqual([['A', 'B', 'E'], ['B', 'E']]);
+    expectDeleteRefused(root, 'P', 1500);
+  });
+
+  it('開始年の変更でも、記録が変わらない形は同じ関門で断る（1500 年の歴史の錨の開始年を、次の歴史の錨の年 1600 年にする）', () => {
+    // 1500〜1600 年は 1000 年の歴史の錨が覆うが、一覧を実際の所属に揃えるので 1500 年に同じ中身の歴史の錨ができる。
+    const root = reparentAt(moved(), 1600, 'B', 'Q');
+    const intent = buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1500), Y(1600));
+    const started = startInterval(root, intent);
+    expect(started.ok ? started.result.status : started.reason.code).toBe('noChange');
+    const preview = previewAnchorIntervalForRoot(root, intent);
+    expect(preview.ok ? 'ok' : preview.reason.code).toBe('noChange');
+    if (!started.ok) expect(intervalRejectionMessage(started.reason)).toBe(PROPERTY_TEXT.intervalNoChange);
+  });
+
+  it('1 つ前と違いのある歴史の錨（改名）は、今までどおり消せる', () => {
+    const root = movedWithRename();
+    const started = startInterval(root, buildDeleteAnchorIntent(fid('P'), anchorIdOf(root, 'P', 1500)));
+    expect(started.ok && started.result.status).toBe(PROCESS_STATUS.Committed);
   });
 });
