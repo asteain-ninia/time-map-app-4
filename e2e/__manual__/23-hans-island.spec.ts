@@ -206,11 +206,12 @@ recordScenario(SAMPLE_ID, {
     const inheritor = page.getByTestId('knife-inheritor-dialog');
     await expect(inheritor).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('knife-rejected')).toHaveCount(0);
-    // 既定はいちばん大きい片。東の片であることを確かめる（札は「番号（方角・面積）」）。
-    const chosen = page.getByTestId('knife-choose-0');
-    await expect(chosen).toHaveAttribute('aria-pressed', 'true');
-    await expect(chosen).toContainText('東');
-    await expect(page.getByTestId('knife-choose-1')).toContainText('西');
+    // 既定はいちばん大きい片。東の片であることを確かめる（札は「番号（方角・面積）」。並びは片の番号の順で、
+    // 既定の片が先頭とは限らない）。
+    const choices = inheritor.locator('[data-testid^="knife-choose-"]');
+    await expect(choices).toHaveCount(2);
+    await expect(choices.and(page.locator('[aria-pressed="true"]'))).toContainText('東');
+    await expect(choices.and(page.locator('[aria-pressed="false"]'))).toContainText('西');
     await ctx.pause(4000);
     await ctx.click(page.getByTestId('knife-confirm-inheritor'), { label: '継承先を確定' });
     await expect(inheritor).toHaveCount(0);
