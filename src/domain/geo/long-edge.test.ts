@@ -7,6 +7,7 @@ import type { GeoMultiPolygon } from '../geometry/types';
 
 import {
   countLongEdgesInMultiPolygon,
+  longEdgeStartIndexes,
   restoreDroppedPoints,
   restoreDroppedPointsAcross,
   subdivideLongEdges,
@@ -83,6 +84,15 @@ describe('restoreDroppedPoints', () => {
     const mp: GeoMultiPolygon = [[SQ]];
     expect(restoreDroppedPoints(mp, [c(50, 50)])).toBe(mp);
     expect(restoreDroppedPoints(mp, [])).toBe(mp);
+  });
+});
+
+describe('longEdgeStartIndexes', () => {
+  it('格子の上でちょうど 180 度の辺は、度の差が浮動小数で 180 をわずかに下回っても長い辺に数える', () => {
+    expect(269.9 - 89.9).toBeLessThan(180);
+    expect(longEdgeStartIndexes([c(89.9, 5), c(269.9, 8)], false)).toEqual([0]);
+    // 1 目盛り短ければ数えない。
+    expect(longEdgeStartIndexes([c(89.9, 5), c(269.8999999, 8)], false)).toEqual([]);
   });
 });
 

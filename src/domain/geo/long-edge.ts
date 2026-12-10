@@ -29,11 +29,17 @@ import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
  */
 export const MAX_EDGE_LON_SPAN_DEG = 180;
 
+/** {@link MAX_EDGE_LON_SPAN_DEG} を量子化の格子の整数で表した値（比べるのは格子の上で）。 */
+const MAX_EDGE_LON_SPAN_CELLS = MAX_EDGE_LON_SPAN_DEG * QUANTIZE_SCALE;
+
 /**
  * 経度差が {@link MAX_EDGE_LON_SPAN_DEG} 以上の辺の、**始点の添字**を返す。
  *
  * `closed` が真（面のリング）のときは最後の頂点から先頭へ戻る「閉じる辺」も見る（その添字は
  * `coordinates.length - 1`）。線・点は開いた列として見る。
+ *
+ * 経度差は量子化の格子の整数で比べる。保存されるのは格子の上の値なので、度の差の浮動小数で比べると、
+ * 格子の上ではちょうど 180 度の辺（89.9° → 269.9°）が 179.99999999999997 と出て通ってしまう（GPT の審査）。
  *
  * 単一の真実源（教訓 5.29）: 追加の確定の関門も、作図中に辺を赤くする描画も、編集・ナイフ・
  * 結合・穴あけ・リング編集の確定の関門も、この 1 本を呼ぶ。「確定は止まるのに赤くならない」
@@ -50,7 +56,7 @@ export function longEdgeStartIndexes(
   for (let i = 0; i < last; i += 1) {
     const a = coordinates[i]!;
     const b = coordinates[(i + 1) % n]!;
-    if (Math.abs(b.lon - a.lon) >= MAX_EDGE_LON_SPAN_DEG) out.push(i);
+    if (Math.abs(toCell(b.lon) - toCell(a.lon)) >= MAX_EDGE_LON_SPAN_CELLS) out.push(i);
   }
   return out;
 }
