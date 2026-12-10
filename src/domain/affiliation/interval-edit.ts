@@ -1004,7 +1004,15 @@ function coreEdit(
 ): CoreResult {
   const own = histories.find((h) => h.featureId === featureId);
   if (own === undefined) return { ok: false, reason: null };
-  const trial = op(own.series);
+  // **持ち主の載る錨が 1 本も残らない編集は、歴史ごと落とす**（H4・B270。`editing/ownerless-history.ts`）。形を無くした
+  // 年や削除で中身の無くなった年の錨だけが残る形で、押す前の板は「どの年にも存在しなくなる」と言う。空の系列として
+  // 扱えば、居なくなる区間が持ち主の居た年の全部になり、居候を起こしてから歴史を落とし、上位領域の下位領域の一覧も
+  // 揃える。編集した地物自身にも、連鎖で区間を切る上位領域にも、同じこの 1 本が当たる。
+  const carrying = (series: AnchorSeries): SeriesResult => {
+    const result = op(series);
+    return result.ok && !seriesCarriesOwner(result.series, featureId) ? { ok: true, series: { entries: [] } } : result;
+  };
+  const trial = carrying(own.series);
   if (!trial.ok) return { ok: false, reason: trial.reason };
   const lost = subtractIntervals(
     presenceOf(own.series, calendar),
@@ -1023,10 +1031,10 @@ function coreEdit(
   const index = base.findIndex((h) => h.featureId === featureId);
   const history = index >= 0 ? base[index] : undefined;
   if (history === undefined) return { ok: false, reason: null };
-  const run = op(history.series);
+  const run = carrying(history.series);
   if (!run.ok) return { ok: false, reason: run.reason };
-  // 記録が全部無くなった（連鎖で集約地物の続きごと切った・持ち主の載る錨が残らない。
-  // {@link editFeatureInterval} の注記）系列は落とす（持ち主の居ない空の系列を残さない）。
+  // 記録が全部無くなった（連鎖で集約地物の続きごと切った・持ち主の載る錨が残らない。上の `carrying`）
+  // 系列は落とす（持ち主の居ない空の系列を残さない）。
   base =
     run.series.entries.length === 0
       ? base.filter((_, i) => i !== index)
@@ -1050,7 +1058,7 @@ function coreEdit(
     if (h === undefined) continue;
     const cut = cutSeries(h.series, id, intersectIntervals(lost, marked, calendar), calendar);
     base =
-      cut.entries.length === 0
+      !seriesCarriesOwner(cut, id)
         ? base.filter((_, k) => k !== i)
         : base.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
   }
@@ -1163,14 +1171,7 @@ export function editFeatureInterval(
   op: (series: AnchorSeries) => SeriesResult,
   calendar: Calendar,
 ): FeatureIntervalEditResult {
-  // **持ち主の載る錨が 1 本も残らない編集は、歴史ごと落とす**（H4。`editing/ownerless-history.ts`）。形を無くした
-  // 年の中身の無い錨だけが残る形で、押す前の板は「どの年にも存在しなくなる」と言う。空の系列を返せば、`coreEdit` は
-  // 居候を起こしてから歴史を落とし、上位領域の下位領域の一覧も揃える。
-  const dropsOwner = (series: AnchorSeries): SeriesResult => {
-    const result = op(series);
-    return result.ok && !seriesCarriesOwner(result.series, featureId) ? { ok: true, series: { entries: [] } } : result;
-  };
-  const first = coreEdit(histories, featureId, dropsOwner, calendar);
+  const first = coreEdit(histories, featureId, op, calendar);
   if (!first.ok) return first;
   let base = first.value.histories;
   const queue: FeatureId[] = [...first.value.touchedParents];
