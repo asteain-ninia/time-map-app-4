@@ -24,8 +24,8 @@ import { ensureDataset, sha256Hex, type DatasetKey } from './sources';
 import { verifySampleBytes } from './verify';
 
 const manualDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** 追跡している下絵（地形の陰影と水。国境なし）。作り方は make-basemap.py。 */
-const BASEMAP_PATH = join(manualDir, 'basemap', 'ne1-50m-sr-w-8192x4096.jpg');
+/** 追跡している下絵（出界図の様式で標高の段を塗った物。国境・経緯線・文字なし）。様式は basemap/style.json、作り方は make-basemap.py。 */
+const BASEMAP_PATH = join(manualDir, 'basemap', 'derle-style-etopo2022-8192x4096.png');
 
 function argValue(args: readonly string[], name: string): string | undefined {
   const i = args.indexOf(name);
