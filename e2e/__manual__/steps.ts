@@ -11,7 +11,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { OVERWRITE_STRINGS } from '../../src/ui/file-ops/strings';
 import { LOCK_LABELS } from '../../src/ui/shell/strings';
 import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
-import { jumpControls } from '../helpers';
+import { jumpControls, liveCamera, type WorldPos } from '../helpers';
 
 import type { ScenarioContext, StepOptions } from './recorder';
 
@@ -60,4 +60,37 @@ export async function saveAsFromMenu(ctx: ScenarioContext, savedFileName: string
   await ctx.click(ctx.page.getByTestId('menu-items-file').locator('[data-command="file.saveAs"]'));
   await expect(ctx.page.getByTestId('statusbar-result')).toContainText(OVERWRITE_STRINGS.saved(savedFileName));
   await expect(ctx.page.getByTestId('app-identity-file')).toHaveText(savedFileName);
+}
+
+/**
+ * 地図を `center` へ寄せ、1 度あたり `pxPerDeg` 画素ほどにする（区間の中。ホイールと引く操作だけ）。
+ * 寄せる所が地図の外なら地図の真ん中で離れて入れ、寄せる所を真ん中へ引き、真ん中でホイールを回す。
+ * 「選択」の道具で行う（面の上を引いても地図が動く）。準備（録画の外）で寄せるのは `sample.ts` の `frameMapAt`。
+ */
+export async function moveMapTo(ctx: ScenarioContext, center: WorldPos, pxPerDeg: number, label: string): Promise<void> {
+  const { page } = ctx;
+  const map = await page.getByTestId('map-input-layer').boundingBox();
+  if (map === null) throw new Error('地図が無い');
+  const middle = { x: map.x + map.width / 2, y: map.y + map.height / 2 };
+  const margin = 60;
+  const onMap = (p: { x: number; y: number }) =>
+    p.x > map.x + margin && p.x < map.x + map.width - margin && p.y > map.y + margin && p.y < map.y + map.height - margin;
+  await ctx.glide(middle, { label });
+  for (let turn = 0; !onMap(await ctx.mapPoint(center)); turn += 1) {
+    if (turn >= 30) throw new Error('離れても寄せる所が地図に入らない');
+    await page.mouse.wheel(0, 120);
+    await ctx.pause(250);
+  }
+  await ctx.drag(await ctx.mapPoint(center), middle, { ms: 1000 });
+  let lastDirection = 0;
+  for (let turn = 0; turn < 40; turn += 1) {
+    const zoom = (await liveCamera(page)).zoom;
+    if (zoom <= pxPerDeg * 1.2 && zoom >= pxPerDeg / 1.2) break;
+    const direction = zoom < pxPerDeg ? -1 : 1;
+    if (lastDirection !== 0 && direction !== lastDirection) break;
+    lastDirection = direction;
+    await page.mouse.wheel(0, direction * 120);
+    await ctx.pause(250);
+  }
+  await ctx.pause(600);
 }
