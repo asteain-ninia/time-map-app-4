@@ -30,6 +30,7 @@ import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinate } from
 import {
   countLongEdgesInMultiPolygon,
   restoreDroppedPoints,
+  ringsSpanningFullTurn,
   subdivideLongEdges,
 } from '../geo/long-edge';
 import { vertexCoordKey } from '../vertex-weld';
@@ -683,7 +684,9 @@ function assembleLeafOnly(
   // buildShapeFromMultiPolygon の中である。代表値の列に掛けると正常な日付変更線またぎ
   // (179° → −179°) が 358° と出て誤爆するので、必ず畳む前のこの位置で見る。述語は
   // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
-  if (countLongEdgesInMultiPolygon(unioned.area) > 0) {
+  // 経度をちょうど一周する帯（−120〜240° など）も同じ理由・同じ文で断る。どの辺も短いが、畳むと両端が同じ
+  // 座標になり、外周が同じ頂点を 2 回引く（GPT の審査）。戻す前は 360 度の長い辺として断られていた形である。
+  if (countLongEdgesInMultiPolygon(unioned.area) > 0 || ringsSpanningFullTurn(unioned.area) > 0) {
     return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
   }
   // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法）。ただし後ろの

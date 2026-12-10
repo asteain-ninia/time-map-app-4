@@ -15,6 +15,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { parentNone, propertyNew } from './decision';
 import { COLOR, fid, makeIdPorts } from './fixtures';
+import { MSG_MERGE_LONG_EDGE } from './messages';
 import { MERGE_STATUS, buildMergeProposal, type MergeProposal } from './proposal';
 
 const v = (id: string, lon: number, lat: number): Vertex =>
@@ -64,6 +65,56 @@ function idAt(features: readonly Feature[], store: VertexStore, id: string, lon:
     return c?.lon === lon && c.lat === lat;
   });
 }
+
+describe('合体（結合）— 経度をちょうど一周する和は断る（GPT の審査）', () => {
+  // A は経度 −120〜0°、B は 0〜240°（上下の辺の 120° に途中の頂点。240° は保存では −120° なので、
+  // B は A の西の 2 角へも吸着している）。どちらも各辺が 180 度未満で、検査を通る。A・B の和は −120〜240°
+  // の帯で、上下の辺の途中の頂点を戻すと長い辺は無くなる。ところが −120° と 240° は畳むと同じ座標なので、
+  // そのまま組み立てると外周が同じ頂点を 2 回引く（FR-32 に反する）。帯は 1 つの輪で表せないので断る。
+  const W = [v('a0', -120, 0), v('a1', 0, 0), v('a2', 0, 10), v('a3', -120, 10), v('b1', 120, 0), v('b2', 120, 10)];
+  const WA = leaf('A', ['a0', 'a1', 'a2', 'a3']);
+  const WB = leaf('B', ['a1', 'b1', 'a0', 'a3', 'b2', 'a2']);
+
+  it('長い辺と同じ理由・同じ文で断る', () => {
+    const r = buildMergeProposal({
+      features: [WA, WB],
+      vertices: createVertexStore(W),
+      targetIds: [fid('A'), fid('B')],
+      parentDecision: parentNone,
+      propertyDecision: propertyNew({ attributes: createBasicAttributes('AB', 0, 100), color: COLOR }),
+      ids: makeIdPorts(),
+    });
+    expect(r.status).toBe(MERGE_STATUS.Rejected);
+    if (r.status !== MERGE_STATUS.Rejected) return;
+    expect(r.kind).toBe('long-edge');
+    expect(r.message).toBe(MSG_MERGE_LONG_EDGE);
+  });
+
+  it('組み立てた結果地物のどの輪も、同じ頂点 id を 2 回引かない（継ぎ目をまたぐ合体・3 者の角の合体）', () => {
+    const seamA = leaf('SA', ['s0', 's1', 's2', 's3']);
+    const seamB = leaf('SB', ['s1', 't1', 't2', 's2']);
+    const seamV = [v('s0', 170, 0), v('s1', 180, 0), v('s2', 180, 10), v('s3', 170, 10), v('t1', -170, 0), v('t2', -170, 10)];
+    for (const [features, store, targets] of [
+      [[seamA, seamB], createVertexStore(seamV), ['SA', 'SB']],
+      [[A, B, N], createVertexStore(VERTICES), ['A', 'B']],
+    ] as const) {
+      const r = buildMergeProposal({
+        features,
+        vertices: store,
+        targetIds: targets.map((t) => fid(t)),
+        parentDecision: parentNone,
+        propertyDecision: propertyNew({ attributes: createBasicAttributes('結果', 0, 100), color: COLOR }),
+        ids: makeIdPorts(),
+      });
+      if (r.status !== MERGE_STATUS.Proposal) throw new Error(JSON.stringify(r));
+      const result = r.proposal.nextFeatures.find((f) => f.id === r.proposal.resultFeatureId);
+      if (result?.kind !== 'leaf') throw new Error('結果は末端');
+      for (const ring of result.shape.rings) {
+        expect(new Set(ring.vertexIds).size).toBe(ring.vertexIds.length);
+      }
+    }
+  });
+});
 
 describe('合体（結合）— 和が消した一直線上の頂点を結果地物へ戻す（B279）', () => {
   it('結合の主体どうしの境の端にある 3 者の角を、結果地物が元の id のまま引く（長い辺が無くても戻す）', () => {

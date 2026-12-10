@@ -10,6 +10,7 @@ import {
   longEdgeStartIndexes,
   restoreDroppedPoints,
   restoreDroppedPointsAcross,
+  ringsSpanningFullTurn,
   subdivideLongEdges,
 } from './long-edge';
 
@@ -93,6 +94,15 @@ describe('longEdgeStartIndexes', () => {
     expect(longEdgeStartIndexes([c(89.9, 5), c(269.9, 8)], false)).toEqual([0]);
     // 1 目盛り短ければ数えない。
     expect(longEdgeStartIndexes([c(89.9, 5), c(269.8999999, 8)], false)).toEqual([]);
+  });
+});
+
+describe('ringsSpanningFullTurn', () => {
+  it('経度の幅がちょうど 360 度に届く輪を数え、届かない輪（南極点の行で世界を一周する面）は数えない', () => {
+    const band: GeoMultiPolygon = [[[c(-120, 0), c(0, 0), c(120, 0), c(240, 0), c(240, 10), c(120, 10), c(0, 10), c(-120, 10)]]];
+    expect(ringsSpanningFullTurn(band)).toBe(1);
+    const cap: GeoMultiPolygon = [[[c(-180, -90), c(179.9999999, -90), c(179.9999999, -80), c(-180, -80)]]];
+    expect(ringsSpanningFullTurn(cap)).toBe(0);
   });
 });
 

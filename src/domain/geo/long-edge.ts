@@ -32,6 +32,11 @@ export const MAX_EDGE_LON_SPAN_DEG = 180;
 /** {@link MAX_EDGE_LON_SPAN_DEG} を量子化の格子の整数で表した値（比べるのは格子の上で）。 */
 const MAX_EDGE_LON_SPAN_CELLS = MAX_EDGE_LON_SPAN_DEG * QUANTIZE_SCALE;
 
+/** 量子化の格子の 1 周（整数）。 */
+const TURN_CELLS = 360 * QUANTIZE_SCALE;
+
+const toCell = (v: number): number => Math.round(v * QUANTIZE_SCALE);
+
 /**
  * 経度差が {@link MAX_EDGE_LON_SPAN_DEG} 以上の辺の、**始点の添字**を返す。
  *
@@ -83,13 +88,34 @@ export function countLongEdgesInMultiPolygon(mp: GeoMultiPolygon): number {
   return count;
 }
 
+/**
+ * 経度の幅（連続経度の最大 − 最小）が 360 度に届く輪の **本数** を数える（格子の整数で比べる）。
+ *
+ * そういう輪は、どの辺も短くても、畳むと 2 つの点（経度が 360 度違う点）が同じ座標になり、1 つの輪が
+ * 同じ頂点を 2 回引く（FR-32 に反する）。世界をぐるりと巻く帯は 1 つの輪では表せないので、長い辺と同じく
+ * 保存できない形として断る。幅が 360 度にわずかに届かない輪（南極点の行で世界を一周する面）は、畳んでも
+ * 同じ座標が出ないので数えない。集合演算でこの形ができるのは合体（結合）の和だけ（分割・穴あけ・削りの
+ * 結果は元の面の内側に収まる）。**渡す多角形は連続経度でなければならない。**
+ */
+export function ringsSpanningFullTurn(mp: GeoMultiPolygon): number {
+  let count = 0;
+  for (const polygon of mp) {
+    for (const ring of polygon) {
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      for (const c of ring) {
+        const lon = toCell(c.lon);
+        if (lon < min) min = lon;
+        if (lon > max) max = lon;
+      }
+      if (max - min >= TURN_CELLS) count += 1;
+    }
+  }
+  return count;
+}
+
 /** 長い辺を刻むときの、1 辺の経度差の上限（度）。{@link MAX_EDGE_LON_SPAN_DEG} より十分小さい。 */
 export const LONG_EDGE_FILL_STEP_DEG = 90;
-
-/** 量子化の格子の 1 周（整数）。 */
-const TURN_CELLS = 360 * QUANTIZE_SCALE;
-
-const toCell = (v: number): number => Math.round(v * QUANTIZE_SCALE);
 
 /**
  * 長い辺を {@link LONG_EDGE_FILL_STEP_DEG} 度以下に刻む（輪を閉じる辺も見る）。長い辺が無ければ
@@ -248,8 +274,10 @@ export function restoreDroppedPoints(
  * （B265・B272・B273）。挿し直しても残る長い辺は、呼び出し側が断る。
  *
  * 全部の結果へ同じ点を渡すのは、結果どうしが辺を共有するため（分割の 2 つの片は切り口を、穴あけの 2 つの
- * 面は穴の縁を共有する）。`keepPoints` には、演算に渡した面の頂点を全部（分割の線・穴あけの範囲の点も）、
- * 格子の上の座標で渡す。同じ座標へ戻すので、提案の組み立ての頂点の使い回しで同じ id に当たる。
+ * 面は穴の縁を共有する）。片方にだけ戻すと、共有する辺の座標と頂点の並びが食い違う。`keepPoints` には、
+ * 演算に渡した面の頂点を全部（分割の線・穴あけの範囲の点も）、格子の上の座標で渡す。元の頂点と同じ座標へ
+ * 戻すので、提案の組み立てが座標で元の id を当てる。揃うのは座標と並びで、id の当て方は操作ごとに違う
+ * （分割は 2 つの片で同じ頂点を使い、穴あけは面ごとに採番するので、穴の縁は同じ座標の別の頂点になる）。
  */
 export function restoreDroppedPointsAcross(
   results: readonly GeoMultiPolygon[],
