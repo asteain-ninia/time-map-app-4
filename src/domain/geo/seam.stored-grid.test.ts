@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
 import { quantizeCoordinate } from '../geometry/quantize';
-import { storedCoordinate } from './seam';
+import { storedCoordinate, storedCoordinateOnBranchOf } from './seam';
 
 function onGrid(c: { lon: number; lat: number }): boolean {
   const q = quantizeCoordinate(c);
@@ -56,5 +56,33 @@ describe('storedCoordinate — 畳んでから目盛りに揃える（B148）', 
     const stored = storedCoordinate(mid);
     expect(onGrid(stored)).toBe(true);
     expect(storedCoordinate(stored)).toBe(stored);
+  });
+});
+
+describe('storedCoordinateOnBranchOf — 元の頂点と同じ点の新しい体は、元の経度の表記を保つ（B344）', () => {
+  it('元の頂点が経度 180 なら、畳んだ -180 を 180 に戻す（連続の値 180・-180・540 のどれで来ても）', () => {
+    const original = createCoordinate(180, 10);
+    for (const lon of [180, -180, 540, 179.99999996]) {
+      expect(storedCoordinateOnBranchOf(createCoordinate(lon, 10), original)).toEqual(createCoordinate(180, 10));
+    }
+  });
+
+  it('元の頂点が -180 なら -180 のまま', () => {
+    expect(storedCoordinateOnBranchOf(createCoordinate(180, 10), createCoordinate(-180, 10))).toEqual(
+      createCoordinate(-180, 10),
+    );
+  });
+
+  it('目盛りの外の元の頂点（179.99999996）には、目盛りの上の 180 を返す（目盛りには揃える）', () => {
+    expect(storedCoordinateOnBranchOf(createCoordinate(-180, 1), createCoordinate(179.99999996, 1))).toEqual(
+      createCoordinate(180, 1),
+    );
+  });
+
+  it('継ぎ目から離れた点は storedCoordinate と同じ値', () => {
+    for (const lon of [190.1234567, -170, 12.3456789, 179.5]) {
+      const c = createCoordinate(lon, 3);
+      expect(storedCoordinateOnBranchOf(c, storedCoordinate(c))).toEqual(storedCoordinate(c));
+    }
   });
 });

@@ -48,7 +48,8 @@ export function normalizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
 
 /**
  * 保存する頂点の体の座標（B80・B113・B148）。経度を [-180, 180) へ畳み、量子化の目盛りに揃える。
- * 新しい頂点の体を作る経路は全部ここを通す。
+ * 新しい頂点の体を作る経路は全部ここを通す。ただし、元の頂点と同じ点に新しい id を作るときは
+ * {@link storedCoordinateOnBranchOf} を通す（B344）。
  *
  * **畳んでから揃える**。畳む足し算と引き算は目盛りの上の値の末尾の桁をずらす（190.1234567 を畳むと
  * -169.87654329999998）ので、揃えるのを後にする。範囲の中の座標は畳む計算を通さない（足して引くと
@@ -65,6 +66,25 @@ export function storedCoordinate(coord: WorldCoordinate): WorldCoordinate {
   const snapped = quantizeCoordinate(foldedCoordinate(coord));
   if (snapped.lon === 180) return createCoordinate(-180, snapped.lat);
   return snapped.lon === coord.lon && snapped.lat === coord.lat ? coord : snapped;
+}
+
+/**
+ * 元の頂点と同じ点に新しい id を作るときの体の座標（B344）。{@link storedCoordinate} で畳んで目盛りに揃え、
+ * 経度だけを元の頂点 `original` の表記（360 度の整数倍の選び方）に合わせる。
+ *
+ * 分割・結合は、後ろの錨に出てくる元の頂点を使い回さず、同じ点に新しい id を作る（`vertex-reuse.ts`）。
+ * 読み込んだ記録には経度 180 ちょうどの頂点があり（読み込みは畳まない）、畳むと -180 になる。後ろの錨への
+ * 引き継ぎは元の記録の体と比べ、名前だけを替える道は元の体（180）を残すので、確定の年の新しい体（-180）と
+ * 年で食い違い、座標が同じ錨だけ付け替える道は「動いた」と読んで付け替えない（隣が元の id に残る）。
+ * 元の表記に合わせれば、どちらの道でも同じ点は同じ経度のまま続く。
+ */
+export function storedCoordinateOnBranchOf(
+  coord: WorldCoordinate,
+  original: WorldCoordinate,
+): WorldCoordinate {
+  const stored = storedCoordinate(coord);
+  const turns = Math.round((original.lon - stored.lon) / 360);
+  return turns === 0 ? stored : createCoordinate(stored.lon + 360 * turns, stored.lat);
 }
 
 /**

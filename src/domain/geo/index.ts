@@ -39,6 +39,7 @@ export {
   type WrapReplica,
   normalizeCoordinate,
   storedCoordinate,
+  storedCoordinateOnBranchOf,
   isRepresentativeRing,
   unwrapRing,
   unwrapRingClosed,

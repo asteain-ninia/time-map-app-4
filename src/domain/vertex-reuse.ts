@@ -11,7 +11,9 @@
 // `isOnQuantizeGrid`）。
 
 import type { AnchorSeries } from './anchor-series';
+import type { WorldCoordinate } from './coordinate';
 import { referencedVertexIds } from './feature';
+import { storedCoordinate, storedCoordinateOnBranchOf } from './geo/seam';
 import { isOnQuantizeGrid } from './geometry/quantize';
 import type { VertexId } from './ids';
 import type { Calendar } from './time/calendar';
@@ -25,16 +27,28 @@ export type VertexReuseCheck = (vertex: Vertex) => boolean;
 /** 後の錨を見ない判定（後の錨が無いと分かっている場面・テスト用）。 */
 export const REUSE_ALWAYS: VertexReuseCheck = () => true;
 
+/** 分割・結合が形を組み立てるときの種（{@link seedFromGroups}）。 */
+export interface VertexSeed {
+  /** 鍵 → 使い回す元の頂点（id と体をそのまま使う）。 */
+  readonly reuse: ReadonlyMap<string, Vertex>;
+  /** 鍵 → その点にあった元の頂点の組（使い回さないものも含む）。新しい id の体の経度の表記を決める。 */
+  readonly originals: ReadonlyMap<string, readonly Vertex[]>;
+}
+
+/** 元の頂点の無い種（結合の組み立てを単体で試す場面）。 */
+export const EMPTY_VERTEX_SEED: VertexSeed = { reuse: new Map(), originals: new Map() };
+
 /**
- * 量子化した座標の鍵ごとに集めた古い頂点の組から、形を組み立てるときの種（鍵 → 使い回す頂点）を作る。
- * 組の全部が使い回せるときだけ先の 1 つを種にする（後のほうは旧→新の対応表で先のほうへ畳まれる）。
- * 1 つでも後ろの錨に出てくるなら種にしない（組の全部が新しい id へ寄る。畳んだ先が後ろで動いて
- * いると、畳んだ元を引く後ろの錨の記録が壊れる ―― GPT の 3 回目の審査）。分割と結合が同じ 1 本を使う。
+ * 量子化した座標の鍵ごとに集めた古い頂点の組から、形を組み立てるときの種を作る。
+ * 組の全部が使い回せるときだけ先の 1 つを使い回す（後のほうは旧→新の対応表で先のほうへ畳まれる）。
+ * 1 つでも後ろの錨に出てくるなら使い回さない（組の全部が新しい id へ寄る。畳んだ先が後ろで動いて
+ * いると、畳んだ元を引く後ろの錨の記録が壊れる ―― GPT の 3 回目の審査）。使い回さない組も `originals` に
+ * 残し、新しい id の体を作るときに使う（{@link freshBodyCoordinate}）。分割と結合が同じ 1 本を使う。
  */
 export function seedFromGroups(
   byKey: ReadonlyMap<string, readonly Vertex[]>,
   reusable: VertexReuseCheck,
-): ReadonlyMap<string, Vertex> {
+): VertexSeed {
   const seed = new Map<string, Vertex>();
   for (const [key, vertices] of byKey) {
     // 体が量子化の目盛りの上にあるものだけを使い回す。B148 の直しより前は、面の道具で描いた頂点が目盛りの外に
@@ -43,7 +57,18 @@ export function seedFromGroups(
     // B148 の直しのあとも残す: 直す前に保存したファイルの頂点（読み込みは揃えない）は目盛りの外にある。
     if (vertices.every((v) => reusable(v) && isOnQuantizeGrid(v.coordinate))) seed.set(key, vertices[0]!);
   }
-  return seed;
+  return { reuse: seed, originals: byKey };
+}
+
+/**
+ * 種で使い回さない点（量子化した座標の鍵 `key`、連続の座標 `coord`）に新しい id を作るときの体の座標。
+ * 元の頂点が同じ点にあれば、その経度の表記を保つ（B344。{@link storedCoordinateOnBranchOf}）。保存された
+ * 経度 180 を -180 に書き換えると、後ろの錨への引き継ぎが元の記録と食い違う。元の頂点の無い点（切り口など）は
+ * 普通に畳む（{@link storedCoordinate}）。
+ */
+export function freshBodyCoordinate(seed: VertexSeed, key: string, coord: WorldCoordinate): WorldCoordinate {
+  const original = seed.originals.get(key)?.[0];
+  return original === undefined ? storedCoordinate(coord) : storedCoordinateOnBranchOf(coord, original.coordinate);
 }
 
 /**
