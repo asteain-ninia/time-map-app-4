@@ -17,6 +17,7 @@
 import type { Calendar } from '../../domain/time/calendar';
 import {
   autoRepairOnLoad,
+  countFeaturesOutsideOwnSeries,
   type ConsistencyReport,
   type DomainProject,
   type Inconsistency,
@@ -233,10 +234,14 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   const auto = autoRepairOnLoad(ports.toProject(pre.parse), ports.calendar);
   const project = auto.project;
   const moved = auto.createdCount + auto.mergedCount;
-  /** 揃えた件数か、揃えなかった件数を言う（反映のあと、修復の知らせの後ろ）。 */
-  const reportOwnSeries = (): void => {
+  /**
+   * 揃えた件数を言い、反映した中身にまだほかの地物の歴史の錨の中の記録があれば、その件数を言う（反映のあと、修復の
+   * 知らせの後ろ）。後者は反映する中身で数える（修復のダイアログで一部が自分の歴史の錨を持つことがある）。
+   */
+  const reportOwnSeries = (reflected: DomainProject): void => {
     if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
-    if (auto.notMovedCount > 0) ports.reportOwnSeriesNotMoved?.(auto.notMovedCount);
+    const notMoved = countFeaturesOutsideOwnSeries(reflected.histories);
+    if (notMoved > 0) ports.reportOwnSeriesNotMoved?.(notMoved);
   };
   const report = ports.checkConsistency(project, ports.calendar);
   const step = classifyLoad(transport, report);
@@ -248,7 +253,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
     } else {
       ports.reflectProject(project, transport.ok ? transport.path : '');
     }
-    reportOwnSeries();
+    reportOwnSeries(project);
     return;
   }
   if (step.kind !== LOAD_STEP.Repair) return; // unreachable for an Ok parse
@@ -264,7 +269,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   if (applied.outcome === REPAIR_OUTCOME.Applied) {
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
     reportOutcome(ports, applied.discardedRecords, applied.kept);
-    reportOwnSeries();
+    reportOwnSeries(applied.project);
     return;
   }
   if (applied.outcome === REPAIR_OUTCOME.Unresolved) {
@@ -295,7 +300,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
     if (retried.outcome === REPAIR_OUTCOME.Applied) {
       ports.reflectProject(retried.project, transport.ok ? transport.path : '', { repaired: true });
       reportOutcome(ports, applied.discardedRecords + retried.discardedRecords, retried.kept);
-      reportOwnSeries();
+      reportOwnSeries(retried.project);
       return;
     }
     // BUG #5: the SECOND attempt is ALSO Unresolved (or Incomplete, which cannot

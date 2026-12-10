@@ -1311,3 +1311,11 @@ export function detectRecordsOutsideOwnSeries(histories: readonly FeatureHistory
   }
   return out;
 }
+
+/**
+ * ほかの地物の歴史の錨の中に記録がある地物（{@link detectRecordsOutsideOwnSeries} の行の居候）の数。同じ地物が
+ * 2 つの系列に居ても 1 と数える。開く流れが、揃えずに開いた件数を言うのに使う。純粋。
+ */
+export function countFeaturesOutsideOwnSeries(histories: readonly FeatureHistory[]): number {
+  return new Set<FeatureId>(detectRecordsOutsideOwnSeries(histories).flatMap((inc) => inc.featureIds.slice(1))).size;
+}
