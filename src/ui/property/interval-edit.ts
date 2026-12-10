@@ -138,6 +138,8 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_TEXT.intervalLeafPeriodShapeUnresolved;
       case 'leafPeriodChildrenPresent':
         return PROPERTY_TEXT.intervalLeafPeriodChildrenPresent;
+      case 'leafPeriodFormerChildrenPresent':
+        return PROPERTY_TEXT.intervalLeafPeriodFormerChildrenPresent;
       case 'invalidTime':
         return ymdErrorMessage(reason.error);
     }

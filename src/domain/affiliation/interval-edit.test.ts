@@ -768,7 +768,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     expect(allIssues(moved.histories)).toEqual([]);
   });
 
-  it('延ばした期間の途中の空は、形の元の子が別の上位領域の下に居ても末端地物にする（途中の空。GPT の審査 1・B74）', () => {
+  it('延ばした期間の途中の空は末端地物にする。形の元の子が別の上位領域の下に居れば断る（途中の空。GPT の審査 1・B74）', () => {
     // P は 1000〜1500 年に子 A（1500 年から別の上位領域 Q へ）、2000 年から子 B。P の最初の錨の終わりを外す。
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
@@ -787,17 +787,10 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
       { featureId: fid('Q'), series: { entries: [entryOf('Q', 1500, [aggregate('Q', ['a']), q.feature], q.vertices)] } },
     ];
     expect(allIssues(histories)).toEqual([]);
-    // 1500〜2000 年は下位領域が居ないので、直前の年（A が居た年）の形の末端地物にする。A はその期間に Q の下に居て
-    // 写した形と重なるが、終わりの側では断らない（重なりは確定の束ねが競合解決プロセスで聞く。進め役の仮決定）。
+    // 1500〜2000 年は下位領域が居ないので直前の年（A が居た年）の形の末端地物にするが、A はその期間に Q の下に居る
+    // ので、写すと重なる。終わりの側でも質問 b と同じく断る（進め役の決定。終わりの側の文で言う）。
     const result = setEndAt(histories, 'P', 1000, null);
-    if (!result.ok) throw new Error(JSON.stringify(result.reason));
-    expect(result.restored).toEqual([]);
-    expect(result.leafPeriods.map((p) => `${String(p.interval.start.year)}-${String(p.interval.end?.year ?? '')}/${p.source}@${String(p.shapeAt.year)}`)).toEqual(['1500-2000/preceding@1000']);
-    expect(parentAt(result.histories, 'P', 1700)).toBeNull();
-    expect(childIdsAt(result.histories, 'P', 1700)).toBeUndefined();
-    expect(childIdsAt(result.histories, 'P', 2000)).toEqual(['b']);
-    expect(parentAt(result.histories, 'a', 1700)).toBe('Q');
-    expect(result.cascaded).toEqual([]);
+    expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodFormerChildrenPresent');
   });
 
   it('開始年を前へ動かした区間（B74 の形）では戻さない（終わりの側だけ）', () => {
@@ -874,14 +867,10 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     expect(allIssues(result.histories)).toEqual([]);
   });
 
-  it('B184: 延ばした期間の子が全部「利用者が最上位にした」なら、戻せる子が居ないので、延ばした期間は末端地物になる（B74。重なりは確定の束ねが聞く）', () => {
+  it('B184: 延ばした期間の子が全部「利用者が最上位にした」なら、戻せる子が居ない。末端地物にすると写す形がその子と重なるので断る（B74）', () => {
     const marked = chosenTopFrom(chosenTopFrom(endedNested(), 'a', 1500), 'b', 1500);
     const result = setEndAt(marked, 'agg', 1000, null);
-    if (!result.ok) throw new Error(JSON.stringify(result.reason));
-    expect(result.restored).toEqual([]);
-    expect(result.leafPeriods.map((p) => `${String(p.interval.start.year)}/${p.source}`)).toEqual(['1500/preceding']);
-    expect(markedAt(result.histories, 'a', 1600)).toBe(true);
-    expect(parentAt(result.histories, 'agg', 1600)).toBeNull();
+    expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodFormerChildrenPresent');
   });
 
   it('B184: 利用者が最上位にした年が延ばした期間の途中なら、その年の手前までだけ戻す', () => {

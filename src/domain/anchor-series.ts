@@ -151,10 +151,16 @@ export type RejectReason =
   | { readonly code: 'leafPeriodShapeUnresolved' }
   /**
    * 集約地物の開始年を前へ動かした期間のうち、下位領域の居ない区間を末端地物にしようとしたが、写す形の元になる
-   * 下位領域（`featureIds`）がその区間にすでに地物として居る（写すと自分の下位領域とそっくり重なる。B74 の
-   * 質問 b、README の B-2 の仮決定 4。終わりの側では断らず、重なりを競合解決プロセスで聞く）。
+   * 後の下位領域（`featureIds`）がその区間にすでに地物として居る（写すと自分の下位領域とそっくり重なる。B74 の
+   * 質問 b、README の B-2 の仮決定 4）。
    */
-  | { readonly code: 'leafPeriodChildrenPresent'; readonly featureIds: readonly FeatureId[] };
+  | { readonly code: 'leafPeriodChildrenPresent'; readonly featureIds: readonly FeatureId[] }
+  /**
+   * 集約地物の終わりを外す・後ろへ延ばした期間のうち、下位領域を戻した後に残る下位領域の居ない区間を末端地物に
+   * しようとしたが、写す形の元になる元の下位領域（`featureIds`）が、その区間にほかの上位領域の下や最上位としてまだ
+   * 居る（B74。始まりの側と同じく断る。進め役の決定 2026-12-11）。
+   */
+  | { readonly code: 'leafPeriodFormerChildrenPresent'; readonly featureIds: readonly FeatureId[] };
 
 /** Outcome of a mutating operation: a new series, or a rejection reason. */
 export type SeriesResult =

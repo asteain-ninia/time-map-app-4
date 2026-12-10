@@ -10,8 +10,8 @@
 //   6. 飛び地・穴・経度 180 度をまたぐ形と接する形・入れ子の集約地物。
 //   7. 和が作れない形では、理由を言って断る。
 //   8. 予告と確定（同じ入力で 2 回呼ぶ）が同じになる。採番は記録の id と、渡した避ける id を避ける。
-//   9. 質問 b: 開始の側で、写す形の元の下位領域がその期間に既に居れば断る。相手が下位領域でなければ断らない。
-//      終わりの側では断らない（重なりは確定の束ねが競合解決プロセスで聞く。進め役の仮決定）。
+//   9. 質問 b: 写す形の元の下位領域がその期間に既に居れば断る（終わりの側も。進め役の決定 2026-12-11）。相手が
+//      下位領域でなければ断らない。
 
 import { describe, expect, it } from 'vitest';
 
@@ -548,7 +548,7 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     expect(featureAt(result.histories, 'x', -50)).toBeDefined();
   });
 
-  it('9 の終わりの側（進め役の仮決定）: 延ばした期間に、利用者が最上位にした元の下位領域が居ても断らない（重なりは確定の束ねが聞く）', () => {
+  it('9 の終わりの側（進め役の決定 2026-12-11）: 延ばした期間に、利用者が最上位にした元の下位領域が居れば、終わりを外さずに理由を言う', () => {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
@@ -560,10 +560,11 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     ];
     expect(issues(base)).toEqual([]);
     const result = moveEnd(base, 'F', 0, null);
-    if (!result.ok) throw new Error(JSON.stringify(result.reason));
-    expect(result.restored).toEqual([]);
-    expect(periods(result.leafPeriods)).toEqual(['F:500-/preceding@0']);
-    expect(featureAt(result.histories, 'F', 600)?.kind).toBe(FEATURE_KIND.Leaf);
-    expect(featureAt(result.histories, 'a', 600)?.parentId).toBeUndefined();
+    expect(result.ok).toBe(false);
+    if (!result.ok && result.reason?.code === 'leafPeriodFormerChildrenPresent') {
+      expect(result.reason.featureIds.map(String).sort()).toEqual(['a', 'b']);
+    } else {
+      throw new Error(JSON.stringify(result));
+    }
   });
 });

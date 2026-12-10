@@ -4,10 +4,10 @@
 //
 // B321 の直しのときは、延ばした期間の下位領域の居ない区間を切り、「P は 2500 年で終わり、3001 年から再び現れる」と
 // 言っていた（進め役の仮決定 17）。B74（所有者の答え 2026-12-10）で、延ばした期間の下位領域の居ない区間は、直前の
-// 年の下位領域を合わせた形の末端地物として続くようになった（終わって再び現れる形にはしない。
-// `interval-edit.ts` の `editFeatureInterval` と `aggregate-leaf-period.ts`）。この形では、写した形が、合体（結合）で
-// できた集約地物の下にまだ居る A・B と重なるので、確定の束ねは競合解決のダイアログで止まる（質問 b の (ア) の扱いを
-// 終わりの側に当てた進め役の仮決定）。
+// 年の下位領域を合わせた形の末端地物として続くようになった（終わって再び現れる形にはしない）。この形では、写す形の
+// 元の A・B が、その期間に合体（結合）でできた集約地物の下にまだ居て、写すとそっくり重なるので、終わりを外さずに
+// 理由を言う（`interval-edit.ts` の `editFeatureInterval` と `aggregate-leaf-period.ts`。README の B-2 の仮決定 4 を
+// 終わりの側にも当てた進め役の決定 2026-12-11）。後の年に P の下へ入る記録があっても無くても同じ。
 //
 // 操作は画面と同じ確定の束ね（所属変更・結合・存続期間の編集）を通す。
 
@@ -29,9 +29,9 @@ import type { DomainProject, FeatureHistory } from '../domain/persistence/index'
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { timePointYear } from '../domain/time/time-point';
 
-import { createAnchorIntervalCommandForRoot, createLiveAffiliationBinding, createLiveIntervalBinding, createLiveMergeBinding } from './consistency-binding';
+import { createAnchorIntervalCommandForRoot, createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
-import { buildSetEndIntent } from './property/index';
+import { buildSetEndIntent, intervalRejectionMessage } from './property/index';
 
 const Y = timePointYear;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -131,61 +131,34 @@ function unend(root: DomainProject, P: FeatureId) {
   return createAnchorIntervalCommandForRoot(root, buildSetEndIntent(P, own.series.entries[0]!.anchor.id, null));
 }
 
-/** 確定の束ね（画面と同じ入口）で P の終わりを外したときの、競合解決のダイアログに並ぶ組（P と相手）。止まらなければ状態の名前。 */
-function liveConflicts(root: DomainProject, P: FeatureId): readonly string[] | string {
-  const own = root.histories.find((h) => h.featureId === P)!;
-  let n = 0;
-  const begun = createLiveIntervalBinding({
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
-    nextRingId: () => asRingId(`ir${String((n += 1))}`),
-  }).start(buildSetEndIntent(P, own.series.entries[0]!.anchor.id, null));
-  if (!begun.ok) return begun.reason.code;
-  if (begun.result.status !== PROCESS_STATUS.ConflictsPending) return begun.result.status;
-  return [
-    ...new Set(
-      begun.result.conflicts.map((c) => {
-        const other = c.a.featureId === P ? c.b.featureId : c.a.featureId;
-        return c.a.featureId === P || c.b.featureId === P ? String(other) : `${String(c.a.featureId)}/${String(c.b.featureId)}`;
-      }),
-    ),
-  ].sort();
-}
+/** 断った理由の、画面の一番下の行の文。 */
+const refusalOf = (built: ReturnType<typeof unend>): string => (built.ok ? 'ok' : intervalRejectionMessage(built.reason));
 
-describe('hunt8 の新 1 の形（B74 の後）: 合体（結合）で居なくなった上位領域の終わりを外すと、延ばした期間は末端地物として続く', () => {
-  it('後の年に P の下へ入る記録が無い形: 2500 年からは A・B を合わせた形の末端地物になり、A・B と重なるので確定の束ねは競合解決で止まる', () => {
+const REFUSAL =
+  '存続期間を変更できません: 延ばした期間には下位領域が無いので、直前の年の下位領域を合わせた形を写した末端地物にしますが、' +
+  'その期間にはこの上位領域の元の下位領域が、ほかの上位領域の下や最上位の地物としてまだ存在し、写した形と重なります。' +
+  '延ばした期間もこの上位領域の下位領域とするなら、その地物を所属変更でこの上位領域の下へ戻してください。';
+
+describe('hunt8 の新 1 の形（B74 の後）: 合体（結合）で居なくなった上位領域の終わりを外すと、形の元の下位領域と重なるので断る', () => {
+  it('後の年に P の下へ入る記録が無い形: 延ばした期間（2500 年から）に、A・B が合体（結合）でできた集約地物の下に居る', () => {
     const { root, P } = endedByMerge(false);
     const built = unend(root, P);
-    if (!built.ok) throw new Error(JSON.stringify(built.reason));
-    const after = built.command.execute(root).state;
-    expect(featureByIdAt(after, Y(2600), P)?.kind).toBe('leaf');
-    expect(featureByIdAt(after, Y(5000), P)?.kind).toBe('leaf');
-    expect(built.cascaded).toEqual([]);
-    expect(built.restored).toEqual([]);
-    expect(liveConflicts(root, P)).toEqual(['A', 'B']);
+    expect(built.ok ? [] : built.reason.code === 'leafPeriodFormerChildrenPresent' ? built.reason.featureIds.map(String).sort() : built.reason.code).toEqual(['A', 'B']);
+    expect(refusalOf(built)).toBe(REFUSAL);
   });
 
-  it('後の年（3001 年）に P の下へ入る記録がある形: 途中の空（2500〜3001 年）は末端地物になり、終わって再び現れる形にはしない', () => {
-    const { root, P, N1 } = endedByMerge(true);
+  it('後の年（3001 年）に P の下へ入る記録がある形も同じく断る。延ばした期間の途中の空を、終わって再び現れる形にはしない', () => {
+    const { root, P } = endedByMerge(true);
     expect(featureByIdAt(root, Y(3001), P)).toBeUndefined();
     const built = unend(root, P);
-    if (!built.ok) throw new Error(JSON.stringify(built.reason));
-    const after = built.command.execute(root).state;
-    expect(featureByIdAt(after, Y(2600), P)?.kind).toBe('leaf');
-    expect(featureByIdAt(after, Y(3001), P)?.kind).toBe('aggregate');
-    expect(featureByIdAt(after, Y(3001), N1!)?.parentId).toBe(P);
-    expect(built.cascaded).toEqual([]);
-    expect(liveConflicts(root, P)).toEqual(['A', 'B']);
+    expect(built.ok ? 'ok' : built.reason.code).toBe('leafPeriodFormerChildrenPresent');
+    expect(refusalOf(built)).toBe(REFUSAL);
   });
 
-  it('空の区間が 2 つになる形（3500 年に N1 を最上位へ移す）: 2 つとも末端地物になる', () => {
+  it('空の区間が 2 つになる形（3500 年に N1 を最上位へ移す）も同じく断る', () => {
     const { root: base, P, N1 } = endedByMerge(true);
     const root = reparent(base, 3500, [String(N1)], parentNone);
     const built = unend(root, P);
-    if (!built.ok) throw new Error(JSON.stringify(built.reason));
-    const after = built.command.execute(root).state;
-    expect([2600, 3001, 3600].map((year) => featureByIdAt(after, Y(year), P)?.kind)).toEqual(['leaf', 'aggregate', 'leaf']);
-    expect(built.cascaded).toEqual([]);
-    expect(liveConflicts(root, P)).toEqual(['A', 'B', String(N1)].sort());
+    expect(built.ok ? 'ok' : built.reason.code).toBe('leafPeriodFormerChildrenPresent');
   });
 });
