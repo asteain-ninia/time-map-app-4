@@ -1895,25 +1895,8 @@ export function applyMergeProposal(
       if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
     }
   }
-  // 一部の子だけを揃える上位領域は、**揃えて子の並びが変わるときだけ**自分の系列へ起こす。別の地物の記録に
-  // 同居している上位領域（連合 F の記録の国 P）を、変わらないのに起こすと、全部の年の記録が F から抜けて新しい
-  // 錨に移る。すると、F の記録に同居したままの子（郡 C・E）を「この年に終わったことにする」が子として数えず、
-  // P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。変わるかは、ここに来た時点の
-  // 記録で 1 件ずつ起こして揃えてみて決め、変わるものと全部の年で揃えるものを **まとめて起こしてから** 揃える。
-  // 1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が写して持ち、
-  // 次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。
-  // 変わるときは、ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が
-  // 残る（起こした集約地物を終わらせる側の、前からの穴。現状.md の B245）。
-  const entered = histories;
-  const changing = [...partial.keys()].filter((parentId) => {
-    const raised = materializeOwnSeries(entered, [parentId], calendar).histories;
-    return syncAggregateChildIdsInHistories(raised, [parentId], calendar, partial) !== raised;
-  });
-  const touched = [...resynced, ...changing];
-  if (touched.length > 0) {
-    histories = materializeOwnSeries(histories, touched, calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
-  }
+  // 一部の子だけを揃える上位領域は、揃えて子の並びが変わるときだけ自分の系列へ起こす（{@link syncChildIdsPartly}）。
+  histories = syncChildIdsPartly(histories, resynced, partial, calendar);
   // 7b. **下位領域が 1 つも居なくなった年から、結果地物（と新しく作った上位領域）は自動で消える**（B244。所属変更で
   // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。結果地物の
   // 下位領域は、後の年に戻ってこない（引き継ぎは時間的飛び地の後で止まる）ので、空になるのは後ろ側だけ。
@@ -2869,14 +2852,36 @@ function settleParentsAfterVanish(
     for (const childId of children) syncChild(aggId, childId, null);
   }
   syncChild(parentId, vanishedId, [window]);
-  const entered = out;
-  const changing = [...only.keys()].filter((aggId) => {
-    const raised = materializeOwnSeries(entered, [aggId], calendar).histories;
-    return syncAggregateChildIdsInHistories(raised, [aggId], calendar, only) !== raised;
+  return syncChildIdsPartly(out, [], only, calendar);
+}
+
+/**
+ * 上位領域の下位領域の一覧を揃える（結ぶの確定の手順 7 と、形を無くした地物の後始末 {@link settleParentsAfterVanish} が
+ * 通す 1 本）。`whole` は全部の子・全部の年で揃える上位領域、`partial` は載せた子の出入りだけを（区間を添えれば、その
+ * 区間の中でだけ）揃える上位領域（`syncAggregateChildIds` の `onlyChildren`）。`partial` の上位領域は、**揃えて一覧が
+ * 変わるときだけ** 自分の系列へ起こす。別の地物の記録に同居している上位領域（連合 F の記録の国 P）を、変わらないのに
+ * 起こすと、全部の年の記録が F から抜けて新しい錨に移り、F の記録に同居したままの子（郡 C・E）を「この年に終わった
+ * ことにする」が子として数えず、P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。
+ * 変わるかは、ここに来た時点の記録で 1 件ずつ起こして揃えてみて決め、変わるものと `whole` を **まとめて起こしてから**
+ * 揃える。1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が
+ * 写して持ち、次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。変わるときは
+ * ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が残る（起こした
+ * 集約地物を終わらせる側の、前からの穴。現状.md の B245）。純粋。
+ */
+function syncChildIdsPartly(
+  histories: readonly FeatureHistory[],
+  whole: Iterable<FeatureId>,
+  partial: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const changing = [...partial.keys()].filter((aggId) => {
+    const raised = materializeOwnSeries(histories, [aggId], calendar).histories;
+    return syncAggregateChildIdsInHistories(raised, [aggId], calendar, partial) !== raised;
   });
-  if (changing.length === 0) return out;
-  out = materializeOwnSeries(out, changing, calendar).histories;
-  return syncAggregateChildIdsInHistories(out, changing, calendar, only);
+  const touched = [...whole, ...changing];
+  if (touched.length === 0) return histories;
+  const raised = materializeOwnSeries(histories, touched, calendar).histories;
+  return syncAggregateChildIdsInHistories(raised, touched, calendar, partial);
 }
 
 /** 吸着の書き置き（T に掴んだ頂点を吸着先へ吸着した）を足したプロジェクト（B213）。 */
