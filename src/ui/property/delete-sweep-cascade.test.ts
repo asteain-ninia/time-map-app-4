@@ -504,6 +504,45 @@ describe('自分の歴史の錨を持つ居候の記録は、ほかの地物の�
     expectSaves(after);
   });
 
+  it('同じ年に自分の歴史の錨にも記録があって中身が食い違うときは、自分の歴史の錨の側を残す（仮決定）', () => {
+    // X の自分の歴史の錨は 0 年から終わり無し（leaf-X）。P の 1500 年の歴史の錨にも X の記録（X-1500）がある。
+    const a = leafTile('A', 0, 0, 10, 10);
+    const p = leafTile('P', 10, 0, 10, 10);
+    const x = leafTile('X', 30, 0, 10, 10);
+    const x1500 = namedTile('X', 30, 'X-1500');
+    const root = project([
+      own('A', [[0, [a.feature], a.vertices]]),
+      own('P', [
+        [1000, [p.feature], p.vertices],
+        [1500, [p.feature, x1500.feature], [...p.vertices, ...x.vertices]],
+      ]),
+      own('X', [[0, [x.feature], x.vertices]]),
+    ]);
+    const after = endHere(root, 'P', 1200);
+    expect(nameAt(after, 'P', 1600)).toBeUndefined();
+    expect(nameAt(after, 'X', 1600)).toBe('leaf-X');
+    expect(seriesOf(after, 'X')).toBe('0{X}');
+    expectSaves(after);
+  });
+
+  it('居候が、切る上位領域の下位領域なら、移した記録の所属は切った年から外れる', () => {
+    // 国 P（1500 年から。下位領域 c）。c の自分の歴史の錨は 0〜1500 年（最上位）で、1500 年からの c の記録は P の歴史の錨に
+    // だけある。P を 1700 年に終わらせると、c は 1700 年から最上位になる。
+    const c = leafTile('c', 0, 0, 10, 10);
+    const cUnderP = leafTile('c', 0, 0, 10, 10, 'P');
+    const root = project([
+      own('c', [[0, [c.feature], c.vertices, 1500]]),
+      own('P', [[1500, [aggregate('P', ['c']), cUnderP.feature], cUnderP.vertices]]),
+    ]);
+    expectSaves(root);
+    const after = endHere(root, 'P', 1700);
+    expect(nameAt(after, 'P', 1800)).toBeUndefined();
+    expect(featureByIdAt(after, Y(1600), fid('c'))?.parentId).toBe(fid('P'));
+    expect(featureByIdAt(after, Y(1800), fid('c'))?.parentId).toBeUndefined();
+    expect(seriesOf(after, 'P')).toBe('1500-1700{P}');
+    expectSaves(after);
+  });
+
   it('所属変更で下位領域を失う上位領域の歴史を落とす', () => {
     // 国 Q（州 E）の 1000 年の歴史の錨に、X の 1000 年からの記録（X-1000）が載る。E を最上位へ移すと Q は消える。
     const e = leafTile('E', 10, 0, 10, 10);
