@@ -32,6 +32,10 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
 import { applyDrillProposal, applyEditProposal, applySplitProposal } from './apply-proposal';
+import { createGeoParams } from '../geo/geo-params';
+
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#123456', '#654321', '#000000');
@@ -58,7 +62,7 @@ function splitInAbsentYear() {
     target: c,
     store: store.byId,
     result,
-    choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+    choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
     nonInherited: { attributes: createBasicAttributes('新しい片', B191_ABSENT_YEAR, 3000), color: COLOR },
     ids: knifeIdPorts(),
   });

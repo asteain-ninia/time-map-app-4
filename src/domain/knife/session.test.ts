@@ -30,12 +30,12 @@ const tid = asFeatureId('leaf-1');
 // aliases = pieces[0]/pieces[1]. The smallest piece is index 1 (area 20).
 const fakeResult: SplitResult = {
   pieces: [
-    { area: [[[c(0, 0), c(5, 0), c(5, 10), c(0, 10)]]], areaKm2: 50 },
-    { area: [[[c(5, 0), c(7, 0), c(7, 10), c(5, 10)]]], areaKm2: 20 },
-    { area: [[[c(7, 0), c(10, 0), c(10, 10), c(7, 10)]]], areaKm2: 30 },
+    { area: [[[c(0, 0), c(5, 0), c(5, 10), c(0, 10)]]] },
+    { area: [[[c(5, 0), c(7, 0), c(7, 10), c(5, 10)]]] },
+    { area: [[[c(7, 0), c(10, 0), c(10, 10), c(7, 10)]]] },
   ],
-  sideA: { area: [[[c(0, 0), c(5, 0), c(5, 10), c(0, 10)]]], areaKm2: 50 },
-  sideB: { area: [[[c(5, 0), c(7, 0), c(7, 10), c(5, 10)]]], areaKm2: 20 },
+  sideA: { area: [[[c(0, 0), c(5, 0), c(5, 10), c(0, 10)]]] },
+  sideB: { area: [[[c(5, 0), c(7, 0), c(7, 10), c(5, 10)]]] },
   edgeCuts: [],
 };
 

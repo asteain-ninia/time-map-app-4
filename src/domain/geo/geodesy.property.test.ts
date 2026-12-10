@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   coordinateArb,
+  equatorKmArb,
   geoParamsArb,
   pointsArb,
   ringVerticesArb,
@@ -200,63 +201,80 @@ describe('property: equator length scaling', () => {
   });
 });
 
-// --- flattening degeneracy --------------------------------------------------
+// --- the great circle is the shortest line on the sphere -----------------------
 
-describe('property: flattening = 0 matches the spherical km/lat scale', () => {
-  it('f=0 equirectangular/length/area equal the equatorKm/360 sphere case', () => {
+describe('property: on a sphere the great circle never exceeds the map line', () => {
+  it('greatCircle(a, b) ≤ equirectangular(a, b) when f = 0', () => {
+    fc.assert(
+      fc.property(coordinateArb(), coordinateArb(), equatorKmArb(), (a, b, equatorKm) => {
+        const gp = createGeoParams(equatorKm, 0);
+        const gc = greatCircleDistanceKm(a, b, gp);
+        const line = equirectangularDistanceKm(a, b, gp);
+        expect(gc).toBeLessThanOrEqual(line * (1 + 1e-9) + 1e-9);
+      }),
+    );
+  });
+});
+
+// --- area additivity: the map region splits exactly -----------------------------
+
+describe('property: a ring split along a meridian adds up', () => {
+  it('area(west half) + area(east half) == area(whole)', () => {
     fc.assert(
       fc.property(
-        coordinateArb(),
-        coordinateArb(),
-        ringVerticesArb(),
-        fc.double({ min: 1, max: 100000, noNaN: true }),
-        (a, b, ring, equatorKm) => {
-          const gp = createGeoParams(equatorKm, 0);
-          // Reference sphere: kmPerLatDeg == equatorKm/360, which is exactly
-          // deriveScalars with f=0, so equality is by construction — assert it
-          // does not throw / NaN and stays finite.
-          const d = equirectangularDistanceKm(a, b, gp);
-          const len = lineLengthKm([a, b, ...ring], gp);
-          const area = ringAreaKm2(ring, gp);
-          expect(Number.isFinite(d)).toBe(true);
-          expect(Number.isFinite(len)).toBe(true);
-          expect(Number.isFinite(area)).toBe(true);
+        fc.double({ min: -180, max: 170, noNaN: true }),
+        fc.double({ min: 1, max: 170, noNaN: true }),
+        fc.double({ min: -90, max: 80, noNaN: true }),
+        fc.double({ min: 1, max: 90, noNaN: true }),
+        fc.double({ min: 0.05, max: 0.95, noNaN: true }),
+        geoParamsArb(),
+        (lon0, width, lat0, height, cut, gp) => {
+          const lat1 = Math.min(90, lat0 + height);
+          const lonCut = lon0 + width * cut;
+          const lonEnd = lon0 + width;
+          const rect = (w: number, e: number): WorldCoordinate[] => [
+            createCoordinate(w, lat0),
+            createCoordinate(e, lat0),
+            createCoordinate(e, lat1),
+            createCoordinate(w, lat1),
+          ];
+          const whole = ringAreaKm2(rect(lon0, lonEnd), gp);
+          const parts = ringAreaKm2(rect(lon0, lonCut), gp) + ringAreaKm2(rect(lonCut, lonEnd), gp);
+          expect(close(parts, whole, 1e-9)).toBe(true);
         },
       ),
     );
   });
 });
 
-// --- flattening monotonicity ------------------------------------------------
+// --- flattening: the whole body shrinks, the equator does not ---------------------
 
-describe('property: flattening monotonicity', () => {
-  it('larger f shrinks a north-south distance and a ring area; east-west unaffected', () => {
+describe('property: flattening', () => {
+  it('larger f shrinks the meridian and the whole surface; the equator is unaffected', () => {
+    const wholeWorld: WorldCoordinate[] = [];
+    for (let lon = -180; lon <= 180; lon += 30) wholeWorld.push(createCoordinate(lon, -90));
+    for (let lon = 180; lon >= -180; lon -= 30) wholeWorld.push(createCoordinate(lon, 90));
     fc.assert(
       fc.property(
-        fc.double({ min: -90, max: 90, noNaN: true }),
-        fc.double({ min: -90, max: 90, noNaN: true }),
-        ringVerticesArb(),
-        fc.double({ min: 1, max: 100000, noNaN: true }),
+        equatorKmArb(),
         fc.double({ min: 0, max: 0.05, noNaN: true }),
         fc.double({ min: 0.05, max: 0.1, noNaN: true }),
-        (lat1, lat2, ring, equatorKm, fLow, fHigh) => {
-          fc.pre(fHigh > fLow);
+        fc.double({ min: -90, max: 90, noNaN: true }),
+        (equatorKm, fLow, fHigh, lat) => {
+          fc.pre(fHigh - fLow > 1e-6);
           const gpLow = createGeoParams(equatorKm, fLow);
           const gpHigh = createGeoParams(equatorKm, fHigh);
-          // North-south pair (same lon).
-          const nsLow = equirectangularDistanceKm(createCoordinate(10, lat1), createCoordinate(10, lat2), gpLow);
-          const nsHigh = equirectangularDistanceKm(createCoordinate(10, lat1), createCoordinate(10, lat2), gpHigh);
-          if (Math.abs(lat1 - lat2) > 1e-9) {
-            expect(nsHigh).toBeLessThan(nsLow + 1e-9);
-          }
-          // East-west pair (same lat) is independent of f.
-          const ewLow = equirectangularDistanceKm(createCoordinate(0, lat1), createCoordinate(50, lat1), gpLow);
-          const ewHigh = equirectangularDistanceKm(createCoordinate(0, lat1), createCoordinate(50, lat1), gpHigh);
-          expect(close(ewLow, ewHigh, 1e-9)).toBe(true);
-          // Area shrinks (or stays equal for a degenerate ring) with larger f.
-          const areaLow = ringAreaKm2(ring, gpLow);
-          const areaHigh = ringAreaKm2(ring, gpHigh);
-          expect(areaHigh).toBeLessThanOrEqual(areaLow + 1e-3 * Math.max(1, areaLow));
+          const pole = (gp: ReturnType<typeof createGeoParams>): number =>
+            equirectangularDistanceKm(createCoordinate(10, -90), createCoordinate(10, 90), gp);
+          expect(pole(gpHigh)).toBeLessThan(pole(gpLow));
+          expect(ringAreaKm2(wholeWorld, gpHigh)).toBeLessThan(ringAreaKm2(wholeWorld, gpLow));
+          const ew = (gp: ReturnType<typeof createGeoParams>): number =>
+            equirectangularDistanceKm(createCoordinate(0, 0), createCoordinate(50, 0), gp);
+          expect(close(ew(gpLow), ew(gpHigh), 1e-12)).toBe(true);
+          // 測地緯度の緯線は、扁平率が大きいほど長い（卯酉線曲率半径 N が大きくなる）。
+          const parallel = (gp: ReturnType<typeof createGeoParams>): number =>
+            equirectangularDistanceKm(createCoordinate(0, lat), createCoordinate(50, lat), gp);
+          expect(parallel(gpHigh)).toBeGreaterThanOrEqual(parallel(gpLow) * (1 - 1e-12));
         },
       ),
     );
