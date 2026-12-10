@@ -18,6 +18,8 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
+import { equirectangularDistanceKm } from '../src/domain/geo/geodesy';
+import { createGeoParams } from '../src/domain/geo/geo-params';
 import { launchApp, openSurveyCoords } from './helpers';
 
 interface PrimitiveCounts {
@@ -157,8 +159,10 @@ test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {
 
       // BOTH distances are shown (FR-14) and the equirectangular one is CONSISTENT
       // with the DISPLAYED endpoints under the default geo params (equator 40075 km,
-      // flattening 0 → 111.319 km/deg on both axes): the readout's coordinates and
-      // its distance describe the SAME measurement (FR-14↔FR-16 の単一真実源).
+      // flattening 0): the readout's coordinates and its distance describe the SAME
+      // measurement (FR-14↔FR-16 の単一真実源). The distance is the length on the
+      // globe of the straight map line (B325), so the expectation goes through the
+      // same domain function rather than a km-per-degree copy (§5.44).
       // (Expected is not derived from re-projected screen positions: the click-time
       // transform is not re-observable afterwards. **増分 5a より前は「読み取りが
       // 出るとアプリバーの段が増えて地図セルが縮み、カメラが再クランプされる」ことが
@@ -171,10 +175,7 @@ test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {
       const end = parseDecimalCoord(
         await page.getByTestId('survey-end-decimal').textContent(),
       );
-      const kmPerDeg = 40075 / 360;
-      // Shortest seam-side longitude delta: fold (end-start) into [-180, 180).
-      const dLonShort = Math.abs(((end.lon - start.lon + 540) % 360) - 180);
-      const expectedEqKm = kmPerDeg * Math.hypot(dLonShort, end.lat - start.lat);
+      const expectedEqKm = equirectangularDistanceKm(start, end, createGeoParams(40075, 0));
       const eqKm = parseKm(
         await page.getByTestId('survey-eq-distance').textContent(),
       );

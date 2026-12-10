@@ -48,6 +48,10 @@ import { vertexCoordKey } from '../vertex-weld';
 import { createVertexReuseCheck } from '../vertex-reuse';
 import { createEditProposal } from '../consistency/types';
 import { applyEditProposal, applyMergeProposal, applySplitProposal } from './apply-proposal';
+import { createGeoParams } from '../geo/geo-params';
+
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
@@ -492,7 +496,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
           target: a,
           store: store.byId,
           result,
-          choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+          choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
           nonInherited: { attributes: createBasicAttributes('片', t, 3000), color: COLOR },
           ids: freshIdPorts(),
           reusable: createVertexReuseCheck(root.histories, timePointYear(t), CAL),

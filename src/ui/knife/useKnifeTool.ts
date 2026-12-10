@@ -29,6 +29,7 @@ import {
 } from '../../domain/consistency/index';
 import type { Feature, LeafFeature } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
+import type { GeoParams } from '../../domain/geo/geo-params';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { Vertex, VertexStore } from '../../domain/vertex';
@@ -91,6 +92,11 @@ export type StartSplitProcess<S> = (
 export interface UseKnifeToolOptions<S> {
   readonly resolveFeature: ResolveFeature;
   readonly resolveStore: ResolveVertexStore;
+  /**
+   * 確定の時点のプロジェクトの赤道長・扁平率。既定の継承先（いちばん大きい片）を、板に出す
+   * 面積と同じ惑星の上の面積で選ぶ（B325）。
+   */
+  readonly resolveGeoParams: () => GeoParams;
   readonly anchorTime: ResolveAnchorTime;
   readonly ids: SplitIdPorts;
   /**
@@ -213,6 +219,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const {
     resolveFeature,
     resolveStore,
+    resolveGeoParams,
     anchorTime,
     ids,
     reusableVertex,
@@ -317,9 +324,9 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
         return s;
       }
       setMessage(null);
-      return confirmCut(s, result, largestPieceIndex(result));
+      return confirmCut(s, result, largestPieceIndex(result, resolveGeoParams()));
     });
-  }, [resolveFeature, resolveStore]);
+  }, [resolveFeature, resolveStore, resolveGeoParams]);
 
   const selectInheritor = useCallback((index: number) => {
     setState((s) => selectInheritorTx(s, index));

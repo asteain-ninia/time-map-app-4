@@ -18,13 +18,15 @@ import { describe, expect, it } from 'vitest';
 import { resolveAt } from '../anchor-series';
 import { createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { createCoordinate } from '../coordinate';
 import { withAttributes, type Feature } from '../feature';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import type { Vertex } from '../vertex';
+import { createVertex, type Vertex } from '../vertex';
 
-import { guestIdsOf, liftRecordsToOwnSeries } from './own-series';
+import { cutSeries, editFeatureInterval } from './interval-edit';
+import { guestIdsOf, liftGuestsOf, liftRecordsToOwnSeries, mergeRecordsIntoOwnSeries } from './own-series';
 
 const CAL = getCalendar('gregorian');
 
@@ -222,6 +224,52 @@ describe('liftRecordsToOwnSeries — 自分の系列とほかの錨に分かれ�
     expect(discarded).toBe(0);
   });
 
+  it('重なる年の途中で自分の系列の中身が変わると、変わった後の年の食い違いも捨てた件数に数える', () => {
+    // P の錨は 150 年から c（leaf-c）を載せる。c の自分の系列は 100 年が leaf-c、180 年から c-180。
+    // 重なりの始まり（150 年）だけを比べると同じと読み、180 年からの食い違い（P の側の記録を捨てる）を数えない。
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const before: FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [entry('P-150', 150, [p.feature, c.feature], [...p.vertices, ...c.vertices])] } },
+      {
+        featureId: fid('c'),
+        series: { entries: [entry('c-100', 100, [c.feature], c.vertices), entry('c-180', 180, [renamed(c.feature, 'c-180')], c.vertices)] },
+      },
+    ];
+    expect(liftRecordsToOwnSeries(before, CAL).discarded).toBe(1);
+  });
+
+  it('重なる年に、自分の系列の持ち主の載っていない錨（ほかの地物が載る）が続くと、その年の記録も捨てた件数に数える', () => {
+    // c の自分の系列は 100 年から c、180 年からは c が載らず g（自分の系列を持つ）だけが載る。P の錨は 150 年から c を
+    // 載せている。写し元を P に絞ると、180 年からは覆っている年に数えて足さないので、c は 180 年から居なくなる。
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const g = leafTile('g', 50, 0, 10, 10);
+    const before: FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [entry('P-150', 150, [p.feature, c.feature], [...p.vertices, ...c.vertices])] } },
+      {
+        featureId: fid('c'),
+        series: { entries: [entry('c-100', 100, [c.feature], c.vertices), entry('c-180', 180, [g.feature], g.vertices)] },
+      },
+      { featureId: fid('g'), series: { entries: [entry('g-100', 100, [g.feature], g.vertices)] } },
+    ];
+    expect(recordAt(before, 'c', 200)).toBeDefined();
+    const merged = mergeRecordsIntoOwnSeries(before, (h) => h.featureId === fid('P'), CAL);
+    expect(recordAt(merged.histories, 'c', 200)).toBeUndefined();
+    expect(merged.discarded).toBe(1);
+  });
+
+  it('同じ年の記録で、頂点の座標だけが食い違っても捨てた件数に数える', () => {
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const moved = c.vertices.map((v, i) => (i === 0 ? createVertex(v.id, createCoordinate(-1, -1)) : v));
+    const before: FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [entry('P-150', 150, [p.feature, c.feature], [...p.vertices, ...moved])] } },
+      { featureId: fid('c'), series: { entries: [entry('c-100', 100, [c.feature], c.vertices)] } },
+    ];
+    expect(liftRecordsToOwnSeries(before, CAL).discarded).toBe(1);
+  });
+
   it('覆っている年は、自分の系列のうち持ち主が載っている錨だけで数える（B240）', () => {
     // c の自分の系列の 150 年の錨には c が載っていない。系列の錨の区間で数えると 150 年以降を
     // 「覆われている」と読み、P の 150 年の記録を足さずに捨てていた。
@@ -321,5 +369,40 @@ describe('liftRecordsToOwnSeries — もう一度揃えても何も変わらな�
   it('居候が無ければ入力をそのまま返す', () => {
     const before = realShape('none').filter((h) => h.featureId !== fid('agg'));
     expect(liftRecordsToOwnSeries(before, CAL).histories).toBe(before);
+  });
+});
+
+describe('liftGuestsOf — 切る・落とす前の退避は、切らない年の見え方を変えない', () => {
+  // P の歴史の錨: 100 年に P、180 年に P と c。c の自分の歴史の錨: 100〜180 年に c、180 年からは c が載らず g（自分の
+  // 歴史の錨を 100〜180 年に持つ）だけ。P を 300 年で終わらせても、200 年の c は残る（審査の探針 L1n）。
+  function shape(): readonly FeatureHistory[] {
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const g = leafTile('g', 50, 0, 10, 10);
+    return [
+      { featureId: fid('P'), series: { entries: [entry('P-100', 100, [p.feature], p.vertices), entry('P-180', 180, [p.feature, c.feature], [...p.vertices, ...c.vertices])] } },
+      { featureId: fid('c'), series: { entries: [entry('c-100', 100, [c.feature], c.vertices, 180), entry('c-180', 180, [g.feature], g.vertices)] } },
+      { featureId: fid('g'), series: { entries: [entry('g-100', 100, [g.feature], g.vertices, 180)] } },
+    ];
+  }
+
+  it('居候の自分の歴史の錨に、ほかの地物だけが載る錨があっても、居候の記録を捨てない', () => {
+    const before = shape();
+    expect(recordAt(before, 'c', 200)).toBeDefined();
+    const lifted = liftGuestsOf(before, [fid('P')], CAL);
+    expect(recordAt(lifted, 'c', 200)).toBeDefined();
+    expect(recordAt(lifted, 'g', 200)).toBeDefined();
+  });
+
+  it('P を 300 年で終わらせても、200 年の c は残る（存続期間の編集）', () => {
+    const before = shape();
+    const P = fid('P');
+    const r = editFeatureInterval(before, P, (series) => ({ ok: true, series: cutSeries(series, P, [{ start: timePointYear(300), end: null }], CAL) }), CAL);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(recordAt(r.histories, 'c', 200)).toBeDefined();
+    expect(recordAt(r.histories, 'g', 200)).toBeDefined();
+    expect(recordAt(r.histories, 'P', 200)).toBeDefined();
+    expect(recordAt(r.histories, 'P', 400)).toBeUndefined();
   });
 });

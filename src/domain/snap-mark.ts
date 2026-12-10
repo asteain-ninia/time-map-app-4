@@ -29,9 +29,14 @@ export interface SnapMark {
   readonly to: VertexId;
 }
 
+/** 2 つの書き置きが同じか（同じ年に、同じ頂点を同じ頂点へ）。列に同じ書き置きを 2 つ置かないための判定。純粋。 */
+export function sameSnapMark(a: SnapMark, b: SnapMark, calendar: Calendar): boolean {
+  return a.from === b.from && a.to === b.to && compareTime(a.at, b.at, calendar) === 0;
+}
+
 /**
  * 書き置きの列に 1 つ足す（年の昇順。同じ年は足した順＝確定の順で、同じ年の d→e・e→f が順に読める）。
- * 同じ書き置きがもうあれば足さない。純粋。
+ * 同じ書き置き（{@link sameSnapMark}）がもうあれば足さない。純粋。
  */
 export function appendSnapMark(
   marks: readonly SnapMark[] | undefined,
@@ -39,13 +44,7 @@ export function appendSnapMark(
   calendar: Calendar,
 ): readonly SnapMark[] {
   const list = marks ?? [];
-  if (
-    list.some(
-      (m) => m.from === mark.from && m.to === mark.to && compareTime(m.at, mark.at, calendar) === 0,
-    )
-  ) {
-    return list;
-  }
+  if (list.some((m) => sameSnapMark(m, mark, calendar))) return list;
   let i = list.length;
   while (i > 0 && compareTime(list[i - 1]!.at, mark.at, calendar) > 0) i -= 1;
   return [...list.slice(0, i), mark, ...list.slice(i)];
