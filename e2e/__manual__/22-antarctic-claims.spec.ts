@@ -96,8 +96,8 @@ recordScenario(SAMPLE_ID, {
     await openSample(page, files, { sampleId: SAMPLE_ID, year: Y1957 });
     const box = (await page.getByTestId('map-input-layer').boundingBox())!;
     await frameMapAt(page, VIEW_CENTER, Math.min(box.width / VIEW_SPAN.lon, box.height / VIEW_SPAN.lat));
-    // 一覧は 3 行あれば足りる。「選んだ地物」の欄を広くしておく。
-    await setListHeight(page, 160);
+    // 一覧は 3 行あれば足りる。「選んだ地物」の欄を広くしておく（一覧はこれより低くできない）。
+    await setListHeight(page, 180);
     // 筋書きの準備のとおり、鍵は録画の前に開ける。
     await leaveViewMode(page);
     await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
