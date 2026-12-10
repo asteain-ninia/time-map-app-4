@@ -2115,16 +2115,15 @@ export function createDeleteFeatureCommandForRoot(
   root: DomainRoot,
   targetId: FeatureId,
 ): Command<DomainRoot> | null {
-  // 記録の置き場（司令塔の決定 (1)）と「その時刻の全系列の束」での掃除（所有者の裁定
-  // 2026-09-07）は、ドメインの {@link deleteFeatureFromHistories} が 1 か所で持つ:
-  //   1. 対象の錨に居候している子・孫を全部の年ぶん自分の系列へ起こす（60 州が丸ごと
-  //      消えた件）。起こした子の parentId は同じ操作の掃除が外す（裁定「子は最上位へ」）。
+  // 「その時刻の全系列の束」での掃除（所有者の裁定 2026-09-07）は、ドメインの {@link deleteFeatureFromHistories} が
+  // 1 か所で持つ（子・孫の記録はそれぞれ自分の歴史の錨にあるので、対象の歴史を落としても一緒には消えない。B58）:
+  //   1. 消える親を指す子の parentId は同じ操作の掃除が外す（裁定「子は最上位へ」）。
   //   2. 錨ごとに、その錨を「その時刻に全系列で効いている地物の束」に載せて U31 の
   //      掃除＋連鎖剪定を走らせる。錨 1 枚だけを見ると、子が自分の系列を持つ集約地物
   //      （外へ移した子の行き先・連邦化で作った集約地物）が「下位領域を全部失った」と
   //      読まれて消えていた。
   //   3. 掃除した錨を元の系列・元の位置へ書き戻し、全部の錨が空になった系列は落とす。
-  // 取り消しは構築時の root をそのまま戻すので、系列の起こしも同じ 1 段で対称に消える。
+  // 取り消しは構築時の root をそのまま戻す。
   const planned = deleteFeatureFromHistories(root.histories, targetId, calendar);
   if (planned === null) return null;
   const histories = planned.histories;

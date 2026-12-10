@@ -204,7 +204,7 @@ export interface HistoryDeletionOutcome {
   readonly histories: readonly FeatureHistory[];
   /** 全部の年から居なくなった系列の持ち主（対象＋連鎖で消えた集約地物）。 */
   readonly deleted: ReadonlySet<DomainId>;
-  /** 消した後も系列を持って生き残った地物（居候から独立した子を含む）。 */
+  /** 消した後も系列を持って生き残った地物。 */
   readonly survived: ReadonlySet<DomainId>;
 }
 
