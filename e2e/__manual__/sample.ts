@@ -9,6 +9,9 @@
 //     同じ順の検査（データ整合性チェックの食い違い 0 ほか）を通す。年ごとの姿は `featuresAtYear`・
 //     `topLevelIdsAtYear`・`childIdsAtYear` で読み、変わっていないはずの年は `yearDigest` を始まりのファイルと
 //     比べる。
+//   - 書き出し: `publish: (files) => publishSampleFiles(files, id)` で、通った回だけ、その回の始まりの
+//     ファイルを `manual/out/<id>.gimoza` に、保存した後のファイルを `manual/out/<id>-after.gimoza` に写す
+//     （サイトの見本のページの「前後のファイル」がここから取る）。
 //   - 上位領域は `effectiveParentId` で読む（終わった上位領域を記録の所属が指したまま残ることがある。B191）。
 
 import { execFileSync } from 'node:child_process';
@@ -31,6 +34,19 @@ import { jumpToYear, loadProject } from '../helpers';
 import type { ScenarioFiles } from './recorder';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** 見本の前後のファイルの書き出し先（生成器の既定の書き出し先と同じ。追跡しない）。 */
+export const SAMPLE_OUT_DIR = join(projectRoot, 'manual', 'out');
+
+/**
+ * 通った回だけ呼ぶ（`recordScenario` の `publish`）: その回の始まりのファイルを `manual/out/<id>.gimoza` に、
+ * 保存した後のファイルを `manual/out/<id>-after.gimoza` に写す。動画と同じ回の物がそろう。
+ */
+export function publishSampleFiles(files: ScenarioFiles, sampleId: string): void {
+  mkdirSync(SAMPLE_OUT_DIR, { recursive: true });
+  copyFileSync(sampleStartIn(files, sampleId).pristinePath, join(SAMPLE_OUT_DIR, `${sampleId}.gimoza`));
+  copyFileSync(files.savedPath, join(SAMPLE_OUT_DIR, `${sampleId}-after.gimoza`));
+}
 
 /** 見本の始まりのファイルの置き場（どちらも `files.workDir` の下）。 */
 export interface SampleStart {

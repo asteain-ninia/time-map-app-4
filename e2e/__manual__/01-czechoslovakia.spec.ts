@@ -5,7 +5,9 @@
 //   npm run build
 //   npm run e2e:manual -- e2e/__manual__/01-czechoslovakia.spec.ts
 // 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/01-czechoslovakia.webm` と、手順の時刻 `01-czechoslovakia.marks.json`。
+// 出力は `manual/dist/videos/01-czechoslovakia.webm` と、動画の記録 `01-czechoslovakia.json`（録画したコミット・日時・
+// 操作ごとの時刻）、前後のファイル `manual/out/01-czechoslovakia.gimoza` と `01-czechoslovakia-after.gimoza`。
+// サイトは続けて `npm run manual:site`。
 //
 // 筋書き:
 //   準備（録画の外）: 始まりのファイルを作って一時の置き場で開き、1992 年を表示し、地図をチェコスロバキアに寄せる。
@@ -25,6 +27,7 @@ import {
   expectSampleFileClean,
   featuresAtYear,
   openSample,
+  publishSampleFiles,
   readSavedSample,
   setListHeight,
   topLevelIdsAtYear,
@@ -38,7 +41,9 @@ const SAVED_FILE = '01-czechoslovakia-1993.gimoza';
 const CZECHOSLOVAKIA = asFeatureId('czechoslovakia');
 const CZECHOSLOVAKIA_NAME = 'チェコスロバキア';
 const CZECH = asFeatureId('czech');
+const CZECH_NAME = 'チェコ';
 const SLOVAKIA = asFeatureId('slovakia');
+const SLOVAKIA_NAME = 'スロバキア';
 const BEFORE = 1992;
 const AFTER = 1993;
 /** 地図で押す点（プラハの辺りと、バンスカー・ビストリツァの辺り。どちらも国境から十分に内側）。 */
@@ -57,49 +62,48 @@ recordScenario(SAMPLE_ID, {
     const row = (id: string) => page.getByTestId(`feature-list-item-${id}`);
     const active = page.getByTestId('app-active-feature');
 
+    // 操作の名前（`label`）は動画の記録（`01-czechoslovakia.json`）に残り、見本のページ
+    // （`manual/samples/01-czechoslovakia/page.json`）の手順の時刻はそこから取る。
+
     // 1. 1992 年の姿。一覧でチェコスロバキアの下を開き、チェコとスロバキアを順に選んで見せる。
-    ctx.mark(`${yearText(BEFORE)}の姿`);
+    ctx.mark('1992 年の姿');
     await ctx.pause(1500);
-    ctx.mark('一覧でチェコスロバキアの下を開く');
-    await ctx.click(page.getByTestId(`ledger-expand-${CZECHOSLOVAKIA}`));
+    await ctx.click(page.getByTestId(`ledger-expand-${CZECHOSLOVAKIA}`), { label: '一覧で下位領域を開く' });
     await expect(row(CZECH)).toBeVisible();
     await expect(row(SLOVAKIA)).toBeVisible();
     await ctx.pause(800);
-    await ctx.click(row(CZECH));
+    await ctx.click(row(CZECH), { label: '一覧でチェコを選ぶ' });
     await expect(active).toHaveText(CZECH);
     await ctx.pause(1200);
-    await ctx.click(row(SLOVAKIA));
+    await ctx.click(row(SLOVAKIA), { label: '一覧でスロバキアを選ぶ' });
     await expect(active).toHaveText(SLOVAKIA);
     await ctx.pause(1200);
-    await page.keyboard.press('Escape');
+    await ctx.press('Escape', { label: '選びを外す' });
     await expect(active).toHaveText('');
     await ctx.pause(600);
 
     // 2. 時間軸の［次へ ▶］で 1993 年へ。まだ何も変えていないので、姿は 1992 年と同じ。
-    ctx.mark(`時間軸の［次へ ▶］で${yearText(AFTER)}へ`);
-    await stepYear(ctx, 1, AFTER);
+    await stepYear(ctx, 1, AFTER, { label: '1993 年へ' });
     await ctx.pause(1500);
 
     // 3. 鍵を開け、チェコスロバキアを選んで、［1993年に終わったことにする］。確認の板で答える。
-    ctx.mark('鍵を開けて「直せる」にする');
-    await unlockEditing(ctx);
+    await unlockEditing(ctx, { label: '鍵を開ける' });
     await ctx.pause(600);
-    ctx.mark('一覧でチェコスロバキアを選ぶ');
-    await ctx.click(row(CZECHOSLOVAKIA));
+    await ctx.click(row(CZECHOSLOVAKIA), { label: '一覧でチェコスロバキアを選ぶ' });
     await expect(active).toHaveText(CZECHOSLOVAKIA);
     await ctx.pause(1000);
-    ctx.mark(`［${PROPERTY_STRINGS.endHereLabel(yearText(AFTER))}］を押す`);
     const endHere = page.getByTestId('end-here');
-    await ctx.scrollUntilVisible(endHere, page.getByTestId('property-panel-body'));
+    await ctx.scrollUntilVisible(endHere, page.getByTestId('property-panel-body'), { label: '選んだ地物の欄を巻く' });
     await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(yearText(AFTER)));
     await ctx.pause(600);
-    await ctx.click(endHere);
+    await ctx.click(endHere, { label: '終わったことにする' });
     const board = page.getByTestId('end-here-impact');
     await expect(board).toContainText(PROPERTY_STRINGS.endHereImpactTitle(CZECHOSLOVAKIA_NAME, yearText(AFTER)));
-    await expect(page.getByTestId('end-here-impact-promoted')).toContainText('2 件');
+    await expect(page.getByTestId('end-here-impact-promoted')).toContainText(
+      PROPERTY_STRINGS.endHereImpactPromoted(2, `${CZECH_NAME}・${SLOVAKIA_NAME}`),
+    );
     await ctx.pause(3500);
-    ctx.mark('確認の板で答える');
-    await ctx.click(page.getByTestId('end-here-impact-confirm'));
+    await ctx.click(page.getByTestId('end-here-impact-confirm'), { label: '確認の板で答える' });
     await expect(board).toHaveCount(0);
     await expect(page.getByTestId('statusbar-result')).toContainText(
       PROPERTY_STRINGS.endHereDone(CZECHOSLOVAKIA_NAME, yearText(AFTER)),
@@ -107,44 +111,40 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1500);
 
     // 4. 1993 年の姿。一覧にはチェコとスロバキアだけが最上位で並び、地図では 2 つの面に分かれる。
-    ctx.mark(`${yearText(AFTER)}の姿（一覧と地図）`);
-    await page.keyboard.press('Escape');
+    await ctx.press('Escape', { label: '1993 年の姿' });
     await expect(active).toHaveText('');
     await expect(row(CZECHOSLOVAKIA)).toHaveCount(0);
     await expect(row(CZECH)).toBeVisible();
     await expect(row(SLOVAKIA)).toBeVisible();
     await ctx.pause(1500);
     // 地図で選び、右の欄の「上位領域」が「最上位」であることを見せる。
-    ctx.mark('地図でチェコとスロバキアを選ぶ（上位領域は最上位）');
     const panelBody = page.getByTestId('property-panel-body');
-    for (const [id, at] of [
-      [CZECH, IN_CZECH],
-      [SLOVAKIA, IN_SLOVAKIA],
+    for (const [id, at, label] of [
+      [CZECH, IN_CZECH, '地図でチェコを選ぶ'],
+      [SLOVAKIA, IN_SLOVAKIA, '地図でスロバキアを選ぶ'],
     ] as const) {
-      await ctx.click(await ctx.mapPoint(at));
+      await ctx.click(await ctx.mapPoint(at), { label });
       await expect(active).toHaveText(id);
       await ctx.scrollUntilVisible(page.getByTestId('parent-row'), panelBody);
       await expect(page.getByTestId('parent-value')).toHaveText(PROPERTY_STRINGS.parentNone);
       await ctx.pause(1800);
     }
-    await page.keyboard.press('Escape');
+    await ctx.press('Escape');
     await expect(active).toHaveText('');
     await ctx.pause(600);
 
     // 5. 1992 年と 1993 年を 2 回行き来して、前後の違いを見せる。
-    ctx.mark(`${yearText(BEFORE)}と${yearText(AFTER)}を行き来する`);
     for (let i = 0; i < 2; i += 1) {
-      await stepYear(ctx, -1, BEFORE);
+      await stepYear(ctx, -1, BEFORE, { label: '1992 年へ戻る' });
       await expect(row(CZECHOSLOVAKIA)).toBeVisible();
       await ctx.pause(1800);
-      await stepYear(ctx, 1, AFTER);
+      await stepYear(ctx, 1, AFTER, { label: '1993 年へ進む' });
       await expect(row(CZECHOSLOVAKIA)).toHaveCount(0);
       await ctx.pause(1800);
     }
 
     // 6. 保存する（ファイル → 名前を付けて保存）。
-    ctx.mark('ファイル → 名前を付けて保存');
-    await saveAsFromMenu(ctx, SAVED_FILE);
+    await saveAsFromMenu(ctx, SAVED_FILE, { label: '名前を付けて保存' });
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
@@ -162,5 +162,9 @@ recordScenario(SAMPLE_ID, {
     // 1992 年は元のまま（2 つはチェコスロバキアの下にあり、年の姿が始まりのファイルと同じ）。
     expect(childIdsAtYear(saved, BEFORE, CZECHOSLOVAKIA)).toEqual([CZECH, SLOVAKIA].sort());
     expect(yearDigest(saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, BEFORE));
+  },
+  // 通った回だけ、前後のファイルを manual/out/01-czechoslovakia.gimoza と 01-czechoslovakia-after.gimoza に写す。
+  publish: (files) => {
+    publishSampleFiles(files, SAMPLE_ID);
   },
 });
