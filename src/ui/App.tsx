@@ -49,6 +49,7 @@ import {
   EMPTY_DETAIL_PANELS,
   closeDetailPanel,
   openPanel,
+  anchorDeleteRefusalMessage,
   intervalRejectionMessage,
   type DetailPanelsState,
   type EditDispatch,
@@ -2789,7 +2790,7 @@ export function App(): JSX.Element {
         buildDeleteAnchorIntent(featureId, entry.anchor.id),
         entry.start,
       ) ?? { cascaded: [], outcome: null };
-      // 消しても記録が変わらない歴史の錨は、板を開かずに断りの文を言う（素性欄の歴史の錨の表と同じ答え）。
+      // 確定が必ず断る歴史の錨（`describeAnchorDelete` の注記）は、板を開かずに断りの文を言う（素性欄の歴史の錨の表と同じ答え）。
       if (description.refusal !== undefined) {
         statusMessageStore.failure(description.refusal);
         return;
@@ -4455,11 +4456,9 @@ export function App(): JSX.Element {
         const root = store.getState().domain;
         const result = previewAnchorIntervalForRoot(root, intent);
         if (!result.ok) {
-          // 消しても記録が変わらない歴史の錨（B255 の残り）と、消すと下位領域の無い年へ集約地物の歴史の錨が広がる
-          // 歴史の錨（B74 の直し残し 6-d。末端地物の期間の歴史の錨を消す形）は、板を開かずに確定と同じ断りの文を言う。
-          return result.reason.code === 'deleteChangesNothing' || result.reason.code === 'aggregateWithoutChildren'
-            ? { cascaded: [], outcome: null, refusal: intervalRejectionMessage(result.reason) }
-            : { cascaded: [], outcome: null };
+          // 確定が必ず断る歴史の錨は、板を開かずに確定と同じ断りの文を言う（どの断りかは `anchorDeleteRefusalMessage`）。
+          const refusal = anchorDeleteRefusalMessage(result.reason);
+          return refusal === undefined ? { cascaded: [], outcome: null } : { cascaded: [], outcome: null, refusal };
         }
         return {
           cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),

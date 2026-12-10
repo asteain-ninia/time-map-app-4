@@ -52,6 +52,7 @@ import type { TimePoint } from '../time/time-point';
 
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
 import { planIntervalEmptiedParents } from './emptied-parents';
+import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { hasOwnSeries, materializeOwnSeries } from './materialize';
 import { liftGuestsOf } from './own-series';
 import { scrubReferencesToVanished } from './vanished-references';
@@ -1278,6 +1279,9 @@ export interface EditFeatureIntervalOptions {
  * 集約地物の歴史の錨が、同じ地物が集約地物ではなかった年（末端地物の期間など）へ広がり、そこに下位領域が居ないなら
  * 断る（`aggregateWithoutChildren`。B74 の直し残し 6-d）。
  *
+ * 編集で所属の変わった年に、その上位領域が編集した地物の下（下位領域、またはその下）に居ることになるなら断る
+ * （`parentBelowSelf`。B346。`interval-parent-cycle.ts`）。
+ *
  * そのあと、子の並びを揃えた集約地物のうち **後ろ側の子が 0 件になったもの**を、その年から
  * 終わらせる（1-1。削除・所属変更の「下位領域を全て失うので自動で消える」と同じ規則を、
  * 存続期間の編集にも通す）。終わらせた集約地物の親も同じ規則で見る（連鎖）。
@@ -1371,10 +1375,16 @@ export function editFeatureInterval(
     featurePresence(ended.histories, featureId, calendar),
     calendar,
   );
+  // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
+  const settled = scrubReferencesToVanished(histories, ended.histories);
+  // **互いを上位領域にする記録ができる編集は断る**（B346）。歴史の錨を消す・開始年を動かす・終わりを外すと、別の年に
+  // 書かれた所属がその年を覆い、その上位領域がその年には編集した地物の下に居ることがある。最後の記録で見る（下位領域を
+  // 元の所属へ戻した後・一緒に終わるものを切った後）。
+  const cycle = parentCycleByIntervalEdit(histories, settled, featureId, calendar);
+  if (cycle !== null) return { ok: false, reason: { code: 'parentBelowSelf', ...cycle } };
   return {
     ok: true,
-    // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
-    histories: scrubReferencesToVanished(histories, ended.histories),
+    histories: settled,
     promoted: first.value.promoted,
     lost: first.value.lost,
     cascaded: [

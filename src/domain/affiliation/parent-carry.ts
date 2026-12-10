@@ -166,8 +166,11 @@ function isUnderAt(
   return false;
 }
 
-/** 全部の系列の記録の始まり（古い順で、同じ年は 1 つにまとめる。上下の関係が変わりうる年）。 */
-function recordStarts(histories: readonly FeatureHistory[], calendar: Calendar): readonly TimePoint[] {
+/**
+ * 全部の系列の記録の始まり（古い順で、同じ年は 1 つにまとめる。上下の関係が変わりうる年）。{@link firstTimeUnder} を
+ * 何度も呼ぶ側が前もって数えて渡す。
+ */
+export function recordStarts(histories: readonly FeatureHistory[], calendar: Calendar): readonly TimePoint[] {
   const sorted = histories
     .flatMap((h) => h.series.entries.map((e) => e.start))
     .sort((a, b) => compare(a, b, calendar));
@@ -179,8 +182,8 @@ function recordStarts(histories: readonly FeatureHistory[], calendar: Calendar):
  * またはその下）に居る **最初の年**。居なければ null。上下の関係が変わりうる年（`from` と、その間の記録の
  * 始まり）だけを見る（記録の終わりは所属を外すだけで、輪を閉じない）。所属変更の引き継ぎを止める記録
  * （{@link planParentCarry}）と、結合の確定が輪になる置き場を断る守り（`editing/apply-proposal.ts` の
- * `applyMergeProposal`。B217）が同じ 1 本を使う（教訓 §5.44）。`starts` は記録の始まりを前もって数えたもの
- * （何度も呼ぶ側が渡す）。
+ * `applyMergeProposal`。B217）と、存続期間の編集が輪になる編集を断る守り（`interval-parent-cycle.ts`。B346）が
+ * 同じ 1 本を使う（教訓 §5.44）。`starts` は記録の始まりを前もって数えたもの（何度も呼ぶ側が渡す）。
  */
 export function firstTimeUnder(
   histories: readonly FeatureHistory[],

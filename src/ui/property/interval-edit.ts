@@ -142,9 +142,27 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_TEXT.intervalLeafPeriodFormerChildrenPresent;
       case 'aggregateWithoutChildren':
         return PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(reason.from));
+      case 'parentBelowSelf':
+        return PROPERTY_STRINGS.intervalParentBelowSelf(formatTimePoint(reason.at), reason.parentName);
       case 'invalidTime':
         return ymdErrorMessage(reason.error);
     }
   })();
   return `${PROPERTY_STRINGS.intervalEditFailedPrefix}${body}`;
+}
+
+/**
+ * 歴史の錨を消す前の板を **開かずに** 言う断りの文（`AnchorDeleteDescription` の `refusal`）。押す前の空打ちが次の
+ * 理由で断ったときで、どれも、板で［削除］を押しても確定が必ず同じ理由で断る形である（予告と確定が同じ答えを出す。
+ * 教訓 5.26）。ほかの理由は undefined（板を開き、確定が言う）。
+ *   - 消しても記録が変わらない（`deleteChangesNothing`。B255 の残り）。
+ *   - 消すと、下位領域の無い年へ集約地物の歴史の錨が広がる（`aggregateWithoutChildren`。B74 の直し残し 6-d）。
+ *   - 消すと、上位領域がこの地物の下に居る年へ 1 つ前の歴史の錨の所属が広がる（`parentBelowSelf`。B346）。
+ */
+export function anchorDeleteRefusalMessage(reason: IntervalRejectReason): string | undefined {
+  return reason.code === 'deleteChangesNothing' ||
+    reason.code === 'aggregateWithoutChildren' ||
+    reason.code === 'parentBelowSelf'
+    ? intervalRejectionMessage(reason)
+    : undefined;
 }

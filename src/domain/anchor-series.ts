@@ -166,7 +166,18 @@ export type RejectReason =
    * そこに下位領域が居ない（B74 の直し残し 6-d。`affiliation/interval-edit.ts` の `editFeatureInterval`）。`from` は、
    * 下位領域の無い集約地物になる最初の年。
    */
-  | { readonly code: 'aggregateWithoutChildren'; readonly from: TimePoint };
+  | { readonly code: 'aggregateWithoutChildren'; readonly from: TimePoint }
+  /**
+   * 存続期間の編集で、この地物の上位領域になる地物（`parentId`）が、同じ年にこの地物の下（下位領域、またはその下）に
+   * 居ることになる（B346。互いを上位領域にする記録を作らない。`affiliation/interval-parent-cycle.ts`）。`at` はそうなる
+   * 最初の年、`parentName` はその年の `parentId` の表示名。
+   */
+  | {
+      readonly code: 'parentBelowSelf';
+      readonly at: TimePoint;
+      readonly parentId: FeatureId;
+      readonly parentName: string;
+    };
 
 /** Outcome of a mutating operation: a new series, or a rejection reason. */
 export type SeriesResult =
