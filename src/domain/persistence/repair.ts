@@ -63,6 +63,7 @@ import { createVertex, getVertex, type Vertex } from '../vertex';
 import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
 import {
   checkConsistency,
+  detectRecordsOutsideOwnSeries,
   distinctAnchorTimes,
   INCONSISTENCY,
   SHAPE_DETAIL_LEAF_WITH_CHILDREN,
@@ -953,6 +954,46 @@ function moveRecordsToOwnSeries(
   if (lifted.histories === project.histories) return { project, discarded: 0 };
   // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
   return { project: { ...project, histories: lifted.histories }, discarded: lifted.discarded };
+}
+
+/** {@link autoRepairOnLoad} の結果。 */
+export interface AutoRepairOnLoad {
+  /** 揃えた後のプロジェクト（当てなかったときは入力そのもの）。 */
+  readonly project: DomainProject;
+  /** 新しく自分の歴史の錨を持った地物の数。 */
+  readonly createdCount: number;
+  /** もとから自分の歴史の錨を持っていて、ほかの歴史の錨の中にあった記録をそこへ移した地物の数（B238 の形）。 */
+  readonly mergedCount: number;
+}
+
+/**
+ * **開く流れが、修復の板を出す前に確かめずに当てる修復**（B58。計画 §2 の案 C）。選択肢が
+ * {@link AUTO_APPLY_REPAIR_OPTIONS} に入っている行（いまは「下位領域ごとの歴史の錨へ移す」だけ）を、どの年の
+ * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返し、その行は板に出る。
+ *
+ * 当てない形（2026-12-10 の進め役の決定）:
+ * - 同じ年に中身の違う記録が 2 か所にあり、片方を捨てることになる（`discarded` が 1 以上）。
+ * - 持ち主の居ない歴史（孤立した歴史）が変わる（揃える関数は孤立した歴史を写し元にしないが、自分の系列を
+ *   持たない地物が孤立した歴史にも載っていると、その記録も一緒に起こす）。孤立した歴史は利用者が板で選ぶ。
+ *
+ * 純粋。
+ */
+export function autoRepairOnLoad(project: DomainProject, calendar: Calendar): AutoRepairOnLoad {
+  const unchanged: AutoRepairOnLoad = { project, createdCount: 0, mergedCount: 0 };
+  const rows = detectRecordsOutsideOwnSeries(project.histories).filter((inc) =>
+    repairOptionsFor(inc).some((o) => AUTO_APPLY_REPAIR_OPTIONS.has(o.id)),
+  );
+  if (rows.length === 0) return unchanged;
+  const lifted = liftRecordsToOwnSeries(project.histories, calendar);
+  if (lifted.discarded > 0) return unchanged;
+  const after = new Set<FeatureHistory>(lifted.histories);
+  if (project.histories.some((h) => isOrphanHistory(h) && !after.has(h))) return unchanged;
+  return {
+    // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+    project: { ...project, histories: lifted.histories },
+    createdCount: lifted.createdIds.length,
+    mergedCount: lifted.mergedIds.length,
+  };
 }
 
 /** {@link repairOptionsInContext} の結果: 並べた選択肢と、並びを変えた理由（1 行。無ければ省略）。 */

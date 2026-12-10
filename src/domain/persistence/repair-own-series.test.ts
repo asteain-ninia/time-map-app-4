@@ -25,6 +25,7 @@ import {
   applyRepairChecked,
   applyRepairWithReport,
   AUTO_APPLY_REPAIR_OPTIONS,
+  autoRepairOnLoad,
   repairOptionsFor,
   REPAIR_OPTION,
 } from './repair';
@@ -208,5 +209,99 @@ describe('自分の系列の錨に、ほかの地物が載っている形（記�
     expect(recordAt(done.project, 'c', 175)).toBeDefined();
     expect(recordAt(done.project, 'c', 350)).toBeUndefined();
     expect(done.discardedRecords).toBe(1);
+  });
+});
+
+/** 持ち主の居ない歴史 O の錨に、自分の系列を持たない a が載っている（孤立した歴史の行の担当）。 */
+function orphanCarrierProject(alsoInP: boolean): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10, 'P');
+  const b = leafTile('b', 20, 0, 10, 10, 'P');
+  const parent = aggregate('P', alsoInP ? ['a', 'b'] : ['b']);
+  return {
+    histories: [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            entry('P-100', 100, [b.feature, ...(alsoInP ? [a.feature] : []), parent], [
+              ...b.vertices,
+              ...(alsoInP ? a.vertices : []),
+            ]),
+          ],
+        },
+      },
+      { featureId: fid('O'), series: { entries: [entry('O-200', 200, [a.feature], a.vertices)] } },
+    ],
+    settings: DEFAULT_SETTINGS,
+    baseMap: DEFAULT_BASEMAP,
+  };
+}
+
+describe('持ち主の居ない歴史は、検出も揃える関数も扱わない（孤立した歴史の行で利用者が選ぶ）', () => {
+  it('検出は、持ち主の居ない歴史を拾わない（持ち主の居る P の行だけ）', () => {
+    const found = detectRecordsOutsideOwnSeries(orphanCarrierProject(false).histories);
+    expect(found.map((i) => i.featureIds)).toEqual([['P', 'b'].map(fid)]);
+  });
+
+  it('開くときに当てる修復は、持ち主の居ない歴史に触らない', () => {
+    const project = orphanCarrierProject(false);
+    const done = autoRepairOnLoad(project, CAL);
+    expect(done.createdCount).toBe(1);
+    expect(done.project.histories).toContain(project.histories[1]);
+    expect(detectRecordsOutsideOwnSeries(done.project.histories)).toEqual([]);
+  });
+});
+
+describe('開くときに確かめずに当てる修復（autoRepairOnLoad）', () => {
+  it('実データの形を揃え、新しく自分の歴史の錨を持った下位領域の数を返す。読み込みの検査は何も言わない', () => {
+    const project = nestedProject();
+    const done = autoRepairOnLoad(project, CAL);
+    expect(done.createdCount).toBe(9);
+    expect(done.mergedCount).toBe(0);
+    expect(detectRecordsOutsideOwnSeries(done.project.histories)).toEqual([]);
+    expect(checkConsistency(done.project, CAL).inconsistencies).toEqual([]);
+    // 入力の欄（設定・背景地図）はそのまま。
+    expect(done.project.settings).toBe(project.settings);
+    expect(done.project.baseMap).toBe(project.baseMap);
+  });
+
+  it('揃える形が無ければ、入力をそのまま返す', () => {
+    const project = nestedProject();
+    const once = autoRepairOnLoad(project, CAL).project;
+    const twice = autoRepairOnLoad(once, CAL);
+    expect(twice.project).toBe(once);
+    expect(twice.createdCount + twice.mergedCount).toBe(0);
+  });
+
+  it('同じ年に中身の違う記録があり、捨てる記録が出るなら当てない（修復のダイアログで聞く）', () => {
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const other = withAttributes(c.feature, createBasicAttributes('別の名前', 0, 1));
+    const project: DomainProject = {
+      histories: [
+        {
+          featureId: fid('P'),
+          series: {
+            entries: [
+              entry('P-100', 100, [p.feature], p.vertices),
+              entry('P-150', 150, [p.feature, other], [...p.vertices, ...c.vertices]),
+            ],
+          },
+        },
+        { featureId: fid('c'), series: { entries: [entry('c-100', 100, [c.feature], c.vertices)] } },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const done = autoRepairOnLoad(project, CAL);
+    expect(done.project).toBe(project);
+    expect(done.createdCount + done.mergedCount).toBe(0);
+  });
+
+  it('自分の系列を持たない地物が持ち主の居ない歴史にも載っていて、それが変わるなら当てない', () => {
+    // a は P の錨と、持ち主の居ない O の錨の両方に載っている。起こすと O の記録も移り、O が消える。
+    const project = orphanCarrierProject(true);
+    const done = autoRepairOnLoad(project, CAL);
+    expect(done.project).toBe(project);
   });
 });
