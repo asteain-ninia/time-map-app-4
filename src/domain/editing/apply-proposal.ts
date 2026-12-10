@@ -612,27 +612,16 @@ export function applySplitProposal(
   // 切れ、あとで片の頂点を動かすと隣が付いてこない）。辺に足した頂点（増分 8A）と同じ歩き方
   // （{@link carryIntoLaterAnchors}）で、後ろの錨へ同じ付け替えと切り口を入れる。
   //
-  // **引き継ぐのは、新しくできた地物が居る間（元の地物の終わり `sourceEnd` の手前）まで**（B278）。新しくできた
-  // 地物は 1 本の錨のまま、その間ずっと新しい id と切り口を引くので、隣もその間ずっと同じ id を引かないと、
-  // 隣の後ろの錨の年から共有が切れる。**継承先の後ろの錨も、付け替え（座標が同じ id だけ）の対象にする**:
-  // 継承先の後ろの錨は記録どおり分ける前の形に戻る（FR-55。形は変えない）が、引く id は隣と同じ規則で
-  // 新しい id へ揃えるので、継承先・隣・新しくできた地物の 3 者の共有がどれも切れない。継承先の後ろの錨で
-  // 隣を古い id に戻す区切り（継承先の次の錨の開始）は採らない: 新しくできた地物は続くので、そこから
-  // 新しくできた地物と隣の共有が切れる（重なりの競合解決で継承先が削られた後も、隣は古い id のまま残る）。
-  histories = carrySplitIntoLaterAnchors(
-    histories,
-    snapshot,
-    vertices,
-    anchorTime,
-    sourceEnd,
-    calendar,
-  );
-  // 6. **新しくできた地物の終わりをまたぐ錨は、その年で割って先の片を記録どおりに戻す**（教訓 5.89）。
-  // 3〜5 は錨を丸ごと書き換えるので、終わりより前に始まって終わりを越えて続く隣の錨は、終わりの先でも
-  // 新しい id と切り口を持ち、誰とも共有しない頂点が残る。T の時点で効いている錨（手順 3・4）も同じ。
-  if (sourceEnd !== null) {
-    histories = restoreRecordedFrom(root.histories, histories, snapshot.inheritorFeatureId, sourceEnd, calendar);
-  }
+  // **区切りを置かず、隣と継承先の後ろの錨の全部へ持ち込む**（B278 とその審査）。1 つの角が、ある年までは
+  // 新しい id、その先は古い id、と年で呼び名を変えると、その間に吸着した面は新しい id を追い、古い id へ戻った年
+  // から角と別れる（吸着した面は、同じ id の後の年の動きしか追わない）。だから、
+  // - 継承先の後ろの錨も付け替える。継承先の後ろの錨は記録どおり分ける前の形に戻る（FR-55。形は変えない）が、
+  //   引く id は隣と同じ規則で新しい id へ揃える。継承先の次の錨で隣を古い id に戻すと、続く新しくできた地物と
+  //   隣の共有が切れる（重なりの競合解決で継承先が削られた後も、隣は古い id のまま残る）。
+  // - 新しくできた地物の終わり（元の地物の終わり。B77）でも戻さない。戻すと、残る隣の角が終わりの年から古い
+  //   id になり、その前に吸着した面と別れる。終わりの後の隣に、誰とも共有しない切り口の点が残ることはある
+  //   （形は変わらない）。
+  histories = carrySplitIntoLaterAnchors(histories, snapshot, vertices, anchorTime, calendar);
 
   // 7. 新しい片の上位領域の子の並びを揃える（F7）。
   return syncParentsOfNewFeatures(
@@ -684,50 +673,21 @@ function syncParentsOfNewFeatures(
 }
 
 /**
- * 確定で書き換わった履歴のうち、`until` をまたいで続く錨を `until` で割り、`until` から先の片を
- * **確定の前の記録**（`original` のその年の写し）に戻す（教訓 5.89: 書き換える区間の境目で割り、区間の
- * 外を触らない）。`until` にちょうど錨が始まる履歴は、
- * 引き継ぎがそこで止まっているので触らない。`skip` の履歴（継承先）も触らない。純関数。
- */
-function restoreRecordedFrom(
-  original: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-  skip: FeatureId,
-  until: TimePoint,
-  calendar: Calendar,
-): FeatureHistory[] {
-  const before = new Map(original.map((h) => [h.featureId, h]));
-  return after.map((history) => {
-    if (history.featureId === skip) return history;
-    const previous = before.get(history.featureId);
-    if (previous === undefined || previous === history) return history;
-    const was = resolveAt(previous.series, until, calendar);
-    if (was.kind !== 'present') return history;
-    const now = resolveAt(history.series, until, calendar);
-    if (now.kind !== 'present') return history;
-    if (compareTime(now.entry.start, until, calendar) >= 0) return history;
-    if (now.entry.anchor.snapshot === was.entry.anchor.snapshot) return history;
-    const recorded = was.entry.anchor.snapshot;
-    const series = applyPastEdit(
-      history.series,
-      until,
-      () => anchorFor(recorded.features, recorded.vertices, history.featureId, until),
-      calendar,
-    );
-    return { featureId: history.featureId, series };
-  });
-}
-
-/**
  * 分割の「共有頂点の付け替え」（手順 3）と「共有辺の切り口」（手順 4）を、**T より後ろの錨**へ
  * 引き継ぐ（統合 8A〜8D の継ぎ目の検証 2-3。歩き方は 8A の辺への挿入と同じ
  * {@link carryIntoLaterAnchors}）。
  *
  * **決めるのは錨ごと**（B144・B145 と、その審査の指摘 2・3）。各履歴の後ろの錨を古い順に見て、
- * - **付け替え**: 写しが引く古い id のうち、その錨での体の座標が分けた結果の新しい体と同じもの
- *   だけを新しい id へ付け替える（{@link repointSnapshotWhereUnmoved}）。座標が違う錨（記録された
- *   歴史でその頂点が動いている。付け替えると同じ id の体が年ごとに食い違う）では付け替えず、
- *   その先の錨で元の座標に戻っていれば、そこでまた付け替える。
+ * - **付け替え（新しくできた地物が引かない id）**: 新しくできた地物が引かず、ほかの古い id と畳まれない
+ *   （1 対 1 の）付け替えは、**座標によらず全部の錨で id だけを替える**（{@link renameSnapshotIds}。体の座標は
+ *   その錨の記録のまま）。その頂点を引くのは継承先と隣だけで、どの履歴も同じ年に同じ座標を持つので、
+ *   名前を替えても食い違わない。座標が違う錨だけ古い id に残すと、1 つの角が年で呼び名を変え、間に吸着した面が
+ *   後の年の動きを追わなくなる（B278 の審査の指摘 1）。
+ * - **付け替え（新しくできた地物が引く id）**: 写しが引く古い id のうち、その錨での体の座標が分けた結果の
+ *   新しい体と同じものだけを新しい id へ付け替える（{@link repointSnapshotWhereUnmoved}）。座標が違う錨
+ *   （記録された歴史でその頂点が動いている）では付け替えない。新しくできた地物は 1 本の錨で分けた年の座標の
+ *   まま持つので、付け替えると同じ年に同じ id の体が食い違う。その先の錨で元の座標に戻っていれば、そこでまた
+ *   付け替える。畳まれる付け替え（同じ座標の別 id が 1 つの新しい id へ寄る）も、座標が同じ錨だけ。
  * - **切り口**: 切られた辺の両端（古い id か新しい id）が続けて並ぶ輪へ、切り口の点を入れる
  *   （T の時点と同じ {@link insertSeamsIntoFeature}）。ただし **切り口がその錨の辺の途中に乗るときだけ**
  *   （{@link liesMidEdge}。B145）。端がその錨で辺の延長上でない所へ動いている、または延長上でも切り口が
@@ -740,10 +700,10 @@ function restoreRecordedFrom(
  *   集約地物の途中の錨にその子が居ない、空白の期間を挟む）。以前は何も起きなかった錨で履歴ごと
  *   打ち切っていたので、後の錨で再び引くと同じ座標の別 id になって共有が切れた。頂点表に関係する
  *   id が 1 つも無い錨は、地物を歩かずに飛ばす（審査の指摘 4。後ろの錨の数に比例して遅くなっていた）。
- * - `until`（新しくできた地物の終わり）から先へは持ち込まない（呼び出し側の注記）。
+ * - 区切りは置かない（呼び出し側の注記）。
  *
  * **継承先の後ろの錨は、付け替え (a) だけを受ける**（B278）。継承先の後ろの錨は記録どおり分ける前の形なので、
- * 引く古い id を、隣と同じ規則（座標が同じものだけ）で新しい id へ揃える。切り口 (b) は入れない（継承先の
+ * 引く古い id を、隣と同じ規則で新しい id へ揃える。切り口 (b) は入れない（継承先の
  * 記録の輪に頂点を足さない。分ける前の形は新しくできた地物と重なるので、確定の前の重なりの競合解決で削られ、
  * 削った形が切り口の頂点を引く）。
  * 純関数。変化の無い履歴は同じ値を返す。
@@ -753,7 +713,6 @@ function carrySplitIntoLaterAnchors(
   snapshot: SplitSnapshot,
   splitVertices: readonly Vertex[],
   anchorTime: TimePoint,
-  until: TimePoint | null,
   calendar: Calendar,
 ): FeatureHistory[] {
   const remap = snapshot.vertexRemap;
@@ -764,6 +723,7 @@ function carrySplitIntoLaterAnchors(
   if (remap.size === 0 && groups.length === 0) return [...histories];
   const newBodies = new Map<VertexId, Vertex>(splitVertices.map((v) => [v.id, v]));
   const inheritorId = snapshot.inheritorFeatureId;
+  const { rename, unmovedOnly } = partitionSplitRemap(remap, snapshot.newFeatures ?? [snapshot.newFeature]);
   const seamEdges = groups.map((group) => ({
     group,
     startIds: endpointVariants(group.edgeStartVertexId, remap),
@@ -779,11 +739,13 @@ function carrySplitIntoLaterAnchors(
 
   const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null => {
     if (!storeHoldsAny(snap.vertices, relevant)) return null;
-    // (a) 付け替え: 座標が同じ古い id だけ（A5 の作法: 地物ごとに自分の id を 1 度だけ歩く）。継承先も含める（B278）。
-    const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, splitVertices, NO_FEATURES);
+    // (a) 付け替え。継承先も含める（B278）。新しくできた地物が引かない id は座標によらず名前だけ替え、
+    // 引く id は座標が同じ錨だけ（A5 の作法: 地物ごとに自分の id を 1 度だけ歩く）。
+    const renamed = renameSnapshotIds(snap, rename);
+    const repointed = repointSnapshotWhereUnmoved(renamed.snapshot, unmovedOnly, newBodies, splitVertices, NO_FEATURES);
     let features: readonly Feature[] = repointed.features;
     let store: VertexStore = repointed.store;
-    let touched = repointed.touched;
+    let touched = renamed.touched || repointed.touched;
     // (b) 切り口: 両端が続けて並び、切り口がその錨の辺の上に乗る輪へ（T の時点と同じ並べ方）。
     for (const { group, startIds, endIds, seamIds } of seamEdges) {
       const takes = features.some(
@@ -815,13 +777,60 @@ function carrySplitIntoLaterAnchors(
   };
 
   return histories.map((history) => {
-    const series = carryIntoLaterAnchors(history.series, anchorTime, until, calendar, rewrite);
+    const series = carryIntoLaterAnchors(history.series, anchorTime, null, calendar, rewrite);
     return series === history.series ? history : { featureId: history.featureId, series };
   });
 }
 
 /** {@link repointSnapshotWhereUnmoved} で、どの地物も飛ばさないときに渡す空の組。 */
 const NO_FEATURES: ReadonlySet<FeatureId> = new Set<FeatureId>();
+
+/**
+ * 分割の旧→新の対応表を、後ろの錨での付け替え方で 2 つに分ける（{@link carrySplitIntoLaterAnchors}）。
+ * - `rename`: 新しい id を新しくできた地物が引かず、その新しい id へ寄る古い id が 1 つだけのもの。後ろの錨では
+ *   座標によらず名前だけ替える。
+ * - `unmovedOnly`: それ以外（新しくできた地物が引く id と、同じ座標の別 id が 1 つへ畳まれるもの）。後ろの錨では
+ *   座標が同じ錨だけ付け替える。
+ * 自分自身への対応は捨てる。純関数。
+ */
+function partitionSplitRemap(
+  remap: VertexRemap,
+  newFeatures: readonly Feature[],
+): { readonly rename: VertexRemap; readonly unmovedOnly: VertexRemap } {
+  const heldByNew = new Set<VertexId>(newFeatures.flatMap((f) => referencedVertexIds(f)));
+  const sources = new Map<VertexId, number>();
+  for (const [from, to] of remap) if (from !== to) sources.set(to, (sources.get(to) ?? 0) + 1);
+  const rename = new Map<VertexId, VertexId>();
+  const unmovedOnly = new Map<VertexId, VertexId>();
+  for (const [from, to] of remap) {
+    if (from === to) continue;
+    if (!heldByNew.has(to) && sources.get(to) === 1) rename.set(from, to);
+    else unmovedOnly.set(from, to);
+  }
+  return { rename, unmovedOnly };
+}
+
+/**
+ * 1 つの錨の中で、`rename` の古い id を新しい id へ **名前だけ** 替える（体の座標はその錨の記録のまま）。
+ * 頂点表に古い id が 1 つも無ければ `touched` は偽で、入力の写しをそのまま返す。純関数。
+ */
+function renameSnapshotIds(
+  snap: AnchorSnapshot,
+  rename: VertexRemap,
+): { readonly snapshot: AnchorSnapshot; readonly touched: boolean } {
+  const local = new Map<VertexId, VertexId>();
+  const bodies: Vertex[] = [];
+  for (const [from, to] of rename) {
+    const body = getVertex(snap.vertices, from);
+    if (body === undefined) continue;
+    local.set(from, to);
+    bodies.push(createVertex(to, body.coordinate));
+  }
+  if (local.size === 0) return { snapshot: snap, touched: false };
+  const features = snap.features.map((f) => repointThroughRemap(f, local));
+  const store = pruneVertexStore(createVertexStore([...snap.vertices.byId.values(), ...bodies]), features);
+  return { snapshot: createAnchorSnapshot(features, store), touched: true };
+}
 
 /** 対応表のうち、別の id へ付け替える旧 id（自分自身への対応は除く）。 */
 function remappedOldIds(remap: VertexRemap): VertexId[] {

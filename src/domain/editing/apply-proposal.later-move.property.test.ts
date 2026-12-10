@@ -338,7 +338,6 @@ function assertLaterAnchorsKeepCoordinates(
   before: DomainProject,
   after: DomainProject,
   t: number,
-  until: number | null = null,
   ended: ReadonlySet<FeatureId> = new Set(),
 ): void {
   for (const hb of before.histories) {
@@ -347,31 +346,10 @@ function assertLaterAnchorsKeepCoordinates(
     const ha = after.histories.find((h) => h.featureId === hb.featureId);
     expect(ha).toBeDefined();
     for (const eb of hb.series.entries) {
-      // 区切りの年（分けるは新しくできた地物の終わり）をまたぐ錨は、その年で割られ、その年から先は記録どおり。
-      const crosses =
-        until !== null && eb.start.year < until && (eb.end === null || eb.end.year > until);
-      if (crosses) {
-        const r = resolveAt(ha!.series, timePointYear(until), CAL);
-        expect(r.kind, `${String(hb.featureId)} の ${String(until)} 年`).toBe('present');
-        const tail = (r as Extract<typeof r, { kind: 'present' }>).entry;
-        expect(tail.end?.year ?? null, `${String(hb.featureId)} の ${String(until)} 年から先の片の終わり`).toBe(
-          eb.end?.year ?? null,
-        );
-        for (const fb of eb.anchor.snapshot.features) {
-          const fa = tail.anchor.snapshot.features.find((f) => f.id === fb.id)!;
-          expect(
-            coordKeysOf(fa, tail.anchor.snapshot.vertices),
-            `${String(fb.id)} の ${String(until)} 年から先は記録どおり`,
-          ).toEqual(coordKeysOf(fb, eb.anchor.snapshot.vertices));
-          expect(referencedVertexIds(fa), `${String(fb.id)} の ${String(until)} 年から先は記録どおりの id`).toEqual(
-            referencedVertexIds(fb),
-          );
-        }
-      }
       if (eb.start.year <= t) continue;
       const ea = ha!.series.entries.find((e) => e.start.year === eb.start.year);
       expect(ea, `${String(hb.featureId)} の ${String(eb.start.year)} 年の錨`).toBeDefined();
-      expect(ea!.end?.year ?? null).toBe(crosses && ea!.end?.year === until ? until : (eb.end?.year ?? null));
+      expect(ea!.end?.year ?? null).toBe(eb.end?.year ?? null);
       for (const fb of eb.anchor.snapshot.features) {
         const fa = ea!.anchor.snapshot.features.find((f) => f.id === fb.id)!;
         const keysBefore = coordKeysOf(fb, eb.anchor.snapshot.vertices);
@@ -473,6 +451,32 @@ function assertNoTJunctions(
   }
 }
 
+/**
+ * 1 つの角は分けた年から先、年で呼び名を変えない（B278 の審査の指摘 1）: 新しくできた地物が引かず、ほかの古い id と
+ * 畳まれない付け替えの古い id は、分けた年に始まる錨とその後ろの錨のどれにも出てこない（座標が後の年に動いていても、
+ * 名前だけ新しい id に替わっている）。出てくると、その間に吸着した面が新しい id を追い、古い id の年から角と別れる。
+ */
+function assertRenamedIdsGone(
+  after: DomainProject,
+  t: number,
+  remap: ReadonlyMap<VertexId, VertexId>,
+  pieces: readonly Feature[],
+): void {
+  const heldByPieces = new Set(pieces.flatMap((f) => referencedVertexIds(f)));
+  const sources = new Map<VertexId, number>();
+  for (const [from, to] of remap) if (from !== to) sources.set(to, (sources.get(to) ?? 0) + 1);
+  const renamed = [...remap].filter(([from, to]) => from !== to && !heldByPieces.has(to) && sources.get(to) === 1);
+  for (const h of after.histories) {
+    for (const e of h.series.entries) {
+      if (e.start.year < t) continue;
+      const cited = new Set(e.anchor.snapshot.features.flatMap((f) => referencedVertexIds(f)));
+      for (const [from] of renamed) {
+        expect(cited.has(from), `${String(h.featureId)} の ${String(e.start.year)} 年の錨が古い id ${String(from)} を引く`).toBe(false);
+      }
+    }
+  }
+}
+
 describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
   it('分ける: ばらつき無し、後の錨の座標はそのまま、隣・継承先との共有は新しくできた地物が居る間続く', () => {
     fc.assert(
@@ -496,14 +500,16 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const after = applySplitProposal(root, toEditProposal(proposal, timePointYear(t)), CAL);
         expect(divergenceCount(after)).toBe(0);
         const aId = asFeatureId('A');
-        // 新しくできた地物は元の地物と一緒に終わる（B77）ので、隣の付け替えと切り口はそこで区切る（B278）。
-        // 継承先の後ろの錨（記録どおり分ける前の形）も、座標が同じ頂点は新しい片と同じ id を引く。
+        // 付け替えと切り口は区切りを置かずに持ち込む（B278 とその審査）。継承先の後ろの錨（記録どおり分ける前の形）も、
+        // 座標が同じ頂点は新しい片と同じ id を引く。新しい片は元の地物と一緒に終わる（B77）ので、共有はそこまで見る。
         const aEntries = root.histories.find((h) => h.featureId === aId)!.series.entries;
         const aEnd = aEntries[aEntries.length - 1]!.end?.year ?? null;
-        assertLaterAnchorsKeepCoordinates(root, after, t, aEnd);
-        const owners = new Set<FeatureId>((proposal.newFeatures ?? [proposal.newFeature]).map((f) => f.id));
+        assertLaterAnchorsKeepCoordinates(root, after, t);
+        const pieces = proposal.newFeatures ?? [proposal.newFeature];
+        const owners = new Set<FeatureId>(pieces.map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set(), times, aEnd);
+        assertRenamedIdsGone(after, t, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap, pieces);
         // 継承先の後ろの錨は分ける前の形で新しい片と重なり、切り口がその辺の途中に乗る（画面では確定の前の重なりの
         // 競合解決で削られる）ので、T 字は継承先を除いて見る。
         assertNoTJunctions(after, owners, new Set([aId]), times, aEnd);
@@ -529,7 +535,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         if (built.status !== MERGE_STATUS.Proposal) throw new Error('結べない');
         const after = applyMergeProposal(root, toMergeEditProposal(built.proposal, timePointYear(t)), CAL);
         expect(divergenceCount(after)).toBe(0);
-        assertLaterAnchorsKeepCoordinates(root, after, t, null, new Set([asFeatureId('A'), asFeatureId('B')]));
+        assertLaterAnchorsKeepCoordinates(root, after, t, new Set([asFeatureId('A'), asFeatureId('B')]));
         const owners = new Set<FeatureId>([built.proposal.resultFeatureId]);
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set([asFeatureId('A'), asFeatureId('B')]), times, null);
