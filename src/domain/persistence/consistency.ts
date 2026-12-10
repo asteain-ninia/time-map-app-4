@@ -56,6 +56,7 @@ import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { resolveAt } from '../anchor-series';
 import { guestIdsOf } from '../affiliation/own-series';
+import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 
 // --- inconsistency kinds (FR-106 7 種) --------------------------------------
 
@@ -208,20 +209,6 @@ function detectMissingVertices(scopes: readonly SnapshotScope[], atTime: TimePoi
 }
 
 // --- (b) tree topology (delegated to U08) -----------------------------------
-
-/**
- * 全部の系列の全部の錨のどこかに載っている地物の id。「どの年にも存在しない上位領域」（本当に壊れた参照）は
- * この集合で見る（読み込みの検査と保存の前の検査が同じ 1 本を使う）。
- */
-export function featureIdsInAnyAnchor(histories: readonly FeatureHistory[]): ReadonlySet<FeatureId> {
-  const ids = new Set<FeatureId>();
-  for (const h of histories) {
-    for (const e of h.series.entries) {
-      for (const f of e.anchor.snapshot.features) ids.add(f.id);
-    }
-  }
-  return ids;
-}
 
 /**
  * **上位領域がその年に存在しない直轄領**の `detail`（B191 の計画の D7・注 4）。直轄領は上位領域の土地の残りなので、

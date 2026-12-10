@@ -31,12 +31,12 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
 import { emptyAggregateIntervals } from '../affiliation/interval-edit';
+import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 
 import {
   HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
   INCONSISTENCY,
   checkHierarchyOverTime,
-  featureIdsInAnyAnchor,
 } from './consistency';
 import type { DomainProject } from './serialize';
 import { PERSISTENCE_MESSAGES } from './messages';

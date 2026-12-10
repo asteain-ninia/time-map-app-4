@@ -43,8 +43,8 @@ import {
   isOrphanHistory,
   liftRecordsToOwnSeries,
   mergeRecordsIntoOwnSeries,
-  scrubReferences,
 } from '../affiliation/own-series';
+import { scrubReferences } from '../affiliation/vanished-references';
 import {
   cutDirectDomainWithin,
   cutSeries,
