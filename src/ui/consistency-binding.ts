@@ -1098,7 +1098,18 @@ function applyResolutionAt(
     // 面の全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。処理は
     // 分け残しと同じ 1 本（開発ガイド §5.44）。引いた結果を整列し直さない（1 つの連続の枠にある）。
     // 全部覆われたら何も残らないので断り、利用者に別の優先を選んでもらう（地物を黙って消さない）。
-    const adjustPoints = vertexBodiesOf(adjust, vertices).map((v) => v.coordinate);
+    // 打ち直す点には、優先した面の頂点のうち削る前の削る面の輪の上に無いものも足す（B282）。削った面の新しい辺は
+    // 優先した面の辺そのものなので、その上の一直線上の頂点（辺に足しただけで曲げていない頂点）も削った面の頂点に
+    // なるはずだが、集合演算は一直線上の点を消す。戻した点は下の溶接の (A) で優先した面の id に当たり、共有頂点に
+    // なる（後の年にその頂点を動かすと削った面も付いて来る）。削る前の削る面の輪の上にある優先した面の頂点は、
+    // 削りと関係なく外から触れているだけの点なので戻さない（入れると、利用者が頼んでいない共有ができる。
+    // 逆向きの `shareTrimmedCorners` と同じ線）。
+    const adjustPoints = [
+      ...vertexBodiesOf(adjust, vertices).map((v) => v.coordinate),
+      ...vertexBodiesOf(priority, vertices)
+        .filter((v) => adjust.shape.rings.every((ring) => midEdgeIndexOnRing(v.coordinate, ring, vertices) < 0))
+        .map((v) => v.coordinate),
+    ];
     const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints);
     if (subtracted.kind !== 'ok') return undefined;
     // HB3-10 — WELD the trimmed boundary onto the vertices that are already there,
