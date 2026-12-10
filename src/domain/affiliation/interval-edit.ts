@@ -893,6 +893,69 @@ function directDomainIntervalsOf(
   return mergeIntervals(out, calendar);
 }
 
+/** `parentId` を上位領域にしている、**直轄領でない**地物が居る区間（自分の系列でも居候でも。古い順・重ならない）。 */
+function ownChildIntervals(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const out: TimeInterval[] = [];
+  for (const h of histories) {
+    h.series.entries.forEach((entry, i) => {
+      const hit = entry.anchor.snapshot.features.some(
+        (f) => f.id !== parentId && f.parentId === parentId && !isDirectDomainLeaf(f),
+      );
+      if (!hit) return;
+      const end = effectiveEnd(h.series.entries, i, calendar);
+      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+      out.push({ start: entry.start, end });
+    });
+  }
+  return mergeIntervals(out, calendar);
+}
+
+/**
+ * 直轄領 `childId`（自分の系列を持つ）の記録を、`intervals` の中の **居ない区間**へ延ばす（B284）。延ばすのは、
+ * 居ない区間の始まりで終わっている、`parentId` の直轄領としての記録だけ（終わらせるときに `cutSeries` が打った
+ * 終わりを戻す）。延ばした先に次の記録があれば、その手前まで。それ以外の居ない区間（別の理由で居ない年）は触らない。
+ */
+function extendDirectDomainWithin(
+  histories: readonly FeatureHistory[],
+  childId: FeatureId,
+  parentId: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const index = histories.findIndex((h) => h.featureId === childId);
+  const history = index >= 0 ? histories[index] : undefined;
+  if (history === undefined || intervals.length === 0) return histories;
+  const missing = subtractIntervals(intervals, presenceOf(history.series, calendar), calendar);
+  const entries = [...history.series.entries];
+  let changed = false;
+  for (const part of missing) {
+    const i = entries.findIndex((entry, k) => {
+      const end = effectiveEnd(entries, k, calendar);
+      return (
+        end !== null &&
+        compare(end, part.start, calendar) === 0 &&
+        entry.anchor.snapshot.features.some((f) => f.id === childId && isDirectDomainLeaf(f) && f.parentId === parentId)
+      );
+    });
+    const entry = entries[i];
+    if (entry === undefined) continue;
+    const following = entries[i + 1];
+    const end =
+      part.end !== null && following !== undefined && compare(following.start, part.end, calendar) === 0
+        ? null
+        : part.end;
+    entries[i] = createAnchorEntry(entry.anchor, entry.start, end);
+    changed = true;
+  }
+  if (!changed) return histories;
+  const updated: FeatureHistory = { featureId: childId, series: normalizeSeries(entries, calendar) };
+  return histories.map((h, k) => (k === index ? updated : h));
+}
+
 /** 終わりを外す・後ろへ延ばした期間で、元の上位領域の下へ戻した下位領域（5 回目の 1-1）。 */
 export interface RestoredChild {
   readonly featureId: FeatureId;
@@ -1034,6 +1097,17 @@ function coreEdit(
       if (next.from === null) continue;
       base = next.histories;
       restored.push({ featureId: childId, from: next.from });
+    }
+    // **一緒に切った直轄領も延ばす**（B284。裁定 2026-11-08「終わらせる前の姿に戻る」）。終わらせるときに居なく
+    // なる区間で切った直轄領（上の「印のある分け残し」）は、記録が無いので `setParentWithin` では戻らない。
+    // 延ばした期間のうち、下位領域（直轄領でないもの）が戻って F の下に居る区間だけ延ばす。下位領域の居ない
+    // 区間は、F が下位領域を全て失った集約地物として居なくなる区間（下の `emptyAggregateIntervals` の切り）で、
+    // 直轄領もそこでは一緒に居なくなる（終わらせるときと同じ規則）。`restored` には入れない（終わらせるときの
+    // `promoted` と同じく、直轄領は「最上位になる・戻る下位領域」に数えない）。
+    const withChildren = intersectIntervals(extended, ownChildIntervals(base, featureId, calendar), calendar);
+    for (const childId of trace) {
+      if (!hasOwnSeries(base, childId)) continue;
+      base = extendDirectDomainWithin(base, childId, featureId, withChildren, calendar);
     }
     // 延ばした錨の子の並びは終わらせる前のままなので、戻さなかった子（別の所へ移した子・居なくなった子）を
     // 外すために、自分の子の並びも揃える。

@@ -526,3 +526,93 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
     expect(childrenAt(done.state, 'D', 4000)).toContain(db);
   });
 });
+
+// --- B284（バグ狩り hunt7a の F6） ---------------------------------------------------------
+//
+// 「この年に終わったことにする」で一緒に終わった直轄領が、終わりを外しても戻らなかった。上位領域の土地が下位領域の
+// 分だけになり、直轄領だった土地がどの地物のものでもなくなっていた。所有者の裁定（2026-11-08。終わりを外すと、
+// 終わらせる前の姿に戻る）のとおり、延ばした期間で直轄領の記録も延ばす。
+
+/** その年の姿（id・上位領域・下位領域の一覧・直轄領の印）。終わらせる前と、終わりを外した後を比べる。 */
+function picture(root: DomainProject, year: number): string {
+  return featuresAt(root, Y(year))
+    .map((f) => `${String(f.id)}${f.kind === 'aggregate' ? `[${f.childIds.map(String).sort().join(',')}]` : ''}<${String(f.parentId ?? '')}${f.kind === 'leaf' && f.directDomain === true ? '(dd)' : ''}`)
+    .sort()
+    .join(' ');
+}
+
+/** `id` の自分の系列の、`year` 年に始まる錨の id。 */
+function anchorStartingAt(root: DomainProject, id: string, year: number) {
+  const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.find((e) => e.start.year === year);
+  if (entry === undefined) throw new Error(`${id} に ${String(year)} 年に始まる錨が無い`);
+  return entry.anchor.id;
+}
+
+describe('B284 終わりを外すと、一緒に終わった直轄領も戻る', () => {
+  const YEARS = [1499, 1500, 1999, 2000, 2499, 2500, 3000, 4000];
+
+  it('例の形: ① 1500 年に A を B の下へ ② B を 2000 年で終わらせる ③ B の終わりを外す。どの年も終わらせる前の姿に戻る', () => {
+    const { s, db } = bWithDirectDomain();
+    const ended = endHere(s, 'B', 2000);
+    expect(parentAt(ended.state, db, 2000)).toBeUndefined();
+
+    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorStartingAt(ended.state, 'B', 1500), null));
+    expectSound(ended.state, done, YEARS);
+    expect(parentAt(done.state, db, 2000)).toBe('B');
+    expect(childrenAt(done.state, 'B', 2000)).toEqual(['A', db].sort());
+    for (const year of YEARS) expect(picture(done.state, year)).toBe(picture(s, year));
+  });
+
+  it('終わりを後ろへ延ばす形: B を 2000 年で終わらせてから、終わりを 2500 年にする。直轄領も 2500 年まで戻る', () => {
+    const { s, db } = bWithDirectDomain();
+    const ended = endHere(s, 'B', 2000);
+
+    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorStartingAt(ended.state, 'B', 1500), Y(2500)));
+    expectSound(ended.state, done, YEARS);
+    expect(parentAt(done.state, db, 2499)).toBe('B');
+    expect(childrenAt(done.state, 'B', 2499)).toEqual(['A', db].sort());
+    expect(parentAt(done.state, db, 2500)).toBeUndefined();
+    expect(parentAt(done.state, 'A', 2500)).toBeNull();
+  });
+
+  it('直轄領に後の記録がある形: ② 3000 年に DB を C の下へ ③ B を 2000 年で終わらせる ④ B の終わりを外す。DB は 2000〜3000 年は B の下、3000 年から C の下', () => {
+    const { s: s1, db } = bWithDirectDomain();
+    const s = reparent(s1, 3000, [db], parentExisting(fid('C')));
+    expect(incons(s)).toEqual([]);
+    const ended = endHere(s, 'B', 2000);
+    expect(parentAt(ended.state, db, 2500)).toBeUndefined();
+    expect(parentAt(ended.state, db, 3000)).toBe('C');
+
+    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorStartingAt(ended.state, 'B', 1500), null));
+    expectSound(ended.state, done, YEARS);
+    for (const year of YEARS) expect(picture(done.state, year)).toBe(picture(s, year));
+  });
+
+  it('下位領域が戻らない形: B を終わらせた後に A を 2000 年に C の下へ移すと、終わりを外すのは今までどおり断る（直轄領だけで B を戻さない）', () => {
+    const { s } = bWithDirectDomain();
+    const ended = endHere(s, 'B', 2000);
+    const moved = reparent(ended.state, 2000, ['A'], parentExisting(fid('C')));
+    const begun = createLiveIntervalBinding({
+      getRoot: () => moved,
+      nextVertexId: () => asVertexId('iv'),
+      nextRingId: () => asRingId('ir'),
+    }).start(buildSetEndIntent(fid('B'), anchorStartingAt(moved, 'B', 1500), null));
+    expect(begun.ok ? 'ok' : begun.reason.code).toBe('noChildrenToRestore');
+  });
+
+  it('戻る直轄領の土地に、終わらせた後に別の地物 X が置かれていれば、終わりを外す確定は競合解決のダイアログで止まる', () => {
+    const { s, db } = bWithDirectDomain();
+    const ended = endHere(s, 'B', 2000);
+    const x = leafTile('X', 12, 2, 6, 6);
+    const placed = project([...ended.state.histories, own('X', [[2500, [x.feature], x.vertices]])]);
+    expect(incons(placed)).toEqual([]);
+    const begun = createLiveIntervalBinding({
+      getRoot: () => placed,
+      nextVertexId: () => asVertexId('iv'),
+      nextRingId: () => asRingId('ir'),
+    }).start(buildSetEndIntent(fid('B'), anchorStartingAt(placed, 'B', 1500), null));
+    if (!begun.ok) throw new Error(`断られた: ${JSON.stringify(begun.reason)}`);
+    if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${begun.result.status}`);
+    expect(begun.result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort())).toEqual([[db, 'X'].sort()]);
+  });
+});
