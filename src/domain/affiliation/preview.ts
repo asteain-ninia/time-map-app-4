@@ -187,7 +187,7 @@ export function reusedDirectDomainName(
   at: TimePoint,
   calendar: Calendar,
 ): string | undefined {
-  const history = directDomainToReuse(histories, ownerId, new Set(targetIds), calendar);
+  const history = directDomainToReuse(histories, ownerId, new Set(targetIds));
   if (history === undefined) return undefined;
   return reusedDirectDomainRecordAt(history, ownerId, at, calendar)?.attributes.name;
 }

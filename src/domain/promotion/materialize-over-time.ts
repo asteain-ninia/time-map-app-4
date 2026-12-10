@@ -27,7 +27,7 @@ import {
   type AnchorEntry,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
-import { cutSeries, featurePresence, type TimeInterval } from '../affiliation/interval-edit';
+import { cutSeries, type TimeInterval } from '../affiliation/interval-edit';
 import { withName } from '../attributes';
 import { carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import {
@@ -371,28 +371,20 @@ interface DirectDomainInterval {
 
 /**
  * `history`（直轄領の自分の系列）を、`targetId` の直轄領として使い回してよいか。作り替えは使い回す直轄領の
- * **自分の系列だけ** を書き換えるので、次のどちらかがあると、その年からの記録（別の上位領域の下位領域としての記録）を
- * 新しい区間で上書きするか、同じ id が同じ年に 2 つの所属を持つ。そのときは新しい直轄領を採番する（直轄領が 2 つに
- * なるが、記録は残る）。
- * - 自分の系列に、`targetId` の直轄領でない記録がある（別の上位領域へ所属変更された年がある。2026-11-08 の GPT の審査 1）。
- * - ほかの地物の錨の中にも記録がある（読み込んだ古い記録で、別の上位領域の下位領域として居候している年がある。
- *   B219 の審査 1）。居る年の見方は {@link featurePresence}（自分の系列でも、居候先の錨でも）。
+ * **自分の系列だけ** を書き換えるので、自分の系列に `targetId` の直轄領でない記録がある（別の上位領域へ所属変更
+ * された年がある。2026-11-08 の GPT の審査 1。B219 の審査 1）と、その年からの記録（別の上位領域の下位領域としての
+ * 記録）を新しい区間で上書きする。そのときは新しい直轄領を採番する（直轄領が 2 つになるが、記録は残る）。
+ * 地物の記録は自分の系列の 1 本だけにある（記録の置き場は 1 通りで、同じ地物の歴史は 2 本にならない。B58。
+ * 読み込みの検査の「持ち主の重複」の行は、修復で 1 本にしないと開かない）ので、ほかの系列は見ない。
  */
-function staysDirectDomainOf(
-  histories: readonly FeatureHistory[],
-  history: FeatureHistory,
-  targetId: FeatureId,
-  calendar: Calendar,
-): boolean {
-  const ownSeriesOnly =
+function staysDirectDomainOf(history: FeatureHistory, targetId: FeatureId): boolean {
+  return (
     history.series.entries.length > 0 &&
     history.series.entries.every((e) => {
       const own = e.anchor.snapshot.features.find((f) => f.id === history.featureId);
       return own !== undefined && isDirectDomainLeaf(own) && own.parentId === targetId;
-    });
-  if (!ownSeriesOnly) return false;
-  const elsewhere = histories.filter((h) => h !== history);
-  return featurePresence(elsewhere, history.featureId, calendar).length === 0;
+    })
+  );
 }
 
 /** 追加の後始末は、移す地物を持たない。 */
@@ -410,11 +402,8 @@ export function directDomainToReuse(
   histories: readonly FeatureHistory[],
   targetId: FeatureId,
   moving: ReadonlySet<FeatureId>,
-  calendar: Calendar,
 ): FeatureHistory | undefined {
-  return histories.find(
-    (h) => !moving.has(h.featureId) && staysDirectDomainOf(histories, h, targetId, calendar),
-  );
+  return histories.find((h) => !moving.has(h.featureId) && staysDirectDomainOf(h, targetId));
 }
 
 /** 使い回す直轄領の記録（始まりの古い順）。 */
@@ -614,11 +603,11 @@ function materializeWithForcedSplits(
   const named = reuseId === undefined ? undefined : input.histories.find((h) => h.featureId === reuseId);
   const existing =
     reuseId !== undefined
-      ? named !== undefined && staysDirectDomainOf(input.histories, named, targetId, calendar)
+      ? named !== undefined && staysDirectDomainOf(named, targetId)
         ? named
         : undefined
       : options.reuseExistingDirectDomain === true
-        ? directDomainToReuse(input.histories, targetId, NO_FEATURE_IDS, calendar)
+        ? directDomainToReuse(input.histories, targetId, NO_FEATURE_IDS)
         : undefined;
   // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
   const reusedId = existing?.featureId;

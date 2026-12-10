@@ -2390,7 +2390,7 @@ function materializeDestinationDirectDomain(
     );
     if (!revertsToLeaf) return histories;
   }
-  const reused = directDomainToReuse(root.histories, destinationId, moving, calendar)?.featureId;
+  const reused = directDomainToReuse(root.histories, destinationId, moving)?.featureId;
   const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), destinationId, calendar, {
     ...(options.promoted ? {} : { notBefore: anchorTime }),
     avoidIds: options.avoidIds,
