@@ -41,8 +41,12 @@ export function snapshotAtTimeContains(
 /**
  * `findHistoryContaining`（`apply-proposal.ts`）over an arbitrary history list, so callers that thread
  * an evolving list (the merge slice, which rewrites across three steps) reuse the SAME
- * tiered, time-correct, cycle-safe containment lookup without re-wrapping a DomainProject
+ * tiered, time-correct containment lookup without re-wrapping a DomainProject
  * (single truth source, 教訓 5.30). Pure.
+ *
+ * 見るのは `featureId` を持ち主とする歴史だけ（記録の置き場は自分の歴史の錨の 1 通り。B58。開くときに揃い、
+ * どの確定もほかの地物の歴史の錨へ書かない）。持ち主が同じ歴史が 2 本ある壊れたファイル（読み込みの検査の
+ * 「持ち主の重複」の行。修復で 1 本になる）でも、編集の年に効いている方へ書く。
  */
 export function findHistoryContainingIn(
   histories: readonly FeatureHistory[],
@@ -55,11 +59,10 @@ export function findHistoryContainingIn(
   if (own !== undefined && snapshotAtTimeContains(own.history, featureId, anchorTime, calendar)) {
     return own;
   }
-  // Tier 2: any history whose effective snapshot carries the feature at the time
-  // (child-inside-aggregate, OR the correct one among duplicate owners).
+  // Tier 2: among duplicate owners, the one whose effective snapshot carries the feature at the time.
   for (let index = 0; index < histories.length; index += 1) {
     const history = histories[index];
-    if (history === undefined) continue;
+    if (history === undefined || history.featureId !== featureId) continue;
     if (snapshotAtTimeContains(history, featureId, anchorTime, calendar)) {
       return { index, history };
     }

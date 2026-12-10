@@ -8,7 +8,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { liftGuestsOf } from '../affiliation/own-series';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -40,32 +39,22 @@ function outcome(build: () => readonly FeatureHistory[] | null): string {
   }
 }
 
-/** 入口（`deleteFeatureFromHistories`）と同じ下ごしらえ: 対象の錨の居候を自分の系列へ移す。 */
-function prepare(histories: readonly FeatureHistory[], target: FeatureId): readonly FeatureHistory[] {
-  return liftGuestsOf(histories, [target], calendar);
-}
-
 /** 全系列を束に載せた結果（絞る前の動き）。 */
 function sweepOnAll(histories: readonly FeatureHistory[], target: FeatureId): string {
-  const prepared = prepare(histories, target);
-  return dump(sweepTargetFromHistories(prepared, prepared.map(() => true), target, calendar));
+  return dump(sweepTargetFromHistories(histories, histories.map(() => true), target, calendar));
 }
 
 /** 絞った結果。 */
 function sweepNarrowed(histories: readonly FeatureHistory[], target: FeatureId): string {
-  const prepared = prepare(histories, target);
-  return dump(
-    sweepTargetFromHistories(prepared, seriesInvolvedInDeletion(prepared, target), target, calendar),
-  );
+  return dump(sweepTargetFromHistories(histories, seriesInvolvedInDeletion(histories, target), target, calendar));
 }
 
 /** 対象の地物を錨に持つ系列だけを束に載せた結果（絞りすぎの見本）。 */
 function sweepTargetSeriesOnly(histories: readonly FeatureHistory[], target: FeatureId): string {
-  const prepared = prepare(histories, target);
-  const involved = prepared.map((h) =>
+  const involved = histories.map((h) =>
     h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === target)),
   );
-  return dump(sweepTargetFromHistories(prepared, involved, target, calendar));
+  return dump(sweepTargetFromHistories(histories, involved, target, calendar));
 }
 
 function allIds(histories: readonly FeatureHistory[]): FeatureId[] {
@@ -88,16 +77,15 @@ function expectSameForEveryTarget(histories: readonly FeatureHistory[]): void {
     expect(sweepNarrowed(histories, target), `対象 ${String(target)}`).toBe(
       sweepOnAll(histories, target),
     );
-    // 入口（居候の起こしと、一部の年から外れた集約地物の後始末と、どの年からも消えた地物への参照の掃除を含む）も、
+    // 入口（一部の年から外れた集約地物の後始末と、どの年からも消えた地物への参照の掃除を含む）も、
     // 全系列を載せた掃除に同じ後始末と掃除を当てた系列を返す。後始末は形を無くす確定と同じ 1 本で、壊れた系列（始まりの重なる錨・循環・同じ id の写し）では計画と
     // 記録が食い違って投げることがある（U44）。読み込みの検査を通らない形なので、両方が同じに投げることまでを比べる。
-    const prepared = prepare(histories, target);
-    const swept = sweepTargetFromHistories(prepared, prepared.map(() => true), target, calendar);
+    const swept = sweepTargetFromHistories(histories, histories.map(() => true), target, calendar);
     expect(outcome(() => deleteFeatureFromHistories(histories, target, calendar)?.histories ?? null)).toBe(
       outcome(() =>
         swept === null
           ? null
-          : scrubReferencesToVanished(prepared, settlePartlyVanished(prepared, swept, target, calendar)),
+          : scrubReferencesToVanished(histories, settlePartlyVanished(histories, swept, target, calendar)),
       ),
     );
   }
@@ -133,19 +121,6 @@ const SCENES: Record<string, () => FeatureHistory[]> = {
     plainLeaf('a', 0, [1000, 1200], 'F'),
     ...bystanders(),
   ],
-
-  '集約地物の錨に居候する子と、自分の系列を持つ子の混在': () => {
-    const entries = [1000, 1200].map((year) => {
-      const a = leafTile('a', 0, 0, 10, 10, 'P');
-      const b = leafTile('b', 10, 0, 10, 10, 'P');
-      return {
-        year,
-        features: [aggregate('P', ['a', 'b', 'c']), a.feature, b.feature],
-        vertices: [...a.vertices, ...b.vertices],
-      };
-    });
-    return [history('P', entries), plainLeaf('c', 20, [1000, 1100], 'P'), ...bystanders()];
-  },
 
   '対象と関係の無い、もとから子の居ない集約地物': () => [
     plainLeaf('T', 0, [1000]),

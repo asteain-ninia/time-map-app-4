@@ -307,12 +307,16 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(issues(result.histories)).toEqual([]);
   });
 
-  /** 居候の子 a・b を持つ agg（1000 年〜）を 1500 年で終わらせた形（a・b は 1500 年から最上位で、自分の系列を持つ）。 */
+  /** 子 a・b を持つ agg（1000 年〜）を 1500 年で終わらせた形（a・b は 1500 年から最上位）。 */
   function endedNested(): readonly FeatureHistory[] {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'agg');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'agg');
-    const base = [own('agg', [[1000, [aggregateOf('agg', ['a', 'b']), a.feature, b.feature], [...a.vertices, ...b.vertices]]])];
+    const base = [
+      own('agg', [[1000, [aggregateOf('agg', ['a', 'b'])], []]]),
+      own('a', [[1000, [a.feature], a.vertices]]),
+      own('b', [[1000, [b.feature], b.vertices]]),
+    ];
     return endHere(base, 'agg', 1500);
   }
 

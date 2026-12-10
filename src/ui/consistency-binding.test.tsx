@@ -1390,11 +1390,11 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
       histories: [
         {
           featureId: fid('P'),
-          series: {
-            entries: [
-              { anchor: anchorOf('anchor-P', [aggregate('P', ['b']), b.feature], b.vertices), start: at, end: null },
-            ],
-          },
+          series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P', ['b'])], []), start: at, end: null }] },
+        },
+        {
+          featureId: fid('b'),
+          series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: at, end: null }] },
         },
         {
           featureId: fid('Q'),
@@ -1413,7 +1413,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const owners = after.state.histories.map((h) => h.featureId);
     expect(owners).toContain(fid('Q'));
     expect(owners).toContain(fid('a'));
-    expect(owners).toContain(fid('b')); // 居候だった b は自分の系列を持って生き残る
+    expect(owners).toContain(fid('b')); // P の下位領域だった b は最上位として生き残る
     expect(owners).not.toContain(fid('P'));
     expect(after.result.deleted.has(fid('Q'))).toBe(false);
     const aAfter = after.state.histories.find((h) => h.featureId === fid('a'))!.series.entries[0]!

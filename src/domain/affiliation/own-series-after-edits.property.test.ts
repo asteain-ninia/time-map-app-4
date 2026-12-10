@@ -83,8 +83,19 @@ function firstGuest(histories: readonly FeatureHistory[]): string | null {
   return null;
 }
 
+/** 同じ地物を持ち主とする歴史が 2 本以上あれば、その地物の id。無ければ null。 */
+function firstDuplicateHistory(histories: readonly FeatureHistory[]): string | null {
+  const seen = new Set<string>();
+  for (const h of histories) {
+    const id = String(h.featureId);
+    if (seen.has(id)) return id;
+    seen.add(id);
+  }
+  return null;
+}
+
 describe('揃えた形から存続期間の編集と削除を重ねても、置き場は 1 通りのまま（性質）', () => {
-  it('どの操作の後も、置き場の違反の検出が 0 件で、どの錨にも持ち主だけが載る', () => {
+  it('どの操作の後も、置き場の違反の検出が 0 件で、どの錨にも持ち主だけが載り、同じ地物の歴史は 1 本', () => {
     // 検査が空回りしていないことを数える（操作の種類ごとに、確定まで進んだ回数）。
     const applied = new Map<EditKind, number>();
     fc.assert(
@@ -92,6 +103,7 @@ describe('揃えた形から存続期間の編集と削除を重ねても、置�
         let histories: readonly FeatureHistory[] = liftRecordsToOwnSeries(buildGuestShapeHistories(plan), CAL).histories;
         expect(detectRecordsOutsideOwnSeries(histories)).toEqual([]);
         expect(firstGuest(histories)).toBeNull();
+        expect(firstDuplicateHistory(histories)).toBeNull();
         for (const edit of edits) {
           const next = applyEdit(histories, edit);
           if (next === null) continue;
@@ -99,6 +111,7 @@ describe('揃えた形から存続期間の編集と削除を重ねても、置�
           histories = next;
           expect(detectRecordsOutsideOwnSeries(histories)).toEqual([]);
           expect(firstGuest(histories)).toBeNull();
+          expect(firstDuplicateHistory(histories)).toBeNull();
         }
       }),
       { numRuns: 200, seed: 58041 },

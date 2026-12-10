@@ -24,6 +24,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
+import { eachInOwnSeries } from '../domain/deletion/fixtures';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
@@ -591,10 +592,10 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
 });
 
 describe('終わらせた上位領域の終わりを外す・後ろへ延ばす（5 回目の 1-1）— 確定の手続きで、下位領域を戻す', () => {
-  // 上位領域 P の錨の中に下位領域 A・B が居る形（実データの州の形）。B の西の辺の 2 頂点は A の a1・a2 を共有する。
+  // 上位領域 P と下位領域 A・B が、それぞれ自分の歴史の錨を持つ形。B の西の辺の 2 頂点は A の a1・a2 を共有する。
   const bIds = ['a1', 'b1', 'b2', 'a2'];
   const nestedRoot = (): DomainRoot =>
-    project([
+    project(eachInOwnSeries([
       history('P', [
         {
           year: 1000,
@@ -606,7 +607,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
           vertices: [...bodies('a', box(0, 10, 0, 10)), ...bodies('b', box(10, 20, 0, 10), bIds)],
         },
       ]),
-    ]);
+    ], calendar));
   const parentAt = (r: DomainRoot, id: string, year: number): string | null | undefined => {
     for (const h of r.histories) {
       const res = resolveAt(h.series, timePointYear(year), calendar);
@@ -619,13 +620,13 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
 
   it('1500 年で終わらせてから終わりを外すと、A・B は 1500 年から P の下へ戻り、保存の前の確認も開き直しの検査も何も言わない。取り消しは終わらせた直後へ戻る', () => {
     const root = nestedRoot();
-    expect(loadIssuesBesidesPlacement(root)).toEqual([]);
+    expect(loadIssues(root)).toEqual([]);
     const ended = started(root, buildEndHereIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1500)));
     expect(ended.result.status).toBe(PROCESS_STATUS.Committed);
     if (ended.result.status !== PROCESS_STATUS.Committed) return;
     const mid = ended.result.state;
     expect(parentAt(mid, 'A', 1600)).toBeNull();
-    expect(loadIssuesBesidesPlacement(reopened(mid))).toEqual([]);
+    expect(loadIssues(reopened(mid))).toEqual([]);
 
     const un = started(mid, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
     expect(un.result.status).toBe(PROCESS_STATUS.Committed);
@@ -638,7 +639,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(parentAt(after, 'A', 1200)).toBe('P');
     // 保存の前の確認（年をまたぐ食い違い）も、開き直したときの読み込みの検査も、何も言わない。
     expect(checkBeforeSave(after, calendar)).toEqual([]);
-    expect(loadIssuesBesidesPlacement(reopened(after))).toEqual([]);
+    expect(loadIssues(reopened(after))).toEqual([]);
     expect(projectsEqual(reopened(after), after)).toBe(true);
     // 取り消し 1 回で、終わらせた直後（A・B が最上位）へ戻る。
     expect(un.result.command.undo(after).state).toBe(mid);

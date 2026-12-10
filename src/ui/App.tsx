@@ -2831,7 +2831,7 @@ export function App(): JSX.Element {
             featureNameOf(featureId))) ?? '';
       // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断。進捗 増分7.md §12.6）。
       // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
-      // を空打ちする `planEnding`（直接の子だけ。居候は起こしてから数える）を通し
+      // を空打ちする `planEnding`（直接の子だけ）を通し
       // （教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）、そのうち **この年にこの地物の
       // 下位領域である**子だけを「この年から最上位になります」と言う（`planEnding` の `promoted`。
       // B288）―― それより前に離れた子・後の年に加わる子は、この年の画面上の姿が変わらない。

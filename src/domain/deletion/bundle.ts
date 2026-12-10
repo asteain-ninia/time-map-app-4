@@ -23,7 +23,6 @@
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createSeriesResolver, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { cutSeries, effectiveEnd, type TimeInterval } from '../affiliation/interval-edit';
-import { liftGuestsOf } from '../affiliation/own-series';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/apply-proposal';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
@@ -205,7 +204,7 @@ export interface HistoryDeletionOutcome {
   readonly histories: readonly FeatureHistory[];
   /** 全部の年から居なくなった系列の持ち主（対象＋連鎖で消えた集約地物）。 */
   readonly deleted: ReadonlySet<DomainId>;
-  /** 消した後も系列を持って生き残った地物（居候から独立した子を含む）。 */
+  /** 消した後も系列を持って生き残った地物。 */
   readonly survived: ReadonlySet<DomainId>;
 }
 
@@ -297,21 +296,21 @@ function withoutEmptiedAnchors(
 }
 
 /**
- * 起こした後の系列 `prepared` から `targetId` を消した系列を組む（純粋）。対象がどこにも
- * 居なければ `null`。`involved`（`prepared` と同じ並び）が真の系列だけを束に載せて掃除し、
+ * 削除の前の系列 `histories` から `targetId` を消した系列を組む（純粋）。対象がどこにも
+ * 居なければ `null`。`involved`（`histories` と同じ並び）が真の系列だけを束に載せて掃除し、
  * 偽の系列は頂点の剪定だけをする。`involved` が {@link seriesInvolvedInDeletion} の答えを
  * 含んでいれば、全部を真にしたときと同じ結果になる。
  */
 export function sweepTargetFromHistories(
-  prepared: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
   involved: readonly boolean[],
   targetId: FeatureId,
   calendar: Calendar,
 ): readonly FeatureHistory[] | null {
   const onBundle: FeatureHistory[] = [];
-  /** 束に載せた系列の番号 → `prepared` の中の番号。 */
+  /** 束に載せた系列の番号 → `histories` の中の番号。 */
   const preparedIndexOf: number[] = [];
-  prepared.forEach((history, index) => {
+  histories.forEach((history, index) => {
     if (involved[index] !== true) return;
     onBundle.push(history);
     preparedIndexOf.push(index);
@@ -339,7 +338,7 @@ export function sweepTargetFromHistories(
   });
 
   const out: FeatureHistory[] = [];
-  prepared.forEach((history, index) => {
+  histories.forEach((history, index) => {
     const swept = rebuiltEntries.get(index);
     if (swept !== undefined) {
       if (swept.every((e) => e.anchor.snapshot.features.length === 0)) return;
@@ -450,9 +449,9 @@ export function settlePartlyVanished(
  * `targetId` を全部の年から消した後の系列を組む（純粋）。対象がどこにも居なければ `null`
  * （取り消しの段を積まない ―― 教訓 5.24）。
  *
- * 1. 対象の錨に居候している子・孫を、全部の年ぶん自分の系列へ移す（決定 (1)。60 州が
- *    丸ごと消えた件の直し）。自分の系列を既に持つ居候（B238 の形）も、記録を自分の系列へまとめる
- *    （`liftGuestsOf`）。
+ * 1. 子・孫の記録はそれぞれ自分の歴史の錨にある（記録の置き場は 1 通り。B58。開くときに揃い、どの確定もほかの
+ *    地物の歴史の錨へ書かない）ので、対象の歴史を落としても一緒には消えない（直す前は、対象の錨の中の州が丸ごと
+ *    消えた。60 州）。
  * 2. 削除の掃除が結果を変えうる系列（{@link seriesInvolvedInDeletion}）の錨を、その開始時刻の
  *    束に載せて平らにし、U31 の削除（掃除＋連鎖剪定）を 1 回だけ走らせる。関わらない系列は
  *    束に載せない（B177。5,000 件 × 錨 10 本で、始まりの年ごとに全系列を束ねるのが確定の
@@ -473,11 +472,9 @@ export function deleteFeatureFromHistories(
   targetId: FeatureId,
   calendar: Calendar,
 ): HistoryDeletionOutcome | null {
-  const prepared = liftGuestsOf(histories, [targetId], calendar);
-
   const swept = sweepTargetFromHistories(
-    prepared,
-    seriesInvolvedInDeletion(prepared, targetId),
+    histories,
+    seriesInvolvedInDeletion(histories, targetId),
     targetId,
     calendar,
   );
@@ -485,10 +482,10 @@ export function deleteFeatureFromHistories(
   // 掃除が上位領域の存在しない年まで参照を外すのは削除の対象だけで、連鎖で消える集約地物は、その集約地物が居る
   // 時刻の束の中でしか外れない。その集約地物が存在しない年の記録がそれを指して残ると、どの年にも存在しない上位
   // 領域を指す壊れた所属になる（B191）ので、最後に確定の側と同じ 1 本で外す。
-  const out = scrubReferencesToVanished(prepared, settlePartlyVanished(prepared, swept, targetId, calendar));
+  const out = scrubReferencesToVanished(histories, settlePartlyVanished(histories, swept, targetId, calendar));
 
-  // 母集合は「起こした後」の系列の持ち主。居候から独立した子は消えたのではなく生き残る。
-  const baselineIds = new Set<FeatureId>(prepared.map((h) => h.featureId));
+  // 母集合は削除の前の系列の持ち主。
+  const baselineIds = new Set<FeatureId>(histories.map((h) => h.featureId));
   const finalIds = new Set<FeatureId>(out.map((h) => h.featureId));
   const deleted = new Set<DomainId>();
   const survived = new Set<DomainId>();

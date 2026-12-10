@@ -15,8 +15,8 @@
 //     現れれば、そこからは元の所属に戻る ―― 殻を作らない）。別の親を指す錨は触らない。
 //   - 孫は外さない（中間の集約地物は子を保ったまま最上位になる）。
 // そのうえで、F の存在が変わった年について **F の親の子の並び**を時刻ごとの実際の所属に揃える。
-// F の錨に居候している子・孫は、居なくなる区間で一緒に消えないよう先に自分の系列へ起こす
-// （記録の置き場の決定 (1)）。
+// 子・孫の記録はどれも自分の歴史の錨にある（記録の置き場は 1 通り。B58。開くときに揃い、どの確定も
+// ほかの地物の歴史の錨へ書かない）ので、F の錨を切っても一緒には消えない。
 //
 // 押す前の影響の板（`App.endFeatureHere`）と確定（`createAnchorIntervalCommandForRoot`）は、
 // 同じ {@link editFeatureInterval} を通して数える（教訓 5.26: 予告と確定で別の数え方を作らない）。
@@ -53,7 +53,6 @@ import type { TimePoint } from '../time/time-point';
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
-import { liftGuestsOf } from './own-series';
 import { scrubReferencesToVanished } from './vanished-references';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
@@ -178,7 +177,7 @@ function withSnapshotFeatures(entry: AnchorEntry, features: readonly Feature[]):
 
 /**
  * `intervals` の中で `parentId` を親にしている **自分の系列を持つ**地物（`parentId` 自身は除く）。
- * 自分の錨の自分の姿で数える（居候はこの前に起こしておくこと）。
+ * 自分の錨の自分の姿で数える（記録の置き場は 1 通り。B58）。
  */
 export function directChildrenWithin(
   histories: readonly FeatureHistory[],
@@ -1091,7 +1090,7 @@ function coreEdit(
   if (own === undefined) return { ok: false, reason: null };
   // **持ち主の載る錨が 1 本も残らない編集は、歴史ごと落とす**（H4・B270。`editing/ownerless-history.ts`）。形を無くした
   // 年や削除で中身の無くなった年の錨だけが残る形で、押す前の板は「どの年にも存在しなくなる」と言う。空の系列として
-  // 扱えば、居なくなる区間が持ち主の居た年の全部になり、居候を起こしてから歴史を落とし、上位領域の下位領域の一覧も
+  // 扱えば、居なくなる区間が持ち主の居た年の全部になり、歴史を落とし、上位領域の下位領域の一覧も
   // 揃える。編集した地物自身にも、連鎖で区間を切る上位領域にも、同じこの 1 本が当たる。
   const carrying = (series: AnchorSeries): SeriesResult => {
     const result = op(series);
@@ -1105,10 +1104,7 @@ function coreEdit(
     calendar,
   );
 
-  // 居なくなる区間があるなら、F の錨に居候している子・孫を先に自分の系列へ移す（自分の系列を持たないものは起こし、
-  // 持つもの＝B238 の形は記録をまとめる。`liftGuestsOf`）。**全部の錨**（終わらせる範囲の後ろの錨にだけ居る子も）の
-  // 記録を移してから錨を切り詰める（締め B）。錨の id は変わらないので、`op` は移した後の系列にもそのまま当てられる。
-  let base: readonly FeatureHistory[] = lost.length > 0 ? liftGuestsOf(histories, [featureId], calendar) : histories;
+  let base: readonly FeatureHistory[] = histories;
   const index = base.findIndex((h) => h.featureId === featureId);
   const history = index >= 0 ? base[index] : undefined;
   if (history === undefined) return { ok: false, reason: null };
@@ -1288,7 +1284,7 @@ export function editFeatureInterval(
   // 戻す**（バグ狩り hunt6 の F4。所属変更・結ぶの B229 と同じ規則と同じ計画 `planIntervalEmptiedParents`）。
   // 後ろ側だけを見る `endEmptiedTails` は、後の年に別の下位領域が入る上位領域の途中の空を切らないので、下位領域の
   // 無い集約地物が残っていた。上位領域の上位領域も、同じ計画が下から順に返す。切るのは区間を切る
-  // `coreEdit`（居候を起こし、子の並びを揃える）で、`endEmptiedTails` と同じ 1 本。後ろ側の空は今までどおり
+  // `coreEdit`（子の並びを揃える）で、`endEmptiedTails` と同じ 1 本。後ろ側の空は今までどおり
   // `endEmptiedTails` が切る。どちらが切っても、一緒に終わるものの一覧は最後に {@link cascadedFromFinal} で組む。
   for (const plan of planIntervalEmptiedParents(histories, featureId, first.value.lost, calendar)) {
     if (plan.lost.length === 0) continue;
@@ -1544,7 +1540,7 @@ function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: Fe
 }
 
 /**
- * 地物 `featureId` の記録の並び `entries`（自分の系列。居候なら起こした形）の各錨が、**中身の変わる記録**か
+ * 地物 `featureId` の記録の並び `entries`（自分の系列）の各錨が、**中身の変わる記録**か
  * （B218・B246）。偽の錨は、アプリがほかの操作の帳簿のために割っただけの錨（中身が前の錨と同じ）で、利用者が
  * その年に書いた記録ではない。真になるのは、最初の錨、時間的飛び地の後の錨、前の錨と中身が違う錨。
  * **地物が載っていない錨は偽**（B287）。形を無くした年の、中身の無い錨（頂点の削除・最後の外周の削除の確定が

@@ -17,7 +17,9 @@
 // 提案の組み立てが断った操作は飛ばし、確定が投げた操作（画面では「内部エラー」の断り）も飛ばして数える。
 //
 // 違反は、読み込みの検出（`detectRecordsOutsideOwnSeries`）と、錨ごとの直接の確かめ（持ち主の居ない歴史でも見る）
-// の 2 つで見る。
+// の 2 つで見る。あわせて、同じ地物の歴史が 2 本にならないこと（読み込みの検査の「持ち主の重複」の形）も見る。
+// 確定がこの 2 つの形を作らないので、確定の側は、ほかの地物の歴史の錨の中の記録と、同じ地物の 2 本目の歴史を
+// 前提にしない（B58-4b。全部の年から削除の前の退避と、直轄領の使い回しの確かめを外した根拠）。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -552,8 +554,19 @@ function firstGuest(histories: readonly FeatureHistory[]): string | null {
   return null;
 }
 
+/** 同じ地物を持ち主とする歴史が 2 本以上あれば、その地物の id。無ければ null。 */
+function firstDuplicateHistory(histories: readonly FeatureHistory[]): string | null {
+  const seen = new Set<string>();
+  for (const h of histories) {
+    const id = String(h.featureId);
+    if (seen.has(id)) return id;
+    seen.add(id);
+  }
+  return null;
+}
+
 describe('揃えた形から今の全部の確定を重ねても、置き場は 1 通りのまま（性質）', () => {
-  it('どの確定の後も、置き場の違反の検出が 0 件で、どの錨にも持ち主だけが載る', () => {
+  it('どの確定の後も、置き場の違反の検出が 0 件で、どの錨にも持ち主だけが載り、同じ地物の歴史は 1 本', () => {
     // 検査が空回りしていないことを数える（操作の種類ごとに、確定まで進んだ回数と、確定が投げた回数）。
     const applied = new Map<OpKind, number>();
     const threw = new Map<OpKind, number>();
@@ -562,15 +575,14 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
         let root = buildWorld(plan);
         expect(detectRecordsOutsideOwnSeries(root.histories)).toEqual([]);
         expect(firstGuest(root.histories)).toBeNull();
+        expect(firstDuplicateHistory(root.histories)).toBeNull();
         const ids = idMinter();
         for (const op of ops) {
           let next: DomainProject | null;
           try {
             next = applyOp(root, op, ids);
-          } catch (error) {
-            // 置き場の違反で止まった確定（分割・穴あけ。`reshapeInOwnHistory`）は、揃えた形からは起きないはずなので落とす。
-            if (error instanceof Error && /outside its own history/.test(error.message)) throw error;
-            // ほかは、画面では確定の守り（`runGuarded`）が「内部エラー」の断りに変える。記録は変わらない。
+          } catch {
+            // 画面では確定の守り（`runGuarded`）が「内部エラー」の断りに変える。記録は変わらない。
             threw.set(op.kind, (threw.get(op.kind) ?? 0) + 1);
             continue;
           }
@@ -579,6 +591,7 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
           root = next;
           expect(detectRecordsOutsideOwnSeries(root.histories), op.kind).toEqual([]);
           expect(firstGuest(root.histories), op.kind).toBeNull();
+          expect(firstDuplicateHistory(root.histories), op.kind).toBeNull();
         }
       }),
       { numRuns: 400, seed: 58042 },

@@ -8,12 +8,14 @@ import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type Resolution } from '../../domain/consistency/index';
+import { eachInOwnSeries } from '../../domain/deletion/fixtures';
 import { buildSnapshot } from '../../domain/editing/edit-flow';
 import { moveVertexSet, planAggregateMove } from '../../domain/editing/move';
 import { createAggregateFeature, createLeafFeature, withLeafShape, type Feature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../../domain/ring';
+import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveShapeEditBinding } from '../consistency-binding';
@@ -247,12 +249,16 @@ describe('削りでできた角が、引く前の頂点の座標にたまたま�
   const a = leaf('A', 'G', ['p0', 'd', 'p1', 'w']);
   const c = leaf('C', 'G', ['c0', 'c1', 'c2', 'c3']);
   const b = createLeafFeature(asFeatureId('B'), createBasicAttributes('B', 0, 9999), COLOR, ring('r-B', ['p0', 'b1', 'b2', 'p1', 'e']));
+  // G の錨に A・C を並べて書き、A・C の自分の歴史の錨へ写す（ファイルを開いた後の形。B58）。
   const root: DomainProject = {
     ...project([]),
-    histories: [
-      one('G', [g, a, c], [v('p0', 0, -10), v('d', 5, 0), v('p1', 0, 10), v('w', -10, 0), v('c0', -30, -5), v('c1', -20, -5), v('c2', -20, 5), v('c3', -30, 5)]),
-      one('B', [b], [v('p0', 0, -10), v('b1', 15, -10), v('b2', 15, 10), v('p1', 0, 10), v('e', 5, 0)]),
-    ],
+    histories: eachInOwnSeries(
+      [
+        one('G', [g, a, c], [v('p0', 0, -10), v('d', 5, 0), v('p1', 0, 10), v('w', -10, 0), v('c0', -30, -5), v('c1', -20, -5), v('c2', -20, 5), v('c3', -30, 5)]),
+        one('B', [b], [v('p0', 0, -10), v('b1', 15, -10), v('b2', 15, 10), v('p1', 0, 10), v('e', 5, 0)]),
+      ],
+      getCalendar('gregorian'),
+    ),
   };
 
   it('A は削った数に入り、動かした数は C の 1 件', () => {

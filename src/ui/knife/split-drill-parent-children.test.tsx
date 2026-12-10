@@ -20,7 +20,7 @@ import { parentExisting, type ParentDecision } from '../../domain/affiliation/de
 import { planAffiliationTargets } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
+import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { drillRegion, toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
@@ -33,7 +33,6 @@ import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from
 import { executeSplit } from '../../domain/knife/split-geometry';
 import {
   checkConsistency,
-  INCONSISTENCY,
   manifestToProject,
   parseManifest,
   PARSE_OUTCOME,
@@ -53,11 +52,9 @@ import {
   createLiveAffiliationBinding,
   createLiveDrillBinding,
   createLiveKnifeBinding,
-  createVertexDeleteBinding,
 } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
-import { buildVertexDeletePlan } from '../vertex-delete';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -112,14 +109,9 @@ function countryWithStates(): DomainProject {
 
 // --- 見る部品 ---------------------------------------------------------------------------------
 
-/**
- * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
- * テスト（材料がその形）だけが渡す。
- */
-function incons(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): string[] {
+function incons(root: DomainProject): string[] {
   return checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map(
+    .inconsistencies.map(
     (i) =>
       `${i.detail}:${i.featureIds.map(String).join(',')}@${
         i.atTime === undefined || i.atTime === null ? '-' : String((i.atTime as { year: number }).year)
@@ -471,82 +463,6 @@ describe('穴あけで生まれた地物は、上位領域の下位領域の一�
     expect(childrenOf(done.state, 'B', 2000)).toEqual(['A', dd, hole]);
     expectSettled(done, [1500, 2000]);
   });
-});
-
-// GPT の審査 1 回目の指摘: 一覧を揃えるために上位領域の錨を新しい地物の年で割ると、その錨の中に書かれた別の
-// 下位領域の形もその年に写される。その後、前の年でその下位領域の形を変えると、変えた形が割った年で止まり、
-// その年から元の形に戻っていた。
-describe('一覧を揃えても、上位領域の錨の中に書かれた別の下位領域の形の編集は、後の年まで効く（F7 の審査）', () => {
-  /** 頂点の削除（画面の［頂点を削除］と同じ組み立てと確定の束ね）。 */
-  function deleteVertexAt(root: DomainProject, owner: string, vertex: string, year: number): DomainProject {
-    const t = Y(year);
-    const plan = buildVertexDeletePlan(
-      { getRoot: () => root, getTime: () => t },
-      { ownerFeatureId: fid(owner), vertexIds: new Set([asVertexId(vertex)]) },
-    );
-    if (plan === null) throw new Error('消せない');
-    let n = 0;
-    const res = createVertexDeleteBinding({
-      getRoot: () => root,
-      nextVertexId: () => asVertexId(`del-v${String((n += 1))}`),
-      nextRingId: () => asRingId(`del-r${String((n += 1))}`),
-    }).startProcess(createEditProposal(plan.featureId, t, plan.snapshot));
-    if (res.status !== PROCESS_STATUS.Committed) throw new Error(`process:${res.status}:${JSON.stringify(res).slice(0, 400)}`);
-    return res.state;
-  }
-
-  const vertexIdsOf = (root: DomainProject, id: string, year: number): string[] => {
-    const f = featureAt(root, id, year);
-    return f === undefined ? [] : referencedVertexIds(f).map(String);
-  };
-
-  /**
-   * 国 P の錨の中に州 B（屋根の頂点 `B-roof` を持つ五角形）が書かれている。面 A は自分の錨を持つ最上位で、
-   * 1500 年に所属変更で P の下へ入れる（A は自分の錨のまま）。
-   */
-  function countryWithRoofedState(): DomainProject {
-    const corners: ReadonlyArray<readonly [string, number, number]> = [
-      ['B-0', 12, 0],
-      ['B-1', 22, 0],
-      ['B-2', 22, 10],
-      ['B-roof', 17, 13],
-      ['B-3', 12, 10],
-    ];
-    const vertices = corners.map(([id, lon, lat]) => createVertex(asVertexId(id), createCoordinate(lon, lat)));
-    const b = createLeafFeature(
-      fid('B'),
-      createBasicAttributes('B', 0, 1),
-      PIECE_COLOR,
-      createShape([createTerritoryRing(asRingId('r-B'), vertices.map((v) => v.id))]),
-      { parentId: fid('P') },
-    );
-    const a = leafTile('A', 0, 0, 10, 10);
-    const root = project([
-      hist('P', [[0, null, [aggregate('P', ['B']), b], vertices]]),
-      hist('A', [[0, null, [a.feature], a.vertices]]),
-    ]);
-    return reparent(root, 1500, ['A'], parentExisting(fid('P')));
-  }
-
-  const operations: ReadonlyArray<readonly [string, (s: DomainProject) => Done]> = [
-    ['穴あけ', (s) => drill(s, 'A', 2000, 2, 2)],
-    ['分割', (s) => split(s, 'A', 2000, 5)],
-  ];
-  for (const [label, operate] of operations) {
-    it(`A を 2000 年に${label}した後、1750 年に B の頂点を削除しても、2000 年に頂点が戻らない`, () => {
-      const s = countryWithRoofedState();
-      expect(incons(s, { besidesPlacement: true })).toEqual([]);
-      const done = operate(s);
-      expect(childrenOf(done.state, 'P', 2000)).toEqual([...(childrenOf(s, 'P', 2000) ?? []), String(done.createdIds[0])]);
-      expectSettled(done, [1500, 2000]);
-      const after = deleteVertexAt(done.state, 'B', 'B-roof', 1750);
-      expect(vertexIdsOf(after, 'B', 1750)).not.toContain('B-roof');
-      expect(vertexIdsOf(after, 'B', 2000)).not.toContain('B-roof');
-      expect(vertexIdsOf(after, 'B', 3000)).not.toContain('B-roof');
-      expect(vertexIdsOf(after, 'B', 1000)).toContain('B-roof');
-      expect(incons(after, { besidesPlacement: true })).toEqual([]);
-    });
-  }
 });
 
 // --- B77: 分割・穴あけで新しくできた地物は、元の地物と一緒に終わる -------------------------------------

@@ -30,7 +30,7 @@ import {
   type MergeLaterAnchors,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import { checkConsistency, INCONSISTENCY, projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { checkConsistency, projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
@@ -113,14 +113,9 @@ function childIdsAt(root: DomainProject, id: string, year: number): string[] {
   return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
 }
 
-/**
- * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
- * テスト（材料がその形）だけが渡す。
- */
-function inconsistenciesOf(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): unknown[] {
+function inconsistenciesOf(root: DomainProject): unknown[] {
   return checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
+    .inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
 }
 
 function idPorts(): MergeIdPorts {
@@ -206,27 +201,6 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
     expect(byIdAt(next, 3500).get('P')?.attributes.name).toBe('後の P');
     expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
     // 結合した年より前の記録は元のまま。
-    expect(parentAt(next, 3199, 'P')).toBe('N');
-  });
-
-  it('州 P・Q が自分の錨を持たず、国 N の錨の中にだけ書かれている形: N の 3500 年の錨に書かれていた P・Q の姿が、P・Q 自身の錨として残る', () => {
-    const root = project([
-      hist('N', [
-        [0, null, [nAgg, p.feature, q.feature], [...p.vertices, ...q.vertices]],
-        [3500, null, [nLater, renamed(p.feature, '後の P'), q.feature], [...p.vertices, ...q.vertices]],
-      ]),
-      r0,
-      s0,
-    ]);
-    expect(inconsistenciesOf(root, { besidesPlacement: true })).toEqual([]);
-    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({ N: [3500] });
-    const next = mergeAt(root, 3200, ['N', 'R']);
-    expect(inconsistenciesOf(next, { besidesPlacement: true })).toEqual([]);
-    expect(presentAt(next, 3500, ['N'])).toEqual([]);
-    expect(parentAt(next, 3500, 'P')).toBe('RES1');
-    expect(parentAt(next, 3500, 'Q')).toBe('RES1');
-    expect(byIdAt(next, 3500).get('P')?.attributes.name).toBe('後の P');
-    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
     expect(parentAt(next, 3199, 'P')).toBe('N');
   });
 
@@ -428,23 +402,6 @@ describe('後の年の錨の年から、同じ地物として再び現れる: �
     expect(childIdsAt(next, 'RES1', 3500)).toEqual(['S']);
     // 国 R は後の年の錨を持たないので、結合した年で終わる。
     expect(presentAt(next, 3500, ['R'])).toEqual([]);
-  });
-
-  it('州 P・Q が国 N の錨の中にだけ書かれている形も同じ', () => {
-    const root = project([
-      hist('N', [
-        [0, null, [nAgg, p.feature, q.feature], [...p.vertices, ...q.vertices]],
-        [3500, null, [nLater, renamed(p.feature, '後の P'), q.feature], [...p.vertices, ...q.vertices]],
-      ]),
-      r0,
-      s0,
-    ]);
-    const next = mergeAt(root, 3200, ['N', 'R'], REAPPEAR);
-    expect(inconsistenciesOf(next)).toEqual([]);
-    expect(parentAt(next, 3499, 'P')).toBe('RES1');
-    expect(parentAt(next, 3500, 'P')).toBe('N');
-    expect(byIdAt(next, 3500).get('P')?.attributes.name).toBe('後の P');
-    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['S']);
   });
 
   it('国 N だけが 3500 年からの錨を持ち、州 P・Q には無い形: N の 3500 年の錨に書かれた P・Q も、その年から N の下に戻る', () => {

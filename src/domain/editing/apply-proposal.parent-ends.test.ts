@@ -28,10 +28,10 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { shareCorners } from '../deletion/fixtures';
+import { eachInOwnSeries, shareCorners } from '../deletion/fixtures';
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
+import { checkConsistency } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
@@ -127,7 +127,7 @@ function project(): DomainProject {
  * G（と中の P・C）は [3400, 3600) と [3700, 無期限) の 2 区間 ―― 3600 年で終わり 3700 年に再び現れる。
  * A・B は 3000 年から無期限。
  */
-function projectWithResidentParent(): DomainProject {
+function projectWithNestedParent(): DomainProject {
   const a = square('A', 0);
   const b = square('B', 10, undefined, [a]);
   const c = square('C', 40, 'P');
@@ -138,19 +138,23 @@ function projectWithResidentParent(): DomainProject {
   const snapshot = (tag: string) =>
     createAnchor(asAnchorId(`G-anc-${tag}`), createAnchorSnapshot([g, p, c.feature], createVertexStore(c.vertices)));
   return {
-    histories: [
-      history('A', [a.feature], a.vertices, 3000, null),
-      history('B', [b.feature], b.vertices, 3000, null),
-      {
-        featureId: asFeatureId('G'),
-        series: {
-          entries: [
-            createAnchorEntry(snapshot('1'), timePointYear(3400), timePointYear(PARENT_END)),
-            createAnchorEntry(snapshot('2'), timePointYear(REAPPEAR), null),
-          ],
+    // G の錨に P・C を並べて書き、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）へ写す。
+    histories: eachInOwnSeries(
+      [
+        history('A', [a.feature], a.vertices, 3000, null),
+        history('B', [b.feature], b.vertices, 3000, null),
+        {
+          featureId: asFeatureId('G'),
+          series: {
+            entries: [
+              createAnchorEntry(snapshot('1'), timePointYear(3400), timePointYear(PARENT_END)),
+              createAnchorEntry(snapshot('2'), timePointYear(REAPPEAR), null),
+            ],
+          },
         },
-      },
-    ],
+      ],
+      calendar,
+    ),
     settings: {
       calendarId: 'gregorian',
       gridSpacingDeg: 10,
@@ -261,12 +265,11 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
 
 // 親が途切れて再び現れる形（審査の 2 回目の指摘）。「○年に終わったことにする」の既存の動きは
 // 「再び現れた年からは下位領域は元の所属に戻る（子の居ない殻を作らない）」なので、ここも
-// 居ない区間 [3600, 3700) だけ最上位にし、3700 年からは親へ戻る。親が自分の系列を持たず祖父の
-// 錨に居候していても、再び現れた年の親の子の並びに移した地物が載っていなければならない
-// （載らないと読み込みの検査が「子の並びの食い違い」と言う）。
-describe('親が途切れて再び現れ、しかも親が祖父の錨に居候している', () => {
+// 居ない区間 [3600, 3700) だけ最上位にし、3700 年からは親へ戻る。親が祖父の下に居ても、再び現れた年の
+// 親の子の並びに移した地物が載っていなければならない（載らないと読み込みの検査が「子の並びの食い違い」と言う）。
+describe('親が途切れて再び現れ、しかも親が祖父の下に居る', () => {
   it('所属変更: 居ない区間だけ最上位、再び現れた年からは親へ戻り、親の子の並びにも載る', () => {
-    const root = projectWithResidentParent();
+    const root = projectWithNestedParent();
     const features = featuresAtYear(root, AT);
     const r = buildAffiliationProposal(features, asFeatureId('A'), parentExisting(asFeatureId('P')), {
       idState: createIdGeneratorState(0, 0),
@@ -288,16 +291,11 @@ describe('親が途切れて再び現れ、しかも親が祖父の錨に居候�
     expect(childIdsAt(next, asFeatureId('G'), REAPPEAR)).toEqual([asFeatureId('P')]);
 
     const report = checkConsistency(next, calendar);
-    // 材料は上位領域の歴史の錨の中に下位領域を書いた形（この題の形）なので、置き場の検出（B58）は数えない。
-    expect(
-      report.inconsistencies
-        .filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-        .map((i) => `${i.kind}:${i.detail ?? ''}`),
-    ).toEqual([]);
+    expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
   });
 
   it('結ぶ: 結んだ地物も、居ない区間だけ最上位で、再び現れた年の親の子の並びに載る', () => {
-    const root = projectWithResidentParent();
+    const root = projectWithNestedParent();
     const features = featuresAtYear(root, AT);
     let n = 0;
     const ids = {
@@ -324,12 +322,7 @@ describe('親が途切れて再び現れ、しかも親が祖父の錨に居候�
     expect(startsOf(next, resultId).filter((y) => y === PARENT_END || y === REAPPEAR)).toEqual([]);
     expect(childIdsAt(next, asFeatureId('P'), REAPPEAR)).toContain(resultId);
     const report = checkConsistency(next, calendar);
-    // 材料は上位領域の歴史の錨の中に下位領域を書いた形（この題の形）なので、置き場の検出（B58）は数えない。
-    expect(
-      report.inconsistencies
-        .filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-        .map((i) => `${i.kind}:${i.detail ?? ''}`),
-    ).toEqual([]);
+    expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
   });
 });
 
@@ -407,7 +400,7 @@ describe('親が後の年に居なくなる予告（B146）', () => {
   });
 
   it('途切れて再び現れる親は、居ない区間の始まりと再び現れる年を言う', () => {
-    const root = projectWithResidentParent();
+    const root = projectWithNestedParent();
     const absence = upcomingParentAbsence(
       root.histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar,
     );

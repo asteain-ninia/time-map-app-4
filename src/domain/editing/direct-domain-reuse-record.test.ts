@@ -563,19 +563,18 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
   const directDomainOfPAt = (root: DomainProject, year: number) =>
     effectiveStateAt(root, Y(year), calendar).features.find((f) => isDirectDomainLeaf(f) && f.parentId === P);
 
-  // 審査の指摘 1: D は 1000〜2500 年に自分の系列で P の直轄領、3500 年からは Q の錨の中に Q の子として居る。
-  describe('使い回す候補が、後の年にほかの地物の錨の中に居る', () => {
-    /** 材料は D の記録を Q の歴史の錨の中にも書いた形（この題の形）なので、置き場の検出（B58）は数えない。 */
-    const othersThanPlacement = (root: DomainProject) =>
-      checkConsistency(root, calendar).inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries);
+  // 審査の指摘 1: D は 1000〜2500 年に P の直轄領、3500 年からは Q の子（どちらも D の自分の歴史の錨。直す前は、
+  // 3500 年からの記録が Q の歴史の錨の中に書かれた形で見つかった）。
+  describe('使い回す候補が、後の年にほかの上位領域の下に居る', () => {
+    const othersThanPlacement = (root: DomainProject) => checkConsistency(root, calendar).inconsistencies;
     function histories(xParent?: FeatureId, xStart = 3000): FeatureHistory[] {
       const [p, d] = parentAndRenamedDirectDomain();
       const movedD = rect('D', '移った領', [50, 0, 90, 20], AUTO, { parentId: Q });
       const x = faceX(xParent);
       return [
         p!,
-        d!,
-        { featureId: Q, series: { entries: [entry('Q', [aggregateQ([D]), movedD.feature], movedD.vertices, 3500, null)] } },
+        { featureId: D, series: { entries: [...d!.series.entries, entry('D', [movedD.feature], movedD.vertices, 3500, null)] } },
+        { featureId: Q, series: { entries: [entry('Q', [aggregateQ([D])], [], 3500, null)] } },
         { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, xStart, null)] } },
       ];
     }

@@ -40,7 +40,6 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import {
   applyRepair,
   checkConsistency,
-  INCONSISTENCY,
   detectUnsharedSeamInconsistencies,
   manifestToProject,
   repairOptionsFor,
@@ -154,13 +153,6 @@ function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<Domai
 
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
-
-/** {@link loadIssues} のうち、置き場の検出（B58）を除いたもの。上位領域の歴史の錨の中に下位領域を書いた形を
- * 題にしたテスト（材料がその形）だけが使う。 */
-const loadIssuesBesidesPlacement = (root: DomainRoot): readonly string[] =>
-  checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map((i) => `${i.kind}:${i.detail ?? ''}`);
 
 /** 保存して読み直したもの。 */
 function reopenedOf(root: DomainRoot): DomainRoot {
@@ -438,33 +430,34 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(loadIssues(two)).toEqual([]);
   });
 
-  it('自分の系列を持たない（集約地物の錨に居候している）末端の中に描く: 実データの州の形。検査は何も言わない', () => {
+  it('上位領域の下に居る末端の中に描く（上位領域も末端も自分の歴史の錨を持つ。開いた後の実データの州の形）。検査は何も言わない', () => {
     const G = asFeatureId('G');
     const p = face('P', PARENT_BOX, 0, G);
     const g = createAggregateFeature(G, createBasicAttributes('G', 0, 0), COLOR, [P]);
     const root0 = project([
       {
         featureId: G,
+        series: { entries: [createAnchorEntry(createAnchor(asAnchorId('a-G-0'), { features: [g], vertices: createVertexStore([]) }), Y(0))] },
+      },
+      {
+        featureId: P,
         series: {
           entries: [
-            createAnchorEntry(
-              createAnchor(asAnchorId('a-G-0'), { features: [g, p.feature], vertices: createVertexStore(p.vertices) }),
-              Y(0),
-            ),
+            createAnchorEntry(createAnchor(asAnchorId('a-P-0'), { features: [p.feature], vertices: createVertexStore(p.vertices) }), Y(0)),
           ],
         },
       },
     ]);
-    expect(loadIssuesBesidesPlacement(root0)).toEqual([]);
+    expect(loadIssues(root0)).toEqual([]);
     const one = add(root0, face('C1', C1_BOX, 100, P), 100).state;
     expect(kindAt(one, P, 50)).toBe(FEATURE_KIND.Leaf);
     expect(childrenOfAt(one, P, 100)).toEqual(['C1', 'P 直轄領'].sort());
     expect(childrenOfAt(one, G, 100)).toEqual(['P']);
-    expect(loadIssuesBesidesPlacement(one)).toEqual([]);
+    expect(loadIssues(one)).toEqual([]);
     const two = add(one, face('C2', C2_BOX, 100, P), 100).state;
     expect(childrenOfAt(two, P, 100)).toEqual(['C1', 'C2', 'P 直轄領'].sort());
-    expect(loadIssuesBesidesPlacement(two)).toEqual([]);
-    expect(loadIssuesBesidesPlacement(reopenedOf(two))).toEqual([]);
+    expect(loadIssues(two)).toEqual([]);
+    expect(loadIssues(reopenedOf(two))).toEqual([]);
   });
 
   it('同じ形を「足しただけ」で保存して読み込みの修復を勧められるまま当てた結果と、親と直轄領の面積が年ごとに同じ', () => {

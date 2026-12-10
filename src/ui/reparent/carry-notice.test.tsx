@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { CARRY_DESTINATION } from '../../domain/affiliation/parent-carry';
-import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -15,7 +15,10 @@ import { REPARENT_STRINGS } from './strings';
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
 
-/** 国 N（州 P・Q）が 0 年・3500 年に記録を持ち、Q だけ 3700 年に国 D へ移っている。国 D（州 D1）。 */
+/**
+ * 国 N（州 P・Q）が 0 年・3500 年に記録を持ち、Q だけ 3700 年に国 D へ移っている。国 D（州 D1）。どの地物も自分の
+ * 歴史の錨を持つ（国の錨に並べて書き、州ごとの歴史の錨へ写す）。
+ */
 function histories(): readonly FeatureHistory[] {
   const p = leafTile('P', 0, 0, 10, 10, 'N');
   const q = leafTile('Q', 10, 0, 10, 10, 'N');
@@ -23,7 +26,7 @@ function histories(): readonly FeatureHistory[] {
   const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
   const n = (kids: string[]) => aggregate('N', kids);
   const vertices = [...p.vertices, ...q.vertices];
-  return [
+  return eachInOwnSeries([
     {
       featureId: fid('N'),
       series: {
@@ -47,7 +50,7 @@ function histories(): readonly FeatureHistory[] {
         ],
       },
     },
-  ];
+  ], calendar);
 }
 
 describe('reparentCarryNotice', () => {

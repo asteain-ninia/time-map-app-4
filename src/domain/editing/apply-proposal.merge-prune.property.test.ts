@@ -18,6 +18,7 @@ import fc from 'fast-check';
 import { applyAddProposal, applyMergeProposal } from './apply-proposal';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { parentNone, propertyNew } from '../merge/decision';
+import { eachInOwnSeries } from '../deletion/fixtures';
 import { makeIdPorts } from '../merge/fixtures';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -169,9 +170,9 @@ describe('A5 merge snapshot prune — leaf-only chain (step-4 neighbour remap + 
 });
 
 // ---------------------------------------------------------------------------
-// Deterministic: merge two child leaves that live INSIDE their aggregate's snapshot
-// (step-1 removeFeatureAtTime must drop the folded children's private vertices from the
-// aggregate snapshot instead of leaving them as orphans — the exact f170 症状).
+// Deterministic: merge two child leaves of one aggregate (step-1 removeFeatureAtTime must drop the folded
+// children's private vertices instead of leaving them as orphans — the f170 症状). 材料は集約地物の錨に子を並べて
+// 書き、子ごとの自分の歴史の錨へ写してから結ぶ（ファイルを開いた後の形。B58）。
 // ---------------------------------------------------------------------------
 
 describe('A5 merge snapshot prune — folding aggregate children (step-1 delete orphan)', () => {
@@ -210,15 +211,13 @@ describe('A5 merge snapshot prune — folding aggregate children (step-1 delete 
       [childA.id, childB.id],
     );
 
-    // ONE history whose snapshot carries the aggregate AND both children (+ all vertices):
-    // this is the persistence shape `[...children, agg]` the merge folds children out of.
     const store = createVertexStore([...va, ...vb]);
     const snap = createAnchorSnapshot([childA, childB, aggregate], store);
     const history: FeatureHistory = {
       featureId: aggId,
       series: { entries: [createAnchorEntry(createAnchor(asAnchorId('agg-anc'), snap), T0, null)] },
     };
-    const root: DomainProject = { ...emptyProject(), histories: [history] };
+    const root: DomainProject = { ...emptyProject(), histories: eachInOwnSeries([history], calendar) };
     assertAllSnapshotsLean(root, 'baseline (aggregate + 2 children)');
 
     const built = buildMergeProposal({
@@ -279,7 +278,7 @@ describe('A5 merge snapshot prune — aggregate-only merge (step-2 survived rewr
     const allVertices = [...A.vertices, ...B.vertices];
     const store = createVertexStore(allVertices);
 
-    // Seed each aggregate as its own history whose snapshot holds [child, agg] + child verts.
+    // Seed each aggregate with [child, agg] + child verts, then move each child to its own history (B58).
     let root = emptyProject();
     for (const { features, verts, aggId } of [
       { features: A.features, verts: A.vertices, aggId: A.aggId },
@@ -292,6 +291,7 @@ describe('A5 merge snapshot prune — aggregate-only merge (step-2 survived rewr
       };
       root = { ...root, histories: [...root.histories, history] };
     }
+    root = { ...root, histories: eachInOwnSeries(root.histories, calendar) };
     assertAllSnapshotsLean(root, 'baseline (two aggregates)');
 
     const built = buildMergeProposal({

@@ -21,7 +21,7 @@ import {
 } from '../../domain/affiliation/decision';
 import { createBasicAttributes } from '../../domain/attributes';
 import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
-import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../../domain/deletion/fixtures';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
 import type { Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
@@ -34,17 +34,13 @@ import {
   type MergeProposal,
 } from '../../domain/merge/index';
 import { MERGE_LATER_ANCHORS, PROPERTY_DECISION, type MergeLaterAnchors } from '../../domain/merge/decision';
-import { checkConsistency, INCONSISTENCY, type DomainProject, type Inconsistency, type FeatureHistory } from '../../domain/persistence/index';
+import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
-
-/** 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にしたテスト（材料がその形）だけが使う。 */
-const besidesPlacement = (list: readonly Inconsistency[]): readonly Inconsistency[] =>
-  list.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries);
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -60,9 +56,13 @@ function own(id: string, records: ReadonlyArray<readonly [number, Feature, reado
   };
 }
 
+/**
+ * 材料のプロジェクト。上位領域の錨に下位領域を並べて書いた材料も、下位領域ごとの歴史の錨へ写す（どの地物も自分の
+ * 歴史の錨を持つ形。ファイルを開いた後の形。B58）。
+ */
 function project(histories: readonly FeatureHistory[]): DomainProject {
   return {
-    histories,
+    histories: eachInOwnSeries(histories, calendar),
     settings: {
       calendarId: 'gregorian',
       gridSpacingDeg: 10,
@@ -280,30 +280,6 @@ describe('結ぶ: 下位領域を全て失った上位領域は、下位領域�
     expect(at3500.get('X')?.parentId).toBe(fid('A'));
     expect(at3500.get('A')?.parentId).toBe(fid('F'));
     expect(at3500.has('F')).toBe(true);
-  });
-
-  it('郡 X1 が州 X の記録の中にある（自分の系列を持たない）形でも、3200 年より前の X と X1 は元のまま残る', () => {
-    const xWithX1: FeatureHistory = {
-      featureId: fid('X'),
-      series: {
-        entries: [
-          createAnchorEntry(
-            anchorOf('anc-X-0', [aggregate('X', ['X1'], 'A'), x1.feature], x1.vertices),
-            Y(0),
-            null,
-          ),
-        ],
-      },
-    };
-    const root = project(union([xWithX1]).histories.filter((h) => h.featureId !== fid('X1')));
-    expect(besidesPlacement(checkConsistency(root, calendar).inconsistencies)).toEqual([]);
-    const next = mergeAt3200(root);
-    expect(besidesPlacement(checkConsistency(next, calendar).inconsistencies)).toEqual([]);
-    expect(presentAt(next, 3200, ['X', 'A', 'F', 'X1'])).toEqual([]);
-    const at3199 = byIdAt(next, 3199);
-    expect(at3199.get('X1')?.parentId).toBe(fid('X'));
-    expect(at3199.get('X')?.parentId).toBe(fid('A'));
-    expect(at3199.get('A')?.parentId).toBe(fid('F'));
   });
 
   it('集約地物どうしを結ぶ: 国 A のただ 1 つの下位領域の州 X と、国 B の州 Y を結ぶと、国 A と連合 F が居なくなる', () => {
@@ -677,8 +653,7 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
 });
 
 /**
- * 連合 F の記録に、国 P（郡 C・E）と F 直下の郡 H が同居する形（P・C・E・H は自分の系列を持たない。読み込んだ
- * 実データの形）。最上位の郡 D は郡 C と隣り合う。3400 年に郡 C の形を離れた所へ描き直して（画面の形の編集と
+ * 連合 F の下に国 P（郡 C・E）と F 直下の郡 H（どれも自分の歴史の錨を持つ）。最上位の郡 D は郡 C と隣り合う。3400 年に郡 C の形を離れた所へ描き直して（画面の形の編集と
  * 同じ確定 `applyEditProposal`。頂点は新しく作る）、F に 3400 年からの記録を作る。
  */
 function unionSharingPWithMovedC(): DomainProject {
@@ -711,35 +686,23 @@ function unionSharingPWithMovedC(): DomainProject {
   );
 }
 
-/** `owner` の系列の、`year` 年に効いている記録に載っている地物。 */
-function featuresOfRecordAt(root: DomainProject, owner: string, year: number): string[] {
-  const h = root.histories.find((x) => x.featureId === fid(owner));
-  const r = h === undefined ? undefined : resolveAt(h.series, Y(year), calendar);
-  return r?.kind === 'present' ? r.entry.anchor.snapshot.features.map((f) => String(f.id)) : [];
-}
-
-/**
- * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
- * テスト（材料がその形）だけが渡す。
- */
-function inconsistenciesOf(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): unknown[] {
+function inconsistenciesOf(root: DomainProject): unknown[] {
   return checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map((i) => [i.detail, i.featureIds.map(String), i.atTime]);
+    .inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime]);
 }
 
-describe('結ぶ: 別の地物の記録に同居する結ぶ対象の元の上位領域は、子の並びが変わるときだけ自分の系列へ起こす', () => {
+describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）の子の並び（GPT の 4・5 回目の審査の形）', () => {
   it('3200 年に郡 C と郡 D を結合して最上位に置くと、結合した年で終わらせるので C の 3400 年の記録も無くなり、国 P の子の並びは E だけ', () => {
     const root = unionSharingPWithMovedC();
-    expect(inconsistenciesOf(root, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(root)).toEqual([]);
     const next = mergeAt3200(root, parentNone, [fid('C'), fid('D')]);
-    expect(inconsistenciesOf(next, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(next)).toEqual([]);
     expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
     expect(childIdsAt(next, 'P', 3400)).toEqual(['E']);
     expect(presentAt(next, 3400, ['C'])).toEqual([]);
   });
 
-  it('郡 C が自分の系列で 3250 年の記録を持つ形でも、結合した年で終わらせるなら、同居する P の子の並びは E だけ', () => {
+  it('郡 C が 3250 年の記録を持つ形でも、結合した年で終わらせるなら、P の子の並びは E だけ', () => {
     const cP = leafTile('C', 10, 0, 10, 10, 'P');
     const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
     const e = leafTile('E', 0, 20, 10, 10, 'P');
@@ -769,19 +732,19 @@ describe('結ぶ: 別の地物の記録に同居する結ぶ対象の元の上�
       ]),
       own('D', [[0, d.feature, d.vertices]]),
     ]);
-    expect(inconsistenciesOf(root, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(root)).toEqual([]);
     const next = mergeAt3200(root, parentNone, [fid('C'), fid('D')]);
-    expect(inconsistenciesOf(next, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(next)).toEqual([]);
     expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
     // 結合した年で終わらせるので、C の 3250 年の記録も無くなる（B218）。
     expect(childIdsAt(next, 'P', 3250)).toEqual(['E']);
   });
 
-  it('同居先の F を先に揃える形: 結合した年で終わらせると、C・X1 の後の記録は無くなり、検査が空', () => {
-    // 連合 F の記録に国 P と郡 E が同居し、P のもう 1 つの子の郡 C は自分の系列を持つ。F の直下に州 X（自分の系列）と、
+  it('連合 F の子の並びを揃えて F に錨ができる形: 結合した年で終わらせると、C・X1 の後の記録は無くなり、検査が空', () => {
+    // 連合 F の下に国 P、P の下に郡 E・C。F の直下に州 X（自分の系列）と、
     // その唯一の子の郡 X1。形の編集で C に 3250 年、X1 に 3350 年の記録を作り、どちらも離れた所へ描き直す。3200 年に
     // 隣り合う C と X1 を結んで最上位に置くと、州 X は 3200〜3350 年に居なくなり、F の子の並びを揃えると F に
-    // 3350 年の錨ができる。P はそのあとで起こすと、その錨まで写して 3350 年の錨を持ち、3300 年に C と最上位の郡 D を
+    // 3350 年の錨ができる。直す前は、F の記録の中に居た P をそのあとで起こすと、その錨まで写して 3350 年の錨を持ち、3300 年に C と最上位の郡 D を
     // 結ぶと、P の揃える範囲がその錨の手前で終わり、3350 年から child-parent-mismatch P,C と言っていた（GPT の
     // 5 回目の審査の指摘 1）。
     const cP = leafTile('C', 10, 0, 10, 10, 'P', [x1]);
@@ -818,36 +781,32 @@ describe('結ぶ: 別の地物の記録に同居する結ぶ対象の元の上�
       createEditProposal(fid('X1'), Y(3350), { feature: { ...x1Later.feature, id: fid('X1') }, vertices: x1Later.vertices }),
       calendar,
     );
-    expect(inconsistenciesOf(root, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(root)).toEqual([]);
     const first = mergeAt(root, 3200, parentNone, [fid('C'), fid('X1')]);
-    expect(inconsistenciesOf(first, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(first)).toEqual([]);
     // 結合した年で終わらせるので、C の 3250 年・X1 の 3350 年の記録も無くなり、州 X も戻らない（B218）。
     expect(childIdsAt(first, 'P', 3250)).toEqual(['E']);
     expect(presentAt(first, 3350, ['C', 'X1', 'X'])).toEqual([]);
   });
 });
 
-describe('結合: 後の年の錨の年から再び現れる地物の、別の地物の記録に同居する元の上位領域は、子の並びが変わるときだけ自分の系列へ起こす', () => {
+describe('結合: 後の年の錨の年から再び現れる地物の、元の上位領域（連合 F の下の国 P）の子の並び（GPT の 4・5 回目の審査の形）', () => {
   const REAPPEAR = MERGE_LATER_ANCHORS.Reappear;
 
-  it('3200 年に郡 C と郡 D を結合して最上位に置いても、C が 3400 年に戻るなら子の並びが変わらない国 P は F の記録に同居したまま', () => {
+  it('3200 年に郡 C と郡 D を結合して最上位に置き、C が 3400 年に戻るなら、P の子の並びも 3400 年に C を載せ直す', () => {
     const root = unionSharingPWithMovedC();
     const next = mergeAt(root, 3200, parentNone, [fid('C'), fid('D')], '', REAPPEAR);
-    expect(inconsistenciesOf(next, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(next)).toEqual([]);
     expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
     expect(childIdsAt(next, 'P', 3400)).toEqual(['C', 'E']);
     expect(byIdAt(next, 3400).get('C')?.parentId).toBe(fid('P'));
-    // P は自分の系列を持たず、3500 年にも F の記録に載っている（起こすと、F に同居したままの C・E を
-    // 「この年に終わったことにする」が子として数えず、P を終わらせた年から C・E が消えた P を指していた）。
-    expect(next.histories.some((h) => h.featureId === fid('P'))).toBe(false);
-    expect(featuresOfRecordAt(next, 'F', 3500)).toContain('P');
   });
 
-  it('同居先の F を先に揃えて F に錨ができても、後から起こす国 P はその錨を引き継がず、3300 年にもう一度結合しても検査が空', () => {
-    // 連合 F の記録に国 P と郡 E が同居し、P のもう 1 つの子の郡 C は自分の系列を持つ。F の直下に州 X（自分の系列）と、
+  it('連合 F の子の並びを揃えて F に錨ができても、国 P の子の並びはその錨で区切られず、3300 年にもう一度結合しても検査が空', () => {
+    // 連合 F の下に国 P、P の下に郡 E・C。F の直下に州 X（自分の系列）と、
     // その唯一の子の郡 X1。形の編集で C に 3250 年、X1 に 3350 年の記録を作り、どちらも離れた所へ描き直す。3200 年に
     // 隣り合う C と X1 を結合して最上位に置き、どちらも後の年の錨の年から再び現れるとすると、州 X は 3200〜3350 年に
-    // 居なくなり、F の子の並びを揃えると F に 3350 年の錨ができる。P がその錨まで写して持つと、3300 年に C と最上位の
+    // 居なくなり、F の子の並びを揃えると F に 3350 年の錨ができる。直す前は、F の記録の中に居た P がその錨まで写して持ち、3300 年に C と最上位の
     // 郡 D を結合したとき P の揃える範囲がその錨の手前で終わり、3350 年から child-parent-mismatch P,C と言っていた
     // （GPT の 5 回目の審査の指摘 1）。
     const cP = leafTile('C', 10, 0, 10, 10, 'P', [x1]);
@@ -884,13 +843,13 @@ describe('結合: 後の年の錨の年から再び現れる地物の、別の�
       createEditProposal(fid('X1'), Y(3350), { feature: { ...x1Later.feature, id: fid('X1') }, vertices: x1Later.vertices }),
       calendar,
     );
-    expect(inconsistenciesOf(root, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(root)).toEqual([]);
     const first = mergeAt(root, 3200, parentNone, [fid('C'), fid('X1')], '', REAPPEAR);
-    expect(inconsistenciesOf(first, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(first)).toEqual([]);
     expect(childIdsAt(first, 'P', 3250)).toEqual(['C', 'E']);
     expect(laterRecordsOf(first, 'P', 3350)).toEqual([]);
     const second = mergeAt(first, 3300, parentNone, [fid('C'), fid('D')], 'S', REAPPEAR);
-    expect(inconsistenciesOf(second, { besidesPlacement: true })).toEqual([]);
+    expect(inconsistenciesOf(second)).toEqual([]);
     expect(childIdsAt(second, 'P', 3300)).toEqual(['E']);
     expect(childIdsAt(second, 'P', 3350)).toEqual(['E']);
   });
@@ -940,11 +899,11 @@ describe('結合: B246 の例 1（前の結合が割った錨を、次の結合�
   ] as const) {
     it(`${label}: 2 回目の結合の後も読み込みの検査が空で、Y は 3300 年から P の子の並びに載らない`, () => {
       const root = b246Example1();
-      expect(inconsistenciesOf(root, { besidesPlacement: true })).toEqual([]);
+      expect(inconsistenciesOf(root)).toEqual([]);
       const first = mergeAt(root, 3200, parentNone, [fid('C'), fid('D1')], '', laterAnchors);
-      expect(inconsistenciesOf(first, { besidesPlacement: true })).toEqual([]);
+      expect(inconsistenciesOf(first)).toEqual([]);
       const second = mergeAt(first, 3300, parentNone, [fid('Y'), fid('D2')], 'S', laterAnchors);
-      expect(inconsistenciesOf(second, { besidesPlacement: true })).toEqual([]);
+      expect(inconsistenciesOf(second)).toEqual([]);
       expect(childIdsAt(second, 'P', 3300)).toEqual(['E']);
       expect(childIdsAt(second, 'P', 3400)).toEqual(
         laterAnchors === MERGE_LATER_ANCHORS.Reappear ? ['C', 'E'] : ['E'],

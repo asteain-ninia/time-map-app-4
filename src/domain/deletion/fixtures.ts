@@ -1,6 +1,7 @@
 // U31 deletion — shared test fixtures (教訓 5.39: build via real factories, not
 // hand-written literals). Consumed only by *.test.ts files.
 
+import { materializeOwnSeries } from '../affiliation/materialize';
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
@@ -12,6 +13,7 @@ import {
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
+import type { Calendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
@@ -168,6 +170,22 @@ export function history(owner: string, specs: readonly EntrySpec[]): FeatureHist
       })),
     },
   };
+}
+
+/**
+ * 上位領域の歴史の錨の中に書いた下位領域を、錨 1 本ずつ、その下位領域の自分の歴史の錨へ写した形（ファイルを開いた
+ * 後と同じ「置き場は 1 通り」の形。B58）。写し方は錨の区切りをそのまま保ち、開くときの揃える処理と違って、同じ中身の
+ * 錨を畳まない（材料が「後の年に記録がある」形を、自分の歴史の錨の後の年の錨として残すため）。単体の材料を組むときに、
+ * 上位領域の錨へ並べて書いてから通す。
+ */
+export function eachInOwnSeries(histories: readonly FeatureHistory[], calendar: Calendar): FeatureHistory[] {
+  const guests = new Set<FeatureId>();
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) if (f.id !== h.featureId) guests.add(f.id);
+    }
+  }
+  return [...materializeOwnSeries(histories, guests, calendar).histories];
 }
 
 /** 種から決まる乱数（mulberry32）。 */
