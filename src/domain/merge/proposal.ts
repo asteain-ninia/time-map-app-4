@@ -56,7 +56,9 @@ import { type WorldCoordinate } from '../coordinate';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
 import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
+import { affiliationRejectMessage } from '../affiliation/messages';
 import { aggregatesEmptiedByMove } from '../affiliation/emptied-parents';
+import { mergeParentVerdict } from './candidates';
 import {
   MERGE_LATER_ANCHORS,
   PROPERTY_DECISION,
@@ -163,11 +165,14 @@ export interface MergeRejected {
    * 機械可読な拒否種別。事前条件由来 ({@link MergeRejectKind}) に加え、組み立て段階で
    * 起きうる拒否をここに並べる。`'long-edge'` は「1 辺で経度 180 度以上を渡る辺」ができた
    * 場合 (N-51 / 技術方針 §6.8) — 保存形式が表現できない形なので確定させない。
+   * `'parent'` は結果地物の上位領域にできない地物を選んだ場合 (点情報・線情報・直轄領・結合対象の下位領域。
+   * 候補の一覧と同じ述語 `mergeParentVerdict`。B249) — `detail.reason` に所属変更の拒否種別を持つ。
    */
   readonly kind:
     | MergeRejectKind
     | 'union-rejected'
     | 'long-edge'
+    | 'parent'
     | 'inherit-source'
     | 'hierarchy'
     | 'internal';
@@ -545,6 +550,20 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
   const uniqueTargets = [...new Set(targetIds)];
   const mergeKind = classifyMerge(forest, uniqueTargets);
 
+  // 結果地物の上位領域の確定前検証 (候補の一覧と同じ述語, 教訓 5.26。B249)。ダイアログの候補に出ない地物
+  // (点情報・線情報・直轄領・結合対象の下位領域) を、ダイアログを通らない呼び出しでも上位領域にしない。新しく作る
+  // 上位領域を既にある地物の下に置くときは、その置き場を見る。
+  const gainingParentId = mergeGainingParentId(parentDecision);
+  if (gainingParentId !== undefined) {
+    const parentVerdict = mergeParentVerdict(forest, uniqueTargets, gainingParentId);
+    if (!parentVerdict.ok) {
+      return reject('parent', affiliationRejectMessage(parentVerdict.reason), {
+        parentId: gainingParentId,
+        reason: parentVerdict.reason,
+      });
+    }
+  }
+
   // プロパティ実体化 (FR-52)。
   const propsResult = resolvePropertyDecision(byId, propertyDecision);
   if (!propsResult.ok) return propsResult.rejection;
@@ -559,7 +578,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
   // 結ぶ対象を失って下位領域を全て失う上位領域は、所属変更と同じく自動で消える（結果の地物を下位領域に
   // 得る既にある地物は空にならない）。押す前の板の予告も同じ 1 本で数える（教訓 5.26）。
   const emptied = new Set<FeatureId>(
-    aggregatesEmptiedByMove(features, uniqueTargets, mergeGainingParentId(parentDecision)),
+    aggregatesEmptiedByMove(features, uniqueTargets, gainingParentId),
   );
 
   const resultFeatureId = ids.nextFeatureId();
