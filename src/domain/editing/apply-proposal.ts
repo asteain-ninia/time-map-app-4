@@ -87,6 +87,7 @@ import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materia
 import {
   childrenToResyncAfterCut,
   parentsToResyncAfterCut,
+  parentsWithin,
   planEmptiedParents,
   planMergeEmptiedParents,
   recordWindowAt,
@@ -1743,7 +1744,12 @@ export function applyMergeProposal(
   // 6b. **消える地物を指したまま残る記録は、居ない年だけ所属を外す**（「この年に終わったことにする」で下位領域が
   // その年から最上位になるのと同じ扱い。B139）。手順 0b が結果地物へ引き継がなかった記録（消える地物の後の年の錨に
   // だけ居た下位領域、所属が一度変わってから戻った記録）が、居ない地物を指して残らないようにする。
-  const pointingAtEnding = idsPointingAtAfter(root.histories, deletedSet, anchorTime, calendar);
+  // 後の年の錨の年から再び現れる結合の主体自身も、上位領域がまだ居ない年は所属を外す（N が 3400 年に R の下へ戻り、R が
+  // 戻るのは 3500 年の形）。
+  const pointingAtEnding = [
+    ...idsPointingAtAfter(root.histories, deletedSet, anchorTime, calendar),
+    ...later.fates.flatMap((fate) => (fate.reappearsAt === null ? [] : [fate.featureId])),
+  ];
   if (pointingAtEnding.length > 0) histories = detachWhereParentAbsent(histories, pointingAtEnding, calendar);
 
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
@@ -1789,6 +1795,15 @@ export function applyMergeProposal(
       calendar,
     );
     if (within.length > 0) syncChild(oldParentId, targetId, within);
+  }
+  // 結ぶ対象が、居なくなる区間の中の後の年の錨で指していた上位領域（3400 年に上位領域 Q の下へ入る郡 X）も、その区間の
+  // 分だけ結ぶ対象の出入りを揃える（計画の起点と同じ `parentsWithin`）。
+  for (const targetId of snapshot.targetIds) {
+    const planned = later.leaving.get(targetId);
+    if (planned === undefined) continue;
+    for (const laterParentId of parentsWithin(root.histories, targetId, planned, calendar)) {
+      if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
+    }
   }
   // 一部の子だけを揃える上位領域は、**揃えて子の並びが変わるときだけ**自分の系列へ起こす。別の地物の記録に
   // 同居している上位領域（連合 F の記録の国 P）を、変わらないのに起こすと、全部の年の記録が F から抜けて新しい

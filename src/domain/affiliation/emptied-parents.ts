@@ -212,6 +212,9 @@ export function planMergeEmptiedParents(
         ? resolved.entry.anchor.snapshot.features.find((f) => f.id === targetId)?.parentId
         : undefined;
     if (parentId !== undefined) roots.push(parentId);
+    // 居なくなる区間の中の後の年の錨で指していた上位領域も見る（3400 年の錨で上位領域 Q の下へ入る郡 X を結合した年で
+    // 終わらせると、Q はその年から X を失う）。
+    for (const laterParentId of parentsWithin(histories, targetId, planned, calendar)) roots.push(laterParentId);
   }
   const untouched = new Set<FeatureId>(targetIds);
   return planEmptiedParentsOf(
@@ -243,6 +246,28 @@ export function recordWindowAt(
   // 探し方の最後の段（その年にはどこにも居ないときの自分の系列）は、居ないものとして扱う。
   if (r.kind !== 'present' || !r.entry.anchor.snapshot.features.some((f) => f.id === featureId)) return undefined;
   return { start: at, end: effectiveEnd(entries, entries.indexOf(r.entry), calendar) };
+}
+
+/**
+ * `featureId` が、`intervals` と重なる記録で上位領域にしていた地物（見つけた順。重複なし）。結合で消える地物の居なくなる
+ * 区間で、それを下位領域に持っていた上位領域を数える（自動で消える上位領域の計画と、確定が子の並びを揃える相手）。
+ */
+export function parentsWithin(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureId[] {
+  const out = new Set<FeatureId>();
+  for (const h of histories) {
+    h.series.entries.forEach((entry, i) => {
+      const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+      if (self?.parentId === undefined || self.parentId === featureId || out.has(self.parentId)) return;
+      const record: TimeInterval = { start: entry.start, end: effectiveEnd(h.series.entries, i, calendar) };
+      if (intersectIntervals([record], intervals, calendar).length > 0) out.add(self.parentId);
+    });
+  }
+  return [...out];
 }
 
 /**

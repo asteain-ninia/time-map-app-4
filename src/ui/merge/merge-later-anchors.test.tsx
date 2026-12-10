@@ -511,3 +511,46 @@ describe('後の年の錨の年から、同じ地物として再び現れる: �
     expect(presentAt(result.state, 3500, ['L'])).toEqual(['L']);
   });
 });
+
+describe('結合: 審査の指摘（消える地物が後の年の錨で指していた上位領域・先に戻った地物の上位領域）', () => {
+  it('結合した年で終わらせる: 郡 X が 3400 年の錨で上位領域 Q の下へ移るなら、Q の 3400 年の下位領域からも X を外す', () => {
+    // 郡 X・D は 3200 年には最上位で隣り合う。郡 E は上位領域 Q の下。X は 3400 年に離れた所へ形を移し、Q の下へ入る。
+    const x = leafTile('X', 0, 0, 10, 10);
+    const d = leafTile('D', 10, 0, 10, 10);
+    const e = leafTile('E', 0, 40, 10, 10, 'Q');
+    const xLater = leafTile('Xb', 20, 40, 10, 10, 'Q');
+    const root = project([
+      hist('Q', [[0, null, [aggregate('Q', ['E'])], []], [3400, null, [aggregate('Q', ['E', 'X'])], []]]),
+      hist('E', [[0, null, [e.feature], e.vertices]]),
+      hist('X', [[0, null, [x.feature], x.vertices], [3400, null, [{ ...xLater.feature, id: fid('X') }], xLater.vertices]]),
+      hist('D', [[0, null, [d.feature], d.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    const next = mergeAt(root, 3200, ['X', 'D']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3400, ['X'])).toEqual([]);
+    expect(childIdsAt(next, 'Q', 3400)).toEqual(['E']);
+  });
+
+  it('再び現れる: 国 N が 3400 年に国 R の下へ戻り、R が戻るのは 3500 年なら、N は 3400〜3500 年だけ最上位になる', () => {
+    // N（郡 P）と R（郡 S）。N は 3400 年に R の下へ移る（R の 3400 年の錨は下位領域が加わっただけ）。R は 3500 年に改名する。
+    const pN = leafTile('P', 0, 0, 10, 10, 'N');
+    const sR = leafTile('S', 10, 0, 10, 10, 'R');
+    const root = project([
+      hist('N', [[0, null, [aggregate('N', ['P'])], []], [3400, null, [aggregate('N', ['P'], 'R')], []]]),
+      hist('P', [[0, null, [pN.feature], pN.vertices]]),
+      hist('R', [
+        [0, null, [aggregate('R', ['S'])], []],
+        [3400, null, [aggregate('R', ['S', 'N'])], []],
+        [3500, null, [renamed(aggregate('R', ['S', 'N']), '後の R')], []],
+      ]),
+      hist('S', [[0, null, [sR.feature], sR.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    const next = mergeAt(root, 3200, ['N', 'R'], MERGE_LATER_ANCHORS.Reappear);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3400, ['N', 'R'])).toEqual(['N']);
+    expect(parentAt(next, 3400, 'N')).toBeUndefined();
+    expect(parentAt(next, 3500, 'N')).toBe('R');
+  });
+});
