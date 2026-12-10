@@ -15,6 +15,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import {
   CREATE_TERMINAL,
@@ -138,7 +139,16 @@ function featureAt(root: DomainProject, id: string, year: number): Feature | und
   return featuresAt(root, Y(year)).find((f) => f.id === fid(id));
 }
 
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, id: string, year: number): string | undefined {
+  const slice = featuresAt(root, Y(year));
+  const f = slice.find((x) => x.id === fid(id));
+  const p = f === undefined ? undefined : effectiveParentId(f, new Set(slice.map((x) => x.id)));
+  return p === undefined ? undefined : String(p);
+}
+
+/** その年の記録に書かれた所属（読む側の読み替えをしない）。 */
+function rawParentAt(root: DomainProject, id: string, year: number): string | undefined {
   const p = featureAt(root, id, year)?.parentId;
   return p === undefined ? undefined : String(p);
 }
@@ -373,6 +383,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expect(parentAt(done.state, 'S', 1799)).toBe(RESULT);
     expect(parentAt(done.state, 'P', 1800)).toBeUndefined();
     expect(parentAt(done.state, 'S', 1800)).toBeUndefined();
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    expect(rawParentAt(done.state, 'P', 1800)).toBe(RESULT);
+    expect(rawParentAt(done.state, 'S', 1800)).toBe(RESULT);
     expect(spans(done.state, 'P')).toEqual(['0-']);
     expect(spans(done.state, 'S')).toEqual(['0-']);
     expectSettled(done, [1300, 1500, 1800]);
@@ -471,6 +484,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expect(childrenOf(done.state, 'U', 1300)).toEqual([RESULT, 'V']);
     expect(childrenOf(done.state, 'U', 1800)).toEqual(['V']);
     expect(parentAt(done.state, 'S', 1800)).toBeUndefined();
+    expect(rawParentAt(done.state, 'S', 1800)).toBe(RESULT);
     expectSettled(done, [1300, 1500, 1800]);
   });
 

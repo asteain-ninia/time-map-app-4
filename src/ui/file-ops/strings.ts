@@ -233,7 +233,8 @@ export const REPAIR_FLOW_TEXT = {
 export const REPAIR_DETAIL_TEXT = {
   topLevelMismatch: '最上位かどうかの印と、親の有無が食い違っています。',
   cycle: '親をたどると自分に戻ってきます。',
-  danglingParent: '親として指している地物が見つかりません。',
+  danglingParent: '上位領域として指している地物が、どの年にも存在しません。',
+  directDomainParentAbsent: '直轄領ですが、この年には上位領域が存在しません。',
   childParentMismatch: '下位領域の一覧と、各地物が指している親が食い違っています。',
   pointLineParent: '点情報か線情報を上位領域にしています（上位領域にできるのは面情報だけです）。',
   duplicateId: '同じ地物が複数あります。',

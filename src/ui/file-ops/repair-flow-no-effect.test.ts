@@ -60,7 +60,7 @@ function lonely(): DomainProject {
   ]);
 }
 
-/** 自分の系列では親が無いのに、別の錨の写しだけが居ない親 P を指す形（期間で外す修復は効かない）。 */
+/** 自分の系列では親が無いのに、別の錨の写しだけが、どの年にも存在しない親 P を指す形。 */
 function danglingCopy(): DomainProject {
   const c = leafTile('c', 0, 0, 10, 10);
   const copy = leafTile('c', 0, 0, 10, 10, 'P');
@@ -164,7 +164,7 @@ describe('効かない方法を既定にしない（B79）', () => {
     expect(row?.[0]).toBe(REPAIR_OPTION.RemoveEmptyAggregateIntervals);
   });
 
-  it('期間で親を外す修復が効かない形: 全部の年で外す方法が先頭になる', () => {
+  it('どの年にも存在しない親の行: 全部の年で外す方法が先頭（期間で外す方法は無い。B191 の段階 2）', () => {
     const p = danglingCopy();
     const rows = buildRepairRows(checkConsistency(p, CAL), { project: p, calendar: CAL });
     const row = rows.find((r) => r.inconsistency.detail === HIERARCHY_VIOLATION.DanglingParent);

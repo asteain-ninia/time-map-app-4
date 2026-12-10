@@ -24,6 +24,7 @@ import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createSeriesResolver, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { cutSeries, effectiveEnd, type TimeInterval } from '../affiliation/interval-edit';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/apply-proposal';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
@@ -484,7 +485,10 @@ export function deleteFeatureFromHistories(
     calendar,
   );
   if (swept === null) return null;
-  const out = settlePartlyVanished(prepared, swept, targetId, calendar);
+  // 掃除が上位領域の存在しない年まで参照を外すのは削除の対象だけで、連鎖で消える集約地物は、その集約地物が居る
+  // 時刻の束の中でしか外れない。その集約地物が存在しない年の記録がそれを指して残ると、どの年にも存在しない上位
+  // 領域を指す壊れた所属になる（B191）ので、最後に確定の側と同じ 1 本で外す。
+  const out = scrubReferencesToVanished(prepared, settlePartlyVanished(prepared, swept, targetId, calendar));
 
   // 母集合は「起こした後」の系列の持ち主。居候から独立した子は消えたのではなく生き残る。
   const baselineIds = new Set<FeatureId>(prepared.map((h) => h.featureId));

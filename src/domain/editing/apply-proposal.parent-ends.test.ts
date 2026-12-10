@@ -6,17 +6,18 @@
 // 3600 年以降に「A.parentId = P」だけが残り、読み込みの検査が「上位領域が居ない」
 // （dangling-parent）と言っていた。
 //
-// 決めた動き: **親が居ない区間では所属を外して最上位にする**。既存の動きに揃えた ――
-// 集約地物を「○年に終わったことにする」と下位領域はその年から最上位になり（B139）、読み込みの
-// 修復も「その年に居ない親を指している区間だけ所属を外す」（`repair.ts` の
-// DetachToTopLevelWithin）。同じ 1 本（`detachWhereParentAbsent`）を確定の経路でも通す。
+// 決めた動き: **親が居ない年は最上位と読む**（集約地物を「○年に終わったことにする」と下位領域はその年から
+// 最上位になる B139 と同じ見え方）。所有者の答え（2026-12-10。B191）で、記録の所属は P のまま書き、所属を外す
+// 歴史の錨は書かない。その年は読む側（`hierarchy/effective-parent.ts`）が最上位と読み、読み込みの検査も
+// 食い違いと言わない。下の `parentAt` は、その年の実効の上位領域を読む。
 
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../hierarchy/effective-parent';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { parentExisting } from '../affiliation/decision';
+import { parentExisting, parentNone } from '../affiliation/decision';
 import { upcomingParentAbsence } from '../affiliation/parent-carry';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
@@ -183,9 +184,16 @@ function verticesAtYear(root: DomainProject, year: number): Vertex[] {
   return out;
 }
 
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, id: FeatureId, year: number): FeatureId | undefined | 'absent' {
-  const f = featuresAtYear(root, year).find((x) => x.id === id);
-  return f === undefined ? 'absent' : f.parentId;
+  const slice = featuresAtYear(root, year);
+  const f = slice.find((x) => x.id === id);
+  return f === undefined ? 'absent' : effectiveParentId(f, new Set(slice.map((x) => x.id)));
+}
+
+/** 地物の自分の歴史の錨の始まりの年（所属を外す錨が増えていないかを見る）。 */
+function startsOf(root: DomainProject, id: FeatureId): readonly number[] {
+  return root.histories.find((h) => h.featureId === id)?.series.entries.map((e) => e.start.year) ?? [];
 }
 
 describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
@@ -211,6 +219,8 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
     expect(p?.kind === 'aggregate' && p.childIds.includes(asFeatureId('A'))).toBe(true);
     // 3000〜3500 年の所属（最上位）は変わらない。
     expect(parentAt(next, asFeatureId('A'), 3200)).toBeUndefined();
+    // 親が終わる年に、所属を外す歴史の錨はできない（B191-3）。
+    expect(startsOf(next, asFeatureId('A'))).not.toContain(PARENT_END);
 
     const report = checkConsistency(next, calendar);
     expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
@@ -241,6 +251,7 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
     expect(parentAt(next, resultId, AT)).toBe(asFeatureId('P'));
     expect(parentAt(next, resultId, PARENT_END)).toBeUndefined();
     expect(parentAt(next, resultId, 3700)).toBeUndefined();
+    expect(startsOf(next, resultId)).not.toContain(PARENT_END);
     const report = checkConsistency(next, calendar);
     expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
   });
@@ -267,6 +278,7 @@ describe('親が途切れて再び現れ、しかも親が祖父の錨に居候�
     expect(parentAt(next, asFeatureId('A'), AT)).toBe(asFeatureId('P'));
     expect(parentAt(next, asFeatureId('A'), PARENT_END)).toBeUndefined();
     expect(parentAt(next, asFeatureId('A'), REAPPEAR)).toBe(asFeatureId('P'));
+    expect(startsOf(next, asFeatureId('A')).filter((y) => y === PARENT_END || y === REAPPEAR)).toEqual([]);
     expect(childIdsAt(next, asFeatureId('P'), AT)).toContain(asFeatureId('A'));
     expect(childIdsAt(next, asFeatureId('P'), REAPPEAR)).toContain(asFeatureId('A'));
     expect(childIdsAt(next, asFeatureId('P'), REAPPEAR)).toContain(asFeatureId('C'));
@@ -302,9 +314,66 @@ describe('親が途切れて再び現れ、しかも親が祖父の錨に居候�
     expect(parentAt(next, resultId, AT)).toBe(asFeatureId('P'));
     expect(parentAt(next, resultId, PARENT_END)).toBeUndefined();
     expect(parentAt(next, resultId, REAPPEAR)).toBe(asFeatureId('P'));
+    expect(startsOf(next, resultId).filter((y) => y === PARENT_END || y === REAPPEAR)).toEqual([]);
     expect(childIdsAt(next, asFeatureId('P'), REAPPEAR)).toContain(resultId);
     const report = checkConsistency(next, calendar);
     expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
+  });
+});
+
+// 上位領域が存在しない年に、その下位領域どうしを結ぶ（B191 の計画の段階 3 の単体 6。B243 と同じ型の食い違いが
+// 新しく届かないかの見張り）。P は [3400, 3600) と [3700, 無期限)、下位領域 X・Y・C は 3400 年から無期限で P を指す。
+// P の居ない 3650 年に X と Y を結ぶ（上位領域なし）。
+describe('上位領域が存在しない年に、その下位領域どうしを結ぶ（B191）', () => {
+  it('P が戻る年の下位領域の一覧には結んで消えた X・Y が載らず、C だけが載る。検査は何も言わない', () => {
+    const x = square('X', 0, 'P');
+    const y = square('Y', 10, 'P');
+    const c = square('C', 40, 'P');
+    const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [
+      asFeatureId('X'),
+      asFeatureId('Y'),
+      asFeatureId('C'),
+    ]);
+    const base = project();
+    const root: DomainProject = {
+      ...base,
+      histories: [
+        {
+          featureId: asFeatureId('P'),
+          series: {
+            entries: [
+              createAnchorEntry(createAnchor(asAnchorId('P-a'), createAnchorSnapshot([p], createVertexStore([]))), timePointYear(3400), timePointYear(PARENT_END)),
+              createAnchorEntry(createAnchor(asAnchorId('P-b'), createAnchorSnapshot([p], createVertexStore([]))), timePointYear(REAPPEAR), null),
+            ],
+          },
+        },
+        history('X', [x.feature], x.vertices, 3400, null),
+        history('Y', [y.feature], y.vertices, 3400, null),
+        history('C', [c.feature], c.vertices, 3400, null),
+      ],
+    };
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    const at = 3650;
+    let n = 0;
+    const r = buildMergeProposal({
+      features: featuresAtYear(root, at),
+      vertices: createVertexStore(verticesAtYear(root, at)),
+      targetIds: [asFeatureId('X'), asFeatureId('Y')],
+      parentDecision: parentNone,
+      propertyDecision: propertyInherit(asFeatureId('X')),
+      ids: {
+        nextFeatureId: () => asFeatureId(`nf-${n++}`),
+        nextVertexId: () => asVertexId(`nv-${n++}`),
+        nextRingId: () => asRingId(`nr-${n++}`),
+      },
+    });
+    expect(r.status).toBe(MERGE_STATUS.Proposal);
+    if (r.status !== MERGE_STATUS.Proposal) return;
+    const next = applyMergeProposal(root, toMergeEditProposal(r.proposal, timePointYear(at)), calendar);
+    expect(childIdsAt(next, asFeatureId('P'), REAPPEAR)).toEqual([asFeatureId('C')]);
+    expect(childIdsAt(next, asFeatureId('P'), 3500)).toEqual([asFeatureId('X'), asFeatureId('Y'), asFeatureId('C')]);
+    expect(parentAt(next, r.proposal.resultFeatureId, REAPPEAR)).toBeUndefined();
+    expect(checkConsistency(next, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
   });
 });
 

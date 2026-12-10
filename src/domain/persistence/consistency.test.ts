@@ -14,6 +14,7 @@ import {
   type Inconsistency,
   type UiSettings,
 } from './index';
+import { HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT } from './consistency';
 import {
   CAL,
   DEFAULT_BASEMAP,
@@ -426,9 +427,9 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
   /**
    * A parent leaf that exists in [0,150) and a child leaf that exists in [0,300)
    * naming the parent as its parentId. AFTER t=150 the parent is gone but the
-   * child remains, so the child has a DANGLING parent in the [150,300) window —
-   * a topology violation that only manifests at/after the parent's END. The old
-   * sweep collected only START times (0) and never inspected the post-end window.
+   * child remains. The old sweep collected only START times (0) and never
+   * inspected the post-end window. 子は 150 年から最上位と読む（B191）ので食い違いでは
+   * なく、終わりの境を調べていることは、下の直轄領の形で確かめる。
    */
   function projectWithPostEndDanglingParent(): DomainProject {
     const parent = squareLeaf('pe-parent', '親', 0, 0, 10);
@@ -465,14 +466,53 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
     };
   }
 
-  it('detects a dangling-parent state that only exists after the parent end time', () => {
+  it('a child that still points at the ended parent is top-level after the end (B191), not a dangling parent', () => {
+    // 上位領域が終わった後の年に、終わった上位領域を指して残る子は、その年は最上位と読む（B191。食い違いではない）。
     const report = checkConsistency(projectWithPostEndDanglingParent(), CAL);
-    const dangling = report.inconsistencies.find(
-      (i) => i.kind === INCONSISTENCY.TreeTopology && i.detail === 'dangling-parent',
-    );
-    expect(dangling).toBeDefined();
-    // It is observed at the parent's END boundary (150), not only at start 0.
-    expect(dangling!.atTime).toEqual(timePointYear(150));
+    expect(report.inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology)).toEqual([]);
+  });
+
+  it('detects a direct domain whose parent is absent only after the parent end time (the END boundary is a slice)', () => {
+    // 直轄領は上位領域の土地の残りなので、上位領域が終わった後の年に残るのは食い違い（B191 の計画の D7・注 4）。
+    // 上位領域（集約地物）は [0,150)、印のある直轄領は [0, 終わりなし]。150 年は始まりでなく終わりの境だけ。
+    const domainBase = squareLeaf('pe-domain', '親 直轄領', 0, 0, 10);
+    const domain = createLeafFeature(domainBase.feature.id, domainBase.feature.attributes, COLOR, domainBase.feature.shape, {
+      parentId: asFeatureId('pe-agg'),
+      directDomain: true,
+    });
+    const agg = createAggregateFeature(asFeatureId('pe-agg'), createBasicAttributes('親', 0, 150), COLOR, [domain.id]);
+    const project: DomainProject = {
+      histories: [
+        {
+          featureId: asFeatureId('pe-agg'),
+          series: {
+            entries: [
+              createAnchorEntry(
+                createAnchor(asAnchorId('pe-agg-anc'), createAnchorSnapshot([agg], createVertexStore([]))),
+                timePointYear(0),
+                timePointYear(150),
+              ),
+            ],
+          },
+        },
+        {
+          featureId: domain.id,
+          series: {
+            entries: [
+              createAnchorEntry(
+                createAnchor(asAnchorId('pe-domain-anc'), createAnchorSnapshot([domain], createVertexStore(domainBase.vertices))),
+                timePointYear(0),
+                null,
+              ),
+            ],
+          },
+        },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const found = checkConsistency(project, CAL).inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology);
+    expect(found.map((i) => [i.detail, i.atTime])).toEqual([[HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT, timePointYear(150)]]);
   });
 });
 
