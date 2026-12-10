@@ -9,7 +9,11 @@
 //   `editFeatureInterval`）と、全部の年から削除（`deleteFeatureFromHistories`）
 // - 面の追加（`applyAddProposal` と、画面と同じ後始末 `settleParentAfterAdd`。面の中に描く形も）・形を無くす
 //   （`applyEditProposal` の削除の写し）・頂点の移動（`applyEditProposal`）
-// 確定は画面の関門（時刻・制約・重なり）を通さずに当てるので、画面が断る形も混ざる（調べる範囲は広い側）。
+// - 辺に頂点を追加（`edgeInsert`）・集約地物の移動・吸着の共有（`sharePair`）・重なりの解決の付け替え
+//   （`applyWeldSnap`）
+// - 画面と同じ確定の束ねを通るもの: 重なる面を追加して既存の面を削る側にする解決（削りの書き戻し。
+//   `createLiveAddBinding` の `applyResolutionsFor`）と、種別の一括の変更（`createBulkKindLabelCommandForRoot`）
+// 束ねを通るもの以外は、画面の関門（時刻・制約・重なり）を通さずに当てるので、画面が断る形も混ざる（調べる範囲は広い側）。
 // 提案の組み立てが断った操作は飛ばし、確定が投げた操作（画面では「内部エラー」の断り）も飛ばして数える。
 //
 // 違反は、読み込みの検出（`detectRecordsOutsideOwnSeries`）と、錨ごとの直接の確かめ（持ち主の居ない歴史でも見る）
@@ -18,33 +22,33 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry, changeStart, deleteAnchor, resolveAt, setEnd, type AnchorSeries, type SeriesResult } from '../anchor-series';
-import { editFeatureInterval, endRunAt } from '../affiliation/interval-edit';
-import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
-import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
-import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createEditProposal } from '../consistency/types';
-import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { deleteFeatureFromHistories } from '../deletion/bundle';
-import { aggregate, anchorOf, leafTile } from '../deletion/fixtures';
-import { assembleDrillProposal, toEditProposal as toDrillEditProposal } from '../drill/proposal';
-import { executeDrill } from '../drill/drill-geometry';
-import { FEATURE_KIND, createLeafFeature, referencedVertexIds, withAttributes, type Feature, type LeafFeature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
-import { createIdGeneratorState } from '../id-generator';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { createOpenKnifeLine } from '../knife/knife-line';
-import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
-import { MERGE_LATER_ANCHORS, propertyInherit } from '../merge/decision';
-import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
-import { detectRecordsOutsideOwnSeries } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
-import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
-import { createShape, createTerritoryRing } from '../ring';
-import { timePointYear } from '../time/time-point';
-import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { createAnchorEntry, changeStart, deleteAnchor, resolveAt, setEnd, type AnchorSeries, type SeriesResult } from '../domain/anchor-series';
+import { editFeatureInterval, endRunAt } from '../domain/affiliation/interval-edit';
+import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
+import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
+import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
+import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
+import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
+import { aggregate, anchorOf, leafTile } from '../domain/deletion/fixtures';
+import { assembleDrillProposal, toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
+import { executeDrill } from '../domain/drill/drill-geometry';
+import { FEATURE_KIND, createLeafFeature, referencedVertexIds, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
+import { createGeoParams } from '../domain/geo/geo-params';
+import { createIdGeneratorState } from '../domain/id-generator';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
+import { createOpenKnifeLine } from '../domain/knife/knife-line';
+import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
+import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { MERGE_LATER_ANCHORS, propertyInherit } from '../domain/merge/decision';
+import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../domain/merge/proposal';
+import { detectRecordsOutsideOwnSeries } from '../domain/persistence/consistency';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
+import { collectRawIds, effectiveStateAt } from '../domain/promotion/materialize-over-time';
+import { createShape, createTerritoryRing } from '../domain/ring';
+import { timePointYear } from '../domain/time/time-point';
+import { createVertex, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
 
 import {
   applyAddProposal,
@@ -53,9 +57,12 @@ import {
   applyEditProposal,
   applyMergeProposal,
   applySplitProposal,
+  applyWeldSnap,
   toAffiliationEditProposal,
-} from './apply-proposal';
-import { settleParentAfterAdd } from './settle-after-add';
+} from '../domain/editing/apply-proposal';
+import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
+
+import { createBulkKindLabelCommandForRoot, createLiveAddBinding } from './consistency-binding';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const GEO = createGeoParams(40075, 0);
@@ -160,6 +167,12 @@ const OP_KINDS = [
   'add',
   'vanish',
   'move',
+  'trimAdd',
+  'edgeInsert',
+  'aggMove',
+  'snapShare',
+  'weld',
+  'bulkKind',
 ] as const;
 type OpKind = (typeof OP_KINDS)[number];
 
@@ -433,6 +446,96 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
       const moved = createVertex(vid, createCoordinate(body.coordinate.lon + d, body.coordinate.lat + d / 2));
       return applyEditProposal(root, createEditProposal(target.id, at, { feature: target, vertices: [moved] }), CAL);
     }
+    case 'trimAdd': {
+      // 既存の面の角に重なる新しい面を足し、重なりを「既存の面を削る」で解く（削りの書き戻し）。
+      const host = pick(leaves, op.a);
+      if (host === undefined) return null;
+      const box = boxOf(host, store);
+      if (box === undefined) return null;
+      const coords = square(op.c % 2 === 0 ? box.maxLon : box.minLon, op.b % 2 === 0 ? box.maxLat : box.minLat, 2 + (op.b % 3));
+      const vertices = coords.map((c) => createVertex(ids.nextVertexId(), c));
+      const ring = createTerritoryRing(ids.nextRingId(), vertices.map((v) => v.id));
+      const featureId = ids.nextFeatureId();
+      const feature = createLeafFeature(featureId, createBasicAttributes('重なる面', op.year, 3000), COLOR, createShape([ring]));
+      const binding = createLiveAddBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
+      const proposal = createEditProposal(featureId, at, { feature, vertices, sharedCandidateIds: new Map() });
+      const pending = binding.startProcess(proposal);
+      if (pending.status === PROCESS_STATUS.Committed) return pending.command.execute(root).state;
+      if (pending.status !== PROCESS_STATUS.ConflictsPending) return null;
+      const committed = binding.applyResolutionsFor(proposal)(
+        pending.conflicts.map((conflict) => ({
+          conflictId: conflict.id,
+          priorityFeatureId: featureId,
+          adjustFeatureId: conflict.a.featureId === featureId ? conflict.b.featureId : conflict.a.featureId,
+        })),
+      );
+      return committed.status === PROCESS_STATUS.Committed ? committed.command.execute(root).state : null;
+    }
+    case 'edgeInsert': {
+      const target = pick(leaves, op.a);
+      const ring = target?.shape.rings[0];
+      if (target === undefined || ring === undefined || ring.vertexIds.length < 3) return null;
+      const i = op.b % ring.vertexIds.length;
+      const start = ring.vertexIds[i]!;
+      const end = ring.vertexIds[(i + 1) % ring.vertexIds.length]!;
+      const va = getVertex(store, start);
+      const vb = getVertex(store, end);
+      if (va === undefined || vb === undefined) return null;
+      const added = createVertex(
+        ids.nextVertexId(),
+        createCoordinate((va.coordinate.lon + vb.coordinate.lon) / 2, (va.coordinate.lat + vb.coordinate.lat) / 2),
+      );
+      const newRing = createTerritoryRing(ring.id, [...ring.vertexIds.slice(0, i + 1), added.id, ...ring.vertexIds.slice(i + 1)]);
+      const edited = withLeafShape(target, createShape([newRing, ...target.shape.rings.slice(1)]));
+      return applyEditProposal(
+        root,
+        createEditProposal(target.id, at, {
+          feature: edited,
+          vertices: [added],
+          edgeInsert: { startVertexId: start, endVertexId: end, vertexId: added.id },
+        }),
+        CAL,
+      );
+    }
+    case 'aggMove': {
+      const agg = pick(aggregates, op.a);
+      if (agg === undefined) return null;
+      const family = selfAndDescendants(features, agg.id);
+      const cited = new Set(leaves.filter((l) => family.has(l.id)).flatMap((l) => referencedVertexIds(l)));
+      const d = op.c % 2 === 0 ? 0.5 : -0.5;
+      const moved = [...store.byId.values()]
+        .filter((v) => cited.has(v.id))
+        .map((v) => createVertex(v.id, createCoordinate(v.coordinate.lon + d, v.coordinate.lat)));
+      if (moved.length === 0) return null;
+      return applyEditProposal(root, createEditProposal(agg.id, at, { feature: agg, vertices: moved }), CAL);
+    }
+    case 'snapShare':
+    case 'weld': {
+      const target = pick(leaves, op.a);
+      const ring = target?.shape.rings[0];
+      const dragged = ring === undefined ? undefined : pick(ring.vertexIds, op.b);
+      if (target === undefined || dragged === undefined) return null;
+      const mine = new Set(referencedVertexIds(target));
+      const others = leaves.filter((l) => l.id !== target.id).flatMap((l) => referencedVertexIds(l)).filter((v) => !mine.has(v));
+      const snapTo = pick(others, op.c);
+      const body = snapTo === undefined ? undefined : getVertex(store, snapTo);
+      if (snapTo === undefined || body === undefined) return null;
+      if (op.kind === 'weld') return applyWeldSnap(root, root, { dragged, target: snapTo }, at, CAL);
+      return applyEditProposal(
+        root,
+        createEditProposal(target.id, at, {
+          feature: target,
+          vertices: [createVertex(dragged, body.coordinate)],
+          sharePair: { dragged, target: snapTo },
+        }),
+        CAL,
+      );
+    }
+    case 'bulkKind': {
+      const chosen = features.filter((_, i) => (i + op.a) % 2 === 0).map((f) => f.id);
+      const built = createBulkKindLabelCommandForRoot(root, chosen, `種別${String(op.c % 3)}`, at);
+      return built === null ? null : built.command.execute(root).state;
+    }
     default:
       return intervalEdit(root, op);
   }
@@ -480,7 +583,6 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
       }),
       { numRuns: 400, seed: 58042 },
     );
-    // 1 回測った数（種 58042）: どの種類も 64〜146 回確定まで進み、確定が投げた操作は 0。
     for (const kind of OP_KINDS) {
       expect(applied.get(kind) ?? 0, kind).toBeGreaterThan(0);
       expect(threw.get(kind) ?? 0, kind).toBeLessThan(applied.get(kind) ?? 0);
