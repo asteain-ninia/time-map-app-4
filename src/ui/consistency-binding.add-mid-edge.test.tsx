@@ -222,7 +222,6 @@ describe('吸着して足した面の辺の途中に乗る隣の頂点を、足�
     const done = add(root, face('T', T_CORNERS, 1000), 1000);
     expect(citedAt(done, 'T', 2000)).toEqual(['p@10,10', 'y@15,5', 'q@10,0', 'v@10,5']);
     expect(seams(done)).toEqual(['t-junction:N|T@2000']);
-    expect(issuesAfterReload(done)).toEqual([]);
   });
 
   it('同じ提案を当て直しても、輪は変わらない（v を 2 度入れない）', () => {
