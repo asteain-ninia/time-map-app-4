@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
-import { ADD_TOOL_KIND } from '../../domain/add/index';
+import { ADD_TOOL_KIND, draftLookupCoordinates } from '../../domain/add/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createLeafFeature, referencedVertexIds, type Feature } from '../../domain/feature';
@@ -293,5 +293,36 @@ describe('隣の境を頂点から頂点へなぞって面を描く', () => {
     act(() => hook.result.current.placeAt({ lon: 15.5, lat: 49.5 }));
     expect(hook.result.current.message).toBe(ADD_STRINGS.insideTerminalRefused(ADD_TEXT.quotedName('czech')));
     expect(hook.result.current.session!.vertices).toHaveLength(1);
+  });
+});
+
+describe('チェコの内側から頂点へ吸着して入れ子を描くと、既定の上位領域にチェコが入る', () => {
+  // 上位領域の既定は `AddToolController` が、確定した下書きの座標を `facesContaining` に渡して決める。
+  // 地図を 1 周送って描くと、吸着した頂点の下書きの座標は「保存された経度 + 360」で、判定はそれを
+  // 畳み戻して（- 360）から厳密に引く。足して引いた値が末尾の桁で食い違うと、頂点がチェコの線の上に
+  // 載らず、含む面が無いことになる。
+  const nestingDraft = (id: string, shift: number) => {
+    const camera: Camera = { centerLon: 15.5 + shift, centerLat: 49.8, zoom: 100 };
+    const { hook } = drawingHook(project(leaf('czech', CZECH)), camera);
+    const at = (c: { lon: number; lat: number }) => ({ lon: c.lon + shift, lat: c.lat });
+    act(() => hook.result.current.placeAt(at({ lon: 15.5, lat: 49.8 })));
+    act(() => hook.result.current.placeAt(at(corner(id))));
+    act(() => hook.result.current.placeAt(at({ lon: 15.6, lat: 49.6 })));
+    expect(hook.result.current.session!.vertices[1]?.sharedVertexId).toBe(asVertexId(id));
+    act(() => hook.result.current.completeShape());
+    return { draft: hook.result.current.draft!, ports: portsFor(project(leaf('czech', CZECH)), camera) };
+  };
+  const missing = (shift: number) =>
+    CZECH.filter(([id]) => {
+      const { draft, ports } = nestingDraft(id, shift);
+      return !ports.facesContaining(draftLookupCoordinates(draft)).includes(asFeatureId('czech'));
+    }).map(([id]) => id);
+
+  it('正準の周で描くと、34 頂点のどれへ吸着しても入る', () => {
+    expect(missing(0)).toEqual([]);
+  });
+
+  it('地図を 1 周東へ送って描いても、34 頂点のどれへ吸着しても入る', () => {
+    expect(missing(360)).toEqual([]);
   });
 });
