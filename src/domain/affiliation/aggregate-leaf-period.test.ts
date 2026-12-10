@@ -573,34 +573,6 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
   });
 });
 
-describe('編集した集約地物自身が居なくなる区間（`cascaded` に自分が載る行。画面の「○年で終わります」の文の元）', () => {
-  // B74 の後、延ばした期間の空は末端地物になるか断るので、自分が載る行は、ほかの地物の歴史の錨の中に下位領域の記録が
-  // 残っている（居候の）ファイルのときだけ届く。開くときの揃え（B58）が当たらないファイルで残りうる。
-  it('居候の下位領域 c だけを持つ 1200 年の歴史の錨を消すと、1000 年の錨が延びるが、a は 1200 年に終わっているので、F 自身が 1200 年で終わる', () => {
-    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vertexPool('a-'), 'F');
-    const c = leaf('c', [{ outer: square(20, 0, 30, 10) }], vertexPool('c-'), 'F');
-    const histories = [
-      own('F', [
-        [1000, [aggregateOf('F', ['a'])], []],
-        [1200, [aggregateOf('F', ['c']), c.feature], c.vertices],
-      ]),
-      own('a', [[1000, [a.feature], a.vertices, 1200]]),
-    ];
-    // 材料は居候の形（この題の形）なので、置き場の行（B58）だけを言う。
-    expect(issues(histories)).toEqual(['record-outside-own-series/record-outside-own-series@?:F,c']);
-    const anchorId = histories[0]!.series.entries[1]!.anchor.id;
-    const r = editFeatureInterval(histories, asFeatureId('F'), (s) => deleteAnchor(s, anchorId, calendar), calendar);
-    if (!r.ok) throw new Error(JSON.stringify(r.reason));
-    expect(r.cascaded.map((x) => [String(x.featureId), x.at.year, x.returnsAt?.year ?? null, x.whole])).toEqual([
-      ['F', 1200, null, false],
-    ]);
-    expect(r.leafPeriods).toEqual([]);
-    expect(featureAt(r.histories, 'F', 1100)?.kind).toBe(FEATURE_KIND.Aggregate);
-    expect(featureAt(r.histories, 'F', 1300)).toBeUndefined();
-    expect(issues(r.histories)).toEqual([]);
-  });
-});
-
 describe('末端地物の期間へ集約地物の歴史の錨を広げる編集は断る（B74 の直し残し 6-d）', () => {
   // B74 で、延ばした期間のうち下位領域の居ない区間は末端地物になる（所有者の答え 2026-12-10「下位領域ができた年から
   // 集約地物」）。その後、同じ地物が末端地物として居た年へ集約地物の歴史の錨を広げる（開始年を前へ動かす・末端地物の

@@ -1344,17 +1344,6 @@ export function editFeatureInterval(
   for (const c of ended.cascaded) {
     if (c.featureId !== featureId && !cutIds.includes(c.featureId)) cutIds.push(c.featureId);
   }
-  // 編集した地物自身が一緒に居なくなった区間は、利用者の編集だけを当てた記録（`first`）と最後の記録の差で数える
-  // （ほかの集約地物と同じ {@link cascadedEndsOf} で、再び現れる年まで言う）。延ばした期間の空は上の B74 の段で
-  // 末端地物になるか断るので、ここに入るのは、ほかの地物の歴史の錨の中に下位領域の記録が残っている（居候の）ファイルの
-  // ときだけである（居候だけを持つ歴史の錨を消すと、前の歴史の錨が延びた年に下位領域が居ない。開くときの揃え（B58）が
-  // 当たらないファイルで残りうる。`aggregate-leaf-period.test.ts` の末尾）。居候の記録を読み込みの検査に入れたら、この行と
-  // 画面の文（`intervalSelfEnds*`）は要らなくなる。
-  const selfGone = subtractIntervals(
-    featurePresence(first.value.histories, featureId, calendar),
-    featurePresence(ended.histories, featureId, calendar),
-    calendar,
-  );
   // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   const settled = scrubReferencesToVanished(histories, ended.histories);
   // **互いを上位領域にする記録ができる編集は断る**（B346）。歴史の錨を消す・開始年を動かす・終わりを外すと、別の年に
@@ -1367,10 +1356,10 @@ export function editFeatureInterval(
     histories: settled,
     promoted: first.value.promoted,
     lost: first.value.lost,
-    cascaded: [
-      ...cascadedEndsOf(ended.histories, featureId, selfGone, calendar),
-      ...cascadedFromFinal(histories, ended.histories, cutIds, calendar),
-    ],
+    // 一緒に終わるのは、編集した地物のほかの集約地物だけ（編集した地物自身が下位領域を全部失って居なくなる区間は、
+    // 延ばした期間の空なら上の B74 の段で末端地物になるか断る。記録の置き場が自分の歴史の錨の 1 通りなので、
+    // 下位領域の記録が編集した歴史の錨と一緒に消えることも無い。B58-5）。
+    cascaded: cascadedFromFinal(histories, ended.histories, cutIds, calendar),
     restored: first.value.restored,
     leafPeriods,
   };
