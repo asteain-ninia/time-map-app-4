@@ -98,6 +98,7 @@ import {
   detachWhereParentAbsent,
   effectiveEnd,
   endEmptiedTails,
+  featurePresence,
   intersectIntervals,
   mergeIntervals,
   repointParentWithin,
@@ -149,9 +150,33 @@ function anchorFor(
   );
 }
 
-/** A single-entry series anchoring `anchor` at `anchorTime` (open-ended). */
-function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint): AnchorSeries {
-  return { entries: [createAnchorEntry(anchor, anchorTime, null)] };
+/** `anchor` を `anchorTime` から `end` まで（null は終わり無し）効かせる 1 本の錨の系列。 */
+function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint, end: TimePoint | null = null): AnchorSeries {
+  return { entries: [createAnchorEntry(anchor, anchorTime, end)] };
+}
+
+/**
+ * **地物 `featureId` が `at` から途切れずに居続ける区間の終わり**（null は終わり無し。`at` に居なければ null）。
+ * 自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える（{@link featurePresence}）。
+ *
+ * 分割・穴あけで新しくできる地物の終わりに使う（B77。所有者の答え 2026-12-10「元と一緒に終わる」）。`at` に
+ * 効いている錨の書かれた終わりだけを見ると、次の 2 つの形で元の地物より先まで残る。
+ * - 元の地物が `at` より後に錨を持つ（形を変えた年など）。「この年に終わったことにする」は終わりを最後の錨に
+ *   しか書かないので、`at` の錨の書かれた終わりは null のまま。
+ * - 元の地物が上位領域の歴史の錨の中に書かれていて、上位領域の次の錨に載らないことで終わる。
+ * 一度終わって後の年にまた現れる地物は、`at` を含む区間の終わりで止め、後の年の記録には付いて行かない。純粋。
+ */
+function presenceEndAt(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): TimePoint | null {
+  for (const interval of featurePresence(histories, featureId, calendar)) {
+    if (compareTime(interval.start, at, calendar) > 0) break;
+    if (interval.end === null || compareTime(at, interval.end, calendar) < 0) return interval.end;
+  }
+  return null;
 }
 
 /**
@@ -478,6 +503,8 @@ export function applySplitProposal(
   // indivisible undo unit alongside the inheritor update (FR-94 generalized). For a
   // plain 2-piece split `newFeatures` has length 1 (identical to the old single-feature
   // path). Each is appended, or defensively replaced if its id already exists.
+  // 新しくできた地物は元の地物と一緒に終わる（B77。{@link presenceEndAt}。確定の前の記録から引く）。
+  const sourceEnd = presenceEndAt(root.histories, inheritorId, anchorTime, calendar);
   for (const nf of snapshot.newFeatures ?? [snapshot.newFeature]) {
     // Each new feature gets a FRESH single-feature history, so its snapshot store must
     // carry ONLY the vertices this one feature cites — never the whole split pool
@@ -495,11 +522,12 @@ export function applySplitProposal(
     // cites is present in the pool so no dangling refs result (単一真実源 剪定).
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
     // 片が使い回した元の頂点（B136）が後の年に動く・吸着し直されるなら、片もその年から一緒に動く（B154。追加の
-    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。
+    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。終わりの後の年の
+    // 動きでは割らない（その年には片が居ない）。
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followReusedVertices(
-        singleAnchorSeries(newAnchor, anchorTime),
+        singleAnchorSeries(newAnchor, anchorTime, sourceEnd),
         nf.id,
         citedBodiesOf(newAnchor),
         root.histories.filter((h) => h.featureId !== nf.id),
@@ -592,9 +620,10 @@ export function applySplitProposal(
  * 新しい地物の年で割れる。錨の中に別の下位領域が書かれたままだと、その形が割った錨にも写り、後でその下位領域の
  * 形を前の年で変えたとき、変えた形が割った年で止まって元の形に戻る（GPT の審査 1 回目）。
  *
- * 新しい地物は終わりを持たないので、上位領域が後の年に居なくなると、その年から居ない上位領域を指す
- * （読み込みの検査の「上位領域が居ない」）。揃える前に、追加の後始末と同じく、上位領域が居ない区間だけ
- * 所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も変えない。純粋。
+ * 新しい地物は元の地物と一緒に終わる（B77）が、上位領域が元の地物より先に終わる（元の地物は上位領域の終わりから
+ * 最上位で続く）と、その年から居ない上位領域を指す（読み込みの検査の「上位領域が居ない」）。揃える前に、追加の
+ * 後始末と同じく、上位領域が居ない区間だけ所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も
+ * 変えない。純粋。
  */
 function syncParentsOfNewFeatures(
   root: DomainProject,
@@ -679,7 +708,7 @@ function nextEntryStartAfter(
  *   だけを新しい id へ付け替える（{@link repointSnapshotWhereUnmoved}）。座標が違う錨（記録された
  *   歴史でその頂点が動いている。付け替えると同じ id の体が年ごとに食い違う）では付け替えず、
  *   その先の錨で元の座標に戻っていれば、そこでまた付け替える。
- * - **切り口**: 切られた辺の両端（古い id か新しい id）が続けて並ぶ輪・線へ、切り口の点を入れる
+ * - **切り口**: 切られた辺の両端（古い id か新しい id）が続けて並ぶ輪へ、切り口の点を入れる
  *   （T の時点と同じ {@link insertSeamsIntoFeature}）。ただし **切り口がその錨の辺の途中に乗るときだけ**
  *   （{@link liesMidEdge}。B145）。端がその錨で辺の延長上でない所へ動いている、または延長上でも切り口が
  *   辺の外に出ているなら、入れると辺から外れた点ができて隣の形が変わる。切り口の点は片と同じ id で
@@ -687,7 +716,7 @@ function nextEntryStartAfter(
  *   その錨ではこの辺の共有をやめ、先の錨はまた錨ごとに見る（端が元に戻れば入る）。
  *   切り口は作り方からして分けた年に必ず辺の上にあるので、「辺の上に乗るか」で判定してよい
  *   （辺に足した頂点は辺の外にあることがあるので、別の判定を使う。{@link applyEdgeInsertToHistories}）。
- * - **その頂点・その辺を引かない錨は触らずに先へ進む**（B144。線が途中の錨で共有頂点を引かない、
+ * - **その頂点・その辺を引かない錨は触らずに先へ進む**（B144。隣が途中の錨で共有頂点を引かない、
  *   集約地物の途中の錨にその子が居ない、空白の期間を挟む）。以前は何も起きなかった錨で履歴ごと
  *   打ち切っていたので、後の錨で再び引くと同じ座標の別 id になって共有が切れた。頂点表に関係する
  *   id が 1 つも無い錨は、地物を歩かずに飛ばす（審査の指摘 4。後ろの錨の数に比例して遅くなっていた）。
@@ -733,7 +762,7 @@ function carrySplitIntoLaterAnchors(
     let features: readonly Feature[] = repointed.features;
     let store: VertexStore = repointed.store;
     let touched = repointed.touched;
-    // (b) 切り口: 両端が続けて並び、切り口がその錨の辺の上に乗る輪・線へ（T の時点と同じ並べ方）。
+    // (b) 切り口: 両端が続けて並び、切り口がその錨の辺の上に乗る輪へ（T の時点と同じ並べ方）。
     for (const { group, startIds, endIds, seamIds } of seamEdges) {
       const takes = features.some(
         (f) => f.id !== inheritorId && featureHasSharedEdge(f, startIds, endIds, seamIds),
@@ -1018,7 +1047,7 @@ function remapVertexStore(
   // 元の錨に無い id の体だけを足す（新しい id が体を持つように）。元の錨にある id の体はその錨の
   // 記録のまま: `splitVertices` には座標の変わらない元の頂点の体も混じる（B136 で使い回すようになった）
   // ので、上書きすると、後ろの錨でその頂点が別の座標へ動いている記録を分けた年の座標へ巻き戻して
-  // しまう（GPT の再審査 1。線が共有する 2 点のうち片方だけ付け替える錨で、もう片方が戻った）。
+  // しまう（GPT の再審査 1。隣が共有する 2 点のうち片方だけ付け替える錨で、もう片方が戻った）。
   const byId = new Map(base.byId);
   for (const v of splitVertices) if (!byId.has(v.id)) byId.set(v.id, v);
   return pruneVertexStore({ byId }, features);
@@ -1209,8 +1238,10 @@ function insertSeamsIntoNeighbour(
 }
 
 /**
- * True iff a feature has a container whose consecutive pair cites the endpoint ids and
+ * True iff a LEAF feature has a ring whose consecutive pair cites the endpoint ids and
  * whose edge is not already fully cut (at least one of the edge's seam ids is missing).
+ * Only areas take a split's seams: the split target is always an area, and an area's
+ * vertices are shared with areas only (FR-30), so a line never holds its edge.
  */
 function featureHasSharedEdge(
   feature: Feature,
@@ -1218,17 +1249,18 @@ function featureHasSharedEdge(
   endIds: ReadonlySet<VertexId>,
   seamIds: ReadonlySet<VertexId>,
 ): boolean {
-  for (const { ids, closed } of vertexIdLists(feature)) {
-    if (edgeIndexFor(ids, startIds, endIds, seamIds, closed) >= 0) return true;
-  }
-  return false;
+  if (feature.kind !== FEATURE_KIND.Leaf) return false;
+  return feature.shape.rings.some(
+    (ring) => edgeIndexFor(ring.vertexIds, startIds, endIds, seamIds, true) >= 0,
+  );
 }
 
 /**
- * Insert all of an edge's seam ids into the matching edge of every container of a
+ * Insert all of an edge's seam ids into the matching edge of every ring of a LEAF
  * feature, ordered along the edge by each seam's distance from the edge start. The
  * vertex store resolves the matched endpoint + already-present node coordinates so the
- * seams are spliced in the geometrically correct sequence (FR-95). Pure.
+ * seams are spliced in the geometrically correct sequence (FR-95). Any other feature is
+ * returned unchanged (see {@link featureHasSharedEdge}). Pure.
  */
 function insertSeamsIntoFeature(
   feature: Feature,
@@ -1238,47 +1270,28 @@ function insertSeamsIntoFeature(
   store: VertexStore,
   pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[],
 ): Feature {
+  if (feature.kind !== FEATURE_KIND.Leaf) return feature;
   const seamIds = new Set(seams.map((s) => s.vertex.id));
-  // `pick` があれば、見つけた辺の両端（その輪・線が引く id）で、その辺の上に乗る切り口だけを選ぶ
+  // `pick` があれば、見つけた辺の両端（その輪が引く id）で、その辺の上に乗る切り口だけを選ぶ
   // （後ろの錨では端が動いていることがある。B145。同じ辺の切り口は 1 つずつ選ぶ。GPT の審査 1）。
-  // 1 つも乗らない輪・線には入れない。
-  const edgeAt = (ids: readonly VertexId[], closed: boolean): { idx: number; seams: readonly SeamInsertion[] } => {
-    const idx = edgeIndexFor(ids, startIds, endIds, seamIds, closed);
+  // 1 つも乗らない輪には入れない。
+  const edgeAt = (ids: readonly VertexId[]): { idx: number; seams: readonly SeamInsertion[] } => {
+    const idx = edgeIndexFor(ids, startIds, endIds, seamIds, true);
     if (idx < 0 || pick === undefined) return { idx, seams };
     const picked = pick(ids[idx]!, ids[(idx + 1) % ids.length]!);
     return picked.length === 0 ? { idx: -1, seams } : { idx, seams: picked };
   };
-  switch (feature.kind) {
-    case FEATURE_KIND.Line: {
-      // A line is an OPEN polyline: it has no wrap-around last->first edge, so the
-      // seam may only land on a real interior edge (closed = false). Treating it as a
-      // ring would splice the seam onto a phantom closing edge and corrupt the line.
-      const at = edgeAt(feature.vertexIds, false);
-      if (at.idx < 0) return feature;
-      return withLineVertexIds(
-        feature as LineFeature,
-        spliceSeamsAfter(feature.vertexIds, at.idx, at.seams, store),
-      ) as Feature;
-    }
-    case FEATURE_KIND.Leaf: {
-      const rings = (feature as LeafFeature).shape.rings;
-      let changed = false;
-      const nextRings: Ring[] = rings.map((ring) => {
-        const at = edgeAt(ring.vertexIds, true);
-        if (at.idx < 0) return ring;
-        changed = true;
-        const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
-        return ring.kind === RING_KIND.Territory
-          ? withTerritoryRingVertexIds(ring, ids)
-          : withHoleRingVertexIds(ring, ids);
-      });
-      return changed
-        ? (withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature)
-        : feature;
-    }
-    default:
-      return feature; // points / aggregates carry no edge.
-  }
+  let changed = false;
+  const nextRings: Ring[] = feature.shape.rings.map((ring) => {
+    const at = edgeAt(ring.vertexIds);
+    if (at.idx < 0) return ring;
+    changed = true;
+    const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
+    return ring.kind === RING_KIND.Territory
+      ? withTerritoryRingVertexIds(ring, ids)
+      : withHoleRingVertexIds(ring, ids);
+  });
+  return changed ? (withLeafShape(feature, createShape(nextRings)) as Feature) : feature;
 }
 
 /** A container's ordered vertexId list plus whether its last->first edge is real. */
@@ -1514,11 +1527,12 @@ export function applyDrillProposal(
   // path (applyMergeProposal step 3, pruneVertexStore) — keeping only its interior ring
   // vertices (all present in `builtNew.vertices` → the store), so the anchor is
   // self-complete with no dangling refs (単一真実源 剪定).
+  // 新しくできた地物は穴をあけた地物と一緒に終わる（B77。分割と同じ {@link presenceEndAt}）。
   const nf = snapshot.newFeature;
   const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
   const newHistory: FeatureHistory = {
     featureId: nf.id,
-    series: singleAnchorSeries(newAnchor, anchorTime),
+    series: singleAnchorSeries(newAnchor, anchorTime, presenceEndAt(root.histories, originalId, anchorTime, calendar)),
   };
   const newExists = histories.findIndex((h) => h.featureId === nf.id);
   histories =

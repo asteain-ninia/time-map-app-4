@@ -26,7 +26,8 @@
 import type { DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
 import { snapRadiusPx } from '../../domain/editing/index';
-import { FEATURE_KIND } from '../../domain/feature';
+import { ADD_TOOL_KIND, type AddToolKind } from '../../domain/add/index';
+import { FEATURE_KIND, type FeatureKind } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { HIT_KIND } from '../../domain/selection/index';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -72,8 +73,12 @@ export interface AddSnapPortsDeps {
 }
 
 export interface AddSnapPorts {
-  /** FR-31: 許容内にある既存の頂点（無ければ null）。吸着が切ってあるときも null。 */
-  readonly resolveProximity: (raw: WorldCoordinate) => AddProximityCandidate | null;
+  /**
+   * FR-31: 許容内にある既存の頂点（無ければ null）。吸着が切ってあるときも null。
+   * 候補は `tool` で描いている地物と **同じ種類の地物の頂点だけ**（線なら線情報、面なら面情報。
+   * 点の道具は吸着しない）。
+   */
+  readonly resolveProximity: (raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null;
   /**
    * FR-29: その点が **どの末端地物の内側か**（内側でも境界の上でもなければ null）。
    * 可否も断り文の名前も **この 1 回の解決**から作る（教訓 5.46: 判定を 2 経路に割らない）。
@@ -114,13 +119,30 @@ export interface AddSnapPorts {
   ) => readonly FeatureId[];
 }
 
+/**
+ * 描いている道具の吸着先になる地物の種類（FR-30）。線を描くなら線情報、面を描くなら面情報。
+ * 点情報はどの地物とも頂点を共有しないので null（吸着しない）。
+ */
+function snapOwnerKindFor(tool: AddToolKind): FeatureKind | null {
+  switch (tool) {
+    case ADD_TOOL_KIND.Line:
+      return FEATURE_KIND.Line;
+    case ADD_TOOL_KIND.Face:
+      return FEATURE_KIND.Leaf;
+    case ADD_TOOL_KIND.Point:
+      return null;
+  }
+}
+
 export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
   const { readContext, readCamera } = deps;
 
-  const resolveProximity = (raw: WorldCoordinate): AddProximityCandidate | null => {
+  const resolveProximity = (raw: WorldCoordinate, tool: AddToolKind): AddProximityCandidate | null => {
     const ctx = readContext();
     // 吸着の ON/OFF と「頂点」のチェックはここ 1 か所で見る（呼び出し側で二重に見ない）。
     if (!ctx.snap.enabled || !ctx.snap.vertex) return null;
+    const ownerKind = snapOwnerKindFor(tool);
+    if (ownerKind === null) return null;
     const view = readCamera();
     if (view === null) return null; // 地図がまだ載っていない ⇒ 画面上の距離が定義できない。
     const toScreen = (world: WorldCoordinate) => worldToScreen(world, view.camera, view.viewport);
@@ -139,16 +161,15 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
         // §N-6 が保留している「辺への吸着」とは別物。混ぜると裁定前に辺吸着が
         // 半分だけ入ったことになる）。
         activeFeature: null,
+        // **同じ種類の地物の頂点だけを候補にする**（FR-30）。共有頂点を作れるのは面情報どうしと
+        // 線情報どうしだけで、点情報はどの地物とも共有しない。最寄りを選んでから外すと、
+        // 手前の別の種類の頂点に隠れて、後ろの同じ種類の頂点へ吸着できなくなるので、
+        // 当たり判定が選ぶ前に外す。
+        vertexOwnerKind: ownerKind,
       },
       raw,
     );
     if (hit.kind !== HIT_KIND.Vertex) return null;
-    // **点情報の頂点には吸着しない**（増分 3 の手直し D6。司令塔の決定 3。所有者が覆せる）。
-    // FR-30 が共有を定めているのは「複数の面情報や線情報」であって点情報は入っていない。
-    // 国境の角を都市（点情報）と共有すると、国境を動かすたびに都市が動く。線の頂点には
-    // 吸着してよい（線と面が境界を共有するのは正しい使い方である）。
-    const owner = featureByIdAt(ctx.root, ctx.time, hit.featureId);
-    if (owner?.kind === FEATURE_KIND.Point) return null;
     const vertex = getVertex(verticesAt(ctx.root, ctx.time), hit.vertexId);
     if (vertex === undefined) return null;
     return {
