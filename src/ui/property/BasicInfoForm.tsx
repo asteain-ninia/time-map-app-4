@@ -123,8 +123,6 @@ export interface BasicInfoFormProps {
    * （`existence-status.ts`）。
    */
   readonly endStateText?: string;
-  /** 入口 A を押せない理由（自分の歴史を持たない地物など）。押せるなら `null`。 */
-  readonly endHereDisabledReason?: string | null;
   /**
    * この下書きで、すでに 1 度自動配色を OFF にしたか（増分 8E の再手直し / G-15）。覚えは
    * **下書きと同じ場所**（素性欄）が持ち、下書きを作り直すときに一緒に消す（このフォームは
@@ -205,7 +203,6 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
   const parentDisabledReason = editable
     ? PROPERTY_STRINGS.parentDisabledReason
     : PROPERTY_STRINGS.viewOnlyNotice;
-  const endHereReason = props.endHereDisabledReason ?? null;
 
   // Default the palette dropdown to the feature's current theme alone so the
   // section mounts even when the host has not wired the settings-provided list.
@@ -387,17 +384,12 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           <button
             type="button"
             data-testid="end-here"
-            disabled={!editable || endHereReason !== null}
-            title={endHereReason ?? PROPERTY_STRINGS.endHereHint}
+            disabled={!editable}
+            title={PROPERTY_STRINGS.endHereHint}
             onClick={props.onEndHere}
           >
             {props.endHereLabel}
           </button>
-          {endHereReason !== null && (
-            <p className="basic-info__end-here-reason" data-testid="end-here-reason">
-              {endHereReason}
-            </p>
-          )}
           {/* **終わっている状態を読める形にする**（司令塔の決定 (12)）。押したあと
               「終わったのかどうか」が素性欄のどこにも出ていなかった。 */}
           {props.endStateText !== undefined && (

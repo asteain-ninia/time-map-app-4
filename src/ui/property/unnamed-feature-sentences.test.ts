@@ -13,7 +13,6 @@ const EMPTY_SENTENCES: ReadonlyArray<readonly [string, string]> = [
   ['impactTitle', PROPERTY_STRINGS.impactTitle('')],
   ['endHereImpactTitle', PROPERTY_STRINGS.endHereImpactTitle('', '1500年')],
   ['endHereDone', PROPERTY_STRINGS.endHereDone('', '1500年')],
-  ['endHereNoOwnSeries', PROPERTY_STRINGS.endHereNoOwnSeries('')],
   ['endHereImpactCascaded', PROPERTY_STRINGS.endHereImpactCascaded('', '1500年')],
   ['endHereImpactCascadedWhole', PROPERTY_STRINGS.endHereImpactCascadedWhole('')],
   ['endHereImpactLaterAffiliation', PROPERTY_STRINGS.endHereImpactLaterAffiliation('', '1500年')],

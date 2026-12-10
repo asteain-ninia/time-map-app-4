@@ -128,12 +128,6 @@ export interface ComposeInput {
    */
   readonly hasAnchorAtCurrentTime?: boolean | undefined;
   /**
-   * 「この年に終わったことにする」を **打てないか**（反証 2-9）。省略なら有効のまま出す。
-   * 画面（App）は渡さない: 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、
-   * どの地物もその年の自分の錨に終わりを打てる。押した後の可否は App 側の 1 か所が決める。
-   */
-  readonly endHereBlocked?: boolean | undefined;
-  /**
    * いま印を付けてある地物（`markedFeatures`, 増分 7 / 設計書 §D.5）。任意 ―― 渡さない
    * 呼び出し側では印の項目そのものを出さない（既定は空集合）。
    *
@@ -365,18 +359,6 @@ function deleteItemFor(hasVertexSelection: boolean): ContextMenuItem {
  *
  * 読むだけ（canEdit=false）ではメニューごと出ないので、ここに権限の判定は書かない（教訓 5.13）。
  */
-/**
- * 「この年に終わったことにする」の項目（設計書 §A.3 の入口 A / 反証 2-9）。
- *
- * `blocked` が真のときだけ無効にする。画面は渡さない（下位領域も自分の歴史の錨を持つ。B58）ので
- * 有効のまま出し、押したときの可否は App 側の 1 か所が決める。
- */
-function endHereItem(blocked: boolean | undefined): ContextMenuItem {
-  return blocked === true
-    ? disabledItem(MENU_ITEM_KIND.EndHere, DISABLE_REASON.EndHereNoOwnSeries)
-    : enabledItem(MENU_ITEM_KIND.EndHere);
-}
-
 function createAnchorHereItem(hasAnchorAtCurrentTime: boolean | undefined): ContextMenuItem {
   return hasAnchorAtCurrentTime === true
     ? disabledItem(MENU_ITEM_KIND.CreateAnchorHere, DISABLE_REASON.AnchorAlreadyAtThisYear)
@@ -439,7 +421,9 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
         // 「この年に終わったことにする」（設計書 §A.3 の削除の入口 A）。**削除より上**に
         // 置く ―― 「消す」と言われる操作の実体はたいてい終了であり、既定の入口は
         // こちらである（注記と実装が逆になっていた＝Fable #10）。
-        items.push(endHereItem(input.endHereBlocked));
+        // 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、どの地物にも有効で出し、押したときの
+        // 可否は App 側の 1 か所が決める。
+        items.push(enabledItem(MENU_ITEM_KIND.EndHere));
         // 共通項目 (点/線/面いずれでも): 削除 vs 頂点を削除 by whether vertices are selected.
         items.push(deleteItemFor(target.vertexIds.size > 0));
         items.push(enabledItem(MENU_ITEM_KIND.EditProperties));

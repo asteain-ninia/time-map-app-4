@@ -19,17 +19,12 @@ import type { GoverningAnchorSeries } from '../property/contracts';
 
 /**
  * その地物の歴史の錨（自分の系列）と、`at` の年に効いている錨の規模を引く。自分の系列が無ければ null。
- *
- * 5 番目の引数は使わない。`App.tsx` の呼び出し（B58-3b の範囲）が渡しているので残してある。
- * B58-3b を取り込んだ後に、呼び出しの引数と一緒に消す。
  */
 export function resolveGoverningSeries(
   root: DomainProject,
   featureId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- 上の注記（B58-3b の後に消す）
-  _unknownOwnerName?: string,
 ): GoverningAnchorSeries | null {
   const own = findHistoryIn(root.histories, featureId);
   if (own === undefined) return null;

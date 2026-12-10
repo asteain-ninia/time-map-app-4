@@ -34,6 +34,4 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
     'この地物は種別または深さの強調で既に目立たせているため、個別の強調/解除では見た目が変わりません。表示 ▾ の「強調をすべて解除」で解除してください。',
   disabledAnchorAlreadyAtThisYear:
     'すでにこの年に錨があります。いまの年の姿はその錨が記録しているので、新しく作る必要はありません。',
-  disabledEndHereNoOwnSeries:
-    'この地物の歴史は上位領域が持っているので、ここからは終わりを打てません。先に所属を変えるか、上位領域の側で記録してください。',
 } as const;

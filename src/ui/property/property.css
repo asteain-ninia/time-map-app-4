@@ -696,8 +696,3 @@
 .basic-info__end-here {
   margin: 4px 0 8px;
 }
-.basic-info__end-here-reason {
-  margin: 2px 0 0;
-  color: var(--c-text-muted);
-  font-size: var(--font-size-small);
-}

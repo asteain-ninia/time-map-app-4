@@ -87,7 +87,7 @@ export function endHereTargetOf(
   for (const e of series?.entries ?? []) {
     if (first === undefined || compare(e.start, first, calendar) < 0) first = e.start;
   }
-  if (first === undefined) return { kind: 'refused', message: PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed };
+  if (first === undefined) return { kind: 'refused', message: PROPERTY_STRINGS.endHereNoOwnSeries };
   return {
     kind: 'refused',
     message:

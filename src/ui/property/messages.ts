@@ -222,13 +222,6 @@ export const PROPERTY_STRINGS = {
    */
   endHereGoneWhileAsking: (at: string): string =>
     `${at}には、この地物はもう存在しないので、終わったことにする操作は行いませんでした。`,
-  /**
-   * 押した年に、地物の記録が自分の系列には無く、ほかの地物の記録（上位領域の錨など）の中にあるので、
-   * 終わらせる操作を走らせないとき（`endHereTargetOf`）。その年の地図と素性欄には地物が出ているので、
-   * 「存在しない」「○年から始まる」とは言わない。その年に終わりを打てるようにするかは決まっていない。
-   */
-  endHereInOtherRecord: (at: string): string =>
-    `${at}のこの地物の記録は、ほかの地物の記録の中にあるので、終わったことにする操作は行いませんでした。`,
   draftDiscardKeep: '元の場所へ戻る',
   /** 打っていた地物が戻り先の時点に存在しないとき、［元の場所へ戻る］を押せなくする理由（バグ狩り 1-5）。 */
   draftDiscardKeepUnavailable:
@@ -245,11 +238,11 @@ export const PROPERTY_STRINGS = {
   endHereLabel: (year: string): string => `${year}に終わったことにする`,
   /** 入口 A の説明（押す前に何が起きるかを読めるように）。 */
   endHereHint: 'この年でこの地物が終わったことにします（削除ではありません。Ctrl+Z 1 回で戻せます）。',
-  /** 入口 A が押せないとき（自分の歴史を持たない地物）。 */
-  endHereNoOwnSeries: (ownerName: string): string =>
-    `この地物の歴史は親の${FEATURE_NAME_TEXT.quoted(ownerName)}が持っているので、ここからは終わりを打てません。先に所属を変えるか、上位領域の側で記録してください。`,
-  /** 親の名前が引けないとき（名前を出さずに、やることだけを言う）。 */
-  endHereNoOwnSeriesUnnamed:
+  /**
+   * 押したあと、終わりを打つ自分の歴史の錨が無かったとき（`endHereTargetOf`）。開くときに揃えなかった形
+   * （自分の歴史の錨を持たない下位領域が、上位領域などの錨の中にだけ居る）でだけ届く。
+   */
+  endHereNoOwnSeries:
     'この地物の歴史は上位領域が持っているので、ここからは終わりを打てません。先に所属を変えるか、上位領域の側で記録してください。',
   /** 既に終わりが打たれている状態（司令塔の決定 (12)）。いま見ている年はもう終わった後。 */
   endHereState: (year: string): string => `この地物は${year}で終わっています。`,
