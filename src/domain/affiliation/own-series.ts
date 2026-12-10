@@ -1,0 +1,462 @@
+// B58 — 記録の置き場を「自分の系列だけ」に揃える純関数と、その部品。
+//
+// 決まり（2026-12-10 の所有者の答え。`docs/ui-redesign/README.md` の裁定の表の B58）:
+//   歴史の錨には、その系列の持ち主の地物だけが載る。
+// 持ち主ではない地物（ここでは「居候」と呼ぶ）の記録は、その地物の系列へ移す。取り込みの道具が
+// 作った「上位領域の錨の中に下位領域がまとめて書かれた」形（実データで 86 件）と、守りの枝が
+// 作りうる「自分の系列とほかの錨に年を分けて置かれた」形（B238）の両方が対象になる。
+//
+// ここに置くもの:
+//   - {@link mergeRecordsIntoOwnSeries}: 既に自分の系列を持つ地物の、ほかの系列の中の記録を、
+//     自分の系列が覆っていない年の分だけ足し、写し元から外す（孤立した系列の修復と共有する 1 本）。
+//   - {@link liftRecordsToOwnSeries}: 上を含めて、居候を全部自分の系列へ移す（揃える関数）。
+//   - {@link guestIdsOf}: 系列の居候の id（読み込みの検出と揃える関数が同じ述語を見る）。
+//
+// 純粋: 入力を変更せず新しい histories を返す。
+
+import type { Anchor, AnchorSnapshot } from '../anchor';
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import {
+  createAnchorEntry,
+  normalizeSeries,
+  resolveAt,
+  withUniqueAnchorId,
+  type AnchorEntry,
+} from '../anchor-series';
+import { deriveAnchorId } from '../anchor-id';
+import {
+  FEATURE_KIND,
+  pruneVertexStore,
+  referencedVertexIds,
+  withAggregateChildIds,
+  withParentId,
+  type Feature,
+} from '../feature';
+import { idToString, type FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
+import type { VertexStore } from '../vertex';
+
+import { effectiveEnd, featurePresence, subtractIntervals, type TimeInterval } from './interval-edit';
+import { materializeOwnSeries } from './materialize';
+
+/**
+ * 持ち主が自分の系列のどの錨にも居ない（孤立した系列）か。読み込みの検出
+ * （`consistency.ts` の `detectOrphanHistories`）と同じ述語。
+ */
+export function isOrphanHistory(history: FeatureHistory): boolean {
+  return !history.series.entries.some((e) =>
+    e.anchor.snapshot.features.some((f) => f.id === history.featureId),
+  );
+}
+
+/**
+ * 系列の居候（その系列の持ち主ではないのに、錨に載っている地物）の id。最初に現れた順で、重複は除く。
+ * 決まり「錨には、その系列の持ち主の地物だけが載る」の違反の判定は、これ 1 本を見る。
+ */
+export function guestIdsOf(history: FeatureHistory): readonly FeatureId[] {
+  const seen = new Set<FeatureId>();
+  const out: FeatureId[] = [];
+  for (const entry of history.series.entries) {
+    for (const f of entry.anchor.snapshot.features) {
+      if (f.id === history.featureId || seen.has(f.id)) continue;
+      seen.add(f.id);
+      out.push(f.id);
+    }
+  }
+  return out;
+}
+
+/**
+ * 消えた地物への参照を、残る地物から両方向とも外す（教訓 5.21）。消えた地物を指す親を外し、
+ * 集約地物の下位領域の一覧からも消えた地物を外す。変わらない地物はそのまま返す。純粋。
+ */
+export function scrubReferences(
+  features: readonly Feature[],
+  removed: ReadonlySet<FeatureId>,
+): Feature[] {
+  return features.map((f) => {
+    let next = f;
+    if (next.parentId !== undefined && removed.has(next.parentId)) {
+      next = withParentId(next, undefined);
+    }
+    if (next.kind === FEATURE_KIND.Aggregate) {
+      const kept = next.childIds.filter((cid) => !removed.has(cid));
+      if (kept.length !== next.childIds.length) {
+        next = withAggregateChildIds(next, kept);
+      }
+    }
+    return next;
+  });
+}
+
+// --- 同じ記録かの判定 ---------------------------------------------------------
+
+/** 2 つの地物の記録が同じか（中身と、参照する頂点の id と座標が、どれも厳密に同じ）。 */
+function sameRecord(a: Feature, aStore: VertexStore, b: Feature, bStore: VertexStore): boolean {
+  if (JSON.stringify(a) !== JSON.stringify(b)) return false;
+  for (const id of referencedVertexIds(a)) {
+    const va = aStore.byId.get(id);
+    const vb = bStore.byId.get(id);
+    if (va === undefined || vb === undefined) {
+      if (va !== vb) return false;
+      continue;
+    }
+    if (JSON.stringify(va) !== JSON.stringify(vb)) return false;
+  }
+  return true;
+}
+
+/**
+ * 2 つの錨の中身が同じか。地物は id ごとに比べ（並び順は見ない）、頂点はどの地物も参照していない
+ * ものを見ない（描かれないので）。
+ */
+function sameSnapshotContent(a: AnchorSnapshot, b: AnchorSnapshot): boolean {
+  if (a.features.length !== b.features.length) return false;
+  const byId = new Map<FeatureId, Feature>(b.features.map((f) => [f.id, f]));
+  if (byId.size !== b.features.length) return false;
+  for (const fa of a.features) {
+    const fb = byId.get(fa.id);
+    if (fb === undefined) return false;
+    if (!sameRecord(fa, a.vertices, fb, b.vertices)) return false;
+  }
+  return true;
+}
+
+/** 錨の中の、系列の持ち主の記録。 */
+function ownerRecordIn(entry: AnchorEntry, ownerId: FeatureId): Feature | undefined {
+  return entry.anchor.snapshot.features.find((f) => f.id === ownerId);
+}
+
+/** 錨から `drop` の地物を外し、どの地物も参照しなくなった頂点を剪定する。 */
+function withoutFeatures(entry: AnchorEntry, drop: ReadonlySet<FeatureId>): AnchorEntry {
+  const before = entry.anchor.snapshot;
+  const features = before.features.filter((f) => !drop.has(f.id));
+  if (features.length === before.features.length) return entry;
+  return {
+    anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, pruneVertexStore(before.vertices, features))),
+    start: entry.start,
+    end: entry.end,
+  };
+}
+
+// --- 自分の系列を持つ地物の記録をまとめる -------------------------------------
+
+/** {@link mergeRecordsIntoOwnSeries} の結果。 */
+export interface MergeIntoOwnSeriesResult {
+  readonly histories: readonly FeatureHistory[];
+  /** 同じ年に自分の系列と食い違っていたので捨てた、写し元の記録の件数。 */
+  readonly discarded: number;
+  /** 記録をまとめた地物（写し元に居た、自分の系列を持つ地物）。 */
+  readonly mergedIds: readonly FeatureId[];
+  /** 自分の系列へ足した錨（畳む候補を見分けるため。中身は錨そのもの）。 */
+  readonly addedAnchors: ReadonlySet<Anchor>;
+}
+
+/**
+ * 地物 id → その地物の系列の位置。持ち主が載っている系列を先に選ぶ。持ち主がどこにも載っていない
+ * 系列しか無ければ、その系列（記録を足すと、孤立した系列ではなくなる）。
+ */
+function ownSeriesIndex(histories: readonly FeatureHistory[]): ReadonlyMap<FeatureId, number> {
+  const withOwner = new Map<FeatureId, number>();
+  const anyIndex = new Map<FeatureId, number>();
+  histories.forEach((h, i) => {
+    if (!anyIndex.has(h.featureId)) anyIndex.set(h.featureId, i);
+    if (!withOwner.has(h.featureId) && !isOrphanHistory(h)) withOwner.set(h.featureId, i);
+  });
+  const out = new Map<FeatureId, number>(anyIndex);
+  for (const [id, i] of withOwner) out.set(id, i);
+  return out;
+}
+
+/**
+ * 写し元（`isSource` が真の系列）の錨に居る居候のうち、**既に自分の系列を持つ**地物の記録を、
+ * 自分の系列が覆っていない年の分だけ自分の系列へ時刻順に足し、写し元の錨からは外す。
+ *
+ * - **覆っている年は、自分の系列のうち持ち主が載っている錨だけで数える**（B240）。系列の錨の区間で
+ *   数えると、持ち主が載っていない錨の年を「覆われている」と読み、その年の記録を足さずに捨てていた。
+ * - 同じ年に両方の記録があるときは自分の系列の側を正とし、中身が食い違っていた写し元の記録を数える
+ *   （`discarded`。修復の報告に件数を出す）。孤立した写し元の持ち主を指す親は、修復で外れるので
+ *   比べない。
+ * - 足した記録の頂点は、写し元の錨から「その地物が参照する分だけ」を持って行く。写し元の錨では
+ *   参照されなくなった頂点を剪定する。
+ * - 足した錨は自分の系列の位置に入る（写し元の直後ではない）。頂点の座標が系列のあいだで食い違う
+ *   データでは、後勝ちの勝ち負けが変わりうる。
+ *
+ * 孤立した系列の修復（`repair.ts` の「各地物に自分の年表を作って残す」）と、揃える関数
+ * （{@link liftRecordsToOwnSeries}）が共有する 1 本（開発ガイド §5.44）。純粋。
+ */
+export function mergeRecordsIntoOwnSeries(
+  histories: readonly FeatureHistory[],
+  isSource: (history: FeatureHistory) => boolean,
+  calendar: Calendar,
+): MergeIntoOwnSeriesResult {
+  const ownIndex = ownSeriesIndex(histories);
+  // 孤立した写し元の持ち主（修復で居なくなるので、親として比べない）。
+  const vanishing = new Set<FeatureId>();
+  for (const h of histories) if (isSource(h) && isOrphanHistory(h)) vanishing.add(h.featureId);
+  const coverage = new Map<FeatureId, readonly TimeInterval[]>();
+  const coveredOf = (id: FeatureId, own: FeatureHistory): readonly TimeInterval[] => {
+    let c = coverage.get(id);
+    if (c === undefined) {
+      c = featurePresence([own], id, calendar);
+      coverage.set(id, c);
+    }
+    return c;
+  };
+
+  const additions = new Map<number, AnchorEntry[]>();
+  const removals = new Map<number, Map<number, Set<FeatureId>>>();
+  const mergedIds: FeatureId[] = [];
+  const mergedSeen = new Set<FeatureId>();
+  let discarded = 0;
+
+  histories.forEach((source, sourceIndex) => {
+    if (!isSource(source)) return;
+    const entries = source.series.entries;
+    entries.forEach((entry, i) => {
+      for (const f of entry.anchor.snapshot.features) {
+        if (f.id === source.featureId) continue;
+        const targetIndex = ownIndex.get(f.id);
+        if (targetIndex === undefined || targetIndex === sourceIndex) continue;
+        const own = histories[targetIndex];
+        if (own === undefined) continue;
+        // 写し元から外す（足すかどうか・捨てるかどうかによらない。決まりは「持ち主だけが載る」）。
+        let perEntry = removals.get(sourceIndex);
+        if (perEntry === undefined) {
+          perEntry = new Map();
+          removals.set(sourceIndex, perEntry);
+        }
+        const drop = perEntry.get(i);
+        if (drop === undefined) perEntry.set(i, new Set([f.id]));
+        else drop.add(f.id);
+        if (!mergedSeen.has(f.id)) {
+          mergedSeen.add(f.id);
+          mergedIds.push(f.id);
+        }
+
+        const end = effectiveEnd(entries, i, calendar);
+        if (end !== null && compare(entry.start, end, calendar) >= 0) continue; // 効いていない錨
+        const record: TimeInterval = { start: entry.start, end };
+        const uncovered = subtractIntervals([record], coveredOf(f.id, own), calendar);
+        const store = pruneVertexStore(entry.anchor.snapshot.vertices, [f]);
+        const list = additions.get(targetIndex) ?? [];
+        for (const piece of uncovered) {
+          list.push(
+            createAnchorEntry(
+              createAnchor(deriveAnchorId(f.id, piece.start), createAnchorSnapshot([f], store)),
+              piece.start,
+              piece.end,
+            ),
+          );
+        }
+        additions.set(targetIndex, list);
+        // 覆われていた年に、自分の系列と違う中身があったか（あれば捨てた記録として数える）。
+        const overlap = subtractIntervals([record], uncovered, calendar)[0];
+        if (overlap !== undefined) {
+          const r = resolveAt(own.series, overlap.start, calendar);
+          const mine = r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === f.id) : undefined;
+          const comparable =
+            f.parentId !== undefined && vanishing.has(f.parentId) ? withParentId(f, undefined) : f;
+          const mineComparable =
+            mine?.parentId !== undefined && vanishing.has(mine.parentId) ? withParentId(mine, undefined) : mine;
+          if (mineComparable === undefined || JSON.stringify(mineComparable) !== JSON.stringify(comparable)) {
+            discarded += 1;
+          }
+        }
+      }
+    });
+  });
+
+  if (removals.size === 0) return { histories, discarded, mergedIds, addedAnchors: new Set() };
+
+  const addedAnchors = new Set<Anchor>();
+  const out = histories.map((h, k) => {
+    const drops = removals.get(k);
+    const extra = additions.get(k);
+    if (drops === undefined && (extra === undefined || extra.length === 0)) return h;
+    let entries: readonly AnchorEntry[] = h.series.entries;
+    if (drops !== undefined) {
+      entries = entries.map((e, i) => {
+        const drop = drops.get(i);
+        return drop === undefined ? e : withoutFeatures(e, drop);
+      });
+    }
+    if (extra === undefined || extra.length === 0) {
+      return { featureId: h.featureId, series: { entries } };
+    }
+    const merged: AnchorEntry[] = [...entries];
+    for (const e of extra) {
+      const anchor = withUniqueAnchorId(merged, e.anchor);
+      addedAnchors.add(anchor);
+      merged.push(createAnchorEntry(anchor, e.start, e.end));
+    }
+    return { featureId: h.featureId, series: normalizeSeries(merged, calendar) };
+  });
+  return { histories: out, discarded, mergedIds, addedAnchors };
+}
+
+// --- 揃える関数 ---------------------------------------------------------------
+
+/** {@link liftRecordsToOwnSeries} の結果。 */
+export interface LiftRecordsResult {
+  readonly histories: readonly FeatureHistory[];
+  /** 新しく自分の系列を得た地物。 */
+  readonly createdIds: readonly FeatureId[];
+  /** 既に自分の系列を持っていて、ほかの系列の中の記録をまとめた地物（B238 の形）。 */
+  readonly mergedIds: readonly FeatureId[];
+  /** 同じ年に自分の系列と食い違っていたので捨てた記録の件数。 */
+  readonly discarded: number;
+}
+
+/** 系列の持ち主と錨の id の組（畳む候補の鍵）。 */
+function entryKey(ownerId: FeatureId, anchor: Anchor): string {
+  return `${idToString(ownerId)}\u0000${idToString(anchor.id)}`;
+}
+
+/**
+ * 写し元の側で畳む錨（居候を外す**前**の中身で決める。決めごと c）。持ち主の記録が前の錨と同じで、
+ * 錨全体は前と違う（＝持ち主は変わらず、居候だけが変わった）錨を畳む。錨全体が前と同じ錨（何も
+ * 変えずに作った錨。「この年に錨を作る」だけで作ったもの）は残す。
+ */
+function sourceSideCollapsible(sources: readonly FeatureHistory[]): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const h of sources) {
+    const entries = h.series.entries;
+    for (let i = 1; i < entries.length; i += 1) {
+      const prev = entries[i - 1]!;
+      const cur = entries[i]!;
+      const a = ownerRecordIn(prev, h.featureId);
+      const b = ownerRecordIn(cur, h.featureId);
+      if (a === undefined || b === undefined) continue;
+      if (!sameRecord(a, prev.anchor.snapshot.vertices, b, cur.anchor.snapshot.vertices)) continue;
+      if (sameSnapshotContent(prev.anchor.snapshot, cur.anchor.snapshot)) continue;
+      out.add(entryKey(h.featureId, cur.anchor));
+    }
+  }
+  return out;
+}
+
+/**
+ * 畳む: `removable` が真の錨を、直前の錨と途切れなく続き、中身（地物と参照する頂点の座標）が同じなら、
+ * 直前の錨へ吸収する（直前の錨が、吸収した錨の終わりまで効く）。どの年の見え方も変わらない。
+ */
+function collapseRecords(
+  histories: readonly FeatureHistory[],
+  removable: (history: FeatureHistory, entry: AnchorEntry) => boolean,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  let changedAny = false;
+  const out = histories.map((h) => {
+    const kept: AnchorEntry[] = [];
+    let changed = false;
+    for (const e of h.series.entries) {
+      const prev = kept[kept.length - 1];
+      if (
+        prev !== undefined &&
+        removable(h, e) &&
+        (prev.end === null || compare(prev.end, e.start, calendar) >= 0) &&
+        ownerRecordIn(e, h.featureId) !== undefined &&
+        sameSnapshotContent(prev.anchor.snapshot, e.anchor.snapshot)
+      ) {
+        kept[kept.length - 1] = { anchor: prev.anchor, start: prev.start, end: e.end };
+        changed = true;
+        continue;
+      }
+      kept.push(e);
+    }
+    if (!changed) return h;
+    changedAny = true;
+    return { featureId: h.featureId, series: { entries: kept } };
+  });
+  return changedAny ? out : histories;
+}
+
+/**
+ * **居候を全部、自分の系列へ移す**（B58 の揃える関数。決まり「錨には、その系列の持ち主の地物だけが
+ * 載る」を満たす形にする）。`isSource` で、居候を外す系列を絞れる（既定は全部の系列）。
+ *
+ * 1. 既に自分の系列を持つ居候は {@link mergeRecordsIntoOwnSeries} でまとめる（B238 の形）。
+ * 2. 自分の系列を持たない居候は `materializeOwnSeries` で起こす。起こした系列は写し元の系列の直後に
+ *    置く（頂点の後勝ちを保つ）。
+ * 3. 移した錨を畳む（決めごと c）。
+ *    - 下位領域の側: 起こした写しと、自分の系列へ足した錨のうち、前の錨と中身が同じもの。
+ *    - 上位領域の側: 自分は変わらず居候だけが変わった錨（{@link sourceSideCollapsible}）。
+ *      何も変わっていない錨（「この年に錨を作る」だけで作ったもの）は残す。
+ * 4. 空になった系列は落とす。系列ごと居なくなった地物を指す所属は外す（孤立した系列からしか起きない）。
+ *
+ * どの年の見え方（その年に居る地物の中身と、地物が参照する頂点の座標）も変えない（頂点の座標が系列の
+ * あいだで食い違うデータは除く）。居候が無ければ入力をそのまま返す（同じ参照）。純粋。
+ */
+export function liftRecordsToOwnSeries(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+  isSource: (history: FeatureHistory) => boolean = () => true,
+): LiftRecordsResult {
+  const sources = histories.filter((h) => isSource(h) && guestIdsOf(h).length > 0);
+  if (sources.length === 0) return { histories, createdIds: [], mergedIds: [], discarded: 0 };
+  const sourceSet = new Set<FeatureHistory>(sources);
+  const fromSource = (h: FeatureHistory): boolean => sourceSet.has(h);
+
+  const collapsibleSource = sourceSideCollapsible(sources);
+  const owned = new Set<FeatureId>(histories.map((h) => h.featureId));
+  const withoutOwn: FeatureId[] = [];
+  for (const h of sources) for (const id of guestIdsOf(h)) if (!owned.has(id)) withoutOwn.push(id);
+
+  const merged = mergeRecordsIntoOwnSeries(histories, fromSource, calendar);
+  const created = materializeOwnSeries(merged.histories, withoutOwn, calendar);
+  const createdSet = new Set<FeatureId>(created.materializedIds);
+
+  const collapsed = collapseRecords(
+    created.histories,
+    (h, e) =>
+      createdSet.has(h.featureId) ||
+      merged.addedAnchors.has(e.anchor) ||
+      collapsibleSource.has(entryKey(h.featureId, e.anchor)),
+    calendar,
+  );
+
+  // 空になった系列を落とす（入力のままの系列は、もとから空でも触らない ―― 孤立した系列の修復の担当）。
+  const inputSet = new Set<FeatureHistory>(histories);
+  const kept = collapsed.filter(
+    (h) => inputSet.has(h) || h.series.entries.some((e) => e.anchor.snapshot.features.length > 0),
+  );
+
+  // 系列ごと居なくなった地物を指す所属を外す。
+  const alive = new Set<FeatureId>();
+  for (const h of kept) for (const e of h.series.entries) for (const f of e.anchor.snapshot.features) alive.add(f.id);
+  const keptOwners = new Set<FeatureId>(kept.map((h) => h.featureId));
+  const vanished = new Set<FeatureId>();
+  for (const h of histories) if (!keptOwners.has(h.featureId) && !alive.has(h.featureId)) vanished.add(h.featureId);
+  const result = vanished.size === 0 ? kept : scrubVanished(kept, vanished);
+
+  return {
+    histories: result,
+    createdIds: created.materializedIds,
+    mergedIds: merged.mergedIds,
+    discarded: merged.discarded,
+  };
+}
+
+/** {@link scrubReferences} を全部の錨に当てる（変わらない錨と系列はそのまま）。 */
+function scrubVanished(
+  histories: readonly FeatureHistory[],
+  vanished: ReadonlySet<FeatureId>,
+): readonly FeatureHistory[] {
+  return histories.map((h) => {
+    let changed = false;
+    const entries = h.series.entries.map((e) => {
+      const before = e.anchor.snapshot.features;
+      const after = scrubReferences(before, vanished);
+      if (after.every((f, i) => f === before[i])) return e;
+      changed = true;
+      return {
+        anchor: createAnchor(e.anchor.id, createAnchorSnapshot(after, e.anchor.snapshot.vertices)),
+        start: e.start,
+        end: e.end,
+      };
+    });
+    return changed ? { featureId: h.featureId, series: { entries } } : h;
+  });
+}
