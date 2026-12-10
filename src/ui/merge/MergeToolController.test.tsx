@@ -137,8 +137,9 @@ function twoAdjacentLeaves(): DomainRoot {
 
 /**
  * 経度 [-170,0] と [0,170] に広がる、辺を接した 2 つの横長の面 (緯度は [0,2])。途中に頂点が
- * あるのでどちらも 1 辺は 90 度以下 ―― それぞれ単体では保存できる。だが論理和は一直線上に
- * 並ぶ途中の頂点を落とすので、結合後の上下の辺が「1 本で 340 度」に化ける (N-51)。
+ * あるのでどちらも 1 辺は 90 度以下 ―― それぞれ単体では保存できる。論理和は一直線上に並ぶ
+ * 途中の頂点を落とし、結合後の上下の辺を「1 本で 340 度」にする (N-51)。結合はその頂点を
+ * 挿し直す (B265)。
  */
 function twoWideLeaves(): DomainRoot {
   const a = leafFromCorners('leaf-a', 'va', [
@@ -766,10 +767,10 @@ describe('MergeToolController — バグハント第11波 (#6): focus guard on t
   });
 });
 
-// --- 1 辺で経度 180 度以上を渡る結合 (N-51 / 技術方針 §6.8) -------------------
+// --- 和が一直線上の頂点を消して長い辺になる結合 (N-51 / 技術方針 §6.8 / B265) ----
 
-describe('MergeToolController — 保存できない長さの辺は画面で断る (N-51)', () => {
-  it('横長の面どうしの結合は断られ、理由が日本語で出て地物は減らない', () => {
+describe('MergeToolController — 和が消した頂点を挿し直し、横長の面どうしも結合できる (B265)', () => {
+  it('横長の面どうしの結合は断られずに確定し、地物が 1 つになる', () => {
     const h = mountMerge(twoWideLeaves(), wideFeatureAtPoint);
     activateMerge(h.store);
     expect(effectiveCount(h.store)).toBe(2);
@@ -781,10 +782,9 @@ describe('MergeToolController — 保存できない長さの辺は画面で断�
     fireEvent.click(screen.getByTestId('merge-confirm'));
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
 
-    // 論理和の結果が「1 本で 340 度」の辺を持つので確定しない ―― 何も変わらない (教訓 5.22)。
-    expect(effectiveCount(h.store)).toBe(2);
-    expect(screen.getByTestId('merge-message').textContent).toContain('世界を半周以上');
-    expect(screen.getByTestId('merge-message').textContent).toContain('別の組み合わせで結合');
+    // 論理和は上下の辺の途中の頂点を消すが、元の頂点を挿し直すので「1 本で 340 度」の辺は残らない。
+    expect(effectiveCount(h.store)).toBe(1);
+    expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
     h.unmount();
   });
 });

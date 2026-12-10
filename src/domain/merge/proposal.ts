@@ -27,7 +27,7 @@
 
 import { createBasicAttributes, envelopeOfPeriods, type BasicAttributes, type ColorInfo } from '../attributes';
 import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinate } from '../geo/index';
-import { countLongEdgesInMultiPolygon, subdivideLongEdges } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
 import { vertexCoordKey } from '../vertex-weld';
 import { union, BOOLEAN_OP_STATUS } from '../geometry/boolean-ops';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
@@ -284,6 +284,12 @@ function unionLeafShapes(
 ):
   | { readonly ok: true; readonly area: GeoMultiPolygon }
   | { readonly ok: false } {
+  // 和が消した一直線上の頂点を挿し直す候補（対象の末端が引く頂点の座標）。
+  const keepPoints: WorldCoordinate[] = [];
+  for (const vid of collectLeafVertexIds(forest, leafIds)) {
+    const vertex = getVertex(store, vid);
+    if (vertex !== undefined) keepPoints.push(vertex.coordinate);
+  }
   let acc: GeoMultiPolygon = [];
   for (const id of leafIds) {
     const f = forest.byId.get(id);
@@ -301,16 +307,30 @@ function unionLeafShapes(
     // leaf's own when the accumulator is empty) through the single alignment source
     // of truth before the op. For single-branch (non-seam) inputs this is the
     // identity, so the common case is unchanged.
-    // 途中の和に長い辺があると、整列で別の形になるので先に刻む（B105）。基準も刻んだ形から決める
-    // （長い辺のままだと裏回りの範囲の中央になり、次の面が別の周へ行く）。最後の和の長い辺は刻まずに
-    // 返す（呼び出し側が結合を断る）。
+    // 途中の和に長い辺が残っていると、整列で別の形になるので先に刻む（B105）。基準も刻んだ形から
+    // 決める（長い辺のままだと裏回りの範囲の中央になり、次の面が別の周へ行く）。最後の和の長い辺は
+    // 刻まずに返す（呼び出し側が結合を断る）。
     const kept = subdivideLongEdges(acc);
     const ref = acc.length > 0 ? referenceLonForMultiPolygon(kept) : referenceLonForMultiPolygon(area);
     const merged = union(alignMultiPolygon(kept, ref), alignMultiPolygon(area, ref));
     if (merged.status === BOOLEAN_OP_STATUS.Rejected) return { ok: false };
-    acc = merged.result;
+    acc = withDroppedPointsRestored(merged.result, keepPoints);
   }
   return { ok: true, area: acc };
+}
+
+/**
+ * 和の結果に長い辺があれば、和が消した一直線上の元の頂点を元の座標で辺へ挿し直す（B265。分け残しの
+ * `subtractAcrossSeam` と同じ作法）。対象の末端はどれも長い辺を持たないので、和の長い辺は和が途中の
+ * 頂点を消してできたもので、挿し直すと消える（南極点の行で世界を一周する面と隣の結合）。同じ座標へ
+ * 戻すので、頂点の使い回し（{@link buildExistingSeed}）で同じ id に当たる。長い辺が無い和は挿し直さない
+ * （普通の結合の頂点の数を変えない）。
+ */
+function withDroppedPointsRestored(
+  mp: GeoMultiPolygon,
+  keepPoints: readonly WorldCoordinate[],
+): GeoMultiPolygon {
+  return countLongEdgesInMultiPolygon(mp) > 0 ? restoreDroppedPoints(mp, keepPoints) : mp;
 }
 
 /**
@@ -631,11 +651,13 @@ function assembleLeafOnly(
     return reject('union-rejected', MSG_MERGE_UNION_REJECTED, { targetIds });
   }
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
-  // なるので、頂点を採番する前にここで断る。`unioned.area` は `unionLeafShapes` が 1 本の
-  // 枝へ寄せた後の **連続経度** の値であり、代表値へ畳むのは buildShapeFromMultiPolygon の
-  // 中である。代表値の列に掛けると正常な日付変更線またぎ (179° → −179°) が 358° と出て
-  // 誤爆するので、必ず畳む前のこの位置で見る。述語は `domain/geo/long-edge.ts` の 1 本
-  // だけを呼ぶ (教訓 5.29 単一真実源)。
+  // なるので、頂点を採番する前にここで断る。和が一直線上の頂点を消してできた長い辺は
+  // `unionLeafShapes` が元の頂点を挿し直して消す（B265）ので、ここに届くのは、挿し直しても
+  // 残る長い辺（格子の上でちょうど一直線ではない点を和が消した場合など）。`unioned.area` は
+  // `unionLeafShapes` が 1 本の枝へ寄せた後の **連続経度** の値であり、代表値へ畳むのは
+  // buildShapeFromMultiPolygon の中である。代表値の列に掛けると正常な日付変更線またぎ
+  // (179° → −179°) が 358° と出て誤爆するので、必ず畳む前のこの位置で見る。述語は
+  // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
   if (countLongEdgesInMultiPolygon(unioned.area) > 0) {
     return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
   }

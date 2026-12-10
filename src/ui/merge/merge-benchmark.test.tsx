@@ -144,12 +144,12 @@ interface Pair {
 }
 
 /**
- * Pick a realistic HEAVY leaf-only merge pair. Prefer two sibling leaves under a
- * common aggregate (geographically adjacent ⇒ real union clipping work); fall back
- * to the two largest leaves overall. Returns the first candidate that yields a
- * non-rejected proposal, preferring the largest combined boundary.
+ * Pick a realistic HEAVY leaf-only merge pair. Candidates are two sibling leaves under a
+ * common aggregate (geographically adjacent ⇒ real union clipping work) and the two
+ * largest leaves overall. Tries them from the largest combined boundary down and returns
+ * the first whose merge proposal is not rejected（断られる組を選ぶと測定が例外で落ちる。B265）.
  */
-function pickMergePair(features: readonly Feature[]): Pair | undefined {
+function pickMergePair(project: DomainProject, features: readonly Feature[]): Pair | undefined {
   const forest = buildForest(features);
   const leaves = features.filter((f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf);
   const vcount = new Map<FeatureId, number>();
@@ -189,7 +189,7 @@ function pickMergePair(features: readonly Feature[]): Pair | undefined {
   }
 
   candidates.sort((x, y) => y.combinedVertices - x.combinedVertices);
-  return candidates[0];
+  return candidates.find((pair) => tryProposalFor(project, pair, makeIdPorts('pick')) !== undefined);
 }
 
 interface BloatAudit {
@@ -227,22 +227,30 @@ function auditSnapshotBloat(project: DomainProject): BloatAudit {
   return { maxStored, maxGap, totalStored, worst };
 }
 
+function mergeProposalResultFor(project: DomainProject, pair: Pair, ids: MergeIdPorts) {
+  return buildMergeProposal({
+    features: featuresAt(project, TIME),
+    vertices: verticesAt(project, TIME),
+    targetIds: [pair.a, pair.b],
+    parentDecision: parentNone,
+    propertyDecision: propertyInherit(pair.a),
+    ids,
+  });
+}
+
+/** The leaf-only merge proposal for `pair`, or `undefined` when it is rejected. */
+function tryProposalFor(project: DomainProject, pair: Pair, ids: MergeIdPorts): MergeProposal | undefined {
+  const result = mergeProposalResultFor(project, pair, ids);
+  return result.status === MERGE_STATUS.Proposal ? result.proposal : undefined;
+}
+
 /** Build a valid leaf-only merge proposal for `pair`, or throw. */
 function buildProposalFor(
   project: DomainProject,
   pair: Pair,
   ids: MergeIdPorts,
 ): MergeProposal {
-  const features = featuresAt(project, TIME);
-  const vertices = verticesAt(project, TIME);
-  const result = buildMergeProposal({
-    features,
-    vertices,
-    targetIds: [pair.a, pair.b],
-    parentDecision: parentNone,
-    propertyDecision: propertyInherit(pair.a),
-    ids,
-  });
+  const result = mergeProposalResultFor(project, pair, ids);
   if (result.status !== MERGE_STATUS.Proposal) {
     throw new Error(`merge proposal rejected for ${pair.note}: ${JSON.stringify(result)}`);
   }
@@ -274,7 +282,7 @@ function runFile(caseKey: string, filePath: string, note: string): void {
   const vertices = verticesAt(project, TIME);
   rows.push(`  features@${TIME.year}=${features.length}  unique vertices=${vertices.byId.size}  histories=${project.histories.length}`);
 
-  const pair = pickMergePair(features);
+  const pair = pickMergePair(project, features);
   if (pair === undefined) throw new Error('no mergeable leaf pair found');
   rows.push(`  merge pair: ${pair.note}  combinedBoundary=${pair.combinedVertices} vertices`);
 
