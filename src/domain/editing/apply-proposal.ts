@@ -639,6 +639,10 @@ export function applySplitProposal(
 
 /**
  * 吸着したことの記録のうち `from` の年から先のものの頂点を、`rename` で名前だけ替えたプロジェクト（分割の手順 6）。
+ * - 吸着先（`to`）は、その場で新しい名前に替える。古い名前は、分けた年から先のどの錨にも出てこない。
+ * - 掴んだ頂点（`from`）が替わるなら、元の記録を残し、新しい名前の記録をすぐ後ろに足す。分ける前の年に古い名前の
+ *   頂点へ吸着した地物は、分けた年に新しい名前へ付いて行かず（`docs/現状.md` の B213 の残りの (オ)）、古い名前を
+ *   追い続ける。元の記録を替えてしまうと、その地物が吸着に当たらなくなる。
  * 替える記録が無ければ `root` をそのまま返す。純関数。
  */
 function withSnapMarksRenamedFrom(
@@ -650,13 +654,14 @@ function withSnapMarksRenamedFrom(
   const marks = root.snapMarks;
   if (marks === undefined || rename.size === 0) return root;
   let changed = false;
-  const next = marks.map((mark) => {
-    if (compareTime(mark.at, from, calendar) < 0) return mark;
-    const markFrom = rename.get(mark.from) ?? mark.from;
+  const next = marks.flatMap((mark) => {
+    if (compareTime(mark.at, from, calendar) < 0) return [mark];
     const markTo = rename.get(mark.to) ?? mark.to;
-    if (markFrom === mark.from && markTo === mark.to) return mark;
+    const renamedFrom = rename.get(mark.from);
+    if (markTo === mark.to && renamedFrom === undefined) return [mark];
     changed = true;
-    return { at: mark.at, from: markFrom, to: markTo };
+    const kept = markTo === mark.to ? mark : { at: mark.at, from: mark.from, to: markTo };
+    return renamedFrom === undefined ? [kept] : [kept, { at: mark.at, from: renamedFrom, to: markTo }];
   });
   return changed ? { ...root, snapMarks: next } : root;
 }

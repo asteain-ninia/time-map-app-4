@@ -669,4 +669,63 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     const coordinates = (r: DomainRoot) => citedAt(r, 'O', 1500).map((v) => v.split('@')[1]);
     expect(coordinates(last)).toEqual(coordinates(first));
   });
+
+  it('後の年（1500 年）に継承先の角を別の面の角へ吸着してから、前の年（1200 年）に分割しても、分割より前の年に継承先の角へ吸着した面は 1500 年から付いて行く', () => {
+    // 面 E の角 e (-1,1) へ、1500 年に P の角 p0 (0,0) を吸着する（記録は p0→e）。隣の N も p0 を引き、1300 年に名前を
+    // 変えた歴史の錨を持つので、分割は p0 の名前を 1200 年から替える。1100 年に p0 へ吸着した面は分割の年に付いて行かず
+    // （B213 の残りの (オ)）、古い名前の p0 を追う。記録の p0 を新しい名前に置き換えるだけだと、この面は 1500 年の
+    // 吸着に当たらなくなる（置き換える前は当たって e へ付いて行った）。
+    const E = face('E', [['e', -1, 1], ['ea', -10, 5], ['eb', -10, 10]]);
+    const N = face('N', [['p0', 0, 0], ['n1', -4, 0], ['n2', -4, -4]]);
+    const renamedN = { ...N.feature, attributes: createBasicAttributes('改名後の N', 0, 9999) };
+    const root = project([
+      history('P', [{ year: 1000, features: [P.feature], vertices: P.vertices }]),
+      history('E', [{ year: 1000, features: [E.feature], vertices: E.vertices }]),
+      history('N', [
+        { year: 1000, features: [N.feature], vertices: N.vertices },
+        { year: 1300, features: [renamedN], vertices: N.vertices },
+      ]),
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const snapP = (r: DomainRoot): DomainRoot => {
+      const snapshot: FeatureSnapshot = {
+        feature: P.feature,
+        vertices: [createVertex(asVertexId('p0'), { lon: -0.9, lat: 0.9 })],
+        sharePair: { dragged: asVertexId('p0'), target: asVertexId('e') },
+      };
+      let n = 0;
+      const binding = createLiveShapeEditBinding(
+        {
+          getRoot: () => r,
+          nextVertexId: () => asVertexId(`snap-v-${String((n += 1))}`),
+          nextRingId: () => asRingId(`snap-r-${String((n += 1))}`),
+        },
+        UI_COMMAND_LABEL.VertexMove,
+      );
+      return committed(binding.startProcess(createEditProposal(P.feature.id, timePointYear(1500), snapshot))).state;
+    };
+    const O = face('O', [['p0', 0, 0], ['o1', 5, -10], ['o2', 10, -10]]);
+    const addO = (r: DomainRoot): DomainRoot => {
+      const snapshot: AddSnapshot = {
+        feature: O.feature,
+        vertices: O.vertices,
+        sharedCandidateIds: new Map([[asVertexId('p0'), asFeatureId('P')]]),
+      };
+      return committed(bindingFor(r).startProcess(createEditProposal(O.feature.id, timePointYear(1100), snapshot))).state;
+    };
+    const snapped = snapP(root);
+    const split = splitSouth(snapped);
+    // 分割は p0 の名前を替える。記録は元の名前のまま残し、新しい名前の記録を足す。
+    const renamed = cornerAt(split, 'P', 1300, 0, 0)?.split('@')[0];
+    expect(renamed).toBeDefined();
+    expect(renamed).not.toBe('p0');
+    expect(split.snapMarks).toEqual([
+      { at: timePointYear(1500), from: asVertexId('p0'), to: asVertexId('e') },
+      { at: timePointYear(1500), from: asVertexId(renamed!), to: asVertexId('e') },
+    ]);
+    const last = addO(split);
+    expect(issuesAfterReload(last)).toEqual([]);
+    expect(cornerAt(last, 'P', 1500, -1, 1)).toBe('e@-1,1');
+    expect(citedAt(last, 'O', 1500)).toContain('e@-1,1');
+  });
 });
