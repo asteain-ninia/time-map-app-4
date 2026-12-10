@@ -292,6 +292,8 @@ import {
   buildDeleteAnchorIntent,
   buildEndHereImpactView,
   buildEndHereIntent,
+  cascadedDoneStatus,
+  cascadedImpactsFrom,
   endHereTargetOf,
   intervalCascadeStatus,
   summarizeNames,
@@ -2747,19 +2749,12 @@ export function App(): JSX.Element {
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
       const nameAnyYear = (id: FeatureId, when: TimePoint): string =>
         featureByIdAt(s.domain, when, id)?.attributes.name ?? featureNameOf(id) ?? '';
-      const cascadedNames = [
-        ...new Set((plan?.cascaded ?? []).filter((c) => !c.whole).map((c) => c.featureId)),
-      ]
-        .map((id) => nameAnyYear(id, at))
-        .filter((n) => n !== '');
-      const wholeNames = [
-        ...new Set((plan?.cascaded ?? []).filter((c) => c.whole).map((c) => c.featureId)),
-      ]
-        .map((id) => nameAnyYear(id, (plan?.cascaded ?? []).find((c) => c.featureId === id)?.at ?? at))
-        .filter((n) => n !== '');
       const laterNames = (plan?.laterAffiliations ?? [])
         .map((a) => nameAnyYear(a.parentId, a.from))
         .filter((n) => n !== '');
+      // 一緒に終わった集約地物（終わる年・記録ごと無くなるか・再び現れる年）は、押す前のダイアログと同じ材料から
+      // 言う（バグ狩り hunt6 の F4 の審査）。
+      const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], featureNameOf), calendar);
       try {
         // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。
         const committed = anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
@@ -2777,8 +2772,7 @@ export function App(): JSX.Element {
           PROPERTY_STRINGS.endHereDone(name, formatTimePoint(at)) +
             (trimmed > 0 ? PROPERTY_STRINGS.endHereDoneTrimmed(trimmed) : '') +
             (laterNames.length > 0 ? PROPERTY_STRINGS.endHereDoneLaterAffiliation(laterNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
-            (cascadedNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascaded(cascadedNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
-            (wholeNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator)) : ''),
+            cascadedText,
         );
       } catch (e) {
         statusMessageStore.failure(e instanceof Error ? e.message : String(e));
@@ -4472,21 +4466,19 @@ export function App(): JSX.Element {
             .filter((c) => c.featureId === intent.featureId && !c.whole)
             .map((c) => PROPERTY_STRINGS.intervalSelfEnds(formatTimePoint(c.at)))
             .join('');
-          const others = cascaded.filter((c) => c.featureId !== intent.featureId);
-          const names = others.filter((c) => !c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
-          const wholeNames = others.filter((c) => c.whole).map((c) => nameAt(c.featureId, c.at)).filter((n) => n !== '');
+          // ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・記録ごと無くなるか・再び現れる年。
+          // バグ狩り hunt6 の F4 の審査）。
+          const others = cascadedImpactsFrom(
+            cascaded.filter((c) => c.featureId !== intent.featureId),
+            nameAt,
+          );
           if (restoredStatus === null) {
-            const base = intervalCascadeStatus(names, wholeNames);
+            const base = intervalCascadeStatus(others, calendar);
             if (selfText === '') return base;
             return (base ?? PROPERTY_STRINGS.intervalChanged) + selfText;
           }
           // 戻した文の後ろに、一緒に終わったものを続ける（「存続期間を変えました。」を 2 回言わない）。
-          return (
-            restoredStatus +
-            selfText +
-            (names.length > 0 ? PROPERTY_STRINGS.endHereDoneCascaded(names.join(PROPERTY_TEXT.nameSeparator)) : '') +
-            (wholeNames.length > 0 ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator)) : '')
-          );
+          return restoredStatus + selfText + cascadedDoneStatus(others, calendar);
         };
         if (result.status === PROCESS_STATUS.Rejected) {
           // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて
@@ -5522,11 +5514,10 @@ function cascadedImpactsOf(
   cascaded: readonly CascadedEnd[],
   anyYearName: (featureId: FeatureId) => string | null,
 ): readonly CascadedImpact[] {
-  return cascaded.map((c) => ({
-    name: featureByIdAt(root, c.at, c.featureId)?.attributes.name ?? anyYearName(c.featureId) ?? '',
-    yearLabel: formatTimePoint(c.at),
-    whole: c.whole,
-  }));
+  return cascadedImpactsFrom(
+    cascaded,
+    (featureId, at) => featureByIdAt(root, at, featureId)?.attributes.name ?? anyYearName(featureId) ?? '',
+  );
 }
 
 const KNIFE_DEFAULT_COLOR = withFillOpacity(

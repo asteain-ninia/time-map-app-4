@@ -49,6 +49,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
+import { planIntervalEmptiedParents } from './emptied-parents';
 import { hasOwnSeries, materializeOwnSeries, residentFeatureIds } from './materialize';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
@@ -794,7 +795,8 @@ function childPresenceSplit(
  *   「この年から自動で消える」のと同じ扱い（4 回目 #1。手直し 3 回目は編集の **後** の状態で
  *   「最初から子が居ない」と判定していたので、殻が残り、開き直すと除外しか選べなかった）。
  * - 編集の前から空だった区間（関係の無い編集・最初から子が居ない集約地物）には触らない（4 回目 #4）。
- * - 途中だけ空の続きは返さない（後ろ側に子が居る）。
+ * - 途中だけ空の続きは返さない（後ろ側に子が居る）。存続期間の編集では、その途中の空を
+ *   {@link editFeatureInterval} が `emptied-parents.ts` の `planIntervalEmptiedParents` で先に切る（F4）。
  * - `before` が null なら編集の前を見ず、子の居た続きの後ろ側が空なら返す（この確定で新しく作った
  *   上位領域。編集の前には居ないので、前の状態では決められない。B160）。
  */
@@ -857,22 +859,37 @@ export interface CascadedEnd {
   readonly at: TimePoint;
   /** その地物の記録が全部無くなった（どの年にも子が居なくなった）か。 */
   readonly whole: boolean;
+  /**
+   * 下位領域が戻るので、居なくなった後に再び現れる年（途中の年だけ居なくなる形。F4）。後ろ側が全部切れるなら null。
+   */
+  readonly returnsAt: TimePoint | null;
+  /** 再び現れるときに、形を持つ末端地物として現れるか（集約地物が末端地物に戻る年。F4 の審査）。 */
+  readonly returnsAsLeaf: boolean;
 }
 
-/** `id` が（どこかの錨で）`parentId` を親にする **印のある分け残し**（末端）か。 */
-function isMarkedDirectDomainOf(
+/**
+ * `id`（自分の系列を持つ）が、`parentId` を親にする **印のある分け残し**（末端）として居る区間（古い順・重ならない）。
+ * 空なら、どの年にも `parentId` の分け残しではない。
+ */
+function directDomainIntervalsOf(
   histories: readonly FeatureHistory[],
   id: FeatureId,
   parentId: FeatureId,
-): boolean {
+  calendar: Calendar,
+): readonly TimeInterval[] {
   const own = histories.find((h) => h.featureId === id);
-  return (
-    own?.series.entries.some((e) =>
-      e.anchor.snapshot.features.some(
-        (f) => f.id === id && isDirectDomainLeaf(f) && f.parentId === parentId,
-      ),
-    ) === true
-  );
+  if (own === undefined) return [];
+  const out: TimeInterval[] = [];
+  own.series.entries.forEach((entry, i) => {
+    const marked = entry.anchor.snapshot.features.some(
+      (f) => f.id === id && isDirectDomainLeaf(f) && f.parentId === parentId,
+    );
+    if (!marked) return;
+    const end = effectiveEnd(own.series.entries, i, calendar);
+    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+    out.push({ start: entry.start, end });
+  });
+  return mergeIntervals(out, calendar);
 }
 
 /** 終わりを外す・後ろへ延ばした期間で、元の上位領域の下へ戻した下位領域（5 回目の 1-1）。 */
@@ -955,21 +972,27 @@ function coreEdit(
   // **印のある分け残しは最上位へ昇格させず、一緒に居なくする**（B39 の手直し 2 回目 / 検証 2-3。
   // 司令塔の決定）。分け残しは元の面の土地の残りとして導かれた面で、本物の子ではない。
   // 集約地物を「この年に終わった」にしたのに分け残しだけが最上位の面として残ると、終わらせた
-  // はずの土地が地図に居残る（印のせいで上位領域の候補にも出ない）。居なくなる区間で、その
-  // 分け残しの記録を切る（区間の外は触らない）。
-  const directDomains = children.filter((id) => isMarkedDirectDomainOf(base, id, featureId));
-  for (const ddId of directDomains) {
-    const i = base.findIndex((h) => h.featureId === ddId);
+  // はずの土地が地図に居残る（印のせいで上位領域の候補にも出ない）。居なくなる区間のうち、**その
+  // 分け残しが F の分け残しとして居る年だけ** 記録を切る（区間の外と、別の上位領域の下・最上位に居た年は
+  // 触らない。バグ狩り hunt6 の F8: 後の年に別の上位領域から移ってきた分け残しを、居なくなる区間全体で
+  // 切っていたので、移ってくる前に元の上位領域の下に居た年の分まで消えていた）。
+  const directDomains: FeatureId[] = [];
+  for (const id of children) {
+    const marked = directDomainIntervalsOf(base, id, featureId, calendar);
+    if (marked.length === 0) continue;
+    directDomains.push(id);
+    const i = base.findIndex((h) => h.featureId === id);
     const h = i >= 0 ? base[i] : undefined;
     if (h === undefined) continue;
-    const cut = cutSeries(h.series, ddId, lost, calendar);
+    const cut = cutSeries(h.series, id, intersectIntervals(lost, marked, calendar), calendar);
     base =
       cut.entries.length === 0
         ? base.filter((_, k) => k !== i)
-        : base.map((x, k) => (k === i ? { featureId: ddId, series: cut } : x));
+        : base.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
   }
   const promoted = children.filter((id) => !directDomains.includes(id));
-  base = clearParentWithin(base, promoted, featureId, lost, calendar);
+  // 分け残しの、印の無いまま F を指している記録が居なくなる区間に残っていれば、それも外す（切った記録はもう無い）。
+  base = clearParentWithin(base, children, featureId, lost, calendar);
   const parents = new Set<FeatureId>();
 
   // **終わりを外す・後ろへ延ばした期間では、終わらせたときに最上位にした下位領域を元の所属へ戻す**
@@ -1069,7 +1092,31 @@ export function editFeatureInterval(
   if (!first.ok) return first;
   let base = first.value.histories;
   const queue: FeatureId[] = [...first.value.touchedParents];
-  const cascaded: CascadedEnd[] = [];
+  /** 編集した地物自身が、延ばした期間の途中で下位領域を失って居なくなった年（5 回目の 1-1）。 */
+  const selfCascaded: CascadedEnd[] = [];
+  /** 一緒に居なくなる区間を切った、ほかの集約地物（切った順）。 */
+  const cutIds: FeatureId[] = [];
+  // **編集した地物が居なくなる区間で下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくし、戻る年に
+  // 戻す**（バグ狩り hunt6 の F4。所属変更・結ぶの B229 と同じ規則と同じ計画 `planIntervalEmptiedParents`）。
+  // 後ろ側だけを見る `endEmptiedTails` は、後の年に別の下位領域が入る上位領域の途中の空を切らないので、下位領域の
+  // 無い集約地物が残っていた。上位領域の上位領域も、同じ計画が下から順に返す。切るのは区間を切る
+  // `coreEdit`（居候を起こし、子の並びを揃える）で、`endEmptiedTails` と同じ 1 本。後ろ側の空は今までどおり
+  // `endEmptiedTails` が切る。どちらが切っても、一緒に終わるものの一覧は最後に {@link cascadedFromFinal} で組む。
+  for (const plan of planIntervalEmptiedParents(histories, featureId, first.value.lost, calendar)) {
+    if (plan.lost.length === 0) continue;
+    const aggId = plan.featureId;
+    base = materializeOwnSeries(base, [aggId], calendar).histories;
+    const step = coreEdit(
+      base,
+      aggId,
+      (series) => ({ ok: true, series: cutSeries(series, aggId, plan.lost, calendar) }),
+      calendar,
+    );
+    if (!step.ok) continue;
+    base = step.value.histories;
+    if (!cutIds.includes(aggId)) cutIds.push(aggId);
+    for (const p of step.value.touchedParents) queue.push(p);
+  }
   const ownAfter = base.find((h) => h.featureId === featureId);
   const isAggregate =
     ownAfter?.series.entries.some((e) =>
@@ -1094,21 +1141,78 @@ export function editFeatureInterval(
       );
       if (step.ok) {
         base = step.value.histories;
-        for (const cut of emptyParts) cascaded.push({ featureId, at: cut.start, whole: false });
+        for (const cut of emptyParts) {
+          selfCascaded.push({ featureId, at: cut.start, whole: false, returnsAt: null, returnsAsLeaf: false });
+        }
         for (const p of step.value.touchedParents) queue.push(p);
       }
     }
   }
   if (isAggregate) queue.push(featureId);
   const ended = endEmptiedTails(base, queue, calendar, histories);
+  for (const c of ended.cascaded) {
+    if (c.featureId === featureId) selfCascaded.push(c);
+    else if (!cutIds.includes(c.featureId)) cutIds.push(c.featureId);
+  }
   return {
     ok: true,
     histories: ended.histories,
     promoted: first.value.promoted,
     lost: first.value.lost,
-    cascaded: [...cascaded, ...ended.cascaded],
+    cascaded: [...selfCascaded, ...cascadedFromFinal(histories, ended.histories, cutIds, calendar)],
     restored: first.value.restored,
   };
+}
+
+/** 時刻 `t` に居る `featureId` の種類（居なければ undefined）。 */
+function kindAt(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  t: TimePoint,
+  calendar: Calendar,
+): Feature['kind'] | undefined {
+  for (const h of histories) {
+    const r = resolveAt(h.series, t, calendar);
+    if (r.kind !== 'present') continue;
+    const f = r.entry.anchor.snapshot.features.find((x) => x.id === featureId);
+    if (f !== undefined) return f.kind;
+  }
+  return undefined;
+}
+
+/**
+ * 一緒に居なくなる区間を切った集約地物 `ids` の、押す前の板と確定の後の知らせが言うこと（F4 の審査）。途中の空を
+ * 切る計画と後ろ側の空を切る決まりの両方が終わった **最後の記録** を、編集の前の記録と比べて決める: 居なくなった
+ * 区間（隣り合う区間はつなぐ）ごとに、その始まり、どの年にも居なくなったか（`whole`）、その後に最初に再び現れる年
+ * （`returnsAt`。切った区間の後にもともと居ない年があっても、その先で現れる年）、そのとき形を持つ末端地物として
+ * 現れるか（`returnsAsLeaf`）。直す前は切った手順ごとに数えたので、同じ地物を「記録ごと無くなる」と「再び現れる」
+ * の両方で言うことがあった。
+ */
+function cascadedFromFinal(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  ids: readonly FeatureId[],
+  calendar: Calendar,
+): readonly CascadedEnd[] {
+  const out: CascadedEnd[] = [];
+  for (const id of ids) {
+    const now = featurePresence(after, id, calendar);
+    const gone = subtractIntervals(featurePresence(before, id, calendar), now, calendar);
+    const whole = now.length === 0;
+    for (const iv of gone) {
+      const end = iv.end;
+      const back = whole || end === null ? undefined : now.find((p) => compare(p.start, end, calendar) >= 0);
+      const returnsAt = back?.start ?? null;
+      out.push({
+        featureId: id,
+        at: iv.start,
+        whole,
+        returnsAt,
+        returnsAsLeaf: returnsAt !== null && kindAt(after, id, returnsAt, calendar) === FEATURE_KIND.Leaf,
+      });
+    }
+  }
+  return out;
 }
 
 /**
@@ -1142,7 +1246,7 @@ export function endEmptiedTails(
     if (!step.ok) continue;
     base = step.value.histories;
     const whole = !base.some((h) => h.featureId === aggId);
-    for (const cut of cuts) cascaded.push({ featureId: aggId, at: cut.start, whole });
+    for (const cut of cuts) cascaded.push({ featureId: aggId, at: cut.start, whole, returnsAt: null, returnsAsLeaf: false });
     for (const p of step.value.touchedParents) queue.push(p);
   }
   return { histories: base, cascaded };
