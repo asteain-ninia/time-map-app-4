@@ -341,11 +341,30 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     expect(onPath).toEqual(pathOrder.filter((id) => onPath.includes(id)));
   });
 
-  it('選んでいなければ、深さ 0 で描くのは共同体の 1 枚だけ（名札も 1 つ）', () => {
-    const areas = buildCommittedFeatures(nested(), timePointYear(0), null, atDepth(0)).filter(
+  it.each([0, 1, 2])('深さ %i で途中の連邦を選ぶと、連邦がいちばん上で、共同体はその下', (depth) => {
+    const areas = buildCommittedFeatures(
+      nested(),
+      timePointYear(0),
+      asFeatureId('mali'),
+      atDepth(depth),
+    ).filter((f) => f.kind === 'area');
+    const ids = areas.map((f) => f.id);
+    expect(ids[ids.length - 1]).toBe('mali');
+    expect(areas[areas.length - 1]?.selected).toBe(true);
+    if (ids.includes('fc')) expect(ids.indexOf('fc')).toBeLessThan(ids.indexOf('mali'));
+  });
+
+  // 名札の重なり（共同体と連邦の名札が同じ所に出る）は、上位領域と下の地物が一緒に描かれる
+  // ときだけ起きる。選んでいなければ、どの深さでも上位領域とその下の地物は一緒に描かれない。
+  it.each([
+    [0, ['fc']],
+    [1, ['mali']],
+    [2, ['sen', 'sud']],
+  ] as const)('選んでいなければ、深さ %i で描く面は %j だけ', (depth, expected) => {
+    const areas = buildCommittedFeatures(nested(), timePointYear(0), null, atDepth(depth)).filter(
       (f) => f.kind === 'area',
     );
-    expect(areas.map((f) => f.id)).toEqual(['fc']);
+    expect(areas.map((f) => f.id)).toEqual(expected);
   });
 });
 

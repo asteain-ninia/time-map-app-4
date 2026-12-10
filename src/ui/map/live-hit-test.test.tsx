@@ -517,8 +517,8 @@ describe('liveHitTestAt', () => {
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(childAId);
     });
 
-    it('必ず描く: 深さ 0 で 2 段下の地物を選ぶと、押しても途中の上位領域でなくその地物', () => {
-      // 共同体 → 連邦 → 2 国。連邦は後から作った形（地物の並びで 2 国より後ろ）。
+    /** 共同体 → 連邦 → 2 国。連邦は後から作った形（地物の並びで 2 国より後ろ）。 */
+    function threeLevel(): { root: DomainRoot; senId: Feature['id']; maliId: Feature['id'] } {
       const sen = squareLeaf('f-sen', 'vsen', 0, 0); // [0,4]²
       const sud = squareLeaf('f-sud', 'vsud', 6, 0); // [6,10]×[0,4]
       const fcId = asFeatureId('f-fc');
@@ -535,20 +535,45 @@ describe('liveHitTestAt', () => {
       root = commit(root, { feature: withParentId(sen.feature, maliId), vertices: sen.vertices }, 1000);
       root = commit(root, { feature: withParentId(sud.feature, maliId), vertices: sud.vertices }, 1000);
       root = commit(root, { feature: mali, vertices: [] }, 1000);
+      return { root, senId: sen.feature.id, maliId };
+    }
+
+    it('必ず描く: 深さ 0 で 2 段下の地物を選ぶと、押しても途中の上位領域でなくその地物', () => {
+      const { root, senId } = threeLevel();
       const inSen = { lon: 2, lat: 2 };
       const hit = liveHitTestAt(
         {
           root,
           time,
           displayControl: aggregatedControl,
-          activeFeature: sen.feature.id,
+          activeFeature: senId,
           toScreen,
           point: toScreen(inSen),
         },
         inSen,
       );
       expect(hit.kind).toBe(HIT_KIND.FeatureBody);
-      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(sen.feature.id);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(senId);
+    });
+
+    // 途中の集約地物を選んでいるときも同じ: 選んだ集約地物がいちばん上に描かれるので、
+    // その中を押しても上の上位領域へ移らない（横の集約地物の中を押したときは B128 の範囲）。
+    it.each([0, 1, 2])('必ず描く: 深さ %i で途中の集約地物を選び、その中を押しても選んだまま', (depth) => {
+      const { root, maliId } = threeLevel();
+      const inSen = { lon: 2, lat: 2 };
+      const hit = liveHitTestAt(
+        {
+          root,
+          time,
+          displayControl: { globalDepth: depth, focus: { originId: null, depth: 0, emphasize: false } },
+          activeFeature: maliId,
+          toScreen,
+          point: toScreen(inSen),
+        },
+        inSen,
+      );
+      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(maliId);
     });
   });
 
