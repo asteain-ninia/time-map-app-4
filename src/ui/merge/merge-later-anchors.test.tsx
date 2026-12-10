@@ -342,6 +342,27 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
     expect(mergeLaterAnchorLines(root.histories, featuresAt(root, 3600), [fid('N'), fid('R')], Y(3600), calendar)).toEqual([]);
   });
 
+  it('結合した年より後に国 N へ加わる州 Z は、N が居ない年から最上位になる（N の錨は子の並びだけが違うので後の年の錨に数えない）', () => {
+    const z = leafTile('Z', 0, 20, 10, 10, 'N');
+    const root = project([
+      hist('N', [[0, null, [nAgg], []], [3500, null, [aggregate('N', ['P', 'Q', 'Z'])], []]]),
+      hist('P', [[0, null, [p.feature], p.vertices]]),
+      hist('Q', [[0, null, [q.feature], q.vertices]]),
+      hist('Z', [[3500, null, [z.feature], z.vertices]]),
+      r0,
+      s0,
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({});
+    for (const laterAnchors of [MERGE_LATER_ANCHORS.EndAtMerge, MERGE_LATER_ANCHORS.Reappear]) {
+      const next = mergeAt(root, 3200, ['N', 'R'], laterAnchors);
+      expect(inconsistenciesOf(next)).toEqual([]);
+      expect(presentAt(next, 3500, ['N'])).toEqual([]);
+      expect(parentAt(next, 3500, 'Z')).toBeUndefined();
+      expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
+    }
+  });
+
   it('取り消すと結合の前の記録に戻り、やり直すと同じ結果になる', () => {
     const root = nWithLaterAnchors();
     const done = commitMerge(root, 3200, ['N', 'R']);
