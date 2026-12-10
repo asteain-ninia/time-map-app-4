@@ -124,13 +124,13 @@ function dropRepeats(mp: GeoMultiPolygon): GeoMultiPolygon {
  */
 function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collections: Collections, log: BuildLog): GeoMultiPolygon {
   const label = `${feature.id}（${feature.name}）`;
-  const groups: LonLatPolygon[][] = feature.parts.map((part) =>
-    omitPolygons(
-      selectFeatures(collectionOf(collections, part), part).flatMap((f) => polygonsOf(f, label)),
-      part,
-      label,
-    ),
-  );
+  // 1 つの元が地物を 2 つ以上選んだとき（where の値の配列）は、地物ごとに和を取る（隣り合う州の境や、州の穴に
+  // 入った州を消すため）。omit は元が選んだ多角形の全部に当てる。
+  const groups: LonLatPolygon[][] = feature.parts.flatMap((part) => {
+    const perFeature = selectFeatures(collectionOf(collections, part), part).map((f) => polygonsOf(f, label));
+    const kept = new Set(omitPolygons(perFeature.flat(), part, label));
+    return perFeature.map((polys) => polys.filter((p) => kept.has(p))).filter((polys) => polys.length > 0);
+  });
   const all = groups.flat();
   const touchesPlus = all.some((p) => polygonLons(p).includes(180) && !polygonLons(p).includes(-180));
   const touchesMinus = all.some((p) => polygonLons(p).includes(-180) && !polygonLons(p).includes(180));
