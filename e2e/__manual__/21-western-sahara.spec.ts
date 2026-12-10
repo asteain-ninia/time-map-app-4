@@ -16,7 +16,7 @@
 //   準備（録画の外）: 始まりのファイルを作って開き、1991 年を表示し、地図を西サハラに寄せる。鍵は閉じたまま。
 //   録画: ［深さ ▾］で深さを 1 → 一覧で西サハラの下を開く → 地図で砂の壁の東を選び、名前・種別・上位領域・作業メモ
 //         → 地図で砂の壁を選び、名前・種別・作業メモ → ［表示 ▾］で種別「停戦線」を隠して戻す → 2020 年へ → 鍵を開ける
-//         → 砂の壁の種別を「対峙の線」に、作業メモに書き足して［2020年に錨を作って保存］→ 1991 年へ戻り、
+//         → 一覧で砂の壁を選び、種別を「対峙の線」に、作業メモに書き足して［2020年に錨を作って保存］→ 1991 年へ戻り、一覧で選んだ
 //         砂の壁の種別が「停戦線」のままであることを見せる → ファイル → 名前を付けて保存。
 //   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」の 5 つ。
 
@@ -25,7 +25,7 @@ import { expect, type Page } from '@playwright/test';
 import { asFeatureId } from '../../src/domain/ids';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { DISPLAY_CONTROL_STRINGS } from '../../src/ui/shell/strings';
-import { liveCamera, worldToClient } from '../helpers';
+import { worldToClient } from '../helpers';
 import { propertyField, typeIntoProperty } from './edit-steps';
 import { appendToMemo, clearLinePoint, closeDisplayMenu, openDisplayMenu, toggleKindLabel } from './line-memo';
 import { recordScenario } from './recorder';
@@ -66,16 +66,17 @@ const MEMO_ADDITION = '2020 年、1991 年の停戦が破れ、戦闘が始ま�
 const IN_EAST = { lon: -10.3, lat: 26.4 } as const;
 /** 砂の壁を押す点を探す範囲（西サハラの全体）。 */
 const SAHARA_BOX = { west: -17.5, east: -8.5, south: 20.5, north: 28 } as const;
-/** 押す点から、いちばん近い頂点・辺の真ん中までに要る画素（頂点を掴む半径より十分に大きく）。 */
-const MIN_CLEARANCE_PX = 20;
 
-/** 準備で選んだ、砂の壁を押す点。 */
+/**
+ * 準備で選んだ、地図で砂の壁を押す点。砂の壁は 2 つの区域の境と同じ座標に重ねてあり、頂点の間が 0.2 度ほどしか
+ * ないので、鍵を開けた「選択」の道具では、どこを押しても近くの区域の頂点を先に掴む（2026-12-11 の実測: 頂点から
+ * 最も離れた点でも 4 画素）。そこで地図で押すのは鍵を閉じている間（頂点を掴まない）だけにし、鍵を開けた後は一覧の
+ * 行で選ぶ。
+ */
 let bermPoint = { lon: 0, lat: 0 };
 
 async function pickBermPoint(page: Page, pristinePath: string): Promise<void> {
   const pick = clearLinePoint(readProjectFile(pristinePath), CEASEFIRE, BERM, SAHARA_BOX);
-  const { zoom } = await liveCamera(page);
-  expect(pick.clearanceDeg * zoom, '砂の壁を押す点が、ほかの頂点から離れているか（画素）').toBeGreaterThan(MIN_CLEARANCE_PX);
   const box = (await page.getByTestId('map-input-layer').boundingBox())!;
   const at = await worldToClient(page, pick.at);
   expect(at.x > box.x + 40 && at.x < box.x + box.width - 40 && at.y > box.y + 40 && at.y < box.y + box.height - 40, '押す点が地図に入っている').toBe(true);
@@ -164,9 +165,10 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1000);
     await unlockEditing(ctx, { label: '鍵を開ける' });
     await ctx.pause(600);
-    await ctx.click(await ctx.mapPoint(bermPoint), { label: '地図で砂の壁を選ぶ（2020 年）' });
+    // 鍵を開けた後は、地図で押すと区域の頂点を掴むので、一覧の行で選ぶ（`bermPoint` の注記）。
+    await ctx.scrollUntilVisible(row(BERM), page.getByTestId('ledger-scroller'));
+    await ctx.click(row(BERM), { label: '一覧で砂の壁を選ぶ（2020 年）' });
     await expect(active).toHaveText(BERM);
-    await expect(page.getByTestId('app-active-vertex')).toHaveText('');
     await ctx.pause(800);
     await typeIntoProperty(ctx, 'kindLabel', STANDOFF_KIND, { label: '種別を対峙の線に' });
     await ctx.pause(500);
@@ -184,7 +186,8 @@ recordScenario(SAMPLE_ID, {
     // 6. 1991 年へ戻り、砂の壁の種別が「停戦線」のままであることを見せる。
     await jumpYear(ctx, CEASEFIRE, { label: `${yearText(CEASEFIRE)}へ戻る` });
     await ctx.pause(800);
-    await ctx.click(await ctx.mapPoint(bermPoint), { label: '地図で砂の壁を選ぶ（1991 年）' });
+    await ctx.scrollUntilVisible(row(BERM), page.getByTestId('ledger-scroller'));
+    await ctx.click(row(BERM), { label: '一覧で砂の壁を選ぶ（1991 年）' });
     await expect(active).toHaveText(BERM);
     await ctx.scrollUntilVisible(kindField, panelBody);
     await expect(kindField).toHaveValue(CEASEFIRE_KIND);
