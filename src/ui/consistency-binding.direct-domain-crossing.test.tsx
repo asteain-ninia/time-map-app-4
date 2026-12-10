@@ -81,14 +81,20 @@ function face(id: string, corners: readonly Corner[], year: number, parent?: Fea
   return { feature, vertices };
 }
 
-/** 頂点の id を指定した、上位領域を持たない面。 */
-function faceWithIds(id: string, corners: ReadonlyArray<readonly [string, number, number]>, year: number): Face {
+/** 頂点の id を指定した面。 */
+function faceWithIds(
+  id: string,
+  corners: ReadonlyArray<readonly [string, number, number]>,
+  year: number,
+  parent?: FeatureId,
+): Face {
   const vertices = corners.map(([v, lon, lat]) => createVertex(asVertexId(v), { lon, lat }));
   const feature = createLeafFeature(
     asFeatureId(id),
     createBasicAttributes(id, year, year),
     COLOR,
     createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
+    parent === undefined ? {} : { parentId: parent },
   );
   return { feature, vertices };
 }
@@ -145,6 +151,19 @@ function add(root: DomainRoot, added: Face, year: number): DomainRoot {
   return result.state;
 }
 
+/** 吸着した頂点（id → 吸着先の地物）を添えて、板を出さずに追加を確定する。 */
+function addSnapped(root: DomainRoot, added: Face, year: number, shared: ReadonlyArray<readonly [string, string]>): DomainRoot {
+  const result = createLiveAddBinding(access(root)).startProcess(
+    createEditProposal(added.feature.id, Y(year), {
+      feature: added.feature,
+      vertices: added.vertices,
+      sharedCandidateIds: new Map(shared.map(([v, f]) => [asVertexId(v), asFeatureId(f)] as const)),
+    }),
+  );
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  return result.state;
+}
+
 /** 板（重なりのダイアログ）で `priority` を優先して追加を確定する。削られるのは相手の側。 */
 function addResolving(root: DomainRoot, added: Face, year: number, priority: FeatureId, other: FeatureId): DomainRoot {
   const proposal = createEditProposal(added.feature.id, Y(year), {
@@ -167,15 +186,35 @@ function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<Domai
   return result;
 }
 
-/** 画面と同じ道（所属変更の提案 → 本物の束ね）で、`year` に `ids` を `parent` の下へ移す。 */
-function reparentUnder(root: DomainRoot, ids: readonly FeatureId[], parent: FeatureId, year: number): DomainRoot {
+/**
+ * 画面と同じ道（所属変更の提案 → 本物の束ね）で、`year` に `ids` を `parent` の下へ移す。重なりのダイアログが出たら、
+ * `priority` を優先して 1 回で解く（渡さなければ、出たら失敗）。
+ */
+function reparentUnder(
+  root: DomainRoot,
+  ids: readonly FeatureId[],
+  parent: FeatureId,
+  year: number,
+  priority?: FeatureId,
+): DomainRoot {
   const r = buildAffiliationProposalForTargets(at(root, year), ids, parentExisting(parent), {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
     vertexStore: verticesAt(root, Y(year)),
   });
   if (r.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${r.status}`);
-  const result = createLiveAffiliationBinding(access(root)).startProcess(toAffiliationEditProposal(r.proposal, Y(year)));
+  const binding = createLiveAffiliationBinding(access(root));
+  const proposal = toAffiliationEditProposal(r.proposal, Y(year));
+  let result = binding.startProcess(proposal);
+  if (result.status === PROCESS_STATUS.ConflictsPending && priority !== undefined) {
+    result = binding.applyResolutionsFor(proposal)(
+      result.conflicts.map((c) => ({
+        conflictId: c.id,
+        priorityFeatureId: priority,
+        adjustFeatureId: c.a.featureId === priority ? c.b.featureId : c.a.featureId,
+      })),
+    );
+  }
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
   return result.state;
 }
@@ -356,5 +395,63 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
     for (const v of crossings) expect(cited(s, C, 1000)).toContain(v);
     expect(seams(s)).toEqual([]);
     expect(loadIssues(s)).toEqual([]);
+  });
+
+  describe('交点 (40,20) を持つ下位領域 C の北に、同じくはみ出す D を C の北の角へ吸着して足す（2 人目の削りで (40,20) が直轄領の角でなくなる。審査の探針 7a・8）', () => {
+    const D = asFeatureId('D');
+    /** D: (35..45)×(20..30)。南の 2 角は C の北の 2 角（c3・c2）そのもの。 */
+    const faceD = (parent?: FeatureId): Face =>
+      faceWithIds('D', [['c3', 35, 20], ['c2', 45, 20], ['d2', 45, 30], ['d3', 35, 30]], 1000, parent);
+    const crossingAt2020 = (s: DomainRoot): readonly string[] =>
+      cited(s, C, 1000).filter((v) => v.endsWith('@40,20'));
+
+    const viaAdd = (): DomainRoot => {
+      const root0 = project([history('P', 1000, face('P', PARENT_BOX, 1000))]);
+      const one = add(root0, face('C', STRADDLE_BOX, 1000, P), 1000);
+      return addSnapped(one, faceD(P), 1000, [['c3', 'C'], ['c2', 'C']]);
+    };
+
+    it('追加: C が持ち続ける (40,20) を、D も同じ頂点で引く', () => {
+      const s = viaAdd();
+      const [x] = crossingAt2020(s);
+      expect(x).toBeDefined();
+      expect(cited(s, D, 1000)).toContain(x);
+      expect(seams(s)).toEqual([]);
+      expect(loadIssues(s)).toEqual([]);
+    });
+
+    it('追加の後、1100 年に C と D の共有の角 (45,20) を (45,24) へ動かす: 上位領域の中に隙間ができない', () => {
+      for (const who of [C, D]) {
+        const moved = moveVertex(viaAdd(), who, 1100, 'c2', [45, 24]);
+        const dd = directDomainId(moved);
+        // C は (40,20) で折れて 110、D も同じ頂点で折れて 90。直す前は D の辺がまっすぐで 80 になり、
+        // (40,20)・(45,20)・(45,24) の三角 10 のうち親の外でない部分も含めて、どの地物の土地でもない隙間ができた。
+        expect(areaAt(moved, C, 1100)).toBeCloseTo(110, 6);
+        expect(areaAt(moved, D, 1100)).toBeCloseTo(90, 6);
+        expect(areaAt(moved, P, 1100)).toBeCloseTo(
+          areaAt(moved, dd, 1100) + areaAt(moved, C, 1100) + areaAt(moved, D, 1100),
+          6,
+        );
+        expect(seams(moved)).toEqual([]);
+        expect(loadIssues(moved)).toEqual([]);
+      }
+    });
+
+    it('所属変更: C（最上位）を P の下へ移し（D と直轄領の重なりは D を優先）、続けて D を P の下へ移す: C が持ち続ける (40,20) を、D も同じ頂点で引く', () => {
+      // 所属変更で 2 人目を集約地物の下へ移す道は、直轄領を作り直さない（直轄領の要るのは形を持つ末端が子を得るとき
+      // だけ）。D と直轄領の重なりは、1 回目の所属変更の重なりのダイアログで直轄領を削って解く。
+      const root0 = project([
+        history('P', 1000, face('P', PARENT_BOX, 1000)),
+        history('C', 1000, face('C', STRADDLE_BOX, 1000)),
+        history('D', 1000, faceD()),
+      ]);
+      const one = reparentUnder(root0, [C], P, 1000, D);
+      const s = reparentUnder(one, [D], P, 1000, D);
+      const [x] = crossingAt2020(s);
+      expect(x).toBeDefined();
+      expect(cited(s, D, 1000)).toContain(x);
+      expect(seams(s)).toEqual([]);
+      expect(loadIssues(s)).toEqual([]);
+    });
   });
 });

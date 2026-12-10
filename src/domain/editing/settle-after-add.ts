@@ -351,8 +351,12 @@ function carveDirectDomains(
   };
   let changed = false;
   const histories: FeatureHistory[] = [];
-  /** 直轄領ごとの、削りで新しく採番した頂点（新しい面の辺の途中に乗る交点を、あとで新しい面にも入れる）。 */
+  /**
+   * 直轄領ごとの、削りで新しく採番した頂点と、削りで引かなくなった頂点（どちらも、新しい面の辺の途中に乗るものを
+   * あとで新しい面にも入れる。`shareDirectDomainCrossings`）。
+   */
   const mintedOf = new Map<FeatureId, ReadonlySet<VertexId>>();
+  const releasedOf = new Map<FeatureId, Vertex[]>();
   for (const original of root.histories) {
     if (!isOwnDirectDomain(original)) {
       histories.push(original);
@@ -386,6 +390,17 @@ function carveDirectDomains(
       }
       mintedEarlier.push(...outcome.minted);
       const snapshot = entry.anchor.snapshot;
+      const kept = new Set(outcome.shape.rings.flatMap((ring) => ring.vertexIds));
+      const released = releasedOf.get(ddId) ?? [];
+      for (const f of snapshot.features) {
+        if (f.id !== ddId || f.kind !== FEATURE_KIND.Leaf) continue;
+        for (const id of f.shape.rings.flatMap((ring) => ring.vertexIds)) {
+          const body = getVertex(snapshot.vertices, id);
+          if (kept.has(id) || body === undefined || released.some((v) => v.id === id)) continue;
+          released.push(body);
+        }
+      }
+      releasedOf.set(ddId, released);
       const features = snapshot.features.map((f) =>
         f.id === ddId && f.kind === FEATURE_KIND.Leaf
           ? createLeafFeature(f.id, f.attributes, f.color, outcome.shape, commonOptionalOf(f))
@@ -413,9 +428,15 @@ function carveDirectDomains(
   }
   if (!changed) return root;
   // 削りで新しく採番した頂点（直轄領の辺と、はみ出した新しい面の辺の交点）を、新しい面の辺にも入れる（B324 の C-1。
-  // 1 人目の直轄領を作る `materializeDirectDomainOverTime` と同じ 1 本）。
+  // 1 人目の直轄領を作る `materializeDirectDomainOverTime` と同じ 1 本）。削りで直轄領が引かなくなった頂点のうち、
+  // ほかの下位領域がまだ引いていて新しい面の辺の途中に乗るもの（前に入れた交点）も、新しい面に入れる。
   let carved: DomainProject = { ...root, histories };
-  for (const [ddId, minted] of mintedOf) carved = shareDirectDomainCrossings(carved, ddId, minted, calendar);
+  for (const [ddId, minted] of mintedOf) {
+    carved = shareDirectDomainCrossings(carved, ddId, minted, calendar, {
+      vertices: releasedOf.get(ddId) ?? [],
+      into: childId,
+    });
+  }
   return carved;
 }
 

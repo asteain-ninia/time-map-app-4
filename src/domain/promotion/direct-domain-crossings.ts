@@ -20,12 +20,19 @@
 // 入れる年は、直轄領の歴史の錨が始まる年と、ほかの面情報の歴史の錨のうち交点がその辺の途中に乗る錨が始まる年。後ろへの引き継ぎは辺の端が動いた歴史の錨を飛ばすが、はみ出した外の角だけが動く年は直轄領を
 // 割らない（B208）ので、その年の下位領域の錨にも、その年に効いている直轄領が引く交点を入れる必要がある。
 //
-// 入れるのは、組み立てで新しく採番した頂点だけ（B198 の (ウ) と同じ。前からある上位領域の角まで入れると、その角を
+// 2 人目の削り（`settle-after-add.ts` の `carveDirectDomains`）では、もう 1 つ見る（審査の探針 7a・8）。前に入れた
+// 交点を 1 人目が持ち続けたまま、2 人目がその交点を覆う辺で 1 人目と接すると、削った直轄領はその交点を角に持たなく
+// なり、交点は 1 人目の角のまま 2 人目の辺の途中に乗る（1 人目の北の角へ吸着して、同じくはみ出す 2 人目を描く形）。
+// そこで、削りで直轄領が引かなくなった頂点（`released`）のうち、ほかの面情報がまだ引いていて、新しい面の辺の途中に
+// 乗るものを、新しい面にも入れる。直轄領を 1 から組み直す道（`materializeDirectDomainOverTime`）は、前の直轄領と
+// 比べないので、この形を見ない。
+//
+// 入れるのは、組み立てで新しく採番した頂点と、上の引かなくなった頂点だけ（B198 の (ウ) と同じ。前からある上位領域の角まで入れると、その角を
 // 動かしたとき下位領域の境まで付いてくる）。採番した頂点は 1 つの座標しか持たない（前の区間の交点を同じ座標でだけ
 // 使い回す。`promote.ts` の `earlierMinted`）。
 
 import { insertVertexIntoAreaEdge } from '../editing/apply-proposal';
-import { breaksRingHierarchy } from '../editing/ring-hierarchy-guard';
+import { breaksRingHierarchy, vertexMovesFrom } from '../editing/edge-insert-guards';
 import { FEATURE_KIND, type Feature } from '../feature';
 import { idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -37,6 +44,15 @@ import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
 import { effectiveStateAt } from './materialize-over-time';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
+
+/**
+ * 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）と、それを入れる先の新しい面。
+ * {@link shareDirectDomainCrossings} は、ほかの面情報がまだ引いていて、`into` の辺の途中に乗るものを `into` に入れる。
+ */
+export interface ReleasedVertices {
+  readonly vertices: readonly Vertex[];
+  readonly into: FeatureId;
+}
 
 /** 緯度の幅で輪を飛ばすときの余裕（辺の途中の判定の許容より十分に大きい）。 */
 const LAT_MARGIN_DEG = 1e-6;
@@ -50,8 +66,9 @@ export function shareDirectDomainCrossings(
   directDomainId: FeatureId,
   minted: ReadonlySet<VertexId>,
   calendar: Calendar,
+  released?: ReleasedVertices,
 ): DomainProject {
-  if (minted.size === 0) return project;
+  if (minted.size === 0 && (released === undefined || released.vertices.length === 0)) return project;
   const own = project.histories.find((h) => h.featureId === directDomainId);
   if (own === undefined) return project;
   const bodies = new Map<VertexId, Vertex>();
@@ -61,11 +78,12 @@ export function shareDirectDomainCrossings(
       if (body !== undefined && !bodies.has(id)) bodies.set(id, body);
     }
   }
+  for (const v of released?.vertices ?? []) if (!bodies.has(v.id)) bodies.set(v.id, v);
   if (bodies.size === 0) return project;
 
   let histories = project.histories;
   for (const t of insertionTimes(project, own, [...bodies.values()], calendar)) {
-    histories = shareAt({ ...project, histories }, directDomainId, minted, t, calendar);
+    histories = shareAt({ ...project, histories }, directDomainId, minted, released, t, calendar);
   }
   return histories === project.histories ? project : { ...project, histories };
 }
@@ -133,6 +151,7 @@ function shareAt(
   project: DomainProject,
   directDomainId: FeatureId,
   minted: ReadonlySet<VertexId>,
+  released: ReleasedVertices | undefined,
   t: TimePoint,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
@@ -140,7 +159,8 @@ function shareAt(
   const tried = new Set<string>();
   for (;;) {
     const state = effectiveStateAt({ ...project, histories }, t, calendar);
-    const found = findCrossing(state.features, state.store, directDomainId, minted, tried);
+    const moves = (v: Vertex): boolean => vertexMovesFrom(histories, v, t, calendar);
+    const found = findCrossing(state.features, state.store, directDomainId, minted, released, moves, tried);
     if (found === undefined) return histories;
     tried.add(crossingKey(found.vertex.id, found.owner));
     const next = insertVertexIntoAreaEdge(
@@ -160,27 +180,51 @@ function crossingKey(vertexId: VertexId, owner: FeatureId): string {
   return JSON.stringify([idToString(vertexId), idToString(owner)]);
 }
 
-/** その年の直轄領が引く交点が、ほかの面情報の辺の途中に乗っている所を 1 つ。無ければ undefined。 */
+/**
+ * その年に、交点がほかの面情報の辺の途中に乗っている所を 1 つ。無ければ undefined。見る交点は 2 種類。
+ * - 直轄領が引く、新しく採番した頂点（`minted`）。入れる先は直轄領のほかの全部の面情報。
+ * - 削りで直轄領が引かなくなった頂点（`released`）のうち、直轄領と新しい面のほかに、まだ引いている面情報があるもの。
+ *   入れる先は新しい面だけ。後の年に別の座標を持つもの（`moves`）は入れない。
+ */
 function findCrossing(
   features: readonly Feature[],
   store: VertexStore,
   directDomainId: FeatureId,
   minted: ReadonlySet<VertexId>,
+  released: ReleasedVertices | undefined,
+  moves: (vertex: Vertex) => boolean,
   tried: ReadonlySet<string>,
 ): Crossing | undefined {
   const dd = features.find((f) => f.id === directDomainId);
   if (dd === undefined || dd.kind !== FEATURE_KIND.Leaf) return undefined;
-  const crossings = dd.shape.rings.flatMap((ring) => ring.vertexIds).filter((id) => minted.has(id));
-  for (const id of crossings) {
+  const ddCited = new Set(dd.shape.rings.flatMap((ring) => ring.vertexIds));
+  const candidates: { readonly id: VertexId; readonly takes: (f: Feature) => boolean }[] = [];
+  for (const id of ddCited) {
+    if (minted.has(id)) candidates.push({ id, takes: (f) => f.id !== directDomainId });
+  }
+  for (const v of released?.vertices ?? []) {
+    if (released === undefined || ddCited.has(v.id)) continue;
+    const into = released.into;
+    const stillCited = features.some(
+      (f) =>
+        f.kind === FEATURE_KIND.Leaf &&
+        f.id !== directDomainId &&
+        f.id !== into &&
+        f.shape.rings.some((ring) => ring.vertexIds.includes(v.id)),
+    );
+    if (stillCited) candidates.push({ id: v.id, takes: (f) => f.id === into });
+  }
+  for (const { id, takes } of candidates) {
     const vertex = getVertex(store, id);
     if (vertex === undefined) continue;
     for (const f of features) {
-      if (f.kind !== FEATURE_KIND.Leaf || f.id === directDomainId) continue;
+      if (f.kind !== FEATURE_KIND.Leaf || !takes(f)) continue;
       if (tried.has(crossingKey(id, f.id))) continue;
       for (const ring of f.shape.rings) {
         if (ring.vertexIds.includes(id)) continue;
         const i = midEdgeIndexOnRing(vertex.coordinate, ring, store);
         if (i < 0) continue;
+        if (!minted.has(id) && moves(vertex)) continue;
         const ids = ring.vertexIds;
         return { vertex, owner: f.id, start: ids[i]!, end: ids[(i + 1) % ids.length]! };
       }

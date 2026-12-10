@@ -62,7 +62,7 @@ import {
   insertVertexIntoAreaEdge,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
-import { breaksRingHierarchy } from '../domain/editing/ring-hierarchy-guard';
+import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../domain/anchor';
 import {
@@ -1419,7 +1419,7 @@ function shareTrimmedCorners(
         if (cited.has(id) || tried.has(id)) continue;
         const vertex = getVertex(store, id);
         if (vertex === undefined) continue;
-        if (movesFrom(work, vertex, time)) {
+        if (vertexMovesFrom(work.histories, vertex, time, calendar)) {
           tried.add(id);
           continue;
         }
@@ -1470,7 +1470,7 @@ function restoredMidEdgeMovingLater(
       const prev = bodyOf.get(ids[(i - 1 + ids.length) % ids.length]!);
       const next = bodyOf.get(ids[(i + 1) % ids.length]!);
       if (vertex === undefined || at === undefined || prev === undefined || next === undefined) return;
-      if (liesMidEdge(at, prev, next) && movesFrom(state, vertex, time)) out.add(id);
+      if (liesMidEdge(at, prev, next) && vertexMovesFrom(state.histories, vertex, time, calendar)) out.add(id);
     });
   }
   return out;
@@ -1485,18 +1485,6 @@ function breaksTrimmedRings(before: DomainRoot, after: DomainRoot): boolean {
     ringShapeViolationsIntroduced(before, after).length > 0 ||
     breaksRingHierarchy(before.histories, after.histories, calendar)
   );
-}
-
-/** 頂点 `vertex` の id が、`time` に効いている錨か後の錨のどこかで、`vertex` と違う座標を持つか。 */
-function movesFrom(state: DomainRoot, vertex: Vertex, time: TimePoint): boolean {
-  for (const history of state.histories) {
-    for (const entry of history.series.entries) {
-      if (entry.end !== null && compareTime(entry.end, time, calendar) <= 0) continue;
-      const body = getVertex(entry.anchor.snapshot.vertices, vertex.id);
-      if (body !== undefined && !quantizedEqual(body.coordinate, vertex.coordinate)) return true;
-    }
-  }
-  return false;
 }
 
 /** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */
