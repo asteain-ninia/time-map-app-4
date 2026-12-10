@@ -405,16 +405,25 @@ function withNeighbourVerticesOnSnappedEdges(
   const unchanged = { feature, vertices };
   if (feature.kind !== FEATURE_KIND.Leaf) return unchanged;
   const cited = new Set(referencedVertexIds(feature));
-  // T に効いている隣の面情報の輪（足した面の頂点の id を 1 つも持たない錨は見ない）。
-  const neighbours: { readonly ids: readonly VertexId[]; readonly store: VertexStore }[] = [];
+  // T に効いている隣の面情報の輪のうち、足した面の頂点の id を 2 つ以上引くもの（辺の両端を引けるもの）。
+  // 輪の中の位置は 1 度だけ引く（頂点の多い隣でも、辺ごとに輪を歩かない）。
+  const neighbours: {
+    readonly ids: readonly VertexId[];
+    readonly position: ReadonlyMap<VertexId, number>;
+    readonly store: VertexStore;
+  }[] = [];
   for (const history of others) {
     const r = resolveAt(history.series, at, calendar);
     if (r.kind !== 'present') continue;
     const snap = r.entry.anchor.snapshot;
-    if (![...cited].some((id) => snap.vertices.byId.has(id))) continue;
+    if ([...cited].filter((id) => snap.vertices.byId.has(id)).length < 2) continue;
     for (const f of snap.features) {
       if (f.kind !== FEATURE_KIND.Leaf) continue;
-      for (const ring of f.shape.rings) neighbours.push({ ids: ring.vertexIds, store: snap.vertices });
+      for (const ring of f.shape.rings) {
+        if (ring.vertexIds.filter((id) => cited.has(id)).length < 2) continue;
+        const position = new Map(ring.vertexIds.map((id, i) => [id, i] as const));
+        neighbours.push({ ids: ring.vertexIds, position, store: snap.vertices });
+      }
     }
   }
   if (neighbours.length === 0) return unchanged;
@@ -424,12 +433,12 @@ function withNeighbourVerticesOnSnappedEdges(
   /** 辺 a–b の途中に入れる隣の頂点（まだ引いていないもの）。 */
   const midVertices = (a: VertexId, b: VertexId): SeamInsertion[] => {
     const found = new Map<VertexId, Vertex>();
-    for (const { ids, store } of neighbours) {
-      const ia = ids.indexOf(a);
-      const ib = ids.indexOf(b);
+    for (const { ids, position, store } of neighbours) {
+      const ia = position.get(a);
+      const ib = position.get(b);
       const va = getVertex(store, a);
       const vb = getVertex(store, b);
-      if (ia < 0 || ib < 0 || va === undefined || vb === undefined) continue;
+      if (ia === undefined || ib === undefined || va === undefined || vb === undefined) continue;
       const n = ids.length;
       for (const step of [1, n - 1]) {
         const path: Vertex[] = [];
