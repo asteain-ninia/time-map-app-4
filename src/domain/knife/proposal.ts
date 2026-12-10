@@ -40,7 +40,7 @@ import {
 } from '../ring';
 import { containerKey, type SharedEdgeCutSpec, type VertexRemap } from '../shared-vertex';
 import { createVertex, type Vertex } from '../vertex';
-import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck } from '../vertex-reuse';
+import { REUSE_ALWAYS, freshBodyCoordinate, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import {
   MIN_POLYGON_VERTICES,
   type EdgeCutPoint,
@@ -199,7 +199,7 @@ function buildExistingSeed(
   target: LeafFeature,
   store: ReadonlyMap<VertexId, Vertex>,
   reusable: VertexReuseCheck,
-): ReadonlyMap<string, Vertex> {
+): VertexSeed {
   const byKey = new Map<string, Vertex[]>();
   const seen = new Set<VertexId>();
   for (const ring of target.shape.rings) {
@@ -221,7 +221,7 @@ function buildShapeFromSide(
   side: SplitSide,
   ids: SplitIdPorts,
   pool: VertexPool,
-  existing: ReadonlyMap<string, Vertex>,
+  existing: VertexSeed,
 ): BuiltShape {
   // Keys this side referenced → their (shared-pool) ids, for old→new remap match.
   const byCoord = new Map<string, VertexId>();
@@ -232,7 +232,7 @@ function buildShapeFromSide(
       const key = coordKey(c);
       let vid = pool.byKey.get(key);
       if (vid === undefined) {
-        const reuse = existing.get(key);
+        const reuse = existing.reuse.get(key);
         if (reuse !== undefined) {
           // 座標の変わらない元の頂点は、id も体もそのまま使う（B136）。新しい id に作り直すと、
           // その頂点を共有する隣の地物を全部その id へ付け替えることになり、形の変わらない隣に
@@ -245,13 +245,9 @@ function buildShapeFromSide(
           // First time this physical coordinate is seen on EITHER side: mint once.
           vid = ids.nextVertexId();
           pool.byKey.set(key, vid);
-          // Store the REPRESENTATIVE ([-180,180)) coordinate, not the continuous
-          // anchored value the boolean op emits (可能な 190° 等): a seam-crossing new
-          // vertex must persist on the SAME branch as every other feature's
-          // representative so save→load/整合性 concat and FR-95 共有頂点継続 align
-          // (merge/proposal.ts と単一真実源).
-          // 畳んで目盛りに揃える 1 本（`storedCoordinate`。B148 で写しを寄せた）。
-          pool.vertices.push(createVertex(vid, storedCoordinate(c)));
+          // 畳んで目盛りに揃える（boolean 演算が出す 190° などの連続の値は保存しない。B148）。元の頂点と同じ
+          // 点なら、その経度の表記を保つ（B344。結合と同じ 1 本 `freshBodyCoordinate`）。
+          pool.vertices.push(createVertex(vid, freshBodyCoordinate(existing, key, c)));
         }
       }
       byCoord.set(key, vid);

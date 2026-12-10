@@ -124,6 +124,7 @@ import type { DrillSnapshot } from '../drill/proposal';
 import type { VertexRemap } from '../shared-vertex';
 import type { WorldCoordinate } from '../coordinate';
 import { wrapLonDeg } from '../geo/longitude';
+import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -1062,7 +1063,9 @@ function repointSnapshotWhereUnmoved(
       const oldBody = getVertex(snap.vertices, id);
       const newBody = newBodies.get(to);
       if (oldBody === undefined || newBody === undefined) continue;
-      if (quantizedEqual(oldBody.coordinate, newBody.coordinate)) local.set(id, to);
+      // 同じ点かは継ぎ目をまたいで見る（180 と -180 は同じ点。B344。後の年に面を動かして戻すと、後ろの錨の
+      // 体は同じ点の別の表記になる）。
+      if (samePointAcrossSeam(oldBody.coordinate, newBody.coordinate)) local.set(id, to);
     }
   }
   if (local.size === 0) return { features: snap.features, store: snap.vertices, touched: false };
@@ -1371,7 +1374,7 @@ function groupSharedEdgeCuts(
       order.push(key);
     }
     // Skip a duplicate seam node (same coordinate recorded twice for one edge).
-    if (group.seams.some((s) => quantizedEqual(s.coordinate, cut.cutCoordinate))) continue;
+    if (group.seams.some((s) => samePointAcrossSeam(s.coordinate, cut.cutCoordinate))) continue;
     group.seams.push({ vertex: seam, coordinate: cut.cutCoordinate });
   }
   return order
@@ -1392,7 +1395,7 @@ function findVertexAtCoordinate(
   vertices: readonly Vertex[],
   coordinate: WorldCoordinate,
 ): Vertex | undefined {
-  return vertices.find((v) => quantizedEqual(v.coordinate, coordinate));
+  return vertices.find((v) => samePointAcrossSeam(v.coordinate, coordinate));
 }
 
 /**
@@ -3530,8 +3533,8 @@ function edgeEndsUnmoved(
   return (
     va !== undefined &&
     vb !== undefined &&
-    quantizedEqual(va.coordinate, endsAtT.a) &&
-    quantizedEqual(vb.coordinate, endsAtT.b)
+    samePointAcrossSeam(va.coordinate, endsAtT.a) &&
+    samePointAcrossSeam(vb.coordinate, endsAtT.b)
   );
 }
 
@@ -3902,6 +3905,8 @@ function vertexTracksAfter(
       for (const [origin, id] of heldIn(store)) {
         const now = current.get(origin)!;
         const body = getVertex(store, id)!;
+        // 表記の違い（180 と -180）も変化として書き留める。後を追う地物へ同じ表記の体を写し、同じ id の体の記録を
+        // 年の中で揃える（`samePointAcrossSeam` で同じ点と読むと、追う側だけ古い表記に残る。B344）。
         if (now.id === id && !quantizedEqual(body.coordinate, now.coordinate)) {
           note(origin, { start: year, id, coordinate: body.coordinate });
         }
@@ -4002,6 +4007,7 @@ function alignSnapshotToTracks(
       }
     }
     const held = getVertex(snap.vertices, want.id);
+    // 体の記録を揃える所なので、表記の違い（180 と -180）も違いとして写す（B344）。
     if (held === undefined || quantizedEqual(held.coordinate, want.coordinate)) continue;
     if (citedOnly && !isCited(want.id)) continue;
     bodies.set(want.id, createVertex(want.id, want.coordinate));
