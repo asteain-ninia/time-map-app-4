@@ -61,9 +61,7 @@ import type {
 } from '../../render/feature-layer';
 import { DEFAULT_FILTER_STATE, type FilterState } from '../discovery/index';
 
-import { resolveDisplayShapes, type DisplayDecision } from '../../domain/display';
-
-import { alwaysDrawnIds, missingAlwaysDrawnDecisions, raiseAlwaysDrawn } from './always-drawn';
+import { raiseAlwaysDrawn, selectionPathFor } from './always-drawn';
 import { resolveDisplayFor } from './display-resolution-cache';
 import { resolveFilteredDisplay, type FilteredDisplay } from './filtered-display';
 
@@ -182,8 +180,19 @@ function drawnOpacity(verdict: { readonly visible: boolean; readonly opacity: nu
   return verdict.opacity;
 }
 
-/** 何も選んでいないときの、形を別に解いて足すものの空の表。 */
-const EMPTY_MISSING: ReadonlyMap<FeatureId, DisplayDecision> = new Map();
+/**
+ * 枠線だけで描く道筋の地物の色（B128）。塗りは透明にし、枠は地物の枠の色で描く。選んでいる
+ * 集約地物そのものが深さで開いているときは、選んでいることが分かるよう枠を選択の色にする。
+ * 塗りが透明なので `selected` が立っていても塗りは出ない（{@link activeColor} は選択の色を引く）。
+ */
+function outlineStyleOf(color: ColorInfo | null, selected: boolean): FeatureStyle {
+  const stroke =
+    color === null ? FALLBACK_STYLE.stroke : selected ? color.selectedColor : color.borderColor;
+  return { fill: OUTLINE_ONLY_FILL, stroke, selectedColor: OUTLINE_ONLY_FILL };
+}
+
+/** 枠線だけで描くときの塗り（完全に透明）。 */
+const OUTLINE_ONLY_FILL = 'rgba(0, 0, 0, 0)';
 
 /** Style used only if a resolved area's source feature cannot be found (defensive). */
 const FALLBACK_STYLE: FeatureStyle = {
@@ -318,20 +327,22 @@ export function computeCommittedFeatures(
   // generation (bughunt3 — the cache and this draw path no longer each run the identical
   // O(n) leaf/aggregate scan, and a selection toggle no longer rebuilds the lookup Map).
   const resolution = resolveDisplayFor(root, time, displayControl);
-  const { features, areaFeaturesById, vertices, resolved, forest } = resolution;
+  const { features, areaFeaturesById, vertices, resolved } = resolution;
 
   // **選択したものは必ず地図に見える**（設計書 §D.6 / C10）。選択中の地物と親までの
-  // 道筋を集め、①表示条件で culls されても描き ②FR-42 が畳んで `resolved.shapes` に
-  // 入っていなければ自分の形を別に解いて足し ③描画列の上へ、根が下・選んだ地物が上の
-  // 順で重ねる。
-  const alwaysDrawn = alwaysDrawnIds(forest, selectedId);
-
+  // 道筋を集め、①表示条件で culls されても描き ②`resolved.shapes` に入っていなければ
+  // 自分の形を別に解いて足し（畳まれた選択は塗る、それ以外は枠線だけ。B128）③選んだ地物と
+  // 足したものを描画列の上へ、根が下・選んだ地物が上の順で重ねる。何を足すか・塗るか枠線だけかは、当たり判定と同じ
+  // `selectionPathFor`（決め方は `missingAlwaysDrawnDecisions` の 1 本）を読む。
+  //
   // FR-113 verdicts for THIS (resolution, filter) — the SAME single computation the
   // live hit-test reads (教訓 5.29 単一解決): `null` when the filter is inert (default),
   // in which case every branch below takes its EXACT prior path (byte-identical draw,
   // zero overhead — the perf 鉄則). When non-null it culls hidden features and folds the
   // per-feature opacity into the style.
   const filtered = resolveFilteredDisplay(resolution, filter);
+  const path = selectionPathFor(resolution, selectedId, filtered === null ? null : filtered.visibleIds);
+  const alwaysDrawn = path.ids;
 
   // Areas (面情報) through U34 —集約形状 / depth / focus honoured. The by-id presentation
   // lookup is the cache's SELECTION-INDEPENDENT `areaFeaturesById`, built once per
@@ -345,31 +356,30 @@ export function computeCommittedFeatures(
     alwaysDrawn,
   );
 
-  // ②FR-42 が畳んだせいで `resolved.shapes` に 1 本も入っていない地物（深さ 0 の表示に
-  // おける深さ 1 の州）は、**自分の形をここで解いて足す**。解き方はドメインの 1 本
-  // （`resolveDisplayShapes`）をそのまま使い、幾何の作り方をここで書き直さない
-  // （教訓 5.29。経度の継ぎ目の展開もそこが面倒を見る）。
-  // 何を足すかは当たり判定と同じ 1 本（`missingAlwaysDrawnDecisions`）で決める。
-  const missing =
-    alwaysDrawn.size === 0
-      ? EMPTY_MISSING
-      : missingAlwaysDrawnDecisions(
-          alwaysDrawn,
-          new Set(resolved.shapes.map((s) => s.featureId)),
-          areaFeaturesById,
-        );
-  if (missing.size > 0) {
-    const extra = resolveDisplayShapes(forest, vertices, missing);
-    for (const shape of extra.shapes) {
-      const feature = areaFeaturesById.get(shape.featureId);
-      out.push(
-        toEvaluatedArea(shape, {
-          style: feature ? styleOf(feature.color) : FALLBACK_STYLE,
-          label: feature ? labelOf(feature) : '',
-          selected: shape.featureId === selectedId,
-        }),
-      );
-    }
+  // ②`resolved.shapes` に 1 本も入っていない道筋の地物は、**自分の形を解いたものを足す**
+  // （解き方はドメインの 1 本 `resolveDisplayShapes`。`selectionPathFor` が解く）。
+  // 深さで畳まれた選択（深さ 0 の表示における深さ 1 の州）は塗る。上位領域と、深さで開いて
+  // いる選んだ集約地物は枠線だけにする ―― 塗ると下位領域の上に和の形を塗り重ねて覆う（B128）。
+  for (const shape of path.filled) {
+    const feature = areaFeaturesById.get(shape.featureId);
+    out.push(
+      toEvaluatedArea(shape, {
+        style: feature ? styleOf(feature.color) : FALLBACK_STYLE,
+        label: feature ? labelOf(feature) : '',
+        selected: shape.featureId === selectedId,
+      }),
+    );
+  }
+  for (const shape of path.outlined) {
+    const feature = areaFeaturesById.get(shape.featureId);
+    const selected = shape.featureId === selectedId;
+    out.push(
+      toEvaluatedArea(shape, {
+        style: outlineStyleOf(feature ? feature.color : null, selected),
+        label: feature ? labelOf(feature) : '',
+        selected,
+      }),
+    );
   }
 
   // Points / lines directly: they have no hierarchy rollup (no own area), so the
@@ -455,11 +465,13 @@ export function computeCommittedFeatures(
     }
   }
 
-  // ③**重ね順**: 必ず描くものを描画列の最後（＝いちばん上）へまとめて重ねる。道筋の
-  // 中どうしは、FR-113 の導出（階層深度・親子関係）どおり上位領域が下、選んだ地物が
-  // いちばん上（設計書 §D.6 の「重ね順の 1 行決め」。並べ方は `raiseAlwaysDrawn`）。
-  // 必ず描くものが 1 つも無ければ、`raiseAlwaysDrawn` は **同じ配列をそのまま返す**
+  // ③**重ね順**: 選んだ地物そのものと、足した道筋の地物（塗ったもの・枠線だけのもの）を描画列の
+  // 最後（＝いちばん上）へまとめて重ねる。その中では、FR-113 の導出（階層深度・親子関係）どおり
+  // 上位領域が下、選んだ地物がいちばん上（設計書 §D.6 の「重ね順の 1 行決め」。並べ方は
+  // `raiseAlwaysDrawn`）。今の深さで描かれている上位領域は元の場所のまま ―― 積むと「この地物の
+  // 上下だけ見る」と全体の深さが違うとき、描かれている横の地物を覆う（B128）。
+  // 積むものが 1 つも無ければ、`raiseAlwaysDrawn` は **同じ配列をそのまま返す**
   // （並べ替えの費用も、新しい配列の割り当ても発生しない）。
-  return raiseAlwaysDrawn(out, alwaysDrawn, (f) => f.id as unknown as FeatureId) as
+  return raiseAlwaysDrawn(out, path.raisedIds, (f) => f.id as unknown as FeatureId) as
     EvaluatedFeature[];
 }
