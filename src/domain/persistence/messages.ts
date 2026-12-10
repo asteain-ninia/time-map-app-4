@@ -38,9 +38,9 @@ export const PERSISTENCE_MESSAGES = {
     `保存を中止しました: ${heads}。このまま保存すると、開き直したときに地物が失われます。直前の操作を Ctrl+Z で取り消してから保存してください。`,
 
   // --- 保存の前に聞く板の 1 行（pre-save.ts の preSaveConfirmLines） ---
-  preSaveParentAbsent: (name: string, year: string, parentName: string): string =>
-    `${quoted(name)}は${year}に、その年には存在しない上位領域${quoted(parentName)}を指しています`,
-  preSaveParentAbsentRepair: ' → 次に開くと、上位領域が存在しない年の間だけ最上位にします',
+  preSaveDirectDomainParentAbsent: (name: string, year: string, parentName: string): string =>
+    `${quoted(name)}は${quoted(parentName)}の直轄領ですが、${year}には${quoted(parentName)}が存在しません`,
+  preSaveDirectDomainParentAbsentRepair: ' → 次に開くと、上位領域が存在しない年の間だけ、この直轄領を無くします（ほかの年の記録は残ります）',
   /** 食い違っている下位領域の名前を並べるときの区切り。 */
   preSaveRelatedSeparator: '・',
   /** 食い違っている下位領域を並べるときの 1 件の呼び方（名前が空なら「名前のない地物」。B142）。 */

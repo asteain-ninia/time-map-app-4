@@ -26,7 +26,7 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { checkConsistency } from './consistency';
-import { checkBeforeSave, PRE_SAVE_PROBLEM } from './pre-save';
+import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines, PRE_SAVE_PROBLEM } from './pre-save';
 import type { DomainProject, FeatureHistory } from './serialize';
 
 const calendar = getCalendar('gregorian');
@@ -142,5 +142,44 @@ describe('「その年に存在しない上位領域」を緩めても、ほか�
       history('C', [[1100, null, c.feature, c.vertices]]),
     ]);
     expect(issues(p)).toContain('shape-preservation:leaf-with-children@1100:P');
+  });
+});
+
+/**
+ * 上位領域 P（集約地物）が [1100, 1500) と [1600, 終わりなし]、その印のある直轄領 D が [1100, 終わりなし] で
+ * P を指す（P が存在しない [1500, 1600) にも D が残る形）。下位領域 C は B191 の形のまま。
+ */
+function directDomainLeftOver(): DomainProject {
+  const c = square('C', 0, 0, { parentId: P });
+  const d = square('D', 10, 0, { parentId: P, directDomain: true });
+  return project([
+    history('P', [
+      [1100, 1500, aggregate('P', ['C', 'D']), []],
+      [1600, null, aggregate('P', ['C', 'D']), []],
+    ]),
+    history('C', [[1100, null, c.feature, c.vertices]]),
+    history('D', [[1100, null, d.feature, d.vertices]]),
+  ]);
+}
+
+describe('上位領域が存在しない年に残る直轄領（計画の D7・注 4）', () => {
+  it('読み込みの検査は direct-domain-parent-absent と言う（下位領域 C は言わない）', () => {
+    expect(issues(directDomainLeftOver())).toEqual(['tree-topology:direct-domain-parent-absent@1500:D']);
+  });
+
+  it('保存の前は止めずに聞き、次に開いたときに何をするかを言う', () => {
+    const problems = checkBeforeSave(directDomainLeftOver(), calendar);
+    expect(problems).toEqual([
+      { kind: PRE_SAVE_PROBLEM.DirectDomainParentAbsent, featureId: asFeatureId('D'), parentId: P, atTime: timePointYear(1500) },
+    ]);
+    expect(problems.some(isBlockingPreSaveProblem)).toBe(false);
+    const lines = preSaveConfirmLines(
+      problems,
+      (id) => (id === P ? '王国' : id === asFeatureId('D') ? '王国 直轄領' : undefined),
+      (at) => `${String(at.year)}年`,
+    );
+    expect(lines).toEqual([
+      '「王国 直轄領」は「王国」の直轄領ですが、1500年には「王国」が存在しません → 次に開くと、上位領域が存在しない年の間だけ、この直轄領を無くします（ほかの年の記録は残ります）',
+    ]);
   });
 });
