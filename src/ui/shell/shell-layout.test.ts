@@ -669,18 +669,17 @@ describe('初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）', ()
   });
 });
 
-describe('時刻レールの 2 つの文は 1 つの行を分け合う（B140 / 教訓 5.49・5.50）', () => {
-  // 実寸は E2E（`e2e/b140-text-fit.spec.ts`）が見る。ここは「重ならない構造」の宣言を固定する。
+describe('時刻レールの案内の文はレーンの 1 行に収まる（B140 / 教訓 5.49・5.50）', () => {
+  // 実寸は E2E（`e2e/b140-text-fit.spec.ts`）が見る。ここは「はみ出さない構造」の宣言を固定する。
   const texts = ruleBody('.rail__lane-texts');
-  const empty = ruleBody('.rail__lane-empty,\n.rail__lane-owner');
+  const empty = ruleBody('.rail__lane-empty');
 
-  it('2 つの文を入れる器が flex の 1 行で、文はそれぞれ縮められて省略記号で切れる', () => {
+  it('文を入れる器が flex の 1 行で、文は縮められて省略記号で切れる', () => {
     expect(decl(texts, 'display')).toBe('flex');
     expect(decl(empty, 'min-width')).toBe('0');
     expect(decl(empty, 'overflow')).toBe('hidden');
     expect(decl(empty, 'text-overflow')).toBe('ellipsis');
     expect(decl(empty, 'white-space')).toBe('nowrap');
-    // 2 つを同じ箱へ重ねる絶対配置に戻さない。
     expect(empty).not.toMatch(/position:\s*absolute/);
   });
 });

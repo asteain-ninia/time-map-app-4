@@ -1049,7 +1049,6 @@ export async function loadSyntheticAnchors(
 /** 時刻レールの観測（`window.__E2E__.getAnchorLaneStats`）。 */
 export interface RailLaneStats {
   readonly featureId: string;
-  readonly inherited: boolean;
   readonly anchorCount: number;
   readonly inView: number;
   readonly width: number;
@@ -1168,7 +1167,7 @@ export const MAP_CELL_PARTS: readonly string[] = [
 /**
  * **集約地物 1 件と、その下位領域 `childCount` 件**の合成データを載せる
  * （増分 7 の手直し A / 司令塔の決定 (1)(2)）。実データの「デーレ共和国 60 州」を開いて揃えた
- * 後と同じ形で、どれも自分の系列を持つ。下位領域の錨は `years` のぶんだけ並ぶ。
+ * 後と同じ形で、どれも自分の系列を持つ。錨は `years` のぶんだけ並ぶ。
  */
 export async function loadSyntheticNested(
   page: Page,

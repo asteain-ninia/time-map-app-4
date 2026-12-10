@@ -37,8 +37,6 @@ export function resolveGoverningSeries(
   const resolved = resolveAt(series, at, calendar);
   return {
     series,
-    ownerFeatureId: featureId,
-    ownerName: null,
     effectiveSize:
       resolved.kind === 'present'
         ? {

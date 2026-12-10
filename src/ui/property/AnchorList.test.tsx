@@ -118,7 +118,7 @@ function Harness(props: { initial: AnchorSeries; selected: AnchorId }): JSX.Elem
 
   return (
     <AnchorList
-      rows={anchorRowsOf(series.entries, fid)}
+      rows={anchorRowsOf(series.entries)}
       featureIdForDiff={fid}
       currentTime={now}
       calendar={cal}
@@ -210,7 +210,7 @@ function renderWithSpy(selected: AnchorId): AnchorIntervalEditIntent[] {
   const intents: AnchorIntervalEditIntent[] = [];
   render(
     <AnchorList
-      rows={anchorRowsOf([entryA(1000, 1500), entryB()], fid)}
+      rows={anchorRowsOf([entryA(1000, 1500), entryB()])}
       featureIdForDiff={fid}
       currentTime={now}
       calendar={cal}
@@ -393,7 +393,6 @@ describe('錨の行には「その年に何が変わったか」が出る（現�
               null,
             ),
           ],
-          fid,
         )}
         featureIdForDiff={fid}
         currentTime={now}
@@ -431,7 +430,7 @@ describe('錨が極端に多い地物でも画面が持つ（実装計画 増分
   function renderHuge(): HTMLElement {
     const { container } = render(
       <AnchorList
-        rows={anchorRowsOf(hugeSeries().entries, fid)}
+        rows={anchorRowsOf(hugeSeries().entries)}
         featureIdForDiff={fid}
         currentTime={timePointYear(2500)}
         calendar={cal}
@@ -505,7 +504,6 @@ describe('neighbourWindow — 現在時刻の前後を切り出す（C2）', () 
       years.map((y) =>
         createAnchorEntry(createAnchor(asAnchorId(`w${String(y)}`), snap), timePointYear(y), null),
       ),
-      fid,
     );
   }
 
@@ -564,7 +562,6 @@ describe('錨表の操作性（C1）', () => {
       Array.from({ length: BIG }, (_, i) =>
         createAnchorEntry(createAnchor(asAnchorId(`k${String(i)}`), snap), timePointYear(i), null),
       ),
-      fid,
     );
   }
 

@@ -404,9 +404,8 @@ test.describe('決定 (4) V6 — 子を独立させると、その子のレー�
     try {
       await nested(page, 3, [1000], 1200);
       await selectRow(page, childName(0), childId(0));
-      // 独立前: 親の系列から選り分けた印（inherited）が 1 本。
+      // 独立前: 自分の歴史の錨（1000 年）の印が 1 本。
       await expect.poll(async () => (await railLaneStats(page)).anchorCount).toBe(1);
-      expect((await railLaneStats(page)).inherited).toBe(true);
       const before = await railMarkPositions(page);
       expect(before).toHaveLength(1);
 
@@ -423,7 +422,6 @@ test.describe('決定 (4) V6 — 子を独立させると、その子のレー�
       // 独立後: **自分の系列**（記録の置き場の直しで、親から選り分けた印は自分の系列へ
       // 写っている）に 1000 年と 1200 年の 2 本。1000 年の印の位置は変わらない。
       await expect.poll(async () => (await railLaneStats(page)).anchorCount).toBe(2);
-      expect((await railLaneStats(page)).inherited).toBe(false);
       const after = await railMarkPositions(page);
       expect(after).toHaveLength(2);
       const px1000 = await yearToLanePx(page, 1000);

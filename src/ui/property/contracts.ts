@@ -61,10 +61,6 @@ export interface AnchorSeriesLookup {
 export interface GoverningAnchorSeries {
   /** 編集が書き込まれる系列（その地物の自分の系列）。 */
   readonly series: AnchorSeries;
-  /** その系列を持っている地物の id（いまは常にその地物自身）。 */
-  readonly ownerFeatureId: FeatureId;
-  /** 系列の持ち主の表示名。自分の系列なので、いまは常に null。 */
-  readonly ownerName: string | null;
   /**
    * その時刻に実効なスナップショットの規模（地物数・頂点数）。新しい錨を 1 本作ると
    * これが丸ごと 1 部複製されるので、増える保存量の概算に使う（設計書 §A.3 / §D.3）。

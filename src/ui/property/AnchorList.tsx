@@ -103,13 +103,11 @@ export function visibleRange(
 export interface AnchorListProps {
   /**
    * 出す行（錨とその「前の錨」の組）。**「前の錨」は呼び出し側の {@link anchorRowsOf} が
-   * 1 か所で決める**（増分 2 の手直し B2）。旧版はここが `series` を受け取り、絞り込んだ
-   * あとの隣を「前の錨」にしていたので、選り分けの判定と行の文で根拠が食い違っていた。
+   * 1 か所で決める**（増分 2 の手直し B2）。
    */
   readonly rows: readonly AnchorRow[];
   /**
-   * 差分の文を作る相手。集約地物の下位領域を選んでいるときは **その子の id** で、行は親の
-   * 系列から来る（設計書 §C.6「集約地物の下位領域の錨」）。
+   * 差分の文を作る相手（選んでいる地物の id。行はその地物の系列から来る）。
    */
   readonly featureIdForDiff: FeatureId;
   /** 既定の母数（現在時刻の前後）を決めるための現在時刻。 */

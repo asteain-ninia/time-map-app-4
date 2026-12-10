@@ -198,19 +198,15 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
         .poll(async () => page.locator('[data-testid^="anchor-row-"]').count(), { timeout: 15_000 })
         .toBe(ctrlkRowsBefore + 1);
       await expect(page.getByTestId('statusbar-result')).not.toContainText('デーレ共和国');
-      await expect(page.getByTestId('inherited-anchor-notice')).toHaveCount(0);
       const ctrlkRowsAfter = await page.locator('[data-testid^="anchor-row-"]').count();
       const ctrlkBadgeAfter =
         (await page.getByTestId('edit-time-badge').getAttribute('data-plan')) ?? '';
       const stillHasCreateButton = (await page.getByTestId('create-anchor-here').count()) > 0;
       const diffTexts = await page.locator('[data-testid^="anchor-diff-"]').allTextContents();
       observations.push(`[観察] Ctrl+K 後の差分の文: ${diffTexts.join(' | ')}`);
-      const notice = (await page.getByTestId('inherited-anchor-notice').count()) > 0;
       const listCount = (await page.getByTestId('anchor-list-count').textContent()) ?? '';
       const activeId = (await page.getByTestId('app-active-feature').textContent()) ?? '';
-      observations.push(
-        `[観察] Ctrl+K 後: 親の断り書き ${notice ? 'あり' : 'なし'} / 錨表の件数表示「${listCount}」 / 選択 id ${activeId}`,
-      );
+      observations.push(`[観察] Ctrl+K 後: 錨表の件数表示「${listCount}」 / 選択 id ${activeId}`);
       observations.push(
         `[観察] 集約地物の下位領域で Ctrl+K: 錨の行 ${String(ctrlkRowsBefore)} → ${String(ctrlkRowsAfter)} / ` +
           `バッジ ${ctrlkBadgeBefore} → ${ctrlkBadgeAfter} / ` +
@@ -221,16 +217,12 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
           '[粗] 集約地物の下位領域で Ctrl+K を押しても、素性欄のどこも変わらないように見える',
         );
       }
-      // 別の年へ移って同じ子を見直すと、行の数はどうなるか（選り分けが
-      // 現在時刻に依っていないかの確かめ）。
+      // 別の年へ移って同じ子を見直すと、行の数はどうなるか（錨の一覧が現在時刻に依っていないかの確かめ）。
       await jumpToYear(page, 5000);
       await page.getByTestId('sidebar-tab-properties').click();
       const rowsAt5000 = await page.locator('[data-testid^="anchor-row-"]').count();
       const activeAt5000 = (await page.getByTestId('app-active-feature').textContent()) ?? '';
-      const noticeAt5000 = (await page.getByTestId('inherited-anchor-notice').count()) > 0;
-      observations.push(
-        `[観察] 5000 年で同じ子を見ると: 錨の行 ${String(rowsAt5000)} / 選択 id ${activeAt5000} / 親の断り書き ${noticeAt5000 ? 'あり' : 'なし'}`,
-      );
+      observations.push(`[観察] 5000 年で同じ子を見ると: 錨の行 ${String(rowsAt5000)} / 選択 id ${activeAt5000}`);
 
       await blurInputs(page);
       await page.keyboard.press('Control+z');

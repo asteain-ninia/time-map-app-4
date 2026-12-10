@@ -1,17 +1,14 @@
 // UI layer (U21 / 時刻レール): 錨レーンの素材と集計を持つ hook（設計書 §F.2）。
 //
 // **費用の置き場所を 2 つに分けるのがこの hook の役目である。**
-//   - 素材（系列を引く・選り分ける・U02 で正規化する）… **選択が変わったとき**と
+//   - 素材（系列を引く・U02 で正規化する）… **選択が変わったとき**と
 //     **プロジェクトの世代が変わったとき**だけ。
 //   - 集計（`Uint32Array` 1 本への 1 パス）… **表示範囲**と**軸の画素数**が変わったとき。
 //
 // **現在時刻は依存に入れない**（規則 4）。入れると再生の 1 コマごとに 5 万錨を数え直す
-// ことになる。集約地物の下位領域の選り分け（親の全錨 × その子の形の比較）はさらに重いので、
-// 素材の側にしか置かない ―― §F.2 規則 1 の但し書きが「引くのは選択が変わったときだけ」と
-// 明記している。
-//
-// 選り分けそのものは **増分 2 で錨表に入れた `anchorRowsOf` をそのまま使う**（教訓 5.44:
-// 同じ判定の写しを作らない）。錨表とレーンで「その子に関わる錨」の顔ぶれが割れない。
+// ことになる。描く系列はその地物の自分の系列（記録の置き場は下位領域も自分の系列だけ＝技術方針
+// §6.15）で、年によって変わらないので、年を動かしても引き直さない（B60）。系列を引くのは右の欄と同じ
+// `resolveGoverningSeries` の 1 本（教訓 5.44）。
 
 import { useCallback, useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
@@ -24,8 +21,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { AnchorLaneStats } from '../e2e/rail-observation';
-import { anchorRowsOf, existenceRunsOf } from '../property/anchor-diff';
-import { SIDEBAR_CONTENT_STRINGS } from '../shell/strings';
+import { existenceRunsOf } from '../property/anchor-diff';
 import type { SessionStore } from '../state/store';
 import {
   EMPTY_LANE_AGGREGATE,
@@ -37,7 +33,6 @@ import {
   type AnchorLaneSource,
 } from '../time/anchor-lane';
 import { resolveGoverningSeries } from '../time/governing-series';
-import { findHistoryContaining } from '../../domain/editing/apply-proposal';
 import type { AnchorSnapshotSize } from '../property/edit-plan';
 import type { TimeBarView } from '../time/timebar';
 
@@ -53,11 +48,7 @@ export interface AnchorLaneBinding {
    * スナップショットの中の、選んでいる地物の名前を引く。無ければ空文字。
    */
   readonly names: readonly string[];
-  /**
-   * 編集が書き込まれる系列 **そのもの**（選り分ける前）。編集時刻バッジは
-   * 「この年に錨があるか」で行き先を決めるので、**選り分けたあとの並びを渡しては
-   * いけない** ―― 集約地物の下位領域では「その子に関わらない錨」も上書きの相手になりうる。
-   */
+  /** 描いている系列（選んでいる地物の自分の系列）。編集時刻バッジが「この年に錨があるか」を見る。 */
   readonly governingSeries: AnchorSeries | null;
   /**
    * 錨 1 本ぶんの概算の大きさ（保存ファイルが何 KB 増えるかの材料）。**素性欄と同じ値**
@@ -67,10 +58,6 @@ export interface AnchorLaneBinding {
   readonly snapshotSize: AnchorSnapshotSize | null;
   /** 選んでいる地物の id（無ければ null）。 */
   readonly featureId: FeatureId | null;
-  /** 集約地物の下位領域か（親の系列を借りているか）。 */
-  readonly inherited: boolean;
-  /** 借りているときの持ち主の名前。 */
-  readonly ownerName: string | null;
   /** 錨が 1 本だけで、しかも時間軸の左端にあるか（設計書 §H.4 の空状態）。 */
   readonly onlyOrigin: boolean;
   /** 観測（`window.__E2E__.getAnchorLaneStats`）。 */
@@ -111,43 +98,14 @@ export function useAnchorLane<S>(
   const scratch = useRef<Uint32Array>(new Uint32Array(0));
 
   /**
-   * **いまの年に載っている年表の持ち主**（B26 の手直し。GPT の審査）。年を動かしても選択を保つので、
-   * 自分の年表を持たない下位領域を選んだまま、存在しない期間をまたいで **別の上位領域の年表** に
-   * 載る年へ動くことがある。素材は時刻を依存にしない（規則 4）が、持ち主が変わったときだけは
-   * 引き直す ―― 見張るのは持ち主の id（文字列）だけなので、同じ年表に載っているあいだの再生では
-   * 素材を作り直さない。自分の年表を持つ地物は時刻で年表が変わらないので見張らない。
-   * いまの年にどの年表にも載っていないあいだは、直前の持ち主のままにする（引き直す相手が無い）。
-   */
-  const ownerAtTime = useStore(store, (s) => {
-    const id = s.activeFeature;
-    if (id === null) return null;
-    const root = getRoot?.();
-    if (root === undefined) return null;
-    if (root.histories.some((h) => h.featureId === id)) return null;
-    return findHistoryContaining(root, id, s.currentTime, calendar)?.history.featureId ?? null;
-  });
-  const stickyOwnerRef = useRef<{ readonly feature: FeatureId | null; owner: FeatureId | null }>({
-    feature: null,
-    owner: null,
-  });
-  if (stickyOwnerRef.current.feature !== activeFeature) {
-    stickyOwnerRef.current = { feature: activeFeature, owner: ownerAtTime };
-  } else if (ownerAtTime !== null) {
-    stickyOwnerRef.current.owner = ownerAtTime;
-  }
-  const laneOwner = stickyOwnerRef.current.owner;
-
-  /**
-   * 素材。**依存は「世代」と「選択」と、借りている年表の持ち主（上の `laneOwner`）だけ。**
+   * 素材。**依存は「世代」と「選択」だけ。**
    *
-   * `resolveGoverningSeries` は「その時刻に自分を含む履歴」を引くので時刻を要るが、
-   * **依存には入れない** ―― ここで読むのは「選択が変わった瞬間の現在時刻」であり、
-   * それが §F.2 規則 1 の但し書き「引くのは選択が変わったときだけ」の意味である。
-   * 時刻を依存に入れると、再生の 1 コマごとに親の全錨を選り分け直すことになる。
+   * `resolveGoverningSeries` は錨の規模を言うために時刻を取るが、**依存には入れない** ―― ここで読むのは
+   * 「選択が変わった瞬間の現在時刻」であり、それが §F.2 規則 1 の但し書き「引くのは選択が変わったときだけ」の
+   * 意味である。系列は自分の系列なので、年を動かしても変わらない（B60）。
    */
   const resolved = useMemo(() => {
     void generation;
-    void laneOwner;
     const root = getRoot?.();
     if (activeFeature === null || root === undefined) {
       return {
@@ -156,19 +114,11 @@ export function useAnchorLane<S>(
         names: [] as readonly string[],
         governingSeries: null as AnchorSeries | null,
         snapshotSize: null as AnchorSnapshotSize | null,
-        inherited: false,
-        ownerName: null as string | null,
       };
     }
     const started = performance.now();
     const at = store.getState().currentTime;
-    const governing = resolveGoverningSeries(
-      root,
-      activeFeature,
-      at,
-      calendar,
-      SIDEBAR_CONTENT_STRINGS.unknownOwnerName,
-    );
+    const governing = resolveGoverningSeries(root, activeFeature, at, calendar);
     if (governing === null) {
       costs.current.sourceCount += 1;
       costs.current.lastSourceMs = performance.now() - started;
@@ -178,15 +128,9 @@ export function useAnchorLane<S>(
         names: [] as readonly string[],
         governingSeries: null as AnchorSeries | null,
         snapshotSize: null as AnchorSnapshotSize | null,
-        inherited: false,
-        ownerName: null as string | null,
       };
     }
-    const inherited = governing.ownerName !== null;
-    const rows = anchorRowsOf(governing.series.entries, activeFeature, {
-      onlyRelevant: inherited,
-    });
-    const entries = rows.map((r) => r.entry);
+    const entries = governing.series.entries;
     // 名前は選択が変わったときに 1 回だけ引く（表示範囲の変化＝再集計の契機には乗せない）。
     const names = entries.map(
       (e) => e.anchor.snapshot.features.find((f) => f.id === activeFeature)?.attributes.name ?? '',
@@ -205,10 +149,8 @@ export function useAnchorLane<S>(
       names,
       governingSeries: governing.series,
       snapshotSize: governing.effectiveSize,
-      inherited,
-      ownerName: governing.ownerName,
     };
-  }, [generation, activeFeature, laneOwner, calendar, store, getRoot]);
+  }, [generation, activeFeature, calendar, store, getRoot]);
 
   /** 集計。**依存は表示範囲（ズーム・スクロール）と軸の画素数だけ**（規則 4 の (b)(c)）。 */
   const aggregate = useMemo<AnchorLaneAggregate>(() => {
@@ -241,7 +183,6 @@ export function useAnchorLane<S>(
   const stats = useCallback(
     (): AnchorLaneStats => ({
       featureId: (activeFeature as unknown as string | null) ?? '',
-      inherited: resolved.inherited,
       anchorCount: resolved.source.starts.length,
       inView: aggregate.inView,
       width: aggregate.width,
@@ -276,8 +217,6 @@ export function useAnchorLane<S>(
     governingSeries: resolved.governingSeries,
     snapshotSize: resolved.snapshotSize,
     featureId: activeFeature,
-    inherited: resolved.inherited,
-    ownerName: resolved.ownerName,
     onlyOrigin,
     stats,
     markPositions,

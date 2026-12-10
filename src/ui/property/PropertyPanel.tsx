@@ -354,12 +354,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     const resolved = anchorLookup.governingSeriesOf?.(targetFeatureId, currentTime) ?? null;
     if (resolved !== null) return resolved;
     if (ownSeries === null) return null;
-    return {
-      series: ownSeries,
-      ownerFeatureId: targetFeatureId,
-      ownerName: null,
-      effectiveSize: null,
-    };
+    return { series: ownSeries, effectiveSize: null };
   }, [anchorLookup, targetFeatureId, currentTime, domain, ownSeries]);
 
   // 錨の一覧に出す系列。**鍵は `governing` ではなく `governing.series`**（2026-09-07、増分 6 の実測で
@@ -388,7 +383,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
 
   const anchorRows = useMemo<readonly AnchorRow[]>(() => {
     if (displaySeries === null || targetFeatureId === null) return [];
-    return anchorRowsOf(displaySeries.entries, targetFeatureId);
+    return anchorRowsOf(displaySeries.entries);
   }, [displaySeries, targetFeatureId]);
 
   // FR-20 / FR-35: the DERIVED area (km²). KEYED TO THE TARGET ID, NOT the resolved

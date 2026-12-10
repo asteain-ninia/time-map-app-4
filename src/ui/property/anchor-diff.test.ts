@@ -1,10 +1,6 @@
 // 隣り合う錨の差分（実装計画 増分 2 の中身 4・5 / 設計書 §C.6・§N-15）。
 //
-// 2 つの受け入れ条件がここに乗っている。
-//   - 錨表の行に「その年に何が変わったか」が出る（現状分析 N-45）。
-//   - 集約地物の下位領域を選んだとき、親の系列から **その子に関わる錨だけ** が出る
-//     （実データの 86 件 = 3 つの集約の子ぜんぶ）。
-// どちらも同じ計算なので、ここが唯一の実装である（教訓 5.29）。
+// 受け入れ条件: 錨表の行に「その年に何が変わったか」が出る（現状分析 N-45）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -36,7 +32,6 @@ import {
   changesBetween,
   diffSentence,
   existenceRunsOf,
-  isRelevantAnchor,
   shapeChanged,
 } from './anchor-diff';
 
@@ -165,7 +160,6 @@ describe('changesBetween — その地物に何が起きたか', () => {
       withAttributes(siblingFeature(), createBasicAttributes('改名した隣', 0, 9999)),
     ]);
     expect(changesBetween(before, after, child, nameOf)).toEqual([]);
-    expect(isRelevantAnchor(before, after, child)).toBe(false);
   });
 });
 
@@ -225,47 +219,6 @@ describe('diffSentence — 行に添える日本語', () => {
   });
 });
 
-describe('anchorRowsOf（onlyRelevant） — 集約地物の下位領域に関わる錨だけを選り分ける（裁定 §N-15）', () => {
-  it('親の系列から、その子が変わった錨だけを残す', () => {
-    const entries: readonly AnchorEntry[] = [
-      entryAt(0, [pointNamed('アアウェン州'), siblingFeature()]),
-      // 1200: 兄弟だけが変わった ⇒ この子には関わらない
-      entryAt(1200, [
-        pointNamed('アアウェン州'),
-        withAttributes(siblingFeature(), createBasicAttributes('改名した隣', 0, 9999)),
-      ]),
-      // 2000: この子が改名した ⇒ 関わる
-      entryAt(2000, [
-        pointNamed('北アアウェン州'),
-        withAttributes(siblingFeature(), createBasicAttributes('改名した隣', 0, 9999)),
-      ]),
-    ];
-    const kept = anchorRowsOf(entries, child, { onlyRelevant: true }).map((r) => r.entry);
-    expect(kept.map((e) => e.start.year)).toEqual([0, 2000]);
-  });
-
-  it('比較は元の並び順で行う（飛ばした錨があっても前後関係が崩れない）', () => {
-    // 1200 を飛ばしても、2000 の比較相手は 1200（直前の錨）である。1200 で改名し
-    // 2000 で元に戻したなら、2000 も「関わる」錨になる。
-    const entries: readonly AnchorEntry[] = [
-      entryAt(0, [pointNamed('A'), siblingFeature()]),
-      entryAt(1200, [pointNamed('B'), siblingFeature()]),
-      entryAt(2000, [pointNamed('A'), siblingFeature()]),
-    ];
-    expect(
-      anchorRowsOf(entries, child, { onlyRelevant: true }).map((r) => r.entry.start.year),
-    ).toEqual([0, 1200, 2000]);
-  });
-
-  it('その子が 1 度も出てこない系列では空になる', () => {
-    const entries: readonly AnchorEntry[] = [
-      entryAt(0, [siblingFeature()]),
-      entryAt(1200, [siblingFeature()]),
-    ];
-    expect(anchorRowsOf(entries, child, { onlyRelevant: true })).toEqual([]);
-  });
-});
-
 // 増分 2 の手直し B1 — 比べる語彙は「保存の対象」と同じ広さでなければならない
 // （バグ狩り #1 / GPT#3 / 設計 B4）。旧版は見た目・詳細文書・リング構成を見ていなかった
 // ので、それだけを直して作った錨が子の錨表から消え、行の文も嘘をついた。
@@ -280,7 +233,6 @@ describe('changesBetween — 保存の対象を全部見る（B1）', () => {
     expect(changesBetween(before, after, child, nameOf).map((c) => c.kind)).toEqual([
       ANCHOR_CHANGE.Style,
     ]);
-    expect(isRelevantAnchor(before, after, child)).toBe(true);
     expect(diffSentence(before, after, child, nameOf)).toBe(ANCHOR_DIFF_STRINGS.style);
   });
 
@@ -359,40 +311,19 @@ describe('changesBetween — 親の名前は前後で別の口から引く（B4�
 // 増分 2 の手直し B2 — 「前の錨」の決め方は 1 か所しかない。
 describe('anchorRowsOf — 前の錨を 1 か所で決める（B2）', () => {
   const entries: readonly AnchorEntry[] = [
-    entryAt(0, [pointNamed('A'), siblingFeature()]),
-    // 1200: 兄弟だけが変わった ⇒ この子には関わらない
-    entryAt(1200, [
-      pointNamed('A'),
-      withAttributes(siblingFeature(), createBasicAttributes('改名した隣', 0, 9999)),
-    ]),
-    entryAt(2000, [
-      pointNamed('B'),
-      withAttributes(siblingFeature(), createBasicAttributes('改名した隣', 0, 9999)),
-    ]),
+    entryAt(0, [pointNamed('A')]),
+    entryAt(1200, [pointNamed('A')]),
+    entryAt(2000, [pointNamed('B')]),
   ];
 
-  it('絞り込んでも「前の錨」は元の系列の隣のまま', () => {
-    const rows = anchorRowsOf(entries, child, { onlyRelevant: true });
-    expect(rows.map((r) => r.entry.start.year)).toEqual([0, 2000]);
-    // 2000 の比較相手は **1200**（絞り込みで飛ばした錨）である。
-    expect(rows[1]?.previous?.start.year).toBe(1200);
-  });
-
-  it('絞り込まないときは全件が並び、先頭の前は null', () => {
-    const rows = anchorRowsOf(entries, child);
+  it('全件が並びのまま並び、それぞれの前は系列の隣の錨（先頭の前は null）', () => {
+    const rows = anchorRowsOf(entries);
     expect(rows.map((r) => r.entry.start.year)).toEqual([0, 1200, 2000]);
-    expect(rows[0]?.previous).toBeNull();
-  });
-
-  it('絞り込みは「行を作ってから残す」だけで、別の計算を持たない', () => {
-    const all = anchorRowsOf(entries, child);
-    const kept = anchorRowsOf(entries, child, { onlyRelevant: true });
-    // 残った行は、絞り込まないときの行の部分集合（同じ組がそのまま残る）。
-    for (const row of kept) expect(all).toContainEqual(row);
+    expect(rows.map((r) => r.previous?.start.year ?? null)).toEqual([null, 0, 1200]);
   });
 });
 
-// 増分 2 の手直し B3 — 「続く」行は親の系列そのものから出し、穴を隠さない
+// 増分 2 の手直し B3 — 「続く」行は系列そのものから出し、穴を隠さない
 // （設計 C4 / 反証 F7 / バグ狩り #7）。
 describe('existenceRunsOf — 穴のある存在期間（B3）', () => {
   const cal = getCalendar('gregorian');
