@@ -97,7 +97,13 @@ import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { validate as validateTimePoint } from '../domain/time/validate';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
-import { buildForest } from '../domain/hierarchy/forest';
+import { buildForest, type Forest } from '../domain/hierarchy/forest';
+import {
+  checkAggregateShapes,
+  createAggregateShapeMemo,
+  HIERARCHY_VIOLATION,
+  type AggregateShapeMemo,
+} from '../domain/hierarchy/validate';
 import {
   extractTerminalShapes,
   createTerminalShapeCache,
@@ -1724,19 +1730,144 @@ function createAccumulatingApply<Snapshot>(
   const accumulated = new Map<string, Resolution>();
   return (resolutions) => {
     for (const r of resolutions) accumulated.set(r.conflictId, r);
+    const all = [...accumulated.values()];
     const result = runResolutionsGuarded(
       access,
-      ports,
+      withTrimGapGuard(access, ports, proposal.anchorTime, all),
       proposal,
-      [...accumulated.values()],
+      all,
       spatialCache,
       detector,
       stopOf,
     );
     // 板の中で断られたときも、どの面のどの年の形かを言う（板は `message` をそのまま出す）。
     return result.status === PROCESS_STATUS.Rejected
-      ? { ...result, message: editRejectionMessage(result) }
+      ? { ...result, message: trimGapRejectionMessage(result) ?? editRejectionMessage(result) }
       : result;
+  };
+}
+
+// --- 競合解決の削りで、集約地物の中に隙間を作らない（B348）-----------------------------------
+//
+// 競合解決で集約地物の下位領域を削ると、削った所に下位領域でない面が入り、集約地物の外形の中に、どの
+// 下位領域でもない所ができることがある（例: 上位領域なしの面を 2 つの下位領域の境をまたいで描き、描いた
+// 面を優先する）。読み込みの検査（`checkAggregateShapes`）はこれを「下位領域どうしのあいだに隙間があります」
+// と言い、集約地物は内部に隙間を作らない（FR-39）ので、確定でも同じ判定で断る。
+//
+// 見るのは **削られた地物（解決の `adjustFeatureId`）の上位領域だけ** で、確定済みの形でも隙間があった
+// 集約地物では断らない（前からの隙間で、ほかの編集を止めない）。競合の無い確定（削りが無い）には掛けない:
+// 分割や終わらせる操作で隙間ができる形（B283・B286）は、所有者の答えを待っている。
+// 削った形は後の錨まで続くので、押した年だけでなく、重なりの検出と同じ後の切れ目（`laterSlices`）でも見る。
+
+/** 競合解決の削りで、集約地物の下位領域どうしのあいだに隙間ができる（確定の前の関門の違反）。 */
+const TRIM_GAP_KIND = 'trim-aggregate-gap' as const;
+
+interface TrimGapViolation {
+  readonly kind: typeof TRIM_GAP_KIND;
+  readonly aggregateId: FeatureId;
+  /** 隙間ができる集約地物の名前（その年の記録の名前）。 */
+  readonly aggregateName: string;
+  /** 隙間ができる最初の年。 */
+  readonly at: TimePoint;
+}
+
+function isTrimGapViolation(v: unknown): v is TrimGapViolation {
+  return typeof v === 'object' && v !== null && (v as { kind?: unknown }).kind === TRIM_GAP_KIND;
+}
+
+/** 断られた結果がこの関門のものなら、その文。違えば undefined。 */
+function trimGapRejectionMessage(rejected: RejectedResult): string | undefined {
+  const detail = rejected.detail;
+  const first = Array.isArray(detail) ? detail.find(isTrimGapViolation) : undefined;
+  if (first === undefined) return undefined;
+  return CONSISTENCY_BINDING_TEXT.trimAggregateGap(first.aggregateName, formatTimePoint(first.at));
+}
+
+/** `ids` の上位領域を、その年の森で親をたどって全部集める（輪になっていても止まる）。 */
+function ancestorsInForest(forest: Forest, ids: ReadonlySet<FeatureId>): Set<FeatureId> {
+  const parentOf = new Map<FeatureId, FeatureId>();
+  for (const [parent, children] of forest.childrenOf) for (const child of children) parentOf.set(child, parent);
+  const out = new Set<FeatureId>();
+  for (const id of ids) {
+    let parent = parentOf.get(id);
+    while (parent !== undefined && !out.has(parent)) {
+      out.add(parent);
+      parent = parentOf.get(parent);
+    }
+  }
+  return out;
+}
+
+/** 隙間のある集約地物の id（`onlyFor` の中だけ）。 */
+function gappedAggregates(
+  root: DomainRoot,
+  time: TimePoint,
+  onlyFor: ReadonlySet<FeatureId>,
+  memo: AggregateShapeMemo,
+  forest: Forest = buildForest(featuresAt(root, time)),
+): Set<FeatureId> {
+  const out = new Set<FeatureId>();
+  for (const v of checkAggregateShapes(forest, verticesAt(root, time), onlyFor, memo)) {
+    // 先頭は集約地物自身（`checkAggregateShapes` の約束）。解決できない形は隙間と読まない。
+    if (v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch) out.add(v.featureIds[0]!);
+  }
+  return out;
+}
+
+/**
+ * 競合解決で削られた地物 `adjusted` の上位領域に、確定済みの形には無かった隙間ができたか。できたなら最初の
+ * 1 件を違反にして返す。
+ */
+function trimGapsIntroduced(
+  committed: DomainRoot,
+  finalState: DomainRoot,
+  adjusted: ReadonlySet<FeatureId>,
+  anchorTime: TimePoint,
+): readonly TrimGapViolation[] {
+  if (adjusted.size === 0) return [];
+  const afterMemo = createAggregateShapeMemo();
+  const beforeMemo = createAggregateShapeMemo();
+  const later = laterSlices(committed, finalState, anchorTime).filter((s) => s.reached).map((s) => s.at);
+  for (const time of [anchorTime, ...later]) {
+    const forest = buildForest(featuresAt(finalState, time));
+    const ancestors = ancestorsInForest(forest, adjusted);
+    if (ancestors.size === 0) continue;
+    const after = gappedAggregates(finalState, time, ancestors, afterMemo, forest);
+    if (after.size === 0) continue;
+    const before = gappedAggregates(committed, time, after, beforeMemo);
+    for (const id of after) {
+      if (before.has(id)) continue;
+      return [
+        {
+          kind: TRIM_GAP_KIND,
+          aggregateId: id,
+          aggregateName: forest.byId.get(id)?.attributes.name ?? '',
+          at: time,
+        },
+      ];
+    }
+  }
+  return [];
+}
+
+/**
+ * 競合解決の確定の関門に、{@link trimGapsIntroduced} を重ねる。束ねの関門（輪の形）が先に断れば、その違反だけを
+ * 返す（文はそちらで言う）。
+ */
+function withTrimGapGuard<Snapshot>(
+  access: DomainRootAccess,
+  ports: ConsistencyPorts<DomainRoot, Snapshot>,
+  anchorTime: TimePoint,
+  resolutions: readonly Resolution[],
+): ConsistencyPorts<DomainRoot, Snapshot> {
+  const adjusted = new Set(resolutions.map((r) => r.adjustFeatureId));
+  return {
+    ...ports,
+    checkBeforeCommit: (finalState) => {
+      const first = ports.checkBeforeCommit?.(finalState) ?? [];
+      if (first.length > 0) return first;
+      return trimGapsIntroduced(access.getRoot(), finalState, adjusted, anchorTime);
+    },
   };
 }
 
