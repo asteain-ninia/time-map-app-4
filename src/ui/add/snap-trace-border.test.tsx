@@ -176,8 +176,8 @@ describe('FR-29 の判定は、面の頂点そのものを「境界の上」と�
   });
 });
 
-function drawingHook(root: DomainRoot) {
-  const ports = portsFor(root);
+function drawingHook(root: DomainRoot, camera: Camera = CAMERA) {
+  const ports = portsFor(root, camera);
   let n = 0;
   const binding = createLiveAddBinding({
     getRoot: () => root,
@@ -268,6 +268,23 @@ describe('隣の境を頂点から頂点へなぞって面を描く', () => {
       expect(hook.result.current.message).toBeNull();
     }
     expect(hook.result.current.session!.vertices).toHaveLength(5);
+  });
+
+  it('地図を 1 周東へ送った所（経度 +360）で描いても、同じようになぞれる', () => {
+    // 吸着は押した位置と同じ周回の座標（頂点の経度 + 360）を返し、FR-29 の判定はそれを正準の周回へ
+    // 畳み戻してから引く。畳み戻した値が保存された経度と末尾の桁で食い違うと、同じ形で断られる。
+    const root = project(leaf('czech', CZECH));
+    const { hook } = drawingHook(root, { ...CAMERA, centerLon: CAMERA.centerLon + 360 });
+    const east = (c: { lon: number; lat: number }) => ({ lon: c.lon + 360, lat: c.lat });
+    act(() => hook.result.current.placeAt(east({ lon: 14.95, lat: 48.5 })));
+    for (const id of ['v-m', 'v-l', 'v-k', 'v-j']) {
+      act(() => hook.result.current.placeAt(east(near(id))));
+      expect(hook.result.current.message).toBeNull();
+    }
+    const session = hook.result.current.session!;
+    expect(session.vertices.slice(1).map((p) => [p.sharedVertexId ?? null, p.boundaryTerminalId ?? null])).toEqual(
+      ['v-m', 'v-l', 'v-k', 'v-j'].map((id) => [asVertexId(id), asFeatureId('czech')]),
+    );
   });
 
   it('境をなぞらずにチェコの内側を押すと、今までどおり断る', () => {

@@ -373,8 +373,15 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         setMessageSticky(false);
         return;
       }
+      // **吸着したら、吸着先の保存されている座標で引く**。`resolved.coordinate` は押した位置と
+      // 同じ周回へ寄せた値（地図を 1 周送って描いていると頂点の経度 + 360）で、判定はそれを正準の
+      // 周回へ畳み戻してから厳密な `pointInPolygon` に掛ける。足して引いた値は保存された経度と末尾の
+      // 桁で食い違い、頂点が自分の面の線の上に載らなくなる（凹んだ角で「内側です」と断られる。
+      // 教訓 5.45。`snap-trace-border.test.tsx`）。
       const inside =
-        current.tool === ADD_TOOL_KIND.Face ? (terminalAt?.(resolved.coordinate) ?? null) : null;
+        current.tool === ADD_TOOL_KIND.Face
+          ? (terminalAt?.(proximity?.bodyCoordinate ?? resolved.coordinate) ?? null)
+          : null;
       // 境界（線）の上は断らない ―― 隣どうしが角を共有するのは正しい使い方である
       // （FR-29 が塞ぐのは「内側」だけ）。入れ子の見分けには「その面の側」として数える。
       const onBoundary = inside?.onBoundary === true;
