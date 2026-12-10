@@ -495,6 +495,107 @@ describe('liveHitTestAt', () => {
       expect(hit.kind).toBe(HIT_KIND.FeatureBody);
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(agg2Id);
     });
+
+    // 不具合（マニュアルの見本 03 の録画）: 深さ 1 で下位領域を選ぶと、必ず描く道筋の
+    // 上位領域が選んだ面の上に重なり、選んだ面を押し直すと上位領域が選ばれた。
+    // 当たりは描画と同じ重ね順（設計書 §D.6 の規則 3）で見る。
+    it('必ず描く: 深さ 1 で選んだ下位領域を押し直しても、その下位領域のまま', () => {
+      const { root, childAId } = aggregateHierarchy();
+      const depthOne = { globalDepth: 1, focus: { originId: null, depth: 0, emphasize: false } };
+      const inChildA = { lon: 2, lat: 2 };
+      const hit = liveHitTestAt(
+        {
+          root,
+          time,
+          displayControl: depthOne,
+          activeFeature: childAId,
+          toScreen,
+          point: toScreen(inChildA),
+        },
+        inChildA,
+      );
+      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(childAId);
+    });
+
+    /** 共同体 → 連邦 → 2 国。連邦は後から作った形（地物の並びで 2 国より後ろ）。 */
+    function threeLevel(): { root: DomainRoot; senId: Feature['id']; maliId: Feature['id'] } {
+      const sen = squareLeaf('f-sen', 'vsen', 0, 0); // [0,4]²
+      const sud = squareLeaf('f-sud', 'vsud', 6, 0); // [6,10]×[0,4]
+      const fcId = asFeatureId('f-fc');
+      const maliId = asFeatureId('f-mali');
+      const fc = createAggregateFeature(fcId, createBasicAttributes('f-fc', 0, 0), color, [maliId]);
+      const mali = withParentId(
+        createAggregateFeature(maliId, createBasicAttributes('f-mali', 0, 0), color, [
+          sen.feature.id,
+          sud.feature.id,
+        ]),
+        fcId,
+      );
+      let root = commit(emptyProject(), { feature: fc, vertices: [] }, 1000);
+      root = commit(root, { feature: withParentId(sen.feature, maliId), vertices: sen.vertices }, 1000);
+      root = commit(root, { feature: withParentId(sud.feature, maliId), vertices: sud.vertices }, 1000);
+      root = commit(root, { feature: mali, vertices: [] }, 1000);
+      return { root, senId: sen.feature.id, maliId };
+    }
+
+    it('必ず描く: 深さ 0 で 2 段下の地物を選ぶと、押しても途中の上位領域でなくその地物', () => {
+      const { root, senId } = threeLevel();
+      const inSen = { lon: 2, lat: 2 };
+      const hit = liveHitTestAt(
+        {
+          root,
+          time,
+          displayControl: aggregatedControl,
+          activeFeature: senId,
+          toScreen,
+          point: toScreen(inSen),
+        },
+        inSen,
+      );
+      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(senId);
+    });
+
+    // 途中の集約地物を選んでいるときも同じ: 今の深さで塗って描いている（深さ 0 は畳まれて
+    // 自分の形で足す、深さ 1 は集約の形）選んだ集約地物はいちばん上に描かれるので、その中を
+    // 押しても上の上位領域へ移らない。深さ 2 では下位領域が描かれていて、選んだ集約地物は
+    // 枠線だけになり当たらない（B128。設計案 2026-11-08 §2.2 の案 A）ので、下の別の it で見る。
+    it.each([0, 1])('必ず描く: 深さ %i で途中の集約地物を選び、その中を押しても選んだまま', (depth) => {
+      const { root, maliId } = threeLevel();
+      const inSen = { lon: 2, lat: 2 };
+      const hit = liveHitTestAt(
+        {
+          root,
+          time,
+          displayControl: { globalDepth: depth, focus: { originId: null, depth: 0, emphasize: false } },
+          activeFeature: maliId,
+          toScreen,
+          point: toScreen(inSen),
+        },
+        inSen,
+      );
+      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(maliId);
+    });
+
+    it('B128: 深さ 2 で途中の集約地物を選んでいると、その中を押せば描かれている下位領域', () => {
+      const { root, senId, maliId } = threeLevel();
+      const inSen = { lon: 2, lat: 2 };
+      const hit = liveHitTestAt(
+        {
+          root,
+          time,
+          displayControl: { globalDepth: 2, focus: { originId: null, depth: 0, emphasize: false } },
+          activeFeature: maliId,
+          toScreen,
+          point: toScreen(inSen),
+        },
+        inSen,
+      );
+      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(senId);
+    });
   });
 
   // --- drawnAreaAt は「ユーザーが見ている地物」を返す (表示解決 displayControl に従う) ---

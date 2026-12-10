@@ -331,8 +331,9 @@ export function computeCommittedFeatures(
 
   // **選択したものは必ず地図に見える**（設計書 §D.6 / C10）。選択中の地物と親までの
   // 道筋を集め、①表示条件で culls されても描き ②`resolved.shapes` に入っていなければ
-  // 自分の形を別に解いて足し（畳まれた選択は塗る、それ以外は枠線だけ。B128）③選んだ
-  // 地物と枠線を描画列の上へ重ねる。描き分けは当たり判定と同じ `selectionPathFor` を読む。
+  // 自分の形を別に解いて足し（畳まれた選択は塗る、それ以外は枠線だけ。B128）③描画列の上へ、
+  // 根が下・選んだ地物が上の順で重ねる。何を足すか・塗るか枠線だけかは、当たり判定と同じ
+  // `selectionPathFor`（決め方は `missingAlwaysDrawnDecisions` の 1 本）を読む。
   const path = selectionPathFor(resolution, selectedId);
   const alwaysDrawn = path.ids;
 
@@ -464,12 +465,11 @@ export function computeCommittedFeatures(
     }
   }
 
-  // ③**重ね順**: 選んでいる地物と枠線だけのものを、順序を保ったまま描画列の最後（＝いちばん
-  // 上）へまとめて重ねる（枠線は塗りの後ろに足したので、選んだ地物の塗りより上に来る）。
-  // 今の深さで描かれている上位領域は動かさない ―― 上へ重ねると横の地物を覆う（B128）。
-  // FR-113 の導出規則そのものは変えていない（設計書 §D.6 の「重ね順の 1 行決め」）。
-  // 選択が無ければ、`raiseAlwaysDrawn` は **同じ配列をそのまま返す**
+  // ③**重ね順**: 必ず描くもの（枠線だけのものも）を描画列の最後（＝いちばん上）へまとめて
+  // 重ねる。道筋の中どうしは、FR-113 の導出（階層深度・親子関係）どおり上位領域が下、選んだ
+  // 地物がいちばん上（設計書 §D.6 の「重ね順の 1 行決め」。並べ方は `raiseAlwaysDrawn`）。
+  // 必ず描くものが 1 つも無ければ、`raiseAlwaysDrawn` は **同じ配列をそのまま返す**
   // （並べ替えの費用も、新しい配列の割り当ても発生しない）。
-  return raiseAlwaysDrawn(out, path.raisedIds, (f) => f.id as unknown as FeatureId) as
+  return raiseAlwaysDrawn(out, path.ids, (f) => f.id as unknown as FeatureId) as
     EvaluatedFeature[];
 }
