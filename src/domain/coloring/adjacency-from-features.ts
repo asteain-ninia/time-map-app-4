@@ -15,14 +15,18 @@
 // now creates exactly such shape-bearing children. A child leaf that shares a
 // coincident boundary vertex with a top-level leaf must NOT constrain it: they are
 // different layers. Edges are therefore raised ONLY between leaves with the SAME
-// parentId (undefined parentId == the top-level layer). Every leaf is still a
-// node, so each layer is an independent component the greedy colorer colours on
-// its own (a disconnected graph is coloured per-component).
+// EFFECTIVE parent at this time (`effectiveParentId`; undefined == the top-level
+// layer). A leaf whose recorded parent is absent from `features` (その年に存在しない
+// 上位領域。B191) is read as top-level, so `features` must be the WHOLE slice
+// (aggregates included), not only the leaves. Every leaf is still a node, so each
+// layer is an independent component the greedy colorer colours on its own (a
+// disconnected graph is coloured per-component).
 //
 // PURITY (受け入れ基準6): pure, deterministic; normalization (sorted nodes /
 // neighbours / signature) is delegated to `buildAdjacencyGraph`.
 
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
+import { effectiveParentId } from '../hierarchy/effective-parent';
 import type { FeatureId } from '../ids';
 import {
   buildReverseIndex,
@@ -54,12 +58,14 @@ export function buildAdjacencyFromLeaves(
 ): AdjacencyGraph {
   const leaves = features.filter(isLeaf);
   const nodes: FeatureId[] = leaves.map((leaf) => leaf.id);
+  // その年に居る地物の全部（集約地物を含む）。上位領域は普通は集約地物なので、面だけから作ってはいけない。
+  const present = new Set<FeatureId>(features.map((f) => f.id));
 
-  // parentId per leaf (undefined => the top-level layer) — the same-layer edge gate.
+  // The effective parent per leaf (undefined => the top-level layer) — the same-layer edge gate.
   const layerOf = new Map<FeatureId, FeatureId | undefined>();
   const containers: ContainerEntry[] = [];
   for (const leaf of leaves) {
-    layerOf.set(leaf.id, leaf.parentId);
+    layerOf.set(leaf.id, effectiveParentId(leaf, present));
     for (const ring of leaf.shape.rings) {
       containers.push({
         container: { kind: 'ring', featureId: leaf.id, ringId: ring.id },

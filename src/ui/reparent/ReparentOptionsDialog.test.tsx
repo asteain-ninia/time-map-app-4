@@ -14,7 +14,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { PARENT_DECISION, type ParentDecision } from '../../domain/affiliation/index';
 import { aggregate, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
+import {
+  B191_ABSENT_YEAR,
+  B191_CHILD,
+  B191_RETURNED_YEAR,
+  b191Root,
+} from '../../domain/hierarchy/fixtures-b191';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
+import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
 import { REPARENT_STRINGS } from './strings';
@@ -399,5 +408,34 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).not.toContain('自動で消えます');
+  });
+});
+
+// B191: 上位領域がその年に存在しないとき、その下位領域は最上位と読む。確定はその年に居ない上位領域に記録を
+// 足さないので、予告も「元の上位領域」を言わない。
+describe('ReparentOptionsDialog — その年に存在しない上位領域（B191）', () => {
+  const featuresIn = (year: number) =>
+    effectiveStateAt(b191Root(), timePointYear(year), getCalendar('gregorian')).features;
+  const previewAt = (year: number): string => {
+    const yearLabel = `${String(year)}年`;
+    mount({
+      features: featuresIn(year),
+      plan: { leafIds: [B191_CHILD], expansions: [], dropped: [] },
+      initialChoice: REPARENT_CHOICE.None,
+      yearLabel,
+    });
+    return screen.getByTestId('reparent-preview').textContent ?? '';
+  };
+
+  it('上位領域が存在しない年は「元の上位領域」を言わない', () => {
+    const preview = previewAt(B191_ABSENT_YEAR);
+    expect(preview).toContain(REPARENT_STRINGS.previewAnchorsNone(`${String(B191_ABSENT_YEAR)}年`, false));
+    expect(preview).not.toContain(REPARENT_STRINGS.previewAnchorsNone(`${String(B191_ABSENT_YEAR)}年`, true));
+  });
+
+  it('上位領域が戻った年は「元の上位領域」を言う', () => {
+    expect(previewAt(B191_RETURNED_YEAR)).toContain(
+      REPARENT_STRINGS.previewAnchorsNone(`${String(B191_RETURNED_YEAR)}年`, true),
+    );
   });
 });

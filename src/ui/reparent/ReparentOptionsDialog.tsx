@@ -33,6 +33,7 @@ import {
 import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
 import { featureDisplayName, type Feature } from '../../domain/feature';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import type { FeatureId } from '../../domain/ids';
 
 import { ParentTreePicker } from './ParentTreePicker';
@@ -297,10 +298,13 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
         );
       }
     }
-    // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。
-    const withOrigin = plan.leafIds.some(
-      (id) => features.find((f) => f.id === id)?.parentId !== undefined,
-    );
+    // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。元の上位領域は
+    // その年の実効の上位領域で数える（その年に存在しない上位領域には記録が増えない。B191）。
+    const present = new Set<FeatureId>(features.map((f) => f.id));
+    const withOrigin = plan.leafIds.some((id) => {
+      const feature = features.find((f) => f.id === id);
+      return feature !== undefined && effectiveParentId(feature, present) !== undefined;
+    });
     lines.push(
       choice === REPARENT_CHOICE.None
         ? REPARENT_STRINGS.previewAnchorsNone(yearLabel, withOrigin)
