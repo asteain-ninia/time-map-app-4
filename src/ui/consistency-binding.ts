@@ -1064,6 +1064,8 @@ function applyResolutionAt(
     onlyIfStillOverlapping: boolean,
     /** 期間の途中の錨を削るとき（下の注記）。どちらかがその年に面として居なければ、何もしない。 */
     optional = false,
+    /** 戻さない優先した面の頂点（下の B310 の注記）。削り直すときだけ渡す。 */
+    withheld?: ReadonlySet<VertexId>,
   ): DomainRoot | undefined => {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -1104,9 +1106,20 @@ function applyResolutionAt(
     // なる（後の年にその頂点を動かすと削った面も付いて来る）。削る前の削る面の輪の上にある優先した面の頂点は、
     // 削りと関係なく外から触れているだけの点なので戻さない（入れると、利用者が頼んでいない共有ができる。
     // 逆向きの `shareTrimmedCorners` と同じ線）。
+    //
+    // 戻した頂点が後の年に動き、削った面がそれに付いて行くと、その年の削った面の領土リングが自分と交わる・長さ 0 の
+    // 辺ができる・領土リングの検査に新しく違反することがある（B310: 一直線上の頂点が後の年に同じ辺の上を削った面の
+    // 角の外まで滑ると、削った面の辺が折り返す）。そのときは、戻して辺の途中に入った頂点のうち後の年に別の座標を
+    // 持つものを戻さずに削り直す（その頂点だけは共有しない。B282 の前と同じ記録）。溶接で置き換わった角の付け替え
+    // （`snapWeldedCorners`）と、削った面の角を優先した面に入れる処理（`shareTrimmedCorners`）が、同じときに共有を
+    // やめるのと同じ線（技術方針 §6.13）。
+    // 存続期間の編集の確定は確定する形の輪の検査を通らないので、ここで見る。
+    const restorable = offRings(vertexBodiesOf(priority, vertices), adjust, vertices).filter(
+      (v) => withheld?.has(v.id) !== true,
+    );
     const adjustPoints = [
       ...vertexBodiesOf(adjust, vertices).map((v) => v.coordinate),
-      ...offRings(vertexBodiesOf(priority, vertices), adjust, vertices).map((v) => v.coordinate),
+      ...restorable.map((v) => v.coordinate),
     ];
     const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints);
     if (subtracted.kind !== 'ok') return undefined;
@@ -1154,7 +1167,14 @@ function applyResolutionAt(
     if (written === undefined) return undefined;
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar);
     const pairs = weldedCorners(adjust, vertices, trimmed, built.vertices, priority);
-    return snapWeldedCorners(state, followed, pairs, time);
+    const result = snapWeldedCorners(state, followed, pairs, time);
+    // 後追いが後の年の錨を書いていなければ、戻した頂点は後の年に動かない（速さのため、まずこれだけを見る）。
+    if (withheld !== undefined || followed === written) return result;
+    const sliding = restoredMidEdgeMovingLater(state, time, trimmed, built.vertices, restorable);
+    if (sliding.size === 0 || !breaksTrimmedRings(state, result)) return result;
+    // 戻さずに削り直しても輪が壊れるなら、壊れたのは戻した頂点のせいではない。元の結果を返す（形の関門が見る）。
+    const again = trimAt(state, time, resolution, onlyIfStillOverlapping, optional, sliding);
+    return again === undefined || breaksTrimmedRings(state, again) ? result : again;
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
   // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ
@@ -1399,6 +1419,46 @@ function shareTrimmedCorners(
     if (breaksRingHierarchy(work.histories, histories)) continue;
     work = { ...work, histories };
   }
+}
+
+/**
+ * 削った形 `trimmed`（頂点の体は `bodies`）に、戻す点 `restore` から一直線上の途中に入った頂点（輪の前後の頂点を
+ * 結ぶ辺の上にある。集合演算が消していた点で、B282 で入るようになったもの）のうち、`time` より後の年に別の座標を
+ * 持つもの（B310）。角に入った頂点は B282 の前から溶接で共有していたので数えない。輪の検査は頂点の多い面で重いので、
+ * これが空でないときだけ回す。
+ */
+function restoredMidEdgeMovingLater(
+  state: DomainRoot,
+  time: TimePoint,
+  trimmed: LeafFeature,
+  bodies: readonly Vertex[],
+  restore: readonly Vertex[],
+): ReadonlySet<VertexId> {
+  const restored = new Map(restore.map((v) => [v.id, v]));
+  const bodyOf = new Map(bodies.map((v) => [v.id, v.coordinate]));
+  const out = new Set<VertexId>();
+  for (const ring of trimmed.shape.rings) {
+    const ids = ring.vertexIds;
+    ids.forEach((id, i) => {
+      const vertex = restored.get(id);
+      const at = bodyOf.get(id);
+      const prev = bodyOf.get(ids[(i - 1 + ids.length) % ids.length]!);
+      const next = bodyOf.get(ids[(i + 1) % ids.length]!);
+      if (vertex === undefined || at === undefined || prev === undefined || next === undefined) return;
+      if (liesMidEdge(at, prev, next) && movesFrom(state, vertex, time)) out.add(id);
+    });
+  }
+  return out;
+}
+
+/**
+ * 削りの書き込み（`before` から `after`）で、どこかの錨の面情報の領土リングが、新しく自分と交わる・長さ 0 の辺を
+ * 持つ・領土リングの検査に違反するようになったか（B310）。見方は {@link snapWeldedCorners} と同じ 2 つの検査。
+ */
+function breaksTrimmedRings(before: DomainRoot, after: DomainRoot): boolean {
+  return (
+    ringShapeViolationsIntroduced(before, after).length > 0 || breaksRingHierarchy(before.histories, after.histories)
+  );
 }
 
 /**
