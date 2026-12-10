@@ -162,6 +162,20 @@ describe('見本の生成器', () => {
     expect(() => buildSampleProject(def([area('x', ['X'])]), { s: c })).toThrow(SampleBuildError);
   });
 
+  it('omit の点を含む多角形（当時は別の単位だった島など）を除き、どれにも入らない点は断る', () => {
+    const c = collection(polygonFeature('M', [square(0, 0, 10, 10)], [square(20, 0, 22, 2)], [square(30, 0, 32, 2)]));
+    const withOmit = (omit: [number, number][]) =>
+      def([{ kind: 'area', id: 'm', name: 'm', from: 1950, parts: [{ source: 's', where: { NAME: 'M' }, omit }] }]);
+    const { project } = buildSampleProject(withOmit([[21, 1]]), { s: c });
+    const rings = leaf(project, 'm').feature.shape.rings;
+    expect(rings).toHaveLength(2);
+    const store = project.histories[0]!.series.entries[0]!.anchor.snapshot.vertices;
+    const xs = [...store.byId.values()].map((v) => v.coordinate.lon);
+    expect(xs.some((x) => x >= 20 && x <= 22)).toBe(false);
+    expect(xs.some((x) => x >= 30)).toBe(true);
+    expect(() => buildSampleProject(withOmit([[50, 50]]), { s: c })).toThrow(/omit の点/);
+  });
+
   it('定義の誤りを読み込みで断る', () => {
     expect(() => def([area('a', ['A'], { parent: 'nope' })])).toThrow(/上位領域/);
     expect(() =>

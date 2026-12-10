@@ -12,15 +12,20 @@ const year = z.number().int();
 /** 元データの地物の選び方: 属性の値が一致するもの（値の配列なら、どれかに一致するもの）。 */
 const whereSchema = z.record(z.string(), z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()]))]));
 
+const lonLat = z.tuple([z.number(), z.number()]);
+
 const partSchema = z
   .object({
     /** `sources` の別名。 */
     source: z.string(),
     where: whereSchema,
+    /**
+     * 選んだ地物の多角形のうち、この経度・緯度の点を内側に含むものを除く（今の州に入っているが、当時は
+     * 別の単位だった島など）。どの多角形にも入らない点は書き誤りとして断る。
+     */
+    omit: z.array(lonLat).min(1).optional(),
   })
   .strict();
-
-const lonLat = z.tuple([z.number(), z.number()]);
 
 const common = {
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, '地物の id は小文字の英数字とハイフン'),
