@@ -14,7 +14,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
-import { planEnding } from '../../domain/affiliation/interval-edit';
 import { planAffiliationTargets } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -47,11 +46,9 @@ import type { Vertex } from '../../domain/vertex';
 import {
   createLiveAffiliationBinding,
   createLiveDrillBinding,
-  createLiveIntervalBinding,
   createLiveKnifeBinding,
 } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { buildEndHereIntent, endHereTargetOf } from '../property/interval-edit';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -247,25 +244,6 @@ function reparent(root: DomainProject, year: number, targets: readonly string[],
   }).startProcess(toAffiliationEditProposal(r.proposal, t));
   if (res.status !== PROCESS_STATUS.Committed) throw new Error(`process:${res.status}`);
   return res.state;
-}
-
-/** 「この年に終わったことにする」（画面の入口と同じ束ね）。 */
-function endHere(root: DomainProject, id: string, year: number): DomainProject {
-  const t = Y(year);
-  const history = root.histories.find((h) => h.featureId === fid(id));
-  if (history === undefined) throw new Error('no-own-series');
-  const target = endHereTargetOf(root, history, t, calendar);
-  if (target.kind === 'refused') throw new Error(`refused:${target.message}`);
-  planEnding(root.histories, fid(id), t, calendar);
-  let n = 0;
-  const begun = createLiveIntervalBinding({
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
-    nextRingId: () => asRingId(`ir${String((n += 1))}`),
-  }).start(buildEndHereIntent(fid(id), target.entry.anchor.id, t));
-  if (!begun.ok) throw new Error('rejected');
-  if (begun.result.status !== PROCESS_STATUS.Committed) throw new Error(`process:${begun.result.status}`);
-  return begun.result.state;
 }
 
 /** その年の直轄領の id（1 つ目）。 */
