@@ -3,6 +3,7 @@
   "title": "サウジアラビアとクウェートの中立地帯の分割（1970 年）の直前",
   "projectName": "見本 17 中立地帯の分割",
   "timeline": { "min": 1900, "max": 2000 },
+  "zoomMax": 1000,
   "sources": { "kn": "kuwait_neutral_zone_1922" },
   "features": [
     {
