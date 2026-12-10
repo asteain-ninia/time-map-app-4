@@ -13,6 +13,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import type { Shape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
+import { vertexCoordKey } from '../../domain/vertex-weld';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { APP_STRINGS } from '../shell/strings';
 
@@ -88,7 +89,9 @@ export function directAggregateMoveResult(plan: AggregateMovePlan): AggregateMov
  * 優先した面の `shape` も新しくなることがある: 削った面の角が優先した面の辺の途中に乗ると、解決はその辺にも
  * 同じ頂点を入れて共有頂点にする（B198。`consistency-binding.ts` の `shareTrimmedCorners`）。輪の数と元の
  * 頂点の並びが同じで、増えた頂点がどれも元の辺の途中に乗っているだけなら、形は削られていないので数えない
- * （{@link onlyMidEdgeInsertions}）。
+ * （{@link onlyMidEdgeInsertions}）。重なりの解決で削った面の角が相手の角に揃うと、その角を使っていたほかの面情報の
+ * 頂点も、同じ座標にある相手の頂点へ付け替わる（所有者の答え 2026-12-10。`applyWeldSnap`）。元の頂点が同じ座標の
+ * 別の頂点に替わっただけなら、それも元の頂点が残っていると読む。
  */
 export function resolvedAggregateMoveResult(
   before: DomainProject,
@@ -112,7 +115,12 @@ export function resolvedAggregateMoveResult(
           prior === undefined ||
           prior.kind !== FEATURE_KIND.Leaf ||
           (prior.shape !== feature.shape &&
-            !onlyMidEdgeInsertions(prior.shape, feature.shape, verticesAt(after, entry.start)))
+            !onlyMidEdgeInsertions(
+              prior.shape,
+              feature.shape,
+              verticesAt(before, entry.start),
+              verticesAt(after, entry.start),
+            ))
         ) {
           trimmed.add(feature.id);
         }
@@ -137,35 +145,67 @@ export function resolvedAggregateMoveResult(
 /**
  * `next` が `prior` の輪の辺の途中に頂点を入れただけの形か。輪の数が同じで、輪ごとに元の頂点が同じ巡りで
  * 全部残り、増えた頂点はどれも、挟んでいる元の 2 頂点を結ぶ辺の途中に乗っている（判定は分割の切り口と同じ
- * `liesMidEdge`。座標は `store`＝確定した後のその年の頂点）。削りは面積を減らすので、元の頂点を落とすか、
- * 元の辺から外れた角を作るか、輪を足すかのどれかになり、この形にはならない。
+ * `liesMidEdge`）。削りは面積を減らすので、元の頂点を落とすか、元の辺から外れた角を作るか、輪を足すかのどれかに
+ * なり、この形にはならない。
+ *
+ * 元の頂点が、同じ座標（溶接と同じ量子化の鍵 `vertexCoordKey`）にある別の頂点へ付け替わっただけなら、その頂点は
+ * 残っていると読む（重なりの解決の付け替え。`applyWeldSnap`）。座標は、元の頂点は確定の前のその年の頂点
+ * `priorStore`、新しい頂点は確定した後のその年の頂点 `nextStore` で引く。
  */
-function onlyMidEdgeInsertions(prior: Shape, next: Shape, store: VertexStore): boolean {
+function onlyMidEdgeInsertions(prior: Shape, next: Shape, priorStore: VertexStore, nextStore: VertexStore): boolean {
   if (prior.rings.length !== next.rings.length) return false;
-  return prior.rings.every((ring, i) => ringOnlyGainsMidEdge(ring.vertexIds, next.rings[i]!.vertexIds, store));
+  return prior.rings.every((ring, i) =>
+    ringOnlyGainsMidEdge(ring.vertexIds, next.rings[i]!.vertexIds, priorStore, nextStore),
+  );
 }
 
-function ringOnlyGainsMidEdge(prior: readonly VertexId[], next: readonly VertexId[], store: VertexStore): boolean {
+function ringOnlyGainsMidEdge(
+  prior: readonly VertexId[],
+  next: readonly VertexId[],
+  priorStore: VertexStore,
+  nextStore: VertexStore,
+): boolean {
   if (prior.length === 0) return next.length === 0;
-  const start = next.indexOf(prior[0]!);
-  if (start < 0) return false;
   const original = new Set(prior);
+  // 付け替わった元の頂点: next に居ない元の頂点を、その座標の鍵で引けるようにする（同じ鍵の元の頂点が 2 つ以上なら
+  // どちらの付け替えか決められないので引かない）。
+  const kept = new Set(next);
+  const missingByKey = new Map<string, VertexId | null>();
+  for (const id of prior) {
+    if (kept.has(id)) continue;
+    const v = getVertex(priorStore, id);
+    if (v === undefined) continue;
+    const key = vertexCoordKey(v.coordinate);
+    missingByKey.set(key, missingByKey.has(key) ? null : id);
+  }
+  const used = new Set<VertexId>();
+  const asPrior = next.map((id) => {
+    if (original.has(id)) return id;
+    const v = getVertex(nextStore, id);
+    const replaced = v === undefined ? undefined : missingByKey.get(vertexCoordKey(v.coordinate));
+    if (replaced === undefined || replaced === null || used.has(replaced)) return id;
+    used.add(replaced);
+    return replaced;
+  });
+  const coordinateOf = (id: VertexId) => (getVertex(nextStore, id) ?? getVertex(priorStore, id))?.coordinate;
+  const start = asPrior.indexOf(prior[0]!);
+  if (start < 0) return false;
   const between: VertexId[] = [];
   let p = 0;
-  for (let k = 1; k <= next.length; k += 1) {
-    const id = next[(start + k) % next.length]!;
+  for (let k = 1; k <= asPrior.length; k += 1) {
+    const id = asPrior[(start + k) % asPrior.length]!;
     if (!original.has(id)) {
       between.push(id);
       continue;
     }
     const q = (p + 1) % prior.length;
     if (id !== prior[q]) return false;
-    const a = getVertex(store, prior[p]!);
-    const b = getVertex(store, prior[q]!);
+    const a = coordinateOf(prior[p]!);
+    const b = coordinateOf(prior[q]!);
     if (a === undefined || b === undefined) return false;
     for (const added of between) {
-      const v = getVertex(store, added);
-      if (v === undefined || !liesMidEdge(v.coordinate, a.coordinate, b.coordinate)) return false;
+      const v = getVertex(nextStore, added);
+      if (v === undefined || !liesMidEdge(v.coordinate, a, b)) return false;
     }
     between.length = 0;
     p = q;

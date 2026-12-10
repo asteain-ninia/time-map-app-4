@@ -16,7 +16,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids'
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, createVertexStore } from '../../domain/vertex';
+import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveShapeEditBinding } from '../consistency-binding';
 import { buildSyntheticAggregateMoveProject, SYNTHETIC_MOVE_IDS as IDS } from '../e2e/synthetic-project';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -32,7 +32,10 @@ const leaf = (id: string, parent: string, ids: readonly string[]) =>
   createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, ring(`r-${id}`, ids), {
     parentId: asFeatureId(parent),
   });
-const project = (entries: ReadonlyArray<{ readonly year: number; readonly features: readonly Feature[] }>): DomainProject => ({
+const project = (
+  entries: ReadonlyArray<{ readonly year: number; readonly features: readonly Feature[] }>,
+  extra: readonly Vertex[] = [],
+): DomainProject => ({
   histories: [
     {
       featureId: asFeatureId('G'),
@@ -45,6 +48,7 @@ const project = (entries: ReadonlyArray<{ readonly year: number; readonly featur
                 ...['a', 'b', 'c', 'd', 'e', 's', 'f'].map((v, i) => createVertex(asVertexId(v), { lon: i, lat: i * i })),
                 // 辺 d (3, 9) → e (4, 16) の途中。
                 createVertex(asVertexId('m'), { lon: 3.5, lat: 12.5 }),
+                ...extra,
               ]),
             }),
             timePointYear(e.year),
@@ -142,6 +146,24 @@ describe('集約地物を動かした確定の文', () => {
       trimmedLeafCount: 0,
       fixedVertexCount: 1,
     });
+  });
+
+  it('元の頂点が同じ座標の別の頂点に付け替わっただけなら、削った数に入れない（重なりの解決の付け替え。所有者の答え 2026-12-10）', () => {
+    // 州 2 の d (3, 9) が、同じ座標にある相手の頂点 w に付け替わった。辺 w→e の途中に m も入っている。
+    const repointed = withLeafShape(S2, ring('r-州2', ['w', 'm', 'e', 's']));
+    const after = project([{ year: 1000, features: [G, S1, repointed] }], [createVertex(asVertexId('w'), { lon: 3, lat: 9 })]);
+    expect(resolvedAggregateMoveResult(before, after, T, plan)).toEqual({
+      movedLeafCount: 2,
+      trimmedLeafCount: 0,
+      fixedVertexCount: 1,
+    });
+  });
+
+  it('対照: 元の頂点の代わりに入った頂点が別の座標なら、削った数に入る', () => {
+    // w2 (3, 8) は d (3, 9) と別の点。元の頂点 d を落として別の角を作った削り。
+    const notched = withLeafShape(S2, ring('r-州2', ['w2', 'e', 's']));
+    const after = project([{ year: 1000, features: [G, S1, notched] }], [createVertex(asVertexId('w2'), { lon: 3, lat: 8 })]);
+    expect(resolvedAggregateMoveResult(before, after, T, plan).trimmedLeafCount).toBe(1);
   });
 
   it('元の頂点が全部残っても、元の辺から外れた角が増えたなら削った数に入る', () => {
