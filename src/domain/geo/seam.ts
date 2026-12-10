@@ -48,7 +48,8 @@ export function normalizeCoordinate(coord: WorldCoordinate): WorldCoordinate {
 
 /**
  * 保存する頂点の体の座標（B80・B113・B148）。経度を [-180, 180) へ畳み、量子化の目盛りに揃える。
- * 新しい頂点の体を作る経路は全部ここを通す。
+ * 新しい頂点の体を作る経路は全部ここを通す。ただし、元の頂点と同じ点に新しい id を作るときは
+ * {@link storedCoordinateOnBranchOf} を通す（B344）。
  *
  * **畳んでから揃える**。畳む足し算と引き算は目盛りの上の値の末尾の桁をずらす（190.1234567 を畳むと
  * -169.87654329999998）ので、揃えるのを後にする。範囲の中の座標は畳む計算を通さない（足して引くと
@@ -65,6 +66,42 @@ export function storedCoordinate(coord: WorldCoordinate): WorldCoordinate {
   const snapped = quantizeCoordinate(foldedCoordinate(coord));
   if (snapped.lon === 180) return createCoordinate(-180, snapped.lat);
   return snapped.lon === coord.lon && snapped.lat === coord.lat ? coord : snapped;
+}
+
+/**
+ * 元の頂点と同じ点に新しい id を作るときの体の座標（B344）。{@link storedCoordinate} で畳んで目盛りに揃え、
+ * 経度だけを元の頂点 `original` の表記（360 度の整数倍の選び方）に合わせる。合わせた経度が [-180, 180] の外に
+ * 出るとき（範囲の外で記録された元の頂点）は合わせない。
+ *
+ * 分割・結合は、後ろの錨に出てくる元の頂点を使い回さず、同じ点に新しい id を作る（`vertex-reuse.ts`）。
+ * 読み込んだ記録には経度 180 ちょうどの頂点があり（読み込みは畳まない）、畳むと -180 になる。後ろの錨へ
+ * 名前だけを替えて引き継ぐ道は、その錨の記録の体（180）を残すので、確定の年の新しい体が -180 だと、
+ * 後ろの錨を持たない地物と持つ地物とで同じ id の体の表記が年で割れる。元の表記に合わせれば割れない。
+ * 後ろの錨で「動いていないか」を問う比べは、表記によらず {@link samePointAcrossSeam} で同じ点と読む
+ * （後ろの錨の表記が元と違う形 ―― 後の年に面を動かして戻した形 ―― がある）。
+ */
+export function storedCoordinateOnBranchOf(
+  coord: WorldCoordinate,
+  original: WorldCoordinate,
+): WorldCoordinate {
+  const stored = storedCoordinate(coord);
+  const lon = anchorLonToRef(stored.lon, original.lon);
+  return lon === stored.lon || Math.abs(lon) > 180 ? stored : createCoordinate(lon, stored.lat);
+}
+
+/**
+ * 2 つの座標が同じ点か。経度の継ぎ目をまたいで畳み、量子化の目盛りに揃えてから比べる（{@link storedCoordinate}。
+ * 経度 180 と -180、190 と -170 は同じ点）。B344。
+ *
+ * 記録の中の同じ点は、経度 180 と -180 の 2 通りの表記を持ちうる（読み込んだ記録は畳まない。動かした頂点の体は
+ * 畳む。作り直した頂点は元の表記を保つ）。「動いていないか」「同じ点か」を問う比べはこれを使う。
+ * 畳まずに比べる `quantizedEqual` は、同じ id の体の **記録** が揃っているか（表記まで同じか）を問う所に残す
+ * （後ろの錨へ体を写す所・データ整合性チェックの同じ id の体の食い違い）。
+ */
+export function samePointAcrossSeam(a: WorldCoordinate, b: WorldCoordinate): boolean {
+  const p = storedCoordinate(a);
+  const q = storedCoordinate(b);
+  return p.lon === q.lon && p.lat === q.lat;
 }
 
 /**

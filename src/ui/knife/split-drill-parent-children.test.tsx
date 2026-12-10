@@ -99,11 +99,15 @@ function flat(): DomainProject {
   );
 }
 
-/** 国 P（州 A・B）。州は国の錨の中に書かれている（実データの形）。 */
-function countryWithResidentStates(): DomainProject {
+/** 国 P（州 A・B）。どれも 0 年から自分の歴史の錨を持つ（開いた後の形）。 */
+function countryWithStates(): DomainProject {
   const a = leafTile('A', 0, 0, 10, 10, 'P');
   const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
-  return project([hist('P', [[0, null, [aggregate('P', ['A', 'B']), a.feature, b.feature], [...a.vertices, ...b.vertices]]])]);
+  return project([
+    hist('P', [[0, null, [aggregate('P', ['A', 'B'])], []]]),
+    hist('A', [[0, null, [a.feature], a.vertices]]),
+    hist('B', [[0, null, [b.feature], b.vertices]]),
+  ]);
 }
 
 // --- 見る部品 ---------------------------------------------------------------------------------
@@ -163,13 +167,13 @@ interface Done {
 }
 
 /** 確定の後の共通の確かめ（検査・取り消し・やり直し・開き直し）。 */
-function expectSettled(done: Done, years: readonly number[], options: { readonly besidesPlacement?: boolean } = {}): void {
-  expect(incons(done.state, options)).toEqual([]);
+function expectSettled(done: Done, years: readonly number[]): void {
+  expect(incons(done.state)).toEqual([]);
   expect(checkBeforeSave(done.state, calendar)).toEqual([]);
   expect(text(done.undo)).toBe(text(done.before));
   expect(text(done.redo)).toBe(text(done.state));
   const re = reopen(done.state);
-  expect(incons(re, options)).toEqual([]);
+  expect(incons(re)).toEqual([]);
   for (const y of years) expect(pic(re, y)).toBe(pic(done.state, y));
 }
 
@@ -294,8 +298,8 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expect(featureAt(done.state, String(done.createdIds[0]), 2000)?.parentId).toBeUndefined();
   });
 
-  it('国 P（州 A・B が国の錨の中に書かれている）で州 A を分割すると、P の下位領域の一覧の末尾に新しい地物が載る', () => {
-    const done = split(countryWithResidentStates(), 'A', 2000, 5);
+  it('国 P（州 A・B）で州 A を分割すると、P の下位領域の一覧の末尾に新しい地物が載る', () => {
+    const done = split(countryWithStates(), 'A', 2000, 5);
     const piece = String(done.createdIds[0]);
     expect(featureAt(done.state, piece, 2000)?.parentId).toBe(fid('P'));
     expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', piece]);
@@ -342,7 +346,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
   // 元の州が後の年に国の下に居なくなる形のうち、州が終わる形は下の B77 の単体が見る（新しい地物も一緒に終わり、
   // 国の一覧から外れる）。州が別の上位領域の下で続く形では、新しい地物は終わらず、元の国を指し続ける（元の州に
   // 付いて行かない）。下位領域の一覧は所属の写しなので、その年の国の一覧にも新しい地物が載る。
-  it('国の錨の中の州が後の年に別の上位領域の下へ移っても、新しい地物はその年も元の国の下位領域の一覧に載る', () => {
+  it('州が後の年に別の上位領域の下へ移っても、新しい地物はその年も元の国の下位領域の一覧に載る', () => {
     // 3000 年から、A は右半分の形で Q の下に居る（左半分の新しい地物と重ならない形にしておく）。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
@@ -351,12 +355,17 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     const aRight = { feature: { ...right.feature, id: fid('A') }, vertices: right.vertices };
     const root = project([
       hist('P', [
-        [0, null, [aggregate('P', ['A', 'B']), a.feature, b.feature], [...a.vertices, ...b.vertices]],
-        [3000, null, [aggregate('P', ['B']), b.feature], b.vertices],
+        [0, null, [aggregate('P', ['A', 'B'])], []],
+        [3000, null, [aggregate('P', ['B'])], []],
       ]),
-      hist('Q', [[3000, null, [aggregate('Q', ['A']), aRight.feature], aRight.vertices]]),
+      hist('A', [
+        [0, null, [a.feature], a.vertices],
+        [3000, null, [aRight.feature], aRight.vertices],
+      ]),
+      hist('B', [[0, null, [b.feature], b.vertices]]),
+      hist('Q', [[3000, null, [aggregate('Q', ['A'])], []]]),
     ]);
-    expect(incons(root, { besidesPlacement: true })).toEqual([]);
+    expect(incons(root)).toEqual([]);
     const done = split(root, 'A', 2000, 5);
     const piece = String(done.createdIds[0]);
     expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', piece]);
@@ -367,19 +376,26 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expectSettled(done, [2000, 3000]);
   });
 
-  it('国の 2 つの錨に州が書かれていて分割で競合解決のダイアログが出ても、新しい地物を優先して解けば国の下位領域の一覧に載る', () => {
-    // 国 P は 0 年と 3000 年に錨を持ち、どちらにも州 A・B が書かれている（実データの形）。2000 年に A を分割すると、
-    // A は 3000 年から分割前の形に戻るので新しい地物と重なり、ダイアログが出る。新しい地物を優先して解く。
+  it('国と州が後の年にも錨を持ち、分割で競合解決のダイアログが出ても、新しい地物を優先して解けば国の下位領域の一覧に載る', () => {
+    // 国 P と州 A・B は、どれも 0 年と 3000 年に錨を持つ。2000 年に A を分割すると、A は 3000 年から分割前の形に
+    // 戻るので新しい地物と重なり、ダイアログが出る。新しい地物を優先して解く。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
-    const record = [aggregate('P', ['A', 'B']), a.feature, b.feature];
     const root = project([
       hist('P', [
-        [0, null, record, [...a.vertices, ...b.vertices]],
-        [3000, null, record, [...a.vertices, ...b.vertices]],
+        [0, null, [aggregate('P', ['A', 'B'])], []],
+        [3000, null, [aggregate('P', ['A', 'B'])], []],
+      ]),
+      hist('A', [
+        [0, null, [a.feature], a.vertices],
+        [3000, null, [a.feature], a.vertices],
+      ]),
+      hist('B', [
+        [0, null, [b.feature], b.vertices],
+        [3000, null, [b.feature], b.vertices],
       ]),
     ]);
-    expect(incons(root, { besidesPlacement: true })).toEqual([]);
+    expect(incons(root)).toEqual([]);
     const done = split(root, 'A', 2000, 5, true);
     const piece = String(done.createdIds[0]);
     expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', piece]);
@@ -388,21 +404,18 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expectSettled(done, [1000, 2000, 3000]);
   });
 
-  it('入れ子（連合 U ＞ 国 P ＞ 州 A。どれも U の錨の中）で州 A を分割すると、P の下位領域の一覧だけが変わる', () => {
+  it('入れ子（連合 U ＞ 国 P ＞ 州 A）で州 A を分割すると、P の下位領域の一覧だけが変わる', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     const c = leafTile('C', 20, 0, 10, 10, 'U', [b]);
     const root = project([
-      hist('U', [
-        [
-          0,
-          null,
-          [aggregate('U', ['P', 'C']), aggregate('P', ['A', 'B'], 'U'), a.feature, b.feature, c.feature],
-          [...a.vertices, ...b.vertices, ...c.vertices],
-        ],
-      ]),
+      hist('U', [[0, null, [aggregate('U', ['P', 'C'])], []]]),
+      hist('P', [[0, null, [aggregate('P', ['A', 'B'], 'U')], []]]),
+      hist('A', [[0, null, [a.feature], a.vertices]]),
+      hist('B', [[0, null, [b.feature], b.vertices]]),
+      hist('C', [[0, null, [c.feature], c.vertices]]),
     ]);
-    expect(incons(root, { besidesPlacement: true })).toEqual([]);
+    expect(incons(root)).toEqual([]);
     const done = split(root, 'A', 2000, 5);
     const piece = String(done.createdIds[0]);
     expect(childrenOf(done.state, 'U', 2000)).toEqual(['P', 'C']);
@@ -410,7 +423,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expect(featureAt(done.state, 'P', 2000)?.parentId).toBe(fid('U'));
     expect(childrenOf(done.state, 'U', 1000)).toEqual(['P', 'C']);
     expect(childrenOf(done.state, 'P', 1000)).toEqual(['A', 'B']);
-    expectSettled(done, [1000, 2000], { besidesPlacement: true });
+    expectSettled(done, [1000, 2000]);
   });
 
   it('上位領域が州より先に終わるとき、新しい地物はその年から最上位と読む（所属は P のまま。B191）', () => {
@@ -441,8 +454,8 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
 });
 
 describe('穴あけで生まれた地物は、上位領域の下位領域の一覧に載る（F7）', () => {
-  it('国 P（州 A・B が国の錨の中）で州 A の中に穴をあけると、P の下位領域の一覧の末尾に載る', () => {
-    const done = drill(countryWithResidentStates(), 'A', 2000, 2, 2);
+  it('国 P（州 A・B）で州 A の中に穴をあけると、P の下位領域の一覧の末尾に載る', () => {
+    const done = drill(countryWithStates(), 'A', 2000, 2, 2);
     const hole = String(done.createdIds[0]);
     expect(featureAt(done.state, hole, 2000)?.parentId).toBe(fid('P'));
     expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', hole]);
@@ -628,12 +641,15 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
       expectSettled(done, [1300, 1600, 1800]);
     });
 
-    it(`${label}: 国の歴史の錨の中に書かれた州が国と一緒に 2500 年に終わるなら、新しくできた地物も 2500 年に終わり、一覧からも外れる`, () => {
+    it(`${label}: 州が国と一緒に 2500 年に終わるなら、新しくできた地物も 2500 年に終わり、一覧からも外れる`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
-        hist('P', [[0, 2500, [aggregate('P', ['A', 'B']), a.feature, b.feature], [...a.vertices, ...b.vertices]]]),
+        hist('P', [[0, 2500, [aggregate('P', ['A', 'B'])], []]]),
+        hist('A', [[0, 2500, [a.feature], a.vertices]]),
+        hist('B', [[0, 2500, [b.feature], b.vertices]]),
       ]);
+      expect(incons(root)).toEqual([]);
       const done = operate(root, 'A', 2000);
       expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', created(done)]);
       expect(spans(done.state, created(done))).toEqual(['2000-2500']);
@@ -641,15 +657,18 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
       expectSettled(done, [2000, 2500]);
     });
 
-    it(`${label}: 国の歴史の錨の中の州が 3000 年に国から居なくなるなら、新しくできた地物も 3000 年に終わり、その年の国の一覧から外れる`, () => {
+    it(`${label}: 州が 3000 年に終わって国から居なくなるなら、新しくできた地物も 3000 年に終わり、その年の国の一覧から外れる`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
         hist('P', [
-          [0, null, [aggregate('P', ['A', 'B']), a.feature, b.feature], [...a.vertices, ...b.vertices]],
-          [3000, null, [aggregate('P', ['B']), b.feature], b.vertices],
+          [0, null, [aggregate('P', ['A', 'B'])], []],
+          [3000, null, [aggregate('P', ['B'])], []],
         ]),
+        hist('A', [[0, 3000, [a.feature], a.vertices]]),
+        hist('B', [[0, null, [b.feature], b.vertices]]),
       ]);
+      expect(incons(root)).toEqual([]);
       const done = operate(root, 'A', 2000);
       expect(spans(done.state, created(done))).toEqual(['2000-3000']);
       expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', created(done)]);
@@ -673,10 +692,13 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
       expectSettled(done, [1300, 1500, 2000]);
     });
 
-    it(`${label}: 国の歴史の錨の中のただ 1 つの州が国と一緒に 1500 年に終わるなら、新しくできた地物も 1500 年に終わり、国は 1500 年に消えたまま`, () => {
+    it(`${label}: ただ 1 つの州が国と一緒に 1500 年に終わる（どちらの歴史の錨にも終わりが書いてある）なら、新しくできた地物も 1500 年に終わり、国は 1500 年に消えたまま`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
-      const root = project([hist('P', [[0, 1500, [aggregate('P', ['A']), a.feature], a.vertices]])]);
-      expect(incons(root, { besidesPlacement: true })).toEqual([]);
+      const root = project([
+        hist('P', [[0, 1500, [aggregate('P', ['A'])], []]]),
+        hist('A', [[0, 1500, [a.feature], a.vertices]]),
+      ]);
+      expect(incons(root)).toEqual([]);
       const done = operate(root, 'A', 1300);
       expect(childrenOf(done.state, 'P', 1300)).toEqual(['A', created(done)]);
       expect(spans(done.state, created(done))).toEqual(['1300-1500']);

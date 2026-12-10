@@ -53,7 +53,6 @@ import type { TimePoint } from '../time/time-point';
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
-import { hasOwnSeries, materializeOwnSeries } from './materialize';
 import { liftGuestsOf } from './own-series';
 import { scrubReferencesToVanished } from './vanished-references';
 
@@ -820,15 +819,7 @@ export function tailEmptyCuts(
   calendar: Calendar,
   before: readonly FeatureHistory[] | null,
 ): readonly TimeInterval[] {
-  // 編集の前に `aggId` が別の集約地物の錨に埋め込まれていた（居候）なら、前の状態でも同じ起こし方で
-  // 自分の系列を作ってから比べる（起こさないと、前には子が居なかったと読み、空になった後ろ側を終わらせ
-  // ない。B160 の審査）。
-  const beforeBase =
-    before === null || hasOwnSeries(before, aggId)
-      ? before
-      : materializeOwnSeries(before, [aggId], calendar).histories;
-  const hadChildren =
-    beforeBase === null ? null : childPresenceSplit(beforeBase, aggId, calendar).withChildren;
+  const hadChildren = before === null ? null : childPresenceSplit(before, aggId, calendar).withChildren;
   const out: TimeInterval[] = [];
   for (const run of childSegments(histories, aggId, calendar)) {
     const segs = run.segments;
@@ -1226,13 +1217,7 @@ function coreEdit(
       }
     }
   }
-  if (parents.size > 0) {
-    // 親が別の集約地物の錨に埋め込まれている（居候）なら、揃える前に自分の系列へ起こす
-    // （`syncAggregateChildIds` は自分の系列を持つ集約地物しか見ない。
-    // 起こさないと、終わらせた地物が埋め込まれた親の子の並びに残る。B160 の審査）。
-    base = materializeOwnSeries(base, [...parents], calendar).histories;
-    base = syncAggregateChildIds(base, parents, calendar);
-  }
+  if (parents.size > 0) base = syncAggregateChildIds(base, parents, calendar);
 
   // **編集した集約地物自身の下位領域の一覧も、効く一覧が入れ替わった年では実際の所属に揃える**（B255。所有者の答え
   // B39「確定でその場で整え、開き直しの修復を聞かない」）。錨を消す・開始年を後ろへ動かすと、別の年に書かれた錨が
@@ -1308,7 +1293,6 @@ export function editFeatureInterval(
   for (const plan of planIntervalEmptiedParents(histories, featureId, first.value.lost, calendar)) {
     if (plan.lost.length === 0) continue;
     const aggId = plan.featureId;
-    base = materializeOwnSeries(base, [aggId], calendar).histories;
     const step = coreEdit(
       base,
       aggId,

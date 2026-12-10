@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { applyAddProposal, applyEditProposal, applyMergeProposal, applySplitProposal, deriveAnchorId, findHistoryContaining } from './apply-proposal';
+import { applyAddProposal, applyDrillProposal, applyEditProposal, applyMergeProposal, applySplitProposal, deriveAnchorId, findHistoryContaining } from './apply-proposal';
 import { createEditProposal } from '../consistency/types';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { parentNone, propertyNew } from '../merge/decision';
@@ -29,6 +29,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { isValidSeries } from '../anchor-series';
 import type { AddSnapshot } from '../add/proposal';
 import type { SplitSnapshot } from '../knife/proposal';
+import type { DrillSnapshot } from '../drill/proposal';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 
 const calendar = getCalendar('gregorian');
@@ -190,68 +191,93 @@ describe('applySplitProposal', () => {
     expect(isValidSeries(newHistory.series, calendar)).toBe(true);
   });
 
-  it('splits a child leaf living INSIDE an aggregate snapshot without duplicating it (FR-44 / containment)', () => {
-    // An aggregate's history snapshot carries [child, agg] under the AGGREGATE id —
-    // the child leaf has NO history of its own. Splitting that child must rewrite it
-    // inside the owning snapshot, preserving the aggregate + sibling, never appending
-    // a duplicate same-id history (the bug findHistory-by-featureId would cause).
-    const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
-    const childWithParent = { ...child.feature, parentId: asFeatureId('agg') } as Feature;
-    const agg = createAggregateFeature(
-      asFeatureId('agg'),
-      createBasicAttributes('連邦', 0, 100),
-      color,
-      [asFeatureId('child')],
-    );
-    const aggSnapshot = createAnchorSnapshot(
-      [childWithParent, agg],
-      createVertexStore(child.vertices),
-    );
-    const aggHistory: FeatureHistory = {
-      featureId: asFeatureId('agg'),
-      series: normalizeSeries(
-        [createAnchorEntry(createAnchor(asAnchorId('agg-anc'), aggSnapshot), timePointYear(0), null)],
-        calendar,
-      ),
-    };
-    const root: DomainProject = { ...emptyProject(), histories: [aggHistory] };
+  // B58-4b: 継ぐ地物の形は自分の歴史の錨にだけ書く。上位領域の歴史の錨の中に下位領域が書かれた形（揃えていない形）は、
+  // 開くときに揃うので確定まで来ない。来たら置き場の違反として投げる（画面では「内部エラー」の断り）。
+  describe('継ぐ地物の形は自分の歴史の錨にだけ書く（B58-4b）', () => {
+    /** 集約地物 agg の歴史の錨の中に、子 child（自分の歴史を持たない）が書かれた形。 */
+    function childInsideAggregate(): DomainProject {
+      const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
+      const childWithParent = { ...child.feature, parentId: asFeatureId('agg') } as Feature;
+      const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('連邦', 0, 100), color, [
+        asFeatureId('child'),
+      ]);
+      const aggHistory: FeatureHistory = {
+        featureId: asFeatureId('agg'),
+        series: normalizeSeries(
+          [
+            createAnchorEntry(
+              createAnchor(asAnchorId('agg-anc'), createAnchorSnapshot([childWithParent, agg], createVertexStore(child.vertices))),
+              timePointYear(0),
+              null,
+            ),
+          ],
+          calendar,
+        ),
+      };
+      return { ...emptyProject(), histories: [aggHistory] };
+    }
 
-    const newSide = squareLeaf('child-new', ['n0', 'n1', 'n2'], [10, 11, 12]);
-    const newShape = createShape([
-      createTerritoryRing(asRingId('r-child-2'), ['c0', 'c1'].map(asVertexId)),
-    ]);
-    const snapshot: SplitSnapshot = {
-      inheritorFeatureId: asFeatureId('child'),
-      inheritorShape: newShape,
-      newFeature: newSide.feature,
-      vertices: [...child.vertices, ...newSide.vertices],
-      vertexRemap: new Map(),
-      sharedEdgeCuts: [],
-      touchedFeatureIds: [asFeatureId('child'), newSide.feature.id],
-    };
-    const proposal = createEditProposal(asFeatureId('child'), timePointYear(50), snapshot);
+    function splitChildSnapshot(): SplitSnapshot {
+      const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
+      const newSide = squareLeaf('child-new', ['n0', 'n1', 'n2'], [10, 11, 12]);
+      return {
+        inheritorFeatureId: asFeatureId('child'),
+        inheritorShape: createShape([createTerritoryRing(asRingId('r-child-2'), ['c0', 'c1'].map(asVertexId))]),
+        newFeature: newSide.feature,
+        vertices: [...child.vertices, ...newSide.vertices],
+        vertexRemap: new Map(),
+        sharedEdgeCuts: [],
+        touchedFeatureIds: [asFeatureId('child'), newSide.feature.id],
+      };
+    }
 
-    const next = applySplitProposal(root, proposal, calendar);
+    function drillChildSnapshot(): DrillSnapshot {
+      const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
+      const hole = squareLeaf('hole', ['h0', 'h1', 'h2'], [0.5, 0.6, 0.7], [0.1, 0.2, 0.1]);
+      return {
+        originalFeatureId: asFeatureId('child'),
+        holedShape: child.feature.shape,
+        newFeature: hole.feature,
+        inheritedParentId: asFeatureId('agg'),
+        vertices: [...child.vertices, ...hole.vertices],
+        touchedFeatureIds: [asFeatureId('child'), hole.feature.id],
+      };
+    }
 
-    // No duplicate 'child' history was appended — the aggregate history was rewritten
-    // in place, and only the new (non-inherited) feature was added.
-    expect(next.histories.filter((h) => h.featureId === asFeatureId('child'))).toHaveLength(0);
-    expect(next.histories).toHaveLength(2); // aggregate + new feature.
+    it('分割: 継ぐ地物の記録が上位領域の歴史の錨の中にあれば、置き場の違反として投げる', () => {
+      const root = childInsideAggregate();
+      expect(() =>
+        applySplitProposal(root, createEditProposal(asFeatureId('child'), timePointYear(50), splitChildSnapshot()), calendar),
+      ).toThrow(/outside its own history/);
+    });
 
-    const aggAfter = next.histories.find((h) => h.featureId === asFeatureId('agg'))!;
-    const at50 = resolveAt(aggAfter.series, timePointYear(50), calendar);
-    expect(at50.kind).toBe('present');
-    if (at50.kind !== 'present') return;
-    const features = at50.entry.anchor.snapshot.features;
-    // The aggregate sibling is preserved.
-    expect(features.some((f) => f.id === asFeatureId('agg'))).toBe(true);
-    // The child's shape was swapped to the split inheritor shape.
-    const childAfter = features.find((f) => f.id === asFeatureId('child'));
-    expect(childAfter?.kind).toBe('leaf');
-    if (childAfter?.kind === 'leaf') expect(childAfter.shape).toBe(newShape);
-    // The original year-0 anchor still has the child's original shape (identity continuity).
-    const at0 = resolveAt(aggAfter.series, timePointYear(0), calendar);
-    expect(at0.kind).toBe('present');
+    it('穴あけ: 元の地物の記録が上位領域の歴史の錨の中にあれば、置き場の違反として投げる', () => {
+      const root = childInsideAggregate();
+      expect(() =>
+        applyDrillProposal(root, createEditProposal(asFeatureId('child'), timePointYear(50), drillChildSnapshot()), calendar),
+      ).toThrow(/outside its own history/);
+    });
+
+    // 確定の口は時刻の関門より前に試しの確定を作るので、その年に居ない地物の提案でも投げない（関門が「その年には
+    // 居ない」と断る。`ui/consistency-binding.test.tsx` の時刻の断りの単体）。何も書かずにそのまま返す。
+    it('分割・穴あけ: その年に居ない地物（自分の歴史が後の年から）なら、何も書かずにそのまま返す', () => {
+      const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
+      const root: DomainProject = {
+        ...emptyProject(),
+        histories: [
+          {
+            featureId: asFeatureId('child'),
+            series: { entries: [createAnchorEntry(createAnchor(asAnchorId('child-1000'), createAnchorSnapshot([child.feature], createVertexStore(child.vertices))), timePointYear(1000), null)] },
+          },
+        ],
+      };
+      const at = timePointYear(500);
+      expect(applySplitProposal(root, createEditProposal(asFeatureId('child'), at, splitChildSnapshot()), calendar)).toBe(root);
+      expect(applyDrillProposal(root, createEditProposal(asFeatureId('child'), at, drillChildSnapshot()), calendar)).toBe(root);
+      // 記録がどこにも無い地物でも同じ（歴史を作り足さない）。
+      expect(applySplitProposal(emptyProject(), createEditProposal(asFeatureId('child'), at, splitChildSnapshot()), calendar).histories).toEqual([]);
+      expect(applyDrillProposal(emptyProject(), createEditProposal(asFeatureId('child'), at, drillChildSnapshot()), calendar).histories).toEqual([]);
+    });
   });
 
   it('transfers 共有頂点継続 to a neighbour history via vertexRemap (FR-95 / regression)', () => {

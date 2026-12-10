@@ -1102,7 +1102,7 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
     expect(issues(next)).toEqual([]);
   });
 
-  it('埋め込まれていた元の上位領域 P は、最後の子を失う年（200 年）で終わる（空の殻を残さない）', () => {
+  it('上位領域 G の下の元の上位領域 P は、最後の子を失う年（200 年）で終わる（空の殻を残さない）', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     const bR = leafTile('B', 10, 0, 10, 10, 'R', [a]);
@@ -1111,15 +1111,8 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
     const p = (kids: string[]) => aggregate('P', kids, 'G');
     const root: DomainProject = {
       histories: [
-        {
-          featureId: fid('G'),
-          series: {
-            entries: [
-              entry('G', 0, [aggregate('G', ['P']), p(['A', 'B'])], []),
-              entry('G', 200, [aggregate('G', ['P']), p(['A'])], []),
-            ],
-          },
-        },
+        { featureId: fid('G'), series: { entries: [entry('G', 0, [aggregate('G', ['P'])], [])] } },
+        { featureId: fid('P'), series: { entries: [entry('P', 0, [p(['A', 'B'])], []), entry('P', 200, [p(['A'])], [])] } },
         { featureId: fid('A'), series: { entries: [entry('A', 0, [a.feature], a.vertices)] } },
         { featureId: fid('B'), series: { entries: [entry('B', 0, [b.feature], b.vertices), entry('B', 200, [bR.feature], bR.vertices)] } },
         { featureId: fid('D'), series: { entries: [entry('D', 0, [aggregate('D', ['D1']), d1.feature], d1.vertices)] } },

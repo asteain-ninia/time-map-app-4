@@ -26,7 +26,7 @@
 // 検証用の作業集合を組み、違反時は何も適用せず操作前状態相当の拒否を返す。
 
 import { createBasicAttributes, envelopeOfPeriods, type BasicAttributes, type ColorInfo } from '../attributes';
-import { alignMultiPolygon, referenceLonForMultiPolygon, storedCoordinate } from '../geo/index';
+import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import {
   countLongEdgesInMultiPolygon,
   restoreDroppedPoints,
@@ -55,7 +55,14 @@ import {
 import { nestRingsByContainment, type RawRing } from '../promotion/direct-domain';
 import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
-import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck } from '../vertex-reuse';
+import {
+  EMPTY_VERTEX_SEED,
+  REUSE_ALWAYS,
+  freshBodyCoordinate,
+  seedFromGroups,
+  type VertexReuseCheck,
+  type VertexSeed,
+} from '../vertex-reuse';
 import { type WorldCoordinate } from '../coordinate';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import type { TimePoint } from '../time/time-point';
@@ -238,7 +245,7 @@ function coordKey(c: WorldCoordinate): string {
 function buildShapeFromMultiPolygon(
   mp: GeoMultiPolygon,
   ids: MergeIdPorts,
-  existing: ReadonlyMap<string, Vertex> = new Map(),
+  existing: VertexSeed = EMPTY_VERTEX_SEED,
 ): BuiltShape {
   const vertices: Vertex[] = [];
   const byCoord = new Map<string, VertexId>();
@@ -249,7 +256,7 @@ function buildShapeFromMultiPolygon(
       const key = coordKey(c);
       let vid = byCoord.get(key);
       if (vid === undefined) {
-        const reuse = existing.get(key);
+        const reuse = existing.reuse.get(key);
         if (reuse !== undefined) {
           // 座標の変わらない元の頂点は、id も体もそのまま使う（B136。分割・穴あけと同じ作法）。
           // 新しい id に作り直すと、その頂点を共有する隣の地物を全部その id へ付け替えることに
@@ -259,12 +266,9 @@ function buildShapeFromMultiPolygon(
           vertices.push(reuse);
         } else {
           vid = ids.nextVertexId();
-          // Store the REPRESENTATIVE (folded) coordinate, never the aligned >180°
-          // continuous one: every leaf vertex in the store is representative, so a
-          // seam-merged vertex must round-trip to the same branch its neighbours use
-          // (resolveLeafShape re-aligns on read). FR-95 key matching relies on this.
-          // 畳んで目盛りに揃える 1 本（`storedCoordinate`。B148 で写しを寄せた）。
-          vertices.push(createVertex(vid, storedCoordinate(c)));
+          // 畳んで目盛りに揃える（和が出す 180° を超える連続の値は保存しない。B148）。元の頂点と同じ点なら、
+          // その経度の表記を保つ（B344。分割と同じ 1 本 `freshBodyCoordinate`）。
+          vertices.push(createVertex(vid, freshBodyCoordinate(existing, key, c)));
         }
         byCoord.set(key, vid);
       }
@@ -390,7 +394,7 @@ function buildExistingSeed(
   store: VertexStore,
   leafIds: readonly FeatureId[],
   reusable: VertexReuseCheck,
-): ReadonlyMap<string, Vertex> {
+): VertexSeed {
   // 使い回すのは後ろの錨に一度も出てこない頂点で、体が量子化の目盛りの上にあるものだけ（`vertex-reuse.ts`）。同じ座標の古い頂点の組は、
   // 全部が使い回せるときだけ先の 1 つを種にする（分割の `seedFromGroups` と同じ規則）。
   const byKey = new Map<string, Vertex[]>();
