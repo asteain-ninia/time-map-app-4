@@ -1,0 +1,167 @@
+// マニュアルの録画で使う、線情報を地図で押す所の選び方・作業メモへの書き足し・「表示 ▾」の種別ごとの見え方。
+// 係争地の見本（20〜22）で作ったが、どれも見本に依らない汎用の部品。
+//
+//   - `clearLinePoint`（録画の外。`prepare` で使う）: 線情報の上で、ほかのどの頂点・辺の真ん中・ほかの線情報からも
+//     離れた点を、始まりのファイルから選ぶ。鍵を開けた「選択」の道具は、押した所の近くの頂点を地物より先に掴み、
+//     選んでいる地物の辺の真ん中（頂点を足す把手）も地物より先に掴む（`src/ui/map/live-hit-test.ts`）。面の境と
+//     同じ座標に重ねた線（停戦線・砂の壁）は、頂点の近くを押すと面の頂点を掴むので、離れた所を押す。
+//   - `appendToMemo`（録画の区間）: 「選んだ地物」の作業メモの末尾に書き足す。`ctx.type` は欄の中身を全部選んでから
+//     打つので、元の文を残して足すときはこちらを使う（欄を押し、Ctrl+End で末尾へ動かしてから 1 文字ずつ打つ）。
+//   - `openDisplayMenu`・`toggleKindLabel`・`closeDisplayMenu`（録画の区間）: オプションバーの［表示 ▾］を開き、
+//     「種別ごとの見え方」の行の［隠す］［薄くする］［目立たせる］を押す。この見え方は保存されない（FR-113）。
+
+import { expect } from '@playwright/test';
+
+import { FEATURE_KIND } from '../../src/domain/feature';
+import type { VertexId } from '../../src/domain/ids';
+import type { DomainProject } from '../../src/domain/persistence/index';
+import { timePointYear } from '../../src/domain/time/time-point';
+import { FILTER_STRINGS } from '../../src/ui/discovery/strings';
+import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
+import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
+import type { WorldPos } from '../helpers';
+
+import type { ScenarioContext, StepOptions } from './recorder';
+
+/** 経緯度の矩形（地図に入っている所に絞るのに使う）。 */
+export interface LonLatBox {
+  readonly west: number;
+  readonly east: number;
+  readonly south: number;
+  readonly north: number;
+}
+
+/** {@link clearLinePoint} の結果。`clearanceDeg` は、いちばん近い邪魔物（頂点・辺の真ん中・ほかの線）までの度。 */
+export interface LinePick {
+  readonly at: WorldPos;
+  readonly clearanceDeg: number;
+}
+
+type Segment = readonly [WorldPos, WorldPos];
+
+function distanceToSegment(p: WorldPos, [a, b]: Segment): number {
+  const dx = b.lon - a.lon;
+  const dy = b.lat - a.lat;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.lon - a.lon) * dx + (p.lat - a.lat) * dy) / len2));
+  return Math.hypot(p.lon - (a.lon + t * dx), p.lat - (a.lat + t * dy));
+}
+
+/**
+ * 録画の外: `year` 年の線情報 `lineId` の上で、押しても線そのものが選ばれる点を選ぶ。邪魔物は、その年のすべての
+ * 頂点・すべての辺の真ん中（面の輪と線の道）・ほかの線情報の辺。候補は線の各辺の 2〜8 割の所で、`within` に入る
+ * ものから、邪魔物までの距離がいちばん大きい点を返す。経度の 180 度のまたぎは見ない（係争地の見本では起きない）。
+ */
+export function clearLinePoint(project: DomainProject, year: number, lineId: string, within: LonLatBox): LinePick {
+  const time = timePointYear(year);
+  const byId = verticesAt(project, time).byId;
+  const at = (id: VertexId): WorldPos => {
+    const v = byId.get(id);
+    if (v === undefined) throw new Error(`${String(year)} 年に頂点 ${String(id)} が無い`);
+    return v.coordinate;
+  };
+  const obstacles: WorldPos[] = [...byId.values()].map((v) => v.coordinate);
+  const otherLines: Segment[] = [];
+  let own: Segment[] | null = null;
+  const segmentsOf = (path: readonly WorldPos[], closed: boolean): Segment[] => {
+    const out: Segment[] = [];
+    for (let i = 0; i + 1 < path.length; i += 1) out.push([path[i]!, path[i + 1]!]);
+    if (closed && path.length > 2) out.push([path[path.length - 1]!, path[0]!]);
+    return out;
+  };
+  for (const f of featuresAt(project, time)) {
+    let segments: Segment[] = [];
+    if (f.kind === FEATURE_KIND.Leaf) {
+      segments = f.shape.rings.flatMap((r) => segmentsOf(r.vertexIds.map(at), true));
+    } else if (f.kind === FEATURE_KIND.Line) {
+      segments = segmentsOf(f.vertexIds.map(at), false);
+      if (String(f.id) === lineId) own = segments;
+      else otherLines.push(...segments);
+    }
+    for (const [a, b] of segments) obstacles.push({ lon: (a.lon + b.lon) / 2, lat: (a.lat + b.lat) / 2 });
+  }
+  if (own === null) throw new Error(`${String(year)} 年に線情報 ${lineId} が無い`);
+  const inside = (p: WorldPos) => p.lon > within.west && p.lon < within.east && p.lat > within.south && p.lat < within.north;
+  let best: LinePick | null = null;
+  for (const [a, b] of own as Segment[]) {
+    for (const t of [0.2, 0.3, 0.4, 0.6, 0.7, 0.8]) {
+      const p = { lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t };
+      if (!inside(p)) continue;
+      let clearance = Infinity;
+      for (const o of obstacles) clearance = Math.min(clearance, Math.hypot(p.lon - o.lon, p.lat - o.lat));
+      for (const s of otherLines) clearance = Math.min(clearance, distanceToSegment(p, s));
+      if (best === null || clearance > best.clearanceDeg) best = { at: p, clearanceDeg: clearance };
+    }
+  }
+  if (best === null) throw new Error(`線情報 ${lineId} の辺が、指定の矩形の中に無い`);
+  return best;
+}
+
+/**
+ * 「選んだ地物」の作業メモの末尾に `text` を書き足す（鍵を開けて地物を選んでいること）。節が畳まれていれば見出しを
+ * 押して開き、欄を押して Ctrl+End で末尾へ動かしてから 1 文字ずつ打つ。打った後の欄が「元の文＋`text`」であることを
+ * 確かめる。`options.label` は欄を押す操作に付く。
+ */
+export async function appendToMemo(
+  ctx: ScenarioContext,
+  text: string,
+  options?: StepOptions & { readonly delayMs?: number },
+): Promise<void> {
+  const { page } = ctx;
+  const panelBody = page.getByTestId('property-panel-body');
+  const section = page.getByTestId('detail-document-section');
+  const summary = page.getByTestId('detail-document-summary');
+  await ctx.scrollUntilVisible(summary, panelBody);
+  if ((await section.getAttribute('open')) === null) {
+    await ctx.click(summary);
+    await expect(section).toHaveAttribute('open', '');
+  }
+  const memo = page.getByTestId('detail-doc-textarea');
+  await ctx.scrollUntilVisible(memo, panelBody);
+  const before = await memo.inputValue();
+  await ctx.click(memo, options);
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(text, { delay: options?.delayMs ?? 45 });
+  await expect(memo, '作業メモの末尾に書き足せたか（元の文が残っているか）').toHaveValue(before + text);
+  await expect(summary).toHaveText(PROPERTY_STRINGS.detailDocumentTitleWithLength((before + text).length));
+}
+
+/** オプションバーの［表示 ▾］を開く。 */
+export async function openDisplayMenu(ctx: ScenarioContext, options?: StepOptions): Promise<void> {
+  const button = ctx.page.getByTestId('option-display-button');
+  await ctx.click(button, options);
+  await expect(ctx.page.getByTestId('display-filter-kind-labels')).toBeVisible();
+}
+
+/** 開いている［表示 ▾］をもう一度押して閉じる。 */
+export async function closeDisplayMenu(ctx: ScenarioContext, options?: StepOptions): Promise<void> {
+  await ctx.click(ctx.page.getByTestId('option-display-button'), options);
+  await expect(ctx.page.getByTestId('option-display-panel')).toBeHidden();
+}
+
+/** 種別ごとの見え方の 3 つのボタン。 */
+export type KindLabelToggleName = 'hide' | 'dim' | 'emphasize';
+
+const TOGGLE_TEXT: Readonly<Record<KindLabelToggleName, string>> = {
+  hide: FILTER_STRINGS.kindLabelHide,
+  dim: FILTER_STRINGS.kindLabelDim,
+  emphasize: FILTER_STRINGS.kindLabelEmphasize,
+};
+
+/**
+ * 開いている［表示 ▾］の「種別ごとの見え方」で、種別 `kindLabel` の行の［隠す］などを押す。行が見えている所に
+ * 無ければ、先に中をホイールで送る。押した後のボタンが `on`（押されている）かどうかを確かめる。
+ */
+export async function toggleKindLabel(
+  ctx: ScenarioContext,
+  kindLabel: string,
+  toggle: KindLabelToggleName,
+  on: boolean,
+  options?: StepOptions,
+): Promise<void> {
+  const button = ctx.page.getByTestId(`display-filter-label-${toggle}-${kindLabel}`);
+  await expect(button).toHaveText(TOGGLE_TEXT[toggle]);
+  await ctx.scrollUntilVisible(ctx.page.getByTestId(`display-filter-label-row-${kindLabel}`), ctx.page.getByTestId('option-display-panel'));
+  await ctx.click(button, options);
+  await expect(button).toHaveAttribute('aria-pressed', String(on));
+}
