@@ -145,6 +145,18 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
   });
 
+  it('終わりの年（to）を歴史の錨の終わりにし、読み直しても食い違い 0', () => {
+    const d = def([
+      { kind: 'aggregate', id: 'u', name: '連邦', from: 1950, to: 1960 },
+      area('a', ['A'], { parent: 'u', to: 1960 }),
+      area('b', ['B'], { parent: 'u', to: 1960 }),
+    ]);
+    const { project } = buildSampleProject(d, { s: TWO });
+    for (const h of project.histories) expect(h.series.entries[0]!.end).toEqual({ granularity: 'year', year: 1960 });
+    expect(leaf(project, 'a').feature.attributes.endYear).toBe(1960);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+  });
+
   it('自分と交わる輪を断る（アプリの読み込みの検査は見ない。B323）', () => {
     const c = collection(polygonFeature('X', [[[0, 0], [10, 10], [10, 0], [0, 10]]]));
     expect(() => buildSampleProject(def([area('x', ['X'])]), { s: c })).toThrow(SampleBuildError);
