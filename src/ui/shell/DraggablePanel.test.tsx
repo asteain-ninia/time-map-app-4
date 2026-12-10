@@ -113,3 +113,44 @@ describe('DraggablePanel — 窓の外へ出ない（4 回目の 1-9）', () => 
     Object.defineProperty(window, 'innerWidth', { value: original, configurable: true, writable: true });
   });
 });
+
+describe('DraggablePanel — 開いたときは丸ごと窓の中に置く', () => {
+  function withPanelSize(width: number, height: number, run: () => void): void {
+    const w = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+    const h = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => width });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      // 見出しは 28px、パネル全体は `height`。
+      get(this: HTMLElement) {
+        return this.classList.contains('draggable-panel__header') ? 28 : height;
+      },
+    });
+    try {
+      run();
+    } finally {
+      if (w !== undefined) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', w);
+      if (h !== undefined) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', h);
+    }
+  }
+
+  it('決め打ちの位置では下へはみ出す板を、窓の下端に収まるところまで上げる', () => {
+    withPanelSize(300, 400, () => {
+      render(<DraggablePanel id="fit" title="確認" initialPosition={{ x: 100, y: window.innerHeight - 100 }} zIndex={1} />);
+      const panel = screen.getByTestId('panel-fit');
+      expect(parseFloat(panel.style.top)).toBe(window.innerHeight - 400);
+      expect(parseFloat(panel.style.left)).toBe(100);
+    });
+  });
+
+  it('利用者が見出しを掴んだ後は、窓の端へはみ出す位置にも置ける（見出しの一部が残れば良い）', () => {
+    withPanelSize(300, 400, () => {
+      render(<DraggablePanel id="grab" title="確認" initialPosition={{ x: 100, y: 100 }} zIndex={1} />);
+      const panel = screen.getByTestId('panel-grab');
+      fireEvent.pointerDown(screen.getByTestId('panel-header-grab'), { clientX: 100, clientY: 100 });
+      fireEvent.pointerMove(window, { clientX: 100, clientY: window.innerHeight - 50 });
+      fireEvent.pointerUp(window);
+      expect(parseFloat(panel.style.top)).toBeGreaterThan(window.innerHeight - 400);
+    });
+  });
+});

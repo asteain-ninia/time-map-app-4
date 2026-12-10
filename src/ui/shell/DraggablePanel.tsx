@@ -7,10 +7,10 @@
 // map input layer behind it; the layering is expressed via z-index + an overlay
 // the caller can place. Content is provided by later units (spec スコープ).
 
-import { useCallback, useRef, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useDrag } from './useDrag';
-import { clampPanelPosition, type Point } from './drag';
+import { clampPanelPosition, fitPanelInViewport, type Point } from './drag';
 import { SHELL_TEXT } from './strings';
 
 export interface DraggablePanelProps {
@@ -31,19 +31,30 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
   // 窓の外まで引けて戻せなくなるのを防ぐ（4 回目の 1-9）。見出しの一部は窓の中に残す。
   const panelRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
-  const clamp = useCallback(
-    (p: Point): Point =>
-      clampPanelPosition(
-        p,
-        {
-          width: panelRef.current?.offsetWidth ?? 0,
-          headerHeight: headerRef.current?.offsetHeight ?? 0,
-        },
-        { width: window.innerWidth, height: window.innerHeight },
-      ),
-    [],
-  );
+  // 利用者が見出しを掴むまでは、パネルを丸ごと窓の中に置く（`fitPanelInViewport`）。掴んだ後は、引いた先を
+  // 見出しの一部が残る範囲で縛るだけにする（窓の端へ寄せて置く操作を邪魔しない）。
+  const grabbedRef = useRef(false);
+  const clamp = useCallback((p: Point): Point => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const panel = panelRef.current;
+    const kept = clampPanelPosition(
+      p,
+      { width: panel?.offsetWidth ?? 0, headerHeight: headerRef.current?.offsetHeight ?? 0 },
+      viewport,
+    );
+    if (grabbedRef.current) return kept;
+    return fitPanelInViewport(kept, { width: panel?.offsetWidth ?? 0, height: panel?.offsetHeight ?? 0 }, viewport);
+  }, []);
   const drag = useDrag(initialPosition, undefined, clamp);
+  // 最初の描画ではパネルの大きさがまだ測れない（`ref` が付く前）。描いた直後に測って、窓に入る位置へ置き直す
+  // （絵を出す前なので、ちらつかない）。置き直すと幅が変わって高さも変わりうるので、位置が落ち着くまで繰り返す
+  // （寄せるだけで広げないので、数回で止まる）。
+  const [, setPlaced] = useState(0);
+  useLayoutEffect(() => {
+    if (grabbedRef.current) return;
+    const fitted = clamp(drag.position);
+    if (fitted.x !== drag.position.x || fitted.y !== drag.position.y) setPlaced((n) => n + 1);
+  });
 
   return (
     <div
@@ -64,7 +75,10 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
         ref={headerRef}
         className="draggable-panel__header"
         data-testid={`panel-header-${id}`}
-        onPointerDown={(e) => drag.onPointerDown(e)}
+        onPointerDown={(e) => {
+          grabbedRef.current = true;
+          drag.onPointerDown(e);
+        }}
       >
         <span className="draggable-panel__title">{title}</span>
         {onClose !== undefined && (
