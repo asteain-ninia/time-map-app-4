@@ -14,19 +14,24 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { resolveAt } from '../anchor-series';
+import { createAnchor } from '../anchor';
+import { createAnchorEntry, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createEditProposal } from '../consistency/types';
-import { createLeafFeature, createLineFeature, referencedVertexIds, type Feature } from '../feature';
+import { createLeafFeature, createLineFeature, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
+import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { createOpenKnifeLine } from '../knife/knife-line';
+import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
+import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { checkConsistency } from '../persistence/consistency';
-import type { DomainProject } from '../persistence/serialize';
+import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import { createVertex, getVertex, type Vertex } from '../vertex';
-import { applyAddProposal, applyEditProposal } from './apply-proposal';
+import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexReuseCheck } from '../vertex-reuse';
+import { applyAddProposal, applyEditProposal, applySplitProposal } from './apply-proposal';
 import type { FeatureSnapshot } from './edit-flow';
 
 const calendar = getCalendar('gregorian');
@@ -348,4 +353,74 @@ describe('B213 の約束の範囲（面情報どうし）: 吸着と吸着し直
     expect(recordOf(withoutMarks)).toEqual(recordOf(withMarks));
     expect(withMarks.snapMarks?.map((m) => `${String(m.at.year)}:${String(m.from)}>${String(m.to)}`)).toEqual(['2000:d>e']);
   });
+});
+
+// 分割が頂点の id を作り直す形（GPT の 1 回目の審査 7。面情報どうし）。分割は、ほかの地物の後の歴史の錨にも出てくる
+// 角を、新しい id に作り直す（座標は同じ）。その年に元の id を引いていた記録は全部、新しい id へ付け替わる。前の年に
+// その角へ吸着した地物を最後に足しても、先に足した場合と同じく、分割の年から新しい id を引く。
+describe('B213: 分割が角の id を作り直す年からも、前の年に吸着した面が付いて行く（面情報どうし）', () => {
+  // 面 a: 0〜10 の四角。左上の角 d を面 W と共有する。W は d から北西へ細く延びる三角で、3000 年にも歴史の錨を
+  // 持つ（だから分割は d を作り直す）。面 N は 1000 年に追加の道具で d へ吸着して足す（W とは別の向きへ延びる）。
+  const a = face('a', [['a0', 0, 0], ['s1', 10, 0], ['s2', 10, 10], ['d', 0, 10]]);
+  const W = face('W', [['d', 0, 10], ['w1', -20, 30], ['w2', -21, 30]]);
+  const N = face('N', [['d', 0, 10], ['n1', -10, 30], ['n2', -11, 30]]);
+  const history = (piece: Piece, years: readonly number[]): FeatureHistory => ({
+    featureId: piece.feature.id,
+    series: {
+      entries: years.map((year, i) =>
+        createAnchorEntry(
+          createAnchor(asAnchorId(`a-${String(piece.feature.id)}-${String(year)}`), {
+            features: [piece.feature],
+            vertices: createVertexStore(piece.vertices),
+          }),
+          timePointYear(year),
+          i + 1 < years.length ? timePointYear(years[i + 1]!) : null,
+        ),
+      ),
+    },
+  });
+  /** 2000 年に a の右下の角 s1 の側だけを切り落とす（d とその両隣は大きい片 = a に残る）。id は毎回同じ列で採る。 */
+  function split(root: DomainProject): DomainProject {
+    const at = timePointYear(2000);
+    const h = root.histories.find((x) => x.featureId === asFeatureId('a'))!;
+    const r = resolveAt(h.series, at, calendar);
+    if (r.kind !== 'present') throw new Error('a が 2000 年に居ない');
+    const feature = r.entry.anchor.snapshot.features[0] as LeafFeature;
+    const store = r.entry.anchor.snapshot.vertices;
+    const result = executeSplit(feature, store, createOpenKnifeLine([{ lon: 5, lat: -1 }, { lon: 11, lat: 5 }]));
+    if (result === undefined) throw new Error('分けられない');
+    let n = 0;
+    const proposal = assembleSplitProposal({
+      target: feature,
+      store: store.byId,
+      result,
+      choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+      nonInherited: { attributes: createBasicAttributes('p', 2000, 9999), color: COLOR },
+      ids: {
+        nextFeatureId: () => asFeatureId(`piece-${String((n += 1))}`),
+        nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
+        nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
+      },
+      reusable: createVertexReuseCheck(root.histories, at, calendar),
+    });
+    return applySplitProposal(root, toEditProposal(proposal, at), calendar);
+  }
+
+  for (const wStart of [2000, 0]) {
+    it(`面 W が ${String(wStart)} 年から居る: N を先に足しても最後に足しても同じ記録`, () => {
+      const s0: DomainProject = { ...emptyProject(), histories: [history(a, [0]), history(W, [wStart, 3000])] };
+      expect(issues(s0)).toEqual([]);
+      const forward = split(add(s0, 1000, N));
+      const reverse = add(split(s0), 1000, N);
+      // 分割は d を作り直した（W も a も 2000 年から新しい id を引く）。
+      const corner = citedAt(forward, 'W', 2500)[0]!;
+      expect(corner.startsWith('d@')).toBe(false);
+      expect(citedAt(forward, 'a', 2500)).toContain(corner);
+      expect(citedAt(forward, 'N', 1500)[0]).toBe('d@0,10');
+      expect(citedAt(forward, 'N', 2500)[0]).toBe(corner);
+      expect(recordOf(reverse)).toEqual(recordOf(forward));
+      expect(issues(forward)).toEqual([]);
+      expect(issues(reverse)).toEqual([]);
+    });
+  }
 });

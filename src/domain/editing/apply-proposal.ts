@@ -564,9 +564,15 @@ export function applySplitProposal(
   // 継承先との共有が切れる。T の時点で効いている錨（手順 3・4）も同じ。
   if (carryUntil !== null) {
     histories = restoreRecordedFrom(root.histories, histories, snapshot.inheritorFeatureId, carryUntil, calendar);
+    return withHistories(root, histories);
   }
 
-  return withHistories(root, histories);
+  // 7. **作り直した頂点の id を書き置きに残す**（B213。GPT の 1 回目の審査 7）。手順 3 は、T にその年の古い id を
+  // 引いていた記録を全部、作り直した id へ付け替えた（吸着の確定と同じ形）。前の年にその頂点へ吸着した地物を後から
+  // 足したときも、後追い（`vertexTracksAfter`）がこれを読んで、T から作り直した id を引く。継承先に T より後ろの錨が
+  // ある（手順 6 が区切りの年から古い id へ戻す）ときは残さない。書き置きは戻りを表せないので、残すと区切りの年
+  // から先が先に足した場合と食い違う（その形は約束の範囲の外。`docs/現状.md` の B213）。
+  return withSnapMarks(withHistories(root, histories), snapshot.vertexRemap, anchorTime, calendar);
 }
 
 /**
@@ -2637,24 +2643,27 @@ export function applyEditProposal(
   // 全部吸着先へ付け替えた。前の年に掴んだ頂点へ吸着した地物を後から足したときも、後追い（`vertexTracksAfter`）が
   // この書き置きを読んで同じ記録にする。辺に足したばかりの頂点は、ほかの記録が引いていないので残さない。
   if (!landing.draggedExisted) return withHistories(root, histories);
-  return withSnapMark(withHistories(root, histories), landing, anchorTime, calendar);
+  return withSnapMarks(
+    withHistories(root, histories),
+    [[landing.pair.dragged, landing.pair.target]],
+    anchorTime,
+    calendar,
+  );
 }
 
-/** 吸着の書き置き（T に掴んだ頂点を吸着先へ吸着した）を足したプロジェクト（B213）。 */
-function withSnapMark(
+/**
+ * 書き置き「T に頂点 `from` を `to` へ付け替えた」を、組ごとに足したプロジェクト（B213）。吸着の確定（掴んだ頂点 →
+ * 吸着先）と、分割が頂点の id を作り直す確定（古い id → 作り直した id）の 2 か所が同じこの 1 本を使う。
+ */
+function withSnapMarks(
   root: DomainProject,
-  landing: ShareLanding,
+  pairs: Iterable<readonly [from: VertexId, to: VertexId]>,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): DomainProject {
-  return {
-    ...root,
-    snapMarks: appendSnapMark(
-      root.snapMarks,
-      { at: anchorTime, from: landing.pair.dragged, to: landing.pair.target },
-      calendar,
-    ),
-  };
+  let marks = root.snapMarks;
+  for (const [from, to] of pairs) marks = appendSnapMark(marks, { at: anchorTime, from, to }, calendar);
+  return marks === undefined || marks === root.snapMarks ? root : { ...root, snapMarks: marks };
 }
 
 /**
