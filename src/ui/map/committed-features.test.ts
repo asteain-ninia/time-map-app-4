@@ -21,7 +21,7 @@ import {
 } from '../../domain/persistence/fixtures';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
-import { createAggregateFeature, createLineFeature } from '../../domain/feature';
+import { createAggregateFeature, createLineFeature, withParentId } from '../../domain/feature';
 import { createCoordinate } from '../../domain/coordinate';
 import { createVertex } from '../../domain/vertex';
 import { asVertexId } from '../../domain/ids';
@@ -277,8 +277,8 @@ describe('buildCommittedFeatures', () => {
         aggColor,
         [asFeatureId('leaf-a'), asFeatureId('leaf-b')],
       );
-      const aChild = { ...a.feature, parentId: asFeatureId('agg-1') } as Feature;
-      const bChild = { ...b.feature, parentId: asFeatureId('agg-1') } as Feature;
+      const aChild = withParentId(a.feature, asFeatureId('agg-1'));
+      const bChild = withParentId(b.feature, asFeatureId('agg-1'));
       const anchor = createAnchor(
         asAnchorId('agg-1-anc'),
         createAnchorSnapshot([aChild, bChild, agg], createVertexStore([...a.vertices, ...b.vertices])),
