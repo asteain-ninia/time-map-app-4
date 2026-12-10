@@ -968,6 +968,54 @@ export type FeatureIntervalEditResult =
   /** `reason === null` は「自分の系列が無い」（呼び手が錨の id を添えて断る）。 */
   | { readonly ok: false; readonly reason: RejectReason | null };
 
+/**
+ * 存続期間の編集で、集約地物 `featureId` 自身の **効く下位領域の一覧が入れ替わった区間**（B255）。`seriesBefore`・`seriesAfter` は
+ * 編集の前後の自分の系列。編集の前も後も集約地物として居る年のうち、その年に効く歴史の錨が入れ替わって一覧の中身が
+ * 変わった年を返す（錨を消して 1 つ前の錨が延びた分・開始年を後ろへ動かした錨が覆うようになった分）。入れ替わった一覧は
+ * 別の年に書かれた写しなので、その年の実際の所属と合うとは限らない。
+ *
+ * 一覧が入れ替わっていない年・編集で新しく居るようになった年（開始年を前へ動かした分は B74、終わりを延ばした分は
+ * `coreEdit` の「元の所属へ戻す」段が扱う）・前後のどちらかが末端地物の年（B252）は返さない（教訓 5.89: 意図した
+ * 区間の外を触らない。全部の年で揃えると、B74 の形で聞く行が変わることを探針で確かめた）。
+ */
+function ownListReplacedIntervals(
+  seriesBefore: AnchorSeries,
+  seriesAfter: AnchorSeries,
+  featureId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const listAt = (series: AnchorSeries, t: TimePoint): readonly FeatureId[] | undefined => {
+    const r = resolveAt(series, t, calendar);
+    if (r.kind !== 'present') return undefined;
+    const self = r.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+    return self?.kind === FEATURE_KIND.Aggregate ? self.childIds : undefined;
+  };
+  const boundaries: TimePoint[] = [];
+  for (const series of [seriesBefore, seriesAfter]) {
+    for (const entry of series.entries) {
+      boundaries.push(entry.start);
+      if (entry.end !== null) boundaries.push(entry.end);
+    }
+  }
+  boundaries.sort((a, b) => compare(a, b, calendar));
+  const kept = intersectIntervals(presenceOf(seriesBefore, calendar), presenceOf(seriesAfter, calendar), calendar);
+  const replaced: TimeInterval[] = [];
+  for (const interval of kept) {
+    const times: TimePoint[] = [interval.start];
+    for (const t of boundaries) {
+      if (compare(t, times[times.length - 1]!, calendar) <= 0 || !before(t, interval.end, calendar)) continue;
+      times.push(t);
+    }
+    times.forEach((t, k) => {
+      const was = listAt(seriesBefore, t);
+      const now = listAt(seriesAfter, t);
+      if (was === undefined || now === undefined || sameIdSet(was, now)) return;
+      replaced.push({ start: t, end: times[k + 1] ?? interval.end });
+    });
+  }
+  return mergeIntervals(replaced, calendar);
+}
+
 interface CoreEdit {
   readonly histories: readonly FeatureHistory[];
   readonly promoted: readonly FeatureId[];
@@ -1132,6 +1180,30 @@ function coreEdit(
     // 起こさないと、終わらせた地物が埋め込まれた親の子の並びに残る。B160 の審査）。
     base = materializeOwnSeries(base, [...parents], calendar).histories;
     base = syncAggregateChildIds(base, parents, calendar);
+  }
+
+  // **編集した集約地物自身の下位領域の一覧も、効く一覧が入れ替わった年では実際の所属に揃える**（B255。所有者の答え
+  // B39「確定でその場で整え、開き直しの修復を聞かない」）。錨を消す・開始年を後ろへ動かすと、別の年に書かれた錨が
+  // その年を覆い、その一覧（書かれた年の写し）が、その年の実際の所属と食い違う（州がその間に別の上位領域へ移って
+  // いた・入ってきていた）。揃えるのは入れ替わった区間の中だけで、区間の外は書かれた並びのまま
+  // （{@link ownListReplacedIntervals}）。上の「延ばした期間」で自分を全部の年で揃えたときは済んでいる。
+  if (!parents.has(featureId)) {
+    const replaced = ownListReplacedIntervals(own.series, run.series, featureId, calendar);
+    if (replaced.length > 0) {
+      const within = new Map<FeatureId, readonly TimeInterval[]>();
+      for (const h of base) {
+        for (const entry of h.series.entries) {
+          for (const f of entry.anchor.snapshot.features) {
+            if (f.id === featureId) {
+              if (f.kind === FEATURE_KIND.Aggregate) for (const c of f.childIds) within.set(c, replaced);
+            } else if (f.parentId === featureId) {
+              within.set(f.id, replaced);
+            }
+          }
+        }
+      }
+      base = syncAggregateChildIds(base, [featureId], calendar, new Map([[featureId, within]]));
+    }
   }
   return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents, restored, extended } };
 }
