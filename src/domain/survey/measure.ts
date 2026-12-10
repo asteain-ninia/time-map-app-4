@@ -1,11 +1,13 @@
 // Survey two-point measurement adapter (U37, FR-14). Pure domain logic.
 //
 // This is the boundary the survey mode uses to obtain the two distances FR-14
-// requires for a pair of clicked points: the EQUIRECTANGULAR (map-plane) and the
-// GREAT-CIRCLE (sphere) distance, both in km. The actual distance formulas, and
-// the ±360° shortest-seam normalization, are U04's — this unit only forwards the
-// two points + the project's geoParams to U04 and bundles the two results
-// (単一真実源, spec §2.2: do not re-implement haversine / plate-carrée / wrap).
+// requires for a pair of clicked points, both in km and both measured on the
+// planet (B325): along the EQUIRECTANGULAR line (the straight line on the map —
+// the solid survey line) and along the GREAT CIRCLE (the dashed line, the
+// shortest way). The actual distance formulas, and the ±360° shortest-seam
+// normalization, are U04's — this unit only forwards the two points + the
+// project's geoParams to U04 and bundles the two results (単一真実源, spec §2.2:
+// do not re-implement haversine / the map-line integral / wrap).
 //
 // Degenerate-input discipline (spec §4.6): identical points -> both distances 0
 // (U04 already returns 0); no exception is thrown.
@@ -19,9 +21,9 @@ import type { GeoParams } from '../geo/geo-params';
 
 /** The two distances FR-14 displays for a survey pair, both in km. */
 export interface SurveyMeasurement {
-  /** Equirectangular (map-plane / plate-carrée) distance, km. */
+  /** Length on the planet of the straight map line (the solid survey line), km. */
   readonly equirectangularKm: number;
-  /** Great-circle (spherical shortest-path) distance, km. */
+  /** Great-circle (shortest-path, the dashed survey line) distance, km. */
   readonly greatCircleKm: number;
 }
 
