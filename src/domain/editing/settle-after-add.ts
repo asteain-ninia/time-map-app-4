@@ -47,7 +47,7 @@ import {
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import { isMultiPolygonEmpty, quantizedEqual, type GeoMultiPolygon } from '../geometry/index';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { asRingId, asVertexId, type FeatureId } from '../ids';
+import { asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   buildDirectDomainShape,
@@ -63,6 +63,7 @@ import {
   materializeDirectDomainOverTime,
   splitHistoryAt,
 } from '../promotion/materialize-over-time';
+import { shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
 import { commonPartsAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../promotion/subtract-across-seam';
 import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
@@ -350,6 +351,8 @@ function carveDirectDomains(
   };
   let changed = false;
   const histories: FeatureHistory[] = [];
+  /** 直轄領ごとの、削りで新しく採番した頂点（新しい面の辺の途中に乗る交点を、あとで新しい面にも入れる）。 */
+  const mintedOf = new Map<FeatureId, ReadonlySet<VertexId>>();
   for (const original of root.histories) {
     if (!isOwnDirectDomain(original)) {
       histories.push(original);
@@ -406,8 +409,14 @@ function carveDirectDomains(
     const series = cutSeries({ entries }, ddId, cuts, calendar);
     // 全部の年で覆い尽くされたら、直轄領の系列ごと無くす（空の系列は持てない）。
     if (series.entries.length > 0) histories.push({ featureId: ddId, series });
+    mintedOf.set(ddId, new Set(mintedEarlier.map((v) => v.id)));
   }
-  return changed ? { ...root, histories } : root;
+  if (!changed) return root;
+  // 削りで新しく採番した頂点（直轄領の辺と、はみ出した新しい面の辺の交点）を、新しい面の辺にも入れる（B324 の C-1。
+  // 1 人目の直轄領を作る `materializeDirectDomainOverTime` と同じ 1 本）。
+  let carved: DomainProject = { ...root, histories };
+  for (const [ddId, minted] of mintedOf) carved = shareDirectDomainCrossings(carved, ddId, minted, calendar);
+  return carved;
 }
 
 /**
