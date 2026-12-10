@@ -13,6 +13,11 @@
 //   3. 検査 `verify(page)` … 録画を止めた後。結果を確かめる（`evaluate` も使ってよい）。
 //      **検査が落ちた回は動画を出さない**（一時の置き場ごと捨て、前回の同じ名前の動画も消す）。
 //
+// 保存の行き先: `E2E_SAVE_AS_PATH` は起動のときにしか読まれないので、`recordScenario` が起動の前に一時の
+// 置き場（{@link ScenarioFiles}）を作り、「名前を付けて保存」の行き先を `savedPath` へ向けて起動する。
+// 置き場は `prepare` と `verify` に渡る。見本のファイルを作って開く準備と、保存したファイルの確かめは
+// `sample.ts` の部品を使う（手本は `01-czechoslovakia.spec.ts`）。
+//
 // 録り方（2026-12-10 に 3 通りを実測して選んだ。`docs/` には書いていない）:
 //   - Playwright の `page.screencast.start({ path, size })`（1.61 で確かめた）。中身は Chromium の画面の流し取り
 //     （CDP の `Page.startScreencast`）で、窓を出さない画面外描き（`E2E_TEST=1` の `offscreen`）のままコマが届く。
@@ -27,9 +32,16 @@
 // 人が目で追える速さ: `ctx.click`・`ctx.drag` はポインタを 16ms ごとに少しずつ動かし（`page.mouse.move` の
 // `steps` は待ちを挟まないので一瞬で終わる）、押す前・離した後に短く止まる。文字は 1 文字ずつ打つ。
 // 待ちを足したいときは `ctx.pause(ms)`。
+//
+// 押す先が画面に見えていないとき、`ctx.click` は**自分では巻かずに止まる**（Playwright の
+// `scrollIntoViewIfNeeded` は入力なしに画面が跳ぶので使わない）。欄の中で下にある物は、先に
+// `ctx.scrollUntilVisible(物, 巻く欄)` でホイールを回して見せてから押す。
+//
+// 動画の時刻: `ctx.mark('見出し')` を区間の中で呼ぶと、録画の頭からの秒を `<名前>.marks.json` に書く
+// （通った回だけ）。見本のページの「操作の手順」の時刻に使う。
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -176,20 +188,40 @@ export interface ScenarioContext {
   drag(from: Target, to: Target, options?: { readonly ms?: number }): Promise<void>;
   /** 欄を押して、中身を全部選び、1 文字ずつ打つ。 */
   type(field: Locator, text: string, options?: { readonly delayMs?: number }): Promise<void>;
+  /**
+   * `target` が `within`（巻ける欄）の中に収まって見えるまで、`within` の上でホイールを回す。
+   * 既に見えていれば何もしない。見えたら押せるので、続けて `click` する。
+   */
+  scrollUntilVisible(target: Locator, within: Locator): Promise<void>;
   /** 地図の経緯度 → 窓の座標（地図の部品の属性を読むだけ。`e2e/helpers.ts` の `worldToClient`）。 */
   mapPoint(world: WorldPos): Promise<Point>;
   /** ただ待つ（画面の変化を見せる）。 */
   pause(ms: number): Promise<void>;
+  /** 動画のいまの時刻に見出しを付ける（`<名前>.marks.json`。見本のページの手順の時刻）。 */
+  mark(label: string): void;
+}
+
+/** 録画の 1 回ぶんの一時の置き場。起動の前に作り、終わったら置き場ごと消す。 */
+export interface ScenarioFiles {
+  /** 一時の置き場（作業コピーの外。OS の一時フォルダの下）。見本のファイルもここに作る。 */
+  readonly workDir: string;
+  /** 「名前を付けて保存」の行き先（`E2E_SAVE_AS_PATH`）。画面の題に名前が出る。 */
+  readonly savedPath: string;
 }
 
 /** 1 本のシナリオ。 */
 export interface Scenario {
+  /**
+   * 「名前を付けて保存」で書くファイルの名前（画面の題と状態行に出るので、読む人に通じる名前にする）。
+   * 既定は `<動画の名前>-saved.gimoza`。
+   */
+  readonly savedFileName?: string;
   /** 録画の前の準備。`evaluate` や E2E の投入口を使ってよい。 */
-  readonly prepare?: (page: Page) => Promise<void>;
+  readonly prepare?: (page: Page, files: ScenarioFiles) => Promise<void>;
   /** 録画の区間。実入力だけ（ファイルの頭の注釈）。 */
   readonly act: (ctx: ScenarioContext) => Promise<void>;
   /** 録画の後の検査。落ちたら動画を出さない。 */
-  readonly verify: (page: Page) => Promise<void>;
+  readonly verify: (page: Page, files: ScenarioFiles) => Promise<void>;
 }
 
 /**
@@ -202,20 +234,31 @@ export function recordScenario(name: string, scenario: Scenario): void {
   test(name, async () => {
     const finalPath = join(MANUAL_VIDEO_DIR, `${name}.webm`);
     const stillsDir = join(MANUAL_VIDEO_DIR, `${name}-stills`);
+    const marksPath = join(MANUAL_VIDEO_DIR, `${name}.marks.json`);
     // 落ちた回に前回の動画が残って「通った」ように見えないよう、先に消す。
     rmSync(finalPath, { force: true });
     rmSync(stillsDir, { recursive: true, force: true });
+    rmSync(marksPath, { force: true });
     const work = mkdtempSync(join(tmpdir(), 'gimoza-manual-'));
+    const files: ScenarioFiles = { workDir: work, savedPath: join(work, scenario.savedFileName ?? `${name}-saved.gimoza`) };
     const recorded = join(work, `${name}.webm`);
-    const { app, page } = await launchApp({ extraArgs: ['--force-device-scale-factor=1'] });
+    const { app, page } = await launchApp({
+      extraArgs: ['--force-device-scale-factor=1'],
+      extraEnv: { E2E_SAVE_AS_PATH: files.savedPath },
+    });
     try {
-      await scenario.prepare?.(page);
+      await scenario.prepare?.(page, files);
       await page.evaluate(POINTER_RING_SCRIPT);
-      const ctx = contextFor(page);
+      const marks: { readonly seconds: number; readonly label: string }[] = [];
+      let startedAt = Date.now();
+      const ctx = contextFor(page, (label) => {
+        marks.push({ seconds: Math.round((Date.now() - startedAt) / 100) / 10, label });
+      });
       // 録画の最初のコマから輪が見えるよう、地図の真ん中に置いてから始める。
       const map = await page.getByTestId('map-input-layer').boundingBox();
       if (map !== null) await jump(page, { x: map.x + map.width / 2, y: map.y + map.height / 2 });
       await page.screencast.start({ path: recorded, size: VIDEO_SIZE });
+      startedAt = Date.now();
       try {
         await page.waitForTimeout(500);
         await scenario.act(ctx);
@@ -223,12 +266,13 @@ export function recordScenario(name: string, scenario: Scenario): void {
       } finally {
         await page.screencast.stop();
       }
-      await scenario.verify(page);
+      await scenario.verify(page, files);
       // ここまで全部通ったときだけ書き出す（静止画も一時の置き場で作ってから写す）。
       const workStills = join(work, 'stills');
       if (process.env['MANUAL_STILLS'] === '1') writeStills(recorded, workStills);
       mkdirSync(MANUAL_VIDEO_DIR, { recursive: true });
       copyFileSync(recorded, finalPath);
+      writeFileSync(marksPath, `${JSON.stringify(marks, null, 2)}\n`);
       if (existsSync(workStills)) cpSync(workStills, stillsDir, { recursive: true });
     } finally {
       await app.close();
@@ -248,10 +292,41 @@ async function jump(page: Page, to: Point): Promise<void> {
 async function resolvePoint(target: Target): Promise<Point> {
   if (!isLocatorLike(target)) return target as Point;
   const locator = target as Locator;
-  await locator.scrollIntoViewIfNeeded();
+  // 巻いて見せることはしない（入力なしに画面が跳ぶ）。見えていなければ止まって、巻き方を言う。
   const box = await locator.boundingBox();
   if (box === null) throw new Error('押す先が画面に無い');
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  if (center.x < 0 || center.y < 0 || center.x > VIDEO_SIZE.width || center.y > VIDEO_SIZE.height) {
+    throw new Error(
+      `押す先が窓の外にある（${String(Math.round(center.x))}, ${String(Math.round(center.y))}）。` +
+        '先に ctx.scrollUntilVisible で欄を巻いて見せる',
+    );
+  }
+  return center;
+}
+
+/** ホイールの 1 回ぶん（画素）と、回す間隔。1 回で少しずつ動くのを見せる。 */
+const WHEEL = { deltaPx: 60, gapMs: 120, maxTurns: 60, marginPx: 4 } as const;
+
+async function scrollUntilVisible(page: Page, target: Locator, within: Locator): Promise<void> {
+  for (let turn = 0; ; turn += 1) {
+    const area = await within.boundingBox();
+    const box = await target.boundingBox();
+    if (area === null || box === null) throw new Error('巻く欄か、見せる物が画面に無い');
+    const top = area.y + WHEEL.marginPx;
+    const bottom = area.y + area.height - WHEEL.marginPx;
+    if (box.y >= top && box.y + box.height <= bottom) return;
+    if (turn >= WHEEL.maxTurns) throw new Error(`${String(WHEEL.maxTurns)} 回巻いても、見せる物が欄の中に入らない`);
+    if (turn === 0) {
+      await glideTo(page, { x: area.x + area.width / 2, y: area.y + area.height / 2 }, PACE.moveMs);
+      await page.waitForTimeout(PACE.hoverMs);
+    }
+    // 下にはみ出していれば下へ、上にはみ出していれば上へ。行き過ぎない分だけ回す。
+    const need = box.y + box.height > bottom ? box.y + box.height - bottom : box.y - top;
+    const delta = Math.sign(need) * Math.min(WHEEL.deltaPx, Math.abs(need) + WHEEL.marginPx);
+    await page.mouse.wheel(0, delta);
+    await page.waitForTimeout(WHEEL.gapMs);
+  }
 }
 
 async function glideTo(page: Page, to: Point, ms: number): Promise<void> {
@@ -270,7 +345,7 @@ async function glideTo(page: Page, to: Point, ms: number): Promise<void> {
   pointerAt.set(page, to);
 }
 
-function contextFor(page: Page): ScenarioContext {
+function contextFor(page: Page, mark: (label: string) => void): ScenarioContext {
   return {
     page: guarded(page, 'page'),
     glide: async (to, options) => glideTo(page, await resolvePoint(to), options?.ms ?? PACE.moveMs),
@@ -301,8 +376,10 @@ function contextFor(page: Page): ScenarioContext {
       await page.keyboard.type(text, { delay: options?.delayMs ?? PACE.typeDelayMs });
       await page.waitForTimeout(PACE.afterMs);
     },
+    scrollUntilVisible: (target, within) => scrollUntilVisible(page, target, within),
     mapPoint: (world) => worldToClient(page, world),
     pause: (ms) => page.waitForTimeout(ms),
+    mark,
   };
 }
 
