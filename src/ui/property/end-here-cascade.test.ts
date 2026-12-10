@@ -616,3 +616,46 @@ describe('B284 終わりを外すと、一緒に終わった直轄領も戻る',
     expect(begun.result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort())).toEqual([[db, 'X'].sort()]);
   });
 });
+
+// --- B288（バグ狩り hunt7a の F2） ---------------------------------------------------------
+//
+// 「この年に終わったことにする」の押す前のダイアログの「下位領域 N 件（…）は、この年から最上位になります」が、その年には
+// まだ下位領域でない地物（後の年に加わる地物）まで数えていた。確定は後の年の所属も外すが、その年の姿は変わらない。
+// その年にこの地物を上位領域にしている下位領域だけを数える（`planEnding` の `promoted`）。
+
+describe('B288 終わらせる前のダイアログの「この年から最上位になる下位領域」は、その年の下位領域だけ', () => {
+  it('国 P（州 A・B）に 2000 年から州 C が加わる。P を 1500 年で終わらせると、最上位になるのは A・B', () => {
+    let s = reparent(flat(), 1000, ['A', 'B'], parentCreate({ name: 'P' }, parentNone));
+    const p = idOf(s, 1000, isNewAggregate);
+    s = reparent(s, 2000, ['C'], parentExisting(fid(p)));
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, p, 1500);
+    expectSound(s, done, [1499, 1500, 2000]);
+    expect(done.plan?.promoted.map(String).sort()).toEqual(['A', 'B']);
+    expect(parentAt(done.state, 'A', 1500)).toBeNull();
+    expect(parentAt(done.state, 'C', 1500)).toBeNull();
+  });
+
+  it('州 C は 1500 年には国 Q の下に居て、2000 年に P へ移る。P を 1500 年で終わらせると、最上位になるのは A・B（C は Q の下のまま）', () => {
+    let s = reparent(flat(), 1000, ['A', 'B'], parentCreate({ name: 'P' }, parentNone));
+    const p = idOf(s, 1000, (f) => isNewAggregate(f) && f.childIds.includes(fid('A')));
+    s = reparent(s, 1000, ['C', 'F'], parentCreate({ name: 'Q' }, parentNone));
+    const q = idOf(s, 1000, (f) => isNewAggregate(f) && f.childIds.includes(fid('C')));
+    s = reparent(s, 2000, ['C'], parentExisting(fid(p)));
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, p, 1500);
+    expectSound(s, done, [1499, 1500, 2000]);
+    expect(done.plan?.promoted.map(String).sort()).toEqual(['A', 'B']);
+    expect(parentAt(done.state, 'C', 1500)).toBe(q);
+  });
+
+  it('末端地物のうちに終わらせる形: B を 1200 年で終わらせる。A が B の下へ入るのは 1500 年なので、1200 年に最上位になる下位領域は無い', () => {
+    const { s } = bWithDirectDomain();
+    const done = endHere(s, 'B', 1200);
+    expectSound(s, done, [1199, 1200, 1500]);
+    expect(done.plan?.promoted).toEqual([]);
+    expect(parentAt(done.state, 'A', 1500)).toBeNull();
+  });
+});

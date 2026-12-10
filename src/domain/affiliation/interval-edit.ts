@@ -1350,6 +1350,11 @@ export function childrenPromotedByEnding(
 
 /** {@link childrenPromotedByEnding} の材料（押す前の板・状態行が言うこと）。 */
 export interface EndingPlan {
+  /**
+   * その年から最上位になる直接の子: 確定が所属を外す子（直轄領は除く）のうち、**その年にこの地物を上位領域に
+   * している**もの（B288）。後の年に加わる子・その年にはもう離れていた子は、確定が後の年の所属を外しても、
+   * その年の姿は変わらないので入れない。
+   */
   readonly promoted: readonly FeatureId[];
   /** 途切れの後に再び現れる年（その年から子は元の所属に戻る）。現れないなら null。 */
   readonly reappearsAt: TimePoint | null;
@@ -1483,8 +1488,9 @@ export function planEnding(
       laterParents.set(parentId, e.start);
     }
   });
+  const childrenThen = new Set(childrenAt(histories, featureId, at, calendar));
   return {
-    promoted: result.promoted,
+    promoted: result.promoted.filter((id) => childrenThen.has(id)),
     reappearsAt: reappears === undefined ? null : reappears.start,
     trimmedLaterRecords,
     cascaded: result.cascaded,

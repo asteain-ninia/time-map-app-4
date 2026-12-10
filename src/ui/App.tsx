@@ -2888,18 +2888,16 @@ export function App(): JSX.Element {
       // **子が居るときだけ板を出す**（決定 (2) / 実装係 2 の判断。進捗 増分7.md §12.6）。
       // 数え上げは確定（`createAnchorIntervalCommandForRoot`）と同じ `editFeatureInterval`
       // を空打ちする `planEnding`（直接の子だけ。居候は起こしてから数える）を通し
-      // （教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）、そのうち **この年に居る**子
-      // だけを「この年から最上位になります」と言う ―― それより前に終わっていた子は画面上の
-      // 姿が変わらない。子が 1 件も居なければ、起きることは「この地物が終わる」だけで、
+      // （教訓 5.26 / 5.29: 予告と確定で別の数え方を作らない）、そのうち **この年にこの地物の
+      // 下位領域である**子だけを「この年から最上位になります」と言う（`planEnding` の `promoted`。
+      // B288）―― それより前に離れた子・後の年に加わる子は、この年の画面上の姿が変わらない。
+      // 子が 1 件も居なければ、起きることは「この地物が終わる」だけで、
       // それはボタンの文がそのまま言っている（Ctrl+Z 1 回で戻る）ので、板は出さない。
       //
       // **下位領域を全て失う集約地物が一緒に終わるときも板を出す**（手直し 3 回目 / 締め D）。
       // 末端を終わらせるだけでも、別の地物（親）が変わるなら押す前に見せる。
       const plan = planEnding(s.domain.histories, featureId, at, calendar);
-      // その年に居る子だけを数える（`featureByIdAt` は居なければ undefined を返す）。
-      const promoted = (plan?.promoted ?? []).filter(
-        (id) => featureByIdAt(s.domain, at, id) !== undefined,
-      );
+      const promoted = plan?.promoted ?? [];
       const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], featureNameOf);
       // 切り詰める後ろの記録の中の、別の上位領域への所属（4 回目 #2）。その上位領域の下位領域が
       // 変わるので、押す前の板を出す（締め D）。
