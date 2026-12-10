@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { resolveAt, changeStart, deleteAnchor, setEnd, type AnchorSeries } from '../anchor-series';
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../deletion/fixtures';
-import { isTopLevelByUser, withChosenParentId, withParentId, type Feature } from '../feature';
+import { createLeafFeature, isTopLevelByUser, withChosenParentId, withParentId, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { checkConsistency } from '../persistence/consistency';
@@ -901,7 +901,11 @@ function vanishedThenBorn(vanishYear: number, bornYear: number): readonly Featur
   const topA = leafTile('A', 20, 0, 10, 10, undefined, [leafB]);
   const d = leafTile('D', 0, 0, 20, 10, 'B');
   const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
-  const dd = { ...d.feature, directDomain: true } as Feature;
+  if (d.feature.kind !== 'leaf') throw new Error('leaf');
+  const dd = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape, {
+    parentId: fid('B'),
+    directDomain: true,
+  });
   return [
     {
       featureId: fid('B'),
