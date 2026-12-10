@@ -897,6 +897,33 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(overlapsAt(after, 2000)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
   });
+
+  it('対照: 前から e だった角の続きは組にしない。d の輪が丸ごと消え、残った輪の e の角の隣がたまたま d の辺の上にあっても、C は d のまま', () => {
+    // A は西の輪（原点の角 e）と東の輪（原点の角 d）を持ち、2 つの輪は原点から南へ同じ辺を別々の頂点で持つ（読み込みの
+    // 検査は何も言わない）。C は東の輪の北で d と x1 を共有する。B は e に吸着して東の輪を丸ごと覆う。B を優先して A を
+    // 削ると東の輪は消え、西の輪の e の角は削る前から e だった角そのもの。その隣 (0,-10) が d の辺の端と同じ座標でも、
+    // d が e に置き換わったのではない。
+    const aFeature = createLeafFeature(
+      asFeatureId('A'),
+      createBasicAttributes('A', 0, 9999),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('r-W'), ['w0', 'wa', 'e', 'w3'].map((id) => asVertexId(id))),
+        createTerritoryRing(asRingId('r-E'), ['d', 'x1', 'x2', 'db'].map((id) => asVertexId(id))),
+      ]),
+    );
+    const aVertices = [v('w0', -10, -10), v('wa', 0, -10), v('e', 0, 0), v('w3', -10, 0), v('d', 0, 0), v('x1', 10, 0), v('x2', 10, -10), v('db', 0, -10)];
+    const C2 = face('C', [['d', 0, 0], ['x1', 10, 0], ['c2', 10, 10], ['c3', 0, 10]]);
+    const B2 = face('B', [['e', 0, 0], ['b1', 11, 0], ['b2', 11, -11], ['b3', 0, -11]]);
+    const root = project([history('A', 0, { feature: aFeature, vertices: aVertices }), history('C', 0, C2)]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const after = committed(addAndTrimOthers(root, B2, 2000)).state;
+    expect(ids(after, 'A', 2000)).toEqual(['w0', 'wa', 'e', 'w3']);
+    expect(ids(after, 'C', 2000)).toContain('d');
+    expect(ids(after, 'C', 2000)).not.toContain('e');
+    expect(after.snapMarks).toBeUndefined();
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
 });
 
 describe('削った面の新しい辺が、優先した面の一直線上の頂点をまたぐと、その頂点を削った面にも入れる（B282）', () => {
