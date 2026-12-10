@@ -238,6 +238,20 @@ export function findHistoryContaining(
   return findHistoryContainingIn(root.histories, featureId, anchorTime, calendar);
 }
 
+/** `featureId` の、`at` に効いている記録（居なければ undefined）。 */
+function featureRecordAt(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): Feature | undefined {
+  const found = findHistoryContainingIn(histories, featureId, at, calendar);
+  if (found === undefined) return undefined;
+  const effective = resolveAt(found.history.series, at, calendar);
+  if (effective.kind !== 'present') return undefined;
+  return effective.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+}
+
 /** `featureId` の、`at` に効いている記録の種類（居なければ undefined）。 */
 function featureKindAt(
   histories: readonly FeatureHistory[],
@@ -245,11 +259,7 @@ function featureKindAt(
   at: TimePoint,
   calendar: Calendar,
 ): Feature['kind'] | undefined {
-  const found = findHistoryContainingIn(histories, featureId, at, calendar);
-  if (found === undefined) return undefined;
-  const effective = resolveAt(found.history.series, at, calendar);
-  if (effective.kind !== 'present') return undefined;
-  return effective.entry.anchor.snapshot.features.find((f) => f.id === featureId)?.kind;
+  return featureRecordAt(histories, featureId, at, calendar)?.kind;
 }
 
 /** `at` の年に下位領域（`parentId` がそれを指す地物）を持つ `ids` の地物（系列の順で最初に見つかったもの）。無ければ undefined。 */
@@ -1928,8 +1938,13 @@ export function applyMergeProposal(
   // 手順 7 は置き場を全部の年で揃えるが、末端のままの錨には触らない。
   // ダイアログの欄で付けた直轄領の名前は、置き場が確定の年に末端のときだけ渡す（欄はそのときだけ出る。所属変更の手順 3c と
   // 同じく、この作り替えが新しく書く直轄領の区間のうち確定の年から後のものに付く。B219）。
+  // 置き場が確定の年に末端なら、新しく作る直轄領の名前・色などは確定の年の置き場から作る（所属変更は提案が確定の年の
+  // 行き先から作った直轄領を型に渡すので、置き場が後の年に改名しても直轄領は確定の年の名前のまま続く。それと同じにする。
+  // 所有者の裁定 2026-12-10「所属変更のダイアログと同じ既定の名前・同じ扱い」。GPT の審査）。
   if (gainingId !== undefined) {
-    const promoted = featureKindAt(root.histories, gainingId, anchorTime, calendar) === FEATURE_KIND.Leaf;
+    const atAnchor = featureRecordAt(root.histories, gainingId, anchorTime, calendar);
+    const promotedLeaf = atAnchor?.kind === FEATURE_KIND.Leaf ? atAnchor : undefined;
+    const promoted = promotedLeaf !== undefined;
     histories = materializeDestinationDirectDomain(
       root,
       histories,
@@ -1941,6 +1956,7 @@ export function applyMergeProposal(
         promoted,
         avoidIds: collectRawIds(root),
         operation: MSG_MERGE_COMMAND_LABEL,
+        ...(promotedLeaf === undefined ? {} : { directDomainLookSource: promotedLeaf }),
         ...(promoted && snapshot.directDomainNameOverride !== undefined
           ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
           : {}),
@@ -2295,6 +2311,8 @@ interface DestinationDirectDomainOptions {
   readonly operation: string;
   /** 新しく作る直轄領の型（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
   readonly directDomainTemplate?: LeafFeature;
+  /** 新しく作る直轄領の名前・色などの出どころ（`MaterializeOverTimeOptions.directDomainLookSource`）。 */
+  readonly directDomainLookSource?: LeafFeature;
   /** 新しく書く直轄領の区間の名前（`MaterializeOverTimeOptions.directDomainName`）。 */
   readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
 }
@@ -2339,6 +2357,7 @@ function materializeDestinationDirectDomain(
     historiesBefore: root.histories,
     ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),
     ...(options.directDomainTemplate === undefined ? {} : { directDomainTemplate: options.directDomainTemplate }),
+    ...(options.directDomainLookSource === undefined ? {} : { directDomainLookSource: options.directDomainLookSource }),
     ...(options.directDomainName === undefined ? {} : { directDomainName: options.directDomainName }),
   });
   if (result.kind === 'failed') {

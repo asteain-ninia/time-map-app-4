@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
-import { createBasicAttributes } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
@@ -345,13 +345,30 @@ function directDomainShapesAt(root: DomainProject, year: number, parentId: strin
     .sort();
 }
 
-/** 見る年ごとの [年, P の種類, 置いた地物の上位領域, P の直轄領の形]。 */
+/** その年の P の直轄領の名前。 */
+function directDomainNamesAt(root: DomainProject, year: number, parentId: string): string[] {
+  return featuresAt(root, Y(year))
+    .filter((f) => isDirectDomainLeaf(f) && String(f.parentId) === parentId)
+    .map((f) => f.attributes.name)
+    .sort();
+}
+
+/** その年の P の直轄領の属性と色（名前のほかも、所属変更と同じ型から取るか）。 */
+function directDomainLooksAt(root: DomainProject, year: number, parentId: string): string[] {
+  return featuresAt(root, Y(year))
+    .filter((f) => isDirectDomainLeaf(f) && String(f.parentId) === parentId)
+    .map((f) => JSON.stringify([f.attributes, f.color]))
+    .sort();
+}
+
+/** 見る年ごとの [年, P の種類, 置いた地物の上位領域, P の直轄領の形, P の直轄領の属性と色]。 */
 function summary(root: DomainProject, years: readonly number[], parentId: string, placedId: string): unknown[] {
   return years.map((year) => [
     year,
     kindAt(root, year, parentId),
     parentAt(root, year, placedId),
     directDomainShapesAt(root, year, parentId),
+    directDomainLooksAt(root, year, parentId),
   ]);
 }
 
@@ -383,6 +400,16 @@ describe('形 4: P に後の年の錨がある', () => {
     const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [{ ...p.feature, attributes: { ...p.feature.attributes, name: '後の P' } }], p.vertices]]));
     expect(kindAt(after, 3600, 'P')).toBe('aggregate');
     expect(at(after, 3600, 'P')?.attributes.name).toBe('後の P');
+    // 直轄領の名前を空欄で確定すると、所属変更と同じく確定の年の P の名前から作った名前が、後の年の改名の後も続く
+    // （GPT の審査。合体だけが年ごとの P の名前から作り、3500 年から「後の P 直轄領」になっていた）。
+    expect(directDomainNamesAt(after, 3600, 'P')).toEqual([defaultDirectDomainName(at(after, 2999, 'P')!.attributes.name)]);
+  });
+
+  it('3500 年に色だけ変わる（直轄領の色は、所属変更と同じく確定の年の P の色のまま）', () => {
+    const recolored = { ...p.feature, color: createColorInfo(false, '#aa0000', '#00aa00', '#0000aa') };
+    const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [recolored], p.vertices]]));
+    expect(at(after, 3600, 'P')?.color).toEqual(recolored.color);
+    expect(featuresAt(after, Y(3600)).find((f) => isDirectDomainLeaf(f) && String(f.parentId) === 'P')?.color).toEqual(p.feature.color);
   });
 
   it('3500 年に形が変わる（同じ頂点で広がる）', () => {

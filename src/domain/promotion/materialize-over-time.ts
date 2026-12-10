@@ -61,6 +61,7 @@ import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { findMidEdgeContact, stageMayComeFromMidEdge, type MidEdgeContact } from './mid-edge-contact';
 import {
   buildDirectDomainForLeaf,
+  directDomainLookOf,
   directDomainShapeKey,
   promoteFeature,
   type DirectDomainMintPorts,
@@ -481,6 +482,14 @@ export interface MaterializeOverTimeOptions {
    */
   readonly directDomainTemplate?: LeafFeature;
   /**
+   * **新しく作る直轄領の名前・色などを、区間ごとの末端ではなくこの末端から作る**（`directDomainLookOf`）。合体の
+   * 確定が、確定の年の置き場を渡す。所属変更の確定は、提案が確定の年の行き先から作った直轄領を
+   * `directDomainTemplate` に渡すので、置き場が後の年に改名・色を変えても直轄領は確定の年の名前・色のまま続く。
+   * 合体も同じにする（GPT の審査。渡さないと、後の年の区間が「<改名後の名前> 直轄領」になって所属変更と食い違った）。
+   * id は運ばない（採番する）。`directDomainTemplate` と使い回す直轄領の記録に負ける。
+   */
+  readonly directDomainLookSource?: LeafFeature;
+  /**
    * **使い回す直轄領を id で名指しする**（`reuseExistingDirectDomain` より先に見る）。所属変更の確定が、編集の
    * **前から** `targetId` の直轄領だったものを渡す。確定の途中の記録から探すと、いま `targetId` の下へ移した
    * 地物が別の上位領域の直轄領だった（印を持つ）とき、それを使い回す相手に選んで形を書き換えてしまう。
@@ -621,6 +630,9 @@ function materializeWithForcedSplits(
   // 区間ごとの型。使い回すときは、その区間の直前に効いていた直轄領の記録（`recordInEffectAt`）。
   const templateAt = (atTime: TimePoint): LeafFeature | undefined =>
     recordInEffectAt(reusedRecords, atTime, calendar) ?? options.directDomainTemplate;
+  // 型が無い区間の名前・色などの出どころ（`directDomainLookSource`）。無ければ区間ごとの末端から作る。
+  const lookFromSource =
+    options.directDomainLookSource === undefined ? undefined : directDomainLookOf(options.directDomainLookSource);
   // 使い回す直轄領が名前・色などを変えた記録の始まり。新しい区間をここでも割り、その年からの名前・色を残す（作り替えの
   // 範囲の中で変えていた記録を、区間の始まりの記録で上書きして消さない。B219 の審査 3 回目の 3）。
   const reusedChangeStarts = reusedRecords
@@ -756,7 +768,7 @@ function materializeWithForcedSplits(
           // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う
           // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
           const template = templateAt(atTime);
-          const source = template ?? result.directDomain;
+          const source = template ?? lookFromSource ?? result.directDomain;
           const attributes =
             namedFrom !== undefined && takesGivenName(atTime)
               ? withName(source.attributes, namedFrom.name)
