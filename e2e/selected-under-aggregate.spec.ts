@@ -109,8 +109,8 @@ test.describe('§D.6 規則 3 — 選んだ面は、必ず描く上位領域の�
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
 
       await openDepthOptions(page);
-      await page.getByRole('button', { name: '深さを上げる' }).click();
-      await expect(page.getByTestId('global-depth-readout')).toContainText('深さ: 1');
+      await page.getByTestId('global-depth-slider').fill('1');
+      await expect(page.getByTestId('global-depth-readout')).toContainText('1');
       await page.keyboard.press('Escape');
 
       await page.mouse.click(h.cx, h.cy);

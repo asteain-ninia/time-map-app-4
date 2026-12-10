@@ -21,7 +21,7 @@ import {
 } from '../../domain/persistence/fixtures';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
-import { createAggregateFeature, createLineFeature } from '../../domain/feature';
+import { createAggregateFeature, createLineFeature, withParentId } from '../../domain/feature';
 import { createCoordinate } from '../../domain/coordinate';
 import { createVertex } from '../../domain/vertex';
 import { asVertexId } from '../../domain/ids';
@@ -300,8 +300,8 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
       [asFeatureId('sen'), asFeatureId('sud')],
       { parentId: asFeatureId('fc') },
     );
-    const senChild = { ...sen.feature, parentId: asFeatureId('mali') } as Feature;
-    const sudChild = { ...sud.feature, parentId: asFeatureId('mali') } as Feature;
+    const senChild = withParentId(sen.feature, asFeatureId('mali'));
+    const sudChild = withParentId(sud.feature, asFeatureId('mali'));
     const anchor = createAnchor(
       asAnchorId('fc-anc'),
       createAnchorSnapshot(
