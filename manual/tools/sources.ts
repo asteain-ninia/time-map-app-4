@@ -5,25 +5,35 @@
 //
 // 取り寄せた物は信頼しないデータとして扱う: 置き場（既定は `manual/.cache/`。追跡しない）に置くだけで、
 // 実行はしない。JSON として読むのは呼び出し側。
+//
+// 大きな元データから見本に要る所だけを抜き出した物と、出典の地図からなぞった物は、`manual/data/` に追跡して
+// 置く（取り寄せ先の URL が無い）。読むときに同じく SHA-256 を照合する。作り方と出典は `manual/元データ.md`。
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** Natural Earth のベクターの版（GitHub の nvkelso/natural-earth-vector のタグ）。 */
 export const NATURAL_EARTH_TAG = 'v5.1.2';
 
 const NE_RAW = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${NATURAL_EARTH_TAG}/geojson`;
 
-export interface SourceDataset {
-  readonly url: string;
-  readonly sha256: string;
-  /** 置き場の中のファイル名。 */
-  readonly fileName: string;
-}
+/** 追跡している元データ（抜き出し・なぞった物）の置き場。 */
+export const TRACKED_DATA_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'data');
+
+export type SourceDataset =
+  /** 取り寄せる物。`fileName` は置き場の中のファイル名。 */
+  | { readonly kind: 'remote'; readonly url: string; readonly sha256: string; readonly fileName: string }
+  /** 追跡している物。`fileName` は `manual/data/` の中のファイル名。 */
+  | { readonly kind: 'tracked'; readonly sha256: string; readonly fileName: string };
 
 function ne(name: string, sha256: string): SourceDataset {
-  return { url: `${NE_RAW}/${name}.geojson`, sha256, fileName: `ne-${NATURAL_EARTH_TAG}-${name}.geojson` };
+  return { kind: 'remote', url: `${NE_RAW}/${name}.geojson`, sha256, fileName: `ne-${NATURAL_EARTH_TAG}-${name}.geojson` };
+}
+
+function tracked(fileName: string, sha256: string): SourceDataset {
+  return { kind: 'tracked', sha256, fileName };
 }
 
 /** 見本の定義の `sources` が名指しできるデータ。鍵は Natural Earth のファイル名から拡張子を除いたもの。 */
@@ -37,6 +47,22 @@ export const DATASETS = {
   ne_50m_lakes: ne('ne_50m_lakes', 'd350b75978b26fe839b797c2c529b2fb8f47fb3983c03f4964e36d5df9378a52'),
   ne_10m_lakes_historic: ne('ne_10m_lakes_historic', '43913ce0f5c18fe4d551d628b836af0da59ba193631767b5012a7f97b6a5b615'),
   ne_10m_populated_places_simple: ne('ne_10m_populated_places_simple', 'fd3fa867a320cbd5c5b6bb5bc550afeec2939fb2cef688e508007282a55ac42f'),
+  /** Cliopatria v0.2.2 のポーランド・リトアニア共和国（1769〜1771 年の行）。作り方は `cliopatria-poland.py`。 */
+  cliopatria_plc_1771: tracked('cliopatria-v0.2.2-plc-1771.geojson', 'cc79eaed3c8cf36658778866208e446401188c3a8fe69358371401548dae2a70'),
+  /**
+   * 見本 17 の 1922〜1969 年のクウェートと中立地帯。Natural Earth のクウェートと、Commons の地図（パブリックドメイン）
+   * を重ね合わせて写した中立地帯から組んだ。作り方は `neutral-zone.py`。
+   */
+  kuwait_neutral_zone_1922: tracked('kuwait-neutral-zone-1922.geojson', '536257356b065bd541ecaa11829fb92572266b91f07781117d1403c3f105484c'),
+  /** 見本 15 のベルリンの壁の線（ベルリン州の 1989 年の壁の位置から。作り方は `berlin-wall.py`）。 */
+  berlin_wall_1989: tracked('berlin-wall-1989.geojson', '78e2c721ffa37069164c849df648e144710d4edf6e8dabe3e6d57e776e684071'),
+  // 係争地の見本（20- から）が使う層。
+  ne_10m_admin_0_disputed_areas: ne('ne_10m_admin_0_disputed_areas', '9cafef8b7dfb6b164dc58f218f981f4ace9f716f6c03795d4c62d1ac9f3d50f5'),
+  ne_10m_admin_0_boundary_lines_land: ne('ne_10m_admin_0_boundary_lines_land', '74d9c16229c095fde65943a9919e337682f044bcebccb120764f38edf3b70f4a'),
+  ne_10m_admin_0_boundary_lines_disputed_areas: ne(
+    'ne_10m_admin_0_boundary_lines_disputed_areas',
+    '69f19da764e6982b43aebae4b1a356ffe74c33f2a3cdb462637c0ba8e969c30b',
+  ),
 } as const satisfies Record<string, SourceDataset>;
 
 export type DatasetKey = keyof typeof DATASETS;
@@ -49,11 +75,25 @@ export function sha256Hex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/** 追跡している元データを読み、SHA-256 を照合する。違えば例外を投げる。 */
+export function readTrackedDataset(ds: Extract<SourceDataset, { kind: 'tracked' }>, dataDir: string = TRACKED_DATA_DIR): Uint8Array {
+  const path = join(dataDir, ds.fileName);
+  if (!existsSync(path)) throw new Error(`${path} が無い（追跡している元データ）`);
+  const bytes = readFileSync(path);
+  const got = sha256Hex(bytes);
+  if (got !== ds.sha256) {
+    throw new Error(`${path} の SHA-256 が記録と違う（記録 ${ds.sha256}、実物 ${got}）。作り直したなら sources.ts と元データ.md の値も直す`);
+  }
+  return bytes;
+}
+
 /**
- * データを置き場から読む。無ければ取り寄せて置く。どちらでも SHA-256 を照合し、違えば例外を投げる。
+ * データを読む。追跡している物は `manual/data/` から読む。取り寄せる物は置き場から読み、無ければ取り寄せて置く。
+ * どれも SHA-256 を照合し、違えば例外を投げる。
  */
 export async function ensureDataset(key: DatasetKey, cacheDir: string): Promise<Uint8Array> {
-  const ds = DATASETS[key];
+  const ds: SourceDataset = DATASETS[key];
+  if (ds.kind === 'tracked') return readTrackedDataset(ds);
   const path = join(cacheDir, ds.fileName);
   let bytes: Uint8Array;
   if (existsSync(path)) {

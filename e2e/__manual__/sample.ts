@@ -263,6 +263,20 @@ export function featuresAtYear(project: DomainProject, year: number): Feature[] 
   return featuresAt(project, timePointYear(year));
 }
 
+/** その年に居る地物 1 つ（居なければ落とす）。 */
+export function featureAtYear(project: DomainProject, year: number, id: string): Feature {
+  const found = featuresAtYear(project, year).find((f) => String(f.id) === id);
+  if (found === undefined) throw new Error(`${String(year)} 年に ${id} が居ない`);
+  return found;
+}
+
+/** その地物の歴史の錨の［始まりの年, 終わりの年（終わりが空なら null）］の並び。 */
+export function anchorSpans(project: DomainProject, id: string): [number, number | null][] {
+  const history = project.histories.find((h) => String(h.featureId) === id);
+  if (history === undefined) throw new Error(`${id} の歴史が無い`);
+  return history.series.entries.map((e) => [e.start.year, e.end === null ? null : e.end.year]);
+}
+
 /** その年の最上位の地物の id（その年に居ない上位領域を指す記録は最上位と読む）。整列して返す。 */
 export function topLevelIdsAtYear(project: DomainProject, year: number): string[] {
   const features = featuresAtYear(project, year);
@@ -284,18 +298,43 @@ export function childIdsAtYear(project: DomainProject, year: number, parent: Fea
 }
 
 /**
+ * その年の形だけの要約（頂点の座標と、面ごとの輪の頂点の並び）。名前・種別・上位領域が変わる年どうしで、
+ * 形が変わっていないことを比べるのに使う。
+ */
+export function shapeDigest(project: DomainProject, year: number): string {
+  const rings = featuresAt(project, timePointYear(year))
+    .flatMap((f) => (f.kind === 'leaf' ? [[String(f.id), f.shape] as const] : []))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  return JSON.stringify({ vertices: vertexRows(project, year), rings }, digestReplacer);
+}
+
+/**
+ * その年の頂点の座標だけの要約。地物の値（作業メモや名前）が変わる年どうしで、頂点の位置が変わっていない
+ * ことを比べるのに使う。
+ */
+export function vertexDigest(project: DomainProject, year: number): string {
+  return JSON.stringify(vertexRows(project, year));
+}
+
+/**
  * その年の姿の要約（居る地物の全部の値と、その年の頂点の座標）。2 つのファイルで同じ年の要約が等しければ、
  * その年の地図と一覧は同じに見える。Map と Set は鍵で整列して並べる。
  */
 export function yearDigest(project: DomainProject, year: number): string {
-  const time = timePointYear(year);
-  const features = [...featuresAt(project, time)].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const vertices = [...verticesAt(project, time).byId.values()]
+  const features = [...featuresAt(project, timePointYear(year))].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  return JSON.stringify({ features, vertices: vertexRows(project, year) }, digestReplacer);
+}
+
+/** その年の頂点の id と座標（id の順）。 */
+function vertexRows(project: DomainProject, year: number): (readonly [string, number, number])[] {
+  return [...verticesAt(project, timePointYear(year)).byId.values()]
     .map((v) => [String(v.id), v.coordinate.lon, v.coordinate.lat] as const)
     .sort((a, b) => a[0].localeCompare(b[0]));
-  return JSON.stringify({ features, vertices }, (_key, value: unknown) => {
-    if (value instanceof Map) return [...value.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-    if (value instanceof Set) return [...value.values()].map(String).sort();
-    return value;
-  });
+}
+
+/** 要約の JSON で、Map と Set を鍵で整列して並べる。 */
+function digestReplacer(_key: string, value: unknown): unknown {
+  if (value instanceof Map) return [...value.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  if (value instanceof Set) return [...value.values()].map(String).sort();
+  return value;
 }

@@ -9,7 +9,10 @@
 //   錨 1 つ。集約地物は、下位領域の始まり・終わりの年ごとに錨を分け、各錨の下位領域の一覧をその年に居る
 //   下位領域にする。
 // - 色: 面は自動配色の計画（`computeColorPlan`）でパレットの色にする（パレットに無い色だと、後の年で何かを
-//   消したときに塗り直されて錨が増える。現状.md の B178）。
+//   消したときに塗り直されて錨が増える。現状.md の B178）。自動配色は同じ上位領域の下の隣だけを塗り分けるので、
+//   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。線情報と点情報は
+//   全部決まった色（`LINE_POINT_FILL_COLOR` と `LINE_POINT_SELECTED_COLOR`。下絵のどの色からも浮く色）で、
+//   定義では名指ししない。
 // - プロジェクトの土台: 新規作成と同じ `buildEmptyProject`。下絵はベースマップの差し替えと同じ参照
 //   （`assets/basemap.img`）にする。プリセットの参照のままだと出界図が映る。
 //
@@ -61,7 +64,7 @@ import { REPLACED_BASEMAP_SOURCE } from '../../src/ui/file-ops/basemap-replace';
 import { buildEmptyProject } from '../../src/ui/file-ops/save-context';
 
 import type { SampleDefinition, SampleFeature, SamplePart } from './definition';
-import { pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, type LonLatPolygon } from './geojson';
+import { linesOf, pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, type LonLatPolygon, type LonLatRing } from './geojson';
 
 /**
  * 全周する輪（南極大陸のように、1 本の輪が経度 -180 と +180 の両方に頂点を持つ形）で、+180 の頂点を西へ
@@ -74,6 +77,19 @@ export const FULL_WRAP_NUDGE_DEG = 1e-5;
 const BORDER_COLOR = '#0d47a1';
 /** 集約地物の色（所属変更で新しい上位領域を作るときの既定と同じ。`src/domain/affiliation/proposal.ts`）。 */
 const AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '#666666');
+
+/**
+ * 線情報と点情報の色（マゼンタ）。アプリは線と点を、塗りの色（選んでいる間は選択中の色）1 色で描き、
+ * 文字も同じ色で書く。下絵（`manual/basemap/style.json` の海と第一〜第五分高面）のどの色からも浮く色にする。
+ * 面のパレットの色は使わない（1 色目の #4e79a7 は海の #556fb5 とほとんど同じで、線と点が消える）。
+ * 選んでいる間の色（シアン。描画の予備の選択色と同じ）は、アプリの規則（`deriveSelectedColor`）で導かずに
+ * 決める。導くと #ff5cff になり、選ぶ前と見分けにくい（CIEDE2000 で 6.4）。
+ * 下絵の 6 色との差と、選ぶ前と選んでいる間の差（どれも CIEDE2000 で 25 以上）は line-point-color.test.ts が
+ * 確かめる。
+ */
+export const LINE_POINT_FILL_COLOR = '#ff00ff';
+export const LINE_POINT_SELECTED_COLOR = '#00e5ff';
+const LINE_POINT_COLOR: ColorInfo = createColorInfo(true, LINE_POINT_FILL_COLOR, LINE_POINT_SELECTED_COLOR, BORDER_COLOR);
 
 /** 組み立ての途中で起きたこと（断るほどではないが、報告に出すもの）。 */
 export interface BuildLog {
@@ -123,13 +139,13 @@ function dropRepeats(mp: GeoMultiPolygon): GeoMultiPolygon {
  */
 function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collections: Collections, log: BuildLog): GeoMultiPolygon {
   const label = `${feature.id}（${feature.name}）`;
-  const groups: LonLatPolygon[][] = feature.parts.map((part) =>
-    omitPolygons(
-      selectFeatures(collectionOf(collections, part), part).flatMap((f) => polygonsOf(f, label)),
-      part,
-      label,
-    ),
-  );
+  // 1 つの元が地物を 2 つ以上選んだとき（where の値の配列）は、地物ごとに和を取る（隣り合う州の境や、州の穴に
+  // 入った州を消すため）。omit は元が選んだ多角形の全部に当てる。
+  const groups: LonLatPolygon[][] = feature.parts.flatMap((part) => {
+    const perFeature = selectFeatures(collectionOf(collections, part), part).map((f) => polygonsOf(f, label));
+    const kept = new Set(omitPolygons(perFeature.flat(), part, label));
+    return perFeature.map((polys) => polys.filter((p) => kept.has(p))).filter((polys) => polys.length > 0);
+  });
   const all = groups.flat();
   const touchesPlus = all.some((p) => polygonLons(p).includes(180) && !polygonLons(p).includes(-180));
   const touchesMinus = all.some((p) => polygonLons(p).includes(-180) && !polygonLons(p).includes(180));
@@ -202,11 +218,62 @@ function collectionOf(collections: Collections, part: SamplePart): GeoJsonCollec
   return c;
 }
 
+/**
+ * 線の部品を端どうしでつなぎ、1 本の道にする。端の座標がちょうど一致する所だけをつなぐ（許容値は持たない）。
+ * 1 本の道にならない形（離れた部品が残る・3 つ以上の部品が 1 点で会う・輪になる）は断る。
+ * 道は、部品の並びで先に出る端から始まる。
+ */
+export function chainLineParts(parts: readonly LonLatRing[], label: string): (readonly [number, number])[] {
+  const key = (c: readonly [number, number]): string => `${c[0]},${c[1]}`;
+  const pieces = parts
+    .map((p) => p.filter((c, i) => i === 0 || c[0] !== p[i - 1]![0] || c[1] !== p[i - 1]![1]))
+    .filter((p) => p.length >= 2);
+  if (pieces.length === 0) throw new SampleBuildError(`${label}: 線の部品が無い`);
+  // 端の座標 → その端を持つ部品（部品の番号と、先頭か末尾か）
+  const ends = new Map<string, { piece: number; atStart: boolean }[]>();
+  pieces.forEach((p, i) => {
+    for (const [c, atStart] of [[p[0]!, true], [p[p.length - 1]!, false]] as const) {
+      const k = key(c);
+      const l = ends.get(k);
+      if (l === undefined) ends.set(k, [{ piece: i, atStart }]);
+      else l.push({ piece: i, atStart });
+    }
+  });
+  for (const [k, l] of ends) {
+    if (l.length > 2) throw new SampleBuildError(`${label}: ${l.length} つの部品が点 ${k} で会う（枝分かれする線は 1 本の道にできない）`);
+  }
+  const loose = [...ends.entries()].filter(([, l]) => l.length === 1);
+  if (loose.length === 0) throw new SampleBuildError(`${label}: 部品が輪になる（同じ点を 2 回通る線は作れない。FR-32）`);
+  if (loose.length > 2) throw new SampleBuildError(`${label}: 部品がつながらない（端が ${loose.length} つある）`);
+
+  const used = new Set<number>();
+  const out: (readonly [number, number])[] = [];
+  let at = loose[0]![0];
+  for (;;) {
+    const next = ends.get(at)!.find((e) => !used.has(e.piece));
+    if (next === undefined) break;
+    used.add(next.piece);
+    const p = next.atStart ? pieces[next.piece]! : [...pieces[next.piece]!].reverse();
+    out.push(...(out.length === 0 ? p : p.slice(1)));
+    at = key(p[p.length - 1]!);
+  }
+  if (used.size !== pieces.length) throw new SampleBuildError(`${label}: 部品がつながらない（${pieces.length - used.size} 個が離れている）`);
+  return out;
+}
+
 /** 線の経路を刻み、目盛りに揃える。辺は `stepDeg` 以下、かつ経度差 180 度未満にする。 */
-function linePath(feature: Extract<SampleFeature, { kind: 'line' }>): WorldCoordinate[] {
+function linePath(feature: Extract<SampleFeature, { kind: 'line' }>, collections: Collections): WorldCoordinate[] {
+  const label = `${feature.id}（${feature.name}）`;
   const step = Math.min(feature.stepDeg ?? Number.POSITIVE_INFINITY, LONG_EDGE_FILL_STEP_DEG);
   const out: WorldCoordinate[] = [];
-  const pts = feature.path.map(toCoord);
+  const raw =
+    feature.parts !== undefined
+      ? chainLineParts(
+          feature.parts.flatMap((part) => selectFeatures(collectionOf(collections, part), part).flatMap((f) => linesOf(f, label))),
+          label,
+        )
+      : (feature.path ?? []);
+  const pts = raw.map(toCoord);
   pts.forEach((a, i) => {
     out.push(a);
     const b = pts[i + 1];
@@ -271,7 +338,8 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
   const built = new Map<string, { feature: Feature; vertices: Vertex[] }>();
 
   const attrs = (f: SampleFeature) => createBasicAttributes(f.name, f.from, f.to ?? DECORATIVE_OPEN_END_YEAR);
-  const placeholder = createColorInfo(true, colorAtIndex(DEFAULT_PALETTE, 0), deriveSelectedColor(colorAtIndex(DEFAULT_PALETTE, 0)), BORDER_COLOR);
+  // 面の仮の色（下で自動配色の計画か `colorIndex` の色に置き換える）。
+  const areaPlaceholder = createColorInfo(true, colorAtIndex(DEFAULT_PALETTE, 0), deriveSelectedColor(colorAtIndex(DEFAULT_PALETTE, 0)), BORDER_COLOR);
 
   for (const f of def.features) {
     const id = asFeatureId(f.id);
@@ -296,7 +364,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
         }
         vertices = [...shape.vertices];
         areaVertices.push(...vertices);
-        feature = createLeafFeature(id, attrs(f), placeholder, shape.shape);
+        feature = createLeafFeature(id, attrs(f), areaPlaceholder, shape.shape);
         break;
       }
       case 'point': {
@@ -311,11 +379,11 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
         }
         const v = createVertex(ids.nextVertexId(), storedCoordinate(toCoord(lonLat)));
         vertices = [v];
-        feature = createPointFeature(id, attrs(f), placeholder, v.id);
+        feature = createPointFeature(id, attrs(f), LINE_POINT_COLOR, v.id);
         break;
       }
       case 'line': {
-        const path = linePath(f);
+        const path = linePath(f, collections);
         const seen = new Set<VertexId>();
         const vids: VertexId[] = [];
         for (const c of path) {
@@ -330,7 +398,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
           vids.push(v.id);
           vertices.push(v);
         }
-        feature = createLineFeature(id, attrs(f), placeholder, vids);
+        feature = createLineFeature(id, attrs(f), LINE_POINT_COLOR, vids);
         break;
       }
     }
@@ -349,7 +417,12 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
     const b = built.get(f.id)!;
     let feature = b.feature;
     const p = plan.get(feature.id);
-    if (p !== undefined) feature = { ...feature, color: createColorInfo(true, p.fillColor, p.selectedColor, BORDER_COLOR) };
+    if (f.kind === 'area' && f.colorIndex !== undefined) {
+      const fill = colorAtIndex(DEFAULT_PALETTE, f.colorIndex);
+      feature = { ...feature, color: createColorInfo(true, fill, deriveSelectedColor(fill), BORDER_COLOR) };
+    } else if (p !== undefined) {
+      feature = { ...feature, color: createColorInfo(true, p.fillColor, p.selectedColor, BORDER_COLOR) };
+    }
     const end = f.to === undefined ? null : timePointYear(f.to);
     if (feature.kind === FEATURE_KIND.Aggregate) {
       // 集約地物は、下位領域の顔ぶれが変わる年ごとに錨を分ける（錨に載る下位領域の一覧が、その年に居る

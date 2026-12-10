@@ -24,6 +24,7 @@ import { verticesAt } from '../../src/ui/live-lookup';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { recordScenario } from './recorder';
 import {
+  anchorSpans,
   expectSampleFileClean,
   featuresAtYear,
   frameMapAt,
@@ -57,13 +58,6 @@ const KANSAI = { lon: 135.75, lat: 34.8 } as const;
 const KANSAI_PX_PER_DEG = 250;
 /** 1869 年に地図の真ん中へ引いてくる所（京都と東京の間）。 */
 const KYOTO_TOKYO_MIDDLE = { lon: 137.75, lat: 35.35 } as const;
-
-/** その地物の歴史の錨の [始まりの年, 終わりの年（続くなら null）] の並び。 */
-function spans(project: DomainProject, id: string): [number, number | null][] {
-  const history = project.histories.find((h) => String(h.featureId) === id);
-  if (history === undefined) throw new Error(`${id} の歴史が無い`);
-  return history.series.entries.map((e) => [e.start.year, e.end === null ? null : e.end.year]);
-}
 
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
@@ -204,11 +198,11 @@ recordScenario(SAMPLE_ID, {
     // 地物は 7 つ（始まりの 6 つと東京）。
     expect(saved.histories).toHaveLength(7);
     // 平城京は 710〜740 年と 745〜784 年（740〜745 年は途切れる）。平安京は 794〜1869 年。
-    expect(spans(saved, HEIJO.id)).toEqual([
+    expect(anchorSpans(saved, HEIJO.id)).toEqual([
       [710, BREAK],
       [RETURN, HEIJO_END],
     ]);
-    expect(spans(saved, HEIAN.id)).toEqual([[794, TOKYO_YEAR]]);
+    expect(anchorSpans(saved, HEIAN.id)).toEqual([[794, TOKYO_YEAR]]);
     for (const [year, present] of [
       [739, true],
       [BREAK, false],
@@ -224,7 +218,7 @@ recordScenario(SAMPLE_ID, {
     expect(tokyo, '東京の点').toBeDefined();
     expect(tokyo!.kindLabel).toBe(CAPITAL_KIND);
     expect(tokyo!.parentId).toBeUndefined();
-    expect(spans(saved, String(tokyo!.id))).toEqual([[TOKYO_YEAR, null]]);
+    expect(anchorSpans(saved, String(tokyo!.id))).toEqual([[TOKYO_YEAR, null]]);
     expect(featuresAtYear(saved, TOKYO_YEAR - 1).some((f) => f.id === tokyo!.id)).toBe(false);
     if (tokyo!.kind !== 'point') throw new Error('東京が点情報ではない');
     const at = verticesAt(saved, timePointYear(TOKYO_YEAR)).byId.get(tokyo!.vertexId)?.coordinate;

@@ -23,7 +23,8 @@
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createSeriesResolver, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { cutSeries, effectiveEnd, type TimeInterval } from '../affiliation/interval-edit';
-import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { liftGuestsOf } from '../affiliation/own-series';
+import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/apply-proposal';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
@@ -449,8 +450,9 @@ export function settlePartlyVanished(
  * `targetId` を全部の年から消した後の系列を組む（純粋）。対象がどこにも居なければ `null`
  * （取り消しの段を積まない ―― 教訓 5.24）。
  *
- * 1. 対象の錨に居候している子・孫を、全部の年ぶん自分の系列へ起こす（決定 (1)。60 州が
- *    丸ごと消えた件の直し）。
+ * 1. 対象の錨に居候している子・孫を、全部の年ぶん自分の系列へ移す（決定 (1)。60 州が
+ *    丸ごと消えた件の直し）。自分の系列を既に持つ居候（B238 の形）も、記録を自分の系列へまとめる
+ *    （`liftGuestsOf`）。
  * 2. 削除の掃除が結果を変えうる系列（{@link seriesInvolvedInDeletion}）の錨を、その開始時刻の
  *    束に載せて平らにし、U31 の削除（掃除＋連鎖剪定）を 1 回だけ走らせる。関わらない系列は
  *    束に載せない（B177。5,000 件 × 錨 10 本で、始まりの年ごとに全系列を束ねるのが確定の
@@ -471,11 +473,7 @@ export function deleteFeatureFromHistories(
   targetId: FeatureId,
   calendar: Calendar,
 ): HistoryDeletionOutcome | null {
-  const prepared = materializeOwnSeries(
-    histories,
-    residentFeatureIds(histories, targetId),
-    calendar,
-  ).histories;
+  const prepared = liftGuestsOf(histories, [targetId], calendar);
 
   const swept = sweepTargetFromHistories(
     prepared,
@@ -484,7 +482,10 @@ export function deleteFeatureFromHistories(
     calendar,
   );
   if (swept === null) return null;
-  const out = settlePartlyVanished(prepared, swept, targetId, calendar);
+  // 掃除が上位領域の存在しない年まで参照を外すのは削除の対象だけで、連鎖で消える集約地物は、その集約地物が居る
+  // 時刻の束の中でしか外れない。その集約地物が存在しない年の記録がそれを指して残ると、どの年にも存在しない上位
+  // 領域を指す壊れた所属になる（B191）ので、最後に確定の側と同じ 1 本で外す。
+  const out = scrubReferencesToVanished(prepared, settlePartlyVanished(prepared, swept, targetId, calendar));
 
   // 母集合は「起こした後」の系列の持ち主。居候から独立した子は消えたのではなく生き残る。
   const baselineIds = new Set<FeatureId>(prepared.map((h) => h.featureId));

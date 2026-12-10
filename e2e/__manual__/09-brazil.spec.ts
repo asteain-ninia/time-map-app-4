@@ -47,8 +47,10 @@ import { maxDeviationM, ringSelfCrosses, segmentsCross, thinPath, thinRing, type
 import { liveCamera, openDepthOptions, type WorldPos } from '../helpers';
 import { recordScenario, type ScenarioContext } from './recorder';
 import {
+  anchorSpans,
   childIdsAtYear,
   expectSampleFileClean,
+  featureAtYear,
   featuresAtYear,
   frameMapAt,
   openSample,
@@ -118,13 +120,6 @@ const CUT_VERTEX_CLEARANCE_M = 100;
 
 const asWorld = (p: LonLat): WorldPos => ({ lon: p[0], lat: p[1] });
 
-/** その年の地物（無ければ落とす）。 */
-function featureAt(project: DomainProject, year: number, id: string): Feature {
-  const found = featuresAtYear(project, year).find((f) => String(f.id) === id);
-  if (found === undefined) throw new Error(`${yearText(year)}に ${id} が居ない`);
-  return found;
-}
-
 /** 面の輪（種類ごと）の座標。 */
 function ringsAt(project: DomainProject, year: number, feature: Feature, kind: (typeof RING_KIND)[keyof typeof RING_KIND]): LonLat[][] {
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
@@ -166,12 +161,6 @@ function distanceToSegmentM(q: LonLat, a: LonLat, b: LonLat): number {
 /** 線分 a-b が、輪のどれかの辺と交わるか。 */
 function crossesRings(a: LonLat, b: LonLat, rings: readonly (readonly LonLat[])[]): boolean {
   return rings.some((ring) => ring.some((p, i) => segmentsCross(a, b, p, ring[(i + 1) % ring.length]!)));
-}
-
-function spans(project: DomainProject, id: string): [number, number | null][] {
-  const history = project.histories.find((h) => String(h.featureId) === id);
-  if (history === undefined) throw new Error(`${id} の歴史が無い`);
-  return history.series.entries.map((e) => [e.start.year, e.end === null ? null : e.end.year]);
 }
 
 /**
@@ -272,8 +261,8 @@ recordScenario(SAMPLE_ID, {
     await openSample(page, files, { sampleId: SAMPLE_ID, year: START });
     // 間引いた点が面の外へはみ出さないか、始まりのファイルに照らして確かめる。
     const pristine = readProjectFile(sampleStartIn(files, SAMPLE_ID).pristinePath);
-    const goias = ringsAt(pristine, START, featureAt(pristine, START, GOIAS), RING_KIND.Territory);
-    const matoGrosso = ringsAt(pristine, START, featureAt(pristine, START, MATO_GROSSO), RING_KIND.Territory);
+    const goias = ringsAt(pristine, START, featureAtYear(pristine, START, GOIAS), RING_KIND.Territory);
+    const matoGrosso = ringsAt(pristine, START, featureAtYear(pristine, START, MATO_GROSSO), RING_KIND.Territory);
     expect(DF_RING.points.length, '穴あけの点の数').toBeLessThanOrEqual(30);
     expect(ringSelfCrosses(DF_RING.points), '間引いた連邦直轄区の輪が自分と交わらない').toBe(false);
     for (const [i, p] of DF_RING.points.entries()) {
@@ -396,14 +385,14 @@ recordScenario(SAMPLE_ID, {
       [ms, MS_SPLIT, NEW_FEATURES.matoGrossoDoSul],
       [to, TO_SPLIT, NEW_FEATURES.tocantins],
     ] as const) {
-      expect(spans(saved, String(f.id)), `${value.name}の錨`).toEqual([[year, null]]);
+      expect(anchorSpans(saved, String(f.id)), `${value.name}の錨`).toEqual([[year, null]]);
       expect(f.kindLabel).toBe(value.kind);
     }
     expect(childIdsAtYear(saved, TO_SPLIT, asFeatureId(BRAZIL))).toEqual([GOIAS, MATO_GROSSO, String(df.id), String(ms.id), String(to.id)].sort());
     // 首都の点: 1950 年はリオデジャネイロ、1960 年はブラジリア（引いた先は経度・緯度から計算するので、ほぼその座標ちょうどになる）。
-    expect(spans(saved, CAPITAL).map((s) => s[0])).toEqual([START, CAPITAL_MOVED]);
+    expect(anchorSpans(saved, CAPITAL).map((s) => s[0])).toEqual([START, CAPITAL_MOVED]);
     const capitalAt = (year: number) => {
-      const f = featureAt(saved, year, CAPITAL);
+      const f = featureAtYear(saved, year, CAPITAL);
       if (f.kind !== FEATURE_KIND.Point) throw new Error('首都が点情報ではない');
       return verticesAt(saved, timePointYear(year)).byId.get(f.vertexId)!.coordinate;
     };
@@ -414,7 +403,7 @@ recordScenario(SAMPLE_ID, {
     expect(dfRing).toHaveLength(1);
     expect(dfRing[0]).toHaveLength(DF_RING.points.length);
     const key = (p: LonLat): string => `${p[0].toFixed(9)},${p[1].toFixed(9)}`;
-    const holes = ringsAt(saved, CAPITAL_MOVED, featureAt(saved, CAPITAL_MOVED, GOIAS), RING_KIND.Hole);
+    const holes = ringsAt(saved, CAPITAL_MOVED, featureAtYear(saved, CAPITAL_MOVED, GOIAS), RING_KIND.Hole);
     expect(holes).toHaveLength(1);
     expect(holes[0]!.map(key).sort(), 'ゴイアスの穴と連邦直轄区が同じ位置').toEqual(dfRing[0]!.map(key).sort());
     const dfDeviation = Math.max(
@@ -448,14 +437,14 @@ recordScenario(SAMPLE_ID, {
         endOffsetsM: [distanceToSegmentM(atFirst!, first, first), distanceToSegmentM(atLast!, last, last)],
       };
     };
-    const msSeam = seam(MS_SPLIT, featureAt(saved, MS_SPLIT, MATO_GROSSO), ms, CUTS[0]!);
-    const toSeam = seam(TO_SPLIT, featureAt(saved, TO_SPLIT, GOIAS), to, CUTS[1]!);
+    const msSeam = seam(MS_SPLIT, featureAtYear(saved, MS_SPLIT, MATO_GROSSO), ms, CUTS[0]!);
+    const toSeam = seam(TO_SPLIT, featureAtYear(saved, TO_SPLIT, GOIAS), to, CUTS[1]!);
     // 元の地物が残ったのは北（マットグロッソ）と南（ゴイアス）の片。
     const meanLat = (rings: LonLat[][]) => rings[0]!.reduce((s, p) => s + p[1], 0) / rings[0]!.length;
-    expect(meanLat(ringsAt(saved, MS_SPLIT, featureAt(saved, MS_SPLIT, MATO_GROSSO), RING_KIND.Territory))).toBeGreaterThan(
+    expect(meanLat(ringsAt(saved, MS_SPLIT, featureAtYear(saved, MS_SPLIT, MATO_GROSSO), RING_KIND.Territory))).toBeGreaterThan(
       meanLat(ringsAt(saved, MS_SPLIT, ms, RING_KIND.Territory)),
     );
-    expect(meanLat(ringsAt(saved, TO_SPLIT, featureAt(saved, TO_SPLIT, GOIAS), RING_KIND.Territory))).toBeLessThan(
+    expect(meanLat(ringsAt(saved, TO_SPLIT, featureAtYear(saved, TO_SPLIT, GOIAS), RING_KIND.Territory))).toBeLessThan(
       meanLat(ringsAt(saved, TO_SPLIT, to, RING_KIND.Territory)),
     );
     // 1950 年は始まりのファイルと同じ。

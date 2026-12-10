@@ -85,6 +85,27 @@ export function ringNestingRestrictedSyntax() {
   ];
 }
 
+// ---- §5.44 面積・長さ・距離の写しを作らない（B325） ----
+
+/** 面積・線の長さ・距離を測る唯一の置き場。ここだけが同じ名前を定義できる。 */
+export const GEODESY_OWNER_FILE = 'src/domain/geo/geodesy.ts';
+
+/**
+ * ESLint の no-restricted-syntax に渡す条件。測り方の写しを、測地の関数の名前で止める
+ * （刃物の片の面積に `multiPolygonAreaKm2` の写しが残っていて、面積を球の上で測る形に直すときに
+ * 取り残されかけた。B325）。
+ */
+export function geodesyRestrictedSyntax() {
+  const message =
+    '面積・長さ・距離は src/domain/geo/geodesy.ts の関数を使い、写しを作らない（開発ガイド §5.44）';
+  const names =
+    '/^(ringAreaKm2|polygonAreaKm2|shapeAreaKm2|multiPolygonAreaKm2|lineLengthKm|equirectangularDistanceKm|greatCircleDistanceKm)$/';
+  return [
+    { selector: `FunctionDeclaration[id.name=${names}]`, message },
+    { selector: `VariableDeclarator[id.name=${names}]`, message },
+  ];
+}
+
 /**
  * React の `onWheel` の禁止（§5.81）。React は root へ passive で張るので、中の
  * `preventDefault()` は効かず、コンソールにエラーが出る。

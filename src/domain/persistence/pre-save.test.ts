@@ -98,7 +98,7 @@ describe('checkBeforeSave — 開き直すと地物が失われる形を保存�
     expect(checkBeforeSave(project, calendar)).toEqual([]);
   });
 
-  it('親が **別の年にだけ** 居るなら止めずに聞く（年をまたぐ食い違い。B67 / GPT #4）', () => {
+  it('親が **別の年にだけ** 居る（その年は存在しない）なら、止めも聞きもしない（その年は最上位と読む。B191）', () => {
     // 親 agg は 1200 年から。子 a は 1000 年から agg を指している（1000〜1200 年は居ない親）。
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const agg = aggregate('agg', ['a']);
@@ -113,27 +113,7 @@ describe('checkBeforeSave — 開き直すと地物が失われる形を保存�
       },
       historyOf('a', [a.feature], a.vertices),
     ]);
-    const problems = checkBeforeSave(project, calendar);
-    expect(problems).toEqual([
-      {
-        kind: PRE_SAVE_PROBLEM.ParentAbsentThatYear,
-        featureId: fid('a'),
-        parentId: fid('agg'),
-        atTime: timePointYear(1000),
-      },
-    ]);
-    expect(problems.some(isBlockingPreSaveProblem)).toBe(false);
-    // 止める文は出ない（行き止まりにしない）。聞く板の文は名前と年で言う。
-    expect(preSaveBlockMessage(problems, () => undefined)).toBeNull();
-    const lines = preSaveConfirmLines(
-      problems,
-      (id) => (id === fid('a') ? '南ケナ州' : id === fid('agg') ? 'デーレ共和国' : undefined),
-      (at) => `${String(at.year)}年`,
-    );
-    // 次に開いたときに既定の修復が何をするかまで言う（手直し 3 回目 1-3）。
-    expect(lines).toEqual([
-      '「南ケナ州」は1000年に、その年には存在しない上位領域「デーレ共和国」を指しています → 次に開くと、上位領域が存在しない年の間だけ最上位にします',
-    ]);
+    expect(checkBeforeSave(project, calendar)).toEqual([]);
   });
 
   it('集約地物の下位領域の一覧がその年の所属と食い違うなら聞く（子が先に終わった形。バグ狩り §3）', () => {

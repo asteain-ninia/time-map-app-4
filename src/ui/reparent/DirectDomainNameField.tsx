@@ -9,7 +9,10 @@
 // 出し、付けた名前はその年からの改名になる（B219。所有者の答え 2026-11-22）。空欄なら既定の名前（新しく作るなら
 // 「<元名> 直轄領」、使い回すならその直轄領のこの年の名前）を使う。
 
+import { useCallback, useState } from 'react';
+
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
+import type { FeatureId } from '../../domain/ids';
 
 import { REPARENT_STRINGS } from './strings';
 
@@ -26,6 +29,24 @@ export function directDomainPreviewLine(preview: DirectDomainPreview, typed: str
     return REPARENT_STRINGS.previewDirectDomainReuse(preview.ownerName, preview.defaultName);
   }
   return REPARENT_STRINGS.previewDirectDomainReuseRename(preview.ownerName, preview.defaultName, name);
+}
+
+/**
+ * 欄の値（2 つの板が共有する）。入れた名前は、入れたときの直轄領の持ち主（行き先の末端）に結び付けて持つ。
+ * 行き先を別の地物に選び直すと欄は空（その地物の既定の名前）に戻り、前の地物のために入れた名前を確定へ渡さない
+ * （お手紙 2026-12-10 の指摘 4。進め役の仮決定）。欄が出ていない（`preview` が null）ときの値も空。
+ */
+export function useDirectDomainName(preview: DirectDomainPreview | null): readonly [string, (value: string) => void] {
+  const [typed, setTyped] = useState<{ readonly ownerId: FeatureId; readonly value: string } | null>(null);
+  const ownerId = preview?.ownerId;
+  const value = ownerId !== undefined && typed?.ownerId === ownerId ? typed.value : '';
+  const setValue = useCallback(
+    (next: string) => {
+      if (ownerId !== undefined) setTyped({ ownerId, value: next });
+    },
+    [ownerId],
+  );
+  return [value, setValue];
 }
 
 /** 欄に入れた名前を確定へ渡す形（空なら渡さない。確定は既定の名前を使う）。 */

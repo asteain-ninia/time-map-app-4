@@ -21,6 +21,10 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 import { createLiveKnifeBinding, type DomainRoot } from './consistency-binding';
+import { createGeoParams } from '../domain/geo/geo-params';
+
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
@@ -81,7 +85,7 @@ describe('分けるの新しい片は、使い回した元の頂点が後の年�
       target,
       store: store.byId,
       result,
-      choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+      choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
       nonInherited: { attributes: createBasicAttributes('新しい片', 2000, 9999), color: COLOR },
       ids: {
         nextFeatureId: () => asFeatureId(`piece-${String((n += 1))}`),

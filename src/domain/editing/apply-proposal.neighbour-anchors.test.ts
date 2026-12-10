@@ -38,6 +38,10 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { createVertexReuseCheck } from '../vertex-reuse';
 import { applyMergeProposal, applySplitProposal } from './apply-proposal';
+import { createGeoParams } from '../geo/geo-params';
+
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
@@ -112,7 +116,7 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
     target: feature,
     store: store.byId,
     result,
-    choice: createInheritanceChoiceAt(largestPieceIndex(result)),
+    choice: createInheritanceChoiceAt(largestPieceIndex(result, KNIFE_TEST_GEO)),
     nonInherited: { attributes: createBasicAttributes('新しい片', year, 3000), color: COLOR },
     ids: freshIdPorts(),
     reusable: createVertexReuseCheck(root.histories, timePointYear(year), CAL),

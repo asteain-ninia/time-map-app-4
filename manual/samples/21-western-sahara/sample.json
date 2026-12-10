@@ -1,0 +1,94 @@
+{
+  "id": "21-western-sahara",
+  "title": "西サハラの停戦（1991 年）",
+  "projectName": "見本 21 西サハラ",
+  "timeline": { "min": 1970, "max": 2030 },
+  "sources": {
+    "disputed": "ne_10m_admin_0_disputed_areas",
+    "land": "ne_10m_admin_0_boundary_lines_land"
+  },
+  "features": [
+    {
+      "kind": "aggregate",
+      "id": "western-sahara",
+      "name": "西サハラ",
+      "kindLabel": "係争地",
+      "from": 1991,
+      "memo": "国連は「非自治地域」とする。モロッコも、サハラ・アラブ民主共和国（ポリサリオ戦線）も、全体を自分の領土だと主張する。この見本では、どちらの国の下にも入れず、係争地そのものを上位領域にして、下を実効支配で分ける。"
+    },
+    {
+      "kind": "area",
+      "id": "west-of-berm",
+      "name": "砂の壁の西",
+      "kindLabel": "実効支配の区域",
+      "parent": "western-sahara",
+      "from": 1991,
+      "memo": "実効支配: モロッコ（海岸のほぼ全部を含む）。モロッコは「南部諸州」と呼ぶ。サハラ・アラブ民主共和国も、全体を自分の領土だと主張する。",
+      "parts": [{ "source": "disputed", "where": { "BRK_A3": "B19" } }]
+    },
+    {
+      "kind": "area",
+      "id": "east-of-berm",
+      "name": "砂の壁の東",
+      "kindLabel": "実効支配の区域",
+      "parent": "western-sahara",
+      "from": 1991,
+      "memo": "実効支配: ポリサリオ戦線。ポリサリオ戦線は「自由地帯」「解放区」と呼び、モロッコは「緩衝地帯」と呼ぶ。国連は「砂の壁の東」と呼ぶ（この見本の名前はこれに合わせた）。",
+      "parts": [{ "source": "disputed", "where": { "BRK_A3": "B28" } }]
+    },
+    {
+      "kind": "line",
+      "id": "berm",
+      "name": "砂の壁",
+      "kindLabel": "停戦線",
+      "from": 1991,
+      "memo": "モロッコ軍が 1980 年から築き、1987-04-16 に工事を終えた土の壁（長さ約 2,700 km）。1991 年の停戦で、この線をはさんで両側が向き合う形になった。",
+      "parts": [{ "source": "land", "where": { "ne_id": [1746705351, 1746708721] } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "西サハラは国連の非自治地域。約 30% をポリサリオ戦線、残り約 70%（海岸のほぼ全部）をモロッコが押さえる（別の記事は約 80% と書く）",
+      "source": "Wikipedia 英語版「Western Sahara」: \"is a United Nations–designated non-self-governing territory in north-western Africa\"、\"Approximately 30% of Western Sahara ... is controlled by the Polisario Front and the remaining 70% (including almost all of the coast) is occupied by Morocco\"。Wikipedia 英語版「Western Sahara War」の情報欄: \"Morocco controls approximately 80% of the territory\"",
+      "url": "https://en.wikipedia.org/wiki/Western_Sahara"
+    },
+    {
+      "claim": "モロッコとサハラ・アラブ民主共和国は、どちらも西サハラの全体を自国の領土だと主張する",
+      "source": "Wikipedia 英語版「Free Zone (region)」: \"Both states claim the entirety of Western Sahara as their territory\"。Wikipedia 英語版「Madrid Accords」: モロッコは \"continues to claim Western Sahara as an integral part of its territory\"",
+      "url": "https://en.wikipedia.org/wiki/Free_Zone_(region)"
+    },
+    {
+      "claim": "砂の壁の東の呼び名: ポリサリオ戦線は「自由地帯」「解放区」、モロッコは「緩衝地帯」、国連は「砂の壁の東」",
+      "source": "Wikipedia 英語版「Free Zone (region)」: \"The Free Zone or Liberated Territories are terms used by the Polisario Front government\"、\"Morocco routinely refers to the Polisario-held region as a \\\"buffer zone\\\"\"、\"The UN calls it simply \\\"east of the Berm\\\"\"",
+      "url": "https://en.wikipedia.org/wiki/Free_Zone_(region)"
+    },
+    {
+      "claim": "砂の壁はモロッコ軍が 1980 年から築き、1987-04-16 に工事を終えた。長さ約 2,700 km。西のモロッコの押さえる区域と、東のポリサリオ戦線の押さえる区域を分ける。モロッコは西の側を「南部諸州」と呼ぶ",
+      "source": "Wikipedia 英語版「Moroccan Western Sahara Wall」: \"The fortifications were progressively built by Moroccan forces starting in 1980\"、\"with construction formally ending on 16 April 1987\"、\"an approximately 2,700 km-long (1,700 mi) berm running south to north through Western Sahara\"、\"It separates the Moroccan-occupied areas (the Southern Provinces) on the west from the Polisario-controlled areas\"",
+      "url": "https://en.wikipedia.org/wiki/Moroccan_Western_Sahara_Wall"
+    },
+    {
+      "claim": "1991 年 9 月に停戦（情報欄では 1991-09-06）。2020 年に停戦が破れて戦闘が始まった",
+      "source": "Wikipedia 英語版「Western Sahara War」: \"A cease-fire agreement was finally reached between the Polisario Front and Morocco in September 1991\"、（2020 年からの戦闘について）\"started with the breakdown of the 1991 ceasefire in 2020\"",
+      "url": "https://en.wikipedia.org/wiki/Western_Sahara_War"
+    },
+    {
+      "claim": "1975-11-14 のマドリード協定、1976-02-26 にスペインが撤退、1976-02-27 にサハラ・アラブ民主共和国の宣言、1976-04-14 の分割（北の 3 分の 2 をモロッコ、南の 3 分の 1 をモーリタニア）、1979-08-05 にモーリタニアが撤退し 1979-08-11 にモロッコが併合（この見本の始まりより前。地図には描かない）",
+      "source": "Wikipedia 英語版「Madrid Accords」: \"The agreement was signed in Madrid on November 14, 1975\"、\"On 26 February 1976, Spain informed the Secretary-General that as of that date it had terminated its presence\"、\"Morocco acquired the northern two-thirds of the territory, while Mauritania acquired the southern third\"。Wikipedia 英語版「Sahrawi Arab Democratic Republic」の情報欄: \"27 February 1976\"。Wikipedia 英語版「Tiris al-Gharbiyya」の情報欄: \"Partition of Spanish Sahara / 14 April 1976\"、\"Mauritania evacuates Western Tiris / 5 August 1979\"、\"Annexation of Western Tiris by Morocco / 11 August 1979\"",
+      "url": "https://en.wikipedia.org/wiki/Madrid_Accords"
+    },
+    {
+      "claim": "地図の形と線の出典: 面は Natural Earth v5.1.2 の ne_10m_admin_0_disputed_areas の BRK_A3 B19（NOTE_BRK \"Admin. by Morocco; Claimed by Western Sahara\"）と B28（\"Self admin.; Claimed by Morocco\"）。砂の壁は ne_10m_admin_0_boundary_lines_land の FEATURECLA \"Line of control (please verify)\" の ne_id 1746705351・1746708721",
+      "source": "Natural Earth v5.1.2（manual/元データ.md）",
+      "url": "https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson"
+    }
+  ],
+  "notes": [
+    "書き方の型: 係争地そのもの（西サハラ）を上位領域にし、その下を実効支配の区域で 2 つに分ける。どちらの区域も、主張する国（モロッコ・サハラ・アラブ民主共和国）の下には入れない。区域を国の下に入れる型（見本 20）と違い、係争地が 1 つのまとまりであることが一覧と地図に出る。そのかわり、モロッコの側の区域が「モロッコの一部」でもあることは表せない（上位領域は 1 つ）。",
+    "始まりの年は 1991 年（停戦の年）にした。1976〜1979 年のモロッコとモーリタニアの分割の線は、出典で引き方（座標か、緯線か）を確かめられず、Natural Earth にも無い。1980〜1987 年の砂の壁の工事の間、押さえる範囲は年ごとに変わったが、その形も無い。どちらも描かない（ページに書く）。",
+    "砂の壁は面の境と同じ座標の線情報として重ねる（面情報と線情報は頂点を共有しないので、境を動かしても線は付いて来ない）。線にした理由は、壁に名前・年・種別を持たせ、表示を切り替えられるようにするため。",
+    "停戦の破れた日は、出典の本文で年（2020 年）までしか確かめていない（2020-11-13 という日付は要約でしか見ていない＝要確認）。録画は年で操作するので、2020 年として扱う。",
+    "モロッコの区域の割合は記事で 70% と 80% の 2 通りある。作業メモには割合を書かない。",
+    "隣（モロッコ・モーリタニア・アルジェリア）は置かない。国の単位の層と係争地の層は層が違い、並べると重なる・頂点が一致しない。"
+  ]
+}

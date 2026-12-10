@@ -155,6 +155,16 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(raised), raised).ok).toBe(true);
   });
 
+  it('1 つの元が選んだ地物が 2 つ以上なら地物ごとに和を取り、穴に入った地物で穴を埋める', () => {
+    const c = collection(polygonFeature('A', [square(0, 0, 10, 10), square(4, 4, 6, 6)]), polygonFeature('H', [square(4, 4, 6, 6)]), polygonFeature('B', [square(10, 0, 20, 10)]));
+    const d = def([{ kind: 'area', id: 'u', name: '和', from: 1950, parts: [{ source: 's', where: { NAME: ['A', 'H', 'B'] } }] }]);
+    const { project, log } = buildSampleProject(d, { s: c });
+    const { feature } = leaf(project, 'u');
+    expect(feature.shape.rings.length).toBe(1);
+    expect(log.unioned).toEqual(['u']);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+  });
+
   it('終わりの年（to）を歴史の錨の終わりにし、読み直しても食い違い 0', () => {
     const d = def([
       { kind: 'aggregate', id: 'u', name: '連邦', from: 1950, to: 1960 },
