@@ -175,6 +175,11 @@ export interface FileCommandPorts {
    * あとで件数を知らせる（B58）。修復の知らせ（捨てた・残した）があれば、その後ろへ続ける。省略可。
    */
   readonly reportOwnSeriesMoved?: (count: number) => void;
+  /**
+   * 開くときに揃える形があったのに、どの年の見え方も変えずには揃えられなかったので揃えずに開いたら、反映のあとで
+   * 揃えなかった地物の数を知らせる（B58。その行は修復のダイアログに出ないので、黙って開かない）。省略可。
+   */
+  readonly reportOwnSeriesNotMoved?: (count: number) => void;
 }
 
 /** 反映のときに添える事情（増分 8D の手直し）。 */
@@ -228,6 +233,11 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   const auto = autoRepairOnLoad(ports.toProject(pre.parse), ports.calendar);
   const project = auto.project;
   const moved = auto.createdCount + auto.mergedCount;
+  /** 揃えた件数か、揃えなかった件数を言う（反映のあと、修復の知らせの後ろ）。 */
+  const reportOwnSeries = (): void => {
+    if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
+    if (auto.notMovedCount > 0) ports.reportOwnSeriesNotMoved?.(auto.notMovedCount);
+  };
   const report = ports.checkConsistency(project, ports.calendar);
   const step = classifyLoad(transport, report);
 
@@ -235,10 +245,10 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
     // 空レポートは正当値 (教訓 5.18): reflect without a repair dialog.
     if (moved > 0) {
       ports.reflectProject(project, transport.ok ? transport.path : '', { repaired: true });
-      ports.reportOwnSeriesMoved?.(moved);
     } else {
       ports.reflectProject(project, transport.ok ? transport.path : '');
     }
+    reportOwnSeries();
     return;
   }
   if (step.kind !== LOAD_STEP.Repair) return; // unreachable for an Ok parse
@@ -254,7 +264,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   if (applied.outcome === REPAIR_OUTCOME.Applied) {
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
     reportOutcome(ports, applied.discardedRecords, applied.kept);
-    if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
+    reportOwnSeries();
     return;
   }
   if (applied.outcome === REPAIR_OUTCOME.Unresolved) {
@@ -285,7 +295,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
     if (retried.outcome === REPAIR_OUTCOME.Applied) {
       ports.reflectProject(retried.project, transport.ok ? transport.path : '', { repaired: true });
       reportOutcome(ports, applied.discardedRecords + retried.discardedRecords, retried.kept);
-      if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
+      reportOwnSeries();
       return;
     }
     // BUG #5: the SECOND attempt is ALSO Unresolved (or Incomplete, which cannot

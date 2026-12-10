@@ -545,7 +545,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
   });
 
-  it('当てない形（捨てる記録が出る）は入力のまま反映し、件数を言わない（検出が読み込みの検査に入るのは次の段階）', async () => {
+  it('当てない形（捨てる記録が出る）は入力のまま反映し、移した件数ではなく、移せなかった件数を 1 回言う（検出が読み込みの検査に入るのは次の段階）', async () => {
     const p = leafTile('P', 100, 0, 10, 10);
     const c = leafTile('c', 0, 0, 10, 10);
     const other = withAttributes(c.feature, createBasicAttributes('別の名前', 0, 1));
@@ -573,12 +573,15 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     };
     const reflectProject = vi.fn();
     const reportOwnSeriesMoved = vi.fn();
-    await openCommand(makePorts({ toProject: () => project, reflectProject, reportOwnSeriesMoved }));
+    const reportOwnSeriesNotMoved = vi.fn();
+    await openCommand(makePorts({ toProject: () => project, reflectProject, reportOwnSeriesMoved, reportOwnSeriesNotMoved }));
     expect(reflectProject).toHaveBeenCalledWith(project, '/tmp/x.gimoza');
     expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
+    expect(reportOwnSeriesNotMoved).toHaveBeenCalledOnce();
+    expect(reportOwnSeriesNotMoved).toHaveBeenCalledWith(1);
   });
 
-  it('当てない形（持ち主の居ない歴史が変わる）は入力のまま反映する', async () => {
+  it('当てない形（持ち主の居ない歴史が変わる）は入力のまま反映し、移せなかった件数を言う', async () => {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 20, 0, 10, 10, 'P');
     const project: DomainProject = {
@@ -602,9 +605,18 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     };
     const reflectProject = vi.fn();
     const reportOwnSeriesMoved = vi.fn();
-    await openCommand(makePorts({ toProject: () => project, reflectProject, reportOwnSeriesMoved }));
+    const reportOwnSeriesNotMoved = vi.fn();
+    await openCommand(makePorts({ toProject: () => project, reflectProject, reportOwnSeriesMoved, reportOwnSeriesNotMoved }));
     expect(reflectProject).toHaveBeenCalledWith(project, '/tmp/x.gimoza');
     expect(reportOwnSeriesMoved).not.toHaveBeenCalled();
+    expect(reportOwnSeriesNotMoved).toHaveBeenCalledWith(2);
+  });
+
+  it('揃えたときと、揃える形が無いときは、移せなかった件数を言わない', async () => {
+    const reportOwnSeriesNotMoved = vi.fn();
+    await openCommand(makePorts({ toProject: () => nestedLoadProject(), reportOwnSeriesNotMoved }));
+    await openCommand(makePorts({ reportOwnSeriesNotMoved }));
+    expect(reportOwnSeriesNotMoved).not.toHaveBeenCalled();
   });
 
   it('ほかの食い違いで修復のダイアログが出るときは、揃えた後の中身で聞き、修復の知らせの後に件数を言う', async () => {

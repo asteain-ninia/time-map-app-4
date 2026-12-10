@@ -962,12 +962,16 @@ export interface AutoRepairOnLoad {
   readonly createdCount: number;
   /** もとから自分の歴史の錨を持っていて、ほかの歴史の錨の中にあった記録をそこへ移した地物の数（B238 の形）。 */
   readonly mergedCount: number;
+  /** 移す形があったのに当てなかったとき、ほかの地物の歴史の錨の中に記録を残したまま開く地物の数（当てたら 0）。 */
+  readonly notMovedCount: number;
 }
 
 /**
  * **開く流れが、修復の板を出す前に確かめずに当てる修復**（B58。計画 §2 の案 C）。選択肢が
  * {@link AUTO_APPLY_REPAIR_OPTIONS} に入っている行（いまは「下位領域ごとの歴史の錨へ移す」だけ）を、どの年の
- * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返し、その行は板に出る。
+ * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返し、移さずに残した地物の数（`notMovedCount`）を
+ * 添える。**その行は修復のダイアログには出ない**（違反の検出をデータ整合性チェックに入れるのは次の段階。
+ * `docs/ui-redesign/README.md` の B-2 の仮決定 6）。開く流れは、その件数を画面の一番下の行で 1 回言う。
  *
  * 当てない形（2026-12-10 の進め役の決定）:
  * - 同じ年に中身の違う記録が 2 か所にあり、片方を捨てることになる（`discarded` が 1 以上）。
@@ -977,11 +981,13 @@ export interface AutoRepairOnLoad {
  * 純粋。
  */
 export function autoRepairOnLoad(project: DomainProject, calendar: Calendar): AutoRepairOnLoad {
-  const unchanged: AutoRepairOnLoad = { project, createdCount: 0, mergedCount: 0 };
   const rows = detectRecordsOutsideOwnSeries(project.histories).filter((inc) =>
     repairOptionsFor(inc).some((o) => AUTO_APPLY_REPAIR_OPTIONS.has(o.id)),
   );
-  if (rows.length === 0) return unchanged;
+  if (rows.length === 0) return { project, createdCount: 0, mergedCount: 0, notMovedCount: 0 };
+  // 行の先頭は系列の持ち主で、その後ろが居候（`detectRecordsOutsideOwnSeries`）。
+  const guests = new Set<FeatureId>(rows.flatMap((inc) => inc.featureIds.slice(1)));
+  const unchanged: AutoRepairOnLoad = { project, createdCount: 0, mergedCount: 0, notMovedCount: guests.size };
   const lifted = liftRecordsToOwnSeries(project.histories, calendar);
   if (lifted.discarded > 0) return unchanged;
   const after = new Set<FeatureHistory>(lifted.histories);
@@ -991,6 +997,7 @@ export function autoRepairOnLoad(project: DomainProject, calendar: Calendar): Au
     project: { ...project, histories: lifted.histories },
     createdCount: lifted.createdIds.length,
     mergedCount: lifted.mergedIds.length,
+    notMovedCount: 0,
   };
 }
 
