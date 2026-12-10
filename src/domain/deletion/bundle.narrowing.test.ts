@@ -9,6 +9,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { liftGuestsOf } from '../affiliation/own-series';
+import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
@@ -87,13 +88,17 @@ function expectSameForEveryTarget(histories: readonly FeatureHistory[]): void {
     expect(sweepNarrowed(histories, target), `対象 ${String(target)}`).toBe(
       sweepOnAll(histories, target),
     );
-    // 入口（居候の起こしと、一部の年から外れた集約地物の後始末を含む）も、全系列を載せた掃除に同じ後始末を当てた
-    // 系列を返す。後始末は形を無くす確定と同じ 1 本で、壊れた系列（始まりの重なる錨・循環・同じ id の写し）では計画と
+    // 入口（居候の起こしと、一部の年から外れた集約地物の後始末と、どの年からも消えた地物への参照の掃除を含む）も、
+    // 全系列を載せた掃除に同じ後始末と掃除を当てた系列を返す。後始末は形を無くす確定と同じ 1 本で、壊れた系列（始まりの重なる錨・循環・同じ id の写し）では計画と
     // 記録が食い違って投げることがある（U44）。読み込みの検査を通らない形なので、両方が同じに投げることまでを比べる。
     const prepared = prepare(histories, target);
     const swept = sweepTargetFromHistories(prepared, prepared.map(() => true), target, calendar);
     expect(outcome(() => deleteFeatureFromHistories(histories, target, calendar)?.histories ?? null)).toBe(
-      outcome(() => (swept === null ? null : settlePartlyVanished(prepared, swept, target, calendar))),
+      outcome(() =>
+        swept === null
+          ? null
+          : scrubReferencesToVanished(prepared, settlePartlyVanished(prepared, swept, target, calendar)),
+      ),
     );
   }
 }

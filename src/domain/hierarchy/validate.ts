@@ -47,6 +47,7 @@ import { difference, isOk, union } from '../geometry/boolean-ops';
 import { isMultiPolygonEmpty, type GeoMultiPolygon, type GeoPolygon } from '../geometry/types';
 import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
+import type { PresentFeatureIds } from './effective-parent';
 import { buildForest, directChildIds, walkToRoot, type Forest } from './forest';
 import {
   mergePairwise,
@@ -189,13 +190,25 @@ export function checkDuplicateIds(features: readonly Feature[]): HierarchyViolat
   return out;
 }
 
-/** Detect parentId links that reference a feature absent from the set. */
-export function checkDanglingParents(forest: Forest): HierarchyViolation[] {
+/**
+ * 壊れた所属（`parentId` が指す地物が無い）を見つける。
+ *
+ * 断面に居ない上位領域を指す記録は、**その上位領域がどこかの年に存在するなら** 壊れた所属ではない。その年は
+ * 読む側で最上位と読む（B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む」。読み方は
+ * `effective-parent.ts`）。「どこかの年に存在する」は断面だけでは分からないので、呼び手が `presentInSomeYear` で
+ * 渡す（読み込みの検査は全部の系列の錨、削除の判定は削除の前の全部の錨、所属変更の確定の前の検査は確定の前から
+ * 書かれていた所属）。渡さなければ、断面に居ない上位領域を全部言う（断面だけを見る検査）。
+ * この判定は、ここ 1 か所（教訓 §5.44）。
+ */
+export function checkDanglingParents(
+  forest: Forest,
+  presentInSomeYear?: PresentFeatureIds,
+): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
   for (const id of forest.orderedIds) {
     const f = forest.byId.get(id);
     const parentId = f?.parentId;
-    if (parentId !== undefined && !forest.byId.has(parentId)) {
+    if (parentId !== undefined && !forest.byId.has(parentId) && presentInSomeYear?.has(parentId) !== true) {
       out.push({ kind: HIERARCHY_VIOLATION.DanglingParent, featureIds: [id] });
     }
   }
@@ -731,6 +744,11 @@ export interface ValidateOptions {
    * （{@link createAggregateShapeMemo}。違反の中身と順序は変わらない）。
    */
   readonly aggregateShapeMemo?: AggregateShapeMemo;
+  /**
+   * この断面に居なくても、どこかの年に存在すると分かっている地物（それを指す記録は壊れた所属と言わない。
+   * {@link checkDanglingParents}）。
+   */
+  readonly presentInSomeYear?: PresentFeatureIds;
 }
 
 /**
@@ -751,7 +769,7 @@ export function validateHierarchy(
     ...checkDuplicateIds(features),
     ...checkTopLevelEquivalence(forest, flags),
     ...checkCycles(forest),
-    ...checkDanglingParents(forest),
+    ...checkDanglingParents(forest, options.presentInSomeYear),
     ...checkChildParentAgreement(forest),
   ];
   if (flagEmpty) {

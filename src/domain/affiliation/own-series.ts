@@ -25,10 +25,8 @@ import {
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
 import {
-  FEATURE_KIND,
   pruneVertexStore,
   referencedVertexIds,
-  withAggregateChildIds,
   withParentId,
   type Feature,
 } from '../feature';
@@ -70,29 +68,6 @@ export function guestIdsOf(history: FeatureHistory): readonly FeatureId[] {
     }
   }
   return out;
-}
-
-/**
- * 消えた地物への参照を、残る地物から両方向とも外す（教訓 5.21）。消えた地物を指す親を外し、
- * 集約地物の下位領域の一覧からも消えた地物を外す。変わらない地物はそのまま返す。純粋。
- */
-export function scrubReferences(
-  features: readonly Feature[],
-  removed: ReadonlySet<FeatureId>,
-): Feature[] {
-  return features.map((f) => {
-    let next = f;
-    if (next.parentId !== undefined && removed.has(next.parentId)) {
-      next = withParentId(next, undefined);
-    }
-    if (next.kind === FEATURE_KIND.Aggregate) {
-      const kept = next.childIds.filter((cid) => !removed.has(cid));
-      if (kept.length !== next.childIds.length) {
-        next = withAggregateChildIds(next, kept);
-      }
-    }
-    return next;
-  });
 }
 
 // --- 同じ記録かの判定 ---------------------------------------------------------

@@ -16,7 +16,14 @@
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { checkConsistency, distinctAnchorTimes, type Inconsistency } from './consistency';
+import {
+  checkConsistency,
+  distinctAnchorTimes,
+  HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
+  INCONSISTENCY,
+  type Inconsistency,
+} from './consistency';
+import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
@@ -266,6 +273,15 @@ const describeInc = (i: Inconsistency): string =>
   JSON.stringify([i.kind, i.featureIds, i.featureNames, i.atTime ?? null, i.detail ?? null]);
 
 /**
+ * 断面だけでは決まらない指摘か。上位領域がその断面に居ないとき、言うかどうか（どの年にも存在しない・直轄領）は
+ * 全部の年の記録で決まる（B191）。切り出した断面では別の年が見えないので、比べる相手から外す（使い回すのは
+ * 幾何の検査だけで、階層の検査は断面ごとに毎回回している）。
+ */
+const dependsOnOtherYears = (i: Inconsistency): boolean =>
+  i.kind === INCONSISTENCY.TreeTopology &&
+  (i.detail === HIERARCHY_VIOLATION.DanglingParent || i.detail === HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT);
+
+/**
  * 時刻 `t` の断面だけを切り出したプロジェクト。各履歴のその時刻に効いている錨を、`t` から
  * 始まる 1 本の錨にする。断面が 1 本なので、checkConsistency は使い回しをせずに全部を調べる。
  */
@@ -307,11 +323,11 @@ describe('読み込みの検査 — 地物ごとに使い回しても、断面�
         for (const time of distinctAnchorTimes(project.histories, CAL)) {
           const t = time.year as (typeof YEARS)[number];
           const swept = report.inconsistencies
-            .filter((i) => i.atTime !== undefined && i.atTime.year === t)
+            .filter((i) => i.atTime !== undefined && i.atTime.year === t && !dependsOnOtherYears(i))
             .map(describeInc)
             .sort();
           const alone = checkConsistency(sliceAlone(project, t), CAL)
-            .inconsistencies.filter((i) => i.atTime !== undefined)
+            .inconsistencies.filter((i) => i.atTime !== undefined && !dependsOnOtherYears(i))
             .map(describeInc)
             .sort();
           expect(swept).toEqual(alone);

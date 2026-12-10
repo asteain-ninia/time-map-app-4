@@ -316,14 +316,13 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の集合が�
     const dd = [...directDomainIds(s)][0]!;
     expect(startsOf(s, dd)).toEqual([1000]);
     expect(childrenOfAt(s, P, 1100)).toEqual(['C 改名', 'P 直轄領'].sort());
-    // 入力には 900 年の「親の居ない年に親を指す」と、1000・1100 年の「子を持つ末端」がある。作り替えで後者は
-    // 消え、前者（作り替えの対象外）だけが残る。新しい不整合は増えない。
+    // 入力には 1000・1100 年の「子を持つ末端」がある。作り替えでそれが消え、新しい不整合は増えない。900 年の
+    // C は、まだ存在しない P を指すので、その年は最上位と読む（B191。食い違いではない）。
     expect(loadIssues(root)).toEqual([
-      'tree-topology:dangling-parent',
       'shape-preservation:leaf-with-children',
       'shape-preservation:leaf-with-children',
     ]);
-    expect(loadIssues(s)).toEqual(['tree-topology:dangling-parent']);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('親自身が 1100 年に錨を持つ（利用者が置いた）: 親の錨はそのまま 2 本で、直轄領もそれぞれの年の形から 2 本', () => {
