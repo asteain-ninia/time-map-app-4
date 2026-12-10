@@ -38,12 +38,11 @@ import {
   withAggregateChildIds,
   withParentId,
 } from '../feature';
-import { materializeOwnSeries } from '../affiliation/materialize';
 import {
   isOrphanHistory,
   liftGuestsOf,
   liftRecordsToOwnSeries,
-  mergeRecordsIntoOwnSeries,
+  moveRecordsOutOf,
 } from '../affiliation/own-series';
 import { scrubReferences } from '../affiliation/vanished-references';
 import {
@@ -579,34 +578,6 @@ function dropHistories(project: DomainProject, ids: readonly FeatureId[]): Domai
 }
 
 /**
- * 孤立した歴史（持ち主 id が `ownerIds` に居て、かつ持ち主が居ない歴史）に居候している
- * 地物の id。**同じ持ち主 id の歴史が複数あっても、孤立した方だけを数える** ――
- * `residentFeatureIds` は最初に見つかった同 id の歴史を読むので、持ち主の居る重複が
- * 先に並んでいると起こす相手を取り違え、孤立した方の子を起こさないまま落としていた
- * （項目 10）。
- */
-function orphanResidentIds(
-  histories: readonly FeatureHistory[],
-  ownerIds: readonly FeatureId[],
-): readonly FeatureId[] {
-  const owners = new Set<FeatureId>(ownerIds);
-  const seen = new Set<FeatureId>();
-  const out: FeatureId[] = [];
-  for (const history of histories) {
-    if (!owners.has(history.featureId) || !isOrphanHistory(history)) continue;
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        if (seen.has(f.id)) continue;
-        seen.add(f.id);
-        if (histories.some((h) => h.featureId === f.id)) continue; // 既に自分の系列がある
-        out.push(f.id);
-      }
-    }
-  }
-  return out;
-}
-
-/**
  * For each owner id in `ids`, keep only the FIRST FeatureHistory keyed by it and drop
  * the rest, collapsing a duplicate-owner timeline to a single deterministic one. The
  * first occurrence (file order) is authoritative; later duplicates are removed. The
@@ -886,9 +857,10 @@ function materializeDirectDomain(
 
 /**
  * 孤立した歴史（持ち主が全スナップショットに不在）の中に残っている地物を、地物ごとの
- * 歴史へ移す（司令塔の決定 (3)）。移し終えて空になった歴史は落とす。中身を捨てないので
- * 古いファイルの救済になる。既に自分の系列を持つ居候は、その系列が覆っていない年の記録を
- * 足す（`affiliation/own-series.ts` の `mergeRecordsIntoOwnSeries`。揃える関数と共有する 1 本）。純粋。
+ * 歴史へ移す（司令塔の決定 (3)）。移し終えて空になった歴史は落とし、居なくなった持ち主を指す所属を外す。
+ * 中身を捨てない救済。自分の系列を持たない地物は系列を起こし、既に持つ地物は、その系列が覆っていない年の
+ * 記録を足す。移す本体は揃える関数と共有する 1 本（`affiliation/own-series.ts` の `moveRecordsOutOf`）。
+ * 揃える関数と違い、移した錨を畳まない。純粋。
  */
 function materializeOrphanHistories(
   project: DomainProject,
@@ -903,24 +875,15 @@ function materializeOrphanHistoriesWithReport(
   ownerIds: readonly FeatureId[],
   calendar: Calendar,
 ): { readonly project: DomainProject; readonly discarded: number } {
-  // 起こす相手は **孤立した方の歴史の居候だけ**（項目 10。持ち主の居る同 id の歴史を
-  // 読まない）。
-  const residents = orphanResidentIds(project.histories, ownerIds);
+  // 写し元は **行の持ち主 id の、孤立した方の歴史だけ**（項目 10。持ち主の居る同 id の歴史を読まない）。
+  // 移す本体は揃える関数と同じ 1 本（`moveRecordsOutOf`）。揃える関数は孤立した歴史を写し元にしないので、
+  // ここでは写し元を孤立した歴史に絞って呼ぶ。
   const owners = new Set<FeatureId>(ownerIds);
-  const merged = mergeRecordsIntoOwnSeries(
-    project.histories,
-    (h) => owners.has(h.featureId) && isOrphanHistory(h),
-    calendar,
-  );
-  const histories: readonly FeatureHistory[] = materializeOwnSeries(
-    merged.histories,
-    residents,
-    calendar,
-  ).histories;
+  const isTarget = (h: FeatureHistory): boolean => owners.has(h.featureId) && isOrphanHistory(h);
+  const lifted = moveRecordsOutOf(project.histories, isTarget, calendar);
   // 移し終えてもなお持ち主が居ない歴史は、もう中身が無い（あるいは中身が既に別の
   // 歴史を持っている）ので落とす。
-  const orphan = new Set<FeatureId>(ownerIds);
-  const remaining = histories.filter((h) => !orphan.has(h.featureId) || !isOrphanHistory(h));
+  const remaining = lifted.histories.filter((h) => !isTarget(h));
   // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
   const moved: DomainProject = { ...project, histories: remaining };
 
@@ -944,7 +907,7 @@ function materializeOrphanHistoriesWithReport(
   }
   return {
     project: dangling.length === 0 ? moved : detachToTopLevel(moved, dangling),
-    discarded: merged.discarded,
+    discarded: lifted.discarded,
   };
 }
 

@@ -1,7 +1,8 @@
-// 記録の置き場（司令塔の決定 (1)(2)）の検査。
+// 揃える処理の部品 `materializeOwnSeries`（ほかの地物の系列の錨から記録を選り分けて自分の系列を起こす）の検査。
+// 入力は、開く前の揃っていない形（集約地物の錨の中に下位領域を書いた形）。
 //
-// 固定するのは 3 つ（終わる年から最上位にする検査は `interval-edit.test.ts` へ移した）。
-//   1. 居候（自分の系列を持たない集約地物の下位領域）の記録が、全部の年ぶん自分の系列へ移る。
+// 固定するのは 3 つ。
+//   1. 自分の系列を持たない下位領域の記録が、全部の年ぶん自分の系列へ移る。
 //   2. 親の錨からは外れ、頂点は「その地物が参照する分」だけ写る（共有は両方に残る）。
 //   3. 既に自分の系列を持つ地物は触らない（二重に起こさない）。
 
@@ -12,7 +13,7 @@ import { timePointYear } from '../time/time-point';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 
-import { hasOwnSeries, materializeOwnSeries, residentFeatureIds } from './materialize';
+import { materializeOwnSeries } from './materialize';
 
 const calendar = getCalendar('gregorian');
 
@@ -33,30 +34,14 @@ function nestedProject(years: readonly number[] = [1000]): readonly FeatureHisto
   return [{ featureId: fid('agg'), series: { entries } }];
 }
 
-describe('residentFeatureIds — 集約地物の錨に居候している地物', () => {
-  it('自分の系列を持たない子を数え上げる（持ち主自身は含まない）', () => {
-    expect(residentFeatureIds(nestedProject(), fid('agg'))).toEqual([fid('a'), fid('b')]);
-  });
-
-  it('既に自分の系列を持つ子は居候ではない', () => {
-    const base = nestedProject();
-    const moved = materializeOwnSeries(base, [fid('a')], calendar).histories;
-    expect(residentFeatureIds(moved, fid('agg'))).toEqual([fid('b')]);
-  });
-
-  it('居ない集約地物なら空', () => {
-    expect(residentFeatureIds(nestedProject(), fid('nope'))).toEqual([]);
-  });
-});
-
 describe('materializeOwnSeries — 記録を自分の系列へ起こす', () => {
   it('居候の記録が自分の系列になり、親の錨からは外れる', () => {
     const before = nestedProject();
-    expect(hasOwnSeries(before, fid('a'))).toBe(false);
+    expect(before.some((h) => h.featureId === fid('a'))).toBe(false);
 
     const { histories, materializedIds } = materializeOwnSeries(before, [fid('a')], calendar);
     expect(materializedIds).toEqual([fid('a')]);
-    expect(hasOwnSeries(histories, fid('a'))).toBe(true);
+    expect(histories.some((h) => h.featureId === fid('a'))).toBe(true);
 
     const own = histories.find((h) => h.featureId === fid('a'));
     expect(own?.series.entries).toHaveLength(1);
