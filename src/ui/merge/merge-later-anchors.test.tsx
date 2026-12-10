@@ -1,0 +1,355 @@
+// 結合（合体）で消える地物に後の年の錨があるときの扱い（B218・B243・B244。所有者の答え 2026-11-23・2026-12-10）。
+//
+// 例は所有者に見せた質問の例と同じ: 国 N（州 P・Q）に 3500 年からの錨がある。3200 年に国 N と国 R（州 S）を結合し、
+// 結果地物「国 NR」（ここでは RES1）を作る。直す前は、3500 年から国 N が州 P・Q と一緒にまた現れ、国 NR も州 P・Q を
+// 下位領域に持ったままで、開き直すとデータ整合性チェックが上位領域と下位領域の食い違いを言っていた。
+//
+// どの例も、確定 → 読み込みの検査（`checkConsistency`）が何も言わない、まで確かめる。確定は画面と同じ道（その年の
+// 地物から提案 `buildMergeProposal` → 本物の束ね `createLiveMergeBinding`）を通す。
+//
+//   npx vitest run src/ui/merge/merge-later-anchors.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
+import { parentNone, type ParentDecision } from '../../domain/affiliation/decision';
+import { createBasicAttributes } from '../../domain/attributes';
+import { PROCESS_STATUS } from '../../domain/consistency/index';
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import type { Feature } from '../../domain/feature';
+import { createGeoParams } from '../../domain/geo/geo-params';
+import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import {
+  buildMergeProposal,
+  MERGE_LATER_ANCHORS,
+  MERGE_STATUS,
+  mergeEndingTargets,
+  planMergeTargetFates,
+  toMergeEditProposal,
+  type MergeIdPorts,
+  type MergeLaterAnchors,
+} from '../../domain/merge/index';
+import { PROPERTY_DECISION } from '../../domain/merge/decision';
+import { checkConsistency, projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
+import { createVertexStore, type Vertex } from '../../domain/vertex';
+import { createLiveMergeBinding } from '../consistency-binding';
+import { mergeLaterAnchorLines } from './merge-later-anchors-notice';
+
+const calendar = getCalendar('gregorian');
+const Y = timePointYear;
+
+/** 錨の並び `[始まり, 終わり（null は次の錨の手前まで）, 地物, 頂点]`。 */
+type Rec = readonly [number, number | null, readonly Feature[], readonly Vertex[]];
+
+function hist(id: string, records: readonly Rec[]): FeatureHistory {
+  return {
+    featureId: fid(id),
+    series: {
+      entries: records.map(([start, end, features, vertices]) =>
+        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, features, vertices), Y(start), end === null ? null : Y(end)),
+      ),
+    },
+  };
+}
+
+function project(histories: readonly FeatureHistory[]): DomainProject {
+  return {
+    histories,
+    settings: { calendarId: 'gregorian', geo: createGeoParams(40000, 0.0034), gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+}
+
+/** 名前だけを変えた写し（利用者がその年に書いた錨を作る）。 */
+function renamed(feature: Feature, name: string): Feature {
+  return { ...feature, attributes: { ...feature.attributes, name } };
+}
+
+function featuresAt(root: DomainProject, year: number): Feature[] {
+  const out: Feature[] = [];
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, Y(year), calendar);
+    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
+  }
+  return out;
+}
+
+function verticesAt(root: DomainProject, year: number): Vertex[] {
+  const out: Vertex[] = [];
+  for (const h of root.histories) {
+    const r = resolveAt(h.series, Y(year), calendar);
+    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
+  }
+  return out;
+}
+
+function byIdAt(root: DomainProject, year: number): Map<string, Feature> {
+  return new Map(featuresAt(root, year).map((f) => [String(f.id), f]));
+}
+
+function presentAt(root: DomainProject, year: number, ids: readonly string[]): string[] {
+  const at = byIdAt(root, year);
+  return ids.filter((id) => at.has(id));
+}
+
+function parentAt(root: DomainProject, year: number, id: string): string | undefined {
+  const p = byIdAt(root, year).get(id)?.parentId;
+  return p === undefined ? undefined : String(p);
+}
+
+function childIdsAt(root: DomainProject, id: string, year: number): string[] {
+  const f = byIdAt(root, year).get(id);
+  return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
+}
+
+function inconsistenciesOf(root: DomainProject): unknown[] {
+  return checkConsistency(root, calendar).inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
+}
+
+function idPorts(): MergeIdPorts {
+  let n = 0;
+  return {
+    nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
+    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
+  };
+}
+
+/** `year` 年に `targetIds` を結合し、結果地物を `decision` に置いて確定した結果（確定しなければ投げる）。 */
+function commitMerge(
+  root: DomainProject,
+  year: number,
+  targetIds: readonly string[],
+  laterAnchors?: MergeLaterAnchors,
+  decision: ParentDecision = parentNone,
+) {
+  const ids = idPorts();
+  const merge = buildMergeProposal({
+    features: featuresAt(root, year),
+    vertices: createVertexStore(verticesAt(root, year)),
+    targetIds: targetIds.map(fid),
+    parentDecision: decision,
+    propertyDecision: {
+      kind: PROPERTY_DECISION.New,
+      properties: { attributes: createBasicAttributes('NR', 0, 1), color: leafTile('z', 0, 0, 1, 1).feature.color },
+    },
+    ids,
+    ...(laterAnchors === undefined ? {} : { laterAnchors }),
+  });
+  if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`提案が断られた: ${JSON.stringify(merge)}`);
+  const result = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId }).startProcess(
+    toMergeEditProposal(merge.proposal, Y(year)),
+  );
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${JSON.stringify(result.status)}`);
+  return result;
+}
+
+function mergeAt(root: DomainProject, year: number, targetIds: readonly string[], laterAnchors?: MergeLaterAnchors): DomainProject {
+  return commitMerge(root, year, targetIds, laterAnchors).state;
+}
+
+/** ダイアログの一覧に出す、結合で消える地物ごとの後の年の錨の年。 */
+function listedLaterAnchors(root: DomainProject, year: number, targetIds: readonly string[]): Record<string, number[]> {
+  const ending = mergeEndingTargets(featuresAt(root, year), targetIds.map(fid));
+  const fates = planMergeTargetFates(root.histories, ending, Y(year), MERGE_LATER_ANCHORS.EndAtMerge, calendar);
+  return Object.fromEntries(
+    fates.filter((f) => f.laterAnchorStarts.length > 0).map((f) => [String(f.featureId), f.laterAnchorStarts.map((t) => t.year)]),
+  );
+}
+
+const p = leafTile('P', 0, 0, 10, 10, 'N');
+const q = leafTile('Q', 10, 0, 10, 10, 'N');
+const s = leafTile('S', 20, 0, 10, 10, 'R');
+const nAgg = aggregate('N', ['P', 'Q']);
+const nLater = renamed(nAgg, '後の N');
+const r0 = hist('R', [[0, null, [aggregate('R', ['S'])], []]]);
+const s0 = hist('S', [[0, null, [s.feature], s.vertices]]);
+
+/** 国 N（州 P・Q）が 3500 年からの錨（名前を変えた）を持ち、州 P・Q もそれぞれ 3500 年からの錨（名前を変えた）を持つ。 */
+function nWithLaterAnchors(): DomainProject {
+  return project([
+    hist('N', [[0, null, [nAgg], []], [3500, null, [nLater], []]]),
+    hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [renamed(p.feature, '後の P')], p.vertices]]),
+    hist('Q', [[0, null, [q.feature], q.vertices], [3500, null, [renamed(q.feature, '後の Q')], q.vertices]]),
+    r0,
+    s0,
+  ]);
+}
+
+describe('結合した年で終わらせる（既定）: 消える地物の後の年の錨は無くなり、下位領域の後の年の錨は結果地物の下へ移る', () => {
+  it('国 N・州 P・Q がそれぞれ 3500 年からの錨を持つ形', () => {
+    const root = nWithLaterAnchors();
+    expect(inconsistenciesOf(root)).toEqual([]);
+    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({ N: [3500] });
+    const next = mergeAt(root, 3200, ['N', 'R']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3500, ['N', 'R'])).toEqual([]);
+    expect(parentAt(next, 3500, 'P')).toBe('RES1');
+    expect(parentAt(next, 3500, 'Q')).toBe('RES1');
+    expect(byIdAt(next, 3500).get('P')?.attributes.name).toBe('後の P');
+    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
+    // 結合した年より前の記録は元のまま。
+    expect(parentAt(next, 3199, 'P')).toBe('N');
+  });
+
+  it('州 P・Q が自分の錨を持たず、国 N の錨の中にだけ書かれている形: N の 3500 年の錨に書かれていた P・Q の姿が、P・Q 自身の錨として残る', () => {
+    const root = project([
+      hist('N', [
+        [0, null, [nAgg, p.feature, q.feature], [...p.vertices, ...q.vertices]],
+        [3500, null, [nLater, renamed(p.feature, '後の P'), q.feature], [...p.vertices, ...q.vertices]],
+      ]),
+      r0,
+      s0,
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({ N: [3500] });
+    const next = mergeAt(root, 3200, ['N', 'R']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3500, ['N'])).toEqual([]);
+    expect(parentAt(next, 3500, 'P')).toBe('RES1');
+    expect(parentAt(next, 3500, 'Q')).toBe('RES1');
+    expect(byIdAt(next, 3500).get('P')?.attributes.name).toBe('後の P');
+    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
+    expect(parentAt(next, 3199, 'P')).toBe('N');
+  });
+
+  it('国 N だけが 3500 年からの錨を持ち、州 P・Q には無い形', () => {
+    const root = project([
+      hist('N', [[0, null, [nAgg], []], [3500, null, [nLater], []]]),
+      hist('P', [[0, null, [p.feature], p.vertices]]),
+      hist('Q', [[0, null, [q.feature], q.vertices]]),
+      r0,
+      s0,
+    ]);
+    const next = mergeAt(root, 3200, ['N', 'R']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3500, ['N'])).toEqual([]);
+    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
+  });
+
+  it('国 N に後の年の錨が無く、州 P だけに 3500 年からの錨がある形: P の 3500 年からの錨の上位領域も結果地物になる', () => {
+    const root = project([
+      hist('N', [[0, null, [nAgg], []]]),
+      hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [renamed(p.feature, '後の P')], p.vertices]]),
+      hist('Q', [[0, null, [q.feature], q.vertices]]),
+      r0,
+      s0,
+    ]);
+    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({});
+    const next = mergeAt(root, 3200, ['N', 'R']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(parentAt(next, 3500, 'P')).toBe('RES1');
+    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
+  });
+
+  it('時間的飛び地を挟んで後に戻る錨は残す: 国 N が 3300 年に終わり 3500 年に再び現れるなら、3500 年から N と州 P・Q が戻る', () => {
+    const root = project([
+      hist('N', [[0, 3300, [nAgg], []], [3500, null, [nAgg], []]]),
+      hist('P', [[0, 3300, [p.feature], p.vertices], [3500, null, [p.feature], p.vertices]]),
+      hist('Q', [[0, 3300, [q.feature], q.vertices], [3500, null, [q.feature], q.vertices]]),
+      r0,
+      s0,
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({});
+    const next = mergeAt(root, 3200, ['N', 'R']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    // 3300 年に州 P・Q が終わるので、結果地物の下位領域はその年から州 S だけ（B244）。
+    expect(childIdsAt(next, 'RES1', 3299)).toEqual(['P', 'Q', 'S']);
+    expect(childIdsAt(next, 'RES1', 3300)).toEqual(['S']);
+    expect(parentAt(next, 3500, 'P')).toBe('N');
+    expect(childIdsAt(next, 'N', 3500)).toEqual(['P', 'Q']);
+    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['S']);
+  });
+
+  it('国 N が連合 U の下に居た形: U のほかの下位領域が 3300 年に終わると、U はその年から自動で消える（B243）', () => {
+    const v = leafTile('V', 0, 40, 10, 10, 'U');
+    const root = project([
+      hist('U', [[0, null, [aggregate('U', ['N', 'V'])], []], [3300, null, [aggregate('U', ['N'])], []]]),
+      hist('N', [[0, null, [aggregate('N', ['P', 'Q'], 'U')], []], [3500, null, [renamed(aggregate('N', ['P', 'Q'], 'U'), '後の N')], []]]),
+      hist('V', [[0, 3300, [v.feature], v.vertices]]),
+      hist('P', [[0, null, [p.feature], p.vertices]]),
+      hist('Q', [[0, null, [q.feature], q.vertices]]),
+      r0,
+      s0,
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    const next = mergeAt(root, 3200, ['N', 'R']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(childIdsAt(next, 'U', 3200)).toEqual(['V']);
+    expect(presentAt(next, 3299, ['U'])).toEqual(['U']);
+    expect(presentAt(next, 3300, ['U', 'N'])).toEqual([]);
+    expect(presentAt(next, 3500, ['U', 'N'])).toEqual([]);
+  });
+
+  it('結果地物の下位領域が全部終わると、結果地物もその年から自動で消える（B244）', () => {
+    const root = project([
+      hist('N', [[0, 3400, [aggregate('N', ['P'])], []]]),
+      hist('P', [[0, 3400, [p.feature], p.vertices]]),
+      hist('R', [[0, 3400, [aggregate('R', ['S'])], []]]),
+      hist('S', [[0, 3400, [s.feature], s.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    const next = mergeAt(root, 3200, ['N', 'R']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3399, ['RES1'])).toEqual(['RES1']);
+    expect(presentAt(next, 3400, ['RES1', 'N', 'R'])).toEqual([]);
+  });
+
+  it('下位領域が後の年に終わる形: 結果地物の下位領域から、その年に外れる（B244 の国 Y の例）', () => {
+    // 国 Y（郡 D・D2）の D が 3400 年に終わる（Y の 3400 年の錨は、D を終わらせたときにアプリが割った錨）。
+    const d = leafTile('D', 0, 0, 10, 10, 'Y');
+    const d2 = leafTile('D2', 10, 0, 10, 10, 'Y');
+    const e = leafTile('E', 20, 0, 10, 10, 'B');
+    const root = project([
+      hist('Y', [[0, null, [aggregate('Y', ['D', 'D2'])], []], [3400, null, [aggregate('Y', ['D2'])], []]]),
+      hist('D', [[0, 3400, [d.feature], d.vertices]]),
+      hist('D2', [[0, null, [d2.feature], d2.vertices]]),
+      hist('B', [[0, null, [aggregate('B', ['E'])], []]]),
+      hist('E', [[0, null, [e.feature], e.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    // Y の 3400 年の錨は子の並びだけが違う（中身は前と同じ）ので、後の年の錨として一覧に出さない（B246）。
+    expect(listedLaterAnchors(root, 3200, ['Y', 'B'])).toEqual({});
+    const next = mergeAt(root, 3200, ['Y', 'B']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(childIdsAt(next, 'RES1', 3399)).toEqual(['D', 'D2', 'E']);
+    expect(childIdsAt(next, 'RES1', 3400)).toEqual(['D2', 'E']);
+    expect(presentAt(next, 3400, ['Y'])).toEqual([]);
+  });
+
+  it('郡どうし（末端地物どうし）: 郡 L の 3500 年からの錨も無くなるので、結果地物と重ならず、競合解決のダイアログも出ない', () => {
+    const l = leafTile('L', 0, 0, 10, 10);
+    const m = leafTile('M', 10, 0, 10, 10);
+    const root = project([
+      hist('L', [[0, null, [l.feature], l.vertices], [3500, null, [renamed(l.feature, '後の L')], l.vertices]]),
+      hist('M', [[0, null, [m.feature], m.vertices]]),
+    ]);
+    expect(listedLaterAnchors(root, 3200, ['L', 'M'])).toEqual({ L: [3500] });
+    const next = mergeAt(root, 3200, ['L', 'M']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3500, ['L', 'M'])).toEqual([]);
+    expect(presentAt(next, 3500, ['RES1'])).toEqual(['RES1']);
+  });
+
+  it('結合のダイアログの一覧の行: 消える地物ごとに、後の年の錨の年を言う', () => {
+    const root = nWithLaterAnchors();
+    expect(mergeLaterAnchorLines(root.histories, featuresAt(root, 3200), [fid('N'), fid('R')], Y(3200), calendar)).toEqual([
+      '「agg-N」には、3500年からの錨があります。',
+    ]);
+    expect(mergeLaterAnchorLines(root.histories, featuresAt(root, 3600), [fid('N'), fid('R')], Y(3600), calendar)).toEqual([]);
+  });
+
+  it('取り消すと結合の前の記録に戻り、やり直すと同じ結果になる', () => {
+    const root = nWithLaterAnchors();
+    const done = commitMerge(root, 3200, ['N', 'R']);
+    if (done.status !== PROCESS_STATUS.Committed) throw new Error(done.status);
+    const undone = done.command.undo(done.state).state;
+    expect(projectsEqual(undone, root)).toBe(true);
+    const redone = done.command.execute(undone).state;
+    expect(projectsEqual(redone, done.state)).toBe(true);
+    expect(inconsistenciesOf(redone)).toEqual([]);
+  });
+});

@@ -1176,8 +1176,9 @@ function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: Fe
     const c = entry.anchor.snapshot.vertices.byId.get(value as VertexId)?.coordinate;
     return c === undefined ? '' : `${String(c.lon)},${String(c.lat)}`;
   };
-  return JSON.stringify({ ...self, parentId: parentId ?? null }, (key, value: unknown) => {
-    if (key === 'childIds') return undefined;
+  // 所属は地物の欄から外して先頭に置く（読み替えた所属と、欄の並びの違いで食い違わないように）。
+  return JSON.stringify([parentId ?? null, self], (key, value: unknown) => {
+    if (key === 'childIds' || key === 'parentId') return undefined;
     if (key === 'vertexIds' && Array.isArray(value)) return value.map(coordOf);
     if (key === 'vertexId') return coordOf(value);
     return value;
