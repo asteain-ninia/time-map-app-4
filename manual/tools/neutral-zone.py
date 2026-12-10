@@ -273,7 +273,7 @@ def main():
     if overlap > 1e-9:
         sys.exit(f"クウェートと中立地帯が重なる（{overlap}）")
 
-    km2 = lambda g: g.area * 111.32 ** 2 * math.cos(math.radians(28.6))
+    km2 = lambda g: g.area * 111.32 * 110.574 * math.cos(math.radians(28.6))
     line = [(dms(lon), dms(lat)) for _, lat, lon in DIVIDING_LINE_ITRF]
     knife = extend_out(nz, line)
     halves = list(split(nz, LineString(knife)).geoms)
