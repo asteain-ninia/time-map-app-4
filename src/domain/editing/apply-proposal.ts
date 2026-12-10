@@ -566,7 +566,52 @@ export function applySplitProposal(
     histories = restoreRecordedFrom(root.histories, histories, snapshot.inheritorFeatureId, carryUntil, calendar);
   }
 
-  return withHistories(root, histories);
+  // 7. 新しい片の上位領域の子の並びを揃える（F7）。
+  return syncParentsOfNewFeatures(
+    withHistories(root, histories),
+    snapshot.newFeatures ?? [snapshot.newFeature],
+    calendar,
+  );
+}
+
+/**
+ * **分割・穴あけで生まれた地物の上位領域の子の並び（`childIds`）を揃える**（F7）。新しい地物は元の地物の
+ * 上位領域を写す（FR-44）が、確定は上位領域の側の並びを書き換えないので、揃えないと読み込みの検査が
+ * 「子の並びの食い違い」と言い、開き直すと修復を聞かれる。揃え方は追加の後始末と同じ 1 本
+ * （{@link syncAggregateChildrenAfterAdd}。居候の上位領域は先に自分の系列へ起こし、自分の系列の全部の錨を
+ * 年ごとの実際の所属から作り直す）なので、後の年の錨の並びにも、その年に上位領域を指す新しい地物が載る。
+ *
+ * **揃える前に、上位領域とその錨の中に書かれた地物を全部、自分の系列へ起こす**（{@link materializeOwnSeries}。
+ * 居候している子を先に起こしてから集約地物の錨を書き換える、終わらせる確定と同じ型）。揃えると上位領域の錨は
+ * 新しい地物の年で割れる。錨の中に別の下位領域が書かれたままだと、その形が割った錨にも写り、後でその下位領域の
+ * 形を前の年で変えたとき、変えた形が割った年で止まって元の形に戻る（GPT の審査 1 回目）。
+ *
+ * 新しい地物は終わりを持たないので、上位領域が後の年に居なくなると、その年から居ない上位領域を指す
+ * （読み込みの検査の「上位領域が居ない」）。揃える前に、追加の後始末と同じく、上位領域が居ない区間だけ
+ * 所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も変えない。純粋。
+ */
+function syncParentsOfNewFeatures(
+  root: DomainProject,
+  newFeatures: readonly Feature[],
+  calendar: Calendar,
+): DomainProject {
+  const parentIds = new Set<FeatureId>();
+  for (const f of newFeatures) if (f.parentId !== undefined) parentIds.add(f.parentId);
+  if (parentIds.size === 0) return root;
+  let histories = materializeOwnSeries(root.histories, parentIds, calendar).histories;
+  histories = materializeOwnSeries(
+    histories,
+    [...parentIds].flatMap((id) => residentFeatureIds(histories, id)),
+    calendar,
+  ).histories;
+  histories = detachWhereParentAbsent(
+    histories,
+    newFeatures.map((f) => f.id),
+    calendar,
+  );
+  let current = histories === root.histories ? root : withHistories(root, histories);
+  for (const parentId of parentIds) current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
+  return current;
 }
 
 /**
@@ -1475,7 +1520,8 @@ export function applyDrillProposal(
       ? histories.map((h, i) => (i === newExists ? newHistory : h))
       : [...histories, newHistory];
 
-  return withHistories(root, histories);
+  // 3. 新しい地物の上位領域の子の並びを揃える（F7。分割と同じ 1 本）。
+  return syncParentsOfNewFeatures(withHistories(root, histories), [nf], calendar);
 }
 
 /** Swap the original's shape to the holed shape; throws if it is not a leaf (FR-45). */
