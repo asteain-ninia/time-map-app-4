@@ -501,35 +501,66 @@ describe('§5.44 道具の点を戻す打鍵は表を引く', () => {
 
 // ---- §5.44 その年の上位領域は effectiveParentId で読む（B191） ----
 
-/** `.parentId`・`?.parentId`・`['parentId']` の読みと、`{ parentId }` の分割代入（代入の左辺は除く）。 */
+/**
+ * 生の parentId の読み。`.parentId`・`?.parentId`（代入の左辺は除く）、`{ parentId }`・`{ 'parentId': p }` の
+ * 分割宣言、`({ parentId: p } = f)` の分割代入、それと **値として書いた文字列 `'parentId'`**（`f['parentId']`、
+ * `const key = 'parentId'` に続く `f[key]`、`'parentId' in f` など。添字の変数を追わずに、文字列の側で拾う）。
+ * 記録へ写すときのキー（`{ parentId: x }` の左側）と、型の中の `'parentId'` は拾わない。
+ */
 function findParentIdReads(file: string, text: string): Finding[] {
   const sf = parseSource(file, text);
   const out: Finding[] = [];
+  const isAssignmentOperator = (kind: ts.SyntaxKind): boolean =>
+    kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
   const isAssignedTo = (node: ts.Node): boolean => {
     const parent = node.parent;
-    return (
-      ts.isBinaryExpression(parent) &&
-      parent.left === node &&
-      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-    );
+    return ts.isBinaryExpression(parent) && parent.left === node && isAssignmentOperator(parent.operatorToken.kind);
+  };
+  /** 分割代入の左辺の、入れ子を含むオブジェクトの形か（`({ a: { parentId } } = f)`・`for ({ parentId } of xs)`）。 */
+  const isDestructuringTarget = (node: ts.ObjectLiteralExpression): boolean => {
+    let child: ts.Node = node;
+    let parent: ts.Node = node.parent;
+    while (ts.isPropertyAssignment(parent) || ts.isObjectLiteralExpression(parent) || ts.isArrayLiteralExpression(parent) || ts.isParenthesizedExpression(parent)) {
+      child = parent;
+      parent = parent.parent;
+    }
+    if (ts.isBinaryExpression(parent)) return parent.left === child && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+    if (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) return parent.initializer === child;
+    return false;
+  };
+  const isParentIdKey = (name: ts.Node | undefined): boolean => {
+    if (name === undefined) return false;
+    if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text === 'parentId';
+    if (ts.isComputedPropertyName(name)) return ts.isStringLiteralLike(name.expression) && name.expression.text === 'parentId';
+    return false;
+  };
+  /** 文字列 `'parentId'` が、分割のキー（別に拾う）・型の中の文字列でなく、値として書かれているか。 */
+  const isValueString = (node: ts.StringLiteralLike): boolean => {
+    const parent = node.parent;
+    if (ts.isLiteralTypeNode(parent)) return false;
+    if (ts.isComputedPropertyName(parent)) return false; // キーの形は下の分割の判定が見る（写すときのキーは拾わない）
+    if ((ts.isPropertyAssignment(parent) || ts.isBindingElement(parent)) && parent.name === node) return false;
+    if (ts.isBindingElement(parent) && parent.propertyName === node) return false;
+    if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent) || ts.isExternalModuleReference(parent)) return false;
+    return true;
   };
   const report = (node: ts.Node): void => {
     out.push({ file, line: lineOf(sf, node) + 1, text: node.getText(sf).slice(0, 60) });
   };
   const visit = (node: ts.Node): void => {
     if (ts.isPropertyAccessExpression(node) && node.name.text === 'parentId' && !isAssignedTo(node)) report(node);
-    if (
-      ts.isElementAccessExpression(node) &&
-      ts.isStringLiteralLike(node.argumentExpression) &&
-      node.argumentExpression.text === 'parentId' &&
-      !isAssignedTo(node)
-    ) {
+    if (ts.isStringLiteralLike(node) && node.text === 'parentId' && isValueString(node)) {
+      const access = node.parent;
+      // `f['parentId'] = x`（書き込み）は拾わない。
+      if (!(ts.isElementAccessExpression(access) && access.argumentExpression === node && isAssignedTo(access))) report(node);
+    }
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent) && isParentIdKey(node.propertyName ?? node.name)) {
       report(node);
     }
-    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
-      const key = node.propertyName ?? node.name;
-      if (ts.isIdentifier(key) && key.text === 'parentId') report(node);
+    if (ts.isObjectLiteralExpression(node) && isDestructuringTarget(node)) {
+      for (const p of node.properties) {
+        if ((ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && isParentIdKey(p.name)) report(p);
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -548,9 +579,24 @@ describe('§5.44 その年の上位領域は effectiveParentId で読む（B191�
     expect(finds(`const { parentId: p } = f;`)).toBe(1);
     expect(finds(`features.map(({ id, parentId }) => [id, parentId]);`)).toBe(1);
     expect(finds(`if (a.parentId !== b.parentId) {}`)).toBe(2);
+    // 審査（B191 の段階 1）が挙げた、前は見逃していた書き方。
+    expect(finds(`const { 'parentId': p } = f;`)).toBe(1);
+    expect(finds(`const { ['parentId']: p } = f;`)).toBe(1);
+    expect(finds(`let p; ({ parentId: p } = f);`)).toBe(1);
+    expect(finds(`let parentId; ({ parentId } = f);`)).toBe(1);
+    expect(finds(`let p; ({ a: { parentId: p } } = f);`)).toBe(1);
+    expect(finds(`let parentId; for ({ parentId } of fs) {}`)).toBe(1);
+    expect(finds(`const key = 'parentId' as const; const p = f[key];`)).toBe(1);
+    expect(finds(`const has = 'parentId' in f;`)).toBe(1);
+    // 読みでないもの。
     expect(finds(`const p = effectiveParentId(f, present);`)).toBe(0);
     expect(finds(`const row = { parentId: x };`)).toBe(0);
+    expect(finds(`const row = { 'parentId': x };`)).toBe(0);
+    expect(finds(`const rows = [{ parentId: x }];`)).toBe(0);
+    expect(finds(`let y; y = { parentId: x };`)).toBe(0);
     expect(finds(`row.parentId = x;`)).toBe(0);
+    expect(finds(`row['parentId'] = x;`)).toBe(0);
+    expect(finds(`type K = Pick<Feature, 'parentId'>;`)).toBe(0);
   });
 
   it('src/ui と src/render の本体で生の parentId を読むファイルが、一覧（理由つき）と一致する', () => {
