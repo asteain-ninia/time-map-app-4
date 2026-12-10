@@ -234,6 +234,11 @@ test.describe('実データのコピーを開いてから上書き保存する�
 
       // 設定でプロジェクト名を変えて、未保存の変更を作る。
       await renameProject(page, 'デーレ界（上書きの確かめ）');
+      // 設定の変更が状態行を書き替えたこと（上の「やめる」の文が残ったままだと、下の「やめる」の文の検査が
+      // 前の文で通ってしまい、何も見分けない）。
+      await expect(page.getByTestId('statusbar-result')).not.toContainText(
+        'ファイルは変わっていません',
+      );
 
       // --- 初回の上書きは確認される（Ctrl+S が黙って上書きしない）------------
       await page.keyboard.press('Control+s');
