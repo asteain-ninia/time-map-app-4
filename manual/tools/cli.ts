@@ -7,7 +7,7 @@
 //    通らなければ書いたファイルを消して、終了コード 1 で止まる。
 //
 // 引数: <見本の id>...（省略すると全部）、--cache <元データの置き場>（既定 manual/.cache）、
-//       --out <出力先>（既定 manual/out）
+//       --out <出力先>（既定 manual/out）、--samples <定義の置き場>（既定 manual/samples。試しの定義を外に置くとき）
 // 出力: <出力先>/<id>.gimoza と <出力先>/<id>.log.json（組み立ての記録と確かめの結果）
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -36,9 +36,9 @@ async function main(): Promise<number> {
   const args = process.argv.slice(2).filter((a) => a !== '--');
   const cacheDir = resolve(argValue(args, '--cache') ?? join(manualDir, '.cache'));
   const outDir = resolve(argValue(args, '--out') ?? join(manualDir, 'out'));
-  const optionValues = new Set([argValue(args, '--cache'), argValue(args, '--out')]);
+  const optionValues = new Set([argValue(args, '--cache'), argValue(args, '--out'), argValue(args, '--samples')]);
   const named = args.filter((a) => !a.startsWith('--') && !optionValues.has(a));
-  const samplesDir = join(manualDir, 'samples');
+  const samplesDir = resolve(argValue(args, '--samples') ?? join(manualDir, 'samples'));
   const ids = named.length > 0 ? named : readdirSync(samplesDir).filter((d) => existsSync(join(samplesDir, d, 'sample.json')));
 
   const basemap = readFileSync(BASEMAP_PATH);
