@@ -1,5 +1,6 @@
 // 組み立てたサイトを Node の http で `/time-map-app-4/` の下に配り、全部のページの全部のリンク・動画・
-// ダウンロードが 200 で返るかを確かめる（`file://` では確かめない。GitHub Pages と同じ置き方で見る）。
+// ダウンロードと、スタイルシートの `url()`（フォントなど）が 200 で返るかを確かめる（`file://` では
+// 確かめない。GitHub Pages と同じ置き方で見る）。
 //
 // GitHub Pages より厳しめに見る:
 //   - パスの大文字と小文字を区別する（Windows のファイルは区別しないので、名前を 1 つずつ突き合わせる）
@@ -26,6 +27,8 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
   '.gimoza': 'application/octet-stream',
 };
 
@@ -135,6 +138,16 @@ export function extractRefs(html: string): Ref[] {
   return out;
 }
 
+/** スタイルシートの中の `url()` の行き先（注釈の中は拾わない）。 */
+export function extractCssUrls(css: string): Ref[] {
+  const body = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const out: Ref[] = [];
+  for (const m of body.matchAll(/\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/gi)) {
+    out.push({ attr: 'url', value: m[1] ?? m[2] ?? m[3] ?? '' });
+  }
+  return out;
+}
+
 /** ページの中の `id`（`#名前` の行き先）。 */
 export function extractIds(html: string): Set<string> {
   const ids = new Set<string>();
@@ -171,14 +184,21 @@ export interface LinkProblem {
 export interface LinkCheck {
   /** 確かめたページ（サイトの根からのパス）。 */
   readonly pages: readonly string[];
+  /** `url()` を確かめたスタイルシート（サイトの根からのパス）。 */
+  readonly stylesheets: readonly string[];
   /** 200 を確かめた行き先の数（重なりなし。ページそのものも含む）。 */
   readonly fetched: number;
   readonly problems: readonly LinkProblem[];
 }
 
+/** 中のリンクを辿るファイル（ページとスタイルシート）。 */
+function isDocument(rel: string): boolean {
+  return rel.endsWith('.html') || rel.endsWith('.css');
+}
+
 /**
- * `index.html` から辿れるページを全部開き、リンクを全部確かめる。`root` は配っているフォルダ
- * （辿れないファイルを見つけるのに使う）。
+ * `index.html` から辿れるページとスタイルシートを全部開き、リンクと `url()` を全部確かめる。
+ * `root` は配っているフォルダ（辿れないファイルを見つけるのに使う）。
  */
 export async function checkLinks(root: string, origin: string, basePath: string = BASE_PATH): Promise<LinkCheck> {
   const base = `${origin}${basePath}`;
@@ -193,7 +213,7 @@ export async function checkLinks(root: string, origin: string, basePath: string 
     const res = await fetch(base + rel.split('/').map(encodeURIComponent).join('/'));
     const body = Buffer.from(await res.arrayBuffer());
     status.set(rel, res.status);
-    if (res.status === 200 && rel.endsWith('.html')) texts.set(rel, body.toString('utf8'));
+    if (res.status === 200 && isDocument(rel)) texts.set(rel, body.toString('utf8'));
     return res.status;
   }
 
@@ -203,12 +223,14 @@ export async function checkLinks(root: string, origin: string, basePath: string 
   for (let page = queue.shift(); page !== undefined; page = queue.shift()) {
     const code = await fetchRel(page);
     reached.add(page);
-    const html = texts.get(page);
-    if (code !== 200 || html === undefined) {
+    const text = texts.get(page);
+    if (code !== 200 || text === undefined) {
       problems.push({ page, ref: page, problem: `ページが ${code} で返った` });
       continue;
     }
-    for (const ref of extractRefs(html)) {
+    // スタイルシートの `url()` は、ページではなくスタイルシートの置き場から辿る（下の `new URL` の基準）
+    const refs = page.endsWith('.css') ? extractCssUrls(text) : extractRefs(text);
+    for (const ref of refs) {
       const bad = forbiddenRef(ref.value);
       if (bad !== null) {
         problems.push({ page, ref: ref.value, problem: bad });
@@ -231,7 +253,7 @@ export async function checkLinks(root: string, origin: string, basePath: string 
         problems.push({ page, ref: ref.value, problem: `${got} で返った` });
         continue;
       }
-      if (target.endsWith('.html') && !seen.has(target)) {
+      if (isDocument(target) && !seen.has(target)) {
         seen.add(target);
         queue.push(target);
       }
@@ -247,5 +269,10 @@ export async function checkLinks(root: string, origin: string, basePath: string 
   for (const file of listFiles(root)) {
     if (!reached.has(file)) problems.push({ page: '-', ref: file, problem: 'どのページからも辿れない' });
   }
-  return { pages: [...seen], fetched: status.size, problems };
+  return {
+    pages: [...seen].filter((rel) => rel.endsWith('.html')),
+    stylesheets: [...seen].filter((rel) => rel.endsWith('.css')),
+    fetched: status.size,
+    problems,
+  };
 }

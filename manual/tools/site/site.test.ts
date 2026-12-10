@@ -14,9 +14,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { CatalogEntry } from '../../../scripts/ui-text-catalog';
 import { buildSite, findSampleDir, screenNamesIn, type BuildInput } from './build';
-import { checkLinks, extractRefs, forbiddenRef, resolveExact, startServer } from './links';
+import { checkLinks, extractCssUrls, extractRefs, forbiddenRef, resolveExact, startServer } from './links';
 import { buildNameIndex, checkScreenNames, isKnownScreenName, loadRepoCatalog, visibleText } from './names';
-import { fillPlaceholders, markScreenNames, parseClock, relativeHref } from './render';
+import { FONT_SWITCH, fillPlaceholders, markScreenNames, parseClock, relativeHref, renderLayout } from './render';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const STAMP = { commit: 'abc1234', dirty: false, builtAt: '2026-12-10' } as const;
@@ -55,6 +55,20 @@ describe('ページの外枠', () => {
     expect(markScreenNames('<a title="［保存］">［保存］を押す</a>')).toBe(
       '<a title="［保存］"><span class="ui-name">［保存］</span>を押す</a>',
     );
+  });
+
+  it('ヘッダのフォントの切り替えは隠して書き、スクリプトを描画の前に読む', () => {
+    const html = renderLayout({
+      siteTitle: '手引き', pageTitle: '手引き', path: 'samples/a.html', nav: [], current: null, body: '',
+      prev: null, next: null, stamp: STAMP,
+    });
+    expect(html).toContain(FONT_SWITCH);
+    expect(FONT_SWITCH).toMatch(/class="font-switch[^"]*"[^>]*hidden>/);
+    expect(FONT_SWITCH).toContain('data-font="asteain" aria-pressed="true"');
+    expect(FONT_SWITCH).toContain('data-font="device"');
+    // サイトの文なので、画面の名前の印で囲まない
+    expect(screenNamesIn([visibleText(FONT_SWITCH)])).toEqual([]);
+    expect(html).toContain('<script src="../site.js"></script>');
   });
 
   it('知らない差し込みの名前は例外', () => {
@@ -129,6 +143,31 @@ describe('リンクの確かめ', () => {
   it('リンクの属性を拾い、スクリプトの中身は拾わない', () => {
     const refs = extractRefs('<a href="a.html">x</a><video src=\'v.webm\'></video><script src="s.js">"<a href=\'no.html\'>"</script>');
     expect(refs.map((r) => r.value)).toEqual(['a.html', 'v.webm', 's.js']);
+  });
+
+  it('スタイルシートの url() を拾い、注釈の中と local() は拾わない', () => {
+    const css = '/* url("old.woff") */ @font-face { src: url("a.woff"), local("X"); } b { background: url(img/b.png) } c { x: url( \'c.svg\' ) }';
+    expect(extractCssUrls(css).map((r) => r.value)).toEqual(['a.woff', 'img/b.png', 'c.svg']);
+  });
+
+  it('スタイルシートの url() は、スタイルシートの置き場から辿る。無い行き先と、どこからも指さないフォントを挙げる', async () => {
+    const root = tempDir();
+    put(root, 'index.html', '<link rel="stylesheet" href="css/s.css"><a href="sub/p.html">p</a>');
+    put(root, 'sub/p.html', '<link rel="stylesheet" href="../css/s.css">');
+    put(root, 'css/s.css', '@font-face { src: url("../font/a.woff"); } b { background: url(missing.png); }');
+    put(root, 'font/a.woff', 'f');
+    put(root, 'font/unused.woff', 'u');
+    const server = await startServer(root);
+    try {
+      const r = await checkLinks(root, server.origin);
+      expect(r.stylesheets).toEqual(['css/s.css']);
+      expect([...r.pages].sort()).toEqual(['index.html', 'sub/p.html']);
+      expect(r.problems.map((p) => `${p.page} ${p.ref} ${p.problem}`).sort()).toEqual(
+        ['- font/unused.woff どのページからも辿れない', 'css/s.css missing.png 404 で返った'].sort(),
+      );
+    } finally {
+      await server.close();
+    }
   });
 
   it('大文字と小文字を区別してファイルを探す', () => {

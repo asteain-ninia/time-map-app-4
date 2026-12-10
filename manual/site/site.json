@@ -10,5 +10,5 @@
   ],
   "sampleListPage": "samples.html",
   "recordingPage": "recording.html",
-  "assets": ["style.css", "site.js"]
+  "assets": ["style.css", "site.js", "asteain.woff"]
 }
