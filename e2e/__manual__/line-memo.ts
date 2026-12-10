@@ -228,11 +228,8 @@ const TOGGLE_TEXT: Readonly<Record<KindLabelToggleName, string>> = {
 
 /**
  * 開いている［表示 ▾］の「種別ごとの見え方」で、種別 `kindLabel` の行の［隠す］などを押す。行が見えている所に
- * 無ければ、先に中をホイールで送る。押した後のボタンが `on`（押されている）かどうかを確かめる。
- *
- * 2026-12-11 の実測では、この行が板より広く（板 346px に行 869px）、3 つのボタンが板の右の外に隠れて、板に横の
- * 巻き棒が出る（アプリの見た目の不具合として報告した）。ボタンが板の外にあれば、板の上でホイールを横に回して
- * 見せてから押す。直ってボタンが板に収まれば、横には回さない。
+ * 無ければ、先に中をホイールで送る。押す前に、ボタンが板の横の幅に収まっていることを確かめる（B340: 行が板より
+ * 広がってボタンが板の右の外に隠れた）。押した後のボタンが `on`（押されている）かどうかを確かめる。
  */
 export async function toggleKindLabel(
   ctx: ScenarioContext,
@@ -246,18 +243,13 @@ export async function toggleKindLabel(
   const button = page.getByTestId(`display-filter-label-${toggle}-${kindLabel}`);
   await expect(button).toHaveText(TOGGLE_TEXT[toggle]);
   await ctx.scrollUntilVisible(page.getByTestId(`display-filter-label-row-${kindLabel}`), panel, options);
-  for (let turn = 0; ; turn += 1) {
-    const area = await panel.boundingBox();
-    const box = await button.boundingBox();
-    if (area === null || box === null) throw new Error('表示の板か、種別のボタンが無い');
-    const left = area.x + 4;
-    const right = area.x + area.width - 20; // 縦の巻き棒の分を空ける
-    if (box.x >= left && box.x + box.width <= right) break;
-    if (turn >= 40) throw new Error('40 回横に回しても、種別のボタンが表示の板の中に入らない');
-    if (turn === 0) await ctx.glide({ x: area.x + area.width / 2, y: box.y + box.height / 2 });
-    const need = box.x + box.width > right ? box.x + box.width - right : box.x - left;
-    await page.mouse.wheel(Math.sign(need) * Math.min(80, Math.abs(need) + 4), 0);
-    await ctx.pause(120);
+  const area = await panel.boundingBox();
+  const box = await button.boundingBox();
+  if (area === null || box === null) throw new Error('表示の板か、種別のボタンが無い');
+  if (box.x < area.x || box.x + box.width > area.x + area.width) {
+    throw new Error(
+      `種別のボタンが表示の板の横の幅からはみ出している（板 ${area.x}〜${area.x + area.width}、ボタン ${box.x}〜${box.x + box.width}）`,
+    );
   }
   await ctx.click(button);
   await expect(button).toHaveAttribute('aria-pressed', String(on));
