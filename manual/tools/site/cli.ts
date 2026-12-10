@@ -4,7 +4,8 @@
 //   1. `manual/site` と `manual/samples/*/page.json` から `manual/dist/site` を組み立てる。動画と見本の
 //      ファイルを写す（`build.ts`）
 //   2. ページに出てくる画面の名前（［ ］の中身）を、アプリの文言の表と突き合わせる（`names.ts`）
-//   3. `/time-map-app-4/` の下に配って、全部のリンクが 200 で返るかを確かめる（`links.ts`）
+//   3. `/time-map-app-4/` の下に配って、全部のリンクとスタイルシートの `url()`（フォント）が 200 で返るかを
+//      確かめる（`links.ts`）
 // 2 か 3 で 1 件でも見つかれば、終了コードを 1 にする。
 //
 // 引数:
@@ -70,7 +71,9 @@ if (names.unknown.length > 0) failed = true;
 const server = await startServer(outDir);
 try {
   const links = await checkLinks(outDir, server.origin);
-  console.log(`リンク: ${links.pages.length} ページ・行き先 ${links.fetched} 件を ${BASE_PATH} の下で確かめた（問題 ${links.problems.length}）`);
+  console.log(
+    `リンク: ${links.pages.length} ページ・スタイルシート ${links.stylesheets.length} 個・行き先 ${links.fetched} 件を ${BASE_PATH} の下で確かめた（問題 ${links.problems.length}）`,
+  );
   for (const p of links.problems) console.error(`  ${p.page}: ${p.ref} … ${p.problem}`);
   if (links.problems.length > 0) failed = true;
 } finally {

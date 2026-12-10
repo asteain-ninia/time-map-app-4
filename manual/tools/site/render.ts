@@ -76,6 +76,17 @@ export function markScreenNames(html: string): string {
     .join('');
 }
 
+/**
+ * ヘッダのフォントの切り替え。`site.js` が出して、押した方を `html` の `data-font` に当てる。
+ * スクリプトが動かないときは `hidden` のまま隠れ、ページは asteain で読める。
+ * 文字はサイトの文なので、画面の名前の印 ［ ］ で囲まない。
+ */
+export const FONT_SWITCH = `      <div class="font-switch switch-buttons" role="group" aria-label="フォント" hidden>
+        <span>フォント</span>
+        <button type="button" data-font="asteain" aria-pressed="true">asteain</button>
+        <button type="button" data-font="device" aria-pressed="false">端末のフォント</button>
+      </div>`;
+
 function stampText(stamp: BuildStamp): string {
   const dirty = stamp.dirty ? '（コミットしていない変更を含む）' : '';
   return `録画と組み立ての版: <code>${escapeHtml(stamp.commit)}</code>${dirty}\u3000組み立てた日: ${escapeHtml(stamp.builtAt)}`;
@@ -100,12 +111,15 @@ export function renderLayout(input: LayoutInput): string {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
   <link rel="stylesheet" href="${href(LAYOUT_ASSETS[0])}">
-  <script defer src="${href(LAYOUT_ASSETS[1])}"></script>
+  <script src="${href(LAYOUT_ASSETS[1])}"></script>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <div class="series"><a href="${href('index.html')}">${escapeHtml(input.siteTitle)}</a></div>
+    <div class="top-row">
+      <div class="series"><a href="${href('index.html')}">${escapeHtml(input.siteTitle)}</a></div>
+${FONT_SWITCH}
+    </div>
     <nav class="pages" aria-label="ページ">
 ${navLinks}
     </nav>

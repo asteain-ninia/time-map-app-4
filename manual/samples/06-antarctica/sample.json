@@ -1,0 +1,77 @@
+{
+  "id": "06-antarctica",
+  "title": "南極大陸と南極条約の適用範囲（1961 年の発効）",
+  "projectName": "見本 06 南極と南極条約",
+  "timeline": {
+    "min": 1900,
+    "max": 2000
+  },
+  "sources": {
+    "countries": "ne_10m_admin_0_countries"
+  },
+  "features": [
+    {
+      "kind": "area",
+      "id": "antarctica",
+      "name": "南極大陸",
+      "kindLabel": "大陸",
+      "from": 1900,
+      "parts": [
+        {
+          "source": "countries",
+          "where": {
+            "ADM0_A3": "ATA"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "line",
+      "id": "treaty-60s",
+      "name": "南緯 60 度",
+      "kindLabel": "条約の適用範囲",
+      "from": 1961,
+      "path": [
+        [
+          -180,
+          -60
+        ],
+        [
+          179.99999,
+          -60
+        ]
+      ],
+      "stepDeg": 1
+    }
+  ],
+  "references": [
+    {
+      "claim": "南極条約は 1959-12-01 に署名され、1961-06-23 に発効した",
+      "source": "Wikipedia 英語版「Antarctic Treaty System」: \"The main treaty was opened for signature on 1 December 1959, and officially entered into force on 23 June 1961.\"",
+      "url": "https://en.wikipedia.org/wiki/Antarctic_Treaty_System"
+    },
+    {
+      "claim": "条約が効く範囲は南緯 60 度より南（棚氷を含む）。線情報の南緯 60 度はこの範囲の北の端",
+      "source": "南極条約 第 6 条（Wikisource の英文）: \"The provisions of the present Treaty shall apply to the area south of 60 deg. South Latitude, including all ice shelves, but nothing in the present Treaty shall prejudice or in any way affect the rights, or the exercise of the rights, of any State under international law with regard to the high seas within that area.\"",
+      "url": "https://en.wikisource.org/wiki/Antarctic_Treaty"
+    },
+    {
+      "claim": "条約は領有の主張を新しく出すことも広げることも認めない（主張を凍結した）。見本では領有の主張を描かない",
+      "source": "南極条約 第 4 条 2（Wikisource の英文）: \"No new claim, or enlargement of an existing claim, to territorial sovereignty in Antarctica shall be asserted while the present Treaty is in force.\"",
+      "url": "https://en.wikisource.org/wiki/Antarctic_Treaty"
+    },
+    {
+      "claim": "南極大陸の面積は約 1,420 万 km²。領有を主張する国は 7 か国",
+      "source": "Wikipedia 英語版「Antarctica」: \"Antarctica is the fifth-largest continent, being about 40% larger than Europe, and has an area of 14,200,000 km2\"、\"In the present, sovereignty over regions of Antarctica is claimed by seven different countries.\"",
+      "url": "https://en.wikipedia.org/wiki/Antarctica"
+    }
+  ],
+  "notes": [
+    "面は今の Natural Earth の南極（ATA）。多角形 179（大陸と島）、いちばん北の点は南緯 60.52 度で、全部が南緯 60 度より南にある。棚氷を含む形かは要確認（Natural Earth には棚氷の別の層がある）。",
+    "南極大陸の始まりの年 1900 は時間軸の左端に合わせただけで、出来事の年ではない（大陸は地形）。",
+    "南極の領有の主張（7 か国）はいま係争中の地域として避け、描かない。",
+    "南緯 60 度は 1 本の開いた線で、西経 180 度から東経 179.99999 度まで（終わりの点は約 1 m 手前）。一周を 1 本で閉じると始まりと終わりが同じ点になり、線が同じ点を 2 回通る形としてアプリが受け付けないため。",
+    "全周する南極大陸の輪は、東経 180 度の頂点を西へ 1e-5 度（約 1 m）ずらしてある（生成器の決まり）。",
+    "アプリの面積と線の長さは、正距円筒の地図の上の値（`src/domain/geo/geodesy.ts` の計算。技術方針は正距円筒の前提で測地計算をすると決めている）。極に近いほど大きく出る。南極大陸の面積は約 7,470 万 km²、南緯 60 度の線の長さは約 40,075 km と出る（地球の上の値はそれぞれ約 1,420 万 km²・約 20,000 km）。録画では面積と長さを読ませない。"
+  ]
+}
