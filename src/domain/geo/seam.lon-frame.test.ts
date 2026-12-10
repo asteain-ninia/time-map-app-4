@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import type { GeoMultiPolygon } from '../geometry/index';
 import {
-  LON_FRAME_WRAP_SHIFTS,
   LONGITUDE_PERIOD,
   commonLonFrame,
   isInLonFrameWindow,
@@ -118,13 +117,15 @@ describe('placeInLonFrame・isInLonFrameWindow: 枠への載せ方', () => {
     expect(lonRange([placed[1]!])).toEqual({ min: -100, max: -80 });
   });
 
-  it('一周する枠では、面ごとに ±360 度の写しを並べ、窓に中央がある片だけを窓の中と言う', () => {
-    const areas = [area(-180, 180, -90, -65)];
+  it('一周する枠では、片ごとに ±360 度の写しを同じ面に並べ、窓に中央がある片だけを窓の中と言う', () => {
+    const areas = [area(-180, 180, -90, -65), area(0, 10)];
     const frame = commonLonFrame(areas);
     const placed = placeInLonFrame(areas, frame);
-    expect(placed).toHaveLength(LON_FRAME_WRAP_SHIFTS.length);
-    expect(lonRange(placed)).toEqual({ min: -540, max: 540 });
-    const inWindow = placed.filter((mp) => isInLonFrameWindow(mp[0]!, frame));
-    expect(inWindow).toEqual([placed[1]]);
+    expect(placed).toHaveLength(2);
+    expect(placed.map((mp) => mp.length)).toEqual([3, 3]);
+    expect(lonRange([placed[0]!])).toEqual({ min: -540, max: 540 });
+    expect(lonRange([placed[1]!])).toEqual({ min: -360, max: 370 });
+    const inWindow = placed.map((mp) => mp.filter((piece) => isInLonFrameWindow(piece, frame)).map((piece) => lonRange([[piece]])));
+    expect(inWindow).toEqual([[{ min: -180, max: 180 }], [{ min: 0, max: 10 }]]);
   });
 });

@@ -636,9 +636,10 @@ export function interChildGap(
   // Collect each child's OWN hole regions and union them (片落とし禁止, 教訓5.1).
   const ownHoleAreas: GeoMultiPolygon[] = [];
   for (const area of placed) {
-    // 片が 2 つ以上ある面（入れ子の集約地物の派生の形）は、枠の中で 1 度和に通してから穴を取る。
-    // 派生の形の和（`resolveFeatureArea`）は演算ごとに基準を取るので、幅の広い面では片どうしが
-    // 1 周ずれてつながっていないことがあり、そのままでは片をまたいで囲んだ穴が穴に見えない。
+    // 片が 2 つ以上ある面は、枠の中で 1 度和に通してから穴を取る。入れ子の集約地物の派生の形の和
+    // （`resolveFeatureArea`）は演算ごとに基準を取るので、幅の広い面では片どうしが 1 周ずれて
+    // つながっていないことがあり、そのままでは片をまたいで囲んだ穴が穴に見えない。一周する枠で
+    // 写しを並べた面も、写しどうしをつないでから穴を取る。
     const whole = area.length > 1 ? unionInFrame([], area) : area;
     if (whole === undefined) return undefined;
     const own = holeRegions(whole);

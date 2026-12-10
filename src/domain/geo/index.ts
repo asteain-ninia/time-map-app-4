@@ -52,7 +52,6 @@ export {
   alignMultiPolygon,
   replicateAcrossSeam,
   type LonFrame,
-  LON_FRAME_WRAP_SHIFTS,
   commonLonFrame,
   placeInLonFrame,
   isInLonFrameWindow,

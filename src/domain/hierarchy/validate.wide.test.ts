@@ -267,6 +267,48 @@ function truth(children: readonly Child[]): 'ok' | typeof GAP {
   return ok(difference(unionHoles, ownHoles)).length > 0 ? GAP : 'ok';
 }
 
+/**
+ * 入れ子の集約地物の場面の違反（`種類:集約地物の id` を並べ替えたもの）。`groups` は直接の上位領域
+ * ごとの葉、`aggs` は集約地物と、その上位領域。`reverse` なら葉と集約地物の並びを逆にする。
+ */
+function runNested(
+  groups: readonly { readonly parent: string; readonly children: readonly Child[] }[],
+  aggs: readonly { readonly id: string; readonly parent?: string }[],
+  reverse: boolean,
+): string[] {
+  const vertices: Vertex[] = [];
+  const mint = (owner: string, tag: string, ring: readonly WorldCoordinate[]) =>
+    ring.map((q, i) => {
+      const v = createVertex(asVertexId(`${owner}-${tag}${String(i)}`), c(wrapLonDeg(q.lon), q.lat));
+      vertices.push(v);
+      return v.id;
+    });
+  const leaves = groups.flatMap((g) => g.children.map((k) => ({ ...k, parent: g.parent })));
+  const leafFeatures: Feature[] = leaves.map((k) => {
+    const outerId = asRingId(`${k.id}-o`);
+    const rings: Ring[] = [createTerritoryRing(outerId, mint(k.id, 'o', k.outer))];
+    if (k.hole !== undefined) rings.push(createHoleRing(asRingId(`${k.id}-h`), mint(k.id, 'h', k.hole), outerId));
+    return createLeafFeature(asFeatureId(k.id), createBasicAttributes(k.id, 0, 0), COLOR, createShape(rings), {
+      parentId: asFeatureId(k.parent),
+    });
+  });
+  const aggFeatures: Feature[] = aggs.map((a) =>
+    createAggregateFeature(
+      asFeatureId(a.id),
+      createBasicAttributes(a.id, 0, 0),
+      COLOR,
+      [...leaves.filter((k) => k.parent === a.id).map((k) => asFeatureId(k.id)), ...aggs.filter((b) => b.parent === a.id).map((b) => asFeatureId(b.id))],
+      a.parent === undefined ? {} : { parentId: asFeatureId(a.parent) },
+    ),
+  );
+  const features = reverse ? [...leafFeatures, ...aggFeatures].reverse() : [...leafFeatures, ...aggFeatures];
+  return checkAggregateShapes(buildForest(features), createVertexStore(vertices))
+    .map((v) => `${v.kind}:${v.featureIds[0]!}`)
+    .sort();
+}
+
+const prefixed = (prefix: string, children: readonly Child[]): Child[] => children.map((k) => ({ ...k, id: `${prefix}${k.id}` }));
+
 describe('下位領域の並びによらず、同じ答えを出す（B231）', () => {
   it('極を覆う升目: 中段の升が抜ければ隙間、抜けなしや升の湖は隙間でない', () => {
     for (const pole of ['S', 'N'] as const) {
@@ -303,6 +345,23 @@ describe('下位領域の並びによらず、同じ答えを出す（B231）', 
     expectEveryOrder(band(-60, 360), 'ok');
     expectEveryOrder(band(-60, 360, { omit: 1 }), GAP);
     expectEveryOrder(band(-170, 360, { omit: 18 }), GAP);
+  });
+
+  it('入れ子の集約地物: 幅の広い下位の集約地物どうしの境の隙間は上の集約地物、下位の中の隙間は下位の集約地物だけ', () => {
+    const outerGap = `${GAP}:outer`;
+    const two = [{ id: 'outer' }, { id: 'west', parent: 'outer' }, { id: 'east', parent: 'outer' }];
+    // west（-170〜10）と east（10〜190）で一周する。east の西の端の中段の升を抜くと、east だけでは
+    // 西が開いていて隙間でなく、west と並べると囲まれる。
+    const west = { parent: 'west', children: prefixed('w', band(-170, 180)) };
+    for (const reverse of [false, true]) {
+      expect(runNested([west, { parent: 'east', children: prefixed('e', band(10, 180, { omit: 0 })) }], two, reverse)).toEqual([outerGap]);
+      expect(runNested([west, { parent: 'east', children: prefixed('e', band(10, 180)) }], two, reverse)).toEqual([]);
+      // 幅 300 度の下位の集約地物の中の隙間と、隣に並ぶ葉。
+      const inner = [{ id: 'outer' }, { id: 'inner', parent: 'outer' }];
+      const side = { parent: 'outer', children: [{ id: 'side', outer: box(240, 0, 250, 30) }] };
+      expect(runNested([{ parent: 'inner', children: band(-60, 300, { omit: 1 }) }, side], inner, reverse)).toEqual([`${GAP}:inner`]);
+      expect(runNested([{ parent: 'inner', children: band(-60, 300, { lake: 5 }) }, side], inner, reverse)).toEqual([]);
+    }
   });
 
   it('でたらめな幅の広い升目 150 通り: そのままの並びでも逆でも、一周の経路に通しても正しい答え', () => {

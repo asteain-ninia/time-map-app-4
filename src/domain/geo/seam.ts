@@ -550,15 +550,12 @@ export function replicateAcrossSeam(
  * - `wraps` が偽: どの面も覆わない経度の区間がある。全部の面を `ref` へ
  *   {@link alignMultiPolygon} で揃えると、どの片も `ref` ±180 度の窓に収まる。
  * - `wraps` が真: 面の全体が経度を一周する。1 つの窓には収まらないので、`ref` へ揃えた面と、
- *   その ±360 度の写し（{@link LON_FRAME_WRAP_SHIFTS}）を並べて扱う。
+ *   その ±360 度の写し（{@link replicateAcrossSeam}）を並べて扱う。
  */
 export interface LonFrame {
   readonly ref: number;
   readonly wraps: boolean;
 }
-
-/** 一周する枠（{@link LonFrame}）で並べる写しのずれ（度）。 */
-export const LON_FRAME_WRAP_SHIFTS: readonly number[] = [-LONGITUDE_PERIOD, 0, LONGITUDE_PERIOD];
 
 /**
  * 面の集まりに共通の経度の基準を、**面の並びによらず** 1 つに決める（B231）。
@@ -631,8 +628,9 @@ export function commonLonFrame(
 
 /**
  * 面の集まりを {@link commonLonFrame} の枠へ載せる。面ごとに `frame.ref` へ揃え
- * （{@link alignMultiPolygon}）、一周する枠では ±360 度の写しも並べる。戻り値は、枠の中で
- * そのまま集合演算に渡せる面の並び（面の順、その中で写しの順）。
+ * （{@link alignMultiPolygon}）、一周する枠では、片ごとに ±360 度の写し（{@link replicateAcrossSeam}。
+ * 穴も外周と一緒にずらす）を同じ面の片として並べる。戻り値は、枠の中でそのまま集合演算に渡せる
+ * 面の並び（入力と同じ順）。
  *
  * 載せたあとは、演算のたびに整列し直さない。基準が 1 つなので、和の結果は足す順番によらない。
  */
@@ -640,25 +638,17 @@ export function placeInLonFrame(
   areas: readonly (readonly (readonly (readonly WorldCoordinate[])[])[])[],
   frame: LonFrame,
 ): WorldCoordinate[][][][] {
-  const out: WorldCoordinate[][][][] = [];
-  for (const area of areas) {
+  return areas.map((area) => {
     const aligned = alignMultiPolygon(area, frame.ref);
-    if (!frame.wraps) {
-      out.push(aligned);
-      continue;
-    }
-    for (const shift of LON_FRAME_WRAP_SHIFTS) {
-      out.push(shift === 0 ? aligned : aligned.map((piece) => shiftPiece(piece, shift)));
-    }
-  }
-  return out;
+    return frame.wraps ? replicateAcrossSeam(aligned) : aligned;
+  });
 }
 
 /**
  * 片（外周）の経度の範囲の中央が、枠の基準 ±180 度の窓に入るか。
  *
  * 一周する枠では、同じものが写しの数だけ並ぶ。幅 360 度未満の囲まれた領域は、写しのどれか 1 つが
- * 必ず窓に中央を置き、そのとき周りの片は写し 3 組の中に全部そろう（片の幅は 360 度以下なので、
+ * 必ず窓に中央を置き、そのとき周りの片は前後 1 周ずつの写しの中に全部そろう（片の幅は 360 度以下なので、
  * 中央は基準 ±540 度に入る）。窓の外の写しは、並べた写しの端で周りが欠けることがあるので数えない。
  */
 export function isInLonFrameWindow(
