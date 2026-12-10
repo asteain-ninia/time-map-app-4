@@ -498,12 +498,21 @@ describe('吸着したことの記録は、取り消し・やり直しで一緒�
     expect(issuesAfterReload(addN(redone))).toEqual([]);
   });
 
-  // 面情報どうしの同じ形: 甲の右上に角 k1 で接する面 P を、2000 年に追加の道具で足す。
-  const P = face('P', [['k1', 10, 10], ['p1', 20, 12], ['p2', 20, 25], ['p3', 10, 25]]);
+  // 面情報どうしの同じ形: 吸着し直す先も面（右下へ細く延びる三角 E の角 e）にし、甲の右上に角 k1 で接する
+  // 三角 P を 2000 年に追加の道具で足す。k1 が e へ移っても、甲・E・P は角 1 点で接するだけで重ならない。
+  const Eface = face('E', [['e', 12, 12], ['ef1', 30, 8], ['ef2', 30, 4]]);
+  const beforeFaces = project([
+    history('K', [{ year: 0, features: [K.feature], vertices: K.vertices }]),
+    history('E', [{ year: 0, features: [Eface.feature], vertices: Eface.vertices }]),
+  ]);
+  const P = face('P', [['k1', 10, 10], ['p1', 20, 25], ['p2', 10, 25]]);
   const addP = (root: DomainRoot): DomainRoot => add(root, addProposal(P.feature, P.vertices, [['k1', 'K']])).state;
 
   it('面どうし: 取り消したあとで k1 へ吸着した面を足すと、3000 年も k1 のまま。やり直した記録に足すと 3000 年から e を引く', () => {
-    const result = snapK1ToE(before);
+    expect(issuesAfterReload(beforeFaces)).toEqual([]);
+    const result = snapK1ToE(beforeFaces);
+    expect(result.state.snapMarks).toEqual([{ at: timePointYear(3000), from: asVertexId('k1'), to: asVertexId('e') }]);
+    expect(result.command.undo(result.state).state).toBe(beforeFaces);
     const undone = result.command.undo(result.state).state;
     expect(citedAt(addP(undone), 'P', 3000)[0]).toBe('k1@10,10');
     const redone = result.command.redo(undone).state;
