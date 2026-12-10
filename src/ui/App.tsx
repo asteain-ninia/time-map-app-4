@@ -2754,7 +2754,7 @@ export function App(): JSX.Element {
         .filter((n) => n !== '');
       // 一緒に終わった集約地物（終わる年・記録ごと無くなるか・再び現れる年）は、押す前のダイアログと同じ材料から
       // 言う（バグ狩り hunt6 の F4 の審査）。
-      const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], featureNameOf));
+      const cascadedText = cascadedDoneStatus(cascadedImpactsOf(s.domain, plan?.cascaded ?? [], featureNameOf), calendar);
       try {
         // その年から先の、途切れずに続いている記録をまとめて終わらせる（手直し 3 回目 2）。
         const committed = anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
@@ -4473,12 +4473,12 @@ export function App(): JSX.Element {
             nameAt,
           );
           if (restoredStatus === null) {
-            const base = intervalCascadeStatus(others);
+            const base = intervalCascadeStatus(others, calendar);
             if (selfText === '') return base;
             return (base ?? PROPERTY_STRINGS.intervalChanged) + selfText;
           }
           // 戻した文の後ろに、一緒に終わったものを続ける（「存続期間を変えました。」を 2 回言わない）。
-          return restoredStatus + selfText + cascadedDoneStatus(others);
+          return restoredStatus + selfText + cascadedDoneStatus(others, calendar);
         };
         if (result.status === PROCESS_STATUS.Rejected) {
           // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて

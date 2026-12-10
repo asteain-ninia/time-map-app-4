@@ -235,7 +235,7 @@ function cascadedOf(plan: ReturnType<typeof planEnding> | { readonly cascaded: r
 /** 押す前のダイアログの「一緒に終わるもの」の行と、確定した後の画面の一番下の行（画面と同じ 1 本で組む）。 */
 function noticeOf(root: DomainProject, cascaded: readonly CascadedEnd[]): { readonly lines: readonly string[]; readonly status: string } {
   const impacts = cascadedImpactsFrom(cascaded, (id, at) => byId(root, at.year).get(String(id))?.attributes.name ?? '');
-  return { lines: cascadedImpactLines(impacts), status: cascadedDoneStatus(impacts) };
+  return { lines: cascadedImpactLines(impacts), status: cascadedDoneStatus(impacts, calendar) };
 }
 
 /** 所属変更で新しく作った集約地物（最上位の面 A〜F でないもの）。 */

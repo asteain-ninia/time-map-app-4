@@ -2,10 +2,14 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { anchorDeleteImpactView } from './AnchorList';
 import { buildEndHereImpactView, cascadedDoneStatus, cascadedImpactLines, intervalCascadeStatus } from './end-here-impact';
+
+const y = timePointYear;
+const calendar = getCalendar('gregorian');
 
 describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨を消す板が同じ 1 本を使う）', () => {
   it('記録ごと無くなるものと、その年から終わるものを言い分け、同じ行を繰り返さない', () => {
@@ -24,7 +28,7 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
   it('後の年に下位領域が戻るので再び現れるものは、終わる行のすぐ後にその年を言う（バグ狩り hunt6 の F4）', () => {
     expect(
       cascadedImpactLines([
-        { name: '国 N', yearLabel: '1500年', whole: false, returnsLabel: '2000年' },
+        { name: '国 N', yearLabel: '1500年', whole: false, returnsAt: y(2000) },
         { name: '王国 H', yearLabel: '1500年', whole: false },
       ]),
     ).toEqual([
@@ -36,7 +40,7 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
 
   it('末端地物として再び現れるものは、そう言う（F4 の審査 3）', () => {
     expect(
-      cascadedImpactLines([{ name: 'B', yearLabel: '1700年', whole: false, returnsLabel: '2000年', returnsAsLeaf: true }]),
+      cascadedImpactLines([{ name: 'B', yearLabel: '1700年', whole: false, returnsAt: y(2000), returnsAsLeaf: true }]),
     ).toEqual([
       '集約地物「B」は下位領域を全て失うので、1700年から終わります',
       '一緒に終わる集約地物「B」は、2000年から末端地物として再び現れます',
@@ -46,18 +50,33 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
   it('画面の一番下の行: 終わる年ごと・記録ごと無くなるもの・再び現れる年ごとに 1 文。名前の引けないものは言わない（F4 の審査 2）', () => {
     expect(
       cascadedDoneStatus([
-        { name: '国 N', yearLabel: '1700年', whole: false, returnsLabel: '1800年' },
-        { name: '連合 U', yearLabel: '1700年', whole: false, returnsLabel: '2000年', returnsAsLeaf: true },
+        { name: '国 N', yearLabel: '1700年', whole: false, returnsAt: y(1800) },
+        { name: '連合 U', yearLabel: '1700年', whole: false, returnsAt: y(2000), returnsAsLeaf: true },
         { name: '国 M', yearLabel: '1500年', whole: false },
         { name: '連邦 G', yearLabel: '1500年', whole: true },
-        { name: '', yearLabel: '1600年', whole: false, returnsLabel: '1900年' },
-      ]),
+        { name: '', yearLabel: '1600年', whole: false, returnsAt: y(1900) },
+      ], calendar),
     ).toBe(
       '下位領域を全て失った「国 N・連合 U」も、1700年から終わりました。下位領域を全て失った「国 M」も、1500年から終わりました。' +
         'どの年にも下位領域がなくなった「連邦 G」は、記録ごと無くなりました。' +
         '一緒に終わった「国 N」は、1800年から再び現れます。一緒に終わった「連合 U」は、2000年から末端地物として再び現れます。',
     );
-    expect(cascadedDoneStatus([])).toBe('');
+    expect(cascadedDoneStatus([], calendar)).toBe('');
+  });
+
+  it('画面の一番下の行: 再び現れる文は、入力の順と戻り方によらず戻る年の古い順（F4 の再審査）', () => {
+    expect(
+      cascadedDoneStatus([
+        { name: '国 N', yearLabel: '1500年', whole: false, returnsAt: y(2000) },
+        { name: '国 M', yearLabel: '1500年', whole: false, returnsAt: y(1900) },
+        { name: '連合 U', yearLabel: '1500年', whole: false, returnsAt: y(1800), returnsAsLeaf: true },
+      ], calendar),
+    ).toBe(
+      '下位領域を全て失った「国 N・国 M・連合 U」も、1500年から終わりました。' +
+        '一緒に終わった「連合 U」は、1800年から末端地物として再び現れます。' +
+        '一緒に終わった「国 M」は、1900年から再び現れます。' +
+        '一緒に終わった「国 N」は、2000年から再び現れます。',
+    );
   });
 
   it('錨を消す板: 一緒に無くなるものを「一緒に終わるもの」の群で言う。無ければ群は空', () => {
@@ -72,7 +91,7 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
 
 describe('存続期間の編集のあとの状態行の文（B78）', () => {
   it('記録ごと無くなるものだけ', () => {
-    expect(intervalCascadeStatus([{ name: '連邦 G', yearLabel: '1200年', whole: true }])).toBe(
+    expect(intervalCascadeStatus([{ name: '連邦 G', yearLabel: '1200年', whole: true }], calendar)).toBe(
       '存続期間を変えました。どの年にも下位領域がなくなった「連邦 G」は、記録ごと無くなりました。',
     );
   });
@@ -81,14 +100,14 @@ describe('存続期間の編集のあとの状態行の文（B78）', () => {
       intervalCascadeStatus([
         { name: '王国 H', yearLabel: '1500年', whole: false },
         { name: '連邦 G', yearLabel: '1200年', whole: true },
-      ]),
+      ], calendar),
     ).toBe(
       '存続期間を変えました。下位領域を全て失った「王国 H」も、1500年から終わりました。どの年にも下位領域がなくなった「連邦 G」は、記録ごと無くなりました。',
     );
   });
   it('名前が 1 つも無ければ何も言わない', () => {
-    expect(intervalCascadeStatus([])).toBeNull();
-    expect(intervalCascadeStatus([{ name: '', yearLabel: '1500年', whole: false }])).toBeNull();
+    expect(intervalCascadeStatus([], calendar)).toBeNull();
+    expect(intervalCascadeStatus([{ name: '', yearLabel: '1500年', whole: false }], calendar)).toBeNull();
   });
 });
 
