@@ -174,21 +174,27 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
     ]);
   });
 
-  it('その辺を引いている線にも入る（線は閉じる辺を持たない）', () => {
-    const L = createLineFeature(asFeatureId('L'), createBasicAttributes('川', 0, 100), COLOR, [
-      vid('s1'),
-      vid('s2'),
-    ]);
+  it('線の辺に足すと、その辺を引いている別の線にも入る（線どうしの共有。線は閉じる辺を持たない）', () => {
+    const line = (id: string, ids: readonly string[]) =>
+      createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), COLOR, ids.map(vid));
+    const x0 = v('x0', 10, -10);
     const root = project([
-      singleAnchorHistory('A', [A], createVertexStore(A_V), 0),
-      singleAnchorHistory('L', [L], createVertexStore([S1, S2]), 0),
+      singleAnchorHistory('L', [line('L', ['s1', 's2'])], createVertexStore([S1, S2]), 0),
+      // M は x0 → s1 → s2。閉じる辺（s2 → x0）は無いので、入るのは s1–s2 の間だけ。
+      singleAnchorHistory('M', [line('M', ['x0', 's1', 's2'])], createVertexStore([x0, S1, S2]), 0),
     ]);
     const after = applyEditProposal(
       root,
-      createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot()),
+      createEditProposal(asFeatureId('L'), T0, {
+        feature: line('L', ['s1', 'new-1', 's2']),
+        vertices: [NEW],
+        edgeInsert: { startVertexId: vid('s1'), endVertexId: vid('s2'), vertexId: vid('new-1') },
+      }),
       CAL,
     );
     expect(idsOf(featureAt(after, 'L'))).toEqual([['s1', 'new-1', 's2']]);
+    expect(idsOf(featureAt(after, 'M'))).toEqual([['x0', 's1', 'new-1', 's2']]);
+    expect(getVertex(storeOf(after, 'M'), vid('new-1'))?.coordinate).toEqual(createCoordinate(10, 5));
   });
 
   it('辺を共有していない地物の履歴は同じ値のまま（触らない）', () => {

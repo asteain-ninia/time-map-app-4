@@ -151,8 +151,9 @@ function citedAt(root: DomainProject, owner: string, year: number): readonly str
 const issues = (root: DomainProject): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
 
-// 面 A の右上の角 d が吸着先。線 E の e、線 F の f は、d を後の年に吸着し直す先。
-const A = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
+// 線情報どうしの形（共有頂点を作れるのは、面情報どうしと線情報どうしだけ。面情報どうしは下の describe）。
+// 線 A の頂点 d が吸着先。線 E の e、線 F の f は、d を後の年に吸着し直す先。
+const A = line('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
 const E = line('E', [['e', 12, 12], ['e1', 30, 12]]);
 const F = line('F', [['f', 13, 14], ['f1', 30, 30]]);
 // 線 L: 1000 年に追加の道具で d へ吸着して足す。線 X: 0 年から居て、1000 年に自分の頂点 x を「頂点」の道具で d へ吸着する。
@@ -178,7 +179,7 @@ function bothOrders(
 describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う素直な形', () => {
   for (const snapper of SNAPPERS) {
     describe(snapper.name, () => {
-      it('(a) 1000 年に d へ吸着し、2000 年に A の角 d を動かす: 吸着した線も 2000 年から d と一緒に動く（先に吸着しても最後に吸着しても同じ記録）', () => {
+      it('(a) 1000 年に d へ吸着し、2000 年に線 A の頂点 d を動かす: 吸着した線も 2000 年から d と一緒に動く（先に吸着しても最後に吸着しても同じ記録）', () => {
         const { forward, reverse } = bothOrders(snapper, (root) => moveAt(root, 'A', 2000, [v('d', 11, 11)]));
         expect(citedAt(forward, snapper.owner, 1000)[0]).toBe('d@10,10');
         expect(citedAt(forward, snapper.owner, 2000)[0]).toBe('d@11,11');
@@ -187,7 +188,7 @@ describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う
         expect(issues(reverse)).toEqual([]);
       });
 
-      it('(b) 1000 年に d へ吸着し、2000 年に A の角 d を線 E の e へ吸着し直す: 1000〜2000 年は d、2000 年から e（先に吸着しても最後に吸着しても同じ記録）', () => {
+      it('(b) 1000 年に d へ吸着し、2000 年に線 A の頂点 d を線 E の e へ吸着し直す: 1000〜2000 年は d、2000 年から e（先に吸着しても最後に吸着しても同じ記録）', () => {
         const { forward, reverse } = bothOrders(snapper, (root) => snapAt(root, 'A', 2000, 'd', 'e'));
         expect(citedAt(forward, snapper.owner, 1000)[0]).toBe('d@10,10');
         expect(citedAt(forward, snapper.owner, 1999)[0]).toBe('d@10,10');
@@ -248,7 +249,7 @@ describe('B213 の約束の範囲: 吸着と吸着し直しを年の順に行う
   });
 });
 
-// 面情報どうしの同じ形（線情報と面情報の頂点の共有は別の作業で無くすので、面情報だけの例も持つ）。
+// 面情報どうしの同じ形。
 //
 // 面はどれも細い三角で、吸着先の角に向かって遠くの底辺から延びる。吸着した側（A・B・Y）は南から、吸着し直す先
 // （E・F・G）は北から延び、角は y=10 の横並び（d は x=10、e は 12、f は 14、g は 15）。角がどの年にどこへ

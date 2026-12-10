@@ -60,7 +60,7 @@
 // PURITY: no React, no store, no Canvas. It builds fresh arrays; inputs are never
 // mutated.
 
-import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature, type FeatureKind } from '../../domain/feature';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -185,6 +185,14 @@ export interface LiveHitTestInput {
    * （教訓 5.29）が読むだけでも成り立つ。
    */
   readonly handlesDrawn?: boolean;
+  /**
+   * **頂点の段で候補にする頂点の、持ち主の種類**。与えると、持ち主がこの種類の地物である頂点
+   * だけを候補にする（既定は全部）。追加の道具の吸着（`ui/add/snap-ports.ts`）が使う: 共有頂点を
+   * 作れるのは面情報どうしと線情報どうしだけなので、描いている地物と同じ種類の頂点だけが吸着先に
+   * なる。最寄りの 1 つを選んでから外すのではなく、**選ぶ前に**外す ―― 外した頂点の後ろにある
+   * 同じ種類の頂点を拾えるように。頂点の段で何も当たらなければ、本体の段へ進むのは既定と同じ。
+   */
+  readonly vertexOwnerKind?: FeatureKind;
 }
 
 /** Default screen-px grab radius for a vertex / point / line hit. */
@@ -585,6 +593,27 @@ const hitIndexCache = new WeakMap<DisplayResolution, HitIndex>();
 let hitIndexEnabled = true;
 export function setHitIndexEnabledForTest(enabled: boolean): void {
   hitIndexEnabled = enabled;
+}
+
+/** 解決 1 つにつき、種類ごとの地物 id の集合（{@link LiveHitTestInput.vertexOwnerKind}）。 */
+const featureIdsByKindCache = new WeakMap<DisplayResolution, Map<FeatureKind, ReadonlySet<FeatureId>>>();
+
+/**
+ * その解決の、種類が `kind` の地物の id。ポインタが動くたびに引くので、解決ごとに 1 度だけ作る
+ * （頂点 1 つごとに地物の並びを探さない）。
+ */
+function featureIdsOfKind(resolution: DisplayResolution, kind: FeatureKind): ReadonlySet<FeatureId> {
+  let byKind = featureIdsByKindCache.get(resolution);
+  if (byKind === undefined) {
+    byKind = new Map();
+    featureIdsByKindCache.set(resolution, byKind);
+  }
+  const cached = byKind.get(kind);
+  if (cached !== undefined) return cached;
+  const ids = new Set<FeatureId>();
+  for (const f of resolution.features) if (f.kind === kind) ids.add(f.id);
+  byKind.set(kind, ids);
+  return ids;
 }
 
 /** The broad-phase index for `resolution`, built once and memoized by its identity. */
@@ -1189,10 +1218,14 @@ export function liveHitTestAt(
   // の意味なので、そちらを渡してはいけない）。空配列なら下の走査は 1 件も回らず、
   // `bestVertex` は null のまま本体の判定へ落ちる。
   const vertexCands = probeHandles ? vertexCandidates(hitIndex, worldPoint, wrap) : [];
+  // 持ち主の種類の条件（与えられたときだけ）。索引ありの走査と全走査の両方に同じ 1 つを掛ける。
+  const ownerKindIds =
+    input.vertexOwnerKind === undefined ? null : featureIdsOfKind(resolution, input.vertexOwnerKind);
   if (vertexCands === null) {
     for (const [vertexId, featureId] of drawnOwners) {
       // FR-113: a vertex cited only by filter-hidden features is not drawn, so it is skipped
       // — same母集合 the renderer drew (教訓 5.29).
+      if (ownerKindIds !== null && !ownerKindIds.has(featureId)) continue;
       const v = getVertex(vertices, vertexId);
       if (v === undefined) continue;
       const d = nearestDrawnDistSq(v.coordinate, point, toScreen, wrap);
@@ -1205,6 +1238,7 @@ export function liveHitTestAt(
     for (const ref of vertexCands) {
       const featureId = drawnOwnerOf(ref.vertexId);
       if (featureId === undefined) continue;
+      if (ownerKindIds !== null && !ownerKindIds.has(featureId)) continue;
       const v = getVertex(vertices, ref.vertexId);
       if (v === undefined) continue;
       const d = nearestDrawnDistSq(v.coordinate, point, toScreen, wrap);
@@ -1215,6 +1249,7 @@ export function liveHitTestAt(
     }
   }
   for (const vh of activeHandles.vertices) {
+    if (ownerKindIds !== null && !ownerKindIds.has(vh.featureId)) continue;
     const d = nearestDrawnDistSq(vh.position, point, toScreen, wrap);
     if (d <= bestDistSq) {
       bestDistSq = d;

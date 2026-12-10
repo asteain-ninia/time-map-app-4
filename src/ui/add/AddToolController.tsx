@@ -226,7 +226,7 @@ export interface AddToolControllerProps<S> {
 
 interface AddToolControllerOptionalPorts {
   readonly resolveProximity?:
-    | ((raw: WorldCoordinate) => import('./useAddTool').AddProximityCandidate | null)
+    | ((raw: WorldCoordinate, tool: AddToolKind) => import('./useAddTool').AddProximityCandidate | null)
     | undefined;
   readonly terminalAt?:
     | ((coordinate: WorldCoordinate) => import('./useAddTool').AddTerminalHit | null)

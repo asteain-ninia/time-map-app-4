@@ -75,16 +75,16 @@ describe('planAggregateMove', () => {
     expect(plan.fixedVertexIds).toEqual([]);
   });
 
-  it('外の面・線・点と共有している頂点は動かさない', () => {
+  it('外の面と共有している頂点は動かさない', () => {
     const plan = planAggregateMove(fid('国'), [
       aggregate('国', ['州A']),
-      child('州A', '国', [territory('ra', ['面', '線', '点', 'a'])]),
+      child('州A', '国', [territory('ra', ['面', 'a1', 'a2'])]),
       child('隣', undefined, [territory('rn', ['面', 'n1', 'n2'])]),
-      line('道', ['線', 'l1']),
-      point('町', '点'),
+      line('道', ['l0', 'l1']),
+      point('町', 'p'),
     ]);
-    expect(plan.movingVertexIds).toEqual(ids(['a']));
-    expect(plan.fixedVertexIds).toEqual(ids(['面', '線', '点']));
+    expect(plan.movingVertexIds).toEqual(ids(['a1', 'a2']));
+    expect(plan.fixedVertexIds).toEqual(ids(['面']));
   });
 
   it('穴と飛び地の頂点も、外と共有していなければ動かす', () => {
