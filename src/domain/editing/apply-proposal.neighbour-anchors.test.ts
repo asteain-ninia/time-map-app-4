@@ -200,12 +200,15 @@ describe('分ける — 形の変わらない隣には錨を増やさない（B1
 
 describe('結ぶ — 形の変わらない隣には錨を増やさない（B136）', () => {
   // B' は A の右の辺の下半分だけに接する (10,0)-(20,5)。結んだ形の角 s2(10,10)・a3(0,10) は
-  // 残るので、C との共有頂点は座標が変わらない。
+  // 残るので、C との共有頂点は座標が変わらない。B' の角 b3 (10,5) は A の右の辺の途中に乗るので、A もその頂点を
+  // 引く（吸着で描いた形。引かないと T 字の継ぎ目になる）。
   const B2_V = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 5), v('b3', 10, 5)];
   const B2 = leaf('B', ['s1', 'b1', 'b2', 'b3']);
+  const A2_V = [...A_V, v('b3', 10, 5)];
+  const A2 = leaf('A', ['a0', 's1', 'b3', 's2', 'a3']);
 
   it('結んだ形の境目に残る共有頂点は元の id のままで、隣の履歴は同じ値のまま', () => {
-    const root = project([history('A', [A], A_V), history('B', [B2], B2_V), history('C', [C], C_V)]);
+    const root = project([history('A', [A2], A2_V), history('B', [B2], B2_V), history('C', [C], C_V)]);
     const { proposal, after } = mergeAt(root, ['A', 'B'], 1500);
     expect(proposal.vertexRemap.size).toBe(0);
     expect(historyOf(after, 'C')).toBe(historyOf(root, 'C'));
@@ -220,7 +223,7 @@ describe('結ぶ — 形の変わらない隣には錨を増やさない（B136�
     const gId = asFeatureId('G');
     const cChild = leaf('C', ['a3', 's2', 'c2', 'c3'], gId);
     const g = createAggregateFeature(gId, createBasicAttributes('G国', 0, 3000), COLOR, [cChild.id]);
-    const root = project([history('A', [A], A_V), history('B', [B2], B2_V), history('G', [g, cChild], C_V)]);
+    const root = project([history('A', [A2], A2_V), history('B', [B2], B2_V), history('G', [g, cChild], C_V)]);
     const { after } = mergeAt(root, ['A', 'B'], 1500);
     expect(historyOf(after, 'G')).toBe(historyOf(root, 'G'));
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);

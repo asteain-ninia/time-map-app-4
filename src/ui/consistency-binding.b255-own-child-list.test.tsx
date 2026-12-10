@@ -80,10 +80,10 @@ function withSecondAnchor(history: FeatureHistory, year: number, name?: string):
  */
 function base(): DomainRoot {
   const a = leafTile('A', 0, 0, 10, 10, 'P');
-  const b = leafTile('B', 10, 0, 10, 10, 'P');
-  const e = leafTile('E', 20, 0, 10, 10, 'P');
+  const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
+  const e = leafTile('E', 20, 0, 10, 10, 'P', [b]);
   const c = leafTile('C', 40, 0, 10, 10, 'Q');
-  const d = leafTile('D', 50, 0, 10, 10, 'Q');
+  const d = leafTile('D', 50, 0, 10, 10, 'Q', [c]);
   return {
     histories: [
       hist('P', 1000, [aggregate('P', ['A', 'B', 'E'])], []),

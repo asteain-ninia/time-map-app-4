@@ -68,8 +68,11 @@ function overlapsAtYear(inconsistencies: readonly Inconsistency[], year: number)
 const STILL_A: Step = { fromYear: 0, name: 'A国', ox: 0, oy: 0 };
 /** B が離れて建っている位置 (A と重ならない)。 */
 const APART = { ox: 40, oy: 0 };
-/** B が A に食い込む位置 (x が 5..10 で重なる)。 */
-const ON_TOP = { ox: 5, oy: 0 };
+/**
+ * B が A に食い込む位置 (x が 5..10、y が 2..10 で重なる)。辺を同じ直線に重ねない (重ねると、B の角が A の辺の
+ * 途中に乗る T 字の継ぎ目にもなり、重なりのほかの行が混ざる)。
+ */
+const ON_TOP = { ox: 5, oy: 2 };
 
 describe('整合性チェック — 形が変わった断面の不整合は使い回しに埋もれない (B21)', () => {
   it('前の年は正常でも、頂点を動かして重なりを作った年ではその年の重なりが出る', () => {

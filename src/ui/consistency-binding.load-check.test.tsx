@@ -20,6 +20,7 @@ import {
 import { parentNone as affiliationParentNone } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createCoordinate } from '../domain/coordinate';
+import { shareCorners } from '../domain/deletion/fixtures';
 import { drillRegion, DRILL_STATUS, toEditProposal as drillToEdit } from '../domain/drill/index';
 import { freshIdPorts as drillIds } from '../domain/drill/fixtures';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/edit-flow';
@@ -98,6 +99,14 @@ const leaf = (id: string, count = 4, parent?: string, p = id.toLowerCase()): Lea
       ),
     ]),
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
+  );
+/** `vertices` を順に引く面（隣と頂点を共有する組み立て）。 */
+const leafWithBodies = (id: string, vertices: readonly Vertex[]): LeafFeature =>
+  createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(`${id}の名`, 0, 9999),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
   );
 const history = (
   owner: string,
@@ -561,18 +570,20 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
 
   it('結合: 相手が後の錨を持っても、結合した年で終わらせるので、結果の面はその錨に重ならない（B218）', () => {
     const a = leaf('A');
-    const b = leaf('B');
+    // B の西の辺の 2 頂点は、A の a1・a2 を共有する（隣と共有頂点でつなぐ）。
+    const bBodies = shareCorners(bodies('b', box(10, 20, 0, 10)), [{ vertices: bodies('a', box(0, 10, 0, 10)) }]);
+    const b = leafWithBodies('B', bBodies);
     const root = project([
       history('A', [{ year: 1000, features: [a], vertices: bodies('a', box(0, 10, 0, 10)) }]),
       history('B', [
-        { year: 1000, features: [b], vertices: bodies('b', box(10, 20, 0, 10)) },
-        { year: 1500, features: [b], vertices: bodies('b', box(10, 20, 0, 10)) },
+        { year: 1000, features: [b], vertices: bBodies },
+        { year: 1500, features: [b], vertices: bBodies },
       ]),
     ]);
     expect(loadIssues(root)).toEqual([]);
     const built = buildMergeProposal({
       features: [a, b],
-      vertices: createVertexStore([...bodies('a', box(0, 10, 0, 10)), ...bodies('b', box(10, 20, 0, 10))]),
+      vertices: createVertexStore([...bodies('a', box(0, 10, 0, 10)), ...bBodies]),
       targetIds: [a.id, b.id],
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: attrs, color: COLOR }),
@@ -586,19 +597,21 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
 
   it('結合: 相手が後の錨を持ち、その年から再び現れるなら、結果の面がその錨に重なる（競合解決で決める）', () => {
     const a = leaf('A');
-    const b = leaf('B');
+    // B の西の辺の 2 頂点は、A の a1・a2 を共有する（隣と共有頂点でつなぐ）。
+    const bBodies = shareCorners(bodies('b', box(10, 20, 0, 10)), [{ vertices: bodies('a', box(0, 10, 0, 10)) }]);
+    const b = leafWithBodies('B', bBodies);
     const bLater = { ...b, attributes: { ...b.attributes, name: '後の B' } };
     const root = project([
       history('A', [{ year: 1000, features: [a], vertices: bodies('a', box(0, 10, 0, 10)) }]),
       history('B', [
-        { year: 1000, features: [b], vertices: bodies('b', box(10, 20, 0, 10)) },
-        { year: 1500, features: [bLater], vertices: bodies('b', box(10, 20, 0, 10)) },
+        { year: 1000, features: [b], vertices: bBodies },
+        { year: 1500, features: [bLater], vertices: bBodies },
       ]),
     ]);
     expect(loadIssues(root)).toEqual([]);
     const built = buildMergeProposal({
       features: [a, b],
-      vertices: createVertexStore([...bodies('a', box(0, 10, 0, 10)), ...bodies('b', box(10, 20, 0, 10))]),
+      vertices: createVertexStore([...bodies('a', box(0, 10, 0, 10)), ...bBodies]),
       targetIds: [a.id, b.id],
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: attrs, color: COLOR }),
