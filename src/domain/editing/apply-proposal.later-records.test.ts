@@ -152,6 +152,13 @@ function parentAt(root: DomainProject, id: string | FeatureId, year: number): st
   return p === undefined ? null : String(p);
 }
 
+/** その年の記録に書かれた所属（読む側の読み替えをしない。最上位なら null、居なければ 'absent'）。 */
+function rawParentAt(root: DomainProject, id: string, year: number): string | null {
+  const f = featuresAt(root, year).find((x) => x.id === fid(id));
+  if (f === undefined) return 'absent';
+  return f.parentId === undefined ? null : String(f.parentId);
+}
+
 function kindAt(root: DomainProject, id: string, year: number): string | undefined {
   return featuresAt(root, year).find((x) => x.id === fid(id))?.kind;
 }
@@ -296,6 +303,8 @@ describe('B160: 所属を変えたあと、移す地物の後の年の記録', (
     expect(parentAt(next, 'P', 3400)).toBe('D');
     expect(parentAt(next, 'P', 3599)).toBe('D');
     expect(parentAt(next, 'P', 3600)).toBeNull();
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    expect(rawParentAt(next, 'P', 3600)).toBe('D');
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
   });
@@ -370,6 +379,7 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'P', 3599)).toBe('D');
     expect(parentAt(next, 'P', 3600)).toBeNull();
+    expect(rawParentAt(next, 'P', 3600)).toBe('D');
   });
 
 });
@@ -402,6 +412,7 @@ describe('行き先が後の年に居なくなる予告: 再び現れる年', ()
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'P', 3599)).toBe('D');
     expect(parentAt(next, 'P', 3600)).toBeNull();
+    expect(rawParentAt(next, 'P', 3600)).toBe('D');
     expect(parentAt(next, 'P', 3800)).toBe('R');
     expect(issues(next)).toEqual([]);
   });

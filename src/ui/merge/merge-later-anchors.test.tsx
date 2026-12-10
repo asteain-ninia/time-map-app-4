@@ -103,6 +103,12 @@ function parentAt(root: DomainProject, year: number, id: string): string | undef
   return p === undefined ? undefined : String(p);
 }
 
+/** その年の記録に書かれた所属（読む側の読み替えをしない）。 */
+function rawParentAt(root: DomainProject, year: number, id: string): string | undefined {
+  const p = byIdAt(root, year).get(id)?.parentId;
+  return p === undefined ? undefined : String(p);
+}
+
 function childIdsAt(root: DomainProject, id: string, year: number): string[] {
   const f = byIdAt(root, year).get(id);
   return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
@@ -363,6 +369,8 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
       expect(inconsistenciesOf(next)).toEqual([]);
       expect(presentAt(next, 3500, ['N'])).toEqual([]);
       expect(parentAt(next, 3500, 'Z')).toBeUndefined();
+      // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+      expect(rawParentAt(next, 3500, 'Z')).toBe('N');
       expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
     }
   });
@@ -574,6 +582,8 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(presentAt(next, 3400, ['N', 'R'])).toEqual(['N']);
     expect(parentAt(next, 3400, 'N')).toBeUndefined();
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    expect(rawParentAt(next, 3400, 'N')).toBe('R');
     expect(parentAt(next, 3500, 'N')).toBe('R');
   });
 });

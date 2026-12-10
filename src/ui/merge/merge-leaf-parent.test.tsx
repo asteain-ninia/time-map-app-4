@@ -107,6 +107,12 @@ function parentAt(root: DomainProject, year: number, id: string): string | undef
   return p === undefined ? undefined : String(p);
 }
 
+/** その年の記録に書かれた所属（読む側の読み替えをしない）。 */
+function rawParentAt(root: DomainProject, year: number, id: string): string | undefined {
+  const p = at(root, year, id)?.parentId;
+  return p === undefined ? undefined : String(p);
+}
+
 function childIdsAt(root: DomainProject, year: number, id: string): string[] {
   const f = at(root, year, id);
   return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
@@ -425,11 +431,14 @@ describe('形 4: P に後の年の錨がある', () => {
     const after = placeAndCompare(hist('P', [[0, 3600, [p.feature], p.vertices]]));
     expect(kindAt(after, 3500, 'P')).toBe('aggregate');
     expect(parentAt(after, 3600, 'RES1')).toBeUndefined();
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    expect(rawParentAt(after, 3600, 'RES1')).toBe('P');
   });
 
   it('3300 年で途切れ、3500 年に時間的飛び地で戻る', () => {
     const after = placeAndCompare(hist('P', [[0, 3300, [p.feature], p.vertices], [3500, null, [p.feature], p.vertices]]));
     expect(parentAt(after, 3400, 'RES1')).toBeUndefined();
+    expect(rawParentAt(after, 3400, 'RES1')).toBe('P');
     expect(parentAt(after, 3500, 'RES1')).toBe('P');
     expect(kindAt(after, 3500, 'P')).toBe('aggregate');
   });

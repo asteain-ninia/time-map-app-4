@@ -147,6 +147,12 @@ function parentAt(root: DomainProject, id: string, year: number): string | undef
   return p === undefined ? undefined : String(p);
 }
 
+/** その年の記録に書かれた所属（読む側の読み替えをしない）。 */
+function rawParentAt(root: DomainProject, id: string, year: number): string | undefined {
+  const p = featureAt(root, id, year)?.parentId;
+  return p === undefined ? undefined : String(p);
+}
+
 /** その年の集約地物 `id` の下位領域の一覧（集約地物でなければ undefined）。 */
 function childrenOf(root: DomainProject, id: string, year: number): string[] | undefined {
   const f = featureAt(root, id, year);
@@ -377,6 +383,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expect(parentAt(done.state, 'S', 1799)).toBe(RESULT);
     expect(parentAt(done.state, 'P', 1800)).toBeUndefined();
     expect(parentAt(done.state, 'S', 1800)).toBeUndefined();
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    expect(rawParentAt(done.state, 'P', 1800)).toBe(RESULT);
+    expect(rawParentAt(done.state, 'S', 1800)).toBe(RESULT);
     expect(spans(done.state, 'P')).toEqual(['0-']);
     expect(spans(done.state, 'S')).toEqual(['0-']);
     expectSettled(done, [1300, 1500, 1800]);
@@ -475,6 +484,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expect(childrenOf(done.state, 'U', 1300)).toEqual([RESULT, 'V']);
     expect(childrenOf(done.state, 'U', 1800)).toEqual(['V']);
     expect(parentAt(done.state, 'S', 1800)).toBeUndefined();
+    expect(rawParentAt(done.state, 'S', 1800)).toBe(RESULT);
     expectSettled(done, [1300, 1500, 1800]);
   });
 
