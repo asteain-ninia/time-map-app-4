@@ -492,19 +492,31 @@ describe('板の溶接で削った面の角を相手の角に置き換えても�
     expect(issuesAfterReload(reverse)).toEqual([]);
   });
 
-  it('足した面が、角どうしで接する 2 つの面に重なる: 1 つ目の相手から入った角は自分の頂点ではないので、2 つ目の相手の角に置き換わっても 1 つ目の相手の記録は触らない', () => {
+  it('足した面が、角どうしで接する 2 つの面に重なる: 1 つ目の相手から入った角は自分の頂点ではないので、2 つ目の相手の角に置き換わっても 1 つ目の相手の頂点は付け替えない（増えるのは削りでできた角の共有だけ）', () => {
     // P1（0〜10）の右上の角 x と P2（10〜20）の左下の角 y は、同じ座標 (10,10) にある別の頂点。
     const P1 = face('P1', [['x0', 0, 0], ['x1', 10, 0], ['x', 10, 10], ['x3', 0, 10]]);
     const P2 = face('P2', [['y', 10, 10], ['y1', 20, 10], ['y2', 20, 20], ['y3', 10, 20]]);
     const Zp = face('Z', [['z0', 5, 5], ['z1', 15, 5], ['z2', 15, 15], ['z3', 5, 15]]);
     const before = project([history('P1', 0, P1), history('P2', 0, P2)]);
     const after = committed(addAndTrim(before, Zp).result).state;
-    expect(after.histories.find((h) => h.featureId === asFeatureId('P1'))).toBe(
-      before.histories.find((h) => h.featureId === asFeatureId('P1')),
-    );
-    expect(after.histories.find((h) => h.featureId === asFeatureId('P2'))).toBe(
-      before.histories.find((h) => h.featureId === asFeatureId('P2')),
-    );
+    // 相手の記録の前からの頂点は 1 つも付け替えない（x は x、y は y のまま、同じ座標）。相手に増えるのは、削りで
+    // 新しくできて相手の辺の途中に乗る Z の角だけ（B198。その年に錨が増え、Z と同じ id の共有頂点になる）。
+    const zCited = new Set(citedAt(after, 'Z', ADD_YEAR));
+    for (const [owner, own] of [
+      ['P1', ['x0@0,0', 'x1@10,0', 'x@10,10', 'x3@0,10']],
+      ['P2', ['y@10,10', 'y1@20,10', 'y2@20,20', 'y3@10,20']],
+    ] as const) {
+      const was = before.histories.find((h) => h.featureId === asFeatureId(owner))!;
+      const now = after.histories.find((h) => h.featureId === asFeatureId(owner))!;
+      // 前からの錨（0 年）はそのまま。
+      expect(now.series.entries[0]).toBe(was.series.entries[0]);
+      expect(startsOf(after, owner)).toEqual([0, ADD_YEAR]);
+      const cited = citedAt(after, owner, ADD_YEAR);
+      expect(cited.filter((c) => own.includes(c as never))).toEqual([...own]);
+      const added = cited.filter((c) => !own.includes(c as never));
+      expect(added).toHaveLength(2);
+      for (const c of added) expect(zCited.has(c)).toBe(true);
+    }
     expect(after.snapMarks).toBeUndefined();
     expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
