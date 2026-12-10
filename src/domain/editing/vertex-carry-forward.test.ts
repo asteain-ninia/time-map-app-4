@@ -15,6 +15,7 @@ import { applyAddProposal, applyEditProposal } from './apply-proposal';
 import { reportVertexCarryForward } from './apply-proposal';
 import {
   applyVertexCarryForward,
+  limitCarriesAcrossHistories,
   movedVertexCarries,
   vertexCarryForwardTargets,
 } from './vertex-carry-forward';
@@ -24,9 +25,11 @@ import { timePointYear } from '../time/time-point';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createLeafFeature, type LeafFeature } from '../feature';
 import { createShape, createTerritoryRing } from '../ring';
-import { createVertex, getVertex, type Vertex } from '../vertex';
-import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
-import { resolveAt } from '../anchor-series';
+import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { createAnchorEntry, resolveAt, type AnchorSeries } from '../anchor-series';
+import { quantizedEqual } from '../geometry/quantize';
 import type { AddSnapshot } from '../add/proposal';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject } from '../persistence/serialize';
@@ -238,5 +241,115 @@ describe('A1: 年をまたいで共有した頂点が後の年で元に戻らな
       anchorCount: 0,
       firstYear: null,
     });
+  });
+});
+
+describe('B354: 後ろの錨の体が旧座標と同じ点なら、末尾の桁や経度の表記が違っても引き継ぐ', () => {
+  const T = timePointYear(1000);
+  /** 共有の角を `at` に持つ錨を `year` 年に 1 本ずつ並べた系列（最後の錨は終わりが無い）。 */
+  function seriesHolding(idRaw: string, bodies: ReadonlyArray<readonly [number, { lon: number; lat: number }]>): AnchorSeries {
+    const leaf = sharedTriangle(idRaw, `${idRaw}-1`, `${idRaw}-2`, 0);
+    return {
+      entries: bodies.map(([year, at], i) =>
+        createAnchorEntry(
+          createAnchor(
+            asAnchorId(`anc-${idRaw}-${String(year)}`),
+            createAnchorSnapshot(
+              [leaf.feature],
+              createVertexStore([createVertex(SHARED, at), ...leaf.vertices.slice(1)]),
+            ),
+          ),
+          timePointYear(year),
+          i + 1 < bodies.length ? timePointYear(bodies[i + 1]![0]) : null,
+        ),
+      ),
+    };
+  }
+  const heldAt = (series: AnchorSeries, year: number) =>
+    getVertex(series.entries.find((e) => e.start.year === year)!.anchor.snapshot.vertices, SHARED)?.coordinate;
+
+  /** 目盛りの上の体（11.13）と、同じ目盛りの点で末尾の桁だけが違う体（10 + 1.13 = 11.129999999999999）。 */
+  const ON_GRID = { lon: 22.71, lat: 11.13 };
+  const OFF_GRID = { lon: 22.71, lat: 10 + 1.13 };
+
+  it.each([
+    ['末尾の桁だけが違う体（目盛りの外）', ON_GRID, OFF_GRID],
+    ['旧座標のほうが目盛りの外', OFF_GRID, ON_GRID],
+    ['経度の表記が違う体（-180 と 180）', { lon: -180, lat: 5 }, { lon: 180, lat: 5 }],
+    ['経度の表記が違う体（180 と -180）', { lon: 180, lat: 5 }, { lon: -180, lat: 5 }],
+  ])('%s: 止まる年を立てず、後ろの錨を新座標に書き換える', (_label, before, heldLater) => {
+    // 前提: この 2 つの体はビットでは違う。
+    expect(heldLater).not.toEqual(before);
+    // 履歴 a は T の錨だけ、履歴 b は 1500 年の錨で同じ点を別の書き方で持つ。
+    const a = seriesHolding('f-a', [[1000, before]]);
+    const b = seriesHolding('f-b', [
+      [1000, before],
+      [1500, heldLater],
+    ]);
+    const raw = movedVertexCarries([createVertex(SHARED, NEW)], new Map([[SHARED, before]]));
+    const carries = limitCarriesAcrossHistories([a, b], T, raw, calendar);
+
+    expect(carries.map((c) => c.until)).toEqual([undefined]);
+    expect(vertexCarryForwardTargets(b.entries, T, carries, calendar).map((e) => e.start.year)).toEqual([1500]);
+    expect(heldAt(applyVertexCarryForward(b, T, carries, calendar), 1500)).toEqual(NEW);
+  });
+
+  it('データ整合性チェックが同じ座標と読む体は、引き継ぎも動いていないと読む（同じ id の体の比べの決まり）', () => {
+    // 検査は `quantizedEqual` で比べる。検査が通す記録を引き継ぎが「動いた」と読むと、移動の後に検査が落ちる。
+    expect(quantizedEqual(ON_GRID, OFF_GRID)).toBe(true);
+    const b = seriesHolding('f-b', [
+      [1000, ON_GRID],
+      [1500, OFF_GRID],
+      [2000, ON_GRID],
+    ]);
+    const carries = limitCarriesAcrossHistories(
+      [b],
+      T,
+      movedVertexCarries([createVertex(SHARED, NEW)], new Map([[SHARED, ON_GRID]])),
+      calendar,
+    );
+    const carried = applyVertexCarryForward(b, T, carries, calendar);
+    expect([heldAt(carried, 1500), heldAt(carried, 2000)]).toEqual([NEW, NEW]);
+  });
+
+  it('目盛り 1 つ分でも別の点へ動いている錨では止まる（記録された歴史は書き換えない）', () => {
+    const oneStep = { lon: 22.71, lat: 11.1300001 };
+    expect(quantizedEqual(ON_GRID, oneStep)).toBe(false);
+    const a = seriesHolding('f-a', [
+      [1000, ON_GRID],
+      [2000, ON_GRID],
+    ]);
+    const b = seriesHolding('f-b', [
+      [1000, ON_GRID],
+      [1500, oneStep],
+    ]);
+    const carries = limitCarriesAcrossHistories(
+      [a, b],
+      T,
+      movedVertexCarries([createVertex(SHARED, NEW)], new Map([[SHARED, ON_GRID]])),
+      calendar,
+    );
+
+    expect(carries.map((c) => c.until)).toEqual([timePointYear(1500)]);
+    expect(heldAt(applyVertexCarryForward(b, T, carries, calendar), 1500)).toEqual(oneStep);
+    // 止まる年は全部の履歴で 1 つ。a の 2000 年の錨は旧座標のままだが、1500 年より後なので書き換えない。
+    expect(heldAt(applyVertexCarryForward(a, T, carries, calendar), 2000)).toEqual(ON_GRID);
+  });
+
+  it('表記だけを変える移動（経度 180 から -180）も材料になり、後ろの錨の体を同じ表記に揃える', () => {
+    const before = { lon: 180, lat: 5 };
+    const after = { lon: -180, lat: 5 };
+    const b = seriesHolding('f-b', [
+      [1000, before],
+      [1500, before],
+    ]);
+    const carries = limitCarriesAcrossHistories(
+      [b],
+      T,
+      movedVertexCarries([createVertex(SHARED, after)], new Map([[SHARED, before]])),
+      calendar,
+    );
+    expect(carries).toHaveLength(1);
+    expect(heldAt(applyVertexCarryForward(b, T, carries, calendar), 1500)).toEqual(after);
   });
 });

@@ -18,8 +18,13 @@
 // **所有者が覆せる**）:
 //
 // > T で頂点 V を「旧座標 → 新座標」に動かしたら、**同じ id を持つ全履歴**の T より後ろの
-// > 錨を順に見て、V の座標が **旧座標と等しい間は新座標に書き換え**、**最初に異なる座標を
+// > 錨を順に見て、V の座標が **旧座標と同じ点である間は新座標に書き換え**、**最初に別の点を
 // > 持つ錨で止める**。止まる位置は頂点ごとに独立に決まる。
+//
+// **「同じ点か」は量子化の目盛りで読む**（{@link heldUnmoved}。B354）。同じ id の体は、年によって末尾の桁や
+// 経度の表記（180 と -180）だけが違うことがある。分割は作り直した頂点の体を目盛りに揃えるが、後ろの錨は名前だけ
+// 新しい id に替えて記録の体（目盛りの外のこともある）を残す。データ整合性チェックはこれを同じ座標と読むので、
+// ここがビットで比べて「動いた」と読むと、その錨だけ旧座標に残り、動かした後に同じ年の同じ id の座標が食い違う。
 //
 // **止まる年は頂点ごとに全部の履歴で 1 つ**（{@link limitCarriesAcrossHistories}）。読み込みの検査は
 // 同じ年の同じ id の座標が履歴の間で違うことを断るので、ある履歴だけ先に止めてはいけない。その錨に
@@ -41,6 +46,7 @@
 import { createAnchorSnapshot } from '../anchor';
 import { withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
+import { samePointAcrossSeam } from '../geo/seam';
 import type { VertexId } from '../ids';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -49,7 +55,7 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 
 /**
  * 引き継ぎの材料 1 件: **移動前の座標**（旧値）と **移動後の頂点**（新値）。
- * 旧値は「T の直前で効いていた体」であり、これと等しい錨だけを書き換える。
+ * 旧値は「T の直前で効いていた体」であり、これと同じ点を持つ錨だけを書き換える（{@link heldUnmoved}）。
  */
 export interface MovedVertexCarry {
   readonly id: VertexId;
@@ -66,6 +72,11 @@ export interface MovedVertexCarry {
  * 移動した頂点の一覧（提案が運ぶ新しい体）と、移動前の体の対応表から、引き継ぎの材料を作る。
  * **旧値が引けない頂点は材料にしない**（比較する相手が無いので、書き換えてよい根拠が無い）。
  * 座標が動いていない頂点も外す（属性だけの保存で系列を触らないのと同じ理由）。
+ *
+ * ここの比べは「記録の体が変わるか」で、ビットまで見る（{@link heldUnmoved} の「同じ点か」とは別の問い）。
+ * 表記だけが変わる移動（経度 180 から -180、目盛りの外から目盛りの上）も材料にして、後ろの錨の体を同じ表記に揃える。
+ * 材料にしないと、T の錨だけが新しい表記になり、後ろに錨を持つ履歴と持たない履歴とで、同じ年の同じ id の体の
+ * 表記が割れる（B344）。
  */
 export function movedVertexCarries(
   movedVertices: readonly Vertex[],
@@ -79,6 +90,19 @@ export function movedVertexCarries(
     out.push({ id: v.id, before, after: v.coordinate });
   }
   return out;
+}
+
+/**
+ * 後ろの錨が持つ体 `held` が、移動前の体 `before` から動いていないか。止まる年を決める所
+ * （{@link limitCarriesAcrossHistories}）と書き換える所（{@link walkVertexCarryForward}）が同じ 1 本を使う
+ * （別々の比べにすると、止まる年が履歴ごとに割れる）。
+ *
+ * 同じ点かは {@link samePointAcrossSeam} で読む（経度を畳み、量子化の目盛りに揃えて比べる）。データ整合性チェックが
+ * 同じ座標と読む組（`quantizedEqual`）は、ここでも必ず「動いていない」になる。ビットまで同じ体は目盛りを
+ * 通さずに答える（ほとんどの錨はこちら。各系列 10 錨・材料 2,615 件の規模で回る）。
+ */
+function heldUnmoved(held: WorldCoordinate, before: WorldCoordinate): boolean {
+  return coordinatesEqual(held, before) || samePointAcrossSeam(held, before);
 }
 
 /**
@@ -103,8 +127,8 @@ function* carriesHeldBy(
 }
 
 /**
- * 頂点ごとの止まる年を、**全部の履歴を見て** 決める。`T` より後ろの錨で旧座標と違う座標を持つ最初の
- * 年が、その頂点の止まる年になる。履歴ごとに止まる年が違うと、同じ年の同じ id の座標が食い違う
+ * 頂点ごとの止まる年を、**全部の履歴を見て** 決める。`T` より後ろの錨で旧座標と別の点（{@link heldUnmoved}）を
+ * 持つ最初の年が、その頂点の止まる年になる。履歴ごとに止まる年が違うと、同じ年の同じ id の座標が食い違う
  * （読み込みの `VertexCoordinateDivergence`）。
  *
  * 渡すのは **編集の前の** 履歴。
@@ -122,7 +146,7 @@ export function limitCarriesAcrossHistories(
     for (const entry of series.entries) {
       if (compare(entry.start, baseTime, calendar) <= 0) continue;
       for (const [carry, held] of carriesHeldBy(entry.anchor.snapshot.vertices, byId)) {
-        if (coordinatesEqual(held, carry.before)) continue;
+        if (heldUnmoved(held, carry.before)) continue;
         const known = until.get(carry.id);
         if (known === undefined || compare(entry.start, known, calendar) < 0) {
           until.set(carry.id, entry.start);
@@ -163,7 +187,7 @@ function walkVertexCarryForward(
         carrying.delete(carry.id);
         continue;
       }
-      if (coordinatesEqual(held, carry.before)) {
+      if (heldUnmoved(held, carry.before)) {
         applicable.push(carry);
         continue;
       }
