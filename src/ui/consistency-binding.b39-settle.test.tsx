@@ -39,6 +39,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import {
   applyRepair,
   checkConsistency,
+  detectUnsharedSeamInconsistencies,
   manifestToProject,
   repairOptionsFor,
   parseManifest,
@@ -684,6 +685,9 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
     expect(startsOf(s, P)).toEqual([1000]);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
+    // 直轄領を削って新しく振った交点 (40,10)・(40,20) は、2 人目の辺にも入る（B324 の C-1。検出はデータ整合性チェックに
+    // まだつないでいないので、直接呼ぶ）。
+    expect(detectUnsharedSeamInconsistencies(s.histories, calendar)).toEqual([]);
     expect(two.command.undo(s).state).toBe(one);
   });
 

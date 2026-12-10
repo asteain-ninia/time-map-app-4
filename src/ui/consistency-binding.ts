@@ -62,6 +62,7 @@ import {
   insertVertexIntoAreaEdge,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
+import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../domain/anchor';
 import {
@@ -108,7 +109,6 @@ import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk, quantizedEqual } from '../domain/geometry/index';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
-import { validateRingHierarchy } from '../domain/ring-hierarchy';
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
 import {
@@ -1362,7 +1362,7 @@ function snapWeldedCorners(
   for (const pair of pairs) {
     const next = applyWeldSnap(before, work, pair, time, calendar);
     if (next === work) continue;
-    if (breaksRingHierarchy(work.histories, next.histories)) continue;
+    if (breaksRingHierarchy(work.histories, next.histories, calendar)) continue;
     if (ringShapeViolationsIntroduced(work, next).length > 0) continue;
     work = next;
   }
@@ -1419,7 +1419,7 @@ function shareTrimmedCorners(
         if (cited.has(id) || tried.has(id)) continue;
         const vertex = getVertex(store, id);
         if (vertex === undefined) continue;
-        if (movesFrom(work, vertex, time)) {
+        if (vertexMovesFrom(work.histories, vertex, time, calendar)) {
           tried.add(id);
           continue;
         }
@@ -1441,7 +1441,7 @@ function shareTrimmedCorners(
       time,
       calendar,
     );
-    if (breaksRingHierarchy(work.histories, histories)) continue;
+    if (breaksRingHierarchy(work.histories, histories, calendar)) continue;
     work = { ...work, histories };
   }
 }
@@ -1470,7 +1470,7 @@ function restoredMidEdgeMovingLater(
       const prev = bodyOf.get(ids[(i - 1 + ids.length) % ids.length]!);
       const next = bodyOf.get(ids[(i + 1) % ids.length]!);
       if (vertex === undefined || at === undefined || prev === undefined || next === undefined) return;
-      if (liesMidEdge(at, prev, next) && movesFrom(state, vertex, time)) out.add(id);
+      if (liesMidEdge(at, prev, next) && vertexMovesFrom(state.histories, vertex, time, calendar)) out.add(id);
     });
   }
   return out;
@@ -1482,53 +1482,9 @@ function restoredMidEdgeMovingLater(
  */
 function breaksTrimmedRings(before: DomainRoot, after: DomainRoot): boolean {
   return (
-    ringShapeViolationsIntroduced(before, after).length > 0 || breaksRingHierarchy(before.histories, after.histories)
+    ringShapeViolationsIntroduced(before, after).length > 0 ||
+    breaksRingHierarchy(before.histories, after.histories, calendar)
   );
-}
-
-/**
- * `before` から `after` への書き換えで、どこかの錨の面情報の領土リングが、領土リングの検査
- * （`validateRingHierarchy`）に新しく違反するようになったか。書き換えた系列の錨だけを見て、錨の開始の年に
- * 効いていた前の形がもともと違反していたなら数えない。系列の並びは同じ（`insertVertexIntoAreaEdge` は
- * 系列ごとに写す）。
- */
-function breaksRingHierarchy(before: readonly FeatureHistory[], after: readonly FeatureHistory[]): boolean {
-  for (let i = 0; i < after.length; i += 1) {
-    const now = after[i]!;
-    const prev = before[i];
-    if (prev === now || prev === undefined) continue;
-    for (const entry of now.series.entries) {
-      const snap = entry.anchor.snapshot;
-      const was = resolveAt(prev.series, entry.start, calendar);
-      const prevSnap = was.kind === 'present' ? was.entry.anchor.snapshot : undefined;
-      if (prevSnap === snap) continue;
-      for (const f of snap.features) {
-        if (f.kind !== 'leaf') continue;
-        const oldF = prevSnap?.features.find((x) => x.id === f.id);
-        if (oldF === f) continue;
-        if (validateRingHierarchy(f.shape, snap.vertices).valid) continue;
-        const wasValid =
-          oldF === undefined ||
-          oldF.kind !== 'leaf' ||
-          prevSnap === undefined ||
-          validateRingHierarchy(oldF.shape, prevSnap.vertices).valid;
-        if (wasValid) return true;
-      }
-    }
-  }
-  return false;
-}
-
-/** 頂点 `vertex` の id が、`time` に効いている錨か後の錨のどこかで、`vertex` と違う座標を持つか。 */
-function movesFrom(state: DomainRoot, vertex: Vertex, time: TimePoint): boolean {
-  for (const history of state.histories) {
-    for (const entry of history.series.entries) {
-      if (entry.end !== null && compareTime(entry.end, time, calendar) <= 0) continue;
-      const body = getVertex(entry.anchor.snapshot.vertices, vertex.id);
-      if (body !== undefined && !quantizedEqual(body.coordinate, vertex.coordinate)) return true;
-    }
-  }
-  return false;
 }
 
 /** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */
