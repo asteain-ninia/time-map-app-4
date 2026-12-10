@@ -253,32 +253,6 @@
   cursor: pointer;
 }
 
-/* 集約地物の下位領域（実データで 86 件）の断り書き。 */
-.property-panel__inherited {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
-  font-size: var(--font-size-small);
-  line-height: 1.5;
-  color: var(--c-text-muted);
-  background: var(--c-panel);
-  border-radius: var(--radius);
-}
-
-.property-panel__inherited button {
-  align-self: flex-start;
-  font: inherit;
-  font-size: var(--font-size-body);
-  padding: 2px 8px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  border: 1px solid var(--c-border-strong);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-
 .property-panel__guidance {
   margin: 0;
   color: var(--c-text-muted);

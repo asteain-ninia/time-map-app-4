@@ -20,7 +20,12 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { shapeAreaKm2 } from '../../domain/geo/geodesy';
-import { createLeafFeature, createPointFeature, type Feature } from '../../domain/feature';
+import {
+  createAggregateFeature,
+  createLeafFeature,
+  createPointFeature,
+  type Feature,
+} from '../../domain/feature';
 import {
   B191_ABSENT_YEAR,
   B191_CHILD,
@@ -46,7 +51,7 @@ import {
   timePointYearMonthDay,
   type TimePoint,
 } from '../../domain/time/time-point';
-import { createVertexStore } from '../../domain/vertex';
+import { createVertex, createVertexStore } from '../../domain/vertex';
 
 import { TOOL_ID } from '../shell/tools';
 import { EDIT_MODE } from '../state/session';
@@ -62,6 +67,12 @@ import type {
 } from './contracts';
 import { ANCHOR_INTERVAL_OP } from './contracts';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { createEditProposal } from '../../domain/consistency/types';
+import { applyEditProposal } from '../../domain/editing/apply-proposal';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import type { DomainProject } from '../../domain/persistence/index';
+import { featuresAt } from '../live-lookup';
+import { resolveGoverningSeries } from '../time/governing-series';
 import { PropertyPanel } from './PropertyPanel';
 import { PROPERTY_STRINGS, formatAreaKm2 } from './messages';
 import { STYLE_STRINGS } from './style-section';
@@ -1538,79 +1549,69 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
   });
 });
 
-describe('増分 2 — 集約地物の下位領域でも錨の欄が消えない（設計書 §C.6 / 裁定 §N-15）', () => {
+describe('下位領域の右の欄は、下位領域の歴史の錨を出す（設計書 §C.6 / 裁定 §N-15 / B58-3a）', () => {
+  // 記録の置き場は下位領域も自分の系列だけ（技術方針 §6.15）。上位領域の歴史の錨を借りない。
   const fChild = asFeatureId('child');
   const fParent = asFeatureId('parent');
   const vChild = asVertexId('child-v1');
+  const vertexStore = () => createVertexStore([createVertex(vChild, createCoordinate(1, 1))]);
 
   function childNamed(name: string): Feature {
-    return createPointFeature(fChild, createBasicAttributes(name, 0, 9999), color, vChild);
-  }
-  function parentFeature(): Feature {
-    return createPointFeature(
-      fParent,
-      createBasicAttributes('デーレ共和国', 0, 9999),
-      color,
-      asVertexId('parent-v1'),
-    );
+    return createPointFeature(fChild, createBasicAttributes(name, 0, 9999), color, vChild, { parentId: fParent });
   }
 
-  /** 親の系列: 0 年に子が現れ、1200 年に子が改名、2000 年は子に関係ない変化。 */
-  function parentSeries(): AnchorSeries {
-    const mk = (year: number, childName: string, parentName: string) =>
+  /** 上位領域: 0 年から（2000 年に改名）。下位領域: 0 年に現れ、1200 年に改名。どちらも自分の系列を持つ。 */
+  function root(): DomainProject {
+    const parentAt = (year: number, name: string) =>
       createAnchorEntry(
         createAnchor(
-          asAnchorId(`p${String(year)}`),
+          asAnchorId(`parent-${String(year)}`),
           createAnchorSnapshot(
-            [
-              childNamed(childName),
-              createPointFeature(
-                fParent,
-                createBasicAttributes(parentName, 0, 9999),
-                color,
-                asVertexId('parent-v1'),
-              ),
-            ],
+            [createAggregateFeature(fParent, createBasicAttributes(name, 0, 9999), color, [fChild])],
             createVertexStore([]),
           ),
         ),
         timePointYear(year),
         null,
       );
+    const childAt = (year: number, name: string) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(`p${String(year)}`), createAnchorSnapshot([childNamed(name)], vertexStore())),
+        timePointYear(year),
+        null,
+      );
     return {
-      entries: [
-        mk(0, 'アアウェン州', 'デーレ共和国'),
-        mk(1200, '北アアウェン州', 'デーレ共和国'),
-        mk(2000, '北アアウェン州', 'デーレ連邦'),
+      histories: [
+        { featureId: fParent, series: { entries: [parentAt(0, 'デーレ共和国'), parentAt(2000, 'デーレ連邦')] } },
+        { featureId: fChild, series: { entries: [childAt(0, 'アアウェン州'), childAt(1200, '北アアウェン州')] } },
       ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
     };
   }
 
-  const inheritedLookup: AnchorSeriesLookup = {
-    // 子は **自分の系列を持たない**（実データの 86 件と同じ形）。
-    anchorSeriesOf: () => null,
-    governingSeriesOf: (id) =>
-      id === fChild
-        ? {
-            series: parentSeries(),
-            ownerFeatureId: fParent,
-            ownerName: 'デーレ共和国',
-            effectiveSize: { featureCount: 61, vertexCount: 3067 },
-          }
-        : null,
-  };
-
-  function renderChildPanel(time: TimePoint) {
-    const store = createSessionStore<Record<string, never>>({
-      initialDomain: {},
+  /** ホスト（`SidebarContent`）と同じく、根から自分の系列を引く口。 */
+  function renderChildPanel(time: TimePoint, options: { readonly withIntervalEditor?: boolean } = {}) {
+    const store = createSessionStore<DomainProject>({
+      initialDomain: root(),
       initial: { mode: EDIT_MODE.Edit, activeFeature: fChild, currentTime: time },
     });
+    const anchorLookup: AnchorSeriesLookup = {
+      anchorSeriesOf: (id) => store.getState().domain.histories.find((h) => h.featureId === id)?.series ?? null,
+      governingSeriesOf: (id, at) => resolveGoverningSeries(store.getState().domain, id, at, cal),
+    };
     render(
       <PropertyPanel
         store={store}
-        featureLookup={{ featureAt: (id) => (id === fChild ? childNamed('北アアウェン州') : id === fParent ? parentFeature() : null) }}
-        anchorLookup={inheritedLookup}
+        featureLookup={{
+          featureAt: (id) =>
+            featuresAt(store.getState().domain, store.getState().currentTime).find((f) => f.id === id) ?? null,
+        }}
+        anchorLookup={anchorLookup}
         editDispatch={{ dispatchEdit: () => {} }}
+        {...(options.withIntervalEditor === true
+          ? { anchorIntervalDispatch: { dispatchAnchorInterval: () => {} } }
+          : {})}
         calendar={cal}
         ownerLookup={ownerLookupFromMap(new Map([[vChild, fChild]]))}
       />,
@@ -1618,18 +1619,11 @@ describe('増分 2 — 集約地物の下位領域でも錨の欄が消えない
     return store;
   }
 
-  it('錨の欄が出て、誰が歴史を持っているかを名前つきで書く', () => {
-    renderChildPanel(timePointYear(1200));
-    expect(screen.getByTestId('anchor-list')).toBeInTheDocument();
-    expect(screen.getByTestId('inherited-anchor-notice')).toHaveTextContent('デーレ共和国');
-  });
-
-  it('**その子に関わる錨だけ**が出る（他人の変化を混ぜない）', () => {
+  it('錨の欄に下位領域の錨が全部出て、上位領域の錨は出ない', () => {
     renderChildPanel(timePointYear(1200));
     expect(screen.getByTestId('anchor-row-p0')).toBeInTheDocument();
     expect(screen.getByTestId('anchor-row-p1200')).toBeInTheDocument();
-    // 2000 年は親の改名だけなので、この子の画面には出ない。
-    expect(screen.queryByTestId('anchor-row-p2000')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('anchor-row-parent-2000')).not.toBeInTheDocument();
   });
 
   it('行に差分の文が出る（N-45）', () => {
@@ -1637,38 +1631,36 @@ describe('増分 2 — 集約地物の下位領域でも錨の欄が消えない
     expect(screen.getByTestId('anchor-diff-p1200')).toHaveTextContent('名前が変わった');
   });
 
-  it('保存の行き先は **親の系列** で判定する（教訓 5.46）', () => {
-    // 1200 年には親の系列に錨がある ⇒ 上書き。子の系列だけを見ていたら
-    // （null なので）常に「新設」になり、画面が実際の振る舞いと食い違う。
-    renderChildPanel(timePointYear(1200));
+  it('保存の行き先は下位領域の歴史の錨で判定する', () => {
+    // 1200 年には下位領域の錨がある ⇒ 上書き。2000 年は上位領域にだけ錨がある ⇒ 新設。
+    const store = renderChildPanel(timePointYear(1200));
     expect(screen.getByTestId('edit-time-badge')).toHaveAttribute('data-plan', 'overwrite');
+    act(() => store.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.NumericJump));
+    expect(screen.getByTestId('edit-time-badge')).toHaveAttribute('data-plan', 'newAnchor');
   });
 
   it('錨の無い年では、増える保存量の概算を添える（設計書 §A.3）', () => {
     renderChildPanel(timePointYear(1500));
-    const badge = screen.getByTestId('edit-time-badge');
-    expect(badge).toHaveAttribute('data-plan', 'newAnchor');
+    expect(screen.getByTestId('edit-time-badge')).toHaveAttribute('data-plan', 'newAnchor');
     expect(screen.getByTestId('edit-time-badge-note')).toHaveTextContent('ファイルが');
-    expect(screen.getByTestId('edit-time-badge-note')).toHaveTextContent('KB');
   });
 
-  it('借り物の系列を子の画面から書き換えさせない（存続期間のエディタを出さない）', () => {
-    const store = createSessionStore<Record<string, never>>({
-      initialDomain: {},
-      initial: { mode: EDIT_MODE.Edit, activeFeature: fChild, currentTime: timePointYear(1200) },
-    });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={{ featureAt: () => childNamed('北アアウェン州') }}
-        anchorLookup={inheritedLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        anchorIntervalDispatch={{ dispatchAnchorInterval: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookupFromMap(new Map([[vChild, fChild]]))}
-      />,
-    );
-    expect(screen.queryByTestId('anchor-interval-p1200')).not.toBeInTheDocument();
+  it('存続期間のエディタを出す（下位領域も自分の歴史の錨を直せる）', () => {
+    renderChildPanel(timePointYear(1200), { withIntervalEditor: true });
+    expect(screen.getByTestId('anchor-interval-p1200')).toBeInTheDocument();
+  });
+
+  it('B58・B31: 下位領域で「この年に錨を作る」を押すと、錨の一覧に行が 1 つ増える', () => {
+    const store = renderChildPanel(timePointYear(1500));
+    expect(screen.getAllByTestId(/^anchor-row-/)).toHaveLength(2);
+    // Ctrl+K と同じ確定（その年の姿をそのまま新しい錨にする編集案）。
+    const at = timePointYear(1500);
+    const before = store.getState().domain;
+    const feature = featuresAt(before, at).find((f) => f.id === fChild)!;
+    const next = applyEditProposal(before, createEditProposal(fChild, at, { feature, vertices: [] }), cal);
+    act(() => store.getState().applyCommandResult(next, createCommandResult({})));
+    expect(screen.getAllByTestId(/^anchor-row-/)).toHaveLength(3);
+    expect(screen.getByTestId('edit-time-badge')).toHaveAttribute('data-plan', 'overwrite');
   });
 });
 
