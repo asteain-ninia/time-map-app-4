@@ -205,8 +205,12 @@ function ownSeriesIndex(histories: readonly FeatureHistory[]): ReadonlyMap<Featu
  *   比べない。
  * - 足した記録の頂点は、写し元の錨から「その地物が参照する分だけ」を持って行く。写し元の錨では
  *   参照されなくなった頂点を剪定する。
- * - 覆っていない年の途中に、自分の系列の持ち主の載っていない錨が始まるなら、その始まりで切って足す
- *   （足した片が、同じ始まりのその錨を置き換える。切らないと、その年から足した記録が隠れる）。
+ * - 自分の系列の、持ち主の載っていない錨は、ほかの地物がまだ載っているか（この呼び出しで外す居候を除いて）
+ *   で扱いを分ける。
+ *   - 空になる錨: 覆っていない年に数え、その始まりで切って足す（足した片が、同じ始まりのその錨を
+ *     `normalizeSeries` の後勝ちで置き換える。切らないと、その年から足した記録が隠れる）。
+ *   - ほかの地物がまだ載っている錨: 覆っている年に数える（置き換えると、載っている地物が黙って消える）。
+ *     その年の写し元の記録は捨てた件数に数える。この錨の居候は、揃える関数なら先に起こしてある。
  * - 足した錨は自分の系列の位置に入る（写し元の直後ではない）。頂点の座標が系列のあいだで食い違う
  *   データでは、後勝ちの勝ち負けが変わりうる。
  *
@@ -222,11 +226,29 @@ export function mergeRecordsIntoOwnSeries(
   // 孤立した写し元の持ち主（修復で居なくなるので、親として比べない）。
   const vanishing = new Set<FeatureId>();
   for (const h of histories) if (isSource(h) && isOrphanHistory(h)) vanishing.add(h.featureId);
+  /** この呼び出しで、系列 `holderIndex` の錨から外す居候か（下の本体と同じ判定）。 */
+  const removedHere = (holder: FeatureHistory, holderIndex: number, f: Feature): boolean => {
+    if (f.id === holder.featureId || !isSource(holder)) return false;
+    const t = ownIndex.get(f.id);
+    return t !== undefined && t !== holderIndex;
+  };
   const coverage = new Map<FeatureId, readonly TimeInterval[]>();
-  const coveredOf = (id: FeatureId, own: FeatureHistory): readonly TimeInterval[] => {
+  /**
+   * 覆っている年: 持ち主が載っている錨の年と、持ち主は載っていないがほかの地物がまだ載っている錨の年。
+   */
+  const coveredOf = (id: FeatureId, own: FeatureHistory, ownIdx: number): readonly TimeInterval[] => {
     let c = coverage.get(id);
     if (c === undefined) {
-      c = featurePresence([own], id, calendar);
+      const blocked: TimeInterval[] = [];
+      own.series.entries.forEach((e, i) => {
+        const features = e.anchor.snapshot.features;
+        if (features.some((x) => x.id === own.featureId)) return;
+        if (!features.some((x) => !removedHere(own, ownIdx, x))) return;
+        const end = effectiveEnd(own.series.entries, i, calendar);
+        if (end !== null && compare(e.start, end, calendar) >= 0) return;
+        blocked.push({ start: e.start, end });
+      });
+      c = [...featurePresence([own], id, calendar), ...blocked];
       coverage.set(id, c);
     }
     return c;
@@ -265,7 +287,7 @@ export function mergeRecordsIntoOwnSeries(
         const end = effectiveEnd(entries, i, calendar);
         if (end !== null && compare(entry.start, end, calendar) >= 0) continue; // 効いていない錨
         const record: TimeInterval = { start: entry.start, end };
-        const uncovered = subtractIntervals([record], coveredOf(f.id, own), calendar);
+        const uncovered = subtractIntervals([record], coveredOf(f.id, own, targetIndex), calendar);
         const pieces = cutAtEntryStarts(uncovered, own.series.entries, calendar);
         const store = pruneVertexStore(entry.anchor.snapshot.vertices, [f]);
         const list = additions.get(targetIndex) ?? [];
@@ -279,19 +301,17 @@ export function mergeRecordsIntoOwnSeries(
           );
         }
         additions.set(targetIndex, list);
-        // 覆われていた年に、自分の系列と違う中身があったか（あれば捨てた記録として数える）。
-        const overlap = subtractIntervals([record], uncovered, calendar)[0];
-        if (overlap !== undefined) {
+        // 覆われていた年に、自分の系列と違う中身（または自分の記録の無い年）があったか。あれば、この
+        // 記録を捨てた記録として 1 件数える。
+        const comparable = f.parentId !== undefined && vanishing.has(f.parentId) ? withParentId(f, undefined) : f;
+        const differs = subtractIntervals([record], uncovered, calendar).some((overlap) => {
           const r = resolveAt(own.series, overlap.start, calendar);
           const mine = r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === f.id) : undefined;
-          const comparable =
-            f.parentId !== undefined && vanishing.has(f.parentId) ? withParentId(f, undefined) : f;
           const mineComparable =
             mine?.parentId !== undefined && vanishing.has(mine.parentId) ? withParentId(mine, undefined) : mine;
-          if (mineComparable === undefined || JSON.stringify(mineComparable) !== JSON.stringify(comparable)) {
-            discarded += 1;
-          }
-        }
+          return mineComparable === undefined || JSON.stringify(mineComparable) !== JSON.stringify(comparable);
+        });
+        if (differs) discarded += 1;
       }
     });
   });
@@ -402,7 +422,8 @@ function collapseRecords(
 
 /**
  * **居候を全部、自分の系列へ移す**（B58 の揃える関数。決まり「錨には、その系列の持ち主の地物だけが
- * 載る」を満たす形にする）。`isSource` で、居候を外す系列を絞れる（既定は全部の系列）。
+ * 載る」を満たす形にする）。全部の系列を 1 度に揃える（系列ごとに分けて当てると、先に当てた系列で
+ * 捨てる記録が、後で起こす地物の錨に隠れて増えうるため）。
  *
  * 1. 自分の系列を持たない居候は `materializeOwnSeries` で起こす。起こした系列は写し元の系列の直後に
  *    置く（頂点の後勝ちを保つ）。
@@ -419,9 +440,8 @@ function collapseRecords(
 export function liftRecordsToOwnSeries(
   histories: readonly FeatureHistory[],
   calendar: Calendar,
-  isSource: (history: FeatureHistory) => boolean = () => true,
 ): LiftRecordsResult {
-  const sources = histories.filter((h) => isSource(h) && guestIdsOf(h).length > 0);
+  const sources = histories.filter((h) => guestIdsOf(h).length > 0);
   if (sources.length === 0) return { histories, createdIds: [], mergedIds: [], discarded: 0 };
   const sourceIds = new Set<FeatureId>(sources.map((h) => h.featureId));
 

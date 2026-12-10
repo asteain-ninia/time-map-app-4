@@ -936,17 +936,16 @@ export const AUTO_APPLY_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<Re
 ]);
 
 /**
- * 系列の持ち主ではない地物を、その地物ごとの系列へ移す（B58）。行の持ち主（`featureIds[0]`）の系列に
- * 載っている地物だけを移す。本体は揃える関数 1 本（`liftRecordsToOwnSeries`）。純粋。
+ * 系列の持ち主ではない地物を、その地物ごとの系列へ移す（B58）。**どの行に当てても、全部の系列を 1 度に
+ * 揃える**（子の並びを揃える修復と同じく、プロジェクト全体に効く）。行ごとに写し元を絞ると、先に当てた行で
+ * 捨てる記録が、後の行で起こす地物の錨に隠れて増えうる。本体は揃える関数 1 本（`liftRecordsToOwnSeries`）。
+ * 純粋。
  */
 function moveRecordsToOwnSeries(
   project: DomainProject,
-  inc: Inconsistency,
   calendar: Calendar,
 ): { readonly project: DomainProject; readonly discarded: number } {
-  const ownerId = inc.featureIds[0];
-  if (ownerId === undefined) return { project, discarded: 0 };
-  const lifted = liftRecordsToOwnSeries(project.histories, calendar, (h) => h.featureId === ownerId);
+  const lifted = liftRecordsToOwnSeries(project.histories, calendar);
   if (lifted.histories === project.histories) return { project, discarded: 0 };
   // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
   return { project: { ...project, histories: lifted.histories }, discarded: lifted.discarded };
@@ -1114,7 +1113,7 @@ export function applyRepairWithReport(
     optionId === REPAIR_OPTION.MoveRecordsToOwnSeries &&
     repairOptionsFor(inc).some((o) => o.id === optionId)
   ) {
-    const done = moveRecordsToOwnSeries(project, inc, calendar);
+    const done = moveRecordsToOwnSeries(project, calendar);
     return { project: done.project, discardedRecords: done.discarded };
   }
   return { project: applyRepair(project, inc, optionId, calendar), discardedRecords: 0 };
@@ -1182,7 +1181,7 @@ export function applyRepair(
     case REPAIR_OPTION.ReconcileVertexCoordinate:
       return reconcileVertexCoordinates(project, calendar);
     case REPAIR_OPTION.MoveRecordsToOwnSeries:
-      return moveRecordsToOwnSeries(project, inc, calendar).project;
+      return moveRecordsToOwnSeries(project, calendar).project;
   }
 }
 

@@ -323,18 +323,3 @@ describe('liftRecordsToOwnSeries — もう一度揃えても何も変わらな�
     expect(liftRecordsToOwnSeries(before, CAL).histories).toBe(before);
   });
 });
-
-describe('liftRecordsToOwnSeries — 写し元を絞る', () => {
-  it('isSource で選んだ系列の居候だけを移す', () => {
-    const a = leafTile('a', 0, 0, 10, 10, 'A');
-    const b = leafTile('b', 50, 0, 10, 10, 'B');
-    const before: FeatureHistory[] = [
-      { featureId: fid('A'), series: { entries: [entry('A-0', 0, [a.feature, aggregate('A', ['a'])], a.vertices)] } },
-      { featureId: fid('B'), series: { entries: [entry('B-0', 0, [b.feature, aggregate('B', ['b'])], b.vertices)] } },
-    ];
-    const { histories, createdIds } = liftRecordsToOwnSeries(before, CAL, (h) => h.featureId === fid('A'));
-    expect(createdIds).toEqual([fid('a')]);
-    expect(histories.map((h) => h.featureId)).toEqual(['A', 'a', 'B'].map(fid));
-    expect(guestIdsOf(historyOf(histories, 'B'))).toEqual([fid('b')]);
-  });
-});

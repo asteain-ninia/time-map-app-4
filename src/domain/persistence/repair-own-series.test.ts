@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { resolveAt } from '../anchor-series';
 import { withAttributes, type Feature } from '../feature';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -84,25 +85,24 @@ describe('記録の置き場の修復（B58）', () => {
     expect(AUTO_APPLY_REPAIR_OPTIONS.has(REPAIR_OPTION.MoveRecordsToOwnSeries)).toBe(true);
   });
 
-  it('行ごとに当てると、検出は 3 件 → 0 件。どの修復も新しい食い違いを作らない', () => {
-    let project = nestedProject();
+  it('どの行に当てても全部の系列を揃え、検出は 3 件 → 0 件。新しい食い違いを作らない', () => {
+    const project = nestedProject();
     const rows: readonly Inconsistency[] = detectRecordsOutsideOwnSeries(project.histories);
     expect(rows).toHaveLength(3);
-    for (const inc of rows) {
-      const applied = applyRepairChecked(project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
-      expect(applied.resolved).toBe(true);
-      expect(applied.remaining.inconsistencies).toEqual([]);
-      // その行の持ち主の系列だけが揃い、ほかの行は残る。
-      expect(
-        detectRecordsOutsideOwnSeries(applied.project.histories).some((r) => r.featureIds[0] === inc.featureIds[0]),
-      ).toBe(false);
-      project = applied.project;
-    }
-    expect(detectRecordsOutsideOwnSeries(project.histories)).toEqual([]);
+    const applied = applyRepairChecked(project, rows[1]!, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
+    expect(applied.resolved).toBe(true);
+    expect(applied.remaining.inconsistencies).toEqual([]);
+    expect(detectRecordsOutsideOwnSeries(applied.project.histories)).toEqual([]);
     // 下位領域 9 件が自分の系列を持ち、並びは写し元の直後。
-    expect(project.histories.map((h) => String(h.featureId))).toEqual([
+    expect(applied.project.histories.map((h) => String(h.featureId))).toEqual([
       'A', 'A0', 'A1', 'A2', 'B', 'B0', 'B1', 'B2', 'C', 'C0', 'C1', 'C2', 'Z',
     ]);
+    // 残りの行に当てても何も変わらない（板が行ごとに当てても、結果は全体を 1 度揃えたものと同じ）。
+    for (const inc of [rows[0]!, rows[2]!]) {
+      const again = applyRepairChecked(applied.project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
+      expect(again.project).toBe(applied.project);
+      expect(again.resolved).toBe(true);
+    }
   });
 
   it('同じ年に食い違う記録を捨てた件数を、修復の報告に返す', () => {
@@ -136,5 +136,77 @@ describe('記録の置き場の修復（B58）', () => {
     const wrong: Inconsistency = { kind: INCONSISTENCY.TimeConflict, featureIds: [fid('A')], featureNames: [] };
     const applied = applyRepairChecked(project, wrong, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
     expect(applied.project).toBe(project);
+  });
+});
+
+/** その年に `id` が載っている錨の、その地物（全部の系列から引く）。 */
+function recordAt(project: DomainProject, id: string, year: number): Feature | undefined {
+  for (const h of project.histories) {
+    const r = resolveAt(h.series, timePointYear(year), CAL);
+    if (r.kind !== 'present') continue;
+    const f = r.entry.anchor.snapshot.features.find((x) => x.id === fid(id));
+    if (f !== undefined) return f;
+  }
+  return undefined;
+}
+
+/**
+ * c の自分の系列: 100〜150 年と、300 年からの c の載っていない錨（自分の系列を持たない g が載っている）。
+ * `holder` の系列の錨が 150 年から c を載せている（終わり無し）。`orphan` なら holder は持ち主の居ない系列。
+ */
+function shadowedProject(orphan: boolean): DomainProject {
+  const p = leafTile('P', 100, 0, 10, 10);
+  const c = leafTile('c', 0, 0, 10, 10);
+  const g = leafTile('g', 50, 0, 10, 10);
+  const holder = orphan ? 'O' : 'P';
+  const first = orphan ? [] : [p.feature];
+  return {
+    histories: [
+      {
+        featureId: fid(holder),
+        series: {
+          entries: [
+            entry(`${holder}-100`, 100, first, orphan ? [] : p.vertices),
+            entry(`${holder}-150`, 150, [...first, c.feature], [...(orphan ? [] : p.vertices), ...c.vertices]),
+          ],
+        },
+      },
+      {
+        featureId: fid('c'),
+        series: {
+          entries: [
+            { ...entry('c-100', 100, [c.feature], c.vertices), end: timePointYear(150) },
+            entry('c-300', 300, [g.feature], g.vertices),
+          ],
+        },
+      },
+    ],
+    settings: DEFAULT_SETTINGS,
+    baseMap: DEFAULT_BASEMAP,
+  };
+}
+
+describe('自分の系列の錨に、ほかの地物が載っている形（記録を黙って消さない）', () => {
+  it('修復「下位領域ごとの歴史の錨へ移す」: g を起こしてから c の記録を足すので、どちらも 350 年に居る', () => {
+    const project = shadowedProject(false);
+    const inc = detectRecordsOutsideOwnSeries(project.histories).find((i) => i.featureIds[0] === fid('P'))!;
+    const done = applyRepairWithReport(project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
+    expect(done.discardedRecords).toBe(0);
+    expect(recordAt(done.project, 'g', 350)).toBeDefined();
+    expect(recordAt(done.project, 'c', 175)).toBeDefined();
+    expect(recordAt(done.project, 'c', 350)).toBeDefined();
+    expect(detectRecordsOutsideOwnSeries(done.project.histories)).toEqual([]);
+  });
+
+  it('孤立した系列の修復: g の載った錨は置き換えず、その年の c の記録は捨てた件数に数える', () => {
+    const project = shadowedProject(true);
+    const inc = checkConsistency(project, CAL).inconsistencies.find((i) => i.kind === INCONSISTENCY.OrphanHistory)!;
+    expect(inc).toBeDefined();
+    const done = applyRepairWithReport(project, inc, REPAIR_OPTION.MaterializeOrphanHistory, CAL);
+    // g は消えない（以前と同じ）。c は 150〜300 年を自分の系列へ足し、300 年からの分は捨てたと数える。
+    expect(recordAt(done.project, 'g', 350)).toBeDefined();
+    expect(recordAt(done.project, 'c', 175)).toBeDefined();
+    expect(recordAt(done.project, 'c', 350)).toBeUndefined();
+    expect(done.discardedRecords).toBe(1);
   });
 });
