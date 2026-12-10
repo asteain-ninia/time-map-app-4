@@ -112,7 +112,8 @@ export default defineConfig({
       name: 'manual',
       testMatch: ['**/__manual__/**/*.spec.ts'],
       workers: 1,
-      // 記録の取り込み（trace）は画面の写しを撮り続けるので、録画のコマを奪う。録画の回には要らない。
+      // 記録の取り込み（trace）は録画の回には要らない。画面の写しを撮り続ける仕組みなので、録画と
+      // 取り合わないよう念のため切ってある（取り合うかどうかは比べていない）。
       use: { trace: 'off' },
       timeout: 300_000,
       retries: 0,

@@ -14,7 +14,7 @@
 //      **検査が落ちた回は動画を出さない**（一時の置き場ごと捨て、前回の同じ名前の動画も消す）。
 //
 // 録り方（2026-12-10 に 3 通りを実測して選んだ。`docs/` には書いていない）:
-//   - Playwright の `page.screencast.start({ path, size })`（1.59 から）。中身は Chromium の画面の流し取り
+//   - Playwright の `page.screencast.start({ path, size })`（1.61 で確かめた）。中身は Chromium の画面の流し取り
 //     （CDP の `Page.startScreencast`）で、窓を出さない画面外描き（`E2E_TEST=1` の `offscreen`）のままコマが届く。
 //     届くのは画面が変わったときだけで、動いている間は 1 秒あたり 50 コマ前後。Playwright が 25 コマ/秒の
 //     VP8 の webm に詰め直す（同梱の ffmpeg。新しい依存は要らない）。1280×800 で 1 分あたり 6 MB ほど。
@@ -256,12 +256,15 @@ async function resolvePoint(target: Target): Promise<Point> {
 
 async function glideTo(page: Page, to: Point, ms: number): Promise<void> {
   const from = pointerAt.get(page) ?? to;
-  const steps = Math.max(4, Math.round(ms / PACE.stepMs));
-  for (let i = 1; i <= steps; i += 1) {
-    const t = i / steps;
+  // 位置は歩数ではなく経過時間で決める。1 歩は「`mouse.move` の往復＋待ち」で、往復の分だけ
+  // 歩数で割る形だと指定の倍ほどに延びた（2026-12-10 の実測: 2 秒の指定で 4.4 秒）。
+  const started = Date.now();
+  for (;;) {
+    const t = ms <= 0 ? 1 : Math.min(1, (Date.now() - started) / ms);
     // 動き出しと止まり際をゆっくりにする（人の手の動き）。
     const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
     await page.mouse.move(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e);
+    if (t >= 1) break;
     await page.waitForTimeout(PACE.stepMs);
   }
   pointerAt.set(page, to);
