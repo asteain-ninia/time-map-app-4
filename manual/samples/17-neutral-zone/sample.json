@@ -1,0 +1,71 @@
+{
+  "id": "17-neutral-zone",
+  "title": "サウジアラビアとクウェートの中立地帯の分割（1970 年）の直前",
+  "projectName": "見本 17 中立地帯の分割",
+  "timeline": { "min": 1900, "max": 2000 },
+  "sources": { "kn": "kuwait_neutral_zone_1922" },
+  "features": [
+    {
+      "kind": "area",
+      "id": "kuwait",
+      "name": "クウェート",
+      "kindLabel": "首長国",
+      "from": 1922,
+      "parts": [{ "source": "kn", "where": { "name": "kuwait-1922" } }]
+    },
+    {
+      "kind": "area",
+      "id": "neutral-zone",
+      "name": "中立地帯",
+      "kindLabel": "共同統治の中立地帯",
+      "from": 1922,
+      "parts": [{ "source": "kn", "where": { "name": "neutral-zone" } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "中立地帯は 1922 年 12 月 2 日のウカイル協定で、サウジアラビア（当時はナジュド）とクウェートの間に残された約 5,770 km² の土地",
+      "source": "Wikipedia 英語版「Saudi Arabian–Kuwaiti neutral zone」: \"an area of 5,770 km2 (2,230 sq mi) between the borders of Saudi Arabia and Kuwait\"、\"that was left undefined when the border was established by the Uqair Convention of 2 December 1922.\"",
+      "url": "https://en.wikipedia.org/wiki/Saudi_Arabian%E2%80%93Kuwaiti_neutral_zone"
+    },
+    {
+      "claim": "ウカイル協定の中立地帯の範囲: 北はクウェートの南の境（1913 年の協定の赤い半円）、西はアッシャク、東は海、南はアッシャクからアイン・アル＝アブドを経てラス・アル＝ミシュアブの北の海岸までの線。両国が等しい権利を持つ",
+      "source": "米国国務省 International Boundary Study No. 103（1970-09-15）が引くウカイル協定: \"The frontier between Najd and Kuwait begins in the west from the junction of the Wadi al 'Awja' with Wadi al Batin, ... it continues in a straight line until it joins latitude 29° and the red semi-circle referred to in Article 5 of the Anglo - Turkish Agreement of July 29, 1913. The line then follows the side of the red semi-circle until it reaches a point terminating on the coast south of Ras al Qali'ah\"、\"The portion of territory bounded on the north by this line and which is bounded on the west by a low mountainous ridge called Ash Shaq and on the east by the sea and on the south by a line passing from west to east from Ash Shaq to 'Ayn al 'Abd and thence to the coast north of Ras al Mish 'ab, in this territory the Government of Najd and Kuwait will share equal rights\"",
+      "url": "https://web.archive.org/web/20171201032922/https://fall.fsulawrc.com/collection/LimitsinSeas/IBS103.pdf"
+    },
+    {
+      "claim": "1913 年の赤い半円は、クウェートの町を中心とする半径 40 マイルの半円",
+      "source": "International Boundary Study No. 103: \"In 1913, Britain secured Turkish recognition of the autonomy of Kuwait in an area the boundary of which formed \\\"a semi-circle, 40 miles in radius, with the town of Kuwait as its center,\\\" the agreement was never ratified.\"",
+      "url": "https://web.archive.org/web/20171201032922/https://fall.fsulawrc.com/collection/LimitsinSeas/IBS103.pdf"
+    },
+    {
+      "claim": "1965 年 7 月 7 日に分割の協定に署名（1966 年 7 月 25 日に効力）。分割の線の協定は 1967 年 12 月 17 日に署名し、1969 年 12 月 18 日の批准書の交換で効力を持ち、1970 年 1 月 18 日に閣議で確認、1 月 25 日に公報に載った",
+      "source": "International Boundary Study No. 103: \"On July 7, 1965, the two governments signed an agreement which took effect on July 25, 1966, to partition the Neutral Zone\"、\"A demarcation agreement dividing the Neutral Zone was signed on December 17, 1967 but did not formally take effect until the exchange of instruments and signing which took place in Kuwait on December 18, 1969. It was confirmed by the Council of Ministers on January 18, 1970, and published in the Official Gazette, Kuwait Al-Yaum No. 762, dated January 25, 1970.\"",
+      "url": "https://web.archive.org/web/20171201032922/https://fall.fsulawrc.com/collection/LimitsinSeas/IBS103.pdf"
+    },
+    {
+      "claim": "分割の線は、海岸の点 G（北緯 28°32′02.488″・東経 48°25′59.019″）から西へ、点 H（北緯 28°31′26.526″・東経 47°42′25.153″）までのほぼ東西の直線。北はクウェート、南はサウジアラビアの主権になった（2019 年の補足協定で、分割の線を国境として確かめた）",
+      "source": "International Boundary Study No. 103: \"The boundary then turns eastward in a straight line a distance of about 33.5 miles where it terminates on the coast at 28° 32' 02.488\\\" North Latitude and 48° 25' 59.019\\\" East Longitude marked as point \\\"G\\\" on the boundary map. This latter 33.5 miles straight line segment of the boundary marks the formal division, and consequent elimination, of the former so-called \\\"Neutral Zone.\\\"\"。2019-12-24 の補足協定 第 1 条: \"The line dividing the Neutral Zone, adopted by means of the Supplementary Agreement, shall be considered as part of the international boundary line between the territory of the Kingdom of Saudi Arabia and the territory of the State of Kuwait, with the Kingdom of Saudi Arabia exercising full sovereignty over its territory to the south of that line and the State of Kuwait exercising full sovereignty over its territory to the north of that line.\"",
+      "url": "https://www.un.org/Depts/los/LEGISLATIONANDTREATIES/PDFFILES/TREATIES/KuwaitSaudiArabiaTreaty_English.pdf"
+    },
+    {
+      "claim": "中立地帯の形（北の半円・西の境・南の境）",
+      "source": "Wikimedia Commons「Former Saudi-Kuwaiti Neutral Zone en.svg」（Hans Erren、2011 年。パブリックドメイン）の中立地帯の面を、同じ地図のクウェートの外周を Natural Earth に重ねて写した（manual/tools/neutral-zone.py）",
+      "url": "https://commons.wikimedia.org/wiki/File:Former_Saudi-Kuwaiti_Neutral_Zone_en.svg"
+    },
+    {
+      "claim": "イラクとクウェートの境は 1932 年の線で、1992〜1993 年の国連の画定は小さな直しを加えた",
+      "source": "Wikipedia 英語版「Iraq–Kuwait border」: \"the United Kingdom confirmed that the border between Iraq and Kuwait would run along the Wadi al-Batin\"、\"the precise positioning of the northern straight line segments near Safwan remained imprecise\"、\"In July 1992 the matter of border demarcation was referred to the United Nations, which accurately mapped the boundary and then demarcated it on the ground\"、\"following the 1932 line with some minor adjustments\"",
+      "url": "https://en.wikipedia.org/wiki/Iraq%E2%80%93Kuwait_border"
+    }
+  ],
+  "notes": [
+    "中立地帯の北の境・西の境・南の境は、出典の地図（Commons の SVG、パブリックドメイン）をなぞった形である。地図に経度・緯度が無いので、同じ地図のクウェートの外周を Natural Earth のクウェートの外周に重ねて写した（残差の平均約 0.8 km、最大約 3.8 km）。写した中立地帯の面積は約 5,710 km²（出典の 5,770 km² と 1% の差）。北西の角（1969 年の協定の「29°00′N・47°28′05.683″E」）は写した形から約 1.3 km。",
+    "中立地帯の北半分の形は、今のクウェート（Natural Earth）のうち、写した北の境より南の所。南半分は、写した形のうち今のクウェートの南の境より南の所。南の境（アイン・アル＝アブドを通る線）の点は、出典の地図のほかに確かめていない（要確認）。",
+    "組んだ中立地帯は約 5,800 km²。分割の線（協定の座標）で切ると、北半分は約 3,290 km²、南半分は約 2,510 km² になる。2 つが等しいかは、出典で確かめていない（要確認）。",
+    "クウェートの形は今のクウェート（Natural Earth）から中立地帯の北半分を除いた物。イラクとの境は 1932 年の線を 1993 年に国連が小さく直して画定した物なので、1922〜1992 年の境とは細かい所が違う（要確認）。",
+    "サウジアラビアは描かない。サウジアラビアの形は 1922 年から今までに、ほかの国との境で何度も変わったため。分割の後の南半分は、録画で所属変更の「新しい上位領域を作る」で集約地物「サウジアラビア」の下に入れる。この見本のファイルでは、サウジアラビアは 1970 年から現れるように見える（国そのものは 1932 年から。1922 年はナジュド・スルタン国）。",
+    "分割の年は 1970 年にした。線の協定は 1969 年 12 月 18 日に効力を持ったが、クウェートの閣議の確認と公布は 1970 年 1 月、財産の割り振りの完了は 1970 年 5 月 20 日（IBS 103）。",
+    "クウェートは 1961 年まで英国の保護下にあった。種別はずっと「首長国」にした。"
+  ]
+}

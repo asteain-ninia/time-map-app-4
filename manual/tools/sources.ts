@@ -49,6 +49,11 @@ export const DATASETS = {
   ne_10m_populated_places_simple: ne('ne_10m_populated_places_simple', 'fd3fa867a320cbd5c5b6bb5bc550afeec2939fb2cef688e508007282a55ac42f'),
   /** Cliopatria v0.2.2 のポーランド・リトアニア共和国（1769〜1771 年の行）。作り方は `cliopatria-poland.py`。 */
   cliopatria_plc_1771: tracked('cliopatria-v0.2.2-plc-1771.geojson', 'cc79eaed3c8cf36658778866208e446401188c3a8fe69358371401548dae2a70'),
+  /**
+   * 見本 17 の 1922〜1969 年のクウェートと中立地帯。Natural Earth のクウェートと、Commons の地図（パブリックドメイン）
+   * を重ね合わせて写した中立地帯から組んだ。作り方は `neutral-zone.py`。
+   */
+  kuwait_neutral_zone_1922: tracked('kuwait-neutral-zone-1922.geojson', '536257356b065bd541ecaa11829fb92572266b91f07781117d1403c3f105484c'),
 } as const satisfies Record<string, SourceDataset>;
 
 export type DatasetKey = keyof typeof DATASETS;
