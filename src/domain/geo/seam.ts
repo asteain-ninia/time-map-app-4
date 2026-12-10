@@ -20,7 +20,7 @@
 
 import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
 import { ringStrictlyContains } from '../geometry/predicates';
-import { quantizeCoordinate } from '../geometry/quantize';
+import { quantizeCoordinate, quantizeScalar } from '../geometry/quantize';
 import { unwrapClosedLonSequence, unwrapLonSequence, wrapLonDeg } from './longitude';
 
 /** Full periodic span of longitude (degrees). One world turn. */
@@ -542,4 +542,124 @@ export function replicateAcrossSeam(
     }
   }
   return out;
+}
+
+/**
+ * いくつもの面を 1 つの連続の経度の枠へ載せるための基準（{@link commonLonFrame}）。
+ *
+ * - `wraps` が偽: どの面も覆わない経度の区間がある。全部の面を `ref` へ
+ *   {@link alignMultiPolygon} で揃えると、どの片も `ref` ±180 度の窓に収まる。
+ * - `wraps` が真: 面の全体が経度を一周する。1 つの窓には収まらないので、`ref` へ揃えた面と、
+ *   その ±360 度の写し（{@link replicateAcrossSeam}）を並べて扱う。
+ */
+export interface LonFrame {
+  readonly ref: number;
+  readonly wraps: boolean;
+}
+
+/**
+ * 面の集まりに共通の経度の基準を、**面の並びによらず** 1 つに決める（B231）。
+ *
+ * 2 つの面を演算のたびに片方の外周の中央へ揃える形（`referenceLonForMultiPolygon` を演算ごとに
+ * 取る形）は、和が育つにつれて基準が動く。全体が半周を大きく超える集まりでは、途中の和の片が
+ * 相手と 1 周ずれてつながらず、足す順番で結果が変わった。ここでは集まりの全体から先に基準を決める。
+ *
+ * 決め方: 片（外周）ごとに、連続にした経度の範囲を円の上の区間にする。どの区間も覆わない最も広い
+ * 区間（同じ幅なら経度の小さいほう）の中央の真裏を基準にする。その区間を跨ぐ片は無いので、
+ * 揃えたあとの片はすべて基準 ±180 度の窓に収まり、窓の中の位置関係は球の上と同じになる。
+ * 覆わない区間が無ければ（量子化の刻みで見て幅 0。幅 360 度の片が 1 つあるときも）一周とし、
+ * 基準は 0 に固定する。
+ *
+ * 区間は頂点の経度の並びからではなく片ごとに取る（点の疎な広い片の内側を「覆っていない」と
+ * 見誤らない）。区間の端は量子化の格子へ丸めてから比べる（±360 度の足し引きの誤差で、接する片の
+ * 間に偽の区間を作らない）。空の集まりは基準 0 の窓。
+ */
+export function commonLonFrame(
+  areas: readonly (readonly (readonly (readonly WorldCoordinate[])[])[])[],
+): LonFrame {
+  const intervals: { start: number; end: number }[] = [];
+  for (const area of areas) {
+    for (const piece of area) {
+      const outer = piece[0];
+      if (outer === undefined || outer.length === 0) continue;
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      for (const c of unwrapRingClosed(outer)) {
+        if (c.lon < min) min = c.lon;
+        if (c.lon > max) max = c.lon;
+      }
+      // 両端をそれぞれ格子へ丸めてから幅を取る。始まりと幅を別々に丸めると、格子に乗らない座標
+      // （B148 より前に保存したファイルの頂点）で接する片の、終わりと始まりが 1 目盛りずれる。
+      const qMin = quantizeScalar(min);
+      const width = quantizeScalar(quantizeScalar(max) - qMin);
+      if (width >= LONGITUDE_PERIOD) return { ref: 0, wraps: true };
+      const start = quantizeScalar(wrapLonDeg(qMin));
+      intervals.push({ start, end: quantizeScalar(start + width) });
+    }
+  }
+  if (intervals.length === 0) return { ref: 0, wraps: false };
+  intervals.sort((a, b) => a.start - b.start || a.end - b.end);
+
+  // 区間を 3 周ぶん並べてなぞり、切れ目（覆わない区間）を、始まりが 2 周目に入るものだけ拾う。
+  // 1 周目は、継ぎ目を跨いで次の周の頭を覆う区間を先に効かせるための助走。
+  const first = intervals[0]!.start;
+  let reach = first;
+  let bestWidth = 0;
+  let bestStart = 0;
+  for (let turn = 0; turn < 3; turn += 1) {
+    const offset = turn * LONGITUDE_PERIOD;
+    for (const interval of intervals) {
+      const start = interval.start + offset;
+      if (
+        start > reach &&
+        reach >= first + LONGITUDE_PERIOD &&
+        reach < first + 2 * LONGITUDE_PERIOD
+      ) {
+        const width = quantizeScalar(start - reach);
+        const at = quantizeScalar(wrapLonDeg(reach));
+        if (width > bestWidth || (width === bestWidth && width > 0 && at < bestStart)) {
+          bestWidth = width;
+          bestStart = at;
+        }
+      }
+      if (interval.end + offset > reach) reach = interval.end + offset;
+    }
+  }
+  if (bestWidth <= 0) return { ref: 0, wraps: true };
+  return { ref: wrapLonDeg(bestStart + bestWidth / 2 + LONGITUDE_PERIOD / 2), wraps: false };
+}
+
+/**
+ * 面の集まりを {@link commonLonFrame} の枠へ載せる。面ごとに `frame.ref` へ揃え
+ * （{@link alignMultiPolygon}）、一周する枠では、片ごとに ±360 度の写し（{@link replicateAcrossSeam}。
+ * 穴も外周と一緒にずらす）を同じ面の片として並べる。戻り値は、枠の中でそのまま集合演算に渡せる
+ * 面の並び（入力と同じ順）。
+ *
+ * 載せたあとは、演算のたびに整列し直さない。基準が 1 つなので、和の結果は足す順番によらない。
+ */
+export function placeInLonFrame(
+  areas: readonly (readonly (readonly (readonly WorldCoordinate[])[])[])[],
+  frame: LonFrame,
+): WorldCoordinate[][][][] {
+  return areas.map((area) => {
+    const aligned = alignMultiPolygon(area, frame.ref);
+    return frame.wraps ? replicateAcrossSeam(aligned) : aligned;
+  });
+}
+
+/**
+ * 片（外周）の経度の範囲の中央が、枠の基準 ±180 度の窓に入るか。
+ *
+ * 一周する枠では、同じものが写しの数だけ並ぶ。幅 360 度未満の囲まれた領域は、写しのどれか 1 つが
+ * 必ず窓に中央を置き、そのとき周りの片は前後 1 周ずつの写しの中に全部そろう（片の幅は 360 度以下なので、
+ * 中央は基準 ±540 度に入る）。窓の外の写しは、並べた写しの端で周りが欠けることがあるので数えない。
+ */
+export function isInLonFrameWindow(
+  piece: readonly (readonly WorldCoordinate[])[],
+  frame: LonFrame,
+): boolean {
+  const outer = piece[0];
+  if (outer === undefined || outer.length === 0) return false;
+  const center = ringLonExtentCenter(outer);
+  return center >= frame.ref - LONGITUDE_PERIOD / 2 && center <= frame.ref + LONGITUDE_PERIOD / 2;
 }

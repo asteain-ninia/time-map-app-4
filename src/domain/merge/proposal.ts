@@ -58,8 +58,10 @@ import type { TimePoint } from '../time/time-point';
 import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
 import { aggregatesEmptiedByMove } from '../affiliation/emptied-parents';
 import {
+  MERGE_LATER_ANCHORS,
   PROPERTY_DECISION,
   type MergedProperties,
+  type MergeLaterAnchors,
   type PropertyDecision,
 } from './decision';
 import {
@@ -151,6 +153,8 @@ export interface MergeProposal {
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 旧→新頂点対応写像 (FR-95) — U11 transferSharing が消費する。末端のみ結合で非空。 */
   readonly vertexRemap: VertexRemap;
+  /** 結合で消える地物（`deletedIds`）の後の年の錨の扱い（B218。`decision.ts` の {@link MERGE_LATER_ANCHORS}）。 */
+  readonly laterAnchors: MergeLaterAnchors;
 }
 
 export interface MergeRejected {
@@ -498,6 +502,24 @@ export interface BuildMergeProposalInput {
    * id は使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
+  /** 結合で消える地物の後の年の錨の扱い（B218）。省略時は「結合した年で終わらせる」。 */
+  readonly laterAnchors?: MergeLaterAnchors;
+}
+
+/**
+ * 結合で **同一性を終える** 結ぶ対象（提案の `deletedIds` と同じ数え方）。末端のみの結合なら全部、集約地物を含む
+ * 結合なら下位領域を持つもの（混在の末端は結果地物の下位領域として続く）。結合のダイアログの後の年の錨の一覧
+ * （提案を作る前に数える）が使う。`features` は結合の年の地物。
+ */
+export function mergeEndingTargets(
+  features: readonly Feature[],
+  targetIds: readonly FeatureId[],
+): readonly FeatureId[] {
+  const forest = buildForest(features);
+  const unique = [...new Set(targetIds)];
+  return classifyMerge(forest, unique) === MERGE_KIND.LeafOnly
+    ? unique
+    : unique.filter((id) => hasChildren(forest, id));
 }
 
 /**
@@ -541,35 +563,33 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
   );
 
   const resultFeatureId = ids.nextFeatureId();
-
-  switch (mergeKind) {
-    case MERGE_KIND.LeafOnly:
-      return assembleLeafOnly(
-        features,
-        vertices,
-        forest,
-        uniqueTargets,
-        resultFeatureId,
-        props,
-        realizedParent,
-        emptied,
-        ids,
-        input.reusable ?? REUSE_ALWAYS,
-      );
-    case MERGE_KIND.AggregateOnly:
-    case MERGE_KIND.Mixed:
-      return assembleAggregateResult(
-        features,
-        vertices,
-        forest,
-        uniqueTargets,
-        mergeKind,
-        resultFeatureId,
-        props,
-        realizedParent,
-        emptied,
-      );
-  }
+  const assembled =
+    mergeKind === MERGE_KIND.LeafOnly
+      ? assembleLeafOnly(
+          features,
+          vertices,
+          forest,
+          uniqueTargets,
+          resultFeatureId,
+          props,
+          realizedParent,
+          emptied,
+          ids,
+          input.reusable ?? REUSE_ALWAYS,
+        )
+      : assembleAggregateResult(
+          features,
+          vertices,
+          forest,
+          uniqueTargets,
+          mergeKind,
+          resultFeatureId,
+          props,
+          realizedParent,
+          emptied,
+        );
+  if (assembled.status !== MERGE_STATUS.Proposal || input.laterAnchors === undefined) return assembled;
+  return { status: MERGE_STATUS.Proposal, proposal: { ...assembled.proposal, laterAnchors: input.laterAnchors } };
 }
 
 /** 結果地物 (および新規上位領域) の存在期間 = 対象群の包絡。 */
@@ -683,6 +703,7 @@ function assembleLeafOnly(
     emptiedIds: [...emptied],
     survivedTouchedIds,
     vertexRemap,
+    laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge,
   };
   return { status: MERGE_STATUS.Proposal, proposal };
 }
@@ -754,6 +775,7 @@ function assembleAggregateResult(
     emptiedIds: [...emptied],
     survivedTouchedIds: [...new Set<FeatureId>([...continuingChildren, ...synced.changedIds])],
     vertexRemap: new Map(),
+    laterAnchors: MERGE_LATER_ANCHORS.EndAtMerge,
   };
   return { status: MERGE_STATUS.Proposal, proposal };
 }
@@ -821,6 +843,7 @@ export interface MergeSnapshot {
   readonly emptiedIds: readonly FeatureId[];
   readonly survivedTouchedIds: readonly FeatureId[];
   readonly vertexRemap: VertexRemap;
+  readonly laterAnchors: MergeLaterAnchors;
 }
 
 /** 編集案を U13 スナップショット値へ詰める。純粋。 */
@@ -836,6 +859,7 @@ export function toMergeSnapshot(proposal: MergeProposal): MergeSnapshot {
     emptiedIds: proposal.emptiedIds,
     survivedTouchedIds: proposal.survivedTouchedIds,
     vertexRemap: proposal.vertexRemap,
+    laterAnchors: proposal.laterAnchors,
   };
 }
 

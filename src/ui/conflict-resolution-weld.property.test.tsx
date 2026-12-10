@@ -15,6 +15,9 @@
 //   (W3) FR-32 PARTICIPATION — no ring cites the same VertexId twice.
 //   (W4) FR-106 — the resolved project is load-clean (`checkConsistency.ok`).
 //   (W5) FR-94 — ONE composite command whose undo restores the baseline exactly.
+//   (W6) NO T-JUNCTION (B198) — a trimmed corner that lies mid-edge on the priority is inserted into
+//        that edge with the SAME id, so the priority keeps its own four vertices and gains only
+//        vertices the trimmed feature also cites, and no trimmed vertex is left mid-edge.
 //
 // It lives under src/ui (not src/domain/__bughunt__) because it drives the LIVE
 // binding, and the domain layer may not import ui (eslint import/no-restricted-paths).
@@ -33,6 +36,7 @@ import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../dom
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { vertexCoordKey } from '../domain/vertex-weld';
+import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { createGeoParams } from '../domain/geo/geo-params';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -227,13 +231,19 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
           }
         }
 
-        // The PRIORITY is never rewritten by its own resolution.
-        expect(referencedVertexIds(priority).map(String).sort()).toEqual([
-          'vp-0',
-          'vp-1',
-          'vp-2',
-          'vp-3',
-        ]);
+        // (W6) The PRIORITY keeps its own four vertices and gains ONLY the trimmed corners that
+        // lay mid-edge on it (shared with the trimmed feature) — and none is left mid-edge.
+        const priorityIds = referencedVertexIds(priority).map(String);
+        for (const own of ['vp-0', 'vp-1', 'vp-2', 'vp-3']) expect(priorityIds).toContain(own);
+        const trimmedIds = new Set(referencedVertexIds(trimmed).map(String));
+        for (const id of priorityIds) if (!/^vp-/.test(id)) expect(trimmedIds.has(id)).toBe(true);
+        for (const id of referencedVertexIds(trimmed)) {
+          const body = getVertex(store, id);
+          if (body === undefined) continue;
+          for (const ring of priority.shape.rings) {
+            expect(midEdgeIndexOnRing(body.coordinate, ring, store)).toBe(-1);
+          }
+        }
 
         // (W4) FR-106: load-clean. (W5) FR-94: one composite, undo restores exactly.
         expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
@@ -246,7 +256,7 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
     expect(exercised).toBeGreaterThan(0);
   });
 
-  it('derived sharing (FR-30/31) is exactly the set of welded ids — never a third feature', () => {
+  it('derived sharing (FR-30/31) links only the two conflict participants — never a third feature', () => {
     let withSharing = 0;
     fc.assert(
       fc.property(adjustRect, (adjust) => {
@@ -256,13 +266,16 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
         const trimmed = featureByIdAt(root, T, asFeatureId('f-a'));
         if (trimmed?.kind !== 'leaf') return;
 
+        const priority = featureByIdAt(root, T, asFeatureId('f-p'));
+        if (priority?.kind !== 'leaf') return;
         const shared = sharedVertexIdsOf(verticesAt(root, T), featuresAt(root, T));
         const trimmedIds = new Set(referencedVertexIds(trimmed).map(String));
+        const priorityIds = new Set(referencedVertexIds(priority).map(String));
         for (const id of shared) {
-          // Every shared id is a PRIORITY vertex the trimmed feature now also cites:
-          // welding may only ever link the two conflict participants (no third party,
-          // and no self-sharing between two rings of the trimmed feature here).
-          expect(String(id)).toMatch(/^vp-/);
+          // Every shared id is cited by BOTH conflict participants: a priority vertex the trimmed
+          // feature now also cites (weld), or a trimmed corner inserted into the priority's edge
+          // (B198). No third party, and no self-sharing between two rings of the trimmed feature.
+          expect(priorityIds.has(String(id))).toBe(true);
           expect(trimmedIds.has(String(id))).toBe(true);
         }
         if (shared.size > 0) withSharing += 1;

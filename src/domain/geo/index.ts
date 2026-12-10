@@ -51,4 +51,8 @@ export {
   referenceLonForMultiPolygon,
   alignMultiPolygon,
   replicateAcrossSeam,
+  type LonFrame,
+  commonLonFrame,
+  placeInLonFrame,
+  isInLonFrameWindow,
 } from './seam';
