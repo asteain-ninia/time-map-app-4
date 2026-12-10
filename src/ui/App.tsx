@@ -572,10 +572,10 @@ export function App(): JSX.Element {
   // 記録の置き場の検査のための入れ子（増分 7 の手直し A）。
   useEffect(
     () =>
-      registerE2eHarnessAction(globalThis, 'loadSyntheticNested', (childCount, years) => {
+      registerE2eHarnessAction(globalThis, 'loadSyntheticNested', (childCount, years, options) => {
         const s = store.getState();
         s.reflectLoadedProject(
-          buildSyntheticNestedProject(s.domain, childCount, years ?? [1000, 1200]),
+          buildSyntheticNestedProject(s.domain, childCount, years ?? [1000, 1200], options),
           {},
         );
       }),

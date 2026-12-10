@@ -20,6 +20,7 @@
 import { readE2eHarnessBridge } from '../../shell/ipc/e2e-harness';
 import type { LeafReport, LeafReportQuery } from './leaf-report';
 import type { ProjectStats } from './project-stats';
+import type { SyntheticNestedOptions } from './synthetic-project';
 
 /** renderer 側のグローバル名（`window.__E2E_HARNESS__`）。 */
 export const E2E_HARNESS_GLOBAL = '__E2E_HARNESS__';
@@ -72,9 +73,14 @@ export interface E2eHarnessActions {
   /**
    * **集約地物 1 件と、その下位領域 `childCount` 件**の合成データを載せる
    * （増分 7 の手直し A / 司令塔の決定 (1)(2)）。実データの「デーレ共和国 60 州」を開いて揃えた
-   * 後と同じ形で、どれも自分の系列を持つ。錨は `years` のぶんだけ並ぶ。所有者: ui/App。
+   * 後と同じ形で、どれも自分の系列を持つ。錨は `years` のぶんだけ並ぶ。`options` は
+   * `buildSyntheticNestedProject` の任意の入力。所有者: ui/App。
    */
-  readonly loadSyntheticNested: (childCount: number, years?: readonly number[]) => void;
+  readonly loadSyntheticNested: (
+    childCount: number,
+    years?: readonly number[],
+    options?: SyntheticNestedOptions,
+  ) => void;
   /**
    * **集約地物を［動かす］で引く検査の合成データ**を載せる（隣どうしが頂点を共有する。
    * `buildSyntheticAggregateMoveProject`）。所有者: ui/App。
