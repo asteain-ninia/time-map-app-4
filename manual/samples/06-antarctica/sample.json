@@ -2,8 +2,13 @@
   "id": "06-antarctica",
   "title": "南極大陸と南極条約の適用範囲（1961 年の発効）",
   "projectName": "見本 06 南極と南極条約",
-  "timeline": { "min": 1900, "max": 2000 },
-  "sources": { "countries": "ne_10m_admin_0_countries" },
+  "timeline": {
+    "min": 1900,
+    "max": 2000
+  },
+  "sources": {
+    "countries": "ne_10m_admin_0_countries"
+  },
   "features": [
     {
       "kind": "area",
@@ -11,7 +16,14 @@
       "name": "南極大陸",
       "kindLabel": "大陸",
       "from": 1900,
-      "parts": [{ "source": "countries", "where": { "ADM0_A3": "ATA" } }]
+      "parts": [
+        {
+          "source": "countries",
+          "where": {
+            "ADM0_A3": "ATA"
+          }
+        }
+      ]
     },
     {
       "kind": "line",
@@ -20,8 +32,14 @@
       "kindLabel": "条約の適用範囲",
       "from": 1961,
       "path": [
-        [-180, -60],
-        [179.99999, -60]
+        [
+          -180,
+          -60
+        ],
+        [
+          179.99999,
+          -60
+        ]
       ],
       "stepDeg": 1
     }
@@ -41,6 +59,11 @@
       "claim": "条約は領有の主張を新しく出すことも広げることも認めない（主張を凍結した）。見本では領有の主張を描かない",
       "source": "南極条約 第 4 条 2（Wikisource の英文）: \"No new claim, or enlargement of an existing claim, to territorial sovereignty in Antarctica shall be asserted while the present Treaty is in force.\"",
       "url": "https://en.wikisource.org/wiki/Antarctic_Treaty"
+    },
+    {
+      "claim": "南極大陸の面積は約 1,420 万 km²。領有を主張する国は 7 か国",
+      "source": "Wikipedia 英語版「Antarctica」: \"Antarctica is the fifth-largest continent, being about 40% larger than Europe, and has an area of 14,200,000 km2\"、\"In the present, sovereignty over regions of Antarctica is claimed by seven different countries.\"",
+      "url": "https://en.wikipedia.org/wiki/Antarctica"
     }
   ],
   "notes": [
@@ -49,6 +72,6 @@
     "南極の領有の主張（7 か国）はいま係争中の地域として避け、描かない。",
     "南緯 60 度は 1 本の開いた線で、西経 180 度から東経 179.99999 度まで（終わりの点は約 1 m 手前）。一周を 1 本で閉じると始まりと終わりが同じ点になり、線が同じ点を 2 回通る形としてアプリが受け付けないため。",
     "全周する南極大陸の輪は、東経 180 度の頂点を西へ 1e-5 度（約 1 m）ずらしてある（生成器の決まり）。",
-    "アプリの面積と線の長さは、正距円筒の地図の上の値（技術方針の決まり）。極に近いほど大きく出る。南極大陸の面積は約 7,470 万 km²、南緯 60 度の線の長さは約 40,075 km と出る（地球の上の値はそれぞれ約 1,400 万 km²・約 20,000 km）。録画では面積と長さを読ませない。"
+    "アプリの面積と線の長さは、正距円筒の地図の上の値（`src/domain/geo/geodesy.ts` の計算。技術方針は正距円筒の前提で測地計算をすると決めている）。極に近いほど大きく出る。南極大陸の面積は約 7,470 万 km²、南緯 60 度の線の長さは約 40,075 km と出る（地球の上の値はそれぞれ約 1,420 万 km²・約 20,000 km）。録画では面積と長さを読ませない。"
   ]
 }
