@@ -429,6 +429,19 @@ export const featureHistorySchema = z
     });
   });
 
+/**
+ * 吸着の書き置き（B213。`domain/snap-mark.ts`）: `at` の年に、頂点 `from` を頂点 `to` へ吸着した。後追いが
+ * 読む（記録の形から吸着し直しを推し量らない）。
+ */
+export const snapMarkSchema = z
+  .object({
+    at: timePointSchema,
+    from: idSchema,
+    to: idSchema,
+  })
+  .strict()
+  .refine((m) => m.from !== m.to, { message: 'snap mark points a vertex to itself' });
+
 // --- settings (FR-109: プロジェクト固有設定 + FR-110: アプリ全体設定) -------
 
 /**
@@ -716,6 +729,8 @@ const manifestV1Body = {
   ui: uiSettingsSchema.optional(),
   // 作業のまとまり（増分 4 の手直し D / 決定 (1)）。任意の節で、無ければ束が無いだけ。
   bundles: z.array(savedBundleSchema).optional(),
+  // 吸着の書き置き（B213）。任意の節で、無ければ書き置きが無いだけ（吸着し直していない）。
+  snapMarks: z.array(snapMarkSchema).optional(),
 };
 
 export const manifestV1Schema = z
@@ -757,5 +772,6 @@ export type PersistedUiSettings = z.infer<typeof uiSettingsSchema>;
 export type PersistedEquirectangularMeta = z.infer<typeof equirectangularMetaSchema>;
 export type PersistedBaseMapReference = z.infer<typeof baseMapReferenceSchema>;
 export type PersistedBundle = z.infer<typeof savedBundleSchema>;
+export type PersistedSnapMark = z.infer<typeof snapMarkSchema>;
 export type ManifestV1 = z.infer<typeof manifestV1Schema>;
 export type Manifest = z.infer<typeof manifestSchema>;

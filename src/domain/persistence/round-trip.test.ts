@@ -81,6 +81,34 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     expect(deserialize(parsedPlain.manifest).bundles).toBeUndefined();
   });
 
+  // B213: 吸着の書き置きを保存ファイルの任意の節に持つ。年・頂点の id・並びの順まで往復し、projectsEqual が違いを見る。
+  it('吸着の書き置きの節が JSON の境界を往復する（無ければ書かない。projectsEqual が違いを見る）', () => {
+    const base = richValidProject();
+    const marks = [
+      { at: timePointYear(3000), from: asVertexId('d'), to: asVertexId('e') },
+      { at: timePointYear(3000), from: asVertexId('e'), to: asVertexId('f') },
+      { at: timePointYear(3500), from: asVertexId('k1'), to: asVertexId('k2') },
+    ] as const;
+    const withMarks: DomainProject = { ...base, snapMarks: marks };
+    const json: unknown = JSON.parse(JSON.stringify(serialize(withMarks)));
+    const parsed = parseManifest(json);
+    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
+    if (parsed.outcome !== PARSE_OUTCOME.Ok) return;
+    const restored = deserialize(parsed.manifest);
+    expect(restored.snapMarks).toEqual(marks);
+    expect(projectsEqual(withMarks, restored)).toBe(true);
+    expect(projectsEqual(withMarks, base)).toBe(false);
+    expect(projectsEqual(withMarks, { ...base, snapMarks: [marks[1], marks[0], marks[2]] })).toBe(false);
+
+    const plain: unknown = JSON.parse(JSON.stringify(serialize(base)));
+    expect(Object.prototype.hasOwnProperty.call(plain, 'snapMarks')).toBe(false);
+
+    // 自分自身を指す書き置きは読み込みの境界で断る。
+    const selfMark = JSON.parse(JSON.stringify(serialize(withMarks))) as { snapMarks: { from: string; to: string }[] };
+    selfMark.snapMarks[0]!.to = selfMark.snapMarks[0]!.from;
+    expect(parseManifest(selfMark).outcome).not.toBe(PARSE_OUTCOME.Ok);
+  });
+
   it('preserves stored ids — never re-mints them (教訓5.20)', () => {
     const project = richValidProject();
     const manifest = serialize(project);

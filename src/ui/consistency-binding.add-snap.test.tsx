@@ -20,6 +20,7 @@ import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/proposal';
+import type { FeatureSnapshot } from '../domain/editing/edit-flow';
 import {
   createLeafFeature,
   createLineFeature,
@@ -46,7 +47,13 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { participantDisplayName } from './conflict/participant-name';
-import { createLiveAddBinding, createLiveKnifeBinding, type DomainRoot } from './consistency-binding';
+import { UI_COMMAND_LABEL } from './shell/command-result';
+import {
+  createLiveAddBinding,
+  createLiveKnifeBinding,
+  createLiveShapeEditBinding,
+  type DomainRoot,
+} from './consistency-binding';
 import { verticesAt } from './live-lookup';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { formatTimePoint } from './timeline/time-display';
@@ -435,5 +442,82 @@ describe('分けるの新しい片が使い回した角が、後の年に動く�
     // N には切り口が 1 つ入る（5 点 → 6 点）。
     expect(citedAt(result.state, 'N', 1000)).toHaveLength(6);
     expect(issuesAfterReload(result.state)).toEqual([]);
+  });
+});
+
+// B213 の約束の範囲 (d): 吸着の確定が残す「吸着したことの記録」は、取り消し・やり直しで記録と一緒に戻る。取り消した
+// あとで前の年に吸着した地物を足しても、取り消した吸着し直しには付いて行かない。確定の本物の経路（「頂点」の道具の
+// createLiveShapeEditBinding と、追加の道具の createLiveAddBinding）を通す。年の順の形の記録の比べは
+// `domain/editing/apply-proposal.snap-scope.test.ts`。
+describe('吸着したことの記録は、取り消し・やり直しで一緒に戻る（B213 の約束の範囲 (d)）', () => {
+  const E = {
+    feature: createLineFeature(asFeatureId('E'), createBasicAttributes('E', 0, 9999), COLOR, [asVertexId('e'), asVertexId('e1')]),
+    vertices: [createVertex(asVertexId('e'), { lon: 12, lat: 12 }), createVertex(asVertexId('e1'), { lon: 30, lat: 12 })],
+  };
+  const before = project([
+    history('K', [{ year: 0, features: [K.feature], vertices: K.vertices }]),
+    history('E', [{ year: 0, features: [E.feature], vertices: E.vertices }]),
+  ]);
+  /** 3000 年に、甲の右上の角 k1 を「頂点」の道具で線 E の e へ吸着する。 */
+  function snapK1ToE(root: DomainRoot) {
+    const snapshot: FeatureSnapshot = {
+      feature: K.feature,
+      vertices: [createVertex(asVertexId('k1'), { lon: 11.8, lat: 11.9 })],
+      sharePair: { dragged: asVertexId('k1'), target: asVertexId('e') },
+    };
+    let n = 0;
+    const binding = createLiveShapeEditBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`snap-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`snap-r-${String((n += 1))}`),
+    }, UI_COMMAND_LABEL.VertexMove);
+    return committed(binding.startProcess(createEditProposal(K.feature.id, timePointYear(3000), snapshot)));
+  }
+  const N = {
+    feature: createLineFeature(asFeatureId('N'), createBasicAttributes('N', 0, 9999), COLOR, [asVertexId('k1'), asVertexId('n1')]),
+    vertices: [createVertex(asVertexId('k1'), { lon: 10, lat: 10 }), createVertex(asVertexId('n1'), { lon: 10, lat: 30 })],
+  };
+  /** 2000 年に、甲の k1 へ吸着した線 N を追加の道具で足す。 */
+  const addN = (root: DomainRoot): DomainRoot => add(root, addProposal(N.feature, N.vertices, [['k1', 'K']])).state;
+
+  it('確定で記録が 1 つ残り、取り消すと記録ごと前の状態に戻り、やり直すと戻る', () => {
+    const result = snapK1ToE(before);
+    const after = result.state;
+    expect(after.snapMarks).toEqual([{ at: timePointYear(3000), from: asVertexId('k1'), to: asVertexId('e') }]);
+    expect(result.command.undo(after).state).toBe(before);
+    expect(before.snapMarks).toBeUndefined();
+    expect(result.command.redo(before).state).toBe(after);
+  });
+
+  it('取り消したあとで k1 へ吸着した線を足すと、3000 年も k1 のまま。やり直した記録に足すと 3000 年から e を引く', () => {
+    const result = snapK1ToE(before);
+    const undone = result.command.undo(result.state).state;
+    expect(citedAt(addN(undone), 'N', 3000)).toEqual(['k1@10,10', 'n1@10,30']);
+    const redone = result.command.redo(undone).state;
+    expect(citedAt(addN(redone), 'N', 3000)).toEqual(['e@12,12', 'n1@10,30']);
+    expect(issuesAfterReload(addN(redone))).toEqual([]);
+  });
+
+  // 面情報どうしの同じ形: 吸着し直す先も面（右下へ細く延びる三角 E の角 e）にし、甲の右上に角 k1 で接する
+  // 三角 P を 2000 年に追加の道具で足す。k1 が e へ移っても、甲・E・P は角 1 点で接するだけで重ならない。
+  const Eface = face('E', [['e', 12, 12], ['ef1', 30, 8], ['ef2', 30, 4]]);
+  const beforeFaces = project([
+    history('K', [{ year: 0, features: [K.feature], vertices: K.vertices }]),
+    history('E', [{ year: 0, features: [Eface.feature], vertices: Eface.vertices }]),
+  ]);
+  const P = face('P', [['k1', 10, 10], ['p1', 20, 25], ['p2', 10, 25]]);
+  const addP = (root: DomainRoot): DomainRoot => add(root, addProposal(P.feature, P.vertices, [['k1', 'K']])).state;
+
+  it('面どうし: 取り消したあとで k1 へ吸着した面を足すと、3000 年も k1 のまま。やり直した記録に足すと 3000 年から e を引く', () => {
+    expect(issuesAfterReload(beforeFaces)).toEqual([]);
+    const result = snapK1ToE(beforeFaces);
+    expect(result.state.snapMarks).toEqual([{ at: timePointYear(3000), from: asVertexId('k1'), to: asVertexId('e') }]);
+    expect(result.command.undo(result.state).state).toBe(beforeFaces);
+    const undone = result.command.undo(result.state).state;
+    expect(citedAt(addP(undone), 'P', 3000)[0]).toBe('k1@10,10');
+    const redone = result.command.redo(undone).state;
+    expect(citedAt(addP(redone), 'P', 2000)[0]).toBe('k1@10,10');
+    expect(citedAt(addP(redone), 'P', 3000)[0]).toBe('e@12,12');
+    expect(issuesAfterReload(addP(redone))).toEqual([]);
   });
 });
