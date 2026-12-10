@@ -108,6 +108,7 @@ import { alignMultiPolygon } from '../domain/geo/seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk, quantizedEqual } from '../domain/geometry/index';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
+import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
@@ -1213,7 +1214,10 @@ function applyResolutionAt(
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
       // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
-      work = next === work ? work : shareTrimmedCorners(work, next, adjustId, resolution.priorityFeatureId, time);
+      if (next === work) continue;
+      const shared = shareTrimmedCorners(work, next, adjustId, resolution.priorityFeatureId, time);
+      // 削った面が引かなくなった頂点が、直轄領だけに一直線上の頂点として残るなら、直轄領からも落とす（B324 の C-2）。
+      work = dropReleasedDirectDomainVertices(work, shared, adjustId, resolution.priorityFeatureId, time, calendar);
     }
     return work;
   };
