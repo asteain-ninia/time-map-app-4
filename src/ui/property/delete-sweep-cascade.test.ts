@@ -243,9 +243,7 @@ function deleteAnchor(root: DomainProject, owner: string, startYear: number): Do
 
 /** 「この年に終わったことにする」。 */
 function endHere(root: DomainProject, id: string, year: number): DomainProject {
-  const history = root.histories.find((h) => h.featureId === fid(id));
-  if (history === undefined) throw new Error('自分の系列が無い');
-  const target = endHereTargetOf(root, history, Y(year), calendar);
+  const target = endHereTargetOf(root, fid(id), Y(year), calendar);
   if (target.kind === 'refused') throw new Error(target.message);
   return live(root, buildEndHereIntent(fid(id), target.entry.anchor.id, Y(year)));
 }
