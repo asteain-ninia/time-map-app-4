@@ -33,6 +33,7 @@ const TEXT_READING_TESTS = [
   'src/ui/shell/ui-text-catalog.test.ts',
   'src/ui/shell/ui-text-tables.test.ts',
   'src/ui/shell/visual-unity.test.ts',
+  'manual/tools/site/site.test.ts',
 ];
 
 const baseArg = process.argv.find((arg) => arg.startsWith('--base='));
