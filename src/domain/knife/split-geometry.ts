@@ -50,7 +50,7 @@ import {
   type GeoPolygon,
   type GeoRing,
 } from '../geometry/index';
-import { ringAreaKm2 } from '../geo/geodesy';
+import { multiPolygonAreaKm2 } from '../geo/geodesy';
 import { createGeoParams, type GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
@@ -218,21 +218,11 @@ function rejection(reason: SplitRejectKind): SplitCheckResult {
 // ---------------------------------------------------------------------------
 
 /** Default geo params for area comparison (FR-93 小さい方判定; full-Earth scale).
- * Area is used only for the relative小さい方 choice, so the exact equator length
- * (40075 km) and a spherical flattening of 0 are sufficient and stable. */
+ * Area is used only for the relative小さい方／大きい方 choice. On a sphere the order of
+ * the pieces does not depend on the radius, so the exact equator length (40075 km) and
+ * a flattening of 0 are sufficient and stable. The area itself is the shared geodesy
+ * kernel (球の上の面積, B325) — never a local copy (教訓 5.44). */
 const DEFAULT_GEO_PARAMS: GeoParams = createGeoParams(40075, 0);
-
-/** Total positive area of a multi-polygon (outer − holes), in km² (FR-20). */
-function multiPolygonAreaKm2(mp: GeoMultiPolygon, geo: GeoParams): number {
-  let total = 0;
-  for (const poly of mp) {
-    poly.forEach((ring, i) => {
-      const a = ringAreaKm2(ring, geo);
-      total += i === 0 ? a : -a;
-    });
-  }
-  return total;
-}
 
 /**
  * Snap every cut-line vertex onto U06's integer quantization grid, dropping the
