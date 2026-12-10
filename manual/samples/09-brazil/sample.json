@@ -1,0 +1,82 @@
+{
+  "id": "09-brazil",
+  "title": "ブラジルの州と首都（1960 年の首都の移転の前）",
+  "projectName": "見本 09 ブラジルの州と首都",
+  "timeline": { "min": 1940, "max": 2000 },
+  "sources": { "states": "ne_10m_admin_1_states_provinces", "places": "ne_10m_populated_places_simple" },
+  "features": [
+    { "kind": "aggregate", "id": "brazil", "name": "ブラジル", "kindLabel": "連邦共和国", "from": 1950 },
+    {
+      "kind": "area",
+      "id": "goias",
+      "name": "ゴイアス",
+      "kindLabel": "州",
+      "parent": "brazil",
+      "from": 1950,
+      "parts": [
+        { "source": "states", "where": { "iso_3166_2": "BR-GO" } },
+        { "source": "states", "where": { "iso_3166_2": "BR-TO" } },
+        { "source": "states", "where": { "iso_3166_2": "BR-DF" } }
+      ]
+    },
+    {
+      "kind": "area",
+      "id": "mato-grosso",
+      "name": "マットグロッソ",
+      "kindLabel": "州",
+      "parent": "brazil",
+      "from": 1950,
+      "parts": [
+        { "source": "states", "where": { "iso_3166_2": "BR-MT" } },
+        { "source": "states", "where": { "iso_3166_2": "BR-MS" } }
+      ]
+    },
+    {
+      "kind": "point",
+      "id": "capital",
+      "name": "ブラジルの首都",
+      "kindLabel": "首都",
+      "from": 1950,
+      "at": { "source": "places", "where": { "name": "Rio de Janeiro", "adm0_a3": "BRA" } }
+    }
+  ],
+  "references": [
+    {
+      "claim": "ブラジリアは 1960-04-21 に首都として開かれ、リオデジャネイロから首都が移った",
+      "source": "Wikipedia 英語版「Brasília」: \"Brasília was built in 41 months, and was officially inaugurated in 21 April 1960.\"",
+      "url": "https://en.wikipedia.org/wiki/Bras%C3%ADlia"
+    },
+    {
+      "claim": "連邦直轄区はゴイアス州から分けた土地（1960 年）",
+      "source": "Wikipedia 英語版「Federal District (Brazil)」: \"The capital of Brazil was transferred from Rio de Janeiro to Brasília on 21 April 1960 and its new territory, split off from Goiás state on the border with the Minas Gerais state, became the current Federal District.\"",
+      "url": "https://en.wikipedia.org/wiki/Federal_District_(Brazil)"
+    },
+    {
+      "claim": "南マットグロッソ州は 1977-10-11 にマットグロッソ州を分けて作られ、1979-01-01 に州として動き出した",
+      "source": "Wikipedia 英語版「Mato Grosso do Sul」: \"On October 11, 1977, the state was created by dividing the state of Mato Grosso.\"、\"Its status as a state went into full effect two years later on January 1, 1979.\"",
+      "url": "https://en.wikipedia.org/wiki/Mato_Grosso_do_Sul"
+    },
+    {
+      "claim": "トカンチンス州は 1988 年の憲法で作られ、それまではゴイアス州の北の 5 分の 2 だった",
+      "source": "Wikipedia 英語版「Tocantins」: \"In the 1988 Constitution, the State of Tocantins was created and admitted as a new Brazilian state.\"、\"Before 1988, Tocantins made up the northern two-fifths or one-third of Goiás.\"",
+      "url": "https://en.wikipedia.org/wiki/Tocantins"
+    },
+    {
+      "claim": "トカンチンス州を作ったのは 1988 年の憲法の経過規定の第 13 条（憲法は 1988-10-05 に公布）",
+      "source": "Wikipedia ポルトガル語版「Tocantins」: \"o artigo 13 do Ato das Disposições Constitucionais Transitórias da Constituição brasileira de 1988 (promulgada em 5 de outubro de 1988) criou oficialmente o Estado do Tocantins\"",
+      "url": "https://pt.wikipedia.org/wiki/Tocantins"
+    },
+    {
+      "claim": "1943〜1946 年にマットグロッソ州の南からポンタ・ポラン連邦直轄領が分けられていた（1946 年に廃止）。見本の始まり 1950 年はその後",
+      "source": "Wikipedia 英語版「Federal Territory of Ponta Porã」: \"Federal territory of Brazil (1943–1946)\"（記事の短い説明）",
+      "url": "https://en.wikipedia.org/wiki/Federal_Territory_of_Ponta_Por%C3%A3"
+    }
+  ],
+  "notes": [
+    "始まりの年は 1950 年。ゴイアスは今のゴイアス・トカンチンス・連邦直轄区の和、マットグロッソは今のマットグロッソと南マットグロッソの和（Natural Earth の州の単位）。1950〜1960 年のこの 2 州の外の境が今の和と同じかは要確認（隣の州との境の変更は見つけていない）。",
+    "Natural Earth の連邦直轄区は、ミナスジェライス州と 1 点（西経 47.302482 度・南緯 16.040054 度）だけで触れていて、ゴイアス州の輪はその点を 2 回通って連邦直轄区を囲む。そのため、ゴイアス（今のゴイアス＋トカンチンス）を連邦直轄区と別の面にすると、生成器が「同じ頂点を 2 回引く輪」として断る。始まりの面は連邦直轄区も含めた和にし、1960 年の切り分けは録画の穴あけで行う。本当の連邦直轄区はリオ・プレト川でミナスジェライス州と境を接している（要確認）。",
+    "分割の年は法の年にした。南マットグロッソは 1977 年（州として動き出したのは 1979 年）、トカンチンスは 1988 年（州が置かれたのは 1989-01-01）。",
+    "首都は 1 つの点にし、1960 年にリオデジャネイロからブラジリアへ動かす。旧連邦直轄区（リオデジャネイロ市）がグアナバラ州になったことは、この見本では描かない。",
+    "ゴイアス州とトカンチンス州の間には、境の一部をめぐる連邦最高裁の争いがあるらしい（検索の結果に記事があった）。今も続いているか、いま係争中の地域として避けるべきかは要確認。見本の境は Natural Earth の線に従う。"
+  ]
+}
