@@ -2290,8 +2290,8 @@ export function applyAffiliationProposal(
       },
     );
     if (result.kind === 'failed') {
-      const { at, leaf, stage } = result.failure;
-      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage);
+      const { at, leaf, stage, contact } = result.failure;
+      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage, contact);
     }
     if (
       result.kind !== 'materialized' ||
@@ -2364,8 +2364,8 @@ export function applyAffiliationProposal(
       ...(ownedBefore !== undefined ? { reuseDirectDomainId: ownedBefore } : {}),
     });
     if (result.kind === 'failed') {
-      const { at, leaf, stage } = result.failure;
-      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage);
+      const { at, leaf, stage, contact } = result.failure;
+      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage, contact);
     }
     if (result.kind === 'materialized') histories = result.project.histories;
   }

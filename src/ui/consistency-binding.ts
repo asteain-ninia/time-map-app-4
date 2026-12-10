@@ -82,7 +82,7 @@ import {
   type RestoredChild,
 } from '../domain/affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
-import { msgAffiliationLaterDirectDomain } from '../domain/affiliation/messages';
+import { msgAffiliationLaterDirectDomain, msgAffiliationMidEdgeVertex } from '../domain/affiliation/messages';
 import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
@@ -262,7 +262,8 @@ function runGuarded<S, Snapshot>(
  *
  * 所属変更が後の年の形から直轄領を作れないとき（`AffiliationDirectDomainError`）と、結合の結果地物を置く
  * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）は、利用者が
- * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。ほかは想定外なので、
+ * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。直轄領を作れない原因が、
+ * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。ほかは想定外なので、
  * 今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
  */
 export function rejectionOfThrow(error: unknown): RejectedResult {
@@ -270,7 +271,14 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
     return {
       status: PROCESS_STATUS.Rejected,
       kind: REJECTION_KIND.ConstraintViolation,
-      message: msgAffiliationLaterDirectDomain(formatTimePoint(error.at), error.featureName),
+      message:
+        error.midEdge === undefined
+          ? msgAffiliationLaterDirectDomain(formatTimePoint(error.at), error.featureName)
+          : msgAffiliationMidEdgeVertex(
+              error.midEdge.vertexOwnerName,
+              error.midEdge.edgeOwnerName,
+              formatTimePoint(error.at),
+            ),
       detail: error.message,
     };
   }
