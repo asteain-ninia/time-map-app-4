@@ -158,21 +158,34 @@ export function unwrapRingClosed(ring: readonly WorldCoordinate[]): WorldCoordin
   const continuous = unwrapClosedLonSequence(ring.map((c) => c.lon));
   const first = ring[0];
   const c0 = continuous[0];
-  const anchored =
+  const turns =
     first === undefined || c0 === undefined
-      ? continuous
-      : shiftWholeTurns(continuous, anchorLonToRef(c0, first.lon) - c0);
-  return ring.map((c, i) => createCoordinate(anchored[i]!, c.lat));
+      ? 0
+      : Math.round((anchorLonToRef(c0, first.lon) - c0) / LONGITUDE_PERIOD);
+  return shiftWholeTurns(ring, continuous, turns);
 }
 
-/** Shift every value by a whole number of ±360° turns equal to the given (already
- * whole-turn) delta, keeping the run continuous (all values move by the same
- * amount). A non-whole `rawDelta` is rounded to the nearest turn. */
-function shiftWholeTurns(lons: readonly number[], rawDelta: number): number[] {
-  const turns = Math.round(rawDelta / LONGITUDE_PERIOD);
-  if (turns === 0) return [...lons];
-  const delta = turns * LONGITUDE_PERIOD;
-  return lons.map((v) => v + delta);
+/**
+ * The continuous run `continuous` (one value per vertex of `stored`) moved by `turns`
+ * whole ±360° turns, keeping the run continuous (all values move by the same amount).
+ *
+ * **Each value is rebuilt from the stored longitude** as `stored + (its own turns +
+ * turns) * 360` rather than by adding to the continuous value: adding a turn to a value
+ * that already carries one rounds again, and the result would no longer be what the
+ * same stored vertex gives on its own (`lon ± 360`, as the ±360° probes of the hit
+ * tests compute it). A vertex that needs no turn keeps its stored value bit for bit
+ * (`seam.stored-lon.test.ts`; 教訓 5.45).
+ */
+function shiftWholeTurns(
+  stored: readonly WorldCoordinate[],
+  continuous: readonly number[],
+  turns: number,
+): WorldCoordinate[] {
+  return stored.map((c, i) => {
+    const own = Math.round((continuous[i]! - c.lon) / LONGITUDE_PERIOD);
+    const total = own + turns;
+    return total === 0 ? c : createCoordinate(c.lon + total * LONGITUDE_PERIOD, c.lat);
+  });
 }
 
 /**
@@ -382,9 +395,13 @@ export function unwrapRingAnchored(
   const continuous = unwrapRingClosed(ring);
   if (continuous.length === 0) return continuous;
   const center = ringLonExtentCenter(continuous);
-  const shift = anchorLonToRef(center, ref) - center;
-  if (shift === 0) return continuous;
-  return continuous.map((c) => createCoordinate(c.lon + shift, c.lat));
+  const turns = Math.round((anchorLonToRef(center, ref) - center) / LONGITUDE_PERIOD);
+  if (turns === 0) return continuous;
+  return shiftWholeTurns(
+    ring,
+    continuous.map((c) => c.lon),
+    turns,
+  );
 }
 
 /**

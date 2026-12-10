@@ -67,30 +67,30 @@ export function shortestLonDeltaDeg(lonA: number, lonB: number): number {
  * empty input is a true value, returned as an empty array — never short-circuit
  * defaulted.
  *
- * Float discipline (技術方針 R2): each element is placed at
- * `previousUnwrapped + shortestLonDeltaDeg(prev, lon)`. The step is the canonical
- * shortest delta, whose magnitude is bounded at exactly 180° (the antipodal
- * floor). The earlier `lon + turns * 360` formulation is intentionally NOT used:
- * a near-antipodal pair whose raw difference is e.g. -179.99999999999997 has a
- * canonical shortest delta of exactly +180 (the seam's -180→+180 sign
- * convention), yet `lon + 1 * 360` re-adds the float residue
- * (-179.99999999999997 + 360 = 180.00000000000003), spilling the adjacent gap
- * past 180 and breaking the continuity invariant.
+ * Float discipline (技術方針 R2): **each element is the input longitude plus a
+ * whole number of turns, computed as `lon + turns * 360`** — so an element that
+ * needs no turn is the input value itself, bit for bit. The turn count comes from
+ * the running position `previousUnwrapped + shortestLonDeltaDeg(prev, lon)`.
+ * Placing the element AT that running position instead (summing the deltas) drifts
+ * the last digits: on a 34-vertex ring with 6-decimal longitudes that never nears
+ * the seam, 32 values moved by ~1e-13 (15.253416 → 15.253415999999838). Callers
+ * that run the exact `pointInPolygon` on the unwrapped ring then stopped seeing a
+ * stored vertex as lying on its own ring (FR-29 refused snapping to a neighbour's
+ * concave corner as "inside"; 教訓 5.45: never feed computed points to an exact
+ * predicate). `src/domain/geo/seam.stored-lon.test.ts` pins this.
  *
- * Adding the clamped step to the running unwrapped value is *necessary but not
- * sufficient* on its own: the addition `prevUnwrapped + step` rounds to the
- * nearest double, and the realised gap `unwrapped - prevUnwrapped` is then NOT
- * generally equal to `step` (subtracting back is not exact when the two operands
- * sit at different binary exponents). Concretely, for the ring [ε, -180, 0] the
- * second vertex lands at 179.99999999999997 and the third at
- * 179.99999999999997 + 180, which rounds *up* to 360, so the measured gap is
- * 360 - 179.99999999999997 = 180.00000000000003 — over the bound by 1 ULP. The
- * geometric step is genuinely ≤ 180; the excess is pure rounding. We therefore
- * snap the accumulated value back toward `prevUnwrapped` by the few ULPs needed
- * to make the realised gap honour the |step| ≤ 180 bound (see {@link clampGapToStep}).
- * The correction is sub-ULP at the value's scale, so it does not perturb the
- * shoelace area/length consumers (which depend only on differences) — it only
- * removes the spurious >180 spill the continuity invariant forbids.
+ * The one exception is a near-antipodal pair: a raw difference of e.g.
+ * -179.99999999999997 has a canonical shortest delta of exactly +180 (the seam's
+ * -180→+180 sign convention), yet `lon + 1 * 360` re-adds the float residue
+ * (-179.99999999999997 + 360 = 180.00000000000003), spilling the adjacent gap past
+ * 180 and breaking the continuity invariant. Only when the exact value would spill
+ * past 180 is the element placed at the running position, clamped so the realised
+ * gap honours the |step| ≤ 180 bound: the addition `prevUnwrapped + step` itself
+ * rounds (for the ring [ε, -180, 0] the third vertex lands at
+ * 179.99999999999997 + 180, which rounds *up* to 360, a gap of 180.00000000000003),
+ * so {@link clampGapToStep} nudges it back toward `prevUnwrapped` by the few ULPs
+ * needed. The next element is again computed from its own input longitude, so
+ * this fallback does not carry drift forward.
  */
 export function unwrapLonSequence(lons: readonly number[]): number[] {
   const out: number[] = [];
@@ -106,9 +106,15 @@ export function unwrapLonSequence(lons: readonly number[]): number[] {
     // The continuous step equals the canonical shortest signed delta, whose
     // magnitude is clamped to ≤ 180 by shortestLonDeltaDeg.
     const step = shortestLonDeltaDeg(prevRaw, lon);
-    // Correct the float-rounding spill so the realised adjacent gap never exceeds
-    // |step| (and therefore never exceeds 180): see clampGapToStep.
-    const unwrapped = clampGapToStep(prevUnwrapped, prevUnwrapped + step, Math.abs(step));
+    const running = prevUnwrapped + step;
+    // The input longitude plus whole turns (the input itself when no turn is needed).
+    const exact = lon + Math.round((running - lon) / FULL_TURN) * FULL_TURN;
+    // Near-antipodal fallback: correct the float-rounding spill so the realised
+    // adjacent gap never exceeds |step| (and therefore never exceeds 180).
+    const unwrapped =
+      Math.abs(exact - prevUnwrapped) <= HALF_TURN
+        ? exact
+        : clampGapToStep(prevUnwrapped, running, Math.abs(step));
     out.push(unwrapped);
     prevRaw = lon;
     prevUnwrapped = unwrapped;
