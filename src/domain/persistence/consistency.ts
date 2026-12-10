@@ -1351,10 +1351,11 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
  * 共有頂点でつながっていない境（座標が同じで id が違う頂点・T 字の継ぎ目）を、地物の組と形ごとに 1 件ずつ
  * 返す。時刻の切り方は読み込みの検査と同じ（`distinctAnchorTimes`）。検出の本体は `consistency-seams.ts`。
  *
- * **`checkConsistency` にはまだ入れていない。** 入れると、隣り合う四角を別々の頂点 id で組む単体の組み立て
- * （`deletion/fixtures.ts` の `leafTile` など）と E2E の合成データ（`ui/e2e/synthetic-project.ts`）、実データ
- * （`derle-world-full-2026-08-16.gimoza` などの経度 ±180 の T 字 1 組）を使う既存の単体が 43 ファイル・277 件
- * 赤になる（2026-12-10 に数えた）。入れる段階は進め役が決める。純粋。
+ * **`checkConsistency` にはまだ入れていない。** 単体の組み立て（`deletion/fixtures.ts` の `leafTile`・`shareCorners`
+ * など）と E2E の合成データ（`ui/e2e/synthetic-project.ts`）は隣と角を共有する形にしてある。入れると赤になる
+ * 既存の単体は、アプリの確定が残す形（穴あけの B281、B198 の残り、直轄領を作る確定など）を確かめるもの、
+ * 共有していない境をわざと入力にするもの、実データ（`derle-world-full-2026-08-16.gimoza` などの経度 ±180 の
+ * T 字 1 組）を開くもので、18 ファイル・69 件（2026-12-11 に数えた）。入れる段階は進め役が決める。純粋。
  */
 export function detectUnsharedSeamInconsistencies(
   histories: readonly FeatureHistory[],
