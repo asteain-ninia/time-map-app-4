@@ -1639,11 +1639,11 @@ export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): nu
 
 /**
  * @deprecated 2-way preview hint (kept while consumers migrate to {@link smallestPieceIndex}).
- * Returns 'a' when `pieces[0]` is the smaller of the FIRST TWO pieces, else 'b'.
+ * Returns 'a' when `pieces[0]` is the smaller of the FIRST TWO pieces, else 'b'. The areas
+ * come from {@link pieceAreasKm2} like every other piece-size question (教訓 5.44); `sideA` /
+ * `sideB` are the aliases of `pieces[0]` / `pieces[1]`.
  */
 export function smallerSide(result: SplitResult, geoParams: GeoParams): 'a' | 'b' {
-  return multiPolygonAreaKm2(result.sideA.area, geoParams) <
-    multiPolygonAreaKm2(result.sideB.area, geoParams)
-    ? 'a'
-    : 'b';
+  const [a, b] = pieceAreasKm2(result, geoParams);
+  return (a ?? 0) < (b ?? 0) ? 'a' : 'b';
 }
