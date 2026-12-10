@@ -4,7 +4,7 @@
 // 始まりのファイルは、どの節も見本の生成器で作る `manual/samples/ops-base`（チェコ・スロバキア・ハンガリーの
 // 3 つの面。1900 年から続く。Natural Earth の 1:110m で頂点が少ない）。新規作成の節だけは新規作成から始める。
 
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 import { FEATURE_KIND } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
@@ -79,8 +79,6 @@ export interface DrawShapeOptions {
   readonly kindLabel?: string;
   /** 道具を押す操作に付ける名前。 */
   readonly toolLabel?: string;
-  /** 道具はもう構えてある（押し直すと描きかけが捨てられるので押さない）。 */
-  readonly alreadyArmed?: boolean;
   /** 頂点を打つ操作の名前（最初の 1 点に付ける）。 */
   readonly placeLabel?: string;
   /** 確定を押す操作の名前。 */
@@ -89,8 +87,6 @@ export interface DrawShapeOptions {
   readonly nameLabel?: string;
   /** ［保存］を押す操作の名前。 */
   readonly saveLabel?: string;
-  /** 頂点を打つたびに見せる文（吸着の予告など）。`i` 番目の点を押す前に、その文が出るまで確かめる。 */
-  readonly hoverExpect?: (i: number) => { readonly locator: Locator; readonly text: string } | null;
 }
 
 /**
@@ -105,21 +101,12 @@ export async function drawShape(
 ): Promise<string> {
   const { page } = ctx;
   const button = page.getByTestId(`tool-${tool}`);
-  if (options.alreadyArmed !== true) {
-    await ctx.click(button, label(options.toolLabel));
-    await ctx.pause(500);
-  }
+  await ctx.click(button, label(options.toolLabel));
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('add-input-layer')).toBeVisible();
+  await ctx.pause(500);
   for (const [i, at] of points.entries()) {
-    const target = await ctx.mapPoint(at);
-    const hover = options.hoverExpect?.(i) ?? null;
-    if (hover !== null) {
-      await ctx.glide(target);
-      await expect(hover.locator).toContainText(hover.text);
-      await ctx.pause(900);
-    }
-    await ctx.click(target, i === 0 ? label(options.placeLabel) : undefined);
+    await ctx.click(await ctx.mapPoint(at), i === 0 ? label(options.placeLabel) : undefined);
     await expect(page.getByTestId('add-vertex-count')).toHaveText(String(i + 1));
   }
   const complete = page.getByTestId('add-complete');
