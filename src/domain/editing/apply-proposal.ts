@@ -211,10 +211,11 @@ function latestPresenceEndAt(
  * even when that is not the history's own `featureId`. A single anchor snapshot can
  * carry multiple features (an aggregate's children live inside the aggregate's
  * history snapshot — see persistence fixtures `[...children, agg]`), so keying only
- * on `history.featureId` misses a child leaf that is a valid split / adjust target.
+ * on `history.featureId` misses a child leaf that is a valid edit / adjust target.
  * Resolving by containment lets the op rewrite that child IN PLACE within its owning
  * snapshot, preserving siblings (Codex U44 true-positive: otherwise a duplicate
- * same-id history is appended).
+ * same-id history is appended). 分割・穴あけは、見つけた歴史がほかの地物の歴史なら書かずに止める
+ * （{@link reshapeInOwnHistory}。B58-4b）。
  *
  * TIME-CORRECTNESS (Codex U44 true-positive, duplicate-owner histories): the lookup
  * MUST return the history that actually carries the feature AT `anchorTime`, not merely
@@ -571,6 +572,60 @@ function featureAt(
   return feature === undefined ? undefined : { feature, vertices: snap.vertices };
 }
 
+// --- split / drill: 形を変える地物の自分の歴史 ---------------------------------
+
+/**
+ * 分割・穴あけで形を変える地物 `featureId` の **自分の歴史** の、`at` の錨だけを `reshape` で書き換えた歴史の並び
+ * （B58-4b。記録の置き場は自分の歴史の錨の 1 通り。技術方針 §6.15）。`pool` は確定の頂点の体の全部で、書いた錨には
+ * その錨の地物が引くものだけを残す。純粋。
+ *
+ * - `at` に `featureId` が居なければ undefined（何も書かない）。確定の口（`applyProposal`）は時刻の関門
+ *   （`ui/consistency-binding.ts` の `checkTimeOverExisting`）より前に試しの確定を作るので、その年に居ない地物を
+ *   分ける提案もここへ来る。ここで投げると、関門の「その年には居ない」の断りが「内部エラー」の断りに変わる。
+ *   居ない地物の形を作って足す枝は持たない（試しの確定は関門が捨て、確定まで進まない）。
+ * - `at` に `featureId` を載せている歴史が **ほかの地物の歴史**（下位領域が上位領域の歴史の錨の中に書かれた形）
+ *   なら、置き場の違反なので投げる（画面では確定の守りが「内部エラー」の断りにする）。ファイルを開くときに記録は
+ *   自分の歴史の錨へ揃い、どの確定もこの形を作らない（`ui/own-series-after-commits.property.test.tsx`）ので、届かない。
+ *   書き込みの側で記録を自分の歴史へ移す処理は、開くときの揃える処理の 2 つ目になる（教訓 §5.44。B238）ので持たない。
+ */
+function reshapeInOwnHistory(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  reshape: (feature: Feature) => Feature,
+  pool: readonly Vertex[],
+  calendar: Calendar,
+): FeatureHistory[] | undefined {
+  const found = findHistoryContainingIn(histories, featureId, at, calendar);
+  if (found === undefined || !snapshotAtTimeContains(found.history, featureId, at, calendar)) return undefined;
+  if (found.history.featureId !== featureId) {
+    throw new Error(`U44: ${idToString(featureId)} is recorded outside its own history (B58)`);
+  }
+  const series = applyPastEdit(
+    found.history.series,
+    at,
+    (effective) => {
+      // その年に効いている錨の写しから、形を変える地物だけを差し替える。写しは 1 つの単位で置き換える（FR-59）。
+      const base = effective.kind === 'present' ? effective.entry.anchor.snapshot : undefined;
+      const before = base?.features.find((f) => f.id === featureId);
+      if (base === undefined || before === undefined) {
+        // 上で、この歴史が `at` にこの地物を載せていることを確かめてある。
+        throw new Error(`U44: ${idToString(featureId)} vanished from its own history at the edit time`);
+      }
+      const after = reshape(before);
+      const features = base.features.map((f) => (f.id === featureId ? after : f));
+      // 書いた写しの地物が引く頂点だけを残す。`pool` は確定の頂点の全部で、新しくできた地物だけが引く頂点も入って
+      // いる。全部を焼き込むと、その頂点の写しが残り、後で新しくできた地物の側だけを動かしたときに食い違い、開くと
+      // 同じ頂点の座標の食い違いと言われる（第11波 データ整合 HIGH #1・#2。新しくできた地物の側と対称の剪定）。
+      // 切り口・外周の共有の頂点は書き換えた形も引くので残り、両側が同じ体を持つ。
+      const vertices = pruneVertexStore(createVertexStore([...base.vertices.byId.values(), ...pool]), features);
+      return anchorFor(features, vertices, featureId, at);
+    },
+    calendar,
+  );
+  return histories.map((h, i) => (i === found.index ? { featureId, series } : h));
+}
+
 // --- split slice (U26 SplitSnapshot → inheritor update + new history) -------
 
 /**
@@ -584,8 +639,8 @@ function featureAt(
  * host re-resolves selection over both, not just the proposal's featureId
  * (Codex true-positive — selection must see both). Pure.
  *
- * If the inheritor has no existing history (defensive — should not happen for a
- * loaded feature) it is created as a single-entry series, so the op never throws.
+ * 継ぐ地物の形は自分の歴史の錨にだけ書く（{@link reshapeInOwnHistory}）。その年に継ぐ地物が居なければ `root` を
+ * そのまま返し、ほかの地物の歴史の錨の中に記録があれば投げる。
  */
 export function applySplitProposal(
   root: DomainProject,
@@ -596,70 +651,20 @@ export function applySplitProposal(
   const vertices: readonly Vertex[] = snapshot.vertices;
   const vertexStore = createVertexStore(vertices);
 
-  // 1. Inheritor: update its shape at the anchor time (identity continues). The
-  // inheritor leaf may live INSIDE a multi-feature snapshot (e.g. an aggregate's
-  // child), so resolve by snapshot containment, not only by history.featureId, and
-  // rewrite that one feature while preserving siblings + the existing vertex store.
+  // 1. Inheritor: update its shape at the anchor time (identity continues), in the
+  // inheritor's OWN history only ({@link reshapeInOwnHistory}). 継ぐ地物がその年に居なければ何も書かずに返す
+  // （確定は時刻の関門が断る）。
   const inheritorId = snapshot.inheritorFeatureId;
-  const existing = findHistoryContaining(root, inheritorId, anchorTime, calendar);
-
-  let histories: FeatureHistory[];
-  if (existing === undefined) {
-    // Defensive: synthesise a leaf feature carrying the new shape and anchor it.
-    const inheritorFeature = synthesiseInheritorLeaf(inheritorId, snapshot);
-    const anchor = anchorFor([inheritorFeature], vertexStore, inheritorId, anchorTime);
-    histories = [...root.histories, { featureId: inheritorId, series: singleAnchorSeries(anchor, anchorTime) }];
-  } else {
-    const updatedSeries = applyPastEdit(
-      existing.history.series,
-      anchorTime,
-      (effective) => {
-        // Build the new anchor snapshot from the state effective at the base time:
-        // swap ONLY the inheritor leaf's shape, keep every sibling feature, and
-        // carry the split's vertices alongside the inherited store. The whole
-        // snapshot is replaced as one unit (FR-59); siblings are never dropped.
-        const base =
-          effective.kind === 'present'
-            ? effective.entry.anchor.snapshot
-            : createAnchorSnapshot([], createVertexStore([]));
-        const baseFeature = base.features.find((f) => f.id === inheritorId);
-        if (baseFeature === undefined) {
-          // Defensive: the containing history no longer holds the inheritor at this
-          // time (stale/repaired data). Fall back to a synthesised leaf carrier so
-          // the op never throws — the orchestrator's checkTime gate already rejects
-          // editing a feature that is not effective at the anchor time.
-          const synthesised = synthesiseInheritorLeaf(inheritorId, snapshot);
-          return anchorFor([synthesised], vertexStore, inheritorId, anchorTime);
-        }
-        const updatedFeature = applyInheritorShape(baseFeature, snapshot);
-        const features = base.features.map((f) =>
-          f.id === inheritorId ? updatedFeature : f,
-        );
-        // Prune the merged store to exactly what THIS snapshot's features (the
-        // inheritor + every sibling) cite. `vertices` = the whole split pool
-        // (`snapshot.vertices`), which also bundles the NEW piece(s)' PRIVATE vertices
-        // that the inheritor side never references. Baking the full pool here would
-        // seed the inheritor's history with orphan COPIES of those; a later move of one
-        // of them (updating the NEW feature's own history) then diverges from this stale
-        // copy, raising a spurious VertexCoordinateDivergence at load (第11波 データ整合
-        // HIGH #1 — the reverse-direction twin of the step-2 newFeature path below, both
-        // pruneVertexStore). The SHARED cut-boundary vertices ARE cited by the inheritor's
-        // new shape, so pruning keeps them (both the inheritor and the new feature retain
-        // the same body → they agree, boundary stays sewn); only unrelated private
-        // vertices drop, and every id the inheritor cites is present in the pool so no
-        // dangling refs result (step-2 と対称・単一真実源 剪定).
-        const mergedVertices = pruneVertexStore(
-          createVertexStore([...base.vertices.byId.values(), ...vertices]),
-          features,
-        );
-        return anchorFor(features, mergedVertices, inheritorId, anchorTime);
-      },
-      calendar,
-    );
-    histories = root.histories.map((h, i) =>
-      i === existing.index ? { featureId: existing.history.featureId, series: updatedSeries } : h,
-    );
-  }
+  const reshaped = reshapeInOwnHistory(
+    root.histories,
+    inheritorId,
+    anchorTime,
+    (feature) => applyInheritorShape(feature, snapshot),
+    vertices,
+    calendar,
+  );
+  if (reshaped === undefined) return root;
+  let histories: FeatureHistory[] = reshaped;
 
   // 2. Non-inherited side(s): a brand-new feature history PER piece, all at the same
   // anchor time. HB3-5/19 n-way: a k+1-piece split commits k new features as ONE
@@ -1625,11 +1630,9 @@ function applyInheritorShape(feature: Feature, snapshot: SplitSnapshot): LeafFea
  * partner side (drill.ts §core concept / 受け入れ基準5). The new feature is minted with
  * fresh ids inside the interior, so no other feature cites them.
  *
- * The original may live INSIDE a multi-feature snapshot (an aggregate's child leaf),
- * so it is resolved by snapshot containment, not only by history.featureId, and its
- * shape is rewritten in place while preserving siblings + the existing vertex store.
- * If it has no existing history (defensive) it is created as a single-entry series so
- * the op never throws. Pure (returns a NEW project, never mutates `root`).
+ * 元の地物の形は自分の歴史の錨にだけ書く（{@link reshapeInOwnHistory}。分割と同じ 1 本）。その年に元の地物が
+ * 居なければ `root` をそのまま返し、ほかの地物の歴史の錨の中に記録があれば投げる。Pure (returns a NEW project,
+ * never mutates `root`).
  */
 export function applyDrillProposal(
   root: DomainProject,
@@ -1641,85 +1644,19 @@ export function applyDrillProposal(
   const vertexStore = createVertexStore(vertices);
 
   // 1. Original末端: update its shape at the anchor time to the holed shape (identity
-  // continues, FR-45). Resolve by snapshot containment so a child leaf inside an
-  // aggregate snapshot is rewritten in place while siblings survive.
+  // continues, FR-45), in the original's OWN history only ({@link reshapeInOwnHistory}).
+  // 穴をあける地物がその年に居なければ何も書かずに返す（確定は時刻の関門が断る）。
   const originalId = snapshot.originalFeatureId;
-  const existing = findHistoryContaining(root, originalId, anchorTime, calendar);
-
-  let histories: FeatureHistory[];
-  if (existing === undefined) {
-    // Defensive: synthesise a leaf feature carrying the holed shape and anchor it
-    // (the orchestrator's checkTime gate normally rejects editing an absent feature).
-    const originalFeature = synthesiseDrilledLeaf(originalId, snapshot);
-    const anchor = anchorFor([originalFeature], vertexStore, originalId, anchorTime);
-    histories = [
-      ...root.histories,
-      { featureId: originalId, series: singleAnchorSeries(anchor, anchorTime) },
-    ];
-  } else {
-    const updatedSeries = applyPastEdit(
-      existing.history.series,
-      anchorTime,
-      (effective) => {
-        // Swap ONLY the original leaf's shape to the holed shape, keep every sibling
-        // feature, and carry the drill's vertices alongside the inherited store. The
-        // whole snapshot is replaced as one unit (FR-59); siblings are never dropped.
-        const base =
-          effective.kind === 'present'
-            ? effective.entry.anchor.snapshot
-            : createAnchorSnapshot([], createVertexStore([]));
-        const baseFeature = base.features.find((f) => f.id === originalId);
-        if (baseFeature === undefined) {
-          // Defensive: the containing history no longer holds the original at this
-          // time (stale/repaired data). Fall back to a synthesised leaf carrier so
-          // the op never throws — checkTime already gates the effective-at-time case.
-          const synthesised = synthesiseDrilledLeaf(originalId, snapshot);
-          return anchorFor([synthesised], vertexStore, originalId, anchorTime);
-        }
-        const updatedFeature = applyDrilledShape(baseFeature, snapshot);
-        const features = base.features.map((f) =>
-          f.id === originalId ? updatedFeature : f,
-        );
-        // Prune the merged store to exactly what THIS snapshot's features (the holed
-        // original + every sibling) cite. `vertices` = the whole drill pool
-        // (`snapshot.vertices` = builtHoled.vertices ++ builtNew.vertices), which also
-        // bundles the NEW feature's PRIVATE interior-ring vertices the holed original
-        // never references (the hole is clipped ENTIRELY inside the interior, so the two
-        // share no boundary). Baking the full pool here would seed the holed original's
-        // history with orphan COPIES of those; a later move of one (updating the NEW
-        // feature's own history) then diverges from this stale copy, raising a spurious
-        // VertexCoordinateDivergence at load — and the repair silently reverts the move by
-        // canonicalising the earlier orig-history orphan in scan order (第11波 データ整合
-        // HIGH #2 — the reverse-direction twin of the step-2 newFeature path below, both
-        // pruneVertexStore). Every id the holed original cites is present in the pool, so
-        // pruning drops only unrelated private vertices with no dangling refs (step-2 と
-        // 対称・単一真実源 剪定).
-        // Prune the merged store to exactly what THIS snapshot's features (the holed
-        // original + every sibling) cite. `vertices` = the whole drill pool
-        // (`snapshot.vertices` = builtHoled.vertices ++ builtNew.vertices), which also
-        // bundles the NEW feature's PRIVATE interior-ring vertices the holed original
-        // never references (the hole is clipped ENTIRELY inside the interior, so the two
-        // share no boundary). Baking the full pool here would seed the holed original's
-        // history with orphan COPIES of those; a later move of one (updating the NEW
-        // feature's own history) then diverges from this stale copy, raising a spurious
-        // VertexCoordinateDivergence at load — and the repair silently reverts the move by
-        // canonicalising the earlier orig-history orphan in scan order (第11波 データ整合
-        // HIGH #2 — the reverse-direction twin of the step-2 newFeature path below, both
-        // pruneVertexStore). Every id the holed original cites is present in the pool, so
-        // pruning drops only unrelated private vertices with no dangling refs (step-2 と
-        // 対称・単一真実源 剪定).
-        const mergedVertices = pruneVertexStore(
-          createVertexStore([...base.vertices.byId.values(), ...vertices]),
-          features,
-        );
-        return anchorFor(features, mergedVertices, originalId, anchorTime);
-      },
-      calendar,
-    );
-    histories = root.histories.map((h, i) =>
-      i === existing.index ? { featureId: existing.history.featureId, series: updatedSeries } : h,
-    );
-  }
+  const reshaped = reshapeInOwnHistory(
+    root.histories,
+    originalId,
+    anchorTime,
+    (feature) => applyDrilledShape(feature, snapshot),
+    vertices,
+    calendar,
+  );
+  if (reshaped === undefined) return root;
+  let histories: FeatureHistory[] = reshaped;
 
   // 2. New feature: a brand-new feature history anchored at the same time (FR-94 —
   // the新独立末端地物 born alongside the hole). Appended, or defensively replaced if
@@ -1760,23 +1697,6 @@ function applyDrilledShape(feature: Feature, snapshot: DrillSnapshot): LeafFeatu
     throw new Error('U44: drill target must be a leaf feature (FR-45)');
   }
   return withLeafShape(feature, snapshot.holedShape);
-}
-
-/**
- * Defensive carrier for the holed original when its history is missing at the anchor
- * time (stale/repaired data): a leaf carrying the holed shape but no attributes /
- * parent (the checkTime gate normally rejects this case before we get here). Mirrors
- * {@link synthesiseInheritorLeaf}.
- */
-function synthesiseDrilledLeaf(featureId: FeatureId, snapshot: DrillSnapshot): LeafFeature {
-  // Reuse the new feature's attributes/color as a placeholder carrier; the only
-  // load-bearing field is the holed shape + the original id. This path is unreachable
-  // for a real loaded feature; it exists so the op never throws on a degenerate root
-  // (mirrors synthesiseInheritorLeaf).
-  return withLeafShape(
-    { ...snapshot.newFeature, id: featureId },
-    snapshot.holedShape,
-  );
 }
 
 // --- merge slice (U30 MergeSnapshot → fold targets into one result) ---------
@@ -4396,16 +4316,3 @@ function computeEditedFeatures(
     : [...baseFeatures, after];
 }
 
-/** Defensive leaf synthesis when no inheritor history exists (should not occur). */
-function synthesiseInheritorLeaf(
-  inheritorId: FeatureId,
-  snapshot: SplitSnapshot,
-): LeafFeature {
-  // Reuse the new feature's attributes/color as a placeholder carrier; the only
-  // load-bearing field is the inheritor shape + id. This path is unreachable for
-  // a real loaded feature; it exists so the op never throws on a degenerate root.
-  return withLeafShape(
-    { ...snapshot.newFeature, id: inheritorId },
-    snapshot.inheritorShape,
-  );
-}
