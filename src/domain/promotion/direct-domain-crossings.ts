@@ -23,8 +23,8 @@
 // 2 人目の削り（`settle-after-add.ts` の `carveDirectDomains`）では、もう 1 つ見る（審査の探針 7a・8）。前に入れた
 // 交点を 1 人目が持ち続けたまま、2 人目がその交点を覆う辺で 1 人目と接すると、削った直轄領はその交点を角に持たなく
 // なり、交点は 1 人目の角のまま 2 人目の辺の途中に乗る（1 人目の北の角へ吸着して、同じくはみ出す 2 人目を描く形）。
-// そこで、削りで直轄領が引かなくなった頂点（`released`）のうち、ほかの面情報がまだ引いていて、新しい面の辺の途中に
-// 乗るものを、新しい面にも入れる。直轄領を 1 から組み直す道（`materializeDirectDomainOverTime`）は、前の直轄領と
+// そこで、削りで直轄領が引かなくなった頂点（`released`）のうち、新しい面の兄弟（同じ上位領域の下位領域）がまだ
+// 引いていて、新しい面の辺の途中に乗るものを、新しい面にも入れる。直轄領を 1 から組み直す道（`materializeDirectDomainOverTime`）は、前の直轄領と
 // 比べないので、この形を見ない。
 //
 // 入れるのは、組み立てで新しく採番した頂点と、上の引かなくなった頂点だけ（B198 の (ウ) と同じ。前からある上位領域の角まで入れると、その角を
@@ -34,6 +34,7 @@
 import { insertVertexIntoAreaEdge } from '../editing/apply-proposal';
 import { breaksRingHierarchy, vertexMovesFrom } from '../editing/edge-insert-guards';
 import { FEATURE_KIND, type Feature } from '../feature';
+import { buildForest, descendantIds } from '../hierarchy/forest';
 import { idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Ring } from '../ring';
@@ -78,11 +79,10 @@ export function shareDirectDomainCrossings(
       if (body !== undefined && !bodies.has(id)) bodies.set(id, body);
     }
   }
-  for (const v of released?.vertices ?? []) if (!bodies.has(v.id)) bodies.set(v.id, v);
-  if (bodies.size === 0) return project;
+  if (bodies.size === 0 && (released === undefined || released.vertices.length === 0)) return project;
 
   let histories = project.histories;
-  for (const t of insertionTimes(project, own, [...bodies.values()], calendar)) {
+  for (const t of insertionTimes(project, own, [...bodies.values()], released, calendar)) {
     histories = shareAt({ ...project, histories }, directDomainId, minted, released, t, calendar);
   }
   return histories === project.histories ? project : { ...project, histories };
@@ -90,12 +90,14 @@ export function shareDirectDomainCrossings(
 
 /**
  * 交点を入れる年の候補（古い順。同じ年は 1 度）: 直轄領の歴史の錨の始まりと、ほかの面情報を持つ歴史の錨のうち、
- * その錨の形で交点のどれかが辺の途中に乗るものの始まり。輪ごとに緯度の幅を先に見て、交点の無い輪の辺は調べない。
+ * その錨の形で交点のどれかが辺の途中に乗るものの始まり。引かなくなった頂点（`released`）は、入れる先の新しい面の
+ * 錨だけで見る。輪ごとに緯度の幅を先に見て、交点の無い輪の辺は調べない。
  */
 function insertionTimes(
   project: DomainProject,
   own: FeatureHistory,
   crossings: readonly Vertex[],
+  released: ReleasedVertices | undefined,
   calendar: Calendar,
 ): TimePoint[] {
   const times: TimePoint[] = own.series.entries.map((e) => e.start);
@@ -107,7 +109,13 @@ function insertionTimes(
         (f) =>
           f.kind === FEATURE_KIND.Leaf &&
           f.id !== own.featureId &&
-          f.shape.rings.some((ring) => ringCarriesCrossing(ring, snap.vertices, crossings)),
+          f.shape.rings.some(
+            (ring) =>
+              ringCarriesCrossing(ring, snap.vertices, crossings) ||
+              (released !== undefined &&
+                f.id === released.into &&
+                ringCarriesCrossing(ring, snap.vertices, released.vertices)),
+          ),
       );
       if (crosses) times.push(entry.start);
     }
@@ -183,8 +191,10 @@ function crossingKey(vertexId: VertexId, owner: FeatureId): string {
 /**
  * その年に、交点がほかの面情報の辺の途中に乗っている所を 1 つ。無ければ undefined。見る交点は 2 種類。
  * - 直轄領が引く、新しく採番した頂点（`minted`）。入れる先は直轄領のほかの全部の面情報。
- * - 削りで直轄領が引かなくなった頂点（`released`）のうち、直轄領と新しい面のほかに、まだ引いている面情報があるもの。
- *   入れる先は新しい面だけ。後の年に別の座標を持つもの（`moves`）は入れない。
+ * - 削りで直轄領が引かなくなった頂点（`released`）のうち、新しい面の兄弟（同じ上位領域の下位領域。子孫の末端も
+ *   含む）がまだ引いているもの。入れる先は新しい面だけ。上位領域の外の面情報だけが引く頂点（外の隣と共有していた
+ *   上位領域の角など）は入れない（入れると、その面情報が頂点を動かしたとき、新しい面が上位領域の外で付いて動く。
+ *   B198 の (ウ)）。後の年に別の座標を持つもの（`moves`）も入れない。
  */
 function findCrossing(
   features: readonly Feature[],
@@ -202,17 +212,19 @@ function findCrossing(
   for (const id of ddCited) {
     if (minted.has(id)) candidates.push({ id, takes: (f) => f.id !== directDomainId });
   }
-  for (const v of released?.vertices ?? []) {
-    if (released === undefined || ddCited.has(v.id)) continue;
+  if (released !== undefined && released.vertices.length > 0 && dd.parentId !== undefined) {
     const into = released.into;
-    const stillCited = features.some(
-      (f) =>
-        f.kind === FEATURE_KIND.Leaf &&
-        f.id !== directDomainId &&
-        f.id !== into &&
-        f.shape.rings.some((ring) => ring.vertexIds.includes(v.id)),
-    );
-    if (stillCited) candidates.push({ id: v.id, takes: (f) => f.id === into });
+    // 兄弟が引いている頂点の集合を 1 度だけ作る（頂点ごとに全部の輪を探さない）。
+    const siblings = new Set(descendantIds(buildForest(features), dd.parentId));
+    const citedBySiblings = new Set<VertexId>();
+    for (const f of features) {
+      if (f.kind !== FEATURE_KIND.Leaf || f.id === directDomainId || f.id === into || !siblings.has(f.id)) continue;
+      for (const ring of f.shape.rings) for (const id of ring.vertexIds) citedBySiblings.add(id);
+    }
+    for (const v of released.vertices) {
+      if (ddCited.has(v.id) || !citedBySiblings.has(v.id)) continue;
+      candidates.push({ id: v.id, takes: (f) => f.id === into });
+    }
   }
   for (const { id, takes } of candidates) {
     const vertex = getVertex(store, id);

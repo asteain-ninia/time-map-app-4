@@ -454,4 +454,21 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
       expect(loadIssues(s)).toEqual([]);
     });
   });
+
+  it('外の隣 N が上位領域の角 (40,0) だけを共有する所へ、2 人目 D（(35..45)×(0..10)）を足す: 削りで直轄領が引かなくなった角を、兄弟でない N が引いていても D には入れない（後で N がその角を動かしても D は付いて来ない）', () => {
+    // N: (40..50)×(-10..0)。北西の角が P の角 p1 (40,0)。D の南の辺 (35,0)–(45,0) の途中に p1 が乗る（直す前からの
+    // T 字。N は上位領域の外の地物なので、ここでは扱わない）。D に p1 を入れると、N が後の年に p1 を動かしたとき、
+    // D が上位領域の外で付いて動く（B198 の (ウ) が避ける動き）。
+    const root0 = project([
+      history('P', 1000, faceWithIds('P', [['p0', 0, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]], 1000)),
+      history('N', 1000, faceWithIds('N', [['n0', 40, -10], ['n1', 50, -10], ['n2', 50, 0], ['p1', 40, 0]], 1000)),
+    ]);
+    const one = add(root0, face('C1', box(5, 10, 5, 10), 1000, P), 1000);
+    const D = asFeatureId('D');
+    const two = add(one, face('D', box(35, 45, 0, 10), 1000, P), 1000);
+    expect(cited(two, D, 1000).filter((v) => v.startsWith('p1@'))).toEqual([]);
+    const moved = moveVertex(two, asFeatureId('N'), 1500, 'p1', [40, -3]);
+    expect(areaAt(moved, D, 1500)).toBeCloseTo(100, 6);
+    expect(loadIssues(moved)).toEqual([]);
+  });
 });
