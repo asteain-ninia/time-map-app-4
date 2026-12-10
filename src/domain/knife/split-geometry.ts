@@ -29,7 +29,7 @@ import {
   referenceLonForMultiPolygon,
   unwrapRing,
 } from '../geo/index';
-import { countLongEdgesInMultiPolygon, withDroppedPointsRestored } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
   difference,
   EMPTY_MULTI_POLYGON,
@@ -1250,11 +1250,12 @@ export function checkSplittable(
     }
   }
 
-  // 集合演算が一直線上の途中の頂点を消して片に長い辺ができたら、元の面と線の点を全部の片へ
-  // 挿し直す（B272。南極点の行で世界を一周する面。合体（結合）・穴あけと同じ 1 本）。長い辺が
-  // 無ければ片は変わらない（普通の分割の消えた頂点は `executeSplit` の
-  // `restoreDroppedBoundaryVertices` が戻す）。
-  pieces = withDroppedPointsRestored(pieces, [...targetMp.flat(2), ...linePts]);
+  // 集合演算が消した一直線上の途中の頂点を、元の面と線の点から全部の片へ挿し直す（合体（結合）・穴あけと
+  // 同じ 1 本）。長い辺の有無によらず戻すので、下見の片も確定の片と同じ頂点を持つ。切り口の点が、隣と
+  // 共有する一直線上の頂点の 1〜2 目盛り横に来ても、その頂点を戻す（戻さないと隣との共有が切れる）。
+  // 南極点の行で世界を一周する面では、消えると長い辺になる（B272）。格子の外の交点を丸めた切り口の点の
+  // せいで辺の上にちょうど乗らない点は、`executeSplit` の `restoreDroppedBoundaryVertices` が戻す。
+  pieces = restoreDroppedPointsAcross(pieces, [...targetMp.flat(2), ...linePts]);
 
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
   // なるので、確定させずにここで断る。ここに届くのは、挿し直しても残る長い辺。ここで見るのは
@@ -1473,7 +1474,8 @@ export function executeSplit(
   if (target.kind === FEATURE_KIND.Leaf) {
     const resolvedMp = resolveLeafShape(target.shape, store);
     const refLon = resolvedMp === undefined ? 0 : referenceLonForMultiPolygon(resolvedMp);
-    // 集合演算が落とした一直線上の元の頂点を片へ戻す（継ぎ目の検証 2-2）。切り口の計算より
+    // 片の辺にちょうど乗る元の頂点は `checkSplittable` が戻してある。ここでは、格子の外の交点を丸めた
+    // 切り口の点のせいで辺にちょうどは乗らない元の頂点を戻す（継ぎ目の検証 2-2）。切り口の計算より
     // 前に戻す ―― 戻した点は元の頂点なので切り口には数えない（`computeEdgeCuts` は元の頂点の
     // 座標を除く）。
     if (resolvedMp !== undefined) {
@@ -1499,6 +1501,11 @@ export function executeSplit(
  * **集合演算が落とした元の頂点を、片の辺の上へ戻す**（統合 8A〜8D の継ぎ目の検証 2-2 /
  * 所有者の原則「削除以外でデータが勝手に消える・変わるのは良くない」）。
  *
+ * 片の辺にちょうど乗る点は、先に `checkSplittable` が `restoreDroppedPointsAcross` で戻している。
+ * ここに残るのは、片の辺が切り口の点（格子の外の交点を格子へ丸めた点）で終わるため、元の頂点が辺の
+ * ごく近くにあるのにちょうどは乗らない形である（斜めの辺をでたらめな線で切ると、消えた元の頂点の
+ * 約 1% がこの形になる）。厳密な判定の 1 本へ寄せないのはこのため。
+ *
  * 片の形は U06 の正規化（`union` など）を通るので、**一直線上に並ぶ途中の頂点が落ちる**。
  * その頂点を隣も引いていると、隣にだけ残って片の辺の途中に乗る T 字になり、あとで隣の頂点を
  * 動かすとそこで境界が裂ける。水平・垂直の共有辺の中点に頂点を足す（増分 8A）と普通の手順で
@@ -1509,7 +1516,8 @@ export function executeSplit(
  *   ある片にある頂点が別の片の辺の途中に乗るには、切り口の途中に元の境界の点があることになるが、
  *   切り口の端は境界との交点なのでそうはならない。
  * - 片の辺から {@link RING_SPOT_TOLERANCE} 以内で、**両端からはその幅より離れている**ときだけ
- *   戻す（正規化が 1 目盛りの近さで重ねた点を、短い辺として生き返らせない）。同じ辺に複数あれば
+ *   戻す（正規化が 1 目盛りの近さで重ねた点を、短い辺として生き返らせない。辺にちょうど乗る点は、
+ *   端の近くでも `checkSplittable` が戻すので、隣との共有は切れない）。同じ辺に複数あれば
  *   辺に沿った順に並べる。面積は変わらないので `areaKm2` はそのまま使う（ほぼ同じ面積の片で
  *   継承先の既定が入れ替わらないように）。
  * - 座標は片と同じ系（R3 で 1 本の経度の枝へ寄せた `targetAnchored` を格子へ丸めた値）で比べる。

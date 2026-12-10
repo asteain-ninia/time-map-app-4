@@ -5,7 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import type { GeoMultiPolygon } from '../geometry/types';
 
-import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from './long-edge';
+import {
+  countLongEdgesInMultiPolygon,
+  longEdgeStartIndexes,
+  restoreDroppedPoints,
+  restoreDroppedPointsAcross,
+  subdivideLongEdges,
+} from './long-edge';
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
 const SQ: WorldCoordinate[] = [c(0, 0), c(10, 0), c(10, 10), c(0, 10)];
@@ -78,6 +84,25 @@ describe('restoreDroppedPoints', () => {
     const mp: GeoMultiPolygon = [[SQ]];
     expect(restoreDroppedPoints(mp, [c(50, 50)])).toBe(mp);
     expect(restoreDroppedPoints(mp, [])).toBe(mp);
+  });
+});
+
+describe('longEdgeStartIndexes', () => {
+  it('格子の上でちょうど 180 度の辺は、度の差が浮動小数で 180 をわずかに下回っても長い辺に数える', () => {
+    expect(269.9 - 89.9).toBeLessThan(180);
+    expect(longEdgeStartIndexes([c(89.9, 5), c(269.9, 8)], false)).toEqual([0]);
+    // 1 目盛り短ければ数えない。
+    expect(longEdgeStartIndexes([c(89.9, 5), c(269.8999999, 8)], false)).toEqual([]);
+  });
+});
+
+describe('restoreDroppedPointsAcross', () => {
+  it('長い辺が無い結果にも、全部の結果へ消えた点を戻す（B279・B280）', () => {
+    const left: GeoMultiPolygon = [[[c(0, 0), c(10, 0), c(10, 10), c(0, 10)]]];
+    const right: GeoMultiPolygon = [[[c(10, 0), c(20, 0), c(20, 10), c(10, 10)]]];
+    const [l, r] = restoreDroppedPointsAcross([left, right], [c(5, 10), c(15, 0)]);
+    expect(l![0]![0]!.map((q) => [q.lon, q.lat])).toEqual([[0, 0], [10, 0], [10, 10], [5, 10], [0, 10]]);
+    expect(r![0]![0]!.map((q) => [q.lon, q.lat])).toEqual([[10, 0], [15, 0], [20, 0], [20, 10], [10, 10]]);
   });
 });
 

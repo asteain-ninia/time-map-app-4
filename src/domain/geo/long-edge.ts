@@ -29,11 +29,22 @@ import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
  */
 export const MAX_EDGE_LON_SPAN_DEG = 180;
 
+/** {@link MAX_EDGE_LON_SPAN_DEG} を量子化の格子の整数で表した値（比べるのは格子の上で）。 */
+const MAX_EDGE_LON_SPAN_CELLS = MAX_EDGE_LON_SPAN_DEG * QUANTIZE_SCALE;
+
+/** 量子化の格子の 1 周（整数）。 */
+const TURN_CELLS = 360 * QUANTIZE_SCALE;
+
+const toCell = (v: number): number => Math.round(v * QUANTIZE_SCALE);
+
 /**
  * 経度差が {@link MAX_EDGE_LON_SPAN_DEG} 以上の辺の、**始点の添字**を返す。
  *
  * `closed` が真（面のリング）のときは最後の頂点から先頭へ戻る「閉じる辺」も見る（その添字は
  * `coordinates.length - 1`）。線・点は開いた列として見る。
+ *
+ * 経度差は量子化の格子の整数で比べる。保存されるのは格子の上の値なので、度の差の浮動小数で比べると、
+ * 格子の上ではちょうど 180 度の辺（89.9° → 269.9°）が 179.99999999999997 と出て通ってしまう（GPT の審査）。
  *
  * 単一の真実源（教訓 5.29）: 追加の確定の関門も、作図中に辺を赤くする描画も、編集・ナイフ・
  * 結合・穴あけ・リング編集の確定の関門も、この 1 本を呼ぶ。「確定は止まるのに赤くならない」
@@ -50,7 +61,7 @@ export function longEdgeStartIndexes(
   for (let i = 0; i < last; i += 1) {
     const a = coordinates[i]!;
     const b = coordinates[(i + 1) % n]!;
-    if (Math.abs(b.lon - a.lon) >= MAX_EDGE_LON_SPAN_DEG) out.push(i);
+    if (Math.abs(toCell(b.lon) - toCell(a.lon)) >= MAX_EDGE_LON_SPAN_CELLS) out.push(i);
   }
   return out;
 }
@@ -79,11 +90,6 @@ export function countLongEdgesInMultiPolygon(mp: GeoMultiPolygon): number {
 
 /** 長い辺を刻むときの、1 辺の経度差の上限（度）。{@link MAX_EDGE_LON_SPAN_DEG} より十分小さい。 */
 export const LONG_EDGE_FILL_STEP_DEG = 90;
-
-/** 量子化の格子の 1 周（整数）。 */
-const TURN_CELLS = 360 * QUANTIZE_SCALE;
-
-const toCell = (v: number): number => Math.round(v * QUANTIZE_SCALE);
 
 /**
  * 長い辺を {@link LONG_EDGE_FILL_STEP_DEG} 度以下に刻む（輪を閉じる辺も見る）。長い辺が無ければ
@@ -232,23 +238,24 @@ export function restoreDroppedPoints(
 }
 
 /**
- * 1 回の集合演算の結果（合体（結合）の和、分割の片の全部、穴あけの穴をあけた面と新しい面）のどれかに
- * 長い辺があれば、全部の結果へ {@link restoreDroppedPoints} で `keepPoints` を挿し直す。長い辺が
- * 1 本も無ければ、結果をそのまま返す（普通の操作の頂点の数を変えない）。
+ * 1 回の集合演算の結果（合体（結合）の和、分割の片の全部、穴あけの穴をあけた面と新しい面）の全部へ、
+ * {@link restoreDroppedPoints} で `keepPoints` を挿し直す。長い辺の有無によらず戻す。
  *
- * 入力の面に長い辺が無ければ、結果の長い辺は集合演算が一直線上の途中の頂点を消してできたもので、
- * 元の頂点を戻すと消える（南極点の行で世界を一周する面。B265・B272・B273）。利用者は点を打って
- * 避けられないので、断らずに戻す。挿し直しても残る長い辺は、呼び出し側が今のとおり断る。
+ * 集合演算は、操作と関係のない所でも一直線上の途中の頂点を消す。戻す理由は 2 つある。
+ * (1) 消えた頂点を隣も引いていると、隣にだけ残って結果の辺の途中に乗る T 字になり、後でその頂点を
+ * 動かすと結果が付いて来ず隙間ができる（合体（結合）の B279、穴あけの B280、分割の切り口が共有頂点の
+ * すぐ横を通る形）。(2) 南極点の行で世界を一周する面では、頂点が消えると 1 本の長い辺になり保存できない
+ * （B265・B272・B273）。挿し直しても残る長い辺は、呼び出し側が断る。
  *
- * 長い辺の有無を結果ごとでなく演算ごとに決めるのは、結果どうしが辺を共有するため（分割の 2 つの片は
- * 切り口を、穴あけの 2 つの面は穴の縁を共有する）。片方にだけ戻すと、共有する辺の頂点が食い違う。
- * `keepPoints` には、演算に渡した面の頂点を全部（分割の線・穴あけの範囲の点も）、格子の上の座標で渡す。
- * 同じ座標へ戻すので、提案の組み立ての頂点の使い回しで同じ id に当たる。
+ * 全部の結果へ同じ点を渡すのは、結果どうしが辺を共有するため（分割の 2 つの片は切り口を、穴あけの 2 つの
+ * 面は穴の縁を共有する）。片方にだけ戻すと、共有する辺の座標と頂点の並びが食い違う。`keepPoints` には、
+ * 演算に渡した面の頂点を全部（分割の線・穴あけの範囲の点も）、格子の上の座標で渡す。元の頂点と同じ座標へ
+ * 戻すので、提案の組み立てが座標で元の id を当てる。揃うのは座標と並びで、id の当て方は操作ごとに違う
+ * （分割は 2 つの片で同じ頂点を使い、穴あけは面ごとに採番するので、穴の縁は同じ座標の別の頂点になる）。
  */
-export function withDroppedPointsRestored(
+export function restoreDroppedPointsAcross(
   results: readonly GeoMultiPolygon[],
   keepPoints: readonly WorldCoordinate[],
 ): GeoMultiPolygon[] {
-  if (!results.some((mp) => countLongEdgesInMultiPolygon(mp) > 0)) return [...results];
   return results.map((mp) => restoreDroppedPoints(mp, keepPoints));
 }

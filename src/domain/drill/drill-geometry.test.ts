@@ -389,6 +389,32 @@ describe('checkDrillable — 集合演算が消した一直線上の頂点を挿
     }
   });
 
+  it('格子の上でちょうど 180 度になる辺は、浮動小数の差が 180 をわずかに下回っても長い辺として断る', () => {
+    // 経度 80〜430°（緯度 0〜10°）の面。上下の辺の 170・260・350° に途中の頂点がある（保存は畳んだ値）。
+    // 範囲の最後の点は集合演算で 269.9° に丸まり、閉じる辺 89.9°→269.9° は格子の上でちょうど 180 度になる。
+    // ところが 269.9 − 89.9 は 179.99999999999997 なので、度の差で比べると通ってしまっていた（GPT の審査）。
+    const { feature, store } = squareLeaf('turn', [
+      createCoordinate(80, 0),
+      createCoordinate(170, 0),
+      createCoordinate(-100, 0),
+      createCoordinate(-10, 0),
+      createCoordinate(70, 0),
+      createCoordinate(70, 10),
+      createCoordinate(-10, 10),
+      createCoordinate(-100, 10),
+      createCoordinate(170, 10),
+      createCoordinate(80, 10),
+    ]);
+    const res = checkDrillable(feature, store, [
+      createCoordinate(89.9, 5),
+      createCoordinate(249.9, 2),
+      createCoordinate(419.9, 5),
+      createCoordinate(269.89999996, 8),
+    ]);
+    expect(res.status).toBe(DRILL_CHECK_STATUS.NotDrillable);
+    if (res.status === DRILL_CHECK_STATUS.NotDrillable) expect(res.reason).toBe(DRILL_REJECT.LongEdge);
+  });
+
   it('日付変更線をまたぐ普通の面に穴をあけるのは断られない (誤爆防止)', () => {
     // 代表値では 160° の隣に −170° が来る面 ―― 連続経度では [160,190] の幅 30 度の面で、
     // 長い辺は 1 本も無い。畳んだ値のまま数えると 330 度に見えてしまうので、この形が

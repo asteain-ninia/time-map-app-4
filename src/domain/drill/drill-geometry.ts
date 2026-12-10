@@ -30,7 +30,7 @@
 
 import { type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, referenceLonForMultiPolygon, unwrapRingAnchored } from '../geo/index';
-import { countLongEdgesInMultiPolygon, withDroppedPointsRestored } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
   difference,
   intersection,
@@ -260,10 +260,11 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.InvalidShape);
   }
 
-  // 集合演算が一直線上の途中の頂点を消して長い辺ができたら、元の面と範囲の点を両方の面へ挿し直す
-  // （B273。南極点の行で世界を一周する面。合体（結合）・分割と同じ 1 本）。両方へ戻すのは、穴の縁を
-  // 共有するため。長い辺が無ければ変わらない。範囲の点は格子の上へ丸めて渡す（結果は格子の上にある）。
-  const [holedOriginal, newRegion] = withDroppedPointsRestored(
+  // 集合演算が消した一直線上の途中の頂点を、元の面と範囲の点から両方の面へ挿し直す（合体（結合）・分割と
+  // 同じ 1 本）。長い辺の有無によらず戻す。外周に触れない穴あけでも、外周の一直線上の共有頂点が消えると
+  // 隣との共有が切れる（B280）。南極点の行で世界を一周する面では、消えると長い辺になる（B273）。両方へ
+  // 戻すのは、穴の縁を共有するため。範囲の点は格子の上へ丸めて渡す（結果は格子の上にある）。
+  const [holedOriginal, newRegion] = restoreDroppedPointsAcross(
     [holed.result, carved.result],
     [...targetMp.flat(2), ...regionPts.map(quantizeCoordinate)],
   ) as [GeoMultiPolygon, GeoMultiPolygon];
