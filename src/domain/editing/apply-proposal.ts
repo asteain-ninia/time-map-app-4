@@ -79,6 +79,7 @@ import {
 } from '../vertex';
 import { createEditProposal, type EditProposal } from '../consistency/types';
 import type { AddSnapshot } from '../add/proposal';
+import { MSG_MERGE_COMMAND_LABEL } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeSnapshot } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
@@ -90,6 +91,7 @@ import {
   parentsWithin,
   planEmptiedParents,
   planMergeEmptiedParents,
+  planVanishEmptiedParents,
   recordWindowAt,
   type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
@@ -106,6 +108,7 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
+import { MSG_AFFILIATION_COMMAND_LABEL } from '../affiliation/messages';
 import {
   CARRY_DESTINATION,
   applyParentCarry,
@@ -133,6 +136,7 @@ import {
 
 import { deriveAnchorId } from '../anchor-id';
 import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
+import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
 
 export { deriveAnchorId };
 
@@ -177,6 +181,25 @@ function presenceEndAt(
     if (interval.end === null || compareTime(at, interval.end, calendar) < 0) return interval.end;
   }
   return null;
+}
+
+/**
+ * `ids` のうち **最も遅い** {@link presenceEndAt}（どれか 1 つでも終わりが無ければ null）。合体（結合）の結果地物の
+ * 終わりに使う（B77。所有者の答え 2026-12-10「対象のうち最も遅い終わりを写す」）。純粋。
+ */
+function latestPresenceEndAt(
+  histories: readonly FeatureHistory[],
+  ids: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): TimePoint | null {
+  let latest: TimePoint | null = null;
+  for (const id of ids) {
+    const end = presenceEndAt(histories, id, at, calendar);
+    if (end === null) return null;
+    if (latest === null || compareTime(end, latest, calendar) > 0) latest = end;
+  }
+  return latest;
 }
 
 /**
@@ -1744,6 +1767,10 @@ export function applyMergeProposal(
 
   // 3. Created features (result feature + any new上位領域): a fresh single-entry
   // history each, anchored at the anchor time (replacing defensively if the id exists).
+  // **結果地物は、結合の主体のうち最も遅い終わりで終わる**（B77。{@link latestPresenceEndAt}。確定の前の記録で、確定の
+  // 年から途切れずに居続ける期間の終わりを数える）。新しく作る上位領域には終わりを書かない（結果地物が終わって下位領域を
+  // 全て失えば、手順 7b でその年から自動で消える）。
+  const resultEnd = latestPresenceEndAt(root.histories, snapshot.targetIds, anchorTime, calendar);
   for (const createdId of snapshot.createdIds) {
     const created = afterById.get(createdId);
     if (created === undefined) continue;
@@ -1759,7 +1786,7 @@ export function applyMergeProposal(
     const anchor = anchorFor([created], vertexStore, createdId, anchorTime);
     const newHistory: FeatureHistory = {
       featureId: createdId,
-      series: singleAnchorSeries(anchor, anchorTime),
+      series: singleAnchorSeries(anchor, anchorTime, createdId === snapshot.resultFeatureId ? resultEnd : null),
     };
     const existing = histories.findIndex((h) => h.featureId === createdId);
     histories =
@@ -1795,7 +1822,8 @@ export function applyMergeProposal(
   );
 
   // 6. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。結果の地物（と新しい上位領域）は
-  // 無期限の新しい系列で作るので、選んだ既存の上位領域が後の年で終わる（または途切れる）と、
+  // 結合の主体のうち最も遅い終わりまで（新しい上位領域は終わりの無い）新しい系列で作るので、選んだ既存の上位領域がそれより
+  // 前の年で終わる（または途切れる）と、
   // その年以降に居ない親を指したままになる。「○年に終わったことにする」で下位領域がその年から
   // 最上位になるのと同じ扱い（読み込みの修復 DetachToTopLevelWithin とも同じ 1 本）。5 の引き継ぎは
   // 結果の地物（createdIds）に触らないので、頂点の付け替えを先に済ませてから所属を割る。
@@ -1806,6 +1834,8 @@ export function applyMergeProposal(
   // だけ居た下位領域、所属が一度変わってから戻った記録）が、居ない地物を指して残らないようにする。
   // 後の年の錨の年から再び現れる結合の主体自身も、上位領域がまだ居ない年は所属を外す（N が 3400 年に R の下へ戻り、R が
   // 戻るのは 3500 年の形）。
+  // 手順 0b で結果地物へ引き継いだ下位領域の後の年の錨が、結果地物の終わり（B77）より後まで続くときも、ここで結果地物の
+  // 居ない年だけ最上位になる（下位領域は確定の年に消える地物を指しているので、この一覧に入る）。
   const pointingAtEnding = [
     ...idsPointingAtAfter(root.histories, deletedSet, anchorTime, calendar),
     ...later.fates.flatMap((fate) => (fate.reappearsAt === null ? [] : [fate.featureId])),
@@ -1813,8 +1843,8 @@ export function applyMergeProposal(
   if (pointingAtEnding.length > 0) histories = detachWhereParentAbsent(histories, pointingAtEnding, calendar);
 
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
-  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は無期限の新しい系列なので、
-  //   下位領域が後の年で終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
+  // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は主体のうち最も遅い終わりまで
+  //   続く新しい系列なので、下位領域がそれより前に終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
   //   起こす（`detachWhereParentAbsent` と同じ 1 手）。
   // - 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
   //   を揃える（居ない年の分を外し、戻る年の分を載せる）。切った上位領域自身の子の並びも、切った下位領域の分だけ。
@@ -1877,25 +1907,8 @@ export function applyMergeProposal(
       if (!partial.get(laterParentId)?.has(targetId)) syncChild(laterParentId, targetId, planned);
     }
   }
-  // 一部の子だけを揃える上位領域は、**揃えて子の並びが変わるときだけ**自分の系列へ起こす。別の地物の記録に
-  // 同居している上位領域（連合 F の記録の国 P）を、変わらないのに起こすと、全部の年の記録が F から抜けて新しい
-  // 錨に移る。すると、F の記録に同居したままの子（郡 C・E）を「この年に終わったことにする」が子として数えず、
-  // P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。変わるかは、ここに来た時点の
-  // 記録で 1 件ずつ起こして揃えてみて決め、変わるものと全部の年で揃えるものを **まとめて起こしてから** 揃える。
-  // 1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が写して持ち、
-  // 次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。
-  // 変わるときは、ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が
-  // 残る（起こした集約地物を終わらせる側の、前からの穴。現状.md の B245）。
-  const entered = histories;
-  const changing = [...partial.keys()].filter((parentId) => {
-    const raised = materializeOwnSeries(entered, [parentId], calendar).histories;
-    return syncAggregateChildIdsInHistories(raised, [parentId], calendar, partial) !== raised;
-  });
-  const touched = [...resynced, ...changing];
-  if (touched.length > 0) {
-    histories = materializeOwnSeries(histories, touched, calendar).histories;
-    histories = syncAggregateChildIdsInHistories(histories, touched, calendar, partial);
-  }
+  // 一部の子だけを揃える上位領域は、揃えて子の並びが変わるときだけ自分の系列へ起こす（{@link syncChildIdsPartly}）。
+  histories = syncChildIdsPartly(histories, resynced, partial, calendar);
   // 7b. **下位領域が 1 つも居なくなった年から、結果地物（と新しく作った上位領域）は自動で消える**（B244。所属変更で
   // 新しく作った上位領域と同じ `endEmptiedTails`。結果地物の上位領域も、それで空になればその年から消える）。結果地物の
   // 下位領域は、後の年に戻ってこない（引き継ぎは時間的飛び地の後で止まる）ので、空になるのは後ろ側だけ。
@@ -1903,8 +1916,42 @@ export function applyMergeProposal(
     histories = endEmptiedTails(histories, createdAggregates, calendar, root.histories, createdSet).histories;
   }
 
+  // 7c. **結果地物の置き場が形を持つ末端なら、所属変更と同じく集約地物 ＋ 直轄領に作り替える**（所属変更の確定と同じ 1 本
+  // `materializeDestinationDirectDomain`。直轄領は、置き場が編集の前から持っていたものがあれば使い回す。B219。作れない年が
+  // あれば、その年と名前を入れた文で断る）。直す前は、置き場が下位領域を持つ末端地物になり、開き直すと修復を聞かれた。
+  // - 置き場が確定の年に末端なら（B249。所有者の答え 2026-12-10「所属変更フローと同じにする」）、結果地物（と新しく作る
+  //   上位領域）を下位領域に持つ全部の錨を作り替える（所属変更の手順 3c と同じ）。
+  // - 確定の年に集約地物でも、後の年に末端へ戻るなら（B250。進め役の決定 2026-12-10）、確定の年から後に始まる錨のうち
+  //   下位領域を持つ末端の錨を作り替える（所属変更の「後の年に末端へ戻る行き先」と同じ）。結果地物は結合の主体のうち
+  //   最も遅い終わりまで続く（手順 3。B77）ので、それより前に置き場が末端へ戻る年からも下位領域を持つ。
+  // どちらも、結果地物の終わりが全部決まった **後** に行う。終わりは手順 3（結合の主体の終わり）と手順 7b（集約地物の結果地物
+  // の下位領域が後の年に全部終わる年）で決まる。先に作り替えると、結果地物が終わった年から先の置き場が直轄領だけを下位領域
+  // に持つ集約地物のまま残る（所属変更では、移す地物の終わりが作り替えの前から記録にあるので、置き場はその年から末端に戻る）。
+  // 手順 7 は置き場を全部の年で揃えるが、末端のままの錨には触らない。
+  // ダイアログの欄で付けた直轄領の名前は、置き場が確定の年に末端のときだけ渡す（欄はそのときだけ出る。所属変更の手順 3c と
+  // 同じく、この作り替えが新しく書く直轄領の区間のうち確定の年から後のものに付く。B219）。
+  if (gainingId !== undefined) {
+    const promoted = featureKindAt(root.histories, gainingId, anchorTime, calendar) === FEATURE_KIND.Leaf;
+    histories = materializeDestinationDirectDomain(
+      root,
+      histories,
+      gainingId,
+      new Set<FeatureId>(snapshot.targetIds),
+      anchorTime,
+      calendar,
+      {
+        promoted,
+        avoidIds: collectRawIds(root),
+        operation: MSG_MERGE_COMMAND_LABEL,
+        ...(promoted && snapshot.directDomainNameOverride !== undefined
+          ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
+          : {}),
+      },
+    );
+  }
+
   // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:
-  // 輪になる置き場への確定を断る）。結果地物は果てまで続く新しい系列なので、置き場が後の年に結果地物の
+  // 輪になる置き場への確定を断る）。結果地物は確定の年から続く新しい系列なので、置き場がその後の年に結果地物の
   // 下位領域（またはその下）になる記録を持つと、その年に互いを上位領域にする輪ができる。確かめるのは確定した
   // 後の記録そのもの（結果地物へ移った下位領域の後の記録も、置き場が居なくなって所属を外した年も入っている）。
   // 新しく作る上位領域を挟むときは、そのいちばん上を見る（輪はかならずそこと置き場を通る）。判定は所属変更の
@@ -2234,6 +2281,82 @@ export function toAffiliationEditProposal(
   return createEditProposal(first, anchorTime, toAffiliationSnapshot(proposal));
 }
 
+/** {@link materializeDestinationDirectDomain} の渡し方。 */
+interface DestinationDirectDomainOptions {
+  /**
+   * 行き先が **確定の年に** 形を持つ末端で、この確定で初めて下位領域を得るか。真なら、子を持つ末端の全部の錨を
+   * 作り替え（確定の年の錨は確定の年より前に始まっていることが多いので、年で区切らない）、確定の年に集約地物に
+   * ならなければ提案と食い違っているので投げる。偽なら（確定の年は集約地物）、確定の年から後に始まる錨だけを見て、
+   * 末端へ戻る錨が無ければ何もしない。
+   */
+  readonly promoted: boolean;
+  /** 採番で避ける id（編集の前の全部の id。`MaterializeOverTimeOptions.avoidIds`）。 */
+  readonly avoidIds: ReadonlySet<string>;
+  /** 作り替えられなかったときの断りの文が言う操作の名前（コマンドの名前。所属変更か結合）。 */
+  readonly operation: string;
+  /** 新しく作る直轄領の型（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
+  readonly directDomainTemplate?: LeafFeature;
+  /** 新しく書く直轄領の区間の名前（`MaterializeOverTimeOptions.directDomainName`）。 */
+  readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
+}
+
+/**
+ * **行き先の形を持つ末端を、下位領域を持つ錨で集約地物 ＋ 直轄領に作り替える**（FR-37）。読み込みの修復・追加の
+ * 後始末と同じ `tryMaterializeDirectDomainOverTime` を通す。所属変更の確定（手順 3c と、後の年に末端へ戻る行き先）と、
+ * 合体（結合）の確定（結果地物の置き場。B249・B250。所有者の答え 2026-12-10「所属変更フローと同じにする」）が通る
+ * 1 本（教訓 §5.44）。
+ * - 直轄領は、行き先が **編集の前から** 持っていたものがあれば使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに
+ *   保つ」。`directDomainToReuse` を編集の前の記録 `root.histories` に当てる）。`moving` は、いま移す地物。それが別の
+ *   上位領域の直轄領だった（印を持つ）とき、使い回す相手に選ぶと、移す地物の形を行き先の残りの形で書き換えてしまう。
+ *   結合では結合の主体を渡す（結合で消える直轄領を使い回さない）。
+ * - 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
+ *   確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた文の断りに変える
+ *   （`affiliation/direct-domain-refusal.ts`）。
+ * 作り替えた記録を返す（作り替える錨が無ければ `histories` のまま）。純粋。
+ */
+function materializeDestinationDirectDomain(
+  root: DomainProject,
+  histories: readonly FeatureHistory[],
+  destinationId: FeatureId,
+  moving: ReadonlySet<FeatureId>,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+  options: DestinationDirectDomainOptions,
+): readonly FeatureHistory[] {
+  if (!options.promoted) {
+    const revertsToLeaf = histories.some((h) =>
+      h.series.entries.some(
+        (e) =>
+          compareTime(e.start, anchorTime, calendar) >= 0 &&
+          e.anchor.snapshot.features.some((f) => f.id === destinationId && f.kind === FEATURE_KIND.Leaf),
+      ),
+    );
+    if (!revertsToLeaf) return histories;
+  }
+  const reused = directDomainToReuse(root.histories, destinationId, moving, calendar)?.featureId;
+  const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), destinationId, calendar, {
+    ...(options.promoted ? {} : { notBefore: anchorTime }),
+    avoidIds: options.avoidIds,
+    historiesBefore: root.histories,
+    ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),
+    ...(options.directDomainTemplate === undefined ? {} : { directDomainTemplate: options.directDomainTemplate }),
+    ...(options.directDomainName === undefined ? {} : { directDomainName: options.directDomainName }),
+  });
+  if (result.kind === 'failed') {
+    const { at, leaf, stage, contact } = result.failure;
+    throw new AffiliationDirectDomainError(destinationId, featureDisplayName(leaf), at, stage, contact, options.operation);
+  }
+  if (!options.promoted) return result.kind === 'materialized' ? result.project.histories : histories;
+  if (
+    result.kind !== 'materialized' ||
+    featureKindAt(result.project.histories, destinationId, anchorTime, calendar) !== FEATURE_KIND.Aggregate
+  ) {
+    // 確定の年に子を持つ末端のはずなのに、作り替える錨が無かった。提案と食い違っている。
+    throw new Error(`U44: could not materialize the direct domain of ${idToString(destinationId)} over time`);
+  }
+  return result.project.histories;
+}
+
 /**
  * Apply an 所属変更 (reparent / affiliation-change) proposal to the project at the
  * anchor time (FR-46〜FR-49 / FR-94, 教訓 5.11 / 5.20 / 5.23). It mirrors
@@ -2428,33 +2551,15 @@ export function applyAffiliationProposal(
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);
-    const reused = directDomainToReuse(root.histories, leafId, movedIds, calendar)?.featureId;
-    const result = tryMaterializeDirectDomainOverTime(
-      withHistories(root, histories),
-      leafId,
-      calendar,
-      {
-        avoidIds: idsBeforeEdit(),
-        historiesBefore: root.histories,
-        ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),
-        ...(template === undefined ? {} : { directDomainTemplate: template }),
-        ...(snapshot.directDomainNameOverride === undefined
-          ? {}
-          : { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }),
-      },
-    );
-    if (result.kind === 'failed') {
-      const { at, leaf, stage, contact } = result.failure;
-      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage, contact);
-    }
-    if (
-      result.kind !== 'materialized' ||
-      featureKindAt(result.project.histories, leafId, anchorTime, calendar) !== FEATURE_KIND.Aggregate
-    ) {
-      // 確定の年に子を持つ末端のはずなのに、作り替える錨が無かった。提案と食い違っている。
-      throw new Error(`U44: affiliation could not materialize the direct domain of ${idToString(leafId)} over time`);
-    }
-    histories = result.project.histories;
+    histories = materializeDestinationDirectDomain(root, histories, leafId, movedIds, anchorTime, calendar, {
+      promoted: true,
+      avoidIds: idsBeforeEdit(),
+      operation: MSG_AFFILIATION_COMMAND_LABEL,
+      ...(template === undefined ? {} : { directDomainTemplate: template }),
+      ...(snapshot.directDomainNameOverride === undefined
+        ? {}
+        : { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }),
+    });
   }
   const touchedParents = new Set<FeatureId>();
   for (const plan of carryPlans) {
@@ -2502,26 +2607,11 @@ export function applyAffiliationProposal(
     }
   }
   for (const parentId of laterLeafParents) {
-    const revertsToLeaf = histories.some((h) =>
-      h.series.entries.some(
-        (e) =>
-          compareTime(e.start, anchorTime, calendar) >= 0 &&
-          e.anchor.snapshot.features.some((f) => f.id === parentId && f.kind === FEATURE_KIND.Leaf),
-      ),
-    );
-    if (!revertsToLeaf) continue;
-    const ownedBefore = directDomainToReuse(root.histories, parentId, movedIds, calendar)?.featureId;
-    const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), parentId, calendar, {
-      notBefore: anchorTime,
+    histories = materializeDestinationDirectDomain(root, histories, parentId, movedIds, anchorTime, calendar, {
+      promoted: false,
       avoidIds: idsBeforeEdit(),
-      historiesBefore: root.histories,
-      ...(ownedBefore !== undefined ? { reuseDirectDomainId: ownedBefore } : {}),
+      operation: MSG_AFFILIATION_COMMAND_LABEL,
     });
-    if (result.kind === 'failed') {
-      const { at, leaf, stage, contact } = result.failure;
-      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage, contact);
-    }
-    if (result.kind === 'materialized') histories = result.project.histories;
   }
 
   // 4. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。手順 2 の書き込みは移す地物
@@ -2672,15 +2762,22 @@ export function applyEditProposal(
     calendar,
   );
 
-  // If the rewrite emptied the OWN history (the feature was its sole occupant and
-  // it was deleted), drop the whole history rather than keep an empty snapshot.
+  // 削除の写しで、自分の歴史に持ち主の載る錨が 1 本も残らなければ、中身の無い錨を残さず歴史ごと落とす
+  // （`ownerless-history.ts`。存続期間の編集と同じ判定）。
   if (
     snapshot.deletedFeatureId !== undefined &&
     history.featureId === featureId &&
-    seriesHasNoFeatures(updatedSeries)
+    !seriesCarriesOwner(updatedSeries, featureId)
   ) {
-    const histories = root.histories.filter((_, i) => i !== index);
-    return withHistories(root, histories);
+    const histories = withoutOwnerlessHistory(
+      root.histories.map((h, i) => (i === index ? { featureId, series: updatedSeries } : h)),
+      featureId,
+      calendar,
+    );
+    return withHistories(
+      root,
+      settleParentsAfterVanish(root.histories, histories, featureId, featureBefore?.parentId, anchorTime, calendar),
+    );
   }
 
   // **保存した属性を前へ引き継ぐ**（A1 / 反証 F1）。錨は「その時点の全体の写し」なので、
@@ -2712,7 +2809,7 @@ export function applyEditProposal(
   );
 
   const newHistory: FeatureHistory = { featureId: history.featureId, series: carriedWithVertices };
-  let histories = root.histories.map((h, i) => (i === index ? newHistory : h));
+  let histories: readonly FeatureHistory[] = root.histories.map((h, i) => (i === index ? newHistory : h));
 
   // 共有頂点移動の全履歴反映 (FR-59 一体編集 / 教訓5.20, Codex bug-hunt true-positive):
   // a moved VertexId may be SHARED — a neighbour feature living in ITS OWN history can
@@ -2786,6 +2883,16 @@ export function applyEditProposal(
       calendar,
     );
   }
+  if (snapshot.deletedFeatureId !== undefined) {
+    histories = settleParentsAfterVanish(
+      root.histories,
+      histories,
+      featureId,
+      featureBefore?.parentId,
+      anchorTime,
+      calendar,
+    );
+  }
   if (landing === undefined) return withHistories(root, histories);
   histories = followVertexTracksAcross(root.histories, histories, tracks, anchorTime, calendar);
   // **吸着の書き置きを残す**（B213。所有者の答え 2026-11-22、案 A）。この年に掴んだ頂点を引いていた記録は上で
@@ -2793,6 +2900,77 @@ export function applyEditProposal(
   // この書き置きを読んで同じ記録にする。辺に足したばかりの頂点は、ほかの記録が引いていないので残さない。
   if (!landing.draggedExisted) return withHistories(root, histories);
   return withSnapMark(withHistories(root, histories), landing, anchorTime, calendar);
+}
+
+/**
+ * **形を無くして `at` の年から居なくなった地物 `vanishedId` の、上位領域の後始末**（バグ狩り 6 回目の H2）。削除の写しの
+ * 確定は `at` に効いていた記録から地物を外すだけなので、上位領域の下位領域の一覧に残り、最後の下位領域なら下位領域の
+ * 無い上位領域が残っていた。
+ *
+ * 1. 下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくする（FR-35。計画は押す前の板と同じ
+ *    `planVanishEmptiedParents` を確定の前の記録 `before` に当てる。切り方は所属変更・結ぶと同じ
+ *    {@link materializeBeforeCut}・{@link cutEmptiedParents}）。
+ * 2. 元の上位領域 `parentId` の下位領域の一覧から、居なくなった区間（`at` に効いていた記録の間）だけ外す。後の記録で
+ *    再び現れれば、そこからは一覧に残る（B176）。1 で切った上位領域を載せていた上位領域（連合）も、切った区間だけ
+ *    揃える。ほかの子・ほかの年の一覧は書かれたまま残す（前からの食い違いを黙って書き換えない）。揃えて一覧が
+ *    変わる上位領域だけを自分の系列へ起こす（結ぶの確定の手順 7 と同じ）。
+ *
+ * `histories` は削除を当てた後の記録。純粋。
+ */
+function settleParentsAfterVanish(
+  before: readonly FeatureHistory[],
+  histories: readonly FeatureHistory[],
+  vanishedId: FeatureId,
+  parentId: FeatureId | undefined,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const window = recordWindowAt(before, vanishedId, at, calendar);
+  if (parentId === undefined || window === undefined) return histories;
+  const plans = planVanishEmptiedParents(before, vanishedId, at, calendar);
+  let out = materializeBeforeCut(histories, plans, [], calendar);
+  out = cutEmptiedParents(out, plans, at, calendar);
+
+  const only = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
+  const syncChild = (aggId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
+    const children = only.get(aggId) ?? new Map<FeatureId, readonly TimeInterval[] | null>();
+    children.set(childId, within);
+    only.set(aggId, children);
+  };
+  for (const [aggId, children] of childrenToResyncAfterCut(before, plans, calendar)) {
+    for (const childId of children) syncChild(aggId, childId, null);
+  }
+  syncChild(parentId, vanishedId, [window]);
+  return syncChildIdsPartly(out, [], only, calendar);
+}
+
+/**
+ * 上位領域の下位領域の一覧を揃える（結ぶの確定の手順 7 と、形を無くした地物の後始末 {@link settleParentsAfterVanish} が
+ * 通す 1 本）。`whole` は全部の子・全部の年で揃える上位領域、`partial` は載せた子の出入りだけを（区間を添えれば、その
+ * 区間の中でだけ）揃える上位領域（`syncAggregateChildIds` の `onlyChildren`）。`partial` の上位領域は、**揃えて一覧が
+ * 変わるときだけ** 自分の系列へ起こす。別の地物の記録に同居している上位領域（連合 F の記録の国 P）を、変わらないのに
+ * 起こすと、全部の年の記録が F から抜けて新しい錨に移り、F の記録に同居したままの子（郡 C・E）を「この年に終わった
+ * ことにする」が子として数えず、P を終わらせた年から C・E が消えた P を指していた（GPT の 4 回目の審査の指摘 1）。
+ * 変わるかは、ここに来た時点の記録で 1 件ずつ起こして揃えてみて決め、変わるものと `whole` を **まとめて起こしてから**
+ * 揃える。1 件ずつ起こして揃えた結果を積み重ねると、先に揃えた同居先（F）が子の出入りで作った錨まで、後から起こす P が
+ * 写して持ち、次の結ぶで P の揃える範囲がその錨の手前で終わっていた（GPT の 5 回目の審査の指摘 1）。変わるときは
+ * ほかの確定と同じく起こすので、その形では「終わったことにする」が同居したままの子を数えない穴が残る（起こした
+ * 集約地物を終わらせる側の、前からの穴。現状.md の B245）。純粋。
+ */
+function syncChildIdsPartly(
+  histories: readonly FeatureHistory[],
+  whole: Iterable<FeatureId>,
+  partial: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const changing = [...partial.keys()].filter((aggId) => {
+    const raised = materializeOwnSeries(histories, [aggId], calendar).histories;
+    return syncAggregateChildIdsInHistories(raised, [aggId], calendar, partial) !== raised;
+  });
+  const touched = [...whole, ...changing];
+  if (touched.length === 0) return histories;
+  const raised = materializeOwnSeries(histories, touched, calendar).histories;
+  return syncAggregateChildIdsInHistories(raised, touched, calendar, partial);
 }
 
 /** 吸着の書き置き（T に掴んだ頂点を吸着先へ吸着した）を足したプロジェクト（B213）。 */
@@ -3918,11 +4096,6 @@ function computeEditedFeatures(
   return baseFeatures.some((f) => f.id === featureId)
     ? baseFeatures.map((f) => (f.id === featureId ? after : f))
     : [...baseFeatures, after];
-}
-
-/** True iff every entry's snapshot carries no features (a wholly-emptied series). */
-function seriesHasNoFeatures(series: AnchorSeries): boolean {
-  return series.entries.every((e) => e.anchor.snapshot.features.length === 0);
 }
 
 /** Defensive leaf synthesis when no inheritor history exists (should not occur). */

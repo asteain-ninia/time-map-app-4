@@ -43,6 +43,7 @@ import {
   withParentId,
   type Feature,
 } from '../feature';
+import { seriesCarriesOwner } from '../editing/ownerless-history';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -961,8 +962,8 @@ function coreEdit(
   if (history === undefined) return { ok: false, reason: null };
   const run = op(history.series);
   if (!run.ok) return { ok: false, reason: run.reason };
-  // 記録が全部無くなった（連鎖で集約地物の続きごと切った）系列は落とす（持ち主の居ない空の
-  // 系列を残さない）。利用者の操作の `op` は空の系列を返さない（U09 が断る）。
+  // 記録が全部無くなった（連鎖で集約地物の続きごと切った・持ち主の載る錨が残らない。
+  // {@link editFeatureInterval} の注記）系列は落とす（持ち主の居ない空の系列を残さない）。
   base =
     run.series.entries.length === 0
       ? base.filter((_, i) => i !== index)
@@ -1088,7 +1089,14 @@ export function editFeatureInterval(
   op: (series: AnchorSeries) => SeriesResult,
   calendar: Calendar,
 ): FeatureIntervalEditResult {
-  const first = coreEdit(histories, featureId, op, calendar);
+  // **持ち主の載る錨が 1 本も残らない編集は、歴史ごと落とす**（H4。`editing/ownerless-history.ts`）。形を無くした
+  // 年の中身の無い錨だけが残る形で、押す前の板は「どの年にも存在しなくなる」と言う。空の系列を返せば、`coreEdit` は
+  // 居候を起こしてから歴史を落とし、上位領域の下位領域の一覧も揃える。
+  const dropsOwner = (series: AnchorSeries): SeriesResult => {
+    const result = op(series);
+    return result.ok && !seriesCarriesOwner(result.series, featureId) ? { ok: true, series: { entries: [] } } : result;
+  };
+  const first = coreEdit(histories, featureId, dropsOwner, calendar);
   if (!first.ok) return first;
   let base = first.value.histories;
   const queue: FeatureId[] = [...first.value.touchedParents];

@@ -202,6 +202,7 @@ import { addCommitStatusText, addParentNotSettledNote } from './add-settle-note'
 import {
   buildVertexDeletePlan,
   reappearsAfterSliceDelete,
+  sliceDeleteEmptiedNotice,
   runEditDelete,
   type EditDeleteSelection,
 } from './vertex-delete';
@@ -268,11 +269,12 @@ import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
-import { planAffiliationTargets, reusedDirectDomainName } from '../domain/affiliation/index';
+import { planAffiliationTargets, reusedDirectDomainName, type DirectDomainPreview } from '../domain/affiliation/index';
 import { hasOwnSeries } from '../domain/affiliation/materialize';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
 import { parentAbsenceNotice } from './shell/parent-absence-notice';
 import type { MergeLaterAnchors } from '../domain/merge/decision';
+import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
 import { reparentCarryNotice } from './reparent/carry-notice';
@@ -306,7 +308,7 @@ import {
 } from './property/index';
 import { PROPERTY_TEXT } from './property/messages';
 import { PropertyDraftStatusStore } from './property/draft-status';
-import { anchorDeleteOutcomeOf } from './property/existence-status';
+import { anchorDeleteOutcomeAcross } from './property/existence-status';
 import { runEndHereGuarded } from './property/end-here-guard';
 import { formatYear } from './timeline/time-display';
 import type { ContextMenuRequest } from './map/live-context-menu-port';
@@ -2233,6 +2235,11 @@ export function App(): JSX.Element {
      * その年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる。
      */
     readonly reappearsAt: TimePoint | null;
+    /**
+     * 地物そのものが消えるとき、下位領域を全て失って自動で消える上位領域の予告の文（バグ狩り 6 回目の H2。
+     * `sliceDeleteEmptiedNotice`。確定と同じ計画から数える）。無ければ空。
+     */
+    readonly emptiedNotice: readonly string[];
   } | null>(null);
 
   const runDeleteFunnel = useCallback(
@@ -2318,6 +2325,10 @@ export function App(): JSX.Element {
             plan.kind === 'delete-feature'
               ? reappearsAfterSliceDelete(s.domain, plan.featureId, s.currentTime, calendar)
               : null,
+          emptiedNotice:
+            plan.kind === 'delete-feature'
+              ? sliceDeleteEmptiedNotice(s.domain, plan.featureId, s.currentTime, calendar)
+              : [],
         });
         return;
       }
@@ -2577,6 +2588,25 @@ export function App(): JSX.Element {
    * `aggregatesEmptiedByMove` と `planMergeEmptiedParents` を、確定と同じく確定の前の記録に当てる。その年の地物は、
    * 結ぶの提案に渡すのと同じ `featuresAt`。
    */
+  /**
+   * 結ぶの板の、結果地物の置き場が集約地物と直轄領に変わる見込み（B249。板は所属変更の板と同じ文と直轄領の名前の欄を
+   * 出す）。確定と同じく確定の前の記録に当てる。
+   */
+  const mergeDirectDomainPreviewOf = useCallback(
+    (targetIds: readonly FeatureId[], gainingParentId: FeatureId): DirectDomainPreview | null => {
+      const s = store.getState();
+      return mergeDirectDomainPreview(
+        s.domain.histories,
+        featuresAt(s.domain, s.currentTime),
+        targetIds,
+        gainingParentId,
+        s.currentTime,
+        calendar,
+      );
+    },
+    [store, calendar],
+  );
+
   const mergeEmptiedNoticeOf = useCallback(
     (
       targetIds: readonly FeatureId[],
@@ -4510,13 +4540,12 @@ export function App(): JSX.Element {
         const root = store.getState().domain;
         const result = previewAnchorIntervalForRoot(root, intent);
         if (!result.ok) return { cascaded: [], outcome: null };
-        const ownSeries = (r: DomainRoot) =>
-          r.histories.find((h) => h.featureId === intent.featureId)?.series ?? null;
         return {
           cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),
-          outcome: anchorDeleteOutcomeOf(
-            ownSeries(root),
-            ownSeries(result.finalState),
+          // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。
+          outcome: anchorDeleteOutcomeAcross(
+            root.histories,
+            result.finalState.histories,
             intent.featureId,
             deletedStart,
             calendar,
@@ -5004,6 +5033,7 @@ export function App(): JSX.Element {
               parentAbsenceNotice={parentAbsenceNoticeOf}
               emptiedNotice={mergeEmptiedNoticeOf}
               laterAnchorsNotice={mergeLaterAnchorsNoticeOf}
+              directDomainPreview={mergeDirectDomainPreviewOf}
             />
             {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
                 SAME store. Selecting 編集モード→所属変更 starts a session; the first map
@@ -5058,6 +5088,10 @@ export function App(): JSX.Element {
                 const s = store.getState();
                 const at = reappearsAfterSliceDelete(s.domain, featureId, s.currentTime, calendar);
                 return at === null ? null : formatTimePoint(at);
+              }}
+              describeEmptiedAfterDelete={(featureId) => {
+                const s = store.getState();
+                return sliceDeleteEmptiedNotice(s.domain, featureId, s.currentTime, calendar);
               }}
               current={ringEditBootstrap.current}
               screenToWorld={screenToWorld}
@@ -5311,6 +5345,12 @@ export function App(): JSX.Element {
                           ]
                         : [PROPERTY_STRINGS.vertexDeleteLineSurvives]),
                     ],
+                  },
+                  // 下位領域を全て失って自動で消える上位領域（H2）。行が無ければ器は群を出さない。
+                  {
+                    testId: 'auto',
+                    heading: PROPERTY_STRINGS.impactHeadingAuto,
+                    lines: pendingVertexDelete.emptiedNotice,
                   },
                 ]}
                 confirmLabel={PROPERTY_STRINGS.vertexDeleteConfirm}

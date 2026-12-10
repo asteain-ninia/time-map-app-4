@@ -18,6 +18,7 @@
 import { resolveAt, type AnchorSeries } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
+import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -167,4 +168,23 @@ export function anchorDeleteOutcomeOf(
       // 系列はあるのに、どの錨にもこの地物が載っていない ＝ どの年にも存在しなくなる。
       return { kind: 'gone' };
   }
+}
+
+const NO_ENTRIES: AnchorSeries = { entries: [] };
+
+/**
+ * 錨を消す確定の空打ちの前後の記録 `before`・`after` から、{@link anchorDeleteOutcomeOf} を引く（素性欄の錨の表と
+ * 時刻レールの右クリックの、錨を消す前の板が使う）。持ち主の載る錨が 1 本も残らない歴史は確定が丸ごと落とす
+ * （`domain/editing/ownerless-history.ts`。H4）ので、消した後に自分の歴史が無ければ、どの年にも存在しなくなる。
+ */
+export function anchorDeleteOutcomeAcross(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  featureId: FeatureId,
+  deletedStart: TimePoint,
+  calendar: Calendar,
+): AnchorDeleteOutcome | null {
+  const ownSeries = (histories: readonly FeatureHistory[]): AnchorSeries | null =>
+    histories.find((h) => h.featureId === featureId)?.series ?? null;
+  return anchorDeleteOutcomeOf(ownSeries(before), ownSeries(after) ?? NO_ENTRIES, featureId, deletedStart, calendar);
 }

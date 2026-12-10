@@ -8,6 +8,8 @@
 // result instead of looping forever.
 
 import type { FeatureId } from '../ids';
+
+import { effectiveParentId } from './effective-parent';
 import { type Forest, walkToRoot } from './forest';
 
 /**
@@ -85,8 +87,7 @@ export function derivedDepths(forest: Forest): Map<FeatureId, number> {
       onPath.add(current);
       path.push(current);
       const f = forest.byId.get(current);
-      const parentId = f?.parentId;
-      current = parentId !== undefined && forest.byId.has(parentId) ? parentId : undefined;
+      current = f === undefined ? undefined : effectiveParentId(f, forest.byId);
     }
 
     if (cyclic) {

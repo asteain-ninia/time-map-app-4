@@ -28,6 +28,7 @@ import type { FeatureId } from '../../domain/ids';
 import { snapRadiusPx } from '../../domain/editing/index';
 import { ADD_TOOL_KIND, type AddToolKind } from '../../domain/add/index';
 import { FEATURE_KIND, type FeatureKind } from '../../domain/feature';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { HIT_KIND } from '../../domain/selection/index';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getVertex } from '../../domain/vertex';
@@ -259,8 +260,10 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     if (coordinates.length === 0) return [];
     const ctx = readContext();
     const features = featuresAt(ctx.root, ctx.time);
+    // その年の実効の上位領域でたどる（その年に存在しない上位領域は面ではないので候補に入れない。B191）。
+    const present = new Set<FeatureId>(features.map((f) => f.id));
     const parentOf = new Map<FeatureId, FeatureId | undefined>(
-      features.map((f) => [f.id, f.parentId]),
+      features.map((f) => [f.id, effectiveParentId(f, present)]),
     );
     let common: Set<FeatureId> | null = null;
     // 1 点目の連なり（末端 → 先祖）を **並びの基準**にする。先頭がいちばん内側である。
