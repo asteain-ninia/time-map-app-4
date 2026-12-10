@@ -2289,8 +2289,8 @@ export function applyAffiliationProposal(
       },
     );
     if (result.kind === 'failed') {
-      const { at, leaf, stage } = result.failure;
-      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage);
+      const { at, leaf, stage, contact } = result.failure;
+      throw new AffiliationDirectDomainError(leafId, featureDisplayName(leaf), at, stage, contact);
     }
     if (
       result.kind !== 'materialized' ||
@@ -2363,8 +2363,8 @@ export function applyAffiliationProposal(
       ...(ownedBefore !== undefined ? { reuseDirectDomainId: ownedBefore } : {}),
     });
     if (result.kind === 'failed') {
-      const { at, leaf, stage } = result.failure;
-      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage);
+      const { at, leaf, stage, contact } = result.failure;
+      throw new AffiliationDirectDomainError(parentId, featureDisplayName(leaf), at, stage, contact);
     }
     if (result.kind === 'materialized') histories = result.project.histories;
   }
@@ -2738,6 +2738,8 @@ function beforeBodiesAcrossHistories(
  *   続けて並ぶ輪が無い錨と、a・b の座標が T の時点と違う錨には入れずに先へ進む（B150 とその審査の
  *   指摘 1・2）。
  * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。
+ * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りは面情報だけに入れる。
+ *   {@link insertVertexIntoAreaEdge}）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
@@ -2748,6 +2750,7 @@ function applyEdgeInsertToHistories(
   movedVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  takes: (feature: Feature) => boolean = () => true,
 ): FeatureHistory[] {
   const added = movedVertices.find((v) => v.id === insert.vertexId);
   if (added === undefined) return [...histories];
@@ -2781,6 +2784,7 @@ function applyEdgeInsertToHistories(
   ): readonly Feature[] | null => {
     let changed = false;
     const next = features.map((f) => {
+      if (!takes(f)) return f;
       const out = insertEdgeVertexIntoContainers(f, startIds, endIds, seamIds, seam, store);
       if (out !== f) changed = true;
       return out;
@@ -2794,8 +2798,8 @@ function applyEdgeInsertToHistories(
     const resolution = resolveAt(series, anchorTime, calendar);
     if (
       resolution.kind === 'present' &&
-      resolution.entry.anchor.snapshot.features.some((f) =>
-        containersTakingEdgeVertex(f, startIds, endIds, seamIds),
+      resolution.entry.anchor.snapshot.features.some(
+        (f) => takes(f) && containersTakingEdgeVertex(f, startIds, endIds, seamIds),
       )
     ) {
       series = applyPastEdit(
@@ -2831,7 +2835,7 @@ function applyEdgeInsertToHistories(
     // 入れる錨の形は、T の時点で足した（置いた）頂点がそのまま入った形になる（直す前と同じ）。
     series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap) => {
       if (!mayHoldEdge(snap.vertices)) return null;
-      if (!snap.features.some((f) => containersHaveEdge(f, startIds, endIds, seamIds))) {
+      if (!snap.features.some((f) => takes(f) && containersHaveEdge(f, startIds, endIds, seamIds))) {
         return null;
       }
       if (!edgeEndsUnmoved(snap.vertices, insert.startVertexId, insert.endVertexId, endsAtT)) return null;
@@ -2841,6 +2845,33 @@ function applyEdgeInsertToHistories(
     });
     return series === history.series ? history : { featureId: history.featureId, series };
   });
+}
+
+/**
+ * 重なりのダイアログの削りで、削った面の頂点 `vertex` が優先した面の辺 a–b の途中に乗ったとき、その辺にも同じ
+ * 頂点を入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。入れ方は辺に頂点を足す
+ * 確定と同じ 1 本（{@link applyEdgeInsertToHistories}。T の時点の錨に入れ、端が動いていない後ろの錨へも引き継ぐ。
+ * 同じ辺を引くほかの面情報 ―― 上位領域の直轄領など ―― にも入る）。**面情報だけに入れる**（線情報と面情報が頂点を
+ * 共有する仕組みは外すと決まった。所有者の決定 2026-11-23）。
+ *
+ * 純関数。変化の無い履歴は同じ値を返す。
+ */
+export function insertVertexIntoAreaEdge(
+  histories: readonly FeatureHistory[],
+  edge: { readonly startVertexId: VertexId; readonly endVertexId: VertexId },
+  vertex: Vertex,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): FeatureHistory[] {
+  return applyEdgeInsertToHistories(
+    histories,
+    { startVertexId: edge.startVertexId, endVertexId: edge.endVertexId, vertexId: vertex.id },
+    undefined,
+    [vertex],
+    anchorTime,
+    calendar,
+    (f) => f.kind === FEATURE_KIND.Leaf,
+  );
 }
 
 /** 辺の両端 a・b の、T の時点の座標（確定後の T の写しから引く。無ければ提案の頂点から。どちらにも無ければ undefined）。 */
