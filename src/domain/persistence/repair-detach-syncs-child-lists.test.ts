@@ -40,8 +40,8 @@ function parentsEverywhere(project: DomainProject, id: string): (string | undefi
 }
 
 /**
- * 上位領域 top（自分の系列）の下に agg（自分の系列）と c。agg の錨に下位領域 a・b が居る。1200 年の錨では
- * b が agg を指していないのに、agg の子の並びには b が残っている（行の対象は agg と b）。
+ * 上位領域 top の下に agg と c、agg の下に a・b（どれも自分の系列を持つ）。1200 年の錨では b が agg を
+ * 指していないのに、agg の子の並びには b が残っている（行の対象は agg と b）。
  */
 function staleChildInLaterAnchor(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
@@ -58,16 +58,21 @@ function staleChildInLaterAnchor(): DomainProject {
         featureId: fid('agg'),
         series: {
           entries: [
-            {
-              anchor: anchorOf('agg-1000', [aggregate('agg', ['a', 'b'], 'top'), a.feature, b.feature], [...a.vertices, ...b.vertices]),
-              start: timePointYear(1000),
-              end: null,
-            },
-            {
-              anchor: anchorOf('agg-1200', [aggregate('agg', ['a', 'b'], 'top'), a.feature, bTop.feature], [...a.vertices, ...bTop.vertices]),
-              start: timePointYear(1200),
-              end: null,
-            },
+            { anchor: anchorOf('agg-1000', [aggregate('agg', ['a', 'b'], 'top')], []), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('agg-1200', [aggregate('agg', ['a', 'b'], 'top')], []), start: timePointYear(1200), end: null },
+          ],
+        },
+      },
+      {
+        featureId: fid('a'),
+        series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: null }] },
+      },
+      {
+        featureId: fid('b'),
+        series: {
+          entries: [
+            { anchor: anchorOf('b-1000', [b.feature], b.vertices), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('b-1200', [bTop.feature], bTop.vertices), start: timePointYear(1200), end: null },
           ],
         },
       },

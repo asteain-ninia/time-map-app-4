@@ -58,6 +58,7 @@ import { idToString, type FeatureId, type VertexId } from '../ids';
 import {
   FEATURE_KIND,
   featureDisplayName,
+  isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexIds,
   withColor,
@@ -97,6 +98,7 @@ import {
   type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
 import {
+  cutDirectDomainWithin,
   cutSeries,
   endEmptiedTails,
   featurePresence,
@@ -1946,6 +1948,14 @@ export function applyMergeProposal(
     histories = repointParentWithin(histories, [childId], resultParentId, parentId, during, calendar);
   }
 
+  // 2c. **結合で消える地物の直轄領は、その地物が居なくなる区間では一緒に無くす**（B345。「この年に終わったことにする」と
+  // 同じ決まり・同じ 1 本 `cutDirectDomainWithin`。`affiliation/interval-edit.ts` の `coreEdit`）。消える地物が結合した年より
+  // 後の年に集約地物になって直轄領を持つと、その直轄領は結合した年の下位領域ではないので結果地物へ移らず、上位領域の
+  // 居ない直轄領として残っていた（読み込みの検査が言い、結果地物とも重なる）。結合した年に消える地物の直轄領だったものは、
+  // 手順 0b の引き継ぎと手順 2 の書き込みで結果地物を指すので切られない（確定の年の記録が書き換わった後に切る）。
+  // 居なくなる区間の外（時間的飛び地を挟んで戻る年・再び現れる年）の直轄領は残る。
+  histories = cutDirectDomainsOfMergeEndingTargets(histories, later.fates, calendar);
+
   // 3. Created features (result feature + any new上位領域): a fresh single-entry
   // history each, anchored at the anchor time (replacing defensively if the id exists).
   // **結果地物は、結合の主体のうち最も遅い終わりで終わる**（B77。{@link latestPresenceEndAt}。確定の前の記録で、確定の
@@ -2177,6 +2187,31 @@ function cutMergeEndingTargets(
       !seriesCarriesOwner(series, featureId)
         ? out.filter((_, i) => i !== index)
         : out.map((h, i) => (i === index ? { featureId, series } : h));
+  }
+  return out;
+}
+
+/**
+ * 結合で消える地物の直轄領（自分の系列を持ち、消える地物を上位領域に指す印のある末端地物）を、消える地物の居なくなる
+ * 区間（行き先 `fates` の `gone`）だけ無くす（手順 2c。B345）。区間の絞りと歴史を落とすかは `cutDirectDomainWithin`。純粋。
+ */
+function cutDirectDomainsOfMergeEndingTargets(
+  histories: readonly FeatureHistory[],
+  fates: readonly MergeTargetFate[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  let out = histories;
+  for (const { featureId, gone } of fates) {
+    const directDomains = out.flatMap((h) =>
+      h.series.entries.some((e) =>
+        e.anchor.snapshot.features.some(
+          (f) => f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId === featureId,
+        ),
+      )
+        ? [h.featureId]
+        : [],
+    );
+    for (const id of directDomains) out = cutDirectDomainWithin(out, id, featureId, [gone], calendar);
   }
   return out;
 }

@@ -1139,10 +1139,6 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportOwnSeriesMoved: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.movedToOwnSeries(count));
       },
-      // 揃える形があったのに揃えずに開いた件数（B58）。その行は修復のダイアログに出ないので、ここで 1 回言う。
-      reportOwnSeriesNotMoved: (count: number) => {
-        statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.notMovedToOwnSeries(count));
-      },
       // A3: 未保存警告の「保存して続行」も上書き確認を通す。実体は下の runGuardedSave
       // （ports から作るので参照の輪を ref で切る）。ここへ来る時点で既に破壊的置換の
       // ラッチを握っているので、確認はラッチを取り直さない。

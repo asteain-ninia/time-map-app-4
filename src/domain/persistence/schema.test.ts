@@ -169,11 +169,10 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
     const manifest = serialize(richValidProject());
     const clone = structuredClone(manifest);
 
-    // The aggregate's snapshot owns the two leaves' polygon vertices; pick its
-    // first vertex and append a SECOND entry with the SAME id but a different
-    // coordinate.
-    const aggHistory = clone.histories.find((h) => h.featureId === 'agg-1')!;
-    const snapshot = aggHistory.entries[0]!.anchor.snapshot;
+    // The leaf's snapshot owns its polygon vertices; pick its first vertex and
+    // append a SECOND entry with the SAME id but a different coordinate.
+    const leafHistory = clone.histories.find((h) => h.featureId === 'leaf-a')!;
+    const snapshot = leafHistory.entries[0]!.anchor.snapshot;
     const original = snapshot.vertices[0]!;
     snapshot.vertices.push({
       id: original.id,

@@ -42,7 +42,13 @@ import { formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';
 
 import { runEndHereGuarded } from './end-here-guard';
-import { buildEndHereIntent, endHereTargetOf, intervalRejectionMessage } from './interval-edit';
+import type { IntervalRejectReason } from './contracts';
+import {
+  anchorDeleteRefusalMessage,
+  buildEndHereIntent,
+  endHereTargetOf,
+  intervalRejectionMessage,
+} from './interval-edit';
 import { PROPERTY_STRINGS } from './messages';
 
 const PREFIX = PROPERTY_STRINGS.intervalEditFailedPrefix;
@@ -56,6 +62,7 @@ describe('intervalRejectionMessage (FR-70)', () => {
     { code: 'startNotBeforeEnd' },
     { code: 'invalidTime', error: 'month-out-of-range' },
     { code: 'aggregateWithoutChildren', from: timePointYear(-50) },
+    { code: 'parentBelowSelf', at: timePointYear(2500), parentId: asFeatureId('b'), parentName: '乙国' },
   ];
 
   it('maps every reason to a non-empty prefixed 日本語 message (網羅)', () => {
@@ -94,6 +101,41 @@ describe('intervalRejectionMessage (FR-70)', () => {
       `${PREFIX}${PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(timePointYear(500)))}`,
     );
     expect(PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(timePointYear(500)))).toContain('500年');
+  });
+
+  it('上位領域がこの地物の下に居ることになる編集（B346）は、その最初の年と上位領域の名前を言う', () => {
+    const message = intervalRejectionMessage({
+      code: 'parentBelowSelf',
+      at: timePointYear(2500),
+      parentId: asFeatureId('b'),
+      parentName: '乙国',
+    });
+    expect(message).toBe(
+      `${PREFIX}${PROPERTY_STRINGS.intervalParentBelowSelf(formatTimePoint(timePointYear(2500)), '乙国')}`,
+    );
+    expect(message).toContain('2500年');
+    expect(message).toContain('「乙国」');
+  });
+});
+
+describe('anchorDeleteRefusalMessage（歴史の錨を消す前の板を開かずに言う断り）', () => {
+  it('確定が必ず断る 3 つの理由は、確定と同じ文を返す', () => {
+    const reasons: readonly IntervalRejectReason[] = [
+      { code: 'deleteChangesNothing' },
+      { code: 'aggregateWithoutChildren', from: timePointYear(500) },
+      { code: 'parentBelowSelf', at: timePointYear(2500), parentId: asFeatureId('b'), parentName: '乙国' },
+    ];
+    for (const r of reasons) expect(anchorDeleteRefusalMessage(r)).toBe(intervalRejectionMessage(r));
+  });
+
+  it('ほかの理由は返さない（板を開き、確定が言う）', () => {
+    const reasons: readonly IntervalRejectReason[] = [
+      { code: 'wouldBeEmpty' },
+      { code: 'anchorNotFound', id: asAnchorId('x') },
+      { code: 'noChange' },
+      { code: 'leafPeriodShapeUnresolved' },
+    ];
+    for (const r of reasons) expect(anchorDeleteRefusalMessage(r)).toBeUndefined();
   });
 });
 
@@ -395,8 +437,9 @@ describe('下位領域の「この年に終わったことにする」（B58: �
   });
 
   it('揃えずに開いた形（自分の系列を持たない下位領域）では、押しても上位領域を終わらせず、打つ錨が無いと断る', () => {
-    // 開く流れが揃えない形（同じ年に中身の違う記録が 2 か所にあるファイルなど。違反の検出がデータ整合性チェックに
-    // 入るまで、修復のダイアログにも出ない）で届く。終わりを上位領域の錨に打たない。
+    // 開く流れは、この形を確かめずに揃えるか、揃えられない形なら修復のダイアログで揃えるので、ファイルを開いて
+    // この形に届くことは無い（B58 の段階 2 の後半）。守りとして残し、計画の B58-5 で見直す。終わりを上位領域の錨に
+    // 打たない。
     const file = nestedFile();
     expect(pressEndHere(file, fid('a'), 1500, 'no-draft')).toEqual({
       status: [PROPERTY_STRINGS.endHereNoOwnSeries],

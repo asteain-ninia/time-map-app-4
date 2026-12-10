@@ -137,6 +137,9 @@ export function singleAnchorHistory(
  * point (with kindLabel + 詳細文書 FR-98), a line, two non-overlapping leaves,
  * an aggregate parent over the two leaves, a leaf with a hole + enclave,
  * multi-anchor series, year-month-day times, settings, and a base-map ref.
+ *
+ * 錨には、その系列の持ち主の地物だけが載る（B58。技術方針 §6.15）。下位領域 2 件は、それぞれ自分の系列を
+ * 上位領域の系列の直後に持つ。
  */
 export function richValidProject(): DomainProject {
   // Two disjoint leaves under an aggregate parent.
@@ -155,35 +158,38 @@ export function richValidProject(): DomainProject {
   const pt = pointFeature('pt-1', '首都', 50, 30);
   const ln = lineFeature('ln-1', '街道');
 
-  const aggVerts = createVertexStore([...a.vertices, ...b.vertices]);
-  const aggFeatures: Feature[] = [aChild, bChild, aggregate];
-
-  // Aggregate history with two anchors (year, then year-month-day).
-  const anchor1 = createAnchor(
-    asAnchorId('agg-1-anc-0'),
-    createAnchorSnapshot(aggFeatures, aggVerts),
-  );
-  const anchor2 = createAnchor(
-    asAnchorId('agg-1-anc-1'),
-    createAnchorSnapshot(aggFeatures, aggVerts),
-  );
-  const aggHistory: FeatureHistory = {
-    featureId: asFeatureId('agg-1'),
+  // 上位領域と下位領域 2 件は、同じ 2 本の錨（年、次に年月日）を持つ。
+  const twoAnchorHistory = (
+    id: string,
+    features: readonly Feature[],
+    vertices: ReturnType<typeof createVertexStore>,
+  ): FeatureHistory => ({
+    featureId: asFeatureId(id),
     series: normalizeSeries(
       [
-        createAnchorEntry(anchor1, timePointYear(0), timePointYear(50)),
-        createAnchorEntry(anchor2, timePointYearMonthDay(50, 6, 15), null),
+        createAnchorEntry(
+          createAnchor(asAnchorId(`${id}-anc-0`), createAnchorSnapshot(features, vertices)),
+          timePointYear(0),
+          timePointYear(50),
+        ),
+        createAnchorEntry(
+          createAnchor(asAnchorId(`${id}-anc-1`), createAnchorSnapshot(features, vertices)),
+          timePointYearMonthDay(50, 6, 15),
+          null,
+        ),
       ],
       CAL,
     ),
-  };
+  });
 
   // Leaf with a hole + an enclave inside the hole.
   const holed = holedLeafHistory();
 
   return {
     histories: [
-      aggHistory,
+      twoAnchorHistory('agg-1', [aggregate], createVertexStore([])),
+      twoAnchorHistory('leaf-a', [aChild], createVertexStore(a.vertices)),
+      twoAnchorHistory('leaf-b', [bChild], createVertexStore(b.vertices)),
       singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex])),
       singleAnchorHistory('ln-1', [ln.feature], createVertexStore(ln.vertices)),
       holed,

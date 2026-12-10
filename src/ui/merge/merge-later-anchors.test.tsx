@@ -30,7 +30,7 @@ import {
   type MergeLaterAnchors,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import { checkConsistency, projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { checkConsistency, INCONSISTENCY, projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
@@ -113,8 +113,14 @@ function childIdsAt(root: DomainProject, id: string, year: number): string[] {
   return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : [];
 }
 
-function inconsistenciesOf(root: DomainProject): unknown[] {
-  return checkConsistency(root, calendar).inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
+/**
+ * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
+ * テスト（材料がその形）だけが渡す。
+ */
+function inconsistenciesOf(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): unknown[] {
+  return checkConsistency(root, calendar)
+    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+    .map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
 }
 
 function idPorts(): MergeIdPorts {
@@ -212,10 +218,10 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
       r0,
       s0,
     ]);
-    expect(inconsistenciesOf(root)).toEqual([]);
+    expect(inconsistenciesOf(root, { besidesPlacement: true })).toEqual([]);
     expect(listedLaterAnchors(root, 3200, ['N', 'R'])).toEqual({ N: [3500] });
     const next = mergeAt(root, 3200, ['N', 'R']);
-    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(inconsistenciesOf(next, { besidesPlacement: true })).toEqual([]);
     expect(presentAt(next, 3500, ['N'])).toEqual([]);
     expect(parentAt(next, 3500, 'P')).toBe('RES1');
     expect(parentAt(next, 3500, 'Q')).toBe('RES1');

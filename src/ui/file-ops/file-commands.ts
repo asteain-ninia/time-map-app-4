@@ -17,7 +17,6 @@
 import type { Calendar } from '../../domain/time/calendar';
 import {
   autoRepairOnLoad,
-  countFeaturesOutsideOwnSeries,
   type ConsistencyReport,
   type DomainProject,
   type Inconsistency,
@@ -176,11 +175,6 @@ export interface FileCommandPorts {
    * あとで件数を知らせる（B58）。修復の知らせ（捨てた・残した）があれば、その後ろへ続ける。省略可。
    */
   readonly reportOwnSeriesMoved?: (count: number) => void;
-  /**
-   * 開くときに揃える形があったのに、どの年の見え方も変えずには揃えられなかったので揃えずに開いたら、反映のあとで
-   * 揃えなかった地物の数を知らせる（B58。その行は修復のダイアログに出ないので、黙って開かない）。省略可。
-   */
-  readonly reportOwnSeriesNotMoved?: (count: number) => void;
 }
 
 /** 反映のときに添える事情（増分 8D の手直し）。 */
@@ -229,19 +223,18 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   // Ok parse: deserialize, run U14, classify with the report.
   // **検査の前に、確かめずに揃える**（B58。計画 §2 の案 C）: 上位領域の歴史の錨の中に書かれた下位領域の記録を、
   // 下位領域ごとの歴史の錨へ移す。どの年の見え方も変えない形だけを当てる（捨てる記録が出る・持ち主の居ない
-  // 歴史が変わる形は当てず、入力のまま進む）。揃えた中身はファイルと違うので、反映は修復したときと同じ扱い
+  // 歴史が変わる形は当てず、入力のまま進む。その形は検査が置き場の行を言うので、修復のダイアログで聞く）。
+  // 揃えた中身はファイルと違うので、反映は修復したときと同じ扱い
   // （`repaired: true`。開いた直後は未保存の印を付けず、次の上書き保存で揃えた形を書く）。
   const auto = autoRepairOnLoad(ports.toProject(pre.parse), ports.calendar);
   const project = auto.project;
   const moved = auto.createdCount + auto.mergedCount;
   /**
-   * 揃えた件数を言い、反映した中身にまだほかの地物の歴史の錨の中の記録があれば、その件数を言う（反映のあと、修復の
-   * 知らせの後ろ）。後者は反映する中身で数える（修復のダイアログで一部が自分の歴史の錨を持つことがある）。
+   * 揃えた件数を言う（反映のあと、修復の知らせの後ろ）。揃えなかった形は、検査が置き場の行を修復のダイアログに
+   * 出して揃えるので、反映する中身にほかの地物の歴史の錨の中の記録は残らない。
    */
-  const reportOwnSeries = (reflected: DomainProject): void => {
+  const reportOwnSeries = (): void => {
     if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
-    const notMoved = countFeaturesOutsideOwnSeries(reflected.histories);
-    if (notMoved > 0) ports.reportOwnSeriesNotMoved?.(notMoved);
   };
   const report = ports.checkConsistency(project, ports.calendar);
   const step = classifyLoad(transport, report);
@@ -253,7 +246,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
     } else {
       ports.reflectProject(project, transport.ok ? transport.path : '');
     }
-    reportOwnSeries(project);
+    reportOwnSeries();
     return;
   }
   if (step.kind !== LOAD_STEP.Repair) return; // unreachable for an Ok parse
@@ -269,7 +262,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   if (applied.outcome === REPAIR_OUTCOME.Applied) {
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
     reportOutcome(ports, applied.discardedRecords, applied.kept);
-    reportOwnSeries(applied.project);
+    reportOwnSeries();
     return;
   }
   if (applied.outcome === REPAIR_OUTCOME.Unresolved) {
@@ -300,7 +293,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
     if (retried.outcome === REPAIR_OUTCOME.Applied) {
       ports.reflectProject(retried.project, transport.ok ? transport.path : '', { repaired: true });
       reportOutcome(ports, applied.discardedRecords + retried.discardedRecords, retried.kept);
-      reportOwnSeries(retried.project);
+      reportOwnSeries();
       return;
     }
     // BUG #5: the SECOND attempt is ALSO Unresolved (or Incomplete, which cannot

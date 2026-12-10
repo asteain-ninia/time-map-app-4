@@ -30,7 +30,7 @@ import {
   type LeafFeature,
 } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import { checkConsistency } from '../domain/persistence/consistency';
+import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -116,6 +116,13 @@ const access = (root: DomainRoot) => {
 };
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
+
+/** {@link loadIssues} のうち、置き場の検出（B58）を除いたもの。上位領域の歴史の錨の中に下位領域を書いた形を
+ * 題にしたテスト（材料がその形）だけが使う。 */
+const loadIssuesBesidesPlacement = (root: DomainRoot): readonly string[] =>
+  checkConsistency(root, calendar)
+    .inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+    .map((i) => i.kind);
 function reopened(root: DomainRoot): DomainRoot {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
   if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
@@ -146,15 +153,25 @@ const trimming = (conflicts: readonly Conflict[], adjust: string): readonly Reso
   }));
 
 /** 板で `adjust` を削って確定し、開き直しと取り消し 1 回を確かめる。 */
-function resolveTrimming<S>(root: DomainRoot, binding: Binding<S>, proposal: EditProposal<S>, adjust: string): DomainRoot {
+function resolveTrimming<S>(
+  root: DomainRoot,
+  binding: Binding<S>,
+  proposal: EditProposal<S>,
+  adjust: string,
+  issues: (root: DomainRoot) => readonly string[] = loadIssues,
+): DomainRoot {
   const first = binding.startProcess(proposal);
   if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
-  return checkedCommit(root, binding.applyResolutionsFor(proposal)(trimming(first.conflicts, adjust)));
+  return checkedCommit(root, binding.applyResolutionsFor(proposal)(trimming(first.conflicts, adjust)), issues);
 }
-function checkedCommit(root: DomainRoot, done: ProcessResult<DomainRoot>): DomainRoot {
+function checkedCommit(
+  root: DomainRoot,
+  done: ProcessResult<DomainRoot>,
+  issues: (root: DomainRoot) => readonly string[] = loadIssues,
+): DomainRoot {
   if (done.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${done.status}`);
-  expect(loadIssues(done.state)).toEqual([]);
-  expect(loadIssues(reopened(done.state))).toEqual([]);
+  expect(issues(done.state)).toEqual([]);
+  expect(issues(reopened(done.state))).toEqual([]);
   const executed = done.command.execute(root).state;
   expect(executed).toBe(done.state);
   expect(projectsEqual(done.command.undo(executed).state, root)).toBe(true);
@@ -328,8 +345,8 @@ describe('面の移動: 削った面は、重なりの終わる年で元の形�
       },
       history('X', [{ year: 1500, end: 1700, lon: [10, 15] }]),
     ]);
-    expect(loadIssues(root)).toEqual([]);
-    const after = resolveTrimming(root, shapeBinding(root), moveAggregate(root, 'G', 8), 'A');
+    expect(loadIssuesBesidesPlacement(root)).toEqual([]);
+    const after = resolveTrimming(root, shapeBinding(root), moveAggregate(root, 'G', 8), 'A', loadIssuesBesidesPlacement);
     expect(lonAt(after, 'A', 1000)).toBe('8,13');
     expect(lonAt(after, 'A', 1500)).toBe('8,10');
     expect(lonAt(after, 'A', 1700)).toBe('8,13');

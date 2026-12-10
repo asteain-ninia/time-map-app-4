@@ -118,12 +118,13 @@ const problems = (root: DomainProject): readonly string[] =>
 
 describe('B191: 削除の連鎖でどの年からも消えた上位領域を、その上位領域が存在しない年の記録が指して残らない', () => {
   it('P（K を持ち 1100〜1500 年）の下へ 1200 年に C を移し、1550 年に C を分割し、K と C を全部の年から削除する', () => {
-    // K は P の下位領域（P の錨に居候）。C は 1000 年から最上位。K・C・Q は東西に並ぶ。
+    // K は P の下位領域（P・K はそれぞれ自分の歴史の錨を持つ）。C は 1000 年から最上位。K・C・Q は東西に並ぶ。
     const k = leafTile('K', -10, 0, 10, 10, 'P');
     const c = leafTile('C', 0, 0, 10, 10, undefined, [k]);
     const q = leafTile('Q', 10, 0, 10, 10, undefined, [c]);
     const root = project([
-      hist('P', [[1100, 1500, [aggregate('P', ['K']), k.feature], k.vertices]]),
+      hist('P', [[1100, 1500, [aggregate('P', ['K'])], []]]),
+      hist('K', [[1100, 1500, [k.feature], k.vertices]]),
       hist('C', [[1000, null, [c.feature], c.vertices]]),
       hist('Q', [[1000, null, [q.feature], q.vertices]]),
     ]);
