@@ -93,7 +93,7 @@ describe('seedFromGroups', () => {
       ['k3', [v('t', 9, 9)]],
       ['k4', [v('u', 0.123456789, 0)]], // 目盛りの外の体 → 使い回さない（作り直す）
     ]);
-    const seed = seedFromGroups(byKey, reusable);
+    const seed = seedFromGroups(byKey, reusable).reuse;
     expect(seed.has('k1')).toBe(false);
     expect(seed.get('k2')?.id).toBe(asVertexId('r'));
     expect(seed.get('k3')?.id).toBe(asVertexId('t'));
