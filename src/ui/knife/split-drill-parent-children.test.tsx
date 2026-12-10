@@ -34,6 +34,7 @@ import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from
 import { executeSplit } from '../../domain/knife/split-geometry';
 import {
   checkConsistency,
+  INCONSISTENCY,
   manifestToProject,
   parseManifest,
   PARSE_OUTCOME,
@@ -106,8 +107,14 @@ function countryWithResidentStates(): DomainProject {
 
 // --- 見る部品 ---------------------------------------------------------------------------------
 
-function incons(root: DomainProject): string[] {
-  return checkConsistency(root, calendar).inconsistencies.map(
+/**
+ * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
+ * テスト（材料がその形）だけが渡す。
+ */
+function incons(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): string[] {
+  return checkConsistency(root, calendar)
+    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+    .map(
     (i) =>
       `${i.detail}:${i.featureIds.map(String).join(',')}@${
         i.atTime === undefined || i.atTime === null ? '-' : String((i.atTime as { year: number }).year)
@@ -155,13 +162,13 @@ interface Done {
 }
 
 /** 確定の後の共通の確かめ（検査・取り消し・やり直し・開き直し）。 */
-function expectSettled(done: Done, years: readonly number[]): void {
-  expect(incons(done.state)).toEqual([]);
+function expectSettled(done: Done, years: readonly number[], options: { readonly besidesPlacement?: boolean } = {}): void {
+  expect(incons(done.state, options)).toEqual([]);
   expect(checkBeforeSave(done.state, calendar)).toEqual([]);
   expect(text(done.undo)).toBe(text(done.before));
   expect(text(done.redo)).toBe(text(done.state));
   const re = reopen(done.state);
-  expect(incons(re)).toEqual([]);
+  expect(incons(re, options)).toEqual([]);
   for (const y of years) expect(pic(re, y)).toBe(pic(done.state, y));
 }
 
@@ -348,7 +355,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
       ]),
       hist('Q', [[3000, null, [aggregate('Q', ['A']), aRight.feature], aRight.vertices]]),
     ]);
-    expect(incons(root)).toEqual([]);
+    expect(incons(root, { besidesPlacement: true })).toEqual([]);
     const done = split(root, 'A', 2000, 5);
     const piece = String(done.createdIds[0]);
     expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', piece]);
@@ -371,7 +378,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
         [3000, null, record, [...a.vertices, ...b.vertices]],
       ]),
     ]);
-    expect(incons(root)).toEqual([]);
+    expect(incons(root, { besidesPlacement: true })).toEqual([]);
     const done = split(root, 'A', 2000, 5, true);
     const piece = String(done.createdIds[0]);
     expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', piece]);
@@ -394,7 +401,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
         ],
       ]),
     ]);
-    expect(incons(root)).toEqual([]);
+    expect(incons(root, { besidesPlacement: true })).toEqual([]);
     const done = split(root, 'A', 2000, 5);
     const piece = String(done.createdIds[0]);
     expect(childrenOf(done.state, 'U', 2000)).toEqual(['P', 'C']);
@@ -402,7 +409,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expect(featureAt(done.state, 'P', 2000)?.parentId).toBe(fid('U'));
     expect(childrenOf(done.state, 'U', 1000)).toEqual(['P', 'C']);
     expect(childrenOf(done.state, 'P', 1000)).toEqual(['A', 'B']);
-    expectSettled(done, [1000, 2000]);
+    expectSettled(done, [1000, 2000], { besidesPlacement: true });
   });
 
   it('上位領域が州より先に終わるとき、新しい地物はその年から州と同じく最上位になる', () => {
@@ -513,7 +520,7 @@ describe('一覧を揃えても、上位領域の錨の中に書かれた別の�
   for (const [label, operate] of operations) {
     it(`A を 2000 年に${label}した後、1750 年に B の頂点を削除しても、2000 年に頂点が戻らない`, () => {
       const s = countryWithRoofedState();
-      expect(incons(s)).toEqual([]);
+      expect(incons(s, { besidesPlacement: true })).toEqual([]);
       const done = operate(s);
       expect(childrenOf(done.state, 'P', 2000)).toEqual([...(childrenOf(s, 'P', 2000) ?? []), String(done.createdIds[0])]);
       expectSettled(done, [1500, 2000]);
@@ -522,7 +529,7 @@ describe('一覧を揃えても、上位領域の錨の中に書かれた別の�
       expect(vertexIdsOf(after, 'B', 2000)).not.toContain('B-roof');
       expect(vertexIdsOf(after, 'B', 3000)).not.toContain('B-roof');
       expect(vertexIdsOf(after, 'B', 1000)).toContain('B-roof');
-      expect(incons(after)).toEqual([]);
+      expect(incons(after, { besidesPlacement: true })).toEqual([]);
     });
   }
 });
@@ -667,7 +674,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
     it(`${label}: 国の歴史の錨の中のただ 1 つの州が国と一緒に 1500 年に終わるなら、新しくできた地物も 1500 年に終わり、国は 1500 年に消えたまま`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const root = project([hist('P', [[0, 1500, [aggregate('P', ['A']), a.feature], a.vertices]])]);
-      expect(incons(root)).toEqual([]);
+      expect(incons(root, { besidesPlacement: true })).toEqual([]);
       const done = operate(root, 'A', 1300);
       expect(childrenOf(done.state, 'P', 1300)).toEqual(['A', created(done)]);
       expect(spans(done.state, created(done))).toEqual(['1300-1500']);

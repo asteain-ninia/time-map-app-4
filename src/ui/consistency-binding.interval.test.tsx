@@ -107,6 +107,13 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
 const anchorOf = (owner: string, year: number) => asAnchorId(`a-${owner}-${String(year)}`);
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
+
+/** {@link loadIssues} のうち、置き場の検出（B58）を除いたもの。上位領域の歴史の錨の中に下位領域を書いた形を
+ * 題にしたテスト（材料がその形）だけが使う。 */
+const loadIssuesBesidesPlacement = (root: DomainRoot): readonly string[] =>
+  checkConsistency(root, calendar)
+    .inconsistencies.filter((i) => i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+    .map((i) => i.kind);
 /** 保存して開き直した形（保存の形式を往復させる）。 */
 function reopened(root: DomainRoot): DomainRoot {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
@@ -494,7 +501,7 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
         { year: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
       ]),
     ]);
-    expect(loadIssues(root)).toEqual([]);
+    expect(loadIssuesBesidesPlacement(root)).toEqual([]);
     const { result } = started(root, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1700)));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
@@ -613,13 +620,13 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
 
   it('1500 年で終わらせてから終わりを外すと、A・B は 1500 年から P の下へ戻り、保存の前の確認も開き直しの検査も何も言わない。取り消しは終わらせた直後へ戻る', () => {
     const root = nestedRoot();
-    expect(loadIssues(root)).toEqual([]);
+    expect(loadIssuesBesidesPlacement(root)).toEqual([]);
     const ended = started(root, buildEndHereIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1500)));
     expect(ended.result.status).toBe(PROCESS_STATUS.Committed);
     if (ended.result.status !== PROCESS_STATUS.Committed) return;
     const mid = ended.result.state;
     expect(parentAt(mid, 'A', 1600)).toBeNull();
-    expect(loadIssues(reopened(mid))).toEqual([]);
+    expect(loadIssuesBesidesPlacement(reopened(mid))).toEqual([]);
 
     const un = started(mid, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
     expect(un.result.status).toBe(PROCESS_STATUS.Committed);
@@ -632,7 +639,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(parentAt(after, 'A', 1200)).toBe('P');
     // 保存の前の確認（年をまたぐ食い違い）も、開き直したときの読み込みの検査も、何も言わない。
     expect(checkBeforeSave(after, calendar)).toEqual([]);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssuesBesidesPlacement(reopened(after))).toEqual([]);
     expect(projectsEqual(reopened(after), after)).toBe(true);
     // 取り消し 1 回で、終わらせた直後（A・B が最上位）へ戻る。
     expect(un.result.command.undo(after).state).toBe(mid);

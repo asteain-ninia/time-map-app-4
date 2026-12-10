@@ -30,20 +30,12 @@ function root(): DomainRoot {
   const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
   const base: DomainRoot = {
     histories: [
-      {
-        featureId: fid('N'),
-        series: {
-          entries: [
-            createAnchorEntry(anchorOf('n0', [aggregate('N', ['P', 'Q']), p.feature, q.feature], [...p.vertices, ...q.vertices]), y(0), null),
-          ],
-        },
-      },
-      {
-        featureId: fid('D'),
-        series: {
-          entries: [createAnchorEntry(anchorOf('d0', [aggregate('D', ['D1']), d1.feature], d1.vertices), y(0), null)],
-        },
-      },
+      // 国 N（州 P・Q）と国 D（州 D1）。どれも自分の歴史の錨を持つ。
+      { featureId: fid('N'), series: { entries: [createAnchorEntry(anchorOf('n0', [aggregate('N', ['P', 'Q'])], []), y(0), null)] } },
+      { featureId: fid('P'), series: { entries: [createAnchorEntry(anchorOf('p0', [p.feature], p.vertices), y(0), null)] } },
+      { featureId: fid('Q'), series: { entries: [createAnchorEntry(anchorOf('q0', [q.feature], q.vertices), y(0), null)] } },
+      { featureId: fid('D'), series: { entries: [createAnchorEntry(anchorOf('d0', [aggregate('D', ['D1'])], []), y(0), null)] } },
+      { featureId: fid('D1'), series: { entries: [createAnchorEntry(anchorOf('d10', [d1.feature], d1.vertices), y(0), null)] } },
     ],
     settings: {
       calendarId: 'gregorian',

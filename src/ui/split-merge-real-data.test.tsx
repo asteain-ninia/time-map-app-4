@@ -42,6 +42,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
 import { createVertexReuseCheck } from '../domain/vertex-reuse';
+import { autoRepairOnLoad } from '../domain/persistence/repair';
 import { loadTmapBytes } from '../shell/io/load';
 
 const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
@@ -51,10 +52,11 @@ const dataDir =
 const realPath = join(dataDir, REAL_DATA_FILE);
 const calendar = getCalendar('gregorian');
 
+/** アプリの「開く」と同じく、下位領域の記録を下位領域ごとの歴史の錨へ揃えてから使う（B58）。 */
 function load(): DomainProject {
   const res = loadTmapBytes(realPath, new Uint8Array(readFileSync(realPath)));
   if (!res.ok) throw new Error(`load failed: ${res.reason}`);
-  return manifestToProject(res.manifest);
+  return autoRepairOnLoad(manifestToProject(res.manifest), calendar).project;
 }
 
 let counter = 0;

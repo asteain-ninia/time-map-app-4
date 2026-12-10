@@ -206,9 +206,8 @@ describe('継ぎ目をまたぐ面を遠いと読まない', () => {
 
   it('集約地物の移動でも同じ', () => {
     const root = project([
-      history('G', [
-        { year: 1000, features: [aggregate('G', ['A']), leaf('A', 4, 'G')], vertices: bodies('a', box(140, 142, 1, 3)) },
-      ]),
+      history('G', [{ year: 1000, features: [aggregate('G', ['A'])], vertices: [] }]),
+      history('A', [{ year: 1000, features: [leaf('A', 4, 'G')], vertices: bodies('a', box(140, 142, 1, 3)) }]),
       history('B', [{ year: 1500, features: [leaf('B')], vertices: seamFace }]),
     ]);
     expect(loadIssues(root)).toEqual([]);
@@ -279,7 +278,8 @@ describe('解決で共有した頂点の相手が、後の年で動く', () => {
 
   it('集約地物の移動でも同じ', () => {
     const root = project([
-      history('G', [{ year: 1000, features: [aggregate('G', ['A']), leaf('A', 4, 'G')], vertices: a() }]),
+      history('G', [{ year: 1000, features: [aggregate('G', ['A'])], vertices: [] }]),
+      history('A', [{ year: 1000, features: [leaf('A', 4, 'G')], vertices: a() }]),
       history('B', [
         { year: 1500, features: [leaf('B')], vertices: b() },
         { year: 2000, features: [leaf('B')], vertices: b2000() },

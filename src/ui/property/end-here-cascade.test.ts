@@ -30,6 +30,7 @@ import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal, type MergeIdPort
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
+  INCONSISTENCY,
   manifestToProject,
   parseManifest,
   PARSE_OUTCOME,
@@ -81,8 +82,14 @@ function flat(): DomainProject {
   );
 }
 
-function incons(root: DomainProject): string[] {
-  return checkConsistency(root, calendar).inconsistencies.map(
+/**
+ * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
+ * テスト（材料がその形）だけが渡す。
+ */
+function incons(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): string[] {
+  return checkConsistency(root, calendar)
+    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
+    .map(
     (i) => `${i.detail ?? ''}:${i.featureIds.map(String).join(',')}@${i.atTime == null ? '-' : String(i.atTime.year)}`,
   );
 }
@@ -211,12 +218,17 @@ function clearEnd(root: DomainProject, id: string, year: number): Done {
 }
 
 /** 確定の後の共通の確かめ（検査・取り消し・やり直し・開き直し）。 */
-function expectSound(before: DomainProject, done: Done, years: readonly number[]): void {
-  expect(incons(done.state)).toEqual([]);
+function expectSound(
+  before: DomainProject,
+  done: Done,
+  years: readonly number[],
+  options: { readonly besidesPlacement?: boolean } = {},
+): void {
+  expect(incons(done.state, options)).toEqual([]);
   expect(JSON.stringify(serialize(done.undo))).toBe(JSON.stringify(serialize(before)));
   expect(JSON.stringify(serialize(done.redo))).toBe(JSON.stringify(serialize(done.state)));
   const re = reopen(done.state);
-  expect(incons(re)).toEqual([]);
+  expect(incons(re, options)).toEqual([]);
   for (const year of years) {
     expect([...byId(re, year).keys()].sort()).toEqual([...byId(done.state, year).keys()].sort());
   }
@@ -303,10 +315,10 @@ describe('F4 下位領域を終わらせると、上位領域は下位領域が�
       own('A', [[0, [a.feature], a.vertices]]),
       own('R', [[2000, [r.feature], r.vertices]]),
     ]);
-    expect(incons(s)).toEqual([]);
+    expect(incons(s, { besidesPlacement: true })).toEqual([]);
 
     const done = endHere(s, 'A', 1500);
-    expectSound(s, done, [1499, 1500, 1999, 2000]);
+    expectSound(s, done, [1499, 1500, 1999, 2000], { besidesPlacement: true });
     expect(childrenAt(done.state, 'N', 1499)).toEqual(['A']);
     expect(parentAt(done.state, 'N', 1700)).toBeUndefined();
     expect(childrenAt(done.state, 'U', 1700)).toEqual(['V']);
