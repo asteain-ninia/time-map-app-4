@@ -532,6 +532,24 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(issuesAfterReload(reverse)).toEqual([]);
   });
 
+  it('付け替えた C が e と一緒に後の年に動いて、別の面情報 F に重なる: ダイアログが C と F の組をもう一度出す（黙って重なった記録を作らない）', () => {
+    // 先に D が 3000 年に e を (11,11) へ動かしてあり、C と D の間に三角の隙間がある。F は 3000 年からその隙間に居る。
+    // A を削って C も e に付け替えると、C は 3000 年に e と一緒に (11,11) へ動き、F に重なる。
+    const F = face('F', [['f0', 12, 10.2], ['f1', 16, 10.2], ['f2', 12, 10.8]]);
+    const moved = move(project([history('A', 0, A), history('C', 0, C), history('D', 0, D), history('F', 3000, F)]), D, 3000, [v('e', 11, 11)]);
+    expect(overlapsAt(moved, 3000)).toEqual([]);
+    const proposal = addProposal(B, 2000);
+    const binding = bindingFor(moved, 'pf');
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
+    const again = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: B.feature.id, adjustFeatureId: asFeatureId('A') })),
+    );
+    expect(again.status).toBe(PROCESS_STATUS.ConflictsPending);
+    if (again.status !== PROCESS_STATUS.ConflictsPending) throw new Error(again.status);
+    expect(again.conflicts.map((c) => c.id)).toEqual(['C__F']);
+  });
+
   it('d を共有する面情報が 2 つ: どちらも e に付け替える', () => {
     const C1 = face('C1', [['a1', 10, 0], ['c1', 20, 0], ['d', 10, 10]]);
     const C2 = face('C2', [['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
@@ -634,7 +652,35 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
-  it('A と C が 2500 年に d を別の座標へ動かしている: 付け替えは 2500 年の錨で止まり（吸着と同じ）、そこからは d を引く', () => {
+  it('重なりが 2500 年に終わる（B153）: 削りは 2500 年で止まり A は元の形に戻るが、d の付け替えは吸着と同じく 2500 年の錨にも及ぶ（同じ座標のまま e を引く）', () => {
+    // A は 2500 年に左上の角を (0,7) へ下げた錨を持ち、そこからは B と角 (10,10) でしか接しない。
+    const A2500 = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 7]]);
+    const aHistory: FeatureHistory = {
+      featureId: asFeatureId('A'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-A-0'), { features: [A.feature], vertices: createVertexStore(A.vertices) }),
+            timePointYear(0),
+            timePointYear(2500),
+          ),
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-A-2500'), { features: [A2500.feature], vertices: createVertexStore(A2500.vertices) }),
+            timePointYear(2500),
+          ),
+        ],
+      },
+    };
+    const after = trimA(project([aHistory, history('C', 0, C), history('D', 0, D)]));
+    expect(startsOf(after, 'A')).toEqual([0, 2000, 2500]);
+    expect(citedAt(after, 'A', 2500)).toEqual(['a0@0,0', 'a1@10,0', 'e@10,10', 'a3@0,7']);
+    expect(citedAt(after, 'C', 2500)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'e@10,10']);
+    expect(after.snapMarks).toEqual([MARK]);
+    for (const year of [2000, 2500]) expect(overlapsAt(after, year)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('A と C が 2500 年に d を別の座標へ動かしている:付け替えは 2500 年の錨で止まり（吸着と同じ）、そこからは d を引く', () => {
     const A2500 = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 9], ['a3', 0, 10]]);
     const moved = move(base(), A2500, 2500, [v('d', 10, 9)]);
     expect(citedAt(moved, 'C', 2500)).toContain('d@10,9');

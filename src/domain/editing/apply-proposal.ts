@@ -3243,8 +3243,8 @@ function resolveShareLanding(
  * 先の体は吸着した時の座標のままにしておき、確定の最後の {@link followVertexTracksAcross} がその年から
  * 先を吸着先の動いた座標に揃える（所有者の裁定 2026-11-08: その年から先も一緒に動く）。
  *
- * 付け替えるのは `repoints` が選ぶ地物だけで、潰れ（FR-32）もその地物だけで見る。選ばない地物だけが掴んだ頂点を
- * 引く錨は「動いた」ではないので触らず先へ進む。
+ * 付け替えるのは `repoints` が選ぶ地物だけで、潰れ（FR-32）もその地物だけで見る。打ち切る条件を通ったうえで、
+ * 選ぶ地物が掴んだ頂点を引いていない錨は、書き換えずに先へ進む。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
@@ -3261,9 +3261,9 @@ function carryShareIntoLaterAnchors(
   const rewrite = (snapshot: AnchorSnapshot): AnchorSnapshot | null | typeof STOP_CARRYING => {
     const body = getVertex(snapshot.vertices, dragged);
     if (body === undefined) return null;
-    if (!snapshot.features.some((f) => repoints(f) && featureReferences(f, dragged))) return null;
     if (!quantizedEqual(body.coordinate, targetBody.coordinate)) return STOP_CARRYING;
     if (snapshot.features.some((f) => repoints(f) && collapsesOnRepoint(f, dragged, target))) return STOP_CARRYING;
+    if (!snapshot.features.some((f) => repoints(f) && featureReferences(f, dragged))) return null;
     const features = snapshot.features.map((f) => (repoints(f) ? repointThroughRemap(f, remap) : f));
     return createAnchorSnapshot(features, remapVertexStore(snapshot.vertices, [targetBody], features));
   };
