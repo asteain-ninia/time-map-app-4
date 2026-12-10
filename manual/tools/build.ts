@@ -9,7 +9,8 @@
 //   錨 1 つ。集約地物は、下位領域の始まり・終わりの年ごとに錨を分け、各錨の下位領域の一覧をその年に居る
 //   下位領域にする。
 // - 色: 面は自動配色の計画（`computeColorPlan`）でパレットの色にする（パレットに無い色だと、後の年で何かを
-//   消したときに塗り直されて錨が増える。現状.md の B178）。
+//   消したときに塗り直されて錨が増える。現状.md の B178）。自動配色は同じ上位領域の下の隣だけを塗り分けるので、
+//   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。
 // - プロジェクトの土台: 新規作成と同じ `buildEmptyProject`。下絵はベースマップの差し替えと同じ参照
 //   （`assets/basemap.img`）にする。プリセットの参照のままだと出界図が映る。
 //
@@ -380,7 +381,12 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
     const b = built.get(f.id)!;
     let feature = b.feature;
     const p = plan.get(feature.id);
-    if (p !== undefined) feature = { ...feature, color: createColorInfo(true, p.fillColor, p.selectedColor, BORDER_COLOR) };
+    if (f.kind === 'area' && f.colorIndex !== undefined) {
+      const fill = colorAtIndex(DEFAULT_PALETTE, f.colorIndex);
+      feature = { ...feature, color: createColorInfo(true, fill, deriveSelectedColor(fill), BORDER_COLOR) };
+    } else if (p !== undefined) {
+      feature = { ...feature, color: createColorInfo(true, p.fillColor, p.selectedColor, BORDER_COLOR) };
+    }
     const end = f.to === undefined ? null : timePointYear(f.to);
     if (feature.kind === FEATURE_KIND.Aggregate) {
       // 集約地物は、下位領域の顔ぶれが変わる年ごとに錨を分ける（錨に載る下位領域の一覧が、その年に居る
