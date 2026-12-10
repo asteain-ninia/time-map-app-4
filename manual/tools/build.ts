@@ -15,6 +15,9 @@
 //   定義では名指ししない。
 // - プロジェクトの土台: 新規作成と同じ `buildEmptyProject`。下絵はベースマップの差し替えと同じ参照
 //   （`assets/basemap.img`）にする。プリセットの参照のままだと出界図が映る。
+// - 測地の値: 見本は地球の地図なので、赤道長と扁平率を名指しして書く（`EARTH_EQUATOR_LENGTH_KM`・
+//   `EARTH_FLATTENING`。新規作成の既定を継がない）。置き場は画面の設定と同じ 1 か所（保存ファイルの
+//   `ui.project`）。
 //
 // 断る形（例外を投げる）: 自分と交わる輪・長さ 0 の辺（アプリの読み込みの検査は見ない。B323）、1 本の輪が同じ
 // 頂点を 2 回引く形、集合演算が断った形。隣との境の食い違い（T 字の継ぎ目など）は topology.ts が見る。
@@ -72,6 +75,13 @@ import { linesOf, pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, t
  * 地図の上で 1 m ほどの隙間になる。
  */
 export const FULL_WRAP_NUDGE_DEG = 1e-5;
+
+/**
+ * 見本の測地の値（地球）。アプリは面積・長さをこの値の楕円体の上で測る（扁平率 0 なので球）。見本の
+ * 定義や筋書きに書いた面積・長さは、この値で出た数。
+ */
+export const EARTH_EQUATOR_LENGTH_KM = 40075;
+export const EARTH_FLATTENING = 0;
 
 /** 面の線の色（追加の道具の既定と同じ。`src/ui/add/AddPropertyForm.tsx`）。 */
 const BORDER_COLOR = '#0d47a1';
@@ -454,6 +464,8 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
       project: {
         ...ui.project,
         projectName: def.projectName,
+        equatorLengthKm: EARTH_EQUATOR_LENGTH_KM,
+        flattening: EARTH_FLATTENING,
         timelineMinYear: def.timeline.min,
         timelineMaxYear: def.timeline.max,
       },

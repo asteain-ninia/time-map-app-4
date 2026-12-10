@@ -6,7 +6,7 @@ import { serialize, type DomainProject } from '../../src/domain/persistence/inde
 import { createVertex, createVertexStore } from '../../src/domain/vertex';
 import { buildTmap } from '../../src/shell/io/tmap';
 
-import { buildSampleProject, SampleBuildError } from './build';
+import { buildSampleProject, EARTH_EQUATOR_LENGTH_KM, EARTH_FLATTENING, SampleBuildError } from './build';
 import { parseSampleDefinition } from './definition';
 import type { GeoJsonCollection, GeoJsonFeature } from './geojson';
 import { checkSampleTopology, TOPOLOGY_PROBLEM } from './topology';
@@ -94,6 +94,16 @@ describe('見本の生成器', () => {
     expect(report).toMatchObject({ ok: true, recordsOutsideOwnSeries: 0, autoRealigned: 0, roundTripEqual: true, basemap: 'ok' });
     expect(report.inconsistencies).toEqual([]);
     expect(report.topology).toEqual([]);
+  });
+
+  it('測地の値は地球の値を画面の設定と同じ 1 か所（ui.project）にだけ書く', () => {
+    const { project } = buildSampleProject(def([area('a', ['A'])]), { s: TWO });
+    expect(project.uiSettings?.project).toMatchObject({ equatorLengthKm: 40075, flattening: 0 });
+    expect([EARTH_EQUATOR_LENGTH_KM, EARTH_FLATTENING]).toEqual([40075, 0]);
+    // 保存ファイルのほかの場所に、赤道長や扁平率の写しを書かない（現状.md の B326）。
+    const { ui, ...rest } = JSON.parse(JSON.stringify(serialize(project))) as { ui: { project: Record<string, unknown> } };
+    expect(ui.project).toMatchObject({ equatorLengthKm: 40075, flattening: 0 });
+    expect(JSON.stringify(rest)).not.toMatch(/"(geo|equatorKm|equatorLengthKm|flattening)"/);
   });
 
   it('複数の元の和を 1 つの面にし、集合演算が消した一直線上の点を挿し直して隣と共有する', () => {
