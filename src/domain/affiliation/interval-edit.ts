@@ -751,6 +751,52 @@ function childPresenceSplit(
   return { empty, withChildren };
 }
 
+/** 自分の系列 `series` で、`featureId` が集約地物として居る区間（隣り合う区間はつなぐ）。 */
+function aggregateIntervalsOf(series: AnchorSeries, featureId: FeatureId, calendar: Calendar): readonly TimeInterval[] {
+  const out: TimeInterval[] = [];
+  series.entries.forEach((entry, i) => {
+    if (!entry.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate)) return;
+    const end = effectiveEnd(series.entries, i, calendar);
+    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+    out.push({ start: entry.start, end });
+  });
+  return mergeIntervals(out, calendar);
+}
+
+/**
+ * 存続期間の編集で、集約地物 `featureId` の歴史の錨が、編集の前には集約地物として居なかった年（末端地物の期間・
+ * 居なかった年）へ広がり、そこに下位領域が 1 件も居ない区間（B74 の直し残し 6-d）。`before` は編集の前の記録、
+ * `after` は延ばした期間を末端地物にした（B74 の段の）後の記録。
+ *
+ * 居る区間が増えた分（`gained`）は B74 の段が末端地物にするか断るので、ここに残るのは、同じ地物が末端地物として居た
+ * 年へ集約地物の歴史の錨が広がった形（開始年を末端地物の期間へ前へ動かす・末端地物の歴史の錨を消す・その開始年を
+ * 後ろへ動かす・集約地物の歴史の錨を末端地物の歴史の錨より後ろへ動かす）と、集約地物の歴史の錨を末端地物の歴史の錨
+ * より前へ動かして、下位領域の居る年が無くなった形（B74 の段は、下位領域が一度も居ない集約地物を対象にしない）。
+ * 所有者の答え（2026-12-10）では、下位領域の居ない年は末端地物であり、下位領域ができた年から集約地物なので、
+ * 編集の結果をそのまま確定すると、下位領域の無い集約地物（`aggregate-no-children`）と、書かれた一覧の下位領域が
+ * その年に居ない食い違い（`child-parent-mismatch`）が残る。
+ *
+ * 編集の前に下位領域を一度も持たない集約地物は対象にしない（`emptyAggregateIntervals` と同じく、そもそも直す元の形が無い）。
+ */
+function aggregateWidenedWithoutChildren(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  featureId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const ownBefore = before.find((h) => h.featureId === featureId);
+  const ownAfter = after.find((h) => h.featureId === featureId);
+  if (ownBefore === undefined || ownAfter === undefined) return [];
+  if (childPresenceSplit(before, featureId, calendar).withChildren.length === 0) return [];
+  const widened = subtractIntervals(
+    aggregateIntervalsOf(ownAfter.series, featureId, calendar),
+    aggregateIntervalsOf(ownBefore.series, featureId, calendar),
+    calendar,
+  );
+  if (widened.length === 0) return [];
+  return intersectIntervals(widened, childPresenceSplit(after, featureId, calendar).empty, calendar);
+}
+
 /**
  * **編集で後ろ側が空になった集約地物**（増分 7 の手直し 3 回目 1-1・4 回目 #1 / 締め C）: 途切れずに続く
  * 記録ごとに、その続きの終わりまで子が 0 件の後ろ側 [Y, 続きの終わり) を返す。ただし **編集の前
@@ -1230,6 +1276,8 @@ export interface EditFeatureIntervalOptions {
  *
  * 編集した地物が集約地物で、延ばした期間（開始を前へ動かした分も、終わりを外す・後ろへ延ばした分も）に下位領域の
  * 居ない区間ができるなら、その区間を末端地物にする（B74。`aggregate-leaf-period.ts`。写せなければ断る）。
+ * 集約地物の歴史の錨が、同じ地物が集約地物ではなかった年（末端地物の期間など）へ広がり、そこに下位領域が居ないなら
+ * 断る（`aggregateWithoutChildren`。B74 の直し残し 6-d）。
  *
  * そのあと、子の並びを揃えた集約地物のうち **後ろ側の子が 0 件になったもの**を、その年から
  * 終わらせる（1-1。削除・所属変更の「下位領域を全て失うので自動で消える」と同じ規則を、
@@ -1301,7 +1349,14 @@ export function editFeatureInterval(
       leafPeriods.push(made.leafPeriod);
     }
   }
-  if (isAggregate) queue.push(featureId);
+  // **同じ地物が末端地物として居た年へ、集約地物の歴史の錨を広げる編集は断る**（B74 の直し残し 6-d）。居る区間は
+  // 増えないので上の段を通らず、下位領域の無い集約地物が残る。下位領域の無い年は末端地物のまま、という所有者の答えに
+  // 合わせ、編集を断って最初の年を言う（`aggregateWidenedWithoutChildren`）。
+  if (isAggregate) {
+    const bare = aggregateWidenedWithoutChildren(histories, base, featureId, calendar);
+    if (bare[0] !== undefined) return { ok: false, reason: { code: 'aggregateWithoutChildren', from: bare[0].start } };
+    queue.push(featureId);
+  }
   const ended = endEmptiedTails(base, queue, calendar, histories);
   for (const c of ended.cascaded) {
     if (c.featureId !== featureId && !cutIds.includes(c.featureId)) cutIds.push(c.featureId);
