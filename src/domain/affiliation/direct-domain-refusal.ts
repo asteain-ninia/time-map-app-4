@@ -1,8 +1,9 @@
-// 所属変更の確定が、**後の年の形から直轄領を作れない**ときに投げる断り。
+// 所属変更の確定と、合体（結合）の確定が、**行き先の形から直轄領を作れない**ときに投げる断り。
 //
 // 行き先が形を持つ末端なら、確定は行き先を「子を持つ全部の年」で集約地物 ＋ 直轄領に作り替える
-// （`editing/apply-proposal.ts` の手順 3c。`promotion/materialize-over-time.ts`）。確定の年の形は提案の
-// 段（`affiliation/proposal.ts`）が先に確かめて専用の文で断るが、後の年の形はここで初めて見る。
+// （`editing/apply-proposal.ts` の `materializeDestinationDirectDomain`。`promotion/materialize-over-time.ts`）。
+// 所属変更では、確定の年の形は提案の段（`affiliation/proposal.ts`）が先に確かめて専用の文で断るが、後の年の形は
+// ここで初めて見る。合体（結合）の結果地物の置き場（B249・B250）は、確定の年の形もここで初めて見る。
 // 作れない年が 1 つでもあれば確定させない（形を持ったまま子を持つ末端を黙って残さない）。
 //
 // 確定の口（`applyProposal`）は値を返す約束で断りを返せないので、この型を投げ、画面の側の守り
@@ -10,6 +11,7 @@
 // ほかの例外は今までどおり「内部エラー」の断りになる。
 
 import { featureDisplayName } from '../feature';
+import { MSG_AFFILIATION_COMMAND_LABEL } from './messages';
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
 import type { DirectDomainOverTimeFailure } from '../promotion/materialize-over-time';
@@ -30,6 +32,8 @@ export class AffiliationDirectDomainError extends Error {
    * （B198。文はこの原因と直し方を言う）。
    */
   readonly midEdge: { readonly vertexOwnerName: string; readonly edgeOwnerName: string } | undefined;
+  /** 確定しなかった操作の名前（コマンドの名前。断りの文に入れる。所属変更か結合）。 */
+  readonly operation: string;
 
   constructor(
     featureId: FeatureId,
@@ -37,6 +41,7 @@ export class AffiliationDirectDomainError extends Error {
     at: TimePoint,
     stage: DirectDomainOverTimeFailure['stage'],
     contact?: MidEdgeContact,
+    operation: string = MSG_AFFILIATION_COMMAND_LABEL,
   ) {
     super(
       `U44: affiliation could not materialize the direct domain of ${idToString(featureId)} at ${JSON.stringify(at)} (${stage})`,
@@ -46,6 +51,7 @@ export class AffiliationDirectDomainError extends Error {
     this.featureName = featureName;
     this.at = at;
     this.stage = stage;
+    this.operation = operation;
     this.midEdge =
       contact === undefined
         ? undefined

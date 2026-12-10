@@ -7,6 +7,9 @@
 //   (2) the プロパティ inheritance source: 結合対象のいずれかを引き継ぐ (per
 //       `propertyInheritCandidates`) / 新規入力 (`propertyNew`);
 //   (3) 結合で消える地物に後の年の錨があるとき、その一覧と扱い（B218。`merge-later-anchors-notice.ts`）。
+// 結果地物の上位領域に形を持つ末端地物を選ぶと、確定はそれを集約地物 ＋ 直轄領に作り替える（B249）ので、所属変更の
+// 板と同じ文でそう予告し、所属変更の板と同じ「分け残し（直轄領）の名前」の欄を出す（`directDomainPreview`。ホストが
+// 渡す。欄と文は `ui/reparent/DirectDomainNameField.tsx` の 1 か所。所有者の答え 2026-12-10）。
 // On 確定 it assembles the chosen {@link ParentDecision} + {@link PropertyDecision} and
 // hands them back; the seeded defaults (親なし + inherit-first) reproduce the prior
 // hardcoded behaviour so a plain 確定 still merges (FR-52 既定値).
@@ -37,6 +40,13 @@ import {
   type PropertyDecision,
 } from '../../domain/merge/index';
 import type { FeatureId } from '../../domain/ids';
+
+import type { DirectDomainPreview } from '../../domain/affiliation/preview';
+import {
+  DirectDomainNameField,
+  directDomainNameOverrideOf,
+  directDomainPreviewLine,
+} from '../reparent/DirectDomainNameField';
 
 import { MERGE_OPTIONS_STRINGS } from './strings';
 
@@ -70,6 +80,7 @@ export interface MergeOptionsDialogProps {
     parentDecision: ParentDecision,
     propertyDecision: PropertyDecision,
     laterAnchors: MergeLaterAnchors,
+    options: { readonly directDomainNameOverride?: string },
   ) => void;
   /**
    * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。
@@ -85,6 +96,12 @@ export interface MergeOptionsDialogProps {
     gainingParentId: FeatureId | undefined,
     laterAnchors: MergeLaterAnchors,
   ) => readonly string[];
+  /**
+   * 結果地物を下位領域に得る既にある地物（`mergeGainingParentId`）が形を持つ末端地物なら、確定がそれを集約地物と
+   * 直轄領に作り替える見込み（B249。所属変更の板と同じ `previewDirectDomain`）。作り替えないなら null。ホストが渡す。
+   * null でなければ、予告の文と直轄領の名前の欄を出す。
+   */
+  readonly directDomainPreview?: (gainingParentId: FeatureId) => DirectDomainPreview | null;
   /**
    * 結合で消える地物の後の年の錨の一覧の行（B218。`mergeLaterAnchorLines`）。空なら欄ごと出さない。
    */
@@ -172,10 +189,24 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     [emptiedNotice, gainingParentId, laterAnchors],
   );
 
+  const directDomainPreviewOf = props.directDomainPreview;
+  const directDomain = useMemo<DirectDomainPreview | null>(
+    () => (gainingParentId === undefined ? null : (directDomainPreviewOf?.(gainingParentId) ?? null)),
+    [directDomainPreviewOf, gainingParentId],
+  );
+  /** 分け残しの名前の上書き（空＝既定の名前を使う。所属変更の板と同じ）。 */
+  const [directDomainName, setDirectDomainName] = useState('');
+
   const confirm = useCallback(() => {
     if (!canConfirm || propertyDecision === null) return;
-    onConfirm(parentDecision, propertyDecision, laterAnchors);
-  }, [canConfirm, parentDecision, propertyDecision, laterAnchors, onConfirm]);
+    // 欄が出ていないとき（置き場が末端地物でない）は、前に入れた名前を渡さない。
+    onConfirm(
+      parentDecision,
+      propertyDecision,
+      laterAnchors,
+      directDomain === null ? {} : directDomainNameOverrideOf(directDomainName),
+    );
+  }, [canConfirm, parentDecision, propertyDecision, laterAnchors, onConfirm, directDomain, directDomainName]);
 
   return (
     <div className="merge-options-root" data-testid="merge-options-modal-root">
@@ -274,12 +305,32 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               onChange={(e) => setNewParentName(e.target.value)}
             />
           )}
+          {directDomain !== null && (
+            <p className="merge-options-dialog__hint" data-testid="merge-direct-domain-notice">
+              {directDomainPreviewLine(directDomain, directDomainName)}
+            </p>
+          )}
           {emptiedLines.map((line) => (
             <p key={line} className="merge-options-dialog__hint" data-testid="merge-emptied-notice">
               {line}
             </p>
           ))}
         </fieldset>
+
+        {/* 分け残し（直轄領）の名前 — 確定前に上書きできる（G-4 / FR-37 must。所属変更の板と同じ欄）。 */}
+        {directDomain !== null && (
+          <DirectDomainNameField
+            preview={directDomain}
+            value={directDomainName}
+            onChange={setDirectDomainName}
+            classNames={{
+              section: 'merge-options-dialog__section',
+              note: 'merge-options-dialog__hint',
+              text: 'merge-options-dialog__text',
+            }}
+            testIds={{ section: 'merge-direct-domain', input: 'merge-direct-domain-name' }}
+          />
+        )}
 
         {/* --- プロパティ (property) — the FR-52 2 択 ------------------------- */}
         <fieldset

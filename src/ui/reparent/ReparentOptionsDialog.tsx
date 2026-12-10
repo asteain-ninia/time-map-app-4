@@ -36,6 +36,7 @@ import { featureDisplayName, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import type { FeatureId } from '../../domain/ids';
 
+import { DirectDomainNameField, directDomainNameOverrideOf, directDomainPreviewLine } from './DirectDomainNameField';
 import { ParentTreePicker } from './ParentTreePicker';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 
@@ -284,20 +285,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       );
     }
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
-    if (directDomain !== null) {
-      const typed = directDomainName.trim();
-      if (!directDomain.reused) {
-        lines.push(
-          REPARENT_STRINGS.previewDirectDomain(directDomain.ownerName, typed === '' ? directDomain.defaultName : typed),
-        );
-      } else if (typed === '' || typed === directDomain.defaultName) {
-        lines.push(REPARENT_STRINGS.previewDirectDomainReuse(directDomain.ownerName, directDomain.defaultName));
-      } else {
-        lines.push(
-          REPARENT_STRINGS.previewDirectDomainReuseRename(directDomain.ownerName, directDomain.defaultName, typed),
-        );
-      }
-    }
+    if (directDomain !== null) lines.push(directDomainPreviewLine(directDomain, directDomainName));
     // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。元の上位領域は
     // その年の実効の上位領域で数える（その年に存在しない上位領域には記録が増えない。B191）。
     const present = new Set<FeatureId>(features.map((f) => f.id));
@@ -350,10 +338,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const confirm = useCallback(() => {
     if (decision === null || plan.leafIds.length === 0 || committing) return;
     if (ineligibleLine !== null) return;
-    onConfirm(
-      decision,
-      directDomainName.trim() === '' ? {} : { directDomainNameOverride: directDomainName.trim() },
-    );
+    onConfirm(decision, directDomainNameOverrideOf(directDomainName));
   }, [decision, plan.leafIds.length, committing, onConfirm, directDomainName, ineligibleLine]);
 
   return (
@@ -499,26 +484,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
         {/* 分け残し（直轄領）の名前 — 確定前に上書きできる（G-4 / FR-37 must）。 */}
         {directDomain !== null && (
-          <fieldset
-            className="reparent-options-dialog__section"
-            data-testid="reparent-direct-domain"
-          >
-            <legend>{REPARENT_STRINGS.directDomainHeading}</legend>
-            <p className="reparent-options-dialog__note">
-              {directDomain.reused
-                ? REPARENT_STRINGS.directDomainReuseNotice(directDomain.ownerName, directDomain.defaultName)
-                : REPARENT_STRINGS.directDomainNotice(directDomain.ownerName)}
-            </p>
-            <input
-              type="text"
-              className="reparent-options-dialog__text"
-              data-testid="reparent-direct-domain-name"
-              aria-label={REPARENT_STRINGS.directDomainNameLabel}
-              placeholder={directDomain.defaultName}
-              value={directDomainName}
-              onChange={(e) => setDirectDomainName(e.target.value)}
-            />
-          </fieldset>
+          <DirectDomainNameField
+            preview={directDomain}
+            value={directDomainName}
+            onChange={setDirectDomainName}
+            classNames={{
+              section: 'reparent-options-dialog__section',
+              note: 'reparent-options-dialog__note',
+              text: 'reparent-options-dialog__text',
+            }}
+            testIds={{ section: 'reparent-direct-domain', input: 'reparent-direct-domain-name' }}
+          />
         )}
 
         <ul className="reparent-options-dialog__preview" data-testid="reparent-preview">
