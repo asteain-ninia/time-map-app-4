@@ -1211,14 +1211,15 @@ function applyResolutionAt(
     }
     return work;
   };
-  // B310 の判定（`trimAt` の注記）。戻さずに削り直しても輪が壊れるなら、壊れたのは戻した頂点のせいではないので、
-  // 元の結果を返す（面の追加では形の関門が断る）。
+  // B310 の判定（`trimAt` の注記）。削った結果の輪が壊れていて、後の年に滑る戻した頂点があるなら、それを戻さずに
+  // 削り直した結果を返す（仮決定 9: その頂点はどの年でも共有しない）。削り直しても別の理由で輪が壊れるときも同じ。
+  // 戻すと、その別の壊れに折り返しが重なって記録に入る（存続期間の編集の確定には輪の形の関門が無い。B322）。
+  // 面の追加では、どちらでも形の関門が断る。削り直しができない（面が崩れる）ときだけ、元の結果を返す。
   return (state, conflict, resolution) => {
     const sliding = new Set<VertexId>();
     const work = resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding);
     if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
-    const again = resolveWith(state, conflict, resolution, sliding);
-    return again === undefined || breaksTrimmedRings(state, again) ? work : again;
+    return resolveWith(state, conflict, resolution, sliding) ?? work;
   };
 }
 

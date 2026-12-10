@@ -8,7 +8,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { liftGuestsOf } from '../affiliation/own-series';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -40,8 +40,9 @@ function outcome(build: () => readonly FeatureHistory[] | null): string {
   }
 }
 
+/** 入口（`deleteFeatureFromHistories`）と同じ下ごしらえ: 対象の錨の居候を自分の系列へ移す。 */
 function prepare(histories: readonly FeatureHistory[], target: FeatureId): readonly FeatureHistory[] {
-  return materializeOwnSeries(histories, residentFeatureIds(histories, target), calendar).histories;
+  return liftGuestsOf(histories, [target], calendar);
 }
 
 /** 全系列を束に載せた結果（絞る前の動き）。 */

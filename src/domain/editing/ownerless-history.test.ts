@@ -65,6 +65,16 @@ describe('seriesCarriesOwner / withoutOwnerlessHistory（持ち主の居ない�
     expect(out[0]!.series.entries.map((e) => e.anchor.snapshot.features.map((f) => String(f.id)))).toEqual([['C']]);
   });
 
+  it('自分の系列を持つ居候（B238 の形）は、その記録を自分の系列へまとめてから落とす', () => {
+    // C の自分の系列は 0〜1200 年。1200 年からの C の記録は、持ち主の居ない P の歴史の錨にだけある。
+    const own = history('C', [[0, [leaf('C')]]]);
+    const ended = { ...own.series.entries[0]!, end: timePointYear(1200) };
+    const histories = [history('P', [[1000, []], [1200, [leaf('C')]]]), { featureId: own.featureId, series: { entries: [ended] } }];
+    const out = withoutOwnerlessHistory(histories, asFeatureId('P'), calendar);
+    expect(out.map((h) => String(h.featureId))).toEqual(['C']);
+    expect(out[0]!.series.entries.map((e) => e.start.year)).toEqual([0, 1200]);
+  });
+
   it('歴史が無ければ、そのまま', () => {
     const histories = [history('B', [[1000, [leaf('B')]]])];
     expect(withoutOwnerlessHistory(histories, asFeatureId('A'), calendar)).toBe(histories);

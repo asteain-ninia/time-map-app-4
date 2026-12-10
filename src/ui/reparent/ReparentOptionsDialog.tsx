@@ -36,7 +36,12 @@ import { featureDisplayName, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import type { FeatureId } from '../../domain/ids';
 
-import { DirectDomainNameField, directDomainNameOverrideOf, directDomainPreviewLine } from './DirectDomainNameField';
+import {
+  DirectDomainNameField,
+  directDomainNameOverrideOf,
+  directDomainPreviewLine,
+  useDirectDomainName,
+} from './DirectDomainNameField';
 import { ParentTreePicker } from './ParentTreePicker';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 
@@ -128,8 +133,6 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const [newKindLabel, setNewKindLabel] = useState('');
   const [terminalTop, setTerminalTop] = useState(true);
   const [terminalParentId, setTerminalParentId] = useState<FeatureId | null>(null);
-  /** 分け残しの名前の上書き（空＝既定名称を使う）。 */
-  const [directDomainName, setDirectDomainName] = useState('');
 
   // **外から来た枝の要求に追従する**（反証 1-6）。旧版は `initialChoice` を
   // `useState` の初期値にしか使っていなかったので、板が開いたまま素性欄の別のボタンを
@@ -194,6 +197,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           ),
     [features, decision, reusedNameOf, plan.leafIds],
   );
+  /** 分け残しの名前の上書き（空＝既定名称を使う。親を選び直すと空に戻る）。 */
+  const [directDomainName, setDirectDomainName] = useDirectDomainName(directDomain);
 
   /**
    * この操作で **子を全部失って自動で消える集約地物**（FR-35 の連鎖消滅。反証 2-4）。

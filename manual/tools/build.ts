@@ -10,7 +10,9 @@
 //   下位領域にする。
 // - 色: 面は自動配色の計画（`computeColorPlan`）でパレットの色にする（パレットに無い色だと、後の年で何かを
 //   消したときに塗り直されて錨が増える。現状.md の B178）。自動配色は同じ上位領域の下の隣だけを塗り分けるので、
-//   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。
+//   定義の `colorIndex` でパレットの何番目かを名指しできる（係争地の両側を塗り分けるため）。線情報と点情報は
+//   全部決まった色（`LINE_POINT_FILL_COLOR` と `LINE_POINT_SELECTED_COLOR`。下絵のどの色からも浮く色）で、
+//   定義では名指ししない。
 // - プロジェクトの土台: 新規作成と同じ `buildEmptyProject`。下絵はベースマップの差し替えと同じ参照
 //   （`assets/basemap.img`）にする。プリセットの参照のままだと出界図が映る。
 //
@@ -75,6 +77,19 @@ export const FULL_WRAP_NUDGE_DEG = 1e-5;
 const BORDER_COLOR = '#0d47a1';
 /** 集約地物の色（所属変更で新しい上位領域を作るときの既定と同じ。`src/domain/affiliation/proposal.ts`）。 */
 const AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '#666666');
+
+/**
+ * 線情報と点情報の色（マゼンタ）。アプリは線と点を、塗りの色（選んでいる間は選択中の色）1 色で描き、
+ * 文字も同じ色で書く。下絵（`manual/basemap/style.json` の海と第一〜第五分高面）のどの色からも浮く色にする。
+ * 面のパレットの色は使わない（1 色目の #4e79a7 は海の #556fb5 とほとんど同じで、線と点が消える）。
+ * 選んでいる間の色（シアン。描画の予備の選択色と同じ）は、アプリの規則（`deriveSelectedColor`）で導かずに
+ * 決める。導くと #ff5cff になり、選ぶ前と見分けにくい（CIEDE2000 で 6.4）。
+ * 下絵の 6 色との差と、選ぶ前と選んでいる間の差（どれも CIEDE2000 で 25 以上）は line-point-color.test.ts が
+ * 確かめる。
+ */
+export const LINE_POINT_FILL_COLOR = '#ff00ff';
+export const LINE_POINT_SELECTED_COLOR = '#00e5ff';
+const LINE_POINT_COLOR: ColorInfo = createColorInfo(true, LINE_POINT_FILL_COLOR, LINE_POINT_SELECTED_COLOR, BORDER_COLOR);
 
 /** 組み立ての途中で起きたこと（断るほどではないが、報告に出すもの）。 */
 export interface BuildLog {
@@ -323,7 +338,8 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
   const built = new Map<string, { feature: Feature; vertices: Vertex[] }>();
 
   const attrs = (f: SampleFeature) => createBasicAttributes(f.name, f.from, f.to ?? DECORATIVE_OPEN_END_YEAR);
-  const placeholder = createColorInfo(true, colorAtIndex(DEFAULT_PALETTE, 0), deriveSelectedColor(colorAtIndex(DEFAULT_PALETTE, 0)), BORDER_COLOR);
+  // 面の仮の色（下で自動配色の計画か `colorIndex` の色に置き換える）。
+  const areaPlaceholder = createColorInfo(true, colorAtIndex(DEFAULT_PALETTE, 0), deriveSelectedColor(colorAtIndex(DEFAULT_PALETTE, 0)), BORDER_COLOR);
 
   for (const f of def.features) {
     const id = asFeatureId(f.id);
@@ -348,7 +364,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
         }
         vertices = [...shape.vertices];
         areaVertices.push(...vertices);
-        feature = createLeafFeature(id, attrs(f), placeholder, shape.shape);
+        feature = createLeafFeature(id, attrs(f), areaPlaceholder, shape.shape);
         break;
       }
       case 'point': {
@@ -363,7 +379,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
         }
         const v = createVertex(ids.nextVertexId(), storedCoordinate(toCoord(lonLat)));
         vertices = [v];
-        feature = createPointFeature(id, attrs(f), placeholder, v.id);
+        feature = createPointFeature(id, attrs(f), LINE_POINT_COLOR, v.id);
         break;
       }
       case 'line': {
@@ -382,7 +398,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
           vids.push(v.id);
           vertices.push(v);
         }
-        feature = createLineFeature(id, attrs(f), placeholder, vids);
+        feature = createLineFeature(id, attrs(f), LINE_POINT_COLOR, vids);
         break;
       }
     }
