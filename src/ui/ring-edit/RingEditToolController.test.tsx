@@ -871,6 +871,28 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     h.unmount();
   });
 
+  it('止まった間は、カーソルを追う辺と仮の頂点を地図に残さない（確定のボタンへ向かって地図を出た所）', () => {
+    const h = mountRing(conflictsPendingOutcome);
+    activateRing(h.store);
+    selectTargetFace();
+    clickInput(1, 1);
+    clickInput(3, 1);
+    clickInput(3, 3);
+    clickInput(1, 3);
+    const placedOnly = h.drawSink.batches[h.drawSink.batches.length - 1]!;
+    const layer = screen.getByTestId('ring-edit-input-layer');
+    fireEvent.pointerMove(layer, { clientX: 97, clientY: -13 });
+    // 確定の前は、置いた形にカーソルへの辺と仮の頂点が足されている。
+    expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBeGreaterThan(placedOnly);
+    fireEvent.click(screen.getByTestId('ring-edit-confirm'));
+    expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe('conflict-paused');
+    expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBe(placedOnly);
+    // 止まっている間にポインタが地図を通っても、下見は戻らない。
+    fireEvent.pointerMove(layer, { clientX: 2, clientY: 2 });
+    expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBe(placedOnly);
+    h.unmount();
+  });
+
   it('消す側で止まっても、やめ方は同じ', () => {
     const h = mountRing(conflictsPendingOutcome);
     activateRing(h.store);

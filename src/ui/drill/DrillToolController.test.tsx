@@ -290,6 +290,24 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     h.unmount();
   });
 
+  it('確定したあとは、カーソルを追う辺と仮の頂点を地図に残さない（確定のボタンへ向かって地図を出た所）', () => {
+    const h = mountDrill();
+    activateDrill(h.store);
+    selectAndDrawRegion();
+    const placedOnly = h.drawSink.batches[h.drawSink.batches.length - 1]!;
+    const layer = screen.getByTestId('drill-input-layer');
+    fireEvent.pointerMove(layer, { clientX: 97, clientY: -13 });
+    // 確定の前は、置いた形にカーソルへの辺と仮の頂点が足されている。
+    expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBeGreaterThan(placedOnly);
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    expect(screen.getByTestId('drill-props')).toBeInTheDocument();
+    expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBe(placedOnly);
+    // 名前を入れている間にポインタが地図を通っても、下見は戻らない。
+    fireEvent.pointerMove(layer, { clientX: 2, clientY: 2 });
+    expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBe(placedOnly);
+    h.unmount();
+  });
+
   it('confirm region opens the新地物プロパティ form; save drives U13 with a 2-feature DrillSnapshot', () => {
     const h = mountDrill();
     activateDrill(h.store);

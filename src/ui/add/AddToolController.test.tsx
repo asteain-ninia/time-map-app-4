@@ -50,9 +50,15 @@ import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 
+import { DEFAULT_ADD_STYLE } from '../../render/add-batch';
 import { AddDraftForm } from './AddPropertyForm';
 import { AddDraftStore } from './add-draft-store';
-import { AddToolController, type AddDrawSink, type ScreenToWorld } from './AddToolController';
+import {
+  AddToolController,
+  type AddDrawSink,
+  type AddToolControllerProps,
+  type ScreenToWorld,
+} from './AddToolController';
 
 import { ADD_PHASE } from './useAddTool';
 
@@ -119,6 +125,8 @@ function mountApp(
     readonly onModalChange?: (open: boolean) => void;
     /** 保存を遅らせる口（既定は同期）。 */
     readonly commitScheduler?: (run: () => void) => void;
+    /** 既存の頂点への吸着の当たり判定（既定は無し）。 */
+    readonly resolveProximity?: AddToolControllerProps<S>['resolveProximity'];
   } = {},
 ): Harness {
   const store = createSessionStore<S>({
@@ -179,6 +187,7 @@ function mountApp(
           {...(extra.onDraftLost ? { onDraftLost: extra.onDraftLost } : {})}
           {...(extra.onFocusSelection ? { onFocusSelection: extra.onFocusSelection } : {})}
           {...(extra.onModalChange ? { onModalChange: extra.onModalChange } : {})}
+          {...(extra.resolveProximity ? { resolveProximity: extra.resolveProximity } : {})}
         />
       }
     />,
@@ -913,6 +922,128 @@ describe('U23 手直し D9: カーソル移動は 1 フレームに 1 回へま�
     expect(resolved.length).toBe(before + 1);
     // 解いたのは **最後の 1 件**（取りこぼさない）。
     expect(resolved[resolved.length - 1]).toBe(29);
+  });
+});
+
+describe('確定したあとは、カーソルを追う仮の頂点と辺を地図に残さない', () => {
+  // ポインタが地図を出た所（確定のボタンは地図の外にある）。置いた頂点とは重ならない座標にして、
+  // 描画の束にこの座標が出てくるかどうかで、カーソルを追う下見が残っているかを見る。
+  const EXIT = { clientX: 97, clientY: -13 };
+  const mentionsExit = (primitives: readonly unknown[]): boolean =>
+    JSON.stringify(primitives).includes('"lon":97');
+  const lastBatch = (h: Harness): readonly unknown[] =>
+    h.drawCalls[h.drawCalls.length - 1]?.primitives ?? [];
+  const moveTo = (to: { clientX: number; clientY: number }): void => {
+    act(() => {
+      fireEvent.pointerMove(screen.getByTestId('add-input-layer'), to);
+    });
+  };
+  const flushFrames = (): void => {
+    act(() => {
+      runFrames();
+    });
+  };
+  const placedMarkers = (primitives: readonly unknown[]): number =>
+    primitives.filter(
+      (p) => (p as { kind: string; fill?: string }).kind === 'point' &&
+        (p as { fill?: string }).fill === DEFAULT_ADD_STYLE.markerFill,
+    ).length;
+
+  it('面: ポインタが地図を出てから［閉じて確定］を押すと、地図を出た所への辺と仮の頂点が消える', () => {
+    installFrameStub();
+    const h = mountApp();
+    selectTool('tool-add.area');
+    clickMap(0, 0);
+    clickMap(5, 0);
+    clickMap(5, 5);
+    moveTo(EXIT);
+    flushFrames();
+    // 確定の前は出ている（この検査が下見を見られることの確かめ）。
+    expect(mentionsExit(lastBatch(h))).toBe(true);
+    act(() => fireEvent.click(screen.getByTestId('add-complete')));
+    expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
+    expect(mentionsExit(lastBatch(h))).toBe(false);
+    // 確定した形（置いた 3 点）は保存までそのまま見える。
+    expect(placedMarkers(lastBatch(h))).toBe(3);
+  });
+
+  it('面: ポインタが地図の中にあるまま Enter で確定しても、カーソルの位置の仮の頂点が残らない', () => {
+    installFrameStub();
+    const h = mountApp();
+    selectTool('tool-add.area');
+    clickMap(0, 0);
+    clickMap(5, 0);
+    clickMap(5, 5);
+    moveTo(EXIT);
+    flushFrames();
+    expect(mentionsExit(lastBatch(h))).toBe(true);
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Enter' });
+    });
+    expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
+    expect(mentionsExit(lastBatch(h))).toBe(false);
+    expect(placedMarkers(lastBatch(h))).toBe(3);
+  });
+
+  it('線: ［線を確定］の後も、地図を出た所への辺が残らない', () => {
+    installFrameStub();
+    const h = mountApp();
+    selectTool('tool-add.line');
+    clickMap(0, 0);
+    clickMap(5, 0);
+    clickMap(5, 5);
+    moveTo(EXIT);
+    flushFrames();
+    expect(mentionsExit(lastBatch(h))).toBe(true);
+    act(() => fireEvent.click(screen.getByTestId('add-complete')));
+    expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
+    expect(mentionsExit(lastBatch(h))).toBe(false);
+    expect(placedMarkers(lastBatch(h))).toBe(3);
+  });
+
+  it('確定の前に予約されたカーソル移動が確定の後に走っても、仮の頂点を戻さない', () => {
+    installFrameStub();
+    const h = mountApp();
+    selectTool('tool-add.area');
+    clickMap(0, 0);
+    clickMap(5, 0);
+    clickMap(5, 5);
+    // 移動は次の描画フレームへ予約される（D9）。その前に確定する。
+    moveTo(EXIT);
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Enter' });
+    });
+    expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
+    flushFrames();
+    expect(mentionsExit(lastBatch(h))).toBe(false);
+  });
+
+  it('線: 吸着の予告（琥珀の輪）を出したまま確定しても、輪が残らない', () => {
+    installFrameStub();
+    const h = mountApp(undefined, {
+      // 地図を出た辺りにだけ既存の頂点がある。
+      resolveProximity: (raw) =>
+        raw.lon >= 90
+          ? {
+              coordinate: { lon: 97, lat: -13 },
+              featureId: asFeatureId('neighbour'),
+              vertexId: asVertexId('neighbour-v'),
+              bodyCoordinate: { lon: 97, lat: -13 },
+            }
+          : null,
+    });
+    selectTool('tool-add.line');
+    clickMap(0, 0);
+    clickMap(5, 5);
+    moveTo(EXIT);
+    flushFrames();
+    const ringsIn = (primitives: readonly unknown[]): number =>
+      primitives.filter((p) => (p as { kind: string }).kind === 'handle').length;
+    expect(ringsIn(lastBatch(h))).toBe(1);
+    act(() => fireEvent.click(screen.getByTestId('add-complete')));
+    expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
+    expect(ringsIn(lastBatch(h))).toBe(0);
+    expect(mentionsExit(lastBatch(h))).toBe(false);
   });
 });
 
