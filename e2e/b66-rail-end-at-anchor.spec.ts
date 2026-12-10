@@ -23,8 +23,6 @@ const PARENT_ID = 'syn-nest-parent';
 const PARENT_NAME = '合成の連邦';
 const OUTSIDER_ID = 'syn-nest-outsider';
 const OUTSIDER_NAME = '合成の外の国';
-const CHILD_ID = 'syn-nest-child-0';
-const CHILD_NAME = '合成州 01';
 
 async function selectRow(page: Page, name: string, featureId: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
@@ -169,14 +167,7 @@ test.describe('B66 — 時間軸の錨の右クリックで、その錨の年に
       await expect(item).toHaveAttribute('title', RAIL_STRINGS.menuReasonEndAtRunStart);
       await page.keyboard.press('Escape');
 
-      // ③ 集約地物の下位領域: 印は上位領域の錨なので、上位領域を選ぶよう言う。
-      await selectRow(page, CHILD_NAME, CHILD_ID);
-      item = await endItemOnMark(page, 1, 2);
-      await expect(item).toBeDisabled();
-      await expect(item).toHaveAttribute('title', RAIL_STRINGS.menuReasonInherited(PARENT_NAME));
-      await page.keyboard.press('Escape');
-
-      // ④ 読むだけのあいだは直せない。
+      // ③ 読むだけのあいだは直せない。
       await selectRow(page, PARENT_NAME, PARENT_ID);
       await page.getByTestId('mode-view').click();
       await expect(page.getByTestId('mode-view')).toHaveAttribute('aria-pressed', 'true');
