@@ -118,3 +118,23 @@ export function clampPanelPosition(
   y = Math.max(y, 0);
   return { x, y };
 }
+
+/**
+ * 開いたばかりのパネルを、**入るなら丸ごと窓の中に置く**。右と下へはみ出すぶんだけ左と上へ寄せ、
+ * それでも入らない向きは左端・上端を窓に合わせる（見出しと閉じるボタンを窓の中に残す）。大きさの
+ * 分からない（0 以下の）向きは動かさない。
+ *
+ * パネルの置き場所は各板が決め打ちで渡す（例: 保存の前の確認の板は y=260）ので、小さな窓（800×600）で
+ * 中身の多い板を開くと、確定の列が窓の下へ出て届かなかった（保存の前の確認の板で、行が 2 つになったとき）。
+ * {@link clampPanelPosition} は利用者が引いた先を縛る（見出しの一部が残れば良い）ので、それとは別に置く。
+ */
+export function fitPanelInViewport(
+  position: Point,
+  panel: { readonly width: number; readonly height: number },
+  viewport: { readonly width: number; readonly height: number },
+): Point {
+  let { x, y } = position;
+  if (viewport.width > 0 && panel.width > 0) x = Math.max(0, Math.min(x, viewport.width - panel.width));
+  if (viewport.height > 0 && panel.height > 0) y = Math.max(0, Math.min(y, viewport.height - panel.height));
+  return { x, y };
+}

@@ -8,6 +8,7 @@ import {
   PANEL_MIN_VISIBLE_PX,
   clampPanelPosition,
   dragReducer,
+  fitPanelInViewport,
   wasClick,
   type DragState,
 } from './drag';
@@ -117,5 +118,29 @@ describe('clampPanelPosition（見出しの一部を窓の中に残す。4 回�
       x: -50,
       y: 10,
     });
+  });
+});
+
+describe('fitPanelInViewport（開いたばかりの板を丸ごと窓の中に置く）', () => {
+  const viewport = { width: 800, height: 600 };
+
+  it('入っていればそのまま', () => {
+    expect(fitPanelInViewport({ x: 420, y: 100 }, { width: 348, height: 300 }, viewport)).toEqual({ x: 420, y: 100 });
+  });
+
+  it('下へはみ出すぶんだけ上へ寄せる（保存の前の確認の板: y=260 で高さ 343 は 600 の窓に入らない）', () => {
+    expect(fitPanelInViewport({ x: 420, y: 260 }, { width: 348, height: 343 }, viewport)).toEqual({ x: 420, y: 257 });
+  });
+
+  it('右へはみ出すぶんだけ左へ寄せる', () => {
+    expect(fitPanelInViewport({ x: 500, y: 0 }, { width: 520, height: 100 }, viewport)).toEqual({ x: 280, y: 0 });
+  });
+
+  it('窓より大きい向きは、左端・上端を窓に合わせる（見出しを窓の中に残す）', () => {
+    expect(fitPanelInViewport({ x: 100, y: 200 }, { width: 900, height: 700 }, viewport)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('大きさの分からない向きは動かさない', () => {
+    expect(fitPanelInViewport({ x: 2000, y: 2000 }, { width: 0, height: 0 }, viewport)).toEqual({ x: 2000, y: 2000 });
   });
 });

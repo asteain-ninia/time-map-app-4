@@ -153,8 +153,6 @@ export interface PropertyPanelProps<S> {
    * ホストは存続期間のコマンド（`setEnd`）1 本へ繋ぐ。未配線ならボタンを出さない。
    */
   readonly onEndHere?: (featureId: FeatureId) => void;
-  /** 入口 A を押せない理由（自分の歴史を持たない地物など）。押せるなら `null` を返す。 */
-  readonly endHereDisabledReason?: (featureId: FeatureId) => string | null;
   /**
    * 「この年に錨を作る」（Ctrl+K, 実装計画 増分 2 の中身 3 / 設計書 §D.3）の
    * 素性欄側の入口。**保存ボタンとは別のコマンド**で、値を変えていなくても錨を
@@ -929,7 +927,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * T25 の事故（見えている終了年が飾りだった）が形を変えて戻る。
    */
   const onEndHere = props.onEndHere;
-  const endHereDisabledReason = props.endHereDisabledReason;
   const endHereAction = useMemo(() => {
     if (targetFeatureId === null || onEndHere === undefined) return null;
     const id = targetFeatureId;
@@ -941,12 +938,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     return {
       onEndHere: () => onEndHere(id),
       endHereLabel: PROPERTY_STRINGS.endHereLabel(formatTimePoint(currentTime)),
-      endHereDisabledReason: endHereDisabledReason?.(id) ?? null,
       ...(endsAt === null
         ? {}
         : { endStateText: PROPERTY_STRINGS.endHereFuture(formatTimePoint(endsAt)) }),
     };
-  }, [targetFeatureId, onEndHere, endHereDisabledReason, currentTime, existence]);
+  }, [targetFeatureId, onEndHere, currentTime, existence]);
 
   /** 影響の一覧を押した瞬間に解く（全錨の走査なので、開いている間は再計算しない）。 */
   const resolveDeleteImpactPort = props.resolveDeleteImpact;

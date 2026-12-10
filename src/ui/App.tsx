@@ -27,7 +27,6 @@ import {
   DRAFT_DISCARD_STRINGS,
   MENU_ITEM_LABELS,
   SENTENCE_END,
-  SIDEBAR_CONTENT_STRINGS,
 } from './shell/strings';
 import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';
@@ -6029,13 +6028,7 @@ function absentSelectionAt(
 ): { readonly name: string | null } | null {
   if (featureId === null) return null;
   if (featureByIdAt(root, at, featureId) !== undefined) return null;
-  const governing = resolveGoverningSeries(
-    root,
-    featureId,
-    at,
-    calendar,
-    SIDEBAR_CONTENT_STRINGS.unknownOwnerName,
-  );
+  const governing = resolveGoverningSeries(root, featureId, at, calendar);
   const near = featureSnapshotNear(governing?.series ?? null, featureId, at, calendar);
   const shown = near === undefined ? null : featureDisplayName(near);
   return { name: shown === null || shown === String(featureId) ? null : shown };

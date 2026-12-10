@@ -162,7 +162,6 @@ export interface SidebarContentDeps<S> {
   readonly onParentCreate?: (featureId: FeatureId) => void;
   readonly onParentClear?: (featureId: FeatureId) => void;
   readonly onEndHere?: (featureId: FeatureId) => void;
-  readonly endHereDisabledReason?: (featureId: FeatureId) => string | null;
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;
   /**
    * 素性欄の「打ちかけを捨てますか」の確認（N-04）が開閉したことを合成ルートへ伝える。
@@ -255,7 +254,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     onParentCreate,
     onParentClear,
     onEndHere,
-    endHereDisabledReason,
     resolveDeleteImpact,
     onDraftConfirmChange,
     onPropertyModalChange,
@@ -353,7 +351,6 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
       {...(onParentCreate ? { onParentCreate } : {})}
       {...(onParentClear ? { onParentClear } : {})}
       {...(onEndHere ? { onEndHere } : {})}
-      {...(endHereDisabledReason ? { endHereDisabledReason } : {})}
       {...(resolveDeleteImpact ? { resolveDeleteImpact } : {})}
       {...(onDraftConfirmChange ? { onDraftConfirmChange } : {})}
       {...(onPropertyModalChange ? { onPropertyModalChange } : {})}
@@ -502,7 +499,6 @@ function PropertyPanelHost<S>(props: {
   readonly onParentCreate?: (featureId: FeatureId) => void;
   readonly onParentClear?: (featureId: FeatureId) => void;
   readonly onEndHere?: (featureId: FeatureId) => void;
-  readonly endHereDisabledReason?: (featureId: FeatureId) => string | null;
   readonly resolveDeleteImpact?: (featureId: FeatureId) => DeleteImpactView;
   readonly onDraftConfirmChange?: (open: boolean) => void;
   /** 素性欄の中の板が出ていると名乗る口（司令塔の決定 (13)）。 */
@@ -664,9 +660,6 @@ function PropertyPanelHost<S>(props: {
       {...(props.onParentCreate ? { onParentCreate: props.onParentCreate } : {})}
       {...(props.onParentClear ? { onParentClear: props.onParentClear } : {})}
       {...(props.onEndHere ? { onEndHere: props.onEndHere } : {})}
-      {...(props.endHereDisabledReason
-        ? { endHereDisabledReason: props.endHereDisabledReason }
-        : {})}
       {...(props.resolveDeleteImpact ? { resolveDeleteImpact: props.resolveDeleteImpact } : {})}
       {...(props.onDraftConfirmChange
         ? { onDraftConfirmChange: props.onDraftConfirmChange }

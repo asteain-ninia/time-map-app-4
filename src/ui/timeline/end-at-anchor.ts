@@ -23,7 +23,7 @@ export function endAtAnchorTime(entry: AnchorEntry): TimePoint {
 
 /**
  * その錨の時点で終わらせると、既存の「終わったことにする」が断るか（何も残らない＝その時点に
- * 現れたばかりの錨、など）。自分の系列を持たない地物の断りは呼び出し側が先に見る。
+ * 現れたばかりの錨、など）。
  */
 export function endAtAnchorRefused(
   histories: readonly FeatureHistory[],

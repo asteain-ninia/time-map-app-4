@@ -151,12 +151,12 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
     const empty: AnchorSeries = { entries: [] };
     expect(targetOf(empty, 170)).toEqual({
       kind: 'refused',
-      message: PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed,
+      message: PROPERTY_STRINGS.endHereNoOwnSeries,
     });
     const none: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
     expect(endHereTargetOf(none, fid('own'), timePointYear(170), greg)).toEqual({
       kind: 'refused',
-      message: PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed,
+      message: PROPERTY_STRINGS.endHereNoOwnSeries,
     });
     const project: DomainProject = {
       histories: [{ featureId: fid('own'), series: empty }],
@@ -391,7 +391,7 @@ describe('下位領域の「この年に終わったことにする」（B58: �
     // 入るまで、修復のダイアログにも出ない）で届く。終わりを上位領域の錨に打たない。
     const file = nestedFile();
     expect(pressEndHere(file, fid('a'), 1500, 'no-draft')).toEqual({
-      status: [PROPERTY_STRINGS.endHereNoOwnSeriesUnnamed],
+      status: [PROPERTY_STRINGS.endHereNoOwnSeries],
       ended: null,
     });
   });

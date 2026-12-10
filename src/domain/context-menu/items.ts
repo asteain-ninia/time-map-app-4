@@ -143,13 +143,6 @@ export const DISABLE_REASON = {
    * 分からず、有効のまま出すと「押しても何も起きない」になる — 出す=起きる, 教訓 5.6）。
    */
   AnchorAlreadyAtThisYear: 'anchorAlreadyAtThisYear',
-  /**
-   * その地物は **自分の歴史を持っていない**（集約地物の錨の中に居る）ので、この年に
-   * 終わりを打てない（設計書 §C.6 / 反証 2-9）。素性欄のボタンは同じ条件で無効に
-   * なっていたのに、右クリックの項目だけが常に有効で、押すと状態行に断りが出るだけ
-   * だった ―― 出す=起きる（教訓 5.6）に反する。
-   */
-  EndHereNoOwnSeries: 'endHereNoOwnSeries',
 } as const;
 
 export type DisableReason =
@@ -163,8 +156,6 @@ export const DISABLE_REASON_MESSAGE: Readonly<Record<DisableReason, string>> = {
     CONTEXT_MENU_ITEM_MESSAGES.disabledEmphasisFromOtherAxis,
   [DISABLE_REASON.AnchorAlreadyAtThisYear]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledAnchorAlreadyAtThisYear,
-  [DISABLE_REASON.EndHereNoOwnSeries]:
-    CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoOwnSeries,
 };
 
 /**
