@@ -1,0 +1,188 @@
+{
+  "id": "20-kashmir",
+  "title": "カシミールの係争地（1963 年）",
+  "projectName": "見本 20 カシミール",
+  "timeline": { "min": 1940, "max": 2030 },
+  "sources": {
+    "disputed": "ne_10m_admin_0_disputed_areas",
+    "land": "ne_10m_admin_0_boundary_lines_land",
+    "claims": "ne_10m_admin_0_boundary_lines_disputed_areas"
+  },
+  "features": [
+    { "kind": "aggregate", "id": "india", "name": "インド", "kindLabel": "国", "from": 1963 },
+    { "kind": "aggregate", "id": "pakistan", "name": "パキスタン", "kindLabel": "国", "from": 1963 },
+    { "kind": "aggregate", "id": "china", "name": "中国", "kindLabel": "国", "from": 1963 },
+    {
+      "kind": "area",
+      "id": "jammu-kashmir",
+      "name": "ジャンムー・カシミール州",
+      "kindLabel": "係争地",
+      "parent": "india",
+      "from": 1963,
+      "memo": "施政: インド。主張: パキスタン（インドは旧藩王国の全体を主張する）。上位領域は実効支配を表し、どちらの主張が正しいかの判断ではない。形は Natural Earth の係争地の層の「Jammu and Kashmir」（ラダックを含む）。",
+      "colorIndex": 0,
+      "parts": [{ "source": "disputed", "where": { "BRK_A3": "B05" } }]
+    },
+    {
+      "kind": "area",
+      "id": "azad-kashmir",
+      "name": "アーザード・カシミール",
+      "kindLabel": "係争地",
+      "parent": "pakistan",
+      "from": 1963,
+      "memo": "施政: パキスタン。主張: インド（旧藩王国の全体の一部として）。上位領域は実効支配を表し、どちらの主張が正しいかの判断ではない。",
+      "colorIndex": 1,
+      "parts": [{ "source": "disputed", "where": { "BRK_A3": "B09" } }]
+    },
+    {
+      "kind": "area",
+      "id": "gilgit-baltistan",
+      "name": "ギルギット・バルティスタン",
+      "kindLabel": "係争地",
+      "parent": "pakistan",
+      "from": 1963,
+      "memo": "施政: パキスタン。主張: インド。名前は今の呼び名で代用した（1963 年当時の呼び名は確かめていない）。上位領域は実効支配を表し、どちらの主張が正しいかの判断ではない。",
+      "colorIndex": 5,
+      "parts": [{ "source": "disputed", "where": { "BRK_A3": "B08" } }]
+    },
+    {
+      "kind": "area",
+      "id": "aksai-chin",
+      "name": "アクサイチン",
+      "kindLabel": "係争地",
+      "parent": "china",
+      "from": 1963,
+      "memo": "施政: 中国（1950 年代に道路を通し、1962 年の中印戦争の後も押さえる）。主張: インド（ラダックの一部として）。上位領域は実効支配を表し、どちらの主張が正しいかの判断ではない。",
+      "colorIndex": 3,
+      "parts": [{ "source": "disputed", "where": { "BRK_A3": "B07" } }]
+    },
+    {
+      "kind": "area",
+      "id": "shaksgam",
+      "name": "シャクスガム渓谷",
+      "kindLabel": "係争地",
+      "parent": "china",
+      "from": 1963,
+      "memo": "施政: 中国。1963-03-02 の中パ協定で、パキスタンは主張を取り下げた。主張: インド（この協定を認めていない）。上位領域は実効支配を表し、どちらの主張が正しいかの判断ではない。",
+      "colorIndex": 4,
+      "parts": [{ "source": "disputed", "where": { "BRK_A3": "B06" } }]
+    },
+    {
+      "kind": "area",
+      "id": "siachen",
+      "name": "シアチェン氷河",
+      "kindLabel": "係争地",
+      "from": 1963,
+      "memo": "停戦線の北の端（NJ9842）から先は、境が引かれていない。インドもパキスタンも自分の側だと言う。どちらの上位領域にも入れない（最上位に置く）。",
+      "colorIndex": 2,
+      "parts": [{ "source": "disputed", "where": { "BRK_A3": "B45" } }]
+    },
+    {
+      "kind": "line",
+      "id": "ceasefire-line",
+      "name": "停戦線",
+      "kindLabel": "停戦線",
+      "from": 1963,
+      "memo": "1949-07-27 のカラチ協定で引いた停戦線。形は今の実効支配線（Natural Earth の陸の境の線の \"Line of control\"）で代用した。1972 年の実効支配線は、1949 年の線と細かい所のほかは同じ。北の端は NJ9842。",
+      "parts": [{ "source": "land", "where": { "ne_id": [1746709141, 1746709127, 1746709133] } }]
+    },
+    {
+      "kind": "line",
+      "id": "india-claim-aksai-chin",
+      "name": "インドの主張の線（アクサイチン）",
+      "kindLabel": "インドの主張",
+      "from": 1963,
+      "parts": [{ "source": "claims", "where": { "NAME": "Indian claim", "BRK_A3": "B07" } }]
+    },
+    {
+      "kind": "line",
+      "id": "india-claim-shaksgam",
+      "name": "インドの主張の線（シャクスガム渓谷）",
+      "kindLabel": "インドの主張",
+      "from": 1963,
+      "parts": [{ "source": "claims", "where": { "NAME": "Indian claim", "BRK_A3": "B06" } }]
+    },
+    {
+      "kind": "line",
+      "id": "india-claim-azad-kashmir",
+      "name": "インドの主張の線（アーザード・カシミール）",
+      "kindLabel": "インドの主張",
+      "from": 1963,
+      "parts": [{ "source": "claims", "where": { "NAME": "Indian claim", "BRK_A3": "B09" } }]
+    },
+    {
+      "kind": "line",
+      "id": "india-claim-gilgit-baltistan",
+      "name": "インドの主張の線（ギルギット・バルティスタン）",
+      "kindLabel": "インドの主張",
+      "from": 1963,
+      "parts": [{ "source": "claims", "where": { "NAME": "Indian claim", "BRK_A3": "B08" } }]
+    },
+    {
+      "kind": "line",
+      "id": "pakistan-claim",
+      "name": "パキスタンの主張の線（ジャンムー・カシミール）",
+      "kindLabel": "パキスタンの主張",
+      "from": 1963,
+      "parts": [{ "source": "claims", "where": { "NAME": "Pakistani claim", "BRK_A3": "B05" } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "インドは旧藩王国ジャンムー・カシミールの全体を主張し、パキスタンは地域の大部分を主張する。土地の約 55% をインド、約 30% をパキスタン、残り 15% を中国が押さえる",
+      "source": "Wikipedia 英語版「Kashmir conflict」: \"India claims the entire erstwhile British Indian princely state of Jammu and Kashmir\"、\"Pakistan claims most of the region based on its Muslim-majority population\"、\"India controls approximately 55% of the land area of the region\"、\"Pakistan controls approximately 30%\"、\"China controls the remaining 15%\"",
+      "url": "https://en.wikipedia.org/wiki/Kashmir_conflict"
+    },
+    {
+      "claim": "1947–48 年の戦争の停戦は 1948-12-31。停戦線を決めたカラチ協定は 1949-07-27",
+      "source": "Wikipedia 英語版「Karachi Agreement」: \"a ceasefire was achieved on 31 December 1948.\"、\"was signed on 27 July 1949, supervised by the Truce Subcommittee of the UNCIP.\"",
+      "url": "https://en.wikipedia.org/wiki/Karachi_Agreement"
+    },
+    {
+      "claim": "1972-07-02 のシムラ協定で、停戦線を「実効支配線（Line of Control）」と呼び替えた。線は細かい所のほかは 1949 年の停戦線とほぼ同じ",
+      "source": "Wikipedia 英語版「Simla Agreement」: \"signed between India and Pakistan on 2 July 1972 in Shimla.\"。Wikipedia 英語版「Line of Control」: \"Both nations agreed to rename the ceasefire line as the \\\"Line of Control\\\"\"、\"Apart from minor details, the line is roughly the same as the original 1949 cease-fire line.\"",
+      "url": "https://en.wikipedia.org/wiki/Line_of_Control"
+    },
+    {
+      "claim": "実効支配線の北の端は NJ9842 で、その先のシアチェン氷河の方は境が引かれていない",
+      "source": "Wikipedia 英語版「Line of Control」: \"The northernmost point of the Line of Control is known as NJ9842, beyond which lies the Siachen Glacier\"。Wikipedia 英語版「Karachi Agreement」: \"no effort was made to extend the ceasefire line between NJ9842 and the China border\"",
+      "url": "https://en.wikipedia.org/wiki/Line_of_Control"
+    },
+    {
+      "claim": "1984 年 4 月（メーグドゥート作戦）にインドがシアチェン氷河を押さえた。インドは氷河とサルトロ山脈の峠と高み、パキスタンはサルトロ山脈のすぐ西の谷を押さえる",
+      "source": "Wikipedia 英語版「Siachen conflict」: \"The conflict was started in 1984 by India's successful capture of the Siachen Glacier as part of Operation Meghdoot\"（情報欄の始まりは 1984-04-13）、\"all the main passes and heights of the Saltoro Ridge immediately west of the glacier\"、\"controls the glacial valleys immediately west of the Saltoro Ridge\"",
+      "url": "https://en.wikipedia.org/wiki/Siachen_conflict"
+    },
+    {
+      "claim": "シャクスガム渓谷（トランス・カラコルム地区）は 1963-03-02 の中パ協定で中国の側になった。インドはこの協定を認めず、渓谷をジャンムー・カシミールに含める",
+      "source": "Wikipedia 英語版「Trans-Karakoram Tract」: \"the Sino-Pakistan Agreement signed on 2 March 1963\"、\"India has never accepted the Sino-Pakistan Agreement\"、\"included the Shaksgam Valley within Jammu and Kashmir\"",
+      "url": "https://en.wikipedia.org/wiki/Trans-Karakoram_Tract"
+    },
+    {
+      "claim": "アクサイチンは中国が施政し、インドが主張する。1950 年代の道路が 1962 年の中印戦争の引き金の 1 つ",
+      "source": "Wikipedia 英語版「Aksai Chin」: \"Aksai Chin is a region administered by China\"、\"India claims the territory, considering it part of Leh district in the union territory of Ladakh.\"、\"The construction of this highway was one of the triggers for the Sino-Indian War of 1962\"",
+      "url": "https://en.wikipedia.org/wiki/Aksai_Chin"
+    },
+    {
+      "claim": "パキスタンの施政する側はアーザード・カシミールとギルギット・バルティスタンに分かれる",
+      "source": "Wikipedia 英語版「Line of Control」: \"The Pakistani-controlled section is divided into Azad Kashmir and Gilgit–Baltistan.\"",
+      "url": "https://en.wikipedia.org/wiki/Line_of_Control"
+    },
+    {
+      "claim": "地図の形と線の出典: 面は Natural Earth v5.1.2 の ne_10m_admin_0_disputed_areas（BRK_A3 が B05・B09・B08・B07・B06・B45）。停戦線は ne_10m_admin_0_boundary_lines_land の FEATURECLA \"Line of control (please verify)\" のうち ne_id 1746709141・1746709127・1746709133（NJ9842 から南西へ）。主張の線は ne_10m_admin_0_boundary_lines_disputed_areas の NAME \"Indian claim\"（BRK_A3 が B07・B06・B09・B08）と \"Pakistani claim\"（B05）",
+      "source": "Natural Earth v5.1.2（manual/元データ.md）",
+      "url": "https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson"
+    }
+  ],
+  "notes": [
+    "書き方の型: 係争地の 1 片ずつを独立した面情報にし、上位領域は実効支配している国（形を持たない集約地物）にする。種別は全部「係争地」、主張は作業メモに書く。境が引かれていないシアチェン氷河だけは、どの国の下にも入れず最上位に置く。停戦線と各側の主張の線は線情報で重ね、種別（「停戦線」「インドの主張」「パキスタンの主張」）で表示を切り替えられるようにする。",
+    "色: 自動配色は同じ上位領域の下の隣どうしだけを塗り分けるので、そのままでは国の違う隣（ジャンムー・カシミール州とアーザード・カシミールなど）が同じ色になる。定義の colorIndex で、6 片を全部違うパレットの色にした（インドの側は青、パキスタンの側は橙と黄、中国の側は赤と紫、シアチェン氷河は緑）。",
+    "上位領域を実効支配の側にしたので、地図ではその国の領土のように見える。これは実効支配を表すだけで、主権の判断ではない（作業メモとページに書く）。",
+    "始まりの年は 1963 年（中パ協定の年）にした。それより前は、アクサイチンを中国が押さえた時期（1950 年代〜1962 年）と、シャクスガム渓谷の扱い（1963 年より前にパキスタンが施政していたのか、地図の上の主張だけだったのか）を確かめきれないため。要確認: 1963 年より前のシャクスガム渓谷。Wikipedia の Trans-Karakoram Tract は、パキスタンは「地図の上の主張だけを手放した」とする見方（Maxwell）を載せる。",
+    "形は全部、今の Natural Earth の係争地の層。1963 年の停戦線は、今の実効支配線で代用した（1972 年の線は 1949 年の線と細かい所のほかは同じ、と出典にある。1971 年の戦争で動いた所は描けない）。",
+    "インドの州ジャンムー・カシミールは 2019 年にジャンムー・カシミールとラダックの 2 つの連邦直轄領に分かれた（Wikipedia の Line of Control は今の分け方を書くが、年月日は確かめていない＝要確認）。見本では扱わない。",
+    "隣（インド・パキスタン・中国の係争していない土地）は置かない。国の単位の層と係争地の層は層が違い、並べると重なる・頂点が一致しない。",
+    "主張の線は、各側が自分の国境だと言う線のうち、Natural Earth が係争地の片の外側に引いたもの。中国の主張の線（アクサイチンの西の端など）は、片どうしの境と重なるので線情報にしていない。デムチョクなど、カシミールの外の中印の係争地は置かない。",
+    "地名は、施政している側の行政上の名前にした。もう一方の側が使う呼び名（例: インドはパキスタン側を「パキスタンの占領するカシミール」と呼ぶ）は、出典の英語版で原文を確かめられなかったので、作業メモには書いていない（要確認）。"
+  ]
+}
