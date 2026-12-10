@@ -72,5 +72,8 @@ export {
   MSG_MERGE_INHERIT_SOURCE,
   MSG_MERGE_HIERARCHY,
   MSG_MERGE_INTERNAL,
+  msgMergeParentCycle,
   mergeRejectMessage,
 } from './messages';
+
+export { MergeParentCycleError } from './parent-cycle-refusal';
