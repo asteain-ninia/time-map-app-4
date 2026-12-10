@@ -126,7 +126,7 @@ import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { appendSnapMark, type SnapMark } from '../snap-mark';
+import { appendSnapMark, sameSnapMark, type SnapMark } from '../snap-mark';
 import { vertexCoordKey } from '../vertex-weld';
 import {
   collectRawIds,
@@ -643,6 +643,8 @@ export function applySplitProposal(
  * - 掴んだ頂点（`from`）が替わるなら、元の記録を残し、新しい名前の記録をすぐ後ろに足す。分ける前の年に古い名前の
  *   頂点へ吸着した地物は、分けた年に新しい名前へ付いて行かず（`docs/現状.md` の B213 の残りの (オ)）、古い名前を
  *   追い続ける。元の記録を替えてしまうと、その地物が吸着に当たらなくなる。
+ * 足す記録は `appendSnapMark` を通さない（あれは同じ年の記録の末尾へ足すので、同じ年の d→e・e→f の並びの途中に
+ * 入れられない）。同じ記録を 2 つ置かない判定（`sameSnapMark`）だけを同じにする。
  * 替える記録が無ければ `root` をそのまま返す。純関数。
  */
 function withSnapMarksRenamedFrom(
@@ -654,15 +656,25 @@ function withSnapMarksRenamedFrom(
   const marks = root.snapMarks;
   if (marks === undefined || rename.size === 0) return root;
   let changed = false;
-  const next = marks.flatMap((mark) => {
-    if (compareTime(mark.at, from, calendar) < 0) return [mark];
+  const next: SnapMark[] = [];
+  const put = (mark: SnapMark): void => {
+    if (!next.some((m) => sameSnapMark(m, mark, calendar))) next.push(mark);
+  };
+  for (const mark of marks) {
+    if (compareTime(mark.at, from, calendar) < 0) {
+      put(mark);
+      continue;
+    }
     const markTo = rename.get(mark.to) ?? mark.to;
     const renamedFrom = rename.get(mark.from);
-    if (markTo === mark.to && renamedFrom === undefined) return [mark];
+    if (markTo === mark.to && renamedFrom === undefined) {
+      put(mark);
+      continue;
+    }
     changed = true;
-    const kept = markTo === mark.to ? mark : { at: mark.at, from: mark.from, to: markTo };
-    return renamedFrom === undefined ? [kept] : [kept, { at: mark.at, from: renamedFrom, to: markTo }];
-  });
+    put(markTo === mark.to ? mark : { at: mark.at, from: mark.from, to: markTo });
+    if (renamedFrom !== undefined) put({ at: mark.at, from: renamedFrom, to: markTo });
+  }
   return changed ? { ...root, snapMarks: next } : root;
 }
 
