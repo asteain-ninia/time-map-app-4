@@ -526,3 +526,156 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
     expect(childrenAt(done.state, 'D', 4000)).toContain(db);
   });
 });
+
+// --- B284（バグ狩り hunt7a の F6） ---------------------------------------------------------
+//
+// 「この年に終わったことにする」で一緒に終わった直轄領が、終わりを外しても戻らなかった。上位領域の土地が下位領域の
+// 分だけになり、直轄領だった土地がどの地物のものでもなくなっていた。所有者の裁定（2026-11-08。終わりを外すと、
+// 終わらせる前の姿に戻る）のとおり、延ばした期間で直轄領の記録も延ばす。
+
+/** その年の姿（id・上位領域・下位領域の一覧・直轄領の印）。終わらせる前と、終わりを外した後を比べる。 */
+function picture(root: DomainProject, year: number): string {
+  return featuresAt(root, Y(year))
+    .map((f) => `${String(f.id)}${f.kind === 'aggregate' ? `[${f.childIds.map(String).sort().join(',')}]` : ''}<${String(f.parentId ?? '')}${f.kind === 'leaf' && f.directDomain === true ? '(dd)' : ''}`)
+    .sort()
+    .join(' ');
+}
+
+/** `id` の自分の系列の、`year` 年に始まる錨の id。 */
+function anchorStartingAt(root: DomainProject, id: string, year: number) {
+  const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.find((e) => e.start.year === year);
+  if (entry === undefined) throw new Error(`${id} に ${String(year)} 年に始まる錨が無い`);
+  return entry.anchor.id;
+}
+
+describe('B284 終わりを外すと、一緒に終わった直轄領も戻る', () => {
+  const YEARS = [1499, 1500, 1999, 2000, 2499, 2500, 3000, 4000];
+
+  it('例の形: ① 1500 年に A を B の下へ ② B を 2000 年で終わらせる ③ B の終わりを外す。どの年も終わらせる前の姿に戻る', () => {
+    const { s, db } = bWithDirectDomain();
+    const ended = endHere(s, 'B', 2000);
+    expect(parentAt(ended.state, db, 2000)).toBeUndefined();
+
+    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorStartingAt(ended.state, 'B', 1500), null));
+    expectSound(ended.state, done, YEARS);
+    expect(parentAt(done.state, db, 2000)).toBe('B');
+    expect(childrenAt(done.state, 'B', 2000)).toEqual(['A', db].sort());
+    for (const year of YEARS) expect(picture(done.state, year)).toBe(picture(s, year));
+  });
+
+  it('終わりを後ろへ延ばす形: B を 2000 年で終わらせてから、終わりを 2500 年にする。直轄領も 2500 年まで戻る', () => {
+    const { s, db } = bWithDirectDomain();
+    const ended = endHere(s, 'B', 2000);
+
+    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorStartingAt(ended.state, 'B', 1500), Y(2500)));
+    expectSound(ended.state, done, YEARS);
+    expect(parentAt(done.state, db, 2499)).toBe('B');
+    expect(childrenAt(done.state, 'B', 2499)).toEqual(['A', db].sort());
+    expect(parentAt(done.state, db, 2500)).toBeUndefined();
+    expect(parentAt(done.state, 'A', 2500)).toBeNull();
+  });
+
+  it('直轄領に後の記録がある形: ② 3000 年に DB を C の下へ ③ B を 2000 年で終わらせる ④ B の終わりを外す。DB は 2000〜3000 年は B の下、3000 年から C の下', () => {
+    const { s: s1, db } = bWithDirectDomain();
+    const s = reparent(s1, 3000, [db], parentExisting(fid('C')));
+    expect(incons(s)).toEqual([]);
+    const ended = endHere(s, 'B', 2000);
+    expect(parentAt(ended.state, db, 2500)).toBeUndefined();
+    expect(parentAt(ended.state, db, 3000)).toBe('C');
+
+    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorStartingAt(ended.state, 'B', 1500), null));
+    expectSound(ended.state, done, YEARS);
+    for (const year of YEARS) expect(picture(done.state, year)).toBe(picture(s, year));
+  });
+
+  it('下位領域が戻らない形: B を終わらせた後に A を 2000 年に C の下へ移すと、終わりを外すのは今までどおり断る（直轄領だけで B を戻さない）', () => {
+    const { s } = bWithDirectDomain();
+    const ended = endHere(s, 'B', 2000);
+    const moved = reparent(ended.state, 2000, ['A'], parentExisting(fid('C')));
+    const begun = createLiveIntervalBinding({
+      getRoot: () => moved,
+      nextVertexId: () => asVertexId('iv'),
+      nextRingId: () => asRingId('ir'),
+    }).start(buildSetEndIntent(fid('B'), anchorStartingAt(moved, 'B', 1500), null));
+    expect(begun.ok ? 'ok' : begun.reason.code).toBe('noChildrenToRestore');
+  });
+
+  it('戻る直轄領の土地に、終わらせた後に別の地物 X が置かれていれば、終わりを外す確定は競合解決のダイアログで止まり、X を優先すれば確定する', () => {
+    const { s, db } = bWithDirectDomain();
+    const ended = endHere(s, 'B', 2000);
+    const x = leafTile('X', 12, 2, 6, 6);
+    const placed = project([...ended.state.histories, own('X', [[2500, [x.feature], x.vertices]])]);
+    expect(incons(placed)).toEqual([]);
+    let n = 0;
+    const binding = createLiveIntervalBinding({
+      getRoot: () => placed,
+      nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
+      nextRingId: () => asRingId(`ir${String((n += 1))}`),
+    });
+    const begun = binding.start(buildSetEndIntent(fid('B'), anchorStartingAt(placed, 'B', 1500), null));
+    if (!begun.ok) throw new Error(`断られた: ${JSON.stringify(begun.reason)}`);
+    if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${begun.result.status}`);
+    const conflicts = begun.result.conflicts;
+    expect(conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort())).toEqual([[db, 'X'].sort()]);
+
+    const done = undoRedo(
+      binding.applyResolutionsFor(begun.proposal)(
+        conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: fid('X'), adjustFeatureId: fid(db) })),
+      ) as Parameters<typeof undoRedo>[0],
+    );
+    expectSound(placed, done, YEARS);
+    // 2000〜2500 年は終わらせる前の姿のまま。2500 年からは X が居て、直轄領は X の分だけ削れて B の下に残る。
+    for (const year of [2000, 2499]) expect(picture(done.state, year)).toBe(picture(s, year));
+    const shapeOf = (root: DomainProject, year: number): string => {
+      const f = byId(root, year).get(db);
+      return f?.kind === 'leaf' ? JSON.stringify(f.shape) : '';
+    };
+    expect(shapeOf(done.state, 2499)).toBe(shapeOf(s, 2499));
+    expect(shapeOf(done.state, 2500)).not.toBe(shapeOf(s, 2500));
+    expect(parentAt(done.state, db, 2500)).toBe('B');
+    expect(parentAt(done.state, 'X', 2500)).toBeNull();
+  });
+});
+
+// --- B288（バグ狩り hunt7a の F2） ---------------------------------------------------------
+//
+// 「この年に終わったことにする」の押す前のダイアログの「下位領域 N 件（…）は、この年から最上位になります」が、その年には
+// まだ下位領域でない地物（後の年に加わる地物）まで数えていた。確定は後の年の所属も外すが、その年の姿は変わらない。
+// その年にこの地物を上位領域にしている下位領域だけを数える（`planEnding` の `promoted`）。
+
+describe('B288 終わらせる前のダイアログの「この年から最上位になる下位領域」は、その年の下位領域だけ', () => {
+  it('国 P（州 A・B）に 2000 年から州 C が加わる。P を 1500 年で終わらせると、最上位になるのは A・B', () => {
+    let s = reparent(flat(), 1000, ['A', 'B'], parentCreate({ name: 'P' }, parentNone));
+    const p = idOf(s, 1000, isNewAggregate);
+    s = reparent(s, 2000, ['C'], parentExisting(fid(p)));
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, p, 1500);
+    expectSound(s, done, [1499, 1500, 2000]);
+    expect(done.plan?.promoted.map(String).sort()).toEqual(['A', 'B']);
+    expect(parentAt(done.state, 'A', 1500)).toBeNull();
+    expect(parentAt(done.state, 'C', 1500)).toBeNull();
+  });
+
+  it('州 C は 1500 年には国 Q の下に居て、2000 年に P へ移る。P を 1500 年で終わらせると、最上位になるのは A・B（C は Q の下のまま）', () => {
+    let s = reparent(flat(), 1000, ['A', 'B'], parentCreate({ name: 'P' }, parentNone));
+    const p = idOf(s, 1000, (f) => f.kind === 'aggregate' && isNewAggregate(f) && f.childIds.includes(fid('A')));
+    s = reparent(s, 1000, ['C', 'F'], parentCreate({ name: 'Q' }, parentNone));
+    const q = idOf(s, 1000, (f) => f.kind === 'aggregate' && isNewAggregate(f) && f.childIds.includes(fid('C')));
+    s = reparent(s, 2000, ['C'], parentExisting(fid(p)));
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, p, 1500);
+    expectSound(s, done, [1499, 1500, 2000]);
+    expect(done.plan?.promoted.map(String).sort()).toEqual(['A', 'B']);
+    expect(parentAt(done.state, 'C', 1500)).toBe(q);
+  });
+
+  it('末端地物のうちに終わらせる形: B を 1200 年で終わらせる。A が B の下へ入るのは 1500 年なので、1200 年に最上位になる下位領域は無い', () => {
+    const { s } = bWithDirectDomain();
+    const done = endHere(s, 'B', 1200);
+    expectSound(s, done, [1199, 1200, 1500]);
+    expect(done.plan?.promoted).toEqual([]);
+    expect(parentAt(done.state, 'A', 1500)).toBeNull();
+  });
+});
