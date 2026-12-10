@@ -236,7 +236,7 @@ li { margin: 4px 0; }
   white-space: nowrap;
 }
 
-/* ---- 見本のページ ---- */
+/* ---- 見本のページと操作の章 ---- */
 .video-box {
   margin: 12px 0 8px;
   padding: 10px;
@@ -247,6 +247,9 @@ li { margin: 4px 0; }
 }
 .video-box video { display: block; width: 100%; height: auto; border-radius: 10px; background: #000; }
 .video-box figcaption { margin-top: 8px; font-size: 0.9rem; color: var(--ink-soft); }
+.still-box { margin: 12px 0; max-width: 960px; }
+.still-box img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); }
+.still-box figcaption { margin-top: 8px; font-size: 0.9rem; color: var(--ink-soft); }
 
 .steps { list-style: none; padding-left: 0; }
 .steps li { display: flex; gap: 12px; align-items: baseline; margin: 8px 0; }

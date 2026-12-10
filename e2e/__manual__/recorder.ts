@@ -59,6 +59,12 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 /** 動画の置き場（`.gitignore` 済み。動画はコミットしない）。`MANUAL_VIDEO_DIR` で変えられる。 */
 export const MANUAL_VIDEO_DIR = resolve(process.env['MANUAL_VIDEO_DIR'] ?? join(projectRoot, 'manual', 'dist', 'videos'));
 
+/**
+ * 操作の章の静止画の置き場（`.gitignore` 済み）。`MANUAL_STILL_DIR` で変えられる。動画を録れない操作
+ * （OS の窓を通る操作）の節に、本物の画面を写して添える。
+ */
+export const MANUAL_STILL_DIR = resolve(process.env['MANUAL_STILL_DIR'] ?? join(projectRoot, 'manual', 'dist', 'stills'));
+
 /** 録る大きさ（アプリの既定の窓の大きさ。`src/shell/main/index.ts` の `createWindow`）。 */
 export const VIDEO_SIZE = { width: 1280, height: 800 } as const;
 
@@ -237,9 +243,41 @@ export interface RecordingLog {
   readonly operations: readonly RecordedOperation[];
 }
 
+/**
+ * 一時の置き場を作る親のフォルダ。**利用者の名前を含まない場所**にする。保存の確認（［上書き保存の確認］）は
+ * 保存先の完全なパスを画面に出すので、OS の一時フォルダ（Windows では `C:\Users\<利用者>\AppData\Local\Temp`）の
+ * 下だと、利用者のフォルダの名前が動画に映る（2026-12-11 の操作の章の保存の録画で、短い名前 `ASTEAI~1` が映った）。
+ * 既定は Windows では `C:\gimoza-sample`、ほかでは OS の一時フォルダ（macOS は名前の無いランダムな場所、Linux は
+ * `/tmp`）。`MANUAL_WORK_ROOT` で変えられる。
+ */
+export function manualWorkRoot(): string {
+  return resolve(process.env['MANUAL_WORK_ROOT'] ?? (process.platform === 'win32' ? 'C:\\gimoza-sample' : tmpdir()));
+}
+
+/**
+ * 録画の 1 回ぶんの一時の置き場を作る（{@link manualWorkRoot} の下）。親に利用者のフォルダの名前が入っていれば、
+ * 作らずに止まる（動画に映さない）。親を作れないときは `MANUAL_WORK_ROOT` で別の場所を指す。
+ */
+export function makeScenarioWorkDir(): string {
+  const root = manualWorkRoot();
+  const user = basename(homedir()).toLowerCase();
+  if (user !== '' && root.toLowerCase().split(/[\\/]/).includes(user)) {
+    throw new Error(`一時の置き場の親 ${root} に利用者のフォルダの名前が入っている（保存の確認に映る）。MANUAL_WORK_ROOT で別の場所を指す`);
+  }
+  if (process.platform === 'win32' && root.toLowerCase().includes('~')) {
+    throw new Error(`一時の置き場の親 ${root} が短い名前（~ を含む）になっている。MANUAL_WORK_ROOT で別の場所を指す`);
+  }
+  try {
+    mkdirSync(root, { recursive: true });
+  } catch (error) {
+    throw new Error(`一時の置き場の親 ${root} を作れない（MANUAL_WORK_ROOT で別の場所を指す）: ${String(error)}`);
+  }
+  return mkdtempSync(join(root, 'gimoza-manual-'));
+}
+
 /** 録画の 1 回ぶんの一時の置き場。起動の前に作り、終わったら置き場ごと消す。 */
 export interface ScenarioFiles {
-  /** 一時の置き場（作業コピーの外。OS の一時フォルダの下）。見本のファイルもここに作る。 */
+  /** 一時の置き場（作業コピーの外。{@link manualWorkRoot} の下）。見本のファイルもここに作る。 */
   readonly workDir: string;
   /** 「名前を付けて保存」の行き先（`E2E_SAVE_AS_PATH`）。画面の題に名前が出る。 */
   readonly savedPath: string;
@@ -281,7 +319,7 @@ export function recordScenario(name: string, scenario: Scenario): void {
     rmSync(stillsDir, { recursive: true, force: true });
     rmSync(logPath, { force: true });
     const revision = gitRevision();
-    const work = mkdtempSync(join(tmpdir(), 'gimoza-manual-'));
+    const work = makeScenarioWorkDir();
     const files: ScenarioFiles = { workDir: work, savedPath: join(work, scenario.savedFileName ?? `${name}-saved.gimoza`) };
     const recorded = join(work, `${name}.webm`);
     const { app, page } = await launchApp({
