@@ -21,6 +21,7 @@
     "e2e:shared": "node scripts/e2e-shared.mjs",
     "e2e:tour": "playwright test --project=tour --workers=1",
     "e2e:manual": "playwright test --project=manual --workers=1",
+    "manual:site": "vite-node manual/tools/site/cli.ts",
     "ui-text:catalog": "vite-node scripts/ui-text-catalog-cli.ts",
     "ui-text:tour-match": "vite-node scripts/ui-text-tour-match-cli.ts",
     "e2e:all": "playwright test",

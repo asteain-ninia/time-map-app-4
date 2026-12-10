@@ -1,0 +1,314 @@
+// マニュアルのサイトの組み立て（`npm run manual:site`）の部品を固定する。
+//
+// 動画（`manual/dist/videos`）と見本のファイル（`manual/out`）は追跡していないので、ここでは読まない。
+// 組み立ては一時フォルダの材料で確かめ、最後の 1 本だけ、追跡しているページの元（`manual/site` と
+// `manual/samples/*/page.json`）を本物の文言の目録と突き合わせる（アプリ側で画面の名前を変えたら、
+// ここが赤になる）。
+
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { CatalogEntry } from '../../../scripts/ui-text-catalog';
+import { buildSite, findSampleDir, screenNamesIn, type BuildInput } from './build';
+import { checkLinks, extractRefs, forbiddenRef, resolveExact, startServer } from './links';
+import { buildNameIndex, checkScreenNames, isKnownScreenName, loadRepoCatalog, visibleText } from './names';
+import { fillPlaceholders, markScreenNames, parseClock, relativeHref } from './render';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const STAMP = { commit: 'abc1234', dirty: false, builtAt: '2026-12-10' } as const;
+
+const temps: string[] = [];
+function tempDir(): string {
+  const d = mkdtempSync(join(tmpdir(), 'gimoza-manual-site-'));
+  temps.push(d);
+  return d;
+}
+afterEach(() => {
+  for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function put(root: string, rel: string, text: string): void {
+  const p = join(root, ...rel.split('/'));
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, text);
+}
+
+function entry(partial: Partial<CatalogEntry> & Pick<CatalogEntry, 'kind'>): CatalogEntry {
+  return {
+    id: 'x', file: 'src/ui/x.ts', layer: 'ui', table: 'X', exported: true, key: null, line: 1,
+    evaluation: 'literal', text: null, pattern: null, params: [], samples: [], fragments: [], refs: [],
+    testRefs: [], tableUsedWhole: false, screens: [], sameTextGroup: null, ...partial,
+  };
+}
+
+describe('ページの外枠', () => {
+  it('相対リンクは深さだけ ../ を付ける', () => {
+    expect(relativeHref('index.html', 'style.css')).toBe('style.css');
+    expect(relativeHref('samples/a.html', 'style.css')).toBe('../style.css');
+  });
+
+  it('画面の名前の印は文字の部分にだけ付き、タグの中は触らない', () => {
+    expect(markScreenNames('<a title="［保存］">［保存］を押す</a>')).toBe(
+      '<a title="［保存］"><span class="ui-name">［保存］</span>を押す</a>',
+    );
+  });
+
+  it('知らない差し込みの名前は例外', () => {
+    expect(fillPlaceholders('{{a}}と{{ b }}', { a: '1', b: '2' }, 'p')).toBe('1と2');
+    expect(() => fillPlaceholders('{{c}}', {}, 'p.html')).toThrow('p.html');
+  });
+
+  it('動画の時刻は m:ss', () => {
+    expect(parseClock('1:05')).toBe(65);
+    expect(() => parseClock('65')).toThrow();
+    expect(() => parseClock('0:75')).toThrow();
+  });
+});
+
+describe('画面の名前の突き合わせ', () => {
+  const index = buildNameIndex({
+    entries: [
+      entry({ kind: 'text', text: '✂ 分割' }),
+      entry({ kind: 'text', text: '分割' }),
+      entry({
+        kind: 'function',
+        evaluation: 'markers',
+        text: '〔年〕に錨を作って保存',
+        pattern: [{ param: 0, label: '年' }, 'に錨を作って保存'],
+        samples: ['1200年に錨を作って保存'],
+      }),
+      // 決まった文字の無い型は何にでも当たるので使わない
+      entry({ kind: 'function', evaluation: 'markers', text: '「〔名前〕」', pattern: ['「', { param: 0, label: '名前' }, '」'] }),
+    ],
+  });
+
+  it('まるごと一致だけを認める（部分の一致は認めない）', () => {
+    expect(isKnownScreenName('分割', index)).toBe(true);
+    expect(isKnownScreenName('✂  分割', index)).toBe(true);
+    expect(isKnownScreenName('割', index)).toBe(false);
+    expect(isKnownScreenName('分割する', index)).toBe(false);
+    expect(isKnownScreenName('', index)).toBe(false);
+  });
+
+  it('埋め込みのある文は型で当てる。札だけの型は使わない', () => {
+    expect(isKnownScreenName('1500年に錨を作って保存', index)).toBe(true);
+    expect(isKnownScreenName('1500年に錨を作って保存する', index)).toBe(false);
+    expect(isKnownScreenName('「なんでも」', index)).toBe(false);
+  });
+
+  it('全部のページから表に無い名前を拾う（スクリプトの中は見ない）', () => {
+    const pages = new Map([
+      ['a.html', '<p>［分割］と<span class="ui-name">［切る］</span></p><script>"［無視］"</script>'],
+      ['b.html', '<p>［分割］&amp;［✂ 分割］</p>'],
+    ]);
+    const r = checkScreenNames(pages, index);
+    expect(r.unknown).toEqual([{ page: 'a.html', name: '切る' }]);
+    expect(r.used.get('分割')).toEqual(['a.html', 'b.html']);
+    expect(visibleText('<p>A&amp;B&#12354;</p>')).toBe('A&Bあ');
+  });
+
+  it('見本の文の中の名前を出た順に重なりなく並べる', () => {
+    expect(screenNamesIn(['［保存］を押す', '［名前］と［保存］'])).toEqual(['保存', '名前']);
+  });
+});
+
+describe('リンクの確かめ', () => {
+  it('外へのリンクと根からのリンクは、それだけで失敗', () => {
+    expect(forbiddenRef('https://example.com/')).not.toBeNull();
+    expect(forbiddenRef('//example.com/a.css')).not.toBeNull();
+    expect(forbiddenRef('/time-map-app-4/a.html')).not.toBeNull();
+    expect(forbiddenRef('mailto:a@b')).not.toBeNull();
+    expect(forbiddenRef('')).not.toBeNull();
+    expect(forbiddenRef('../a.html#x')).toBeNull();
+  });
+
+  it('リンクの属性を拾い、スクリプトの中身は拾わない', () => {
+    const refs = extractRefs('<a href="a.html">x</a><video src=\'v.webm\'></video><script src="s.js">"<a href=\'no.html\'>"</script>');
+    expect(refs.map((r) => r.value)).toEqual(['a.html', 'v.webm', 's.js']);
+  });
+
+  it('大文字と小文字を区別してファイルを探す', () => {
+    const root = tempDir();
+    put(root, 'dir/Page.html', 'x');
+    expect(resolveExact(root, 'dir/Page.html')).not.toBeNull();
+    expect(resolveExact(root, 'dir/page.html')).toBeNull();
+    expect(resolveExact(root, 'dir/../dir/Page.html')).toBeNull();
+  });
+
+  it('/time-map-app-4/ の下だけを配る', async () => {
+    const root = tempDir();
+    put(root, 'index.html', 'x');
+    const server = await startServer(root);
+    try {
+      expect((await fetch(`${server.origin}/time-map-app-4/index.html`)).status).toBe(200);
+      expect((await fetch(`${server.origin}/time-map-app-4/`)).status).toBe(200);
+      expect((await fetch(`${server.origin}/index.html`)).status).toBe(404);
+      expect((await fetch(`${server.origin}/time-map-app-4/INDEX.html`)).status).toBe(404);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('壊れたリンク・無い行き先・フォルダへのリンク・辿れないファイルを全部挙げる', async () => {
+    const root = tempDir();
+    put(root, 'index.html', '<a href="b/c.html#here">c</a><a href="missing.html">m</a><a href="https://x.example/">x</a><a href="b/">d</a><a href="#top">t</a>');
+    put(root, 'b/c.html', '<h2 id="there">c</h2><a href="../index.html">back</a><img src="../Pic.png">');
+    put(root, 'pic.png', 'p');
+    put(root, 'orphan.css', 'o');
+    const server = await startServer(root);
+    try {
+      const r = await checkLinks(root, server.origin);
+      const got = r.problems.map((p) => `${p.page} ${p.ref}`).sort();
+      expect(got).toEqual(
+        [
+          'index.html missing.html',
+          'index.html https://x.example/',
+          'index.html b/',
+          'index.html #top',
+          'index.html b/c.html#here',
+          'b/c.html ../Pic.png',
+          '- pic.png',
+          '- orphan.css',
+        ].sort(),
+      );
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe('組み立て', () => {
+  function fixture(): BuildInput {
+    const root = tempDir();
+    put(root, 'site/site.json', JSON.stringify({
+      title: '手引き',
+      pages: [
+        { file: 'index.html', nav: '表紙', title: '手引き', source: 'pages/index.html' },
+        { file: 'list.html', nav: '一覧', title: '一覧', source: 'pages/list.html' },
+        { file: 'rec.html', nav: '録画', title: '録画', source: 'pages/rec.html' },
+      ],
+      sampleListPage: 'list.html',
+      recordingPage: 'rec.html',
+      assets: ['style.css', 'site.js'],
+    }));
+    put(root, 'site/samples.json', JSON.stringify({
+      groups: [{ heading: '第 1 波', items: [
+        { id: '01', title: 'ある見本', ops: '分割' },
+        { id: '02', title: '次の見本', ops: '結合' },
+      ] }],
+    }));
+    put(root, 'site/pages/index.html', '<p>版 {{commit}}・{{sample-ready}} / {{sample-count}}</p><a href="list.html">一覧</a>');
+    put(root, 'site/pages/list.html', '{{samples}}');
+    put(root, 'site/pages/rec.html', '<p>録画</p>');
+    put(root, 'site/style.css', 'body{}');
+    put(root, 'site/site.js', '');
+    put(root, 'samples/01-some/page.json', JSON.stringify({
+      title: 'ある見本', years: '1993', summary: ['起きたこと'], start: ['始まり'], video: 'v01',
+      steps: [{ at: '0:03', text: '［分割］を押す' }],
+      downloads: [{ label: '始まりのファイル', file: '01-some.gimoza' }],
+      sources: [{ text: '出典', url: 'https://example.org/' }],
+    }));
+    put(root, 'samples/01-some/sample.json', '{}');
+    put(root, 'videos/v01.webm', 'v');
+    put(root, 'out/01-some.gimoza', 'g');
+    return {
+      siteDir: join(root, 'site'),
+      samplesDir: join(root, 'samples'),
+      videoDir: join(root, 'videos'),
+      sampleFilesDir: join(root, 'out'),
+      outDir: join(root, 'dist', 'site'),
+      stamp: STAMP,
+    };
+  }
+
+  it('できている見本はリンク、無い見本は準備中。動画とファイルを写し、リンクが全部通る', async () => {
+    const input = fixture();
+    const r = buildSite(input);
+    expect(r.samples).toEqual({ ready: 1, total: 2 });
+    expect([...r.files].sort()).toEqual(
+      ['.nojekyll', 'style.css', 'site.js', 'index.html', 'list.html', 'rec.html', 'samples/01-some.html', 'videos/v01.webm', 'files/01-some/01-some.gimoza'].sort(),
+    );
+    const list = r.pages.get('list.html') ?? '';
+    expect(list).toContain('href="samples/01-some.html"');
+    expect(list).toMatch(/次の見本<\/span> <span class="badge">準備中<\/span>/);
+    const sample = r.pages.get('samples/01-some.html') ?? '';
+    expect(sample).toContain('src="../videos/v01.webm"');
+    expect(sample).toContain('href="../files/01-some/01-some.gimoza" download');
+    expect(sample).toContain('data-seek="3"');
+    expect(sample).toContain('href="../rec.html"');
+    // 出典の URL はリンクにしない
+    expect(sample).not.toContain('href="https://example.org/"');
+    expect(sample).toContain('abc1234');
+    expect(r.pages.get('index.html')).toContain('版 abc1234・1 / 2');
+    const server = await startServer(input.outDir);
+    try {
+      expect((await checkLinks(input.outDir, server.origin)).problems).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('見本の動画やファイルが無ければ失敗する', () => {
+    const input = fixture();
+    rmSync(join(input.videoDir, 'v01.webm'));
+    expect(() => buildSite(input)).toThrow('動画がありません');
+    const input2 = fixture();
+    rmSync(join(input2.sampleFilesDir, '01-some.gimoza'));
+    expect(() => buildSite(input2)).toThrow('ファイルがありません');
+  });
+
+  it('見本の置き場は番号か名前で引き、page.json の無い置き場は数えない', () => {
+    const input = fixture();
+    put(input.samplesDir, '02-other/sample.json', '{}');
+    expect(findSampleDir(input.samplesDir, '01')).toBe('01-some');
+    expect(findSampleDir(input.samplesDir, '02')).toBeNull();
+    put(input.samplesDir, '01-dup/page.json', '{}');
+    expect(() => findSampleDir(input.samplesDir, '01')).toThrow('2 つ以上');
+  });
+});
+
+describe('追跡しているページの元', () => {
+  it('全部のページの画面の名前が、アプリの文言の表にある', async () => {
+    // 動画と見本のファイルは、page.json が名指しする名前で空のものを置いて組み立てる
+    const root = tempDir();
+    const samplesDir = join(repoRoot, 'manual', 'samples');
+    const videoDir = join(root, 'videos');
+    const sampleFilesDir = join(root, 'out');
+    const site = JSON.parse(readFileSync(join(repoRoot, 'manual', 'site', 'samples.json'), 'utf8')) as {
+      groups: { items: { id: string }[] }[];
+    };
+    for (const id of site.groups.flatMap((g) => g.items.map((it) => it.id))) {
+      const dir = findSampleDir(samplesDir, id);
+      if (dir === null) continue;
+      const page = JSON.parse(readFileSync(join(samplesDir, dir, 'page.json'), 'utf8')) as {
+        video: string;
+        downloads: { file: string }[];
+      };
+      put(videoDir, `${page.video}.webm`, '');
+      for (const d of page.downloads) put(sampleFilesDir, d.file, '');
+    }
+    const r = buildSite({
+      siteDir: join(repoRoot, 'manual', 'site'),
+      samplesDir,
+      videoDir,
+      sampleFilesDir,
+      outDir: join(root, 'site'),
+      stamp: STAMP,
+    });
+    const catalog = await loadRepoCatalog(repoRoot);
+    expect(catalog.loadErrors).toEqual([]);
+    const names = checkScreenNames(r.pages, buildNameIndex(catalog));
+    expect(names.unknown).toEqual([]);
+    expect(names.used.size).toBeGreaterThan(0);
+    const server = await startServer(join(root, 'site'));
+    try {
+      expect((await checkLinks(join(root, 'site'), server.origin)).problems).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  }, 120_000);
+});

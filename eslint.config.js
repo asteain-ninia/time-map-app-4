@@ -112,7 +112,8 @@ export default tseslint.config(
     // derle-import: デーレ界の実データ置き場と、その .gimoza を調べる補助(アプリコード外)。
     // `_*`: 調査・検証のために一時的に置く使い捨てスクリプト(.gitignore 済み)。
     //   これを除外していないと、調査のたびに lint が数百件赤くなって本物の指摘が埋もれる。
-    ignores: ['out/**', 'dist/**', 'build/**', 'node_modules/**', 'derle-import/**', '_*'],
+    // manual/dist: マニュアルの書き出し（組み立てたサイトと動画）。元は manual/site と manual/tools にある。
+    ignores: ['out/**', 'dist/**', 'build/**', 'node_modules/**', 'derle-import/**', 'manual/dist/**', '_*'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -177,6 +178,15 @@ export default tseslint.config(
       ecmaVersion: 2022,
       sourceType: 'module',
       globals: { ...globals.node },
+    },
+  },
+  {
+    // マニュアルのサイトの中で、読者のブラウザが読むスクリプト。
+    files: ['manual/site/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'script',
+      globals: { ...globals.browser },
     },
   },
   {

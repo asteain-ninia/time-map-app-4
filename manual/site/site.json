@@ -1,0 +1,14 @@
+{
+  "title": "gimoza マニュアル",
+  "pages": [
+    { "file": "index.html", "nav": "表紙", "title": "gimoza マニュアル", "source": "pages/index.html" },
+    { "file": "intro.html", "nav": "はじめに", "title": "はじめに", "source": "pages/intro.html" },
+    { "file": "recording.html", "nav": "録画について", "title": "録画について", "source": "pages/recording.html" },
+    { "file": "samples.html", "nav": "見本の一覧", "title": "見本の一覧", "source": "pages/samples.html" },
+    { "file": "operations.html", "nav": "操作", "title": "操作", "source": "pages/operations.html" },
+    { "file": "limits.html", "nav": "いまは表せない形", "title": "いまは表せない形", "source": "pages/limits.html" }
+  ],
+  "sampleListPage": "samples.html",
+  "recordingPage": "recording.html",
+  "assets": ["style.css", "site.js"]
+}
