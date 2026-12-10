@@ -39,12 +39,8 @@ const dataDir =
 const canonicalPath = join(dataDir, REAL_DATA_FILE);
 
 /**
- * 集約地物の下位領域（親の系列を借りる側）。最後の節で掃く。
- *
- * **錨を 5 本足す相手には向かない。** Ctrl+K で足した錨は親の系列へ書かれ、値が何も
- * 変わっていないので「その子に関わる錨」に選ばれず、子の錨表にもレーンにも出ない
- * （裁定 §N-15 の (A) の帰結）。相手は **自分の履歴を持つ地物**から選ぶ（下の
- * `selectFeatureWithOwnHistory`）。
+ * 集約地物の下位領域。最後の節で掃く。ファイルの中では上位領域の歴史の錨の中に書かれているが、開く流れが
+ * 下位領域ごとの歴史の錨へ揃える（B58）ので、開いた後は自分の歴史の錨を持つ。
  */
 const CHILD_NAME = 'アアウェン州';
 /** そこへ足す 5 つの錨の年（0 年の既存の錨と合わせて 6 本になる）。 */
@@ -67,7 +63,7 @@ async function selectByName(page: Page, name: string): Promise<void> {
 }
 
 /**
- * **自分の履歴を持つ地物**を 1 つ選ぶ（実データの 775 件のうち 689 件がこれ）。
+ * **自分の履歴を持つ地物**を 1 つ選ぶ（開くときに揃えるので、実データの 775 件の全部がこれ。B58）。
  *
  * 名前で決め打ちにしない ―― 実データのどれが「親の系列を借りる側」なのかは
  * ファイルの中身で決まるので、**レーンの観測（`inherited`）に聞く**のがいちばん確かで
@@ -286,17 +282,17 @@ test.describe('増分 6 の探索 — 実データのコピーでレールから
         record('next-anchor-edge', `']' の終点が ${String(lastYear)}年（最後の錨は ${String(maxAnchorYear)}年）`);
       }
 
-      // --- ⑥ 集約地物の下位領域でもレーンが空にならない（裁定 §N-15 の (A)）---------
+      // --- ⑥ 集約地物の下位領域は、開くときに揃えた自分の歴史の錨をレーンに出す（B58）---------
       await selectByName(page, CHILD_NAME);
       const childStats = await railLaneStats(page);
-      if (!childStats.inherited) {
-        record('child-not-inherited', `${CHILD_NAME} が「親の系列を借りている」と出ない`);
+      if (childStats.inherited) {
+        record('child-inherited', `${CHILD_NAME} が「上位領域の系列を借りている」と出る（開くときに揃えたはず）`);
       }
-      if (childStats.anchorCount === 0) {
-        record('child-lane-empty', `${CHILD_NAME} のレーンが空`);
+      if (childStats.anchorCount !== 1) {
+        record('child-lane-count', `${CHILD_NAME} のレーンの錨が ${String(childStats.anchorCount)} 本（自分の 0 年の 1 本のはず）`);
       }
-      if ((await page.getByTestId('anchor-lane-owner').count()) === 0) {
-        record('child-owner-missing', '借りている持ち主の名前が画面に出ない');
+      if ((await page.getByTestId('anchor-lane-owner').count()) !== 0) {
+        record('child-owner-shown', '上位領域の系列を借りている持ち主の名前が画面に出る（開くときに揃えたはず）');
       }
 
       // --- 正準ファイルを触っていないこと（教訓 5.48）------------------------

@@ -1,10 +1,10 @@
 // 増分 2 を **実データ（デーレ界 775 地物）のコピー** で押す。
 //
 // 合成した 1 地物では出ない条件が 2 つある。
-//   ① **集約地物の下位領域**（実データで 86 件 = 3 つの集約地物の下位領域ぜんぶ）は自分の歴史を持たず、
-//      編集は親の系列に書かれる。素性欄はこれまで錨の欄ごと消えていた（設計書 §C.6 /
-//      裁定 §N-15）。合成データでこの形を作るのは骨が折れるうえ、**本物と同じ形である
-//      保証がない**。
+//   ① **集約地物の下位領域**（実データで 86 件 = 3 つの集約地物の下位領域ぜんぶ）は、ファイルの中では
+//      上位領域の歴史の錨の中に書かれている。開く流れがそれを下位領域ごとの歴史の錨へ揃える（B58）ので、
+//      開いた後はどの下位領域も自分の歴史の錨を持ち、編集もその下位領域の歴史に書かれる。合成データでは
+//      この「開くときに揃える」経路を通らないので、本物のファイルで押す。
 //   ② 実装計画 増分 2 の完了の定義がそのまま「1200 年でアアウェン州の名前を直す」と
 //      書いている。名指しの地物で押す。
 //
@@ -71,10 +71,11 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       await enterEditMode(page);
       await selectFeatureByName(page, CHILD_NAME);
 
-      // ① **自分の歴史を持たない子**なので、錨の欄は親の系列を借りて出る（§N-15）。
-      await expect(page.getByTestId('inherited-anchor-notice')).toContainText(OWNER_NAME);
+      // ① 開くときに揃えたので、**下位領域は自分の歴史の錨を持つ**（B58）。上位領域の系列を借りた
+      //    知らせは出ず、錨の欄は自分の 0 年の錨 1 行だけ。
+      await expect(page.getByTestId('inherited-anchor-notice')).toHaveCount(0);
       const rowsAtStart = await anchorRowCount(page);
-      expect(rowsAtStart).toBeGreaterThan(0);
+      expect(rowsAtStart).toBe(1);
 
       const nameInput = page.getByTestId('basic-info').getByLabel('名前');
       await expect(nameInput).toHaveValue(CHILD_NAME);
@@ -91,7 +92,7 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       await expect(page.getByTestId('save-message')).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
 
-      // 錨が **1 本増えた**（親の系列に 1200 年の錨が立った）。
+      // 錨が **1 本増えた**（アアウェン州自身の歴史に 1200 年の錨が立った。上位領域の歴史には立たない）。
       const after = await projectStats(page);
       expect(after.anchorCount).toBe(before.anchorCount + 1);
       // 子の画面にも、その子に関わる錨として 1 行増えている。
@@ -118,7 +119,7 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
     expect(canonicalAfter.mtimeMs).toBe(canonicalBefore.mtimeMs);
   });
 
-  test('集約地物の下位領域の錨表には、**その子に関わる錨だけ**が出る（他人の変化を混ぜない）', async () => {
+  test('下位領域の錨表には、**その下位領域の錨だけ**が出る（兄弟を直した錨は兄弟の歴史に立つ）', async () => {
     test.setTimeout(180_000);
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-inc2-sibling-'));
     const workingCopy = join(workDir, REAL_DATA_FILE);
@@ -128,10 +129,13 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
     try {
       await enterEditMode(page);
 
-      // 兄弟（同じ親の別の子）を 1200 年で改名する。親の系列に 1200 年の錨が立つ。
+      // 兄弟（同じ上位領域の別の下位領域）を 1200 年で改名する。開くときに揃えたので（B58）、1200 年の錨は
+      // 兄弟自身の歴史に立つ。
+      const before = await projectStats(page);
       await selectFeatureByName(page, '南ケナ州');
-      await expect(page.getByTestId('inherited-anchor-notice')).toContainText(OWNER_NAME);
+      await expect(page.getByTestId('inherited-anchor-notice')).toHaveCount(0);
       const siblingRows = await anchorRowCount(page);
+      expect(siblingRows).toBe(1);
 
       await jumpToYear(page, 1200);
       await page.getByTestId('sidebar-tab-properties').click();
@@ -143,13 +147,24 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
         siblingRows + 1,
       );
 
-      // **アアウェン州の画面には、その 1200 年の錨は出ない**（兄弟の改名は他人の変化）。
+      // 増えた錨は 1 本だけ（兄弟の歴史の 1200 年）。上位領域の歴史には立たない。
+      expect((await projectStats(page)).anchorCount).toBe(before.anchorCount + 1);
+
+      // **アアウェン州の画面には、その 1200 年の錨は出ない**（兄弟の錨は兄弟の歴史にある）。
       await selectFeatureByName(page, CHILD_NAME);
-      await expect(page.getByTestId('inherited-anchor-notice')).toContainText(OWNER_NAME);
+      await expect(page.getByTestId('inherited-anchor-notice')).toHaveCount(0);
       const ownRows = await page
         .locator('[data-testid^="anchor-row-"]')
         .allTextContents();
+      expect(ownRows).toHaveLength(1);
       expect(ownRows.some((t) => t.includes('1200年'))).toBe(false);
+
+      // 上位領域（デーレ共和国）の錨表にも、1200 年の行は出ない。
+      await selectFeatureByName(page, OWNER_NAME);
+      const ownerRows = await page
+        .locator('[data-testid^="anchor-row-"]')
+        .allTextContents();
+      expect(ownerRows.some((t) => t.includes('1200年'))).toBe(false);
     } finally {
       await app.close();
       rmSync(workDir, { recursive: true, force: true });
@@ -168,8 +183,8 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       await enterEditMode(page);
       const nameInput = page.getByTestId('basic-info').getByLabel('名前');
 
-      // ① まず **兄弟** を 2000 年と 3000 年で直す。親（デーレ共和国）の系列に錨が 2 本
-      //    立ち、その写しには アアウェン州 の **旧名** が入る。
+      // ① まず **兄弟** を 2000 年と 3000 年で直す。開くときに揃えたので（B58）、錨は兄弟自身の歴史に
+      //    2 本立ち、アアウェン州の歴史には何も立たない（旧名の写しができる場所が無い）。
       // 一度選んだら選択は年をまたいでも保たれる（名前で選び直すと、改名済みの年では
       // 元の名前で引けなくなる）。
       await selectFeatureByName(page, '南ケナ州');
@@ -181,16 +196,15 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
         await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
       }
 
-      // ② そのあと 1000 年で アアウェン州 を改名する。押す前に、後ろの 2 本にも同じ値が
-      //    入ることが読める。
+      // ② そのあと 1000 年で アアウェン州 を改名する。アアウェン州の歴史には後ろの錨が無いので、押す前の
+      //    文に後ろの年（2000 年・3000 年）は出ない。
       await selectFeatureByName(page, CHILD_NAME);
       await jumpToYear(page, 1000);
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(nameInput).toHaveValue(CHILD_NAME);
       await nameInput.fill('北アアウェン州');
       const save = page.getByTestId('save-button');
-      await expect(save).toContainText('2000年');
-      await expect(save).toContainText('3000年');
+      await expect(save).toHaveText('1000年に錨を作って保存');
       await save.click();
       await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
 

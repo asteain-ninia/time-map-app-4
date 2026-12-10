@@ -98,17 +98,6 @@ async function silentCuts(page: Page): Promise<string[]> {
   });
 }
 
-function overlap(
-  a: { x: number; y: number; width: number; height: number },
-  b: { x: number; y: number; width: number; height: number },
-): boolean {
-  return (
-    a.x < b.x + b.width - 0.5 &&
-    b.x < a.x + a.width - 0.5 &&
-    a.y < b.y + b.height - 0.5 &&
-    b.y < a.y + a.height - 0.5
-  );
-}
 
 test.describe('B140 — 実データの写しで、切れと重なりを実寸で見る', () => {
   test.skip(
@@ -117,7 +106,7 @@ test.describe('B140 — 実データの写しで、切れと重なりを実寸�
   );
 
   for (const [width, height] of SIZES) {
-    test(`${String(width)}×${String(height)}: 時刻レールの 2 つの文が重ならず、切れた文は省略記号と全文の title を持つ`, async () => {
+    test(`${String(width)}×${String(height)}: 時刻レールの文がレーンに収まり、切れた文は省略記号と全文の title を持つ`, async () => {
       test.setTimeout(180_000);
       const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-b140-'));
       const workingCopy = join(workDir, REAL_DATA_FILE);
@@ -139,25 +128,22 @@ test.describe('B140 — 実データの写しで、切れと重なりを実寸�
         expect(sidebarVar).toBe('280px');
 
         // --- 集約地物の下位領域（アアウェン州）を 1200 年に選ぶ ----------------
+        // 開く流れが下位領域の記録を下位領域ごとの歴史の錨へ揃える（B58）ので、アアウェン州は自分の歴史の錨を
+        // 持つ。レールには「0 年の錨だけ」の文が出て、上位領域の歴史を借りている文（anchor-lane-owner）は出ない。
+        // 2 つの文が並ぶ形は実データでは作れなくなった（借りる表示そのものは B58-3a で片付ける）。
         await page.getByTestId('unified-list-filter').fill('アアウェン州');
         await page.locator('[data-testid^="feature-list-item-"]').last().click();
         await leaveViewMode(page);
         await jumpToYear(page, 1200);
         await expect(page.getByTestId('anchor-lane-empty')).toHaveAttribute('data-kind', 'only-origin');
-        await expect(page.getByTestId('anchor-lane-owner')).toBeVisible();
+        await expect(page.getByTestId('anchor-lane-owner')).toHaveCount(0);
         await page.waitForTimeout(300);
 
+        // 文の外側がレーンの中に収まる（はみ出して隣の行へ重ならない）。
         const empty = (await page.getByTestId('anchor-lane-empty').boundingBox())!;
-        const owner = (await page.getByTestId('anchor-lane-owner').boundingBox())!;
-        expect(overlap(empty, owner), `レールの 2 つの文が重なっている ${JSON.stringify({ empty, owner })}`).toBe(
-          false,
-        );
-        // 2 つの文の外側がレーンの中に収まる（はみ出して隣の行へ重ならない）。
         const lane = (await page.getByTestId('rail-lane').boundingBox())!;
-        for (const b of [empty, owner]) {
-          expect(b.x).toBeGreaterThanOrEqual(lane.x - 1);
-          expect(b.x + b.width).toBeLessThanOrEqual(lane.x + lane.width + 1);
-        }
+        expect(empty.x).toBeGreaterThanOrEqual(lane.x - 1);
+        expect(empty.x + empty.width).toBeLessThanOrEqual(lane.x + lane.width + 1);
 
         expect.soft(await silentCuts(page), '選んだ画面で黙って切れている文').toEqual([]);
       } finally {
