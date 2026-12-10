@@ -201,12 +201,28 @@ describe('吸着して足した面の辺の途中に乗る隣の頂点を、足�
     expect(seams(done)).toEqual([]);
   });
 
-  it('隣の頂点が足した面の年に効いていない（後の年にだけ居る）なら入れない', () => {
-    // N は 0 年は p–q をまっすぐ持ち、2000 年から v を足す。1000 年に足した面は v を引かない。
+  it('隣の頂点が足した面の年に居らず後の年にだけ居るなら入れない（後の年の継ぎ目の行は残る。進め役の判断待ち）', () => {
+    // N は 0 年は p–q をまっすぐ持ち、2000 年から v を足す。1000 年に足した面は v を引かず、2000 年に v が
+    // 足した面の辺の途中に乗る。先に足してから 2000 年に N の辺へ v を足す順（辺に頂点を足す確定）なら、
+    // 足した面も 2000 年から v を引くので、順番で記録が違う。後ろの錨のどこまで入れるかは B198 の (ア) と同じ問い。
     const straight = face('N', [['n0', 0, 0], ['q', 10, 0], ['p', 10, 10], ['n1', 0, 10]], 0);
     const root = project([history('N', [{ year: 0, face: straight }, { year: 2000, face: face('N', N_CORNERS, 0) }])]);
     const done = add(root, face('T', T_CORNERS, 1000), 1000);
     expect(citedAt(done, 'T', 1000)).toEqual(['p@10,10', 'y@15,5', 'q@10,0']);
+    expect(citedAt(done, 'T', 2000)).toEqual(['p@10,10', 'y@15,5', 'q@10,0']);
+    expect(seams(done)).toEqual(['t-junction:N|T@2000']);
+  });
+
+  it('隣が後の年に v を落としても、足した面は v を引き続ける（その年から継ぎ目の行が出る。進め役の判断待ち）', () => {
+    // N は 0 年は v を持ち、2000 年から p–q をまっすぐ持つ。足した面は 1000 年に v を引き、落とした頂点は
+    // 追わない（B196 と同じ）ので、2000 年からは v が N の辺の途中に乗る。直す前は 1000 年から足した面の辺の
+    // 途中に N の v が乗っていたので、行は 1000 年から 2000 年へ移っただけである。
+    const straight = face('N', [['n0', 0, 0], ['q', 10, 0], ['p', 10, 10], ['n1', 0, 10]], 0);
+    const root = project([history('N', [{ year: 0, face: face('N', N_CORNERS, 0) }, { year: 2000, face: straight }])]);
+    const done = add(root, face('T', T_CORNERS, 1000), 1000);
+    expect(citedAt(done, 'T', 2000)).toEqual(['p@10,10', 'y@15,5', 'q@10,0', 'v@10,5']);
+    expect(seams(done)).toEqual(['t-junction:N|T@2000']);
+    expect(issuesAfterReload(done)).toEqual([]);
   });
 
   it('同じ提案を当て直しても、輪は変わらない（v を 2 度入れない）', () => {
