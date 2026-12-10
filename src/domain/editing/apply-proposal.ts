@@ -126,6 +126,7 @@ import {
 
 import { deriveAnchorId } from '../anchor-id';
 import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
+import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
 
 export { deriveAnchorId };
 
@@ -1782,9 +1783,10 @@ export function applyMergeProposal(
 /**
  * Remove `featureId` from whatever history snapshot is effective at `anchorTime`,
  * past-editing that history so only the anchor at the time changes (siblings of a
- * multi-feature snapshot survive). When the removal empties the feature's OWN history
- * (it was the sole occupant) the whole history is dropped (no幽霊 series). Histories
- * not carrying the feature at the time are returned untouched. Pure.
+ * multi-feature snapshot survive). When the feature's OWN history no longer carries it in
+ * any anchor, the whole history is dropped (no幽霊 series; `ownerless-history.ts` raises
+ * its residents first). Histories not carrying the feature at the time are returned
+ * untouched. Pure.
  */
 function removeFeatureAtTime(
   histories: readonly FeatureHistory[],
@@ -1816,12 +1818,10 @@ function removeFeatureAtTime(
     },
     calendar,
   );
-  if (history.featureId === featureId && seriesHasNoFeatures(updatedSeries)) {
-    return histories.filter((_, i) => i !== index);
-  }
-  return histories.map((h, i) =>
+  const updated = histories.map((h, i) =>
     i === index ? { featureId: history.featureId, series: updatedSeries } : h,
   );
+  return history.featureId === featureId ? withoutOwnerlessHistory(updated, featureId, calendar) : updated;
 }
 
 /**
@@ -2517,14 +2517,18 @@ export function applyEditProposal(
     calendar,
   );
 
-  // If the rewrite emptied the OWN history (the feature was its sole occupant and
-  // it was deleted), drop the whole history rather than keep an empty snapshot.
+  // 削除の写しで、自分の歴史に持ち主の載る錨が 1 本も残らなければ、中身の無い錨を残さず歴史ごと落とす
+  // （`ownerless-history.ts`。存続期間の編集と同じ判定）。
   if (
     snapshot.deletedFeatureId !== undefined &&
     history.featureId === featureId &&
-    seriesHasNoFeatures(updatedSeries)
+    !seriesCarriesOwner(updatedSeries, featureId)
   ) {
-    const histories = root.histories.filter((_, i) => i !== index);
+    const histories = withoutOwnerlessHistory(
+      root.histories.map((h, i) => (i === index ? { featureId, series: updatedSeries } : h)),
+      featureId,
+      calendar,
+    );
     return withHistories(root, histories);
   }
 
@@ -3732,11 +3736,6 @@ function computeEditedFeatures(
   return baseFeatures.some((f) => f.id === featureId)
     ? baseFeatures.map((f) => (f.id === featureId ? after : f))
     : [...baseFeatures, after];
-}
-
-/** True iff every entry's snapshot carries no features (a wholly-emptied series). */
-function seriesHasNoFeatures(series: AnchorSeries): boolean {
-  return series.entries.every((e) => e.anchor.snapshot.features.length === 0);
 }
 
 /** Defensive leaf synthesis when no inheritor history exists (should not occur). */

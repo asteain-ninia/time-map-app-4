@@ -302,7 +302,7 @@ import {
 } from './property/index';
 import { PROPERTY_TEXT } from './property/messages';
 import { PropertyDraftStatusStore } from './property/draft-status';
-import { anchorDeleteOutcomeOf } from './property/existence-status';
+import { anchorDeleteOutcomeAcross } from './property/existence-status';
 import { runEndHereGuarded } from './property/end-here-guard';
 import { formatYear } from './timeline/time-display';
 import type { ContextMenuRequest } from './map/live-context-menu-port';
@@ -4493,13 +4493,12 @@ export function App(): JSX.Element {
         const root = store.getState().domain;
         const result = previewAnchorIntervalForRoot(root, intent);
         if (!result.ok) return { cascaded: [], outcome: null };
-        const ownSeries = (r: DomainRoot) =>
-          r.histories.find((h) => h.featureId === intent.featureId)?.series ?? null;
         return {
           cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),
-          outcome: anchorDeleteOutcomeOf(
-            ownSeries(root),
-            ownSeries(result.finalState),
+          // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。
+          outcome: anchorDeleteOutcomeAcross(
+            root.histories,
+            result.finalState.histories,
             intent.featureId,
             deletedStart,
             calendar,
