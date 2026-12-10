@@ -639,9 +639,9 @@ describe('B288 終わらせる前のダイアログの「この年から最上�
 
   it('州 C は 1500 年には国 Q の下に居て、2000 年に P へ移る。P を 1500 年で終わらせると、最上位になるのは A・B（C は Q の下のまま）', () => {
     let s = reparent(flat(), 1000, ['A', 'B'], parentCreate({ name: 'P' }, parentNone));
-    const p = idOf(s, 1000, (f) => isNewAggregate(f) && f.childIds.includes(fid('A')));
+    const p = idOf(s, 1000, (f) => f.kind === 'aggregate' && isNewAggregate(f) && f.childIds.includes(fid('A')));
     s = reparent(s, 1000, ['C', 'F'], parentCreate({ name: 'Q' }, parentNone));
-    const q = idOf(s, 1000, (f) => isNewAggregate(f) && f.childIds.includes(fid('C')));
+    const q = idOf(s, 1000, (f) => f.kind === 'aggregate' && isNewAggregate(f) && f.childIds.includes(fid('C')));
     s = reparent(s, 2000, ['C'], parentExisting(fid(p)));
     expect(incons(s)).toEqual([]);
 
