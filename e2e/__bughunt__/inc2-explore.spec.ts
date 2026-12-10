@@ -113,7 +113,8 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       const before = await projectStats(page);
       await enterEditMode(page);
 
-      // デーレ共和国の子（自分の歴史を持たない 86 件のうちの 3 件）。
+      // デーレ共和国の下位領域（ファイルの中では上位領域の歴史の錨の中に書かれた 86 件のうちの 3 件。開く流れが
+      // 下位領域ごとの歴史の錨へ揃えるので、開いた後は自分の歴史の錨を持つ。B58）。
       const targets = ['アアウェン州', '南ケナ州', '北ケナ州'];
       const renamed = new Map<string, string>();
 
@@ -132,9 +133,8 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
           // ① 保存ボタンの文言と、実際に起きることが食い違わないか。
           //
           // **数える相手を取り違えない**（増分 2 の手直し G4 で直した観察の誤り）。
-          // 集約地物の下位領域では、錨表の行は「親の系列のうち **この子に関わる** 錨」なので、
-          // 兄弟が既に作った年へ上書きするときも **行は 1 増える**（その年がこの子にとって
-          // 変化の年になるため）。ボタンの文言が約束しているのは
+          // 錨表の行はその下位領域自身の歴史の錨（開くときに揃えた。B58）。改名した年はその下位領域の
+          // 変化の年になるので **行は 1 増える**。ボタンの文言が約束しているのは
           // **プロジェクト全体の錨が増えるかどうか**である。
           const label = (await page.getByTestId('save-button').textContent()) ?? '';
           const rowsBefore = await page.locator('[data-testid^="anchor-row-"]').count();
@@ -171,15 +171,14 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
         renamed.set(original, latest);
       }
 
-      // ③ 錨がどれだけ増えたか。3 件 × 3 年でも、親の系列に立つ錨は「年の数」だけ。
+      // ③ 錨がどれだけ増えたか。下位領域ごとの歴史に立つので、3 件 × 3 年なら 9 本。
       const after = await projectStats(page);
       observations.push(
         `[観察] 錨の総数 ${String(before.anchorCount)} → ${String(after.anchorCount)}（3 件 × 3 年の改名後）`,
       );
 
       // ④ 集約地物の下位領域で「この年に錨を作る」を押したとき、画面のどこが変わるか。
-      // 子の錨表は「その子に関わる錨だけ」なので、姿を変えない錨は行が増えないはずである
-      // （裁定 §N-15）。それでも「押したのに何も起きない」に見えないかを確かめる。
+      // 開くときに揃えた（B58）ので、記録はその下位領域自身の歴史の錨に増え、錨表に 1 行増える。
       await selectByName(page, renamed.get(targets[0]!) ?? targets[0]!);
       await jumpToYear(page, 4000);
       await page.getByTestId('sidebar-tab-properties').click();
@@ -192,10 +191,14 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       // 開発ガイド §5.54: フォーカスを外す手で選択が動いていないことを見る。
       await expect(page.getByTestId('app-active-feature')).toHaveText(activeBeforeCtrlK ?? '');
       await page.keyboard.press('Control+k');
-      // 集約地物の下位領域では記録は親の年表に増えるので、状態行は **どこに増えたか**を親の名前で言う
-      // （増分 7 の手直し 2 回目 / バグ狩り 2-4。子のレーンには印が増えない）。
-      await expect(page.getByTestId('statusbar-result')).toContainText('デーレ共和国');
+      // 記録は下位領域自身の歴史の錨に増える（B58）。錨表の行が 1 増え、状態行は上位領域の年表に作ったとは
+      // 言わない（上位領域の名前を出さない）。
       await page.getByTestId('sidebar-tab-properties').click();
+      await expect
+        .poll(async () => page.locator('[data-testid^="anchor-row-"]').count(), { timeout: 15_000 })
+        .toBe(ctrlkRowsBefore + 1);
+      await expect(page.getByTestId('statusbar-result')).not.toContainText('デーレ共和国');
+      await expect(page.getByTestId('inherited-anchor-notice')).toHaveCount(0);
       const ctrlkRowsAfter = await page.locator('[data-testid^="anchor-row-"]').count();
       const ctrlkBadgeAfter =
         (await page.getByTestId('edit-time-badge').getAttribute('data-plan')) ?? '';

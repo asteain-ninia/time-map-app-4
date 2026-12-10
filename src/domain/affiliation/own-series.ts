@@ -9,7 +9,7 @@
 // ここに置くもの:
 //   - {@link mergeRecordsIntoOwnSeries}: 既に自分の系列を持つ地物の、ほかの系列の中の記録を、
 //     自分の系列が覆っていない年の分だけ足し、写し元から外す（孤立した系列の修復と共有する 1 本）。
-//   - {@link liftRecordsToOwnSeries}: 上を含めて、居候を全部自分の系列へ移す（揃える関数）。
+//   - {@link liftRecordsToOwnSeries}: 上を含めて、持ち主の居る系列の居候を全部自分の系列へ移す（揃える関数）。
 //   - {@link guestIdsOf}: 系列の居候の id（読み込みの検出と揃える関数が同じ述語を見る）。
 //
 // 純粋: 入力を変更せず新しい histories を返す。
@@ -54,8 +54,12 @@ export function isOrphanHistory(history: FeatureHistory): boolean {
 /**
  * 系列の居候（その系列の持ち主ではないのに、錨に載っている地物）の id。最初に現れた順で、重複は除く。
  * 決まり「錨には、その系列の持ち主の地物だけが載る」の違反の判定は、これ 1 本を見る。
+ *
+ * **持ち主の居ない系列（孤立した系列）では空を返す。** その中身は、読み込みの検査の「孤立した歴史」の行が
+ * 扱う（利用者が「各地物に自分の年表を作って残す」か「捨てる」かを選ぶ）。
  */
 export function guestIdsOf(history: FeatureHistory): readonly FeatureId[] {
+  if (isOrphanHistory(history)) return [];
   const seen = new Set<FeatureId>();
   const out: FeatureId[] = [];
   for (const entry of history.series.entries) {
@@ -432,7 +436,11 @@ function collapseRecords(
  *    - 下位領域の側: 起こした写しと、自分の系列へ足した錨のうち、前の錨と中身が同じもの。
  *    - 上位領域の側: 自分は変わらず居候だけが変わった錨（{@link sourceSideCollapsible}）。
  *      何も変わっていない錨（「この年に錨を作る」だけで作ったもの）は残す。
- * 4. 空になった系列は落とす。系列ごと居なくなった地物を指す所属は外す（孤立した系列からしか起きない）。
+ *
+ * **持ち主の居ない系列（孤立した系列）は写し元にしない**（{@link guestIdsOf} が空を返す）。 中の地物を移すと系列が空になって落ち、その
+ * 持ち主を指す所属が宙に浮くので、見え方が変わる。その系列は読み込みの検査の「孤立した歴史」の行で、
+ * 利用者が「各地物に自分の年表を作って残す」か「捨てる」かを選ぶ（2026-12-10 の進め役の決定）。写し元が
+ * 持ち主の居る系列だけなので、揃えても系列が空になることも、地物が居なくなることも無い。
  *
  * どの年の見え方（その年に居る地物の中身と、地物が参照する頂点の座標）も変えない（頂点の座標が系列の
  * あいだで食い違うデータは除く）。居候が無ければ入力をそのまま返す（同じ参照）。純粋。
@@ -443,7 +451,6 @@ export function liftRecordsToOwnSeries(
 ): LiftRecordsResult {
   const sources = histories.filter((h) => guestIdsOf(h).length > 0);
   if (sources.length === 0) return { histories, createdIds: [], mergedIds: [], discarded: 0 };
-  const sourceIds = new Set<FeatureId>(sources.map((h) => h.featureId));
 
   const collapsibleSource = sourceSideCollapsible(sources);
   const owned = new Set<FeatureId>(histories.map((h) => h.featureId));
@@ -454,7 +461,8 @@ export function liftRecordsToOwnSeries(
   // あり、その錨にまだ起こしていない居候が載っていると、その記録が先に消える。
   const created = materializeOwnSeries(histories, withoutOwn, calendar);
   const createdSet = new Set<FeatureId>(created.materializedIds);
-  const merged = mergeRecordsIntoOwnSeries(created.histories, (h) => sourceIds.has(h.featureId), calendar);
+  // 写し元は、起こした後も居候の残る系列（持ち主の居る系列だけ。同じ持ち主 id の孤立した系列は含めない）。
+  const merged = mergeRecordsIntoOwnSeries(created.histories, (h) => guestIdsOf(h).length > 0, calendar);
 
   const collapsed = collapseRecords(
     merged.histories,
@@ -465,46 +473,10 @@ export function liftRecordsToOwnSeries(
     calendar,
   );
 
-  // 空になった系列を落とす（入力のままの系列は、もとから空でも触らない ―― 孤立した系列の修復の担当）。
-  const inputSet = new Set<FeatureHistory>(histories);
-  const kept = collapsed.filter(
-    (h) => inputSet.has(h) || h.series.entries.some((e) => e.anchor.snapshot.features.length > 0),
-  );
-
-  // 系列ごと居なくなった地物を指す所属を外す。
-  const alive = new Set<FeatureId>();
-  for (const h of kept) for (const e of h.series.entries) for (const f of e.anchor.snapshot.features) alive.add(f.id);
-  const keptOwners = new Set<FeatureId>(kept.map((h) => h.featureId));
-  const vanished = new Set<FeatureId>();
-  for (const h of histories) if (!keptOwners.has(h.featureId) && !alive.has(h.featureId)) vanished.add(h.featureId);
-  const result = vanished.size === 0 ? kept : scrubVanished(kept, vanished);
-
   return {
-    histories: result,
+    histories: collapsed,
     createdIds: created.materializedIds,
     mergedIds: merged.mergedIds,
     discarded: merged.discarded,
   };
-}
-
-/** {@link scrubReferences} を全部の錨に当てる（変わらない錨と系列はそのまま）。 */
-function scrubVanished(
-  histories: readonly FeatureHistory[],
-  vanished: ReadonlySet<FeatureId>,
-): readonly FeatureHistory[] {
-  return histories.map((h) => {
-    let changed = false;
-    const entries = h.series.entries.map((e) => {
-      const before = e.anchor.snapshot.features;
-      const after = scrubReferences(before, vanished);
-      if (after.every((f, i) => f === before[i])) return e;
-      changed = true;
-      return {
-        anchor: createAnchor(e.anchor.id, createAnchorSnapshot(after, e.anchor.snapshot.vertices)),
-        start: e.start,
-        end: e.end,
-      };
-    });
-    return changed ? { featureId: h.featureId, series: { entries } } : h;
-  });
 }

@@ -122,7 +122,8 @@ export const INCONSISTENCY = {
    * 歴史の錨に、その系列の持ち主ではない地物が載っている（B58。決まり「錨には、その系列の持ち主の
    * 地物だけが載る」、2026-12-10 の所有者の答え）。取り込みの道具が作る「上位領域の錨の中に下位領域が
    * まとめて書かれた」形と、守りの枝が作りうる B238 の形を拾う。系列ごとに 1 件で、`featureIds` は
-   * ［持ち主, 載っている地物…］。検出は {@link detectRecordsOutsideOwnSeries}。
+   * ［持ち主, 載っている地物…］。持ち主の居ない系列は拾わない（{@link INCONSISTENCY.OrphanHistory} の担当）。
+   * 検出は {@link detectRecordsOutsideOwnSeries}。
    */
   RecordOutsideOwnSeries: 'record-outside-own-series',
 } as const;
@@ -1287,10 +1288,11 @@ export const RECORD_OUTSIDE_OWN_SERIES_DETAIL = 'record-outside-own-series';
 /**
  * 決まり「錨には、その系列の持ち主の地物だけが載る」の違反を、系列ごとに 1 件ずつ返す。`featureIds` は
  * ［持ち主, 載っている地物（最初に現れた順）…］。判定は揃える関数と同じ述語
- * （`affiliation/own-series.ts` の `guestIdsOf`）。直し方は修復の「下位領域ごとの歴史の錨へ移す」。
+ * （`affiliation/own-series.ts` の `guestIdsOf`）。持ち主の居ない系列（孤立した系列）は拾わない（その中身は
+ * 「孤立した歴史」の行が扱う）。直し方は修復の「下位領域ごとの歴史の錨へ移す」。
  *
- * **`checkConsistency` にはまだ入れていない**（B58-1）。入れると、居候の形を入力にした既存の単体が
- * 赤になるので、開くときに揃える結線（B58-2）と一緒に入れる。純粋。
+ * **`checkConsistency` にはまだ入れていない。** 入れると、居候の形を入力にした既存の単体が 27 ファイル・89 件
+ * 赤になる（2026-12-10 に数えた）。入れる段階は進め役が決める。純粋。
  */
 export function detectRecordsOutsideOwnSeries(histories: readonly FeatureHistory[]): Inconsistency[] {
   const out: Inconsistency[] = [];

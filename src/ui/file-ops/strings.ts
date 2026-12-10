@@ -144,6 +144,12 @@ export const REPAIR_STRINGS = {
    */
   discarded: (count: number): string =>
     `修復して読み込みました。同じ年に別の記録があった古い記録 ${String(count)} 件は、地物自身の年表の記録を残して捨てました。`,
+  /**
+   * 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を、下位領域ごとの歴史の錨へ移した件数（B58。
+   * 計画 §2 の案 C。修復のダイアログを出さずに当てて 1 回言う）。名前は並べず件数で言う。状態行に収まるよう短くした。
+   */
+  movedToOwnSeries: (count: number): string =>
+    `下位領域 ${String(count)} 件の記録を、それぞれの歴史の錨へ移しました。`,
   /** Field labels for one inconsistency row. */
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',

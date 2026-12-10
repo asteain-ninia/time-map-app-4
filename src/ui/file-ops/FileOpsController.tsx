@@ -1134,6 +1134,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportRepairKept: (count: number, discarded: number) => {
         statusMessagesRef.current?.notice(REPAIR_STRINGS.kept(count, discarded));
       },
+      // 開くときに下位領域の記録を移した件数（B58）。修復の知らせがあれば、その後ろへ続ける（状態行は置き換え
+      // なので、別の文にすると先の知らせが消える）。
+      reportOwnSeriesMoved: (count: number) => {
+        statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.movedToOwnSeries(count));
+      },
       // A3: 未保存警告の「保存して続行」も上書き確認を通す。実体は下の runGuardedSave
       // （ports から作るので参照の輪を ref で切る）。ここへ来る時点で既に破壊的置換の
       // ラッチを握っているので、確認はラッチを取り直さない。

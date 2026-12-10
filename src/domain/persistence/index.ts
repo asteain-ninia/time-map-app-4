@@ -128,4 +128,6 @@ export {
   applyRepairChecked,
   applyRepairWithReport,
   AUTO_APPLY_REPAIR_OPTIONS,
+  autoRepairOnLoad,
+  type AutoRepairOnLoad,
 } from './repair';
