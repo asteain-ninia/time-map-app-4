@@ -166,11 +166,38 @@ function isUnderAt(
   return false;
 }
 
-/** 全部の系列の記録の始まり（古い順。上下の関係が変わりうる年）。 */
+/** 全部の系列の記録の始まり（古い順で、同じ年は 1 つにまとめる。上下の関係が変わりうる年）。 */
 function recordStarts(histories: readonly FeatureHistory[], calendar: Calendar): readonly TimePoint[] {
-  return histories
+  const sorted = histories
     .flatMap((h) => h.series.entries.map((e) => e.start))
     .sort((a, b) => compare(a, b, calendar));
+  return sorted.filter((t, i) => i === 0 || compare(sorted[i - 1]!, t, calendar) !== 0);
+}
+
+/**
+ * `from` から `until`（含まない。null なら果てまで）の間で、`featureId` が `ancestorId` の下（下位領域、
+ * またはその下）に居る **最初の年**。居なければ null。上下の関係が変わりうる年（`from` と、その間の記録の
+ * 始まり）だけを見る（記録の終わりは所属を外すだけで、輪を閉じない）。所属変更の引き継ぎを止める記録
+ * （{@link planParentCarry}）と、結合の確定が輪になる置き場を断る守り（`editing/apply-proposal.ts` の
+ * `applyMergeProposal`。B217）が同じ 1 本を使う（教訓 §5.44）。`starts` は記録の始まりを前もって数えたもの
+ * （何度も呼ぶ側が渡す）。
+ */
+export function firstTimeUnder(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  ancestorId: FeatureId,
+  from: TimePoint,
+  until: TimePoint | null,
+  calendar: Calendar,
+  starts: readonly TimePoint[] = recordStarts(histories, calendar),
+): TimePoint | null {
+  const times = [
+    from,
+    ...starts.filter(
+      (t) => compare(t, from, calendar) > 0 && (until === null || compare(t, until, calendar) < 0),
+    ),
+  ];
+  return times.find((t) => isUnderAt(histories, featureId, ancestorId, t, calendar)) ?? null;
 }
 
 /**
@@ -206,13 +233,7 @@ export function planParentCarry(
     const next = entries[i + 1]?.start ?? null;
     const end = entry.end !== null && (next === null || compare(entry.end, next, calendar) < 0) ? entry.end : next;
     starts ??= recordStarts(histories, calendar);
-    const times = [
-      entry.start,
-      ...starts.filter(
-        (t) => compare(t, entry.start, calendar) > 0 && (end === null || compare(t, end, calendar) < 0),
-      ),
-    ];
-    return times.some((t) => isUnderAt(histories, destinationId, targetId, t, calendar));
+    return firstTimeUnder(histories, destinationId, targetId, entry.start, end, calendar, starts) !== null;
   };
   const presenceCache = new Map<FeatureId, readonly TimeInterval[]>();
   const presenceOf = (id: FeatureId): readonly TimeInterval[] => {
