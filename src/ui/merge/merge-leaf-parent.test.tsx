@@ -57,6 +57,9 @@ import { createVertex, type Vertex } from '../../domain/vertex';
 import { createCoordinate } from '../../domain/coordinate';
 import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow, type DomainRoot } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { REPARENT_STRINGS } from '../reparent/strings';
+
+import { mergeDirectDomainNotice } from './merge-direct-domain-notice';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -542,5 +545,48 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
       expect(kindAt(after, year, 'K')).toBe('aggregate');
       expect(parentAt(after, year, 'RES1')).toBe('K');
     }
+  });
+});
+
+describe('予告: 合体のダイアログは、置き場が集約地物と直轄領に変わることを所属変更の板と同じ文で言う', () => {
+  it('新しく直轄領を作る形: 予告の直轄領の名前が、確定後の直轄領の名前と同じ', () => {
+    const before = base();
+    const notice = mergeDirectDomainNotice(before.histories, featuresAt(before, Y(3000)), [fid('A'), fid('B')], fid('P'), Y(3000), calendar);
+    const after = commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))).state;
+    const dd = at(after, 3000, directDomainsAt(after, 3000, 'P')[0]!);
+    expect(notice).toBe(REPARENT_STRINGS.previewDirectDomain('leaf-P', dd!.attributes.name));
+  });
+
+  it('P がほかの年に直轄領を持つ形: 使い回す直轄領の名前で予告し、確定もそれを使い回す', () => {
+    // P は 1000〜2500 年に集約地物（直轄領 D「王領」だけ）、2500 年から形を持つ末端。
+    const pAgg = aggregate('P', ['D']);
+    const d = leafTile('D', 40, 0, 20, 20, 'P');
+    const dFeature = createLeafFeature(
+      fid('D'),
+      createBasicAttributes('王領', 0, 1),
+      p.feature.color,
+      createShape([createTerritoryRing(asRingId('r-D'), d.vertices.map((v) => v.id))]),
+      { parentId: fid('P'), directDomain: true },
+    );
+    const before = project([
+      hist('A', [[0, null, [a.feature], a.vertices]]),
+      hist('B', [[0, null, [b.feature], b.vertices]]),
+      hist('P', [[1000, 2500, [pAgg], []], [2500, null, [p.feature], p.vertices]]),
+      hist('D', [[1000, 2500, [dFeature], d.vertices]]),
+    ]);
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const notice = mergeDirectDomainNotice(before.histories, featuresAt(before, Y(3000)), [fid('A'), fid('B')], fid('P'), Y(3000), calendar);
+    expect(notice).toBe(REPARENT_STRINGS.previewDirectDomainReuse('leaf-P', '王領'));
+    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
+    expect(allDirectDomainIds(after)).toEqual(['D']);
+    expect(childIdsAt(after, 3000, 'P')).toEqual(['D', 'RES1']);
+    expect(at(after, 3000, 'D')?.attributes.name).toBe('王領');
+  });
+
+  it('置き場が確定の年に集約地物なら言わない（B250 の形も、所属変更の板と同じく言わない）', () => {
+    const tiles = ['A', 'B', 'C', 'D'].map((id, i) => leafTile(id, i * 10, 0, 10, 10));
+    const root0 = project(tiles.map((tile) => hist(String(tile.feature.id), [[0, String(tile.feature.id) === 'A' ? 3000 : null, [tile.feature], tile.vertices]])));
+    const root = reparentAt(root0, 1000, ['A'], 'B');
+    expect(mergeDirectDomainNotice(root.histories, featuresAt(root, Y(1500)), [fid('C'), fid('D')], fid('B'), Y(1500), calendar)).toBeNull();
   });
 });

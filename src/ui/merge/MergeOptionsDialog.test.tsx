@@ -438,6 +438,40 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
   });
 });
 
+describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わる予告（B249）', () => {
+  const CANDIDATES = [
+    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },
+    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b' },
+  ] as const;
+
+  it('既存の上位領域に選んだ地物を渡し、返った文を出す（null なら出さない。最上位なら聞かない）', () => {
+    const notice = vi.fn((id: FeatureId) =>
+      id === asFeatureId('leaf-a') ? '「leaf-a」は形を持たない集約地物に変わり、いまの形は新しい末端「leaf-a 直轄領」へ移ります。' : null,
+    );
+    render(
+      <MergeOptionsDialog
+        parentCandidates={CANDIDATES}
+        propertyCandidates={CANDIDATES}
+        buildNewProperties={() => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } })}
+        directDomainNotice={notice}
+        onConfirm={vi.fn() as never}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('merge-direct-domain-notice')).toBeNull();
+    expect(notice).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    expect(notice).toHaveBeenLastCalledWith(asFeatureId('leaf-a'));
+    expect(screen.getByTestId('merge-direct-domain-notice').textContent).toBe(
+      '「leaf-a」は形を持たない集約地物に変わり、いまの形は新しい末端「leaf-a 直轄領」へ移ります。',
+    );
+    fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
+    expect(screen.queryByTestId('merge-direct-domain-notice')).toBeNull();
+    fireEvent.click(screen.getByTestId('merge-parent-none'));
+    expect(screen.queryByTestId('merge-direct-domain-notice')).toBeNull();
+  });
+});
+
 describe('MergeOptionsDialog — 自動で消える上位領域の予告', () => {
   const CANDIDATES = [
     { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },

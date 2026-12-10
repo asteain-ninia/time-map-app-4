@@ -7,6 +7,8 @@
 //   (2) the プロパティ inheritance source: 結合対象のいずれかを引き継ぐ (per
 //       `propertyInheritCandidates`) / 新規入力 (`propertyNew`);
 //   (3) 結合で消える地物に後の年の錨があるとき、その一覧と扱い（B218。`merge-later-anchors-notice.ts`）。
+// 結果地物の上位領域に形を持つ末端地物を選ぶと、確定はそれを集約地物 ＋ 直轄領に作り替える（B249）ので、所属変更の
+// 板と同じ文でそう予告する（`directDomainNotice`。ホストが渡す）。
 // On 確定 it assembles the chosen {@link ParentDecision} + {@link PropertyDecision} and
 // hands them back; the seeded defaults (親なし + inherit-first) reproduce the prior
 // hardcoded behaviour so a plain 確定 still merges (FR-52 既定値).
@@ -85,6 +87,11 @@ export interface MergeOptionsDialogProps {
     gainingParentId: FeatureId | undefined,
     laterAnchors: MergeLaterAnchors,
   ) => readonly string[];
+  /**
+   * 結果地物を下位領域に得る既にある地物（`mergeGainingParentId`）が形を持つ末端地物なら、確定がそれを集約地物と
+   * 直轄領に作り替えることの予告の文（B249。所属変更の板と同じ文）。作り替えないなら null。ホストが渡す。
+   */
+  readonly directDomainNotice?: (gainingParentId: FeatureId) => string | null;
   /**
    * 結合で消える地物の後の年の錨の一覧の行（B218。`mergeLaterAnchorLines`）。空なら欄ごと出さない。
    */
@@ -170,6 +177,12 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const emptiedLines = useMemo<readonly string[]>(
     () => emptiedNotice?.(gainingParentId, laterAnchors) ?? [],
     [emptiedNotice, gainingParentId, laterAnchors],
+  );
+
+  const directDomainNotice = props.directDomainNotice;
+  const directDomainLine = useMemo<string | null>(
+    () => (gainingParentId === undefined ? null : (directDomainNotice?.(gainingParentId) ?? null)),
+    [directDomainNotice, gainingParentId],
   );
 
   const confirm = useCallback(() => {
@@ -273,6 +286,11 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               value={newParentName}
               onChange={(e) => setNewParentName(e.target.value)}
             />
+          )}
+          {directDomainLine !== null && (
+            <p className="merge-options-dialog__hint" data-testid="merge-direct-domain-notice">
+              {directDomainLine}
+            </p>
           )}
           {emptiedLines.map((line) => (
             <p key={line} className="merge-options-dialog__hint" data-testid="merge-emptied-notice">
