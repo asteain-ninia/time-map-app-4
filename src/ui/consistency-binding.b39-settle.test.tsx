@@ -783,42 +783,57 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
 
   // --- 吸着先が後の年に別の頂点へ吸着し直される（B205・B208） ---------------------------------------------
   //
-  // 親 P の中に 1 人目 C1（5〜15 の四角。北東の角 c12 (15,15)）と、C1 の北に角 1 点で接する兄弟 F（細い三角。
-  // 南東の角 f は c12 と同じ座標の別の頂点）。1100 年に「頂点」の道具で C1 の c12 を F の f へ吸着し直す（本物の
-  // 確定。吸着したことの記録が残る。B213）。2 人目 C は c12 を南西の角にする 10×10 で、c12 へ吸着して描く。
-  // 直轄領は C1・C の穴の角として c12 を共有する。
-  //   - B205: 2 人目を吸着し直しの後で足しても、2 人目は 1100 年から f を引き、直轄領も 1100 年で割れて f を引く。
-  //   - B208: 座標は変わらず id だけが c12 → f へ付け替わる 1100 年でも、直轄領から削った結果は f を引く。
-  //   - 年の順（2 人目を描いてから吸着し直す）と、2 人目を最後に足す形が同じ記録になる（技術方針 §6.13 の範囲）。
+  // 親 P の東の外に面 G（40〜50 × 25〜35 の四角。南西の角 g は P の東の辺の上 (40,25)）と、G の南西に角 1 点で
+  // 接する細い三角の面 H（角 h は g と同じ座標の別の頂点）。1100 年に「頂点」の道具で G の g を H の h へ吸着し直す
+  // （本物の確定。吸着したことの記録が残る。B213）。子 C は P の東の辺に沿う 10×10（30〜40 × 15〜25）で、北東の
+  // 角を g へ吸着して描く。G は P の下に居ないので、C を描く前の直轄領は g を引かない（直轄領を割るのは、C を足す
+  // 確定の後始末だけ）。
+  //   - B205: 1 人目の C を吸着し直しの後で足す。C は 1100 年から h を引き、C の形から作る直轄領も 1100 年で割れて
+  //     h を引く（座標は変わらず id だけが変わる年でも割る）。
+  //   - B208: 2 人目の C を同じように足す。直轄領から削った結果の id が g → h へ変わる 1100 年で、直轄領は割れて h を
+  //     引く（削った結果の id も見る）。
+  //   - 年の順（C を描いてから吸着し直す）と、C を最後に足す形が同じ記録になる（技術方針 §6.13 の範囲）。
   describe('吸着先が後の年に別の頂点へ吸着し直される（B205・B208。面情報どうし）', () => {
-    const C1 = asFeatureId('C1');
-    const F = asFeatureId('F');
-    const c1Face = () => face('C1', C1_BOX, 1000, P); // 角は c10 (5,5)、c11 (15,5)、c12 (15,15)、c13 (5,15)
-    const fFace = () => faceWithIds('F', [['f', 15, 15], ['f1', 14, 25], ['f2', 10, 25]], 1000, P); // 面積 20
-    const second = () => faceWithIds('C', [['c12', 15, 15], ['d1', 25, 15], ['d2', 25, 25], ['d3', 15, 25]], 1000, P);
+    const G = asFeatureId('G');
+    const gFace = () => faceWithIds('G', [['g', 40, 25], ['g1', 50, 25], ['g2', 50, 35], ['g3', 40, 35]], 1000);
+    const hFace = () => faceWithIds('H', [['h', 40, 25], ['h1', 50, 22], ['h2', 50, 24]], 1000);
+    const child = () => faceWithIds('C', [['c0', 30, 15], ['c1', 40, 15], ['g', 40, 25], ['c3', 30, 25]], 1000, P);
     const base = (): DomainRoot =>
-      add(add(project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]), c1Face(), 1000).state, fFace(), 1000)
-        .state;
+      project([
+        history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }]),
+        history('G', [{ year: 1000, face: gFace() }]),
+        history('H', [{ year: 1000, face: hFace() }]),
+      ]);
 
-    /** 「頂点」の道具で 1100 年に C1 の c12 を F の f へ吸着し直す確定（離した所は f と同じ座標）。 */
+    /** 「頂点」の道具で 1100 年に G の g を H の h へ吸着し直す確定（離した所は h と同じ座標）。 */
     function reSnapAt1100(root: DomainRoot): DomainRoot {
       const result = createLiveEditBinding(access(root), UI_COMMAND_LABEL.VertexMove).startProcess(
-        createEditProposal(C1, Y(1100), {
-          feature: c1Face().feature,
-          vertices: [createVertex(asVertexId('c12'), { lon: 15, lat: 15 })],
-          sharePair: { dragged: asVertexId('c12'), target: asVertexId('f') },
+        createEditProposal(G, Y(1100), {
+          feature: gFace().feature,
+          vertices: [createVertex(asVertexId('g'), { lon: 40, lat: 25 })],
+          sharePair: { dragged: asVertexId('g'), target: asVertexId('h') },
         }),
       );
       if (result.status !== PROCESS_STATUS.Committed) throw new Error(`吸着し直しが確定しない: ${result.status}`);
       return result.state;
     }
 
-    /** 年ごとの、親の下の地物が引く頂点と面積（直轄領は「直轄領」と呼ぶ）。2 つの順番で比べる。 */
-    function recordUnder(root: DomainRoot) {
+    /** 吸着し直しの確定は G だけを 1100 年から h へ付け替え、記録を 1 つ残す（P の下の地物には触らない）。 */
+    function resnappedBase(): DomainRoot {
+      const root = reSnapAt1100(base());
+      expect(citedAt(root, G, 1000)).toContain('g');
+      expect(citedAt(root, G, 1100)).toContain('h');
+      expect(root.snapMarks).toEqual([{ at: Y(1100), from: asVertexId('g'), to: asVertexId('h') }]);
+      expect(loadIssues(root)).toEqual([]);
+      return root;
+    }
+
+    /** 年ごとの、C・直轄領・G が引く頂点と面積、錨の始まりの年。2 つの順番で比べる。 */
+    function recordOf(root: DomainRoot) {
       const dd = [...directDomainIds(root)][0]!;
       return [1000, 1100, 1200].map((year) => ({
         year,
-        parts: [C1, F, C, dd].map((id) => ({
+        parts: [C, dd, G].map((id) => ({
           who: id === dd ? '直轄領' : String(id),
           cited: [...citedAt(root, id, year)].sort(),
           area: Number(areaAt(root, id, year).toFixed(6)),
@@ -827,38 +842,50 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先が後の年に
       }));
     }
 
-    it('2 人目を吸着し直しの後で足す: 2 人目は 1100 年から f を引き、直轄領も 1100 年で割れて f を引く（B205・B208）', () => {
-      const resnapped = reSnapAt1100(base());
-      const dd = [...directDomainIds(resnapped)][0]!;
-      // 前提: 吸着し直しの確定が、1 人目と直轄領を 1100 年から f へ付け替え、記録を 1 つ残す。
-      expect(citedAt(resnapped, C1, 1100)).toContain('f');
-      expect(citedAt(resnapped, dd, 1100)).toContain('f');
-      expect(citedAt(resnapped, dd, 1100)).not.toContain('c12');
-      expect(resnapped.snapMarks).toEqual([{ at: Y(1100), from: asVertexId('c12'), to: asVertexId('f') }]);
-      expect(loadIssues(resnapped)).toEqual([]);
-
-      const s = addSnapped(resnapped, second(), 1000, [['c12', 'C1']]).state;
+    it('1 人目を吸着し直しの後で足す: C は 1100 年から h を引き、C の形から作る直轄領も 1100 年で割れて h を引く（B205）', () => {
+      const s = addSnapped(resnappedBase(), child(), 1000, [['g', 'G']]).state;
       expect(startsOf(s, C)).toEqual([1000, 1100]);
-      expect(citedAt(s, C, 1000)).toContain('c12');
-      expect(citedAt(s, C, 1100)).toContain('f');
-      expect(citedAt(s, C, 1100)).not.toContain('c12');
-      expect([...directDomainIds(s)]).toEqual([dd]);
-      // 直轄領から削った形の座標は同じ（1600 − 100 − 20 − 100）で、引く id だけが変わる。
-      expect(areaAt(s, dd, 1000)).toBeCloseTo(1380, 6);
-      expect(areaAt(s, dd, 1100)).toBeCloseTo(1380, 6);
+      expect(citedAt(s, C, 1000)).toContain('g');
+      expect(citedAt(s, C, 1100)).toContain('h');
+      expect(citedAt(s, C, 1100)).not.toContain('g');
+      expect(directDomainIds(s).size).toBe(1);
+      const dd = [...directDomainIds(s)][0]!;
+      expect(areaAt(s, dd, 1000)).toBeCloseTo(1500, 6);
+      expect(areaAt(s, dd, 1100)).toBeCloseTo(1500, 6);
       expect(startsOf(s, dd)).toEqual([1000, 1100]);
-      expect(citedAt(s, dd, 1100)).toContain('f');
-      expect(citedAt(s, dd, 1100)).not.toContain('c12');
-      for (const year of [1100, 1200]) expect(unsharedUnder(s, P, year)).toEqual([]);
-      expect(startsOf(s, P)).toEqual([1000]);
+      expect(citedAt(s, dd, 1000)).toContain('g');
+      expect(citedAt(s, dd, 1100)).toContain('h');
+      expect(citedAt(s, dd, 1100)).not.toContain('g');
+      for (const year of [1000, 1100, 1200]) expect(unsharedUnder(s, P, year)).toEqual([]);
       expect(loadIssues(s)).toEqual([]);
       expect(reloadIssues(s)).toEqual([]);
     });
 
-    it('年の順（2 人目を描いてから吸着し直す）と、2 人目を最後に足す形が同じ記録になる', () => {
-      const drawnFirst = reSnapAt1100(addSnapped(base(), second(), 1000, [['c12', 'C1']]).state);
-      const drawnLast = addSnapped(reSnapAt1100(base()), second(), 1000, [['c12', 'C1']]).state;
-      expect(recordUnder(drawnLast)).toEqual(recordUnder(drawnFirst));
+    it('2 人目を吸着し直しの後で足す（直轄領から削る側）: 削った結果の id が g → h へ変わる 1100 年で直轄領は割れ、その年から h を引く（B208）', () => {
+      const one = add(resnappedBase(), face('C1', C1_BOX, 1000, P), 1000).state;
+      const dd = [...directDomainIds(one)][0]!;
+      expect(startsOf(one, dd)).toEqual([1000]);
+      expect(citedAt(one, dd, 1000)).not.toContain('g');
+      const s = addSnapped(one, child(), 1000, [['g', 'G']]).state;
+      expect(startsOf(s, C)).toEqual([1000, 1100]);
+      expect(citedAt(s, C, 1100)).toContain('h');
+      expect([...directDomainIds(s)]).toEqual([dd]);
+      // 削った形の座標は同じ（1600 − 100 − 100）で、引く id だけが変わる。
+      expect(areaAt(s, dd, 1000)).toBeCloseTo(1400, 6);
+      expect(areaAt(s, dd, 1100)).toBeCloseTo(1400, 6);
+      expect(startsOf(s, dd)).toEqual([1000, 1100]);
+      expect(citedAt(s, dd, 1000)).toContain('g');
+      expect(citedAt(s, dd, 1100)).toContain('h');
+      expect(citedAt(s, dd, 1100)).not.toContain('g');
+      for (const year of [1000, 1100, 1200]) expect(unsharedUnder(s, P, year)).toEqual([]);
+      expect(loadIssues(s)).toEqual([]);
+      expect(reloadIssues(s)).toEqual([]);
+    });
+
+    it('年の順（C を描いてから吸着し直す）と、C を最後に足す形が同じ記録になる', () => {
+      const drawnFirst = reSnapAt1100(addSnapped(base(), child(), 1000, [['g', 'G']]).state);
+      const drawnLast = addSnapped(reSnapAt1100(base()), child(), 1000, [['g', 'G']]).state;
+      expect(recordOf(drawnLast)).toEqual(recordOf(drawnFirst));
       expect(loadIssues(drawnFirst)).toEqual([]);
     });
   });
