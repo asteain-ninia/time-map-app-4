@@ -2,12 +2,20 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { LEAF_PERIOD_SOURCE, type LeafPeriod } from '../../domain/affiliation/aggregate-leaf-period';
 import { asFeatureId } from '../../domain/ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { anchorDeleteImpactView } from './AnchorList';
-import { buildEndHereImpactView, cascadedDoneStatus, cascadedImpactLines, intervalCascadeStatus, intervalSelfEndsStatus } from './end-here-impact';
+import {
+  buildEndHereImpactView,
+  cascadedDoneStatus,
+  cascadedImpactLines,
+  intervalDoneStatus,
+  intervalLeafPeriodsStatus,
+  intervalSelfEndsStatus,
+} from './end-here-impact';
 
 const y = timePointYear;
 const calendar = getCalendar('gregorian');
@@ -91,24 +99,87 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
 });
 
 describe('存続期間の編集のあとの状態行の文（B78）', () => {
+  const P = asFeatureId('P');
+  const othersOnly = (others: Parameters<typeof intervalDoneStatus>[0]['others']) =>
+    intervalDoneStatus({ featureId: P, restoredStatus: null, leafPeriods: [], cascaded: [], others }, calendar);
   it('記録ごと無くなるものだけ', () => {
-    expect(intervalCascadeStatus([{ name: '連邦 G', yearLabel: '1200年', whole: true }], calendar)).toBe(
+    expect(othersOnly([{ name: '連邦 G', yearLabel: '1200年', whole: true }])).toBe(
       '存続期間を変えました。どの年にも下位領域がなくなった「連邦 G」は、記録ごと無くなりました。',
     );
   });
   it('その年から終わるものと両方（終わる年を言う）', () => {
     expect(
-      intervalCascadeStatus([
+      othersOnly([
         { name: '王国 H', yearLabel: '1500年', whole: false },
         { name: '連邦 G', yearLabel: '1200年', whole: true },
-      ], calendar),
+      ]),
     ).toBe(
       '存続期間を変えました。下位領域を全て失った「王国 H」も、1500年から終わりました。どの年にも下位領域がなくなった「連邦 G」は、記録ごと無くなりました。',
     );
   });
   it('名前が 1 つも無ければ何も言わない', () => {
-    expect(intervalCascadeStatus([], calendar)).toBeNull();
-    expect(intervalCascadeStatus([{ name: '', yearLabel: '1500年', whole: false }], calendar)).toBeNull();
+    expect(othersOnly([])).toBeNull();
+    expect(othersOnly([{ name: '', yearLabel: '1500年', whole: false }])).toBeNull();
+  });
+});
+
+describe('存続期間の編集で、延ばした期間を末端地物にした文（B74）', () => {
+  const F = asFeatureId('F');
+  const period = (start: number, end: number | null, source: LeafPeriod['source'], shapeAt: number): LeafPeriod => ({
+    featureId: F,
+    interval: { start: y(start), end: end === null ? null : y(end) },
+    source,
+    shapeAt: y(shapeAt),
+  });
+  it('開始年を前へ動かした期間は、下位領域ができた最初の年の形を写したと言う', () => {
+    expect(intervalLeafPeriodsStatus([period(-100, 0, LEAF_PERIOD_SOURCE.Following, 0)], calendar)).toBe(
+      '紀元前100年から0年までは、0年の下位領域を合わせた形を写した末端地物にしました。形は紀元前100年へ移ると直せます。',
+    );
+  });
+  it('終わりを後ろへ延ばした期間は直前の形を写したと言い、終わりの無い区間は「続きます」と言う。区間の古い順', () => {
+    expect(
+      intervalLeafPeriodsStatus(
+        [period(1700, null, LEAF_PERIOD_SOURCE.Preceding, 1500), period(500, 700, LEAF_PERIOD_SOURCE.Preceding, 0)],
+        calendar,
+      ),
+    ).toBe(
+      '500年から700年までは、500年の直前の下位領域を合わせた形を写した末端地物にしました。形は500年へ移ると直せます。' +
+        '1700年からは、1700年の直前の下位領域を合わせた形を写した末端地物として続きます。形は1700年へ移ると直せます。',
+    );
+    expect(intervalLeafPeriodsStatus([], calendar)).toBe('');
+  });
+  it('画面の一番下の行: 頭の「存続期間を変えました。」に続けて言う', () => {
+    expect(
+      intervalDoneStatus(
+        {
+          featureId: F,
+          restoredStatus: null,
+          leafPeriods: [period(-100, 0, LEAF_PERIOD_SOURCE.Following, 0)],
+          cascaded: [],
+          others: [],
+        },
+        calendar,
+      ),
+    ).toBe(
+      '存続期間を変えました。紀元前100年から0年までは、0年の下位領域を合わせた形を写した末端地物にしました。形は紀元前100年へ移ると直せます。',
+    );
+  });
+  it('画面の一番下の行: 下位領域を元の所属へ戻した文の後に続け、「存続期間を変えました。」を 2 回言わない', () => {
+    expect(
+      intervalDoneStatus(
+        {
+          featureId: F,
+          restoredStatus: '存続期間を変えました。下位領域 2 件（a・b）は、1500年からこの上位領域の下へ戻りました。',
+          leafPeriods: [period(1700, null, LEAF_PERIOD_SOURCE.Preceding, 1500)],
+          cascaded: [],
+          others: [],
+        },
+        calendar,
+      ),
+    ).toBe(
+      '存続期間を変えました。下位領域 2 件（a・b）は、1500年からこの上位領域の下へ戻りました。' +
+        '1700年からは、1700年の直前の下位領域を合わせた形を写した末端地物として続きます。形は1700年へ移ると直せます。',
+    );
   });
 });
 

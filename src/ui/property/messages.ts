@@ -332,6 +332,18 @@ export const PROPERTY_STRINGS = {
   /** 同じく、戻る年に形を持つ末端地物として現れる。 */
   intervalSelfEndsReturnsAsLeaf: (year: string, returns: string): string =>
     `${year}からは下位領域が 1 件も残らないので、この上位領域は${year}で終わり、${returns}から末端地物として再び現れます。`,
+  /**
+   * 状態行: 開始年を前へ動かした期間に下位領域が無いので、下位領域ができた最初の年（区間の終わり `to`）の下位領域を
+   * 合わせた形を写した末端地物にした（B74。`leafPeriods` の `source` が `following`）。形の直し方まで言う。
+   */
+  intervalLeafPeriodFollowing: (from: string, to: string): string =>
+    `${from}から${to}までは、${to}の下位領域を合わせた形を写した末端地物にしました。形は${from}へ移ると直せます。`,
+  /** 同じく、終わりを外す・後ろへ延ばした期間（直前の年の形を写す。`source` が `preceding`）。区間に終わりがある。 */
+  intervalLeafPeriodPreceding: (from: string, to: string): string =>
+    `${from}から${to}までは、${from}の直前の下位領域を合わせた形を写した末端地物にしました。形は${from}へ移ると直せます。`,
+  /** 同じく、区間に終わりが無い（ずっと先まで末端地物として続く）。 */
+  intervalLeafPeriodPrecedingOpen: (from: string): string =>
+    `${from}からは、${from}の直前の下位領域を合わせた形を写した末端地物として続きます。形は${from}へ移ると直せます。`,
   intervalRestored: (count: number, names: string, year: string): string =>
     names === ''
       ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`

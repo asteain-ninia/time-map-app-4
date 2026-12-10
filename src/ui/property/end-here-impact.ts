@@ -12,6 +12,7 @@
 // 「この年から最上位になります」と言うと嘘になる）。終わらせる地物が後の年の錨で再び
 // 現れるなら、その年も渡す（子が最上位なのはその年まで）。純粋なので単体で固定できる。
 
+import { LEAF_PERIOD_SOURCE, type LeafPeriod } from '../../domain/affiliation/aggregate-leaf-period';
 import type { CascadedEnd } from '../../domain/affiliation/interval-edit';
 import type { FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
@@ -158,12 +159,56 @@ export function intervalSelfEndsStatus(
 }
 
 /**
- * 存続期間の欄の編集で集約地物が一緒に終わったときの状態行。名前が 1 つも引けなければ `null`
- * （B78 で検査できるよう、`App` の中から出した）。
+ * 存続期間の編集で、編集した集約地物の延ばした期間のうち下位領域の居ない区間を末端地物にした文（区間ごとに 1 文。
+ * 年の古い順。B74）。開始年を前へ動かした期間は下位領域ができた最初の年の形、終わりを外す・後ろへ延ばした期間は
+ * 直前の形を写したと言い、形をどの年で直せるかまで言う。無ければ空文字。
  */
-export function intervalCascadeStatus(cascaded: readonly CascadedImpact[], calendar: Calendar): string | null {
-  const text = cascadedDoneStatus(cascaded, calendar);
-  return text === '' ? null : PROPERTY_STRINGS.intervalChanged + text;
+export function intervalLeafPeriodsStatus(leafPeriods: readonly LeafPeriod[], calendar: Calendar): string {
+  return [...leafPeriods]
+    .sort((a, b) => compare(a.interval.start, b.interval.start, calendar))
+    .map((p) => {
+      const from = formatTimePoint(p.interval.start);
+      // 開始の側の区間は、形を取った年（下位領域ができた最初の年）で終わる（`aggregate-leaf-period.ts`）。
+      if (p.source === LEAF_PERIOD_SOURCE.Following) {
+        return PROPERTY_STRINGS.intervalLeafPeriodFollowing(from, formatTimePoint(p.interval.end ?? p.shapeAt));
+      }
+      return p.interval.end === null
+        ? PROPERTY_STRINGS.intervalLeafPeriodPrecedingOpen(from)
+        : PROPERTY_STRINGS.intervalLeafPeriodPreceding(from, formatTimePoint(p.interval.end));
+    })
+    .join('');
+}
+
+/**
+ * 存続期間の欄の編集を確定した後の画面の一番下の行。次の順に続ける。言うことが何も無ければ `null`（呼び手は今までの
+ * 成功の文を出す）。
+ * 1. 元の所属へ戻した下位領域の文（`restoredStatus`。頭に「存続期間を変えました。」を含む。無ければその頭だけ）
+ * 2. 末端地物にした区間（{@link intervalLeafPeriodsStatus}。B74）
+ * 3. 戻した下位領域があるときは、編集した上位領域自身が居なくなる区間（{@link intervalSelfEndsStatus}）、一緒に終わった
+ *    ほかの集約地物（{@link cascadedDoneStatus}）の順。戻した下位領域が無いときは、ほかの集約地物が先（B321 の直しの順）。
+ *
+ * 末端地物にした区間は、編集した上位領域が居る区間なので、居なくなる区間（2 と 3）とは重ならない。
+ */
+export function intervalDoneStatus(
+  input: {
+    /** 編集した地物。 */
+    readonly featureId: FeatureId;
+    /** 元の所属へ戻した下位領域の文（呼び手が名前を引いて作る）。無ければ `null`。 */
+    readonly restoredStatus: string | null;
+    readonly leafPeriods: readonly LeafPeriod[];
+    /** 確定が返した一緒に終わるもの（編集した地物自身の行も含む）。 */
+    readonly cascaded: readonly CascadedEnd[];
+    /** 編集した地物以外の、一緒に終わった集約地物（名前を引いたもの。{@link cascadedImpactsFrom}）。 */
+    readonly others: readonly CascadedImpact[];
+  },
+  calendar: Calendar,
+): string | null {
+  const leafText = intervalLeafPeriodsStatus(input.leafPeriods, calendar);
+  const selfText = intervalSelfEndsStatus(input.cascaded, input.featureId, calendar);
+  const othersText = cascadedDoneStatus(input.others, calendar);
+  if (input.restoredStatus !== null) return input.restoredStatus + leafText + selfText + othersText;
+  const tail = leafText + othersText + selfText;
+  return tail === '' ? null : PROPERTY_STRINGS.intervalChanged + tail;
 }
 
 /** 影響の板へ渡す一式。 */
