@@ -111,11 +111,14 @@ export function isRepresentativeRing(ring: readonly WorldCoordinate[]): boolean 
  * copy.
  *
  * Float-error discipline (技術方針 R2 / spec §量子化との整合) is enforced inside
- * `unwrapLonSequence`: each vertex is placed at `previousUnwrapped + clampedStep`,
- * where the step is the canonical shortest delta whose magnitude is bounded at
- * exactly 180°. This makes each adjacent gap exactly the bounded step magnitude,
- * so a near-antipodal pair yields a gap of exactly 180° rather than spilling to
- * 180.00000000000003 (which the older `lon + turns * 360` formulation did).
+ * `unwrapLonSequence`: each vertex is its stored longitude plus whole turns
+ * (`lon + turns * 360`), so a vertex that needs no turn keeps its stored value bit
+ * for bit and an exact predicate still sees it on its own ring (教訓 5.45;
+ * `seam.stored-lon.test.ts`). Only when that value would sit more than 180° from the
+ * previous vertex (a near-antipodal pair, where `lon + 360` re-adds a float residue
+ * such as -179.99999999999997 + 360 = 180.00000000000003) is the vertex placed at
+ * `previousUnwrapped + step` with the realised gap clamped to the bounded step, so
+ * every adjacent gap stays ≤ 180°.
  *
  * Degenerate rings (0, 1 or 2 vertices) are returned with longitudes made
  * continuous the same way; emptiness is decided by length, never by a falsy
