@@ -112,26 +112,58 @@ describe('重ね順（設計書 §D.6 の規則 3）', () => {
   });
 });
 
-describe('描画列に入っていない道筋の地物（形を別に解いて足すもの）', () => {
-  const path: ReadonlySet<FeatureId> = new Set([f('root'), f('mid'), f('leaf')]);
-  const areas = new Set<FeatureId>([f('root'), f('mid'), f('leaf')]);
+describe('描画列に入っていない道筋の地物（形を別に解いて足すもの）と、塗るか枠線だけか（B128）', () => {
+  // root ─ mid ─┬ leaf
+  //             └ side
+  const forest = forestOf([
+    ['leaf', 'mid'],
+    ['side', 'mid'],
+    ['mid', 'root'],
+    ['root', null],
+  ]);
+  const areas = new Set<FeatureId>([f('root'), f('mid'), f('leaf'), f('side')]);
+  const pathTo = (id: string) => alwaysDrawnIds(forest, f(id));
+  const keys = (m: ReadonlyMap<FeatureId, unknown>) => [...m.keys()];
 
-  it('描かれていないものだけを、根から選んだ地物の順に返す', () => {
-    const missing = missingAlwaysDrawnDecisions(path, new Set([f('root')]), areas);
-    expect([...missing.keys()]).toEqual([f('mid'), f('leaf')]);
-    for (const d of missing.values()) {
+  it('深さで畳まれた選択（根だけ描かれている）: 選んだ地物は塗り、途中の上位領域は枠線だけ。根から選んだ地物の順', () => {
+    const missing = missingAlwaysDrawnDecisions(pathTo('leaf'), f('leaf'), new Set([f('root')]), null, areas, forest);
+    expect(keys(missing.filled)).toEqual([f('leaf')]);
+    expect(keys(missing.outlined)).toEqual([f('mid')]);
+    for (const d of [...missing.filled.values(), ...missing.outlined.values()]) {
       expect(d.verdict).toBe(DISPLAY_VERDICT.Real);
       expect(d.emphasized).toBe(false);
     }
   });
 
+  it('深さで開いている上位領域（下位領域が描かれている）は、塗らずに枠線だけ', () => {
+    const drawn = new Set([f('leaf'), f('side')]);
+    const missing = missingAlwaysDrawnDecisions(pathTo('leaf'), f('leaf'), drawn, null, areas, forest);
+    expect(keys(missing.filled)).toEqual([]);
+    expect(keys(missing.outlined)).toEqual([f('root'), f('mid')]);
+  });
+
+  it('深さで開いている集約地物そのものを選んでいるときも、塗らずに枠線だけ', () => {
+    const drawn = new Set([f('leaf'), f('side')]);
+    const missing = missingAlwaysDrawnDecisions(pathTo('mid'), f('mid'), drawn, null, areas, forest);
+    expect(keys(missing.filled)).toEqual([]);
+    expect(keys(missing.outlined)).toEqual([f('root'), f('mid')]);
+  });
+
+  it('下位領域が全部表示条件で隠れている選んだ集約地物は、開いていない（塗る）', () => {
+    const drawn = new Set([f('leaf'), f('side')]);
+    const missing = missingAlwaysDrawnDecisions(pathTo('mid'), f('mid'), drawn, new Set(), areas, forest);
+    expect(keys(missing.filled)).toEqual([f('mid')]);
+    expect(keys(missing.outlined)).toEqual([f('root')]);
+  });
+
   it('面情報でないもの（点情報・線情報）は足さない', () => {
-    const missing = missingAlwaysDrawnDecisions(new Set([f('pt')]), new Set(), areas);
-    expect(missing.size).toBe(0);
+    const missing = missingAlwaysDrawnDecisions(new Set([f('pt')]), f('pt'), new Set(), null, areas, forest);
+    expect(missing.filled.size + missing.outlined.size).toBe(0);
   });
 
   it('全部描かれていれば空', () => {
-    expect(missingAlwaysDrawnDecisions(path, areas, areas).size).toBe(0);
+    const missing = missingAlwaysDrawnDecisions(pathTo('leaf'), f('leaf'), areas, null, areas, forest);
+    expect(missing.filled.size + missing.outlined.size).toBe(0);
   });
 });
 

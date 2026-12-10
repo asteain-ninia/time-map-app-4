@@ -468,6 +468,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
         flattening: EARTH_FLATTENING,
         timelineMinYear: def.timeline.min,
         timelineMaxYear: def.timeline.max,
+        ...(def.zoomMax === undefined ? {} : { zoomMax: def.zoomMax }),
       },
     },
   };

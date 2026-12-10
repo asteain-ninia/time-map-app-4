@@ -74,7 +74,8 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { featuresAt } from '../live-lookup';
 import { resolveGoverningSeries } from '../time/governing-series';
 import { PropertyPanel } from './PropertyPanel';
-import { PROPERTY_STRINGS, formatAreaKm2 } from './messages';
+import { intervalRejectionMessage } from './interval-edit';
+import { PROPERTY_STRINGS, PROPERTY_TEXT, formatAreaKm2 } from './messages';
 import { STYLE_STRINGS } from './style-section';
 
 const cal = getCalendar('gregorian');
@@ -672,6 +673,27 @@ describe('PropertyPanel — 存続期間編集 wiring (HB3-12 / FR-70, 教訓 5.
     fireEvent.click(screen.getByTestId('anchor-interval-delete-a2'));
     expect(asked.map((i) => i.op)).toEqual([ANCHOR_INTERVAL_OP.Delete]);
     expect(screen.getByTestId('anchor-delete-impact-cascaded').textContent).toContain('記録ごと無くなります');
+  });
+
+  it('B255 の残り: 予告が「消しても記録が変わらない」と断ったら、板を開かずにその文をこの欄で言い、確定へ進めない', () => {
+    const intents: AnchorIntervalEditIntent[] = [];
+    const store = makeStore({ active: true });
+    renderPanelWithInterval(
+      store,
+      {
+        dispatchAnchorInterval: (i) => intents.push(i),
+        describeAnchorDelete: () => ({
+          cascaded: [],
+          outcome: null,
+          refusal: intervalRejectionMessage({ code: 'deleteChangesNothing' }),
+        }),
+      },
+      'a2',
+    );
+    fireEvent.click(screen.getByTestId('anchor-interval-delete-a2'));
+    expect(screen.queryByTestId('anchor-delete-impact')).not.toBeInTheDocument();
+    expect(screen.getByTestId('anchor-interval-message-a2')).toHaveTextContent(PROPERTY_TEXT.intervalDeleteChangesNothing);
+    expect(intents).toHaveLength(0);
   });
 
   it('この錨を削除 dispatches a delete intent (series has >1 anchor so the button is enabled)', () => {

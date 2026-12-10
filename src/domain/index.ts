@@ -923,6 +923,7 @@ export {
   MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_INTERNAL,
   affiliationRejectMessage,
+  msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
   AffiliationDirectDomainError,
 } from './affiliation/index';

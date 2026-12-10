@@ -155,6 +155,16 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
   });
 
+  it('zoomMax を設定の「最大ズーム倍率」に書き、書かなければ新規作成の既定のまま', () => {
+    const raw = { id: 't', title: 't', projectName: 't', timeline: { min: 1900, max: 2000 }, sources: { s: 'ne_10m_admin_0_countries' } };
+    const features = [area('a', ['A'])];
+    const plain = buildSampleProject(parseSampleDefinition({ ...raw, features }), { s: TWO }).project;
+    const raised = buildSampleProject(parseSampleDefinition({ ...raw, features, zoomMax: 1000 }), { s: TWO }).project;
+    expect(raised.uiSettings?.project.zoomMax).toBe(1000);
+    expect(plain.uiSettings?.project.zoomMax).not.toBe(1000);
+    expect(verifySampleBytes(bytesOf(raised), raised).ok).toBe(true);
+  });
+
   it('1 つの元が選んだ地物が 2 つ以上なら地物ごとに和を取り、穴に入った地物で穴を埋める', () => {
     const c = collection(polygonFeature('A', [square(0, 0, 10, 10), square(4, 4, 6, 6)]), polygonFeature('H', [square(4, 4, 6, 6)]), polygonFeature('B', [square(10, 0, 20, 10)]));
     const d = def([{ kind: 'area', id: 'u', name: '和', from: 1950, parts: [{ source: 's', where: { NAME: ['A', 'H', 'B'] } }] }]);
