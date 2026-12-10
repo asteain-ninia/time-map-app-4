@@ -124,6 +124,7 @@ import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMark, type SnapMark } from '../snap-mark';
+import { vertexCoordKey } from '../vertex-weld';
 import {
   collectRawIds,
   directDomainToReuse,
@@ -3446,7 +3447,8 @@ function resolveShareLanding(
  *
  * 歩き方は座標の引き継ぎ（`vertex-carry-forward.ts`）と揃える: 掴んだ頂点を持たない錨は「動いた」では
  * ないので触らず先へ進む。ここで打ち切ると、後の錨で引き直した面だけ同じ座標の別 id になり、見えないまま
- * 共有が切れる。打ち切る錨（記録された歴史を壊さない）: 座標が吸着先と違う（その年に本当に動いた）／
+ * 共有が切れる。打ち切る錨（記録された歴史を壊さない）: 座標が吸着先と違う（その年に本当に動いた。同じ点かは
+ * 溶接と同じ量子化の鍵 `vertexCoordKey` で見る。日付変更線の手前で量子化すると 180 になる経度と -180 は同じ点）／
  * 同じ輪が吸着先も引いている（FR-32）。吸着先そのものが後の年に動くときは、ここでは止めない: 付け替えた
  * 先の体は吸着した時の座標のままにしておき、確定の最後の {@link followVertexTracksAcross} がその年から
  * 先を吸着先の動いた座標に揃える（所有者の裁定 2026-11-08: その年から先も一緒に動く）。
@@ -3469,7 +3471,7 @@ function carryShareIntoLaterAnchors(
   const rewrite = (snapshot: AnchorSnapshot): AnchorSnapshot | null | typeof STOP_CARRYING => {
     const body = getVertex(snapshot.vertices, dragged);
     if (body === undefined) return null;
-    if (!quantizedEqual(body.coordinate, targetBody.coordinate)) return STOP_CARRYING;
+    if (vertexCoordKey(body.coordinate) !== vertexCoordKey(targetBody.coordinate)) return STOP_CARRYING;
     if (snapshot.features.some((f) => repoints(f) && collapsesOnRepoint(f, dragged, target))) return STOP_CARRYING;
     if (!snapshot.features.some((f) => repoints(f) && featureReferences(f, dragged))) return null;
     const features = snapshot.features.map((f) => (repoints(f) ? repointThroughRemap(f, remap) : f));

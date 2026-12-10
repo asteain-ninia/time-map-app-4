@@ -705,6 +705,65 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
+  // 上の A・B・C・D を経度で 170 ずらし、(10,10) を日付変更線の上に置いた形。d は経度 179.99999996（量子化すると
+  // 180 になり、-180 に折り返すと e と同じ点）。C は 2500 年に右下の角 c1 を動かした錨を持ち、d はそのまま。
+  const seam = () => {
+    const dLon = 179.99999996;
+    const As = face('A', [['a0', 170, 0], ['a1', -180, 0], ['d', dLon, 10], ['a3', 170, 10]]);
+    const Cs = face('C', [['a1', -180, 0], ['c1', -170, 0], ['c2', -170, 10], ['d', dLon, 10]]);
+    const Cs2500 = face('C', [['a1', -180, 0], ['c1', -169, 0], ['c2', -170, 10], ['d', dLon, 10]]);
+    const Ds = face('D', [['e', -180, 10], ['c2', -170, 10], ['x', -170, 20], ['b1', -180, 20]]);
+    const Bs = face('B', [['e', -180, 10], ['b1', -180, 20], ['b2', 170, 20], ['b3', 170, 8]]);
+    const cHistory: FeatureHistory = {
+      featureId: asFeatureId('C'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-C-0'), { features: [Cs.feature], vertices: createVertexStore(Cs.vertices) }),
+            timePointYear(0),
+            timePointYear(2500),
+          ),
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-C-2500'), { features: [Cs2500.feature], vertices: createVertexStore(Cs2500.vertices) }),
+            timePointYear(2500),
+          ),
+        ],
+      },
+    };
+    const root = project([history('A', 0, As), cHistory, history('D', 0, Ds)]);
+    return { root, As, Bs };
+  };
+
+  it('日付変更線のすぐ手前の目盛りの外にある d と、同じ緯度の -180 の e: 解決した年も、C の後の錨も e に付け替える（GPT の審査の指摘 1）', () => {
+    const { root, Bs } = seam();
+    expect(issuesAfterReload(root)).toEqual([]);
+    const after = committed(addAndTrimOthers(root, Bs, 2000)).state;
+    expect(ids(after, 'A', 2000)).toContain('e');
+    expect(ids(after, 'C', 2000)).toContain('e');
+    expect(ids(after, 'C', 2500)).toContain('e');
+    expect(ids(after, 'C', 2500)).not.toContain('d');
+    expect(after.snapMarks).toEqual([MARK]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('対照: 同じ日付変更線の形で「頂点」の道具で d を e へ吸着すると、C の後の錨まで e に付け替わる（吸着は旧座標とビットで一致する後の錨へ吸着先の座標を先に書くので、持ち込みの「同じ点か」の見方によらない）', () => {
+    const { root, As } = seam();
+    const snapped = applyEditProposal(
+      root,
+      createEditProposal(As.feature.id, timePointYear(2000), {
+        feature: As.feature,
+        vertices: [v('d', -180, 10)],
+        sharePair: { dragged: asVertexId('d'), target: asVertexId('e') },
+      } satisfies FeatureSnapshot),
+      calendar,
+    );
+    expect(ids(snapped, 'C', 2000)).toContain('e');
+    expect(ids(snapped, 'C', 2500)).toContain('e');
+    expect(ids(snapped, 'C', 2500)).not.toContain('d');
+    expect(snapped.snapMarks).toEqual([MARK]);
+    expect(issuesAfterReload(snapped)).toEqual([]);
+  });
+
   it('削る面の 2 つの輪が 1 点で接し、その点を別々の頂点 d1・d2 で持つ。d1 の輪が削りで丸ごと消える: d1 を共有する C は付け替えない（GPT の審査の指摘 5）', () => {
     const A2 = (() => {
       const feature = createLeafFeature(
