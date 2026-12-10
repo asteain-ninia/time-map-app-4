@@ -637,6 +637,27 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     ]);
   });
 
+  it('結合で消える郡 X1 に 3500 年の記録があるとき、「再び現れる」を選んだときだけ、州 X・国 A・連合 F が 3500 年から再び現れると言う', () => {
+    const elsewhere = leafTile('X1b', 0, 40, 10, 10, 'X');
+    const root = union([
+      own('X1', [
+        [0, x1.feature, x1.vertices],
+        [3500, { ...elsewhere.feature, id: fid('X1') }, elsewhere.vertices],
+      ]),
+    ]);
+    const noticeOf = (laterAnchors: MergeLaterAnchors): readonly string[] =>
+      mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), laterAnchors, Y(3200), calendar);
+    expect(noticeOf(MERGE_LATER_ANCHORS.EndAtMerge)).toEqual([REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F')]);
+    expect(noticeOf(MERGE_LATER_ANCHORS.Reappear)).toEqual([
+      REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F'),
+      REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-A・agg-F', '3500年'),
+    ]);
+    // 確定も同じ年に戻す。
+    const next = mergeAt3200(root, parentExisting(fid('B')), targets, MERGE_LATER_ANCHORS.Reappear);
+    expect(presentAt(next, 3499, ['X', 'A', 'F'])).toEqual([]);
+    expect(presentAt(next, 3500, ['X', 'A', 'F'])).toEqual(['X', 'A', 'F']);
+  });
+
   it('もともと下位領域を持たない集約地物は、所属変更の板と同じく別の文で言い、確定でも一緒に消える', () => {
     // 集約地物 H は下位領域を 1 件も持たない（読み込みの検査が「下位領域の無い集約地物」と言う、壊れた記録）。
     // 結ぶの提案は所属変更と同じ数え方なので、H もその年から消す。
@@ -865,4 +886,61 @@ describe('結合: 後の年の錨の年から再び現れる地物の、別の�
     expect(childIdsAt(second, 'P', 3300)).toEqual(['E']);
     expect(childIdsAt(second, 'P', 3350)).toEqual(['E']);
   });
+});
+
+describe('結合: B246 の例 1（前の結合が割った錨を、次の結合が後の年の錨として扱わない）', () => {
+  // 連合 F の記録の中に国 P（郡 C・E・Y）が居て、C と Y は自分の系列を持つ。C を 3400 年に描き直す。3200 年に C と
+  // 隣の最上位の郡 D1 を結合して最上位に置き、3300 年に Y と隣の最上位の郡 D2 を結合して最上位に置く。直す前は、
+  // 1 回目の結合が P の子の並びを揃えるために割った 3400 年の錨で 2 回目の結合の範囲が区切られ、3400 年から P の
+  // 子の並びに、もう P の下に居ない Y が残っていた（child-parent-mismatch P,Y）。
+  function b246Example1(): DomainProject {
+    const cP = leafTile('C', 10, 0, 10, 10, 'P');
+    const e = leafTile('E', 0, 20, 10, 10, 'P');
+    const yP = leafTile('Y', 20, 40, 10, 10, 'P');
+    const d1 = leafTile('D1', 20, 0, 10, 10);
+    const d2 = leafTile('D2', 30, 40, 10, 10);
+    const shared: FeatureHistory = {
+      featureId: fid('F'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            anchorOf('anc-F-0', [aggregate('F', ['P']), aggregate('P', ['C', 'E', 'Y'], 'F'), e.feature], e.vertices),
+            Y(0),
+            null,
+          ),
+        ],
+      },
+    };
+    const drawn = project([
+      shared,
+      own('C', [[0, cP.feature, cP.vertices]]),
+      own('Y', [[0, yP.feature, yP.vertices]]),
+      own('D1', [[0, d1.feature, d1.vertices]]),
+      own('D2', [[0, d2.feature, d2.vertices]]),
+    ]);
+    const movedC = leafTile('Cb', 10, 80, 10, 10, 'P');
+    return applyEditProposal(
+      drawn,
+      createEditProposal(fid('C'), Y(3400), { feature: { ...movedC.feature, id: fid('C') }, vertices: movedC.vertices }),
+      calendar,
+    );
+  }
+
+  for (const [label, laterAnchors] of [
+    ['結合した年で終わらせる', MERGE_LATER_ANCHORS.EndAtMerge],
+    ['後の年の錨の年から再び現れる', MERGE_LATER_ANCHORS.Reappear],
+  ] as const) {
+    it(`${label}: 2 回目の結合の後も読み込みの検査が空で、Y は 3300 年から P の子の並びに載らない`, () => {
+      const root = b246Example1();
+      expect(inconsistenciesOf(root)).toEqual([]);
+      const first = mergeAt(root, 3200, parentNone, [fid('C'), fid('D1')], '', laterAnchors);
+      expect(inconsistenciesOf(first)).toEqual([]);
+      const second = mergeAt(first, 3300, parentNone, [fid('Y'), fid('D2')], 'S', laterAnchors);
+      expect(inconsistenciesOf(second)).toEqual([]);
+      expect(childIdsAt(second, 'P', 3300)).toEqual(['E']);
+      expect(childIdsAt(second, 'P', 3400)).toEqual(
+        laterAnchors === MERGE_LATER_ANCHORS.Reappear ? ['C', 'E'] : ['E'],
+      );
+    });
+  }
 });

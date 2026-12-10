@@ -138,8 +138,11 @@ interface Harness {
   readonly unmount: () => void;
 }
 
-/** Mount with a SPY startProcess that captures the proposal and reports Committed. */
-function mountMerge(): Harness {
+/**
+ * Mount with a SPY startProcess that captures the proposal and reports Committed. `laterAnchorsNotice` は
+ * 結合で消える地物の後の年の錨の一覧を返すホストの口（B218）。
+ */
+function mountMerge(laterAnchorsNotice?: (targetIds: readonly FeatureId[]) => readonly string[]): Harness {
   const store = createSessionStore<DomainRoot>({
     initialDomain: projectWithEligibleParent(),
     initial: { mode: EDIT_MODE.Edit, activeTool: null },
@@ -191,6 +194,7 @@ function mountMerge(): Harness {
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         resolveLeafShape={resolveLeafShape}
+        laterAnchorsNotice={laterAnchorsNotice}
       />
     </>,
   );
@@ -526,5 +530,29 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
       />,
     );
     expect(screen.queryByTestId('merge-options-later-anchors')).toBeNull();
+  });
+});
+
+describe('MergeToolController — 結合で消える地物の後の年の錨の扱いを、提案まで運ぶ（B218）', () => {
+  it('ホストが返す一覧を出し、既定なら「結合した年で終わらせる」、選び直せば「再び現れる」を提案に載せる', () => {
+    const notice = vi.fn((targetIds: readonly FeatureId[]) =>
+      targetIds.length === 2 ? ['「leaf-a」には、1500年からの錨があります。'] : [],
+    );
+    const first = mountMerge(notice);
+    openDialog(first.store);
+    expect(notice).toHaveBeenLastCalledWith([asFeatureId('leaf-a'), asFeatureId('leaf-b')]);
+    expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
+      '「leaf-a」には、1500年からの錨があります。',
+    ]);
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(first.lastProposal()?.snapshot.laterAnchors).toBe(MERGE_LATER_ANCHORS.EndAtMerge);
+    first.unmount();
+
+    const second = mountMerge(notice);
+    openDialog(second.store);
+    fireEvent.click(screen.getByTestId('merge-later-anchors-reappear'));
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(second.lastProposal()?.snapshot.laterAnchors).toBe(MERGE_LATER_ANCHORS.Reappear);
+    second.unmount();
   });
 });
