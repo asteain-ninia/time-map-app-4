@@ -20,21 +20,40 @@ import {
 import type { AddSnapshot } from '../domain/add/proposal';
 import { applyAddProposal, applyEditProposal } from '../domain/editing/apply-proposal';
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
-import { createLeafFeature, referencedVertexIds, type Feature } from '../domain/feature';
+import {
+  createAggregateFeature,
+  createLeafFeature,
+  createLineFeature,
+  referencedVertexIds,
+  type Feature,
+} from '../domain/feature';
 import { multiPolygonAreaKm2 } from '../domain/geo/geodesy';
 import { createGeoParams } from '../domain/geo/geo-params';
 import { buildForest } from '../domain/hierarchy/forest';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize, type FeatureHistory } from '../domain/persistence/index';
-import { createShape, createTerritoryRing } from '../domain/ring';
+import {
+  manifestToProject,
+  parseManifest,
+  PARSE_OUTCOME,
+  projectsEqual,
+  serialize,
+  type FeatureHistory,
+} from '../domain/persistence/index';
+import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { detectTerminalOverlaps } from '../domain/spatial/index';
 import { extractTerminalShapes } from '../domain/spatial/terminals';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
-import { createLiveAddBinding, createLiveShapeEditBinding, type DomainRoot } from './consistency-binding';
+import {
+  createLiveAddBinding,
+  createLiveIntervalBinding,
+  createLiveShapeEditBinding,
+  type DomainRoot,
+} from './consistency-binding';
+import { buildChangeStartIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
@@ -436,18 +455,27 @@ describe('前から居る面を板で削っても、元から共有していた�
   });
 });
 
-// B213: 板の溶接で、削った面が前から引いていた角 d が、同じ座標にある相手の角 e に置き換わる（相手の頂点へ
-// 揃える。基準 555edad4 からある動き）。変わるのは削った面の輪だけで、d を共有していたほかの記録（面 C など）は
-// d のまま残り、吸着したことの記録も残さない。ほかの記録もその年から e へ付け替える扱いは、所有者が別に確かめて
-// いる最中なので入れていない（所有者の答え 2026-11-23）。
-describe('板の溶接で削った面の角を相手の角に置き換えても、ほかの記録は付け替えない（B213）', () => {
-  // 庚（A）: 0〜10 の四角。右上の角 d。面 C は 0 年から d を引く（A と d を共有）。d から北へ延びる細い三角。
+// 重なりの競合解決で削った面情報の角 d が、同じ座標にある相手の角 e に置き換わったら、利用者が d を e へ吸着したのと
+// 同じ確定にする（所有者の答え 2026-12-10: 吸着と同じく、d を使っている全部の面情報を e に付け替える）。その年に
+// d を引く面情報を e へ付け替え、後ろの錨へも吸着と同じ決まりで持ち込み、e の後の年の動きに追わせ、吸着したことの
+// 記録を残す。線情報・点情報は付け替えない。
+describe('競合解決で削った面情報の角を相手の角に揃えたら、その角を使うほかの面情報も付け替える（所有者の答え 2026-12-10）', () => {
+  // 四つの面情報が (10,10) で接する。A（左下）と C（右下）は角 d を共有し、D（右上）は同じ座標に別の頂点 e を持つ。
+  // B（左上）は 2000 年に D の e と b1 を引いて足す面情報で、A の上の縁に食い込む（A と重なる）。競合解決で B を
+  // 優先にして A を削ると、A の角 d は B の角 e に揃う。四つの和は 0〜20 の四角（隙間も重なりも無い）。
   const A = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
-  const C = face('C', [['d', 10, 10], ['c1', 10, 30], ['c2', 9, 30]]);
-  // 辛（P）: 2000 年に足す三角。角 e は A の角 d と同じ座標（吸着していない別の頂点）。A の右の縁に食い込む。
-  const P = face('P', [['e', 10, 10], ['t1', 8, 5], ['t2', 15, 5]]);
-  // 面 N は 1000 年に d へ吸着して足す。d から北西へ延びる細い三角（A・C・P とは角 d の 1 点で接するだけ）。
-  const N = face('N', [['d', 10, 10], ['n1', -10, 30], ['n2', -9, 30]]);
+  const C = face('C', [['a1', 10, 0], ['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
+  const D = face('D', [['e', 10, 10], ['c2', 20, 10], ['x', 20, 20], ['b1', 10, 20]]);
+  const B = face('B', [['e', 10, 10], ['b1', 10, 20], ['b2', 0, 20], ['b3', 0, 8]]);
+  const lineOf = (name: string, list: readonly Corner[]): Piece => ({
+    feature: createLineFeature(
+      asFeatureId(name),
+      createBasicAttributes(name, 0, 9999),
+      COLOR,
+      list.map(([id]) => asVertexId(id)),
+    ),
+    vertices: list.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),
+  });
   const addAt = (root: DomainRoot, year: number, piece: Piece): DomainRoot =>
     applyAddProposal(
       root,
@@ -458,64 +486,143 @@ describe('板の溶接で削った面の角を相手の角に置き換えても�
       } satisfies AddSnapshot),
       calendar,
     );
-  const trimA = (root: DomainRoot): DomainRoot => committed(addAndTrimOthers(root, P, 2000)).state;
-  const base = (): DomainRoot => project([history('A', 0, A), history('C', 0, C)]);
+  const trimA = (root: DomainRoot): DomainRoot => committed(addAndTrimOthers(root, B, 2000)).state;
+  const base = (): DomainRoot => project([history('A', 0, A), history('C', 0, C), history('D', 0, D)]);
+  const ids = (root: DomainRoot, owner: string, year: number): readonly string[] =>
+    citedAt(root, owner, year).map((s) => s.split('@')[0]!);
+  /** その年の面情報の面積の和（km²）。四つの和の外形は年によらず同じなので、和が同じなら隙間も重なりも無い。 */
+  const totalArea = (root: DomainRoot, owners: readonly string[], year: number): number =>
+    owners.reduce((sum, owner) => sum + areaAt(root, owner, year), 0);
+  const MARK = { at: timePointYear(2000), from: asVertexId('d'), to: asVertexId('e') };
 
-  it('A は 2000 年から e を引く。d を引いていた面 C は d のまま。吸着したことの記録は残らず、取り消し 1 回で元に戻る', () => {
+  it('C も 2000 年から e を引き、吸着したことの記録が 1 つ残る。取り消し・やり直しで記録ごと戻り、開き直しても何も言わない', () => {
     const before = base();
-    const result = committed(addAndTrimOthers(before, P, 2000));
+    const result = committed(addAndTrimOthers(before, B, 2000));
     const after = result.state;
-    expect(result.command.undo(after).state).toBe(before);
-    expect(result.command.redo(before).state).toBe(after);
-    expect(citedAt(after, 'A', 2000).map((s) => s.split('@')[0])).toContain('e');
-    expect(citedAt(after, 'C', 2000)).toEqual(['d@10,10', 'c1@10,30', 'c2@9,30']);
-    expect(citedAt(after, 'C', 1000)).toEqual(['d@10,10', 'c1@10,30', 'c2@9,30']);
-    expect(after.snapMarks).toBeUndefined();
+    expect(ids(after, 'A', 2000)).toContain('e');
+    expect(ids(after, 'A', 2000)).not.toContain('d');
+    expect(citedAt(after, 'C', 2000)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'e@10,10']);
+    expect(citedAt(after, 'C', 1000)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'd@10,10']);
+    expect(startsOf(after, 'C')).toEqual([0, 2000]);
+    expect(after.snapMarks).toEqual([MARK]);
     for (const year of [1000, 2000]) expect(overlapsAt(after, year)).toEqual([]);
+    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
+    const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(after))) as unknown);
+    if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
+    expect(projectsEqual(manifestToProject(parsed.manifest), after)).toBe(true);
+    const undone = result.command.undo(after).state;
+    expect(undone).toBe(before);
+    expect(undone.snapMarks).toBeUndefined();
+    const redone = result.command.redo(before).state;
+    expect(redone).toBe(after);
+    expect(redone.snapMarks).toEqual([MARK]);
   });
 
-  it('前の年に d へ吸着した面を、削る前に足しても後から足しても同じ記録になる（どちらも d のまま）', () => {
-    const forward = trimA(addAt(base(), 1000, N));
-    const reverse = addAt(trimA(base()), 1000, N);
-    expect(citedAt(forward, 'N', 2000)).toEqual(['d@10,10', 'n1@-10,30', 'n2@-9,30']);
+  it('後の年に e を動かす: 先に削ってから動かしても、先に動かしてから削っても同じ記録で、A・B・C・D が一緒に動き隙間ができない', () => {
+    const forward = move(trimA(base()), D, 3000, [v('e', 11, 11)]);
+    const moved = move(base(), D, 3000, [v('e', 11, 11)]);
+    const reverse = trimA(moved);
     expect(recordOf(reverse)).toEqual(recordOf(forward));
+    for (const owner of ['A', 'B', 'C', 'D']) expect(citedAt(reverse, owner, 3000)).toContain('e@11,11');
+    expect(citedAt(reverse, 'C', 2000)).toContain('e@10,10');
+    for (const year of [2000, 3000]) expect(overlapsAt(reverse, year)).toEqual([]);
+    const owners = ['A', 'B', 'C', 'D'];
+    expect(totalArea(reverse, owners, 3000)).toBeCloseTo(totalArea(reverse, owners, 2000), 6);
     expect(issuesAfterReload(reverse)).toEqual([]);
   });
 
-  it('足した面が、角どうしで接する 2 つの面に重なる: 1 つ目の相手から入った角は自分の頂点ではないので、2 つ目の相手の角に置き換わっても 1 つ目の相手の頂点は付け替えない（増えるのは削りでできた角の共有だけ）', () => {
-    // P1（0〜10）の右上の角 x と P2（10〜20）の左下の角 y は、同じ座標 (10,10) にある別の頂点。
-    const P1 = face('P1', [['x0', 0, 0], ['x1', 10, 0], ['x', 10, 10], ['x3', 0, 10]]);
-    const P2 = face('P2', [['y', 10, 10], ['y1', 20, 10], ['y2', 20, 20], ['y3', 10, 20]]);
-    const Zp = face('Z', [['z0', 5, 5], ['z1', 15, 5], ['z2', 15, 15], ['z3', 5, 15]]);
-    const before = project([history('P1', 0, P1), history('P2', 0, P2)]);
-    const after = committed(addAndTrim(before, Zp).result).state;
-    // 相手の記録の前からの頂点は 1 つも付け替えない（x は x、y は y のまま、同じ座標）。相手に増えるのは、削りで
-    // 新しくできて相手の辺の途中に乗る Z の角だけ（B198。その年に錨が増え、Z と同じ id の共有頂点になる）。
-    const zCited = new Set(citedAt(after, 'Z', ADD_YEAR));
-    for (const [owner, own] of [
-      ['P1', ['x0@0,0', 'x1@10,0', 'x@10,10', 'x3@0,10']],
-      ['P2', ['y@10,10', 'y1@20,10', 'y2@20,20', 'y3@10,20']],
-    ] as const) {
-      const was = before.histories.find((h) => h.featureId === asFeatureId(owner))!;
-      const now = after.histories.find((h) => h.featureId === asFeatureId(owner))!;
-      // 前からの錨（0 年）はそのまま。
-      expect(now.series.entries[0]).toBe(was.series.entries[0]);
-      expect(startsOf(after, owner)).toEqual([0, ADD_YEAR]);
-      const cited = citedAt(after, owner, ADD_YEAR);
-      expect(cited.filter((c) => own.includes(c as never))).toEqual([...own]);
-      const added = cited.filter((c) => !own.includes(c as never));
-      expect(added).toHaveLength(2);
-      for (const c of added) expect(zCited.has(c)).toBe(true);
-    }
-    expect(after.snapMarks).toBeUndefined();
-    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+  it('付け替えた C が e と一緒に後の年に動いて、別の面情報 F に重なる: ダイアログが C と F の組をもう一度出す（黙って重なった記録を作らない）', () => {
+    // 先に D が 3000 年に e を (11,11) へ動かしてあり、C と D の間に三角の隙間がある。F は 3000 年からその隙間に居る。
+    // A を削って C も e に付け替えると、C は 3000 年に e と一緒に (11,11) へ動き、F に重なる。
+    const F = face('F', [['f0', 12, 10.2], ['f1', 16, 10.2], ['f2', 12, 10.8]]);
+    const moved = move(project([history('A', 0, A), history('C', 0, C), history('D', 0, D), history('F', 3000, F)]), D, 3000, [v('e', 11, 11)]);
+    expect(overlapsAt(moved, 3000)).toEqual([]);
+    const proposal = addProposal(B, 2000);
+    const binding = bindingFor(moved, 'pf');
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
+    const again = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: B.feature.id, adjustFeatureId: asFeatureId('A') })),
+    );
+    expect(again.status).toBe(PROCESS_STATUS.ConflictsPending);
+    if (again.status !== PROCESS_STATUS.ConflictsPending) throw new Error(again.status);
+    expect(again.conflicts.map((c) => c.id)).toEqual(['C__F']);
+  });
+
+  it('d を共有する面情報が 2 つ: どちらも e に付け替える', () => {
+    const C1 = face('C1', [['a1', 10, 0], ['c1', 20, 0], ['d', 10, 10]]);
+    const C2 = face('C2', [['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
+    const root = project([history('A', 0, A), history('C1', 0, C1), history('C2', 0, C2), history('D', 0, D)]);
+    const after = trimA(root);
+    expect(citedAt(after, 'C1', 2000)).toEqual(['a1@10,0', 'c1@20,0', 'e@10,10']);
+    expect(citedAt(after, 'C2', 2000)).toEqual(['c1@20,0', 'c2@20,10', 'e@10,10']);
+    expect(after.snapMarks).toEqual([MARK]);
+    expect(overlapsAt(after, 2000)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
-  it('重なりが後の年に終わる（B153）: 削りはその年で止まり、A の後の錨は自分の角 d のまま（同じ座標）。面 C も d のまま', () => {
-    // A は 2500 年に左下の角を (5,0) へ寄せた錨を持ち、そこからは P と角 (10,10) でしか接しない（重なりが終わる）。
-    const A2500 = face('A', [['a0', 0, 0], ['a1', 5, 0], ['d', 10, 10], ['a3', 0, 10]]);
+  it('前の年に d へ吸着した面情報を、削る前に追加しても削った後に追加しても同じ記録になり、2000 年から e に付いて行く', () => {
+    // C1 は 0 年から、C2 は 1000 年に追加する（C1 の d と c1、D の c2 へ吸着して）。
+    const C1 = face('C1', [['a1', 10, 0], ['c1', 20, 0], ['d', 10, 10]]);
+    const C2 = face('C2', [['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
+    const root = project([history('A', 0, A), history('C1', 0, C1), history('D', 0, D)]);
+    const forward = trimA(addAt(root, 1000, C2));
+    const reverse = addAt(trimA(root), 1000, C2);
+    expect(citedAt(reverse, 'C2', 1000)).toEqual(['c1@20,0', 'c2@20,10', 'd@10,10']);
+    expect(citedAt(reverse, 'C2', 2000)).toEqual(['c1@20,0', 'c2@20,10', 'e@10,10']);
+    expect(recordOf(reverse)).toEqual(recordOf(forward));
+    expect(reverse.snapMarks).toEqual(forward.snapMarks);
+    expect(issuesAfterReload(reverse)).toEqual([]);
+  });
+
+  it('付け替えるのは面情報だけ: 読み込みの検査が言う壊れた形（線情報 L が面情報の頂点 d を引く。画面からは作れない）でも、L は付け替えず、検査の言うことは増えない', () => {
+    const L = lineOf('L', [['d', 10, 10], ['l1', 30, -10]]);
+    const root = project([history('A', 0, A), history('C', 0, C), history('D', 0, D), history('L', 0, L)]);
+    const kinds = (r: DomainRoot) => checkConsistency(r, calendar).inconsistencies.map((i) => i.kind);
+    expect(kinds(root)).toContain('forbidden-shared-vertex');
+    const after = trimA(root);
+    expect(citedAt(after, 'L', 2000)).toEqual(['d@10,10', 'l1@30,-10']);
+    expect(startsOf(after, 'L')).toEqual([0]);
+    expect(citedAt(after, 'C', 2000)).toContain('e@10,10');
+    expect(kinds(after)).toEqual(kinds(root));
+  });
+
+  it('削る面が上位領域の下位領域で、上位領域の直轄領が d を共有する: 直轄領も e に付け替える', () => {
+    // 上位領域 P（集約地物）の下に A と直轄領 DD（C と同じ形）。DD は A と a1・d を共有する。
+    const P = asFeatureId('P');
+    const aChild = createLeafFeature(
+      asFeatureId('A'),
+      createBasicAttributes('A', 0, 9999),
+      COLOR,
+      createShape([createTerritoryRing(asRingId('r-A'), ['a0', 'a1', 'd', 'a3'].map((id) => asVertexId(id)))]),
+      { parentId: P },
+    );
+    const dd = createLeafFeature(
+      asFeatureId('DD'),
+      createBasicAttributes('P 直轄領', 0, 9999),
+      COLOR,
+      createShape([createTerritoryRing(asRingId('r-DD'), ['a1', 'c1', 'c2', 'd'].map((id) => asVertexId(id)))]),
+      { parentId: P, directDomain: true },
+    );
+    const pAgg = createAggregateFeature(P, createBasicAttributes('P', 0, 9999), COLOR, [asFeatureId('A'), asFeatureId('DD')]);
+    const root = project([
+      history('P', 0, { feature: pAgg, vertices: [] }),
+      history('A', 0, { feature: aChild, vertices: A.vertices }),
+      history('DD', 0, { feature: dd, vertices: C.vertices }),
+      history('D', 0, D),
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const after = trimA(root);
+    expect(ids(after, 'A', 2000)).toContain('e');
+    expect(citedAt(after, 'DD', 2000)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'e@10,10']);
+    expect(after.snapMarks).toEqual([MARK]);
+    expect(overlapsAt(after, 2000)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('競合解決が複数の年に及ぶ（A が 2500 年に自分の別の角を動かした錨を持つ）: 2500 年の錨の d も e に付け替わり、書き置きは 1 つ', () => {
+    const A2500 = face('A', [['a0', 0, -1], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
     const aHistory: FeatureHistory = {
       featureId: asFeatureId('A'),
       series: {
@@ -532,15 +639,235 @@ describe('板の溶接で削った面の角を相手の角に置き換えても�
         ],
       },
     };
-    const root = project([aHistory, history('C', 0, C)]);
-    const forward = trimA(addAt(root, 1000, N));
-    const reverse = addAt(trimA(root), 1000, N);
-    expect(startsOf(reverse, 'A')).toEqual([0, 2000, 2500]);
-    expect(citedAt(reverse, 'A', 2500)).toEqual(['a0@0,0', 'a1@5,0', 'd@10,10', 'a3@0,10']);
-    expect(citedAt(reverse, 'C', 2500)).toEqual(['d@10,10', 'c1@10,30', 'c2@9,30']);
-    for (const year of [2000, 2500]) expect(overlapsAt(reverse, year)).toEqual([]);
-    expect(recordOf(reverse)).toEqual(recordOf(forward));
-    expect(issuesAfterReload(reverse)).toEqual([]);
+    const root = project([aHistory, history('C', 0, C), history('D', 0, D)]);
+    const result = addAndTrimOthers(root, B, 2000);
+    const after = committed(result).state;
+    expect(startsOf(after, 'A')).toEqual([0, 2000, 2500]);
+    for (const year of [2000, 2500]) {
+      expect(ids(after, 'A', year)).toContain('e');
+      expect(ids(after, 'A', year)).not.toContain('d');
+      expect(ids(after, 'C', year)).toContain('e');
+      expect(overlapsAt(after, year)).toEqual([]);
+    }
+    expect(after.snapMarks).toEqual([MARK]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('重なりが 2500 年に終わる（B153）: 削りは 2500 年で止まり A は元の形に戻るが、d の付け替えは吸着と同じく 2500 年の錨にも及ぶ（同じ座標のまま e を引く）', () => {
+    // A は 2500 年に左上の角を (0,7) へ下げた錨を持ち、そこからは B と角 (10,10) でしか接しない。
+    const A2500 = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 7]]);
+    const aHistory: FeatureHistory = {
+      featureId: asFeatureId('A'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-A-0'), { features: [A.feature], vertices: createVertexStore(A.vertices) }),
+            timePointYear(0),
+            timePointYear(2500),
+          ),
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-A-2500'), { features: [A2500.feature], vertices: createVertexStore(A2500.vertices) }),
+            timePointYear(2500),
+          ),
+        ],
+      },
+    };
+    const after = trimA(project([aHistory, history('C', 0, C), history('D', 0, D)]));
+    expect(startsOf(after, 'A')).toEqual([0, 2000, 2500]);
+    expect(citedAt(after, 'A', 2500)).toEqual(['a0@0,0', 'a1@10,0', 'e@10,10', 'a3@0,7']);
+    expect(citedAt(after, 'C', 2500)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'e@10,10']);
+    expect(after.snapMarks).toEqual([MARK]);
+    for (const year of [2000, 2500]) expect(overlapsAt(after, year)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('A と C が 2500 年に d を別の座標へ動かしている:付け替えは 2500 年の錨で止まり（吸着と同じ）、そこからは d を引く', () => {
+    const A2500 = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 9], ['a3', 0, 10]]);
+    const moved = move(base(), A2500, 2500, [v('d', 10, 9)]);
+    expect(citedAt(moved, 'C', 2500)).toContain('d@10,9');
+    const after = trimA(moved);
+    expect(ids(after, 'C', 2000)).toContain('e');
+    expect(citedAt(after, 'C', 2500)).toContain('d@10,9');
+    expect(citedAt(after, 'A', 2500)).toContain('d@10,9');
+    expect(after.snapMarks).toEqual([MARK]);
+    for (const year of [2000, 2500]) expect(overlapsAt(after, year)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('d が目盛りからわずかに外れた座標にある: 同じ点として e に付け替え、C は e の座標を持つ', () => {
+    const off = 10.00000002;
+    const Aoff = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', off, 10], ['a3', 0, 10]]);
+    const Coff = face('C', [['a1', 10, 0], ['c1', 20, 0], ['c2', 20, 10], ['d', off, 10]]);
+    const after = trimA(project([history('A', 0, Aoff), history('C', 0, Coff), history('D', 0, D)]));
+    expect(citedAt(after, 'C', 2000)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'e@10,10']);
+    expect(citedAt(after, 'C', 1000)).toContain(`d@${String(off)},10`);
+    expect(overlapsAt(after, 2000)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  // 上の A・B・C・D を経度で 170 ずらし、(10,10) を日付変更線の上に置いた形。d は経度 179.99999996（量子化すると
+  // 180 になり、-180 に折り返すと e と同じ点）。C は 2500 年に右下の角 c1 を動かした錨を持ち、d はそのまま。
+  const seam = () => {
+    const dLon = 179.99999996;
+    const As = face('A', [['a0', 170, 0], ['a1', -180, 0], ['d', dLon, 10], ['a3', 170, 10]]);
+    const Cs = face('C', [['a1', -180, 0], ['c1', -170, 0], ['c2', -170, 10], ['d', dLon, 10]]);
+    const Cs2500 = face('C', [['a1', -180, 0], ['c1', -169, 0], ['c2', -170, 10], ['d', dLon, 10]]);
+    const Ds = face('D', [['e', -180, 10], ['c2', -170, 10], ['x', -170, 20], ['b1', -180, 20]]);
+    const Bs = face('B', [['e', -180, 10], ['b1', -180, 20], ['b2', 170, 20], ['b3', 170, 8]]);
+    const cHistory: FeatureHistory = {
+      featureId: asFeatureId('C'),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-C-0'), { features: [Cs.feature], vertices: createVertexStore(Cs.vertices) }),
+            timePointYear(0),
+            timePointYear(2500),
+          ),
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-C-2500'), { features: [Cs2500.feature], vertices: createVertexStore(Cs2500.vertices) }),
+            timePointYear(2500),
+          ),
+        ],
+      },
+    };
+    const root = project([history('A', 0, As), cHistory, history('D', 0, Ds)]);
+    return { root, As, Bs };
+  };
+
+  it('日付変更線のすぐ手前の目盛りの外にある d と、同じ緯度の -180 の e: 解決した年も、C の後の錨も e に付け替える（GPT の審査の指摘 1）', () => {
+    const { root, Bs } = seam();
+    expect(issuesAfterReload(root)).toEqual([]);
+    const after = committed(addAndTrimOthers(root, Bs, 2000)).state;
+    expect(ids(after, 'A', 2000)).toContain('e');
+    expect(ids(after, 'C', 2000)).toContain('e');
+    expect(ids(after, 'C', 2500)).toContain('e');
+    expect(ids(after, 'C', 2500)).not.toContain('d');
+    expect(after.snapMarks).toEqual([MARK]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('対照: 同じ日付変更線の形で「頂点」の道具で d を e へ吸着すると、C の後の錨まで e に付け替わる（吸着は旧座標とビットで一致する後の錨へ吸着先の座標を先に書くので、持ち込みの「同じ点か」の見方によらない）', () => {
+    const { root, As } = seam();
+    const snapped = applyEditProposal(
+      root,
+      createEditProposal(As.feature.id, timePointYear(2000), {
+        feature: As.feature,
+        vertices: [v('d', -180, 10)],
+        sharePair: { dragged: asVertexId('d'), target: asVertexId('e') },
+      } satisfies FeatureSnapshot),
+      calendar,
+    );
+    expect(ids(snapped, 'C', 2000)).toContain('e');
+    expect(ids(snapped, 'C', 2500)).toContain('e');
+    expect(ids(snapped, 'C', 2500)).not.toContain('d');
+    expect(snapped.snapMarks).toEqual([MARK]);
+    expect(issuesAfterReload(snapped)).toEqual([]);
+  });
+
+  it('削る面の 2 つの輪が 1 点で接し、その点を別々の頂点 d1・d2 で持つ。d1 の輪が削りで丸ごと消える: d1 を共有する C は付け替えない（GPT の審査の指摘 5）', () => {
+    const A2 = (() => {
+      const feature = createLeafFeature(
+        asFeatureId('A'),
+        createBasicAttributes('A', 0, 9999),
+        COLOR,
+        createShape([
+          createTerritoryRing(asRingId('r-A1'), ['a0', 'a1', 'd1', 'a3'].map((id) => asVertexId(id))),
+          createTerritoryRing(asRingId('r-A2'), ['d2', 'g1', 'g2', 'g3'].map((id) => asVertexId(id))),
+        ]),
+      );
+      return {
+        feature,
+        vertices: [v('a0', 0, 0), v('a1', 10, 0), v('d1', 10, 10), v('a3', 0, 10), v('d2', 10, 10), v('g1', 20, 10), v('g2', 20, 20), v('g3', 10, 20)],
+      };
+    })();
+    const C1 = face('C', [['a1', 10, 0], ['c1', 20, 0], ['c2', 20, 10], ['d1', 10, 10]]);
+    // P は A の 1 つ目の輪を丸ごと覆い、2 つ目の輪とは角 e (10,10) で接する。
+    const Pcover = face('P', [['p0', -1, -1], ['p1', 10, -1], ['e', 10, 10], ['p3', -1, 10]]);
+    const root = project([history('A', 0, A2), history('C', 0, C1)]);
+    const after = committed(addAndTrimOthers(root, Pcover, 2000)).state;
+    expect(ids(after, 'A', 2000)).toEqual(['e', 'g1', 'g2', 'g3']);
+    expect(citedAt(after, 'C', 2000)).toContain('d1@10,10');
+    expect(after.snapMarks).toEqual([{ at: timePointYear(2000), from: asVertexId('d2'), to: asVertexId('e') }]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('足した面情報が、角どうしで接する 2 つの面情報に重なる: 1 つ目の相手から入った角 x が 2 つ目の相手の角 y に揃うので、x を使う 1 つ目の相手も y に付け替え、後の年に y を動かしても隙間ができない', () => {
+    // P1（0〜10）の右上の角 x と P2（10〜20）の左下の角 y は、同じ座標 (10,10) にある別の頂点。Z は両方に重なる。
+    // 1 つ目の相手 P1 で削ると Z は x を引き、2 つ目の相手 P2 で削ると x は y に揃う。x を使う P1 を付け替えないと、
+    // 後の年に y を動かしたとき、Z と P2 は動き P1 は動かないので、Z と P1 の間に隙間ができる。
+    const P1 = face('P1', [['x0', 0, 0], ['x1', 10, 0], ['x', 10, 10], ['x3', 0, 10]]);
+    const P2 = face('P2', [['y', 10, 10], ['y1', 20, 10], ['y2', 20, 20], ['y3', 10, 20]]);
+    const Zp = face('Z', [['z0', 5, 5], ['z1', 15, 5], ['z2', 15, 15], ['z3', 5, 15]]);
+    const before = project([history('P1', 0, P1), history('P2', 0, P2)]);
+    const after = committed(addAndTrim(before, Zp).result).state;
+    expect(ids(after, 'Z', ADD_YEAR)).toContain('y');
+    expect(ids(after, 'Z', ADD_YEAR)).not.toContain('x');
+    expect(ids(after, 'P1', ADD_YEAR)).toContain('y');
+    expect(ids(after, 'P1', ADD_YEAR)).not.toContain('x');
+    expect(ids(after, 'P1', 1000)).toContain('x');
+    expect(after.snapMarks).toEqual([{ at: timePointYear(ADD_YEAR), from: asVertexId('x'), to: asVertexId('y') }]);
+    expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+    // P2 の輪は削りで Z の角が入っている（B198）ので、確定の後の形のまま y だけを動かす。
+    const p2Now = featuresAt(after, timePointYear(ADD_YEAR)).find((f) => f.id === asFeatureId('P2'))!;
+    const moved = move(after, { feature: p2Now, vertices: [] }, 3000, [v('y', 11, 11)]);
+    for (const owner of ['P1', 'P2', 'Z']) expect(citedAt(moved, owner, 3000)).toContain('y@11,11');
+    expect(overlapsAt(moved, 3000)).toEqual([]);
+    const owners = ['P1', 'P2', 'Z'];
+    expect(totalArea(moved, owners, 3000)).toBeCloseTo(totalArea(after, owners, ADD_YEAR), 6);
+  });
+
+  it('付け替えた面情報が e と一緒に後の年に動くと穴が外周の外へ出る: その組は付け替えず、確定した記録は読み込みの検査を通る（GPT の審査の指摘 6）', () => {
+    // C は 0〜40 の四角に 10〜30 の穴。穴の角 d は、穴の中の A（0〜2500 年）と共有する。P は 2500〜2800 年に穴の中に
+    // 居て、同じ座標に別の頂点 e を持つ。面 E は 0 年から穴の中で e を角に持つ細い三角で、3000 年に e ごと C の外周の
+    // 外へ移る（E はどの年もほかの面と重ならない）。
+    // P の開始を 2000 年へ前へ動かすと A と重なり、P を優先にして A を削ると d が e に揃う。C の穴も e に付け替えると、
+    // 3000 年に穴が外周を横切る（存続期間の編集の確定は、確定する形の輪の検査を通らない）。
+    const cFeature = createLeafFeature(
+      asFeatureId('C'),
+      createBasicAttributes('C', 0, 9999),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('r-C'), ['o0', 'o1', 'o2', 'o3'].map((id) => asVertexId(id))),
+        createHoleRing(asRingId('h-C'), ['d', 'h1', 'h2', 'h3'].map((id) => asVertexId(id)), asRingId('r-C')),
+      ]),
+    );
+    const cVertices = [v('o0', 0, 0), v('o1', 40, 0), v('o2', 40, 40), v('o3', 0, 40), v('d', 10, 10), v('h1', 30, 10), v('h2', 30, 30), v('h3', 10, 30)];
+    const Ain = face('A', [['d', 10, 10], ['a1', 20, 12], ['a2', 12, 20]]);
+    const Pin = face('P', [['e', 10, 10], ['p1', 28, 12], ['p2', 16, 13]]);
+    const E = face('E', [['e', 10, 10], ['q1', 10.3, 14], ['q2', 10.1, 14]]);
+    const E3000 = face('E', [['e', -5, -5], ['q1', -2, -5], ['q2', -5, -2]]);
+    const entry = (owner: string, year: number, piece: Piece, end?: number) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
+        timePointYear(year),
+        end === undefined ? null : timePointYear(end),
+      );
+    const root = project([
+      history('C', 0, { feature: cFeature, vertices: cVertices }),
+      { featureId: asFeatureId('A'), series: { entries: [entry('A', 0, Ain, 2500)] } },
+      { featureId: asFeatureId('P'), series: { entries: [entry('P', 2500, Pin, 2800)] } },
+      { featureId: asFeatureId('E'), series: { entries: [entry('E', 0, E, 3000), entry('E', 3000, E3000)] } },
+    ]);
+    expect(issuesAfterReload(root)).toEqual([]);
+    let n = 0;
+    const binding = createLiveIntervalBinding({
+      getRoot: () => root,
+      nextVertexId: () => asVertexId(`iv-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`iv-r-${String((n += 1))}`),
+    });
+    const begun = binding.start(buildChangeStartIntent(asFeatureId('P'), asAnchorId('a-P-2500'), timePointYear(2000)));
+    if (!begun.ok) throw new Error('組み立てが断った');
+    if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${begun.result.status}`);
+    const after = committed(
+      binding.applyResolutionsFor(begun.proposal)(
+        begun.result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('P'), adjustFeatureId: asFeatureId('A') })),
+      ),
+    ).state;
+    expect(ids(after, 'A', 2000)).toContain('e');
+    expect(ids(after, 'C', 2000)).toContain('d');
+    expect(ids(after, 'C', 3000)).toContain('d');
+    expect(after.snapMarks).toBeUndefined();
+    expect(issuesAfterReload(after)).toEqual([]);
   });
 });
-

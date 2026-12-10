@@ -55,6 +55,7 @@ import {
   applyEditProposal,
   applyMergeProposal,
   applySplitProposal,
+  applyWeldSnap,
   deriveAnchorId,
   findHistoryContaining,
   followCitedVerticesAt,
@@ -117,7 +118,8 @@ import {
 } from '../domain/feature';
 import { createShape } from '../domain/ring';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
-import { buildWeldIndex, weldRingVertices, type WeldIndex } from '../domain/vertex-weld';
+import { buildWeldIndex, vertexCoordKey, weldRingVertices, type WeldIndex } from '../domain/vertex-weld';
+import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { coordinatesEqual } from '../domain/coordinate';
@@ -1119,8 +1121,9 @@ function applyResolutionAt(
     //       vertices) already exist there as the 直轄領's own vertices. Without (C) the
     //       trim mints a second id at the same coordinate and the 直轄領 stops following
     //       the child (B198 — the B152/B194 hole/overlap again, through the board).
-    // Deliberately NOT any other feature: welding against an unrelated neighbour that
-    // merely touches the result would manufacture linkage the user never asked for.
+    // 溶接の候補はこの 3 つだけにする。結果にたまたま触れているだけの無関係の隣へ溶接すると、利用者が頼んで
+    // いない共有を作る。ただし、削った面が前から引いていた角 d が (A) で相手の角 e に置き換わったなら、d を
+    // 引いていたほかの面情報は、溶接の後で吸着と同じく e へ付け替える（下の `snapWeldedCorners`）。
     //
     // 相手の頂点が後の年に動く・別の頂点へ付け替えられるなら、削った面も **その年から一緒に動く**（所有者の
     // 裁定 2026-11-08 午後。利用者が自分で吸着したのと同じ扱い）。溶接は相手の id をそのまま共有し、書いた
@@ -1139,7 +1142,10 @@ function applyResolutionAt(
 
     const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
     const written = rewriteFeatureAtTime(state, adjustId, time, trimmed, built.vertices);
-    return written === undefined ? undefined : followCitedVerticesAt(state, written, adjustId, time, calendar);
+    if (written === undefined) return undefined;
+    const followed = followCitedVerticesAt(state, written, adjustId, time, calendar);
+    const pairs = weldedCorners(adjust, vertices, trimmed, built.vertices, priority);
+    return snapWeldedCorners(state, followed, pairs, time);
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
   // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ
@@ -1167,6 +1173,105 @@ function applyResolutionAt(
     }
     return work;
   };
+}
+
+/** 削る前の削る面の角 1 つ（id・座標・輪の前後の頂点）。 */
+interface CornerBefore {
+  readonly id: VertexId;
+  readonly coordinate: Vertex['coordinate'];
+  readonly sides: readonly Vertex[];
+}
+
+/**
+ * 削りの溶接で、削る面が削る前に引いていた角 d が、同じ座標にある優先した面の頂点 e に置き換わった組（d → e）。
+ * 溶接は優先した面の頂点を先に当てる（{@link applyResolutionAt} の (A)）ので、削った形の角が d と同じ座標にあると
+ * e を引く。
+ *
+ * 組にするのは、削った形の e の角が d の角の続きであるものだけ: その角の輪の隣の頂点の少なくとも 1 つが、削る前の
+ * d の辺の上にある（d の前後の頂点そのもの、同じ座標、またはその辺の途中）。同じ座標の d があっても、d の輪が削りで
+ * 丸ごと消え、e の角が別の輪の続きなら組にしない（GPT の審査の指摘 5: 2 つの輪が 1 点で接し、その点を別々の id で
+ * 持つ形）。1 つの角に当てはまる d が 2 つ以上あって決められないときも組にしない。
+ *
+ * 削る前から e を引いていた（もう共有していた）なら組にしない。d が削る前の記録に居た頂点か、同じダイアログで前の
+ * 相手を削ったときに入った頂点かは問わない（どちらも、その年に d を使っている面情報がある）。
+ */
+function weldedCorners(
+  adjust: LeafFeature,
+  store: VertexStore,
+  trimmed: LeafFeature,
+  trimmedBodies: readonly Vertex[],
+  priority: LeafFeature,
+): readonly { readonly dragged: VertexId; readonly target: VertexId }[] {
+  const bodyOf = new Map(trimmedBodies.map((v) => [v.id, v]));
+  const before = new Set(referencedVertexIds(adjust));
+  const now = new Set(referencedVertexIds(trimmed));
+  const partner = new Set(referencedVertexIds(priority));
+  const cornersByKey = new Map<string, CornerBefore[]>();
+  for (const ring of adjust.shape.rings) {
+    const ids = ring.vertexIds;
+    ids.forEach((id, j) => {
+      if (now.has(id)) return;
+      const body = getVertex(store, id);
+      if (body === undefined) return;
+      const sides = [ids[(j - 1 + ids.length) % ids.length]!, ids[(j + 1) % ids.length]!]
+        .map((s) => getVertex(store, s))
+        .filter((s): s is Vertex => s !== undefined);
+      const key = vertexCoordKey(body.coordinate);
+      cornersByKey.set(key, [...(cornersByKey.get(key) ?? []), { id, coordinate: body.coordinate, sides }]);
+    });
+  }
+  const continues = (corner: CornerBefore, next: Vertex): boolean =>
+    corner.sides.some(
+      (s) =>
+        s.id === next.id ||
+        quantizedEqual(s.coordinate, next.coordinate) ||
+        liesMidEdge(next.coordinate, corner.coordinate, s.coordinate),
+    );
+  const out = new Map<VertexId, VertexId>();
+  for (const ring of trimmed.shape.rings) {
+    const ids = ring.vertexIds;
+    ids.forEach((target, i) => {
+      if (!partner.has(target) || before.has(target)) return;
+      const body = bodyOf.get(target);
+      if (body === undefined) return;
+      const corners = cornersByKey.get(vertexCoordKey(body.coordinate));
+      if (corners === undefined) return;
+      const neighbours = [ids[(i - 1 + ids.length) % ids.length]!, ids[(i + 1) % ids.length]!]
+        .map((n) => bodyOf.get(n))
+        .filter((n): n is Vertex => n !== undefined);
+      const matched = new Set(corners.filter((c) => neighbours.some((n) => continues(c, n))).map((c) => c.id));
+      if (matched.size === 1) out.set([...matched][0]!, target);
+    });
+  }
+  return [...out].map(([dragged, target]) => ({ dragged, target }));
+}
+
+/**
+ * 削りの溶接で置き換わった角の組（{@link weldedCorners}）ごとに、利用者が d を e へ吸着したのと同じ確定にする
+ * （所有者の答え 2026-12-10: 吸着と同じく、d を使っている全部の面情報を e に付け替える）。中身は「頂点」の道具の
+ * 吸着の確定と同じ 1 本（`applyWeldSnap`。開発ガイド §5.44）で、その年に d を引く面情報を e へ付け替え、後ろの錨へ
+ * 持ち込み、e の後の年の動きに追わせ、吸着したことの記録を残す。`before` は削る前の根（e の後の年の動きを採る）。
+ *
+ * 付け替えた面情報が e と一緒に後の年に動いた結果、どこかの錨の面情報の領土リングが新しく領土リングの検査に
+ * 違反する、または輪が自分と交わる・長さ 0 の辺ができるなら、その組は付け替えない（d のまま残す。上の B198 の
+ * 角の共有と同じ扱い）。存続期間の編集の確定は、確定する形の輪の検査を通らないので、ここで見る（GPT の審査の
+ * 指摘 6）。
+ */
+function snapWeldedCorners(
+  before: DomainRoot,
+  trimmed: DomainRoot,
+  pairs: readonly { readonly dragged: VertexId; readonly target: VertexId }[],
+  time: TimePoint,
+): DomainRoot {
+  let work = trimmed;
+  for (const pair of pairs) {
+    const next = applyWeldSnap(before, work, pair, time, calendar);
+    if (next === work) continue;
+    if (breaksRingHierarchy(work.histories, next.histories)) continue;
+    if (ringShapeViolationsIntroduced(work, next).length > 0) continue;
+    work = next;
+  }
+  return work;
 }
 
 /**
