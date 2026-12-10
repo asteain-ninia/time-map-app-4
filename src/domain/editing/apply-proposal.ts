@@ -1909,6 +1909,19 @@ export function applyMergeProposal(
     histories = endEmptiedTails(histories, createdAggregates, calendar, root.histories, createdSet).histories;
   }
 
+  // 7c. **結果地物の置き場が、確定の年には集約地物でも後の年に形を持つ末端へ戻るなら、その年からも集約地物 ＋ 直轄領として
+  // 続ける**（B250。進め役の決定 2026-12-10。所属変更の「後の年に末端へ戻る行き先」と同じ 1 本）。結果地物は果てまで続く
+  // 新しい系列なので、置き場が末端へ戻る年からも下位領域を持つ。確定の年から後に始まる錨だけを見て、直轄領は置き場が
+  // 編集の前から持っていたものを使い回す。直す前は、その年から置き場が下位領域を持つ末端地物になり、開き直すと修復を
+  // 聞かれた。所属変更と同じく、子の並びを揃えて空になった後ろ側を終わらせた **後** に行う。
+  if (gainingId !== undefined && !placedOnLeaf) {
+    histories = materializeDestinationDirectDomain(root, histories, gainingId, mergeMovedIds, anchorTime, calendar, {
+      promoted: false,
+      avoidIds: idsBeforeEdit(),
+      operation: MSG_MERGE_COMMAND_LABEL,
+    });
+  }
+
   // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:
   // 輪になる置き場への確定を断る）。結果地物は果てまで続く新しい系列なので、置き場が後の年に結果地物の
   // 下位領域（またはその下）になる記録を持つと、その年に互いを上位領域にする輪ができる。確かめるのは確定した

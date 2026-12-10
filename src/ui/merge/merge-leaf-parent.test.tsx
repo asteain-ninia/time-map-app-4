@@ -278,3 +278,27 @@ describe('B249: 合体の結果地物の上位領域に末端地物を選ぶと�
     expect(refusal.message).toContain('結合を確定しませんでした');
   });
 });
+
+describe('B250: 合体の結果地物を、後の年に末端地物へ戻る上位領域の下に置くと、その年からも集約地物と直轄領のまま続く', () => {
+  it('A を 3000 年で終わらせ、1000 年に A を B の下へ移し、1500 年に C と D を合体して B の下に置く', () => {
+    const tiles = ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => leafTile(id, i * 10, 0, 10, 10));
+    const root0 = project(
+      tiles.map((tile) => hist(String(tile.feature.id), [[0, String(tile.feature.id) === 'A' ? 3000 : null, [tile.feature], tile.vertices]])),
+    );
+    const root = reparentAt(root0, 1000, ['A'], 'B');
+    expect(kindAt(root, 2000, 'B')).toBe('aggregate');
+    expect(kindAt(root, 3000, 'B')).toBe('leaf');
+    expect(inconsistenciesOf(root)).toEqual([]);
+    const ddBefore = allDirectDomainIds(root);
+    expect(ddBefore).toHaveLength(1);
+
+    const result = commitMerge(root, 1500, ['C', 'D'], parentExisting(fid('B')));
+    const after = expectSound(root, result);
+    expect(parentAt(after, 3000, 'RES1')).toBe('B');
+    expect(kindAt(after, 3000, 'B')).toBe('aggregate');
+    // 直轄領は 1 つのまま（所属変更で作ったものを使い回す）。
+    expect(allDirectDomainIds(after)).toEqual(ddBefore);
+    expect(childIdsAt(after, 3000, 'B')).toEqual(['RES1', ddBefore[0]!].sort());
+    expect(childIdsAt(after, 2000, 'B')).toEqual(['A', 'RES1', ddBefore[0]!].sort());
+  });
+});
