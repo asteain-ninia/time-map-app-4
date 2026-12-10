@@ -1051,10 +1051,11 @@ export function structCmdArb(): fc.Arbitrary<StructCmd> {
 }
 
 /**
- * Apply ONE structural edit-op to the FIRST anchor of the chosen history, threading
- * the new vertex (for an add) into that anchor's store and rebuilding the feature
- * from the op result. Returns the new project AND the edit-ops result (so the
- * caller can drive U22 selection re-resolution). Inapplicable picks no-op.
+ * Apply ONE structural edit-op to the FIRST anchor of the chosen history, rebuilding the
+ * feature from the op result. 辺に頂点を足すときだけは、アプリの確定と同じ 1 本
+ * （`insertVertexIntoAreaEdge`）で、同じ辺を引く全部の面（別の系列・後ろの錨も）に頂点を入れる。
+ * Returns the new project AND the edit-ops result (so the caller can drive U22 selection
+ * re-resolution). Inapplicable picks no-op.
  */
 export function applyStructCmd(
   project: DomainProject,
