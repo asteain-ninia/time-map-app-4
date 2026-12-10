@@ -587,7 +587,7 @@ describe('B284 終わりを外すと、一緒に終わった直轄領も戻る',
     for (const year of YEARS) expect(picture(done.state, year)).toBe(picture(s, year));
   });
 
-  it('下位領域が戻らない形: B を終わらせた後に A を 2000 年に C の下へ移すと、終わりを外すのは断る（直轄領だけで B を戻さない。延ばした期間を末端地物にすると、形の元の A と重なる。B74）', () => {
+  it('下位領域が戻らない形: B を終わらせた後に A を 2000 年に C の下へ移して終わりを外すと、延ばした期間は末端地物になり、形の元の A と重なるので競合解決のダイアログで止まる（B74）', () => {
     const { s } = bWithDirectDomain();
     const ended = endHere(s, 'B', 2000);
     const moved = reparent(ended.state, 2000, ['A'], parentExisting(fid('C')));
@@ -596,7 +596,12 @@ describe('B284 終わりを外すと、一緒に終わった直轄領も戻る',
       nextVertexId: () => asVertexId('iv'),
       nextRingId: () => asRingId('ir'),
     }).start(buildSetEndIntent(fid('B'), anchorStartingAt(moved, 'B', 1500), null));
-    expect(begun.ok ? 'ok' : begun.reason.code).toBe('leafPeriodChildrenPresent');
+    // 直轄領だけで B を戻すことはしない。延ばした 2000 年からは、直前の年の下位領域を合わせた形の末端地物になり、
+    // C の下へ移した A とその形が重なるので、確定の前に競合解決のダイアログで聞く（質問 b の (ア) の扱い）。
+    if (!begun.ok) throw new Error(begun.reason.code);
+    expect(begun.result.status).toBe(PROCESS_STATUS.ConflictsPending);
+    if (begun.result.status !== PROCESS_STATUS.ConflictsPending) return;
+    expect(begun.result.conflicts.map((c) => [String(c.a.featureId), String(c.b.featureId)].sort().join('/'))).toEqual(['A/B']);
   });
 
   it('戻る直轄領の土地に、終わらせた後に別の地物 X が置かれていれば、終わりを外す確定は競合解決のダイアログで止まり、X を優先すれば確定する', () => {

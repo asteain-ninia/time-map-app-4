@@ -150,9 +150,9 @@ export type RejectReason =
    */
   | { readonly code: 'leafPeriodShapeUnresolved' }
   /**
-   * 集約地物の存続期間を延ばした期間のうち、下位領域の居ない区間を末端地物にしようとしたが、写す形の元になる
+   * 集約地物の開始年を前へ動かした期間のうち、下位領域の居ない区間を末端地物にしようとしたが、写す形の元になる
    * 下位領域（`featureIds`）がその区間にすでに地物として居る（写すと自分の下位領域とそっくり重なる。B74 の
-   * 質問 b、README の B-2 の仮決定 4）。
+   * 質問 b、README の B-2 の仮決定 4。終わりの側では断らず、重なりを競合解決プロセスで聞く）。
    */
   | { readonly code: 'leafPeriodChildrenPresent'; readonly featureIds: readonly FeatureId[] };
 

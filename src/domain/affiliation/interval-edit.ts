@@ -1281,7 +1281,8 @@ export function editFeatureInterval(
     // 延ばした分は、上で下位領域を元の所属へ戻した（裁定 2026-11-08「終わらせる前の姿に戻る」を先に当てる。決めごと d）
     // 後に残る区間だけを、その直前の年の形で写す（途中の空も。後の錨で再び現れるまでの間は、終わって再び現れる形では
     // なく、末端地物として続く）。下位領域が居ないかは `emptyAggregateIntervals` と同じ数え方（その区間にこの集約地物を
-    // 上位領域にする地物が 1 件も居ない）。写せなければ、理由を言って編集ごと断る。
+    // 上位領域にする地物が 1 件も居ない）。写せなければ、理由を言って編集ごと断る（開始の側で、形の元の下位領域が
+    // その期間に既に居るときも。質問 b）。終わりの側で写した形がほかの地物と重なるのは、確定の束ねが聞く。
     const empty = emptyAggregateIntervals(base, featureId, calendar);
     const requests = [
       ...intersectIntervals(empty, subtractIntervals(first.value.gained, first.value.extended, calendar), calendar).map(

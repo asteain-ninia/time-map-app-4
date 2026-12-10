@@ -6,11 +6,12 @@
 //   2. さらに前へ動かすと、末端地物の記録が延び、形は写し直さない。
 //   3. 下位領域が全部終わった集約地物の終わりを延ばすと、延ばした期間が直前の年の和の形の末端地物になる。
 //   4. 2026-11-08 の裁定の形（終わらせて最上位にした子が居る）では、子が戻り、末端地物の区間はできない。
-//   5. 一部の区間だけ子を戻せる形では、残りだけが末端地物になる。
+//   5. 一部の区間だけ子を戻せる形では、残りだけが末端地物になる。後の錨で子が入るまでの途中の空も末端地物になる。
 //   6. 飛び地・穴・経度 180 度をまたぐ形と接する形・入れ子の集約地物。
 //   7. 和が作れない形では、理由を言って断る。
 //   8. 予告と確定（同じ入力で 2 回呼ぶ）が同じになる。採番は記録の id と、渡した避ける id を避ける。
-//   9. 質問 b: 写す形の元の下位領域がその期間に既に居れば断る（終わりの側も同じ）。相手が下位領域でなければ断らない。
+//   9. 質問 b: 開始の側で、写す形の元の下位領域がその期間に既に居れば断る。相手が下位領域でなければ断らない。
+//      終わりの側では断らない（重なりは確定の束ねが競合解決プロセスで聞く。進め役の仮決定）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -339,6 +340,34 @@ describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（�
     expect(result.cascaded).toEqual([]);
     expect(issues(result.histories)).toEqual([]);
   });
+
+  it('5 の途中の空: 後の錨で下位領域が入るまでの間（1500〜2000 年）は、直前の年の形の末端地物として続き、終わって再び現れる形にしない', () => {
+    // P は 1000〜1500 年に子 a（1500 年に終わる）、2000 年の歴史の錨から子 b（2000 年より前は居ない）。最初の錨の終わりを外す。
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'P');
+    const base = [
+      own('P', [
+        [1000, [aggregateOf('P', ['a'])], [], 1500],
+        [2000, [aggregateOf('P', ['b'])], []],
+      ]),
+      own('a', [[1000, [a.feature], a.vertices, 1500]]),
+      own('b', [[2000, [b.feature], b.vertices]]),
+    ];
+    expect(issues(base)).toEqual([]);
+    const result = moveEnd(base, 'P', 1000, null);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(periods(result.leafPeriods)).toEqual(['P:1500-2000/preceding@1000']);
+    expect([1200, 1700, 2000].map((year) => featureAt(result.histories, 'P', year)?.kind)).toEqual([
+      FEATURE_KIND.Aggregate,
+      FEATURE_KIND.Leaf,
+      FEATURE_KIND.Aggregate,
+    ]);
+    expect(outlineAt(result.histories, 'P', 1700)).toEqual(outlineAt(base, 'P', 1200));
+    expect(result.cascaded).toEqual([]);
+    expect(result.restored).toEqual([]);
+    expect(issues(result.histories)).toEqual([]);
+  });
 });
 
 describe('B74-1 の 6: 飛び地・穴・経度 180 度・入れ子の集約地物', () => {
@@ -519,7 +548,7 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     expect(featureAt(result.histories, 'x', -50)).toBeDefined();
   });
 
-  it('9 の終わりの側（進め役の仮決定）: 延ばした期間に、利用者が最上位にした元の下位領域が居れば、終わりを外さずに理由を言う', () => {
+  it('9 の終わりの側（進め役の仮決定）: 延ばした期間に、利用者が最上位にした元の下位領域が居ても断らない（重なりは確定の束ねが聞く）', () => {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
     const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
@@ -531,6 +560,10 @@ describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
     ];
     expect(issues(base)).toEqual([]);
     const result = moveEnd(base, 'F', 0, null);
-    expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodChildrenPresent');
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(result.restored).toEqual([]);
+    expect(periods(result.leafPeriods)).toEqual(['F:500-/preceding@0']);
+    expect(featureAt(result.histories, 'F', 600)?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(featureAt(result.histories, 'a', 600)?.parentId).toBeUndefined();
   });
 });

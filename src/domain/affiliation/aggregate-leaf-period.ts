@@ -125,8 +125,13 @@ function latestBoundaryBefore(
  *
  * 断るのは次の 2 つ。
  * - 写す形が作れない（写す年に、この集約地物か下位領域が居ない・和が解けない・保存できる形にならない）。
- * - 写す形の元になる下位領域（写す年の子孫）が、`interval` の中にすでに地物として居る（質問 b。README の B-2 の
- *   仮決定 4: 開始年を動かさずに理由を言う。終わりの側も同じ決まりにした ―― 進め役の仮決定）。
+ * - 開始の側（`Following`）で、写す形の元になる下位領域（写す年の子孫）が、`interval` の中にすでに地物として居る
+ *   （質問 b。README の B-2 の仮決定 4: 開始年を動かさずに理由を言う）。
+ *
+ * 終わりの側（`Preceding`）では、元の下位領域が別の上位領域の下や最上位として居て写した形と重なっても断らない。
+ * 重なりは、ほかの地物との重なりと同じく、確定の束ね（`consistency-binding.ts` の `createLiveIntervalBinding`）が
+ * 競合解決プロセスで聞く（質問 b の (ア) の扱い。依頼の「延ばした期間の途中の空も末端地物の区間になる」に合わせた
+ * 進め役の仮決定。終わりの側も断る形は、下の判定を `source` に関わらず当てれば戻る）。
  *
  * 区間の中の錨に、ほかの地物が居候していれば、先に自分の系列へ移す（`liftGuestsOf`）。区間の外の記録は変えない。
  * 純粋。
@@ -151,11 +156,13 @@ export function makeAggregateLeafPeriod(
   const descendants = descendantIds(forest, aggId);
   if (descendants.length === 0) return unresolved;
 
-  // 質問 b: 写す形の元になる下位領域が、区間の中にすでに居るなら断る。
-  const present = descendants.filter(
-    (id) => intersectIntervals(featurePresence(histories, id, calendar), [interval], calendar).length > 0,
-  );
-  if (present.length > 0) return { ok: false, reason: { code: 'leafPeriodChildrenPresent', featureIds: present } };
+  // 質問 b（開始の側だけ）: 写す形の元になる下位領域が、区間の中にすでに居るなら断る。
+  if (source === LEAF_PERIOD_SOURCE.Following) {
+    const present = descendants.filter(
+      (id) => intersectIntervals(featurePresence(histories, id, calendar), [interval], calendar).length > 0,
+    );
+    if (present.length > 0) return { ok: false, reason: { code: 'leafPeriodChildrenPresent', featureIds: present } };
+  }
 
   // 2. 下位領域の和を、保存できる連続の形にする。
   const area = resolveFeatureArea(forest, state.store, aggId);
