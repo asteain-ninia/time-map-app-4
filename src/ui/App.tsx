@@ -272,8 +272,9 @@ import { planAffiliationTargets, reusedDirectDomainName } from '../domain/affili
 import { hasOwnSeries } from '../domain/affiliation/materialize';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
 import { parentAbsenceNotice } from './shell/parent-absence-notice';
-import { MERGE_LATER_ANCHORS } from '../domain/merge/decision';
+import type { MergeLaterAnchors } from '../domain/merge/decision';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
+import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
 import { reparentCarryNotice } from './reparent/carry-notice';
 import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
@@ -2575,14 +2576,36 @@ export function App(): JSX.Element {
    * 結ぶの提案に渡すのと同じ `featuresAt`。
    */
   const mergeEmptiedNoticeOf = useCallback(
-    (targetIds: readonly FeatureId[], gainingParentId: FeatureId | undefined): readonly string[] => {
+    (
+      targetIds: readonly FeatureId[],
+      gainingParentId: FeatureId | undefined,
+      laterAnchors: MergeLaterAnchors,
+    ): readonly string[] => {
       const s = store.getState();
       return mergeEmptiedNotice(
         s.domain.histories,
         featuresAt(s.domain, s.currentTime),
         targetIds,
         gainingParentId,
-        MERGE_LATER_ANCHORS.EndAtMerge,
+        laterAnchors,
+        s.currentTime,
+        calendar,
+      );
+    },
+    [store, calendar],
+  );
+
+  /**
+   * 結合で消える地物の後の年の錨の一覧の行（B218。結合のダイアログが使う）。数え方は確定と同じ `planMergeTargetFates`
+   * を、確定と同じく確定の前の記録に当てる。
+   */
+  const mergeLaterAnchorsNoticeOf = useCallback(
+    (targetIds: readonly FeatureId[]): readonly string[] => {
+      const s = store.getState();
+      return mergeLaterAnchorLines(
+        s.domain.histories,
+        featuresAt(s.domain, s.currentTime),
+        targetIds,
         s.currentTime,
         calendar,
       );
@@ -4988,6 +5011,7 @@ export function App(): JSX.Element {
               markedFeatureIds={markedFeatureIdList}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               emptiedNotice={mergeEmptiedNoticeOf}
+              laterAnchorsNotice={mergeLaterAnchorsNoticeOf}
             />
             {/* U28 INTEGRATION (教訓 5.7 / 5.2): the reparent-tool controller, bound to the
                 SAME store. Selecting 編集モード→所属変更 starts a session; the first map
