@@ -15,6 +15,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import {
   CREATE_TERMINAL,
@@ -138,8 +139,11 @@ function featureAt(root: DomainProject, id: string, year: number): Feature | und
   return featuresAt(root, Y(year)).find((f) => f.id === fid(id));
 }
 
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, id: string, year: number): string | undefined {
-  const p = featureAt(root, id, year)?.parentId;
+  const slice = featuresAt(root, Y(year));
+  const f = slice.find((x) => x.id === fid(id));
+  const p = f === undefined ? undefined : effectiveParentId(f, new Set(slice.map((x) => x.id)));
   return p === undefined ? undefined : String(p);
 }
 

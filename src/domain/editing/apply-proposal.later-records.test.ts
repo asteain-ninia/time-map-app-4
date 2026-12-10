@@ -14,6 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt, setEnd, type AnchorSeries } from '../anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { aggregatesEmptiedByMove, planEmptiedParents } from '../affiliation/emptied-parents';
@@ -142,10 +143,13 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
 }
 
 /** その年の親（最上位なら null、居なければ 'absent'）。 */
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, id: string | FeatureId, year: number): string | null {
-  const f = featuresAt(root, year).find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
+  const slice = featuresAt(root, year);
+  const f = slice.find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
   if (f === undefined) return 'absent';
-  return f.parentId === undefined ? null : String(f.parentId);
+  const p = effectiveParentId(f, new Set(slice.map((x) => x.id)));
+  return p === undefined ? null : String(p);
 }
 
 function kindAt(root: DomainProject, id: string, year: number): string | undefined {

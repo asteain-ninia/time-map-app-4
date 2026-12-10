@@ -96,8 +96,8 @@ import {
   type EmptiedParentPlan,
 } from '../affiliation/emptied-parents';
 import {
+  clearParentWithin,
   cutSeries,
-  detachWhereParentAbsent,
   effectiveEnd,
   endEmptiedTails,
   featurePresence,
@@ -124,6 +124,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
+import { featureIdsInAnyAnchor } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMark, type SnapMark } from '../snap-mark';
 import { vertexCoordKey } from '../vertex-weld';
@@ -1730,7 +1731,6 @@ export function applyMergeProposal(
     calendar,
     later.leaving,
   );
-  const deletedSet = new Set<FeatureId>(snapshot.deletedIds);
   const movedIds = later.carryPlans.map((plan) => plan.targetId);
   // 消える地物と、その錨に居候している地物（「国 N の錨の中にだけ書かれている州」）は、区間を切る前に自分の系列へ
   // 起こす（起こさずに切ると、居候の記録ごと切れる）。
@@ -1832,31 +1832,18 @@ export function applyMergeProposal(
     calendar,
   );
 
-  // 6. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。結果の地物（と新しい上位領域）は
-  // 結合の主体のうち最も遅い終わりまで（新しい上位領域は終わりの無い）新しい系列で作るので、選んだ既存の上位領域がそれより
-  // 前の年で終わる（または途切れる）と、
-  // その年以降に居ない親を指したままになる。「○年に終わったことにする」で下位領域がその年から
-  // 最上位になるのと同じ扱い。5 の引き継ぎは
-  // 結果の地物（createdIds）に触らないので、頂点の付け替えを先に済ませてから所属を割る。
-  histories = detachWhereParentAbsent(histories, snapshot.createdIds, calendar);
-
-  // 6b. **消える地物を指したまま残る記録は、居ない年だけ所属を外す**（「この年に終わったことにする」で下位領域が
-  // その年から最上位になるのと同じ扱い。B139）。手順 0b が結果地物へ引き継がなかった記録（消える地物の後の年の錨に
-  // だけ居た下位領域、所属が一度変わってから戻った記録）が、居ない地物を指して残らないようにする。
-  // 後の年の錨の年から再び現れる結合の主体自身も、上位領域がまだ居ない年は所属を外す（N が 3400 年に R の下へ戻り、R が
-  // 戻るのは 3500 年の形）。
-  // 手順 0b で結果地物へ引き継いだ下位領域の後の年の錨が、結果地物の終わり（B77）より後まで続くときも、ここで結果地物の
-  // 居ない年だけ最上位になる（下位領域は確定の年に消える地物を指しているので、この一覧に入る）。
-  const pointingAtEnding = [
-    ...idsPointingAtAfter(root.histories, deletedSet, anchorTime, calendar),
-    ...later.fates.flatMap((fate) => (fate.reappearsAt === null ? [] : [fate.featureId])),
-  ];
-  if (pointingAtEnding.length > 0) histories = detachWhereParentAbsent(histories, pointingAtEnding, calendar);
+  // 6. 結果の地物・新しい上位領域・後の年の錨の年から再び現れる結合の主体・消える地物を指して残る記録は、指す上位領域が
+  // その年に存在しなくても所属を外さない。その年は読む側で最上位と読み、上位領域が戻る年からまたその下位領域と読む
+  // （B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
+  // ただし、消える地物が**どの年にも残らない**（確定の年に始まった地物を結んだ）なら、それを指す記録は壊れた参照に
+  // なる（読み込みの検査の dangling-parent。保存も止まる）。その記録だけ所属を外す（手順 0b が結果地物へ引き継がなかった
+  // 記録）。
+  histories = clearParentsOfVanishedTargets(histories, snapshot.deletedIds, anchorTime, calendar);
 
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
   // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は主体のうち最も遅い終わりまで
   //   続く新しい系列なので、下位領域がそれより前に終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
-  //   起こす（`detachWhereParentAbsent` と同じ 1 手）。
+  //   起こす。
   // - 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
   //   を揃える（居ない年の分を外し、戻る年の分を載せる）。切った上位領域自身の子の並びも、切った下位領域の分だけ。
   // - 結ぶ対象の元の上位領域（確定の年の所属）は、結ぶ対象の出入りだけを揃える。範囲は、結ぶ対象が元の上位領域の
@@ -2042,6 +2029,31 @@ function idsPointingAtAfter(
     });
   }
   return [...out];
+}
+
+/**
+ * 結合で消える地物のうち、**どの年の錨にも残らない**もの（確定の年に始まった地物を結んだ）を指す記録の所属を外す
+ * （指す地物が無いので、読み込みの検査の dangling-parent になり、保存も止まる）。消える地物が別の年に残るなら何もしない
+ * （その年は読む側で最上位と読む。B191）。外す記録の持ち主は先に自分の系列へ起こす。純粋。
+ */
+function clearParentsOfVanishedTargets(
+  histories: readonly FeatureHistory[],
+  deletedIds: readonly FeatureId[],
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const alive = featureIdsInAnyAnchor(histories);
+  const vanished = deletedIds.filter((id) => !alive.has(id));
+  if (vanished.length === 0) return histories;
+  const pointing = idsPointingAtAfter(histories, new Set(vanished), at, calendar);
+  if (pointing.length === 0) return histories;
+  let current = materializeOwnSeries(histories, pointing, calendar).histories;
+  for (const id of pointing) {
+    for (const parentId of vanished) {
+      current = clearParentWithin(current, [id], parentId, featurePresence(current, id, calendar), calendar);
+    }
+  }
+  return current;
 }
 
 /**
@@ -2635,17 +2647,10 @@ export function applyAffiliationProposal(
     });
   }
 
-  // 4. **親が居ない年には所属を外す**（B135 の直しの審査の指摘）。手順 2 の書き込みは移す地物
-  // 自身の終わりを引き継ぐので、3600 年で終わる親の下へ無期限の地物を 3500 年に移すと、
-  // 3600 年以降に居ない親を指したままになる。移した地物と、新しく作った上位領域（既存の
-  // 最上位の下に置いたもの）について、親が居ない区間だけ所属を外して最上位にする
-  // （「○年に終わったことにする」で下位領域がその年から最上位になる B139 と同じ扱い）。
-  histories = detachWhereParentAbsent(
-    histories,
-    [...snapshot.targetIds, ...snapshot.createdIds],
-    calendar,
-  );
-
+  // 移す地物と新しく作った上位領域の所属は、行き先がその年に存在しなくても外さない（3600 年で終わる親の下へ無期限の
+  // 地物を 3500 年に移すと、3600 年からは読む側で最上位と読み、親が戻る年からまたその下位領域と読む。B191。所有者の
+  // 答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。戻る年の記録の子の並びは、
+  // 上の揃え（全部の年を実際の所属から作り直す）で載る。
   return withHistories(root, histories);
 }
 

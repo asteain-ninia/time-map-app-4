@@ -11,6 +11,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
@@ -99,8 +100,10 @@ function kindAt(root: DomainProject, year: number, id: string): string | undefin
   return at(root, year, id)?.kind;
 }
 
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, year: number, id: string): string | undefined {
-  const p = at(root, year, id)?.parentId;
+  const f = at(root, year, id);
+  const p = f === undefined ? undefined : effectiveParentId(f, { has: (x) => at(root, year, String(x)) !== undefined });
   return p === undefined ? undefined : String(p);
 }
 
