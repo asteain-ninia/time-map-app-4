@@ -44,7 +44,7 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
 /** 連邦 F（1200 年から）と、自分の系列を持つ州 a・b（1200 年から F の子）。 */
 function federation(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
-  const b = leafTile('b', 10, 0, 10, 10, 'F');
+  const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
   return project([
     { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F-1200', [aggregate('F', ['a', 'b'])], []), start: y(1200), end: null }] } },
     { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: null }] } },
@@ -152,7 +152,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
 
   it('古いファイル: その年に存在しない上位領域を指す子は、食い違いと言わず、修復の板を出さずに開く（B191。その年は最上位と読む）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
-    const b = leafTile('b', 10, 0, 10, 10, 'F');
+    const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
     const old = project([
       { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F-1200', [aggregate('F', ['a', 'b'])], []), start: y(1200), end: null }] } },
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1100), end: null }] } },
@@ -174,9 +174,9 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
   it('4 回目 #3: 区間の修復は、集約地物の錨に居る子でない居候の記録を道連れにしない（切る前に起こす）', () => {
     // F の錨: 1000 年 {F{a,b}, a<F>, b<F>}（1300 年で終わり）と、1500 年 {F{}, a, b}（a・b は F の子ではない居候）。
     const a = leafTile('a', 0, 0, 10, 10, 'F');
-    const b = leafTile('b', 10, 0, 10, 10, 'F');
-    const aTop = leafTile('a', 0, 0, 10, 10);
-    const bTop = leafTile('b', 10, 0, 10, 10);
+    const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
+    const aTop = leafTile('a', 0, 0, 10, 10, undefined, [a, b]);
+    const bTop = leafTile('b', 10, 0, 10, 10, undefined, [a, b, aTop]);
     const old = project([
       {
         featureId: fid('F'),

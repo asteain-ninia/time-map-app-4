@@ -25,7 +25,7 @@ const y = timePointYear;
 /** 国 N（州 P・Q）を 3400 年で終わらせた形と、国 D（州 D1）。 */
 function root(): DomainRoot {
   const p = leafTile('P', 0, 0, 10, 10, 'N');
-  const q = leafTile('Q', 10, 0, 10, 10, 'N');
+  const q = leafTile('Q', 10, 0, 10, 10, 'N', [p]);
   const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
   const base: DomainRoot = {
     histories: [

@@ -44,7 +44,7 @@ function entry(id: string, year: number, features: readonly Feature[], vertices:
 function nestedProject(): DomainProject {
   const histories: FeatureHistory[] = [];
   ['A', 'B', 'C'].forEach((agg, k) => {
-    const kids = [0, 1, 2].map((i) => leafTile(`${agg}${String(i)}`, i * 10, k * 100, 10, 10, agg));
+    const kids = [0, 1, 2].reduce<ReturnType<typeof leafTile>[]>((done, i) => [...done, leafTile(`${agg}${String(i)}`, i * 10, k * 100, 10, 10, agg, done)], []);
     const parent = aggregate(agg, [0, 1, 2].map((i) => `${agg}${String(i)}`));
     const vertices = kids.flatMap((t) => t.vertices);
     const entries = [entry(`${agg}-1000`, 1000, [...kids.map((t) => t.feature), parent], vertices)];

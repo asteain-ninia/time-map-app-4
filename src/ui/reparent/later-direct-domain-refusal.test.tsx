@@ -27,6 +27,7 @@ import {
 } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { FEATURE_KIND, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
+import { shareCorners } from '../../domain/deletion/fixtures';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
@@ -47,15 +48,29 @@ interface Face {
   readonly vertices: readonly Vertex[];
 }
 
-/** 四角い面。`dropLastVertex` なら、形が引く頂点の 1 つを頂点の置き場に入れない（壊れた記録）。 */
-function square(id: string, name: string, lon: number, lat: number, size: number, dropLastVertex = false): Face {
+/**
+ * 四角い面。`dropLastVertex` なら、形が引く頂点の 1 つを頂点の置き場に入れない（壊れた記録）。`shareWith` の面と
+ * 同じ座標の角は、その頂点を使う（隣と共有頂点でつなぐ）。
+ */
+function square(
+  id: string,
+  name: string,
+  lon: number,
+  lat: number,
+  size: number,
+  dropLastVertex = false,
+  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
+): Face {
   const corners: ReadonlyArray<readonly [number, number]> = [
     [lon, lat],
     [lon + size, lat],
     [lon + size, lat + size],
     [lon, lat + size],
   ];
-  const vertices = corners.map(([x, y], i) => createVertex(asVertexId(`v-${id}-${String(i)}`), { lon: x, lat: y }));
+  const vertices = shareCorners(
+    corners.map(([x, y], i) => createVertex(asVertexId(`v-${id}-${String(i)}`), { lon: x, lat: y })),
+    shareWith,
+  );
   const feature = createLeafFeature(
     asFeatureId(id),
     createBasicAttributes(name, 0, 0),
@@ -82,7 +97,7 @@ function history(owner: string, entries: ReadonlyArray<{ readonly year: number; 
   };
 }
 
-/** 王国（州を持たない面。0 年と 3600 年に記録）と、その東隣の州（0 年から）。 */
+/** 王国（州を持たない面。0 年と 3600 年に記録）と、その東隣の州（0 年から。王国の東の辺を共有する）。 */
 function project(kingdomAt3600: Face): DomainProject {
   return {
     histories: [
@@ -90,7 +105,7 @@ function project(kingdomAt3600: Face): DomainProject {
         { year: 0, face: square('K', '王国', 0, 0, 30) },
         { year: 3600, face: kingdomAt3600 },
       ]),
-      history('C1', [{ year: 0, face: square('C1', '東州', 30, 0, 10) }]),
+      history('C1', [{ year: 0, face: square('C1', '東州', 30, 0, 30, false, [square('K', '王国', 0, 0, 30)]) }]),
     ],
     settings: {
       calendarId: 'gregorian',

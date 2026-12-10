@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
+import { shareCorners } from '../deletion/fixtures';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -40,14 +41,26 @@ function issues(project: DomainProject): string[] {
   );
 }
 
-/** 左下 (x, y)・一辺 10 の四角の面と、その頂点。頂点の id は地物の id を頭に付ける。 */
-function square(id: string, x: number, y: number, optional: OptionalCommonFields = {}): { feature: Feature; vertices: Vertex[] } {
-  const vertices = [
-    createVertex(asVertexId(`${id}0`), { lon: x, lat: y }),
-    createVertex(asVertexId(`${id}1`), { lon: x + 10, lat: y }),
-    createVertex(asVertexId(`${id}2`), { lon: x + 10, lat: y + 10 }),
-    createVertex(asVertexId(`${id}3`), { lon: x, lat: y + 10 }),
-  ];
+/**
+ * 左下 (x, y)・一辺 10 の四角の面と、その頂点。頂点の id は地物の id を頭に付ける。`shareWith` の四角と同じ座標の角は
+ * その頂点を使う（隣と共有頂点でつなぐ）。
+ */
+function square(
+  id: string,
+  x: number,
+  y: number,
+  optional: OptionalCommonFields = {},
+  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
+): { feature: Feature; vertices: Vertex[] } {
+  const vertices = shareCorners(
+    [
+      createVertex(asVertexId(`${id}0`), { lon: x, lat: y }),
+      createVertex(asVertexId(`${id}1`), { lon: x + 10, lat: y }),
+      createVertex(asVertexId(`${id}2`), { lon: x + 10, lat: y + 10 }),
+      createVertex(asVertexId(`${id}3`), { lon: x, lat: y + 10 }),
+    ],
+    shareWith,
+  );
   const feature = createLeafFeature(
     asFeatureId(id),
     createBasicAttributes(id, 1000, 1000),
@@ -155,8 +168,8 @@ describe('「その年に存在しない上位領域」を緩めても、ほか�
  * P を指す（P が存在しない [1500, 1600) にも D が残る形）。下位領域 C は B191 の形のまま。
  */
 function directDomainLeftOver(): DomainProject {
-  const c = square('C', 0, 0, { parentId: P });
   const d = square('D', 10, 0, { parentId: P, directDomain: true });
+  const c = square('C', 0, 0, { parentId: P }, [d]);
   return project([
     history('P', [
       [1100, 1500, aggregate('P', ['C', 'D']), []],
@@ -226,7 +239,7 @@ describe('読み込みの修復（B191-2）', () => {
     // 直轄領 D の記録は、最上位の地物 X の歴史の錨の中にだけある（P が存在しない 1500 年にも残る）。
     const x = square('X', 30, 0);
     const d = square('D', 10, 0, { parentId: P, directDomain: true });
-    const c = square('C', 0, 0, { parentId: P });
+    const c = square('C', 0, 0, { parentId: P }, [d]);
     const root = project([
       history('P', [
         [1100, 1500, aggregate('P', ['C', 'D']), []],

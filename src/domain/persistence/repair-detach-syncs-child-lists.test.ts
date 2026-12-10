@@ -45,9 +45,9 @@ function parentsEverywhere(project: DomainProject, id: string): (string | undefi
  */
 function staleChildInLaterAnchor(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
-  const b = leafTile('b', 10, 0, 10, 10, 'agg');
-  const bTop = leafTile('b', 10, 0, 10, 10);
-  const c = leafTile('c', 20, 0, 10, 10, 'top');
+  const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
+  const bTop = leafTile('b', 10, 0, 10, 10, undefined, [a, b]);
+  const c = leafTile('c', 20, 0, 10, 10, 'top', [b, bTop]);
   return {
     histories: [
       {

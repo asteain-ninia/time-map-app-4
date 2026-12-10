@@ -61,11 +61,14 @@ interface Tile {
 
 /** 国 N（州 P・Q・E・G）、国 D（州 D1）、国 R（州 R1）。どれも 0 年から無期限。 */
 function tiles(): Record<string, Tile> {
+  const P = leafTile('P', 0, 0, 10, 10, 'N');
+  const Q = leafTile('Q', 10, 0, 10, 10, 'N', [P]);
+  const E = leafTile('E', 20, 0, 10, 10, 'N', [Q]);
   return {
-    P: leafTile('P', 0, 0, 10, 10, 'N'),
-    Q: leafTile('Q', 10, 0, 10, 10, 'N'),
-    E: leafTile('E', 20, 0, 10, 10, 'N'),
-    G: leafTile('G', 30, 0, 10, 10, 'N'),
+    P,
+    Q,
+    E,
+    G: leafTile('G', 30, 0, 10, 10, 'N', [E]),
     D1: leafTile('D1', 0, 40, 10, 10, 'D'),
     R1: leafTile('R1', 0, 80, 10, 10, 'R'),
   };
@@ -557,8 +560,8 @@ describe('空になった上位領域を終わらせても、後の年に末端�
   function nationThatRevertsToLeaf(destination: readonly FeatureHistory[]): DomainProject {
     const p = leafTile('P', 0, 0, 10, 10, 'N');
     const p36 = leafTile('P', 0, 0, 10, 10, 'R');
-    const q = leafTile('Q', 10, 0, 10, 10, 'N');
-    const n36 = leafTile('N', 10, 0, 10, 10);
+    const q = leafTile('Q', 10, 0, 10, 10, 'N', [p]);
+    const n36 = leafTile('N', 10, 0, 10, 10, undefined, [p]);
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
     return {
       ...project(),
@@ -1019,7 +1022,7 @@ describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
   it('上位領域に後の記録（3500 年）があっても、その年の子の並びに結果の地物が載る', () => {
     const t = tiles();
     const a = leafTile('A', 0, 20, 10, 10);
-    const b = leafTile('B', 10, 20, 10, 10);
+    const b = leafTile('B', 10, 20, 10, 10, undefined, [a]);
     const root = project();
     const withLater: DomainProject = {
       ...root,
@@ -1063,7 +1066,7 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
 
   it('埋め込まれた地物が途切れて再び現れる（N の錨の 100 年に居ない）なら、再び現れた 200 年では止まる', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'N');
-    const q = leafTile('Q', 10, 0, 10, 10, 'N');
+    const q = leafTile('Q', 10, 0, 10, 10, 'N', [a]);
     const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
     const both = [aggregate('N', ['A', 'Q']), a.feature, q.feature];
     const root: DomainProject = {
@@ -1096,8 +1099,8 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
 
   it('埋め込まれていた元の上位領域 P は、最後の子を失う年（200 年）で終わる（空の殻を残さない）', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'P');
-    const b = leafTile('B', 10, 0, 10, 10, 'P');
-    const bR = leafTile('B', 10, 0, 10, 10, 'R');
+    const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
+    const bR = leafTile('B', 10, 0, 10, 10, 'R', [a]);
     const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
     const p = (kids: string[]) => aggregate('P', kids, 'G');
@@ -1138,8 +1141,8 @@ describe('B160 の審査の手直し: 埋め込まれた地物・上位領域', 
   it('埋め込まれた上位領域 G の下に新しく作った K が後の年に終わると、G の子の並びからも外れる', () => {
     // A は最上位で、200 年から R の下。G は H の錨に埋め込まれ、子 C だけを持つ（A の元の上位領域ではない）。
     const c = leafTile('C', 0, 0, 10, 10, 'G');
-    const a = leafTile('A', 10, 0, 10, 10);
-    const aR = leafTile('A', 10, 0, 10, 10, 'R');
+    const a = leafTile('A', 10, 0, 10, 10, undefined, [c]);
+    const aR = leafTile('A', 10, 0, 10, 10, 'R', [c]);
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
     const root: DomainProject = {
       histories: [
@@ -1618,7 +1621,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
   it('後の年に末端へ戻る記録が残る形: 国 N（州 P）が連合 F の下に居て、3600 年に N は末端へ戻る。3200 年に P を D へ移すと、N が再び現れる 3600 年に F も戻る', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'N');
     const p36 = leafTile('P', 0, 0, 10, 10, 'R');
-    const n36 = leafTile('N', 10, 0, 10, 10, 'F');
+    const n36 = leafTile('N', 10, 0, 10, 10, 'F', [p]);
     const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
     const r1 = leafTile('R1', 0, 80, 10, 10, 'R');
     const root = withHistories([

@@ -104,12 +104,14 @@ export {
   HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
   HIERARCHY_DETAIL_POINT_LINE_PARENT,
   FORBIDDEN_SHARED_VERTEX_DETAIL,
+  UNSHARED_SEAM_DETAIL,
   type InconsistencyKind,
   type Inconsistency,
   type ConsistencyReport,
   checkConsistency,
   countFeaturesOutsideOwnSeries,
   detectRecordsOutsideOwnSeries,
+  detectUnsharedSeamInconsistencies,
 } from './consistency';
 
 // --- auto-repair framework (FR-106) -----------------------------------------

@@ -84,11 +84,13 @@ function own(
   };
 }
 
-/** 最上位の面 A〜F（形を持つ末端地物。10 度角、3 × 2）。 */
+/** 最上位の面 A〜F（形を持つ末端地物。10 度角、3 × 2。隣と角の頂点を共有する）。 */
 function flat(): DomainProject {
+  const tiles: ReturnType<typeof leafTile>[] = [];
   return project(
     ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => {
-      const t = leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10);
+      const t = leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10, undefined, tiles);
+      tiles.push(t);
       return own(id, [[0, [t.feature], t.vertices]]);
     }),
   );
@@ -307,8 +309,8 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
   // 持ち主の載る錨で見ていることを確かめる。
   /** 国 Q（州 E だけ。1000〜2000 年）。Q の歴史は 1000 年の錨と、2000 年の中身の無い錨。 */
   function qWithEmptyAnchor(): DomainProject {
-    const tiles = ['A', 'B', 'C', 'D', 'E'].map((id, i) => leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10));
-    const eUnderQ = leafTile('E', 10, 10, 10, 10, 'Q');
+    const tiles = ['A', 'B', 'C', 'D', 'E'].reduce<ReturnType<typeof leafTile>[]>((done, id, i) => [...done, leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10, undefined, done)], []);
+    const eUnderQ = leafTile('E', 10, 10, 10, 10, 'Q', tiles);
     return project([
       ...tiles.slice(0, 4).map((t) => own(String(t.feature.id), [[0, [t.feature], t.vertices]])),
       own('E', [
@@ -443,7 +445,7 @@ function namedTile(id: string, x: number, name: string, parent?: string): { feat
  */
 function guestInLeaf(pAt1500: boolean): DomainProject {
   const a = leafTile('A', 0, 0, 10, 10);
-  const p = leafTile('P', 10, 0, 10, 10);
+  const p = leafTile('P', 10, 0, 10, 10, undefined, [a]);
   const x = leafTile('X', 30, 0, 10, 10);
   const x1500 = namedTile('X', 30, 'X-1500');
   return project([
@@ -506,7 +508,7 @@ describe('自分の歴史の錨を持つ居候の記録は、ほかの地物の�
   it('同じ年に自分の歴史の錨にも記録があって中身が食い違うときは、自分の歴史の錨の側を残す（仮決定）', () => {
     // X の自分の歴史の錨は 0 年から終わり無し（leaf-X）。P の 1500 年の歴史の錨にも X の記録（X-1500）がある。
     const a = leafTile('A', 0, 0, 10, 10);
-    const p = leafTile('P', 10, 0, 10, 10);
+    const p = leafTile('P', 10, 0, 10, 10, undefined, [a]);
     const x = leafTile('X', 30, 0, 10, 10);
     const x1500 = namedTile('X', 30, 'X-1500');
     const root = project([

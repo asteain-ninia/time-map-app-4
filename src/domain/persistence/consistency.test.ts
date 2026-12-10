@@ -37,7 +37,8 @@ import {
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore } from '../vertex';
+import { shareCorners } from '../deletion/fixtures';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 
@@ -293,23 +294,21 @@ describe('(d) terminal exclusion / (g) anchor spatial overlap', () => {
 // --- (e) aggregate = sum of children (inter-child gap) ----------------------
 
 describe('(e) aggregate sum mismatch (受け入れ基準4 / 5)', () => {
-  /** An axis-aligned rectangular leaf [x,x+w]×[y,y+h], parented to `parentId`. */
-  function rectLeaf(
+  /**
+   * A leaf whose single ring runs through `points` (counter-clockwise), parented to `parentId`. 点が `shareWith` の
+   * 面の頂点と同じ座標なら、その頂点を使う（隣と共有頂点でつなぐ）。
+   */
+  function polyLeaf(
     id: string,
     name: string,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
+    points: readonly (readonly [number, number])[],
     parentId: string,
-  ): { feature: Feature; vertices: ReturnType<typeof createVertex>[] } {
-    const corners = [
-      createCoordinate(x, y),
-      createCoordinate(x + w, y),
-      createCoordinate(x + w, y + h),
-      createCoordinate(x, y + h),
-    ];
-    const vertices = corners.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), c));
+    shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
+  ): { feature: Feature; vertices: Vertex[] } {
+    const vertices = shareCorners(
+      points.map(([x, y], i) => createVertex(asVertexId(`${id}-v${i}`), createCoordinate(x, y))),
+      shareWith,
+    );
     const ring = createTerritoryRing(
       asRingId(`${id}-r`),
       vertices.map((v) => v.id),
@@ -332,10 +331,11 @@ describe('(e) aggregate sum mismatch (受け入れ基準4 / 5)', () => {
    * is the positive (e) case the previous test never exercised.
    */
   function projectWithInterChildGap(): DomainProject {
-    const bottom = rectLeaf('g-fb', '下', 0, 0, 30, 10, 'g-agg'); // y[0,10]
-    const top = rectLeaf('g-ft', '上', 0, 20, 30, 10, 'g-agg'); // y[20,30]
-    const left = rectLeaf('g-fl', '左', 0, 10, 10, 10, 'g-agg'); // x[0,10], y[10,20]
-    const right = rectLeaf('g-fr', '右', 20, 10, 10, 10, 'g-agg'); // x[20,30], y[10,20]
+    // 上下の帯は、左右の四角の角 (10・20 の位置) も頂点に持ち、境を共有頂点でつなぐ。
+    const bottom = polyLeaf('g-fb', '下', [[0, 0], [30, 0], [30, 10], [20, 10], [10, 10], [0, 10]], 'g-agg'); // y[0,10]
+    const top = polyLeaf('g-ft', '上', [[0, 20], [10, 20], [20, 20], [30, 20], [30, 30], [0, 30]], 'g-agg'); // y[20,30]
+    const left = polyLeaf('g-fl', '左', [[0, 10], [10, 10], [10, 20], [0, 20]], 'g-agg', [bottom, top]); // x[0,10], y[10,20]
+    const right = polyLeaf('g-fr', '右', [[20, 10], [30, 10], [30, 20], [20, 20]], 'g-agg', [bottom, top]); // x[20,30], y[10,20]
     const tiles = [bottom, top, left, right];
     const children = tiles.map((t) => t.feature);
     const agg = createAggregateFeature(
