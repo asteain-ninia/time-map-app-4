@@ -15,15 +15,17 @@ import { parentExisting, type ParentDecision } from '../../domain/affiliation/de
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
-import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
-import { createPointFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
+import { createLeafFeature, createPointFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
+import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   allowedMergeParentCandidates,
   buildMergeProposal,
+  MERGE_LATER_ANCHORS,
   MERGE_STATUS,
   toMergeEditProposal,
   type MergeIdPorts,
@@ -300,5 +302,245 @@ describe('B250: 合体の結果地物を、後の年に末端地物へ戻る上�
     expect(allDirectDomainIds(after)).toEqual(ddBefore);
     expect(childIdsAt(after, 3000, 'B')).toEqual(['RES1', ddBefore[0]!].sort());
     expect(childIdsAt(after, 2000, 'B')).toEqual(['A', 'RES1', ddBefore[0]!].sort());
+  });
+});
+
+// --- 形 4〜8: 所属変更を正解にして比べる ---------------------------------------------------------------
+//
+// 同じ下地で、結合する地物の和と同じ形の 1 つの面（AB）を所属変更で P の下へ移した結果を正解にする。比べるのは、
+// 見る年ごとの P の種類・結果地物（所属変更では AB）の上位領域・P の直轄領の数と形（頂点の座標）。
+
+/** その年の P の直轄領の形（頂点の座標を並べた鍵）。 */
+function directDomainShapesAt(root: DomainProject, year: number, parentId: string): string[] {
+  const store = verticesAt(root, Y(year));
+  return featuresAt(root, Y(year))
+    .filter((f) => isDirectDomainLeaf(f) && String(f.parentId) === parentId)
+    .map((f) =>
+      f.kind === 'leaf'
+        ? f.shape.rings
+            .flatMap((r) => r.vertexIds.map((v) => store.byId.get(v)?.coordinate))
+            .map((c) => (c === undefined ? '?' : `${String(c.lon)},${String(c.lat)}`))
+            .sort()
+            .join(' ')
+        : '',
+    )
+    .sort();
+}
+
+/** 見る年ごとの [年, P の種類, 置いた地物の上位領域, P の直轄領の形]。 */
+function summary(root: DomainProject, years: readonly number[], parentId: string, placedId: string): unknown[] {
+  return years.map((year) => [
+    year,
+    kindAt(root, year, parentId),
+    parentAt(root, year, placedId),
+    directDomainShapesAt(root, year, parentId),
+  ]);
+}
+
+/** `histories` の A・B を、和と同じ形の 1 つの面 AB に置き換えた下地（所属変更の正解用）。 */
+function withUnion(histories: readonly FeatureHistory[], union: ReturnType<typeof leafTile>, from: number): DomainProject {
+  return project([
+    ...histories.filter((h) => !['A', 'B'].includes(String(h.featureId))),
+    hist('AB', [[from, null, [union.feature], union.vertices]]),
+  ]);
+}
+
+const ab = leafTile('AB', 0, 0, 20, 10);
+const years = [2999, 3000, 3200, 3400, 3500, 3600, 4000];
+
+function placeAndCompare(pHistory: FeatureHistory, others: readonly FeatureHistory[] = []): DomainProject {
+  const ah = hist('A', [[0, null, [a.feature], a.vertices]]);
+  const bh = hist('B', [[0, null, [b.feature], b.vertices]]);
+  const before = project([ah, bh, pHistory, ...others]);
+  expect(inconsistenciesOf(before)).toEqual([]);
+  const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
+  const oracle = reparentAt(withUnion(before.histories, ab, 0), 3000, ['AB'], 'P');
+  expect(inconsistenciesOf(oracle)).toEqual([]);
+  expect(summary(after, years, 'P', 'RES1')).toEqual(summary(oracle, years, 'P', 'AB'));
+  return after;
+}
+
+describe('形 4: P に後の年の錨がある', () => {
+  it('3500 年に名前だけ変わる', () => {
+    const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [{ ...p.feature, attributes: { ...p.feature.attributes, name: '後の P' } }], p.vertices]]));
+    expect(kindAt(after, 3600, 'P')).toBe('aggregate');
+    expect(at(after, 3600, 'P')?.attributes.name).toBe('後の P');
+  });
+
+  it('3500 年に形が変わる（同じ頂点で広がる）', () => {
+    const wide = leafTile('P', 40, 0, 30, 20);
+    const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [wide.feature], wide.vertices]]));
+    expect(kindAt(after, 3600, 'P')).toBe('aggregate');
+  });
+
+  it('3600 年で終わる（結果地物はその年から最上位）', () => {
+    const after = placeAndCompare(hist('P', [[0, 3600, [p.feature], p.vertices]]));
+    expect(kindAt(after, 3500, 'P')).toBe('aggregate');
+    expect(parentAt(after, 3600, 'RES1')).toBeUndefined();
+  });
+
+  it('3300 年で途切れ、3500 年に時間的飛び地で戻る', () => {
+    const after = placeAndCompare(hist('P', [[0, 3300, [p.feature], p.vertices], [3500, null, [p.feature], p.vertices]]));
+    expect(parentAt(after, 3400, 'RES1')).toBeUndefined();
+    expect(parentAt(after, 3500, 'RES1')).toBe('P');
+    expect(kindAt(after, 3500, 'P')).toBe('aggregate');
+  });
+});
+
+describe('形 5: P が既に別の上位領域 Q の下位領域（入れ子になる）', () => {
+  it('Q（P と S）の下の P に置く → P が Q の下の集約地物になる', () => {
+    const pq = leafTile('P', 40, 0, 20, 20, 'Q');
+    const sq = leafTile('S', 60, 0, 10, 20, 'Q');
+    const after = placeAndCompare(hist('P', [[0, null, [pq.feature], pq.vertices]]), [
+      hist('Q', [[0, null, [aggregate('Q', ['P', 'S'])], []]]),
+      hist('S', [[0, null, [sq.feature], sq.vertices]]),
+    ]);
+    expect(parentAt(after, 3000, 'P')).toBe('Q');
+    expect(childIdsAt(after, 3000, 'Q')).toEqual(['P', 'S']);
+    expect(childIdsAt(after, 2999, 'Q')).toEqual(['P', 'S']);
+  });
+});
+
+describe('形 8: 結合する地物が P の中にある・P と接する', () => {
+  // 最上位の面情報は互いに重ならない（重なる入力は読み込みの検査が止める）ので、「P の中にある」は P の穴を埋める形で作る。
+  // P（40〜60）に穴（45〜55）があり、A がその穴を埋める。A・B は P と頂点を共有する。
+
+  /** P の外周 40〜60 と、`hole` の頂点を引く穴。 */
+  function pWithHole(hole: ReturnType<typeof leafTile>['vertices']): { feature: Feature; vertices: Vertex[] } {
+    const feature = createLeafFeature(
+      fid('P'),
+      p.feature.attributes,
+      p.feature.color,
+      createShape([
+        createTerritoryRing(asRingId('r-P'), p.vertices.map((v) => v.id)),
+        createHoleRing(asRingId('h-P'), hole.map((v) => v.id), asRingId('r-P')),
+      ]),
+    );
+    return { feature, vertices: [...p.vertices, ...hole] };
+  }
+
+  it('A が P の穴を埋め、B が P の外で P と接する → 直轄領は穴のある P のまま、P は集約地物', () => {
+    const aIn = leafTile('A', 45, 5, 10, 10);
+    const pHole = pWithHole(aIn.vertices);
+    // B は P の東の辺に接する（P の頂点 (60,0)・(60,20) と B の西の辺が重なる）。
+    const bOut = leafTile('B', 60, 0, 10, 20);
+    const before = project([
+      hist('A', [[0, null, [aIn.feature], aIn.vertices]]),
+      hist('B', [[0, null, [bOut.feature], [...bOut.vertices]]]),
+      hist('P', [[0, null, [pHole.feature], pHole.vertices]]),
+    ]);
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const result = runMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')));
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    const after = expectSound(before, result);
+    expect(kindAt(after, 3000, 'P')).toBe('aggregate');
+    const dd = directDomainsAt(after, 3000, 'P');
+    expect(dd).toHaveLength(1);
+    expect(childIdsAt(after, 3000, 'P')).toEqual(['RES1', dd[0]!].sort());
+    // 直轄領の形は穴のある P と同じ（結果地物は P と重ならないので、何も引かれない）。
+    expect(directDomainShapesAt(after, 3000, 'P')).toEqual([
+      [...pHole.vertices].map((v) => `${String(v.coordinate.lon)},${String(v.coordinate.lat)}`).sort().join(' '),
+    ]);
+  });
+
+  it('A・B が P の穴をちょうど埋める → 結果地物は P の穴、直轄領は穴のある P', () => {
+    const aIn = leafTile('A', 45, 5, 5, 10);
+    const bIn = leafTile('B', 50, 5, 5, 10);
+    // 穴の輪は A・B の外側の頂点を引く（(45,5)・(55,5)・(55,15)・(45,15) と、(50,5)・(50,15)）。
+    const holeVertices = [aIn.vertices[0]!, bIn.vertices[0]!, bIn.vertices[1]!, bIn.vertices[2]!, bIn.vertices[3]!, aIn.vertices[3]!];
+    const pHole = pWithHole(holeVertices);
+    const before = project([
+      hist('A', [[0, null, [aIn.feature], aIn.vertices]]),
+      hist('B', [[0, null, [bIn.feature], bIn.vertices]]),
+      hist('P', [[0, null, [pHole.feature], pHole.vertices]]),
+    ]);
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
+    expect(kindAt(after, 3000, 'P')).toBe('aggregate');
+    expect(directDomainsAt(after, 3000, 'P')).toHaveLength(1);
+    // 所属変更で同じ形の面（穴と同じ形の AB）を P の下へ移したときと同じ。
+    const union = leafTile('AB', 45, 5, 10, 10);
+    const oracleBase = project([
+      hist('AB', [[0, null, [union.feature], union.vertices]]),
+      hist('P', [[0, null, [pWithHole(union.vertices).feature], pWithHole(union.vertices).vertices]]),
+    ]);
+    expect(inconsistenciesOf(oracleBase)).toEqual([]);
+    const oracle = reparentAt(oracleBase, 3000, ['AB'], 'P');
+    expect(years.map((y) => [kindAt(after, y, 'P'), directDomainsAt(after, y, 'P').length])).toEqual(
+      years.map((y) => [kindAt(oracle, y, 'P'), directDomainsAt(oracle, y, 'P').length]),
+    );
+  });
+});
+
+// 形 6・7 の下地: 国 N（州 n1・n2）、国 R（州 s1）、最上位の末端地物 K。
+const n1 = leafTile('n1', 0, 0, 10, 10, 'N');
+const n2 = leafTile('n2', 10, 0, 10, 10, 'N');
+const s1 = leafTile('s1', 20, 0, 10, 10, 'R');
+const k = leafTile('K', 40, 0, 20, 20);
+
+describe('形 6: 混在の結合（集約地物と末端地物）で、置き場に末端地物を選ぶ', () => {
+  it('国 N（州 n1・n2）と末端地物 A を合体して K の下に置く → 結果地物は集約地物、K は集約地物と直轄領', () => {
+    const aLeaf = leafTile('A', 20, 0, 10, 10);
+    const before = project([
+      hist('N', [[0, null, [aggregate('N', ['n1', 'n2'])], []]]),
+      hist('n1', [[0, null, [n1.feature], n1.vertices]]),
+      hist('n2', [[0, null, [n2.feature], n2.vertices]]),
+      hist('A', [[0, null, [aLeaf.feature], aLeaf.vertices]]),
+      hist('K', [[0, null, [k.feature], k.vertices]]),
+    ]);
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const after = expectSound(before, commitMerge(before, 3000, ['N', 'A'], parentExisting(fid('K'))));
+    expect(kindAt(after, 3000, 'RES1')).toBe('aggregate');
+    expect(childIdsAt(after, 3000, 'RES1')).toEqual(['A', 'n1', 'n2']);
+    expect(kindAt(after, 3000, 'K')).toBe('aggregate');
+    const dd = directDomainsAt(after, 3000, 'K');
+    expect(dd).toHaveLength(1);
+    expect(childIdsAt(after, 3000, 'K')).toEqual(['RES1', dd[0]!].sort());
+    // 所属変更で n1・n2・A を K の下へ移したときと、K の種類と直轄領の形が同じ。
+    const oracle = reparentAt(before, 3000, ['n1', 'n2', 'A'], 'K');
+    const shapeOf = (root: DomainProject) => years.map((y) => [kindAt(root, y, 'K'), directDomainShapesAt(root, y, 'K')]);
+    expect(shapeOf(after)).toEqual(shapeOf(oracle));
+  });
+});
+
+describe('形 7: 結合で消える地物に後の年の錨があり（B218）、置き場に末端地物を選ぶ', () => {
+  /** 国 N（州 n1・n2）が 3500 年からの錨（名前を変えた）を持つ。 */
+  function nWithLater(): DomainProject {
+    const nAgg = aggregate('N', ['n1', 'n2']);
+    return project([
+      hist('N', [[0, null, [nAgg], []], [3500, null, [{ ...nAgg, attributes: { ...nAgg.attributes, name: '後の N' } }], []]]),
+      hist('n1', [[0, null, [n1.feature], n1.vertices]]),
+      hist('n2', [[0, null, [n2.feature], n2.vertices]]),
+      hist('R', [[0, null, [aggregate('R', ['s1'])], []]]),
+      hist('s1', [[0, null, [s1.feature], s1.vertices]]),
+      hist('K', [[0, null, [k.feature], k.vertices]]),
+    ]);
+  }
+
+  it('結合した年で終わらせる: 3500 年からも結果地物（n1・n2・s1）が K の下に居て、K は集約地物と直轄領', () => {
+    const before = nWithLater();
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K')), MERGE_LATER_ANCHORS.EndAtMerge));
+    expect(at(after, 3500, 'N')).toBeUndefined();
+    expect(childIdsAt(after, 3500, 'RES1')).toEqual(['n1', 'n2', 's1']);
+    for (const year of [3200, 3500, 4000]) {
+      expect(kindAt(after, year, 'K')).toBe('aggregate');
+      expect(parentAt(after, year, 'RES1')).toBe('K');
+    }
+    expect(directDomainsAt(after, 3500, 'K')).toEqual(directDomainsAt(after, 3200, 'K'));
+    expect(kindAt(after, 3199, 'K')).toBe('leaf');
+  });
+
+  it('後の年の錨の年から再び現れる: 3500 年から N が n1・n2 と一緒に戻り、結果地物は s1 だけで K の下に残る', () => {
+    const before = nWithLater();
+    const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K')), MERGE_LATER_ANCHORS.Reappear));
+    expect(at(after, 3400, 'N')).toBeUndefined();
+    expect(at(after, 3500, 'N')?.attributes.name).toBe('後の N');
+    expect(parentAt(after, 3500, 'n1')).toBe('N');
+    expect(childIdsAt(after, 3500, 'RES1')).toEqual(['s1']);
+    for (const year of [3200, 3500, 4000]) {
+      expect(kindAt(after, year, 'K')).toBe('aggregate');
+      expect(parentAt(after, year, 'RES1')).toBe('K');
+    }
   });
 });
