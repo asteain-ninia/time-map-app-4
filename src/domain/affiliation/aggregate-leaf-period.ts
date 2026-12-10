@@ -52,7 +52,6 @@ import {
   splitSeriesAt,
   type TimeInterval,
 } from './interval-edit';
-import { liftGuestsOf } from './own-series';
 
 /** 末端地物にする区間の形を、どちら側の年から写すか。 */
 export const LEAF_PERIOD_SOURCE = {
@@ -131,8 +130,8 @@ function latestBoundaryBefore(
  *   最上位としてまだ居る）。終わりの側も同じく断るのは、所有者の答え「終了年の側は始まりの側と同じにする」による
  *   進め役の決定（2026-12-11）。重なる下位領域ごとに競合解決プロセスを出す形（質問 b の (ア)）は採らない。
  *
- * 区間の中の錨に、ほかの地物が居候していれば、先に自分の系列へ移す（`liftGuestsOf`）。区間の外の記録は変えない。
- * 純粋。
+ * 書き換えるのは、この集約地物自身の歴史の、区間の中の錨だけ（記録の置き場は自分の歴史の錨の 1 通り。B58。ほかの
+ * 地物の記録は、この歴史の錨には載っていない）。区間の外の記録は変えない。純粋。
  */
 export function makeAggregateLeafPeriod(
   histories: readonly FeatureHistory[],
@@ -178,17 +177,9 @@ export function makeAggregateLeafPeriod(
   });
   if (built === undefined || !shapeKeepsArea(built.shape, built.vertices, netLonLatArea(aligned))) return unresolved;
 
-  // 5. 区間の中の錨に居候が居れば先に移し、区間の境で割ってから置き換える。
-  const carriesGuests = (h: FeatureHistory): boolean =>
-    h.series.entries.some(
-      (e) => insideAny(e.start, [interval], calendar) && e.anchor.snapshot.features.some((f) => f.id !== aggId),
-    );
-  let base = histories;
-  const before = base.find((h) => h.featureId === aggId);
-  if (before === undefined) return unresolved;
-  if (carriesGuests(before)) base = liftGuestsOf(base, [aggId], calendar);
-  const index = base.findIndex((h) => h.featureId === aggId);
-  const own = base[index];
+  // 5. 区間の境で割ってから置き換える。
+  const index = histories.findIndex((h) => h.featureId === aggId);
+  const own = histories[index];
   if (own === undefined) return unresolved;
   let series = splitSeriesAt(own.series, aggId, interval.start, calendar);
   if (interval.end !== null) series = splitSeriesAt(series, aggId, interval.end, calendar);
@@ -218,7 +209,7 @@ export function makeAggregateLeafPeriod(
   const updated: FeatureHistory = { featureId: aggId, series: normalizeSeries(entries, calendar) };
   return {
     ok: true,
-    histories: base.map((h, i) => (i === index ? updated : h)),
+    histories: histories.map((h, i) => (i === index ? updated : h)),
     leafPeriod: { featureId: aggId, interval, source, shapeAt },
   };
 }

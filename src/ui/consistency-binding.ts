@@ -1632,6 +1632,15 @@ function rewriteFeatureAtTime(
   const found = findHistoryContaining(state, featureId, anchorTime, calendar);
   if (found === undefined) return undefined;
   const { index, history } = found;
+  // 削る面はその年に面として居る（呼び手の `trimAt` が同じ状態・同じ年で確かめた）ので、自分の歴史のその年に効く錨に
+  // 載っている（持ち主が重複した壊れたファイルでも、探し方はその年に載せている方を返す）。載っていないのは、その地物の
+  // 記録がほかの地物の歴史の錨の中にある揃っていない記録だけで、そのときは削らずに断る（投げない。確定の口は時刻の
+  // 関門より前に試しの確定を作る。B58-5）。
+  const current = resolveAt(history.series, anchorTime, calendar);
+  if (current.kind !== 'present' || !current.entry.anchor.snapshot.features.some((f) => f.id === featureId)) {
+    return undefined;
+  }
+  const effectiveSnapshot = current.entry.anchor.snapshot;
 
   const newSeries = applyPastEdit(
     history.series,
@@ -1640,16 +1649,8 @@ function rewriteFeatureAtTime(
       // Base the new anchor on the state effective at anchorTime: swap only the
       // adjust feature for its trimmed form and carry the difference's new
       // vertices alongside the inherited ones (the whole snapshot is one unit).
-      // その年の自分の歴史の錨に地物が載っていない（引いたのが、その年にどこにも居ないときの自分の歴史。探し方の
-      // 最後の段）なら、削った形を足す。画面の確定は時刻の関門がその年に居ない地物を断るので、ここには来ない見込み
-      // （単体の全件で一度も通らなかった。B58-4b）。
-      const base =
-        effective.kind === 'present'
-          ? effective.entry.anchor.snapshot
-          : { features: [feature] as readonly Feature[], vertices: createVertexStore([]) };
-      const features = base.features.some((f) => f.id === featureId)
-        ? base.features.map((f) => (f.id === featureId ? feature : f))
-        : [...base.features, feature];
+      const base = effective.kind === 'present' ? effective.entry.anchor.snapshot : effectiveSnapshot;
+      const features = base.features.map((f) => (f.id === featureId ? feature : f));
       // Prune to what the NEW snapshot's features actually reference: the trim
       // replaces the adjust feature's shape with a smaller one, so its former
       // (now-unreferenced) boundary vertices would otherwise linger as orphans in

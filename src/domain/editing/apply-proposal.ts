@@ -2821,7 +2821,6 @@ export function applyEditProposal(
     const histories = withoutOwnerlessHistory(
       root.histories.map((h, i) => (i === index ? { featureId, series: updatedSeries } : h)),
       featureId,
-      calendar,
     );
     // 下位領域を全て失ってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
     return withHistories(
