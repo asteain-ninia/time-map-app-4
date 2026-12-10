@@ -1615,7 +1615,8 @@ function materializeBeforeCut(
  * **自動で消える上位領域** を、計画（`affiliation/emptied-parents.ts`）どおり、居なくなる区間だけ自分の系列から
  * 切る（所属変更と結ぶの確定が通る 1 本。B229）。先に {@link materializeBeforeCut} で自分の系列へ起こしてある
  * こと。区間の外の記録は、編集の前の姿のまま残る。確定の年に消すはずの上位領域が、切った後もその年に居れば、
- * 提案と記録が食い違っているので投げる。純粋。
+ * 提案と記録が食い違っているので投げる。切った後に持ち主の載る錨が残らなければ（中身の無い錨だけが残る形も。
+ * `ownerless-history.ts`、B270）系列ごと落とす。純粋。
  */
 function cutEmptiedParents(
   histories: readonly FeatureHistory[],
@@ -1634,7 +1635,7 @@ function cutEmptiedParents(
       throw new Error(`U44: auto-removed a feature that still has children: ${idToString(cutId)}`);
     }
     out =
-      series.entries.length === 0
+      !seriesCarriesOwner(series, cutId)
         ? out.filter((_, i) => i !== index)
         : out.map((h, i) => (i === index ? { featureId: cutId, series } : h));
   }
@@ -1982,7 +1983,8 @@ function parentAtIn(
 
 /**
  * 結合で消える地物を、行く末（`merge/later-anchors.ts`）の居なくなる区間だけ自分の系列から切る（区間の外の錨は残る）。
- * 地物は自分の系列を持っていること（手順 0 で起こしてある）。何も残らなければ系列ごと落とす。純粋。
+ * 地物は自分の系列を持っていること（手順 0 で起こしてある）。持ち主の載る錨が残らなければ（中身の無い錨だけが
+ * 残る形も。`ownerless-history.ts`、B270）系列ごと落とす。純粋。
  */
 function cutMergeEndingTargets(
   histories: readonly FeatureHistory[],
@@ -1996,7 +1998,7 @@ function cutMergeEndingTargets(
     if (own === undefined) continue;
     const series = cutSeries(own.series, featureId, [gone], calendar);
     out =
-      series.entries.length === 0
+      !seriesCarriesOwner(series, featureId)
         ? out.filter((_, i) => i !== index)
         : out.map((h, i) => (i === index ? { featureId, series } : h));
   }
@@ -2892,8 +2894,11 @@ export function applyEditProposal(
  *    変わる上位領域だけを自分の系列へ起こす（結ぶの確定の手順 7 と同じ）。
  *
  * `histories` は削除を当てた後の記録。純粋。
+ *
+ * 全部の年から削除の掃除（`deletion/bundle.ts` の `deleteFeatureFromHistories`）で、下位領域を全て失って一部の年の
+ * 記録からだけ外れた集約地物も、外れた記録ごとにこの 1 本を通す（バグ狩り hunt7a の F4。B285。教訓 §5.44）。
  */
-function settleParentsAfterVanish(
+export function settleParentsAfterVanish(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   vanishedId: FeatureId,

@@ -21,8 +21,10 @@
 // 純粋: 入力を変更せず新しい histories を返す。
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
-import { createSeriesResolver, type AnchorEntry } from '../anchor-series';
+import { createSeriesResolver, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { cutSeries, effectiveEnd, type TimeInterval } from '../affiliation/interval-edit';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
+import { settleParentsAfterVanish } from '../editing/apply-proposal';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -271,6 +273,29 @@ function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
 }
 
 /**
+ * 掃除で中身が無くなった錨（掃除の前は地物が載っていた錨）を、その錨の区間だけ持ち主を居なくする形に直す
+ * （バグ狩り hunt7a の F8。B270）。下位領域を全て失った集約地物が一部の年からだけ消えると、掃除はその年の錨から
+ * 集約地物を外すだけなので、中身の無い錨が残っていた。所属変更・合体（結合）・形を無くすで下位領域を全て失う
+ * 上位領域は、区間を切って前の錨に終わりを打つ（`apply-proposal.ts` の `cutEmptiedParents`）ので、同じ
+ * {@link cutSeries} を通して同じ形にする。中身の無い錨は、右の欄の歴史の錨の一覧に中身の無い年として出て、
+ * 存続期間の編集が居る年として数えていた。掃除の前から中身の無かった錨（形を無くした年の錨）は触らない。純粋。
+ */
+function withoutEmptiedAnchors(
+  before: readonly AnchorEntry[],
+  swept: readonly AnchorEntry[],
+  ownerId: FeatureId,
+  calendar: Calendar,
+): AnchorSeries {
+  const cuts: TimeInterval[] = [];
+  swept.forEach((entry, i) => {
+    if (entry.anchor.snapshot.features.length > 0) return;
+    if ((before[i]?.anchor.snapshot.features.length ?? 0) === 0) return;
+    cuts.push({ start: entry.start, end: effectiveEnd(swept, i, calendar) });
+  });
+  return cutSeries({ entries: swept }, ownerId, cuts, calendar);
+}
+
+/**
  * 起こした後の系列 `prepared` から `targetId` を消した系列を組む（純粋）。対象がどこにも
  * 居なければ `null`。`involved`（`prepared` と同じ並び）が真の系列だけを束に載せて掃除し、
  * 偽の系列は頂点の剪定だけをする。`involved` が {@link seriesInvolvedInDeletion} の答えを
@@ -317,7 +342,10 @@ export function sweepTargetFromHistories(
     const swept = rebuiltEntries.get(index);
     if (swept !== undefined) {
       if (swept.every((e) => e.anchor.snapshot.features.length === 0)) return;
-      out.push({ featureId: history.featureId, series: { entries: swept } });
+      out.push({
+        featureId: history.featureId,
+        series: withoutEmptiedAnchors(history.series.entries, swept, history.featureId, calendar),
+      });
       return;
     }
     const source = history.series.entries;
@@ -332,6 +360,91 @@ export function sweepTargetFromHistories(
   return out;
 }
 
+/** 掃除で一部の年の記録から外れた集約地物の、外れた記録 1 つ分。 */
+interface PartlyVanished {
+  readonly featureId: FeatureId;
+  /** 外れた記録で指していた上位領域。 */
+  readonly parentId: FeatureId;
+  /** 外れた記録の始まり。 */
+  readonly at: TimePoint;
+}
+
+/**
+ * 掃除の前の系列 `before` の記録のうち、掃除の後の系列 `after` で集約地物が外れた記録（純粋）。ほかの年の記録に
+ * 残る集約地物だけを数える（どの年からも消えた集約地物は、掃除がどの年の束でも参照を外す）。対象自身と、上位領域を
+ * 指していない集約地物は数えない。記録は持ち主と錨の id で突き合わせる（掃除は錨を元の位置へ同じ id で書き戻し、
+ * 中身の無くなった錨は落とす）。
+ */
+function partlyVanished(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  targetId: FeatureId,
+): readonly PartlyVanished[] {
+  const keyOf = (owner: FeatureId, anchorId: string): string => `${String(owner)}\u0000${anchorId}`;
+  const kept = new Map<string, ReadonlySet<FeatureId>>();
+  const present = new Set<FeatureId>();
+  for (const h of after) {
+    for (const e of h.series.entries) {
+      const ids = new Set<FeatureId>(e.anchor.snapshot.features.map((f) => f.id));
+      kept.set(keyOf(h.featureId, String(e.anchor.id)), ids);
+      for (const id of ids) present.add(id);
+    }
+  }
+  const out: PartlyVanished[] = [];
+  for (const h of before) {
+    for (const e of h.series.entries) {
+      const now = kept.get(keyOf(h.featureId, String(e.anchor.id)));
+      for (const f of e.anchor.snapshot.features) {
+        if (f.kind !== FEATURE_KIND.Aggregate || f.id === targetId || f.parentId === undefined) continue;
+        if (!present.has(f.id) || now?.has(f.id) === true) continue;
+        out.push({ featureId: f.id, parentId: f.parentId, at: e.start });
+      }
+    }
+  }
+  return out;
+}
+
+/** `at` に効いている記録で、集約地物 `parentId` の下位領域の一覧に `childId` が載っているか。 */
+function listsChildAt(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  childId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): boolean {
+  return histories.some((h) => {
+    const r = resolveAt(h.series, at, calendar);
+    return (
+      r.kind === 'present' &&
+      r.entry.anchor.snapshot.features.some(
+        (f) => f.id === parentId && f.kind === FEATURE_KIND.Aggregate && f.childIds.includes(childId),
+      )
+    );
+  });
+}
+
+/**
+ * 掃除の後の系列 `swept` で、一部の年の記録からだけ外れた集約地物（{@link partlyVanished}）の上位領域を、形を無くした
+ * 地物と同じ 1 本（`settleParentsAfterVanish`）で後始末する（バグ狩り hunt7a の F4。B285。教訓 §5.44）。掃除の書き戻しは
+ * 錨の始まりの時刻の束で決まるので、上位領域の記録がその年をまたいでいると、外れた集約地物が上位領域の下位領域の
+ * 一覧に残り、下位領域がそれだけなら下位領域の無い上位領域が残っていた。`prepared` は掃除の前の系列。純粋。
+ */
+export function settlePartlyVanished(
+  prepared: readonly FeatureHistory[],
+  swept: readonly FeatureHistory[],
+  targetId: FeatureId,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  let out = swept;
+  for (const { featureId, parentId, at } of partlyVanished(prepared, swept, targetId)) {
+    // 上位領域の記録が同じ年に始まっていれば、掃除が同じ束で一覧から外し、下位領域を全て失う上位領域も剪定して
+    // いる。一覧に残っているときだけ後始末する。
+    if (!listsChildAt(out, parentId, featureId, at, calendar)) continue;
+    out = settleParentsAfterVanish(prepared, out, featureId, parentId, at, calendar);
+  }
+  return out;
+}
+
 /**
  * `targetId` を全部の年から消した後の系列を組む（純粋）。対象がどこにも居なければ `null`
  * （取り消しの段を積まない ―― 教訓 5.24）。
@@ -343,7 +456,11 @@ export function sweepTargetFromHistories(
  *    束に載せない（B177。5,000 件 × 錨 10 本で、始まりの年ごとに全系列を束ねるのが確定の
  *    いちばん重い所だった）。
  * 3. 掃除した錨を元の系列・元の位置へ書き戻す（開始・終了は変えない）。全部の錨が空に
- *    なった系列は落とす（持ち主の居ない空の系列を残さない）。
+ *    なった系列は落とす（持ち主の居ない空の系列を残さない）。掃除で中身が無くなった錨は、
+ *    前の錨に終わりを打つ形にする（{@link withoutEmptiedAnchors}）。
+ * 4. 一部の年の記録からだけ外れた集約地物の上位領域を、形を無くした地物と同じ 1 本で後始末する
+ *    （{@link settlePartlyVanished}。下位領域の一覧を揃え、下位領域を全て失う上位領域はその間だけ
+ *    居なくする）。
  *
  * 影響の一覧と判定（`describeDeletionImpact`・`judgeDeletion`）は、絞らない
  * {@link deletionStateFromHistories} を使う。判定は掃除の後のその時刻の世界の全部を階層の
@@ -360,13 +477,14 @@ export function deleteFeatureFromHistories(
     calendar,
   ).histories;
 
-  const out = sweepTargetFromHistories(
+  const swept = sweepTargetFromHistories(
     prepared,
     seriesInvolvedInDeletion(prepared, targetId),
     targetId,
     calendar,
   );
-  if (out === null) return null;
+  if (swept === null) return null;
+  const out = settlePartlyVanished(prepared, swept, targetId, calendar);
 
   // 母集合は「起こした後」の系列の持ち主。居候から独立した子は消えたのではなく生き残る。
   const baselineIds = new Set<FeatureId>(prepared.map((h) => h.featureId));
