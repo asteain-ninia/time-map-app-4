@@ -21,7 +21,8 @@
 // 純粋: 入力を変更せず新しい histories を返す。
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
-import { createSeriesResolver, type AnchorEntry } from '../anchor-series';
+import { createSeriesResolver, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { cutSeries, effectiveEnd, type TimeInterval } from '../affiliation/interval-edit';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
@@ -271,6 +272,29 @@ function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
 }
 
 /**
+ * 掃除で中身が無くなった錨（掃除の前は地物が載っていた錨）を、その錨の区間だけ持ち主を居なくする形に直す
+ * （バグ狩り hunt7a の F8。B270）。下位領域を全て失った集約地物が一部の年からだけ消えると、掃除はその年の錨から
+ * 集約地物を外すだけなので、中身の無い錨が残っていた。所属変更・合体（結合）・形を無くすで下位領域を全て失う
+ * 上位領域は、区間を切って前の錨に終わりを打つ（`apply-proposal.ts` の `cutEmptiedParents`）ので、同じ
+ * {@link cutSeries} を通して同じ形にする。中身の無い錨は、右の欄の歴史の錨の一覧に中身の無い年として出て、
+ * 存続期間の編集が居る年として数えていた。掃除の前から中身の無かった錨（形を無くした年の錨）は触らない。純粋。
+ */
+function withoutEmptiedAnchors(
+  before: readonly AnchorEntry[],
+  swept: readonly AnchorEntry[],
+  ownerId: FeatureId,
+  calendar: Calendar,
+): AnchorSeries {
+  const cuts: TimeInterval[] = [];
+  swept.forEach((entry, i) => {
+    if (entry.anchor.snapshot.features.length > 0) return;
+    if ((before[i]?.anchor.snapshot.features.length ?? 0) === 0) return;
+    cuts.push({ start: entry.start, end: effectiveEnd(swept, i, calendar) });
+  });
+  return cutSeries({ entries: swept }, ownerId, cuts, calendar);
+}
+
+/**
  * 起こした後の系列 `prepared` から `targetId` を消した系列を組む（純粋）。対象がどこにも
  * 居なければ `null`。`involved`（`prepared` と同じ並び）が真の系列だけを束に載せて掃除し、
  * 偽の系列は頂点の剪定だけをする。`involved` が {@link seriesInvolvedInDeletion} の答えを
@@ -317,7 +341,10 @@ export function sweepTargetFromHistories(
     const swept = rebuiltEntries.get(index);
     if (swept !== undefined) {
       if (swept.every((e) => e.anchor.snapshot.features.length === 0)) return;
-      out.push({ featureId: history.featureId, series: { entries: swept } });
+      out.push({
+        featureId: history.featureId,
+        series: withoutEmptiedAnchors(history.series.entries, swept, history.featureId, calendar),
+      });
       return;
     }
     const source = history.series.entries;
