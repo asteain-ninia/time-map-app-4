@@ -671,6 +671,12 @@ interface SliceOverlaps {
   readonly fresh: ReadonlySet<string>;
 }
 
+/**
+ * 静かな切れ目の判定（{@link quietSliceTest}）が前の切れ目から読むもの。`involved` の地物とその子が変わる・
+ * `involvedBox` に届く面の形が変わる切れ目は静かでない。矩形が無ければ、形の変わる面の位置は問わない。
+ */
+type QuietSliceBasis = Pick<SliceOverlaps, 'involved' | 'involvedBox'>;
+
 function sameIds(a: ReadonlySet<FeatureId>, b: ReadonlySet<FeatureId>): boolean {
   if (a.size !== b.size) return false;
   for (const id of a) if (!b.has(id)) return false;
@@ -766,11 +772,14 @@ function sameLeafGeometry(a: LeafFeature, b: LeafFeature, aStore: VertexStore, b
  *   - この編集で書き換えた履歴ではなく（書き換えたなら形の変わった面そのものが変わりうる）、
  *   - 面の形が同じか、変わった面が形の変わった面を囲む矩形に届かず、形の変わった面の子でもない
  * ときだけ。迷ったら偽（全部を組み立てて調べる）。
+ *
+ * 競合解決の削りの隙間の関門（{@link trimGapsIntroduced}）も、見張る地物（削られた地物と上位領域の下の木）を
+ * `involved` に、矩形を無しにして使う。
  */
 function quietSliceTest(
   committed: DomainRoot,
   result: DomainRoot,
-): (time: TimePoint, previousTime: TimePoint, previous: SliceOverlaps) => boolean {
+): (time: TimePoint, previousTime: TimePoint, previous: QuietSliceBasis) => boolean {
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
   const byBoundary = new Map<number, FeatureHistory[]>();
   const add = (time: TimePoint, history: FeatureHistory): void => {
@@ -1798,6 +1807,20 @@ function ancestorsInForest(forest: Forest, ids: ReadonlySet<FeatureId>): Set<Fea
   return out;
 }
 
+/** `ids` の下の木の地物を、その年の森で全部集める（`ids` 自身は入れない。輪になっていても止まる）。 */
+function descendantsInForest(forest: Forest, ids: ReadonlySet<FeatureId>): Set<FeatureId> {
+  const out = new Set<FeatureId>();
+  const stack = [...ids];
+  while (stack.length > 0) {
+    for (const child of forest.childrenOf.get(stack.pop()!) ?? []) {
+      if (out.has(child) || ids.has(child)) continue;
+      out.add(child);
+      stack.push(child);
+    }
+  }
+  return out;
+}
+
 /** 隙間のある集約地物の id（`onlyFor` の中だけ）。 */
 function gappedAggregates(
   root: DomainRoot,
@@ -1827,10 +1850,25 @@ function trimGapsIntroduced(
   if (adjusted.size === 0) return [];
   const afterMemo = createAggregateShapeMemo();
   const beforeMemo = createAggregateShapeMemo();
-  const later = laterSlices(committed, finalState, anchorTime).filter((s) => s.reached).map((s) => s.at);
-  for (const time of [anchorTime, ...later]) {
+  const later = laterSlices(committed, finalState, anchorTime);
+  // 見張る地物（削られた地物・その上位領域・上位領域の下の木）が変わらない切れ目は、前の切れ目と同じ判定なので
+  // 組み立てない（重なりの検出と同じ口。後の年が 50 あれば、全部を組み立てると確定 1 回が約 0.4 秒延びた）。
+  const quiet = later.length === 0 ? undefined : quietSliceTest(committed, finalState);
+  let watched: QuietSliceBasis | undefined;
+  let previousTime = anchorTime;
+  for (const { at: time, reached } of [{ at: anchorTime, reached: true }, ...later]) {
+    if (!reached) {
+      watched = undefined;
+      continue;
+    }
+    if (watched !== undefined && quiet?.(time, previousTime, watched) === true) {
+      previousTime = time;
+      continue;
+    }
+    previousTime = time;
     const forest = buildForest(featuresAt(finalState, time));
     const ancestors = ancestorsInForest(forest, adjusted);
+    watched = { involved: new Set([...adjusted, ...ancestors, ...descendantsInForest(forest, ancestors)]), involvedBox: undefined };
     if (ancestors.size === 0) continue;
     const after = gappedAggregates(finalState, time, ancestors, afterMemo, forest);
     if (after.size === 0) continue;
