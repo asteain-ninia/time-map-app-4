@@ -24,7 +24,6 @@ import type { FeatureSnapshot } from '../domain/editing/edit-flow';
 import {
   createLeafFeature,
   createLineFeature,
-  createPointFeature,
   referencedVertexIds,
   type Feature,
 } from '../domain/feature';
@@ -242,17 +241,6 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
     expect(startsOf(after, 'O')).toEqual([2000, 3000, 4000]);
     expect(citedAt(after, 'O', 3500)).toContain('k1@8,8');
     expect(citedAt(after, 'O', 4000)).toContain('k1@6,6');
-    expect(issuesAfterReload(after)).toEqual([]);
-  });
-
-  it('点の追加で甲の角へ吸着しても同じ', () => {
-    const root = kMovesAt3000();
-    const P = createPointFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, asVertexId('k1'));
-    const after = add(root, addProposal(P, [createVertex(asVertexId('k1'), { lon: 10, lat: 10 })], [['k1', 'K']])).state;
-    expect(bodyAt(after, 3000, 'k1')).toEqual({ lon: 8, lat: 8 });
-    expect(citedAt(after, 'P', 2000)).toEqual(['k1@10,10']);
-    expect(citedAt(after, 'P', 3000)).toEqual(['k1@8,8']);
-    expect(startsOf(after, 'P')).toEqual([2000, 3000]);
     expect(issuesAfterReload(after)).toEqual([]);
   });
 

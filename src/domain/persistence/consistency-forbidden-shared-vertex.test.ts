@@ -1,15 +1,17 @@
-// 読み込みの検査: 線情報と面情報が同じ頂点を使っている記録を拾う。
+// 読み込みの検査: 頂点を共有できない組（線情報と面情報、点情報とほかの地物、点情報どうし）が同じ頂点を
+// 使っている記録を拾う。
 //
-// 共有頂点を作れるのは面情報どうしと線情報どうしだけ（2026-12-10 の所有者の決定）。編集の道具はこの組を作らない
-// ので、見つかるのは手で書いたファイルや壊れたファイルだけである。検査は報せるだけで、直し方は持たない。
+// 共有頂点を作れるのは面情報どうしと線情報どうしだけ（2026-12-10 の所有者の決定）。点情報はどの地物とも
+// 共有しない。編集の道具はこの組を作らないので、見つかるのは手で書いたファイルや壊れたファイルだけである。
+// 検査は報せるだけで、直し方は持たない。
 //
-//   npx vitest run src/domain/persistence/consistency-line-area-shared.test.ts
+//   npx vitest run src/domain/persistence/consistency-forbidden-shared-vertex.test.ts
 
 import { describe, expect, it } from 'vitest';
 
 import {
+  FORBIDDEN_SHARED_VERTEX_DETAIL,
   INCONSISTENCY,
-  LINE_AREA_SHARED_VERTEX_DETAIL,
   checkConsistency,
   repairOptionsFor,
   type DomainProject,
@@ -19,7 +21,7 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, singleAnchorHistory } from './f
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createLeafFeature, createLineFeature, type Feature } from '../feature';
+import { createLeafFeature, createLineFeature, createPointFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
@@ -47,6 +49,9 @@ const line = (id: string, name: string, corners: readonly Corner[]): Feature =>
     corners.map(([v]) => asVertexId(v)),
   );
 
+const point = (id: string, name: string, corner: Corner): Feature =>
+  createPointFeature(asFeatureId(id), createBasicAttributes(name, 0, 9999), COLOR, asVertexId(corner[0]));
+
 const SQUARE: readonly Corner[] = [
   ['a0', 0, 0],
   ['a1', 10, 0],
@@ -68,6 +73,9 @@ const summary = (root: DomainProject): string[] =>
     (i) => `${i.kind}:${i.detail ?? ''}:${i.featureIds.map(String).join(',')}:${i.featureNames.join(',')}`,
   );
 
+const KIND = INCONSISTENCY.ForbiddenSharedVertex;
+const D = FORBIDDEN_SHARED_VERTEX_DETAIL;
+
 describe('読み込みの検査: 線情報と面情報が頂点を共有している記録', () => {
   it('線情報が面情報の角を引いていれば、線と面の組を 1 件拾う（名前を添える。年は持たない）', () => {
     const road: readonly Corner[] = [['a2', 10, 10], ['r1', 20, 20]];
@@ -75,9 +83,7 @@ describe('読み込みの検査: 線情報と面情報が頂点を共有して�
       standing('A', area('A', '甲国', SQUARE), SQUARE),
       standing('R', line('R', '街道', road), road),
     ]);
-    expect(summary(root)).toEqual([
-      `${INCONSISTENCY.LineAreaSharedVertex}:${LINE_AREA_SHARED_VERTEX_DETAIL}:R,A:街道,甲国`,
-    ]);
+    expect(summary(root)).toEqual([`${KIND}:${D.LineArea}:R,A:街道,甲国`]);
     expect(checkConsistency(root, CAL).inconsistencies[0]!.atTime).toBeUndefined();
   });
 
@@ -97,9 +103,7 @@ describe('読み込みの検査: 線情報と面情報が頂点を共有して�
       ),
     };
     const root = project([standing('A', area('A', '甲国', SQUARE), SQUARE), roadHistory]);
-    expect(summary(root)).toEqual([
-      `${INCONSISTENCY.LineAreaSharedVertex}:${LINE_AREA_SHARED_VERTEX_DETAIL}:R,A:街道,甲国`,
-    ]);
+    expect(summary(root)).toEqual([`${KIND}:${D.LineArea}:R,A:街道,甲国`]);
   });
 
   it('同じ年に居なくても拾う（頂点 id は年をまたいで同じ頂点を指す）', () => {
@@ -119,9 +123,7 @@ describe('読み込みの検査: 線情報と面情報が頂点を共有して�
       ),
     };
     const root = project([areaHistory, standing('R', line('R', '街道', road), road, 500)]);
-    expect(summary(root)).toEqual([
-      `${INCONSISTENCY.LineAreaSharedVertex}:${LINE_AREA_SHARED_VERTEX_DETAIL}:R,A:街道,甲国`,
-    ]);
+    expect(summary(root)).toEqual([`${KIND}:${D.LineArea}:R,A:街道,甲国`]);
   });
 
   it('線情報どうし・面情報どうしの共有は拾わない', () => {
@@ -145,12 +147,7 @@ describe('読み込みの検査: 線情報と面情報が頂点を共有して�
       standing('B', area('B', '乙国', right), right),
       standing('R', line('R', '街道', road), road),
     ]);
-    expect(summary(root).sort()).toEqual(
-      [
-        `${INCONSISTENCY.LineAreaSharedVertex}:${LINE_AREA_SHARED_VERTEX_DETAIL}:R,A:街道,甲国`,
-        `${INCONSISTENCY.LineAreaSharedVertex}:${LINE_AREA_SHARED_VERTEX_DETAIL}:R,B:街道,乙国`,
-      ].sort(),
-    );
+    expect(summary(root).sort()).toEqual([`${KIND}:${D.LineArea}:R,A:街道,甲国`, `${KIND}:${D.LineArea}:R,B:街道,乙国`].sort());
   });
 
   it('直し方は持たない（修復の選択肢は空）', () => {
@@ -161,5 +158,54 @@ describe('読み込みの検査: 線情報と面情報が頂点を共有して�
     ]);
     const inc = checkConsistency(root, CAL).inconsistencies[0]!;
     expect(repairOptionsFor(inc)).toEqual([]);
+  });
+});
+
+describe('読み込みの検査: 点情報がほかの地物と頂点を共有している記録', () => {
+  const CITY: Corner = ['a2', 10, 10];
+
+  it('点情報が面情報の角を引いていれば、点と面の組を 1 件拾う', () => {
+    const root = project([
+      standing('A', area('A', '甲国', SQUARE), SQUARE),
+      standing('P', point('P', '都', CITY), [CITY]),
+    ]);
+    expect(summary(root)).toEqual([`${KIND}:${D.PointArea}:P,A:都,甲国`]);
+  });
+
+  it('点情報が線情報の頂点を引いていれば、点と線の組を 1 件拾う', () => {
+    const road: readonly Corner[] = [['r0', 30, 30], ['r1', 40, 40]];
+    const port: Corner = ['r1', 40, 40];
+    const root = project([
+      standing('R', line('R', '街道', road), road),
+      standing('P', point('P', '港', port), [port]),
+    ]);
+    expect(summary(root)).toEqual([`${KIND}:${D.PointLine}:P,R:港,街道`]);
+  });
+
+  it('点情報どうしが同じ頂点を引いていれば 1 件（id の順）', () => {
+    const root = project([
+      standing('Q', point('Q', '砦', CITY), [CITY]),
+      standing('P', point('P', '都', CITY), [CITY]),
+    ]);
+    expect(summary(root)).toEqual([`${KIND}:${D.PointPoint}:P,Q:都,砦`]);
+  });
+
+  it('面情報どうしが共有する角を点情報も引いていれば、点と面の組ごとに 2 件。面どうしは拾わない', () => {
+    const right: readonly Corner[] = [['a1', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['a2', 10, 10]];
+    const root = project([
+      standing('A', area('A', '甲国', SQUARE), SQUARE),
+      standing('B', area('B', '乙国', right), right),
+      standing('P', point('P', '都', CITY), [CITY]),
+    ]);
+    expect(summary(root).sort()).toEqual([`${KIND}:${D.PointArea}:P,A:都,甲国`, `${KIND}:${D.PointArea}:P,B:都,乙国`].sort());
+  });
+
+  it('頂点を共有しない点情報は拾わない', () => {
+    const own: Corner = ['p0', 5, 5];
+    const root = project([
+      standing('A', area('A', '甲国', SQUARE), SQUARE),
+      standing('P', point('P', '都', own), [own]),
+    ]);
+    expect(summary(root)).toEqual([]);
   });
 });
