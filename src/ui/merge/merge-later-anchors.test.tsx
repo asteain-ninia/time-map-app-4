@@ -363,6 +363,25 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
     }
   });
 
+  it('形を無くした年の中身の無い錨（地物が載っていない）は、後の年の錨に数えない。「再び現れる」でもその年に現れない（B287）', () => {
+    // 郡 L は 3000 年に形を無くした（頂点の削除・最後の外周の削除の確定が、L の載っていない 3000 年の錨を残す）。
+    const l = leafTile('L', 0, 0, 10, 10);
+    const m = leafTile('M', 10, 0, 10, 10);
+    const root = project([
+      hist('L', [[0, null, [l.feature], l.vertices], [3000, null, [], []]]),
+      hist('M', [[0, null, [m.feature], m.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    expect(listedLaterAnchors(root, 2000, ['L', 'M'])).toEqual({});
+    expect(mergeLaterAnchorLines(root.histories, featuresAt(root, 2000), [fid('L'), fid('M')], Y(2000), calendar)).toEqual([]);
+    for (const laterAnchors of [MERGE_LATER_ANCHORS.EndAtMerge, MERGE_LATER_ANCHORS.Reappear]) {
+      const next = mergeAt(root, 2000, ['L', 'M'], laterAnchors);
+      expect(inconsistenciesOf(next)).toEqual([]);
+      expect(presentAt(next, 2000, ['L', 'M', 'RES1'])).toEqual(['RES1']);
+      expect(presentAt(next, 3000, ['L', 'M', 'RES1'])).toEqual(['RES1']);
+    }
+  });
+
   it('取り消すと結合の前の記録に戻り、やり直すと同じ結果になる', () => {
     const root = nWithLaterAnchors();
     const done = commitMerge(root, 3200, ['N', 'R']);

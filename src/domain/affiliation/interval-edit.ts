@@ -1318,6 +1318,10 @@ function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: Fe
  * 地物 `featureId` の記録の並び `entries`（自分の系列。居候なら起こした形）の各錨が、**中身の変わる記録**か
  * （B218・B246）。偽の錨は、アプリがほかの操作の帳簿のために割っただけの錨（中身が前の錨と同じ）で、利用者が
  * その年に書いた記録ではない。真になるのは、最初の錨、時間的飛び地の後の錨、前の錨と中身が違う錨。
+ * **地物が載っていない錨は偽**（B287）。形を無くした年の、中身の無い錨（頂点の削除・最後の外周の削除の確定が
+ * 残す）で、その年から地物が居ないことを言うだけの記録。数えると、結合の「後の年の錨の年から再び現れる」で何も
+ * 現れない年を言い、終わらせる予告がその錨を「一緒に終わる記録」と数える。その後に地物がまた載る錨は、
+ * 前の中身（空）と違うので真。
  *
  * 中身は {@link recordContentKey}（子の並びを除き、頂点は座標で比べる）。所属は、印（`topLevelByUser`）の無い
  * 最上位で、前の錨の上位領域がその年に居ない（`histories` で数える）なら、前の所属のままと読む（「この年に
@@ -1360,7 +1364,7 @@ export function recordChangeFlags(
       parentId = previousParent;
     }
     const key = recordContentKey(entry, featureId, parentId);
-    const changed = i === 0 || afterGap || key !== previousKey;
+    const changed = self !== undefined && (i === 0 || afterGap || key !== previousKey);
     previousParent = parentId;
     previousKey = key;
     return changed;

@@ -119,4 +119,13 @@ describe('recordChangeFlags: 中身の変わる記録だけを真にする', () 
     ]);
     expect(recordChangeFlags(es, fid('X'), [parentHistory('U', 0, null)], calendar)).toEqual([true, true]);
   });
+
+  it('地物の載っていない錨（形を無くした年の、中身の無い錨）は偽。その後にまた載る錨は、中身が前と同じでも真（B287）', () => {
+    const empty = createAnchorEntry(anchorOf('anc-X-3000', [], []), Y(3000), null);
+    const [first] = entries('X', [[0, null, x.feature, x.vertices]]);
+    const [again] = entries('X', [[3500, null, x.feature, x.vertices]]);
+    const units = [parentHistory('U', 0, null)];
+    expect(recordChangeFlags([first!, empty], fid('X'), units, calendar)).toEqual([true, false]);
+    expect(recordChangeFlags([first!, empty, again!], fid('X'), units, calendar)).toEqual([true, false, true]);
+  });
 });
