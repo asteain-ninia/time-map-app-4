@@ -34,8 +34,15 @@
 // 種別ラベル (kindLabel, FR-40) is never consulted — proven by a regression test.
 
 import { FEATURE_KIND, type Feature } from '../feature';
-import { alignMultiPolygon, referenceLonForMultiPolygon, replicateAcrossSeam } from '../geo/index';
-import { subdivideLongEdges } from '../geo/long-edge';
+import {
+  alignMultiPolygon,
+  commonLonFrame,
+  isInLonFrameWindow,
+  placeInLonFrame,
+  referenceLonForMultiPolygon,
+  replicateAcrossSeam,
+  type LonFrame,
+} from '../geo/index';
 import { difference, isOk, union } from '../geometry/boolean-ops';
 import { isMultiPolygonEmpty, type GeoMultiPolygon, type GeoPolygon } from '../geometry/types';
 import type { FeatureId } from '../ids';
@@ -519,52 +526,44 @@ function resolveChildAreas(
 }
 
 /**
- * R3 seam alignment (audit root cause A): the child / hole areas threaded through
- * these checks are resolved (ultimately) from RAW stored representatives, so two
- * areas that are geometrically seam-adjacent (e.g. one near +179 and one near −179,
- * ~2° apart) can be stored ~360° apart. A boolean op run on them as-is sees no
- * overlap / scatters the pieces across the map and the gap/overflow verdict is
- * wrong. Anchor BOTH operands onto ONE common branch (`a`'s outer-ring reference,
- * falling back to `b`'s when `a` is empty) through the single alignment source of
- * truth before every union / difference here, exactly as the resolve-shape union
- * path does (単一真実源 — アルゴリズム再発明禁止). For single-branch (non-seam)
- * inputs the alignment is the identity, so the common case is unchanged.
+ * 2 つの独立した面を比べるときの共通の基準（{@link areasEqualWithinTolerance} が使う）。`a` の
+ * 外周の基準、`a` が空なら `b` の基準。
  */
 function commonRef(a: GeoMultiPolygon, b: GeoMultiPolygon): number {
   return a.length > 0 ? referenceLonForMultiPolygon(a) : referenceLonForMultiPolygon(b);
 }
 
-function alignedUnion(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
-  const ref = commonRef(a, b);
-  const merged = union(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
-  // 結果の長い辺は次の整列で別の形になるので刻む（途中の和でも、隙間の差分の入力でも）。
-  return isOk(merged) ? subdivideLongEdges(merged.result) : undefined;
+// 下の隙間の判定は、下位領域の面の全部を先に 1 つの経度の枠へ載せてから（`commonLonFrame` と
+// `placeInLonFrame`。経度の扱いの単一の真実源は `geo/seam.ts`）、枠の中で和・差を取る。演算の
+// たびに整列し直さない: 基準を演算ごとに取り直すと、和が育つにつれて基準が動き、足す順番で
+// 答えが変わった（B231）。
+
+function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
+  const merged = union(a, b);
+  return isOk(merged) ? merged.result : undefined;
 }
 
-function alignedDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
-  const ref = commonRef(a, b);
-  const diff = difference(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
-  return isOk(diff) ? subdivideLongEdges(diff.result) : undefined;
+function differenceInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
+  const diff = difference(a, b);
+  return isOk(diff) ? diff.result : undefined;
 }
 
 /**
- * Boolean union of a list of areas; undefined if any union is rejected.
+ * 同じ枠に載った面の並びの和。和が弾かれたら undefined。
  *
  * 2 つずつ組にして和を作る（{@link mergePairwise}）。それまでの和へ 1 つずつ足すと、足すたびに
  * 和の全体を集合演算に通すので、下位領域の数の 2 乗で重くなる（下位領域 100 個の集約地物が
  * 50 個ある世界 1 つで 1.2 秒）。どの面も必ず 1 度は和を通る: 1 つだけのときは空の面との和に
  * 通すので、量子化と不変条件の検査（弾かれれば ShapeUnresolved）は下位領域 1 つの集約地物にも掛かる。
  *
- * 和の順序で隙間の答えが変わる入力がある: 下位領域の全体が経度 240 度以上に広がる集約地物
- * （整列の基準経度が、組む相手で動く）。これは 1 つずつ足す形でも同じで、下位領域の並びを逆に
- * するだけで答えが変わった。200 度までの升目では、1 つずつ足す形と答えが一致する
- * （`validate.reference.test.ts`）。
+ * 面は同じ枠に載っているので、組み方を変えても和は同じ領域になる（1 つずつ足す形との突き合わせは
+ * `validate.reference.test.ts`）。
  */
 function unionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | undefined {
   const only = areas[0];
   if (only === undefined) return [];
-  if (areas.length === 1) return alignedUnion([], only);
-  return mergePairwise(areas, alignedUnion);
+  if (areas.length === 1) return unionInFrame([], only);
+  return mergePairwise(areas, unionInFrame);
 }
 
 /**
@@ -584,10 +583,7 @@ function fillHoles(mp: GeoMultiPolygon): GeoMultiPolygon {
 
 /** The hole regions of `area` as a positive multi-polygon: filled(area) \ area. */
 function holeRegions(area: GeoMultiPolygon): GeoMultiPolygon | undefined {
-  // `filled` and `area` are the same rings (the outer ring is shared), so they are
-  // already on one branch; routing through alignedDifference keeps the seam frame
-  // consistent (identity for single-branch input) and avoids re-deriving folding.
-  return alignedDifference(fillHoles(area), area);
+  return differenceInFrame(fillHoles(area), area);
 }
 
 /**
@@ -606,19 +602,46 @@ function holeRegions(area: GeoMultiPolygon): GeoMultiPolygon | undefined {
  * single child's own holes. A child-owned hole cancels out; only holes created
  * BETWEEN children survive. Emptiness is decided with U06's difference under its
  * quantization tolerance (技術方針 R2) so micro-slivers do not register.
+ *
+ * 答えは下位領域の並びによらない（B231）。下位領域の面の全部から経度の枠を 1 つ決め
+ * （`commonLonFrame`）、全部の面をその枠へ載せてから和と穴を取る。
+ *
+ * - 下位領域が覆わない経度の区間があれば、そこを切れ目にした 1 つの窓に全部が収まる。窓の中の
+ *   平らな図形の和なので、足す順番で領域は変わらない。
+ * - 一周する形（極を覆う升目、1 枚で一周する面、世界を一周する帯）は 1 つの窓に収まらない。
+ *   ±360 度の写しを並べて和を取り、和の穴のうち窓に中央があるものだけを数える
+ *   （`isInLonFrameWindow`）。自分の穴も同じ写しで引く。
+ *
+ * 見ない隙間: 極の線（地図の端）に接する隙間（平らな地図の上で、囲まれた穴を探す作りのため）と、
+ * 経度の幅が 360 度以上ある隙間。
+ *
+ * `frame` は検査のために差し替えられる（一周しない形を一周の経路に通して、2 つの経路の答えを
+ * 突き合わせる）。本体は渡さない。
  */
-function interChildGap(childAreas: readonly GeoMultiPolygon[]): boolean | undefined {
-  const childUnion = unionAll(childAreas);
+export function interChildGap(
+  childAreas: readonly GeoMultiPolygon[],
+  frame: LonFrame = commonLonFrame(childAreas),
+): boolean | undefined {
+  const placed = placeInLonFrame(childAreas, frame);
+  const childUnion = unionAll(placed);
   if (childUnion === undefined) return undefined;
 
-  const unionHoles = holeRegions(childUnion);
-  if (unionHoles === undefined) return undefined;
+  const allHoles = holeRegions(childUnion);
+  if (allHoles === undefined) return undefined;
+  const unionHoles = frame.wraps
+    ? allHoles.filter((piece) => isInLonFrameWindow(piece, frame))
+    : allHoles;
   if (isMultiPolygonEmpty(unionHoles)) return false; // no holes at all.
 
   // Collect each child's OWN hole regions and union them (片落とし禁止, 教訓5.1).
   const ownHoleAreas: GeoMultiPolygon[] = [];
-  for (const area of childAreas) {
-    const own = holeRegions(area);
+  for (const area of placed) {
+    // 片が 2 つ以上ある面（入れ子の集約地物の派生の形）は、枠の中で 1 度和に通してから穴を取る。
+    // 派生の形の和（`resolveFeatureArea`）は演算ごとに基準を取るので、幅の広い面では片どうしが
+    // 1 周ずれてつながっていないことがあり、そのままでは片をまたいで囲んだ穴が穴に見えない。
+    const whole = area.length > 1 ? unionInFrame([], area) : area;
+    if (whole === undefined) return undefined;
+    const own = holeRegions(whole);
     if (own === undefined) return undefined;
     if (!isMultiPolygonEmpty(own)) ownHoleAreas.push(own);
   }
@@ -626,7 +649,7 @@ function interChildGap(childAreas: readonly GeoMultiPolygon[]): boolean | undefi
   if (ownHoles === undefined) return undefined;
 
   // Residual holes not attributable to any single child = genuine inter-child gap.
-  const residual = alignedDifference(unionHoles, ownHoles);
+  const residual = differenceInFrame(unionHoles, ownHoles);
   if (residual === undefined) return undefined;
   return !isMultiPolygonEmpty(residual);
 }
