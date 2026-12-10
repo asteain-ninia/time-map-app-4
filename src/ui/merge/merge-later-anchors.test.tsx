@@ -353,3 +353,140 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
     expect(inconsistenciesOf(redone)).toEqual([]);
   });
 });
+
+describe('後の年の錨の年から、同じ地物として再び現れる: 結合した年から後の年の錨の年までは時間的飛び地', () => {
+  const REAPPEAR = MERGE_LATER_ANCHORS.Reappear;
+
+  it('国 N・州 P・Q がそれぞれ 3500 年からの錨を持つ形: 3500 年から N が戻り、P・Q も N の下に戻る', () => {
+    const root = nWithLaterAnchors();
+    const next = mergeAt(root, 3200, ['N', 'R'], REAPPEAR);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3200, ['N'])).toEqual([]);
+    expect(presentAt(next, 3499, ['N'])).toEqual([]);
+    expect(parentAt(next, 3499, 'P')).toBe('RES1');
+    expect(byIdAt(next, 3500).get('N')?.attributes.name).toBe('後の N');
+    expect(parentAt(next, 3500, 'P')).toBe('N');
+    expect(parentAt(next, 3500, 'Q')).toBe('N');
+    expect(childIdsAt(next, 'N', 3500)).toEqual(['P', 'Q']);
+    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['S']);
+    // 国 R は後の年の錨を持たないので、結合した年で終わる。
+    expect(presentAt(next, 3500, ['R'])).toEqual([]);
+  });
+
+  it('州 P・Q が国 N の錨の中にだけ書かれている形も同じ', () => {
+    const root = project([
+      hist('N', [
+        [0, null, [nAgg, p.feature, q.feature], [...p.vertices, ...q.vertices]],
+        [3500, null, [nLater, renamed(p.feature, '後の P'), q.feature], [...p.vertices, ...q.vertices]],
+      ]),
+      r0,
+      s0,
+    ]);
+    const next = mergeAt(root, 3200, ['N', 'R'], REAPPEAR);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(parentAt(next, 3499, 'P')).toBe('RES1');
+    expect(parentAt(next, 3500, 'P')).toBe('N');
+    expect(byIdAt(next, 3500).get('P')?.attributes.name).toBe('後の P');
+    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['S']);
+  });
+
+  it('国 N だけが 3500 年からの錨を持ち、州 P・Q には無い形: N の 3500 年の錨に書かれた P・Q も、その年から N の下に戻る', () => {
+    const root = project([
+      hist('N', [[0, null, [nAgg], []], [3500, null, [nLater], []]]),
+      hist('P', [[0, null, [p.feature], p.vertices]]),
+      hist('Q', [[0, null, [q.feature], q.vertices]]),
+      r0,
+      s0,
+    ]);
+    const next = mergeAt(root, 3200, ['N', 'R'], REAPPEAR);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(parentAt(next, 3499, 'P')).toBe('RES1');
+    expect(parentAt(next, 3500, 'P')).toBe('N');
+    expect(parentAt(next, 3500, 'Q')).toBe('N');
+    expect(childIdsAt(next, 'RES1', 3500)).toEqual(['S']);
+  });
+
+  it('国 N に後の年の錨が無く、州 P だけにある形: N は戻らないので、P の 3500 年からの錨の上位領域は結果地物', () => {
+    const root = project([
+      hist('N', [[0, null, [nAgg], []]]),
+      hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [renamed(p.feature, '後の P')], p.vertices]]),
+      hist('Q', [[0, null, [q.feature], q.vertices]]),
+      r0,
+      s0,
+    ]);
+    const next = mergeAt(root, 3200, ['N', 'R'], REAPPEAR);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3500, ['N'])).toEqual([]);
+    expect(parentAt(next, 3500, 'P')).toBe('RES1');
+  });
+
+  it('国 N が連合 U の下に居た形: U はほかの下位領域が終わる 3300 年から居なくなり、N が戻る 3500 年に U も戻る', () => {
+    const v = leafTile('V', 0, 40, 10, 10, 'U');
+    const nInU = aggregate('N', ['P', 'Q'], 'U');
+    const root = project([
+      hist('U', [[0, null, [aggregate('U', ['N', 'V'])], []], [3300, null, [aggregate('U', ['N'])], []]]),
+      hist('N', [[0, null, [nInU], []], [3500, null, [renamed(nInU, '後の N')], []]]),
+      hist('V', [[0, 3300, [v.feature], v.vertices]]),
+      hist('P', [[0, null, [p.feature], p.vertices]]),
+      hist('Q', [[0, null, [q.feature], q.vertices]]),
+      r0,
+      s0,
+    ]);
+    const next = mergeAt(root, 3200, ['N', 'R'], REAPPEAR);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(childIdsAt(next, 'U', 3200)).toEqual(['V']);
+    expect(presentAt(next, 3300, ['U'])).toEqual([]);
+    expect(presentAt(next, 3500, ['U', 'N'])).toEqual(['U', 'N']);
+    expect(parentAt(next, 3500, 'N')).toBe('U');
+    expect(childIdsAt(next, 'U', 3500)).toEqual(['N']);
+  });
+
+  it('アプリが帳簿のために割っただけの錨（子の並びだけが違う）からは戻らない（B246）', () => {
+    const d = leafTile('D', 0, 0, 10, 10, 'Y');
+    const d2 = leafTile('D2', 10, 0, 10, 10, 'Y');
+    const e = leafTile('E', 20, 0, 10, 10, 'B');
+    const root = project([
+      hist('Y', [[0, null, [aggregate('Y', ['D', 'D2'])], []], [3400, null, [aggregate('Y', ['D2'])], []]]),
+      hist('D', [[0, 3400, [d.feature], d.vertices]]),
+      hist('D2', [[0, null, [d2.feature], d2.vertices]]),
+      hist('B', [[0, null, [aggregate('B', ['E'])], []]]),
+      hist('E', [[0, null, [e.feature], e.vertices]]),
+    ]);
+    const next = mergeAt(root, 3200, ['Y', 'B'], REAPPEAR);
+    expect(inconsistenciesOf(next)).toEqual([]);
+    expect(presentAt(next, 3400, ['Y'])).toEqual([]);
+    expect(childIdsAt(next, 'RES1', 3400)).toEqual(['D2', 'E']);
+  });
+
+  it('郡どうし: 郡 L が 3500 年に戻り、結果地物と重なる所は競合解決のダイアログで決める', () => {
+    const l = leafTile('L', 0, 0, 10, 10);
+    const m = leafTile('M', 10, 0, 10, 10);
+    const root = project([
+      hist('L', [[0, null, [l.feature], l.vertices], [3500, null, [renamed(l.feature, '後の L')], l.vertices]]),
+      hist('M', [[0, null, [m.feature], m.vertices]]),
+    ]);
+    const ids = idPorts();
+    const merge = buildMergeProposal({
+      features: featuresAt(root, 3200),
+      vertices: createVertexStore(verticesAt(root, 3200)),
+      targetIds: [fid('L'), fid('M')],
+      parentDecision: parentNone,
+      propertyDecision: { kind: PROPERTY_DECISION.Inherit, sourceId: fid('M') },
+      ids,
+      laterAnchors: REAPPEAR,
+    });
+    if (merge.status !== MERGE_STATUS.Proposal) throw new Error('提案が断られた');
+    const proposal = toMergeEditProposal(merge.proposal, Y(3200));
+    const binding = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${first.status}`);
+    expect(first.conflicts.map((c) => (c.slices ?? []).map((t) => t.year))).toEqual([[3500]]);
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: fid('L'), adjustFeatureId: merge.proposal.resultFeatureId })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(inconsistenciesOf(result.state)).toEqual([]);
+    expect(presentAt(result.state, 3499, ['L'])).toEqual([]);
+    expect(presentAt(result.state, 3500, ['L'])).toEqual(['L']);
+  });
+});

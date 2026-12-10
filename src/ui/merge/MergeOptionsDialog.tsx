@@ -113,8 +113,9 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   );
   const [newPropertyName, setNewPropertyName] = useState<string>('');
 
-  // 結合で消える地物の後の年の錨の扱い（B218）。
-  const laterAnchors: MergeLaterAnchors = MERGE_LATER_ANCHORS.EndAtMerge;
+  // 結合で消える地物の後の年の錨の扱い（B218）。既定は「結合した年で終わらせる」（進め役の決定。所有者の裁定では
+  // ない）。一覧が出ないとき（後の年の錨が無い）は、どちらでも結果は同じ。
+  const [laterAnchors, setLaterAnchors] = useState<MergeLaterAnchors>(MERGE_LATER_ANCHORS.EndAtMerge);
   const laterAnchorLines = props.laterAnchorLines ?? [];
 
   // Esc cancels and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
@@ -348,9 +349,26 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
                 {line}
               </p>
             ))}
-            <p className="merge-options-dialog__hint" data-testid="merge-later-anchors-end-at-merge">
+            <label className="merge-options-dialog__choice">
+              <input
+                type="radio"
+                name="merge-later-anchors"
+                data-testid="merge-later-anchors-end-at-merge"
+                checked={laterAnchors === MERGE_LATER_ANCHORS.EndAtMerge}
+                onChange={() => setLaterAnchors(MERGE_LATER_ANCHORS.EndAtMerge)}
+              />
               {MERGE_OPTIONS_STRINGS.laterAnchorsEndAtMerge}
-            </p>
+            </label>
+            <label className="merge-options-dialog__choice">
+              <input
+                type="radio"
+                name="merge-later-anchors"
+                data-testid="merge-later-anchors-reappear"
+                checked={laterAnchors === MERGE_LATER_ANCHORS.Reappear}
+                onChange={() => setLaterAnchors(MERGE_LATER_ANCHORS.Reappear)}
+              />
+              {MERGE_OPTIONS_STRINGS.laterAnchorsReappear}
+            </label>
           </fieldset>
         )}
 

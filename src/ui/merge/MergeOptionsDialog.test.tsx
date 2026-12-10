@@ -479,13 +479,15 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   ] as const;
   const buildNew = (): PropertyDecision => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } });
 
-  it('後の年の錨の一覧の行と、結合した年で終わらせることを出し、確定はその扱いを渡す', () => {
+  it('後の年の錨の一覧の行と 2 つの扱いを出し、既定は結合した年で終わらせる。選び直すと確定と予告にその扱いを渡す', () => {
     const onConfirm = vi.fn();
+    const notice = vi.fn((): readonly string[] => []);
     render(
       <MergeOptionsDialog
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
         buildNewProperties={buildNew}
+        emptiedNotice={notice}
         laterAnchorLines={['「国 N」には、3500年からの錨があります。']}
         onConfirm={onConfirm}
         onCancel={vi.fn()}
@@ -495,11 +497,21 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
     expect(screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent)).toEqual([
       '「国 N」には、3500年からの錨があります。',
     ]);
-    expect(screen.getByTestId('merge-later-anchors-end-at-merge').textContent).toBe(
-      '結合した年で終わらせます。下位領域の後の年の錨は、上位領域を結果地物に変えます。',
+    const endAtMerge = screen.getByTestId('merge-later-anchors-end-at-merge');
+    const reappear = screen.getByTestId('merge-later-anchors-reappear');
+    expect(endAtMerge.parentElement?.textContent).toBe(
+      '結合した年で終わらせる（下位領域の後の年の錨は、上位領域を結果地物に変えます）',
     );
+    expect(reappear.parentElement?.textContent).toBe(
+      '後の年の錨の年から、同じ地物として再び現れる（それまでは時間的飛び地になり、下位領域もその年から元の上位領域の下に戻ります）',
+    );
+    expect(endAtMerge).toBeChecked();
+    expect(notice).toHaveBeenLastCalledWith(undefined, MERGE_LATER_ANCHORS.EndAtMerge);
+    fireEvent.click(reappear);
+    expect(reappear).toBeChecked();
+    expect(notice).toHaveBeenLastCalledWith(undefined, MERGE_LATER_ANCHORS.Reappear);
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
-    expect(onConfirm).toHaveBeenCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.EndAtMerge);
+    expect(onConfirm).toHaveBeenCalledWith(expect.anything(), expect.anything(), MERGE_LATER_ANCHORS.Reappear);
   });
 
   it('後の年の錨が無ければ、欄ごと出さない', () => {

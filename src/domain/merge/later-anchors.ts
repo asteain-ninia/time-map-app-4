@@ -27,18 +27,21 @@ import {
   continuousRunOf,
   effectiveEnd,
   featurePresence,
+  intersectIntervals,
+  mergeIntervals,
   recordChangeFlags,
   subtractIntervals,
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { CARRY_DESTINATION, planParentCarry, type ParentCarryPlan } from '../affiliation/parent-carry';
 import { materializeOwnSeries } from '../affiliation/materialize';
+import { FEATURE_KIND } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
-import type { MergeLaterAnchors } from './decision';
+import { MERGE_LATER_ANCHORS, type MergeLaterAnchors } from './decision';
 
 /** 結合で消える地物 1 件の行く末。 */
 export interface MergeTargetFate {
@@ -76,9 +79,9 @@ export function planMergeTargetFates(
       if (changes[i] === true) laterAnchorStarts.push(entries[i]!.start);
     }
     const runEnd = effectiveEnd(entries, last, calendar);
-    // (イ) はまだ作っていない（所有者の答えを受けて別の区切りで足す）。どちらを渡されても (ア) の区間にする。
-    void laterAnchors;
-    return [{ featureId, laterAnchorStarts, gone: { start: at, end: runEnd }, reappearsAt: null }];
+    const reappearsAt =
+      laterAnchors === MERGE_LATER_ANCHORS.Reappear ? (laterAnchorStarts[0] ?? null) : null;
+    return [{ featureId, laterAnchorStarts, gone: { start: at, end: reappearsAt ?? runEnd }, reappearsAt }];
   });
 }
 
@@ -93,6 +96,16 @@ export interface MergeLaterPlan {
   readonly carryPlans: readonly ParentCarryPlan[];
   /** 結ぶ対象ごとの、元の上位領域の下に居なくなる区間（`planMergeEmptiedParents` に渡す）。 */
   readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
+  /**
+   * 再び現れる消える地物の下へ戻る下位領域（(イ)）。下位領域ごとに、元の上位領域と、その上位領域の錨が下位領域を
+   * 子の並びに載せている区間（結合の後も消える地物が居る年に限る）。確定は、この区間で結果地物を指す記録を、元の
+   * 上位領域へ戻す（下位領域が自分の錨を持たず、結合した年の記録がその年をまたいで続く形のため）。
+   */
+  readonly returningChildren: readonly {
+    readonly childId: FeatureId;
+    readonly parentId: FeatureId;
+    readonly during: readonly TimeInterval[];
+  }[];
 }
 
 /**
@@ -151,5 +164,35 @@ export function planMergeLater(
   for (const plan of carryPlans) {
     if (survivors.includes(plan.targetId)) leaving.set(plan.targetId, plan.window);
   }
-  return { fates, carryPlans, leaving };
+  // (イ) で再び現れる地物の錨が、下位領域を子の並びに載せている区間（その地物の記録に書かれた子の並びのとおり）。
+  const returningChildren: { childId: FeatureId; parentId: FeatureId; during: TimeInterval[] }[] = [];
+  const reappearing = fates.filter((f) => f.reappearsAt !== null);
+  if (reappearing.length > 0) {
+    const materialized = materializeOwnSeries(
+      histories,
+      reappearing.map((f) => f.featureId),
+      calendar,
+    ).histories;
+    for (const fate of reappearing) {
+      const back = returning.get(fate.featureId) ?? [];
+      const entries = materialized.find((h) => h.featureId === fate.featureId)?.series.entries ?? [];
+      const during = new Map<FeatureId, TimeInterval[]>();
+      entries.forEach((entry, i) => {
+        const self = entry.anchor.snapshot.features.find((f) => f.id === fate.featureId);
+        if (self?.kind !== FEATURE_KIND.Aggregate) return;
+        const record = intersectIntervals([{ start: entry.start, end: effectiveEnd(entries, i, calendar) }], back, calendar);
+        if (record.length === 0) return;
+        for (const childId of self.childIds) {
+          if (!children.includes(childId)) continue;
+          const list = during.get(childId) ?? [];
+          list.push(...record);
+          during.set(childId, list);
+        }
+      });
+      for (const [childId, list] of during) {
+        returningChildren.push({ childId, parentId: fate.featureId, during: [...mergeIntervals(list, calendar)] });
+      }
+    }
+  }
+  return { fates, carryPlans, leaving, returningChildren };
 }

@@ -75,8 +75,11 @@ export const MERGE_OPTIONS_STRINGS = {
    */
   laterAnchorsHeading: '結合で消える地物の後の年の錨',
   laterAnchorsLine: (name: string, years: string): string => `「${name}」には、${years}からの錨があります。`,
-  /** 「結合した年で終わらせる」の説明（(ア)）。 */
-  laterAnchorsEndAtMerge: '結合した年で終わらせます。下位領域の後の年の錨は、上位領域を結果地物に変えます。',
+  /** 扱いの選択 (ア)（既定。進め役の決定）。 */
+  laterAnchorsEndAtMerge: '結合した年で終わらせる（下位領域の後の年の錨は、上位領域を結果地物に変えます）',
+  /** 扱いの選択 (イ)（所有者の答え 2026-12-10「同じ地物として戻す」）。 */
+  laterAnchorsReappear:
+    '後の年の錨の年から、同じ地物として再び現れる（それまでは時間的飛び地になり、下位領域もその年から元の上位領域の下に戻ります）',
 
   /** Confirm (apply the chosen decisions + run the merge) button label. */
   confirm: '結合を実行',

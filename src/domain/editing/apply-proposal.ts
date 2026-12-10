@@ -97,6 +97,8 @@ import {
   detachWhereParentAbsent,
   effectiveEnd,
   endEmptiedTails,
+  mergeIntervals,
+  repointParentWithin,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
   type TimeInterval,
 } from '../affiliation/interval-edit';
@@ -1669,6 +1671,16 @@ export function applyMergeProposal(
     );
   }
 
+  // 2b. **「後の年の錨の年から再び現れる」を選んだとき、下位領域もその年から元の上位領域の下に戻す**（B218 の (イ)）。
+  // 消える地物の錨が下位領域を子の並びに載せている年に、下位領域の記録（手順 0b の引き継ぎと手順 2 の書き込みで
+  // 結果地物を指すもの）を消える地物へ付け替える。下位領域が自分の錨を持たず、結合した年の記録がその年をまたいで
+  // 続く形（国 N だけに後の年の錨がある形）のため。引き継ぎがその年に始まる錨で止まっていれば、付け替える記録は無い。
+  for (const { childId, parentId, during } of later.returningChildren) {
+    const resultParentId = afterById.get(childId)?.parentId;
+    if (resultParentId === undefined) continue;
+    histories = repointParentWithin(histories, [childId], resultParentId, parentId, during, calendar);
+  }
+
   // 3. Created features (result feature + any new上位領域): a fresh single-entry
   // history each, anchored at the anchor time (replacing defensively if the id exists).
   for (const createdId of snapshot.createdIds) {
@@ -1740,9 +1752,10 @@ export function applyMergeProposal(
   //   起こす（`detachWhereParentAbsent` と同じ 1 手）。
   // - 手順 0 で居ない区間を切った上位領域の、切った区間にその上位領域だったものは、**切った下位領域の出入りだけ**
   //   を揃える（居ない年の分を外し、戻る年の分を載せる）。切った上位領域自身の子の並びも、切った下位領域の分だけ。
-  // - 結ぶ対象の元の上位領域（確定の年の所属）は、結ぶ対象の出入りだけを揃える。範囲は、結合で消える地物なら
-  //   居なくなる区間（手順 0。B243）、結合の後も続く結ぶ対象（混在の結合の末端）なら確定の前に確定の年に効いていた
-  //   記録の範囲（範囲は区間を切る前の記録から取る）。範囲の中で後の記録から戻る年には載せ直す。
+  // - 結ぶ対象の元の上位領域（確定の年の所属）は、結ぶ対象の出入りだけを揃える。範囲は、結ぶ対象が元の上位領域の
+  //   下に居なくなる区間（手順 0。結合で消える地物なら居なくなる区間。B243）と、確定の前に確定の年に効いていた元の
+  //   上位領域の記録の範囲（手順 2 が書き換えた範囲。区間を切る前の記録から取る）を合わせたもの。範囲の中で後の記録
+  //   から戻る年には載せ直す。
   // ほかの子は書かれたまま残す（全部の子を揃えると、確定と関係の無い前からの食い違いまで書き換える）。
   const targetSet = new Set<FeatureId>(snapshot.targetIds);
   const resynced = new Set<FeatureId>();
@@ -1768,10 +1781,14 @@ export function applyMergeProposal(
   for (const targetId of snapshot.targetIds) {
     const oldParentId = parentAtIn(root.histories, targetId, anchorTime, calendar);
     if (oldParentId === undefined) continue;
-    const planned = later.leaving.get(targetId);
+    // 手順 2 が書き換えた元の上位領域の記録の範囲（確定の前に確定の年に効いていた記録）と、結ぶ対象が居なくなる
+    // 区間を合わせる（後の年の錨の年から再び現れる結ぶ対象は、その範囲の中で戻る年に載せ直す）。
     const window = recordWindowAt(root.histories, oldParentId, anchorTime, calendar);
-    if (planned !== undefined) syncChild(oldParentId, targetId, planned);
-    else if (window !== undefined) syncChild(oldParentId, targetId, [window]);
+    const within = mergeIntervals(
+      [...(later.leaving.get(targetId) ?? []), ...(window === undefined ? [] : [window])],
+      calendar,
+    );
+    if (within.length > 0) syncChild(oldParentId, targetId, within);
   }
   // 一部の子だけを揃える上位領域は、**揃えて子の並びが変わるときだけ**自分の系列へ起こす。別の地物の記録に
   // 同居している上位領域（連合 F の記録の国 P）を、変わらないのに起こすと、全部の年の記録が F から抜けて新しい

@@ -210,6 +210,23 @@ export function clearParentWithin(
   intervals: readonly TimeInterval[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
+  return repointParentWithin(histories, childIds, parentId, undefined, intervals, calendar);
+}
+
+/**
+ * `childIds` の各地物（自分の系列を持つ）について、`intervals` の中だけ所属を `parentId` から `toParentId`
+ * （undefined なら最上位）へ付け替える（区間の境目で錨を割り、区間の外の所属はそのまま残す）。別の親を指す錨には
+ * 触らない。{@link clearParentWithin} と、結合で再び現れる地物の下へ下位領域を戻す確定（`applyMergeProposal`）が
+ * 同じ 1 本を通る。
+ */
+export function repointParentWithin(
+  histories: readonly FeatureHistory[],
+  childIds: readonly FeatureId[],
+  parentId: FeatureId,
+  toParentId: FeatureId | undefined,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
   if (intervals.length === 0 || childIds.length === 0) return histories;
   const targets = new Set<FeatureId>(childIds);
   return histories.map((history) => {
@@ -233,7 +250,7 @@ export function clearParentWithin(
       changed = true;
       return withSnapshotFeatures(
         entry,
-        entry.anchor.snapshot.features.map((f) => (f.id === id ? withParentId(f, undefined) : f)),
+        entry.anchor.snapshot.features.map((f) => (f.id === id ? withParentId(f, toParentId) : f)),
       );
     });
     if (!changed) return history;
