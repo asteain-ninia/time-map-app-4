@@ -115,28 +115,12 @@ function anchorLookupOf(getRoot: () => DomainProject, calendar: Calendar): Ancho
       return history?.series ?? null;
     },
     /**
-     * **編集が実際に書き込まれる系列**（設計書 §C.6「集約地物の下位領域の錨」/ 裁定 §N-15）。
-     *
-     * 実データの 775 地物のうち **86 件（3 つの集約地物の下位領域ぜんぶ）は自分の履歴を持たない**。
-     * `anchorSeriesOf` は `histories.find(h => h.featureId === id)` なので、この 86 件は
-     * 必ず null を返し、素性欄から錨の欄が丸ごと消えていた。ドメイン側の属性編集
-     * （`applyEditProposal`）は `findHistoryContaining` で **その時刻に自分を含む履歴**
-     * ＝親の系列へ書くので、画面もそこを見なければ「上書きなのか新設なのか」を正しく
-     * 言えない（教訓 5.46: 結果を実際に決めている経路を確かめる）。判定は**ドメインと
-     * 同じ関数**を呼ぶ（単一の真実源, 教訓 5.30）。
-     *
+     * その地物の歴史の錨（自分の系列）と、その時刻の錨の規模（設計書 §C.6 / 裁定 §N-15）。
      * **解き方そのものは `ui/time/governing-series.ts` に出した**（増分 6）。同じ問いを
-     * 時刻レールの錨レーンも持つので、写しを 2 枚にすると、集約地物の下位領域の扱いが
-     * 錨表とレーンで割れる（教訓 5.44）。
+     * 時間軸の錨の列も持つので、写しを 2 枚にすると錨の一覧と時間軸で割れる（教訓 5.44）。
      */
     governingSeriesOf(featureId: FeatureId, at: TimePoint): GoverningAnchorSeries | null {
-      return resolveGoverningSeries(
-        getRoot(),
-        featureId,
-        at,
-        calendar,
-        SIDEBAR_CONTENT_STRINGS.unknownOwnerName,
-      );
+      return resolveGoverningSeries(getRoot(), featureId, at, calendar);
     },
   };
 }

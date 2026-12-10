@@ -1,83 +1,90 @@
-// 「その地物の歴史はどの系列に書かれているか」（`governing-series.ts`）。
+// 「その地物の歴史の錨」（`governing-series.ts`）。記録の置き場は自分の系列だけ（技術方針 §6.15）なので、
+// 下位領域でも自分の系列を返し、ほかの地物の系列は借りない（B58-3a）。
 //
 // B26（2026-11-03 の所有者の裁定）: 年を動かしても選択を保つので、**選んだまま存在しない年**を
-// 見ることがある。自分の系列を持たない集約地物の下位領域でも、その年に載っていない系列を
-// 引けないと、素性欄が「選択された地物が見つかりません。」と言ってしまう。
+// 見ることがある。その年でも自分の系列を返すので、右の欄が「1000年から始まります」と言える。
 
 import { describe, expect, it } from 'vitest';
 
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId } from '../../domain/ids';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import {
-  buildSyntheticNestedProject,
-  SYNTHETIC_NEST_OUTSIDER_ID,
-  SYNTHETIC_NEST_PARENT_ID,
-  SYNTHETIC_NEST_PARENT_NAME,
-} from '../e2e/synthetic-project';
+import { buildSyntheticNestedProject, SYNTHETIC_NEST_PARENT_ID } from '../e2e/synthetic-project';
 import { existenceStatusAt } from '../property/existence-status';
 
 import { resolveGoverningSeries } from './governing-series';
 
 const calendar = getCalendar('gregorian');
-const UNKNOWN = '（不明）';
+const base: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+const child = asFeatureId('syn-nest-child-0');
+const parent = asFeatureId(SYNTHETIC_NEST_PARENT_ID);
 
-function base(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  };
+function ownSeries(root: DomainProject, id: typeof child) {
+  return root.histories.find((h) => h.featureId === id)?.series;
 }
 
-const child = asFeatureId('syn-nest-child-0');
-
 describe('resolveGoverningSeries', () => {
-  it('その年に載っている下位領域は、その年に自分を載せている親の系列', () => {
-    const root = buildSyntheticNestedProject(base(), 2, [1000, 1200]);
-    const g = resolveGoverningSeries(root, child, timePointYear(1100), calendar, UNKNOWN);
-    expect(g?.ownerFeatureId).toBe(asFeatureId(SYNTHETIC_NEST_PARENT_ID));
-    expect(g?.ownerName).toBe(SYNTHETIC_NEST_PARENT_NAME);
-    expect(g?.effectiveSize).not.toBeNull();
+  it('下位領域は自分の系列（上位領域の系列ではない）と、その年の錨の規模', () => {
+    const root = buildSyntheticNestedProject(base, 2, [1000, 1200]);
+    const g = resolveGoverningSeries(root, child, timePointYear(1100), calendar);
+    expect(g?.series).toBe(ownSeries(root, child));
+    expect(g?.effectiveSize).toEqual({ featureCount: 1, vertexCount: 4 });
   });
 
-  it('B26: どの系列にも載っていない年でも、自分を載せている錨の系列を返す（始まる前）', () => {
-    const root = buildSyntheticNestedProject(base(), 2, [1000, 1200]);
-    const g = resolveGoverningSeries(root, child, timePointYear(500), calendar, UNKNOWN);
-    expect(g).not.toBeNull();
-    expect(g?.ownerFeatureId).toBe(asFeatureId(SYNTHETIC_NEST_PARENT_ID));
-    // 持ち主の名前は、その年に居なくても選んだ錨から引く。
-    expect(g?.ownerName).toBe(SYNTHETIC_NEST_PARENT_NAME);
-    expect(g?.effectiveSize).toBeNull();
-    // 素性欄はこの系列から「1000年から始まります」と言える（旧版は「見つかりません」）。
-    const status = existenceStatusAt(g?.series ?? null, child, timePointYear(500), calendar);
+  it('上位領域は上位領域の系列', () => {
+    const root = buildSyntheticNestedProject(base, 2, [1000, 1200]);
+    expect(resolveGoverningSeries(root, parent, timePointYear(1100), calendar)?.series).toBe(
+      ownSeries(root, parent),
+    );
+  });
+
+  it('B26・B60: その地物が居ない年でも同じ系列を返す（規模は言わない）', () => {
+    const root = buildSyntheticNestedProject(base, 2, [1000, 1200]);
+    const before = resolveGoverningSeries(root, child, timePointYear(500), calendar);
+    const during = resolveGoverningSeries(root, child, timePointYear(1100), calendar);
+    const later = resolveGoverningSeries(root, child, timePointYear(5000), calendar);
+    expect(before?.series).toBe(ownSeries(root, child));
+    expect(later?.series).toBe(during?.series);
+    expect(before?.effectiveSize).toBeNull();
+    // 右の欄はこの系列から「1000年から始まります」と言える。
+    const status = existenceStatusAt(before?.series ?? null, child, timePointYear(500), calendar);
     expect(status).toEqual({ kind: 'not-yet', startsAt: timePointYear(1000) });
   });
 
-  it('どの錨にも載っていない地物は null', () => {
-    const root = buildSyntheticNestedProject(base(), 2, [1000, 1200]);
-    expect(
-      resolveGoverningSeries(root, asFeatureId('nowhere'), timePointYear(500), calendar, UNKNOWN),
-    ).toBeNull();
-  });
-
-  it('自分の系列を持つ地物は、存在しない年でも自分の系列（借り物ではない）', () => {
-    const root = buildSyntheticNestedProject(base(), 2, [1000, 1200]);
-    const g = resolveGoverningSeries(
-      root,
-      asFeatureId(SYNTHETIC_NEST_OUTSIDER_ID),
-      timePointYear(500),
-      calendar,
-      UNKNOWN,
-    );
-    expect(g?.ownerName).toBeNull();
+  it('自分の系列が無い地物は null（上位領域の歴史の錨に書かれていても借りない）', () => {
+    const root = buildSyntheticNestedProject(base, 2, [1000, 1200]);
+    expect(resolveGoverningSeries(root, asFeatureId('nowhere'), timePointYear(1100), calendar)).toBeNull();
+    // 開くときに揃えなかった形（自分の系列が無く、上位領域の錨の中にだけ記録がある）を作る。
+    const childRecord = ownSeries(root, child)!.entries[0]!.anchor.snapshot.features[0]!;
+    const parentEntry = ownSeries(root, parent)!.entries[0]!;
+    const unaligned: DomainProject = {
+      ...root,
+      histories: root.histories
+        .filter((h) => h.featureId !== child)
+        .map((h) =>
+          h.featureId === parent
+            ? {
+                featureId: parent,
+                series: {
+                  entries: [
+                    {
+                      ...parentEntry,
+                      anchor: {
+                        ...parentEntry.anchor,
+                        snapshot: {
+                          ...parentEntry.anchor.snapshot,
+                          features: [...parentEntry.anchor.snapshot.features, childRecord],
+                        },
+                      },
+                    },
+                  ],
+                },
+              }
+            : h,
+        ),
+    };
+    expect(resolveGoverningSeries(unaligned, child, timePointYear(1100), calendar)).toBeNull();
   });
 });
