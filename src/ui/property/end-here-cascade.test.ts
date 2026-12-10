@@ -29,7 +29,6 @@ import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal, type MergeIdPort
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
-  INCONSISTENCY,
   manifestToProject,
   parseManifest,
   PARSE_OUTCOME,
@@ -83,14 +82,8 @@ function flat(): DomainProject {
   );
 }
 
-/**
- * `besidesPlacement`: 置き場の検出（B58）を除く。上位領域の歴史の錨の中に下位領域を書いた形を題にした
- * テスト（材料がその形）だけが渡す。
- */
-function incons(root: DomainProject, options: { readonly besidesPlacement?: boolean } = {}): string[] {
-  return checkConsistency(root, calendar)
-    .inconsistencies.filter((i) => options.besidesPlacement !== true || i.kind !== INCONSISTENCY.RecordOutsideOwnSeries)
-    .map(
+function incons(root: DomainProject): string[] {
+  return checkConsistency(root, calendar).inconsistencies.map(
     (i) => `${i.detail ?? ''}:${i.featureIds.map(String).join(',')}@${i.atTime == null ? '-' : String(i.atTime.year)}`,
   );
 }
@@ -223,13 +216,12 @@ function expectSound(
   before: DomainProject,
   done: Done,
   years: readonly number[],
-  options: { readonly besidesPlacement?: boolean } = {},
 ): void {
-  expect(incons(done.state, options)).toEqual([]);
+  expect(incons(done.state)).toEqual([]);
   expect(JSON.stringify(serialize(done.undo))).toBe(JSON.stringify(serialize(before)));
   expect(JSON.stringify(serialize(done.redo))).toBe(JSON.stringify(serialize(done.state)));
   const re = reopen(done.state);
-  expect(incons(re, options)).toEqual([]);
+  expect(incons(re)).toEqual([]);
   for (const year of years) {
     expect([...byId(re, year).keys()].sort()).toEqual([...byId(done.state, year).keys()].sort());
   }
@@ -304,22 +296,24 @@ describe('F4 下位領域を終わらせると、上位領域は下位領域が�
     expect(cascadedOf(done.plan).sort()).toEqual([`${n}@1500→2000`, `${u}@1500→2000`].sort());
   });
 
-  it('上位領域がほかの地物の錨の中に書かれている形: 連合 U の記録の中に国 N（州 A・後の年に州 R）。U は国 V も持つ', () => {
+  it('連合 U ＞ 国 N（州 A・後の年に州 R）。U は国 V も持つので、N が途中だけ空になっても U は残る', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'N');
     const r = leafTile('R', 10, 0, 10, 10, 'N', [a]);
     const v = leafTile('V', 20, 0, 10, 10, 'U', [r]);
     const s = project([
-      own('U', [
-        [0, [aggregate('U', ['N', 'V']), aggregate('N', ['A'], 'U'), v.feature], v.vertices],
-        [2000, [aggregate('U', ['N', 'V']), aggregate('N', ['A', 'R'], 'U'), v.feature], v.vertices],
+      own('U', [[0, [aggregate('U', ['N', 'V'])], []]]),
+      own('N', [
+        [0, [aggregate('N', ['A'], 'U')], []],
+        [2000, [aggregate('N', ['A', 'R'], 'U')], []],
       ]),
+      own('V', [[0, [v.feature], v.vertices]]),
       own('A', [[0, [a.feature], a.vertices]]),
       own('R', [[2000, [r.feature], r.vertices]]),
     ]);
-    expect(incons(s, { besidesPlacement: true })).toEqual([]);
+    expect(incons(s)).toEqual([]);
 
     const done = endHere(s, 'A', 1500);
-    expectSound(s, done, [1499, 1500, 1999, 2000], { besidesPlacement: true });
+    expectSound(s, done, [1499, 1500, 1999, 2000]);
     expect(childrenAt(done.state, 'N', 1499)).toEqual(['A']);
     expect(parentAt(done.state, 'N', 1700)).toBeUndefined();
     expect(childrenAt(done.state, 'U', 1700)).toEqual(['V']);
