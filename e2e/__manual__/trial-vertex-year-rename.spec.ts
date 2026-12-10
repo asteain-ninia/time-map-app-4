@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { SYNTHETIC_MOVE_IDS } from '../../src/ui/e2e/synthetic-project';
-import { committedVertices, jumpToYear, leafReport, loadSyntheticAggregateMove } from '../helpers';
+import { committedVertices, jumpControls, jumpToYear, leafReport, loadSyntheticAggregateMove } from '../helpers';
 import { recordScenario } from './recorder';
 
 /** 合成データの「西の国」の南西の隅（`buildSyntheticAggregateMoveProject` の `west0`）。 */
@@ -44,8 +44,9 @@ recordScenario('trial-vertex-year-rename', {
     await ctx.drag(corner, { x: corner.x - 60, y: corner.y + 45 }, { ms: 2000 });
 
     // 年を 1500 年へ（時刻レールの年の欄に打って［ジャンプ］）
-    await ctx.type(page.getByLabel('直接ジャンプ 年', { exact: true }), '1500');
-    await ctx.click(page.getByRole('button', { name: 'ジャンプ', exact: true }));
+    const jump = jumpControls(page);
+    await ctx.type(jump.year, '1500');
+    await ctx.click(jump.go);
     await expect(page.getByTestId('timeline-current')).toHaveText('1500年');
     await ctx.pause(800);
 
