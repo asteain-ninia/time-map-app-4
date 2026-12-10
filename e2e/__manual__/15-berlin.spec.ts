@@ -67,6 +67,7 @@ const FRG_KIND = '連邦共和国';
 const GDR = 'gdr';
 const GDR_NAME = 'ドイツ民主共和国';
 const SAAR = 'saar';
+const SAAR_NAME = 'ザール保護領';
 const WALL = 'wall';
 const WALL_NAME = 'ベルリンの壁';
 /** 録画の中で作る地物。 */
@@ -260,7 +261,7 @@ recordScenario(SAMPLE_ID, {
       inheritFromName: FRG_NAME,
     });
     await expect(status).toContainText(COMMAND_LABEL_TEXT.merge);
-    await expect(ledger.getByText('ザール保護領', { exact: true })).toHaveCount(0);
+    await expect(ledger.getByText(SAAR_NAME, { exact: true })).toHaveCount(0);
     await ctx.pause(2000);
 
     // 4. 1961 年: ベルリンへ寄って壁を見せ、1960 年へ戻って壁が無いことを見せる。
@@ -331,7 +332,7 @@ recordScenario(SAMPLE_ID, {
         .sort();
     // 1949〜1956 年: 面は 4 つで、どれも最上位。
     for (const year of [FOUNDED, SAAR_JOINS - 1]) {
-      expect(leafNames(year), `${yearText(year)}の面`).toEqual([FRG_NAME, GDR_NAME, 'ザール保護領', WEST_BERLIN.name].sort());
+      expect(leafNames(year), `${yearText(year)}の面`).toEqual([FRG_NAME, GDR_NAME, SAAR_NAME, WEST_BERLIN.name].sort());
       expect(topLevelIdsAtYear(saved, year).length, `${yearText(year)}の最上位の数`).toBe(featuresAtYear(saved, year).filter((f) => f.kind === FEATURE_KIND.Leaf).length);
     }
     // 西ベルリン: 1949 年から、輪は 1 本で頂点は打った点の数、種別は「連合国の占領地区」。
