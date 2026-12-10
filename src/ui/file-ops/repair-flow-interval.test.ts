@@ -1,8 +1,8 @@
 // 増分 7 の手直し 3 回目（再検証 #1）: 保存前の板が「このまま保存する」と勧める形を、開き直して
 // **既定の修復**（各行の先頭）で直しても、記録が全部の年から消えないことを固定する。
 //
-//   - 集約地物の開始年を前へ動かした形（B74）／後ろへ動かしてから戻した形: 子の居ない区間だけ
-//     集約地物を無くし、子の並びを揃える。子の居る年の集約地物の記録・子の記録は残る。
+//   - 集約地物の開始年を前へ動かした形（B74）: 増えた期間は編集のときに末端地物になるので、開き直しても修復を
+//     聞かれない。後ろへ動かしてから戻す形は、戻す期間に州が最上位で居るので、編集のときに断る（B74 の質問 b）。
 //   - 古いファイルの「子の居ない集約地物」「その年に居ない親を指す子」: 区間の修復が既定。
 //   - 一度も子を持たない集約地物は区間の修復では消さない（板の並びは repair-flow-no-effect.test.ts）。
 //
@@ -95,25 +95,29 @@ function changeStart(p: DomainProject, id: string, year: number): DomainProject 
 }
 
 describe('既定の修復で記録を全部の年から消さない（手直し 3 回目 1-2 / 再検証 #1）', () => {
-  it('(c) 集約地物の開始年を前へ動かした形: 子の居ない区間だけ無くし、1200 年からの連邦と州は残る', () => {
+  it('(c) 集約地物の開始年を前へ動かした形: 増えた期間は末端地物になり、開き直しても修復を聞かれない（B74）', () => {
     const edited = changeStart(federation(), 'F', 1100);
     expect(parentAt(edited, 'F', 1150)).toBeNull(); // 動かした直後は 1100 年から居る
     const done = reopenWithDefaults(edited);
-    expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
+    expect(done.outcome).toBe('clean');
     const p = done.project!;
-    expect(parentAt(p, 'F', 1150)).toBeUndefined();
+    expect(parentAt(p, 'F', 1150)).toBeNull();
+    expect(parentAt(p, 'a', 1150)).toBeUndefined();
     expect(parentAt(p, 'F', 1300)).toBeNull();
     expect(parentAt(p, 'a', 1300)).toBe('F');
     expect(parentAt(p, 'b', 1300)).toBe('F');
   });
 
-  it('(c) 後ろへ動かしてから戻した形も、連邦は全部の年から消えない', () => {
-    const edited = changeStart(changeStart(federation(), 'F', 1300), 'F', 1200);
-    const done = reopenWithDefaults(edited);
-    expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
-    const p = done.project!;
-    expect(parentAt(p, 'F', 1300)).toBeNull();
-    expect(parentAt(p, 'a', 1300)).toBe('F');
+  it('(c) 後ろへ動かした形は開き直しても修復を聞かれない。そこから戻すと、戻す期間に州が最上位で居るので断る（B74 の質問 b）', () => {
+    const later = changeStart(federation(), 'F', 1300);
+    expect(reopenWithDefaults(later).outcome).toBe('clean');
+    expect(parentAt(later, 'a', 1250)).toBeNull();
+    const own = later.histories.find((h) => h.featureId === fid('F'))!;
+    const back = createAnchorIntervalCommandForRoot(
+      later,
+      buildChangeStartIntent(fid('F') as FeatureId, own.series.entries[0]!.anchor.id, y(1200)),
+    );
+    expect(back.ok ? 'ok' : back.reason.code).toBe('leafPeriodChildrenPresent');
   });
 
   it('(b) 子の開始年を親より前へ動かしても、親が居ない区間だけ親が外れ、開き直しで修復を聞かれない', () => {

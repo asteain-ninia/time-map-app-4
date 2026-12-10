@@ -1,12 +1,13 @@
-// バグ狩り hunt8 の新 1: 合体（結合）で居なくなった上位領域 P の終わりを外すと、P は後の年に再び現れる（P を指したまま
-// 残る後の年の記録で下位領域が入る。B191 の段階 2 から、合体（結合）の確定は所属を外す歴史の錨を書かない）。確定は
-// 正しいが、確定の後の材料と画面の一番下の行が「P はその年で終わる」とだけ言い、再び現れる年を言わなかった。
+// バグ狩り hunt8 の新 1 の形: 合体（結合）で居なくなった上位領域 P の終わりを外す。P の下位領域 A・B は、合体（結合）で
+// できた集約地物の下へ移っている（P を指したまま残る後の年の記録で下位領域が入ることもある。B191 の段階 2 から、合体
+// （結合）の確定は所属を外す歴史の錨を書かない）。
 //
-// 出る入力と出ない入力の比べ: 手順 2（後の年に A・B を合体して P の下に置く）を省くと、延ばした期間の全部に
-// 下位領域が居ないので断る（noChildrenToRestore）。手順 2 があると、延ばした期間の途中（3001 年）から下位領域が
-// 入るので確定する。その確定で、編集した上位領域自身の「居なくなる区間」を、切った手順ごとに「再び現れる年なし」で
-// 数えていたのが根（`interval-edit.ts` の `editFeatureInterval`）。いまは最後の記録との差で数え、ほかの集約地物と
-// 同じ 1 本（`cascadedEndsOf`）で再び現れる年を求める。
+// B321 の直しのときは、延ばした期間の下位領域の居ない区間を切り、「P は 2500 年で終わり、3001 年から再び現れる」と
+// 言っていた（進め役の仮決定 17）。B74（所有者の答え 2026-12-10）で、延ばした期間の下位領域の居ない区間は、直前の
+// 年の下位領域を合わせた形の末端地物として続くようになった（終わって再び現れる形にはしない）。この形では、写す形の
+// 元の A・B が、その期間に合体（結合）でできた集約地物の下にまだ居て、写すとそっくり重なるので、終わりを外さずに
+// 理由を言う（`interval-edit.ts` の `editFeatureInterval` と `aggregate-leaf-period.ts`。README の B-2 の仮決定 4 を
+// 終わりの側にも当てた進め役の仮決定）。後の年に P の下へ入る記録があっても無くても同じ。
 //
 // 操作は画面と同じ確定の束ね（所属変更・結合・存続期間の編集）を通す。
 
@@ -24,16 +25,14 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
 import { buildMergeProposal, MERGE_LATER_ANCHORS, MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
+import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 
 import { createAnchorIntervalCommandForRoot, createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
-import { buildSetEndIntent, intervalSelfEndsStatus } from './property/index';
+import { buildSetEndIntent, intervalRejectionMessage } from './property/index';
 
-const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
@@ -132,49 +131,34 @@ function unend(root: DomainProject, P: FeatureId) {
   return createAnchorIntervalCommandForRoot(root, buildSetEndIntent(P, own.series.entries[0]!.anchor.id, null));
 }
 
-const summary = (cascaded: readonly { featureId: FeatureId; at: { year: number }; whole: boolean; returnsAt: { year: number } | null }[]) =>
-  cascaded.map((c) => `${String(c.featureId)}@${String(c.at.year)}${c.returnsAt === null ? '' : `→${String(c.returnsAt.year)}`}${c.whole ? '(whole)' : ''}`);
+/** 断った理由の、画面の一番下の行の文。 */
+const refusalOf = (built: ReturnType<typeof unend>): string => (built.ok ? 'ok' : intervalRejectionMessage(built.reason));
 
-describe('hunt8 の新 1: 終わりを外した上位領域が後の年に再び現れるなら、材料と画面の一番下の行がその年を言う', () => {
-  it('出ない入力: 後の年に P の下へ入る記録が無ければ、延ばした期間に戻せる下位領域が無いので断る', () => {
+const REFUSAL =
+  '存続期間を変更できません: 延ばした期間には下位領域が無いので、隣の年の下位領域を合わせた形を写した末端地物にしますが、' +
+  'その期間にはこの上位領域の下位領域がすでに地物として存在し、写した形と重なります。' +
+  'その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。';
+
+describe('hunt8 の新 1 の形（B74 の後）: 合体（結合）で居なくなった上位領域の終わりを外すと、形の元の下位領域と重なるので断る', () => {
+  it('後の年に P の下へ入る記録が無い形: 延ばした期間（2500 年から）に、A・B が合体（結合）でできた集約地物の下に居る', () => {
     const { root, P } = endedByMerge(false);
     const built = unend(root, P);
-    expect(built.ok ? 'ok' : built.reason.code).toBe('noChildrenToRestore');
+    expect(built.ok ? [] : built.reason.code === 'leafPeriodChildrenPresent' ? built.reason.featureIds.map(String).sort() : built.reason.code).toEqual(['A', 'B']);
+    expect(refusalOf(built)).toBe(REFUSAL);
   });
 
-  it('出る入力: 確定し、P は 2500 年で終わって 3001 年から再び現れる。材料も一番下の行もそう言う', () => {
-    const { root, P, N1 } = endedByMerge(true);
+  it('後の年（3001 年）に P の下へ入る記録がある形も同じく断る。延ばした期間の途中の空を、終わって再び現れる形にはしない', () => {
+    const { root, P } = endedByMerge(true);
     expect(featureByIdAt(root, Y(3001), P)).toBeUndefined();
     const built = unend(root, P);
-    if (!built.ok) throw new Error(JSON.stringify(built.reason));
-    const after = built.command.execute(root).state;
-    // 記録の動き（B191 の段階 2 の結果。変えない）: P は 1000〜2500 年と 3001 年から居て、3001 年から N1 が P の下に入る。
-    expect(featureByIdAt(after, Y(2500), P)).toBeUndefined();
-    expect(featureByIdAt(after, Y(3001), P)?.kind).toBe('aggregate');
-    expect(featureByIdAt(after, Y(3001), N1!)?.parentId).toBe(P);
-    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
-    // 材料と文が事実を言う。
-    expect(summary(built.cascaded)).toEqual([`${String(P)}@2500→3001`]);
-    expect(built.restored).toEqual([]);
-    expect(intervalSelfEndsStatus(built.cascaded, P, calendar)).toBe(
-      '2500年からは下位領域が 1 件も残らないので、この上位領域は2500年で終わり、3001年から再び現れます。',
-    );
+    expect(built.ok ? 'ok' : built.reason.code).toBe('leafPeriodChildrenPresent');
+    expect(refusalOf(built)).toBe(REFUSAL);
   });
 
-  it('空の区間が 2 つあれば区間ごとに 1 文で言い、前の区間は再び現れる年も言う（「○年で終わります」を 2 回言わない）', () => {
+  it('空の区間が 2 つになる形（3500 年に N1 を最上位へ移す）も同じく断る', () => {
     const { root: base, P, N1 } = endedByMerge(true);
-    // 3500 年に N1 を最上位へ移す: 延ばした期間のうち、P の下に下位領域が居るのは 3001〜3500 年だけになる。
     const root = reparent(base, 3500, [String(N1)], parentNone);
     const built = unend(root, P);
-    if (!built.ok) throw new Error(JSON.stringify(built.reason));
-    const after = built.command.execute(root).state;
-    expect(featureByIdAt(after, Y(3001), P)?.kind).toBe('aggregate');
-    expect(featureByIdAt(after, Y(3500), P)).toBeUndefined();
-    expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
-    expect(summary(built.cascaded)).toEqual([`${String(P)}@2500→3001`, `${String(P)}@3500`]);
-    expect(intervalSelfEndsStatus(built.cascaded, P, calendar)).toBe(
-      '2500年からは下位領域が 1 件も残らないので、この上位領域は2500年で終わり、3001年から再び現れます。' +
-        '3500年からは下位領域が 1 件も残らないので、この上位領域は3500年で終わります。',
-    );
+    expect(built.ok ? 'ok' : built.reason.code).toBe('leafPeriodChildrenPresent');
   });
 });

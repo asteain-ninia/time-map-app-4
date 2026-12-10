@@ -50,6 +50,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
+import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { hasOwnSeries, materializeOwnSeries } from './materialize';
 import { liftGuestsOf } from './own-series';
@@ -966,6 +967,12 @@ export type FeatureIntervalEditResult =
       readonly cascaded: readonly CascadedEnd[];
       /** 終わりを外す・後ろへ延ばした期間で、元の所属へ戻した直接の子（5 回目の 1-1）。 */
       readonly restored: readonly RestoredChild[];
+      /**
+       * 編集した集約地物の、延ばした期間のうち下位領域の居ない区間を末端地物にしたもの（B74。古い順）。開始年を前へ
+       * 動かした期間は区間の終わりの年の形（`source` が `following`）、終わりを外す・後ろへ延ばした期間は下位領域を
+       * 戻した後に残る区間を直前の年の形（`preceding`）で写す。
+       */
+      readonly leafPeriods: readonly LeafPeriod[];
     }
   /** `reason === null` は「自分の系列が無い」（呼び手が錨の id を添えて断る）。 */
   | { readonly ok: false; readonly reason: RejectReason | null };
@@ -1028,6 +1035,8 @@ interface CoreEdit {
   readonly restored: readonly RestoredChild[];
   /** 前の記録の終わりに続けて延ばした期間（終わりを外した・後ろへ延ばした分。開始を前へ動かした分は入らない）。 */
   readonly extended: readonly TimeInterval[];
+  /** 編集で新しく居るようになった区間（編集の前は居なくて後は居る。`extended` と、開始を前へ動かした分など）。 */
+  readonly gained: readonly TimeInterval[];
 }
 
 type CoreResult =
@@ -1135,8 +1144,7 @@ function coreEdit(
     // **一緒に切った直轄領も延ばす**（B284。裁定 2026-11-08「終わらせる前の姿に戻る」）。終わらせるときに居なく
     // なる区間で切った直轄領（上の「印のある分け残し」）は、記録が無いので `setParentWithin` では戻らない。
     // 延ばした期間のうち、下位領域（直轄領でないもの）が戻って F の下に居る区間だけ延ばす。下位領域の居ない
-    // 区間は、F が下位領域を全て失った集約地物として居なくなる区間（下の `emptyAggregateIntervals` の切り）で、
-    // 直轄領もそこでは一緒に居なくなる（終わらせるときと同じ規則）。`restored` には入れない（終わらせるときの
+    // 区間は、F が末端地物として続く区間（{@link editFeatureInterval} の B74 の段）で、直轄領はそこには居ない。`restored` には入れない（終わらせるときの
     // `promoted` と同じく、直轄領は「最上位になる・戻る下位領域」に数えない）。
     const withChildren = intersectIntervals(extended, ownChildIntervals(base, featureId, calendar), calendar);
     for (const childId of trace) {
@@ -1203,13 +1211,25 @@ function coreEdit(
       base = syncAggregateChildIds(base, [featureId], calendar, new Map([[featureId, within]]));
     }
   }
-  return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents, restored, extended } };
+  return { ok: true, value: { histories: base, promoted, lost, touchedParents: parents, restored, extended, gained } };
+}
+
+/** {@link editFeatureInterval} の任意の入力。 */
+export interface EditFeatureIntervalOptions {
+  /**
+   * 末端地物にする区間（B74）の形の採番で、記録には無いが避ける id（吸着の書き置きが指す頂点。B213）。記録の中の id は
+   * いつも避ける。
+   */
+  readonly avoidIds?: ReadonlySet<string>;
 }
 
 /**
  * 地物 `featureId` の存続期間を `op`（U09 の changeStart / setEnd / deleteAnchor、または
  * {@link endRunAt}）で編集し、所属の記録を一緒に動かす（先頭の注記）。自分の系列が無ければ
  * `reason: null`。
+ *
+ * 編集した地物が集約地物で、延ばした期間（開始を前へ動かした分も、終わりを外す・後ろへ延ばした分も）に下位領域の
+ * 居ない区間ができるなら、その区間を末端地物にする（B74。`aggregate-leaf-period.ts`。写せなければ断る）。
  *
  * そのあと、子の並びを揃えた集約地物のうち **後ろ側の子が 0 件になったもの**を、その年から
  * 終わらせる（1-1。削除・所属変更の「下位領域を全て失うので自動で消える」と同じ規則を、
@@ -1220,6 +1240,7 @@ export function editFeatureInterval(
   featureId: FeatureId,
   op: (series: AnchorSeries) => SeriesResult,
   calendar: Calendar,
+  options: EditFeatureIntervalOptions = {},
 ): FeatureIntervalEditResult {
   const first = coreEdit(histories, featureId, op, calendar);
   if (!first.ok) return first;
@@ -1253,27 +1274,30 @@ export function editFeatureInterval(
     ownAfter?.series.entries.some((e) =>
       e.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate),
     ) === true;
-  if (isAggregate && first.value.extended.length > 0) {
-    // 終わりを外す・後ろへ延ばした期間のうち、戻した子が居ない区間（延ばした期間の途中で下位領域が終わった
-    // 形の後ろ側や、後の錨で再び現れるまでの間）は、下位領域を全て失った集約地物の規則で居なくする
-    // （5 回目の 1-1）。編集の前にはこの期間に居なかったので、前の状態は見ずに延ばした期間の中だけを見る
-    // （後ろ側だけでなく途中の空も。GPT の審査 1）。延ばした期間の全部に戻せる子が居なければ、子の居ない
-    // 集約地物を作ることになるので断る。
-    const emptyParts = intersectIntervals(emptyAggregateIntervals(base, featureId, calendar), first.value.extended, calendar);
-    if (emptyParts.length > 0) {
-      if (subtractIntervals(first.value.extended, emptyParts, calendar).length === 0) {
-        return { ok: false, reason: { code: 'noChildrenToRestore' } };
-      }
-      const step = coreEdit(
-        base,
-        featureId,
-        (series) => ({ ok: true, series: cutSeries(series, featureId, emptyParts, calendar) }),
-        calendar,
-      );
-      if (step.ok) {
-        base = step.value.histories;
-        for (const p of step.value.touchedParents) queue.push(p);
-      }
+  const leafPeriods: LeafPeriod[] = [];
+  if (isAggregate && first.value.gained.length > 0) {
+    // **延ばした期間のうち下位領域の居ない区間は、隣の年の下位領域を合わせた形の末端地物にする**（B74。所有者の答え
+    // 2026-12-10）。開始年を前へ動かした分は区間の終わりの年（下位領域ができた最初の年）の形。終わりを外す・後ろへ
+    // 延ばした分は、上で下位領域を元の所属へ戻した（裁定 2026-11-08「終わらせる前の姿に戻る」を先に当てる。決めごと d）
+    // 後に残る区間だけを、その直前の年の形で写す（途中の空も。後の錨で再び現れるまでの間は、終わって再び現れる形では
+    // なく、末端地物として続く）。下位領域が居ないかは `emptyAggregateIntervals` と同じ数え方（その区間にこの集約地物を
+    // 上位領域にする地物が 1 件も居ない）。写せなければ、理由を言って編集ごと断る。
+    const empty = emptyAggregateIntervals(base, featureId, calendar);
+    const requests = [
+      ...intersectIntervals(empty, subtractIntervals(first.value.gained, first.value.extended, calendar), calendar).map(
+        (interval) => ({ interval, source: LEAF_PERIOD_SOURCE.Following }),
+      ),
+      ...intersectIntervals(empty, first.value.extended, calendar).map((interval) => ({
+        interval,
+        source: LEAF_PERIOD_SOURCE.Preceding,
+      })),
+    ].sort((a, b) => compare(a.interval.start, b.interval.start, calendar));
+    const mint = requests.length > 0 ? leafPeriodMint(base, options.avoidIds) : undefined;
+    for (const { interval, source } of requests) {
+      const made = makeAggregateLeafPeriod(base, featureId, interval, source, calendar, mint!);
+      if (!made.ok) return { ok: false, reason: made.reason };
+      base = made.histories;
+      leafPeriods.push(made.leafPeriod);
     }
   }
   if (isAggregate) queue.push(featureId);
@@ -1282,9 +1306,8 @@ export function editFeatureInterval(
     if (c.featureId !== featureId && !cutIds.includes(c.featureId)) cutIds.push(c.featureId);
   }
   // 編集した地物自身が一緒に居なくなった区間は、利用者の編集だけを当てた記録（`first`）と最後の記録の差で数える
-  // （延ばした期間の途中の空も、後ろ側の空も。ほかの集約地物と同じ {@link cascadedEndsOf} で、再び現れる年まで言う）。
-  // 直す前は切った手順ごとに「再び現れる年なし」で数えたので、延ばした期間の空の後に、P を指したまま残る記録で
-  // 下位領域が入る年（合体（結合）で終わった上位領域の終わりを外した形。hunt8 の新 1）に再び現れることを言わなかった。
+  // （ほかの集約地物と同じ {@link cascadedEndsOf} で、再び現れる年まで言う）。延ばした期間の空は上の B74 の段で
+  // 末端地物になるので、ここに入るのは、編集で後ろ側が空になって切った区間などである。
   const selfGone = subtractIntervals(
     featurePresence(first.value.histories, featureId, calendar),
     featurePresence(ended.histories, featureId, calendar),
@@ -1301,6 +1324,7 @@ export function editFeatureInterval(
       ...cascadedFromFinal(histories, ended.histories, cutIds, calendar),
     ],
     restored: first.value.restored,
+    leafPeriods,
   };
 }
 

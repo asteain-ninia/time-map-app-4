@@ -637,7 +637,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(un.result.command.undo(after).state).toBe(mid);
   });
 
-  it('延ばした期間に戻せる下位領域が居なければ断り、何も積まない', () => {
+  it('延ばした期間に戻せる下位領域が居なければ、延ばした期間は直前の年の下位領域を合わせた形の末端地物になる（B74）。取り消し 1 回で戻る', () => {
     const root = nestedRoot();
     const ended = started(root, buildEndHereIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1500)));
     if (ended.result.status !== PROCESS_STATUS.Committed) throw new Error('終わらせられなかった');
@@ -652,8 +652,20 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
       mid = r.result.state;
     }
     expect(parentAt(mid, 'A', 1500)).toBeUndefined();
-    const un = bindingOf(mid).start(buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
-    expect(un.ok).toBe(false);
-    if (!un.ok) expect(un.reason.code).toBe('noChildrenToRestore');
+    const un = started(mid, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
+    expect(un.result.status).toBe(PROCESS_STATUS.Committed);
+    if (un.result.status !== PROCESS_STATUS.Committed) return;
+    expect(un.restored).toEqual([]);
+    const after = un.result.state;
+    const kindOfP = (year: number) => {
+      const own = after.histories.find((h) => h.featureId === asFeatureId('P'))!;
+      const res = resolveAt(own.series, timePointYear(year), calendar);
+      return res.kind === 'present' ? res.entry.anchor.snapshot.features.find((f) => f.id === asFeatureId('P'))?.kind : undefined;
+    };
+    expect([kindOfP(1200), kindOfP(1600)]).toEqual(['aggregate', 'leaf']);
+    expect(parentAt(after, 'A', 1600)).toBeUndefined();
+    expect(checkBeforeSave(after, calendar)).toEqual([]);
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(un.result.command.undo(after).state).toBe(mid);
   });
 });

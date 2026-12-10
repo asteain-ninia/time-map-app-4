@@ -27,7 +27,7 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asRingId, asVertexId, type AnchorId } from '../domain/ids';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { PRE_SAVE_PROBLEM, checkBeforeSave } from '../domain/persistence/pre-save';
+import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { getCalendar } from '../domain/time/calendar';
@@ -316,18 +316,16 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
     expect([listAt(second, 'Q', 1600), listAt(second, 'Q', 1650)]).toEqual([['A', 'B', 'C', 'D'], ['A', 'B', 'C', 'D']]);
   });
 
-  it('揃えるのは一覧が入れ替わった年だけ: 開始年を前へ動かして増えた年（B74 の形）の一覧は、今までどおり書かれたまま', () => {
-    // B74（下位領域の居ない年へ集約地物の開始年を動かす形）は別の課題で、この直しでは動きを変えない。増えた 900〜1000 年の
-    // 一覧は 1000 年の写しのままで、保存の前の確認が今までどおり聞く。B74 を直したら、この期待は変わる。
+  it('揃えるのは一覧が入れ替わった年だけ: 開始年を前へ動かして増えた年（B74 の形）は末端地物になり、一覧を持たない', () => {
+    // B74（所有者の答え 2026-12-10）: 増えた 900〜1000 年は、1000 年の下位領域を合わせた形の末端地物になる。一覧を
+    // 持たないので、保存の前の確認も、開き直した後の読み込みの検査も何も言わない。1000 年からの一覧は書かれたまま。
     const root = moved();
     const after = commitInterval(root, buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1000), Y(900)));
-    expect([listAt(after, 'P', 950), actualAt(after, 'P', 950)]).toEqual([['A', 'B', 'E'], []]);
+    expect(featuresAt(after, Y(950)).find((f) => f.id === fid('P'))?.kind).toBe(FEATURE_KIND.Leaf);
+    expect([listAt(after, 'P', 950), actualAt(after, 'P', 950)]).toEqual([[], []]);
     expect([listAt(after, 'P', 1200), listAt(after, 'P', 1500)]).toEqual([['A', 'B', 'E'], ['B', 'E']]);
-    expect(checkBeforeSave(after, calendar).map((p) => [p.kind, String(p.featureId), p.atTime?.year])).toContainEqual([
-      PRE_SAVE_PROBLEM.ChildListMismatch,
-      'P',
-      900,
-    ]);
+    expect(preSaveOf(after)).toEqual([]);
+    expect(issuesOf(reopened(after))).toEqual([]);
   });
 });
 
