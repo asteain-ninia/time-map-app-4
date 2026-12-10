@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createEditProposal } from '../consistency/index';
-import { assembleDrillProposal } from '../drill/proposal';
+import { assembleDrillProposal, toEditProposal as toDrillEditProposal } from '../drill/proposal';
 import { freshIdPorts as drillIdPorts } from '../drill/fixtures';
 import { executeDrill } from '../drill/drill-geometry';
 import { FEATURE_KIND, withAttributes, withKindLabel, type Feature, type LeafFeature } from '../feature';
@@ -26,12 +26,12 @@ import { freshIdPorts as knifeIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
-import type { DomainProject } from '../persistence/index';
+import { checkConsistency, type DomainProject } from '../persistence/index';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
-import { applyEditProposal, applySplitProposal } from './apply-proposal';
+import { applyDrillProposal, applyEditProposal, applySplitProposal } from './apply-proposal';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#123456', '#654321', '#000000');
@@ -119,22 +119,22 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
     expect(featureAt(next, B191_RETURNED_YEAR, B191_CHILD)?.parentId).toBe(B191_PARENT);
   });
 
-  it('今の動き（段階 B191-3 で直す）: 分割の確定の後始末が、新しい片の所属を上位領域の居ない年だけ外し、錨が 2 本になる', () => {
-    // 確定の後始末（apply-proposal.ts の syncParentsOfNewFeatures が呼ぶ detachWhereParentAbsent。計画の W2）が、
-    // 新しい片を [1550, 1600) で最上位にし、1600 年から P の下へ戻す。D8 に合わせるには、段階 B191-3 で
-    // この外しをやめ、新しい片の錨を 1550 年の 1 本（所属は P）にする。そのときこの単体を書き換える。
+  it('上位領域が存在しない年に分割すると、新しい片の錨は 1550 年の 1 本で所属は P。P が戻る 1600 年の記録の一覧に載る（B191-3）', () => {
     const proposal = splitInAbsentYear();
     const piece = proposal.newFeatures[0]!.id;
     const next = applySplitProposal(b191Root(), toEditProposal(proposal, ABSENT), calendar);
-    // 片は 1550 年に居て、所属が無い（`?.parentId` だけでは、片がその年に居ない形と見分けられない）。
+    // 片は 1550 年に居て、記録の所属は P（読む側では、その年は最上位）。
     const inAbsentYear = featureAt(next, B191_ABSENT_YEAR, piece);
     expect(inAbsentYear).toBeDefined();
-    expect(inAbsentYear?.parentId).toBeUndefined();
+    expect(inAbsentYear?.parentId).toBe(B191_PARENT);
+    expect(featureAt(next, B191_ABSENT_YEAR, B191_PARENT)).toBeUndefined();
     expect(featureAt(next, B191_RETURNED_YEAR, piece)?.parentId).toBe(B191_PARENT);
     expect(next.histories.find((h) => h.featureId === piece)?.series.entries.map((e) => e.start.year)).toEqual([
       B191_ABSENT_YEAR,
-      1600,
     ]);
+    const parentReturned = featureAt(next, B191_RETURNED_YEAR, B191_PARENT);
+    expect(parentReturned?.kind === FEATURE_KIND.Aggregate ? parentReturned.childIds : []).toContain(piece);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
   });
 
   it('上位領域が存在しない年に穴をあけると、新しい地物の提案は生の所属 P を写す', () => {
@@ -155,5 +155,16 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
     });
     expect(proposal.inheritedParentId).toBe(B191_PARENT);
     expect(proposal.newFeature.parentId).toBe(B191_PARENT);
+
+    // 確定しても、新しい地物の錨は 1550 年の 1 本で所属は P（B191-3）。P が戻る年の一覧に載り、検査は何も言わない。
+    const next = applyDrillProposal(b191Root(), toDrillEditProposal(proposal, ABSENT), calendar);
+    const id = proposal.newFeature.id;
+    expect(featureAt(next, B191_ABSENT_YEAR, id)?.parentId).toBe(B191_PARENT);
+    expect(next.histories.find((h) => h.featureId === id)?.series.entries.map((e) => e.start.year)).toEqual([
+      B191_ABSENT_YEAR,
+    ]);
+    const parentReturned = featureAt(next, B191_RETURNED_YEAR, B191_PARENT);
+    expect(parentReturned?.kind === FEATURE_KIND.Aggregate ? parentReturned.childIds : []).toContain(id);
+    expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
   });
 });

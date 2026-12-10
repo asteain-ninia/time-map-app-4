@@ -643,10 +643,9 @@ export function applySplitProposal(
  * 新しい地物の年で割れる。錨の中に別の下位領域が書かれたままだと、その形が割った錨にも写り、後でその下位領域の
  * 形を前の年で変えたとき、変えた形が割った年で止まって元の形に戻る（GPT の審査 1 回目）。
  *
- * 新しい地物は元の地物と一緒に終わる（B77）が、上位領域が元の地物より先に終わる（元の地物は上位領域の終わりから
- * 最上位で続く）と、その年から居ない上位領域を指す（読み込みの検査の「上位領域が居ない」）。揃える前に、追加の
- * 後始末と同じく、上位領域が居ない区間だけ所属を外して最上位にする（{@link detachWhereParentAbsent}）。形は何も
- * 変えない。純粋。
+ * 新しい地物は元の地物の生の所属を写す（計画の D8）。上位領域が存在しない年の新しい地物は、その年は読む側で
+ * 最上位と読み（B191）、上位領域が戻る年からその下位領域と読む（戻る年の記録の子の並びにも、この揃えで載る）。
+ * 所属を外す歴史の錨は書かない。形は何も変えない。純粋。
  */
 function syncParentsOfNewFeatures(
   root: DomainProject,
@@ -662,11 +661,6 @@ function syncParentsOfNewFeatures(
     [...parentIds].flatMap((id) => residentFeatureIds(histories, id)),
     calendar,
   ).histories;
-  histories = detachWhereParentAbsent(
-    histories,
-    newFeatures.map((f) => f.id),
-    calendar,
-  );
   let current = histories === root.histories ? root : withHistories(root, histories);
   for (const parentId of parentIds) current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
   return current;
