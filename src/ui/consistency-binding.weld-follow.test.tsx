@@ -353,6 +353,8 @@ describe('前から居る面を板で削っても、元から共有していた�
   const F = face('F', [['f0', 0, 0], ['q', 10, 0], ['v', 10, 5], ['p', 10, 10], ['f1', 0, 10]]);
   const N = face('N', [['q', 10, 0], ['n1', 20, 0], ['n2', 20, 10], ['p', 10, 10], ['v', 10, 5]]);
   // 庚（P）: 3000 年に N の角 p と q へ吸着して、N の中へ突き出す三角。板で P を優先にし、N を削る（N から v が落ちる）。
+  // P の辺 q–p は v を通るので、追加の確定が v を P の輪へ入れる（B324 の C-3）。N が v を落とした後も、v は F と P の
+  // 共有頂点で、F の辺の途中にも P の辺の途中にも乗らない。
   const P = face('P', [['p', 10, 10], ['y', 13, 5], ['q', 10, 0]]);
   // 辛（Z）: 2000 年に F の左下の隅（v から遠い所）に重なる四角。板で Z を優先にし、F を削る。
   const Zc = face('Z', [['z0', -5, -5], ['z1', 3, -5], ['z2', 3, 3], ['z3', -5, 3]]);
@@ -368,6 +370,7 @@ describe('前から居る面を板で削っても、元から共有していた�
 
     expect(startsOf(forward, 'F')).toEqual([0, 2000]);
     expect(citedAt(forward, 'F', 3000)).toContain('v@10,5');
+    expect(citedAt(forward, 'P', 3000)).toEqual(['p@10,10', 'y@13,5', 'q@10,0', 'v@10,5']);
     for (const year of [2000, 3000]) expect(overlapsAt(forward, year)).toEqual([]);
     expect(issuesAfterReload(forward)).toEqual([]);
     expect(recordOf(forward)).toEqual(recordOf(reverse));
@@ -406,6 +409,7 @@ describe('前から居る面を板で削っても、元から共有していた�
     expect(startsOf(after, 'F')).toEqual([0, 2000, 3500]);
     expect(citedAt(after, 'F', 3000)).toContain('v@10,5');
     expect(citedAt(after, 'F', 3500)).toContain('v@10,5');
+    expect(citedAt(after, 'P', 3500)).toContain('v@10,5');
     for (const year of [2000, 3000, 3500]) expect(overlapsAt(after, year)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
   });
