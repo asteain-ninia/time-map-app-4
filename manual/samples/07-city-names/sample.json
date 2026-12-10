@@ -1,0 +1,70 @@
+{
+  "id": "07-city-names",
+  "title": "都市の名前の移り変わり（ビザンティオンとサンクトペテルブルク）",
+  "projectName": "見本 07 都市の名前",
+  "timeline": { "min": -700, "max": 2000 },
+  "sources": { "places": "ne_10m_populated_places_simple" },
+  "features": [
+    {
+      "kind": "point",
+      "id": "byzantion",
+      "name": "ビザンティオン",
+      "kindLabel": "都市",
+      "from": -667,
+      "at": { "source": "places", "where": { "name": "Istanbul", "adm0_a3": "TUR" } }
+    },
+    {
+      "kind": "point",
+      "id": "st-petersburg",
+      "name": "サンクトペテルブルク",
+      "kindLabel": "都市",
+      "from": 1703,
+      "at": { "source": "places", "where": { "name": "St.  Petersburg", "adm0_a3": "RUS" } }
+    }
+  ],
+  "references": [
+    {
+      "claim": "ビザンティオンの建設は紀元前 667 年とされる（ヘロドトスによる伝承の年）",
+      "source": "Wikipedia 英語版「Byzantium」: \"The date is usually given as 667 BC on the authority of Herodotus, who states the city was founded 17 years after Chalcedon.\"",
+      "url": "https://en.wikipedia.org/wiki/Byzantium"
+    },
+    {
+      "claim": "330 年にコンスタンティヌス帝が都として奉献した（初めの名は「新しいローマ」）",
+      "source": "Wikipedia 英語版「Constantinople」: \"Constantinople was built over six years and ceremonially consecrated on 11 May 330.\"、\"When Constantine transferred the capital of the empire to his newly refounded city in 330, he initially designated it \"New Rome\"\"",
+      "url": "https://en.wikipedia.org/wiki/Constantinople"
+    },
+    {
+      "claim": "オスマン帝国の時代は、イスタンブール、または改まった言い方でコスタンティニイェと呼ばれた",
+      "source": "Wikipedia 英語版「Constantinople」: \"During the Ottoman era, the city was referred to either as Istanbul or, in more elevated registers, as Kostantiniyye\"",
+      "url": "https://en.wikipedia.org/wiki/Constantinople"
+    },
+    {
+      "claim": "1930-03-28 に正式な名前がイスタンブールになった",
+      "source": "Wikipedia 英語版「Istanbul」: \"The name Constantinople, which remained in use for 1600 years, was officially changed as İstanbul on 28 March 1930\"",
+      "url": "https://en.wikipedia.org/wiki/Istanbul"
+    },
+    {
+      "claim": "サンクトペテルブルクは 1703 年に建設された",
+      "source": "Wikipedia 英語版「Saint Petersburg」: \"The city was founded by Tsar Peter the Great on 27 May 1703 on the site of a captured Swedish fortress, and was named after the apostle Saint Peter.\"",
+      "url": "https://en.wikipedia.org/wiki/Saint_Petersburg"
+    },
+    {
+      "claim": "1914〜1924 年はペトログラード、1924〜1991 年はレニングラード",
+      "source": "Wikipedia 英語版「Saint Petersburg」: \"The city was named Petrograd (Петроград) from 1914 to 1924 and Leningrad (Ленинград) from 1924 to 1991\"",
+      "url": "https://en.wikipedia.org/wiki/Saint_Petersburg"
+    },
+    {
+      "claim": "1991 年に元の名前サンクトペテルブルクに戻った",
+      "source": "Wikipedia 英語版「Saint Petersburg」: \"On 6 September 1991, the original name, Sankt-Peterburg, was returned by a citywide referendum.\"",
+      "url": "https://en.wikipedia.org/wiki/Saint_Petersburg"
+    }
+  ],
+  "notes": [
+    "点の座標は今の Natural Earth の都市の点（Istanbul と St.  Petersburg。サンクトペテルブルクは同じ名前の米国の都市と分けるため、国の欄も条件にした）。",
+    "アプリの年は 0 年がある数え方で、-667 は画面に「紀元前 667 年」と出る（出典の \"667 BC\" と同じ文字）。0 年の無い歴史の数え方とは 1 年ずれるが、見本では画面の文字を出典に合わせた。",
+    "330 年に付いた名前は初め「新しいローマ」で、コンスタンティノープル（コンスタンティヌスの町）が通り名として定着した。見本では 330 年からコンスタンティノープルにした。",
+    "オスマン帝国の時代（1453〜1922 年）の改まった呼び名コスタンティニイェはコンスタンティノープルのアラビア語の形なので、見本では 1930 年までコンスタンティノープルのまま続けた（単純にした）。",
+    "1453 年のオスマン帝国の征服や国の移り変わりは、この見本では扱わない（点の名前だけを見る）。",
+    "サンクトペテルブルクの名前が戻った日は、同じ記事の中に 1991-09-06 と 1991-10-01 の 2 通りがある。年はどちらも 1991 年なので見本には響かない。"
+  ]
+}
