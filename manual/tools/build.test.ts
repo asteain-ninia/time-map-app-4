@@ -145,6 +145,35 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
   });
 
+  it('1 つの元が選んだ地物が 2 つ以上なら地物ごとに和を取り、穴に入った地物で穴を埋める', () => {
+    const c = collection(polygonFeature('A', [square(0, 0, 10, 10), square(4, 4, 6, 6)]), polygonFeature('H', [square(4, 4, 6, 6)]), polygonFeature('B', [square(10, 0, 20, 10)]));
+    const d = def([{ kind: 'area', id: 'u', name: '和', from: 1950, parts: [{ source: 's', where: { NAME: ['A', 'H', 'B'] } }] }]);
+    const { project, log } = buildSampleProject(d, { s: c });
+    const { feature } = leaf(project, 'u');
+    expect(feature.shape.rings.length).toBe(1);
+    expect(log.unioned).toEqual(['u']);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+  });
+
+  it('線情報の経路を元データの線（LineString）から取り、1 つに絞れない元は断る', () => {
+    const c = collection(
+      ...TWO.features,
+      { type: 'Feature', properties: { NAME: 'W' }, geometry: { type: 'LineString', coordinates: [[1, 1], [2, 2], [3, 1]] } },
+      { type: 'Feature', properties: { NAME: 'X' }, geometry: { type: 'LineString', coordinates: [[1, 1], [2, 2]] } },
+      { type: 'Feature', properties: { NAME: 'X' }, geometry: { type: 'LineString', coordinates: [[3, 3], [4, 4]] } },
+    );
+    const d = def([
+      area('a', ['A']),
+      { kind: 'line', id: 'w', name: '壁', from: 1950, path: { source: 's', where: { NAME: 'W' } } },
+    ]);
+    const { project } = buildSampleProject(d, { s: c });
+    const line = project.histories.find((h) => h.featureId === 'w')!.series.entries[0]!.anchor.snapshot.features[0]!;
+    expect(line.kind === FEATURE_KIND.Line && line.vertexIds.length).toBe(3);
+    expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
+    const twice = def([area('a', ['A']), { kind: 'line', id: 'x', name: '線', from: 1950, path: { source: 's', where: { NAME: 'X' } } }]);
+    expect(() => buildSampleProject(twice, { s: c })).toThrow(/1 つに絞れない/);
+  });
+
   it('終わりの年（to）を歴史の錨の終わりにし、読み直しても食い違い 0', () => {
     const d = def([
       { kind: 'aggregate', id: 'u', name: '連邦', from: 1950, to: 1960 },

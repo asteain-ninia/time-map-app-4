@@ -65,8 +65,11 @@ const lineSchema = z
   .object({
     kind: z.literal('line'),
     ...common,
-    /** 経度・緯度の列。経度は連続の値で書く（170 → 190 は日付変更線をまたいで東へ 20 度）。 */
-    path: z.array(lonLat).min(2),
+    /**
+     * 経度・緯度の列（経度は連続の値で書く。170 → 190 は日付変更線をまたいで東へ 20 度）か、元データの線
+     * （LineString の地物。1 つに絞れること）。
+     */
+    path: z.union([z.array(lonLat).min(2), partSchema]),
     /** 辺をこの度数以下に刻む（緯線など、まっすぐ描きたい長い辺）。 */
     stepDeg: z.number().positive().optional(),
   })
@@ -117,7 +120,14 @@ export const sampleDefinitionSchema = z
           ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i, 'parent'], message: `上位領域 ${f.parent} は集約地物の id で` });
         }
       }
-      const parts = f.kind === 'area' ? f.parts : f.kind === 'point' && !Array.isArray(f.at) ? [f.at] : [];
+      const parts =
+        f.kind === 'area'
+          ? f.parts
+          : f.kind === 'point' && !Array.isArray(f.at)
+            ? [f.at]
+            : f.kind === 'line' && !Array.isArray(f.path)
+              ? [f.path]
+              : [];
       for (const p of parts) {
         if (!(p.source in d.sources)) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i], message: `sources に別名 ${p.source} が無い` });

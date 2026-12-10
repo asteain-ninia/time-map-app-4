@@ -54,6 +54,8 @@ export const DATASETS = {
    * を重ね合わせて写した中立地帯から組んだ。作り方は `neutral-zone.py`。
    */
   kuwait_neutral_zone_1922: tracked('kuwait-neutral-zone-1922.geojson', '536257356b065bd541ecaa11829fb92572266b91f07781117d1403c3f105484c'),
+  /** 見本 15 のベルリンの壁の線（ベルリン州の 1989 年の壁の位置から。作り方は `berlin-wall.py`）。 */
+  berlin_wall_1989: tracked('berlin-wall-1989.geojson', '78e2c721ffa37069164c849df648e144710d4edf6e8dabe3e6d57e776e684071'),
 } as const satisfies Record<string, SourceDataset>;
 
 export type DatasetKey = keyof typeof DATASETS;

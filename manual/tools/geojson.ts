@@ -15,6 +15,7 @@ export type GeoJsonGeometry =
   | { readonly type: 'Point'; readonly coordinates: readonly number[] }
   | { readonly type: 'Polygon'; readonly coordinates: readonly (readonly (readonly number[])[])[] }
   | { readonly type: 'MultiPolygon'; readonly coordinates: readonly (readonly (readonly (readonly number[])[])[])[] }
+  | { readonly type: 'LineString'; readonly coordinates: readonly (readonly number[])[] }
   | { readonly type: string; readonly coordinates?: unknown };
 
 export interface GeoJsonCollection {
@@ -92,4 +93,15 @@ export function pointOf(feature: GeoJsonFeature, label: string): readonly [numbe
   const [lon, lat] = g.coordinates as readonly number[];
   if (typeof lon !== 'number' || typeof lat !== 'number') throw new Error(`${label}: 座標が数でない`);
   return [lon, lat];
+}
+
+/** 線の地物（LineString）の経度・緯度の列。線でなければ例外。 */
+export function lineOf(feature: GeoJsonFeature, label: string): (readonly [number, number])[] {
+  const g = feature.geometry;
+  if (g === null || g.type !== 'LineString') throw new Error(`${label}: 線ではない`);
+  return (g.coordinates as readonly (readonly number[])[]).map((c) => {
+    const [lon, lat] = c;
+    if (typeof lon !== 'number' || typeof lat !== 'number') throw new Error(`${label}: 座標が数でない`);
+    return [lon, lat] as const;
+  });
 }

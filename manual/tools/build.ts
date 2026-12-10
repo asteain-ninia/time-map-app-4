@@ -61,7 +61,7 @@ import { REPLACED_BASEMAP_SOURCE } from '../../src/ui/file-ops/basemap-replace';
 import { buildEmptyProject } from '../../src/ui/file-ops/save-context';
 
 import type { SampleDefinition, SampleFeature, SamplePart } from './definition';
-import { pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, type LonLatPolygon } from './geojson';
+import { lineOf, pointOf, polygonsOf, selectFeatures, type GeoJsonCollection, type LonLatPolygon } from './geojson';
 
 /**
  * 全周する輪（南極大陸のように、1 本の輪が経度 -180 と +180 の両方に頂点を持つ形）で、+180 の頂点を西へ
@@ -123,13 +123,13 @@ function dropRepeats(mp: GeoMultiPolygon): GeoMultiPolygon {
  */
 function areaGeometry(feature: Extract<SampleFeature, { kind: 'area' }>, collections: Collections, log: BuildLog): GeoMultiPolygon {
   const label = `${feature.id}（${feature.name}）`;
-  const groups: LonLatPolygon[][] = feature.parts.map((part) =>
-    omitPolygons(
-      selectFeatures(collectionOf(collections, part), part).flatMap((f) => polygonsOf(f, label)),
-      part,
-      label,
-    ),
-  );
+  // 1 つの元が地物を 2 つ以上選んだとき（where の値の配列）は、地物ごとに和を取る（隣り合う州の境や、州の穴に
+  // 入った州を消すため）。omit は元が選んだ多角形の全部に当てる。
+  const groups: LonLatPolygon[][] = feature.parts.flatMap((part) => {
+    const perFeature = selectFeatures(collectionOf(collections, part), part).map((f) => polygonsOf(f, label));
+    const kept = new Set(omitPolygons(perFeature.flat(), part, label));
+    return perFeature.map((polys) => polys.filter((p) => kept.has(p))).filter((polys) => polys.length > 0);
+  });
   const all = groups.flat();
   const touchesPlus = all.some((p) => polygonLons(p).includes(180) && !polygonLons(p).includes(-180));
   const touchesMinus = all.some((p) => polygonLons(p).includes(-180) && !polygonLons(p).includes(180));
@@ -202,11 +202,20 @@ function collectionOf(collections: Collections, part: SamplePart): GeoJsonCollec
   return c;
 }
 
-/** 線の経路を刻み、目盛りに揃える。辺は `stepDeg` 以下、かつ経度差 180 度未満にする。 */
-function linePath(feature: Extract<SampleFeature, { kind: 'line' }>): WorldCoordinate[] {
+/** 線の経路（書いた点の列か、元データの線）を刻み、目盛りに揃える。辺は `stepDeg` 以下、かつ経度差 180 度未満にする。 */
+function linePath(feature: Extract<SampleFeature, { kind: 'line' }>, collections: Collections): WorldCoordinate[] {
   const step = Math.min(feature.stepDeg ?? Number.POSITIVE_INFINITY, LONG_EDGE_FILL_STEP_DEG);
   const out: WorldCoordinate[] = [];
-  const pts = feature.path.map(toCoord);
+  let lonLats: readonly (readonly [number, number])[];
+  if (Array.isArray(feature.path)) {
+    lonLats = feature.path as readonly (readonly [number, number])[];
+  } else {
+    const part = feature.path as SamplePart;
+    const hits = selectFeatures(collectionOf(collections, part), part);
+    if (hits.length !== 1) throw new SampleBuildError(`${feature.id}: 元の線が 1 つに絞れない（${hits.length} 件）`);
+    lonLats = lineOf(hits[0]!, feature.id);
+  }
+  const pts = lonLats.map(toCoord);
   pts.forEach((a, i) => {
     out.push(a);
     const b = pts[i + 1];
@@ -315,7 +324,7 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
         break;
       }
       case 'line': {
-        const path = linePath(f);
+        const path = linePath(f, collections);
         const seen = new Set<VertexId>();
         const vids: VertexId[] = [];
         for (const c of path) {
