@@ -566,6 +566,61 @@ describe('形 6 の続き: 結果地物（集約地物）の下位領域が後�
   });
 });
 
+describe('結果地物に終わりがある（B77。結合の主体が全部ある年までに終わる）', () => {
+  it('A・B が 3400 年で終わる末端地物 → 結果地物は 3400 年に終わり、P はその年から元の末端地物に戻る（所属変更と同じ）', () => {
+    const before = project([
+      hist('A', [[0, 3400, [a.feature], a.vertices]]),
+      hist('B', [[0, 3400, [b.feature], b.vertices]]),
+      hist('P', [[0, null, [p.feature], p.vertices]]),
+    ]);
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
+    expect(at(after, 3399, 'RES1')).toBeDefined();
+    expect(at(after, 3400, 'RES1')).toBeUndefined();
+    const oracle = reparentAt(
+      project([...before.histories.filter((h) => !['A', 'B'].includes(String(h.featureId))), hist('AB', [[0, 3400, [ab.feature], ab.vertices]])]),
+      3000,
+      ['AB'],
+      'P',
+    );
+    expect(inconsistenciesOf(oracle)).toEqual([]);
+    expect(summary(after, years, 'P', 'RES1')).toEqual(summary(oracle, years, 'P', 'AB'));
+    for (const y of [3400, 3600, 4000]) {
+      expect(kindAt(after, y, 'P')).toBe('leaf');
+      expect(directDomainsAt(after, y, 'P')).toEqual([]);
+    }
+  });
+
+  it('A は 3400 年、B は 3600 年で終わる → 結果地物は遅いほうの 3600 年まで居て、P は 3600 年から末端地物に戻る', () => {
+    const before = project([
+      hist('A', [[0, 3400, [a.feature], a.vertices]]),
+      hist('B', [[0, 3600, [b.feature], b.vertices]]),
+      hist('P', [[0, null, [p.feature], p.vertices]]),
+    ]);
+    const after = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P'))));
+    expect(kindAt(after, 3500, 'P')).toBe('aggregate');
+    expect(parentAt(after, 3500, 'RES1')).toBe('P');
+    expect(kindAt(after, 3600, 'P')).toBe('leaf');
+    expect(directDomainsAt(after, 3600, 'P')).toEqual([]);
+  });
+
+  it('B250 の形で、結果地物が置き場の末端へ戻る年より前に終わる → 置き場は作り替えない', () => {
+    const tiles = ['A', 'B', 'C', 'D'].map((id, i) => leafTile(id, i * 10, 0, 10, 10));
+    const root0 = project(
+      tiles.map((tile) => {
+        const id = String(tile.feature.id);
+        return hist(id, [[0, id === 'A' ? 3000 : id === 'C' || id === 'D' ? 2500 : null, [tile.feature], tile.vertices]]);
+      }),
+    );
+    const root = reparentAt(root0, 1000, ['A'], 'B');
+    const ddBefore = allDirectDomainIds(root);
+    const after = expectSound(root, commitMerge(root, 1500, ['C', 'D'], parentExisting(fid('B'))));
+    expect(at(after, 2500, 'RES1')).toBeUndefined();
+    expect(kindAt(after, 3000, 'B')).toBe('leaf');
+    expect(allDirectDomainIds(after)).toEqual(ddBefore);
+  });
+});
+
 describe('形 7: 結合で消える地物に後の年の錨があり（B218）、置き場に末端地物を選ぶ', () => {
   /** 国 N（州 n1・n2）が 3500 年からの錨（名前を変えた）を持つ。 */
   function nWithLater(): DomainProject {
