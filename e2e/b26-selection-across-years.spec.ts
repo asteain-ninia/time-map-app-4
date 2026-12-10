@@ -83,7 +83,7 @@ test.describe('B26 — 年を動かしても選択を保つ', () => {
     }
   });
 
-  test('自分の年表を持たない集約地物の下位領域: 存在しない年でも「見つかりません」と言わない', async () => {
+  test('集約地物の下位領域: 存在しない年でも「見つかりません」と言わない', async () => {
     const { app, page } = await launchApp();
     try {
       await loadSyntheticNested(page, 2, [1000, 1200]);

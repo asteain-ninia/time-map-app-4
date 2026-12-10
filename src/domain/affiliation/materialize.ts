@@ -68,8 +68,8 @@ function endOfCopy(hit: Occurrence, next: Occurrence | undefined, calendar: Cale
 }
 
 /**
- * `featureIds` のうち自分の系列を持たないものについて、居候先の錨から全部の年の
- * 記録を選り分けて自分の系列を起こし、居候先の錨からは外す（FR-54〜FR-59 の
+ * `featureIds` のうち自分の系列を持たないものについて、記録が載っているほかの地物の錨から全部の年の
+ * 記録を選り分けて自分の系列を起こし、写し元の錨からは外す（FR-54〜FR-59 の
  * carry-forward の意味が保たれるよう、年の区切りは写し元をそのまま写す）。
  *
  * - 頂点は写し元の錨から「その地物が参照する分だけ」を持って行く（単一真実源の剪定）。
@@ -92,7 +92,7 @@ export function materializeOwnSeries(
   }
   if (wanted.length === 0) return { histories, materializedIds: [] };
 
-  // 1 度の走査で全対象の居候先を集める（歴史 × 錨 × 地物の三重走査を 1 回で済ませる）。
+  // 1 度の走査で全対象の写し元を集める（歴史 × 錨 × 地物の三重走査を 1 回で済ませる）。
   const occurrences = new Map<FeatureId, Occurrence[]>();
   for (const id of wanted) occurrences.set(id, []);
   histories.forEach((history, historyIndex) => {
@@ -100,7 +100,7 @@ export function materializeOwnSeries(
       for (const f of entry.anchor.snapshot.features) {
         const slot = occurrences.get(f.id);
         if (slot === undefined) continue;
-        if (f.id === history.featureId) continue; // 持ち主自身は居候ではない
+        if (f.id === history.featureId) continue; // 持ち主自身は写す対象ではない
         slot.push({
           historyIndex,
           entryIndex,

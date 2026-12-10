@@ -123,7 +123,7 @@ describe('効かない方法を既定にしない（B79）', () => {
     expect(defaultRepairChoices(rows).get(0)).toBe(REPAIR_OPTION.KeepEmptyAggregate);
   });
 
-  it('子の居た年があるが自分の系列を持たない（居候の）集約地物の行では、除外は最後に残る（裁定の外）', () => {
+  it('子の居た年があるが、ほかの地物の歴史の錨の中にだけ書かれた集約地物の行では、除外は最後に残る（揃っていないファイル。裁定の外）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'R');
     const p = project([
       {

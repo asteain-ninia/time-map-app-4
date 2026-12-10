@@ -597,7 +597,7 @@ export function mergeIntervals(intervals: readonly TimeInterval[], calendar: Cal
   return out;
 }
 
-/** 全部の系列のどこかで `featureId` が居る区間（自分の系列でも、居候先の錨でも）。 */
+/** 全部の系列のどこかで `featureId` が居る区間（どの系列に書かれた記録も数える。揃った記録では自分の系列だけ）。 */
 export function featurePresence(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
@@ -657,7 +657,7 @@ interface ChildRun {
 
 /**
  * 集約地物 `aggId`（自分の系列を持つ）の、途切れずに続く記録ごとの「子が居るか」の区切り。
- * 子は、その時刻に居て親が `aggId` である地物（自分の系列でも、居候でも）。
+ * 子は、その時刻に居て親が `aggId` である地物（どの系列に書かれた記録も数える）。
  *
  * 続きは **集約地物として居る記録** だけで数える。同じ地物が形を持つ末端として居る記録（末端へ地物を移した
  * 後、その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）は、子が居なくて当たり前なので、
@@ -921,7 +921,7 @@ export function cutDirectDomainWithin(
     : histories.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
 }
 
-/** `parentId` を上位領域にしている、**直轄領でない**地物が居る区間（自分の系列でも居候でも。古い順・重ならない）。 */
+/** `parentId` を上位領域にしている、**直轄領でない**地物が居る区間（どの系列に書かれた記録も数える。古い順・重ならない）。 */
 function ownChildIntervals(
   histories: readonly FeatureHistory[],
   parentId: FeatureId,
