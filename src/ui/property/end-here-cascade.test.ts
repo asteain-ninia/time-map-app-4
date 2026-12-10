@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
-import { planEnding } from '../../domain/affiliation/interval-edit';
+import { planEnding, type CascadedEnd } from '../../domain/affiliation/interval-edit';
 import { planAffiliationTargets } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createAnchorEntry } from '../../domain/anchor-series';
@@ -44,7 +44,8 @@ import type { Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveIntervalBinding, createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 
-import { buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
+import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './end-here-impact';
+import { buildChangeStartIntent, buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './interval-edit';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -178,7 +179,10 @@ function merge(root: DomainProject, year: number, targets: readonly string[], de
 }
 
 /** 存続期間の欄の操作を画面と同じ入口（`createLiveIntervalBinding.start`）で確定する。 */
-function live(root: DomainProject, intent: Parameters<ReturnType<typeof createLiveIntervalBinding>['start']>[0]): Done {
+function live(
+  root: DomainProject,
+  intent: Parameters<ReturnType<typeof createLiveIntervalBinding>['start']>[0],
+): Done & { readonly cascaded: readonly CascadedEnd[] } {
   let n = 0;
   const begun = createLiveIntervalBinding({
     getRoot: () => root,
@@ -186,7 +190,7 @@ function live(root: DomainProject, intent: Parameters<ReturnType<typeof createLi
     nextRingId: () => asRingId(`ir${String((n += 1))}`),
   }).start(intent);
   if (!begun.ok) throw new Error(`断られた: ${JSON.stringify(begun.reason)}`);
-  return undoRedo(begun.result as Parameters<typeof undoRedo>[0]);
+  return { ...undoRedo(begun.result as Parameters<typeof undoRedo>[0]), cascaded: begun.cascaded };
 }
 
 /** 「この年に終わったことにする」（画面の入口の断りも通す）。押す前の板の材料（`planEnding`）も返す。 */
@@ -221,10 +225,17 @@ function expectSound(before: DomainProject, done: Done, years: readonly number[]
 }
 
 /** 押す前の板の材料の「一緒に終わるもの」（id@年→戻る年）。 */
-function cascadedOf(plan: ReturnType<typeof planEnding>): string[] {
+function cascadedOf(plan: ReturnType<typeof planEnding> | { readonly cascaded: readonly CascadedEnd[] }): string[] {
   return (plan?.cascaded ?? []).map(
-    (c) => `${String(c.featureId)}@${String(c.at.year)}${c.returnsAt == null ? '' : `→${String(c.returnsAt.year)}`}${c.whole ? '(whole)' : ''}`,
+    (c) =>
+      `${String(c.featureId)}@${String(c.at.year)}${c.returnsAt == null ? '' : `→${String(c.returnsAt.year)}`}${c.returnsAsLeaf ? '(leaf)' : ''}${c.whole ? '(whole)' : ''}`,
   );
+}
+
+/** 押す前のダイアログの「一緒に終わるもの」の行と、確定した後の画面の一番下の行（画面と同じ 1 本で組む）。 */
+function noticeOf(root: DomainProject, cascaded: readonly CascadedEnd[]): { readonly lines: readonly string[]; readonly status: string } {
+  const impacts = cascadedImpactsFrom(cascaded, (id, at) => byId(root, at.year).get(String(id))?.attributes.name ?? '');
+  return { lines: cascadedImpactLines(impacts), status: cascadedDoneStatus(impacts) };
 }
 
 /** 所属変更で新しく作った集約地物（最上位の面 A〜F でないもの）。 */
@@ -389,6 +400,78 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     expect(parentAt(done.state, 'A', 1500)).toBe(n);
     expect(parentAt(done.state, u, 1500)).toBeUndefined();
     expect(parentAt(done.state, n, 1500)).toBeNull();
+  });
+});
+
+// --- F4 の審査（GPT の 1 回目）: 一緒に終わるものの一覧を、全部の処理が終わった後の記録から組む --------------
+
+describe('F4 の審査: 一緒に終わる上位領域の一覧と文は、確定の後の記録と合う', () => {
+  it('指摘 1: U ＞ N ＞ A（A は 1000 年から）。2000 年に A を U の直下へ移し、A の 1000 年の錨の開始を 2000 年にする。U は「記録ごと無くなる」だけを言い、「再び現れる」は言わない', () => {
+    const a = leafTile('A', 0, 0, 10, 10);
+    let s = project([own('A', [[1000, [a.feature], a.vertices]])]);
+    s = reparent(s, 1000, ['A'], parentCreate({ name: 'N' }, parentCreate({ name: 'U' }, parentNone)));
+    const n = idOf(s, 1000, (f) => f.kind === 'aggregate' && f.parentId !== undefined);
+    const u = idOf(s, 1000, (f) => f.kind === 'aggregate' && f.parentId === undefined);
+    s = reparent(s, 2000, ['A'], parentExisting(fid(u)));
+    expect(incons(s)).toEqual([]);
+    const entry = s.histories.find((h) => h.featureId === fid('A'))?.series.entries.find((e) => e.start.year === 1000);
+    if (entry === undefined) throw new Error('A の 1000 年の錨が無い');
+
+    const done = live(s, buildChangeStartIntent(fid('A'), entry.anchor.id, Y(2000)));
+    expectSound(s, done, [1000, 2000]);
+    expect(parentAt(done.state, u, 2000)).toBeUndefined();
+    expect(cascadedOf(done).sort()).toEqual([`${n}@1000(whole)`, `${u}@1000(whole)`].sort());
+    const { lines, status } = noticeOf(s, done.cascaded);
+    expect(lines.some((l) => l.includes('再び現れます'))).toBe(false);
+    expect(status).not.toContain('再び現れます');
+  });
+
+  it('指摘 2: N に A・B。B は 1700 年に終わり、C が 1800 年に入る。A を 1500 年で終わらせると、N が終わる年は 1700 年と言う', () => {
+    let s = flat();
+    s = reparent(s, 1500, ['A', 'B'], parentCreate({ name: 'N' }, parentNone));
+    const n = idOf(s, 1500, isNewAggregate);
+    const name = byId(s, 1500).get(n)?.attributes.name ?? '';
+    s = endHere(s, 'B', 1700).state;
+    s = reparent(s, 1800, ['C'], parentExisting(fid(n)));
+
+    const done = endHere(s, 'A', 1500);
+    const { lines, status } = noticeOf(s, done.plan?.cascaded ?? []);
+    expect(lines).toEqual([
+      `集約地物「${name}」は下位領域を全て失うので、1700年から終わります`,
+      `一緒に終わる集約地物「${name}」は、1800年から再び現れます`,
+    ]);
+    expect(status).toBe(`下位領域を全て失った「${name}」も、1700年から終わりました。一緒に終わった「${name}」は、1800年から再び現れます。`);
+  });
+
+  it('指摘 3 の 1: 切った区間の後にもともと居ない年があっても、戻る年を拾う（N は 1700〜1800 年に一緒に終わり、2000 年に戻る）', () => {
+    let s = flat();
+    s = reparent(s, 1500, ['A'], parentCreate({ name: 'N' }, parentNone));
+    const n = idOf(s, 1500, isNewAggregate);
+    s = merge(s, 2000, ['A', 'B'], parentExisting(fid(n)));
+    s = reparent(s, 1800, ['A'], parentNone);
+    expect(incons(s)).toEqual([]);
+    expect(parentAt(s, n, 1900)).toBeUndefined();
+
+    const done = endHere(s, 'A', 1700);
+    expectSound(s, done, [1699, 1700, 2000]);
+    expect(cascadedOf(done.plan)).toEqual([`${n}@1700→2000`]);
+  });
+
+  it('指摘 3 の 2: 戻るときに形を持つ末端地物として戻るなら、そう言う（B は 1700〜2000 年に一緒に終わり、2000 年に末端地物として戻る）', () => {
+    let s = endHere(flat(), 'A', 2000).state;
+    s = reparent(s, 1500, ['A'], parentExisting(fid('B')));
+    const db = idOf(s, 1500, (f) => f.kind === 'leaf' && f.directDomain === true);
+    s = reparent(s, 1600, [db], parentNone);
+    expect(incons(s)).toEqual([]);
+
+    const done = endHere(s, 'A', 1700);
+    expectSound(s, done, [1699, 1700, 2000]);
+    expect(byId(done.state, 2000).get('B')?.kind).toBe('leaf');
+    expect(cascadedOf(done.plan)).toEqual(['B@1700→2000(leaf)']);
+    expect(noticeOf(s, done.plan?.cascaded ?? []).lines).toEqual([
+      '集約地物「leaf-B」は下位領域を全て失うので、1700年から終わります',
+      '一緒に終わる集約地物「leaf-B」は、2000年から末端地物として再び現れます',
+    ]);
   });
 });
 

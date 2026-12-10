@@ -12,8 +12,8 @@
 // 「この年から最上位になります」と言うと嘘になる）。終わらせる地物が後の年の錨で再び
 // 現れるなら、その年も渡す（子が最上位なのはその年まで）。純粋なので単体で固定できる。
 
-import type { Calendar } from '../../domain/time/calendar';
-import { compare } from '../../domain/time/normalized';
+import type { CascadedEnd } from '../../domain/affiliation/interval-edit';
+import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
 import { formatTimePoint } from '../timeline/time-display';
@@ -28,6 +28,25 @@ export interface CascadedImpact {
   readonly whole?: boolean;
   /** 下位領域が戻るので再び現れる年の表示（途中の年だけ居なくなる形。F4）。後ろ側が全部切れるなら省く。 */
   readonly returnsLabel?: string;
+  /** 再び現れるときに形を持つ末端地物として現れるか（F4 の審査 3）。 */
+  readonly returnsAsLeaf?: boolean;
+}
+
+/**
+ * 終わらせる・存続期間の編集の確定が返す一緒に終わる集約地物（`CascadedEnd`）を、文にする材料へ写す。押す前の
+ * ダイアログ・錨を消すダイアログ・確定した後の画面の一番下の行が、この 1 本を通す（F4 の審査。教訓 §5.44）。
+ * `nameAt` はその地物のその年の名前（引けなければ空文字）。
+ */
+export function cascadedImpactsFrom(
+  cascaded: readonly CascadedEnd[],
+  nameAt: (featureId: FeatureId, at: TimePoint) => string,
+): readonly CascadedImpact[] {
+  return cascaded.map((c) => ({
+    name: nameAt(c.featureId, c.at),
+    yearLabel: formatTimePoint(c.at),
+    whole: c.whole,
+    ...(c.returnsAt === null ? {} : { returnsLabel: formatTimePoint(c.returnsAt), returnsAsLeaf: c.returnsAsLeaf }),
+  }));
 }
 
 /**
@@ -43,51 +62,65 @@ export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readon
           ? [PROPERTY_STRINGS.endHereImpactCascadedWhole(c.name)]
           : [
               PROPERTY_STRINGS.endHereImpactCascaded(c.name, c.yearLabel),
-              ...(c.returnsLabel === undefined ? [] : [PROPERTY_STRINGS.endHereImpactCascadedReturns(c.name, c.returnsLabel)]),
+              ...(c.returnsLabel === undefined
+                ? []
+                : [
+                    c.returnsAsLeaf === true
+                      ? PROPERTY_STRINGS.endHereImpactCascadedReturnsAsLeaf(c.name, c.returnsLabel)
+                      : PROPERTY_STRINGS.endHereImpactCascadedReturns(c.name, c.returnsLabel),
+                  ]),
             ],
       ),
     ),
   ];
 }
 
-/**
- * 画面の一番下の行に続ける、一緒に終わった集約地物が再び現れる年の文（年ごとに 1 文。古い順）。名前の引けない
- * ものは言わない。無ければ空文字。「この年に終わったことにする」と存続期間の欄の編集が同じ 1 本を使う（F4）。
- */
-export function cascadedReturnsStatus(
-  returning: readonly { readonly name: string; readonly at: TimePoint }[],
-  calendar: Calendar,
-): string {
-  const byYear = new Map<string, string[]>();
-  for (const r of [...returning].sort((a, b) => compare(a.at, b.at, calendar))) {
-    if (r.name === '') continue;
-    const yearLabel = formatTimePoint(r.at);
-    const names = byYear.get(yearLabel) ?? [];
-    if (!names.includes(r.name)) names.push(r.name);
-    byYear.set(yearLabel, names);
+/** `key` ごとに名前を集める（並びは最初に出た順。空の名前と重なりは除く）。 */
+function namesBy<T>(items: readonly T[], key: (item: T) => string | null, name: (item: T) => string): [string, string[]][] {
+  const out = new Map<string, string[]>();
+  for (const item of items) {
+    const k = key(item);
+    const n = name(item);
+    if (k === null || n === '') continue;
+    const names = out.get(k) ?? [];
+    if (!names.includes(n)) names.push(n);
+    out.set(k, names);
   }
-  return [...byYear]
-    .map(([year, names]) => PROPERTY_STRINGS.endHereDoneCascadedReturns(names.join(PROPERTY_TEXT.nameSeparator), year))
-    .join('');
+  return [...out];
+}
+
+/**
+ * 確定した後の画面の一番下の行に続ける、一緒に終わった集約地物の文（終わる年ごと・記録ごと無くなるもの・
+ * 再び現れる年ごと）。押す前のダイアログと同じ材料（{@link cascadedImpactsFrom}）から作る。名前の引けないものは
+ * 言わない。無ければ空文字（F4 の審査 2・3）。
+ */
+export function cascadedDoneStatus(cascaded: readonly CascadedImpact[]): string {
+  const join = (names: readonly string[]): string => names.join(PROPERTY_TEXT.nameSeparator);
+  const ends = namesBy(cascaded, (c) => (c.whole === true ? null : c.yearLabel), (c) => c.name).map(([year, names]) =>
+    PROPERTY_STRINGS.endHereDoneCascaded(join(names), year),
+  );
+  const whole = namesBy(cascaded, (c) => (c.whole === true ? '' : null), (c) => c.name).map(([, names]) =>
+    PROPERTY_STRINGS.endHereDoneCascadedWhole(join(names)),
+  );
+  const returnsYear = (c: CascadedImpact, asLeaf: boolean): string | null =>
+    c.whole !== true && (c.returnsAsLeaf === true) === asLeaf ? (c.returnsLabel ?? null) : null;
+  const returns = [false, true].flatMap((asLeaf) =>
+    namesBy(cascaded, (c) => returnsYear(c, asLeaf), (c) => c.name).map(([year, names]) =>
+      asLeaf
+        ? PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(join(names), year)
+        : PROPERTY_STRINGS.endHereDoneCascadedReturns(join(names), year),
+    ),
+  );
+  return [...ends, ...whole, ...returns].join('');
 }
 
 /**
  * 存続期間の欄の編集で集約地物が一緒に終わったときの状態行。名前が 1 つも引けなければ `null`
  * （B78 で検査できるよう、`App` の中から出した）。
  */
-export function intervalCascadeStatus(
-  names: readonly string[],
-  wholeNames: readonly string[],
-): string | null {
-  if (names.length === 0 && wholeNames.length === 0) return null;
-  return (
-    (names.length > 0
-      ? PROPERTY_STRINGS.intervalCascaded(names.join(PROPERTY_TEXT.nameSeparator))
-      : PROPERTY_STRINGS.intervalChanged) +
-    (wholeNames.length > 0
-      ? PROPERTY_STRINGS.endHereDoneCascadedWhole(wholeNames.join(PROPERTY_TEXT.nameSeparator))
-      : '')
-  );
+export function intervalCascadeStatus(cascaded: readonly CascadedImpact[]): string | null {
+  const text = cascadedDoneStatus(cascaded);
+  return text === '' ? null : PROPERTY_STRINGS.intervalChanged + text;
 }
 
 /** 影響の板へ渡す一式。 */
