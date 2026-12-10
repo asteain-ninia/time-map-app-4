@@ -608,22 +608,21 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
 
 // --- 1 辺で経度 180 度以上を渡る切り口 (N-51 / 技術方針 §6.8) -----------------
 
-describe('KnifeToolController — 保存できない長さの辺は画面で断る (N-51)', () => {
-  it('横長の面を横向きに切ると、断りの理由が日本語で出て継承先選択へ進まない', () => {
+describe('KnifeToolController — 集合演算が消した頂点を挿し直し、横長の面も切れる (N-51・B272)', () => {
+  it('横長の面を横向きに切ると、断られずに継承先選択へ進む', () => {
     const h = mountKnife(committed, wideTargetLeaf());
     activateKnife(h.store);
     clickInput(5, 5); // 対象の面を選ぶ
-    // 緯度 5 を西の外から東の外まで貫く分断線 (1 辺はどれも 90 度以下で引く)。切った結果の
-    // 外周が「1 本で 340 度」になるので、保存できない形として断られる。
+    // 緯度 5 を西の外から東の外まで貫く分断線 (1 辺はどれも 90 度以下で引く)。集合演算は片の
+    // 外周の途中の頂点を消して「1 本で 340 度」にするが、元の頂点を挿し直すので断られない。
     clickInput(-175, 5);
     clickInput(-90, 5);
     clickInput(0, 5);
     clickInput(90, 5);
     clickInput(175, 5);
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
-    expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('knife-message').textContent).toContain('世界を半周以上');
-    expect(screen.getByTestId('knife-message').textContent).toContain('別の場所で切って');
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    expect(screen.queryByTestId('knife-message')).not.toBeInTheDocument();
     h.unmount();
   });
 });

@@ -141,11 +141,13 @@ describe('幅の広い面を貫く線', () => {
     expect(check.status).toBe(SPLIT_CHECK_STATUS.Splittable);
   });
 
-  it('外周が一直線で片に長い辺が残る線は、貫いていないとは言わず、長い辺で断る', () => {
+  it('外周が一直線の面も切れる（集合演算が消した経度 120 の頂点を挿し直すので、片に長い辺が残らない）', () => {
     const { feature, store } = leaf([c(0, 0), c(120, 0), c(240, 0), c(240, 20), c(120, 20), c(0, 20)]);
     const check = checkSplittable(feature, store, lineAt(200));
-    if (check.status === SPLIT_CHECK_STATUS.Splittable) throw new Error('切れてしまった');
-    expect(check.reason).toBe(SPLIT_REJECT.LongEdge);
+    if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(check.reason);
+    const areas = check.pieces!.map((p) => netArea(p.area)).sort((a, b) => a - b);
+    expect(areas[0]).toBeCloseTo(40 * 20, 6);
+    expect(areas[1]).toBeCloseTo(200 * 20, 6);
   });
 
   it('本当に面の外の線は、貫いていないと断る', () => {
