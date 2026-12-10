@@ -188,6 +188,18 @@ export function syntheticNestChildName(index: number): string {
   return `合成州 ${String(index + 1).padStart(2, '0')}`;
 }
 
+/** {@link buildSyntheticNestedProject} の任意の入力。 */
+export interface SyntheticNestedOptions {
+  /**
+   * 集約地物の最初の歴史の錨だけを、下位領域より前のこの年から始める（錨の id は `years[0]` のまま）。その年から
+   * 下位領域の最初の年までは、下位領域の一覧に載る地物が居ない集約地物になる（年をまたぐ所属の食い違い）。
+   * 集約地物の開始年を前へ動かすだけでは、延ばした期間が末端地物になるので、この形にならない（B74）。B74 の直し残し
+   * （同じ地物が末端地物として居た期間へ、集約地物の歴史の錨を動かす・消す形）が残る間は画面でも作れるが、手順が
+   * 直し残しに頼っていて不安定なので、保存の前の確認の板を開くための形は合成データで直接載せる。
+   */
+  readonly parentStartsAt?: number;
+}
+
 /**
  * **記録の置き場の検査のための合成データ**（司令塔の決定 (1)(2)。増分 7 の手直し A）。
  *
@@ -203,6 +215,7 @@ export function buildSyntheticNestedProject(
   base: DomainProject,
   childCount: number,
   years: readonly number[] = [1000, 1200],
+  options: SyntheticNestedOptions = {},
 ): DomainProject {
   const color = createColorInfo(true, '#a5d6a7', '#ff7043', '#1b5e20');
   const parentId = asFeatureId(SYNTHETIC_NEST_PARENT_ID);
@@ -242,13 +255,13 @@ export function buildSyntheticNestedProject(
   const parentHistory: FeatureHistory = {
     featureId: parentId,
     series: {
-      entries: years.map((year) =>
+      entries: years.map((year, k) =>
         createAnchorEntry(
           createAnchor(asAnchorId(`syn-nest-a-${String(year)}`), {
             features: [parent],
             vertices: createVertexStore([]),
           }),
-          timePointYear(year),
+          timePointYear(k === 0 && options.parentStartsAt !== undefined ? options.parentStartsAt : year),
         ),
       ),
     },

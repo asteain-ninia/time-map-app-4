@@ -587,7 +587,7 @@ describe('B284 終わりを外すと、一緒に終わった直轄領も戻る',
     for (const year of YEARS) expect(picture(done.state, year)).toBe(picture(s, year));
   });
 
-  it('下位領域が戻らない形: B を終わらせた後に A を 2000 年に C の下へ移すと、終わりを外すのは今までどおり断る（直轄領だけで B を戻さない）', () => {
+  it('下位領域が戻らない形: B を終わらせた後に A を 2000 年に C の下へ移すと、終わりを外すのは断る（直轄領だけで B を戻さない。延ばした期間を末端地物にすると、形の元の A と重なる。B74）', () => {
     const { s } = bWithDirectDomain();
     const ended = endHere(s, 'B', 2000);
     const moved = reparent(ended.state, 2000, ['A'], parentExisting(fid('C')));
@@ -596,7 +596,7 @@ describe('B284 終わりを外すと、一緒に終わった直轄領も戻る',
       nextVertexId: () => asVertexId('iv'),
       nextRingId: () => asRingId('ir'),
     }).start(buildSetEndIntent(fid('B'), anchorStartingAt(moved, 'B', 1500), null));
-    expect(begun.ok ? 'ok' : begun.reason.code).toBe('noChildrenToRestore');
+    expect(begun.ok ? 'ok' : begun.reason.code).toBe('leafPeriodFormerChildrenPresent');
   });
 
   it('戻る直轄領の土地に、終わらせた後に別の地物 X が置かれていれば、終わりを外す確定は競合解決のダイアログで止まり、X を優先すれば確定する', () => {

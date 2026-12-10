@@ -296,8 +296,7 @@ import {
   cascadedDoneStatus,
   cascadedImpactsFrom,
   endHereTargetOf,
-  intervalCascadeStatus,
-  intervalSelfEndsStatus,
+  intervalDoneStatus,
   summarizeNames,
   type CascadedImpact,
   ANCHOR_INTERVAL_OP,
@@ -573,10 +572,10 @@ export function App(): JSX.Element {
   // 記録の置き場の検査のための入れ子（増分 7 の手直し A）。
   useEffect(
     () =>
-      registerE2eHarnessAction(globalThis, 'loadSyntheticNested', (childCount, years) => {
+      registerE2eHarnessAction(globalThis, 'loadSyntheticNested', (childCount, years, options) => {
         const s = store.getState();
         s.reflectLoadedProject(
-          buildSyntheticNestedProject(s.domain, childCount, years ?? [1000, 1200]),
+          buildSyntheticNestedProject(s.domain, childCount, years ?? [1000, 1200], options),
           {},
         );
       }),
@@ -4359,7 +4358,7 @@ export function App(): JSX.Element {
         if (!begun.ok) {
           throw new Error(intervalRejectionMessage(begun.reason));
         }
-        const { result, proposal, cascaded, restored } = begun;
+        const { result, proposal, cascaded, restored, leafPeriods } = begun;
         // fr100: an interval edit's commit time is the BOUNDARY the op moved (new
         // start / new end / the deleted anchor's own start) — NOT the view time; the
         // recolor time is resolved by the single helper beside the command builder.
@@ -4409,23 +4408,22 @@ export function App(): JSX.Element {
                     return k === 0 ? sentence : sentence.slice(PROPERTY_STRINGS.intervalChanged.length);
                   })
                   .join('');
-          // 編集した上位領域自身が、延ばした期間の途中で下位領域を全部失ってその年で終わる形は、年を入れて
-          // 別の文で言う（「その年から」では戻した年に読める）。後の年に再び現れるなら、その年も言う。
-          // ほかの集約地物は今までの文。
-          const selfText = intervalSelfEndsStatus(cascaded, intent.featureId, calendar);
-          // ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・記録ごと無くなるか・再び現れる年。
-          // バグ狩り hunt6 の F4 の審査）。
-          const others = cascadedImpactsFrom(
-            cascaded.filter((c) => c.featureId !== intent.featureId),
-            nameAt,
+          // 末端地物にした区間（B74）・編集した上位領域自身が居なくなる区間・ほかの集約地物が一緒に終わった文を、
+          // 決まった順に続ける（`intervalDoneStatus`）。ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・
+          // 記録ごと無くなるか・再び現れる年。バグ狩り hunt6 の F4 の審査）。
+          return intervalDoneStatus(
+            {
+              featureId: intent.featureId,
+              restoredStatus,
+              leafPeriods,
+              cascaded,
+              others: cascadedImpactsFrom(
+                cascaded.filter((c) => c.featureId !== intent.featureId),
+                nameAt,
+              ),
+            },
+            calendar,
           );
-          if (restoredStatus === null) {
-            const base = intervalCascadeStatus(others, calendar);
-            if (selfText === '') return base;
-            return (base ?? PROPERTY_STRINGS.intervalChanged) + selfText;
-          }
-          // 戻した文の後ろに、一緒に終わったものを続ける（「存続期間を変えました。」を 2 回言わない）。
-          return restoredStatus + selfText + cascadedDoneStatus(others, calendar);
         };
         if (result.status === PROCESS_STATUS.Rejected) {
           // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて

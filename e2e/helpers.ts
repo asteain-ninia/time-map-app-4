@@ -1167,12 +1167,14 @@ export const MAP_CELL_PARTS: readonly string[] = [
 /**
  * **集約地物 1 件と、その下位領域 `childCount` 件**の合成データを載せる
  * （増分 7 の手直し A / 司令塔の決定 (1)(2)）。実データの「デーレ共和国 60 州」を開いて揃えた
- * 後と同じ形で、どれも自分の系列を持つ。錨は `years` のぶんだけ並ぶ。
+ * 後と同じ形で、どれも自分の系列を持つ。錨は `years` のぶんだけ並ぶ。`parentStartsAt` を渡すと、集約地物の
+ * 最初の歴史の錨だけがその年から始まる（下位領域の居ない年ができる。`buildSyntheticNestedProject` の任意の入力）。
  */
 export async function loadSyntheticNested(
   page: Page,
   childCount: number,
   years?: readonly number[],
+  options?: { readonly parentStartsAt?: number },
 ): Promise<void> {
   await page.waitForFunction(
     () =>
@@ -1182,20 +1184,24 @@ export async function loadSyntheticNested(
     { timeout: 15_000 },
   );
   await page.evaluate(
-    ({ n, ys }) => {
+    ({ n, ys, opts }) => {
       const harness = (
         globalThis as {
           __E2E_HARNESS__?: {
-            loadSyntheticNested?: (count: number, years?: readonly number[]) => void;
+            loadSyntheticNested?: (
+              count: number,
+              years?: readonly number[],
+              options?: { readonly parentStartsAt?: number },
+            ) => void;
           };
         }
       ).__E2E_HARNESS__;
       if (harness?.loadSyntheticNested === undefined) {
         throw new Error('window.__E2E_HARNESS__.loadSyntheticNested が無い (E2E_TEST=1 で起動したか)');
       }
-      harness.loadSyntheticNested(n, ys);
+      harness.loadSyntheticNested(n, ys, opts);
     },
-    { n: childCount, ys: years },
+    { n: childCount, ys: years, opts: options },
   );
 }
 
@@ -1419,42 +1425,16 @@ export async function openVertexCandidatesOnTinySquare(
 /**
  * **保存の前の確認の板**（設計書 §B.5 の台帳 #27。増分 7 の手直し 2 回目）を開く。本体の取り込みで、
  * 台帳の K-2 走査（`inc5-shell.spec.ts`）と「板 × 打鍵」（`inc7-fix-ui.spec.ts`）に載せるために足した。
- * 手順は `inc7-fix2.spec.ts` の A-4 と同じ: 外の国を 1000 年に連邦の下へ入れ、連邦の開始年を
- * 900 年へ動かす（900〜1000 年の下位領域の一覧に、まだ居ない外の国が載る＝年をまたぐ食い違い）。
- * そのうえで Ctrl+S を押す。板は **行き先を決める前** に出るので、保存の行き先の差し替えは要らない。
+ * 年をまたぐ所属の食い違い（900〜1000 年は、下位領域の一覧に載る地物がまだ居ない連邦）を、合成データで直接
+ * 載せる（`parentStartsAt`）。連邦の開始年を前へ動かすだけでは、延ばした期間が末端地物になるので作れない（B74）。
+ * B74 の直し残し（同じ地物が末端地物として居た期間へ、集約地物の歴史の錨を動かす・消す形）が残る間は画面でも
+ * 作れるが、手順が直し残しに頼っていて不安定なので使わない。そのうえで Ctrl+S を押す。板は **行き先を決める前** に出るので、保存の行き先の差し替えは要らない。
  */
 export async function openPreSaveBoard(page: Page): Promise<void> {
-  const parentId = 'syn-nest-parent';
-  const parentName = '合成の連邦';
-  const outsiderId = 'syn-nest-outsider';
-  const outsiderName = '合成の外の国';
-  const reveal = async (name: string, featureId: string): Promise<void> => {
-    await page.getByTestId('sidebar-tab-list').click();
-    await page.getByTestId('unified-list-filter').fill(name);
-    await expect(page.getByTestId(`feature-list-item-${featureId}`)).toBeVisible();
-  };
-  await loadSyntheticNested(page, 2, [1000]);
+  await loadSyntheticNested(page, 2, [1000], { parentStartsAt: 900 });
   await enterEditMode(page);
-  await jumpToYear(page, 1000);
-  await reveal(outsiderName, outsiderId);
-  await page.getByTestId(`ledger-mark-${outsiderId}`).check();
-  await page.getByTestId('tool-edit.reparent').click();
-  await page.getByTestId('reparent-confirm').click();
-  await page.getByTestId(`reparent-parent-existing-pick-item-${parentId}`).click();
-  await page.getByTestId('reparent-options-confirm').click();
-  await expect(page.getByTestId('reparent-options-dialog')).toHaveCount(0);
-  await page.getByTestId('tool-edit.select').click();
-  await reveal(parentName, parentId);
-  await page.getByTestId(`feature-list-item-${parentId}`).click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(parentId);
-  await page.getByTestId('sidebar-tab-properties').click();
-  await openPropertySection(page, 'anchor-section');
-  await clickClearOfStickyBars(page.getByTestId('anchor-interval-summary-syn-nest-a-1000'));
-  await page.getByTestId('anchor-interval-start-syn-nest-a-1000-year').fill('900');
-  await clickClearOfStickyBars(page.getByTestId('anchor-interval-start-syn-nest-a-1000-confirm'));
   await jumpToYear(page, 900);
-  await reveal(parentName, parentId);
-  await page.getByTestId('unified-list-filter').fill('');
+  await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('ledger-scroller').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press('Control+s');
   await expect(page.getByTestId('pre-save-dialog')).toBeVisible();

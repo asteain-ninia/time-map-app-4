@@ -84,6 +84,7 @@ import {
   type CascadedEnd,
   type RestoredChild,
 } from '../domain/affiliation/interval-edit';
+import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
 import {
   msgAffiliationCommitYearDirectDomain,
@@ -109,6 +110,7 @@ import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk, quantizedEqual } from '../domain/geometry/index';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
+import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
@@ -2279,6 +2281,7 @@ function editIntervalState(
       readonly promoted: readonly FeatureId[];
       readonly cascaded: readonly CascadedEnd[];
       readonly restored: readonly RestoredChild[];
+      readonly leafPeriods: readonly LeafPeriod[];
     }
   | { readonly ok: false; readonly reason: IntervalRejectReason } {
   if (intervalIntentChangesNothing(root, intent)) return { ok: false, reason: { code: 'noChange' } };
@@ -2287,6 +2290,9 @@ function editIntervalState(
     intent.featureId,
     (series) => runIntervalOp(series, intent, intent.anchorId),
     calendar,
+    // 延ばした期間を末端地物にするときの頂点・輪の採番で、吸着の書き置きが指す頂点 id も避ける（記録には無い id。
+    // 同じ id を別の頂点に振ると、書き置きがその頂点を指してしまう。B213。B74 の審査）。
+    { avoidIds: collectRawIds(root) },
   );
   if (!edited.ok) {
     return { ok: false, reason: edited.reason ?? { code: 'anchorNotFound', id: intent.anchorId } };
@@ -2307,6 +2313,7 @@ function editIntervalState(
     promoted: edited.promoted,
     cascaded: edited.cascaded,
     restored: edited.restored,
+    leafPeriods: edited.leafPeriods,
   };
 }
 
@@ -2500,6 +2507,11 @@ export type IntervalProcessStart =
       readonly cascaded: readonly CascadedEnd[];
       /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域（5 回目の 1-1）。 */
       readonly restored: readonly RestoredChild[];
+      /**
+       * 編集した集約地物の、延ばした期間のうち下位領域の居ない区間を末端地物にしたもの（B74。古い順）。画面の一番下の
+       * 行が言う。
+       */
+      readonly leafPeriods: readonly LeafPeriod[];
     };
 
 export interface LiveIntervalBinding {
@@ -2850,6 +2862,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         proposal,
         cascaded: edited.cascaded,
         restored: edited.restored,
+        leafPeriods: edited.leafPeriods,
       };
     },
     applyResolutionsFor: (proposal) => {

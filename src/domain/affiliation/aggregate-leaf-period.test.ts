@@ -1,0 +1,597 @@
+// B74-1: 集約地物の存続期間を延ばした期間のうち、下位領域の居ない区間を末端地物にする（所有者の答え 2026-12-10）。
+//
+// 固定するのは実装計画 `docs/ui-redesign/案/実装計画-2026-12-10-B58-B74.md` §5.4 の「単体で固定すること」1〜9。
+//   1. 開始を前へ動かした期間が、下位領域ができた最初の年の和の形の末端地物になる（面積・輪・穴が同じ。頂点を共有
+//      しない。下位領域は延ばさない。読み込みの検査が何も言わない。全部の欄を写す）。
+//   2. さらに前へ動かすと、末端地物の記録が延び、形は写し直さない。
+//   3. 下位領域が全部終わった集約地物の終わりを延ばすと、延ばした期間が直前の年の和の形の末端地物になる。
+//   4. 2026-11-08 の裁定の形（終わらせて最上位にした子が居る）では、子が戻り、末端地物の区間はできない。
+//   5. 一部の区間だけ子を戻せる形では、残りだけが末端地物になる。後の錨で子が入るまでの途中の空も末端地物になる。
+//   6. 飛び地・穴・経度 180 度をまたぐ形と接する形・入れ子の集約地物。
+//   7. 和が作れない形では、理由を言って断る。
+//   8. 予告と確定（同じ入力で 2 回呼ぶ）が同じになる。採番は記録の id と、渡した避ける id を避ける。
+//   9. 質問 b: 写す形の元の下位領域がその期間に既に居れば断る（終わりの側も。進め役の決定 2026-12-11）。相手が
+//      下位領域でなければ断らない。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { changeStart, deleteAnchor, resolveAt, setEnd, type AnchorSeries } from '../anchor-series';
+import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createCoordinate } from '../coordinate';
+import {
+  FEATURE_KIND,
+  createAggregateFeature,
+  createLeafFeature,
+  withChosenParentId,
+  type Feature,
+  type LeafFeature,
+} from '../feature';
+import { alignMultiPolygon } from '../geo/index';
+import { buildForest } from '../hierarchy/forest';
+import { resolveFeatureArea } from '../hierarchy/resolve-shape';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, idToString, type FeatureId } from '../ids';
+import { checkConsistency } from '../persistence/consistency';
+import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
+import { netLonLatArea } from '../promotion/subtract-across-seam';
+import { RING_KIND, createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
+import { getCalendar } from '../time/calendar';
+import { timePointYear } from '../time/time-point';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
+
+import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod } from './aggregate-leaf-period';
+import { editFeatureInterval, emptyAggregateIntervals, endRunAt } from './interval-edit';
+
+const calendar = getCalendar('gregorian');
+const Y = timePointYear;
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
+
+type Pt = readonly [lon: number, lat: number];
+const square = (w: number, s: number, e: number, n: number): readonly Pt[] => [
+  [w, s],
+  [e, s],
+  [e, n],
+  [w, n],
+];
+
+/** 同じ座標（経度 180 は -180 に畳む）には同じ頂点を返す頂点の置き場。隣り合う面の境が共有頂点になる。 */
+function vertexPool(prefix: string): (p: Pt) => Vertex {
+  const byKey = new Map<string, Vertex>();
+  return ([lon, lat]) => {
+    const folded = lon >= 180 ? lon - 360 : lon;
+    const key = `${String(folded)},${String(lat)}`;
+    let v = byKey.get(key);
+    if (v === undefined) {
+      v = createVertex(asVertexId(`${prefix}v${String(byKey.size)}`), createCoordinate(folded, lat));
+      byKey.set(key, v);
+    }
+    return v;
+  };
+}
+
+interface Piece {
+  readonly outer: readonly Pt[];
+  readonly holes?: readonly (readonly Pt[])[];
+}
+
+/** 輪を組んだ末端地物（飛び地は `pieces` を 2 つ以上、穴は `holes`）と、引く頂点。 */
+function leaf(
+  id: string,
+  pieces: readonly Piece[],
+  vtx: (p: Pt) => Vertex,
+  parentId?: string,
+): { readonly feature: LeafFeature; readonly vertices: readonly Vertex[] } {
+  const rings: Ring[] = [];
+  const vertices = new Map<string, Vertex>();
+  const idsOf = (pts: readonly Pt[]) =>
+    pts.map((p) => {
+      const v = vtx(p);
+      vertices.set(idToString(v.id), v);
+      return v.id;
+    });
+  pieces.forEach((piece, k) => {
+    const outerId = asRingId(`r-${id}-${String(k)}`);
+    rings.push(createTerritoryRing(outerId, idsOf(piece.outer)));
+    (piece.holes ?? []).forEach((hole, h) => {
+      rings.push(createHoleRing(asRingId(`r-${id}-${String(k)}-h${String(h)}`), idsOf(hole), outerId));
+    });
+  });
+  const optional = parentId === undefined ? {} : { parentId: asFeatureId(parentId) };
+  return {
+    feature: createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 1), COLOR, createShape(rings), optional),
+    vertices: [...vertices.values()],
+  };
+}
+
+function aggregateOf(id: string, childIds: readonly string[], parentId?: string): Feature {
+  return createAggregateFeature(
+    asFeatureId(id),
+    createBasicAttributes(`集約-${id}`, 0, 1),
+    COLOR,
+    childIds.map(asFeatureId),
+    parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
+  );
+}
+
+type EntrySpec = readonly [start: number, features: readonly Feature[], vertices: readonly Vertex[], end?: number];
+
+function own(id: string, specs: readonly EntrySpec[]): FeatureHistory {
+  return {
+    featureId: asFeatureId(id),
+    series: {
+      entries: specs.map(([start, features, vertices, end]) => ({
+        anchor: createAnchor(asAnchorId(`a-${id}-${String(start)}`), createAnchorSnapshot(features, createVertexStore(vertices))),
+        start: Y(start),
+        end: end === undefined ? null : Y(end),
+      })),
+    },
+  };
+}
+
+function projectOf(histories: readonly FeatureHistory[]): DomainProject {
+  return {
+    histories,
+    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+}
+
+function issues(histories: readonly FeatureHistory[]): string[] {
+  return checkConsistency(projectOf(histories), calendar).inconsistencies.map(
+    (i) => `${i.kind}/${i.detail ?? ''}@${String(i.atTime?.year ?? '?')}:${i.featureIds.map(String).join(',')}`,
+  );
+}
+
+function featureAt(histories: readonly FeatureHistory[], id: string, year: number): Feature | undefined {
+  return effectiveStateAt({ histories }, Y(year), calendar).features.find((f) => f.id === asFeatureId(id));
+}
+
+/** その年の地物 `id` の形（末端なら自分の形、集約地物なら下位領域の和）の、連続の座標での面積と輪の数。 */
+function outlineAt(histories: readonly FeatureHistory[], id: string, year: number) {
+  const state = effectiveStateAt({ histories }, Y(year), calendar);
+  const resolved = resolveFeatureArea(buildForest(state.features), state.store, asFeatureId(id));
+  if (resolved.status !== 'ok') throw new Error('unresolved');
+  const aligned = alignMultiPolygon(resolved.area);
+  return {
+    area: netLonLatArea(aligned),
+    pieces: aligned.length,
+    holes: aligned.reduce((n, poly) => n + poly.length - 1, 0),
+  };
+}
+
+/** 末端地物の輪の種類ごとの数。 */
+function ringCounts(feature: Feature | undefined): { territory: number; hole: number } {
+  if (feature?.kind !== FEATURE_KIND.Leaf) throw new Error('not a leaf');
+  return {
+    territory: feature.shape.rings.filter((r) => r.kind === RING_KIND.Territory).length,
+    hole: feature.shape.rings.filter((r) => r.kind === RING_KIND.Hole).length,
+  };
+}
+
+function leafVertexIds(feature: Feature | undefined): Set<string> {
+  if (feature?.kind !== FEATURE_KIND.Leaf) throw new Error('not a leaf');
+  return new Set(feature.shape.rings.flatMap((r) => r.vertexIds.map(idToString)));
+}
+
+/** 地物 `id` の、その年に効いている自分の錨の開始を `newStart` へ動かす（存続期間の欄の「開始」）。 */
+function moveStart(histories: readonly FeatureHistory[], id: string, atYear: number, newStart: number, avoidIds?: ReadonlySet<string>) {
+  const series = histories.find((h) => h.featureId === asFeatureId(id))!.series;
+  const r = resolveAt(series, Y(atYear), calendar);
+  if (r.kind !== 'present') throw new Error('absent');
+  const anchorId = r.entry.anchor.id;
+  return editFeatureInterval(
+    histories,
+    asFeatureId(id),
+    (s: AnchorSeries) => changeStart(s, anchorId, Y(newStart), calendar),
+    calendar,
+    avoidIds === undefined ? {} : { avoidIds },
+  );
+}
+
+/** 地物 `id` の、その年に効いている自分の錨の終わりを置き直す（null は継続中にする）。 */
+function moveEnd(histories: readonly FeatureHistory[], id: string, atYear: number, newEnd: number | null) {
+  const series = histories.find((h) => h.featureId === asFeatureId(id))!.series;
+  const r = resolveAt(series, Y(atYear), calendar);
+  if (r.kind !== 'present') throw new Error('absent');
+  const anchorId = r.entry.anchor.id;
+  return editFeatureInterval(
+    histories,
+    asFeatureId(id),
+    (s: AnchorSeries) => setEnd(s, anchorId, newEnd === null ? null : Y(newEnd), calendar),
+    calendar,
+  );
+}
+
+/** 「この年に終わったことにする」。 */
+function endHere(histories: readonly FeatureHistory[], id: string, year: number): readonly FeatureHistory[] {
+  const series = histories.find((h) => h.featureId === asFeatureId(id))!.series;
+  const r = resolveAt(series, Y(year), calendar);
+  if (r.kind !== 'present') throw new Error('absent');
+  const anchorId = r.entry.anchor.id;
+  const result = editFeatureInterval(
+    histories,
+    asFeatureId(id),
+    (s: AnchorSeries) => endRunAt(s, asFeatureId(id), anchorId, Y(year), calendar),
+    calendar,
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.reason));
+  return result.histories;
+}
+
+const periods = (ps: readonly { featureId: FeatureId; interval: { start: { year: number }; end: { year: number } | null }; source: string; shapeAt: { year: number } }[]) =>
+  ps.map((p) => `${String(p.featureId)}:${String(p.interval.start.year)}-${p.interval.end === null ? '' : String(p.interval.end.year)}/${p.source}@${String(p.shapeAt.year)}`);
+
+/**
+ * 0 年に作った集約地物 F と、0 年から F の下に居る下位領域 a・b（自分の系列。隣どうしは頂点を共有）。
+ * F は種別ラベル・作業メモ・参照名を持つ（全部の欄を写すかを見る）。
+ */
+function federation(): readonly FeatureHistory[] {
+  const vtx = vertexPool('p');
+  const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
+  const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
+  const F = createAggregateFeature(asFeatureId('F'), createBasicAttributes('ローマ帝国', 0, 1), COLOR, [a.feature.id, b.feature.id], {
+    kindLabel: '帝国',
+    detailDocument: '作業メモ',
+    referenceName: 'Roma',
+  });
+  return [own('F', [[0, [F], []]]), own('a', [[0, [a.feature], a.vertices]]), own('b', [[0, [b.feature], b.vertices]])];
+}
+
+describe('B74-1 の 1・2: 開始年を前へ動かした期間は、下位領域ができた最初の年の和の形の末端地物になる', () => {
+  it('1: -100〜0 年が末端地物になり、形は 0 年の和と同じ。頂点は共有しない。下位領域は延ばさない。検査は何も言わない', () => {
+    const base = federation();
+    expect(issues(base)).toEqual([]);
+    const result = moveStart(base, 'F', 0, -100);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    const after = result.histories;
+    expect(periods(result.leafPeriods)).toEqual(['F:-100-0/following@0']);
+    // 末端地物になり、全部の欄を写している（§5.17）。
+    const early = featureAt(after, 'F', -50);
+    const later = featureAt(after, 'F', 0);
+    expect(early?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(later?.kind).toBe(FEATURE_KIND.Aggregate);
+    const fieldsOf = (f: Feature | undefined) =>
+      f === undefined ? undefined : Object.fromEntries(Object.entries(f).filter(([k]) => k !== 'kind' && k !== 'shape' && k !== 'childIds'));
+    expect(fieldsOf(early)).toEqual(fieldsOf(later));
+    expect(fieldsOf(early)).toMatchObject({ kindLabel: '帝国', detailDocument: '作業メモ', referenceName: 'Roma' });
+    // 形は 0 年の和と同じ（面積・飛び地の数・穴の数）。
+    expect(outlineAt(after, 'F', -50)).toEqual(outlineAt(base, 'F', 0));
+    expect(ringCounts(early)).toEqual({ territory: 1, hole: 0 });
+    // 頂点 id は下位領域と共有しない。
+    const childVertexIds = new Set(base.flatMap((h) => h.series.entries.flatMap((e) => [...e.anchor.snapshot.vertices.byId.keys()].map(idToString))));
+    expect([...leafVertexIds(early)].filter((v) => childVertexIds.has(v))).toEqual([]);
+    // 下位領域は延ばさない。
+    expect(featureAt(after, 'a', -50)).toBeUndefined();
+    expect(featureAt(after, 'b', -50)).toBeUndefined();
+    expect(featureAt(after, 'a', 0)?.parentId).toBe(asFeatureId('F'));
+    // 0 年からは下位領域を持つ集約地物のまま。下位領域の無い区間は残らない。
+    expect(emptyAggregateIntervals(after, asFeatureId('F'), calendar)).toEqual([]);
+    expect(issues(after)).toEqual([]);
+    // 一緒に終わるもの・戻した下位領域は無い。
+    expect(result.cascaded).toEqual([]);
+    expect(result.restored).toEqual([]);
+  });
+
+  it('2: さらに -300 年へ動かすと、末端地物の記録が延び、形は写し直さない', () => {
+    const first = moveStart(federation(), 'F', 0, -100);
+    if (!first.ok) throw new Error(JSON.stringify(first.reason));
+    const second = moveStart(first.histories, 'F', -100, -300);
+    if (!second.ok) throw new Error(JSON.stringify(second.reason));
+    expect(second.leafPeriods).toEqual([]);
+    const at200 = featureAt(second.histories, 'F', -200);
+    expect(at200).toEqual(featureAt(first.histories, 'F', -50));
+    expect(featureAt(second.histories, 'F', -50)).toEqual(featureAt(first.histories, 'F', -50));
+    expect(issues(second.histories)).toEqual([]);
+  });
+});
+
+describe('B74-1 の 3〜5: 終わりを外す・後ろへ延ばした期間（下位領域を戻す裁定を先に当てる）', () => {
+  it('3: 下位領域が全部 500 年に終わる集約地物の終わりを 700 年へ延ばすと、500〜700 年が直前の年の和の末端地物になる', () => {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
+    const base = [
+      own('F', [[0, [aggregateOf('F', ['a', 'b'])], [], 500]]),
+      own('a', [[0, [a.feature], a.vertices, 500]]),
+      own('b', [[0, [b.feature], b.vertices, 500]]),
+    ];
+    expect(issues(base)).toEqual([]);
+    const result = moveEnd(base, 'F', 0, 700);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(periods(result.leafPeriods)).toEqual(['F:500-700/preceding@0']);
+    expect(featureAt(result.histories, 'F', 600)?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(featureAt(result.histories, 'F', 700)).toBeUndefined();
+    expect(outlineAt(result.histories, 'F', 600)).toEqual(outlineAt(base, 'F', 400));
+    expect(result.cascaded).toEqual([]);
+    expect(issues(result.histories)).toEqual([]);
+  });
+
+  /** 居候の子 a・b を持つ agg（1000 年〜）を 1500 年で終わらせた形（a・b は 1500 年から最上位で、自分の系列を持つ）。 */
+  function endedNested(): readonly FeatureHistory[] {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'agg');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'agg');
+    const base = [own('agg', [[1000, [aggregateOf('agg', ['a', 'b']), a.feature, b.feature], [...a.vertices, ...b.vertices]]])];
+    return endHere(base, 'agg', 1500);
+  }
+
+  it('4: 2026-11-08 の裁定の形では、子が戻り、末端地物の区間はできない', () => {
+    const result = moveEnd(endedNested(), 'agg', 1000, null);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
+    expect(result.leafPeriods).toEqual([]);
+    expect(featureAt(result.histories, 'agg', 3000)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(issues(result.histories)).toEqual([]);
+  });
+
+  it('5: 一部の区間だけ子を戻せる形（子が 1700 年に終わる）では、残りの 1700 年からだけが末端地物になる', () => {
+    let base = endedNested();
+    base = endHere(base, 'a', 1700);
+    base = endHere(base, 'b', 1700);
+    const result = moveEnd(base, 'agg', 1000, null);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
+    expect(featureAt(result.histories, 'a', 1600)?.parentId).toBe(asFeatureId('agg'));
+    expect(featureAt(result.histories, 'agg', 1600)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(periods(result.leafPeriods)).toEqual(['agg:1700-/preceding@1500']);
+    expect(featureAt(result.histories, 'agg', 3000)?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(outlineAt(result.histories, 'agg', 3000)).toEqual(outlineAt(result.histories, 'agg', 1600));
+    expect(result.cascaded).toEqual([]);
+    expect(issues(result.histories)).toEqual([]);
+  });
+
+  it('5 の途中の空: 後の錨で下位領域が入るまでの間（1500〜2000 年）は、直前の年の形の末端地物として続き、終わって再び現れる形にしない', () => {
+    // P は 1000〜1500 年に子 a（1500 年に終わる）、2000 年の歴史の錨から子 b（2000 年より前は居ない）。最初の錨の終わりを外す。
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'P');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'P');
+    const base = [
+      own('P', [
+        [1000, [aggregateOf('P', ['a'])], [], 1500],
+        [2000, [aggregateOf('P', ['b'])], []],
+      ]),
+      own('a', [[1000, [a.feature], a.vertices, 1500]]),
+      own('b', [[2000, [b.feature], b.vertices]]),
+    ];
+    expect(issues(base)).toEqual([]);
+    const result = moveEnd(base, 'P', 1000, null);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(periods(result.leafPeriods)).toEqual(['P:1500-2000/preceding@1000']);
+    expect([1200, 1700, 2000].map((year) => featureAt(result.histories, 'P', year)?.kind)).toEqual([
+      FEATURE_KIND.Aggregate,
+      FEATURE_KIND.Leaf,
+      FEATURE_KIND.Aggregate,
+    ]);
+    expect(outlineAt(result.histories, 'P', 1700)).toEqual(outlineAt(base, 'P', 1200));
+    expect(result.cascaded).toEqual([]);
+    expect(result.restored).toEqual([]);
+    expect(issues(result.histories)).toEqual([]);
+  });
+});
+
+describe('B74-1 の 6: 飛び地・穴・経度 180 度・入れ子の集約地物', () => {
+  /** 0 年に作った F と、0 年から F の下に居る下位領域（`children`）。F の開始を -100 年へ動かした結果。 */
+  function movedFederation(children: readonly { feature: Feature; vertices: readonly Vertex[] }[]) {
+    const base = [
+      own('F', [[0, [aggregateOf('F', children.map((c) => String(c.feature.id)))], []]]),
+      ...children.map((c) => own(String(c.feature.id), [[0, [c.feature], c.vertices]])),
+    ];
+    expect(issues(base)).toEqual([]);
+    const result = moveStart(base, 'F', 0, -100);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(issues(result.histories)).toEqual([]);
+    return { base, after: result.histories };
+  }
+
+  it('飛び地: 離れた 2 つの下位領域は、1 つの末端地物の 2 つの領土の輪になる', () => {
+    const vtx = vertexPool('p');
+    const { base, after } = movedFederation([
+      leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F'),
+      leaf('b', [{ outer: square(50, 0, 60, 10) }], vtx, 'F'),
+    ]);
+    expect(ringCounts(featureAt(after, 'F', -50))).toEqual({ territory: 2, hole: 0 });
+    expect(outlineAt(after, 'F', -50)).toEqual(outlineAt(base, 'F', 0));
+    expect(outlineAt(after, 'F', -50).area).toBe(200);
+  });
+
+  it('穴: 下位領域の穴（湖）は穴として写す', () => {
+    const vtx = vertexPool('p');
+    const { base, after } = movedFederation([
+      leaf('a', [{ outer: square(0, 0, 30, 30), holes: [square(10, 10, 20, 20)] }], vtx, 'F'),
+      leaf('b', [{ outer: square(30, 0, 40, 30) }], vtx, 'F'),
+    ]);
+    expect(ringCounts(featureAt(after, 'F', -50))).toEqual({ territory: 1, hole: 1 });
+    expect(outlineAt(after, 'F', -50)).toEqual(outlineAt(base, 'F', 0));
+    expect(outlineAt(after, 'F', -50).area).toBe(1100);
+  });
+
+  it('経度 180 度をまたぐ: 継ぎ目の両側の下位領域は、またぐ 1 つの領土の輪になる', () => {
+    const vtx = vertexPool('p');
+    const { base, after } = movedFederation([
+      leaf('a', [{ outer: square(170, 0, 180, 10) }], vtx, 'F'),
+      leaf('b', [{ outer: square(180, 0, 190, 10) }], vtx, 'F'),
+    ]);
+    expect(ringCounts(featureAt(after, 'F', -50))).toEqual({ territory: 1, hole: 0 });
+    expect(outlineAt(after, 'F', -50)).toEqual(outlineAt(base, 'F', 0));
+    expect(outlineAt(after, 'F', -50).area).toBe(200);
+  });
+
+  it('経度 180 度に接する: 東の端がちょうど 180 で、穴を持つ形も、穴が陸に変わらない（§5.107）', () => {
+    const vtx = vertexPool('p');
+    const { base, after } = movedFederation([
+      leaf('a', [{ outer: square(150, 0, 180, 30), holes: [square(160, 10, 170, 20)] }], vtx, 'F'),
+      leaf('b', [{ outer: square(140, 0, 150, 30) }], vtx, 'F'),
+    ]);
+    expect(ringCounts(featureAt(after, 'F', -50))).toEqual({ territory: 1, hole: 1 });
+    expect(outlineAt(after, 'F', -50)).toEqual(outlineAt(base, 'F', 0));
+    expect(outlineAt(after, 'F', -50).area).toBe(1100);
+  });
+
+  it('入れ子: 上位領域 G の下の集約地物 M を前へ延ばすと、M は G の下の末端地物になり、G の下位領域の一覧にも載る', () => {
+    const vtx = vertexPool('p');
+    const c = leaf('c', [{ outer: square(100, 0, 110, 10) }], vtx, 'G');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'M');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'M');
+    const base = [
+      own('G', [
+        [-500, [aggregateOf('G', ['c'])], []],
+        [0, [aggregateOf('G', ['c', 'M'])], []],
+      ]),
+      own('c', [[-500, [c.feature], c.vertices]]),
+      own('M', [[0, [aggregateOf('M', ['a', 'b'], 'G')], []]]),
+      own('a', [[0, [a.feature], a.vertices]]),
+      own('b', [[0, [b.feature], b.vertices]]),
+    ];
+    expect(issues(base)).toEqual([]);
+    const result = moveStart(base, 'M', 0, -100);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    const M = featureAt(result.histories, 'M', -50);
+    expect(M?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(M?.parentId).toBe(asFeatureId('G'));
+    const G = featureAt(result.histories, 'G', -50);
+    expect(G?.kind === FEATURE_KIND.Aggregate ? G.childIds.map(String).sort() : null).toEqual(['M', 'c']);
+    expect(outlineAt(result.histories, 'G', -50).area).toBe(300);
+    expect(issues(result.histories)).toEqual([]);
+  });
+
+  it('入れ子: 下位領域が集約地物の上位領域を前へ延ばすと、孫まで合わせた形を写す（下位の集約地物は延ばさない）', () => {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'M');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'M');
+    const base = [
+      own('G', [[0, [aggregateOf('G', ['M'])], []]]),
+      own('M', [[0, [aggregateOf('M', ['a', 'b'], 'G')], []]]),
+      own('a', [[0, [a.feature], a.vertices]]),
+      own('b', [[0, [b.feature], b.vertices]]),
+    ];
+    const result = moveStart(base, 'G', 0, -100);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(featureAt(result.histories, 'G', -50)?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(featureAt(result.histories, 'M', -50)).toBeUndefined();
+    expect(outlineAt(result.histories, 'G', -50)).toEqual(outlineAt(base, 'G', 0));
+    expect(issues(result.histories)).toEqual([]);
+  });
+});
+
+describe('B74-1 の 7〜9: 断る形・予告と確定・質問 b', () => {
+  it('7: 和が作れない形（下位領域が引く頂点が記録に無い）では、理由を言って断る', () => {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
+    const base = [own('F', [[0, [aggregateOf('F', ['a'])], []]]), own('a', [[0, [a.feature], a.vertices.slice(1)]])];
+    const result = moveStart(base, 'F', 0, -100);
+    expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodShapeUnresolved');
+  });
+
+  it('7: 写す年に集約地物が居ない・下位領域の居る年が無い区間は、共有の関数が断る', () => {
+    const base = federation();
+    const mint = leafPeriodMint(base);
+    // 形を取る年（区間の終わり）が無い。
+    const open = makeAggregateLeafPeriod(base, asFeatureId('F'), { start: Y(5000), end: null }, LEAF_PERIOD_SOURCE.Following, calendar, mint);
+    expect(open.ok ? 'ok' : open.reason.code).toBe('leafPeriodShapeUnresolved');
+    // 直前の年に集約地物が居ない。
+    const before = makeAggregateLeafPeriod(base, asFeatureId('F'), { start: Y(-100), end: Y(0) }, LEAF_PERIOD_SOURCE.Preceding, calendar, mint);
+    expect(before.ok ? 'ok' : before.reason.code).toBe('leafPeriodShapeUnresolved');
+  });
+
+  it('8: 同じ入力からは同じ記録になる（押す前の予告と確定）。採番は記録の id と、渡した避ける id を避ける', () => {
+    const base = federation();
+    const once = moveStart(base, 'F', 0, -100);
+    const twice = moveStart(base, 'F', 0, -100);
+    expect(twice).toEqual(once);
+    if (!once.ok) throw new Error(JSON.stringify(once.reason));
+    const existing = collectRawIds(projectOf(base));
+    const minted = leafVertexIds(featureAt(once.histories, 'F', -50));
+    expect([...minted].filter((id) => existing.has(id))).toEqual([]);
+    // 吸着の書き置きが指す頂点のように、記録に無い id を避けるよう渡すと、その id は使わない。
+    const avoided = moveStart(base, 'F', 0, -100, new Set(minted));
+    if (!avoided.ok) throw new Error(JSON.stringify(avoided.reason));
+    const again = leafVertexIds(featureAt(avoided.histories, 'F', -50));
+    expect([...again].filter((id) => minted.has(id))).toEqual([]);
+  });
+
+  it('9: 写す形の元の下位領域が、延ばした期間に最上位の地物として既に居れば、開始年を動かさずに理由を言う（仮決定 4）', () => {
+    // 0 年に、-500 年からある国 a・b を束ねて連邦 F を作った形。
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx);
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx);
+    const under = (f: LeafFeature): Feature => ({ ...f, parentId: asFeatureId('F') });
+    const base = [
+      own('F', [[0, [aggregateOf('F', ['a', 'b'])], []]]),
+      own('a', [[-500, [a.feature], a.vertices], [0, [under(a.feature)], a.vertices]]),
+      own('b', [[-500, [b.feature], b.vertices], [0, [under(b.feature)], b.vertices]]),
+    ];
+    expect(issues(base)).toEqual([]);
+    const result = moveStart(base, 'F', 0, -100);
+    expect(result.ok).toBe(false);
+    if (!result.ok && result.reason?.code === 'leafPeriodChildrenPresent') {
+      expect(result.reason.featureIds.map(String).sort()).toEqual(['a', 'b']);
+    } else {
+      throw new Error(JSON.stringify(result));
+    }
+  });
+
+  it('9: 重なる相手が下位領域でない地物なら断らない（重なりは確定の束ねの競合解決プロセスが扱う。B74-2）', () => {
+    const vtx = vertexPool('p');
+    const x = leaf('x', [{ outer: square(5, 2, 15, 8) }], vertexPool('x'));
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
+    const base = [
+      own('F', [[0, [aggregateOf('F', ['a', 'b'])], []]]),
+      own('a', [[0, [a.feature], a.vertices]]),
+      own('b', [[0, [b.feature], b.vertices]]),
+      own('x', [[-500, [x.feature], x.vertices, 0]]),
+    ];
+    const result = moveStart(base, 'F', 0, -100);
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(featureAt(result.histories, 'F', -50)?.kind).toBe(FEATURE_KIND.Leaf);
+    expect(featureAt(result.histories, 'x', -50)).toBeDefined();
+  });
+
+  it('9 の終わりの側（進め役の決定 2026-12-11）: 延ばした期間に、利用者が最上位にした元の下位領域が居れば、終わりを外さずに理由を言う', () => {
+    const vtx = vertexPool('p');
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
+    const b = leaf('b', [{ outer: square(10, 0, 20, 10) }], vtx, 'F');
+    const top = (f: Feature): Feature => withChosenParentId(f, undefined);
+    const base = [
+      own('F', [[0, [aggregateOf('F', ['a', 'b'])], [], 500]]),
+      own('a', [[0, [a.feature], a.vertices], [500, [top(a.feature)], a.vertices]]),
+      own('b', [[0, [b.feature], b.vertices], [500, [top(b.feature)], b.vertices]]),
+    ];
+    expect(issues(base)).toEqual([]);
+    const result = moveEnd(base, 'F', 0, null);
+    expect(result.ok).toBe(false);
+    if (!result.ok && result.reason?.code === 'leafPeriodFormerChildrenPresent') {
+      expect(result.reason.featureIds.map(String).sort()).toEqual(['a', 'b']);
+    } else {
+      throw new Error(JSON.stringify(result));
+    }
+  });
+});
+
+describe('編集した集約地物自身が居なくなる区間（`cascaded` に自分が載る行。画面の「○年で終わります」の文の元）', () => {
+  // B74 の後、延ばした期間の空は末端地物になるか断るので、自分が載る行は、ほかの地物の歴史の錨の中に下位領域の記録が
+  // 残っている（居候の）ファイルのときだけ届く。開くときの揃え（B58）が当たらないファイルで残りうる。
+  it('居候の下位領域 c だけを持つ 1200 年の歴史の錨を消すと、1000 年の錨が延びるが、a は 1200 年に終わっているので、F 自身が 1200 年で終わる', () => {
+    const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vertexPool('a-'), 'F');
+    const c = leaf('c', [{ outer: square(20, 0, 30, 10) }], vertexPool('c-'), 'F');
+    const histories = [
+      own('F', [
+        [1000, [aggregateOf('F', ['a'])], []],
+        [1200, [aggregateOf('F', ['c']), c.feature], c.vertices],
+      ]),
+      own('a', [[1000, [a.feature], a.vertices, 1200]]),
+    ];
+    expect(issues(histories)).toEqual([]);
+    const anchorId = histories[0]!.series.entries[1]!.anchor.id;
+    const r = editFeatureInterval(histories, asFeatureId('F'), (s) => deleteAnchor(s, anchorId, calendar), calendar);
+    if (!r.ok) throw new Error(JSON.stringify(r.reason));
+    expect(r.cascaded.map((x) => [String(x.featureId), x.at.year, x.returnsAt?.year ?? null, x.whole])).toEqual([
+      ['F', 1200, null, false],
+    ]);
+    expect(r.leafPeriods).toEqual([]);
+    expect(featureAt(r.histories, 'F', 1100)?.kind).toBe(FEATURE_KIND.Aggregate);
+    expect(featureAt(r.histories, 'F', 1300)).toBeUndefined();
+    expect(issues(r.histories)).toEqual([]);
+  });
+});

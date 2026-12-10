@@ -332,6 +332,18 @@ export const PROPERTY_STRINGS = {
   /** 同じく、戻る年に形を持つ末端地物として現れる。 */
   intervalSelfEndsReturnsAsLeaf: (year: string, returns: string): string =>
     `${year}からは下位領域が 1 件も残らないので、この上位領域は${year}で終わり、${returns}から末端地物として再び現れます。`,
+  /**
+   * 状態行: 開始年を前へ動かした期間に下位領域が無いので、下位領域ができた最初の年（区間の終わり `to`）の下位領域を
+   * 合わせた形を写した末端地物にした（B74。`leafPeriods` の `source` が `following`）。形の直し方まで言う。
+   */
+  intervalLeafPeriodFollowing: (from: string, to: string): string =>
+    `${from}から${to}までは、${to}の下位領域を合わせた形を写した末端地物にしました。形は${from}へ移ると直せます。`,
+  /** 同じく、終わりを外す・後ろへ延ばした期間（直前の年の形を写す。`source` が `preceding`）。区間に終わりがある。 */
+  intervalLeafPeriodPreceding: (from: string, to: string): string =>
+    `${from}から${to}までは、${from}の直前の下位領域を合わせた形を写した末端地物にしました。形は${from}へ移ると直せます。`,
+  /** 同じく、区間に終わりが無い（ずっと先まで末端地物として続く）。 */
+  intervalLeafPeriodPrecedingOpen: (from: string): string =>
+    `${from}からは、${from}の直前の下位領域を合わせた形を写した末端地物として続きます。形は${from}へ移ると直せます。`,
   intervalRestored: (count: number, names: string, year: string): string =>
     names === ''
       ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`
@@ -605,9 +617,24 @@ export const PROPERTY_TEXT = {
    * 歴史の錨で、消しても同じ年に同じ記録がまたできる。1 手として積まない。
    */
   intervalDeleteChangesNothing: 'この年の歴史の錨は、下位領域の出入りを記録しているので削除できません。',
-  /** 延ばした期間に戻せる下位領域が 1 件も居ない（5 回目の 1-1。下位領域の無い集約地物は作れない）。 */
-  intervalNoChildrenToRestore:
-    '延ばした期間に、この上位領域の下へ戻せる下位領域が 1 件もありません（下位領域の無い上位領域は作れません）。先にその期間の下位領域を所属変更でこの上位領域の下へ入れるか、下位領域の存続期間を延ばしてください。',
+  /**
+   * 延ばした期間のうち下位領域の居ない区間を末端地物にしようとしたが、隣の年の下位領域を合わせた形が作れない
+   * （B74。`domain/affiliation/aggregate-leaf-period.ts`）。
+   */
+  intervalLeafPeriodShapeUnresolved:
+    '延ばした期間には下位領域が無いので、隣の年の下位領域を合わせた形を写した末端地物にしますが、その形を作れませんでした。',
+  /**
+   * 開始年を前へ動かした期間に、写す形の元になる下位領域がすでに地物として居る（B74 の質問 b。README の B-2 の
+   * 仮決定 4）。
+   */
+  intervalLeafPeriodChildrenPresent:
+    '延ばした期間には下位領域が無いので、隣の年の下位領域を合わせた形を写した末端地物にしますが、その期間にはこの上位領域の下位領域がすでに地物として存在し、写した形と重なります。その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。',
+  /**
+   * 終わりを外す・後ろへ延ばした期間に、写す形の元になる元の下位領域が、ほかの上位領域の下や最上位としてまだ居る
+   * （B74。始まりの側と同じく断る。進め役の決定 2026-12-11）。
+   */
+  intervalLeafPeriodFormerChildrenPresent:
+    '延ばした期間には下位領域が無いので、直前の年の下位領域を合わせた形を写した末端地物にしますが、その期間にはこの上位領域の元の下位領域が、ほかの上位領域の下や最上位の地物としてまだ存在し、写した形と重なります。延ばした期間もこの上位領域の下位領域とするなら、その地物を所属変更でこの上位領域の下へ戻してください。',
   intervalEndNotAfterStart: '終了は開始より後にしてください。',
   intervalEndBeyondNextEnd: '終了は次の錨の開始より前にしてください。',
   intervalStartNotBeforeEnd: '開始はこの錨の終了より前にしてください。',
