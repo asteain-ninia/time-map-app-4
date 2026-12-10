@@ -207,14 +207,18 @@ export function childIdsAtYear(project: DomainProject, year: number, parent: Fea
  * 形が変わっていないことを比べるのに使う。
  */
 export function shapeDigest(project: DomainProject, year: number): string {
-  const time = timePointYear(year);
-  const vertices = [...verticesAt(project, time).byId.values()]
-    .map((v) => [String(v.id), v.coordinate.lon, v.coordinate.lat] as const)
-    .sort((a, b) => a[0].localeCompare(b[0]));
-  const rings = featuresAt(project, time)
+  const rings = featuresAt(project, timePointYear(year))
     .flatMap((f) => (f.kind === 'leaf' ? [[String(f.id), f.shape] as const] : []))
     .sort((a, b) => a[0].localeCompare(b[0]));
-  return JSON.stringify({ vertices, rings }, digestReplacer);
+  return JSON.stringify({ vertices: vertexRows(project, year), rings }, digestReplacer);
+}
+
+/**
+ * その年の頂点の座標だけの要約。地物の値（作業メモや名前）が変わる年どうしで、頂点の位置が変わっていない
+ * ことを比べるのに使う。
+ */
+export function vertexDigest(project: DomainProject, year: number): string {
+  return JSON.stringify(vertexRows(project, year));
 }
 
 /**
@@ -222,12 +226,15 @@ export function shapeDigest(project: DomainProject, year: number): string {
  * その年の地図と一覧は同じに見える。Map と Set は鍵で整列して並べる。
  */
 export function yearDigest(project: DomainProject, year: number): string {
-  const time = timePointYear(year);
-  const features = [...featuresAt(project, time)].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const vertices = [...verticesAt(project, time).byId.values()]
+  const features = [...featuresAt(project, timePointYear(year))].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  return JSON.stringify({ features, vertices: vertexRows(project, year) }, digestReplacer);
+}
+
+/** その年の頂点の id と座標（id の順）。 */
+function vertexRows(project: DomainProject, year: number): (readonly [string, number, number])[] {
+  return [...verticesAt(project, timePointYear(year)).byId.values()]
     .map((v) => [String(v.id), v.coordinate.lon, v.coordinate.lat] as const)
     .sort((a, b) => a[0].localeCompare(b[0]));
-  return JSON.stringify({ features, vertices }, digestReplacer);
 }
 
 /** 要約の JSON で、Map と Set を鍵で整列して並べる。 */

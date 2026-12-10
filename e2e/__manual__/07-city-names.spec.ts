@@ -23,16 +23,19 @@
 import { expect, type Page } from '@playwright/test';
 
 import { asFeatureId, type FeatureId } from '../../src/domain/ids';
-import { timePointYear } from '../../src/domain/time/time-point';
-import { verticesAt } from '../../src/ui/live-lookup';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { liveCamera, worldToClient } from '../helpers';
 import { recordScenario, type ScenarioContext } from './recorder';
-import { expectSampleFileClean, openSample, publishSampleFiles, readSavedSample, setListHeight } from './sample';
+import {
+  expectSampleFileClean,
+  openSample,
+  publishSampleFiles,
+  readSavedSample,
+  setListHeight,
+  vertexDigest,
+} from './sample';
 import { jumpYear, saveAsFromMenu, unlockEditing, yearText } from './steps';
-
-import type { DomainProject } from '../../src/domain/persistence/index';
 
 const SAMPLE_ID = '07-city-names';
 const SAVED_FILE = '07-city-names-after.gimoza';
@@ -94,15 +97,6 @@ async function frameCities(page: Page): Promise<void> {
   expect(cam.zoom, '縮尺').toBeGreaterThanOrEqual(VIEW_ZOOM);
   expect(Math.abs(cam.centerLat - VIEW_CENTER.lat), '真ん中の緯度').toBeLessThan(1);
   expect(Math.abs(cam.centerLon - VIEW_CENTER.lon), '真ん中の経度').toBeLessThan(1);
-}
-
-/** その年の頂点の座標だけの要約（点の位置が変わっていないかを比べる）。 */
-function vertexDigest(project: DomainProject, year: number): string {
-  return JSON.stringify(
-    [...verticesAt(project, timePointYear(year)).byId.values()]
-      .map((v) => [String(v.id), v.coordinate.lon, v.coordinate.lat] as const)
-      .sort((a, b) => a[0].localeCompare(b[0])),
-  );
 }
 
 /** 地図で点を押して選ぶ（もう選んであれば押さない）。 */

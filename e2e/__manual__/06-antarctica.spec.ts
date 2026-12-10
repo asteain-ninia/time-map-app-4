@@ -22,8 +22,6 @@
 import { expect } from '@playwright/test';
 
 import { asFeatureId } from '../../src/domain/ids';
-import { timePointYear } from '../../src/domain/time/time-point';
-import { verticesAt } from '../../src/ui/live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from '../../src/ui/map/strings';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
@@ -35,11 +33,10 @@ import {
   publishSampleFiles,
   readSavedSample,
   setListHeight,
+  vertexDigest,
   yearDigest,
 } from './sample';
 import { saveAsFromMenu, stepYear, unlockEditing, yearText } from './steps';
-
-import type { DomainProject } from '../../src/domain/persistence/index';
 
 const SAMPLE_ID = '06-antarctica';
 const SAVED_FILE = '06-antarctica-after.gimoza';
@@ -57,15 +54,6 @@ const MEMO =
 const ON_LINE = { lon: 60, lat: -60 } as const;
 /** 選びを外すために押す、何も無い所（南緯 45 度の海の上。線から 15 度北）。 */
 const EMPTY_SEA = { lon: 60, lat: -45 } as const;
-
-/** その年の頂点の座標だけの要約（作業メモの違いを除いて、形が変わっていないかを比べる）。 */
-function vertexDigest(project: DomainProject, year: number): string {
-  return JSON.stringify(
-    [...verticesAt(project, timePointYear(year)).byId.values()]
-      .map((v) => [String(v.id), v.coordinate.lon, v.coordinate.lat] as const)
-      .sort((a, b) => a[0].localeCompare(b[0])),
-  );
-}
 
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
