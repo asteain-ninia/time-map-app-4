@@ -540,6 +540,32 @@ describe('形 6: 混在の結合（集約地物と末端地物）で、置き場
   });
 });
 
+describe('形 6 の続き: 結果地物（集約地物）の下位領域が後の年に全部終わる', () => {
+  it('n1・n2・A が 3400 年で終わる → 結果地物は 3400 年に終わり、K はその年から元の末端地物に戻る（所属変更と同じ）', () => {
+    const ends = (tile: ReturnType<typeof leafTile>, id: string): FeatureHistory => hist(id, [[0, 3400, [tile.feature], tile.vertices]]);
+    const aLeaf = leafTile('A', 20, 0, 10, 10);
+    const before = project([
+      hist('N', [[0, 3400, [aggregate('N', ['n1', 'n2'])], []]]),
+      ends(n1, 'n1'),
+      ends(n2, 'n2'),
+      ends(aLeaf, 'A'),
+      hist('K', [[0, null, [k.feature], k.vertices]]),
+    ]);
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const after = expectSound(before, commitMerge(before, 3000, ['N', 'A'], parentExisting(fid('K'))));
+    expect(at(after, 3399, 'RES1')?.kind).toBe('aggregate');
+    expect(at(after, 3400, 'RES1')).toBeUndefined();
+    const oracle = reparentAt(before, 3000, ['n1', 'n2', 'A'], 'K');
+    expect(inconsistenciesOf(oracle)).toEqual([]);
+    const view = (root: DomainProject) =>
+      years.map((y) => [y, kindAt(root, y, 'K'), directDomainShapesAt(root, y, 'K'), childIdsAt(root, y, 'K').filter((id) => id.startsWith('RES'))]);
+    // 所属変更では K の下位領域が n1・n2・A、合体では結果地物なので、結果地物の id だけを見る。
+    expect(view(after).map(([y, kind, dd]) => [y, kind, dd])).toEqual(view(oracle).map(([y, kind, dd]) => [y, kind, dd]));
+    for (const y of [3400, 3600, 4000]) expect(childIdsAt(after, y, 'K')).toEqual([]);
+    expect(kindAt(after, 3400, 'K')).toBe('leaf');
+  });
+});
+
 describe('形 7: 結合で消える地物に後の年の錨があり（B218）、置き場に末端地物を選ぶ', () => {
   /** 国 N（州 n1・n2）が 3500 年からの錨（名前を変えた）を持つ。 */
   function nWithLater(): DomainProject {
@@ -578,6 +604,25 @@ describe('形 7: 結合で消える地物に後の年の錨があり（B218）�
     for (const year of [3200, 3500, 4000]) {
       expect(kindAt(after, year, 'K')).toBe('aggregate');
       expect(parentAt(after, year, 'RES1')).toBe('K');
+    }
+  });
+
+  it('後の年の錨の年から再び現れる（N も R も 3500 年に錨がある）: 結果地物は下位領域を全部失って 3500 年に終わり、K はその年から元の末端地物に戻る', () => {
+    const base0 = nWithLater();
+    const rAgg = aggregate('R', ['s1']);
+    const before = project([
+      ...base0.histories.filter((h) => String(h.featureId) !== 'R'),
+      hist('R', [[0, null, [rAgg], []], [3500, null, [{ ...rAgg, attributes: { ...rAgg.attributes, name: '後の R' } }], []]]),
+    ]);
+    expect(inconsistenciesOf(before)).toEqual([]);
+    const after = expectSound(before, commitMerge(before, 3200, ['N', 'R'], parentExisting(fid('K')), MERGE_LATER_ANCHORS.Reappear));
+    expect(at(after, 3499, 'RES1')?.kind).toBe('aggregate');
+    expect(at(after, 3500, 'RES1')).toBeUndefined();
+    expect(parentAt(after, 3500, 's1')).toBe('R');
+    expect(kindAt(after, 3499, 'K')).toBe('aggregate');
+    for (const year of [3500, 4000]) {
+      expect(kindAt(after, year, 'K')).toBe('leaf');
+      expect(directDomainsAt(after, year, 'K')).toEqual([]);
     }
   });
 });

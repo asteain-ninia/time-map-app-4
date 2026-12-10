@@ -1800,24 +1800,6 @@ export function applyMergeProposal(
   ];
   if (pointingAtEnding.length > 0) histories = detachWhereParentAbsent(histories, pointingAtEnding, calendar);
 
-  // 6c. **結果地物の置き場が確定の年に形を持つ末端なら、所属変更と同じく集約地物 ＋ 直轄領に作り替える**（B249。所有者の
-  // 答え 2026-12-10「所属変更フローと同じにする」）。所属変更の手順 3c と同じ 1 本（`materializeDestinationDirectDomain`）で、
-  // 結果地物（と新しく作る上位領域）を下位領域に持つ全部の錨を作り替える。直轄領は、置き場が編集の前から持っていたものが
-  // あれば使い回す（B219）。作れない年があれば、その年と名前を入れた文で断る。直す前は、置き場が末端のまま結果地物を
-  // 下位領域に持ち、開き直すと修復を聞かれた。子の並びを揃える手順 7 の前に行う（所属変更と同じ順）。
-  const mergeMovedIds = new Set<FeatureId>(snapshot.targetIds);
-  let idsBefore: ReadonlySet<string> | undefined;
-  const idsBeforeEdit = (): ReadonlySet<string> => (idsBefore ??= collectRawIds(root));
-  const placedOnLeaf =
-    gainingId !== undefined && featureKindAt(root.histories, gainingId, anchorTime, calendar) === FEATURE_KIND.Leaf;
-  if (gainingId !== undefined && placedOnLeaf) {
-    histories = materializeDestinationDirectDomain(root, histories, gainingId, mergeMovedIds, anchorTime, calendar, {
-      promoted: true,
-      avoidIds: idsBeforeEdit(),
-      operation: MSG_MERGE_COMMAND_LABEL,
-    });
-  }
-
   // 7. **子の並びを、年ごとの実際の所属に揃える**（B160・B244 と同じ形）。
   // - 結果地物と新しく作る上位領域、結果地物の上位領域は、全部の年で揃える。結果地物は無期限の新しい系列なので、
   //   下位領域が後の年で終わる・所属が変わる年からその下位領域を外す（B244）。上位領域が居候なら先に自分の系列へ
@@ -1909,17 +1891,32 @@ export function applyMergeProposal(
     histories = endEmptiedTails(histories, createdAggregates, calendar, root.histories, createdSet).histories;
   }
 
-  // 7c. **結果地物の置き場が、確定の年には集約地物でも後の年に形を持つ末端へ戻るなら、その年からも集約地物 ＋ 直轄領として
-  // 続ける**（B250。進め役の決定 2026-12-10。所属変更の「後の年に末端へ戻る行き先」と同じ 1 本）。結果地物は果てまで続く
-  // 新しい系列なので、置き場が末端へ戻る年からも下位領域を持つ。確定の年から後に始まる錨だけを見て、直轄領は置き場が
-  // 編集の前から持っていたものを使い回す。直す前は、その年から置き場が下位領域を持つ末端地物になり、開き直すと修復を
-  // 聞かれた。所属変更と同じく、子の並びを揃えて空になった後ろ側を終わらせた **後** に行う。
-  if (gainingId !== undefined && !placedOnLeaf) {
-    histories = materializeDestinationDirectDomain(root, histories, gainingId, mergeMovedIds, anchorTime, calendar, {
-      promoted: false,
-      avoidIds: idsBeforeEdit(),
-      operation: MSG_MERGE_COMMAND_LABEL,
-    });
+  // 7c. **結果地物の置き場が形を持つ末端なら、所属変更と同じく集約地物 ＋ 直轄領に作り替える**（所属変更の確定と同じ 1 本
+  // `materializeDestinationDirectDomain`。直轄領は、置き場が編集の前から持っていたものがあれば使い回す。B219。作れない年が
+  // あれば、その年と名前を入れた文で断る）。直す前は、置き場が下位領域を持つ末端地物になり、開き直すと修復を聞かれた。
+  // - 置き場が確定の年に末端なら（B249。所有者の答え 2026-12-10「所属変更フローと同じにする」）、結果地物（と新しく作る
+  //   上位領域）を下位領域に持つ全部の錨を作り替える（所属変更の手順 3c と同じ）。
+  // - 確定の年に集約地物でも、後の年に末端へ戻るなら（B250。進め役の決定 2026-12-10）、確定の年から後に始まる錨のうち
+  //   下位領域を持つ末端の錨を作り替える（所属変更の「後の年に末端へ戻る行き先」と同じ）。結果地物は果てまで続く新しい
+  //   系列なので、置き場が末端へ戻る年からも下位領域を持つ。
+  // どちらも、子の並びを揃えて空になった後ろ側を終わらせた **後** に行う。結果地物（集約地物）の下位領域が後の年に全部
+  // 終わると、手順 7b が結果地物をその年に終わらせる。先に作り替えると、その年から先の置き場が直轄領だけを下位領域に持つ
+  // 集約地物のまま残る（所属変更では、移す地物の終わりが作り替えの前から記録にあるので、置き場はその年から末端に戻る）。
+  // 手順 7 は置き場を全部の年で揃えるが、末端のままの錨には触らない。
+  if (gainingId !== undefined) {
+    histories = materializeDestinationDirectDomain(
+      root,
+      histories,
+      gainingId,
+      new Set<FeatureId>(snapshot.targetIds),
+      anchorTime,
+      calendar,
+      {
+        promoted: featureKindAt(root.histories, gainingId, anchorTime, calendar) === FEATURE_KIND.Leaf,
+        avoidIds: collectRawIds(root),
+        operation: MSG_MERGE_COMMAND_LABEL,
+      },
+    );
   }
 
   // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:
