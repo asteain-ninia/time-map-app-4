@@ -22,6 +22,13 @@ import {
   type Feature,
 } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
+import {
+  B191_ABSENT_YEAR,
+  B191_CHILD,
+  B191_PARENT,
+  B191_RETURNED_YEAR,
+  b191Root,
+} from '../../domain/hierarchy/fixtures-b191';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -332,5 +339,34 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     const root = commit(emptyProject(), squareLeaf('f-a', 'v-a', 0, 0, 4));
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     expect(ports.terminalAt({ lon: 50, lat: 50 })).toBeNull();
+  });
+});
+
+// B191: 上位領域がその年に存在しないとき、その下位領域は最上位と読む。描いた形を含む面の候補に、
+// その年に存在しない上位領域を入れない（候補は「いま描いた形を丸ごと含む面」なので、存在しない面は含めない）。
+describe('createAddSnapPorts — その年に存在しない上位領域（B191）', () => {
+  const portsAt = (year: number) => {
+    const ctx: AddSnapContext = {
+      root: b191Root(),
+      time: timePointYear(year),
+      displayControl: DEFAULT_DISPLAY_CONTROL,
+      filter: DEFAULT_FILTER_STATE,
+      snap: { enabled: true, vertex: true, tolerancePx: 12 },
+    };
+    return createAddSnapPorts({ readContext: () => ctx, readCamera: () => null });
+  };
+  // C（(10,10)-(20,20)）の内側の 3 点。
+  const insideC = [
+    { lon: 12, lat: 12 },
+    { lon: 18, lat: 12 },
+    { lon: 15, lat: 18 },
+  ];
+
+  it('上位領域が存在しない年は、下位領域だけを返し、上位領域の id を返さない', () => {
+    expect(portsAt(B191_ABSENT_YEAR).facesContaining(insideC)).toEqual([B191_CHILD]);
+  });
+
+  it('上位領域が戻った年は、下位領域 → 上位領域の順に返す', () => {
+    expect(portsAt(B191_RETURNED_YEAR).facesContaining(insideC)).toEqual([B191_CHILD, B191_PARENT]);
   });
 });

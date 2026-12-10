@@ -15,6 +15,8 @@ import type { AggregateFeature, Feature } from '../feature';
 import { FEATURE_KIND } from '../feature';
 import type { FeatureId } from '../ids';
 
+import { effectiveParentId } from './effective-parent';
+
 /**
  * An indexed, read-only view of a feature set as a forest. Built once from a
  * feature list; all U08 queries take this so the parent/child maps are computed
@@ -34,11 +36,11 @@ export interface Forest {
 /**
  * Build the forest view from a feature set.
  *
- * Parent links are taken from each feature's `parentId`. A `parentId` that does
- * not resolve to a present feature is treated as "no parent" for root detection
- * (it is a separate broken-link concern reported by validation, not a reason to
- * crash here). Children are derived solely from parent links so the relation is
- * consistent regardless of any (ignored) aggregate `childIds` drift —単一真実源.
+ * Parent links are read through {@link effectiveParentId}: a `parentId` that does
+ * not resolve to a feature of this slice is "no parent" (その年に存在しない上位領域は
+ * 最上位と読む。B191。どの年にも居ない壊れた参照を言うのは検査の仕事). Children are
+ * derived solely from parent links so the relation is consistent regardless of any
+ * (ignored) aggregate `childIds` drift —単一真実源.
  */
 export function buildForest(features: readonly Feature[]): Forest {
   const byId = new Map<FeatureId, Feature>();
@@ -59,8 +61,8 @@ export function buildForest(features: readonly Feature[]): Forest {
   for (const id of orderedIds) {
     const f = byId.get(id);
     if (f === undefined) continue;
-    const parentId = f.parentId;
-    if (parentId !== undefined && byId.has(parentId)) {
+    const parentId = effectiveParentId(f, byId);
+    if (parentId !== undefined) {
       const bucket = childrenOf.get(parentId);
       if (bucket === undefined) {
         childrenOf.set(parentId, [id]);
@@ -68,7 +70,7 @@ export function buildForest(features: readonly Feature[]): Forest {
         bucket.push(id);
       }
     } else {
-      // No parent, or a dangling parent link: a root for traversal purposes.
+      // No parent, or a parent absent from this slice: a root (読む側で最上位と読む。B191).
       rootIds.push(id);
     }
   }
@@ -140,9 +142,9 @@ export function walkToRoot(forest: Forest, startId: FeatureId): ParentWalk {
     chain.push(current);
 
     const f: Feature | undefined = forest.byId.get(current);
-    const parentId: FeatureId | undefined = f?.parentId;
-    if (parentId === undefined || !forest.byId.has(parentId)) {
-      // Root reached (no parent, or a dangling parent link).
+    const parentId: FeatureId | undefined = f === undefined ? undefined : effectiveParentId(f, forest.byId);
+    if (parentId === undefined) {
+      // Root reached (no parent, or a parent absent from this slice).
       return { cyclic: false, chain, rootId: current };
     }
     current = parentId;

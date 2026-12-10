@@ -422,7 +422,12 @@ export interface AssembleSplitInput {
   readonly reusable?: VertexReuseCheck;
 }
 
-/** The non-inherited side inherits the original's parent (上位領域初期継承; FR-44). */
+/**
+ * The non-inherited side inherits the original's parent (上位領域初期継承; FR-44).
+ * 写すのは記録の生の所属で、その年の実効の上位領域（`hierarchy/effective-parent.ts`）ではない。上位領域が
+ * その年に存在しなくても P を写し、P が戻る年に片も P の下へ入る（B191 の計画の D8。
+ * `editing/raw-parent-on-write.b191.test.ts`）。
+ */
 function newFeatureOptional(
   target: LeafFeature,
   kindLabel: string | undefined,
