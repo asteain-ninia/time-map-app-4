@@ -1,0 +1,353 @@
+// 利用者向けマニュアルの動画を録る共通の入口（`npm run e2e:manual`。playwright の project `manual`）。
+//
+// **動画は、本物のアプリを本物の入力で操作した録画だけ**（所有者の指示）。作り物の絵・切り貼り・
+// 早回しはしない。そのために 1 本のシナリオを 3 段に分ける:
+//
+//   1. 準備 `prepare(page)` … 録画の前。見本のデータを載せる、年を合わせる、のような下ごしらえ。
+//      ここだけは `page.evaluate` や E2E の投入口（`window.__E2E_HARNESS__`）を使ってよい。
+//   2. 操作 `act(ctx)` … **録画の区間**。マウスとキーの実入力だけで操作する（`ctx.page.mouse`・
+//      `ctx.page.keyboard`・ロケータの `click`/`fill`/`press`、下の `ctx.click`/`ctx.drag`/`ctx.type`）。
+//      `ctx.page` は見張りつきの写しで、`evaluate` の類・ページの差し替え・CDP の口を呼ぶと
+//      その場で例外になる（{@link FORBIDDEN_IN_ACT}）。読むだけの確かめ（`expect(...).toHaveText`、
+//      `boundingBox`、`getAttribute`）は使ってよい。
+//   3. 検査 `verify(page)` … 録画を止めた後。結果を確かめる（`evaluate` も使ってよい）。
+//      **検査が落ちた回は動画を出さない**（一時の置き場ごと捨て、前回の同じ名前の動画も消す）。
+//
+// 録り方（2026-12-10 に 3 通りを実測して選んだ。`docs/` には書いていない）:
+//   - Playwright の `page.screencast.start({ path, size })`（1.61 で確かめた）。中身は Chromium の画面の流し取り
+//     （CDP の `Page.startScreencast`）で、窓を出さない画面外描き（`E2E_TEST=1` の `offscreen`）のままコマが届く。
+//     届くのは画面が変わったときだけで、動いている間は 1 秒あたり 50 コマ前後。Playwright が 25 コマ/秒の
+//     VP8 の webm に詰め直す（同梱の ffmpeg。新しい依存は要らない）。1280×800 で 1 分あたり 6 MB ほど。
+//   - 起動時の `recordVideo` でも録れるが、起動の白い画面と準備の区間まで入る。区間だけを録れるこちらを採った。
+//   - 表示倍率は `--force-device-scale-factor=1` で 1 に固定する。PC の倍率（この PC は 125%）のままだと
+//     1600×1000 で描いたものを 1280×800 に縮めて録ることになり、文字がにじむ。
+//   - OS のマウスのポインタは画面外描きには映らないので、録画の間だけページに輪（{@link POINTER_RING_SCRIPT}）を
+//     重ねる。`pointer-events: none` で、`elementFromPoint` にも当たらない（アプリの入力を邪魔しない）。
+//
+// 人が目で追える速さ: `ctx.click`・`ctx.drag` はポインタを 16ms ごとに少しずつ動かし（`page.mouse.move` の
+// `steps` は待ちを挟まないので一瞬で終わる）、押す前・離した後に短く止まる。文字は 1 文字ずつ打つ。
+// 待ちを足したいときは `ctx.pause(ms)`。
+
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { test, type Locator, type Page } from '@playwright/test';
+
+import { launchApp, worldToClient, type WorldPos } from '../helpers';
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** 動画の置き場（`.gitignore` 済み。動画はコミットしない）。`MANUAL_VIDEO_DIR` で変えられる。 */
+export const MANUAL_VIDEO_DIR = resolve(process.env['MANUAL_VIDEO_DIR'] ?? join(projectRoot, 'manual', 'dist', 'videos'));
+
+/** 録る大きさ（アプリの既定の窓の大きさ。`src/shell/main/index.ts` の `createWindow`）。 */
+export const VIDEO_SIZE = { width: 1280, height: 800 } as const;
+
+/** 録画の区間で `ctx.page` から呼べないもの。状態を裏口から変えるか、ページの外へ抜ける口。 */
+export const FORBIDDEN_IN_ACT: ReadonlySet<string> = new Set([
+  // ページの中で任意の JS を走らせる
+  'evaluate',
+  'evaluateHandle',
+  'evaluateAll',
+  '$eval',
+  '$$eval',
+  'waitForFunction',
+  'addInitScript',
+  'addScriptTag',
+  'addStyleTag',
+  'exposeFunction',
+  'exposeBinding',
+  // 人の入力ではない合図・差し替え
+  'dispatchEvent',
+  'setInputFiles',
+  'setContent',
+  'goto',
+  'reload',
+  'goBack',
+  'goForward',
+  'route',
+  'routeFromHAR',
+  'setViewportSize',
+  // 見張りの外の口（生のページ・フレーム・要素の取っ手・CDP）へ抜ける
+  'context',
+  'mainFrame',
+  'frames',
+  'frame',
+  'page',
+  'elementHandle',
+  'elementHandles',
+  '$',
+  '$$',
+  'screencast',
+]);
+
+/** 見張りつきの写しを作る。ロケータを返す呼び出しは、返ったロケータも見張る。 */
+function guarded<T extends object>(target: T, label: string): T {
+  return new Proxy(target, {
+    get(obj, prop) {
+      if (typeof prop === 'string' && FORBIDDEN_IN_ACT.has(prop)) {
+        return () => {
+          throw new Error(
+            `録画の区間では ${label}.${prop} を使わない（マウスとキーの実入力だけで操作する。` +
+              `状態を整えるのは prepare、確かめるのは verify で行う）`,
+          );
+        };
+      }
+      const value: unknown = Reflect.get(obj, prop, obj);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        const result: unknown = (value as (...a: unknown[]) => unknown).apply(obj, args);
+        return isLocatorLike(result) ? guarded(result, 'locator') : result;
+      };
+    },
+  });
+}
+
+/** ロケータ（と FrameLocator）か。どちらも `getByTestId` を持つ。 */
+function isLocatorLike(value: unknown): value is object {
+  return typeof value === 'object' && value !== null && typeof (value as { getByTestId?: unknown }).getByTestId === 'function';
+}
+
+/**
+ * ポインタの位置を示す輪。録画の間だけページに重ねる（OS のポインタは画面外描きに映らない）。
+ * `pointer-events: none` なので `elementFromPoint` にもクリックにも当たらない。押している間は中が塗られる。
+ * 窓の capture で聞くだけで、`preventDefault`・`stopPropagation` はしない。
+ */
+export const POINTER_RING_SCRIPT = `(() => {
+  if (document.getElementById('manual-pointer-ring')) return;
+  const ring = document.createElement('div');
+  ring.id = 'manual-pointer-ring';
+  ring.setAttribute('aria-hidden', 'true');
+  Object.assign(ring.style, {
+    position: 'fixed', left: '0px', top: '0px', width: '22px', height: '22px', margin: '-11px 0 0 -11px',
+    boxSizing: 'border-box', borderRadius: '50%', border: '3px solid rgba(230,60,0,0.95)',
+    boxShadow: '0 0 0 2px rgba(255,255,255,0.9)', background: 'transparent',
+    pointerEvents: 'none', zIndex: '2147483647', display: 'none',
+  });
+  const at = (e) => {
+    ring.style.display = 'block';
+    ring.style.transform = 'translate(' + e.clientX + 'px,' + e.clientY + 'px)';
+  };
+  addEventListener('pointermove', at, { capture: true, passive: true });
+  addEventListener('pointerdown', (e) => { at(e); ring.style.background = 'rgba(230,60,0,0.55)'; }, { capture: true, passive: true });
+  addEventListener('pointerup', (e) => { at(e); ring.style.background = 'transparent'; }, { capture: true, passive: true });
+  document.documentElement.appendChild(ring);
+})()`;
+
+/** 動かす速さの既定（ミリ秒）。 */
+const PACE = {
+  /** ポインタを動かす 1 歩の間隔。60 コマ/秒の 1 コマぶん。 */
+  stepMs: 16,
+  /** 押す場所まで動かす時間。 */
+  moveMs: 600,
+  /** 押す前に止まる時間（どこを押すかを見せる）。 */
+  hoverMs: 150,
+  /** 押している時間（輪の色が変わるのを見せる）。 */
+  pressMs: 120,
+  /** 押した後に止まる時間（画面の変化を見せる）。 */
+  afterMs: 500,
+  /** ドラッグで引く時間。 */
+  dragMs: 1500,
+  /** 1 文字を打つ間隔。 */
+  typeDelayMs: 150,
+} as const;
+
+/** 画面の 1 点（窓の座標）。 */
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** 押す先。ロケータならその真ん中、点ならそこ。 */
+export type Target = Locator | Point;
+
+/** 録画の区間（`act`）に渡すもの。実入力だけで操作する口しか無い。 */
+export interface ScenarioContext {
+  /** 見張りつきのページ。`mouse`・`keyboard`・ロケータの操作と、読むだけの確かめに使う。 */
+  readonly page: Page;
+  /** ポインタを `to` まで人の速さで動かす。 */
+  glide(to: Target, options?: { readonly ms?: number }): Promise<void>;
+  /** 動かして、止まって、押して離す。 */
+  click(target: Target, options?: { readonly ms?: number }): Promise<void>;
+  /** `from` で押し、`to` まで引いて離す（頂点を引く・面を動かす・年を引く）。 */
+  drag(from: Target, to: Target, options?: { readonly ms?: number }): Promise<void>;
+  /** 欄を押して、中身を全部選び、1 文字ずつ打つ。 */
+  type(field: Locator, text: string, options?: { readonly delayMs?: number }): Promise<void>;
+  /** 地図の経緯度 → 窓の座標（地図の部品の属性を読むだけ。`e2e/helpers.ts` の `worldToClient`）。 */
+  mapPoint(world: WorldPos): Promise<Point>;
+  /** ただ待つ（画面の変化を見せる）。 */
+  pause(ms: number): Promise<void>;
+}
+
+/** 1 本のシナリオ。 */
+export interface Scenario {
+  /** 録画の前の準備。`evaluate` や E2E の投入口を使ってよい。 */
+  readonly prepare?: (page: Page) => Promise<void>;
+  /** 録画の区間。実入力だけ（ファイルの頭の注釈）。 */
+  readonly act: (ctx: ScenarioContext) => Promise<void>;
+  /** 録画の後の検査。落ちたら動画を出さない。 */
+  readonly verify: (page: Page) => Promise<void>;
+}
+
+/**
+ * マニュアルの動画を 1 本録る test を作る。spec のファイルの一番上で呼ぶ。
+ * 通った回だけ `MANUAL_VIDEO_DIR/<name>.webm` を書く。`MANUAL_STILLS=1` なら 2 秒おきの静止画
+ * （`<name>-stills/`）も書く（見直し用）。
+ */
+export function recordScenario(name: string, scenario: Scenario): void {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error(`動画の名前は英小文字・数字・ハイフンだけにする: ${name}`);
+  test(name, async () => {
+    const finalPath = join(MANUAL_VIDEO_DIR, `${name}.webm`);
+    const stillsDir = join(MANUAL_VIDEO_DIR, `${name}-stills`);
+    // 落ちた回に前回の動画が残って「通った」ように見えないよう、先に消す。
+    rmSync(finalPath, { force: true });
+    rmSync(stillsDir, { recursive: true, force: true });
+    const work = mkdtempSync(join(tmpdir(), 'gimoza-manual-'));
+    const recorded = join(work, `${name}.webm`);
+    const { app, page } = await launchApp({ extraArgs: ['--force-device-scale-factor=1'] });
+    try {
+      await scenario.prepare?.(page);
+      await page.evaluate(POINTER_RING_SCRIPT);
+      const ctx = contextFor(page);
+      // 録画の最初のコマから輪が見えるよう、地図の真ん中に置いてから始める。
+      const map = await page.getByTestId('map-input-layer').boundingBox();
+      if (map !== null) await jump(page, { x: map.x + map.width / 2, y: map.y + map.height / 2 });
+      await page.screencast.start({ path: recorded, size: VIDEO_SIZE });
+      try {
+        await page.waitForTimeout(500);
+        await scenario.act(ctx);
+        await page.waitForTimeout(800);
+      } finally {
+        await page.screencast.stop();
+      }
+      await scenario.verify(page);
+      // ここまで全部通ったときだけ書き出す（静止画も一時の置き場で作ってから写す）。
+      const workStills = join(work, 'stills');
+      if (process.env['MANUAL_STILLS'] === '1') writeStills(recorded, workStills);
+      mkdirSync(MANUAL_VIDEO_DIR, { recursive: true });
+      copyFileSync(recorded, finalPath);
+      if (existsSync(workStills)) cpSync(workStills, stillsDir, { recursive: true });
+    } finally {
+      await app.close();
+      rmSync(work, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    }
+  });
+}
+
+/** いまのポインタの位置（`page.mouse` は位置を教えないので、ここで覚える）。 */
+const pointerAt = new WeakMap<Page, Point>();
+
+async function jump(page: Page, to: Point): Promise<void> {
+  await page.mouse.move(to.x, to.y);
+  pointerAt.set(page, to);
+}
+
+async function resolvePoint(target: Target): Promise<Point> {
+  if (!isLocatorLike(target)) return target as Point;
+  const locator = target as Locator;
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error('押す先が画面に無い');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function glideTo(page: Page, to: Point, ms: number): Promise<void> {
+  const from = pointerAt.get(page) ?? to;
+  // 位置は歩数ではなく経過時間で決める。1 歩は「`mouse.move` の往復＋待ち」で、往復の分だけ
+  // 歩数で割る形だと指定の倍ほどに延びた（2026-12-10 の実測: 2 秒の指定で 4.4 秒）。
+  const started = Date.now();
+  for (;;) {
+    const t = ms <= 0 ? 1 : Math.min(1, (Date.now() - started) / ms);
+    // 動き出しと止まり際をゆっくりにする（人の手の動き）。
+    const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+    await page.mouse.move(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e);
+    if (t >= 1) break;
+    await page.waitForTimeout(PACE.stepMs);
+  }
+  pointerAt.set(page, to);
+}
+
+function contextFor(page: Page): ScenarioContext {
+  return {
+    page: guarded(page, 'page'),
+    glide: async (to, options) => glideTo(page, await resolvePoint(to), options?.ms ?? PACE.moveMs),
+    click: async (target, options) => {
+      await glideTo(page, await resolvePoint(target), options?.ms ?? PACE.moveMs);
+      await page.waitForTimeout(PACE.hoverMs);
+      await page.mouse.down();
+      await page.waitForTimeout(PACE.pressMs);
+      await page.mouse.up();
+      await page.waitForTimeout(PACE.afterMs);
+    },
+    drag: async (from, to, options) => {
+      await glideTo(page, await resolvePoint(from), PACE.moveMs);
+      await page.waitForTimeout(PACE.hoverMs);
+      await page.mouse.down();
+      await page.waitForTimeout(PACE.hoverMs);
+      await glideTo(page, await resolvePoint(to), options?.ms ?? PACE.dragMs);
+      await page.waitForTimeout(PACE.hoverMs);
+      await page.mouse.up();
+      await page.waitForTimeout(PACE.afterMs);
+    },
+    type: async (field, text, options) => {
+      const at = await resolvePoint(field);
+      await glideTo(page, at, PACE.moveMs);
+      await page.waitForTimeout(PACE.hoverMs);
+      await page.mouse.click(at.x, at.y);
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type(text, { delay: options?.delayMs ?? PACE.typeDelayMs });
+      await page.waitForTimeout(PACE.afterMs);
+    },
+    mapPoint: (world) => worldToClient(page, world),
+    pause: (ms) => page.waitForTimeout(ms),
+  };
+}
+
+/**
+ * Playwright が録画に使う同梱の ffmpeg（`npx playwright install ffmpeg` で入る。新しい依存ではない）の候補。
+ * 置き場は Playwright の既定（`PLAYWRIGHT_BROWSERS_PATH` か利用者ごとの `ms-playwright`）で、版の新しい順。
+ * 版によって持っている復号器が違う（2026-12-10 の実測: 1011 は VP8 を読めるが、1013 は VP9 だけで VP8 を読めない）
+ * ので、どれか 1 つに決め打ちせず、上から試す。
+ */
+function bundledFfmpegCandidates(): string[] {
+  const root =
+    process.env['PLAYWRIGHT_BROWSERS_PATH'] ??
+    (process.platform === 'win32'
+      ? join(process.env['LOCALAPPDATA'] ?? join(homedir(), 'AppData', 'Local'), 'ms-playwright')
+      : process.platform === 'darwin'
+        ? join(homedir(), 'Library', 'Caches', 'ms-playwright')
+        : join(homedir(), '.cache', 'ms-playwright'));
+  const exe = process.platform === 'win32' ? 'ffmpeg-win64.exe' : process.platform === 'darwin' ? 'ffmpeg-mac' : 'ffmpeg-linux';
+  const dirs = existsSync(root)
+    ? readdirSync(root)
+        .filter((d) => /^ffmpeg-\d+$/.test(d))
+        .sort((a, b) => Number(b.slice(7)) - Number(a.slice(7)))
+    : [];
+  return dirs.map((d) => join(root, d, exe)).filter((path) => existsSync(path));
+}
+
+/** 動画から 2 秒おきに静止画を抜く（見直し用。同梱の ffmpeg は fps フィルタを持たないので出力の `-r` で間引く）。 */
+function writeStills(video: string, dir: string): void {
+  const candidates = bundledFfmpegCandidates();
+  const failures: string[] = [];
+  for (const ffmpeg of candidates) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    try {
+      execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', video, '-r', '0.5', join(dir, '%03d.png')], {
+        stdio: 'pipe',
+      });
+      return;
+    } catch (error) {
+      failures.push(`${ffmpeg}: ${String((error as { stderr?: unknown }).stderr ?? error)}`);
+    }
+  }
+  throw new Error(
+    candidates.length === 0
+      ? 'Playwright の ffmpeg が見つからない（npx playwright install ffmpeg）'
+      : `静止画を抜けなかった:\n${failures.join('\n')}`,
+  );
+}

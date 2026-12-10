@@ -53,7 +53,8 @@ import {
   createLiveShapeEditBinding,
   type DomainRoot,
 } from './consistency-binding';
-import { buildChangeStartIntent } from './property/index';
+import { buildChangeStartIntent, buildSetEndIntent } from './property/index';
+import { preSave } from './fixtures-vanish-shape';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
@@ -1014,5 +1015,85 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     expect(ids(after, 'A', ADD_YEAR)).not.toContain('qt');
     expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  // B310: qm が後の年に同じ辺の上を A の新しい角の外まで滑る（3000 年に (20,19)。Q の形は変わらない）。A が qm を
+  // 共有して付いて行くと、3000 年の A の東の辺は (20,2)→(20,19)→(20,18) と折り返す。解決の全部の年を削り終えても
+  // 輪が壊れているなら、その頂点は戻さない（共有しない。B282 の前と同じ形）。
+  const slid = (root: DomainRoot, to: readonly [number, number]): DomainRoot => move(root, Q, 3000, [v('qm', to[0], to[1])]);
+  /** 面の追加の道: 先に 3000 年に qm を `to` へ動かしてから、2000 年に A を足して Q を優先する。 */
+  const addThroughQ = (to: readonly [number, number]) => {
+    const before = slid(project([history('Q', 0, Q)]), to);
+    return { before, after: committed(addAndTrim(before, A).result).state };
+  };
+  /**
+   * 存続期間の道: Q は 2500 年に描いて 3000 年に qm を `to` へ動かし、A は 0 年に描いて 2400 年で終わらせておく。
+   * A の終わりを外すと 2500 年から Q と重なるので、Q を優先する。
+   */
+  const extendThroughQ = (to: readonly [number, number]) => {
+    const entry = (owner: string, year: number, piece: Piece, end?: number) =>
+      createAnchorEntry(
+        createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
+        timePointYear(year),
+        end === undefined ? null : timePointYear(end),
+      );
+    const before = slid(
+      project([
+        { featureId: asFeatureId('Q'), series: { entries: [entry('Q', 2500, Q)] } },
+        { featureId: asFeatureId('A'), series: { entries: [entry('A', 0, A, 2400)] } },
+      ]),
+      to,
+    );
+    expect(issuesAfterReload(before)).toEqual([]);
+    let n = 0;
+    const binding = createLiveIntervalBinding({
+      getRoot: () => before,
+      nextVertexId: () => asVertexId(`iv-v-${String((n += 1))}`),
+      nextRingId: () => asRingId(`iv-r-${String((n += 1))}`),
+    });
+    const begun = binding.start(buildSetEndIntent(asFeatureId('A'), asAnchorId('a-A-0'), null));
+    if (!begun.ok) throw new Error('組み立てが断った');
+    if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${begun.result.status}`);
+    const after = committed(
+      binding.applyResolutionsFor(begun.proposal)(
+        begun.result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('Q'), adjustFeatureId: asFeatureId('A') })),
+      ),
+    ).state;
+    return { before, after };
+  };
+
+  it('先に 3000 年に qm を A の角の外まで同じ辺の上で滑らせてから、2000 年に A を足して削る: 確定し、A は qm を引かず、3000 年も折り返さない（B310）', () => {
+    const { before, after } = addThroughQ([20, 19]);
+    for (const year of [ADD_YEAR, 3000]) {
+      expect(ids(after, 'A', year)).not.toContain('qm');
+      expect(overlapsAt(after, year)).toEqual([]);
+    }
+    expect(ringShapeViolationsIntroduced(before, after)).toEqual([]);
+    expect(areaAt(after, 'A', 3000)).toBeCloseTo(areaAt(after, 'A', ADD_YEAR), 6);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
+  it('同じ形を A の存続期間を延ばして作る: 確定した A の領土リングは 3000 年も折り返さず、A は qm を引かない（B310）', () => {
+    const { before, after } = extendThroughQ([20, 19]);
+    expect(ringShapeViolationsIntroduced(before, after)).toEqual([]);
+    expect(startsOf(after, 'A')).toEqual([0, 2500]);
+    for (const year of [2500, 3000]) {
+      expect(ids(after, 'A', year)).not.toContain('qm');
+      expect(overlapsAt(after, year)).toEqual([]);
+    }
+    expect(issuesAfterReload(after)).toEqual([]);
+    expect(preSave(after)).toEqual([]);
+  });
+
+  it('対照: qm が 3000 年に A の側 (19,19) へ動く: 付いて行った途中の A は折り返すが、同じ解決が 3000 年を Q のその年の形で削り直すので、A は qm を共有したまま（B310 の判定は解決の全部の年を削り終えてから）', () => {
+    for (const { before, after, from } of [
+      { ...addThroughQ([19, 19]), from: ADD_YEAR },
+      { ...extendThroughQ([19, 19]), from: 2500 },
+    ]) {
+      expect(ids(after, 'A', from)).toContain('qm');
+      for (const year of [from, 3000]) expect(overlapsAt(after, year)).toEqual([]);
+      expect(ringShapeViolationsIntroduced(before, after)).toEqual([]);
+      expect(issuesAfterReload(after)).toEqual([]);
+    }
   });
 });
