@@ -412,13 +412,17 @@ function drawnAreaAtPoint(
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
   visibleIds: ReadonlySet<FeatureId> | null,
+  alsoDrawn: ReadonlySet<FeatureId>,
 ): FeatureId | null {
   let hit: FeatureId | null = null;
   for (const area of areas) {
     // FR-113: a hidden area is CLICK-THROUGH — it is not drawn, so a click passes it to
     // whatever visible area is drawn beneath (単一解決: draw == hit). `visibleIds === null`
     // (inert / no filter) means every area is a candidate, unchanged (教訓 5.29).
-    if (visibleIds !== null && !visibleIds.has(area.featureId)) continue;
+    // `alsoDrawn` は表示条件で隠れていても元の場所に描いている道筋の地物（§D.6 規則 1）。
+    if (visibleIds !== null && !visibleIds.has(area.featureId) && !alsoDrawn.has(area.featureId)) {
+      continue;
+    }
     if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // later (top) area wins
   }
   return hit;
@@ -802,15 +806,18 @@ function drawnAreaAtPointIndexed(
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
   visibleIds: ReadonlySet<FeatureId> | null,
+  alsoDrawn: ReadonlySet<FeatureId>,
 ): FeatureId | null {
   const candidates = areaCandidates(hitIndex, worldPoint, wrap);
-  if (candidates === null) return drawnAreaAtPoint(areas, worldPoint, wrap, visibleIds);
+  if (candidates === null) return drawnAreaAtPoint(areas, worldPoint, wrap, visibleIds, alsoDrawn);
   let hit: FeatureId | null = null;
   for (const i of candidates) {
     const area = areas[i]!;
     // FR-113 click-through for hidden areas (see drawnAreaAtPoint) — applied identically
     // in the indexed path so the index result stays byte-identical to the full scan.
-    if (visibleIds !== null && !visibleIds.has(area.featureId)) continue;
+    if (visibleIds !== null && !visibleIds.has(area.featureId) && !alsoDrawn.has(area.featureId)) {
+      continue;
+    }
     if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // later (top) area wins
   }
   return hit;
@@ -891,8 +898,12 @@ export function drawnAreaAt(
     worldPoint,
     wrap,
     visibleIds,
+    NOTHING_ALSO_DRAWN,
   );
 }
+
+/** 選択を渡さない入口（分ける道具の対象探し）が使う、空の「隠れていても描いている道筋」。 */
+const NOTHING_ALSO_DRAWN: ReadonlySet<FeatureId> = new Set();
 
 /** The inputs the rubber-band rectangle vertex lookup needs (live root + time + control). */
 export interface VerticesInRectangleInput {
@@ -1354,20 +1365,22 @@ export function liveHitTestAt(
   // 選択は増分 4 で表に出たので、これは日常的に起きる）。描いたものは掴める、を
   // ここで閉じる（描画 ⊇ ヒット）。
   //
-  // 上から先に見る列は、描画と同じ順（根に近い上位領域が先、選んだ地物が最後）に並ぶ。
+  // 上から先に見る列は、描画と同じく選んだ地物そのもの（今の深さで描かれているものか、塗って
+  // 足したもの）だけ。今の深さで描かれている上位領域は描画列の元の場所で当たる（表示条件で
+  // 隠れていても描いているので、`path.ids` を表示条件の門の例外として渡す）。
   //
   // **枠線だけで描く上位領域（と深さで開いている選んだ集約地物）は当たらない**（B128）。
   // それを塗って上に重ねていたので、横の地物を押すと上位領域が選ばれていた。何を足すか・
   // 塗るか枠線だけか・どの順に積むかは、描画と同じ `selectionPathFor`（決め方は
   // `missingAlwaysDrawnDecisions` の 1 本）だけを読む（教訓 5.29・5.44）。
-  const path = selectionPathFor(resolution, activeFeature ?? null);
+  const path = selectionPathFor(resolution, activeFeature ?? null, visibleIds);
   const raisedShapes = path.hitOnTop;
   // 描画列の最後（＝いちばん上）から見る。
   for (let i = raisedShapes.length - 1; i >= 0; i -= 1) {
     const shape = raisedShapes[i]!;
     if (areaContainsPoint(shape, worldPoint, wrap)) return featureBodyHit(shape.featureId);
   }
-  const area = drawnAreaAtPointIndexed(areas, hitIndex, worldPoint, wrap, visibleIds);
+  const area = drawnAreaAtPointIndexed(areas, hitIndex, worldPoint, wrap, visibleIds, path.ids);
   if (area !== null) return featureBodyHit(area);
 
   return EMPTY_HIT;

@@ -403,10 +403,15 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     // 選んだ面がいちばん上（列の最後）に、選択の色で描かれる。
     expect(ids[ids.length - 1]).toBe('sen');
     expect(areas[areas.length - 1]?.selected).toBe(true);
-    // 道筋の中は、根に近いほど下。
+    // 上へ積むものの中は、根に近いほど下。上へ積むのは選んだ地物そのものと、今の深さで描かれて
+    // いないので足した道筋の地物だけ（B128 で積むものの定義を変えた。今の深さで描かれている上位
+    // 領域は、選んでいないときの元の場所のまま描き、上へは積まない）。積むものは列の末尾に並ぶ。
+    const drawnWithoutSelection = new Set(
+      buildCommittedFeatures(nested(), timePointYear(0), null, atDepth(depth)).map((f) => f.id),
+    );
     const pathOrder: readonly string[] = ['fc', 'mali', 'sen'];
-    const onPath = ids.filter((id) => pathOrder.includes(id));
-    expect(onPath).toEqual(pathOrder.filter((id) => onPath.includes(id)));
+    const raised = pathOrder.filter((id) => id === 'sen' || !drawnWithoutSelection.has(id));
+    expect(ids.slice(ids.length - raised.length)).toEqual(raised);
   });
 
   it.each([0, 1, 2])('深さ %i で途中の連邦を選ぶと、連邦がいちばん上で、共同体はその下', (depth) => {
