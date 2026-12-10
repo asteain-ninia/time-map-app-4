@@ -15,7 +15,7 @@ import { createEditProposal } from '../consistency/index';
 import { assembleDrillProposal } from '../drill/proposal';
 import { freshIdPorts as drillIdPorts } from '../drill/fixtures';
 import { executeDrill } from '../drill/drill-geometry';
-import { FEATURE_KIND, withAttributes, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, withAttributes, withKindLabel, type Feature, type LeafFeature } from '../feature';
 import {
   B191_ABSENT_YEAR,
   B191_CHILD,
@@ -79,6 +79,35 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
     expect(after?.parentId).toBe(B191_PARENT);
     // P が戻る年にも P の下（記録の所属が P のまま続く）。
     expect(featureAt(next, B191_RETURNED_YEAR, B191_CHILD)?.parentId).toBe(B191_PARENT);
+  });
+
+  it('前の年の保存を後ろの記録へ引き継いでも、引き継いだ記録の所属は P のまま', () => {
+    // 1550 年に改名して C の記録を 1100・1550 の 2 本にし、1300 年に種別ラベルだけ付ける。種別ラベルは
+    // 1550 年の記録でも元の値（無し）のままなので、引き継ぎ（carry-forward.ts の applyCarryForward。
+    // applyEditProposal の中で呼ぶ）が 1550 年の記録へも書く。書いた記録の所属は P のまま。
+    const { c } = childInAbsentYear();
+    const renamed = applyEditProposal(
+      b191Root(),
+      createEditProposal(B191_CHILD, ABSENT, {
+        feature: withAttributes(c, createBasicAttributes('改名した C', 1000, 1000)),
+        vertices: [],
+      }),
+      calendar,
+    );
+    const at1300 = featureAt(renamed, 1300, B191_CHILD);
+    if (at1300 === undefined) throw new Error('1300 年の C が無い');
+    const next = applyEditProposal(
+      renamed,
+      createEditProposal(B191_CHILD, timePointYear(1300), { feature: withKindLabel(at1300, '州'), vertices: [] }),
+      calendar,
+    );
+    expect(next.histories.find((h) => h.featureId === B191_CHILD)?.series.entries.map((e) => e.start.year)).toEqual([
+      1100, 1300, B191_ABSENT_YEAR,
+    ]);
+    const carried = featureAt(next, B191_ABSENT_YEAR, B191_CHILD);
+    expect(carried?.kindLabel).toBe('州');
+    expect(carried?.attributes.name).toBe('改名した C');
+    expect(carried?.parentId).toBe(B191_PARENT);
   });
 
   it('上位領域が存在しない年に分割すると、新しい片の提案は生の所属 P を写し、継承先の記録も P のまま', () => {

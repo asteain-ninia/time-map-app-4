@@ -28,6 +28,9 @@ export const B191_PARENT: FeatureId = asFeatureId('P');
 export const B191_CHILD: FeatureId = asFeatureId('C');
 export const B191_NEIGHBOUR: FeatureId = asFeatureId('D');
 
+/** 上位領域 P の名前（画面が名前の無い地物と見分けるよう、id と違う名前にする）。 */
+export const B191_PARENT_NAME = '上位の国';
+
 /** P が存在しない年（[1500, 1600) の中）。 */
 export const B191_ABSENT_YEAR = 1550;
 /** P が再び現れた後の年。 */
@@ -43,7 +46,7 @@ const D_VERTICES: readonly Vertex[] = [vertex('c1', 20, 10), vertex('d1', 30, 10
 function leafOf(id: string, vertices: readonly Vertex[], parentId?: FeatureId): Feature {
   return createLeafFeature(
     asFeatureId(id),
-    createBasicAttributes(id, 1000, 1000),
+    createBasicAttributes(`${id} の面`, 1000, 1000),
     COLOR,
     createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
     parentId === undefined ? {} : { parentId },
@@ -75,7 +78,7 @@ function historyOf(
 
 /** B191 の形（所属を外していない 1 本の錨）の根。 */
 export function b191Root(): DomainProject {
-  const p = createAggregateFeature(B191_PARENT, createBasicAttributes('P', 1000, 1000), COLOR, [B191_CHILD]);
+  const p = createAggregateFeature(B191_PARENT, createBasicAttributes(B191_PARENT_NAME, 1000, 1000), COLOR, [B191_CHILD]);
   const c = leafOf('C', C_VERTICES, B191_PARENT);
   const d = leafOf('D', D_VERTICES);
   return {
