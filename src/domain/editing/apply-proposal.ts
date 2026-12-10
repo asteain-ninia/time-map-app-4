@@ -390,7 +390,9 @@ function followReusedVertices(
  *   使わない。§5.44・§5.45）。途中で別の向きへ折れる道（隣が辺 a–b から離れる）は入れない。
  * - 隣は、`others` の記録のうち T に効いている錨の面情報（直轄領を含む）。線情報は面情報と頂点を共有しない（FR-30）
  *   ので見ない。体は隣の錨の頂点表からそのまま写す（同じ id の体は同じ年に食い違わない）。
- * - 既に引いている頂点は入れない（同じ提案を当て直しても同じ輪になる）。並びは辺の始まりからの近さ
+ * - 既に引いている頂点は入れない（同じ提案を当て直しても同じ輪になる）。輪が既に持つ座標（溶接と同じ格子の鍵
+ *   `vertexCoordKey`）の頂点も入れず、隣どうしで同じ座標の別の頂点がぶつかれば、見つけた順の先の 1 つだけを
+ *   入れる（長さ 0 の辺を作らない）。並びは辺の始まりからの近さ
  *   （{@link spliceSeamsAfter}）。
  *
  * 面情報でなければ、また入れる頂点が無ければ、受け取ったものをそのまま返す。純粋。
@@ -430,7 +432,10 @@ function withNeighbourVerticesOnSnappedEdges(
 
   const own = createVertexStore(vertices);
   const inserted = new Map<VertexId, Vertex>();
-  /** 辺 a–b の途中に入れる隣の頂点（まだ引いていないもの）。 */
+  // 輪が既に持つ座標（溶接と同じ格子の鍵）。同じ座標の頂点を 2 つ入れると長さ 0 の辺ができ、確定の関門が断る
+  // （両側の隣が同じ座標に別の id の頂点を持つ形。B281・B291 などで実際にできる。審査の指摘）。
+  const takenKeys = new Set(vertices.map((v) => vertexCoordKey(v.coordinate)));
+  /** 辺 a–b の途中に入れる隣の頂点（まだ引いていない座標のもの。同じ座標がぶつかれば見つけた順の先）。 */
   const midVertices = (a: VertexId, b: VertexId): SeamInsertion[] => {
     const found = new Map<VertexId, Vertex>();
     for (const { ids, position, store } of neighbours) {
@@ -453,7 +458,11 @@ function withNeighbourVerticesOnSnappedEdges(
         }
         if (!straight) continue;
         for (const body of path) {
-          if (!cited.has(body.id) && !inserted.has(body.id)) found.set(body.id, body);
+          if (cited.has(body.id) || inserted.has(body.id) || found.has(body.id)) continue;
+          const key = vertexCoordKey(body.coordinate);
+          if (takenKeys.has(key)) continue;
+          takenKeys.add(key);
+          found.set(body.id, body);
         }
       }
     }

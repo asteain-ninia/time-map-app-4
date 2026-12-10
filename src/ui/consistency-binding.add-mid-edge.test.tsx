@@ -224,6 +224,32 @@ describe('吸着して足した面の辺の途中に乗る隣の頂点を、足�
     expect(seams(done)).toEqual(['t-junction:N|T@2000']);
   });
 
+  it('両側の隣が辺の途中に同じ座標の別の頂点を持つなら、その座標には 1 つだけ入れる（長さ 0 の辺を作らない）', () => {
+    // 西の N は途中に v(10,5)、東の M は途中に別の id の w(10,5) を持つ（同じ座標・別の id。読み込みの検査を
+    // 通る形）。M の上に p・q へ吸着して T を足し、重なりのダイアログで T を優先する。両方入れると T の輪に
+    // v–w の長さ 0 の辺ができ、確定が断られる（審査の指摘）。見つけた順の先の v だけを入れる。
+    const M = face('M', [['q', 10, 0], ['m0', 20, 0], ['m1', 20, 10], ['p', 10, 10], ['w', 10, 5]], 0);
+    const root = project([history('N', [{ year: 0, face: face('N', N_CORNERS, 0) }]), history('M', [{ year: 0, face: M }])]);
+    const T = face('T', T_CORNERS, 1000);
+    const proposal = createEditProposal(T.feature.id, Y(1000), {
+      feature: T.feature,
+      vertices: T.vertices,
+      sharedCandidateIds: new Map(),
+    });
+    const binding = createLiveAddBinding(access(root));
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
+    expect(first.conflicts.map((c) => c.id)).toEqual(['M__T']);
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('T'), adjustFeatureId: asFeatureId('M') })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) {
+      const why = result.status === PROCESS_STATUS.Rejected ? ` ${result.kind} ${result.message}` : '';
+      throw new Error(`確定しない: ${result.status}${why}`);
+    }
+    expect(citedAt(result.state, 'T', 1000)).toEqual(['p@10,10', 'y@15,5', 'q@10,0', 'v@10,5']);
+  });
+
   it('同じ提案を当て直しても、輪は変わらない（v を 2 度入れない）', () => {
     const root = project([history('N', [{ year: 0, face: face('N', N_CORNERS, 0) }])]);
     const once = add(root, face('T', T_CORNERS, 1000), 1000);
