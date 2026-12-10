@@ -19,7 +19,15 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import {
+  PARSE_OUTCOME,
+  checkConsistency,
+  manifestToProject,
+  parseManifest,
+  serialize,
+  type DomainProject,
+  type FeatureHistory,
+} from '../../domain/persistence/index';
 import { midEdgeIndexOnRing } from '../../domain/promotion/mid-edge-contact';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
@@ -310,5 +318,73 @@ describe('B198 の残り — 後の年に動く角は、優先した面に入れ
     expect(fresh).toHaveLength(1);
     expect(citedAt(after, 'P', 0)).toContain(fresh[0]);
     expect(issues(after)).toEqual([]);
+  });
+});
+
+/** 領土リングを複数持つ面（本土と飛び地）。頂点の id は `{id 小文字}{リング番号}-{番号}`。 */
+function multiFace(id: string, rings: readonly (readonly Corner[])[]): Face {
+  const p = id.toLowerCase();
+  const vertices: Vertex[] = [];
+  const territory = rings.map((corners, r) => {
+    const ids = corners.map(([lon, lat], i) => {
+      const v = createVertex(asVertexId(`${p}${String(r)}-${String(i)}`), quantizeCoordinate({ lon, lat }));
+      vertices.push(v);
+      return v.id;
+    });
+    return createTerritoryRing(asRingId(`r-${id}-${String(r)}`), ids);
+  });
+  const feature = createLeafFeature(asFeatureId(id), createBasicAttributes(id, YEAR, YEAR), COLOR, createShape(territory));
+  return { feature, vertices };
+}
+
+/** 保存して読み直した状態の読み込みの検査。 */
+function reloadIssues(root: DomainProject): string[] {
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
+  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
+  return issues(manifestToProject(parsed.manifest));
+}
+
+describe('B198 の残り — 削りでできた角だけを、優先した面の辺に入れる（GPT の審査）', () => {
+  it('削りと関係の無い X の飛び地の頂点 (10,8) は、K の辺に 1 点で触れていても K に入れない', () => {
+    // K (0,0)–(10,10)。X の本土 (12,2)–(16,4) と、K の東の辺に 1 点で触れる飛び地 (12,7)・(10,8)・(12,9)。
+    const x = multiFace('X', [
+      [[12, 2], [16, 2], [16, 4], [12, 4]],
+      [[12, 7], [10, 8], [12, 9]],
+    ]);
+    const root = project([history('K', face('K', box(0, 0, 10, 10))), history('X', x)]);
+    expect(issues(root)).toEqual([]);
+    // X の本土の角 (12,2) を (8,2) へ動かし、ダイアログで K を優先して X を削る。
+    const proposal = createEditProposal(X, Y(YEAR), {
+      feature: x.feature,
+      vertices: [createVertex(asVertexId('x0-0'), { lon: 8, lat: 2 })],
+    });
+    const binding = createLiveEditBinding(access(root), UI_COMMAND_LABEL.VertexMove);
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`ダイアログが出ない: ${first.status}`);
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: K, adjustFeatureId: X })),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const after = result.state;
+    expect(citedAt(after, 'K', YEAR).filter((c) => c.startsWith('x1-'))).toEqual([]);
+    // 削りでできた角（K の東の辺の上）は、今までどおり K と共有する。
+    const cut = citedAt(after, 'X', YEAR).filter((c) => c.startsWith('nv-'));
+    expect(cut.length).toBeGreaterThan(0);
+    for (const c of cut.filter((c) => c.includes('@10,'))) expect(citedAt(after, 'K', YEAR)).toContain(c);
+    expect(issues(after)).toEqual([]);
+  });
+
+  it('K の本土の辺に入れると同じ K の飛び地と重なる角は入れない。読み直しても検査は何も言わない', () => {
+    // K の本土 (0,0)・(12,4)・(12,-6) と、本土の斜辺に辺で接する飛び地 (6,5)・(6,2)・(9,3)。
+    const k = multiFace('K', [
+      [[0, 0], [12, 4], [12, -6]],
+      [[6, 5], [6, 2], [9, 3]],
+    ]);
+    const root = project([history('K', k)]);
+    expect(issues(root)).toEqual([]);
+    const trimmed = drawAndTrim(root, face('X', box(2, 0, 5, 3)));
+    if (typeof trimmed === 'string') throw new Error(trimmed);
+    expect(issues(trimmed)).toEqual([]);
+    expect(reloadIssues(trimmed)).toEqual([]);
   });
 });

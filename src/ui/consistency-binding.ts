@@ -103,6 +103,7 @@ import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk, quantizedEqual } from '../domain/geometry/index';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
+import { validateRingHierarchy } from '../domain/ring-hierarchy';
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
 import {
@@ -1160,15 +1161,18 @@ function applyResolutionAt(
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
       // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
-      work = next === work ? work : shareTrimmedCorners(next, adjustId, resolution.priorityFeatureId, time);
+      work = next === work ? work : shareTrimmedCorners(work, next, adjustId, resolution.priorityFeatureId, time);
     }
     return work;
   };
 }
 
 /**
- * 重なりのダイアログで `adjustId` を削った年 `time` に、削った面の頂点のうち優先した面（`priorityId`）の輪の辺の
- * 途中に乗っているものを、その辺にも入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。
+ * 重なりのダイアログで `adjustId` を削った年 `time` に、**その削りで新しくできた**頂点（削る前の `before` のその年の
+ * 削る面が引いていなかった頂点）のうち、優先した面（`priorityId`）の輪の辺の途中に乗っているものを、その辺にも
+ * 入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。削りと関係の無い頂点（離れた飛び地の、
+ * 前から優先した面に 1 点で触れているだけの角など）は入れない。入れると、その頂点を動かしたとき優先した面の境まで
+ * 付いてくる（GPT の審査の指摘 2）。
  *
  * 削りは優先した面の境まで引くので、削った面の新しい角は優先した面の辺の上に生まれる。優先した面の頂点に当たる
  * 角は溶接（上の `buildWeldIndex`）で同じ id になるが、辺の途中の角は優先した面に頂点が無く T 字のまま残っていた。
@@ -1182,11 +1186,24 @@ function applyResolutionAt(
  * その年より後に別の座標を持つ頂点（削る前から削った面が持っていて、後の年の錨で動く角など）は入れない。入れた
  * 錨はその座標のまま続くので、後の年に同じ id が 2 つの座標を持ち、読み込みの検査が食い違いを言う。そういう角は
  * 削る前からの T 字のまま残る（優先した面を後の年に動く角へ付いて行かせるかは、所有者の裁定が無い）。
+ *
+ * 入れた結果、入れた面情報の領土リングどうしが重なる・穴が外へはみ出すなど、領土リングの検査
+ * （`validateRingHierarchy`。読み込みの検査と同じ 1 本）が新しく違反を言うなら、その頂点は入れない（T 字のまま
+ * 残す）。削りの切り口は目盛りへ丸めるので優先した面の辺からわずかに外へ出ることがあり、入れると辺が膨らんで、
+ * 同じ面の飛び地と重なる（GPT の審査の指摘 1）。後ろの錨へ引き継いだ分も見る。
  */
-function shareTrimmedCorners(state: DomainRoot, adjustId: FeatureId, priorityId: FeatureId, time: TimePoint): DomainRoot {
-  let work = state;
-  // 入れても優先した面に入らなかった頂点（辺を引く輪が見つからなかった）は、もう試さない（同じ所を回らない）。
-  const tried = new Set<VertexId>();
+function shareTrimmedCorners(
+  before: DomainRoot,
+  trimmed: DomainRoot,
+  adjustId: FeatureId,
+  priorityId: FeatureId,
+  time: TimePoint,
+): DomainRoot {
+  const adjustBefore = featuresAt(before, time).find((f) => f.id === adjustId);
+  const old = new Set<VertexId>(adjustBefore === undefined ? [] : referencedVertexIds(adjustBefore));
+  let work = trimmed;
+  // 入れても優先した面に入らなかった頂点・入れない頂点は、もう試さない（同じ所を回らない）。
+  const tried = new Set<VertexId>(old);
   for (;;) {
     const features = featuresAt(work, time);
     const adjust = features.find((f) => f.id === adjustId);
@@ -1222,8 +1239,42 @@ function shareTrimmedCorners(state: DomainRoot, adjustId: FeatureId, priorityId:
       time,
       calendar,
     );
+    if (breaksRingHierarchy(work.histories, histories)) continue;
     work = { ...work, histories };
   }
+}
+
+/**
+ * `before` から `after` への書き換えで、どこかの錨の面情報の領土リングが、領土リングの検査
+ * （`validateRingHierarchy`）に新しく違反するようになったか。書き換えた系列の錨だけを見て、錨の開始の年に
+ * 効いていた前の形がもともと違反していたなら数えない。系列の並びは同じ（`insertVertexIntoAreaEdge` は
+ * 系列ごとに写す）。
+ */
+function breaksRingHierarchy(before: readonly FeatureHistory[], after: readonly FeatureHistory[]): boolean {
+  for (let i = 0; i < after.length; i += 1) {
+    const now = after[i]!;
+    const prev = before[i];
+    if (prev === now || prev === undefined) continue;
+    for (const entry of now.series.entries) {
+      const snap = entry.anchor.snapshot;
+      const was = resolveAt(prev.series, entry.start, calendar);
+      const prevSnap = was.kind === 'present' ? was.entry.anchor.snapshot : undefined;
+      if (prevSnap === snap) continue;
+      for (const f of snap.features) {
+        if (f.kind !== 'leaf') continue;
+        const oldF = prevSnap?.features.find((x) => x.id === f.id);
+        if (oldF === f) continue;
+        if (validateRingHierarchy(f.shape, snap.vertices).valid) continue;
+        const wasValid =
+          oldF === undefined ||
+          oldF.kind !== 'leaf' ||
+          prevSnap === undefined ||
+          validateRingHierarchy(oldF.shape, prevSnap.vertices).valid;
+        if (wasValid) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** 頂点 `vertex` の id が、`time` に効いている錨か後の錨のどこかで、`vertex` と違う座標を持つか。 */
