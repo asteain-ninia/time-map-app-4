@@ -28,6 +28,10 @@ import {
   squareWithHoleEnclave,
   unitSquare,
 } from './fixtures';
+import { createGeoParams } from '../geo/geo-params';
+
+/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const c = (lon: number, lat: number) => createCoordinate(lon, lat);
 
@@ -174,7 +178,7 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
     // The inheritor id is the same (original), but the new-side shapes differ.
     expect(proposalA.inheritorFeatureId).toBe(proposalB.inheritorFeatureId);
     // smallerSide is a hint the UI seeds the choice with.
-    expect([INHERITANCE_SIDE.A, INHERITANCE_SIDE.B]).toContain(smallerSide(result));
+    expect([INHERITANCE_SIDE.A, INHERITANCE_SIDE.B]).toContain(smallerSide(result, KNIFE_TEST_GEO));
   });
 });
 
@@ -277,12 +281,10 @@ describe('bughunt2 — degenerate (<3 vertex) ring guard at proposal assembly (F
     const degenerateHole = [c(3, 3), c(7, 7)]; // <3 vertices: cannot bound an area.
     const sideA: SplitSide = {
       area: [[outer, degenerateHole]],
-      areaKm2: 100,
     };
     // A well-formed opposite side so only the degenerate hole is at fault.
     const sideB: SplitSide = {
       area: [[[c(10, 0), c(20, 0), c(20, 10), c(10, 10)]]],
-      areaKm2: 100,
     };
     return { sideA, sideB };
   }
@@ -325,10 +327,9 @@ describe('bughunt2 — degenerate (<3 vertex) ring guard at proposal assembly (F
     const { feature, store } = unitSquare('degh3');
     const outer = [c(0, 0), c(10, 0), c(10, 10), c(0, 10)];
     const validHole = [c(3, 3), c(7, 3), c(7, 7), c(3, 7)];
-    const sideA: SplitSide = { area: [[outer, validHole]], areaKm2: 100 };
+    const sideA: SplitSide = { area: [[outer, validHole]] };
     const sideB: SplitSide = {
       area: [[[c(10, 0), c(20, 0), c(20, 10), c(10, 10)]]],
-      areaKm2: 100,
     };
     const result = { sideA, sideB, edgeCuts: [] };
     const proposal = assembleSplitProposal({
@@ -353,9 +354,9 @@ describe('bughunt3 — out-of-range inheritIndex must NOT duplicate a piece (Son
   // AND a new feature → a phantom duplicate. A stale/out-of-range UI index (e.g. the
   // user chose 面5 of a previous 5-piece cut, then re-cut into 3) must clamp safely.
   const threePieces = (): readonly SplitSide[] => [
-    { area: [[[c(0, 0), c(10, 0), c(10, 10), c(0, 10)]]], areaKm2: 100 },
-    { area: [[[c(10, 0), c(20, 0), c(20, 10), c(10, 10)]]], areaKm2: 100 },
-    { area: [[[c(20, 0), c(30, 0), c(30, 10), c(20, 10)]]], areaKm2: 100 },
+    { area: [[[c(0, 0), c(10, 0), c(10, 10), c(0, 10)]]] },
+    { area: [[[c(10, 0), c(20, 0), c(20, 10), c(10, 10)]]] },
+    { area: [[[c(20, 0), c(30, 0), c(30, 10), c(20, 10)]]] },
   ];
 
   it('clamps an out-of-range inheritIndex to 0 — exactly k new features, no duplicated piece', () => {

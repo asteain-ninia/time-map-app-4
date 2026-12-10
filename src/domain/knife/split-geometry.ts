@@ -51,7 +51,7 @@ import {
   type GeoRing,
 } from '../geometry/index';
 import { multiPolygonAreaKm2 } from '../geo/geodesy';
-import { createGeoParams, type GeoParams } from '../geo/geo-params';
+import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
@@ -139,12 +139,12 @@ export const MIN_POLYGON_VERTICES = 3;
 
 /**
  * The two resulting sides of a successful split, each as a GeoMultiPolygon
- * holding ALL of its pieces (教訓5.1). `areaKm2` lets the inheritance layer pick
- * the小さい方 (FR-93) without recomputing.
+ * holding ALL of its pieces (教訓5.1). The pieces carry no area: the size order
+ * (FR-93 小さい方・既定の継承先) is measured on the project's planet by
+ * {@link pieceAreasKm2}, the same numbers the dialog shows (B325, 教訓 5.44).
  */
 export interface SplitSide {
   readonly area: GeoMultiPolygon;
-  readonly areaKm2: number;
 }
 
 /**
@@ -217,12 +217,6 @@ function rejection(reason: SplitRejectKind): SplitCheckResult {
 // Clip-polygon construction
 // ---------------------------------------------------------------------------
 
-/** Default geo params for area comparison (FR-93 小さい方判定; full-Earth scale).
- * Area is used only for the relative小さい方／大きい方 choice. On a sphere the order of
- * the pieces does not depend on the radius, so the exact equator length (40075 km) and
- * a flattening of 0 are sufficient and stable. The area itself is the shared geodesy
- * kernel (球の上の面積, B325) — never a local copy (教訓 5.44). */
-const DEFAULT_GEO_PARAMS: GeoParams = createGeoParams(40075, 0);
 
 /**
  * Snap every cut-line vertex onto U06's integer quantization grid, dropping the
@@ -1289,9 +1283,9 @@ export function splitsIntoManyPieces(mp: GeoMultiPolygon): boolean {
   return !ringSelfIntersects(quantizeRing(unwrapRing([...mp[0]![0]!])));
 }
 
-/** Wrap a resolved multi-polygon piece as a {@link SplitSide} with its geodesic area (FR-93). */
+/** Wrap a resolved multi-polygon piece as a {@link SplitSide}. */
 function sideOf(mp: GeoMultiPolygon): SplitSide {
-  return { area: mp, areaKm2: multiPolygonAreaKm2(mp, DEFAULT_GEO_PARAMS) };
+  return { area: mp };
 }
 
 /** Every polygon piece's outer ring (index 0) must have ≥3 vertices (FR-44). */
@@ -1508,8 +1502,7 @@ export function executeSplit(
  * - 片の辺から {@link RING_SPOT_TOLERANCE} 以内で、**両端からはその幅より離れている**ときだけ
  *   戻す（正規化が 1 目盛りの近さで重ねた点を、短い辺として生き返らせない。辺にちょうど乗る点は、
  *   端の近くでも `checkSplittable` が戻すので、隣との共有は切れない）。同じ辺に複数あれば
- *   辺に沿った順に並べる。面積は変わらないので `areaKm2` はそのまま使う（ほぼ同じ面積の片で
- *   継承先の既定が入れ替わらないように）。
+ *   辺に沿った順に並べる。戻す点は辺の上にあるので、片の面積は変わらない。
  * - 座標は片と同じ系（R3 で 1 本の経度の枝へ寄せた `targetAnchored` を格子へ丸めた値）で比べる。
  *
  * 純関数。戻す点が無ければ同じ片を返す。
@@ -1596,8 +1589,20 @@ function restoreDroppedBoundaryVertices(
         return next;
       }),
     );
-    return changed ? { area, areaKm2: side.areaKm2 } : side;
+    return changed ? { area } : side;
   });
+}
+
+/**
+ * The area (km²) of every piece, in piece order, measured on the project's planet
+ * (赤道長・扁平率, FR-109 / B325). The single place the split's piece sizes come from:
+ * the inheritor dialog shows these numbers, and {@link smallestPieceIndex} /
+ * {@link largestPieceIndex} order the pieces by them, so the preview box and the default
+ * inheritor can never disagree with the areas on screen (教訓 5.44). Pure.
+ */
+export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number[] {
+  const pieces = result.pieces ?? [result.sideA, result.sideB];
+  return pieces.map((p) => multiPolygonAreaKm2(p.area, geoParams));
 }
 
 /**
@@ -1605,11 +1610,11 @@ function restoreDroppedBoundaryVertices(
  * Ties resolve to the LOWEST index deterministically; the value is only a preview/seed
  * hint. Pure.
  */
-export function smallestPieceIndex(result: SplitResult): number {
-  const pieces = result.pieces ?? [result.sideA, result.sideB];
+export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
+  const areas = pieceAreasKm2(result, geoParams);
   let best = 0;
-  for (let i = 1; i < pieces.length; i += 1) {
-    if (pieces[i]!.areaKm2 < pieces[best]!.areaKm2) best = i;
+  for (let i = 1; i < areas.length; i += 1) {
+    if (areas[i]! < areas[best]!) best = i;
   }
   return best;
 }
@@ -1623,11 +1628,11 @@ export function smallestPieceIndex(result: SplitResult): number {
  * ({@link smallestPieceIndex}); only the seeded selection moved. Ties resolve to the LOWEST
  * index deterministically. Pure.
  */
-export function largestPieceIndex(result: SplitResult): number {
-  const pieces = result.pieces ?? [result.sideA, result.sideB];
+export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
+  const areas = pieceAreasKm2(result, geoParams);
   let best = 0;
-  for (let i = 1; i < pieces.length; i += 1) {
-    if (pieces[i]!.areaKm2 > pieces[best]!.areaKm2) best = i;
+  for (let i = 1; i < areas.length; i += 1) {
+    if (areas[i]! > areas[best]!) best = i;
   }
   return best;
 }
@@ -1636,6 +1641,9 @@ export function largestPieceIndex(result: SplitResult): number {
  * @deprecated 2-way preview hint (kept while consumers migrate to {@link smallestPieceIndex}).
  * Returns 'a' when `pieces[0]` is the smaller of the FIRST TWO pieces, else 'b'.
  */
-export function smallerSide(result: SplitResult): 'a' | 'b' {
-  return result.sideA.areaKm2 < result.sideB.areaKm2 ? 'a' : 'b';
+export function smallerSide(result: SplitResult, geoParams: GeoParams): 'a' | 'b' {
+  return multiPolygonAreaKm2(result.sideA.area, geoParams) <
+    multiPolygonAreaKm2(result.sideB.area, geoParams)
+    ? 'a'
+    : 'b';
 }

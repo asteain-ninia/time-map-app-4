@@ -833,6 +833,7 @@ export {
   executeSplit,
   smallerSide,
   smallestPieceIndex,
+  pieceAreasKm2,
   INHERITANCE_SIDE,
   type InheritanceSide,
   type InheritanceChoice,
