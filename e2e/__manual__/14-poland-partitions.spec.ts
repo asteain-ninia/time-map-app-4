@@ -447,7 +447,14 @@ recordScenario(SAMPLE_ID, {
     const russiaShare = planarArea(saved, THIRD, lands1795) / total;
     shares.push(`${RUSSIA_1795} ${russiaShare.toFixed(4)}（${CLICKS.russia1795.areaShareOf1771}）`);
     expect(Math.abs(russiaShare - CLICKS.russia1795.areaShareOf1771)).toBeLessThan(SHARE_TOLERANCE);
-    // 各年で面どうしが重ならないこと・切り口の共有は、形の検査（expectSampleFileClean）が見る。
+    // 各年の面の面積の和が 1771 年の面と同じ（重なりも隙間も無い。切り口の頂点の共有は、形の検査
+    // （expectSampleFileClean の同じ座標に別の頂点）が見る）。
+    for (const year of [START, FIRST, SECOND, THIRD, 1806, WARSAW]) {
+      const sum = featuresAtYear(saved, year)
+        .filter((f) => f.kind === FEATURE_KIND.Leaf)
+        .reduce((s, f) => s + planarArea(saved, year, f), 0);
+      expect(Math.abs(sum / total - 1), `${yearText(year)}の面の面積の和（1771 年の面に対する比）`).toBeLessThan(1e-4);
+    }
     console.log(`[14-poland-partitions] 面積の比（打った線。括弧は clicks.json）: ${shares.join('、')}。打った点: ${CLICKS.cuts.map((c) => `${c.key} ${String(cut(c.key).thinned.points.length)}（${String(c.points.length)} から）`).join('・')}`);
   },
   publish: (files) => {
