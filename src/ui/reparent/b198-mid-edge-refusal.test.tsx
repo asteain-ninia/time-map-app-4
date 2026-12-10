@@ -16,6 +16,7 @@ import { parentExisting } from '../../domain/affiliation/decision';
 import { AffiliationDirectDomainError } from '../../domain/affiliation/direct-domain-refusal';
 import {
   MSG_AFFILIATION_REMAINDER_MISMATCH,
+  msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
   msgAffiliationMidEdgeVertex,
 } from '../../domain/affiliation/messages';
@@ -25,7 +26,9 @@ import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
+import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
+import { PROPERTY_DECISION } from '../../domain/merge/decision';
+import { MSG_MERGE_COMMAND_LABEL } from '../../domain/merge/messages';
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
@@ -34,7 +37,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createLiveAffiliationBinding, rejectionOfThrow } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow } from '../consistency-binding';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -106,7 +109,6 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
@@ -156,22 +158,61 @@ function refusalOf(result: ReturnType<typeof reparent>): string | null {
   return 'message' in result ? String(result.message) : result.status;
 }
 
+/** 断ったのが提案の段か、確定の作り替え（束ねの守り）か。 */
+function refusalStageOf(result: ReturnType<typeof reparent>): 'proposal' | 'commit' {
+  return 'proposalRefused' in result ? 'proposal' : 'commit';
+}
+
+/**
+ * 画面と同じ道（その年の地物から結合の提案 → 本物の束ね）で、`year` に東州と隣の州を結合し、結果地物を王国の下に置く。
+ * 断られたならその文、確定したなら null。結合は、置き場の確定の年の形を確定の作り替えで初めて見る。
+ */
+function mergeUnderKingdom(root: DomainProject, year: number, targetIds: readonly string[]): string | null {
+  let n = 0;
+  const ids = {
+    nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
+    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
+    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
+  };
+  const merge = buildMergeProposal({
+    features: featuresAt(root, year),
+    vertices: createVertexStore(verticesAt(root, year)),
+    targetIds: targetIds.map((id) => asFeatureId(id)),
+    parentDecision: parentExisting(KINGDOM),
+    propertyDecision: { kind: PROPERTY_DECISION.Inherit, sourceId: asFeatureId(targetIds[0]!) },
+    ids,
+  });
+  if (merge.status !== MERGE_STATUS.Proposal) throw new Error(`結合の提案が断られた: ${JSON.stringify(merge)}`);
+  const result = createLiveMergeBinding({
+    getRoot: () => root,
+    nextVertexId: ids.nextVertexId,
+    nextRingId: ids.nextRingId,
+  }).startProcess(toMergeEditProposal(merge.proposal, Y(year)));
+  if (result.status === PROCESS_STATUS.Committed) return null;
+  return 'message' in result ? String(result.message) : result.status;
+}
+
 /** 斜めの辺に沿った 40 か所。 */
 const POSITIONS = Array.from({ length: 40 }, (_, i) => (i + 1) / 43);
 
 describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変更すると、原因と直し方を言って断る', () => {
   it('確定の年にその形なら、断る文は「東州」の頂点が「王国」の頂点と頂点の間に乗っていると言う。共有頂点にすれば全部通る', () => {
     const refusals: string[] = [];
+    const stages = new Set<string>();
     for (const t of POSITIONS) {
       const { kingdom, province } = tShape(t, false, '');
-      const refusal = refusalOf(reparent(project([history('K', [{ year: 1000, face: kingdom }]), history('C1', [{ year: 1000, face: province }])]), 1000));
-      if (refusal !== null) refusals.push(refusal);
+      const result = reparent(project([history('K', [{ year: 1000, face: kingdom }]), history('C1', [{ year: 1000, face: province }])]), 1000);
+      const refusal = refusalOf(result);
+      if (refusal === null) continue;
+      refusals.push(refusal);
+      stages.add(refusalStageOf(result));
     }
     // 直す前の文（面積が合わない、だけを言う）にはならない。提案の検算は通っても、確定の作り替えがその年で止まる
-    // 形がある。そのときは確定の年を入れた文になる。
+    // 形がある（この見本は両方の段で断る）。どちらの段で断っても、確定の年は画面に出ている年なので、年を言わず
+    // 「○年へ行って」とも言わない（B198 の (2)）。
     expect(refusals.length).toBeGreaterThan(0);
-    const expected = new Set([msgAffiliationMidEdgeVertex('東州', '王国'), msgAffiliationMidEdgeVertex('東州', '王国', '1000年')]);
-    expect(refusals.filter((r) => !expected.has(r))).toEqual([]);
+    expect(stages).toEqual(new Set(['proposal', 'commit']));
+    expect(new Set(refusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国')]));
     expect(refusals).not.toContain(MSG_AFFILIATION_REMAINDER_MISMATCH);
 
     // 文の言う直し方: 王国のその位置に頂点を足し、東州の頂点と共有頂点にする。
@@ -189,7 +230,8 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
   it('後の年（3600 年）にだけその形なら、3200 年の所属変更は年を入れて同じ原因と直し方を言う。3600 年で共有頂点にすれば全部通る', () => {
     const early = (): { kingdom: Face; province: Face } => ({
       kingdom: face('K', '王国', [['k0-0', q(0, 0)], ['k1-0', q(30, 0)], ['k2-0', q(30, 30)], ['k3-0', q(0, 30)]]),
-      province: face('C1', '東州', [['c0-0', q(30, 0)], ['c1-0', q(40, 0)], ['c2-0', q(40, 30)], ['c3-0', q(30, 30)]]),
+      // 東州は王国の東の辺の両端 k1-0・k2-0 を共有する（0 年は T 字の無い、吸着で描いた形）。
+      province: face('C1', '東州', [['k1-0', q(30, 0)], ['c1-0', q(40, 0)], ['c2-0', q(40, 30)], ['k2-0', q(30, 30)]]),
     });
     const rootWith = (later: { kingdom: Face; province: Face }): DomainProject => {
       const e = early();
@@ -214,6 +256,71 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
     }
   });
 
+  it('記録が 0 年に始まり、1000 年に所属変更する形でも、確定の年の断りは年を言わない（記録の始まりの年も言わない）', () => {
+    const refusals: string[] = [];
+    const stages = new Set<string>();
+    for (const t of POSITIONS) {
+      const { kingdom, province } = tShape(t, false, '');
+      const result = reparent(project([history('K', [{ year: 0, face: kingdom }]), history('C1', [{ year: 0, face: province }])]), 1000);
+      const refusal = refusalOf(result);
+      if (refusal === null) continue;
+      refusals.push(refusal);
+      stages.add(refusalStageOf(result));
+    }
+    expect(stages).toEqual(new Set(['proposal', 'commit']));
+    expect(new Set(refusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国')]));
+  });
+
+  it('結合の結果地物を王国の下に置く確定でも、確定の年の断りは年を言わない（T 字の文）', () => {
+    // 東州（王国の辺の途中に角が乗る）と、その外隣の州を結合して王国の下に置く。
+    const tRefusals: string[] = [];
+    for (const t of POSITIONS) {
+      const { kingdom, province } = tShape(t, false, '');
+      const [c1, c2] = [province.vertices[1]!, province.vertices[2]!];
+      const neighbour = face('C2', '隣州', [
+        [String(c1.id), c1.coordinate],
+        ['n1', q(c1.coordinate.lon + 3, c1.coordinate.lat + 3)],
+        ['n2', q(c2.coordinate.lon + 3, c2.coordinate.lat + 3)],
+        [String(c2.id), c2.coordinate],
+      ]);
+      const root = project([
+        history('K', [{ year: 0, face: kingdom }]),
+        history('C1', [{ year: 0, face: province }]),
+        history('C2', [{ year: 0, face: neighbour }]),
+      ]);
+      const refusal = mergeUnderKingdom(root, 1000, ['C1', 'C2']);
+      if (refusal !== null) tRefusals.push(refusal);
+    }
+    expect(tRefusals.length).toBeGreaterThan(0);
+    expect(new Set(tRefusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国', undefined, MSG_MERGE_COMMAND_LABEL)]));
+  });
+
+  it('T 字でない断り（置き場の形から直轄領を作れない）も、確定の年なら年を言わない。後の年なら今までどおり年を言う', () => {
+    // 王国の記録が頂点を 1 つ失っている（壊れた記録。画面の操作からは見つかっていない）。結合は置き場の確定の年の
+    // 形を確定の作り替えで初めて見るので、この文になる。
+    const broken = face('K', '王国', [['k0', q(0, 0)], ['k1', q(30, 0)], ['k2', q(30, 30)], ['k3', q(0, 30)]]);
+    const east = face('C1', '東州', [['e0', q(40, 0)], ['e1', q(50, 0)], ['e2', q(50, 10)], ['e3', q(40, 10)]]);
+    const east2 = face('C2', '隣州', [['e1', q(50, 0)], ['f1', q(60, 0)], ['f2', q(60, 10)], ['e2', q(50, 10)]]);
+    const root = project([
+      history('K', [{ year: 0, face: { feature: broken.feature, vertices: broken.vertices.slice(0, 3) } }]),
+      history('C1', [{ year: 0, face: east }]),
+      history('C2', [{ year: 0, face: east2 }]),
+    ]);
+    expect(mergeUnderKingdom(root, 1000, ['C1', 'C2'])).toBe(msgAffiliationCommitYearDirectDomain('王国', MSG_MERGE_COMMAND_LABEL));
+
+    // 同じ壊れた記録が 3600 年にだけあれば、1000 年の結合は 3600 年を言う。
+    const sound = face('K', '王国', [['k0', q(0, 0)], ['k1', q(30, 0)], ['k2', q(30, 30)], ['k3', q(0, 30)]]);
+    const later = project([
+      history('K', [
+        { year: 0, face: sound },
+        { year: 3600, face: { feature: broken.feature, vertices: broken.vertices.slice(0, 3) } },
+      ]),
+      history('C1', [{ year: 0, face: east }]),
+      history('C2', [{ year: 0, face: east2 }]),
+    ]);
+    expect(mergeUnderKingdom(later, 1000, ['C1', 'C2'])).toBe(msgAffiliationLaterDirectDomain('3600年', '王国', MSG_MERGE_COMMAND_LABEL));
+  });
+
   it('文は文言の表の 1 本から作る。後の年の文は、ほかの文と同じく「その年へ行って」と言う', () => {
     expect(msgAffiliationMidEdgeVertex('東州', '王国')).toBe(
       '「東州」の頂点が「王国」の頂点と頂点の間に乗っているため、直轄領を作れず、所属変更を確定しませんでした。「王国」のその位置に頂点を足して「東州」の頂点に吸着させ、共有頂点にしてから、もう一度所属変更してください。',
@@ -222,6 +329,10 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
       '3600年の「東州」の頂点が「王国」の頂点と頂点の間に乗っているため、直轄領を作れず、所属変更を確定しませんでした。3600年へ行って、「王国」のその位置に頂点を足して「東州」の頂点に吸着させ、共有頂点にしてから、もう一度所属変更してください。',
     );
     expect(msgAffiliationLaterDirectDomain('3600年', '王国')).toContain('3600年へ行って、');
+    // 確定の年の文は、後の年の文から年と「○年へ行って、」を抜いた形（回帰の固定なので直書き）。
+    expect(msgAffiliationCommitYearDirectDomain('王国')).toBe(
+      '「王国」の形から、下位領域のぶんを引いた直轄領を作れなかったので、所属変更を確定しませんでした。「王国」とその下位領域にする地物の形を直すか、別の上位領域を選んでから、やり直してください。',
+    );
   });
 
   it('守りは、T 字を持たない後の年の断りには今までの文を使う', () => {

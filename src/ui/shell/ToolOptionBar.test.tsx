@@ -28,7 +28,6 @@ import { createSessionStore } from '../state/store';
 import { EDIT_MODE, type ActiveFeature, type EditMode, type ToolId } from '../state/session';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape } from '../../domain/ring';
@@ -375,7 +374,6 @@ describe('ToolOptionBar — 合成ルートの繋ぎ方（App.tsx が渡す形�
       histories: [],
       settings: {
         calendarId: 'gregorian',
-        geo: createGeoParams(40000, 0.0034),
         gridSpacingDeg: 10,
         snapDistancePx: 50,
         autoColorDefault: true,

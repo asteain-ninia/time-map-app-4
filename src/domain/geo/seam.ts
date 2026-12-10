@@ -111,11 +111,14 @@ export function isRepresentativeRing(ring: readonly WorldCoordinate[]): boolean 
  * copy.
  *
  * Float-error discipline (技術方針 R2 / spec §量子化との整合) is enforced inside
- * `unwrapLonSequence`: each vertex is placed at `previousUnwrapped + clampedStep`,
- * where the step is the canonical shortest delta whose magnitude is bounded at
- * exactly 180°. This makes each adjacent gap exactly the bounded step magnitude,
- * so a near-antipodal pair yields a gap of exactly 180° rather than spilling to
- * 180.00000000000003 (which the older `lon + turns * 360` formulation did).
+ * `unwrapLonSequence`: each vertex is its stored longitude plus whole turns
+ * (`lon + turns * 360`), so a vertex that needs no turn keeps its stored value bit
+ * for bit and an exact predicate still sees it on its own ring (教訓 5.45;
+ * `seam.stored-lon.test.ts`). Only when that value would sit more than 180° from the
+ * previous vertex (a near-antipodal pair, where `lon + 360` re-adds a float residue
+ * such as -179.99999999999997 + 360 = 180.00000000000003) is the vertex placed at
+ * `previousUnwrapped + step` with the realised gap clamped to the bounded step, so
+ * every adjacent gap stays ≤ 180°.
  *
  * Degenerate rings (0, 1 or 2 vertices) are returned with longitudes made
  * continuous the same way; emptiness is decided by length, never by a falsy
@@ -158,21 +161,40 @@ export function unwrapRingClosed(ring: readonly WorldCoordinate[]): WorldCoordin
   const continuous = unwrapClosedLonSequence(ring.map((c) => c.lon));
   const first = ring[0];
   const c0 = continuous[0];
-  const anchored =
+  const turns =
     first === undefined || c0 === undefined
-      ? continuous
-      : shiftWholeTurns(continuous, anchorLonToRef(c0, first.lon) - c0);
-  return ring.map((c, i) => createCoordinate(anchored[i]!, c.lat));
+      ? 0
+      : Math.round((anchorLonToRef(c0, first.lon) - c0) / LONGITUDE_PERIOD);
+  return shiftWholeTurns(ring, continuous, turns);
 }
 
-/** Shift every value by a whole number of ±360° turns equal to the given (already
- * whole-turn) delta, keeping the run continuous (all values move by the same
- * amount). A non-whole `rawDelta` is rounded to the nearest turn. */
-function shiftWholeTurns(lons: readonly number[], rawDelta: number): number[] {
-  const turns = Math.round(rawDelta / LONGITUDE_PERIOD);
-  if (turns === 0) return [...lons];
-  const delta = turns * LONGITUDE_PERIOD;
-  return lons.map((v) => v + delta);
+/**
+ * The continuous run `continuous` (one value per vertex of `stored`) moved by `turns`
+ * whole ±360° turns, keeping the run continuous (all values move by the same amount).
+ *
+ * **Each value is rebuilt from the stored longitude** as `stored + (its own turns +
+ * turns) * 360` rather than by adding to the continuous value: adding a turn to a value
+ * that already carries one rounds again, and the result would no longer be what the
+ * same stored vertex gives on its own (`lon ± 360`, as the ±360° probes of the hit
+ * tests compute it). A vertex that needs no turn keeps its stored value bit for bit
+ * (`seam.stored-lon.test.ts`; 教訓 5.45).
+ *
+ * The rebuild drops {@link unwrapLonSequence}'s near-antipodal clamp: an edge whose two
+ * ends are 180° apart within one ULP can come out a ULP longer than 180. The closed-ring
+ * consumers (boolean ops, area, containment) only need the run continuous within a
+ * whole turn, which this keeps; the strict ≤ 180 bound is the open {@link unwrapRing}'s
+ * contract and that path does not come through here.
+ */
+function shiftWholeTurns(
+  stored: readonly WorldCoordinate[],
+  continuous: readonly number[],
+  turns: number,
+): WorldCoordinate[] {
+  return stored.map((c, i) => {
+    const own = Math.round((continuous[i]! - c.lon) / LONGITUDE_PERIOD);
+    const total = own + turns;
+    return total === 0 ? c : createCoordinate(c.lon + total * LONGITUDE_PERIOD, c.lat);
+  });
 }
 
 /**
@@ -382,9 +404,13 @@ export function unwrapRingAnchored(
   const continuous = unwrapRingClosed(ring);
   if (continuous.length === 0) return continuous;
   const center = ringLonExtentCenter(continuous);
-  const shift = anchorLonToRef(center, ref) - center;
-  if (shift === 0) return continuous;
-  return continuous.map((c) => createCoordinate(c.lon + shift, c.lat));
+  const turns = Math.round((anchorLonToRef(center, ref) - center) / LONGITUDE_PERIOD);
+  if (turns === 0) return continuous;
+  return shiftWholeTurns(
+    ring,
+    continuous.map((c) => c.lon),
+    turns,
+  );
 }
 
 /**

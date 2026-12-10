@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines } from '../../domain/persistence/pre-save';
 import {
   checkConsistency,
   detectRecordsOutsideOwnSeries,
@@ -13,6 +14,7 @@ import {
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { featuresAt } from '../live-lookup';
+import { formatTimePoint } from '../timeline/time-display';
 
 import {
   buildSyntheticAggregateMoveProject,
@@ -22,6 +24,7 @@ import {
   SYNTHETIC_ANCHOR_FEATURE_ID,
   SYNTHETIC_ANCHOR_PARENT_ID,
   SYNTHETIC_NEST_PARENT_ID,
+  SYNTHETIC_NEST_PARENT_NAME,
 } from './synthetic-project';
 
 const calendar = getCalendar('gregorian');
@@ -90,5 +93,20 @@ describe('入れ子の合成データ', () => {
     for (const year of [1000, 1200]) {
       expect(featuresAt(project, timePointYear(year))).toHaveLength(5);
     }
+  });
+});
+
+describe('入れ子の合成データで、集約地物だけを前の年から始める形（保存の前の確認の板を開く E2E の材料。B74-2）', () => {
+  it('900 年から集約地物、1000 年から下位領域: 保存の前の確認は止めずに聞き、理由を名前と年で言い、次に開いたときの直し方まで言う', () => {
+    const project = buildSyntheticNestedProject(base, 2, [1000], { parentStartsAt: 900 });
+    expect(seriesOf(project, SYNTHETIC_NEST_PARENT_ID)?.entries.map((e) => e.start.year)).toEqual([900]);
+    const problems = checkBeforeSave(project, calendar);
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.filter(isBlockingPreSaveProblem)).toEqual([]);
+    const names = new Map(featuresAt(project, timePointYear(1000)).map((f) => [f.id, f.attributes.name]));
+    const lines = preSaveConfirmLines(problems, (id) => names.get(id), formatTimePoint);
+    expect(lines[0]).toContain(SYNTHETIC_NEST_PARENT_NAME);
+    expect(lines[0]).toContain('900年');
+    expect(lines[0]).toContain('次に開くと');
   });
 });

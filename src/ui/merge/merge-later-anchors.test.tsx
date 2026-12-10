@@ -11,13 +11,13 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import { parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   buildMergeProposal,
@@ -57,7 +57,7 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
 function project(histories: readonly FeatureHistory[]): DomainProject {
   return {
     histories,
-    settings: { calendarId: 'gregorian', geo: createGeoParams(40000, 0.0034), gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
   };
 }
@@ -94,7 +94,16 @@ function presentAt(root: DomainProject, year: number, ids: readonly string[]): s
   return ids.filter((id) => at.has(id));
 }
 
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, year: number, id: string): string | undefined {
+  const byId = byIdAt(root, year);
+  const f = byId.get(id);
+  const p = f === undefined ? undefined : effectiveParentId(f, { has: (x) => byId.has(String(x)) });
+  return p === undefined ? undefined : String(p);
+}
+
+/** その年の記録に書かれた所属（読む側の読み替えをしない）。 */
+function rawParentAt(root: DomainProject, year: number, id: string): string | undefined {
   const p = byIdAt(root, year).get(id)?.parentId;
   return p === undefined ? undefined : String(p);
 }
@@ -166,8 +175,8 @@ function listedLaterAnchors(root: DomainProject, year: number, targetIds: readon
 }
 
 const p = leafTile('P', 0, 0, 10, 10, 'N');
-const q = leafTile('Q', 10, 0, 10, 10, 'N');
-const s = leafTile('S', 20, 0, 10, 10, 'R');
+const q = leafTile('Q', 10, 0, 10, 10, 'N', [p]);
+const s = leafTile('S', 20, 0, 10, 10, 'R', [q]);
 const nAgg = aggregate('N', ['P', 'Q']);
 const nLater = renamed(nAgg, '後の N');
 const r0 = hist('R', [[0, null, [aggregate('R', ['S'])], []]]);
@@ -307,8 +316,8 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
   it('下位領域が後の年に終わる形: 結果地物の下位領域から、その年に外れる（B244 の国 Y の例）', () => {
     // 国 Y（郡 D・D2）の D が 3400 年に終わる（Y の 3400 年の錨は、D を終わらせたときにアプリが割った錨）。
     const d = leafTile('D', 0, 0, 10, 10, 'Y');
-    const d2 = leafTile('D2', 10, 0, 10, 10, 'Y');
-    const e = leafTile('E', 20, 0, 10, 10, 'B');
+    const d2 = leafTile('D2', 10, 0, 10, 10, 'Y', [d]);
+    const e = leafTile('E', 20, 0, 10, 10, 'B', [d2]);
     const root = project([
       hist('Y', [[0, null, [aggregate('Y', ['D', 'D2'])], []], [3400, null, [aggregate('Y', ['D2'])], []]]),
       hist('D', [[0, 3400, [d.feature], d.vertices]]),
@@ -328,7 +337,7 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
 
   it('郡どうし（末端地物どうし）: 郡 L の 3500 年からの錨も無くなるので、結果地物と重ならず、競合解決のダイアログも出ない', () => {
     const l = leafTile('L', 0, 0, 10, 10);
-    const m = leafTile('M', 10, 0, 10, 10);
+    const m = leafTile('M', 10, 0, 10, 10, undefined, [l]);
     const root = project([
       hist('L', [[0, null, [l.feature], l.vertices], [3500, null, [renamed(l.feature, '後の L')], l.vertices]]),
       hist('M', [[0, null, [m.feature], m.vertices]]),
@@ -365,6 +374,8 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
       expect(inconsistenciesOf(next)).toEqual([]);
       expect(presentAt(next, 3500, ['N'])).toEqual([]);
       expect(parentAt(next, 3500, 'Z')).toBeUndefined();
+      // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+      expect(rawParentAt(next, 3500, 'Z')).toBe('N');
       expect(childIdsAt(next, 'RES1', 3500)).toEqual(['P', 'Q', 'S']);
     }
   });
@@ -372,7 +383,7 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
   it('形を無くした年の中身の無い錨（地物が載っていない）は、後の年の錨に数えない。「再び現れる」でもその年に現れない（B287）', () => {
     // 郡 L は 3000 年に形を無くした（頂点の削除・最後の外周の削除の確定が、L の載っていない 3000 年の錨を残す）。
     const l = leafTile('L', 0, 0, 10, 10);
-    const m = leafTile('M', 10, 0, 10, 10);
+    const m = leafTile('M', 10, 0, 10, 10, undefined, [l]);
     const root = project([
       hist('L', [[0, null, [l.feature], l.vertices], [3000, null, [], []]]),
       hist('M', [[0, null, [m.feature], m.vertices]]),
@@ -489,8 +500,8 @@ describe('後の年の錨の年から、同じ地物として再び現れる: �
 
   it('アプリが帳簿のために割っただけの錨（子の並びだけが違う）からは戻らない（B246）', () => {
     const d = leafTile('D', 0, 0, 10, 10, 'Y');
-    const d2 = leafTile('D2', 10, 0, 10, 10, 'Y');
-    const e = leafTile('E', 20, 0, 10, 10, 'B');
+    const d2 = leafTile('D2', 10, 0, 10, 10, 'Y', [d]);
+    const e = leafTile('E', 20, 0, 10, 10, 'B', [d2]);
     const root = project([
       hist('Y', [[0, null, [aggregate('Y', ['D', 'D2'])], []], [3400, null, [aggregate('Y', ['D2'])], []]]),
       hist('D', [[0, 3400, [d.feature], d.vertices]]),
@@ -506,7 +517,7 @@ describe('後の年の錨の年から、同じ地物として再び現れる: �
 
   it('郡どうし: 郡 L が 3500 年に戻り、結果地物と重なる所は競合解決のダイアログで決める', () => {
     const l = leafTile('L', 0, 0, 10, 10);
-    const m = leafTile('M', 10, 0, 10, 10);
+    const m = leafTile('M', 10, 0, 10, 10, undefined, [l]);
     const root = project([
       hist('L', [[0, null, [l.feature], l.vertices], [3500, null, [renamed(l.feature, '後の L')], l.vertices]]),
       hist('M', [[0, null, [m.feature], m.vertices]]),
@@ -541,7 +552,7 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
   it('結合した年で終わらせる: 郡 X が 3400 年の錨で上位領域 Q の下へ移るなら、Q の 3400 年の下位領域からも X を外す', () => {
     // 郡 X・D は 3200 年には最上位で隣り合う。郡 E は上位領域 Q の下。X は 3400 年に離れた所へ形を移し、Q の下へ入る。
     const x = leafTile('X', 0, 0, 10, 10);
-    const d = leafTile('D', 10, 0, 10, 10);
+    const d = leafTile('D', 10, 0, 10, 10, undefined, [x]);
     const e = leafTile('E', 0, 40, 10, 10, 'Q');
     const xLater = leafTile('Xb', 20, 40, 10, 10, 'Q');
     const root = project([
@@ -560,7 +571,7 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
   it('再び現れる: 国 N が 3400 年に国 R の下へ戻り、R が戻るのは 3500 年なら、N は 3400〜3500 年だけ最上位になる', () => {
     // N（郡 P）と R（郡 S）。N は 3400 年に R の下へ移る（R の 3400 年の錨は下位領域が加わっただけ）。R は 3500 年に改名する。
     const pN = leafTile('P', 0, 0, 10, 10, 'N');
-    const sR = leafTile('S', 10, 0, 10, 10, 'R');
+    const sR = leafTile('S', 10, 0, 10, 10, 'R', [pN]);
     const root = project([
       hist('N', [[0, null, [aggregate('N', ['P'])], []], [3400, null, [aggregate('N', ['P'], 'R')], []]]),
       hist('P', [[0, null, [pN.feature], pN.vertices]]),
@@ -576,6 +587,8 @@ describe('結合: 審査の指摘（消える地物が後の年の錨で指し�
     expect(inconsistenciesOf(next)).toEqual([]);
     expect(presentAt(next, 3400, ['N', 'R'])).toEqual(['N']);
     expect(parentAt(next, 3400, 'N')).toBeUndefined();
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    expect(rawParentAt(next, 3400, 'N')).toBe('R');
     expect(parentAt(next, 3500, 'N')).toBe('R');
   });
 });
@@ -585,7 +598,7 @@ describe('結合: 再審査の指摘（時間的飛び地を挟んで戻る結�
     // 国 R（州 S）は 3300 年に一度終わり、3500 年に改名して S と戻る。3600 年に上位領域 Q が R の下に入り、国 X（郡 X1）が
     // Q の下へ入る。3200 年に隣り合う X と R を結合して最上位に置き、結合した年で終わらせる。
     const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
-    const sR = leafTile('S', 10, 0, 10, 10, 'R');
+    const sR = leafTile('S', 10, 0, 10, 10, 'R', [x1]);
     const root = project([
       hist('R', [
         [0, 3300, [aggregate('R', ['S'])], []],

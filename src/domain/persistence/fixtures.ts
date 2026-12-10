@@ -19,7 +19,6 @@ import {
   withDetailDocument,
   type Feature,
 } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing, createHoleRing } from '../ring';
 import { getCalendar } from '../time/calendar';
@@ -106,7 +105,6 @@ export function lineFeature(id: string, name: string) {
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
-  geo: createGeoParams(40000, 0.0034),
   gridSpacingDeg: 10,
   snapDistancePx: 50,
   autoColorDefault: true,

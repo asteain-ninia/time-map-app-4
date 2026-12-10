@@ -22,7 +22,6 @@ import { validateRingHierarchy } from '../domain/ring-hierarchy';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, type Vertex } from '../domain/vertex';
-import { createGeoParams } from '../domain/geo/geo-params';
 
 import { createLiveAddBinding, type DomainRoot } from './consistency-binding';
 import { featureByIdAt, verticesAt } from './live-lookup';
@@ -43,7 +42,6 @@ function emptyRoot(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

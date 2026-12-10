@@ -25,6 +25,12 @@ export class AffiliationDirectDomainError extends Error {
   readonly featureName: string;
   /** 作れなかった年（その形が始まる年）。 */
   readonly at: TimePoint;
+  /**
+   * 作れなかった年が **確定の年** か（B198 の (2)）。確定の年は画面に出ている年なので、断りの文は年を言わず
+   * 「○年へ行って」とも言わない。確定の年は確定の口（`materializeDestinationDirectDomain`）だけが知っているので、
+   * 投げる所で比べて持たせる（文に変える守りは確定の年を受け取らない）。
+   */
+  readonly atCommitYear: boolean;
   /** 止まった段（開発者向け。文には出さない）。 */
   readonly stage: DirectDomainOverTimeFailure['stage'];
   /**
@@ -42,6 +48,7 @@ export class AffiliationDirectDomainError extends Error {
     stage: DirectDomainOverTimeFailure['stage'],
     contact?: MidEdgeContact,
     operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+    atCommitYear = false,
   ) {
     super(
       `U44: affiliation could not materialize the direct domain of ${idToString(featureId)} at ${JSON.stringify(at)} (${stage})`,
@@ -50,6 +57,7 @@ export class AffiliationDirectDomainError extends Error {
     this.featureId = featureId;
     this.featureName = featureName;
     this.at = at;
+    this.atCommitYear = atCommitYear;
     this.stage = stage;
     this.operation = operation;
     this.midEdge =

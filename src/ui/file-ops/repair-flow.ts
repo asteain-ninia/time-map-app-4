@@ -25,9 +25,11 @@ import type { Calendar } from '../../domain/time/calendar';
 import { idToString, type FeatureId } from '../../domain/ids';
 import { repairTargetLabel, type RepairNamer } from './repair-names';
 import {
+  HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
   HIERARCHY_DETAIL_POINT_LINE_PARENT,
   KEEP_REPAIR_OPTIONS,
   FORBIDDEN_SHARED_VERTEX_DETAIL,
+  UNSHARED_SEAM_DETAIL,
   REPAIR_OPTION,
   applyRepairWithReport,
   checkConsistency,
@@ -223,6 +225,7 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
   'dangling-parent': REPAIR_DETAIL_TEXT.danglingParent,
   'child-parent-mismatch': REPAIR_DETAIL_TEXT.childParentMismatch,
   [HIERARCHY_DETAIL_POINT_LINE_PARENT]: REPAIR_DETAIL_TEXT.pointLineParent,
+  [HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT]: REPAIR_DETAIL_TEXT.directDomainParentAbsent,
   'duplicate-id': REPAIR_DETAIL_TEXT.duplicateId,
   'leaf-empty-shape': REPAIR_DETAIL_TEXT.leafEmptyShape,
   'aggregate-no-children': REPAIR_DETAIL_TEXT.aggregateNoChildren,
@@ -236,6 +239,8 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
   [FORBIDDEN_SHARED_VERTEX_DETAIL.PointLine]: REPAIR_DETAIL_TEXT.pointLineSharedVertex,
   [FORBIDDEN_SHARED_VERTEX_DETAIL.PointPoint]: REPAIR_DETAIL_TEXT.pointPointSharedVertex,
   'record-outside-own-series': REPAIR_DETAIL_TEXT.recordOutsideOwnSeries,
+  [UNSHARED_SEAM_DETAIL.SameCoordinate]: REPAIR_DETAIL_TEXT.sameCoordinateDifferentVertex,
+  [UNSHARED_SEAM_DETAIL.TJunction]: REPAIR_DETAIL_TEXT.tJunction,
 };
 
 /**
@@ -299,6 +304,7 @@ export const INCONSISTENCY_LABELS = {
   'vertex-coordinate-divergence': INCONSISTENCY_LABEL_TEXT.vertexCoordinateDivergence,
   'forbidden-shared-vertex': INCONSISTENCY_LABEL_TEXT.forbiddenSharedVertex,
   'record-outside-own-series': INCONSISTENCY_LABEL_TEXT.recordOutsideOwnSeries,
+  'unshared-seam': INCONSISTENCY_LABEL_TEXT.unsharedSeam,
 } as const satisfies Record<Inconsistency['kind'], string>;
 
 // --- user choices (per-inconsistency repair option) -------------------------

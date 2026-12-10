@@ -56,7 +56,6 @@ import { createAnchorEntry, changeStart, deleteAnchor, setEnd, applyPastEdit, no
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, withAggregateChildIds, withColor, withParentId, type AggregateFeature, type Feature, type LeafFeature, type LineFeature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { buildForest } from '../hierarchy/forest';
 import { validateHierarchy } from '../hierarchy/validate';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -72,6 +71,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, setVertex, type Vertex } from '../vertex';
 import { moveVertexTo } from '../editing/move';
+import { insertVertexIntoAreaEdge } from '../editing/apply-proposal';
 import { serialize, projectsEqual, type DomainProject, type FeatureHistory, type ProjectSettings, type BaseMapReference } from '../persistence/serialize';
 // eslint-disable-next-line no-restricted-imports
 import { deserialize } from '../persistence/serialize';
@@ -85,7 +85,6 @@ export const SEED = 26001;
 
 export const SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
-  geo: createGeoParams(40000, 0.0034),
   gridSpacingDeg: 10,
   snapDistancePx: 50,
   autoColorDefault: true,
@@ -292,8 +291,6 @@ export function allCoordsFinite(project: DomainProject): boolean {
     project.baseMap.meta.lonEast,
     project.baseMap.meta.latNorth,
     project.baseMap.meta.latSouth,
-    project.settings.geo.equatorKm,
-    project.settings.geo.flattening,
     project.settings.gridSpacingDeg,
     project.settings.snapDistancePx,
   ]) {
@@ -1054,10 +1051,11 @@ export function structCmdArb(): fc.Arbitrary<StructCmd> {
 }
 
 /**
- * Apply ONE structural edit-op to the FIRST anchor of the chosen history, threading
- * the new vertex (for an add) into that anchor's store and rebuilding the feature
- * from the op result. Returns the new project AND the edit-ops result (so the
- * caller can drive U22 selection re-resolution). Inapplicable picks no-op.
+ * Apply ONE structural edit-op to the FIRST anchor of the chosen history, rebuilding the
+ * feature from the op result. 辺に頂点を足すときだけは、アプリの確定と同じ 1 本
+ * （`insertVertexIntoAreaEdge`）で、同じ辺を引く全部の面（別の系列・後ろの錨も）に頂点を入れる。
+ * Returns the new project AND the edit-ops result (so the caller can drive U22 selection
+ * re-resolution). Inapplicable picks no-op.
  */
 export function applyStructCmd(
   project: DomainProject,
@@ -1129,10 +1127,16 @@ export function applyStructCmd(
         newId,
         createCoordinate((sCoord.lon + eCoord.lon) / 2, (sCoord.lat + eCoord.lat) / 2),
       );
-      const newStore = setVertex(store, mid);
-      const newFeatures = features.map((f) => (f.id === leaf.id ? res.feature : f));
-      const out = commit(newFeatures, newStore);
-      return { project: out.project, result: res };
+      // 同じ辺を引く面（共有辺の隣。別の系列に居ても）にも同じ頂点を入れる。アプリの「辺に頂点を足す」確定と同じ 1 本
+      // （`insertVertexIntoAreaEdge`）で入れる。押した面にだけ入れると、隣の辺の途中に頂点が乗る T 字の継ぎ目になる。
+      const inserted = insertVertexIntoAreaEdge(
+        project.histories,
+        { startVertexId: startV, endVertexId: endV },
+        mid,
+        e0.start,
+        CAL,
+      );
+      return { project: { ...project, histories: inserted }, result: res };
     }
     case 'delLeafVertex': {
       const leaves = features.filter((f): f is LeafFeature => f.kind === 'leaf');

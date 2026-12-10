@@ -188,6 +188,19 @@ export function syntheticNestChildName(index: number): string {
   return `合成州 ${String(index + 1).padStart(2, '0')}`;
 }
 
+/** {@link buildSyntheticNestedProject} の任意の入力。 */
+export interface SyntheticNestedOptions {
+  /**
+   * 集約地物の最初の歴史の錨だけを、下位領域より前のこの年から始める（錨の id は `years[0]` のまま）。その年から
+   * 下位領域の最初の年までは、下位領域の一覧に載る地物が居ない集約地物になる（年をまたぐ所属の食い違い）。
+   * 画面の編集ではこの形を作れない。集約地物の開始年を前へ動かすと、延ばした期間は末端地物になる（B74）。同じ地物が
+   * 末端地物として居た年へ集約地物の歴史の錨を広げる編集は断る（B74 の直し残し 6-d）。画面でまだ作れる食い違いは、
+   * 集約地物の歴史の錨を消す・開始年を後ろへ動かして残る、下位領域を持つ末端地物（B252）で、この形とは違い、保存の
+   * 前の確認も聞かない（B256）。そのため、保存の前の確認の板を開くための形は合成データで直接載せる。
+   */
+  readonly parentStartsAt?: number;
+}
+
 /**
  * **記録の置き場の検査のための合成データ**（司令塔の決定 (1)(2)。増分 7 の手直し A）。
  *
@@ -197,12 +210,13 @@ export function syntheticNestChildName(index: number): string {
  * 数えられる（集約地物の錨は中身が年で変わらない。「この年に錨を作る」で作った錨と同じ形）。
  *
  * 別の親へ移す先として、最上位の面「合成の外の国」を 1 件だけ自分の系列つきで置く。
- * 子は横に並べた正方形で、集約地物の形＝子の和になる（FR-35 を満たす）。
+ * 子は横に並べた正方形で、集約地物の形＝子の和になる（FR-35 を満たす）。隣り合う子は境の 2 頂点を共有する。
  */
 export function buildSyntheticNestedProject(
   base: DomainProject,
   childCount: number,
   years: readonly number[] = [1000, 1200],
+  options: SyntheticNestedOptions = {},
 ): DomainProject {
   const color = createColorInfo(true, '#a5d6a7', '#ff7043', '#1b5e20');
   const parentId = asFeatureId(SYNTHETIC_NEST_PARENT_ID);
@@ -211,24 +225,23 @@ export function buildSyntheticNestedProject(
     asFeatureId(`syn-nest-child-${String(i)}`),
   );
 
+  // 頂点は格子点ごとに 1 つ（id も座標も格子点で決まる）。隣り合う子は境の 2 頂点を共有する（吸着で描いた形）。
+  const latticeVertex = (col: number, row: number): ReturnType<typeof createVertex> =>
+    createVertex(asVertexId(`v-nest-${String(col)}-${String(row)}`), {
+      lon: -20 + col * SIDE_DEG,
+      lat: 10 + row * SIDE_DEG,
+    });
   const tile = (
     idPart: string,
     index: number,
     row: number,
   ): { vertices: ReturnType<typeof createVertex>[]; ringId: string } => {
-    const lon = -20 + index * SIDE_DEG;
-    const lat = 10 + row * SIDE_DEG;
     const vertices = [
-      [lon, lat],
-      [lon + SIDE_DEG, lat],
-      [lon + SIDE_DEG, lat + SIDE_DEG],
-      [lon, lat + SIDE_DEG],
-    ].map((c, j) =>
-      createVertex(asVertexId(`v-${idPart}-${String(j)}`), {
-        lon: c[0] as number,
-        lat: c[1] as number,
-      }),
-    );
+      latticeVertex(index, row),
+      latticeVertex(index + 1, row),
+      latticeVertex(index + 1, row + 1),
+      latticeVertex(index, row + 1),
+    ];
     return { vertices, ringId: `r-${idPart}` };
   };
 
@@ -243,13 +256,13 @@ export function buildSyntheticNestedProject(
   const parentHistory: FeatureHistory = {
     featureId: parentId,
     series: {
-      entries: years.map((year) =>
+      entries: years.map((year, k) =>
         createAnchorEntry(
           createAnchor(asAnchorId(`syn-nest-a-${String(year)}`), {
             features: [parent],
             vertices: createVertexStore([]),
           }),
-          timePointYear(year),
+          timePointYear(k === 0 && options.parentStartsAt !== undefined ? options.parentStartsAt : year),
         ),
       ),
     },
@@ -336,8 +349,8 @@ const MOVE_TILE_DEG = 20;
 
 /**
  * **集約地物を［動かす］で引く検査のための合成データ**（所有者の裁定 2026-11-01）。
- * `buildSyntheticNestedProject` の子は頂点を共有しないので、共有の扱いを確かめられない。こちらは
- * 東西に並べた帯で、隣どうしが同じ頂点 id を引く。
+ * `buildSyntheticNestedProject` の子は同じ大きさの四角が並ぶだけで、外の地物とは頂点を共有しないので、共有の
+ * 扱いを確かめられない。こちらは東西に並べた帯で、隣どうしが同じ頂点 id を引く。
  *
  *     連邦（集約。錨 1000・1500。1500 年から州 D が加わる）
  *       ├ 地方（集約。錨 1000）

@@ -15,6 +15,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import {
   CREATE_TERMINAL,
@@ -25,10 +26,10 @@ import {
 } from '../../domain/affiliation/decision';
 import { featurePresence } from '../../domain/affiliation/interval-edit';
 import { createBasicAttributes } from '../../domain/attributes';
+import { createCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId, type AnchorId } from '../../domain/ids';
 import {
   buildMergeProposal,
@@ -52,7 +53,7 @@ import {
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertexStore, type Vertex } from '../../domain/vertex';
+import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 
 import { createAnchorIntervalCommandForRoot, createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -81,7 +82,7 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
 function project(histories: readonly FeatureHistory[]): DomainProject {
   return {
     histories,
-    settings: { calendarId: 'gregorian', geo: createGeoParams(40000, 0.0034), gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
   };
 }
@@ -91,9 +92,19 @@ function renamed(feature: Feature, name: string): Feature {
   return { ...feature, attributes: { ...feature.attributes, name } };
 }
 
+/** 帯の縦の境 `x` 度の 2 頂点（下・上）。10 度角は左右の境の頂点をここから引くので、隣と共有頂点でつながる。 */
+function seamAt(x: number): { vertices: Vertex[] } {
+  return {
+    vertices: [
+      createVertex(asVertexId(`v-x${String(x)}-0`), createCoordinate(x, 0)),
+      createVertex(asVertexId(`v-x${String(x)}-10`), createCoordinate(x, 10)),
+    ],
+  };
+}
+
 /** 自分の歴史を持つ末端地物 `id`（10 度角。`x` 度から）。 */
 function leafHist(id: string, x: number, records: readonly (readonly [number, number | null])[], parentId?: string): FeatureHistory {
-  const t = leafTile(id, x, 0, 10, 10, parentId);
+  const t = leafTile(id, x, 0, 10, 10, parentId, [seamAt(x), seamAt(x + 10)]);
   return hist(
     id,
     records.map(([start, end]) => [start, end, [t.feature], t.vertices] as const),
@@ -139,7 +150,16 @@ function featureAt(root: DomainProject, id: string, year: number): Feature | und
   return featuresAt(root, Y(year)).find((f) => f.id === fid(id));
 }
 
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, id: string, year: number): string | undefined {
+  const slice = featuresAt(root, Y(year));
+  const f = slice.find((x) => x.id === fid(id));
+  const p = f === undefined ? undefined : effectiveParentId(f, new Set(slice.map((x) => x.id)));
+  return p === undefined ? undefined : String(p);
+}
+
+/** その年の記録に書かれた所属（読む側の読み替えをしない）。 */
+function rawParentAt(root: DomainProject, id: string, year: number): string | undefined {
   const p = featureAt(root, id, year)?.parentId;
   return p === undefined ? undefined : String(p);
 }
@@ -289,7 +309,7 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
   });
 
   it('1400 年に名前を変えた後で 1800 年に終わらせた主体（錨が 2 本）も、最後の錨の終わりで数える（結合した年で終わらせる）', () => {
-    const a = leafTile('A', 0, 0, 10, 10);
+    const a = leafTile('A', 0, 0, 10, 10, undefined, [seamAt(0), seamAt(10)]);
     let root = project([
       hist('A', [
         [0, null, [a.feature], a.vertices],
@@ -305,7 +325,7 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
   });
 
   it('同じ形で「再び現れる」を選ぶと、A は 1400 年から 1800 年まで戻り、結果地物は 1800 年で終わる（重なる所は競合解決のダイアログで決める）', () => {
-    const a = leafTile('A', 0, 0, 10, 10);
+    const a = leafTile('A', 0, 0, 10, 10, undefined, [seamAt(0), seamAt(10)]);
     let root = project([
       hist('A', [
         [0, null, [a.feature], a.vertices],
@@ -324,7 +344,7 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
 describe('時間的飛び地を持つ主体の合体（B77）', () => {
   // A は 1500 年で一度終わって 1700 年に戻る。B は 1400 年で終わる。最も遅い終わりは A の 1500 年（確定の年を含む期間の終わり）。
   const withEnclave = (): DomainProject => {
-    const a = leafTile('A', 0, 0, 10, 10);
+    const a = leafTile('A', 0, 0, 10, 10, undefined, [seamAt(0), seamAt(10)]);
     return project([
       hist('A', [
         [0, 1500, [a.feature], a.vertices],
@@ -380,6 +400,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expect(parentAt(done.state, 'S', 1799)).toBe(RESULT);
     expect(parentAt(done.state, 'P', 1800)).toBeUndefined();
     expect(parentAt(done.state, 'S', 1800)).toBeUndefined();
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    expect(rawParentAt(done.state, 'P', 1800)).toBe(RESULT);
+    expect(rawParentAt(done.state, 'S', 1800)).toBe(RESULT);
     expect(spans(done.state, 'P')).toEqual(['0-']);
     expect(spans(done.state, 'S')).toEqual(['0-']);
     expectSettled(done, [1300, 1500, 1800]);
@@ -387,7 +410,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
 
   it('国 N の終わりを存続期間の欄で入れ、州が国の歴史の錨の中に書かれている形: 結果地物は国の終わりで終わる', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'N');
-    const s = leafTile('S', 10, 0, 10, 10, 'R');
+    const s = leafTile('S', 10, 0, 10, 10, 'R', [p]);
     const root = project([
       hist('N', [[0, 1500, [aggregate('N', ['P']), p.feature], p.vertices]]),
       hist('R', [[0, 1800, [aggregate('R', ['S']), s.feature], s.vertices]]),
@@ -478,6 +501,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expect(childrenOf(done.state, 'U', 1300)).toEqual([RESULT, 'V']);
     expect(childrenOf(done.state, 'U', 1800)).toEqual(['V']);
     expect(parentAt(done.state, 'S', 1800)).toBeUndefined();
+    expect(rawParentAt(done.state, 'S', 1800)).toBe(RESULT);
     expectSettled(done, [1300, 1500, 1800]);
   });
 

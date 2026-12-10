@@ -62,6 +62,7 @@ import {
   insertVertexIntoAreaEdge,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
+import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../domain/anchor';
 import {
@@ -83,8 +84,13 @@ import {
   type CascadedEnd,
   type RestoredChild,
 } from '../domain/affiliation/interval-edit';
+import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
-import { msgAffiliationLaterDirectDomain, msgAffiliationMidEdgeVertex } from '../domain/affiliation/messages';
+import {
+  msgAffiliationCommitYearDirectDomain,
+  msgAffiliationLaterDirectDomain,
+  msgAffiliationMidEdgeVertex,
+} from '../domain/affiliation/messages';
 import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
@@ -103,13 +109,16 @@ import { alignMultiPolygon } from '../domain/geo/seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk, quantizedEqual } from '../domain/geometry/index';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
+import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
+import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
-import { validateRingHierarchy } from '../domain/ring-hierarchy';
 import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
 import {
+  FEATURE_KIND,
   pruneVertexStore,
   referencedVertexIds,
+  withAggregateChildIds,
   withKindLabel,
   normalizeKindLabel,
   withLeafShape,
@@ -125,6 +134,7 @@ import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { coordinatesEqual } from '../domain/coordinate';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
+import { projectsEqual } from '../domain/persistence/serialize';
 import {
   PARTICIPANT_NAME_STRINGS,
   createdAtOf,
@@ -269,23 +279,22 @@ function runGuarded<S, Snapshot>(
  * （`AffiliationDirectDomainError`）と、結合の結果地物を置く
  * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）は、利用者が
  * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。直轄領を作れない原因が、
- * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。ほかは想定外なので、
- * 今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
+ * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。作れなかった年が
+ * 確定の年（画面に出ている年）なら、どちらの文も年を言わず「○年へ行って」とも言わない（B198 の (2)。確定の年かは
+ * 投げる側が持たせる `atCommitYear`）。ほかは想定外なので、今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
  */
 export function rejectionOfThrow(error: unknown): RejectedResult {
   if (error instanceof AffiliationDirectDomainError) {
+    const year = error.atCommitYear ? undefined : formatTimePoint(error.at);
     return {
       status: PROCESS_STATUS.Rejected,
       kind: REJECTION_KIND.ConstraintViolation,
       message:
-        error.midEdge === undefined
-          ? msgAffiliationLaterDirectDomain(formatTimePoint(error.at), error.featureName, error.operation)
-          : msgAffiliationMidEdgeVertex(
-              error.midEdge.vertexOwnerName,
-              error.midEdge.edgeOwnerName,
-              formatTimePoint(error.at),
-              error.operation,
-            ),
+        error.midEdge !== undefined
+          ? msgAffiliationMidEdgeVertex(error.midEdge.vertexOwnerName, error.midEdge.edgeOwnerName, year, error.operation)
+          : year === undefined
+            ? msgAffiliationCommitYearDirectDomain(error.featureName, error.operation)
+            : msgAffiliationLaterDirectDomain(year, error.featureName, error.operation),
       detail: error.message,
     };
   }
@@ -1207,18 +1216,22 @@ function applyResolutionAt(
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
       // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
-      work = next === work ? work : shareTrimmedCorners(work, next, adjustId, resolution.priorityFeatureId, time);
+      if (next === work) continue;
+      const shared = shareTrimmedCorners(work, next, adjustId, resolution.priorityFeatureId, time);
+      // 削った面が引かなくなった頂点が、直轄領だけに一直線上の頂点として残るなら、直轄領からも落とす（B324 の C-2）。
+      work = dropReleasedDirectDomainVertices(work, shared, adjustId, resolution.priorityFeatureId, time, calendar);
     }
     return work;
   };
-  // B310 の判定（`trimAt` の注記）。戻さずに削り直しても輪が壊れるなら、壊れたのは戻した頂点のせいではないので、
-  // 元の結果を返す（面の追加では形の関門が断る）。
+  // B310 の判定（`trimAt` の注記）。削った結果の輪が壊れていて、後の年に滑る戻した頂点があるなら、それを戻さずに
+  // 削り直した結果を返す（仮決定 9: その頂点はどの年でも共有しない）。削り直しても別の理由で輪が壊れるときも同じ。
+  // 戻すと、その別の壊れに折り返しが重なって記録に入る（存続期間の編集の確定には輪の形の関門が無い。B322）。
+  // 面の追加では、どちらでも形の関門が断る。削り直しができない（面が崩れる）ときだけ、元の結果を返す。
   return (state, conflict, resolution) => {
     const sliding = new Set<VertexId>();
     const work = resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding);
     if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
-    const again = resolveWith(state, conflict, resolution, sliding);
-    return again === undefined || breaksTrimmedRings(state, again) ? work : again;
+    return resolveWith(state, conflict, resolution, sliding) ?? work;
   };
 }
 
@@ -1355,7 +1368,7 @@ function snapWeldedCorners(
   for (const pair of pairs) {
     const next = applyWeldSnap(before, work, pair, time, calendar);
     if (next === work) continue;
-    if (breaksRingHierarchy(work.histories, next.histories)) continue;
+    if (breaksRingHierarchy(work.histories, next.histories, calendar)) continue;
     if (ringShapeViolationsIntroduced(work, next).length > 0) continue;
     work = next;
   }
@@ -1412,7 +1425,7 @@ function shareTrimmedCorners(
         if (cited.has(id) || tried.has(id)) continue;
         const vertex = getVertex(store, id);
         if (vertex === undefined) continue;
-        if (movesFrom(work, vertex, time)) {
+        if (vertexMovesFrom(work.histories, vertex, time, calendar)) {
           tried.add(id);
           continue;
         }
@@ -1434,7 +1447,7 @@ function shareTrimmedCorners(
       time,
       calendar,
     );
-    if (breaksRingHierarchy(work.histories, histories)) continue;
+    if (breaksRingHierarchy(work.histories, histories, calendar)) continue;
     work = { ...work, histories };
   }
 }
@@ -1463,7 +1476,7 @@ function restoredMidEdgeMovingLater(
       const prev = bodyOf.get(ids[(i - 1 + ids.length) % ids.length]!);
       const next = bodyOf.get(ids[(i + 1) % ids.length]!);
       if (vertex === undefined || at === undefined || prev === undefined || next === undefined) return;
-      if (liesMidEdge(at, prev, next) && movesFrom(state, vertex, time)) out.add(id);
+      if (liesMidEdge(at, prev, next) && vertexMovesFrom(state.histories, vertex, time, calendar)) out.add(id);
     });
   }
   return out;
@@ -1475,53 +1488,9 @@ function restoredMidEdgeMovingLater(
  */
 function breaksTrimmedRings(before: DomainRoot, after: DomainRoot): boolean {
   return (
-    ringShapeViolationsIntroduced(before, after).length > 0 || breaksRingHierarchy(before.histories, after.histories)
+    ringShapeViolationsIntroduced(before, after).length > 0 ||
+    breaksRingHierarchy(before.histories, after.histories, calendar)
   );
-}
-
-/**
- * `before` から `after` への書き換えで、どこかの錨の面情報の領土リングが、領土リングの検査
- * （`validateRingHierarchy`）に新しく違反するようになったか。書き換えた系列の錨だけを見て、錨の開始の年に
- * 効いていた前の形がもともと違反していたなら数えない。系列の並びは同じ（`insertVertexIntoAreaEdge` は
- * 系列ごとに写す）。
- */
-function breaksRingHierarchy(before: readonly FeatureHistory[], after: readonly FeatureHistory[]): boolean {
-  for (let i = 0; i < after.length; i += 1) {
-    const now = after[i]!;
-    const prev = before[i];
-    if (prev === now || prev === undefined) continue;
-    for (const entry of now.series.entries) {
-      const snap = entry.anchor.snapshot;
-      const was = resolveAt(prev.series, entry.start, calendar);
-      const prevSnap = was.kind === 'present' ? was.entry.anchor.snapshot : undefined;
-      if (prevSnap === snap) continue;
-      for (const f of snap.features) {
-        if (f.kind !== 'leaf') continue;
-        const oldF = prevSnap?.features.find((x) => x.id === f.id);
-        if (oldF === f) continue;
-        if (validateRingHierarchy(f.shape, snap.vertices).valid) continue;
-        const wasValid =
-          oldF === undefined ||
-          oldF.kind !== 'leaf' ||
-          prevSnap === undefined ||
-          validateRingHierarchy(oldF.shape, prevSnap.vertices).valid;
-        if (wasValid) return true;
-      }
-    }
-  }
-  return false;
-}
-
-/** 頂点 `vertex` の id が、`time` に効いている錨か後の錨のどこかで、`vertex` と違う座標を持つか。 */
-function movesFrom(state: DomainRoot, vertex: Vertex, time: TimePoint): boolean {
-  for (const history of state.histories) {
-    for (const entry of history.series.entries) {
-      if (entry.end !== null && compareTime(entry.end, time, calendar) <= 0) continue;
-      const body = getVertex(entry.anchor.snapshot.vertices, vertex.id);
-      if (body !== undefined && !quantizedEqual(body.coordinate, vertex.coordinate)) return true;
-    }
-  }
-  return false;
 }
 
 /** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */
@@ -2312,6 +2281,7 @@ function editIntervalState(
       readonly promoted: readonly FeatureId[];
       readonly cascaded: readonly CascadedEnd[];
       readonly restored: readonly RestoredChild[];
+      readonly leafPeriods: readonly LeafPeriod[];
     }
   | { readonly ok: false; readonly reason: IntervalRejectReason } {
   if (intervalIntentChangesNothing(root, intent)) return { ok: false, reason: { code: 'noChange' } };
@@ -2320,9 +2290,22 @@ function editIntervalState(
     intent.featureId,
     (series) => runIntervalOp(series, intent, intent.anchorId),
     calendar,
+    // 延ばした期間を末端地物にするときの頂点・輪の採番で、吸着の書き置きが指す頂点 id も避ける（記録には無い id。
+    // 同じ id を別の頂点に振ると、書き置きがその頂点を指してしまう。B213。B74 の審査）。
+    { avoidIds: collectRawIds(root) },
   );
   if (!edited.ok) {
     return { ok: false, reason: edited.reason ?? { code: 'anchorNotFound', id: intent.anchorId } };
+  }
+  // **編集の結果の記録が、編集の前と同じなら断る**（教訓 5.24。何も変わらない手を取り消しの 1 手として積まない）。
+  // 集約地物の、下位領域の一覧だけが 1 つ前と違う歴史の錨（所属変更が一覧を変えるために作った歴史の錨）を消すと、
+  // 1 つ前の歴史の錨が延びるが、その年からの一覧を実際の所属に揃える（B255）ので、同じ年に同じ中身の歴史の錨が
+  // またでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
+  if (sameRecords(root, edited.histories)) {
+    return {
+      ok: false,
+      reason: { code: intent.op === ANCHOR_INTERVAL_OP.Delete ? 'deleteChangesNothing' : 'noChange' },
+    };
   }
   return {
     ok: true,
@@ -2330,7 +2313,53 @@ function editIntervalState(
     promoted: edited.promoted,
     cascaded: edited.cascaded,
     restored: edited.restored,
+    leafPeriods: edited.leafPeriods,
   };
+}
+
+/**
+ * 存続期間の編集の前後の記録が同じか（{@link editIntervalState} の「何も変わらない」の関門）。編集が触らなかった歴史は
+ * 同じ参照のまま返るので、参照の違う歴史だけを中身で比べる（実データでも、触った数本だけを比べる）。次の 2 つの違いは
+ * 「変わった」と数えない（どちらも画面に出ない。画面に出るのは年と中身）。
+ * - **歴史の錨の id**: 消した歴史の錨と同じ年に揃え直しでできる歴史の錨は、中身が同じでも id が違うことがある（消した
+ *   歴史の錨が、利用者が作って後から一覧だけ変わったものだったとき）。
+ * - **下位領域の一覧の並び**: 一覧は下位領域の側の所属の写しで、揃え直しは 1 つ前の歴史の錨の並びに足りない下位領域を
+ *   後ろへ足して作る。所属変更が書いた並び（移ってきた下位領域が先頭）とは順が違うことがある。
+ */
+function sameRecords(root: DomainRoot, after: readonly FeatureHistory[]): boolean {
+  const before = root.histories;
+  if (before.length !== after.length) return false;
+  /** 比べるための形: 歴史の錨の id は `ids` の同じ位置のもの、集約地物の下位領域の一覧は並べ直したもの。 */
+  const comparable = (history: FeatureHistory, ids: FeatureHistory): FeatureHistory => ({
+    featureId: history.featureId,
+    series: {
+      entries: history.series.entries.map((entry, k) => ({
+        ...entry,
+        anchor: createAnchor(
+          ids.series.entries[k]!.anchor.id,
+          createAnchorSnapshot(
+            entry.anchor.snapshot.features.map((f) =>
+              f.kind === FEATURE_KIND.Aggregate ? withAggregateChildIds(f, [...f.childIds].sort()) : f,
+            ),
+            entry.anchor.snapshot.vertices,
+          ),
+        ),
+      })),
+    },
+  });
+  const was: FeatureHistory[] = [];
+  const now: FeatureHistory[] = [];
+  for (let i = 0; i < after.length; i += 1) {
+    const a = before[i]!;
+    const b = after[i]!;
+    if (a === b) continue;
+    if (a.featureId !== b.featureId || a.series.entries.length !== b.series.entries.length) return false;
+    was.push(comparable(a, a));
+    now.push(comparable(b, a));
+  }
+  if (was.length === 0) return true;
+  const shell = (histories: readonly FeatureHistory[]): DomainRoot => ({ ...root, histories });
+  return projectsEqual(shell(was), shell(now));
 }
 
 /**
@@ -2478,6 +2507,11 @@ export type IntervalProcessStart =
       readonly cascaded: readonly CascadedEnd[];
       /** 終わりを外す・後ろへ延ばした期間で元の所属へ戻した下位領域（5 回目の 1-1）。 */
       readonly restored: readonly RestoredChild[];
+      /**
+       * 編集した集約地物の、延ばした期間のうち下位領域の居ない区間を末端地物にしたもの（B74。古い順）。画面の一番下の
+       * 行が言う。
+       */
+      readonly leafPeriods: readonly LeafPeriod[];
     };
 
 export interface LiveIntervalBinding {
@@ -2828,6 +2862,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         proposal,
         cascaded: edited.cascaded,
         restored: edited.restored,
+        leafPeriods: edited.leafPeriods,
       };
     },
     applyResolutionsFor: (proposal) => {

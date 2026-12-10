@@ -12,7 +12,6 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
 import { createLeafFeature, referencedVertexIds, type Feature } from '../domain/feature';
-import { createGeoParams } from '../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
 import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize, type FeatureHistory } from '../domain/persistence/index';
@@ -60,7 +59,6 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: {
     calendarId: 'gregorian',
-    geo: createGeoParams(40000, 0.0034),
     gridSpacingDeg: 10,
     snapDistancePx: 50,
     autoColorDefault: true,

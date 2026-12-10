@@ -1,0 +1,91 @@
+{
+  "id": "23-hans-island",
+  "title": "ハンス島の係争（1999 年）",
+  "projectName": "見本 23 ハンス島",
+  "timeline": { "min": 1970, "max": 2030 },
+  "zoomMax": 10000,
+  "sources": {
+    "disputed": "ne_10m_admin_0_disputed_areas",
+    "countries50": "ne_50m_admin_0_countries",
+    "states50": "ne_50m_admin_1_states_provinces"
+  },
+  "features": [
+    { "kind": "aggregate", "id": "denmark", "name": "デンマーク王国", "kindLabel": "王国", "from": 1999 },
+    {
+      "kind": "area",
+      "id": "greenland",
+      "name": "グリーンランド",
+      "kindLabel": "自治領",
+      "parent": "denmark",
+      "from": 1999,
+      "parts": [{ "source": "countries50", "where": { "ADM0_A3": "GRL" } }]
+    },
+    { "kind": "aggregate", "id": "canada", "name": "カナダ", "kindLabel": "連邦", "from": 1999 },
+    {
+      "kind": "area",
+      "id": "nunavut",
+      "name": "ヌナブト準州",
+      "kindLabel": "準州",
+      "parent": "canada",
+      "from": 1999,
+      "colorIndex": 3,
+      "parts": [{ "source": "states50", "where": { "iso_3166_2": "CA-NU" } }]
+    },
+    {
+      "kind": "area",
+      "id": "hans-island",
+      "name": "ハンス島",
+      "kindLabel": "係争地",
+      "from": 1999,
+      "memo": "カナダとデンマークの両方が自分の領土だと主張する（1973 年の大陸棚の条約で、この島の所属は決めなかった）。出典は、どちらかが治めていたとは書かず、両国が代わる代わる旗を立てたと書く。どちらの上位領域にも入れない（最上位に置く）。",
+      "colorIndex": 2,
+      "parts": [{ "source": "disputed", "where": { "BRK_A3": "B21" } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "1973 年から 2022 年まで、カナダとデンマークがハンス島を争った。1973 年の大陸棚の条約は島の北と南の境を決めたが、島には線を引かなかった",
+      "source": "Wikipedia 英語版「Whisky War」: \"Between 1973 and 2022, the island was under dispute between the two nations\"。Wikipedia 英語版「Hans Island」: \"both states claimed Hans Island was part of their territory. No agreement was reached between the two governments on the issue.\"、\"The maritime boundary immediately north and south of Hans Island was established in the continental shelf treaty\"",
+      "url": "https://en.wikipedia.org/wiki/Hans_Island"
+    },
+    {
+      "claim": "どちらかが治めていたという記述は無く、両国が代わる代わる旗を立てた（1984 年にデンマークのグリーンランド担当相が旗を立て、カナダも旗とカナディアン・クラブの瓶で応じた）",
+      "source": "Wikipedia 英語版「Hans Island」: \"The two countries proceeded to take turns planting their flags on the island and exchanging alcoholic beverages.\"、\"In 1984, the Danish Minister for Greenland planted the Danish flag on the island\"",
+      "url": "https://en.wikipedia.org/wiki/Hans_Island"
+    },
+    {
+      "claim": "2022 年 6 月に、両国は島を自然の裂け目に沿ってほぼ半分に分けることにした。西の 40% がカナダ、東の 60% がグリーンランド（デンマーク）。合意の日は記事の中で 6 月 11 日と 14 日の 2 通り（年はどちらも 2022）",
+      "source": "Wikipedia 英語版「Hans Island」: \"On 11 June 2022, the Danish, Greenlandic, Canadian, and Nunavut governments agreed to split Hans Island in half after 17 years of negotiations.\"、\"It was claimed by both Canada and Denmark until 14 June 2022, when both countries agreed to split the disputed island roughly in half.\"、\"signed an agreement to divide the island nearly in half along a natural fault line.\"、\"The balance is 40% Canada (western portion) and 60% Greenland/Denmark (eastern portion).\"",
+      "url": "https://en.wikipedia.org/wiki/Hans_Island"
+    },
+    {
+      "claim": "新しい陸の境の点は T1・T2・T3 の 3 つ（境の長さ 1,280 m）",
+      "source": "Wikipedia 英語版「Hans Island」: \"Point T1: 80° 49′ 17.2″ N 66° 27′ 02.4″ W\"、\"Point T2: 80° 49′ 33.1″ N 66° 27′ 52.3″ W\"、\"Point T3: 80° 49′ 54.6″ N 66° 27′ 24.0″ W\"、情報欄 \"Length 1,280 m (4,200 ft)\"",
+      "url": "https://en.wikipedia.org/wiki/Hans_Island"
+    },
+    {
+      "claim": "島の大きさは 130 ha（1,290 m × 1,199 m）",
+      "source": "Wikipedia 英語版「Hans Island」: \"The island itself is barren and uninhabited with an area of 130 ha (320 acres), measuring 1,290 by 1,199 m (4,232 by 3,934 ft).\"",
+      "url": "https://en.wikipedia.org/wiki/Hans_Island"
+    },
+    {
+      "claim": "この分割で、カナダとデンマークは陸で接する国どうしになった",
+      "source": "Wikipedia 英語版「Whisky War」: \"The resolution had the side effect of giving Canada and Denmark a land border with each other\"",
+      "url": "https://en.wikipedia.org/wiki/Whisky_War"
+    },
+    {
+      "claim": "地図の形の出典: ハンス島は Natural Earth v5.1.2 の ne_10m_admin_0_disputed_areas の BRK_A3 B21（NOTE_BRK \"Admin. by Denmark; Claimed by Canada\"。これは Natural Earth の編集上の見立てで、上の出典は、どちらも治めていなかったと読める）。グリーンランドは ne_50m_admin_0_countries の GRL、ヌナブト準州は ne_50m_admin_1_states_provinces の CA-NU",
+      "source": "Natural Earth v5.1.2（manual/元データ.md）",
+      "url": "https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson"
+    }
+  ],
+  "notes": [
+    "色: ヌナブト準州とハンス島は、自動配色ではグリーンランドと同じ色になる（離れていて隣でない）ので、定義の colorIndex で別の色にした。",
+    "書き方の型: どちらも治めていない係争地を、どの国の下にも入れない独立の面情報（最上位）にし、種別を「係争地」にする。決着したら、分割して、それぞれの片を所属変更で両国の下へ移す（録画）。決着した後の片の種別は「係争地」を外す。",
+    "始まりの年は 1999 年にした（ヌナブト準州ができた年。それより前のノースウエスト準州の形は Natural Earth に無い）。争いは 1973 年から（作業メモとページに書く）。ヌナブト準州ができた日（1999-04-01）は出典で確かめていない（要確認）。",
+    "Natural Earth のハンス島（17 頂点）は、出典の座標より東へ約 0.12 度（約 2 km）ずれている。島の中心は Natural Earth で西経 66.338 度・北緯 80.8265 度、Wikipedia の情報欄の座標（80°49′35″N 66°27′30″W）では西経 66.458 度・北緯 80.8264 度。形も 17 頂点に丸めてあり、本物の島とは違う。録画の分割の線は、条約の点 T1〜T3 の並びの形のまま東へ 0.1124 度ずらし、Natural Earth の島で西の片が 40%（条約の割合）になる所に置いた（中心のずれ 0.1204 度だけずらすと西の片は 53% になる）。この線は「条約の線を、粗い島の形に合わせて置き直したもの」で、条約の線そのものではない（scenario.md とページに書く）。",
+    "島の西の片は、ヌナブト準州（末端地物）の下ではなくカナダの下へ、東の片はグリーンランドの下ではなくデンマーク王国の下へ移す。末端地物の下へ入れると、その末端地物が集約地物になり、直轄領が自動でできる（FR-37）ので、見本の操作が増える。ページには、本当はヌナブト準州とグリーンランドの一部になったと書く。",
+    "グリーンランドとヌナブト準州は、軽くするため 50m の層から取った。ハンス島（10m の係争地の層）とは離れていて、重ならない。グリーンランドの種別「自治領」は、1979 年の自治と 2009 年の自治政府のどちらとも年を確かめていない（要確認）。",
+    "島は 1.3 km² と小さい。定義の zoomMax で、設定の「最大ズーム倍率」を 10000 にしておく（見本 08・09 と同じ。見本 11 バチカンは録画の中で設定の画面から上げる）。"
+  ]
+}

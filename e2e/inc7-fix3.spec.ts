@@ -16,6 +16,8 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { PROPERTY_STRINGS } from '../src/ui/property/messages';
+
 import {
   clickClearOfStickyBars,
   enterEditMode,
@@ -273,18 +275,28 @@ test.describe('#2 帳簿のために割られた記録のせいで、終わら�
 });
 
 test.describe('自動保存 — 年をまたぐ食い違いを聞かずに書いたファイルも、開き直しの既定の修復で記録が消えない', () => {
-  test('連邦の開始年を前へ動かした形を自動保存で書き、開き直して既定の修復を当てても、連邦と州の所属が残る', async () => {
+  test('下位領域がまだ居ない年のある連邦を自動保存で書き、開き直して既定の修復を当てても、連邦と州の所属が残る', async () => {
     await withSavePath(async ({ app, page }, savePath) => {
-      // 1000 年に連邦化し、いったん手で保存する（名前を付けて保存を通るので、自動保存が動ける）。
-      await nested(page, 3, [1000], 1000);
-      await federate(page);
-      await saveWithCtrlS(page);
+      // 900〜1000 年は、下位領域の一覧に載る州がまだ居ない連邦（年をまたぐ食い違い）。合成データで直接載せる。
+      // 連邦の開始年を前へ動かすだけでは、延ばした期間が末端地物になるので作れない（B74。`b74-leaf-period.spec.ts`）。
+      // 同じ地物が末端地物として居た年へ集約地物の歴史の錨を広げる編集も断る（B74 の直し残し 6-d）ので、画面の編集では
+      // 作れない（画面でまだ作れる下位領域を持つ末端地物（B252）は別の形で、保存の前の確認が聞かない。B256）。
+      // いったん手で保存する（保存の前の板で「このまま保存する」を選ぶ。名前を付けて保存を通るので、自動保存が動ける）。
+      await loadSyntheticNested(page, 3, [1000], { parentStartsAt: 900 });
+      await enterEditMode(page);
+      await jumpToYear(page, 1000);
+      await blurToLedger(page);
+      await page.keyboard.press('Control+s');
+      await page.getByTestId('pre-save-confirm').click();
+      await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
       const firstWrite = statSync(savePath).mtimeMs;
 
-      // 連邦の開始年を 900 年へ（900〜1000 年は下位領域の居ない連邦＝年をまたぐ食い違い）。
-      // 自動保存は聞く相手が居ないので、この形を聞かずに書く。
-      await selectByName(page, FED);
-      await changeStartOfSelected(page, 900);
+      // 別の州の名前を変えて、自動保存に書かせる。自動保存は聞く相手が居ないので、食い違いを聞かずに書く。
+      await selectRow(page, childName(2), childId(2));
+      await page.getByTestId('sidebar-tab-properties').click();
+      await page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel).fill('改名した州');
+      await page.getByTestId('save-button').click();
+      await expect(page.getByTestId('property-title-name')).toHaveText('改名した州');
       await app.evaluate(({ BrowserWindow }) => {
         BrowserWindow.getAllWindows()[0]?.webContents.send('tmap:auto-save-tick');
       });
@@ -295,9 +307,9 @@ test.describe('自動保存 — 年をまたぐ食い違いを聞かずに書い
       // 直す前の既定は「読み込みから除外」で、連邦が全部の年から消えていた（再検証 #1 の 3）。
       expect(await reopenWithDefaultRepairs(page, savePath)).toBe('loaded');
       await enterEditMode(page);
-      expect(await countListed(page, 1100, FED)).toBe(1);
+      expect(await countListed(page, 1100, '合成の連邦')).toBe(1);
       await jumpToYear(page, 1100);
-      expect(await parentOf(page, childName(0), childId(0))).toBe(FED);
+      expect(await parentOf(page, childName(0), childId(0))).toBe('合成の連邦');
     });
   });
 });

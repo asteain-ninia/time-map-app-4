@@ -37,9 +37,13 @@ function naiveJudge(state: DeletionState, targetId: FeatureId): DeleteVerdict {
   }
   const { perAnchor, bundleSurvivors, keptAggregateIds } = sweepDeletionState(state, new Set([targetId]));
   const violating: FeatureId[] = [];
+  // 断面に居ない上位領域は、削除の前にどこかの錨に居れば（削除の対象を除く）壊れた所属と言わない（B191）。
+  const presentInSomeYear = new Set<FeatureId>(
+    state.anchors.flatMap((a) => a.snapshot.features.map((f) => f.id)).filter((id) => id !== targetId),
+  );
   const collect = (features: readonly Feature[], store: VertexStore): void => {
     const violations: HierarchyViolation[] = [
-      ...validateHierarchy(features).violations,
+      ...validateHierarchy(features, { presentInSomeYear }).violations,
       ...naiveCheckAggregateShapes(buildForest(features), store),
     ];
     for (const v of violations) {

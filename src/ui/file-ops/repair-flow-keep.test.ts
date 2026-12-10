@@ -13,7 +13,6 @@ import { alignMultiPolygon } from '../../domain/geo/index';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../../domain/hierarchy/resolve-shape';
 import { netLonLatArea } from '../../domain/promotion/subtract-across-seam';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
@@ -73,7 +72,6 @@ describe('修復の板の「そのまま残す」', () => {
       histories: [leafHistory('P', 0, 100, 0), leafHistory('C', 10, 30, 0, asFeatureId('P'))],
       settings: {
         calendarId: 'gregorian',
-        geo: createGeoParams(40000, 0.0034),
         gridSpacingDeg: 10,
         snapDistancePx: 50,
         autoColorDefault: true,
@@ -159,7 +157,6 @@ function heavy3Project(): DomainProject {
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

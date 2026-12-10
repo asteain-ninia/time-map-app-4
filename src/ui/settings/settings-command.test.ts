@@ -16,7 +16,6 @@ import {
   type History,
 } from '../../domain/command/history';
 import type { Command } from '../../domain/command/index';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { projectsEqual, type DomainProject, type UiSettings } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -41,7 +40,6 @@ function root(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40075, 0),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

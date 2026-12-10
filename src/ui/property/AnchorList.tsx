@@ -681,14 +681,18 @@ function AnchorIntervalEditor(props: {
         data-testid={`anchor-interval-delete-${anchorId}`}
         disabled={soleAnchor}
         title={soleAnchor ? PROPERTY_STRINGS.intervalDeleteSoleReason : undefined}
-        onClick={() =>
-          setConfirmingDelete(
-            props.describeAnchorDelete?.(buildDeleteAnchorIntent(featureId, anchorId), entry.start) ?? {
-              cascaded: [],
-              outcome: null,
-            },
-          )
-        }
+        onClick={() => {
+          const description = props.describeAnchorDelete?.(buildDeleteAnchorIntent(featureId, anchorId), entry.start) ?? {
+            cascaded: [],
+            outcome: null,
+          };
+          // 消しても記録が変わらない歴史の錨は、板を開かずに、確定と同じ断りの文をこの欄で言う（B255 の残り）。
+          if (description.refusal !== undefined) {
+            setMessage(description.refusal);
+            return;
+          }
+          setConfirmingDelete(description);
+        }}
       >
         {PROPERTY_STRINGS.intervalDeleteLabel}
       </button>

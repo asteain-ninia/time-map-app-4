@@ -12,7 +12,6 @@ import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { FEATURE_KIND, createAggregateFeature, createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
-import { createGeoParams } from '../geo/geo-params';
 import { buildForest } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
@@ -25,6 +24,7 @@ import {
   type DomainProject,
   type FeatureHistory,
 } from '../persistence/index';
+import { detectUnsharedSeamInconsistencies } from '../persistence/consistency';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
@@ -87,7 +87,6 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
@@ -156,6 +155,15 @@ function reloadIssues(root: DomainProject): readonly string[] {
   if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
   return loadIssues(manifestToProject(parsed.manifest));
 }
+
+/**
+ * 共有頂点でつながっていない境（B324 の検出。データ整合性チェックにはまだつないでいないので、直接呼ぶ）。
+ * 行は「形:地物の名前の組@年」。
+ */
+const seams = (root: DomainProject): readonly string[] =>
+  detectUnsharedSeamInconsistencies(root.histories, calendar).map(
+    (i) => `${i.detail ?? ''}:${i.featureNames.join('|')}@${String(i.atTime?.year)}`,
+  );
 
 /**
  * 直轄領が既にある入力: 親 P は 100〜200 年に集約地物で、直轄領 OLD（40×40、名前は「P 直轄領」）を持つ（さかのぼって
@@ -316,14 +324,13 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の集合が�
     const dd = [...directDomainIds(s)][0]!;
     expect(startsOf(s, dd)).toEqual([1000]);
     expect(childrenOfAt(s, P, 1100)).toEqual(['C 改名', 'P 直轄領'].sort());
-    // 入力には 900 年の「親の居ない年に親を指す」と、1000・1100 年の「子を持つ末端」がある。作り替えで後者は
-    // 消え、前者（作り替えの対象外）だけが残る。新しい不整合は増えない。
+    // 入力には 1000・1100 年の「子を持つ末端」がある。作り替えでそれが消え、新しい不整合は増えない。900 年の
+    // C は、まだ存在しない P を指すので、その年は最上位と読む（B191。食い違いではない）。
     expect(loadIssues(root)).toEqual([
-      'tree-topology:dangling-parent',
       'shape-preservation:leaf-with-children',
       'shape-preservation:leaf-with-children',
     ]);
-    expect(loadIssues(s)).toEqual(['tree-topology:dangling-parent']);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('親自身が 1100 年に錨を持つ（利用者が置いた）: 親の錨はそのまま 2 本で、直轄領もそれぞれの年の形から 2 本', () => {
@@ -636,6 +643,8 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     expect(areaAt(s, dd, 1100)).toBeCloseTo(1550, 6);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
+    // 直轄領が新しく振った交点は、子の辺にも入る（B324 の C-1）。
+    expect(seams(s)).toEqual([]);
   });
 
   it('子の角 k0 が親の辺の途中の頂点 p4 と同じ座標で、k0 の id だけが 1100 年に k0b へ付け替わる: 直轄領はそこで親の p4 を引くので割れない', () => {
@@ -720,8 +729,63 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     for (const [lon, lat] of [[5, 0], [15, 0]] as const) {
       expect(idAt(1000, lon, lat)).toBeDefined();
       expect(idAt(1500, lon, lat)).toBe(idAt(1000, lon, lat));
+      // 子も、どの年も同じ id で交点を引く（B324 の C-1）。
+      expect(citedAt(s, asFeatureId('C'), 1000)).toContain(idAt(1000, lon, lat));
+      expect(citedAt(s, asFeatureId('C'), 1500)).toContain(idAt(1000, lon, lat));
     }
+    // 子の記録は 1000 年の 1 本のまま（交点を入れても錨を増やさない）。
+    expect(startsOf(s, asFeatureId('C'))).toEqual([1000]);
     expect(loadIssues(s)).toEqual([]);
+    expect(seams(s)).toEqual([]);
+  });
+
+  it('親からはみ出す子の外の角が、1100 年に同じ直線の上を動く（(45,10) → (50,10)）: 直轄領は割れず（B208）、交点 (40,10) は子の 1100 年の錨にも入る（B324 の C-1）', () => {
+    // 1100 年の子の辺 c0–c1 は端 c1 が動いているので、辺に頂点を入れる確定の後ろへの引き継ぎ（端が動いていない錨だけ）
+    // では入らない。直轄領は割れないので、その年も 1000 年の交点を引く。
+    const child = (east: number) =>
+      face('C', 'C', [['c0', 35, 10], ['c1', east, 10], ['c2', 45, 20], ['c3', 35, 20]], P);
+    const root = project([
+      history('P', [{ year: 1000, face: parentP() }]),
+      history('C', [
+        { year: 1000, face: child(45) },
+        { year: 1100, face: child(50) },
+      ]),
+    ]);
+    const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
+    const dd = [...directDomainIds(s)][0]!;
+    expect(startsOf(s, dd)).toEqual([1000]);
+    expect(startsOf(s, asFeatureId('C'))).toEqual([1000, 1100]);
+    const crossing = citedAt(s, dd, 1000).find((v) => {
+      const c = effectiveStateAt(s, Y(1000), calendar).store.byId.get(asVertexId(v))?.coordinate;
+      return c?.lon === 40 && c.lat === 10;
+    });
+    expect(crossing).toBeDefined();
+    expect(citedAt(s, asFeatureId('C'), 1000)).toContain(crossing);
+    expect(citedAt(s, asFeatureId('C'), 1100)).toContain(crossing);
+    expect(areaAt(s, P, 1100)).toBeCloseTo(1600 + 50 + 25, 6);
+    expect(loadIssues(s)).toEqual([]);
+    expect(seams(s)).toEqual([]);
+  });
+
+  it('親からはみ出す子が 1100 年に名前だけ変える: 交点は子の 1100 年の錨にも入る（B324 の C-1）', () => {
+    const child = (name: string) =>
+      face('C', name, [['c0', 35, 10], ['c1', 45, 10], ['c2', 45, 20], ['c3', 35, 20]], P);
+    const root = project([
+      history('P', [{ year: 1000, face: parentP() }]),
+      history('C', [
+        { year: 1000, face: child('C') },
+        { year: 1100, face: child('C 改名') },
+      ]),
+    ]);
+    const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
+    const dd = [...directDomainIds(s)][0]!;
+    expect(startsOf(s, asFeatureId('C'))).toEqual([1000, 1100]);
+    const ddCited = new Set(citedAt(s, dd, 1000));
+    for (const year of [1000, 1100]) {
+      // 子は直轄領と 4 点を共有する（内の角 2 つと交点 2 つ）。
+      expect(citedAt(s, asFeatureId('C'), year).filter((v) => ddCited.has(v))).toHaveLength(4);
+    }
+    expect(seams(s)).toEqual([]);
   });
 });
 

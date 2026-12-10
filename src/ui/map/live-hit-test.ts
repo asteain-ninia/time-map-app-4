@@ -82,12 +82,7 @@ import {
 } from '../../domain/editing/handles';
 import type { ScreenPoint } from '../../render';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import {
-  DISPLAY_VERDICT,
-  resolveDisplayShapes,
-  type DisplayDecision,
-  type ResolvedDisplayShape,
-} from '../../domain/display';
+import type { ResolvedDisplayShape } from '../../domain/display';
 import { pointInPolygon, POINT_LOCATION } from '../../domain/geometry/predicates';
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import { DEFAULT_FILTER_STATE, type FilterState } from '../discovery/index';
@@ -97,7 +92,7 @@ import {
   vertexOwners,
   type DisplayResolution,
 } from './display-resolution-cache';
-import { alwaysDrawnIds } from './always-drawn';
+import { selectionPathFor } from './always-drawn';
 import {
   isFeatureVisibleUnderFilter,
   resolveFilteredDisplay,
@@ -417,13 +412,17 @@ function drawnAreaAtPoint(
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
   visibleIds: ReadonlySet<FeatureId> | null,
+  alsoDrawn: ReadonlySet<FeatureId>,
 ): FeatureId | null {
   let hit: FeatureId | null = null;
   for (const area of areas) {
     // FR-113: a hidden area is CLICK-THROUGH — it is not drawn, so a click passes it to
     // whatever visible area is drawn beneath (単一解決: draw == hit). `visibleIds === null`
     // (inert / no filter) means every area is a candidate, unchanged (教訓 5.29).
-    if (visibleIds !== null && !visibleIds.has(area.featureId)) continue;
+    // `alsoDrawn` は表示条件で隠れていても元の場所に描いている道筋の地物（§D.6 規則 1）。
+    if (visibleIds !== null && !visibleIds.has(area.featureId) && !alsoDrawn.has(area.featureId)) {
+      continue;
+    }
     if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // later (top) area wins
   }
   return hit;
@@ -796,61 +795,6 @@ function collectCandidateRefs<Ref>(
 }
 
 /**
- * 「必ず描く」ぶんの面の形（設計書 §D.6 の規則 1・3）。**描画列のいちばん上**にある順に返す。
- *
- * FR-42 に畳まれて `resolved.shapes` に 1 本も入っていない地物は、描画側と **同じ 1 本**
- * （`resolveDisplayShapes`）で解き直す（教訓 5.29 単一真実源）。
- *
- * **(解決, 選択) で 1 つだけ覚える。** 当たり判定はポインタが動くたびに走るので、毎回
- * 解き直すと畳まれた地物を選んでいるあいだじゅう幾何の解決が回る（教訓 5.30 過剰計算）。
- * 鍵は 2 つとも画面側が丸ごと差し替える参照なので、同じなら値も同じである。
- */
-let raisedCache: {
-  resolution: DisplayResolution;
-  selected: FeatureId | null;
-  value: readonly ResolvedDisplayShape[];
-} | null = null;
-
-function raisedAlwaysDrawnShapes(
-  resolution: DisplayResolution,
-  areas: readonly ResolvedDisplayShape[],
-  selected: FeatureId | null,
-): readonly ResolvedDisplayShape[] {
-  if (
-    raisedCache !== null &&
-    raisedCache.resolution === resolution &&
-    raisedCache.selected === selected
-  ) {
-    return raisedCache.value;
-  }
-  const alwaysDrawn = alwaysDrawnIds(resolution.forest, selected);
-  let value: readonly ResolvedDisplayShape[] = EMPTY_RAISED;
-  if (alwaysDrawn.size > 0) {
-    const raised: ResolvedDisplayShape[] = areas.filter((a) => alwaysDrawn.has(a.featureId));
-    const drawnShapeIds = new Set(areas.map((a) => a.featureId));
-    const missing: [FeatureId, DisplayDecision][] = [];
-    for (const id of alwaysDrawn) {
-      if (drawnShapeIds.has(id)) continue;
-      if (!resolution.areaFeaturesById.has(id)) continue;
-      missing.push([id, { featureId: id, verdict: DISPLAY_VERDICT.Real, emphasized: false }]);
-    }
-    if (missing.length > 0) {
-      const extra = resolveDisplayShapes(
-        resolution.forest,
-        resolution.vertices,
-        new Map(missing),
-      );
-      raised.push(...extra.shapes);
-    }
-    value = raised;
-  }
-  raisedCache = { resolution, selected, value };
-  return value;
-}
-
-const EMPTY_RAISED: readonly ResolvedDisplayShape[] = [];
-
-/**
  * The topmost DRAWN AREA under `worldPoint`, narrowed by the broad-phase area index — a
  * candidate SET (bbox-near the cursor) whose members run the EXACT {@link areaContainsPoint}
  * in `resolved.shapes` array order, so the result equals {@link drawnAreaAtPoint} exactly.
@@ -862,15 +806,18 @@ function drawnAreaAtPointIndexed(
   worldPoint: WorldCoordinate,
   wrap: WrapFrame,
   visibleIds: ReadonlySet<FeatureId> | null,
+  alsoDrawn: ReadonlySet<FeatureId>,
 ): FeatureId | null {
   const candidates = areaCandidates(hitIndex, worldPoint, wrap);
-  if (candidates === null) return drawnAreaAtPoint(areas, worldPoint, wrap, visibleIds);
+  if (candidates === null) return drawnAreaAtPoint(areas, worldPoint, wrap, visibleIds, alsoDrawn);
   let hit: FeatureId | null = null;
   for (const i of candidates) {
     const area = areas[i]!;
     // FR-113 click-through for hidden areas (see drawnAreaAtPoint) — applied identically
     // in the indexed path so the index result stays byte-identical to the full scan.
-    if (visibleIds !== null && !visibleIds.has(area.featureId)) continue;
+    if (visibleIds !== null && !visibleIds.has(area.featureId) && !alsoDrawn.has(area.featureId)) {
+      continue;
+    }
     if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // later (top) area wins
   }
   return hit;
@@ -951,8 +898,12 @@ export function drawnAreaAt(
     worldPoint,
     wrap,
     visibleIds,
+    NOTHING_ALSO_DRAWN,
   );
 }
+
+/** 選択を渡さない入口（分ける道具の対象探し）が使う、空の「隠れていても描いている道筋」。 */
+const NOTHING_ALSO_DRAWN: ReadonlySet<FeatureId> = new Set();
 
 /** The inputs the rubber-band rectangle vertex lookup needs (live root + time + control). */
 export interface VerticesInRectangleInput {
@@ -1413,13 +1364,23 @@ export function liveHitTestAt(
   // 真上を押すと親の集約地物が選ばれ、州が選択から外れて消えた**（編集モードの
   // 選択は増分 4 で表に出たので、これは日常的に起きる）。描いたものは掴める、を
   // ここで閉じる（描画 ⊇ ヒット）。
-  const raisedShapes = raisedAlwaysDrawnShapes(resolution, areas, activeFeature ?? null);
+  //
+  // 上から先に見る列は、描画と同じく選んだ地物そのもの（今の深さで描かれているものか、塗って
+  // 足したもの）だけ。今の深さで描かれている上位領域は描画列の元の場所で当たる（表示条件で
+  // 隠れていても描いているので、`path.ids` を表示条件の門の例外として渡す）。
+  //
+  // **枠線だけで描く上位領域（と深さで開いている選んだ集約地物）は当たらない**（B128）。
+  // それを塗って上に重ねていたので、横の地物を押すと上位領域が選ばれていた。何を足すか・
+  // 塗るか枠線だけか・どの順に積むかは、描画と同じ `selectionPathFor`（決め方は
+  // `missingAlwaysDrawnDecisions` の 1 本）だけを読む（教訓 5.29・5.44）。
+  const path = selectionPathFor(resolution, activeFeature ?? null, visibleIds);
+  const raisedShapes = path.hitOnTop;
   // 描画列の最後（＝いちばん上）から見る。
   for (let i = raisedShapes.length - 1; i >= 0; i -= 1) {
     const shape = raisedShapes[i]!;
     if (areaContainsPoint(shape, worldPoint, wrap)) return featureBodyHit(shape.featureId);
   }
-  const area = drawnAreaAtPointIndexed(areas, hitIndex, worldPoint, wrap, visibleIds);
+  const area = drawnAreaAtPointIndexed(areas, hitIndex, worldPoint, wrap, visibleIds, path.ids);
   if (area !== null) return featureBodyHit(area);
 
   return EMPTY_HIT;

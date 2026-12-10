@@ -97,7 +97,7 @@ function treeIssues(histories: readonly FeatureHistory[]): string[] {
 /** 集約地物 agg（1000 年〜、錨は `aggYears`）に居候 a・b。 */
 function nested(aggYears: readonly number[] = [1000]): readonly FeatureHistory[] {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
-  const b = leafTile('b', 10, 0, 10, 10, 'agg');
+  const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
   const agg = aggregate('agg', ['a', 'b']);
   return [
     {
@@ -133,7 +133,7 @@ describe('editFeatureInterval — 集約地物を終わらせる（決定 (2) �
   it('子が後の年に別の親へ移っていたら、その所属は外さない（反証 #1）', () => {
     // a は自分の系列を持つ: 1000 年は agg の子、1700 年から q の子。
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
     const q = leafTile('qq', 50, 0, 10, 10);
     const histories: readonly FeatureHistory[] = [
       { featureId: fid('agg'), series: { entries: [entryOf('agg', 1000, [aggregate('agg', ['a', 'b']), b.feature], b.vertices), entryOf('agg', 1700, [aggregate('agg', ['b']), b.feature], b.vertices)] } },
@@ -150,7 +150,7 @@ describe('editFeatureInterval — 集約地物を終わらせる（決定 (2) �
   it('途切れの後に再び現れるなら、子はその年から元の所属に戻る（殻を作らない。手直し 3 回目で「途切れの後」だけに狭めた）', () => {
     // agg は [1000, 1400) と [1600, ∞) の 2 つの続き（1400〜1600 年は居ない＝途切れ）。
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
     const agg = aggregate('agg', ['a', 'b']);
     const histories: readonly FeatureHistory[] = [
       {
@@ -190,8 +190,8 @@ describe('editFeatureInterval — 集約地物を終わらせる（決定 (2) �
 
   it('孫は最上位にしない（中間の集約地物は子を保ったまま最上位になる。反証 #5）', () => {
     const d = leafTile('d', 0, 0, 10, 10, 'c');
-    const e = leafTile('e', 10, 0, 10, 10, 'c');
-    const x = leafTile('x', 20, 0, 10, 10, 'p');
+    const e = leafTile('e', 10, 0, 10, 10, 'c', [d]);
+    const x = leafTile('x', 20, 0, 10, 10, 'p', [e]);
     const c = aggregate('c', ['d', 'e'], 'p');
     const p = aggregate('p', ['c', 'x']);
     const histories: readonly FeatureHistory[] = [
@@ -225,7 +225,7 @@ describe('editFeatureInterval — 子を終わらせる・開始年を動かす'
   /** agg（自分の系列）と、自分の系列を持つ子 a・b（どちらも 1000 年から agg の子）。 */
   function federation(): readonly FeatureHistory[] {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
     return [
       { featureId: fid('agg'), series: { entries: [entryOf('agg', 1000, [aggregate('agg', ['a', 'b'])], [])] } },
       { featureId: fid('a'), series: { entries: [entryOf('a', 1000, [a.feature], a.vertices)] } },
@@ -284,7 +284,7 @@ describe('syncAggregateChildIds — 子の並びを時刻ごとの所属に揃�
     const histories: readonly FeatureHistory[] = [
       { featureId: fid('agg'), series: { entries: [entryOf('agg', 1000, [aggregate('agg', ['a', 'b'])], [])] } },
       { featureId: fid('a'), series: { entries: [entryOf('a', 1000, [a.feature], a.vertices)] } },
-      { featureId: fid('b'), series: { entries: [entryOf('b', 1000, [leafTile('b', 10, 0, 10, 10, 'agg').feature], leafTile('b', 10, 0, 10, 10).vertices, 1300)] } },
+      { featureId: fid('b'), series: { entries: [entryOf('b', 1000, [leafTile('b', 10, 0, 10, 10, 'agg', [a]).feature], leafTile('b', 10, 0, 10, 10, undefined, [a]).vertices, 1300)] } },
     ];
     const synced = syncAggregateChildIds(histories, [fid('agg') as FeatureId], calendar);
     const agg = synced.find((h) => h.featureId === fid('agg'))!;
@@ -298,7 +298,7 @@ describe('手直し 3 回目 — 途切れずに続く記録をまとめて終�
   /** 連邦 F（自分の系列）と、自分の系列を持つ州 a・b（どちらも 1200 年から F の子）。 */
   function federation(): readonly FeatureHistory[] {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
-    const b = leafTile('b', 10, 0, 10, 10, 'F');
+    const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
     return [
       { featureId: fid('F'), series: { entries: [entryOf('F', 1200, [aggregate('F', ['a', 'b'])], [])] } },
       { featureId: fid('a'), series: { entries: [entryOf('a', 1200, [a.feature], a.vertices)] } },
@@ -403,7 +403,7 @@ describe('手直し 3 回目 — 途切れずに続く記録をまとめて終�
     expect(emptyAggregateIntervals(lonely, fid('L'), calendar)).toEqual([]);
     // 途中だけ空: a は [1200,1300)、b は 1400 から F の子。1300〜1400 年だけ子が居ない。
     const a = leafTile('a', 0, 0, 10, 10, 'F');
-    const b = leafTile('b', 10, 0, 10, 10, 'F');
+    const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
     const middle: readonly FeatureHistory[] = [
       { featureId: fid('F'), series: { entries: [entryOf('F', 1200, [aggregate('F', ['a', 'b'])], [])] } },
       { featureId: fid('a'), series: { entries: [entryOf('a', 1200, [a.feature], a.vertices, 1300)] } },
@@ -437,7 +437,7 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
   /** 州 a・b（1000 年から最上位、1200 年から連邦 F の子）と連邦 F（1200 年から）。 */
   function federatedAt1200(): readonly FeatureHistory[] {
     const a = leafTile('a', 0, 0, 10, 10);
-    const b = leafTile('b', 10, 0, 10, 10);
+    const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
     return [
       { featureId: fid('F'), series: { entries: [entryOf('F', 1200, [aggregate('F', ['a', 'b'])], [])] } },
       {
@@ -517,7 +517,7 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
   it('#4 Q7: 関係の無い編集では、前から空だった集約地物に触らない', () => {
     // G{F, Z}: F・Z は 1600 年に G から出ている（G は 1600 年から子の居ない古い形）。
     const f = leafTile('Fx', 0, 0, 10, 10);
-    const z = leafTile('Z', 10, 0, 10, 10);
+    const z = leafTile('Z', 10, 0, 10, 10, undefined, [f]);
     const histories: readonly FeatureHistory[] = [
       { featureId: fid('G'), series: { entries: [entryOf('G', 1000, [aggregate('G', ['Fx', 'Z'])], [])] } },
       {
@@ -667,7 +667,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     expect(allIssues(result.histories)).toEqual([]);
   });
 
-  it('延ばした期間の途中で子が終わっていれば、居る間だけ戻す。子が全部居なくなった年からは集約地物も終わる', () => {
+  it('延ばした期間の途中で子が終わっていれば、居る間だけ戻す。子が全部居なくなった年からは末端地物として続く（B74）', () => {
     const base = endedNested();
     const aEnded = endAt(base, 'a', 1700);
     if (!aEnded.ok) throw new Error('rejected');
@@ -684,13 +684,16 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     const both = setEndAt(bEnded.histories, 'agg', 1000, null);
     if (!both.ok) throw new Error('rejected');
     expect(childIdsAt(both.histories, 'agg', 1600)).toEqual(['a', 'b']);
-    // 1700 年からは下位領域が 1 件も居ないので、集約地物もそこで終わる（削除・所属変更と同じ規則）。
-    expect(parentAt(both.histories, 'agg', 1700)).toBeUndefined();
-    expect(both.cascaded.map((c) => `${String(c.featureId)}@${String(c.at.year)}`)).toEqual(['agg@1700']);
+    // 1700 年からは下位領域が 1 件も居ないので、直前の年（1500 年からの姿）の和の形の末端地物として続く（B74。
+    // 所有者の答え 2026-12-10。前は「下位領域を全て失った集約地物」としてそこで終わっていた）。
+    expect(parentAt(both.histories, 'agg', 1700)).toBeNull();
+    expect(childIdsAt(both.histories, 'agg', 1700)).toBeUndefined();
+    expect(both.leafPeriods.map((p) => `${String(p.featureId)}@${String(p.interval.start.year)}/${p.source}`)).toEqual(['agg@1700/preceding']);
+    expect(both.cascaded).toEqual([]);
     expect(allIssues(both.histories)).toEqual([]);
   });
 
-  it('延ばした期間に戻せる子が 1 件も居なければ断る（子の居ない集約地物を作らない）', () => {
+  it('延ばした期間に戻せる子が 1 件も居なければ、延ばした期間の全部が末端地物になる（B74。前は断っていた）', () => {
     // 終わらせた後に、a・b の 1500 年からの記録を無くした形（1500 年ちょうどからは居ない）。
     const gone = endedNested().map((h) =>
       h.featureId === fid('a') || h.featureId === fid('b')
@@ -699,13 +702,16 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     );
     expect(parentAt(gone, 'a', 1500)).toBeUndefined();
     const result = setEndAt(gone, 'agg', 1000, null);
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason?.code).toBe('noChildrenToRestore');
+    if (!result.ok) throw new Error(JSON.stringify(result.reason));
+    expect(result.restored).toEqual([]);
+    expect(result.leafPeriods.map((p) => `${String(p.interval.start.year)}-${String(p.interval.end?.year ?? '')}@${String(p.shapeAt.year)}`)).toEqual(['1500-@1000']);
+    expect(parentAt(result.histories, 'agg', 3000)).toBeNull();
+    expect(allIssues(result.histories)).toEqual([]);
   });
 
   it('多段: 帝国 G ＞ 連邦 agg ＞ 州 a・b で、G の終わりを外すと agg だけが G の下へ戻り、a・b は agg の下のまま', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
-    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
     const histories: readonly FeatureHistory[] = [
       {
         featureId: fid('G'),
@@ -728,8 +734,10 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
   it('後の錨の開始を前の記録の終わりまで前へ動かしても、増えた区間で子の所属は変えない（GPT の審査 2）', () => {
     // P は 1000〜1500 年に子 A、2000 年から子 B。B は 2000 年より前は最上位（自分の系列）。
     // P の 2000 年の錨の開始を 1500 年へ動かす: 増えた 1500〜2000 年は前の終わりに接するが、延ばしたのではない。
+    // 増えた区間は下位領域が居ないので末端地物にする区間（B74）で、形の元の B がそこに最上位で居るので、開始年を
+    // 動かさずに断る（質問 b。README の B-2 の仮決定 4）。B を戻して確定することはしない。
     const a = leafTile('a', 0, 0, 10, 10, 'P');
-    const b = leafTile('b', 10, 0, 10, 10);
+    const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
     const histories: readonly FeatureHistory[] = [
       {
         featureId: fid('P'),
@@ -746,15 +754,24 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     const own = histories.find((h) => h.featureId === fid('P'))!;
     const anchorId = own.series.entries[1]!.anchor.id;
     const result = editFeatureInterval(histories, fid('P'), (s: AnchorSeries) => changeStart(s, anchorId, y(1500), calendar), calendar);
-    if (!result.ok) throw new Error('rejected');
-    expect(result.restored).toEqual([]);
-    expect(parentAt(result.histories, 'b', 1700)).toBeNull();
+    expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodChildrenPresent');
+
+    // B が 2000 年より前に居なければ、増えた区間は 2000 年の形の末端地物になり、子の所属は変えない。
+    const later = histories.map((h) =>
+      h.featureId === fid('b') ? { featureId: h.featureId, series: { entries: h.series.entries.slice(1) } } : h,
+    );
+    const moved = editFeatureInterval(later, fid('P'), (s: AnchorSeries) => changeStart(s, anchorId, y(1500), calendar), calendar);
+    if (!moved.ok) throw new Error(JSON.stringify(moved.reason));
+    expect(moved.restored).toEqual([]);
+    expect(moved.leafPeriods.map((p) => `${String(p.interval.start.year)}-${String(p.interval.end?.year ?? '')}/${p.source}`)).toEqual(['1500-2000/following']);
+    expect(parentAt(moved.histories, 'b', 1700)).toBeUndefined();
+    expect(allIssues(moved.histories)).toEqual([]);
   });
 
-  it('延ばした期間の全部に子が居なければ、後の錨に子が居ても断る（途中の空。GPT の審査 1）', () => {
+  it('延ばした期間の途中の空は末端地物にする。形の元の子が別の上位領域の下に居れば断る（途中の空。GPT の審査 1・B74）', () => {
     // P は 1000〜1500 年に子 A（1500 年から別の上位領域 Q へ）、2000 年から子 B。P の最初の錨の終わりを外す。
     const a = leafTile('a', 0, 0, 10, 10, 'P');
-    const b = leafTile('b', 10, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
     const q = leafTile('qq', 50, 0, 10, 10);
     const histories: readonly FeatureHistory[] = [
       {
@@ -770,16 +787,18 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
       { featureId: fid('Q'), series: { entries: [entryOf('Q', 1500, [aggregate('Q', ['a']), q.feature], q.vertices)] } },
     ];
     expect(allIssues(histories)).toEqual([]);
+    // 1500〜2000 年は下位領域が居ないので直前の年（A が居た年）の形の末端地物にするが、A はその期間に Q の下に居る
+    // ので、写すと重なる。終わりの側でも質問 b と同じく断る（進め役の決定。終わりの側の文で言う）。
     const result = setEndAt(histories, 'P', 1000, null);
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason?.code).toBe('noChildrenToRestore');
+    expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodFormerChildrenPresent');
   });
 
   it('開始年を前へ動かした区間（B74 の形）では戻さない（終わりの側だけ）', () => {
     // a は 1000 年より前から最上位で居り、1000 年に agg の子になった形。agg の開始を 800 年へ動かしても
-    // 800〜1000 年の a は最上位のまま（B74 は別の裁定「末端地物にする」で、この直しの対象ではない）。
+    // 800〜1000 年の a は最上位のまま。居候の b は agg の錨と一緒に 800 年から居るので、増えた区間は下位領域の
+    // 居ない区間にならず、末端地物にもしない（B74 の場面 1。B58 で下位領域が自分の歴史の錨を持てば起きない形）。
     const a = leafTile('a', 0, 0, 10, 10);
-    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
     const histories: readonly FeatureHistory[] = [
       { featureId: fid('a'), series: { entries: [entryOf('a', 500, [a.feature], a.vertices), entryOf('a', 1000, [withParentId(a.feature, fid('agg'))], a.vertices)] } },
       { featureId: fid('agg'), series: { entries: [entryOf('agg', 1000, [aggregate('agg', ['a', 'b']), b.feature], b.vertices)] } },
@@ -789,6 +808,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     const result = editFeatureInterval(histories, fid('agg'), (s: AnchorSeries) => changeStart(s, anchorId, y(800), calendar), calendar);
     if (!result.ok) throw new Error('rejected');
     expect(result.restored).toEqual([]);
+    expect(result.leafPeriods).toEqual([]);
     expect(parentAt(result.histories, 'a', 900)).toBeNull();
   });
 
@@ -847,11 +867,10 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     expect(allIssues(result.histories)).toEqual([]);
   });
 
-  it('B184: 延ばした期間の子が全部「利用者が最上位にした」なら、戻せる子が居ないので断る', () => {
+  it('B184: 延ばした期間の子が全部「利用者が最上位にした」なら、戻せる子が居ない。末端地物にすると写す形がその子と重なるので断る（B74）', () => {
     const marked = chosenTopFrom(chosenTopFrom(endedNested(), 'a', 1500), 'b', 1500);
     const result = setEndAt(marked, 'agg', 1000, null);
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason?.code).toBe('noChildrenToRestore');
+    expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodFormerChildrenPresent');
   });
 
   it('B184: 利用者が最上位にした年が延ばした期間の途中なら、その年の手前までだけ戻す', () => {

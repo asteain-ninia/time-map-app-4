@@ -24,7 +24,6 @@ import {
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
-import { createGeoParams } from '../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
@@ -97,7 +96,6 @@ const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: {
     calendarId: 'gregorian',
-    geo: createGeoParams(40000, 0.0034),
     gridSpacingDeg: 10,
     snapDistancePx: 50,
     autoColorDefault: true,
@@ -593,7 +591,8 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
 });
 
 describe('終わらせた上位領域の終わりを外す・後ろへ延ばす（5 回目の 1-1）— 確定の手続きで、下位領域を戻す', () => {
-  // 上位領域 P の錨の中に下位領域 A・B が居る形（実データの州の形）。
+  // 上位領域 P の錨の中に下位領域 A・B が居る形（実データの州の形）。B の西の辺の 2 頂点は A の a1・a2 を共有する。
+  const bIds = ['a1', 'b1', 'b2', 'a2'];
   const nestedRoot = (): DomainRoot =>
     project([
       history('P', [
@@ -602,9 +601,9 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
           features: [
             createAggregateFeature(asFeatureId('P'), createBasicAttributes('Pの名', 0, 9999), COLOR, [asFeatureId('A'), asFeatureId('B')]),
             leaf('A', ids4('a'), 'P'),
-            leaf('B', ids4('b'), 'P'),
+            leaf('B', bIds, 'P'),
           ],
-          vertices: [...bodies('a', box(0, 10, 0, 10)), ...bodies('b', box(10, 20, 0, 10))],
+          vertices: [...bodies('a', box(0, 10, 0, 10)), ...bodies('b', box(10, 20, 0, 10), bIds)],
         },
       ]),
     ]);
@@ -645,7 +644,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(un.result.command.undo(after).state).toBe(mid);
   });
 
-  it('延ばした期間に戻せる下位領域が居なければ断り、何も積まない', () => {
+  it('延ばした期間に戻せる下位領域が居なければ、延ばした期間は直前の年の下位領域を合わせた形の末端地物になる（B74）。取り消し 1 回で戻る', () => {
     const root = nestedRoot();
     const ended = started(root, buildEndHereIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1500)));
     if (ended.result.status !== PROCESS_STATUS.Committed) throw new Error('終わらせられなかった');
@@ -660,8 +659,24 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
       mid = r.result.state;
     }
     expect(parentAt(mid, 'A', 1500)).toBeUndefined();
-    const un = bindingOf(mid).start(buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
-    expect(un.ok).toBe(false);
-    if (!un.ok) expect(un.reason.code).toBe('noChildrenToRestore');
+    const un = started(mid, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
+    expect(un.result.status).toBe(PROCESS_STATUS.Committed);
+    if (un.result.status !== PROCESS_STATUS.Committed) return;
+    expect(un.restored).toEqual([]);
+    // 末端地物にした区間（画面の一番下の行の材料。B74-2）: 1500 年から終わり無く、1000 年からの姿の形を写した。
+    expect(
+      un.leafPeriods.map((p) => [String(p.featureId), p.interval.start.year, p.interval.end?.year ?? null, p.source, p.shapeAt.year]),
+    ).toEqual([['P', 1500, null, 'preceding', 1000]]);
+    const after = un.result.state;
+    const kindOfP = (year: number) => {
+      const own = after.histories.find((h) => h.featureId === asFeatureId('P'))!;
+      const res = resolveAt(own.series, timePointYear(year), calendar);
+      return res.kind === 'present' ? res.entry.anchor.snapshot.features.find((f) => f.id === asFeatureId('P'))?.kind : undefined;
+    };
+    expect([kindOfP(1200), kindOfP(1600)]).toEqual(['aggregate', 'leaf']);
+    expect(parentAt(after, 'A', 1600)).toBeUndefined();
+    expect(checkBeforeSave(after, calendar)).toEqual([]);
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(un.result.command.undo(after).state).toBe(mid);
   });
 });

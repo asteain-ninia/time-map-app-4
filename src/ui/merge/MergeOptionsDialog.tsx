@@ -46,6 +46,7 @@ import {
   DirectDomainNameField,
   directDomainNameOverrideOf,
   directDomainPreviewLine,
+  useDirectDomainName,
 } from '../reparent/DirectDomainNameField';
 
 import { MERGE_OPTIONS_STRINGS } from './strings';
@@ -194,19 +195,14 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     () => (gainingParentId === undefined ? null : (directDomainPreviewOf?.(gainingParentId) ?? null)),
     [directDomainPreviewOf, gainingParentId],
   );
-  /** 分け残しの名前の上書き（空＝既定の名前を使う。所属変更の板と同じ）。 */
-  const [directDomainName, setDirectDomainName] = useState('');
+  /** 分け残しの名前の上書き（空＝既定の名前を使う。所属変更の板と同じ。置き場を選び直すと空に戻る）。 */
+  const [directDomainName, setDirectDomainName] = useDirectDomainName(directDomain);
 
   const confirm = useCallback(() => {
     if (!canConfirm || propertyDecision === null) return;
-    // 欄が出ていないとき（置き場が末端地物でない）は、前に入れた名前を渡さない。
-    onConfirm(
-      parentDecision,
-      propertyDecision,
-      laterAnchors,
-      directDomain === null ? {} : directDomainNameOverrideOf(directDomainName),
-    );
-  }, [canConfirm, parentDecision, propertyDecision, laterAnchors, onConfirm, directDomain, directDomainName]);
+    // 欄が出ていないとき（置き場が末端地物でない）は値が空なので、前に入れた名前を渡さない。
+    onConfirm(parentDecision, propertyDecision, laterAnchors, directDomainNameOverrideOf(directDomainName));
+  }, [canConfirm, parentDecision, propertyDecision, laterAnchors, onConfirm, directDomainName]);
 
   return (
     <div className="merge-options-root" data-testid="merge-options-modal-root">

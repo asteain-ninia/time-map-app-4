@@ -2174,7 +2174,6 @@ import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { createPointFeature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asVertexId } from '../../domain/ids';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
@@ -2200,7 +2199,6 @@ function brokenLoad(): LoadResponse {
     histories: [history],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
@@ -2586,10 +2584,12 @@ describe('増分 8D: 以前の保存から開く — 世代は保存先になら
   });
 });
 
-/** 親 agg が 1200 年から、子 a は 1000 年から agg を指す（年をまたぐ食い違い＝止めずに聞く形）。 */
-function crossYearDomain(): DomainProject {
+/**
+ * 子 a は 1000 年から集約地物 agg を指すが、agg の下位領域の一覧は 1200 年から空（下位領域の一覧の食い違い＝
+ * 止めずに聞く形）。
+ */
+function askingDomain(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
-  const agg = aggregate('agg', ['a']);
   return {
     ...buildEmptyProject(),
     histories: [
@@ -2597,7 +2597,8 @@ function crossYearDomain(): DomainProject {
         featureId: fid('agg'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-agg-1200', [agg], []), start: timePointYear(1200), end: null },
+            { anchor: anchorOf('anchor-agg-1000', [aggregate('agg', ['a'])], []), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('anchor-agg-1200', [aggregate('agg', [])], []), start: timePointYear(1200), end: null },
           ],
         },
       },
@@ -2632,8 +2633,8 @@ describe('保存の前の確認の板が出ている間の自動保存', () => {
     await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
 
-    // 年をまたぐ食い違いのある企画にして（未保存になる）、手動で保存 → 板が出て待つ。
-    await act(async () => { store.getState().applyCommandResult(crossYearDomain(), createCommandResult({})); });
+    // 保存の前に聞く食い違いのある企画にして（未保存になる）、手動で保存 → 板が出て待つ。
+    await act(async () => { store.getState().applyCommandResult(askingDomain(), createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
@@ -2887,7 +2888,7 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
 
     // 2) 年をまたぐ食い違いを作って Ctrl+S → 上書きの確認は出ず、保存の前の確認の板が出る。
-    await act(async () => { store.getState().applyCommandResult(crossYearDomain(), createCommandResult({})); });
+    await act(async () => { store.getState().applyCommandResult(askingDomain(), createCommandResult({})); });
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
     expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
@@ -3149,7 +3150,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
   /** 上位領域 P の歴史の錨の中に、下位領域 a・b が書かれている（実データと同じ形）。 */
   function nestedDomain(): DomainProject {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
-    const b = leafTile('b', 10, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
     return {
       ...buildEmptyProject(),
       histories: [

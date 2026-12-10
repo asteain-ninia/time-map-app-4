@@ -296,7 +296,7 @@ import {
   cascadedDoneStatus,
   cascadedImpactsFrom,
   endHereTargetOf,
-  intervalCascadeStatus,
+  intervalDoneStatus,
   summarizeNames,
   type CascadedImpact,
   ANCHOR_INTERVAL_OP,
@@ -572,10 +572,10 @@ export function App(): JSX.Element {
   // 記録の置き場の検査のための入れ子（増分 7 の手直し A）。
   useEffect(
     () =>
-      registerE2eHarnessAction(globalThis, 'loadSyntheticNested', (childCount, years) => {
+      registerE2eHarnessAction(globalThis, 'loadSyntheticNested', (childCount, years, options) => {
         const s = store.getState();
         s.reflectLoadedProject(
-          buildSyntheticNestedProject(s.domain, childCount, years ?? [1000, 1200]),
+          buildSyntheticNestedProject(s.domain, childCount, years ?? [1000, 1200], options),
           {},
         );
       }),
@@ -2785,17 +2785,18 @@ export function App(): JSX.Element {
     (entry: AnchorEntry): void => {
       const featureId = store.getState().selection.activeFeature;
       if (featureId === null) return;
-      setPendingRailAnchorDelete({
-        featureId,
-        entry,
-        description:
-          anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
-            buildDeleteAnchorIntent(featureId, entry.anchor.id),
-            entry.start,
-          ) ?? { cascaded: [], outcome: null },
-      });
+      const description: AnchorDeleteDescription = anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
+        buildDeleteAnchorIntent(featureId, entry.anchor.id),
+        entry.start,
+      ) ?? { cascaded: [], outcome: null };
+      // 消しても記録が変わらない歴史の錨は、板を開かずに断りの文を言う（素性欄の歴史の錨の表と同じ答え）。
+      if (description.refusal !== undefined) {
+        statusMessageStore.failure(description.refusal);
+        return;
+      }
+      setPendingRailAnchorDelete({ featureId, entry, description });
     },
-    [store],
+    [store, statusMessageStore],
   );
 
   const [pendingEndHere, setPendingEndHere] = useState<{
@@ -4357,7 +4358,7 @@ export function App(): JSX.Element {
         if (!begun.ok) {
           throw new Error(intervalRejectionMessage(begun.reason));
         }
-        const { result, proposal, cascaded, restored } = begun;
+        const { result, proposal, cascaded, restored, leafPeriods } = begun;
         // fr100: an interval edit's commit time is the BOUNDARY the op moved (new
         // start / new end / the deleted anchor's own start) — NOT the view time; the
         // recolor time is resolved by the single helper beside the command builder.
@@ -4407,25 +4408,22 @@ export function App(): JSX.Element {
                     return k === 0 ? sentence : sentence.slice(PROPERTY_STRINGS.intervalChanged.length);
                   })
                   .join('');
-          // 編集した上位領域自身が、延ばした期間の途中で下位領域を全部失ってその年で終わる形は、年を入れて
-          // 別の文で言う（「その年から」では戻した年に読める）。ほかの集約地物は今までの文。
-          const selfText = cascaded
-            .filter((c) => c.featureId === intent.featureId && !c.whole)
-            .map((c) => PROPERTY_STRINGS.intervalSelfEnds(formatTimePoint(c.at)))
-            .join('');
-          // ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・記録ごと無くなるか・再び現れる年。
-          // バグ狩り hunt6 の F4 の審査）。
-          const others = cascadedImpactsFrom(
-            cascaded.filter((c) => c.featureId !== intent.featureId),
-            nameAt,
+          // 末端地物にした区間（B74）・編集した上位領域自身が居なくなる区間・ほかの集約地物が一緒に終わった文を、
+          // 決まった順に続ける（`intervalDoneStatus`）。ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・
+          // 記録ごと無くなるか・再び現れる年。バグ狩り hunt6 の F4 の審査）。
+          return intervalDoneStatus(
+            {
+              featureId: intent.featureId,
+              restoredStatus,
+              leafPeriods,
+              cascaded,
+              others: cascadedImpactsFrom(
+                cascaded.filter((c) => c.featureId !== intent.featureId),
+                nameAt,
+              ),
+            },
+            calendar,
           );
-          if (restoredStatus === null) {
-            const base = intervalCascadeStatus(others, calendar);
-            if (selfText === '') return base;
-            return (base ?? PROPERTY_STRINGS.intervalChanged) + selfText;
-          }
-          // 戻した文の後ろに、一緒に終わったものを続ける（「存続期間を変えました。」を 2 回言わない）。
-          return restoredStatus + selfText + cascadedDoneStatus(others, calendar);
         };
         if (result.status === PROCESS_STATUS.Rejected) {
           // 読み込みの間の断り（B120）と、共有頂点の座標の食い違い（B131）。理由を状態行で言い、投げて
@@ -4456,7 +4454,13 @@ export function App(): JSX.Element {
       describeAnchorDelete: (intent, deletedStart) => {
         const root = store.getState().domain;
         const result = previewAnchorIntervalForRoot(root, intent);
-        if (!result.ok) return { cascaded: [], outcome: null };
+        if (!result.ok) {
+          // 消しても記録が変わらない歴史の錨（B255 の残り）と、消すと下位領域の無い年へ集約地物の歴史の錨が広がる
+          // 歴史の錨（B74 の直し残し 6-d。末端地物の期間の歴史の錨を消す形）は、板を開かずに確定と同じ断りの文を言う。
+          return result.reason.code === 'deleteChangesNothing' || result.reason.code === 'aggregateWithoutChildren'
+            ? { cascaded: [], outcome: null, refusal: intervalRejectionMessage(result.reason) }
+            : { cascaded: [], outcome: null };
+        }
         return {
           cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),
           // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。

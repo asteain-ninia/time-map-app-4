@@ -44,8 +44,8 @@ const MOVE_YEAR = 1200;
 function nestedRoot(): DomainProject {
   const entries = [1000, MOVE_YEAR].map((year) => {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
-    const b = leafTile('b', 10, 0, 10, 10, 'P');
-    const c = leafTile('c', 20, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
+    const c = leafTile('c', 20, 0, 10, 10, 'P', [b]);
     return {
       anchor: anchorOf(
         `anchor-P-${String(year)}`,
@@ -208,7 +208,7 @@ describe('集約地物の剪定は、その錨の区間のどの時点でも子�
    */
   function federationStartedEarly(): DomainProject {
     const a = leafTile('a', 0, 0, 10, 10);
-    const b = leafTile('b', 10, 0, 10, 10);
+    const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
     const z = leafTile('Z', 200, 0, 10, 10);
     const own = (id: string, feature: Feature, vertices: Vertex[]): FeatureHistory => ({
       featureId: fid(id),
@@ -270,7 +270,7 @@ describe('削除の影響: 一部の年からだけ消える集約地物を「�
   it('連邦の州 a を 1400 年で終わらせてから州 b を消すと、連邦は 1400 年からだけ消え、前の年は残る', () => {
     // 連邦 F（1200 年から）。a は [1200, 1400)、b は 1200 年からずっと。F の記録は 1400 年で割られている。
     const a = leafTile('a', 0, 0, 10, 10, 'F');
-    const b = leafTile('b', 10, 0, 10, 10, 'F');
+    const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
     const histories: FeatureHistory[] = [
       {
         featureId: fid('F'),

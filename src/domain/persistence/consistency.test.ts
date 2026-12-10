@@ -14,6 +14,7 @@ import {
   type Inconsistency,
   type UiSettings,
 } from './index';
+import { HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT } from './consistency';
 import {
   CAL,
   DEFAULT_BASEMAP,
@@ -36,7 +37,8 @@ import {
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore } from '../vertex';
+import { shareCorners } from '../deletion/fixtures';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 
@@ -292,23 +294,21 @@ describe('(d) terminal exclusion / (g) anchor spatial overlap', () => {
 // --- (e) aggregate = sum of children (inter-child gap) ----------------------
 
 describe('(e) aggregate sum mismatch (受け入れ基準4 / 5)', () => {
-  /** An axis-aligned rectangular leaf [x,x+w]×[y,y+h], parented to `parentId`. */
-  function rectLeaf(
+  /**
+   * A leaf whose single ring runs through `points` (counter-clockwise), parented to `parentId`. 点が `shareWith` の
+   * 面の頂点と同じ座標なら、その頂点を使う（隣と共有頂点でつなぐ）。
+   */
+  function polyLeaf(
     id: string,
     name: string,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
+    points: readonly (readonly [number, number])[],
     parentId: string,
-  ): { feature: Feature; vertices: ReturnType<typeof createVertex>[] } {
-    const corners = [
-      createCoordinate(x, y),
-      createCoordinate(x + w, y),
-      createCoordinate(x + w, y + h),
-      createCoordinate(x, y + h),
-    ];
-    const vertices = corners.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), c));
+    shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
+  ): { feature: Feature; vertices: Vertex[] } {
+    const vertices = shareCorners(
+      points.map(([x, y], i) => createVertex(asVertexId(`${id}-v${i}`), createCoordinate(x, y))),
+      shareWith,
+    );
     const ring = createTerritoryRing(
       asRingId(`${id}-r`),
       vertices.map((v) => v.id),
@@ -331,10 +331,11 @@ describe('(e) aggregate sum mismatch (受け入れ基準4 / 5)', () => {
    * is the positive (e) case the previous test never exercised.
    */
   function projectWithInterChildGap(): DomainProject {
-    const bottom = rectLeaf('g-fb', '下', 0, 0, 30, 10, 'g-agg'); // y[0,10]
-    const top = rectLeaf('g-ft', '上', 0, 20, 30, 10, 'g-agg'); // y[20,30]
-    const left = rectLeaf('g-fl', '左', 0, 10, 10, 10, 'g-agg'); // x[0,10], y[10,20]
-    const right = rectLeaf('g-fr', '右', 20, 10, 10, 10, 'g-agg'); // x[20,30], y[10,20]
+    // 上下の帯は、左右の四角の角 (10・20 の位置) も頂点に持ち、境を共有頂点でつなぐ。
+    const bottom = polyLeaf('g-fb', '下', [[0, 0], [30, 0], [30, 10], [20, 10], [10, 10], [0, 10]], 'g-agg'); // y[0,10]
+    const top = polyLeaf('g-ft', '上', [[0, 20], [10, 20], [20, 20], [30, 20], [30, 30], [0, 30]], 'g-agg'); // y[20,30]
+    const left = polyLeaf('g-fl', '左', [[0, 10], [10, 10], [10, 20], [0, 20]], 'g-agg', [bottom, top]); // x[0,10], y[10,20]
+    const right = polyLeaf('g-fr', '右', [[20, 10], [30, 10], [30, 20], [20, 20]], 'g-agg', [bottom, top]); // x[20,30], y[10,20]
     const tiles = [bottom, top, left, right];
     const children = tiles.map((t) => t.feature);
     const agg = createAggregateFeature(
@@ -426,9 +427,9 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
   /**
    * A parent leaf that exists in [0,150) and a child leaf that exists in [0,300)
    * naming the parent as its parentId. AFTER t=150 the parent is gone but the
-   * child remains, so the child has a DANGLING parent in the [150,300) window —
-   * a topology violation that only manifests at/after the parent's END. The old
-   * sweep collected only START times (0) and never inspected the post-end window.
+   * child remains. The old sweep collected only START times (0) and never
+   * inspected the post-end window. 子は 150 年から最上位と読む（B191）ので食い違いでは
+   * なく、終わりの境を調べていることは、下の直轄領の形で確かめる。
    */
   function projectWithPostEndDanglingParent(): DomainProject {
     const parent = squareLeaf('pe-parent', '親', 0, 0, 10);
@@ -465,14 +466,53 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
     };
   }
 
-  it('detects a dangling-parent state that only exists after the parent end time', () => {
+  it('a child that still points at the ended parent is top-level after the end (B191), not a dangling parent', () => {
+    // 上位領域が終わった後の年に、終わった上位領域を指して残る子は、その年は最上位と読む（B191。食い違いではない）。
     const report = checkConsistency(projectWithPostEndDanglingParent(), CAL);
-    const dangling = report.inconsistencies.find(
-      (i) => i.kind === INCONSISTENCY.TreeTopology && i.detail === 'dangling-parent',
-    );
-    expect(dangling).toBeDefined();
-    // It is observed at the parent's END boundary (150), not only at start 0.
-    expect(dangling!.atTime).toEqual(timePointYear(150));
+    expect(report.inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology)).toEqual([]);
+  });
+
+  it('detects a direct domain whose parent is absent only after the parent end time (the END boundary is a slice)', () => {
+    // 直轄領は上位領域の土地の残りなので、上位領域が終わった後の年に残るのは食い違い（B191 の計画の D7・注 4）。
+    // 上位領域（集約地物）は [0,150)、印のある直轄領は [0, 終わりなし]。150 年は始まりでなく終わりの境だけ。
+    const domainBase = squareLeaf('pe-domain', '親 直轄領', 0, 0, 10);
+    const domain = createLeafFeature(domainBase.feature.id, domainBase.feature.attributes, COLOR, domainBase.feature.shape, {
+      parentId: asFeatureId('pe-agg'),
+      directDomain: true,
+    });
+    const agg = createAggregateFeature(asFeatureId('pe-agg'), createBasicAttributes('親', 0, 150), COLOR, [domain.id]);
+    const project: DomainProject = {
+      histories: [
+        {
+          featureId: asFeatureId('pe-agg'),
+          series: {
+            entries: [
+              createAnchorEntry(
+                createAnchor(asAnchorId('pe-agg-anc'), createAnchorSnapshot([agg], createVertexStore([]))),
+                timePointYear(0),
+                timePointYear(150),
+              ),
+            ],
+          },
+        },
+        {
+          featureId: domain.id,
+          series: {
+            entries: [
+              createAnchorEntry(
+                createAnchor(asAnchorId('pe-domain-anc'), createAnchorSnapshot([domain], createVertexStore(domainBase.vertices))),
+                timePointYear(0),
+                null,
+              ),
+            ],
+          },
+        },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const found = checkConsistency(project, CAL).inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology);
+    expect(found.map((i) => [i.detail, i.atTime])).toEqual([[HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT, timePointYear(150)]]);
   });
 });
 

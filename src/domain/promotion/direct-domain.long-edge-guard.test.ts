@@ -19,7 +19,6 @@ import { createAnchorEntry } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { createLeafFeature, type LeafFeature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { wrapLonDeg } from '../geo/index';
 import type { GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
@@ -111,7 +110,6 @@ function project(...items: { feature: LeafFeature; vertices: Vertex[] }[]): Doma
     })),
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

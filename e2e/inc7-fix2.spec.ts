@@ -23,13 +23,11 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
-  clickClearOfStickyBars,
   enterEditMode,
   jumpToYear,
   launchApp,
   loadProject,
   loadSyntheticNested,
-  openPropertySection,
   projectStats,
   railLaneStats,
   railView,
@@ -412,20 +410,14 @@ test.describe('D5 — 集約地物の下位領域でレールの「この年に�
 // ---------------------------------------------------------------------------
 
 test.describe('A-4 — 年をまたぐ所属の食い違いは、保存を止めずに聞く', () => {
-  test('集約地物の開始年を前へ動かすと、保存の前に理由と次に開いたときの直し方が出て、開き直しの既定の修復で記録が消えない', async () => {
+  test('連邦の下位領域がまだ居ない年のある記録を保存すると、保存の前に理由と次に開いたときの直し方が出て、開き直しの既定の修復で記録が消えない', async () => {
     await withSavePath(async ({ page }, savePath) => {
-      await nested(page, 2, [1000], 1000);
-      // 外の国を 1000 年に親の下へ入れ（自分の系列を持つ子）、親の開始年を 900 年へ動かす。
-      // 900〜1000 年の親の下位領域の一覧には、まだ居ない外の国が載っている（年をまたぐ食い違い。
-      // `docs/現状.md` B74 の形。子の開始年を親より前へ動かす形は、手直し 3 回目で作らなくなった）。
-      await markRow(page, OUTSIDER_NAME, OUTSIDER_ID);
-      await moveMarkedInto(page, PARENT_ID);
-      await selectRow(page, PARENT_NAME, PARENT_ID);
-      await page.getByTestId('sidebar-tab-properties').click();
-      await openPropertySection(page, 'anchor-section');
-      await clickClearOfStickyBars(page.getByTestId('anchor-interval-summary-syn-nest-a-1000'));
-      await page.getByTestId('anchor-interval-start-syn-nest-a-1000-year').fill('900');
-      await clickClearOfStickyBars(page.getByTestId('anchor-interval-start-syn-nest-a-1000-confirm'));
+      // 900〜1000 年は、下位領域の一覧に載る州がまだ居ない連邦（年をまたぐ食い違い）。合成データで直接載せる。
+      // 連邦の開始年を前へ動かすだけでは、延ばした期間が末端地物になるので作れない（B74。`b74-leaf-period.spec.ts`）。
+      // 同じ地物が末端地物として居た年へ集約地物の歴史の錨を広げる編集も断る（B74 の直し残し 6-d）ので、画面の編集では
+      // 作れない（画面でまだ作れる下位領域を持つ末端地物（B252）は別の形で、保存の前の確認が聞かない。B256）。
+      await loadSyntheticNested(page, 2, [1000], { parentStartsAt: 900 });
+      await enterEditMode(page);
       await jumpToYear(page, 900);
       await revealRow(page, PARENT_NAME, PARENT_ID);
 
@@ -456,8 +448,8 @@ test.describe('A-4 — 年をまたぐ所属の食い違いは、保存を止め
       expect(await reopenWithDefaultRepairs(page, savePath)).toBe('loaded');
       await enterEditMode(page);
       await jumpToYear(page, 1100);
-      expect(await parentOf(page, OUTSIDER_NAME, OUTSIDER_ID)).toBe(PARENT_NAME);
       expect(await parentOf(page, childName(0), childId(0))).toBe(PARENT_NAME);
+      expect(await parentOf(page, childName(1), childId(1))).toBe(PARENT_NAME);
     });
   });
 });

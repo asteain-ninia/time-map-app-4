@@ -46,7 +46,7 @@ function ownParents(project: DomainProject, id: string): (string | undefined)[] 
  */
 function aggregateWithResidents(): DomainProject {
   const a1 = leafTile('a1', 0, 0, 10, 10, 'a');
-  const b = leafTile('b', 10, 0, 10, 10, 'agg');
+  const b = leafTile('b', 10, 0, 10, 10, 'agg', [a1]);
   const x = leafTile('x', 40, 0, 10, 10);
   return {
     histories: [
@@ -126,6 +126,53 @@ describe('除外の修復は、行に出した地物だけを消す（下位領�
     const tiles = features.filter((f) => f.id !== ring.aggId).map((f) => String(f.id)).sort();
     expect(featureIdsOf(applied.project)).toEqual(tiles);
     for (const t of tiles) expect(ownParents(applied.project, t)).toEqual([undefined]);
+    expect(applied.resolved).toBe(true);
+  });
+});
+
+describe('除外の修復は、自分の歴史の錨を持つ居候の記録も道連れにしない（B238 の形）', () => {
+  it('上位領域の錨に、自分の歴史の錨を 1000 年まで持つ y の 1000 年からの記録が載っていても、除外の後も y は 1000 年から居る', () => {
+    const base = aggregateWithResidents();
+    const y = leafTile('y', 60, 0, 10, 10);
+    const y1000 = { ...y.feature, attributes: { ...y.feature.attributes, name: 'y-1000' } };
+    const [aggHistory, ...rest] = base.histories;
+    const aggEntry = aggHistory!.series.entries[0]!;
+    const project: DomainProject = {
+      ...base,
+      histories: [
+        {
+          featureId: aggHistory!.featureId,
+          series: {
+            entries: [
+              {
+                anchor: anchorOf(
+                  'agg-1000',
+                  [...aggEntry.anchor.snapshot.features, y1000],
+                  [...aggEntry.anchor.snapshot.vertices.byId.values(), ...y.vertices],
+                ),
+                start: aggEntry.start,
+                end: null,
+              },
+            ],
+          },
+        },
+        ...rest,
+        {
+          featureId: fid('y'),
+          series: { entries: [{ anchor: anchorOf('y-0', [y.feature], y.vertices), start: timePointYear(0), end: timePointYear(1000) }] },
+        },
+      ],
+    };
+    const inc = checkConsistency(project, CAL).inconsistencies.find(
+      (i) => i.kind === INCONSISTENCY.TreeTopology && i.detail === 'child-parent-mismatch',
+    );
+    expect(inc).toBeDefined();
+    const applied = applyRepairChecked(project, inc!, REPAIR_OPTION.DropTopologyFeature, CAL);
+    const yHistory = applied.project.histories.find((h) => h.featureId === fid('y'));
+    expect(yHistory?.series.entries.map((e) => [e.start.year, e.anchor.snapshot.features.find((f) => f.id === fid('y'))?.attributes.name])).toEqual([
+      [0, 'leaf-y'],
+      [1000, 'y-1000'],
+    ]);
     expect(applied.resolved).toBe(true);
   });
 });

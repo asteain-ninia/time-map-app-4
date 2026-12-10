@@ -30,7 +30,7 @@ const calendar = getCalendar('gregorian');
 /** 集約地物 agg に a（自分の系列を持つ子）と b（居候）が居る形。 */
 function project(): DomainRoot {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
-  const b = leafTile('b', 10, 0, 10, 10, 'agg');
+  const b = leafTile('b', 10, 0, 10, 10, 'agg', [a]);
   const agg = aggregate('agg', ['a', 'b']);
   const histories: readonly FeatureHistory[] = [
     {

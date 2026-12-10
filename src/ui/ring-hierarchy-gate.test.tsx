@@ -7,7 +7,6 @@ import { createAnchorEntry, normalizeSeries } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, REJECTION_KIND } from '../domain/consistency/index';
 import { createLeafFeature, type LeafFeature } from '../domain/feature';
-import { createGeoParams } from '../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
@@ -88,7 +87,6 @@ function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a
     ],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

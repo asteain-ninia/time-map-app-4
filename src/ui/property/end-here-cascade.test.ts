@@ -23,7 +23,6 @@ import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import type { Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { buildMergeProposal, MERGE_STATUS, toMergeEditProposal, type MergeIdPorts } from '../../domain/merge/index';
@@ -56,7 +55,7 @@ const Y = timePointYear;
 function project(histories: readonly FeatureHistory[]): DomainProject {
   return {
     histories,
-    settings: { calendarId: 'gregorian', geo: createGeoParams(40000, 0.0034), gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
     baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
   };
 }
@@ -72,11 +71,13 @@ function own(id: string, records: ReadonlyArray<readonly [number, readonly Featu
   };
 }
 
-/** 最上位の面 A〜F（形を持つ末端地物）。 */
+/** 最上位の面 A〜F（形を持つ末端地物。隣と角の頂点を共有する）。 */
 function flat(): DomainProject {
+  const tiles: ReturnType<typeof leafTile>[] = [];
   return project(
     ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => {
-      const t = leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10);
+      const t = leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10, undefined, tiles);
+      tiles.push(t);
       return own(id, [[0, [t.feature], t.vertices]]);
     }),
   );
@@ -305,8 +306,8 @@ describe('F4 下位領域を終わらせると、上位領域は下位領域が�
 
   it('上位領域がほかの地物の錨の中に書かれている形: 連合 U の記録の中に国 N（州 A・後の年に州 R）。U は国 V も持つ', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'N');
-    const r = leafTile('R', 10, 0, 10, 10, 'N');
-    const v = leafTile('V', 20, 0, 10, 10, 'U');
+    const r = leafTile('R', 10, 0, 10, 10, 'N', [a]);
+    const v = leafTile('V', 20, 0, 10, 10, 'U', [r]);
     const s = project([
       own('U', [
         [0, [aggregate('U', ['N', 'V']), aggregate('N', ['A'], 'U'), v.feature], v.vertices],
@@ -598,7 +599,7 @@ describe('B284 終わりを外すと、一緒に終わった直轄領も戻る',
     for (const year of YEARS) expect(picture(done.state, year)).toBe(picture(s, year));
   });
 
-  it('下位領域が戻らない形: B を終わらせた後に A を 2000 年に C の下へ移すと、終わりを外すのは今までどおり断る（直轄領だけで B を戻さない）', () => {
+  it('下位領域が戻らない形: B を終わらせた後に A を 2000 年に C の下へ移すと、終わりを外すのは断る（直轄領だけで B を戻さない。延ばした期間を末端地物にすると、形の元の A と重なる。B74）', () => {
     const { s } = bWithDirectDomain();
     const ended = endHere(s, 'B', 2000);
     const moved = reparent(ended.state, 2000, ['A'], parentExisting(fid('C')));
@@ -607,7 +608,7 @@ describe('B284 終わりを外すと、一緒に終わった直轄領も戻る',
       nextVertexId: () => asVertexId('iv'),
       nextRingId: () => asRingId('ir'),
     }).start(buildSetEndIntent(fid('B'), anchorStartingAt(moved, 'B', 1500), null));
-    expect(begun.ok ? 'ok' : begun.reason.code).toBe('noChildrenToRestore');
+    expect(begun.ok ? 'ok' : begun.reason.code).toBe('leafPeriodFormerChildrenPresent');
   });
 
   it('戻る直轄領の土地に、終わらせた後に別の地物 X が置かれていれば、終わりを外す確定は競合解決のダイアログで止まり、X を優先すれば確定する', () => {

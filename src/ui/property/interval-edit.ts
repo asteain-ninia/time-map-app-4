@@ -120,6 +120,8 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
   // 値が変わっていないのは失敗ではないので、「変更できません」を付けずに素性欄の保存の帯と同じ文で言う
   // （バグ狩り 2026-11-08-5 の 1-2）。
   if (reason.code === 'noChange') return PROPERTY_TEXT.intervalNoChange;
+  // 消しても記録が変わらない歴史の錨（B255 の残り）。理由がそのまま文なので「変更できません」を付けない。
+  if (reason.code === 'deleteChangesNothing') return PROPERTY_TEXT.intervalDeleteChangesNothing;
   const body = ((): string => {
     switch (reason.code) {
       case 'wouldBeEmpty':
@@ -132,8 +134,14 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_TEXT.intervalEndBeyondNextEnd;
       case 'startNotBeforeEnd':
         return PROPERTY_TEXT.intervalStartNotBeforeEnd;
-      case 'noChildrenToRestore':
-        return PROPERTY_TEXT.intervalNoChildrenToRestore;
+      case 'leafPeriodShapeUnresolved':
+        return PROPERTY_TEXT.intervalLeafPeriodShapeUnresolved;
+      case 'leafPeriodChildrenPresent':
+        return PROPERTY_TEXT.intervalLeafPeriodChildrenPresent;
+      case 'leafPeriodFormerChildrenPresent':
+        return PROPERTY_TEXT.intervalLeafPeriodFormerChildrenPresent;
+      case 'aggregateWithoutChildren':
+        return PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(reason.from));
       case 'invalidTime':
         return ymdErrorMessage(reason.error);
     }

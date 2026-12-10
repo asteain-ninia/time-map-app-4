@@ -50,8 +50,8 @@ import {
   type GeoPolygon,
   type GeoRing,
 } from '../geometry/index';
-import { ringAreaKm2 } from '../geo/geodesy';
-import { createGeoParams, type GeoParams } from '../geo/geo-params';
+import { multiPolygonAreaKm2 } from '../geo/geodesy';
+import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
@@ -139,12 +139,12 @@ export const MIN_POLYGON_VERTICES = 3;
 
 /**
  * The two resulting sides of a successful split, each as a GeoMultiPolygon
- * holding ALL of its pieces (教訓5.1). `areaKm2` lets the inheritance layer pick
- * the小さい方 (FR-93) without recomputing.
+ * holding ALL of its pieces (教訓5.1). The pieces carry no area: the size order
+ * (FR-93 小さい方・既定の継承先) is measured on the project's planet by
+ * {@link pieceAreasKm2}, the same numbers the dialog shows (B325, 教訓 5.44).
  */
 export interface SplitSide {
   readonly area: GeoMultiPolygon;
-  readonly areaKm2: number;
 }
 
 /**
@@ -217,22 +217,6 @@ function rejection(reason: SplitRejectKind): SplitCheckResult {
 // Clip-polygon construction
 // ---------------------------------------------------------------------------
 
-/** Default geo params for area comparison (FR-93 小さい方判定; full-Earth scale).
- * Area is used only for the relative小さい方 choice, so the exact equator length
- * (40075 km) and a spherical flattening of 0 are sufficient and stable. */
-const DEFAULT_GEO_PARAMS: GeoParams = createGeoParams(40075, 0);
-
-/** Total positive area of a multi-polygon (outer − holes), in km² (FR-20). */
-function multiPolygonAreaKm2(mp: GeoMultiPolygon, geo: GeoParams): number {
-  let total = 0;
-  for (const poly of mp) {
-    poly.forEach((ring, i) => {
-      const a = ringAreaKm2(ring, geo);
-      total += i === 0 ? a : -a;
-    });
-  }
-  return total;
-}
 
 /**
  * Snap every cut-line vertex onto U06's integer quantization grid, dropping the
@@ -1299,9 +1283,9 @@ export function splitsIntoManyPieces(mp: GeoMultiPolygon): boolean {
   return !ringSelfIntersects(quantizeRing(unwrapRing([...mp[0]![0]!])));
 }
 
-/** Wrap a resolved multi-polygon piece as a {@link SplitSide} with its geodesic area (FR-93). */
+/** Wrap a resolved multi-polygon piece as a {@link SplitSide}. */
 function sideOf(mp: GeoMultiPolygon): SplitSide {
-  return { area: mp, areaKm2: multiPolygonAreaKm2(mp, DEFAULT_GEO_PARAMS) };
+  return { area: mp };
 }
 
 /** Every polygon piece's outer ring (index 0) must have ≥3 vertices (FR-44). */
@@ -1348,6 +1332,49 @@ export interface SplitResult {
 }
 
 /**
+ * 片の頂点のうち、**元の外周・穴の上にあるもの**の座標の鍵（格子へ丸めた座標を `keyOf` に通した値）。
+ *
+ * 片の辺を、引いている片の輪の数で分ける。片どうしは重ならないので、元の外周・穴の上の辺は 1 枚の片だけが
+ * 引き、切り口の線の上の辺は両側の 2 枚が同じ 2 点で引く。引く輪が 1 つだけの辺の両端を集める。切り口の
+ * 線の上にあって面の内側にある頂点（分断線の点）は、どの辺も 2 枚が引くので入らない。両側の片で切り口の
+ * 線の頂点の並びが食い違う辺は 1 枚ずつに数えるので、その端は入る（切り口を落とす側へは倒さない）。純関数。
+ */
+function pieceBoundaryVertexKeys(
+  pieces: readonly GeoMultiPolygon[],
+  keyOf: (p: WorldCoordinate) => string,
+): Set<string> {
+  const ringKeys: string[][] = [];
+  for (const piece of pieces) {
+    for (const poly of piece) {
+      for (const ring of poly) ringKeys.push(ring.map((raw) => keyOf(quantizeCoordinate(raw))));
+    }
+  }
+  const edgeKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const uses = new Map<string, number>();
+  const eachEdge = (visit: (a: string, b: string) => void): void => {
+    for (const keys of ringKeys) {
+      const n = keys.length;
+      for (let i = 0; i < n; i += 1) {
+        const a = keys[i]!;
+        const b = keys[(i + 1) % n]!;
+        if (a !== b) visit(a, b);
+      }
+    }
+  };
+  eachEdge((a, b) => {
+    const k = edgeKey(a, b);
+    uses.set(k, (uses.get(k) ?? 0) + 1);
+  });
+  const out = new Set<string>();
+  eachEdge((a, b) => {
+    if (uses.get(edgeKey(a, b)) !== 1) return;
+    out.add(a);
+    out.add(b);
+  });
+  return out;
+}
+
+/**
  * Compute every 共有辺途中切断点 (FR-95) **from the vertices the pieces actually have**
  * (増分 8B の再手直し / 再検証 3-1・2-1): every piece vertex that is NOT an original
  * target vertex and lies on an original target edge (strictly between its ends, within
@@ -1365,6 +1392,14 @@ export interface SplitResult {
  * line never crossed, and those were never transferred at all. Taking the cut points from
  * the pieces makes the neighbour's node and the piece's vertex ONE source, whatever path
  * produced it; it also works for a closed cut that crosses the boundary.
+ *
+ * 候補にするのは **元の外周・穴の上にある片の頂点だけ**である。分断線の点は片の頂点になるが、面の
+ * 内側にあれば元の辺を切っていない ―― それが元の辺から {@link RING_SPOT_TOLERANCE} 以内にあるとき
+ * （共有する頂点や辺をねらって打った点が、目盛り 1〜2 つ内側に入ったとき）に切り口に数えると、片の外周は
+ * 元の辺のまま、隣の辺だけがその点へ折れて、隣と片が細く重なる。格子へ丸めた本物の切り口も辺から
+ * 目盛り半分ほど離れるので、辺からの距離では見分けられない。見分けるのは片の辺の引かれ方である:
+ * 元の外周・穴の上の辺は 1 枚の片だけが引き、切り口の線の上の辺は両側の 2 枚が引く。引く片が 1 枚だけの
+ * 辺の端になっている頂点が、元の外周・穴の上の頂点である（{@link pieceBoundaryVertexKeys}）。
  *
  * Every candidate is assigned to its NEAREST original edge only (a point near a corner is
  * not inserted into both edges). Coordinates are in the seam-anchored system the pieces
@@ -1410,6 +1445,7 @@ function computeEdgeCuts(
 
   const cuts: EdgeCutPoint[] = [];
   const seen = new Set<string>();
+  const onBoundary = pieceBoundaryVertexKeys(pieces, keyOf);
   const tol2 = RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
   for (const piece of pieces) {
     for (const poly of piece) {
@@ -1417,7 +1453,7 @@ function computeEdgeCuts(
         for (const raw of ring) {
           const p = quantizeCoordinate(raw);
           const key = keyOf(p);
-          if (original.has(key) || seen.has(key)) continue;
+          if (original.has(key) || seen.has(key) || !onBoundary.has(key)) continue;
           let best: Edge | undefined;
           let bestD2 = Number.POSITIVE_INFINITY;
           for (const e of edges) {
@@ -1518,8 +1554,7 @@ export function executeSplit(
  * - 片の辺から {@link RING_SPOT_TOLERANCE} 以内で、**両端からはその幅より離れている**ときだけ
  *   戻す（正規化が 1 目盛りの近さで重ねた点を、短い辺として生き返らせない。辺にちょうど乗る点は、
  *   端の近くでも `checkSplittable` が戻すので、隣との共有は切れない）。同じ辺に複数あれば
- *   辺に沿った順に並べる。面積は変わらないので `areaKm2` はそのまま使う（ほぼ同じ面積の片で
- *   継承先の既定が入れ替わらないように）。
+ *   辺に沿った順に並べる。戻す点は辺の上にあるので、片の面積は変わらない。
  * - 座標は片と同じ系（R3 で 1 本の経度の枝へ寄せた `targetAnchored` を格子へ丸めた値）で比べる。
  *
  * 純関数。戻す点が無ければ同じ片を返す。
@@ -1606,8 +1641,20 @@ function restoreDroppedBoundaryVertices(
         return next;
       }),
     );
-    return changed ? { area, areaKm2: side.areaKm2 } : side;
+    return changed ? { area } : side;
   });
+}
+
+/**
+ * The area (km²) of every piece, in piece order, measured on the project's planet
+ * (赤道長・扁平率, FR-109 / B325). The single place the split's piece sizes come from:
+ * the inheritor dialog shows these numbers, and {@link smallestPieceIndex} /
+ * {@link largestPieceIndex} order the pieces by them, so the preview box and the default
+ * inheritor can never disagree with the areas on screen (教訓 5.44). Pure.
+ */
+export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number[] {
+  const pieces = result.pieces ?? [result.sideA, result.sideB];
+  return pieces.map((p) => multiPolygonAreaKm2(p.area, geoParams));
 }
 
 /**
@@ -1615,11 +1662,11 @@ function restoreDroppedBoundaryVertices(
  * Ties resolve to the LOWEST index deterministically; the value is only a preview/seed
  * hint. Pure.
  */
-export function smallestPieceIndex(result: SplitResult): number {
-  const pieces = result.pieces ?? [result.sideA, result.sideB];
+export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
+  const areas = pieceAreasKm2(result, geoParams);
   let best = 0;
-  for (let i = 1; i < pieces.length; i += 1) {
-    if (pieces[i]!.areaKm2 < pieces[best]!.areaKm2) best = i;
+  for (let i = 1; i < areas.length; i += 1) {
+    if (areas[i]! < areas[best]!) best = i;
   }
   return best;
 }
@@ -1633,19 +1680,22 @@ export function smallestPieceIndex(result: SplitResult): number {
  * ({@link smallestPieceIndex}); only the seeded selection moved. Ties resolve to the LOWEST
  * index deterministically. Pure.
  */
-export function largestPieceIndex(result: SplitResult): number {
-  const pieces = result.pieces ?? [result.sideA, result.sideB];
+export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
+  const areas = pieceAreasKm2(result, geoParams);
   let best = 0;
-  for (let i = 1; i < pieces.length; i += 1) {
-    if (pieces[i]!.areaKm2 > pieces[best]!.areaKm2) best = i;
+  for (let i = 1; i < areas.length; i += 1) {
+    if (areas[i]! > areas[best]!) best = i;
   }
   return best;
 }
 
 /**
  * @deprecated 2-way preview hint (kept while consumers migrate to {@link smallestPieceIndex}).
- * Returns 'a' when `pieces[0]` is the smaller of the FIRST TWO pieces, else 'b'.
+ * Returns 'a' when `pieces[0]` is the smaller of the FIRST TWO pieces, else 'b'. The areas
+ * come from {@link pieceAreasKm2} like every other piece-size question (教訓 5.44); `sideA` /
+ * `sideB` are the aliases of `pieces[0]` / `pieces[1]`.
  */
-export function smallerSide(result: SplitResult): 'a' | 'b' {
-  return result.sideA.areaKm2 < result.sideB.areaKm2 ? 'a' : 'b';
+export function smallerSide(result: SplitResult, geoParams: GeoParams): 'a' | 'b' {
+  const [a, b] = pieceAreasKm2(result, geoParams);
+  return (a ?? 0) < (b ?? 0) ? 'a' : 'b';
 }

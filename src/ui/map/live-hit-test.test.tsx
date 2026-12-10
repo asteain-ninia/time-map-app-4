@@ -20,11 +20,14 @@ import {
   setIndividualHidden,
   setKindVisible,
 } from '../discovery/index';
+import { buildCommittedFeatures, clearCommittedFeaturesCache } from './committed-features';
 import { clearDisplayResolutionCache, resolveDisplayFor } from './display-resolution-cache';
 import { clearFilteredDisplayCache, vertexOwnersUnderFilter } from './filtered-display';
 import { createLiveGrabbabilityResolver } from '../live-grabbability';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 import type { GeoMultiPolygon } from '../../domain/geometry/index';
+import { pointInPolygon, POINT_LOCATION } from '../../domain/geometry/predicates';
+import { activeColor } from '../../render/feature-layer';
 import { HIT_KIND } from '../../domain/selection';
 import type { DomainRoot } from '../consistency-binding';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
@@ -41,11 +44,11 @@ import {
 } from '../../domain/feature';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { createGeoParams } from '../../domain/geo/geo-params';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import type { AddSnapshot } from '../../domain/add/index';
 import { worldToScreen, screenToWorld, wrapTurnsForLonSpan } from '../../render';
 import type { Camera, Viewport } from '../../render';
+import type { DisplayControlInput } from '../../render/display-pipeline';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -54,7 +57,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
@@ -493,6 +495,107 @@ describe('liveHitTestAt', () => {
       );
       expect(hit.kind).toBe(HIT_KIND.FeatureBody);
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(agg2Id);
+    });
+
+    // 不具合（マニュアルの見本 03 の録画）: 深さ 1 で下位領域を選ぶと、必ず描く道筋の
+    // 上位領域が選んだ面の上に重なり、選んだ面を押し直すと上位領域が選ばれた。
+    // 当たりは描画と同じ重ね順（設計書 §D.6 の規則 3）で見る。
+    it('必ず描く: 深さ 1 で選んだ下位領域を押し直しても、その下位領域のまま', () => {
+      const { root, childAId } = aggregateHierarchy();
+      const depthOne = { globalDepth: 1, focus: { originId: null, depth: 0, emphasize: false } };
+      const inChildA = { lon: 2, lat: 2 };
+      const hit = liveHitTestAt(
+        {
+          root,
+          time,
+          displayControl: depthOne,
+          activeFeature: childAId,
+          toScreen,
+          point: toScreen(inChildA),
+        },
+        inChildA,
+      );
+      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(childAId);
+    });
+
+    /** 共同体 → 連邦 → 2 国。連邦は後から作った形（地物の並びで 2 国より後ろ）。 */
+    function threeLevel(): { root: DomainRoot; senId: Feature['id']; maliId: Feature['id'] } {
+      const sen = squareLeaf('f-sen', 'vsen', 0, 0); // [0,4]²
+      const sud = squareLeaf('f-sud', 'vsud', 6, 0); // [6,10]×[0,4]
+      const fcId = asFeatureId('f-fc');
+      const maliId = asFeatureId('f-mali');
+      const fc = createAggregateFeature(fcId, createBasicAttributes('f-fc', 0, 0), color, [maliId]);
+      const mali = withParentId(
+        createAggregateFeature(maliId, createBasicAttributes('f-mali', 0, 0), color, [
+          sen.feature.id,
+          sud.feature.id,
+        ]),
+        fcId,
+      );
+      let root = commit(emptyProject(), { feature: fc, vertices: [] }, 1000);
+      root = commit(root, { feature: withParentId(sen.feature, maliId), vertices: sen.vertices }, 1000);
+      root = commit(root, { feature: withParentId(sud.feature, maliId), vertices: sud.vertices }, 1000);
+      root = commit(root, { feature: mali, vertices: [] }, 1000);
+      return { root, senId: sen.feature.id, maliId };
+    }
+
+    it('必ず描く: 深さ 0 で 2 段下の地物を選ぶと、押しても途中の上位領域でなくその地物', () => {
+      const { root, senId } = threeLevel();
+      const inSen = { lon: 2, lat: 2 };
+      const hit = liveHitTestAt(
+        {
+          root,
+          time,
+          displayControl: aggregatedControl,
+          activeFeature: senId,
+          toScreen,
+          point: toScreen(inSen),
+        },
+        inSen,
+      );
+      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(senId);
+    });
+
+    // 途中の集約地物を選んでいるときも同じ: 今の深さで塗って描いている（深さ 0 は畳まれて
+    // 自分の形で足す、深さ 1 は集約の形）選んだ集約地物はいちばん上に描かれるので、その中を
+    // 押しても上の上位領域へ移らない。深さ 2 では下位領域が描かれていて、選んだ集約地物は
+    // 枠線だけになり当たらない（B128。設計案 2026-11-08 §2.2 の案 A）ので、下の別の it で見る。
+    it.each([0, 1])('必ず描く: 深さ %i で途中の集約地物を選び、その中を押しても選んだまま', (depth) => {
+      const { root, maliId } = threeLevel();
+      const inSen = { lon: 2, lat: 2 };
+      const hit = liveHitTestAt(
+        {
+          root,
+          time,
+          displayControl: { globalDepth: depth, focus: { originId: null, depth: 0, emphasize: false } },
+          activeFeature: maliId,
+          toScreen,
+          point: toScreen(inSen),
+        },
+        inSen,
+      );
+      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(maliId);
+    });
+
+    it('B128: 深さ 2 で途中の集約地物を選んでいると、その中を押せば描かれている下位領域', () => {
+      const { root, senId, maliId } = threeLevel();
+      const inSen = { lon: 2, lat: 2 };
+      const hit = liveHitTestAt(
+        {
+          root,
+          time,
+          displayControl: { globalDepth: 2, focus: { originId: null, depth: 0, emphasize: false } },
+          activeFeature: maliId,
+          toScreen,
+          point: toScreen(inSen),
+        },
+        inSen,
+      );
+      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
+      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(senId);
     });
   });
 
@@ -1610,6 +1713,227 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
   });
 });
 
+// --- B128: 選んでいる地物の上位領域は、押しても選ばれない ----------------------------
+//
+// 設計書 §D.6 の規則 1（選んでいる地物と上位領域までの道筋を必ず描く）は、深さで開いていて
+// 描かれていない上位領域を、下位領域を合わせた形で塗って描画列のいちばん上に重ねていた。
+// 当たり判定も同じ列を上から見るので、**横の地物を押しても上位領域が選ばれた**。
+// 直しの規則（設計案 2026-11-08 §2.2 の案 A）: 選んでいる地物の上位領域は、今の深さで描かれて
+// いないときは枠線だけで示し、押しても選ばれない。今の深さで描かれているものは選択によって
+// 覆われない。地図で押すと、いま描かれているもののうち、押した所にあるものが選ばれる。
+describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押しても選ばれない', () => {
+  const time = timePointYear(1000);
+  afterEachClearCaches();
+
+  /** 集約地物 agg の下に A [0,4]² と B [6,10]×[0,4]。 */
+  function twoLevel(): { root: DomainRoot; agg: FeatureId; a: FeatureId; b: FeatureId } {
+    const a = squareLeaf('f-a', 'va', 0, 0);
+    const b = squareLeaf('f-b', 'vb', 6, 0);
+    const agg = asFeatureId('f-agg');
+    let root = commit(
+      emptyProject(),
+      { feature: createAggregateFeature(agg, createBasicAttributes('f-agg', 0, 0), color, [a.feature.id, b.feature.id]), vertices: [] },
+      1000,
+    );
+    root = commit(root, { feature: withParentId(a.feature, agg), vertices: a.vertices }, 1000);
+    root = commit(root, { feature: withParentId(b.feature, agg), vertices: b.vertices }, 1000);
+    return { root, agg, a: a.feature.id, b: b.feature.id };
+  }
+
+  /**
+   * 3 段: 連邦 fed の下に 共和国 rep（集約地物。S1 [0,4]²・S2 [6,10]×[0,4]）と王国 nor
+   * （末端地物 [20,24]×[0,4]）。深さ 1 では rep が集約の形、nor が自分の形で描かれる。
+   */
+  function threeLevel(): {
+    root: DomainRoot;
+    fed: FeatureId;
+    rep: FeatureId;
+    nor: FeatureId;
+    s1: FeatureId;
+    s2: FeatureId;
+  } {
+    const s1 = squareLeaf('f-s1', 'v1', 0, 0);
+    const s2 = squareLeaf('f-s2', 'v2', 6, 0);
+    const nor = squareLeaf('f-nor', 'vn', 20, 0);
+    const fed = asFeatureId('f-fed');
+    const rep = asFeatureId('f-rep');
+    let root = commit(
+      emptyProject(),
+      { feature: createAggregateFeature(fed, createBasicAttributes('f-fed', 0, 0), color, [rep, nor.feature.id]), vertices: [] },
+      1000,
+    );
+    root = commit(
+      root,
+      {
+        feature: withParentId(
+          createAggregateFeature(rep, createBasicAttributes('f-rep', 0, 0), color, [s1.feature.id, s2.feature.id]),
+          fed,
+        ),
+        vertices: [],
+      },
+      1000,
+    );
+    root = commit(root, { feature: withParentId(s1.feature, rep), vertices: s1.vertices }, 1000);
+    root = commit(root, { feature: withParentId(s2.feature, rep), vertices: s2.vertices }, 1000);
+    root = commit(root, { feature: withParentId(nor.feature, fed), vertices: nor.vertices }, 1000);
+    return { root, fed, rep, nor: nor.feature.id, s1: s1.feature.id, s2: s2.feature.id };
+  }
+
+  const depth = (n: number): DisplayControlInput => ({
+    globalDepth: n,
+    focus: { originId: null, depth: 0, emphasize: false },
+  });
+  const IN_A = { lon: 2, lat: 2 };
+  const IN_B = { lon: 8, lat: 2 };
+  const IN_NOR = { lon: 22, lat: 2 };
+
+  function bodyAt(
+    root: DomainRoot,
+    displayControl: DisplayControlInput,
+    activeFeature: FeatureId | null,
+    at: { lon: number; lat: number },
+  ): FeatureId | null {
+    const hit = liveHitTestAt({ root, time, toScreen, displayControl, activeFeature, point: toScreen(at) }, at);
+    return hit.kind === HIT_KIND.FeatureBody ? hit.featureId : null;
+  }
+
+  // 設計案 §2.2 の案 A の表を 1 行ずつ。
+  it('深さ 1・A を選んでいる・横の B を押す → B（上位領域ではない）', () => {
+    const { root, a, b } = twoLevel();
+    expect(bodyAt(root, depth(1), a, IN_B)).toBe(b);
+  });
+
+  it('深さ 1・A を選んでいる・A そのものを押す → A のまま', () => {
+    const { root, a } = twoLevel();
+    expect(bodyAt(root, depth(1), a, IN_A)).toBe(a);
+  });
+
+  it('深さ 1・集約地物を（一覧から）選んでいる・A を押す → A', () => {
+    const { root, agg, a } = twoLevel();
+    expect(bodyAt(root, depth(1), agg, IN_A)).toBe(a);
+  });
+
+  it('深さ 0・選択なし・A を押す → 集約地物（今までどおり）', () => {
+    const { root, agg } = twoLevel();
+    expect(bodyAt(root, depth(0), null, IN_A)).toBe(agg);
+  });
+
+  it('深さ 0・A を（一覧から）選んでいる・B を押す → 集約地物、A を押す → A', () => {
+    const { root, agg, a } = twoLevel();
+    expect(bodyAt(root, depth(0), a, IN_B)).toBe(agg);
+    // 深さ 0 で畳まれている A は、選んでいるあいだ自分の形で塗って描くので掴める（手直し B7）。
+    expect(bodyAt(root, depth(0), a, IN_A)).toBe(a);
+  });
+
+  it('「この地物の上下だけ見る」で開いた集約地物の中でも、横の B を押せば B', () => {
+    const { root, agg, a, b } = twoLevel();
+    const focused = { globalDepth: 0, focus: { originId: agg, depth: 1, emphasize: false } };
+    expect(bodyAt(root, focused, a, IN_B)).toBe(b);
+  });
+
+  it('途中の集約地物（共和国）を選んでいる・横の王国を押す → 王国（連邦ではない）', () => {
+    const { root, rep, nor } = threeLevel();
+    expect(bodyAt(root, depth(1), rep, IN_NOR)).toBe(nor);
+    // 共和国そのものは深さ 1 で集約の形として描かれているので、押せば共和国。
+    expect(bodyAt(root, depth(1), rep, IN_A)).toBe(rep);
+  });
+
+  it('深さ 2・共和国を選んでいる・S2 を押す → S2。S1 を選んでいて S2 を押す → S2', () => {
+    const { root, rep, s1, s2 } = threeLevel();
+    expect(bodyAt(root, depth(2), rep, IN_B)).toBe(s2);
+    expect(bodyAt(root, depth(2), s1, IN_B)).toBe(s2);
+    expect(bodyAt(root, depth(2), s1, IN_A)).toBe(s1);
+  });
+
+  it('深さ 0・S1 を選んでいる: S1 を押せば S1、S2 を押せば描かれている連邦（共和国は描かれていない）', () => {
+    const { root, fed, s1 } = threeLevel();
+    expect(bodyAt(root, depth(0), s1, IN_A)).toBe(s1);
+    expect(bodyAt(root, depth(0), s1, IN_B)).toBe(fed);
+  });
+
+  // 審査で見つかった組: 全体の深さ 2 で、王国（または S1）に「この地物の上下だけ見る」を深さ 0 で
+  // 当てると、連邦は上下だけ見るの深さ 0 で集約の形として描かれ、共和国は全体の深さ 2 で開いている。
+  // 共和国を（一覧から）選んで S2 を押すと、描かれている連邦を道筋として上へ積んでいたので、連邦の
+  // 塗りが S1・S2 を覆い、連邦が選ばれた。今の深さで描かれている上位領域は上へ積まない。
+  for (const emphasize of [false, true]) {
+    for (const origin of ['nor', 's1'] as const) {
+      it(`全体の深さ 2・${origin} に上下だけ見る深さ 0（強調 ${String(emphasize)}）・共和国を選んで S2 を押す → 連邦ではない`, () => {
+        const t = threeLevel();
+        const control: DisplayControlInput = {
+          globalDepth: 2,
+          focus: { originId: t[origin], depth: 0, emphasize },
+        };
+        const none = bodyAt(t.root, control, null, IN_B);
+        const got = bodyAt(t.root, control, t.rep, IN_B);
+        expect([none, t.rep]).toContain(got);
+        // 描く列でも、連邦は S2 より上に積まれない（選んでいないときの並びのまま）。
+        const drawn = buildCommittedFeatures(t.root, time, t.rep, control).map((f) => f.id);
+        expect(drawn.indexOf(String(t.fed))).toBeLessThan(drawn.indexOf(String(t.s2)));
+      });
+    }
+  }
+
+  // 深さ・「この地物の上下だけ見る」・選んでいるものを総当たりにして、規則を 2 つの式で見る:
+  //   (1) 選んでいるときの当たりは、選んでいないときの当たりか、選んでいる地物そのものだけ。
+  //       選んでいる地物そのものになるのは、深さで畳まれていて塗って描いている（手直し B7）とき。
+  //   (2) 当たりは、描く列で押した所にある **塗った** 面のうちいちばん上のもの（枠線だけは当たらない）。
+  it('総当たり: 選んでいても当たりは規則どおりで、描く列のいちばん上の塗った面と一致する', () => {
+    const { root, fed, rep, nor, s1, s2 } = threeLevel();
+    const ids = [fed, rep, nor, s1, s2];
+    const controls: DisplayControlInput[] = [
+      depth(0),
+      depth(1),
+      depth(2),
+      ...[0, 1, 2].flatMap((n) =>
+        [fed, rep, nor, s1].flatMap((originId) =>
+          [0, 1, 2].map((m) => ({ globalDepth: n, focus: { originId, depth: m, emphasize: false } })),
+        ),
+      ),
+    ];
+    const topFilled = (drawn: ReturnType<typeof buildCommittedFeatures>, at: { lon: number; lat: number }) => {
+      for (let i = drawn.length - 1; i >= 0; i -= 1) {
+        const f = drawn[i]!;
+        if (f.kind !== 'area' || activeColor(f.style, f.selected) === 'rgba(0, 0, 0, 0)') continue;
+        if (f.shape.some((poly) => pointInPolygon(at, poly) === POINT_LOCATION.Inside)) return f.id;
+      }
+      return null;
+    };
+    const failures: string[] = [];
+    for (const control of controls) {
+      const label = `N=${control.globalDepth} focus=${String(control.focus.originId)}/${control.focus.depth}`;
+      for (const at of [IN_A, IN_B, IN_NOR]) {
+        const none = bodyAt(root, control, null, at);
+        for (const sel of [null, ...ids]) {
+          const got = bodyAt(root, control, sel, at);
+          if (sel !== null && got !== none && got !== sel) {
+            failures.push(`${label} sel=${sel} at=${at.lon} → ${String(got)}（選んでいないとき ${String(none)}）`);
+          }
+          const top = topFilled(buildCommittedFeatures(root, time, sel, control), at);
+          if (top !== (got === null ? null : String(got))) {
+            failures.push(`${label} sel=${String(sel)} at=${at.lon} 当たり ${String(got)} / 塗った一番上 ${String(top)}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  // 審査の低 1: 集約地物の下位領域が全部表示条件で隠れていると、選んだ集約地物は「開いている」の
+  // ではなく描かれる下位領域が無いので、自分の形で塗って描き、押せば当たる。
+  it('下位領域が全部表示条件で隠れている集約地物を選ぶと、塗って描き、押せば当たる', () => {
+    const { root, agg, a, b } = twoLevel();
+    let filter = setIndividualHidden(DEFAULT_FILTER_STATE, a, true);
+    filter = setIndividualHidden(filter, b, true);
+    const hit = liveHitTestAt(
+      { root, time, displayControl: depth(1), filter, activeFeature: agg, toScreen, point: toScreen(IN_A) },
+      IN_A,
+    );
+    expect(hit.kind === HIT_KIND.FeatureBody ? hit.featureId : null).toBe(agg);
+    const drawn = buildCommittedFeatures(root, time, agg, depth(1), filter).find((f) => f.id === String(agg));
+    expect(drawn && activeColor(drawn.style, drawn.selected)).not.toBe('rgba(0, 0, 0, 0)');
+  });
+});
+
 // --- A6: ハンドルが描かれていない局面では、頂点も辺中点も掴ませない ---------------
 //
 // 増分 5 の手直し A6 / GPT #2 / バグ狩り #15。ハンドルを描く条件は「鍵が開いていて、
@@ -1772,5 +2096,6 @@ function afterEachClearCaches(): void {
   afterEach(() => {
     clearFilteredDisplayCache();
     clearDisplayResolutionCache();
+    clearCommittedFeaturesCache();
   });
 }

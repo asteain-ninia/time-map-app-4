@@ -44,7 +44,6 @@ import { getCalendar } from '../domain/time/calendar';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import { createGeoParams } from '../domain/geo/geo-params';
 import type { AddSnapshot } from '../domain/add/index';
 import type { UiSettings } from '../domain/persistence/index';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
@@ -66,7 +65,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,
@@ -1353,7 +1351,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
   // 取り消しは構築時の根をそのまま戻す（全体差し替えの命令）。
   it('keeps the destination aggregate of a moved child alive, and undo restores the root identity', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'Q');
-    const b = leafTile('b', 10, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
     const at = timePointYear(1000);
     const root: DomainRoot = {
       ...emptyProject(),

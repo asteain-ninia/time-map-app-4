@@ -157,6 +157,8 @@ export default defineConfig({
       // U20 shell layout / mode toggle / view-only disabling / drag / tooltip /
       // overlay layering, etc.
       'src/ui/**/*.test.tsx',
+      // マニュアルの見本の生成器（manual/tools）: 定義の検査・組み立て・形の検査。node で走る。
+      'manual/tools/**/*.test.ts',
     ],
     // Pin the fast-check seed once for the whole suite so property tests are
     // reproducible (no flaky green/red across runs); see src/test-setup.ts.

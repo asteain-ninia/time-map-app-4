@@ -1,0 +1,95 @@
+{
+  "id": "15-berlin",
+  "title": "西ベルリンとドイツの再統一（1949〜1990 年）",
+  "projectName": "見本 15 西ベルリンとドイツの再統一",
+  "timeline": { "min": 1945, "max": 2000 },
+  "zoomMax": 1000,
+  "sources": { "states": "ne_10m_admin_1_states_provinces", "wall": "berlin_wall_1989" },
+  "features": [
+    {
+      "kind": "area",
+      "id": "frg",
+      "name": "ドイツ連邦共和国",
+      "kindLabel": "連邦共和国",
+      "from": 1949,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": ["DE-SH", "DE-HH", "DE-NI", "DE-HB", "DE-NW", "DE-HE", "DE-RP", "DE-BW", "DE-BY"] } }]
+    },
+    {
+      "kind": "area",
+      "id": "gdr",
+      "name": "ドイツ民主共和国",
+      "kindLabel": "共和国",
+      "from": 1949,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": ["DE-BB", "DE-MV", "DE-SN", "DE-ST", "DE-TH", "DE-BE"] } }]
+    },
+    {
+      "kind": "area",
+      "id": "saar",
+      "name": "ザール保護領",
+      "kindLabel": "保護領",
+      "from": 1949,
+      "parts": [{ "source": "states", "where": { "iso_3166_2": "DE-SL" } }]
+    },
+    {
+      "kind": "line",
+      "id": "wall",
+      "name": "ベルリンの壁",
+      "kindLabel": "壁",
+      "from": 1961,
+      "parts": [{ "source": "wall", "where": { "name": "berlin-wall" } }]
+    }
+  ],
+  "references": [
+    {
+      "claim": "ドイツ連邦共和国は 1949 年 5 月 23 日、ドイツ民主共和国は 1949 年 10 月 7 日にできた",
+      "source": "Wikipedia 英語版「German reunification」: \"combined to form the FRG, i.e., West Germany, on 23 May 1949.\"、\"was established in the Soviet zone on 7 October 1949.\"",
+      "url": "https://en.wikipedia.org/wiki/German_reunification"
+    },
+    {
+      "claim": "1990 年 10 月 3 日に東ドイツは 5 つの州として連邦共和国に加わり、同じ日に東西のベルリンが 1 つの市になった",
+      "source": "Wikipedia 英語版「German reunification」: \"culminated on 3 October 1990 with the dissolution of the German Democratic Republic\"、\"East Germany joined the Federal Republic as the five Länder (states)\"、\"On the same date, East and West Berlin were also reunified into a single city\"",
+      "url": "https://en.wikipedia.org/wiki/German_reunification"
+    },
+    {
+      "claim": "西ベルリンは 1948 年から 1990 年まで。法の上では西ドイツの一部ではなく、西側の連合国の占領下にあった。面積は 479.9 km²。飛び地が 12 あった",
+      "source": "Wikipedia 英語版「West Berlin」: \"comprised the western part of Berlin from 1948 until 1990\"、\"Soon, Soviet-occupied Berlin and western-occupied Berlin had separate city administrations.\"、\"was de jure not part of West Germany, lacked any sovereignty, and was under military occupation\"、\"West Berlin was formally controlled by the Western Allies.\"、面積 \"479.9 km2 (185.3 sq mi)\"、\"Five of the larger of West Berlin's originally twelve exclaves\"",
+      "url": "https://en.wikipedia.org/wiki/West_Berlin"
+    },
+    {
+      "claim": "西シュターケンは 1951 年 2 月 1 日から東ドイツが治めた",
+      "source": "Wikipedia 英語版「West Berlin」: \"On 1 February 1951, East German Volkspolizei surprised the people of western Staaken by occupying the area.\"",
+      "url": "https://en.wikipedia.org/wiki/West_Berlin"
+    },
+    {
+      "claim": "ベルリンの壁は 1961 年 8 月 13 日から 1989 年 11 月 9 日まで西ベルリンを囲んだ。取り壊しは 1990 年 6 月 13 日から。西ベルリンのまわりの長さは 155 km（東ベルリンとの間 43.1 km、東ドイツとの間 111.9 km）",
+      "source": "Wikipedia 英語版「Berlin Wall」: \"encircled West Berlin from 1961 to 1989\"、建設 \"13 August 1961\"、\"full demolition of the Wall beginning on 13 June 1990 and concluding in 1994\"、\"Border length around West Berlin: 155 km (96 mi)\"、\"Border length between West and East Berlin: 43.1 km (26.8 mi)\"、\"Border length between West Berlin and East Germany: 111.9 km (69.5 mi)\"",
+      "url": "https://en.wikipedia.org/wiki/Berlin_Wall"
+    },
+    {
+      "claim": "アムト・ノイハウス（エルベ川の右岸）は 1945 年にメクレンブルクに入って東ドイツの一部になり、1993 年 6 月 30 日にニーダーザクセンへ移った。同じ条約で、ブレッケデの北岸の地区とニーンドルフも移った",
+      "source": "Wikipedia 英語版「Amt Neuhaus」: \"annexed to Mecklenburg and thus became a part of the Soviet Occupation Zone\"、\"due to lying on the right bank of the Elbe River\"、\"the area became part of the eastern German Democratic Republic in 1949\"、\"agreed to separate Amt Neuhaus from Mecklenburg-Vorpommern on 30 June 1993, when it was annexed to Lower Saxony\"、\"the north-Elbian suburbs of the otherwise south-Elbian city of Bleckede\"",
+      "url": "https://en.wikipedia.org/wiki/Amt_Neuhaus"
+    },
+    {
+      "claim": "ザールは 1947 年に保護領として憲法を持ち、1949 年までに市町村の出入りがあった。保護領の範囲は今のザールラント州にあたる。1957 年 1 月 1 日に連邦共和国に加わった",
+      "source": "Wikipedia 英語版「Saar Protectorate」: \"On 15 December 1947 the Saar was constituted by its constitution as the Saarland\"、\"61 municipalities returned to Germany\"、\"13 other municipalities were ceded to the Saar Protectorate between 8 June 1947 and 1949\"、\"followed by one further Palatine municipality incorporated into the Saar in the latter year\"、\"Geographically, the post–World War II protectorate corresponded to the current German state of Saarland.\"、\"so Saarland did on 1 January 1957\"",
+      "url": "https://en.wikipedia.org/wiki/Saar_Protectorate"
+    },
+    {
+      "claim": "壁の線と西ベルリンの外周の元",
+      "source": "Geoportal Berlin / Verlauf der Berliner Mauer 1989（WFS「berlinermauer」の層 a_grenzmauer と c_politischegrenze。Datenlizenz Deutschland – Zero – Version 2.0）。1989 年 4 月 25 日の航空写真から手で描いた地図（gdi.berlin.de の説明書）",
+      "url": "https://gdi.berlin.de/services/wfs/berlinermauer"
+    }
+  ],
+  "notes": [
+    "東西ドイツとザールの形は、Natural Earth v5.1.2 の 10m の州の単位を合わせた物（同じ層なので境の頂点を共有する）。東ドイツは、ブランデンブルク・メクレンブルク＝フォアポンメルン・ザクセン・ザクセン＝アンハルト・テューリンゲン・ベルリンの和。",
+    "Natural Earth の州の単位は、アムト・ノイハウス（エルベ川の右岸）を今もメクレンブルク＝フォアポンメルンに入れている（ノイハウス・シュターペル・ズムテ・トリップカウ・ハールの点がメクレンブルク＝フォアポンメルンの面に入ることを確かめた）。今の州の境としては古いが、1949〜1990 年の東西の境としては合っている。ほかに 1990 年より後に東西の州の間で動いた所が無いかは要確認。",
+    "エルベ川の区間の東西の境は、東ドイツが川の中央、西ドイツが右岸と主張していた（出典は未確認）。Natural Earth の線はおよそ川に沿うだけで、どちらの主張かは決めていない。",
+    "西ベルリンは録画で 1949 年に穴あけで作る。点は、ベルリン州の 1989 年の壁の位置（境の壁と、壁から離れた所の政治上の境）から作った外周を 150 m の許容で間引いた 129 点（clicks.json）。面積は約 476.5 km²（出典の 479.9 km² より 0.7% 小さい）。外周は 1989 年の位置なので、1951 年に東ドイツが治め始めた西シュターケンは入らない（1949〜1950 年の西ベルリンより少し小さい）。シュタインシュテュッケンなどの飛び地は描かない。",
+    "東ベルリンは東ドイツの面に入れたまま（法の上では四か国の占領下の地区だった）。",
+    "ベルリンの壁は線情報で、西ベルリンの外周を 10 m の許容で間引いた 569 点。線は同じ点を 2 回通れないので、北の端の 1 か所で輪を開いた。1961 年からで、録画で 1990 年に終わらせる（壁が開いたのは 1989 年 11 月、取り壊しは 1990 年 6 月から）。",
+    "ザール保護領は 1949 年から置いた（1949 年の市町村の出入りの後の範囲が、今のザールラント州とほぼ同じとされる）。録画で 1957 年に連邦共和国と結ぶ。",
+    "連邦共和国の西の国境が 1949 年から今まで同じかは確かめていない（要確認）。1949 年にオランダが管理し始め、1963 年に戻った小さな地域（セルフカント・エルテンなど）があったはずで、Natural Earth の今の形ではそれらが連邦共和国の面に入っている。出典は未確認。",
+    "隣の国（デンマーク・オランダ・ポーランドなど）は置かない。この間に形が同じだったかを見ていない（ポーランドは 1945 年以後同じ見込み）。"
+  ]
+}

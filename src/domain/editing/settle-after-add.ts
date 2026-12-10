@@ -24,15 +24,14 @@
 //   3. 上位領域が「形を持ったまま子を持つ」末端の年は、集約地物 ＋ 直轄領に作り替える（直轄領は 1 つの id を
 //      使い回す）。形が解けない・面積が保てないときは作り替えない（そのまま。開き直すと修復を聞かれる）。
 //   4. 上位領域の子の並びを年ごとに揃える（居候の集約地物は先に自分の系列へ起こす）。
-//   5. 上位領域が居なくなる年からは、足した面を最上位にする（足した面は終わりなく続くので、終わりのある
-//      上位領域の下に描くと、その後の年に居ない上位領域を指したままになる。所属変更の確定の手順 4 と同じ
-//      1 本。「○年に終わったことにする」で下位領域がその年から最上位になる B139 と同じ扱い）。
+//   上位領域が居なくなる年も、足した面の所属は上位領域のまま書く。その年は読む側で最上位と読み
+//   （`hierarchy/effective-parent.ts`）、上位領域が戻る年からまたその下位領域と読む（B191。所有者の答え
+//   2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { resolveAt, type AnchorEntry } from '../anchor-series';
 import {
   cutSeries,
-  detachWhereParentAbsent,
   featurePresence,
   type TimeInterval,
 } from '../affiliation/interval-edit';
@@ -48,7 +47,7 @@ import {
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import { isMultiPolygonEmpty, quantizedEqual, type GeoMultiPolygon } from '../geometry/index';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { asRingId, asVertexId, type FeatureId } from '../ids';
+import { asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   buildDirectDomainShape,
@@ -64,6 +63,7 @@ import {
   materializeDirectDomainOverTime,
   splitHistoryAt,
 } from '../promotion/materialize-over-time';
+import { shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
 import { commonPartsAcrossSeam, shapeKeepsArea, subtractAcrossSeam } from '../promotion/subtract-across-seam';
 import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
@@ -351,6 +351,12 @@ function carveDirectDomains(
   };
   let changed = false;
   const histories: FeatureHistory[] = [];
+  /**
+   * 直轄領ごとの、削りで新しく採番した頂点と、削りで引かなくなった頂点（どちらも、新しい面の辺の途中に乗るものを
+   * あとで新しい面にも入れる。`shareDirectDomainCrossings`）。
+   */
+  const mintedOf = new Map<FeatureId, ReadonlySet<VertexId>>();
+  const releasedOf = new Map<FeatureId, Map<VertexId, Vertex>>();
   for (const original of root.histories) {
     if (!isOwnDirectDomain(original)) {
       histories.push(original);
@@ -384,6 +390,19 @@ function carveDirectDomains(
       }
       mintedEarlier.push(...outcome.minted);
       const snapshot = entry.anchor.snapshot;
+      const kept = new Set(outcome.shape.rings.flatMap((ring) => ring.vertexIds));
+      const released = releasedOf.get(ddId) ?? new Map<VertexId, Vertex>();
+      for (const f of snapshot.features) {
+        if (f.id !== ddId || f.kind !== FEATURE_KIND.Leaf) continue;
+        for (const ring of f.shape.rings) {
+          for (const id of ring.vertexIds) {
+            if (kept.has(id) || released.has(id)) continue;
+            const body = getVertex(snapshot.vertices, id);
+            if (body !== undefined) released.set(id, body);
+          }
+        }
+      }
+      releasedOf.set(ddId, released);
       const features = snapshot.features.map((f) =>
         f.id === ddId && f.kind === FEATURE_KIND.Leaf
           ? createLeafFeature(f.id, f.attributes, f.color, outcome.shape, commonOptionalOf(f))
@@ -407,8 +426,20 @@ function carveDirectDomains(
     const series = cutSeries({ entries }, ddId, cuts, calendar);
     // 全部の年で覆い尽くされたら、直轄領の系列ごと無くす（空の系列は持てない）。
     if (series.entries.length > 0) histories.push({ featureId: ddId, series });
+    mintedOf.set(ddId, new Set(mintedEarlier.map((v) => v.id)));
   }
-  return changed ? { ...root, histories } : root;
+  if (!changed) return root;
+  // 削りで新しく採番した頂点（直轄領の辺と、はみ出した新しい面の辺の交点）を、新しい面の辺にも入れる（B324 の C-1。
+  // 1 人目の直轄領を作る `materializeDirectDomainOverTime` と同じ 1 本）。削りで直轄領が引かなくなった頂点のうち、
+  // 兄弟の下位領域がまだ引いていて新しい面の辺の途中に乗るもの（前に入れた交点）も、新しい面に入れる。
+  let carved: DomainProject = { ...root, histories };
+  for (const [ddId, minted] of mintedOf) {
+    carved = shareDirectDomainCrossings(carved, ddId, minted, calendar, {
+      vertices: [...(releasedOf.get(ddId)?.values() ?? [])],
+      into: childId,
+    });
+  }
+  return carved;
 }
 
 /**
@@ -483,13 +514,7 @@ export function settleParentAfterAdd(
   if (featureAt(current, parentId, at, calendar)?.kind === FEATURE_KIND.Aggregate) {
     current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
   }
-  // 5. 上位領域が居ない年は最上位。
-  const detached = detachWhereParentAbsent(current.histories, [childId], calendar);
-  if (detached !== current.histories) {
-    current = { ...current, histories: detached };
-    if (featureAt(current, parentId, at, calendar)?.kind === FEATURE_KIND.Aggregate) {
-      current = syncAggregateChildrenAfterAdd(current, parentId, calendar);
-    }
-  }
+  // 上位領域が存在しない年も、新しい面の所属は上位領域のまま書く（その年は読む側で最上位と読む。B191。所有者の
+  // 答え 2026-12-10「錨は増やさない」）。上位領域が戻る年の記録の子の並びには、手順 4 の揃えで載る。
   return current;
 }

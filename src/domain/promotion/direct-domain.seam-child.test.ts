@@ -15,14 +15,13 @@ import { buildAffiliationProposal } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type LeafFeature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { alignMultiPolygon, wrapLonDeg } from '../geo/index';
 import { intersection, isOk, type GeoMultiPolygon, type GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { checkConsistency } from '../persistence/consistency';
+import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
 import { applyRepair, REPAIR_OPTION } from '../persistence/repair';
 import type { DomainProject } from '../persistence/serialize';
 import { RING_KIND, createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
@@ -326,7 +325,6 @@ describe('B108 読み込みの修復', () => {
       })),
       settings: {
         calendarId: 'gregorian',
-        geo: createGeoParams(40000, 0.0034),
         gridSpacingDeg: 10,
         snapDistancePx: 50,
         autoColorDefault: true,
@@ -341,6 +339,9 @@ describe('B108 読み込みの修復', () => {
     const repaired = applyRepair(root, target, REPAIR_OPTION.MaterializeDirectDomain, CAL);
     expect(repaired).not.toBe(root);
     expect(checkConsistency(repaired, CAL).inconsistencies).toEqual([]);
+    // 直轄領が新しく振った交点（子が親からはみ出す所）は、子の辺にも入る（B324 の C-1。検出はデータ整合性チェックに
+    // まだつないでいないので、直接呼ぶ）。
+    expect(detectUnsharedSeamInconsistencies(repaired.histories, CAL)).toEqual([]);
     const dd = repaired.histories
       .flatMap((h) => h.series.entries.flatMap((e) => e.anchor.snapshot.features))
       .find((f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f))!;

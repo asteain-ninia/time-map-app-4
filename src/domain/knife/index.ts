@@ -33,6 +33,7 @@ export {
   smallerSide,
   largestPieceIndex,
   smallestPieceIndex,
+  pieceAreasKm2,
   splitsIntoManyPieces,
 } from './split-geometry';
 

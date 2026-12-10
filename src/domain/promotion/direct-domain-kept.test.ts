@@ -27,7 +27,6 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createIdGeneratorState } from '../id-generator';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
-import { createGeoParams } from '../geo/geo-params';
 import type { DomainProject } from '../persistence/serialize';
 import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
 import {
@@ -51,7 +50,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

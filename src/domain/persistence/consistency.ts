@@ -7,7 +7,9 @@
 //   (a) MissingVertexReference — a feature/ring references a vertex id absent
 //       from its snapshot's vertex store.
 //   (b) TreeTopology           — parent cycle / dangling parent / top-level flag
-//       mismatch (delegated to U08 validateHierarchy, cycle-safe 教訓5.28).
+//       mismatch (delegated to U08 validateHierarchy, cycle-safe 教訓5.28). その年に
+//       存在しない上位領域を指す記録は、その年は最上位と読むので言わない（B191。
+//       detectTreeTopology）。
 //   (c) ShapePreservation      — an aggregate carries a shape, or a leaf carries
 //       none (declared-kind vs payload). [Schema makes the worst form
 //       unrepresentable; this catches a leaf with an EMPTY shape, which is a
@@ -33,7 +35,7 @@
 //
 // Pure & framework-free.
 
-import { FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { assertNever } from '../assert-never';
 import type { AnchorSnapshot } from '../anchor';
 import type { Calendar } from '../time/calendar';
@@ -54,6 +56,10 @@ import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { resolveAt } from '../anchor-series';
 import { guestIdsOf } from '../affiliation/own-series';
+import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
+import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from './consistency-seams';
+
+export { UNSHARED_SEAM_DETAIL };
 
 // --- inconsistency kinds (FR-106 7 種) --------------------------------------
 
@@ -126,6 +132,14 @@ export const INCONSISTENCY = {
    * 検出は {@link detectRecordsOutsideOwnSeries}。
    */
   RecordOutsideOwnSeries: 'record-outside-own-series',
+  /**
+   * 隣り合う面情報どうし（線情報どうし）が、見た目には境を共有しているのに共有頂点でつながっていない
+   * （座標が同じで id が違う頂点・T 字の継ぎ目）。片方の境を動かすと裂ける。地物の組と形ごとに 1 件で、
+   * `atTime` は最初に見つかった年。どの形かは `detail`（{@link UNSHARED_SEAM_DETAIL}）。検出は
+   * {@link detectUnsharedSeamInconsistencies}（**`checkConsistency` にはまだ入れていない**）。直し方は
+   * 「そのまま残す」だけ（知らせるだけ）。
+   */
+  UnsharedSeam: 'unshared-seam',
 } as const;
 
 export type InconsistencyKind = (typeof INCONSISTENCY)[keyof typeof INCONSISTENCY];
@@ -207,8 +221,29 @@ function detectMissingVertices(scopes: readonly SnapshotScope[], atTime: TimePoi
 
 // --- (b) tree topology (delegated to U08) -----------------------------------
 
-function detectTreeTopology(features: readonly Feature[], atTime: TimePoint): Inconsistency[] {
-  const result = validateHierarchy(features, { flagEmptyAggregates: false });
+/**
+ * **上位領域がその年に存在しない直轄領**の `detail`（B191 の計画の D7・注 4）。直轄領は上位領域の土地の残りなので、
+ * 上位領域が存在しない年には存在しない。修復の画面の文（`ui/file-ops/repair-flow.ts`）と修復の選択肢
+ * （`repair.ts`）が同じ値で引く。
+ */
+export const HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT = 'direct-domain-parent-absent';
+
+/**
+ * (b) の階層の検査。年の断面に居ない上位領域を指す記録は、**読む側でその年は最上位と読む**ので食い違いと言わない
+ * （B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む」。読み方は
+ * `hierarchy/effective-parent.ts`）。言うのは次の 2 つだけ。
+ * - 指す上位領域が**どの年にも存在しない**（`everPresent` に無い）: 本当に壊れた参照（`dangling-parent`）。判定は
+ *   断面の検査（`hierarchy/validate.ts` の `checkDanglingParents`）に `everPresent` を渡して行う。所属変更の確定の前の
+ *   検査と削除の判定も同じ 1 本を通る（教訓 §5.44）。
+ * - 上位領域がその年に存在しない、印のある直轄領: {@link HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT}（読み込みの検査
+ *   だけが言う。直轄領は上位領域の土地の残りなので、上位領域が存在しない年には存在しない）。
+ */
+function detectTreeTopology(
+  features: readonly Feature[],
+  atTime: TimePoint,
+  everPresent: ReadonlySet<FeatureId>,
+): Inconsistency[] {
+  const result = validateHierarchy(features, { flagEmptyAggregates: false, presentInSomeYear: everPresent });
   const out: Inconsistency[] = [];
   for (const v of result.violations) {
     // Only topology kinds here; aggregate-shape is handled by (e).
@@ -226,7 +261,34 @@ function detectTreeTopology(features: readonly Feature[], atTime: TimePoint): In
       detail: v.kind,
     });
   }
+  out.push(...detectDirectDomainsParentAbsent(features, atTime, everPresent));
   out.push(...detectPointLineParents(features, atTime));
+  return out;
+}
+
+/**
+ * 上位領域がその年の断面に居ない（どこかの年には存在する）、印のある直轄領。どの年にも存在しない上位領域を指す
+ * 直轄領は `dangling-parent` として先に言うので、ここでは言わない。
+ */
+function detectDirectDomainsParentAbsent(
+  features: readonly Feature[],
+  atTime: TimePoint,
+  everPresent: ReadonlySet<FeatureId>,
+): Inconsistency[] {
+  let present: Set<FeatureId> | undefined;
+  const out: Inconsistency[] = [];
+  for (const f of features) {
+    if (!isDirectDomainLeaf(f) || f.parentId === undefined || !everPresent.has(f.parentId)) continue;
+    present ??= new Set(features.map((x) => x.id));
+    if (present.has(f.parentId)) continue;
+    out.push({
+      kind: INCONSISTENCY.TreeTopology,
+      featureIds: [f.id],
+      featureNames: namesOf(features, [f.id]),
+      atTime,
+      detail: HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
+    });
+  }
   return out;
 }
 
@@ -1077,6 +1139,7 @@ function checkTimeSlice(
   atTime: TimePoint,
   calendar: Calendar,
   memo: SweepMemo | undefined,
+  everPresent: ReadonlySet<FeatureId>,
 ): Inconsistency[] {
   const features: Feature[] = [];
   const allVertices: Vertex[] = [];
@@ -1112,7 +1175,7 @@ function checkTimeSlice(
 
   return [
     ...detectMissingVertices(scopes, atTime),
-    ...detectTreeTopology(features, atTime),
+    ...detectTreeTopology(features, atTime, everPresent),
     ...detectShapePreservation(features, atTime),
     ...ringHierarchyInconsistenciesFrom(geometry.ringViolations, features, atTime),
     ...terminalExclusionsFrom(geometry.overlaps, features, atTime),
@@ -1135,6 +1198,7 @@ export function checkHierarchyOverTime(
   calendar: Calendar,
 ): Inconsistency[] {
   const out: Inconsistency[] = [];
+  const everPresent = featureIdsInAnyAnchor(histories);
   for (const atTime of distinctAnchorTimes(histories, calendar)) {
     const features: Feature[] = [];
     for (const h of histories) {
@@ -1142,7 +1206,7 @@ export function checkHierarchyOverTime(
       if (res.kind !== 'present') continue;
       for (const f of res.entry.anchor.snapshot.features) features.push(f);
     }
-    out.push(...detectTreeTopology(features, atTime));
+    out.push(...detectTreeTopology(features, atTime, everPresent));
     out.push(...detectShapePreservation(features, atTime));
   }
   return out;
@@ -1277,11 +1341,37 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   // いないので、覚え書きを持たない (形の鍵を作るぶんだけ損になる)。
   const times = distinctAnchorTimes(project.histories, calendar);
   const memo = times.length > 1 ? createSweepMemo() : undefined;
+  const everPresent = featureIdsInAnyAnchor(project.histories);
   for (const atTime of times) {
-    inconsistencies.push(...checkTimeSlice(project.histories, atTime, calendar, memo));
+    inconsistencies.push(...checkTimeSlice(project.histories, atTime, calendar, memo, everPresent));
   }
 
   return { ok: inconsistencies.length === 0, inconsistencies };
+}
+
+// --- 共有頂点でつながっていない境 ------------------------------------------------
+
+/**
+ * 共有頂点でつながっていない境（座標が同じで id が違う頂点・T 字の継ぎ目）を、地物の組と形ごとに 1 件ずつ
+ * 返す。時刻の切り方は読み込みの検査と同じ（`distinctAnchorTimes`）。検出の本体は `consistency-seams.ts`。
+ *
+ * **`checkConsistency` にはまだ入れていない。** 単体の組み立て（`deletion/fixtures.ts` の `leafTile`・`shareCorners`
+ * など）と E2E の合成データ（`ui/e2e/synthetic-project.ts`）は隣と角を共有する形にしてある。入れると赤になる
+ * 既存の単体は、アプリの確定が残す形（穴あけの B281、B198 の残り、直轄領を作る確定など）を確かめるもの、
+ * 共有していない境をわざと入力にするもの、実データ（`derle-world-full-2026-08-16.gimoza` などの経度 ±180 の
+ * T 字 1 組）を開くもので、16 ファイル・67 件（2026-12-11 に数えた）。入れる段階は進め役が決める。純粋。
+ */
+export function detectUnsharedSeamInconsistencies(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+): Inconsistency[] {
+  return detectUnsharedSeams(histories, distinctAnchorTimes(histories, calendar), calendar).map((seam) => ({
+    kind: INCONSISTENCY.UnsharedSeam,
+    featureIds: seam.featureIds,
+    featureNames: seam.featureNames,
+    atTime: seam.atTime,
+    detail: seam.detail,
+  }));
 }
 
 // --- 記録の置き場（B58） ------------------------------------------------------
@@ -1311,4 +1401,12 @@ export function detectRecordsOutsideOwnSeries(histories: readonly FeatureHistory
     });
   }
   return out;
+}
+
+/**
+ * ほかの地物の歴史の錨の中に記録がある地物（{@link detectRecordsOutsideOwnSeries} の行の居候）の数。同じ地物が
+ * 2 つの系列に居ても 1 と数える。開く流れが、揃えずに開いた件数を言うのに使う。純粋。
+ */
+export function countFeaturesOutsideOwnSeries(histories: readonly FeatureHistory[]): number {
+  return new Set<FeatureId>(detectRecordsOutsideOwnSeries(histories).flatMap((inc) => inc.featureIds.slice(1))).size;
 }

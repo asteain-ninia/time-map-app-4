@@ -23,7 +23,7 @@
 //     key for every by-id edit; see validateSeries / indexOfAnchor below).
 
 import { createAnchor, type Anchor, type AnchorSnapshot } from './anchor';
-import { asAnchorId, idToString, type AnchorId } from './ids';
+import { asAnchorId, idToString, type AnchorId, type FeatureId } from './ids';
 import type { Calendar } from './time/calendar';
 import type { TimePoint } from './time/time-point';
 import { compare, compareNormalized, normalize, type Normalized } from './time/normalized';
@@ -145,10 +145,28 @@ export type RejectReason =
    */
   | { readonly code: 'invalidTime'; readonly error: TimeValidationError }
   /**
-   * 終わらせた集約地物の終わりを外す・後ろへ延ばしたが、延ばした期間に戻せる下位領域が 1 件も居ない
-   * （下位領域の無い集約地物は作れない。バグ狩り 2026-11-08-5 の 1-1、`interval-edit.ts`）。
+   * 集約地物の存続期間を延ばした期間のうち、下位領域の居ない区間を末端地物にしようとしたが、写す形（隣の年の
+   * 下位領域を合わせた形）が作れない（B74。`affiliation/aggregate-leaf-period.ts`）。
    */
-  | { readonly code: 'noChildrenToRestore' };
+  | { readonly code: 'leafPeriodShapeUnresolved' }
+  /**
+   * 集約地物の開始年を前へ動かした期間のうち、下位領域の居ない区間を末端地物にしようとしたが、写す形の元になる
+   * 後の下位領域（`featureIds`）がその区間にすでに地物として居る（写すと自分の下位領域とそっくり重なる。B74 の
+   * 質問 b、README の B-2 の仮決定 4）。
+   */
+  | { readonly code: 'leafPeriodChildrenPresent'; readonly featureIds: readonly FeatureId[] }
+  /**
+   * 集約地物の終わりを外す・後ろへ延ばした期間のうち、下位領域を戻した後に残る下位領域の居ない区間を末端地物に
+   * しようとしたが、写す形の元になる元の下位領域（`featureIds`）が、その区間にほかの上位領域の下や最上位としてまだ
+   * 居る（B74。始まりの側と同じく断る。進め役の決定 2026-12-11）。
+   */
+  | { readonly code: 'leafPeriodFormerChildrenPresent'; readonly featureIds: readonly FeatureId[] }
+  /**
+   * 存続期間の編集で、集約地物の歴史の錨が、同じ地物が集約地物ではなかった年（末端地物の期間・居なかった年）へ広がり、
+   * そこに下位領域が居ない（B74 の直し残し 6-d。`affiliation/interval-edit.ts` の `editFeatureInterval`）。`from` は、
+   * 下位領域の無い集約地物になる最初の年。
+   */
+  | { readonly code: 'aggregateWithoutChildren'; readonly from: TimePoint };
 
 /** Outcome of a mutating operation: a new series, or a rejection reason. */
 export type SeriesResult =
