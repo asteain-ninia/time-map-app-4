@@ -20,7 +20,6 @@
 // this module carries only the file-operation session state around it.
 
 import { PRESET_BASEMAP_ID, FULL_WORLD_META } from '../../domain/basemap/preset';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import type { DomainProject, ProjectSettings } from '../../domain/persistence/index';
 import type { RestoredFrom } from '../../shell/ipc/contract';
 import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
@@ -259,10 +258,12 @@ export function needsSaveAs(context: SaveContext): boolean {
   return context.savePath === null;
 }
 
-/** Default project settings for a brand-new empty project (FR-03 / spec §D). */
+/**
+ * Default project settings for a brand-new empty project (FR-03 / spec §D). 測地の値（赤道長・
+ * 扁平率）の既定はここに無い ―― `DEFAULT_PROJECT_SETTINGS` の 1 か所だけ（現状.md の B326）。
+ */
 const NEW_PROJECT_SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
-  geo: createGeoParams(40000, 0.0034),
   gridSpacingDeg: 10,
   snapDistancePx: 50,
   autoColorDefault: true,

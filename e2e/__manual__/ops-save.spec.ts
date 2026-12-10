@@ -12,6 +12,10 @@
 //   検査（録画の後）: 開いたファイル（上書き保存した物）と、名前を付けて保存したファイルを読み直し、どちらも
 //         チェコの種別が 1949 年は元のまま・1950 年は打ったとおりで、データ整合性チェックの食い違いが 0。
 
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename } from 'node:path';
+
 import { expect } from '@playwright/test';
 
 import { OVERWRITE_STRINGS } from '../../src/ui/file-ops/strings';
@@ -22,7 +26,6 @@ import { expectSampleFileClean, featuresAtYear, readProjectFile, readSavedSample
 import { propertyField } from './edit-steps';
 import { saveAsFromMenu, unlockEditing, yearText } from './steps';
 import { verifySampleBytes } from '../../manual/tools/verify';
-import { readFileSync } from 'node:fs';
 
 const IN_CZECH = { lon: 15.5, lat: 49.8 } as const;
 const OLD_KIND = '国';
@@ -66,6 +69,10 @@ recordScenario('ops-save', {
     const board = page.getByTestId('overwrite-dialog');
     await expect(board).toBeVisible();
     await expect(page.getByTestId('overwrite-body')).toHaveText(OVERWRITE_STRINGS.body(OPENED_FILE));
+    // 板は保存先の完全なパスを出す。利用者のフォルダの名前（短い名前の ~ も）が映っていないこと（recorder.ts の manualWorkRoot）。
+    const shownPath = page.getByTestId('overwrite-path');
+    await expect(shownPath).not.toContainText(basename(homedir()));
+    await expect(shownPath).not.toContainText('~');
     await ctx.pause(3000);
     await ctx.click(page.getByTestId('overwrite-confirm'), { label: '上書き保存する' });
     await expect(board).toHaveCount(0);

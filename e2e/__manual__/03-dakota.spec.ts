@@ -38,6 +38,7 @@ import { recordScenario } from './recorder';
 import {
   childIdsAtYear,
   expectSampleFileClean,
+  featureAtYear,
   featuresAtYear,
   openSample,
   publishSampleFiles,
@@ -83,13 +84,6 @@ const TRIPLE_TOLERANCE_DEG = 0.05;
  */
 const NORTH_AREA_RATIO = 0.478;
 const NORTH_AREA_TOLERANCE = 0.005;
-
-/** その年の地物（無ければ落とす）。 */
-function featureAt(project: DomainProject, year: number, id: string): Feature {
-  const found = featuresAtYear(project, year).find((f) => f.id === id);
-  if (found === undefined) throw new Error(`${yearText(year)}に ${id} が居ない`);
-  return found;
-}
 
 /** 面の輪ごとの頂点の id。 */
 function ringsOf(feature: Feature): string[][] {
@@ -282,27 +276,27 @@ recordScenario(SAMPLE_ID, {
       kind: f.kindLabel,
       parent: f.parentId === undefined ? undefined : String(f.parentId),
     });
-    expect(values(featureAt(saved, 1882, DAKOTA))).toEqual({ name: DAKOTA_NAME, kind: TERRITORY_KIND, parent: USA });
-    expect(values(featureAt(saved, SPLIT, DAKOTA))).toEqual({ name: SOUTH_NAME, kind: STATE_KIND, parent: USA });
+    expect(values(featureAtYear(saved, 1882, DAKOTA))).toEqual({ name: DAKOTA_NAME, kind: TERRITORY_KIND, parent: USA });
+    expect(values(featureAtYear(saved, SPLIT, DAKOTA))).toEqual({ name: SOUTH_NAME, kind: STATE_KIND, parent: USA });
     // 4. ノースダコタは 1889 年から、種別「州」、上位領域はアメリカ合衆国。
     const northSeries = saved.histories.find((h) => String(h.featureId) === north)?.series;
     expect(northSeries?.entries.map((e) => e.start.year), 'ノースダコタの錨の開始の年').toEqual([SPLIT]);
     expect(featuresAtYear(saved, BEFORE).map((f) => String(f.id))).not.toContain(north);
-    expect(values(featureAt(saved, SPLIT, north))).toEqual({ name: NORTH_NAME, kind: STATE_KIND, parent: USA });
+    expect(values(featureAtYear(saved, SPLIT, north))).toEqual({ name: NORTH_NAME, kind: STATE_KIND, parent: USA });
     // 5. 1889 年の合衆国の下位領域に、ノースダコタとサウスダコタがある。
     expect(childIdsAtYear(saved, SPLIT, USA)).toEqual([DAKOTA, MINNESOTA, MONTANA, WYOMING, north].sort());
     // 6. 南北の境: 南北の片は切り口の頂点を共有し、西の端はモンタナ、東の端はミネソタの輪にも入っている。
     const at = coordinatesAt(saved, SPLIT);
-    const northRings = ringsOf(featureAt(saved, SPLIT, north));
-    const southRings = ringsOf(featureAt(saved, SPLIT, DAKOTA));
+    const northRings = ringsOf(featureAtYear(saved, SPLIT, north));
+    const southRings = ringsOf(featureAtYear(saved, SPLIT, DAKOTA));
     const southIds = new Set(southRings.flat());
     const shared = [...new Set(northRings.flat())].filter((id) => southIds.has(id));
     expect(shared.length, '南北の片が共有する頂点').toBeGreaterThanOrEqual(2);
     const byLon = [...shared].sort((a, b) => at(a).lon - at(b).lon);
     const westEnd = byLon[0]!;
     const eastEnd = byLon[byLon.length - 1]!;
-    expect(ringsOf(featureAt(saved, SPLIT, MONTANA)).flat(), '切り口の西の端がモンタナの輪にある').toContain(westEnd);
-    expect(ringsOf(featureAt(saved, SPLIT, MINNESOTA)).flat(), '切り口の東の端がミネソタの輪にある').toContain(eastEnd);
+    expect(ringsOf(featureAtYear(saved, SPLIT, MONTANA)).flat(), '切り口の西の端がモンタナの輪にある').toContain(westEnd);
+    expect(ringsOf(featureAtYear(saved, SPLIT, MINNESOTA)).flat(), '切り口の東の端がミネソタの輪にある').toContain(eastEnd);
     const distance = (p: { lon: number; lat: number }, q: { lon: number; lat: number }) =>
       Math.hypot(p.lon - q.lon, p.lat - q.lat);
     expect(distance(at(westEnd), TRIPLE_WEST), '西の端と三つ角の距離（度）').toBeLessThan(TRIPLE_TOLERANCE_DEG);
@@ -313,9 +307,9 @@ recordScenario(SAMPLE_ID, {
       [MONTANA, westEnd],
       [MINNESOTA, eastEnd],
     ] as const) {
-      const after = ringsOf(featureAt(saved, SPLIT, id)).map((r) => r.filter((v) => v !== end));
+      const after = ringsOf(featureAtYear(saved, SPLIT, id)).map((r) => r.filter((v) => v !== end));
       expect(ringDigest(after, at), `${id} の形は切り口の端のほか 1888 年と同じ`).toBe(
-        ringDigest(ringsOf(featureAt(pristine, BEFORE, id)), before),
+        ringDigest(ringsOf(featureAtYear(pristine, BEFORE, id)), before),
       );
     }
     // 7. 北の片の面積は、南北の和のおよそ 49%。
@@ -326,7 +320,7 @@ recordScenario(SAMPLE_ID, {
     );
     // 8. 1888 年の姿は変わっていない（ダコタ準州は 1 つの面で、輪と頂点が始まりのファイルと同じ）。
     expect(yearDigest(saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, BEFORE));
-    expect(ringsOf(featureAt(saved, BEFORE, DAKOTA))).toHaveLength(1);
+    expect(ringsOf(featureAtYear(saved, BEFORE, DAKOTA))).toHaveLength(1);
   },
   // 通った回だけ、前後のファイルを manual/out/03-dakota.gimoza と 03-dakota-after.gimoza に写す。
   publish: (files) => {

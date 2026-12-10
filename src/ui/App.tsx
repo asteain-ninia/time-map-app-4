@@ -2785,17 +2785,18 @@ export function App(): JSX.Element {
     (entry: AnchorEntry): void => {
       const featureId = store.getState().selection.activeFeature;
       if (featureId === null) return;
-      setPendingRailAnchorDelete({
-        featureId,
-        entry,
-        description:
-          anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
-            buildDeleteAnchorIntent(featureId, entry.anchor.id),
-            entry.start,
-          ) ?? { cascaded: [], outcome: null },
-      });
+      const description: AnchorDeleteDescription = anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
+        buildDeleteAnchorIntent(featureId, entry.anchor.id),
+        entry.start,
+      ) ?? { cascaded: [], outcome: null };
+      // 消しても記録が変わらない歴史の錨は、板を開かずに断りの文を言う（素性欄の歴史の錨の表と同じ答え）。
+      if (description.refusal !== undefined) {
+        statusMessageStore.failure(description.refusal);
+        return;
+      }
+      setPendingRailAnchorDelete({ featureId, entry, description });
     },
-    [store],
+    [store, statusMessageStore],
   );
 
   const [pendingEndHere, setPendingEndHere] = useState<{
@@ -4456,7 +4457,12 @@ export function App(): JSX.Element {
       describeAnchorDelete: (intent, deletedStart) => {
         const root = store.getState().domain;
         const result = previewAnchorIntervalForRoot(root, intent);
-        if (!result.ok) return { cascaded: [], outcome: null };
+        if (!result.ok) {
+          // 消しても記録が変わらない歴史の錨は、板を開かずに確定と同じ断りの文を言う（B255 の残り）。
+          return result.reason.code === 'deleteChangesNothing'
+            ? { cascaded: [], outcome: null, refusal: intervalRejectionMessage(result.reason) }
+            : { cascaded: [], outcome: null };
+        }
         return {
           cascaded: cascadedImpactsOf(root, result.cascaded, featureNameOf),
           // 持ち主の載る錨が残らなければ確定は歴史ごと落とすので、その形は「どの年にも存在しなくなる」（H4）。

@@ -26,7 +26,6 @@ import { createLeafFeature, type LeafFeature } from '../domain/feature';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import { createGeoParams } from '../domain/geo/geo-params';
 import type { AddSnapshot } from '../domain/add/index';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -36,7 +35,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

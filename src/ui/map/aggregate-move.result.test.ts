@@ -11,7 +11,6 @@ import { PROCESS_STATUS, createEditProposal, type Resolution } from '../../domai
 import { buildSnapshot } from '../../domain/editing/edit-flow';
 import { moveVertexSet, planAggregateMove } from '../../domain/editing/move';
 import { createAggregateFeature, createLeafFeature, withLeafShape, type Feature } from '../../domain/feature';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -79,7 +78,6 @@ const project = (
   ],
   settings: {
     calendarId: 'gregorian',
-    geo: createGeoParams(40000, 0.0034),
     gridSpacingDeg: 10,
     snapDistancePx: 50,
     autoColorDefault: true,

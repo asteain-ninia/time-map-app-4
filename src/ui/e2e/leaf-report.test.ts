@@ -5,13 +5,14 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
 import { createLeafFeature } from '../../domain/feature';
-import { multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { createGeoParams } from '../../domain/geo/geo-params';
+import { multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex } from '../../domain/vertex';
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import { leafReport } from './leaf-report';
 
@@ -22,7 +23,6 @@ function project(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40075, 0),
       gridSpacingDeg: 10,
       snapDistancePx: 8,
       autoColorDefault: true,
@@ -150,7 +150,8 @@ describe('leafReport — E2E が表示と独立に地物を読む口', () => {
         ],
       ],
     ];
-    const geo = root.settings.geo;
+    // ui の節を持たない根なので、観測は設定の既定（画面と同じ値）で測る。
+    const geo = createGeoParams(DEFAULT_PROJECT_SETTINGS.equatorLengthKm, DEFAULT_PROJECT_SETTINGS.flattening);
     const expected = multiPolygonAreaKm2(rect(170, 179), geo) + multiPolygonAreaKm2(rect(-180, -170), geo);
 
     const r = leafReport(root, timePointYear(1000), { ids: ['band', 'child'] });

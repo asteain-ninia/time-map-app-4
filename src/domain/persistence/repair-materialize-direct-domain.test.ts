@@ -27,7 +27,6 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
-import { createGeoParams } from '../geo/geo-params';
 import { applyAddProposal } from '../editing/apply-proposal';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { projectsEqual } from './serialize';
@@ -42,7 +41,6 @@ function emptyProject(): DomainProject {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

@@ -443,7 +443,6 @@ export const RUNS_1004 = 400;
 
 export const PROJECT_SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
-  geo: createGeoParams(40075, 0),
   gridSpacingDeg: 1,
   snapDistancePx: 8,
   autoColorDefault: true,

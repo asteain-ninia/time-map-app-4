@@ -9,7 +9,6 @@ import { createAnchorEntry, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createEditProposal } from '../consistency/types';
 import { createAggregateFeature, createLeafFeature, referencedVertexIds, type Feature } from '../feature';
-import { createGeoParams } from '../geo/geo-params';
 import { asAnchorId, type VertexId } from '../ids';
 import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
@@ -70,7 +69,6 @@ function project(histories: readonly FeatureHistory[]): DomainProject {
     histories,
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

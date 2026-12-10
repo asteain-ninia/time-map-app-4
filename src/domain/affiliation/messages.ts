@@ -74,7 +74,26 @@ export function msgAffiliationLaterDirectDomain(
   name: string,
   operation: string = MSG_AFFILIATION_COMMAND_LABEL,
 ): string {
-  return `${year}の「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、${operation}を確定しませんでした。${year}へ行って、「${name}」とその下位領域にする地物の形を直すか、別の上位領域を選んでから、やり直してください。`;
+  return directDomainRefusal(year, name, operation);
+}
+
+/**
+ * **確定の年** の形から直轄領を作れない（{@link msgAffiliationLaterDirectDomain} と同じ断りで、作れない年が確定の年の
+ * とき）。確定の年は画面に出ている年なので、年を言わず「○年へ行って」とも言わない（B198 の (2)）。所属変更は確定の年の
+ * 形を提案の段が先に専用の文で断るので、この文になるのは主に結合（結果地物の置き場の形を確定で初めて見る）。
+ */
+export function msgAffiliationCommitYearDirectDomain(
+  name: string,
+  operation: string = MSG_AFFILIATION_COMMAND_LABEL,
+): string {
+  return directDomainRefusal(undefined, name, operation);
+}
+
+/** 上の 2 つの文の 1 本の型。`year` が無ければ確定の年の文（年と「○年へ行って」を言わない）。 */
+function directDomainRefusal(year: string | undefined, name: string, operation: string): string {
+  const where = year === undefined ? '' : `${year}の`;
+  const go = year === undefined ? '' : `${year}へ行って、`;
+  return `${where}「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、${operation}を確定しませんでした。${go}「${name}」とその下位領域にする地物の形を直すか、別の上位領域を選んでから、やり直してください。`;
 }
 
 /**

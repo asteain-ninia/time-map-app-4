@@ -28,7 +28,6 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
-import { createGeoParams } from '../../domain/geo/geo-params';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
 import {
   PROCESS_STATUS,
@@ -65,7 +64,6 @@ function emptyProject(): DomainRoot {
     histories: [],
     settings: {
       calendarId: 'gregorian',
-      geo: createGeoParams(40000, 0.0034),
       gridSpacingDeg: 10,
       snapDistancePx: 50,
       autoColorDefault: true,

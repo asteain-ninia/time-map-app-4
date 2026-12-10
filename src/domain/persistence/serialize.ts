@@ -41,7 +41,6 @@ import {
   createPointFeature,
   type Feature,
 } from '../feature';
-import { createGeoParams, type GeoParams } from '../geo/geo-params';
 import {
   asAnchorId,
   asFeatureId,
@@ -78,7 +77,6 @@ import {
   type PersistedCoordinate,
   type PersistedFeature,
   type PersistedFeatureHistory,
-  type PersistedGeoParams,
   type PersistedRing,
   type PersistedSettings,
   type PersistedShape,
@@ -90,10 +88,14 @@ import {
 
 // --- the in-memory domain project this unit round-trips ---------------------
 
-/** Settings as held in the domain (project + app scopes, FR-109 / FR-110). */
+/**
+ * Settings as held in the domain (project + app scopes, FR-109 / FR-110).
+ *
+ * 測地の値（赤道長・扁平率）はここに無い。置き場は {@link UiSettings} の `project` の 1 か所だけ
+ * （現状.md の B326）。
+ */
 export interface ProjectSettings {
   readonly calendarId: 'gregorian';
-  readonly geo: GeoParams;
   readonly gridSpacingDeg: number;
   readonly snapDistancePx: number;
   readonly autoColorDefault: boolean;
@@ -318,15 +320,10 @@ function serializeHistory(history: FeatureHistory): PersistedFeatureHistory {
   };
 }
 
-function serializeGeo(geo: GeoParams): PersistedGeoParams {
-  return { equatorKm: geo.equatorKm, flattening: geo.flattening };
-}
-
 function serializeSettings(settings: ProjectSettings): PersistedSettings {
   return {
     project: {
       calendarId: settings.calendarId,
-      geo: serializeGeo(settings.geo),
       gridSpacingDeg: settings.gridSpacingDeg,
       snapDistancePx: settings.snapDistancePx,
     },
@@ -570,14 +567,9 @@ function deserializeHistory(history: PersistedFeatureHistory): FeatureHistory {
   };
 }
 
-function deserializeGeo(geo: PersistedGeoParams): GeoParams {
-  return createGeoParams(geo.equatorKm, geo.flattening);
-}
-
 function deserializeSettings(settings: PersistedSettings): ProjectSettings {
   return {
     calendarId: settings.project.calendarId,
-    geo: deserializeGeo(settings.project.geo),
     gridSpacingDeg: settings.project.gridSpacingDeg,
     snapDistancePx: settings.project.snapDistancePx,
     autoColorDefault: settings.app.autoColorDefault,
@@ -765,8 +757,6 @@ function historiesEqual(a: FeatureHistory, b: FeatureHistory): boolean {
 function settingsEqual(a: ProjectSettings, b: ProjectSettings): boolean {
   return (
     a.calendarId === b.calendarId &&
-    a.geo.equatorKm === b.geo.equatorKm &&
-    a.geo.flattening === b.geo.flattening &&
     a.gridSpacingDeg === b.gridSpacingDeg &&
     a.snapDistancePx === b.snapDistancePx &&
     a.autoColorDefault === b.autoColorDefault

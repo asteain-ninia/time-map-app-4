@@ -10,8 +10,7 @@
 //   npm run e2e:manual -- e2e/__manual__/ops-basemap-still.spec.ts
 // 出力は `manual/dist/stills/ops-basemap.png`。
 
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
@@ -19,14 +18,14 @@ import { expect, test } from '@playwright/test';
 import { BASEMAP_STRINGS } from '../../src/ui/settings/strings';
 import { launchApp } from '../helpers';
 import { openOpsBase } from './ops';
-import { MANUAL_STILL_DIR } from './recorder';
+import { MANUAL_STILL_DIR, makeScenarioWorkDir } from './recorder';
 
 const STILL = 'ops-basemap.png';
 
 test('ops-basemap-still', async () => {
   const out = join(MANUAL_STILL_DIR, STILL);
   rmSync(out, { force: true });
-  const work = mkdtempSync(join(tmpdir(), 'gimoza-manual-'));
+  const work = makeScenarioWorkDir();
   const { app, page } = await launchApp({ extraArgs: ['--force-device-scale-factor=1'] });
   try {
     await openOpsBase(page, { workDir: work, savedPath: join(work, 'unused.gimoza') });

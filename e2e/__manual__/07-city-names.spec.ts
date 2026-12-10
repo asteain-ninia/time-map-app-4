@@ -29,7 +29,7 @@ import { propertyField } from './edit-steps';
 import { recordScenario, type ScenarioContext } from './recorder';
 import {
   expectSampleFileClean,
-  frameMap,
+  frameMapAt,
   openSample,
   publishSampleFiles,
   readSavedSample,
@@ -92,7 +92,8 @@ recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
     await openSample(page, files, { sampleId: SAMPLE_ID, year: FIRST });
-    await frameMap(page, VIEW_CENTER, VIEW_ZOOM);
+    // 地図を `VIEW_CENTER` に寄せ、縮尺を `VIEW_ZOOM` ほどにする（ホイールで寄り、引いて真ん中へ）。
+    await frameMapAt(page, VIEW_CENTER, VIEW_ZOOM);
     await expect(page.getByTestId('app-active-feature')).toHaveText('');
     // 一覧は 2 行が見えれば足りる。鍵を開けた後の「選んだ地物」の欄を広くして、歴史の錨の並びが収まるようにする。
     await setListHeight(page, 210);

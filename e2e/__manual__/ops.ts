@@ -16,7 +16,7 @@ import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
 import type { WorldPos } from '../helpers';
 
 import type { ScenarioContext, ScenarioFiles, StepOptions } from './recorder';
-import { frameMap, openSample, setListHeight } from './sample';
+import { frameMapAt, openSample, setListHeight } from './sample';
 
 export const OPS_SAMPLE_ID = 'ops-base';
 /** `manual/samples/ops-base/sample.json` の地物。 */
@@ -46,7 +46,7 @@ export async function openOpsBase(
   options: { readonly year?: number; readonly view?: OpsView } = {},
 ): Promise<void> {
   await openSample(page, files, { sampleId: OPS_SAMPLE_ID, year: options.year ?? OPS_YEAR });
-  await frameMap(page, options.view?.center ?? VIEW_CENTER, options.view?.zoom ?? VIEW_ZOOM);
+  await frameMapAt(page, options.view?.center ?? VIEW_CENTER, options.view?.zoom ?? VIEW_ZOOM);
   await expect(page.getByTestId('app-active-feature')).toHaveText('');
   // 一覧は 3 行が見えれば足りる。鍵を開けた後の右の欄を広くしておく。
   await setListHeight(page, 180);
