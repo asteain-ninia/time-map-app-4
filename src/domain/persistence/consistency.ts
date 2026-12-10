@@ -53,6 +53,7 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { resolveAt } from '../anchor-series';
+import { guestIdsOf } from '../affiliation/own-series';
 
 // --- inconsistency kinds (FR-106 7 種) --------------------------------------
 
@@ -109,6 +110,13 @@ export const INCONSISTENCY = {
    * (FR-106 拡張).
    */
   VertexCoordinateDivergence: 'vertex-coordinate-divergence',
+  /**
+   * 歴史の錨に、その系列の持ち主ではない地物が載っている（B58。決まり「錨には、その系列の持ち主の
+   * 地物だけが載る」、2026-12-10 の所有者の答え）。取り込みの道具が作る「上位領域の錨の中に下位領域が
+   * まとめて書かれた」形と、守りの枝が作りうる B238 の形を拾う。系列ごとに 1 件で、`featureIds` は
+   * ［持ち主, 載っている地物…］。検出は {@link detectRecordsOutsideOwnSeries}。
+   */
+  RecordOutsideOwnSeries: 'record-outside-own-series',
 } as const;
 
 export type InconsistencyKind = (typeof INCONSISTENCY)[keyof typeof INCONSISTENCY];
@@ -1165,4 +1173,35 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   }
 
   return { ok: inconsistencies.length === 0, inconsistencies };
+}
+
+// --- 記録の置き場（B58） ------------------------------------------------------
+
+/** {@link INCONSISTENCY.RecordOutsideOwnSeries} の `detail`。 */
+export const RECORD_OUTSIDE_OWN_SERIES_DETAIL = 'record-outside-own-series';
+
+/**
+ * 決まり「錨には、その系列の持ち主の地物だけが載る」の違反を、系列ごとに 1 件ずつ返す。`featureIds` は
+ * ［持ち主, 載っている地物（最初に現れた順）…］。判定は揃える関数と同じ述語
+ * （`affiliation/own-series.ts` の `guestIdsOf`）。直し方は修復の「下位領域ごとの歴史の錨へ移す」。
+ *
+ * **`checkConsistency` にはまだ入れていない**（B58-1）。入れると、居候の形を入力にした既存の単体が
+ * 赤になるので、開くときに揃える結線（B58-2）と一緒に入れる。純粋。
+ */
+export function detectRecordsOutsideOwnSeries(histories: readonly FeatureHistory[]): Inconsistency[] {
+  const out: Inconsistency[] = [];
+  for (const h of histories) {
+    const guests = guestIdsOf(h);
+    if (guests.length === 0) continue;
+    const features: Feature[] = [];
+    for (const e of h.series.entries) for (const f of e.anchor.snapshot.features) features.push(f);
+    const featureIds = [h.featureId, ...guests];
+    out.push({
+      kind: INCONSISTENCY.RecordOutsideOwnSeries,
+      featureIds,
+      featureNames: namesOf(features, featureIds),
+      detail: RECORD_OUTSIDE_OWN_SERIES_DETAIL,
+    });
+  }
+  return out;
 }

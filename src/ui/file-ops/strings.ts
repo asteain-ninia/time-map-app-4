@@ -238,6 +238,7 @@ export const REPAIR_DETAIL_TEXT = {
   interChildGap: '下位領域どうしのあいだに隙間があります。',
   sameTimeSpatialConflict: '同じ時刻に重なっています。',
   ownerFeatureAbsent: 'この歴史の持ち主の地物が、どの年にも存在しません。',
+  recordOutsideOwnSeries: '下位領域の歴史の錨が、上位領域の歴史の錨の中に書かれています。',
 } as const;
 
 /** 不整合の種類の名前（`repair-flow.ts` の `INCONSISTENCY_LABELS`）。 */
@@ -253,6 +254,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   orphanHistory: '所有地物が存在しない孤立した歴史',
   duplicateOwnerHistory: '同一地物を所有する歴史の重複',
   vertexCoordinateDivergence: '共有頂点の座標が歴史間で食い違っている',
+  recordOutsideOwnSeries: '上位領域の歴史の錨の中にある下位領域の記録',
 } as const;
 
 /** 修復方法の文の言い換え（`repair-flow.ts` の `REPAIR_OPTION_TEXT_OVERRIDES`）。 */

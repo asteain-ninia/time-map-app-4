@@ -38,7 +38,12 @@ import {
   withParentId,
 } from '../feature';
 import { materializeOwnSeries, residentFeatureIds } from '../affiliation/materialize';
-import { isOrphanHistory, mergeRecordsIntoOwnSeries, scrubReferences } from '../affiliation/own-series';
+import {
+  isOrphanHistory,
+  liftRecordsToOwnSeries,
+  mergeRecordsIntoOwnSeries,
+  scrubReferences,
+} from '../affiliation/own-series';
 import {
   absentParentIntervals,
   cutSeries,
@@ -131,6 +136,12 @@ export const REPAIR_OPTION = {
   DropDuplicateOwnerHistories: 'drop-duplicate-owner-histories',
   /** 共有頂点の座標が同じ年の記録どうしで食い違う → その年の間だけ、正とする版へ揃える（B72）。 */
   ReconcileVertexCoordinate: 'reconcile-vertex-coordinate',
+  /**
+   * 系列の持ち主ではない地物が錨に載っている（B58）→ **その地物ごとの系列へ移す**（記録は捨てない。
+   * 選択肢 1 つで既定）。本体は揃える関数（`affiliation/own-series.ts` の `liftRecordsToOwnSeries`）。
+   * 開くときに板を出さずに当てる選択肢（{@link AUTO_APPLY_REPAIR_OPTIONS}）。
+   */
+  MoveRecordsToOwnSeries: 'move-records-to-own-series',
 } as const;
 
 export type RepairOptionId = (typeof REPAIR_OPTION)[keyof typeof REPAIR_OPTION];
@@ -175,6 +186,7 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
     PERSISTENCE_MESSAGES.repairDropDuplicateOwnerHistories,
   [REPAIR_OPTION.ReconcileVertexCoordinate]:
     PERSISTENCE_MESSAGES.repairReconcileVertexCoordinate,
+  [REPAIR_OPTION.MoveRecordsToOwnSeries]: PERSISTENCE_MESSAGES.repairMoveRecordsToOwnSeries,
 };
 
 /**
@@ -269,6 +281,8 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
       return [opt(REPAIR_OPTION.DropDuplicateOwnerHistories)];
     case INCONSISTENCY.VertexCoordinateDivergence:
       return [opt(REPAIR_OPTION.ReconcileVertexCoordinate)];
+    case INCONSISTENCY.RecordOutsideOwnSeries:
+      return [opt(REPAIR_OPTION.MoveRecordsToOwnSeries)];
   }
 }
 
@@ -913,6 +927,31 @@ export const KEEP_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOp
   REPAIR_OPTION.KeepEmptyAggregate,
 ]);
 
+/**
+ * 開く流れが、修復の板を出さずに確かめずに当てる選択肢（B58。計画 §2 の案 C）。記録を捨てずに置き場だけを
+ * 揃えるもので、どの年の見え方も変えない。結線は開く流れの側（B58-2）。
+ */
+export const AUTO_APPLY_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOptionId>([
+  REPAIR_OPTION.MoveRecordsToOwnSeries,
+]);
+
+/**
+ * 系列の持ち主ではない地物を、その地物ごとの系列へ移す（B58）。行の持ち主（`featureIds[0]`）の系列に
+ * 載っている地物だけを移す。本体は揃える関数 1 本（`liftRecordsToOwnSeries`）。純粋。
+ */
+function moveRecordsToOwnSeries(
+  project: DomainProject,
+  inc: Inconsistency,
+  calendar: Calendar,
+): { readonly project: DomainProject; readonly discarded: number } {
+  const ownerId = inc.featureIds[0];
+  if (ownerId === undefined) return { project, discarded: 0 };
+  const lifted = liftRecordsToOwnSeries(project.histories, calendar, (h) => h.featureId === ownerId);
+  if (lifted.histories === project.histories) return { project, discarded: 0 };
+  // Spread to preserve optional project fields (uiSettings); see mapSnapshotFeatures.
+  return { project: { ...project, histories: lifted.histories }, discarded: lifted.discarded };
+}
+
 /** {@link repairOptionsInContext} の結果: 並べた選択肢と、並びを変えた理由（1 行。無ければ省略）。 */
 export interface RepairOptionsInContext {
   readonly options: readonly RepairOption[];
@@ -1071,6 +1110,13 @@ export function applyRepairWithReport(
     const done = materializeOrphanHistoriesWithReport(project, inc.featureIds, calendar);
     return { project: done.project, discardedRecords: done.discarded };
   }
+  if (
+    optionId === REPAIR_OPTION.MoveRecordsToOwnSeries &&
+    repairOptionsFor(inc).some((o) => o.id === optionId)
+  ) {
+    const done = moveRecordsToOwnSeries(project, inc, calendar);
+    return { project: done.project, discardedRecords: done.discarded };
+  }
   return { project: applyRepair(project, inc, optionId, calendar), discardedRecords: 0 };
 }
 
@@ -1135,6 +1181,8 @@ export function applyRepair(
       return dropDuplicateOwnerHistories(project, inc.featureIds);
     case REPAIR_OPTION.ReconcileVertexCoordinate:
       return reconcileVertexCoordinates(project, calendar);
+    case REPAIR_OPTION.MoveRecordsToOwnSeries:
+      return moveRecordsToOwnSeries(project, inc, calendar).project;
   }
 }
 

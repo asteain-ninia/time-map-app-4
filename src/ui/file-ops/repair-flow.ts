@@ -230,6 +230,7 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
   'inter-child-gap': REPAIR_DETAIL_TEXT.interChildGap,
   'same-time-spatial-conflict': REPAIR_DETAIL_TEXT.sameTimeSpatialConflict,
   'owner-feature-absent': REPAIR_DETAIL_TEXT.ownerFeatureAbsent,
+  'record-outside-own-series': REPAIR_DETAIL_TEXT.recordOutsideOwnSeries,
 };
 
 /**
@@ -291,6 +292,7 @@ export const INCONSISTENCY_LABELS = {
   'orphan-history': INCONSISTENCY_LABEL_TEXT.orphanHistory,
   'duplicate-owner-history': INCONSISTENCY_LABEL_TEXT.duplicateOwnerHistory,
   'vertex-coordinate-divergence': INCONSISTENCY_LABEL_TEXT.vertexCoordinateDivergence,
+  'record-outside-own-series': INCONSISTENCY_LABEL_TEXT.recordOutsideOwnSeries,
 } as const satisfies Record<Inconsistency['kind'], string>;
 
 // --- user choices (per-inconsistency repair option) -------------------------
