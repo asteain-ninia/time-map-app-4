@@ -33,7 +33,7 @@ import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { RING_KIND } from '../../src/domain/ring';
 import { createGeoParams } from '../../src/domain/geo/geo-params';
-import { shapeAreaKm2 } from '../../src/domain/geo/geodesy';
+import { ringAreaKm2, shapeAreaKm2 } from '../../src/domain/geo/geodesy';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { COMMAND_LABEL_TEXT } from '../../src/ui/shell/command-result-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
@@ -168,6 +168,16 @@ function areaKm2(project: DomainProject, year: number, feature: Feature): number
   if (settings === undefined) throw new Error('設定が無い');
   const store = verticesAt(project, timePointYear(year)).byId;
   return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
+}
+
+/** 経度・緯度の輪の地球の上の面積（km²。保存したファイルの設定の楕円体で、アプリと同じ関数）。 */
+function ringOnPlanetKm2(project: DomainProject, ring: readonly LonLat[]): number {
+  const settings = project.uiSettings?.project;
+  if (settings === undefined) throw new Error('設定が無い');
+  return ringAreaKm2(
+    ring.map((p) => ({ lon: p[0], lat: p[1] })),
+    createGeoParams(settings.equatorLengthKm, settings.flattening),
+  );
 }
 
 /** その年の、その名前の地物（1 つに決まること）。 */
@@ -376,7 +386,7 @@ recordScenario(SAMPLE_ID, {
     console.log(
       `[15-berlin] 打った点 ${String(RING.points.length)}（${String(CLICKS.points.length)} から間引き。間引きのずれ ${(RING.maxDeviationM / 1000).toFixed(2)} km）、` +
         `打った外周と壁の線のずれの最大 ${(Math.max(maxDeviationM(wall, wbRings[0]!, true), maxDeviationM(wbRings[0]!, wall, true)) / 1000).toFixed(2)} km、` +
-        `地球の上の面積: 西ベルリン ${wbArea.toFixed(1)} km²（元の 129 点の外周は ${CLICKS.areaKm2} km²）、1990 年のドイツ ${area1990.toFixed(0)} km²、` +
+        `地球の上の面積: 西ベルリン ${wbArea.toFixed(1)} km²（元の 129 点の外周は同じ測り方で ${ringOnPlanetKm2(saved, CLICKS.points).toFixed(1)} km²。clicks.json の値は ${String(CLICKS.areaKm2)} km²）、1990 年のドイツ ${area1990.toFixed(0)} km²、` +
         `壁を押した所 ${JSON.stringify(wallPick)}`,
     );
   },
