@@ -5,7 +5,9 @@
 //   （`subdivideLongEdges`）、形から面を組む関数（`buildDirectDomainShape`。輪の入れ子と頂点の使い回しを持つ）。
 // - 隣り合う面の境: 先に組んだ面の頂点を `buildDirectDomainShape` に渡し、座標の鍵（`vertexCoordKey`）が同じ点は
 //   同じ頂点 id を引かせる（共有頂点）。座標が同じでも id が違うと、アプリは隣の境として扱わない。
-// - 歴史の錨: 地物ごとに自分の歴史の錨を 1 本持たせる（B58 の揃った形。錨には持ち主の地物だけが載る）。
+// - 歴史の錨: 地物ごとに自分の歴史を持たせる（B58 の揃った形。錨には持ち主の地物だけが載る）。末端・点・線は
+//   錨 1 つ。集約地物は、下位領域の始まり・終わりの年ごとに錨を分け、各錨の下位領域の一覧をその年に居る
+//   下位領域にする。
 // - 色: 面は自動配色の計画（`computeColorPlan`）でパレットの色にする（パレットに無い色だと、後の年で何かを
 //   消したときに塗り直されて錨が増える。現状.md の B178）。
 // - プロジェクトの土台: 新規作成と同じ `buildEmptyProject`。下絵はベースマップの差し替えと同じ参照
@@ -204,6 +206,35 @@ function linePath(feature: Extract<SampleFeature, { kind: 'line' }>): WorldCoord
   return dedup;
 }
 
+/** 集約地物の存続期間を、下位領域の顔ぶれが同じ区間に分けたもの。`to` が無い区間は集約地物の終わりまで続く。 */
+interface AggregateSpan {
+  readonly from: number;
+  readonly to: number | undefined;
+  readonly children: FeatureId[];
+}
+
+/**
+ * 集約地物の存続期間を、下位領域が始まる年・終わる年で区切る。どの区間にも下位領域が 1 つ以上要る
+ * （下位領域の無い集約地物は、アプリが食い違いと言う）。
+ */
+function aggregateSpans(def: SampleDefinition, f: SampleFeature): AggregateSpan[] {
+  const label = `${f.id}（${f.name}）`;
+  const children = def.features.filter((c) => c.parent === f.id);
+  const end = f.to ?? Number.POSITIVE_INFINITY;
+  const cuts = new Set<number>([f.from]);
+  for (const c of children) {
+    if (c.from > f.from && c.from < end) cuts.add(c.from);
+    if (c.to !== undefined && c.to > f.from && c.to < end) cuts.add(c.to);
+  }
+  const starts = [...cuts].sort((a, b) => a - b);
+  return starts.map((from, i) => {
+    const next = starts[i + 1];
+    const alive = children.filter((c) => c.from <= from && (c.to === undefined || c.to > from)).map((c) => asFeatureId(c.id));
+    if (alive.length === 0) throw new SampleBuildError(`${label}: ${from} 年からの区間に下位領域が無い（集約地物の始まりは、いちばん早い下位領域の年に揃える）`);
+    return { from, to: next, children: alive };
+  });
+}
+
 /** 見本の定義と元データ（別名 → GeoJSON）から、プロジェクトを組み立てる。 */
 export function buildSampleProject(def: SampleDefinition, collections: Collections): BuildResult {
   const calendar = getCalendar('gregorian');
@@ -299,8 +330,22 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
     let feature = b.feature;
     const p = plan.get(feature.id);
     if (p !== undefined) feature = { ...feature, color: createColorInfo(true, p.fillColor, p.selectedColor, BORDER_COLOR) };
+    const end = f.to === undefined ? null : timePointYear(f.to);
+    if (feature.kind === FEATURE_KIND.Aggregate) {
+      // 集約地物は、下位領域の顔ぶれが変わる年ごとに錨を分ける（錨に載る下位領域の一覧が、その年に居る
+      // 下位領域と一致しないと、読み込みの検査が親子の食い違いを言う）。
+      const aggregate = feature;
+      const entries = aggregateSpans(def, f).map((span) =>
+        createAnchorEntry(
+          createAnchor(asAnchorId(`a-${f.id}-${span.from}`), createAnchorSnapshot([{ ...aggregate, childIds: span.children }], createVertexStore([]))),
+          timePointYear(span.from),
+          span.to === undefined ? end : timePointYear(span.to),
+        ),
+      );
+      return { featureId: feature.id, series: normalizeSeries(entries, calendar) };
+    }
     const anchor = createAnchor(asAnchorId(`a-${f.id}-${f.from}`), createAnchorSnapshot([feature], createVertexStore(b.vertices)));
-    const entry = createAnchorEntry(anchor, timePointYear(f.from), f.to === undefined ? null : timePointYear(f.to));
+    const entry = createAnchorEntry(anchor, timePointYear(f.from), end);
     return { featureId: feature.id, series: normalizeSeries([entry], calendar) };
   });
 

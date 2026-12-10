@@ -157,6 +157,34 @@ describe('見本の生成器', () => {
     expect(verifySampleBytes(bytesOf(project), project).ok).toBe(true);
   });
 
+  it('下位領域の始まりの年が違う集約地物は、顔ぶれが変わる年ごとに錨を分け、読み直しても食い違い 0', () => {
+    const d = def([
+      { kind: 'aggregate', id: 'u', name: '連邦', from: 1950 },
+      area('a', ['A'], { parent: 'u' }),
+      area('b', ['B'], { parent: 'u', from: 1970, to: 1990 }),
+    ]);
+    const { project } = buildSampleProject(d, { s: TWO });
+    const u = project.histories.find((h) => h.featureId === 'u')!.series.entries;
+    const spans = u.map((e) => {
+      const f = e.anchor.snapshot.features[0]!;
+      return [e.start, e.end, f.kind === FEATURE_KIND.Aggregate ? f.childIds : []];
+    });
+    const y = (year: number) => ({ granularity: 'year', year });
+    expect(spans).toEqual([
+      [y(1950), y(1970), ['a']],
+      [y(1970), y(1990), ['a', 'b']],
+      [y(1990), null, ['a']],
+    ]);
+    const report = verifySampleBytes(bytesOf(project), project);
+    expect(report.inconsistencies).toEqual([]);
+    expect(report.ok).toBe(true);
+  });
+
+  it('下位領域の居ない区間がある集約地物を断る', () => {
+    const d = def([{ kind: 'aggregate', id: 'u', name: '連邦', from: 1940 }, area('a', ['A'], { parent: 'u' })]);
+    expect(() => buildSampleProject(d, { s: TWO })).toThrow(/1940 年からの区間に下位領域が無い/);
+  });
+
   it('自分と交わる輪を断る（アプリの読み込みの検査は見ない。B323）', () => {
     const c = collection(polygonFeature('X', [[[0, 0], [10, 10], [10, 0], [0, 10]]]));
     expect(() => buildSampleProject(def([area('x', ['X'])]), { s: c })).toThrow(SampleBuildError);
