@@ -175,6 +175,12 @@ export function unwrapRingClosed(ring: readonly WorldCoordinate[]): WorldCoordin
  * same stored vertex gives on its own (`lon ± 360`, as the ±360° probes of the hit
  * tests compute it). A vertex that needs no turn keeps its stored value bit for bit
  * (`seam.stored-lon.test.ts`; 教訓 5.45).
+ *
+ * The rebuild drops {@link unwrapLonSequence}'s near-antipodal clamp: an edge whose two
+ * ends are 180° apart within one ULP can come out a ULP longer than 180. The closed-ring
+ * consumers (boolean ops, area, containment) only need the run continuous within a
+ * whole turn, which this keeps; the strict ≤ 180 bound is the open {@link unwrapRing}'s
+ * contract and that path does not come through here.
  */
 function shiftWholeTurns(
   stored: readonly WorldCoordinate[],
