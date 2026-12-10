@@ -11,6 +11,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import { parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { createBasicAttributes } from '../../domain/attributes';
@@ -94,8 +95,11 @@ function presentAt(root: DomainProject, year: number, ids: readonly string[]): s
   return ids.filter((id) => at.has(id));
 }
 
+// その年の実効の上位領域で読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き換えない）。
 function parentAt(root: DomainProject, year: number, id: string): string | undefined {
-  const p = byIdAt(root, year).get(id)?.parentId;
+  const byId = byIdAt(root, year);
+  const f = byId.get(id);
+  const p = f === undefined ? undefined : effectiveParentId(f, { has: (x) => byId.has(String(x)) });
   return p === undefined ? undefined : String(p);
 }
 
