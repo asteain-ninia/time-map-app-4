@@ -602,26 +602,26 @@ export function applySplitProposal(
   // 切れ、あとで片の頂点を動かすと隣が付いてこない）。辺に足した頂点（増分 8A）と同じ歩き方
   // （{@link carryIntoLaterAnchors}）で、後ろの錨へ同じ付け替えと切り口を入れる。
   //
-  // **引き継ぐのは、継承先の形が分けた結果のままでいる間だけ**: 継承先の履歴に T より後ろの錨が
-  // あれば、そこからは記録どおり分ける前の形（古い id）に戻る（FR-55）。その先の隣まで新しい id
-  // にすると、今度はそこで継承先との共有が切れる。8A は押した地物の後ろの錨も書き換えるので
-  // この区切りが要らないが、分割は継承先の後ろの錨を書き換えないので、区切りで揃える。
-  const carryUntil =
-    existing === undefined ? null : nextEntryStartAfter(existing.history.series, anchorTime, calendar);
+  // **引き継ぐのは、新しくできた地物が居る間（元の地物の終わり `sourceEnd` の手前）まで**（B278）。新しくできた
+  // 地物は 1 本の錨のまま、その間ずっと新しい id と切り口を引くので、隣もその間ずっと同じ id を引かないと、
+  // 隣の後ろの錨の年から共有が切れる。**継承先の後ろの錨も、付け替え（座標が同じ id だけ）の対象にする**:
+  // 継承先の後ろの錨は記録どおり分ける前の形に戻る（FR-55。形は変えない）が、引く id は隣と同じ規則で
+  // 新しい id へ揃えるので、継承先・隣・新しくできた地物の 3 者の共有がどれも切れない。継承先の後ろの錨で
+  // 隣を古い id に戻す区切り（継承先の次の錨の開始）は採らない: 新しくできた地物は続くので、そこから
+  // 新しくできた地物と隣の共有が切れる（重なりの競合解決で継承先が削られた後も、隣は古い id のまま残る）。
   histories = carrySplitIntoLaterAnchors(
     histories,
     snapshot,
     vertices,
     anchorTime,
-    carryUntil,
+    sourceEnd,
     calendar,
   );
-  // 6. **区切りの年をまたぐ錨は、その年で割って先の片を記録どおりに戻す**（GPT の審査 2。教訓 5.89）。
-  // 3〜5 は錨を丸ごと書き換えるので、区切り（継承先の次の錨の開始）より前に始まって区切りを越えて続く
-  // 隣の錨は、区切りから先でも新しい id と切り口を持ち、記録どおり分ける前の形（古い id）に戻った
-  // 継承先との共有が切れる。T の時点で効いている錨（手順 3・4）も同じ。
-  if (carryUntil !== null) {
-    histories = restoreRecordedFrom(root.histories, histories, snapshot.inheritorFeatureId, carryUntil, calendar);
+  // 6. **新しくできた地物の終わりをまたぐ錨は、その年で割って先の片を記録どおりに戻す**（教訓 5.89）。
+  // 3〜5 は錨を丸ごと書き換えるので、終わりより前に始まって終わりを越えて続く隣の錨は、終わりの先でも
+  // 新しい id と切り口を持ち、誰とも共有しない頂点が残る。T の時点で効いている錨（手順 3・4）も同じ。
+  if (sourceEnd !== null) {
+    histories = restoreRecordedFrom(root.histories, histories, snapshot.inheritorFeatureId, sourceEnd, calendar);
   }
 
   // 7. 新しい片の上位領域の子の並びを揃える（F7）。
@@ -708,20 +708,6 @@ function restoreRecordedFrom(
   });
 }
 
-/** 系列の中で、開始が `time` より後ろの最初の錨の開始（無ければ null）。 */
-function nextEntryStartAfter(
-  series: AnchorSeries,
-  time: TimePoint,
-  calendar: Calendar,
-): TimePoint | null {
-  let best: TimePoint | null = null;
-  for (const entry of series.entries) {
-    if (compareTime(entry.start, time, calendar) <= 0) continue;
-    if (best === null || compareTime(entry.start, best, calendar) < 0) best = entry.start;
-  }
-  return best;
-}
-
 /**
  * 分割の「共有頂点の付け替え」（手順 3）と「共有辺の切り口」（手順 4）を、**T より後ろの錨**へ
  * 引き継ぐ（統合 8A〜8D の継ぎ目の検証 2-3。歩き方は 8A の辺への挿入と同じ
@@ -744,9 +730,12 @@ function nextEntryStartAfter(
  *   集約地物の途中の錨にその子が居ない、空白の期間を挟む）。以前は何も起きなかった錨で履歴ごと
  *   打ち切っていたので、後の錨で再び引くと同じ座標の別 id になって共有が切れた。頂点表に関係する
  *   id が 1 つも無い錨は、地物を歩かずに飛ばす（審査の指摘 4。後ろの錨の数に比例して遅くなっていた）。
- * - `until`（継承先の次の錨の開始）から先へは持ち込まない（呼び出し側の注記）。
+ * - `until`（新しくできた地物の終わり）から先へは持ち込まない（呼び出し側の注記）。
  *
- * 継承先そのものは触らない（継承先の後ろの錨は `until` で外れる。念のため id でも外す）。
+ * **継承先の後ろの錨は、付け替え (a) だけを受ける**（B278）。継承先の後ろの錨は記録どおり分ける前の形なので、
+ * 引く古い id を、隣と同じ規則（座標が同じものだけ）で新しい id へ揃える。切り口 (b) は入れない（継承先の
+ * 記録の輪に頂点を足さない。分ける前の形は新しくできた地物と重なるので、確定の前の重なりの競合解決で削られ、
+ * 削った形が切り口の頂点を引く）。
  * 純関数。変化の無い履歴は同じ値を返す。
  */
 function carrySplitIntoLaterAnchors(
@@ -778,11 +767,10 @@ function carrySplitIntoLaterAnchors(
     for (const id of endIds) relevant.add(id);
   }
 
-  const skip = new Set<FeatureId>([inheritorId]);
   const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null => {
     if (!storeHoldsAny(snap.vertices, relevant)) return null;
-    // (a) 付け替え: 座標が同じ古い id だけ（A5 の作法: 地物ごとに自分の id を 1 度だけ歩く）。
-    const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, splitVertices, skip);
+    // (a) 付け替え: 座標が同じ古い id だけ（A5 の作法: 地物ごとに自分の id を 1 度だけ歩く）。継承先も含める（B278）。
+    const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, splitVertices, NO_FEATURES);
     let features: readonly Feature[] = repointed.features;
     let store: VertexStore = repointed.store;
     let touched = repointed.touched;
@@ -821,6 +809,9 @@ function carrySplitIntoLaterAnchors(
     return series === history.series ? history : { featureId: history.featureId, series };
   });
 }
+
+/** {@link repointSnapshotWhereUnmoved} で、どの地物も飛ばさないときに渡す空の組。 */
+const NO_FEATURES: ReadonlySet<FeatureId> = new Set<FeatureId>();
 
 /** 対応表のうち、別の id へ付け替える旧 id（自分自身への対応は除く）。 */
 function remappedOldIds(remap: VertexRemap): VertexId[] {

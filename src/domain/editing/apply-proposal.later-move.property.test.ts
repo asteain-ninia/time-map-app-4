@@ -17,7 +17,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, normalizeSeries, resolveAt, type AnchorEntry } from '../anchor-series';
+import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
@@ -347,7 +347,7 @@ function assertLaterAnchorsKeepCoordinates(
     const ha = after.histories.find((h) => h.featureId === hb.featureId);
     expect(ha).toBeDefined();
     for (const eb of hb.series.entries) {
-      // 区切りの年（継承先の次の錨）をまたぐ錨は、その年で割られ、その年から先は記録どおり（GPT の審査 2）。
+      // 区切りの年（分けるは新しくできた地物の終わり）をまたぐ錨は、その年で割られ、その年から先は記録どおり。
       const crosses =
         until !== null && eb.start.year < until && (eb.end === null || eb.end.year > until);
       if (crosses) {
@@ -473,12 +473,8 @@ function assertNoTJunctions(
   }
 }
 
-function laterEntries(h: FeatureHistory, t: number): AnchorEntry[] {
-  return h.series.entries.filter((e) => e.start.year > t);
-}
-
 describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
-  it('分ける: ばらつき無し、後の錨の座標はそのまま、隣との共有は継承先の次の錨の手前まで続く', () => {
+  it('分ける: ばらつき無し、後の錨の座標はそのまま、隣・継承先との共有は新しくできた地物が居る間続く', () => {
     fc.assert(
       fc.property(worldArb, fc.integer({ min: 2, max: 8 }), ({ root, t, years }, cutX) => {
         expect(divergenceCount(root)).toBe(0); // 入力の時点で食い違っていない（生成の確認）
@@ -500,13 +496,17 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const after = applySplitProposal(root, toEditProposal(proposal, timePointYear(t)), CAL);
         expect(divergenceCount(after)).toBe(0);
         const aId = asFeatureId('A');
-        // 継承先の次の錨からは、継承先が記録どおり分ける前の形に戻るので、隣の付け替えもそこで区切る（FR-55）。
-        const aNext = laterEntries(root.histories.find((h) => h.featureId === aId)!, t)[0]?.start.year ?? null;
-        assertLaterAnchorsKeepCoordinates(root, after, t, aNext);
+        // 新しくできた地物は元の地物と一緒に終わる（B77）ので、隣の付け替えと切り口はそこで区切る（B278）。
+        // 継承先の後ろの錨（記録どおり分ける前の形）も、座標が同じ頂点は新しい片と同じ id を引く。
+        const aEntries = root.histories.find((h) => h.featureId === aId)!.series.entries;
+        const aEnd = aEntries[aEntries.length - 1]!.end?.year ?? null;
+        assertLaterAnchorsKeepCoordinates(root, after, t, aEnd);
         const owners = new Set<FeatureId>((proposal.newFeatures ?? [proposal.newFeature]).map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
-        assertSharingKept(after, owners, new Set([aId]), times, aNext);
-        assertNoTJunctions(after, owners, new Set([aId]), times, aNext);
+        assertSharingKept(after, owners, new Set(), times, aEnd);
+        // 継承先の後ろの錨は分ける前の形で新しい片と重なり、切り口がその辺の途中に乗る（画面では確定の前の重なりの
+        // 競合解決で削られる）ので、T 字は継承先を除いて見る。
+        assertNoTJunctions(after, owners, new Set([aId]), times, aEnd);
       }),
       { numRuns: 400 },
     );
