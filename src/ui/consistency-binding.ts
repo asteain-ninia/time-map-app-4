@@ -1042,6 +1042,9 @@ function shapeFromMultiPolygon(
   return { shape: createShape(nestRingsByContainment(raws)), vertices };
 }
 
+/** 削りで戻さない頂点が無いこと（{@link applyResolutionAt} の B310）。 */
+const NOTHING_WITHHELD: ReadonlySet<VertexId> = new Set();
+
 /**
  * U06 — apply one resolution: subtract the priority feature's overlap from the
  * adjust feature, writing the trimmed shape back into the trial state. Returns
@@ -1064,8 +1067,10 @@ function applyResolutionAt(
     onlyIfStillOverlapping: boolean,
     /** 期間の途中の錨を削るとき（下の注記）。どちらかがその年に面として居なければ、何もしない。 */
     optional = false,
-    /** 戻さない優先した面の頂点（下の B310 の注記）。削り直すときだけ渡す。 */
-    withheld?: ReadonlySet<VertexId>,
+    /** 戻さない優先した面の頂点（下の B310 の注記）。 */
+    withheld: ReadonlySet<VertexId> = NOTHING_WITHHELD,
+    /** 戻して辺の途中に入り、後の年に別の座標を持つ頂点を、ここへ集める（下の B310 の注記）。 */
+    sliding?: Set<VertexId>,
   ): DomainRoot | undefined => {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const adjustId = resolution.adjustFeatureId;
@@ -1110,12 +1115,13 @@ function applyResolutionAt(
     // 戻した頂点が後の年に動き、削った面がそれに付いて行くと、その年の削った面の領土リングが自分と交わる・長さ 0 の
     // 辺ができる・領土リングの検査に新しく違反することがある（B310: 一直線上の頂点が後の年に同じ辺の上を削った面の
     // 角の外まで滑ると、削った面の辺が折り返す）。そのときは、戻して辺の途中に入った頂点のうち後の年に別の座標を
-    // 持つものを戻さずに削り直す（その頂点だけは共有しない。B282 の前と同じ記録）。溶接で置き換わった角の付け替え
-    // （`snapWeldedCorners`）と、削った面の角を優先した面に入れる処理（`shareTrimmedCorners`）が、同じときに共有を
-    // やめるのと同じ線（技術方針 §6.13）。
-    // 存続期間の編集の確定は確定する形の輪の検査を通らないので、ここで見る。
+    // 持つものを全部、戻さずに削り直す（それらの頂点は共有しない。B282 の前と同じ形）。判定は解決の全部の年を削り
+    // 終えてから（下の `resolveWith` の呼び手）。後の年でも削る面と優先した面が重なるなら、同じ解決がその年を削り直し、
+    // 途中の折り返しは残らない。溶接で置き換わった角の付け替え（`snapWeldedCorners`）と、削った面の角を優先した面に
+    // 入れる処理（`shareTrimmedCorners`）が、同じときに共有をやめるのと同じ線（技術方針 §6.13）。存続期間の編集の
+    // 確定は確定する形の輪の検査を通らないので、ここで見る。
     const restorable = offRings(vertexBodiesOf(priority, vertices), adjust, vertices).filter(
-      (v) => withheld?.has(v.id) !== true,
+      (v) => !withheld.has(v.id),
     );
     const adjustPoints = [
       ...vertexBodiesOf(adjust, vertices).map((v) => v.coordinate),
@@ -1167,14 +1173,11 @@ function applyResolutionAt(
     if (written === undefined) return undefined;
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar);
     const pairs = weldedCorners(adjust, vertices, trimmed, built.vertices, priority);
-    const result = snapWeldedCorners(state, followed, pairs, time);
     // 後追いが後の年の錨を書いていなければ、戻した頂点は後の年に動かない（速さのため、まずこれだけを見る）。
-    if (withheld !== undefined || followed === written) return result;
-    const sliding = restoredMidEdgeMovingLater(state, time, trimmed, built.vertices, restorable);
-    if (sliding.size === 0 || !breaksTrimmedRings(state, result)) return result;
-    // 戻さずに削り直しても輪が壊れるなら、壊れたのは戻した頂点のせいではない。元の結果を返す（形の関門が見る）。
-    const again = trimAt(state, time, resolution, onlyIfStillOverlapping, optional, sliding);
-    return again === undefined || breaksTrimmedRings(state, again) ? result : again;
+    if (sliding !== undefined && followed !== written) {
+      for (const id of restoredMidEdgeMovingLater(state, time, trimmed, built.vertices, restorable)) sliding.add(id);
+    }
+    return snapWeldedCorners(state, followed, pairs, time);
   };
   // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
   // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ
@@ -1187,20 +1190,35 @@ function applyResolutionAt(
   // 切れ目の年だけを削ると、削りはその錨で途切れ、検出のやり直しのたびに 1 つずつしか進まない（終わる年の
   // 違う相手が 9 つあれば、やり直しの上限を超えて編集ごと断る）。期間の途中の錨は、まだ重なっているときだけ
   // 削る（重なっていなければ錨を書き換えない）。
-  return (state, conflict, resolution) => {
+  const resolveWith = (
+    state: DomainRoot,
+    conflict: Conflict,
+    resolution: Resolution,
+    withheld: ReadonlySet<VertexId>,
+    sliding?: Set<VertexId>,
+  ): DomainRoot | undefined => {
     const adjustId = resolution.adjustFeatureId;
     const times = conflict.slices ?? [anchorTime];
     const stopAt: StopOf = (historyId, time) =>
       earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null);
     let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
     for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
-      const next = trimAt(work, time, resolution, inside || times.length > 1, inside);
+      const next = trimAt(work, time, resolution, inside || times.length > 1, inside, withheld, sliding);
       if (next === undefined) return undefined;
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
       // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
       work = next === work ? work : shareTrimmedCorners(work, next, adjustId, resolution.priorityFeatureId, time);
     }
     return work;
+  };
+  // B310 の判定（`trimAt` の注記）。戻さずに削り直しても輪が壊れるなら、壊れたのは戻した頂点のせいではないので、
+  // 元の結果を返す（面の追加では形の関門が断る）。
+  return (state, conflict, resolution) => {
+    const sliding = new Set<VertexId>();
+    const work = resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding);
+    if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
+    const again = resolveWith(state, conflict, resolution, sliding);
+    return again === undefined || breaksTrimmedRings(state, again) ? work : again;
   };
 }
 
