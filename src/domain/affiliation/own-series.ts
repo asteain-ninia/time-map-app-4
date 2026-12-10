@@ -306,14 +306,19 @@ export function mergeRecordsIntoOwnSeries(
         }
         additions.set(targetIndex, list);
         // 覆われていた年に、自分の系列と違う中身（または自分の記録の無い年）があったか。あれば、この
-        // 記録を捨てた記録として 1 件数える。
+        // 記録を捨てた記録として 1 件数える。覆われていた年は自分の系列の錨の始まりで切り、片ごとに比べる
+        // （片の中では効く錨が 1 本に決まる。始まりの年だけを比べると、途中の錨で中身が変わった年や、持ち主の
+        // 載っていない錨の年を見落とす）。比べるのは中身と、参照する頂点の座標（{@link sameRecord}）。
         const comparable = f.parentId !== undefined && vanishing.has(f.parentId) ? withParentId(f, undefined) : f;
-        const differs = subtractIntervals([record], uncovered, calendar).some((overlap) => {
+        const overlaps = cutAtEntryStarts(subtractIntervals([record], uncovered, calendar), own.series.entries, calendar);
+        const differs = overlaps.some((overlap) => {
           const r = resolveAt(own.series, overlap.start, calendar);
-          const mine = r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === f.id) : undefined;
+          if (r.kind !== 'present') return true;
+          const mine = r.entry.anchor.snapshot.features.find((x) => x.id === f.id);
+          if (mine === undefined) return true;
           const mineComparable =
-            mine?.parentId !== undefined && vanishing.has(mine.parentId) ? withParentId(mine, undefined) : mine;
-          return mineComparable === undefined || JSON.stringify(mineComparable) !== JSON.stringify(comparable);
+            mine.parentId !== undefined && vanishing.has(mine.parentId) ? withParentId(mine, undefined) : mine;
+          return !sameRecord(mineComparable, r.entry.anchor.snapshot.vertices, comparable, entry.anchor.snapshot.vertices);
         });
         if (differs) discarded += 1;
       }
