@@ -31,7 +31,6 @@ import {
   pruneVertexStore,
   referencedVertexIds,
   type Feature,
-  type LeafFeature,
 } from '../feature';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
@@ -40,9 +39,9 @@ import { createShape, type Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { getVertex, type Vertex } from '../vertex';
+import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
-import { effectiveStateAt, entryEffectiveEnd, splitHistoryAt } from './materialize-over-time';
+import { entryEffectiveEnd, splitHistoryAt } from './materialize-over-time';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
@@ -59,30 +58,63 @@ export function dropReleasedDirectDomainVertices(
   time: TimePoint,
   calendar: Calendar,
 ): DomainProject {
-  const adjustBefore = effectiveStateAt(before, time, calendar).features.find((f) => f.id === adjustId);
+  // 削りは確定の競合解決のたびに年ごとに走るので、全部の頂点の表を組まずに、その地物が載る錨だけを引く。
+  const adjustBefore = locate(before.histories, adjustId, time, calendar);
   if (adjustBefore === undefined) return after;
-  const { features } = effectiveStateAt(after, time, calendar);
-  const adjustAfter = features.find((f) => f.id === adjustId);
-  const still = new Set<VertexId>(adjustAfter === undefined ? [] : referencedVertexIds(adjustAfter));
-  const released = new Set(referencedVertexIds(adjustBefore).filter((id) => !still.has(id)));
+  const adjustAfter = locate(after.histories, adjustId, time, calendar);
+  const still = new Set<VertexId>(adjustAfter === undefined ? [] : referencedVertexIds(adjustAfter.feature));
+  const released = new Set(referencedVertexIds(adjustBefore.feature).filter((id) => !still.has(id)));
   if (released.size === 0) return after;
-  const span = { start: time, end: entryEndOf(after.histories, adjustId, time, calendar) };
+  // その年に、引かなくなった頂点を引いている直轄領だけを見る（ほとんどの削りでは 1 つも無い）。
+  const targets: { readonly index: number; readonly ddId: FeatureId }[] = [];
+  after.histories.forEach((h, index) => {
+    const r = resolveAt(h.series, time, calendar);
+    if (r.kind !== 'present') return;
+    for (const f of r.entry.anchor.snapshot.features) {
+      if (f.kind !== FEATURE_KIND.Leaf || !isDirectDomainLeaf(f)) continue;
+      const cites = f.shape.rings.some((ring) => ring.vertexIds.some((id) => released.has(id)));
+      if (cites) targets.push({ index, ddId: f.id });
+    }
+  });
+  if (targets.length === 0) return after;
+  const end = adjustAfter === undefined ? null : entryEffectiveEnd(adjustAfter.entries, adjustAfter.at, calendar);
+  const span: Span = { start: time, end };
   const context: DropContext = { released, priorityId, calendar };
 
   let project = after;
-  for (const dd of features) {
-    if (dd.kind !== FEATURE_KIND.Leaf || !isDirectDomainLeaf(dd)) continue;
-    const index = project.histories.findIndex((h) => {
-      const r = resolveAt(h.series, time, calendar);
-      return r.kind === 'present' && r.entry.anchor.snapshot.features.some((f) => f.id === dd.id);
-    });
-    if (index < 0) continue;
-    const history = dropFrom(project, project.histories[index]!, dd.id, span, context);
+  for (const { index, ddId } of targets) {
+    const history = dropFrom(project, project.histories[index]!, ddId, span, context);
     if (history !== project.histories[index]) {
       project = { ...project, histories: project.histories.map((h, i) => (i === index ? history : h)) };
     }
   }
   return project;
+}
+
+/** `featureId` が `time` に載る歴史の錨の並び・その添字・地物・その錨の頂点の表。 */
+interface Located {
+  readonly entries: readonly AnchorEntry[];
+  readonly at: number;
+  readonly feature: Feature;
+  readonly store: VertexStore;
+}
+
+/** `featureId` が `time` に載る歴史の錨を引く。載っていなければ undefined。 */
+function locate(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  time: TimePoint,
+  calendar: Calendar,
+): Located | undefined {
+  for (const h of histories) {
+    const r = resolveAt(h.series, time, calendar);
+    if (r.kind !== 'present') continue;
+    const feature = r.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+    if (feature === undefined) continue;
+    const entries = h.series.entries;
+    return { entries, at: entries.indexOf(r.entry), feature, store: r.entry.anchor.snapshot.vertices };
+  }
+  return undefined;
 }
 
 /** 区間（始まりは含み、終わりは含まない。終わりが null なら終わらない）。 */
@@ -96,21 +128,6 @@ interface DropContext {
   readonly released: ReadonlySet<VertexId>;
   readonly priorityId: FeatureId;
   readonly calendar: Calendar;
-}
-
-/** `featureId` の、`time` に効いている歴史の錨が効く終わり。 */
-function entryEndOf(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  time: TimePoint,
-  calendar: Calendar,
-): TimePoint | null {
-  for (const h of histories) {
-    const r = resolveAt(h.series, time, calendar);
-    if (r.kind !== 'present' || !r.entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
-    return entryEffectiveEnd(h.series.entries, h.series.entries.indexOf(r.entry), calendar);
-  }
-  return null;
 }
 
 /**
@@ -176,11 +193,12 @@ function dropInEntry(
   const cited = new Set(dd.shape.rings.flatMap((ring) => ring.vertexIds).filter((id) => released.has(id)));
   if (cited.size === 0) return undefined;
   // 3: 優先した面の、その年の輪の辺の途中に乗る。
-  const { features, store } = effectiveStateAt(project, entry.start, calendar);
-  const priority = features.find((f): f is LeafFeature => f.id === priorityId && f.kind === FEATURE_KIND.Leaf);
-  if (priority === undefined) return undefined;
+  const found = locate(project.histories, priorityId, entry.start, calendar);
+  if (found === undefined || found.feature.kind !== FEATURE_KIND.Leaf) return undefined;
+  const priority = found.feature;
+  const store = found.store;
   const ownStore = snapshot.vertices;
-  const bodyOf = (id: VertexId): Vertex | undefined => getVertex(ownStore, id) ?? getVertex(store, id);
+  const bodyOf = (id: VertexId): Vertex | undefined => getVertex(ownStore, id);
   const candidates = new Set<VertexId>();
   for (const id of cited) {
     const p = bodyOf(id)?.coordinate;
