@@ -1,0 +1,474 @@
+// B324 の C-1 — 下位領域が上位領域からはみ出すと、上位領域の辺と下位領域の辺の交点で、直轄領に新しい頂点ができる。
+// その頂点は下位領域の辺にも入れて共有頂点にする。入れないと、交点が下位領域の頂点と頂点の間に乗る形（T 字）が残り、
+// はみ出した下位領域の外の角を後の年に動かしたとき、上位領域の中に、どの地物の土地でもない隙間ができた。
+//
+// 追加の確定（`createLiveAddBinding`）と頂点の移動（`createLiveEditBinding`）を、画面と同じ束ねで通す。1 人目の
+// 下位領域は直轄領を作る道（`materializeDirectDomainOverTime`）、2 人目は既にある直轄領から削る道
+// （`settle-after-add.ts` の `carveDirectDomains`）を通る。
+//
+//   npx vitest run src/ui/consistency-binding.direct-domain-crossing.test.tsx
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor } from '../domain/anchor';
+import { createAnchorEntry } from '../domain/anchor-series';
+import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { parentExisting } from '../domain/affiliation/decision';
+import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
+import {
+  PROCESS_STATUS,
+  createEditProposal,
+  type ConflictsPendingResult,
+  type ProcessResult,
+} from '../domain/consistency/index';
+import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { createIdGeneratorState } from '../domain/id-generator';
+import { createLeafFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../domain/feature';
+import { alignMultiPolygon } from '../domain/geo/index';
+import { buildForest } from '../domain/hierarchy/forest';
+import { resolveFeatureArea } from '../domain/hierarchy/resolve-shape';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
+import {
+  checkConsistency,
+  detectUnsharedSeamInconsistencies,
+  type FeatureHistory,
+} from '../domain/persistence/index';
+import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
+import { createShape, createTerritoryRing } from '../domain/ring';
+import { getCalendar } from '../domain/time/calendar';
+import { timePointYear } from '../domain/time/time-point';
+import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
+
+import {
+  createLiveAddBinding,
+  createLiveAffiliationBinding,
+  createLiveEditBinding,
+  type DomainRoot,
+} from './consistency-binding';
+import { UI_COMMAND_LABEL } from './shell/command-result';
+import { featuresAt, verticesAt } from './live-lookup';
+
+const calendar = getCalendar('gregorian');
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
+const Y = (y: number) => timePointYear(y);
+const P = asFeatureId('P');
+const C = asFeatureId('C');
+
+type Corner = readonly [lon: number, lat: number];
+const box = (west: number, east: number, south: number, north: number): readonly Corner[] => [
+  [west, south],
+  [east, south],
+  [east, north],
+  [west, north],
+];
+
+interface Face {
+  readonly feature: LeafFeature;
+  readonly vertices: readonly Vertex[];
+}
+
+/** 画面で描いた面と同じ形（存在期間は［描いた年, 描いた年］）。頂点の id は地物の id の小文字 ＋ 番号。 */
+function face(id: string, corners: readonly Corner[], year: number, parent?: FeatureId): Face {
+  const p = id.toLowerCase();
+  const vertices = corners.map(([lon, lat], i) => createVertex(asVertexId(`${p}${String(i)}`), { lon, lat }));
+  const feature = createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(id, year, year),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
+    parent === undefined ? {} : { parentId: parent },
+  );
+  return { feature, vertices };
+}
+
+/** 頂点の id を指定した面。 */
+function faceWithIds(
+  id: string,
+  corners: ReadonlyArray<readonly [string, number, number]>,
+  year: number,
+  parent?: FeatureId,
+): Face {
+  const vertices = corners.map(([v, lon, lat]) => createVertex(asVertexId(v), { lon, lat }));
+  const feature = createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(id, year, year),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
+    parent === undefined ? {} : { parentId: parent },
+  );
+  return { feature, vertices };
+}
+
+function history(owner: string, year: number, piece: Face): FeatureHistory {
+  return {
+    featureId: asFeatureId(owner),
+    series: {
+      entries: [
+        createAnchorEntry(
+          createAnchor(asAnchorId(`a-${owner}-${String(year)}`), {
+            features: [piece.feature],
+            vertices: createVertexStore(piece.vertices),
+          }),
+          Y(year),
+        ),
+      ],
+    },
+  };
+}
+
+function project(histories: readonly FeatureHistory[]): DomainRoot {
+  return {
+    histories,
+    settings: {
+      calendarId: 'gregorian',
+      gridSpacingDeg: 10,
+      snapDistancePx: 50,
+      autoColorDefault: true,
+    },
+    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+  };
+}
+
+function access(root: DomainRoot) {
+  let n = 0;
+  return {
+    getRoot: () => root,
+    nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+    nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+  };
+}
+
+/** 板を出さずに追加を確定する（出たら失敗）。 */
+function add(root: DomainRoot, added: Face, year: number): DomainRoot {
+  const result = createLiveAddBinding(access(root)).startProcess(
+    createEditProposal(added.feature.id, Y(year), {
+      feature: added.feature,
+      vertices: added.vertices,
+      sharedCandidateIds: new Map<never, never>(),
+    }),
+  );
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  return result.state;
+}
+
+/** 吸着した頂点（id → 吸着先の地物）を添えて、板を出さずに追加を確定する。 */
+function addSnapped(root: DomainRoot, added: Face, year: number, shared: ReadonlyArray<readonly [string, string]>): DomainRoot {
+  const result = createLiveAddBinding(access(root)).startProcess(
+    createEditProposal(added.feature.id, Y(year), {
+      feature: added.feature,
+      vertices: added.vertices,
+      sharedCandidateIds: new Map(shared.map(([v, f]) => [asVertexId(v), asFeatureId(f)] as const)),
+    }),
+  );
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  return result.state;
+}
+
+/** 板（重なりのダイアログ）で `priority` を優先して追加を確定する。削られるのは相手の側。 */
+function addResolving(root: DomainRoot, added: Face, year: number, priority: FeatureId, other: FeatureId): DomainRoot {
+  const proposal = createEditProposal(added.feature.id, Y(year), {
+    feature: added.feature,
+    vertices: added.vertices,
+    sharedCandidateIds: new Map<never, never>(),
+  });
+  const binding = createLiveAddBinding(access(root));
+  const first = paused(binding.startProcess(proposal));
+  const adjust = priority === added.feature.id ? other : added.feature.id;
+  const result = binding.applyResolutionsFor(proposal)(
+    first.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: priority, adjustFeatureId: adjust })),
+  );
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  return result.state;
+}
+
+function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<DomainRoot> {
+  if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${result.status}`);
+  return result;
+}
+
+/**
+ * 画面と同じ道（所属変更の提案 → 本物の束ね）で、`year` に `ids` を `parent` の下へ移す。重なりのダイアログが出たら、
+ * `priority` を優先して 1 回で解く（渡さなければ、出たら失敗）。
+ */
+function reparentUnder(
+  root: DomainRoot,
+  ids: readonly FeatureId[],
+  parent: FeatureId,
+  year: number,
+  priority?: FeatureId,
+): DomainRoot {
+  const r = buildAffiliationProposalForTargets(at(root, year), ids, parentExisting(parent), {
+    idState: createIdGeneratorState(0, 0),
+    now: () => 1,
+    vertexStore: verticesAt(root, Y(year)),
+  });
+  if (r.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${r.status}`);
+  const binding = createLiveAffiliationBinding(access(root));
+  const proposal = toAffiliationEditProposal(r.proposal, Y(year));
+  let result = binding.startProcess(proposal);
+  if (result.status === PROCESS_STATUS.ConflictsPending && priority !== undefined) {
+    result = binding.applyResolutionsFor(proposal)(
+      result.conflicts.map((c) => ({
+        conflictId: c.id,
+        priorityFeatureId: priority,
+        adjustFeatureId: c.a.featureId === priority ? c.b.featureId : c.a.featureId,
+      })),
+    );
+  }
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  return result.state;
+}
+
+/** 「頂点」の道具で、`year` に効いている `id` の形のまま、頂点 `vertexId` を `to` へ動かす。 */
+function moveVertex(root: DomainRoot, id: FeatureId, year: number, vertexId: string, to: Corner): DomainRoot {
+  const feature = at(root, year).find((f) => f.id === id);
+  if (feature === undefined) throw new Error(`居ない: ${String(id)}`);
+  const result = createLiveEditBinding(access(root), UI_COMMAND_LABEL.VertexMove).startProcess(
+    createEditProposal(id, Y(year), {
+      feature,
+      vertices: [createVertex(asVertexId(vertexId), { lon: to[0], lat: to[1] })],
+    }),
+  );
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+  return result.state;
+}
+
+const at = (root: DomainRoot, year: number): readonly Feature[] => featuresAt(root, Y(year));
+
+function directDomainId(root: DomainRoot): FeatureId {
+  for (const h of root.histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) if (isDirectDomainLeaf(f)) return f.id;
+    }
+  }
+  throw new Error('直轄領が無い');
+}
+
+function areaAt(root: DomainRoot, id: FeatureId, year: number): number {
+  const r = resolveFeatureArea(buildForest(at(root, year)), verticesAt(root, Y(year)), id);
+  if (r.status !== 'ok') throw new Error(`形が解けない: ${String(id)}`);
+  return netLonLatArea(alignMultiPolygon(r.area));
+}
+
+/** `id` がその年に引く頂点の、id@経度,緯度 の並び。 */
+function cited(root: DomainRoot, id: FeatureId, year: number): readonly string[] {
+  const f = at(root, year).find((x) => x.id === id);
+  if (f === undefined || f.kind !== 'leaf') return [];
+  const store = verticesAt(root, Y(year));
+  return f.shape.rings.flatMap((r) =>
+    r.vertexIds.map((v) => {
+      const c = getVertex(store, v)?.coordinate;
+      return `${String(v)}@${String(c?.lon)},${String(c?.lat)}`;
+    }),
+  );
+}
+
+const loadIssues = (root: DomainRoot): readonly string[] =>
+  checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
+
+/** 共有頂点でつながっていない境（B324 の検出。データ整合性チェックにはまだつないでいないので、直接呼ぶ）。 */
+const seams = (root: DomainRoot): readonly string[] =>
+  detectUnsharedSeamInconsistencies(root.histories, calendar).map(
+    (i) => `${i.detail ?? ''}:${i.featureNames.join('|')}@${String(i.atTime?.year)}`,
+  );
+
+const PARENT_BOX = box(0, 40, 0, 40); // 1600
+/** 親の東の辺（経度 40）をまたぐ 10×10。親の中が 50、外が 50。 */
+const STRADDLE_BOX = box(35, 45, 10, 20);
+
+describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域の辺にも入れる', () => {
+  it('1 人目の下位領域が親からはみ出す: 直轄領の交点 (40,10)・(40,20) を、下位領域も同じ頂点で引く', () => {
+    const root0 = project([history('P', 1000, face('P', PARENT_BOX, 1000))]);
+    const one = add(root0, face('C', STRADDLE_BOX, 1000, P), 1000);
+    const dd = directDomainId(one);
+    const crossings = cited(one, dd, 1000).filter((v) => v.endsWith('@40,10') || v.endsWith('@40,20'));
+    expect(crossings).toHaveLength(2);
+    for (const v of crossings) expect(cited(one, C, 1000)).toContain(v);
+    // 下位領域の記録は描いた年の 1 本のまま。
+    expect(one.histories.find((h) => h.featureId === C)?.series.entries).toHaveLength(1);
+    expect(seams(one)).toEqual([]);
+    expect(loadIssues(one)).toEqual([]);
+  });
+
+  it('交点を入れた後に、もう 1 人の下位領域を親の中に足す: 直轄領は交点を採番し直さず、同じ頂点を引き続ける', () => {
+    const root0 = project([history('P', 1000, face('P', PARENT_BOX, 1000))]);
+    const one = add(root0, face('C', STRADDLE_BOX, 1000, P), 1000);
+    const dd = directDomainId(one);
+    const crossingsOf = (root: DomainRoot) =>
+      cited(root, dd, 1000).filter((v) => v.endsWith('@40,10') || v.endsWith('@40,20'));
+    const two = add(one, face('C2', box(5, 15, 5, 15), 1000, P), 1000);
+    expect(crossingsOf(two)).toEqual(crossingsOf(one));
+    expect(seams(two)).toEqual([]);
+  });
+
+  it('はみ出した下位領域の外の角を 1100 年に (45,10) → (45,14) へ動かす: 上位領域の中に隙間ができない（上位領域の面積は直轄領と下位領域の和）', () => {
+    const root0 = project([history('P', 1000, face('P', PARENT_BOX, 1000))]);
+    const one = add(root0, face('C', STRADDLE_BOX, 1000, P), 1000);
+    const dd = directDomainId(one);
+    const moved = moveVertex(one, C, 1100, 'c1', [45, 14]);
+    // 直轄領は変わらない（1600 − 50）。下位領域の辺は交点 (40,10) で折れるので、減るのは親の外の三角
+    // (40,10)・(45,10)・(45,14) の 10 だけ。直す前は辺がまっすぐになり、親の中の三角 (35,10)・(40,10)・(40,12) の 5 が
+    // どの地物の土地でもない隙間になった（上位領域は 1635 で、直轄領と下位領域の和より 5 小さい）。
+    expect(areaAt(moved, dd, 1100)).toBeCloseTo(1550, 6);
+    expect(areaAt(moved, C, 1100)).toBeCloseTo(90, 6);
+    expect(areaAt(moved, P, 1100)).toBeCloseTo(areaAt(moved, dd, 1100) + areaAt(moved, C, 1100), 6);
+    expect(areaAt(moved, P, 1100)).toBeCloseTo(1640, 6);
+    expect(seams(moved)).toEqual([]);
+    expect(loadIssues(moved)).toEqual([]);
+  });
+
+  it('2 人目の下位領域が親からはみ出す: 直轄領から削って新しく振った交点を、2 人目も同じ頂点で引く', () => {
+    const root0 = project([history('P', 1000, face('P', PARENT_BOX, 1000))]);
+    const one = add(root0, face('C1', box(5, 15, 5, 15), 1000, P), 1000);
+    const dd = directDomainId(one);
+    const two = add(one, face('C', STRADDLE_BOX, 1000, P), 1000);
+    const crossings = cited(two, dd, 1000).filter((v) => v.endsWith('@40,10') || v.endsWith('@40,20'));
+    expect(crossings).toHaveLength(2);
+    for (const v of crossings) expect(cited(two, C, 1000)).toContain(v);
+    expect(seams(two)).toEqual([]);
+    expect(loadIssues(two)).toEqual([]);
+  });
+
+  it('2 人目のはみ出した外の角を 1100 年に動かす: 上位領域の中に隙間ができない', () => {
+    const root0 = project([history('P', 1000, face('P', PARENT_BOX, 1000))]);
+    const one = add(root0, face('C1', box(5, 15, 5, 15), 1000, P), 1000);
+    const dd = directDomainId(one);
+    const two = add(one, face('C', STRADDLE_BOX, 1000, P), 1000);
+    const moved = moveVertex(two, C, 1100, 'c1', [45, 14]);
+    // 直轄領は 1600 − 100 − 50。
+    expect(areaAt(moved, dd, 1100)).toBeCloseTo(1450, 6);
+    expect(areaAt(moved, P, 1100)).toBeCloseTo(1450 + 100 + 90, 6);
+    expect(seams(moved)).toEqual([]);
+    expect(loadIssues(moved)).toEqual([]);
+  });
+
+  describe('はみ出した下位領域が、上位領域と東の辺を共有する外の隣 N に重なる（後始末は重なりのダイアログより先に走る）', () => {
+    const N = asFeatureId('N');
+    const base = () =>
+      project([
+        history('P', 1000, faceWithIds('P', [['p0', 0, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]], 1000)),
+        history('N', 1000, faceWithIds('N', [['p1', 40, 0], ['n1', 60, 0], ['n2', 60, 40], ['p2', 40, 40]], 1000)),
+      ]);
+    // 交点 (40,10)・(40,20) は N の西の辺 p1–p2 の途中にも乗る。どちらを優先しても、直轄領・下位領域・N の 3 つが
+    // 同じ頂点を引く。交点を下位領域にだけ入れていた版では、N を優先すると、削りの角を N の辺へ入れる処理が、削る前
+    // から下位領域が引いていた交点を新しい角と数えず、N の辺の途中に交点が残った。
+    const crossingsShared = (s: DomainRoot): void => {
+      const dd = directDomainId(s);
+      const crossings = cited(s, dd, 1000).filter((v) => v.endsWith('@40,10') || v.endsWith('@40,20'));
+      expect(crossings).toHaveLength(2);
+      for (const v of crossings) {
+        expect(cited(s, C, 1000)).toContain(v);
+        expect(cited(s, N, 1000)).toContain(v);
+      }
+      expect(seams(s)).toEqual([]);
+      expect(loadIssues(s)).toEqual([]);
+    };
+
+    it('1 人目・N を優先（下位領域を削る）', () => {
+      crossingsShared(addResolving(base(), face('C', STRADDLE_BOX, 1000, P), 1000, N, N));
+    });
+
+    it('1 人目・下位領域を優先（N を削る）', () => {
+      crossingsShared(addResolving(base(), face('C', STRADDLE_BOX, 1000, P), 1000, C, N));
+    });
+
+    it('2 人目・N を優先', () => {
+      const one = add(base(), face('C1', box(5, 15, 5, 15), 1000, P), 1000);
+      crossingsShared(addResolving(one, face('C', STRADDLE_BOX, 1000, P), 1000, N, N));
+    });
+
+    it('2 人目・下位領域を優先', () => {
+      const one = add(base(), face('C1', box(5, 15, 5, 15), 1000, P), 1000);
+      crossingsShared(addResolving(one, face('C', STRADDLE_BOX, 1000, P), 1000, C, N));
+    });
+  });
+
+  it('所属変更で、上位領域の東の辺をまたぐ最上位の面を、その上位領域の下へ移す: 直轄領の交点を、移した面も同じ頂点で引く', () => {
+    const root0 = project([
+      history('P', 1000, face('P', PARENT_BOX, 1000)),
+      history('C', 1000, face('C', STRADDLE_BOX, 1000)),
+    ]);
+    const s = reparentUnder(root0, [C], P, 1000);
+    const dd = directDomainId(s);
+    const crossings = cited(s, dd, 1000).filter((v) => v.endsWith('@40,10') || v.endsWith('@40,20'));
+    expect(crossings).toHaveLength(2);
+    for (const v of crossings) expect(cited(s, C, 1000)).toContain(v);
+    expect(seams(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
+  });
+
+  describe('交点 (40,20) を持つ下位領域 C の北に、同じくはみ出す D を C の北の角へ吸着して足す（2 人目の削りで (40,20) が直轄領の角でなくなる。審査の探針 7a・8）', () => {
+    const D = asFeatureId('D');
+    /** D: (35..45)×(20..30)。南の 2 角は C の北の 2 角（c3・c2）そのもの。 */
+    const faceD = (parent?: FeatureId): Face =>
+      faceWithIds('D', [['c3', 35, 20], ['c2', 45, 20], ['d2', 45, 30], ['d3', 35, 30]], 1000, parent);
+    const crossingAt2020 = (s: DomainRoot): readonly string[] =>
+      cited(s, C, 1000).filter((v) => v.endsWith('@40,20'));
+
+    const viaAdd = (): DomainRoot => {
+      const root0 = project([history('P', 1000, face('P', PARENT_BOX, 1000))]);
+      const one = add(root0, face('C', STRADDLE_BOX, 1000, P), 1000);
+      return addSnapped(one, faceD(P), 1000, [['c3', 'C'], ['c2', 'C']]);
+    };
+
+    it('追加: C が持ち続ける (40,20) を、D も同じ頂点で引く', () => {
+      const s = viaAdd();
+      const [x] = crossingAt2020(s);
+      expect(x).toBeDefined();
+      expect(cited(s, D, 1000)).toContain(x);
+      expect(seams(s)).toEqual([]);
+      expect(loadIssues(s)).toEqual([]);
+    });
+
+    it('追加の後、1100 年に C と D の共有の角 (45,20) を (45,24) へ動かす: 上位領域の中に隙間ができない', () => {
+      for (const who of [C, D]) {
+        const moved = moveVertex(viaAdd(), who, 1100, 'c2', [45, 24]);
+        const dd = directDomainId(moved);
+        // C は (40,20) で折れて 110、D も同じ頂点で折れて 90。直す前は D の辺がまっすぐで 80 になり、
+        // (40,20)・(45,20)・(45,24) の三角 10 のうち親の外でない部分も含めて、どの地物の土地でもない隙間ができた。
+        expect(areaAt(moved, C, 1100)).toBeCloseTo(110, 6);
+        expect(areaAt(moved, D, 1100)).toBeCloseTo(90, 6);
+        expect(areaAt(moved, P, 1100)).toBeCloseTo(
+          areaAt(moved, dd, 1100) + areaAt(moved, C, 1100) + areaAt(moved, D, 1100),
+          6,
+        );
+        expect(seams(moved)).toEqual([]);
+        expect(loadIssues(moved)).toEqual([]);
+      }
+    });
+
+    it('所属変更: C（最上位）を P の下へ移し（D と直轄領の重なりは D を優先）、続けて D を P の下へ移す: C が持ち続ける (40,20) を、D も同じ頂点で引く', () => {
+      // 所属変更で 2 人目を集約地物の下へ移す道は、直轄領を作り直さない（直轄領の要るのは形を持つ末端が子を得るとき
+      // だけ）。D と直轄領の重なりは、1 回目の所属変更の重なりのダイアログで直轄領を削って解く。
+      const root0 = project([
+        history('P', 1000, face('P', PARENT_BOX, 1000)),
+        history('C', 1000, face('C', STRADDLE_BOX, 1000)),
+        history('D', 1000, faceD()),
+      ]);
+      const one = reparentUnder(root0, [C], P, 1000, D);
+      const s = reparentUnder(one, [D], P, 1000, D);
+      const [x] = crossingAt2020(s);
+      expect(x).toBeDefined();
+      expect(cited(s, D, 1000)).toContain(x);
+      expect(seams(s)).toEqual([]);
+      expect(loadIssues(s)).toEqual([]);
+    });
+  });
+
+  it('外の隣 N が上位領域の角 (40,0) だけを共有する所へ、2 人目 D（(35..45)×(0..10)）を足す: 削りで直轄領が引かなくなった角を、兄弟でない N が引いていても D には入れない（後で N がその角を動かしても D は付いて来ない）', () => {
+    // N: (40..50)×(-10..0)。北西の角が P の角 p1 (40,0)。D の南の辺 (35,0)–(45,0) の途中に p1 が乗る（直す前からの
+    // T 字。N は上位領域の外の地物なので、ここでは扱わない）。D に p1 を入れると、N が後の年に p1 を動かしたとき、
+    // D が上位領域の外で付いて動く（B198 の (ウ) が避ける動き）。
+    const root0 = project([
+      history('P', 1000, faceWithIds('P', [['p0', 0, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]], 1000)),
+      history('N', 1000, faceWithIds('N', [['n0', 40, -10], ['n1', 50, -10], ['n2', 50, 0], ['p1', 40, 0]], 1000)),
+    ]);
+    const one = add(root0, face('C1', box(5, 10, 5, 10), 1000, P), 1000);
+    const D = asFeatureId('D');
+    const two = add(one, face('D', box(35, 45, 0, 10), 1000, P), 1000);
+    expect(cited(two, D, 1000).filter((v) => v.startsWith('p1@'))).toEqual([]);
+    const moved = moveVertex(two, asFeatureId('N'), 1500, 'p1', [40, -3]);
+    expect(areaAt(moved, D, 1500)).toBeCloseTo(100, 6);
+    expect(loadIssues(moved)).toEqual([]);
+  });
+});

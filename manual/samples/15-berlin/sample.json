@@ -3,6 +3,7 @@
   "title": "西ベルリンとドイツの再統一（1949〜1990 年）",
   "projectName": "見本 15 西ベルリンとドイツの再統一",
   "timeline": { "min": 1945, "max": 2000 },
+  "zoomMax": 1000,
   "sources": { "states": "ne_10m_admin_1_states_provinces", "wall": "berlin_wall_1989" },
   "features": [
     {

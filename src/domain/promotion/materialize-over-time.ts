@@ -58,6 +58,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
+import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { findMidEdgeContact, stageMayComeFromMidEdge, type MidEdgeContact } from './mid-edge-contact';
 import {
   buildDirectDomainForLeaf,
@@ -882,5 +883,10 @@ function materializeWithForcedSplits(
     }
   }
 
-  return { kind: 'materialized', project: { ...project, histories } };
+  // 直轄領に新しく採番した頂点（上位領域の辺と、はみ出した下位領域の辺の交点）を、下位領域の辺にも入れる（B324 の C-1）。
+  const minted = new Set(mintedEarlier.map((v) => v.id));
+  return {
+    kind: 'materialized',
+    project: shareDirectDomainCrossings({ ...project, histories }, ddId, minted, calendar),
+  };
 }
