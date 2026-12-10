@@ -28,3 +28,6 @@ _*.json
 # UI 再設計の調査スクショ（358 枚・数十 MB。文書からパスで参照するだけなので追跡しない）
 docs/ui-redesign/調査/shots/
 docs/ui-redesign/調査/*/shots/
+
+# 利用者向けマニュアルの書き出し（動画・静止画）。動画はコミットしない（e2e/__manual__/recorder.ts）。
+manual/dist/
