@@ -366,6 +366,43 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
   });
 });
 
+// 再審査の止める指摘 R1-1: 消した年に存在していた地物が存在しなくなる理由を、消した年ではなく、その前に存在しなくなった
+// 年から引いていた。集約地物 P の歴史の錨は 0〜50 年と 100 年〜。下位領域 C は 0〜10 年、D は 100 年〜（P は 0〜10 年と
+// 100 年〜に存在する）。100 年の錨を消すと、100 年に P の記録は無い（1 つ前の記録は 50 年で終わっている）。
+// 「下位領域が存在しないので」は 10〜50 年の理由で、100 年の理由ではない。
+describe('歴史の錨を削除する前の確認は、存在しなくなる理由を、消した年で引く', () => {
+  it('1 つ前の記録が先に終わっている年の錨: 前の年の理由（下位領域が存在しない）を言わず、「1 つ前の記録は終わっている」と言う', () => {
+    const P = fid('P');
+    const c = leafTile('C', 0, 0, 10, 10, 'P');
+    const d = leafTile('D', 20, 0, 10, 10, 'P');
+    const root = rootOf([
+      {
+        featureId: P,
+        series: {
+          entries: [
+            { anchor: anchorOf('p-0', [aggregate('P', ['C'])], []), start: y(0), end: y(50) },
+            { anchor: anchorOf('p-100', [aggregate('P', ['D'])], []), start: y(100), end: null },
+          ],
+        },
+      },
+      { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('c-0', [c.feature], c.vertices), start: y(0), end: y(10) }] } },
+      { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('d-100', [d.feature], d.vertices), start: y(100), end: null }] } },
+    ]);
+    expect([5, 20, 100].map((year) => featuresAt(root, y(year)).some((f) => f.id === P))).toEqual([true, false, true]);
+    const entry = root.histories[0]!.series.entries[1]!;
+    const preview = previewAnchorIntervalForRoot(root, buildDeleteAnchorIntent(P, entry.anchor.id));
+    if (!preview.ok) throw new Error(`確定が断った: ${JSON.stringify(preview.reason)}`);
+    // 削除の後: 100 年に P は地図に居らず、P の歴史の錨も 100 年を覆わない。
+    expect(featuresAt(preview.finalState, y(100)).some((f) => f.id === P)).toBe(false);
+    expect(preview.finalState.histories.find((h) => h.featureId === P)?.series.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([[0, 50]]);
+    const outcome = anchorDeleteOutcomeAcross(root.histories, preview.finalState.histories, P, entry.start, calendar);
+    expect(outcome).toEqual({ kind: 'absent', reappearsAt: null });
+    expect(anchorDeleteImpactView(entry.start, [], outcome).groups[0]!.lines.slice(1)).toEqual([
+      PROPERTY_STRINGS.anchorDeleteLineGap(null),
+    ]);
+  });
+});
+
 describe('文の言い分け', () => {
   it('存在する年・状態が分からないときは、存在しない理由の文を出さない', () => {
     expect(absentStateText({ kind: 'present', endsAt: null, endCause: null })).toBeNull();

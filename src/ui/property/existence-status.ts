@@ -223,18 +223,19 @@ export function anchorDeleteOutcomeAcross(
   const existsIn = existenceIntervals(afterIndex, featureId);
   const lost = mergeIntervals(subtractIntervals(existedIn, existsIn, calendar), calendar);
   const gained = mergeIntervals(subtractIntervals(existsIn, existedIn, calendar), calendar);
-  if (lost.length === 0 && gained.length === 0) {
-    return { kind: 'unchanged', cause: recordedAbsenceCauseAt(afterIndex, featureId, deletedStart) };
-  }
+  // 存在しない理由は、**消した年**で引く。`now.cause` は使わない: `ended` の理由は最後に存在しなくなった年のもので、
+  // その年と消した年のあいだに記録の途切れがあると、別の年の理由（「下位領域が存在しないので」）を言ってしまう。
+  const cause = recordedAbsenceCauseAt(afterIndex, featureId, deletedStart);
+  if (lost.length === 0 && gained.length === 0) return { kind: 'unchanged', cause };
   if (existsIn.length === 0) return { kind: 'gone' };
   if (was.kind === 'present') {
     if (now.kind === 'ended') {
-      return now.cause === null
+      return cause === null
         ? { kind: 'absent', reappearsAt: now.reappearsAt }
-        : { kind: 'absent-by-reading', cause: now.cause, reappearsAt: now.reappearsAt };
+        : { kind: 'absent-by-reading', cause, reappearsAt: now.reappearsAt };
     }
     if (now.kind === 'not-yet') {
-      if (now.cause !== null) return { kind: 'absent-by-reading', cause: now.cause, reappearsAt: now.startsAt };
+      if (cause !== null) return { kind: 'absent-by-reading', cause, reappearsAt: now.startsAt };
       // 「最初の記録なので」と言えるのは、消す錨より前に、この地物を載せた錨が無いときだけ。
       const earlier = ownEntries.some(
         (e) =>
