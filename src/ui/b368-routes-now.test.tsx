@@ -2,9 +2,10 @@
 // 計画 `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §1.2 の経路ごとに、確定の後の「ほかの面情報の歴史の錨の
 // 始まりの並び」と「共有頂点でつながっていない境の行」（`detectUnsharedSeamInconsistencies`）を固定する。
 //
-// **ここで固定するのは今の作り（ほかの面情報に歴史の錨が 1 本増える）**で、所有者の答え（2026-12-11: 増やさない）とは
-// 違う。S2 以降の段で経路を部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せるたびに、その経路の題の期待を
-// 「増えない」へ書き換える。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
+// 経路 1・2（分割・穴あけの切り口）は S2 で部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せたので、
+// 「増えない」の期待を持つ。**ほかの経路で固定するのは今の作り（ほかの面情報に歴史の錨が 1 本増える）**で、所有者の
+// 答え（2026-12-11: 増やさない）とは違う。S3 以降の段で経路を部品へ寄せるたびに、その経路の題の期待を「増えない」へ
+// 書き換える。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
 //
 // 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsFor`）を通す。
 //
@@ -20,6 +21,7 @@ import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domai
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { drillRegion, toEditProposal as toDrillEditProposal } from '../domain/drill/index';
 import {
+  createAggregateFeature,
   createLeafFeature,
   isDirectDomainLeaf,
   withLeafShape,
@@ -29,7 +31,19 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
-import { detectUnsharedSeamInconsistencies, type FeatureHistory } from '../domain/persistence/index';
+import { buildForest } from '../domain/hierarchy/forest';
+import { distinctAnchorTimes } from '../domain/persistence/consistency';
+import {
+  checkConsistency,
+  detectUnsharedSeamInconsistencies,
+  manifestToProject,
+  parseManifest,
+  PARSE_OUTCOME,
+  serialize,
+  type FeatureHistory,
+} from '../domain/persistence/index';
+import { detectTerminalOverlaps } from '../domain/spatial/overlap';
+import { extractTerminalShapes } from '../domain/spatial/terminals';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -247,6 +261,21 @@ class Session {
       (i) => `${i.detail ?? ''}:${i.featureIds.map(String).sort().join(',')}@${String(i.atTime?.year)}`,
     );
   }
+  /** 全部の年（錨の切れ目）の面情報どうしの重なりの組（`a×b@年`）。 */
+  overlaps(): string[] {
+    const out: string[] = [];
+    for (const t of distinctAnchorTimes(this.root.histories, calendar)) {
+      const terminals = extractTerminalShapes(buildForest(featuresAt(this.root, t)), verticesAt(this.root, t));
+      for (const p of detectTerminalOverlaps(terminals)) out.push(`${[String(p.a), String(p.b)].sort().join('×')}@${String(t.year)}`);
+    }
+    return out;
+  }
+  /** 保存して開き直したときのデータ整合性チェックの行（修復を聞かれる形）。 */
+  reloadIssues(): string[] {
+    const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(this.root))) as unknown);
+    if (parsed.outcome !== PARSE_OUTCOME.Ok) return [`parse:${String(parsed.outcome)}`];
+    return checkConsistency(manifestToProject(parsed.manifest), calendar).inconsistencies.map((i) => `${String(i.kind)}:${String(i.detail)}`);
+  }
   /** 直轄領の id（1 つだけの材料）。 */
   directDomain(): string {
     for (const h of this.root.histories) {
@@ -260,34 +289,324 @@ class Session {
 const E0 = box('E', 0, 10, 0, 10);
 const B0 = box('B', 10, 20, 0, 10);
 
-describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本増える（S2 以降で「増えない」に書き換える）', () => {
-  it('経路 1 分割の切り口: 2500 年に E を (10,5) で切ると、B の錨は [0] → [0, 2500]。2500 年より前の B は切り口を引かない', () => {
+describe('B368 S2 — 経路 1・2 は寄せた後の動き: ほかの面情報の歴史の錨は増えず、切り口は前の年の錨にも入る', () => {
+  it('経路 1 分割の切り口: 2500 年に E を (10,5) で切ると、B の錨は [0] のまま。0〜2500 年も B と E は切り口を同じ頂点で引き、T 字が無い', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
     s.split(2500, 'E', [c(-1, 5), c(11, 5)]);
-    expect(s.starts('B')).toEqual([0, 2500]);
+    expect(s.starts('B')).toEqual([0]);
     expect(s.starts('E')).toEqual([0, 2500]);
     const cut = s.idAt(2500, 'B', 10, 5);
     expect(cut).toBeDefined();
     expect(s.idAt(2500, 'E', 10, 5)).toBe(cut);
-    expect(s.idAt(1000, 'B', 10, 5)).toBeUndefined();
+    expect(s.idAt(1000, 'B', 10, 5)).toBe(cut);
+    expect(s.idAt(1000, 'E', 10, 5)).toBe(cut);
     expect(s.seams()).toEqual([]);
   });
 
-  it('経路 1 分割の切り口: B が 2000 年にも錨を持つと [0, 2000] → [0, 2000, 2500]', () => {
+  it('経路 1 分割の切り口: B が 2000 年にも錨を持つと [0, 2000] のまま。どちらの錨にも切り口が入る', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0], [2000, box('B', 10, 20, 0, 10, undefined, '改名後の B')]])]);
     s.split(2500, 'E', [c(-1, 5), c(11, 5)]);
-    expect(s.starts('B')).toEqual([0, 2000, 2500]);
+    expect(s.starts('B')).toEqual([0, 2000]);
+    const cut = s.idAt(2500, 'B', 10, 5);
+    expect(cut).toBeDefined();
+    for (const year of [1000, 2200]) expect(s.idAt(year, 'B', 10, 5), `${String(year)} 年`).toBe(cut);
     expect(s.seams()).toEqual([]);
   });
 
-  it('経路 2 穴あけの範囲の点が共有辺の途中に乗る: 1200 年に E へ (10,2) を含む穴をあけると、B の錨は [0] → [0, 1200]', () => {
+  it('経路 2 穴あけの範囲の点が共有辺の途中に乗る: 1200 年に E へ (10,2) を含む穴をあけると、B の錨は [0] のまま。1000 年も B と E は (10,2) を同じ頂点で引く', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
     s.drill(1200, 'E', [c(4, 2), c(10, 2), c(7, 8)]);
-    expect(s.starts('B')).toEqual([0, 1200]);
-    expect(s.idAt(1200, 'B', 10, 2)).toBeDefined();
-    expect(s.idAt(1000, 'B', 10, 2)).toBeUndefined();
+    expect(s.starts('B')).toEqual([0]);
+    const cut = s.idAt(1200, 'B', 10, 2);
+    expect(cut).toBeDefined();
+    expect(s.idAt(1000, 'B', 10, 2)).toBe(cut);
+    expect(s.idAt(1000, 'E', 10, 2)).toBe(cut);
     expect(s.seams()).toEqual([]);
   });
+
+  it('B347 の例が起きない: 分割は隣に歴史の錨を足さないので、利用者が消せる「足した錨」が無く、切り口は B の 0 年の錨にある', () => {
+    const s = new Session([history([[0, E0]]), history([[0, B0]])]);
+    s.split(2500, 'E', [c(-1, 5), c(11, 5)]);
+    // B347 は「隣に足された 2500 年の錨を利用者が削除すると、0 年の錨が切り口を持たず T 字に戻る」形。
+    expect(s.starts('B')).toEqual([0]);
+    expect(s.idAt(3000, 'B', 10, 5)).toBe(s.idAt(3000, 'E', 10, 5));
+    expect(s.seams()).toEqual([]);
+  });
+});
+
+describe('B368 S2 — 斜めの辺の切り口: 前の年へ入れると重なりができるなら、押した年に錨を立てる今までの書き方にする（進め役の仮決定。S3 の審査の V1・V3〜V5）', () => {
+  // K の東の辺 a (10,0) – b (13,7) は斜め。N は 1100 年（V4 では 1300 年）から K の東に居て、辺 a–b を同じ頂点で
+  // 共有する。W は前の年に K の東に居て、辺 a–b を同じ頂点では共有しない。1500 年に K を y=2 で分けると、切り口
+  // (10+6/7, 2) は目盛りに丸めて辺の線からわずかに外へ出る。前の年の K の錨（0 年から効く）に入れると、その年の W と
+  // 重なる。
+  const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]]);
+  const N = face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]]);
+  const W1 = face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]]);
+  const cases: readonly { name: string; nFrom: number; make: () => Session }[] = [
+    {
+      name: 'V1 W は境の角を別の id（同じ座標）で持ち、0〜1000 年だけ居る',
+      nFrom: 1100,
+      make: () => new Session([history([[0, K]]), history([[1100, N]]), history([[0, W1]], 1000)]),
+    },
+    {
+      name: 'V3 W を画面と同じ確定（描き足す）で 0 年に描き、1000 年に終わらせる',
+      nFrom: 1100,
+      make: () => {
+        const s = new Session([history([[0, K]])]);
+        s.add(0, W1);
+        const w = s.root.histories.find((h) => h.featureId === asFeatureId('W'))!;
+        const ended = editFeatureInterval(
+          s.root.histories,
+          asFeatureId('W'),
+          (series) => endRunAt(series, asFeatureId('W'), w.series.entries[0]!.anchor.id, Y(1000), calendar),
+          calendar,
+        );
+        if (!ended.ok) throw new Error('終わらせられない');
+        s.root = { ...s.root, histories: [...ended.histories, history([[1100, N]])] };
+        return s;
+      },
+    },
+    {
+      name: 'V4 W は終わらず、1200 年の錨で西の辺を東へ (17, …) に動かす',
+      nFrom: 1300,
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1300, N]]),
+          history([[0, W1], [1200, face('W', [['w0', 17, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 17, 7]])]], 1300),
+        ]),
+    },
+    {
+      name: 'V5 W は角 a を K と共有し、W の西の辺 a–(16,14) の途中に K の角 b が乗る（T 字）。0〜1000 年だけ居る',
+      nFrom: 1100,
+      make: () => new Session([history([[0, K]]), history([[1100, N]]), history([[0, face('W', [['a', 10, 0], ['w1', 20, 0], ['w2', 20, 14], ['w3', 16, 14]])]], 1000)]),
+    },
+  ];
+  it.each(cases)('分割 $name: 前の年に重なりができず、開き直しても修復を聞かれない。N に 1500 年の錨が立つ', ({ make, nFrom }) => {
+    const s = make();
+    const before = s.overlaps();
+    s.split(1500, 'K', [c(-1, 2), c(12, 2)]);
+    expect(s.overlaps()).toEqual(before);
+    expect(s.reloadIssues()).toEqual([]);
+    expect(s.starts('N')).toEqual([nFrom, 1500]);
+    const cut = s.idAt(1500, 'N', 10.8571429, 2);
+    expect(cut).toBeDefined();
+    expect(s.idAt(1500, 'K', 10.8571429, 2)).toBe(cut);
+    expect(s.idAt(0, 'K', 10.8571429, 2)).toBeUndefined();
+  });
+
+  it('対照: W が居なければ、同じ分割は N にも K の前の年の錨にも錨を挿さずに切り口を入れる', () => {
+    const s = new Session([history([[0, K]]), history([[1100, N]])]);
+    s.split(1500, 'K', [c(-1, 2), c(12, 2)]);
+    expect(s.starts('N')).toEqual([1100]);
+    const cut = s.idAt(1500, 'N', 10.8571429, 2);
+    expect(cut).toBeDefined();
+    expect(s.idAt(1200, 'N', 10.8571429, 2)).toBe(cut);
+    expect(s.idAt(0, 'K', 10.8571429, 2)).toBe(cut);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('穴あけ V1: 斜めの辺の上に範囲の点をちょうど置くことはできない（辺の線の上の浮動小数の点は「内部に収まっていない」と断られ、わずかに内側の点は切り口にならない）。内側の点では隣も前の年の錨も触らず、重なりもできない', () => {
+    const s = cases[0]!.make();
+    expect(() => s.drill(1500, 'K', [c(10 + 6 / 7, 2), c(8, 3), c(8, 1)])).toThrow(/穴あけできない/);
+    const before = s.overlaps();
+    s.drill(1500, 'K', [c(10.8571428, 2), c(8, 3), c(8, 1)]);
+    expect(s.starts('N')).toEqual([1100]);
+    expect(s.idAt(0, 'K', 10.8571428, 2)).toBeUndefined();
+    expect(s.overlaps()).toEqual(before);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+});
+
+describe('B368 S2 — S2 の審査の材料: 前の年に重なり・前の版に無い T 字を作らず、開き直しても修復を聞かれない', () => {
+  const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]]);
+  const N = face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]]);
+  const W1 = face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]]);
+  const aggregateHistory = (id: string, children: readonly string[], from: number, end?: number): FeatureHistory => {
+    const agg = createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, children.map((x) => asFeatureId(x)));
+    return {
+      featureId: asFeatureId(id),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId(`anc-${id}-${String(from)}`), { features: [agg], vertices: createVertexStore([]) }),
+            Y(from),
+            end === undefined ? null : Y(end),
+          ),
+        ],
+      },
+    };
+  };
+  /** 直轄領の印を持つ面（上位領域 `parent`）。 */
+  const directFace = (id: string, points: readonly (readonly [string, number, number])[], parent: string): Face => {
+    const vertices = points.map(([vid, lon, lat]) => createVertex(asVertexId(vid), c(lon, lat)));
+    const feature = createLeafFeature(
+      asFeatureId(id),
+      createBasicAttributes(id, 0, 9999),
+      COLOR,
+      createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
+      { parentId: asFeatureId(parent), directDomain: true },
+    );
+    return { feature, vertices };
+  };
+  const S = face('S', [['s0', 70, 0], ['s1', 80, 0], ['s2', 80, 7], ['s3', 70, 7]], 'P');
+  const Dfar = directFace('D', [['e0', 50, 0], ['e1', 60, 0], ['e2', 60, 7], ['e3', 50, 7]], 'P');
+  /** 押した年（1500 年）より前の年の T 字の行（押した年からは、今までの書き方でも同じ行が出る）。 */
+  const tRows = (rows: readonly string[]): string[] =>
+    rows.filter((r) => r.startsWith('t-junction') && Number(r.slice(r.lastIndexOf('@') + 1)) < 1500);
+
+  const probes: readonly { name: string; make: () => Session; op: (s: Session) => void; then?: (s: Session) => void }[] = [
+    {
+      name: 'P-A W は 500〜1000 年だけ居る（K の錨の始まりでない年に重なりが出る）',
+      make: () => new Session([history([[0, K]]), history([[1100, N]]), history([[500, W1]], 1000)]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => expect(s.starts('N')).toEqual([1100, 1500]),
+    },
+    {
+      name: 'P-B W は集約地物 P の下位領域（0〜1000 年）',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N]]),
+          history([[0, face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]], 'P')]], 1000),
+          history([[0, face('W2', [['x0', 20, 0], ['x1', 30, 0], ['x2', 30, 7], ['x3', 20, 7]], 'P')]], 1000),
+          aggregateHistory('P', ['W', 'W2'], 0, 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+    },
+    {
+      name: 'P-C 経度 ±180 をまたぐ斜めの辺 a (178,0)–b (-178,7)',
+      make: () =>
+        new Session([
+          history([[0, face('K', [['k0', 170, 0], ['a', 178, 0], ['b', -178, 7], ['k3', 170, 7]])]]),
+          history([[1100, face('N', [['a', 178, 0], ['n1', -170, 0], ['n2', -170, 7], ['b', -178, 7]])]]),
+          history([[0, face('W', [['w0', 178, 0], ['w1', -170, 0], ['w2', -170, 7], ['w3', -178, 7]])]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(169, 5), c(181.5, 5)]),
+    },
+    {
+      name: 'P-C2 経度 ±180 をまたぐ斜めの辺で y=6',
+      make: () =>
+        new Session([
+          history([[0, face('K', [['k0', 170, 0], ['a', 178, 0], ['b', -178, 7], ['k3', 170, 7]])]]),
+          history([[1100, face('N', [['a', 178, 0], ['n1', -170, 0], ['n2', -170, 7], ['b', -178, 7]])]]),
+          history([[0, face('W', [['w0', 178, 0], ['w1', -170, 0], ['w2', -170, 7], ['w3', -178, 7]])]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(169, 6), c(182, 6)]),
+    },
+    {
+      name: 'P-H 曲がるのは隣 N（K は 1100 年から、N は 0 年から）。W は西側に 0〜1000 年',
+      make: () =>
+        new Session([
+          history([[1100, K]]),
+          history([[0, N]]),
+          history([[0, face('W', [['w0', 0, 0], ['wa', 10, 0], ['wb', 13, 7], ['w3', 0, 7]])]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 1), c(12, 1)]),
+    },
+    {
+      name: 'P-L N が 2000 年にも錨を持つ: 戻した辺の切り口は後ろの錨にも入る',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N], [2000, face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]], undefined, 'N 改名')]]),
+          history([[0, W1]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => {
+        expect(s.starts('N')).toEqual([1100, 1500, 2000]);
+        const cut = s.idAt(1500, 'N', 10.8571429, 2);
+        expect(cut).toBeDefined();
+        expect(s.idAt(2500, 'N', 10.8571429, 2)).toBe(cut);
+      },
+    },
+    {
+      name: 'P-M 1 本の線が斜めの辺（W あり）と軸の辺（M と共有）を両方切る: 戻すのは斜めの辺だけで、M の錨は増えない',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N]]),
+          history([[0, W1]], 1000),
+          history([[0, face('M', [['m0', -10, 0], ['k0', 0, 0], ['k3', 0, 7], ['m3', -10, 7]])]]),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => {
+        expect(s.starts('M')).toEqual([0]);
+        expect(s.starts('N')).toEqual([1100, 1500]);
+        expect(s.idAt(0, 'M', 0, 2)).toBe(s.idAt(0, 'K', 0, 2));
+      },
+    },
+    {
+      name: 'P-N K が前の年に錨を 3 本持つ（0・600・1200）。W は 0〜1000 年',
+      make: () =>
+        new Session([
+          history([[0, K], [600, face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]], undefined, 'K2')], [1200, face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]], undefined, 'K3')]]),
+          history([[1100, N]]),
+          history([[0, W1]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+    },
+    {
+      name: 'P-O 軸に沿った辺: K と W は辺 (10,0)–(10,10) を別の id で持つ（0〜1000 年）。前の年に入れると K の頂点が W の辺の途中に乗るので、N に押した年の錨を立てる',
+      make: () =>
+        new Session([
+          history([[0, box('K', 0, 10, 0, 10)]]),
+          history([[1100, box('N', 10, 20, 0, 10)]]),
+          history([[0, face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 10], ['w3', 10, 10]])]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 5), c(11, 5)]),
+      then: (s) => {
+        expect(s.starts('N')).toEqual([1100, 1500]);
+        expect(s.idAt(0, 'K', 10, 5)).toBeUndefined();
+      },
+    },
+    {
+      name: 'P-P 斜めの辺で切り口が K の内側へ丸まる（y=1）。W は東に 0〜1000 年',
+      make: () => new Session([history([[0, K]]), history([[1100, N]]), history([[0, W1]], 1000)]),
+      op: (s) => s.split(1500, 'K', [c(-1, 1), c(12, 1)]),
+    },
+    {
+      name: '取り込んだ形 (a) 0〜3000 年に存在しない直轄領 D の記録が、W の角 w0・w3 の古い体を持つ（開くときの検査はこの記録の頂点を出さない）',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N]]),
+          history([[0, W1]], 1000),
+          history([[0, directFace('D', [['w0', 15, 0], ['d1', 25, 0], ['d2', 25, 7], ['w3', 18, 7]], 'P')], [3000, Dfar]]),
+          aggregateHistory('P', ['D', 'S'], 3000),
+          history([[3000, S]]),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => expect(s.starts('N')).toEqual([1100, 1500]),
+    },
+    {
+      name: '取り込んだ形 (b) 0〜3000 年に存在しない直轄領 D が斜めの辺の東に別の id で形を持つ（W は居ない）: 重なりとは数えないが、継ぎ目の検出（記録の断面）は D の辺の途中の T 字と言うので、今までの書き方にする（前の版と同じ）',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N]]),
+          history([[0, directFace('D', [['x0', 10, 0], ['x1', 20, 0], ['x2', 20, 7], ['x3', 13, 7]], 'P')], [3000, Dfar]]),
+          aggregateHistory('P', ['D', 'S'], 3000),
+          history([[3000, S]]),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => expect(s.starts('N')).toEqual([1100, 1500]),
+    },
+  ];
+  it.each(probes)('$name', ({ make, op, then }) => {
+    const s = make();
+    expect(s.reloadIssues()).toEqual([]);
+    const before = { overlaps: s.overlaps(), t: tRows(s.seams()) };
+    op(s);
+    expect(s.overlaps()).toEqual(before.overlaps);
+    expect(s.reloadIssues()).toEqual([]);
+    expect(tRows(s.seams()).length).toBeLessThanOrEqual(before.t.length);
+    then?.(s);
+  });
+});
+
+describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本増える（S3 以降で「増えない」に書き換える）', () => {
 
   it('経路 3 角の付け替え: 共有する角 (20,0) が 3000 年に動く記録があると、2000 年に角を重ねた穴あけで、隣 H の錨は [0, 3000] → [0, 2000, 3000]', () => {
     const moved = (id: string, w: number, e: number, name = id): Face => {

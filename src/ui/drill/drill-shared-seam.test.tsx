@@ -252,6 +252,11 @@ class Session {
       .sort();
   }
   /** 共有頂点でつながっていない境（地物の組と形）。 */
+  /** 地物 `id` の歴史の錨の始まりの年。 */
+  anchorStarts(id: string): number[] {
+    const h = this.root.histories.find((x) => x.featureId === asFeatureId(id));
+    return h === undefined ? [] : h.series.entries.map((e) => e.start.year);
+  }
   seams(): string[] {
     return detectUnsharedSeamInconsistencies(this.root.histories, CAL).map(
       (i) => `${String(i.detail)}:${i.featureIds.map(String).join(',')}`,
@@ -354,8 +359,10 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
     expect(onEdge).toBeDefined();
     expect(s.idAt(1200, 'A', 10, 2)).toBe(onEdge);
     expect(s.idAt(1200, 'B', 10, 2)).toBe(onEdge);
-    // 穴あけより前の年の隣は、元の形のまま。
-    expect(s.idAt(1000, 'B', 10, 2)).toBeUndefined();
+    // 穴あけより前の年も、隣と元の地物は同じ頂点を一直線に引く（形は変わらない）。隣の歴史の錨は増えない（B368）。
+    expect(s.idAt(1000, 'B', 10, 2)).toBe(onEdge);
+    expect(s.idAt(1000, 'A', 10, 2)).toBe(onEdge);
+    expect(s.anchorStarts('B')).toEqual([0]);
     expect(s.seams()).toEqual([]);
     expect(s.issues()).toEqual([]);
     // 後の年にその頂点を隣の側へ動かすと、隣も付いて来る（重なりの競合解決のダイアログは出ない）。
@@ -406,19 +413,18 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
 
   // 斜めの辺を共有する 2 面（A が西、B が東。共有辺 p–q は経度 ＋ 緯度 ＝ 30.3 の線の上）が、どちらも 2500 年に
   // 名前だけ変えた歴史の錨を持つ。範囲の 1 点を共有辺の途中（ちょうど辺の上）に置く。2500 年の A は穴の無い形に
-  // 戻るので、新しくできた地物と重なり、競合解決のダイアログが出る。隣の B の 2500 年の歴史の錨にも、共有辺の
-  // 途中の頂点が入る（分割の切り口と同じ持ち込み）。
+  // 戻るので、新しくできた地物と重なり、競合解決のダイアログが出る。共有辺の途中の頂点は、A と B の全部の歴史の錨
+  // （0 年・2500 年）に入る（分割の切り口と同じ。B368）。
   //
-  // **点の位置によって、ダイアログに「A × B」の組が余分に上がる**（下の 2 つ目の点）。2500 年の A は辺 p–q を
-  // まっすぐ引き、B は途中の頂点を通って引く。途中の頂点は 10 進では辺の上にちょうど乗るが、浮動小数では辺から
-  // ごくわずかに外れ、A の側へ外れると重なりと数えられる。どちらの組でも、解けば 3 つの面は同じ頂点でつながる。
-  // 穴あけの道具は辺に吸着しないので、範囲の点を斜めの辺の上にちょうど置くことは、画面ではまずできない。
+  // 途中の頂点は 10 進では辺の上にちょうど乗るが、浮動小数では辺からごくわずかに外れる。A と B が同じ錨で同じ点を
+  // 通って折れるので、「A × B」の組はダイアログに上がらない（B の錨にだけ入れていたときは、2 つ目の点で A の側へ
+  // 外れて重なりと数えられた）。前の年（1000 年）にも、重なりの組は無い。
   it.each([
-    { lon: 15.4875, lat: 14.8125, extra: [] as string[] },
-    { lon: 14.745, lat: 15.555, extra: ['A×B'] },
+    { lon: 15.4875, lat: 14.8125 },
+    { lon: 14.745, lat: 15.555 },
   ])(
-    '斜めの共有辺の途中 ($lon, $lat) に範囲の 1 点を置いた穴あけは、両方の面が後の年に歴史の錨を持っても、後の年まで 3 つの面が同じ頂点でつながる',
-    ({ lon, lat, extra }) => {
+    '斜めの共有辺の途中 ($lon, $lat) に範囲の 1 点を置いた穴あけは、両方の面が後の年に歴史の錨を持っても、前の年から後の年まで 3 つの面が同じ頂点でつながる',
+    ({ lon, lat }) => {
       const a = polygon('A', [['o', 10, 10], ['p', 15.9, 14.4], ['q', 14.25, 16.05]]);
       const b = polygon('B', [['p', 15.9, 14.4], ['far', 20, 20], ['q', 14.25, 16.05]]);
       const s = new Session(
@@ -428,10 +434,10 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
         ]),
       );
       const made = s.drill(2000, 'A', [c(lon, lat), c(13, 13.5), c(13.5, 14.5)]);
-      expect(s.conflictPairs).toEqual([...extra, ['A', made].sort().join('×')].sort());
+      expect(s.conflictPairs).toEqual([['A', made].sort().join('×')]);
       const onEdge = s.idAt(2000, made, lon, lat);
       expect(onEdge).toBeDefined();
-      for (const year of [2000, 2600]) {
+      for (const year of [1000, 2000, 2600]) {
         expect(s.idAt(year, 'A', lon, lat), `${String(year)} 年の A`).toBe(onEdge);
         expect(s.idAt(year, 'B', lon, lat), `${String(year)} 年の B`).toBe(onEdge);
       }
