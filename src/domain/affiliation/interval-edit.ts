@@ -976,6 +976,10 @@ function ownChildIntervals(
  * 直轄領 `childId`（自分の系列を持つ）の記録を、`intervals` の中の **居ない区間**へ延ばす（B284）。延ばすのは、
  * 居ない区間の始まりで終わっている、`parentId` の直轄領としての記録だけ（終わらせるときに `cutSeries` が打った
  * 終わりを戻す）。延ばした先に次の記録があれば、その手前まで。それ以外の居ない区間（別の理由で居ない年）は触らない。
+ *
+ * `backward` を立てると、始まりで終わる記録が無い居ない区間には、**その区間の終わりで始まっている** `parentId` の
+ * 直轄領としての記録の開始年を、区間の始まりまで前へ動かす（B355。上位領域の集約地物の歴史の錨の開始年を後ろへ
+ * 動かしたときに切った前側を戻す）。
  */
 function extendDirectDomainWithin(
   histories: readonly FeatureHistory[],
@@ -983,24 +987,32 @@ function extendDirectDomainWithin(
   parentId: FeatureId,
   intervals: readonly TimeInterval[],
   calendar: Calendar,
+  backward = false,
 ): readonly FeatureHistory[] {
   const index = histories.findIndex((h) => h.featureId === childId);
   const history = index >= 0 ? histories[index] : undefined;
   if (history === undefined || intervals.length === 0) return histories;
   const missing = subtractIntervals(intervals, presenceOf(history.series, calendar), calendar);
   const entries = [...history.series.entries];
+  const asDirectDomain = (entry: AnchorEntry): boolean =>
+    entry.anchor.snapshot.features.some((f) => f.id === childId && isDirectDomainLeaf(f) && f.parentId === parentId);
   let changed = false;
   for (const part of missing) {
     const i = entries.findIndex((entry, k) => {
       const end = effectiveEnd(entries, k, calendar);
-      return (
-        end !== null &&
-        compare(end, part.start, calendar) === 0 &&
-        entry.anchor.snapshot.features.some((f) => f.id === childId && isDirectDomainLeaf(f) && f.parentId === parentId)
-      );
+      return end !== null && compare(end, part.start, calendar) === 0 && asDirectDomain(entry);
     });
     const entry = entries[i];
-    if (entry === undefined) continue;
+    if (entry === undefined) {
+      const partEnd = part.end;
+      if (!backward || partEnd === null) continue;
+      const j = entries.findIndex((later) => compare(later.start, partEnd, calendar) === 0 && asDirectDomain(later));
+      const later = entries[j];
+      if (later === undefined) continue;
+      entries[j] = createAnchorEntry(later.anchor, part.start, later.end);
+      changed = true;
+      continue;
+    }
     const following = entries[i + 1];
     const end =
       part.end !== null && following !== undefined && compare(following.start, part.end, calendar) === 0
@@ -1102,7 +1114,11 @@ interface CoreEdit {
   readonly restored: readonly RestoredChild[];
   /** 前の記録の終わりに続けて延ばした期間（終わりを外した・後ろへ延ばした分。開始を前へ動かした分は入らない）。 */
   readonly extended: readonly TimeInterval[];
-  /** 編集で新しく居るようになった区間（編集の前は居なくて後は居る。`extended` と、開始を前へ動かした分など）。 */
+  /**
+   * 編集で新しく居るようになった区間（編集の前は居なくて後は居る。`extended` と、開始を前へ動かした分など）。`lost` と同じく
+   * **歴史の錨が年を覆う区間**の差で数える。形を無くした年の記録（地物の載っていない錨）が覆う年は、前後とも「居る」側に
+   * 入るので、その記録が縮んで地物が再び載る年はここに入らない（`coreEdit` が `reloaded` として別に扱う。B355）。
+   */
   readonly gained: readonly TimeInterval[];
 }
 
@@ -1160,11 +1176,9 @@ function coreEdit(
   // 記録が延びて覆う年は `lost` に入らない。そこに直轄領を残すと、上位領域の居ない直轄領になる。下位領域の所属（下の
   // `clearParentWithin`）はこの区間では外さない（上位領域が存在しない年は読む側で最上位と読む。B191 の答え。合体（結合）の
   // 仮決定 24 と同じ）。
-  const unloaded = subtractIntervals(
-    featurePresence(histories, featureId, calendar),
-    featurePresence(base, featureId, calendar),
-    calendar,
-  );
+  const loadedBefore = featurePresence(histories, featureId, calendar);
+  const loadedAfter = featurePresence(base, featureId, calendar);
+  const unloaded = subtractIntervals(loadedBefore, loadedAfter, calendar);
   const cut = cutDirectDomainsOf(base, featureId, mergeIntervals([...lost, ...unloaded], calendar), calendar);
   base = cut.histories;
   const promoted = children.filter((id) => !cut.directDomains.includes(id));
@@ -1225,6 +1239,42 @@ function coreEdit(
     if (trace.size > 0) parents.add(featureId);
   }
 
+  // **錨の覆う区間は変わらず、F だけが集約地物として再び載る区間でも、切った直轄領を戻し、一覧を揃える**（B355。上の
+  // `unloaded` の対）。形を無くした年の記録（F の載っていない中身の無い錨）が縮む・消えると、集約地物の歴史の錨がその年を
+  // 覆い直すが、錨としては前から覆われていた年なので `gained` に入らない。その年には、形を無くした記録が延びたときに切った
+  // 直轄領（B353）が居ないので、集約地物の一覧だけが直轄領を載せて食い違う。
+  //   - 直轄領を戻すのは、再び載る区間のうち、下位領域（直轄領でないもの）が F を指して居る区間（下位領域の所属は
+  //     `unloaded` では外していないので、そのまま F の下に戻る）。その年に効く F の一覧に載っている直轄領の、区間の端に
+  //     接する記録を延ばす（始まりで終わる記録は後ろへ、終わりで始まる記録は前へ）。上の「延ばした期間」（B284）と同じ絞り。
+  //   - 一覧は、再び載る区間の中だけ、下で実際の所属に揃える。接する記録が無くて戻せない直轄領と、その間に別の所へ移った・
+  //     居なくなった下位領域が、ここで外れる。
+  // 下位領域が 1 件も居ない区間へ集約地物の歴史の錨が広がる形は {@link editFeatureInterval} が断る。`gained` に入る区間
+  // （上の「延ばした期間」と、{@link editFeatureInterval} の B74 の段が扱う）はここでは扱わない。
+  const reloaded = subtractIntervals(subtractIntervals(loadedAfter, loadedBefore, calendar), gained, calendar);
+  const reloadedAsAggregate =
+    reloaded.length === 0
+      ? []
+      : intersectIntervals(reloaded, aggregateIntervalsOf(run.series, featureId, calendar), calendar);
+  const reloadedWithChildren = intersectIntervals(reloadedAsAggregate, ownChildIntervals(base, featureId, calendar), calendar);
+  if (reloadedWithChildren.length > 0) {
+    const listed = new Map<FeatureId, TimeInterval[]>();
+    run.series.entries.forEach((entry, i) => {
+      const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+      if (self?.kind !== FEATURE_KIND.Aggregate) return;
+      const end = effectiveEnd(run.series.entries, i, calendar);
+      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+      for (const c of self.childIds) {
+        const list = listed.get(c);
+        if (list === undefined) listed.set(c, [{ start: entry.start, end }]);
+        else list.push({ start: entry.start, end });
+      }
+    });
+    for (const [childId, intervals] of listed) {
+      const within = intersectIntervals(reloadedWithChildren, mergeIntervals(intervals, calendar), calendar);
+      base = extendDirectDomainWithin(base, childId, featureId, within, calendar, true);
+    }
+  }
+
   // **編集した地物自身が、その年には居ない親を指す形にしない**（1-1。子の開始年を親より前へ
   // 動かす、など）。その区間だけ親を外す（区間の外の所属は触らない）。
   for (const [parentId, intervals] of absentParentIntervals(base, featureId, calendar)) {
@@ -1257,7 +1307,11 @@ function coreEdit(
   // いた・入ってきていた）。揃えるのは入れ替わった区間の中だけで、区間の外は書かれた並びのまま
   // （{@link ownListReplacedIntervals}）。上の「延ばした期間」で自分を全部の年で揃えたときは済んでいる。
   if (!parents.has(featureId)) {
-    const replaced = ownListReplacedIntervals(own.series, run.series, featureId, calendar);
+    // 再び載る区間（B355）は、前が集約地物として居ない年なので `ownListReplacedIntervals` には入らない。同じ揃え方で足す。
+    const replaced = mergeIntervals(
+      [...ownListReplacedIntervals(own.series, run.series, featureId, calendar), ...reloadedAsAggregate],
+      calendar,
+    );
     if (replaced.length > 0) {
       const within = new Map<FeatureId, readonly TimeInterval[]>();
       for (const h of base) {
