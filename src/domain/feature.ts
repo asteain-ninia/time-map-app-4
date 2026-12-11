@@ -370,6 +370,19 @@ export function isDirectDomainLeaf(feature: Feature): boolean {
 }
 
 /**
+ * 直轄領の印（{@link FeatureCommon.directDomain}）と、名前・色を付けた印を外す（所属は変えない）。所属変更で元の上位領域から
+ * 離れた直轄領をふつうの末端地物にする（`promotion/direct-domain-names.ts` の `releaseMovedDirectDomains`）。純粋。
+ */
+export function withoutDirectDomainMark<F extends Feature>(feature: F): F {
+  if (feature.directDomain !== true) return feature;
+  const next: Record<string, unknown> = { ...feature };
+  delete next['directDomain'];
+  delete next['directDomainNamedByUser'];
+  delete next['directDomainColorByUser'];
+  return next as F;
+}
+
+/**
  * 直轄領の記録に「利用者が名前を付けた」印（{@link FeatureCommon.directDomainNamedByUser}）を立てる・外す。直轄領でない
  * 記録はそのまま返す。純粋。
  */

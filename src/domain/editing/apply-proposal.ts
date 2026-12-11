@@ -139,7 +139,11 @@ import { deriveAnchorId } from '../anchor-id';
 import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
 import { dropSharedCollinearVertices, planSharedCollinearDelete } from './shared-vertex-delete';
-import { markDirectDomainRenames, syncDirectDomainNames } from '../promotion/direct-domain-names';
+import {
+  markDirectDomainRenames,
+  releaseMovedDirectDomains,
+  syncDirectDomainNames,
+} from '../promotion/direct-domain-names';
 
 export { deriveAnchorId };
 
@@ -2597,6 +2601,10 @@ export function applyAffiliationProposal(
   // 確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
   // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
+  // 元の上位領域から離れた直轄領（直轄領だけを移した・直轄領を持つ集約地物を末端へ広げて移した）は、ふつうの末端地物にする
+  // （B-2 の仮決定 30。印を持ったまま行き先の下に入ると、行き先の名前・色に揃えられて元の名前が黙って変わった）。
+  // 手順 3c の作り替え（行き先の直轄領の名前・色を揃える）より先に外す。
+  histories = releaseMovedDirectDomains(root.histories, histories, movedIds, anchorTime, calendar);
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);
     histories = materializeDestinationDirectDomain(root, histories, leafId, movedIds, anchorTime, calendar, {

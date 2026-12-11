@@ -23,7 +23,13 @@ import {
   type AnchorSeries,
 } from '../anchor-series';
 import { withName } from '../attributes';
-import { isDirectDomainLeaf, withAttributes, withDirectDomainNamedByUser, type Feature } from '../feature';
+import {
+  isDirectDomainLeaf,
+  withAttributes,
+  withDirectDomainNamedByUser,
+  withoutDirectDomainMark,
+  type Feature,
+} from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -180,4 +186,55 @@ export function markDirectDomainRenames(
     );
   });
   return changed ? { entries } : after;
+}
+
+/**
+ * 所属変更で上位領域から離れた直轄領を、ふつうの末端地物にする（B-2 の仮決定 30。審査の止める指摘: 直轄領を持つ集約地物を
+ * 別の上位領域の下へ移すと、末端へ広げた対象に直轄領も入り、印を持ったまま行き先の下位領域になって、行き先の名前に揃えられて
+ * いた）。直轄領は「元の上位領域の形 − 下位領域」なので、元の上位領域から離れればもう直轄領ではない。
+ *
+ * 移した地物 `movedIds` のうち、確定の前の記録 `before` の年 `at` で直轄領だったものについて、確定の後の記録 `after` の自分の
+ * 系列の、`at` から後ろに始まる記録で、元の上位領域と違う上位領域を指す（最上位を含む）記録から、直轄領の印と、名前・色を
+ * 付けた印を外す。名前・色はそのまま（元の名前のまま残る）。変わらなければ `after` を返す。純粋。
+ */
+export function releaseMovedDirectDomains(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  movedIds: Iterable<FeatureId>,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const formerParent = new Map<FeatureId, FeatureId>();
+  for (const id of movedIds) {
+    const own = before.find((h) => h.featureId === id);
+    if (own === undefined) continue;
+    const r = resolveAt(own.series, at, calendar);
+    const f = r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === id) : undefined;
+    if (f !== undefined && isDirectDomainLeaf(f) && f.parentId !== undefined) formerParent.set(id, f.parentId);
+  }
+  if (formerParent.size === 0) return after;
+  let changedAny = false;
+  const out = after.map((h) => {
+    const parentId = formerParent.get(h.featureId);
+    if (parentId === undefined) return h;
+    let changed = false;
+    const entries = h.series.entries.map((entry) => {
+      if (compare(entry.start, at, calendar) < 0) return entry;
+      const own = entry.anchor.snapshot.features.find((f) => f.id === h.featureId);
+      if (own === undefined || !isDirectDomainLeaf(own) || own.parentId === parentId) return entry;
+      changed = true;
+      const released = withoutDirectDomainMark(own);
+      return withEntrySnapshot(
+        entry,
+        createAnchorSnapshot(
+          entry.anchor.snapshot.features.map((f) => (f.id === h.featureId ? released : f)),
+          entry.anchor.snapshot.vertices,
+        ),
+      );
+    });
+    if (!changed) return h;
+    changedAny = true;
+    return { featureId: h.featureId, series: { entries } };
+  });
+  return changedAny ? out : after;
 }
