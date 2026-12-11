@@ -20,7 +20,7 @@
 //         ことを見せる → 1990 年へ、壁を選んで 1990 年に終わったことにする → 全体へ戻り、連邦共和国・東ドイツ・
 //         西ベルリンを結ぶ → 1956・1957・1961・1989・1990 年を見比べる → ファイル → 名前を付けて保存。
 //   検査（録画の後）: 保存したファイルを読み直し、年ごとの面と上位領域、東ドイツの 1949 年の穴と西ベルリンの外周が同じ
-//         位置（いまの穴あけは頂点を共有させない。B281）、1990 年は 1 つの面で穴が無い、壁は 1961〜1989 年、
+//         頂点の輪（穴あけは穴の縁を共有頂点にする）、1990 年は 1 つの面で穴が無い、壁は 1961〜1989 年、
 //         データ整合性チェックの食い違いが 0。
 
 import { dirname, join, resolve } from 'node:path';
@@ -44,6 +44,7 @@ import { drillHole, mergeOnMap, nameNewFeature, pickTool, propertyField } from '
 import { recordScenario } from './recorder';
 import {
   anchorSpans,
+  expectDrilledHoleShared,
   expectSampleFileClean,
   featureAtYear,
   featuresAtYear,
@@ -333,8 +334,8 @@ recordScenario(SAMPLE_ID, {
     const { report, saved } = readSavedSample(files, SAMPLE_ID);
     const westBerlin = byName(saved, FOUNDED, WEST_BERLIN.name);
     const wb = String(westBerlin.id);
-    // データ整合性チェックの食い違い 0 ほか。穴あけの継ぎ目は頂点を共有しない（B281）ので、その分だけ除く。
-    expectSampleFileClean(report, [{ year: FOUNDED, sourceId: GDR, newId: wb, vertexCount: RING.points.length }]);
+    // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
+    expectSampleFileClean(report);
     const leafNames = (year: number) =>
       featuresAtYear(saved, year)
         .filter((f) => f.kind === FEATURE_KIND.Leaf)
@@ -351,11 +352,10 @@ recordScenario(SAMPLE_ID, {
     const wbRings = ringsOf(saved, FOUNDED, westBerlin);
     expect(wbRings).toHaveLength(1);
     expect(wbRings[0]).toHaveLength(RING.points.length);
-    // 東ドイツの 1949 年の錨に穴が 1 つあり、西ベルリンの外周と同じ位置（頂点は共有しない。B281）。打った点のそば。
-    const holes = ringsOf(saved, FOUNDED, featureAtYear(saved, FOUNDED, GDR), RING_KIND.Hole);
-    expect(holes).toHaveLength(1);
-    const key = (p: LonLat): string => `${p[0].toFixed(9)},${p[1].toFixed(9)}`;
-    expect(holes[0]!.map(key).sort(), '東ドイツの穴と西ベルリンが同じ位置').toEqual(wbRings[0]!.map(key).sort());
+    // 東ドイツの 1949 年と 1989 年の姿に穴が 1 つあり、西ベルリンの外周と同じ頂点の輪。西ベルリンの頂点は打った点のそば。
+    for (const year of [FOUNDED, REUNIFIED - 1]) {
+      expect(expectDrilledHoleShared(saved, year, GDR, wb), `${yearText(year)}の穴の頂点`).toBe(RING.points.length);
+    }
     for (const [i, p] of RING.points.entries()) {
       const nearest = Math.min(...wbRings[0]!.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1])));
       expect(nearest, `打った点 ${String(i)} と西ベルリンの頂点の距離（度）`).toBeLessThan(CLICK_TOLERANCE_DEG);

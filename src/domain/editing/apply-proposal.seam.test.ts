@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
 
-import { squaredDistance } from './apply-proposal';
+import { squaredDistance } from './shape-neutral-vertex';
 
 const C = (lon: number, lat = 0) => createCoordinate(lon, lat);
 

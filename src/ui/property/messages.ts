@@ -344,6 +344,21 @@ export const PROPERTY_STRINGS = {
    */
   intervalParentBelowSelf: (year: string, name: string): string =>
     `${year}に、この地物が「${name}」の下位領域になり、「${name}」もこの地物の下に入ることになります。先に所属変更で、どちらかの所属を変えてください。`,
+  /**
+   * 存続期間を直さない理由（前に `intervalEditFailedPrefix` を付けない。消しても変わらない `intervalDeleteChangesNothing` と同じ
+   * 扱い）: 集約地物の歴史の錨の開始年を後ろへ動かすと、前の年も下位領域が居るので集約地物のままになり、動かした歴史の錨が
+   * 直前の歴史の錨と同じ中身になる（問 2 の段 Q2-12a）。`year` は動かした先の年。
+   */
+  /**
+   * 同じく、存続期間を直せない理由: 編集で、1 枚の面の年の上位領域が下位領域を持つことになり、その年の上位領域を「下位領域
+   * ＋ 直轄領」を束ねる集約地物に作り替えられない（問 2 の段 Q2-12a。`domain/affiliation/leaf-parent-settle.ts`）。形が
+   * 解けないときと、直轄領だけを上位領域が 1 枚の面の年へ延ばしたとき。`year` は作り替えられない最初の年、`name` はその年の
+   * 上位領域の名前。
+   */
+  intervalStartChangesNothing: (year: string): string =>
+    `開始を${year}へ動かしても、その前の年もこの地物は下位領域を持つので、同じ中身の歴史の錨がもう 1 本増えるだけです。開始は動かしませんでした。`,
+  intervalParentLeafWithChildren: (year: string, name: string): string =>
+    `${year}の「${name}」は 1 枚の面のまま下位領域を持つことになり、その年の「${name}」を、下位領域と直轄領を束ねる地物に作り替えられません。`,
   intervalRestored: (count: number, names: string, year: string): string =>
     names === ''
       ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`
