@@ -20,6 +20,8 @@ import { describe, expect, it } from 'vitest';
 
 import { AFFILIATION_COMMAND_LABEL } from '../../domain/affiliation/index';
 import { DELETE_FEATURE_COMMAND_LABEL } from '../../domain/deletion/index';
+import { MSG_DRILL_OPERATION_NAME } from '../../domain/drill/messages';
+import { MSG_SPLIT_OPERATION_NAME } from '../../domain/knife/messages';
 import { MERGE_COMMAND_LABEL } from '../../domain/merge/index';
 import { RECOLOR_COMMAND_LABEL } from '../../domain/coloring/index';
 
@@ -83,6 +85,13 @@ describe('commandLabelJa（内部の英語を画面に出さない, U-1 / 教訓
     expect(new Set(perPath).size).toBe(perPath.length);
     expect(commandLabelJa(UI_COMMAND_LABEL.Add)).toBe('地物の追加');
     expect(commandLabelJa(UI_COMMAND_LABEL.Split)).toBe('分割');
+  });
+
+  it('中核の断りの文に入れる操作の名前（分割・穴あけ）は、画面のコマンドの名前と同じ語', () => {
+    // 中核は画面の文言の表を引けないので、同じ語を自分の文言の表に持つ（直轄領を作れない断りの「〜を確定しません
+    // でした」に入る）。片方だけ変えると、断りの文と取り消しの文で操作の呼び名が食い違う。
+    expect(MSG_SPLIT_OPERATION_NAME).toBe(commandLabelJa(UI_COMMAND_LABEL.Split));
+    expect(MSG_DRILL_OPERATION_NAME).toBe(commandLabelJa(UI_COMMAND_LABEL.Drill));
   });
 
   it('ドメイン側の日本語 4 件はそのまま通る', () => {

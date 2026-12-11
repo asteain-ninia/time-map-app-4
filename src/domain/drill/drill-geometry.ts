@@ -46,6 +46,7 @@ import {
 } from '../geometry/index';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { computeEdgeCuts, type EdgeCutPoint } from '../knife/split-geometry';
 import { type VertexStore } from '../vertex';
 
 // ---------------------------------------------------------------------------
@@ -102,10 +103,14 @@ export type DrillCheckStatus =
  *     片落とし禁止 — 教訓5.1, every piece + every hole ring kept),
  *   - `newRegion`: the新独立末端地物 territory area (== the carved hole, 受け入れ5).
  * Both are full GeoMultiPolygons so the proposal layer materialises every piece.
+ *   - `edgeCuts`: 範囲が元の地物の外周・穴に内側から接して、元の辺の途中にできた頂点（分割の切り口と同じ
+ *     {@link computeEdgeCuts}）。その辺を共有する隣の面情報の辺にも、同じ頂点を入れる材料。範囲が元の地物の
+ *     中に収まっていれば空。
  */
 export interface DrillGeometry {
   readonly holedOriginal: GeoMultiPolygon;
   readonly newRegion: GeoMultiPolygon;
+  readonly edgeCuts: readonly EdgeCutPoint[];
 }
 
 export type DrillCheckResult =
@@ -295,7 +300,11 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.LongEdge);
   }
 
-  return { status: DRILL_CHECK_STATUS.Drillable, holedOriginal, newRegion };
+  // 範囲が元の外周・穴に接してできた、元の辺の途中の頂点。2 枚の面に実際にできた頂点から採る（教訓 §5.94。
+  // 座標は `targetMp` と同じ、1 本の枝へ寄せた系）。
+  const edgeCuts = computeEdgeCuts(leaf, store, [holedOriginal, newRegion], refLon);
+
+  return { status: DRILL_CHECK_STATUS.Drillable, holedOriginal, newRegion, edgeCuts };
 }
 
 /** Every polygon piece's outer ring (index 0) must have ≥3 vertices (FR-45). */
@@ -323,5 +332,5 @@ export function executeDrill(
 ): DrillGeometry | undefined {
   const check = checkDrillable(target, store, region);
   if (check.status !== DRILL_CHECK_STATUS.Drillable) return undefined;
-  return { holedOriginal: check.holedOriginal, newRegion: check.newRegion };
+  return { holedOriginal: check.holedOriginal, newRegion: check.newRegion, edgeCuts: check.edgeCuts };
 }

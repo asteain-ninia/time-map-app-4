@@ -5037,6 +5037,7 @@ export function App(): JSX.Element {
               optionBar={optionBarStore}
               startProcess={drillBootstrap.startProcess}
               ids={drillBootstrap.ids}
+              reusableVertex={drillBootstrap.reusableVertex}
               resolveFeature={drillBootstrap.resolveFeature}
               describeAbsent={describeAbsentTarget}
               resolveStore={drillBootstrap.resolveStore}
@@ -6315,6 +6316,7 @@ interface DrillBootstrap<S> {
   readonly ids: DrillIdPorts;
   readonly resolveFeature: DrillResolveFeature;
   readonly resolveStore: DrillResolveStore;
+  readonly reusableVertex: () => VertexReuseCheck;
   readonly featureAtPoint: DrillFeatureAtPoint;
   readonly startProcess: StartDrillProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused drill proposal. */
@@ -6353,6 +6355,12 @@ function createDrillBootstrap(
       ? featuresAt(getRoot(), getTime()).find((f) => f.id === featureId)
       : undefined;
   const resolveStore: DrillResolveStore = (): VertexStore => verticesAt(getRoot(), getTime());
+  // 後ろの錨に出てくる頂点は、新しくできた地物に使い回さない（分割と同じ判定。範囲が元の外周の角に重なるとき）。
+  // 確定の時点の履歴と年で作る（教訓 5.6）。
+  const reusableVertex = (): VertexReuseCheck => {
+    const root = getRoot();
+    return createVertexReuseCheck(root.histories, getTime(), getCalendar(root.settings.calendarId));
+  };
   // FR-113 (Codex F1): reject an FR-113-hidden leaf as a drill target (raw-leaf preserved).
   const featureAtPoint: DrillFeatureAtPoint = (point): FeatureId | null => {
     const leafId = leafAtPoint(getRoot(), getTime(), point);
@@ -6376,6 +6384,7 @@ function createDrillBootstrap(
     ids,
     resolveFeature,
     resolveStore,
+    reusableVertex,
     featureAtPoint,
     startProcess,
     applyResolutionsFor,

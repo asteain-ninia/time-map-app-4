@@ -244,6 +244,8 @@ describe('applySplitProposal', () => {
         newFeature: hole.feature,
         inheritedParentId: asFeatureId('agg'),
         vertices: [...child.vertices, ...hole.vertices],
+        vertexRemap: new Map(),
+        sharedEdgeCuts: [],
         touchedFeatureIds: [asFeatureId('child'), hole.feature.id],
       };
     }

@@ -37,6 +37,7 @@ import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type VertexStore } from '../../domain/vertex';
+import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { timePointYear } from '../../domain/time/time-point';
 import type { DrillSnapshot } from '../../domain/drill/index';
 
@@ -163,6 +164,7 @@ interface Harness {
 function mountDrill(
   outcome: ProcessResult<S> = committed,
   fixture: { feature: LeafFeature; store: VertexStore } = targetLeaf(),
+  reusableVertex?: () => VertexReuseCheck,
 ): Harness {
   const { feature, store: vstore } = fixture;
   const store = createSessionStore<S>({
@@ -208,6 +210,7 @@ function mountDrill(
         addDraft={addDraft}
         startProcess={startProcess}
         ids={ids()}
+        {...(reusableVertex === undefined ? {} : { reusableVertex })}
         resolveFeature={resolveFeature}
         describeAbsent={(_d, _t, id) => (id === GONE_ID ? { name: '消えた面' } : null)}
         resolveStore={resolveStore}
@@ -331,6 +334,51 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     // region draft is empty and the flow returns to selecting a target.
     expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', 'selecting-target');
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');
+    h.unmount();
+  });
+});
+
+// --- 元の頂点の使い回しの判定は、確定の時点で道具から中核へ渡る（B281） ------------------------
+//
+// 範囲の角を元の地物の外周の角に重ねると、新しくできた地物もその角を引く。後の年の歴史の錨に出てくる頂点は、
+// 新しくできた地物に使い回さない（分割の道具と同じ判定。合成ルートが `createVertexReuseCheck` を渡す）。判定が
+// 道具の途中で落ちると、単体では常に使い回す既定で通り、画面でだけ後の年の記録が崩れる。
+describe('DrillToolController — 元の頂点の使い回しの判定を中核へ渡す (B281)', () => {
+  /** 対象を選び、角を元の地物の角 (0,0)〔頂点 ov-0〕に重ねた三角を描いて、確定まで進める。 */
+  function drillTouchingCorner(h: Harness): EditProposal<DrillSnapshot> {
+    activateDrill(h.store);
+    clickInput(5, 5);
+    clickInput(0, 0);
+    clickInput(10, 2);
+    clickInput(2, 10);
+    fireEvent.click(screen.getByTestId('drill-confirm'));
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    return h.startProcess.mock.calls[0]![0] as EditProposal<DrillSnapshot>;
+  }
+  const newFeatureIds = (proposal: EditProposal<DrillSnapshot>): string[] =>
+    proposal.snapshot.newFeature.shape.rings.flatMap((r) => r.vertexIds.map(String));
+
+  it('判定が「使い回さない」と言う角は、新しくできた地物が新しい頂点で引き、元の頂点からの対応が編集案に載る', () => {
+    const refused: string[] = [];
+    const h = mountDrill(committed, targetLeaf(), () => (vertex) => {
+      refused.push(String(vertex.id));
+      return false;
+    });
+    const proposal = drillTouchingCorner(h);
+    expect(refused).toContain('ov-0');
+    expect(newFeatureIds(proposal)).not.toContain('ov-0');
+    const mapped = proposal.snapshot.vertexRemap.get(asVertexId('ov-0'));
+    expect(mapped).toBeDefined();
+    expect(newFeatureIds(proposal)).toContain(String(mapped));
+    h.unmount();
+  });
+
+  it('判定を渡さなければ、角は元の頂点のまま引く（対応は空）', () => {
+    const h = mountDrill();
+    const proposal = drillTouchingCorner(h);
+    expect(newFeatureIds(proposal)).toContain('ov-0');
+    expect(proposal.snapshot.vertexRemap.size).toBe(0);
     h.unmount();
   });
 });

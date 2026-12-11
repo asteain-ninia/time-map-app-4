@@ -23,7 +23,10 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { msgNewFeatureStaysDirectDomain } from '../../domain/affiliation/messages';
 import { drillRegion, toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
+import { MSG_DRILL_OPERATION_NAME } from '../../domain/drill/messages';
+import { MSG_SPLIT_OPERATION_NAME } from '../../domain/knife/messages';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
@@ -259,7 +262,7 @@ function drill(root: DomainProject, id: string, year: number, x0: number, y0: nu
       })),
     );
   }
-  if (res.status !== PROCESS_STATUS.Committed) throw new Error(`process:${res.status}`);
+  if (res.status !== PROCESS_STATUS.Committed) throw new Error(`process:${res.status}:${JSON.stringify(res).slice(0, 600)}`);
   const undo = res.command.undo(res.state).state;
   const redo = res.command.redo(undo).state;
   return { before: root, state: res.state, undo, redo, createdIds: [drilled.newFeatureId] };
@@ -665,6 +668,55 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       expect(spans(done.state, created(done))).toEqual(['1300-']);
       expect(childrenOf(done.state, 'B', 1500)).toEqual([dd, created(done)]);
       expectSettled(done, [1000, 1300, 1500]);
+    });
+
+    // 国の終了年を、下位領域が全部終わった年より後へ延ばすと、延ばした期間の国は、最後の年の下位領域を合わせた形の
+    // 末端地物として続く（B74）。新しくできた地物は終わりを持たないので、その期間も国の下位領域として居る。国の
+    // その期間の記録を集約地物 ＋ 直轄領に作り替えないと、「形を持ったまま下位領域を持つ末端地物」が残り、開き直すと
+    // 修復を聞かれる（所属変更で、後の年に末端地物へ戻る行き先を作り替えるのと同じ 1 本）。
+    it(`${label}: ただ 1 つの州が終わった年より後へ国の終了年を延ばした後、前の年の州を${label}すると、延ばした期間の国は集約地物 ＋ 直轄領になり、新しくできた地物はその下位領域のまま`, () => {
+      const a = leafTile('A', 0, 0, 10, 10, 'P');
+      let s = project([
+        hist('P', [[0, null, [aggregate('P', ['A'])], []]]),
+        hist('A', [[0, null, [a.feature], a.vertices]]),
+      ]);
+      s = endHere(s, 'A', 1500);
+      s = setEnd(s, 'P', 1499, 1600);
+      expect(spans(s, 'P')).toEqual(['0-1600']);
+      expect(featureAt(s, 'P', 1550)?.kind).toBe(FEATURE_KIND.Leaf);
+      expect(incons(s)).toEqual([]);
+      const done = operate(s, 'A', 1300);
+      const made = created(done);
+      expect(spans(done.state, made)).toEqual(['1300-']);
+      expect(spans(done.state, 'A')).toEqual(['0-1500']);
+      expect(spans(done.state, 'P')).toEqual(['0-1600']);
+      // 1500〜1599 年: 国は集約地物で、下位領域は直轄領（元の州の残りの形）と新しくできた地物。
+      expect(featureAt(done.state, 'P', 1550)?.kind).toBe(FEATURE_KIND.Aggregate);
+      const dd = directDomainAt(done.state, 1550);
+      expect([...(childrenOf(done.state, 'P', 1550) ?? [])].sort()).toEqual([dd, made].sort());
+      expect(featureAt(done.state, made, 1550)?.parentId).toBe(fid('P'));
+      // 1600 年から: 国も直轄領も居ない。新しくできた地物は続く（所属は P のまま。その年は最上位と読む。B191）。
+      expect(featureAt(done.state, 'P', 1600)).toBeUndefined();
+      expect(featuresAt(done.state, Y(1600)).map((f) => String(f.id))).toEqual([made]);
+      expectSettled(done, [1300, 1499, 1500, 1550, 1600]);
+    });
+
+    it(`${label}: 後の年に末端地物として続く国の形から直轄領を作れないときは、年と国の名前を言って${label}を断る`, () => {
+      // 国 P は 1500〜1599 年に、下位領域を持たない末端地物として続く。その記録は頂点を 1 つ失っている（壊れた
+      // データ。読み込みの検査が止める形）ので、新しくできた地物のぶんを引いた直轄領を作れない。
+      const a = leafTile('A', 0, 0, 10, 10, 'P');
+      const pLeaf = leafTile('P', 0, 0, 10, 10);
+      const root = project([
+        hist('P', [
+          [0, 1500, [aggregate('P', ['A'])], []],
+          [1500, 1600, [pLeaf.feature], pLeaf.vertices.slice(0, 3)],
+        ]),
+        hist('A', [[0, 1500, [a.feature], a.vertices]]),
+      ]);
+      const operation = label === '分割' ? MSG_SPLIT_OPERATION_NAME : MSG_DRILL_OPERATION_NAME;
+      const expected = msgNewFeatureStaysDirectDomain('1500年', pLeaf.feature.attributes.name, operation);
+      expect(expected).not.toContain('別の上位領域');
+      expect(() => operate(root, 'A', 1300)).toThrow(expected);
     });
   }
 

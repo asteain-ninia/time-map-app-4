@@ -22,30 +22,23 @@
 import type { BasicAttributes, ColorInfo } from '../attributes';
 import { type WorldCoordinate } from '../coordinate';
 import { storedCoordinate } from '../geo/index';
-import { vertexCoordKey } from '../vertex-weld';
-import type { GeoMultiPolygon } from '../geometry/types';
 import {
   createLeafFeature,
   withLeafShape,
   type LeafFeature,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
-import { nestRingsByContainment, type RawRing } from '../promotion/direct-domain';
+import { buildPieceShape, buildRemap, createVertexPool, groupVerticesByKey } from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, RingId, VertexId } from '../ids';
-import {
-  createShape,
-  isAlternationValid,
-  type Shape,
-} from '../ring';
+import { isAlternationValid, type Shape } from '../ring';
 import { containerKey, type SharedEdgeCutSpec, type VertexRemap } from '../shared-vertex';
-import { createVertex, type Vertex } from '../vertex';
-import { REUSE_ALWAYS, freshBodyCoordinate, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
+import { type Vertex } from '../vertex';
+import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import {
   MIN_POLYGON_VERTICES,
   type EdgeCutPoint,
   type SplitResult,
-  type SplitSide,
 } from './split-geometry';
 
 // ---------------------------------------------------------------------------
@@ -114,81 +107,13 @@ export interface SplitIdPorts {
 // ---------------------------------------------------------------------------
 // MultiPolygon → Shape (mint ring + vertex ids; 片落とし禁止 教訓5.1)
 // ---------------------------------------------------------------------------
-
-interface BuiltShape {
-  readonly shape: Shape;
-  /** Coordinate (quantized) → minted vertex id, for old→new remap matching. */
-  readonly byCoord: ReadonlyMap<string, VertexId>;
-}
+//
+// 片の輪は、片が共有する 1 つの頂点の表から組む（`piece-vertices.ts` の `buildPieceShape`。穴あけと同じ 1 本）。
+// 切り口の上の座標は、継承先の側でも新しくできた地物の側でも同じ頂点 id になる（FR-95 / Codex H2）。
 
 /**
- * 量子化座標のキー。経度は representative 分岐 [-180,180) に畳んでから量子化する
- * (FR-95): split-geometry は target 外環の参照経度へ全入力を anchor して連続フレーム
- * (>180° を取り得る) で boolean 演算するため、シームを跨ぐ辺は boolean 出力上 190° の
- * ような連続値になり得る (split-geometry.ts の alignMultiPolygon)。
- * 一方、旧頂点ストアは representative (例 −170°) で格納されている。periodic に同一の点
- * (190° と −170°) が同じキーに落ちるよう先に正規化することで、旧→新対応 (buildRemap)
- * と頂点重複集約が world-turn ズレで取りこぼされないようにする (merge/proposal.ts
- * coordKey と単一真実源)。旧頂点は既に representative なので正規化は恒等。
- *
- * 実装は U11 溶接キー {@link vertexCoordKey} へ委譲 (申し送り根治): 旧私設キーは
- * quantize が経度をちょうど +180 へ丸め上げるケースで非冪等 (179.99999996→"180,…" /
- * −180→"−180,…" が別キー) だった。三重 fold (normalize→quantize→normalize) の単一
- * 真実源に畳むことでシーム境界でも同一点が同一キーに落ちる。
- */
-function coordKey(c: WorldCoordinate): string {
-  return vertexCoordKey(c);
-}
-
-/**
- * Build a {@link Shape} from a side's GeoMultiPolygon, minting a vertex per ring
- * coordinate and a ring id per ring, then RE-PARENTING the rings into a valid
- * 領土→穴→領土→… alternating hierarchy (FR-24 / FR-91) by CONTAINMENT — not by the
- * raw boolean output index. EVERY piece and EVERY ring is materialised (片落とし
- * 禁止, 教訓5.1).
- *
- * FR-91 reorganization is realised here, not assumed:
- *   - (a) A穴 the cut crossed comes back from U06 as a concavity of an outer ring
- *     (not a hole ring) on each side — it is automatically a territory boundary.
- *   - (b) An enclave that sat inside a destroyed hole comes back as its OWN outer
- *     polygon piece; containment re-parenting finds it sits inside NO surviving
- *     hole, so it stays a top-level territory — i.e. promoted one level (穴 → 外周
- *     直下) exactly as FR-91 requires.
- *   - (c) An UNTOUCHED hole comes back as a hole ring; an UNTOUCHED enclave inside
- *     it comes back as a separate outer piece. Containment re-parenting nests the
- *     enclave back INSIDE that hole (territory→hole→territory), restoring the
- *     parent-child relationship the flat boolean output cannot express.
- *
- * Re-parenting uses U06 `pointInPolygon` (delegated containment; 教訓5.30) and is
- * finite: each ring's parent is the SMALLEST-area ring of the opposite kind that
- * strictly contains it, so the chain alternates territory/hole and cannot loop.
- *
- * Vertex IDs are minted from a SHARED `pool` (a coordKey→VertexId registry common
- * to BOTH sides) so a coordinate lying on the shared cut SEAM resolves to the SAME
- * minted VertexId on the inheritor side and the new-feature side (Codex H2: a
- * per-side registry minted two different ids for one physical seam node, which
- * silently breaks U11 ID-based共有/transferSharing — moving the seam vertex on one
- * feature would not move it on the other, opening gaps/overlaps on later edits).
- * Each Vertex value is materialised exactly once (the first side to reach a key
- * pushes it into the shared `pool.vertices`; 片落とし禁止 教訓5.1, no duplicates). The
- * returned per-side `byCoord` records which seam/ring keys this side referenced,
- * for the old→new remap match — ids in it are the shared pool's ids.
- */
-interface VertexPool {
-  /** coordKey → minted VertexId, shared across both split sides (seam identity). */
-  readonly byKey: Map<string, VertexId>;
-  /** Every minted Vertex, each materialised once across both sides. */
-  readonly vertices: Vertex[];
-}
-
-function createVertexPool(): VertexPool {
-  return { byKey: new Map(), vertices: [] };
-}
-
-/**
- * 元の地物が引いている頂点を、量子化した座標の鍵 → 元の頂点（id と体）で引ける表にする
- * （B136。穴あけの `buildExistingSeed` と同じ作法）。分けた片の輪に同じ座標が出てきたら、
- * 新しい id を採番せずにこの頂点をそのまま使う。
+ * 元の地物が引いている頂点から、片の輪を組むときの種を作る（B136）。分けた片の輪に同じ座標が出てきたら、
+ * 新しい id を採番せずに元の頂点をそのまま使う。
  *
  * 使い回すのは、後ろの錨に一度も出てこない頂点で、体が量子化の目盛りの上にあるものだけ（`reusable`・`seedFromGroups`。`vertex-reuse.ts`）。同じ座標に
  * 重なる古い頂点が 2 つ以上あるときは、その全部が後ろの錨に出てこないときだけ先の 1 つを種にし
@@ -200,78 +125,7 @@ function buildExistingSeed(
   store: ReadonlyMap<VertexId, Vertex>,
   reusable: VertexReuseCheck,
 ): VertexSeed {
-  const byKey = new Map<string, Vertex[]>();
-  const seen = new Set<VertexId>();
-  for (const ring of target.shape.rings) {
-    for (const vid of ring.vertexIds) {
-      if (seen.has(vid)) continue;
-      seen.add(vid);
-      const vertex = store.get(vid);
-      if (vertex === undefined) continue; // 解決できない id は checkSplittable の責任。
-      const key = coordKey(vertex.coordinate);
-      const list = byKey.get(key);
-      if (list === undefined) byKey.set(key, [vertex]);
-      else list.push(vertex);
-    }
-  }
-  return seedFromGroups(byKey, reusable);
-}
-
-function buildShapeFromSide(
-  side: SplitSide,
-  ids: SplitIdPorts,
-  pool: VertexPool,
-  existing: VertexSeed,
-): BuiltShape {
-  // Keys this side referenced → their (shared-pool) ids, for old→new remap match.
-  const byCoord = new Map<string, VertexId>();
-
-  const mintRingVertices = (ring: GeoMultiPolygon[number][number]): VertexId[] => {
-    const out: VertexId[] = [];
-    for (const c of ring) {
-      const key = coordKey(c);
-      let vid = pool.byKey.get(key);
-      if (vid === undefined) {
-        const reuse = existing.reuse.get(key);
-        if (reuse !== undefined) {
-          // 座標の変わらない元の頂点は、id も体もそのまま使う（B136）。新しい id に作り直すと、
-          // その頂点を共有する隣の地物を全部その id へ付け替えることになり、形の変わらない隣に
-          // 「頂点の id だけ違う錨」が立つ。体を元のままにするのは、隣の錨が持つ体と同じ座標を
-          // 保つため（量子化し直した体を同じ id で入れると、座標のばらつきとして検出される）。
-          vid = reuse.id;
-          pool.byKey.set(key, vid);
-          pool.vertices.push(reuse);
-        } else {
-          // First time this physical coordinate is seen on EITHER side: mint once.
-          vid = ids.nextVertexId();
-          pool.byKey.set(key, vid);
-          // 畳んで目盛りに揃える（boolean 演算が出す 190° などの連続の値は保存しない。B148）。元の頂点と同じ
-          // 点なら、その経度の表記を保つ（B344。結合と同じ 1 本 `freshBodyCoordinate`）。
-          pool.vertices.push(createVertex(vid, freshBodyCoordinate(existing, key, c)));
-        }
-      }
-      byCoord.set(key, vid);
-      out.push(vid);
-    }
-    return out;
-  };
-
-  // 1. Mint ids + vertices for every ring, tagging outer (index 0) vs hole.
-  const raws: RawRing[] = [];
-  for (const poly of side.area) {
-    poly.forEach((ring, index) => {
-      raws.push({
-        id: ids.nextRingId(),
-        vertexIds: mintRingVertices(ring),
-        coords: ring,
-        isOuter: index === 0,
-      });
-    });
-  }
-
-  // 2. Re-parent by containment into the alternating hierarchy (FR-24 / FR-91).
-  const rings = nestRingsByContainment(raws);
-  return { shape: createShape(rings), byCoord };
+  return seedFromGroups(groupVerticesByKey(target, store), reusable);
 }
 
 /**
@@ -300,45 +154,6 @@ function everyRingHasMinVertices(shape: Shape): boolean {
     if (ring.vertexIds.length < MIN_POLYGON_VERTICES) return false;
   }
   return true;
-}
-
-// ---------------------------------------------------------------------------
-// 旧→新頂点対応写像 (FR-95; U11 `transferSharing` consumes it)
-// ---------------------------------------------------------------------------
-
-/**
- * Build the old→new vertex remap by matching each ORIGINAL target vertex's
- * quantized coordinate to a newly-minted vertex at the same grid node on either
- * rebuilt side. A vertex that survived the split (its coordinate appears in a new
- * ring) maps to the new id; an old vertex with no surviving coordinate (e.g. an
- * unrelated corner consumed by the boolean op) is simply absent — U11 leaves
- * absent ids as-is (FR-95 引き継ぎは対応がある頂点のみ). The map repoints shared
- * citations onto the new vertices so共有関係が新頂点へ転写される (教訓: U11 owns the
- * actual transfer; we only supply the mapping material).
- *
- * 座標の変わらない頂点は id をそのまま使う（{@link buildExistingSeed}）ので、普通の分割では
- * この表は空になる。入るのは、同じ座標に重なっていた別の古い id を先の id へ畳む対応と、後ろの錨に
- * 出てくるので新しい id にした頂点（`reusable` が偽）の対応だけ（自分自身への対応は入れない。入れると隣の履歴が「付け替えがある」と見て錨を立てる。B136）。
- */
-function buildRemap(
-  originalStore: ReadonlyMap<VertexId, Vertex>,
-  targetVertexIds: ReadonlySet<VertexId>,
-  byCoordSides: readonly ReadonlyMap<string, VertexId>[],
-): VertexRemap {
-  const remap = new Map<VertexId, VertexId>();
-  for (const oldId of targetVertexIds) {
-    const old = originalStore.get(oldId);
-    if (old === undefined) continue;
-    const key = coordKey(old.coordinate);
-    for (const byCoord of byCoordSides) {
-      const newId = byCoord.get(key);
-      if (newId !== undefined) {
-        if (newId !== oldId) remap.set(oldId, newId);
-        break;
-      }
-    }
-  }
-  return remap;
 }
 
 // ---------------------------------------------------------------------------
@@ -466,8 +281,8 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   // 出てくる頂点は除く（GPT の審査の指摘。`reusable`）。
   const pool = createVertexPool();
   const existing = buildExistingSeed(target, store, input.reusable ?? REUSE_ALWAYS);
-  const builtInherit = buildShapeFromSide(inheritSide, ids, pool, existing);
-  const builtNews = newSides.map((side) => buildShapeFromSide(side, ids, pool, existing));
+  const builtInherit = buildPieceShape(inheritSide.area, ids, pool, existing);
+  const builtNews = newSides.map((side) => buildPieceShape(side.area, ids, pool, existing));
 
   // 継承先: keep the original feature, swap only its shape (form change; FR-44).
   const inheritorShape = builtInherit.shape;
@@ -492,7 +307,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   ]);
 
   // U07 / FR-24: the re-parented hierarchy on EVERY piece MUST satisfy the 領土→穴→領土→…
-  // alternation. buildShapeFromSide builds it by containment so this holds by
+  // alternation. buildPieceShape builds it by containment so this holds by
   // construction; we assert it (教訓5.26: 確定前に同じサービスで検証) so a future change
   // that breaks alternation fails loudly. Delegated to U07's validator (過少共有 5.30).
   if (
@@ -532,8 +347,11 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   };
 }
 
-/** Convert a geometry {@link EdgeCutPoint} into a proposal {@link SplitSharedEdgeCut}. */
-function toSplitSharedEdgeCut(featureId: FeatureId, cut: EdgeCutPoint): SplitSharedEdgeCut {
+/**
+ * Convert a geometry {@link EdgeCutPoint} into a proposal {@link SplitSharedEdgeCut}. 穴あけも同じ 1 本を使う
+ * （範囲が元の地物の外周に接するとき。`drill/proposal.ts`）。
+ */
+export function toSplitSharedEdgeCut(featureId: FeatureId, cut: EdgeCutPoint): SplitSharedEdgeCut {
   return {
     featureId,
     ringId: cut.ringId,
