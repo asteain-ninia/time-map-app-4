@@ -406,21 +406,15 @@ function assertSharingKept(
 
 /**
  * T 字が無い: 新しい持ち主（新しい片・結んだ国）の頂点が、隣の地物の辺のうち **両端が確定の年と同じ
- * 座標にある辺**の途中（両端を除く）に乗っていない（`until` の手前。`times` の最初が確定の年）。隣の辺の両端が
- * 分けた年と同じ座標に戻った錨にも切り口が入っていることを見る（審査の指摘 2。端が動いて戻ると、戻った錨に
- * 切り口が入らず T 字が残っていた）。端が動いた辺は除く（片は終わりの無い錨で後の移動に付いていかないので、
- * 延長上を動いた辺に片の角が乗るのは入力の形どおり。切り口も、端が動いた錨には入れない。B368 の部品の決まり）。
+ * 座標にある辺**の途中（両端を除く）に乗っていない（`until` の手前）。隣の辺の両端が分けた年と同じ座標に
+ * 戻った錨にも切り口が入っていることを見る（審査の指摘 2。端が動いて戻ると、戻った錨に切り口が入らず
+ * T 字が残っていた）。端が動いた辺は除く（片は終わりの無い錨で後の移動に付いていかないので、延長上を
+ * 動いた辺に片の角が乗るのは入力の形どおり）。
  */
-/**
- * 頂点が確定の年の座標にあるか。確定の年にその id が居れば、その年の座標と比べる（付け替えで名前だけ新しい id に
- * 替わった後ろの錨の頂点は、その錨の記録の座標を持つので、元の頂点の表では見分けられない）。居なければ元の頂点の
- * 表で比べ、表にも無い id（切り口の点など）は確定の年の座標のままと読む。
- */
-function atBase(id: VertexId, at: WorldCoordinate, base: VertexStore): boolean {
-  const body = getVertex(base, id);
-  if (body !== undefined) return vertexCoordKey(at) === vertexCoordKey(body.coordinate);
-  const original = BASE[String(id)];
-  return original === undefined || vertexCoordKey(at) === vertexCoordKey(c(...original));
+/** 頂点が確定の年の座標にあるか（元の頂点は元の座標。新しい id・切り口の点は確定の年の座標のまま）。 */
+function atBase(id: VertexId, at: WorldCoordinate): boolean {
+  const base = BASE[String(id)];
+  return base === undefined || vertexCoordKey(at) === vertexCoordKey(c(...base));
 }
 
 function assertNoTJunctions(
@@ -430,7 +424,6 @@ function assertNoTJunctions(
   times: readonly number[],
   until: number | null,
 ): void {
-  const base = createVertexStore(at(after, times[0]!).vertices);
   for (const time of times) {
     if (until !== null && time >= until) continue;
     const w = at(after, time);
@@ -448,7 +441,7 @@ function assertNoTJunctions(
         for (let i = 0; i < edgeCount; i += 1) {
           const a = pts[i]!;
           const b = pts[(i + 1) % pts.length]!;
-          if (!atBase(ids[i]!, a, base) || !atBase(ids[(i + 1) % ids.length]!, b, base)) continue;
+          if (!atBase(ids[i]!, a) || !atBase(ids[(i + 1) % ids.length]!, b)) continue;
           for (const p of ownerPoints) {
             if (Math.hypot(p.lon - a.lon, p.lat - a.lat) < 1e-9 || Math.hypot(p.lon - b.lon, p.lat - b.lat) < 1e-9) continue;
             expect(

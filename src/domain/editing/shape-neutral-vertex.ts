@@ -27,7 +27,6 @@ import {
   type LineFeature,
 } from '../feature';
 import { wrapLonDeg } from '../geo/longitude';
-import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
@@ -160,7 +159,8 @@ export type AcceptedAnchors = readonly (readonly boolean[])[];
  * 局所の条件で同じ答えを出す。違う答えになるのは、ある錨の効く年に、その頂点を別の座標で持つ錨が重なるとき
  * （計画 §2.2 の例外の形）で、そのときは重なる候補を連ねて外す。外さないと、その年に片方の面情報にだけ頂点が入る。
  * この理屈は、端を別々の id の組で渡すと成り立たない（付け替える前の id と後の id は、同じ年に別の座標を持ちうる）。
- * そのため呼び手は、端が動いた錨（もう同じ辺を引いていない錨）を `related` に数えない（{@link insertCollinearVertex}）。
+ * そのため呼び手は、頂点が辺の途中に乗らない錨（その年は頂点の乗る辺を引いていない錨）を `related` に数えない
+ * （{@link insertCollinearVertex}）。
  *
  * 錨の効く区間は記録の断面で数える（開始〜`entryEffectiveEnd`。存在の断面ではない。教訓 §5.114）。純関数。
  */
@@ -234,14 +234,14 @@ export interface ShapeNeutralResult {
 }
 
 /**
- * 頂点 `vertices`（どれも T の時点の辺 a–b の途中に乗る）を、辺 a–b を同じ座標で持つ全部の履歴の全部の歴史の錨へ
- * 入れる。錨は挿さず、どの錨の開始年・終了年も変えない（計画 §2.2 の決まり（入れる））。
+ * 頂点 `vertices`（どれも T の時点の辺 a–b の途中に乗る）を、その頂点が辺の途中に乗る辺 a–b を持つ全部の履歴の全部の
+ * 歴史の錨へ入れる。錨は挿さず、どの錨の開始年・終了年も変えない（計画 §2.2 の決まり（入れる））。
  *
  * - 対象は全部の履歴の全部の錨（T より前も後も、T に居ない地物の記録も）。`takes` が偽の地物には入れない
  *   （省けば全部。重なりの競合解決の削りは面情報だけに入れる）。
- * - 錨ごとの条件: その錨の `takes` の地物の輪（線）に、a と b が続けて並ぶ（向きは問わない）。その辺の両端の座標が
- *   T の時点と同じ点（`samePointAcrossSeam`。経度 180 と -180、目盛りの外の体も同じ点）。頂点がその辺の途中に乗る
- *   （`liesMidEdge`）。その輪（線）がまだ頂点を引いていない。
+ * - 錨ごとの条件: その錨の `takes` の地物の輪（線）に、a と b が続けて並ぶ（向きは問わない）。頂点が、その錨の記録の
+ *   座標でその辺の途中に乗る（`liesMidEdge`。端の座標は問わない。後ろの錨で端が辺の線に沿って動いても、頂点が辺の
+ *   上に乗れば入れる）。その輪（線）がまだ頂点を引いていない。
  * - 例外の形: 頂点の id をその錨の効く年に別の座標で持つ錨があれば、その錨には入れない（同じ年に同じ id の体が
  *   2 つの座標を持つ）。比べは記録の比べ（`quantizedEqual`。教訓 §5.107 の 3 条件が揃う: 同じ id の体どうし・
  *   片方の体をそのまま別の錨へ足す・もう片方は書き換えずに同じ年に並ぶ）。入れない錨と年が重なる、同じ辺を引く
@@ -249,9 +249,10 @@ export interface ShapeNeutralResult {
  * - 体は、その錨に同じ id の体が無いときだけ足す（あれば、例外の判定で同じ座標と分かっている）。
  * - 同じ辺に頂点が 2 つ以上乗るときは、辺の始まりからの距離の順に 1 回で並べる（{@link spliceSeamsAfter}）。
  *
- * - 端が T の時点と違う点にある錨（端が動いた錨）は、もう同じ辺を引いていないので、入れる先にも、ほかの錨を外す種にも
- *   しない。端の id を組で渡したとき、付け替える前の id の端だけが後の年に動いていても、付け替えた後の id の辺を引く
- *   錨は外れない。
+ * - 頂点が辺の途中に乗らない錨（端が辺の線の外へ動いた・辺が縮んで頂点が外れた）は、その年は頂点の乗る辺を引いて
+ *   いないので、入れる先にも、ほかの錨を外す種にもしない。端の id を組で渡したとき、付け替える前の id の端だけが
+ *   後の年に動いていても、付け替えた後の id の辺を引く錨は外れない。同じ辺に頂点が 2 つ以上乗るときも頂点ごとに
+ *   決めるので、辺が縮んだ錨には、縮んだ辺の途中に残る頂点だけが入る。
  * - 体は渡されたとおりに書き、畳まない（S0・S1 の審査の §2.4）。同じ id の体は、新しくできた地物の錨などに呼び手の
  *   体のまま入っているので、部品が畳んで書き換えると、同じ id の体の記録が錨ごとに割れる（データ整合性チェックの
  *   同じ頂点の座標の食い違い。教訓 §5.107）。畳むのは体を作る側（`geo/seam.ts` の `storedCoordinate`）の仕事で、
@@ -294,34 +295,33 @@ export function insertCollinearVertex(
     }
     return out;
   };
-  // その錨の辺の両端が、T の時点と同じ点か（同じ辺か）。
-  const sameEdge = ([p, q]: HeldEdge, snap: AnchorSnapshot): boolean => {
+  // **入れるかの判定（この 1 か所）**: 頂点 v が、その錨の記録の座標で、辺 a–b の途中に乗るか（`liesMidEdge`）。
+  // 端の座標は問わない。後ろの錨で端が辺の線に沿って動いても、v がその年の辺の上に乗れば形は変わらないので入れる
+  // （進め役の答え 2026-12-11。GPT の審査 1・再審査 1 の直し）。端が辺の線の外へ動いた・辺が縮んで v が外れた錨には
+  // 入れない。同じ年に効く錨は同じ id の端を同じ座標で持つので、同じ辺を引く錨どうしは同じ答えを出す。
+  const carriesAt = ([p, q]: HeldEdge, snap: AnchorSnapshot, v: Vertex): boolean => {
     const vp = getVertex(snap.vertices, p);
     const vq = getVertex(snap.vertices, q);
-    if (vp === undefined || vq === undefined) return false;
-    const [ta, tb] = edge.a.has(p) ? [ends.a, ends.b] : [ends.b, ends.a];
-    return samePointAcrossSeam(vp.coordinate, ta) && samePointAcrossSeam(vq.coordinate, tb);
+    return vp !== undefined && vq !== undefined && liesMidEdge(v.coordinate, vp.coordinate, vq.coordinate);
   };
-  // その錨が T の時点と同じ辺を引くか。端が動いた錨（同じ id でも、組で渡した別の id でも）は、もう同じ辺を引いて
-  // いないので関係に数えない。入れる先にも、ほかの錨を外す種にもしない（S0・S1 の審査の §2.6）。
-  const holdsSameEdge = (snap: AnchorSnapshot): boolean => heldEdges(snap).some((held) => sameEdge(held, snap));
+  // その錨が、v を途中に乗せる辺 a–b を引くか。引かない錨（v が辺の上に乗らない）は、その年は v の乗る辺を引いて
+  // いないので関係に数えない。入れる先にも、ほかの錨を外す種にもしない（端の id を組で渡したとき、付け替える前の
+  // id の端だけが動いた錨が、付け替えた後の id の辺を引く錨を外さない。S0・S1 の審査の §2.6）。
+  const carries = (snap: AnchorSnapshot, v: Vertex): boolean => heldEdges(snap).some((held) => carriesAt(held, snap, v));
   // その錨で頂点 v を入れてよいか（局所の条件）。
   const takesHere = (snap: AnchorSnapshot, v: Vertex): boolean => {
     if (heldBodyDiffers(snap.vertices, v)) return false;
     return heldEdges(snap).every((held) => {
       if (held[2].includes(v.id)) return false; // 同じ輪に 2 度引かせない。
-      if (!sameEdge(held, snap)) return false;
-      const vp = getVertex(snap.vertices, held[0])!;
-      const vq = getVertex(snap.vertices, held[1])!;
-      return liesMidEdge(v.coordinate, vp.coordinate, vq.coordinate);
+      return carriesAt(held, snap, v);
     });
   };
 
   const perVertex = vertices.map((v) =>
     closeOverTime(
       histories,
-      (snap) => holdsSameEdge(snap) || heldBodyDiffers(snap.vertices, v),
-      (snap) => holdsSameEdge(snap) && takesHere(snap, v),
+      (snap) => carries(snap, v) || heldBodyDiffers(snap.vertices, v),
+      (snap) => carries(snap, v) && takesHere(snap, v),
       calendar,
     ),
   );
@@ -333,9 +333,8 @@ export function insertCollinearVertex(
     const entries = history.series.entries.map((entry, e) => {
       const snap = entry.anchor.snapshot;
       const accepted = vertices.filter((_, k) => perVertex[k]![h]![e] === true);
-      if (accepted.length < vertices.length && holdsSameEdge(snap) && effectiveAt(history.series.entries, e, at, calendar)) {
-        leftover = LEFTOVER.TJunction;
-      }
+      const missed = vertices.some((v, k) => perVertex[k]![h]![e] !== true && carries(snap, v));
+      if (missed && effectiveAt(history.series.entries, e, at, calendar)) leftover = LEFTOVER.TJunction;
       if (accepted.length === 0) return entry;
       const rewritten = insertInto(snap, edge, accepted, insertedIds, takes);
       if (rewritten === snap) return entry;
