@@ -14,6 +14,7 @@ import { getVertex } from '../domain/vertex';
 import type { DomainRoot } from './consistency-binding';
 import { Y, VanishApp, calendar, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
+import { APP_STRINGS } from './shell/strings';
 
 /** その年の地物 `id` が引く頂点 id（居なければ null）。 */
 function citedAt(root: DomainRoot, id: string, year: number): string[] | null {
@@ -143,7 +144,7 @@ describe('境の途中の一直線上の共有頂点を片方から削除する�
     expect(issues(app.root)).toEqual([]);
   });
 
-  it('3 つの面情報が集まる点（ほかの面情報には角）は、選んだ面情報からだけ消す（今のまま）', () => {
+  it('3 つの面情報が集まる点（ほかの面情報には角）は、削除を断って理由を言う（仮決定 28）', () => {
     // 右側は d で上下に分かれる（D1 は下、D2 は上）。d は甲には一直線上の途中、D1・D2 には角。
     const lower = createLeafFeature(
       asFeatureId('D1'),
@@ -158,9 +159,31 @@ describe('境の途中の一直線上の共有頂点を片方から削除する�
       hist('D2', [{ year: 0, features: [upper], vertices: V }]),
     ]);
     const app = new VanishApp(root);
-    expect(app.deleteVertices('H', 1500, ['d']).status).toBe('committed');
-    expect(citedAt(app.root, 'H', 1500)).not.toContain('d');
-    expect(citedAt(app.root, 'D1', 1500)).toContain('d');
-    expect(citedAt(app.root, 'D2', 1500)).toContain('d');
+    expect(app.deleteVertices('H', 1500, ['d'])).toEqual({
+      status: `refused: ${APP_STRINGS.vertexDeleteRefusedJunction('1500年')}`,
+      plan: 'refused',
+    });
+    expect(app.root).toBe(root);
+    // 角の側（D1）から選んだときは、今までどおり D1 からだけ消す（D1 の形が変わる削除）。
+    expect(app.deleteVertices('D1', 1500, ['d']).status).toBe('committed');
+  });
+
+  it('後の年に、その頂点がほかの面情報の角になる記録があり、後ろの歴史の錨まで消すことになるときも断る（審査の低い指摘 7）', () => {
+    // 乙は 2000 年に d を通る線で上下 2 つ（D1・D2）に分かれる。甲は 1800 年に名前だけ変えた歴史の錨を持つ。
+    const lower = leafOf('D1', ['q', 'd1', 'e', 'd']);
+    const upper = leafOf('D2', ['d', 'e', 'd2', 'p']);
+    const root = project([
+      hist('H', [
+        { year: 0, features: [H], vertices: V },
+        { year: 1800, features: [renamed(H, '後の甲')], vertices: V },
+      ]),
+      hist('D', [{ year: 0, end: 2000, features: [D], vertices: V }]),
+      hist('D1', [{ year: 2000, features: [lower], vertices: V }]),
+      hist('D2', [{ year: 2000, features: [upper], vertices: V }]),
+    ]);
+    expect(seams(root)).toEqual([]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['d']).status).toBe(`refused: ${APP_STRINGS.vertexDeleteRefusedJunction('2000年')}`);
+    expect(app.root).toBe(root);
   });
 });

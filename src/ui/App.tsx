@@ -2315,6 +2315,11 @@ export function App(): JSX.Element {
           { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
         );
         if (plan === null) return; // 何も起きない（教訓 5.24 幽霊の取り消しを作らない）。
+        if (plan.kind === 'refused') {
+          // 3 つ以上の面情報が集まる点は消さない（仮決定 28）。確認の板を出す前に理由を言う。
+          statusMessageStore.failure(plan.message);
+          return;
+        }
         const s = store.getState();
         setPendingVertexDelete({
           selection,

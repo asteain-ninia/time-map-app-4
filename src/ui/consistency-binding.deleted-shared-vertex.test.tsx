@@ -85,7 +85,7 @@ function deleteVertexAt(root: DomainRoot, owner: string, vertex: string, year: n
     { getRoot: () => root, getTime: () => timePointYear(year) },
     { ownerFeatureId: asFeatureId(owner), vertexIds: new Set([asVertexId(vertex)]) },
   );
-  if (plan === null) throw new Error('消せない');
+  if (plan === null || plan.kind === 'refused') throw new Error('消せない');
   return createVertexDeleteBinding(access(root)).startProcess(
     createEditProposal(plan.featureId, timePointYear(year), plan.snapshot),
   );

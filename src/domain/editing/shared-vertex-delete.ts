@@ -211,3 +211,69 @@ export function dropSharedCollinearVertices(
   });
   return changedAny ? out : histories;
 }
+
+/**
+ * 頂点の削除を断る形（B-2 の仮決定 28。直轄領の枝の審査の低い指摘 7）: 選んだ面情報では両隣と一直線に並ぶ途中の頂点が、
+ * ほかの面情報の角になっている（3 つ以上の面情報が集まる点）。選んだ面情報からだけ消すと、その辺の途中にほかの面情報の角が乗り、
+ * 境が共有頂点でつながらなくなる。
+ *
+ * 削除の年 `at` の断面で角になっているものに加えて、全部の面情報から消す頂点（`at` で共有している一直線上の途中の頂点）は、
+ * 後ろの年に頂点を引く記録の始まりの年の断面も見る。どこかの年で、ある面情報には途中・ほかの面情報には角になるなら断る
+ * （後ろの歴史の錨まで消すので、その年から先で境が共有頂点でつながらなくなる。境のために歴史の錨は増やさない）。
+ *
+ * 最初に当たった頂点と年を返す。当たらなければ undefined。削除の前の記録 `histories` に当てる。純粋。
+ */
+export function findJunctionVertexDelete(
+  histories: readonly FeatureHistory[],
+  ownerId: FeatureId,
+  vertexIds: readonly VertexId[],
+  at: TimePoint,
+  calendar: Calendar,
+): { readonly vertexId: VertexId; readonly at: TimePoint } | undefined {
+  const { features, store } = effectiveStateAt({ histories }, at, calendar);
+  const owner = features.find((f) => f.id === ownerId);
+  if (owner?.kind !== FEATURE_KIND.Leaf) return undefined;
+  for (const v of vertexIds) {
+    if (roleInFeature(owner, v, store) !== 'mid') continue;
+    if (isJunction(features, v, store)) return { vertexId: v, at };
+    if (dropIfSharedMid(features, v, store) === null) continue; // 共有していない: 選んだ面情報のその年だけから消す（今のまま）。
+    for (const t of laterStartsCiting(histories, v, at, calendar)) {
+      const slice = effectiveStateAt({ histories }, t, calendar);
+      if (isJunction(slice.features, v, slice.store)) return { vertexId: v, at: t };
+    }
+  }
+  return undefined;
+}
+
+/** 頂点 `v` を引く面情報の輪のうち、途中のものと角のものが両方あるか。 */
+function isJunction(features: readonly Feature[], v: VertexId, store: VertexStore): boolean {
+  let mid = false;
+  let corner = false;
+  for (const f of features) {
+    if (f.kind !== FEATURE_KIND.Leaf) continue;
+    for (const ring of f.shape.rings) {
+      const role = roleInRing(ring.vertexIds, v, store);
+      if (role === 'mid') mid = true;
+      else if (role === 'corner') corner = true;
+    }
+  }
+  return mid && corner;
+}
+
+/** `at` より後ろに始まる記録のうち、頂点 `v` を引く地物が載っている記録の始まり（古い順・重複なし）。 */
+function laterStartsCiting(
+  histories: readonly FeatureHistory[],
+  v: VertexId,
+  at: TimePoint,
+  calendar: Calendar,
+): TimePoint[] {
+  const byKey = new Map<string, TimePoint>();
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      if (compare(e.start, at, calendar) <= 0) continue;
+      if (!e.anchor.snapshot.vertices.byId.has(v)) continue;
+      byKey.set(JSON.stringify(e.start), e.start);
+    }
+  }
+  return [...byKey.values()].sort((a, b) => compare(a, b, calendar));
+}
