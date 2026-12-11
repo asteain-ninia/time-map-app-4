@@ -186,4 +186,40 @@ describe('境の途中の一直線上の共有頂点を片方から削除する�
     expect(app.deleteVertices('H', 1500, ['d']).status).toBe(`refused: ${APP_STRINGS.vertexDeleteRefusedJunction('2000年')}`);
     expect(app.root).toBe(root);
   });
+
+  it('後の年に角になる点でも、その年の記録に削除が届かないなら断らない（再審査の低い指摘 1 の (a)）', () => {
+    // 乙は 2000 年に d を通る線で上下 2 つに分かれる。甲も 2000 年から別の記録を持つので、1500 年の削除は 2000 年に届かない。
+    const lower = leafOf('D1', ['q', 'd1', 'e', 'd']);
+    const upper = leafOf('D2', ['d', 'e', 'd2', 'p']);
+    const root = project([
+      hist('H', [
+        { year: 0, features: [H], vertices: V },
+        { year: 2000, features: [renamed(H, '後の甲')], vertices: V },
+      ]),
+      hist('D', [{ year: 0, end: 2000, features: [D], vertices: V }]),
+      hist('D1', [{ year: 2000, features: [lower], vertices: V }]),
+      hist('D2', [{ year: 2000, features: [upper], vertices: V }]),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['d']).status).toBe('committed');
+    expect(citedAt(app.root, 'H', 1500)).not.toContain('d');
+    expect(citedAt(app.root, 'D', 1500)).not.toContain('d');
+    expect(citedAt(app.root, 'H', 2500)).toContain('d');
+    expect(seams(app.root)).toEqual([]);
+    expect(issues(app.root)).toEqual([]);
+  });
+
+  it('面情報の頂点を全部選んでその年の面情報ごと消すときは、3 つの面情報が集まる点が入っていても断らない（再審査の低い指摘 1 の (b)）', () => {
+    const lower = leafOf('D1', ['q', 'd1', 'e', 'd']);
+    const upper = leafOf('D2', ['d', 'e', 'd2', 'p']);
+    const root = project([
+      hist('H', [{ year: 0, features: [H], vertices: V }]),
+      hist('D1', [{ year: 0, features: [lower], vertices: V }]),
+      hist('D2', [{ year: 0, features: [upper], vertices: V }]),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['h0', 'q', 'd', 'p', 'h3'])).toEqual({ status: 'committed', plan: 'delete-feature' });
+    expect(citedAt(app.root, 'H', 1500)).toBeNull();
+    expect(citedAt(app.root, 'D1', 1500)).toContain('d');
+  });
 });

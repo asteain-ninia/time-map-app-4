@@ -223,16 +223,6 @@ export function buildVertexDeletePlan(
   const orderedTargets = orderedSelectedVertexIds(feature0, selection.vertexIds);
   if (orderedTargets.length === 0) return null; // nothing on this feature is selected.
 
-  // 3 つ以上の面情報が集まる点は、選んだ面情報からだけ消すと境が共有頂点でつながらなくなるので断る（仮決定 28）。
-  const junction = findJunctionVertexDelete(root.histories, feature0.id, orderedTargets, time, getCalendar(root.settings.calendarId));
-  if (junction !== undefined) {
-    return {
-      kind: 'refused',
-      featureId: feature0.id,
-      message: APP_STRINGS.vertexDeleteRefusedJunction(formatTimePoint(junction.at)),
-    };
-  }
-
   let current: Feature = feature0;
   const deleted: VertexId[] = [];
   for (const vertexId of orderedTargets) {
@@ -261,6 +251,17 @@ export function buildVertexDeletePlan(
   }
 
   if (deleted.length === 0) return null; // every step was a no-op → no command (教訓 5.24).
+
+  // 選んだ面情報では途中・ほかの面情報では角の点は、選んだ面情報からだけ消すと境が共有頂点でつながらなくなるので断る
+  // （仮決定 28）。面情報ごと消す削除（上の delete-feature）は境を残さないので、ここまで来たときだけ見る（再審査の低い指摘 1 の (b)）。
+  const junction = findJunctionVertexDelete(root.histories, feature0.id, deleted, time, getCalendar(root.settings.calendarId));
+  if (junction !== undefined) {
+    return {
+      kind: 'refused',
+      featureId: feature0.id,
+      message: APP_STRINGS.vertexDeleteRefusedJunction(formatTimePoint(junction.at)),
+    };
+  }
 
   // The feature survived every delete. Build ONE snapshot from the FINAL feature; no
   // vertex bodies move (a delete only removes id references), so `vertices: []`.

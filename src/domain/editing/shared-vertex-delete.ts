@@ -218,8 +218,9 @@ export function dropSharedCollinearVertices(
  * 境が共有頂点でつながらなくなる。
  *
  * 削除の年 `at` の断面で角になっているものに加えて、全部の面情報から消す頂点（`at` で共有している一直線上の途中の頂点）は、
- * 後ろの年に頂点を引く記録の始まりの年の断面も見る。どこかの年で、ある面情報には途中・ほかの面情報には角になるなら断る
- * （後ろの歴史の錨まで消すので、その年から先で境が共有頂点でつながらなくなる。境のために歴史の錨は増やさない）。
+ * 後ろの年に頂点を引く記録の始まりの年の断面も見る。どこかの年で、ある面情報には途中・ほかの面情報には角になり、その年に
+ * 効く記録のどれかから削除が頂点を消す（{@link dropSharedCollinearVertices} が書き換える記録）なら断る（その年から先で境が
+ * 共有頂点でつながらなくなる。境のために歴史の錨は増やさない）。削除がその年の記録に届かなければ断らない（再審査の低い指摘 1 の (a)）。
  *
  * 最初に当たった頂点と年を返す。当たらなければ undefined。削除の前の記録 `histories` に当てる。純粋。
  */
@@ -239,10 +240,40 @@ export function findJunctionVertexDelete(
     if (dropIfSharedMid(features, v, store) === null) continue; // 共有していない: 選んだ面情報のその年だけから消す（今のまま）。
     for (const t of laterStartsCiting(histories, v, at, calendar)) {
       const slice = effectiveStateAt({ histories }, t, calendar);
-      if (isJunction(slice.features, v, slice.store)) return { vertexId: v, at: t };
+      if (isJunction(slice.features, v, slice.store) && dropReaches(histories, v, at, t, calendar)) {
+        return { vertexId: v, at: t };
+      }
     }
   }
   return undefined;
+}
+
+/**
+ * 年 `at` に共有している一直線上の途中の頂点 `v` を全部の面情報から消すとき（{@link dropSharedCollinearVertices}）、年 `t` に
+ * 効く記録のどれかから `v` が消えるか。`at` に効いていた記録（`at` で割って書き換える）と、`at` より後ろに始まり、その始まりの
+ * 年の断面でも共有する一直線上の途中の頂点だった記録が書き換わる。その記録の中で `v` が途中（角でない）なら消える。
+ */
+function dropReaches(
+  histories: readonly FeatureHistory[],
+  v: VertexId,
+  at: TimePoint,
+  t: TimePoint,
+  calendar: Calendar,
+): boolean {
+  return histories.some((h) => {
+    const r = resolveAt(h.series, t, calendar);
+    if (r.kind !== 'present') return false;
+    const snap = r.entry.anchor.snapshot;
+    let mid = false;
+    for (const f of snap.features) {
+      const role = roleInFeature(f, v, snap.vertices);
+      if (role === 'corner') return false;
+      if (role === 'mid') mid = true;
+    }
+    if (!mid) return false;
+    if (compare(r.entry.start, at, calendar) <= 0) return true;
+    return sharedMidAt(histories, v, r.entry.start, calendar);
+  });
 }
 
 /** 頂点 `v` を引く面情報の輪のうち、途中のものと角のものが両方あるか。 */
