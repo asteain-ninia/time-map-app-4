@@ -65,7 +65,7 @@ function rect(
   name: string,
   box: readonly [west: number, south: number, east: number, north: number],
   color: ColorInfo,
-  optional: { parentId?: FeatureId; directDomain?: true; directDomainNamedByUser?: true; kindLabel?: string } = {},
+  optional: { parentId?: FeatureId; directDomain?: true; directDomainNamedByUser?: true; directDomainColorByUser?: true; kindLabel?: string } = {},
 ): Face {
   const [w, s, e, n] = box;
   const corners = [
@@ -111,9 +111,9 @@ const aggregateP = (childIds: readonly FeatureId[]) =>
 /** 形を持つ P: (0,0)-(40,40)。 */
 const leafP = () => rect('P', 'P', [0, 0, 40, 40], AUTO);
 /** 直轄領 D（P の南半分）。古い記録と、改名・色の変更・種別ラベルを付けた記録。 */
-const oldD = () => rect('D', OLD_NAME, [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true });
+const oldD = () => rect('D', OLD_NAME, [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
 const renamedD = () =>
-  rect('D', NEW_NAME, [0, 0, 40, 20], NEW_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true, kindLabel: '直轄' });
+  rect('D', NEW_NAME, [0, 0, 40, 20], NEW_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true, kindLabel: '直轄' });
 /** P の北半分の中に居る面 X: (20,25)-(30,35)。 */
 const faceX = (parentId?: FeatureId) => rect('X', 'X', [20, 25, 30, 35], AUTO, parentId === undefined ? {} : { parentId });
 
@@ -315,7 +315,7 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
       renamed.feature.attributes,
       renamed.feature.color,
       createShape([createTerritoryRing(asRingId('r-0-0'), renamed.vertices.map((v) => v.id))]),
-      { parentId: P, directDomain: true, directDomainNamedByUser: true, kindLabel: '直轄' },
+      { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true, kindLabel: '直轄' },
     );
     const root = project([
       p!,
@@ -358,7 +358,7 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
     const D1 = asFeatureId('D1');
     const x = rect('X', 'X', [0, 0, 40, 20], AUTO, { parentId: P });
     const p = leafP();
-    const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true });
+    const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
     const root = project([
       {
         featureId: P,
@@ -493,7 +493,7 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
   it('直轄領が 2 つある記録では、追加の後始末と同じ直轄領を使い回す', () => {
     // 記録の並びで先の D1 は 500〜1000 年、D は 1000〜2500 年。P は 2500 年から形を持つ末端。
     const D1 = asFeatureId('D1');
-    const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true });
+    const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
     const [pHistory, dHistory] = parentAndRenamedDirectDomain();
     const withTwo: FeatureHistory[] = [
       {
@@ -666,9 +666,9 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     const D2 = asFeatureId('D2');
     function histories(xParent?: FeatureId): FeatureHistory[] {
       const p = leafP();
-      const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true });
+      const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
       const movedD1 = rect('D1', '別領', [50, 0, 90, 20], AUTO, { parentId: Q });
-      const d2 = rect('D2', OLD_NAME, [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true });
+      const d2 = rect('D2', OLD_NAME, [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
       const x = faceX(xParent);
       return [
         {
@@ -721,7 +721,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     // P は 1000〜2500 年と 3400〜3600 年に集約地物（直轄領 D）、その間と 3600 年から形を持つ末端。D は 3400 年から
     // 「東王領」。X は 3000〜3400 年に P を覆い尽くし、3400 年から P の北半分の中へ縮む。
     const p = leafP();
-    const east = rect('D', '東王領', [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true });
+    const east = rect('D', '東王領', [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
     const cover = rect('X', 'X', [-5, -5, 45, 45], AUTO);
     const after = reparentXAt3000(
       [
@@ -803,10 +803,10 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     /** P は 1000 年から形を持つ末端。3000 年から直轄領 D2 を子に持ち、D2 は 3500 年に名前と手で選んだ色を変える。 */
     function histories(withD1: boolean, xParent?: FeatureId): FeatureHistory[] {
       const p = leafP();
-      const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true });
+      const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
       const movedD1 = rect('D1', '別領', [50, 0, 90, 20], AUTO, { parentId: Q });
-      const d2 = rect('D2', OLD_NAME, [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true });
-      const d2Renamed = rect('D2', NEW_NAME, [0, 0, 40, 20], NEW_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true });
+      const d2 = rect('D2', OLD_NAME, [0, 0, 40, 20], OLD_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
+      const d2Renamed = rect('D2', NEW_NAME, [0, 0, 40, 20], NEW_COLOR, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
       const x = faceX(xParent);
       const pEntries = withD1
         ? [entry('P', [aggregateP([D1])], [], 500, 1000), entry('P', [p.feature], p.vertices, 1000, null)]

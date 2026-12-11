@@ -36,7 +36,7 @@ import {
   pruneVertexStore,
   referencedVertexIds,
   withAggregateChildIds,
-  withParentId,
+  withVanishedParentDetached,
 } from '../feature';
 import {
   isOrphanHistory,
@@ -449,7 +449,8 @@ function detachToTopLevel(project: DomainProject, ids: readonly FeatureId[]): Do
   const detach = new Set<FeatureId>(ids);
   return mapSnapshotFeatures(project, (features) =>
     features.map((f) => {
-      let next = detach.has(f.id) ? withParentId(f, undefined) : f;
+      // 全部の年で最上位にするので、直轄領ならもう直轄領ではない（印も外す。B349 と同じ 1 本）。
+      let next = detach.has(f.id) ? withVanishedParentDetached(f) : f;
       if (next.kind === FEATURE_KIND.Aggregate && next.childIds.some((c) => detach.has(c))) {
         next = withAggregateChildIds(next, next.childIds.filter((c) => !detach.has(c)));
       }
@@ -524,12 +525,15 @@ function removeEmptyAggregateIntervals(
   return histories === project.histories ? project : { ...project, histories };
 }
 
-/** Detach any feature whose parent is in `ids` (so children of a dropped aggregate survive). */
+/**
+ * Detach any feature whose parent is in `ids` (so children of a dropped aggregate survive). 落とす上位領域の直轄領は
+ * 直轄領の印も外す（上位領域がどの年からも無くなる。B349 と同じ 1 本 `withVanishedParentDetached`。審査の低い指摘 10）。
+ */
 function detachChildrenOf(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const parents = new Set<FeatureId>(ids);
   return mapSnapshotFeatures(project, (features) =>
     features.map((f) => (f.parentId !== undefined && parents.has(f.parentId)
-      ? withParentId(f, undefined)
+      ? withVanishedParentDetached(f)
       : f)),
   );
 }

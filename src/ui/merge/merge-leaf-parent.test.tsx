@@ -734,7 +734,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
       createBasicAttributes('王領', 0, 1),
       p.feature.color,
       createShape([createTerritoryRing(asRingId('r-D'), d.vertices.map((v) => v.id))]),
-      { parentId: fid('P'), directDomain: true, directDomainNamedByUser: true },
+      { parentId: fid('P'), directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true },
     );
     return project([
       hist('A', [[0, null, [a.feature], a.vertices]]),

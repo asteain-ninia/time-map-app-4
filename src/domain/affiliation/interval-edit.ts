@@ -55,7 +55,7 @@ import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafP
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { scrubReferencesToVanished } from './vanished-references';
-import { syncDirectDomainNames } from '../promotion/direct-domain-names';
+import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -1437,12 +1437,13 @@ export function editFeatureInterval(
     if (c.featureId !== featureId && !cutIds.includes(c.featureId)) cutIds.push(c.featureId);
   }
   // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
-  // 編集した地物の年ごとの名前が変わる（改名した歴史の錨を消す・開始年を動かす）ので、その直轄領の名前を付いて行かせる。
-  // 編集した地物が直轄領なら、延びた記録の名前をその上位領域の名前に揃える（B303。`promotion/direct-domain-names.ts`。
-  // 利用者が名前を付けた直轄領の記録は守る）。
-  const settled = syncDirectDomainNames(
+  // 編集した地物の年ごとの名前・色が変わる（改名した歴史の錨を消す・開始年を動かす）ので、その直轄領の名前・色を付いて
+  // 行かせる。編集した地物が直轄領なら、延びた記録をその上位領域の名前・色に揃える（B303。`promotion/direct-domain-follow.ts`。
+  // 利用者が名前を付けた・色を直した直轄領の記録は守る）。
+  const ownBefore = histories.find((h) => h.featureId === featureId)?.series;
+  const settled = syncDirectDomainLooks(
     scrubReferencesToVanished(histories, ended.histories),
-    [featureId, ...directDomainParentsOf(histories, featureId)],
+    [featureId, ...(ownBefore === undefined ? [] : directDomainParentsIn(ownBefore, featureId))],
     calendar,
   );
   // **互いを上位領域にする記録ができる編集は断る**（B346）。歴史の錨を消す・開始年を動かす・終わりを外すと、別の年に
@@ -1462,17 +1463,6 @@ export function editFeatureInterval(
     restored: first.value.restored,
     leafPeriods,
   };
-}
-
-/** 地物 `featureId` が自分の系列のどこかの記録で直轄領として指している上位領域。 */
-function directDomainParentsOf(histories: readonly FeatureHistory[], featureId: FeatureId): FeatureId[] {
-  const out = new Set<FeatureId>();
-  for (const e of histories.find((h) => h.featureId === featureId)?.series.entries ?? []) {
-    for (const f of e.anchor.snapshot.features) {
-      if (f.id === featureId && isDirectDomainLeaf(f) && f.parentId !== undefined) out.add(f.parentId);
-    }
-  }
-  return [...out];
 }
 
 /** 時刻 `t` に居る `featureId` の種類（居なければ undefined）。 */

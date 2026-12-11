@@ -46,7 +46,7 @@ function rect(
   id: string,
   name: string,
   [w, s, e, n]: readonly [number, number, number, number],
-  optional: { parentId?: FeatureId; directDomain?: true; directDomainNamedByUser?: true } = {},
+  optional: { parentId?: FeatureId; directDomain?: true; directDomainNamedByUser?: true; directDomainColorByUser?: true } = {},
 ) {
   const vertices = [
     [w, s],
@@ -78,7 +78,7 @@ function entry(owner: string, features: readonly Feature[], vertices: ReturnType
  */
 function root(): DomainRoot {
   const p = rect('P', 'P', [0, 0, 40, 40]);
-  const d = rect('D', '王領', [0, 0, 40, 20], { parentId: P, directDomain: true, directDomainNamedByUser: true });
+  const d = rect('D', '王領', [0, 0, 40, 20], { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
   const x = rect('X', 'X', [20, 25, 30, 35]);
   return {
     histories: [

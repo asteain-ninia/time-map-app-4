@@ -10,10 +10,17 @@ import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
-import { createBasicAttributes, createColorInfo, withName } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, withName, type ColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
-import { createAggregateFeature, createLeafFeature, isDirectDomainLeaf, withAttributes, type Feature } from '../../domain/feature';
+import {
+  createAggregateFeature,
+  createLeafFeature,
+  isDirectDomainLeaf,
+  withAttributes,
+  withColor,
+  type Feature,
+} from '../../domain/feature';
 import { settleParentAfterAdd } from '../../domain/editing/settle-after-add';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
@@ -323,5 +330,69 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
     const s0 = reparent(PLAIN, 1000, 'P 直轄領');
     const renamed = committed(renameAt(s0, P, 3500, '後の P'));
     expect(ddName(renamed, 3600)).toBe('後の P 直轄領');
+  });
+
+  it('右の欄で直轄領を既定の名前に戻すと、上位領域が後の年に改名済みでも、その年から付いて行く（審査の低い指摘 1）', () => {
+    const s0 = reparent(RENAMED_LATER, 1000, '王領');
+    expect(ddName(s0, 3600)).toBe('王領');
+    const back = committed(renameAt(s0, ddIdOf(s0, 1000), 1000, 'P 直轄領'));
+    expect(ddName(back, 2000)).toBe('P 直轄領');
+    expect(ddName(back, 3600)).toBe('後の P 直轄領');
+  });
+
+  it('上位領域を先に改名してから直轄領に名前を付けても、付けた年から先の全部の年でその名前（審査の低い指摘 2）', () => {
+    const s0 = reparent(RENAMED_LATER, 1000);
+    expect(ddName(s0, 3600)).toBe('後の P 直轄領');
+    const named = committed(renameAt(s0, ddIdOf(s0, 1000), 1000, '王領'));
+    expect(ddName(named, 2000)).toBe('王領');
+    expect(ddName(named, 3600)).toBe('王領');
+  });
+
+  it('上位領域が後の年に改名済みのとき、ダイアログで既定と同じ文字を入れても、空欄と同じく改名の年から付いて行く（審査の低い指摘 3）', () => {
+    const s0 = reparent(RENAMED_LATER, 1000, 'P 直轄領');
+    expect(ddName(s0, 3600)).toBe('後の P 直轄領');
+  });
+});
+
+describe('直轄領の色は、上位領域の色に付いて行く（所有者の答え 2026-12-11）', () => {
+  const RED = createColorInfo(false, '#aa0000', '#bb0000', '#cc0000');
+  const BLUE = createColorInfo(false, '#0000aa', '#0000bb', '#0000cc');
+  const ddColor = (root: DomainProject, year: number): ColorInfo | undefined =>
+    featuresAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P)?.color;
+  function recolorAt(root: DomainRoot, id: FeatureId, year: number, color: ColorInfo): DomainRoot {
+    const f = featuresAt(root, year).find((x) => x.id === id)!;
+    return committed(
+      createLiveEditBinding({ getRoot: () => root }).startProcess(
+        createEditProposal(id, Y(year), { feature: withColor(f, color), vertices: [] }),
+      ),
+    );
+  }
+
+  it('直轄領を作った後で上位領域の色を変えると、その年から直轄領の色も変わる', () => {
+    const s0 = reparent(PLAIN, 1000);
+    const recolored = recolorAt(s0, P, 3500, RED);
+    expect(ddColor(recolored, 2000)).toEqual(COLOR);
+    expect(ddColor(recolored, 3600)).toEqual(RED);
+    expect(issues(recolored)).toEqual([]);
+    expect(ddColor(reopen(recolored), 3600)).toEqual(RED);
+  });
+
+  it('右の欄で直轄領の色を直していれば、上位領域の色を変えても直した色のまま。上位領域と同じ色に戻すと、また付いて行く', () => {
+    const s0 = reparent(PLAIN, 1000);
+    const dd = ddIdOf(s0, 1000);
+    const own = recolorAt(s0, dd, 1000, BLUE);
+    const recolored = recolorAt(own, P, 3500, RED);
+    expect(ddColor(recolored, 3600)).toEqual(BLUE);
+    expect(ddColor(reopen(recolored), 3600)).toEqual(BLUE);
+    const back = recolorAt(own, dd, 1000, COLOR);
+    expect(ddColor(recolorAt(back, P, 3500, RED), 3600)).toEqual(RED);
+  });
+
+  it('直轄領の名前を直しても、色は上位領域に付いて行く（名前と色の印は別）', () => {
+    const s0 = reparent(PLAIN, 1000);
+    const named = committed(renameAt(s0, ddIdOf(s0, 1000), 1000, '王領'));
+    const recolored = recolorAt(named, P, 3500, RED);
+    expect(ddName(recolored, 3600)).toBe('王領');
+    expect(ddColor(recolored, 3600)).toEqual(RED);
   });
 });

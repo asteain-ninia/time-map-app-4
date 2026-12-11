@@ -93,13 +93,19 @@ export interface FeatureCommon {
   /**
    * **利用者が直轄領に自分で名前を付けた印**（B303 / 所有者の答え 2026-12-11「直轄領の名前は上位領域の改名に付いて
    * 行く。利用者が自分で付けた直轄領の名前は守る」）。印の無い直轄領の記録の名前は「<上位領域のその年の名前> 直轄領」
-   * に揃える（`promotion/direct-domain-names.ts` の `syncDirectDomainNames`）。印のある記録の名前は書き換えない。
+   * に揃える（`promotion/direct-domain-follow.ts` の `syncDirectDomainLooks`）。印のある記録の名前は書き換えない。
    *
    * 立てる所: 所属変更・合体のダイアログで付けた名前で直轄領の区間を書くとき（`materialize-over-time.ts`）と、右の欄で
    * 直轄領の名前を既定の名前と違う名前に変えて保存したとき（`editing/apply-proposal.ts`。既定の名前に戻すと外れる）。
    * 直轄領の印（{@link directDomain}）のある記録にだけ立つ（`buildCommon` が印の無い記録では落とす）。値は `true` だけ。
    */
   readonly directDomainNamedByUser?: true;
+  /**
+   * **利用者が直轄領の色を自分で直した印**（所有者の答え 2026-12-11「色も上位領域に付いて行く。利用者が右の欄で直轄領の
+   * 色を直したときはそれを守る」）。{@link directDomainNamedByUser} と同じ作りで、印の無い直轄領の記録の色は上位領域の
+   * その年の色に揃える。立てる所は右の欄で直轄領の色を上位領域の色と違う色に変えて保存したとき（同じ色に戻すと外れる）。
+   */
+  readonly directDomainColorByUser?: true;
   /**
    * **利用者が所属変更で最上位にした印**（B184 / 所有者の答え 2026-11-08「終わらせた後にわざと
    * 独立させる形はよくある」）。最上位かどうかは今までどおり `parentId` が無いことだけで決まる
@@ -201,6 +207,8 @@ export interface OptionalCommonFields {
   readonly directDomain?: true;
   /** 利用者が直轄領に名前を付けた印（{@link FeatureCommon.directDomainNamedByUser}）。直轄領の印と一緒のときだけ立つ。 */
   readonly directDomainNamedByUser?: true;
+  /** 利用者が直轄領の色を直した印（{@link FeatureCommon.directDomainColorByUser}）。直轄領の印と一緒のときだけ立つ。 */
+  readonly directDomainColorByUser?: true;
   /** 利用者が所属変更で最上位にした印（{@link FeatureCommon.topLevelByUser}）。親と一緒なら落ちる。 */
   readonly topLevelByUser?: true;
 }
@@ -300,6 +308,7 @@ function buildCommon(
     referenceName?: string;
     directDomain?: true;
     directDomainNamedByUser?: true;
+    directDomainColorByUser?: true;
     topLevelByUser?: true;
   } = { id, attributes, color };
   const kindLabel = normalizeKindLabel(optional.kindLabel);
@@ -311,6 +320,7 @@ function buildCommon(
   if (referenceName !== undefined) common.referenceName = referenceName;
   if (optional.directDomain === true) common.directDomain = true;
   if (optional.directDomain === true && optional.directDomainNamedByUser === true) common.directDomainNamedByUser = true;
+  if (optional.directDomain === true && optional.directDomainColorByUser === true) common.directDomainColorByUser = true;
   // 「利用者が最上位にした」印は、上位領域を持つ記録には立てられない（最上位でないものに
   // 「なぜ最上位か」は無い）。親と一緒に渡されたら落とす。
   if (optional.topLevelByUser === true && optional.parentId === undefined) common.topLevelByUser = true;
@@ -336,6 +346,7 @@ export function commonOptionalOf(feature: Feature): OptionalCommonFields {
     referenceName?: string;
     directDomain?: true;
     directDomainNamedByUser?: true;
+    directDomainColorByUser?: true;
     topLevelByUser?: true;
   } = {};
   if (feature.kindLabel !== undefined) out.kindLabel = feature.kindLabel;
@@ -344,6 +355,7 @@ export function commonOptionalOf(feature: Feature): OptionalCommonFields {
   if (feature.referenceName !== undefined) out.referenceName = feature.referenceName;
   if (feature.directDomain === true) out.directDomain = true;
   if (feature.directDomainNamedByUser === true) out.directDomainNamedByUser = true;
+  if (feature.directDomainColorByUser === true) out.directDomainColorByUser = true;
   if (feature.topLevelByUser === true) out.topLevelByUser = true;
   return out;
 }
@@ -371,7 +383,7 @@ export function isDirectDomainLeaf(feature: Feature): boolean {
 
 /**
  * 直轄領の印（{@link FeatureCommon.directDomain}）と、名前・色を付けた印を外す（所属は変えない）。所属変更で元の上位領域から
- * 離れた直轄領をふつうの末端地物にする（`promotion/direct-domain-names.ts` の `releaseMovedDirectDomains`）。純粋。
+ * 離れた直轄領をふつうの末端地物にする（`promotion/direct-domain-follow.ts` の `releaseMovedDirectDomains`）。純粋。
  */
 export function withoutDirectDomainMark<F extends Feature>(feature: F): F {
   if (feature.directDomain !== true) return feature;
@@ -387,10 +399,23 @@ export function withoutDirectDomainMark<F extends Feature>(feature: F): F {
  * 記録はそのまま返す。純粋。
  */
 export function withDirectDomainNamedByUser<F extends Feature>(feature: F, named: boolean): F {
-  if (!isDirectDomainLeaf(feature) || (feature.directDomainNamedByUser === true) === named) return feature;
+  return withDirectDomainUserMark(feature, 'directDomainNamedByUser', named);
+}
+
+/** 直轄領の記録に「利用者が色を直した」印（{@link FeatureCommon.directDomainColorByUser}）を立てる・外す。純粋。 */
+export function withDirectDomainColorByUser<F extends Feature>(feature: F, colored: boolean): F {
+  return withDirectDomainUserMark(feature, 'directDomainColorByUser', colored);
+}
+
+function withDirectDomainUserMark<F extends Feature>(
+  feature: F,
+  key: 'directDomainNamedByUser' | 'directDomainColorByUser',
+  on: boolean,
+): F {
+  if (!isDirectDomainLeaf(feature) || (feature[key] === true) === on) return feature;
   const next: Record<string, unknown> = { ...feature };
-  if (named) next['directDomainNamedByUser'] = true;
-  else delete next['directDomainNamedByUser'];
+  if (on) next[key] = true;
+  else delete next[key];
   return next as F;
 }
 
@@ -527,6 +552,7 @@ export function withVanishedParentDetached<F extends Feature>(feature: F): F {
   delete next['topLevelByUser'];
   delete next['directDomain'];
   delete next['directDomainNamedByUser'];
+  delete next['directDomainColorByUser'];
   return next as F;
 }
 

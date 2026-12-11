@@ -373,7 +373,7 @@ describe('B190 — 既にある直轄領を使い回す（追加の後始末の�
       createBasicAttributes('P の分け残し', 1000, 1000),
       createColorInfo(false, '#444444', '#555555', '#666666'),
       createShape([createTerritoryRing(asRingId('r-D'), vertices.map((v) => v.id))]),
-      { parentId: P, directDomain: true, directDomainNamedByUser: true },
+      { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true },
     );
     return { feature, vertices };
   };

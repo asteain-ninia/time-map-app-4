@@ -1,16 +1,17 @@
-// 直轄領の名前を、上位領域のその年の名前に揃える（B303。所有者の答え 2026-12-11「上位領域の改名に付いて行く。利用者が
-// 自分で付けた直轄領の名前は守る」）。
+// 直轄領の名前と色を、上位領域のその年の名前と色に付いて行かせる（B303。所有者の答え 2026-12-11「上位領域の改名に付いて
+// 行く。利用者が自分で付けた直轄領の名前は守る」「色も上位領域に付いて行く。利用者が右の欄で直轄領の色を直したときは
+// それを守る」）。
 //
-// 直轄領の名前の決まりは 1 つ: **利用者が名前を付けた印（`directDomainNamedByUser`）の無い直轄領の記録の名前は、
-// 「<上位領域のその年の名前> 直轄領」**（既定の名前 `defaultDirectDomainName`）。上位領域が記録の途中の年に改名して
-// いれば、直轄領の記録をその年で割る。印のある記録は書き換えない。
+// 決まりは 1 つ: **直轄領の記録の名前は、利用者が名前を付けた印（`directDomainNamedByUser`）が無ければ
+// 「<上位領域のその年の名前> 直轄領」**（既定の名前 `defaultDirectDomainName`）。**色は、利用者が色を直した印
+// （`directDomainColorByUser`）が無ければ上位領域のその年の色**。上位領域が記録の途中の年に名前・色を変えていれば、
+// 直轄領の記録をその年で割る。印のある方は書き換えない。
 //
-// 直す前は作り方で違った: 所属変更・合体でできた直轄領は作った年の名前のまま続き、面情報を描いてできた直轄領と読み込みの
-// 修復でできた直轄領は、作るときだけ区間ごとにその年の上位領域の名前から作った。直轄領ができた後で上位領域を改名しても、
-// どの作り方の直轄領も付いて行かなかった。この 1 本を、直轄領を作る確定（`materialize-over-time.ts`）と、上位領域の名前を
-// 変える確定（右の欄の保存。`editing/apply-proposal.ts` の `applyEditProposal`）が、結果の記録に当てる（教訓 §5.44）。
-//
-// 色は揃えない（裁定は名前だけ）。純粋。
+// 直す前は作り方で違った: 所属変更・合体でできた直轄領は作った年の名前・色のまま続き、面情報を描いてできた直轄領と読み込みの
+// 修復でできた直轄領は、作るときだけ区間ごとにその年の上位領域の名前・色から作った。直轄領ができた後で上位領域を改名しても、
+// どの作り方の直轄領も付いて行かなかった。この 1 本（{@link syncDirectDomainLooks}）を、直轄領を作る確定
+// （`materialize-over-time.ts`）、右の欄の保存（`editing/apply-proposal.ts` の `applyEditProposal`）、存続期間の編集
+// （`affiliation/interval-edit.ts`）が、結果の記録に当てる（教訓 §5.44）。純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { deriveAnchorId } from '../anchor-id';
@@ -22,10 +23,12 @@ import {
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
-import { withName } from '../attributes';
+import { colorInfoEqual, withName, type ColorInfo } from '../attributes';
 import {
   isDirectDomainLeaf,
   withAttributes,
+  withColor,
+  withDirectDomainColorByUser,
   withDirectDomainNamedByUser,
   withoutDirectDomainMark,
   type Feature,
@@ -39,31 +42,52 @@ import type { TimePoint } from '../time/time-point';
 import { defaultDirectDomainName } from './direct-domain';
 import { entryEffectiveEnd } from './materialize-over-time';
 
-/** 上位領域 `parent` の、年 `at` の名前（その年に居なければ undefined）。 */
-function parentNameAt(parent: AnchorSeries, parentId: FeatureId, at: TimePoint, calendar: Calendar): string | undefined {
+/** 上位領域のある年の名前と色。 */
+export interface ParentLook {
+  readonly name: string;
+  readonly color: ColorInfo;
+}
+
+function lookInSeries(parent: AnchorSeries, parentId: FeatureId, at: TimePoint, calendar: Calendar): ParentLook | undefined {
   const r = resolveAt(parent, at, calendar);
   if (r.kind !== 'present') return undefined;
-  return r.entry.anchor.snapshot.features.find((f) => f.id === parentId)?.attributes.name;
-}
-
-/** 名前を揃える直轄領の記録か（上位領域 `parentId` の直轄領で、利用者が名前を付けた印が無い）。 */
-function followsParentName(feature: Feature | undefined, parentId: FeatureId): feature is Feature {
-  return (
-    feature !== undefined &&
-    isDirectDomainLeaf(feature) &&
-    feature.parentId === parentId &&
-    feature.directDomainNamedByUser !== true
-  );
-}
-
-/** 揃えた後の 1 本の記録の片: 始まりと、その片の名前（上位領域がその年に居なければ undefined ＝ 今の名前のまま）。 */
-interface Piece {
-  readonly start: TimePoint;
-  readonly name: string | undefined;
+  const f = r.entry.anchor.snapshot.features.find((x) => x.id === parentId);
+  return f === undefined ? undefined : { name: f.attributes.name, color: f.color };
 }
 
 /**
- * 直轄領の系列 `series`（持ち主 `ddId`）の、上位領域 `parentId` の直轄領として名前を揃える記録を、上位領域の名前に揃える。
+ * 上位領域 `parentId` の、年 `at` の名前と色（自分の系列から引く。その年に居なければ undefined）。所属変更のダイアログが
+ * 使い回す直轄領の名前を見せる所（`affiliation/preview.ts`）も、この 1 本で引く。
+ */
+export function parentLookAt(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): ParentLook | undefined {
+  const parent = histories.find((h) => h.featureId === parentId)?.series;
+  return parent === undefined ? undefined : lookInSeries(parent, parentId, at, calendar);
+}
+
+/** 直轄領の記録のうち、上位領域に揃える側（名前・色）。上位領域 `parentId` の直轄領でなければ、または両方とも印があれば undefined。 */
+function followedAspects(
+  feature: Feature | undefined,
+  parentId: FeatureId,
+): { readonly name: boolean; readonly color: boolean } | undefined {
+  if (feature === undefined || !isDirectDomainLeaf(feature) || feature.parentId !== parentId) return undefined;
+  const name = feature.directDomainNamedByUser !== true;
+  const color = feature.directDomainColorByUser !== true;
+  return name || color ? { name, color } : undefined;
+}
+
+/** 揃えた後の 1 本の記録の片: 始まりと、その片の上位領域の名前・色（その年に居なければ undefined ＝ 今のまま）。 */
+interface Piece {
+  readonly start: TimePoint;
+  readonly look: ParentLook | undefined;
+}
+
+/**
+ * 直轄領の系列 `series`（持ち主 `ddId`）の、上位領域 `parentId` の直轄領として揃える記録を、上位領域の名前・色に揃える。
  * 変わらなければ同じ値を返す。
  */
 function syncSeries(
@@ -79,30 +103,42 @@ function syncSeries(
   let split = false;
   entries.forEach((entry, i) => {
     const own = entry.anchor.snapshot.features.find((f) => f.id === ddId);
-    if (!followsParentName(own, parentId)) {
+    const aspects = followedAspects(own, parentId);
+    if (own === undefined || aspects === undefined) {
       out.push(entry);
       return;
     }
+    // 割る年は、揃える側（名前・色）が変わる年だけ。
+    const keyOf = (look: ParentLook | undefined): string =>
+      look === undefined
+        ? ''
+        : `${aspects.name ? look.name : ''}\u0000${aspects.color ? JSON.stringify(look.color) : ''}`;
     const end = entryEffectiveEnd(entries, i, calendar);
-    const pieces: Piece[] = [{ start: entry.start, name: parentNameAt(parent, parentId, entry.start, calendar) }];
+    const pieces: Piece[] = [{ start: entry.start, look: lookInSeries(parent, parentId, entry.start, calendar) }];
     for (const p of parent.entries) {
       if (compare(p.start, entry.start, calendar) <= 0) continue;
       if (end !== null && compare(p.start, end, calendar) >= 0) break;
-      const name = parentNameAt(parent, parentId, p.start, calendar);
-      if (name !== pieces[pieces.length - 1]!.name) pieces.push({ start: p.start, name });
+      const look = lookInSeries(parent, parentId, p.start, calendar);
+      if (keyOf(look) !== keyOf(pieces[pieces.length - 1]!.look)) pieces.push({ start: p.start, look });
     }
     pieces.forEach((piece, k) => {
-      const wanted = piece.name === undefined ? own.attributes.name : defaultDirectDomainName(piece.name);
-      const renamed = wanted === own.attributes.name ? own : withAttributes(own, withName(own.attributes, wanted));
+      let next: Feature = own;
+      if (piece.look !== undefined && aspects.name) {
+        const wanted = defaultDirectDomainName(piece.look.name);
+        if (wanted !== next.attributes.name) next = withAttributes(next, withName(next.attributes, wanted));
+      }
+      if (piece.look !== undefined && aspects.color && !colorInfoEqual(piece.look.color, next.color)) {
+        next = withColor(next, piece.look.color);
+      }
       // 書かれた終わりは最後の片が持つ（前の片は次の片の始まりで区切られる）。
       const pieceEnd = k === pieces.length - 1 ? entry.end : null;
-      if (k === 0 && renamed === own && pieceEnd === entry.end) {
+      if (k === 0 && next === own && pieceEnd === entry.end) {
         out.push(entry);
         return;
       }
       changed = true;
       const snapshot = createAnchorSnapshot(
-        entry.anchor.snapshot.features.map((f) => (f.id === ddId ? renamed : f)),
+        entry.anchor.snapshot.features.map((f) => (f.id === ddId ? next : f)),
         entry.anchor.snapshot.vertices,
       );
       if (k === 0) {
@@ -119,16 +155,16 @@ function syncSeries(
 }
 
 /**
- * 上位領域 `parentIds` の直轄領の名前を、上位領域のその年の名前に揃えた記録（このモジュールの頭の注記）。変わらなければ
+ * 上位領域 `parentIds` の直轄領の名前・色を、上位領域のその年の名前・色に揃えた記録（このモジュールの頭の注記）。変わらなければ
  * 同じ値を返す。純粋。
  */
-export function syncDirectDomainNames(
+export function syncDirectDomainLooks(
   histories: readonly FeatureHistory[],
   parentIds: Iterable<FeatureId>,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   let out = histories;
-  for (const parentId of parentIds) {
+  for (const parentId of new Set(parentIds)) {
     const parent = out.find((h) => h.featureId === parentId)?.series;
     if (parent === undefined) continue;
     let changedAny = false;
@@ -144,14 +180,55 @@ export function syncDirectDomainNames(
   return out;
 }
 
+/** 系列 `series` の中で、地物 `id` が直轄領として指している上位領域（どこかの記録で）。 */
+export function directDomainParentsIn(series: AnchorSeries, id: FeatureId): FeatureId[] {
+  const out = new Set<FeatureId>();
+  for (const e of series.entries) {
+    for (const f of e.anchor.snapshot.features) {
+      if (f.id === id && isDirectDomainLeaf(f) && f.parentId !== undefined) out.add(f.parentId);
+    }
+  }
+  return [...out];
+}
+
+/** 直轄領の記録の、利用者の印を決める 1 つの側（名前か色）。 */
+interface MarkAspect {
+  readonly differs: (a: Feature, b: Feature) => boolean;
+  /** 上位領域の名前・色と違う（＝利用者が付けた）か。 */
+  readonly ownChoice: (own: Feature, look: ParentLook) => boolean;
+  readonly marked: (f: Feature) => boolean;
+  readonly mark: (f: Feature, on: boolean) => Feature;
+  /** `from` の記録の値を写す。 */
+  readonly copy: (to: Feature, from: Feature) => Feature;
+}
+
+const NAME_ASPECT: MarkAspect = {
+  differs: (a, b) => a.attributes.name !== b.attributes.name,
+  ownChoice: (own, look) => own.attributes.name !== defaultDirectDomainName(look.name),
+  marked: (f) => f.directDomainNamedByUser === true,
+  mark: (f, on) => withDirectDomainNamedByUser(f, on),
+  copy: (to, from) => withAttributes(to, withName(to.attributes, from.attributes.name)),
+};
+
+const COLOR_ASPECT: MarkAspect = {
+  differs: (a, b) => !colorInfoEqual(a.color, b.color),
+  ownChoice: (own, look) => !colorInfoEqual(own.color, look.color),
+  marked: (f) => f.directDomainColorByUser === true,
+  mark: (f, on) => withDirectDomainColorByUser(f, on),
+  copy: (to, from) => withColor(to, from.color),
+};
+
 /**
- * 右の欄で直轄領 `ddId` の名前を変えて保存した後の系列 `after` に、利用者が名前を付けた印を立てる・外す（B303）。年 `from`
- * から後ろの記録のうち、保存の前の系列 `before` の同じ年の名前から変わった記録（保存した年の記録と、名前を後ろへ
- * 引き継いだ記録）だけを見る。名前が「<上位領域のその年の名前> 直轄領」と違えば印を立て、同じなら外す（既定の名前に戻すと、
- * また上位領域の改名に付いて行く）。上位領域の名前は `histories`（保存の前の記録）から引く。直轄領でなければ `after` のまま。
- * 純粋。
+ * 右の欄で直轄領 `ddId` の名前・色を変えて保存した後の系列 `after` に、利用者が名前を付けた印・色を直した印を立てる・外す
+ * （B303）。年 `from` から後ろの記録のうち、保存の前の系列 `before` の同じ年の値から変わった記録（保存した年の記録と、後ろへ
+ * 引き継いだ記録）だけを見る。保存した年の値が上位領域のその年の値（名前は「<上位領域の名前> 直轄領」）と違えば印を立て、
+ * 同じなら外す（上位領域の値に戻すと、また付いて行く）。後ろへ引き継いだ記録も、保存した年と同じに決める。
+ *
+ * 印を立てたなら、その値を `from` より後ろの、同じ上位領域の直轄領の記録のうち印の無いもの（上位領域の改名で割れた記録など）
+ * にも運ぶ（直轄領の枝の審査の低い指摘 2: 上位領域を先に改名してから名前を付けると、改名の年から先が既定の名前に戻った）。
+ * 別の値の印のある記録で止める。上位領域の値は `histories`（保存の前の記録）から引く。直轄領でなければ `after` のまま。純粋。
  */
-export function markDirectDomainRenames(
+export function markDirectDomainEdits(
   before: AnchorSeries,
   after: AnchorSeries,
   ddId: FeatureId,
@@ -159,33 +236,50 @@ export function markDirectDomainRenames(
   from: TimePoint,
   calendar: Calendar,
 ): AnchorSeries {
-  let changed = false;
-  const entries = after.entries.map((entry) => {
-    if (compare(entry.start, from, calendar) < 0) return entry;
-    const own = entry.anchor.snapshot.features.find((f) => f.id === ddId);
-    if (own === undefined || !isDirectDomainLeaf(own) || own.parentId === undefined) return entry;
-    const previous = resolveAt(before, entry.start, calendar);
-    const previousName =
-      previous.kind === 'present'
-        ? previous.entry.anchor.snapshot.features.find((f) => f.id === ddId)?.attributes.name
-        : undefined;
-    if (previousName === own.attributes.name) return entry;
-    const parentId = own.parentId;
-    const parent = histories.find((h) => h.featureId === parentId)?.series;
-    const parentName = parent === undefined ? undefined : parentNameAt(parent, parentId, entry.start, calendar);
-    const named = parentName === undefined || own.attributes.name !== defaultDirectDomainName(parentName);
-    const marked = withDirectDomainNamedByUser(own, named);
-    if (marked === own) return entry;
-    changed = true;
-    return withEntrySnapshot(
-      entry,
-      createAnchorSnapshot(
-        entry.anchor.snapshot.features.map((f) => (f.id === ddId ? marked : f)),
-        entry.anchor.snapshot.vertices,
-      ),
-    );
-  });
-  return changed ? { entries } : after;
+  const ownOf = (entry: AnchorEntry): Feature | undefined => entry.anchor.snapshot.features.find((f) => f.id === ddId);
+  let entries = after.entries;
+  for (const aspect of [NAME_ASPECT, COLOR_ASPECT]) {
+    let carried: Feature | undefined;
+    let parentOfCarried: FeatureId | undefined;
+    /** 保存した年の記録で決めた印（後ろへ引き継いだ記録も同じ。利用者が選んだのは保存した年の値）。 */
+    let decided: boolean | undefined;
+    entries = entries.map((entry) => {
+      if (compare(entry.start, from, calendar) < 0) return entry;
+      const own = ownOf(entry);
+      if (own === undefined || !isDirectDomainLeaf(own) || own.parentId === undefined) return entry;
+      const previous = resolveAt(before, entry.start, calendar);
+      const prevOwn = previous.kind === 'present' ? previous.entry.anchor.snapshot.features.find((f) => f.id === ddId) : undefined;
+      let next: Feature = own;
+      if (prevOwn === undefined || aspect.differs(prevOwn, own)) {
+        if (decided === undefined) {
+          const look = parentLookAt(histories, own.parentId, entry.start, calendar);
+          decided = look === undefined || aspect.ownChoice(own, look);
+        }
+        next = aspect.mark(own, decided);
+        if (carried === undefined && aspect.marked(next)) {
+          carried = next;
+          parentOfCarried = own.parentId;
+        }
+      } else if (carried !== undefined) {
+        if (own.parentId !== parentOfCarried) {
+          carried = undefined;
+        } else if (!aspect.marked(own)) {
+          next = aspect.mark(aspect.copy(own, carried), true);
+        } else if (aspect.differs(own, carried)) {
+          carried = undefined;
+        }
+      }
+      if (next === own) return entry;
+      return withEntrySnapshot(
+        entry,
+        createAnchorSnapshot(
+          entry.anchor.snapshot.features.map((f) => (f.id === ddId ? next : f)),
+          entry.anchor.snapshot.vertices,
+        ),
+      );
+    });
+  }
+  return entries.some((e, i) => e !== after.entries[i]) ? { entries } : after;
 }
 
 /**
