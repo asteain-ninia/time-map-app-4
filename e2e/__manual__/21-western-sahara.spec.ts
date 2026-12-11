@@ -69,9 +69,8 @@ const SAHARA_BOX = { west: -17.5, east: -8.5, south: 20.5, north: 28 } as const;
 
 /**
  * 準備で選んだ、地図で砂の壁を押す点。砂の壁は 2 つの区域の境と同じ座標に重ねてあり、頂点の間が 0.2 度ほどしか
- * ないので、鍵を開けた「選択」の道具では、どこを押しても近くの区域の頂点を先に掴む（2026-12-11 の実測: 頂点から
- * 最も離れた点でも 4 画素）。そこで地図で押すのは鍵を閉じている間（頂点を掴まない）だけにし、鍵を開けた後は一覧の
- * 行で選ぶ。
+ * ない（頂点から最も離れた点でも 4 画素）。「選択」の道具は鍵を開けていても頂点を掴まないので、この点を押せば
+ * 砂の壁を選ぶ（`e2e/b343-select-near-vertex.spec.ts`）。この録画では、鍵を開けた後は一覧の行で選んでいる。
  */
 let bermPoint = { lon: 0, lat: 0 };
 
@@ -162,7 +161,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1000);
     await unlockEditing(ctx, { label: '鍵を開ける' });
     await ctx.pause(600);
-    // 鍵を開けた後は、地図で押すと区域の頂点を掴むので、一覧の行で選ぶ（`bermPoint` の注記）。
+    // 鍵を開けた後は、一覧の行で選ぶ（`bermPoint` の注記）。
     await ctx.scrollUntilVisible(row(BERM), page.getByTestId('ledger-scroller'));
     await ctx.click(row(BERM), { label: '一覧で砂の壁を選ぶ（2020 年）' });
     await expect(active).toHaveText(BERM);

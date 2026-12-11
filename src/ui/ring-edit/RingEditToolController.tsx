@@ -656,6 +656,12 @@ export function RingEditToolController<S>(
     [ring, screenToWorld],
   );
 
+  // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
+  // 地図へ戻れば次の移動がまた出す。置いた頂点は残る。
+  const onMapPointerLeave = useCallback(() => {
+    ring.clearPreview();
+  }, [ring]);
+
   // --- Camera passthrough (mirrors the knife bridge): forward wheel + non-left pointer
   // events to the live dispatcher so pan / zoom keep working while ring-editing.
   const onMapWheel = useCallback(
@@ -695,6 +701,7 @@ export function RingEditToolController<S>(
       <RingEditInputBridge
         onMapPointerDown={onMapPointerDown}
         onMapPointerMove={onMapPointerMove}
+        onMapPointerLeave={onMapPointerLeave}
         onMapWheel={onMapWheel}
         onMapCameraPointerDown={onMapCameraPointerDown}
         onMapCameraPointerMove={onMapCameraPointerMove}
@@ -800,6 +807,8 @@ export function RingEditToolController<S>(
 function RingEditInputBridge(props: {
   readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
   readonly onMapPointerMove: (e: { clientX: number; clientY: number }) => void;
+  /** ポインタが地図を出た（B338。カーソルを追う仮の頂点と辺を消す）。 */
+  readonly onMapPointerLeave: () => void;
   readonly onMapWheel: (e: {
     clientX: number;
     clientY: number;
@@ -815,6 +824,7 @@ function RingEditInputBridge(props: {
   const {
     onMapPointerDown,
     onMapPointerMove,
+    onMapPointerLeave,
     onMapWheel,
     onMapCameraPointerDown,
     onMapCameraPointerMove,
@@ -861,6 +871,7 @@ function RingEditInputBridge(props: {
         onMapPointerDown({ clientX: e.clientX, clientY: e.clientY, button: e.button })
       }
       onPointerMove={(e) => onMapPointerMove({ clientX: e.clientX, clientY: e.clientY })}
+      onPointerLeave={onMapPointerLeave}
     />
   );
 }

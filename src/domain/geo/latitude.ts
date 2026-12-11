@@ -10,10 +10,11 @@
 // （`ui/shell/cursor-position.ts` が「北緯 120 度は場所ではない」として非表示にする）。
 // 「座標が読めない場所なのにクリックは通る」という食い違いを、この 1 本で閉じる。
 //
-// 切り詰め（clamp）ではなく **断る** のは、切り詰めると利用者が押した場所と違う所に点が
-// 置かれるからである（黙って別の形になる。教訓 5.22 の趣旨）。カメラの中心緯度だけは
-// 切り詰めてよい（見え方の話で、記録には残らない）ので、そちらは `render/camera.ts` の
-// `clampLat` が引き続き担当する ―― **境界の値はこの module が持つ 1 組だけ**である。
+// 頂点は切り詰め（clamp）ではなく **断る**。切り詰めると利用者が押した場所と違う所に点が
+// 置かれるからである（黙って別の形になる。教訓 5.22 の趣旨）。記録に残らないものは切り詰めて
+// よい: カメラの中心緯度（`render/camera.ts` の `clampLat`）と、［📏 測る］の端（B143。所有者の
+// 答え 2026-12-11。`domain/survey/survey-state.ts`）である ―― **境界の値はこの module が持つ
+// 1 組だけ**である。
 //
 // 純粋（I/O・時計・乱数なし）。
 
@@ -29,9 +30,9 @@ export function isWorldLatitude(lat: number): boolean {
 }
 
 /**
- * 緯度を世界の範囲へ切り詰める（**見え方のためだけ**に使う。記録する座標には使わない）。
- * カメラの中心緯度を切り詰める `render/camera.ts` の `clampLat` はこれを呼ぶので、
- * 境界の値（±90）の定義はこの module 1 か所だけである。
+ * 緯度を世界の範囲へ切り詰める（**記録に残らないものだけ**に使う。頂点の座標には使わない）。
+ * カメラの中心緯度を切り詰める `render/camera.ts` の `clampLat` と、測る端を寄せる
+ * `domain/survey/survey-state.ts` がこれを呼ぶので、境界の値（±90）の定義はこの module 1 か所だけである。
  */
 export function clampWorldLat(lat: number): number {
   if (lat < WORLD_LAT_MIN_DEG) return WORLD_LAT_MIN_DEG;

@@ -22,6 +22,7 @@
 // short-circuit. Callers test `draft !== null` / `lines.length`.
 
 import type { WorldCoordinate } from '../coordinate';
+import { clampWorldLat } from '../geo/latitude';
 
 // --- Phase discriminant ------------------------------------------------------
 
@@ -169,7 +170,7 @@ export function disableSurveyMode(state: SurveyState): SurveyState {
 // --- Pointer transitions -----------------------------------------------------
 
 /**
- * Handle a confirming click at `point` (a click = press/release at the same
+ * Handle a confirming click at `pressed` (a click = press/release at the same
  * place; drag is routed to pan by the input layer, 教訓 5.8 — this function is
  * only ever called for a genuine click). The completion trigger (教訓 5.7):
  *   - Idle  -> AwaitingEnd: the click sets the start point.
@@ -177,12 +178,13 @@ export function disableSurveyMode(state: SurveyState): SurveyState {
  *     returning to Idle ready for the next survey (spec §4.2).
  *
  * A click while survey mode is OFF is a no-op (the survey machine ignores map
- * clicks unless active).
+ * clicks unless active). 置く点の緯度は ±90 度へ寄せる（{@link onWorldLatitude}）。
  */
-export function clickPoint(state: SurveyState, point: WorldCoordinate): SurveyState {
+export function clickPoint(state: SurveyState, pressed: WorldCoordinate): SurveyState {
   if (!state.active) {
     return state;
   }
+  const point = onWorldLatitude(pressed);
   // 点を置くのは測量の操作なので、消した線の覚えを捨てる（増分 8C の手直し）。
   if (state.draft === null) {
     // First click: start the draft.
@@ -220,7 +222,18 @@ export function updateHover(state: SurveyState, point: WorldCoordinate): SurveyS
   if (!state.active || state.draft === null) {
     return state;
   }
-  return { ...state, draft: { start: state.draft.start, hover: point } };
+  return { ...state, draft: { start: state.draft.start, hover: onWorldLatitude(point) } };
+}
+
+/**
+ * **測る端は緯度 ±90 度の内に置く**（B143。所有者の答え 2026-12-11 の問 16）。地図の北の端より上・南の端より
+ * 下を押すと、画面→世界の逆変換は 90 度を超える緯度を返す。断らずに ±90 度へ寄せる ―― 測る線は記録に残らない
+ * 一時の表示なので、押した所の真上・真下の極で測れば足りる。カーソルを追う先も同じに寄せて、押したら置かれる所と
+ * 下書きの線の先を揃える。経度はそのまま。
+ */
+function onWorldLatitude(point: WorldCoordinate): WorldCoordinate {
+  const lat = clampWorldLat(point.lat);
+  return lat === point.lat ? point : { lon: point.lon, lat };
 }
 
 // --- Cancel / tool-switch (draft-only discard paths) -------------------------
