@@ -76,3 +76,31 @@ for (const tool of ['tool-add.area', 'tool-add.line'] as const) {
     }
   });
 }
+
+test('tool-add.area: ポインタを地図の中に置いたまま Enter で確定しても、カーソルへの辺と仮の頂点が残らない', async () => {
+  test.setTimeout(120_000);
+  const { app, page } = await launchApp();
+  try {
+    await enterAddMode(page);
+    const button = page.getByTestId('tool-add.area');
+    if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+
+    const b = await addInputLayerBox(page);
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    const corners = squareCorners(cx, cy, 80);
+    await placeVertices(page, corners);
+    await expect(page.getByTestId('add-vertex-count')).toHaveText(String(corners.length));
+    const placedOnly = corners.length + 3;
+
+    // 地図を出ずに確定する唯一の経路。カーソルは地図の中のまま。
+    await page.mouse.move(b.x + b.width - 40, b.y + 40, { steps: 4 });
+    await expect.poll(() => overlayCount(page)).toBe(placedOnly + 2);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('add-property-form')).toBeVisible();
+    await expect.poll(() => overlayCount(page)).toBe(placedOnly);
+  } finally {
+    await app.close();
+  }
+});

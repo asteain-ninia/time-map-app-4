@@ -364,6 +364,11 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     setConflictPaused(false);
   }, []);
 
+  /** カーソルを追う辺と仮の頂点を捨てる（置いた頂点は残す）。地図を出たとき（B338）と、競合で止めたとき。 */
+  const clearPreview = useCallback(() => {
+    setDraft((d) => (d === null || d.preview === null ? d : { ...d, preview: null }));
+  }, []);
+
   const start = useCallback(() => {
     setArmed(true);
     setSubMode(RING_EDIT_SUBMODE.Add);
@@ -453,7 +458,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           // FR-62: 止める。下書きは捨てない（板が閉じるまで、行き先は決まっていない）。
           // カーソルを追う辺と仮の頂点は次に置く点の下見なので捨てる。残すと、確定のボタンへ
           // 向かったポインタが地図を出た所への辺が、板を閉じるまで地図に残る。
-          setDraft((d) => (d === null || d.preview === null ? d : { ...d, preview: null }));
+          clearPreview();
           setMessage(null);
           setConflictPaused(true);
           onConflicts?.(outcome.result, outcome.proposal);
@@ -463,7 +468,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           return;
       }
     },
-    [startProcess, anchorTime, current, onCommitted, onConflicts, discard],
+    [startProcess, anchorTime, current, onCommitted, onConflicts, discard, clearPreview],
   );
 
   // --- Add sub-mode: place a vertex / classify the first click (教訓 5.7) ----------
@@ -665,10 +670,6 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     },
     [conflictPaused],
   );
-
-  const clearPreview = useCallback(() => {
-    setDraft((d) => (d === null || d.preview === null ? d : { ...d, preview: null }));
-  }, []);
 
   const undoLastVertex = useCallback(() => {
     setDraft((d) => {
