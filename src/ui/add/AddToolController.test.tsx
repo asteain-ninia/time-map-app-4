@@ -1047,6 +1047,74 @@ describe('確定したあとは、カーソルを追う仮の頂点と辺を地�
   });
 });
 
+describe('B338: 描いている途中でポインタが地図を出たら、カーソルを追う仮の頂点と辺を消し、戻ればまた出す（問 23）', () => {
+  // 地図の中のカーソルの位置。置いた頂点と重ならない座標にして、描画の束にこの座標が出るかで下見を見る。
+  const CURSOR = { clientX: 61, clientY: 7 };
+  const mentionsCursor = (primitives: readonly unknown[]): boolean =>
+    JSON.stringify(primitives).includes('"lon":61');
+  const lastBatch = (h: Harness): readonly unknown[] =>
+    h.drawCalls[h.drawCalls.length - 1]?.primitives ?? [];
+  const bridge = (): HTMLElement => screen.getByTestId('add-input-layer');
+  const moveTo = (to: { clientX: number; clientY: number }): void => {
+    act(() => {
+      fireEvent.pointerMove(bridge(), to);
+    });
+  };
+  const leaveMap = (): void => {
+    act(() => {
+      fireEvent.pointerLeave(bridge());
+    });
+  };
+  const flushFrames = (): void => {
+    act(() => {
+      runFrames();
+    });
+  };
+  const placedMarkers = (primitives: readonly unknown[]): number =>
+    primitives.filter(
+      (p) => (p as { kind: string; fill?: string }).kind === 'point' &&
+        (p as { fill?: string }).fill === DEFAULT_ADD_STYLE.markerFill,
+    ).length;
+
+  for (const tool of ['tool-add.area', 'tool-add.line'] as const) {
+    it(`${tool}: 出たら消え、置いた頂点は残る。戻ればまた出る`, () => {
+      installFrameStub();
+      const h = mountApp();
+      selectTool(tool);
+      clickMap(0, 0);
+      clickMap(5, 0);
+      clickMap(5, 5);
+      moveTo(CURSOR);
+      flushFrames();
+      expect(mentionsCursor(lastBatch(h))).toBe(true);
+
+      leaveMap();
+      expect(mentionsCursor(lastBatch(h))).toBe(false);
+      expect(placedMarkers(lastBatch(h))).toBe(3);
+      expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
+
+      moveTo(CURSOR);
+      flushFrames();
+      expect(mentionsCursor(lastBatch(h))).toBe(true);
+      expect(placedMarkers(lastBatch(h))).toBe(3);
+    });
+  }
+
+  it('出る前に予約されたカーソル移動が出た後に走っても、仮の頂点を戻さない', () => {
+    installFrameStub();
+    const h = mountApp();
+    selectTool('tool-add.area');
+    clickMap(0, 0);
+    clickMap(5, 0);
+    // 移動は次の描画フレームへ予約される（D9）。その前に地図を出る。
+    moveTo(CURSOR);
+    leaveMap();
+    flushFrames();
+    expect(mentionsCursor(lastBatch(h))).toBe(false);
+    expect(placedMarkers(lastBatch(h))).toBe(2);
+  });
+});
+
 describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', () => {
   it('Escape は 3 点以上の打ちかけを確認してから捨てる', () => {
     mountApp();

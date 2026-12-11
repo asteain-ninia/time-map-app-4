@@ -209,7 +209,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(600);
 
     // 6. 1972 年: 鍵を開け、一覧で停戦線を選び、名前と種別を「実効支配線」に、作業メモに書き足して、錨を作って保存する。
-    //    停戦線は面の境に重ねてあり頂点が細かいので、鍵を開けた後は地図で押すと面の頂点を掴む。一覧の行で選ぶ。
+    //    停戦線は一覧の行で選ぶ（地図で押しても選べる。`e2e/b343-select-near-vertex.spec.ts`）。
     await jumpYear(ctx, Y1972, { label: `${yearText(Y1972)}へ` });
     await ctx.pause(1000);
     await unlockEditing(ctx, { label: '鍵を開ける' });
@@ -234,8 +234,8 @@ recordScenario(SAMPLE_ID, {
     // 7. 1984 年: 地図でシアチェン氷河を選び、作業メモに書き足して、錨を作って保存する（上位領域は変えない）。
     await jumpYear(ctx, Y1984, { label: `${yearText(Y1984)}へ` });
     await ctx.pause(1000);
-    // シアチェン氷河は小さく、鍵を開けた後に地図で押すと輪の頂点を掴む（いちばん辺から離れた点でも 7 画素で、
-    // 掴む半径の内）。一覧の行で選ぶ。
+    // シアチェン氷河は一覧の行で選ぶ（小さいが、「選択」の道具は頂点を掴まないので、地図で押しても選べる。
+    // `e2e/b343-select-near-vertex.spec.ts`）。
     await ctx.scrollUntilVisible(row(SIACHEN), page.getByTestId('ledger-scroller'));
     await ctx.click(row(SIACHEN), { label: '一覧でシアチェン氷河を選ぶ（1984 年）' });
     await expect(active).toHaveText(SIACHEN);
