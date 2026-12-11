@@ -1078,10 +1078,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             </div>
           </div>
           {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
-              選択は保つので、編集の欄が無い理由と、戻れば続けられることをここで読ませる。 */}
-          <p className="property-panel__guidance" data-testid="property-absent-year">
-            {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
-          </p>
+              選択は保つので、編集の欄が無い理由と、戻れば続けられることをここで読ませる。どの年にも存在しない
+              地物には「存在する年へ移ると」と言わない（下の行が、どの年にも存在しないと言う）。 */}
+          {existence.kind !== 'never' && (
+            <p className="property-panel__guidance" data-testid="property-absent-year">
+              {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
+            </p>
+          )}
           <p className="property-panel__guidance" data-testid="end-here-state">
             {absentState}
           </p>

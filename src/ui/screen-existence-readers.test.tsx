@@ -99,6 +99,26 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
     expect(within(panel).getByTestId('existence-value')).toHaveTextContent('1000年 → 継続中');
   });
 
+  it('右の欄: どの年にも存在しない地物には、「存在する年へ移ると」と言わず、どの年にも存在しないと言う', () => {
+    const base = chain(1500);
+    const E = fid('E');
+    const root = rootOf([
+      ...base.histories,
+      { featureId: E, series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E', [])], []), start: y(1000), end: null }] } },
+    ]);
+    const store = createSessionStore<DomainProject>({ initialDomain: root, initial: { currentTime: y(1200), activeFeature: E } });
+    const sidebar = buildSidebarContent<DomainProject>({
+      store,
+      getRoot: () => store.getState().domain,
+      getTime: () => store.getState().currentTime,
+      calendar,
+    });
+    render(<Sidebar {...sidebar} />);
+    const panel = screen.getByTestId('sidebar-panel-properties');
+    expect(within(panel).getByTestId('end-here-state')).toHaveTextContent(PROPERTY_STRINGS.derivedNeverState(noChildren));
+    expect(within(panel).queryByTestId('property-absent-year')).toBeNull();
+  });
+
   it('詳細のパネルの「続く」も同じ文', () => {
     expect(detailLifetimeLabel(chain(1500), U, calendar)).toBe('1000年 → 1500年');
     expect(detailLifetimeLabel(chain(null), U, calendar)).toBe('1000年 → 継続中');
