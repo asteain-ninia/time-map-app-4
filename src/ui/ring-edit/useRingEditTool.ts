@@ -226,6 +226,8 @@ export interface UseRingEditToolActions {
   handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null): void;
   /** Update the cursor-follow preview (add draft; high-frequency, render-sink direct). */
   updatePreview(point: WorldCoordinate): void;
+  /** ポインタが地図を出た: カーソルを追う仮の頂点と辺を消す（B338）。地図へ戻れば次の {@link updatePreview} がまた出す。 */
+  clearPreview(): void;
   /** 最後の頂点を取り消す (FR-78). Cancelled at 0 vertices → discard. */
   undoLastVertex(): void;
   /** Toggle the grid-snap draft (FR-78). */
@@ -664,6 +666,10 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     [conflictPaused],
   );
 
+  const clearPreview = useCallback(() => {
+    setDraft((d) => (d === null || d.preview === null ? d : { ...d, preview: null }));
+  }, []);
+
   const undoLastVertex = useCallback(() => {
     setDraft((d) => {
       if (d === null) return d;
@@ -742,6 +748,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     toggleSubMode,
     handleClick,
     updatePreview: updatePreviewAction,
+    clearPreview,
     undoLastVertex,
     setGridSnap: setGridSnapAction,
     confirm,
