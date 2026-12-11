@@ -2,15 +2,17 @@
 //
 // 決まり（2026-12-10 の所有者の答え。`docs/ui-redesign/README.md` の裁定の表の B58）:
 //   歴史の錨には、その系列の持ち主の地物だけが載る。
-// 持ち主ではない地物（ここでは「居候」と呼ぶ）の記録は、その地物の系列へ移す。取り込みの道具が
+// 持ち主ではない地物の記録は、その地物の系列へ移す。取り込みの道具が
 // 作った「上位領域の錨の中に下位領域がまとめて書かれた」形（実データで 86 件）と、守りの枝が
 // 作りうる「自分の系列とほかの錨に年を分けて置かれた」形（B238）の両方が対象になる。
 //
 // ここに置くもの:
 //   - {@link mergeRecordsIntoOwnSeries}: 既に自分の系列を持つ地物の、ほかの系列の中の記録を、
-//     自分の系列が覆っていない年の分だけ足し、写し元から外す（孤立した系列の修復と共有する 1 本）。
-//   - {@link liftRecordsToOwnSeries}: 上を含めて、持ち主の居る系列の居候を全部自分の系列へ移す（揃える関数）。
-//   - {@link guestIdsOf}: 系列の居候の id（読み込みの検出と揃える関数が同じ述語を見る）。
+//     自分の系列が覆っていない年の分だけ足し、写し元から外す。
+//   - {@link moveRecordsOutOf}: 写し元の系列に載っている持ち主ではない地物を、起こすかまとめるかして自分の系列へ移す本体（揃える関数と、
+//     孤立した系列の修復が共有する 1 本）。
+//   - {@link liftRecordsToOwnSeries}: 持ち主の居る系列に載っている持ち主ではない地物を全部、自分の系列へ移して畳む（揃える関数）。
+//   - {@link guestIdsOf}: 系列に載っている持ち主ではない地物の id（読み込みの検出と揃える関数が同じ述語を見る）。
 //
 // 純粋: 入力を変更せず新しい histories を返す。
 
@@ -37,7 +39,7 @@ import { compare } from '../time/normalized';
 import type { VertexStore } from '../vertex';
 
 import { effectiveEnd, featurePresence, subtractIntervals, type TimeInterval } from './interval-edit';
-import { materializeOwnSeries, residentFeatureIds } from './materialize';
+import { materializeOwnSeries } from './materialize';
 
 /**
  * 持ち主が自分の系列のどの錨にも居ない（孤立した系列）か。読み込みの検出
@@ -50,14 +52,18 @@ export function isOrphanHistory(history: FeatureHistory): boolean {
 }
 
 /**
- * 系列の居候（その系列の持ち主ではないのに、錨に載っている地物）の id。最初に現れた順で、重複は除く。
+ * 系列の錨に載っている、その系列の持ち主ではない地物の id。最初に現れた順で、重複は除く。
  * 決まり「錨には、その系列の持ち主の地物だけが載る」の違反の判定は、これ 1 本を見る。
  *
  * **持ち主の居ない系列（孤立した系列）では空を返す。** その中身は、読み込みの検査の「孤立した歴史」の行が
  * 扱う（利用者が「各地物に自分の年表を作って残す」か「捨てる」かを選ぶ）。
  */
 export function guestIdsOf(history: FeatureHistory): readonly FeatureId[] {
-  if (isOrphanHistory(history)) return [];
+  return isOrphanHistory(history) ? [] : nonOwnerIdsOf(history);
+}
+
+/** 系列の錨に載っている、持ち主ではない地物の id（孤立した系列でも数える）。最初に現れた順で、重複は除く。 */
+function nonOwnerIdsOf(history: FeatureHistory): readonly FeatureId[] {
   const seen = new Set<FeatureId>();
   const out: FeatureId[] = [];
   for (const entry of history.series.entries) {
@@ -174,7 +180,7 @@ function ownSeriesIndex(histories: readonly FeatureHistory[]): ReadonlyMap<Featu
 }
 
 /**
- * 写し元（`isSource` が真の系列）の錨に居る居候のうち、**既に自分の系列を持つ**地物の記録を、
+ * 写し元（`isSource` が真の系列）の錨に載っている持ち主ではない地物のうち、**既に自分の系列を持つ**地物の記録を、
  * 自分の系列が覆っていない年の分だけ自分の系列へ時刻順に足し、写し元の錨からは外す。
  *
  * - **覆っている年は、自分の系列のうち持ち主が載っている錨だけで数える**（B240）。系列の錨の区間で
@@ -184,12 +190,12 @@ function ownSeriesIndex(histories: readonly FeatureHistory[]): ReadonlyMap<Featu
  *   比べない。
  * - 足した記録の頂点は、写し元の錨から「その地物が参照する分だけ」を持って行く。写し元の錨では
  *   参照されなくなった頂点を剪定する。
- * - 自分の系列の、持ち主の載っていない錨は、ほかの地物がまだ載っているか（この呼び出しで外す居候を除いて）
+ * - 自分の系列の、持ち主の載っていない錨は、ほかの地物がまだ載っているか（この呼び出しで外す地物を除いて）
  *   で扱いを分ける。
  *   - 空になる錨: 覆っていない年に数え、その始まりで切って足す（足した片が、同じ始まりのその錨を
  *     `normalizeSeries` の後勝ちで置き換える。切らないと、その年から足した記録が隠れる）。
  *   - ほかの地物がまだ載っている錨: 覆っている年に数える（置き換えると、載っている地物が黙って消える）。
- *     その年の写し元の記録は捨てた件数に数える。この錨の居候は、揃える関数なら先に起こしてある。
+ *     その年の写し元の記録は捨てた件数に数える。この錨に載っている地物は、揃える関数なら先に起こしてある。
  * - 足した錨は自分の系列の位置に入る（写し元の直後ではない）。頂点の座標が系列のあいだで食い違う
  *   データでは、後勝ちの勝ち負けが変わりうる。
  *
@@ -205,7 +211,7 @@ export function mergeRecordsIntoOwnSeries(
   // 孤立した写し元の持ち主（修復で居なくなるので、親として比べない）。
   const vanishing = new Set<FeatureId>();
   for (const h of histories) if (isSource(h) && isOrphanHistory(h)) vanishing.add(h.featureId);
-  /** この呼び出しで、系列 `holderIndex` の錨から外す居候か（下の本体と同じ判定）。 */
+  /** この呼び出しで、系列 `holderIndex` の錨から外す地物か（下の本体と同じ判定）。 */
   const removedHere = (holder: FeatureHistory, holderIndex: number, f: Feature): boolean => {
     if (f.id === holder.featureId || !isSource(holder)) return false;
     const t = ownIndex.get(f.id);
@@ -328,56 +334,54 @@ export function mergeRecordsIntoOwnSeries(
   return { histories: out, discarded, mergedIds, addedAnchors };
 }
 
-// --- 切る・落とす前の退避 -------------------------------------------------------
+// --- 写し元の系列から移す -------------------------------------------------------
+
+/** {@link moveRecordsOutOf} の結果。 */
+export interface MoveRecordsOutResult {
+  readonly histories: readonly FeatureHistory[];
+  /** 新しく自分の系列を得た地物。 */
+  readonly createdIds: readonly FeatureId[];
+  /** 既に自分の系列を持っていて、写し元の記録をまとめた地物。 */
+  readonly mergedIds: readonly FeatureId[];
+  /** 同じ年に自分の系列と食い違っていたので捨てた記録の件数。 */
+  readonly discarded: number;
+  /** 自分の系列へ足した錨（畳む候補を見分けるため）。 */
+  readonly addedAnchors: ReadonlySet<Anchor>;
+}
 
 /**
- * **`ownerIds` の歴史の錨に居候している地物を全部、自分の歴史の錨へ移す**（その歴史を切る・落とす前の退避）。
- * 自分の系列を持たない居候は `materializeOwnSeries` で起こし、既に自分の系列を持つ居候（B238 の形）は
- * {@link mergeRecordsIntoOwnSeries} で自分の系列の覆っていない年へ足す。どちらかだけでは、もう片方の居候の記録が
- * 歴史ごと切れる・落ちる。
+ * **写し元の系列（`isSource` が真の系列）に載っている、持ち主ではない地物の記録を、その地物の系列へ移す。**
+ * 揃える関数（{@link liftRecordsToOwnSeries}）と、読み込みの修復の「孤立した歴史の中の地物ごとに系列を起こす」
+ * （`persistence/repair.ts`）が通す 1 本（開発ガイド §5.44）。
  *
- * 同じ年に自分の系列にも記録があって中身が食い違うときは、自分の系列の側を残し、写し元の側を捨てる（揃える関数と
- * 同じ決まり。2026-12-10 の進め役の仮決定）。
+ * 1. 自分の系列を持たない地物は `materializeOwnSeries` で起こす（全部の年の記録を写し、写し元からは外す。
+ *    起こした系列は写し元の系列の直後に置く）。
+ * 2. 既に自分の系列を持つ地物は {@link mergeRecordsIntoOwnSeries} で、自分の系列の覆っていない年へ足す。
  *
- * **写し元は `ownerIds` の歴史と、そこから移す居候の自分の歴史のうち、さらに居候を載せているもの（たどれる限り）**。
- * 居候 c の自分の歴史に、c が載らずほかの地物 g だけが載る錨があると、写し元を `ownerIds` だけに絞った
- * {@link mergeRecordsIntoOwnSeries} は、その錨の年を「覆っている年」と読み、写し元の側の c の記録を足さずに捨てる
- * （切らない年でも c が居なくなる）。g も自分の系列へ移すと、その錨は空になり、c の記録が入る。
- *
- * 存続期間の編集・削除の写しの確定・所属変更と結ぶの上位領域の切り・結合で消える地物の切り・全部の年から削除が
- * 通す 1 本（開発ガイド §5.44）。純粋。
+ * 起こすのを先にする。まとめる処理は、足した片で自分の系列の持ち主の載っていない錨を置き換えることがあり、
+ * その錨にまだ起こしていない地物が載っていると、その記録が先に消える。`isSource` は系列の中身で決める述語に
+ * すること（起こした後の系列にもう一度当てる）。全部の錨が空になった写し元の系列は落ちる。純粋。
  */
-export function liftGuestsOf(
+export function moveRecordsOutOf(
   histories: readonly FeatureHistory[],
-  ownerIds: Iterable<FeatureId>,
+  isSource: (history: FeatureHistory) => boolean,
   calendar: Calendar,
-): readonly FeatureHistory[] {
-  const sources = new Set<FeatureId>(ownerIds);
-  if (sources.size === 0) return histories;
-  // 移す居候の自分の歴史が、さらに居候を載せていれば、それも写し元に入れる（たどれる限り）。
-  const withGuests = new Set<FeatureId>(histories.filter((h) => guestIdsOf(h).length > 0).map((h) => h.featureId));
+): MoveRecordsOutResult {
   const owned = new Set<FeatureId>(histories.map((h) => h.featureId));
-  let frontier = [...sources];
-  while (frontier.length > 0) {
-    const next: FeatureId[] = [];
-    for (const h of histories) {
-      if (!frontier.includes(h.featureId)) continue;
-      for (const e of h.series.entries) {
-        for (const f of e.anchor.snapshot.features) {
-          if (f.id === h.featureId || sources.has(f.id) || !owned.has(f.id) || !withGuests.has(f.id)) continue;
-          sources.add(f.id);
-          next.push(f.id);
-        }
-      }
-    }
-    frontier = next;
+  const withoutOwn: FeatureId[] = [];
+  for (const h of histories) {
+    if (!isSource(h)) continue;
+    for (const id of nonOwnerIdsOf(h)) if (!owned.has(id)) withoutOwn.push(id);
   }
-  const raised = materializeOwnSeries(
-    histories,
-    [...sources].flatMap((id) => residentFeatureIds(histories, id)),
-    calendar,
-  ).histories;
-  return mergeRecordsIntoOwnSeries(raised, (h) => sources.has(h.featureId), calendar).histories;
+  const created = materializeOwnSeries(histories, withoutOwn, calendar);
+  const merged = mergeRecordsIntoOwnSeries(created.histories, isSource, calendar);
+  return {
+    histories: merged.histories,
+    createdIds: created.materializedIds,
+    mergedIds: merged.mergedIds,
+    discarded: merged.discarded,
+    addedAnchors: merged.addedAnchors,
+  };
 }
 
 // --- 揃える関数 ---------------------------------------------------------------
@@ -399,8 +403,8 @@ function entryKey(ownerId: FeatureId, anchor: Anchor): string {
 }
 
 /**
- * 写し元の側で畳む錨（居候を外す**前**の中身で決める。決めごと c）。持ち主の記録が前の錨と同じで、
- * 錨全体は前と違う（＝持ち主は変わらず、居候だけが変わった）錨を畳む。錨全体が前と同じ錨（何も
+ * 写し元の側で畳む錨（持ち主ではない地物を外す**前**の中身で決める。決めごと c）。持ち主の記録が前の錨と同じで、
+ * 錨全体は前と違う（＝持ち主は変わらず、ほかの地物だけが変わった）錨を畳む。錨全体が前と同じ錨（何も
  * 変えずに作った錨。「この年に錨を作る」だけで作ったもの）は残す。
  */
 function sourceSideCollapsible(sources: readonly FeatureHistory[]): ReadonlySet<string> {
@@ -457,16 +461,16 @@ function collapseRecords(
 }
 
 /**
- * **居候を全部、自分の系列へ移す**（B58 の揃える関数。決まり「錨には、その系列の持ち主の地物だけが
+ * **持ち主ではない地物を全部、自分の系列へ移す**（B58 の揃える関数。決まり「錨には、その系列の持ち主の地物だけが
  * 載る」を満たす形にする）。全部の系列を 1 度に揃える（系列ごとに分けて当てると、先に当てた系列で
  * 捨てる記録が、後で起こす地物の錨に隠れて増えうるため）。
  *
- * 1. 自分の系列を持たない居候は `materializeOwnSeries` で起こす。起こした系列は写し元の系列の直後に
+ * 1. 自分の系列を持たない地物は `materializeOwnSeries` で起こす。起こした系列は写し元の系列の直後に
  *    置く（頂点の後勝ちを保つ）。
- * 2. 既に自分の系列を持つ居候は {@link mergeRecordsIntoOwnSeries} でまとめる（B238 の形）。
+ * 2. 既に自分の系列を持つ地物は {@link mergeRecordsIntoOwnSeries} でまとめる（B238 の形）。
  * 3. 移した錨を畳む（決めごと c）。
  *    - 下位領域の側: 起こした写しと、自分の系列へ足した錨のうち、前の錨と中身が同じもの。
- *    - 上位領域の側: 自分は変わらず居候だけが変わった錨（{@link sourceSideCollapsible}）。
+ *    - 上位領域の側: 自分は変わらずほかの地物だけが変わった錨（{@link sourceSideCollapsible}）。
  *      何も変わっていない錨（「この年に錨を作る」だけで作ったもの）は残す。
  *
  * **持ち主の居ない系列（孤立した系列）は写し元にしない**（{@link guestIdsOf} が空を返す）。 中の地物を移すと系列が空になって落ち、その
@@ -475,7 +479,7 @@ function collapseRecords(
  * 持ち主の居る系列だけなので、揃えても系列が空になることも、地物が居なくなることも無い。
  *
  * どの年の見え方（その年に居る地物の中身と、地物が参照する頂点の座標）も変えない（頂点の座標が系列の
- * あいだで食い違うデータは除く）。居候が無ければ入力をそのまま返す（同じ参照）。純粋。
+ * あいだで食い違うデータは除く）。持ち主ではない地物が載っていなければ入力をそのまま返す（同じ参照）。純粋。
  */
 export function liftRecordsToOwnSeries(
   histories: readonly FeatureHistory[],
@@ -485,30 +489,23 @@ export function liftRecordsToOwnSeries(
   if (sources.length === 0) return { histories, createdIds: [], mergedIds: [], discarded: 0 };
 
   const collapsibleSource = sourceSideCollapsible(sources);
-  const owned = new Set<FeatureId>(histories.map((h) => h.featureId));
-  const withoutOwn: FeatureId[] = [];
-  for (const h of sources) for (const id of guestIdsOf(h)) if (!owned.has(id)) withoutOwn.push(id);
-
-  // 起こすのを先にする。まとめる処理は、足した片で自分の系列の持ち主の載っていない錨を置き換えることが
-  // あり、その錨にまだ起こしていない居候が載っていると、その記録が先に消える。
-  const created = materializeOwnSeries(histories, withoutOwn, calendar);
-  const createdSet = new Set<FeatureId>(created.materializedIds);
-  // 写し元は、起こした後も居候の残る系列（持ち主の居る系列だけ。同じ持ち主 id の孤立した系列は含めない）。
-  const merged = mergeRecordsIntoOwnSeries(created.histories, (h) => guestIdsOf(h).length > 0, calendar);
+  // 写し元は、持ち主ではない地物の載る系列（持ち主の居る系列だけ。同じ持ち主 id の孤立した系列は含めない）。
+  const moved = moveRecordsOutOf(histories, (h) => guestIdsOf(h).length > 0, calendar);
+  const createdSet = new Set<FeatureId>(moved.createdIds);
 
   const collapsed = collapseRecords(
-    merged.histories,
+    moved.histories,
     (h, e) =>
       createdSet.has(h.featureId) ||
-      merged.addedAnchors.has(e.anchor) ||
+      moved.addedAnchors.has(e.anchor) ||
       collapsibleSource.has(entryKey(h.featureId, e.anchor)),
     calendar,
   );
 
   return {
     histories: collapsed,
-    createdIds: created.materializedIds,
-    mergedIds: merged.mergedIds,
-    discarded: merged.discarded,
+    createdIds: moved.createdIds,
+    mergedIds: moved.mergedIds,
+    discarded: moved.discarded,
   };
 }

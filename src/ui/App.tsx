@@ -4409,15 +4409,13 @@ export function App(): JSX.Element {
                     return k === 0 ? sentence : sentence.slice(PROPERTY_STRINGS.intervalChanged.length);
                   })
                   .join('');
-          // 末端地物にした区間（B74）・編集した上位領域自身が居なくなる区間・ほかの集約地物が一緒に終わった文を、
+          // 末端地物にした区間（B74）・ほかの集約地物が一緒に終わった文を、
           // 決まった順に続ける（`intervalDoneStatus`）。ほかの集約地物は、押す前のダイアログと同じ材料から言う（終わる年・
           // 記録ごと無くなるか・再び現れる年。バグ狩り hunt6 の F4 の審査）。
           return intervalDoneStatus(
             {
-              featureId: intent.featureId,
               restoredStatus,
               leafPeriods,
-              cascaded,
               others: cascadedImpactsFrom(
                 cascaded.filter((c) => c.featureId !== intent.featureId),
                 nameAt,

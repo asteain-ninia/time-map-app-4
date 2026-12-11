@@ -285,7 +285,7 @@ function childSetKey(childIds: readonly FeatureId[]): string {
  * 鍵と作る直轄領で勝つ id が違った。GPT の審査）。作れない形はその旨を鍵にする（作るときに失敗して入力をそのまま返す）。
  *
  * 後始末の手順 2（`editing/settle-after-add.ts` の `shapeTimesThatChangeCarve`）は、既にある直轄領を新しい面 1 つで
- * **削った** 結果を比べる。ここは直轄領を **作る** ために、その年に効いている全部の子から作る形を比べる（居候の子・
+ * **削った** 結果を比べる。ここは直轄領を **作る** ために、その年に効いている全部の子から作る形を比べる（どの系列に書かれた子も、
  * 集約地物の子も含む）。組み立てる元が違うので別の関数だが、組み立てた形から鍵を作る所は同じ 1 本
  * （`direct-domain.ts` の `builtDirectDomainShapeKey`。id と座標の両方を見る）。
  */

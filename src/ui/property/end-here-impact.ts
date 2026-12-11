@@ -134,31 +134,6 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
 }
 
 /**
- * 存続期間の欄の編集で、編集した上位領域 `featureId` 自身が下位領域を全部失って居なくなる区間の文（区間ごとに
- * 1 文。年の古い順）。その後の年に再び現れるなら、同じ文でその年を言う（hunt8 の新 1）。「その年から」では直前の
- * 文の年に読めるので、年を入れて言う（5 回目の 1-1）。どの年にも居なくなる行（`whole`）とほかの地物の行は言わない
- * （ほかの地物は {@link cascadedDoneStatus}）。無ければ空文字。
- */
-export function intervalSelfEndsStatus(
-  cascaded: readonly CascadedEnd[],
-  featureId: FeatureId,
-  calendar: Calendar,
-): string {
-  return cascaded
-    .filter((c) => c.featureId === featureId && !c.whole)
-    .sort((a, b) => compare(a.at, b.at, calendar))
-    .map((c) => {
-      const year = formatTimePoint(c.at);
-      if (c.returnsAt === null) return PROPERTY_STRINGS.intervalSelfEnds(year);
-      const returns = formatTimePoint(c.returnsAt);
-      return c.returnsAsLeaf
-        ? PROPERTY_STRINGS.intervalSelfEndsReturnsAsLeaf(year, returns)
-        : PROPERTY_STRINGS.intervalSelfEndsReturns(year, returns);
-    })
-    .join('');
-}
-
-/**
  * 存続期間の編集で、編集した集約地物の延ばした期間のうち下位領域の居ない区間を末端地物にした文（区間ごとに 1 文。
  * 年の古い順。B74）。開始年を前へ動かした期間は下位領域ができた最初の年の形、終わりを外す・後ろへ延ばした期間は
  * 直前の形を写したと言い、形をどの年で直せるかまで言う。無ければ空文字。
@@ -184,30 +159,22 @@ export function intervalLeafPeriodsStatus(leafPeriods: readonly LeafPeriod[], ca
  * 成功の文を出す）。
  * 1. 元の所属へ戻した下位領域の文（`restoredStatus`。頭に「存続期間を変えました。」を含む。無ければその頭だけ）
  * 2. 末端地物にした区間（{@link intervalLeafPeriodsStatus}。B74）
- * 3. 戻した下位領域があるときは、編集した上位領域自身が居なくなる区間（{@link intervalSelfEndsStatus}）、一緒に終わった
- *    ほかの集約地物（{@link cascadedDoneStatus}）の順。戻した下位領域が無いときは、ほかの集約地物が先（B321 の直しの順）。
- *
- * 末端地物にした区間は、編集した上位領域が居る区間なので、居なくなる区間（2 と 3）とは重ならない。
+ * 3. 一緒に終わったほかの集約地物（{@link cascadedDoneStatus}）
  */
 export function intervalDoneStatus(
   input: {
-    /** 編集した地物。 */
-    readonly featureId: FeatureId;
     /** 元の所属へ戻した下位領域の文（呼び手が名前を引いて作る）。無ければ `null`。 */
     readonly restoredStatus: string | null;
     readonly leafPeriods: readonly LeafPeriod[];
-    /** 確定が返した一緒に終わるもの（編集した地物自身の行も含む）。 */
-    readonly cascaded: readonly CascadedEnd[];
     /** 編集した地物以外の、一緒に終わった集約地物（名前を引いたもの。{@link cascadedImpactsFrom}）。 */
     readonly others: readonly CascadedImpact[];
   },
   calendar: Calendar,
 ): string | null {
   const leafText = intervalLeafPeriodsStatus(input.leafPeriods, calendar);
-  const selfText = intervalSelfEndsStatus(input.cascaded, input.featureId, calendar);
   const othersText = cascadedDoneStatus(input.others, calendar);
-  if (input.restoredStatus !== null) return input.restoredStatus + leafText + selfText + othersText;
-  const tail = leafText + othersText + selfText;
+  if (input.restoredStatus !== null) return input.restoredStatus + leafText + othersText;
+  const tail = leafText + othersText;
   return tail === '' ? null : PROPERTY_STRINGS.intervalChanged + tail;
 }
 

@@ -2810,7 +2810,6 @@ export function applyEditProposal(
     const histories = withoutOwnerlessHistory(
       root.histories.map((h, i) => (i === index ? { featureId, series: updatedSeries } : h)),
       featureId,
-      calendar,
     );
     // 下位領域を全て失ってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
     return withHistories(
@@ -3124,10 +3123,9 @@ const NO_HISTORY_INDEX = -1;
 /**
  * 集約地物を動かす確定（所有者の裁定 2026-11-01）。`movedVertices` は下位の末端地物の頂点である。
  *
- * **記録の置き場**（`ui-redesign/README.md` の原則）: 記録は、頂点を引いている地物が居る系列に入る。
- * 自分の系列を持たない下位領域なら親の錨に、自分の系列を持つ下位領域なら自分の錨に入る。集約地物の
- * 系列は、その中に動いた下位領域が居るときだけ増える（`T` の時点で引いている系列だけを書き換える
- * {@link applyMovedVerticesToHistories} の 1 本を、飛ばす系列なしで通す）。
+ * **記録の置き場**（技術方針 §6.15）: 記録は、頂点を引いている地物の自分の系列に入る（`T` の時点で引いている
+ * 系列だけを書き換える {@link applyMovedVerticesToHistories} の 1 本を、飛ばす系列なしで通す。形を持たない
+ * 集約地物の系列は書き換わらない）。
  *
  * 後の年の座標の引き継ぎも面の移動と同じ {@link carryVertexForwardIn}。旧値は下位領域ごとに別の系列に
  * あるので、`T` に居る全部の系列から引く（{@link beforeBodiesAcrossHistories}）。

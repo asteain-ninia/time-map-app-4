@@ -14,7 +14,6 @@ import {
   cascadedImpactLines,
   intervalDoneStatus,
   intervalLeafPeriodsStatus,
-  intervalSelfEndsStatus,
 } from './end-here-impact';
 
 const y = timePointYear;
@@ -99,9 +98,8 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
 });
 
 describe('存続期間の編集のあとの状態行の文（B78）', () => {
-  const P = asFeatureId('P');
   const othersOnly = (others: Parameters<typeof intervalDoneStatus>[0]['others']) =>
-    intervalDoneStatus({ featureId: P, restoredStatus: null, leafPeriods: [], cascaded: [], others }, calendar);
+    intervalDoneStatus({ restoredStatus: null, leafPeriods: [], others }, calendar);
   it('記録ごと無くなるものだけ', () => {
     expect(othersOnly([{ name: '連邦 G', yearLabel: '1200年', whole: true }])).toBe(
       '存続期間を変えました。どの年にも下位領域がなくなった「連邦 G」は、記録ごと無くなりました。',
@@ -152,10 +150,8 @@ describe('存続期間の編集で、延ばした期間を末端地物にした�
     expect(
       intervalDoneStatus(
         {
-          featureId: F,
           restoredStatus: null,
           leafPeriods: [period(-100, 0, LEAF_PERIOD_SOURCE.Following, 0)],
-          cascaded: [],
           others: [],
         },
         calendar,
@@ -168,10 +164,8 @@ describe('存続期間の編集で、延ばした期間を末端地物にした�
     expect(
       intervalDoneStatus(
         {
-          featureId: F,
           restoredStatus: '存続期間を変えました。下位領域 2 件（a・b）は、1500年からこの上位領域の下へ戻りました。',
           leafPeriods: [period(1700, null, LEAF_PERIOD_SOURCE.Preceding, 1500)],
-          cascaded: [],
           others: [],
         },
         calendar,
@@ -180,41 +174,6 @@ describe('存続期間の編集で、延ばした期間を末端地物にした�
       '存続期間を変えました。下位領域 2 件（a・b）は、1500年からこの上位領域の下へ戻りました。' +
         '1700年からは、1700年の直前の下位領域を合わせた形を写した末端地物として続きます。形は1700年へ移ると直せます。',
     );
-  });
-});
-
-describe('存続期間の編集で、編集した上位領域自身が居なくなる区間の文（hunt8 の新 1）', () => {
-  const P = asFeatureId('P');
-  const Q = asFeatureId('Q');
-  it('区間ごとに年の古い順に 1 文。再び現れる年があれば同じ文で言い、末端地物として現れるならそう言う', () => {
-    expect(
-      intervalSelfEndsStatus(
-        [
-          { featureId: P, at: y(3500), whole: false, returnsAt: y(4000), returnsAsLeaf: true },
-          { featureId: Q, at: y(1500), whole: false, returnsAt: null, returnsAsLeaf: false },
-          { featureId: P, at: y(2500), whole: false, returnsAt: y(3001), returnsAsLeaf: false },
-          { featureId: P, at: y(4500), whole: false, returnsAt: null, returnsAsLeaf: false },
-        ],
-        P,
-        calendar,
-      ),
-    ).toBe(
-      '2500年からは下位領域が 1 件も残らないので、この上位領域は2500年で終わり、3001年から再び現れます。' +
-        '3500年からは下位領域が 1 件も残らないので、この上位領域は3500年で終わり、4000年から末端地物として再び現れます。' +
-        '4500年からは下位領域が 1 件も残らないので、この上位領域は4500年で終わります。',
-    );
-  });
-  it('どの年にも居なくなる行と、ほかの地物の行は言わない', () => {
-    expect(
-      intervalSelfEndsStatus(
-        [
-          { featureId: P, at: y(2500), whole: true, returnsAt: null, returnsAsLeaf: false },
-          { featureId: Q, at: y(2500), whole: false, returnsAt: null, returnsAsLeaf: false },
-        ],
-        P,
-        calendar,
-      ),
-    ).toBe('');
   });
 });
 

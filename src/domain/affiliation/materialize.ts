@@ -1,20 +1,10 @@
-// U28/U31 共通 — 「集約地物から離れる地物の記録を自分の系列へ起こす」純関数。
+// 地物の記録を、ほかの地物の系列の錨から選り分けて自分の系列を起こす純関数（B58 の揃える処理の部品）。
 //
-// 記録の置き場の原則（司令塔の決定 (1)）:
-//   地物の記録は自分の系列（FeatureHistory）に置く。唯一の例外は「自分の系列を
-//   持たない集約地物の下位領域」で、その記録は親の錨のスナップショットの中にある。
-//   地物がその集約地物の下位領域でなくなる瞬間 —— 別の親へ移す／最上位へ昇格／集約地物を
-//   全部の年から消す／集約地物を解体する／集約地物をその年で終わらせる —— に、
-//   その地物の記録を親の錨から選り分けて自分の系列を起こし、親の錨からは外す。
+// 記録の置き場は自分の系列（FeatureHistory）だけである（`docs/技術方針.md` §6.15）。ほかの地物の系列の錨に
+// 記録が載っている形（取り込みの道具が作った、上位領域の錨の中に下位領域をまとめて書いた形など）は、開くときに
+// 揃える関数（`own-series.ts` の `liftRecordsToOwnSeries`）か、読み込みの修復が、この関数で起こして揃える。
 //
-// これを怠ると、親の錨が消えた瞬間に子の記録ごと消える（実データで 60 州が丸ごと
-// 失われる／別の親へ移した州まで巻き添えになる／集約地物を終わらせると子が道連れに
-// なる）。教訓 5.21「削除は参照掃除と連鎖剪定まで行う」の裏返しで、こちらは
-// 「所属を動かすときは参照だけでなく記録の置き場まで動かす」。
-//
-// 純粋: 入力を変更せず新しい histories を返す。呼び手はいずれも「全体差し替え」の
-// 命令なので、取り消しは構築時の histories をそのまま戻すことで対称になる
-// （系列の起こし・消しも同じ 1 段に含まれる）。
+// 純粋: 入力を変更せず新しい histories を返す。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import type { AnchorEntry } from '../anchor-series';
@@ -37,37 +27,11 @@ export interface MaterializeOwnSeriesResult {
  * `featureId` が自分の系列（その id を持ち主とする歴史）を持っているか。
  * 持っていれば記録は既に自分の場所にあり、起こす必要はない。
  */
-export function hasOwnSeries(
+function hasOwnSeries(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
 ): boolean {
   return histories.some((h) => h.featureId === featureId);
-}
-
-/**
- * `ownerId` の歴史の錨の中に居候している地物の id（`ownerId` 自身は除く）。
- * 自分の系列を持つものは既に独立しているので除く。集約地物を消す／終わらせる前に、
- * 記録を起こすべき相手を数え上げるのに使う（孫も同じ錨に居るので一緒に拾える ―― 起こすのは
- * 孫も含めて全部。最上位にするのは直接の子だけで、それは `interval-edit.ts` が決める）。
- */
-export function residentFeatureIds(
-  histories: readonly FeatureHistory[],
-  ownerId: FeatureId,
-): readonly FeatureId[] {
-  const owner = histories.find((h) => h.featureId === ownerId);
-  if (owner === undefined) return [];
-  const seen = new Set<FeatureId>();
-  const out: FeatureId[] = [];
-  for (const entry of owner.series.entries) {
-    for (const f of entry.anchor.snapshot.features) {
-      if (f.id === ownerId) continue;
-      if (seen.has(f.id)) continue;
-      seen.add(f.id);
-      if (hasOwnSeries(histories, f.id)) continue;
-      out.push(f.id);
-    }
-  }
-  return out;
 }
 
 interface Occurrence {
@@ -104,8 +68,8 @@ function endOfCopy(hit: Occurrence, next: Occurrence | undefined, calendar: Cale
 }
 
 /**
- * `featureIds` のうち自分の系列を持たないものについて、居候先の錨から全部の年の
- * 記録を選り分けて自分の系列を起こし、居候先の錨からは外す（FR-54〜FR-59 の
+ * `featureIds` のうち自分の系列を持たないものについて、記録が載っているほかの地物の錨から全部の年の
+ * 記録を選り分けて自分の系列を起こし、写し元の錨からは外す（FR-54〜FR-59 の
  * carry-forward の意味が保たれるよう、年の区切りは写し元をそのまま写す）。
  *
  * - 頂点は写し元の錨から「その地物が参照する分だけ」を持って行く（単一真実源の剪定）。
@@ -128,7 +92,7 @@ export function materializeOwnSeries(
   }
   if (wanted.length === 0) return { histories, materializedIds: [] };
 
-  // 1 度の走査で全対象の居候先を集める（歴史 × 錨 × 地物の三重走査を 1 回で済ませる）。
+  // 1 度の走査で全対象の写し元を集める（歴史 × 錨 × 地物の三重走査を 1 回で済ませる）。
   const occurrences = new Map<FeatureId, Occurrence[]>();
   for (const id of wanted) occurrences.set(id, []);
   histories.forEach((history, historyIndex) => {
@@ -136,7 +100,7 @@ export function materializeOwnSeries(
       for (const f of entry.anchor.snapshot.features) {
         const slot = occurrences.get(f.id);
         if (slot === undefined) continue;
-        if (f.id === history.featureId) continue; // 持ち主自身は居候ではない
+        if (f.id === history.featureId) continue; // 持ち主自身は写す対象ではない
         slot.push({
           historyIndex,
           entryIndex,
