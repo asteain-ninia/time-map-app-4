@@ -6,7 +6,7 @@
 // 変えたら、ここが赤になる）。手順が指す操作の名前が本物の動画の記録にあるかは、ここでは見ない
 // （`npm run manual:site` が本物の記録で見る）。
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -442,6 +442,37 @@ describe('組み立て', () => {
     const input2 = fixture();
     rmSync(join(input2.sampleFilesDir, '01-some.gimoza'));
     expect(() => buildSite(input2)).toThrow('ファイルがありません');
+  });
+
+  it('入力が欠けて止まったときは前のサイトがそのまま残り、通ったときだけ中身を入れ替える', () => {
+    const input = withOperations();
+    buildSite(input);
+    const dist = dirname(input.outDir);
+    // 前のサイトにだけある物（次に通った組み立てでは無くなる）
+    put(input.outDir, 'stale.html', '前のサイト');
+    const before = readFileSync(join(input.outDir, 'index.html'), 'utf8');
+    const broken: [string, string, string][] = [
+      [join(input.videoDir, 'v01.webm'), '動画がありません', 'v'],
+      [join(input.videoDir, 'v01.json'), '動画の記録がありません', readFileSync(join(input.videoDir, 'v01.json'), 'utf8')],
+      [join(input.stillDir, 'op-image.png'), '静止画がありません', 'p'],
+      [join(input.sampleFilesDir, '01-some.gimoza'), 'ファイルがありません', 'g'],
+    ];
+    for (const [path, message, content] of broken) {
+      rmSync(path);
+      expect(() => buildSite(input), path).toThrow(message);
+      expect(readFileSync(join(input.outDir, 'index.html'), 'utf8'), path).toBe(before);
+      expect(readFileSync(join(input.outDir, 'stale.html'), 'utf8'), path).toBe('前のサイト');
+      expect(existsSync(join(input.outDir, 'videos', 'v01.webm')), path).toBe(true);
+      expect(existsSync(join(input.outDir, 'stills', 'op-image.png')), path).toBe(true);
+      // 作りかけの一時のフォルダを残さない
+      expect(readdirSync(dist), path).toEqual(['site']);
+      writeFileSync(path, content);
+    }
+    // 入力を戻して組むと通り、前のサイトにだけあった物は無くなる
+    const r = buildSite(input);
+    expect(existsSync(join(input.outDir, 'stale.html'))).toBe(false);
+    expect(readFileSync(join(input.outDir, 'index.html'), 'utf8')).toBe(r.pages.get('index.html'));
+    expect(readdirSync(dist)).toEqual(['site']);
   });
 
   it('見本の置き場は番号か名前で引き、page.json の無い置き場は数えない', () => {

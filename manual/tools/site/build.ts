@@ -8,9 +8,21 @@
 //     手順の時刻を引くのに読むだけで、サイトへは写さない
 //   - 操作の章の静止画 `manual/dist/stills/<名前>.png`（同じく `npm run e2e:manual` が書く）
 //   - 見本の前後の .gimoza（既定は生成器が書く `manual/out/`）
-// 出すもの: `manual/dist/site/`（追跡しない）。前の中身は消してから書く。
+// 出すもの: `manual/dist/site/`（追跡しない）。隣の一時のフォルダで組み立て、最後まで通ったら前のサイトと
+// 入れ替える（途中で止まったときは、前のサイトがそのまま残る）。
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 import { z } from 'zod';
@@ -182,7 +194,7 @@ export interface BuildInput {
   readonly stillDir: string;
   /** 見本の前後の .gimoza の置き場（既定は `manual/out`）。 */
   readonly sampleFilesDir: string;
-  /** 書き出し先（`manual/dist/site`）。 */
+  /** 書き出し先（`manual/dist/site`）。組み立てが最後まで通ったときだけ、中身を入れ替える。 */
   readonly outDir: string;
   readonly stamp: BuildStamp;
 }
@@ -427,7 +439,45 @@ function writeInto(outDir: string, rel: string, text: string, written: string[])
   written.push(rel);
 }
 
+/**
+ * サイトを組み立てて `input.outDir` に置く。組み立ては隣の一時のフォルダ（`<outDir>.building-…`）で行い、最後まで
+ * 通ったときだけ、前のサイトと入れ替える。入力（動画・記録・静止画・見本のファイル・ページの元）が足りない・形が
+ * 違うなどで途中で止まったときは、前のサイトに触らない（一時のフォルダだけを消す）。
+ */
 export function buildSite(input: BuildInput): BuildResult {
+  mkdirSync(dirname(input.outDir), { recursive: true });
+  const building = mkdtempSync(`${input.outDir}.building-`);
+  try {
+    const result = buildInto(input, building);
+    replaceDir(building, input.outDir);
+    return result;
+  } finally {
+    rmSync(building, { recursive: true, force: true });
+  }
+}
+
+/**
+ * `to` を `from` の中身に入れ替える（`from` は無くなる）。前の `to` は、新しい物を置けてから消す。
+ * 置けなかったら前の `to` を戻す。
+ */
+function replaceDir(from: string, to: string): void {
+  if (!existsSync(to)) {
+    renameSync(from, to);
+    return;
+  }
+  const old = `${from}.old`;
+  renameSync(to, old);
+  try {
+    renameSync(from, to);
+  } catch (error) {
+    renameSync(old, to);
+    throw error;
+  }
+  rmSync(old, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+}
+
+/** サイトを `outDir`（空のフォルダ）に組み立てる。 */
+function buildInto(input: BuildInput, outDir: string): BuildResult {
   const site = readJson(join(input.siteDir, 'site.json'), SiteSchema);
   const list = readJson(join(input.siteDir, 'samples.json'), SampleListSchema);
 
@@ -439,8 +489,6 @@ export function buildSite(input: BuildInput): BuildResult {
     if (!site.pages.some((p) => p.file === site[key])) throw new Error(`site.json: ${key} の ${site[key]} が pages にありません`);
   }
 
-  rmSync(input.outDir, { recursive: true, force: true });
-  mkdirSync(input.outDir, { recursive: true });
   const written: string[] = [];
   const pages = new Map<string, string>();
   const externalLinks = new Map<string, readonly string[]>();
@@ -453,8 +501,8 @@ export function buildSite(input: BuildInput): BuildResult {
     return timeSteps(steps, join(input.videoDir, `${video}.json`), where);
   };
   // GitHub Pages の Jekyll に通させない（`_` で始まる名前を落とさない・そのまま配る）。
-  writeInto(input.outDir, '.nojekyll', '', written);
-  for (const asset of site.assets) copyInto(input.outDir, asset, join(input.siteDir, asset), written);
+  writeInto(outDir, '.nojekyll', '', written);
+  for (const asset of site.assets) copyInto(outDir, asset, join(input.siteDir, asset), written);
 
   // 見本の一覧と、できている見本のページ
   const listed = list.groups.map((g) => ({
@@ -480,13 +528,13 @@ export function buildSite(input: BuildInput): BuildResult {
       if (s.video !== undefined) {
         const video = join(input.videoDir, `${s.video}.webm`);
         if (!existsSync(video)) throw new Error(`操作の章の節 ${s.id} の動画がありません: ${video}`);
-        copyInto(input.outDir, `videos/${s.video}.webm`, video, written);
+        copyInto(outDir, `videos/${s.video}.webm`, video, written);
         if (s.steps !== undefined) sectionSteps.set(s.id, timed(s.steps, s.video, `操作の章の節 ${s.id}`));
       }
       if (s.still !== undefined) {
         const still = join(input.stillDir, s.still.file);
         if (!existsSync(still)) throw new Error(`操作の章の節 ${s.id} の静止画がありません: ${still}`);
-        copyInto(input.outDir, `stills/${s.still.file}`, still, written);
+        copyInto(outDir, `stills/${s.still.file}`, still, written);
       }
     }
     values['operations'] = renderOperations(ops, sectionSteps, site.recordingPage);
@@ -507,7 +555,7 @@ export function buildSite(input: BuildInput): BuildResult {
       next: next === undefined ? null : { file: next.file, label: next.nav },
       stamp: input.stamp,
     });
-    writeInto(input.outDir, p.file, html, written);
+    writeInto(outDir, p.file, html, written);
     pages.set(p.file, html);
   });
 
@@ -518,13 +566,13 @@ export function buildSite(input: BuildInput): BuildResult {
     const path = `samples/${dir}.html`;
     const video = join(input.videoDir, `${page.video}.webm`);
     if (!existsSync(video)) throw new Error(`見本 ${dir} の動画がありません: ${video}`);
-    copyInto(input.outDir, `videos/${page.video}.webm`, video, written);
+    copyInto(outDir, `videos/${page.video}.webm`, video, written);
     const steps = timed(page.steps, page.video, `見本 ${dir}`);
     const downloads = page.downloads.map((d) => {
       const from = join(input.sampleFilesDir, d.file);
       if (!existsSync(from) || !statSync(from).isFile()) throw new Error(`見本 ${dir} のファイルがありません: ${from}`);
       const rel = `files/${dir}/${basename(d.file)}`;
-      copyInto(input.outDir, rel, from, written);
+      copyInto(outDir, rel, from, written);
       return { label: d.label, href: relativeHref(path, rel) };
     });
     const html = renderLayout({
@@ -538,7 +586,7 @@ export function buildSite(input: BuildInput): BuildResult {
       next: null,
       stamp: input.stamp,
     });
-    writeInto(input.outDir, path, html, written);
+    writeInto(outDir, path, html, written);
     pages.set(path, html);
     externalLinks.set(path, page.sources.flatMap((s) => (s.url === undefined ? [] : [s.url])));
   }
