@@ -253,13 +253,16 @@ describe('重なりの板で削った面は、相手の頂点が後の年に動�
     expect(overlapsAt(reverse, 2000)).toEqual([]);
     expect(overlapsAt(reverse, 3000)).toEqual([]);
     expect(issuesAfterReload(reverse)).toEqual([]);
-    // 相手の記録は、削った年 2000 年に錨が 1 つ増えるだけ。乙の削った角 (5,10)・(10,5) は甲の北と東の辺の途中に
-    // 乗るので、甲もその年からその角を同じ id の頂点として持つ（共有頂点。B198）。3000 年の甲の記録（k1 を動かした
-    // 錨）は、辺の端が動いているので触らない。取り消し 1 回で元に戻る。
-    expect(startsOf(reverse, 'K')).toEqual([0, 2000, 3000]);
+    // 相手の記録は錨が増えない（B368）。乙の削った角 (5,10)・(10,5) は甲の北と東の辺の途中に乗るので、甲は 0 年の錨に
+    // その角を同じ id の頂点として持つ（共有頂点。B198。一直線上の頂点なので、削る前の年に入っても形は同じ）。3000 年の
+    // 甲の記録（k1 を動かした錨）は、辺の端が動いているので触らない。取り消し 1 回で元に戻る。
+    expect(startsOf(reverse, 'K')).toEqual([0, 3000]);
     const zCorners = citedAt(reverse, 'Z', 2000).filter((c) => /@(5,10|10,5)$/.test(c));
     expect(zCorners).toHaveLength(2);
-    for (const c of zCorners) expect(citedAt(reverse, 'K', 2000)).toContain(c);
+    for (const c of zCorners) {
+      expect(citedAt(reverse, 'K', 2000)).toContain(c);
+      expect(citedAt(reverse, 'K', 1000)).toContain(c);
+    }
     expect(citedAt(reverse, 'K', 3000)).toEqual(citedAt(moved, 'K', 3000));
     expect(committed(trimmed.result).command.undo(reverse).state).toBe(moved);
   });

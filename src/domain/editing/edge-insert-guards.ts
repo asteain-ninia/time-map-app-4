@@ -1,11 +1,11 @@
-// 辺の途中に頂点を入れる処理（`insertVertexIntoAreaEdge`）の前後に置く守り。
+// 辺の途中に頂点を入れる処理の周りに置く守り。
 //   - `breaksRingHierarchy`: 記録の書き換えが、どこかの歴史の錨の面情報の領土リングを、領土リングの検査
 //     （`validateRingHierarchy`。読み込みの検査と同じ 1 本）に新しく違反させたか。入れると領土リングを壊す頂点は
-//     入れずに T 字のまま残す。
-//   - `vertexMovesFrom`: 頂点がその年より後に別の座標を持つか。入れた錨はその座標のまま後ろへ引き継ぐので、後の年に
-//     動く頂点を入れると、同じ id が同じ年に 2 つの座標を持つ。重なりの競合解決の削り（`ui/consistency-binding.ts`
-// の `shareTrimmedCorners`）と、直轄領の交点を下位領域の辺へ入れる処理（`promotion/direct-domain-crossings.ts`）が
-// 通る 1 本（開発ガイド §5.44）。
+//     入れずに T 字のまま残す。重なりの競合解決の削り（`ui/consistency-binding.ts` の `shareTrimmedCorners`）と、
+//     直轄領の交点を下位領域の辺へ入れる処理（`promotion/direct-domain-crossings.ts`）が通る 1 本（開発ガイド §5.44）。
+//   - `vertexMovesFrom`: 頂点がその年より後に別の座標を持つか。競合解決の削りが戻した、一直線上の頂点が後の年に滑るか
+//     （`ui/consistency-binding.ts` の `restoredMidEdgeMovingLater`。B310）に使う。辺へ入れる前の守りとしては使わない
+//     （入れる処理 `insertVertexIntoAreaEdge` は、同じ id を別の座標で持つ歴史の錨と年が重なる錨を、錨ごとに外す。B368）。
 
 import { resolveAt } from '../anchor-series';
 import { quantizedEqual } from '../geometry/index';
