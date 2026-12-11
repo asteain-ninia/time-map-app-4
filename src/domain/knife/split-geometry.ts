@@ -1406,8 +1406,11 @@ function pieceBoundaryVertexKeys(
  * use (R3): each original vertex is anchored to `refLon`, the edge end to its start, then
  * both are quantized onto the U06 grid. For each recorded cut we store the ring id, the
  * edge's start index, the two edge vertex ids and the piece vertex's coordinate. Pure.
+ *
+ * 穴あけも同じ 1 本を使う（`drill/drill-geometry.ts`。片は、穴のあいた元の地物と、新しくできる地物の 2 枚）。穴の
+ * 縁の辺は 2 枚が引くので候補にならず、範囲が元の外周に内側から接する点だけが切り口になる。
  */
-function computeEdgeCuts(
+export function computeEdgeCuts(
   target: LeafFeature,
   store: VertexStore,
   pieces: readonly GeoMultiPolygon[],

@@ -117,8 +117,10 @@ import {
   planParentCarry,
   type CarryDestination,
 } from '../affiliation/parent-carry';
+import { MSG_SPLIT_OPERATION_NAME } from '../knife/messages';
 import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
 import { liesMidEdge } from '../knife/split-geometry';
+import { MSG_DRILL_OPERATION_NAME } from '../drill/messages';
 import type { DrillSnapshot } from '../drill/proposal';
 import type { VertexRemap } from '../shared-vertex';
 import type { WorldCoordinate } from '../coordinate';
@@ -166,11 +168,11 @@ function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint, end: TimePoin
  * **地物 `featureId` が `at` から途切れずに居続ける区間の終わり**（null は終わり無し。`at` に居なければ null）。
  * 自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える（{@link featurePresence}）。
  *
- * 分割・穴あけで新しくできる地物の終わりに使う（B77。所有者の答え 2026-12-10「元と一緒に終わる」）。`at` に
- * 効いている錨の書かれた終わりだけを見ると、次の 2 つの形で元の地物より先まで残る。
- * - 元の地物が `at` より後に錨を持つ（形を変えた年など）。「この年に終わったことにする」は終わりを最後の錨に
+ * 合体（結合）の結果地物の終わりを数えるのに使う（{@link latestPresenceEndAt}）。`at` に効いている錨の書かれた
+ * 終わりだけを見ると、次の 2 つの形で取りこぼす。
+ * - 地物が `at` より後に錨を持つ（形を変えた年など）。「この年に終わったことにする」は終わりを最後の錨に
  *   しか書かないので、`at` の錨の書かれた終わりは null のまま。
- * - 元の地物が上位領域の歴史の錨の中に書かれていて、上位領域の次の錨に載らないことで終わる。
+ * - 地物が上位領域の歴史の錨の中に書かれていて、上位領域の次の錨に載らないことで終わる。
  * 一度終わって後の年にまた現れる地物は、`at` を含む区間の終わりで止め、後の年の記録には付いて行かない。純粋。
  */
 function presenceEndAt(
@@ -429,7 +431,8 @@ function withNeighbourVerticesOnSnappedEdges(
   const own = createVertexStore(vertices);
   const inserted = new Map<VertexId, Vertex>();
   // 輪が既に持つ座標（溶接と同じ格子の鍵）。同じ座標の頂点を 2 つ入れると長さ 0 の辺ができ、確定の関門が断る
-  // （両側の隣が同じ座標に別の id の頂点を持つ形。B281・B291 などで実際にできる。審査の指摘）。
+  // （両側の隣が同じ座標に別の id の頂点を持つ形。B291 や、穴の縁を共有頂点にする前（B281）に穴あけした記録で
+  // 実際にできる。審査の指摘）。
   const takenKeys = new Set(vertices.map((v) => vertexCoordKey(v.coordinate)));
   /** 辺 a–b の途中に入れる隣の頂点（まだ引いていない座標のもの。同じ座標がぶつかれば見つけた順の先）。 */
   const midVertices = (a: VertexId, b: VertexId): SeamInsertion[] => {
@@ -626,8 +629,7 @@ function reshapeInOwnHistory(
  * host re-resolves selection over both, not just the proposal's featureId
  * (Codex true-positive — selection must see both). Pure.
  *
- * 継ぐ地物の形は自分の歴史の錨にだけ書く（{@link reshapeInOwnHistory}）。その年に継ぐ地物が居なければ `root` を
- * そのまま返す。
+ * 手順は穴あけと同じ 1 本（{@link applyCarve}）。その年に継ぐ地物が居なければ `root` をそのまま返す。
  */
 export function applySplitProposal(
   root: DomainProject,
@@ -635,18 +637,68 @@ export function applySplitProposal(
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
+  return applyCarve(
+    root,
+    {
+      inheritorFeatureId: snapshot.inheritorFeatureId,
+      reshape: (feature) => applyInheritorShape(feature, snapshot),
+      newFeatures: snapshot.newFeatures ?? [snapshot.newFeature],
+      vertices: snapshot.vertices,
+      vertexRemap: snapshot.vertexRemap,
+      sharedEdgeCuts: snapshot.sharedEdgeCuts,
+      operation: MSG_SPLIT_OPERATION_NAME,
+    },
+    anchorTime,
+    calendar,
+  );
+}
+
+/**
+ * **分割・穴あけの確定の材料**（{@link applyCarve}）。どちらも、1 つの面情報の形を変え（同じ地物のまま続く側。
+ * 分割の継承先・穴をあけた元の地物）、同じ年に新しい地物を作る。2 つの形は 1 つの頂点の表から組んであり
+ * （`piece-vertices.ts`）、境の線（分割の切り口・穴あけの穴の縁）の頂点は両方が同じ id で引く。
+ */
+interface CarveSnapshot {
+  /** 同じ地物のまま続く側（分割の継承先・穴をあけた元の地物）。 */
+  readonly inheritorFeatureId: FeatureId;
+  /** 続く側の地物の、その年の形を作り替える。面情報でなければ投げる。 */
+  readonly reshape: (feature: Feature) => Feature;
+  /** 新しくできる地物（分割は片の数だけ、穴あけは 1 つ）。 */
+  readonly newFeatures: readonly LeafFeature[];
+  /** 2 つの側の形が引く頂点の体の全部。 */
+  readonly vertices: readonly Vertex[];
+  /** 旧→新の頂点の対応表（隣の面情報の参照を付け替える。FR-95）。 */
+  readonly vertexRemap: VertexRemap;
+  /** 元の辺の途中にできた頂点（その辺を共有する隣の面情報の辺にも入れる。FR-95）。 */
+  readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
+  /** 断りの文に入れる操作の名前（分割・穴あけ）。 */
+  readonly operation: string;
+}
+
+/**
+ * **分割・穴あけの確定**（どちらも通る 1 本。教訓 §5.44）。続く側の地物は同じ地物のまま、その年の形だけを変え
+ * （自分の歴史の錨にだけ書く。{@link reshapeInOwnHistory}）、新しくできる地物は同じ年に始まる自分の歴史を持つ。
+ * 隣の面情報との共有（頂点の付け替え・辺の途中の頂点）を、その年と後の年の歴史の錨へ入れる。純粋。
+ *
+ * その年に続く側の地物が居なければ `root` をそのまま返す（確定は時刻の関門が断る）。
+ */
+function applyCarve(
+  root: DomainProject,
+  snapshot: CarveSnapshot,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): DomainProject {
   const vertices: readonly Vertex[] = snapshot.vertices;
   const vertexStore = createVertexStore(vertices);
 
   // 1. Inheritor: update its shape at the anchor time (identity continues), in the
   // inheritor's OWN history only ({@link reshapeInOwnHistory}). 継ぐ地物がその年に居なければ何も書かずに返す
   // （確定は時刻の関門が断る）。
-  const inheritorId = snapshot.inheritorFeatureId;
   const reshaped = reshapeInOwnHistory(
     root.histories,
-    inheritorId,
+    snapshot.inheritorFeatureId,
     anchorTime,
-    (feature) => applyInheritorShape(feature, snapshot),
+    snapshot.reshape,
     vertices,
     calendar,
   );
@@ -658,9 +710,9 @@ export function applySplitProposal(
   // indivisible undo unit alongside the inheritor update (FR-94 generalized). For a
   // plain 2-piece split `newFeatures` has length 1 (identical to the old single-feature
   // path). Each is appended, or defensively replaced if its id already exists.
-  // 新しくできた地物は元の地物と一緒に終わる（B77。{@link presenceEndAt}。確定の前の記録から引く）。
-  const sourceEnd = presenceEndAt(root.histories, inheritorId, anchorTime, calendar);
-  for (const nf of snapshot.newFeatures ?? [snapshot.newFeature]) {
+  // **新しくできた地物は、分けた年の 1 本の錨だけを持ち、終わりを持たない**（B77。所有者の答え 2026-12-11）。元の
+  // 地物に終わりがあっても写さない。終わりを持つのは、元の形を受け継ぐ側（元と同じ地物）だけ。
+  for (const nf of snapshot.newFeatures) {
     // Each new feature gets a FRESH single-feature history, so its snapshot store must
     // carry ONLY the vertices this one feature cites — never the whole split pool
     // (`vertexStore` = createVertexStore(pool.vertices)), which also bundles the
@@ -677,12 +729,12 @@ export function applySplitProposal(
     // cites is present in the pool so no dangling refs result (単一真実源 剪定).
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
     // 片が使い回した元の頂点（B136）が後の年に動く・吸着し直されるなら、片もその年から一緒に動く（B154。追加の
-    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。終わりの後の年の
-    // 動きでは割らない（その年には片が居ない）。
+    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。穴あけで新しく
+    // できた地物が、範囲に重なった元の外周の角を使い回したときも同じ。
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followReusedVertices(
-        singleAnchorSeries(newAnchor, anchorTime, sourceEnd),
+        singleAnchorSeries(newAnchor, anchorTime),
         nf.id,
         citedBodiesOf(newAnchor),
         root.histories.filter((h) => h.featureId !== nf.id),
@@ -719,13 +771,7 @@ export function applySplitProposal(
   // but the neighbour's matching edge did not — leaving the seam un-cut on the partner
   // side (the second half of the discarded continuation). Insert the same seam vertex
   // id into the neighbour's corresponding edge so both sides carry the shared node.
-  histories = applySharedEdgeCutsToHistories(
-    histories,
-    snapshot,
-    vertices,
-    anchorTime,
-    calendar,
-  );
+  histories = applySharedEdgeCutsToHistories(histories, snapshot, vertices, anchorTime, calendar);
 
   // 5. **T より後ろの錨へも引き継ぐ**（統合 8A〜8D の継ぎ目の検証 2-3）。上の 3・4 は T の時点で
   // 効いている錨しか触らないので、隣が分けた年より後ろに錨を持つと、そこで隣は切り口を持たず
@@ -739,9 +785,8 @@ export function applySplitProposal(
   // - 継承先の後ろの錨も付け替える。継承先の後ろの錨は記録どおり分ける前の形に戻る（FR-55。形は変えない）が、
   //   引く id は隣と同じ規則で新しい id へ揃える。継承先の次の錨で隣を古い id に戻すと、続く新しくできた地物と
   //   隣の共有が切れる（重なりの競合解決で継承先が削られた後も、隣は古い id のまま残る）。
-  // - 新しくできた地物の終わり（元の地物の終わり。B77）でも戻さない。戻すと、残る隣の角が終わりの年から古い
-  //   id になり、その前に吸着した面と別れる。終わりの後の隣に、誰とも共有しない切り口の点が残ることはある
-  //   （形は変わらない）。
+  // - 元の地物の終わりでも戻さない。新しくできた地物は終わりを持たず（B77）、その先も新しい id と切り口を
+  //   引き続ける。
   histories = carrySplitIntoLaterAnchors(histories, snapshot, vertices, anchorTime, calendar);
 
   // 6. **分けた年から先の吸着したことの記録も、同じ名前の替え方で替える**（お手紙 file-zukan 2026-12-10 の指摘 4）。
@@ -750,11 +795,35 @@ export function applySplitProposal(
   // 吸着先をその年に引く記録を見つけられず、前の年に吸着した地物を後から足したときに付いて行かせない。
   // 座標が同じ錨だけの付け替え（`unmovedOnly`）は錨ごとに違うので、記録 1 行では表せず、替えない（`docs/現状.md`
   // の B213 の残りの (オ) の採らなかった案と同じ理由）。
-  const { rename } = partitionSplitRemap(snapshot.vertexRemap, snapshot.newFeatures ?? [snapshot.newFeature]);
+  const { rename } = partitionSplitRemap(snapshot.vertexRemap, snapshot.newFeatures);
   const renamed = withSnapMarksRenamedFrom(withHistories(root, histories), rename, anchorTime, calendar);
 
   // 7. 新しい片の上位領域の子の並びを揃える（F7）。
-  return syncParentsOfNewFeatures(renamed, snapshot.newFeatures ?? [snapshot.newFeature], calendar);
+  const synced = syncParentsOfNewFeatures(renamed, snapshot.newFeatures, calendar);
+
+  // 8. **上位領域が後の年に形を持つ末端へ戻る記録を持つなら、その記録を集約地物 ＋ 直轄領に作り替える**（FR-37）。
+  // 新しくできた地物は終わりを持たない（B77）ので、元の地物が終わった後の年にも上位領域の下位領域として居る。
+  // 上位領域がその年に末端として続く形（下位領域が全部終わった年より後へ終了年を延ばした国など。B74）では、
+  // 作り替えないと「形を持ったまま下位領域を持つ末端」が残り、開き直すと修復を聞かれる。作り替えは、所属変更と
+  // 合体（結合）の「後の年に末端へ戻る行き先」と同じ 1 本（{@link materializeDestinationDirectDomain}）。直轄領は、
+  // 末端の形から新しくできた地物のぶんを引いた残り。形から直轄領を作れなければ、同じ断りで確定させない。
+  const parentIds = new Set<FeatureId>();
+  for (const nf of snapshot.newFeatures) if (nf.parentId !== undefined) parentIds.add(nf.parentId);
+  let settled: readonly FeatureHistory[] = synced.histories;
+  let avoidIds: ReadonlySet<string> | undefined;
+  const newIds = new Set<FeatureId>(snapshot.newFeatures.map((f) => f.id));
+  for (const parentId of parentIds) {
+    if (!revertsToLeafFrom(settled, parentId, anchorTime, calendar)) continue;
+    // 採番は、編集の前の id も、この確定で作った id も避ける。
+    avoidIds ??= new Set<string>([...collectRawIds(root), ...collectRawIds(synced)]);
+    settled = materializeDestinationDirectDomain(root, settled, parentId, newIds, anchorTime, calendar, {
+      promoted: false,
+      avoidIds,
+      operation: snapshot.operation,
+      newFeatureStays: true,
+    });
+  }
+  return settled === synced.histories ? synced : withHistories(synced, settled);
 }
 
 /**
@@ -861,7 +930,7 @@ function syncParentsOfNewFeatures(
  */
 function carrySplitIntoLaterAnchors(
   histories: readonly FeatureHistory[],
-  snapshot: SplitSnapshot,
+  snapshot: CarveSnapshot,
   splitVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
@@ -874,7 +943,7 @@ function carrySplitIntoLaterAnchors(
   if (remap.size === 0 && groups.length === 0) return [...histories];
   const newBodies = new Map<VertexId, Vertex>(splitVertices.map((v) => [v.id, v]));
   const inheritorId = snapshot.inheritorFeatureId;
-  const { rename, unmovedOnly } = partitionSplitRemap(remap, snapshot.newFeatures ?? [snapshot.newFeature]);
+  const { rename, unmovedOnly } = partitionSplitRemap(remap, snapshot.newFeatures);
   const seamEdges = groups.map((group) => ({
     group,
     startIds: endpointVariants(group.edgeStartVertexId, remap),
@@ -1262,7 +1331,7 @@ function remapVertexStore(
  */
 function applySharedEdgeCutsToHistories(
   histories: readonly FeatureHistory[],
-  snapshot: SplitSnapshot,
+  snapshot: CarveSnapshot,
   splitVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
@@ -1596,20 +1665,20 @@ function applyInheritorShape(feature: Feature, snapshot: SplitSnapshot): LeafFea
  * identity and history, with ONLY its shape changed at the anchor time to the holed
  * shape (a past-edit on its series, FR-45 同一性保持), AND the carved region becomes a
  * NEW {@link FeatureHistory} anchored at the same time (FR-94 — both地物 confirmed in
- * ONE op). Every minted vertex from BOTH sides rides into both anchors' snapshots
- * (教訓 5.20 依存データ保存).
+ * ONE op).
  *
- * This is the structural analogue of {@link applySplitProposal} (inheritor update +
- * new feature) — the original末端 plays the split's inheritor role — but WITHOUT the
- * split's step 3/4 (共有頂点remap / 共有辺途中切断): the drilled region is clipped
- * ENTIRELY inside the target's interior (drill-geometry's intersection), so it shares
- * no boundary vertices / no edges with any NEIGHBOUR — nothing to repoint or cut on a
- * partner side (drill.ts §core concept / 受け入れ基準5). The new feature is minted with
- * fresh ids inside the interior, so no other feature cites them.
+ * 手順は分割と同じ 1 本（{@link applyCarve}。穴をあけた元の地物が、分割の継承先に当たる）。穴の縁の頂点は、元の
+ * 地物の穴リングと新しくできた地物の領土リングが同じ id で引く（B281）。範囲が元の地物の中に収まっていれば、
+ * 対応表も切り口も空で、隣の面情報の記録は触らない。範囲が元の外周の角・辺に内側から接するときは、分割の
+ * 切り口が隣の辺に乗るときと同じに、その年と後の年の隣の歴史の錨へ、頂点の付け替えと辺の途中の頂点を入れる
+ * （B317・B318）。
  *
- * 元の地物の形は自分の歴史の錨にだけ書く（{@link reshapeInOwnHistory}。分割と同じ 1 本）。その年に元の地物が
- * 居なければ `root` をそのまま返す。Pure (returns a NEW project,
- * never mutates `root`).
+ * 新しくできた地物の錨の頂点表には、その地物が引く頂点だけを残す（元の地物の外周の頂点の写しを焼き込むと、後で
+ * 元の地物の頂点を動かしたときに食い違い、開くと同じ頂点の座標の食い違いと言われる。第10波 データ整合 HIGH）。
+ * 元の地物の錨の側も、自分が引く頂点だけを残す（{@link reshapeInOwnHistory}）。穴の縁の頂点は両方が引くので、
+ * 両方の錨に同じ体で残る。
+ *
+ * その年に元の地物が居なければ `root` をそのまま返す。Pure (returns a NEW project, never mutates `root`).
  */
 export function applyDrillProposal(
   root: DomainProject,
@@ -1617,55 +1686,20 @@ export function applyDrillProposal(
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
-  const vertices: readonly Vertex[] = snapshot.vertices;
-  const vertexStore = createVertexStore(vertices);
-
-  // 1. Original末端: update its shape at the anchor time to the holed shape (identity
-  // continues, FR-45), in the original's OWN history only ({@link reshapeInOwnHistory}).
-  // 穴をあける地物がその年に居なければ何も書かずに返す（確定は時刻の関門が断る）。
-  const originalId = snapshot.originalFeatureId;
-  const reshaped = reshapeInOwnHistory(
-    root.histories,
-    originalId,
+  return applyCarve(
+    root,
+    {
+      inheritorFeatureId: snapshot.originalFeatureId,
+      reshape: (feature) => applyDrilledShape(feature, snapshot),
+      newFeatures: [snapshot.newFeature],
+      vertices: snapshot.vertices,
+      vertexRemap: snapshot.vertexRemap,
+      sharedEdgeCuts: snapshot.sharedEdgeCuts,
+      operation: MSG_DRILL_OPERATION_NAME,
+    },
     anchorTime,
-    (feature) => applyDrilledShape(feature, snapshot),
-    vertices,
     calendar,
   );
-  if (reshaped === undefined) return root;
-  let histories: FeatureHistory[] = reshaped;
-
-  // 2. New feature: a brand-new feature history anchored at the same time (FR-94 —
-  // the新独立末端地物 born alongside the hole). Appended, or defensively replaced if
-  // its id already exists (stable re-application; never duplicate).
-  //
-  // The new feature gets a FRESH single-feature history, so its snapshot store must
-  // carry ONLY the vertices this one feature cites — never the whole drill store
-  // (`vertexStore`), which also bundles the holed original's UNCHANGED outer-boundary
-  // vertices (reused ids/bodies from the seed) AND the hole-ring vertices.焼き込む the
-  // full store here seeds the new feature's history with orphan COPIES of the original's
-  // perimeter/hole vertices that this feature does not reference; a later move of one of
-  // those vertices (updating the ORIGINAL's own history) then diverges from this stale
-  // copy, raising a spurious VertexCoordinateDivergence at load (第10波 データ整合 HIGH).
-  // Prune to the new feature's own refs — symmetric to the merge slice's `createdIds`
-  // path (applyMergeProposal step 3, pruneVertexStore) — keeping only its interior ring
-  // vertices (all present in `builtNew.vertices` → the store), so the anchor is
-  // self-complete with no dangling refs (単一真実源 剪定).
-  // 新しくできた地物は穴をあけた地物と一緒に終わる（B77。分割と同じ {@link presenceEndAt}）。
-  const nf = snapshot.newFeature;
-  const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
-  const newHistory: FeatureHistory = {
-    featureId: nf.id,
-    series: singleAnchorSeries(newAnchor, anchorTime, presenceEndAt(root.histories, originalId, anchorTime, calendar)),
-  };
-  const newExists = histories.findIndex((h) => h.featureId === nf.id);
-  histories =
-    newExists >= 0
-      ? histories.map((h, i) => (i === newExists ? newHistory : h))
-      : [...histories, newHistory];
-
-  // 3. 新しい地物の上位領域の子の並びを揃える（F7。分割と同じ 1 本）。
-  return syncParentsOfNewFeatures(withHistories(root, histories), [nf], calendar);
 }
 
 /** Swap the original's shape to the holed shape; throws if it is not a leaf (FR-45). */
@@ -2372,8 +2406,10 @@ interface DestinationDirectDomainOptions {
   readonly promoted: boolean;
   /** 採番で避ける id（編集の前の全部の id。`MaterializeOverTimeOptions.avoidIds`）。 */
   readonly avoidIds: ReadonlySet<string>;
-  /** 作り替えられなかったときの断りの文が言う操作の名前（コマンドの名前。所属変更か結合）。 */
+  /** 作り替えられなかったときの断りの文が言う操作の名前（コマンドの名前。所属変更・結合・分割・穴あけ）。 */
   readonly operation: string;
+  /** 分割・穴あけで新しくできた地物が後の年にも下位領域として残るための作り替えか（断りの文を分ける）。 */
+  readonly newFeatureStays?: boolean;
   /** 新しく作る直轄領の型（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
   readonly directDomainTemplate?: LeafFeature;
   /** 新しく作る直轄領の名前・色などの出どころ（`MaterializeOverTimeOptions.directDomainLookSource`）。 */
@@ -2396,6 +2432,22 @@ interface DestinationDirectDomainOptions {
  *   （`affiliation/direct-domain-refusal.ts`）。
  * 作り替えた記録を返す（作り替える錨が無ければ `histories` のまま）。純粋。
  */
+/** 地物 `featureId` が、`from` の年から後に始まる錨で、形を持つ末端として載っているか。 */
+function revertsToLeafFrom(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  from: TimePoint,
+  calendar: Calendar,
+): boolean {
+  return histories.some((h) =>
+    h.series.entries.some(
+      (e) =>
+        compareTime(e.start, from, calendar) >= 0 &&
+        e.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Leaf),
+    ),
+  );
+}
+
 function materializeDestinationDirectDomain(
   root: DomainProject,
   histories: readonly FeatureHistory[],
@@ -2405,16 +2457,7 @@ function materializeDestinationDirectDomain(
   calendar: Calendar,
   options: DestinationDirectDomainOptions,
 ): readonly FeatureHistory[] {
-  if (!options.promoted) {
-    const revertsToLeaf = histories.some((h) =>
-      h.series.entries.some(
-        (e) =>
-          compareTime(e.start, anchorTime, calendar) >= 0 &&
-          e.anchor.snapshot.features.some((f) => f.id === destinationId && f.kind === FEATURE_KIND.Leaf),
-      ),
-    );
-    if (!revertsToLeaf) return histories;
-  }
+  if (!options.promoted && !revertsToLeafFrom(histories, destinationId, anchorTime, calendar)) return histories;
   const reused = directDomainToReuse(root.histories, destinationId, moving)?.featureId;
   const result = tryMaterializeDirectDomainOverTime(withHistories(root, histories), destinationId, calendar, {
     ...(options.promoted ? {} : { notBefore: anchorTime }),
@@ -2438,6 +2481,7 @@ function materializeDestinationDirectDomain(
       contact,
       options.operation,
       atCommitYear,
+      options.newFeatureStays === true,
     );
   }
   if (!options.promoted) return result.kind === 'materialized' ? result.project.histories : histories;

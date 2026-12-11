@@ -4,7 +4,8 @@
 //   画面の操作の列で作ったものが `ui/map/edit-session.seam-move-back.test.ts`）。
 // - T1r: その逆（分ける年は -180、後の錨は 180）。直す前の B344 で壊れた記録を続けて編集すると、この形になる。
 // - T3: 同じ点に 180 の id と -180 の別の id が並ぶ。
-// - T4・T4b・T5・T6: 穴あけで同じ点に 180 の id と -180 の別の id ができた後、結ぶ・分ける。
+// - T4・T4b・T5・T6: 角 (±180, 10) に接する穴をあけた後、結ぶ・分ける。穴あけは、新しくできた地物の角を元の
+//   地物と同じ頂点で引く（B281。以前は同じ点に 180 の id と -180 の別の id ができ、その形を結ぶ・分けると崩れた）。
 // 根はどれも、後の錨で「動いていないか」を問う比べが 180 と -180 を別の点と読んでいたこと
 // （`geo/seam.ts` の `samePointAcrossSeam` で継ぎ目をまたいで同じ点と読む）。
 import { describe, expect, it } from 'vitest';
@@ -185,6 +186,7 @@ function drillAtCorner(root: DomainProject): { root: DomainProject; hole: string
     editBaseTime: t,
     newProperties: { attributes: createBasicAttributes('穴', 1000, 3000), color: COLOR },
     ids: freshIdPorts(),
+    reusable: createVertexReuseCheck(root.histories, t, CAL),
   });
   if (d.status !== DRILL_STATUS.Drilled) throw new Error(JSON.stringify(d).slice(0, 300));
   const after = applyDrillProposal(root, drillToEdit(d.proposal, t), CAL);
@@ -228,9 +230,9 @@ describe('B344: 同じ点の経度が 180 と -180 の 2 通りで記録され�
 
   it('T4 穴あけ → 結び直し（直し残し）: N の角 b(180,10) に接する穴をあけ、穴の地物を先に選んで N と結ぶ', () => {
     const drilled = drillAtCorner(teamProject());
-    // 穴あけの結果: 同じ点 (±180,10) に N の b(180) と穴の地物の新しい id(-180) が並ぶ。
-    const before = at(drilled.root, 1000, 10);
-    expect(new Set(before.map((x) => x.slice(x.indexOf('=') + 1))).size, before.join(' ')).toBe(2);
+    // 穴あけの結果: 点 (±180,10) を、N・穴の地物・隣が 1 つの id と 1 通りの経度で引く（B281）。
+    expectOne(drilled.root, [1000, 1200, 2000]);
+    expect(at(drilled.root, 1000, 10).some((x) => x.startsWith(`${drilled.hole}:`))).toBe(true);
     expect(checkConsistency(drilled.root, CAL).inconsistencies).toEqual([]);
     expectOne(merge(drilled.root, [drilled.hole, 'N'], 1000), [1000, 1200, 2000]);
   });
@@ -250,9 +252,10 @@ describe('B344: 同じ点の経度が 180 と -180 の 2 通りで記録され�
       // 穴の地物（(176,10)-(180,10)-(176,14)）を、角 (180,10) に折れ点を置いた線で 2 つに分ける（頂点への吸着と同じ形）。
       const cut = split(drilled.root, drilled.hole, 1000, [[-179, 9], [180, 10], [174, 13]], 0);
       const piece = featuresAt(cut, 1000).find((f) => /^f-\d+$/.test(String(f.id)) && String(f.id) !== drilled.hole)!;
+      // 2 つの片も、隣と同じ 1 つの id・1 通りの経度で角を引く。
+      expectOne(cut, [1000]);
       const held = at(cut, 1000, 10);
-      // 2 つの片が同じ id（-180）で角を引く。
-      expect(held.filter((x) => x.includes('=-180')).length, held.join(' ')).toBe(2);
+      expect(held.filter((x) => x.startsWith(`${drilled.hole}:`) || x.startsWith(`${String(piece.id)}:`)), held.join(' ')).toHaveLength(2);
       // 1200 年に、新しい片の名前だけを変えた錨を足す（属性の編集と同じ形: 形と頂点の体はそのまま）。
       const hs = cut.histories.map((h) => {
         if (h.featureId !== piece.id) return h;

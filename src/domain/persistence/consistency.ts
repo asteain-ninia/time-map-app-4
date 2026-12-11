@@ -1242,9 +1242,9 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
  *
  * **`checkConsistency` にはまだ入れていない。** 単体の組み立て（`deletion/fixtures.ts` の `leafTile`・`shareCorners`
  * など）と E2E の合成データ（`ui/e2e/synthetic-project.ts`）は隣と角を共有する形にしてある。入れると赤になる
- * 既存の単体は、アプリの確定が残す形（穴あけの B281、B198 の残り、直轄領を作る確定など）を確かめるもの、
+ * 既存の単体は、アプリの確定が残す形（B198 の残り、直轄領を作る確定など）を確かめるもの、
  * 共有していない境をわざと入力にするもの、実データ（`derle-world-full-2026-08-16.gimoza` などの経度 ±180 の
- * T 字 1 組）を開くもので、16 ファイル・67 件（2026-12-11 に数えた）。入れる段階は進め役が決める。純粋。
+ * T 字 1 組）を開くもの。入れる段階は進め役が決める。純粋。
  */
 export function detectUnsharedSeamInconsistencies(
   histories: readonly FeatureHistory[],

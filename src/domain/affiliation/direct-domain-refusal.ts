@@ -38,8 +38,13 @@ export class AffiliationDirectDomainError extends Error {
    * （B198。文はこの原因と直し方を言う）。
    */
   readonly midEdge: { readonly vertexOwnerName: string; readonly edgeOwnerName: string } | undefined;
-  /** 確定しなかった操作の名前（コマンドの名前。断りの文に入れる。所属変更か結合）。 */
+  /** 確定しなかった操作の名前（コマンドの名前。断りの文に入れる。所属変更・結合・分割・穴あけ）。 */
   readonly operation: string;
+  /**
+   * 分割・穴あけで新しくできた地物が、後の年にもこの地物の下位領域として残るために作り替えようとしたか。真なら、
+   * 断りの文は「別の上位領域を選ぶ」と言わない（分割・穴あけに上位領域を選ぶ手は無い）。
+   */
+  readonly newFeatureStays: boolean;
 
   constructor(
     featureId: FeatureId,
@@ -49,6 +54,7 @@ export class AffiliationDirectDomainError extends Error {
     contact?: MidEdgeContact,
     operation: string = MSG_AFFILIATION_COMMAND_LABEL,
     atCommitYear = false,
+    newFeatureStays = false,
   ) {
     super(
       `U44: affiliation could not materialize the direct domain of ${idToString(featureId)} at ${JSON.stringify(at)} (${stage})`,
@@ -60,6 +66,7 @@ export class AffiliationDirectDomainError extends Error {
     this.atCommitYear = atCommitYear;
     this.stage = stage;
     this.operation = operation;
+    this.newFeatureStays = newFeatureStays;
     this.midEdge =
       contact === undefined
         ? undefined

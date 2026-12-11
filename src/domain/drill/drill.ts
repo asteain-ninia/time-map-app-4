@@ -24,6 +24,7 @@ import { FEATURE_KIND } from '../feature';
 import type { FeatureId } from '../ids';
 import type { TimePoint } from '../time/time-point';
 import type { VertexStore } from '../vertex';
+import type { VertexReuseCheck } from '../vertex-reuse';
 import {
   checkDrillable,
   DRILL_CHECK_STATUS,
@@ -62,6 +63,11 @@ export interface DrillInput {
   readonly newProperties: NewFeatureProperties;
   /** Injected id ports (pure & deterministic; redo replays recorded ids 教訓5.20). */
   readonly ids: DrillIdPorts;
+  /**
+   * 元の頂点を新しくできた地物が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は
+   * 使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
+   */
+  readonly reusable?: VertexReuseCheck;
 }
 
 // ---------------------------------------------------------------------------
@@ -138,9 +144,10 @@ export function drillRegion(input: DrillInput): DrillResult {
   const proposal = assembleDrillProposal({
     target,
     store: input.store,
-    geometry: { holedOriginal: check.holedOriginal, newRegion: check.newRegion },
+    geometry: { holedOriginal: check.holedOriginal, newRegion: check.newRegion, edgeCuts: check.edgeCuts },
     newProperties: input.newProperties,
     ids: input.ids,
+    ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
   });
 
   return {

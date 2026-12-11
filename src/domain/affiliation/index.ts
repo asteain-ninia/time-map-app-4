@@ -71,5 +71,6 @@ export {
   msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
   msgAffiliationMidEdgeVertex,
+  msgNewFeatureStaysDirectDomain,
 } from './messages';
 export { AffiliationDirectDomainError } from './direct-domain-refusal';

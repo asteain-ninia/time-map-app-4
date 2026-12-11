@@ -35,6 +35,7 @@ import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { FeatureId } from '../../domain/ids';
 import type { DrillIdPorts, DrillSnapshot } from '../../domain/drill/index';
+import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildDrillPrimitives, type DrillStyle } from '../../render/drill-batch';
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -102,6 +103,8 @@ export interface DrillToolControllerProps<S> {
   readonly startProcess: StartDrillProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
   readonly ids: DrillIdPorts;
+  /** 元の頂点を新しくできた地物が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
+  readonly reusableVertex?: () => VertexReuseCheck;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
   readonly resolveFeature: ResolveFeature;
   /** Resolve the live vertex store for geometry. */
@@ -207,6 +210,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     store,
     startProcess,
     ids,
+    reusableVertex,
     resolveFeature,
     resolveStore,
     anchorTime,
@@ -284,6 +288,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     resolveStore,
     anchorTime,
     ids,
+    ...(reusableVertex === undefined ? {} : { reusableVertex }),
     startProcess,
     onCommitted,
     onTargetSelected: promoteTargetSelection,

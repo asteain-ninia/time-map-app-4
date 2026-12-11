@@ -90,6 +90,7 @@ import {
   msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
   msgAffiliationMidEdgeVertex,
+  msgNewFeatureStaysDirectDomain,
 } from '../domain/affiliation/messages';
 import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
@@ -294,7 +295,9 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
           ? msgAffiliationMidEdgeVertex(error.midEdge.vertexOwnerName, error.midEdge.edgeOwnerName, year, error.operation)
           : year === undefined
             ? msgAffiliationCommitYearDirectDomain(error.featureName, error.operation)
-            : msgAffiliationLaterDirectDomain(year, error.featureName, error.operation),
+            : error.newFeatureStays
+              ? msgNewFeatureStaysDirectDomain(year, error.featureName, error.operation)
+              : msgAffiliationLaterDirectDomain(year, error.featureName, error.operation),
       detail: error.message,
     };
   }
@@ -1982,8 +1985,8 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
 /**
  * Build the live drill binding (U27 穴あけによる新地物生成 → U13). `applyProposal` is
  * U44's {@link applyDrillProposal} (原末端への穴形成 + 新地物生成; the original末端
- * plays the split inheritor's role, minus the shared-edge/remap steps drill never
- * needs) bound to the active calendar; the other ports mirror the knife binding.
+ * plays the split inheritor's role) bound to the active calendar; the other ports mirror
+ * the knife binding.
  *
  * WHY checkTimeOverExisting (like split/edit, NOT merge): the proposal anchors on the
  * ORIGINAL末端 (proposal.featureId = originalFeatureId), an EXISTING feature that must
@@ -2003,18 +2006,33 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Drill),
   };
+  // 新しくできた地物が、範囲に重なった元の外周の角を使い回すと、その角は後の年に隣と一緒に動く（分割の新しい片と
+  // 同じ。B154）。分割と同じ関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは、穴をあけた元の地物と
+  // 新しくできた地物だけ（隣の面は、共有辺の途中に頂点が入るだけで形は変わらない）。
+  const portsFor = (proposal: EditProposal<DrillSnapshot>): ConsistencyPorts<DomainRoot, DrillSnapshot> => {
+    const pieces = new Set<FeatureId>([proposal.snapshot.originalFeatureId, proposal.snapshot.newFeature.id]);
+    return {
+      ...ports,
+      checkBeforeCommit: (finalState) =>
+        ringShapeViolationsIntroduced(access.getRoot(), finalState).filter((v) => pieces.has(v.featureId)),
+    };
+  };
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
   return {
     ports,
     startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+      withCreateRefusalMessage(
+        runGuarded(
+          access.getRoot(),
+          proposal,
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        ),
       ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache, detector),
+    applyResolutionsFor: (proposal) => {
+      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
+      return (resolutions) => withCreateRefusalMessage(apply(resolutions));
+    },
   };
 };
 
