@@ -164,11 +164,11 @@ function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint, end: TimePoin
  * **地物 `featureId` が `at` から途切れずに居続ける区間の終わり**（null は終わり無し。`at` に居なければ null）。
  * 自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える（{@link featurePresence}）。
  *
- * 分割・穴あけで新しくできる地物の終わりに使う（B77。所有者の答え 2026-12-10「元と一緒に終わる」）。`at` に
- * 効いている錨の書かれた終わりだけを見ると、次の 2 つの形で元の地物より先まで残る。
- * - 元の地物が `at` より後に錨を持つ（形を変えた年など）。「この年に終わったことにする」は終わりを最後の錨に
+ * 合体（結合）の結果地物の終わりを数えるのに使う（{@link latestPresenceEndAt}）。`at` に効いている錨の書かれた
+ * 終わりだけを見ると、次の 2 つの形で取りこぼす。
+ * - 地物が `at` より後に錨を持つ（形を変えた年など）。「この年に終わったことにする」は終わりを最後の錨に
  *   しか書かないので、`at` の錨の書かれた終わりは null のまま。
- * - 元の地物が上位領域の歴史の錨の中に書かれていて、上位領域の次の錨に載らないことで終わる。
+ * - 地物が上位領域の歴史の錨の中に書かれていて、上位領域の次の錨に載らないことで終わる。
  * 一度終わって後の年にまた現れる地物は、`at` を含む区間の終わりで止め、後の年の記録には付いて行かない。純粋。
  */
 function presenceEndAt(
@@ -656,8 +656,8 @@ export function applySplitProposal(
   // indivisible undo unit alongside the inheritor update (FR-94 generalized). For a
   // plain 2-piece split `newFeatures` has length 1 (identical to the old single-feature
   // path). Each is appended, or defensively replaced if its id already exists.
-  // 新しくできた地物は元の地物と一緒に終わる（B77。{@link presenceEndAt}。確定の前の記録から引く）。
-  const sourceEnd = presenceEndAt(root.histories, inheritorId, anchorTime, calendar);
+  // **新しくできた地物は、分けた年の 1 本の錨だけを持ち、終わりを持たない**（B77。所有者の答え 2026-12-11）。元の
+  // 地物に終わりがあっても写さない。終わりを持つのは、元の形を受け継ぐ側（元と同じ地物）だけ。
   for (const nf of snapshot.newFeatures ?? [snapshot.newFeature]) {
     // Each new feature gets a FRESH single-feature history, so its snapshot store must
     // carry ONLY the vertices this one feature cites — never the whole split pool
@@ -675,12 +675,11 @@ export function applySplitProposal(
     // cites is present in the pool so no dangling refs result (単一真実源 剪定).
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
     // 片が使い回した元の頂点（B136）が後の年に動く・吸着し直されるなら、片もその年から一緒に動く（B154。追加の
-    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。終わりの後の年の
-    // 動きでは割らない（その年には片が居ない）。
+    // 吸着と同じ）。動きの列は **分ける前の** 記録から採る（{@link vertexTracksAfter} の約束）。
     const newHistory: FeatureHistory = {
       featureId: nf.id,
       series: followReusedVertices(
-        singleAnchorSeries(newAnchor, anchorTime, sourceEnd),
+        singleAnchorSeries(newAnchor, anchorTime),
         nf.id,
         citedBodiesOf(newAnchor),
         root.histories.filter((h) => h.featureId !== nf.id),
@@ -737,9 +736,8 @@ export function applySplitProposal(
   // - 継承先の後ろの錨も付け替える。継承先の後ろの錨は記録どおり分ける前の形に戻る（FR-55。形は変えない）が、
   //   引く id は隣と同じ規則で新しい id へ揃える。継承先の次の錨で隣を古い id に戻すと、続く新しくできた地物と
   //   隣の共有が切れる（重なりの競合解決で継承先が削られた後も、隣は古い id のまま残る）。
-  // - 新しくできた地物の終わり（元の地物の終わり。B77）でも戻さない。戻すと、残る隣の角が終わりの年から古い
-  //   id になり、その前に吸着した面と別れる。終わりの後の隣に、誰とも共有しない切り口の点が残ることはある
-  //   （形は変わらない）。
+  // - 元の地物の終わりでも戻さない。新しくできた地物は終わりを持たず（B77）、その先も新しい id と切り口を
+  //   引き続ける。
   histories = carrySplitIntoLaterAnchors(histories, snapshot, vertices, anchorTime, calendar);
 
   // 6. **分けた年から先の吸着したことの記録も、同じ名前の替え方で替える**（お手紙 file-zukan 2026-12-10 の指摘 4）。
@@ -1649,12 +1647,12 @@ export function applyDrillProposal(
   // path (applyMergeProposal step 3, pruneVertexStore) — keeping only its interior ring
   // vertices (all present in `builtNew.vertices` → the store), so the anchor is
   // self-complete with no dangling refs (単一真実源 剪定).
-  // 新しくできた地物は穴をあけた地物と一緒に終わる（B77。分割と同じ {@link presenceEndAt}）。
+  // 新しくできた地物は終わりを持たない（B77。分割と同じ。穴をあけた地物に終わりがあっても写さない）。
   const nf = snapshot.newFeature;
   const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
   const newHistory: FeatureHistory = {
     featureId: nf.id,
-    series: singleAnchorSeries(newAnchor, anchorTime, presenceEndAt(root.histories, originalId, anchorTime, calendar)),
+    series: singleAnchorSeries(newAnchor, anchorTime),
   };
   const newExists = histories.findIndex((h) => h.featureId === nf.id);
   histories =

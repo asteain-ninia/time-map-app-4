@@ -482,7 +482,7 @@ function assertRenamedIdsGone(
 }
 
 describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
-  it('分ける: ばらつき無し、後の錨の座標はそのまま、隣・継承先との共有は新しくできた地物が居る間続く', () => {
+  it('分ける: ばらつき無し、後の錨の座標はそのまま、隣・継承先との共有は元の地物が終わった後も続く', () => {
     fc.assert(
       fc.property(worldArb, fc.integer({ min: 2, max: 8 }), ({ root, t, years }, cutX) => {
         expect(divergenceCount(root)).toBe(0); // 入力の時点で食い違っていない（生成の確認）
@@ -505,18 +505,17 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         expect(divergenceCount(after)).toBe(0);
         const aId = asFeatureId('A');
         // 付け替えと切り口は区切りを置かずに持ち込む（B278 とその審査）。継承先の後ろの錨（記録どおり分ける前の形）も、
-        // 座標が同じ頂点は新しい片と同じ id を引く。新しい片は元の地物と一緒に終わる（B77）ので、共有はそこまで見る。
-        const aEntries = root.histories.find((h) => h.featureId === aId)!.series.entries;
-        const aEnd = aEntries[aEntries.length - 1]!.end?.year ?? null;
+        // 座標が同じ頂点は新しい片と同じ id を引く。新しい片は元の地物の終わりを継がない（B77）ので、元の地物が
+        // 終わった後の年も、隣との共有を見る。
         assertLaterAnchorsKeepCoordinates(root, after, t);
         const pieces = proposal.newFeatures ?? [proposal.newFeature];
         const owners = new Set<FeatureId>(pieces.map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
-        assertSharingKept(after, owners, new Set(), times, aEnd);
+        assertSharingKept(after, owners, new Set(), times, null);
         assertRenamedIdsGone(after, t, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap, pieces);
         // 継承先の後ろの錨は分ける前の形で新しい片と重なり、切り口がその辺の途中に乗る（画面では確定の前の重なりの
         // 競合解決で削られる）ので、T 字は継承先を除いて見る。
-        assertNoTJunctions(after, owners, new Set([aId]), times, aEnd);
+        assertNoTJunctions(after, owners, new Set([aId]), times, null);
       }),
       { numRuns: 400 },
     );
