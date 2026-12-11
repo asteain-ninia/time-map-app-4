@@ -1,0 +1,400 @@
+// その年に存在する地物を、記録から読み取る（問 2。所有者の答え 2026-12-11「下位領域が全部終わったことによる
+// 上位領域の自動の消滅は、記録せず、表示のたびに読み取る」）。
+//
+// **記録の断面**は、その年に効いている歴史の錨に載っている地物の列（系列の並びの順）。**存在する地物**は、
+// 記録の断面から次の決まりで読み取る。
+//   1. 点情報・線情報・末端地物（直轄領の印の無いもの）は、記録があれば存在する。
+//   2. 集約地物は、記録があり、その年に記録がこの地物を指す下位領域のうち数えられるものが 1 つでもあれば存在する。
+//      末端地物（直轄領も）・点情報・線情報の下位領域は、記録があれば数える。集約地物の下位領域は、それ自身が
+//      存在すれば数える。
+//   3. 直轄領（印のある末端地物）は、記録があり、指す上位領域の記録がその年に集約地物としてあれば存在する。
+//      直轄領は 2 で記録として数え、3 は上位領域の記録の種類だけを見るので、循環しない。
+//   4. 所属が輪になった壊れた記録では、輪の中の集約地物どうしは互いを支えない（輪の外から数えられる下位領域が
+//      無ければ存在しない）。2 を満たす最小の集まりを取るので、たどる順に依らない。
+//   5. 持ち主の地物がその年に存在しない歴史の錨は、頂点もその年の世界に出さない（載っている地物が 1 つ以上あり、
+//      その全部が存在しない錨）。存在しない直轄領の古い頂点が、共有する頂点の体を上書きしないように。
+//
+// 年の断面を組む所は、ここの 2 本を通す。画面に出す断面（`ui/live-lookup.ts` の `featuresAt`・`verticesAt`）は
+// `existingSliceAt`、書く側が記録を引く断面（`promotion/materialize-over-time.ts` の `effectiveStateAt`）は
+// `recordedSliceAt`（読み取った答えを記録へ書き戻さない。B191 の D8 と同じ）。
+//
+// 区間の形（`existenceIntervals`）は断面の形と同じ決まりを、記録の区間の上で解く。どの年で引いても、断面の形と
+// 同じ答えになる（`existence.test.ts` の性質テスト）。純粋。
+
+import { resolveAt } from '../anchor-series';
+import {
+  effectiveEnd,
+  intersectIntervals,
+  mergeIntervals,
+  subtractIntervals,
+  type TimeInterval,
+} from '../affiliation/interval-edit';
+import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
+import type { FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
+import type { TimePoint } from '../time/time-point';
+import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
+
+// --- 断面の形 -------------------------------------------------------------------
+
+/** 断面の 1 件: その年に効いている歴史の錨 1 つ。 */
+export interface SliceEntry {
+  /** 系列の持ち主。 */
+  readonly ownerId: FeatureId;
+  /** 錨に載っている地物のうち、断面に出すもの（記録の断面では全部）。 */
+  readonly features: readonly Feature[];
+  /** 錨の頂点の表。 */
+  readonly vertices: VertexStore;
+}
+
+/** 年の断面。`entries` は系列の並びの順、`features` はその地物を順に並べたもの（同じ id の重複は除かない）。 */
+export interface Slice {
+  readonly entries: readonly SliceEntry[];
+  readonly features: readonly Feature[];
+}
+
+/** 記録の断面: その年に効いている歴史の錨に載っている地物と頂点。書く側が記録を引くときに使う。 */
+export function recordedSliceAt(histories: readonly FeatureHistory[], at: TimePoint, calendar: Calendar): Slice {
+  const entries: SliceEntry[] = [];
+  const features: Feature[] = [];
+  for (const h of histories) {
+    const r = resolveAt(h.series, at, calendar);
+    if (r.kind !== 'present') continue;
+    const snap = r.entry.anchor.snapshot;
+    entries.push({ ownerId: h.featureId, features: snap.features, vertices: snap.vertices });
+    for (const f of snap.features) features.push(f);
+  }
+  return { entries, features };
+}
+
+/** その年に存在する地物と、その歴史の錨の頂点（上の決まり 1〜5）。 */
+export function existingSliceAt(histories: readonly FeatureHistory[], at: TimePoint, calendar: Calendar): Slice {
+  return existingSlice(recordedSliceAt(histories, at, calendar));
+}
+
+/** 記録の断面 `recorded` を、存在する地物の断面へ絞る。全部が存在するなら `recorded` をそのまま返す。 */
+export function existingSlice(recorded: Slice): Slice {
+  const kept = existingFeatures(recorded.features);
+  if (kept === recorded.features) return recorded;
+  const keep = new Set<Feature>(kept);
+  const entries: SliceEntry[] = [];
+  for (const e of recorded.entries) {
+    if (e.features.every((f) => keep.has(f))) {
+      entries.push(e);
+      continue;
+    }
+    const features = e.features.filter((f) => keep.has(f));
+    // 載っている地物が全部存在しない錨は、頂点も出さない（決まり 5）。
+    if (features.length === 0) continue;
+    entries.push({ ownerId: e.ownerId, features, vertices: e.vertices });
+  }
+  return { entries, features: kept };
+}
+
+/** 断面の頂点の表（錨の頂点を系列の順に重ね、同じ id は後勝ち）。 */
+export function sliceVertexStore(slice: Slice): VertexStore {
+  const all: Vertex[] = [];
+  for (const e of slice.entries) for (const v of e.vertices.byId.values()) all.push(v);
+  return createVertexStore(all);
+}
+
+/** 所属の指す地物（自分自身を指す記録は所属なしと読む）。 */
+function parentOf(f: Feature): FeatureId | undefined {
+  return f.parentId === f.id ? undefined : f.parentId;
+}
+
+/**
+ * 記録の断面の地物の列 `recorded` のうち、その年に存在するもの（並びは保つ）。全部が存在するなら同じ配列を返す。
+ * 同じ id の記録が 2 つあれば、記録ごとに決める（集約地物の記録は、その id が数えられる下位領域を持つかで決める）。
+ */
+export function existingFeatures(recorded: readonly Feature[]): readonly Feature[] {
+  if (!recorded.some((f) => f.kind === FEATURE_KIND.Aggregate || isDirectDomainLeaf(f))) return recorded;
+
+  const aggregateIds = new Set<FeatureId>();
+  for (const f of recorded) if (f.kind === FEATURE_KIND.Aggregate) aggregateIds.add(f.id);
+  const leafExists = (f: Feature): boolean => {
+    const p = parentOf(f);
+    return !isDirectDomainLeaf(f) || p === undefined || aggregateIds.has(p);
+  };
+
+  // 2 を満たす最小の集まり: 数えられる下位領域を持つ集約地物から始め、存在する地物を下位領域とする上位領域へ広げる。
+  const alive = new Set<FeatureId>();
+  const queue: FeatureId[] = [];
+  const parentsViaAggregate = new Map<FeatureId, FeatureId[]>();
+  for (const f of recorded) {
+    const p = parentOf(f);
+    if (f.kind === FEATURE_KIND.Aggregate) {
+      if (p === undefined) continue;
+      const list = parentsViaAggregate.get(f.id);
+      if (list === undefined) parentsViaAggregate.set(f.id, [p]);
+      else list.push(p);
+      continue;
+    }
+    if (leafExists(f)) queue.push(f.id);
+    if (p !== undefined && aggregateIds.has(p) && !alive.has(p)) {
+      alive.add(p);
+      queue.push(p);
+    }
+  }
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const p of parentsViaAggregate.get(queue[i]!) ?? []) {
+      if (!aggregateIds.has(p) || alive.has(p)) continue;
+      alive.add(p);
+      queue.push(p);
+    }
+  }
+
+  let dropped = false;
+  const out: Feature[] = [];
+  for (const f of recorded) {
+    if (f.kind === FEATURE_KIND.Aggregate ? alive.has(f.id) : leafExists(f)) out.push(f);
+    else dropped = true;
+  }
+  return dropped ? out : recorded;
+}
+
+// --- 区間の形 -------------------------------------------------------------------
+
+/** 記録 1 つが効いている区間と、その記録の種類・所属。 */
+interface RecordSpan {
+  readonly interval: TimeInterval;
+  readonly kind: Feature['kind'];
+  /** 直轄領の印があり、上位領域を指していれば、その上位領域。 */
+  readonly directDomainOf: FeatureId | undefined;
+}
+
+interface PointingRecord {
+  readonly childId: FeatureId;
+  readonly span: RecordSpan;
+}
+
+/** 区間の索引（記録 1 式につき 1 回作る）。 */
+export interface ExistenceIndex {
+  readonly calendar: Calendar;
+  /** 地物ごとの、記録が効いている区間。 */
+  readonly spansOf: ReadonlyMap<FeatureId, readonly RecordSpan[]>;
+  /** 上位領域ごとの、その地物を指している記録。 */
+  readonly pointingAt: ReadonlyMap<FeatureId, readonly PointingRecord[]>;
+}
+
+interface HistorySpans {
+  readonly calendar: Calendar;
+  readonly records: readonly { readonly featureId: FeatureId; readonly parentId: FeatureId | undefined; readonly span: RecordSpan }[];
+}
+
+/** 系列ごとの記録の区間の覚え（確定で入れ替わらなかった系列は作り直さない）。 */
+const spansByHistory = new WeakMap<FeatureHistory, HistorySpans>();
+
+function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
+  const known = spansByHistory.get(h);
+  if (known !== undefined && known.calendar === calendar) return known;
+  const records: { featureId: FeatureId; parentId: FeatureId | undefined; span: RecordSpan }[] = [];
+  const entries = h.series.entries;
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]!;
+    const end = effectiveEnd(entries, i, calendar);
+    if (end !== null && compare(entry.start, end, calendar) >= 0) continue;
+    const interval: TimeInterval = { start: entry.start, end };
+    for (const f of entry.anchor.snapshot.features) {
+      const parentId = parentOf(f);
+      const directDomainOf = isDirectDomainLeaf(f) ? parentId : undefined;
+      records.push({ featureId: f.id, parentId, span: { interval, kind: f.kind, directDomainOf } });
+    }
+  }
+  const made: HistorySpans = { calendar, records };
+  spansByHistory.set(h, made);
+  return made;
+}
+
+/** 記録 `histories` の区間の索引。 */
+export function existenceIndexOf(histories: readonly FeatureHistory[], calendar: Calendar): ExistenceIndex {
+  const spansOf = new Map<FeatureId, RecordSpan[]>();
+  const pointingAt = new Map<FeatureId, PointingRecord[]>();
+  for (const h of histories) {
+    for (const { featureId, parentId, span } of historySpans(h, calendar).records) {
+      const list = spansOf.get(featureId);
+      if (list === undefined) spansOf.set(featureId, [span]);
+      else list.push(span);
+      if (parentId === undefined) continue;
+      const pointing = pointingAt.get(parentId);
+      if (pointing === undefined) pointingAt.set(parentId, [{ childId: featureId, span }]);
+      else pointing.push({ childId: featureId, span });
+    }
+  }
+  return { calendar, spansOf, pointingAt };
+}
+
+interface IntervalMemo {
+  readonly done: Map<FeatureId, readonly TimeInterval[]>;
+  /** 輪をたどったことがあれば、集約地物の答えは全部まとめて解いてある。 */
+  solvedAll: boolean;
+}
+
+const memoByIndex = new WeakMap<ExistenceIndex, IntervalMemo>();
+
+function memoOf(index: ExistenceIndex): IntervalMemo {
+  let memo = memoByIndex.get(index);
+  if (memo === undefined) {
+    memo = { done: new Map(), solvedAll: false };
+    memoByIndex.set(index, memo);
+  }
+  return memo;
+}
+
+/** 集約地物の記録の区間。 */
+function aggregateSpans(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
+  const out: TimeInterval[] = [];
+  for (const s of index.spansOf.get(id) ?? []) if (s.kind === FEATURE_KIND.Aggregate) out.push(s.interval);
+  return mergeIntervals(out, index.calendar);
+}
+
+/** 集約地物の記録のほかで存在する区間（決まり 1・3。ほかの地物の存在を読まない）。 */
+function plainExistence(index: ExistenceIndex, id: FeatureId): TimeInterval[] {
+  const out: TimeInterval[] = [];
+  for (const s of index.spansOf.get(id) ?? []) {
+    if (s.kind === FEATURE_KIND.Aggregate) continue;
+    if (s.directDomainOf === undefined) out.push(s.interval);
+    else out.push(...intersectIntervals([s.interval], aggregateSpans(index, s.directDomainOf), index.calendar));
+  }
+  return out;
+}
+
+/** 決まり 2 の 1 段: 下位領域の存在を `existenceOf` で読み、`id` の存在する区間を出す。 */
+function existenceStep(
+  index: ExistenceIndex,
+  id: FeatureId,
+  existenceOf: (childId: FeatureId) => readonly TimeInterval[],
+): readonly TimeInterval[] {
+  const out = plainExistence(index, id);
+  const asAggregate = aggregateSpans(index, id);
+  if (asAggregate.length > 0) {
+    const counted: TimeInterval[] = [];
+    for (const { childId, span } of index.pointingAt.get(id) ?? []) {
+      if (span.kind !== FEATURE_KIND.Aggregate) counted.push(span.interval);
+      else counted.push(...intersectIntervals([span.interval], existenceOf(childId), index.calendar));
+    }
+    out.push(...intersectIntervals(asAggregate, mergeIntervals(counted, index.calendar), index.calendar));
+  }
+  return mergeIntervals(out, index.calendar);
+}
+
+function sameIntervals(a: readonly TimeInterval[], b: readonly TimeInterval[], calendar: Calendar): boolean {
+  if (a.length !== b.length) return false;
+  const same = (x: TimePoint | null, y: TimePoint | null): boolean =>
+    x === null || y === null ? x === y : compare(x, y, calendar) === 0;
+  return a.every((iv, i) => same(iv.start, b[i]!.start) && same(iv.end, b[i]!.end));
+}
+
+/**
+ * 集約地物の記録を持つ全部の地物を、決まり 2 を満たす最小の答えまで繰り返して解く（所属が年をまたいで輪に
+ * なる記録のとき。どの地物も存在しない答えから始め、変わらなくなるまで広げる）。
+ */
+function solveAll(index: ExistenceIndex, memo: IntervalMemo): void {
+  const ids = [...index.spansOf.keys()].filter((id) => aggregateSpans(index, id).length > 0);
+  const current = new Map<FeatureId, readonly TimeInterval[]>();
+  const read = (id: FeatureId): readonly TimeInterval[] =>
+    current.get(id) ?? mergeIntervals(plainExistence(index, id), index.calendar);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const id of ids) {
+      const next = existenceStep(index, id, read);
+      if (sameIntervals(next, read(id), index.calendar)) continue;
+      current.set(id, next);
+      changed = true;
+    }
+  }
+  memo.done.clear();
+  for (const id of ids) memo.done.set(id, read(id));
+  memo.solvedAll = true;
+}
+
+/** 地物 `featureId` が存在する区間（古い順・重ならない・隣り合う区間はつなぐ）。 */
+export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId): readonly TimeInterval[] {
+  const memo = memoOf(index);
+  const known = memo.done.get(featureId);
+  if (known !== undefined) return known;
+  if (memo.solvedAll) {
+    // 解いた後に残るのは、集約地物の記録を持たない地物だけ。
+    const plain = mergeIntervals(plainExistence(index, featureId), index.calendar);
+    memo.done.set(featureId, plain);
+    return plain;
+  }
+  // 下から順に解く。輪をたどったら、途中の答えを捨てて全部まとめて解く（たどる順に依らない答えにする）。
+  const visiting = new Set<FeatureId>();
+  let cycle = false;
+  const visit = (id: FeatureId): readonly TimeInterval[] => {
+    const hit = memo.done.get(id);
+    if (hit !== undefined) return hit;
+    if (visiting.has(id)) {
+      cycle = true;
+      return [];
+    }
+    visiting.add(id);
+    const result = existenceStep(index, id, visit);
+    visiting.delete(id);
+    if (!cycle) memo.done.set(id, result);
+    return result;
+  };
+  const result = visit(featureId);
+  if (!cycle) return result;
+  solveAll(index, memo);
+  return existenceIntervals(index, featureId);
+}
+
+/** 存在しなくなる区間 1 つと、その後に再び現れる年。 */
+export interface LostExistence {
+  readonly interval: TimeInterval;
+  /** その後に最初に存在する年（再び現れなければ null）。 */
+  readonly returnsAt: TimePoint | null;
+  /** 再び現れるとき、形を持つ末端地物の記録で現れるか。 */
+  readonly returnsAsLeaf: boolean;
+}
+
+/** 記録の前後での、1 つの地物の存在の差。 */
+export interface ExistenceChange {
+  readonly featureId: FeatureId;
+  /** 前は存在し、後は存在しない区間（古い順）。 */
+  readonly lost: readonly LostExistence[];
+  /** 前は存在せず、後は存在する区間（古い順）。 */
+  readonly gained: readonly TimeInterval[];
+  /** 前はどこかの年に存在し、後はどの年にも存在しない。 */
+  readonly whole: boolean;
+}
+
+function contains(interval: TimeInterval, t: TimePoint, calendar: Calendar): boolean {
+  return compare(interval.start, t, calendar) <= 0 && (interval.end === null || compare(t, interval.end, calendar) < 0);
+}
+
+/**
+ * 地物 `ids` の、記録 `before` から `after` への存在の差（変わった地物だけを返す）。押す前の予告と確定の後の
+ * 知らせが、この 1 本から数える。
+ */
+export function existenceDiff(
+  before: ExistenceIndex,
+  after: ExistenceIndex,
+  ids: Iterable<FeatureId>,
+): readonly ExistenceChange[] {
+  const calendar = after.calendar;
+  const out: ExistenceChange[] = [];
+  for (const id of ids) {
+    const was = existenceIntervals(before, id);
+    const now = existenceIntervals(after, id);
+    const goneIntervals = mergeIntervals(subtractIntervals(was, now, calendar), calendar);
+    const gained = mergeIntervals(subtractIntervals(now, was, calendar), calendar);
+    if (goneIntervals.length === 0 && gained.length === 0) continue;
+    const whole = was.length > 0 && now.length === 0;
+    const lost = goneIntervals.map((interval): LostExistence => {
+      const end = interval.end;
+      const back = end === null ? undefined : now.find((p) => compare(p.start, end, calendar) >= 0);
+      const returnsAt = back?.start ?? null;
+      const returnsAsLeaf =
+        returnsAt !== null &&
+        (after.spansOf.get(id) ?? []).some((s) => s.kind === FEATURE_KIND.Leaf && contains(s.interval, returnsAt, calendar));
+      return { interval, returnsAt, returnsAsLeaf };
+    });
+    out.push({ featureId: id, lost, gained, whole });
+  }
+  return out;
+}

@@ -10,7 +10,6 @@
 // feature the hit-test cannot find). This module owns the rule ONCE; both seams
 // import it. It is pure (no React, no store) — callers pass the root + time.
 
-import { resolveAt } from '../domain/anchor-series';
 import type { Feature, LeafFeature } from '../domain/feature';
 import { FEATURE_KIND } from '../domain/feature';
 import type { FeatureId } from '../domain/ids';
@@ -22,7 +21,8 @@ import {
   type CompleteTimePoint,
   type TimePoint,
 } from '../domain/time/time-point';
-import { createVertexStore, type Vertex, type VertexStore } from '../domain/vertex';
+import type { VertexStore } from '../domain/vertex';
+import { existingSliceAt, sliceVertexStore } from '../domain/hierarchy/existence';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { alignMultiPolygon, LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { pointInPolygon, POINT_LOCATION } from '../domain/geometry/predicates';
@@ -124,30 +124,11 @@ function createLookupMemo<T>(
   };
 }
 
-/** The UN-cached feature resolution — the pure body wrapped by the memo below. */
-function resolveFeaturesAt(root: DomainProject, time: TimePoint): Feature[] {
-  const out: Feature[] = [];
-  for (const history of root.histories) {
-    const resolution = resolveAt(history.series, time, calendar);
-    if (resolution.kind !== 'present') continue;
-    for (const f of resolution.entry.anchor.snapshot.features) out.push(f);
-  }
-  return out;
-}
-
-/** The UN-cached vertex-store resolution — the pure body wrapped by the memo below. */
-function resolveVerticesAt(root: DomainProject, time: TimePoint): VertexStore {
-  const all: Vertex[] = [];
-  for (const history of root.histories) {
-    const resolution = resolveAt(history.series, time, calendar);
-    if (resolution.kind !== 'present') continue;
-    for (const v of resolution.entry.anchor.snapshot.vertices.byId.values()) all.push(v);
-  }
-  return createVertexStore(all);
-}
-
-const featuresMemo = createLookupMemo(resolveFeaturesAt);
-const verticesMemo = createLookupMemo(resolveVerticesAt);
+// その年の断面は、存在する地物の断面（`hierarchy/existence.ts`。問 2: 下位領域が 1 つも存在しない集約地物と、
+// 上位領域の記録がその年に集約地物として無い直轄領は、記録があっても出さない。頂点も、存在する地物の歴史の錨の
+// 分だけ）。地物と頂点は同じ 1 回の組み立てから引き、頂点の表は `verticesAt` が呼ばれたときに初めて組む。
+const sliceMemo = createLookupMemo((root, time) => existingSliceAt(root.histories, time, calendar));
+const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
 
 // ===========================================================================
 // BROAD-PHASE SPATIAL INDEX for `leafAtPoint` (S3d — 個別 leaf 照会の高速化)
@@ -371,19 +352,19 @@ function leafAtPointFullScan(
 }
 
 /**
- * Every feature effective at `time` across all histories (U09 resolveAt). The
- * union of each present anchor's snapshot features.
+ * その年に存在する地物（`hierarchy/existence.ts` の `existingSliceAt`。効いている歴史の錨に載っている地物のうち、
+ * その年に存在するものを系列の順に並べる。同じ id の重複は除かない）。
  *
  * Memoized by (root identity, time value): a repeated call at the same generation
  * returns the SAME array instance (see the module note — collapses a tick's K
  * existence-port calls into one build; never stale). The result is READ-ONLY.
  */
-export function featuresAt(root: DomainProject, time: TimePoint): Feature[] {
-  return featuresMemo.lookup(root, time);
+export function featuresAt(root: DomainProject, time: TimePoint): readonly Feature[] {
+  return sliceMemo.lookup(root, time).features;
 }
 
 /**
- * The vertex store effective at `time` (union of every present anchor's store).
+ * その年の頂点の表（存在する地物の歴史の錨の頂点を、系列の順に重ねて後勝ち）。
  *
  * Memoized by (root identity, time value): a repeated call at the same generation
  * returns the SAME `VertexStore` instance (see the module note). The store is
@@ -400,7 +381,7 @@ export function verticesAt(root: DomainProject, time: TimePoint): VertexStore {
  * behaviour must start from a clean slate).
  */
 export function clearLiveLookupCache(): void {
-  featuresMemo.clear();
+  sliceMemo.clear();
   verticesMemo.clear();
   leafIndexMemo.clear();
 }

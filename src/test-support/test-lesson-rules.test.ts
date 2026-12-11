@@ -6,6 +6,7 @@
 //   - §5.44 輪の包含を先頭の頂点 1 点で判定しない
 //   - §5.44 その年の上位領域は effectiveParentId で読む（B191。画面と描画で生の parentId を読むファイルの一覧）
 //   - §5.107 同じ点かを問う比べは samePointAcrossSeam を使う（B352。畳まない比べを呼ぶファイルの一覧）
+//   - §5.44 その年に存在する地物は記録から読み取る（問 2。記録の区間を答える関数・resolveAt を呼ぶファイルの一覧）
 //
 // 設定値と対象の一覧は `scripts/test-lesson-rules.mjs` の 1 か所にある。§5.64 と §5.39 は
 // 既存の違反が多いので、件数をそこの上限と比べる。
@@ -24,6 +25,9 @@ import {
   FIRST_VERTEX_PROBE_NOTE,
   POINT_CONTAINMENT_PREDICATES,
   RAW_PARENT_ID_READ_FILES,
+  RAW_RESOLVE_AT_FILES,
+  RECORD_PRESENCE_READ_FILES,
+  RECORD_PRESENCE_READS,
   SCAN_FIXTURE_FILE_PATTERN,
   SCAN_TEST_FILE_PATTERN,
   SNAPSHOT_FILES,
@@ -622,23 +626,24 @@ describe('§5.44 その年の上位領域は effectiveParentId で読む（B191�
   });
 });
 
-/** 経度の継ぎ目を畳まない座標の比べ（`UNFOLDED_COORDINATE_COMPARES` の名前の関数）の呼び出し。 */
-function findUnfoldedCoordinateCompares(file: string, text: string): Finding[] {
-  const sf = parseSource(file, text);
-  const out: Finding[] = [];
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      UNFOLDED_COORDINATE_COMPARES.includes(node.expression.text)
-    ) {
-      out.push({ file, line: lineOf(sf, node) + 1, text: node.expression.text });
-    }
-    ts.forEachChild(node, visit);
+/** 名前 `names` の関数を、名前のまま呼んでいる所（定義・再輸出・プロパティとしての呼び出しは拾わない）。 */
+function callsTo(names: readonly string[]): (file: string, text: string) => Finding[] {
+  return (file, text) => {
+    const sf = parseSource(file, text);
+    const out: Finding[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && names.includes(node.expression.text)) {
+        out.push({ file, line: lineOf(sf, node) + 1, text: node.expression.text });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    return out;
   };
-  visit(sf);
-  return out;
 }
+
+/** 経度の継ぎ目を畳まない座標の比べ（`UNFOLDED_COORDINATE_COMPARES` の名前の関数）の呼び出し。 */
+const findUnfoldedCoordinateCompares = callsTo(UNFOLDED_COORDINATE_COMPARES);
 
 describe('§5.107 同じ点かを問う比べは samePointAcrossSeam を使う（B352）', () => {
   const finds = (body: string): number => findUnfoldedCoordinateCompares('src/domain/x.ts', body).length;
@@ -669,6 +674,53 @@ describe('§5.107 同じ点かを問う比べは samePointAcrossSeam を使う�
     expect(
       listed.filter((f) => !calling.includes(f)),
       'もう畳まない比べを呼んでいないファイルが一覧に残っている。scripts/test-lesson-rules.mjs の UNFOLDED_COORDINATE_COMPARE_FILES から外す',
+    ).toEqual([]);
+  });
+});
+
+describe('§5.44 その年に存在する地物は、記録から読み取る（問 2）', () => {
+  const isBodyIn =
+    (...roots: readonly string[]) =>
+    (f: string): boolean =>
+      roots.some((r) => f.startsWith(r)) &&
+      !f.includes('/__bughunt__/') &&
+      !/\.test(-d)?\.tsx?$/.test(f) &&
+      !SCAN_FIXTURE_FILE_PATTERN.test(f);
+
+  it('走査の道具が呼び出しを拾い、定義とプロパティの呼び出しを通す', () => {
+    const finds = (body: string): number => callsTo(RECORD_PRESENCE_READS)('src/domain/x.ts', body).length;
+    expect(finds(`const p = featurePresence(hs, id, cal);`)).toBe(1);
+    expect(finds(`const p = presenceOf(series, cal); const q = presenceOf(id);`)).toBe(2);
+    expect(finds(`export function featurePresence(hs: H): I { return []; }`)).toBe(0);
+    expect(finds(`const p = x.presenceOf(series);`)).toBe(0);
+    expect(finds(`const p = existenceIntervals(index, id);`)).toBe(0);
+  });
+
+  it('src の本体で記録の区間を答える関数を呼ぶファイルが、一覧（理由つき）と一致する', () => {
+    const found = scan(isBodyIn('src/'), callsTo(RECORD_PRESENCE_READS));
+    const calling = [...new Set(found.map((f) => f.file))].sort();
+    const listed = Object.keys(RECORD_PRESENCE_READ_FILES).sort();
+    expect(
+      found.filter((f) => !listed.includes(f.file)).map((f) => `${f.file}:${String(f.line)} ${f.text}`),
+      '「その年に存在するか」「存在する区間」は src/domain/hierarchy/existence.ts の existenceIntervals（断面は existingSliceAt）で読む。記録の区間で足りるなら、scripts/test-lesson-rules.mjs の RECORD_PRESENCE_READ_FILES に理由つきで足す（開発ガイド §5.44。問 2）',
+    ).toEqual([]);
+    expect(
+      listed.filter((f) => !calling.includes(f)),
+      'もう記録の区間を答える関数を呼んでいないファイルが一覧に残っている。scripts/test-lesson-rules.mjs の RECORD_PRESENCE_READ_FILES から外す',
+    ).toEqual([]);
+  });
+
+  it('src/ui と src/render の本体で resolveAt を呼ぶファイルが、一覧（理由つき）と一致する', () => {
+    const found = scan(isBodyIn('src/ui/', 'src/render/'), callsTo(['resolveAt']));
+    const calling = [...new Set(found.map((f) => f.file))].sort();
+    const listed = Object.keys(RAW_RESOLVE_AT_FILES).sort();
+    expect(
+      found.filter((f) => !listed.includes(f.file)).map((f) => `${f.file}:${String(f.line)} ${f.text}`),
+      'その年の地物と頂点は src/ui/live-lookup.ts の featuresAt・verticesAt（中核は src/domain/hierarchy/existence.ts の existingSliceAt）で引く。記録の錨そのものを引くなら、scripts/test-lesson-rules.mjs の RAW_RESOLVE_AT_FILES に理由つきで足す（開発ガイド §5.44。問 2）',
+    ).toEqual([]);
+    expect(
+      listed.filter((f) => !calling.includes(f)),
+      'もう resolveAt を呼んでいないファイルが一覧に残っている。scripts/test-lesson-rules.mjs の RAW_RESOLVE_AT_FILES から外す',
     ).toEqual([]);
   });
 });
