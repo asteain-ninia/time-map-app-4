@@ -57,6 +57,7 @@ import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
 import { scrubReferencesToVanished } from './vanished-references';
 import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
+import { returnLandToParents } from '../promotion/return-land';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -1355,6 +1356,10 @@ export interface EditFeatureIntervalOptions {
  * 編集で所属の変わった年に、その上位領域が編集した地物の下（下位領域、またはその下）に居ることになるなら断る
  * （`parentBelowSelf`。B346。`interval-parent-cycle.ts`）。
  *
+ * 編集で、下位領域が前の側の年（その下位領域が編集の後に初めて上位領域の下に居る年より前）に上位領域の下から居なく
+ * なったら、その年の土地を上位領域の直轄領へ返し、下位領域が直轄領だけになる年は上位領域を 1 枚の面に戻す（問 2 の段
+ * Q2-12b。`promotion/return-land.ts`）。
+ *
  * 編集で、上位領域がその年に末端地物なのに下位領域に指される記録ができたら、その上位領域のその年の記録を集約地物 ＋
  * 直轄領に作り替える（問 2 の段 Q2-12a。`leaf-parent-settle.ts`）。作り替えられなければ断る（`parentLeafWithChildren`）。
  *
@@ -1458,7 +1463,12 @@ export function editFeatureInterval(
   // 作り替える**（問 2 の段 Q2-12a。所有者の答え 2026-12-11「国を作り替える」。B252・B253。`leaf-parent-settle.ts`）。
   // 延ばした期間を末端地物にした（B74 の段）後に行う（その期間の形が、上位領域の直轄領を引く材料になる）。輪の判定の後に
   // 行う（輪のある記録で森を組まない）。作り替えられなければ、年と上位領域の名前を言って断る。
-  const leafParents = settleLeafParentsAfterIntervalEdit(histories, settled, calendar, options.avoidIds);
+  // **下位領域が前の側の年に上位領域の下から居なくなったら、その年の土地を上位領域へ返す**（問 2 の段 Q2-12b。
+  // `promotion/return-land.ts`）。下位領域が直轄領だけになる年は、上位領域を 1 枚の面に戻す。開始年を後ろへ動かすのは
+  // 「その年には州を描かなかった」と書き直すことなので、最初から後の年に描いたのと同じ記録にする（原則 3）。後ろの側
+  // （終わりを早める）は今までどおり空いた所を残す。作り替え（Q2-12a）の前に行い、その最後の検査に結果を見せる。
+  const returned = returnLandToParents(histories, settled, calendar, options.avoidIds);
+  const leafParents = settleLeafParentsAfterIntervalEdit(histories, returned, calendar, options.avoidIds);
   if (!leafParents.ok) return leafParents;
   return {
     ok: true,
