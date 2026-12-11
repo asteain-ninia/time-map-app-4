@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../attributes';
+import { featurePresence } from '../affiliation/interval-edit';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { resolveAt } from '../anchor-series';
 import { withAttributes, type Feature } from '../feature';
@@ -296,6 +297,47 @@ describe('開くときに確かめずに当てる修復（autoRepairOnLoad）', 
     const done = autoRepairOnLoad(project, CAL);
     expect(done.project).toBe(project);
     expect(done.createdCount + done.mergedCount).toBe(0);
+  });
+
+  it('下位領域の自分の系列の後の年の錨に、自分の系列を持つ別の地物だけが載っている形も揃え、どちらも記録の年に居続ける', () => {
+    // P の 180 年からの錨に c。c の自分の系列は 100〜180 年に c、180 年からの錨には c が無く g だけ。g は自分の系列を
+    // 100〜180 年に持つ。揃えると、c は P の錨の記録を、g は c の錨の記録を、それぞれ自分の系列の 180 年へ足す。
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const g = leafTile('g', 50, 0, 10, 10);
+    const project: DomainProject = {
+      histories: [
+        {
+          featureId: fid('P'),
+          series: {
+            entries: [
+              { ...entry('P-100', 100, [p.feature], p.vertices), end: timePointYear(180) },
+              entry('P-180', 180, [p.feature, c.feature], [...p.vertices, ...c.vertices]),
+            ],
+          },
+        },
+        {
+          featureId: fid('c'),
+          series: {
+            entries: [
+              { ...entry('c-100', 100, [c.feature], c.vertices), end: timePointYear(180) },
+              entry('c-180', 180, [g.feature], g.vertices),
+            ],
+          },
+        },
+        { featureId: fid('g'), series: { entries: [{ ...entry('g-100', 100, [g.feature], g.vertices), end: timePointYear(180) }] } },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const done = autoRepairOnLoad(project, CAL);
+    expect(done.project).not.toBe(project);
+    const spans = (id: string) =>
+      featurePresence(done.project.histories, fid(id), CAL).map((i) => [i.start.year, i.end?.year ?? null]);
+    expect(spans('c')).toEqual([[100, null]]);
+    expect(spans('g')).toEqual([[100, null]]);
+    expect(detectRecordsOutsideOwnSeries(done.project.histories)).toEqual([]);
+    expect(checkConsistency(done.project, CAL).inconsistencies).toEqual([]);
   });
 
   it('自分の系列を持たない地物が持ち主の居ない歴史にも載っていて、それが変わるなら当てない', () => {

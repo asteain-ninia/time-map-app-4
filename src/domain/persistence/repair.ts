@@ -351,18 +351,8 @@ function mapSnapshotFeatures(
  */
 function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const drop = new Set<FeatureId>(ids);
-  // 消す地物の歴史が重複していれば（壊れたファイル）、起こす写し元は先頭の 1 本だけにする（重複した
-  // 歴史を外す修復と同じく先頭を正とする）。後ろの写しからも起こすと、同じ年に錨が 2 枚できて時間の
-  // 矛盾を新しく作る。後ろの写しはどのみち下で消える。
-  const firstOwned = new Set<FeatureId>();
-  const deduped = project.histories.filter((h) => {
-    if (!drop.has(h.featureId)) return true;
-    if (firstOwned.has(h.featureId)) return false;
-    firstOwned.add(h.featureId);
-    return true;
-  });
   // Drop the histories owned by a removed feature (zombie-history prevention).
-  const histories = deduped
+  const histories = project.histories
     .filter((h) => !drop.has(h.featureId))
     .map((h) => ({
       featureId: h.featureId,
