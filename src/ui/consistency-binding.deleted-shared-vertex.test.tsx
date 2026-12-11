@@ -112,9 +112,10 @@ const cites = (root: DomainRoot, owner: string, year: number, vertex: string): b
     asVertexId(vertex),
   );
 
-// 甲（H, 左）と乙（D, 右）は 0 年から辺 p–d–q を共有する。
-const H = face('H', [['h0', 0, 0], ['q', 10, 0], ['d', 10, 5], ['p', 10, 10], ['h3', 0, 10]]);
-const D = face('D', [['q', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['p', 10, 10], ['d', 10, 5]]);
+// 甲（H, 左）と乙（D, 右）は 0 年から辺 p–d–q を共有する。d は p と q を結ぶ線から外れた角（一直線上の途中の頂点を
+// 削除すると両方から消える。問 22。下の別の describe）。
+const H = face('H', [['h0', 0, 0], ['q', 10, 0], ['d', 11, 5], ['p', 10, 10], ['h3', 0, 10]]);
+const D = face('D', [['q', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['p', 10, 10], ['d', 11, 5]]);
 const D_MOVED = createVertex(asVertexId('d'), { lon: 12, lat: 5 });
 
 describe('片方の面から共有頂点を削除した後で、もう片方がその頂点を動かしても、座標は食い違わない（B204）', () => {

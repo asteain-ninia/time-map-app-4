@@ -63,6 +63,17 @@ export interface FeatureSnapshot {
    * 同じ 1 つの提案の中なので取り消し 1 回で全部戻る。
    */
   readonly edgeInsert?: EdgeInsert;
+  /**
+   * **頂点の削除**（FR-88）のときだけ立つ: 削除した頂点（削除した順）。隣り合う面情報が共有する、境の途中の一直線上の
+   * 頂点なら、共有している全部の面情報からも消す（問 22。`shared-vertex-delete.ts`）。消すのは `applyEditProposal` で、
+   * 同じ 1 つの提案の中なので取り消し 1 回で全部戻る（辺に頂点を足す {@link edgeInsert} と対）。
+   */
+  readonly vertexDelete?: VertexDelete;
+}
+
+/** {@link FeatureSnapshot.vertexDelete} の中身。 */
+export interface VertexDelete {
+  readonly vertexIds: readonly VertexId[];
 }
 
 /** {@link FeatureSnapshot.edgeInsert} の中身。 */
@@ -80,11 +91,13 @@ function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
     deletedFeatureId?: FeatureId;
     sharePair?: { dragged: VertexId; target: VertexId };
     edgeInsert?: EdgeInsert;
+    vertexDelete?: VertexDelete;
   } = { vertices: input.vertices };
   if (input.feature !== undefined) base.feature = input.feature;
   if (input.deletedFeatureId !== undefined) base.deletedFeatureId = input.deletedFeatureId;
   if (input.sharePair !== undefined) base.sharePair = input.sharePair;
   if (input.edgeInsert !== undefined) base.edgeInsert = input.edgeInsert;
+  if (input.vertexDelete !== undefined) base.vertexDelete = input.vertexDelete;
   return base;
 }
 
@@ -101,6 +114,8 @@ interface BuildSnapshotInput {
   readonly sharePair?: { readonly dragged: VertexId; readonly target: VertexId } | undefined;
   /** 辺に頂点を足した編集の、辺の両端と足した頂点（{@link FeatureSnapshot.edgeInsert}）。 */
   readonly edgeInsert?: EdgeInsert | undefined;
+  /** 頂点の削除で削除した頂点（{@link FeatureSnapshot.vertexDelete}）。 */
+  readonly vertexDelete?: VertexDelete | undefined;
 }
 
 // --- snap → share-pair decision at release (受け入れ基準12) -------------------

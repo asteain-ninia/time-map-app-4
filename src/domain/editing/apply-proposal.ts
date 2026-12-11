@@ -138,6 +138,7 @@ import {
 import { deriveAnchorId } from '../anchor-id';
 import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
+import { dropSharedCollinearVertices, planSharedCollinearDelete } from './shared-vertex-delete';
 
 export { deriveAnchorId };
 
@@ -2905,6 +2906,21 @@ export function applyEditProposal(
       movedVertices,
       anchorTime,
       calendar,
+    );
+  }
+  // **頂点の削除で、隣の面情報と共有する境の途中の一直線上の頂点を、共有している全部の面情報から消す**（問 22。所有者の
+  // 答え 2026-12-11）。片方からだけ消すと、もう片方の頂点が削除した側の辺の途中に乗る（T 字）。辺に頂点を足す上の 1 本と
+  // 対で、T の時点の錨と後ろの錨から消す（`shared-vertex-delete.ts`）。どれを消すかは確定の前の記録の T の断面で決める。
+  if (snapshot.vertexDelete !== undefined) {
+    const shared = planSharedCollinearDelete(
+      root.histories,
+      featureId,
+      snapshot.vertexDelete.vertexIds,
+      anchorTime,
+      calendar,
+    );
+    histories = dropSharedCollinearVertices(root.histories, histories, shared, anchorTime, calendar, (snap, owner) =>
+      anchorFor(snap.features, snap.vertices, owner, anchorTime),
     );
   }
   if (snapshot.deletedFeatureId !== undefined) {

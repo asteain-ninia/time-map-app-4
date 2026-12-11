@@ -211,7 +211,7 @@ export function buildVertexDeletePlan(
   if (orderedTargets.length === 0) return null; // nothing on this feature is selected.
 
   let current: Feature = feature0;
-  let anyDeleted = false;
+  const deleted: VertexId[] = [];
   for (const vertexId of orderedTargets) {
     // The ring is resolved against the EVOLVING feature (a chained delete may have
     // reorganized the ring set). exactOptionalPropertyTypes: only set `ringId` when
@@ -223,7 +223,7 @@ export function buildVertexDeletePlan(
         : { feature: current, vertexId, ringId },
     );
     if (result === undefined) continue; // stale / aggregate for this step → skip.
-    anyDeleted = true;
+    deleted.push(vertexId);
     if (result.kind === 'delete-feature') {
       // Below threshold: the feature is gone; remaining deletes are moot. This is a
       // TIME-SLICE removal (deletedFeatureId snapshot) — NOT an all-anchor delete —
@@ -237,7 +237,7 @@ export function buildVertexDeletePlan(
     current = result.feature; // carry the survived feature forward.
   }
 
-  if (!anyDeleted) return null; // every step was a no-op → no command (教訓 5.24).
+  if (deleted.length === 0) return null; // every step was a no-op → no command (教訓 5.24).
 
   // The feature survived every delete. Build ONE snapshot from the FINAL feature; no
   // vertex bodies move (a delete only removes id references), so `vertices: []`.
@@ -246,10 +246,12 @@ export function buildVertexDeletePlan(
   // vertices survive on the final feature — the caller clears the vertex selection
   // (keeping the feature active). makeCommand reports deletion at feature-history
   // level only, so reresolve cannot prune the deleted vertex ids on its own.
+  // 削除した頂点を添える。隣の面情報と共有する境の途中の一直線上の頂点なら、確定が共有している全部の面情報から
+  // 消す（問 22。`domain/editing/shared-vertex-delete.ts`）。
   return {
     kind: 'survive',
     featureId: current.id,
-    snapshot: buildSnapshot({ feature: current, vertices: [] }),
+    snapshot: buildSnapshot({ feature: current, vertices: [], vertexDelete: { vertexIds: deleted } }),
   };
 }
 
