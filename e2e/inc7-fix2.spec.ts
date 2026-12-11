@@ -418,7 +418,13 @@ test.describe('A-4 — 年をまたぐ所属の食い違いは、保存を止め
       // 作れない（画面でまだ作れる下位領域を持つ末端地物（B252）は別の形で、保存の前の確認が聞かない。B256）。
       await loadSyntheticNested(page, 2, [1000], { parentStartsAt: 900 });
       await enterEditMode(page);
+      // 900 年は下位領域が 1 つも居ないので、連邦はその年に存在しないと読む（問 2 の段 Q2-1）。一覧に行が出ない。
       await jumpToYear(page, 900);
+      await page.getByTestId('sidebar-tab-list').click();
+      await page.getByTestId('unified-list-filter').fill(PARENT_NAME);
+      await expect(page.getByTestId(`feature-list-item-${PARENT_ID}`)).toHaveCount(0);
+      // 記録は残っている: 下位領域が居る 1000 年には行が出る。
+      await jumpToYear(page, 1000);
       await revealRow(page, PARENT_NAME, PARENT_ID);
 
       // Ctrl+S → 止めずに聞く板。理由は名前と年で言い、次に開いたときに何をするかも言う。
