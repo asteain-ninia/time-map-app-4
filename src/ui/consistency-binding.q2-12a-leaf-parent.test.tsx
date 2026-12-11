@@ -23,16 +23,17 @@ import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { checkConsistency, checkHierarchyOverTime } from '../domain/persistence/consistency';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
-import { manifestToProject, serialize, type FeatureHistory } from '../domain/persistence/serialize';
+import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import { createVertex, type Vertex } from '../domain/vertex';
+import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import {
   createLiveAddBinding,
   createLiveAffiliationBinding,
   createLiveIntervalBinding,
+  createLiveShapeEditBinding,
   previewAnchorIntervalForRoot,
   type DomainRoot,
 } from './consistency-binding';
@@ -44,6 +45,7 @@ import {
   type AnchorIntervalEditIntent,
 } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';
+import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -137,7 +139,7 @@ function commitInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): Dom
     throw new Error(`確定しなかった: ${started.result.status} ${JSON.stringify((started.result as { message?: string }).message ?? '')}`);
   }
   const preview = previewAnchorIntervalForRoot(root, intent);
-  expect(preview.ok).toBe(true);
+  expect(preview.ok && projectsEqual(preview.finalState, started.result.state)).toBe(true);
   return started.result.state;
 }
 
@@ -232,18 +234,27 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
 
   it('B252 の例 1: 上位領域の、集約地物に変わった年の歴史の錨を削除しても、上位領域が下位領域を持つ末端地物にならない', () => {
     const moved = reparent(tiles(['A', 'B', 'C']), 'A', 'B', 1500);
-    const after = commitInterval(moved, buildDeleteAnchorIntent(fid('B'), anchorIdOf(moved, 'B', 1500)));
-    // 作り替えると、消す前と同じ姿に戻る（違うのは、作り直した直轄領の外周の id だけ）。
-    const look = lookAt(after, 'B', 1600);
-    expect(look.kind).toBe(FEATURE_KIND.Aggregate);
-    expect(look.children).toEqual(['A']);
-    expect(look.directDomains).toEqual([String(directDomainOf(moved, 'B', 1600))]);
-    const shapeOf = (root: DomainRoot, id: FeatureId) =>
-      featuresAt(root, Y(1600))
-        .filter((f) => f.id === id && f.kind === FEATURE_KIND.Leaf)
-        .map((f) => (f.kind === FEATURE_KIND.Leaf ? f.shape.rings.map((r) => r.vertexIds) : []));
-    const dd = directDomainOf(moved, 'B', 1600);
-    expect(shapeOf(after, dd)).toEqual(shapeOf(moved, dd));
+    const started = startInterval(moved, buildDeleteAnchorIntent(fid('B'), anchorIdOf(moved, 'B', 1500)));
+    // その年の B を集約地物に戻すと消す前と同じ記録になるので、「消しても記録が変わらない」で断る。
+    expect(started.ok).toBe(false);
+    if (started.ok) return;
+    expect(started.reason.code).toBe('deleteChangesNothing');
+  });
+
+  it('上位領域の歴史の錨を削除する・開始年を後ろへ動かしても、その期間に直した直轄領の形は残る', () => {
+    let root = reparent(tiles(['A', 'B', 'C']), 'A', 'B', 1500);
+    const dd = directDomainOf(root, 'B', 1600);
+    // 1700 年に、B の直轄領の右下の頂点（C と共有）を動かす。
+    root = moveVertex(root, dd, 'v-B-1', { lon: 21, lat: 0 }, 1700);
+    expect(vertexAt(root, dd, 'v-B-1', 1800)).toEqual({ lon: 21, lat: 0 });
+    const deleted = startInterval(root, buildDeleteAnchorIntent(fid('B'), anchorIdOf(root, 'B', 1500)));
+    expect(deleted.ok ? 'committed' : deleted.reason.code).toBe('deleteChangesNothing');
+    const after = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2000)));
+    expect(vertexAt(after, dd, 'v-B-1', 1800)).toEqual({ lon: 21, lat: 0 });
+    expect(vertexAt(after, dd, 'v-B-1', 1600)).toEqual({ lon: 20, lat: 0 });
+    // 直轄領の記録は作り直さない（歴史の錨も増えない）。
+    expect(after.histories.find((h) => h.featureId === dd)).toBe(root.histories.find((h) => h.featureId === dd));
+    expect(lookAt(after, 'B', 1800).kind).toBe(FEATURE_KIND.Aggregate);
     expect(complaints(after)).toEqual([]);
   });
 
@@ -306,5 +317,76 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
     root = reparent(root, 'F', 'C', 1500);
     expect(complaints(root)).toEqual([]);
   });
+
+  describe('B252 の例 3: 存続期間を延ばしてできた 1 枚の面の期間', () => {
+    /** 0 年から州 a・b を下位領域に持つ集約地物 F の開始年を、-100 年へ動かした記録（-100〜0 年は 1 枚の面）。 */
+    function widened(): DomainRoot {
+      const a = leafTile('a', 0, 0, 10, 10, 'F');
+      const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
+      const root = shell([
+        hist('F', 0, [aggregate('F', ['a', 'b'])], []),
+        hist('a', 0, [a.feature], a.vertices),
+        hist('b', 0, [b.feature], b.vertices),
+      ]);
+      const after = commitInterval(root, buildChangeStartIntent(fid('F'), anchorIdOf(root, 'F', 0), Y(-100)));
+      expect(lookAt(after, 'F', -50).kind).toBe(FEATURE_KIND.Leaf);
+      return after;
+    }
+
+    it('0 年からの集約地物の歴史の錨を削除すると、記録が変わらないので断る', () => {
+      const root = widened();
+      const started = startInterval(root, buildDeleteAnchorIntent(fid('F'), anchorIdOf(root, 'F', 0)));
+      expect(started.ok ? 'committed' : started.reason.code).toBe('deleteChangesNothing');
+    });
+
+    it('0 年からの集約地物の歴史の錨の開始年を後ろへ動かしても、下位領域の居る年は集約地物のまま（直轄領は要らない）', () => {
+      const root = widened();
+      const after = commitInterval(root, buildChangeStartIntent(fid('F'), anchorIdOf(root, 'F', 0), Y(50)));
+      const look = lookAt(after, 'F', 20);
+      expect(look.kind).toBe(FEATURE_KIND.Aggregate);
+      expect(look.children).toEqual(['a', 'b']);
+      expect(look.directDomains).toEqual([]);
+      expect(complaints(after)).toEqual([]);
+    });
+
+    it('1 枚の面の歴史の錨の開始年を、下位領域の居る年へ動かしても、その年は集約地物のまま', () => {
+      const root = widened();
+      const after = commitInterval(root, buildChangeStartIntent(fid('F'), anchorIdOf(root, 'F', -100), Y(50)));
+      const look = lookAt(after, 'F', 80);
+      expect(look.kind).toBe(FEATURE_KIND.Aggregate);
+      expect(look.children).toEqual(['a', 'b']);
+      expect(complaints(after)).toEqual([]);
+    });
+  });
+
+  it('B252 の続き（所属が輪になる手順）: 上位領域の歴史の錨を削除しても 1 枚の面のまま下位領域を持たないので、その後の所属変更で輪にならない', () => {
+    // 2000 年に H を G の下へ移す → G の 2000 年の歴史の錨を削除する（直す前は 1 枚の面の G の下に H が残った）
+    // → 1000 年に G を H の下へ移す。
+    let root = reparent(tiles(['G', 'H']), 'H', 'G', 2000);
+    const deleted = startInterval(root, buildDeleteAnchorIntent(fid('G'), anchorIdOf(root, 'G', 2000)));
+    expect(deleted.ok ? 'committed' : deleted.reason.code).toBe('deleteChangesNothing');
+    root = reparent(root, 'G', 'H', 1000);
+    expect(checkConsistency(root, calendar).inconsistencies.filter((i) => i.detail === 'cycle')).toEqual([]);
+  });
 });
 
+/** `year` 年に、地物 `id` の頂点 `vertexId` を `to` へ動かす（形を変える編集の束ね。板が出たら失敗）。 */
+function moveVertex(root: DomainRoot, id: FeatureId, vertexId: string, to: { lon: number; lat: number }, year: number): DomainRoot {
+  const at = Y(year);
+  const target = featuresAt(root, at).find((f) => f.id === id);
+  if (target === undefined) throw new Error(`${String(year)} 年に ${String(id)} が居ない`);
+  const moved = createVertex(asVertexId(vertexId), to);
+  const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.Edit).startProcess(
+    createEditProposal(id, at, { feature: target, vertices: [moved] }),
+  );
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`形の編集が確定しなかった: ${result.status}`);
+  return result.state;
+}
+
+/** `year` 年の地物 `id` の記録が引く頂点 `vertexId` の位置（`id` の自分の系列の、その年に効く歴史の錨から）。 */
+function vertexAt(root: DomainRoot, id: FeatureId, vertexId: string, year: number): { lon: number; lat: number } | undefined {
+  const own = root.histories.find((h) => h.featureId === id);
+  const entry = [...(own?.series.entries ?? [])].reverse().find((e) => e.start.year <= year);
+  const c = entry === undefined ? undefined : getVertex(entry.anchor.snapshot.vertices, asVertexId(vertexId))?.coordinate;
+  return c === undefined ? undefined : { lon: c.lon, lat: c.lat };
+}

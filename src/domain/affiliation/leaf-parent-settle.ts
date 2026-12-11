@@ -14,7 +14,9 @@
 // **作り替え**は、所属変更・合体（結合）・分割・穴あけ・読み込みの修復・面の追加の後始末と同じ 1 本
 // （`promotion/materialize-over-time.ts` の `tryMaterializeDirectDomainOverTime`。教訓 §5.44）。直轄領は、その期間の上位領域の
 // 形から下位領域を引いた残りで、上位領域が編集の前から持っていた直轄領があれば使い回す（B219。所有者の裁定 2026-11-03
-// 「直轄領を 1 つに保つ」）。
+// 「直轄領を 1 つに保つ」）。ただし、その直轄領が編集の前も後もその年に記録を持つ（上位領域の歴史の錨を削除した・開始年を
+// 後ろへ動かした）なら、直轄領の記録は作り直さず、上位領域だけを集約地物に戻す（`promoteParentWithin`。利用者が直した
+// 直轄領の形を消さない）。
 //
 // **作り替えるのは、この編集で新しくできた形だけ**（編集の前後で「末端地物の記録が下位領域に指される区間」を比べ、増えた
 // 上位領域の、増えた区間に重なる錨だけ）。編集の前からこの形を持つ記録（読み込みで「そのまま残す」を選んだファイル。
@@ -28,15 +30,33 @@
 //
 // 純粋。
 
-import { featureDisplayName, FEATURE_KIND, type Feature } from '../feature';
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import type { AnchorEntry } from '../anchor-series';
+import {
+  featureDisplayName,
+  FEATURE_KIND,
+  isDirectDomainLeaf,
+  pruneVertexStore,
+  type Feature,
+  type LeafFeature,
+} from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
-import { directDomainToReuse, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import { promoteFeature } from '../promotion/promote';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { effectiveEnd, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from './interval-edit';
+import {
+  effectiveEnd,
+  insideAny,
+  intersectIntervals,
+  mergeIntervals,
+  subtractIntervals,
+  syncAggregateChildIds,
+  type TimeInterval,
+} from './interval-edit';
 
 /** {@link settleLeafParentsAfterIntervalEdit} の結果。 */
 export type LeafParentSettleResult =
@@ -136,6 +156,65 @@ function newlyLeafWithChildren(
   return out;
 }
 
+/** 直轄領 `ddId`（自分の系列を持つ）が、`parentId` の直轄領として記録を持つ区間。 */
+function directDomainIntervals(
+  histories: readonly FeatureHistory[],
+  ddId: FeatureId,
+  parentId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const own = histories.find((h) => h.featureId === ddId);
+  if (own === undefined) return [];
+  const out: TimeInterval[] = [];
+  own.series.entries.forEach((entry, i) => {
+    if (!entry.anchor.snapshot.features.some((f) => f.id === ddId && isDirectDomainLeaf(f) && f.parentId === parentId)) return;
+    const end = effectiveEnd(own.series.entries, i, calendar);
+    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
+    out.push({ start: entry.start, end });
+  });
+  return mergeIntervals(out, calendar);
+}
+
+/**
+ * 上位領域 `parentId` の、区間 `kept` の中の末端地物の記録を、集約地物の記録にする（区間の端で割る）。下位領域の一覧は、
+ * 年ごとの実際の所属に揃える（`syncAggregateChildIds`。下位領域の出入りする年で割る）。直轄領の記録はそのまま使う。
+ *
+ * 上位領域の、集約地物に変わった年の歴史の錨を削除する・その開始年を後ろへ動かすと、前の末端地物の記録が、直轄領が記録を
+ * 持つ年を覆う。その年の直轄領は、上位領域が集約地物になったときに作られ、その後に利用者が形を直していることもある（隣の
+ * 面を足して削られた・頂点を動かした）。作り替えの 1 本で直轄領を作り直すと、延びてきた末端地物の形から引き直すので、
+ * その直しが消える。最初から上位領域が集約地物だったのと同じ記録（原則 3）は、直轄領の記録を残し、上位領域だけを
+ * 集約地物にした形である。
+ */
+function promoteParentWithin(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  kept: readonly TimeInterval[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const index = histories.findIndex((h) => h.featureId === parentId);
+  const own = index >= 0 ? histories[index] : undefined;
+  if (own === undefined) return histories;
+  const isLeafHere = (entry: AnchorEntry): boolean =>
+    entry.anchor.snapshot.features.some((f) => f.id === parentId && f.kind === FEATURE_KIND.Leaf);
+  const times = kept.flatMap((iv) => (iv.end === null ? [iv.start] : [iv.start, iv.end]));
+  const split = splitHistoryAt(own, times, calendar, isLeafHere);
+  let changed = false;
+  const entries = split.series.entries.map((entry) => {
+    const self = entry.anchor.snapshot.features.find((f): f is LeafFeature => f.id === parentId && f.kind === FEATURE_KIND.Leaf);
+    if (self === undefined || !insideAny(entry.start, kept, calendar)) return entry;
+    changed = true;
+    const features = entry.anchor.snapshot.features.map((f) => (f.id === parentId ? promoteFeature(self, []) : f));
+    return {
+      anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, pruneVertexStore(entry.anchor.snapshot.vertices, features))),
+      start: entry.start,
+      end: entry.end,
+    };
+  });
+  if (!changed) return histories;
+  const next = histories.map((h, i) => (i === index ? { featureId: parentId, series: { entries } } : h));
+  return syncAggregateChildIds(next, [parentId], calendar);
+}
+
 /** `at` の年に効いている `featureId` の記録（自分の系列から引く）。 */
 function recordAt(
   histories: readonly FeatureHistory[],
@@ -178,8 +257,24 @@ export function settleLeafParentsAfterIntervalEdit(
   let histories = after;
   for (const [parentId, within] of fresh) {
     const reused = directDomainToReuse(before, parentId, NO_FEATURE_IDS)?.featureId;
+    // 直轄領が編集の前も後も記録を持つ年は、上位領域だけを集約地物へ戻す（直轄領の記録を作り直さない）。
+    const kept =
+      reused === undefined
+        ? []
+        : intersectIntervals(
+            within,
+            intersectIntervals(
+              directDomainIntervals(before, reused, parentId, calendar),
+              directDomainIntervals(histories, reused, parentId, calendar),
+              calendar,
+            ),
+            calendar,
+          );
+    if (kept.length > 0) histories = promoteParentWithin(histories, parentId, kept, calendar);
+    const rest = subtractIntervals(within, kept, calendar);
+    if (rest.length === 0) continue;
     const result = tryMaterializeDirectDomainOverTime({ histories }, parentId, calendar, {
-      within,
+      within: rest,
       ...(avoidIds === undefined ? {} : { avoidIds }),
       historiesBefore: before,
       ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),
