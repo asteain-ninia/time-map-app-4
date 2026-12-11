@@ -344,6 +344,14 @@ export const PROPERTY_STRINGS = {
    */
   intervalParentBelowSelf: (year: string, name: string): string =>
     `${year}に、この地物が「${name}」の下位領域になり、「${name}」もこの地物の下に入ることになります。先に所属変更で、どちらかの所属を変えてください。`,
+  /**
+   * 同じく、存続期間を直せない理由: 編集で、1 枚の面の年の上位領域が下位領域を持つことになり、その年の上位領域を「下位領域
+   * ＋ 直轄領」を束ねる集約地物に作り替えられない（問 2 の段 Q2-12a。`domain/affiliation/leaf-parent-settle.ts`）。形が
+   * 解けないときと、直轄領だけを上位領域が 1 枚の面の年へ延ばしたとき。`year` は作り替えられない最初の年、`name` はその年の
+   * 上位領域の名前。
+   */
+  intervalParentLeafWithChildren: (year: string, name: string): string =>
+    `${year}の「${name}」は 1 枚の面のまま下位領域を持つことになり、その年の「${name}」を、下位領域と直轄領を束ねる地物に作り替えられません。`,
   intervalRestored: (count: number, names: string, year: string): string =>
     names === ''
       ? `存続期間を変えました。下位領域 ${String(count)} 件は、${year}からこの上位領域の下へ戻りました。`

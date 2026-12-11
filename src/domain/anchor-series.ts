@@ -177,6 +177,17 @@ export type RejectReason =
       readonly at: TimePoint;
       readonly parentId: FeatureId;
       readonly parentName: string;
+    }
+  /**
+   * 存続期間の編集で、上位領域（`parentId`）が、その年に末端地物（1 枚の面）なのに下位領域に指されることになり、その年の
+   * 上位領域を集約地物 ＋ 直轄領に作り替えられない（問 2 の段 Q2-12a。`affiliation/leaf-parent-settle.ts`）。形が解けない
+   * ときと、上位領域を指すのが直轄領だけのとき。`at` は作り替えられない最初の年、`parentName` はその年の上位領域の表示名。
+   */
+  | {
+      readonly code: 'parentLeafWithChildren';
+      readonly at: TimePoint;
+      readonly parentId: FeatureId;
+      readonly parentName: string;
     };
 
 /** Outcome of a mutating operation: a new series, or a rejection reason. */

@@ -70,8 +70,14 @@ import {
   type DirectDomainMintPorts,
 } from './promote';
 
+/**
+ * 作り替えが読むプロジェクトの部分（記録と、採番で避ける吸着の書き置き）。存続期間の編集は記録だけを持つので、
+ * プロジェクトの全体でなくこれを受け取る（返すのは渡したものと同じ型）。
+ */
+export type HistoriesHolder = Pick<DomainProject, 'histories' | 'snapMarks'>;
+
 /** プロジェクトのどこかにある地物・頂点・輪の id を全部（採番で避ける）。 */
-export function collectRawIds(project: Pick<DomainProject, 'histories' | 'snapMarks'>): Set<string> {
+export function collectRawIds(project: HistoriesHolder): Set<string> {
   const ids = new Set<string>();
   for (const history of project.histories) {
     ids.add(idToString(history.featureId));
@@ -188,7 +194,7 @@ export function splitHistoryAt(
  * `targetId` の子孫（どこかの錨で `targetId` を上位領域と書く地物と、そのまた下位領域、…）の id。
  * 年を問わず全部の錨から集める（候補の年を拾うため。その年に本当に子孫かは `directChildrenAt` が見る）。
  */
-function descendantIdsEver(project: DomainProject, targetId: FeatureId): ReadonlySet<FeatureId> {
+function descendantIdsEver(project: HistoriesHolder, targetId: FeatureId): ReadonlySet<FeatureId> {
   const out = new Set<FeatureId>();
   let grew = true;
   while (grew) {
@@ -216,7 +222,7 @@ function descendantIdsEver(project: DomainProject, targetId: FeatureId): Readonl
  * （`childShapeKey`）が同じ年では直轄領を割らないので、錨は増えない。GPT の審査 2026-11-08 の 1）。
  */
 function childBoundaryCandidates(
-  project: DomainProject,
+  project: HistoriesHolder,
   targetId: FeatureId,
   calendar: Calendar,
 ): TimePoint[] {
@@ -260,7 +266,7 @@ interface ChildrenAt {
 }
 
 function directChildrenAt(
-  project: DomainProject,
+  project: HistoriesHolder,
   targetId: FeatureId,
   excludeId: FeatureId | undefined,
   atTime: TimePoint,
@@ -307,15 +313,15 @@ function childShapeKey(targetId: FeatureId, children: ChildrenAt): string {
  * （{@link materializeDirectDomainOverTime} の主ループ）。`forced` は、直轄領の要る・要らないが片の途中で
  * 変わるとき（子が親を覆い尽くすようになる年）に、集約地物の子の並びを揃えるために割る年。純粋。
  */
-function splitLeafAtChildSetChanges(
-  project: DomainProject,
+function splitLeafAtChildSetChanges<P extends HistoriesHolder>(
+  project: P,
   targetId: FeatureId,
   excludeId: FeatureId | undefined,
   candidates: readonly TimePoint[],
   forced: readonly TimePoint[],
   calendar: Calendar,
   inScope: (entry: AnchorEntry) => boolean,
-): DomainProject {
+): P {
   const boundaries: TimePoint[] = [...forced];
   // 比べるのは「`targetId` を上位領域と書いている地物」の集合。親の居ない年（親より前から居る子。修復の入力）でも
   // 子を数え、親が現れる年を集合の変化と読み違えない（GPT の審査）。
@@ -486,6 +492,13 @@ export interface MaterializeOverTimeOptions {
    */
   readonly notBefore?: TimePoint;
   /**
+   * **この区間に重なる錨だけを作り替える**（割るのも、この区間に重なる錨だけ）。存続期間の編集が、その編集で新しく「下位領域を
+   * 持つ末端」になった区間を渡す（問 2 の段 Q2-12a。`affiliation/leaf-parent-settle.ts`）。同じ上位領域が編集の前から別の年に
+   * この形を持っていても（読み込みで「そのまま残す」を選んだファイル）、その年は今回の編集では触らない。割るかどうかは錨の
+   * 書かれた終わりで見る（次の錨の始まりで先に終わる錨も割る候補に入るが、割られるのは子の集合が変わる年だけ）。
+   */
+  readonly within?: readonly TimeInterval[];
+  /**
    * **採番で避ける id を足す**（渡した記録の id に加えて避ける）。所属変更の確定が、**編集の前の** 全部の id
    * （`collectRawIds`）を渡す。確定は、空になった上位領域を消した後の記録を渡してくるので、渡された記録だけを
    * 避けると、同じ確定で消えた地物の id を新しい直轄領・頂点・輪に振りうる（1 つの操作の前後で、同じ id が別の
@@ -528,8 +541,8 @@ export interface DirectDomainOverTimeFailure {
 }
 
 /** {@link tryMaterializeDirectDomainOverTime} の結果。 */
-export type MaterializeOverTimeResult =
-  | { readonly kind: 'materialized'; readonly project: DomainProject }
+export type MaterializeOverTimeResult<P extends HistoriesHolder = DomainProject> =
+  | { readonly kind: 'materialized'; readonly project: P }
   /** 子を持つ末端の錨が 1 つも無い（することが無い）。 */
   | { readonly kind: 'no-children' }
   /** 形が解けない・面積が保てない錨があった（何も書き換えていない）。 */
@@ -541,12 +554,12 @@ export type MaterializeOverTimeResult =
  * 子を持つ末端の錨が無ければ、または形が解けない・面積が保てない錨が 1 つでもあれば、入力を **そのまま**
  * 返す。純粋。
  */
-export function materializeDirectDomainOverTime(
-  input: DomainProject,
+export function materializeDirectDomainOverTime<P extends HistoriesHolder>(
+  input: P,
   targetId: FeatureId,
   calendar: Calendar,
   options: MaterializeOverTimeOptions = {},
-): DomainProject {
+): P {
   const result = tryMaterializeDirectDomainOverTime(input, targetId, calendar, options);
   return result.kind === 'materialized' ? result.project : input;
 }
@@ -555,12 +568,12 @@ export function materializeDirectDomainOverTime(
  * {@link materializeDirectDomainOverTime} と同じ 1 本で、作り替えられなかったときに **どの年のどの段で**
  * 止まったかを返す（所属変更の確定が、断る文に年と地物の名前を入れるのに使う）。
  */
-export function tryMaterializeDirectDomainOverTime(
-  input: DomainProject,
+export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
+  input: P,
   targetId: FeatureId,
   calendar: Calendar,
   options: MaterializeOverTimeOptions = {},
-): MaterializeOverTimeResult {
+): MaterializeOverTimeResult<P> {
   return materializeWithForcedSplits(input, targetId, calendar, options, []);
 }
 
@@ -585,13 +598,13 @@ interface BuiltInterval {
  * 片の途中で変わるときだけ、その年を足してやり直す。足す年は入力の候補の年から取る有限個で、既に足した年では
  * やり直さないので、必ず止まる）。
  */
-function materializeWithForcedSplits(
-  input: DomainProject,
+function materializeWithForcedSplits<P extends HistoriesHolder>(
+  input: P,
   targetId: FeatureId,
   calendar: Calendar,
   options: MaterializeOverTimeOptions,
   forced: readonly TimePoint[],
-): MaterializeOverTimeResult {
+): MaterializeOverTimeResult<P> {
   // 使い回すのは、使い回してよい系列だけ（`staysDirectDomainOf`）。
   // 名指しされた系列も、渡した記録でもう一度確かめる。
   const reuseId = options.reuseDirectDomainId;
@@ -647,8 +660,14 @@ function materializeWithForcedSplits(
   const candidates = childBoundaryCandidates(input, targetId, calendar);
   const subCandidates = sortUniqueTimes([...candidates, ...reusedChangeStarts], calendar);
   const notBefore = options.notBefore;
+  const within = options.within;
+  const overlapsWithin = (start: TimePoint, end: TimePoint | null): boolean =>
+    within === undefined ||
+    within.some(
+      (iv) => (end === null || compare(iv.start, end, calendar) < 0) && (iv.end === null || compare(start, iv.end, calendar) < 0),
+    );
   const inScope = (entry: AnchorEntry): boolean =>
-    notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0;
+    (notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0) && overlapsWithin(entry.start, entry.end);
   const project = splitLeafAtChildSetChanges(input, targetId, reusedId, candidates, forced, calendar, inScope);
 
   const mint = deterministicMint(project, options.avoidIds);
@@ -693,6 +712,7 @@ function materializeWithForcedSplits(
       if (!inScope(entry)) continue; // 触らない年の錨。
 
       const entryEnd = entryEffectiveEnd(history.series.entries, ei, calendar);
+      if (!overlapsWithin(entry.start, entryEnd)) continue; // 触らない年の錨（実際に効く区間で見る）。
       const first = directChildrenAt(project, targetId, reusedId, entry.start, calendar);
       if (first.childIds.length === 0) continue; // この錨では子を持たない。
 
@@ -722,7 +742,7 @@ function materializeWithForcedSplits(
         const failed = (
           stage: DirectDomainOverTimeFailure['stage'],
           recorded: LeafFeature = here,
-        ): MaterializeOverTimeResult => {
+        ): MaterializeOverTimeResult<P> => {
           const contact = stageMayComeFromMidEdge(stage)
             ? findMidEdgeContact(recorded, forest, childIds, store)
             : undefined;
