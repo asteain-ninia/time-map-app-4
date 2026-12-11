@@ -6,7 +6,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import type { AnchorEntry } from '../anchor-series';
-import { FEATURE_KIND, withAggregateChildIds, withParentId, type Feature } from '../feature';
+import { FEATURE_KIND, withAggregateChildIds, withVanishedParentDetached, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 
@@ -25,26 +25,31 @@ export function featureIdsInAnyAnchor(histories: readonly FeatureHistory[]): Rea
 }
 
 /**
- * 消えた地物への参照を、残る地物から両方向とも外す（教訓 5.21）。消えた地物を指す親を外し、
- * 集約地物の下位領域の一覧からも消えた地物を外す。変わらない地物はそのまま返す。純粋。
+ * 消えた地物 `removed` への参照を、1 つの地物から両方向とも外す（教訓 5.21）。消えた地物を指す親を外し（直轄領なら
+ * 直轄領の印も外す。B349。{@link withVanishedParentDetached}）、集約地物の下位領域の一覧からも消えた地物を外す。
+ * 変わらなければ同じ参照を返す。全部の年からの削除の掃除（`deletion/sweep.ts`）と {@link scrubReferences} が通る
+ * 1 本（教訓 §5.44）。純粋。
  */
+export function scrubFeatureReferences(feature: Feature, removed: ReadonlySet<FeatureId>): Feature {
+  let next = feature;
+  if (next.parentId !== undefined && removed.has(next.parentId)) {
+    next = withVanishedParentDetached(next);
+  }
+  if (next.kind === FEATURE_KIND.Aggregate) {
+    const kept = next.childIds.filter((cid) => !removed.has(cid));
+    if (kept.length !== next.childIds.length) {
+      next = withAggregateChildIds(next, kept);
+    }
+  }
+  return next;
+}
+
+/** 消えた地物への参照を、残る地物から両方向とも外す（{@link scrubFeatureReferences}）。純粋。 */
 export function scrubReferences(
   features: readonly Feature[],
   removed: ReadonlySet<FeatureId>,
 ): Feature[] {
-  return features.map((f) => {
-    let next = f;
-    if (next.parentId !== undefined && removed.has(next.parentId)) {
-      next = withParentId(next, undefined);
-    }
-    if (next.kind === FEATURE_KIND.Aggregate) {
-      const kept = next.childIds.filter((cid) => !removed.has(cid));
-      if (kept.length !== next.childIds.length) {
-        next = withAggregateChildIds(next, kept);
-      }
-    }
-    return next;
-  });
+  return features.map((f) => scrubFeatureReferences(f, removed));
 }
 
 /** 入れ替わった（または無くなった）系列に載っていて、入れ替わった後の系列には載っていない地物。 */

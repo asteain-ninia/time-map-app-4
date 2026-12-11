@@ -474,6 +474,21 @@ export function withParentId<F extends Feature>(
 }
 
 /**
+ * **上位領域がどの年からも無くなったので、所属を外す**（全部の年からの削除の掃除と、確定の後に消えた地物への参照を外す
+ * 掃除が通る 1 本。`affiliation/vanished-references.ts` の `scrubFeatureReferences`）。最上位にしたうえで、
+ * **直轄領の印も外す**（B349。所有者の答え 2026-12-11「直轄領の印を外し、ふつうの最上位の地物として残す。下位領域と
+ * 同じ扱い」）。直轄領は上位領域の「元の形 − 下位領域の和」なので、上位領域が無くなればもう直轄領ではない。
+ * 上位領域がその年に居ないだけの記録（読む側が最上位と読む。B191）には使わない。
+ */
+export function withVanishedParentDetached<F extends Feature>(feature: F): F {
+  const next: Record<string, unknown> = { ...feature };
+  delete next['parentId'];
+  delete next['topLevelByUser'];
+  delete next['directDomain'];
+  return next as F;
+}
+
+/**
  * **利用者が所属変更で選んだ所属**を書き換える（所属変更の確定と、その後の記録への引き継ぎ
  * `applyParentCarry` の 2 か所だけが使う）。`undefined`（「最上位へ」）なら最上位にしたうえで
  * {@link FeatureCommon.topLevelByUser} の印を立てる。上位領域を選んだなら {@link withParentId} と同じ
