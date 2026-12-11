@@ -183,6 +183,12 @@ export type RejectReason =
    * 上位領域を集約地物 ＋ 直轄領に作り替えられない（問 2 の段 Q2-12a。`affiliation/leaf-parent-settle.ts`）。形が解けない
    * ときと、上位領域を指すのが直轄領だけのとき。`at` は作り替えられない最初の年、`parentName` はその年の上位領域の表示名。
    */
+  /**
+   * 存続期間の編集で、上位領域の歴史の錨の開始年を後ろへ動かすと、前の年も下位領域が居るので上位領域を集約地物に戻す
+   * ことになり、動かした歴史の錨が、そのためにアプリが割った歴史の錨と同じ中身になる（問 2 の段 Q2-12a。記録は変わらず、
+   * 同じ中身の歴史の錨が 1 本増えるだけ。原則 1「アプリは歴史の錨を増やさない」）。`at` は動かした先の年。
+   */
+  | { readonly code: 'startChangesNothing'; readonly at: TimePoint }
   | {
       readonly code: 'parentLeafWithChildren';
       readonly at: TimePoint;

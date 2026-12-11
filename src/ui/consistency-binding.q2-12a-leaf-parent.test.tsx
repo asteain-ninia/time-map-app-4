@@ -17,7 +17,8 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
-import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature } from '../domain/feature';
+import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
+import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, withAttributes, type Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
@@ -249,17 +250,28 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
     expect(vertexAt(root, dd, 'v-B-1', 1800)).toEqual({ lon: 21, lat: 0 });
     const deleted = startInterval(root, buildDeleteAnchorIntent(fid('B'), anchorIdOf(root, 'B', 1500)));
     expect(deleted.ok ? 'committed' : deleted.reason.code).toBe('deleteChangesNothing');
+    const same = startInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2000)));
+    expect(same.ok ? 'committed' : same.reason.code).toBe('startChangesNothing');
+    // 動かす歴史の錨の中身が前の年と違う（名前を変えた）なら確定し、直轄領の直した形は残る。
+    root = renameAt(root, 'B', 1500, 'B 改');
     const after = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2000)));
     expect(vertexAt(after, dd, 'v-B-1', 1800)).toEqual({ lon: 21, lat: 0 });
     expect(vertexAt(after, dd, 'v-B-1', 1600)).toEqual({ lon: 20, lat: 0 });
-    // 直轄領の記録は作り直さない（歴史の錨も増えない）。
-    expect(after.histories.find((h) => h.featureId === dd)).toBe(root.histories.find((h) => h.featureId === dd));
     expect(lookAt(after, 'B', 1800).kind).toBe(FEATURE_KIND.Aggregate);
     expect(complaints(after)).toEqual([]);
   });
 
-  it('B252 の例 1（開始年を後ろへ）: 集約地物に変わった年の歴史の錨の開始年を後ろへ動かしても、その期間は集約地物 ＋ 直轄領のまま', () => {
+  it('B252 の例 1（開始年を後ろへ）: 集約地物に変わった年の歴史の錨の開始年を後ろへ動かすと、前の年も同じ中身の集約地物になり歴史の錨が増えるだけなので、理由を言って断る', () => {
     const moved = reparent(tiles(['A', 'B', 'C']), 'A', 'B', 1500);
+    const started = startInterval(moved, buildChangeStartIntent(fid('B'), anchorIdOf(moved, 'B', 1500), Y(2000)));
+    expect(started.ok).toBe(false);
+    if (started.ok) return;
+    expect(started.reason.code).toBe('startChangesNothing');
+    expect(intervalRejectionMessage(started.reason)).toContain('2000');
+  });
+
+  it('B252 の例 1（開始年を後ろへ・中身が違う）: 動かした歴史の錨が名前を変えていれば確定し、その期間は集約地物 ＋ 直轄領のまま', () => {
+    const moved = renameAt(reparent(tiles(['A', 'B', 'C']), 'A', 'B', 1500), 'B', 1500, 'B 改');
     const after = commitInterval(moved, buildChangeStartIntent(fid('B'), anchorIdOf(moved, 'B', 1500), Y(2000)));
     for (const year of [1500, 1700, 2500]) {
       const look = lookAt(after, 'B', year);
@@ -305,13 +317,16 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
     expect(complaints(after)).toEqual([]);
   });
 
-  it('B252 の続き: 作り替えた後の記録から所属変更しても、内部エラーで断らない', () => {
-    // 2500 年に B を E の下へ、1500 年に F を B の下へ移す → B の 1500 年の歴史の錨の開始年を 2500 年へ動かす
+  it('B252 の続き: 内部エラーになった手順で、1 枚の面の B が F を持つ形はできず、続く所属変更も内部エラーで断らない', () => {
+    // 2500 年に B を E の下へ、1500 年に F を B の下へ移す → B の 1500 年の歴史の錨の開始年を 2500 年へ動かす（断る）
     // → 3000 年に F を D の下へ、1500 年に F を C の下へ移す。
     let root = tiles(['A', 'B', 'C', 'D', 'E', 'F']);
     root = reparent(root, 'B', 'E', 2500);
     root = reparent(root, 'F', 'B', 1500);
-    root = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2500)));
+    // B の 1500 年の歴史の錨の開始年を 2500 年へ動かすと、1500〜2500 年の B は F を持つので集約地物のままになり、
+    // 歴史の錨が増えるだけなので断る（直す前は、ここで 1 枚の面の B が F を下位領域に持つ形ができた）。
+    const refused = startInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2500)));
+    expect(refused.ok ? 'committed' : refused.reason.code).toBe('startChangesNothing');
     expect(complaints(root)).toEqual([]);
     root = reparent(root, 'F', 'D', 3000);
     root = reparent(root, 'F', 'C', 1500);
@@ -339,8 +354,14 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
       expect(started.ok ? 'committed' : started.reason.code).toBe('deleteChangesNothing');
     });
 
-    it('0 年からの集約地物の歴史の錨の開始年を後ろへ動かしても、下位領域の居る年は集約地物のまま（直轄領は要らない）', () => {
+    it('0 年からの集約地物の歴史の錨の開始年を後ろへ動かすと、前の年も同じ中身の集約地物になるだけなので断る', () => {
       const root = widened();
+      const started = startInterval(root, buildChangeStartIntent(fid('F'), anchorIdOf(root, 'F', 0), Y(50)));
+      expect(started.ok ? 'committed' : started.reason.code).toBe('startChangesNothing');
+    });
+
+    it('名前を変えた集約地物の歴史の錨の開始年を後ろへ動かすと、下位領域の居る年は集約地物のまま（直轄領は要らない）', () => {
+      const root = renameAt(widened(), 'F', 0, 'F 改');
       const after = commitInterval(root, buildChangeStartIntent(fid('F'), anchorIdOf(root, 'F', 0), Y(50)));
       const look = lookAt(after, 'F', 20);
       expect(look.kind).toBe(FEATURE_KIND.Aggregate);
@@ -389,4 +410,34 @@ function vertexAt(root: DomainRoot, id: FeatureId, vertexId: string, year: numbe
   const entry = [...(own?.series.entries ?? [])].reverse().find((e) => e.start.year <= year);
   const c = entry === undefined ? undefined : getVertex(entry.anchor.snapshot.vertices, asVertexId(vertexId))?.coordinate;
   return c === undefined ? undefined : { lon: c.lon, lat: c.lat };
+}
+
+/** 地物 `id` の `year` 年に始まる歴史の錨の名前を `name` にした記録（見本の材料）。 */
+function renameAt(root: DomainRoot, id: string, year: number, name: string): DomainRoot {
+  return {
+    ...root,
+    histories: root.histories.map((h) =>
+      h.featureId !== fid(id)
+        ? h
+        : {
+            featureId: h.featureId,
+            series: {
+              entries: h.series.entries.map((e) =>
+                e.start.year !== year
+                  ? e
+                  : {
+                      ...e,
+                      anchor: createAnchor(
+                        e.anchor.id,
+                        createAnchorSnapshot(
+                          e.anchor.snapshot.features.map((f) => (f.id === fid(id) ? withAttributes(f, createBasicAttributes(name, 0, 1)) : f)),
+                          e.anchor.snapshot.vertices,
+                        ),
+                      ),
+                    },
+              ),
+            },
+          },
+    ),
+  };
 }

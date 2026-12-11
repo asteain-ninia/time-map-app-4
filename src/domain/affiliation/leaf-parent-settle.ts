@@ -61,6 +61,7 @@ import {
 /** {@link settleLeafParentsAfterIntervalEdit} の結果。 */
 export type LeafParentSettleResult =
   | { readonly ok: true; readonly histories: readonly FeatureHistory[] }
+  | { readonly ok: false; readonly reason: { readonly code: 'startChangesNothing'; readonly at: TimePoint } }
   | {
       readonly ok: false;
       readonly reason: {
@@ -215,6 +216,57 @@ function promoteParentWithin(
   return syncAggregateChildIds(next, [parentId], calendar);
 }
 
+/** 地物の中身を比べる文字列（下位領域の一覧は並びに依らない。欄の並びにも依らない）。 */
+function contentKey(feature: Feature): string {
+  const canonical = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value !== null && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((k) => [k, canonical((value as Record<string, unknown>)[k])]),
+      );
+    }
+    return value;
+  };
+  const sorted = feature.kind === FEATURE_KIND.Aggregate ? { ...feature, childIds: [...feature.childIds].map(String).sort() } : feature;
+  return JSON.stringify(canonical(sorted));
+}
+
+/**
+ * 上位領域 `parentId` の歴史の錨のうち、この編集で開始年が動いたもの（`before` と同じ id で始まりが違う）が、作り替えで
+ * アプリが割った直前の歴史の錨（作り替えの前の記録 `after` に無い id）と途切れずに続き、中身が同じなら、その開始年。
+ * 無ければ undefined。
+ */
+function movedAnchorDuplicatingSplit(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  settled: readonly FeatureHistory[],
+  parentId: FeatureId,
+  calendar: Calendar,
+): TimePoint | undefined {
+  const own = settled.find((h) => h.featureId === parentId);
+  if (own === undefined) return undefined;
+  const startBefore = new Map(
+    (before.find((h) => h.featureId === parentId)?.series.entries ?? []).map((e) => [e.anchor.id, e.start]),
+  );
+  const idsBeforeSettle = new Set((after.find((h) => h.featureId === parentId)?.series.entries ?? []).map((e) => e.anchor.id));
+  const entries = own.series.entries;
+  for (let i = 1; i < entries.length; i += 1) {
+    const entry = entries[i]!;
+    const prev = entries[i - 1]!;
+    const was = startBefore.get(entry.anchor.id);
+    if (was === undefined || compare(was, entry.start, calendar) === 0) continue;
+    if (idsBeforeSettle.has(prev.anchor.id)) continue;
+    const prevEnd = effectiveEnd(entries, i - 1, calendar);
+    if (prevEnd === null || compare(prevEnd, entry.start, calendar) !== 0) continue;
+    const a = prev.anchor.snapshot.features.find((f) => f.id === parentId);
+    const b = entry.anchor.snapshot.features.find((f) => f.id === parentId);
+    if (a !== undefined && b !== undefined && contentKey(a) === contentKey(b)) return entry.start;
+  }
+  return undefined;
+}
+
 /** `at` の年に効いている `featureId` の記録（自分の系列から引く）。 */
 function recordAt(
   histories: readonly FeatureHistory[],
@@ -284,6 +336,13 @@ export function settleLeafParentsAfterIntervalEdit(
       return { ok: false, reason: { code: 'parentLeafWithChildren', at, parentId, parentName: featureDisplayName(leaf) } };
     }
     if (result.kind === 'materialized') histories = result.project.histories;
+  }
+
+  // 動かした歴史の錨が、作り替えのためにアプリが割った直前の歴史の錨と同じ中身になるなら断る（記録は変わらず、歴史の錨が
+  // 1 本増えるだけ。原則 1。進め役の答え 2026-12-11）。
+  for (const parentId of fresh.keys()) {
+    const at = movedAnchorDuplicatingSplit(before, after, histories, parentId, calendar);
+    if (at !== undefined) return { ok: false, reason: { code: 'startChangesNothing', at } };
   }
 
   // 作り替えても残る（上位領域を指すのが直轄領だけ）なら断る。
