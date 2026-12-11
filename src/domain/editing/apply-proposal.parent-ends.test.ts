@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { effectiveParentId } from '../hierarchy/effective-parent';
+import { existenceIndexOf, existenceIntervals, existingSliceAt } from '../hierarchy/existence';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -461,5 +462,80 @@ describe('親が後の年に居なくなる予告（B146）', () => {
     expect(
       upcomingParentAbsence(root.histories, asFeatureId('B'), timePointYear(AT), [asFeatureId('A')], calendar),
     ).toBeNull();
+  });
+});
+
+// 問 2 の段 Q2-2: 予告は「移した後に親が存在するか」で数える。確定の前の記録の「親が存在する区間」をそのまま引くと、
+// 下位領域が 1 つも存在しない年の集約地物（歴史の錨は続いている）へ移すとき、移した地物が支えて存在するようになる年を
+// 「居なくなる」と言ってしまう。確定した後の記録を、地図と同じ読み取りで読んで突き合わせる。
+describe('親が後の年に居なくなる予告は、移した後の親の存在で数える（問 2 の段 Q2-2）', () => {
+  /** 地図と同じ読み取り（存在する地物の断面）で、その年の実効の上位領域を読む。 */
+  function shownParentAt(root: DomainProject, id: FeatureId, year: number): FeatureId | undefined | 'absent' {
+    const slice = existingSliceAt(root.histories, timePointYear(year), calendar).features;
+    const f = slice.find((x) => x.id === id);
+    return f === undefined ? 'absent' : effectiveParentId(f, new Set(slice.map((x) => x.id)));
+  }
+  const existsText = (root: DomainProject, id: string): string =>
+    existenceIntervals(existenceIndexOf(root.histories, calendar), asFeatureId(id))
+      .map((iv) => `${String(iv.start.year)}-${iv.end === null ? '' : String(iv.end.year)}`)
+      .join(',');
+
+  function moveAUnderP(root: DomainProject): DomainProject {
+    const r = buildAffiliationProposal(featuresAtYear(root, AT), asFeatureId('A'), parentExisting(asFeatureId('P')), {
+      idState: createIdGeneratorState(0, 0),
+      now: () => 1,
+      vertexStore: createVertexStore(verticesAtYear(root, AT)),
+    });
+    if (r.status !== 'proposal') throw new Error(`rejected: ${r.status}`);
+    return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, timePointYear(AT)), calendar);
+  }
+
+  /** P の歴史の錨は 3400 年から終わりなし。ただ 1 つの下位領域 C は `cEnd` で終わる（P の歴史の錨は切っていない）。 */
+  function uncutParent(cEnd: number | null): DomainProject {
+    const root = project();
+    const c = square('C', 40, 'P');
+    const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color, [c.feature.id]);
+    return {
+      ...root,
+      histories: root.histories.map((h) =>
+        h.featureId === asFeatureId('P')
+          ? history('P', [p], [], 3400, null)
+          : h.featureId === asFeatureId('C')
+            ? history('C', [c.feature], c.vertices, 3400, cEnd)
+            : h,
+      ),
+    };
+  }
+
+  it('下位領域が 3600 年に全部終わる親（歴史の錨は続く）へ移すと、移した地物が親を支えるので、予告しない', () => {
+    const root = uncutParent(PARENT_END);
+    // 確定の前、P は 3600 年から存在しない（下位領域が無い）。
+    expect(existsText(root, 'P')).toBe(`3400-${String(PARENT_END)}`);
+    expect(upcomingParentAbsence(root.histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar)).toBeNull();
+    expect(upcomingParentAbsence(root.histories, asFeatureId('P'), timePointYear(AT), [], calendar)).toBeNull();
+    // 確定した後の記録: P は存在し続け、A は 3600 年より後も P の下。
+    const next = moveAUnderP(root);
+    expect(existsText(next, 'P')).toBe('3400-');
+    expect(shownParentAt(next, asFeatureId('A'), PARENT_END)).toBe(asFeatureId('P'));
+    expect(shownParentAt(next, asFeatureId('A'), 3700)).toBe(asFeatureId('P'));
+  });
+
+  it('親の歴史の錨が 3600 年で終わるなら、今までどおり 3600 年を言い、確定した後も A はその年から最上位', () => {
+    const root = project();
+    expect(
+      upcomingParentAbsence(root.histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar)?.from.year,
+    ).toBe(PARENT_END);
+    const next = moveAUnderP(root);
+    expect(shownParentAt(next, asFeatureId('A'), PARENT_END - 1)).toBe(asFeatureId('P'));
+    expect(shownParentAt(next, asFeatureId('A'), PARENT_END)).toBeUndefined();
+  });
+
+  it('移す地物が先に終わり、その後は親に下位領域が無くても、予告しない（最上位になる相手が居ない）', () => {
+    const root = uncutParent(PARENT_END);
+    const a = square('A', 0);
+    const histories = root.histories.map((h) =>
+      h.featureId === asFeatureId('A') ? history('A', [a.feature], a.vertices, 3000, 3550) : h,
+    );
+    expect(upcomingParentAbsence(histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar)).toBeNull();
   });
 });

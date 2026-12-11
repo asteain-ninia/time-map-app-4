@@ -20,13 +20,14 @@
 // created before its own state exists, so the root is read live at call time, the
 // same getRoot-ref pattern recordCommit uses.
 
+import { existenceIntervals } from '../domain/hierarchy/existence';
 import type { DomainProject } from '../domain/persistence/index';
 import type { FeatureId, VertexId } from '../domain/ids';
 import type { TimePoint } from '../domain/time/time-point';
 import { hasVertex } from '../domain/vertex';
 
 import type { ExistenceResolver } from './state/existence';
-import { featuresAt, verticesAt } from './live-lookup';
+import { featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
 
 /**
  * Build an {@link ExistenceResolver} bound to the live domain root. The `getRoot`
@@ -53,11 +54,10 @@ export function createLiveExistenceResolver(
       vertexId: VertexId,
       time: TimePoint,
     ): boolean => hasVertex(verticesAt(getRoot(), time), vertexId),
-    // B26: どれかの錨のスナップショットに載っていれば、記録がある。編集・取り消しのあとに 1 回だけ
-    // 読む（年の移動では読まない）。
+    // B26: どこかの年に存在するか（地図・一覧と同じ読み取り。`featureExistsAt` をどの年で引いても偽なら偽）。
+    // 歴史の錨が残っていても、どの年にも存在しない地物（下位領域が 1 つも無いままの集約地物など）は偽
+    // （問 2 の段 Q2-2）。編集・取り消しのあとに 1 回だけ読む（年の移動では読まない）。
     featureExistsInAnyYear: (featureId: FeatureId): boolean =>
-      getRoot().histories.some((h) =>
-        h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.id === featureId)),
-      ),
+      existenceIntervals(liveExistenceIndex(getRoot()), featureId).length > 0,
   };
 }

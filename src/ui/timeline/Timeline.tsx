@@ -27,7 +27,7 @@ import { compare, normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { publishRailObservation } from '../e2e/rail-observation';
 import { decideEditPlan, EDIT_PLAN_STRINGS } from '../property/edit-plan';
-import { existenceStatusAt } from '../property/existence-status';
+import { absenceKindOf, existenceStatusAt } from '../property/existence-status';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { moveTrailerKey, type StatusMessageStore } from '../shell/status-message';
 import type { SessionStore } from '../state/store';
@@ -519,30 +519,28 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       ),
     [lane.source, currentDay],
   );
-  const editPlan = useMemo(
-    () =>
-      decideEditPlan({
-        currentTime: t.currentTime,
-        series: lane.governingSeries,
-        featurePresent: lane.featureId !== null && featurePresent,
-        // 居ない理由が「もう終わっている」なら見出しでもそう言う（素性欄と同じ 1 本）。
-        featureEnded:
-          existenceStatusAt(lane.governingSeries, lane.featureId, t.currentTime, t.calendar)
-            .kind === 'ended',
-        calendar: t.calendar,
-        // **素性欄と同じ材料を渡す**（2026-09-07 の手直し）。渡さないと同じ純粋関数から
-        // 出た文が画面の 2 か所で食い違う（片方だけ「約 306 KB 増えます」になる）。
-        snapshotSize: lane.snapshotSize,
-      }),
-    [
-      t.currentTime,
-      t.calendar,
-      lane.featureId,
-      lane.governingSeries,
-      lane.snapshotSize,
-      featurePresent,
-    ],
-  );
+  const editPlan = useMemo(() => {
+    // 居ない理由（まだ・もう終わっている・歴史の錨はあるのに存在しない）を、見出しでも言い分ける（素性欄と同じ 1 本）。
+    const absence = absenceKindOf(existenceStatusAt(lane.existenceIndex, lane.featureId, t.currentTime));
+    return decideEditPlan({
+      currentTime: t.currentTime,
+      series: lane.governingSeries,
+      featurePresent: lane.featureId !== null && featurePresent,
+      ...(absence === null ? {} : { featureAbsence: absence }),
+      calendar: t.calendar,
+      // **素性欄と同じ材料を渡す**（2026-09-07 の手直し）。渡さないと同じ純粋関数から
+      // 出た文が画面の 2 か所で食い違う（片方だけ「約 306 KB 増えます」になる）。
+      snapshotSize: lane.snapshotSize,
+    });
+  }, [
+    t.currentTime,
+    t.calendar,
+    lane.featureId,
+    lane.governingSeries,
+    lane.existenceIndex,
+    lane.snapshotSize,
+    featurePresent,
+  ]);
 
   // --- 観測口（中身 8） -------------------------------------------------------
   //

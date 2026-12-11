@@ -260,6 +260,32 @@ export const PROPERTY_STRINGS = {
     `${year}にはこの地物は存在しません。存在する年へ移ると、選んだまま編集を続けられます。`,
   /** いま見ている年はまだ始まる前（最初の錨より前）。 */
   notYetState: (year: string): string => `この地物は${year}から始まります。`,
+  /**
+   * **歴史の錨はあるのに、読み取りで存在しない年**の理由（問 2 の段 Q2-2。自動の消滅は記録せず、表示のたびに読み取る）。
+   * 下の `derived…` の文の中に入れる。`no-children` は下位領域が 1 つも存在しない集約地物、`parent-not-aggregate` は
+   * 上位領域がその年に集約地物として存在しない直轄領。`upcoming` は、いまは存在していて先の年に存在しなくなるとき。
+   * 終了年で終わった年は、上の `endHereState`・`endHereFuture` で言う（終了年の欄は空なので「終わっています」と言わない）。
+   */
+  derivedAbsenceCause: (cause: 'no-children' | 'parent-not-aggregate', upcoming: boolean): string =>
+    cause === 'no-children'
+      ? upcoming
+        ? '下位領域が存在しなくなるので'
+        : '下位領域が存在しないので'
+      : upcoming
+        ? '直轄領で、上位領域が集約地物として存在しなくなるので'
+        : '直轄領で、上位領域が集約地物として存在しないので',
+  /** 存在していた年より後。`cause` は {@link derivedAbsenceCause} の文。 */
+  derivedEndedState: (cause: string, year: string): string => `この地物は、${cause}、${year}から存在しません。`,
+  /** 同じく、後の年に再び存在するとき（その年も言う）。 */
+  derivedEndedStateReappears: (cause: string, year: string, reappears: string): string =>
+    `この地物は、${cause}、${year}から存在しません（${reappears}から再び現れます）。`,
+  /** 最初に存在する年より前で、いま見ている年に歴史の錨はある。 */
+  derivedNotYetState: (cause: string, year: string): string => `この地物は、${cause}、${year}まで存在しません。`,
+  /** 歴史の錨はあるが、どの年にも存在しない。理由が言えない年（歴史の錨の無い年を見ている）は `neverState`。 */
+  derivedNeverState: (cause: string): string => `この地物は、${cause}、どの年にも存在しません。`,
+  neverState: 'この地物は、どの年にも存在しません。',
+  /** いま見ている年は存在する年で、終了年が無いまま、先の年に存在しなくなる。 */
+  derivedEndFuture: (cause: string, year: string): string => `この地物は、${cause}、${year}から存在しなくなります。`,
   /** 入口 A が通ったときの結果の文。 */
   endHereDone: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}は${year}で終わったことにしました。`,
   /**
@@ -457,6 +483,28 @@ export const PROPERTY_STRINGS = {
     reappearsAt === null
       ? '1 つ前の記録はこの年より前に終わっているので、この年から先は、この地物は存在しなくなります'
       : `1 つ前の記録はこの年より前に終わっているので、この年から、この地物は存在しなくなります（${reappearsAt}の記録で再び現れます）`,
+  /**
+   * 消す記録の年に、この地物が削除の前から存在せず、削除しても存在する年が変わらないとき（問 2 の段 Q2-2。審査の
+   * 止める指摘）。歴史の錨はあるのに存在しない年なら、その理由（`derivedAbsenceCause` の文）も言う。歴史の錨の並び
+   * （1 つ前の記録が終わっている・最初の記録）を理由にしない。
+   */
+  anchorDeleteLineUnchanged: (at: string, cause: string | null): string =>
+    cause === null
+      ? `この地物は、${at}には削除の前から存在しません（この記録を消しても、この地物が存在する年は変わりません）`
+      : `この地物は、${cause}、${at}には削除の前から存在しません（この記録を消しても、この地物が存在する年は変わりません）`,
+  /**
+   * 消すと、歴史の錨は続いているのに、消した年からこの地物が存在しなくなるとき（1 つ前の記録の姿では、下位領域が
+   * 無い・上位領域が集約地物として無い）。`cause` は `derivedAbsenceCause` の文。
+   */
+  anchorDeleteLineAbsentByReading: (cause: string, reappearsAt: string | null): string =>
+    reappearsAt === null
+      ? `この年から、この地物は、${cause}、存在しなくなります`
+      : `この年から、この地物は、${cause}、存在しなくなります（${reappearsAt}から再び現れます）`,
+  /** 上のどれにも当たらない変わり方は、存在しなくなる年・存在するようになる年をそのまま言う。 */
+  anchorDeleteLineLost: (ranges: string): string => `この記録を消すと、この地物は${ranges}、存在しなくなります`,
+  anchorDeleteLineGained: (ranges: string): string => `この記録を消すと、この地物は${ranges}、存在するようになります`,
+  /** 上の 2 つの文に入れる年の範囲（終わりが無ければ「○年から先」）。 */
+  anchorDeleteRange: (from: string, to: string | null): string => (to === null ? `${from}から先` : `${from}から${to}まで`),
   /** 消す記録に終わりが打たれていて、1 つ前の記録がその終わりを引き継ぐとき（B175）。 */
   anchorDeleteLineEndKept: (end: string): string =>
     `この記録の終わり（${end}）は 1 つ前の記録が引き継ぎ、この地物は${end}で終わったままです`,

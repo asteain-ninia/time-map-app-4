@@ -70,6 +70,7 @@ import { PROJECT_FIELD_STRINGS } from '../settings/index';
 import { PropertyPanel } from '../property/PropertyPanel';
 import { DELETE_BUTTON_LABEL } from '../property/DeleteFeatureButton';
 import { PROPERTY_STRINGS } from '../property/messages';
+import { existenceIndexOfSeries } from '../property/fixtures-existence-lookup';
 import type {
   AnchorIntervalEditDispatch,
   AnchorSeriesLookup,
@@ -112,6 +113,7 @@ function seriesFor(): AnchorSeries {
 const featureLookup: FeatureLookup = { featureAt: (id) => (id === fA ? featureA() : null) };
 const anchorLookup: AnchorSeriesLookup = {
   anchorSeriesOf: (id) => (id === fA ? seriesFor() : null),
+  existenceIndex: () => existenceIndexOfSeries(cal, [seriesFor()]),
 };
 const ownerLookup: VertexOwnerLookup = ownerLookupFromMap(new Map([[vA1, fA]]));
 
@@ -563,6 +565,7 @@ const ALLOWED_PATHS: readonly AllowedPath[] = [
     canUse: (mode) => {
       const twoAnchorLookup: AnchorSeriesLookup = {
         anchorSeriesOf: (id) => (id === fA ? twoAnchorSeries() : null),
+        existenceIndex: () => existenceIndexOfSeries(cal, [twoAnchorSeries()]),
       };
       renderPanel(mode, { anchorLookup: twoAnchorLookup });
       const row = screen.getByTestId('anchor-row-a2') as HTMLButtonElement;

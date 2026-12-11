@@ -1,24 +1,21 @@
-// UI layer (property): 詳細のパネルの「続く」の文を、根・地物・いまの年から引く（4 回目の 1-7）。
+// UI layer (property): 詳細のパネルの「続く」の文を、根と地物から引く（4 回目の 1-7）。
 //
-// 右の欄（`PropertyPanel`）が使う系列と同じもの（`resolveGoverningSeries`＝自分の系列）を引く。
-// 文そのものは `existenceLabelOf` の 1 本。
+// 右の欄（`PropertyPanel`）と同じ区間（`liveExistenceIndex` の存在する区間。地図・一覧と同じ読み取り）から、
+// 同じ `existenceLabelOf` の 1 本で文にする。
 
+import { existenceIntervals } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { Calendar } from '../../domain/time/calendar';
-import type { TimePoint } from '../../domain/time/time-point';
 
-import { resolveGoverningSeries } from '../time/governing-series';
+import { liveExistenceIndex } from '../live-lookup';
 
 import { existenceLabelOf } from './existence-label';
 
 export function detailLifetimeLabel(
   root: DomainProject,
   featureId: FeatureId,
-  at: TimePoint,
   calendar: Calendar,
 ): string | undefined {
-  const governing = resolveGoverningSeries(root, featureId, at, calendar);
-  if (governing === null) return undefined;
-  return existenceLabelOf(governing.series.entries, featureId, calendar);
+  return existenceLabelOf(existenceIntervals(liveExistenceIndex(root, calendar), featureId));
 }
