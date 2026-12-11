@@ -506,8 +506,8 @@ function removeDirectDomainWhereParentAbsent(
  *
  * 切る集約地物の歴史の錨には、持ち主のほかの地物は載っていない前提で切る（B58。{@link dropFeatures} と同じく、
  * 修復のダイアログでは置き場の行が先に揃える）。ダイアログを開くときの「押しても効かない方法を出さない」判定
- * （{@link intervalRepairHasNoEffect}）は揃える前の記録でもこの関数を呼ぶが、効くかどうかの答えは、切る前に
- * 移していた作りと変わらない（区間が無ければどちらも何もせず、区間があればどちらも記録を変える）。純粋。
+ * （{@link intervalRepairHasNoEffect}）は揃える前の記録でもこの関数を呼ぶ。効くかどうかの答えは揃えた後と同じ
+ * （子の居ない区間が無ければ何もせず、あれば記録を変える）。純粋。
  */
 function removeEmptyAggregateIntervals(
   project: DomainProject,
