@@ -21,6 +21,7 @@ import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domai
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { drillRegion, toEditProposal as toDrillEditProposal } from '../domain/drill/index';
 import {
+  createAggregateFeature,
   createLeafFeature,
   isDirectDomainLeaf,
   withLeafShape,
@@ -415,6 +416,193 @@ describe('B368 S2 — 斜めの辺の切り口: 前の年へ入れると重な�
     expect(s.idAt(0, 'K', 10.8571428, 2)).toBeUndefined();
     expect(s.overlaps()).toEqual(before);
     expect(s.reloadIssues()).toEqual([]);
+  });
+});
+
+describe('B368 S2 — S2 の審査の材料: 前の年に重なり・前の版に無い T 字を作らず、開き直しても修復を聞かれない', () => {
+  const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]]);
+  const N = face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]]);
+  const W1 = face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]]);
+  const aggregateHistory = (id: string, children: readonly string[], from: number, end?: number): FeatureHistory => {
+    const agg = createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, children.map((x) => asFeatureId(x)));
+    return {
+      featureId: asFeatureId(id),
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId(`anc-${id}-${String(from)}`), { features: [agg], vertices: createVertexStore([]) }),
+            Y(from),
+            end === undefined ? null : Y(end),
+          ),
+        ],
+      },
+    };
+  };
+  /** 直轄領の印を持つ面（上位領域 `parent`）。 */
+  const directFace = (id: string, points: readonly (readonly [string, number, number])[], parent: string): Face => {
+    const vertices = points.map(([vid, lon, lat]) => createVertex(asVertexId(vid), c(lon, lat)));
+    const feature = createLeafFeature(
+      asFeatureId(id),
+      createBasicAttributes(id, 0, 9999),
+      COLOR,
+      createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
+      { parentId: asFeatureId(parent), directDomain: true },
+    );
+    return { feature, vertices };
+  };
+  const S = face('S', [['s0', 70, 0], ['s1', 80, 0], ['s2', 80, 7], ['s3', 70, 7]], 'P');
+  const Dfar = directFace('D', [['e0', 50, 0], ['e1', 60, 0], ['e2', 60, 7], ['e3', 50, 7]], 'P');
+  /** 押した年（1500 年）より前の年の T 字の行（押した年からは、今までの書き方でも同じ行が出る）。 */
+  const tRows = (rows: readonly string[]): string[] =>
+    rows.filter((r) => r.startsWith('t-junction') && Number(r.slice(r.lastIndexOf('@') + 1)) < 1500);
+
+  const probes: readonly { name: string; make: () => Session; op: (s: Session) => void; then?: (s: Session) => void }[] = [
+    {
+      name: 'P-A W は 500〜1000 年だけ居る（K の錨の始まりでない年に重なりが出る）',
+      make: () => new Session([history([[0, K]]), history([[1100, N]]), history([[500, W1]], 1000)]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => expect(s.starts('N')).toEqual([1100, 1500]),
+    },
+    {
+      name: 'P-B W は集約地物 P の下位領域（0〜1000 年）',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N]]),
+          history([[0, face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]], 'P')]], 1000),
+          history([[0, face('W2', [['x0', 20, 0], ['x1', 30, 0], ['x2', 30, 7], ['x3', 20, 7]], 'P')]], 1000),
+          aggregateHistory('P', ['W', 'W2'], 0, 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+    },
+    {
+      name: 'P-C 経度 ±180 をまたぐ斜めの辺 a (178,0)–b (-178,7)',
+      make: () =>
+        new Session([
+          history([[0, face('K', [['k0', 170, 0], ['a', 178, 0], ['b', -178, 7], ['k3', 170, 7]])]]),
+          history([[1100, face('N', [['a', 178, 0], ['n1', -170, 0], ['n2', -170, 7], ['b', -178, 7]])]]),
+          history([[0, face('W', [['w0', 178, 0], ['w1', -170, 0], ['w2', -170, 7], ['w3', -178, 7]])]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(169, 5), c(181.5, 5)]),
+    },
+    {
+      name: 'P-C2 経度 ±180 をまたぐ斜めの辺で y=6',
+      make: () =>
+        new Session([
+          history([[0, face('K', [['k0', 170, 0], ['a', 178, 0], ['b', -178, 7], ['k3', 170, 7]])]]),
+          history([[1100, face('N', [['a', 178, 0], ['n1', -170, 0], ['n2', -170, 7], ['b', -178, 7]])]]),
+          history([[0, face('W', [['w0', 178, 0], ['w1', -170, 0], ['w2', -170, 7], ['w3', -178, 7]])]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(169, 6), c(182, 6)]),
+    },
+    {
+      name: 'P-H 曲がるのは隣 N（K は 1100 年から、N は 0 年から）。W は西側に 0〜1000 年',
+      make: () =>
+        new Session([
+          history([[1100, K]]),
+          history([[0, N]]),
+          history([[0, face('W', [['w0', 0, 0], ['wa', 10, 0], ['wb', 13, 7], ['w3', 0, 7]])]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 1), c(12, 1)]),
+    },
+    {
+      name: 'P-L N が 2000 年にも錨を持つ: 戻した辺の切り口は後ろの錨にも入る',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N], [2000, face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]], undefined, 'N 改名')]]),
+          history([[0, W1]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => {
+        expect(s.starts('N')).toEqual([1100, 1500, 2000]);
+        const cut = s.idAt(1500, 'N', 10.8571429, 2);
+        expect(cut).toBeDefined();
+        expect(s.idAt(2500, 'N', 10.8571429, 2)).toBe(cut);
+      },
+    },
+    {
+      name: 'P-M 1 本の線が斜めの辺（W あり）と軸の辺（M と共有）を両方切る: 戻すのは斜めの辺だけで、M の錨は増えない',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N]]),
+          history([[0, W1]], 1000),
+          history([[0, face('M', [['m0', -10, 0], ['k0', 0, 0], ['k3', 0, 7], ['m3', -10, 7]])]]),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => {
+        expect(s.starts('M')).toEqual([0]);
+        expect(s.starts('N')).toEqual([1100, 1500]);
+        expect(s.idAt(0, 'M', 0, 2)).toBe(s.idAt(0, 'K', 0, 2));
+      },
+    },
+    {
+      name: 'P-N K が前の年に錨を 3 本持つ（0・600・1200）。W は 0〜1000 年',
+      make: () =>
+        new Session([
+          history([[0, K], [600, face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]], undefined, 'K2')], [1200, face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]], undefined, 'K3')]]),
+          history([[1100, N]]),
+          history([[0, W1]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+    },
+    {
+      name: 'P-O 軸に沿った辺: K と W は辺 (10,0)–(10,10) を別の id で持つ（0〜1000 年）。前の年に入れると K の頂点が W の辺の途中に乗るので、N に押した年の錨を立てる',
+      make: () =>
+        new Session([
+          history([[0, box('K', 0, 10, 0, 10)]]),
+          history([[1100, box('N', 10, 20, 0, 10)]]),
+          history([[0, face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 10], ['w3', 10, 10]])]], 1000),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 5), c(11, 5)]),
+      then: (s) => {
+        expect(s.starts('N')).toEqual([1100, 1500]);
+        expect(s.idAt(0, 'K', 10, 5)).toBeUndefined();
+      },
+    },
+    {
+      name: 'P-P 斜めの辺で切り口が K の内側へ丸まる（y=1）。W は東に 0〜1000 年',
+      make: () => new Session([history([[0, K]]), history([[1100, N]]), history([[0, W1]], 1000)]),
+      op: (s) => s.split(1500, 'K', [c(-1, 1), c(12, 1)]),
+    },
+    {
+      name: '取り込んだ形 (a) 0〜3000 年に存在しない直轄領 D の記録が、W の角 w0・w3 の古い体を持つ（開くときの検査はこの記録の頂点を出さない）',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N]]),
+          history([[0, W1]], 1000),
+          history([[0, directFace('D', [['w0', 15, 0], ['d1', 25, 0], ['d2', 25, 7], ['w3', 18, 7]], 'P')], [3000, Dfar]]),
+          aggregateHistory('P', ['D', 'S'], 3000),
+          history([[3000, S]]),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => expect(s.starts('N')).toEqual([1100, 1500]),
+    },
+    {
+      name: '取り込んだ形 (b) 0〜3000 年に存在しない直轄領 D が斜めの辺の東に別の id で形を持つ（W は居ない）: 重なりとは数えないが、継ぎ目の検出（記録の断面）は D の辺の途中の T 字と言うので、今までの書き方にする（前の版と同じ）',
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1100, N]]),
+          history([[0, directFace('D', [['x0', 10, 0], ['x1', 20, 0], ['x2', 20, 7], ['x3', 13, 7]], 'P')], [3000, Dfar]]),
+          aggregateHistory('P', ['D', 'S'], 3000),
+          history([[3000, S]]),
+        ]),
+      op: (s) => s.split(1500, 'K', [c(-1, 2), c(12, 2)]),
+      then: (s) => expect(s.starts('N')).toEqual([1100, 1500]),
+    },
+  ];
+  it.each(probes)('$name', ({ make, op, then }) => {
+    const s = make();
+    expect(s.reloadIssues()).toEqual([]);
+    const before = { overlaps: s.overlaps(), t: tRows(s.seams()) };
+    op(s);
+    expect(s.overlaps()).toEqual(before.overlaps);
+    expect(s.reloadIssues()).toEqual([]);
+    expect(tRows(s.seams()).length).toBeLessThanOrEqual(before.t.length);
+    then?.(s);
   });
 });
 

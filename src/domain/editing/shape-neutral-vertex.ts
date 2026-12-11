@@ -31,7 +31,9 @@ import { quantizedEqual } from '../geometry/index';
 import type { FeatureId, VertexId } from '../ids';
 import { buildForest } from '../hierarchy/forest';
 import { liesMidEdge } from '../knife/split-geometry';
+import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { distinctAnchorTimes } from '../persistence/consistency';
+import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from '../persistence/consistency-seams';
 import type { FeatureHistory } from '../persistence/serialize';
 import { entryEffectiveEnd } from '../promotion/materialize-over-time';
 import {
@@ -236,6 +238,11 @@ export const NOT_APPLIED = {
    * （T）に錨を立てる今までの書き方にする**（進め役の仮決定 2026-12-11。原則 13・原則 10 を原則 1 より先にする）。
    */
   EarlierOverlap: 'earlierOverlap',
+  /**
+   * 前の年へ入れると、その年に前の版に無い T 字ができる（前の年に同じ境を別の id の頂点で持つ隣が居る）。呼び手は、
+   * `EarlierOverlap` と同じく押した年（T）に錨を立てる今までの書き方にする（進め役の決まり 2026-12-11。S2 の審査）。
+   */
+  EarlierTJunction: 'earlierTJunction',
 } as const;
 export type NotApplied = (typeof NOT_APPLIED)[keyof typeof NOT_APPLIED];
 
@@ -351,6 +358,8 @@ export function insertCollinearVertex(
   let changed = false;
   // 頂点が辺の線からわずかに外れて入った錨（斜めの辺で目盛りに丸めた頂点）。前の年の重なりを調べるのはこれだけ。
   const bent = new Set<AnchorEntry>();
+  // 書き換えた錨の、頂点を入れた辺と頂点の外接矩形（前の年を調べる地物を、この近くに絞る）。
+  const region = new BoxBuilder();
   const next = histories.map((history, h) => {
     let touched = false;
     const entries = history.series.entries.map((entry, e) => {
@@ -365,6 +374,11 @@ export function insertCollinearVertex(
       const out = withEntrySnapshot(entry, rewritten);
       // 頂点が辺の線にちょうど乗る（外積が 0）なら、その錨の形は少しも変わらないので、前の年の重なりを調べない。
       if (!accepted.every((v) => heldEdges(snap).every((held) => exactlyOnLine(snap, held, v)))) bent.add(out);
+      for (const [p, q] of heldEdges(snap)) {
+        region.add(getVertex(snap.vertices, p)?.coordinate);
+        region.add(getVertex(snap.vertices, q)?.coordinate);
+      }
+      for (const v of accepted) region.add(v.coordinate);
       return out;
     });
     if (!touched) return history;
@@ -372,33 +386,42 @@ export function insertCollinearVertex(
     return { featureId: history.featureId, series: { entries } };
   });
   if (!changed) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover };
-  if (bent.size > 0 && introducesEarlierOverlap(histories, next, bent, at, calendar)) return notApplied(NOT_APPLIED.EarlierOverlap);
+  const earlier = earlierYearsBreak(histories, next, bent, region.box(), at, calendar);
+  if (earlier !== NOT_APPLIED.None) return notApplied(earlier);
   return { histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover };
 }
 
 /**
- * T より前の年の錨へ入れた頂点が、その年に新しい重なりを作るか（進め役の仮決定 2026-12-11。S3 の審査の止める指摘）。
+ * T より前の年の錨へ入れた頂点が、その年に前の版に無い形を作るか（進め役の仮決定 2026-12-11。S3・S2 の審査）。作るなら
+ * その理由を返し、部品は何も書かない（呼び手は押した年に錨を立てる今までの書き方にする）。見るのは 2 つ。
  *
- * 斜めの辺では、目盛り（1e-7 度）に丸めた頂点が辺の線からわずかに外へ出る（`liesMidEdge` は目盛り 2 つ分の幅で
- * 「辺の上」と読む）。前の年に、その辺を同じ頂点で共有していない隣（同じ座標の別の id・T 字で接する隣）が居ると、
- * そこに正の面積の重なりができる。確定の前の重なりの検査は T より前の年を見ないので、ここで見る。
+ * 1. **新しい重なり**（`EarlierOverlap`）。斜めの辺では、目盛り（1e-7 度）に丸めた頂点が辺の線からわずかに外へ出る
+ *    （`liesMidEdge` は目盛り 2 つ分の幅で「辺の上」と読む）。前の年に、その辺を同じ頂点で共有していない隣（同じ座標の
+ *    別の id・T 字で接する隣）が居ると、そこに正の面積の重なりができる。確定の前の重なりの検査は T より前の年を見ない。
+ *    頂点が辺の線にちょうど乗った錨（外積が 0。軸に沿った辺など）は形が少しも変わらないので見ない（`bent` に無い）。
+ * 2. **新しい T 字**（`EarlierTJunction`）。前の年に同じ境を別の id の頂点で持つ隣が居ると、入れた頂点がその隣の辺の
+ *    途中に乗る（前の版に無い T 字）。辺の線にちょうど乗る頂点でも起きる。
  *
- * - 頂点が辺の線にちょうど乗った錨（外積が 0。軸に沿った辺など）は形が少しも変わらないので見ない（`bent` に無い）。
- * - 見る年は、書き換えた錨のうち T より前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の、全部の
- *   履歴の錨の切れ目（開くときの検査と同じ切り方 `distinctAnchorTimes`）。
- * - 判定は開くときの検査と同じ（末端の形の正の面積の重なり。`extractTerminalShapes` → `detectTerminalOverlaps`）。
- *   入れる前の記録にもある組は数えない。調べるのは、頂点を入れた地物を含む組だけ（ほかの組は前後で同じ。実データの
- *   全組は 1 回 1 秒かかる）。末端の形は切れ目と前後をまたいで使い回す（`createTerminalShapeCache`）。
- * - T とその後の年は、確定の前の重なりの検査が見る。純関数。
+ * - **判定と断面は開くときの検査と同じ**（原則 10）。重なりは存在する地物の断面（`existingSliceAt`・
+ *   `sliceVertexStore`）の末端の形（`extractTerminalShapes` → `detectTerminalOverlaps`）。T 字は継ぎ目の検出
+ *   （`detectUnsharedSeams`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
+ *   前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の年。入れる前の記録にもある組・行は数えない。
+ * - **調べる地物は、入れた辺の近くだけ**（速さ。斜めの辺で T より前の切れ目が多い 5,000 件の記録で、全部を組むと分割 1 回が
+ *   数分かかった）。どれかの錨の頂点表の外接矩形が、書き換えた錨の辺と頂点の外接矩形 `region` と重なる履歴と、集約地物を
+ *   載せる履歴（直轄領が存在するかを決める）だけで断面を組む。新しい重なり・T 字は、入れた辺の近くの地物どうしにしか
+ *   できないので、答えは全部で組んだときと同じ。見る年も、その履歴の錨の切れ目だけ。重なりは頂点を入れた地物を含む組
+ *   だけを調べ（`onlyInvolving`）、末端の形は年と前後をまたいで使い回す（`createTerminalShapeCache`）。
+ * - T とその後の年は、確定の前の検査が見る。純関数。
  */
-function introducesEarlierOverlap(
+function earlierYearsBreak(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   bent: ReadonlySet<AnchorEntry>,
+  region: Box | undefined,
   at: TimePoint,
   calendar: Calendar,
-): boolean {
-  const spans: { readonly start: TimePoint; readonly end: TimePoint }[] = [];
+): NotApplied {
+  const spans: { readonly start: TimePoint; readonly end: TimePoint; readonly bent: boolean }[] = [];
   // 形の変わった地物（頂点を入れた地物）。新しくできる重なりは、どれかがこの地物を含む組だけ。
   const changed = new Set<FeatureId>();
   after.forEach((history, h) => {
@@ -406,38 +429,102 @@ function introducesEarlierOverlap(
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
       const old = before[h]!.series.entries[e]!;
-      if (entry === old || !bent.has(entry)) return;
-      if (compare(entry.start, at, calendar) >= 0) return;
+      if (entry === old || compare(entry.start, at, calendar) >= 0) return;
       const end = entryEffectiveEnd(entries, e, calendar);
-      spans.push({ start: entry.start, end: end === null || compare(at, end, calendar) < 0 ? at : end });
+      spans.push({ start: entry.start, end: end === null || compare(at, end, calendar) < 0 ? at : end, bent: bent.has(entry) });
       const was = new Set(old.anchor.snapshot.features);
       for (const f of entry.anchor.snapshot.features) if (!was.has(f)) changed.add(f.id);
     });
   });
-  if (spans.length === 0) return false;
-  const within = (t: TimePoint): boolean =>
-    spans.some((sp) => compare(sp.start, t, calendar) <= 0 && compare(t, sp.end, calendar) < 0);
+  if (spans.length === 0) return NOT_APPLIED.None;
+  const within = (t: TimePoint, onlyBent: boolean): boolean =>
+    spans.some((sp) => (!onlyBent || sp.bent) && compare(sp.start, t, calendar) <= 0 && compare(t, sp.end, calendar) < 0);
+
+  // 入れた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
+  const near = before.flatMap((history, h) =>
+    nearRegion(history, region) || nearRegion(after[h]!, region) ? [h] : [],
+  );
+  const nearBefore = near.map((h) => before[h]!);
+  const nearAfter = near.map((h) => after[h]!);
+  const times = distinctAnchorTimes(nearAfter, calendar).filter((t) => within(t, false));
+
+  // 1. 新しい重なり（頂点が辺の線から外れた錨の区間だけ）。
   const cache = createTerminalShapeCache();
   const pairsAt = (hs: readonly FeatureHistory[], t: TimePoint): Set<string> => {
-    const features: Feature[] = [];
-    const bodies: Vertex[] = [];
-    for (const history of hs) {
-      const r = resolveAt(history.series, t, calendar);
-      if (r.kind !== 'present') continue;
-      features.push(...r.entry.anchor.snapshot.features);
-      bodies.push(...r.entry.anchor.snapshot.vertices.byId.values());
-    }
-    const terminals = extractTerminalShapes(buildForest(features), createVertexStore(bodies), cache);
+    const slice = existingSliceAt(hs, t, calendar);
+    const terminals = extractTerminalShapes(buildForest(slice.features), sliceVertexStore(slice), cache);
     return new Set(
       detectTerminalOverlaps(terminals, { onlyInvolving: changed }).map((p) => [String(p.a), String(p.b)].sort().join('|')),
     );
   };
-  for (const t of distinctAnchorTimes(after, calendar)) {
-    if (!within(t)) continue;
-    const old = pairsAt(before, t);
-    for (const pair of pairsAt(after, t)) if (!old.has(pair)) return true;
+  for (const t of times) {
+    if (!within(t, true)) continue;
+    const old = pairsAt(nearBefore, t);
+    for (const pair of pairsAt(nearAfter, t)) if (!old.has(pair)) return NOT_APPLIED.EarlierOverlap;
   }
-  return false;
+
+  // 2. 新しい T 字。
+  const tJunctions = (hs: readonly FeatureHistory[]): Set<string> =>
+    new Set(
+      detectUnsharedSeams(hs, times, calendar)
+        .filter((f) => f.detail === UNSHARED_SEAM_DETAIL.TJunction)
+        .map((f) => `${String(f.featureIds[0])}|${String(f.featureIds[1])}`),
+    );
+  if (times.length > 0) {
+    const old = tJunctions(nearBefore);
+    for (const row of tJunctions(nearAfter)) if (!old.has(row)) return NOT_APPLIED.EarlierTJunction;
+  }
+  return NOT_APPLIED.None;
+}
+
+/** 経度・緯度の外接矩形（経度は記録の値のまま）。 */
+interface Box {
+  readonly minLon: number;
+  readonly maxLon: number;
+  readonly minLat: number;
+  readonly maxLat: number;
+}
+
+/** 座標を足していって外接矩形を作る。 */
+class BoxBuilder {
+  private minLon = Infinity;
+  private maxLon = -Infinity;
+  private minLat = Infinity;
+  private maxLat = -Infinity;
+  add(c: WorldCoordinate | undefined): void {
+    if (c === undefined) return;
+    this.minLon = Math.min(this.minLon, c.lon);
+    this.maxLon = Math.max(this.maxLon, c.lon);
+    this.minLat = Math.min(this.minLat, c.lat);
+    this.maxLat = Math.max(this.maxLat, c.lat);
+  }
+  box(): Box | undefined {
+    if (this.minLon > this.maxLon) return undefined;
+    return { minLon: this.minLon, maxLon: this.maxLon, minLat: this.minLat, maxLat: this.maxLat };
+  }
+}
+
+/** 近さの判定のゆとり（度）。丸めた頂点が辺から外れる幅（目盛り 1 つ未満）より十分大きい。 */
+const NEAR_MARGIN = 1e-4;
+
+/**
+ * 履歴のどれかの錨の頂点表の外接矩形が `region` と重なるか、集約地物を載せるか。経度が半周を超えて広がる矩形
+ * （継ぎ目をまたぐ辺・地物）は、経度では絞らない（緯度だけで見る）。`region` が無ければ全部を近いと読む。
+ */
+function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
+  if (region === undefined) return true;
+  const regionWraps = region.maxLon - region.minLon > 180;
+  return history.series.entries.some((entry) => {
+    const snap = entry.anchor.snapshot;
+    if (snap.features.some((f) => f.kind === FEATURE_KIND.Aggregate)) return true;
+    const b = new BoxBuilder();
+    for (const v of snap.vertices.byId.values()) b.add(v.coordinate);
+    const box = b.box();
+    if (box === undefined) return false;
+    if (box.minLat > region.maxLat + NEAR_MARGIN || box.maxLat < region.minLat - NEAR_MARGIN) return false;
+    if (regionWraps || box.maxLon - box.minLon > 180) return true;
+    return box.minLon <= region.maxLon + NEAR_MARGIN && box.maxLon >= region.minLon - NEAR_MARGIN;
+  });
 }
 
 /** 1 つの錨の写しへ、`accepted` の頂点を辺 a–b を引く `takes` の地物の入れ物へ入れる。何も入らなければ同じ値。 */

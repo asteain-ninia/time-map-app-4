@@ -714,7 +714,8 @@ function applyCarve(
   // 記録に当てるので、どの錨も元の id で辺を引き、T の時点の辺は元の地物が必ず持つ。手順 1 は、入った後の写しから
   // 継承先の T の錨を作る。
   // 前の年へ入れるとその年に新しい重なりができる辺（`atAnchorOnly`）は、ここでは入れず、手順 4・5 で押した年（T）に
-  // 錨を立てる今までの書き方にする（進め役の仮決定 2026-12-11。部品の `NOT_APPLIED.EarlierOverlap`）。
+  // 錨を立てる今までの書き方にする（進め役の仮決定 2026-12-11。部品の `NOT_APPLIED.EarlierOverlap`）。前の年に前の版に
+  // 無い T 字ができる辺も同じ（`NOT_APPLIED.EarlierTJunction`）。
   const { histories: seamed, atAnchorOnly } = insertSharedEdgeCutsOverTime(
     root.histories,
     snapshot,
@@ -1346,7 +1347,8 @@ function remapVertexStore(
  *   つながらない形のまま残す（計画 §6 の問い 2 の仮決定 (ア)。データ整合性チェックの継ぎ目の検出が知らせる）。
  * - **前の年へ入れると、その年に新しい重なりができる辺は入れず、`atAnchorOnly` に返す**（部品の
  *   `NOT_APPLIED.EarlierOverlap`。斜めの辺で目盛りに丸めた切り口が辺の線からわずかに外へ出て、前の年に境を同じ頂点で
- *   共有しない隣と重なる形）。呼び手は、その辺だけ押した年に錨を立てる今までの書き方をする
+ *   共有しない隣と重なる形）。前の年に前の版に無い T 字ができる辺（`NOT_APPLIED.EarlierTJunction`。前の年に同じ境を
+ *   別の id の頂点で持つ隣が居る形）も同じ。呼び手は、その辺だけ押した年に錨を立てる今までの書き方をする
  *   （{@link insertSeamsAtAnchor}・{@link carrySplitIntoLaterAnchors}）。
  *
  * 分ける前の記録（`root.histories`）へ当てる（{@link applyCarve} の手順 0）。純粋。
@@ -1376,7 +1378,9 @@ function insertSharedEdgeCutsOverTime(
       calendar,
       (f) => f.kind === FEATURE_KIND.Leaf,
     );
-    if (inserted.notApplied === NOT_APPLIED.EarlierOverlap) atAnchorOnly.push(group);
+    if (inserted.notApplied === NOT_APPLIED.EarlierOverlap || inserted.notApplied === NOT_APPLIED.EarlierTJunction) {
+      atAnchorOnly.push(group);
+    }
     result = inserted.histories;
   }
   return { histories: result, atAnchorOnly };

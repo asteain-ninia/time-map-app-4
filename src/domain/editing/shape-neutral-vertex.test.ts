@@ -124,11 +124,12 @@ describe('B368 S1 — 入れる: 錨を挿さず、同じ辺を持つ全部の�
     expect(seamRows(r.histories)).toEqual([]);
   });
 
-  it('対照（§2.1 のいちばん小さい読み）: 隣の前の錨にだけ入れると、元の地物の辺の途中に隣の頂点が乗る（逆向きの T 字）', () => {
+  it('対照（§2.1 のいちばん小さい読み）: 隣の前の錨にだけ入れると、元の地物の辺の途中に隣の頂点が乗る（逆向きの T 字）ので、部品は何も書かない', () => {
     const hs = [hist('E', [{ start: 0, feature: E, vertices: E_V }]), hist('B', [{ start: 0, feature: B, vertices: B_V }])];
     const onlyB = insertCollinearVertex(hs, SHARED, [M], Y(2500), CAL, (f) => f.id === asFeatureId('B'));
-    expect(ringOf(onlyB.histories, 'E', 0)).toEqual(['e0', 's1', 's2', 'e3']);
-    expect(seamRows(onlyB.histories)).toEqual(['t-junction:B,E@0']);
+    expect(onlyB.notApplied).toBe(NOT_APPLIED.EarlierTJunction);
+    expect(onlyB.histories).toBe(hs);
+    expect(seamRows(onlyB.histories)).toEqual([]);
   });
 
   it('頂点が T の時点の辺の上に乗らない（形が変わる）なら何も書かず、applied は偽', () => {
@@ -570,14 +571,13 @@ describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', 
   });
 
   it.each([
-    { lon: 15.4875, lat: 14.8125, extra: [] as string[] },
-    { lon: 14.745, lat: 15.555, extra: ['A×B'] },
-  ])('対照: B にだけ入れる（元の地物の錨に入らない形）と、($lon, $lat) では前の年に重なりの組 $extra ができるので、部品は何も書かない', ({ lon, lat, extra }) => {
+    { lon: 15.4875, lat: 14.8125, why: NOT_APPLIED.EarlierTJunction },
+    { lon: 14.745, lat: 15.555, why: NOT_APPLIED.EarlierOverlap },
+  ])('対照: B にだけ入れる（元の地物の錨に入らない形）と、($lon, $lat) では前の年に $why ができるので、部品は何も書かない', ({ lon, lat, why }) => {
     const hs = material();
     const r = insertCollinearVertex(hs, edgeOf('p', 'q'), [onEdge(lon, lat)], Y(2000), CAL, (f) => f.id === asFeatureId('B'));
-    expect(r.notApplied).toBe(extra.length > 0 ? NOT_APPLIED.EarlierOverlap : NOT_APPLIED.None);
-    if (extra.length > 0) expect(r.histories).toBe(hs);
-    for (const year of [1000, 2600]) expect(overlapsAt(r.histories, year), `${String(year)} 年`).toEqual([]);
+    expect(r.notApplied).toBe(why);
+    expect(r.histories).toBe(hs);
   });
 });
 
