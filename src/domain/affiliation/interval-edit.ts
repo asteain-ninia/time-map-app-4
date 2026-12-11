@@ -882,14 +882,23 @@ function directDomainIntervalsOf(
   calendar: Calendar,
 ): readonly TimeInterval[] {
   const own = histories.find((h) => h.featureId === id);
-  if (own === undefined) return [];
+  return own === undefined ? [] : directDomainIntervalsIn(own.series, id, parentId, calendar);
+}
+
+/** {@link directDomainIntervalsOf} の、`id` 自身の系列 `series` を渡す形。 */
+function directDomainIntervalsIn(
+  series: AnchorSeries,
+  id: FeatureId,
+  parentId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
   const out: TimeInterval[] = [];
-  own.series.entries.forEach((entry, i) => {
+  series.entries.forEach((entry, i) => {
     const marked = entry.anchor.snapshot.features.some(
       (f) => f.id === id && isDirectDomainLeaf(f) && f.parentId === parentId,
     );
     if (!marked) return;
-    const end = effectiveEnd(own.series.entries, i, calendar);
+    const end = effectiveEnd(series.entries, i, calendar);
     if (end !== null && compare(entry.start, end, calendar) >= 0) return;
     out.push({ start: entry.start, end });
   });
@@ -919,6 +928,27 @@ export function cutDirectDomainWithin(
   return !seriesCarriesOwner(cut, id)
     ? histories.filter((_, k) => k !== i)
     : histories.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
+}
+
+/**
+ * 上位領域 `parentId` の直轄領（自分の系列を持ち、どれかの年に `parentId` を指す印のある末端地物）を全部探し、それぞれを
+ * `intervals` の中だけ切る（{@link cutDirectDomainWithin}）。上位領域が居なくなる区間の直轄領を一緒に無くす処理の 1 本で、
+ * 存続期間の編集（`coreEdit`）と合体（結合）で消える地物（`apply-proposal.ts` の手順 2c。B345）が通る（教訓 5.44）。
+ * `directDomains` は、切ったかどうかによらず、どれかの年に `parentId` の直轄領として居る地物（区間が空なら探さず空）。純粋。
+ */
+export function cutDirectDomainsOf(
+  histories: readonly FeatureHistory[],
+  parentId: FeatureId,
+  intervals: readonly TimeInterval[],
+  calendar: Calendar,
+): { readonly histories: readonly FeatureHistory[]; readonly directDomains: readonly FeatureId[] } {
+  if (intervals.length === 0) return { histories, directDomains: [] };
+  const directDomains = histories
+    .filter((h) => h.featureId !== parentId && directDomainIntervalsIn(h.series, h.featureId, parentId, calendar).length > 0)
+    .map((h) => h.featureId);
+  let out = histories;
+  for (const id of directDomains) out = cutDirectDomainWithin(out, id, parentId, intervals, calendar);
+  return { histories: out, directDomains };
 }
 
 /** `parentId` を上位領域にしている、**直轄領でない**地物が居る区間（自分の系列でも居候でも。古い順・重ならない）。 */
@@ -1125,13 +1155,19 @@ function coreEdit(
   // 分け残しが F の分け残しとして居る年だけ** 記録を切る（区間の外と、別の上位領域の下・最上位に居た年は
   // 触らない。バグ狩り hunt6 の F8: 後の年に別の上位領域から移ってきた分け残しを、居なくなる区間全体で
   // 切っていたので、移ってくる前に元の上位領域の下に居た年の分まで消えていた）。
-  const directDomains: FeatureId[] = [];
-  for (const id of children) {
-    if (directDomainIntervalsOf(base, id, featureId, calendar).length === 0) continue;
-    directDomains.push(id);
-    base = cutDirectDomainWithin(base, id, featureId, lost, calendar);
-  }
-  const promoted = children.filter((id) => !directDomains.includes(id));
+  // 直轄領を切る区間には、`lost`（錨が覆わなくなった区間）に加えて、**F が載らなくなった区間**も入れる（B353）。形を無くした
+  // 年の記録（F の載っていない中身の無い錨）は錨としては年を覆うので、集約地物の歴史の錨を消す・開始年を動かして、その
+  // 記録が延びて覆う年は `lost` に入らない。そこに直轄領を残すと、上位領域の居ない直轄領になる。下位領域の所属（下の
+  // `clearParentWithin`）はこの区間では外さない（上位領域が存在しない年は読む側で最上位と読む。B191 の答え。合体（結合）の
+  // 仮決定 24 と同じ）。
+  const unloaded = subtractIntervals(
+    featurePresence(histories, featureId, calendar),
+    featurePresence(base, featureId, calendar),
+    calendar,
+  );
+  const cut = cutDirectDomainsOf(base, featureId, mergeIntervals([...lost, ...unloaded], calendar), calendar);
+  base = cut.histories;
+  const promoted = children.filter((id) => !cut.directDomains.includes(id));
   // 分け残しの、印の無いまま F を指している記録が居なくなる区間に残っていれば、それも外す（切った記録はもう無い）。
   base = clearParentWithin(base, children, featureId, lost, calendar);
   const parents = new Set<FeatureId>();
