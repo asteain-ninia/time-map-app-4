@@ -9,9 +9,9 @@
 // 「ちょうど途中に乗る」は量子化の格子の整数の外積が 0 のときだけ（許容値を持たない。geo/long-edge.ts の
 // restoreDroppedPoints と同じ考え方）。純粋。
 
-import { resolveAt } from '../../src/domain/anchor-series';
 import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { normalizeCoordinate, unwrapRing } from '../../src/domain/geo/seam';
+import { existingSliceAt } from '../../src/domain/hierarchy/existence';
 import { QUANTIZE_SCALE, ringHasZeroLengthEdge, ringSelfIntersects } from '../../src/domain/geometry/index';
 import type { VertexId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
@@ -54,14 +54,12 @@ function anchorYears(project: DomainProject): number[] {
   return [...years].sort((a, b) => a - b);
 }
 
+/** その年に存在する地物（アプリの年の断面と同じ読み取り。`src/domain/hierarchy/existence.ts`）。 */
 function presentAt(project: DomainProject, at: TimePoint): Present[] {
   const calendar = getCalendar(project.settings.calendarId);
   const out: Present[] = [];
-  for (const h of project.histories) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind !== 'present') continue;
-    const snap = r.entry.anchor.snapshot;
-    for (const f of snap.features) if (f.id === h.featureId) out.push({ feature: f, store: snap.vertices });
+  for (const e of existingSliceAt(project.histories, at, calendar).entries) {
+    for (const f of e.features) if (f.id === e.ownerId) out.push({ feature: f, store: e.vertices });
   }
   return out;
 }

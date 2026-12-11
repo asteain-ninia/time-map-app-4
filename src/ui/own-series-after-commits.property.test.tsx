@@ -35,6 +35,7 @@ import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
 import { aggregate, anchorOf, leafTile } from '../domain/deletion/fixtures';
 import { assembleDrillProposal, toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
 import { executeDrill } from '../domain/drill/drill-geometry';
+import { unexplainedSliceDifferences } from '../domain/hierarchy/fixtures-existence';
 import { FEATURE_KIND, createLeafFeature, referencedVertexIds, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
 import { createGeoParams } from '../domain/geo/geo-params';
 import { createIdGeneratorState } from '../domain/id-generator';
@@ -592,6 +593,8 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
           expect(detectRecordsOutsideOwnSeries(root.histories), op.kind).toEqual([]);
           expect(firstGuest(root.histories), op.kind).toBeNull();
           expect(firstDuplicateHistory(root.histories), op.kind).toBeNull();
+          // 問 2 の段 Q2-1: 存在する地物の断面は、データ整合性チェックが言う形のほかは記録の断面と同じ。
+          expect(unexplainedSliceDifferences(root.histories, CAL), op.kind).toEqual([]);
         }
       }),
       { numRuns: 400, seed: 58042 },

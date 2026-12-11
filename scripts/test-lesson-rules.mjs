@@ -203,6 +203,53 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
     '存続期間の編集が作る食い違いを、データ整合性チェックと同じ比べで先に見つける。形と所属が同じ錨の見張りを飛ばす近道はビット（違うと読めば調べ直すだけ）',
 };
 
+// ---- §5.44 その年に存在する地物は、記録から読み取る（問 2） ----
+
+/**
+ * 「記録が載っている区間」を答える関数。下位領域が 1 つも存在しない集約地物と、上位領域の記録がその年に集約地物として
+ * 無い直轄領は、記録があっても存在しない（所有者の答え 2026-12-11。決まりは `src/domain/hierarchy/existence.ts`）。
+ * 「その年に存在するか」「存在する区間」を問う所は `existenceIntervals`（断面は `existingSliceAt`）を使う。
+ * 記録の区間で足りるのは、記録を書く・揃える・記録そのものを見せる所だけで、その理由を下に書く。走査は
+ * `src/test-support/test-lesson-rules.test.ts`。一覧に無いファイルで呼ぶと落ち、一覧にあるのに呼ばなくなったファイルも
+ * 落ちる（一覧を実態に合わせる）。名前で拾うので、同じ名前の別の関数（`parent-carry.ts` の中の `presenceOf`）も当たる。
+ */
+export const RECORD_PRESENCE_READS = ['featurePresence', 'presenceOf'];
+export const RECORD_PRESENCE_READ_FILES = {
+  'src/domain/affiliation/aggregate-leaf-period.ts':
+    '延ばした期間に写す形の元の下位領域が、その区間に記録を持つなら断る（仮決定 4・18）。記録の区間で問う',
+  'src/domain/affiliation/interval-edit.ts':
+    '存続期間の編集が、記録を切る・延ばす区間と、一緒に終わるものの予告を記録の区間で数える（書く側。段 Q2-5〜Q2-7 で見直す）',
+  'src/domain/affiliation/own-series.ts': '記録の置き場を揃える（どの系列にどの年の記録があるか）',
+  'src/domain/affiliation/parent-carry.ts':
+    '所属変更の引き継ぎの区間と、上位領域が後の年に終わる予告。今の確定は自動の消滅を記録に書くので、記録の区間と存在の区間は同じ（予告は段 Q2-2、引き継ぎは段 Q2-4 で存在の区間へ替える）',
+  'src/domain/editing/apply-proposal.ts': '合体（結合）の結果地物に写す終わり（記録の終わりを写す。段 Q2-9 で見直す）',
+  'src/domain/editing/settle-after-add.ts': '直轄領を削る年の境目（新しい面の記録が効く区間。書く側）',
+  'src/domain/merge/later-anchors.ts': '合体（結合）のダイアログの、結合で消える地物の後の年の錨（記録の区間。段 Q2-9 で見直す）',
+  'src/domain/persistence/repair.ts':
+    '読み込みの修復が記録を切る区間（上位領域が存在しない年の直轄領・一度も下位領域を持たない集約地物。段 Q2-3 で修復ごと見直す）',
+};
+
+/**
+ * 画面（`src/ui`）と描画（`src/render`）の本体で、歴史の錨を 1 本ずつ `resolveAt` で引いてよいファイルと、その理由。
+ * その年の地物と頂点は `ui/live-lookup.ts` の `featuresAt`・`verticesAt`（中核は `hierarchy/existence.ts` の
+ * `existingSliceAt`）で引く。記録の錨そのものを引く所（書く先の錨・記録どうしの比べ・錨を見せる所）だけを並べる。
+ * 走査は `src/test-support/test-lesson-rules.test.ts`。一覧に無いファイルで呼ぶと落ち、一覧にあるのに呼ばなくなった
+ * ファイルも落ちる。
+ */
+export const RAW_RESOLVE_AT_FILES = {
+  'src/ui/consistency-binding.ts': '確定の前後の記録どうしを比べ、書く先の錨を引く（書く側）',
+  'src/ui/file-ops/FileOpsController.tsx': '保存の前の確認の文に出す名前を、その年の記録から引く（記録の食い違いを言う文）',
+  'src/ui/property/PropertyPanel.tsx': '右の欄の歴史の錨の一覧で、その年に効いている錨に印を付ける（記録そのものを見せる）',
+  'src/ui/property/existence-status.ts':
+    '歴史の錨を削除する前の確認で、削除する錨を引く（記録）。見出しの存在の区間は段 Q2-2 で読み取りへ替える',
+  'src/ui/property/interval-edit.ts':
+    '［○年に終わったことにする］で終わりを書く錨を引く（書く側）。押せるかの判定は段 Q2-2 で読み取りへ替える',
+  'src/ui/reparent/carry-notice.ts':
+    '所属変更のダイアログの「自動で消えます」の断面。確定が記録で数えるのに揃える（段 Q2-4 で存在する地物の断面へ替える）',
+  'src/ui/ring-hierarchy-gate.ts': '編集の前のその年の面を、編集した地物の自分の歴史の錨から引く（記録どうしの比べ）',
+  'src/ui/time/governing-series.ts': 'その年に効いている錨の地物と頂点の数（記録そのものを見せる）',
+};
+
 // ---- §5.64 と §5.39 の走査 ----
 
 /** 走査の対象（リポジトリ直下からの相対パス）。 */

@@ -10,7 +10,8 @@
 //
 // This module is the ONE typed adapter that closes that gap: it takes a
 // `DomainProject` (anchored), RESOLVES each feature's anchor series at a time point
-// through the REAL domain resolution path (`resolveAt` — so every 錨 列 is actually
+// through the REAL domain resolution path (`existingSliceAt` — the same year slice the app
+// draws, so every 錨 列 is actually
 // traversed and the active full-state snapshot is selected, §5.8), flattens the
 // resolved snapshots into render `EvaluatedFeature`s, AND reports the ACTUAL scale
 // that was measured (resolved feature count + real mean anchors/feature). The
@@ -20,8 +21,8 @@
 // LAYER / DEPENDENCY DIRECTION (技術方針 2.13): lives in `render`, depends on
 // `domain` only (inward). PURITY: builds fresh arrays; inputs are never mutated.
 
-import { resolveAt } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
+import { existingSliceAt } from '../../domain/hierarchy/existence';
 import { getCalendar } from '../../domain/time/calendar';
 import type { Calendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -144,7 +145,8 @@ function toEvaluatedFeature(
 /**
  * Evaluate a synthetic {@link DomainProject} into the render scene the harness
  * measures, at the given time point. For every feature history this RESOLVES the
- * anchor series at `time` through the real domain path (`resolveAt`) — so the 錨 列
+ * anchor series at `time` through the real domain path (`existingSliceAt`, the same year
+ * slice the app draws) — so the 錨 列
  * is actually traversed (the 錨 dimension of NFR 5.2 is exercised, not bypassed) —
  * and flattens the active anchor's full-state snapshot into render features.
  *
@@ -159,12 +161,9 @@ export function evaluateProjectForMeasurement(
   calendar: Calendar,
 ): ProjectFeatureScene {
   const features: EvaluatedFeature[] = [];
-  for (const history of project.histories) {
-    const resolution = resolveAt(history.series, time, calendar);
-    if (resolution.kind !== 'present') continue;
-    const snapshot = resolution.entry.anchor.snapshot;
-    for (const feature of snapshot.features) {
-      const evaluated = toEvaluatedFeature(feature, snapshot.vertices);
+  for (const entry of existingSliceAt(project.histories, time, calendar).entries) {
+    for (const feature of entry.features) {
+      const evaluated = toEvaluatedFeature(feature, entry.vertices);
       if (evaluated !== null) features.push(evaluated);
     }
   }

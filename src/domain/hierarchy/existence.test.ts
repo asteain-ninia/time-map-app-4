@@ -1,0 +1,377 @@
+// その年に存在する地物の読み取り（`existence.ts`。問 2）の定義・断面と区間の一致・今の記録との一致・速さ。
+
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { resolveAt, type AnchorSeries } from '../anchor-series';
+import { editFeatureInterval, endRunAt, type TimeInterval } from '../affiliation/interval-edit';
+import { createColorInfo, createBasicAttributes } from '../attributes';
+import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { createLeafFeature, createPointFeature, FEATURE_KIND, type Feature } from '../feature';
+import { asVertexId } from '../ids';
+import { generateSyntheticProject } from '../perf/synthetic';
+import { distinctAnchorTimes } from '../persistence/consistency';
+import type { FeatureHistory } from '../persistence/serialize';
+import { getCalendar } from '../time/calendar';
+import { compare } from '../time/normalized';
+import { timePointYear, type TimePoint } from '../time/time-point';
+import { createCoordinate } from '../coordinate';
+import { createVertex, type Vertex } from '../vertex';
+
+import {
+  existenceDiff,
+  existenceIndexOf,
+  existenceIntervals,
+  existingFeatures,
+  existingSlice,
+  existingSliceAt,
+  recordedSliceAt,
+  sliceVertexStore,
+} from './existence';
+
+const calendar = getCalendar('gregorian');
+const y = timePointYear;
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
+
+function entryOf(id: string, year: number, features: readonly Feature[], vertices: readonly Vertex[], end: number | null = null) {
+  return { anchor: anchorOf(`anchor-${id}-${String(year)}`, features, vertices), start: y(year), end: end === null ? null : y(end) };
+}
+
+function directDomain(id: string, parentId: string, x: number): { feature: Feature; vertices: Vertex[] } {
+  const tile = leafTile(id, x, 0, 10, 10, parentId);
+  if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('leaf');
+  const feature = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
+    parentId: fid(parentId),
+    directDomain: true,
+  });
+  return { feature, vertices: tile.vertices };
+}
+
+const ids = (features: readonly Feature[]): string[] => features.map((f) => String(f.id)).sort();
+const existingIdsAt = (histories: readonly FeatureHistory[], year: number): string[] =>
+  ids(existingSliceAt(histories, y(year), calendar).features);
+const recordedIdsAt = (histories: readonly FeatureHistory[], year: number): string[] =>
+  ids(recordedSliceAt(histories, y(year), calendar).features);
+
+const text = (intervals: readonly TimeInterval[]): string =>
+  intervals.map((iv) => `${String(iv.start.year)}-${iv.end === null ? '' : String(iv.end.year)}`).join(',');
+const intervalsOf = (histories: readonly FeatureHistory[], id: string): string =>
+  text(existenceIntervals(existenceIndexOf(histories, calendar), fid(id)));
+
+describe('決まり 1〜5（断面の形）', () => {
+  const leaf = (id: string, parent?: string) => leafTile(id, 0, 0, 10, 10, parent).feature;
+
+  it('集約地物も直轄領も無い断面は、同じ配列をそのまま返す', () => {
+    const recorded = [leaf('a'), leaf('b', 'a')];
+    expect(existingFeatures(recorded)).toBe(recorded);
+  });
+
+  it('全部が存在する断面も、同じ配列をそのまま返す', () => {
+    const recorded = [aggregate('U', ['N']), aggregate('N', ['A'], 'U'), leaf('A', 'N')];
+    expect(existingFeatures(recorded)).toBe(recorded);
+  });
+
+  it('下位領域の無い集約地物は存在しない', () => {
+    expect(ids(existingFeatures([aggregate('P', []), leaf('x')]))).toEqual(['x']);
+  });
+
+  it('入れ子: 下位領域が下位領域の無い集約地物だけなら、上位領域も存在しない（下から順に決まる）', () => {
+    expect(ids(existingFeatures([aggregate('U', ['N']), aggregate('N', [], 'U'), leaf('x')]))).toEqual(['x']);
+    // 点情報・線情報の下位領域も数える（記録があれば）。
+    const point = createPointFeature(fid('pt'), createBasicAttributes('pt', 0, 1), COLOR, asVertexId('v-pt'), {
+      parentId: fid('N'),
+    });
+    expect(ids(existingFeatures([aggregate('U', ['N']), aggregate('N', [], 'U'), point]))).toEqual(['N', 'U', 'pt']);
+  });
+
+  it('直轄領だけが残る集約地物は存在し、その直轄領も存在する', () => {
+    const recorded = [aggregate('B', ['D']), directDomain('D', 'B', 0).feature];
+    expect(existingFeatures(recorded)).toBe(recorded);
+  });
+
+  it('上位領域の記録がその年に無い・末端地物である直轄領は存在しない', () => {
+    expect(ids(existingFeatures([directDomain('D', 'B', 0).feature, leaf('x')]))).toEqual(['x']);
+    expect(ids(existingFeatures([leaf('B'), directDomain('D', 'B', 0).feature]))).toEqual(['B']);
+  });
+
+  it('自分自身を指す直轄領は所属なしと読み、存在する（区間の形も同じ）', () => {
+    const self = directDomain('D', 'D', 0);
+    expect(ids(existingFeatures([self.feature]))).toEqual(['D']);
+    const histories = [{ featureId: fid('D'), series: { entries: [entryOf('D', 0, [self.feature], self.vertices)] } }];
+    expect(intervalsOf(histories, 'D')).toBe('0-');
+  });
+
+  it('所属の輪: 輪の中の集約地物どうしは支え合わない。輪の外から数えられる下位領域があれば、たどる順に依らず全部存在する', () => {
+    const a = aggregate('A', ['B'], 'B');
+    const b = aggregate('B', ['A'], 'A');
+    expect(ids(existingFeatures([a, b, leaf('x')]))).toEqual(['x']);
+    const under = leaf('X', 'A');
+    for (const recorded of [
+      [a, b, under],
+      [b, a, under],
+      [under, b, a],
+    ]) {
+      expect(ids(existingFeatures(recorded))).toEqual(['A', 'B', 'X']);
+    }
+  });
+});
+
+describe('決まり 5: 存在しない直轄領の歴史の錨は、頂点も出さない（探針 6）', () => {
+  /** 1500 年から集約地物 B（下位領域は A と直轄領 D。角を共有する）。B は 2000 年に終わり、D の記録は 2500 年まで切らない。 */
+  function world(order: 'A-then-D' | 'D-then-A'): readonly FeatureHistory[] {
+    const d = directDomain('D', 'B', 0);
+    const a = leafTile('A', 10, 0, 10, 10, 'B', [d]);
+    const shared = a.vertices.find((v) => String(v.id).startsWith('v-D-'))!;
+    const moved = a.vertices.map((v) => (v.id === shared.id ? createVertex(v.id, createCoordinate(v.coordinate.lon + 1, v.coordinate.lat + 1)) : v));
+    const hb = { featureId: fid('B'), series: { entries: [entryOf('B', 1500, [aggregate('B', ['A', 'D'])], [], 2000)] } };
+    const ha = { featureId: fid('A'), series: { entries: [entryOf('A', 1500, [a.feature], a.vertices), entryOf('A', 2200, [a.feature], moved)] } };
+    const hd = { featureId: fid('D'), series: { entries: [entryOf('D', 1500, [d.feature], d.vertices, 2500)] } };
+    return order === 'A-then-D' ? [hb, ha, hd] : [hb, hd, ha];
+  }
+
+  it('2200 年に A が動かした共有頂点の体は、系列の順に依らず A の動かした先', () => {
+    for (const order of ['A-then-D', 'D-then-A'] as const) {
+      const histories = world(order);
+      const slice = existingSliceAt(histories, y(2200), calendar);
+      expect(ids(slice.features)).toEqual(['A']);
+      const store = sliceVertexStore(slice);
+      const moved = [...store.byId.values()].find((v) => String(v.id).startsWith('v-D-'))!;
+      const a2200 = histories.find((h) => h.featureId === fid('A'))!.series.entries[1]!.anchor.snapshot.vertices;
+      expect(moved.coordinate).toEqual(a2200.byId.get(moved.id)!.coordinate);
+      // 記録の断面は、D の古い体を順によって混ぜる（読み取りを通さない形）。
+      expect(recordedIdsAt(histories, 2200)).toEqual(['A', 'D']);
+    }
+  });
+
+  it('上位領域が存在する年は、直轄領の錨の頂点もそのまま出る（記録の断面と同じ）', () => {
+    const histories = world('A-then-D');
+    const recorded = recordedSliceAt(histories, y(1600), calendar);
+    expect(existingSlice(recorded)).toBe(recorded);
+  });
+});
+
+/** 1500 年から集約地物 B（下位領域は A と直轄領 D）。0〜1500 年は B も A も最上位の末端地物。 */
+function withDirectDomain(): readonly FeatureHistory[] {
+  const leafB = leafTile('B', 0, 0, 20, 10);
+  const topA = leafTile('A', 20, 0, 10, 10, undefined, [leafB]);
+  const d = directDomain('D', 'B', 0);
+  const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
+  return [
+    { featureId: fid('B'), series: { entries: [entryOf('B', 0, [leafB.feature], leafB.vertices), entryOf('B', 1500, [aggregate('B', ['A', 'D'])], [])] } },
+    { featureId: fid('A'), series: { entries: [entryOf('A', 0, [topA.feature], topA.vertices), entryOf('A', 1500, [a.feature], a.vertices)] } },
+    { featureId: fid('D'), series: { entries: [entryOf('D', 1500, [d.feature], d.vertices)] } },
+  ];
+}
+
+/** 連合 U ＞ 国 N ＞ 州 A（1000 年〜）。 */
+function chain(): readonly FeatureHistory[] {
+  const a = leafTile('A', 0, 0, 10, 10, 'N');
+  return [
+    { featureId: fid('U'), series: { entries: [entryOf('U', 1000, [aggregate('U', ['N'])], [])] } },
+    { featureId: fid('N'), series: { entries: [entryOf('N', 1000, [aggregate('N', ['A'], 'U')], [])] } },
+    { featureId: fid('A'), series: { entries: [entryOf('A', 1000, [a.feature], a.vertices)] } },
+  ];
+}
+
+function endHereAt(histories: readonly FeatureHistory[], id: string, year: number): readonly FeatureHistory[] {
+  const own = histories.find((h) => h.featureId === fid(id))!;
+  const r = resolveAt(own.series, y(year), calendar);
+  if (r.kind !== 'present') throw new Error('absent');
+  const anchorId = r.entry.anchor.id;
+  const done = editFeatureInterval(histories, fid(id), (s: AnchorSeries) => endRunAt(s, fid(id), anchorId, y(year), calendar), calendar);
+  if (!done.ok) throw new Error(`rejected ${JSON.stringify(done.reason)}`);
+  return done.histories;
+}
+
+/** `id` の歴史の錨だけを `year` で終わらせた記録（ほかの地物の記録は切らない）。 */
+function endOnly(histories: readonly FeatureHistory[], id: string, year: number): readonly FeatureHistory[] {
+  return histories.map((h) => {
+    if (h.featureId !== fid(id)) return h;
+    const r = resolveAt(h.series, y(year), calendar);
+    if (r.kind !== 'present') throw new Error('absent');
+    const cut = endRunAt(h.series, fid(id), r.entry.anchor.id, y(year), calendar);
+    if (!cut.ok) throw new Error('rejected');
+    return { featureId: h.featureId, series: cut.series };
+  });
+}
+
+describe('切らない記録を読むと、今の「切った後」と同じ見え方（探針 2・3）', () => {
+  it('B259: 国 N だけを 1500 年で終わらせた記録では、連合 U は 1500 年から存在しない。N の終わりの無い記録では U は続く', () => {
+    const base = chain();
+    const cut = endHereAt(base, 'N', 1500);
+    const uncut = endOnly(base, 'N', 1500);
+    for (const year of [1000, 1400, 1500, 1600]) expect(existingIdsAt(uncut, year), String(year)).toEqual(recordedIdsAt(cut, year));
+    expect(intervalsOf(uncut, 'U')).toBe('1000-1500');
+    expect(intervalsOf(uncut, 'U')).toBe(text(existenceIntervals(existenceIndexOf(cut, calendar), fid('U'))));
+    expect(intervalsOf(base, 'U')).toBe('1000-');
+  });
+
+  it('B313: 直轄領 D を先に 2500 年で終わらせ、B だけを 2000 年で終わらせた記録では、D は 1500〜2000 年。B の終わりを外せば D は 2500 年まで', () => {
+    const ddEnded = endHereAt(withDirectDomain(), 'D', 2500);
+    const cut = endHereAt(ddEnded, 'B', 2000);
+    const uncut = endOnly(ddEnded, 'B', 2000);
+    for (const year of [1500, 1900, 2000, 2200, 2600]) expect(existingIdsAt(uncut, year), String(year)).toEqual(recordedIdsAt(cut, year));
+    expect(intervalsOf(uncut, 'D')).toBe('1500-2000');
+    expect(intervalsOf(ddEnded, 'D')).toBe('1500-2500');
+  });
+});
+
+describe('存在の差（existenceDiff）', () => {
+  it('国 N を終わらせると、連合 U は 1500 年から存在しなくなる（どの年にもではない。再び現れない）', () => {
+    const before = existenceIndexOf(chain(), calendar);
+    const after = existenceIndexOf(endOnly(chain(), 'N', 1500), calendar);
+    const diff = existenceDiff(before, after, [fid('U'), fid('N'), fid('A')]);
+    expect(diff.map((d) => [String(d.featureId), text(d.lost.map((l) => l.interval)), d.whole, d.lost[0]?.returnsAt ?? null])).toEqual([
+      ['U', '1500-', false, null],
+      ['N', '1500-', false, null],
+    ]);
+    expect(existenceDiff(after, before, [fid('U')]).map((d) => [text(d.gained), d.lost.length])).toEqual([['1500-', 0]]);
+  });
+
+  it('下位領域が戻る年に、上位領域は再び現れる。そのとき末端地物の記録なら末端地物として現れる', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const p = leafTile('P', 0, 0, 10, 10);
+    const histories: FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [entryOf('P', 1000, [aggregate('P', ['A'])], []), entryOf('P', 1800, [p.feature], p.vertices)] } },
+      { featureId: fid('A'), series: { entries: [entryOf('A', 1000, [a.feature], a.vertices, 1500)] } },
+    ];
+    const before = existenceIndexOf(
+      histories.map((h) => (h.featureId === fid('A') ? { featureId: h.featureId, series: { entries: [entryOf('A', 1000, [a.feature], a.vertices)] } } : h)),
+      calendar,
+    );
+    const after = existenceIndexOf(histories, calendar);
+    const [u] = existenceDiff(before, after, [fid('P')]);
+    expect(text(u!.lost.map((l) => l.interval))).toBe('1500-1800');
+    expect(u!.lost[0]!.returnsAt?.year).toBe(1800);
+    expect(u!.lost[0]!.returnsAsLeaf).toBe(true);
+    expect(u!.whole).toBe(false);
+  });
+
+  it('どの年にも存在しなくなる', () => {
+    const before = existenceIndexOf(chain(), calendar);
+    const gone = chain().map((h) =>
+      h.featureId === fid('A') ? { featureId: h.featureId, series: { entries: [] } } : h,
+    );
+    const diff = existenceDiff(before, existenceIndexOf(gone, calendar), [fid('U'), fid('N')]);
+    expect(diff.map((d) => [String(d.featureId), d.whole])).toEqual([
+      ['U', true],
+      ['N', true],
+    ]);
+  });
+});
+
+// --- 断面の形と区間の形は、全部の記録の境目の年で同じ答え（性質） ------------------------------
+
+const IDS = ['a', 'b', 'c', 'd', 'e'] as const;
+
+interface RecordPlan {
+  readonly kind: 'aggregate' | 'leaf' | 'directDomain' | 'point';
+  readonly parent: number; // IDS の添字。IDS.length 以上なら所属なし
+  readonly guest: number; // IDS の添字。IDS.length 以上なら居候なし
+}
+interface EntryPlan {
+  readonly start: number;
+  readonly length: number;
+  readonly ended: boolean;
+  readonly record: RecordPlan;
+}
+
+const recordArb: fc.Arbitrary<RecordPlan> = fc.record({
+  kind: fc.constantFrom<RecordPlan['kind']>('aggregate', 'leaf', 'directDomain', 'point'),
+  parent: fc.integer({ min: 0, max: IDS.length + 1 }),
+  guest: fc.integer({ min: 0, max: IDS.length * 3 }),
+});
+const entryArb: fc.Arbitrary<EntryPlan> = fc.record({
+  start: fc.integer({ min: 0, max: 8 }),
+  length: fc.integer({ min: 1, max: 4 }),
+  ended: fc.boolean(),
+  record: recordArb,
+});
+const worldArb = fc.array(fc.array(entryArb, { minLength: 0, maxLength: 3 }), { minLength: IDS.length, maxLength: IDS.length });
+
+function recordOf(id: string, plan: RecordPlan): Feature {
+  const parent = IDS[plan.parent];
+  const parentId = parent === undefined ? undefined : fid(parent);
+  const attrs = createBasicAttributes(id, 0, 1);
+  const tile = leafTile(id, 0, 0, 10, 10, parent);
+  if (plan.kind === 'aggregate') return aggregate(id, [], parent);
+  if (plan.kind === 'point') return createPointFeature(fid(id), attrs, COLOR, asVertexId(`v-${id}`), parentId === undefined ? {} : { parentId });
+  if (plan.kind === 'directDomain' && tile.feature.kind === FEATURE_KIND.Leaf) {
+    return createLeafFeature(fid(id), attrs, COLOR, tile.feature.shape, parentId === undefined ? { directDomain: true } : { parentId, directDomain: true });
+  }
+  return tile.feature;
+}
+
+function buildWorld(plans: readonly (readonly EntryPlan[])[]): FeatureHistory[] {
+  return IDS.map((id, k) => {
+    const sorted = [...(plans[k] ?? [])].sort((p, q) => p.start - q.start);
+    const entries = sorted.map((p, i) => {
+      const features: Feature[] = [recordOf(id, p.record)];
+      const guest = IDS[p.record.guest];
+      if (guest !== undefined && guest !== id) features.push(recordOf(guest, { ...p.record, guest: IDS.length }));
+      return entryOf(`${id}${String(i)}`, p.start * 100, features, [], p.ended ? (p.start + p.length) * 100 : null);
+    });
+    return { featureId: fid(id), series: { entries } };
+  });
+}
+
+function inside(intervals: readonly TimeInterval[], t: TimePoint): boolean {
+  return intervals.some(
+    (iv) => compare(iv.start, t, calendar) <= 0 && (iv.end === null || compare(t, iv.end, calendar) < 0),
+  );
+}
+
+describe('断面の形と区間の形の一致（性質）', () => {
+  it('全部の記録の境目の年（と、その前後）で、断面に残る id と、区間に入る id が同じ', () => {
+    fc.assert(
+      fc.property(worldArb, (plans) => {
+        const histories = buildWorld(plans);
+        const index = existenceIndexOf(histories, calendar);
+        const times = distinctAnchorTimes(histories, calendar).flatMap((t) => [t, y(t.year - 50), y(t.year + 50)]);
+        for (const t of times) {
+          const fromSlice = new Set(existingSliceAt(histories, t, calendar).features.map((f) => String(f.id)));
+          const fromIntervals = new Set(IDS.filter((id) => inside(existenceIntervals(index, fid(id)), t)));
+          expect([...fromSlice].sort(), `${String(t.year)} 年`).toEqual([...fromIntervals].sort());
+        }
+        // 引く順を変えても同じ（輪を通る記録で、覚えが順に依らない）。
+        const reversed = existenceIndexOf(histories, calendar);
+        for (const id of [...IDS].reverse()) {
+          expect(text(existenceIntervals(reversed, fid(id)))).toBe(text(existenceIntervals(index, fid(id))));
+        }
+      }),
+      { numRuns: 600, seed: 20261211 },
+    );
+  });
+});
+
+// --- 速さ（探針 4。5,000 系列・錨 50,001 本） -----------------------------------------------
+
+describe('速さ（5,000 件 × 錨 10 本）', () => {
+  it('断面の絞り込みは 1 年あたり 2 ms 以内。区間の索引と全部の地物の区間は 60 ms 以内', () => {
+    const project = generateSyntheticProject();
+    const years = [0, 500, 1000, 1500, 2000];
+    const slices = years.map((yr) => recordedSliceAt(project.histories, y(yr), calendar).features);
+    expect(slices.some((s) => s.some((f) => f.kind === FEATURE_KIND.Aggregate))).toBe(true);
+    const best = (run: () => void, rounds: number): number => {
+      let min = Infinity;
+      for (let i = 0; i < rounds; i += 1) {
+        const t0 = performance.now();
+        run();
+        min = Math.min(min, performance.now() - t0);
+      }
+      return min;
+    };
+    const perYear =
+      best(() => {
+        for (const s of slices) existingFeatures(s);
+      }, 7) / years.length;
+    const intervals = best(() => {
+      const index = existenceIndexOf(project.histories, calendar);
+      for (const h of project.histories) existenceIntervals(index, h.featureId);
+    }, 3);
+    expect(perYear).toBeLessThan(2);
+    expect(intervals).toBeLessThan(60);
+    // 合成データは下位領域の無い集約地物を持たないので、読み取りは記録と同じ配列を返す。
+    for (const s of slices) expect(existingFeatures(s)).toBe(s);
+  });
+});
