@@ -100,6 +100,34 @@ describe('hover preview (一時表示)', () => {
   });
 });
 
+describe('B143: 端を緯度 ±90 度の外に置こうとすると、±90 度へ寄せて置く（所有者の答え 2026-12-11 の問 16）', () => {
+  it('始点と終点を ±90 度へ寄せる。経度はそのまま', () => {
+    let s = active();
+    s = clickPoint(s, P(10, 97.5));
+    expect(s.draft?.start).toEqual(P(10, 90));
+    expect(s.draft?.hover).toEqual(P(10, 90));
+    s = clickPoint(s, P(-20, -120));
+    expect(s.lines).toHaveLength(1);
+    expect(s.lines[0]!.start).toEqual(P(10, 90));
+    expect(s.lines[0]!.end).toEqual(P(-20, -90));
+  });
+
+  it('カーソルを追う先も ±90 度へ寄せる（押したら置かれる所と、下書きの線の先を揃える）', () => {
+    let s = active();
+    s = clickPoint(s, P(0, 0));
+    s = updateHover(s, P(30, -95));
+    expect(s.draft?.hover).toEqual(P(30, -90));
+  });
+
+  it('±90 度ちょうどと内側の点は動かさない', () => {
+    let s = active();
+    s = clickPoint(s, P(1, 90));
+    s = clickPoint(s, P(2, -45.25));
+    expect(s.lines[0]!.start).toEqual(P(1, 90));
+    expect(s.lines[0]!.end).toEqual(P(2, -45.25));
+  });
+});
+
 describe('temporary-draft discard on ALL paths (AC-5 / 教訓 5.2)', () => {
   it('cancel discards the draft, keeps confirmed lines', () => {
     let s = active();

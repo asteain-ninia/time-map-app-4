@@ -407,4 +407,38 @@ test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {
       await app.close();
     }
   });
+
+  test('B143: 端を北緯 90 度より上・南緯 90 度より下に置こうとすると、±90 度へ寄せて置く', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await waitForE2EHook(page);
+      await enableSurvey(page);
+
+      const box = (await page.getByTestId('survey-input-layer').boundingBox())!;
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      // 左ドラッグで地図を下へ送り、地図の上の端に北極より上の帯を作る。
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx, cy + box.height * 0.3, { steps: 8 });
+      await page.mouse.up();
+      const top = { x: cx - 60, y: box.y + 6 };
+      await expect.poll(async () => (await screenToWorld(page, top.x, top.y)).lat).toBeGreaterThan(90.5);
+      const pressedLon = (await screenToWorld(page, top.x, top.y)).lon;
+
+      // 始点は北極より上、終点は地図の中。
+      await page.mouse.click(top.x, top.y);
+      await expect(page.getByTestId('survey-guide')).toContainText('終点');
+      await page.mouse.click(cx + 60, cy);
+      await expect(page.getByTestId('survey-line-count')).toHaveText('1');
+
+      await openSurveyCoords(page);
+      const start = parseDecimalCoord(await page.getByTestId('survey-start-decimal').textContent());
+      expect(start.lat).toBe(90);
+      expect(Math.abs(start.lon - pressedLon)).toBeLessThan(0.01);
+      await expect(page.getByTestId('survey-start-dms')).toContainText('北緯 90°0′0');
+    } finally {
+      await app.close();
+    }
+  });
 });
