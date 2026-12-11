@@ -19,9 +19,9 @@
 // 記録せず、表示のたびに読み取る」と問 19「確定・保存の前・開くときで同じ判定」）。断面は
 // `hierarchy/existence.ts` の `existingSlice` で、地図・確定と同じ 1 本。下位領域が 1 つも存在しない年の集約地物と、
 // 上位領域の記録がその年に集約地物として無い直轄領は、その年の世界に居ないだけで、食い違いではない。言うのは
-// **どの年にも存在しない記録**だけで、年を持たない 1 行にする（{@link neverExistingRecords}）。記録そのものの写しを
-// 突き合わせる 2 つ（下位領域の一覧と所属の食い違い・下位領域を持つ末端地物）は、記録の断面で見る（その年に存在しない
-// 下位領域も、記録は下位領域として一覧に載る）。
+// **どの年にも存在しない記録**だけで、年を持たない 1 行にする（{@link neverExistingRecords}）。記録が持つものの誤り
+// （所属の誤り＝壊れた所属・輪・下位領域の一覧の食い違い、下位領域を持つ末端地物）は、記録の断面で見る（存在しない
+// 地物の記録でも誤りは誤りで、開くときに言って直せるようにする。保存の前の確認と同じ判定）。
 //   (d) TerminalExclusion      — two 末端地物 overlap with positive area at the
 //       same time (delegated to U10 detectTerminalOverlaps; aggregates excluded,
 //       教訓5.25).
@@ -59,7 +59,7 @@ import {
 } from '../hierarchy/existence';
 import { buildForest, directChildIds, type Forest } from '../hierarchy/forest';
 import { resolveOwnLeafArea, type ShapeResolution } from '../hierarchy/resolve-shape';
-import { checkChildParentAgreement, HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
+import { validateHierarchy } from '../hierarchy/validate';
 import { createTerminalShapeCache, extractTerminalShapes, type TerminalShapeCache } from '../spatial/terminals';
 import { detectTerminalOverlaps, type OverlapPair } from '../spatial/overlap';
 import type { GeoMultiPolygon } from '../geometry/types';
@@ -251,38 +251,32 @@ function slicesAt(histories: readonly FeatureHistory[], atTime: TimePoint, calen
 }
 
 /**
- * (b) の階層の検査。その年に存在する地物の断面で見る。年の断面に居ない上位領域を指す記録は、**読む側でその年は
- * 最上位と読む**ので食い違いと言わない（B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と
- * 読む」。読み方は `hierarchy/effective-parent.ts`）。指す上位領域が**どの年にも存在しない**（`everPresent` に無い）
- * 記録は、本当に壊れた参照（`dangling-parent`）として言う。判定は断面の検査（`hierarchy/validate.ts` の
- * `checkDanglingParents`）に `everPresent` を渡して行う。所属変更の確定の前の検査と削除の判定も同じ 1 本を通る
- * （教訓 §5.44）。
+ * (b) の階層の検査（所属の誤り）。**記録の断面で見る**（段 Q2-3 の審査の止める指摘 1-1・1-2。原則 10「開くときと保存の
+ * 前で同じ判定」）。所属は記録が持つもので、その年に存在しない地物（下位領域の居ない年の集約地物など）の記録でも、
+ * 壊れた所属（どの年にも存在しない上位領域を指す）・所属の輪・点情報と線情報を指す所属・下位領域の一覧の食い違いは
+ * 誤り。存在する地物だけで見ると、開くときは黙って通し、保存の前の確認（記録で見る）が止める形や、ふつうの所属変更の
+ * 後に初めて輪が地図に出る形ができた。
  *
- * 下位領域の一覧と所属の食い違い（`child-parent-mismatch`）だけは記録の断面で見る。一覧は記録の写しで、その年に
- * 存在しない下位領域（下位領域の居ない年の州など）も、所属の記録があれば一覧に載るのが正しい。
+ * 年の断面に居ない上位領域を指す記録は、**読む側でその年は最上位と読む**ので食い違いと言わない（B191。所有者の答え
+ * 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む」。読み方は `hierarchy/effective-parent.ts`）。指す上位
+ * 領域が**どの年にも存在しない**（`everPresent` に無い）記録は、本当に壊れた参照（`dangling-parent`）として言う。判定は
+ * 断面の検査（`hierarchy/validate.ts` の `checkDanglingParents`）に `everPresent` を渡して行う。所属変更の確定の前の
+ * 検査と削除の判定も同じ 1 本を通る（教訓 §5.44）。
  */
 function detectTreeTopology(
   slices: YearSlices,
   atTime: TimePoint,
   everPresent: ReadonlySet<FeatureId>,
 ): Inconsistency[] {
-  const { existing, recorded } = slices;
-  const features = existing.features;
+  const features = slices.recorded.features;
   const result = validateHierarchy(features, { flagEmptyAggregates: false, presentInSomeYear: everPresent });
-  const violations =
-    existing === recorded
-      ? result.violations
-      : [
-          ...result.violations.filter((v) => v.kind !== HIERARCHY_VIOLATION.ChildParentMismatch),
-          ...checkChildParentAgreement(buildForest(recorded.features)),
-        ];
   const out: Inconsistency[] = [];
-  for (const v of violations) {
+  for (const v of result.violations) {
     // 形の検査（下位領域の居ない集約地物・形の解決）は、頂点表も flagEmptyAggregates も渡さないので出ない。
     out.push({
       kind: INCONSISTENCY.TreeTopology,
       featureIds: v.featureIds,
-      featureNames: namesOf(recorded.features, v.featureIds),
+      featureNames: namesOf(features, v.featureIds),
       atTime,
       detail: v.kind,
     });
@@ -392,10 +386,7 @@ export const NEVER_EXISTS_DETAIL = {
 /** どの年にも存在しない記録 1 件。 */
 export interface NeverExistingRecord {
   readonly featureId: FeatureId;
-  /** どの形か。直轄領が、どの年にも存在しない上位領域を指すときは `dangling-parent`（保存の前の確認は止める）。 */
-  readonly detail:
-    | (typeof NEVER_EXISTS_DETAIL)[keyof typeof NEVER_EXISTS_DETAIL]
-    | typeof HIERARCHY_VIOLATION.DanglingParent;
+  readonly detail: (typeof NEVER_EXISTS_DETAIL)[keyof typeof NEVER_EXISTS_DETAIL];
   /** 直轄領なら、記録が指す上位領域（最初の記録のもの）。 */
   readonly parentId?: FeatureId;
 }
@@ -405,9 +396,9 @@ export interface NeverExistingRecord {
  * 後継）を、地物ごとに 1 件ずつ返す。存在の決まりは `hierarchy/existence.ts` の `existenceIntervals`（地図と同じ
  * 1 本）。並びは系列の並びと錨の並びで、最初に記録が現れた順。
  *
- * 印のある直轄領が、どの年にも存在しない上位領域を指す記録を持つなら、存在するかどうかを問わず `dangling-parent`
- * として返す（その年の断面からは直轄領ごと落ちるので、年ごとの検査はこの壊れた参照を見ない。保存の前の確認は記録で
- * 見て止めるので、ここで同じものを言う）。読み込みの検査と保存の前の確認が同じ 1 本を通る。純粋。
+ * 印のある直轄領が、どの年にも存在しない上位領域を指す記録を持つなら返さない（年ごとの検査が記録で
+ * `dangling-parent` と言い、「最上位にする」で直せる。その直し方の後に存在するかは、直した記録で決まる）。
+ * 読み込みの検査と保存の前の確認が同じ 1 本を通る。純粋。
  */
 export function neverExistingRecords(
   histories: readonly FeatureHistory[],
@@ -420,10 +411,7 @@ export function neverExistingRecords(
     const isAggregate = spans.some((s) => s.kind === FEATURE_KIND.Aggregate);
     const parentId = spans.find((s) => s.directDomainOf !== undefined)?.directDomainOf;
     if (!isAggregate && parentId === undefined) continue;
-    if (spans.some((s) => s.directDomainOf !== undefined && !everPresent.has(s.directDomainOf))) {
-      out.push({ featureId, detail: HIERARCHY_VIOLATION.DanglingParent });
-      continue;
-    }
+    if (spans.some((s) => s.directDomainOf !== undefined && !everPresent.has(s.directDomainOf))) continue;
     if (existenceIntervals(index, featureId).length > 0) continue;
     out.push(
       isAggregate || parentId === undefined

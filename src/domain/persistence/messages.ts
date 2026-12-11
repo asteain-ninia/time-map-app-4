@@ -47,6 +47,8 @@ export const PERSISTENCE_MESSAGES = {
   preSaveChildListMismatchWithRelated: (name: string, year: string, related: string): string =>
     `${quoted(name)}の下位領域の一覧が、${year}の実際の所属と食い違っています（${related}）`,
   preSaveChildListMismatchRepair: ' → 次に開くと、一覧を各年の実際の所属に合わせます',
+  preSaveLeafWithChildren: (name: string, year: string): string =>
+    `${quoted(name)}は、${year}に 1 枚の面のまま下位領域を持っています → 次に開くと、直し方を聞かれます（既定は、直轄領を作って下位領域と直轄領を束ねる地物にします）`,
   preSaveNeverExistsAggregate: (name: string): string =>
     `${name.trim() === '' ? UNNAMED_AGGREGATE : `集約地物「${name}」`}には、どの年にも下位領域がありません`,
   preSaveNeverExistsDirectDomain: (name: string, parentName: string): string =>

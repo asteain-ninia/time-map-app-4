@@ -13,9 +13,9 @@
 //      親を指したまま。
 //
 //   **聞く**（開くと修復を聞かれる形）:
-//   3. 集約地物の下位領域の並びがその年の実際の所属と食い違う／その年の所属が輪になる、など。判定は
-//      読み込みの検査と同じ `checkHierarchyOverTime`（同じ時刻の切り方・その年に存在する地物の同じ断面・
-//      同じ判定）。
+//   3. 集約地物の下位領域の並びがその年の実際の所属と食い違う／その年の所属が輪になる／1 枚の面（末端地物）が
+//      下位領域を持つ（B256。段 Q2-12a で確定がこの形を作らなくなった後の、進め役の仮決定）、など。判定は
+//      読み込みの検査と同じ `checkHierarchyOverTime`（同じ時刻の切り方・同じ断面・同じ判定）。
 //   4. どの年にも存在しない記録（どの年にも下位領域の無い集約地物・どの年にも存在しない直轄領）。判定は
 //      読み込みの検査と同じ `neverExistingRecords`。
 //   **保存を止めて利用者を行き止まりにしない**ために、理由（どの地物が・何年に・どの親を）を見せて
@@ -34,7 +34,13 @@ import type { TimePoint } from '../time/time-point';
 
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 
-import { INCONSISTENCY, NEVER_EXISTS_DETAIL, checkHierarchyOverTime, neverExistingRecords } from './consistency';
+import {
+  INCONSISTENCY,
+  NEVER_EXISTS_DETAIL,
+  SHAPE_DETAIL_LEAF_WITH_CHILDREN,
+  checkHierarchyOverTime,
+  neverExistingRecords,
+} from './consistency';
 import type { DomainProject } from './serialize';
 import { PERSISTENCE_MESSAGES } from './messages';
 
@@ -46,6 +52,8 @@ export const PRE_SAVE_PROBLEM = {
   DanglingParent: 'dangling-parent',
   /** 集約地物の下位領域の並びが、その年の実際の所属と食い違う（聞く）。 */
   ChildListMismatch: 'child-list-mismatch',
+  /** 1 枚の面（末端地物）が、その年に下位領域を持つ（聞く。B256）。 */
+  LeafWithChildren: 'leaf-with-children',
   /**
    * どの年にも存在しない記録（聞く）。どの年にも下位領域の無い集約地物と、どの年にも存在しない直轄領（直轄領なら
    * `parentId` に記録が指す上位領域）。
@@ -118,10 +126,8 @@ export function checkBeforeSave(
     }
   }
 
-  // どの年にも存在しない記録（読み込みの検査と同じ 1 本）。どの年にも居ない上位領域を指す直轄領は、上の止める側で
-  // 出している。
+  // どの年にも存在しない記録（読み込みの検査と同じ 1 本）。
   for (const r of neverExistingRecords(project.histories, calendar, alive)) {
-    if (r.detail === HIERARCHY_VIOLATION.DanglingParent) continue;
     problems.push({
       kind: PRE_SAVE_PROBLEM.NeverExists,
       featureId: r.featureId,
@@ -137,12 +143,14 @@ export function checkBeforeSave(
     if (head === undefined) continue;
     // どの年にも居ない親（読み込みの検査ではこれだけが dangling-parent）は、止める側で出している。
     if (inc.detail === HIERARCHY_VIOLATION.DanglingParent) continue;
-    // 形の役割（形の無い末端・下位領域を持つ末端）は保存前の検査の範囲外（読み込みの修復に任せる）。
-    if (inc.kind === INCONSISTENCY.ShapePreservation) continue;
+    // 形の無い末端は保存前の検査の範囲外（読み込みの修復に任せる）。下位領域を持つ末端は聞く（B256）。
+    if (inc.kind === INCONSISTENCY.ShapePreservation && inc.detail !== SHAPE_DETAIL_LEAF_WITH_CHILDREN) continue;
     const kind =
       inc.detail === HIERARCHY_VIOLATION.ChildParentMismatch
         ? PRE_SAVE_PROBLEM.ChildListMismatch
-        : PRE_SAVE_PROBLEM.OtherHierarchy;
+        : inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN
+          ? PRE_SAVE_PROBLEM.LeafWithChildren
+          : PRE_SAVE_PROBLEM.OtherHierarchy;
     const key = `${kind}:${String(head)}`;
     if (seenYearly.has(key)) continue;
     seenYearly.add(key);
@@ -210,6 +218,8 @@ export function preSaveConfirmLines(
           : PERSISTENCE_MESSAGES.preSaveChildListMismatchWithRelated(name(p.featureId), year, related)) +
           PERSISTENCE_MESSAGES.preSaveChildListMismatchRepair,
       );
+    } else if (p.kind === PRE_SAVE_PROBLEM.LeafWithChildren) {
+      lines.push(PERSISTENCE_MESSAGES.preSaveLeafWithChildren(name(p.featureId), year));
     } else if (p.kind === PRE_SAVE_PROBLEM.NeverExists) {
       // 既定の修復は「そのまま残す」で、記録は変えない。
       lines.push(

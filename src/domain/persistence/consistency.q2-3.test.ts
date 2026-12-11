@@ -220,10 +220,10 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
     ]);
   });
 
-  it('どの年にも存在しない上位領域を指す直轄領: 今までどおり dangling-parent（全部の年で最上位にできる）で、保存は止める', () => {
+  it('どの年にも存在しない上位領域を指す直轄領: 今までどおり年ごとの dangling-parent（全部の年で最上位にできる）で、保存は止める', () => {
     const d = square('D', 10, 0, { parentId: asFeatureId('X'), directDomain: true });
     const root = project([history('D', [[1000, null, d.feature, d.vertices]])]);
-    expect(issues(root)).toEqual(['tree-topology:dangling-parent@:D']);
+    expect(issues(root)).toEqual(['tree-topology:dangling-parent@1000:D']);
     const row = checkConsistency(root, calendar).inconsistencies[0]!;
     expect(repairOptionsInContext(row, root, calendar).options.map((o) => o.id)).toEqual([
       REPAIR_OPTION.DetachToTopLevel,
@@ -233,5 +233,69 @@ describe('どの年にも存在しない記録は、年を持たない 1 行で�
     expect(done.resolved).toBe(true);
     expect(done.remaining.inconsistencies).toEqual([]);
     expect(checkBeforeSave(root, calendar).map((p) => p.kind)).toEqual([PRE_SAVE_PROBLEM.DanglingParent]);
+  });
+});
+
+describe('所属の誤りは、その年に存在しない地物の記録でも、記録で見て言う（段 Q2-3 の審査の止める指摘 1-1・1-2）', () => {
+  it('下位領域の居なくなった年の連合が、どの年にも居ない上位領域を指す: 開くときに言って直せ、保存の前は止める', () => {
+    const n = square('N', 0, 0, { parentId: asFeatureId('U') });
+    const root = project([
+      history('U', [
+        [1000, 1500, aggregate('U', ['N']), []],
+        [1500, null, aggregate('U', [], { parentId: asFeatureId('X') }), []],
+      ]),
+      history('N', [[1000, 1500, n.feature, n.vertices]]),
+    ]);
+    expect(issues(root)).toEqual(['tree-topology:dangling-parent@1500:U']);
+    const row = checkConsistency(root, calendar).inconsistencies[0]!;
+    const done = applyRepairChecked(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
+    expect(done.resolved).toBe(true);
+    expect(done.remaining.inconsistencies).toEqual([]);
+    expect(checkBeforeSave(root, calendar).map((p) => p.kind)).toEqual([PRE_SAVE_PROBLEM.DanglingParent]);
+  });
+
+  it('どの年にも下位領域の無い集約地物が、どの年にも居ない上位領域を指す: 壊れた所属も言い、最上位にすると「どの年にも存在しない」だけが残る', () => {
+    const root = project([history('Z', [[1000, null, aggregate('Z', [], { parentId: asFeatureId('X') }), []]])]);
+    expect(issues(root)).toEqual([`shape-preservation:${NEVER_EXISTS_DETAIL.Aggregate}@:Z`, 'tree-topology:dangling-parent@1000:Z']);
+    const row = checkConsistency(root, calendar).inconsistencies.find((i) => i.detail === 'dangling-parent')!;
+    const done = applyRepairChecked(root, row, REPAIR_OPTION.DetachToTopLevel, calendar);
+    expect(done.resolved).toBe(true);
+    expect(done.remaining.inconsistencies.map((i) => i.detail)).toEqual([NEVER_EXISTS_DETAIL.Aggregate]);
+  });
+
+  it('下位領域の居なくなった年にだけある集約地物どうしの所属の輪: 開くときに言い、保存の前に聞く', () => {
+    const c = square('C', 0, 0, { parentId: asFeatureId('A') });
+    const d = square('D', 20, 0, { parentId: asFeatureId('B') });
+    const root = project([
+      history('A', [
+        [0, 1000, aggregate('A', ['C']), []],
+        [1000, null, aggregate('A', ['B'], { parentId: asFeatureId('B') }), []],
+      ]),
+      history('B', [
+        [0, 1000, aggregate('B', ['D']), []],
+        [1000, null, aggregate('B', ['A'], { parentId: asFeatureId('A') }), []],
+      ]),
+      history('C', [[0, 1000, c.feature, c.vertices]]),
+      history('D', [[0, 1000, d.feature, d.vertices]]),
+    ]);
+    expect(issues(root)).toEqual(['tree-topology:cycle@1000:A,B']);
+    expect(checkBeforeSave(root, calendar).map((p) => [p.kind, String(p.featureId), p.atTime?.year])).toEqual([
+      [PRE_SAVE_PROBLEM.OtherHierarchy, 'A', 1000],
+    ]);
+  });
+});
+
+describe('保存の前の確認は、下位領域を持つ末端地物も聞く（B256。進め役の仮決定。段 Q2-12a の後）', () => {
+  it('国 P が 1 枚の面のまま州 C を持つ: 保存の前に聞き、次に開くと聞かれることを言う', () => {
+    const p = square('P', 0, 0);
+    const c = square('C', 2, 2, { parentId: asFeatureId('P') });
+    const root = project([history('P', [[1100, null, p.feature, p.vertices]]), history('C', [[1100, null, c.feature, c.vertices]])]);
+    expect(issues(root)).toContain('shape-preservation:leaf-with-children@1100:P');
+    const problems = checkBeforeSave(root, calendar);
+    expect(problems.map((q) => [q.kind, String(q.featureId), q.atTime?.year])).toEqual([[PRE_SAVE_PROBLEM.LeafWithChildren, 'P', 1100]]);
+    expect(problems.some(isBlockingPreSaveProblem)).toBe(false);
+    expect(preSaveConfirmLines(problems, () => '王国', (at) => `${String(at.year)}年`)).toEqual([
+      '「王国」は、1100年に 1 枚の面のまま下位領域を持っています → 次に開くと、直し方を聞かれます（既定は、直轄領を作って下位領域と直轄領を束ねる地物にします）',
+    ]);
   });
 });
