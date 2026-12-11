@@ -311,6 +311,24 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     h.unmount();
   });
 
+  it('B338: 描いている途中でポインタが地図を出たら、カーソルを追う辺と仮の頂点を消し、戻ればまた出す', () => {
+    const h = mountDrill();
+    activateDrill(h.store);
+    selectAndDrawRegion();
+    const last = (): number => h.drawSink.batches[h.drawSink.batches.length - 1]!;
+    const placedOnly = last();
+    const vertices = screen.getByTestId('drill-vertex-count').textContent;
+    const layer = screen.getByTestId('drill-input-layer');
+    fireEvent.pointerMove(layer, { clientX: 2, clientY: 2 });
+    expect(last()).toBeGreaterThan(placedOnly);
+    fireEvent.pointerLeave(layer);
+    expect(last()).toBe(placedOnly);
+    expect(screen.getByTestId('drill-vertex-count').textContent).toBe(vertices);
+    fireEvent.pointerMove(layer, { clientX: 2, clientY: 2 });
+    expect(last()).toBeGreaterThan(placedOnly);
+    h.unmount();
+  });
+
   it('confirm region opens the新地物プロパティ form; save drives U13 with a 2-feature DrillSnapshot', () => {
     const h = mountDrill();
     activateDrill(h.store);

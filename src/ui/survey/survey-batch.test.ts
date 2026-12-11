@@ -188,3 +188,57 @@ describe('currentMeasurement lat/lon dual-format display (AC-4 / FR-16 表示経
     expect(m.startDisplay.lonDecimal).toBe(formatLonDecimal(10));
   });
 });
+
+describe('B143: 極より外を押して ±90 度へ寄せた端でも、線・距離・座標が壊れない', () => {
+  /** 描く線の座標と、読み取りの数がどれも有限か。 */
+  function expectFinite(s: ReturnType<typeof enableSurveyMode>): ReturnType<typeof currentMeasurement> {
+    const json = JSON.stringify(buildSurveyPrimitives(s));
+    expect(json).not.toContain('null');
+    expect(buildSurveyPrimitives(s).length).toBeGreaterThan(0);
+    const m = currentMeasurement(s, GEO);
+    expect(m).not.toBeNull();
+    expect(Number.isFinite(m!.equirectangularKm)).toBe(true);
+    expect(Number.isFinite(m!.greatCircleKm)).toBe(true);
+    return m;
+  }
+
+  it('片方の端だけが極（北極より上を押した）', () => {
+    let s = enableSurveyMode(initialSurveyState());
+    s = clickPoint(s, P(30, 104));
+    s = clickPoint(s, P(-40, 10));
+    const m = expectFinite(s);
+    expect(m!.start).toEqual(P(30, 90));
+    expect(m!.startDisplay.latDecimal).toBe(formatLatDecimal(90));
+    // 北極から北緯 10 度までの大円の距離は、経度に依らず子午線に沿った 80 度ぶん。
+    expect(m!.greatCircleKm).toBeCloseTo(greatCircleDistanceKm(P(0, 90), P(0, 10), GEO), 6);
+  });
+
+  it('両方の端が同じ極（経度だけが違う）: 地球の上では同じ点なので、大円の距離は 0', () => {
+    let s = enableSurveyMode(initialSurveyState());
+    s = clickPoint(s, P(-120, -95));
+    s = clickPoint(s, P(60, -130));
+    const m = expectFinite(s);
+    expect(m!.start).toEqual(P(-120, -90));
+    expect(m!.end).toEqual(P(60, -90));
+    expect(m!.greatCircleKm).toBeCloseTo(0, 6);
+  });
+
+  it('北極から南極（ちょうど反対側の 2 点）', () => {
+    let s = enableSurveyMode(initialSurveyState());
+    s = clickPoint(s, P(10, 120));
+    s = clickPoint(s, P(10, -120));
+    const m = expectFinite(s);
+    expect(m!.start).toEqual(P(10, 90));
+    expect(m!.end).toEqual(P(10, -90));
+    // 扁平率 0 の赤道長 40,075 km では、極から極は半周の 20,037.5 km。
+    expect(m!.greatCircleKm).toBeCloseTo(40075 / 2, 0);
+  });
+
+  it('下書きの線の先（カーソル）が極より外にあっても同じ', () => {
+    let s = enableSurveyMode(initialSurveyState());
+    s = clickPoint(s, P(0, 0));
+    s = updateHover(s, P(50, 200));
+    const m = expectFinite(s);
+    expect(m!.end).toEqual(P(50, 90));
+  });
+});

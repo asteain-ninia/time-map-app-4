@@ -781,6 +781,12 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     [drill, drillEntering, screenToWorld],
   );
 
+  // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
+  // 地図へ戻れば次の移動がまた出す。置いた頂点は残る。
+  const onMapPointerLeave = useCallback(() => {
+    drill.clearPreview();
+  }, [drill]);
+
   // --- Camera passthrough (mirrors the ring-edit / knife bridge): forward wheel +
   // non-left pointer events to the live dispatcher so pan / zoom keep working while
   // drilling. The LEFT button is consumed by target / region input above.
@@ -829,6 +835,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
           locked={drillEntering}
           onMapPointerDown={onMapPointerDown}
           onMapPointerMove={onMapPointerMove}
+          onMapPointerLeave={onMapPointerLeave}
           onMapWheel={onMapWheel}
           onMapCameraPointerDown={onMapCameraPointerDown}
           onMapCameraPointerMove={onMapCameraPointerMove}
@@ -911,6 +918,8 @@ function DrillInputBridge(props: {
   readonly locked?: boolean;
   readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
   readonly onMapPointerMove: (e: { clientX: number; clientY: number }) => void;
+  /** ポインタが地図を出た（B338。カーソルを追う仮の頂点と辺を消す）。 */
+  readonly onMapPointerLeave: () => void;
   readonly onMapWheel: (e: {
     clientX: number;
     clientY: number;
@@ -926,6 +935,7 @@ function DrillInputBridge(props: {
   const {
     onMapPointerDown,
     onMapPointerMove,
+    onMapPointerLeave,
     onMapWheel,
     onMapCameraPointerDown,
     onMapCameraPointerMove,
@@ -973,6 +983,7 @@ function DrillInputBridge(props: {
         onMapPointerDown({ clientX: e.clientX, clientY: e.clientY, button: e.button })
       }
       onPointerMove={(e) => onMapPointerMove({ clientX: e.clientX, clientY: e.clientY })}
+      onPointerLeave={onMapPointerLeave}
     />
   );
 }

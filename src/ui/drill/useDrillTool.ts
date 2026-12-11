@@ -152,6 +152,8 @@ export interface UseDrillToolActions {
   handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null): void;
   /** Update the cursor-follow preview (region draft). */
   updatePreview(point: WorldCoordinate): void;
+  /** ポインタが地図を出た: カーソルを追う仮の頂点と辺を消す（B338）。地図へ戻れば次の {@link updatePreview} がまた出す。 */
+  clearPreview(): void;
   /** 最後の頂点を取り消す (FR-78). */
   undoLastVertex(): void;
   /** CONFIRM the region → 新地物プロパティ入力 (教訓 5.7 完了トリガー). */
@@ -316,6 +318,10 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     setPreview((p) => (p === point ? p : point));
   }, []);
 
+  const clearPreview = useCallback(() => {
+    setPreview(null);
+  }, []);
+
   const undoLastVertex = useCallback(() => {
     setRegion((r) => r.slice(0, -1));
     setMessage(null);
@@ -439,6 +445,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     resetForSwitch,
     handleClick,
     updatePreview,
+    clearPreview,
     undoLastVertex,
     confirmRegion,
     save,
