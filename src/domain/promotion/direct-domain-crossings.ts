@@ -8,17 +8,19 @@
 // 中に、どの地物の土地でもない隙間ができた。
 //
 // 入れ方は、重なりの競合解決の削りが優先した面の辺へ削った角を入れるのと同じ 1 本（`insertVertexIntoAreaEdge`。
-// 開発ガイド §5.44。B198）。その年に効いている歴史の錨に入れ、辺の両端が動いていない後ろの歴史の錨へも引き継ぐ。
-// 同じ辺を引くほかの面情報にも入る。入れると領土リングの検査が新しく違反を言う頂点は入れない（T 字のまま残す。
-// B198 の (エ)）。
+// 形を変えない頂点の部品。開発ガイド §5.44。B198）。辺を同じ座標で持つ全部の面情報の全部の歴史の錨に入れ、歴史の錨は
+// 増やさない（B368）。T より前から続く下位領域の歴史の錨も、直轄領の新しい区間の年で割らずに、その錨のまま入れる。
+// 前の年へ入れるとその年に新しい重なりか T 字ができる交点は、その年に錨を立てる今までの書き方で入れる。
+// 入れると領土リングの検査が新しく違反を言う頂点は入れない（T 字のまま残す。B198 の (エ)）。
 //
 // 入れる相手は、交点が辺の途中に乗る全部の面情報。下位領域のほか、上位領域と辺を共有する外の隣にも乗る（はみ出した
 // 下位領域がその隣に重なる形）。後始末は重なりの競合解決より先に走るので、ここで外の隣に入れないと、競合解決の削りが
 // 削った角を隣の辺へ入れる処理（`shareTrimmedCorners`）は、削る前から下位領域が引いている交点を「新しい角」と数えず、
 // 隣の辺の途中に交点が残る。
 //
-// 入れる年は、直轄領の歴史の錨が始まる年と、ほかの面情報の歴史の錨のうち交点がその辺の途中に乗る錨が始まる年。後ろへの引き継ぎは辺の端が動いた歴史の錨を飛ばすが、はみ出した外の角だけが動く年は直轄領を
-// 割らない（B208）ので、その年の下位領域の錨にも、その年に効いている直轄領が引く交点を入れる必要がある。
+// 入れる年は、直轄領の歴史の錨が始まる年と、ほかの面情報の歴史の錨のうち交点がその辺の途中に乗る錨が始まる年。部品は辺の端が
+// 動いた歴史の錨を飛ばすが、はみ出した外の角だけが動く年は直轄領を割らない（B208）ので、その年の下位領域の錨にも、その年に
+// 効いている直轄領が引く交点を入れる必要がある。多くは最初の年の 1 回で全部の年に入り、後の年は探しても何も見つからない。
 //
 // 2 人目の削り（`settle-after-add.ts` の `carveDirectDomains`）では、もう 1 つ見る（審査の探針 7a・8）。前に入れた
 // 交点を 1 人目が持ち続けたまま、2 人目がその交点を覆う辺で 1 人目と接すると、削った直轄領はその交点を角に持たなく
@@ -32,7 +34,7 @@
 // 使い回す。`promote.ts` の `earlierMinted`）。
 
 import { insertVertexIntoAreaEdge } from '../editing/apply-proposal';
-import { breaksRingHierarchy, vertexMovesFrom } from '../editing/edge-insert-guards';
+import { breaksRingHierarchy } from '../editing/edge-insert-guards';
 import { FEATURE_KIND, type Feature } from '../feature';
 import { buildForest, descendantIds } from '../hierarchy/forest';
 import { idToString, type FeatureId, type VertexId } from '../ids';
@@ -167,8 +169,7 @@ function shareAt(
   const tried = new Set<string>();
   for (;;) {
     const state = effectiveStateAt({ ...project, histories }, t, calendar);
-    const moves = (v: Vertex): boolean => vertexMovesFrom(histories, v, t, calendar);
-    const found = findCrossing(state.features, state.store, directDomainId, minted, released, moves, tried);
+    const found = findCrossing(state.features, state.store, directDomainId, minted, released, tried);
     if (found === undefined) return histories;
     tried.add(crossingKey(found.vertex.id, found.owner));
     const next = insertVertexIntoAreaEdge(
@@ -194,7 +195,7 @@ function crossingKey(vertexId: VertexId, owner: FeatureId): string {
  * - 削りで直轄領が引かなくなった頂点（`released`）のうち、新しい面の兄弟（同じ上位領域の下位領域。子孫の末端も
  *   含む）がまだ引いているもの。入れる先は新しい面だけ。上位領域の外の面情報だけが引く頂点（外の隣と共有していた
  *   上位領域の角など）は入れない（入れると、その面情報が頂点を動かしたとき、新しい面が上位領域の外で付いて動く。
- *   B198 の (ウ)）。後の年に別の座標を持つもの（`moves`）も入れない。
+ *   B198 の (ウ)）。別の年に別の座標を持つものは、その年と重なる歴史の錨には部品が入れない。
  */
 function findCrossing(
   features: readonly Feature[],
@@ -202,7 +203,6 @@ function findCrossing(
   directDomainId: FeatureId,
   minted: ReadonlySet<VertexId>,
   released: ReleasedVertices | undefined,
-  moves: (vertex: Vertex) => boolean,
   tried: ReadonlySet<string>,
 ): Crossing | undefined {
   const dd = features.find((f) => f.id === directDomainId);
@@ -236,7 +236,6 @@ function findCrossing(
         if (ring.vertexIds.includes(id)) continue;
         const i = midEdgeIndexOnRing(vertex.coordinate, ring, store);
         if (i < 0) continue;
-        if (!minted.has(id) && moves(vertex)) continue;
         const ids = ring.vertexIds;
         return { vertex, owner: f.id, start: ids[i]!, end: ids[(i + 1) % ids.length]! };
       }
