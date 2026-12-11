@@ -21,6 +21,7 @@ import {
   verts,
 } from './fixtures-vanish-shape';
 import { eachInOwnSeries } from '../domain/deletion/fixtures';
+import { NEVER_EXISTS_DETAIL } from '../domain/persistence/consistency';
 import { projectsEqual } from '../domain/persistence/serialize';
 
 import { PROPERTY_STRINGS } from './property/messages';
@@ -255,7 +256,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     );
     // Q は前から壊れた記録（画面では、自分の歴史の P の開始年を前へ動かすなどで作れる。B74）。
     const broken = issues(app.root);
-    expect(broken).toEqual(['shape-preservation/aggregate-no-children[Q]@1000']);
+    expect(broken).toEqual([`shape-preservation/${NEVER_EXISTS_DETAIL.Aggregate}[Q]@`]);
     expect(sliceDeleteEmptiedNotice(app.root, F('B'), Y(1200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('Pの名'),
     ]);
@@ -263,7 +264,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expect(childIdsAt(app.root, 'U', 1200)).toEqual(['Q']);
     expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
     expect(childIdsAt(app.root, 'Q', 1200)).toEqual([]);
-    expect(issues(app.root).filter((i) => !i.startsWith('shape-preservation/aggregate-no-children[Q]'))).toEqual([]);
+    expect(issues(app.root).filter((i) => !i.startsWith(`shape-preservation/${NEVER_EXISTS_DETAIL.Aggregate}[Q]`))).toEqual([]);
   });
 
   it('後の年の錨（1500 年）で州 B がまた現れると、P は B が居ない間だけ消え、1500 年に戻る', () => {

@@ -309,7 +309,7 @@ describe('分割 — 切り口が一直線上の共有頂点のすぐ横を通�
   }
 });
 
-describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へも入れる（継ぎ目の検証 2-3）', () => {
+describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へも入れる（継ぎ目の検証 2-3。切り口は前の年の錨にも。B368）', () => {
   // 線 y=5 は共有辺を (10,5) で横切る（切り口が隣の辺の途中にできる）。
   const CUT = [c(-1, 5), c(11, 5)] as const;
 
@@ -330,9 +330,12 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
       // 1700 年の B は切り口 (10,5) を、片と同じ id で引く。
       expect(idAt(after, 'B', 1700, c(10, 5))).toBeDefined();
       expect(idAt(after, 'B', 1700, c(10, 5))).toBe(idAt(after, 'A', 1700, c(10, 5)));
-      // 分ける前の年は触らない。
+      // 分ける前の年も、B と A は切り口を同じ id で引く（形は変わらない）。B の歴史の錨は増えない（B368）。
       expect(idAt(after, 'B', 0, c(10, 0))).toBe('s1');
-      expect(idAt(after, 'B', 0, c(10, 5))).toBeUndefined();
+      expect(idAt(after, 'B', 0, c(10, 5))).toBe(idAt(after, 'B', 1700, c(10, 5)));
+      expect(idAt(after, 'A', 0, c(10, 5))).toBe(idAt(after, 'B', 0, c(10, 5)));
+      expect(tJunctions(after, 0)).toEqual([]);
+      expect(after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries.map((e) => e.start.year)).toEqual([0, 1700]);
     });
   }
 
@@ -437,16 +440,24 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
           `${String(year)} 年`,
         ).toEqual([]);
       }
-      // 継承先の 1800 年の錨は形を変えない（記録どおり分ける前の形）。
+      // 継承先の 1800 年の錨は形を変えない（記録どおり分ける前の形）。切り口 (10,5) は、同じ辺を同じ座標で持つ
+      // 錨として入る（一直線に乗るので形は変わらない。B368）。
       expect(ringCoords(placed(after, 'A', 1850))[0]!.map((x) => [x.at.lon, x.at.lat])).toEqual([
         [0, 0],
         [10, 0],
+        [10, 5],
         [10, 10],
         [0, 10],
       ]);
-      // 分ける前の年は触らない。
+      expect(idAt(after, 'A', 1850, c(10, 5))).toBe(idAt(after, pieceId, 1850, c(10, 5)));
+      // 分ける前の年も、B と A は切り口を同じ id で引く。B の歴史の錨は、切り口のためには増えない（B368）。使い回しの
+      // 判定ありでは、角 s1・s2 を新しい id へ付け替える分の 1500 年の 1 本が立つ（計画 §1.2 の経路 3。S6 で寄せる）。
       expect(idAt(after, 'B', 0, c(10, 0))).toBe('s1');
-      expect(idAt(after, 'B', 0, c(10, 5))).toBeUndefined();
+      expect(idAt(after, 'B', 0, c(10, 5))).toBe(idAt(after, pieceId, 1500, c(10, 5)));
+      expect(idAt(after, 'A', 0, c(10, 5))).toBe(idAt(after, 'B', 0, c(10, 5)));
+      expect(after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries.map((e) => e.start.year)).toEqual(
+        reuseCheck ? [0, 1500, 1700, 1900] : [0, 1700, 1900],
+      );
     });
   }
 
@@ -481,9 +492,12 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     expect(ringCoords(placed(after, 'B', 2600))[0]!.map((x) => x.id)).toEqual(
       ringCoords(placed(after, 'B', 2000))[0]!.map((x) => x.id),
     );
+    // B の歴史の錨は増えない。切り口は 0 年の錨に入り、分ける前の年も A と同じ id で引く（B368）。
     expect(
       after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries.map((e) => e.start.year),
-    ).toEqual([0, 1500]);
+    ).toEqual([0]);
+    expect(idAt(after, 'B', 1000, c(10, 5))).toBe(idAt(after, 'A', 1000, c(10, 5)));
+    expect(tJunctions(after, 1000)).toEqual([]);
   });
 });
 

@@ -187,7 +187,7 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
       },
     ]);
     const problems = checkBeforeSave(lonely, calendar);
-    expect(problems.map((p) => [p.kind, p.intervalRepairable])).toEqual([[PRE_SAVE_PROBLEM.EmptyAggregate, false]]);
+    expect(problems.map((p) => p.kind)).toEqual([PRE_SAVE_PROBLEM.NeverExists]);
     const [line] = preSaveConfirmLines(problems, () => '孤立した連邦', (at) => `${String(at.year)}年`);
     expect(line).toContain('どうするかを聞かれます');
     expect(line).not.toContain('無くします');
@@ -196,7 +196,7 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
     expect(line).not.toContain('読み込みから外す');
   });
 
-  it('子の居る年がある集約地物には、子の居ない年の間だけ無くすと言う', () => {
+  it('子の居る年がある集約地物の、子の居ない年は聞かない（その年に存在しないだけ。問 2）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const project = projectOf([
       {
@@ -213,10 +213,7 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
         series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: timePointYear(1300) }] },
       },
     ]);
-    const problems = checkBeforeSave(project, calendar).filter((p) => p.kind === PRE_SAVE_PROBLEM.EmptyAggregate);
-    expect(problems.map((p) => p.intervalRepairable)).toEqual([true]);
-    const [line] = preSaveConfirmLines(problems, () => '連邦', (at) => `${String(at.year)}年`);
-    expect(line).toContain('下位領域がない年の間だけ');
+    expect(checkBeforeSave(project, calendar)).toEqual([]);
   });
 });
 
@@ -231,6 +228,6 @@ describe('preSaveConfirmLines — 名前のない地物（B142）', () => {
     const problems = checkBeforeSave(lonely, calendar);
     const [line] = preSaveConfirmLines(problems, () => '', (at) => `${String(at.year)}年`);
     expect(line).not.toContain('「」');
-    expect(line).toContain('名前のない集約地物には、1000年に下位領域が 1 件もありません');
+    expect(line).toContain('名前のない集約地物には、どの年にも下位領域がありません');
   });
 });

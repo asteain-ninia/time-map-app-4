@@ -122,6 +122,8 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
   if (reason.code === 'noChange') return PROPERTY_TEXT.intervalNoChange;
   // 消しても記録が変わらない歴史の錨（B255 の残り）。理由がそのまま文なので「変更できません」を付けない。
   if (reason.code === 'deleteChangesNothing') return PROPERTY_TEXT.intervalDeleteChangesNothing;
+  // 動かしても記録が変わらない（問 2 の段 Q2-12a）。消す側と同じく「変更できません」を付けない。
+  if (reason.code === 'startChangesNothing') return PROPERTY_STRINGS.intervalStartChangesNothing(formatTimePoint(reason.at));
   const body = ((): string => {
     switch (reason.code) {
       case 'wouldBeEmpty':
@@ -144,6 +146,8 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
         return PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(reason.from));
       case 'parentBelowSelf':
         return PROPERTY_STRINGS.intervalParentBelowSelf(formatTimePoint(reason.at), reason.parentName);
+      case 'parentLeafWithChildren':
+        return PROPERTY_STRINGS.intervalParentLeafWithChildren(formatTimePoint(reason.at), reason.parentName);
       case 'invalidTime':
         return ymdErrorMessage(reason.error);
     }
@@ -158,11 +162,13 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
  *   - 消しても記録が変わらない（`deleteChangesNothing`。B255 の残り）。
  *   - 消すと、下位領域の無い年へ集約地物の歴史の錨が広がる（`aggregateWithoutChildren`。B74 の直し残し 6-d）。
  *   - 消すと、上位領域がこの地物の下に居る年へ 1 つ前の歴史の錨の所属が広がる（`parentBelowSelf`。B346）。
+ *   - 消すと、1 枚の面の年の上位領域を集約地物 ＋ 直轄領に作り替えられない（`parentLeafWithChildren`。問 2 の段 Q2-12a）。
  */
 export function anchorDeleteRefusalMessage(reason: IntervalRejectReason): string | undefined {
   return reason.code === 'deleteChangesNothing' ||
     reason.code === 'aggregateWithoutChildren' ||
-    reason.code === 'parentBelowSelf'
+    reason.code === 'parentBelowSelf' ||
+    reason.code === 'parentLeafWithChildren'
     ? intervalRejectionMessage(reason)
     : undefined;
 }

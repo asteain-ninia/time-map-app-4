@@ -54,6 +54,7 @@ import type { TimePoint } from '../time/time-point';
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
+import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
 import { scrubReferencesToVanished } from './vanished-references';
 import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 
@@ -774,8 +775,8 @@ function aggregateIntervalsOf(series: AnchorSeries, featureId: FeatureId, calend
  * 後ろへ動かす・集約地物の歴史の錨を末端地物の歴史の錨より後ろへ動かす）と、集約地物の歴史の錨を末端地物の歴史の錨
  * より前へ動かして、下位領域の居る年が無くなった形（B74 の段は、下位領域が一度も居ない集約地物を対象にしない）。
  * 所有者の答え（2026-12-10）では、下位領域の居ない年は末端地物であり、下位領域ができた年から集約地物なので、
- * 編集の結果をそのまま確定すると、下位領域の無い集約地物（`aggregate-no-children`）と、書かれた一覧の下位領域が
- * その年に居ない食い違い（`child-parent-mismatch`）が残る。
+ * 編集の結果をそのまま確定すると、末端地物として居た年が下位領域の無い集約地物の記録になり、その年に存在しなくなる
+ * （地物が黙って消える）。書かれた一覧の下位領域がその年に居ない食い違い（`child-parent-mismatch`）も残る。
  *
  * 編集の前に下位領域を一度も持たない集約地物は対象にしない（`emptyAggregateIntervals` と同じく、そもそも直す元の形が無い）。
  */
@@ -837,9 +838,9 @@ export function tailEmptyCuts(
 }
 
 /**
- * 集約地物 `aggId` に子が 1 件も居ない区間（読み込みの修復 1-2 の材料）。**一度も子を持たない
- * 集約地物**（どの続きにも子が居ない）は空を返す ―― その区間を無くすと地物ごと消えるので、
- * 区間の修復の対象にしない（締め C）。
+ * 集約地物 `aggId` に子が 1 件も居ない区間（存続期間の編集が延ばした期間を末端地物にする B74 と、合体の結果地物の
+ * 途中の区間を切る仮決定 35 の材料）。**一度も子を持たない集約地物**（どの続きにも子が居ない）は空を返す ―― その
+ * 区間を無くすと地物ごと消えるので、対象にしない（締め C）。
  */
 export function emptyAggregateIntervals(
   histories: readonly FeatureHistory[],
@@ -1354,6 +1355,9 @@ export interface EditFeatureIntervalOptions {
  * 編集で所属の変わった年に、その上位領域が編集した地物の下（下位領域、またはその下）に居ることになるなら断る
  * （`parentBelowSelf`。B346。`interval-parent-cycle.ts`）。
  *
+ * 編集で、上位領域がその年に末端地物なのに下位領域に指される記録ができたら、その上位領域のその年の記録を集約地物 ＋
+ * 直轄領に作り替える（問 2 の段 Q2-12a。`leaf-parent-settle.ts`）。作り替えられなければ断る（`parentLeafWithChildren`）。
+ *
  * そのあと、子の並びを揃えた集約地物のうち **後ろ側の子が 0 件になったもの**を、その年から
  * 終わらせる（1-1。削除・所属変更の「下位領域を全て失うので自動で消える」と同じ規則を、
  * 存続期間の編集にも通す）。終わらせた集約地物の親も同じ規則で見る（連鎖）。
@@ -1450,9 +1454,15 @@ export function editFeatureInterval(
   // 元の所属へ戻した後・一緒に終わるものを切った後）。
   const cycle = parentCycleByIntervalEdit(histories, settled, featureId, calendar);
   if (cycle !== null) return { ok: false, reason: { code: 'parentBelowSelf', ...cycle } };
+  // **上位領域がその年に末端地物なのに下位領域に指される記録ができたら、その上位領域のその年の記録を集約地物 ＋ 直轄領に
+  // 作り替える**（問 2 の段 Q2-12a。所有者の答え 2026-12-11「国を作り替える」。B252・B253。`leaf-parent-settle.ts`）。
+  // 延ばした期間を末端地物にした（B74 の段）後に行う（その期間の形が、上位領域の直轄領を引く材料になる）。輪の判定の後に
+  // 行う（輪のある記録で森を組まない）。作り替えられなければ、年と上位領域の名前を言って断る。
+  const leafParents = settleLeafParentsAfterIntervalEdit(histories, settled, calendar, options.avoidIds);
+  if (!leafParents.ok) return leafParents;
   return {
     ok: true,
-    histories: settled,
+    histories: leafParents.histories,
     promoted: first.value.promoted,
     lost: first.value.lost,
     // 一緒に終わるのは、編集した地物のほかの集約地物だけ（編集した地物自身が下位領域を全部失って居なくなる区間は、

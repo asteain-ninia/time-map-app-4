@@ -19,7 +19,7 @@ import { serialize, projectsEqual, type DomainProject } from '../persistence/ser
 // eslint-disable-next-line no-restricted-imports
 import { deserialize } from '../persistence/serialize';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
-import { checkConsistency, type Inconsistency } from '../persistence/consistency';
+import { checkConsistency, NEVER_EXISTS_DETAIL, type Inconsistency } from '../persistence/consistency';
 import {
   CAL,
   SEED,
@@ -461,6 +461,15 @@ describe('bug hunt #2 / THIRD exploration (seed 26003) — new repair paths', ()
         const inj = corrupt3(project, tag, pick);
         if (inj === null) return;
         const fix = repairToFixpoint(inj.project);
+        if (tag === 'aggregate-never-exists') {
+          // どの年にも下位領域の無い集約地物の行は「そのまま残す」だけ（所有者の裁定 2026-11-03）で、修復では
+          // 消えない。止まった所に残るのは、その行だけ。
+          const left = checkConsistency(fix.project, CAL).inconsistencies;
+          if (left.length === 0 || left.some((i) => i.detail !== NEVER_EXISTS_DETAIL.Aggregate)) {
+            throw new Error(`fixpoint for "${tag}" left: ${left.map((i) => `${i.kind}:${String(i.detail)}`).join(', ')}`);
+          }
+          return;
+        }
         if (!fix.converged) {
           throw new Error(
             `safe-repair fixpoint did not converge for "${tag}" (stuck=${fix.stuck})`,

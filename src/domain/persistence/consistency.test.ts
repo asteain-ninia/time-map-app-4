@@ -14,7 +14,7 @@ import {
   type Inconsistency,
   type UiSettings,
 } from './index';
-import { HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT } from './consistency';
+import { NEVER_EXISTS_DETAIL } from './consistency';
 import {
   CAL,
   DEFAULT_BASEMAP,
@@ -32,6 +32,7 @@ import {
   createAggregateFeature,
   createLeafFeature,
   withDetailDocument,
+  withParentId,
   type Feature,
 } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -135,12 +136,15 @@ describe('(a) missing vertex reference', () => {
 
 describe('(b) tree topology + cycle safety (受け入れ基準10, 教訓5.28)', () => {
   function projectWithCycle(): DomainProject {
-    // Two features that parent each other (A→B→A).
+    // Two features that parent each other (A→B→A). A also holds a leaf, so both exist in that year
+    // (a cycle of aggregates with no leaf anywhere exists in no year and is reported as such instead).
+    const leaf = squareLeaf('cy-leaf', '州', 0, 0);
+    const child = withParentId(leaf.feature, asFeatureId('cy-a'));
     const a = createAggregateFeature(
       asFeatureId('cy-a'),
       createBasicAttributes('A', 0, 100),
       COLOR,
-      [asFeatureId('cy-b')],
+      [asFeatureId('cy-b'), asFeatureId('cy-leaf')],
       { parentId: asFeatureId('cy-b') },
     );
     const b = createAggregateFeature(
@@ -152,7 +156,7 @@ describe('(b) tree topology + cycle safety (受け入れ基準10, 教訓5.28)', 
     );
     const anchor = createAnchor(
       asAnchorId('cy-anc'),
-      createAnchorSnapshot([a, b], createVertexStore([])),
+      createAnchorSnapshot([a, b, child], createVertexStore(leaf.vertices)),
     );
     return {
       histories: [
@@ -223,7 +227,7 @@ describe('(c) shape-preservation rule', () => {
     expect(inc!.detail).toBe('leaf-empty-shape');
   });
 
-  it('detects a declared aggregate with no children', () => {
+  it('detects a declared aggregate that has no children in any year (one row without a year)', () => {
     const agg = createAggregateFeature(
       asFeatureId('ea-1'),
       createBasicAttributes('空集約', 0, 100),
@@ -237,7 +241,8 @@ describe('(c) shape-preservation rule', () => {
     };
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.ShapePreservation);
     expect(inc).toBeDefined();
-    expect(inc!.detail).toBe('aggregate-no-children');
+    expect(inc!.detail).toBe(NEVER_EXISTS_DETAIL.Aggregate);
+    expect(inc!.atTime).toBeUndefined();
   });
 
   it('repair (drop) resolves the empty-leaf violation', () => {
@@ -456,8 +461,9 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
     expect(report.inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology)).toEqual([]);
   });
 
-  it('detects a direct domain whose parent is absent only after the parent end time (the END boundary is a slice)', () => {
-    // 直轄領は上位領域の土地の残りなので、上位領域が終わった後の年に残るのは食い違い（B191 の計画の D7・注 4）。
+  it('does not flag a direct domain whose parent is absent only after the parent end time (it simply does not exist then)', () => {
+    // 直轄領は上位領域の土地の残りなので、上位領域が終わった後の年には存在しない。存在しないだけで、食い違いでは
+    // ない（問 2 の段 Q2-3。所有者の答え 2026-12-11「自動の消滅は記録せず、表示のたびに読み取る」）。
     // 上位領域（集約地物）は [0,150)、印のある直轄領は [0, 終わりなし]。150 年は始まりでなく終わりの境だけ。
     const domainBase = squareLeaf('pe-domain', '親 直轄領', 0, 0, 10);
     const domain = createLeafFeature(domainBase.feature.id, domainBase.feature.attributes, COLOR, domainBase.feature.shape, {
@@ -496,7 +502,7 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
       baseMap: DEFAULT_BASEMAP,
     };
     const found = checkConsistency(project, CAL).inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology);
-    expect(found.map((i) => [i.detail, i.atTime])).toEqual([[HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT, timePointYear(150)]]);
+    expect(found).toEqual([]);
   });
 });
 
@@ -956,7 +962,7 @@ describe('bug-hunt: childIds ⇔ parentId divergence (FR-106 / 教訓5.21)', () 
 // repro (from the finding): the sole child of an aggregate has a
 // MissingVertexReference. The drop-feature repair removes that child, scrubbing it
 // from the aggregate's childIds — which leaves the aggregate with ZERO children, a
-// FRESH ShapePreservation (aggregate-no-children) violation that was absent before.
+// FRESH ShapePreservation (aggregate-never-exists) violation that was absent before.
 // The targeted MissingVertexReference is gone, but the report has GROWN, so
 // `resolved` must be false (it was true before the fix because resolved checked
 // ONLY that the single target disappeared, never that nothing new appeared).
@@ -980,7 +986,7 @@ describe('bug-hunt: applyRepairChecked rejects a repair that introduces a NEW in
     };
   }
 
-  it('resolved is FALSE when dropping the sole child manufactures aggregate-no-children', () => {
+  it('resolved is FALSE when dropping the sole child manufactures an aggregate that never exists', () => {
     const project = projectAggWithMissingVertexChild();
     const before = checkConsistency(project, CAL);
     // Precondition: the ONLY inconsistency before repair is the missing vertex.
@@ -1008,7 +1014,7 @@ describe('bug-hunt: applyRepairChecked rejects a repair that introduces a NEW in
     expect(
       applied.remaining.inconsistencies.some(
         (i) =>
-          i.kind === INCONSISTENCY.ShapePreservation && i.detail === 'aggregate-no-children',
+          i.kind === INCONSISTENCY.ShapePreservation && i.detail === NEVER_EXISTS_DETAIL.Aggregate,
       ),
     ).toBe(true);
     // … so the repair must NOT claim resolution (and the report is not clean).
@@ -1027,7 +1033,7 @@ describe('bug-hunt: applyRepairChecked rejects a repair that introduces a NEW in
       createBasicAttributes('空集約', 0, 100),
       COLOR,
       [],
-    ); // a pre-existing, untouched aggregate-no-children violation.
+    ); // a pre-existing, untouched aggregate-never-exists violation.
     const project: DomainProject = {
       histories: [
         singleAnchorHistory('bh2-mv', [mv.feature], mvStore, 0),
@@ -1049,7 +1055,7 @@ describe('bug-hunt: applyRepairChecked rejects a repair that introduces a NEW in
     expect(
       applied.remaining.inconsistencies.some(
         (i) =>
-          i.kind === INCONSISTENCY.ShapePreservation && i.detail === 'aggregate-no-children',
+          i.kind === INCONSISTENCY.ShapePreservation && i.detail === NEVER_EXISTS_DETAIL.Aggregate,
       ),
     ).toBe(true);
   });
