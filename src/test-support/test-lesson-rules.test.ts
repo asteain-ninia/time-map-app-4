@@ -5,6 +5,7 @@
 //   - §5.65 見た目のベースラインの置き場と名前が変わっていない
 //   - §5.44 輪の包含を先頭の頂点 1 点で判定しない
 //   - §5.44 その年の上位領域は effectiveParentId で読む（B191。画面と描画で生の parentId を読むファイルの一覧）
+//   - §5.107 同じ点かを問う比べは samePointAcrossSeam を使う（B352。畳まない比べを呼ぶファイルの一覧）
 //
 // 設定値と対象の一覧は `scripts/test-lesson-rules.mjs` の 1 か所にある。§5.64 と §5.39 は
 // 既存の違反が多いので、件数をそこの上限と比べる。
@@ -29,6 +30,8 @@ import {
   SNAPSHOT_PATH_TEMPLATE,
   TEXT_LOCK_NOTE,
   TEXT_QUERY_NAME_PATTERN,
+  UNFOLDED_COORDINATE_COMPARE_FILES,
+  UNFOLDED_COORDINATE_COMPARES,
   VERTEX_DELETE_BINDING_WIRING,
   VIOLATION_LIMITS,
 } from '../../scripts/test-lesson-rules.mjs';
@@ -615,6 +618,57 @@ describe('§5.44 その年の上位領域は effectiveParentId で読む（B191�
     expect(
       listed.filter((f) => !reading.includes(f)),
       'もう生の parentId を読んでいないファイルが一覧に残っている。scripts/test-lesson-rules.mjs の RAW_PARENT_ID_READ_FILES から外す',
+    ).toEqual([]);
+  });
+});
+
+/** 経度の継ぎ目を畳まない座標の比べ（`UNFOLDED_COORDINATE_COMPARES` の名前の関数）の呼び出し。 */
+function findUnfoldedCoordinateCompares(file: string, text: string): Finding[] {
+  const sf = parseSource(file, text);
+  const out: Finding[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      UNFOLDED_COORDINATE_COMPARES.includes(node.expression.text)
+    ) {
+      out.push({ file, line: lineOf(sf, node) + 1, text: node.expression.text });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+describe('§5.107 同じ点かを問う比べは samePointAcrossSeam を使う（B352）', () => {
+  const finds = (body: string): number => findUnfoldedCoordinateCompares('src/domain/x.ts', body).length;
+
+  it('走査の道具が畳まない比べの呼び出しを拾い、定義・再輸出・同じ点の比べを通す', () => {
+    expect(finds(`if (quantizedEqual(a, b)) {}`)).toBe(1);
+    expect(finds(`const same = coordinatesEqual(a, b) || quantizedEqual(a, b);`)).toBe(2);
+    expect(finds(`xs.every((v, i) => quantizedEqual(v.coordinate, ys[i].coordinate));`)).toBe(1);
+    expect(finds(`if (samePointAcrossSeam(a, b)) {}`)).toBe(0);
+    expect(finds(`export function quantizedEqual(a: C, b: C): boolean { return true; }`)).toBe(0);
+    expect(finds(`export { coordinatesEqual, quantizedEqual };`)).toBe(0);
+  });
+
+  it('src の本体で畳まない比べを呼ぶファイルが、一覧（理由つき）と一致する', () => {
+    const isBody = (f: string): boolean =>
+      f.startsWith('src/') &&
+      !f.includes('/__bughunt__/') &&
+      !/\.test(-d)?\.tsx?$/.test(f) &&
+      !SCAN_FIXTURE_FILE_PATTERN.test(f);
+    const found = scan(isBody, findUnfoldedCoordinateCompares);
+    const calling = [...new Set(found.map((f) => f.file))].sort();
+    const listed = Object.keys(UNFOLDED_COORDINATE_COMPARE_FILES).sort();
+    const unlisted = found.filter((f) => !listed.includes(f.file));
+    expect(
+      unlisted.map((f) => `${f.file}:${String(f.line)} ${f.text}`),
+      '「同じ点か」「動いていないか」を問う比べは src/domain/geo/seam.ts の samePointAcrossSeam（鍵は samePointKey）を使う。記録の体が表記まで揃っているかを問う所・連続の座標の幾何なら、scripts/test-lesson-rules.mjs の UNFOLDED_COORDINATE_COMPARE_FILES に理由つきで足す（開発ガイド §5.107。B352）',
+    ).toEqual([]);
+    expect(
+      listed.filter((f) => !calling.includes(f)),
+      'もう畳まない比べを呼んでいないファイルが一覧に残っている。scripts/test-lesson-rules.mjs の UNFOLDED_COORDINATE_COMPARE_FILES から外す',
     ).toEqual([]);
   });
 });

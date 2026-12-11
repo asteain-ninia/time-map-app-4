@@ -96,12 +96,24 @@ export function storedCoordinateOnBranchOf(
  * 記録の中の同じ点は、経度 180 と -180 の 2 通りの表記を持ちうる（読み込んだ記録は畳まない。動かした頂点の体は
  * 畳む。作り直した頂点は元の表記を保つ）。「動いていないか」「同じ点か」を問う比べはこれを使う。
  * 畳まずに比べる `quantizedEqual` は、同じ id の体の **記録** が揃っているか（表記まで同じか）を問う所に残す
- * （後ろの錨へ体を写す所・データ整合性チェックの同じ id の体の食い違い）。
+ * （後ろの錨へ体を写す所・データ整合性チェックの同じ id の体の食い違い・その食い違いを作らないための守り）。
+ *
+ * ビットまで同じ座標は畳まずに答える（頂点の多い面を錨ごとに比べる所で、ほとんどの組はこちら）。
  */
 export function samePointAcrossSeam(a: WorldCoordinate, b: WorldCoordinate): boolean {
+  if (a.lon === b.lon && a.lat === b.lat) return true;
   const p = storedCoordinate(a);
   const q = storedCoordinate(b);
   return p.lon === q.lon && p.lat === q.lat;
+}
+
+/**
+ * 同じ点なら同じ文字列になる鍵。2 つの座標の鍵が同じことと、{@link samePointAcrossSeam} が真を返すことは同じ
+ * （同じ {@link storedCoordinate} を通す）。座標を文字列にして比べる・集合に入れる所で、「同じ点か」を問うときに使う。
+ */
+export function samePointKey(coord: WorldCoordinate): string {
+  const p = storedCoordinate(coord);
+  return `${String(p.lon)},${String(p.lat)}`;
 }
 
 /**

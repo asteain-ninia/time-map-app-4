@@ -318,3 +318,44 @@ describe('B72: 頂点を揃える修復は、食い違っていない年と頂�
     expect(coordAt(out, 'J', 200, 'v')).toEqual([0, 0]);
   });
 });
+
+describe('頂点を揃える修復は、同じ点の別の表記（経度 180 と -180）を「動かした記録」と読まない', () => {
+  // F は経度 170〜180、G は継ぎ目の向こうの -180〜-170 で、角 a1 だけを共有する。
+  const FS = (a1: readonly [number, number]): Pt[] => [
+    ['a0', 170, 0],
+    ['a1', a1[0], a1[1]],
+    ['a2', 180, 10],
+    ['a3', 170, 10],
+  ];
+  const GS = (a1: readonly [number, number]): Pt[] => [
+    ['a1', a1[0], a1[1]],
+    ['g1', -170, 0],
+    ['g2', -170, -10],
+    ['g3', -180, -10],
+  ];
+
+  it.each([
+    ['F が先', true],
+    ['G が先', false],
+  ])('本当に動かした記録が正で、表記だけを書き換えた後の錨は巻き戻しの根拠にならない（%s）', (_n, fFirst) => {
+    // F は 1500 年に a1 を (179, 0) へ動かした。G の 2000 年の錨は、動く前の a1 を -180 と書いているだけ
+    // （G の 1000 年の錨は同じ点を 180 と書いている。動かしてはいない）。
+    const f = history('F', [entry('F', FS([180, 0]), 1000, 1500), entry('F', FS([179, 0]), 1500)]);
+    const g = history('G', [entry('G', GS([180, 0]), 1000, 2000), entry('G', GS([-180, 0]), 2000)]);
+    const out = repaired(projectOf(fFirst ? [f, g] : [g, f]));
+    expect(coordAt(out, 'F', 1000, 'a1')).toEqual([180, 0]);
+    expect(coordAt(out, 'G', 1000, 'a1')).toEqual([180, 0]);
+    for (const year of [1500, 2000]) {
+      expect(coordAt(out, 'F', year, 'a1')).toEqual([179, 0]);
+      expect(coordAt(out, 'G', year, 'a1')).toEqual([179, 0]);
+    }
+  });
+
+  it('1 目盛り動かした記録は、今までどおり「動かした記録」と読む', () => {
+    const f = history('F', [entry('F', FS([180, 0]), 1000)]);
+    const g = history('G', [entry('G', GS([180, 0]), 1000, 1500), entry('G', GS([-179.9999999, 0]), 1500)]);
+    const out = repaired(projectOf([f, g]));
+    expect(coordAt(out, 'F', 1500, 'a1')).toEqual([-179.9999999, 0]);
+    expect(coordAt(out, 'G', 1500, 'a1')).toEqual([-179.9999999, 0]);
+  });
+});

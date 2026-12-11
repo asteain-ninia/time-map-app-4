@@ -256,6 +256,42 @@ describe('result-invalid rejection via injected validators (FR-32 §4.4)', () =>
     expect(v.some((x) => x.kind === RESULT_VIOLATION.ZeroLengthEdge)).toBe(true);
   });
 
+  it('zeroLengthEdgeValidator は、隣り合う頂点が同じ点の別の表記（経度 180 と -180）でも長さ 0 の辺と言う', () => {
+    // 読み込んだ記録は経度 180 をそのまま持ち、動かした頂点の体は -180 に畳む（開発ガイド §5.107）。
+    const acrossSeam = state(
+      [
+        ['p', 180, 0],
+        ['q', -180, 0],
+        ['t', 170, 10],
+      ],
+      [{ container: ring('P', 'r0'), vertexIds: [V('p'), V('q'), V('t')] }],
+    );
+    expect(zeroLengthEdgeValidator(acrossSeam).map((x) => x.kind)).toEqual([RESULT_VIOLATION.ZeroLengthEdge]);
+    // 目盛りに揃えると 180 になる経度（179.99999996）と -180 も同じ点。
+    const snapsOntoSeam = state(
+      [
+        ['p', 179.99999996, 0],
+        ['q', -180, 0],
+        ['t', 170, 10],
+      ],
+      [{ container: ring('P', 'r0'), vertexIds: [V('p'), V('q'), V('t')] }],
+    );
+    expect(zeroLengthEdgeValidator(snapsOntoSeam).map((x) => x.kind)).toEqual([RESULT_VIOLATION.ZeroLengthEdge]);
+  });
+
+  it('zeroLengthEdgeValidator は、継ぎ目の両側の別の点（緯度が違う・経度が 1 目盛り違う）を長さ 0 の辺と言わない', () => {
+    const distinct = state(
+      [
+        ['p', 180, 0],
+        ['q', -180, 1],
+        ['r', -179.9999999, 1],
+        ['t', 170, 10],
+      ],
+      [{ container: ring('P', 'r0'), vertexIds: [V('p'), V('q'), V('r'), V('t')] }],
+    );
+    expect(zeroLengthEdgeValidator(distinct)).toEqual([]);
+  });
+
   it('a cross-ring merge that makes a ring re-cite an adjacent id is caught', () => {
     // Ring P = [p, q, t]; ring R = [u, w, t2]. Share u(in R) into q(in P): no
     // same-ring conflict. But arrange coordinates so the resulting ring R edge

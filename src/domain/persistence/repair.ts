@@ -61,6 +61,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId, VertexId } from '../ids';
+import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import { createVertex, getVertex, type Vertex } from '../vertex';
 import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
@@ -597,7 +598,9 @@ interface VertexVersion {
 
 /**
  * ある版の座標が、その系列でいつから続いているか。`moved` は、同じ系列の前の錨がこの頂点を
- * 別の座標で持っていた（＝その年に本当に動かした記録である）こと。比較は検出と同じ格子。
+ * 別の点に持っていた（＝その年に本当に動かした記録である）こと。問うのは「動いたか」なので、同じ点かで比べる
+ * （`samePointAcrossSeam`。開発ガイド §5.107）。検出と同じ畳まない比べにすると、前の錨と表記だけが違う版
+ * （経度 180 と -180）を「動かした版」と読み、ほかの系列が本当に動かした座標を巻き戻す。
  *
  * **過去の錨でも、地物がこの頂点を引いているかを確かめる。** 引いていない錨の表に残っている体は、
  * そこに頂点が居た記録ではない。それを「前の座標」と読むと、初めて頂点を引いた錨が「動かした版」に
@@ -619,7 +622,7 @@ function versionRecord(
     const body = getVertex(e.anchor.snapshot.vertices, version.body.id);
     if (body === undefined) return { since, moved: false };
     if (version.cited && !citedIn(e).has(version.body.id)) return { since, moved: false };
-    if (!quantizedEqual(body.coordinate, version.body.coordinate)) return { since, moved: true };
+    if (!samePointAcrossSeam(body.coordinate, version.body.coordinate)) return { since, moved: true };
     since = e.start;
   }
   return { since, moved: false };

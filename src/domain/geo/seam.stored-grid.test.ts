@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
 import { quantizeCoordinate } from '../geometry/quantize';
-import { samePointAcrossSeam, storedCoordinate, storedCoordinateOnBranchOf } from './seam';
+import { samePointAcrossSeam, samePointKey, storedCoordinate, storedCoordinateOnBranchOf } from './seam';
 
 function onGrid(c: { lon: number; lat: number }): boolean {
   const q = quantizeCoordinate(c);
@@ -104,5 +104,38 @@ describe('samePointAcrossSeam — 継ぎ目をまたいで同じ点と読む（B
   it('目盛り 1 つ違う点・緯度の違う点は別の点', () => {
     expect(samePointAcrossSeam(createCoordinate(180, 10), createCoordinate(179.9999999, 10))).toBe(false);
     expect(samePointAcrossSeam(createCoordinate(180, 10), createCoordinate(-180, 10.0000001))).toBe(false);
+  });
+
+  it('末尾の桁だけ違う体（目盛りの外と目盛りの上）は同じ点', () => {
+    expect(10 + 1.13).not.toBe(11.13);
+    expect(samePointAcrossSeam(createCoordinate(22.71, 10 + 1.13), createCoordinate(22.71, 11.13))).toBe(true);
+  });
+});
+
+describe('samePointKey — 同じ点なら同じ鍵', () => {
+  const points = [
+    createCoordinate(180, 10),
+    createCoordinate(-180, 10),
+    createCoordinate(179.99999996, 10),
+    createCoordinate(190, 10),
+    createCoordinate(-170, 10),
+    createCoordinate(179.9999999, 10),
+    createCoordinate(-180, 10.0000001),
+    createCoordinate(22.71, 10 + 1.13),
+    createCoordinate(22.71, 11.13),
+    createCoordinate(22.71, 11.1300001),
+  ];
+
+  it('鍵が同じことと samePointAcrossSeam が真を返すことは同じ', () => {
+    for (const a of points) {
+      for (const b of points) {
+        expect(samePointKey(a) === samePointKey(b)).toBe(samePointAcrossSeam(a, b));
+      }
+    }
+  });
+
+  it('経度 180 と -180 は同じ鍵、目盛り 1 つ違う点は別の鍵', () => {
+    expect(samePointKey(createCoordinate(180, 10))).toBe(samePointKey(createCoordinate(-180, 10)));
+    expect(samePointKey(createCoordinate(180, 10))).not.toBe(samePointKey(createCoordinate(179.9999999, 10)));
   });
 });

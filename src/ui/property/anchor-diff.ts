@@ -30,6 +30,7 @@ import {
   referencedVertexIds,
   type Feature,
 } from '../../domain/feature';
+import { samePointAcrossSeam } from '../../domain/geo/seam';
 import type { FeatureId } from '../../domain/ids';
 
 import { formatTimePoint } from '../timeline/time-display';
@@ -132,6 +133,10 @@ function shapeStructureChanged(before: Feature, after: Feature): boolean {
  * id だけを比べると「同じ頂点を動かした」編集を取りこぼす（id は変わらない）。座標だけを
  * 比べると「頂点を足した／消した」を取りこぼしうる。文字列に畳まず、違いが出た時点で
  * 止める（実データには 2,230 頂点の地物があるので、毎回全部を連結するのは高くつく）。
+ *
+ * 座標は「動いたか」を問うので、同じ点かで比べる（`samePointAcrossSeam`。開発ガイド §5.107）。同じ点の体は
+ * 表記が 2 通り（経度 180 と -180）・末尾の桁が 2 通り（目盛りの外と目盛りの上）あり、分割・結合が後ろの錨へ
+ * 名前だけを替えて引き継ぐと、動かしていない頂点の体が錨のあいだで書き方だけ違う形になる。
  */
 export function shapeChanged(
   before: Feature,
@@ -155,9 +160,7 @@ export function shapeChanged(
       if (bv !== av) return true;
       continue;
     }
-    if (bv.coordinate.lon !== av.coordinate.lon || bv.coordinate.lat !== av.coordinate.lat) {
-      return true;
-    }
+    if (!samePointAcrossSeam(bv.coordinate, av.coordinate)) return true;
   }
   return false;
 }

@@ -18,7 +18,7 @@
 // derivation (ドリフト防止 / 教訓5.30 過少共有の戒め).
 
 import { coordinatesEqual, type WorldCoordinate } from './coordinate';
-import { quantizedEqual } from './geometry/index';
+import { samePointAcrossSeam } from './geo/seam';
 import { nextRawId, type IdGeneratorState, type TimeSource } from './id-generator';
 import { asVertexId, type DomainId, type FeatureId, type VertexId } from './ids';
 import {
@@ -271,10 +271,13 @@ export type ResultValidator = (state: SharedVertexState) => readonly ResultViola
  * Built-in zero-length-edge validator (the one result check this unit can do
  * from its own state without external geometry — adjacency over the container
  * vertexId lists). After a merge two adjacent positions may carry the SAME id,
- * or two distinct ids whose coordinates are quantize-equal (教訓 量子化): both
- * are zero-length edges. Rings are implicitly closed (last↔first edge checked);
- * line paths are open. This is offered as a convenience validator that callers
- * MAY include in the validator list; it does not replace U06's fuller service.
+ * or two distinct ids at the same point: both are zero-length edges. "The same
+ * point" is {@link samePointAcrossSeam} (longitude folded across the seam, then
+ * snapped to the quantization grid), because a record can hold one point as
+ * longitude 180 or as -180 (開発ガイド §5.107). Rings are implicitly closed
+ * (last↔first edge checked); line paths are open. This is offered as a
+ * convenience validator that callers MAY include in the validator list; it does
+ * not replace U06's fuller service.
  */
 export function zeroLengthEdgeValidator(state: SharedVertexState): readonly ResultViolation[] {
   const violations: ResultViolation[] = [];
@@ -298,7 +301,7 @@ export function zeroLengthEdgeValidator(state: SharedVertexState): readonly Resu
       const va = getVertex(state.vertices, a);
       const vb = getVertex(state.vertices, b);
       if (va === undefined || vb === undefined) continue;
-      if (quantizedEqual(va.coordinate, vb.coordinate)) {
+      if (samePointAcrossSeam(va.coordinate, vb.coordinate)) {
         violations.push({
           kind: RESULT_VIOLATION.ZeroLengthEdge,
           elementId: a,

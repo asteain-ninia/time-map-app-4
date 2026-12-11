@@ -53,7 +53,15 @@ export function breaksRingHierarchy(
   return false;
 }
 
-/** 頂点 `vertex` の id が、`time` に効いている錨か後の錨のどこかで、`vertex` と違う座標を持つか。純粋。 */
+/**
+ * 頂点 `vertex` の id が、`time` に効いている錨か後の錨のどこかで、`vertex` と違う座標を持つか。純粋。
+ *
+ * 問うのは「同じ点か」ではなく「入れると、同じ年に同じ id の体の記録が割れるか」なので、比べはデータ整合性チェックの
+ * 食い違いの検出と同じ `quantizedEqual` にする（開発ガイド §5.107）。入れる処理は体を持たない錨に `vertex` の体を
+ * そのまま足し、体を既に持つ錨は書き換えない。後の錨が同じ点を別の表記（経度 180 と -180）で持つ頂点を
+ * `samePointAcrossSeam` で「動かない」と読んで入れると、相手の面の系列には今の表記が入り、後の錨には別の表記が
+ * 残って、検出が食い違いを言う（`edge-insert-guards.test.ts`）。末尾の桁だけの違いは検出も同じ座標と読むので入れる。
+ */
 export function vertexMovesFrom(
   histories: readonly FeatureHistory[],
   vertex: Vertex,

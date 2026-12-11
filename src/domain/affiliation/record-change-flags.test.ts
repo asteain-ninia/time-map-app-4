@@ -79,6 +79,24 @@ describe('recordChangeFlags: 中身の変わる記録だけを真にする', () 
     expect(recordChangeFlags(es, fid('X'), [parentHistory('U', 0, null)], calendar)).toEqual([true, false, true]);
   });
 
+  it('同じ点の体の書き方だけが違う錨（経度 180 と -180・末尾の桁）は偽。1 目盛り動いた錨は真', () => {
+    // 分割・結合は、後ろの錨へ頂点の名前だけを替えて引き継ぎ、記録の体を残す。確定の年の体は畳んで目盛りに揃えるので、
+    // 動かしていない頂点の体が錨のあいだで書き方だけ違う形になる（開発ガイド §5.107）。
+    const seam = leafTile('X', 170, 0, 10, 10 + 1.13, 'U');
+    const rewritten = (lon: number, lat: number): Vertex[] =>
+      seam.vertices.map((v) =>
+        v.coordinate.lon === 180 && v.coordinate.lat !== 0 ? createVertex(v.id, { lon, lat }) : v,
+      );
+    expect(10 + 1.13).not.toBe(11.13);
+    const es = entries('X', [
+      [0, null, seam.feature, seam.vertices],
+      [3300, null, seam.feature, rewritten(-180, 10 + 1.13)],
+      [3400, null, seam.feature, rewritten(180, 11.13)],
+      [3500, null, seam.feature, rewritten(180, 11.1300001)],
+    ]);
+    expect(recordChangeFlags(es, fid('X'), [parentHistory('U', 0, null)], calendar)).toEqual([true, false, false, true]);
+  });
+
   it('上位領域が居ないので所属を外しただけの錨は偽。上位領域が戻って所属が戻る錨も偽', () => {
     // U は 3300〜3500 年に居ない（時間的飛び地）。X の 3300 年の錨は、そのときにアプリが所属を外して割った錨。
     const u: FeatureHistory = {

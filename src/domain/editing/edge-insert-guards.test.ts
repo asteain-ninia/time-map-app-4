@@ -1,0 +1,140 @@
+// `vertexMovesFrom` の比べ（開発ガイド §5.107）。
+//
+// この守りが問うのは「入れると、同じ年に同じ id の体の記録が割れるか」である。入れる処理
+// （`insertVertexIntoAreaEdge`）は、体を持たない錨にその年の体をそのまま足し、体を既に持つ錨の体は書き換えない。
+// だから後の錨が同じ点を別の表記（経度 180 と -180）で持つ頂点を入れると、相手の面の系列には今の表記が入り、
+// 自分の系列の後の錨には別の表記が残る。データ整合性チェックは表記の違いを食い違いと読むので、比べはそれと同じ
+// 畳まない `quantizedEqual` にしてある。末尾の桁だけの違いは、データ整合性チェックも同じ座標と読むので入れる。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
+import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createCoordinate } from '../coordinate';
+import { createLeafFeature, type Feature } from '../feature';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
+import type { DomainProject, FeatureHistory } from '../persistence/index';
+import { createShape, createTerritoryRing } from '../ring';
+import { timePointYear } from '../time/time-point';
+import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { insertVertexIntoAreaEdge } from './apply-proposal';
+import { vertexMovesFrom } from './edge-insert-guards';
+
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const T0 = timePointYear(0);
+const vid = (s: string): VertexId => asVertexId(s);
+const v = (id: string, lon: number, lat: number): Vertex => createVertex(vid(id), createCoordinate(lon, lat));
+
+const leaf = (id: string, ringIds: readonly string[]): Feature =>
+  createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(`${id}国`, 0, 100),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`${id}-r`), ringIds.map(vid))]),
+  );
+
+function history(id: string, anchors: readonly { readonly year: number; readonly vertices: readonly Vertex[] }[], feature: Feature): FeatureHistory {
+  return {
+    featureId: asFeatureId(id),
+    series: normalizeSeries(
+      anchors.map(({ year, vertices }) =>
+        createAnchorEntry(
+          createAnchor(asAnchorId(`${id}-${String(year)}`), createAnchorSnapshot([feature], createVertexStore(vertices))),
+          timePointYear(year),
+          null,
+        ),
+      ),
+      CAL,
+    ),
+  };
+}
+
+const project = (histories: readonly FeatureHistory[]): DomainProject => ({
+  histories: [...histories],
+  settings: DEFAULT_SETTINGS,
+  baseMap: DEFAULT_BASEMAP,
+});
+
+const divergencesOf = (histories: readonly FeatureHistory[]): readonly string[] =>
+  checkConsistency(project(histories), CAL)
+    .inconsistencies.map((i) => i.kind)
+    .filter((k) => k === INCONSISTENCY.VertexCoordinateDivergence);
+
+function idsAt(histories: readonly FeatureHistory[], id: string, year: number): readonly string[] {
+  const h = histories.find((x) => x.featureId === asFeatureId(id))!;
+  const r = resolveAt(h.series, timePointYear(year), CAL);
+  if (r.kind !== 'present') throw new Error('no snapshot');
+  const f = r.entry.anchor.snapshot.features.find((x) => x.id === asFeatureId(id));
+  return f?.kind === 'leaf' ? f.shape.rings[0]!.vertexIds.map(String) : [];
+}
+
+describe('vertexMovesFrom: 後の錨が同じ点を別の表記で持つ頂点（経度 180 と -180）', () => {
+  // P は経度 170〜180、Q は継ぎ目の向こうの -180〜-170。Q の角 q0 は P の辺 p1–p2（経度 180）の途中に乗る。
+  // 読み込んだ記録は経度 180 をそのまま持ち、Q の 3000 年の錨だけが同じ点を -180 と書いている
+  // （後の年に角を動かして元の位置へ戻した形）。
+  const P = leaf('P', ['p0', 'p1', 'p2', 'p3']);
+  const Q = leaf('Q', ['q0', 'q1', 'q2', 'q3']);
+  const P_V = [v('p0', 170, 0), v('p1', 180, 0), v('p2', 180, 10), v('p3', 170, 10)];
+  const Q0 = v('q0', 180, 2);
+  const Q_REST = [v('q1', -170, 2), v('q2', -170, 8), v('q3', 180, 8)];
+  const histories = [
+    history('P', [{ year: 0, vertices: P_V }], P),
+    history(
+      'Q',
+      [
+        { year: 0, vertices: [Q0, ...Q_REST] },
+        { year: 3000, vertices: [v('q0', -180, 2), ...Q_REST] },
+      ],
+      Q,
+    ),
+  ];
+
+  it('材料の記録に食い違いは無い', () => {
+    expect(divergencesOf(histories)).toEqual([]);
+  });
+
+  it('「後の年に別の体を持つ」と答える（入れない）', () => {
+    expect(vertexMovesFrom(histories, Q0, T0, CAL)).toBe(true);
+  });
+
+  it('入れると、3000 年に同じ id の体の表記が P と Q で割れ、データ整合性チェックが食い違いを言う', () => {
+    const inserted = insertVertexIntoAreaEdge(histories, { startVertexId: vid('p1'), endVertexId: vid('p2') }, Q0, T0, CAL);
+    expect(idsAt(inserted, 'P', 3000)).toEqual(['p0', 'p1', 'q0', 'p2', 'p3']);
+    expect(divergencesOf(inserted)).toEqual([INCONSISTENCY.VertexCoordinateDivergence]);
+  });
+});
+
+describe('vertexMovesFrom: 後の錨が同じ点を末尾の桁だけ違う体で持つ頂点', () => {
+  // 目盛りの外の体（10 + 1.13 = 11.129999999999999）と目盛りの上の体（11.13）。データ整合性チェックは同じ座標と読む。
+  const OFF_GRID = 10 + 1.13;
+  const P = leaf('P', ['p0', 'p1', 'p2', 'p3']);
+  const Q = leaf('Q', ['q0', 'q1', 'q2', 'q3']);
+  const P_V = [v('p0', 0, 0), v('p1', 10, 0), v('p2', 10, 20), v('p3', 0, 20)];
+  const Q0 = v('q0', 10, 11.13);
+  const Q_REST = [v('q1', 20, 11.13), v('q2', 20, 18), v('q3', 10, 18)];
+  const histories = [
+    history('P', [{ year: 0, vertices: P_V }], P),
+    history(
+      'Q',
+      [
+        { year: 0, vertices: [Q0, ...Q_REST] },
+        { year: 3000, vertices: [v('q0', 10, OFF_GRID), ...Q_REST] },
+      ],
+      Q,
+    ),
+  ];
+
+  it('体は末尾の桁だけ違う', () => {
+    expect(OFF_GRID).not.toBe(11.13);
+  });
+
+  it('「後の年に動かない」と答え、入れても食い違いは出ない', () => {
+    expect(vertexMovesFrom(histories, Q0, T0, CAL)).toBe(false);
+    const inserted = insertVertexIntoAreaEdge(histories, { startVertexId: vid('p1'), endVertexId: vid('p2') }, Q0, T0, CAL);
+    expect(idsAt(inserted, 'P', 3000)).toEqual(['p0', 'p1', 'q0', 'p2', 'p3']);
+    expect(divergencesOf(inserted)).toEqual([]);
+  });
+});
