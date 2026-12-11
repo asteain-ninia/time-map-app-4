@@ -57,7 +57,7 @@ import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { settleLeafParentsAfterIntervalEdit } from './leaf-parent-settle';
 import { scrubReferencesToVanished } from './vanished-references';
 import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
-import { returnLandToParents } from '../promotion/return-land';
+import { carveLandFromParents, returnLandToParents } from '../promotion/return-land';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -1473,7 +1473,10 @@ export function editFeatureInterval(
   // 「その年には州を描かなかった」と書き直すことなので、最初から後の年に描いたのと同じ記録にする（原則 3）。後ろの側
   // （終わりを早める）は今までどおり空いた所を残す。作り替え（Q2-12a）の前に行い、その最後の検査に結果を見せる。
   const returned = returnLandToParents(histories, settled, calendar, options.avoidIds);
-  const leafParents = settleLeafParentsAfterIntervalEdit(histories, returned, calendar, options.avoidIds);
+  // **下位領域が前の側へ延びた年は、その所を上位領域の直轄領から引く**（進め役の仮決定 2026-12-11。面の中に描いたときと
+  // 同じ扱い）。上位領域が 1 枚の面の年は、次の作り替え（Q2-12a）が直轄領を作る。
+  const carved = carveLandFromParents(histories, returned, calendar, options.avoidIds);
+  const leafParents = settleLeafParentsAfterIntervalEdit(histories, carved, calendar, options.avoidIds);
   if (!leafParents.ok) return leafParents;
   return {
     ok: true,

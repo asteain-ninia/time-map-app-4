@@ -18,7 +18,8 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-proposal';
-import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature } from '../domain/feature';
+import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
+import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, withAggregateChildIds, type Feature } from '../domain/feature';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
@@ -186,6 +187,28 @@ function lookAt(root: DomainRoot, id: string, year: number): { kind: string | un
       .filter((f) => f.parentId === fid(id) && !isDirectDomainLeaf(f))
       .map((f) => String(f.id))
       .sort(),
+  };
+}
+
+/** 集約地物の下位領域の一覧を並べ直した記録（並びの違いを違いと読まない）。 */
+function childOrderFree(root: DomainRoot): DomainRoot {
+  return {
+    ...root,
+    histories: root.histories.map((h) => ({
+      featureId: h.featureId,
+      series: {
+        entries: h.series.entries.map((e) => ({
+          ...e,
+          anchor: createAnchor(
+            e.anchor.id,
+            createAnchorSnapshot(
+              e.anchor.snapshot.features.map((f) => (f.kind === FEATURE_KIND.Aggregate ? withAggregateChildIds(f, [...f.childIds].sort()) : f)),
+              e.anchor.snapshot.vertices,
+            ),
+          ),
+        })),
+      },
+    })),
   };
 }
 
@@ -430,5 +453,28 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(anchorYears(root, 'B')).toEqual([0, 1500, 1700]);
     const started = createLiveIntervalBinding(access(root)).start(buildDeleteAnchorIntent(fid('B'), anchorIdOf(root, 'B', 1500)));
     expect(started.ok ? 'committed' : started.reason.code).toBe('deleteChangesNothing');
+  });
+
+  it('ほかの州が残る国で、州の開始年を後ろへ動かしてから戻すと、重なりを聞かずに記録が丸ごと元に戻る（直轄領から州の所を引く）', () => {
+    let drawn = addPoly(country(), 'C', square(5, 5, 10), 1200, 'P');
+    drawn = addPoly(drawn, 'D', square(25, 25, 10), 1200, 'P');
+    const later = startAt(drawn, 'C', 1200, 1300);
+    const back = startAt(later, 'C', 1300, 1200);
+    // 下位領域の一覧の並びだけは揃え直しの順になる（中身は同じ）。
+    expect(projectsEqual(childOrderFree(back), childOrderFree(drawn))).toBe(true);
+  });
+
+  it('州の開始年を、国が集約地物の年へ前へ動かすと、その年の直轄領から州の所を引く（面の中に描いたときと同じ。重なりを聞かない）', () => {
+    let root = addPoly(country(), 'D', square(25, 25, 10), 1100, 'P');
+    root = addPoly(root, 'C', square(5, 5, 10), 1200, 'P');
+    const dd = directDomainOf(root, 'P', 1150);
+    const after = startAt(root, 'C', 1200, 1150);
+    expect(lookAt(after, 'P', 1170)).toEqual({ kind: FEATURE_KIND.Aggregate, directDomains: [String(dd)], children: ['C', 'D'] });
+    expect(areaAt(after, dd, 1170)).toBe(1400);
+    expect(areaAt(after, dd, 1120)).toBe(1500);
+    expect(String(leafAtPoint(after, Y(1170), { lon: 10, lat: 10 }))).toBe('C');
+    // 最初から 1150 年に C を描いたのと同じ本数（直轄領は 1100 年と 1150 年の 2 本）。
+    expect(anchorYears(after, dd)).toEqual([1100, 1150]);
+    expect(complaints(after)).toEqual([]);
   });
 });
