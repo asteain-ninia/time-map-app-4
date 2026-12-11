@@ -124,10 +124,16 @@ import { MSG_DRILL_OPERATION_NAME } from '../drill/messages';
 import type { DrillSnapshot } from '../drill/proposal';
 import type { VertexRemap } from '../shared-vertex';
 import type { WorldCoordinate } from '../coordinate';
-import { wrapLonDeg } from '../geo/longitude';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
+import {
+  edgeIndexFor,
+  spliceSeamsAfter,
+  vertexIdLists,
+  type EdgeBearingList,
+  type SeamInsertion,
+} from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMark, sameSnapMark, type SnapMark } from '../snap-mark';
 import { vertexCoordKey } from '../vertex-weld';
@@ -1365,12 +1371,6 @@ function applySharedEdgeCutsToHistories(
   return [...result];
 }
 
-/** A seam node to splice into a neighbour edge: its minted vertex + cut coordinate. */
-interface SeamInsertion {
-  readonly vertex: Vertex;
-  readonly coordinate: WorldCoordinate;
-}
-
 /** All seam nodes that land on ONE original shared edge of ONE target feature. */
 interface SharedEdgeCutGroup {
   readonly featureId: FeatureId;
@@ -1553,101 +1553,6 @@ function insertSeamsIntoFeature(
       : withHoleRingVertexIds(ring, ids);
   });
   return changed ? (withLeafShape(feature, createShape(nextRings)) as Feature) : feature;
-}
-
-/** A container's ordered vertexId list plus whether its last->first edge is real. */
-interface EdgeBearingList {
-  readonly ids: readonly VertexId[];
-  /** Rings wrap (closed); lines are open polylines with no closing edge. */
-  readonly closed: boolean;
-}
-
-/** The ordered vertexId lists of every edge-bearing container of a feature. */
-function vertexIdLists(feature: Feature): readonly EdgeBearingList[] {
-  switch (feature.kind) {
-    case FEATURE_KIND.Line:
-      return [{ ids: feature.vertexIds, closed: false }];
-    case FEATURE_KIND.Leaf:
-      return (feature as LeafFeature).shape.rings.map((r) => ({
-        ids: r.vertexIds,
-        closed: true,
-      }));
-    default:
-      return [];
-  }
-}
-
-/**
- * The index i of the edge (i -> i+1, closing edge for rings) whose endpoints match the
- * (start,end) id sets in EITHER direction and whose seam is not already inserted there.
- * Rings wrap (the n-1 -> 0 closing edge is real, `closed = true`); an OPEN line has no
- * such closing edge (`closed = false`), so only its n-1 interior edges are scanned —
- * matching the phantom last->first edge would splice a seam onto an edge the line does
- * not have. A list shorter than 2 has no edge. Returns -1 when none matches. Pure.
- */
-function edgeIndexFor(
-  ids: readonly VertexId[],
-  startIds: ReadonlySet<VertexId>,
-  endIds: ReadonlySet<VertexId>,
-  seamIds: ReadonlySet<VertexId>,
-  closed: boolean,
-): number {
-  const n = ids.length;
-  if (n < 2) return -1;
-  const edgeCount = closed ? n : n - 1;
-  for (let i = 0; i < edgeCount; i += 1) {
-    const a = ids[i];
-    const b = ids[(i + 1) % n];
-    if (a === undefined || b === undefined) continue;
-    if (seamIds.has(a) || seamIds.has(b)) continue; // already cut here (idempotent).
-    const forward = startIds.has(a) && endIds.has(b);
-    const backward = endIds.has(a) && startIds.has(b);
-    if (forward || backward) return i;
-  }
-  return -1;
-}
-
-/**
- * Splice every seam id into the id list immediately after `index` (the edge start),
- * ordered along the edge by each seam's distance from the edge start vertex. The edge's
- * start/end coordinates are resolved from `store`; seams already present are skipped
- * (idempotent re-application). One pass so an edge crossed at MULTIPLE points carries
- * ALL its nodes in the correct sequence. Pure.
- */
-function spliceSeamsAfter(
-  ids: readonly VertexId[],
-  index: number,
-  seams: readonly SeamInsertion[],
-  store: VertexStore,
-): VertexId[] {
-  const next = [...ids];
-  const present = new Set(ids);
-  const toInsert = seams.filter((s) => !present.has(s.vertex.id));
-  if (toInsert.length === 0) return next;
-  const startId = ids[index];
-  const startV = startId === undefined ? undefined : getVertex(store, startId);
-  const ordered =
-    startV === undefined
-      ? toInsert // no anchor coordinate → fall back to emission order.
-      : [...toInsert].sort(
-          (p, q) =>
-            squaredDistance(startV.coordinate, p.coordinate) -
-            squaredDistance(startV.coordinate, q.coordinate),
-        );
-  next.splice(index + 1, 0, ...ordered.map((s) => s.vertex.id));
-  return next;
-}
-
-/**
- * Squared planar distance between two coordinates (monotone ⇒ fine for ordering).
- *
- * 経度の差は最短の向きで測る（B113）。頂点の体は [-180, 180) に畳んであるので、継ぎ目をまたぐ辺の
- * 向こう側の切り口を素の差で測ると、遠いほうが近いと読まれ、隣の輪へ逆の順に差し込まれる。
- */
-export function squaredDistance(a: WorldCoordinate, b: WorldCoordinate): number {
-  const dLon = wrapLonDeg(a.lon - b.lon);
-  const dLat = a.lat - b.lat;
-  return dLon * dLon + dLat * dLat;
 }
 
 /** Swap the inheritor's shape; throws if the inheritor is not a leaf (FR-44). */

@@ -1,0 +1,439 @@
+// B368 の S1: 形を変えない頂点を入れる部品（`shape-neutral-vertex.ts` の `insertCollinearVertex` と `closeOverTime`）。
+// 計画は `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §2.1・§2.2・§3.1・§3.4。まだどの確定の経路からも
+// 呼ばない（S2 以降）ので、部品だけを材料に当てる。
+//
+// 見るもの:
+//   - 錨を挿さない（どの履歴の錨の始まりも変わらない）。
+//   - 同じ辺を同じ座標で持つ全部の面情報の全部の錨に入る（隣にだけ前の錨へ入れると逆向きの T 字。§2.1）。
+//   - 例外の形（頂点が後の年・前の年に別の座標）と、年の重なりで閉じる決め方（§2.2）。
+//   - 順を入れ替えても同じ記録（原則 3）。
+//   - 経度 ±180 と目盛りの外の体（教訓 §5.107）。
+//   - 斜めの辺で、前の年へ入れても重なりの検出が新しい組を出さないか（§3.4）。
+
+import { describe, expect, it } from 'vitest';
+
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { applyPastEdit, createAnchorEntry, resolveAt } from '../anchor-series';
+import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createCoordinate } from '../coordinate';
+import { createLeafFeature, createLineFeature, FEATURE_KIND, type Feature } from '../feature';
+import { quantizeCoordinate } from '../geometry/quantize';
+import { buildForest } from '../hierarchy/forest';
+import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { detectUnsharedSeamInconsistencies } from '../persistence/consistency';
+import { CAL } from '../persistence/fixtures';
+import type { FeatureHistory } from '../persistence/serialize';
+import { createShape, createTerritoryRing } from '../ring';
+import { detectTerminalOverlaps } from '../spatial/overlap';
+import { extractTerminalShapes } from '../spatial/terminals';
+import { timePointYear } from '../time/time-point';
+import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { closeOverTime, insertCollinearVertex, LEFTOVER, type CollinearEdge } from './shape-neutral-vertex';
+
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const Y = timePointYear;
+const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
+
+/** 面情報 `id`（名前 `name`）。`corners` の頂点を順に引く 1 本の領土リング。 */
+function leaf(id: string, corners: readonly Vertex[], name = id): Feature {
+  return createLeafFeature(
+    asFeatureId(id),
+    createBasicAttributes(name, 0, 9999),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`r-${id}`), corners.map((c) => c.id))]),
+  );
+}
+
+interface Rec {
+  readonly start: number;
+  readonly end?: number;
+  readonly feature: Feature;
+  readonly vertices: readonly Vertex[];
+}
+
+/** 地物 `id` の履歴。記録は始まりの順に渡す。 */
+function hist(id: string, records: readonly Rec[]): FeatureHistory {
+  return {
+    featureId: asFeatureId(id),
+    series: {
+      entries: records.map((r) =>
+        createAnchorEntry(
+          createAnchor(asAnchorId(`${id}-${String(r.start)}`), createAnchorSnapshot([r.feature], createVertexStore(r.vertices))),
+          Y(r.start),
+          r.end === undefined ? null : Y(r.end),
+        ),
+      ),
+    },
+  };
+}
+
+const edgeOf = (a: string, b: string): CollinearEdge => ({
+  a: new Set([asVertexId(a)]),
+  b: new Set([asVertexId(b)]),
+});
+
+const historyOf = (hs: readonly FeatureHistory[], id: string): FeatureHistory =>
+  hs.find((h) => h.featureId === asFeatureId(id))!;
+
+const starts = (hs: readonly FeatureHistory[], id: string): number[] =>
+  historyOf(hs, id).series.entries.map((e) => (e.start as { year: number }).year);
+
+/** 地物 `id` の、i 番目の錨の領土リングの頂点 id。 */
+const ringOf = (hs: readonly FeatureHistory[], id: string, i: number): string[] => {
+  const f = historyOf(hs, id).series.entries[i]!.anchor.snapshot.features.find((x) => x.id === asFeatureId(id))!;
+  if (f.kind === FEATURE_KIND.Line) return f.vertexIds.map(String);
+  if (f.kind !== FEATURE_KIND.Leaf) return [];
+  return f.shape.rings[0]!.vertexIds.map(String);
+};
+
+/** 共有頂点でつながっていない境の行（全部の年。`detail:地物,地物@年`）。 */
+const seamRows = (hs: readonly FeatureHistory[]): string[] =>
+  detectUnsharedSeamInconsistencies(hs, CAL).map(
+    (i) => `${i.detail ?? ''}:${i.featureIds.map(String).sort().join(',')}@${String((i.atTime as { year?: number } | undefined)?.year)}`,
+  );
+
+// 材料: E（0..10 × 0..10）と B（10..20 × 0..10）が辺 s1(10,0)–s2(10,10) を共有する。入れる頂点 m は辺の途中 (10,5)。
+const E_V = [v('e0', 0, 0), v('s1', 10, 0), v('s2', 10, 10), v('e3', 0, 10)];
+const B_V = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 10), v('s2', 10, 10)];
+const E = leaf('E', E_V);
+const B = leaf('B', B_V);
+const M = v('m', 10, 5);
+const SHARED = edgeOf('s1', 's2');
+/** s2 を (12,12) へ動かした形（端が動いた錨）。 */
+const E_MOVED_V = [v('e0', 0, 0), v('s1', 10, 0), v('s2', 12, 12), v('e3', 0, 10)];
+const B_MOVED_V = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 10), v('s2', 12, 12)];
+/** 頂点 m を (30,30) に持つ面情報 G（m の id が別の座標で記録にある形）。 */
+const G_V = [v('m', 30, 30), v('g1', 40, 30), v('g2', 40, 40)];
+const G = leaf('G', G_V);
+
+describe('B368 S1 — 入れる: 錨を挿さず、同じ辺を持つ全部の錨に入れる（計画 §2.2）', () => {
+  it('2500 年に入れる: B は 0 年の錨 1 本のまま、E は 0 年と 2500 年の両方の錨に入り、どの年も T 字が無い', () => {
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }, { start: 2500, feature: leaf('E', E_V, '改名後の E'), vertices: E_V }]),
+      hist('B', [{ start: 0, feature: B, vertices: B_V }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2500), CAL);
+    expect(r.applied).toBe(true);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    expect(starts(r.histories, 'B')).toEqual([0]);
+    expect(starts(r.histories, 'E')).toEqual([0, 2500]);
+    expect(ringOf(r.histories, 'B', 0)).toEqual(['s1', 'b1', 'b2', 's2', 'm']);
+    expect(ringOf(r.histories, 'E', 0)).toEqual(['e0', 's1', 'm', 's2', 'e3']);
+    expect(ringOf(r.histories, 'E', 1)).toEqual(['e0', 's1', 'm', 's2', 'e3']);
+    for (const h of r.histories) for (const e of h.series.entries) expect(getVertex(e.anchor.snapshot.vertices, M.id)).toEqual(M);
+    expect(seamRows(r.histories)).toEqual([]);
+  });
+
+  it('対照（§2.1 のいちばん小さい読み）: 隣の前の錨にだけ入れると、元の地物の辺の途中に隣の頂点が乗る（逆向きの T 字）', () => {
+    const hs = [hist('E', [{ start: 0, feature: E, vertices: E_V }]), hist('B', [{ start: 0, feature: B, vertices: B_V }])];
+    const onlyB = insertCollinearVertex(hs, SHARED, [M], Y(2500), CAL, (f) => f.id === asFeatureId('B'));
+    expect(ringOf(onlyB.histories, 'E', 0)).toEqual(['e0', 's1', 's2', 'e3']);
+    expect(seamRows(onlyB.histories)).toEqual(['t-junction:B,E@0']);
+  });
+
+  it('頂点が T の時点の辺の上に乗らない（形が変わる）なら何も書かず、applied は偽', () => {
+    const hs = [hist('E', [{ start: 0, feature: E, vertices: E_V }]), hist('B', [{ start: 0, feature: B, vertices: B_V }])];
+    const r = insertCollinearVertex(hs, SHARED, [v('m', 10.5, 5)], Y(2500), CAL);
+    expect(r.applied).toBe(false);
+    expect(r.histories).toBe(hs);
+  });
+
+  it('当て直しても変わらない（2 回目は同じ値を返す）。辺を持たない地物の履歴は同じ値のまま', () => {
+    const far = leaf('C', [v('c0', 50, 50), v('c1', 60, 50), v('c2', 60, 60)]);
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }]),
+      hist('B', [{ start: 0, feature: B, vertices: B_V }]),
+      hist('C', [{ start: 0, feature: far, vertices: [v('c0', 50, 50), v('c1', 60, 50), v('c2', 60, 60)] }]),
+    ];
+    const once = insertCollinearVertex(hs, SHARED, [M], Y(2500), CAL);
+    expect(historyOf(once.histories, 'C')).toBe(historyOf(hs, 'C'));
+    const twice = insertCollinearVertex(once.histories, SHARED, [M], Y(2500), CAL);
+    expect(twice.histories).toBe(once.histories);
+  });
+
+  it('端が後の年の錨で動いているなら、その錨には入れない（前の錨には入る）', () => {
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }, { start: 3000, feature: E, vertices: E_MOVED_V }]),
+      hist('B', [{ start: 0, feature: B, vertices: B_V }, { start: 3000, feature: B, vertices: B_MOVED_V }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2000), CAL);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    expect(ringOf(r.histories, 'E', 0)).toContain('m');
+    expect(ringOf(r.histories, 'B', 0)).toContain('m');
+    expect(ringOf(r.histories, 'E', 1)).not.toContain('m');
+    expect(ringOf(r.histories, 'B', 1)).not.toContain('m');
+    expect(starts(r.histories, 'B')).toEqual([0, 3000]);
+    expect(seamRows(r.histories)).toEqual([]);
+  });
+
+  it('T に居ない地物の記録（前の年に終わった面情報）でも、同じ辺を同じ座標で持てば入る', () => {
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }]),
+      hist('H', [{ start: 0, end: 1000, feature: leaf('H', B_V), vertices: B_V }]),
+      hist('B', [{ start: 1000, feature: B, vertices: B_V }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2000), CAL);
+    for (const id of ['E', 'H', 'B']) expect(ringOf(r.histories, id, 0)).toContain('m');
+    expect(seamRows(r.histories)).toEqual([]);
+  });
+
+  it('takes が偽の地物（線情報）には入れない。省けば線情報の辺にも入る', () => {
+    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), COLOR, [asVertexId('s1'), asVertexId('s2')]);
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }]),
+      hist('L', [{ start: 0, feature: line, vertices: [v('s1', 10, 0), v('s2', 10, 10)] }]),
+    ];
+    const leavesOnly = insertCollinearVertex(hs, SHARED, [M], Y(500), CAL, (f) => f.kind === FEATURE_KIND.Leaf);
+    expect(ringOf(leavesOnly.histories, 'L', 0)).toEqual(['s1', 's2']);
+    expect(ringOf(leavesOnly.histories, 'E', 0)).toContain('m');
+    const all = insertCollinearVertex(hs, SHARED, [M], Y(500), CAL);
+    expect(ringOf(all.histories, 'L', 0)).toEqual(['s1', 'm', 's2']);
+  });
+
+  it('同じ辺に 2 つ: 辺の始まりからの順に 1 回で並ぶ（どちらの向きの輪でも）', () => {
+    const hs = [hist('E', [{ start: 0, feature: E, vertices: E_V }]), hist('B', [{ start: 0, feature: B, vertices: B_V }])];
+    const r = insertCollinearVertex(hs, SHARED, [v('m7', 10, 7), v('m3', 10, 3)], Y(500), CAL);
+    expect(ringOf(r.histories, 'E', 0)).toEqual(['e0', 's1', 'm3', 'm7', 's2', 'e3']);
+    expect(ringOf(r.histories, 'B', 0)).toEqual(['s1', 'b1', 'b2', 's2', 'm7', 'm3']);
+    expect(seamRows(r.histories)).toEqual([]);
+  });
+
+  it('端の id を組で渡す: 前の年の錨は付け替える前の id（s2）、T の錨は付け替えた id（n2）で同じ辺を引く', () => {
+    const N_V = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 10), v('n2', 10, 10)];
+    const hs = [
+      hist('B', [{ start: 0, feature: B, vertices: B_V }, { start: 2500, feature: leaf('B', N_V), vertices: N_V }]),
+      hist('E', [{ start: 0, feature: E, vertices: E_V }]),
+    ];
+    const r = insertCollinearVertex(
+      hs,
+      { a: new Set([asVertexId('s1')]), b: new Set([asVertexId('s2'), asVertexId('n2')]) },
+      [M],
+      Y(2500),
+      CAL,
+    );
+    expect(ringOf(r.histories, 'B', 0)).toContain('m');
+    expect(ringOf(r.histories, 'B', 1)).toEqual(['s1', 'b1', 'b2', 'n2', 'm']);
+    expect(ringOf(r.histories, 'E', 0)).toContain('m');
+  });
+});
+
+describe('B368 S1 — 例外の形: 頂点の id が別の座標で記録にある（計画 §2.2・§6 の問い 2）', () => {
+  it('後の年（3000 年から）に別の座標: その年に効く錨には入れず、前の錨にだけ入る。T の錨には入るので残りは無い', () => {
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }, { start: 3000, feature: leaf('E', E_V, '改名'), vertices: E_V }]),
+      hist('B', [{ start: 0, feature: B, vertices: B_V }, { start: 3000, feature: leaf('B', B_V, '改名'), vertices: B_V }]),
+      hist('G', [{ start: 3000, feature: G, vertices: G_V }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2000), CAL);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    for (const id of ['E', 'B']) {
+      expect(ringOf(r.histories, id, 0)).toContain('m');
+      expect(ringOf(r.histories, id, 1)).not.toContain('m');
+    }
+    expect(seamRows(r.histories)).toEqual([]);
+  });
+
+  it('前の年（0〜500 年）に別の座標: 0 年から続く錨はどれもその年に重なるので入らず、T 字のまま残る（leftover）', () => {
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }]),
+      hist('B', [{ start: 0, feature: B, vertices: B_V }]),
+      hist('G', [{ start: 0, end: 500, feature: G, vertices: G_V }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2000), CAL);
+    expect(r.leftover).toBe(LEFTOVER.TJunction);
+    expect(r.histories).toBe(hs);
+  });
+
+  it('年の重なりで閉じる: B の 1000 年の錨は G と重ならないが、入らない E の 0 年の錨と重なるので入れない', () => {
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }]),
+      hist('B', [{ start: 0, feature: B, vertices: B_V }, { start: 1000, feature: leaf('B', B_V, '改名'), vertices: B_V }]),
+      hist('G', [{ start: 0, end: 500, feature: G, vertices: G_V }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2000), CAL);
+    expect(r.leftover).toBe(LEFTOVER.TJunction);
+    expect(r.histories).toBe(hs);
+    expect(seamRows(r.histories)).toEqual(seamRows(hs));
+  });
+
+  it('closeOverTime: 断られた錨と年が重なる候補を連ねて外し、空白の期間を挟んで重ならない候補は残す', () => {
+    // X は 0〜500 年で断られる。Z（0 年から）は X と重なって外れ、W（700 年から）は外れた Z と重なって外れる。
+    // U（600〜650 年）は X と重ならないが、外れた Z と重なるので外れる。V（600〜650 年）は Z と別の辺の材料で、
+    // 関係しないので答えに関わらない。
+    const tag = (name: string) => leaf(name, [v(`${name}0`, 0, 0), v(`${name}1`, 1, 0), v(`${name}2`, 1, 1)]);
+    const mk = (id: string, start: number, end?: number): FeatureHistory =>
+      hist(id, [{ start, ...(end === undefined ? {} : { end }), feature: tag(id), vertices: [] }]);
+    const hs = [mk('X', 0, 500), mk('Z', 0), mk('W', 700), mk('U', 600, 650), mk('V', 600, 650), mk('Q', 600)];
+    const nameOf = (snap: { features: readonly Feature[] }): string => String(snap.features[0]!.id);
+    const accepted = closeOverTime(
+      hs,
+      (snap) => nameOf(snap) !== 'V',
+      (snap) => nameOf(snap) !== 'X',
+      CAL,
+    );
+    expect(hs.map((h, i) => `${String(h.featureId)}:${String(accepted[i]![0])}`)).toEqual([
+      'X:false',
+      'Z:false',
+      'W:false',
+      'U:false',
+      'V:false',
+      'Q:false',
+    ]);
+    // Z が無ければ、X と重ならない W・U・Q は残る。
+    const noZ = hs.filter((h) => h.featureId !== asFeatureId('Z'));
+    const again = closeOverTime(noZ, (snap) => nameOf(snap) !== 'V', (snap) => nameOf(snap) !== 'X', CAL);
+    expect(noZ.map((h, i) => `${String(h.featureId)}:${String(again[i]![0])}`)).toEqual([
+      'X:false',
+      'W:true',
+      'U:true',
+      'V:false',
+      'Q:true',
+    ]);
+  });
+});
+
+describe('B368 S1 — 順を入れ替えても同じ記録（原則 3）', () => {
+  /** B の錨を 1000 年で名前だけ変えて割る（利用者が 1000 年に属性を保存した形）。 */
+  const renameBAt1000 = (hs: readonly FeatureHistory[]): FeatureHistory[] =>
+    hs.map((h) => {
+      if (h.featureId !== asFeatureId('B')) return h;
+      const series = applyPastEdit(
+        h.series,
+        Y(1000),
+        (effective) => {
+          if (effective.kind !== 'present') throw new Error('B が居ない');
+          const snap = effective.entry.anchor.snapshot;
+          const f = snap.features[0]!;
+          if (f.kind !== FEATURE_KIND.Leaf) throw new Error('B が面情報でない');
+          const renamed = createLeafFeature(f.id, createBasicAttributes('改名後の B', 0, 9999), COLOR, f.shape);
+          return createAnchor(asAnchorId('B-1000'), createAnchorSnapshot([renamed], snap.vertices));
+        },
+        CAL,
+      );
+      return { featureId: h.featureId, series };
+    });
+
+  it('2500 年に入れてから 1000 年に B を改名する ＝ 先に改名してから 2500 年に入れる。錨は [0, 1000] で、どちらの錨にも入る', () => {
+    const base = [hist('E', [{ start: 0, feature: E, vertices: E_V }]), hist('B', [{ start: 0, feature: B, vertices: B_V }])];
+    const insertFirst = renameBAt1000(insertCollinearVertex(base, SHARED, [M], Y(2500), CAL).histories);
+    const renameFirst = insertCollinearVertex(renameBAt1000(base), SHARED, [M], Y(2500), CAL).histories;
+    expect(renameFirst).toEqual(insertFirst);
+    expect(starts(renameFirst, 'B')).toEqual([0, 1000]);
+    expect(ringOf(renameFirst, 'B', 0)).toContain('m');
+    expect(ringOf(renameFirst, 'B', 1)).toContain('m');
+    expect(seamRows(renameFirst)).toEqual([]);
+  });
+});
+
+describe('B368 S1 — 経度 ±180 と目盛りの外の体（教訓 §5.107）', () => {
+  it('継ぎ目をまたぐ辺 (175,0)–(-175,0) に 2 つ: どちらの輪でも、辺の始まりから近い順に並ぶ', () => {
+    const N_V = [v('a', 175, 0), v('b', -175, 0), v('n2', -175, 10), v('n3', 175, 10)];
+    const S_V = [v('b', -175, 0), v('a', 175, 0), v('s2', 175, -10), v('s3', -175, -10)];
+    const hs = [
+      hist('N', [{ start: 0, feature: leaf('N', N_V), vertices: N_V }]),
+      hist('S', [{ start: 0, feature: leaf('S', S_V), vertices: S_V }]),
+    ];
+    const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [v('q', -177, 0), v('p', 177, 0)], Y(500), CAL);
+    expect(ringOf(r.histories, 'N', 0)).toEqual(['a', 'p', 'q', 'b', 'n2', 'n3']);
+    expect(ringOf(r.histories, 'S', 0)).toEqual(['b', 'q', 'p', 'a', 's2', 's3']);
+  });
+
+  it('端が後の錨で同じ点の別の表記（経度 180 と -180）: 同じ点と読んで入れる', () => {
+    const W = (lon: number) => [v('w0', 170, 0), v('a', lon, 0), v('b', lon, 10), v('w3', 170, 10)];
+    const X = (lon: number) => [v('a', lon, 0), v('x1', -170, 0), v('x2', -170, 10), v('b', lon, 10)];
+    const hs = [
+      hist('W', [{ start: 0, feature: leaf('W', W(180)), vertices: W(180) }, { start: 1000, feature: leaf('W', W(-180), '改名'), vertices: W(-180) }]),
+      hist('X', [{ start: 0, feature: leaf('X', X(180)), vertices: X(180) }, { start: 1000, feature: leaf('X', X(-180), '改名'), vertices: X(-180) }]),
+    ];
+    const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [v('m', 180, 5)], Y(500), CAL);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    for (const id of ['W', 'X']) for (const i of [0, 1]) expect(ringOf(r.histories, id, i)).toContain('m');
+  });
+
+  it('頂点の id が重なる年に、同じ点の別の表記（-180）で記録にある: 記録が割れるので入れない（edge-insert-guards と同じ見方）', () => {
+    const W_V = [v('w0', 170, 0), v('a', 180, 0), v('b', 180, 10), v('w3', 170, 10)];
+    const X_V = [v('a', 180, 0), v('x1', -170, 0), v('x2', -170, 10), v('b', 180, 10)];
+    const K_V = [v('m', -180, 5), v('k1', -170, 20), v('k2', -175, 30)];
+    const hs = [
+      hist('W', [{ start: 0, feature: leaf('W', W_V), vertices: W_V }]),
+      hist('X', [{ start: 0, feature: leaf('X', X_V), vertices: X_V }]),
+      hist('K', [{ start: 0, feature: leaf('K', K_V), vertices: K_V }]),
+    ];
+    const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [v('m', 180, 5)], Y(500), CAL);
+    expect(r.leftover).toBe(LEFTOVER.TJunction);
+    expect(r.histories).toBe(hs);
+  });
+
+  it('端の体が前の錨で目盛りの外（10 + 1.13）、T の錨で目盛りの上（11.13）: 同じ点と読んで前の錨にも入れる', () => {
+    const off = 10 + 1.13; // 11.129999999999999
+    const E2 = (top: number) => [v('e0', 0, 0), v('s1', 10, 0), v('s2', 10, top), v('e3', 0, top)];
+    const B2 = (top: number) => [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, top), v('s2', 10, top)];
+    const hs = [
+      hist('E', [{ start: 0, feature: leaf('E', E2(off)), vertices: E2(off) }, { start: 1000, feature: leaf('E', E2(11.13), '改名'), vertices: E2(11.13) }]),
+      hist('B', [{ start: 0, feature: leaf('B', B2(off)), vertices: B2(off) }, { start: 1000, feature: leaf('B', B2(11.13), '改名'), vertices: B2(11.13) }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(1500), CAL);
+    for (const id of ['E', 'B']) for (const i of [0, 1]) expect(ringOf(r.histories, id, i)).toContain('m');
+  });
+
+  it('頂点の id が重なる年に目盛りの外の体（10 + 1.13）で記録にあり、入れる体が目盛りの上（11.13）: 同じ記録と読んで入れる', () => {
+    const E3 = [v('e0', 0, 0), v('s1', 10, 0), v('s2', 10, 20), v('e3', 0, 20)];
+    const B3 = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 20), v('s2', 10, 20)];
+    const K_V = [v('m', 10, 10 + 1.13), v('k1', 5, 40), v('k2', 0, 40)];
+    const hs = [
+      hist('E', [{ start: 0, feature: leaf('E', E3), vertices: E3 }]),
+      hist('B', [{ start: 0, feature: leaf('B', B3), vertices: B3 }]),
+      hist('K', [{ start: 0, feature: leaf('K', K_V), vertices: K_V }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [v('m', 10, 11.13)], Y(500), CAL);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    expect(ringOf(r.histories, 'E', 0)).toContain('m');
+    expect(ringOf(r.histories, 'B', 0)).toContain('m');
+  });
+});
+
+describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', () => {
+  // 斜めの辺を共有する 2 面（A が西、B が東。共有辺 p–q は経度 ＋ 緯度 ＝ 30.3 の線の上）。どちらも 2500 年に名前だけ
+  // 変えた錨を持つ（`src/ui/drill/drill-shared-seam.test.tsx` の材料）。辺の途中の点は目盛りに揃えた体で入れる。
+  const A_V = [v('o', 10, 10), v('p', 15.9, 14.4), v('q', 14.25, 16.05)];
+  const BD_V = [v('p', 15.9, 14.4), v('far', 20, 20), v('q', 14.25, 16.05)];
+  const material = (): FeatureHistory[] => [
+    hist('A', [{ start: 0, feature: leaf('A', A_V), vertices: A_V }, { start: 2500, feature: leaf('A', A_V, '改名後の A'), vertices: A_V }]),
+    hist('B', [{ start: 0, feature: leaf('B', BD_V), vertices: BD_V }, { start: 2500, feature: leaf('B', BD_V, '改名後の B'), vertices: BD_V }]),
+  ];
+  /** その年の面情報どうしの重なりの組（確定の前の重なりの検出と同じ組み立て）。 */
+  const overlapsAt = (hs: readonly FeatureHistory[], year: number): string[] => {
+    const features: Feature[] = [];
+    const bodies: Vertex[] = [];
+    for (const h of hs) {
+      const r = resolveAt(h.series, Y(year), CAL);
+      if (r.kind !== 'present') continue;
+      features.push(...r.entry.anchor.snapshot.features);
+      bodies.push(...r.entry.anchor.snapshot.vertices.byId.values());
+    }
+    const terminals = extractTerminalShapes(buildForest(features), createVertexStore(bodies));
+    return detectTerminalOverlaps(terminals).map((pair) => [String(pair.a), String(pair.b)].sort().join('×'));
+  };
+  const onEdge = (lon: number, lat: number): Vertex => createVertex(asVertexId('m'), quantizeCoordinate(createCoordinate(lon, lat)));
+
+  it.each([
+    { lon: 15.4875, lat: 14.8125 },
+    { lon: 14.745, lat: 15.555 },
+  ])('($lon, $lat) を 2000 年に入れると、前の年（1000 年）も後の年（2600 年）も、両方の面の全部の錨に入り、重なりの組は出ない', ({ lon, lat }) => {
+    const hs = material();
+    for (const year of [1000, 2600]) expect(overlapsAt(hs, year)).toEqual([]);
+    const r = insertCollinearVertex(hs, edgeOf('p', 'q'), [onEdge(lon, lat)], Y(2000), CAL);
+    expect(r.applied).toBe(true);
+    for (const id of ['A', 'B']) for (const i of [0, 1]) expect(ringOf(r.histories, id, i)).toContain('m');
+    for (const year of [1000, 2600]) expect(overlapsAt(r.histories, year), `${String(year)} 年`).toEqual([]);
+    expect(seamRows(r.histories)).toEqual([]);
+  });
+
+  it.each([
+    { lon: 15.4875, lat: 14.8125, extra: [] as string[] },
+    { lon: 14.745, lat: 15.555, extra: ['A×B'] },
+  ])('対照: B にだけ入れる（今の作りで元の地物の後の錨に入らない形）と、($lon, $lat) では重なりの組が $extra', ({ lon, lat, extra }) => {
+    const r = insertCollinearVertex(material(), edgeOf('p', 'q'), [onEdge(lon, lat)], Y(2000), CAL, (f) => f.id === asFeatureId('B'));
+    for (const year of [1000, 2600]) expect(overlapsAt(r.histories, year), `${String(year)} 年`).toEqual(extra);
+  });
+});
