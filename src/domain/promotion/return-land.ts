@@ -240,6 +240,31 @@ function boundariesWithin(series: AnchorSeries | undefined, span: TimeInterval, 
   });
 }
 
+/** `roots` とその下の地物（編集の前の記録で、区間 `span` のどこかで束ねていたもの）。所属の輪でも止まる。 */
+function descendantsWithin(
+  roots: readonly FeatureId[],
+  span: TimeInterval,
+  index: HistoryIndex,
+  calendar: Calendar,
+): ReadonlySet<FeatureId> {
+  const out = new Set<FeatureId>();
+  const stack = [...roots];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (out.has(id)) continue;
+    out.add(id);
+    const entries = index.get(id)?.series.entries ?? [];
+    entries.forEach((entry, i) => {
+      const end = effectiveEnd(entries, i, calendar);
+      if (span.end !== null && compare(entry.start, span.end, calendar) >= 0) return;
+      if (end !== null && compare(end, span.start, calendar) <= 0) return;
+      const self = entry.anchor.snapshot.features.find((f) => f.id === id);
+      if (self?.kind === FEATURE_KIND.Aggregate) stack.push(...self.childIds);
+    });
+  }
+  return out;
+}
+
 /** 区間を `times` で割った片（古い順）。 */
 function piecesOf(span: TimeInterval, times: readonly TimePoint[], calendar: Calendar): TimeInterval[] {
   const sorted = [...times].sort((x, y) => compare(x, y, calendar));
@@ -605,7 +630,16 @@ export function returnLandToParents(
     )) {
       const times: TimePoint[] = [];
       boundariesWithin(parent.series, span, calendar, times);
-      for (const l of list) boundariesWithin(beforeIndex.get(l.childId)?.series, span, calendar, times);
+      // 居なくなった下位領域と、その下の地物（郡・州の直轄領）の、編集の前と後の記録の境でも割る（空いた土地は年ごとに変わる）。
+      for (const id of descendantsWithin(
+        list.map((l) => l.childId),
+        span,
+        beforeIndex,
+        calendar,
+      )) {
+        boundariesWithin(beforeIndex.get(id)?.series, span, calendar, times);
+        boundariesWithin(afterIndex.get(id)?.series, span, calendar, times);
+      }
       // 区間の中で上位領域が束ねる下位領域（直轄領も）の記録の境でも割る（直轄領が途中で形を変えた年から別の記録にする）。
       const kids = new Set<FeatureId>();
       parent.series.entries.forEach((entry, i) => {

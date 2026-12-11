@@ -403,4 +403,19 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(anchorIdOf(forward, 'B', 1000)).toBe(anchorIdOf(moved, 'B', 1500));
     expect(complaints(forward)).toEqual([]);
   });
+
+  it('動かす州が郡を持ち、その間に郡の形が変わっていても、空いた土地（州の直轄領）を年ごとに国へ返し、郡とは重ならない', () => {
+    let root = addPoly(country(), 'C', square(10, 10, 10), 1200, 'P');
+    root = addPoly(root, 'k', square(12, 12, 4), 1200, 'C');
+    // 1250 年に郡 k の北東の角を州 C の中で外へ動かす（州の直轄領も一緒に縮む）。
+    root = moveVertex(root, fid('k'), 'k-v2', { lon: 18, lat: 18 }, 1250);
+    const after = startAt(root, 'C', 1200, 1300);
+    // その間、郡 k は最上位として残り（仮決定 19）、国 P は k の所を除いた 1 枚の面。
+    expect(lookAt(after, 'P', 1220).kind).toBe(FEATURE_KIND.Leaf);
+    expect(areaAt(after, 'P', 1220)).toBe(1600 - 16);
+    expect(areaAt(after, 'P', 1270)).toBe(1600 - 24);
+    expect(String(leafAtPoint(after, Y(1270), { lon: 17, lat: 17 }))).toBe('k');
+    expect(String(leafAtPoint(after, Y(1270), { lon: 19, lat: 11 }))).toBe('P');
+    expect(complaints(after)).toEqual([]);
+  });
 });
