@@ -13,9 +13,9 @@ import { resolveAt, type AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
-import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
+import { featureByIdAt, liveExistenceIndex } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { ymdErrorMessage } from '../timeline/ymd-draft';
 
@@ -24,6 +24,8 @@ import {
   type AnchorIntervalEditIntent,
   type IntervalRejectReason,
 } from './contracts';
+import { absentStateText } from './existence-label';
+import { existenceStatusAt } from './existence-status';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
 /** Assemble a changeStart存続期間 intent (move when the feature appears). */
@@ -64,15 +66,20 @@ export type EndHereTarget =
 /**
  * 「この年に終わったことにする」が `at` に終わりを打つ、地物 `featureId` 自身の歴史の錨。
  *
- * **押す前の板と状態行が数える `planEnding` と同じ `resolveAt` で引く**（教訓 §5.44）。確定の側が
+ * **押せるかは、その年に地物が存在するかで決める**（地図・一覧・右の欄と同じ、その年の断面 `featureByIdAt`）。
+ * 歴史の錨が年を覆っていても、下位領域が 1 つも存在しない年の集約地物は存在しないので、終わりを打たずに断る
+ * （問 2 の段 Q2-2）。
+ *
+ * **終わりを打つ錨は、押す前の板と状態行が数える `planEnding` と同じ `resolveAt` で引く**（教訓 §5.44）。確定の側が
  * 自分で配列を後ろから探していたときは、並んでいない系列で別の錨を、終わった後・途切れの中の年で
  * 終わった錨を渡していた（後者は確定が「終了は次の錨の開始より前に」と断っていた）。
  *
- * 記録は開くときに地物ごとの歴史の錨へ揃える（B58。`autoRepairOnLoad`）ので、その年に地物が居れば、
- * 自分の系列にその年に効いている錨がある。無いときは終わりを打たずに断る。断りの文は次の順で決める。
- *   1. 自分の系列が無い・空: 打つ錨が無い（読み込みの検査が空の系列を止めるので、普通は届かない）。
- *   2. 始まる前の年: いちばん早い始まりの年。
- *   3. 終わった後・途切れの中の年: 「その年にはもう存在しない」。
+ * 記録は開くときに地物ごとの歴史の錨へ揃える（B58。`autoRepairOnLoad`）ので、その年に地物が存在すれば、
+ * 自分の系列にその年に効いている錨がある。断りの文は次の順で決める。
+ *   1. 自分の系列が無い・空、または存在するのに自分の系列に効いている錨が無い: 打つ錨が無い（読み込みの検査が
+ *      空の系列を止め、開くときに揃えるので、普通は届かない）。
+ *   2. 最初に存在する年より前: 始まる年（歴史の錨はあるのに存在しない年なら、その理由も）。
+ *   3. 存在した年より後・途切れの中の年・どの年にも存在しない: 「その年にはもう存在しない」。
  */
 export function endHereTargetOf(
   root: DomainProject,
@@ -81,19 +88,21 @@ export function endHereTargetOf(
   calendar: Calendar,
 ): EndHereTarget {
   const series = root.histories.find((h) => h.featureId === featureId)?.series;
-  const r = series === undefined ? undefined : resolveAt(series, at, calendar);
-  if (r?.kind === 'present') return { kind: 'present', entry: r.entry };
-  let first: TimePoint | undefined;
-  for (const e of series?.entries ?? []) {
-    if (first === undefined || compare(e.start, first, calendar) < 0) first = e.start;
+  if (series === undefined || series.entries.length === 0) {
+    return { kind: 'refused', message: PROPERTY_STRINGS.endHereNoOwnSeries };
   }
-  if (first === undefined) return { kind: 'refused', message: PROPERTY_STRINGS.endHereNoOwnSeries };
+  if (featureByIdAt(root, at, featureId) !== undefined) {
+    const r = resolveAt(series, at, calendar);
+    return r.kind === 'present'
+      ? { kind: 'present', entry: r.entry }
+      : { kind: 'refused', message: PROPERTY_STRINGS.endHereNoOwnSeries };
+  }
+  // 断りの文の年は、存在する区間から引く（最初に存在する年より前なら、その年を言う）。
+  const status = existenceStatusAt(liveExistenceIndex(root, calendar), featureId, at);
+  const notYet = status.kind === 'not-yet' ? absentStateText(status) : null;
   return {
     kind: 'refused',
-    message:
-      compare(at, first, calendar) < 0
-        ? PROPERTY_STRINGS.notYetState(formatTimePoint(first))
-        : PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(at)),
+    message: notYet ?? PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(at)),
   };
 }
 

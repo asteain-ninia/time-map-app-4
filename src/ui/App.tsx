@@ -62,7 +62,7 @@ import { Timeline } from './timeline/Timeline';
 // （紀元前の表記と、未指定の月日を捏造しない規約がここに集約されている）。
 // ここで `String(currentTime)` としていたものは、TimePoint がオブジェクトなので
 // 「[object Object]」になっていた（診断ログの作中時刻が全滅していた）。
-import { endAtAnchorRefused, endAtAnchorTime } from './timeline/end-at-anchor';
+import { endAtAnchorRefusal, endAtAnchorTime } from './timeline/end-at-anchor';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
@@ -198,7 +198,7 @@ import {
   type CommandRefusal,
 } from './shell/commands';
 import { alwaysDrawnIds } from './map/always-drawn';
-import { featureByIdAt, featuresAt, verticesAt, leafShapeAt, leafAtPoint } from './live-lookup';
+import { featureByIdAt, featuresAt, verticesAt, leafShapeAt, leafAtPoint, liveExistenceIndex } from './live-lookup';
 import { addCommitStatusText, addParentNotSettledNote } from './add-settle-note';
 import {
   buildVertexDeletePlan,
@@ -2553,7 +2553,7 @@ export function App(): JSX.Element {
 
   /**
    * 選んだ上位領域が後の年に居なくなるときの予告の文（B146。所属変更・結ぶの板が使う）。年の計算は
-   * 確定と同じ `upcomingParentAbsence`。`targetIds` が空なら無期限の新しい地物（結ぶ）。
+   * `upcomingParentAbsence`（移した後に上位領域が存在しない区間）。`targetIds` が空なら無期限の新しい地物（結ぶ）。
    */
   const parentAbsenceNoticeOf = useCallback(
     (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
@@ -2565,6 +2565,7 @@ export function App(): JSX.Element {
         s.currentTime,
         targetIds,
         calendar,
+        liveExistenceIndex(s.domain, calendar),
       );
     },
     [store, featureNameOf, calendar],
@@ -2924,17 +2925,17 @@ export function App(): JSX.Element {
   );
   /**
    * 同じ項目を押せない理由（押す前に灰色にする＝出す=起きる、教訓 5.6）。**確定と同じ判定**
-   * を通す: その年で終わらせると何も残らない（錨の年に現れたばかり）は、確定が使う `planEnding` の
-   * 空打ちが null を返すことで読む。
+   * を通す: その年に地物が存在しないは、確定が使う `endHereTargetOf` で、その年で終わらせると何も残らない
+   * （錨の年に現れたばかり）は、確定が使う `planEnding` の空打ちが null を返すことで読む（`endAtAnchorRefusal`）。
    */
   const railEndAtAnchorRefusal = useCallback(
     (entry: AnchorEntry): string | null => {
       const s = store.getState();
       const featureId = s.selection.activeFeature;
       if (featureId === null) return null;
-      return endAtAnchorRefused(s.domain.histories, featureId, entry, calendar)
-        ? RAIL_STRINGS.menuReasonEndAtRunStart
-        : null;
+      const refusal = endAtAnchorRefusal(s.domain, featureId, entry, calendar);
+      if (refusal === null) return null;
+      return refusal === 'absent' ? RAIL_STRINGS.menuReasonEndAtAbsent : RAIL_STRINGS.menuReasonEndAtRunStart;
     },
     [store, calendar],
   );
@@ -5139,11 +5140,8 @@ export function App(): JSX.Element {
                   (f) => f.id === fid,
                 )?.detailDocument ?? ''
               }
-              // 4 回目の 1-7: 「続く」は右の欄と同じ文（錨の並びから）。飾りの開始年・終了年は出さない。
-              lifetimeLabelOf={(fid) => {
-                const s = store.getState();
-                return detailLifetimeLabel(s.domain, fid, s.currentTime, calendar);
-              }}
+              // 4 回目の 1-7: 「続く」は右の欄と同じ文（存在する区間から）。飾りの開始年・終了年は出さない。
+              lifetimeLabelOf={(fid) => detailLifetimeLabel(store.getState().domain, fid, calendar)}
               onClose={(id) => setDetailPanels((s) => closeDetailPanel(s, id))}
             />
             {/* HB-10 観測フック (Ctrl+Y redo の挙動 E2E): mirror the live undo/redo

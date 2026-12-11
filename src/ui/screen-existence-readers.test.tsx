@@ -1,0 +1,275 @@
+// 問 2 の段 Q2-2: 画面が「その地物がどの年に存在するか」を答える所は、歴史の錨をじかに歩かず、地図・一覧と同じ
+// 読み取り（`domain/hierarchy/existence.ts`）で答える。
+//
+// 材料は、連合 U ＞ 国 N ＞ 州 A（1000 年〜）で、**国 N だけを 1500 年で終わらせ、連合 U の歴史の錨は切っていない**
+// 記録。今の確定は U の歴史の錨も 1500 年で切る（自動の消滅を記録に書く）が、後の段で切らなくなる。切っていない
+// 記録でも、地図と一覧は U を 1500 年から出さないので、右の欄・時間軸・押す前の確認も同じ答えを出す。
+// N の終了年を消した記録では、U は続く。
+
+import { act, render, renderHook, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
+import { createLeafFeature, FEATURE_KIND } from '../domain/feature';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../domain/persistence/fixtures';
+import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
+import { getCalendar } from '../domain/time/calendar';
+import { normalize } from '../domain/time/normalized';
+import { timePointYear } from '../domain/time/time-point';
+
+import { createLiveExistenceResolver } from './live-existence';
+import { featuresAt } from './live-lookup';
+import { absentStateText, upcomingEndText } from './property/existence-label';
+import { existenceStatusAt } from './property/existence-status';
+import { detailLifetimeLabel } from './property/detail-lifetime';
+import { endHereTargetOf } from './property/interval-edit';
+import { PROPERTY_STRINGS } from './property/messages';
+import { buildSidebarContent } from './shell/SidebarContent';
+import { Sidebar } from './shell/Sidebar';
+import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
+import { viewFromTimePoints } from './time/timebar';
+import { endAtAnchorRefusal } from './timeline/end-at-anchor';
+import { useAnchorLane } from './timeline/useAnchorLane';
+import { reappearsAfterSliceDelete } from './vertex-delete';
+
+const calendar = getCalendar('gregorian');
+const y = timePointYear;
+const U = fid('U');
+const N = fid('N');
+const A = fid('A');
+
+const rootOf = (histories: readonly FeatureHistory[]): DomainProject => ({
+  histories,
+  settings: DEFAULT_SETTINGS,
+  baseMap: DEFAULT_BASEMAP,
+});
+
+/** 連合 U ＞ 国 N ＞ 州 A（1000 年〜）。`nEnd` があれば国 N だけをその年で終わらせる（U の歴史の錨は切らない）。 */
+function chain(nEnd: number | null): DomainProject {
+  const a = leafTile('A', 0, 0, 10, 10, 'N');
+  return rootOf([
+    { featureId: U, series: { entries: [{ anchor: anchorOf('u-1000', [aggregate('U', ['N'])], []), start: y(1000), end: null }] } },
+    {
+      featureId: N,
+      series: {
+        entries: [
+          { anchor: anchorOf('n-1000', [aggregate('N', ['A'], 'U')], []), start: y(1000), end: nEnd === null ? null : y(nEnd) },
+        ],
+      },
+    },
+    { featureId: A, series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: y(1000), end: null }] } },
+  ]);
+}
+
+const noChildren = PROPERTY_STRINGS.derivedAbsenceCause('no-children', false);
+
+describe('切っていない記録でも、画面の読み手は地図と同じ年を答える（問 2 の段 Q2-2）', () => {
+  it('前提: 地図と一覧は、連合 U を 1500 年から出さない（歴史の錨は続いている）', () => {
+    const root = chain(1500);
+    expect(featuresAt(root, y(1400)).some((f) => f.id === U)).toBe(true);
+    expect(featuresAt(root, y(1600)).some((f) => f.id === U)).toBe(false);
+    expect(featuresAt(chain(null), y(1600)).some((f) => f.id === U)).toBe(true);
+  });
+
+  it('右の欄: U を選ぶと、1600 年は「下位領域が存在しないので、1500年から存在しません」、「続く」は 1000年 → 1500年', () => {
+    const store = createSessionStore<DomainProject>({
+      initialDomain: chain(1500),
+      initial: { currentTime: y(1400), activeFeature: U },
+    });
+    const sidebar = buildSidebarContent<DomainProject>({
+      store,
+      getRoot: () => store.getState().domain,
+      getTime: () => store.getState().currentTime,
+      calendar,
+    });
+    render(<Sidebar {...sidebar} />);
+    const panel = screen.getByTestId('sidebar-panel-properties');
+    // 存在する年（1400 年）: 「続く」の行は読み取った年。終了年が無いので「終わります」とは言わない。
+    expect(within(panel).getByTestId('existence-value')).toHaveTextContent('1000年 → 1500年');
+    expect(within(panel).getByTestId('existence-value')).not.toHaveTextContent(PROPERTY_STRINGS.existenceOpenEnd);
+    // 存在しない年（1600 年）: 選んだまま、存在しない理由と年を言う。
+    act(() => store.getState().setCurrentTime(y(1600), TIME_CHANGE_SOURCE.NumericJump));
+    expect(within(panel).getByTestId('property-absent')).toBeInTheDocument();
+    expect(within(panel).getByTestId('end-here-state')).toHaveTextContent(
+      PROPERTY_STRINGS.derivedEndedState(noChildren, '1500年'),
+    );
+    // N の終了年を消した記録へ差し替えると、U は 1600 年にも存在し、「続く」は継続中。
+    act(() => store.setState({ domain: chain(null) }));
+    expect(within(panel).queryByTestId('property-absent')).toBeNull();
+    expect(within(panel).getByTestId('existence-value')).toHaveTextContent('1000年 → 継続中');
+  });
+
+  it('詳細のパネルの「続く」も同じ文', () => {
+    expect(detailLifetimeLabel(chain(1500), U, calendar)).toBe('1000年 → 1500年');
+    expect(detailLifetimeLabel(chain(null), U, calendar)).toBe('1000年 → 継続中');
+  });
+
+  it('時間軸: 存在の帯は 1500 年で切れ、見出しは 1600 年を「もう存在しない」と読む。歴史の錨の印は記録のまま', () => {
+    const lane = (root: DomainProject, year: number) => {
+      const store = createSessionStore<DomainProject>({
+        initialDomain: root,
+        initial: { activeFeature: U, currentTime: y(year) },
+      });
+      const view = viewFromTimePoints(y(0), y(2000), 1000, calendar);
+      const getRoot = (): DomainProject => store.getState().domain;
+      return renderHook(() => useAnchorLane(store, view, calendar, y(0), getRoot)).result.current;
+    };
+    const cut = lane(chain(1500), 1600);
+    expect(cut.source.runs).toEqual([
+      { startDay: normalize(y(1000), calendar), endDay: normalize(y(1500), calendar) },
+    ]);
+    expect(cut.entries.map((e) => e.start.year)).toEqual([1000]);
+    expect(existenceStatusAt(cut.existenceIndex, cut.featureId, y(1600)).kind).toBe('ended');
+    // 終わりのある系列なので、「歴史の節目が 0 年にしかない」の案内は出さない。
+    expect(cut.onlyOrigin).toBe(false);
+    const whole = lane(chain(null), 1600);
+    expect(whole.source.runs).toEqual([{ startDay: normalize(y(1000), calendar), endDay: null }]);
+    expect(existenceStatusAt(whole.existenceIndex, whole.featureId, y(1600)).kind).toBe('present');
+  });
+
+  it('［○年に終わったことにする］: 存在しない年の U は断り、存在する年は U 自身の歴史の錨へ終わりを打つ', () => {
+    const root = chain(1500);
+    expect(endHereTargetOf(root, U, y(1600), calendar)).toEqual({
+      kind: 'refused',
+      message: PROPERTY_STRINGS.endHereGoneWhileAsking('1600年'),
+    });
+    const present = endHereTargetOf(root, U, y(1400), calendar);
+    expect(present.kind).toBe('present');
+    if (present.kind === 'present') expect(present.entry).toBe(root.histories[0]!.series.entries[0]);
+    // N の終了年を消した記録では、1600 年にも押せる。
+    expect(endHereTargetOf(chain(null), U, y(1600), calendar).kind).toBe('present');
+    // 最初に存在する年より前は、始まる年を言う。
+    expect(endHereTargetOf(root, U, y(900), calendar)).toEqual({
+      kind: 'refused',
+      message: PROPERTY_STRINGS.notYetState('1000年'),
+    });
+  });
+
+  it('時間軸の錨の右クリックの「○年に終わったことにする」: 存在しない年の錨は、理由を分けて断る', () => {
+    // U の歴史の錨を 1000 年と 1700 年の 2 本にする（1700 年の錨の年に、U は存在しない）。
+    const base = chain(1500);
+    const u1700 = { anchor: anchorOf('u-1700', [aggregate('U', ['N'])], []), start: y(1700), end: null };
+    const root = rootOf(
+      base.histories.map((h) => (h.featureId === U ? { featureId: U, series: { entries: [...h.series.entries, u1700] } } : h)),
+    );
+    expect(endAtAnchorRefusal(root, U, u1700, calendar)).toBe('absent');
+    // 最初の錨（現れたばかり）は、今までどおり「何も残らない」。
+    expect(endAtAnchorRefusal(root, U, root.histories[0]!.series.entries[0]!, calendar)).toBe('nothing-left');
+    // 下位領域が続く記録なら、1700 年の錨で終わらせられる。
+    const whole = rootOf(
+      chain(null).histories.map((h) => (h.featureId === U ? { featureId: U, series: { entries: [...h.series.entries, u1700] } } : h)),
+    );
+    expect(endAtAnchorRefusal(whole, U, u1700, calendar)).toBeNull();
+  });
+
+  it('選んでいる印: どの年にも存在しない地物は、歴史の錨があっても「どこかの年に存在する」と答えない', () => {
+    // 下位領域を一度も持たない集約地物 E と、1000〜1500 年だけ存在する U。
+    const base = chain(1500);
+    const root = rootOf([
+      ...base.histories,
+      { featureId: fid('E'), series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E', [])], []), start: y(1000), end: null }] } },
+    ]);
+    const resolver = createLiveExistenceResolver(() => root);
+    expect(resolver.featureExistsInAnyYear?.(U)).toBe(true);
+    expect(resolver.featureExistsInAnyYear?.(fid('E'))).toBe(false);
+    expect(resolver.featureExistsInAnyYear?.(fid('nowhere'))).toBe(false);
+    // どの年で引いても、地図には居ない。
+    for (const year of [900, 1000, 1400, 2000]) expect(resolver.featureExistsAt(fid('E'), y(year))).toBe(false);
+  });
+});
+
+describe('形が成り立たなくなって消える地物が再び現れる年は、存在する年で答える（問 2 の段 Q2-2）', () => {
+  function directDomain(start: number) {
+    const tile = leafTile('D', 0, 0, 10, 10, 'B');
+    if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('leaf');
+    const feature = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
+      parentId: fid('B'),
+      directDomain: true,
+    });
+    return { anchor: anchorOf(`d-${String(start)}`, [feature], tile.vertices), start: y(start), end: null };
+  }
+  /** 直轄領 D の歴史の錨は 1000 年と 1200 年。上位領域 B は `bStarts` の年から集約地物（下位領域は A と D）。 */
+  function world(bStarts: readonly number[], bEnd: number | null): DomainProject {
+    const a = leafTile('A', 20, 0, 10, 10, 'B');
+    return rootOf([
+      {
+        featureId: fid('B'),
+        series: {
+          entries: bStarts.map((start, i) => ({
+            anchor: anchorOf(`b-${String(start)}`, [aggregate('B', ['A', 'D'])], []),
+            start: y(start),
+            end: i === 0 && bEnd !== null ? y(bEnd) : null,
+          })),
+        },
+      },
+      { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: y(1000), end: null }] } },
+      { featureId: fid('D'), series: { entries: [directDomain(1000), directDomain(1200)] } },
+    ]);
+  }
+
+  it('後の歴史の錨の年に存在するなら、今までどおりその年', () => {
+    expect(reappearsAfterSliceDelete(world([1000], null), fid('D'), y(1100), calendar)).toEqual(y(1200));
+  });
+
+  it('後の歴史の錨の年に上位領域が居なければ、上位領域が再び現れる年を言う', () => {
+    // B は 1000〜1150 年と 1300 年〜。D の 1200 年の錨の年には B が居ないので、D は 1300 年から再び現れる。
+    const root = world([1000, 1300], 1150);
+    expect(featuresAt(root, y(1250)).some((f) => f.id === fid('D'))).toBe(false);
+    expect(featuresAt(root, y(1300)).some((f) => f.id === fid('D'))).toBe(true);
+    expect(reappearsAfterSliceDelete(root, fid('D'), y(1100), calendar)).toEqual(y(1300));
+  });
+
+  it('後の歴史の錨のどの年にも存在しなければ null', () => {
+    expect(reappearsAfterSliceDelete(world([1000], 1150), fid('D'), y(1100), calendar)).toBeNull();
+  });
+});
+
+// 前の版との比べで見つけた: 形を無くした年の記録（地物の載っていない歴史の錨）の後、右の欄の「続く」の行と時間軸の
+// 存在の帯だけが「継続中」と言っていた（見出しは「終わっています」と言い、地図にも居ない）。読み手ごとに、錨が年を
+// 覆うことと地物が載っていることを違えて読んでいた（教訓 §5.114）。
+describe('形を無くした年の記録（地物の載っていない歴史の錨）でも、読み手は地図と同じ年を答える', () => {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const shapeless = { anchor: anchorOf('a-250', [], []), start: y(250), end: null };
+  const root = rootOf([
+    { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('a-0', [a.feature], a.vertices), start: y(0), end: null }, shapeless] } },
+  ]);
+
+  it('「続く」の行と時間軸の存在の帯は、形を無くした年で終わる', () => {
+    expect(featuresAt(root, y(300)).some((f) => f.id === fid('a'))).toBe(false);
+    expect(detailLifetimeLabel(root, fid('a'), calendar)).toBe('0年 → 250年');
+    const store = createSessionStore<DomainProject>({ initialDomain: root, initial: { activeFeature: fid('a'), currentTime: y(100) } });
+    const view = viewFromTimePoints(y(0), y(2000), 1000, calendar);
+    const getRoot = (): DomainProject => store.getState().domain;
+    const lane = renderHook(() => useAnchorLane(store, view, calendar, y(0), getRoot)).result.current;
+    expect(lane.source.runs).toEqual([{ startDay: normalize(y(0), calendar), endDay: normalize(y(250), calendar) }]);
+    // 歴史の錨の印は 2 本とも出す（記録そのもの）。
+    expect(lane.entries.map((e) => e.start.year)).toEqual([0, 250]);
+  });
+
+  it('形を無くした年には、終わったことにできない（右の欄と同じく、時間軸の錨の右クリックも断る）', () => {
+    expect(endHereTargetOf(root, fid('a'), y(300), calendar)).toEqual({
+      kind: 'refused',
+      message: PROPERTY_STRINGS.endHereGoneWhileAsking('300年'),
+    });
+    expect(endAtAnchorRefusal(root, fid('a'), shapeless, calendar)).toBe('absent');
+    expect(endHereTargetOf(root, fid('a'), y(100), calendar).kind).toBe('present');
+  });
+});
+
+describe('文の言い分け', () => {
+  it('存在する年・状態が分からないときは、存在しない理由の文を出さない', () => {
+    expect(absentStateText({ kind: 'present', endsAt: null, endCause: null })).toBeNull();
+    expect(absentStateText({ kind: 'unknown' })).toBeNull();
+    expect(upcomingEndText({ kind: 'ended', endedAt: y(1500), reappearsAt: null, cause: null })).toBeNull();
+  });
+
+  it('直轄領の理由は、上位領域が集約地物として存在しないこと', () => {
+    const cause = PROPERTY_STRINGS.derivedAbsenceCause('parent-not-aggregate', false);
+    expect(absentStateText({ kind: 'ended', endedAt: y(2000), reappearsAt: y(2500), cause: 'parent-not-aggregate' })).toBe(
+      PROPERTY_STRINGS.derivedEndedStateReappears(cause, '2000年', '2500年'),
+    );
+    expect(upcomingEndText({ kind: 'present', endsAt: y(2000), endCause: 'parent-not-aggregate' })).toBe(
+      PROPERTY_STRINGS.derivedEndFuture(PROPERTY_STRINGS.derivedAbsenceCause('parent-not-aggregate', true), '2000年'),
+    );
+  });
+});

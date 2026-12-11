@@ -6,7 +6,7 @@
 //   - §5.44 輪の包含を先頭の頂点 1 点で判定しない
 //   - §5.44 その年の上位領域は effectiveParentId で読む（B191。画面と描画で生の parentId を読むファイルの一覧）
 //   - §5.107 同じ点かを問う比べは samePointAcrossSeam を使う（B352。畳まない比べを呼ぶファイルの一覧）
-//   - §5.44 その年に存在する地物は記録から読み取る（問 2。記録の区間を答える関数・resolveAt を呼ぶファイルの一覧）
+//   - §5.114 その年に存在する地物は記録から読み取る（問 2。記録の区間を答える関数・resolveAt を呼ぶファイルの一覧）
 //
 // 設定値と対象の一覧は `scripts/test-lesson-rules.mjs` の 1 か所にある。§5.64 と §5.39 は
 // 既存の違反が多いので、件数をそこの上限と比べる。
@@ -678,7 +678,7 @@ describe('§5.107 同じ点かを問う比べは samePointAcrossSeam を使う�
   });
 });
 
-describe('§5.44 その年に存在する地物は、記録から読み取る（問 2）', () => {
+describe('§5.114 その年に存在する地物は、記録から読み取る（問 2）', () => {
   const isBodyIn =
     (...roots: readonly string[]) =>
     (f: string): boolean =>
@@ -702,7 +702,7 @@ describe('§5.44 その年に存在する地物は、記録から読み取る（
     const listed = Object.keys(RECORD_PRESENCE_READ_FILES).sort();
     expect(
       found.filter((f) => !listed.includes(f.file)).map((f) => `${f.file}:${String(f.line)} ${f.text}`),
-      '「その年に存在するか」「存在する区間」は src/domain/hierarchy/existence.ts の existenceIntervals（断面は existingSliceAt）で読む。記録の区間で足りるなら、scripts/test-lesson-rules.mjs の RECORD_PRESENCE_READ_FILES に理由つきで足す（開発ガイド §5.44。問 2）',
+      '「その年に存在するか」「存在する区間」は src/domain/hierarchy/existence.ts の existenceIntervals（断面は existingSliceAt）で読む。記録の区間で足りるなら、scripts/test-lesson-rules.mjs の RECORD_PRESENCE_READ_FILES に理由つきで足す（開発ガイド §5.114。問 2）',
     ).toEqual([]);
     expect(
       listed.filter((f) => !calling.includes(f)),
@@ -716,7 +716,7 @@ describe('§5.44 その年に存在する地物は、記録から読み取る（
     const listed = Object.keys(RAW_RESOLVE_AT_FILES).sort();
     expect(
       found.filter((f) => !listed.includes(f.file)).map((f) => `${f.file}:${String(f.line)} ${f.text}`),
-      'その年の地物と頂点は src/ui/live-lookup.ts の featuresAt・verticesAt（中核は src/domain/hierarchy/existence.ts の existingSliceAt）で引く。記録の錨そのものを引くなら、scripts/test-lesson-rules.mjs の RAW_RESOLVE_AT_FILES に理由つきで足す（開発ガイド §5.44。問 2）',
+      'その年の地物と頂点は src/ui/live-lookup.ts の featuresAt・verticesAt（中核は src/domain/hierarchy/existence.ts の existingSliceAt）で引く。記録の錨そのものを引くなら、scripts/test-lesson-rules.mjs の RAW_RESOLVE_AT_FILES に理由つきで足す（開発ガイド §5.114。問 2）',
     ).toEqual([]);
     expect(
       listed.filter((f) => !calling.includes(f)),

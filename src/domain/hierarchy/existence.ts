@@ -244,8 +244,8 @@ function memoOf(index: ExistenceIndex): IntervalMemo {
   return memo;
 }
 
-/** 集約地物の記録の区間。 */
-function aggregateSpans(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
+/** 地物 `id` の記録が集約地物である区間（古い順・重ならない。存在するかは問わない）。 */
+export function aggregateRecordIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
   const out: TimeInterval[] = [];
   for (const s of index.spansOf.get(id) ?? []) if (s.kind === FEATURE_KIND.Aggregate) out.push(s.interval);
   return mergeIntervals(out, index.calendar);
@@ -257,7 +257,7 @@ function plainExistence(index: ExistenceIndex, id: FeatureId): TimeInterval[] {
   for (const s of index.spansOf.get(id) ?? []) {
     if (s.kind === FEATURE_KIND.Aggregate) continue;
     if (s.directDomainOf === undefined) out.push(s.interval);
-    else out.push(...intersectIntervals([s.interval], aggregateSpans(index, s.directDomainOf), index.calendar));
+    else out.push(...intersectIntervals([s.interval], aggregateRecordIntervals(index, s.directDomainOf), index.calendar));
   }
   return out;
 }
@@ -269,7 +269,7 @@ function existenceStep(
   existenceOf: (childId: FeatureId) => readonly TimeInterval[],
 ): readonly TimeInterval[] {
   const out = plainExistence(index, id);
-  const asAggregate = aggregateSpans(index, id);
+  const asAggregate = aggregateRecordIntervals(index, id);
   if (asAggregate.length > 0) {
     const counted: TimeInterval[] = [];
     for (const { childId, span } of index.pointingAt.get(id) ?? []) {
@@ -293,7 +293,7 @@ function sameIntervals(a: readonly TimeInterval[], b: readonly TimeInterval[], c
  * なる記録のとき。どの地物も存在しない答えから始め、変わらなくなるまで広げる）。
  */
 function solveAll(index: ExistenceIndex, memo: IntervalMemo): void {
-  const ids = [...index.spansOf.keys()].filter((id) => aggregateSpans(index, id).length > 0);
+  const ids = [...index.spansOf.keys()].filter((id) => aggregateRecordIntervals(index, id).length > 0);
   const current = new Map<FeatureId, readonly TimeInterval[]>();
   const read = (id: FeatureId): readonly TimeInterval[] =>
     current.get(id) ?? mergeIntervals(plainExistence(index, id), index.calendar);
@@ -342,6 +342,43 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
   if (!cycle) return result;
   solveAll(index, memo);
   return existenceIntervals(index, featureId);
+}
+
+/**
+ * 地物 `childId` が、上位領域の下位領域として数えられる区間（決まり 2。集約地物でない記録は記録があれば、集約地物の
+ * 記録はそれ自身が存在すれば数える。どの上位領域を指しているかは問わない）。所属を変える前の予告が、移した後の
+ * 上位領域の存在を数えるのに使う（`affiliation/parent-carry.ts` の `upcomingParentAbsence`）。
+ */
+export function countedAsChildIntervals(index: ExistenceIndex, childId: FeatureId): readonly TimeInterval[] {
+  const out: TimeInterval[] = [];
+  for (const s of index.spansOf.get(childId) ?? []) if (s.kind !== FEATURE_KIND.Aggregate) out.push(s.interval);
+  out.push(...intersectIntervals(aggregateRecordIntervals(index, childId), existenceIntervals(index, childId), index.calendar));
+  return mergeIntervals(out, index.calendar);
+}
+
+/**
+ * 記録があるのに存在しない理由。`no-children` は、集約地物の記録で、数えられる下位領域が 1 つも無い（決まり 2）。
+ * `parent-not-aggregate` は、直轄領の記録で、上位領域の記録がその年に集約地物として無い（決まり 3）。
+ */
+export type RecordedAbsenceCause = 'no-children' | 'parent-not-aggregate';
+
+/**
+ * `at` の年に、地物 `featureId` の記録があるのに存在しない理由。存在する年と、記録の無い年（始まる前・終わった後・
+ * 記録の途切れ）は null。画面が「終了年で終わった」と「記録はあるが読み取りで存在しない」を言い分けるのに使う。
+ */
+export function recordedAbsenceCauseAt(
+  index: ExistenceIndex,
+  featureId: FeatureId,
+  at: TimePoint,
+): RecordedAbsenceCause | null {
+  const calendar = index.calendar;
+  if (existenceIntervals(index, featureId).some((iv) => contains(iv, at, calendar))) return null;
+  for (const s of index.spansOf.get(featureId) ?? []) {
+    if (!contains(s.interval, at, calendar)) continue;
+    if (s.kind === FEATURE_KIND.Aggregate) return 'no-children';
+    if (s.directDomainOf !== undefined) return 'parent-not-aggregate';
+  }
+  return null;
 }
 
 /** 存在しなくなる区間 1 つと、その後に再び現れる年。 */

@@ -527,8 +527,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         featurePresent: lane.featureId !== null && featurePresent,
         // 居ない理由が「もう終わっている」なら見出しでもそう言う（素性欄と同じ 1 本）。
         featureEnded:
-          existenceStatusAt(lane.governingSeries, lane.featureId, t.currentTime, t.calendar)
-            .kind === 'ended',
+          existenceStatusAt(lane.existenceIndex, lane.featureId, t.currentTime).kind === 'ended',
         calendar: t.calendar,
         // **素性欄と同じ材料を渡す**（2026-09-07 の手直し）。渡さないと同じ純粋関数から
         // 出た文が画面の 2 か所で食い違う（片方だけ「約 306 KB 増えます」になる）。
@@ -539,6 +538,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       t.calendar,
       lane.featureId,
       lane.governingSeries,
+      lane.existenceIndex,
       lane.snapshotSize,
       featurePresent,
     ],

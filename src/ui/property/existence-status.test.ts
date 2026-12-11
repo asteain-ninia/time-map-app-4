@@ -2,16 +2,22 @@
 //
 // 終わった後・始まる前・居る年（終わりが先にある／無い）・後の錨で再び現れる、を分けて
 // 言えること。終わりの年は「終わりのある最初の錨」ではなく、いま見ている年から決まること。
+// 材料は、その地物が存在する区間（地図・一覧と同じ読み取り。問 2 の段 Q2-2）。歴史の錨が年を覆っていても、
+// 下位領域が 1 つも存在しない年の集約地物は存在しないと答え、終了年で終わった年と言い分けること。
 
 import { describe, expect, it } from 'vitest';
 
-import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { deleteAnchor, type AnchorSeries } from '../../domain/anchor-series';
+import { createLeafFeature, FEATURE_KIND } from '../../domain/feature';
+import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
+import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { anchorDeleteImpactView } from './AnchorList';
-import { anchorDeleteOutcomeOf, existenceStatusAt } from './existence-status';
+import { absentStateText, existenceLabelOf, upcomingEndText } from './existence-label';
+import { anchorDeleteOutcomeAcross, existenceStatusAt } from './existence-status';
 import { PROPERTY_STRINGS } from './messages';
 
 const calendar = getCalendar('gregorian');
@@ -22,53 +28,213 @@ const entry = (year: number, end: number | null = null) => ({
   end: end === null ? null : timePointYear(end),
 });
 
+const worldOf = (series: AnchorSeries): readonly FeatureHistory[] => [{ featureId: fid('a'), series }];
+const indexOf = (histories: readonly FeatureHistory[]) => existenceIndexOf(histories, calendar);
+
 describe('existenceStatusAt', () => {
-  const series: AnchorSeries = { entries: [entry(1000, 1500), entry(1700)] };
+  const index = indexOf(worldOf({ entries: [entry(1000, 1500), entry(1700)] }));
 
   it('始まる前は「まだ」', () => {
-    expect(existenceStatusAt(series, fid('a'), timePointYear(900), calendar)).toEqual({
+    expect(existenceStatusAt(index, fid('a'), timePointYear(900))).toEqual({
       kind: 'not-yet',
       startsAt: timePointYear(1000),
+      cause: null,
     });
   });
 
   it('居る年で、いま居る区間に終わりがあればその年を言う', () => {
-    expect(existenceStatusAt(series, fid('a'), timePointYear(1400), calendar)).toEqual({
+    expect(existenceStatusAt(index, fid('a'), timePointYear(1400))).toEqual({
       kind: 'present',
       endsAt: timePointYear(1500),
+      endCause: null,
     });
   });
 
   it('終わった年（以後）は「終わっています」。後の錨で再び現れるならその年も', () => {
-    expect(existenceStatusAt(series, fid('a'), timePointYear(1500), calendar)).toEqual({
+    expect(existenceStatusAt(index, fid('a'), timePointYear(1500))).toEqual({
       kind: 'ended',
       endedAt: timePointYear(1500),
       reappearsAt: timePointYear(1700),
+      cause: null,
     });
   });
 
   it('再び現れた後は、過去の終了を「終わっています」と言わない（GPT #5）', () => {
-    expect(existenceStatusAt(series, fid('a'), timePointYear(1800), calendar)).toEqual({
+    expect(existenceStatusAt(index, fid('a'), timePointYear(1800))).toEqual({
       kind: 'present',
       endsAt: null,
+      endCause: null,
     });
   });
 
-  it('その地物が居ない系列・選んでいないときは分からない', () => {
-    expect(existenceStatusAt(series, fid('zz'), timePointYear(1400), calendar).kind).toBe('unknown');
-    expect(existenceStatusAt(null, fid('a'), timePointYear(1400), calendar).kind).toBe('unknown');
+  it('その地物の記録が無い・選んでいないときは分からない', () => {
+    expect(existenceStatusAt(index, fid('zz'), timePointYear(1400)).kind).toBe('unknown');
+    expect(existenceStatusAt(null, fid('a'), timePointYear(1400)).kind).toBe('unknown');
+    expect(existenceStatusAt(index, null, timePointYear(1400)).kind).toBe('unknown');
+  });
+});
+
+// 問 2 の段 Q2-2: 連合 U ＞ 国 N ＞ 州 A（1000 年〜）。国 N だけを 1500 年で終わらせ、連合 U の歴史の錨は切っていない
+// 記録（今の確定は U も切るが、切らない記録でも、地図・一覧と同じく「U は 1500 年から存在しない」と読む）。
+describe('歴史の錨はあるのに存在しない年は、理由を付けて答える（問 2 の段 Q2-2）', () => {
+  const a = leafTile('A', 0, 0, 10, 10, 'N');
+  const chain = (nEnd: number | null): readonly FeatureHistory[] => [
+    { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-1000', [aggregate('U', ['N'])], []), start: timePointYear(1000), end: null }] } },
+    {
+      featureId: fid('N'),
+      series: {
+        entries: [
+          {
+            anchor: anchorOf('n-1000', [aggregate('N', ['A'], 'U')], []),
+            start: timePointYear(1000),
+            end: nEnd === null ? null : timePointYear(nEnd),
+          },
+        ],
+      },
+    },
+    { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: null }] } },
+  ];
+  const uncut = indexOf(chain(1500));
+  const whole = indexOf(chain(null));
+
+  it('連合 U は 1500 年から存在しない（終了年ではなく、下位領域が存在しないので）', () => {
+    const status = existenceStatusAt(uncut, fid('U'), timePointYear(1600));
+    expect(status).toEqual({ kind: 'ended', endedAt: timePointYear(1500), reappearsAt: null, cause: 'no-children' });
+    expect(absentStateText(status)).toBe(
+      PROPERTY_STRINGS.derivedEndedState(PROPERTY_STRINGS.derivedAbsenceCause('no-children', false), '1500年'),
+    );
+    // 「終わっています」とは言わない（U の終了年の欄は空）。
+    expect(absentStateText(status)).not.toBe(PROPERTY_STRINGS.endHereState('1500年'));
+  });
+
+  it('国 N は終了年で終わっているので、今までどおり「終わっています」', () => {
+    const status = existenceStatusAt(uncut, fid('N'), timePointYear(1600));
+    expect(status).toEqual({ kind: 'ended', endedAt: timePointYear(1500), reappearsAt: null, cause: null });
+    expect(absentStateText(status)).toBe(PROPERTY_STRINGS.endHereState('1500年'));
+  });
+
+  it('存在する年の連合 U は、1500 年から存在しなくなると言う（「終わります」とは言わない）', () => {
+    const status = existenceStatusAt(uncut, fid('U'), timePointYear(1400));
+    expect(status).toEqual({ kind: 'present', endsAt: timePointYear(1500), endCause: 'no-children' });
+    expect(upcomingEndText(status)).toBe(
+      PROPERTY_STRINGS.derivedEndFuture(PROPERTY_STRINGS.derivedAbsenceCause('no-children', true), '1500年'),
+    );
+    expect(upcomingEndText(existenceStatusAt(uncut, fid('N'), timePointYear(1400)))).toBe(
+      PROPERTY_STRINGS.endHereFuture('1500年'),
+    );
+  });
+
+  it('「続く」の行は読み取った年（1000年 → 1500年）。N の終了年を消した記録では継続中', () => {
+    expect(existenceLabelOf(existenceIntervals(uncut, fid('U')))).toBe('1000年 → 1500年');
+    expect(existenceLabelOf(existenceIntervals(whole, fid('U')))).toBe('1000年 → 継続中');
+    expect(existenceStatusAt(whole, fid('U'), timePointYear(1600))).toEqual({ kind: 'present', endsAt: null, endCause: null });
+    expect(upcomingEndText(existenceStatusAt(whole, fid('U'), timePointYear(1600)))).toBeNull();
+  });
+
+  it('下位領域がまだ無い年・後で戻る年も、理由と年を言う', () => {
+    // U の歴史の錨は 800 年から。N は 1000〜1500 年と 1800 年〜。
+    const histories: readonly FeatureHistory[] = [
+      { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-800', [aggregate('U', ['N'])], []), start: timePointYear(800), end: null }] } },
+      {
+        featureId: fid('N'),
+        series: {
+          entries: [
+            { anchor: anchorOf('n-1000', [aggregate('N', ['A'], 'U')], []), start: timePointYear(1000), end: timePointYear(1500) },
+            { anchor: anchorOf('n-1800', [aggregate('N', ['A'], 'U')], []), start: timePointYear(1800), end: null },
+          ],
+        },
+      },
+      { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: null }] } },
+    ];
+    const index = indexOf(histories);
+    const noChildren = PROPERTY_STRINGS.derivedAbsenceCause('no-children', false);
+    const before = existenceStatusAt(index, fid('U'), timePointYear(900));
+    expect(before).toEqual({ kind: 'not-yet', startsAt: timePointYear(1000), cause: 'no-children' });
+    expect(absentStateText(before)).toBe(PROPERTY_STRINGS.derivedNotYetState(noChildren, '1000年'));
+    // 歴史の錨より前の年は、今までどおり「から始まります」。
+    expect(absentStateText(existenceStatusAt(index, fid('U'), timePointYear(700)))).toBe(PROPERTY_STRINGS.notYetState('1000年'));
+    expect(absentStateText(existenceStatusAt(index, fid('U'), timePointYear(1600)))).toBe(
+      PROPERTY_STRINGS.derivedEndedStateReappears(noChildren, '1500年', '1800年'),
+    );
+    expect(existenceLabelOf(existenceIntervals(index, fid('U')))).toBe('1000年 → 1500年、1800年 → 継続中');
+  });
+
+  it('どの年にも下位領域の無い集約地物は、どの年にも存在しないと言う', () => {
+    const index = indexOf([
+      { featureId: fid('E'), series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E', [])], []), start: timePointYear(1000), end: null }] } },
+    ]);
+    const inside = existenceStatusAt(index, fid('E'), timePointYear(1200));
+    expect(inside).toEqual({ kind: 'never', cause: 'no-children' });
+    expect(absentStateText(inside)).toBe(
+      PROPERTY_STRINGS.derivedNeverState(PROPERTY_STRINGS.derivedAbsenceCause('no-children', false)),
+    );
+    expect(absentStateText(existenceStatusAt(index, fid('E'), timePointYear(500)))).toBe(PROPERTY_STRINGS.neverState);
+    expect(existenceLabelOf(existenceIntervals(index, fid('E')))).toBeUndefined();
+  });
+
+  it('直轄領は、上位領域が集約地物として存在しない年には存在しない（理由は上位領域）', () => {
+    // B は 1500 年から集約地物（下位領域は A と直轄領 D）。B だけを 2000 年で終わらせ、D の歴史の錨は切っていない。
+    const tile = leafTile('D', 0, 0, 10, 10, 'B');
+    if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('leaf');
+    const d = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
+      parentId: fid('B'),
+      directDomain: true,
+    });
+    const other = leafTile('A', 20, 0, 10, 10, 'B');
+    const index = indexOf([
+      {
+        featureId: fid('B'),
+        series: { entries: [{ anchor: anchorOf('b-1500', [aggregate('B', ['A', 'D'])], []), start: timePointYear(1500), end: timePointYear(2000) }] },
+      },
+      { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1500', [other.feature], other.vertices), start: timePointYear(1500), end: null }] } },
+      { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('d-1500', [d], tile.vertices), start: timePointYear(1500), end: null }] } },
+    ]);
+    const status = existenceStatusAt(index, fid('D'), timePointYear(2200));
+    expect(status).toEqual({ kind: 'ended', endedAt: timePointYear(2000), reappearsAt: null, cause: 'parent-not-aggregate' });
+    expect(absentStateText(status)).toBe(
+      PROPERTY_STRINGS.derivedEndedState(PROPERTY_STRINGS.derivedAbsenceCause('parent-not-aggregate', false), '2000年'),
+    );
+    expect(existenceLabelOf(existenceIntervals(index, fid('D')))).toBe('1500年 → 2000年');
+  });
+});
+
+// 増分 2 の手直し B3 — 「続く」の行は、途中の存在しない期間（穴）を隠さない（設計 C4 / 反証 F7 / バグ狩り #7）。
+describe('「続く」の行 — 穴のある存在期間（B3）', () => {
+  const b = leafTile('b', 20, 0, 10, 10);
+  const other = (year: number) => ({
+    anchor: anchorOf(`b-${String(year)}`, [b.feature], b.vertices),
+    start: timePointYear(year),
+    end: null,
+  });
+  const labelOf = (series: AnchorSeries): string | undefined =>
+    existenceLabelOf(existenceIntervals(indexOf(worldOf(series)), fid('a')));
+
+  it('繋がっている錨は 1 区間にまとめる', () => {
+    expect(labelOf({ entries: [entry(0, 1200), entry(1200)] })).toBe('0年 → 継続中');
+  });
+
+  it('途中で終わって後から再開する並びは 2 区間になる（穴を隠さない）', () => {
+    expect(labelOf({ entries: [entry(0, 2000), entry(3000)] })).toBe('0年 → 2000年、3000年 → 継続中');
+  });
+
+  it('その地物が載っていない錨でも区間が切れる', () => {
+    expect(labelOf({ entries: [entry(0), other(1000), entry(2000)] })).toBe('0年 → 1000年、2000年 → 継続中');
+  });
+
+  it('1 度も載っていなければ行を出さない（値を捏造しない）', () => {
+    expect(labelOf({ entries: [other(0)] })).toBeUndefined();
   });
 });
 
 // バグ狩り 2026-11-08 の 4 回目 1-3: 錨を消す前の板は「1 つ前の記録の姿が続く」と必ず言っていたが、
 // 最初の錨を消すと次の錨の年まで存在しなくなる。消した後の系列（本物の deleteAnchor）から言い分ける。
-describe('anchorDeleteOutcomeOf（錨を消した後、消した錨の年にこの地物がどうなるか）', () => {
+describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年にこの地物がどうなるか）', () => {
   const outcome = (entries: ReturnType<typeof entry>[], deleteIndex: number) => {
     const before: AnchorSeries = { entries };
     const target = entries[deleteIndex]!;
     const after = deleteAnchor(before, target.anchor.id, calendar);
     if (!after.ok) throw new Error('deleteAnchor rejected');
-    return anchorDeleteOutcomeOf(before, after.series, fid('a'), target.start, calendar);
+    return anchorDeleteOutcomeAcross(worldOf(before), worldOf(after.series), fid('a'), target.start, calendar);
   };
 
   it('最初の錨を消すと、次の錨の年から始まるようになる（1 つ前の姿は無い）', () => {

@@ -54,6 +54,13 @@
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { resolveAt, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
+import {
+  aggregateRecordIntervals,
+  countedAsChildIntervals,
+  existenceIndexOf,
+  existenceIntervals,
+  type ExistenceIndex,
+} from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -377,8 +384,15 @@ export interface ParentAbsence {
 /**
  * **押す前の板が言う予告**: `at` に `parentId` の下へ移す・結ぶと、その親が後の年に居なくなるか
  * （その区間は、移した・結んだ地物を読む側で最上位と読む、その最初の区間。B191。記録の所属は外さない）。
- * 確定と同じ材料で、今回の所属が効く区間（{@link planParentCarry} の区間の和。空の `targetIds`
- * は無期限の新しい地物＝結ぶ）と親の居る区間の差を取る。居なくならなければ null。純粋。
+ * 今回の所属が効く区間（{@link planParentCarry} の区間の和。空の `targetIds` は無期限の新しい地物＝結ぶ）のうち、
+ * **移した後に** 親が存在しない区間を取る。居なくならなければ null。純粋。
+ *
+ * 親が存在するかは、読む側と同じ決まり（`hierarchy/existence.ts`）で数える。確定の前の記録の「親が存在する区間」を
+ * そのまま引いてはいけない: 下位領域が 1 つも存在しない年の集約地物は、確定の前は存在しないが、移した地物が下位領域に
+ * なる年からは存在する。だから、親が存在する区間は「確定の前から存在する区間」と「親の記録が集約地物で、移した地物が
+ * 下位領域として数えられる区間」の和にする。移す地物が数えられない年（下位領域の無い集約地物を移すときの、その
+ * 地物が存在しない年）は、最上位になる相手が居ないので予告しない。`index` は確定の前の記録の索引（画面は記録 1 式
+ * ごとに覚えたものを渡す）。
  */
 export function upcomingParentAbsence(
   histories: readonly FeatureHistory[],
@@ -386,22 +400,31 @@ export function upcomingParentAbsence(
   at: TimePoint,
   targetIds: readonly FeatureId[],
   calendar: Calendar,
+  index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): ParentAbsence | null {
   const window: readonly TimeInterval[] =
     targetIds.length === 0
       ? [{ start: at, end: null }]
-      : carriedWindows(
-          planParentCarry(histories, targetIds, { kind: CARRY_DESTINATION.Existing, parentId }, at, calendar),
+      : mergeIntervals(
+          planParentCarry(histories, targetIds, { kind: CARRY_DESTINATION.Existing, parentId }, at, calendar).flatMap(
+            (plan) => intersectIntervals(plan.window, countedAsChildIntervals(index, plan.targetId), calendar),
+          ),
           calendar,
         );
-  const parentPresence = featurePresence(histories, parentId, calendar);
-  const missing = subtractIntervals(window, parentPresence, calendar);
+  const parentExists = mergeIntervals(
+    [
+      ...existenceIntervals(index, parentId),
+      ...intersectIntervals(aggregateRecordIntervals(index, parentId), window, calendar),
+    ],
+    calendar,
+  );
+  const missing = subtractIntervals(window, parentExists, calendar);
   const first = [...missing].sort((a, b) => compare(a.start, b.start, calendar))[0];
   if (first === undefined) return null;
   // 再び現れる年は **親の居る区間の次の始まり**。居ない区間の終わりは、移される側の終わりや
   // 引き継ぎの止まる記録でもあるので、そのまま言わない。その年に今回の所属がまだ効いているときだけ言う
   // （ちょうどその年に引き継ぎが止まるなら、移す地物は記録どおりの所属になるので、戻るとは言わない）。
-  const back = parentPresence.find((iv) => compare(iv.start, first.start, calendar) > 0);
+  const back = parentExists.find((iv) => compare(iv.start, first.start, calendar) > 0);
   const reappears = back !== undefined && insideAny(back.start, window, calendar) ? back.start : null;
   return { from: first.start, reappearsAt: reappears };
 }

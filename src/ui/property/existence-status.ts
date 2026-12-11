@@ -4,70 +4,75 @@
 // 「この年に終わったことにする」を押した直後（その年を見たまま）、地物はその年には居ない。
 // それを「見つかりません」「この年にはまだありません」と言うと、押した操作が失敗したように
 // 読める。居ない理由は 2 つあり、言い方が違う:
-//   - まだ始まっていない（最初の錨より前）     → 「○○年から始まります」
-//   - もう終わっている（終わりを打った年以後）   → 「○○年で終わっています」
-//     （後の年の錨で再び現れるなら、その年も言う）
+//   - まだ始まっていない（最初に存在する年より前）   → 「○○年から始まります」
+//   - もう終わっている（終わりを打った年以後）       → 「○○年で終わっています」
+//     （後の年に再び現れるなら、その年も言う）
 // 居る年でも、いま居る区間に終わりが打たれていれば「○○年で終わります」と言う（GPT #5:
 // 終わりの年を「最初に終わりのある錨」から引いていたので、過去の終了・後の再登場・終了より
 // 前の年を区別していなかった）。
 //
-// 材料は **画面に出している系列**（その地物の自分の系列）で、地物が居る
-// 錨だけを区間として数える（錨が効くのは自分の終わりか次の錨の始まりの早いほうまで）。
-// 素性欄と時刻レールの見出しが同じ 1 本から決める（教訓 5.29）。純粋。
+// 材料は **その地物が存在する区間**（`domain/hierarchy/existence.ts` の `existenceIntervals`。地図・一覧と同じ
+// 読み取り）で、歴史の錨をじかに歩かない（問 2 の段 Q2-2）。下位領域が 1 つも存在しない年の集約地物と、上位領域が
+// 集約地物として存在しない年の直轄領は、歴史の錨があっても存在しないので、その年は理由（`cause`）を付けて答える
+// （終了年が書かれていないのに「終わっています」と言わないため）。素性欄と時刻レールの見出しが同じ 1 本から決める
+// （教訓 5.29）。純粋。
 
-import { resolveAt, type AnchorSeries } from '../../domain/anchor-series';
+import type { AnchorSeries } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
+import {
+  existenceIndexOf,
+  existenceIntervals,
+  recordedAbsenceCauseAt,
+  type ExistenceIndex,
+  type RecordedAbsenceCause,
+} from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
+/**
+ * `cause`・`endCause` は、その年に歴史の錨があるのに存在しない理由（`recordedAbsenceCauseAt`）。歴史の錨の終わり
+ * （終了年・記録の途切れ）で存在しないなら null。
+ */
 export type ExistenceStatus =
-  | { readonly kind: 'present'; readonly endsAt: TimePoint | null }
-  | { readonly kind: 'not-yet'; readonly startsAt: TimePoint }
-  | { readonly kind: 'ended'; readonly endedAt: TimePoint; readonly reappearsAt: TimePoint | null }
+  | { readonly kind: 'present'; readonly endsAt: TimePoint | null; readonly endCause: RecordedAbsenceCause | null }
+  | { readonly kind: 'not-yet'; readonly startsAt: TimePoint; readonly cause: RecordedAbsenceCause | null }
+  | {
+      readonly kind: 'ended';
+      readonly endedAt: TimePoint;
+      readonly reappearsAt: TimePoint | null;
+      readonly cause: RecordedAbsenceCause | null;
+    }
+  /** 歴史の錨はあるが、どの年にも存在しない。 */
+  | { readonly kind: 'never'; readonly cause: RecordedAbsenceCause | null }
   | { readonly kind: 'unknown' };
 
-interface Interval {
-  readonly start: TimePoint;
-  readonly end: TimePoint | null;
-}
-
-function intervalsOf(series: AnchorSeries, featureId: FeatureId, calendar: Calendar): Interval[] {
-  const out: { start: TimePoint; end: TimePoint | null }[] = [];
-  const entries = series.entries;
-  entries.forEach((entry, i) => {
-    if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) return;
-    const next = entries[i + 1];
-    let end: TimePoint | null = entry.end;
-    if (next !== undefined && (end === null || compare(next.start, end, calendar) < 0)) {
-      end = next.start;
-    }
-    const last = out[out.length - 1];
-    if (last !== undefined && last.end !== null && compare(last.end, entry.start, calendar) === 0) {
-      last.end = end;
-      return;
-    }
-    out.push({ start: entry.start, end });
-  });
-  return out;
-}
-
-/** `at` の年に、`featureId` が `series` の上でどういう状態か。 */
+/** `at` の年に、`featureId` がどういう状態か。`index` は記録 1 式の索引（画面では `liveExistenceIndex`）。 */
 export function existenceStatusAt(
-  series: AnchorSeries | null,
+  index: ExistenceIndex | null,
   featureId: FeatureId | null,
   at: TimePoint,
-  calendar: Calendar,
 ): ExistenceStatus {
-  if (series === null || featureId === null) return { kind: 'unknown' };
-  const intervals = intervalsOf(series, featureId, calendar);
-  if (intervals.length === 0) return { kind: 'unknown' };
+  if (index === null || featureId === null) return { kind: 'unknown' };
+  const calendar = index.calendar;
+  const intervals = existenceIntervals(index, featureId);
+  if (intervals.length === 0) {
+    return index.spansOf.has(featureId)
+      ? { kind: 'never', cause: recordedAbsenceCauseAt(index, featureId, at) }
+      : { kind: 'unknown' };
+  }
   for (const iv of intervals) {
     const started = compare(iv.start, at, calendar) <= 0;
     const notEnded = iv.end === null || compare(at, iv.end, calendar) < 0;
-    if (started && notEnded) return { kind: 'present', endsAt: iv.end };
+    if (started && notEnded) {
+      return {
+        kind: 'present',
+        endsAt: iv.end,
+        endCause: iv.end === null ? null : recordedAbsenceCauseAt(index, featureId, iv.end),
+      };
+    }
   }
   let endedAt: TimePoint | null = null;
   let reappearsAt: TimePoint | null = null;
@@ -75,9 +80,13 @@ export function existenceStatusAt(
     if (iv.end !== null && compare(iv.end, at, calendar) <= 0) endedAt = iv.end;
     if (reappearsAt === null && compare(iv.start, at, calendar) > 0) reappearsAt = iv.start;
   }
-  if (endedAt !== null) return { kind: 'ended', endedAt, reappearsAt };
+  if (endedAt !== null) {
+    return { kind: 'ended', endedAt, reappearsAt, cause: recordedAbsenceCauseAt(index, featureId, endedAt) };
+  }
   const first = intervals[0];
-  return first === undefined ? { kind: 'unknown' } : { kind: 'not-yet', startsAt: first.start };
+  return first === undefined
+    ? { kind: 'unknown' }
+    : { kind: 'not-yet', startsAt: first.start, cause: recordedAbsenceCauseAt(index, featureId, at) };
 }
 
 /**
@@ -117,8 +126,10 @@ export function featureSnapshotNear(
  * - `absent` … 1 つ前の記録が先に終わっている。消した年からは存在せず、`reappearsAt` で再び現れる。
  * - `gone` … 消した後の系列のどの錨にもこの地物が載っていない（地物を載せている最後の錨を消した。
  *   GPT の審査 1: 0 年が空・2000 年に地物・3000 年が空の系列で 2000 年を消す形）。どの年にも存在しなくなる。
- * 消した後の系列が分からない（空打ちが断られた）ときは null。呼び手は「続く」とも「消える」とも言わない
- * （既定の文へ落とすと、分からないのに「1 つ前の姿が続く」と言ってしまう）。純粋。
+ * 「存在する」は、消した後の記録から読み取る（{@link existenceStatusAt}。消した年に歴史の錨が残っていても、下位領域の
+ * 無い集約地物なら `absent`・`starts-later`・`gone` のどれかになる）。空打ちが断られて消した後の記録が分からないとき、
+ * 呼び手は結果を null にして「続く」とも「消える」とも言わない（既定の文へ落とすと、分からないのに「1 つ前の姿が
+ * 続く」と言ってしまう）。純粋。
  */
 export type AnchorDeleteOutcome =
   | {
@@ -131,30 +142,37 @@ export type AnchorDeleteOutcome =
   | { readonly kind: 'absent'; readonly reappearsAt: TimePoint | null }
   | { readonly kind: 'gone' };
 
-export function anchorDeleteOutcomeOf(
-  before: AnchorSeries | null,
-  after: AnchorSeries | null,
+/**
+ * 錨を消す確定の空打ちの前後の記録 `before`・`after` から引く（素性欄の錨の表と時刻レールの右クリックの、錨を消す前の
+ * 板が使う）。持ち主の載る錨が 1 本も残らない歴史は確定が丸ごと落とす（`domain/editing/ownerless-history.ts`。H4）ので、
+ * 消した後に自分の歴史が無ければ、どの年にも存在しなくなる。消した後の記録に歴史の錨が残っていても、どの年にも
+ * 存在しなくなるなら同じ（`gone`）。
+ */
+export function anchorDeleteOutcomeAcross(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
   featureId: FeatureId,
   deletedStart: TimePoint,
   calendar: Calendar,
-): AnchorDeleteOutcome | null {
-  if (after === null) return null;
-  const now = existenceStatusAt(after, featureId, deletedStart, calendar);
+): AnchorDeleteOutcome {
+  const now = existenceStatusAt(existenceIndexOf(after, calendar), featureId, deletedStart);
   switch (now.kind) {
     case 'not-yet':
       return { kind: 'starts-later', startsAt: now.startsAt };
     case 'ended':
       return { kind: 'absent', reappearsAt: now.reappearsAt };
     case 'present': {
-      const was = existenceStatusAt(before, featureId, deletedStart, calendar);
+      const was = existenceStatusAt(existenceIndexOf(before, calendar), featureId, deletedStart);
       const beforeEnd = was.kind === 'present' ? was.endsAt : null;
       const same =
         beforeEnd === null || now.endsAt === null
           ? beforeEnd === now.endsAt
           : compare(beforeEnd, now.endsAt, calendar) === 0;
       // 消す錨そのものに打たれていた終わり（次の錨で区切られていただけなら null）。
-      const deletedEntry = before === null ? null : resolveAt(before, deletedStart, calendar);
-      const ownEnd = deletedEntry?.kind === 'present' ? deletedEntry.entry.end : null;
+      const ownEnd =
+        before
+          .find((h) => h.featureId === featureId)
+          ?.series.entries.find((e) => compare(e.start, deletedStart, calendar) === 0)?.end ?? null;
       const kept =
         ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? ownEnd : null;
       return {
@@ -163,28 +181,10 @@ export function anchorDeleteOutcomeOf(
         keptEnd: kept,
       };
     }
+    case 'never':
     case 'unknown':
     default:
-      // 系列はあるのに、どの錨にもこの地物が載っていない ＝ どの年にも存在しなくなる。
+      // どの錨にもこの地物が載っていない・載っていてもどの年にも存在しない ＝ どの年にも存在しなくなる。
       return { kind: 'gone' };
   }
-}
-
-const NO_ENTRIES: AnchorSeries = { entries: [] };
-
-/**
- * 錨を消す確定の空打ちの前後の記録 `before`・`after` から、{@link anchorDeleteOutcomeOf} を引く（素性欄の錨の表と
- * 時刻レールの右クリックの、錨を消す前の板が使う）。持ち主の載る錨が 1 本も残らない歴史は確定が丸ごと落とす
- * （`domain/editing/ownerless-history.ts`。H4）ので、消した後に自分の歴史が無ければ、どの年にも存在しなくなる。
- */
-export function anchorDeleteOutcomeAcross(
-  before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-  featureId: FeatureId,
-  deletedStart: TimePoint,
-  calendar: Calendar,
-): AnchorDeleteOutcome | null {
-  const ownSeries = (histories: readonly FeatureHistory[]): AnchorSeries | null =>
-    histories.find((h) => h.featureId === featureId)?.series ?? null;
-  return anchorDeleteOutcomeOf(ownSeries(before), ownSeries(after) ?? NO_ENTRIES, featureId, deletedStart, calendar);
 }

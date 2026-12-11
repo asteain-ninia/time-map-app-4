@@ -19,7 +19,9 @@
 // 前後の比べで見つけた）。存在する地物の断面の体が、地図とデータ整合性チェックの見る体（頂点の体の食い違いも、
 // 存在する地物の錨どうしで見る）。
 
+import { featurePresence, type TimeInterval } from '../affiliation/interval-edit';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
+import type { FeatureId } from '../ids';
 import {
   checkHierarchyOverTime,
   distinctAnchorTimes,
@@ -29,7 +31,14 @@ import {
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 
-import { existingSlice, recordedSliceAt, sliceVertexStore, type SliceEntry } from './existence';
+import {
+  existenceIndexOf,
+  existenceIntervals,
+  existingSlice,
+  recordedSliceAt,
+  sliceVertexStore,
+  type SliceEntry,
+} from './existence';
 
 /** 検査の言うことを、年ごとに `detail:地物 id` の集まりにする。 */
 function byYear(incs: readonly { readonly atTime?: unknown; readonly detail?: string; readonly featureIds: readonly unknown[] }[]) {
@@ -89,6 +98,40 @@ export function unexplainedSliceDifferences(histories: readonly FeatureHistory[]
         out.push(`${key} ${String(f.id)} 頂点 ${String(v)} ${JSON.stringify(a?.coordinate)} → ${JSON.stringify(b?.coordinate)}`);
       }
     }
+  }
+  return out;
+}
+
+/** 境目の年のどこかで、記録の断面にあるのに存在する地物の断面に無い地物（記録はあるのに存在しない年を持つ地物）。 */
+export function featuresDroppedSomewhere(histories: readonly FeatureHistory[], calendar: Calendar): Set<FeatureId> {
+  const dropped = new Set<FeatureId>();
+  for (const t of distinctAnchorTimes(histories, calendar)) {
+    const recorded = recordedSliceAt(histories, t, calendar);
+    const existing = existingSlice(recorded);
+    if (existing === recorded) continue;
+    const kept = new Set<Feature>(existing.features);
+    for (const f of recorded.features) if (!kept.has(f)) dropped.add(f.id);
+  }
+  return dropped;
+}
+
+const intervalsText = (intervals: readonly TimeInterval[]): string =>
+  intervals.map((iv) => `${JSON.stringify(iv.start)}→${iv.end === null ? '' : JSON.stringify(iv.end)}`).join(' ');
+
+/**
+ * 存在する区間（`existenceIntervals`）が記録の区間（`featurePresence`）と違う地物のうち、どの境目の年にも断面から
+ * 落ちていないもの（`id 存在 … 記録 …` の文字列。無ければ空）。今の確定は自動の消滅を記録へ書くので、断面から落ちる
+ * 地物（{@link unexplainedSliceDifferences} が説明する形）を除けば、2 つの区間は同じになる（問 2 の段 Q2-2）。
+ */
+export function unexplainedIntervalDifferences(histories: readonly FeatureHistory[], calendar: Calendar): string[] {
+  const index = existenceIndexOf(histories, calendar);
+  const dropped = featuresDroppedSomewhere(histories, calendar);
+  const out: string[] = [];
+  for (const id of index.spansOf.keys()) {
+    if (dropped.has(id)) continue;
+    const existing = intervalsText(existenceIntervals(index, id));
+    const recorded = intervalsText(featurePresence(histories, id, calendar));
+    if (existing !== recorded) out.push(`${String(id)} 存在 ${existing} 記録 ${recorded}`);
   }
   return out;
 }

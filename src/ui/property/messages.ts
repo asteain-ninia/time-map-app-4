@@ -260,6 +260,32 @@ export const PROPERTY_STRINGS = {
     `${year}にはこの地物は存在しません。存在する年へ移ると、選んだまま編集を続けられます。`,
   /** いま見ている年はまだ始まる前（最初の錨より前）。 */
   notYetState: (year: string): string => `この地物は${year}から始まります。`,
+  /**
+   * **歴史の錨はあるのに、読み取りで存在しない年**の理由（問 2 の段 Q2-2。自動の消滅は記録せず、表示のたびに読み取る）。
+   * 下の `derived…` の文の中に入れる。`no-children` は下位領域が 1 つも存在しない集約地物、`parent-not-aggregate` は
+   * 上位領域がその年に集約地物として存在しない直轄領。`upcoming` は、いまは存在していて先の年に存在しなくなるとき。
+   * 終了年で終わった年は、上の `endHereState`・`endHereFuture` で言う（終了年の欄は空なので「終わっています」と言わない）。
+   */
+  derivedAbsenceCause: (cause: 'no-children' | 'parent-not-aggregate', upcoming: boolean): string =>
+    cause === 'no-children'
+      ? upcoming
+        ? '下位領域が存在しなくなるので'
+        : '下位領域が存在しないので'
+      : upcoming
+        ? '直轄領で、上位領域が集約地物として存在しなくなるので'
+        : '直轄領で、上位領域が集約地物として存在しないので',
+  /** 存在していた年より後。`cause` は {@link derivedAbsenceCause} の文。 */
+  derivedEndedState: (cause: string, year: string): string => `この地物は、${cause}、${year}から存在しません。`,
+  /** 同じく、後の年に再び存在するとき（その年も言う）。 */
+  derivedEndedStateReappears: (cause: string, year: string, reappears: string): string =>
+    `この地物は、${cause}、${year}から存在しません（${reappears}から再び現れます）。`,
+  /** 最初に存在する年より前で、いま見ている年に歴史の錨はある。 */
+  derivedNotYetState: (cause: string, year: string): string => `この地物は、${cause}、${year}まで存在しません。`,
+  /** 歴史の錨はあるが、どの年にも存在しない。理由が言えない年（歴史の錨の無い年を見ている）は `neverState`。 */
+  derivedNeverState: (cause: string): string => `この地物は、${cause}、どの年にも存在しません。`,
+  neverState: 'この地物は、どの年にも存在しません。',
+  /** いま見ている年は存在する年で、終了年が無いまま、先の年に存在しなくなる。 */
+  derivedEndFuture: (cause: string, year: string): string => `この地物は、${cause}、${year}から存在しなくなります。`,
   /** 入口 A が通ったときの結果の文。 */
   endHereDone: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}は${year}で終わったことにしました。`,
   /**

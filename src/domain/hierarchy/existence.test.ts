@@ -19,12 +19,15 @@ import { createCoordinate } from '../coordinate';
 import { createVertex, type Vertex } from '../vertex';
 
 import {
+  aggregateRecordIntervals,
+  countedAsChildIntervals,
   existenceDiff,
   existenceIndexOf,
   existenceIntervals,
   existingFeatures,
   existingSlice,
   existingSliceAt,
+  recordedAbsenceCauseAt,
   recordedSliceAt,
   sliceVertexStore,
 } from './existence';
@@ -213,6 +216,39 @@ describe('切らない記録を読むと、今の「切った後」と同じ見�
     for (const year of [1500, 1900, 2000, 2200, 2600]) expect(existingIdsAt(uncut, year), String(year)).toEqual(recordedIdsAt(cut, year));
     expect(intervalsOf(uncut, 'D')).toBe('1500-2000');
     expect(intervalsOf(ddEnded, 'D')).toBe('1500-2500');
+  });
+});
+
+describe('記録はあるのに存在しない理由と、下位領域として数えられる区間（段 Q2-2 の読み口）', () => {
+  it('国 N だけを終わらせた記録: 連合 U は 1500 年から、下位領域が無いので存在しない。N と A には理由が無い', () => {
+    const index = existenceIndexOf(endOnly(chain(), 'N', 1500), calendar);
+    expect(recordedAbsenceCauseAt(index, fid('U'), y(1400))).toBeNull();
+    expect(recordedAbsenceCauseAt(index, fid('U'), y(1500))).toBe('no-children');
+    expect(recordedAbsenceCauseAt(index, fid('U'), y(1600))).toBe('no-children');
+    // 終了年で終わった N と、歴史の錨より前の年は、記録が無いので null。
+    expect(recordedAbsenceCauseAt(index, fid('N'), y(1600))).toBeNull();
+    expect(recordedAbsenceCauseAt(index, fid('U'), y(900))).toBeNull();
+    expect(recordedAbsenceCauseAt(index, fid('nowhere'), y(1400))).toBeNull();
+    // 記録が集約地物である区間は、存在するかを問わない。
+    expect(text(aggregateRecordIntervals(index, fid('U')))).toBe('1000-');
+    expect(text(aggregateRecordIntervals(index, fid('A')))).toBe('');
+  });
+
+  it('上位領域 B だけを終わらせた記録: 直轄領 D は 2000 年から、上位領域が集約地物として無いので存在しない', () => {
+    const index = existenceIndexOf(endOnly(withDirectDomain(), 'B', 2000), calendar);
+    expect(recordedAbsenceCauseAt(index, fid('D'), y(1900))).toBeNull();
+    expect(recordedAbsenceCauseAt(index, fid('D'), y(2000))).toBe('parent-not-aggregate');
+  });
+
+  it('下位領域として数えられる区間: 末端地物と直轄領は記録があれば、集約地物はそれ自身が存在すれば', () => {
+    const uncut = existenceIndexOf(endOnly(chain(), 'N', 1500), calendar);
+    expect(text(countedAsChildIntervals(uncut, fid('A')))).toBe('1000-');
+    expect(text(countedAsChildIntervals(uncut, fid('N')))).toBe('1000-1500');
+    // U は記録が続いていても、下位領域の無い 1500 年からは数えない。
+    expect(text(countedAsChildIntervals(uncut, fid('U')))).toBe('1000-1500');
+    const dd = existenceIndexOf(endOnly(withDirectDomain(), 'B', 2000), calendar);
+    // 直轄領は、上位領域が居ない年も記録で数える（決まり 2 と 3 が循環しないため）。
+    expect(text(countedAsChildIntervals(dd, fid('D')))).toBe('1500-');
   });
 });
 

@@ -66,6 +66,8 @@ import type {
   PropertyEditIntent,
 } from './contracts';
 import { ANCHOR_INTERVAL_OP } from './contracts';
+import { existenceIndexOfSeries } from './fixtures-existence-lookup';
+import { existenceIndexOf } from '../../domain/hierarchy/existence';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { createEditProposal } from '../../domain/consistency/types';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
@@ -160,6 +162,7 @@ const featureLookup: FeatureLookup = {
 };
 const anchorLookup: AnchorSeriesLookup = {
   anchorSeriesOf: (id) => (id === fA || id === fB || id === fL ? seriesFor() : null),
+  existenceIndex: () => existenceIndexOfSeries(cal, [seriesFor()]),
 };
 const ownerLookup = ownerLookupFromMap(
   new Map([
@@ -908,6 +911,7 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
 
   const anchorLookupM: AnchorSeriesLookup = {
     anchorSeriesOf: (id) => (id === fM ? multiSeries() : null),
+    existenceIndex: () => existenceIndexOfSeries(cal, [multiSeries()]),
   };
 
   // A TIME-DEPENDENT lookup mirroring production (SidebarContent.featureLookupOf →
@@ -1142,6 +1146,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
       () => ({
         anchorSeriesOf: (id) =>
           store.getState().domain.histories.find((h) => h.featureId === id)?.series ?? null,
+        existenceIndex: () => existenceIndexOf(store.getState().domain.histories, cal),
       }),
       [store],
     );
@@ -1430,7 +1435,11 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       <PropertyPanel
         store={store}
         featureLookup={{ featureAt: (id) => (present && id === fA ? featureA() : null) }}
-        anchorLookup={present ? anchorLookup : { anchorSeriesOf: () => endedSeries }}
+        anchorLookup={
+          present
+            ? anchorLookup
+            : { anchorSeriesOf: () => endedSeries, existenceIndex: () => existenceIndexOfSeries(cal, [endedSeries]) }
+        }
         editDispatch={{ dispatchEdit: () => {} }}
         calendar={cal}
         ownerLookup={ownerLookup}
@@ -1621,6 +1630,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
     const anchorLookup: AnchorSeriesLookup = {
       anchorSeriesOf: (id) => store.getState().domain.histories.find((h) => h.featureId === id)?.series ?? null,
       governingSeriesOf: (id, at) => resolveGoverningSeries(store.getState().domain, id, at, cal),
+      existenceIndex: () => existenceIndexOf(store.getState().domain.histories, cal),
     };
     render(
       <PropertyPanel
@@ -1723,6 +1733,7 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
 
   const carryLookup: AnchorSeriesLookup = {
     anchorSeriesOf: (id) => (id === fC ? carrySeries() : null),
+    existenceIndex: () => existenceIndexOfSeries(cal, [carrySeries()]),
   };
   const carryFeatureLookup: FeatureLookup = { featureAt: (id) => (id === fC ? OLD : null) };
 
@@ -1846,6 +1857,12 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
       initial: { mode: EDIT_MODE.Edit, activeFeature: fZ, currentTime: timePointYear(100) },
     });
     const emptySnap = createAnchorSnapshot([], createVertexStore([]));
+    const emptySeries: AnchorSeries = {
+      entries: [
+        createAnchorEntry(createAnchor(asAnchorId('z1'), emptySnap), timePointYear(100), timePointYear(200)),
+        createAnchorEntry(createAnchor(asAnchorId('z2'), emptySnap), timePointYear(200), null),
+      ],
+    };
     render(
       <PropertyPanel
         store={store}
@@ -1854,16 +1871,8 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
             id !== fZ ? null : store.getState().currentTime.year < 200 ? alpha : beta,
         }}
         anchorLookup={{
-          anchorSeriesOf: () => ({
-            entries: [
-              createAnchorEntry(
-                createAnchor(asAnchorId('z1'), emptySnap),
-                timePointYear(100),
-                timePointYear(200),
-              ),
-              createAnchorEntry(createAnchor(asAnchorId('z2'), emptySnap), timePointYear(200), null),
-            ],
-          }),
+          anchorSeriesOf: () => emptySeries,
+          existenceIndex: () => existenceIndexOfSeries(cal, [emptySeries]),
         }}
         editDispatch={{ dispatchEdit: () => {} }}
         calendar={cal}
@@ -1936,7 +1945,7 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
       <PropertyPanel
         store={store}
         featureLookup={{ featureAt: (id) => (id === asFeatureId('N') ? nameless : null) }}
-        anchorLookup={{ anchorSeriesOf: () => seriesFor() }}
+        anchorLookup={{ anchorSeriesOf: () => seriesFor(), existenceIndex: () => existenceIndexOfSeries(cal, [seriesFor()]) }}
         editDispatch={{ dispatchEdit: () => {} }}
         calendar={cal}
         ownerLookup={ownerLookup}
@@ -1984,7 +1993,10 @@ describe('PropertyPanel — 「続く」行は穴を隠さない（B3）', () =>
       <PropertyPanel
         store={store}
         featureLookup={{ featureAt: (id) => (id === fH ? featureH : null) }}
-        anchorLookup={{ anchorSeriesOf: () => holedSeries() }}
+        anchorLookup={{
+          anchorSeriesOf: () => holedSeries(),
+          existenceIndex: () => existenceIndexOfSeries(cal, [holedSeries()]),
+        }}
         editDispatch={{ dispatchEdit: () => {} }}
         calendar={cal}
         ownerLookup={ownerLookup}
@@ -2022,7 +2034,7 @@ describe('存在しない年の言い方は、月の付いた時点を月まで�
       <PropertyPanel
         store={store}
         featureLookup={{ featureAt: () => null }}
-        anchorLookup={{ anchorSeriesOf: () => series }}
+        anchorLookup={{ anchorSeriesOf: () => series, existenceIndex: () => existenceIndexOfSeries(cal, [series]) }}
         editDispatch={{ dispatchEdit: () => {} }}
         calendar={cal}
         ownerLookup={ownerLookup}
@@ -2050,7 +2062,10 @@ describe('PropertyPanel — その年に存在しない上位領域（B191）', 
           featureAt: (id) => sliceAt(store.getState().currentTime).find((f) => f.id === id) ?? null,
           featureAtTime: (id, time) => sliceAt(time).find((f) => f.id === id) ?? null,
         }}
-        anchorLookup={{ anchorSeriesOf: (id) => root.histories.find((h) => h.featureId === id)?.series ?? null }}
+        anchorLookup={{
+          anchorSeriesOf: (id) => root.histories.find((h) => h.featureId === id)?.series ?? null,
+          existenceIndex: () => existenceIndexOf(root.histories, cal),
+        }}
         editDispatch={{ dispatchEdit: () => {} }}
         calendar={cal}
         ownerLookup={ownerLookupFromMap(new Map())}

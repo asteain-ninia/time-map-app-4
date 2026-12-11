@@ -17,6 +17,7 @@
 
 import type { AnchorSeries, RejectReason } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
+import type { ExistenceIndex } from '../../domain/hierarchy/existence';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
@@ -55,6 +56,13 @@ export interface AnchorSeriesLookup {
    * 規模は言わない（honest stub — 無い機能を有るように見せない）。
    */
   governingSeriesOf?(featureId: FeatureId, at: TimePoint): GoverningAnchorSeries | null;
+  /**
+   * 記録 1 式の、存在する区間の索引（`domain/hierarchy/existence.ts`。ホストは `liveExistenceIndex` を配線する）。
+   * 見出しの「○年で終わっています」「○年から始まります」と「続く」の行は、歴史の錨の並びからではなく、ここから
+   * 引いた存在する区間で決める（地図・一覧と同じ読み取り。下位領域が 1 つも存在しない年の集約地物は、歴史の錨が
+   * あっても存在しない。問 2 の段 Q2-2）。省略できない（省略時に歴史の錨の並びへ落とすと、古い読み方が残る）。
+   */
+  existenceIndex(): ExistenceIndex;
 }
 
 /** {@link AnchorSeriesLookup.governingSeriesOf} の結果。 */
