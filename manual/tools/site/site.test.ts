@@ -1,9 +1,10 @@
 // マニュアルのサイトの組み立て（`npm run manual:site`）の部品を固定する。
 //
-// 動画（`manual/dist/videos`）・静止画（`manual/dist/stills`）と見本のファイル（`manual/out`）は追跡していないので、
-// ここでは読まない。組み立ては一時フォルダの材料で確かめ、最後の 1 本だけ、追跡しているページの元（`manual/site` と
-// `manual/samples/*/page.json`）を本物の文言の目録と突き合わせる（アプリ側で画面の名前を変えたら、
-// ここが赤になる）。
+// 動画とその記録（`manual/dist/videos`）・静止画（`manual/dist/stills`）と見本のファイル（`manual/out`）は追跡して
+// いないので、ここでは読まない。組み立ては一時フォルダの材料で確かめ、最後の 1 本だけ、追跡しているページの元
+// （`manual/site` と `manual/samples/*/page.json`）を本物の文言の目録と突き合わせる（アプリ側で画面の名前を
+// 変えたら、ここが赤になる）。手順が指す操作の名前が本物の動画の記録にあるかは、ここでは見ない
+// （`npm run manual:site` が本物の記録で見る）。
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,6 +36,24 @@ function put(root: string, rel: string, text: string): void {
   const p = join(root, ...rel.split('/'));
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, text);
+}
+
+/** ページの元の手順（`label` と `nth` で動画の記録の操作を指すか、`at` に時刻を書く）。 */
+type SourceStep = { label: string; nth?: number | undefined; text: string } | { at: string; text: string };
+
+/** 手順が指す名前と回数を満たす、仮の動画の記録（時刻は手順の順に進む）。 */
+function logFor(steps: readonly SourceStep[]): string {
+  const operations: { seconds: number; op: string; label: string }[] = [];
+  let seconds = 0;
+  for (const step of steps) {
+    if ('at' in step) {
+      seconds = parseClock(step.at);
+      continue;
+    }
+    const have = operations.filter((o) => o.label === step.label).length;
+    for (let n = have; n < (step.nth ?? 1); n += 1) operations.push({ seconds, op: 'click', label: step.label });
+  }
+  return JSON.stringify({ operations });
 }
 
 function entry(partial: Partial<CatalogEntry> & Pick<CatalogEntry, 'kind'>): CatalogEntry {
@@ -256,12 +275,19 @@ describe('組み立て', () => {
     put(root, 'site/site.js', '');
     put(root, 'samples/01-some/page.json', JSON.stringify({
       title: 'ある見本', years: '1993', summary: ['起きたこと'], start: ['始まり'], video: 'v01',
-      steps: [{ at: '0:03', text: '［分割］を押す' }],
+      steps: [{ label: '分割を押す', text: '［分割］を押す' }],
       downloads: [{ label: '始まりのファイル', file: '01-some.gimoza' }],
       sources: [{ text: '出典', url: 'https://example.org/' }],
     }));
     put(root, 'samples/01-some/sample.json', '{}');
     put(root, 'videos/v01.webm', 'v');
+    put(root, 'videos/v01.json', JSON.stringify({ video: 'v01.webm', seconds: 9.9, operations: [
+      { seconds: 0.5, op: 'mark', label: '始まりの姿' },
+      { seconds: 2.1, op: 'scroll' },
+      { seconds: 3.9, op: 'click', label: '分割を押す' },
+      { seconds: 6.2, op: 'click', label: '年を進める' },
+      { seconds: 8.4, op: 'click', label: '年を進める' },
+    ] }));
     put(root, 'out/01-some.gimoza', 'g');
     return {
       siteDir: join(root, 'site'),
@@ -303,6 +329,8 @@ describe('組み立て', () => {
     expect(ops).toMatch(/<section id="draw">[\s\S]*src="videos\/op-draw\.webm"[\s\S]*data-seek="5"[\s\S]*<\/section>/);
     expect(ops).toMatch(/<section id="image">[\s\S]*OS の窓は録れません[\s\S]*src="stills\/op-image\.png"[\s\S]*<\/section>/);
     expect(ops).toContain('href="rec.html"');
+    // 時刻を手で書いた手順（at）は、どこに何件あるかを返す
+    expect(r.steps).toEqual({ total: 2, handTimed: new Map([['操作の章の節 draw', 1]]) });
     const server = await startServer(input.outDir);
     try {
       expect((await checkLinks(input.outDir, server.origin, r.externalLinks)).problems).toEqual([]);
@@ -338,7 +366,9 @@ describe('組み立て', () => {
     const sample = r.pages.get('samples/01-some.html') ?? '';
     expect(sample).toContain('src="../videos/v01.webm"');
     expect(sample).toContain('href="../files/01-some/01-some.gimoza" download');
-    expect(sample).toContain('data-seek="3"');
+    // 手順の時刻は、動画の記録の同じ名前の操作の時刻（3.9 秒）の秒を切り捨てたもの。記録はサイトへ写さない
+    expect(sample).toContain('<button type="button" class="seek" data-seek="3">0:03</button>');
+    expect(r.steps).toEqual({ total: 1, handTimed: new Map() });
     expect(sample).toContain('href="../rec.html"');
     // 出典の URL は外へのリンクにし、置いたページと一緒に返す
     expect(sample).toContain('<a class="url" href="https://example.org/" rel="external noopener">https://example.org/</a>');
@@ -369,6 +399,42 @@ describe('組み立て', () => {
     }
   });
 
+  /** 見本 01 の手順を差し替えて組み立てる。 */
+  function buildWithSteps(steps: readonly SourceStep[], prepare?: (input: BuildInput) => void): string {
+    const input = fixture();
+    const path = join(input.samplesDir, '01-some', 'page.json');
+    const page = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    writeFileSync(path, JSON.stringify({ ...page, steps }));
+    prepare?.(input);
+    return buildSite(input).pages.get('samples/01-some.html') ?? '';
+  }
+
+  it('同じ名前の操作が 2 回以上あれば何回目かで指し、名前の無い操作は時刻を手で書ける', () => {
+    const sample = buildWithSteps([
+      { label: '始まりの姿', text: '始まり' },
+      { at: '0:02', text: '欄を下へ送る' },
+      { label: '年を進める', nth: 1, text: '進める' },
+      { label: '年を進める', nth: 2, text: 'もう一度進める' },
+    ]);
+    expect([...sample.matchAll(/data-seek="(\d+)"/g)].map((m) => m[1])).toEqual(['0', '2', '6', '8']);
+  });
+
+  it('手順が指す操作が動画の記録から決まらなければ、合わせずに失敗する', () => {
+    expect(() => buildWithSteps([{ label: '無い名前', text: 'x' }])).toThrow('「無い名前」という名前の操作がありません');
+    expect(() => buildWithSteps([{ label: '年を進める', text: 'x' }])).toThrow('何回目かを nth に書きます');
+    expect(() => buildWithSteps([{ label: '年を進める', nth: 3, text: 'x' }])).toThrow('2 回しかありません');
+    expect(() => buildWithSteps([{ label: '年を進める', nth: 2, text: 'x' }, { label: '分割を押す', text: 'y' }])).toThrow('より前です');
+    expect(() => buildWithSteps([{ label: '分割を押す', text: 'x' }], (input) => rmSync(join(input.videoDir, 'v01.json')))).toThrow(
+      '動画の記録がありません',
+    );
+    // 名前と時刻の両方を書いた手順は受けない（どちらで決めるかが分からない）
+    expect(() => buildWithSteps([{ label: '分割を押す', at: '0:03', text: 'x' } as SourceStep])).toThrow('形が違います');
+    // 時刻を手で書いた手順だけなら、記録は読まない
+    expect(
+      buildWithSteps([{ at: '0:07', text: 'x' }], (input) => rmSync(join(input.videoDir, 'v01.json'))),
+    ).toContain('data-seek="7"');
+  });
+
   it('見本の動画やファイルが無ければ失敗する', () => {
     const input = fixture();
     rmSync(join(input.videoDir, 'v01.webm'));
@@ -390,7 +456,8 @@ describe('組み立て', () => {
 
 describe('追跡しているページの元', () => {
   it('全部のページの画面の名前が、アプリの文言の表にある', async () => {
-    // 動画と見本のファイルは、page.json が名指しする名前で空のものを置いて組み立てる
+    // 動画と見本のファイルは、page.json が名指しする名前で空のものを置いて組み立てる。動画の記録は、手順が指す
+    // 操作の名前と回数を満たす仮のものを置く
     const root = tempDir();
     const samplesDir = join(repoRoot, 'manual', 'samples');
     const videoDir = join(root, 'videos');
@@ -403,16 +470,21 @@ describe('追跡しているページの元', () => {
       if (dir === null) continue;
       const page = JSON.parse(readFileSync(join(samplesDir, dir, 'page.json'), 'utf8')) as {
         video: string;
+        steps: SourceStep[];
         downloads: { file: string }[];
       };
       put(videoDir, `${page.video}.webm`, '');
+      put(videoDir, `${page.video}.json`, logFor(page.steps));
       for (const d of page.downloads) put(sampleFilesDir, d.file, '');
     }
-    // 操作の章の節の動画と静止画も、operations.json が名指しする名前で空のものを置く
+    // 操作の章の節の動画（と仮の記録）と静止画も、operations.json が名指しする名前で置く
     const stillDir = join(root, 'stills');
     const ops = OperationsSchema.parse(JSON.parse(readFileSync(join(repoRoot, 'manual', 'site', 'operations.json'), 'utf8')));
     for (const s of ops.sections) {
-      if (s.video !== undefined) put(videoDir, `${s.video}.webm`, '');
+      if (s.video !== undefined) {
+        put(videoDir, `${s.video}.webm`, '');
+        put(videoDir, `${s.video}.json`, logFor(s.steps ?? []));
+      }
       if (s.still !== undefined) put(stillDir, s.still.file, '');
     }
     const r = buildSite({
