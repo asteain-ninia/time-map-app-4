@@ -214,10 +214,10 @@ recordScenario(SAMPLE_ID, {
     expect(vatican!.kindLabel).toBe(VATICAN_KIND);
     expect(anchorSpans(saved, String(vatican!.id))).toEqual([[AFTER, null]]);
     expect(topLevelIdsAtYear(saved, AFTER)).toEqual([ITALY, String(vatican!.id)].sort());
-    // ローマ県の錨は 1928 年（穴なし）と 1929 年（穴あり）で、1934 年に終わる（定義の `to`）。穴あけでできた
+    // ローマ県の錨は 1928〜1928 年（穴なし）と 1929〜1933 年（穴あり。1934 年に終わる。定義の `to`）。穴あけでできた
     // バチカン市国は、ローマ県の終了年を継がない。
     expect(anchorSpans(saved, ROME)).toEqual([
-      [BEFORE, null],
+      [BEFORE, AFTER],
       [AFTER, ROME_ENDS],
     ]);
     // 1929 年と 1933 年: ローマ県の穴は、バチカン市国の外周と同じ頂点の輪（穴あけは穴の縁を共有頂点にする）。
