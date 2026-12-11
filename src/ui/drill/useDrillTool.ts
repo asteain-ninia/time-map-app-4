@@ -33,6 +33,7 @@ import { FEATURE_KIND } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
+import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   DRILL_STATUS,
   drillRegion,
@@ -75,6 +76,11 @@ export interface UseDrillToolOptions<S> {
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
   readonly ids: DrillIdPorts;
+  /**
+   * 元の頂点を新しくできた地物が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
+   * id は使い回さない。`createVertexReuseCheck`。分割の道具と同じ）。省略時は常に使い回す。
+   */
+  readonly reusableVertex?: () => VertexReuseCheck;
   readonly startProcess: StartDrillProcess<S>;
   /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: DrillSnapshot) => void;
@@ -181,6 +187,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     resolveStore,
     anchorTime,
     ids,
+    reusableVertex,
     startProcess,
     onCommitted,
     onConflicts,
@@ -356,6 +363,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
         editBaseTime: anchorTime(),
         newProperties,
         ids,
+        ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
       });
       if (drilled.status === DRILL_STATUS.Rejected) {
         // 妥当性検証拒否: surface the domain's Japanese文言 (教訓 5.26) and stay in the
@@ -401,6 +409,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
       region,
       anchorTime,
       ids,
+      reusableVertex,
       startProcess,
       onCommitted,
       onConflicts,

@@ -670,8 +670,7 @@ export function corrupt(
       // history (no aggregate / no shared vertices): the DropFeatureWithMissingVertex
       // repair then cleanly removes the one offending feature and converges. The
       // harder shared-aggregate-vertex variant (dropping one of two children that
-      // share the missing vertex leaves the aggregate with a gap → a new
-      // AggregateSumMismatch, which the framework correctly REFUSES to certify) is a
+      // share the missing vertex) is a
       // genuine multi-feature interaction the default catalogue does not resolve by a
       // single drop; it is intentionally excluded here and is still exercised by the
       // HONESTY law (resolved ⇒ safe), which the framework upholds.
@@ -1300,15 +1299,7 @@ export function corruptRingHierarchy(
 //   (k) TerminalExclusion + AnchorSpatialOverlap (one geometric overlap surfaces
 //       BOTH kinds, FR-106 d+g)                 → DropOverlappingFeature
 //
-// (An inter-child-gap AggregateSumMismatch was DELIBERATELY NOT added here: with
-// this harness's two side-by-side tiling children no coordinate edit can open a
-// genuine enclosed gap without either tearing the SHARED boundary vertex — which is
-// VertexCoordinateDivergence, already covered — or producing a legal 飛び地 / lake
-// the U08 gap rule correctly does NOT flag. A coverage probe (kept during
-// development) proved a naive shared-edge nudge NEVER actually trips the
-// AggregateSumMismatch verdict, so injecting it would have been a green-faking
-// no-op. AggregateSumMismatch's safe-repair is instead exercised as COLLATERAL by
-// the missing-vertex-on-a-shared-aggregate-vertex path already noted in Section 2.)
+// (集約地物の下位領域の和の中の穴は隙間と数えない（所有者の答え 2026-12-11 の問 6）ので、隙間の種類は無い。)
 //
 // Plus two NEW metamorphic laws never asserted before:
 //   - REPAIR-ORDER INDEPENDENCE: for the reconcilable child-parent-mismatch, the

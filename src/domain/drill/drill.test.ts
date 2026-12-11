@@ -29,7 +29,7 @@ import {
   type DrillResult,
 } from './drill';
 import { assembleDrillProposal, toEditProposal, type DrillSnapshot } from './proposal';
-import { aggregate, centralRegion, fid, freshIdPorts, unitSquare } from './fixtures';
+import { aggregate, centralRegion, fid, freshIdPorts, squareLeaf, unitSquare } from './fixtures';
 
 const NEW_PROPS = {
   attributes: createBasicAttributes('新地物', 1500, 1600),
@@ -284,7 +284,7 @@ describe('編集基準時刻の受け渡し (FR-57)', () => {
 });
 
 describe('assembleDrillProposal — 直接組み立て (頂点束ね・教訓5.20)', () => {
-  it('両側の新頂点を束ね、ID再採番せず初回IDを保持する', () => {
+  it('両側の頂点を 1 つの表から束ね（穴の縁は両方が同じ ID）、ID再採番せず初回IDを保持する', () => {
     const { feature } = unitSquare();
     const ids = freshIdPorts();
     const geo = {
@@ -296,15 +296,46 @@ describe('assembleDrillProposal — 直接組み立て (頂点束ね・教訓5.2
       newRegion: [[[
         { lon: 3, lat: 3 }, { lon: 7, lat: 3 }, { lon: 7, lat: 7 }, { lon: 3, lat: 7 },
       ]]],
+      edgeCuts: [],
     };
     const { store } = unitSquare();
     const proposal = assembleDrillProposal({ target: feature, store, geometry: geo, newProperties: NEW_PROPS, ids });
-    // Vertices for both sides are bundled (片落とし禁止 / 教訓5.20).
-    expect(proposal.vertices.length).toBeGreaterThanOrEqual(8);
+    // Vertices for both sides are bundled (片落とし禁止 / 教訓5.20): 外周の 4 つ（元の頂点）と、穴の縁の 4 つ。
+    // 穴の縁の頂点は、元の地物の穴リングと新しくできた地物の領土リングが同じ ID で引く（B281）。
+    expect(proposal.vertices).toHaveLength(8);
+    const holeRing = proposal.holedShape.rings.find((r) => r.kind === RING_KIND.Hole);
+    expect([...(holeRing?.vertexIds ?? [])].sort()).toEqual([...proposal.newFeature.shape.rings[0]!.vertexIds].sort());
     // The new feature id is minted from the injected port (plain data; redo replays
     // it without re-minting — 教訓5.20).
     expect(proposal.newFeature.id).toMatch(/^drill-f-/);
     expect(proposal.originalFeatureId).toBe(feature.id);
+  });
+});
+
+// --- 穴の縁の突き合わせの確かめは、目盛りの外にある元の頂点で断らない ----------------------------
+//
+// 体が量子化の目盛りの外にある元の頂点（B148 の直しより前に保存したファイル）は、目盛りのちょうど境にあると、
+// 集合演算を通った座標の鍵が元の頂点の鍵と隣の目盛りに分かれることがある。その頂点は元の外周の点で、穴の縁では
+// ない。穴の縁を 2 つの地物が同じ頂点で引いているかの確かめ（教訓 §5.94）が、これを食い違いと読んで穴あけを
+// 内部エラーで断ってはいけない。
+describe('目盛りの境にある元の頂点を持つ面にも穴あけできる', () => {
+  it('外周に、目盛りのちょうど境の頂点（経度 2.83333335）を持つ面で、別の辺に接する穴をあけられる', () => {
+    const { feature, store } = squareLeaf('sq', [
+      createCoordinate(0, 0),
+      createCoordinate(2.83333335, 0),
+      createCoordinate(5.6666667, 0),
+      createCoordinate(5.6666667, 10),
+      createCoordinate(0, 10),
+    ]);
+    const res = drillRegion({
+      ...baseInput(feature, store),
+      region: [createCoordinate(0, 7.5), createCoordinate(0, 3), createCoordinate(2.83333335, 5)],
+    });
+    expect(res.status).toBe(DRILL_STATUS.Drilled);
+    if (res.status !== DRILL_STATUS.Drilled) return;
+    // 穴の縁（範囲の 3 点）は、元の地物と新しくできた地物が同じ頂点で引く。
+    const holedIds = new Set(res.proposal.holedShape.rings.flatMap((r) => r.vertexIds));
+    expect(res.proposal.newFeature.shape.rings.flatMap((r) => r.vertexIds).every((id) => holedIds.has(id))).toBe(true);
   });
 });
 
@@ -572,30 +603,28 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     expect(divergence).toBeUndefined();
   });
 
-  // --- 逆方向: holed 原末端 step1 アンカーに新地物の私的頂点の孤児コピーが焼き込まれない ----
-  //  （data整合・第11波 #2 HIGH）
+  // --- 穴の縁の頂点は、元の地物の穴リングと新しくできた地物の領土リングが同じ id で引く（B281）----
   //
-  // step2（新地物アンカー）は既に自参照のみへ剪定済（上記2テスト）。だが step1（holed 原末端側）は
-  // mergedVertices = createVertexStore([...base.vertices, ...vertices]) がプール全体（新地物の私的
-  // 内部リング頂点 drill-v-* を含む）を holed 原末端の履歴アンカーへそのまま焼くため、holed 原末端が
-  // cite しない新地物私的頂点の孤児コピーを抱える。後で新地物が自分の内部頂点を移動すると、新地物の
-  // 履歴は新座標・holed 原末端の step1 孤児は旧座標のまま乖離し、checkConsistency が偽の
-  // VertexCoordinateDivergence を発火（走査順で先頭 orig 履歴の孤児が canonical 化＝修復が移動を
-  // 静かに巻き戻す）。step2 と対称に step1 mergedVertices も snapshot feature 集合（holed 原末端 +
-  // 全 sibling）へ剪定されねばならない。drill は穴を interior へ clip するので新地物と原末端は境界を
-  // 共有せず、剪定で境界が裂けることはない。
-  it('holed 原末端 step1 アンカーの store は原末端が cite する id のみ（新地物私的頂点の孤児なし）', () => {
+  // 2 つの形は 1 つの頂点の表から組む（分割の切り口と同じ決まり）。それぞれの錨の頂点表は、自分の地物が引く id
+  // だけを持つ（引かない頂点の写しを焼き込むと、後でその頂点を動かしたときに食い違う。第10波・第11波）。穴の縁の
+  // 頂点は両方が引くので、両方の錨に同じ体で残る。
+  it('穴の縁の頂点は両方の地物が同じ id で引き、どちらの錨の store も自分が cite する id だけを持つ', () => {
     const { root, res, target } = drilledProject();
     const nf = res.proposal.newFeature;
 
-    // 新地物が cite する私的内部頂点（holed 原末端は cite しない — interior clip なので非共有）.
+    // 新しくできた地物が引く頂点は全部、穴のあいた元の地物も引く（穴の縁。中に収まる穴なので私的な頂点は無い）。
     const holedCited = new Set(
       res.proposal.holedShape.rings.flatMap((r) => r.vertexIds.map((v) => v as string)),
     );
-    const nfPrivate = nf.shape.rings
-      .flatMap((r) => r.vertexIds.map((v) => v as string))
-      .filter((id) => !holedCited.has(id));
-    expect(nfPrivate.length).toBeGreaterThan(0); // 前提: 新地物は私的頂点を持つ.
+    const nfCited = nf.shape.rings.flatMap((r) => r.vertexIds.map((v) => v as string));
+    expect(nfCited.length).toBeGreaterThan(0);
+    expect(nfCited.filter((id) => !holedCited.has(id))).toEqual([]);
+    // 編集案の頂点は、同じ座標に 2 つ無い（穴の縁を片ごとに採番しない）。
+    const keys = res.proposal.vertices.map((v) => `${String(v.coordinate.lon)},${String(v.coordinate.lat)}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    // 中に収まる穴では、隣へ渡す材料（対応表・辺の途中の頂点）は空。
+    expect(res.proposal.vertexRemap.size).toBe(0);
+    expect(res.proposal.sharedEdgeCuts).toEqual([]);
 
     // holed 原末端の step1 スナップショット.
     const origHist = root.histories.find((h) => h.featureId === target.id)!;
@@ -607,20 +636,22 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     const citedStrings = citedIds.map((v) => v as string);
     const storeStrings = [...oSnap.vertices.byId.keys()].map((v) => v as string);
 
-    // store は原末端が cite する id 集合と完全一致（新地物私的頂点の孤児コピー 0）.
+    // store は原末端が cite する id 集合と完全一致（孤児コピー 0）.
     expect([...storeStrings].sort()).toEqual([...citedStrings].sort());
-    // 新地物の私的頂点は holed 原末端 step1 store に混入しない（孤児コピーの直接検証）.
-    for (const priv of nfPrivate) {
-      expect(oSnap.vertices.byId.has(asVertexId(priv))).toBe(false);
-    }
     // 原末端は自己完結（cite する全 id が store で解決できる — dangling 無し）.
     for (const cid of citedIds) {
       expect(oSnap.vertices.byId.has(cid)).toBe(true);
     }
+    // 穴の縁の頂点の体は、2 つの錨で同じ。
+    const nfHist = root.histories.find((h) => h.featureId === nf.id)!;
+    const nfSnap = nfHist.series.entries.find((e) => e.start.year === 1500)!.anchor.snapshot;
+    for (const id of nfCited) {
+      expect(nfSnap.vertices.byId.get(asVertexId(id))).toEqual(oSnap.vertices.byId.get(asVertexId(id)));
+    }
   });
 
-  it('穴あけ後に新地物の私的頂点を移動しても偽 VertexCoordinateDivergence が出ない（step1 逆方向）', () => {
-    const { root, res } = drilledProject();
+  it('穴あけ後に新しくできた地物の頂点を移動すると、元の地物の穴の頂点も同じ座標へ動く（食い違わない）', () => {
+    const { root, res, target } = drilledProject();
     const nf = res.proposal.newFeature;
 
     // 新地物 nf の 1500 スナップショットとその私的内部頂点を取り出す.
@@ -628,10 +659,10 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     const nSnap = nfHist.series.entries.find((e) => e.start.year === 1500)!.anchor.snapshot;
     const nFeat = nSnap.features.find((f) => f.id === nf.id)!;
     if (nFeat.kind !== 'leaf') throw new Error('expected leaf');
-    const movedId = nFeat.shape.rings[0]!.vertexIds[0]!; // 新地物の私的内部頂点（interior・非共有）.
+    const movedId = nFeat.shape.rings[0]!.vertexIds[0]!; // 穴の縁の頂点（元の地物の穴リングと共有）.
     expect(nSnap.vertices.byId.has(movedId)).toBe(true);
 
-    // 新地物の私的頂点を移動する通常の形状編集（同 id・新 body）.
+    // 新地物の頂点を移動する通常の形状編集（同 id・新 body）.
     const movedBody = createVertex(movedId, createCoordinate(4.2, 4.2));
     const movedFeature = withLeafShape(nFeat, nFeat.shape); // 形状（id 列）不変、body だけ移動.
     const snapshot: FeatureSnapshot = { feature: movedFeature, vertices: [movedBody] };
@@ -647,7 +678,13 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     expect(mSnap.vertices.byId.get(movedId)!.coordinate.lon).toBeCloseTo(4.2);
     expect(mSnap.vertices.byId.get(movedId)!.coordinate.lat).toBeCloseTo(4.2);
 
-    // 偽の VertexCoordinateDivergence が発火しない（holed 原末端 step1 履歴に孤児旧コピーが無い）.
+    // 元の地物の穴リングも同じ頂点を引くので、同じ座標へ動く（穴と新しい地物の間に隙間も重なりもできない）.
+    const oHist = next.histories.find((h) => h.featureId === target.id)!;
+    const oSnap = oHist.series.entries.find((e) => e.start.year === 1500)!.anchor.snapshot;
+    expect(oSnap.vertices.byId.get(movedId)!.coordinate.lon).toBeCloseTo(4.2);
+    expect(oSnap.vertices.byId.get(movedId)!.coordinate.lat).toBeCloseTo(4.2);
+
+    // VertexCoordinateDivergence は出ない（2 つの錨の体が同じ）.
     const report = checkConsistency(next, cal);
     const divergence = report.inconsistencies.find(
       (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,

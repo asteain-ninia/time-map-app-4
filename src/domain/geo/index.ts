@@ -59,5 +59,4 @@ export {
   type LonFrame,
   commonLonFrame,
   placeInLonFrame,
-  isInLonFrameWindow,
 } from './seam';

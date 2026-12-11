@@ -1,5 +1,5 @@
 // B231 — いくつもの面を 1 つの経度の枠へ載せる基準（`commonLonFrame`）と、その枠への載せ方
-// （`placeInLonFrame`・`isInLonFrameWindow`）。
+// （`placeInLonFrame`）。
 //
 // 基準は面の並びによらず 1 つに決まり、一周しない集まりでは、どの片も基準 ±180 度の窓に収まる。
 // 期待値はどれも、手で組んだ形から書いている（実装の出力を写さない）。
@@ -12,7 +12,6 @@ import type { GeoMultiPolygon } from '../geometry/index';
 import {
   LONGITUDE_PERIOD,
   commonLonFrame,
-  isInLonFrameWindow,
   placeInLonFrame,
   wrapLonDeg,
 } from './index';
@@ -116,7 +115,7 @@ describe('commonLonFrame: 面の集まりに共通の経度の基準', () => {
   });
 });
 
-describe('placeInLonFrame・isInLonFrameWindow: 枠への載せ方', () => {
+describe('placeInLonFrame: 枠への載せ方', () => {
   it('一周しない枠では、面ごとに 1 つずつ載せる', () => {
     const areas = [area(170, 200), area(-100, -80)];
     const placed = placeInLonFrame(areas, commonLonFrame(areas));
@@ -126,7 +125,7 @@ describe('placeInLonFrame・isInLonFrameWindow: 枠への載せ方', () => {
     expect(lonRange([placed[1]!])).toEqual({ min: -100, max: -80 });
   });
 
-  it('一周する枠では、片ごとに ±360 度の写しを同じ面に並べ、窓に中央がある片だけを窓の中と言う', () => {
+  it('一周する枠では、片ごとに ±360 度の写しを同じ面に並べる', () => {
     const areas = [area(-180, 180, -90, -65), area(0, 10)];
     const frame = commonLonFrame(areas);
     const placed = placeInLonFrame(areas, frame);
@@ -134,7 +133,5 @@ describe('placeInLonFrame・isInLonFrameWindow: 枠への載せ方', () => {
     expect(placed.map((mp) => mp.length)).toEqual([3, 3]);
     expect(lonRange([placed[0]!])).toEqual({ min: -540, max: 540 });
     expect(lonRange([placed[1]!])).toEqual({ min: -360, max: 370 });
-    const inWindow = placed.map((mp) => mp.filter((piece) => isInLonFrameWindow(piece, frame)).map((piece) => lonRange([[piece]])));
-    expect(inWindow).toEqual([[{ min: -180, max: 180 }], [{ min: 0, max: 10 }]]);
   });
 });

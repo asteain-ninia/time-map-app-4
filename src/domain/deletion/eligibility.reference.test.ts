@@ -103,7 +103,7 @@ function rng(seed: number): () => number {
 /**
  * でたらめな升目の世界。升は自分の系列を持ち、錨を 1〜3 枚（年 0・100・200 のどれか）持つ。
  * 錨ごとに、形が同じ（名前だけ変えたのと同じ）・幅が変わる・所属が変わる、を混ぜる。
- * 集約地物は自分の系列（錨 1 枚）を持ち、入れ子にもなる。升の抜けで、囲まれた隙間もできる。
+ * 集約地物は自分の系列（錨 1 枚）を持ち、入れ子にもなる。升の抜けで、囲まれた空き地もできる。
  */
 function randomWorld(seed: number): FeatureHistory[] {
   const next = rng(seed);
@@ -147,7 +147,7 @@ function randomWorld(seed: number): FeatureHistory[] {
 }
 
 describe('削除の判定は、形を 1 つずつ足して調べる素直な組み方と同じ答えを返す', () => {
-  it('真ん中の升を消すと隙間ができる升目（升ごとに錨 3 枚）', () => {
+  it('真ん中の升を消すと空いた所ができる升目（升ごとに錨 3 枚）', () => {
     const histories: FeatureHistory[] = [];
     const childIds: string[] = [];
     for (let row = 0; row < 3; row += 1) {
@@ -168,9 +168,9 @@ describe('削除の判定は、形を 1 つずつ足して調べる素直な組�
     histories.push(history('agg', [{ year: 0, features: [aggregate('agg', childIds)], vertices: [] }]));
     const counts = new Map<string, number>();
     expectSameVerdicts(histories, counts);
-    // 真ん中だけが「再編できない」、ほかの 8 升と集約地物は消せる。
-    expect(counts.get(DELETE_REJECT.ReorganizationImpossible)).toBe(1);
-    expect(counts.get(DELETE_VERDICT.Allowed)).toBe(9);
+    // 空いた所は隙間と数えない（問 6）ので、真ん中も、ほかの 8 升と集約地物も消せる。
+    expect(counts.get(DELETE_REJECT.ReorganizationImpossible)).toBeUndefined();
+    expect(counts.get(DELETE_VERDICT.Allowed)).toBe(10);
   });
 
   it('でたらめな升目の世界 150 通り（全部の地物を対象にする）', () => {

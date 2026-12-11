@@ -23,7 +23,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, withParentId, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
@@ -99,8 +99,10 @@ function rectLeaf(
 
 /**
  * Two edge-adjacent leaves (the merge targets) PLUS one separate top-level aggregate
- * "parentTop" (no children, present at the anchor) that is an ELIGIBLE existing parent
+ * "parentTop" (present at the anchor) that is an ELIGIBLE existing parent
  * for the result (not a target, not a target descendant, period overlaps).
+ * parentTop は離れた所に下位領域 leaf-c を 1 つ持つ（下位領域の無い集約地物はその年に存在しないと読むので、
+ * 行き先の候補に出ない。問 2）。
  */
 function projectWithEligibleParent(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2); // [0,2]×[0,2]
@@ -119,12 +121,18 @@ function projectWithEligibleParent(): DomainRoot {
     asFeatureId('parentTop'),
     createBasicAttributes('親トップ', 500, 1500),
     color,
-    [],
+    [asFeatureId('leaf-c')],
   );
   project = applyAddProposal(project, {
     featureId: parentTop.id,
     anchorTime: ANCHOR,
     snapshot: { feature: parentTop, vertices: [], sharedCandidateIds: new Map() },
+  });
+  const c = rectLeaf('leaf-c', 'vc', 10, 2); // [10,12]×[0,2] — 結合の対象から離れた parentTop の下位領域
+  project = applyAddProposal(project, {
+    featureId: c.feature.id,
+    anchorTime: ANCHOR,
+    snapshot: { feature: withParentId(c.feature, parentTop.id), vertices: c.vertices, sharedCandidateIds: new Map() },
   });
   return project;
 }

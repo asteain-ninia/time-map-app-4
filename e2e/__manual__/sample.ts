@@ -259,7 +259,7 @@ export function expectSampleFileClean(report: VerifyReport, drilled: readonly Dr
 }
 
 /** その年に居る地物（アプリの地図と一覧が使うのと同じ引き方）。 */
-export function featuresAtYear(project: DomainProject, year: number): Feature[] {
+export function featuresAtYear(project: DomainProject, year: number): readonly Feature[] {
   return featuresAt(project, timePointYear(year));
 }
 

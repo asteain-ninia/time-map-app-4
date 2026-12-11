@@ -350,6 +350,8 @@ describe('createLiveAddBinding', () => {
       newFeature: hole.feature,
       inheritedParentId: undefined,
       vertices: [...original.vertices, ...hole.vertices],
+      vertexRemap: new Map(),
+      sharedEdgeCuts: [],
       touchedFeatureIds: [original.feature.id, hole.feature.id],
     };
     const result = binding.startProcess(createEditProposal(original.feature.id, timePointYear(500), snapshot));

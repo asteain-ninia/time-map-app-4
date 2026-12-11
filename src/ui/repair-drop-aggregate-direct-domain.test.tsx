@@ -1,6 +1,6 @@
 // 読み込みの修復で上位領域を落とす・最上位にするとき、その直轄領は直轄領の印を外す（B349 と同じ決まり。直轄領の枝の審査の
-// 低い指摘 10）。「下位領域と一致しない集約地物を除外し、下位を最上位化します」と「最上位にする」は、所属を外す別の写し
-// （`repair.ts` の `detachChildrenOf`・`detachToTopLevel`）を通っていて、印を持ったまま上位領域の無い直轄領が残った。
+// 低い指摘 10）。「最上位にする」は、所属を外す別の写し（`repair.ts` の `detachToTopLevel`）を通っていて、印を持ったまま
+// 上位領域の無い直轄領が残った。
 
 import { describe, expect, it } from 'vitest';
 
@@ -35,7 +35,6 @@ function row(kind: Inconsistency['kind'], ids: readonly string[], detail?: strin
 
 describe('読み込みの修復で上位領域が無くなる直轄領は、印を外す', () => {
   for (const [label, inc, option] of [
-    ['下位領域と一致しない集約地物を除外', row(INCONSISTENCY.AggregateSumMismatch, ['C']), REPAIR_OPTION.DropAggregateFeature],
     ['輪の階層の壊れた地物を除外', row(INCONSISTENCY.RingHierarchyInvalid, ['C']), REPAIR_OPTION.DropRingHierarchyFeature],
     [
       '直轄領を最上位にする',

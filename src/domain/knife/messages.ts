@@ -7,6 +7,12 @@
 import { KNIFE_PHASE, type KnifeState } from './session';
 import { MIN_POINTS_TO_CLOSE } from './knife-line';
 
+/**
+ * 断りの文に入れる、分割の操作の名前（「〜ので、分割を確定しませんでした。」）。画面のコマンドの名前
+ * （`ui/shell/command-result-strings.ts` の `COMMAND_LABEL_TEXT.split`）と同じ語。
+ */
+export const MSG_SPLIT_OPERATION_NAME = '分割';
+
 export const KNIFE_GUIDE = {
   SelectTarget: '分割する末端地物を選択してください。',
   DrawCutEmpty: '分断線を引いて対象面を貫いてください。',

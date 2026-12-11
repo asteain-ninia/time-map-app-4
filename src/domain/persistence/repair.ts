@@ -132,8 +132,6 @@ export const REPAIR_OPTION = {
   DropRingHierarchyFeature: 'drop-ring-hierarchy-feature',
   /** 末端排他違反 / 錨間オーバーラップ → 当該地物の一方を除外する。 */
   DropOverlappingFeature: 'drop-overlapping-feature',
-  /** 親=下位和不一致 → 当該集約地物を除外する（下位は最上位化）。 */
-  DropAggregateFeature: 'drop-aggregate-feature',
   /** 時間矛盾 → 錨列を昇順に整列・重複解消（U09 normalizeSeries）。 */
   NormalizeSeries: 'normalize-series',
   /** 孤立した歴史（所有地物が全スナップショットに不在）→ 当該歴史を除外する。 */
@@ -188,7 +186,6 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
   [REPAIR_OPTION.DropRingHierarchyFeature]:
     PERSISTENCE_MESSAGES.repairDropRingHierarchyFeature,
   [REPAIR_OPTION.DropOverlappingFeature]: PERSISTENCE_MESSAGES.repairDropOverlappingFeature,
-  [REPAIR_OPTION.DropAggregateFeature]: PERSISTENCE_MESSAGES.repairDropAggregateFeature,
   [REPAIR_OPTION.NormalizeSeries]: PERSISTENCE_MESSAGES.repairNormalizeSeries,
   [REPAIR_OPTION.DropOrphanHistory]:
     // 「空のタイムライン」と呼んでいたが、持ち主が居ないだけで中には地物の記録が残っている
@@ -270,8 +267,6 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
     case INCONSISTENCY.AnchorSpatialOverlap:
       // **既定は「そのまま残す」**（2026-10-04、B91）。除外は最後の手段。
       return [opt(REPAIR_OPTION.KeepOverlap), opt(REPAIR_OPTION.DropOverlappingFeature)];
-    case INCONSISTENCY.AggregateSumMismatch:
-      return [opt(REPAIR_OPTION.DropAggregateFeature)];
     case INCONSISTENCY.TimeConflict:
       return [opt(REPAIR_OPTION.NormalizeSeries)];
     case INCONSISTENCY.OrphanHistory:
@@ -523,19 +518,6 @@ function removeEmptyAggregateIntervals(
     if (parents.size > 0) histories = syncAggregateChildIds(histories, parents, calendar);
   }
   return histories === project.histories ? project : { ...project, histories };
-}
-
-/**
- * Detach any feature whose parent is in `ids` (so children of a dropped aggregate survive). 落とす上位領域の直轄領は
- * 直轄領の印も外す（上位領域がどの年からも無くなる。B349 と同じ 1 本 `withVanishedParentDetached`。審査の低い指摘 10）。
- */
-function detachChildrenOf(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
-  const parents = new Set<FeatureId>(ids);
-  return mapSnapshotFeatures(project, (features) =>
-    features.map((f) => (f.parentId !== undefined && parents.has(f.parentId)
-      ? withVanishedParentDetached(f)
-      : f)),
-  );
 }
 
 /** Re-normalize the anchor series of the given feature histories (FR-106 f). */
@@ -824,8 +806,8 @@ function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): Domai
 // leaf-with-children at, so a MULTI-ANCHOR leaf yields ONE 直轄領 identity whose history spans
 // exactly the matching existence intervals; untouched anchors keep their own snapshot (FR-55).
 //
-// AREA GUARD (面積保存): checkAggregateShapes does NOT compare an aggregate against a former
-// leaf shape (its own comment: inter-child gap のみ), so a rewrap / reparent bug would pass
+// AREA GUARD (面積保存): the load-time check does NOT compare an aggregate against a former
+// leaf shape (an aggregate's shape is just the union of its children), so a rewrap / reparent bug would pass
 // load-time re-validation while SILENTLY losing area — the exact bug class this repair exists to
 // fix. We therefore assert resolveFeatureArea(leaf) is unchanged (within U08 tolerance) BEFORE
 // committing each anchor; any mismatch / unresolved geometry BAILS the whole repair (returns the
@@ -1170,7 +1152,7 @@ export function applyRepair(
   // dispatches purely on optionId and would otherwise apply e.g. a Drop*/Detach
   // transform to inc.featureIds regardless of whether that option was ever
   // offered for inc.kind — so a mismatched, replayed, or forged option↔inc pair
-  // (e.g. DropAggregateFeature against a TimeConflict) would silently delete /
+  // (e.g. DropOverlappingFeature against a TimeConflict) would silently delete /
   // re-parent the arbitrary feature sitting at inc.featureIds[0]. Reject any
   // such pair by returning the project UNCHANGED (the input is never mutated),
   // so no repair runs that was not actually offered for this inconsistency.
@@ -1198,14 +1180,6 @@ export function applyRepair(
       return reconcileChildIds(project, calendar);
     case REPAIR_OPTION.DropOverlappingFeature:
       return dropOneOfPair(project, inc.featureIds);
-    case REPAIR_OPTION.DropAggregateFeature: {
-      // Drop the aggregate (first id) and re-parent its children to top-level so
-      // the sub-regions are not orphaned (空配列は真値, 教訓5.18).
-      const aggregateId = inc.featureIds[0];
-      if (aggregateId === undefined) return project;
-      const detached = detachChildrenOf(project, [aggregateId]);
-      return dropFeatures(detached, [aggregateId]);
-    }
     case REPAIR_OPTION.NormalizeSeries:
       return normalizeHistories(project, inc.featureIds, calendar);
     case REPAIR_OPTION.MaterializeOrphanHistory:
@@ -1253,7 +1227,7 @@ function sameInconsistency(a: Inconsistency, b: Inconsistency): boolean {
  * 教訓5.18 / R2: checking ONLY that the target disappeared is insufficient — a
  * repair that removes the target but manufactures a fresh violation (e.g. dropping
  * the sole missing-vertex child of an aggregate, leaving the aggregate childless →
- * a NEW AggregateSumMismatch / ShapePreservation / OrphanHistory) would otherwise
+ * a NEW ShapePreservation / OrphanHistory) would otherwise
  * report resolved:true and let the UI commit a still-inconsistent project. So we
  * compare the BEFORE / AFTER reports and require that `remaining` contain no
  * inconsistency that was absent from the pre-repair report. Inconsistencies that

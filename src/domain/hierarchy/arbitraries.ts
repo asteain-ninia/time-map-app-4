@@ -101,22 +101,13 @@ function buildStripForest(childCounts: readonly number[]): ForestSample {
 }
 
 /**
- * Mutator (受け入れ基準5 反証): introduce a genuine INTERIOR GAP by appending a
- * NEW root aggregate whose four children frame an empty interior square. An
- * aggregate stores no shape (FR-35), so a "gap" is not a stored-shape mismatch —
- * it is the children enclosing a region none of them covers. Four tiles laid as a
- * frame (bottom / top / left / right) leave a hole in the middle; their U06 union
- * is a single piece WITH a hole ring, which {@link checkAggregateShapes} reports
- * as an AggregateShapeMismatch. This is the inverse of the gapless strip
- * {@link validForestArb} builds, so a valid forest passes and the mutated one
- * must fail — exactly the no-false-negative guarantee.
+ * 真ん中の空いた正方形を、新しい根の集約地物の下位領域 4 つ（下・上・左・右の帯）で囲んだ形を足す。
+ * 和は、どの下位領域も自分で持たない穴を 1 つ持つ。この穴は隙間と数えない（所有者の答え 2026-12-11 の
+ * 問 6）ので、足した森も {@link checkAggregateShapes} は何も言わない。
  *
- * The new aggregate's ids are namespaced (`gap-*`) so they never collide with the
- * base sample's `agg-*` / `f-*` ids. The base features and store are preserved
- * and merged with the frame's; the result is a strictly larger forest that
- * differs from the input by exactly one holed aggregate.
+ * 足す地物の id は `gap-*` で、元の森の `agg-*` / `f-*` と重ならない。元の地物と頂点表はそのまま残す。
  */
-export function withGap(sample: ForestSample): ForestSample {
+export function withEnclosedVoid(sample: ForestSample): ForestSample {
   const aggId = 'gap-agg';
   // Outer extent [0,30]x[0,30]; interior hole [10,20]x[10,20]. The base sample's
   // roots live at y = rootIdx*100 with width <= 40 deg, so this frame at a far
@@ -147,5 +138,5 @@ export function withGap(sample: ForestSample): ForestSample {
   return { features, store: createVertexStore(vertices) };
 }
 
-/** The id of the aggregate {@link withGap} makes holed — for targeted assertions. */
-export const GAP_AGGREGATE_ID = asFeatureId('gap-agg');
+/** {@link withEnclosedVoid} が足す集約地物の id。 */
+export const ENCLOSING_AGGREGATE_ID = asFeatureId('gap-agg');

@@ -89,6 +89,16 @@ export function msgAffiliationCommitYearDirectDomain(
   return directDomainRefusal(undefined, name, operation);
 }
 
+/**
+ * 分割・穴あけで新しくできた地物が、**後の年** にも上位領域の下位領域として残るのに、その年の上位領域の形から
+ * 直轄領を作れない（`editing/apply-proposal.ts` の `applyCarve` の手順 8）。上位領域がその年に、下位領域を持たない
+ * 末端地物として続いている形で起きる。分割・穴あけに上位領域を選ぶ手は無いので、直し方は形を直すことだけを言う。
+ * `year` はその形が始まる年、`name` は上位領域のその年の名前、`operation` は確定しなかった操作の名前。
+ */
+export function msgNewFeatureStaysDirectDomain(year: string, name: string, operation: string): string {
+  return `${year}の「${name}」の形から、下位領域のぶんを引いた直轄領を作れなかったので、${operation}を確定しませんでした。${operation}で新しくできる地物は、${year}にも「${name}」の下位領域として残ります。${year}へ行って、「${name}」とその下位領域の形を直してから、やり直してください。`;
+}
+
 /** 上の 2 つの文の 1 本の型。`year` が無ければ確定の年の文（年と「○年へ行って」を言わない）。 */
 function directDomainRefusal(year: string | undefined, name: string, operation: string): string {
   const where = year === undefined ? '' : `${year}の`;

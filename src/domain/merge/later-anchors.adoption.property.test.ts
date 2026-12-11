@@ -1,0 +1,398 @@
+// 合体（結合）で消える地物を上位領域に指す記録の決まり（`later-anchors.ts` の先頭。所有者の答え 2026-12-11。B262・B77 の州 P）を、
+// でたらめな操作の列の後の合体で確かめる。
+//
+// 例の作り: 乱数の種から世界（国 N・R・M、州 S、連合 U、最上位の面。境は共有頂点でつなぐ）を作り、合体でない操作（所属変更・
+// 改名・存続期間の編集）を数手当ててから、合体を 1 回当てる。画面の関門（時刻・制約・重なり）は通さない。合体の前の記録が
+// データ整合性チェックを通る例だけを見る。
+//
+// 確かめること（結ぶ対象でない地物の、記録に書かれた上位領域を、年ごとに合体の前と比べる）:
+//   1. 合体した年より前の年は、何も変わらない。
+//   2. 合体の前に消える地物を指していて、その年が消える地物の居なくなる区間の中なら、結果地物を指す
+//      （合体した年より後にできた直轄領は、消える地物と一緒に無くなる）。
+//   3. それ以外の年は、合体の前に書かれた上位領域のまま（指す先がどの年にも居なくなったときは外れる）。
+//   4. 合体の後の記録に、上位領域と下位領域の食い違い・下位領域の無い集約地物・下位領域を持つ末端地物・居ない上位領域を
+//      指す直轄領が無い。
+//
+//   npx vitest run src/domain/merge/later-anchors.adoption.property.test.ts
+
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { changeStart, createAnchorEntry, deleteAnchor, resolveAt, setEnd, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
+import { editFeatureInterval, endRunAt, insideAny, type TimeInterval } from '../affiliation/interval-edit';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
+import { createBasicAttributes } from '../attributes';
+import { createEditProposal } from '../consistency/index';
+import { aggregate, anchorOf, leafTile } from '../deletion/fixtures';
+import { applyAffiliationProposal, applyEditProposal, applyMergeProposal, toAffiliationEditProposal } from '../editing/apply-proposal';
+import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withAttributes, type Feature, type LeafFeature } from '../feature';
+import { createIdGeneratorState } from '../id-generator';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { checkConsistency } from '../persistence/consistency';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
+import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
+import { timePointYear } from '../time/time-point';
+import type { Vertex } from '../vertex';
+
+import { MERGE_LATER_ANCHORS, propertyInherit, type MergeLaterAnchors } from './decision';
+import { planMergeTargetFates } from './later-anchors';
+import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal, type MergeProposal } from './proposal';
+
+const y = timePointYear;
+const YEARS = [50, 100, 150, 200, 250, 300] as const;
+
+// --- 乱数（種から決まる） -----------------------------------------------------
+
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const int = (r: () => number, n: number): number => Math.floor(r() * n);
+const pick = <T>(r: () => number, items: readonly T[]): T | undefined => (items.length === 0 ? undefined : items[int(r, items.length)]);
+
+// --- 世界 --------------------------------------------------------------------
+
+const COLS = 4;
+const ROWS = 2;
+const SIZE = 10;
+
+function ownHistory(feature: Feature, vertices: readonly Vertex[], renamedAt: number | null): FeatureHistory {
+  const id = String(feature.id);
+  const first = createAnchorEntry(anchorOf(`${id}@0`, [feature], vertices), y(0), null);
+  if (renamedAt === null) return { featureId: feature.id, series: { entries: [first] } };
+  const later = withAttributes(feature, createBasicAttributes(`${feature.attributes.name} 改`, 0, 1));
+  return {
+    featureId: feature.id,
+    series: { entries: [first, createAnchorEntry(anchorOf(`${id}@${String(renamedAt)}`, [later], vertices), y(renamedAt), null)] },
+  };
+}
+
+function buildWorld(r: () => number): DomainProject {
+  const withUnion = r() < 0.35;
+  const owners = ['N', 'R', 'M', 'S', undefined, 'N', 'R'] as const;
+  const parentOf: (string | undefined)[] = [];
+  for (let i = 0; i < COLS * ROWS; i += 1) parentOf.push(owners[int(r, owners.length)]);
+  const tiles: { readonly feature: Feature; readonly vertices: Vertex[] }[] = [];
+  for (let i = 0; i < COLS * ROWS; i += 1) {
+    tiles.push(leafTile(`t${String(i)}`, (i % COLS) * SIZE, Math.floor(i / COLS) * SIZE, SIZE, SIZE, parentOf[i], tiles));
+  }
+  const kidsOf = (p: string): string[] => tiles.filter((_, i) => parentOf[i] === p).map((t) => String(t.feature.id));
+  const sKids = kidsOf('S');
+  const renameAt = (): number | null => (r() < 0.3 ? YEARS[int(r, YEARS.length)]! : null);
+  const histories: FeatureHistory[] = tiles.map((t) => ownHistory(t.feature, t.vertices, renameAt()));
+  const underU = (id: string): string | undefined => (withUnion && (id === 'N' || id === 'R') ? 'U' : undefined);
+  const aggregates: [string, string[], string | undefined][] = [
+    ['N', [...kidsOf('N'), ...(sKids.length > 0 ? ['S'] : [])], underU('N')],
+    ['S', sKids, 'N'],
+    ['R', kidsOf('R'), underU('R')],
+    ['M', kidsOf('M'), undefined],
+  ];
+  const uKids: string[] = [];
+  for (const [id, kids, parent] of aggregates) {
+    if (kids.length === 0) continue;
+    histories.push(ownHistory(aggregate(id, kids, parent), [], renameAt()));
+    if (parent === 'U') uKids.push(id);
+  }
+  if (uKids.length > 0) histories.push(ownHistory(aggregate('U', uKids), [], renameAt()));
+  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+}
+
+// --- 操作 --------------------------------------------------------------------
+
+function idMinter() {
+  let n = 0;
+  const next = (prefix: string): string => `${prefix}-${String((n += 1))}`;
+  return {
+    nextFeatureId: () => asFeatureId(next('nf')),
+    nextVertexId: () => asVertexId(next('nv')),
+    nextRingId: () => asRingId(next('nr')),
+    counter: () => n,
+  };
+}
+type Minter = ReturnType<typeof idMinter>;
+
+const stateAt = (root: DomainProject, year: number) => effectiveStateAt(root, y(year), CAL);
+const leavesOf = (features: readonly Feature[]): LeafFeature[] =>
+  features.filter((f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && f.shape.rings.length > 0);
+
+function selfAndDescendants(features: readonly Feature[], id: FeatureId): Set<FeatureId> {
+  const out = new Set<FeatureId>([id]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const f of features) {
+      if (f.parentId !== undefined && out.has(f.parentId) && !out.has(f.id)) {
+        out.add(f.id);
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
+/** 合体でない操作を 1 つ当てる（断られた・投げたら null）。 */
+function applyPreOp(root: DomainProject, r: () => number, ids: Minter): DomainProject | null {
+  const year = YEARS[int(r, YEARS.length)]!;
+  const at = y(year);
+  const kind = int(r, 10);
+  try {
+    if (kind <= 3) {
+      const { features, store } = stateAt(root, year);
+      const movable: readonly Feature[] = r() < 0.8 ? leavesOf(features) : features.filter((f) => f.kind === FEATURE_KIND.Aggregate);
+      const target = pick(r, movable);
+      if (target === undefined) return null;
+      const excluded = selfAndDescendants(features, target.id);
+      const destinations = features.filter((f) => !excluded.has(f.id) && (f.kind === FEATURE_KIND.Aggregate || r() < 0.15));
+      const choice = int(r, 6);
+      let decision: ParentDecision;
+      if (choice === 0) decision = parentNone;
+      else if (choice === 1) decision = parentCreate({ name: '新しい国' }, parentNone);
+      else {
+        const to = pick(r, destinations);
+        if (to === undefined) return null;
+        decision = parentExisting(to.id);
+      }
+      const built = buildAffiliationProposalForTargets(features, [target.id], decision, {
+        idState: createIdGeneratorState(0, 1000 + ids.counter()),
+        now: () => 1,
+        vertexStore: store,
+        reservedIds: collectRawIds(root),
+      });
+      if (built.status !== 'proposal') return null;
+      ids.nextFeatureId();
+      return applyAffiliationProposal(root, toAffiliationEditProposal(built.proposal, at), CAL);
+    }
+    if (kind === 4) {
+      const target = pick(r, stateAt(root, year).features);
+      if (target === undefined) return null;
+      const renamed = withAttributes(target, createBasicAttributes(`${target.attributes.name}'`, 0, 1));
+      return applyEditProposal(root, createEditProposal(target.id, at, { feature: renamed, vertices: [] }), CAL);
+    }
+    const history = pick(r, root.histories);
+    if (history === undefined || history.series.entries.length === 0) return null;
+    const id = history.featureId;
+    const entries = history.series.entries;
+    let edit: (series: AnchorSeries) => SeriesResult;
+    if (kind <= 7) {
+      const resolved = resolveAt(history.series, at, CAL);
+      if (resolved.kind !== 'present') return null;
+      const anchorId = resolved.entry.anchor.id;
+      edit = (series) => endRunAt(series, id, anchorId, at, CAL);
+    } else {
+      const anchorId = entries[int(r, entries.length)]!.anchor.id;
+      const sub = int(r, 4);
+      edit =
+        sub === 0
+          ? (series) => changeStart(series, anchorId, y(year + (r() < 0.5 ? 0 : 25)), CAL)
+          : sub === 1
+            ? (series) => setEnd(series, anchorId, at, CAL)
+            : sub === 2
+              ? (series) => setEnd(series, anchorId, null, CAL)
+              : (series) => deleteAnchor(series, anchorId, CAL);
+    }
+    const result = editFeatureInterval(root.histories, id, edit, CAL);
+    return result.ok ? { ...root, histories: result.histories } : null;
+  } catch {
+    return null;
+  }
+}
+
+interface MergePlan {
+  readonly year: number;
+  readonly proposal: MergeProposal;
+  readonly laterAnchors: MergeLaterAnchors;
+}
+
+/** 合体を選ぶ（集約地物どうし・混在・隣り合う末端地物どうし。提案が断られたら null）。合体する年は前の年に寄せる。 */
+function planMerge(root: DomainProject, r: () => number, ids: Minter): MergePlan | null {
+  const year = r() < 0.75 ? YEARS[int(r, 3)]! : YEARS[int(r, YEARS.length)]!;
+  const { features, store } = stateAt(root, year);
+  const leaves = leavesOf(features);
+  const aggregates = features.filter((f) => f.kind === FEATURE_KIND.Aggregate);
+  const shape = int(r, 10);
+  let first: Feature | undefined;
+  let second: Feature | undefined;
+  if (shape <= 4) {
+    first = pick(r, aggregates);
+    second = pick(r, aggregates.filter((f) => f.id !== first?.id));
+  } else if (shape <= 6) {
+    first = pick(r, aggregates);
+    second = pick(r, leaves);
+  } else {
+    first = pick(r, leaves);
+    if (first !== undefined) {
+      const mine = new Set(referencedVertexIds(first));
+      const one = first;
+      second = pick(r, leaves.filter((l) => l.id !== one.id && referencedVertexIds(l).some((v) => mine.has(v))));
+    }
+  }
+  if (first === undefined || second === undefined) return null;
+  const parentChoice = int(r, 4);
+  const parentDecision =
+    parentChoice <= 1
+      ? parentNone
+      : parentChoice === 2 && first.parentId !== undefined
+        ? parentExisting(first.parentId)
+        : (() => {
+            const to = pick(r, aggregates);
+            return to === undefined ? parentNone : parentExisting(to.id);
+          })();
+  const laterAnchors = r() < 0.6 ? MERGE_LATER_ANCHORS.EndAtMerge : MERGE_LATER_ANCHORS.Reappear;
+  const built = buildMergeProposal({
+    features,
+    vertices: store,
+    targetIds: [first.id, second.id],
+    parentDecision,
+    propertyDecision: propertyInherit(first.id),
+    ids,
+    laterAnchors,
+  });
+  return built.status === MERGE_STATUS.Proposal ? { year, proposal: built.proposal, laterAnchors } : null;
+}
+
+// --- 年ごとの姿 --------------------------------------------------------------
+
+/** その年に記録に載っている地物（id → 地物）。 */
+function sliceAt(root: DomainProject, year: number): Map<string, Feature> {
+  const out = new Map<string, Feature>();
+  for (const h of root.histories) {
+    const resolved = resolveAt(h.series, y(year), CAL);
+    if (resolved.kind !== 'present') continue;
+    for (const f of resolved.entry.anchor.snapshot.features) out.set(String(f.id), f);
+  }
+  return out;
+}
+
+/** 記録の始まりと終わりの年（その間は姿が変わらない）。 */
+function boundaryYears(...roots: readonly DomainProject[]): number[] {
+  const set = new Set<number>([0]);
+  for (const root of roots) {
+    for (const h of root.histories) {
+      for (const e of h.series.entries) {
+        set.add(e.start.year);
+        if (e.end !== null) set.add(e.end.year);
+      }
+    }
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
+const parentOf = (f: Feature | undefined): string | null => (f?.parentId === undefined ? null : String(f.parentId));
+
+/** 地物の記録の要約（種類・上位領域・下位領域の一覧・直轄領の印・名前・形の頂点）。合体した年より前の年の比べに使う。 */
+function summaryOf(f: Feature | undefined): string {
+  if (f === undefined) return '';
+  return JSON.stringify([
+    f.kind,
+    parentOf(f),
+    f.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String) : [],
+    isDirectDomainLeaf(f),
+    f.attributes.name,
+    f.kind === FEATURE_KIND.Leaf ? f.shape.rings.map((ring) => ring.vertexIds.map(String)) : [],
+  ]);
+}
+
+/** 上位領域と下位領域の関係の検査の違反（重なりは見ない。画面の関門を通さないので、重なりは合体の前の版でも出る）。 */
+const HIERARCHY_DETAILS = new Set([
+  'child-parent-mismatch',
+  'aggregate-no-children',
+  'leaf-with-children',
+  'dangling-parent',
+  'direct-domain-parent-absent',
+  'cycle',
+]);
+const hierarchyIssues = (root: DomainProject): string[] =>
+  checkConsistency(root, CAL)
+    .inconsistencies.filter((i) => HIERARCHY_DETAILS.has(String(i.detail)))
+    .map((i) => `${String(i.detail)}:${i.featureIds.map(String).join(',')}@${i.atTime === undefined || i.atTime === null ? '-' : String(i.atTime.year)}`);
+
+/** 種から 1 例を作って合体し、決まりから外れた所を返す（例が作れない・合体の前の記録が検査を通らないなら null）。 */
+function violationsOf(seed: number): readonly string[] | null {
+  const r = rng(seed);
+  let before = buildWorld(r);
+  const ids = idMinter();
+  const steps = 2 + int(r, 7);
+  for (let i = 0; i < steps; i += 1) before = applyPreOp(before, r, ids) ?? before;
+  let plan: MergePlan | null;
+  try {
+    plan = planMerge(before, r, ids);
+  } catch {
+    plan = null;
+  }
+  if (plan === null || checkConsistency(before, CAL).inconsistencies.length > 0) return null;
+
+  const at = plan.year;
+  const after = applyMergeProposal(before, toMergeEditProposal(plan.proposal, y(at)), CAL);
+  const deleted = new Set(plan.proposal.deletedIds.map(String));
+  const targets = new Set(plan.proposal.targetIds.map(String));
+  const resultId = String(plan.proposal.resultFeatureId);
+  const goneOf = new Map<string, TimeInterval>(
+    planMergeTargetFates(before.histories, plan.proposal.deletedIds, y(at), plan.laterAnchors, CAL).map((f) => [String(f.featureId), f.gone]),
+  );
+  const inGone = (parent: string | null, year: number): boolean => {
+    const gone = parent === null ? undefined : goneOf.get(parent);
+    return gone !== undefined && insideAny(y(year), [gone], CAL);
+  };
+  const atMerge = sliceAt(before, at);
+  const everAfter = new Set<string>(after.histories.flatMap((h) => h.series.entries.flatMap((e) => e.anchor.snapshot.features.map((f) => String(f.id)))));
+
+  const out: string[] = [];
+  for (const year of boundaryYears(before, after)) {
+    const pre = sliceAt(before, year);
+    const post = sliceAt(after, year);
+    for (const [id, was] of pre) {
+      if (targets.has(id)) continue;
+      const now = post.get(id);
+      const parent = parentOf(was);
+      if (year < at) {
+        if (summaryOf(now) !== summaryOf(was)) out.push(`${String(year)} 年（合体の前の年）の ${id} が変わった`);
+        continue;
+      }
+      if (deleted.has(parent ?? '') && inGone(parent, year)) {
+        if (isDirectDomainLeaf(was) && parentOf(atMerge.get(id)) !== parent) {
+          if (now !== undefined && parentOf(now) === parent) out.push(`${String(year)} 年に、消える地物 ${String(parent)} の後の年の直轄領 ${id} が残った`);
+        } else if (now === undefined) {
+          // 下位領域が居ない間だけ自動で消える集約地物は、居なくてよい。
+          if (was.kind !== FEATURE_KIND.Aggregate) out.push(`${String(year)} 年の ${id} が居なくなった（結果地物の下のはず）`);
+        } else if (parentOf(now) !== resultId) {
+          out.push(`${String(year)} 年の ${id} の上位領域が ${String(parentOf(now))}（結果地物 ${resultId} のはず。合体の前は ${String(parent)}）`);
+        }
+        continue;
+      }
+      if (now === undefined) {
+        if (was.kind !== FEATURE_KIND.Aggregate && !isDirectDomainLeaf(was)) out.push(`${String(year)} 年の ${id} が居なくなった`);
+        continue;
+      }
+      const scrubbed = parentOf(now) === null && parent !== null && !everAfter.has(parent);
+      if (parentOf(now) !== parent && !scrubbed) {
+        out.push(`${String(year)} 年の ${id} の上位領域が ${String(parentOf(now))}（合体の前は ${String(parent)}。書かれたままのはず）`);
+      }
+    }
+  }
+  for (const issue of hierarchyIssues(after)) out.push(`検査: ${issue}`);
+  return out;
+}
+
+describe('合体（結合）: 消える地物を上位領域に指す記録は、その地物が居なくなる区間の中だけ結果地物を指す（B262・B77 の州 P）', () => {
+  it('でたらめな操作の列の後の合体で、決まりから外れる所が無い', () => {
+    let checked = 0;
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2_000_000 }), (seed) => {
+        const violations = violationsOf(seed);
+        if (violations === null) return;
+        checked += 1;
+        expect(violations).toEqual([]);
+      }),
+      { numRuns: 1500 },
+    );
+    // 例の半分ほどは、合体の提案が作れないか、合体の前の記録が検査を通らないので見ない。
+    expect(checked).toBeGreaterThan(300);
+  });
+});

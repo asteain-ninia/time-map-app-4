@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { aggregate, anchorOf, aggregateRingWithCenter, eachInOwnSeries, fid, leafTile } from '../deletion/fixtures';
+import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../deletion/fixtures';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 
@@ -91,41 +91,5 @@ describe('除外の修復は、行に出した地物だけを消す（下位領�
     expect(ownParents(applied.project, 'a')).toEqual([undefined]);
     expect(ownParents(applied.project, 'b')).toEqual([undefined]);
     expect(ownParents(applied.project, 'a1')).toEqual(['a']);
-  });
-
-  it('下位領域と一致しない集約地物を除外: 下位領域は全部残って最上位になる', () => {
-    // 3×3 の真ん中を抜いた 8 枚（真ん中に隙間）。
-    const ring = aggregateRingWithCenter();
-    const features = ring.features
-      .filter((f) => f.id !== ring.centerId)
-      .map((f) =>
-        f.id === ring.aggId
-          ? aggregate('agg', ring.features.filter((g) => g.id !== ring.aggId && g.id !== ring.centerId).map((g) => String(g.id)))
-          : f,
-      );
-    const project: DomainProject = {
-      histories: eachInOwnSeries(
-        [
-          {
-            featureId: ring.aggId,
-            series: {
-              entries: [{ anchor: anchorOf('agg-1000', features, ring.vertices), start: timePointYear(1000), end: null }],
-            },
-          },
-        ],
-        CAL,
-      ),
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-    };
-    const inc = checkConsistency(project, CAL).inconsistencies.find(
-      (i) => i.kind === INCONSISTENCY.AggregateSumMismatch,
-    );
-    expect(inc).toBeDefined();
-    const applied = applyRepairChecked(project, inc!, REPAIR_OPTION.DropAggregateFeature, CAL);
-    const tiles = features.filter((f) => f.id !== ring.aggId).map((f) => String(f.id)).sort();
-    expect(featureIdsOf(applied.project)).toEqual(tiles);
-    for (const t of tiles) expect(ownParents(applied.project, t)).toEqual([undefined]);
-    expect(applied.resolved).toBe(true);
   });
 });

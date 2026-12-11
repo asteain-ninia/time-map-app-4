@@ -19,7 +19,7 @@
 // 持つか」、自動消滅トリガーは「直接下位領域 0 個か」で判定する。空集合の獲得は遷移しない
 // (FR-35 集約地物を空で新設する入口を設けない / 基準 7)。
 //
-// 確定前検証 (教訓 5.26): 組み立てた結果状態を U08 の階層不変条件検証 (形状=和・隙間なし・
+// 確定前検証 (教訓 5.26): 組み立てた結果状態を U08 の階層不変条件検証 (形状=和・
 // 最上位同値・循環) へ通し、違反すれば確定せず拒否を返す (テスト可能な戻り値)。
 
 import { withName, type BasicAttributes } from '../attributes';
@@ -87,12 +87,12 @@ export const PROMOTION_REJECT = {
   ChildMissing: 'child-missing',
   /** 元形状 / 下位領域の和 / 差分が U06 で解決できなかった (退化・不正形状)。 */
   GeometryUnresolved: 'geometry-unresolved',
-  /** 確定前の U08 階層不変条件検証で違反が出た (形状=和・隙間なし等)。 */
+  /** 確定前の U08 階層不変条件検証で違反が出た (形状=和が作れない等)。 */
   HierarchyInvalid: 'hierarchy-invalid',
   /**
    * 遷移集約の派生面積 (下位領域 + 直轄領の和) が元末端地物形状からはみ出す／隙間を
-   * 残す (基準 9b)。U08 の checkAggregateShapes は集約に stored shape が無いため inter-
-   * child gap しか見ず元形状との一致は検査しない (tautological として省略) ので、本経路
+   * 残す (基準 9b)。U08 の checkAggregateShapes は集約に stored shape が無いため和が作れる
+   * かしか見ず元形状との一致は検査しない (tautological として省略) ので、本経路
    * で originalShapeMp と双方向比較して直轄領 reparent 誤り・rewrap 誤差・退化を捕える。
    */
   ShapeMismatch: 'shape-mismatch',
@@ -454,7 +454,7 @@ export function promoteLeafToAggregate(input: PromoteToAggregateInput): Promotio
   //     は childIds を権威データとして扱うため確定前に同期, U28 と同じ規律) -------
   const synced = syncAggregateChildIds(swept.features);
 
-  // --- 確定前検証 (教訓 5.26 / U08): 形状=和・隙間なし・最上位同値・循環 --------
+  // --- 確定前検証 (教訓 5.26 / U08): 形状=和・最上位同値・循環 --------------------
   const validation = validateHierarchy(synced.features, { vertexStore: nextVertices });
   if (!validation.ok) {
     const ids = new Set<FeatureId>();
@@ -463,7 +463,7 @@ export function promoteLeafToAggregate(input: PromoteToAggregateInput): Promotio
   }
 
   // --- 形状保存検証 (基準 9b / 教訓 5.26): 集約派生面積 = 元末端地物形状 -----------
-  // U08 の checkAggregateShapes は集約に stored shape が無いため inter-child gap しか
+  // U08 の checkAggregateShapes は集約に stored shape が無いため和が作れるかしか
   // 検査せず、結果集約面積が元形状からはみ出す／隙間を残す不正構成 (直轄領 reparent 誤り・
   // rewrap 誤差・退化) を検出できない。ここで遷移集約の派生面積を forest から解決し、
   // originalShapeMp と seam を考慮した双方向差分比較 (areasEqualWithinTolerance) で拒否する。

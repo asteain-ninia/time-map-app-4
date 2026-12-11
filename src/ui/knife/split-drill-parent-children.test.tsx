@@ -10,7 +10,7 @@
 //   - 保存 → 開き直しの後も検査が何も言わず、年ごとの姿が同じ。
 // 対照: 上位領域の無い面を分割しても、前から検査は何も言わない。
 //
-// 後半は B77（分割・穴あけで新しくできた地物は、元の地物と一緒に終わる）。同じ確定の束ねと確かめ方を使う。
+// 後半は B77（分割・穴あけで新しくできた地物は、元の地物の終了年を継がない）。同じ確定の束ねと確かめ方を使う。
 
 import { describe, expect, it } from 'vitest';
 
@@ -23,7 +23,10 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { msgNewFeatureStaysDirectDomain } from '../../domain/affiliation/messages';
 import { drillRegion, toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
+import { MSG_DRILL_OPERATION_NAME } from '../../domain/drill/messages';
+import { MSG_SPLIT_OPERATION_NAME } from '../../domain/knife/messages';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
@@ -221,8 +224,11 @@ function split(root: DomainProject, id: string, year: number, lon: number, resol
   return { before: root, state: res.state, undo, redo, createdIds };
 }
 
-/** 面 `id` の中に、`year` 年に三角の穴をあける（[x0, x0+6] × [y0, y0+6] の中）。 */
-function drill(root: DomainProject, id: string, year: number, x0: number, y0: number): Done {
+/**
+ * 面 `id` の中に、`year` 年に三角の穴をあける（[x0, x0+6] × [y0, y0+6] の中）。競合解決のダイアログが出たら、
+ * `resolveForNew` が真のとき、全部の組で新しい地物を優先して解く（元の地物を調整する）。
+ */
+function drill(root: DomainProject, id: string, year: number, x0: number, y0: number, resolveForNew = false): Done {
   const t = Y(year);
   const target = featuresAt(root, t).find((f) => f.id === fid(id));
   if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error(`not-leaf ${id}`);
@@ -242,10 +248,21 @@ function drill(root: DomainProject, id: string, year: number, x0: number, y0: nu
     ids,
   });
   if (drilled.status !== 'drilled') throw new Error(`drill:${drilled.status}`);
-  const res = createLiveDrillBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId }).startProcess(
-    toDrillEditProposal(drilled.proposal, drilled.anchorTime),
-  );
-  if (res.status !== PROCESS_STATUS.Committed) throw new Error(`process:${res.status}`);
+  const edit = toDrillEditProposal(drilled.proposal, drilled.anchorTime);
+  const binding = createLiveDrillBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
+  let res = binding.startProcess(edit);
+  if (resolveForNew) {
+    if (res.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合解決のダイアログが出ない: ${res.status}`);
+    const made = drilled.newFeatureId;
+    res = binding.applyResolutionsFor(edit)(
+      res.conflicts.map((c) => ({
+        conflictId: c.id,
+        priorityFeatureId: made,
+        adjustFeatureId: c.a.featureId === made ? c.b.featureId : c.a.featureId,
+      })),
+    );
+  }
+  if (res.status !== PROCESS_STATUS.Committed) throw new Error(`process:${res.status}:${JSON.stringify(res).slice(0, 600)}`);
   const undo = res.command.undo(res.state).state;
   const redo = res.command.redo(undo).state;
   return { before: root, state: res.state, undo, redo, createdIds: [drilled.newFeatureId] };
@@ -335,9 +352,9 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
     expectSettled(done, [1500, 2000, 3000]);
   });
 
-  // 元の州が後の年に国の下に居なくなる形のうち、州が終わる形は下の B77 の単体が見る（新しい地物も一緒に終わり、
-  // 国の一覧から外れる）。州が別の上位領域の下で続く形では、新しい地物は終わらず、元の国を指し続ける（元の州に
-  // 付いて行かない）。下位領域の一覧は所属の写しなので、その年の国の一覧にも新しい地物が載る。
+  // 元の州が後の年に国の下に居なくなる形のうち、州が終わる形は下の B77 の単体が見る（新しい地物は終わらず、
+  // 国の一覧に残る）。州が別の上位領域の下で続く形でも、新しい地物は元の国を指し続ける（元の州に付いて
+  // 行かない）。下位領域の一覧は所属の写しなので、その年の国の一覧にも新しい地物が載る。
   it('州が後の年に別の上位領域の下へ移っても、新しい地物はその年も元の国の下位領域の一覧に載る', () => {
     // 3000 年から、A は右半分の形で Q の下に居る（左半分の新しい地物と重ならない形にしておく）。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
@@ -420,7 +437,7 @@ describe('分割で生まれた地物は、上位領域の下位領域の一覧�
 
   it('上位領域が州より先に終わるとき、新しい地物はその年から最上位と読む（所属は P のまま。B191）', () => {
     // 国 P（自分の歴史を持つ）を 2500 年に終わらせると、州 A・B はその年から最上位で続く（B139）。新しい地物は
-    // A と一緒に続く（A が終わらないので終わらない。B77）ので、2500 年から最上位。A は 2500 年からの錨で分割前の
+    // 終わりを持たない（B77）ので、2500 年から最上位。A は 2500 年からの錨で分割前の
     // 形に戻るので新しい地物と重なり、競合解決のダイアログが出る。新しい地物を優先して解く。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
@@ -465,11 +482,11 @@ describe('穴あけで生まれた地物は、上位領域の下位領域の一�
   });
 });
 
-// --- B77: 分割・穴あけで新しくできた地物は、元の地物と一緒に終わる -------------------------------------
+// --- B77: 分割・穴あけで新しくできた地物は、元の地物の終了年を継がない -----------------------------------
 //
-// 所有者の答え（2026-12-10）: 元と一緒に終わる。新しくできた地物の終わりは、元の地物が確定の年から途切れずに
-// 居続ける区間の終わり（自分の歴史でも、上位領域の歴史の錨の中でも）。直す前は終わりの無い 1 本の錨で作って
-// いたので、元の地物が終わった後もずっと存在した。
+// 所有者の答え（2026-12-11。2026-12-10 の「元と一緒に終わる」の見直し）: 分割・穴あけで新しくできた地物は、
+// 分けた年の錨だけを持ち、終わりを持たない。終わりを持つのは、元の形を受け継ぐ側（元と同じ地物）だけ。
+// 合体（結合）の結果地物は別（`src/ui/merge/merge-end-with-targets.test.tsx`）。
 
 /** 地物 `id` の居る区間（`開始-終わり`。終わりが無ければ `開始-`）。全部の歴史を見る。 */
 function spans(root: DomainProject, id: string): string[] {
@@ -506,28 +523,39 @@ const setEnd = (root: DomainProject, id: string, anchorYear: number, end: number
 /** 新しくできた地物（1 つ目）の id。 */
 const created = (done: Done): string => String(done.createdIds[0]);
 
-describe('分割・穴あけで新しくできた地物は、元の地物と一緒に終わる（B77）', () => {
-  const operations: ReadonlyArray<readonly [string, (s: DomainProject, id: string, year: number) => Done]> = [
-    ['分割', (s, id, year) => split(s, id, year, 5)],
-    ['穴あけ', (s, id, year) => drill(s, id, year, 2, 2)],
+/** 地物 `id` の自分の歴史の錨の開始年の並び。 */
+function ownStarts(root: DomainProject, id: string): number[] {
+  const own = root.histories.find((h) => h.featureId === fid(id));
+  return own === undefined ? [] : own.series.entries.map((e) => (e.start as { year: number }).year);
+}
+
+describe('分割・穴あけで新しくできた地物は、元の地物の終了年を継がない（B77）', () => {
+  const operations: ReadonlyArray<
+    readonly [string, (s: DomainProject, id: string, year: number, resolveForNew?: boolean) => Done]
+  > = [
+    ['分割', (s, id, year, resolveForNew = false) => split(s, id, year, 5, resolveForNew)],
+    ['穴あけ', (s, id, year, resolveForNew = false) => drill(s, id, year, 2, 2, resolveForNew)],
   ];
 
   for (const [label, operate] of operations) {
-    it(`${label}: 存続期間の欄で 1500 年に終わりを入れた面を 1300 年に${label}すると、新しくできた地物も 1500 年に終わる`, () => {
+    it(`${label}: 存続期間の欄で 1500 年に終わりを入れた面を 1300 年に${label}しても、新しくできた地物は終わらない（元の地物は 1500 年に終わる）`, () => {
       const s = setEnd(flat(), 'A', 0, 1500);
       expect(spans(s, 'A')).toEqual(['0-1500']);
       const done = operate(s, 'A', 1300);
       expect(spans(done.state, 'A')).toEqual(['0-1500']);
-      expect(spans(done.state, created(done))).toEqual(['1300-1500']);
-      expect(featureAt(done.state, created(done), 1499)).toBeDefined();
-      expect(featureAt(done.state, created(done), 1500)).toBeUndefined();
+      expect(spans(done.state, created(done))).toEqual(['1300-']);
+      expect(ownStarts(done.state, created(done))).toEqual([1300]);
+      expect(featureAt(done.state, 'A', 1500)).toBeUndefined();
+      expect(featureAt(done.state, created(done), 1500)).toBeDefined();
+      expect(featureAt(done.state, created(done), 9000)).toBeDefined();
       expectSettled(done, [1300, 1499, 1500, 2000]);
     });
 
-    it(`${label}: 「この年に終わったことにする」で 1500 年に終わらせた面を 1300 年に${label}すると、新しくできた地物も 1500 年に終わる`, () => {
+    it(`${label}: 「この年に終わったことにする」で 1500 年に終わらせた面を 1300 年に${label}しても、新しくできた地物は終わらない`, () => {
       const s = endHere(flat(), 'A', 1500);
       const done = operate(s, 'A', 1300);
-      expect(spans(done.state, created(done))).toEqual(['1300-1500']);
+      expect(spans(done.state, 'A')).toEqual(['0-1500']);
+      expect(spans(done.state, created(done))).toEqual(['1300-']);
       expectSettled(done, [1300, 1500, 2000]);
     });
 
@@ -537,7 +565,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
       expectSettled(done, [1300, 9000]);
     });
 
-    it(`${label}: 一度終わって後の年にまた現れる面を、終わる前の年に${label}すると、新しくできた地物は最初の終わりで終わり、後の年に戻らない`, () => {
+    it(`${label}: 一度終わって後の年にまた現れる面を、終わる前の年に${label}すると、新しくできた地物は続き、また現れる年の元の地物と重なるので競合解決のダイアログが出る`, () => {
       const a = leafTile('A', 0, 0, 10, 10);
       const root = project([
         hist('A', [
@@ -546,18 +574,17 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
         ]),
       ]);
       expect(incons(root)).toEqual([]);
-      const done = operate(root, 'A', 1300);
-      expect(spans(done.state, created(done))).toEqual(['1300-1500']);
-      // 元の地物の後の年の錨は今までどおり（元の形のまま、1700 年からまた現れる）。
+      // 新しくできた地物を優先して解く（1700 年からの元の地物を調整する）。
+      const done = operate(root, 'A', 1300, true);
+      expect(spans(done.state, created(done))).toEqual(['1300-']);
       expect(spans(done.state, 'A')).toEqual(['0-1500', '1700-']);
-      const later = featureAt(done.state, 'A', 1800);
-      expect(later === undefined ? [] : referencedVertexIds(later).map(String)).toEqual(
-        referencedVertexIds(a.feature).map(String),
-      );
+      // 元の地物が居ない 1500〜1699 年も、新しくできた地物は居る。
+      expect(featureAt(done.state, 'A', 1600)).toBeUndefined();
+      expect(featureAt(done.state, created(done), 1600)).toBeDefined();
       expectSettled(done, [1300, 1600, 1800]);
     });
 
-    it(`${label}: 州が国と一緒に 2500 年に終わるなら、新しくできた地物も 2500 年に終わり、一覧からも外れる`, () => {
+    it(`${label}: 州が国と一緒に 2500 年に終わっても、新しくできた地物は続き、2500 年から最上位と読む（所属は P のまま。B191）`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
@@ -568,12 +595,15 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
       expect(incons(root)).toEqual([]);
       const done = operate(root, 'A', 2000);
       expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', created(done)]);
-      expect(spans(done.state, created(done))).toEqual(['2000-2500']);
+      expect(spans(done.state, created(done))).toEqual(['2000-']);
+      expect(spans(done.state, 'P')).toEqual(['0-2500']);
       expect(featureAt(done.state, 'P', 2500)).toBeUndefined();
+      // 記録の所属は P のまま（計画の D8）。P は 2500 年に存在しないので、その年は最上位と読む。
+      expect(featureAt(done.state, created(done), 2500)?.parentId).toBe(fid('P'));
       expectSettled(done, [2000, 2500]);
     });
 
-    it(`${label}: 州が 3000 年に終わって国から居なくなるなら、新しくできた地物も 3000 年に終わり、その年の国の一覧から外れる`, () => {
+    it(`${label}: 州が 3000 年に終わって国から居なくなっても、新しくできた地物は続き、その年の国の一覧にも載る`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
@@ -586,13 +616,18 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
       ]);
       expect(incons(root)).toEqual([]);
       const done = operate(root, 'A', 2000);
-      expect(spans(done.state, created(done))).toEqual(['2000-3000']);
+      expect(spans(done.state, 'A')).toEqual(['0-3000']);
+      expect(spans(done.state, created(done))).toEqual(['2000-']);
       expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', created(done)]);
-      expect(childrenOf(done.state, 'P', 3000)).toEqual(['B']);
+      expect(childrenOf(done.state, 'P', 3000)).toEqual(['B', created(done)]);
       expectSettled(done, [2000, 3000]);
     });
 
-    it(`${label}: 国のただ 1 つの州（どちらも自分の歴史を持つ）を 1500 年に終わらせて国も一緒に終わった後、1300 年に${label}すると、新しくできた地物も 1500 年に終わり、国は 1500 年に消えたまま`, () => {
+    // 次の 2 本: ただ 1 つの州が終わったことで国も一緒に終わっている。新しくできた地物は終わらないが、国の記録は
+    // 州が終わった年で切れたままなので、その年から新しくできた地物は最上位と読む（所属は P のまま。B191）。先に
+    // 分割・穴あけしてから州を終わらせると国は消えない（新しくできた地物が下位領域として残る）ので、操作の順で
+    // 結果が違う。自動の消滅を記録せずに読み取る形（所有者の答え 2026-12-11 の問 2）にすれば揃う。
+    it(`${label}: 国のただ 1 つの州（どちらも自分の歴史を持つ）を 1500 年に終わらせて国も一緒に終わった後、1300 年に${label}すると、新しくできた地物は続くが、国は 1500 年に消えたまま`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       let s = project([
         hist('P', [[0, null, [aggregate('P', ['A'])], []]]),
@@ -603,12 +638,13 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
       expect(spans(s, 'P')).toEqual(['0-1500']);
       const done = operate(s, 'A', 1300);
       expect(childrenOf(done.state, 'P', 1300)).toEqual(['A', created(done)]);
-      expect(spans(done.state, created(done))).toEqual(['1300-1500']);
+      expect(spans(done.state, created(done))).toEqual(['1300-']);
       expect(spans(done.state, 'P')).toEqual(['0-1500']);
+      expect(featureAt(done.state, created(done), 1500)?.parentId).toBe(fid('P'));
       expectSettled(done, [1300, 1500, 2000]);
     });
 
-    it(`${label}: ただ 1 つの州が国と一緒に 1500 年に終わる（どちらの歴史の錨にも終わりが書いてある）なら、新しくできた地物も 1500 年に終わり、国は 1500 年に消えたまま`, () => {
+    it(`${label}: ただ 1 つの州が国と一緒に 1500 年に終わる（どちらの歴史の錨にも終わりが書いてある）とき、新しくできた地物は続くが、国は 1500 年に消えたまま`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const root = project([
         hist('P', [[0, 1500, [aggregate('P', ['A'])], []]]),
@@ -617,25 +653,121 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
       expect(incons(root)).toEqual([]);
       const done = operate(root, 'A', 1300);
       expect(childrenOf(done.state, 'P', 1300)).toEqual(['A', created(done)]);
-      expect(spans(done.state, created(done))).toEqual(['1300-1500']);
+      expect(spans(done.state, created(done))).toEqual(['1300-']);
       expect(spans(done.state, 'P')).toEqual(['0-1500']);
       expectSettled(done, [1300, 1500, 2000]);
     });
 
-    it(`${label}: 直轄領を持つ国の州を 1500 年に終わらせた後、1300 年に${label}すると、新しくできた地物も 1500 年に終わり、その年の国の一覧から外れる`, () => {
+    it(`${label}: 直轄領を持つ国の州を 1500 年に終わらせた後、1300 年に${label}すると、新しくできた地物は続き、1500 年の国の一覧にも載る`, () => {
       let s = reparent(flat(), 1000, ['A'], parentExisting(fid('B')));
       const dd = directDomainAt(s, 1000);
       s = endHere(s, 'A', 1500);
       expect(childrenOf(s, 'B', 1500)).toEqual([dd]);
       const done = operate(s, 'A', 1300);
       expect(childrenOf(done.state, 'B', 1300)).toEqual(['A', dd, created(done)]);
-      expect(spans(done.state, created(done))).toEqual(['1300-1500']);
-      expect(childrenOf(done.state, 'B', 1500)).toEqual([dd]);
+      expect(spans(done.state, created(done))).toEqual(['1300-']);
+      expect(childrenOf(done.state, 'B', 1500)).toEqual([dd, created(done)]);
       expectSettled(done, [1000, 1300, 1500]);
+    });
+
+    // 国の終了年を、下位領域が全部終わった年より後へ延ばすと、延ばした期間の国は、最後の年の下位領域を合わせた形の
+    // 末端地物として続く（B74）。新しくできた地物は終わりを持たないので、その期間も国の下位領域として居る。国の
+    // その期間の記録を集約地物 ＋ 直轄領に作り替えないと、「形を持ったまま下位領域を持つ末端地物」が残り、開き直すと
+    // 修復を聞かれる（所属変更で、後の年に末端地物へ戻る行き先を作り替えるのと同じ 1 本）。
+    it(`${label}: ただ 1 つの州が終わった年より後へ国の終了年を延ばした後、前の年の州を${label}すると、延ばした期間の国は集約地物 ＋ 直轄領になり、新しくできた地物はその下位領域のまま`, () => {
+      const a = leafTile('A', 0, 0, 10, 10, 'P');
+      let s = project([
+        hist('P', [[0, null, [aggregate('P', ['A'])], []]]),
+        hist('A', [[0, null, [a.feature], a.vertices]]),
+      ]);
+      s = endHere(s, 'A', 1500);
+      s = setEnd(s, 'P', 1499, 1600);
+      expect(spans(s, 'P')).toEqual(['0-1600']);
+      expect(featureAt(s, 'P', 1550)?.kind).toBe(FEATURE_KIND.Leaf);
+      expect(incons(s)).toEqual([]);
+      const done = operate(s, 'A', 1300);
+      const made = created(done);
+      expect(spans(done.state, made)).toEqual(['1300-']);
+      expect(spans(done.state, 'A')).toEqual(['0-1500']);
+      expect(spans(done.state, 'P')).toEqual(['0-1600']);
+      // 1500〜1599 年: 国は集約地物で、下位領域は直轄領（元の州の残りの形）と新しくできた地物。
+      expect(featureAt(done.state, 'P', 1550)?.kind).toBe(FEATURE_KIND.Aggregate);
+      const dd = directDomainAt(done.state, 1550);
+      expect([...(childrenOf(done.state, 'P', 1550) ?? [])].sort()).toEqual([dd, made].sort());
+      expect(featureAt(done.state, made, 1550)?.parentId).toBe(fid('P'));
+      // 1600 年から: 国も直轄領も居ない。新しくできた地物は続く（所属は P のまま。その年は最上位と読む。B191）。
+      expect(featureAt(done.state, 'P', 1600)).toBeUndefined();
+      expect(featuresAt(done.state, Y(1600)).map((f) => String(f.id))).toEqual([made]);
+      expectSettled(done, [1300, 1499, 1500, 1550, 1600]);
+    });
+
+    // 元の地物が直轄領のとき。面 A は 1500 年から別の国 Q の下位領域になる記録を持ち、面 B は 1500 年に名前だけ
+    // 変えた歴史の錨を持つ。1000 年に A を B の下へ移すと、B は 1000 年から集約地物 ＋ 直轄領になるが、1500 年
+    // からは A が Q の下へ移る（前からの記録）ので、B は末端地物へ戻り、直轄領は 1500 年で居なくなる。その直轄領を
+    // 1300 年に分割・穴あけすると、
+    // 新しくできた地物は 1500 年より後も B の下位領域として居るので、B は 1500 年からも集約地物 ＋ 直轄領のままに
+    // なる。直轄領は同じ地物を使い回す（直轄領を 1 つに保つ。所有者の裁定 2026-11-03）ので、**元の地物（直轄領）の
+    // 居る期間が 1500 年より後へ延びる**。「元の形を受け継ぐ側は元の終了年を持つ」（B77 の答え）に対して、
+    // 直轄領は上位領域が下位領域を持つ間ずっと居る、という決まりの方が効く形。
+    it(`${label}: 国が後の年に末端地物へ戻るとき、その直轄領を前の年に${label}すると、国は集約地物のまま続き、直轄領（元の地物）の居る期間も延びる`, () => {
+      const a = leafTile('A', 0, 0, 10, 10);
+      const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
+      const renamedLater = (f: Feature, name: string): Feature => ({ ...f, attributes: createBasicAttributes(name, 0, 1) });
+      const s = reparent(
+        project([
+          hist('A', [
+            [0, null, [a.feature], a.vertices],
+            [1500, null, [{ ...a.feature, parentId: fid('Q') }], a.vertices],
+          ]),
+          hist('B', [
+            [0, null, [b.feature], b.vertices],
+            [1500, null, [renamedLater(b.feature, '改名後の B')], b.vertices],
+          ]),
+          hist('Q', [[1500, null, [aggregate('Q', ['A'])], []]]),
+        ]),
+        1000,
+        ['A'],
+        parentExisting(fid('B')),
+      );
+      const dd = directDomainAt(s, 1000);
+      expect(featureAt(s, 'B', 1500)?.kind).toBe(FEATURE_KIND.Leaf);
+      expect(spans(s, dd)).toEqual(['1000-1500']);
+      expect(incons(s)).toEqual([]);
+      // 直轄領（面 B の元の形。経度 10〜20・緯度 0〜10）の中を分ける・穴をあける。
+      const done = label === '分割' ? split(s, dd, 1300, 15) : drill(s, dd, 1300, 12, 2);
+      const made = created(done);
+      expect(spans(done.state, made)).toEqual(['1300-']);
+      expect(spans(done.state, dd)).toEqual(['1000-']);
+      for (const year of [1300, 1500, 2000]) {
+        expect(featureAt(done.state, 'B', year)?.kind, `${String(year)} 年の B`).toBe(FEATURE_KIND.Aggregate);
+        expect(featureAt(done.state, made, year)?.parentId, `${String(year)} 年の新しくできた地物`).toBe(fid('B'));
+      }
+      expect([...(childrenOf(done.state, 'B', 1300) ?? [])].sort()).toEqual(['A', dd, made].sort());
+      expect([...(childrenOf(done.state, 'B', 1500) ?? [])].sort()).toEqual([dd, made].sort());
+      expect(featureAt(done.state, 'A', 1500)?.parentId).toBe(fid('Q'));
+      expectSettled(done, [1000, 1300, 1500, 2000]);
+    });
+
+    it(`${label}: 後の年に末端地物として続く国の形から直轄領を作れないときは、年と国の名前を言って${label}を断る`, () => {
+      // 国 P は 1500〜1599 年に、下位領域を持たない末端地物として続く。その記録は頂点を 1 つ失っている（壊れた
+      // データ。読み込みの検査が止める形）ので、新しくできた地物のぶんを引いた直轄領を作れない。
+      const a = leafTile('A', 0, 0, 10, 10, 'P');
+      const pLeaf = leafTile('P', 0, 0, 10, 10);
+      const root = project([
+        hist('P', [
+          [0, 1500, [aggregate('P', ['A'])], []],
+          [1500, 1600, [pLeaf.feature], pLeaf.vertices.slice(0, 3)],
+        ]),
+        hist('A', [[0, 1500, [a.feature], a.vertices]]),
+      ]);
+      const operation = label === '分割' ? MSG_SPLIT_OPERATION_NAME : MSG_DRILL_OPERATION_NAME;
+      const expected = msgNewFeatureStaysDirectDomain('1500年', pLeaf.feature.attributes.name, operation);
+      expect(expected).not.toContain('別の上位領域');
+      expect(() => operate(root, 'A', 1300)).toThrow(expected);
     });
   }
 
-  it('分割: 1400 年に名前を変えた後で 1500 年に終わらせた面（錨が 2 本）を 1300 年に分割しても、新しくできた地物は 1500 年に終わる', () => {
+  it('分割: 1400 年に名前を変えた後で 1500 年に終わらせた面（錨が 2 本）を 1300 年に分割しても、新しくできた地物は終わらない', () => {
     // 1400 年の錨は名前だけ違う（形は同じ）。分割の後、元の地物は 1400 年から分割前の形に戻るので新しくできた
     // 地物と重なり、競合解決のダイアログが出る。新しくできた地物を優先して解く。
     const a = leafTile('A', 0, 0, 10, 10);
@@ -647,17 +779,15 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
       ]),
     ]);
     s = endHere(s, 'A', 1500);
-    // 1300 年に効いている錨は終わりを書いていない（終わりは 1400 年の錨にだけ書かれる）。
-    const own = s.histories.find((h) => h.featureId === fid('A'));
-    const at1300 = own === undefined ? undefined : resolveAt(own.series, Y(1300), calendar);
-    expect(at1300?.kind === 'present' ? at1300.entry.end : 'absent').toBeNull();
     const done = split(s, 'A', 1300, 5, true);
-    expect(spans(done.state, created(done))).toEqual(['1300-1500']);
+    expect(spans(done.state, 'A')).toEqual(['0-1500']);
+    expect(spans(done.state, created(done))).toEqual(['1300-']);
     expectSettled(done, [1300, 1400, 1500]);
   });
 
-  it('分割: 新しくできた地物が使い回した頂点が、元の地物の終わりより後の年に動いても、新しくできた地物はその年に現れない', () => {
-    // A（1500 年に終わる）の下の辺を、三角形 Z が共有する。Z は 1600 年にその辺の両端を下へ動かす。
+  it('分割: 新しくできた地物が使い回した頂点が、元の地物の終わりより後の年に動くと、新しくできた地物もその年から一緒に動く', () => {
+    // A（1500 年に終わる）の下の辺を、三角形 Z が共有する。Z は 1600 年にその辺の両端を下へ動かす。新しくできた
+    // 地物は 1600 年にも居るので、使い回した角は Z と一緒に動く（吸着と同じ。B154）。
     const a = leafTile('A', 0, 0, 10, 10);
     const [v0, v1] = a.vertices;
     if (v0 === undefined || v1 === undefined) throw new Error('tile');
@@ -683,9 +813,20 @@ describe('分割・穴あけで新しくできた地物は、元の地物と一�
     expect(incons(root)).toEqual([]);
     const done = split(root, 'A', 1300, 5);
     const piece = created(done);
-    expect(spans(done.state, piece)).toEqual(['1300-1500']);
-    const pieceHistory = done.state.histories.find((h) => h.featureId === fid(piece));
-    expect(pieceHistory?.series.entries.map((e) => (e.start as { year: number }).year)).toEqual([1300]);
+    expect(spans(done.state, piece)).toEqual(['1300-']);
+    expect(ownStarts(done.state, piece)).toEqual([1300, 1600]);
+    // 1600 年の新しくできた地物は、Z と同じ頂点を、Z と同じ座標で引く。
+    const pieceAt1600 = featureAt(done.state, piece, 1600);
+    const zAt1600 = featureAt(done.state, 'Z', 1600);
+    if (pieceAt1600 === undefined || zAt1600 === undefined) throw new Error('1600 年に居ない');
+    const sharedIds = referencedVertexIds(pieceAt1600).filter((id) => referencedVertexIds(zAt1600).includes(id));
+    expect(sharedIds.length).toBeGreaterThan(0);
+    const store = verticesAt(done.state, Y(1600)).byId;
+    for (const id of sharedIds) {
+      if (id === v0.id) expect(store.get(id)?.coordinate).toEqual(createCoordinate(0, -1));
+      if (id === v1.id) expect(store.get(id)?.coordinate).toEqual(createCoordinate(10, -1));
+    }
+    expect(sharedIds.some((id) => id === v0.id || id === v1.id)).toBe(true);
     expectSettled(done, [1300, 1500, 1600]);
   });
 });

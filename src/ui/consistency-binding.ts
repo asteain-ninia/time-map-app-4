@@ -90,6 +90,7 @@ import {
   msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
   msgAffiliationMidEdgeVertex,
+  msgNewFeatureStaysDirectDomain,
 } from '../domain/affiliation/messages';
 import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
@@ -97,13 +98,7 @@ import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { validate as validateTimePoint } from '../domain/time/validate';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
-import { buildForest, type Forest } from '../domain/hierarchy/forest';
-import {
-  checkAggregateShapes,
-  createAggregateShapeMemo,
-  HIERARCHY_VIOLATION,
-  type AggregateShapeMemo,
-} from '../domain/hierarchy/validate';
+import { buildForest } from '../domain/hierarchy/forest';
 import {
   extractTerminalShapes,
   createTerminalShapeCache,
@@ -300,7 +295,9 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
           ? msgAffiliationMidEdgeVertex(error.midEdge.vertexOwnerName, error.midEdge.edgeOwnerName, year, error.operation)
           : year === undefined
             ? msgAffiliationCommitYearDirectDomain(error.featureName, error.operation)
-            : msgAffiliationLaterDirectDomain(year, error.featureName, error.operation),
+            : error.newFeatureStays
+              ? msgNewFeatureStaysDirectDomain(year, error.featureName, error.operation)
+              : msgAffiliationLaterDirectDomain(year, error.featureName, error.operation),
       detail: error.message,
     };
   }
@@ -671,12 +668,6 @@ interface SliceOverlaps {
   readonly fresh: ReadonlySet<string>;
 }
 
-/**
- * 静かな切れ目の判定（{@link quietSliceTest}）が前の切れ目から読むもの。`involved` の地物とその子が変わる・
- * `involvedBox` に届く面の形が変わる切れ目は静かでない。矩形が無ければ、形の変わる面の位置は問わない。
- */
-type QuietSliceBasis = Pick<SliceOverlaps, 'involved' | 'involvedBox'>;
-
 function sameIds(a: ReadonlySet<FeatureId>, b: ReadonlySet<FeatureId>): boolean {
   if (a.size !== b.size) return false;
   for (const id of a) if (!b.has(id)) return false;
@@ -755,7 +746,7 @@ function leafBox(leaf: LeafFeature, store: VertexStore): BBox | undefined {
 /**
  * 2 つの錨の同じ地物が、**形と所属** で同じか。形は面の輪（輪の種類・入れ子・引く頂点の並び）と、その頂点の
  * 座標。所属は上位領域（`parentId`）と、集約地物なら下位領域の並び（`childIds`）。名前や色だけを変えた記録は真。
- * 重なり（末端の形と、どれが末端か）も集約地物の隙間（下位領域の形）も、これが真の地物では変わらない。
+ * 重なり（末端の形と、どれが末端か）は、これが真の地物では変わらない。
  * 点と線は偽（呼ぶ側が種類ごとに扱う）。
  */
 function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bStore: VertexStore): boolean {
@@ -798,14 +789,11 @@ function sameRings(a: LeafFeature['shape']['rings'], b: LeafFeature['shape']['ri
  *   - 形と所属が前の切れ目と同じか（{@link sameShapeAndAffiliation}。名前だけ変えた記録）、そうでなければ、
  *     変わった面が形の変わった面を囲む矩形に届かず、形の変わった面そのものでもその子でもない
  * ときだけ。迷ったら偽（全部を組み立てて調べる）。
- *
- * 競合解決の削りの隙間の関門（{@link trimGapsIntroduced}）も、見張る地物（削られた地物と上位領域の下の木）を
- * `involved` に、矩形を無しにして使う。
  */
 function quietSliceTest(
   committed: DomainRoot,
   result: DomainRoot,
-): (time: TimePoint, previousTime: TimePoint, previous: QuietSliceBasis) => boolean {
+): (time: TimePoint, previousTime: TimePoint, previous: SliceOverlaps) => boolean {
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
   const byBoundary = new Map<number, FeatureHistory[]>();
   const add = (time: TimePoint, history: FeatureHistory): void => {
@@ -847,7 +835,7 @@ function quietSliceTest(
       for (const feature of [...beforeFeatures, ...nowFeatures]) {
         const a = beforeById.get(feature.id);
         const b = nowById.get(feature.id);
-        // 形と所属が前の切れ目と同じ地物（名前だけ変えた記録など）は、見張る地物でも重なりも隙間も変えない。
+        // 形と所属が前の切れ目と同じ地物（名前だけ変えた記録など）は、形の変わった面でも重なりを変えない。
         if (a !== undefined && b !== undefined && sameShapeAndAffiliation(a, b, beforeStore, nowStore)) continue;
         if (previous.involved.has(feature.id)) return false;
         if (feature.parentId !== undefined && previous.involved.has(feature.parentId)) return false;
@@ -1767,173 +1755,9 @@ function createAccumulatingApply<Snapshot>(
   return (resolutions) => {
     for (const r of resolutions) accumulated.set(r.conflictId, r);
     const all = [...accumulated.values()];
-    const result = runResolutionsGuarded(
-      access,
-      withTrimGapGuard(access, ports, proposal.anchorTime, all),
-      proposal,
-      all,
-      spatialCache,
-      detector,
-      stopOf,
-    );
+    const result = runResolutionsGuarded(access, ports, proposal, all, spatialCache, detector, stopOf);
     // 板の中で断られたときも、どの面のどの年の形かを言う（板は `message` をそのまま出す）。
-    return result.status === PROCESS_STATUS.Rejected
-      ? { ...result, message: trimGapRejectionMessage(result) ?? editRejectionMessage(result) }
-      : result;
-  };
-}
-
-// --- 競合解決の削りで、集約地物の中に隙間を作らない（B348）-----------------------------------
-//
-// 競合解決で集約地物の下位領域を削ると、削った所に下位領域でない面が入り、集約地物の外形の中に、どの
-// 下位領域でもない所ができることがある（例: 上位領域なしの面を 2 つの下位領域の境をまたいで描き、描いた
-// 面を優先する）。読み込みの検査（`checkAggregateShapes`）はこれを「下位領域どうしのあいだに隙間があります」
-// と言い、集約地物は内部に隙間を作らない（FR-39）ので、確定でも同じ判定で断る。
-//
-// 見るのは **削られた地物（解決の `adjustFeatureId`）の上位領域だけ** で、確定済みの形でも隙間があった
-// 集約地物では断らない（前からの隙間で、ほかの編集を止めない）。競合の無い確定（削りが無い）には掛けない:
-// 分割や終わらせる操作で隙間ができる形（B283・B286）は、所有者の答えを待っている。
-// 削った形は後の錨まで続くので、押した年だけでなく、重なりの検出と同じ後の切れ目（`laterSlices`）でも見る。
-
-/** 競合解決の削りで、集約地物の下位領域どうしのあいだに隙間ができる（確定の前の関門の違反）。 */
-const TRIM_GAP_KIND = 'trim-aggregate-gap' as const;
-
-interface TrimGapViolation {
-  readonly kind: typeof TRIM_GAP_KIND;
-  readonly aggregateId: FeatureId;
-  /** 隙間ができる集約地物の名前（その年の記録の名前）。 */
-  readonly aggregateName: string;
-  /** 隙間ができる最初の年。 */
-  readonly at: TimePoint;
-}
-
-function isTrimGapViolation(v: unknown): v is TrimGapViolation {
-  return typeof v === 'object' && v !== null && (v as { kind?: unknown }).kind === TRIM_GAP_KIND;
-}
-
-/** 断られた結果がこの関門のものなら、その文。違えば undefined。 */
-function trimGapRejectionMessage(rejected: RejectedResult): string | undefined {
-  const detail = rejected.detail;
-  const first = Array.isArray(detail) ? detail.find(isTrimGapViolation) : undefined;
-  if (first === undefined) return undefined;
-  return CONSISTENCY_BINDING_TEXT.trimAggregateGap(first.aggregateName, formatTimePoint(first.at));
-}
-
-/** `ids` の上位領域を、その年の森で親をたどって全部集める（輪になっていても止まる）。 */
-function ancestorsInForest(forest: Forest, ids: ReadonlySet<FeatureId>): Set<FeatureId> {
-  const parentOf = new Map<FeatureId, FeatureId>();
-  for (const [parent, children] of forest.childrenOf) for (const child of children) parentOf.set(child, parent);
-  const out = new Set<FeatureId>();
-  for (const id of ids) {
-    let parent = parentOf.get(id);
-    while (parent !== undefined && !out.has(parent)) {
-      out.add(parent);
-      parent = parentOf.get(parent);
-    }
-  }
-  return out;
-}
-
-/** `ids` の下の木の地物を、その年の森で全部集める（`ids` 自身は入れない。輪になっていても止まる）。 */
-function descendantsInForest(forest: Forest, ids: ReadonlySet<FeatureId>): Set<FeatureId> {
-  const out = new Set<FeatureId>();
-  const stack = [...ids];
-  while (stack.length > 0) {
-    for (const child of forest.childrenOf.get(stack.pop()!) ?? []) {
-      if (out.has(child) || ids.has(child)) continue;
-      out.add(child);
-      stack.push(child);
-    }
-  }
-  return out;
-}
-
-/** 隙間のある集約地物の id（`onlyFor` の中だけ）。 */
-function gappedAggregates(
-  root: DomainRoot,
-  time: TimePoint,
-  onlyFor: ReadonlySet<FeatureId>,
-  memo: AggregateShapeMemo,
-  forest: Forest = buildForest(featuresAt(root, time)),
-): Set<FeatureId> {
-  const out = new Set<FeatureId>();
-  for (const v of checkAggregateShapes(forest, verticesAt(root, time), onlyFor, memo)) {
-    // 先頭は集約地物自身（`checkAggregateShapes` の約束）。解決できない形は隙間と読まない。
-    if (v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch) out.add(v.featureIds[0]!);
-  }
-  return out;
-}
-
-/**
- * 競合解決で削られた地物 `adjusted` の上位領域に、確定済みの形には無かった隙間ができたか。できたなら最初の
- * 1 件を違反にして返す。
- */
-function trimGapsIntroduced(
-  committed: DomainRoot,
-  finalState: DomainRoot,
-  adjusted: ReadonlySet<FeatureId>,
-  anchorTime: TimePoint,
-): readonly TrimGapViolation[] {
-  if (adjusted.size === 0) return [];
-  const afterMemo = createAggregateShapeMemo();
-  const beforeMemo = createAggregateShapeMemo();
-  const later = laterSlices(committed, finalState, anchorTime);
-  // 見張る地物（削られた地物・その上位領域・上位領域の下の木）の形と所属が変わらない切れ目は、前の切れ目と同じ
-  // 判定なので組み立てない（重なりの検出と同じ口。名前だけ変えた記録も飛ばす。後の年が 50 あれば、全部を
-  // 組み立てると確定 1 回が約 0.4 秒延びた）。
-  const quiet = later.length === 0 ? undefined : quietSliceTest(committed, finalState);
-  let watched: QuietSliceBasis | undefined;
-  let previousTime = anchorTime;
-  for (const { at: time, reached } of [{ at: anchorTime, reached: true }, ...later]) {
-    if (!reached) {
-      watched = undefined;
-      continue;
-    }
-    if (watched !== undefined && quiet?.(time, previousTime, watched) === true) {
-      previousTime = time;
-      continue;
-    }
-    previousTime = time;
-    const forest = buildForest(featuresAt(finalState, time));
-    const ancestors = ancestorsInForest(forest, adjusted);
-    watched = { involved: new Set([...adjusted, ...ancestors, ...descendantsInForest(forest, ancestors)]), involvedBox: undefined };
-    if (ancestors.size === 0) continue;
-    const after = gappedAggregates(finalState, time, ancestors, afterMemo, forest);
-    if (after.size === 0) continue;
-    const before = gappedAggregates(committed, time, after, beforeMemo);
-    for (const id of after) {
-      if (before.has(id)) continue;
-      return [
-        {
-          kind: TRIM_GAP_KIND,
-          aggregateId: id,
-          aggregateName: forest.byId.get(id)?.attributes.name ?? '',
-          at: time,
-        },
-      ];
-    }
-  }
-  return [];
-}
-
-/**
- * 競合解決の確定の関門に、{@link trimGapsIntroduced} を重ねる。束ねの関門（輪の形）が先に断れば、その違反だけを
- * 返す（文はそちらで言う）。
- */
-function withTrimGapGuard<Snapshot>(
-  access: DomainRootAccess,
-  ports: ConsistencyPorts<DomainRoot, Snapshot>,
-  anchorTime: TimePoint,
-  resolutions: readonly Resolution[],
-): ConsistencyPorts<DomainRoot, Snapshot> {
-  const adjusted = new Set(resolutions.map((r) => r.adjustFeatureId));
-  return {
-    ...ports,
-    checkBeforeCommit: (finalState) => {
-      const first = ports.checkBeforeCommit?.(finalState) ?? [];
-      if (first.length > 0) return first;
-      return trimGapsIntroduced(access.getRoot(), finalState, adjusted, anchorTime);
-    },
+    return result.status === PROCESS_STATUS.Rejected ? { ...result, message: editRejectionMessage(result) } : result;
   };
 }
 
@@ -2161,8 +1985,8 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
 /**
  * Build the live drill binding (U27 穴あけによる新地物生成 → U13). `applyProposal` is
  * U44's {@link applyDrillProposal} (原末端への穴形成 + 新地物生成; the original末端
- * plays the split inheritor's role, minus the shared-edge/remap steps drill never
- * needs) bound to the active calendar; the other ports mirror the knife binding.
+ * plays the split inheritor's role) bound to the active calendar; the other ports mirror
+ * the knife binding.
  *
  * WHY checkTimeOverExisting (like split/edit, NOT merge): the proposal anchors on the
  * ORIGINAL末端 (proposal.featureId = originalFeatureId), an EXISTING feature that must
@@ -2182,18 +2006,33 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Drill),
   };
+  // 新しくできた地物が、範囲に重なった元の外周の角を使い回すと、その角は後の年に隣と一緒に動く（分割の新しい片と
+  // 同じ。B154）。分割と同じ関門で、確定する形の新しい自己交差・長さ 0 の辺を断る。見るのは、穴をあけた元の地物と
+  // 新しくできた地物だけ（隣の面は、共有辺の途中に頂点が入るだけで形は変わらない）。
+  const portsFor = (proposal: EditProposal<DrillSnapshot>): ConsistencyPorts<DomainRoot, DrillSnapshot> => {
+    const pieces = new Set<FeatureId>([proposal.snapshot.originalFeatureId, proposal.snapshot.newFeature.id]);
+    return {
+      ...ports,
+      checkBeforeCommit: (finalState) =>
+        ringShapeViolationsIntroduced(access.getRoot(), finalState).filter((v) => pieces.has(v.featureId)),
+    };
+  };
   const spatialCache = createTerminalShapeCache();
   const detector = introducedOverlapsDetector(createTerminalShapeCache());
   return {
     ports,
     startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache, detector),
+      withCreateRefusalMessage(
+        runGuarded(
+          access.getRoot(),
+          proposal,
+          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+        ),
       ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache, detector),
+    applyResolutionsFor: (proposal) => {
+      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
+      return (resolutions) => withCreateRefusalMessage(apply(resolutions));
+    },
   };
 };
 

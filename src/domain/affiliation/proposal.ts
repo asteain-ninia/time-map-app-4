@@ -326,8 +326,9 @@ export interface BuildProposalOptions {
   readonly newAggregateStart?: number;
   readonly newAggregateEnd?: number;
   /**
-   * U08 形状=和・隙間なし検査用の頂点ストア (基準 5 / FR-35)。指定すると確定後の
-   * {@link validateHierarchy} で集約形状=下位領域の和・隙間なし検査が有効化される。
+   * U08 形状=和の検査用の頂点ストア (基準 5 / FR-35)。指定すると確定後の
+   * {@link validateHierarchy} で、集約地物の形（下位領域の和）が作れるかの検査が有効化される
+   * （和の中の穴は隙間と数えない。所有者の答え 2026-12-11 の問 6）。
    * 省略時は位相検査 (最上位同値・循環・dangling・空集約) のみ (形状検査スキップ)。
    */
   readonly vertexStore?: VertexStore;
@@ -495,9 +496,9 @@ function buildProposalForLeaves(
   const synced = syncAggregateChildIds(dd.features);
 
   // 確定後整合性の再検証 (U08; 基準 5 / FR-94, 教訓 5.22/5.26)。違反すれば確定せず
-  // 拒否。vertexStore を渡すと形状=和・隙間なし検査まで有効化される (基準 5 中核要件)。
+  // 拒否。vertexStore を渡すと形状=和の検査 (和が作れるか) まで有効化される (基準 5 中核要件)。
   // 直轄領が参照する新規頂点を元ストアへ重ねた検証用ストアを渡す (でないと直轄領 leaf の
-  // 形状が解決できず、生成したばかりの直轄領を自ら AggregateShapeMismatch で弾く)。
+  // 形状が解決できず、生成したばかりの直轄領を自ら ShapeUnresolved で弾く)。
   // 確定の前の断面に居ない上位領域を指していた記録（その上位領域が存在しない年の記録）は、確定の前から書かれて
   // いた所属で、その年は読む側で最上位と読む（B191）。所属変更はそういう所属を作らないので、壊れた所属とは言わない
   // （言うと、関係の無い地物の所属変更までその年は断られる）。どの年にも存在しない上位領域は、読み込みの検査と

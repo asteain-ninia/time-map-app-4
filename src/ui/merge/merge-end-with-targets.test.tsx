@@ -364,9 +364,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
    * 国 N（州 P）と国 R（州 S）。どれも自分の歴史を持つ。`nEnd`・`rEnd` 年に国を「この年に終わったことにする」で
    * 終わらせる（州はその年から最上位で続く。B139）。
    *
-   * 合体すると、州の後の年の錨も上位領域が結果地物に変わる（B218 の引き継ぎ。`affiliation/parent-carry.ts` の
-   * `planParentCarry` は、元の上位領域が居ない年に最上位になっただけの錨を所属の変更と読まずに引き継ぐ）ので、州は国の
-   * 終わりの後も結果地物の下に居る。結果地物が終わる年から最上位になる。
+   * 合体すると、州は、元の国が合体で居なくなる区間（合体した年から、国が終わる年まで）だけ結果地物の下に入る。国が
+   * 終わった年からは、合体の前の記録のまま最上位で続く（所有者の答え 2026-12-11。B77 の州 P。利用者が書いた「国が
+   * 終わった」を合体が書き換えない。`merge/later-anchors.ts` の先頭の決まり）。
    */
   function twoCountries(nEnd: number | null, rEnd: number | null, under?: string): DomainProject {
     const hs: FeatureHistory[] = [
@@ -381,24 +381,73 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     return root;
   }
 
-  it('国 N（1500 年で終わる）と国 R（1800 年で終わる）を 1300 年に合体: 結果地物は 1800 年で終わり、州はその年から最上位', () => {
+  it('国 N（1500 年で終わる）と国 R（1800 年で終わる）を 1300 年に合体: 結果地物は 1800 年で終わり、州 P は N が終わった 1500 年から、州 S は R が終わった 1800 年から最上位（B77 の州 P）', () => {
     const root = twoCountries(1500, 1800);
     expect(incons(root)).toEqual([]);
     expect(parentAt(root, 'P', 1500)).toBeUndefined();
     const done = merge(root, 1300, ['N', 'R']);
     expect(spans(done.state, RESULT)).toEqual(['1300-1800']);
     expect(childrenOf(done.state, RESULT, 1300)).toEqual(['P', 'S']);
-    expect(childrenOf(done.state, RESULT, 1500)).toEqual(['P', 'S']);
-    expect(parentAt(done.state, 'P', 1799)).toBe(RESULT);
+    expect(childrenOf(done.state, RESULT, 1499)).toEqual(['P', 'S']);
+    // 国 N は 1500 年に終わっていたので、州 P は合体の前の記録のまま 1500 年から最上位。結果地物は 1800 年まで続く。
+    expect(childrenOf(done.state, RESULT, 1500)).toEqual(['S']);
+    expect(rawParentAt(done.state, 'P', 1499)).toBe(RESULT);
+    expect(rawParentAt(done.state, 'P', 1500)).toBe(rawParentAt(root, 'P', 1500));
+    expect(parentAt(done.state, 'P', 1500)).toBeUndefined();
+    expect(parentAt(done.state, 'P', 1799)).toBeUndefined();
     expect(parentAt(done.state, 'S', 1799)).toBe(RESULT);
-    expect(parentAt(done.state, 'P', 1800)).toBeUndefined();
+    expect(rawParentAt(done.state, 'S', 1800)).toBe(rawParentAt(root, 'S', 1800));
     expect(parentAt(done.state, 'S', 1800)).toBeUndefined();
-    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
-    expect(rawParentAt(done.state, 'P', 1800)).toBe(RESULT);
-    expect(rawParentAt(done.state, 'S', 1800)).toBe(RESULT);
     expect(spans(done.state, 'P')).toEqual(['0-']);
     expect(spans(done.state, 'S')).toEqual(['0-']);
     expectSettled(done, [1300, 1500, 1800]);
+  });
+
+  it('国 N の終わりを存続期間の欄で入れた形でも、州 P は 1500 年から最上位のまま（B77 の州 P）', () => {
+    let root = project([
+      hist('N', [[0, null, [aggregate('N', ['P'])], []]]),
+      leafHist('P', 0, [[0, null]], 'N'),
+      hist('R', [[0, null, [aggregate('R', ['S'])], []]]),
+      leafHist('S', 10, [[0, null]], 'R'),
+    ]);
+    root = setEnd(root, 'N', 0, 1500);
+    expect(incons(root)).toEqual([]);
+    const done = merge(root, 1300, ['N', 'R']);
+    expect(spans(done.state, RESULT)).toEqual(['1300-']);
+    expect(parentAt(done.state, 'P', 1499)).toBe(RESULT);
+    expect(parentAt(done.state, 'P', 1500)).toBeUndefined();
+    expect(rawParentAt(done.state, 'P', 1500)).toBe(rawParentAt(root, 'P', 1500));
+    expect(childrenOf(done.state, RESULT, 1500)).toEqual(['S']);
+    expect(parentAt(done.state, 'S', 9000)).toBe(RESULT);
+    expectSettled(done, [1300, 1500, 9000]);
+  });
+
+  it('1 つの決まりで両方: 国 N（1500 年で終わる）へ 1400 年に加わる州 Z は 1400〜1500 年だけ結果地物の下。前からの州 P も 1500 年から最上位（B262 と B77 の州 P）', () => {
+    // 州 Z は 1400 年まで最上位で、1400 年に N の下へ入る。N は 1500 年に終わり、P と Z はその年から最上位になる。
+    const z = leafTile('Z', 0, 20, 10, 10);
+    let root = project([
+      hist('N', [[0, null, [aggregate('N', ['P'])], []], [1400, null, [aggregate('N', ['P', 'Z'])], []]]),
+      leafHist('P', 0, [[0, null]], 'N'),
+      hist('Z', [[0, null, [z.feature], z.vertices], [1400, null, [{ ...z.feature, parentId: fid('N') }], z.vertices]]),
+      hist('R', [[0, null, [aggregate('R', ['S'])], []]]),
+      leafHist('S', 10, [[0, null]], 'R'),
+    ]);
+    root = endHere(root, 'N', 1500);
+    expect(incons(root)).toEqual([]);
+    for (const laterAnchors of [MERGE_LATER_ANCHORS.EndAtMerge, MERGE_LATER_ANCHORS.Reappear]) {
+      const done = merge(root, 1300, ['N', 'R'], { laterAnchors });
+      expect(spans(done.state, RESULT)).toEqual(['1300-']);
+      expect(childrenOf(done.state, RESULT, 1300)).toEqual(['P', 'S']);
+      expect(childrenOf(done.state, RESULT, 1400)).toEqual(['P', 'S', 'Z']);
+      expect(childrenOf(done.state, RESULT, 1500)).toEqual(['S']);
+      expect(parentAt(done.state, 'Z', 1399)).toBeUndefined();
+      expect(parentAt(done.state, 'Z', 1400)).toBe(RESULT);
+      expect(parentAt(done.state, 'Z', 1500)).toBeUndefined();
+      expect(parentAt(done.state, 'P', 1500)).toBeUndefined();
+      expect(rawParentAt(done.state, 'P', 1500)).toBe(rawParentAt(root, 'P', 1500));
+      expect(rawParentAt(done.state, 'Z', 1500)).toBe(rawParentAt(root, 'Z', 1500));
+      expectSettled(done, [1300, 1400, 1500, 9000]);
+    }
   });
 
   it('国 N・R の終わりを存続期間の欄で入れ、州も国と同じ年に終わる形: 結果地物は国の終わりで終わる', () => {
@@ -421,7 +470,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expectSettled(done, [1300, 1500, 1800]);
   });
 
-  it('混在（国 N と郡 L）: L に終わりが無ければ結果地物も終わらない。N の州は N の終わりの後も結果地物の下に居る', () => {
+  it('混在（国 N と郡 L）: L に終わりが無ければ結果地物も終わらない。N の州は N が終わった年から最上位で、L は結果地物の下に居続ける', () => {
     let root = project([
       hist('N', [[0, null, [aggregate('N', ['P'])], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
@@ -430,8 +479,10 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     root = endHere(root, 'N', 1500);
     const done = merge(root, 1300, ['N', 'L']);
     expect(spans(done.state, RESULT)).toEqual(['1300-']);
-    expect(childrenOf(done.state, RESULT, 1500)).toEqual(['L', 'P']);
-    expect(parentAt(done.state, 'P', 9000)).toBe(RESULT);
+    expect(childrenOf(done.state, RESULT, 1499)).toEqual(['L', 'P']);
+    expect(childrenOf(done.state, RESULT, 1500)).toEqual(['L']);
+    expect(parentAt(done.state, 'P', 1500)).toBeUndefined();
+    expect(parentAt(done.state, 'L', 9000)).toBe(RESULT);
     expectSettled(done, [1300, 1500, 9000]);
   });
 
@@ -499,8 +550,10 @@ describe('集約地物を含む合体: 結果地物の終わりと、下位領�
     expect(spans(done.state, RESULT)).toEqual(['1300-1800']);
     expect(childrenOf(done.state, 'U', 1300)).toEqual([RESULT, 'V']);
     expect(childrenOf(done.state, 'U', 1800)).toEqual(['V']);
+    expect(parentAt(done.state, 'S', 1799)).toBe(RESULT);
     expect(parentAt(done.state, 'S', 1800)).toBeUndefined();
-    expect(rawParentAt(done.state, 'S', 1800)).toBe(RESULT);
+    // 国 R が終わっていた 1800 年からの記録は、合体の前のまま。
+    expect(rawParentAt(done.state, 'S', 1800)).toBe(rawParentAt(root, 'S', 1800));
     expectSettled(done, [1300, 1500, 1800]);
   });
 

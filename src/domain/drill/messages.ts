@@ -6,6 +6,12 @@
 
 import { DRILL_REJECT, type DrillRejectKind } from './drill-geometry';
 
+/**
+ * 断りの文に入れる、穴あけの操作の名前（「〜ので、穴あけを確定しませんでした。」）。画面のコマンドの名前
+ * （`ui/shell/command-result-strings.ts` の `COMMAND_LABEL_TEXT.drill`）と同じ語。
+ */
+export const MSG_DRILL_OPERATION_NAME = '穴あけ';
+
 /** Japanese rejection messages (FR-115). Keyed by the machine-readable kind. */
 export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
   [DRILL_REJECT.NotTerminal]:

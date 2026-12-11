@@ -1,7 +1,7 @@
 // 集約地物の形の検査（`checkAggregateShapes`）を、素直な組み方と比べる。
 //
 // 素直な組み方（`naive-shape-check.ts`）: 集約地物ごとに、下位領域の面を並びの順に 1 つずつ足して
-// 和を作り、和の穴から下位領域自身の穴を引いた残りを隙間とする。下位領域が増えると 2 乗で重くなる
+// 和を作り、作れなければ ShapeUnresolved とする。下位領域が増えると 2 乗で重くなる
 // （消す前に見せる影響の一覧が、下位領域 5,000 件で 1 回 12〜13 秒）。
 // 和の作り方を速くしても、前の検査の結果を使い回しても、違反の列（種類・地物 id・並び）が同じ
 // 文字列になることを見る。
@@ -17,7 +17,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
-import { GAP_AGGREGATE_ID, validForestArb, withGap } from './arbitraries';
+import { validForestArb, withEnclosedVoid } from './arbitraries';
 import { buildForest } from './forest';
 import { naiveCheckAggregateShapes as naiveCheck } from './naive-shape-check';
 import {
@@ -194,7 +194,7 @@ describe('集約地物の形の検査は、1 つずつ足す素直な組み方�
     expect(expectSame(scene(leaves, [{ id: 'agg' }]))).toEqual([]);
   });
 
-  it('隙間なく並ぶ升目と、真ん中が抜けた升目', () => {
+  it('隙間なく並ぶ升目と、真ん中が抜けた升目（どちらも何も言わない。囲まれた所は隙間と数えない）', () => {
     const tiles = (skipCenter: boolean): LeafSpec[] => {
       const out: LeafSpec[] = [];
       for (let row = 0; row < 3; row += 1) {
@@ -206,9 +206,7 @@ describe('集約地物の形の検査は、1 つずつ足す素直な組み方�
       return out;
     };
     expect(expectSame(scene(tiles(false), [{ id: 'agg' }]))).toEqual([]);
-    expect(expectSame(scene(tiles(true), [{ id: 'agg' }])).map((v) => v.kind)).toEqual([
-      HIERARCHY_VIOLATION.AggregateShapeMismatch,
-    ]);
+    expect(expectSame(scene(tiles(true), [{ id: 'agg' }]))).toEqual([]);
   });
 
   it('下位領域自身の穴・下位領域 1 つだけ・解決できない下位領域', () => {
@@ -228,7 +226,7 @@ describe('集約地物の形の検査は、1 つずつ足す素直な組み方�
     ).toEqual([{ kind: HIERARCHY_VIOLATION.ShapeUnresolved, featureIds: [asFeatureId('bad')] }]);
   });
 
-  it('継ぎ目をまたぐ升目と、半周を超える幅の升目（隙間あり・なし）', () => {
+  it('継ぎ目をまたぐ升目と、半周を超える幅の升目（囲まれた所あり・なし）', () => {
     const seam = scene(
       [
         { id: 'a', parent: 'agg', outer: box(170, 0, 180, 10) },
@@ -238,7 +236,7 @@ describe('集約地物の形の検査は、1 つずつ足す素直な組み方�
       [{ id: 'agg' }],
     );
     expect(expectSame(seam)).toEqual([]);
-    const wideGap = scene(
+    const wideEnclosing = scene(
       [
         { id: 'south-w', parent: 'agg', outer: box(0, 0, 120, 2) },
         { id: 'south-e', parent: 'agg', outer: box(120, 0, 240, 2) },
@@ -249,7 +247,7 @@ describe('集約地物の形の検査は、1 つずつ足す素直な組み方�
       ],
       [{ id: 'agg' }],
     );
-    expect(expectSame(wideGap).map((v) => v.kind)).toEqual([HIERARCHY_VIOLATION.AggregateShapeMismatch]);
+    expect(expectSame(wideEnclosing)).toEqual([]);
     const wideFull = scene(
       [
         { id: 'a', parent: 'agg', outer: box(0, 0, 120, 10) },
@@ -261,7 +259,7 @@ describe('集約地物の形の検査は、1 つずつ足す素直な組み方�
     expect(expectSame(wideFull)).toEqual([]);
   });
 
-  it('入れ子の集約地物（内側に隙間があれば、内側だけが違反になる）', () => {
+  it('入れ子の集約地物（内側の下位領域が囲む所があっても、どちらも何も言わない）', () => {
     const ring: LeafSpec[] = [
       { id: 'b', parent: 'inner', outer: box(0, 0, 30, 10) },
       { id: 't', parent: 'inner', outer: box(0, 20, 30, 30) },
@@ -269,9 +267,7 @@ describe('集約地物の形の検査は、1 つずつ足す素直な組み方�
       { id: 'r', parent: 'inner', outer: box(20, 10, 30, 20) },
       { id: 'side', parent: 'outer', outer: box(30, 0, 40, 30) },
     ];
-    const got = expectSame(scene(ring, [{ id: 'outer' }, { id: 'inner', parent: 'outer' }]));
-    // 内側の和は穴を持つ 1 つの面として外側へ渡るので、外側から見れば下位領域自身の穴である。
-    expect(got.map((v) => v.featureIds[0])).toEqual([asFeatureId('inner')]);
+    expect(expectSame(scene(ring, [{ id: 'outer' }, { id: 'inner', parent: 'outer' }]))).toEqual([]);
   });
 
   it('でたらめな升目の場面 2,000 通り', () => {
@@ -280,16 +276,14 @@ describe('集約地物の形の検査は、1 つずつ足す素直な組み方�
       for (const v of expectSame(randomScene(seed))) kinds.set(v.kind, (kinds.get(v.kind) ?? 0) + 1);
     }
     // 入力が偏って「違反なし」しか比べていない、ということが無いこと。
-    expect(kinds.get(HIERARCHY_VIOLATION.AggregateShapeMismatch) ?? 0).toBeGreaterThan(20);
     expect(kinds.get(HIERARCHY_VIOLATION.ShapeUnresolved) ?? 0).toBeGreaterThan(5);
   });
 
-  it('正しい森と、隙間を足した森（性質）', () => {
+  it('正しい森と、真ん中の空いた所を囲む集約地物を足した森（性質。どちらも何も言わない）', () => {
     fc.assert(
       fc.property(validForestArb(), (sample) => {
-        expectSame(sample);
-        const gapped = expectSame(withGap(sample));
-        expect(gapped.map((v) => v.featureIds[0])).toEqual([GAP_AGGREGATE_ID]);
+        expect(expectSame(sample)).toEqual([]);
+        expect(expectSame(withEnclosedVoid(sample))).toEqual([]);
       }),
       { numRuns: 60 },
     );
@@ -305,15 +299,15 @@ describe('前の検査の結果を使い回しても、全部を調べ直した�
       const s = randomScene(seed % 3 === 0 ? seed : seed - (seed % 3));
       const forest = buildForest(s.features);
       const before = memo.hits;
-      expect(dump(checkAggregateShapes(forest, s.store, undefined, memo))).toBe(dump(naiveCheck(forest, s.store)));
+      expect(dump(checkAggregateShapes(forest, s.store, memo))).toBe(dump(naiveCheck(forest, s.store)));
       // 同じ場面をそのまま（同じオブジェクトで）もう 1 度: 覚えから答える。
-      expect(dump(checkAggregateShapes(forest, s.store, undefined, memo))).toBe(dump(naiveCheck(forest, s.store)));
+      expect(dump(checkAggregateShapes(forest, s.store, memo))).toBe(dump(naiveCheck(forest, s.store)));
       hits += memo.hits - before;
     }
     expect(hits).toBeGreaterThan(100);
   });
 
-  it('下位領域の頂点が 1 つ動いたら、その集約地物だけを調べ直す', () => {
+  it('下位領域の頂点が 1 つ変わったら、その集約地物だけを調べ直す', () => {
     const leaves: LeafSpec[] = [
       { id: 'a', parent: 'left', outer: box(0, 0, 10, 10) },
       { id: 'b', parent: 'left', outer: box(10, 0, 20, 10) },
@@ -322,20 +316,19 @@ describe('前の検査の結果を使い回しても、全部を調べ直した�
       { id: 'r', parent: 'right', outer: box(40, 10, 50, 20) },
       { id: 's', parent: 'right', outer: box(60, 10, 70, 20) },
     ];
-    const first = scene(leaves, [{ id: 'left' }, { id: 'right' }]);
+    const full = scene(leaves, [{ id: 'left' }, { id: 'right' }]);
+    // 1 回目は s の頂点 1 つが表に無い（s の面が解決できず、right の和が作れない）。
+    const first = createVertexStore([...full.store.byId.values()].filter((v) => v.id !== asVertexId('s-o0')));
     const memo = createAggregateShapeMemo();
-    const forest = buildForest(first.features);
-    expect(checkAggregateShapes(forest, first.store, undefined, memo).map((v) => v.featureIds[0])).toEqual([
+    const forest = buildForest(full.features);
+    expect(checkAggregateShapes(forest, first, memo).map((v) => v.featureIds[0])).toEqual([
       asFeatureId('right'),
     ]);
     expect(memo.hits).toBe(0);
-    // 同じ地物のまま、s の頂点 1 つを差し替えた表（s が隙間を埋める幅へ広がる）。
-    const moved = [...first.store.byId.values()].map((v) =>
-      v.id === asVertexId('s-o0') ? createVertex(v.id, c(50, 10)) : v.id === asVertexId('s-o3') ? createVertex(v.id, c(50, 20)) : v,
-    );
-    const second = createVertexStore(moved);
-    expect(dump(checkAggregateShapes(forest, second, undefined, memo))).toBe(dump(naiveCheck(forest, second)));
-    expect(checkAggregateShapes(forest, second, undefined, memo)).toEqual([]);
+    // 同じ地物のまま、頂点の揃った表。
+    const second = full.store;
+    expect(dump(checkAggregateShapes(forest, second, memo))).toBe(dump(naiveCheck(forest, second)));
+    expect(checkAggregateShapes(forest, second, memo)).toEqual([]);
     // 1 回目の呼び出しでは left だけが覚えから、2 回目は両方が覚えから答える。
     expect(memo.hits).toBe(3);
   });

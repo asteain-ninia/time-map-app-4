@@ -116,16 +116,8 @@ export function aggregateOfTwoLeaves(): { features: Feature[]; vertices: Vertex[
 }
 
 /**
- * A 3x3 tiling forest whose aggregate `agg` owns all NINE 10x10 leaves of a 30x30
- * square (a ring of 8 border tiles around one CENTER tile `center`). The children
- * currently tile the whole square with no gap (valid). Deleting the center tile
- * leaves the 8 border tiles enclosing an empty 10x10 hole — a genuine INTER-CHILD
- * gap that {@link checkAggregateShapes} flags as AggregateShapeMismatch, so the
- * post-deletion state cannot pass U08's invariants (再編不能). This is the fixture
- * for the ReorganizationImpossible rejection path (受け入れ基準 1, 拒否経路).
- *
- * Returns the features, vertices, the aggregate id and the center tile id so the
- * test can delete the center and assert the structured rejection.
+ * 集約地物 `agg` が 3×3 の升目（10 度角 9 枚。周りの 8 枚と真ん中の `center`）を全部下位領域に持つ森。真ん中を
+ * 消すと、周りの 8 枚が空いた所を囲む（空いた所は隙間と数えない。所有者の答え 2026-12-11 の問 6）。
  */
 export function aggregateRingWithCenter(): {
   features: Feature[];

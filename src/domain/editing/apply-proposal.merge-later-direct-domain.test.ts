@@ -7,6 +7,8 @@
 //
 // 決まり: 消える地物が居なくなる区間では、その地物の直轄領も一緒に無くす（「この年に終わったことにする」と同じ
 // `cutDirectDomainWithin`）。区間の外（時間的飛び地を挟んで戻る年・再び現れる年）の直轄領は残す。
+// 消える地物の下へ後の年に加わる、結ぶ対象でない下位領域は、その年から結果地物の下へ移る（所有者の答え 2026-12-11。
+// B262）。結果地物が末端地物なら、その年から集約地物と（結果地物の形から作る）直轄領になる。
 
 import { describe, expect, it } from 'vitest';
 
@@ -129,14 +131,27 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     );
   });
 
-  it('同じ年に、結ぶ対象でない下位領域が居ても、直轄領だけを無くし、下位領域は残す', () => {
+  it('同じ年に、結ぶ対象でない下位領域が居れば、消える地物の直轄領を無くし、下位領域は結果地物の下へ移す（結果地物はその年から集約地物と直轄領）', () => {
     const moved = reparent(base(), 2000, ['D', 'E'], 'C');
-    const { after } = merge(moved, 1200, ['D', 'C'], MERGE_LATER_ANCHORS.EndAtMerge);
+    const cDirectDomainId = directDomainAt(moved, 2000, 'C')?.id;
+    expect(cDirectDomainId).toBeDefined();
+    const { after, resultId } = merge(moved, 1200, ['D', 'C'], MERGE_LATER_ANCHORS.EndAtMerge);
 
-    expect(anyDirectDomainRecord(after)).toBe(false);
     expect(problems(after)).toEqual([]);
-    // E は 2000 年にも居る（上位領域の居ない年は、読む側で最上位と読む。B191）。
-    expect(effectiveStateAt(after, Y(2000), CAL).features.some((f) => f.id === fid('E'))).toBe(true);
+    // C の直轄領はどの年にも残らない。
+    expect(after.histories.some((h) => h.featureId === cDirectDomainId)).toBe(false);
+    // E は 2000 年から結果地物の下（それより前は最上位のまま）。
+    const at = (year: number): readonly Feature[] => effectiveStateAt(after, Y(year), CAL).features;
+    expect(at(1999).find((f) => f.id === fid('E'))?.parentId).toBeUndefined();
+    expect(at(2000).find((f) => f.id === fid('E'))?.parentId).toBe(fid(resultId));
+    // 結果地物は 1200 年から末端地物、2000 年から集約地物で、結果地物の形から作った直轄領と E を下位領域に持つ。
+    expect(at(1999).find((f) => f.id === fid(resultId))?.kind).toBe(FEATURE_KIND.Leaf);
+    const result = at(2000).find((f) => f.id === fid(resultId));
+    const ownDirectDomain = directDomainAt(after, 2000, resultId);
+    expect(ownDirectDomain).toBeDefined();
+    expect(result?.kind === FEATURE_KIND.Aggregate ? [...result.childIds].map(String).sort() : []).toEqual(
+      [String(ownDirectDomain?.id), 'E'].sort(),
+    );
   });
 
   it('「後の年の錨の年から再び現れる」を選ぶと、C が戻る 2000 年からの直轄領は残る', () => {

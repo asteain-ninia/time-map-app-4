@@ -450,7 +450,7 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     });
   }
 
-  it('新しくできた地物が元の地物と一緒に終わっても（B77）、隣は分けた年からの id を引き続ける（B278 とその審査）', () => {
+  it('元の地物が終わった後も、新しくできた地物は続き（B77）、隣は分けた年からの id で切り口を共有し続ける（B278 とその審査）', () => {
     // A は 2500 年に終わる。B は終わりの無い 1 本の錨。
     const aEnding: FeatureHistory = {
       featureId: asFeatureId('A'),
@@ -468,12 +468,16 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     const root = project([aEnding, history('B', [[0, [B_BACKWARD], B_V]])]);
     const after = splitAt(root, 'A', 1500, CUT, true);
     const piece = leavesAt(after, 1500).find((p) => !['A', 'B'].includes(String(p.feature.id)))!;
-    // 新しくできた地物が居る間は切り口を共有する。
-    expect(idAt(after, 'B', 2000, c(10, 5))).toBe(idAt(after, String(piece.feature.id), 2000, c(10, 5)));
-    expect(idAt(after, 'B', 2000, c(10, 5))).toBeDefined();
-    // 2500 年から先は新しくできた地物も A も居ないが、B は記録どおりの古い id に戻さない（戻すと、その前に B の角へ
-    // 吸着した面と終わりの年から別れる。B278 の審査の指摘 2）。錨も割らない。形は記録どおり。
-    expect(leavesAt(after, 2600).map((p) => String(p.feature.id))).toEqual(['B']);
+    const pieceId = String(piece.feature.id);
+    // A が終わる前も後も、新しくできた地物と B は切り口を同じ id で引く。
+    for (const year of [2000, 2600]) {
+      expect(idAt(after, 'B', year, c(10, 5)), `${String(year)} 年`).toBeDefined();
+      expect(idAt(after, 'B', year, c(10, 5)), `${String(year)} 年`).toBe(idAt(after, pieceId, year, c(10, 5)));
+      expect(idSplits(after, year), `${String(year)} 年`).toEqual([]);
+      expect(tJunctions(after, year), `${String(year)} 年`).toEqual([]);
+    }
+    // 2500 年から先は A が居ない。新しくできた地物は終わりを継がずに残る。B は錨を割らず、同じ id を引き続ける。
+    expect(leavesAt(after, 2600).map((p) => String(p.feature.id)).sort()).toEqual(['B', pieceId].sort());
     expect(ringCoords(placed(after, 'B', 2600))[0]!.map((x) => x.id)).toEqual(
       ringCoords(placed(after, 'B', 2000))[0]!.map((x) => x.id),
     );
