@@ -128,6 +128,7 @@ import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import {
+  NOT_APPLIED,
   edgeIndexFor,
   insertCollinearVertex,
   spliceSeamsAfter,
@@ -712,7 +713,15 @@ function applyCarve(
   // 後ろの錨にも入れる。隣の前の錨にだけ入れると、元の地物の辺の途中に隣の頂点が乗る（計画 §2.1）。分ける前の
   // 記録に当てるので、どの錨も元の id で辺を引き、T の時点の辺は元の地物が必ず持つ。手順 1 は、入った後の写しから
   // 継承先の T の錨を作る。
-  const seamed = insertSharedEdgeCutsOverTime(root.histories, snapshot, vertices, anchorTime, calendar);
+  // 前の年へ入れるとその年に新しい重なりができる辺（`atAnchorOnly`）は、ここでは入れず、手順 4・5 で押した年（T）に
+  // 錨を立てる今までの書き方にする（進め役の仮決定 2026-12-11。部品の `NOT_APPLIED.EarlierOverlap`）。
+  const { histories: seamed, atAnchorOnly } = insertSharedEdgeCutsOverTime(
+    root.histories,
+    snapshot,
+    vertices,
+    anchorTime,
+    calendar,
+  );
 
   // 1. Inheritor: update its shape at the anchor time (identity continues), in the
   // inheritor's OWN history only ({@link reshapeInOwnHistory}). 継ぐ地物がその年に居なければ何も書かずに返す
@@ -789,9 +798,11 @@ function applyCarve(
     calendar,
   );
 
-  // 4. （切り口は手順 0 で、全部の年の錨へ入れてある。）
-  //
-  // 5. **付け替えを T より後ろの錨へも引き継ぐ**（統合 8A〜8D の継ぎ目の検証 2-3）。上の 3 は T の時点で
+  // 4. 手順 0 で入れなかった辺（`atAnchorOnly`）の切り口を、T の時点で効いている隣の錨へ入れる（今までの書き方。
+  // 隣の T を覆う錨が T より前から効いていれば、T に錨が立つ）。
+  histories = insertSeamsAtAnchor(histories, atAnchorOnly, snapshot, anchorTime, calendar);
+
+  // 5. **付け替えと、手順 4 の切り口を T より後ろの錨へも引き継ぐ**（統合 8A〜8D の継ぎ目の検証 2-3）。上の 3 は T の時点で
   // 効いている錨しか触らないので、隣が分けた年より後ろに錨を持つと、そこで隣は共有頂点を古い id のまま引く
   // （id での共有が切れ、あとで片の頂点を動かすと隣が付いてこない）。辺に足した頂点（増分 8A）と同じ歩き方
   // （{@link carryIntoLaterAnchors}）で、後ろの錨へ同じ付け替えを入れる。
@@ -804,7 +815,7 @@ function applyCarve(
   //   隣の共有が切れる（重なりの競合解決で継承先が削られた後も、隣は古い id のまま残る）。
   // - 元の地物の終わりでも戻さない。新しくできた地物は終わりを持たず（B77）、その先も新しい id と切り口を
   //   引き続ける。
-  histories = carrySplitIntoLaterAnchors(histories, snapshot, vertices, anchorTime, calendar);
+  histories = carrySplitIntoLaterAnchors(histories, snapshot, atAnchorOnly, vertices, anchorTime, calendar);
 
   // 6. **分けた年から先の吸着したことの記録も、同じ名前の替え方で替える**（お手紙 file-zukan 2026-12-10 の指摘 4）。
   // 手順 5 は、新しくできた地物が引かない 1 対 1 の付け替え（`rename`）を、分けた年から先の全部の錨で座標によらず
@@ -911,7 +922,9 @@ function syncParentsOfNewFeatures(
 
 /**
  * 分割の「共有頂点の付け替え」（手順 3）を、**T より後ろの錨**へ引き継ぐ（統合 8A〜8D の継ぎ目の検証 2-3。歩き方は
- * 8A の辺への挿入と同じ {@link carryIntoLaterAnchors}）。切り口は手順 0 が全部の年の錨へ入れるので、ここでは扱わない。
+ * 8A の辺への挿入と同じ {@link carryIntoLaterAnchors}）。切り口はふつう手順 0 が全部の年の錨へ入れるので、ここでは
+ * 手順 0 で入れなかった辺（`atAnchorOnly`。前の年へ入れると新しい重なりができる辺）の切り口 (b) だけを、手順 4 の
+ * 続きとして後ろの錨へ持ち込む（切り口がその錨の辺の上に乗る隣の輪へ。B145。継承先には入れない）。
  *
  * **決めるのは錨ごと**（B144・B145 と、その審査の指摘 2・3）。各履歴の後ろの錨を古い順に見て、
  * - **付け替え（新しくできた地物が引かない id）**: 新しくできた地物が引かず、ほかの古い id と畳まれない
@@ -933,25 +946,67 @@ function syncParentsOfNewFeatures(
 function carrySplitIntoLaterAnchors(
   histories: readonly FeatureHistory[],
   snapshot: CarveSnapshot,
+  atAnchorOnly: readonly SharedEdgeCutGroup[],
   splitVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
 ): FeatureHistory[] {
   const remap = snapshot.vertexRemap;
-  if (remap.size === 0) return [...histories];
+  if (remap.size === 0 && atAnchorOnly.length === 0) return [...histories];
   const newBodies = new Map<VertexId, Vertex>(splitVertices.map((v) => [v.id, v]));
+  const inheritorId = snapshot.inheritorFeatureId;
   const { rename, unmovedOnly } = partitionSplitRemap(remap, snapshot.newFeatures);
-  // 頂点表にこのどれかが無い錨は、付け替えが起きない（写しの頂点表は引く id を全部持つ。§5.31）。
+  const seamEdges = atAnchorOnly.map((group) => ({
+    group,
+    startIds: endpointVariants(group.edgeStartVertexId, remap),
+    endIds: endpointVariants(group.edgeEndVertexId, remap),
+    seamIds: new Set(group.seams.map((s) => s.vertex.id)) as ReadonlySet<VertexId>,
+  }));
+  // 頂点表にこのどれかが無い錨は、付け替えも切り口も起きない（写しの頂点表は引く id を全部持つ。§5.31）。
   const relevant = new Set<VertexId>(remappedOldIds(remap));
+  for (const { startIds, endIds } of seamEdges) {
+    for (const id of startIds) relevant.add(id);
+    for (const id of endIds) relevant.add(id);
+  }
 
   const rewrite = (snap: AnchorSnapshot): AnchorSnapshot | null => {
     if (!storeHoldsAny(snap.vertices, relevant)) return null;
-    // 新しくできた地物が引かない id は座標によらず名前だけ替え、引く id は座標が同じ錨だけ（A5 の作法: 地物ごとに
-    // 自分の id を 1 度だけ歩く）。
+    // (a) 付け替え。新しくできた地物が引かない id は座標によらず名前だけ替え、引く id は座標が同じ錨だけ（A5 の作法:
+    // 地物ごとに自分の id を 1 度だけ歩く）。
     const renamed = renameSnapshotIds(snap, rename);
     const repointed = repointSnapshotWhereUnmoved(renamed.snapshot, unmovedOnly, newBodies, splitVertices, NO_FEATURES);
-    if (!renamed.touched && !repointed.touched) return null;
-    return createAnchorSnapshot(repointed.features, repointed.store);
+    let features: readonly Feature[] = repointed.features;
+    let store: VertexStore = repointed.store;
+    let touched = renamed.touched || repointed.touched;
+    // (b) 手順 0 で入れなかった辺の切り口（今までの書き方）: 両端が続けて並び、切り口がその錨の辺の上に乗る隣の輪へ。
+    // 継承先には入れない（今までと同じ。B278）。
+    for (const { group, startIds, endIds, seamIds } of seamEdges) {
+      const takes = features.some(
+        (f) => f.id !== inheritorId && featureHasSharedEdge(f, startIds, endIds, seamIds),
+      );
+      if (!takes) continue; // この錨はこの辺を引かない（B144: 飛ばして先へ）。
+      const before = store;
+      const pick = (a: VertexId, b: VertexId): readonly SeamInsertion[] =>
+        seamsOnEdge(group.seams, before, a, b);
+      let inserted = false;
+      const next = features.map((f) => {
+        if (f.id === inheritorId) return f;
+        const out = insertSeamsIntoFeature(f, startIds, endIds, group.seams, before, pick);
+        if (out !== f) inserted = true;
+        return out;
+      });
+      // 辺は引いているが切り口が 1 つも乗らない錨（端が動いた。B145）は、この錨だけ入れない。
+      if (!inserted) continue;
+      // 頂点表へは、実際に入った切り口の体だけを足す（入らなかった切り口の体を孤児として残さない）。
+      const cited = new Set<VertexId>(next.flatMap((f) => referencedVertexIds(f)));
+      features = next;
+      store = createVertexStore([
+        ...store.byId.values(),
+        ...group.seams.filter((s) => cited.has(s.vertex.id) && !store.byId.has(s.vertex.id)).map((s) => s.vertex),
+      ]);
+      touched = true;
+    }
+    return touched ? createAnchorSnapshot(features, store) : null;
   };
 
   return histories.map((history) => {
@@ -1028,6 +1083,23 @@ function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean 
   }
   for (const id of store.byId.keys()) if (ids.has(id)) return true;
   return false;
+}
+
+/**
+ * 切り口のうち、頂点表 `store` での辺 a–b の途中に乗るものだけ（B145。同じ辺の切り口は 1 つずつ選ぶ。
+ * 後ろの錨で辺が縮むと、外側の切り口だけが辺から外れる。GPT の審査 1）。端の体が無ければ空
+ * （確かめられないので入れない）。
+ */
+function seamsOnEdge(
+  seams: readonly SeamInsertion[],
+  store: VertexStore,
+  a: VertexId,
+  b: VertexId,
+): readonly SeamInsertion[] {
+  const start = getVertex(store, a);
+  const end = getVertex(store, b);
+  if (start === undefined || end === undefined) return [];
+  return seams.filter((s) => liesMidEdge(s.coordinate, start.coordinate, end.coordinate));
 }
 
 /**
@@ -1272,6 +1344,10 @@ function remapVertexStore(
  * - 面情報だけに入れる（分割の対象は面情報で、面情報は面情報とだけ頂点を共有する。FR-30）。
  * - 部品が入れられない錨（切り口の id が同じ年に別の座標で記録にある）は、境が共有頂点で
  *   つながらない形のまま残す（計画 §6 の問い 2 の仮決定 (ア)。データ整合性チェックの継ぎ目の検出が知らせる）。
+ * - **前の年へ入れると、その年に新しい重なりができる辺は入れず、`atAnchorOnly` に返す**（部品の
+ *   `NOT_APPLIED.EarlierOverlap`。斜めの辺で目盛りに丸めた切り口が辺の線からわずかに外へ出て、前の年に境を同じ頂点で
+ *   共有しない隣と重なる形）。呼び手は、その辺だけ押した年に錨を立てる今までの書き方をする
+ *   （{@link insertSeamsAtAnchor}・{@link carrySplitIntoLaterAnchors}）。
  *
  * 分ける前の記録（`root.histories`）へ当てる（{@link applyCarve} の手順 0）。純粋。
  */
@@ -1281,9 +1357,10 @@ function insertSharedEdgeCutsOverTime(
   splitVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
-): readonly FeatureHistory[] {
-  if (snapshot.sharedEdgeCuts.length === 0) return histories;
+): { readonly histories: readonly FeatureHistory[]; readonly atAnchorOnly: readonly SharedEdgeCutGroup[] } {
+  if (snapshot.sharedEdgeCuts.length === 0) return { histories, atAnchorOnly: [] };
   let result = histories;
+  const atAnchorOnly: SharedEdgeCutGroup[] = [];
   for (const group of groupSharedEdgeCuts(snapshot.sharedEdgeCuts, splitVertices)) {
     const edge: CollinearEdge = {
       a: endpointVariants(group.edgeStartVertexId, snapshot.vertexRemap),
@@ -1291,16 +1368,18 @@ function insertSharedEdgeCutsOverTime(
     };
     const seamIds = new Set(group.seams.map((s) => s.vertex.id));
     if (!edgeHeldByAnother(result, group.featureId, edge, seamIds)) continue;
-    result = insertCollinearVertex(
+    const inserted = insertCollinearVertex(
       result,
       edge,
       group.seams.map((s) => s.vertex),
       anchorTime,
       calendar,
       (f) => f.kind === FEATURE_KIND.Leaf,
-    ).histories;
+    );
+    if (inserted.notApplied === NOT_APPLIED.EarlierOverlap) atAnchorOnly.push(group);
+    result = inserted.histories;
   }
-  return result;
+  return { histories: result, atAnchorOnly };
 }
 
 /** 地物 `owner` のほかの面情報が、どれかの履歴のどれかの錨で辺 a–b（まだ切り口の入っていない辺）を引くか。 */
@@ -1317,6 +1396,78 @@ function edgeHeldByAnother(
       return snap.features.some((f) => f.id !== owner && featureHasSharedEdge(f, edge.a, edge.b, seamIds));
     }),
   );
+}
+
+/**
+ * 手順 0 で入れなかった辺（前の年へ入れると新しい重なりができる辺）の切り口を、T の時点で効いている隣の錨へ入れる
+ * （今までの書き方。{@link insertSeamsIntoNeighbour}）。辺の両端は元の id と付け替えた後の id の組で探す（手順 3 で
+ * 隣の端が付け替わっていることがある）。純粋。
+ */
+function insertSeamsAtAnchor(
+  histories: readonly FeatureHistory[],
+  groups: readonly SharedEdgeCutGroup[],
+  snapshot: CarveSnapshot,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): FeatureHistory[] {
+  let result: readonly FeatureHistory[] = histories;
+  for (const group of groups) {
+    const startIds = endpointVariants(group.edgeStartVertexId, snapshot.vertexRemap);
+    const endIds = endpointVariants(group.edgeEndVertexId, snapshot.vertexRemap);
+    result = result.map((history) =>
+      insertSeamsIntoNeighbour(history, group.featureId, startIds, endIds, group.seams, anchorTime, calendar),
+    );
+  }
+  return [...result];
+}
+
+/**
+ * Insert EVERY seam node for one shared edge into a neighbour history's matching edge
+ * at the anchor time, in a SINGLE pass. The neighbour is any feature OTHER than the
+ * original cut target whose container cites the two endpoint ids consecutively; all of
+ * the edge's seam ids are spliced between them, ordered along the edge (so multiple
+ * mid-edge crossings of one shared edge all land — bug-hunt: one-at-a-time insertion
+ * broke after the first seam de-adjacentised the endpoints). Past-edits the history at
+ * the anchor time (carrying the seam bodies in). Returns the history unchanged when no
+ * matching neighbour edge exists at that time. Pure.
+ */
+function insertSeamsIntoNeighbour(
+  history: FeatureHistory,
+  cutTargetId: FeatureId,
+  startIds: ReadonlySet<VertexId>,
+  endIds: ReadonlySet<VertexId>,
+  seams: readonly SeamInsertion[],
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): FeatureHistory {
+  if (seams.length === 0) return history;
+  const seamIds = new Set(seams.map((s) => s.vertex.id));
+  const resolution = resolveAt(history.series, anchorTime, calendar);
+  if (resolution.kind !== 'present') return history;
+  const base = resolution.entry.anchor.snapshot;
+  const hasNeighbourEdge = base.features.some(
+    (f) => f.id !== cutTargetId && featureHasSharedEdge(f, startIds, endIds, seamIds),
+  );
+  if (!hasNeighbourEdge) return history;
+
+  const seamVertices = seams.map((s) => s.vertex);
+  const updatedSeries = applyPastEdit(
+    history.series,
+    anchorTime,
+    (effective): Anchor => {
+      const effBase =
+        effective.kind === 'present'
+          ? effective.entry.anchor.snapshot
+          : createAnchorSnapshot([], createVertexStore([]));
+      const store = createVertexStore([...effBase.vertices.byId.values(), ...seamVertices]);
+      const features = effBase.features.map((f) =>
+        f.id === cutTargetId ? f : insertSeamsIntoFeature(f, startIds, endIds, seams, store),
+      );
+      return anchorFor(features, store, history.featureId, anchorTime);
+    },
+    calendar,
+  );
+  return { featureId: history.featureId, series: updatedSeries };
 }
 
 /** All seam nodes that land on ONE original shared edge of ONE target feature. */
@@ -1413,6 +1564,45 @@ function featureHasSharedEdge(
   return feature.shape.rings.some(
     (ring) => edgeIndexFor(ring.vertexIds, startIds, endIds, seamIds, true) >= 0,
   );
+}
+
+/**
+ * Insert all of an edge's seam ids into the matching edge of every ring of a LEAF
+ * feature, ordered along the edge by each seam's distance from the edge start. The
+ * vertex store resolves the matched endpoint + already-present node coordinates so the
+ * seams are spliced in the geometrically correct sequence (FR-95). Any other feature is
+ * returned unchanged (see {@link featureHasSharedEdge}). Pure.
+ */
+function insertSeamsIntoFeature(
+  feature: Feature,
+  startIds: ReadonlySet<VertexId>,
+  endIds: ReadonlySet<VertexId>,
+  seams: readonly SeamInsertion[],
+  store: VertexStore,
+  pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[],
+): Feature {
+  if (feature.kind !== FEATURE_KIND.Leaf) return feature;
+  const seamIds = new Set(seams.map((s) => s.vertex.id));
+  // `pick` があれば、見つけた辺の両端（その輪が引く id）で、その辺の上に乗る切り口だけを選ぶ
+  // （後ろの錨では端が動いていることがある。B145。同じ辺の切り口は 1 つずつ選ぶ。GPT の審査 1）。
+  // 1 つも乗らない輪には入れない。
+  const edgeAt = (ids: readonly VertexId[]): { idx: number; seams: readonly SeamInsertion[] } => {
+    const idx = edgeIndexFor(ids, startIds, endIds, seamIds, true);
+    if (idx < 0 || pick === undefined) return { idx, seams };
+    const picked = pick(ids[idx]!, ids[(idx + 1) % ids.length]!);
+    return picked.length === 0 ? { idx: -1, seams } : { idx, seams: picked };
+  };
+  let changed = false;
+  const nextRings: Ring[] = feature.shape.rings.map((ring) => {
+    const at = edgeAt(ring.vertexIds);
+    if (at.idx < 0) return ring;
+    changed = true;
+    const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
+    return ring.kind === RING_KIND.Territory
+      ? withTerritoryRingVertexIds(ring, ids)
+      : withHoleRingVertexIds(ring, ids);
+  });
+  return changed ? (withLeafShape(feature, createShape(nextRings)) as Feature) : feature;
 }
 
 /** Swap the inheritor's shape; throws if the inheritor is not a leaf (FR-44). */

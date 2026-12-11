@@ -30,7 +30,19 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
-import { detectUnsharedSeamInconsistencies, type FeatureHistory } from '../domain/persistence/index';
+import { buildForest } from '../domain/hierarchy/forest';
+import { distinctAnchorTimes } from '../domain/persistence/consistency';
+import {
+  checkConsistency,
+  detectUnsharedSeamInconsistencies,
+  manifestToProject,
+  parseManifest,
+  PARSE_OUTCOME,
+  serialize,
+  type FeatureHistory,
+} from '../domain/persistence/index';
+import { detectTerminalOverlaps } from '../domain/spatial/overlap';
+import { extractTerminalShapes } from '../domain/spatial/terminals';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -248,6 +260,21 @@ class Session {
       (i) => `${i.detail ?? ''}:${i.featureIds.map(String).sort().join(',')}@${String(i.atTime?.year)}`,
     );
   }
+  /** 全部の年（錨の切れ目）の面情報どうしの重なりの組（`a×b@年`）。 */
+  overlaps(): string[] {
+    const out: string[] = [];
+    for (const t of distinctAnchorTimes(this.root.histories, calendar)) {
+      const terminals = extractTerminalShapes(buildForest(featuresAt(this.root, t)), verticesAt(this.root, t));
+      for (const p of detectTerminalOverlaps(terminals)) out.push(`${[String(p.a), String(p.b)].sort().join('×')}@${String(t.year)}`);
+    }
+    return out;
+  }
+  /** 保存して開き直したときのデータ整合性チェックの行（修復を聞かれる形）。 */
+  reloadIssues(): string[] {
+    const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(this.root))) as unknown);
+    if (parsed.outcome !== PARSE_OUTCOME.Ok) return [`parse:${String(parsed.outcome)}`];
+    return checkConsistency(manifestToProject(parsed.manifest), calendar).inconsistencies.map((i) => `${String(i.kind)}:${String(i.detail)}`);
+  }
   /** 直轄領の id（1 つだけの材料）。 */
   directDomain(): string {
     for (const h of this.root.histories) {
@@ -303,6 +330,91 @@ describe('B368 S2 — 経路 1・2 は寄せた後の動き: ほかの面情報�
     expect(s.starts('B')).toEqual([0]);
     expect(s.idAt(3000, 'B', 10, 5)).toBe(s.idAt(3000, 'E', 10, 5));
     expect(s.seams()).toEqual([]);
+  });
+});
+
+describe('B368 S2 — 斜めの辺の切り口: 前の年へ入れると重なりができるなら、押した年に錨を立てる今までの書き方にする（進め役の仮決定。S3 の審査の V1・V3〜V5）', () => {
+  // K の東の辺 a (10,0) – b (13,7) は斜め。N は 1100 年（V4 では 1300 年）から K の東に居て、辺 a–b を同じ頂点で
+  // 共有する。W は前の年に K の東に居て、辺 a–b を同じ頂点では共有しない。1500 年に K を y=2 で分けると、切り口
+  // (10+6/7, 2) は目盛りに丸めて辺の線からわずかに外へ出る。前の年の K の錨（0 年から効く）に入れると、その年の W と
+  // 重なる。
+  const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]]);
+  const N = face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]]);
+  const W1 = face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]]);
+  const cases: readonly { name: string; nFrom: number; make: () => Session }[] = [
+    {
+      name: 'V1 W は境の角を別の id（同じ座標）で持ち、0〜1000 年だけ居る',
+      nFrom: 1100,
+      make: () => new Session([history([[0, K]]), history([[1100, N]]), history([[0, W1]], 1000)]),
+    },
+    {
+      name: 'V3 W を画面と同じ確定（描き足す）で 0 年に描き、1000 年に終わらせる',
+      nFrom: 1100,
+      make: () => {
+        const s = new Session([history([[0, K]])]);
+        s.add(0, W1);
+        const w = s.root.histories.find((h) => h.featureId === asFeatureId('W'))!;
+        const ended = editFeatureInterval(
+          s.root.histories,
+          asFeatureId('W'),
+          (series) => endRunAt(series, asFeatureId('W'), w.series.entries[0]!.anchor.id, Y(1000), calendar),
+          calendar,
+        );
+        if (!ended.ok) throw new Error('終わらせられない');
+        s.root = { ...s.root, histories: [...ended.histories, history([[1100, N]])] };
+        return s;
+      },
+    },
+    {
+      name: 'V4 W は終わらず、1200 年の錨で西の辺を東へ (17, …) に動かす',
+      nFrom: 1300,
+      make: () =>
+        new Session([
+          history([[0, K]]),
+          history([[1300, N]]),
+          history([[0, W1], [1200, face('W', [['w0', 17, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 17, 7]])]], 1300),
+        ]),
+    },
+    {
+      name: 'V5 W は角 a を K と共有し、W の西の辺 a–(16,14) の途中に K の角 b が乗る（T 字）。0〜1000 年だけ居る',
+      nFrom: 1100,
+      make: () => new Session([history([[0, K]]), history([[1100, N]]), history([[0, face('W', [['a', 10, 0], ['w1', 20, 0], ['w2', 20, 14], ['w3', 16, 14]])]], 1000)]),
+    },
+  ];
+  it.each(cases)('分割 $name: 前の年に重なりができず、開き直しても修復を聞かれない。N に 1500 年の錨が立つ', ({ make, nFrom }) => {
+    const s = make();
+    const before = s.overlaps();
+    s.split(1500, 'K', [c(-1, 2), c(12, 2)]);
+    expect(s.overlaps()).toEqual(before);
+    expect(s.reloadIssues()).toEqual([]);
+    expect(s.starts('N')).toEqual([nFrom, 1500]);
+    const cut = s.idAt(1500, 'N', 10.8571429, 2);
+    expect(cut).toBeDefined();
+    expect(s.idAt(1500, 'K', 10.8571429, 2)).toBe(cut);
+    expect(s.idAt(0, 'K', 10.8571429, 2)).toBeUndefined();
+  });
+
+  it('対照: W が居なければ、同じ分割は N にも K の前の年の錨にも錨を挿さずに切り口を入れる', () => {
+    const s = new Session([history([[0, K]]), history([[1100, N]])]);
+    s.split(1500, 'K', [c(-1, 2), c(12, 2)]);
+    expect(s.starts('N')).toEqual([1100]);
+    const cut = s.idAt(1500, 'N', 10.8571429, 2);
+    expect(cut).toBeDefined();
+    expect(s.idAt(1200, 'N', 10.8571429, 2)).toBe(cut);
+    expect(s.idAt(0, 'K', 10.8571429, 2)).toBe(cut);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('穴あけ V1: 斜めの辺の上に範囲の点をちょうど置くことはできない（辺の線の上の浮動小数の点は「内部に収まっていない」と断られ、わずかに内側の点は切り口にならない）。内側の点では隣も前の年の錨も触らず、重なりもできない', () => {
+    const s = cases[0]!.make();
+    expect(() => s.drill(1500, 'K', [c(10 + 6 / 7, 2), c(8, 3), c(8, 1)])).toThrow(/穴あけできない/);
+    const before = s.overlaps();
+    s.drill(1500, 'K', [c(10.8571428, 2), c(8, 3), c(8, 1)]);
+    expect(s.starts('N')).toEqual([1100]);
+    expect(s.idAt(0, 'K', 10.8571428, 2)).toBeUndefined();
+    expect(s.overlaps()).toEqual(before);
+    expect(s.reloadIssues()).toEqual([]);
   });
 });
 

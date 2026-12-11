@@ -28,7 +28,7 @@ import { detectTerminalOverlaps } from '../spatial/overlap';
 import { extractTerminalShapes } from '../spatial/terminals';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
-import { closeOverTime, insertCollinearVertex, LEFTOVER, type CollinearEdge } from './shape-neutral-vertex';
+import { closeOverTime, insertCollinearVertex, LEFTOVER, NOT_APPLIED, type CollinearEdge } from './shape-neutral-vertex';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const Y = timePointYear;
@@ -572,8 +572,83 @@ describe('B368 S1 — 斜めの辺（計画 §3.4。仮決定 42 の座標）', 
   it.each([
     { lon: 15.4875, lat: 14.8125, extra: [] as string[] },
     { lon: 14.745, lat: 15.555, extra: ['A×B'] },
-  ])('対照: B にだけ入れる（今の作りで元の地物の後の錨に入らない形）と、($lon, $lat) では重なりの組が $extra', ({ lon, lat, extra }) => {
-    const r = insertCollinearVertex(material(), edgeOf('p', 'q'), [onEdge(lon, lat)], Y(2000), CAL, (f) => f.id === asFeatureId('B'));
-    for (const year of [1000, 2600]) expect(overlapsAt(r.histories, year), `${String(year)} 年`).toEqual(extra);
+  ])('対照: B にだけ入れる（元の地物の錨に入らない形）と、($lon, $lat) では前の年に重なりの組 $extra ができるので、部品は何も書かない', ({ lon, lat, extra }) => {
+    const hs = material();
+    const r = insertCollinearVertex(hs, edgeOf('p', 'q'), [onEdge(lon, lat)], Y(2000), CAL, (f) => f.id === asFeatureId('B'));
+    expect(r.notApplied).toBe(extra.length > 0 ? NOT_APPLIED.EarlierOverlap : NOT_APPLIED.None);
+    if (extra.length > 0) expect(r.histories).toBe(hs);
+    for (const year of [1000, 2600]) expect(overlapsAt(r.histories, year), `${String(year)} 年`).toEqual([]);
+  });
+});
+
+describe('B368 — 斜めの辺で、前の年へ入れると新しい重なりができる頂点は入れない（進め役の仮決定。S3 の審査の止める指摘 V1・V4・V5）', () => {
+  // K の東の辺 a (10,0) – b (13,7) は斜め。1500 年に、辺の途中の点 (10+6/7, 2)・(10+12/7, 4) を目盛りに丸めて入れる。
+  // 丸めた点は辺の線からわずかに外へ出る。K の錨は 0 年の 1 本で、0 年から効く。
+  const K_V = [v('k0', 0, 0), v('a', 10, 0), v('b', 13, 7), v('k3', 0, 7)];
+  const onAB = (id: string, y: number): Vertex => createVertex(asVertexId(id), quantizeCoordinate(createCoordinate(10 + (3 * y) / 7, y)));
+  const P2 = onAB('p2', 2);
+  const P4 = onAB('p4', 4);
+  /** その年の面情報どうしの重なりの組。 */
+  const overlapPairs = (hs: readonly FeatureHistory[], year: number): string[] => {
+    const features: Feature[] = [];
+    const bodies: Vertex[] = [];
+    for (const h of hs) {
+      const r = resolveAt(h.series, Y(year), CAL);
+      if (r.kind !== 'present') continue;
+      features.push(...r.entry.anchor.snapshot.features);
+      bodies.push(...r.entry.anchor.snapshot.vertices.byId.values());
+    }
+    return detectTerminalOverlaps(extractTerminalShapes(buildForest(features), createVertexStore(bodies))).map((p) => [String(p.a), String(p.b)].sort().join('×'));
+  };
+  const cases: readonly { name: string; w: () => FeatureHistory }[] = [
+    {
+      name: 'V1 W は境の角を別の id（同じ座標）で持ち、0〜1000 年だけ居る',
+      w: () => {
+        const W_V = [v('w0', 10, 0), v('w1', 20, 0), v('w2', 20, 7), v('w3', 13, 7)];
+        return hist('W', [{ start: 0, end: 1000, feature: leaf('W', W_V), vertices: W_V }]);
+      },
+    },
+    {
+      name: 'V4 W は終わらず、1200 年の錨で西の辺を東へ (17, …) に動かす',
+      w: () => {
+        const W_V = [v('w0', 10, 0), v('w1', 20, 0), v('w2', 20, 7), v('w3', 13, 7)];
+        const W_MOVED = [v('w0', 17, 0), v('w1', 20, 0), v('w2', 20, 7), v('w3', 17, 7)];
+        return hist('W', [{ start: 0, feature: leaf('W', W_V), vertices: W_V }, { start: 1200, feature: leaf('W', W_V), vertices: W_MOVED }]);
+      },
+    },
+    {
+      name: 'V5 W は角 a を K と共有し、W の西の辺 a–(16,14) の途中に K の角 b が乗る（T 字）。0〜1000 年だけ居る',
+      w: () => {
+        const W_V = [v('a', 10, 0), v('w1', 20, 0), v('w2', 20, 14), v('w3', 16, 14)];
+        return hist('W', [{ start: 0, end: 1000, feature: leaf('W', W_V), vertices: W_V }]);
+      },
+    },
+  ];
+  it.each(cases)('$name: 入れると 0 年に K×W の重なりができるので何も書かず、理由は「前の年に重なり」', ({ w }) => {
+    const hs = [hist('K', [{ start: 0, feature: leaf('K', K_V), vertices: K_V }]), w()];
+    expect(overlapPairs(hs, 0)).toEqual([]);
+    const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [P2, P4], Y(1500), CAL);
+    expect(r.applied).toBe(false);
+    expect(r.notApplied).toBe(NOT_APPLIED.EarlierOverlap);
+    expect(r.histories).toBe(hs);
+  });
+
+  it('対照: W が居なければ（前の年に境を共有しない隣が無ければ）、同じ点を前の年の錨にも入れ、重なりは出ない', () => {
+    const hs = [hist('K', [{ start: 0, feature: leaf('K', K_V), vertices: K_V }])];
+    const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [P2, P4], Y(1500), CAL);
+    expect(r.applied).toBe(true);
+    expect(r.notApplied).toBe(NOT_APPLIED.None);
+    expect(ringOf(r.histories, 'K', 0)).toEqual(['k0', 'a', 'p2', 'p4', 'b', 'k3']);
+  });
+
+  it('T とその後の年だけに効く錨への書き込みは見ない（確定の前の検査が見る）: K の錨が 1500 年から始まるなら入れる', () => {
+    const W_V = [v('w0', 10, 0), v('w1', 20, 0), v('w2', 20, 7), v('w3', 13, 7)];
+    const hs = [
+      hist('K', [{ start: 1500, feature: leaf('K', K_V), vertices: K_V }]),
+      hist('W', [{ start: 0, feature: leaf('W', W_V), vertices: W_V }]),
+    ];
+    const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [P2, P4], Y(1500), CAL);
+    expect(r.applied).toBe(true);
+    expect(ringOf(r.histories, 'K', 0)).toContain('p2');
   });
 });

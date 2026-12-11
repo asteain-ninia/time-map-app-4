@@ -28,8 +28,10 @@ import {
 } from '../feature';
 import { wrapLonDeg } from '../geo/longitude';
 import { quantizedEqual } from '../geometry/index';
-import type { VertexId } from '../ids';
+import type { FeatureId, VertexId } from '../ids';
+import { buildForest } from '../hierarchy/forest';
 import { liesMidEdge } from '../knife/split-geometry';
+import { distinctAnchorTimes } from '../persistence/consistency';
 import type { FeatureHistory } from '../persistence/serialize';
 import { entryEffectiveEnd } from '../promotion/materialize-over-time';
 import {
@@ -39,6 +41,8 @@ import {
   withTerritoryRingVertexIds,
   type Ring,
 } from '../ring';
+import { detectTerminalOverlaps } from '../spatial/overlap';
+import { createTerminalShapeCache, extractTerminalShapes } from '../spatial/terminals';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -219,13 +223,30 @@ export const LEFTOVER = {
 } as const;
 export type Leftover = (typeof LEFTOVER)[keyof typeof LEFTOVER];
 
+/** 部品が何も書かなかった理由（`applied` が偽のとき）。 */
+export const NOT_APPLIED = {
+  /** 書いた（`applied` が真）。 */
+  None: 'none',
+  /** 頂点が T の時点の辺の上に乗らない（形が変わる）。 */
+  OffEdge: 'offEdge',
+  /** T の時点で辺の両端の体がどの錨にも無い（確かめられない）。 */
+  Unverifiable: 'unverifiable',
+  /**
+   * 前の年へ入れると、その年に新しい重なりができる（開くときのデータ整合性チェックと同じ判定）。**呼び手は、押した年
+   * （T）に錨を立てる今までの書き方にする**（進め役の仮決定 2026-12-11。原則 13・原則 10 を原則 1 より先にする）。
+   */
+  EarlierOverlap: 'earlierOverlap',
+} as const;
+export type NotApplied = (typeof NOT_APPLIED)[keyof typeof NOT_APPLIED];
+
 export interface ShapeNeutralResult {
   readonly histories: readonly FeatureHistory[];
   /**
-   * 偽なら、この部品は何も書いていない。頂点が T の時点の辺の上に乗らない（形が変わる）か、T の時点で辺の両端の体が
-   * どの錨にも無い（確かめられない）。呼び手は自分の書き方（形を変えるなら T の錨）を選ぶ。
+   * 偽なら、この部品は何も書いていない（理由は `notApplied`）。呼び手は自分の書き方を選ぶ。
    */
   readonly applied: boolean;
+  /** `applied` が偽の理由。真なら `none`。 */
+  readonly notApplied: NotApplied;
   /**
    * `tJunction` なら、T に効いている、辺 a–b を引く錨のどれかに入れられなかった頂点がある（計画 §2.2 の例外の形。
    * データ整合性チェックの継ぎ目の検出が T 字と言う。計画 §6 の問い 2）。
@@ -270,11 +291,11 @@ export function insertCollinearVertex(
   calendar: Calendar,
   takes: (feature: Feature) => boolean = () => true,
 ): ShapeNeutralResult {
-  if (vertices.length === 0) return { histories, applied: true, leftover: LEFTOVER.None };
-  const notApplied: ShapeNeutralResult = { histories, applied: false, leftover: LEFTOVER.None };
+  if (vertices.length === 0) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: LEFTOVER.None };
+  const notApplied = (why: NotApplied): ShapeNeutralResult => ({ histories, applied: false, notApplied: why, leftover: LEFTOVER.None });
   const ends = edgeEndsAt(histories, edge, at, calendar);
-  if (ends === undefined) return notApplied;
-  if (!vertices.every((v) => liesMidEdge(v.coordinate, ends.a, ends.b))) return notApplied;
+  if (ends === undefined) return notApplied(NOT_APPLIED.Unverifiable);
+  if (!vertices.every((v) => liesMidEdge(v.coordinate, ends.a, ends.b))) return notApplied(NOT_APPLIED.OffEdge);
   const insertedIds: ReadonlySet<VertexId> = new Set(vertices.map((v) => v.id));
 
   // 錨の中の、辺 a–b を引く入れ物の辺（両端の id）。`takes` の地物だけ。頂点ごと・判定ごとに引くので覚えておく。
@@ -328,6 +349,8 @@ export function insertCollinearVertex(
 
   let leftover: Leftover = LEFTOVER.None;
   let changed = false;
+  // 頂点が辺の線からわずかに外れて入った錨（斜めの辺で目盛りに丸めた頂点）。前の年の重なりを調べるのはこれだけ。
+  const bent = new Set<AnchorEntry>();
   const next = histories.map((history, h) => {
     let touched = false;
     const entries = history.series.entries.map((entry, e) => {
@@ -339,13 +362,82 @@ export function insertCollinearVertex(
       const rewritten = insertInto(snap, edge, accepted, insertedIds, takes);
       if (rewritten === snap) return entry;
       touched = true;
-      return withEntrySnapshot(entry, rewritten);
+      const out = withEntrySnapshot(entry, rewritten);
+      // 頂点が辺の線にちょうど乗る（外積が 0）なら、その錨の形は少しも変わらないので、前の年の重なりを調べない。
+      if (!accepted.every((v) => heldEdges(snap).every((held) => exactlyOnLine(snap, held, v)))) bent.add(out);
+      return out;
     });
     if (!touched) return history;
     changed = true;
     return { featureId: history.featureId, series: { entries } };
   });
-  return { histories: changed ? next : histories, applied: true, leftover };
+  if (!changed) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover };
+  if (bent.size > 0 && introducesEarlierOverlap(histories, next, bent, at, calendar)) return notApplied(NOT_APPLIED.EarlierOverlap);
+  return { histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover };
+}
+
+/**
+ * T より前の年の錨へ入れた頂点が、その年に新しい重なりを作るか（進め役の仮決定 2026-12-11。S3 の審査の止める指摘）。
+ *
+ * 斜めの辺では、目盛り（1e-7 度）に丸めた頂点が辺の線からわずかに外へ出る（`liesMidEdge` は目盛り 2 つ分の幅で
+ * 「辺の上」と読む）。前の年に、その辺を同じ頂点で共有していない隣（同じ座標の別の id・T 字で接する隣）が居ると、
+ * そこに正の面積の重なりができる。確定の前の重なりの検査は T より前の年を見ないので、ここで見る。
+ *
+ * - 頂点が辺の線にちょうど乗った錨（外積が 0。軸に沿った辺など）は形が少しも変わらないので見ない（`bent` に無い）。
+ * - 見る年は、書き換えた錨のうち T より前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の、全部の
+ *   履歴の錨の切れ目（開くときの検査と同じ切り方 `distinctAnchorTimes`）。
+ * - 判定は開くときの検査と同じ（末端の形の正の面積の重なり。`extractTerminalShapes` → `detectTerminalOverlaps`）。
+ *   入れる前の記録にもある組は数えない。調べるのは、頂点を入れた地物を含む組だけ（ほかの組は前後で同じ。実データの
+ *   全組は 1 回 1 秒かかる）。末端の形は切れ目と前後をまたいで使い回す（`createTerminalShapeCache`）。
+ * - T とその後の年は、確定の前の重なりの検査が見る。純関数。
+ */
+function introducesEarlierOverlap(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  bent: ReadonlySet<AnchorEntry>,
+  at: TimePoint,
+  calendar: Calendar,
+): boolean {
+  const spans: { readonly start: TimePoint; readonly end: TimePoint }[] = [];
+  // 形の変わった地物（頂点を入れた地物）。新しくできる重なりは、どれかがこの地物を含む組だけ。
+  const changed = new Set<FeatureId>();
+  after.forEach((history, h) => {
+    if (history === before[h]) return;
+    const entries = history.series.entries;
+    entries.forEach((entry, e) => {
+      const old = before[h]!.series.entries[e]!;
+      if (entry === old || !bent.has(entry)) return;
+      if (compare(entry.start, at, calendar) >= 0) return;
+      const end = entryEffectiveEnd(entries, e, calendar);
+      spans.push({ start: entry.start, end: end === null || compare(at, end, calendar) < 0 ? at : end });
+      const was = new Set(old.anchor.snapshot.features);
+      for (const f of entry.anchor.snapshot.features) if (!was.has(f)) changed.add(f.id);
+    });
+  });
+  if (spans.length === 0) return false;
+  const within = (t: TimePoint): boolean =>
+    spans.some((sp) => compare(sp.start, t, calendar) <= 0 && compare(t, sp.end, calendar) < 0);
+  const cache = createTerminalShapeCache();
+  const pairsAt = (hs: readonly FeatureHistory[], t: TimePoint): Set<string> => {
+    const features: Feature[] = [];
+    const bodies: Vertex[] = [];
+    for (const history of hs) {
+      const r = resolveAt(history.series, t, calendar);
+      if (r.kind !== 'present') continue;
+      features.push(...r.entry.anchor.snapshot.features);
+      bodies.push(...r.entry.anchor.snapshot.vertices.byId.values());
+    }
+    const terminals = extractTerminalShapes(buildForest(features), createVertexStore(bodies), cache);
+    return new Set(
+      detectTerminalOverlaps(terminals, { onlyInvolving: changed }).map((p) => [String(p.a), String(p.b)].sort().join('|')),
+    );
+  };
+  for (const t of distinctAnchorTimes(after, calendar)) {
+    if (!within(t)) continue;
+    const old = pairsAt(before, t);
+    for (const pair of pairsAt(after, t)) if (!old.has(pair)) return true;
+  }
+  return false;
 }
 
 /** 1 つの錨の写しへ、`accepted` の頂点を辺 a–b を引く `takes` の地物の入れ物へ入れる。何も入らなければ同じ値。 */
@@ -430,6 +522,22 @@ function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean 
 function heldBodyDiffers(store: VertexStore, v: Vertex): boolean {
   const body = getVertex(store, v.id);
   return body !== undefined && !quantizedEqual(body.coordinate, v.coordinate);
+}
+
+/**
+ * 頂点 v が、錨の辺 (p, q) の線にちょうど乗るか（外積が 0。経度は p の側へ寄せてから測る）。乗れば、v を入れても
+ * その錨の形は少しも変わらない。
+ */
+function exactlyOnLine(snap: AnchorSnapshot, [p, q]: readonly [VertexId, VertexId, readonly VertexId[]], v: Vertex): boolean {
+  const vp = getVertex(snap.vertices, p);
+  const vq = getVertex(snap.vertices, q);
+  if (vp === undefined || vq === undefined) return false;
+  const qLon = vp.coordinate.lon + wrapLonDeg(vq.coordinate.lon - vp.coordinate.lon);
+  const vLon = vp.coordinate.lon + wrapLonDeg(v.coordinate.lon - vp.coordinate.lon);
+  const cross =
+    (qLon - vp.coordinate.lon) * (v.coordinate.lat - vp.coordinate.lat) -
+    (vq.coordinate.lat - vp.coordinate.lat) * (vLon - vp.coordinate.lon);
+  return cross === 0;
 }
 
 /** 系列の e 番目の錨が `at` に効いているか（記録の断面）。 */
