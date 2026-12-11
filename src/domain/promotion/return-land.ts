@@ -343,6 +343,19 @@ function planSpan(
       freedLand = u.result;
     }
   }
+  // 空いた土地のうち、その年に残るほかの下位領域（とその下の面）が占める所は返さない（州どうしが重なっていた記録で、
+  // 返した土地が残る州と重なっていた。前の版との比べの 1 手）。
+  if (base !== undefined && !isMultiPolygonEmpty(freedLand) && others.length > 0) {
+    const occupied: FreedPiece[] = [];
+    const seenOthers = new Set<FeatureId>();
+    for (const o of others) landUnder(o.id, t, after, calendar, seenOthers, occupied);
+    for (const piece of occupied) {
+      const rest = subtractAcrossSeam(freedLand, piece.land, []);
+      if (rest.kind === 'rejected') return undefined;
+      freedLand = rest.kind === 'empty' ? EMPTY_MULTI_POLYGON : rest.shape;
+      if (isMultiPolygonEmpty(freedLand)) break;
+    }
+  }
   const returning = base !== undefined && !isMultiPolygonEmpty(freedLand);
   const toLeaf = others.length === 0;
   if (!toLeaf && !returning) return undefined;

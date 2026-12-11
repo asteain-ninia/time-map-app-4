@@ -477,4 +477,44 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(anchorYears(after, dd)).toEqual([1100, 1150]);
     expect(complaints(after)).toEqual([]);
   });
+
+  it('居なくなった州の土地のうち、その年に残るほかの州が占める所（州どうしが重なっていた記録）は国へ返さない', () => {
+    // 記録を手で組む: 1000 年に面 P、1200 年から P は州 X・Y と直轄領を束ねる。X と Y は [15,20]² で重なっている。
+    const p = leafTile('P', 0, 0, 40, 40);
+    const x = leafTile('X', 10, 10, 10, 10, 'P');
+    const yt = leafTile('Y', 15, 15, 10, 10, 'P');
+    const h1 = createVertex(asVertexId('h1'), { lon: 20, lat: 15 });
+    const h2 = createVertex(asVertexId('h2'), { lon: 15, lat: 20 });
+    const [x0, x1, , x3] = x.vertices;
+    const [, y1, y2, y3] = yt.vertices;
+    const hole = [x0!, x3!, h2, y3!, y2!, y1!, h1, x1!];
+    const dd = createLeafFeature(
+      fid('dd'),
+      createBasicAttributes('P 直轄領', 0, 1),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('r-dd'), p.vertices.map((v) => v.id)),
+        createHoleRing(asRingId('r-dd-h'), hole.map((v) => v.id), asRingId('r-dd')),
+      ]),
+      { parentId: fid('P'), directDomain: true },
+    );
+    const root = shell([
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('anc-P-1000', [p.feature], p.vertices), Y(1000), null),
+            createAnchorEntry(anchorOf('anc-P-1200', [aggregate('P', ['X', 'Y', 'dd'])], []), Y(1200), null),
+          ],
+        },
+      },
+      hist('X', 1200, [x.feature], x.vertices),
+      hist('Y', 1200, [yt.feature], yt.vertices),
+      { featureId: fid('dd'), series: { entries: [createAnchorEntry(anchorOf('anc-dd-1200', [dd], [...p.vertices, ...hole]), Y(1200), null)] } },
+    ]);
+    const after = startAt(root, 'X', 1200, 1300);
+    expect(areaAt(after, 'dd', 1250)).toBe(1500);
+    expect(String(leafAtPoint(after, Y(1250), { lon: 17, lat: 17 }))).toBe('Y');
+    expect(String(leafAtPoint(after, Y(1250), { lon: 12, lat: 12 }))).toBe('dd');
+  });
 });
