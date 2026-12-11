@@ -59,10 +59,10 @@ import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
+import { syncDirectDomainNames } from './direct-domain-names';
 import { findMidEdgeContact, stageMayComeFromMidEdge, type MidEdgeContact } from './mid-edge-contact';
 import {
   buildDirectDomainForLeaf,
-  directDomainLookOf,
   directDomainShapeKey,
   promoteFeature,
   type DirectDomainMintPorts,
@@ -466,19 +466,12 @@ export interface MaterializeOverTimeOptions {
    */
   readonly reuseExistingDirectDomain?: boolean;
   /**
-   * **新しく作る直轄領の id・名前・色**（所属変更の確定。板で上書きした名前と、提案が採番した id を運ぶ。B199）。
-   * 使い回す直轄領があればそちらが勝つ。id がプロジェクトのどこかで使われていれば、id だけ採番し直す。渡さなければ
-   * 今までどおり採番し、名前は元の面から作る。
+   * **新しく作る直轄領の id**（所属変更の確定。提案が採番した id を運ぶ。B199）。使い回す直轄領があればそちらが勝つ。
+   * id がプロジェクトのどこかで使われていれば、id だけ採番し直す。渡さなければ採番する。名前・色は運ばない: 新しく
+   * 作る区間の名前・色は、区間ごとのその年の末端から作る（`directDomainLookOf`。名前は最後に上位領域のその年の名前に
+   * 揃える。B303。`direct-domain-names.ts`）。ダイアログで付けた名前は {@link directDomainName}。
    */
   readonly directDomainTemplate?: LeafFeature;
-  /**
-   * **新しく作る直轄領の名前・色などを、区間ごとの末端ではなくこの末端から作る**（`directDomainLookOf`）。合体の
-   * 確定が、確定の年の置き場を渡す。所属変更の確定は、提案が確定の年の行き先から作った直轄領を
-   * `directDomainTemplate` に渡すので、置き場が後の年に改名・色を変えても直轄領は確定の年の名前・色のまま続く。
-   * 合体も同じにする（GPT の審査。渡さないと、後の年の区間が「<改名後の名前> 直轄領」になって所属変更と食い違った）。
-   * id は運ばない（採番する）。`directDomainTemplate` と使い回す直轄領の記録に負ける。
-   */
-  readonly directDomainLookSource?: LeafFeature;
   /**
    * **使い回す直轄領を id で名指しする**（`reuseExistingDirectDomain` より先に見る）。所属変更の確定が、編集の
    * **前から** `targetId` の直轄領だったものを渡す。確定の途中の記録から探すと、いま `targetId` の下へ移した
@@ -617,12 +610,9 @@ function materializeWithForcedSplits(
     (reusedId === undefined ? undefined : options.historiesBefore?.find((h) => h.featureId === reusedId)) ?? existing;
   const reusedRecords =
     reusedId === undefined ? [] : directDomainRecordsOf(recordSource, reusedId, targetId, calendar);
-  // 区間ごとの型。使い回すときは、その区間の直前に効いていた直轄領の記録（`recordInEffectAt`）。
-  const templateAt = (atTime: TimePoint): LeafFeature | undefined =>
-    recordInEffectAt(reusedRecords, atTime, calendar) ?? options.directDomainTemplate;
-  // 型が無い区間の名前・色などの出どころ（`directDomainLookSource`）。無ければ区間ごとの末端から作る。
-  const lookFromSource =
-    options.directDomainLookSource === undefined ? undefined : directDomainLookOf(options.directDomainLookSource);
+  // 区間ごとの型。使い回すときは、その区間の直前に効いていた直轄領の記録（`recordInEffectAt`）。無ければ区間ごとの末端
+  // から作る。
+  const templateAt = (atTime: TimePoint): LeafFeature | undefined => recordInEffectAt(reusedRecords, atTime, calendar);
   // 使い回す直轄領が名前・色などを変えた記録の始まり。新しい区間をここでも割り、その年からの名前・色を残す（作り替えの
   // 範囲の中で変えていた記録を、区間の始まりの記録で上書きして消さない。B219 の審査 3 回目の 3）。
   const reusedChangeStarts = reusedRecords
@@ -757,16 +747,17 @@ function materializeWithForcedSplits(
           }
           // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う
           // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
+          // ダイアログで付けた名前は、利用者が名前を付けた印と一緒に書く（印の無い記録の名前は、最後に上位領域のその年の
+          // 名前に揃える。B303）。
           const template = templateAt(atTime);
-          const source = template ?? lookFromSource ?? result.directDomain;
-          const attributes =
-            namedFrom !== undefined && takesGivenName(atTime)
-              ? withName(source.attributes, namedFrom.name)
-              : source.attributes;
+          const source = template ?? result.directDomain;
+          const given = namedFrom !== undefined && takesGivenName(atTime);
+          const attributes = given ? withName(source.attributes, namedFrom.name) : source.attributes;
           directDomain = createLeafFeature(ddId, attributes, source.color, result.directDomain.shape, {
             ...(template === undefined ? {} : commonOptionalOf(template)),
             parentId: targetId,
             ...(result.directDomain.directDomain === true ? { directDomain: true as const } : {}),
+            ...(given ? { directDomainNamedByUser: true as const } : {}),
           });
           newVertices = result.newVertices;
           promotedChildIds = [...childIds, ddId];
@@ -874,8 +865,10 @@ function materializeWithForcedSplits(
 
   // 直轄領に新しく採番した頂点（上位領域の辺と、はみ出した下位領域の辺の交点）を、下位領域の辺にも入れる（B324 の C-1）。
   const minted = new Set(mintedEarlier.map((v) => v.id));
+  // 直轄領の名前を上位領域のその年の名前に揃える（B303。作り方によらず同じ決まり）。
+  const synced = syncDirectDomainNames(histories, [targetId], calendar);
   return {
     kind: 'materialized',
-    project: shareDirectDomainCrossings({ ...project, histories }, ddId, minted, calendar),
+    project: shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar),
   };
 }

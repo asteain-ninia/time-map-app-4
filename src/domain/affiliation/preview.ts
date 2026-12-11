@@ -14,6 +14,7 @@
 //
 // 文言は持たない（UI 側で組む）。返すのは機械可読な ID と件数だけである。
 
+import { resolveAt } from '../anchor-series';
 import { FEATURE_KIND, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -189,7 +190,18 @@ export function reusedDirectDomainName(
 ): string | undefined {
   const history = directDomainToReuse(histories, ownerId, new Set(targetIds));
   if (history === undefined) return undefined;
-  return reusedDirectDomainRecordAt(history, ownerId, at, calendar)?.attributes.name;
+  const record = reusedDirectDomainRecordAt(history, ownerId, at, calendar);
+  if (record === undefined) return undefined;
+  // 利用者が名前を付けていない直轄領は、行き先のその年の名前に付いて行く（B303。確定の最後の `syncDirectDomainNames`
+  // と同じ決まり）。
+  if (record.directDomainNamedByUser === true) return record.attributes.name;
+  const owner = histories.find((h) => h.featureId === ownerId);
+  const ownerAt = owner === undefined ? undefined : resolveAt(owner.series, at, calendar);
+  const ownerName =
+    ownerAt?.kind === 'present'
+      ? ownerAt.entry.anchor.snapshot.features.find((f) => f.id === ownerId)?.attributes.name
+      : undefined;
+  return ownerName === undefined ? record.attributes.name : defaultDirectDomainName(ownerName);
 }
 
 /**

@@ -362,6 +362,7 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
     expect(directDomainWith({})?.id).toBe(asFeatureId('gone'));
     const avoided = directDomainWith({ avoidIds: new Set(['gone']) });
     expect(avoided?.id).toBe(asFeatureId(FIRST_DETERMINISTIC));
-    expect(avoided?.attributes.name).toBe('王領');
+    // 名前は id を採番し直さないときと同じ（型は id だけを運ぶ。名前は区間ごとの P から作る。B303）。
+    expect(avoided?.attributes.name).toBe(directDomainWith({})?.attributes.name);
   });
 });

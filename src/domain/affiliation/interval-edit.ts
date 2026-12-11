@@ -55,6 +55,7 @@ import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafP
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { scrubReferencesToVanished } from './vanished-references';
+import { syncDirectDomainNames } from '../promotion/direct-domain-names';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -1436,7 +1437,9 @@ export function editFeatureInterval(
     if (c.featureId !== featureId && !cutIds.includes(c.featureId)) cutIds.push(c.featureId);
   }
   // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
-  const settled = scrubReferencesToVanished(histories, ended.histories);
+  // 編集した地物の年ごとの名前が変わる（改名した歴史の錨を消す・開始年を動かす）ので、その直轄領の名前を付いて行かせる
+  // （B303。`promotion/direct-domain-names.ts`。利用者が名前を付けた直轄領の記録は守る）。
+  const settled = syncDirectDomainNames(scrubReferencesToVanished(histories, ended.histories), [featureId], calendar);
   // **互いを上位領域にする記録ができる編集は断る**（B346）。歴史の錨を消す・開始年を動かす・終わりを外すと、別の年に
   // 書かれた所属がその年を覆い、その上位領域がその年には編集した地物の下に居ることがある。最後の記録で見る（下位領域を
   // 元の所属へ戻した後・一緒に終わるものを切った後）。
