@@ -9,16 +9,29 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId } from '../../domain/ids';
 import {
   INCONSISTENCY,
   NEVER_EXISTS_DETAIL,
   REPAIR_OPTION,
+  checkConsistency,
   repairOptionsFor,
   type Inconsistency,
 } from '../../domain/persistence/index';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { getCalendar } from '../../domain/time/calendar';
+import { timePointYear } from '../../domain/time/time-point';
 
-import { describeInconsistencyDetail, repairOptionText } from './repair-flow';
+import {
+  REPAIR_OUTCOME,
+  applyChosenRepairs,
+  buildRepairRows,
+  defaultRepairChoices,
+  describeInconsistencyDetail,
+  repairOptionText,
+} from './repair-flow';
 import { REPAIR_DETAIL_TEXT } from './strings';
 
 const row = (detail: string): Inconsistency => ({
@@ -43,5 +56,32 @@ describe('修復の板: 上位領域にかかわる行', () => {
   it('どの年にも存在しない上位領域を指す行: 理由の文がそう言う', () => {
     expect(describeInconsistencyDetail(row('dangling-parent'))).toBe(REPAIR_DETAIL_TEXT.danglingParent);
     expect(REPAIR_DETAIL_TEXT.danglingParent).toBe('上位領域として指している地物が、どの年にも存在しません。');
+  });
+
+  it('どの年にも存在しない直轄領の行を既定のまま押すと、記録を変えずに開き、「そのまま残した」に数える', () => {
+    const CAL = getCalendar('gregorian');
+    const c = leafTile('C', 0, 0, 10, 10, 'P');
+    const d = leafTile('D', 10, 0, 10, 10, 'P', [c]);
+    if (d.feature.kind !== 'leaf') throw new Error('leaf');
+    const dd = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape, {
+      parentId: fid('P'),
+      directDomain: true,
+    });
+    const project = {
+      histories: [
+        { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P', ['C'])], []), start: timePointYear(1500), end: null }] } },
+        { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('anchor-C', [c.feature], c.vertices), start: timePointYear(1500), end: null }] } },
+        { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('anchor-D', [dd], d.vertices), start: timePointYear(1000), end: timePointYear(1400) }] } },
+      ],
+      settings: DEFAULT_SETTINGS,
+      baseMap: DEFAULT_BASEMAP,
+    };
+    const rows = buildRepairRows(checkConsistency(project, CAL), { project, calendar: CAL });
+    expect(rows.map((r) => r.inconsistency.detail)).toEqual([NEVER_EXISTS_DETAIL.DirectDomain]);
+    const applied = applyChosenRepairs(project, rows, defaultRepairChoices(rows), CAL);
+    expect(applied.outcome).toBe(REPAIR_OUTCOME.Applied);
+    if (applied.outcome !== REPAIR_OUTCOME.Applied) return;
+    expect(applied.project).toBe(project);
+    expect(applied.kept?.map((k) => k.detail)).toEqual([NEVER_EXISTS_DETAIL.DirectDomain]);
   });
 });
