@@ -4,12 +4,25 @@
 //   - ページの元 `manual/site/`: `site.json`（ページの並び）・`samples.json`（見本の一覧）・
 //     `operations.json`（操作の章の節）・`pages/*.html`（本文の断片）・`style.css`・`site.js`
 //   - 見本ごとの入力 `manual/samples/<見本の id>/page.json`（無い見本は「準備中」）
-//   - 動画 `manual/dist/videos/<名前>.webm`（`npm run e2e:manual` が書く）
+//   - 動画 `manual/dist/videos/<名前>.webm` と、その記録 `<名前>.json`（`npm run e2e:manual` が書く）。記録は
+//     手順の時刻を引くのに読むだけで、サイトへは写さない
 //   - 操作の章の静止画 `manual/dist/stills/<名前>.png`（同じく `npm run e2e:manual` が書く）
 //   - 見本の前後の .gimoza（既定は生成器が書く `manual/out/`）
-// 出すもの: `manual/dist/site/`（追跡しない）。前の中身は消してから書く。
+// 出すもの: `manual/dist/site/`（追跡しない）。隣の一時のフォルダで組み立て、最後まで通ったら前のサイトと
+// 入れ替える（途中で止まったときは、前のサイトがそのまま残る）。
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 import { z } from 'zod';
@@ -51,7 +64,28 @@ const SiteSchema = z.object({
   assets: z.array(z.string().regex(/^[a-z0-9-]+\.[a-z]+$/)),
 });
 
-const stepSchema = z.object({ at: z.string(), text: z.string().min(1) });
+/**
+ * 操作の手順の 1 つ。動画の時刻は、動画の記録（録画の土台 `e2e/__manual__/recorder.ts` が動画の横に書く
+ * `<動画の名前>.json`）の操作の名前で指す: `label` がその名前、`nth` は同じ名前が記録に 2 回以上あるときの
+ * 何回目か（1 から）。録り直すと、時刻は新しい記録から引き直される。
+ * 記録に名前の無い操作を指す手順だけは、`at` に動画の時刻（`m:ss`）を手で書く（録り直したら手で合わせる）。
+ */
+const stepSchema = z.union([
+  z.object({ label: z.string().min(1), nth: z.number().int().min(1).optional(), text: z.string().min(1) }).strict(),
+  z.object({ at: z.string(), text: z.string().min(1) }).strict(),
+]);
+type Step = z.infer<typeof stepSchema>;
+
+/** 動画の記録のうち、手順の時刻に使う分（全体の形は `e2e/__manual__/recorder.ts` の `RecordingLog`）。 */
+const RecordingLogSchema = z.object({
+  operations: z.array(z.object({ seconds: z.number().min(0), label: z.string().optional() })),
+});
+
+/** 動画の時刻（秒）が決まった手順。 */
+export interface TimedStep {
+  readonly seconds: number;
+  readonly text: string;
+}
 
 /**
  * 操作の章の節（`manual/site/operations.json`）。文は素の文字で書く（HTML は書けない）。
@@ -74,7 +108,7 @@ export const OperationsSchema = z.object({
           video: z.string().regex(/^[a-z0-9-]+$/).optional(),
           /** 動画を録らなかった理由（`video` が無いときに書く）。 */
           noVideo: z.string().min(1).optional(),
-          /** 操作の手順。`at` は動画の時刻（`m:ss`）。動画のある節だけに書く。 */
+          /** 操作の手順（時刻の指し方は `stepSchema`）。動画のある節だけに書く。 */
           steps: z.array(stepSchema).optional(),
           /** 本物の画面の静止画（`manual/dist/stills/<file>`）。 */
           still: z.object({ file: z.string().regex(/^[a-z0-9-]+\.png$/), caption: z.string().min(1) }).optional(),
@@ -124,14 +158,24 @@ export const SamplePageSchema = z.object({
   start: z.array(z.string().min(1)).min(1),
   /** 動画の名前（`manual/dist/videos/<名前>.webm`）。 */
   video: z.string().regex(/^[a-z0-9-]+$/),
-  /** 操作の手順。`at` は動画の時刻（`m:ss`）。 */
+  /** 操作の手順（時刻の指し方は `stepSchema`）。 */
   steps: z.array(stepSchema).min(1),
   /** 前後のファイル。`file` は見本のファイルの置き場からのパス。 */
   downloads: z.array(z.object({ label: z.string().min(1), file: z.string().min(1) })),
   /** ダウンロードが無いときに、その理由として出す文。 */
   downloadsNote: z.string().optional(),
-  /** 出典。URL はリンクにせず、文字のまま出す（サイトの外へのリンクを置かない）。 */
-  sources: z.array(z.object({ text: z.string().min(1), url: z.string().optional() })).min(1),
+  /**
+   * 出典。`url` はサイトの外へのリンクにする。外へのリンクを置くのはここだけで、リンクの確かめ（`links.ts`）は
+   * ここに書いた URL のほかを通さない。`text` の中に書いた URL は文字のまま出る。
+   */
+  sources: z
+    .array(
+      z.object({
+        text: z.string().min(1),
+        url: z.string().regex(/^https:\/\/[^\s"<>]+$/, 'https:// で始まる URL を書く').optional(),
+      }),
+    )
+    .min(1),
 });
 export type SamplePage = z.infer<typeof SamplePageSchema>;
 
@@ -144,13 +188,13 @@ export interface BuildInput {
   readonly siteDir: string;
   /** `manual/samples` */
   readonly samplesDir: string;
-  /** 動画の置き場（`manual/dist/videos`）。 */
+  /** 動画と、その記録（`<名前>.json`）の置き場（`manual/dist/videos`）。 */
   readonly videoDir: string;
   /** 操作の章の静止画の置き場（`manual/dist/stills`）。 */
   readonly stillDir: string;
   /** 見本の前後の .gimoza の置き場（既定は `manual/out`）。 */
   readonly sampleFilesDir: string;
-  /** 書き出し先（`manual/dist/site`）。 */
+  /** 書き出し先（`manual/dist/site`）。組み立てが最後まで通ったときだけ、中身を入れ替える。 */
   readonly outDir: string;
   readonly stamp: BuildStamp;
 }
@@ -162,6 +206,13 @@ export interface BuildResult {
   readonly pages: ReadonlyMap<string, string>;
   /** 見本の数（番号のある見本のうち、できたもの / 一覧の全部）。 */
   readonly samples: { readonly ready: number; readonly total: number };
+  /** 出典の URL（置いたページ → URL）。サイトの外へのリンクは、ここにある物だけを置く。 */
+  readonly externalLinks: ReadonlyMap<string, readonly string[]>;
+  /**
+   * 手順の数と、そのうち時刻を手で書いた（`at`）手順の数（見本・節ごと）。手で書いた時刻は、録り直しても
+   * 動画の記録から引き直されない。
+   */
+  readonly steps: { readonly total: number; readonly handTimed: ReadonlyMap<string, number> };
 }
 
 function readJson<T>(path: string, schema: z.ZodType<T>): T {
@@ -185,6 +236,42 @@ export function findSampleDir(samplesDir: string, id: string): string | null {
 
 function paragraphs(texts: readonly string[]): string {
   return texts.map((t) => `<p>${escapeHtml(t)}</p>`).join('\n');
+}
+
+/**
+ * 手順の時刻を決める。`label` の手順は、動画の記録（`logPath`）のその名前の操作を始めた時刻（秒は切り捨てる）。
+ * `at` の手順は、書いてある時刻。名前が記録に無い・何回目かが決まらない・前の手順より前の時刻になるときは、
+ * 黙って合わせずに止まる（録り直しで操作の並びが変わったのに、ページが古いままのとき）。
+ */
+function timeSteps(steps: readonly Step[], logPath: string, where: string): TimedStep[] {
+  let operations: z.infer<typeof RecordingLogSchema>['operations'] | null = null;
+  let previous = 0;
+  return steps.map((step) => {
+    let seconds: number;
+    if ('at' in step) {
+      seconds = parseClock(step.at);
+    } else {
+      if (operations === null) {
+        if (!existsSync(logPath)) throw new Error(`${where} の動画の記録がありません（手順の時刻を引く）: ${logPath}`);
+        operations = readJson(logPath, RecordingLogSchema).operations;
+      }
+      const named = operations.filter((o) => o.label === step.label);
+      if (named.length === 0) throw new Error(`${where}: 動画の記録に「${step.label}」という名前の操作がありません（${logPath}）`);
+      if (step.nth === undefined && named.length > 1) {
+        throw new Error(`${where}: 「${step.label}」という名前の操作が動画の記録に ${named.length} 回あります。何回目かを nth に書きます`);
+      }
+      const operation = named[(step.nth ?? 1) - 1];
+      if (operation === undefined) {
+        throw new Error(`${where}: 「${step.label}」という名前の操作は動画の記録に ${named.length} 回しかありません（nth ${step.nth ?? 1}）`);
+      }
+      seconds = Math.floor(operation.seconds);
+    }
+    if (seconds < previous) {
+      throw new Error(`${where}: 手順「${step.text.slice(0, 20)}…」の時刻 ${formatClock(seconds)} が、前の手順の ${formatClock(previous)} より前です`);
+    }
+    previous = seconds;
+    return { seconds, text: step.text };
+  });
 }
 
 function formatClock(seconds: number): string {
@@ -212,20 +299,25 @@ export function renderVideoFigure(src: string, recordingHref: string): string {
 }
 
 /** 操作の手順の並び。時刻のボタンを押すと、同じ節の動画（無ければページの最初の動画）をその時刻へ移す（`site.js`）。 */
-export function renderStepList(steps: readonly { at: string; text: string }[]): string {
+export function renderStepList(steps: readonly TimedStep[]): string {
   const items = steps
-    .map((s) => {
-      const sec = parseClock(s.at);
-      return `<li><button type="button" class="seek" data-seek="${sec}">${formatClock(sec)}</button><span>${escapeHtml(s.text)}</span></li>`;
-    })
+    .map(
+      (s) =>
+        `<li><button type="button" class="seek" data-seek="${s.seconds}">${formatClock(s.seconds)}</button><span>${escapeHtml(s.text)}</span></li>`,
+    )
     .join('\n');
   return `<ol class="steps">\n${items}\n</ol>`;
 }
 
 /**
  * 操作の章の本文（`{{operations}}` に差し込む。目次と節）。動画と静止画のリンクはサイトの根のページからの相対。
+ * `steps` は、動画のある節の、時刻が決まった手順（節の id → 手順）。
  */
-export function renderOperations(ops: Operations, recordingHref: string): string {
+export function renderOperations(
+  ops: Operations,
+  steps: ReadonlyMap<string, readonly TimedStep[]>,
+  recordingHref: string,
+): string {
   const toc = ops.sections.map((s) => `<li><a href="#${escapeHtml(s.id)}">${escapeHtml(s.title)}</a></li>`).join('\n');
   const sections = ops.sections
     .map((s) => {
@@ -238,7 +330,8 @@ export function renderOperations(ops: Operations, recordingHref: string): string
           `<figure class="still-box">\n<img src="stills/${escapeHtml(s.still.file)}" alt="${escapeHtml(s.still.caption)}" width="1280" height="800">\n<figcaption>${escapeHtml(s.still.caption)}</figcaption>\n</figure>`,
         );
       }
-      if (s.steps !== undefined) parts.push('<h3>操作の手順</h3>', renderStepList(s.steps));
+      const timed = steps.get(s.id);
+      if (timed !== undefined) parts.push('<h3>操作の手順</h3>', renderStepList(timed));
       if (s.notes !== undefined) parts.push('<h3>気をつけること</h3>', paragraphs(s.notes));
       parts.push('</section>');
       return parts.join('\n');
@@ -250,6 +343,7 @@ export function renderOperations(ops: Operations, recordingHref: string): string
 /** 見本 1 本のページの本文。動画とファイルのリンクはこのページ（`samples/<id>.html`）からの相対。 */
 export function renderSampleBody(
   page: SamplePage,
+  steps: readonly TimedStep[],
   downloads: readonly { label: string; href: string }[],
   recordingHref: string,
 ): string {
@@ -258,7 +352,11 @@ export function renderSampleBody(
       ? `<p>${escapeHtml(page.downloadsNote ?? 'この見本には、ダウンロードできるファイルはありません。')}</p>`
       : `<ul>\n${downloads.map((d) => `<li><a href="${escapeHtml(d.href)}" download>${escapeHtml(d.label)}</a></li>`).join('\n')}\n</ul>`;
   const sources = page.sources
-    .map((s) => `<li>${escapeHtml(s.text)}${s.url === undefined ? '' : `<br><code class="url">${escapeHtml(s.url)}</code>`}</li>`)
+    .map((s) => {
+      const link =
+        s.url === undefined ? '' : `<br><a class="url" href="${escapeHtml(s.url)}" rel="external noopener">${escapeHtml(s.url)}</a>`;
+      return `<li>${escapeHtml(s.text)}${link}</li>`;
+    })
     .join('\n');
   const names = screenNamesIn([...page.summary, ...page.start, ...page.steps.map((s) => s.text)]);
   const nameList =
@@ -278,7 +376,7 @@ ${renderVideoFigure(`../videos/${page.video}.webm`, recordingHref)}
 </section>
 <section>
 <h2>操作の手順</h2>
-${renderStepList(page.steps)}
+${renderStepList(steps)}
 </section>
 <section>
 <h2>前後のファイル</h2>
@@ -341,7 +439,45 @@ function writeInto(outDir: string, rel: string, text: string, written: string[])
   written.push(rel);
 }
 
+/**
+ * サイトを組み立てて `input.outDir` に置く。組み立ては隣の一時のフォルダ（`<outDir>.building-…`）で行い、最後まで
+ * 通ったときだけ、前のサイトと入れ替える。入力（動画・記録・静止画・見本のファイル・ページの元）が足りない・形が
+ * 違うなどで途中で止まったときは、前のサイトに触らない（一時のフォルダだけを消す）。
+ */
 export function buildSite(input: BuildInput): BuildResult {
+  mkdirSync(dirname(input.outDir), { recursive: true });
+  const building = mkdtempSync(`${input.outDir}.building-`);
+  try {
+    const result = buildInto(input, building);
+    replaceDir(building, input.outDir);
+    return result;
+  } finally {
+    rmSync(building, { recursive: true, force: true });
+  }
+}
+
+/**
+ * `to` を `from` の中身に入れ替える（`from` は無くなる）。前の `to` は、新しい物を置けてから消す。
+ * 置けなかったら前の `to` を戻す。
+ */
+function replaceDir(from: string, to: string): void {
+  if (!existsSync(to)) {
+    renameSync(from, to);
+    return;
+  }
+  const old = `${from}.old`;
+  renameSync(to, old);
+  try {
+    renameSync(from, to);
+  } catch (error) {
+    renameSync(old, to);
+    throw error;
+  }
+  rmSync(old, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+}
+
+/** サイトを `outDir`（空のフォルダ）に組み立てる。 */
+function buildInto(input: BuildInput, outDir: string): BuildResult {
   const site = readJson(join(input.siteDir, 'site.json'), SiteSchema);
   const list = readJson(join(input.siteDir, 'samples.json'), SampleListSchema);
 
@@ -353,13 +489,20 @@ export function buildSite(input: BuildInput): BuildResult {
     if (!site.pages.some((p) => p.file === site[key])) throw new Error(`site.json: ${key} の ${site[key]} が pages にありません`);
   }
 
-  rmSync(input.outDir, { recursive: true, force: true });
-  mkdirSync(input.outDir, { recursive: true });
   const written: string[] = [];
   const pages = new Map<string, string>();
+  const externalLinks = new Map<string, readonly string[]>();
+  let stepTotal = 0;
+  const handTimed = new Map<string, number>();
+  const timed = (steps: readonly Step[], video: string, where: string): TimedStep[] => {
+    stepTotal += steps.length;
+    const byHand = steps.filter((s) => 'at' in s).length;
+    if (byHand > 0) handTimed.set(where, byHand);
+    return timeSteps(steps, join(input.videoDir, `${video}.json`), where);
+  };
   // GitHub Pages の Jekyll に通させない（`_` で始まる名前を落とさない・そのまま配る）。
-  writeInto(input.outDir, '.nojekyll', '', written);
-  for (const asset of site.assets) copyInto(input.outDir, asset, join(input.siteDir, asset), written);
+  writeInto(outDir, '.nojekyll', '', written);
+  for (const asset of site.assets) copyInto(outDir, asset, join(input.siteDir, asset), written);
 
   // 見本の一覧と、できている見本のページ
   const listed = list.groups.map((g) => ({
@@ -380,19 +523,21 @@ export function buildSite(input: BuildInput): BuildResult {
   // 操作の章: 節の動画と静止画を写し、本文を `{{operations}}` に差し込む（ページはサイトの根に置く）。
   if (site.operations !== undefined) {
     const ops = readJson(join(input.siteDir, site.operations), OperationsSchema);
+    const sectionSteps = new Map<string, readonly TimedStep[]>();
     for (const s of ops.sections) {
       if (s.video !== undefined) {
         const video = join(input.videoDir, `${s.video}.webm`);
         if (!existsSync(video)) throw new Error(`操作の章の節 ${s.id} の動画がありません: ${video}`);
-        copyInto(input.outDir, `videos/${s.video}.webm`, video, written);
+        copyInto(outDir, `videos/${s.video}.webm`, video, written);
+        if (s.steps !== undefined) sectionSteps.set(s.id, timed(s.steps, s.video, `操作の章の節 ${s.id}`));
       }
       if (s.still !== undefined) {
         const still = join(input.stillDir, s.still.file);
         if (!existsSync(still)) throw new Error(`操作の章の節 ${s.id} の静止画がありません: ${still}`);
-        copyInto(input.outDir, `stills/${s.still.file}`, still, written);
+        copyInto(outDir, `stills/${s.still.file}`, still, written);
       }
     }
-    values['operations'] = renderOperations(ops, site.recordingPage);
+    values['operations'] = renderOperations(ops, sectionSteps, site.recordingPage);
   }
 
   site.pages.forEach((p, i) => {
@@ -410,7 +555,7 @@ export function buildSite(input: BuildInput): BuildResult {
       next: next === undefined ? null : { file: next.file, label: next.nav },
       stamp: input.stamp,
     });
-    writeInto(input.outDir, p.file, html, written);
+    writeInto(outDir, p.file, html, written);
     pages.set(p.file, html);
   });
 
@@ -421,12 +566,13 @@ export function buildSite(input: BuildInput): BuildResult {
     const path = `samples/${dir}.html`;
     const video = join(input.videoDir, `${page.video}.webm`);
     if (!existsSync(video)) throw new Error(`見本 ${dir} の動画がありません: ${video}`);
-    copyInto(input.outDir, `videos/${page.video}.webm`, video, written);
+    copyInto(outDir, `videos/${page.video}.webm`, video, written);
+    const steps = timed(page.steps, page.video, `見本 ${dir}`);
     const downloads = page.downloads.map((d) => {
       const from = join(input.sampleFilesDir, d.file);
       if (!existsSync(from) || !statSync(from).isFile()) throw new Error(`見本 ${dir} のファイルがありません: ${from}`);
       const rel = `files/${dir}/${basename(d.file)}`;
-      copyInto(input.outDir, rel, from, written);
+      copyInto(outDir, rel, from, written);
       return { label: d.label, href: relativeHref(path, rel) };
     });
     const html = renderLayout({
@@ -435,14 +581,21 @@ export function buildSite(input: BuildInput): BuildResult {
       path,
       nav,
       current: listPage,
-      body: renderSampleBody(page, downloads, relativeHref(path, site.recordingPage)),
+      body: renderSampleBody(page, steps, downloads, relativeHref(path, site.recordingPage)),
       prev: { file: listPage, label: '見本の一覧' },
       next: null,
       stamp: input.stamp,
     });
-    writeInto(input.outDir, path, html, written);
+    writeInto(outDir, path, html, written);
     pages.set(path, html);
+    externalLinks.set(path, page.sources.flatMap((s) => (s.url === undefined ? [] : [s.url])));
   }
 
-  return { files: written, pages, samples: { ready: numbered.filter((it) => it.dir !== null).length, total: numbered.length } };
+  return {
+    files: written,
+    pages,
+    samples: { ready: numbered.filter((it) => it.dir !== null).length, total: numbered.length },
+    externalLinks,
+    steps: { total: stepTotal, handTimed },
+  };
 }

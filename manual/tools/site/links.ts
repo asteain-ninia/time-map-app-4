@@ -5,7 +5,9 @@
 // GitHub Pages より厳しめに見る:
 //   - パスの大文字と小文字を区別する（Windows のファイルは区別しないので、名前を 1 つずつ突き合わせる）
 //   - `/time-map-app-4/` の外は 404
-//   - `http:`・`https:`・`//`・`/` で始まるリンクは、それだけで失敗（外へのリンクと根からのリンクを置かない）
+//   - `http:`・`https:`・`//`・`/` で始まるリンクは、それだけで失敗（外へのリンクと根からのリンクを置かない）。
+//     通すのは、組み立てが「このページのこの URL」と名指しした物（見本のページの出典）だけ。外の行き先は
+//     取りに行かない（書き方だけを見る）
 //   - フォルダを指すリンクも失敗（`index.html` まで書く）
 //   - `#名前` の行き先がページに無ければ失敗
 //   - どのページからも辿れないファイルがあれば失敗（置いただけで使っていないもの）
@@ -188,6 +190,8 @@ export interface LinkCheck {
   readonly stylesheets: readonly string[];
   /** 200 を確かめた行き先の数（重なりなし。ページそのものも含む）。 */
   readonly fetched: number;
+  /** 通した外へのリンクの数（名指しされた物。取りに行っていない）。 */
+  readonly external: number;
   readonly problems: readonly LinkProblem[];
 }
 
@@ -198,14 +202,21 @@ function isDocument(rel: string): boolean {
 
 /**
  * `index.html` から辿れるページとスタイルシートを全部開き、リンクと `url()` を全部確かめる。
- * `root` は配っているフォルダ（辿れないファイルを見つけるのに使う）。
+ * `root` は配っているフォルダ（辿れないファイルを見つけるのに使う）。`allowedExternal` は置いてよい外へのリンク
+ * （ページ → URL。`buildSite` の `externalLinks`）で、そのページの `href` がその URL と同じときだけ通す。
  */
-export async function checkLinks(root: string, origin: string, basePath: string = BASE_PATH): Promise<LinkCheck> {
+export async function checkLinks(
+  root: string,
+  origin: string,
+  allowedExternal: ReadonlyMap<string, readonly string[]> = new Map(),
+  basePath: string = BASE_PATH,
+): Promise<LinkCheck> {
   const base = `${origin}${basePath}`;
   const problems: LinkProblem[] = [];
   const status = new Map<string, number>();
   const texts = new Map<string, string>();
   const reached = new Set<string>(['.nojekyll']);
+  let external = 0;
 
   async function fetchRel(rel: string): Promise<number> {
     const known = status.get(rel);
@@ -231,6 +242,10 @@ export async function checkLinks(root: string, origin: string, basePath: string 
     // スタイルシートの `url()` は、ページではなくスタイルシートの置き場から辿る（下の `new URL` の基準）
     const refs = page.endsWith('.css') ? extractCssUrls(text) : extractRefs(text);
     for (const ref of refs) {
+      if (ref.attr === 'href' && allowedExternal.get(page)?.includes(ref.value) === true) {
+        external += 1;
+        continue;
+      }
       const bad = forbiddenRef(ref.value);
       if (bad !== null) {
         problems.push({ page, ref: ref.value, problem: bad });
@@ -273,6 +288,7 @@ export async function checkLinks(root: string, origin: string, basePath: string 
     pages: [...seen].filter((rel) => rel.endsWith('.html')),
     stylesheets: [...seen].filter((rel) => rel.endsWith('.css')),
     fetched: status.size,
+    external,
     problems,
   };
 }

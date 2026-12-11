@@ -269,7 +269,7 @@ button.seek {
 }
 button.seek:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
 button.seek:active { transform: translateY(1px); }
-.sources .url { font-size: 0.85em; }
+.sources .url { font-family: var(--mono); font-size: 0.85em; overflow-wrap: anywhere; }
 .names { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; padding-left: 0; }
 
 ul.toc { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; padding-left: 0; }
