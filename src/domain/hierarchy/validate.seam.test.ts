@@ -18,7 +18,8 @@ import {
   type Feature,
 } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
-import { createShape, createHoleRing, createTerritoryRing } from '../ring';
+import { createShape, createHoleRing, createTerritoryRing, type Ring } from '../ring';
+import { wrapLonDeg } from '../geo/index';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { buildForest } from './forest';
 import {
@@ -187,5 +188,96 @@ describe('U08 階層検証 — 世界シーム整列 (root cause A 横展開)', 
     ];
     expect(areasEqualWithinTolerance(a, b)).toBe(true);
     expect(areasEqualWithinTolerance(a, disjoint)).toBe(false);
+  });
+});
+
+// --- 一周する形（和を ±360 度の写しで作る経路） ----------------------------------------
+//
+// 下位領域の全体が経度を一周する集約地物は、和を ±360 度の写しを並べて作る（`commonLonFrame` が一周と答える形）。
+// その経路でも和が作れ、囲まれた所（升の抜け）があっても何も言わないことを見る。
+
+/** 連続の経度で書いた四角。辺は 30 度ごとに点を打つ（1 辺が 180 度を超えない）。 */
+function strip(w: number, s: number, e: number, n: number): WorldCoordinate[] {
+  const steps = Math.max(1, Math.ceil((e - w) / 30));
+  const at = (i: number): number => w + ((e - w) * i) / steps;
+  const out: WorldCoordinate[] = [];
+  for (let i = 0; i < steps; i += 1) out.push(createCoordinate(at(i), s));
+  out.push(createCoordinate(e, s), createCoordinate(e, n));
+  for (let i = steps - 1; i > 0; i -= 1) out.push(createCoordinate(at(i), n));
+  out.push(createCoordinate(w, n));
+  return out;
+}
+
+interface WrapChild {
+  readonly id: string;
+  readonly outer: readonly WorldCoordinate[];
+  readonly hole?: readonly WorldCoordinate[];
+}
+
+/** 下位領域を並びの順に `AGG` の下へ置いて調べる。経度は保存の範囲（-180〜180）へ畳む。 */
+function checkWrapped(children: readonly WrapChild[]) {
+  const vertices: Vertex[] = [];
+  let n = 0;
+  const mint = (ring: readonly WorldCoordinate[]) =>
+    ring.map((q) => {
+      const v = createVertex(asVertexId(`w${String((n += 1))}`), createCoordinate(wrapLonDeg(q.lon), q.lat));
+      vertices.push(v);
+      return v.id;
+    });
+  const features: Feature[] = children.map((k) => {
+    const outerId = asRingId(`${k.id}-o`);
+    const rings: Ring[] = [createTerritoryRing(outerId, mint(k.outer))];
+    if (k.hole !== undefined) rings.push(createHoleRing(asRingId(`${k.id}-h`), mint(k.hole), outerId));
+    return createLeafFeature(asFeatureId(k.id), createBasicAttributes(k.id, 0, 1), COLOR, createShape(rings), {
+      parentId: asFeatureId('AGG'),
+    });
+  });
+  features.push(aggFeature('AGG', children.map((k) => k.id)));
+  return checkAggregateShapes(buildForest(features), createVertexStore(vertices));
+}
+
+/** 極の冠を `cols` 列 × 緯度 3 段の升に切る（`omit` 列の中段を抜く）。 */
+function cap(cols: number, omit?: number): WrapChild[] {
+  const bands = [-90, -82, -74, -66];
+  const w = 360 / cols;
+  const out: WrapChild[] = [];
+  for (let col = 0; col < cols; col += 1) {
+    for (let row = 0; row < 3; row += 1) {
+      if (omit === col && row === 1) continue;
+      const x0 = -170 + col * w;
+      out.push({ id: `p${String(col)}-${String(row)}`, outer: strip(x0, bands[row]!, x0 + w, bands[row + 1]!) });
+    }
+  }
+  return out;
+}
+
+/** 緯度 0〜30 の、経度を一周する帯を 10 度の升に切る（`omit` 列の中段を抜く）。 */
+function band(omit?: number): WrapChild[] {
+  const out: WrapChild[] = [];
+  for (let col = 0; col < 36; col += 1) {
+    for (let row = 0; row < 3; row += 1) {
+      if (omit === col && row === 1) continue;
+      const w = -60 + col * 10;
+      out.push({ id: `b${String(col)}-${String(row)}`, outer: [createCoordinate(w, row * 10), createCoordinate(w + 10, row * 10), createCoordinate(w + 10, row * 10 + 10), createCoordinate(w, row * 10 + 10)] });
+    }
+  }
+  return out;
+}
+
+describe('U08 階層検証 — 下位領域の全体が経度を一周する集約地物', () => {
+  it('極を覆う升目・1 枚で一周する面・一周する帯は、升が抜けて囲まれた所があっても、並びによらず何も言わない', () => {
+    const antarctica: WrapChild = { id: 'ant', outer: strip(-180, -90, 180, -65), hole: strip(170, -80, 178, -72) };
+    const scenes: WrapChild[][] = [
+      cap(6),
+      cap(6, 2),
+      [antarctica],
+      [antarctica, { id: 'x', outer: [createCoordinate(0, 0), createCoordinate(10, 0), createCoordinate(10, 10), createCoordinate(0, 10)] }],
+      band(),
+      band(18),
+    ];
+    for (const scene of scenes) {
+      expect(checkWrapped(scene)).toEqual([]);
+      expect(checkWrapped([...scene].reverse())).toEqual([]);
+    }
   });
 });

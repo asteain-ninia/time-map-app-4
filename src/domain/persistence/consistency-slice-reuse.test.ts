@@ -60,8 +60,7 @@ vi.mock('../hierarchy/validate', async (importOriginal) => {
   return {
     ...real,
     checkAggregateShapes: (...args: Parameters<typeof real.checkAggregateShapes>) => {
-      const only = args[2];
-      calls.aggregate.push(only === undefined ? 'all' : [...only].map(String).sort());
+      calls.aggregate.push('all');
       return real.checkAggregateShapes(...args);
     },
   };

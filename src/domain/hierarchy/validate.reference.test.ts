@@ -299,9 +299,9 @@ describe('前の検査の結果を使い回しても、全部を調べ直した�
       const s = randomScene(seed % 3 === 0 ? seed : seed - (seed % 3));
       const forest = buildForest(s.features);
       const before = memo.hits;
-      expect(dump(checkAggregateShapes(forest, s.store, undefined, memo))).toBe(dump(naiveCheck(forest, s.store)));
+      expect(dump(checkAggregateShapes(forest, s.store, memo))).toBe(dump(naiveCheck(forest, s.store)));
       // 同じ場面をそのまま（同じオブジェクトで）もう 1 度: 覚えから答える。
-      expect(dump(checkAggregateShapes(forest, s.store, undefined, memo))).toBe(dump(naiveCheck(forest, s.store)));
+      expect(dump(checkAggregateShapes(forest, s.store, memo))).toBe(dump(naiveCheck(forest, s.store)));
       hits += memo.hits - before;
     }
     expect(hits).toBeGreaterThan(100);
@@ -321,14 +321,14 @@ describe('前の検査の結果を使い回しても、全部を調べ直した�
     const first = createVertexStore([...full.store.byId.values()].filter((v) => v.id !== asVertexId('s-o0')));
     const memo = createAggregateShapeMemo();
     const forest = buildForest(full.features);
-    expect(checkAggregateShapes(forest, first, undefined, memo).map((v) => v.featureIds[0])).toEqual([
+    expect(checkAggregateShapes(forest, first, memo).map((v) => v.featureIds[0])).toEqual([
       asFeatureId('right'),
     ]);
     expect(memo.hits).toBe(0);
     // 同じ地物のまま、頂点の揃った表。
     const second = full.store;
-    expect(dump(checkAggregateShapes(forest, second, undefined, memo))).toBe(dump(naiveCheck(forest, second)));
-    expect(checkAggregateShapes(forest, second, undefined, memo)).toEqual([]);
+    expect(dump(checkAggregateShapes(forest, second, memo))).toBe(dump(naiveCheck(forest, second)));
+    expect(checkAggregateShapes(forest, second, memo)).toEqual([]);
     // 1 回目の呼び出しでは left だけが覚えから、2 回目は両方が覚えから答える。
     expect(memo.hits).toBe(3);
   });

@@ -299,15 +299,12 @@ export function checkChildParentAgreement(forest: Forest): HierarchyViolation[] 
  * 下位領域が 1 つも居ない集約地物はここでは見ない（{@link checkAggregateChildCounts}）。輪になった地物は飛ばす
  * （{@link checkCycles} が言う）。
  *
- * `onlyFor` を渡すと、その集合にある集約地物だけを調べる（ほかは何も返さない）。
- *
  * `memo` を渡すと、同じ覚えを渡した前の呼び出しと、下位領域の下の木の面が同じ集約地物は、和を作り直さずに前の判定を
  * 返す（{@link createAggregateShapeMemo}）。調べる範囲も、返す違反と順序も変わらない。
  */
 export function checkAggregateShapes(
   forest: Forest,
   store: VertexStore,
-  onlyFor?: ReadonlySet<FeatureId>,
   memo?: AggregateShapeMemo,
 ): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
@@ -315,7 +312,6 @@ export function checkAggregateShapes(
   // 下の木を解決し直す。森と頂点表はこの間変わらないので、覚えた面は正しい。
   const areaCache = new Map<FeatureId, ShapeResolution>();
   for (const id of forest.orderedIds) {
-    if (onlyFor !== undefined && !onlyFor.has(id)) continue;
     const childIds = directChildIds(forest, id);
     if (childIds.length === 0) continue; // not an aggregate (by result state).
     if (walkToRoot(forest, id).cyclic) continue; // cycle handled elsewhere.
@@ -623,7 +619,7 @@ export function validateHierarchy(
   }
   if (options.vertexStore !== undefined) {
     violations.push(
-      ...checkAggregateShapes(forest, options.vertexStore, undefined, options.aggregateShapeMemo),
+      ...checkAggregateShapes(forest, options.vertexStore, options.aggregateShapeMemo),
     );
   }
 

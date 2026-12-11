@@ -1076,7 +1076,7 @@ function checkTimeSlice(
  * いる錨の地物を並べる）・**同じ判定**（`detectTreeTopology`・`detectShapePreservation`）で
  * 回す。保存の直前の検査（`pre-save.ts`）が「その錨の区間で親が居るか」「その年に集約地物の
  * 子が居るか」を読み込みと食い違わずに見るための口（増分 7 の手直し 2 回目 / GPT #4・B67）。
- * 形の検査（重なり・隙間）は重いので回さない。純粋。
+ * 形の検査（重なり）は重いので回さない。純粋。
  */
 export function checkHierarchyOverTime(
   histories: readonly FeatureHistory[],
