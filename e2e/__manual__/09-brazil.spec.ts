@@ -26,7 +26,7 @@
 //         （北が元のまま）→ 1988 年へ、ゴイアスを分割してトカンチンスを作る（南が元のまま）→ 全体へ戻り、
 //         1950 年と 1988 年を見比べる → ファイル → 名前を付けて保存。
 //   検査（録画の後）: 保存したファイルを読み直し、地物 7 つ、首都の点の 1950 年と 1960 年の位置、連邦直轄区と
-//         ゴイアスの穴が同じ位置の輪（いまの穴あけは頂点を共有させない。B281）、2 本の切り口を両側の片が共有し、
+//         ゴイアスの穴が同じ頂点の輪（穴あけは穴の縁を共有頂点にする）、2 本の切り口を両側の片が共有し、
 //         端が三つの州の境の点のそば、1950 年は始まりのファイルと同じ、データ整合性チェックの食い違いが 0。
 
 import { dirname, join, resolve } from 'node:path';
@@ -49,6 +49,7 @@ import { recordScenario } from './recorder';
 import {
   anchorSpans,
   childIdsAtYear,
+  expectDrilledHoleShared,
   expectSampleFileClean,
   featureAtYear,
   featuresAtYear,
@@ -283,8 +284,8 @@ recordScenario(SAMPLE_ID, {
     const df = byName(CAPITAL_MOVED, NEW_FEATURES.federalDistrict.name);
     const ms = byName(MS_SPLIT, NEW_FEATURES.matoGrossoDoSul.name);
     const to = byName(TO_SPLIT, NEW_FEATURES.tocantins.name);
-    // データ整合性チェックの食い違い 0 ほか。穴あけの継ぎ目は頂点を共有しない（B281）ので、その分だけ除く。
-    expectSampleFileClean(report, [{ year: CAPITAL_MOVED, sourceId: GOIAS, newId: String(df.id), vertexCount: DF_RING.points.length }]);
+    // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
+    expectSampleFileClean(report);
     // 新しい地物の始まりの年・種別・上位領域。
     for (const [f, year, value] of [
       [df, CAPITAL_MOVED, NEW_FEATURES.federalDistrict],
@@ -304,14 +305,13 @@ recordScenario(SAMPLE_ID, {
     };
     expect(Math.hypot(capitalAt(START).lon - RIO.lon, capitalAt(START).lat - RIO.lat), "リオデジャネイロからのずれ（度）").toBeLessThan(1e-5);
     expect(Math.hypot(capitalAt(CAPITAL_MOVED).lon - BRASILIA.lon, capitalAt(CAPITAL_MOVED).lat - BRASILIA.lat), 'ブラジリアからのずれ（度）').toBeLessThan(0.1);
-    // 連邦直轄区: 打った点の輪。ゴイアスの 1960 年の錨に、同じ位置の穴がある（頂点は共有しない。B281）。
+    // 連邦直轄区: 打った点の輪。ゴイアスの 1960 年の錨と 1988 年の分割の後の南の片に、連邦直轄区の外周と同じ頂点の穴がある。
+    for (const year of [CAPITAL_MOVED, TO_SPLIT]) {
+      expect(expectDrilledHoleShared(saved, year, GOIAS, String(df.id)), `${yearText(year)}の穴の頂点`).toBe(DF_RING.points.length);
+    }
     const dfRing = ringsAt(saved, CAPITAL_MOVED, df, RING_KIND.Territory);
     expect(dfRing).toHaveLength(1);
     expect(dfRing[0]).toHaveLength(DF_RING.points.length);
-    const key = (p: LonLat): string => `${p[0].toFixed(9)},${p[1].toFixed(9)}`;
-    const holes = ringsAt(saved, CAPITAL_MOVED, featureAtYear(saved, CAPITAL_MOVED, GOIAS), RING_KIND.Hole);
-    expect(holes).toHaveLength(1);
-    expect(holes[0]!.map(key).sort(), 'ゴイアスの穴と連邦直轄区が同じ位置').toEqual(dfRing[0]!.map(key).sort());
     const dfDeviation = Math.max(
       maxDeviationM(CLICKS.federalDistrict.points, dfRing[0]!, true),
       maxDeviationM(dfRing[0]!, CLICKS.federalDistrict.points, true),

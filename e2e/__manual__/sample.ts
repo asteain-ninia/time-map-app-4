@@ -6,7 +6,8 @@
 //     （`npm run manual:sample` と同じ生成器を `--out` で一時の置き場へ向ける）。`manual/out/` の古い
 //     ファイルを使わないので、下絵や `sample.json` を替えた後も、録り直しはビルドと録画の 1 行で済む。
 //   - 検査: `readSavedSample(files)` で保存したファイルを読み、`expectSampleFileClean` でアプリが開くときと
-//     同じ順の検査（データ整合性チェックの食い違い 0 ほか）を通す。年ごとの姿は `featuresAtYear`・
+//     同じ順の検査（データ整合性チェックの食い違い 0 ほか）を通す。穴あけをした見本は `expectDrilledHoleShared` で、
+//     穴と新しい地物の外周が同じ頂点を引くことを見る。年ごとの姿は `featuresAtYear`・
 //     `topLevelIdsAtYear`・`childIdsAtYear` で読み、変わっていないはずの年は `yearDigest` を始まりのファイルと
 //     比べる。
 //   - 書き出し: `publish: (files) => publishSampleFiles(files, id)` で、通った回だけ、その回の始まりの
@@ -21,14 +22,14 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, type Page } from '@playwright/test';
 
-import type { Feature } from '../../src/domain/feature';
+import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { effectiveParentId } from '../../src/domain/hierarchy/effective-parent';
-import type { FeatureId } from '../../src/domain/ids';
+import type { FeatureId, VertexId } from '../../src/domain/ids';
 import { manifestToProject, type DomainProject } from '../../src/domain/persistence/index';
+import { RING_KIND } from '../../src/domain/ring';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { loadTmapBytes } from '../../src/shell/io/load';
 import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
-import { TOPOLOGY_PROBLEM } from '../../manual/tools/topology';
 import { verifySampleBytes, type VerifyReport } from '../../manual/tools/verify';
 import { jumpToYear, loadProject, worldToClient, type WorldPos } from '../helpers';
 
@@ -217,45 +218,34 @@ export function readSavedSample(files: ScenarioFiles, sampleId: string): SavedSa
 }
 
 /**
- * 穴あけで、穴と新しい地物の境が頂点を共有しない（B281。`src/domain/drill/proposal.ts`）ために、生成器の形の検査が
- * 言う「同じ座標に別の id の頂点」。{@link expectSampleFileClean} の `drilled` に、穴あけした年と、元の面・新しい
- * 地物の id と、打った点の数を渡すと、その年から後の錨の年ごとに、この組のこの数だけを除いて検査する（ほかの形の
- * 問題は今までどおり落とす）。B281 が直ったら、渡さなくてよくなる（渡したままだと数が合わずに落ちて気づける）。
- */
-export interface DrilledPair {
-  readonly year: number;
-  readonly sourceId: string;
-  readonly newId: string;
-  /** 穴の頂点の数（同じ座標の組がこの数だけ出る）。 */
-  readonly vertexCount: number;
-}
-
-/**
  * 保存したファイルを、アプリが開くときと同じ順の検査に通す（`manual/tools/verify.ts`）。
  * データ整合性チェックの食い違い 0・開くときの揃え直し 0・持ち主でない記録 0・生成器の形の検査 0・下絵が関門を通る。
- * 穴あけをした見本は `drilled` を渡す（{@link DrilledPair}）。
+ * 形の検査は「同じ座標に別の id の頂点」も言うので、穴あけの穴の縁と新しい地物の外周が同じ頂点を引くことも、ここで見る。
  */
-export function expectSampleFileClean(report: VerifyReport, drilled: readonly DrilledPair[] = []): void {
+export function expectSampleFileClean(report: VerifyReport): void {
   expect(report.loadError, '読み込み').toBeUndefined();
   expect(report.inconsistencies, 'データ整合性チェックの食い違い').toEqual([]);
   expect(report.autoRealigned, '開くときの揃え直し').toBe(0);
   expect(report.recordsOutsideOwnSeries, '歴史の錨に載った持ち主でない地物').toBe(0);
-  const isDrillSeam = (d: DrilledPair) => (p: VerifyReport['topology'][number]) =>
-    p.kind === TOPOLOGY_PROBLEM.SameCoordinateDifferentId &&
-    p.year >= d.year &&
-    [...p.featureIds].sort().join(' ') === [d.sourceId, d.newId].sort().join(' ');
-  for (const d of drilled) {
-    // 形の検査は錨の始まりの年ごとに見るので、穴あけの年とその後の錨の年に、同じ数ずつ出る。
-    const byYear = new Map<number, number>();
-    for (const p of report.topology.filter(isDrillSeam(d))) byYear.set(p.year, (byYear.get(p.year) ?? 0) + 1);
-    expect(byYear.get(d.year), `穴あけの継ぎ目（${d.sourceId} と ${d.newId}。B281）`).toBe(d.vertexCount);
-    for (const [year, n] of byYear) expect(n, `${String(year)} 年の穴あけの継ぎ目の数`).toBe(d.vertexCount);
-  }
-  expect(
-    report.topology.filter((p) => !drilled.some((d) => isDrillSeam(d)(p))),
-    '形の検査',
-  ).toEqual([]);
+  expect(report.topology, '形の検査').toEqual([]);
   expect(report.basemap, '下絵').toBe('ok');
+}
+
+/**
+ * 穴あけの検査: 元の面のその年の穴が 1 つで、新しい地物の外周（1 本）と同じ頂点 id の輪であること（穴あけは穴の縁を
+ * 共有頂点にする。B281）。共有する頂点の数（= 新しい地物の外周の頂点の数）を返す。
+ */
+export function expectDrilledHoleShared(project: DomainProject, year: number, sourceId: string, newId: string): number {
+  const source = featureAtYear(project, year, sourceId);
+  const created = featureAtYear(project, year, newId);
+  if (source.kind !== FEATURE_KIND.Leaf || created.kind !== FEATURE_KIND.Leaf) throw new Error(`${sourceId} か ${newId} が面ではない`);
+  const holes = source.shape.rings.filter((r) => r.kind === RING_KIND.Hole);
+  const outer = created.shape.rings.filter((r) => r.kind === RING_KIND.Territory);
+  expect(holes, `${String(year)} 年の ${sourceId} の穴`).toHaveLength(1);
+  expect(outer, `${String(year)} 年の ${newId} の外周`).toHaveLength(1);
+  const sorted = (ids: readonly VertexId[]) => ids.map(String).sort();
+  expect(sorted(holes[0]!.vertexIds), `${sourceId} の穴と ${newId} の外周が同じ頂点を引く`).toEqual(sorted(outer[0]!.vertexIds));
+  return outer[0]!.vertexIds.length;
 }
 
 /** その年に居る地物（アプリの地図と一覧が使うのと同じ引き方）。 */
