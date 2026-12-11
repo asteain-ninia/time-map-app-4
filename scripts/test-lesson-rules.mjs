@@ -227,8 +227,6 @@ export const RECORD_PRESENCE_READ_FILES = {
   'src/domain/editing/apply-proposal.ts': '合体（結合）の結果地物に写す終わり（記録の終わりを写す。段 Q2-9 で見直す）',
   'src/domain/editing/settle-after-add.ts': '直轄領を削る年の境目（新しい面の記録が効く区間。書く側）',
   'src/domain/merge/later-anchors.ts': '合体（結合）のダイアログの、結合で消える地物の後の年の錨（記録の区間。段 Q2-9 で見直す）',
-  'src/domain/persistence/repair.ts':
-    '読み込みの修復が記録を切る区間（上位領域が存在しない年の直轄領・一度も下位領域を持たない集約地物。段 Q2-3 で修復ごと見直す）',
 };
 
 /**

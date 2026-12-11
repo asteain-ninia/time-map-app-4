@@ -20,8 +20,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   checkConsistency,
   distinctAnchorTimes,
-  HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
   INCONSISTENCY,
+  NEVER_EXISTS_DETAIL,
   type Inconsistency,
 } from './consistency';
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
@@ -272,14 +272,16 @@ const worldArb: fc.Arbitrary<World> = fc.record({
 const describeInc = (i: Inconsistency): string =>
   JSON.stringify([i.kind, i.featureIds, i.featureNames, i.atTime ?? null, i.detail ?? null]);
 
+const NEVER_EXISTS_DETAILS: ReadonlySet<string> = new Set(Object.values(NEVER_EXISTS_DETAIL));
+
 /**
- * 断面だけでは決まらない指摘か。上位領域がその断面に居ないとき、言うかどうか（どの年にも存在しない・直轄領）は
- * 全部の年の記録で決まる（B191）。切り出した断面では別の年が見えないので、比べる相手から外す（使い回すのは
- * 幾何の検査だけで、階層の検査は断面ごとに毎回回している）。
+ * 断面だけでは決まらない指摘か。上位領域がその断面に居ないとき、言うかどうか（どの年にも存在しない）は全部の年の
+ * 記録で決まる（B191）。どの年にも存在しない記録（問 2 の段 Q2-3）も全部の年で決まる。切り出した断面では別の年が
+ * 見えないので、比べる相手から外す（使い回すのは幾何の検査だけで、階層の検査は断面ごとに毎回回している）。
  */
 const dependsOnOtherYears = (i: Inconsistency): boolean =>
-  i.kind === INCONSISTENCY.TreeTopology &&
-  (i.detail === HIERARCHY_VIOLATION.DanglingParent || i.detail === HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT);
+  (i.kind === INCONSISTENCY.TreeTopology && i.detail === HIERARCHY_VIOLATION.DanglingParent) ||
+  NEVER_EXISTS_DETAILS.has(i.detail ?? '');
 
 /**
  * 時刻 `t` の断面だけを切り出したプロジェクト。各履歴のその時刻に効いている錨を、`t` から

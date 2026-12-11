@@ -17,6 +17,7 @@ import { withName } from '../attributes';
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../deletion/fixtures';
 import { defaultDirectDomainName } from '../promotion/direct-domain';
 import { createLeafFeature, isTopLevelByUser, withChosenParentId, withParentId, type Feature } from '../feature';
+import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { checkConsistency } from '../persistence/consistency';
@@ -969,8 +970,11 @@ function anchorStartingAt(histories: readonly FeatureHistory[], id: string, year
   return entry.anchor.id;
 }
 
+/** 上位領域の記録が居ない年に、直轄領の記録が残っている年（今の存続期間の編集は切る。段 Q2-6 まで）。 */
 function directDomainIssues(histories: readonly FeatureHistory[]): string[] {
-  return treeIssues(histories).filter((s) => s.startsWith('direct-domain-parent-absent'));
+  return recordsLeftWithoutExistence(histories, calendar)
+    .filter((r) => r.detail === 'direct-domain-parent-absent')
+    .map((r) => `${r.detail}@${String(r.year)}:${r.featureId}`);
 }
 
 describe('editFeatureInterval — 形を無くした年の記録が覆う年に、直轄領を残さない（B353）', () => {
@@ -1195,7 +1199,7 @@ describe('editFeatureInterval — 集約地物が再び載る年に、切った�
       parentId: fid('B'),
       directDomain: true,
     });
-    // B は 3000 年から形を無くした記録。A は 3000 年から最上位。直轄領 D は 3000 年より後も残っている（読み込みの検査が言う形）。
+    // B は 3000 年から形を無くした記録。A は 3000 年から最上位。直轄領 D の記録は 3000 年より後も残っている（その年は存在しない）。
     const base: readonly FeatureHistory[] = [
       {
         featureId: fid('B'),

@@ -204,7 +204,6 @@ describe('B346: 歴史の錨の削除・開始年の移動で、地物が互い�
 
   it.each([
     ['F の 1500 年の歴史の錨を削除する', (r: DomainRoot) => buildDeleteAnchorIntent(fid('F'), anchorIdOf(r, 'F', 1500))],
-    ['B の 1500 年の歴史の錨を削除する', (r: DomainRoot) => buildDeleteAnchorIntent(fid('B'), anchorIdOf(r, 'B', 1500))],
     ['F の 1500 年の歴史の錨の開始年を 1000 年へ動かす', (r: DomainRoot) => buildChangeStartIntent(fid('F'), anchorIdOf(r, 'F', 1500), Y(1000))],
     ['F を 2000 年に終わったことにする', (r: DomainRoot) => buildEndHereIntent(fid('F'), anchorIdOf(r, 'F', 1500), Y(2000))],
     ['F の 1500 年の歴史の錨に 2000 年の終わりを打つ', (r: DomainRoot) => buildSetEndIntent(fid('F'), anchorIdOf(r, 'F', 1500), Y(2000))],
@@ -213,6 +212,12 @@ describe('B346: 歴史の錨の削除・開始年の移動で、地物が互い�
     const tried = tryInterval(root, intentOf(root));
     expect(tried.outcome).toBe('committed');
     expect(cyclesOf(tried.root)).toEqual([]);
+  });
+
+  it('B の 1500 年の歴史の錨を削除しても輪にはならない。その年の B を集約地物 ＋ 直轄領に戻すと記録が変わらないので、そのことで断る（問 2 の段 Q2-12a）', () => {
+    const root = swapped();
+    const tried = tryInterval(root, buildDeleteAnchorIntent(fid('B'), anchorIdOf(root, 'B', 1500)));
+    expect(tried.outcome === 'refused' ? tried.reason.code : tried.outcome).toBe('deleteChangesNothing');
   });
 
   it('ほかの理由で断る編集（B の 2500 年の歴史の錨を削除する）は、その理由のまま断る', () => {

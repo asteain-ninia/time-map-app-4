@@ -1291,7 +1291,8 @@ export function corruptRingHierarchy(
 // auto-repair routines that Sections 2 & 4 never drove a single time:
 //
 //   (h) ShapePreservation / leaf-empty-shape   → DropShapeRoleFeature
-//   (i) ShapePreservation / aggregate-no-children → DropShapeRoleFeature
+//   (i) ShapePreservation / aggregate-never-exists → KeepEmptyAggregate only (所有者の裁定 2026-11-03:
+//       どの年にも下位領域の無い集約地物は除外しない。修復で消えないので、繰り返しの修復はこの行だけを残して止まる)
 //   (j) TreeTopology / child-parent-mismatch    → ReconcileChildIds (the FIRST,
 //       NON-destructive option — rebuild childIds from the parentId source of
 //       truth — which NO prior corruption ever selected: every earlier topology
@@ -1318,7 +1319,7 @@ export const SEED3 = 26003;
 
 export type Corruption3Tag =
   | 'leaf-empty-shape'
-  | 'aggregate-no-children'
+  | 'aggregate-never-exists'
   | 'child-parent-mismatch'
   | 'terminal-overlap';
 
@@ -1369,32 +1370,44 @@ export function corrupt3(
         expectKind: INCONSISTENCY.ShapePreservation,
       };
     }
-    case 'aggregate-no-children': {
-      // Find an aggregate history and STRIP its childIds to [] (and detach the real
-      // children to top-level so they are not orphaned by a dangling parentId) → a
-      // declared-aggregate with no children (形状保持規則違反 / aggregate-no-children).
+    case 'aggregate-never-exists': {
+      // Find an aggregate and, in EVERY entry of EVERY history, STRIP its childIds to []
+      // and detach the real children to top-level (so they are not orphaned by a dangling
+      // parentId) → a declared aggregate with no children in ANY year (どの年にも存在しない
+      // 集約地物。年ごとの「下位領域の居ない年」は、その年に存在しないだけなので言わない。問 2 の段 Q2-3).
       let targetAgg: string | null = null;
       for (let i = 0; i < histories.length; i += 1) {
-        const feats = histories[i]!.series.entries[0]!.anchor.snapshot.features;
-        const agg = feats.find((f) => f.kind === 'aggregate');
+        const agg = histories[i]!.series.entries[0]!.anchor.snapshot.features.find((f) => f.kind === 'aggregate');
         if (agg !== undefined) {
           targetAgg = agg.id as string;
-          // Strip childIds AND clear the children's parentId in THIS history.
-          mapFirstEntryFeatures(histories, i, (features) =>
-            features.map((f) => {
-              if (f.id === agg.id && f.kind === 'aggregate') {
-                return withAggregateChildIds(f, []);
-              }
-              if (f.parentId !== undefined && (f.parentId as string) === (agg.id as string)) {
-                return withParentId(f, undefined);
-              }
-              return f;
-            }),
-          );
           break;
         }
       }
       if (targetAgg === null) return null;
+      const aggId = targetAgg;
+      for (let i = 0; i < histories.length; i += 1) {
+        const h = histories[i]!;
+        histories[i] = {
+          featureId: h.featureId,
+          series: {
+            entries: h.series.entries.map((e) => ({
+              anchor: createAnchor(
+                e.anchor.id,
+                createAnchorSnapshot(
+                  e.anchor.snapshot.features.map((f) => {
+                    if ((f.id as string) === aggId && f.kind === 'aggregate') return withAggregateChildIds(f, []);
+                    if (f.parentId !== undefined && (f.parentId as string) === aggId) return withParentId(f, undefined);
+                    return f;
+                  }),
+                  e.anchor.snapshot.vertices,
+                ),
+              ),
+              start: e.start,
+              end: e.end,
+            })),
+          },
+        };
+      }
       return {
         project: { ...project, histories },
         expectKind: INCONSISTENCY.ShapePreservation,
@@ -1490,7 +1503,7 @@ export function corrupt3(
 
 export const corruption3Arb: fc.Arbitrary<Corruption3Tag> = fc.constantFrom(
   'leaf-empty-shape',
-  'aggregate-no-children',
+  'aggregate-never-exists',
   'child-parent-mismatch',
   'terminal-overlap',
 );

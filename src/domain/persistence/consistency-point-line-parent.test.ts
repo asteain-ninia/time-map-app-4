@@ -17,7 +17,7 @@ import {
   repairOptionsFor,
   type DomainProject,
 } from './index';
-import { checkHierarchyOverTime } from './consistency';
+import { checkHierarchyOverTime, NEVER_EXISTS_DETAIL } from './consistency';
 import {
   CAL,
   DEFAULT_BASEMAP,
@@ -137,6 +137,6 @@ describe('読み込みの検査: 点情報・線情報を上位領域にして�
     expect(featureAt(repaired.project, 'prov', 100)?.parentId).toBeUndefined();
     expect(featureAt(repaired.project, 'prov', 0)?.parentId).toBeUndefined(); // 正しかった 0 年の所属も外れる
     expect(repaired.resolved).toBe(false);
-    expect(repaired.remaining.inconsistencies.map((i) => i.detail)).toEqual(['aggregate-no-children']);
+    expect(repaired.remaining.inconsistencies.map((i) => i.detail)).toEqual([NEVER_EXISTS_DETAIL.Aggregate]);
   });
 });
