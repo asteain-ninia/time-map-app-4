@@ -24,6 +24,7 @@ import {
   type ProcessResult,
 } from '../../domain/consistency/index';
 import type { Feature } from '../../domain/feature';
+import { absentAggregates } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
@@ -59,10 +60,10 @@ import { MERGE_STRINGS } from './strings';
 export type ResolveFeatures = () => readonly Feature[];
 
 /**
- * その年に存在しない集約地物（記録はあるが下位領域が居ない。host live-lookup `absentAggregatesAt`）。`ResolveFeatures`
- * には出ないが、結果地物の置き場の候補には出す（問 2 の段 Q2-11a）。
+ * その年の記録の断面の地物（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に存在しない
+ * 集約地物」（記録はあるが下位領域が居ない）を含む。結果地物の置き場の候補に出すのに使う（問 2 の段 Q2-11a）。
  */
-export type ResolveAbsentAggregates = () => readonly Feature[];
+export type ResolveRecordedFeatures = () => readonly Feature[];
 
 /** Resolve the vertex store effective at the merge anchor time (host live-lookup). */
 export type ResolveVertexStore = () => VertexStore;
@@ -78,10 +79,10 @@ export type StartMergeProcess<S> = (
 export interface UseMergeToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
   /**
-   * その年に存在しない集約地物。渡すと、結果地物の置き場の候補に出て、選んだ確定が通る。渡さないホスト（単体の検査台）
-   * では、置き場は存在する地物だけ。
+   * その年の記録の断面の地物。渡すと、その年に存在しない集約地物が結果地物の置き場の候補に出て、選んだ確定が通る。
+   * 渡さないホスト（単体の検査台）では、置き場は存在する地物だけ。
    */
-  readonly resolveAbsentAggregates?: ResolveAbsentAggregates | undefined;
+  readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
   /**
@@ -228,7 +229,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   const { resolveFeatures, resolveStore, anchorTime, ids, reusableVertex, startProcess, refuseCommit } =
     options;
   const liveRevision = options.liveRevision;
-  const resolveAbsentAggregates = options.resolveAbsentAggregates;
+  const resolveRecordedFeatures = options.resolveRecordedFeatures;
   const onCommitted = options.onCommitted;
   const onConflicts = options.onConflicts;
   const onCancelled = options.onCancelled;
@@ -313,8 +314,13 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   // / propertyInheritCandidates). Empty otherwise so the dialog binds nothing while selecting.
   const parentCandidates = useMemo<readonly MergeParentCandidate[]>(() => {
     if (flow !== MERGE_FLOW.Choosing) return [];
-    return allowedMergeParentCandidates(resolveFeatures(), targetIds, resolveAbsentAggregates?.() ?? []);
-  }, [flow, targetIds, resolveFeatures, resolveAbsentAggregates, liveRevision]);
+    const recorded = resolveRecordedFeatures?.();
+    return allowedMergeParentCandidates(
+      resolveFeatures(),
+      targetIds,
+      recorded === undefined ? [] : absentAggregates(recorded),
+    );
+  }, [flow, targetIds, resolveFeatures, resolveRecordedFeatures, liveRevision]);
 
   const propertyCandidates = useMemo<readonly MergeCandidate[]>(() => {
     if (flow !== MERGE_FLOW.Choosing) return [];
@@ -382,14 +388,14 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         setFlow(MERGE_FLOW.Rejected);
         return;
       }
+      // 置き場がその年に存在しない集約地物なら、提案が読む地物に、その置き場と上の存在しない集約地物を足す
+      // （押す前の予告と同じ 1 本。`affiliation/candidates.ts` の注記）。
+      const recorded = resolveRecordedFeatures?.();
       const result = buildMergeProposal({
-        // 置き場がその年に存在しない集約地物なら、提案が読む地物に、その置き場と上の存在しない集約地物を足す
-        // （押す前の予告と同じ 1 本。`affiliation/candidates.ts` の注記）。
-        features: featuresWithDestination(
-          features,
-          resolveAbsentAggregates?.() ?? [],
-          mergeGainingParentId(parentDecision),
-        ),
+        features:
+          recorded === undefined
+            ? features
+            : featuresWithDestination(features, recorded, mergeGainingParentId(parentDecision)),
         vertices: resolveStore(),
         targetIds,
         parentDecision,
@@ -427,7 +433,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     },
     [
       resolveFeatures,
-      resolveAbsentAggregates,
+      resolveRecordedFeatures,
       resolveStore,
       anchorTime,
       targetIds,

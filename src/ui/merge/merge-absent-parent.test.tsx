@@ -14,14 +14,26 @@ import { MSG_AFFILIATION_CYCLE } from '../../domain/affiliation/messages';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
+import { absentAggregates } from '../../domain/hierarchy/existence';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { propertyInherit, type MergeIdPorts } from '../../domain/merge/index';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
+import {
+  PARSE_OUTCOME,
+  checkConsistency,
+  manifestToProject,
+  parseManifest,
+  projectsEqual,
+  serialize,
+  type DomainProject,
+  type FeatureHistory,
+} from '../../domain/persistence/index';
+import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding, type DomainRoot } from '../consistency-binding';
-import { absentAggregatesAt, featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { MERGE_FLOW, useMergeTool } from './useMergeTool';
 
@@ -80,10 +92,36 @@ function idsAt(root: DomainProject, year: number): string[] {
   return featuresAt(root, Y(year)).map((f) => String(f.id));
 }
 
+/**
+ * データ整合性チェック（年ごと・年をまたぐ所属）と、保存の前の確認が言うこと。
+ */
 function said(root: DomainProject): string[] {
-  return checkConsistency(root, calendar)
-    .inconsistencies.map((i) => `${i.detail}|${i.featureIds.map(String).join(',')}|${String(i.atTime?.year)}`)
-    .sort();
+  const line = (i: { detail?: string; featureIds: readonly unknown[]; atTime?: { year: number } }): string =>
+    `${String(i.detail)}|${i.featureIds.map(String).join(',')}|${String(i.atTime?.year)}`;
+  return [
+    ...checkConsistency(root, calendar).inconsistencies.map((i) => `開くとき: ${line(i)}`),
+    ...checkHierarchyOverTime(root.histories, calendar).map((i) => `年をまたぐ所属: ${line(i)}`),
+    ...checkBeforeSave(root, calendar).map((p) => `保存の前: ${JSON.stringify(p)}`),
+  ].sort();
+}
+
+/** 保存 → 開き直し。 */
+function reopen(root: DomainProject): DomainProject {
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
+  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
+  return manifestToProject(parsed.manifest);
+}
+
+/**
+ * 確定の後の記録 `next` について、3 つの検査の指摘が確定の前 `before` より増えず、保存して開き直しても同じ記録で、
+ * 開いたときの指摘も増えない（開き直すと修復を聞かれる形を作らない。問 19）。
+ */
+function expectNoNewComplaints(before: DomainProject, next: DomainProject): void {
+  const was = said(before);
+  expect(said(next).filter((l) => !was.includes(l))).toEqual([]);
+  const reopened = reopen(next);
+  expect(projectsEqual(reopened, next)).toBe(true);
+  expect(said(reopened).filter((l) => !was.includes(l))).toEqual([]);
 }
 
 /** `year` 年を見ている道具（画面と同じ口をつなぐ）。確定した記録は `state()` で読む。 */
@@ -104,7 +142,7 @@ function mountTool(initial: DomainProject, year: number) {
   const hook = renderHook(() =>
     useMergeTool<DomainRoot>({
       resolveFeatures: () => featuresAt(root, Y(year)),
-      resolveAbsentAggregates: () => absentAggregatesAt(root, Y(year)),
+      resolveRecordedFeatures: () => recordedFeaturesAt(root, Y(year)),
       resolveStore: () => verticesAt(root, Y(year)),
       anchorTime: () => Y(year),
       ids,
@@ -140,7 +178,6 @@ describe('合体（結合）: その年に存在しない集約地物を結果�
 
   it('R を置き場に選んで確定すると、結果地物は R の下に入り、R は合体した年から存在する', () => {
     const root = lonePair();
-    const before = said(root);
     const qBefore = root.histories.find((h) => h.featureId === fid('Q'));
     const tool = mountTool(root, 1950);
     openChoosing(tool, ['A', 'B']);
@@ -158,14 +195,14 @@ describe('合体（結合）: その年に存在しない集約地物を結果�
     // 選んでいない存在しない集約地物 Q の記録は変わらない。
     expect(next.histories.find((h) => h.featureId === fid('Q'))).toBe(qBefore);
     expect(idsAt(next, 1950)).not.toContain('Q');
-    // データ整合性チェックの指摘は増えない。
-    expect(said(next).filter((line) => !before.includes(line))).toEqual([]);
+    // データ整合性チェック・保存の前の確認の指摘は増えず、保存して開き直しても同じ。
+    expectNoNewComplaints(root, next);
   });
 
   it('結合対象の下に居る存在しない集約地物は、上の存在しない集約地物ごと見て、候補に出さず、確定も断る', () => {
     // T ＞ B ＞ A。結果地物を A の下に置くと、結果地物（T を継ぐ）の上位領域が T の下に入る。
     const root = nestedUnderTarget();
-    expect(absentAggregatesAt(root, Y(1950)).map((f) => String(f.id)).sort()).toEqual(['A', 'B']);
+    expect(absentAggregates(recordedFeaturesAt(root, Y(1950))).map((f) => String(f.id)).sort()).toEqual(['A', 'B']);
     const tool = mountTool(root, 1950);
     openChoosing(tool, ['T', 'U']);
     expect(tool.hook.result.current.parentCandidates.map((c) => String(c.featureId))).toEqual([]);

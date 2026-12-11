@@ -42,7 +42,7 @@ import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
 import { type DomainRoot } from '../consistency-binding';
-import { absentAggregatesAt, featuresAt, verticesAt, leafShapeAt } from '../live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt, leafShapeAt } from '../live-lookup';
 import { createSharedIdMint } from '../App';
 
 import {
@@ -179,7 +179,7 @@ function mountMerge(laterAnchorsNotice?: (targetIds: readonly FeatureId[]) => re
   };
 
   const resolveFeatures = () => featuresAt(store.getState().domain, store.getState().currentTime);
-  const resolveAbsentAggregates = () => absentAggregatesAt(store.getState().domain, store.getState().currentTime);
+  const resolveRecordedFeatures = () => recordedFeaturesAt(store.getState().domain, store.getState().currentTime);
   const resolveStore = () => verticesAt(store.getState().domain, store.getState().currentTime);
 
   const featureAtPoint: FeatureAtPoint = (p) => {
@@ -210,7 +210,7 @@ function mountMerge(laterAnchorsNotice?: (targetIds: readonly FeatureId[]) => re
         startProcess={startProcess}
         ids={ids}
         resolveFeatures={resolveFeatures}
-        resolveAbsentAggregates={resolveAbsentAggregates}
+        resolveRecordedFeatures={resolveRecordedFeatures}
         resolveStore={resolveStore}
         anchorTime={() => store.getState().currentTime}
         screenToWorld={screenToWorld}

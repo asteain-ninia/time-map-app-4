@@ -35,6 +35,7 @@ import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { FeatureId } from '../../domain/ids';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-proposal';
 
+import { absentAggregates } from '../../domain/hierarchy/existence';
 import { buildForest } from '../../domain/hierarchy/forest';
 import {
   affiliationRejectMessage,
@@ -65,7 +66,7 @@ import {
   REPARENT_FLOW,
   REPARENT_TARGET_SOURCE,
   useReparentTool,
-  type ResolveAbsentAggregates,
+  type ResolveRecordedFeatures,
   type ResolveAnchorTime,
   type ResolveFeatures,
   type ResolveReservedIds,
@@ -120,10 +121,11 @@ export interface ReparentToolControllerProps<S> {
   /** The features effective at the reparent anchor time (live-lookup). */
   readonly resolveFeatures: ResolveFeatures;
   /**
-   * その年に存在しない集約地物（live-lookup の `absentAggregatesAt`）。渡すと、行き先の候補の木に添え書き付きで出て、
-   * 選んで確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体の検査台）では、候補は存在する地物だけ。
+   * その年の記録の断面の地物（live-lookup の `recordedFeaturesAt`）。渡すと、その年に存在しない集約地物が、行き先の候補の
+   * 木に添え書き付きで出て、選んで確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体の検査台）では、候補は存在する
+   * 地物だけ。
    */
-  readonly resolveAbsentAggregates?: ResolveAbsentAggregates | undefined;
+  readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   /** The anchor time the reparent confirms at (UI 文脈優先). */
   readonly anchorTime: ResolveAnchorTime;
   /**
@@ -225,9 +227,6 @@ export interface ReparentToolControllerProps<S> {
     | undefined;
 }
 
-/** 存在しない集約地物を渡さないホストの、共有の空配列（同一性を保つ）。 */
-const NO_ABSENT_AGGREGATES: readonly Feature[] = [];
-
 const NOOP_COMMITTED = (): void => {
   /* host did not bind a commit handler; nothing to swap */
 };
@@ -238,7 +237,7 @@ export function ReparentToolController<S>(
   const { store, startProcess, resolveFeatures, anchorTime, screenToWorld, featureAtPoint, onConflicts } =
     props;
   const resolveStore = props.resolveStore;
-  const resolveAbsentAggregates = props.resolveAbsentAggregates;
+  const resolveRecordedFeatures = props.resolveRecordedFeatures;
   const resolveReservedIds = props.resolveReservedIds;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
@@ -273,7 +272,7 @@ export function ReparentToolController<S>(
   const reparent = useReparentTool<S>({
     refuseCommit: () => store.getState().refuseEditDuringLoad(),
     resolveFeatures,
-    resolveAbsentAggregates,
+    resolveRecordedFeatures,
     resolveReservedIds,
     anchorTime,
     startProcess,
@@ -417,10 +416,13 @@ export function ReparentToolController<S>(
   //
   // 森は **行き先の候補の母集団**（存在する地物と、その年に存在しない集約地物）から組む。確定は、選んだ行き先と
   // その上の存在しない集約地物だけを足した地物で同じ述語を回し、答えは一致する（`affiliation/candidates.ts` の注記）。
-  const candidateForest = useCallback(
-    () => buildForest(destinationCandidateFeatures(resolveFeatures(), resolveAbsentAggregates?.() ?? [])),
-    [resolveFeatures, resolveAbsentAggregates],
-  );
+  const candidateForest = useCallback(() => {
+    const features = resolveFeatures();
+    const recorded = resolveRecordedFeatures?.();
+    return buildForest(
+      recorded === undefined ? features : destinationCandidateFeatures(features, absentAggregates(recorded)),
+    );
+  }, [resolveFeatures, resolveRecordedFeatures]);
   const optionsForest = useMemo(
     () => (optionsChoice === null ? null : candidateForest()),
     [optionsChoice, candidateForest],
@@ -806,7 +808,7 @@ export function ReparentToolController<S>(
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
           features={resolveFeatures()}
-          absentAggregates={resolveAbsentAggregates?.() ?? NO_ABSENT_AGGREGATES}
+          recordedFeatures={resolveRecordedFeatures?.()}
           plan={reparent.plan}
           initialChoice={optionsChoice}
           initialParentId={reparent.newParentId}

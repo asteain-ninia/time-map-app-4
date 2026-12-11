@@ -23,15 +23,26 @@ import { aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parent
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
-import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
+import { absentAggregates, existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { buildForest } from '../../domain/hierarchy/forest';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
+import {
+  PARSE_OUTCOME,
+  checkConsistency,
+  manifestToProject,
+  parseManifest,
+  projectsEqual,
+  serialize,
+  type DomainProject,
+  type FeatureHistory,
+} from '../../domain/persistence/index';
+import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
-import { absentAggregatesAt, featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { REPARENT_FLOW, useReparentTool } from './useReparentTool';
 
@@ -99,11 +110,36 @@ function at(root: DomainProject, year: number, id: string): Feature | undefined 
   return featuresAt(root, Y(year)).find((f) => String(f.id) === id);
 }
 
-/** データ整合性チェックが言うこと（種類・地物・年）。 */
+/**
+ * データ整合性チェック（年ごと・年をまたぐ所属）と、保存の前の確認が言うこと。
+ */
 function said(root: DomainProject): string[] {
-  return checkConsistency(root, calendar)
-    .inconsistencies.map((i) => `${i.detail}|${i.featureIds.map(String).join(',')}|${String(i.atTime?.year)}`)
-    .sort();
+  const line = (i: { detail?: string; featureIds: readonly unknown[]; atTime?: { year: number } }): string =>
+    `${String(i.detail)}|${i.featureIds.map(String).join(',')}|${String(i.atTime?.year)}`;
+  return [
+    ...checkConsistency(root, calendar).inconsistencies.map((i) => `開くとき: ${line(i)}`),
+    ...checkHierarchyOverTime(root.histories, calendar).map((i) => `年をまたぐ所属: ${line(i)}`),
+    ...checkBeforeSave(root, calendar).map((p) => `保存の前: ${JSON.stringify(p)}`),
+  ].sort();
+}
+
+/** 保存 → 開き直し。 */
+function reopen(root: DomainProject): DomainProject {
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
+  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
+  return manifestToProject(parsed.manifest);
+}
+
+/**
+ * 確定の後の記録 `next` について、3 つの検査の指摘が確定の前 `before` より増えず、保存して開き直しても同じ記録で、
+ * 開いたときの指摘も増えない（開き直すと修復を聞かれる形を作らない。問 19）。
+ */
+function expectNoNewComplaints(before: DomainProject, next: DomainProject): void {
+  const was = said(before);
+  expect(said(next).filter((l) => !was.includes(l))).toEqual([]);
+  const reopened = reopen(next);
+  expect(projectsEqual(reopened, next)).toBe(true);
+  expect(said(reopened).filter((l) => !was.includes(l))).toEqual([]);
 }
 
 /** `year` 年を見ている道具（画面と同じ口をつなぐ）。確定した記録は `state()` で読む。 */
@@ -114,7 +150,7 @@ function mountTool(initial: DomainProject, year: number) {
   const hook = renderHook(() =>
     useReparentTool<DomainRoot>({
       resolveFeatures: () => featuresAt(root, Y(year)),
-      resolveAbsentAggregates: () => absentAggregatesAt(root, Y(year)),
+      resolveRecordedFeatures: () => recordedFeaturesAt(root, Y(year)),
       resolveStore: () => verticesAt(root, Y(year)),
       resolveReservedIds: () => collectRawIds(root),
       anchorTime: () => Y(year),
@@ -134,7 +170,7 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     expect(idsAt(root, 1940)).toContain('R');
     expect(idsAt(root, 1955)).not.toContain('R');
     const existing = featuresAt(root, Y(1955));
-    const absent = absentAggregatesAt(root, Y(1955));
+    const absent = absentAggregates(recordedFeaturesAt(root, Y(1955)));
     expect(absent.map((f) => String(f.id))).toEqual(['R']);
     const forest = buildForest(destinationCandidateFeatures(existing, absent));
     expect(isLegalNewParent(forest, fid('S3'), fid('R'))).toEqual({ ok: true });
@@ -142,7 +178,6 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
 
   it('1955 年に省 3 を R の下へ移すと確定し、R は 1955 年から存在する', () => {
     const root = republic();
-    const before = said(root);
     const tool = mountTool(root, 1955);
     act(() => tool.hook.result.current.start());
     act(() => tool.hook.result.current.setTargets([fid('S3')]));
@@ -173,13 +208,13 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
       [1900, 1949],
       [1955, null],
     ]);
-    // データ整合性チェックの指摘は増えない（R が 1955 年から下位領域を持つので、その年からの指摘は消える）。
-    const after = said(next);
-    expect(after.filter((line) => !before.includes(line))).toEqual([]);
+    // データ整合性チェック・保存の前の確認の指摘は増えず、保存して開き直しても同じ。
+    expectNoNewComplaints(root, next);
   });
 
   it('新しく作る上位領域の置き場にも選べる（R の下に新しい上位領域を作り、省 3 をその下へ）', () => {
-    const tool = mountTool(republic(), 1955);
+    const root = republic();
+    const tool = mountTool(root, 1955);
     act(() => tool.hook.result.current.start());
     act(() => tool.hook.result.current.setTargets([fid('S3')]));
     let accepted = false;
@@ -195,15 +230,16 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     const created = at(next, 1955, 'S3')?.parentId;
     expect(created).toBeDefined();
     expect(featuresAt(next, Y(1955)).find((f) => f.id === created)?.parentId).toBe(fid('R'));
+    expectNoNewComplaints(root, next);
   });
 
   it('行き先の上の存在しない集約地物も一緒に読むので、その上の存在する上位領域を「下位領域を全て失う」と数えない', () => {
     const root = nested();
     const existing = featuresAt(root, Y(1950));
-    const absent = absentAggregatesAt(root, Y(1950));
+    const absent = absentAggregates(recordedFeaturesAt(root, Y(1950)));
     expect(existing.map((f) => String(f.id)).sort()).toEqual(['L', 'P']);
     expect(absent.map((f) => String(f.id)).sort()).toEqual(['A', 'B']);
-    const features = featuresWithDestination(existing, absent, fid('A'));
+    const features = featuresWithDestination(existing, recordedFeaturesAt(root, Y(1950)), fid('A'));
     expect(features.map((f) => String(f.id)).sort()).toEqual(['A', 'B', 'L', 'P']);
     expect(aggregatesEmptiedByMove(features, [fid('L')], fid('A'))).toEqual([]);
 
@@ -224,6 +260,7 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     expect(at(next, 1950, 'A')?.parentId).toBe(fid('B'));
     expect(at(next, 1950, 'B')?.parentId).toBe(fid('P'));
     expect(at(next, 2000, 'P')).toBeDefined();
+    expectNoNewComplaints(root, next);
   });
 
   it('行き先の上の存在しない集約地物が、選んでいない存在しない集約地物も下位領域に持つとき、その記録は変わらない', () => {
@@ -236,7 +273,6 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
       own('X', [[1900, aggregate('X', [], 'B'), []]]),
       own('L', [[1900, l.feature, l.vertices]]),
     ]);
-    const before = said(root);
     const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
     const tool = mountTool(root, 1950);
     act(() => tool.hook.result.current.start());
@@ -250,7 +286,33 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     expect(idsAt(next, 1950).sort()).toEqual(['A', 'B', 'L', 'P']);
     expect(historyOf(next, 'B')).toBe(historyOf(root, 'B'));
     expect(historyOf(next, 'X')).toBe(historyOf(root, 'X'));
-    expect(said(next).filter((line) => !before.includes(line))).toEqual([]);
+    expectNoNewComplaints(root, next);
+  });
+
+  it('行き先の上の存在する上位領域の記録は変わらない（子の並びの写しの順が、記録のままになる）', () => {
+    // P（存在）＞ R（存在しない）・S。R の系列は S より前に並ぶ。最上位の L を、P の錨の年でない 1950 年に R へ移す。
+    const s = leafTile('S', 0, 0, 10, 10, 'P');
+    const l = leafTile('L', 20, 0, 10, 10);
+    const root = project([
+      own('R', [[1900, aggregate('R', [], 'P'), []]]),
+      own('P', [[1900, aggregate('P', ['R', 'S']), []]]),
+      own('S', [[1900, s.feature, s.vertices]]),
+      own('L', [[1900, l.feature, l.vertices]]),
+    ]);
+    const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
+    const tool = mountTool(root, 1950);
+    act(() => tool.hook.result.current.start());
+    act(() => tool.hook.result.current.setTargets([fid('L')]));
+    act(() => {
+      tool.hook.result.current.confirmWith(parentExisting(fid('R')));
+    });
+    expect(tool.hook.result.current.message).toBeNull();
+    expect(tool.last()?.status).toBe(PROCESS_STATUS.Committed);
+    const next = tool.state();
+    expect(idsAt(next, 1950).sort()).toEqual(['L', 'P', 'R', 'S']);
+    expect(historyOf(next, 'P')).toBe(historyOf(root, 'P'));
+    expect(historyOf(next, 'S')).toBe(historyOf(root, 'S'));
+    expectNoNewComplaints(root, next);
   });
 
   it('選んでいない存在しない集約地物の記録は、確定で変わらない', () => {

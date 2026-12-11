@@ -43,7 +43,7 @@ import { TOOL_ID } from '../shell/tools';
 import { AppShell } from '../shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
-import { absentAggregatesAt, featuresAt, leafShapeAt, verticesAt } from '../live-lookup';
+import { featuresAt, leafShapeAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
 
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -227,7 +227,7 @@ function mountReparent(
         describeAbsent={(_d, _t, id) => (id === asFeatureId('gone') ? { name: '消えた面' } : null)}
         startProcess={(options.startProcess ?? live.startProcess) as typeof live.startProcess}
         resolveFeatures={resolveFeatures}
-        resolveAbsentAggregates={() => absentAggregatesAt(store.getState().domain, store.getState().currentTime)}
+        resolveRecordedFeatures={() => recordedFeaturesAt(store.getState().domain, store.getState().currentTime)}
         resolveReservedIds={() => collectRawIds(store.getState().domain)}
         resolveStore={resolveStore}
         anchorTime={() => store.getState().currentTime}

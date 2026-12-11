@@ -36,6 +36,7 @@ import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/af
 import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
+import { absentAggregates } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 
 import {
@@ -60,10 +61,11 @@ export interface ReparentOptionsDialogProps {
   /** その年に存在する地物の全件（対象と予告を数える元。名前の解決にも使う）。 */
   readonly features: readonly Feature[];
   /**
-   * その年に存在しない集約地物（記録はあるが下位領域が居ない）。行き先の候補の木に、添え書き付きで足す（問 2 の段
-   * Q2-11a）。選ぶと、予告は確定と同じ地物（`featuresWithDestination`）で数える。
+   * その年の記録の断面の地物（`features` に、その年に存在しない集約地物＝記録はあるが下位領域が居ないもの、などを
+   * 足した全部。系列の順）。存在しない集約地物は、行き先の候補の木に添え書き付きで足す（問 2 の段 Q2-11a）。選ぶと、
+   * 予告は確定と同じ地物（`featuresWithDestination`）で数える。渡さなければ、候補は存在する地物だけ。
    */
-  readonly absentAggregates: readonly Feature[];
+  readonly recordedFeatures?: readonly Feature[] | undefined;
   /** 洗い直し済みの対象（予告文と件数はここから作る）。 */
   readonly plan: AffiliationTargetPlan;
   /** どの枝を開いた状態で出すか（親欄の 3 ボタン・確定欄・設定欄が指定する）。 */
@@ -116,10 +118,13 @@ export interface ReparentOptionsDialogProps {
   ) => string | undefined;
 }
 
+/** 存在しない集約地物が無いときの、共有の空配列（同一性を保つ）。 */
+const NO_FEATURES: readonly Feature[] = [];
+
 export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.Element {
   const {
     features,
-    absentAggregates,
+    recordedFeatures,
     plan,
     initialChoice,
     initialParentId,
@@ -155,15 +160,14 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     dialogRef.current?.focus();
   }, []);
 
+  /** その年に存在しない集約地物（記録はあるが下位領域が居ない）。 */
+  const absent = useMemo(
+    () => (recordedFeatures === undefined ? NO_FEATURES : absentAggregates(recordedFeatures)),
+    [recordedFeatures],
+  );
   /** 行き先の候補の母集団（存在する地物の後ろに、存在しない集約地物）。 */
-  const candidateFeatures = useMemo(
-    () => destinationCandidateFeatures(features, absentAggregates),
-    [features, absentAggregates],
-  );
-  const absentIds = useMemo<ReadonlySet<FeatureId>>(
-    () => new Set(absentAggregates.map((f) => f.id)),
-    [absentAggregates],
-  );
+  const candidateFeatures = useMemo(() => destinationCandidateFeatures(features, absent), [features, absent]);
+  const absentIds = useMemo<ReadonlySet<FeatureId>>(() => new Set(absent.map((f) => f.id)), [absent]);
 
   const nameOf = useCallback(
     (featureId: FeatureId | null): string | null => {
@@ -206,8 +210,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
    * その行き先と上の存在しない集約地物を足す（教訓 5.26）。
    */
   const decisionFeatures = useMemo(
-    () => featuresWithDestination(features, absentAggregates, gainingId),
-    [features, absentAggregates, gainingId],
+    () => (recordedFeatures === undefined ? features : featuresWithDestination(features, recordedFeatures, gainingId)),
+    [features, recordedFeatures, gainingId],
   );
 
   /**

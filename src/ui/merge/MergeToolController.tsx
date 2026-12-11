@@ -56,7 +56,7 @@ import {
   MERGE_FLOW,
   useMergeTool,
   type ResolveAnchorTime,
-  type ResolveAbsentAggregates,
+  type ResolveRecordedFeatures,
   type ResolveFeatures,
   type ResolveVertexStore,
   type StartMergeProcess,
@@ -140,10 +140,11 @@ export interface MergeToolControllerProps<S> {
   /** The features effective at the merge anchor time (live-lookup). */
   readonly resolveFeatures: ResolveFeatures;
   /**
-   * その年に存在しない集約地物（live-lookup の `absentAggregatesAt`）。渡すと、結果地物の置き場の候補に添え書き付きで
-   * 出て、選んで確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体の検査台）では、候補は存在する地物だけ。
+   * その年の記録の断面の地物（live-lookup の `recordedFeaturesAt`）。渡すと、その年に存在しない集約地物が、結果地物の
+   * 置き場の候補に添え書き付きで出て、選んで確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体の検査台）では、候補は
+   * 存在する地物だけ。
    */
-  readonly resolveAbsentAggregates?: ResolveAbsentAggregates | undefined;
+  readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   /** The vertex store effective at the merge anchor time (live-lookup). */
   readonly resolveStore: ResolveVertexStore;
   /** The anchor time the merge confirms at (UI 文脈優先). */
@@ -259,7 +260,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   const merge = useMergeTool<S>({
     refuseCommit: () => store.getState().refuseEditDuringLoad(),
     resolveFeatures,
-    resolveAbsentAggregates: props.resolveAbsentAggregates,
+    resolveRecordedFeatures: props.resolveRecordedFeatures,
     resolveStore,
     anchorTime,
     liveRevision,
