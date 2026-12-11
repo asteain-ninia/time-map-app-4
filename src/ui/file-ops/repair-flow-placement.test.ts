@@ -1,15 +1,18 @@
 // 修復の流れで、置き場の行（B58。「下位領域ごとの歴史の錨へ移す」）で解けた行には、続けてその行の直し方を当てない
 // （進め役の仮決定 21。`applyChosenRepairs`）。開くときに揃えない 2 つの形（同じ年に中身の違う記録が 2 か所にある・
 // 持ち主の居ない歴史にも載っている）では、置き場の行と前からの「同じ地物が複数あります。」の行が並ぶ。
+// あわせて、揃っていないファイルを開く流れで、孤立した歴史の救済と「読み込みから除外」が記録を黙って捨てないことを固定する。
 
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../../domain/attributes';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { withAttributes, type Feature } from '../../domain/feature';
+import { featurePresence } from '../../domain/affiliation/interval-edit';
+import { withAttributes, withParentId, type Feature } from '../../domain/feature';
 import {
   INCONSISTENCY,
   REPAIR_OPTION,
+  autoRepairOnLoad,
   checkConsistency,
   detectRecordsOutsideOwnSeries,
   type ConsistencyReport,
@@ -19,7 +22,15 @@ import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
-import { REPAIR_OUTCOME, applyChosenRepairs, buildRepairRows, defaultRepairChoices } from './repair-flow';
+import {
+  REPAIR_OUTCOME,
+  applyChosenRepairs,
+  buildRepairRows,
+  defaultRepairChoices,
+  setRepairChoice,
+  type RepairChoices,
+  type RepairRow,
+} from './repair-flow';
 
 const CAL = getCalendar('gregorian');
 
@@ -169,6 +180,95 @@ describe('置き場の行で解けた行には、続けてその行の直し方�
     // c の重複は解けたので当てず（c は P の下位領域のまま）、d の行には選んだ直し方が当たる。
     expect(parentAt(result.project, 'c', 120)).toBe('P');
     expect(parentAt(result.project, 'd', 120)).toBeUndefined();
+    expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
+  });
+});
+
+/** その地物が居る区間（年の組。全部の系列から引く）。 */
+function spans(project: DomainProject, id: string): (number | null)[][] {
+  return featurePresence(project.histories, fid(id), CAL).map((i) => [i.start.year, i.end?.year ?? null]);
+}
+
+/** 開く流れ（開くときの揃え → 検査 → 修復のダイアログの行 → 選んだ直し方を当てる）。 */
+function openWith(raw: DomainProject, choose: (rows: readonly RepairRow[]) => RepairChoices) {
+  const project = autoRepairOnLoad(raw, CAL).project;
+  const report = checkConsistency(project, CAL);
+  const rows = buildRepairRows(report, { project, calendar: CAL });
+  return { project, rows, result: applyChosenRepairs(project, rows, choose(rows), CAL) };
+}
+
+describe('揃っていないファイルを開く流れで、記録を黙って捨てない（B58）', () => {
+  it('孤立した歴史の救済は、載っている地物を自分の系列へ起こしてから記録をまとめるので、自分の系列の錨にほかの地物だけが載る年の記録も残す', () => {
+    // 持ち主の居ない歴史 P の 180 年からの錨に c と g。c の自分の系列は 100〜180 年に c、180 年からの錨には c が無く
+    // g だけ（g は自分の系列を持たない）。先に g を自分の系列へ起こすので c の 180 年の錨は空になり、P の中の c の
+    // 180 年からの記録が c の自分の系列に入る。
+    const c = leafTile('c', 0, 0, 10, 10);
+    const g = leafTile('g', 50, 0, 10, 10);
+    const raw = projectOf([
+      {
+        featureId: fid('P'),
+        series: { entries: [{ anchor: anchorOf('P-180', [c.feature, g.feature], [...c.vertices, ...g.vertices]), start: timePointYear(180), end: null }] },
+      },
+      {
+        featureId: fid('c'),
+        series: {
+          entries: [
+            { anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: timePointYear(180) },
+            { anchor: anchorOf('c-180', [g.feature], g.vertices), start: timePointYear(180), end: null },
+          ],
+        },
+      },
+    ]);
+    const { project, rows, result } = openWith(raw, defaultRepairChoices);
+    expect(project).toBe(raw);
+    expect(rows.map((r) => r.inconsistency.kind)).toEqual([
+      INCONSISTENCY.OrphanHistory,
+      INCONSISTENCY.RecordOutsideOwnSeries,
+      INCONSISTENCY.TreeTopology,
+    ]);
+    expect(rows[0]!.options[0]!.id).toBe(REPAIR_OPTION.MaterializeOrphanHistory);
+    if (result.outcome === REPAIR_OUTCOME.Incomplete) throw new Error('選んでいない行がある');
+    expect(result.discardedRecords).toBe(0);
+    expect(spans(result.project, 'c')).toEqual([[100, null]]);
+    expect(spans(result.project, 'g')).toEqual([[180, null]]);
+  });
+
+  it('上位領域の錨に子と食い違う写しが載るファイルで、その上位領域の行に「読み込みから除外」を選んでも、子と写しの持ち主は残って最上位になる', () => {
+    // P は居ない上位領域 ghost を指す集約地物（階層の行が出る）。P の錨に、自分の系列を持たない a と、自分の系列を
+    // 持つ b の名前の違う写し。同じ年の食い違う記録なので開くときには揃えず、置き場の行がダイアログに出る。
+    // ダイアログは置き場の行を先に当てるので、P の歴史を捨てるときには a と b は自分の系列に移っている。
+    const a = leafTile('a', 0, 0, 10, 10, 'P');
+    const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
+    const bCopy = withAttributes(b.feature, createBasicAttributes('b の写し', 0, 1));
+    const P = withParentId(aggregate('P', ['a', 'b']), fid('ghost'));
+    const raw = projectOf([
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('P-0', [P, a.feature, bCopy], [...a.vertices, ...b.vertices]), start: timePointYear(0), end: null }] } },
+      { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('b-0', [b.feature], b.vertices), start: timePointYear(0), end: null }] } },
+    ]);
+    const dropP = (rows: readonly RepairRow[]): RepairChoices => {
+      let choices = defaultRepairChoices(rows);
+      for (const row of rows) {
+        if (row.inconsistency.featureIds[0] !== fid('P')) continue;
+        if (!row.options.some((o) => o.id === REPAIR_OPTION.DropTopologyFeature)) continue;
+        choices = setRepairChoice(choices, row.index, REPAIR_OPTION.DropTopologyFeature);
+      }
+      return choices;
+    };
+    const { project, rows, result } = openWith(raw, dropP);
+    expect(project).toBe(raw);
+    expect(rows[0]!.inconsistency.kind).toBe(INCONSISTENCY.RecordOutsideOwnSeries);
+    expect(rows.filter((r) => dropP(rows).get(r.index) === REPAIR_OPTION.DropTopologyFeature)).toHaveLength(1);
+    if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error(JSON.stringify(result.outcome));
+    expect(spans(result.project, 'P')).toEqual([]);
+    expect(spans(result.project, 'a')).toEqual([[0, null]]);
+    expect(spans(result.project, 'b')).toEqual([[0, null]]);
+    expect(parentAt(result.project, 'a', 50)).toBeUndefined();
+    expect(parentAt(result.project, 'b', 50)).toBeUndefined();
+    // 同じ年の食い違う記録は、b の自分の系列の側を残し、P の錨の中の写しを捨てる。
+    expect(effectiveStateAt(result.project, timePointYear(50), CAL).features.find((f) => f.id === fid('b'))?.attributes.name).toBe(
+      b.feature.attributes.name,
+    );
+    expect(result.discardedRecords).toBe(1);
     expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
   });
 });

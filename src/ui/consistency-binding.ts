@@ -1640,16 +1640,16 @@ function rewriteFeatureAtTime(
   if (current.kind !== 'present' || !current.entry.anchor.snapshot.features.some((f) => f.id === featureId)) {
     return undefined;
   }
-  const effectiveSnapshot = current.entry.anchor.snapshot;
+  // Base the new anchor on the state effective at anchorTime (`current`: the anchor that
+  // applyPastEdit updates when one starts exactly there, or inherits from when it inserts):
+  // swap only the adjust feature for its trimmed form and carry the difference's new
+  // vertices alongside the inherited ones (the whole snapshot is one unit).
+  const base = current.entry.anchor.snapshot;
 
   const newSeries = applyPastEdit(
     history.series,
     anchorTime,
-    (effective): Anchor => {
-      // Base the new anchor on the state effective at anchorTime: swap only the
-      // adjust feature for its trimmed form and carry the difference's new
-      // vertices alongside the inherited ones (the whole snapshot is one unit).
-      const base = effective.kind === 'present' ? effective.entry.anchor.snapshot : effectiveSnapshot;
+    (): Anchor => {
       const features = base.features.map((f) => (f.id === featureId ? feature : f));
       // Prune to what the NEW snapshot's features actually reference: the trim
       // replaces the adjust feature's shape with a smaller one, so its former
