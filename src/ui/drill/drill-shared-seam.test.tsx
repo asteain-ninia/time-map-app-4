@@ -98,6 +98,18 @@ function history(records: readonly (readonly [number, Face])[]): FeatureHistory 
   };
 }
 
+/** 多角形の面 `name`。`points` は `[頂点の id, 経度, 緯度]` の並び（同じ id を渡した面どうしは、その頂点を共有する）。 */
+function polygon(name: string, points: readonly (readonly [string, number, number])[]): Face {
+  const vertices = points.map(([id, x, y]) => createVertex(asVertexId(id), c(x, y)));
+  const feature = createLeafFeature(
+    asFeatureId(name),
+    createBasicAttributes(name, 0, 9999),
+    COLOR,
+    createShape([createTerritoryRing(asRingId(`r-${name}`), vertices.map((v) => v.id))]),
+  );
+  return { feature, vertices };
+}
+
 const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
   histories,
   settings: DEFAULT_SETTINGS,
@@ -117,6 +129,8 @@ class Session {
   root: DomainRoot;
   /** 最後の確定で競合解決のダイアログが出たか。 */
   conflicted = false;
+  /** 最後の確定で競合解決のダイアログに上がった地物の組（「甲×乙」。id の順に並べる）。 */
+  conflictPairs: string[] = [];
   private n = 0;
   private readonly access = {
     getRoot: () => this.root,
@@ -138,6 +152,10 @@ class Session {
     const before = this.root;
     let res = binding.startProcess(proposal);
     this.conflicted = res.status === PROCESS_STATUS.ConflictsPending;
+    this.conflictPairs =
+      res.status === PROCESS_STATUS.ConflictsPending
+        ? res.conflicts.map((conflict) => [String(conflict.a.featureId), String(conflict.b.featureId)].sort().join('×')).sort()
+        : [];
     if (res.status === PROCESS_STATUS.ConflictsPending) {
       res = binding.applyResolutionsFor(proposal)(
         res.conflicts.map((conflict) => {
@@ -385,6 +403,42 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
     expect(s.seams()).toEqual([]);
     expect(s.issues()).toEqual([]);
   });
+
+  // 斜めの辺を共有する 2 面（A が西、B が東。共有辺 p–q は経度 ＋ 緯度 ＝ 30.3 の線の上）が、どちらも 2500 年に
+  // 名前だけ変えた歴史の錨を持つ。範囲の 1 点を共有辺の途中（ちょうど辺の上）に置く。2500 年の A は穴の無い形に
+  // 戻るので、新しくできた地物と重なり、競合解決のダイアログが出る。隣の B の 2500 年の歴史の錨にも、共有辺の
+  // 途中の頂点が入る（分割の切り口と同じ持ち込み）。
+  //
+  // **点の位置によって、ダイアログに「A × B」の組が余分に上がる**（下の 2 つ目の点）。2500 年の A は辺 p–q を
+  // まっすぐ引き、B は途中の頂点を通って引く。途中の頂点は 10 進では辺の上にちょうど乗るが、浮動小数では辺から
+  // ごくわずかに外れ、A の側へ外れると重なりと数えられる。どちらの組でも、解けば 3 つの面は同じ頂点でつながる。
+  // 穴あけの道具は辺に吸着しないので、範囲の点を斜めの辺の上にちょうど置くことは、画面ではまずできない。
+  it.each([
+    { lon: 15.4875, lat: 14.8125, extra: [] as string[] },
+    { lon: 14.745, lat: 15.555, extra: ['A×B'] },
+  ])(
+    '斜めの共有辺の途中 ($lon, $lat) に範囲の 1 点を置いた穴あけは、両方の面が後の年に歴史の錨を持っても、後の年まで 3 つの面が同じ頂点でつながる',
+    ({ lon, lat, extra }) => {
+      const a = polygon('A', [['o', 10, 10], ['p', 15.9, 14.4], ['q', 14.25, 16.05]]);
+      const b = polygon('B', [['p', 15.9, 14.4], ['far', 20, 20], ['q', 14.25, 16.05]]);
+      const s = new Session(
+        project([
+          history([[0, a], [2500, renamed(a, '改名後の A')]]),
+          history([[0, b], [2500, renamed(b, '改名後の B')]]),
+        ]),
+      );
+      const made = s.drill(2000, 'A', [c(lon, lat), c(13, 13.5), c(13.5, 14.5)]);
+      expect(s.conflictPairs).toEqual([...extra, ['A', made].sort().join('×')].sort());
+      const onEdge = s.idAt(2000, made, lon, lat);
+      expect(onEdge).toBeDefined();
+      for (const year of [2000, 2600]) {
+        expect(s.idAt(year, 'A', lon, lat), `${String(year)} 年の A`).toBe(onEdge);
+        expect(s.idAt(year, 'B', lon, lat), `${String(year)} 年の B`).toBe(onEdge);
+      }
+      expect(s.seams()).toEqual([]);
+      expect(s.issues()).toEqual([]);
+    },
+  );
 
   it('穴の角を重ねた外周の角が、後の年の歴史の錨で動いているとき、新しくできた地物はその角を新しい頂点で引き、あけた年の隣も同じ頂点に付け替わる', () => {
     // T と東隣の E は、3000 年に共有する角 (20,0) を (20,-2) へ動かした歴史の錨を持つ。

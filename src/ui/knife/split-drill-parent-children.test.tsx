@@ -701,6 +701,53 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       expectSettled(done, [1300, 1499, 1500, 1550, 1600]);
     });
 
+    // 元の地物が直轄領のとき。面 A は 1500 年から別の国 Q の下位領域になる記録を持ち、面 B は 1500 年に名前だけ
+    // 変えた歴史の錨を持つ。1000 年に A を B の下へ移すと、B は 1000 年から集約地物 ＋ 直轄領になるが、1500 年
+    // からは A が Q の下へ移る（前からの記録）ので、B は末端地物へ戻り、直轄領は 1500 年で居なくなる。その直轄領を
+    // 1300 年に分割・穴あけすると、
+    // 新しくできた地物は 1500 年より後も B の下位領域として居るので、B は 1500 年からも集約地物 ＋ 直轄領のままに
+    // なる。直轄領は同じ地物を使い回す（直轄領を 1 つに保つ。所有者の裁定 2026-11-03）ので、**元の地物（直轄領）の
+    // 居る期間が 1500 年より後へ延びる**。「元の形を受け継ぐ側は元の終了年を持つ」（B77 の答え）に対して、
+    // 直轄領は上位領域が下位領域を持つ間ずっと居る、という決まりの方が効く形。
+    it(`${label}: 国が後の年に末端地物へ戻るとき、その直轄領を前の年に${label}すると、国は集約地物のまま続き、直轄領（元の地物）の居る期間も延びる`, () => {
+      const a = leafTile('A', 0, 0, 10, 10);
+      const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
+      const renamedLater = (f: Feature, name: string): Feature => ({ ...f, attributes: createBasicAttributes(name, 0, 1) });
+      const s = reparent(
+        project([
+          hist('A', [
+            [0, null, [a.feature], a.vertices],
+            [1500, null, [{ ...a.feature, parentId: fid('Q') }], a.vertices],
+          ]),
+          hist('B', [
+            [0, null, [b.feature], b.vertices],
+            [1500, null, [renamedLater(b.feature, '改名後の B')], b.vertices],
+          ]),
+          hist('Q', [[1500, null, [aggregate('Q', ['A'])], []]]),
+        ]),
+        1000,
+        ['A'],
+        parentExisting(fid('B')),
+      );
+      const dd = directDomainAt(s, 1000);
+      expect(featureAt(s, 'B', 1500)?.kind).toBe(FEATURE_KIND.Leaf);
+      expect(spans(s, dd)).toEqual(['1000-1500']);
+      expect(incons(s)).toEqual([]);
+      // 直轄領（面 B の元の形。経度 10〜20・緯度 0〜10）の中を分ける・穴をあける。
+      const done = label === '分割' ? split(s, dd, 1300, 15) : drill(s, dd, 1300, 12, 2);
+      const made = created(done);
+      expect(spans(done.state, made)).toEqual(['1300-']);
+      expect(spans(done.state, dd)).toEqual(['1000-']);
+      for (const year of [1300, 1500, 2000]) {
+        expect(featureAt(done.state, 'B', year)?.kind, `${String(year)} 年の B`).toBe(FEATURE_KIND.Aggregate);
+        expect(featureAt(done.state, made, year)?.parentId, `${String(year)} 年の新しくできた地物`).toBe(fid('B'));
+      }
+      expect([...(childrenOf(done.state, 'B', 1300) ?? [])].sort()).toEqual(['A', dd, made].sort());
+      expect([...(childrenOf(done.state, 'B', 1500) ?? [])].sort()).toEqual([dd, made].sort());
+      expect(featureAt(done.state, 'A', 1500)?.parentId).toBe(fid('Q'));
+      expectSettled(done, [1000, 1300, 1500, 2000]);
+    });
+
     it(`${label}: 後の年に末端地物として続く国の形から直轄領を作れないときは、年と国の名前を言って${label}を断る`, () => {
       // 国 P は 1500〜1599 年に、下位領域を持たない末端地物として続く。その記録は頂点を 1 つ失っている（壊れた
       // データ。読み込みの検査が止める形）ので、新しくできた地物のぶんを引いた直轄領を作れない。
