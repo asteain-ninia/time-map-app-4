@@ -37,6 +37,7 @@ export {
 export {
   type MergeTargetFate,
   type MergeLaterPlan,
+  type MergeAdoption,
   planMergeTargetFates,
   planMergeLater,
 } from './later-anchors';

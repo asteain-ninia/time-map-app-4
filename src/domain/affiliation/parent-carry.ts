@@ -206,12 +206,6 @@ export function firstTimeUnder(
  * `at` に `targetIds` の所属を `destination` へ変えるとき、各地物の後ろの記録のどこまで新しい
  * 所属を引き継ぐか（先頭の注記の規則）。**確定の前の記録**に当てる（確定の側も同じ記録から数える）。
  * `at` に居ない地物は、引き継ぎも区間も空。
- *
- * `returning` は、元の上位領域が **この確定の後も居る区間**（元の上位領域ごと）。結合で消える地物の下位領域を
- * 結果地物へ移すときに渡す（`editing/apply-proposal.ts` の `applyMergeProposal`。B218）。消える地物は確定の年から
- * 居なくなるが、時間的飛び地の後の記録や、「後の年の錨の年から再び現れる」を選んだときのその錨からは居るので、
- * 移す地物の記録がその区間に始まれば、元の上位領域の下へ戻る記録として止める。所属変更では元の上位領域は
- * 消えないので渡さない。
  */
 export function planParentCarry(
   histories: readonly FeatureHistory[],
@@ -219,7 +213,6 @@ export function planParentCarry(
   destination: CarryDestination,
   at: TimePoint,
   calendar: Calendar,
-  returning?: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
 ): readonly ParentCarryPlan[] {
   // 後の年に移す地物の下に居てはいけない、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。
   const destinationId =
@@ -272,10 +265,7 @@ export function planParentCarry(
     let stopsAt: TimePoint | null = null;
     for (let i = index + 1; i < entries.length; i += 1) {
       const entry = entries[i]!;
-      if (
-        hasGapAfter(entries, i - 1, calendar) ||
-        (oldParentId !== undefined && insideAny(entry.start, returning?.get(oldParentId) ?? [], calendar))
-      ) {
+      if (hasGapAfter(entries, i - 1, calendar)) {
         stopsAt = entry.start;
         break;
       }
