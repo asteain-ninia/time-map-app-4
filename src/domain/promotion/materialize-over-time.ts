@@ -748,16 +748,18 @@ function materializeWithForcedSplits(
           // どの錨でも同じ id で作り直す。分け残しの印は生成元（buildDirectDomainForLeaf）に従う
           // （所属変更・細分と同じ印。裁定 2026-09-07）。使い回すときは名前・色などをその直轄領から取る。
           // ダイアログで付けた名前は、利用者が名前を付けた印と一緒に書く（印の無い記録の名前は、最後に上位領域のその年の
-          // 名前に揃える。B303）。
+          // 名前に揃える。B303）。既定の名前と同じ文字なら印は立てない（右の欄で既定の名前に戻したときと同じ）。
           const template = templateAt(atTime);
           const source = template ?? result.directDomain;
           const given = namedFrom !== undefined && takesGivenName(atTime);
           const attributes = given ? withName(source.attributes, namedFrom.name) : source.attributes;
+          const { directDomainNamedByUser: templateNamed, ...carried } = template === undefined ? {} : commonOptionalOf(template);
+          const namedByUser = given ? namedFrom.name !== result.directDomain.attributes.name : templateNamed === true;
           directDomain = createLeafFeature(ddId, attributes, source.color, result.directDomain.shape, {
-            ...(template === undefined ? {} : commonOptionalOf(template)),
+            ...carried,
             parentId: targetId,
             ...(result.directDomain.directDomain === true ? { directDomain: true as const } : {}),
-            ...(given ? { directDomainNamedByUser: true as const } : {}),
+            ...(namedByUser ? { directDomainNamedByUser: true as const } : {}),
           });
           newVertices = result.newVertices;
           promotedChildIds = [...childIds, ddId];

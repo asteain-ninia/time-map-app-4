@@ -270,4 +270,58 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
     expect(ddName(after, 3600)).toBe('P 直轄領');
     expect(issues(after)).toEqual([]);
   });
+
+  it('直轄領の側の、名前を揃えるために割れた歴史の錨を削除しても、名前は上位領域の名前のまま（記録が変わらなければ断る）', () => {
+    const renamed = committed(renameAt(reparent(PLAIN, 1000), P, 3500, '後の P'));
+    const ddId = ddIdOf(renamed, 3600);
+    const entry = renamed.histories.find((h) => h.featureId === ddId)!.series.entries.find((e) => e.start.year === 3500);
+    if (entry === undefined) throw new Error('直轄領に 3500 年の歴史の錨が無い');
+    const started = createLiveIntervalBinding({ getRoot: () => renamed }).start({
+      featureId: ddId,
+      anchorId: entry.anchor.id,
+      op: ANCHOR_INTERVAL_OP.Delete,
+    });
+    if (started.ok) {
+      expect(ddName(committed(started.result), 3600)).toBe('後の P 直轄領');
+    } else {
+      expect(started.reason.code).toBe('deleteChangesNothing');
+    }
+  });
+
+  it('印を持ったまま別の上位領域の下へ移った直轄領（B254 の形）は、移った先の上位領域を改名すると、その名前に付いて行く', () => {
+    // 今の動きを固定する（決めてほしいこと）。D は P の直轄領として作った後、2000 年から Q の下に印を持ったまま居る。
+    const D = asFeatureId('D');
+    const Q = asFeatureId('Q');
+    const dd = (parentId: FeatureId) => leaf('D', 'P 直轄領', ['p0', 'p1', 'p2', 'p3'], { parentId, directDomain: true });
+    const aggregate = (id: FeatureId, name: string, children: readonly FeatureId[]) =>
+      createAggregateFeature(id, createBasicAttributes(name, 0, 0), COLOR, children);
+    const own = (id: FeatureId, entries: ReadonlyArray<readonly [number, Feature]>): FeatureHistory => ({
+      featureId: id,
+      series: {
+        entries: entries.map(([year, f]) =>
+          createAnchorEntry(
+            createAnchor(asAnchorId(`a-${String(id)}-${String(year)}`), { features: [f], vertices: createVertexStore(V) }),
+            Y(year),
+          ),
+        ),
+      },
+    });
+    const root = project([
+      own(P, [[0, aggregate(P, 'P', [D, C1])], [2000, aggregate(P, 'P', [C1])]]),
+      own(C1, [[0, leaf('C1', 'C1', ['c0', 'c1', 'c2', 'c3'], { parentId: P })]]),
+      own(Q, [[0, leaf('Q', 'Q', ['c0', 'c1', 'c2', 'c3'])], [2000, aggregate(Q, 'Q', [D])]]),
+      own(D, [[0, dd(P)], [2000, dd(Q)]]),
+    ]);
+    const renamed = committed(renameAt(root, Q, 2500, '後の Q'));
+    expect(featuresAt(renamed, 2600).find((f) => f.id === D)?.attributes.name).toBe('後の Q 直轄領');
+    // Q の下に居る記録は、改名の前の年も「Q 直轄領」になる（Q の直轄領として名前を揃える）。
+    expect(featuresAt(renamed, 2100).find((f) => f.id === D)?.attributes.name).toBe('Q 直轄領');
+    expect(featuresAt(renamed, 1000).find((f) => f.id === D)?.attributes.name).toBe('P 直轄領');
+  });
+
+  it('ダイアログで既定の名前と同じ文字を入れたときは、付けなかったときと同じく上位領域の改名に付いて行く', () => {
+    const s0 = reparent(PLAIN, 1000, 'P 直轄領');
+    const renamed = committed(renameAt(s0, P, 3500, '後の P'));
+    expect(ddName(renamed, 3600)).toBe('後の P 直轄領');
+  });
 });
