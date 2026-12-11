@@ -30,7 +30,7 @@ import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
 import { MERGE_LATER_ANCHORS, parentNone, propertyNew, type MergeLaterAnchors } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
-import { INCONSISTENCY, checkConsistency } from '../persistence/consistency';
+import { INCONSISTENCY, checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
@@ -172,15 +172,17 @@ describe('分ける — 形の変わらない隣には錨を増やさない（B1
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   });
 
-  it('共有辺の途中を切る線では、切られた辺を持つ隣だけに錨が立ち、ほかの隣は同じ値のまま', () => {
+  it('共有辺の途中を切る線では、切られた辺を持つ隣にも錨を立てずに切り口が入り、ほかの隣は同じ値のまま（B368）', () => {
     const root = project([history('A', [A], A_V), history('B', [B], B_V), history('C', [C], C_V)]);
     const { proposal, after } = splitAt(root, 'A', 1500, [c(-1, 5), c(11, 5)]);
     expect(proposal.vertexRemap.size).toBe(0);
-    // B の右の辺 s1–s2 は (10,5) で切られるので、B には切り口の点が入る（錨 1 本）。
+    // B の右の辺 s1–s2 は (10,5) で切られるので、B には切り口の点が入る。錨は増えず、0 年の錨に入る（前の年も A と
+    // 同じ頂点を引く。形は変わらない）。
     const bEntries = historyOf(after, 'B').series.entries;
-    expect(bEntries.map((e) => e.start.year)).toEqual([0, 1500]);
+    expect(bEntries.map((e) => e.start.year)).toEqual([0]);
     expect(ringIdsAt(after, 'B', 1500).length).toBe(5);
-    expect(ringIdsAt(after, 'B', 0)).toEqual(['s1', 'b1', 'b2', 's2']);
+    expect(ringIdsAt(after, 'B', 0)).toEqual(ringIdsAt(after, 'B', 1500));
+    expect(ringIdsAt(after, 'A', 0)).toContain(ringIdsAt(after, 'B', 0)[4]!);
     // C の上の辺は切られないので同じ値のまま。
     expect(historyOf(after, 'C')).toBe(historyOf(root, 'C'));
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
@@ -274,6 +276,13 @@ function divergences(root: DomainProject, year: number): string[] {
       (x) => x.kind === INCONSISTENCY.VertexCoordinateDivergence && x.atTime?.year === year,
     )
     .map((x) => x.detail ?? '');
+}
+
+/** その年の、共有頂点でつながっていない境の行（`detail:地物,地物`）。 */
+function seamRowsAt(root: DomainProject, year: number): string[] {
+  return detectUnsharedSeamInconsistencies(root.histories, CAL)
+    .filter((x) => x.atTime?.year === year)
+    .map((x) => `${x.detail ?? ''}:${x.featureIds.map(String).sort().join(',')}`);
 }
 
 /** 地物 `id` が `year` 年に引く座標の並び（その履歴の頂点表で解決）。 */
@@ -477,31 +486,47 @@ describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、そ�
     ]);
     const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
     // 700 年の L の a0 は記録どおり (-1,0)（付け替えの合成で (0,0) に戻されない）。
-    // （辺 a0–s1 は線 x=6 に切られるので、切り口 (6,0) も L の輪に入る。FR-95）
+    // 辺 a0–s1 は線 x=6 に切られるので、切り口 (6,0) は、その辺を分けた年と同じ座標で持つ錨（0 年・500 年）の L の
+    // 輪に入る（FR-95・B368）。700 年・1000 年は端が動いていて同じ辺ではないので入れない（端が辺の線に沿って動き、
+    // 切り口がまだ辺の途中に乗っていても入れない。部品 `shape-neutral-vertex.ts` の決まり）。
+    for (const year of [0, 500]) {
+      expect(coordsAt(after, 'L', year), `${String(year)} 年`).toEqual([
+        [-5, -5],
+        [0, 0],
+        [6, 0],
+        [10, 0],
+        [15, -5],
+      ]);
+    }
     expect(coordsAt(after, 'L', 700)).toEqual([
       [-5, -5],
       [-1, 0],
-      [6, 0],
       [10, 0],
       [15, -5],
     ]);
     expect(coordsAt(after, 'L', 1000)).toEqual([
       [-5, -5],
       [-1, 0],
-      [6, 0],
       [11, 0],
       [15, -5],
     ]);
     // 500・700 年の L は新しい片と同じ id で (10,0) を引く（共有が続く）。1000 年は動いたので旧 id のまま。
     const piece = after.histories.find((h) => !['A', 'L'].includes(String(h.featureId)))!;
+    // 700 年は、新しくできた片の切り口 (6,0) が、端の動いた A と L の辺の途中に乗る（T 字。データ整合性チェックが
+    // 知らせる）。1000 年は片の辺と L の辺が重ならない。
+    expect(seamRowsAt(after, 700)).toEqual([`t-junction:A,${String(piece.featureId)}`, `t-junction:L,${String(piece.featureId)}`]);
+    expect(seamRowsAt(after, 1000)).toEqual([]);
     const pieceIds = ringIdsAt(after, String(piece.featureId), 500);
-    const newS1 = pieceIds.find((id) => !['a0', 's1', 's2', 'a3'].includes(id) && ringIdsAt(after, 'L', 500).includes(id));
+    // 500 年の L の輪は l0・a0・切り口 (6,0)・s1・l3 の順。(10,0) は新しい片と同じ新しい id。
+    const newS1 = ringIdsAt(after, 'L', 500)[3];
     expect(newS1).toBeDefined();
+    expect(['a0', 's1', 's2', 'a3']).not.toContain(newS1);
+    expect(pieceIds).toContain(newS1);
     expect(ringIdsAt(after, 'L', 700)).toContain(newS1!);
     expect(ringIdsAt(after, 'L', 1000)).toContain('s1');
     // 継承先の後ろの錨も同じ id を引く（B278。L との共有も切れない）。
     // 700 年の L の (10,0) は新しい片と同じ id。
-    const s1At700 = ringIdsAt(after, 'L', 700)[3]!;
+    const s1At700 = ringIdsAt(after, 'L', 700)[2]!;
     expect(pieceIds).toContain(s1At700);
     expect(ringIdsAt(after, 'A', 700)).toContain(s1At700);
     expect(ringIdsAt(after, 'A', 1000)).toContain('s1');
@@ -516,7 +541,6 @@ describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、そ�
     expect(coordsAt(after, 'L', 1300)).toEqual([
       [-5, -5],
       [-1, 0],
-      [6, 0],
       [11, 0],
       [15, -5],
     ]);
@@ -985,8 +1009,8 @@ describe('結ぶ — 動いてから元の座標に戻った頂点は、戻っ�
   });
 });
 
-describe('分ける — 同じ辺の切り口が 2 つあり、後ろの錨の辺に片方だけ乗るなら、乗るほうだけ入れる（GPT の審査 1）', () => {
-  it('隣の面が後ろの錨で辺を縮めると、縮めた辺の途中にある切り口だけが入る', () => {
+describe('分ける — 同じ辺の切り口が 2 つあり、後ろの錨で辺の端が動くなら、その錨には入れない（GPT の審査 1・B368）', () => {
+  it('隣の面が後ろの錨で辺を縮めると、縮めた錨には切り口が入らず、前の年の錨には 2 つとも入る', () => {
     // 隣の面 L は A の下の辺 a0(0,0)–s1(10,0) を引き、700 年の錨で s1 を (5,0) へ動かす（A も同じ年に同じだけ
     // 動く）。500 年に刃物を (3,-1)→(3,5)→(7,5)→(7,-1) と通すと、下の辺に切り口 (3,0)・(7,0) ができる。
     const lLeaf = leaf('L', ['l0', 'a0', 's1', 'l3']);
@@ -1002,24 +1026,32 @@ describe('分ける — 同じ辺の切り口が 2 つあり、後ろの錨の�
       ]),
     ]);
     const { after } = splitAt(root, 'A', 500, [c(3, -1), c(3, 5), c(7, 5), c(7, -1)]);
-    expect(coordsAt(after, 'L', 500)).toEqual([
-      [-5, -5],
-      [0, 0],
-      [3, 0],
-      [7, 0],
-      [10, 0],
-      [15, -5],
-    ]);
+    // 分けた年と同じ辺を持つ錨（0 年・500 年）には、切り口が 2 つとも入る。L の歴史の錨は増えない（B368）。
+    for (const year of [0, 500]) {
+      expect(coordsAt(after, 'L', year), `${String(year)} 年`).toEqual([
+        [-5, -5],
+        [0, 0],
+        [3, 0],
+        [7, 0],
+        [10, 0],
+        [15, -5],
+      ]);
+    }
+    // L の歴史の錨は、切り口のためには増えない（B368）。500 年の 1 本は、後で動く角 s1 を新しい id へ付け替える分
+    // （計画 §1.2 の経路 3。S6 で寄せる）。
+    expect(after.histories.find((h) => h.featureId === asFeatureId('L'))!.series.entries.map((e) => e.start.year)).toEqual([0, 500, 700]);
+    // 700 年の L は s1 を (5,0) へ動かした別の辺なので、(3,0) がまだ辺の途中に乗っていても入れない（部品
+    // `shape-neutral-vertex.ts` の決まり: 端が分けた年と同じ点の錨だけに入れる）。その年は、新しくできた片の (3,0) が
+    // A と L の辺の途中に乗る（T 字。データ整合性チェックが知らせる）。
     expect(coordsAt(after, 'L', 700)).toEqual([
       [-5, -5],
       [0, 0],
-      [3, 0],
       [5, 0],
       [15, -5],
     ]);
-    // 入った (3,0) は 500 年と同じ id（片と共有する）。
-    expect(ringIdsAt(after, 'L', 700)[2]).toBe(ringIdsAt(after, 'L', 500)[2]);
-    for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
+    const piece = after.histories.find((h) => !['A', 'L'].includes(String(h.featureId)))!;
+    expect(seamRowsAt(after, 700)).toEqual([`t-junction:A,${String(piece.featureId)}`, `t-junction:L,${String(piece.featureId)}`]);
+    for (const year of [0, 500, 700]) expect(divergences(after, year)).toEqual([]);
   });
 });
 

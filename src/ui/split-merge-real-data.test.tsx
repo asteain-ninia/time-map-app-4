@@ -182,9 +182,10 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
     // 01〜05/18、アゥサンザイーン山麓付近の領域26、？？？湾の島 41/42/47）が並んだ。
     expect(split.idsOnly).toEqual([]);
     expect(split.nothing).toEqual([]);
-    // 増えるのは、アルラーク国・新しい片 4 つ・切り口が共有辺の途中に入った隣（領域06）の 6 本。
+    // 増えるのは、アルラーク国・新しい片 4 つの 5 本。切り口が共有辺の途中に入る隣（領域06）は、錨を増やさずに
+    // 前からの錨へ切り口が入る（形は変わらない。B368）。
     expect(anchorCount(afterSplit) - anchorCount(root)).toBe(split.shapeOrMembers.length);
-    expect(split.shapeOrMembers.length).toBe(6);
+    expect(split.shapeOrMembers.length).toBe(5);
     expect(split.shapeOrMembers).toContain('アルラーク国');
 
     // --- 結ぶ（3200 年、エテ合議国＋テレン合議国。どちらも最上位で、素性はエテ合議国を継ぐ）---

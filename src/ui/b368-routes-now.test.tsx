@@ -2,9 +2,10 @@
 // 計画 `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §1.2 の経路ごとに、確定の後の「ほかの面情報の歴史の錨の
 // 始まりの並び」と「共有頂点でつながっていない境の行」（`detectUnsharedSeamInconsistencies`）を固定する。
 //
-// **ここで固定するのは今の作り（ほかの面情報に歴史の錨が 1 本増える）**で、所有者の答え（2026-12-11: 増やさない）とは
-// 違う。S2 以降の段で経路を部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せるたびに、その経路の題の期待を
-// 「増えない」へ書き換える。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
+// 経路 1・2（分割・穴あけの切り口）は S2 で部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せたので、
+// 「増えない」の期待を持つ。**ほかの経路で固定するのは今の作り（ほかの面情報に歴史の錨が 1 本増える）**で、所有者の
+// 答え（2026-12-11: 増やさない）とは違う。S3 以降の段で経路を部品へ寄せるたびに、その経路の題の期待を「増えない」へ
+// 書き換える。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
 //
 // 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsFor`）を通す。
 //
@@ -260,34 +261,52 @@ class Session {
 const E0 = box('E', 0, 10, 0, 10);
 const B0 = box('B', 10, 20, 0, 10);
 
-describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本増える（S2 以降で「増えない」に書き換える）', () => {
-  it('経路 1 分割の切り口: 2500 年に E を (10,5) で切ると、B の錨は [0] → [0, 2500]。2500 年より前の B は切り口を引かない', () => {
+describe('B368 S2 — 経路 1・2 は寄せた後の動き: ほかの面情報の歴史の錨は増えず、切り口は前の年の錨にも入る', () => {
+  it('経路 1 分割の切り口: 2500 年に E を (10,5) で切ると、B の錨は [0] のまま。0〜2500 年も B と E は切り口を同じ頂点で引き、T 字が無い', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
     s.split(2500, 'E', [c(-1, 5), c(11, 5)]);
-    expect(s.starts('B')).toEqual([0, 2500]);
+    expect(s.starts('B')).toEqual([0]);
     expect(s.starts('E')).toEqual([0, 2500]);
     const cut = s.idAt(2500, 'B', 10, 5);
     expect(cut).toBeDefined();
     expect(s.idAt(2500, 'E', 10, 5)).toBe(cut);
-    expect(s.idAt(1000, 'B', 10, 5)).toBeUndefined();
+    expect(s.idAt(1000, 'B', 10, 5)).toBe(cut);
+    expect(s.idAt(1000, 'E', 10, 5)).toBe(cut);
     expect(s.seams()).toEqual([]);
   });
 
-  it('経路 1 分割の切り口: B が 2000 年にも錨を持つと [0, 2000] → [0, 2000, 2500]', () => {
+  it('経路 1 分割の切り口: B が 2000 年にも錨を持つと [0, 2000] のまま。どちらの錨にも切り口が入る', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0], [2000, box('B', 10, 20, 0, 10, undefined, '改名後の B')]])]);
     s.split(2500, 'E', [c(-1, 5), c(11, 5)]);
-    expect(s.starts('B')).toEqual([0, 2000, 2500]);
+    expect(s.starts('B')).toEqual([0, 2000]);
+    const cut = s.idAt(2500, 'B', 10, 5);
+    expect(cut).toBeDefined();
+    for (const year of [1000, 2200]) expect(s.idAt(year, 'B', 10, 5), `${String(year)} 年`).toBe(cut);
     expect(s.seams()).toEqual([]);
   });
 
-  it('経路 2 穴あけの範囲の点が共有辺の途中に乗る: 1200 年に E へ (10,2) を含む穴をあけると、B の錨は [0] → [0, 1200]', () => {
+  it('経路 2 穴あけの範囲の点が共有辺の途中に乗る: 1200 年に E へ (10,2) を含む穴をあけると、B の錨は [0] のまま。1000 年も B と E は (10,2) を同じ頂点で引く', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
     s.drill(1200, 'E', [c(4, 2), c(10, 2), c(7, 8)]);
-    expect(s.starts('B')).toEqual([0, 1200]);
-    expect(s.idAt(1200, 'B', 10, 2)).toBeDefined();
-    expect(s.idAt(1000, 'B', 10, 2)).toBeUndefined();
+    expect(s.starts('B')).toEqual([0]);
+    const cut = s.idAt(1200, 'B', 10, 2);
+    expect(cut).toBeDefined();
+    expect(s.idAt(1000, 'B', 10, 2)).toBe(cut);
+    expect(s.idAt(1000, 'E', 10, 2)).toBe(cut);
     expect(s.seams()).toEqual([]);
   });
+
+  it('B347 の例が起きない: 分割は隣に歴史の錨を足さないので、利用者が消せる「足した錨」が無く、切り口は B の 0 年の錨にある', () => {
+    const s = new Session([history([[0, E0]]), history([[0, B0]])]);
+    s.split(2500, 'E', [c(-1, 5), c(11, 5)]);
+    // B347 は「隣に足された 2500 年の錨を利用者が削除すると、0 年の錨が切り口を持たず T 字に戻る」形。
+    expect(s.starts('B')).toEqual([0]);
+    expect(s.idAt(3000, 'B', 10, 5)).toBe(s.idAt(3000, 'E', 10, 5));
+    expect(s.seams()).toEqual([]);
+  });
+});
+
+describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本増える（S3 以降で「増えない」に書き換える）', () => {
 
   it('経路 3 角の付け替え: 共有する角 (20,0) が 3000 年に動く記録があると、2000 年に角を重ねた穴あけで、隣 H の錨は [0, 3000] → [0, 2000, 3000]', () => {
     const moved = (id: string, w: number, e: number, name = id): Face => {

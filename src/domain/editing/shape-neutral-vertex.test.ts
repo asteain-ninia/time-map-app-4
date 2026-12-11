@@ -217,6 +217,90 @@ describe('B368 S1 — 入れる: 錨を挿さず、同じ辺を持つ全部の�
   });
 });
 
+describe('B368 S2 — 部品の決まりの境目（S0・S1 の審査の低い指摘 §2.1・§2.3・§2.4・§2.6）', () => {
+  it('§2.1-1 端が後の錨で辺の線に沿って動いた（s2 が (10,10) → (10,12)。m はまだ辺の途中に乗る）: その錨は同じ辺ではないので入れない', () => {
+    const E_ALONG = [v('e0', 0, 0), v('s1', 10, 0), v('s2', 10, 12), v('e3', 0, 12)];
+    const B_ALONG = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 12), v('s2', 10, 12)];
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }, { start: 3000, feature: E, vertices: E_ALONG }]),
+      hist('B', [{ start: 0, feature: B, vertices: B_V }, { start: 3000, feature: B, vertices: B_ALONG }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2000), CAL);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    for (const id of ['E', 'B']) {
+      expect(ringOf(r.histories, id, 0)).toContain('m');
+      expect(ringOf(r.histories, id, 1)).not.toContain('m');
+    }
+    expect(seamRows(r.histories)).toEqual([]);
+  });
+
+  it('§2.1-2 辺 s1–s2 を引く輪が、入れる頂点 m を別の所で既に引いている: その輪に 2 度引かせない（年の重なる E にも入れない）', () => {
+    const B_HOLDS_M = [v('s1', 10, 0), v('b1', 20, 0), v('m', 10, 5), v('b2', 20, 10), v('s2', 10, 10)];
+    const hs = [
+      hist('E', [{ start: 0, feature: E, vertices: E_V }]),
+      hist('B', [{ start: 0, feature: leaf('B', B_HOLDS_M), vertices: B_HOLDS_M }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2000), CAL);
+    expect(r.leftover).toBe(LEFTOVER.TJunction);
+    expect(r.histories).toBe(hs);
+    expect(ringOf(r.histories, 'B', 0).filter((id) => id === 'm')).toHaveLength(1);
+  });
+
+  it('§2.1-3 区間の境: 断られる錨（G、0〜500 年）が終わる年ちょうどに始まる錨（500 年から）は重ならないので入れる', () => {
+    const hs = [
+      hist('G', [{ start: 0, end: 500, feature: G, vertices: G_V }]),
+      hist('E', [{ start: 500, feature: E, vertices: E_V }]),
+      hist('B', [{ start: 500, feature: B, vertices: B_V }]),
+    ];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2000), CAL);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    expect(ringOf(r.histories, 'E', 0)).toContain('m');
+    expect(ringOf(r.histories, 'B', 0)).toContain('m');
+    expect(getVertex(historyOf(r.histories, 'G').series.entries[0]!.anchor.snapshot.vertices, M.id)).toEqual(v('m', 30, 30));
+  });
+
+  it('§2.3 T の時点で辺の両端の体がどの錨にも無い: 確かめられないので何も書かず、applied は偽（呼び手が自分の書き方を選ぶ）', () => {
+    const hs = [hist('E', [{ start: 0, end: 1000, feature: E, vertices: E_V }]), hist('B', [{ start: 0, end: 1000, feature: B, vertices: B_V }])];
+    const r = insertCollinearVertex(hs, SHARED, [M], Y(2000), CAL);
+    expect(r.applied).toBe(false);
+    expect(r.leftover).toBe(LEFTOVER.None);
+    expect(r.histories).toBe(hs);
+  });
+
+  it('§2.4 体は畳まずに渡されたとおりに書く（経度 180 の記録は 180 のまま。新しくできた地物が持つ体と同じ記録になる）', () => {
+    const W_V = [v('w0', 170, 0), v('a', 180, 0), v('b', 180, 10), v('w3', 170, 10)];
+    const X_V = [v('a', 180, 0), v('x1', -170, 0), v('x2', -170, 10), v('b', 180, 10)];
+    const hs = [hist('W', [{ start: 0, feature: leaf('W', W_V), vertices: W_V }]), hist('X', [{ start: 0, feature: leaf('X', X_V), vertices: X_V }])];
+    const r = insertCollinearVertex(hs, edgeOf('a', 'b'), [v('m', 180, 5)], Y(500), CAL);
+    for (const id of ['W', 'X']) {
+      expect(getVertex(historyOf(r.histories, id).series.entries[0]!.anchor.snapshot.vertices, asVertexId('m'))).toEqual(v('m', 180, 5));
+    }
+  });
+
+  it('§2.6 端の id を組で渡す: 端が動いた別の id の錨（H の 3000 年）は同じ辺ではないので、年の重なる F・H の 0 年の錨を外さない', () => {
+    const F_V = [v('e0', 0, 0), v('s1', 10, 0), v('n2', 10, 10), v('e3', 0, 10)];
+    const H_V = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 10), v('s2', 10, 10)];
+    const H_MOVED = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 10), v('s2', 10, 12)];
+    const hs = [
+      hist('F', [{ start: 2000, feature: leaf('F', F_V), vertices: F_V }]),
+      hist('H', [{ start: 0, feature: leaf('H', H_V), vertices: H_V }, { start: 3000, feature: leaf('H', H_MOVED), vertices: H_MOVED }]),
+    ];
+    const r = insertCollinearVertex(
+      hs,
+      { a: new Set([asVertexId('s1')]), b: new Set([asVertexId('s2'), asVertexId('n2')]) },
+      [M],
+      Y(2000),
+      CAL,
+    );
+    expect(r.leftover).toBe(LEFTOVER.None);
+    expect(ringOf(r.histories, 'F', 0)).toEqual(['e0', 's1', 'm', 'n2', 'e3']);
+    expect(ringOf(r.histories, 'H', 0)).toContain('m');
+    expect(ringOf(r.histories, 'H', 1)).not.toContain('m');
+    // 継ぎ目の行は前と同じ（2000〜3000 年の同じ座標の別 id、3000 年からの T 字は、入れる前からある）。
+    expect(seamRows(r.histories)).toEqual(seamRows(hs));
+  });
+});
+
 describe('B368 S1 — 例外の形: 頂点の id が別の座標で記録にある（計画 §2.2・§6 の問い 2）', () => {
   it('後の年（3000 年から）に別の座標: その年に効く錨には入れず、前の錨にだけ入る。T の錨には入るので残りは無い', () => {
     const hs = [

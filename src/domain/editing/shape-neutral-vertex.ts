@@ -159,6 +159,8 @@ export type AcceptedAnchors = readonly (readonly boolean[])[];
  * 同じ年に効いている錨は、同じ id の頂点を同じ座標で持つ（データ整合性チェックの不変条件）ので、同じ辺を引く錨どうしは
  * 局所の条件で同じ答えを出す。違う答えになるのは、ある錨の効く年に、その頂点を別の座標で持つ錨が重なるとき
  * （計画 §2.2 の例外の形）で、そのときは重なる候補を連ねて外す。外さないと、その年に片方の面情報にだけ頂点が入る。
+ * この理屈は、端を別々の id の組で渡すと成り立たない（付け替える前の id と後の id は、同じ年に別の座標を持ちうる）。
+ * そのため呼び手は、端が動いた錨（もう同じ辺を引いていない錨）を `related` に数えない（{@link insertCollinearVertex}）。
  *
  * 錨の効く区間は記録の断面で数える（開始〜`entryEffectiveEnd`。存在の断面ではない。教訓 §5.114）。純関数。
  */
@@ -220,8 +222,8 @@ export type Leftover = (typeof LEFTOVER)[keyof typeof LEFTOVER];
 export interface ShapeNeutralResult {
   readonly histories: readonly FeatureHistory[];
   /**
-   * 偽なら、頂点が T の時点の辺の上に乗らない（形が変わる）ので、この部品は何も書いていない。呼び手は形を変える
-   * 書き方（T の錨）にする。
+   * 偽なら、この部品は何も書いていない。頂点が T の時点の辺の上に乗らない（形が変わる）か、T の時点で辺の両端の体が
+   * どの錨にも無い（確かめられない）。呼び手は自分の書き方（形を変えるなら T の錨）を選ぶ。
    */
   readonly applied: boolean;
   /**
@@ -247,8 +249,17 @@ export interface ShapeNeutralResult {
  * - 体は、その錨に同じ id の体が無いときだけ足す（あれば、例外の判定で同じ座標と分かっている）。
  * - 同じ辺に頂点が 2 つ以上乗るときは、辺の始まりからの距離の順に 1 回で並べる（{@link spliceSeamsAfter}）。
  *
- * T の時点で辺 a–b の両端の体が見つからなければ、確かめようが無いので何も書かない（`applied` は真）。どれかの頂点が
- * T の時点の辺の途中に乗らなければ、何も書かず `applied` は偽。純関数。変化の無い履歴は同じ値を返す。
+ * - 端が T の時点と違う点にある錨（端が動いた錨）は、もう同じ辺を引いていないので、入れる先にも、ほかの錨を外す種にも
+ *   しない。端の id を組で渡したとき、付け替える前の id の端だけが後の年に動いていても、付け替えた後の id の辺を引く
+ *   錨は外れない。
+ * - 体は渡されたとおりに書き、畳まない（S0・S1 の審査の §2.4）。同じ id の体は、新しくできた地物の錨などに呼び手の
+ *   体のまま入っているので、部品が畳んで書き換えると、同じ id の体の記録が錨ごとに割れる（データ整合性チェックの
+ *   同じ頂点の座標の食い違い。教訓 §5.107）。畳むのは体を作る側（`geo/seam.ts` の `storedCoordinate`）の仕事で、
+ *   読み込んだ記録の経度 180 ちょうどの体や範囲の外で記録された体は、そのまま持つ（`storedCoordinateOnBranchOf`）。
+ *   記録に既にある id を別の表記で渡したときは、例外の形（記録が割れる）として入れない。
+ *
+ * どれかの頂点が T の時点の辺の途中に乗らない、または T の時点で辺 a–b の両端の体がどの錨にも無い（確かめられない）
+ * なら、何も書かず `applied` は偽。純関数。変化の無い履歴は同じ値を返す。
  */
 export function insertCollinearVertex(
   histories: readonly FeatureHistory[],
@@ -258,13 +269,11 @@ export function insertCollinearVertex(
   calendar: Calendar,
   takes: (feature: Feature) => boolean = () => true,
 ): ShapeNeutralResult {
-  const unchanged: ShapeNeutralResult = { histories, applied: true, leftover: LEFTOVER.None };
-  if (vertices.length === 0) return unchanged;
+  if (vertices.length === 0) return { histories, applied: true, leftover: LEFTOVER.None };
+  const notApplied: ShapeNeutralResult = { histories, applied: false, leftover: LEFTOVER.None };
   const ends = edgeEndsAt(histories, edge, at, calendar);
-  if (ends === undefined) return unchanged;
-  if (!vertices.every((v) => liesMidEdge(v.coordinate, ends.a, ends.b))) {
-    return { histories, applied: false, leftover: LEFTOVER.None };
-  }
+  if (ends === undefined) return notApplied;
+  if (!vertices.every((v) => liesMidEdge(v.coordinate, ends.a, ends.b))) return notApplied;
   const insertedIds: ReadonlySet<VertexId> = new Set(vertices.map((v) => v.id));
 
   // 錨の中の、辺 a–b を引く入れ物の辺（両端の id）。`takes` の地物だけ。頂点ごと・判定ごとに引くので覚えておく。
@@ -285,28 +294,34 @@ export function insertCollinearVertex(
     }
     return out;
   };
+  // その錨の辺の両端が、T の時点と同じ点か（同じ辺か）。
+  const sameEdge = ([p, q]: HeldEdge, snap: AnchorSnapshot): boolean => {
+    const vp = getVertex(snap.vertices, p);
+    const vq = getVertex(snap.vertices, q);
+    if (vp === undefined || vq === undefined) return false;
+    const [ta, tb] = edge.a.has(p) ? [ends.a, ends.b] : [ends.b, ends.a];
+    return samePointAcrossSeam(vp.coordinate, ta) && samePointAcrossSeam(vq.coordinate, tb);
+  };
+  // その錨が T の時点と同じ辺を引くか。端が動いた錨（同じ id でも、組で渡した別の id でも）は、もう同じ辺を引いて
+  // いないので関係に数えない。入れる先にも、ほかの錨を外す種にもしない（S0・S1 の審査の §2.6）。
+  const holdsSameEdge = (snap: AnchorSnapshot): boolean => heldEdges(snap).some((held) => sameEdge(held, snap));
   // その錨で頂点 v を入れてよいか（局所の条件）。
   const takesHere = (snap: AnchorSnapshot, v: Vertex): boolean => {
     if (heldBodyDiffers(snap.vertices, v)) return false;
-    return heldEdges(snap).every(([p, q, ids]) => {
-      if (ids.includes(v.id)) return false; // 同じ輪に 2 度引かせない。
-      const vp = getVertex(snap.vertices, p);
-      const vq = getVertex(snap.vertices, q);
-      if (vp === undefined || vq === undefined) return false;
-      const [ta, tb] = edge.a.has(p) ? [ends.a, ends.b] : [ends.b, ends.a];
-      return (
-        samePointAcrossSeam(vp.coordinate, ta) &&
-        samePointAcrossSeam(vq.coordinate, tb) &&
-        liesMidEdge(v.coordinate, vp.coordinate, vq.coordinate)
-      );
+    return heldEdges(snap).every((held) => {
+      if (held[2].includes(v.id)) return false; // 同じ輪に 2 度引かせない。
+      if (!sameEdge(held, snap)) return false;
+      const vp = getVertex(snap.vertices, held[0])!;
+      const vq = getVertex(snap.vertices, held[1])!;
+      return liesMidEdge(v.coordinate, vp.coordinate, vq.coordinate);
     });
   };
 
   const perVertex = vertices.map((v) =>
     closeOverTime(
       histories,
-      (snap) => heldEdges(snap).length > 0 || heldBodyDiffers(snap.vertices, v),
-      (snap) => heldEdges(snap).length > 0 && takesHere(snap, v),
+      (snap) => holdsSameEdge(snap) || heldBodyDiffers(snap.vertices, v),
+      (snap) => holdsSameEdge(snap) && takesHere(snap, v),
       calendar,
     ),
   );
@@ -318,7 +333,7 @@ export function insertCollinearVertex(
     const entries = history.series.entries.map((entry, e) => {
       const snap = entry.anchor.snapshot;
       const accepted = vertices.filter((_, k) => perVertex[k]![h]![e] === true);
-      if (accepted.length < vertices.length && heldEdges(snap).length > 0 && effectiveAt(history.series.entries, e, at, calendar)) {
+      if (accepted.length < vertices.length && holdsSameEdge(snap) && effectiveAt(history.series.entries, e, at, calendar)) {
         leftover = LEFTOVER.TJunction;
       }
       if (accepted.length === 0) return entry;
