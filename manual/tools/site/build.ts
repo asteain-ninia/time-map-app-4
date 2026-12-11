@@ -130,8 +130,18 @@ export const SamplePageSchema = z.object({
   downloads: z.array(z.object({ label: z.string().min(1), file: z.string().min(1) })),
   /** ダウンロードが無いときに、その理由として出す文。 */
   downloadsNote: z.string().optional(),
-  /** 出典。URL はリンクにせず、文字のまま出す（サイトの外へのリンクを置かない）。 */
-  sources: z.array(z.object({ text: z.string().min(1), url: z.string().optional() })).min(1),
+  /**
+   * 出典。`url` はサイトの外へのリンクにする。外へのリンクを置くのはここだけで、リンクの確かめ（`links.ts`）は
+   * ここに書いた URL のほかを通さない。`text` の中に書いた URL は文字のまま出る。
+   */
+  sources: z
+    .array(
+      z.object({
+        text: z.string().min(1),
+        url: z.string().regex(/^https:\/\/[^\s"<>]+$/, 'https:// で始まる URL を書く').optional(),
+      }),
+    )
+    .min(1),
 });
 export type SamplePage = z.infer<typeof SamplePageSchema>;
 
@@ -162,6 +172,8 @@ export interface BuildResult {
   readonly pages: ReadonlyMap<string, string>;
   /** 見本の数（番号のある見本のうち、できたもの / 一覧の全部）。 */
   readonly samples: { readonly ready: number; readonly total: number };
+  /** 出典の URL（置いたページ → URL）。サイトの外へのリンクは、ここにある物だけを置く。 */
+  readonly externalLinks: ReadonlyMap<string, readonly string[]>;
 }
 
 function readJson<T>(path: string, schema: z.ZodType<T>): T {
@@ -258,7 +270,11 @@ export function renderSampleBody(
       ? `<p>${escapeHtml(page.downloadsNote ?? 'この見本には、ダウンロードできるファイルはありません。')}</p>`
       : `<ul>\n${downloads.map((d) => `<li><a href="${escapeHtml(d.href)}" download>${escapeHtml(d.label)}</a></li>`).join('\n')}\n</ul>`;
   const sources = page.sources
-    .map((s) => `<li>${escapeHtml(s.text)}${s.url === undefined ? '' : `<br><code class="url">${escapeHtml(s.url)}</code>`}</li>`)
+    .map((s) => {
+      const link =
+        s.url === undefined ? '' : `<br><a class="url" href="${escapeHtml(s.url)}" rel="external noopener">${escapeHtml(s.url)}</a>`;
+      return `<li>${escapeHtml(s.text)}${link}</li>`;
+    })
     .join('\n');
   const names = screenNamesIn([...page.summary, ...page.start, ...page.steps.map((s) => s.text)]);
   const nameList =
@@ -357,6 +373,7 @@ export function buildSite(input: BuildInput): BuildResult {
   mkdirSync(input.outDir, { recursive: true });
   const written: string[] = [];
   const pages = new Map<string, string>();
+  const externalLinks = new Map<string, readonly string[]>();
   // GitHub Pages の Jekyll に通させない（`_` で始まる名前を落とさない・そのまま配る）。
   writeInto(input.outDir, '.nojekyll', '', written);
   for (const asset of site.assets) copyInto(input.outDir, asset, join(input.siteDir, asset), written);
@@ -442,7 +459,13 @@ export function buildSite(input: BuildInput): BuildResult {
     });
     writeInto(input.outDir, path, html, written);
     pages.set(path, html);
+    externalLinks.set(path, page.sources.flatMap((s) => (s.url === undefined ? [] : [s.url])));
   }
 
-  return { files: written, pages, samples: { ready: numbered.filter((it) => it.dir !== null).length, total: numbered.length } };
+  return {
+    files: written,
+    pages,
+    samples: { ready: numbered.filter((it) => it.dir !== null).length, total: numbered.length },
+    externalLinks,
+  };
 }

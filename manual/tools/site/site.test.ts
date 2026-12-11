@@ -201,17 +201,20 @@ describe('リンクの確かめ', () => {
   it('壊れたリンク・無い行き先・フォルダへのリンク・辿れないファイルを全部挙げる', async () => {
     const root = tempDir();
     put(root, 'index.html', '<a href="b/c.html#here">c</a><a href="missing.html">m</a><a href="https://x.example/">x</a><a href="b/">d</a><a href="#top">t</a>');
-    put(root, 'b/c.html', '<h2 id="there">c</h2><a href="../index.html">back</a><img src="../Pic.png">');
+    put(root, 'b/c.html', '<h2 id="there">c</h2><a href="../index.html">back</a><img src="../Pic.png"><a href="https://ok.example/">o</a><img src="https://ok.example/">');
     put(root, 'pic.png', 'p');
     put(root, 'orphan.css', 'o');
     const server = await startServer(root);
     try {
-      const r = await checkLinks(root, server.origin);
+      // 外へのリンクは、名指ししたページの、名指しした URL の `href` だけを通す（別のページの同じ URL・`src` は通さない）
+      const r = await checkLinks(root, server.origin, new Map([['b/c.html', ['https://ok.example/', 'https://x.example/']]]));
+      expect(r.external).toBe(1);
       const got = r.problems.map((p) => `${p.page} ${p.ref}`).sort();
       expect(got).toEqual(
         [
           'index.html missing.html',
           'index.html https://x.example/',
+          'b/c.html https://ok.example/',
           'index.html b/',
           'index.html #top',
           'index.html b/c.html#here',
@@ -302,7 +305,7 @@ describe('組み立て', () => {
     expect(ops).toContain('href="rec.html"');
     const server = await startServer(input.outDir);
     try {
-      expect((await checkLinks(input.outDir, server.origin)).problems).toEqual([]);
+      expect((await checkLinks(input.outDir, server.origin, r.externalLinks)).problems).toEqual([]);
     } finally {
       await server.close();
     }
@@ -337,15 +340,32 @@ describe('組み立て', () => {
     expect(sample).toContain('href="../files/01-some/01-some.gimoza" download');
     expect(sample).toContain('data-seek="3"');
     expect(sample).toContain('href="../rec.html"');
-    // 出典の URL はリンクにしない
-    expect(sample).not.toContain('href="https://example.org/"');
+    // 出典の URL は外へのリンクにし、置いたページと一緒に返す
+    expect(sample).toContain('<a class="url" href="https://example.org/" rel="external noopener">https://example.org/</a>');
+    expect(r.externalLinks).toEqual(new Map([['samples/01-some.html', ['https://example.org/']]]));
     expect(sample).toContain('abc1234');
     expect(r.pages.get('index.html')).toContain('版 abc1234・1 / 2');
     const server = await startServer(input.outDir);
     try {
-      expect((await checkLinks(input.outDir, server.origin)).problems).toEqual([]);
+      const links = await checkLinks(input.outDir, server.origin, r.externalLinks);
+      expect(links.problems).toEqual([]);
+      expect(links.external).toBe(1);
+      // 名指しが無ければ、出典のリンクも外へのリンクとして失敗する
+      expect((await checkLinks(input.outDir, server.origin)).problems.map((p) => `${p.page} ${p.ref}`)).toEqual([
+        'samples/01-some.html https://example.org/',
+      ]);
     } finally {
       await server.close();
+    }
+  });
+
+  it('出典の URL は https:// で始まるものだけを受ける', () => {
+    for (const url of ['http://example.org/', 'javascript:alert(1)', 'example.org', 'https://example.org/a b']) {
+      const input = fixture();
+      const path = join(input.samplesDir, '01-some', 'page.json');
+      const page = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+      writeFileSync(path, JSON.stringify({ ...page, sources: [{ text: '出典', url }] }));
+      expect(() => buildSite(input), url).toThrow('https:// で始まる URL');
     }
   });
 
@@ -411,7 +431,7 @@ describe('追跡しているページの元', () => {
     expect(names.used.size).toBeGreaterThan(0);
     const server = await startServer(join(root, 'site'));
     try {
-      expect((await checkLinks(join(root, 'site'), server.origin)).problems).toEqual([]);
+      expect((await checkLinks(join(root, 'site'), server.origin, r.externalLinks)).problems).toEqual([]);
     } finally {
       await server.close();
     }
