@@ -228,6 +228,12 @@ export interface UseAddToolActions {
    * カーソルがポップオーバーの上にあるので、次の移動まで消えない）。教訓 5.5。
    */
   clearPreviewSnap(): void;
+  /**
+   * **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
+   * 吸着の予告とカーソルの位置についての案内も一緒に捨てる。置いた頂点は残す。地図へ戻れば、次の
+   * {@link preview} がまた出す。
+   */
+  clearPreview(): void;
   /** Undo the last placed vertex; at 0 vertices this cancels the add (FR-78). */
   undo(): void;
   /** Cancel the whole add; discard ALL transient state (Escape; 教訓 5.2). */
@@ -466,6 +472,12 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     });
   }, []);
 
+  const clearPreviewAction = useCallback(() => {
+    setSession((s) => (s === null ? s : clearPreview(s)));
+    // カーソルの位置についての案内も古くなる。確定を断った理由は残す（`preview` と同じ規則）。
+    setMessage((currentMessage) => (messageSticky ? currentMessage : null));
+  }, [messageSticky]);
+
   const undo = useCallback(() => {
     if (session === null) return;
     const result = undoVertex(session);
@@ -600,6 +612,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     placeAt,
     preview,
     clearPreviewSnap,
+    clearPreview: clearPreviewAction,
     undo,
     cancel,
     toggleGridSnap,

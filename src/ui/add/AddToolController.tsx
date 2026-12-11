@@ -758,6 +758,19 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     [add.phase, previewAt, screenToWorld],
   );
 
+  // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
+  // 予約されているカーソル移動を先に捨てる ―― 残すと、出た後の描画フレームで下見が戻る。地図へ戻れば
+  // 次の移動がまた出す。
+  const clearPreviewOnLeave = add.clearPreview;
+  const onMapPointerLeave = useCallback(() => {
+    if (moveFrameRef.current !== null) {
+      cancelAnimationFrame(moveFrameRef.current);
+      moveFrameRef.current = null;
+    }
+    pendingMoveRef.current = null;
+    clearPreviewOnLeave();
+  }, [clearPreviewOnLeave]);
+
   // --- Camera passthrough (bughunt: 追加描画中の中ボタンパン/ホイールズーム). The input
   // bridge captures every pointer/wheel event over the map; forward the camera-only
   // ones (wheel + non-left pointer) to the live map dispatcher so 中ボタンパン /
@@ -1130,6 +1143,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       }}
       onMapPointerDown={onMapPointerDown}
       onMapPointerMove={onMapPointerMove}
+      onMapPointerLeave={onMapPointerLeave}
       onMapWheel={onMapWheel}
       onMapCameraPointerDown={onMapCameraPointerDown}
       onMapCameraPointerMove={onMapCameraPointerMove}
@@ -1174,6 +1188,8 @@ interface AddToolChromeProps {
     clientY: number;
     ctrlKey?: boolean;
   }) => void;
+  /** ポインタが地図を出た（B338。カーソルを追う仮の頂点と辺を消す）。 */
+  readonly onMapPointerLeave: () => void;
   /** Forward a wheel notch over the bridge to the camera (bughunt: 描画中のズーム). */
   readonly onMapWheel: (e: {
     clientX: number;
@@ -1214,6 +1230,7 @@ function AddInputBridge(props: {
     clientY: number;
     ctrlKey?: boolean;
   }) => void;
+  readonly onMapPointerLeave: () => void;
   readonly onMapWheel: (e: {
     clientX: number;
     clientY: number;
@@ -1229,6 +1246,7 @@ function AddInputBridge(props: {
   const {
     onMapPointerDown,
     onMapPointerMove,
+    onMapPointerLeave,
     onMapWheel,
     onMapCameraPointerDown,
     onMapCameraPointerMove,
@@ -1284,6 +1302,7 @@ function AddInputBridge(props: {
       onPointerMove={(e) =>
         onMapPointerMove({ clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey })
       }
+      onPointerLeave={onMapPointerLeave}
     />
   );
 }
@@ -1315,6 +1334,7 @@ function AddToolChrome(props: AddToolChromeProps): JSX.Element | null {
         <AddInputBridge
           onMapPointerDown={props.onMapPointerDown}
           onMapPointerMove={props.onMapPointerMove}
+          onMapPointerLeave={props.onMapPointerLeave}
           onMapWheel={props.onMapWheel}
           onMapCameraPointerDown={props.onMapCameraPointerDown}
           onMapCameraPointerMove={props.onMapCameraPointerMove}

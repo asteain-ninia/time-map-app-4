@@ -893,6 +893,26 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     h.unmount();
   });
 
+  it('B338: 描いている途中でポインタが地図を出たら、カーソルを追う辺と仮の頂点を消し、戻ればまた出す', () => {
+    const h = mountRing();
+    activateRing(h.store);
+    selectTargetFace();
+    clickInput(1, 1);
+    clickInput(3, 1);
+    clickInput(3, 3);
+    const last = (): number => h.drawSink.batches[h.drawSink.batches.length - 1]!;
+    const placedOnly = last();
+    const layer = screen.getByTestId('ring-edit-input-layer');
+    fireEvent.pointerMove(layer, { clientX: 2, clientY: 2 });
+    expect(last()).toBeGreaterThan(placedOnly);
+    fireEvent.pointerLeave(layer);
+    expect(last()).toBe(placedOnly);
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
+    fireEvent.pointerMove(layer, { clientX: 2, clientY: 2 });
+    expect(last()).toBeGreaterThan(placedOnly);
+    h.unmount();
+  });
+
   it('消す側で止まっても、やめ方は同じ', () => {
     const h = mountRing(conflictsPendingOutcome);
     activateRing(h.store);
