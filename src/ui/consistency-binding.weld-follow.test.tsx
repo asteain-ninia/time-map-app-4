@@ -771,6 +771,41 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(issuesAfterReload(snapped)).toEqual([]);
   });
 
+  // A（経度 170〜180）と C（継ぎ目の向こうの -180〜-170）は、継ぎ目の上の辺 s–d を共有する。B は A を西・南・北から
+  // 囲む形で、北の腕が A の左上を覆う（A と重なる）。B の角 e は d と、角 q は s と同じ点にある別の頂点。B を優先にして
+  // A を削ると、A の角は s → q、d → e に揃い、削った A の輪は a0・q・e・b3。e の角の隣の q は、削る前の d の隣 s と
+  // 同じ点なので、e の角は d の角の続きである。`sLon` は A・C の記録の中の経度 180 の表記（読み込んだ記録は 180 を
+  // そのまま持つ。B の頂点は画面で置いたので -180 に畳まれている）。
+  const wrapped = (sLon: number) => {
+    const Aw = face('A', [['a0', 170, 0], ['s', sLon, 0], ['d', sLon, 10], ['a3', 170, 10]]);
+    const Cw = face('C', [['s', sLon, 0], ['c1', -170, 0], ['c2', -170, 10], ['d', sLon, 10]]);
+    const Bw = face('B', [
+      ['e', -180, 10],
+      ['b1', -180, 20],
+      ['b2', 165, 20],
+      ['b4', 165, -5],
+      ['b5', -180, -5],
+      ['q', -180, 0],
+      ['w1', 169, 0],
+      ['b3', 170, 8],
+    ]);
+    return { root: project([history('A', 0, Aw), history('C', 0, Cw)]), Bw };
+  };
+
+  it.each([
+    ['A・C の記録が経度 180 を -180 と書いている（B の頂点と同じ表記）', -180],
+    ['A・C の記録が経度 180 をそのまま書いている（B の頂点と別の表記）', 180],
+  ])('削った角の隣が、削る前の角の隣と同じ点にある別の頂点: 表記によらず d を e に付け替える（%s）', (_name, sLon) => {
+    const { root, Bw } = wrapped(sLon);
+    expect(issuesAfterReload(root)).toEqual([]);
+    const after = committed(addAndTrimOthers(root, Bw, 2000)).state;
+    expect(ids(after, 'A', 2000)).toEqual(['a0', 'q', 'e', 'b3']);
+    expect(ids(after, 'C', 2000)).toEqual(['q', 'c1', 'c2', 'e']);
+    expect(ids(after, 'C', 1000)).toEqual(['s', 'c1', 'c2', 'd']);
+    expect(overlapsAt(after, 2000)).toEqual([]);
+    expect(issuesAfterReload(after)).toEqual([]);
+  });
+
   it('削る面の 2 つの輪が 1 点で接し、その点を別々の頂点 d1・d2 で持つ。d1 の輪が削りで丸ごと消える: d1 を共有する C は付け替えない（GPT の審査の指摘 5）', () => {
     const A2 = (() => {
       const feature = createLeafFeature(

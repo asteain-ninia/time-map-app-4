@@ -8,7 +8,7 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
-import { quantizedEqual } from '../geometry/quantize';
+import { samePointAcrossSeam } from '../geo/seam';
 import { descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
@@ -17,12 +17,13 @@ import { getVertex, type VertexStore } from '../vertex';
 
 /**
  * 輪 `ring`（閉じた頂点の並び）の辺のうち、`p` が途中に乗っている辺の始まりの添字。辺の i 番は `i → i+1`
- * （最後は先頭へ戻る）。`p` がその輪のどれかの頂点と同じ目盛りにあるなら、辺の途中ではないので -1。体の無い
- * 頂点の辺は見ない。
+ * （最後は先頭へ戻る）。`p` がその輪のどれかの頂点と同じ点にあるなら、辺の途中ではないので -1。同じ点かは、
+ * 辺の途中の判定（`liesMidEdge`。経度を `p` の周へ寄せる）と同じく継ぎ目をまたいで読む（`samePointAcrossSeam`。
+ * 開発ガイド §5.107）。体の無い頂点の辺は見ない。
  */
 export function midEdgeIndexOnRing(p: WorldCoordinate, ring: Ring, store: VertexStore): number {
   const coords: (WorldCoordinate | undefined)[] = ring.vertexIds.map((id) => getVertex(store, id)?.coordinate);
-  if (coords.some((c) => c !== undefined && quantizedEqual(c, p))) return -1;
+  if (coords.some((c) => c !== undefined && samePointAcrossSeam(c, p))) return -1;
   const n = coords.length;
   for (let i = 0; i < n; i += 1) {
     const a = coords[i];

@@ -186,6 +186,28 @@ describe('shapeChanged', () => {
     const snap = createAnchorSnapshot([], createVertexStore([createVertex(v1, { lon: 1, lat: 2 })]));
     expect(shapeChanged(f, snap, f, snap)).toBe(false);
   });
+
+  // 記録の中の同じ点は、表記が 2 通り・末尾の桁が 2 通りある（開発ガイド §5.107）。体の書き方だけが違う錨に
+  // 「形が変わった」と出さない。
+  const snapOf = (lon: number, lat: number) =>
+    createAnchorSnapshot([], createVertexStore([createVertex(v1, { lon, lat })]));
+
+  it('同じ点の別の表記（経度 180 と -180）は変化なし', () => {
+    const f = pointNamed('同じ');
+    expect(shapeChanged(f, snapOf(180, 2), f, snapOf(-180, 2))).toBe(false);
+  });
+
+  it('同じ点の末尾の桁だけ違う体（目盛りの外と目盛りの上）は変化なし', () => {
+    const f = pointNamed('同じ');
+    expect(10 + 1.13).not.toBe(11.13);
+    expect(shapeChanged(f, snapOf(22.71, 10 + 1.13), f, snapOf(22.71, 11.13))).toBe(false);
+  });
+
+  it('1 目盛り動いた頂点は変化', () => {
+    const f = pointNamed('同じ');
+    expect(shapeChanged(f, snapOf(180, 2), f, snapOf(-179.9999999, 2))).toBe(true);
+    expect(shapeChanged(f, snapOf(22.71, 11.13), f, snapOf(22.71, 11.1300001))).toBe(true);
+  });
 });
 
 describe('diffSentence — 行に添える日本語', () => {

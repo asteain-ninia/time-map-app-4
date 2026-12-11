@@ -165,6 +165,44 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/reparent/carry-notice.ts': '行き先（CarryDestination）の上位領域。地物の記録ではなく、行き先はその年に居る',
 };
 
+/**
+ * §5.107: 経度の継ぎ目を畳まない座標の比べ（この名前の関数）を呼んでよい本体のファイルと、その理由。
+ *
+ * 記録の中の同じ点は、経度 180 と -180 の 2 通りの表記と、目盛りの外と上の 2 通りの末尾の桁を持ちうる。
+ * 「同じ点か」「動いていないか」を問う比べは `src/domain/geo/seam.ts` の `samePointAcrossSeam`（文字列の鍵は
+ * `samePointKey`）を使う。畳まない比べで足りるのは、同じ id の体の記録が表記まで揃っているかを問う所・連続の
+ * 座標に揃えた後の幾何・画面のポインタの位置どうしだけで、その理由をここに書く。走査は
+ * `src/test-support/test-lesson-rules.test.ts`。一覧に無いファイルで呼ぶと落ち、一覧にあるのに呼ばなくなった
+ * ファイルも落ちる（一覧を実態に合わせる）。
+ *
+ * 名前で拾うので、`a.lon === b.lon` と直に書いた比べ・座標を文字列にして比べる鍵は拾わない。
+ */
+export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual'];
+export const UNFOLDED_COORDINATE_COMPARE_FILES = {
+  'src/domain/editing/apply-proposal.ts':
+    '後の錨へ体を写す所。同じ id の体の記録を年の中で表記まで揃えるので、表記の違いも違いと読む（B344）',
+  'src/domain/editing/drag-session.ts':
+    'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
+  'src/domain/editing/edge-insert-guards.ts':
+    '辺へ入れると同じ年に同じ id の体の記録が割れるかを問う。データ整合性チェックの食い違いの検出と同じ比べにする（B352）',
+  'src/domain/editing/settle-after-add.ts':
+    '下位領域の形が変わる年を、直轄領の錨を割る年の候補にする。直轄領は下位領域の頂点を id で引くので、体の表記だけが変わる年も候補に入れる',
+  'src/domain/editing/vertex-carry-forward.ts':
+    '記録の体が変わるか（ビット）を問う。表記だけが変わる移動も後ろの錨へ配って揃える（B344）',
+  'src/domain/geo/seam.ts': '連続の座標へ戻した輪どうしを ±360 度の写しで突き合わせる（畳んだ後では比べない）',
+  'src/domain/geometry/predicates.ts':
+    '長さ 0 の辺の数。連続の座標に戻した輪を渡す約束（`ui/ring-hierarchy-gate.ts` の `ringFlaws`・集合演算の出力）',
+  'src/domain/geometry/types.ts': '集合演算の輪どうしの構造の比べ（同じ連続の枠の座標）',
+  'src/domain/knife/split-geometry.ts': '分ける線の切り口どうし・切り口と輪。面の基準の経度へ揃えた連続の座標で比べる',
+  'src/domain/persistence/consistency.ts':
+    '同じ年に効いている錨どうしで、同じ id の体の記録が揃っているか（表記の違いも食い違い。末尾の桁の違いは同じ座標）',
+  'src/domain/persistence/repair.ts':
+    '食い違いの検出と同じ判定で修復の対象を選び、正の体とビットで違う体を書き換える（記録を揃える）。「動かした記録か」は samePointAcrossSeam',
+  'src/domain/vertex.ts': '頂点の値どうしの等しさ（id と体のビット）',
+  'src/ui/consistency-binding.ts':
+    '存続期間の編集が作る食い違いを、データ整合性チェックと同じ比べで先に見つける。形と所属が同じ錨の見張りを飛ばす近道はビット（違うと読めば調べ直すだけ）',
+};
+
 // ---- §5.64 と §5.39 の走査 ----
 
 /** 走査の対象（リポジトリ直下からの相対パス）。 */

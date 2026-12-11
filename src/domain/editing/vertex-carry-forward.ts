@@ -98,11 +98,11 @@ export function movedVertexCarries(
  * （別々の比べにすると、止まる年が履歴ごとに割れる）。
  *
  * 同じ点かは {@link samePointAcrossSeam} で読む（経度を畳み、量子化の目盛りに揃えて比べる）。データ整合性チェックが
- * 同じ座標と読む組（`quantizedEqual`）は、ここでも必ず「動いていない」になる。ビットまで同じ体は目盛りを
- * 通さずに答える（ほとんどの錨はこちら。各系列 10 錨・材料 2,615 件の規模で回る）。
+ * 同じ座標と読む組（`quantizedEqual`）は、ここでも必ず「動いていない」になる。ビットまで同じ体は
+ * `samePointAcrossSeam` が目盛りを通さずに答える（ほとんどの錨はこちら。各系列 10 錨・材料 2,615 件の規模で回る）。
  */
 function heldUnmoved(held: WorldCoordinate, before: WorldCoordinate): boolean {
-  return coordinatesEqual(held, before) || samePointAcrossSeam(held, before);
+  return samePointAcrossSeam(held, before);
 }
 
 /**

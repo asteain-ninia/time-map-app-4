@@ -111,7 +111,7 @@ import {
   type TerminalShapeCache,
 } from '../domain/spatial/index';
 import { detectTerminalOverlaps, type OverlapPair } from '../domain/spatial/index';
-import { alignMultiPolygon } from '../domain/geo/seam';
+import { alignMultiPolygon, samePointAcrossSeam } from '../domain/geo/seam';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { difference, isOk, quantizedEqual } from '../domain/geometry/index';
 import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
@@ -1322,7 +1322,9 @@ interface CornerBefore {
  * e を引く。
  *
  * 組にするのは、削った形の e の角が d の角の続きであるものだけ: その角の輪の隣の頂点の少なくとも 1 つが、削る前の
- * d の辺の上にある（d の前後の頂点そのもの、同じ座標、またはその辺の途中）。同じ座標の d があっても、d の輪が削りで
+ * d の辺の上にある（d の前後の頂点そのもの、同じ点、またはその辺の途中）。同じ点かは、角を引く鍵（`vertexCoordKey`）と
+ * 同じく継ぎ目をまたいで読む（`samePointAcrossSeam`。削る面の記録が経度 180 をそのまま持ち、相手の頂点が -180 に
+ * 畳まれている形がある。開発ガイド §5.107）。同じ座標の d があっても、d の輪が削りで
  * 丸ごと消え、e の角が別の輪の続きなら組にしない（GPT の審査の指摘 5: 2 つの輪が 1 点で接し、その点を別々の id で
  * 持つ形）。1 つの角に当てはまる d が 2 つ以上あって決められないときも組にしない。
  *
@@ -1363,7 +1365,7 @@ function weldedCorners(
     corner.sides.some(
       (s) =>
         s.id === next.id ||
-        quantizedEqual(s.coordinate, next.coordinate) ||
+        samePointAcrossSeam(s.coordinate, next.coordinate) ||
         liesMidEdge(next.coordinate, corner.coordinate, s.coordinate),
     );
   const out = new Map<VertexId, VertexId>();

@@ -41,6 +41,7 @@ export {
   storedCoordinate,
   storedCoordinateOnBranchOf,
   samePointAcrossSeam,
+  samePointKey,
   isRepresentativeRing,
   unwrapRing,
   unwrapRingClosed,

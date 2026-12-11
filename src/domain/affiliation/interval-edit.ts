@@ -44,6 +44,7 @@ import {
   type Feature,
 } from '../feature';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
+import { samePointKey } from '../geo/seam';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -1546,6 +1547,10 @@ export interface EndingPlan {
 /**
  * 錨 `entry` の中の地物 `featureId` の **中身**（比べるための文字列。居なければ空）。子の並び（`childIds`）は
  * 下位領域の所属の写し（U08）なので入れない。頂点は id でなく座標で比べる（id を付け替えただけの錨を同じと読む）。
+ * 座標は「同じ点か」で比べる（`samePointKey`。開発ガイド §5.107）: 同じ点の体は表記が 2 通り（経度 180 と -180）・
+ * 末尾の桁が 2 通り（目盛りの外と目盛りの上）あり、分割・結合が後ろの錨へ名前だけを替えて引き継ぐと、動かして
+ * いない頂点の体が錨のあいだで書き方だけ違う形になる。それを中身の違いと読むと、帳簿のために割っただけの錨を
+ * 利用者の記録に数える。
  * 所属は `parentId` を渡す（{@link recordChangeFlags} が、上位領域が居ないので外れただけの所属を前の所属に読み替える）。
  */
 function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: FeatureId | undefined): string {
@@ -1553,7 +1558,7 @@ function recordContentKey(entry: AnchorEntry, featureId: FeatureId, parentId: Fe
   if (self === undefined) return '';
   const coordOf = (value: unknown): string => {
     const c = entry.anchor.snapshot.vertices.byId.get(value as VertexId)?.coordinate;
-    return c === undefined ? '' : `${String(c.lon)},${String(c.lat)}`;
+    return c === undefined ? '' : samePointKey(c);
   };
   // 所属は地物の欄から外して先頭に置く（読み替えた所属と、欄の並びの違いで食い違わないように）。
   return JSON.stringify([parentId ?? null, self], (key, value: unknown) => {
