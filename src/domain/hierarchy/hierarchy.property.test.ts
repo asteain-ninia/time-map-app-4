@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { asFeatureId } from '../ids';
-import { GAP_AGGREGATE_ID, validForestArb, withGap } from './arbitraries';
+import { validForestArb, withEnclosedVoid } from './arbitraries';
 import { buildForest } from './forest';
 import { derivedDepth } from './depth';
 import {
@@ -67,24 +67,16 @@ describe('forest invariants hold for any valid forest (受け入れ基準5)', ()
     );
   });
 
-  it('a deliberately introduced shape gap is always detected (no false negative)', () => {
+  it('下位領域が真ん中の空いた所を囲む集約地物を足しても、形の違反は出ない（問 6）', () => {
     fc.assert(
       fc.property(validForestArb(), (sample) => {
-        // Baseline: the valid forest has no shape mismatch.
-        const base = validateHierarchy(sample.features, { vertexStore: sample.store });
-        expect(
-          base.violations.filter((v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch),
-        ).toHaveLength(0);
-
-        // Mutate: append an aggregate whose children frame an interior hole.
-        const broken = withGap(sample);
-        const result = validateHierarchy(broken.features, { vertexStore: broken.store });
-        const mismatches = result.violations.filter(
-          (v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch,
-        );
-        // The gap MUST be detected, and on the holed aggregate specifically.
-        expect(mismatches.length).toBeGreaterThanOrEqual(1);
-        expect(mismatches.some((v) => v.featureIds.includes(GAP_AGGREGATE_ID))).toBe(true);
+        const shapeKinds = (features: typeof sample.features, store: typeof sample.store) =>
+          validateHierarchy(features, { vertexStore: store }).violations.filter(
+            (v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch || v.kind === HIERARCHY_VIOLATION.ShapeUnresolved,
+          );
+        expect(shapeKinds(sample.features, sample.store)).toEqual([]);
+        const enclosed = withEnclosedVoid(sample);
+        expect(shapeKinds(enclosed.features, enclosed.store)).toEqual([]);
       }),
       { numRuns: 50 },
     );

@@ -244,7 +244,6 @@ export const REPAIR_DETAIL_TEXT = {
   aggregateNoChildren: '下位領域が 1 つもありません。',
   leafWithChildren: '末端なのに下位領域を持っています。',
   positiveAreaOverlap: '面積のある重なりがあります。',
-  interChildGap: '下位領域どうしのあいだに隙間があります。',
   sameTimeSpatialConflict: '同じ時刻に重なっています。',
   ownerFeatureAbsent: 'この歴史の持ち主の地物が、どの年にも存在しません。',
   lineAreaSharedVertex:
@@ -269,7 +268,6 @@ export const INCONSISTENCY_LABEL_TEXT = {
   shapePreservation: '形状保持規則の違反',
   ringHierarchyInvalid: 'リング階層（領土と穴の入れ子関係・包含）の不整合',
   terminalExclusion: '末端地物の重なり',
-  aggregateSumMismatch: '集約と下位領域の和の不一致',
   timeConflict: '時間（錨列）の矛盾',
   anchorSpatialOverlap: '同時刻の地物どうしの空間的重なり',
   orphanHistory: '所有地物が存在しない孤立した歴史',

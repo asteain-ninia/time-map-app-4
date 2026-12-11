@@ -219,31 +219,19 @@ describe('judgeDeletion (削除可否, 全錨横断, FR-41)', () => {
     expect(isDeletable(verdict)).toBe(true);
   });
 
-  it('rejects with ReorganizationImpossible when sweep leaves an inter-child gap (受け入れ基準 1, 拒否経路)', () => {
-    // agg owns a 3x3 tiling; deleting the CENTER tile leaves the 8 border tiles
-    // enclosing an empty hole -> checkAggregateShapes flags AggregateShapeMismatch
-    // -> U08 cannot restore the invariant -> 再編不能 -> Rejected.
-    const { features, vertices, aggId, centerId } = aggregateRingWithCenter();
+  it('下位領域に囲まれた下位領域を消しても、空いた所は隙間と数えないので消せる（所有者の答え 2026-12-11 の問 6）', () => {
+    // agg が 3×3 の升目を持ち、真ん中を消すと 8 枚が空いた所を囲む。空いた所は agg の土地ではないだけで、壊れていない。
+    const { features, vertices, centerId } = aggregateRingWithCenter();
     const st = stateOf(anchorOf('an1', features, vertices));
-
-    // Sanity: the target is referenced (it is a child of agg), so the simulation
-    // path (step 3) runs rather than the unconditional path.
+    // 真ん中は agg の下位領域なので、掃除して確かめる道（手順 3）を通る。
     expect(hasReferencesInAnchor(features, centerId)).toBe(true);
+    expect(judgeDeletion(st, centerId).kind).toBe(DELETE_VERDICT.Allowed);
+  });
 
-    const verdict = judgeDeletion(st, centerId);
-    expect(isDeletable(verdict)).toBe(false);
-    expect(verdict.kind).toBe(DELETE_VERDICT.Rejected);
-    if (verdict.kind === DELETE_VERDICT.Rejected) {
-      // 機械可読フィールド: reason kind is the reorganization-impossible code.
-      expect(verdict.reason).toBe(DELETE_REJECT.ReorganizationImpossible);
-      // 関与地物 ID: the target itself plus the violating aggregate are present.
-      expect(verdict.featureIds).toContain(centerId);
-      expect(verdict.featureIds).toContain(aggId);
-      // 日本語通知文言: the same reason maps to a Japanese notice (対の確認, FR-115).
-      const message = deleteRejectMessage(verdict.reason);
-      expect(message).toContain('削除できません');
-      expect(message).toContain('整合性');
-    }
+  it('「再編できない」の断りは日本語の文に対応する（FR-115）', () => {
+    const message = deleteRejectMessage(DELETE_REJECT.ReorganizationImpossible);
+    expect(message).toContain('削除できません');
+    expect(message).toContain('整合性');
   });
 
   it('referencesInAnchor lists BOTH directions (双方向列挙)', () => {

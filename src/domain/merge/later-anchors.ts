@@ -11,9 +11,21 @@
 //     錨は残す）。
 //   - (イ) 後の年の錨の年から、同じ地物として再び現れる（{@link MERGE_LATER_ANCHORS}.Reappear）: 結合した年から
 //     最初の後の年の錨の手前まで居なくなり（時間的飛び地）、その錨の年から記録どおりに戻る。
-// どちらでも、消える地物の下位領域（と、混在の結合で結果地物の下位領域として続く末端の結ぶ対象）は、所属変更の
-// 引き継ぎと同じ決まりで、後の年の錨の上位領域も結果地物に変える（`affiliation/parent-carry.ts`。消える地物が
-// この確定の後も居る年に始まる錨では止める）。{@link planMergeLater} がまとめて数える。
+//
+// **消える地物を上位領域に指す記録**（所有者の答え 2026-12-11。B262・B77 の州 P）: 消える地物を上位領域に指す記録は、
+// **その地物が結合で居なくなる区間の中だけ** 結果地物を指すように書き換え、区間の外は書かれたまま残す
+// （{@link MergeLaterPlan.adoptions}）。居なくなる区間は、結合の前の記録でその地物が居た年のうち、結合が居なくする年
+// なので、1 つの決まりで次の全部が決まる。
+//   - 結合した年の下位領域は、消える地物が居た間だけ結果地物の下に居る。
+//   - 結合した年より後に消える地物の下へ加わる下位領域・一度ほかの上位領域へ移ってから戻る下位領域・時間的飛び地を
+//     挟んで戻る下位領域も、その年から結果地物の下に入る（B262）。
+//   - 消える地物が利用者の操作で先に終わっていた年（国 N が 1500 年に終わり、州 P がその年から最上位）は、結合の
+//     前の記録のまま残る。結果地物がその後も続いていても、その下へは入れない（B77 の州 P）。
+//   - 消える地物が後に戻る年（時間的飛び地の後・(イ) の再び現れる年）は、記録のとおり消える地物の下に戻る。
+// 書き換えないもの: 結合で消える地物自身の記録（再び現れた結合の主体が、別の結合の主体を上位領域に指す年。その年は
+// 読む側で最上位と読む）と、結合した年より後にできた直轄領（消える地物と一緒に無くす。B345）。
+// 混在の結合で結果地物の下位領域として続く末端の結ぶ対象は、所属変更の引き継ぎと同じ決まりで、後の年の錨の上位領域も
+// 結果地物に変える（`affiliation/parent-carry.ts`）。{@link planMergeLater} がまとめて数える。
 //
 // **後の年の錨** は、中身の変わる記録だけ（`affiliation/interval-edit.ts` の `recordChangeFlags`）。アプリがほかの操作の
 // 帳簿のために割った錨（中身が前の錨と同じ）は数えない（B246）。数えると、(イ) で誰も書いていない年に地物が戻る。
@@ -26,16 +38,15 @@
 import { resolveAt } from '../anchor-series';
 import {
   continuousRunOf,
+  directChildrenWithin,
   effectiveEnd,
   featurePresence,
-  intersectIntervals,
-  mergeIntervals,
   recordChangeFlags,
   subtractIntervals,
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { CARRY_DESTINATION, planParentCarry, type ParentCarryPlan } from '../affiliation/parent-carry';
-import { FEATURE_KIND } from '../feature';
+import { isDirectDomainLeaf } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -89,24 +100,54 @@ export interface MergeLaterPlan {
   /** 結合で消える地物の行く末。 */
   readonly fates: readonly MergeTargetFate[];
   /**
-   * 結果地物の下へ移る地物（`at` に消える地物の下位領域だったものと、結合の後も続く結ぶ対象）の、後の年の錨への
-   * 引き継ぎ（所属変更と同じ `planParentCarry`）。
+   * 結合の後も続く結ぶ対象（混在の結合の末端）の、後の年の錨への引き継ぎ（所属変更と同じ `planParentCarry`）。
    */
   readonly carryPlans: readonly ParentCarryPlan[];
+  /**
+   * 消える地物ごとの、結果地物の下へ移る下位領域（先頭の注記の決まり）。`childIds` は、`during`（消える地物の居なくなる
+   * 区間）のどこかで `fromId` を上位領域に指す記録を持つ地物。確定は、その記録を `during` の中だけ結果地物へ付け替える。
+   */
+  readonly adoptions: readonly MergeAdoption[];
   /** 結ぶ対象ごとの、元の上位領域の下に居なくなる区間（`planMergeEmptiedParents` に渡す）。 */
   readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
   /** 結合で消える地物ごとの、結合の後も居る区間（時間的飛び地を挟んで戻る錨・再び現れる錨）。 */
   readonly returning: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
-  /**
-   * 再び現れる消える地物の下へ戻る下位領域（(イ)）。下位領域ごとに、元の上位領域と、その上位領域の錨が下位領域を
-   * 子の並びに載せている区間（結合の後も消える地物が居る年に限る）。確定は、この区間で結果地物を指す記録を、元の
-   * 上位領域へ戻す（下位領域が自分の錨を持たず、結合した年の記録がその年をまたいで続く形のため）。
-   */
-  readonly returningChildren: readonly {
-    readonly childId: FeatureId;
-    readonly parentId: FeatureId;
-    readonly during: readonly TimeInterval[];
-  }[];
+}
+
+/** 消える地物 1 件の、結果地物の下へ移る下位領域（{@link MergeLaterPlan.adoptions}）。 */
+export interface MergeAdoption {
+  /** 結合で消える地物。 */
+  readonly fromId: FeatureId;
+  /** `fromId` が結合で居なくなる区間。 */
+  readonly during: TimeInterval;
+  /** `during` のどこかで `fromId` を上位領域に指す記録を持つ地物（記録の並び）。 */
+  readonly childIds: readonly FeatureId[];
+}
+
+/**
+ * `featureId` が、`at` より後にできた `parentId` の直轄領か（`at` には `parentId` を指しておらず、`parentId` を指す記録が
+ * どれも直轄領の印を持つ）。結合で消える地物と一緒に無くすので、結果地物の下へは移さない（B345）。直轄領を分割・穴あけ
+ * してできた片は印を持たないので、ふつうの下位領域として結果地物の下へ移る。
+ */
+function isLaterDirectDomainOf(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  parentId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): boolean {
+  const entries = histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
+  const resolved = resolveAt({ entries }, at, calendar);
+  const atMerge = resolved.kind === 'present' ? resolved.entry.anchor.snapshot.features.find((f) => f.id === featureId) : undefined;
+  if (atMerge?.parentId === parentId) return false;
+  let pointed = false;
+  for (const entry of entries) {
+    const self = entry.anchor.snapshot.features.find((f) => f.id === featureId);
+    if (self?.parentId !== parentId) continue;
+    if (!isDirectDomainLeaf(self)) return false;
+    pointed = true;
+  }
+  return pointed;
 }
 
 /**
@@ -127,18 +168,6 @@ export function planMergeLater(
   const fates = planMergeTargetFates(histories, endingIds, at, laterAnchors, calendar);
   const ending = new Set<FeatureId>(endingIds);
   const survivors = [...new Set(targetIds)].filter((id) => !ending.has(id));
-  // `at` に消える地物の下位領域だったもの（並びは記録の並び）。
-  const children: FeatureId[] = [];
-  const seen = new Set<FeatureId>(targetIds);
-  for (const h of histories) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind !== 'present') continue;
-    for (const f of r.entry.anchor.snapshot.features) {
-      if (f.parentId === undefined || !ending.has(f.parentId) || seen.has(f.id)) continue;
-      seen.add(f.id);
-      children.push(f.id);
-    }
-  }
   const returning = new Map<FeatureId, readonly TimeInterval[]>();
   for (const fate of fates) {
     returning.set(
@@ -146,49 +175,27 @@ export function planMergeLater(
       subtractIntervals(featurePresence(histories, fate.featureId, calendar), [fate.gone], calendar),
     );
   }
-  const moved = [...survivors, ...children];
   const carryPlans =
-    moved.length === 0
+    survivors.length === 0
       ? []
       : planParentCarry(
           histories,
-          moved,
+          survivors,
           gainingId === undefined
             ? { kind: CARRY_DESTINATION.Created }
             : { kind: CARRY_DESTINATION.Created, underId: gainingId },
           at,
           calendar,
-          returning,
         );
+  const adoptions: MergeAdoption[] = fates.map((fate) => ({
+    fromId: fate.featureId,
+    during: fate.gone,
+    childIds: directChildrenWithin(histories, fate.featureId, [fate.gone], calendar).filter(
+      (id) => !ending.has(id) && !isLaterDirectDomainOf(histories, id, fate.featureId, at, calendar),
+    ),
+  }));
   const leaving = new Map<FeatureId, readonly TimeInterval[]>();
   for (const fate of fates) leaving.set(fate.featureId, [fate.gone]);
-  for (const plan of carryPlans) {
-    if (survivors.includes(plan.targetId)) leaving.set(plan.targetId, plan.window);
-  }
-  // (イ) で再び現れる地物の錨が、下位領域を子の並びに載せている区間（その地物の記録に書かれた子の並びのとおり）。
-  const returningChildren: { childId: FeatureId; parentId: FeatureId; during: TimeInterval[] }[] = [];
-  const reappearing = fates.filter((f) => f.reappearsAt !== null);
-  if (reappearing.length > 0) {
-    for (const fate of reappearing) {
-      const back = returning.get(fate.featureId) ?? [];
-      const entries = histories.find((h) => h.featureId === fate.featureId)?.series.entries ?? [];
-      const during = new Map<FeatureId, TimeInterval[]>();
-      entries.forEach((entry, i) => {
-        const self = entry.anchor.snapshot.features.find((f) => f.id === fate.featureId);
-        if (self?.kind !== FEATURE_KIND.Aggregate) return;
-        const record = intersectIntervals([{ start: entry.start, end: effectiveEnd(entries, i, calendar) }], back, calendar);
-        if (record.length === 0) return;
-        for (const childId of self.childIds) {
-          if (!children.includes(childId)) continue;
-          const list = during.get(childId) ?? [];
-          list.push(...record);
-          during.set(childId, list);
-        }
-      });
-      for (const [childId, list] of during) {
-        returningChildren.push({ childId, parentId: fate.featureId, during: [...mergeIntervals(list, calendar)] });
-      }
-    }
-  }
-  return { fates, carryPlans, leaving, returning, returningChildren };
+  for (const plan of carryPlans) leaving.set(plan.targetId, plan.window);
+  return { fates, carryPlans, adoptions, leaving, returning };
 }

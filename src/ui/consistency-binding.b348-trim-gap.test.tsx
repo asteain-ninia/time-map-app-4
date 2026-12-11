@@ -1,6 +1,10 @@
 // B348: 上位領域なしの面を、集約地物の 2 つの下位領域の境をまたいで集約地物の内側に描き、競合解決のダイアログで
-// 描いた面を優先すると、下位領域が削られて、集約地物の外形の中に下位領域でない面が入る。読み込みの検査は
-// これを「下位領域どうしのあいだに隙間があります」と言うので、確定でも同じ形を作らない。
+// 描いた面を優先すると、下位領域が削られて、集約地物の外形の中に下位領域でない面が入る。
+//
+// この形は断らずに確定する（所有者の答え 2026-12-11。`docs/ui-redesign/README.md` の裁定一覧 A の、B-2 の仮決定 25 の行:
+// 削られた所は重なりで残した側の地物の土地で、集約地物の中に囲まれた土地を隙間と数えない）。確定の前に同じ形を断って
+// いた関門は外した。読み込みの検査も、囲まれた土地を隙間と数えない（問 6）ので、確定した形を開き直しても修復を聞かれない
+// （問 19。読み込みの検査が何も言わないことを見る）。
 //
 //   npx vitest run src/ui/consistency-binding.b348-trim-gap.test.tsx
 
@@ -31,9 +35,8 @@ import {
   type DomainRoot,
   type LiveConsistencyBinding,
 } from './consistency-binding';
+import { featuresAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
-import { CONSISTENCY_BINDING_TEXT } from './strings';
-import { formatTimePoint } from './timeline/time-display';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -170,25 +173,32 @@ function resolving<Snapshot>(
 }
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${String(i.detail ?? '')}`);
+/** その年の地物 `id` の、記録に書かれた上位領域。 */
+const parentAt = (root: DomainRoot, id: string, year: number): string | undefined => {
+  const feature = featuresAt(root, timePointYear(year)).find((f) => f.id === asFeatureId(id));
+  return feature?.parentId === undefined ? undefined : String(feature.parentId);
+};
 
-describe('B348: 描いた面を優先して下位領域を削ると、下位領域どうしのあいだに隙間ができる形を確定しない', () => {
+describe('B348: 描いた面を優先して下位領域を削ると、集約地物の中に描いた面の土地が囲まれる形も確定する', () => {
   it('前提: 描く前は読み込みの検査が何も言わない', () => {
     expect(loadIssues(aggregateOfFour())).toEqual([]);
   });
 
-  it('A・B の境をまたぎ、P の内側だけに描いた面を優先すると、集約地物と年を言って断る（記録しない）', () => {
+  it('A・B の境をまたぎ、P の内側だけに描いた面を優先すると確定する（描いた面は最上位のまま、A・B は P の下位領域のまま）', () => {
     const result = addResolving(aggregateOfFour(), box(5, 15, 2, 8), 'drawn');
-    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
-    expect(result.message).toBe(CONSISTENCY_BINDING_TEXT.trimAggregateGap('P', formatTimePoint(T)));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(parentAt(result.state, 'X', 1000)).toBeUndefined();
+    expect(parentAt(result.state, 'A', 1000)).toBe('P');
+    expect(parentAt(result.state, 'B', 1000)).toBe('P');
+    expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('下位領域の側を優先すると、描いた面が全部削れるので、前と同じ一般の文で断る（B130）', () => {
+  it('下位領域の側を優先すると、描いた面が全部削れるので断る（B130）', () => {
     const result = addResolving(aggregateOfFour(), box(5, 15, 2, 8), 'children');
-    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
-    expect(result.message).not.toBe(CONSISTENCY_BINDING_TEXT.trimAggregateGap('P', formatTimePoint(T)));
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
   });
 
-  it('描いた面を P の下位領域として描けば、削った所はその面が埋めるので確定する', () => {
+  it('描いた面を P の下位領域として描けば、削った所はその面が埋めるので、読み込みの検査は何も言わない', () => {
     const vertices = box(5, 15, 2, 8).map(([lon, lat], i) => createVertex(asVertexId(`x${String(i)}`), { lon, lat }));
     const feature = createLeafFeature(
       asFeatureId('X'),
@@ -203,15 +213,16 @@ describe('B348: 描いた面を優先して下位領域を削ると、下位領�
     expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('押した年には P が無く、後の年から A・B が P の下に入る形でも、その年を言って断る', () => {
+  it('押した年には P が無く、後の年から A・B が P の下に入る形でも確定する', () => {
     const root = aggregateFrom1500();
     expect(loadIssues(root)).toEqual([]);
     const result = addResolving(root, box(5, 15, 2, 8), 'drawn');
-    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
-    expect(result.message).toBe(CONSISTENCY_BINDING_TEXT.trimAggregateGap('P', formatTimePoint(timePointYear(1500))));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(parentAt(result.state, 'A', 1500)).toBe('P');
+    expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('最上位の面を A・B の境の上へ動かして、動かした面を優先しても断る（同じ競合解決の経路）', () => {
+  it('最上位の面を A・B の境の上へ動かして、動かした面を優先しても確定する（同じ競合解決の経路）', () => {
     const x = tile('X', box(30, 40, 2, 8));
     const root = aggregateOfFour([history('X', [x.feature], x.vertices)]);
     expect(loadIssues(root)).toEqual([]);
@@ -219,84 +230,40 @@ describe('B348: 描いた面を優先して下位領域を削ると、下位領�
     const proposal = createEditProposal(x.feature.id, T, buildSnapshot({ feature: x.feature, vertices: moved }));
     const binding = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove);
     const result = resolving(binding, proposal, 'drawn');
-    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
-    expect(result.message).toBe(CONSISTENCY_BINDING_TEXT.trimAggregateGap('P', formatTimePoint(T)));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('A の内側だけに描いた面を優先するのは確定する（A 自身の穴で、隙間ではない）', () => {
+  it('A の内側だけに描いた面を優先するのは確定する（A 自身の穴）', () => {
     const result = addResolving(aggregateOfFour(), box(2, 8, 2, 8), 'drawn');
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(loadIssues(result.state)).toEqual([]);
   });
 
-  it('A・B の境をまたいで P の外へ出る面を優先するのは確定する（削った所は P の外形の凹みで、隙間ではない）', () => {
+  it('A・B の境をまたいで P の外へ出る面を優先するのは確定する（削った所は P の外形の凹み）', () => {
     const result = addResolving(aggregateOfFour(), box(5, 15, -3, 8), 'drawn');
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(loadIssues(result.state)).toEqual([]);
   });
-});
 
-describe('B348: 後の年に別の下位領域の形や所属が変わって隙間になる年を飛ばさない（名前だけ変わる年は飛ばしてよい）', () => {
-  // P の下位領域 A(0..10,0..10)・D・E。描く面 X(5..10,2..8) は A の東の縁に接して A だけに重なるので、描いた面を
-  // 優先すると A の東に入り江ができる。1000 年には入り江の口（x=10、y=2..8）が P の外へ開いているので隙間ではない。
-  // B は 1000 年には口をふさがない形（10..20,8..10）で、1500 年の B の記録で口がふさがると、そこから隙間になる。
-  // B の歴史は X と接するだけで削られない（この編集で書き換わらない）ので、1500 年は「静かな切れ目」の判定を通る。
-  function withLaterB(laterCorners: readonly Corner[], laterParent: string | undefined, laterName = 'Bの名'): DomainRoot {
+  it('後の年に別の下位領域の形が変わって、描いた面の土地が囲まれる年があっても確定する', () => {
+    // P の下位領域 A(0..10,0..10)・D・E。描く面 X(5..10,2..8) は A の東の縁に接して A だけに重なるので、描いた面を
+    // 優先すると A の東に入り江ができる。1000 年には入り江の口（x=10、y=2..8）が P の外へ開いている。B は 1000 年には
+    // 口をふさがない形（10..20,8..10）で、1500 年の B の記録で口がふさがり、そこから X の土地が P の中に囲まれる。
     const children = [tile('A', box(0, 10, 0, 10), 'P'), tile('D', box(0, 10, 10, 20), 'P'), tile('E', box(10, 20, 10, 20), 'P')];
     const early = tile('B', box(10, 20, 8, 10), 'P');
-    const late = tile('B', laterCorners, laterParent);
-    const lateFeature = { ...late.feature, attributes: createBasicAttributes(laterName, 0, 9999) };
+    const late = tile('B', box(10, 20, 0, 10), 'P');
     const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, ['A', 'B', 'D', 'E'].map(asFeatureId));
-    return project([
+    const root = project([
       history('P', [p], []),
       ...children.map((c) => history(String(c.feature.id), [c.feature], c.vertices)),
       historyOf('B', [
         { year: 0, features: [early.feature], vertices: early.vertices },
-        { year: 1500, features: [lateFeature], vertices: late.vertices },
+        { year: 1500, features: [late.feature], vertices: late.vertices },
       ]),
     ]);
-  }
-  const X = box(5, 10, 2, 8);
-  const at1500 = CONSISTENCY_BINDING_TEXT.trimAggregateGap('P', formatTimePoint(timePointYear(1500)));
-
-  it('1500 年に B の形が変わって入り江の口がふさがると、その年を言って断る', () => {
-    const root = withLaterB(box(10, 20, 0, 10), 'P');
     expect(loadIssues(root)).toEqual([]);
-    const result = addResolving(root, X, 'drawn');
-    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
-    expect(result.message).toBe(at1500);
-  });
-
-  it('1500 年に、口をふさぐ形の最上位の面 B が P の下位領域になっても、その年を言って断る', () => {
-    const top = tile('B', box(10, 20, 0, 10));
-    const child = tile('B', box(10, 20, 0, 10), 'P');
-    const pOf = (ids: readonly string[]) =>
-      createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, ids.map(asFeatureId));
-    const root = project(
-      withLaterB(box(10, 20, 0, 10), 'P').histories.map((h) => {
-        if (h.featureId === asFeatureId('B')) {
-          return historyOf('B', [
-            { year: 0, features: [top.feature], vertices: top.vertices },
-            { year: 1500, features: [child.feature], vertices: child.vertices },
-          ]);
-        }
-        if (h.featureId !== asFeatureId('P')) return h;
-        return historyOf('P', [
-          { year: 0, features: [pOf(['A', 'D', 'E'])], vertices: [] },
-          { year: 1500, features: [pOf(['A', 'B', 'D', 'E'])], vertices: [] },
-        ]);
-      }),
-    );
-    expect(loadIssues(root)).toEqual([]);
-    const result = addResolving(root, X, 'drawn');
-    if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
-    expect(result.message).toBe(at1500);
-  });
-
-  it('1500 年の B の記録が名前だけ違うなら、口は開いたままで確定する', () => {
-    const root = withLaterB(box(10, 20, 8, 10), 'P', 'B後');
-    expect(loadIssues(root)).toEqual([]);
-    const result = addResolving(root, X, 'drawn');
+    const result = addResolving(root, box(5, 10, 2, 8), 'drawn');
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(loadIssues(result.state)).toEqual([]);
   });

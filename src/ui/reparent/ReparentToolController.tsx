@@ -121,7 +121,7 @@ export interface ReparentToolControllerProps<S> {
   readonly anchorTime: ResolveAnchorTime;
   /**
    * Live-lookup of the vertices at the anchor time. Threaded into the hook so
-   * buildAffiliationProposal's post-reparent 形状=和・隙間なし check runs (基準 5 / FR-35).
+   * buildAffiliationProposal's post-reparent 形状=和 check runs (基準 5 / FR-35).
    * Optional: a host without it falls back to the topological-only check.
    */
   readonly resolveStore?: ResolveVertexStore | undefined;

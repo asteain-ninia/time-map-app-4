@@ -6521,8 +6521,8 @@ function createReparentBootstrap(
   const resolveFeatures: ReparentResolveFeatures = () => featuresAt(getRoot(), getTime());
   // The vertices effective at the SAME anchor time (the SAME live-lookup the knife / merge
   // bootstraps use, 単一真実源 教訓 5.29). Threaded into buildAffiliationProposal so the
-  // post-reparent 形状=和・隙間なし check (checkAggregateShapes via validateHierarchy) runs
-  // (基準 5 / FR-35) — previously omitted, so the shape-gap check was silently skipped on
+  // post-reparent 形状=和 check (checkAggregateShapes via validateHierarchy) runs
+  // (基準 5 / FR-35) — previously omitted, so the shape check was silently skipped on
   // every reparent (bughunt). Read at call time so a load / time move / edit is reflected
   // without a stale capture (教訓 5.6).
   const resolveStore: ReparentResolveStore = () => verticesAt(getRoot(), getTime());

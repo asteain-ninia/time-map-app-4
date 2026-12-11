@@ -215,9 +215,8 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
   });
 
   /**
-   * Build an aggregate whose children form a FRAME around an interior hole: four
-   * tiles (bottom / top / left / right) enclose an empty square in the middle.
-   * Their U06 union is a single piece with a hole ring — a genuine 隙間.
+   * 下位領域 4 つ（下・上・左・右の帯）が真ん中の空いた正方形を囲む集約地物。和は、どの下位領域も
+   * 自分で持たない穴を 1 つ持つ。
    */
   function buildFrameWithHole(aggId = 'agg') {
     const features: Feature[] = [];
@@ -235,20 +234,13 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
     return { features, store: createVertexStore(vertices) };
   }
 
-  it('detects a gap: children enclose an interior hole (隙間あり) -> AggregateShapeMismatch', () => {
+  it('下位領域が囲む、どの下位領域にも属さない所は隙間と数えない（所有者の答え 2026-12-11 の問 6）', () => {
+    // 囲まれた所は、ほかの地物（外国の土地・最上位の面）が埋めているか、誰も居ない所。集約地物の形は下位領域の和
+    // なので、その所は集約地物の土地ではないだけで、正しい記録である。並びを逆にしても同じ。
     const { features, store } = buildFrameWithHole();
-    const forest = buildForest(features);
-    const violations = checkAggregateShapes(forest, store).filter(
-      (v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch,
-    );
-    expect(violations).toHaveLength(1);
-    // The violation names the aggregate plus its direct children.
-    expect(violations[0]?.featureIds).toContain(asFeatureId('agg'));
-    // validateHierarchy surfaces it through the combined entry point too.
-    const result = validateHierarchy(features, { vertexStore: store });
-    expect(
-      result.violations.some((v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch),
-    ).toBe(true);
+    expect(checkAggregateShapes(buildForest(features), store)).toEqual([]);
+    expect(checkAggregateShapes(buildForest([...features].reverse()), store)).toEqual([]);
+    expect(validateHierarchy(features, { vertexStore: store }).ok).toBe(true);
   });
 
   it('gapless adjacency (no interior hole) produces no AggregateShapeMismatch', () => {
@@ -263,17 +255,6 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
       (v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch,
     );
     expect(violations).toHaveLength(0);
-  });
-
-  it('flags an interior gap regardless of which children form the frame (symmetry)', () => {
-    // Same hole, children registered in a different order: still detected.
-    const { features, store } = buildFrameWithHole('agg2');
-    const reordered = [...features].reverse();
-    const forest = buildForest(reordered);
-    const violations = checkAggregateShapes(forest, store).filter(
-      (v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch,
-    );
-    expect(violations).toHaveLength(1);
   });
 
   /**
@@ -325,63 +306,6 @@ describe('aggregate shape = union of children (FR-35 / FR-39)', () => {
     expect(
       result.violations.some((v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch),
     ).toBe(false);
-  });
-
-  it('still flags a real inter-child gap even when a sibling separately owns its own lake', () => {
-    // Two groups of children under ONE aggregate: a frame-of-four around an empty
-    // center (a genuine inter-child gap) PLUS a far-away leaf that owns its own
-    // lake. The lake must cancel (child-owned), the center gap must still be
-    // flagged — proving subtraction is per-region, not a blanket "any hole" mute.
-    const aggId = 'agg-mix';
-    // Frame tiles (same geometry as buildFrameWithHole) around center [10,20]².
-    const bottom = leafFromRect('mxb', 0, 0, 30, 10, aggId);
-    const top = leafFromRect('mxt', 0, 20, 30, 10, aggId);
-    const left = leafFromRect('mxl', 0, 10, 10, 10, aggId);
-    const right = leafFromRect('mxr', 20, 10, 10, 10, aggId);
-    // A far-away leaf (x[100,130]) owning a lake hole at [110,120]².
-    const lakeOuter = [
-      createVertex(asVertexId('mx-o0'), createCoordinate(100, 0)),
-      createVertex(asVertexId('mx-o1'), createCoordinate(130, 0)),
-      createVertex(asVertexId('mx-o2'), createCoordinate(130, 30)),
-      createVertex(asVertexId('mx-o3'), createCoordinate(100, 30)),
-    ];
-    const lakeHole = [
-      createVertex(asVertexId('mx-h0'), createCoordinate(110, 10)),
-      createVertex(asVertexId('mx-h1'), createCoordinate(120, 10)),
-      createVertex(asVertexId('mx-h2'), createCoordinate(120, 20)),
-      createVertex(asVertexId('mx-h3'), createCoordinate(110, 20)),
-    ];
-    const tRing = createTerritoryRing(asRingId('mx-rt'), lakeOuter.map((v) => v.id));
-    const hRing = createHoleRing(asRingId('mx-rh'), lakeHole.map((v) => v.id), asRingId('mx-rt'));
-    const lakeLeaf = createLeafFeature(
-      asFeatureId('mx-leaf'),
-      attrs('mx-leaf'),
-      COLOR,
-      createShape([tRing, hRing]),
-      { parentId: asFeatureId(aggId) },
-    );
-    const aggregate = agg(aggId, ['mxb', 'mxt', 'mxl', 'mxr', 'mx-leaf']);
-    const features = [
-      bottom.feature,
-      top.feature,
-      left.feature,
-      right.feature,
-      lakeLeaf,
-      aggregate,
-    ];
-    const store = createVertexStore([
-      ...bottom.vertices,
-      ...top.vertices,
-      ...left.vertices,
-      ...right.vertices,
-      ...lakeOuter,
-      ...lakeHole,
-    ]);
-    const forest = buildForest(features);
-    const violations = checkAggregateShapes(forest, store).filter(
-      (v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch,
-    );
-    expect(violations).toHaveLength(1); // the frame's center gap; lake suppressed
   });
 
   it('overflow (はみ出し / 下位領域の和 − 集約地物形状) is structurally empty for a shapeless aggregate (受け入れ基準3)', () => {

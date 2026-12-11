@@ -127,16 +127,12 @@ describe('掃除を渡しても、判定の答えは単独で呼んだときと�
   });
 });
 
-describe('掃除の後に穴が理由で断られる削除（3×3 の区画の中央を消す）', () => {
-  it('一覧の判定は単独の判定と同じく再編できないと断り、掃除は 1 回', () => {
-    const { features, vertices, aggId, centerId } = aggregateRingWithCenter();
+describe('下位領域に囲まれた下位領域の削除（3×3 の区画の中央を消す）', () => {
+  it('一覧の判定は単独の判定と同じく消せると言い、掃除は 1 回（囲まれた空き地は隙間と数えない。問 6）', () => {
+    const { features, vertices, centerId } = aggregateRingWithCenter();
     const state = stateOf(anchorOf('an1', features, vertices));
     const alone = judgeDeletion(state, centerId);
-    expect(alone.kind).toBe(DELETE_VERDICT.Rejected);
-    if (alone.kind === DELETE_VERDICT.Rejected) {
-      expect(alone.reason).toBe(DELETE_REJECT.ReorganizationImpossible);
-      expect(alone.featureIds).toContain(aggId);
-    }
+    expect(alone.kind).toBe(DELETE_VERDICT.Allowed);
     sweeps.calls = 0;
     const impact = describeDeletionImpact(state, centerId);
     expect(sweeps.calls).toBe(1);

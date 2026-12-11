@@ -25,7 +25,7 @@
 // / 座標 finite / 選択が常に有効 / save->load=恒等):
 //   - forest is a valid tree: no cycle / dangling parent / duplicate id /
 //     aggregate-shape mismatch / shape-unresolved / child-parent mismatch
-//     (validateHierarchy with the vertex store => 形状=和・隙間なし runs);
+//     (validateHierarchy with the vertex store => 形状=和 runs);
 //   - derived depth coherent (child = parent + 1, root = 0, no DEPTH_UNDEFINED);
 //   - 派生集約 = 子の和: every feature WITH children has derived area exactly the
 //     U06 union of its direct children's derived areas (no gap, no overflow);
@@ -220,7 +220,7 @@ export function assertFeatureSetInvariants(
 ): void {
   const forest = buildForest(features);
 
-  // (a) structural validity WITH shape check (形状=和・隙間なし).
+  // (a) structural validity WITH shape check (形状=和).
   const v = validateHierarchy(features, { vertexStore: vstore });
   const badKinds = [
     HIERARCHY_VIOLATION.Cycle,
@@ -970,7 +970,7 @@ export interface StackFrame {
 //  anchor series (U09) that snapshots every committed state, so a SINGLE command
 //  run checks the full invariant battery after EVERY committed command:
 //    - リング交互性・非自己交差・包含妥当 / 階層森構造妥当 (validateHierarchy with
-//      the vertexStore runs 形状=和・隙間なし, i.e. ring inclusion/union validity);
+//      the vertexStore runs 形状=和, i.e. ring inclusion/union validity);
 //    - 派生集約=子の和 (assertFeatureSetInvariants);
 //    - 錨列の昇順・非重複 (assertAscendingUnique on the riding series);
 //    - 座標に NaN/Infinity 無し (allCoordsFinite inside assertFeatureSetInvariants);
@@ -2361,7 +2361,7 @@ export const statefulCommands7Arb: fc.Arbitrary<Iterable<SCmd7>> = fc.commands(
 //
 //  Per committed/edited state the FULL invariant battery still runs (the SPEC,
 //  never weakened to paint green):
-//    - 階層森構造妥当 + リング交互性・包含妥当 (validateHierarchy 形状=和・隙間なし
+//    - 階層森構造妥当 + リング交互性・包含妥当 (validateHierarchy 形状=和
 //      via assertFeatureSetInvariants with the vertexStore);
 //    - 派生集約=子の和 / aggregate childIds single-source agreement;
 //    - 座標に NaN/Infinity 無し (allCoordsFinite);

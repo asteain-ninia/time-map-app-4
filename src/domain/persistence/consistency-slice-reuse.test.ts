@@ -3,15 +3,16 @@
 // 読み込みの検査は、錨の年の種類ごとに時刻断面を 1 本ずつ見る。形がまったく同じ断面は結果を
 // 丸ごと使い回す (B21) が、1 地物の頂点 id が 1 つ違うだけで全地物ぶんを計算し直していたので、
 // 年が 1 種増えるごとに実データの読み込みが約 2 秒ずつ伸びた。いまは最後に計算した断面と
-// 地物ごとに比べ、形の変わった地物を含む重なりの組と、下の木の変わった集約地物だけを調べる。
+// 地物ごとに比べ、形の変わった地物を含む重なりの組だけを調べる。
 //
 // ここで固定するのは:
 //   1. 結果を変えない: 断面ごとの指摘が、その断面だけを切り出して全部を調べたときと同じ
-//      (重なり・隙間・環の入れ子の傷が途中の断面にだけある形、後で消える形、所属の変わる形、
+//      (重なり・環の入れ子の傷が途中の断面にだけある形、後で消える形、所属の変わる形、
 //      共有頂点の座標が履歴ごとに食い違って後勝ちで上書きされる形、面の下に面を置く形、
 //      親子の輪を、乱数で作って比べる)。
 //   2. 調べ直す範囲: 頂点 id だけ違う錨や改名だけの錨では何も調べ直さず、面を動かした断面では
-//      その面を含む組と、その面の祖先の集約地物だけを調べる。
+//      その面を含む組だけを調べる。集約地物の形の検査は読み込みの検査に入っていない (下位領域の和の
+//      中の穴は隙間と数えない。所有者の答え 2026-12-11 の問 6)。
 
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +37,7 @@ import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
-/** 重い検査 2 つへ渡された「調べる範囲」を記録する (中身はそのまま本物を呼ぶ)。 */
+/** 重い検査へ渡された「調べる範囲」を記録する (中身はそのまま本物を呼ぶ)。 */
 const calls = vi.hoisted(() => ({
   overlap: [] as (readonly string[] | 'all')[],
   aggregate: [] as (readonly string[] | 'all')[],
@@ -59,8 +60,7 @@ vi.mock('../hierarchy/validate', async (importOriginal) => {
   return {
     ...real,
     checkAggregateShapes: (...args: Parameters<typeof real.checkAggregateShapes>) => {
-      const only = args[2];
-      calls.aggregate.push(only === undefined ? 'all' : [...only].map(String).sort());
+      calls.aggregate.push('all');
       return real.checkAggregateShapes(...args);
     },
   };
@@ -302,7 +302,6 @@ function sliceAlone(project: DomainProject, t: (typeof YEARS)[number]): DomainPr
 const GEOMETRY_KINDS = new Set<string>([
   'terminal-exclusion',
   'anchor-spatial-overlap',
-  'aggregate-sum-mismatch',
   'ring-hierarchy-invalid',
 ]);
 
@@ -372,11 +371,11 @@ describe('読み込みの検査 — 調べ直すのは変わった所だけ (B13
     return { ...project, histories: [...project.histories, x, y] };
   }
 
-  it('頂点 id だけ違う錨・改名だけの錨の断面では、重なりも隙間も調べ直さない', () => {
+  it('頂点 id だけ違う錨・改名だけの錨の断面では、重なりを調べ直さない。集約地物の形の検査は回さない', () => {
     const report = checkConsistency(scenario(), CAL);
-    // 0 年は全部、200 年はずらした c00 を含む組と、その親の P だけ。100・300・400 年は何もしない。
+    // 0 年は全部、200 年はずらした c00 を含む組だけ。100・300・400 年は何もしない。
     expect(calls.overlap).toEqual(['all', ['c00']]);
-    expect(calls.aggregate).toEqual(['all', ['P']]);
+    expect(calls.aggregate).toEqual([]);
     // ずらした c00 と c10 の重なりは、200 年に見つかり、300・400 年にも引き継がれて出る。
     const overlapYears = report.inconsistencies
       .filter((i) => i.kind === 'terminal-exclusion')
@@ -415,32 +414,6 @@ describe('読み込みの検査 — 調べ直すのは変わった所だけ (B13
       [200, ['c00', 'c10']],
       [300, ['c00', 'c10']],
       [400, ['c00', 'c10']],
-    ]);
-  });
-
-  it('所属が変わった断面では、元の親と新しい親の両方を調べ直す', () => {
-    const cells: CellStep[][] = Array.from({ length: 9 }, () =>
-      YEARS.map((): CellStep => ({ variant: 'keep', parent: 'P' })),
-    );
-    // 100 年に中央の升目 c11 が Q へ移る (形は変えない)。P には囲まれた隙間ができる。
-    cells[4]![1] = { variant: 'keep', parent: 'Q' };
-    cells[4]![2] = { variant: 'keep', parent: 'Q' };
-    cells[4]![3] = { variant: 'keep', parent: 'Q' };
-    cells[4]![4] = { variant: 'keep', parent: 'Q' };
-    const report = checkConsistency(buildWorld({ cells, pUnderT: YEARS.map(() => false) }), CAL);
-    // P は子が抜けた。Q は子が入った (0 年は子が居ないので判定も無い)。T は下位領域 Q の面が変わった。
-    expect(calls.aggregate).toEqual(['all', ['P', 'Q', 'T']]);
-    // 面の形は誰も変えていないので、重なりは 0 年に調べたきり。
-    expect(calls.overlap).toEqual(['all']);
-    const gaps = report.inconsistencies
-      .filter((i) => i.kind === 'aggregate-sum-mismatch')
-      .map((i) => [i.atTime?.year, String(i.featureIds[0])]);
-    // 200 年から先は T が改名だけの錨を打つ断面 (形が 100 年と同じなので丸ごと使い回す)。
-    expect(gaps).toEqual([
-      [100, 'P'],
-      [200, 'P'],
-      [300, 'P'],
-      [400, 'P'],
     ]);
   });
 });
