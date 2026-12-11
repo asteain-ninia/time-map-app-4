@@ -36,7 +36,7 @@ import {
   pruneVertexStore,
   referencedVertexIds,
   withAggregateChildIds,
-  withParentId,
+  withVanishedParentDetached,
 } from '../feature';
 import {
   isOrphanHistory,
@@ -444,7 +444,8 @@ function detachToTopLevel(project: DomainProject, ids: readonly FeatureId[]): Do
   const detach = new Set<FeatureId>(ids);
   return mapSnapshotFeatures(project, (features) =>
     features.map((f) => {
-      let next = detach.has(f.id) ? withParentId(f, undefined) : f;
+      // 全部の年で最上位にするので、直轄領ならもう直轄領ではない（印も外す。B349 と同じ 1 本）。
+      let next = detach.has(f.id) ? withVanishedParentDetached(f) : f;
       if (next.kind === FEATURE_KIND.Aggregate && next.childIds.some((c) => detach.has(c))) {
         next = withAggregateChildIds(next, next.childIds.filter((c) => !detach.has(c)));
       }

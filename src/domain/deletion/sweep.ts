@@ -11,12 +11,8 @@
 // 全錨横断 (全時間軸) は sweep-anchors.ts が、この単一錨ロジックを各錨へ適用する。
 // 末端/集約判別・親子走査は U08 (forest) を再利用し再実装しない (単一の真実源)。
 
-import {
-  FEATURE_KIND,
-  withAggregateChildIds,
-  withParentId,
-  type Feature,
-} from '../feature';
+import { scrubFeatureReferences } from '../affiliation/vanished-references';
+import { FEATURE_KIND, withAggregateChildIds, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import { buildForest } from '../hierarchy/forest';
 
@@ -45,10 +41,11 @@ export interface AnchorSweepResult {
  *   - 上位領域参照 (parentId): if the parent is being removed, clear it. Clearing
  *     parentId re-derives top-level=true, keeping最上位フラグ⇔親なし の同値 (FR-39 /
  *     開発ガイド §2.10) — U03 models top-level as parentId absence, so there is no
- *     separate flag to desync.
+ *     separate flag to desync. 直轄領なら直轄領の印も外す（B349）。
  *   - 下位領域参照 (aggregate childIds): drop every removed child id (片落とし禁止,
  *     教訓 5.1: filter ALL pieces, not just the first).
  *
+ * 外し方は確定の後の掃除と同じ 1 本（`scrubFeatureReferences`。教訓 §5.44）。
  * Returns the edited feature plus whether anything changed. Non-aggregate, non-
  * parented features pass through unchanged (and are reported as unedited).
  */
@@ -56,25 +53,8 @@ function sweepFeature(
   feature: Feature,
   removed: ReadonlySet<FeatureId>,
 ): { feature: Feature; edited: boolean } {
-  let next = feature;
-  let edited = false;
-
-  // 上位領域参照: clear a parent link that points at a removed feature.
-  if (next.parentId !== undefined && removed.has(next.parentId)) {
-    next = withParentId(next, undefined);
-    edited = true;
-  }
-
-  // 下位領域参照: drop removed children from an aggregate's childIds.
-  if (next.kind === FEATURE_KIND.Aggregate) {
-    const kept = next.childIds.filter((cid) => !removed.has(cid));
-    if (kept.length !== next.childIds.length) {
-      next = withAggregateChildIds(next, kept);
-      edited = true;
-    }
-  }
-
-  return { feature: next, edited };
+  const next = scrubFeatureReferences(feature, removed);
+  return { feature: next, edited: next !== feature };
 }
 
 /**

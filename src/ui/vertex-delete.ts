@@ -25,7 +25,10 @@ import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
 import type { Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
+import { findJunctionVertexDelete } from '../domain/editing/shared-vertex-delete';
+import { getCalendar } from '../domain/time/calendar';
 import { featureByIdAt, featuresAt } from './live-lookup';
+import { APP_STRINGS } from './shell/strings';
 import { cascadedImpactLines, type CascadedImpact } from './property/end-here-impact';
 import { emptiedReturnLines } from './reparent/carry-notice';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './reparent/strings';
@@ -33,6 +36,7 @@ import { formatTimePoint } from './timeline/time-display';
 import {
   createEditProposal,
   PROCESS_STATUS,
+  REJECTION_KIND,
   type EditProposal,
   type ProcessResult,
   type RejectedResult,
@@ -83,6 +87,15 @@ export type VertexDeletePlan =
       readonly kind: 'delete-feature';
       readonly featureId: FeatureId;
       readonly snapshot: FeatureSnapshot;
+    }
+  | {
+      /**
+       * 断る（B-2 の仮決定 28）: 選んだ面情報では一直線上の途中の頂点が、ほかの面情報の角になっている年がある（3 つ以上の
+       * 面情報が集まる点）。`message` を状態行に出し、何も確定しない。
+       */
+      readonly kind: 'refused';
+      readonly featureId: FeatureId;
+      readonly message: string;
     };
 
 /**
@@ -211,7 +224,7 @@ export function buildVertexDeletePlan(
   if (orderedTargets.length === 0) return null; // nothing on this feature is selected.
 
   let current: Feature = feature0;
-  let anyDeleted = false;
+  const deleted: VertexId[] = [];
   for (const vertexId of orderedTargets) {
     // The ring is resolved against the EVOLVING feature (a chained delete may have
     // reorganized the ring set). exactOptionalPropertyTypes: only set `ringId` when
@@ -223,7 +236,7 @@ export function buildVertexDeletePlan(
         : { feature: current, vertexId, ringId },
     );
     if (result === undefined) continue; // stale / aggregate for this step → skip.
-    anyDeleted = true;
+    deleted.push(vertexId);
     if (result.kind === 'delete-feature') {
       // Below threshold: the feature is gone; remaining deletes are moot. This is a
       // TIME-SLICE removal (deletedFeatureId snapshot) — NOT an all-anchor delete —
@@ -237,7 +250,18 @@ export function buildVertexDeletePlan(
     current = result.feature; // carry the survived feature forward.
   }
 
-  if (!anyDeleted) return null; // every step was a no-op → no command (教訓 5.24).
+  if (deleted.length === 0) return null; // every step was a no-op → no command (教訓 5.24).
+
+  // 選んだ面情報では途中・ほかの面情報では角の点は、選んだ面情報からだけ消すと境が共有頂点でつながらなくなるので断る
+  // （仮決定 28）。面情報ごと消す削除（上の delete-feature）は境を残さないので、ここまで来たときだけ見る（再審査の低い指摘 1 の (b)）。
+  const junction = findJunctionVertexDelete(root.histories, feature0.id, deleted, time, getCalendar(root.settings.calendarId));
+  if (junction !== undefined) {
+    return {
+      kind: 'refused',
+      featureId: feature0.id,
+      message: APP_STRINGS.vertexDeleteRefusedJunction(formatTimePoint(junction.at)),
+    };
+  }
 
   // The feature survived every delete. Build ONE snapshot from the FINAL feature; no
   // vertex bodies move (a delete only removes id references), so `vertices: []`.
@@ -246,10 +270,12 @@ export function buildVertexDeletePlan(
   // vertices survive on the final feature — the caller clears the vertex selection
   // (keeping the feature active). makeCommand reports deletion at feature-history
   // level only, so reresolve cannot prune the deleted vertex ids on its own.
+  // 削除した頂点を添える。隣の面情報と共有する境の途中の一直線上の頂点なら、確定が共有している全部の面情報から
+  // 消す（問 22。`domain/editing/shared-vertex-delete.ts`）。
   return {
     kind: 'survive',
     featureId: current.id,
-    snapshot: buildSnapshot({ feature: current, vertices: [] }),
+    snapshot: buildSnapshot({ feature: current, vertices: [], vertexDelete: { vertexIds: deleted } }),
   };
 }
 
@@ -356,6 +382,10 @@ export function runEditDelete<S>(
       { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
     );
     if (plan === null) return; // no-op (aggregate / stale / all-undefined): no幽霊.
+    if (plan.kind === 'refused') {
+      ports.onRejected?.({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: plan.message });
+      return;
+    }
 
     const proposal = createEditProposal(plan.featureId, ports.getTime(), plan.snapshot);
     const result = ports.startProcess(proposal);

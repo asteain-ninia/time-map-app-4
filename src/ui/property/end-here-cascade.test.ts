@@ -488,6 +488,8 @@ function bWithDirectDomain(): { readonly s: DomainProject; readonly db: string }
   return { s, db: idOf(s, 1500, (f) => f.kind === 'leaf' && f.directDomain === true) };
 }
 
+// 直轄領を別の上位領域の下へ移すと、移した確定で直轄領の印が外れてふつうの末端地物になる（B-2 の仮決定 30）。C を終わらせても
+// DB は C の直轄領ではないので一緒には消えず、C の下位領域として最上位に残る（解散）。DB が B の直轄領だった年は B の下に残る。
 describe('F8 終わらせる地物の直轄領は、その地物を指している年だけ一緒に消える', () => {
   it('例の形: ② 3000 年に DB を C の下へ移す ③ C を 2000 年で終わらせる。DB は 2000〜3000 年は B の下に残る', () => {
     const { s: s1, db } = bWithDirectDomain();
@@ -498,7 +500,7 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
     expectSound(s, done, [1999, 2000, 2999, 3000]);
     expect(parentAt(done.state, db, 2500)).toBe('B');
     expect(childrenAt(done.state, 'B', 2500)).toEqual(['A', db].sort());
-    expect(parentAt(done.state, db, 3000)).toBeUndefined();
+    expect(parentAt(done.state, db, 3000)).toBeNull();
     expect(parentAt(done.state, 'C', 3000)).toBeUndefined();
     expect(done.plan?.promoted).toEqual([]);
     expect(cascadedOf(done.plan)).toEqual([]);
@@ -514,7 +516,7 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
     const done = endHere(s, 'C', 2000);
     expectSound(s, done, [2000, 2999, 3000]);
     expect(parentAt(done.state, db, 2500)).toBeNull();
-    expect(parentAt(done.state, db, 3000)).toBeUndefined();
+    expect(parentAt(done.state, db, 3000)).toBeNull();
   });
 
   it('直轄領が後の年にまた別の上位領域へ移る形: ② 3000 年に DB を C の下へ ③ 4000 年に DB を D の下へ ④ C を 2000 年で終わらせる', () => {
@@ -526,7 +528,7 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
     const done = endHere(s, 'C', 2000);
     expectSound(s, done, [2500, 3000, 3999, 4000]);
     expect(parentAt(done.state, db, 2500)).toBe('B');
-    expect(parentAt(done.state, db, 3500)).toBeUndefined();
+    expect(parentAt(done.state, db, 3500)).toBeNull();
     expect(parentAt(done.state, db, 4000)).toBe('D');
     expect(childrenAt(done.state, 'D', 4000)).toContain(db);
   });

@@ -55,6 +55,7 @@ import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafP
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
 import { scrubReferencesToVanished } from './vanished-references';
+import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -1435,7 +1436,15 @@ export function editFeatureInterval(
     if (c.featureId !== featureId && !cutIds.includes(c.featureId)) cutIds.push(c.featureId);
   }
   // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
-  const settled = scrubReferencesToVanished(histories, ended.histories);
+  // 編集した地物の年ごとの名前・色が変わる（改名した歴史の錨を消す・開始年を動かす）ので、その直轄領の名前・色を付いて
+  // 行かせる。編集した地物が直轄領なら、延びた記録をその上位領域の名前・色に揃える（B303。`promotion/direct-domain-follow.ts`。
+  // 利用者が名前を付けた・色を直した直轄領の記録は守る）。
+  const ownBefore = histories.find((h) => h.featureId === featureId)?.series;
+  const settled = syncDirectDomainLooks(
+    scrubReferencesToVanished(histories, ended.histories),
+    [featureId, ...(ownBefore === undefined ? [] : directDomainParentsIn(ownBefore, featureId))],
+    calendar,
+  );
   // **互いを上位領域にする記録ができる編集は断る**（B346）。歴史の錨を消す・開始年を動かす・終わりを外すと、別の年に
   // 書かれた所属がその年を覆い、その上位領域がその年には編集した地物の下に居ることがある。最後の記録で見る（下位領域を
   // 元の所属へ戻した後・一緒に終わるものを切った後）。

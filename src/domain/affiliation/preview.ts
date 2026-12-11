@@ -18,6 +18,7 @@ import { FEATURE_KIND, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { defaultDirectDomainName } from '../promotion/direct-domain';
+import { parentLookAt } from '../promotion/direct-domain-follow';
 import { directDomainToReuse, reusedDirectDomainRecordAt } from '../promotion/materialize-over-time';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -189,7 +190,13 @@ export function reusedDirectDomainName(
 ): string | undefined {
   const history = directDomainToReuse(histories, ownerId, new Set(targetIds));
   if (history === undefined) return undefined;
-  return reusedDirectDomainRecordAt(history, ownerId, at, calendar)?.attributes.name;
+  const record = reusedDirectDomainRecordAt(history, ownerId, at, calendar);
+  if (record === undefined) return undefined;
+  // 利用者が名前を付けていない直轄領は、行き先のその年の名前に付いて行く（B303。確定の最後の `syncDirectDomainLooks`
+  // と同じ決まり。上位領域の名前も同じ 1 本で引く）。
+  if (record.directDomainNamedByUser === true) return record.attributes.name;
+  const ownerName = parentLookAt(histories, ownerId, at, calendar)?.name;
+  return ownerName === undefined ? record.attributes.name : defaultDirectDomainName(ownerName);
 }
 
 /**

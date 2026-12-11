@@ -13,7 +13,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { resolveAt, changeStart, deleteAnchor, setEnd, type AnchorSeries } from '../anchor-series';
+import { withName } from '../attributes';
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../deletion/fixtures';
+import { defaultDirectDomainName } from '../promotion/direct-domain';
 import { createLeafFeature, isTopLevelByUser, withChosenParentId, withParentId, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -902,10 +904,14 @@ function vanishedThenBorn(vanishYear: number, bornYear: number): readonly Featur
   const d = leafTile('D', 0, 0, 20, 10, 'B');
   const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
   if (d.feature.kind !== 'leaf') throw new Error('leaf');
-  const dd = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape, {
-    parentId: fid('B'),
-    directDomain: true,
-  });
+  // 直轄領の名前は既定の名前（上位領域の名前に付いて行く記録。B303）。
+  const dd = createLeafFeature(
+    d.feature.id,
+    withName(d.feature.attributes, defaultDirectDomainName(aggregate('B', ['A', 'D']).attributes.name)),
+    d.feature.color,
+    d.feature.shape,
+    { parentId: fid('B'), directDomain: true },
+  );
   return [
     {
       featureId: fid('B'),
@@ -932,10 +938,14 @@ function bornThenVanished(): readonly FeatureHistory[] {
   const d = leafTile('D', 0, 0, 20, 10, 'B');
   const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
   if (d.feature.kind !== 'leaf') throw new Error('leaf');
-  const dd = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape, {
-    parentId: fid('B'),
-    directDomain: true,
-  });
+  // 直轄領の名前は既定の名前（上位領域の名前に付いて行く記録。B303）。
+  const dd = createLeafFeature(
+    d.feature.id,
+    withName(d.feature.attributes, defaultDirectDomainName(aggregate('B', ['A', 'D']).attributes.name)),
+    d.feature.color,
+    d.feature.shape,
+    { parentId: fid('B'), directDomain: true },
+  );
   return [
     {
       featureId: fid('B'),

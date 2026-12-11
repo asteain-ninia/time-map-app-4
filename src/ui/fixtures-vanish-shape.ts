@@ -195,6 +195,7 @@ export class VanishApp {
       { ownerFeatureId: asFeatureId(id), vertexIds: new Set(ids.map(asVertexId)) },
     );
     if (plan === null) return { status: 'noop', plan: 'none' };
+    if (plan.kind === 'refused') return { status: `refused: ${plan.message}`, plan: plan.kind };
     const p = createEditProposal(plan.featureId, T, plan.snapshot);
     return { status: this.settle(this.vdel.startProcess(p)), plan: plan.kind };
   }

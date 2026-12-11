@@ -412,16 +412,17 @@ describe('形 4: P に後の年の錨がある', () => {
     const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [{ ...p.feature, attributes: { ...p.feature.attributes, name: '後の P' } }], p.vertices]]));
     expect(kindAt(after, 3600, 'P')).toBe('aggregate');
     expect(at(after, 3600, 'P')?.attributes.name).toBe('後の P');
-    // 直轄領の名前を空欄で確定すると、所属変更と同じく確定の年の P の名前から作った名前が、後の年の改名の後も続く
-    // （GPT の審査。合体だけが年ごとの P の名前から作り、3500 年から「後の P 直轄領」になっていた）。
-    expect(directDomainNamesAt(after, 3600, 'P')).toEqual([defaultDirectDomainName(at(after, 2999, 'P')!.attributes.name)]);
+    // 直轄領の名前を空欄で確定すると、所属変更と同じく、P の後の年の改名に付いて行く（B303。所有者の答え 2026-12-11）。
+    expect(directDomainNamesAt(after, 3600, 'P')).toEqual([defaultDirectDomainName('後の P')]);
+    expect(directDomainNamesAt(after, 3200, 'P')).toEqual([defaultDirectDomainName(at(after, 2999, 'P')!.attributes.name)]);
   });
 
-  it('3500 年に色だけ変わる（直轄領の色は、所属変更と同じく確定の年の P の色のまま）', () => {
+  it('3500 年に色だけ変わる（新しく作る直轄領の色は、所属変更と同じく区間ごとのその年の P の色。B303）', () => {
     const recolored = { ...p.feature, color: createColorInfo(false, '#aa0000', '#00aa00', '#0000aa') };
     const after = placeAndCompare(hist('P', [[0, null, [p.feature], p.vertices], [3500, null, [recolored], p.vertices]]));
     expect(at(after, 3600, 'P')?.color).toEqual(recolored.color);
-    expect(featuresAt(after, Y(3600)).find((f) => isDirectDomainLeaf(f) && String(f.parentId) === 'P')?.color).toEqual(p.feature.color);
+    expect(featuresAt(after, Y(3600)).find((f) => isDirectDomainLeaf(f) && String(f.parentId) === 'P')?.color).toEqual(recolored.color);
+    expect(featuresAt(after, Y(3200)).find((f) => isDirectDomainLeaf(f) && String(f.parentId) === 'P')?.color).toEqual(p.feature.color);
   });
 
   it('3500 年に形が変わる（同じ頂点で広がる）', () => {
@@ -733,7 +734,7 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
       createBasicAttributes('王領', 0, 1),
       p.feature.color,
       createShape([createTerritoryRing(asRingId('r-D'), d.vertices.map((v) => v.id))]),
-      { parentId: fid('P'), directDomain: true },
+      { parentId: fid('P'), directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true },
     );
     return project([
       hist('A', [[0, null, [a.feature], a.vertices]]),

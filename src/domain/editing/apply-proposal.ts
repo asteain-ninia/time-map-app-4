@@ -69,7 +69,7 @@ import {
   type LineFeature,
   type PointFeature,
 } from '../feature';
-import type { ColorInfo } from '../attributes';
+import { colorInfoEqual, type ColorInfo } from '../attributes';
 import {
   createVertex,
   createVertexStore,
@@ -142,6 +142,13 @@ import {
 import { deriveAnchorId } from '../anchor-id';
 import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
+import { dropSharedCollinearVertices, planSharedCollinearDelete } from './shared-vertex-delete';
+import {
+  directDomainParentsIn,
+  markDirectDomainEdits,
+  releaseMovedDirectDomains,
+  syncDirectDomainLooks,
+} from '../promotion/direct-domain-follow';
 
 export { deriveAnchorId };
 
@@ -2041,13 +2048,11 @@ export function applyMergeProposal(
   // 手順 7 は置き場を全部の年で揃えるが、末端のままの錨には触らない。
   // ダイアログの欄で付けた直轄領の名前は、置き場が確定の年に末端のときだけ渡す（欄はそのときだけ出る。所属変更の手順 3c と
   // 同じく、この作り替えが新しく書く直轄領の区間のうち確定の年から後のものに付く。B219）。
-  // 置き場が確定の年に末端なら、新しく作る直轄領の名前・色などは確定の年の置き場から作る（所属変更は提案が確定の年の
-  // 行き先から作った直轄領を型に渡すので、置き場が後の年に改名しても直轄領は確定の年の名前のまま続く。それと同じにする。
-  // 所有者の裁定 2026-12-10「所属変更のダイアログと同じ既定の名前・同じ扱い」。GPT の審査）。
+  // 新しく作る直轄領の名前・色は、所属変更と同じく区間ごとのその年の置き場から作り、名前は置き場の後の年の改名に
+  // 付いて行く（B303。所有者の答え 2026-12-11。`promotion/direct-domain-follow.ts`）。ダイアログで付けた名前は守る。
   if (gainingId !== undefined) {
     const atAnchor = featureRecordAt(root.histories, gainingId, anchorTime, calendar);
-    const promotedLeaf = atAnchor?.kind === FEATURE_KIND.Leaf ? atAnchor : undefined;
-    const promoted = promotedLeaf !== undefined;
+    const promoted = atAnchor?.kind === FEATURE_KIND.Leaf;
     histories = materializeDestinationDirectDomain(
       root,
       histories,
@@ -2059,7 +2064,6 @@ export function applyMergeProposal(
         promoted,
         avoidIds: collectRawIds(root),
         operation: MSG_MERGE_COMMAND_LABEL,
-        ...(promotedLeaf === undefined ? {} : { directDomainLookSource: promotedLeaf }),
         ...(promoted && snapshot.directDomainNameOverride !== undefined
           ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
           : {}),
@@ -2412,8 +2416,6 @@ interface DestinationDirectDomainOptions {
   readonly newFeatureStays?: boolean;
   /** 新しく作る直轄領の型（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
   readonly directDomainTemplate?: LeafFeature;
-  /** 新しく作る直轄領の名前・色などの出どころ（`MaterializeOverTimeOptions.directDomainLookSource`）。 */
-  readonly directDomainLookSource?: LeafFeature;
   /** 新しく書く直轄領の区間の名前（`MaterializeOverTimeOptions.directDomainName`）。 */
   readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
 }
@@ -2465,7 +2467,6 @@ function materializeDestinationDirectDomain(
     historiesBefore: root.histories,
     ...(reused === undefined ? {} : { reuseDirectDomainId: reused }),
     ...(options.directDomainTemplate === undefined ? {} : { directDomainTemplate: options.directDomainTemplate }),
-    ...(options.directDomainLookSource === undefined ? {} : { directDomainLookSource: options.directDomainLookSource }),
     ...(options.directDomainName === undefined ? {} : { directDomainName: options.directDomainName }),
   });
   if (result.kind === 'failed') {
@@ -2681,6 +2682,10 @@ export function applyAffiliationProposal(
   // 確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
   // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
+  // 元の上位領域から離れた直轄領（直轄領だけを移した・直轄領を持つ集約地物を末端へ広げて移した）は、ふつうの末端地物にする
+  // （B-2 の仮決定 30。印を持ったまま行き先の下に入ると、行き先の名前・色に揃えられて元の名前が黙って変わった）。
+  // 手順 3c の作り替え（行き先の直轄領の名前・色を揃える）より先に外す。
+  histories = releaseMovedDirectDomains(root.histories, histories, movedIds, anchorTime, calendar);
   for (const leafId of promotedLeafIds) {
     const template = directDomainTemplateOf.get(leafId);
     histories = materializeDestinationDirectDomain(root, histories, leafId, movedIds, anchorTime, calendar, {
@@ -2929,7 +2934,12 @@ export function applyEditProposal(
     calendar,
   );
 
-  const newHistory: FeatureHistory = { featureId: history.featureId, series: carriedWithVertices };
+  // 直轄領の名前・色を右の欄で変えたなら、変わった記録に「利用者が名前を付けた」「色を直した」印を立てる（上位領域の値に
+  // 戻したなら外す）。印の無い直轄領の名前・色は上位領域に付いて行く（B303。`promotion/direct-domain-follow.ts`）。
+  const newHistory: FeatureHistory = {
+    featureId: history.featureId,
+    series: markDirectDomainEdits(history.series, carriedWithVertices, featureId, root.histories, anchorTime, calendar),
+  };
   let histories: readonly FeatureHistory[] = root.histories.map((h, i) => (i === index ? newHistory : h));
 
   // 共有頂点移動の全履歴反映 (FR-59 一体編集 / 教訓5.20, Codex bug-hunt true-positive):
@@ -2987,6 +2997,21 @@ export function applyEditProposal(
       calendar,
     );
   }
+  // **頂点の削除で、隣の面情報と共有する境の途中の一直線上の頂点を、共有している全部の面情報から消す**（問 22。所有者の
+  // 答え 2026-12-11）。片方からだけ消すと、もう片方の頂点が削除した側の辺の途中に乗る（T 字）。辺に頂点を足す上の 1 本と
+  // 対で、T の時点の錨と後ろの錨から消す（`shared-vertex-delete.ts`）。どれを消すかは確定の前の記録の T の断面で決める。
+  if (snapshot.vertexDelete !== undefined) {
+    const shared = planSharedCollinearDelete(
+      root.histories,
+      featureId,
+      snapshot.vertexDelete.vertexIds,
+      anchorTime,
+      calendar,
+    );
+    histories = dropSharedCollinearVertices(root.histories, histories, shared, anchorTime, calendar, (snap, owner) =>
+      anchorFor(snap.features, snap.vertices, owner, anchorTime),
+    );
+  }
   if (snapshot.deletedFeatureId !== undefined) {
     histories = settleParentsAfterVanish(
       root.histories,
@@ -2998,6 +3023,21 @@ export function applyEditProposal(
     );
     // 下位領域を全て失ってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
     histories = scrubReferencesToVanished(root.histories, histories);
+  }
+  // 上位領域の名前・色を変えたなら、その直轄領の名前・色を付いて行かせる（B303。所有者の答え 2026-12-11。利用者が名前を
+  // 付けた・色を直した直轄領の記録は守る）。直轄領を保存したなら、その上位領域にも揃え直す（印を外した記録が、上位領域の
+  // 後の年の名前・色に付いて行く。直轄領の枝の審査の低い指摘 1）。
+  if (
+    featureBefore !== null &&
+    snapshot.feature !== undefined &&
+    (featureBefore.attributes.name !== snapshot.feature.attributes.name ||
+      !colorInfoEqual(featureBefore.color, snapshot.feature.color))
+  ) {
+    histories = syncDirectDomainLooks(
+      histories,
+      [featureId, ...directDomainParentsIn(history.series, featureId)],
+      calendar,
+    );
   }
   if (landing === undefined) return withHistories(root, histories);
   // 辺に足したばかりの頂点は、ほかの記録が引いていないので書き置きを残さない。

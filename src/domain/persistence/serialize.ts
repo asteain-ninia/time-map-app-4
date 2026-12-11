@@ -228,6 +228,8 @@ function serializeCommon(feature: Feature): {
   detailDocument?: string;
   referenceName?: string;
   directDomain?: true;
+  directDomainNamedByUser?: true;
+  directDomainColorByUser?: true;
   topLevelByUser?: true;
 } {
   // exactOptionalPropertyTypes: attach each optional key only when present — an
@@ -241,6 +243,8 @@ function serializeCommon(feature: Feature): {
     detailDocument?: string;
     referenceName?: string;
     directDomain?: true;
+    directDomainNamedByUser?: true;
+    directDomainColorByUser?: true;
     topLevelByUser?: true;
   } = {
     id: idToString(feature.id),
@@ -257,6 +261,10 @@ function serializeCommon(feature: Feature): {
   if (feature.referenceName !== undefined) out.referenceName = feature.referenceName;
   // 分け残し（直轄領）の印: 立っているときだけ書く（印なしは鍵ごと書かない）。
   if (feature.directDomain === true) out.directDomain = true;
+  // 利用者が直轄領に名前を付けた印（B303）: 同じ規律。
+  if (feature.directDomainNamedByUser === true) out.directDomainNamedByUser = true;
+  // 利用者が直轄領の色を直した印: 同じ規律。
+  if (feature.directDomainColorByUser === true) out.directDomainColorByUser = true;
   // 利用者が所属変更で最上位にした印: 同じ規律（立っているときだけ書く）。
   if (feature.topLevelByUser === true) out.topLevelByUser = true;
   return out;
@@ -474,6 +482,8 @@ function deserializeOptional(feature: PersistedFeature): {
   detailDocument?: string;
   referenceName?: string;
   directDomain?: true;
+  directDomainNamedByUser?: true;
+  directDomainColorByUser?: true;
   topLevelByUser?: true;
 } {
   const out: {
@@ -482,6 +492,8 @@ function deserializeOptional(feature: PersistedFeature): {
     detailDocument?: string;
     referenceName?: string;
     directDomain?: true;
+    directDomainNamedByUser?: true;
+    directDomainColorByUser?: true;
     topLevelByUser?: true;
   } = {};
   if (feature.kindLabel !== undefined) out.kindLabel = feature.kindLabel;
@@ -495,6 +507,10 @@ function deserializeOptional(feature: PersistedFeature): {
   if (feature.referenceName !== undefined) out.referenceName = feature.referenceName;
   // 分け残し（直轄領）の印。集約に書かれていても createAggregateFeature が落とす。
   if (feature.directDomain === true) out.directDomain = true;
+  // 利用者が直轄領に名前を付けた印。直轄領の印と一緒でなければ buildCommon が落とす。
+  if (feature.directDomainNamedByUser === true) out.directDomainNamedByUser = true;
+  // 利用者が直轄領の色を直した印。直轄領の印と一緒でなければ buildCommon が落とす。
+  if (feature.directDomainColorByUser === true) out.directDomainColorByUser = true;
   // 利用者が所属変更で最上位にした印。上位領域と一緒に書かれていても buildCommon が落とす。
   if (feature.topLevelByUser === true) out.topLevelByUser = true;
   return out;
@@ -695,6 +711,8 @@ function featuresEqual(a: Feature, b: Feature): boolean {
   if (a.referenceName !== b.referenceName) return false;
   // 分け残しの印も往復の同一性に入れる（落としても気づけない形にしない）。
   if (a.directDomain !== b.directDomain) return false;
+  if (a.directDomainNamedByUser !== b.directDomainNamedByUser) return false;
+  if (a.directDomainColorByUser !== b.directDomainColorByUser) return false;
   // 利用者が最上位にした印も同じ（落としても気づけない形にしない）。
   if (a.topLevelByUser !== b.topLevelByUser) return false;
   switch (a.kind) {

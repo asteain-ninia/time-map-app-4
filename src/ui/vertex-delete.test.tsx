@@ -148,8 +148,8 @@ describe('buildVertexDeletePlan — point', () => {
     });
     expect(plan).not.toBeNull();
     expect(plan?.kind).toBe('delete-feature');
-    expect(plan?.snapshot.deletedFeatureId).toBe(feature.id);
-    expect(plan?.snapshot.feature).toBeUndefined();
+    expect((plan?.kind === 'refused' ? undefined : plan?.snapshot)?.deletedFeatureId).toBe(feature.id);
+    expect((plan?.kind === 'refused' ? undefined : plan?.snapshot)?.feature).toBeUndefined();
   });
 });
 
@@ -177,7 +177,7 @@ describe('buildVertexDeletePlan — line', () => {
       vertexIds: vset('lv-0'),
     });
     expect(plan?.kind).toBe('delete-feature');
-    expect(plan?.snapshot.deletedFeatureId).toBe(feature.id);
+    expect((plan?.kind === 'refused' ? undefined : plan?.snapshot)?.deletedFeatureId).toBe(feature.id);
   });
 });
 
@@ -206,7 +206,7 @@ describe('buildVertexDeletePlan — leaf', () => {
       vertexIds: vset('gv-0'),
     });
     expect(plan?.kind).toBe('delete-feature');
-    expect(plan?.snapshot.deletedFeatureId).toBe(feature.id);
+    expect((plan?.kind === 'refused' ? undefined : plan?.snapshot)?.deletedFeatureId).toBe(feature.id);
   });
 });
 
@@ -234,7 +234,7 @@ describe('buildVertexDeletePlan — multi-vertex', () => {
       vertexIds: vset('lv-0', 'lv-1'),
     });
     expect(plan?.kind).toBe('delete-feature');
-    expect(plan?.snapshot.deletedFeatureId).toBe(feature.id);
+    expect((plan?.kind === 'refused' ? undefined : plan?.snapshot)?.deletedFeatureId).toBe(feature.id);
   });
 });
 

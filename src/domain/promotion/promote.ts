@@ -293,10 +293,9 @@ export function buildDirectDomainForLeaf(
 
 /**
  * `leaf` から作る直轄領の名前・属性・色（既定の名前「<元名> 直轄領」か `nameOverride`、ほかの属性と色は `leaf` から
- * 引き継ぐ）。{@link buildDirectDomainForLeaf} と、確定の年の行き先から全部の区間の直轄領を作る合体の確定
- * （`MaterializeOverTimeOptions.directDomainLookSource`）が通る 1 本。純粋。
+ * 引き継ぐ）。{@link buildDirectDomainForLeaf} が通る。純粋。
  */
-export function directDomainLookOf(
+function directDomainLookOf(
   leaf: LeafFeature,
   nameOverride?: string,
 ): { readonly attributes: BasicAttributes; readonly color: LeafFeature['color'] } {
