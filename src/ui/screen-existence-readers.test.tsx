@@ -17,12 +17,14 @@ import { getCalendar } from '../domain/time/calendar';
 import { normalize } from '../domain/time/normalized';
 import { timePointYear } from '../domain/time/time-point';
 
+import { previewAnchorIntervalForRoot } from './consistency-binding';
 import { createLiveExistenceResolver } from './live-existence';
 import { featuresAt } from './live-lookup';
+import { anchorDeleteImpactView } from './property/AnchorList';
 import { absentStateText, upcomingEndText } from './property/existence-label';
-import { absenceKindOf, existenceStatusAt } from './property/existence-status';
+import { absenceKindOf, anchorDeleteOutcomeAcross, existenceStatusAt } from './property/existence-status';
 import { detailLifetimeLabel } from './property/detail-lifetime';
-import { endHereTargetOf } from './property/interval-edit';
+import { buildDeleteAnchorIntent, endHereTargetOf } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
 import { buildSidebarContent } from './shell/SidebarContent';
 import { Sidebar } from './shell/Sidebar';
@@ -278,6 +280,89 @@ describe('形を無くした年の記録（地物の載っていない歴史の�
     });
     expect(endAtAnchorRefusal(root, fid('a'), shapeless, calendar)).toBe('absent');
     expect(endHereTargetOf(root, fid('a'), y(100), calendar).kind).toBe('present');
+  });
+});
+
+// 審査の止める指摘 1-1: 歴史の錨を削除する前の確認は、削除の前からその年に存在しない地物について、歴史の錨の並びを
+// 理由にした文（「1 つ前の記録はこの年より前に終わっている」「最初の記録なので」「どの年にも存在しなくなります」）を
+// 言っていた。削除の前後で存在する年が変わらないなら、変わらないことと、存在しない理由を言う。
+// 画面と同じ順（App の describeAnchorDelete: 確定の空打ち → `anchorDeleteOutcomeAcross` → `anchorDeleteImpactView`）で組む。
+describe('歴史の錨を削除する前の確認は、削除の前から存在しない年を、歴史の錨の並びのせいにしない', () => {
+  /** 地物 `id` の `index` 番目の歴史の錨を削除する前の確認の、結果の行（「記録が 1 件消えます」の後ろ）。 */
+  function deleteLines(root: DomainProject, id: string, index: number): readonly string[] {
+    const entry = root.histories.find((h) => h.featureId === fid(id))!.series.entries[index]!;
+    // 前提: 削除する歴史の錨の年に、この地物は地図に居ない。
+    expect(featuresAt(root, entry.start).some((f) => f.id === fid(id))).toBe(false);
+    const preview = previewAnchorIntervalForRoot(root, buildDeleteAnchorIntent(fid(id), entry.anchor.id));
+    if (!preview.ok) throw new Error(`確定が断った: ${JSON.stringify(preview.reason)}`);
+    // 削除の前後で、この地物が地図に出る年は変わらない。
+    for (const year of [entry.start.year - 1, entry.start.year, entry.start.year + 1, 1300, 2000]) {
+      expect(featuresAt(preview.finalState, y(year)).some((f) => f.id === fid(id)), String(year)).toBe(
+        featuresAt(root, y(year)).some((f) => f.id === fid(id)),
+      );
+    }
+    const outcome = anchorDeleteOutcomeAcross(root.histories, preview.finalState.histories, fid(id), entry.start, calendar);
+    const lines = anchorDeleteImpactView(entry.start, [], outcome).groups[0]!.lines;
+    expect(lines[0]).toBe(PROPERTY_STRINGS.anchorDeleteLineRecord(`${String(entry.start.year)}年`));
+    return lines.slice(1);
+  }
+  const anchorAt = (id: string, year: number, features: Parameters<typeof anchorOf>[1], end: number | null = null) => ({
+    anchor: anchorOf(`${id}-${String(year)}`, features, []),
+    start: y(year),
+    end: end === null ? null : y(end),
+  });
+  const parentNotAggregate = PROPERTY_STRINGS.derivedAbsenceCause('parent-not-aggregate', false);
+
+  it('下位領域が 1500 年に終わった連合 U の 1700 年の錨: 終了年の無い 1 つ前の記録を「終わっている」と言わない', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'N');
+    const root = rootOf([
+      { featureId: U, series: { entries: [anchorAt('u', 1000, [aggregate('U', ['N'])]), anchorAt('u', 1700, [aggregate('U', ['N'])])] } },
+      { featureId: N, series: { entries: [anchorAt('n', 1000, [aggregate('N', ['A'], 'U')])] } },
+      { featureId: A, series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: y(1000), end: y(1500) }] } },
+    ]);
+    expect(deleteLines(root, 'U', 1)).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('1700年', noChildren)]);
+  });
+
+  it('上位領域が 300 年から末端地物になった直轄領 D の 400 年の錨: 理由は上位領域', () => {
+    const a = leafTile('A', 20, 0, 10, 10, 'B');
+    const bLeaf = leafTile('B', 40, 0, 10, 10);
+    const tile = leafTile('D', 0, 0, 10, 10, 'B');
+    if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('leaf');
+    const d = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
+      parentId: fid('B'),
+      directDomain: true,
+    });
+    const dAt = (year: number) => ({ anchor: anchorOf(`d-${String(year)}`, [d], tile.vertices), start: y(year), end: null });
+    const root = rootOf([
+      {
+        featureId: fid('B'),
+        series: {
+          entries: [
+            anchorAt('b', 0, [aggregate('B', ['A', 'D'])], 300),
+            { anchor: anchorOf('b-300', [bLeaf.feature], bLeaf.vertices), start: y(300), end: null },
+          ],
+        },
+      },
+      { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-0', [a.feature], a.vertices), start: y(0), end: y(300) }] } },
+      { featureId: fid('D'), series: { entries: [dAt(0), dAt(400)] } },
+    ]);
+    expect(deleteLines(root, 'D', 1)).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('400年', parentNotAggregate)]);
+  });
+
+  it('下位領域が 1200 年からの集約地物 P の 1100 年の錨（最初の錨ではない）: 「最初の記録なので」と言わない', () => {
+    const c = leafTile('C', 0, 0, 10, 10, 'P');
+    const root = rootOf([
+      { featureId: fid('P'), series: { entries: [anchorAt('p', 1000, [aggregate('P', ['C'])]), anchorAt('p', 1100, [aggregate('P', ['C'])])] } },
+      { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('c-1200', [c.feature], c.vertices), start: y(1200), end: null }] } },
+    ]);
+    expect(deleteLines(root, 'P', 1)).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('1100年', noChildren)]);
+  });
+
+  it('下位領域を一度も持たない集約地物 E の 500 年の錨: 「どの年にも存在しなくなります」と言わない', () => {
+    const root = rootOf([
+      { featureId: fid('E'), series: { entries: [anchorAt('e', 0, [aggregate('E', [])]), anchorAt('e', 500, [aggregate('E', [])])] } },
+    ]);
+    expect(deleteLines(root, 'E', 1)).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('500年', noChildren)]);
   });
 });
 

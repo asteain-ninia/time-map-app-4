@@ -300,3 +300,85 @@ describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年に
     );
   });
 });
+
+// 削除の前後の存在する年を比べて言い分ける（問 2 の段 Q2-2）。消した後の状態だけで言うと、歴史の錨の並びを理由にした
+// 文が、事実と違うことを言う。画面と同じ順（確定の空打ち）で組んだ 4 つの形は `src/ui/screen-existence-readers.test.tsx`。
+describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を比べる', () => {
+  const year = timePointYear;
+  const at = (id: string, start: number, features: Parameters<typeof anchorOf>[1], vertices: Parameters<typeof anchorOf>[2], end: number | null = null) => ({
+    anchor: anchorOf(`${id}-${String(start)}`, features, vertices),
+    start: year(start),
+    end: end === null ? null : year(end),
+  });
+  /** `histories` の地物 `id` の `index` 番目の歴史の錨を、系列から抜いた記録との間で比べる。 */
+  const outcomeIn = (histories: readonly FeatureHistory[], id: string, index: number) => {
+    const own = histories.find((h) => h.featureId === fid(id))!;
+    const target = own.series.entries[index]!;
+    const removed = deleteAnchor(own.series, target.anchor.id, calendar);
+    if (!removed.ok) throw new Error('deleteAnchor rejected');
+    const after = histories.map((h) => (h === own ? { featureId: h.featureId, series: removed.series } : h));
+    const result = anchorDeleteOutcomeAcross(histories, after, fid(id), target.start, calendar);
+    return { result, lines: anchorDeleteImpactView(target.start, [], result).groups[0]!.lines.slice(1) };
+  };
+  const directDomain = (parent: string) => {
+    const tile = leafTile('D', 0, 0, 10, 10, parent);
+    if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('leaf');
+    const feature = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
+      parentId: fid(parent),
+      directDomain: true,
+    });
+    return { feature, vertices: tile.vertices };
+  };
+
+  it('消した年に存在していて、1 つ前の記録の姿では存在しなくなるなら、歴史の錨の途切れではなく、その理由を言う', () => {
+    // 直轄領 D は、0 年の記録では B（0〜300 年だけ集約地物）の下、400 年の記録では B2（400 年から集約地物）の下。
+    // 400 年の錨を消すと、0 年の記録（B の下）が 400 年を覆うが、B は 300 年で終わっているので D は存在しない。
+    const viaB = directDomain('B');
+    const viaB2 = directDomain('B2');
+    const c = leafTile('C', 20, 0, 10, 10, 'B');
+    const c2 = leafTile('C2', 40, 0, 10, 10, 'B2');
+    const histories: readonly FeatureHistory[] = [
+      { featureId: fid('B'), series: { entries: [at('b', 0, [aggregate('B', ['C', 'D'])], [], 300)] } },
+      { featureId: fid('C'), series: { entries: [at('c', 0, [c.feature], c.vertices, 300)] } },
+      { featureId: fid('B2'), series: { entries: [at('b2', 400, [aggregate('B2', ['C2', 'D'])], [])] } },
+      { featureId: fid('C2'), series: { entries: [at('c2', 400, [c2.feature], c2.vertices)] } },
+      { featureId: fid('D'), series: { entries: [at('d', 0, [viaB.feature], viaB.vertices), at('d', 400, [viaB2.feature], viaB2.vertices)] } },
+    ];
+    const { result, lines } = outcomeIn(histories, 'D', 1);
+    expect(result).toEqual({ kind: 'absent-by-reading', cause: 'parent-not-aggregate', reappearsAt: null });
+    expect(lines).toEqual([
+      PROPERTY_STRINGS.anchorDeleteLineAbsentByReading(PROPERTY_STRINGS.derivedAbsenceCause('parent-not-aggregate', false), null),
+    ]);
+    expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineGap(null));
+  });
+
+  it('消した年には前から存在せず、後の年だけが変わるなら、変わる年をそのまま言う', () => {
+    // 集約地物 P の歴史の錨は 1000〜1050 年と 1100 年〜。下位領域は C0（1000〜1020 年）と C（1200 年〜）。
+    // 1100 年の錨を消すと、P は 1200 年から先に存在しなくなる（1100 年には、前も後も存在しない）。
+    const c0 = leafTile('C0', 0, 0, 10, 10, 'P');
+    const c = leafTile('C', 20, 0, 10, 10, 'P');
+    const histories: readonly FeatureHistory[] = [
+      { featureId: fid('P'), series: { entries: [at('p', 1000, [aggregate('P', ['C0'])], [], 1050), at('p', 1100, [aggregate('P', ['C'])], [])] } },
+      { featureId: fid('C0'), series: { entries: [at('c0', 1000, [c0.feature], c0.vertices, 1020)] } },
+      { featureId: fid('C'), series: { entries: [at('c', 1200, [c.feature], c.vertices)] } },
+    ];
+    const { result, lines } = outcomeIn(histories, 'P', 1);
+    expect(result).toEqual({ kind: 'changed', lost: [{ start: year(1200), end: null }], gained: [] });
+    expect(lines).toEqual([PROPERTY_STRINGS.anchorDeleteLineLost(PROPERTY_STRINGS.anchorDeleteRange('1200年', null))]);
+  });
+
+  it('前から存在しない年の、形を無くした記録（地物の載っていない歴史の錨）を消しても、存在する年は変わらないと言う', () => {
+    // 0〜100 年に存在し、200 年と 300 年は形を無くした記録。300 年の錨を消しても、どの年も変わらない。
+    const empty = (start: number) => ({ anchor: anchorOf(`e-${String(start)}`, [], []), start: year(start), end: null });
+    const { result, lines } = outcomeIn(worldOf({ entries: [entry(0, 100), empty(200), empty(300)] }), 'a', 2);
+    expect(result).toEqual({ kind: 'unchanged', cause: null });
+    expect(lines).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('300年', null)]);
+  });
+
+  it('最初に存在する年より前の年の錨でも、その錨より前に記録があれば「最初の記録なので」と言わない', () => {
+    // a の歴史の錨は 0〜50 年・100 年〜150 年・300 年〜。直轄領ではないので、3 本とも存在する。100 年の錨を消すと、
+    // 100〜150 年に存在しなくなる（1 つ前の記録は 50 年で終わっている）。
+    const { result } = outcomeIn(worldOf({ entries: [entry(0, 50), entry(100, 150), entry(300)] }), 'a', 1);
+    expect(result).toEqual({ kind: 'absent', reappearsAt: timePointYear(300) });
+  });
+});

@@ -483,6 +483,28 @@ export const PROPERTY_STRINGS = {
     reappearsAt === null
       ? '1 つ前の記録はこの年より前に終わっているので、この年から先は、この地物は存在しなくなります'
       : `1 つ前の記録はこの年より前に終わっているので、この年から、この地物は存在しなくなります（${reappearsAt}の記録で再び現れます）`,
+  /**
+   * 消す記録の年に、この地物が削除の前から存在せず、削除しても存在する年が変わらないとき（問 2 の段 Q2-2。審査の
+   * 止める指摘）。歴史の錨はあるのに存在しない年なら、その理由（`derivedAbsenceCause` の文）も言う。歴史の錨の並び
+   * （1 つ前の記録が終わっている・最初の記録）を理由にしない。
+   */
+  anchorDeleteLineUnchanged: (at: string, cause: string | null): string =>
+    cause === null
+      ? `この地物は、${at}には削除の前から存在しません（この記録を消しても、この地物が存在する年は変わりません）`
+      : `この地物は、${cause}、${at}には削除の前から存在しません（この記録を消しても、この地物が存在する年は変わりません）`,
+  /**
+   * 消すと、歴史の錨は続いているのに、消した年からこの地物が存在しなくなるとき（1 つ前の記録の姿では、下位領域が
+   * 無い・上位領域が集約地物として無い）。`cause` は `derivedAbsenceCause` の文。
+   */
+  anchorDeleteLineAbsentByReading: (cause: string, reappearsAt: string | null): string =>
+    reappearsAt === null
+      ? `この年から、この地物は、${cause}、存在しなくなります`
+      : `この年から、この地物は、${cause}、存在しなくなります（${reappearsAt}から再び現れます）`,
+  /** 上のどれにも当たらない変わり方は、存在しなくなる年・存在するようになる年をそのまま言う。 */
+  anchorDeleteLineLost: (ranges: string): string => `この記録を消すと、この地物は${ranges}、存在しなくなります`,
+  anchorDeleteLineGained: (ranges: string): string => `この記録を消すと、この地物は${ranges}、存在するようになります`,
+  /** 上の 2 つの文に入れる年の範囲（終わりが無ければ「○年から先」）。 */
+  anchorDeleteRange: (from: string, to: string | null): string => (to === null ? `${from}から先` : `${from}から${to}まで`),
   /** 消す記録に終わりが打たれていて、1 つ前の記録がその終わりを引き継ぐとき（B175）。 */
   anchorDeleteLineEndKept: (end: string): string =>
     `この記録の終わり（${end}）は 1 つ前の記録が引き継ぎ、この地物は${end}で終わったままです`,

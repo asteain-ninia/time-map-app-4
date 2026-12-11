@@ -4473,6 +4473,7 @@ export function App(): JSX.Element {
             intent.featureId,
             deletedStart,
             calendar,
+            liveExistenceIndex(root, calendar),
           ),
         };
       },

@@ -17,6 +17,7 @@
 // （終了年が書かれていないのに「終わっています」と言わないため）。素性欄と時刻レールの見出しが同じ 1 本から決める
 // （教訓 5.29）。純粋。
 
+import { mergeIntervals, subtractIntervals, type TimeInterval } from '../../domain/affiliation/interval-edit';
 import type { AnchorSeries } from '../../domain/anchor-series';
 import type { Feature } from '../../domain/feature';
 import {
@@ -141,20 +142,29 @@ export function featureSnapshotNear(
  * 錨を消す前の板は「この年からは、1 つ前の記録の姿がそのまま続く」と必ず言っていた。最初の錨には
  * 1 つ前の記録が無いので、消すと次の錨の年まで地物が存在しなくなる（FR-54「最初の錨の開始時刻が
  * 存在開始」のとおりで、動きは正しい）。1 つ前の記録に終わりが打たれていて隙間がある錨も同じで、
- * 消した年から次の記録までは存在しない。文は錨の順番からではなく、**消した後の系列**（確定と同じ
- * 組み立ての空打ちの結果）から決める。
+ * 消した年から次の記録までは存在しない。文は錨の順番からではなく、確定と同じ組み立ての空打ちの結果から決める。
  *
- * - `previous-continues` … 1 つ前の記録の姿が続く。消す記録に終わりがあって、1 つ前の記録がそれを引き継ぐ
- *   （B175。所有者の裁定 2026-11-08）ときは `keptEnd` にその終わり。終わりの年が変わるときは `endChange` に
- *   前後の終わり（1 つ前の記録が先に終わっていて消す記録の区間が居なくなる形は `absent` 側）。
- * - `starts-later` … 消した錨より前に記録が無い。地物は `startsAt` から始まるようになる。
- * - `absent` … 1 つ前の記録が先に終わっている。消した年からは存在せず、`reappearsAt` で再び現れる。
- * - `gone` … 消した後の系列のどの錨にもこの地物が載っていない（地物を載せている最後の錨を消した。
- *   GPT の審査 1: 0 年が空・2000 年に地物・3000 年が空の系列で 2000 年を消す形）。どの年にも存在しなくなる。
- * 「存在する」は、消した後の記録から読み取る（{@link existenceStatusAt}。消した年に歴史の錨が残っていても、下位領域の
- * 無い集約地物なら `absent`・`starts-later`・`gone` のどれかになる）。空打ちが断られて消した後の記録が分からないとき、
- * 呼び手は結果を null にして「続く」とも「消える」とも言わない（既定の文へ落とすと、分からないのに「1 つ前の姿が
- * 続く」と言ってしまう）。純粋。
+ * 結果は、**削除の前後の記録それぞれから読み取った存在する年**を比べて決める（{@link existenceStatusAt}）。消した後の
+ * 状態だけを見て言うと、削除の前からその年に存在しない地物（歴史の錨はあるのに下位領域の無い集約地物など）について、
+ * 歴史の錨の並びを理由にした、事実と違う文になる（終了年の無い 1 つ前の記録を「終わっている」、最初でない記録を
+ * 「最初の記録なので」、もとから存在しない地物を「どの年にも存在しなくなります」）。
+ *
+ * - `previous-continues` … 消した年に存在し、1 つ前の記録の姿が続く。消す記録に終わりがあって、1 つ前の記録がそれを
+ *   引き継ぐ（B175。所有者の裁定 2026-11-08）ときは `keptEnd` にその終わり。終わりの年が変わるときは `endChange` に
+ *   前後の終わり。
+ * - `unchanged` … 消した年には削除の前から存在せず、削除しても存在する年が 1 つも変わらない。`cause` は、その年に
+ *   歴史の錨があるのに存在しない理由（歴史の錨の無い年なら null）。
+ * - `gone` … 削除の前はどこかの年に存在し、消すとどの年にも存在しなくなる（地物を載せている最後の錨を消した。
+ *   GPT の審査 1: 0 年が空・2000 年に地物・3000 年が空の系列で 2000 年を消す形）。
+ * - `starts-later` … 消すのは最初の記録で、消した年に存在していた。地物は `startsAt` から始まるようになる。
+ * - `absent` … 消した年に存在していたが、1 つ前の記録が先に終わっている（途切れている）。消した年からは存在せず、
+ *   `reappearsAt` で再び現れる。
+ * - `absent-by-reading` … 消した年に存在していたが、1 つ前の記録の姿では、歴史の錨があっても存在しない（`cause`）。
+ *   `reappearsAt` で再び現れる。
+ * - `changed` … 上のどれにも当たらない変わり方。存在しなくなる区間（`lost`）と存在するようになる区間（`gained`）を
+ *   そのまま言う。
+ * 空打ちが断られて消した後の記録が分からないとき、呼び手は結果を null にして「続く」とも「消える」とも言わない
+ * （既定の文へ落とすと、分からないのに「1 つ前の姿が続く」と言ってしまう）。純粋。
  */
 export type AnchorDeleteOutcome =
   | {
@@ -163,15 +173,22 @@ export type AnchorDeleteOutcome =
       /** 消す記録に打たれていた終わりを、1 つ前の記録がそのまま引き継いだ（B175）。 */
       readonly keptEnd: TimePoint | null;
     }
+  | { readonly kind: 'unchanged'; readonly cause: RecordedAbsenceCause | null }
+  | { readonly kind: 'gone' }
   | { readonly kind: 'starts-later'; readonly startsAt: TimePoint }
   | { readonly kind: 'absent'; readonly reappearsAt: TimePoint | null }
-  | { readonly kind: 'gone' };
+  | {
+      readonly kind: 'absent-by-reading';
+      readonly cause: RecordedAbsenceCause;
+      readonly reappearsAt: TimePoint | null;
+    }
+  | { readonly kind: 'changed'; readonly lost: readonly TimeInterval[]; readonly gained: readonly TimeInterval[] };
 
 /**
  * 錨を消す確定の空打ちの前後の記録 `before`・`after` から引く（素性欄の錨の表と時刻レールの右クリックの、錨を消す前の
  * 板が使う）。持ち主の載る錨が 1 本も残らない歴史は確定が丸ごと落とす（`domain/editing/ownerless-history.ts`。H4）ので、
- * 消した後に自分の歴史が無ければ、どの年にも存在しなくなる。消した後の記録に歴史の錨が残っていても、どの年にも
- * 存在しなくなるなら同じ（`gone`）。
+ * 消した後に自分の歴史が無ければ、どの年にも存在しなくなる。`beforeIndex` は `before` の存在する区間の索引（画面は
+ * 記録 1 式ごとに覚えた `liveExistenceIndex` を渡す。省略すると、その場で作る）。
  */
 export function anchorDeleteOutcomeAcross(
   before: readonly FeatureHistory[],
@@ -179,37 +196,52 @@ export function anchorDeleteOutcomeAcross(
   featureId: FeatureId,
   deletedStart: TimePoint,
   calendar: Calendar,
+  beforeIndex: ExistenceIndex = existenceIndexOf(before, calendar),
 ): AnchorDeleteOutcome {
-  const now = existenceStatusAt(existenceIndexOf(after, calendar), featureId, deletedStart);
-  switch (now.kind) {
-    case 'not-yet':
-      return { kind: 'starts-later', startsAt: now.startsAt };
-    case 'ended':
-      return { kind: 'absent', reappearsAt: now.reappearsAt };
-    case 'present': {
-      const was = existenceStatusAt(existenceIndexOf(before, calendar), featureId, deletedStart);
-      const beforeEnd = was.kind === 'present' ? was.endsAt : null;
-      const same =
-        beforeEnd === null || now.endsAt === null
-          ? beforeEnd === now.endsAt
-          : compare(beforeEnd, now.endsAt, calendar) === 0;
-      // 消す錨そのものに打たれていた終わり（次の錨で区切られていただけなら null）。
-      const ownEnd =
-        before
-          .find((h) => h.featureId === featureId)
-          ?.series.entries.find((e) => compare(e.start, deletedStart, calendar) === 0)?.end ?? null;
-      const kept =
-        ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? ownEnd : null;
-      return {
-        kind: 'previous-continues',
-        endChange: was.kind === 'present' && !same ? { before: beforeEnd, after: now.endsAt } : null,
-        keptEnd: kept,
-      };
-    }
-    case 'never':
-    case 'unknown':
-    default:
-      // どの錨にもこの地物が載っていない・載っていてもどの年にも存在しない ＝ どの年にも存在しなくなる。
-      return { kind: 'gone' };
+  const afterIndex = existenceIndexOf(after, calendar);
+  const was = existenceStatusAt(beforeIndex, featureId, deletedStart);
+  const now = existenceStatusAt(afterIndex, featureId, deletedStart);
+  const ownEntries = before.find((h) => h.featureId === featureId)?.series.entries ?? [];
+  if (now.kind === 'present') {
+    const beforeEnd = was.kind === 'present' ? was.endsAt : null;
+    const same =
+      beforeEnd === null || now.endsAt === null
+        ? beforeEnd === now.endsAt
+        : compare(beforeEnd, now.endsAt, calendar) === 0;
+    // 消す錨そのものに打たれていた終わり（次の錨で区切られていただけなら null）。
+    const ownEnd = ownEntries.find((e) => compare(e.start, deletedStart, calendar) === 0)?.end ?? null;
+    const kept =
+      ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? ownEnd : null;
+    return {
+      kind: 'previous-continues',
+      endChange: was.kind === 'present' && !same ? { before: beforeEnd, after: now.endsAt } : null,
+      keptEnd: kept,
+    };
   }
+  // 消した年には存在しない。削除の前後で、存在する年がどう変わるかを比べる。
+  const existedIn = existenceIntervals(beforeIndex, featureId);
+  const existsIn = existenceIntervals(afterIndex, featureId);
+  const lost = mergeIntervals(subtractIntervals(existedIn, existsIn, calendar), calendar);
+  const gained = mergeIntervals(subtractIntervals(existsIn, existedIn, calendar), calendar);
+  if (lost.length === 0 && gained.length === 0) {
+    return { kind: 'unchanged', cause: recordedAbsenceCauseAt(afterIndex, featureId, deletedStart) };
+  }
+  if (existsIn.length === 0) return { kind: 'gone' };
+  if (was.kind === 'present') {
+    if (now.kind === 'ended') {
+      return now.cause === null
+        ? { kind: 'absent', reappearsAt: now.reappearsAt }
+        : { kind: 'absent-by-reading', cause: now.cause, reappearsAt: now.reappearsAt };
+    }
+    if (now.kind === 'not-yet') {
+      if (now.cause !== null) return { kind: 'absent-by-reading', cause: now.cause, reappearsAt: now.startsAt };
+      // 「最初の記録なので」と言えるのは、消す錨より前に、この地物を載せた錨が無いときだけ。
+      const earlier = ownEntries.some(
+        (e) =>
+          compare(e.start, deletedStart, calendar) < 0 && e.anchor.snapshot.features.some((f) => f.id === featureId),
+      );
+      if (!earlier) return { kind: 'starts-later', startsAt: now.startsAt };
+    }
+  }
+  return { kind: 'changed', lost, gained };
 }
