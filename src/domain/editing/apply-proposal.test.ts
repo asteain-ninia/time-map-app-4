@@ -436,7 +436,8 @@ describe('applySplitProposal', () => {
     // Single source of truth: the seam id resolves to a body in the neighbour's store.
     expect(nbrSnapshot.vertices.byId.has(asVertexId('cut0'))).toBe(true);
 
-    // The neighbour's ORIGINAL year-0 anchor is untouched (no seam there).
+    // 隣に歴史の錨は増えない。切り口は隣の 0 年の錨（500 年にも効く 1 本）に入る（形は変わらない。B368）。
+    expect(nbrHistory.series.entries.map((e) => e.start.year)).toEqual([0]);
     const nbrAt0 = resolveAt(nbrHistory.series, timePointYear(0), calendar);
     expect(nbrAt0.kind).toBe('present');
     if (nbrAt0.kind !== 'present') return;
@@ -444,7 +445,7 @@ describe('applySplitProposal', () => {
       (f) => f.id === neighbour.feature.id,
     )!;
     if (nbrFeature0.kind === 'leaf') {
-      expect(nbrFeature0.shape.rings[0]!.vertexIds.map((v) => v as string)).not.toContain('cut0');
+      expect(nbrFeature0.shape.rings[0]!.vertexIds.map((v) => v as string)).toContain('cut0');
     }
   });
 
@@ -538,7 +539,8 @@ describe('applySplitProposal', () => {
     expect(nbrSnapshot.vertices.byId.has(asVertexId('cut3'))).toBe(true);
     expect(nbrSnapshot.vertices.byId.has(asVertexId('cut7'))).toBe(true);
 
-    // The neighbour's ORIGINAL year-0 anchor is untouched (no seams there).
+    // 隣に歴史の錨は増えない。切り口は隣の 0 年の錨（500 年にも効く 1 本）に、辺に沿った順で入る（B368）。
+    expect(nbrHistory.series.entries.map((e) => e.start.year)).toEqual([0]);
     const nbrAt0 = resolveAt(nbrHistory.series, timePointYear(0), calendar);
     expect(nbrAt0.kind).toBe('present');
     if (nbrAt0.kind !== 'present') return;
@@ -547,8 +549,7 @@ describe('applySplitProposal', () => {
     )!;
     if (nbrFeature0.kind === 'leaf') {
       const ids0 = nbrFeature0.shape.rings[0]!.vertexIds.map((v) => v as string);
-      expect(ids0).not.toContain('cut3');
-      expect(ids0).not.toContain('cut7');
+      expect(ids0.indexOf('cut7')).toBe(ids0.indexOf('cut3') + 1);
     }
   });
 
