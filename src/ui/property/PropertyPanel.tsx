@@ -78,6 +78,7 @@ import { AnchorSection, type StartEditorSignal } from './AnchorSection';
 import type { AnchorStartEditStore } from './anchor-start-edit';
 import { BasicInfoForm } from './BasicInfoForm';
 import {
+  absenceKindOf,
   existenceStatusAt,
   featureSnapshotNear,
   type ExistenceStatus,
@@ -511,18 +512,18 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [anchorStartEdit, handleSelectAnchor]);
 
   // --- 保存の行き先（設計書 §D.3 の表） -------------------------------------
-  const editPlan: EditPlan = useMemo(
-    () =>
-      decideEditPlan({
-        currentTime,
-        series: governing?.series ?? null,
-        featurePresent: feature !== null,
-        featureEnded: existence.kind === 'ended',
-        calendar,
-        snapshotSize: governing?.effectiveSize ?? null,
-      }),
-    [currentTime, governing, feature, calendar, existence],
-  );
+  const editPlan: EditPlan = useMemo(() => {
+    // 居ない理由（まだ・もう終わっている・歴史の錨はあるのに存在しない）を、バッジでも言い分ける。
+    const absence = absenceKindOf(existence);
+    return decideEditPlan({
+      currentTime,
+      series: governing?.series ?? null,
+      featurePresent: feature !== null,
+      ...(absence === null ? {} : { featureAbsence: absence }),
+      calendar,
+      snapshotSize: governing?.effectiveSize ?? null,
+    });
+  }, [currentTime, governing, feature, calendar, existence]);
 
   // --- 下書き（名前・種別ラベル・参照名・見た目・作業メモ、設計書 §C.6） ------
   const baseline = useMemo<PropertyEditValues>(

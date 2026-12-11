@@ -90,6 +90,31 @@ export function existenceStatusAt(
 }
 
 /**
+ * 編集時刻のバッジ（右の欄と時間軸の見出し）が言い分ける、存在しない年の大分け。存在する年・状態が分からないときは
+ * null。
+ * - `not-yet` … 最初に存在する年より前（「まだありません」）。
+ * - `ended` … 終了年・記録の途切れで終わった年（「もうありません（終わっています）」）。
+ * - `unrecorded` … 歴史の錨はあるのに読み取りで存在しない、存在した年より後の年と、どの年にも存在しない地物
+ *   （終了年が書かれていないので「終わっています」と言わない）。
+ */
+export type AbsenceKind = 'not-yet' | 'ended' | 'unrecorded';
+
+export function absenceKindOf(status: ExistenceStatus): AbsenceKind | null {
+  switch (status.kind) {
+    case 'not-yet':
+      return 'not-yet';
+    case 'ended':
+      return status.cause === null ? 'ended' : 'unrecorded';
+    case 'never':
+      return 'unrecorded';
+    case 'present':
+    case 'unknown':
+    default:
+      return null;
+  }
+}
+
+/**
  * **存在しない年に、選んでいる地物をどの姿で名指すか**（B26 / 司令塔の決定 (12)）。その年より前の
  * 最後の姿、無ければ最初の姿。素性欄の見出しと、年を動かしたときの状態行の文が同じ 1 本から
  * 引く（教訓 5.29）。どの錨にも載っていなければ undefined。純粋。

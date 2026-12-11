@@ -20,7 +20,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { createLiveExistenceResolver } from './live-existence';
 import { featuresAt } from './live-lookup';
 import { absentStateText, upcomingEndText } from './property/existence-label';
-import { existenceStatusAt } from './property/existence-status';
+import { absenceKindOf, existenceStatusAt } from './property/existence-status';
 import { detailLifetimeLabel } from './property/detail-lifetime';
 import { endHereTargetOf } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
@@ -120,6 +120,11 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
     ]);
     expect(cut.entries.map((e) => e.start.year)).toEqual([1000]);
     expect(existenceStatusAt(cut.existenceIndex, cut.featureId, y(1600)).kind).toBe('ended');
+    // 終了年が書かれていないので、見出しのバッジは「終わっています」ではなく「存在しません」の側。国 N は終了年の側。
+    expect(absenceKindOf(existenceStatusAt(cut.existenceIndex, U, y(1600)))).toBe('unrecorded');
+    expect(absenceKindOf(existenceStatusAt(cut.existenceIndex, N, y(1600)))).toBe('ended');
+    expect(absenceKindOf(existenceStatusAt(cut.existenceIndex, U, y(900)))).toBe('not-yet');
+    expect(absenceKindOf(existenceStatusAt(cut.existenceIndex, U, y(1400)))).toBeNull();
     // 終わりのある系列なので、「歴史の節目が 0 年にしかない」の案内は出さない。
     expect(cut.onlyOrigin).toBe(false);
     const whole = lane(chain(null), 1600);
