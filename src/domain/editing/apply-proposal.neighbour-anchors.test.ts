@@ -172,15 +172,17 @@ describe('分ける — 形の変わらない隣には錨を増やさない（B1
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
   });
 
-  it('共有辺の途中を切る線では、切られた辺を持つ隣だけに錨が立ち、ほかの隣は同じ値のまま', () => {
+  it('共有辺の途中を切る線では、切られた辺を持つ隣にも錨を立てずに切り口が入り、ほかの隣は同じ値のまま（B368）', () => {
     const root = project([history('A', [A], A_V), history('B', [B], B_V), history('C', [C], C_V)]);
     const { proposal, after } = splitAt(root, 'A', 1500, [c(-1, 5), c(11, 5)]);
     expect(proposal.vertexRemap.size).toBe(0);
-    // B の右の辺 s1–s2 は (10,5) で切られるので、B には切り口の点が入る（錨 1 本）。
+    // B の右の辺 s1–s2 は (10,5) で切られるので、B には切り口の点が入る。錨は増えず、0 年の錨に入る（前の年も A と
+    // 同じ頂点を引く。形は変わらない）。
     const bEntries = historyOf(after, 'B').series.entries;
-    expect(bEntries.map((e) => e.start.year)).toEqual([0, 1500]);
+    expect(bEntries.map((e) => e.start.year)).toEqual([0]);
     expect(ringIdsAt(after, 'B', 1500).length).toBe(5);
-    expect(ringIdsAt(after, 'B', 0)).toEqual(['s1', 'b1', 'b2', 's2']);
+    expect(ringIdsAt(after, 'B', 0)).toEqual(ringIdsAt(after, 'B', 1500));
+    expect(ringIdsAt(after, 'A', 0)).toContain(ringIdsAt(after, 'B', 0)[4]!);
     // C の上の辺は切られないので同じ値のまま。
     expect(historyOf(after, 'C')).toBe(historyOf(root, 'C'));
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);

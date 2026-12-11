@@ -2,7 +2,7 @@
 // 同じ頂点を入れる（`applyEditProposal` の `edgeInsert`）。押した地物にだけ入ると T 字になり、
 // あとでその頂点を動かすと隣との間に隙間ができる。
 //
-// 並べ方は分割の「共有辺の途中を切る」（FR-95）と同じ 1 本（`insertSeamsIntoFeature`）。
+// 並べ方は分割の「共有辺の途中を切る」（FR-95）と同じ 1 本（`shape-neutral-vertex.ts` の `spliceSeamsAfter`）。
 
 import { describe, expect, it } from 'vitest';
 
