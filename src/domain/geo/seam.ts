@@ -721,20 +721,3 @@ export function placeInLonFrame(
     return frame.wraps ? replicateAcrossSeam(aligned) : aligned;
   });
 }
-
-/**
- * 片（外周）の経度の範囲の中央が、枠の基準 ±180 度の窓に入るか。
- *
- * 一周する枠では、同じものが写しの数だけ並ぶ。幅 360 度未満の囲まれた領域は、写しのどれか 1 つが
- * 必ず窓に中央を置き、そのとき周りの片は前後 1 周ずつの写しの中に全部そろう（片の幅は 360 度以下なので、
- * 中央は基準 ±540 度に入る）。窓の外の写しは、並べた写しの端で周りが欠けることがあるので数えない。
- */
-export function isInLonFrameWindow(
-  piece: readonly (readonly WorldCoordinate[])[],
-  frame: LonFrame,
-): boolean {
-  const outer = piece[0];
-  if (outer === undefined || outer.length === 0) return false;
-  const center = ringLonExtentCenter(outer);
-  return center >= frame.ref - LONGITUDE_PERIOD / 2 && center <= frame.ref + LONGITUDE_PERIOD / 2;
-}

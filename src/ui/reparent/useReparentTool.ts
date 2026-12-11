@@ -61,8 +61,8 @@ export type ResolveAnchorTime = () => TimePoint;
 /**
  * Resolve the {@link VertexStore} effective at the reparent anchor time (host live-lookup
  * `verticesAt`). Threaded into buildAffiliationProposal so the post-reparent
- * 形状=和・隙間なし check (checkAggregateShapes via validateHierarchy) actually runs
- * (基準 5 / FR-35). Without it the shape-gap validation is silently skipped — the
+ * 形状=和 check (checkAggregateShapes via validateHierarchy) actually runs
+ * (基準 5 / FR-35). Without it the shape validation is silently skipped — the
  * bughunt finding "reparent skips the aggregate-shape check" (mirrors the knife / merge
  * bootstrap resolveStore). Optional: a host that has not bound it falls back to the
  * topological-only check (the prior behaviour).
@@ -406,8 +406,8 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
 
   // Shared build → drive helper (single confirm path, 教訓 5.7). Builds the proposal for
   // `decision`, threading the LIVE vertexStore so buildAffiliationProposal's post-reparent
-  // 形状=和・隙間なし check (checkAggregateShapes via validateHierarchy) runs (基準 5 /
-  // FR-35) — omitted previously, so the shape-gap check was silently skipped on every
+  // 形状=和 check (checkAggregateShapes via validateHierarchy) runs (基準 5 /
+  // FR-35) — omitted previously, so the shape check was silently skipped on every
   // reparent (bughunt). idState is a fresh generator; the proposal avoids the ids of the live
   // features AND, through `reservedIds`, every id anywhere in the project's histories — the
   // live features are only the cut at the anchor time, so a feature that exists in another

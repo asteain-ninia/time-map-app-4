@@ -218,7 +218,6 @@ describe('RepairDialog — 増分 8D（N-22）', () => {
       { kind: INCONSISTENCY.RingHierarchyInvalid, featureIds: [], featureNames: [] },
       { kind: INCONSISTENCY.TerminalExclusion, featureIds: [], featureNames: [] },
       { kind: INCONSISTENCY.AnchorSpatialOverlap, featureIds: [], featureNames: [] },
-      { kind: INCONSISTENCY.AggregateSumMismatch, featureIds: [], featureNames: [] },
       { kind: INCONSISTENCY.TimeConflict, featureIds: [], featureNames: [] },
       { kind: INCONSISTENCY.OrphanHistory, featureIds: [], featureNames: [] },
       { kind: INCONSISTENCY.DuplicateOwnerHistory, featureIds: [], featureNames: [] },

@@ -1,13 +1,12 @@
 // U08 階層検証の世界シーム整列テスト (audit root cause A の横展開).
 //
-// checkAggregateShapes は子の派生面積を unionAll で合体し、その「穴」を inter-child gap
-// として検出する。子は resolveLeafShape の RAW representative 座標由来なので、シームを
-// またいで隣接する 2 子 (+179 付近 と −179 付近) は representative 空間で ~360° 離れて
-// 格納され得る。整列せず union/difference に渡すと、隙間なくタイルしている子同士が逆回り
-// ~358° で散らばり、(1) 偽の inter-child gap (AggregateShapeMismatch) を報告、または
-// (2) areasEqualWithinTolerance が誤って不一致を返す。共有ヘルパ alignMultiPolygon /
-// referenceLonForMultiPolygon (単一真実源) で共通 world-turn へ揃えてから演算することを
-// 固定する。
+// checkAggregateShapes は子の派生面積を unionAll で合体し、和が作れるかを見る。子は
+// resolveLeafShape の RAW representative 座標由来なので、シームをまたいで隣接する 2 子
+// (+179 付近 と −179 付近) は representative 空間で ~360° 離れて格納され得る。整列せず
+// union/difference に渡すと、隙間なくタイルしている子同士が逆回り ~358° で散らばり、
+// (1) 和が弾かれて ShapeUnresolved を報告、または (2) areasEqualWithinTolerance が誤って
+// 不一致を返す。共有ヘルパ alignMultiPolygon / referenceLonForMultiPolygon (単一真実源) で
+// 共通 world-turn へ揃えてから演算することを固定する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -23,7 +22,6 @@ import { createShape, createHoleRing, createTerritoryRing } from '../ring';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { buildForest } from './forest';
 import {
-  HIERARCHY_VIOLATION,
   areasEqualWithinTolerance,
   checkAggregateShapes,
 } from './validate';
@@ -59,7 +57,7 @@ function aggFeature(id: string, childIds: readonly string[]): Feature {
 }
 
 describe('U08 階層検証 — 世界シーム整列 (root cause A 横展開)', () => {
-  it('シームをまたいで隙間なくタイルする 2 子は AggregateShapeMismatch を出さない', () => {
+  it('シームをまたいで隙間なくタイルする 2 子は何も言わない', () => {
     // 子 A: [170,180]×[0,10] (東端), 子 B: [-180,-170]×[0,10] (西端, representative)。
     // 連続フレームでは 180==-180 を共有辺として隙間なく [170,190] をタイルする。
     const a = leafFromRing(
@@ -86,18 +84,12 @@ describe('U08 階層検証 — 世界シーム整列 (root cause A 横展開)', 
     const store = createVertexStore([...a.vertices, ...b.vertices]);
     const forest = buildForest(features);
 
-    const violations = checkAggregateShapes(forest, store).filter(
-      (v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch,
-    );
-    expect(violations).toHaveLength(0);
+    expect(checkAggregateShapes(forest, store)).toEqual([]);
   });
 
-  it('シームをまたぐ子自身の lake hole は inter-child gap として誤検出しない', () => {
+  it('シームをまたぐ子自身の lake hole を持つ集約地物も何も言わない', () => {
     // 子 A: 連続フレーム [170,190]×[0,10] の外環に、自身の lake hole [178,182]×[3,7] を
     // 持つ (どちらも representative で seam をまたいで格納)。子 B: [150,170]×[0,10] が隣接。
-    // interChildGap は union の穴から「各子自身の hole」を差し引いて inter-child gap だけを
-    // 残す。整列が無いと holeRegions / 残差 difference が 360° 窓ズレを起こし、A 自身の
-    // lake を子の hole として相殺できず偽の AggregateShapeMismatch を出し得る。
     const outer = [
       createVertex(asVertexId('A-o0'), createCoordinate(170, 0)),
       createVertex(asVertexId('A-o1'), createCoordinate(-170, 0)), // 連続 190
@@ -133,11 +125,7 @@ describe('U08 階層検証 — 世界シーム整列 (root cause A 横展開)', 
     const store = createVertexStore([...outer, ...hole, ...b.vertices]);
     const forest = buildForest(features);
 
-    const violations = checkAggregateShapes(forest, store).filter(
-      (v) => v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch,
-    );
-    // A's lake is the child's OWN hole, never an inter-child gap.
-    expect(violations).toHaveLength(0);
+    expect(checkAggregateShapes(forest, store)).toEqual([]);
   });
 
   it('areasEqualWithinTolerance: シームをまたぐ同一領域を等価判定する', () => {

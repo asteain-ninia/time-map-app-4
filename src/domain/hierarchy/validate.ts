@@ -15,21 +15,11 @@
 //      from the parent link (always consistent).
 //   2. Cycle (教訓5.28): a parent chain that loops back on itself.
 //   3. DanglingParent: a parentId that references no present feature.
-//   4. AggregateShapeMismatch (FR-35 / FR-39): an aggregate stores NO shape; its
-//      derived area is the U06 union of its DIRECT children. The 隙間なし
-//      invariant therefore cannot be expressed as "stored shape vs children
-//      union" (there is no stored shape — comparing the union to itself is
-//      tautological). The meaningful, child-only invariant is that the children
-//      TILE a region with no INTER-CHILD gap: a region enclosed by the children
-//      yet covered by NONE of them. Such a gap surfaces as a hole ring on a union
-//      piece — BUT a union hole ring is NOT automatically a gap: a single child
-//      leaf may legitimately own a hole (FR-24/FR-25 territory↔hole alternation,
-//      e.g. a country with a lake), and that hole is preserved through the union.
-//      A child's OWN hole is a valid input, NOT an inter-child gap. We therefore
-//      subtract every child's own hole regions from the union's hole regions and
-//      flag ONLY the residue — holes not attributable to any single child.
-//      Disjoint enclaves (飛び地, separate pieces with no holes) are legal and NOT
-//      flagged.
+//   4. 集約地物の形 (FR-35): 集約地物は形を持たず、形は直接の下位領域の和である。和が作れない
+//      (下位領域の形が解決できない・集合演算が弾く) ときだけ ShapeUnresolved と言う。下位領域の和の
+//      中の穴 (囲まれた外国の土地・最上位の面・誰も居ない所) は隙間と数えない (所有者の答え
+//      2026-12-11 の問 6)。和の中の穴は、ほかの地物が埋めているか、誰も居ない所で、正しい記録である。
+//   5. AggregateShapeMismatch: 下位領域が 1 つも居ない集約地物 ({@link checkAggregateChildCounts})。
 //
 // 種別ラベル (kindLabel, FR-40) is never consulted — proven by a regression test.
 
@@ -37,14 +27,12 @@ import { FEATURE_KIND, type Feature } from '../feature';
 import {
   alignMultiPolygon,
   commonLonFrame,
-  isInLonFrameWindow,
   placeInLonFrame,
   referenceLonForMultiPolygon,
   replicateAcrossSeam,
-  type LonFrame,
 } from '../geo/index';
 import { difference, isOk, union } from '../geometry/boolean-ops';
-import { isMultiPolygonEmpty, type GeoMultiPolygon, type GeoPolygon } from '../geometry/types';
+import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../geometry/types';
 import type { FeatureId } from '../ids';
 import type { VertexStore } from '../vertex';
 import type { PresentFeatureIds } from './effective-parent';
@@ -63,7 +51,7 @@ export const HIERARCHY_VIOLATION = {
   Cycle: 'cycle',
   /** A parentId references a feature not present in the set. */
   DanglingParent: 'dangling-parent',
-  /** An aggregate's shape ≠ union of its direct children (gap or overflow). */
+  /** 集約地物と宣言された地物に、下位領域が 1 つも居ない（{@link checkAggregateChildCounts}）。 */
   AggregateShapeMismatch: 'aggregate-shape-mismatch',
   /**
    * An aggregate's DECLARED `childIds` set disagrees with the children derived
@@ -293,56 +281,28 @@ export function checkChildParentAgreement(forest: Forest): HierarchyViolation[] 
   return out;
 }
 
-// --- 4. aggregate shape = union of direct children (FR-35 / FR-39) ----------
+// --- 4. 集約地物の形 = 直接の下位領域の和 (FR-35) ----------------------------------
 
 /**
- * For every aggregate (a feature with >= 1 direct child, by result state — 教訓
- * 5.6), verify that its DIRECT children leave no INTER-CHILD gap (FR-35 / FR-39
- * 隙間なし). An aggregate has no stored shape (FR-35), so there is no independent
- * "stored shape vs children union" to compare — that comparison would be
- * tautological (the derived area IS the union). The genuine, child-only
- * invariant is that the children leave no region enclosed by the union of the
- * children but covered by NONE of them.
+ * 集約地物（結果の状態で直接の下位領域を 1 つ以上持つ地物。教訓 5.6）ごとに、形（直接の下位領域の和）が作れるかを
+ * 見る。下位領域の形が解決できないか、和の集合演算が途中の結果を弾いたら ShapeUnresolved と言う。
  *
- * A naive "any union hole ring ⇒ gap" test is WRONG: a single child leaf may
- * legitimately own a hole of its own (FR-24/FR-25 territory↔hole alternation —
- * e.g. a country with a lake), and that hole is preserved through the U06 union.
- * Such a hole belongs to one child's own geometry and is NOT an inter-child gap.
- * We therefore distinguish the two via {@link interChildGap}: subtract the holes
- * already owned by individual children from the union's holes and flag only the
- * residue.
+ * **和の中の穴は言わない**（所有者の答え 2026-12-11 の問 6・仮決定 25）。下位領域に囲まれた、どの下位領域にも
+ * 属さない所（囲まれた外国の土地・上位領域に属さない面・下位領域が終わって空いた所・誰も居ない所）は、ほかの地物が
+ * 埋めているか誰も居ない所で、集約地物の形は和なので、その所は集約地物の土地ではないだけである。下位領域が自分で
+ * 持つ穴（湖）と同じく正しい記録として扱う。集約地物は形を持たないので、「形が下位領域の和と食い違う」という壊れ方も
+ * 無い（集約地物が形を持つ記録は、読み込みの検査の形状保持が言う）。
  *
- * - No residual hole after subtraction   → children tile without a gap (OK).
- * - A residual hole remains              → 隙間あり → AggregateShapeMismatch.
- * - A union hole equal to a child's own hole → child-owned (lake), NOT flagged.
- * - Multiple disjoint pieces, none holed  → 飛び地 (legal enclaves), NOT flagged.
+ * 下位領域の面の全部を先に 1 つの経度の枠へ載せてから（`commonLonFrame` と `placeInLonFrame`。経度の扱いの単一の
+ * 真実源は `geo/seam.ts`）、枠の中で和を取る。
  *
- * "Overflow" (はみ出し, 受け入れ基準3) for a shapeless aggregate has no independent
- * boundary to overflow PAST — the aggregate's extent is, by definition (FR-35),
- * exactly the union of its children, so a child can never exceed it: the type has
- * no `shape` field on an aggregate to diverge from the union. The only overflow
- * the domain can express here is the inverse of a gap (the region "下位領域の和 −
- * 集約地物形状"), which on a shapeless aggregate is always empty because those two
- * areas are identical by construction. The bidirectional check 受け入れ基準3 asks
- * for thus reduces, in this codebase's FR-35 model, to the single gap direction
- * detected here — see specs/U08.md 受け入れ基準3 for the recorded resolution of the
- * 受け入れ基準3 ⇄ FR-35 wording reconciliation, and {@link areasEqualWithinTolerance}
- * for the literal two-direction comparison wired for callers that DO hold two
- * independent areas.
+ * 下位領域が 1 つも居ない集約地物はここでは見ない（{@link checkAggregateChildCounts}）。輪になった地物は飛ばす
+ * （{@link checkCycles} が言う）。
  *
- * A childless aggregate (0 sub-regions) is NOT validated here: its 0-child state
- * is reported via {@link checkAggregateChildCounts} so the 0-个 case is defined
- * unambiguously (FR-35 自動消滅 is a different unit; here we only DEFINE the
- * verdict). Cyclic features are skipped (cycles are reported by checkCycles).
+ * `onlyFor` を渡すと、その集合にある集約地物だけを調べる（ほかは何も返さない）。
  *
- * `onlyFor` を渡すと、その集合にある集約地物だけを調べる（ほかは何も返さない）。集約地物 1 つの
- * 判定は、その下位領域の面と、輪になっていないかだけから決まるので、下の木が前と同じ集約地物は
- * 前の判定を使い回せる（読み込みの検査の時刻断面ごとの使い回し、B137）。調べた集約地物の判定と
- * 順序は、全部を調べたときと同じ。
- *
- * `memo` を渡すと、同じ覚えを渡した前の呼び出しと、下位領域の下の木の面が同じ集約地物は、和を
- * 作り直さずに前の判定を返す（{@link createAggregateShapeMemo}）。調べる範囲も、返す違反と順序も
- * 変わらない。
+ * `memo` を渡すと、同じ覚えを渡した前の呼び出しと、下位領域の下の木の面が同じ集約地物は、和を作り直さずに前の判定を
+ * 返す（{@link createAggregateShapeMemo}）。調べる範囲も、返す違反と順序も変わらない。
  */
 export function checkAggregateShapes(
   forest: Forest,
@@ -351,11 +311,8 @@ export function checkAggregateShapes(
   memo?: AggregateShapeMemo,
 ): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
-  // Cache resolved areas by FeatureId for the whole pass: an aggregate's derived
-  // area is the union of its children's areas, so a child's sub-tree is otherwise
-  // re-resolved (and re-unioned) once per ancestor aggregate (was super-linear on
-  // nested forests). The forest + store are constant here, so a FeatureId's area
-  // is invariant across the pass — memoizing it is sound.
+  // 地物ごとの面を 1 回の検査の間だけ覚える。集約地物の面は下位領域の面の和なので、覚えないと入れ子の祖先ごとに
+  // 下の木を解決し直す。森と頂点表はこの間変わらないので、覚えた面は正しい。
   const areaCache = new Map<FeatureId, ShapeResolution>();
   for (const id of forest.orderedIds) {
     if (onlyFor !== undefined && !onlyFor.has(id)) continue;
@@ -380,21 +337,14 @@ export function checkAggregateShapes(
 
     if (verdict === AGGREGATE_SHAPE_VERDICT.Unresolved) {
       out.push({ kind: HIERARCHY_VIOLATION.ShapeUnresolved, featureIds: [id] });
-    } else if (verdict === AGGREGATE_SHAPE_VERDICT.Gap) {
-      out.push({
-        kind: HIERARCHY_VIOLATION.AggregateShapeMismatch,
-        featureIds: [id, ...childIds],
-      });
     }
   }
   return out;
 }
 
 const AGGREGATE_SHAPE_VERDICT = {
-  /** 下位領域の間に隙間が無い。 */
-  Tiled: 'tiled',
-  /** 下位領域の間に隙間がある。 */
-  Gap: 'gap',
+  /** 下位領域の和が作れた。 */
+  Resolved: 'resolved',
   /** 下位領域の面が解決できないか、集合演算が途中の結果を弾いた。 */
   Unresolved: 'unresolved',
 } as const;
@@ -408,16 +358,10 @@ function aggregateShapeVerdict(
   childIds: readonly FeatureId[],
   areaCache: Map<FeatureId, ShapeResolution>,
 ): AggregateShapeVerdict {
-  // Resolve each DIRECT child's own area independently (片落とし禁止, 教訓5.1),
-  // keeping the per-child areas so a child's OWN holes can be distinguished from
-  // an inter-child gap. The union of these is the aggregate's derived area; we
-  // inspect it for gaps rather than comparing it against itself.
   const childAreas = resolveChildAreas(forest, store, childIds, areaCache);
   if (childAreas === undefined) return AGGREGATE_SHAPE_VERDICT.Unresolved;
-  const gap = interChildGap(childAreas);
-  // undefined: a boolean op rejected an intermediate, so the invariant cannot be confirmed.
-  if (gap === undefined) return AGGREGATE_SHAPE_VERDICT.Unresolved;
-  return gap ? AGGREGATE_SHAPE_VERDICT.Gap : AGGREGATE_SHAPE_VERDICT.Tiled;
+  const placed = placeInLonFrame(childAreas, commonLonFrame(childAreas));
+  return unionAll(placed) === undefined ? AGGREGATE_SHAPE_VERDICT.Unresolved : AGGREGATE_SHAPE_VERDICT.Resolved;
 }
 
 // --- 前の判定の使い回し --------------------------------------------------------
@@ -546,19 +490,9 @@ function commonRef(a: GeoMultiPolygon, b: GeoMultiPolygon): number {
   return a.length > 0 ? referenceLonForMultiPolygon(a) : referenceLonForMultiPolygon(b);
 }
 
-// 下の隙間の判定は、下位領域の面の全部を先に 1 つの経度の枠へ載せてから（`commonLonFrame` と
-// `placeInLonFrame`。経度の扱いの単一の真実源は `geo/seam.ts`）、枠の中で和・差を取る。演算の
-// たびに整列し直さない: 基準を演算ごとに取り直すと、和が育つにつれて基準が動き、足す順番で
-// 答えが変わった（B231）。
-
 function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
   const merged = union(a, b);
   return isOk(merged) ? merged.result : undefined;
-}
-
-function differenceInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
-  const diff = difference(a, b);
-  return isOk(diff) ? diff.result : undefined;
 }
 
 /**
@@ -579,94 +513,6 @@ function unionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | undefine
   return mergePairwise(areas, unionInFrame);
 }
 
-/**
- * The "filled" version of a multi-polygon: every piece reduced to its OUTER ring
- * only (hole rings dropped). filled(area) \ area is therefore exactly the hole
- * regions of `area` — the territory enclosed by an outer ring but punched out by a
- * hole. Used to extract hole regions as positive areas for set algebra.
- */
-function fillHoles(mp: GeoMultiPolygon): GeoMultiPolygon {
-  const out: GeoPolygon[] = [];
-  for (const piece of mp) {
-    const outer = piece[0];
-    if (outer !== undefined) out.push([outer]);
-  }
-  return out;
-}
-
-/** The hole regions of `area` as a positive multi-polygon: filled(area) \ area. */
-function holeRegions(area: GeoMultiPolygon): GeoMultiPolygon | undefined {
-  return differenceInFrame(fillHoles(area), area);
-}
-
-/**
- * Decide whether the children leave a genuine INTER-CHILD gap.
- *
- * Returns:
- *   - `true`  → a region is enclosed by the children's combined outline yet
- *     covered by NO child, and that region is NOT a hole any single child owns
- *     (a real 隙間),
- *   - `false` → no such region (children tile cleanly, or every union hole is a
- *     child's OWN legitimate hole such as a lake — FR-24/FR-25),
- *   - `undefined` → a boolean op was rejected by the U06 defense layer, so the
- *     invariant could not be confirmed (caller surfaces ShapeUnresolved).
- *
- * Method: the union's holes (filled(union) \ union) minus the union of every
- * single child's own holes. A child-owned hole cancels out; only holes created
- * BETWEEN children survive. Emptiness is decided with U06's difference under its
- * quantization tolerance (技術方針 R2) so micro-slivers do not register.
- *
- * 答えは下位領域の並びによらない（B231）。下位領域の面の全部から経度の枠を 1 つ決め
- * （`commonLonFrame`）、全部の面をその枠へ載せてから和と穴を取る。
- *
- * - 下位領域が覆わない経度の区間があれば、そこを切れ目にした 1 つの窓に全部が収まる。窓の中の
- *   平らな図形の和なので、足す順番で領域は変わらない。
- * - 一周する形（極を覆う升目、1 枚で一周する面、世界を一周する帯）は 1 つの窓に収まらない。
- *   ±360 度の写しを並べて和を取り、和の穴のうち窓に中央があるものだけを数える
- *   （`isInLonFrameWindow`）。自分の穴も同じ写しで引く。
- *
- * 見ない隙間: 極の線（地図の端）に接する隙間（平らな地図の上で、囲まれた穴を探す作りのため）と、
- * 経度の幅が 360 度以上ある隙間。
- *
- * `frame` は検査のために差し替えられる（一周しない形を一周の経路に通して、2 つの経路の答えを
- * 突き合わせる）。本体は渡さない。
- */
-export function interChildGap(
-  childAreas: readonly GeoMultiPolygon[],
-  frame: LonFrame = commonLonFrame(childAreas),
-): boolean | undefined {
-  const placed = placeInLonFrame(childAreas, frame);
-  const childUnion = unionAll(placed);
-  if (childUnion === undefined) return undefined;
-
-  const allHoles = holeRegions(childUnion);
-  if (allHoles === undefined) return undefined;
-  const unionHoles = frame.wraps
-    ? allHoles.filter((piece) => isInLonFrameWindow(piece, frame))
-    : allHoles;
-  if (isMultiPolygonEmpty(unionHoles)) return false; // no holes at all.
-
-  // Collect each child's OWN hole regions and union them (片落とし禁止, 教訓5.1).
-  const ownHoleAreas: GeoMultiPolygon[] = [];
-  for (const area of placed) {
-    // 片が 2 つ以上ある面は、枠の中で 1 度和に通してから穴を取る。入れ子の集約地物の派生の形の和
-    // （`resolveFeatureArea`）は演算ごとに基準を取るので、幅の広い面では片どうしが 1 周ずれて
-    // つながっていないことがあり、そのままでは片をまたいで囲んだ穴が穴に見えない。一周する枠で
-    // 写しを並べた面も、写しどうしをつないでから穴を取る。
-    const whole = area.length > 1 ? unionInFrame([], area) : area;
-    if (whole === undefined) return undefined;
-    const own = holeRegions(whole);
-    if (own === undefined) return undefined;
-    if (!isMultiPolygonEmpty(own)) ownHoleAreas.push(own);
-  }
-  const ownHoles = unionAll(ownHoleAreas);
-  if (ownHoles === undefined) return undefined;
-
-  // Residual holes not attributable to any single child = genuine inter-child gap.
-  const residual = differenceInFrame(unionHoles, ownHoles);
-  if (residual === undefined) return undefined;
-  return !isMultiPolygonEmpty(residual);
-}
 
 /**
  * Two areas are equal within tolerance iff BOTH directional differences vanish:

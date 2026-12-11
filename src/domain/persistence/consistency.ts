@@ -3,7 +3,7 @@
 //
 // Two-stage discipline (spec §整合性): the Zod schema decides STRUCTURAL validity
 // (構造); this module decides DOMAIN-SEMANTIC validity (意味) on the output of
-// `deserialize`. The seven checks (FR-106) are:
+// `deserialize`. The checks (FR-106) are:
 //   (a) MissingVertexReference — a feature/ring references a vertex id absent
 //       from its snapshot's vertex store.
 //   (b) TreeTopology           — parent cycle / dangling parent / top-level flag
@@ -17,8 +17,9 @@
 //   (d) TerminalExclusion      — two 末端地物 overlap with positive area at the
 //       same time (delegated to U10 detectTerminalOverlaps; aggregates excluded,
 //       教訓5.25).
-//   (e) AggregateSumMismatch   — an aggregate's children leave an inter-child gap
-//       (delegated to U08 checkAggregateShapes).
+//   (e) 親領域と下位領域の和の不一致 — 集約地物は形を持たず、形は下位領域の和なので、食い違う形が
+//       無い。和の中の穴（囲まれた外国の土地・誰も居ない所）は隙間と数えない（所有者の答え 2026-12-11 の
+//       問 6）。集約地物が形を持つ記録は (c) が言う。
 //   (f) TimeConflict           — a feature's anchor series violates the U09 time
 //       invariants (delegated to U09 validateSeries).
 //   (g) AnchorSpatialOverlap   — distinct features' SAME-TIME states overlap in
@@ -43,7 +44,7 @@ import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { buildForest, directChildIds, type Forest } from '../hierarchy/forest';
 import { resolveOwnLeafArea, type ShapeResolution } from '../hierarchy/resolve-shape';
-import { checkAggregateShapes, HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
+import { validateHierarchy } from '../hierarchy/validate';
 import { createTerminalShapeCache, extractTerminalShapes, type TerminalShapeCache } from '../spatial/terminals';
 import { detectTerminalOverlaps, type OverlapPair } from '../spatial/overlap';
 import type { GeoMultiPolygon } from '../geometry/types';
@@ -68,7 +69,6 @@ export const INCONSISTENCY = {
   TreeTopology: 'tree-topology',
   ShapePreservation: 'shape-preservation',
   TerminalExclusion: 'terminal-exclusion',
-  AggregateSumMismatch: 'aggregate-sum-mismatch',
   TimeConflict: 'time-conflict',
   AnchorSpatialOverlap: 'anchor-spatial-overlap',
   /**
@@ -246,13 +246,7 @@ function detectTreeTopology(
   const result = validateHierarchy(features, { flagEmptyAggregates: false, presentInSomeYear: everPresent });
   const out: Inconsistency[] = [];
   for (const v of result.violations) {
-    // Only topology kinds here; aggregate-shape is handled by (e).
-    if (
-      v.kind === HIERARCHY_VIOLATION.AggregateShapeMismatch ||
-      v.kind === HIERARCHY_VIOLATION.ShapeUnresolved
-    ) {
-      continue;
-    }
+    // 形の検査（下位領域の居ない集約地物・形の解決）は、頂点表も flagEmptyAggregates も渡さないので出ない。
     out.push({
       kind: INCONSISTENCY.TreeTopology,
       featureIds: v.featureIds,
@@ -517,40 +511,6 @@ function detectVertexDivergence(
   return out;
 }
 
-// --- (e) aggregate = sum of children (delegated to U08) ---------------------
-
-/**
- * 「集約地物と下位領域の面が食い違う」違反の生の結果 = 巻き込まれた地物 id の並び。形
- * (親子関係・環・頂点座標) だけから決まるので、形が同じ時刻断面のあいだで使い回せる。
- */
-function findAggregateGaps(
-  features: readonly Feature[],
-  vertices: VertexStore,
-): (readonly FeatureId[])[] {
-  const forest = buildForest(features);
-  const violations = checkAggregateShapes(forest, vertices);
-  const out: (readonly FeatureId[])[] = [];
-  for (const v of violations) {
-    if (v.kind !== HIERARCHY_VIOLATION.AggregateShapeMismatch) continue;
-    out.push(v.featureIds);
-  }
-  return out;
-}
-
-function aggregateSumInconsistenciesFrom(
-  gaps: readonly (readonly FeatureId[])[],
-  features: readonly Feature[],
-  atTime: TimePoint,
-): Inconsistency[] {
-  return gaps.map((featureIds) => ({
-    kind: INCONSISTENCY.AggregateSumMismatch,
-    featureIds,
-    featureNames: namesOf(features, featureIds),
-    atTime,
-    detail: 'inter-child-gap',
-  }));
-}
-
 // --- (g) inter-feature same-time spatial overlap ----------------------------
 //
 // The whole-feature counterpart of (d): we already run U10 over the terminals
@@ -658,12 +618,9 @@ function detectDuplicateOwnerHistories(
 //
 // 時刻断面の掃引は「錨が打たれた異なる時刻」の数だけ回る。実データ (履歴 689 本 /
 // 錨 739 個 / 異なる時刻 51) で 1 断面あたり約 1.2 秒、checkConsistency 全体で
-// 約 64 秒かかっていた。各検査を個別に計ったところ、内訳はほぼこの 3 つだった:
-//   detectTerminalOverlaps  629 ms/断面 (50.8%)
-//   checkAggregateShapes    573 ms/断面 (46.2%)
-//   validateRingHierarchy    22 ms/断面 ( 1.8%)
-// 残り (欠落頂点・木構造・形状保持・頂点座標の食い違い・断面の組み立て) は合計でも
-// 1 断面 15 ms 弱しかない。つまり重いのは「形」だけから決まる幾何の検査である。
+// 約 64 秒かかっていた。重いのは「形」だけから決まる幾何の検査（末端地物の重なり
+// detectTerminalOverlaps と環の入れ子 validateRingHierarchy）で、残り (欠落頂点・木構造・
+// 形状保持・頂点座標の食い違い・断面の組み立て) は合計でも 1 断面 15 ms 弱しかない。
 //
 // ところが断面が増える主因は形の変化ではない。名前・色・種別ラベル・詳細文書は錨
 // ごとに版を持つので、地物を 1 回改名するだけで錨が 1 個増え、断面も 1 本増える。
@@ -675,9 +632,8 @@ function detectDuplicateOwnerHistories(
 //   - 地物: id / 種類 / 親 (parentId) / 集約地物の下位領域一覧 (childIds) /
 //           点の頂点 id・線の頂点 id 列・面の環構成 (環 id・種別・親環・頂点 id 列)
 //   - 頂点: id と座標 (錨の頂点表の並び順のまま)
-// 親子関係は「形」ではないが、集約地物の面は子の和で決まり、末端かどうかも子の有無
-// で決まる (extractTerminalShapes / checkAggregateShapes は forest を読む) ので、
-// 安全側に倒して鍵に入れる。childIds は今の 3 つの検査は読まない (forest は
+// 親子関係は「形」ではないが、末端かどうかは子の有無で決まる (extractTerminalShapes は
+// forest を読む) ので、安全側に倒して鍵に入れる。childIds は今の検査は読まない (forest は
 // parentId から作る) が、同じ理由で入れておく — 鍵を細かくしすぎても遅くなるだけで、
 // 見落としは起きない。
 //
@@ -685,7 +641,7 @@ function detectDuplicateOwnerHistories(
 // (hierarchy/validate.ts も「種別ラベルは決して参照しない」と明記している)。名前は
 // 報告文には載るが、使い回すときは今の断面の地物から引き直すので古い名前は残らない。
 //
-// 使い回すのは幾何の「生の結果」(重なりの対・集約地物の穴・環階層の違反) だけで、
+// 使い回すのは幾何の「生の結果」(重なりの対・環階層の違反) だけで、
 // 報告 (Inconsistency) は毎回その断面の atTime と地物名で組み立て直す。安い検査は
 // 使い回さず毎回そのまま走らせるので、形以外に依存する検査 (断面ごとの欠落頂点や
 // 頂点座標の食い違い) が鍵の粗さに巻き込まれることはない。
@@ -697,7 +653,6 @@ function detectDuplicateOwnerHistories(
 interface SliceGeometry {
   readonly overlaps: readonly OverlapPair[];
   readonly ringViolations: readonly RingHierarchyFinding[];
-  readonly aggregateGaps: readonly (readonly FeatureId[])[];
 }
 
 /**
@@ -805,14 +760,13 @@ function shapeIdOf(entry: AnchorEntry, memo: SweepMemo): number {
   return id;
 }
 
-/** 「形」だけから決まる検査 3 つをまとめて走らせる。重いのはここだけ。 */
+/** 「形」だけから決まる検査をまとめて走らせる。重いのはここだけ。 */
 function computeSliceGeometry(features: readonly Feature[], vertices: VertexStore): SliceGeometry {
   return {
     // (d)+(g) share ONE overlap computation over the same terminal shapes; expand
     // into both report kinds (避: 同一 overlap 計算の二重実行).
     overlaps: detectTerminalOverlapPairs(features, vertices),
     ringViolations: findRingHierarchyViolations(features, vertices),
-    aggregateGaps: findAggregateGaps(features, vertices),
   };
 }
 
@@ -823,29 +777,24 @@ function computeSliceGeometry(features: readonly Feature[], vertices: VertexStor
 // (B136) ので、錨の年が 1 種増えるごとに読み込みが約 2 秒ずつ伸びた。
 //
 // そこで、鍵が一致しない断面は、最後に計算した断面 (SliceBasis) と地物ごとに比べ、
-// 結果の変わりうる所だけを調べ直す。3 つの検査はどれも「部分ごとに独立」している:
+// 結果の変わりうる所だけを調べ直す。どちらの検査も「部分ごとに独立」している:
 //   - 重なり: 組 (a, b) の結果は a と b の末端の形だけで決まる。どちらの形も前と同じで、
 //     どちらも前から末端だった組は、前の結果をそのまま引き継ぐ。それ以外の組だけを
 //     detectTerminalOverlaps の onlyInvolving で調べる。
-//   - 集約地物の隙間: 集約地物 1 つの判定は、その下位領域の並びと各下位領域の面だけで
-//     決まる。下位領域の面はその下の木の「自分の面」と並びで決まる。そこで「自分の面」か
-//     「下位領域の並び」が変わった地物から親をたどって印を付け、印の付いた下位領域を持つ
-//     集約地物と、下位領域の並びが変わった集約地物だけを checkAggregateShapes の onlyFor で
-//     調べ直す (所属の変化・子の出入りは並びの変化として拾われる)。
 //   - 環の入れ子: 末端地物 1 つごとの検査なので、地物も参照する頂点も前と同じもの (同じ
 //     オブジェクト) なら前の結果を使う。
 //
-// 「形が同じ」は、重なりと隙間では、解決した「自分の面」の座標が完全に同じこと
-// (resolveOwnLeafArea の結果を比べる)。どちらの検査も入力は解決した面の座標だけで、
+// 「形が同じ」は、重なりでは、解決した「自分の面」の座標が完全に同じこと
+// (resolveOwnLeafArea の結果を比べる)。重なりの検査の入力は解決した面の座標だけで、
 // 頂点 id は座標を引く鍵にしか使わないので、頂点 id だけ違う錨 (B136) はここで同じ形に
 // なる。地物のオブジェクトと参照する頂点のオブジェクトが前と同じなら、解決せずに同じとする。
 // 頂点表は全履歴を連結した表 (同じ id は後勝ち) を引くので、他の履歴の頂点に上書きされた
 // 場合も「頂点が違う」として拾う。環の入れ子は頂点 id も読むので、オブジェクトの一致だけで判定する。
 //
 // 地物 id の重複か親子の輪がある断面 (壊れたファイル) は、どちらの側でも前の結果を使わず
-// 全部を調べる (重複は buildForest の後勝ちと地物の並びがずれ、輪は集約地物の判定を飛ばす)。
+// 全部を調べる (重複は buildForest の後勝ちと地物の並びがずれる。輪のある断面も安全側に倒して全部を調べる)。
 //
-// 結果の並び: 環の入れ子と隙間は全部を調べたときと同じ並びに組み立てる。重なりの組は、
+// 結果の並び: 環の入れ子は全部を調べたときと同じ並びに組み立てる。重なりの組は、
 // 引き継いだ組のあとに調べ直した組が並ぶ (中身の集合は同じ)。
 
 /** 最後に計算した時刻断面の、地物ごとの結果。次の断面はこれとの差だけを調べる。 */
@@ -859,8 +808,6 @@ interface SliceBasis {
   readonly terminalIds: ReadonlySet<FeatureId>;
   /** 末端地物 (オブジェクト) ごとの環の入れ子の結果。壊れていなければ null。 */
   readonly ringOfLeaf: ReadonlyMap<Feature, RingHierarchyFinding | null>;
-  /** 集約地物ごとの隙間の結果 (巻き込まれた地物 id の並び)。隙間が無ければ null。 */
-  readonly gapOfAggregate: ReadonlyMap<FeatureId, readonly FeatureId[] | null>;
   readonly geometry: SliceGeometry;
   /** 地物 id の重複も親子の輪も無い断面か。false なら次の断面はこれを使わない。 */
   readonly regular: boolean;
@@ -924,13 +871,6 @@ function sameResolution(a: ShapeResolution, b: ShapeResolution | undefined): boo
   return sameArea(a.area, b.area);
 }
 
-function sameIdList(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
-  return true;
-}
-
 /**
  * 1 つの時刻断面の幾何の検査を、`previous` (最後に計算した断面) との差だけ調べて組み立てる。
  * `previous` が undefined なら全部を調べる (computeSliceGeometry と同じ結果)。
@@ -968,24 +908,7 @@ function computeSliceBasis(
     if (!sameResolution(area, before)) ownChanged.add(id);
   }
 
-  // 2. 面が変わりうる地物 = 自分の面か下位領域の並びが変わった地物と、その祖先すべて。
-  const areaChanged = new Set<FeatureId>();
-  const childListChanged = new Set<FeatureId>();
-  if (base !== undefined) {
-    for (const id of forest.orderedIds) {
-      if (!sameIdList(directChildIds(forest, id), directChildIds(base.forest, id))) childListChanged.add(id);
-    }
-    for (const seed of [...ownChanged, ...childListChanged]) {
-      let current: FeatureId | undefined = seed;
-      while (current !== undefined && !areaChanged.has(current)) {
-        areaChanged.add(current);
-        const parentId: FeatureId | undefined = forest.byId.get(current)?.parentId;
-        current = parentId !== undefined && forest.byId.has(parentId) ? parentId : undefined;
-      }
-    }
-  }
-
-  // 3. 重なり: 形の変わった末端地物と、新しく末端になった地物を含む組だけを調べる。
+  // 2. 重なり: 形の変わった末端地物と、新しく末端になった地物を含む組だけを調べる。
   const terminals = extractTerminalShapes(forest, vertices, terminalCache);
   const terminalIds = new Set(terminals.map((t) => t.id));
   let overlaps: readonly OverlapPair[];
@@ -1003,7 +926,7 @@ function computeSliceBasis(
     overlaps = [...kept, ...fresh];
   }
 
-  // 4. 環の入れ子: 地物も頂点も前と同じオブジェクトなら前の結果。
+  // 3. 環の入れ子: 地物も頂点も前と同じオブジェクトなら前の結果。
   const ringOfLeaf = new Map<Feature, RingHierarchyFinding | null>();
   const ringViolations: RingHierarchyFinding[] = [];
   for (const feature of features) {
@@ -1019,50 +942,13 @@ function computeSliceBasis(
     if (finding !== null) ringViolations.push(finding);
   }
 
-  // 5. 集約地物の隙間: 前に判定が無いか、下位領域の並びか下位領域の面が変わった集約地物だけ。
-  let onlyFor: Set<FeatureId> | undefined;
-  if (base !== undefined) {
-    onlyFor = new Set();
-    for (const id of forest.orderedIds) {
-      const childIds = directChildIds(forest, id);
-      if (childIds.length === 0) continue;
-      if (
-        !base.gapOfAggregate.has(id) ||
-        childListChanged.has(id) ||
-        childIds.some((c) => areaChanged.has(c))
-      ) {
-        onlyFor.add(id);
-      }
-    }
-  }
-  const computedGaps = new Map<FeatureId, readonly FeatureId[]>();
-  if (onlyFor === undefined || onlyFor.size > 0) {
-    for (const v of checkAggregateShapes(forest, vertices, onlyFor)) {
-      if (v.kind !== HIERARCHY_VIOLATION.AggregateShapeMismatch) continue;
-      // featureIds の先頭は集約地物自身 (checkAggregateShapes の約束)。
-      computedGaps.set(v.featureIds[0]!, v.featureIds);
-    }
-  }
-  const gapOfAggregate = new Map<FeatureId, readonly FeatureId[] | null>();
-  const aggregateGaps: (readonly FeatureId[])[] = [];
-  for (const id of forest.orderedIds) {
-    if (directChildIds(forest, id).length === 0) continue;
-    const gap =
-      base !== undefined && onlyFor !== undefined && !onlyFor.has(id)
-        ? (base.gapOfAggregate.get(id) ?? null)
-        : (computedGaps.get(id) ?? null);
-    gapOfAggregate.set(id, gap);
-    if (gap !== null) aggregateGaps.push(gap);
-  }
-
   return {
     forest,
     vertices,
     ownAreas,
     terminalIds,
     ringOfLeaf,
-    gapOfAggregate,
-    geometry: { overlaps, ringViolations, aggregateGaps },
+    geometry: { overlaps, ringViolations },
     regular,
   };
 }
@@ -1168,7 +1054,7 @@ function checkTimeSlice(
   }
   const vertices: VertexStore = createVertexStore(allVertices);
 
-  // 形が前に見た断面と同じなら、重い幾何の検査 3 つは走らせずに結果を使い回す。
+  // 形が前に見た断面と同じなら、重い幾何の検査は走らせずに結果を使い回す。
   // 報告はこの断面の atTime と地物名で組み立て直すので、改名だけが違う断面でも
   // 古い名前や古い時刻が出ることはない。
   const geometry = reuseOrComputeSliceGeometry(features, vertices, shapeIds, memo);
@@ -1179,7 +1065,6 @@ function checkTimeSlice(
     ...detectShapePreservation(features, atTime),
     ...ringHierarchyInconsistenciesFrom(geometry.ringViolations, features, atTime),
     ...terminalExclusionsFrom(geometry.overlaps, features, atTime),
-    ...aggregateSumInconsistenciesFrom(geometry.aggregateGaps, features, atTime),
     ...anchorSpatialOverlapsFrom(geometry.overlaps, features, atTime),
     ...detectVertexDivergence(perHistory, features, atTime),
   ];

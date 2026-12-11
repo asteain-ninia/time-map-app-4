@@ -3,7 +3,8 @@
 //
 // この形は断らずに確定する（所有者の答え 2026-12-11。`docs/ui-redesign/README.md` の裁定一覧 A の、B-2 の仮決定 25 の行:
 // 削られた所は重なりで残した側の地物の土地で、集約地物の中に囲まれた土地を隙間と数えない）。確定の前に同じ形を断って
-// いた関門は外した。
+// いた関門は外した。読み込みの検査も、囲まれた土地を隙間と数えない（問 6）ので、確定した形を開き直しても修復を聞かれない
+// （問 19。読み込みの検査が何も言わないことを見る）。
 //
 //   npx vitest run src/ui/consistency-binding.b348-trim-gap.test.tsx
 
@@ -21,7 +22,7 @@ import {
 } from '../domain/consistency/index';
 import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
-import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
+import { checkConsistency } from '../domain/persistence/consistency';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
@@ -172,12 +173,6 @@ function resolving<Snapshot>(
 }
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${String(i.detail ?? '')}`);
-/**
- * 読み込みの検査の指摘から、集約地物の形の指摘（「下位領域どうしのあいだに隙間があります」）を除いたもの。囲まれた土地を
- * 隙間と数えるかは読み込みの検査の側の決めなので、ここでは、確定がほかの食い違いを作らないことだけを見る。
- */
-const issuesBesidesEnclosedLand = (root: DomainRoot): readonly string[] =>
-  loadIssues(root).filter((issue) => !issue.startsWith(`${INCONSISTENCY.AggregateSumMismatch}:`));
 /** その年の地物 `id` の、記録に書かれた上位領域。 */
 const parentAt = (root: DomainRoot, id: string, year: number): string | undefined => {
   const feature = featuresAt(root, timePointYear(year)).find((f) => f.id === asFeatureId(id));
@@ -195,7 +190,7 @@ describe('B348: 描いた面を優先して下位領域を削ると、集約地�
     expect(parentAt(result.state, 'X', 1000)).toBeUndefined();
     expect(parentAt(result.state, 'A', 1000)).toBe('P');
     expect(parentAt(result.state, 'B', 1000)).toBe('P');
-    expect(issuesBesidesEnclosedLand(result.state)).toEqual([]);
+    expect(loadIssues(result.state)).toEqual([]);
   });
 
   it('下位領域の側を優先すると、描いた面が全部削れるので断る（B130）', () => {
@@ -224,7 +219,7 @@ describe('B348: 描いた面を優先して下位領域を削ると、集約地�
     const result = addResolving(root, box(5, 15, 2, 8), 'drawn');
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(parentAt(result.state, 'A', 1500)).toBe('P');
-    expect(issuesBesidesEnclosedLand(result.state)).toEqual([]);
+    expect(loadIssues(result.state)).toEqual([]);
   });
 
   it('最上位の面を A・B の境の上へ動かして、動かした面を優先しても確定する（同じ競合解決の経路）', () => {
@@ -236,7 +231,7 @@ describe('B348: 描いた面を優先して下位領域を削ると、集約地�
     const binding = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove);
     const result = resolving(binding, proposal, 'drawn');
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
-    expect(issuesBesidesEnclosedLand(result.state)).toEqual([]);
+    expect(loadIssues(result.state)).toEqual([]);
   });
 
   it('A の内側だけに描いた面を優先するのは確定する（A 自身の穴）', () => {
@@ -270,6 +265,6 @@ describe('B348: 描いた面を優先して下位領域を削ると、集約地�
     expect(loadIssues(root)).toEqual([]);
     const result = addResolving(root, box(5, 10, 2, 8), 'drawn');
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
-    expect(issuesBesidesEnclosedLand(result.state)).toEqual([]);
+    expect(loadIssues(result.state)).toEqual([]);
   });
 });

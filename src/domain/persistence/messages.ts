@@ -82,7 +82,6 @@ export const PERSISTENCE_MESSAGES = {
   repairDropRingHierarchyFeature:
     'リング階層（領土と穴の入れ子関係・包含）が壊れている地物を読み込みから除外します。',
   repairDropOverlappingFeature: '重なっている地物の一方を読み込みから除外します。',
-  repairDropAggregateFeature: '下位領域と一致しない集約地物を除外し、下位を最上位化します。',
   repairNormalizeSeries: '錨を時間順に整列し、重複・矛盾を解消します。',
   // 「空のタイムライン」と呼んでいたが、持ち主が居ないだけで中には地物の記録が残っている
   // （中身のある歴史を「空」と言うのは事実と違う）。本体の取り込みで言い直した。

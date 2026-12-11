@@ -291,9 +291,9 @@ describe('(d) terminal exclusion / (g) anchor spatial overlap', () => {
   });
 });
 
-// --- (e) aggregate = sum of children (inter-child gap) ----------------------
+// --- (e) 集約地物の下位領域の和の中の穴は隙間と数えない（問 6） ----------------------
 
-describe('(e) aggregate sum mismatch (受け入れ基準4 / 5)', () => {
+describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の問 6）', () => {
   /**
    * A leaf whose single ring runs through `points` (counter-clockwise), parented to `parentId`. 点が `shareWith` の
    * 面の頂点と同じ座標なら、その頂点を使う（隣と共有頂点でつなぐ）。
@@ -324,11 +324,8 @@ describe('(e) aggregate sum mismatch (受け入れ基準4 / 5)', () => {
   }
 
   /**
-   * An aggregate whose four direct children FRAME an empty interior square: the
-   * children tile [0,30]×[0,30] except the [10,20]×[10,20] hole in the middle.
-   * Their U06 union is a single piece with a hole ring not owned by any single
-   * child — a genuine 隙間 (mirrors U08 hierarchy.test buildFrameWithHole). This
-   * is the positive (e) case the previous test never exercised.
+   * 直接の下位領域 4 つが、真ん中の空いた正方形を囲む集約地物。下位領域は [0,30]×[0,30] を、真ん中の
+   * [10,20]×[10,20] を除いて敷き詰める。和は、どの下位領域も自分で持たない穴を 1 つ持つ。
    */
   function projectWithInterChildGap(): DomainProject {
     // 上下の帯は、左右の四角の角 (10・20 の位置) も頂点に持ち、境を共有頂点でつなぐ。
@@ -361,23 +358,11 @@ describe('(e) aggregate sum mismatch (受け入れ基準4 / 5)', () => {
     };
   }
 
-  it('detects an inter-child gap (children frame an interior hole)', () => {
-    const report = checkConsistency(projectWithInterChildGap(), CAL);
-    const inc = find(report, INCONSISTENCY.AggregateSumMismatch);
-    expect(inc).toBeDefined();
-    // The violation names the aggregate (and its direct children).
-    expect(inc!.featureIds).toContain('g-agg');
-    expect(inc!.atTime).toBeDefined();
-  });
+  /** 材料は下位領域を集約地物の歴史の錨に並べて書いた形なので、置き場の行だけが出る（形の行は出ない）。 */
+  const kindsOf = (project: DomainProject) => checkConsistency(project, CAL).inconsistencies.map((i) => i.kind);
 
-  it('repair (drop aggregate, detach children) resolves it and re-validates clean', () => {
-    const project = projectWithInterChildGap();
-    const inc = find(checkConsistency(project, CAL), INCONSISTENCY.AggregateSumMismatch)!;
-    const options = repairOptionsFor(inc);
-    expect(options.length).toBeGreaterThan(0);
-    const applied = applyRepairChecked(project, inc, options[0]!.id, CAL);
-    expect(applied.resolved).toBe(true);
-    expect(applied.remaining.ok).toBe(true);
+  it('下位領域が囲む、どの下位領域にも属さない所を食い違いと言わない', () => {
+    expect(kindsOf(projectWithInterChildGap())).toEqual([INCONSISTENCY.RecordOutsideOwnSeries]);
   });
 
   it('disjoint corner enclaves (飛び地) are NOT flagged (過剰検出なし)', () => {
@@ -416,8 +401,7 @@ describe('(e) aggregate sum mismatch (受け入れ基準4 / 5)', () => {
       settings: DEFAULT_SETTINGS,
       baseMap: DEFAULT_BASEMAP,
     };
-    const inc = find(checkConsistency(project, CAL), INCONSISTENCY.AggregateSumMismatch);
-    expect(inc).toBeUndefined();
+    expect(kindsOf(project)).toEqual([INCONSISTENCY.RecordOutsideOwnSeries]);
   });
 });
 
@@ -560,25 +544,25 @@ describe('(f) time conflict', () => {
   });
 
   it('rejects a mismatched option↔kind pair, leaving the project unchanged (bug-hunt regression)', () => {
-    // A forged / replayed repair command pairs DropAggregateFeature (only offered
-    // for AggregateSumMismatch) with a TimeConflict whose featureIds[0] is an
+    // A forged / replayed repair command pairs DropOverlappingFeature (only offered
+    // for overlaps) with a TimeConflict whose featureIds[0] is an
     // arbitrary, perfectly-valid feature. Before the guard, applyRepair dispatched
-    // purely on optionId and would DROP that feature (and re-parent its children),
+    // purely on optionId and would DROP that feature,
     // corrupting the project even though no such repair was ever offered for this
     // kind. The guard must reject the pair and return the project untouched.
     const project = projectWithTimeConflict();
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TimeConflict)!;
     // Sanity: the abusive option is genuinely NOT one of the offered options.
-    expect(repairOptionsFor(inc).some((o) => o.id === REPAIR_OPTION.DropAggregateFeature)).toBe(
+    expect(repairOptionsFor(inc).some((o) => o.id === REPAIR_OPTION.DropOverlappingFeature)).toBe(
       false,
     );
-    const repaired = applyRepair(project, inc, REPAIR_OPTION.DropAggregateFeature, CAL);
+    const repaired = applyRepair(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
     // Returned UNCHANGED: the would-be-dropped feature's history (and its owner) survive.
     expect(repaired).toBe(project);
     expect(repaired.histories.map((h) => h.featureId)).toEqual(project.histories.map((h) => h.featureId));
     // applyRepairChecked over the mismatch leaves the original conflict in place
     // (nothing was silently "fixed" by deleting the feature).
-    const checked = applyRepairChecked(project, inc, REPAIR_OPTION.DropAggregateFeature, CAL);
+    const checked = applyRepairChecked(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
     expect(checked.resolved).toBe(false);
     expect(find(checked.remaining, INCONSISTENCY.TimeConflict)).toBeDefined();
   });
@@ -813,61 +797,6 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       baseMap: DEFAULT_BASEMAP,
     });
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.OrphanHistory)!;
-    const applied = applyRepairChecked(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
-    expect(applied.resolved).toBe(true);
-    expectUiPreserved(applied);
-  });
-
-  it('survives a drop-aggregate repair (detach children + drop)', () => {
-    // Reuse the inter-child-gap aggregate shape inline so the drop-aggregate path
-    // (detachChildrenOf → dropFeatures, both fixed) is exercised with a ui block.
-    const rect = (id: string, x: number, y: number, w: number, h: number) => {
-      const corners = [
-        createCoordinate(x, y),
-        createCoordinate(x + w, y),
-        createCoordinate(x + w, y + h),
-        createCoordinate(x, y + h),
-      ];
-      const vertices = corners.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), c));
-      const ring = createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id));
-      const feature = createLeafFeature(
-        asFeatureId(id),
-        createBasicAttributes(id, 0, 100),
-        COLOR,
-        createShape([ring]),
-        { parentId: asFeatureId('uir-agg') },
-      );
-      return { feature, vertices };
-    };
-    const tiles = [
-      rect('uir-fb', 0, 0, 30, 10),
-      rect('uir-ft', 0, 20, 30, 10),
-      rect('uir-fl', 0, 10, 10, 10),
-      rect('uir-fr', 20, 10, 10, 10),
-    ];
-    const children = tiles.map((t) => t.feature);
-    const agg = createAggregateFeature(
-      asFeatureId('uir-agg'),
-      createBasicAttributes('枠連合', 0, 100),
-      COLOR,
-      children.map((c) => c.id),
-    );
-    const verts = createVertexStore(tiles.flatMap((t) => t.vertices));
-    const anchor = createAnchor(
-      asAnchorId('uir-agg-anc'),
-      createAnchorSnapshot([...children, agg], verts),
-    );
-    const project = withUi({
-      histories: [
-        {
-          featureId: asFeatureId('uir-agg'),
-          series: { entries: [createAnchorEntry(anchor, timePointYear(0), null)] },
-        },
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-    });
-    const inc = find(checkConsistency(project, CAL), INCONSISTENCY.AggregateSumMismatch)!;
     const applied = applyRepairChecked(project, inc, repairOptionsFor(inc)[0]!.id, CAL);
     expect(applied.resolved).toBe(true);
     expectUiPreserved(applied);
