@@ -381,4 +381,26 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(new Set(ids).size).toBe(ids.length);
     expect(complaints(after)).toEqual([]);
   });
+
+  it('描いた州の開始年を後ろへ動かしてから戻すと、国にも直轄領にも、すぐ前と同じ中身の歴史の錨が残らない', () => {
+    const drawn = addPoly(country(), 'C', square(10, 10, 10), 1200, 'P');
+    const dd = directDomainOf(drawn, 'P', 1200);
+    const later = startAt(drawn, 'C', 1200, 1300);
+    const back = startAt(later, 'C', 1300, 1200);
+    expect(anchorYears(back, 'P')).toEqual([1000, 1200]);
+    expect(anchorYears(back, dd)).toEqual([1200]);
+    expect(lookAt(back, 'P', 1250)).toEqual({ kind: FEATURE_KIND.Aggregate, directDomains: [String(dd)], children: ['C'] });
+    expect(complaints(back)).toEqual([]);
+  });
+
+  it('所属変更の年を前へ動かすと（Q2-12a の作り替え）、国と直轄領の歴史の錨は最初からその年に移したのと同じ本数（審査の低い指摘 1）', () => {
+    const moved = reparent(tiles(['A', 'B', 'C']), 'A', 'B', 1500);
+    const dd = directDomainOf(moved, 'B', 1500);
+    const forward = startAt(moved, 'A', 1500, 1000);
+    expect(anchorYears(forward, 'B')).toEqual([0, 1000]);
+    expect(anchorYears(forward, dd)).toEqual([1000]);
+    // まとめた錨は、編集の前からある錨の id を保つ。
+    expect(anchorIdOf(forward, 'B', 1000)).toBe(anchorIdOf(moved, 'B', 1500));
+    expect(complaints(forward)).toEqual([]);
+  });
 });

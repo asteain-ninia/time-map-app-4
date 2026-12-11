@@ -32,7 +32,8 @@
 // （計画 §7.5）が、同じ 1 本を呼ぶ見込み。純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { normalizeSeries, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { createAnchorEntry, normalizeSeries, resolveAt, withUniqueAnchorId, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { deriveAnchorId } from '../anchor-id';
 import type { WorldCoordinate } from '../coordinate';
 import {
   commonOptionalOf,
@@ -45,7 +46,7 @@ import {
 } from '../feature';
 import { union, isOk, isMultiPolygonEmpty, EMPTY_MULTI_POLYGON, type GeoMultiPolygon } from '../geometry/index';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
+import { asRingId, asVertexId, idToString, type AnchorId, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
@@ -348,10 +349,34 @@ function planSpan(
   return { kind: toLeaf ? 'leaf' : 'widen', span, directDomainId, shape: built.shape, vertices: built.vertices };
 }
 
-/** 系列を `times` の全部で割る。 */
-function splitAll(series: AnchorSeries, ownerId: FeatureId, times: readonly TimePoint[], calendar: Calendar): AnchorSeries {
+/**
+ * 系列を `times` の全部で割る。`t` をまたぐ錨の id は、ふつうは前の片に残る（`splitSeriesAt`）。`keepTail(前の片の始まり, t)`
+ * が真なら後ろの片に残し、前の片に新しい id を振る（前の片を書き換えて前の錨へまとめるとき、残る片が元の錨の id を保つ）。
+ */
+function splitAll(
+  series: AnchorSeries,
+  ownerId: FeatureId,
+  times: readonly TimePoint[],
+  calendar: Calendar,
+  keepTail: (headStart: TimePoint, t: TimePoint) => boolean = () => false,
+): AnchorSeries {
   let out = series;
-  for (const t of times) out = splitSeriesAt(out, ownerId, t, calendar);
+  for (const t of times) {
+    const r = resolveAt(out, t, calendar);
+    if (r.kind !== 'present' || compare(r.entry.start, t, calendar) === 0) continue;
+    if (!keepTail(r.entry.start, t)) {
+      out = splitSeriesAt(out, ownerId, t, calendar);
+      continue;
+    }
+    const straddling = r.entry;
+    const head = withUniqueAnchorId(out.entries, createAnchor(deriveAnchorId(ownerId, straddling.start), straddling.anchor.snapshot));
+    out = normalizeSeries(
+      out.entries.flatMap((e) =>
+        e === straddling ? [createAnchorEntry(head, e.start, null), createAnchorEntry(e.anchor, t, e.end)] : [e],
+      ),
+      calendar,
+    );
+  }
   return out;
 }
 
@@ -395,17 +420,29 @@ function recordKey(feature: Feature, store: VertexStore): string {
   return JSON.stringify(canonical(sorted));
 }
 
+const NO_ANCHOR_IDS: ReadonlySet<AnchorId> = new Set();
+
 /**
- * `ownerId` の系列で、`touched` の区間に始まる錨が、すぐ前の途切れない錨と同じ中身なら、その錨を落として前の錨に
- * 覆わせる（歴史の錨を増やさない）。区間の終わりで始まる錨も、区間の最後の錨と比べる。
+ * `ownerId` の系列で、`touched` の区間に始まる錨（区間の終わりで始まる錨も）が、すぐ前の途切れない錨と同じ中身なら、
+ * その錨を落として前の錨に覆わせる（歴史の錨を増やさない。原則 1）。中身は輪の id と輪の始まりに依らず、頂点は id と
+ * 座標で比べる。`keep` の錨（この編集で利用者が開始年を動かした錨）は落とさない。まとめた錨の id は、`prefer`（編集の前から
+ * ある錨）に入る方を残す。存続期間の編集の作り替え
+ * （`affiliation/leaf-parent-settle.ts`）も、作り替えた区間にこの 1 本を当てる。純粋。
  */
-function absorbRepeats(series: AnchorSeries, ownerId: FeatureId, touched: readonly TimeInterval[], calendar: Calendar): AnchorSeries {
+export function absorbRepeatedAnchors(
+  series: AnchorSeries,
+  ownerId: FeatureId,
+  touched: readonly TimeInterval[],
+  calendar: Calendar,
+  keep: ReadonlySet<AnchorId> = NO_ANCHOR_IDS,
+  prefer: ReadonlySet<AnchorId> = NO_ANCHOR_IDS,
+): AnchorSeries {
   const out: AnchorEntry[] = [];
   const hits = (t: TimePoint): boolean =>
     touched.some((span) => inside(t, span, calendar) || (span.end !== null && compare(t, span.end, calendar) === 0));
   for (const entry of series.entries) {
     const prev = out[out.length - 1];
-    if (prev !== undefined && hits(entry.start)) {
+    if (prev !== undefined && !keep.has(entry.anchor.id) && hits(entry.start)) {
       const prevEnd = prev.end ?? entry.start;
       const a = prev.anchor.snapshot.features.find((f) => f.id === ownerId);
       const b = entry.anchor.snapshot.features.find((f) => f.id === ownerId);
@@ -415,7 +452,9 @@ function absorbRepeats(series: AnchorSeries, ownerId: FeatureId, touched: readon
         b !== undefined &&
         recordKey(a, prev.anchor.snapshot.vertices) === recordKey(b, entry.anchor.snapshot.vertices)
       ) {
-        out[out.length - 1] = { anchor: prev.anchor, start: prev.start, end: entry.end };
+        // 前の錨がこの編集で新しく割ったもので、後の錨が前からあったものなら、後の錨の id を残す（往復で元の id に戻る）。
+        const anchor = !prefer.has(prev.anchor.id) && prefer.has(entry.anchor.id) ? entry.anchor : prev.anchor;
+        out[out.length - 1] = { anchor, start: prev.start, end: entry.end };
         continue;
       }
     }
@@ -430,6 +469,7 @@ function applyPlans(
   parentId: FeatureId,
   plans: readonly SpanPlan[],
   calendar: Calendar,
+  existing: ReadonlySet<AnchorId>,
 ): readonly FeatureHistory[] {
   const times = plans.flatMap((p) => (p.span.end === null ? [p.span.start] : [p.span.start, p.span.end]));
   const byDirectDomain = new Map<FeatureId, SpanPlan[]>();
@@ -448,8 +488,30 @@ function applyPlans(
   const out: FeatureHistory[] = [];
   for (const h of histories) {
     if (h.featureId === parentId && leafPlans.length > 0) {
-      const split = splitAll(h.series, parentId, times, calendar);
-      const entries = split.entries.map((entry): AnchorEntry => {
+      // 1 枚の面に戻す片の後ろが集約地物のまま残るなら、元の錨の id は後ろの片に残す。
+      const split = splitAll(
+        h.series,
+        parentId,
+        times,
+        calendar,
+        (headStart, t) => planAt(leafPlans, headStart) !== undefined && planAt(leafPlans, t) === undefined,
+      );
+      // 1 枚の面に戻す片が編集の前からある錨の id を持ち、すぐ後ろの集約地物の片がこの編集で割った新しい id なら、id を
+      // 入れ替える（所属の揃えが先に割ると、元の id は前の片に残る。前の片は前の錨へまとまって消えるので、元の id を後ろの
+      // 片に残す）。
+      const ids = split.entries.map((e) => e.anchor.id);
+      split.entries.forEach((entry, i) => {
+        const next = split.entries[i + 1];
+        if (next === undefined || planAt(leafPlans, entry.start) === undefined || planAt(leafPlans, next.start) !== undefined) return;
+        if (!existing.has(entry.anchor.id) || existing.has(next.anchor.id)) return;
+        const end = effectiveEnd(split.entries, i, calendar);
+        if (end === null || compare(end, next.start, calendar) !== 0) return;
+        ids[i] = next.anchor.id;
+        ids[i + 1] = entry.anchor.id;
+      });
+      const entries = split.entries.map((raw, i): AnchorEntry => {
+        const entry: AnchorEntry =
+          ids[i] === raw.anchor.id ? raw : { anchor: createAnchor(ids[i]!, raw.anchor.snapshot), start: raw.start, end: raw.end };
         const plan = planAt(leafPlans, entry.start);
         const self = entry.anchor.snapshot.features.find((f) => f.id === parentId);
         if (plan === undefined || self?.kind !== FEATURE_KIND.Aggregate) return entry;
@@ -462,7 +524,7 @@ function applyPlans(
           end: entry.end,
         };
       });
-      out.push({ featureId: parentId, series: absorbRepeats(normalizeSeries(entries, calendar), parentId, touched, calendar) });
+      out.push({ featureId: parentId, series: absorbRepeatedAnchors(normalizeSeries(entries, calendar), parentId, touched, calendar, NO_ANCHOR_IDS, existing) });
       continue;
     }
     const ddPlans = byDirectDomain.get(h.featureId);
@@ -472,7 +534,14 @@ function applyPlans(
     }
     const drops = ddPlans.filter((p) => p.kind === 'leaf').map((p) => p.span);
     const widens = ddPlans.filter((p) => p.kind === 'widen');
-    let series = splitAll(h.series, h.featureId, times, calendar);
+    // 落とす片の後ろが残るなら、元の錨の id は後ろの片に残す。
+    let series = splitAll(
+      h.series,
+      h.featureId,
+      times,
+      calendar,
+      (headStart, t) => drops.some((span) => inside(headStart, span, calendar)) && !drops.some((span) => inside(t, span, calendar)),
+    );
     if (widens.length > 0) {
       series = normalizeSeries(
         series.entries.map((entry): AnchorEntry => {
@@ -492,7 +561,7 @@ function applyPlans(
       );
     }
     if (drops.length > 0) series = cutSeries(series, h.featureId, drops, calendar);
-    series = absorbRepeats(series, h.featureId, touched, calendar);
+    series = absorbRepeatedAnchors(series, h.featureId, touched, calendar, NO_ANCHOR_IDS, existing);
     if (series.entries.length > 0) out.push({ featureId: h.featureId, series });
   }
   return out;
@@ -524,6 +593,7 @@ export function returnLandToParents(
     minted ??= deterministicMint({ histories: after }, avoidIds);
     return minted(prefix);
   };
+  let existing: ReadonlySet<AnchorId> | undefined;
   let histories = after;
   for (const [parentId, list] of losses) {
     const parent = afterIndex.get(parentId);
@@ -551,7 +621,10 @@ export function returnLandToParents(
         if (plan !== undefined) plans.push(plan);
       }
     }
-    if (plans.length > 0) histories = applyPlans(histories, parentId, plans, calendar);
+    if (plans.length > 0) {
+      existing ??= new Set(before.flatMap((h) => h.series.entries.map((e) => e.anchor.id)));
+      histories = applyPlans(histories, parentId, plans, calendar, existing);
+    }
   }
   return histories;
 }

@@ -40,10 +40,11 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import type { FeatureId } from '../ids';
+import type { AnchorId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 import { promoteFeature } from '../promotion/promote';
+import { absorbRepeatedAnchors } from '../promotion/return-land';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -360,5 +361,47 @@ export function settleLeafParentsAfterIntervalEdit(
       },
     };
   }
-  return { ok: true, histories };
+  return { ok: true, histories: absorbSettledRepeats(before, histories, fresh, calendar) };
+}
+
+/**
+ * 作り替えた区間（`fresh`）の中と、その終わりで始まる上位領域と直轄領の歴史の錨のうち、すぐ前の錨と同じ中身のものを
+ * 落とす（`promotion/return-land.ts` の `absorbRepeatedAnchors`）。下位領域を延ばす側の入口で作り替えると、区間の終わりで
+ * 始まる前からの錨（所属変更が書いた錨・直轄領の続き）が、作り替えた錨と同じ中身のまま残っていた（Q2-12a の審査の低い
+ * 指摘 1。最初からその年に描いた記録より錨が 2 本多い）。この編集で開始年が動いた錨は、利用者が動かした錨なので落とさない。
+ * まとめた錨の id は、編集の前からある方を残す（開始年を戻す往復で、元の錨の id に戻る）。
+ */
+function absorbSettledRepeats(
+  before: readonly FeatureHistory[],
+  settled: readonly FeatureHistory[],
+  fresh: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const startBefore = new Map<AnchorId, TimePoint>();
+  for (const h of before) for (const e of h.series.entries) startBefore.set(e.anchor.id, e.start);
+  const existing: ReadonlySet<AnchorId> = new Set(startBefore.keys());
+  let out = settled;
+  for (const [parentId, within] of fresh) {
+    const owners = new Set<FeatureId>([parentId]);
+    for (const h of out) {
+      const pointing = h.series.entries.some((e) =>
+        e.anchor.snapshot.features.some((f) => f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId === parentId),
+      );
+      if (pointing) owners.add(h.featureId);
+    }
+    out = out.map((h) => {
+      if (!owners.has(h.featureId)) return h;
+      const moved = new Set(
+        h.series.entries
+          .filter((e) => {
+            const was = startBefore.get(e.anchor.id);
+            return was !== undefined && compare(was, e.start, calendar) !== 0;
+          })
+          .map((e) => e.anchor.id),
+      );
+      const series = absorbRepeatedAnchors(h.series, h.featureId, within, calendar, moved, existing);
+      return series === h.series ? h : { featureId: h.featureId, series };
+    });
+  }
+  return out;
 }
