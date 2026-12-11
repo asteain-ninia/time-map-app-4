@@ -62,13 +62,13 @@ const LAT_MARGIN_DEG = 1e-6;
  * 直轄領 `directDomainId` の組み立てで新しく採番した頂点 `minted` のうち、ほかの面情報の辺の途中に乗るものを、
  * その辺にも入れる（上の注記）。何も入らなければ `project` をそのまま返す。純粋。
  */
-export function shareDirectDomainCrossings(
-  project: DomainProject,
+export function shareDirectDomainCrossings<P extends Pick<DomainProject, 'histories'>>(
+  project: P,
   directDomainId: FeatureId,
   minted: ReadonlySet<VertexId>,
   calendar: Calendar,
   released?: ReleasedVertices,
-): DomainProject {
+): P {
   if (minted.size === 0 && (released === undefined || released.vertices.length === 0)) return project;
   const own = project.histories.find((h) => h.featureId === directDomainId);
   if (own === undefined) return project;
@@ -94,7 +94,7 @@ export function shareDirectDomainCrossings(
  * 錨だけで見る。輪ごとに緯度の幅を先に見て、交点の無い輪の辺は調べない。
  */
 function insertionTimes(
-  project: DomainProject,
+  project: Pick<DomainProject, 'histories'>,
   own: FeatureHistory,
   crossings: readonly Vertex[],
   released: ReleasedVertices | undefined,
@@ -156,7 +156,7 @@ interface Crossing {
  * `shareTrimmedCorners` と同じ回し方）。入れても何も変わらない・領土リングを壊す組は、もう試さない。
  */
 function shareAt(
-  project: DomainProject,
+  project: Pick<DomainProject, 'histories'>,
   directDomainId: FeatureId,
   minted: ReadonlySet<VertexId>,
   released: ReleasedVertices | undefined,
