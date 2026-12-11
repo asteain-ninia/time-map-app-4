@@ -3,8 +3,9 @@
 //
 //   - 集約地物の開始年を前へ動かした形（B74）: 増えた期間は編集のときに末端地物になるので、開き直しても修復を
 //     聞かれない。後ろへ動かしてから戻す形は、戻す期間に州が最上位で居るので、編集のときに断る（B74 の質問 b）。
-//   - 古いファイルの「子の居ない集約地物」「その年に居ない親を指す子」: 区間の修復が既定。
-//   - 一度も子を持たない集約地物は区間の修復では消さない（板の並びは repair-flow-no-effect.test.ts）。
+//   - 古いファイルの「子の居ない年がある集約地物」「その年に居ない親を指す子」: その年に存在しない（最上位と読む）
+//     だけなので、修復を聞かれない（問 2 の段 Q2-3・B191）。記録は触らない。
+//   - 一度も子を持たない集約地物は「そのまま残す」が既定で、記録は消えない（板の並びは repair-flow-no-effect.test.ts）。
 //
 // 開き直しは画面の読み込みと同じ関数（serialize → parseManifest → checkConsistency →
 // buildRepairRows → applyChosenRepairs）を通す。
@@ -17,11 +18,9 @@ import type { FeatureId } from '../../domain/ids';
 import {
   INCONSISTENCY,
   PARSE_OUTCOME,
-  REPAIR_OPTION,
   checkConsistency,
   manifestToProject,
   parseManifest,
-  repairOptionsFor,
   serialize,
   type DomainProject,
 } from '../../domain/persistence/index';
@@ -127,7 +126,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     expect(reopenWithDefaults(edited).outcome).toBe('clean');
   });
 
-  it('古いファイル: 子の居ない区間を持つ集約地物は、既定で「その区間だけ無くす」（子の居た年の記録は残る）', () => {
+  it('古いファイル: 子の居ない区間を持つ集約地物は、その区間に存在しないだけなので、修復の板を出さずに開く（記録は触らない）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const old = project([
       {
@@ -141,17 +140,11 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
       },
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400) }] } },
     ]);
-    const inc = checkConsistency(old, CAL).inconsistencies.find((i) => i.detail === 'aggregate-no-children')!;
-    expect(repairOptionsFor(inc).map((o) => o.id)).toEqual([
-      REPAIR_OPTION.RemoveEmptyAggregateIntervals,
-      REPAIR_OPTION.KeepEmptyAggregate,
-      REPAIR_OPTION.DropShapeRoleFeature,
-    ]);
     const done = reopenWithDefaults(old);
-    expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
+    expect(done.outcome).toBe('clean');
     expect(parentAt(done.project!, 'F', 1300)).toBeNull();
     expect(parentAt(done.project!, 'a', 1300)).toBe('F');
-    expect(parentAt(done.project!, 'F', 1500)).toBeUndefined();
+    expect(parentAt(done.project!, 'F', 1500)).toBeNull();
   });
 
   it('古いファイル: その年に存在しない上位領域を指す子は、食い違いと言わず、修復の板を出さずに開く（B191。その年は最上位と読む）', () => {
@@ -166,18 +159,19 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     expect(reopenWithDefaults(old).outcome).toBe('clean');
   });
 
-  it('一度も子を持たない集約地物は、区間の修復では消さない（未解決のまま次の方法を選ぶ。締め C）', () => {
+  it('一度も子を持たない集約地物は、既定の「そのまま残す」で記録を消さない（締め C）', () => {
     const lonely = project([
       { featureId: fid('L'), series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L', [])], []), start: y(1000), end: null }] } },
     ]);
     const done = reopenWithDefaults(lonely);
-    expect(done.outcome).toBe(REPAIR_OUTCOME.Unresolved);
+    expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
     expect(parentAt(done.project!, 'L', 1500)).toBeNull();
   });
 
-  it('4 回目 #3: 集約地物の錨の中に、その子でない地物の記録があるファイルでも、区間の修復はその記録を道連れにしない（置き場の行が先に揃える）', () => {
+  it('4 回目 #3: 集約地物の錨の中に、その子でない地物の記録があるファイルでも、置き場の行が揃え、その記録を道連れにしない', () => {
     // F の錨: 1000 年 {F{a,b}, a<F>, b<F>}（1300 年で終わり）と、1500 年 {F{}, a, b}（a・b は F の子ではない）。
-    // 修復のダイアログは置き場の行（下位領域ごとの歴史の錨へ移す）を、区間の修復の行より先に当てる（B58-5）。
+    // 修復のダイアログは置き場の行（下位領域ごとの歴史の錨へ移す）を当てる（B58-5）。1500 年からの F は下位領域が
+    // 居ないので存在しないだけで、行にならない（問 2 の段 Q2-3。記録は残る）。
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
     const aTop = leafTile('a', 0, 0, 10, 10, undefined, [a, b]);
@@ -199,11 +193,11 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     expect(parentAt(p, 'a', 1200)).toBe('F');
     expect(parentAt(p, 'a', 1550)).toBeNull();
     expect(parentAt(p, 'b', 3000)).toBeNull();
-    expect(parentAt(p, 'F', 1550)).toBeUndefined();
+    expect(parentAt(p, 'F', 1550)).toBeNull();
     expect(parentAt(p, 'F', 1200)).toBeNull();
   });
 
-  it('集約地物の錨の中に、自分の歴史の錨を持つ地物の後の年の記録があるファイルでも、区間の修復はその記録を道連れにしない（B238 の形。置き場の行が先に揃える）', () => {
+  it('集約地物の錨の中に、自分の歴史の錨を持つ地物の後の年の記録があるファイルでも、置き場の行が揃え、その記録を道連れにしない（B238 の形）', () => {
     // F の錨: 1000 年 {F{a}, a<F>}（1300 年で終わり）と、1500 年 {F{}, c}。c は自分の歴史の錨を 0〜1500 年に持ち、
     // 1500 年からの記録（名前 c-1500）は F の錨にだけある。
     const a = leafTile('a', 0, 0, 10, 10, 'F');
@@ -224,7 +218,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     const done = reopenWithDefaults(old);
     expect(done.outcome).toBe(REPAIR_OUTCOME.Applied);
     const p = done.project!;
-    expect(parentAt(p, 'F', 1550)).toBeUndefined();
+    expect(parentAt(p, 'F', 1550)).toBeNull();
     const named = (year: number): string | undefined => {
       for (const h of p.histories) {
         const r = resolveAt(h.series, y(year), CAL);

@@ -29,7 +29,8 @@ import { applyAffiliationProposal, applyEditProposal, applyMergeProposal, toAffi
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withAttributes, type Feature, type LeafFeature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { checkConsistency } from '../persistence/consistency';
+import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
+import { checkConsistency, NEVER_EXISTS_DETAIL } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
@@ -299,19 +300,24 @@ function summaryOf(f: Feature | undefined): string {
   ]);
 }
 
-/** 上位領域と下位領域の関係の検査の違反（重なりは見ない。画面の関門を通さないので、重なりは合体の前の版でも出る）。 */
-const HIERARCHY_DETAILS = new Set([
+/**
+ * 上位領域と下位領域の関係の検査の違反（重なりは見ない。画面の関門を通さないので、重なりは合体の前の版でも出る）。
+ * 下位領域の居ない年の集約地物の記録と、上位領域の居ない年の直轄領の記録は、読み込みの検査が言わなくなった
+ * （問 2 の段 Q2-3。その年に存在しないだけ）ので、今の合体がそれを切ることは記録で直接見る。
+ */
+const HIERARCHY_DETAILS: ReadonlySet<string> = new Set([
   'child-parent-mismatch',
-  'aggregate-no-children',
   'leaf-with-children',
   'dangling-parent',
-  'direct-domain-parent-absent',
   'cycle',
+  ...Object.values(NEVER_EXISTS_DETAIL),
 ]);
-const hierarchyIssues = (root: DomainProject): string[] =>
-  checkConsistency(root, CAL)
+const hierarchyIssues = (root: DomainProject): string[] => [
+  ...checkConsistency(root, CAL)
     .inconsistencies.filter((i) => HIERARCHY_DETAILS.has(String(i.detail)))
-    .map((i) => `${String(i.detail)}:${i.featureIds.map(String).join(',')}@${i.atTime === undefined || i.atTime === null ? '-' : String(i.atTime.year)}`);
+    .map((i) => `${String(i.detail)}:${i.featureIds.map(String).join(',')}@${i.atTime === undefined || i.atTime === null ? '-' : String(i.atTime.year)}`),
+  ...recordsLeftWithoutExistence(root.histories, CAL).map((r) => `${r.detail}:${r.featureId}@${String(r.year)}`),
+];
 
 /** 種から 1 例を作って合体し、決まりから外れた所を返す（例が作れない・合体の前の記録が検査を通らないなら null）。 */
 function violationsOf(seed: number): readonly string[] | null {
@@ -326,7 +332,9 @@ function violationsOf(seed: number): readonly string[] | null {
   } catch {
     plan = null;
   }
-  if (plan === null || checkConsistency(before, CAL).inconsistencies.length > 0) return null;
+  if (plan === null || checkConsistency(before, CAL).inconsistencies.length > 0 || recordsLeftWithoutExistence(before.histories, CAL).length > 0) {
+    return null;
+  }
 
   const at = plan.year;
   const after = applyMergeProposal(before, toMergeEditProposal(plan.proposal, y(at)), CAL);

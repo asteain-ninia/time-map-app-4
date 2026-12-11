@@ -38,9 +38,6 @@ export const PERSISTENCE_MESSAGES = {
     `保存を中止しました: ${heads}。このまま保存すると、開き直したときに地物が失われます。直前の操作を Ctrl+Z で取り消してから保存してください。`,
 
   // --- 保存の前に聞く板の 1 行（pre-save.ts の preSaveConfirmLines） ---
-  preSaveDirectDomainParentAbsent: (name: string, year: string, parentName: string): string =>
-    `${quoted(name)}は${quoted(parentName)}の直轄領ですが、${year}には${quoted(parentName)}が存在しません`,
-  preSaveDirectDomainParentAbsentRepair: ' → 次に開くと、上位領域が存在しない年の間だけ、この直轄領を無くします（ほかの年の記録は残ります）',
   /** 食い違っている下位領域の名前を並べるときの区切り。 */
   preSaveRelatedSeparator: '・',
   /** 食い違っている下位領域を並べるときの 1 件の呼び方（名前が空なら「名前のない地物」。B142）。 */
@@ -50,22 +47,19 @@ export const PERSISTENCE_MESSAGES = {
   preSaveChildListMismatchWithRelated: (name: string, year: string, related: string): string =>
     `${quoted(name)}の下位領域の一覧が、${year}の実際の所属と食い違っています（${related}）`,
   preSaveChildListMismatchRepair: ' → 次に開くと、一覧を各年の実際の所属に合わせます',
-  preSaveEmptyAggregate: (name: string, year: string): string =>
-    `${name.trim() === '' ? UNNAMED_AGGREGATE : `集約地物「${name}」`}には、${year}に下位領域が 1 件もありません`,
-  preSaveEmptyAggregateRepairable: (name: string): string =>
-    ` → 次に開くと、下位領域がない年の間だけ${quoted(name)}を無くします（ほかの年の記録は残ります）`,
-  preSaveEmptyAggregateAsk:
-    ' → 次に開くと、どうするかを聞かれます（既定は、この集約地物をそのまま残します）',
+  preSaveLeafWithChildren: (name: string, year: string): string =>
+    `${quoted(name)}は、${year}に 1 枚の面のまま下位領域を持っています → 次に開くと、直し方を聞かれます（既定は、直轄領を作って下位領域と直轄領を束ねる地物にします）`,
+  preSaveNeverExistsAggregate: (name: string): string =>
+    `${name.trim() === '' ? UNNAMED_AGGREGATE : `集約地物「${name}」`}には、どの年にも下位領域がありません`,
+  preSaveNeverExistsDirectDomain: (name: string, parentName: string): string =>
+    `${quoted(name)}は${quoted(parentName)}の直轄領ですが、${quoted(parentName)}が下位領域を持つ年に記録がありません`,
+  preSaveNeverExistsAsk: ' → 次に開くと、どうするかを聞かれます（既定は、そのまま残します）',
   preSaveTopologyOther: (name: string, year: string): string =>
     `${quoted(name)}の上位領域のつながりが、${year}に食い違っています → 次に開くと直し方を聞かれます`,
 
   // --- 修復の選択肢（repair.ts の LABELS） ---
   repairDropFeatureWithMissingVertex: '存在しない頂点を参照している地物を読み込みから除外します。',
   repairDetachToTopLevel: '親参照を解除して、この地物を最上位に変更します（全部の年で）。',
-  repairRemoveDirectDomainWhereParentAbsent:
-    '上位領域が存在しない年の間だけ、この直轄領を無くします（上位領域が存在する年の記録はそのまま残ります）。',
-  repairRemoveEmptyAggregateIntervals:
-    '下位領域が 1 件もない年の間だけ、この集約地物を無くします（下位領域がある年の記録はそのまま残ります）。',
   repairDropTopologyFeature: '階層が壊れている地物を読み込みから除外します。',
   repairReconcileChildIds:
     '集約地物の下位領域一覧（childIds）を、各地物の親参照（parentId）に合わせて再構築します。',
@@ -77,6 +71,8 @@ export const PERSISTENCE_MESSAGES = {
   repairKeepOverlap: 'そのまま残して読み込みます（重なりは残ります。記録は何も変えません）。',
   repairKeepEmptyAggregate:
     'この集約地物をそのまま残して読み込みます（記録は何も変えません。下位領域が無いので地図には描かれません。あとで整えてください）。',
+  repairKeepDirectDomainWithoutParent:
+    'この直轄領をそのまま残して読み込みます（記録は何も変えません。上位領域が下位領域を持つ年に記録が無いので、地図には描かれません。あとで整えてください）。',
   repairKeepUnsharedSeam:
     'そのまま残して読み込みます（記録は何も変えません。共有頂点でつながっていないので、境の頂点を動かすと境が離れます）。',
   repairDropRingHierarchyFeature:
@@ -101,8 +97,6 @@ export const PERSISTENCE_MESSAGES = {
   // --- 選択肢の並びを変えた理由の 1 行（repair.ts の repairOptionsInContext） ---
   /** 子を持つ末端の行で、既定を「そのまま残す」にしたときの理由。 */
   repairKeepLeafWithChildrenNote: 'この形は自動では整わないので、そのまま開きます。',
-  /** 年を区切る直し方が何も変えられない行で、その方法を外したときの理由（B79）。 */
-  repairNoEffectNote: '年を区切る直し方はこの形には効かないので、選択肢から外しました。',
   /** 出直した板で、前回の方法を先頭から外したときの理由（B79）。 */
   repairTriedMovedNote: '前回選んだ方法では解消できなかったので、別の方法を先頭にしました。',
   /** 出直した板で、前回の方法のほかに捨てる方法しか無いときの理由（B79）。 */

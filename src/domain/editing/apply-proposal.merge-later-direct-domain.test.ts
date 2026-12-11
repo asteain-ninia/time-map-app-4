@@ -22,6 +22,7 @@ import { createIdGeneratorState } from '../id-generator';
 import { MERGE_LATER_ANCHORS, parentNone, propertyNew, type MergeLaterAnchors } from '../merge/decision';
 import { COLOR, makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
+import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
 import { checkConsistency } from '../persistence/consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
@@ -160,9 +161,8 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
 
     expect(directDomainAt(after, 2000, 'C')).toBeDefined();
     expect(directDomainAt(after, 1500, 'C')).toBeUndefined();
-    expect(checkConsistency(after, CAL).inconsistencies.map((i) => i.detail ?? '')).not.toContain(
-      'direct-domain-parent-absent',
-    );
+    // 上位領域の居ない年に直轄領の記録を残さない（読み込みの検査は問 2 の段 Q2-3 から、この形を言わないので記録を見る）。
+    expect(recordsLeftWithoutExistence(after.histories, CAL).map((r) => r.detail)).not.toContain('direct-domain-parent-absent');
   });
 
   it('時間的飛び地を挟んで戻る年の直轄領は残す（居なくなる区間の外）', () => {
@@ -179,9 +179,8 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     );
     expect(cAt2000.kind).toBe('present');
     expect(directDomainAt(after, 2000, 'C')).toBeDefined();
-    expect(checkConsistency(after, CAL).inconsistencies.map((i) => i.detail ?? '')).not.toContain(
-      'direct-domain-parent-absent',
-    );
+    // 上位領域の居ない年に直轄領の記録を残さない（読み込みの検査は問 2 の段 Q2-3 から、この形を言わないので記録を見る）。
+    expect(recordsLeftWithoutExistence(after.histories, CAL).map((r) => r.detail)).not.toContain('direct-domain-parent-absent');
   });
 
   it('合体した年に消える地物の直轄領だったものは、結果地物の下へ移って残る', () => {

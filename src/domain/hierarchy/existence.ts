@@ -14,9 +14,10 @@
 //   5. 持ち主の地物がその年に存在しない歴史の錨は、頂点もその年の世界に出さない（載っている地物が 1 つ以上あり、
 //      その全部が存在しない錨）。存在しない直轄領の古い頂点が、共有する頂点の体を上書きしないように。
 //
-// 年の断面を組む所は、ここの 2 本を通す。画面に出す断面（`ui/live-lookup.ts` の `featuresAt`・`verticesAt`）は
-// `existingSliceAt`、書く側が記録を引く断面（`promotion/materialize-over-time.ts` の `effectiveStateAt`）は
-// `recordedSliceAt`（読み取った答えを記録へ書き戻さない。B191 の D8 と同じ）。
+// 年の断面を組む所は、ここの 2 本を通す。画面に出す断面（`ui/live-lookup.ts` の `featuresAt`・`verticesAt`）と、
+// データ整合性チェック・保存の前の確認の年ごとの検査（`persistence/consistency.ts`）は `existingSlice`、書く側が記録を
+// 引く断面（`promotion/materialize-over-time.ts` の `effectiveStateAt`）は `recordedSliceAt`（読み取った答えを記録へ
+// 書き戻さない。B191 の D8 と同じ）。
 //
 // 区間の形（`existenceIntervals`）は断面の形と同じ決まりを、記録の区間の上で解く。どの年で引いても、断面の形と
 // 同じ答えになる（`existence.test.ts` の性質テスト）。純粋。

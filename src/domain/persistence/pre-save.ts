@@ -12,31 +12,34 @@
 //   2. どの年にも居ない親を指す parentId — 親をどの年からも消したのに、子の parentId が
 //      親を指したまま。
 //
-//   **聞く**（年をまたぐ食い違い。読み込みの検査は年ごとに見るので、開くと修復を聞かれる）:
-//   3. 集約地物の下位領域の並びがその年の実際の所属と食い違う／集約地物にその年の下位領域が無い／
-//      上位領域が存在しない年に直轄領が残っている／その年の所属が輪になる、など。判定は読み込みの検査と同じ
-//      `checkHierarchyOverTime`（同じ時刻の切り方・同じ判定）。**保存を止めて利用者を
-//      行き止まりにしない**ために、理由（どの地物が・何年に・どの親を）を見せて
-//      ［このまま保存する（次に開くときに修復されます）］［やめる］を選ばせる。
+//   **聞く**（開くと修復を聞かれる形）:
+//   3. 集約地物の下位領域の並びがその年の実際の所属と食い違う／その年の所属が輪になる／1 枚の面（末端地物）が
+//      下位領域を持つ（B256。段 Q2-12a で確定がこの形を作らなくなった後の、進め役の仮決定）、など。判定は
+//      読み込みの検査と同じ `checkHierarchyOverTime`（同じ時刻の切り方・同じ断面・同じ判定）。
+//   4. どの年にも存在しない記録（どの年にも下位領域の無い集約地物・どの年にも存在しない直轄領）。判定は
+//      読み込みの検査と同じ `neverExistingRecords`。
+//   **保存を止めて利用者を行き止まりにしない**ために、理由（どの地物が・何年に・どの親を）を見せて
+//   ［このまま保存する（次に開くときに修復されます）］［やめる］を選ばせる。
 //
 // その年に存在しない上位領域を指す記録（上位領域は別の年には存在する）は、止めも聞きもしない。その年は
-// 最上位と読む（B191。所有者の答え 2026-12-10）。
+// 最上位と読む（B191。所有者の答え 2026-12-10）。下位領域が 1 つも居ない年の集約地物と、上位領域の記録が
+// その年に集約地物として無い直轄領も、その年に存在しないだけなので言わない（問 2。所有者の答え 2026-12-11）。
 //
 // 純粋: 入力を変更せず、問題の一覧を返すだけ。文言の組み立てもここ 1 か所。
 
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
 import type { FeatureId } from '../ids';
-import { resolveAt } from '../anchor-series';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
-import { emptyAggregateIntervals } from '../affiliation/interval-edit';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 
 import {
-  HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
   INCONSISTENCY,
+  NEVER_EXISTS_DETAIL,
+  SHAPE_DETAIL_LEAF_WITH_CHILDREN,
   checkHierarchyOverTime,
+  neverExistingRecords,
 } from './consistency';
 import type { DomainProject } from './serialize';
 import { PERSISTENCE_MESSAGES } from './messages';
@@ -47,12 +50,15 @@ export const PRE_SAVE_PROBLEM = {
   OrphanHistory: 'orphan-history',
   /** どの年にも居ない親を parentId が指している（止める）。 */
   DanglingParent: 'dangling-parent',
-  /** 上位領域が存在しない年に、その直轄領が残っている（聞く。B191 の計画の D7）。 */
-  DirectDomainParentAbsent: 'direct-domain-parent-absent',
   /** 集約地物の下位領域の並びが、その年の実際の所属と食い違う（聞く）。 */
   ChildListMismatch: 'child-list-mismatch',
-  /** 集約地物にその年の下位領域が 1 件も無い（聞く）。 */
-  EmptyAggregate: 'empty-aggregate',
+  /** 1 枚の面（末端地物）が、その年に下位領域を持つ（聞く。B256）。 */
+  LeafWithChildren: 'leaf-with-children',
+  /**
+   * どの年にも存在しない記録（聞く）。どの年にも下位領域の無い集約地物と、どの年にも存在しない直轄領（直轄領なら
+   * `parentId` に記録が指す上位領域）。
+   */
+  NeverExists: 'never-exists',
   /** その年の所属が輪になる・最上位の印が食い違う、など（聞く）。 */
   OtherHierarchy: 'other-hierarchy',
 } as const;
@@ -63,17 +69,12 @@ export interface PreSaveProblem {
   readonly kind: PreSaveProblemKind;
   /** 持ち主の居ない系列ならその持ち主、親の食い違いならその子、子の並びならその集約地物。 */
   readonly featureId: FeatureId;
-  /** 親を指しているときだけ、指している先。 */
+  /** 親を指しているとき（どの年にも居ない親・どの年にも存在しない直轄領の上位領域）だけ、指している先。 */
   readonly parentId?: FeatureId;
   /** 年をまたぐ食い違い（聞く側）のときだけ、食い違っている年。 */
   readonly atTime?: TimePoint;
   /** 子の並びの食い違いのときだけ、食い違っている子。 */
   readonly relatedIds?: readonly FeatureId[];
-  /**
-   * 子の居ない集約地物のときだけ: 次に開いたとき、既定の修復（子の居ない区間だけ無くす）が
-   * 効くか（4 回目 #1 (ii)。一度も子を持たない・自分の系列を持たない集約地物には効かない）。
-   */
-  readonly intervalRepairable?: boolean;
 }
 
 /** 保存を止める種類か（止めない種類は利用者に聞く）。 */
@@ -125,44 +126,30 @@ export function checkBeforeSave(
     }
   }
 
+  // どの年にも存在しない記録（読み込みの検査と同じ 1 本）。
+  for (const r of neverExistingRecords(project.histories, calendar, alive)) {
+    problems.push({
+      kind: PRE_SAVE_PROBLEM.NeverExists,
+      featureId: r.featureId,
+      ...(r.detail === NEVER_EXISTS_DETAIL.DirectDomain && r.parentId !== undefined ? { parentId: r.parentId } : {}),
+    });
+  }
+
   // 年をまたぐ食い違い（読み込みの検査と同じ判定）。上の「どの年にも居ない親」は重ねて出さない。
   // 同じ地物・同じ種類は最初の年だけ出す（年の数だけ並べない）。
-  const parentAt = (id: FeatureId, at: TimePoint): FeatureId | undefined => {
-    for (const history of project.histories) {
-      const r = resolveAt(history.series, at, calendar);
-      if (r.kind !== 'present') continue;
-      const f = r.entry.anchor.snapshot.features.find((x) => x.id === id);
-      if (f !== undefined) return f.parentId;
-    }
-    return undefined;
-  };
   const seenYearly = new Set<string>();
   for (const inc of checkHierarchyOverTime(project.histories, calendar)) {
     const head = inc.featureIds[0];
     if (head === undefined) continue;
     // どの年にも居ない親（読み込みの検査ではこれだけが dangling-parent）は、止める側で出している。
     if (inc.detail === HIERARCHY_VIOLATION.DanglingParent) continue;
-    if (inc.detail === HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT) {
-      const parentId = inc.atTime === undefined ? undefined : parentAt(head, inc.atTime);
-      const key = `d:${String(head)}->${String(parentId)}`;
-      if (seenYearly.has(key)) continue;
-      seenYearly.add(key);
-      problems.push({
-        kind: PRE_SAVE_PROBLEM.DirectDomainParentAbsent,
-        featureId: head,
-        ...(parentId === undefined ? {} : { parentId }),
-        ...(inc.atTime === undefined ? {} : { atTime: inc.atTime }),
-      });
-      continue;
-    }
-    if (inc.kind === INCONSISTENCY.ShapePreservation && inc.detail !== 'aggregate-no-children') {
-      continue; // 形の無い末端などは保存前の検査の範囲外（読み込みの修復に任せる）
-    }
+    // 形の無い末端は保存前の検査の範囲外（読み込みの修復に任せる）。下位領域を持つ末端は聞く（B256）。
+    if (inc.kind === INCONSISTENCY.ShapePreservation && inc.detail !== SHAPE_DETAIL_LEAF_WITH_CHILDREN) continue;
     const kind =
       inc.detail === HIERARCHY_VIOLATION.ChildParentMismatch
         ? PRE_SAVE_PROBLEM.ChildListMismatch
-        : inc.detail === 'aggregate-no-children'
-          ? PRE_SAVE_PROBLEM.EmptyAggregate
+        : inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN
+          ? PRE_SAVE_PROBLEM.LeafWithChildren
           : PRE_SAVE_PROBLEM.OtherHierarchy;
     const key = `${kind}:${String(head)}`;
     if (seenYearly.has(key)) continue;
@@ -172,9 +159,6 @@ export function checkBeforeSave(
       featureId: head,
       relatedIds: inc.featureIds.slice(1),
       ...(inc.atTime === undefined ? {} : { atTime: inc.atTime }),
-      ...(kind === PRE_SAVE_PROBLEM.EmptyAggregate
-        ? { intervalRepairable: emptyAggregateIntervals(project.histories, head, calendar).length > 0 }
-        : {}),
     });
   }
 
@@ -224,13 +208,7 @@ export function preSaveConfirmLines(
     const year = at === undefined ? '' : yearLabel(at);
     const name = (id: FeatureId): string => nameOf(id, at) ?? nameOf(id, undefined) ?? String(id);
     // **次に開くときに、既定の修復が実際に何をするか**まで言う（増分 7 の手直し 3 回目 1-3）。
-    // 既定の修復はどれも区間の単位で、ほかの年の記録には触らない（`repair.ts` の先頭の方法）。
-    if (p.kind === PRE_SAVE_PROBLEM.DirectDomainParentAbsent && p.parentId !== undefined) {
-      lines.push(
-        PERSISTENCE_MESSAGES.preSaveDirectDomainParentAbsent(name(p.featureId), year, name(p.parentId)) +
-          PERSISTENCE_MESSAGES.preSaveDirectDomainParentAbsentRepair,
-      );
-    } else if (p.kind === PRE_SAVE_PROBLEM.ChildListMismatch) {
+    if (p.kind === PRE_SAVE_PROBLEM.ChildListMismatch) {
       const related = (p.relatedIds ?? [])
         .map((id) => PERSISTENCE_MESSAGES.preSaveRelatedName(name(id)))
         .join(PERSISTENCE_MESSAGES.preSaveRelatedSeparator);
@@ -240,14 +218,15 @@ export function preSaveConfirmLines(
           : PERSISTENCE_MESSAGES.preSaveChildListMismatchWithRelated(name(p.featureId), year, related)) +
           PERSISTENCE_MESSAGES.preSaveChildListMismatchRepair,
       );
-    } else if (p.kind === PRE_SAVE_PROBLEM.EmptyAggregate) {
-      // 既定の修復が効く形のときだけ「無くします」と言う。効かない形（どの年にも下位領域が無い・
-      // 自分の年表を持たない）は、開くと聞かれることを正直に言う（4 回目 #1 (ii)）。
+    } else if (p.kind === PRE_SAVE_PROBLEM.LeafWithChildren) {
+      lines.push(PERSISTENCE_MESSAGES.preSaveLeafWithChildren(name(p.featureId), year));
+    } else if (p.kind === PRE_SAVE_PROBLEM.NeverExists) {
+      // 既定の修復は「そのまま残す」で、記録は変えない。
       lines.push(
-        PERSISTENCE_MESSAGES.preSaveEmptyAggregate(name(p.featureId), year) +
-          (p.intervalRepairable === true
-            ? PERSISTENCE_MESSAGES.preSaveEmptyAggregateRepairable(name(p.featureId))
-            : PERSISTENCE_MESSAGES.preSaveEmptyAggregateAsk),
+        (p.parentId === undefined
+          ? PERSISTENCE_MESSAGES.preSaveNeverExistsAggregate(name(p.featureId))
+          : PERSISTENCE_MESSAGES.preSaveNeverExistsDirectDomain(name(p.featureId), name(p.parentId))) +
+          PERSISTENCE_MESSAGES.preSaveNeverExistsAsk,
       );
     } else {
       lines.push(
