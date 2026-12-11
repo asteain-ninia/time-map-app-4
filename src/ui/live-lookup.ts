@@ -22,7 +22,12 @@ import {
   type TimePoint,
 } from '../domain/time/time-point';
 import type { VertexStore } from '../domain/vertex';
-import { existingSliceAt, sliceVertexStore } from '../domain/hierarchy/existence';
+import {
+  absentAggregates,
+  existingSlice,
+  recordedSliceAt,
+  sliceVertexStore,
+} from '../domain/hierarchy/existence';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { alignMultiPolygon, LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { pointInPolygon, POINT_LOCATION } from '../domain/geometry/predicates';
@@ -127,8 +132,14 @@ function createLookupMemo<T>(
 // その年の断面は、存在する地物の断面（`hierarchy/existence.ts`。問 2: 下位領域が 1 つも存在しない集約地物と、
 // 上位領域の記録がその年に集約地物として無い直轄領は、記録があっても出さない。頂点も、存在する地物の歴史の錨の
 // 分だけ）。地物と頂点は同じ 1 回の組み立てから引き、頂点の表は `verticesAt` が呼ばれたときに初めて組む。
-const sliceMemo = createLookupMemo((root, time) => existingSliceAt(root.histories, time, calendar));
+// 記録の断面（その年に効いている歴史の錨に載っている地物の全部）は、存在する地物の断面と、行き先の候補に出す
+// 「存在しない集約地物」（`absentAggregatesAt`）の両方の元になる。
+const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(root.histories, time, calendar));
+const sliceMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
+const absentAggregatesMemo = createLookupMemo((root, time) =>
+  absentAggregates(recordedMemo.lookup(root, time).features),
+);
 
 // ===========================================================================
 // BROAD-PHASE SPATIAL INDEX for `leafAtPoint` (S3d — 個別 leaf 照会の高速化)
@@ -375,13 +386,24 @@ export function verticesAt(root: DomainProject, time: TimePoint): VertexStore {
 }
 
 /**
+ * その年に存在しない集約地物（記録はあるが下位領域が居ない。`hierarchy/existence.ts` の `absentAggregates`）。
+ * `featuresAt` には出ない。所属変更と合体の行き先の候補にだけ足す（`affiliation/candidates.ts` の
+ * `destinationCandidateFeatures`・`featuresWithDestination`）。`featuresAt` と同じ覚えに乗る。
+ */
+export function absentAggregatesAt(root: DomainProject, time: TimePoint): readonly Feature[] {
+  return absentAggregatesMemo.lookup(root, time);
+}
+
+/**
  * Drop the (root, time) resolution memos. The memo keys on input IDENTITY / VALUE,
  * so a stale entry can never be served while the live store holds a new root — this
  * exists ONLY for test isolation (a test that asserts build-vs-hit reference
  * behaviour must start from a clean slate).
  */
 export function clearLiveLookupCache(): void {
+  recordedMemo.clear();
   sliceMemo.clear();
+  absentAggregatesMemo.clear();
   verticesMemo.clear();
   leafIndexMemo.clear();
 }

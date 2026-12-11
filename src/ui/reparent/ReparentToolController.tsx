@@ -38,6 +38,7 @@ import type { AffiliationSnapshot } from '../../domain/editing/apply-proposal';
 import { buildForest } from '../../domain/hierarchy/forest';
 import {
   affiliationRejectMessage,
+  destinationCandidateFeatures,
   isLegalNewParent,
   type ParentDecision,
 } from '../../domain/affiliation/index';
@@ -64,6 +65,7 @@ import {
   REPARENT_FLOW,
   REPARENT_TARGET_SOURCE,
   useReparentTool,
+  type ResolveAbsentAggregates,
   type ResolveAnchorTime,
   type ResolveFeatures,
   type ResolveReservedIds,
@@ -117,6 +119,11 @@ export interface ReparentToolControllerProps<S> {
   readonly startProcess: StartAffiliationProcess<S>;
   /** The features effective at the reparent anchor time (live-lookup). */
   readonly resolveFeatures: ResolveFeatures;
+  /**
+   * その年に存在しない集約地物（live-lookup の `absentAggregatesAt`）。渡すと、行き先の候補の木に添え書き付きで出て、
+   * 選んで確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体の検査台）では、候補は存在する地物だけ。
+   */
+  readonly resolveAbsentAggregates?: ResolveAbsentAggregates | undefined;
   /** The anchor time the reparent confirms at (UI 文脈優先). */
   readonly anchorTime: ResolveAnchorTime;
   /**
@@ -218,6 +225,9 @@ export interface ReparentToolControllerProps<S> {
     | undefined;
 }
 
+/** 存在しない集約地物を渡さないホストの、共有の空配列（同一性を保つ）。 */
+const NO_ABSENT_AGGREGATES: readonly Feature[] = [];
+
 const NOOP_COMMITTED = (): void => {
   /* host did not bind a commit handler; nothing to swap */
 };
@@ -228,6 +238,7 @@ export function ReparentToolController<S>(
   const { store, startProcess, resolveFeatures, anchorTime, screenToWorld, featureAtPoint, onConflicts } =
     props;
   const resolveStore = props.resolveStore;
+  const resolveAbsentAggregates = props.resolveAbsentAggregates;
   const resolveReservedIds = props.resolveReservedIds;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
@@ -262,6 +273,7 @@ export function ReparentToolController<S>(
   const reparent = useReparentTool<S>({
     refuseCommit: () => store.getState().refuseEditDuringLoad(),
     resolveFeatures,
+    resolveAbsentAggregates,
     resolveReservedIds,
     anchorTime,
     startProcess,
@@ -402,20 +414,27 @@ export function ReparentToolController<S>(
   // 組み直すと 775 地物 × 8 行ぶんの走査になる（実データでは体感できる遅さになる）。
   // 板が開いているあいだ地物は変わらない（背面の覆いで触れない）ので、開いた時点の
   // 森で足りる。
+  //
+  // 森は **行き先の候補の母集団**（存在する地物と、その年に存在しない集約地物）から組む。確定は、選んだ行き先と
+  // その上の存在しない集約地物だけを足した地物で同じ述語を回し、答えは一致する（`affiliation/candidates.ts` の注記）。
+  const candidateForest = useCallback(
+    () => buildForest(destinationCandidateFeatures(resolveFeatures(), resolveAbsentAggregates?.() ?? [])),
+    [resolveFeatures, resolveAbsentAggregates],
+  );
   const optionsForest = useMemo(
-    () => (optionsChoice === null ? null : buildForest(resolveFeatures())),
-    [optionsChoice, resolveFeatures],
+    () => (optionsChoice === null ? null : candidateForest()),
+    [optionsChoice, candidateForest],
   );
   const eligibility = useCallback(
     (candidateId: FeatureId): string | null => {
-      const forest = optionsForest ?? buildForest(resolveFeatures());
+      const forest = optionsForest ?? candidateForest();
       for (const leafId of reparent.plan.leafIds) {
         const verdict = isLegalNewParent(forest, leafId, candidateId);
         if (!verdict.ok) return affiliationRejectMessage(verdict.reason);
       }
       return null;
     },
-    [optionsForest, resolveFeatures, reparent.plan],
+    [optionsForest, candidateForest, reparent.plan],
   );
 
   const confirmFromDialog = useCallback(
@@ -787,6 +806,7 @@ export function ReparentToolController<S>(
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
           features={resolveFeatures()}
+          absentAggregates={resolveAbsentAggregates?.() ?? NO_ABSENT_AGGREGATES}
           plan={reparent.plan}
           initialChoice={optionsChoice}
           initialParentId={reparent.newParentId}

@@ -20,8 +20,8 @@
 //
 // 下位領域列挙・循環判定は U08 (forest) の循環安全走査を経由し再実装しない。
 
-import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf } from '../feature';
-import { descendantIds, type Forest } from '../hierarchy/forest';
+import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, withAggregateChildIds, type Feature } from '../feature';
+import { buildForest, descendantIds, directChildIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
 
 /** 機械可読な拒否種別 (受け入れ基準 3: テスト可能なフィールド)。 */
@@ -125,6 +125,69 @@ export function isLegalNewParent(
   }
 
   return LEGAL;
+}
+
+// --- その年に存在しない集約地物を行き先にする（問 2 の段 Q2-11a） -------------------
+//
+// 記録はあるが下位領域が居なくて存在しない集約地物（`hierarchy/existence.ts` の `absentAggregates`）は、地図・一覧に
+// 出ないが、行き先の候補には出す（所有者の答え 2026-12-11）。選んで確定すると下位領域を得るので、その年から存在する。
+// 所属変更と合体（結合）が、下の 2 本を同じように使う。
+//   - 候補の母集団（{@link destinationCandidateFeatures}）: 存在しない集約地物を全部足す。候補の木・一覧と、候補として
+//     選べるかの判定（{@link isLegalNewParent}）の森に使う。
+//   - 確定と押す前の予告が読む地物（{@link featuresWithDestination}）: 選んだ行き先と、その上の存在しない集約地物だけを
+//     足す。提案（`proposal.ts`・`merge/proposal.ts`）は、渡した地物のうち下位領域の無い集約地物を「自動で消える」と数えて
+//     記録を切る（`emptied-parents.ts` の `aggregatesEmptiedByMove`）。全部足すと、選んでいない存在しない集約地物の記録まで
+//     切り、予告もそう言う。行き先だけを足すと、行き先の上の存在しない集約地物が森に居ないので、その上の存在する上位領域が
+//     「下位領域を全て失う」と数えられ、対象の下に居る行き先（輪になる）も見逃す。
+// どちらの森でも、行き先から上へたどる道は同じ（存在する地物の上位領域が、存在しない集約地物であることは無い。下位領域が
+// 存在すれば、その集約地物も存在する）ので、{@link isLegalNewParent} の答えは一致する。
+
+/**
+ * 行き先の候補の母集団: その年に存在する地物 `existing` の後ろに、存在しない集約地物 `absent` を並べる。
+ */
+export function destinationCandidateFeatures(
+  existing: readonly Feature[],
+  absent: readonly Feature[],
+): readonly Feature[] {
+  return absent.length === 0 ? existing : [...existing, ...absent];
+}
+
+/**
+ * 確定と押す前の予告が読む、その年の地物: 存在する地物 `existing` に、行き先 `destinationId`（下位領域を得る既にある
+ * 地物。新しく作る上位領域なら、その置き場）と、そこから記録の所属を上へたどって当たる存在しない集約地物を足す
+ * （`absent` の並びの順）。行き先が存在する地物・最上位（undefined）なら `existing` をそのまま返す。
+ *
+ * 行き先より上の存在しない集約地物は、子の並びの写し（`childIds`）を、返す地物の中に居る下位領域だけにして足す。
+ * この確定でその下位領域は変わらないが、提案は、渡した地物の森と子の並びの写しが違う集約地物を全部書き直す
+ * （`proposal.ts` の `syncAggregateChildIds`）。選んでいない存在しない集約地物を写しに持ったまま渡すと、提案がそれを
+ * 写しから落として記録へ書き、子の並びの食い違いになる。写しを先に森へ合わせておけば、提案は書き直さず、記録の写しは
+ * 元のまま残る。行き先そのものは下位領域を得て書き直され、確定が全部の年の子の並びを実際の所属から揃え直すので、
+ * 記録の写しのまま足す。
+ */
+export function featuresWithDestination(
+  existing: readonly Feature[],
+  absent: readonly Feature[],
+  destinationId: FeatureId | undefined,
+): readonly Feature[] {
+  if (destinationId === undefined || absent.length === 0) return existing;
+  const absentById = new Map<FeatureId, Feature>(absent.map((f) => [f.id, f] as const));
+  // 所属が輪になった壊れた記録でも止まるように、たどった id を覚える（教訓 5.28）。
+  const chain = new Set<FeatureId>();
+  for (let id: FeatureId | undefined = destinationId; id !== undefined && !chain.has(id); ) {
+    const feature = absentById.get(id);
+    if (feature === undefined) break;
+    chain.add(id);
+    id = feature.parentId;
+  }
+  if (chain.size === 0) return existing;
+  const features = [...existing, ...absent.filter((f) => chain.has(f.id))];
+  const forest = buildForest(features);
+  return features.map((f) => {
+    if (f.kind !== FEATURE_KIND.Aggregate || f.id === destinationId || !chain.has(f.id)) return f;
+    const inForest = directChildIds(forest, f.id);
+    const same = inForest.length === f.childIds.length && inForest.every((id, i) => id === f.childIds[i]);
+    return same ? f : withAggregateChildIds(f, inForest);
+  });
 }
 
 /** 許可候補一覧の 1 件: 候補 ID とその表示名 (UI ピッカー用)。 */

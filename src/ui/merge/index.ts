@@ -13,6 +13,7 @@ export {
   type UseMergeToolState,
   type UseMergeToolActions,
   type UseMergeToolOptions,
+  type ResolveAbsentAggregates,
   type ResolveFeatures,
   type ResolveVertexStore,
   type ResolveAnchorTime,

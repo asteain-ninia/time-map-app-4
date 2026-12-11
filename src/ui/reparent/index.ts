@@ -17,6 +17,7 @@ export {
   type UseReparentToolActions,
   type UseReparentToolOptions,
   type ResolveFeatures,
+  type ResolveAbsentAggregates,
   type ResolveAnchorTime,
   type ResolveVertexStore,
   type ResolveReservedIds,

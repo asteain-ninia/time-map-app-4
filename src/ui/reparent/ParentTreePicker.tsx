@@ -35,8 +35,13 @@ export const PARENT_TREE_VISIBLE_ROWS = 8;
 export const PARENT_TREE_VIEWPORT_HEIGHT = PARENT_TREE_VISIBLE_ROWS * LEDGER_ROW_HEIGHT;
 
 export interface ParentTreePickerProps {
-  /** その年に効いている地物の全件（候補の母集団）。 */
+  /**
+   * 候補の母集団: その年に存在する地物と、その年に存在しない集約地物（`affiliation/candidates.ts` の
+   * `destinationCandidateFeatures`）。
+   */
   readonly features: readonly Feature[];
+  /** `features` のうち、その年に存在しない集約地物。行に「この年は存在しない」の添え書きを付ける。 */
+  readonly absentIds: ReadonlySet<FeatureId>;
   /**
    * 候補として選べるか。**null なら選べる／文字列なら断りの理由**（画面に出す）。
    * 判定そのものはドメインの `isLegalNewParent` を呼び出し側が回す（教訓 5.26: 候補の
@@ -56,7 +61,7 @@ export interface ParentTreePickerProps {
 const NO_IDS: ReadonlySet<FeatureId> = new Set();
 
 export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
-  const { features, eligibility, value, onChange, testIdPrefix, label } = props;
+  const { features, absentIds, eligibility, value, onChange, testIdPrefix, label } = props;
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<ReadonlySet<FeatureId>>(NO_IDS);
   const [collapsed, setCollapsed] = useState<ReadonlySet<FeatureId>>(NO_IDS);
@@ -191,6 +196,14 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
                       )}
                       {row.kindLabel !== '' && (
                         <span className="parent-tree__kind">{row.kindLabel}</span>
+                      )}
+                      {absentIds.has(row.featureId) && (
+                        <span
+                          className="parent-tree__absent"
+                          data-testid={`${testIdPrefix}-absent-${row.featureId}`}
+                        >
+                          {REPARENT_STRINGS.absentDestinationNote}
+                        </span>
                       )}
                     </button>
                   </div>
