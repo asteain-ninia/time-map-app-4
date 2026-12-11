@@ -14,6 +14,14 @@
 //       none (declared-kind vs payload). [Schema makes the worst form
 //       unrepresentable; this catches a leaf with an EMPTY shape, which is a
 //       shapeless 末端地物 — FR violation.]
+//
+// **年ごとの検査は、その年に存在する地物の断面で見る**（問 2 の段 Q2-3。所有者の答え 2026-12-11「自動の消滅は
+// 記録せず、表示のたびに読み取る」と問 19「確定・保存の前・開くときで同じ判定」）。断面は
+// `hierarchy/existence.ts` の `existingSlice` で、地図・確定と同じ 1 本。下位領域が 1 つも存在しない年の集約地物と、
+// 上位領域の記録がその年に集約地物として無い直轄領は、その年の世界に居ないだけで、食い違いではない。言うのは
+// **どの年にも存在しない記録**だけで、年を持たない 1 行にする（{@link neverExistingRecords}）。記録そのものの写しを
+// 突き合わせる 2 つ（下位領域の一覧と所属の食い違い・下位領域を持つ末端地物）は、記録の断面で見る（その年に存在しない
+// 下位領域も、記録は下位領域として一覧に載る）。
 //   (d) TerminalExclusion      — two 末端地物 overlap with positive area at the
 //       same time (delegated to U10 detectTerminalOverlaps; aggregates excluded,
 //       教訓5.25).
@@ -36,26 +44,32 @@
 //
 // Pure & framework-free.
 
-import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../feature';
 import { assertNever } from '../assert-never';
-import type { AnchorSnapshot } from '../anchor';
 import type { Calendar } from '../time/calendar';
 import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
+import {
+  existenceIndexOf,
+  existenceIntervals,
+  existingSlice,
+  recordedSliceAt,
+  type Slice,
+  type SliceEntry,
+} from '../hierarchy/existence';
 import { buildForest, directChildIds, type Forest } from '../hierarchy/forest';
 import { resolveOwnLeafArea, type ShapeResolution } from '../hierarchy/resolve-shape';
-import { validateHierarchy } from '../hierarchy/validate';
+import { checkChildParentAgreement, HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
 import { createTerminalShapeCache, extractTerminalShapes, type TerminalShapeCache } from '../spatial/terminals';
 import { detectTerminalOverlaps, type OverlapPair } from '../spatial/overlap';
 import type { GeoMultiPolygon } from '../geometry/types';
-import { validateSeries, type AnchorEntry } from '../anchor-series';
+import { validateSeries } from '../anchor-series';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import type { FeatureId, VertexId } from '../ids';
 import { idToString } from '../ids';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
-import { resolveAt } from '../anchor-series';
 import { guestIdsOf } from '../affiliation/own-series';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from './consistency-seams';
@@ -222,67 +236,58 @@ function detectMissingVertices(scopes: readonly SnapshotScope[], atTime: TimePoi
 // --- (b) tree topology (delegated to U08) -----------------------------------
 
 /**
- * **上位領域がその年に存在しない直轄領**の `detail`（B191 の計画の D7・注 4）。直轄領は上位領域の土地の残りなので、
- * 上位領域が存在しない年には存在しない。修復の画面の文（`ui/file-ops/repair-flow.ts`）と修復の選択肢
- * （`repair.ts`）が同じ値で引く。
+ * その年の 2 つの断面。`existing` は存在する地物の断面（`hierarchy/existence.ts` の決まり）、`recorded` は記録の断面。
+ * 全部の地物が存在する年は同じもの（`existing === recorded`）。
  */
-export const HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT = 'direct-domain-parent-absent';
+interface YearSlices {
+  readonly existing: Slice;
+  readonly recorded: Slice;
+}
+
+/** その年の 2 つの断面を組む（読み込みの検査と保存の前の確認が通る 1 本）。 */
+function slicesAt(histories: readonly FeatureHistory[], atTime: TimePoint, calendar: Calendar): YearSlices {
+  const recorded = recordedSliceAt(histories, atTime, calendar);
+  return { existing: existingSlice(recorded), recorded };
+}
 
 /**
- * (b) の階層の検査。年の断面に居ない上位領域を指す記録は、**読む側でその年は最上位と読む**ので食い違いと言わない
- * （B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む」。読み方は
- * `hierarchy/effective-parent.ts`）。言うのは次の 2 つだけ。
- * - 指す上位領域が**どの年にも存在しない**（`everPresent` に無い）: 本当に壊れた参照（`dangling-parent`）。判定は
- *   断面の検査（`hierarchy/validate.ts` の `checkDanglingParents`）に `everPresent` を渡して行う。所属変更の確定の前の
- *   検査と削除の判定も同じ 1 本を通る（教訓 §5.44）。
- * - 上位領域がその年に存在しない、印のある直轄領: {@link HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT}（読み込みの検査
- *   だけが言う。直轄領は上位領域の土地の残りなので、上位領域が存在しない年には存在しない）。
+ * (b) の階層の検査。その年に存在する地物の断面で見る。年の断面に居ない上位領域を指す記録は、**読む側でその年は
+ * 最上位と読む**ので食い違いと言わない（B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と
+ * 読む」。読み方は `hierarchy/effective-parent.ts`）。指す上位領域が**どの年にも存在しない**（`everPresent` に無い）
+ * 記録は、本当に壊れた参照（`dangling-parent`）として言う。判定は断面の検査（`hierarchy/validate.ts` の
+ * `checkDanglingParents`）に `everPresent` を渡して行う。所属変更の確定の前の検査と削除の判定も同じ 1 本を通る
+ * （教訓 §5.44）。
+ *
+ * 下位領域の一覧と所属の食い違い（`child-parent-mismatch`）だけは記録の断面で見る。一覧は記録の写しで、その年に
+ * 存在しない下位領域（下位領域の居ない年の州など）も、所属の記録があれば一覧に載るのが正しい。
  */
 function detectTreeTopology(
-  features: readonly Feature[],
+  slices: YearSlices,
   atTime: TimePoint,
   everPresent: ReadonlySet<FeatureId>,
 ): Inconsistency[] {
+  const { existing, recorded } = slices;
+  const features = existing.features;
   const result = validateHierarchy(features, { flagEmptyAggregates: false, presentInSomeYear: everPresent });
+  const violations =
+    existing === recorded
+      ? result.violations
+      : [
+          ...result.violations.filter((v) => v.kind !== HIERARCHY_VIOLATION.ChildParentMismatch),
+          ...checkChildParentAgreement(buildForest(recorded.features)),
+        ];
   const out: Inconsistency[] = [];
-  for (const v of result.violations) {
+  for (const v of violations) {
     // 形の検査（下位領域の居ない集約地物・形の解決）は、頂点表も flagEmptyAggregates も渡さないので出ない。
     out.push({
       kind: INCONSISTENCY.TreeTopology,
       featureIds: v.featureIds,
-      featureNames: namesOf(features, v.featureIds),
+      featureNames: namesOf(recorded.features, v.featureIds),
       atTime,
       detail: v.kind,
     });
   }
-  out.push(...detectDirectDomainsParentAbsent(features, atTime, everPresent));
   out.push(...detectPointLineParents(features, atTime));
-  return out;
-}
-
-/**
- * 上位領域がその年の断面に居ない（どこかの年には存在する）、印のある直轄領。どの年にも存在しない上位領域を指す
- * 直轄領は `dangling-parent` として先に言うので、ここでは言わない。
- */
-function detectDirectDomainsParentAbsent(
-  features: readonly Feature[],
-  atTime: TimePoint,
-  everPresent: ReadonlySet<FeatureId>,
-): Inconsistency[] {
-  let present: Set<FeatureId> | undefined;
-  const out: Inconsistency[] = [];
-  for (const f of features) {
-    if (!isDirectDomainLeaf(f) || f.parentId === undefined || !everPresent.has(f.parentId)) continue;
-    present ??= new Set(features.map((x) => x.id));
-    if (present.has(f.parentId)) continue;
-    out.push({
-      kind: INCONSISTENCY.TreeTopology,
-      featureIds: [f.id],
-      featureNames: namesOf(features, [f.id]),
-      atTime,
-      detail: HIERARCHY_DETAIL_DIRECT_DOMAIN_PARENT_ABSENT,
-    });
-  }
   return out;
 }
 
@@ -329,46 +334,129 @@ function detectPointLineParents(features: readonly Feature[], atTime: TimePoint)
  */
 export const SHAPE_DETAIL_LEAF_WITH_CHILDREN = 'leaf-with-children';
 
-function detectShapePreservation(features: readonly Feature[], atTime: TimePoint): Inconsistency[] {
-  const forest = buildForest(features);
+/**
+ * 形の役割の検査。形の無い末端地物は、その年に存在する地物だけで見る。下位領域を持つ末端地物は記録の断面で見る
+ * （上位領域の記録が末端地物の年の直轄領は存在しないが、その記録が上位領域を指していること自体が、上位領域が
+ * 下位領域を持つ末端地物である印。仮決定 31 と B252・B253 の形。直し方の「分け残しを作る」もこの行に付く）。
+ * 下位領域の居ない集約地物はその年に存在しないので、ここでは言わない（どの年にも存在しないものだけを
+ * {@link neverExistingRecords} が言う）。
+ */
+function detectShapePreservation(slices: YearSlices, atTime: TimePoint): Inconsistency[] {
+  const { existing, recorded } = slices;
+  const forest = buildForest(recorded.features);
+  const exists = existing === recorded ? undefined : new Set<Feature>(existing.features);
   const out: Inconsistency[] = [];
-  for (const feature of features) {
-    const hasChildren = directChildIds(forest, feature.id).length > 0;
+  for (const feature of recorded.features) {
+    if (feature.kind !== FEATURE_KIND.Leaf) continue;
     // A leaf with NO rings is a shapeless 末端地物 (形状保持規則違反). The schema
     // forbids an aggregate carrying a `shape` field and a leaf lacking the field,
     // so the残る runtime violation is an EMPTY leaf shape.
-    if (feature.kind === 'leaf' && feature.shape.rings.length === 0) {
+    if (feature.shape.rings.length === 0 && (exists === undefined || exists.has(feature))) {
       out.push({
         kind: INCONSISTENCY.ShapePreservation,
         featureIds: [feature.id],
-        featureNames: namesOf(features, [feature.id]),
+        featureNames: namesOf(recorded.features, [feature.id]),
         atTime,
         detail: 'leaf-empty-shape',
       });
     }
-    // A feature DECLARED aggregate but with no children, or a leaf that has
-    // acquired children (declared-kind vs result-state divergence), is a
-    // shape-role violation.
-    if (feature.kind === 'aggregate' && !hasChildren) {
+    // A leaf that has acquired children (declared-kind vs result-state divergence)
+    // is a shape-role violation.
+    if (directChildIds(forest, feature.id).length > 0) {
       out.push({
         kind: INCONSISTENCY.ShapePreservation,
         featureIds: [feature.id],
-        featureNames: namesOf(features, [feature.id]),
-        atTime,
-        detail: 'aggregate-no-children',
-      });
-    }
-    if (feature.kind === 'leaf' && hasChildren) {
-      out.push({
-        kind: INCONSISTENCY.ShapePreservation,
-        featureIds: [feature.id],
-        featureNames: namesOf(features, [feature.id]),
+        featureNames: namesOf(recorded.features, [feature.id]),
         atTime,
         detail: SHAPE_DETAIL_LEAF_WITH_CHILDREN,
       });
     }
   }
   return out;
+}
+
+// --- どの年にも存在しない記録 -------------------------------------------------
+
+/**
+ * どの年にも存在しない記録の `detail`。修復の画面の文（`ui/file-ops/repair-flow.ts`）・修復の選択肢（`repair.ts`）・
+ * 保存の前の確認（`pre-save.ts`）が同じ値で引く。
+ * - `Aggregate`: どの年にも下位領域を持たない集約地物（種類は形の役割の違反）。
+ * - `DirectDomain`: 上位領域の記録が集約地物としてある年に、記録が 1 つも無い直轄領（種類は階層の食い違い。
+ *   上位領域がその年に末端地物の記録しか持たない形（仮決定 31）と、上位領域の記録が始まる前にだけ記録がある形）。
+ */
+export const NEVER_EXISTS_DETAIL = {
+  Aggregate: 'aggregate-never-exists',
+  DirectDomain: 'direct-domain-never-exists',
+} as const;
+
+/** どの年にも存在しない記録 1 件。 */
+export interface NeverExistingRecord {
+  readonly featureId: FeatureId;
+  /** どの形か。直轄領が、どの年にも存在しない上位領域を指すときは `dangling-parent`（保存の前の確認は止める）。 */
+  readonly detail:
+    | (typeof NEVER_EXISTS_DETAIL)[keyof typeof NEVER_EXISTS_DETAIL]
+    | typeof HIERARCHY_VIOLATION.DanglingParent;
+  /** 直轄領なら、記録が指す上位領域（最初の記録のもの）。 */
+  readonly parentId?: FeatureId;
+}
+
+/**
+ * どの年にも存在しない記録（問 2 の段 Q2-3。年ごとの「下位領域の無い集約地物」「上位領域が存在しない年の直轄領」の
+ * 後継）を、地物ごとに 1 件ずつ返す。存在の決まりは `hierarchy/existence.ts` の `existenceIntervals`（地図と同じ
+ * 1 本）。並びは系列の並びと錨の並びで、最初に記録が現れた順。
+ *
+ * 印のある直轄領が、どの年にも存在しない上位領域を指す記録を持つなら、存在するかどうかを問わず `dangling-parent`
+ * として返す（その年の断面からは直轄領ごと落ちるので、年ごとの検査はこの壊れた参照を見ない。保存の前の確認は記録で
+ * 見て止めるので、ここで同じものを言う）。読み込みの検査と保存の前の確認が同じ 1 本を通る。純粋。
+ */
+export function neverExistingRecords(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+  everPresent: ReadonlySet<FeatureId> = featureIdsInAnyAnchor(histories),
+): NeverExistingRecord[] {
+  const index = existenceIndexOf(histories, calendar);
+  const out: NeverExistingRecord[] = [];
+  for (const [featureId, spans] of index.spansOf) {
+    const isAggregate = spans.some((s) => s.kind === FEATURE_KIND.Aggregate);
+    const parentId = spans.find((s) => s.directDomainOf !== undefined)?.directDomainOf;
+    if (!isAggregate && parentId === undefined) continue;
+    if (spans.some((s) => s.directDomainOf !== undefined && !everPresent.has(s.directDomainOf))) {
+      out.push({ featureId, detail: HIERARCHY_VIOLATION.DanglingParent });
+      continue;
+    }
+    if (existenceIntervals(index, featureId).length > 0) continue;
+    out.push(
+      isAggregate || parentId === undefined
+        ? { featureId, detail: NEVER_EXISTS_DETAIL.Aggregate }
+        : { featureId, detail: NEVER_EXISTS_DETAIL.DirectDomain, parentId },
+    );
+  }
+  return out;
+}
+
+/** 地物 `id` の名前（最初に見つかった記録のもの）。 */
+function recordedNameOf(histories: readonly FeatureHistory[], id: FeatureId): string {
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      const f = e.anchor.snapshot.features.find((x) => x.id === id);
+      if (f !== undefined) return f.attributes.name;
+    }
+  }
+  return idToString(id);
+}
+
+/** {@link neverExistingRecords} を報告の行にする（年を持たない）。 */
+function detectNeverExisting(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+  everPresent: ReadonlySet<FeatureId>,
+): Inconsistency[] {
+  return neverExistingRecords(histories, calendar, everPresent).map((r) => ({
+    kind: r.detail === NEVER_EXISTS_DETAIL.Aggregate ? INCONSISTENCY.ShapePreservation : INCONSISTENCY.TreeTopology,
+    featureIds: [r.featureId],
+    featureNames: [recordedNameOf(histories, r.featureId)],
+    detail: r.detail,
+  }));
 }
 
 // --- ring-hierarchy validity per leaf (delegated to U07) --------------------
@@ -660,8 +748,11 @@ interface SliceGeometry {
  * ので、この単位は純粋関数のままである (同じ入力なら同じ報告を返す)。
  */
 interface SweepMemo {
-  /** 錨 → 形の番号。同じ錨が何本の断面から参照されても鍵は 1 度しか作らない。 */
-  readonly shapeIdOfEntry: Map<AnchorEntry, number>;
+  /**
+   * 断面の 1 件の地物の並び → 形の番号。存在する地物の断面は、錨の地物を全部出す錨では錨の地物の並びそのものを
+   * 持つので、同じ錨が何本の断面から参照されても鍵は 1 度しか作らない（地物を絞った錨は毎回作り直す）。
+   */
+  readonly shapeIdOfEntry: Map<readonly Feature[], number>;
   /** 形の鍵 → 形の番号。別の錨でも形が同じなら同じ番号になる (改名だけの錨がここで合流する)。 */
   readonly shapeIdOfKey: Map<string, number>;
   /** 断面の形の並び → 幾何の検査結果。 */
@@ -697,12 +788,13 @@ function keyNumber(value: number): string {
 }
 
 /**
- * 錨のスナップショットの「形」を写した鍵。上のコメントの通り、幾何の検査が読む値
- * だけを、地物の並び順・頂点表の並び順のまま並べる。
+ * 断面の 1 件（錨のうち、その年に存在する地物と錨の頂点表）の「形」を写した鍵。上のコメントの通り、幾何の検査が
+ * 読む値だけを、地物の並び順・頂点表の並び順のまま並べる。存在しない地物は鍵を作る前に断面から落ちているので、
+ * 鍵が同じ断面は、検査に渡す地物と頂点も同じ。
  */
-function shapeKeyOf(snapshot: AnchorSnapshot): string {
+function shapeKeyOf(entry: SliceEntry): string {
   const parts: string[] = [];
-  for (const feature of snapshot.features) {
+  for (const feature of entry.features) {
     parts.push(
       keyText(feature.id),
       feature.kind,
@@ -737,26 +829,26 @@ function shapeKeyOf(snapshot: AnchorSnapshot): string {
     }
   }
   parts.push('#');
-  for (const vertex of snapshot.vertices.byId.values()) {
+  for (const vertex of entry.vertices.byId.values()) {
     parts.push(keyText(vertex.id), keyNumber(vertex.coordinate.lon), keyNumber(vertex.coordinate.lat));
   }
   return parts.join(' ');
 }
 
 /**
- * 錨 1 個ぶんの「形の番号」。同じ錨なら 2 度目からは鍵を作らず、形が同じ別の錨
+ * 断面の 1 件ぶんの「形の番号」。同じ錨なら 2 度目からは鍵を作らず、形が同じ別の錨
  * (属性だけ変えた錨) は同じ番号に合流する。
  */
-function shapeIdOf(entry: AnchorEntry, memo: SweepMemo): number {
-  const known = memo.shapeIdOfEntry.get(entry);
+function shapeIdOf(entry: SliceEntry, memo: SweepMemo): number {
+  const known = memo.shapeIdOfEntry.get(entry.features);
   if (known !== undefined) return known;
-  const key = shapeKeyOf(entry.anchor.snapshot);
+  const key = shapeKeyOf(entry);
   let id = memo.shapeIdOfKey.get(key);
   if (id === undefined) {
     id = memo.shapeIdOfKey.size;
     memo.shapeIdOfKey.set(key, id);
   }
-  memo.shapeIdOfEntry.set(entry, id);
+  memo.shapeIdOfEntry.set(entry.features, id);
   return id;
 }
 
@@ -1017,8 +1109,9 @@ export function distinctAnchorTimes(
 
 /**
  * Run all snapshot-scoped checks for the combined state at one time slice. The
- * combined state is the union of every feature effective at `atTime` (resolved
- * via U09) using that feature's effective anchor snapshot.
+ * combined state is the union of every feature that EXISTS at `atTime`
+ * (`hierarchy/existence.ts`), with the vertices of the anchors those features
+ * sit in — the same slice the map draws and the commits check (問 19).
  */
 function checkTimeSlice(
   histories: readonly FeatureHistory[],
@@ -1027,7 +1120,8 @@ function checkTimeSlice(
   memo: SweepMemo | undefined,
   everPresent: ReadonlySet<FeatureId>,
 ): Inconsistency[] {
-  const features: Feature[] = [];
+  const slices = slicesAt(histories, atTime, calendar);
+  const { entries, features } = slices.existing;
   const allVertices: Vertex[] = [];
   // Keep each effective history's vertices SEPARATE (as well as the concatenated list) so a
   // same-id coordinate disagreement between two histories can be detected BEFORE the concat
@@ -1041,16 +1135,12 @@ function checkTimeSlice(
   // この断面に効いている錨たちの「形の番号」を、履歴の並び順のまま並べたもの。並び順
   // まで同じなら、連結した頂点表 (同じ id は後勝ち) も地物の並びもそっくり同じになる。
   const shapeIds: number[] = [];
-  for (const h of histories) {
-    const res = resolveAt(h.series, atTime, calendar);
-    if (res.kind !== 'present') continue;
-    const snap = res.entry.anchor.snapshot;
-    for (const f of snap.features) features.push(f);
-    const hVertices = [...snap.vertices.byId.values()];
+  for (const entry of entries) {
+    const hVertices = [...entry.vertices.byId.values()];
     for (const v of hVertices) allVertices.push(v);
-    perHistory.push({ featureId: h.featureId, vertices: hVertices });
-    scopes.push({ features: snap.features, vertices: snap.vertices });
-    if (memo !== undefined) shapeIds.push(shapeIdOf(res.entry, memo));
+    perHistory.push({ featureId: entry.ownerId, vertices: hVertices });
+    scopes.push({ features: entry.features, vertices: entry.vertices });
+    if (memo !== undefined) shapeIds.push(shapeIdOf(entry, memo));
   }
   const vertices: VertexStore = createVertexStore(allVertices);
 
@@ -1061,8 +1151,8 @@ function checkTimeSlice(
 
   return [
     ...detectMissingVertices(scopes, atTime),
-    ...detectTreeTopology(features, atTime, everPresent),
-    ...detectShapePreservation(features, atTime),
+    ...detectTreeTopology(slices, atTime, everPresent),
+    ...detectShapePreservation(slices, atTime),
     ...ringHierarchyInconsistenciesFrom(geometry.ringViolations, features, atTime),
     ...terminalExclusionsFrom(geometry.overlaps, features, atTime),
     ...anchorSpatialOverlapsFrom(geometry.overlaps, features, atTime),
@@ -1071,12 +1161,11 @@ function checkTimeSlice(
 }
 
 /**
- * 階層（ツリー）と形の役割（集約地物に子が居るか）の検査だけを、読み込みの検査と
- * **同じ時刻の切り方**（`distinctAnchorTimes`）・**同じ合わせ方**（各系列のその時刻に効いて
- * いる錨の地物を並べる）・**同じ判定**（`detectTreeTopology`・`detectShapePreservation`）で
- * 回す。保存の直前の検査（`pre-save.ts`）が「その錨の区間で親が居るか」「その年に集約地物の
- * 子が居るか」を読み込みと食い違わずに見るための口（増分 7 の手直し 2 回目 / GPT #4・B67）。
- * 形の検査（重なり）は重いので回さない。純粋。
+ * 階層（ツリー）と形の役割の検査だけを、読み込みの検査と**同じ時刻の切り方**（`distinctAnchorTimes`）・
+ * **同じ断面**（その年に存在する地物。{@link slicesAt}）・**同じ判定**（`detectTreeTopology`・
+ * `detectShapePreservation`）で回す。保存の直前の検査（`pre-save.ts`）が「その錨の区間で親が居るか」を読み込みと
+ * 食い違わずに見るための口（増分 7 の手直し 2 回目 / GPT #4・B67）。形の検査（重なり）は重いので回さない。
+ * どの年にも存在しない記録は年ごとの検査ではないので、ここには入らない（{@link neverExistingRecords}）。純粋。
  */
 export function checkHierarchyOverTime(
   histories: readonly FeatureHistory[],
@@ -1085,14 +1174,9 @@ export function checkHierarchyOverTime(
   const out: Inconsistency[] = [];
   const everPresent = featureIdsInAnyAnchor(histories);
   for (const atTime of distinctAnchorTimes(histories, calendar)) {
-    const features: Feature[] = [];
-    for (const h of histories) {
-      const res = resolveAt(h.series, atTime, calendar);
-      if (res.kind !== 'present') continue;
-      for (const f of res.entry.anchor.snapshot.features) features.push(f);
-    }
-    out.push(...detectTreeTopology(features, atTime, everPresent));
-    out.push(...detectShapePreservation(features, atTime));
+    const slices = slicesAt(histories, atTime, calendar);
+    out.push(...detectTreeTopology(slices, atTime, everPresent));
+    out.push(...detectShapePreservation(slices, atTime));
   }
   return out;
 }
@@ -1220,13 +1304,16 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   // 頂点を共有できない組（線情報と面情報、点情報とほかの地物。年をまたいで 1 組 1 件）。
   inconsistencies.push(...detectForbiddenSharedVertices(project.histories));
 
+  // どの年にも存在しない記録（年を持たない 1 行）。置き場の行の後に並べる（修復のダイアログは置き場の行を先に当てる）。
+  const everPresent = featureIdsInAnyAnchor(project.histories);
+  inconsistencies.push(...detectNeverExisting(project.histories, calendar, everPresent));
+
   // (a)(b)(c)(d)(e)(g): per distinct anchor time-slice over the combined state.
   // 覚え書きはこの呼び出しの中だけで生き、掃引が終われば捨てられる (呼び出しをまたいだ
   // 状態は持たない = 同じ入力なら常に同じ報告)。断面が 1 本しかないなら使い回す相手が
   // いないので、覚え書きを持たない (形の鍵を作るぶんだけ損になる)。
   const times = distinctAnchorTimes(project.histories, calendar);
   const memo = times.length > 1 ? createSweepMemo() : undefined;
-  const everPresent = featureIdsInAnyAnchor(project.histories);
   for (const atTime of times) {
     inconsistencies.push(...checkTimeSlice(project.histories, atTime, calendar, memo, everPresent));
   }

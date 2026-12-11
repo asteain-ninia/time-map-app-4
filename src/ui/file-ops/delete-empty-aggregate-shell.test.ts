@@ -14,6 +14,7 @@ import { deleteFeatureFromHistories } from '../../domain/deletion/bundle';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import type { Feature } from '../../domain/feature';
+import { recordsLeftWithoutExistence } from '../../domain/hierarchy/fixtures-existence';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import {
   PARSE_OUTCOME,
@@ -120,10 +121,14 @@ function step(p: DomainProject, rnd: () => number): { next: DomainProject; label
   return { next: built.command.execute(p).state, label: `${intent.op} ${id} ${year}` };
 }
 
+/**
+ * 子の居ない殻（その年にこの集約地物を指す記録が 1 つも無い、集約地物の記録）。読み込みの検査は、問 2 の段 Q2-3 から
+ * この形を「その年に存在しないだけ」と読んで言わないので、記録を直接見る。
+ */
 function noChildRows(p: DomainProject): Set<string> {
   const out = new Set<string>();
-  for (const i of checkConsistency(p, CAL).inconsistencies) {
-    if (i.detail === 'aggregate-no-children') out.add(`${String(i.featureIds[0])}@${String(i.atTime?.year)}`);
+  for (const r of recordsLeftWithoutExistence(p.histories, CAL)) {
+    if (r.detail === 'aggregate-no-children') out.add(`${r.featureId}@${String(r.year)}`);
   }
   return out;
 }

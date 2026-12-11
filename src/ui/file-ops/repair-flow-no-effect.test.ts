@@ -1,7 +1,7 @@
 // 修復の板の既定（各行の先頭）に、効かない方法を出さない（現状.md B79）。
 //
-//   1. 一度も子を持たない集約地物では「子の居ない年の間だけ無くす」は何もできない。これが先頭だと、
-//      何も触らずに押すと「解消できませんでした」になる。
+//   1. 一度も子を持たない集約地物では、選べるのは「そのまま残す」だけ（年を区切る直し方は問 2 の段 Q2-3 で
+//      無くなった。下位領域の居ない年は、その年に存在しないだけで行にならない）。
 //   2. 1 回目で解消しなかった板が出直すとき、いま効かなかった方法をまた既定にしない
 //      （2 回目も同じ結果になり、読み込みが止まる）。
 //   3. どちらの場合も、捨てる方法を既定に繰り上げない（所有者の裁定「削除以外でデータが勝手に
@@ -15,6 +15,7 @@ import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtur
 import { HIERARCHY_VIOLATION } from '../../domain/hierarchy/validate';
 import {
   INCONSISTENCY,
+  NEVER_EXISTS_DETAIL,
   PARSE_OUTCOME,
   REPAIR_OPTION,
   checkConsistency,
@@ -94,14 +95,14 @@ describe('効かない方法を既定にしない（B79）', () => {
   // 「読み込みから除外」は出さない（所有者の裁定 2026-11-03「読み込みの修復で、下位領域をどの年にも持たない
   // 集約地物の行: 『読み込みから除外』は要らない。選べるのは『そのまま残す』か『末端地物にする』」）。
   // 「末端地物にする」は形の出どころが無いのでまだ無い（docs/現状.md の B151）。
-  it('一度も子を持たない集約地物: 区間の修復も除外も出さず、選べるのは「そのまま残す」だけ（既定）', () => {
+  it('一度も子を持たない集約地物: 除外も出さず、選べるのは「そのまま残す」だけ（既定）', () => {
     expect(optionIdsOf(lonely())).toEqual([[REPAIR_OPTION.KeepEmptyAggregate]]);
   });
 
-  it('板に理由の 1 行が出る', () => {
+  it('外した方法が無いので、理由の 1 行は出ない', () => {
     const p = lonely();
     const rows = buildRepairRows(checkConsistency(p, CAL), { project: p, calendar: CAL });
-    expect(rows[0]!.note).toBeTruthy();
+    expect(rows[0]!.note).toBeUndefined();
   });
 
   it('何も触らずに押すと読み込める。記録は消えない。保存して開き直すと同じ行を聞かれるだけ', () => {
@@ -113,7 +114,7 @@ describe('効かない方法を既定にしない（B79）', () => {
     expect(applied.project.histories.map((h) => h.featureId)).toEqual([fid('L')]);
     expect(applied.kept).toHaveLength(1);
     const again = checkConsistency(reopen(applied.project), CAL);
-    expect(again.inconsistencies.map((i) => i.detail)).toEqual(['aggregate-no-children']);
+    expect(again.inconsistencies.map((i) => i.detail)).toEqual([NEVER_EXISTS_DETAIL.Aggregate]);
   });
 
   it('何も触らずに押すと「そのまま残す」で読み込む。除外は板の行に無い', () => {
@@ -123,7 +124,7 @@ describe('効かない方法を既定にしない（B79）', () => {
     expect(defaultRepairChoices(rows).get(0)).toBe(REPAIR_OPTION.KeepEmptyAggregate);
   });
 
-  it('子の居た年があるが、ほかの地物の歴史の錨の中にだけ書かれた集約地物の行では、除外は最後に残る（揃っていないファイル。裁定の外）', () => {
+  it('子の居た年がある集約地物の、子の居ない年は行にならない（ほかの地物の歴史の錨の中にだけ書かれた揃っていないファイルでも）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'R');
     const p = project([
       {
@@ -136,14 +137,10 @@ describe('効かない方法を既定にしない（B79）', () => {
         },
       },
     ]);
-    const row = optionIdsOf(p).find((ids) => ids.includes(REPAIR_OPTION.KeepEmptyAggregate));
-    expect(row?.[0]).toBe(REPAIR_OPTION.KeepEmptyAggregate);
-    // 除外は外さず、最後に残る（どの年にも下位領域の無い行だけが裁定の対象）。直す前から同じ動きで、
-    // 外しすぎないことを見る見張り。
-    expect(row?.at(-1)).toBe(REPAIR_OPTION.DropShapeRoleFeature);
+    expect(optionIdsOf(p).some((ids) => ids.includes(REPAIR_OPTION.KeepEmptyAggregate))).toBe(false);
   });
 
-  it('子の居た年がある集約地物では、区間の修復が先頭のまま（効くものは動かさない）', () => {
+  it('自分の歴史の錨を持つ集約地物の、子の居ない年も行にならない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const old = project([
       {
@@ -160,8 +157,7 @@ describe('効かない方法を既定にしない（B79）', () => {
         series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400) }] },
       },
     ]);
-    const row = optionIdsOf(old).find((ids) => ids.includes(REPAIR_OPTION.RemoveEmptyAggregateIntervals));
-    expect(row?.[0]).toBe(REPAIR_OPTION.RemoveEmptyAggregateIntervals);
+    expect(optionIdsOf(old)).toEqual([]);
   });
 
   it('どの年にも存在しない親の行: 全部の年で外す方法が先頭（期間で外す方法は無い。B191 の段階 2）', () => {
@@ -240,7 +236,7 @@ describe('出直した板で、いま効かなかった方法を既定にしな�
       seen.push(args);
       // 1 回目は（板には出ない）効かない方法を押した形。2 回目はやめる。
       return Promise.resolve(
-        seen.length === 1 ? new Map([[0, REPAIR_OPTION.RemoveEmptyAggregateIntervals]]) : null,
+        seen.length === 1 ? new Map([[0, REPAIR_OPTION.DropShapeRoleFeature]]) : null,
       );
     });
     const ports = {
@@ -257,6 +253,6 @@ describe('出直した板で、いま効かなかった方法を既定にしな�
     await dropLoadCommand(ports, 'x.gimoza');
     expect(promptRepair).toHaveBeenCalledTimes(2);
     const tried = seen[1]![3] as readonly { readonly optionId: string }[];
-    expect(tried.map((t) => t.optionId)).toEqual([REPAIR_OPTION.RemoveEmptyAggregateIntervals]);
+    expect(tried.map((t) => t.optionId)).toEqual([REPAIR_OPTION.DropShapeRoleFeature]);
   });
 });
