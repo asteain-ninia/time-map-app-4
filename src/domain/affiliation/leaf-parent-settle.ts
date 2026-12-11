@@ -61,7 +61,12 @@ import {
 
 /** {@link settleLeafParentsAfterIntervalEdit} の結果。 */
 export type LeafParentSettleResult =
-  | { readonly ok: true; readonly histories: readonly FeatureHistory[] }
+  | {
+      readonly ok: true;
+      readonly histories: readonly FeatureHistory[];
+      /** 作り替えた区間の同じ中身の歴史の錨をまとめる前の記録（{@link absorbSettledRepeats} の前）。 */
+      readonly beforeMerge: readonly FeatureHistory[];
+    }
   | { readonly ok: false; readonly reason: { readonly code: 'startChangesNothing'; readonly at: TimePoint } }
   | {
       readonly ok: false;
@@ -300,12 +305,12 @@ export function settleLeafParentsAfterIntervalEdit(
   avoidIds?: ReadonlySet<string>,
 ): LeafParentSettleResult {
   const changed = changedHistories(before, after);
-  if (changed.length === 0) return { ok: true, histories: after };
+  if (changed.length === 0) return { ok: true, histories: after, beforeMerge: after };
   const candidates = candidateParents(changed);
-  if (candidates.size === 0) return { ok: true, histories: after };
+  if (candidates.size === 0) return { ok: true, histories: after, beforeMerge: after };
   const was = leafWithChildrenIntervals(before, candidates, calendar);
   const fresh = newlyLeafWithChildren(was, after, candidates, calendar);
-  if (fresh.size === 0) return { ok: true, histories: after };
+  if (fresh.size === 0) return { ok: true, histories: after, beforeMerge: after };
 
   let histories = after;
   for (const [parentId, within] of fresh) {
@@ -361,7 +366,7 @@ export function settleLeafParentsAfterIntervalEdit(
       },
     };
   }
-  return { ok: true, histories: absorbSettledRepeats(before, histories, fresh, calendar) };
+  return { ok: true, histories: absorbSettledRepeats(before, histories, fresh, calendar), beforeMerge: histories };
 }
 
 /**

@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../domain/anchor-series';
+import { splitSeriesAt } from '../domain/affiliation/interval-edit';
 import { parentExisting } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -40,7 +41,7 @@ import {
   type DomainRoot,
 } from './consistency-binding';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
-import { buildChangeStartIntent, type AnchorIntervalEditIntent } from './property/index';
+import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
@@ -417,5 +418,17 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(String(leafAtPoint(after, Y(1270), { lon: 17, lat: 17 }))).toBe('k');
     expect(String(leafAtPoint(after, Y(1270), { lon: 19, lat: 11 }))).toBe('P');
     expect(complaints(after)).toEqual([]);
+  });
+
+  it('前からあった同じ中身の歴史の錨がまとまるだけで画面が変わらない削除は、今までどおり「消しても変わらない」で断る', () => {
+    const moved = reparent(tiles(['A', 'B', 'C']), 'A', 'B', 1500);
+    // B の 1500 年の集約地物の歴史の錨を 1700 年で割った、同じ中身の 2 本を持つ記録（前の操作が残した形）。
+    const root: DomainRoot = {
+      ...moved,
+      histories: moved.histories.map((h) => (h.featureId === fid('B') ? { featureId: h.featureId, series: splitSeriesAt(h.series, h.featureId, Y(1700), calendar) } : h)),
+    };
+    expect(anchorYears(root, 'B')).toEqual([0, 1500, 1700]);
+    const started = createLiveIntervalBinding(access(root)).start(buildDeleteAnchorIntent(fid('B'), anchorIdOf(root, 'B', 1500)));
+    expect(started.ok ? 'committed' : started.reason.code).toBe('deleteChangesNothing');
   });
 });

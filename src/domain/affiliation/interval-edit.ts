@@ -1042,6 +1042,11 @@ export type FeatureIntervalEditResult =
   | {
       readonly ok: true;
       readonly histories: readonly FeatureHistory[];
+      /**
+       * 作り替え（Q2-12a）の後に、作り替えた区間の同じ中身の歴史の錨をまとめる前の記録。編集の前と同じなら、まとめた
+       * 結果も画面の上では同じなので、呼び手は「記録が変わらない」と同じに断る（進め役の仮決定 2026-12-11）。
+       */
+      readonly beforeMerge: readonly FeatureHistory[];
       /** 居なくなる区間で親を外した直接の子（その区間で最上位になる）。 */
       readonly promoted: readonly FeatureId[];
       /** 居なくなる区間（編集の前は居て後は居ない）。空なら何も失われない。 */
@@ -1473,6 +1478,7 @@ export function editFeatureInterval(
   return {
     ok: true,
     histories: leafParents.histories,
+    beforeMerge: leafParents.beforeMerge,
     promoted: first.value.promoted,
     lost: first.value.lost,
     // 一緒に終わるのは、編集した地物のほかの集約地物だけ（編集した地物自身が下位領域を全部失って居なくなる区間は、
