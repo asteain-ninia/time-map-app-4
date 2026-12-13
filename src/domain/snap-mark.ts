@@ -52,6 +52,11 @@ export interface TrackedName {
   readonly since: TimePoint;
   /** 最後に吸着した角が、呼び名だけを替える前に持っていた id。 */
   readonly former: ReadonlySet<VertexId>;
+  /**
+   * 追い始めてから持っていた id の全部（吸着で離れた角の id も入る）。もう誰も引いていない id への書き置きを当てるかだけに
+   * 使う（{@link followsOverwrittenSnap}）。`former` に入れると、離れた角の呼び名の付け替えまで追ってしまう。
+   */
+  readonly passed: ReadonlySet<VertexId>;
 }
 
 /**
@@ -67,8 +72,19 @@ export function snapMarkApplies(mark: SnapMark, name: TrackedName, calendar: Cal
 /** 書き置きを当てた後の来歴（{@link TrackedName}）。純粋。 */
 export function nameAfterMark(mark: SnapMark, name: TrackedName): TrackedName {
   // 別の角へ移ったら、前の角の呼び名は捨てる。同じ角の呼び名だけを替えるときは、元の側に付いたと分かるように残す。
-  if (mark.trackedBefore === undefined) return { since: mark.at, former: new Set() };
-  return { since: name.since, former: new Set([...name.former, mark.from]) };
+  const passed = new Set([...name.passed, mark.from]);
+  if (mark.trackedBefore === undefined) return { since: mark.at, former: new Set(), passed };
+  return { since: name.since, former: new Set([...name.former, mark.from]), passed };
+}
+
+/**
+ * 後の年に先に確定してあった吸着 `mark` を、前の年に別の角へ吸着し直した（`mark.from` を離れた）頂点にも当てるか。
+ * 例: X の角 x を 2800 年に o へ吸着した後で、2500 年の x を e へ吸着すると、X は 2500 年から e、2800 年から o を引く。
+ * x に吸着した地物も同じに追う。`citedJustBefore` は `mark.from` をその年の直前に引く記録があるかで、あれば x はまだ別の
+ * 地物の角として残っているので当てない。呼び名だけを替える書き置きは、今の id でだけ読む。純粋。
+ */
+export function followsOverwrittenSnap(mark: SnapMark, name: TrackedName, citedJustBefore: () => boolean): boolean {
+  return mark.trackedBefore === undefined && name.passed.has(mark.from) && !citedJustBefore();
 }
 
 /**

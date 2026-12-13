@@ -19,7 +19,7 @@ import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persiste
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
-import { nameAfterMark, renameInSnapMarks, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
+import { followsOverwrittenSnap, nameAfterMark, renameInSnapMarks, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { renameVertexAtSamePoint, type RenamedSpan } from './shape-neutral-vertex';
@@ -301,7 +301,11 @@ describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に�
   });
   const run = (marks: readonly SnapMark[], spans: readonly RenamedSpan[], toIsNew: boolean): string[] =>
     text(renameInSnapMarks(marks, PAIR, spans, Y(2000), toIsNew, CAL));
-  const name = (since: number, ...former: string[]): TrackedName => ({ since: Y(since), former: new Set(former.map(asVertexId)) });
+  const name = (since: number, ...former: string[]): TrackedName => ({
+    since: Y(since),
+    former: new Set(former.map(asVertexId)),
+    passed: new Set(former.map(asVertexId)),
+  });
 
   it('d へ吸着した記録は、その年の呼び名が e なら e へ、d のままの年なら d のまま', () => {
     const marks = [mark(500, 'x', 'd'), mark(2500, 'y', 'd'), mark(3500, 'z', 'd')];
@@ -353,7 +357,7 @@ describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に�
     expect(snapMarkApplies(m, name(2500, 'k', 'd'), CAL)).toBe(true);
     expect(snapMarkApplies(mark(3000, 'e', 'd'), name(2500), CAL)).toBe(true);
     // 吸着なら「今の頂点になった年」はその年になり、呼び名を替えるだけの記録では変わらない。
-    expect(nameAfterMark(mark(2500, 'k', 'e'), name(500))).toEqual(name(2500));
+    expect(nameAfterMark(mark(2500, 'k', 'e'), name(500))).toEqual({ ...name(2500), passed: new Set([asVertexId('k')]) });
     expect(nameAfterMark(m, name(500))).toEqual(name(500, 'e'));
   });
 
@@ -365,5 +369,14 @@ describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に�
     const onD = nameAfterMark(mark(2500, 'x', 'd'), onX);
     const renamedD = nameAfterMark(mark(2500, 'd', 'e', null), onD);
     expect(snapMarkApplies(toOriginal, renamedD, CAL)).toBe(true);
+  });
+
+  it('followsOverwrittenSnap: 前に離れた角の後の年の吸着は、その角をもう誰も引いていないときだけ当てる。呼び名だけの書き置きには当てない', () => {
+    const onE = nameAfterMark(mark(2500, 'x', 'e'), name(500));
+    expect(followsOverwrittenSnap(mark(2800, 'x', 'd'), onE, () => false)).toBe(true);
+    expect(followsOverwrittenSnap(mark(2800, 'x', 'd'), onE, () => true)).toBe(false);
+    expect(followsOverwrittenSnap(mark(2800, 'y', 'd'), onE, () => false)).toBe(false);
+    expect(followsOverwrittenSnap(mark(2800, 'x', 'd', null), onE, () => false)).toBe(false);
+    expect(followsOverwrittenSnap(mark(2800, 'x', 'd', 2000), onE, () => false)).toBe(false);
   });
 });

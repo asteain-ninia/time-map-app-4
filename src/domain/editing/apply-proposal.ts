@@ -145,6 +145,7 @@ import {
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
   appendSnapMark,
+  followsOverwrittenSnap,
   nameAfterMark,
   renameInSnapMarks,
   snapMarkApplies,
@@ -155,6 +156,7 @@ import { vertexCoordKey } from '../vertex-weld';
 import {
   collectRawIds,
   directDomainToReuse,
+  entryEffectiveEnd,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
 
@@ -3737,7 +3739,8 @@ interface VertexState {
  * 書き置き「`at` の年に `from` を `to` へ吸着した」は、追っている頂点のその年の手前の id が `from` なら、その年から
  * `to` を、その年に `to` を引く記録の座標で持つ、と読む。同じ年の書き置きは確定の順にたどる（d→e のあとの e→f
  * なら f。隣り合う 2 頂点のそれぞれの吸着し直しは 1 つずつ）。行き着いた頂点をその年に引く記録が無い（吸着先が
- * 後で消えた）なら読まない（座標が決まらない）。以前は記録の形（前の錨に居た頂点が消え、同じ隣に別の頂点が入った）から推し量って
+ * 後で消えた）なら読まない（座標が決まらない）。後の年の吸着を先に確定し、後から前の年で別の角へ
+ * 吸着し直した形では、離れた角への後の年の書き置きも当てる（`followsOverwrittenSnap`）。以前は記録の形（前の錨に居た頂点が消え、同じ隣に別の頂点が入った）から推し量って
  * いたが、同じ形が描き直し・頂点の削除・板の削りからも生まれ、面地物を描いた順番で結果が変わった。
  *
  * 錨ごとに、頂点表と追っている id の小さいほうを歩く（分けた片のように頂点の多い地物でも、全部の錨の頂点表を
@@ -3781,7 +3784,7 @@ function vertexTracksAfter(
   const names = new Map<VertexId, TrackedName>();
   for (const [id, coordinate] of targets) {
     current.set(id, { id, coordinate });
-    names.set(id, { since: anchorTime, former: new Set() });
+    names.set(id, { since: anchorTime, former: new Set(), passed: new Set() });
     link(id, id);
   }
   const moves = new Map<VertexId, VertexMove[]>();
@@ -3829,6 +3832,17 @@ function vertexTracksAfter(
     }
     return undefined;
   };
+  /** `year` の直前まで効いている錨の地物が `id` を引いているか。 */
+  const citedJustBefore = (year: TimePoint, id: VertexId): boolean =>
+    histories.some((h) =>
+      h.series.entries.some((entry, e) => {
+        if (compareTime(entry.start, year, calendar) >= 0) return false;
+        const end = entryEffectiveEnd(h.series.entries, e, calendar);
+        if (end !== null && compareTime(end, year, calendar) < 0) return false;
+        const { features, vertices } = entry.anchor.snapshot;
+        return getVertex(vertices, id) !== undefined && features.some((f) => referencedVertexIds(f).includes(id));
+      }),
+    );
 
   let i = 0;
   let k = 0;
@@ -3864,13 +3878,23 @@ function vertexTracksAfter(
       for (const origin of byCurrent.get(mark.from) ?? []) {
         if (!reached.has(origin)) reached.set(origin, { id: mark.from, name: names.get(origin)! });
       }
+      // この年に当てる書き置きの無い頂点も、前の年に離れた角の、先に確定してあった吸着なら当てる。
+      for (const [origin, name] of names) {
+        if (reached.has(origin) || !followsOverwrittenSnap(mark, name, () => citedJustBefore(year, mark.from))) continue;
+        reached.set(origin, { id: mark.to, name: nameAfterMark(mark, name) });
+      }
       for (const [origin, { id, name }] of reached) {
         if (id !== mark.from || !snapMarkApplies(mark, name, calendar)) continue;
         reached.set(origin, { id: mark.to, name: nameAfterMark(mark, name) });
       }
     }
     for (const [origin, { id, name }] of reached) {
-      if (id === current.get(origin)!.id) continue;
+      // 行き着いた先が今と同じ id なら、同じ角を持ち続けているので年は変えず、途中の呼び名だけを足す（どちらの側の角かを読む）。
+      if (id === current.get(origin)!.id) {
+        const held = names.get(origin)!;
+        names.set(origin, { ...name, since: held.since, former: new Set([...held.former, ...name.former]) });
+        continue;
+      }
       const coordinate = citedBodyAt(year, id);
       if (coordinate === undefined) continue;
       note(origin, { start: year, id, coordinate });

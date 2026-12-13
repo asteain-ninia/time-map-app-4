@@ -1256,6 +1256,26 @@ describe('B368 S6 — 角の付け替え: 分けた年より後に角へ寄っ�
     expectSharedCorner(s, false);
   });
 
+  for (const [label, carve] of CARVES) {
+    for (const [corner, id, lat] of [['元の角', 'g20_0', 0], ['X の角', 'x', -2]] as const) {
+      it(`${label}の前に 2800 年の X を元の角へ吸着してあれば、2500 年の X を吸着し直しても、500 年に${corner}へ足した N は 3000 年に X と一緒に動く`, () => {
+        const s = beforeResnap(21, 22);
+        s.snap(2800, 'X', 'x', 'g20_0');
+        carve(s);
+        resnapX(s);
+        expect(s.reloadIssues()).toEqual([]);
+        s.add(500, face('N', [[id, 20, lat], ['n1', 24, -12], ['n2', 28, -12]]), 'N');
+        expect(s.idAt(2100, 'N', 20, -2)).toBe('x');
+        const target = s.idAt(2500, 'X', 20, 1);
+        expect(target).toBeDefined();
+        for (const year of [2500, 2800]) expect(s.idAt(year, 'N', 20, 1), `${String(year)} 年の N`).toBe(target);
+        expect(s.idAt(3000, 'X', 20, 2)).toBe('g20_0');
+        expect(s.idAt(3000, 'N', 20, 2)).toBe('g20_0');
+        expect(s.reloadIssues()).toEqual([]);
+      });
+    }
+  }
+
   const weldX = (s: Session): void => {
     s.move(2300, 'X', 'x', c(20, 1));
     expect(s.idAt(2500, 'X', 20, 1)).toBe('x');
