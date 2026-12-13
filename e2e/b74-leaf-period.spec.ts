@@ -126,7 +126,7 @@ async function foundEmpire(page: Page): Promise<{ readonly childIds: readonly st
   await page.getByTestId('tool-edit.select').click();
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('unified-list-filter').fill(PARENT_NAME);
-  const row = page.locator('[data-testid^="feature-list-item-"]').first();
+  const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: PARENT_NAME }).first();
   await expect(row).toBeVisible();
   const parentId = ((await row.getAttribute('data-testid')) ?? '').replace('feature-list-item-', '');
   expect(parentId).not.toBe('');

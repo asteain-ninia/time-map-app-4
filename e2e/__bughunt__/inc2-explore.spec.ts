@@ -76,7 +76,7 @@ async function selectByName(page: Page, name: string): Promise<void> {
   // 親になり、子を選んだつもりで親を選んでしまう。
   await page.getByTestId('list-shape-flat').click();
   await page.getByTestId('unified-list-filter').fill(name);
-  const row = page.locator('[data-testid^="feature-list-item-"]').first();
+  const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: name }).first();
   await expect(row).toBeVisible();
   await row.click();
   await page.getByTestId('sidebar-tab-properties').click();
@@ -87,7 +87,7 @@ async function listLabelOf(page: Page, name: string): Promise<string> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('list-shape-flat').click();
   await page.getByTestId('unified-list-filter').fill(name);
-  const row = page.locator('[data-testid^="feature-list-item-"]').first();
+  const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: name }).first();
   const text = (await row.textContent()) ?? '';
   await page.getByTestId('sidebar-tab-properties').click();
   return text.trim();

@@ -599,7 +599,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
   async function selectByName(page: Page, name: string): Promise<void> {
     await page.getByTestId('sidebar-tab-list').click();
     await page.getByTestId('unified-list-filter').fill(name);
-    const row = page.locator('[data-testid^="feature-list-item-"]').first();
+    const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: name }).first();
     await expect(row).toBeVisible();
     await row.click();
     await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);

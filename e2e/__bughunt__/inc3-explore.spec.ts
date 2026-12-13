@@ -181,7 +181,7 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
       await page.getByTestId('sidebar-tab-list').click();
       await page.getByTestId('list-mode-current').click();
       await page.getByTestId('unified-list-filter').fill('バアカ');
-      const row = page.locator('[data-testid^="feature-list-item-"]').first();
+      const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: 'バアカ' }).first();
       const found = (await row.count()) > 0;
       if (!found) {
         rec('[観察] 「バアカ」が一覧に出なかったので、密度の観察は飛ばす');
