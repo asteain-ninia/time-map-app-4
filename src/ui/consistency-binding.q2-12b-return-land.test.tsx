@@ -853,6 +853,18 @@ describe('書き換えた地物の一覧', () => {
     expect(reportedBy(drawn, buildChangeStartIntent(fid('C'), anchorIdOf(drawn, 'C', 1200), Y(1100)))).toEqual([said, said, said]);
   });
 
+  it('作り替えで生まれる直轄領は、生まれた地物（取り消しでは消えた地物）として言う', () => {
+    // 国 P は 1100 年に北東の角が縮み、1200 年にその全域を州 C が覆う（直轄領は無い）。C を 1050 年へ延ばすと、縮む前の年にだけ直轄領ができる。
+    const shrunk = moveVertex(country(), fid('P'), 'v-P-2', { lon: 30, lat: 30 }, 1100);
+    const root = addPoly(shrunk, 'C', [[0, 0], [40, 0], [30, 30], [0, 40]], 1200, 'P');
+    expect(lookAt(root, 'P', 1250).directDomains).toEqual([]);
+    const intent = buildChangeStartIntent(fid('C'), anchorIdOf(root, 'C', 1200), Y(1050));
+    const dd = String(directDomainOf(commitInterval(root, intent), 'P', 1070));
+    const touched = ['C', 'P', dd].sort();
+    const said = { touched, created: [dd], deleted: [] };
+    expect(reportedBy(root, intent)).toEqual([said, { touched, created: [], deleted: [dd] }, said]);
+  });
+
   it('土地の変わらない編集では、編集した地物だけを言う', () => {
     const drawn = addPoly(country(), 'C', square(10, 10, 10), 1200, 'P');
     const intent: AnchorIntervalEditIntent = { featureId: fid('C'), anchorId: anchorIdOf(drawn, 'C', 1200), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1300) };
