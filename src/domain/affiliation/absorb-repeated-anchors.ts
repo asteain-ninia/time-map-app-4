@@ -116,20 +116,16 @@ export function absorbRepeatedAnchors(
   return out.length === series.entries.length ? series : normalizeSeries(out, calendar);
 }
 
-/**
- * 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。
- * `keep` の地物（所属変更で移した地物）には当てない。
- */
+/** 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。 */
 export function absorbRepeatedAnchorsAfterEdit(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   calendar: Calendar,
-  keep: ReadonlySet<FeatureId> = new Set(),
 ): readonly FeatureHistory[] {
   const seriesBefore = new Map(before.map((h) => [h.featureId, h.series]));
   return after.map((h) => {
     const was = seriesBefore.get(h.featureId);
-    if (was === h.series || keep.has(h.featureId)) return h;
+    if (was === h.series) return h;
     const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was);
     return series === h.series ? h : { featureId: h.featureId, series };
   });

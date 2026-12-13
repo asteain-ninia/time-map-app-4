@@ -2622,10 +2622,9 @@ export function applyAffiliationProposal(
   // 上の揃え（全部の年を実際の所属から作り直す）で載る。
   // 空になってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
   const settled = scrubReferencesToVanished(root.histories, histories);
-  // **書き換えた上位領域と直轄領の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
-  // 前の年に同じ所属変更を重ねると、後の年の作り替えの記録が、この確定の作り替えと同じ中身になる。移した地物自身の
-  // 歴史の錨は消さない。
-  return withHistories(root, absorbRepeatedAnchorsAfterEdit(root.histories, settled, calendar, movedIds));
+  // **書き換えた上位領域・直轄領・移した地物の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
+  // 前の年に同じ所属変更を重ねると、後の年の記録が、この確定の書いた記録と同じ中身になる。
+  return withHistories(root, absorbRepeatedAnchorsAfterEdit(root.histories, settled, calendar));
 }
 
 /**
@@ -2910,6 +2909,7 @@ export function applyEditProposal(
     histories = syncDirectDomainLooks(
       histories,
       [featureId, ...directDomainParentsIn(history.series, featureId)],
+      root.histories,
       calendar,
     );
   }

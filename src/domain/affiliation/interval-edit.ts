@@ -1383,6 +1383,7 @@ export function editFeatureInterval(
   const settled = syncDirectDomainLooks(
     scrubReferencesToVanished(histories, ended.histories),
     [featureId, ...(ownBefore === undefined ? [] : directDomainParentsIn(ownBefore, featureId))],
+    histories,
     calendar,
   );
   // **互いを上位領域にする記録ができる編集は断る**（B346）。歴史の錨を消す・開始年を動かす・終わりを外すと、別の年に

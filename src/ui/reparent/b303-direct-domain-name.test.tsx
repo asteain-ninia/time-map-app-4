@@ -6,8 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor } from '../../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
+import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
+import { createAnchorEntry, resolveAt, withEntrySnapshot } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName, type ColorInfo } from '../../domain/attributes';
@@ -386,6 +386,43 @@ describe('直轄領の色は、上位領域の色に付いて行く（所有者�
     expect(ddColor(reopen(recolored), 3600)).toEqual(BLUE);
     const back = recolorAt(own, dd, 1000, COLOR);
     expect(ddColor(recolorAt(back, P, 3500, RED), 3600)).toEqual(RED);
+  });
+
+  it('自動の塗り分けが付けた色は、上位領域の改名・直轄領の名前の直しでは変わらず、上位領域の色を変えた年から付いて行く（所有者の答え 2026-12-13）', () => {
+    // 自動の塗り分けは「利用者が色を直した」印を立てずに、直轄領の色だけを書く。
+    const s0 = reparent(PLAIN, 1000);
+    const dd = ddIdOf(s0, 1000);
+    const auto: DomainRoot = {
+      ...s0,
+      histories: s0.histories.map((h) =>
+        h.featureId !== dd
+          ? h
+          : {
+              ...h,
+              series: {
+                entries: h.series.entries.map((e) =>
+                  withEntrySnapshot(
+                    e,
+                    createAnchorSnapshot(
+                      e.anchor.snapshot.features.map((f) => (f.id === dd ? withColor(f, BLUE) : f)),
+                      e.anchor.snapshot.vertices,
+                    ),
+                  ),
+                ),
+              },
+            },
+      ),
+    };
+    const renamed = committed(renameAt(auto, P, 2000, '王国'));
+    expect([ddName(renamed, 2100), ddColor(renamed, 1500), ddColor(renamed, 2100)]).toEqual(['王国 直轄領', BLUE, BLUE]);
+    const again = committed(renameAt(renamed, P, 2000, '帝国'));
+    expect([ddName(again, 2100), ddColor(again, 2100)]).toEqual(['帝国 直轄領', BLUE]);
+    expect(ddColor(committed(renameAt(auto, dd, 1000, '王領')), 1500)).toEqual(BLUE);
+    const recolored = recolorAt(renamed, P, 3500, RED);
+    expect([ddColor(recolored, 2100), ddColor(recolored, 3600)]).toEqual([BLUE, RED]);
+    const earlier = recolorAt(renamed, P, 1500, RED);
+    expect([ddColor(earlier, 1200), ddColor(earlier, 1600), ddColor(earlier, 2100)]).toEqual([BLUE, RED, RED]);
+    expect(issues(recolored)).toEqual([]);
   });
 
   it('直轄領の名前を直しても、色は上位領域に付いて行く（名前と色の印は別）', () => {

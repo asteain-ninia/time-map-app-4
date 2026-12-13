@@ -7,6 +7,10 @@
 // （`directDomainColorByUser`）が無ければ上位領域のその年の色**。上位領域が記録の途中の年に名前・色を変えていれば、
 // 直轄領の記録をその年で割る。印のある方は書き換えない。
 //
+// 色は、自動の塗り分けが上位領域と違う色を付けることがある（隣と色がぶつかったとき）。その色は、上位領域の色が変わるまで
+// 守る（所有者の答え 2026-12-13「改名では色を変えない」）。記録だけからは、塗り分けの付けた色と、上位領域の色に付いて行き
+// 損ねた色を見分けられないので、編集の前の記録と比べて決める（{@link keepsOwnColor}）。
+//
 // 直す前は作り方で違った: 所属変更・合体でできた直轄領は作った年の名前・色のまま続き、面情報を描いてできた直轄領と読み込みの
 // 修復でできた直轄領は、作るときだけ区間ごとにその年の上位領域の名前・色から作った。直轄領ができた後で上位領域を改名しても、
 // どの作り方の直轄領も付いて行かなかった。この 1 本（{@link syncDirectDomainLooks}）を、直轄領を作る確定
@@ -80,6 +84,33 @@ function followedAspects(
   return name || color ? { name, color } : undefined;
 }
 
+/**
+ * 直轄領の記録 `entry` の色を、上位領域と違っていてもそのまま残すか。編集の前 `before` の同じ記録（同じ id の歴史の錨。無ければ
+ * 同じ年の記録）と、直轄領の色も上位領域の色も同じなら残す。どちらかが変わった・前に直轄領が無かったなら、上位領域に揃える。
+ */
+function keepsOwnColor(
+  entry: AnchorEntry,
+  own: Feature,
+  parentId: FeatureId,
+  parentNow: ParentLook | undefined,
+  before: readonly FeatureHistory[],
+  calendar: Calendar,
+): boolean {
+  const series = before.find((h) => h.featureId === own.id)?.series;
+  if (series === undefined || parentNow === undefined) return false;
+  const same = series.entries.find((e) => e.anchor.id === entry.anchor.id);
+  const resolved = resolveAt(series, entry.start, calendar);
+  const previous = same ?? (resolved.kind === 'present' ? resolved.entry : undefined);
+  const ownBefore = previous?.anchor.snapshot.features.find((f) => f.id === own.id);
+  if (ownBefore === undefined || followedAspects(ownBefore, parentId)?.color !== true) return false;
+  const parentBefore = parentLookAt(before, parentId, same?.start ?? entry.start, calendar);
+  return (
+    parentBefore !== undefined &&
+    colorInfoEqual(ownBefore.color, own.color) &&
+    colorInfoEqual(parentBefore.color, parentNow.color)
+  );
+}
+
 /** 揃えた後の 1 本の記録の片: 始まりと、その片の上位領域の名前・色（その年に居なければ undefined ＝ 今のまま）。 */
 interface Piece {
   readonly start: TimePoint;
@@ -95,6 +126,7 @@ function syncSeries(
   ddId: FeatureId,
   parentId: FeatureId,
   parent: AnchorSeries,
+  before: readonly FeatureHistory[],
   calendar: Calendar,
 ): AnchorSeries {
   const entries = series.entries;
@@ -121,14 +153,22 @@ function syncSeries(
       const look = lookInSeries(parent, parentId, p.start, calendar);
       if (keyOf(look) !== keyOf(pieces[pieces.length - 1]!.look)) pieces.push({ start: p.start, look });
     }
+    let color = own.color;
     pieces.forEach((piece, k) => {
       let next: Feature = own;
       if (piece.look !== undefined && aspects.name) {
         const wanted = defaultDirectDomainName(piece.look.name);
         if (wanted !== next.attributes.name) next = withAttributes(next, withName(next.attributes, wanted));
       }
-      if (piece.look !== undefined && aspects.color && !colorInfoEqual(piece.look.color, next.color)) {
-        next = withColor(next, piece.look.color);
+      if (piece.look !== undefined && aspects.color) {
+        // 片の色は、前の片から上位領域の色が変わった年だけ揃える（改名だけの年は、前の片の色のまま）。
+        const last = pieces[k - 1]?.look;
+        const keeps =
+          k === 0
+            ? keepsOwnColor(entry, own, parentId, piece.look, before, calendar)
+            : last !== undefined && colorInfoEqual(last.color, piece.look.color);
+        if (!keeps) color = piece.look.color;
+        if (!colorInfoEqual(color, next.color)) next = withColor(next, color);
       }
       // 書かれた終わりは最後の片が持つ（前の片は次の片の始まりで区切られる）。
       const pieceEnd = k === pieces.length - 1 ? entry.end : null;
@@ -155,12 +195,13 @@ function syncSeries(
 }
 
 /**
- * 上位領域 `parentIds` の直轄領の名前・色を、上位領域のその年の名前・色に揃えた記録（このモジュールの頭の注記）。変わらなければ
- * 同じ値を返す。純粋。
+ * 上位領域 `parentIds` の直轄領の名前・色を、上位領域のその年の名前・色に揃えた記録（このモジュールの頭の注記）。`before` は
+ * 編集の前の記録（自動の塗り分けの色を残すかを決める）。変わらなければ同じ値を返す。純粋。
  */
 export function syncDirectDomainLooks(
   histories: readonly FeatureHistory[],
   parentIds: Iterable<FeatureId>,
+  before: readonly FeatureHistory[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   let out = histories;
@@ -170,7 +211,7 @@ export function syncDirectDomainLooks(
     let changedAny = false;
     const next = out.map((h) => {
       if (h.featureId === parentId) return h;
-      const series = syncSeries(h.series, h.featureId, parentId, parent, calendar);
+      const series = syncSeries(h.series, h.featureId, parentId, parent, before, calendar);
       if (series === h.series) return h;
       changedAny = true;
       return { featureId: h.featureId, series };

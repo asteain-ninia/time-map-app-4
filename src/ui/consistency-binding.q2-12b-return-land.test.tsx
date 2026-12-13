@@ -859,7 +859,7 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
     const contentOfOne = (root: DomainRoot, id: string | FeatureId): unknown =>
       contentOf({ ...root, histories: root.histories.filter((h) => h.featureId === fid(String(id))) });
 
-    it('行き先と直轄領は、最初からその年に移した記録と同じになる', () => {
+    it('移した地物も行き先も直轄領も、最初からその年に移した記録と同じになる', () => {
       const start = tiles(['A', 'B', 'C']);
       const twice = reparent(reparent(start, 'A', 'B', 1500), 'A', 'B', 1000);
       const once = reparent(start, 'A', 'B', 1000);
@@ -867,6 +867,8 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
       expect(anchorYears(twice, 'B')).toEqual([0, 1000]);
       expect(anchorYears(twice, dd)).toEqual([1000]);
       expect(directDomainOf(once, 'B', 1000)).toBe(dd);
+      expect(anchorYears(twice, 'A')).toEqual([0, 1000]);
+      expect(contentOfOne(twice, 'A')).toEqual(contentOfOne(once, 'A'));
       expect(contentOfOne(twice, 'B')).toEqual(contentOfOne(once, 'B'));
       expect(contentOfOne(twice, dd)).toEqual(contentOfOne(once, dd));
       expect(complaints(twice)).toEqual([]);

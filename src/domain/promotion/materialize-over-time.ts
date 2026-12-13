@@ -895,7 +895,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
   // 直轄領に新しく採番した頂点（上位領域の辺と、はみ出した下位領域の辺の交点）を、下位領域の辺にも入れる（B324 の C-1）。
   const minted = new Set(mintedEarlier.map((v) => v.id));
   // 直轄領の名前・色を上位領域のその年の名前・色に揃える（B303。作り方によらず同じ決まり）。
-  const synced = syncDirectDomainLooks(histories, [targetId], calendar);
+  const synced = syncDirectDomainLooks(histories, [targetId], project.histories, calendar);
   return {
     kind: 'materialized',
     project: shareDirectDomainCrossings({ ...project, histories: synced }, ddId, minted, calendar),
