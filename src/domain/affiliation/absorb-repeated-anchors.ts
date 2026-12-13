@@ -13,8 +13,8 @@
 // アプリがその終わりを打つ（錨の挿入が、割った前の錨を縮める）ので、利用者が打ったものと記録から見分けられない。
 
 import { normalizeSeries, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { FEATURE_KIND, type Feature } from '../feature';
-import { idToString, type AnchorId, type FeatureId } from '../ids';
+import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
+import { idToString, type AnchorId, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -33,13 +33,14 @@ function recordKey(feature: Feature, store: VertexStore): string {
     }
     return value;
   };
+  const pointOf = (id: VertexId): string => {
+    const c = getVertex(store, id)?.coordinate;
+    return `${idToString(id)}@${String(c?.lon)},${String(c?.lat)}`;
+  };
   if (feature.kind === FEATURE_KIND.Leaf) {
     const ringIndex = new Map(feature.shape.rings.map((r, i) => [r.id, i]));
     const rings = feature.shape.rings.map((r) => {
-      const points = r.vertexIds.map((id) => {
-        const c = getVertex(store, id)?.coordinate;
-        return `${idToString(id)}@${String(c?.lon)},${String(c?.lat)}`;
-      });
+      const points = r.vertexIds.map(pointOf);
       let start = 0;
       points.forEach((p, i) => {
         if (p < points[start]!) start = i;
@@ -53,7 +54,8 @@ function recordKey(feature: Feature, store: VertexStore): string {
     return JSON.stringify(canonical({ ...feature, shape: rings }));
   }
   const sorted = feature.kind === FEATURE_KIND.Aggregate ? { ...feature, childIds: [...feature.childIds].map(String).sort() } : feature;
-  return JSON.stringify(canonical(sorted));
+  // 点情報と線情報は頂点の id だけを持つので、動かした年を見分けられるように座標も入れる。
+  return JSON.stringify([canonical(sorted), referencedVertexIds(feature).map(pointOf)]);
 }
 
 /** 錨に載る `ownerId` の記録の鍵（載っていなければ undefined）。 */
