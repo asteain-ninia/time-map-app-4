@@ -169,6 +169,26 @@ export function existingFeatures(recorded: readonly Feature[]): readonly Feature
   return dropped ? out : recorded;
 }
 
+/**
+ * 記録の断面の地物の列 `recorded` のうち、その年に存在しない集約地物（記録はあるが、数えられる下位領域が居ない。
+ * 並びは保つ）。地図・一覧には出ないが、所属変更と合体の行き先の候補には出す（所有者の答え 2026-12-11「出す。選ぶと、
+ * 移した年からその集約地物が存在する」）。同じ id の記録が 2 つあれば先に見えた方を返し、同じ id の地物がその年に
+ * 存在するなら（末端地物の記録と重なった壊れた記録）返さない。
+ */
+export function absentAggregates(recorded: readonly Feature[]): readonly Feature[] {
+  const kept = existingFeatures(recorded);
+  if (kept === recorded) return [];
+  const taken = new Set<FeatureId>();
+  for (const f of kept) taken.add(f.id);
+  const out: Feature[] = [];
+  for (const f of recorded) {
+    if (f.kind !== FEATURE_KIND.Aggregate || taken.has(f.id)) continue;
+    taken.add(f.id);
+    out.push(f);
+  }
+  return out;
+}
+
 // --- 区間の形 -------------------------------------------------------------------
 
 /** 記録 1 つが効いている区間と、その記録の種類・所属。 */

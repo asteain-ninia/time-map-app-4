@@ -17,7 +17,6 @@ import {
   type CarryDestination,
 } from '../../domain/affiliation/parent-carry';
 import { featureDisplayName, type Feature } from '../../domain/feature';
-import { existingSliceAt } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -43,9 +42,13 @@ function yearLabels(times: readonly TimePoint[], calendar: Calendar): string[] {
  * `at` に `targetIds` を `destination` へ移すときの予告の文（無ければ空）。
  * 1. 後の記録にも新しい所属を入れる年、2. 所属が別に決まっているので止まる年、
  * 3. 新しく作る上位領域が下位領域を全部失って終わる年、4. 自動で消える集約地物が再び現れる年。
+ * `features` は確定の提案に渡すのと同じ、`at` の年の地物（`affiliation/candidates.ts` の `featuresWithDestination`。
+ * ダイアログの「自動で消えます」の行と同じもの）。記録の断面の全部を渡すと、選んでいない存在しない集約地物まで
+ * 「自動で消える」と数える。
  */
 export function reparentCarryNotice(
   histories: readonly FeatureHistory[],
+  features: readonly Feature[],
   targetIds: readonly FeatureId[],
   destination: CarryDestination,
   at: TimePoint,
@@ -70,7 +73,6 @@ export function reparentCarryNotice(
     if (end !== null) lines.push(REPARENT_STRINGS.previewCreatedEnds(formatTimePoint(end)));
   }
   // 自動で消える集約地物（その年の地物から数える。板の「自動で消えます」の文と同じ 1 本）が再び現れる年。
-  const { features } = existingSliceAt(histories, at, calendar);
   const gaining =
     destination.kind === CARRY_DESTINATION.Existing
       ? destination.parentId

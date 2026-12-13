@@ -290,6 +290,9 @@ export function markDirectDomainEdits(
  * 移した地物 `movedIds` のうち、確定の前の記録 `before` の年 `at` で直轄領だったものについて、確定の後の記録 `after` の自分の
  * 系列の、`at` から後ろに始まる記録で、元の上位領域と違う上位領域を指す（最上位を含む）記録から、直轄領の印と、名前・色を
  * 付けた印を外す。名前・色はそのまま（元の名前のまま残る）。変わらなければ `after` を返す。純粋。
+ *
+ * 年 `at` に上位領域の無い直轄領（上位領域が終わった後の年へ、直轄領の記録だけを延ばした形。`docs/現状.md` の B349 の残り）を
+ * 移すときは、前は上位領域が無く、この確定で上位領域を得た記録から印を外す。もっと後ろで元の上位領域を指す記録は直轄領のまま。
  */
 export function releaseMovedDirectDomains(
   before: readonly FeatureHistory[],
@@ -298,24 +301,29 @@ export function releaseMovedDirectDomains(
   at: TimePoint,
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  const formerParent = new Map<FeatureId, FeatureId>();
+  const formerParent = new Map<FeatureId, FeatureId | undefined>();
+  const recordAt = (series: AnchorSeries, id: FeatureId, t: TimePoint): Feature | undefined => {
+    const r = resolveAt(series, t, calendar);
+    return r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === id) : undefined;
+  };
   for (const id of movedIds) {
     const own = before.find((h) => h.featureId === id);
     if (own === undefined) continue;
-    const r = resolveAt(own.series, at, calendar);
-    const f = r.kind === 'present' ? r.entry.anchor.snapshot.features.find((x) => x.id === id) : undefined;
-    if (f !== undefined && isDirectDomainLeaf(f) && f.parentId !== undefined) formerParent.set(id, f.parentId);
+    const f = recordAt(own.series, id, at);
+    if (f !== undefined && isDirectDomainLeaf(f)) formerParent.set(id, f.parentId);
   }
   if (formerParent.size === 0) return after;
   let changedAny = false;
   const out = after.map((h) => {
+    if (!formerParent.has(h.featureId)) return h;
     const parentId = formerParent.get(h.featureId);
-    if (parentId === undefined) return h;
+    const previous = before.find((x) => x.featureId === h.featureId)!;
     let changed = false;
     const entries = h.series.entries.map((entry) => {
       if (compare(entry.start, at, calendar) < 0) return entry;
       const own = entry.anchor.snapshot.features.find((f) => f.id === h.featureId);
       if (own === undefined || !isDirectDomainLeaf(own) || own.parentId === parentId) return entry;
+      if (parentId === undefined && recordAt(previous.series, h.featureId, entry.start)?.parentId !== undefined) return entry;
       changed = true;
       const released = withoutDirectDomainMark(own);
       return withEntrySnapshot(

@@ -379,8 +379,6 @@ function planEmptiedParentsOf(
   const roots = (moves.roots ?? []).filter((id) => !untouched.has(id) && !emptiedSet.has(id));
   if (emptiedSet.size === 0 && roots.length === 0) return [];
   const windowOf = moves.leaving;
-  const gainingId = moves.gaining?.featureId;
-  const gained = moves.gaining?.during ?? [];
 
   // 見る相手: 自動で消える上位領域と、どこかの年にその上位領域になっている地物（上へたどれる全部。下から順）。
   const parentsOf = new Map<FeatureId, Set<FeatureId>>();
@@ -406,6 +404,20 @@ function planEmptiedParentsOf(
 
   const index = existenceIndexOf(histories, calendar);
   const pointing = new Map(watched.map((id) => [id, existingChildIntervals(index, id)]));
+
+  // 下位領域を得る地物と、そこから記録の所属を上へたどれる地物が、この確定で存在する区間。行き先は確定の前には存在しない
+  // 国でもよい（問 2 の段 Q2-11a）ので、確定の前の存在だけで数えると、その上の連合が下位領域を失ったことになる。
+  const gainedOf = new Map<FeatureId, readonly TimeInterval[]>();
+  const gain = (id: FeatureId, during: readonly TimeInterval[]): void => {
+    const known = gainedOf.get(id) ?? [];
+    const added = subtractIntervals(during, known, calendar);
+    if (added.length === 0) return;
+    gainedOf.set(id, mergeIntervals([...known, ...added], calendar));
+    for (const { parentId, interval } of index.spansOf.get(id) ?? []) {
+      if (parentId !== undefined) gain(parentId, intersectIntervals(added, [interval], calendar));
+    }
+  };
+  if (moves.gaining !== undefined) gain(moves.gaining.featureId, moves.gaining.during);
 
   const fromAt: readonly TimeInterval[] = [{ start: at, end: null }];
   /** 規則 1・2 の「下位領域が居なければ居なくなる」区間（下位領域が居る年を引く前）。 */
@@ -444,7 +456,7 @@ function planEmptiedParentsOf(
         if (childLost !== undefined) pieces = subtractIntervals(pieces, childLost, calendar);
         return pieces;
       });
-      const withChildren = mergeIntervals(id === gainingId ? [...kept, ...gained] : kept, calendar);
+      const withChildren = mergeIntervals([...kept, ...(gainedOf.get(id) ?? [])], calendar);
       const lost = subtractIntervals(candidateOf.get(id)!, withChildren, calendar);
       if (subtractIntervals(lost, lostOf.get(id)!, calendar).length === 0) continue;
       lostOf.set(id, lost);

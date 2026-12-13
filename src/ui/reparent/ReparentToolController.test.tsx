@@ -27,7 +27,7 @@ import { useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
@@ -43,7 +43,7 @@ import { TOOL_ID } from '../shell/tools';
 import { AppShell } from '../shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
-import { featuresAt, leafShapeAt, verticesAt } from '../live-lookup';
+import { featuresAt, leafShapeAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
 
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -120,6 +120,16 @@ function twoTopLevelLeaves(): DomainRoot {
   return project;
 }
 
+/** `project` に、下位領域の無い集約地物 `hollow`（記録はあるが、その年に存在しない）を足す。 */
+function withHollowAggregate(project: DomainRoot): DomainRoot {
+  const hollow = createAggregateFeature(asFeatureId('hollow'), createBasicAttributes('空の国', 1000, 1000), color, []);
+  return applyAddProposal(project, {
+    featureId: hollow.id,
+    anchorTime: ANCHOR,
+    snapshot: { feature: hollow, vertices: [], sharedCandidateIds: new Map() },
+  });
+}
+
 // Identity screen→world so a click at (clientX, clientY) lands at world (lon, lat).
 const screenToWorld: ScreenToWorld = (clientX, clientY) => ({ lon: clientX, lat: clientY });
 
@@ -143,11 +153,13 @@ function mountReparent(
     markedFeatureIds?: readonly FeatureId[];
     /** 確定の差し替え口（断られる局面を作る）。省略時は本物の束ね。 */
     startProcess?: (proposal: never) => ProcessResult<DomainRoot>;
+    /** 下位領域の無い集約地物 `hollow`（その年に存在しない）を足す（問 2 の段 Q2-11a）。 */
+    withHollowAggregate?: boolean;
   } = {},
 ): Harness {
   const onModalChange = options.onModalChange;
   const store = createSessionStore<DomainRoot>({
-    initialDomain: twoTopLevelLeaves(),
+    initialDomain: options.withHollowAggregate === true ? withHollowAggregate(twoTopLevelLeaves()) : twoTopLevelLeaves(),
     initial: { mode: EDIT_MODE.Edit, activeTool: null },
   });
   // Park the timeline at the leaves' anchor year so they are effective (the reparent
@@ -215,6 +227,7 @@ function mountReparent(
         describeAbsent={(_d, _t, id) => (id === asFeatureId('gone') ? { name: '消えた面' } : null)}
         startProcess={(options.startProcess ?? live.startProcess) as typeof live.startProcess}
         resolveFeatures={resolveFeatures}
+        resolveRecordedFeatures={() => recordedFeaturesAt(store.getState().domain, store.getState().currentTime)}
         resolveReservedIds={() => collectRawIds(store.getState().domain)}
         resolveStore={resolveStore}
         anchorTime={() => store.getState().currentTime}
@@ -297,6 +310,32 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined(); // 確定までは非破壊
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBe(asFeatureId('leaf-b'));
+    h.unmount();
+  });
+
+  it('その年に存在しない集約地物も行き先の候補に出て、選んで確定すると、その年から存在する（問 2 の段 Q2-11a）', () => {
+    const h = mountReparent({ withHollowAggregate: true });
+    activateReparent(h.store);
+    // 下位領域が無いので、地図・一覧には出ない。
+    expect(effectiveById(h.store, 'hollow')).toBeUndefined();
+
+    clickInput(1, 1); // 対象 = leaf-a
+    fireEvent.click(screen.getByTestId('reparent-confirm'));
+    // 候補の木には添え書き付きで出て、選べる（確定と同じ判定が、存在しない集約地物も見る）。
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-hollow');
+    expect(row).not.toBeDisabled();
+    expect(screen.getByTestId('reparent-parent-existing-pick-absent-hollow').textContent).toBe(
+      REPARENT_STRINGS.absentDestinationNote,
+    );
+    fireEvent.click(row);
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      REPARENT_STRINGS.previewAbsentDestination('空の国'),
+    );
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+
+    expect(screen.queryByTestId('reparent-options-dialog')).not.toBeInTheDocument();
+    expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBe(asFeatureId('hollow'));
+    expect(effectiveById(h.store, 'hollow')?.kind).toBe('aggregate');
     h.unmount();
   });
 

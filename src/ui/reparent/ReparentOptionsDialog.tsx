@@ -22,6 +22,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useModalKeydown, useModalRegistration } from '../a11y/index';
 import {
   CREATE_TERMINAL,
+  destinationCandidateFeatures,
+  featuresWithDestination,
   parentCreateWithTerminal,
   parentExisting,
   parentNone,
@@ -34,6 +36,7 @@ import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/af
 import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
+import { absentAggregates } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 
 import {
@@ -55,8 +58,14 @@ export const REPARENT_CHOICE = {
 export type ReparentChoice = (typeof REPARENT_CHOICE)[keyof typeof REPARENT_CHOICE];
 
 export interface ReparentOptionsDialogProps {
-  /** その年に効いている地物の全件（候補の母集団と、名前の解決に使う）。 */
+  /** その年に存在する地物の全件（対象と予告を数える元。名前の解決にも使う）。 */
   readonly features: readonly Feature[];
+  /**
+   * その年の記録の断面の地物（`features` に、その年に存在しない集約地物＝記録はあるが下位領域が居ないもの、などを
+   * 足した全部。系列の順）。存在しない集約地物は、行き先の候補の木に添え書き付きで足す（問 2 の段 Q2-11a）。選ぶと、
+   * 予告は確定と同じ地物（`featuresWithDestination`）で数える。渡さなければ、候補は存在する地物だけ。
+   */
+  readonly recordedFeatures?: readonly Feature[] | undefined;
   /** 洗い直し済みの対象（予告文と件数はここから作る）。 */
   readonly plan: AffiliationTargetPlan;
   /** どの枝を開いた状態で出すか（親欄の 3 ボタン・確定欄・設定欄が指定する）。 */
@@ -93,11 +102,12 @@ export interface ReparentOptionsDialogProps {
   ) => string | null;
   /**
    * 移す地物の後の記録への引き継ぎの予告の文（B160。無ければ空）。年の計算は確定と同じ
-   * （ホストが根から作って渡す。板は根を持たない）。
+   * （ホストが根から作って渡す。板は根を持たない）。`features` は確定と同じ、その年の地物（`decisionFeatures`）。
    */
   readonly carryNotice?: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
+    features: readonly Feature[],
   ) => readonly string[];
   /**
    * 行き先 `ownerId` がほかの年に持っていて、確定が使い回す直轄領の名前（B219。無ければ undefined）。選び方は
@@ -109,9 +119,13 @@ export interface ReparentOptionsDialogProps {
   ) => string | undefined;
 }
 
+/** 存在しない集約地物が無いときの、共有の空配列（同一性を保つ）。 */
+const NO_FEATURES: readonly Feature[] = [];
+
 export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.Element {
   const {
     features,
+    recordedFeatures,
     plan,
     initialChoice,
     initialParentId,
@@ -147,13 +161,22 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     dialogRef.current?.focus();
   }, []);
 
+  /** その年に存在しない集約地物（記録はあるが下位領域が居ない）。 */
+  const absent = useMemo(
+    () => (recordedFeatures === undefined ? NO_FEATURES : absentAggregates(recordedFeatures)),
+    [recordedFeatures],
+  );
+  /** 行き先の候補の母集団（存在する地物の後ろに、存在しない集約地物）。 */
+  const candidateFeatures = useMemo(() => destinationCandidateFeatures(features, absent), [features, absent]);
+  const absentIds = useMemo<ReadonlySet<FeatureId>>(() => new Set(absent.map((f) => f.id)), [absent]);
+
   const nameOf = useCallback(
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return null;
-      const f = features.find((x) => x.id === featureId);
+      const f = candidateFeatures.find((x) => x.id === featureId);
       return f === undefined ? null : featureDisplayName(f);
     },
-    [features],
+    [candidateFeatures],
   );
 
   /** いま選んでいる決定（3 択 → `ParentDecision`）。不足があれば null。 */
@@ -181,6 +204,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     }
   }, [choice, existingParentId, newName, newKindLabel, terminalTop, terminalParentId]);
 
+  /** 下位領域を得る既にある地物（行き先。新しく作る枝なら、その置き場）。 */
+  const gainingId = decision === null ? undefined : gainingParentId(decision);
+  /**
+   * 予告を数える地物。確定（`useReparentTool` の `driveProposal`）と同じ 1 本で、行き先がその年に存在しない集約地物なら、
+   * その行き先と上の存在しない集約地物を足す（教訓 5.26）。
+   */
+  const decisionFeatures = useMemo(
+    () => (recordedFeatures === undefined ? features : featuresWithDestination(features, recordedFeatures, gainingId)),
+    [features, recordedFeatures, gainingId],
+  );
+
   /**
    * 分け残しが増える見込み（G-4 / FR-37）。**決定から先読みする**ので、既存の親が
    * 自分の形を持つ面のときと、新しく作る枝の置き場所が面のときの両方で出る。
@@ -191,11 +225,11 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       decision === null
         ? null
         : previewDirectDomain(
-            features,
+            decisionFeatures,
             decision,
             reusedNameOf === undefined ? undefined : (ownerId) => reusedNameOf(ownerId, plan.leafIds),
           ),
-    [features, decision, reusedNameOf, plan.leafIds],
+    [decisionFeatures, decision, reusedNameOf, plan.leafIds],
   );
   /** 分け残しの名前の上書き（空＝既定名称を使う。親を選び直すと空に戻る）。 */
   const [directDomainName, setDirectDomainName] = useDirectDomainName(directDomain);
@@ -203,24 +237,23 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   /**
    * この操作で **子を全部失って自動で消える集約地物**（FR-35 の連鎖消滅。反証 2-4）。
    * 解体（3 択の「最上位へ」）はこれが主経路なので、予告に出ないと「集約地物が黙って
-   * 消えた」に見える。`features` と対象集合だけで決まるので板の中で数える。空になった集約地物の上位領域も、
+   * 消えた」に見える。その年の地物と対象集合だけで決まるので板の中で数える。空になった集約地物の上位領域も、
    * それで空になれば含める（再び現れる年の予告 `carry-notice.ts` と同じ 1 本。B229）。数え方は提案と同じ
    * `aggregatesEmptiedByMove` で、もともと下位領域を持たない集約地物（提案が一緒に消す）は別の文で言う。
    */
   const autoRemoved = useMemo<{ readonly emptied: readonly string[]; readonly alreadyEmpty: readonly string[] }>(() => {
-    const gaining = decision === null ? undefined : gainingParentId(decision);
     const namesOf = (ids: readonly FeatureId[]): string[] =>
       ids.flatMap((id) => {
-        const feature = features.find((f) => f.id === id);
+        const feature = decisionFeatures.find((f) => f.id === id);
         return feature === undefined ? [] : [featureDisplayName(feature)];
       });
-    const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(features, gaining));
-    const all = aggregatesEmptiedByMove(features, plan.leafIds, gaining);
+    const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(decisionFeatures, gainingId));
+    const all = aggregatesEmptiedByMove(decisionFeatures, plan.leafIds, gainingId);
     return {
       emptied: namesOf(all.filter((id) => !alreadyEmpty.has(id))),
       alreadyEmpty: namesOf(all.filter((id) => alreadyEmpty.has(id))),
     };
-  }, [features, plan.leafIds, decision]);
+  }, [decisionFeatures, plan.leafIds, gainingId]);
 
   /** 選んでいる行き先が候補として使えない理由（Fable #6: 板の本文に出す）。 */
   const ineligibleLine = useMemo<string | null>(() => {
@@ -243,8 +276,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       : JSON.stringify(carryDestinationOfDecision(decision));
   const carryLines = useMemo<readonly string[]>(() => {
     if (carryNotice === undefined || carryDestinationKey === null) return [];
-    return carryNotice(JSON.parse(carryDestinationKey) as CarryDestination, plan.leafIds);
-  }, [carryNotice, carryDestinationKey, plan.leafIds]);
+    return carryNotice(JSON.parse(carryDestinationKey) as CarryDestination, plan.leafIds, decisionFeatures);
+  }, [carryNotice, carryDestinationKey, plan.leafIds, decisionFeatures]);
 
   /** 予告文（設計書 §E.1 の V6・V7・V8。反証 2-3〜2-5 / Fable #2 で実際の増え方へ合わせた）。 */
   const previewLines = useMemo<readonly string[]>(() => {
@@ -280,6 +313,10 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     }
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
     if (directDomain !== null) lines.push(directDomainPreviewLine(directDomain, directDomainName));
+    // 行き先（新しく作る枝なら、その置き場）がその年に存在しない集約地物なら、確定でその年から存在することを言う。
+    if (gainingId !== undefined && absentIds.has(gainingId) && ineligibleLine === null) {
+      lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? ''));
+    }
     // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。元の上位領域は
     // その年の実効の上位領域で数える（その年に存在しない上位領域には記録が増えない。B191）。
     const present = new Set<FeatureId>(features.map((f) => f.id));
@@ -314,6 +351,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     autoRemoved,
     directDomain,
     directDomainName,
+    gainingId,
+    absentIds,
     ineligibleLine,
     carryLines,
     props.parentAbsenceNotice,
@@ -378,7 +417,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           </label>
           {choice === REPARENT_CHOICE.Existing && (
             <ParentTreePicker
-              features={features}
+              features={candidateFeatures}
+              absentIds={absentIds}
               eligibility={eligibility}
               value={existingParentId}
               onChange={setExistingParentId}
@@ -441,7 +481,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
                 </label>
                 {!terminalTop && (
                   <ParentTreePicker
-                    features={features}
+                    features={candidateFeatures}
+                    absentIds={absentIds}
                     eligibility={eligibility}
                     value={terminalParentId}
                     onChange={setTerminalParentId}

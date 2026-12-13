@@ -737,10 +737,11 @@ interface SliceGeometry {
  */
 interface SweepMemo {
   /**
-   * 断面の 1 件の地物の並び → 形の番号。存在する地物の断面は、錨の地物を全部出す錨では錨の地物の並びそのものを
-   * 持つので、同じ錨が何本の断面から参照されても鍵は 1 度しか作らない（地物を絞った錨は毎回作り直す）。
+   * 断面の 1 件の地物の並び → 錨の頂点表 → 形の番号。存在する地物の断面は、錨の地物を全部出す錨では錨の地物の
+   * 並びそのものを持つので、同じ錨が何本の断面から参照されても鍵は 1 度しか作らない（地物を絞った錨は毎回作り直す）。
+   * 地物の並びだけで引かない。隣の面の共有頂点を動かすと、並びは前の錨と同じもので頂点表だけが違う錨ができる。
    */
-  readonly shapeIdOfEntry: Map<readonly Feature[], number>;
+  readonly shapeIdOfEntry: Map<readonly Feature[], Map<VertexStore, number>>;
   /** 形の鍵 → 形の番号。別の錨でも形が同じなら同じ番号になる (改名だけの錨がここで合流する)。 */
   readonly shapeIdOfKey: Map<string, number>;
   /** 断面の形の並び → 幾何の検査結果。 */
@@ -828,7 +829,9 @@ function shapeKeyOf(entry: SliceEntry): string {
  * (属性だけ変えた錨) は同じ番号に合流する。
  */
 function shapeIdOf(entry: SliceEntry, memo: SweepMemo): number {
-  const known = memo.shapeIdOfEntry.get(entry.features);
+  let byVertices = memo.shapeIdOfEntry.get(entry.features);
+  if (byVertices === undefined) memo.shapeIdOfEntry.set(entry.features, (byVertices = new Map()));
+  const known = byVertices.get(entry.vertices);
   if (known !== undefined) return known;
   const key = shapeKeyOf(entry);
   let id = memo.shapeIdOfKey.get(key);
@@ -836,7 +839,7 @@ function shapeIdOf(entry: SliceEntry, memo: SweepMemo): number {
     id = memo.shapeIdOfKey.size;
     memo.shapeIdOfKey.set(key, id);
   }
-  memo.shapeIdOfEntry.set(entry.features, id);
+  byVertices.set(entry.vertices, id);
   return id;
 }
 

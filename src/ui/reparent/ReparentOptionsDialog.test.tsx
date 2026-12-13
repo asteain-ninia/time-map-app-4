@@ -362,24 +362,24 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
   it('どの枝でも行き先を渡して予告を呼び、返った文を予告文に出す', () => {
     const notice = vi.fn(() => ['移す地物の後の記録（3400年）でも、所属を同じように変えます。']);
     const { unmount } = mount({ initialParentId: asFeatureId('agg'), carryNotice: notice });
-    expect(notice).toHaveBeenCalledWith({ kind: 'existing', parentId: asFeatureId('agg') }, [asFeatureId('lone')]);
+    expect(notice).toHaveBeenCalledWith({ kind: 'existing', parentId: asFeatureId('agg') }, [asFeatureId('lone')], expect.any(Array));
     expect(screen.getByTestId('reparent-preview').textContent).toContain('3400年）でも、所属を同じように変えます');
     unmount();
     notice.mockClear();
     const none = mount({ initialChoice: REPARENT_CHOICE.None, carryNotice: notice });
-    expect(notice).toHaveBeenCalledWith({ kind: 'top' }, [asFeatureId('lone')]);
+    expect(notice).toHaveBeenCalledWith({ kind: 'top' }, [asFeatureId('lone')], expect.any(Array));
     none.unmount();
     notice.mockClear();
     mount({ initialChoice: REPARENT_CHOICE.Create, carryNotice: notice });
     // 名前が空のあいだは決定が無いので呼ばない。名前を入れると「新しく作る」を渡す。
     expect(notice).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
-    expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')]);
+    expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')], expect.any(Array));
     // 新しく作る上位領域を既にある上位領域の下に置くなら、その置き場も渡す（後の年の輪を見るのに使う）。
     notice.mockClear();
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
     fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
-    expect(notice).toHaveBeenLastCalledWith({ kind: 'created', underId: asFeatureId('agg') }, [asFeatureId('lone')]);
+    expect(notice).toHaveBeenLastCalledWith({ kind: 'created', underId: asFeatureId('agg') }, [asFeatureId('lone')], expect.any(Array));
     // 名前を打ち直しても、行き先が同じなら数え直さない。
     notice.mockClear();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部' } });
@@ -421,6 +421,76 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).not.toContain('自動で消えます');
+  });
+});
+
+// 問 2 の段 Q2-11a: 記録はあるが下位領域が居なくて、その年に存在しない集約地物も、行き先の候補に出す（所有者の答え
+// 2026-12-11「出す。地図に居ないことが分かる添え書きを付ける」）。
+describe('ReparentOptionsDialog — その年に存在しない集約地物を行き先に選ぶ（問 2）', () => {
+  /** その年の記録の断面: 存在する地物に、下位領域の無い集約地物 2 つを足したもの。`gone-inner` は `gone` の下。 */
+  const recorded = (): readonly Feature[] => [
+    aggregate('gone', ['gone-inner']),
+    ...world(),
+    aggregate('gone-inner', [], 'gone'),
+  ];
+
+  it('候補の木に添え書き付きで出る。存在する地物の行には添え書きが付かない', () => {
+    mount({ recordedFeatures: recorded() });
+    const row = screen.getByTestId('reparent-parent-existing-pick-item-gone');
+    expect(row).not.toBeDisabled();
+    expect(screen.getByTestId('reparent-parent-existing-pick-absent-gone').textContent).toBe(
+      REPARENT_STRINGS.absentDestinationNote,
+    );
+    expect(screen.queryByTestId('reparent-parent-existing-pick-absent-agg')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('reparent-parent-existing-pick-absent-lone')).not.toBeInTheDocument();
+  });
+
+  it('選ぶと確定でき、予告は「確定するとこの年から存在する」と言う', () => {
+    const h = mount({ recordedFeatures: recorded() });
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-gone'));
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(REPARENT_STRINGS.previewInto(1, 'agg-gone'));
+    expect(preview).toContain(REPARENT_STRINGS.previewAbsentDestination('agg-gone'));
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.onConfirm.mock.calls[0]?.[0]).toEqual({ kind: PARENT_DECISION.Existing, parentId: asFeatureId('gone') });
+  });
+
+  it('選んでいない存在しない集約地物を、「自動で消える」と言わない（確定はその記録に触らない）', () => {
+    mount({ recordedFeatures: recorded() });
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-gone'));
+    expect(screen.getByTestId('reparent-preview').textContent).not.toContain('自動で消えます');
+    // 存在する地物を行き先に選んでも同じ。
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-agg'));
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).not.toContain('自動で消えます');
+    expect(preview).not.toContain(REPARENT_STRINGS.previewAbsentDestination('agg-agg'));
+  });
+
+  it('新しく作る上位領域の置き場の木にも出て、選ぶと予告が言う', () => {
+    mount({ recordedFeatures: recorded(), initialChoice: REPARENT_CHOICE.Create });
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    expect(screen.getByTestId('reparent-create-terminal-pick-absent-gone')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-gone'));
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      REPARENT_STRINGS.previewAbsentDestination('agg-gone'),
+    );
+  });
+
+  it('候補として選べない存在しない集約地物は、理由の行を出して確定させない', () => {
+    const h = mount({
+      recordedFeatures: recorded(),
+      initialParentId: asFeatureId('gone'),
+      eligibility: (id: FeatureId) => (id === asFeatureId('gone') ? '循環します' : null),
+    });
+    expect(screen.getByTestId('reparent-options-ineligible').textContent).toBe(
+      REPARENT_STRINGS.previewIneligible('agg-gone', '循環します'),
+    );
+    expect(screen.getByTestId('reparent-preview').textContent).not.toContain(
+      REPARENT_STRINGS.previewAbsentDestination('agg-gone'),
+    );
+    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+    expect(h.onConfirm).not.toHaveBeenCalled();
   });
 });
 

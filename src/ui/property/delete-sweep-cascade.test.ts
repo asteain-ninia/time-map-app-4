@@ -297,7 +297,7 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
 
   it('1800 年に州 s が戻るなら、所属変更の予告と確定で U が戻る年も同じ', () => {
     const root = union(true);
-    expect(reparentCarryNotice(root.histories, [fid('X')], { kind: CARRY_DESTINATION.Top }, Y(1600), calendar))
+    expect(reparentCarryNotice(root.histories, featuresAt(root, Y(1600)), [fid('X')], { kind: CARRY_DESTINATION.Top }, Y(1600), calendar))
       .toContain(REPARENT_STRINGS.previewEmptiedReturns('agg-U', formatTimePoint(Y(1800))));
     const after = reparent(root, 1600, ['X'], parentNone);
     expect(featureByIdAt(after, Y(1799), fid('U'))).toBeUndefined();

@@ -1086,7 +1086,7 @@ describe(`U08 deep / multi-level forests (seed=${SEED2})`, () => {
 // 所属変更 (affiliation) flow that actually re-parents features, generates new
 // intermediate aggregates, auto-prunes emptied aggregates, and re-syncs
 // childIds. THAT pipeline (buildAffiliationProposal / buildProposalForLeaves /
-// syncAggregateChildIds / sweepAndPruneAnchor) is where parent/aggregate/union
+// resyncChildLists / sweepAndPruneAnchor) is where parent/aggregate/union
 // bugs would actually live. Here we:
 //   - build a random valid forest,
 //   - apply a RANDOM SEQUENCE of real affiliation commands (existing/none/create),

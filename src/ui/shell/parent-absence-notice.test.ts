@@ -61,6 +61,6 @@ describe('parentAbsenceNotice', () => {
 
   it('ずっと居る親は null。名前が空なら「名前のない上位領域」', () => {
     expect(parentAbsenceNotice(histories([[3400, null]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar)).toBeNull();
-    expect(parentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '', at, [], calendar)).toContain('名前のない上位領域は');
+    expect(parentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '', at, [asFeatureId('A')], calendar)).toContain('名前のない上位領域は');
   });
 });
