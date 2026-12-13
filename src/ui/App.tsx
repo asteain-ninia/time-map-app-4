@@ -325,7 +325,7 @@ import { PropertyDraftStatusStore } from './property/draft-status';
 import { anchorDeleteOutcomeAcross } from './property/existence-status';
 import { runEndHereGuarded } from './property/end-here-guard';
 import { formatYear } from './timeline/time-display';
-import type { ContextMenuRequest } from './map/live-context-menu-port';
+import { promoteHitToSelection, type ContextMenuRequest } from './map/live-context-menu-port';
 import {
   MapContextMenu,
   type ContextMenuOpener,
@@ -2498,7 +2498,9 @@ export function App(): JSX.Element {
       const s = store.getState();
       const resolution = resolveDisplayFor(s.domain, s.currentTime, s.displayControl);
       return composeMenuFor({
-        selection: s.selection,
+        // 項目の相手は **押した地物**。選択へ引き上げた後なら選択と同じで、道具が描きかけを持っていて引き上げて
+        // いないときも、道具の対象ではなく押した地物に向ける（引き上げるのと同じ 1 本で読み替える）。
+        selection: promoteHitToSelection(s.selection, request.hit),
         mode: s.mode,
         activeTool: s.activeTool,
         hit: request.hit,
@@ -2540,7 +2542,8 @@ export function App(): JSX.Element {
   // PURE dispatch drift guard, the FLOW→TOOL_ID mapping, AND the Codex F1b
   // EditProperties live-existence guard all live THERE (Vitest-pinned); this
   // callback only injects the App's live effects as ports:
-  //   Delete           → the ONE COMMAND_ID.EditDelete funnel (地物全錨削除);
+  //   Delete           → the SAME requestDelete COMMAND_ID.EditDelete runs, fed the
+  //                      intent's own feature id (地物全錨削除);
   //   DeleteVertex     → the SAME runEditDelete vertex branch the live EditDelete
   //                      takes, fed the intent's own {owner, vertexIds} payload;
   //   EditProperties   → (live-existence checked) promote + focus プロパティ tab;
@@ -3043,7 +3046,8 @@ export function App(): JSX.Element {
       launchMenuItem(itemKind, model, {
         getRoot: () => store.getState().domain,
         getTime: () => store.getState().currentTime,
-        dispatchEditDelete: () => registry.dispatch(COMMAND_ID.EditDelete),
+        deleteFeature: (featureId) =>
+          requestDelete({ activeFeature: featureId, vertexOwner: null, vertexIds: new Set<VertexId>() }),
         deleteVertices: (ownerFeatureId, vertexIds) =>
           requestDelete({ activeFeature: null, vertexOwner: ownerFeatureId, vertexIds }),
         openProperties: (featureId) => {

@@ -77,7 +77,7 @@ function makePorts(root: DomainProject): {
   calls: Record<string, unknown[][]>;
 } {
   const calls: Record<string, unknown[][]> = {
-    dispatchEditDelete: [],
+    deleteFeature: [],
     deleteVertices: [],
     openProperties: [],
     armEditTool: [],
@@ -94,7 +94,7 @@ function makePorts(root: DomainProject): {
   const ports: MenuLaunchPorts = {
     getRoot: () => root,
     getTime: () => TIME,
-    dispatchEditDelete: track('dispatchEditDelete'),
+    deleteFeature: track('deleteFeature'),
     deleteVertices: track('deleteVertices'),
     openProperties: track('openProperties'),
     armEditTool: track('armEditTool'),
@@ -123,16 +123,16 @@ describe('launchMenuItem — EditProperties の live 存在検証 (Codex F1b)', 
     launchMenuItem(MENU_ITEM_KIND.EditProperties, modelForA(), ports);
     expect(calls['openProperties']).toEqual([]);
     // No other flow was launched either.
-    expect(calls['dispatchEditDelete']).toEqual([]);
+    expect(calls['deleteFeature']).toEqual([]);
     expect(calls['armEditTool']).toEqual([]);
   });
 });
 
 describe('launchMenuItem — flow routing (fr96)', () => {
-  it('Delete → the ONE EditDelete funnel', () => {
+  it('Delete → メニューが出した地物の id で消す（いまの選択ではない）', () => {
     const { ports, calls } = makePorts(rootWithA(true));
     launchMenuItem(MENU_ITEM_KIND.Delete, modelForA(), ports);
-    expect(calls['dispatchEditDelete']).toHaveLength(1);
+    expect(calls['deleteFeature']).toEqual([[A]]);
   });
 
   it('DeleteVertex → the vertex funnel with the intent OWN payload', () => {
@@ -247,7 +247,7 @@ describe('launchMenuItem — FR-57 この年に錨を作る (CreateAnchorHere)',
     expect(calls['createAnchorHere']).toEqual([[A]]);
     // 他の流れは動かない（プロパティ編集や削除へ流れない）。
     expect(calls['openProperties']).toEqual([]);
-    expect(calls['dispatchEditDelete']).toEqual([]);
+    expect(calls['deleteFeature']).toEqual([]);
     expect(calls['armEditTool']).toEqual([]);
   });
 

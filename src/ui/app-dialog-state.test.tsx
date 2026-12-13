@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
@@ -315,6 +316,20 @@ describe('道具が描きかけを持っているときの右クリック', () =
     await choose(app, RING_EDIT_STRINGS.cancel);
     expect(app.text('app-focus-owner')).toBe('map');
     expect(app.text('app-active-tool')).toBe('');
+  });
+
+  it('一覧の行の「全部の年から消す」は、道具の対象ではなく、押した行の地物を相手にする', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 13, 11);
+    act(() => {
+      fireEvent.contextMenu(document.querySelector('[data-testid="ledger-row-c"]')!);
+    });
+    await app.flush();
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
+    expect(app.text('delete-impact')).toContain('「シー」を全部の年から消します');
   });
 });
 
