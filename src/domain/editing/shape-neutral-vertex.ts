@@ -35,11 +35,7 @@ import { wrapLonDeg } from '../geo/longitude';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureId, VertexId } from '../ids';
-import { buildForest } from '../hierarchy/forest';
 import { liesMidEdge } from '../knife/split-geometry';
-import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
-import { distinctAnchorTimes } from '../persistence/consistency';
-import { tJunctionKeys } from '../persistence/consistency-seams';
 import type { FeatureHistory } from '../persistence/serialize';
 import { entryEffectiveEnd } from '../promotion/materialize-over-time';
 import {
@@ -49,14 +45,13 @@ import {
   withTerritoryRingVertexIds,
   type Ring,
 } from '../ring';
-import { detectTerminalOverlaps } from '../spatial/overlap';
-import { createTerminalShapeCache, extractTerminalShapes } from '../spatial/terminals';
 import type { VertexRemap } from '../shared-vertex';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { breaksRingHierarchy } from './edge-insert-guards';
+import { BoxBuilder, REWRITE_BREAK, newBreakWithin, type Box, type RewrittenSpan } from './rewrite-breaks';
 
 // --- 輪への並べ方（分割の切り口・辺に足した頂点・この部品が共有する） ---------------------------------
 
@@ -426,11 +421,7 @@ export function insertCollinearVertex(
  *   （`tJunctionKeys`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
  *   前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の年。入れる前の記録の同じ年にもある重なりの
  *   組と、同じ年の同じ位置にもある T 字は数えない（同じ組の T 字が別の年や辺の別の所に前からあっても、増えた T 字は数える）。
- * - **調べる地物は、入れた辺の近くだけ**（速さ。斜めの辺で T より前の切れ目が多い 5,000 件の記録で、全部を組むと分割 1 回が
- *   数分かかった）。どれかの錨の頂点表の外接矩形が、書き換えた錨の辺と頂点の外接矩形 `region` と重なる履歴と、集約地物を
- *   載せる履歴（直轄領が存在するかを決める）だけで断面を組む。新しい重なり・T 字は、入れた辺の近くの地物どうしにしか
- *   できないので、答えは全部で組んだときと同じ。見る年も、その履歴の錨の切れ目だけ。重なりは頂点を入れた地物を含む組
- *   だけを調べ（`onlyInvolving`）、末端の形は年と前後をまたいで使い回す（`createTerminalShapeCache`）。
+ * - 調べる地物・頂点・辺は、入れた辺の近くだけに絞る（`rewrite-breaks.ts` の頭の注記）。答えは全部で調べたときと同じ。
  * - T とその後の年は、確定の前の検査が見る。純関数。
  */
 function earlierYearsBreak(
@@ -455,121 +446,9 @@ function earlierYearsBreak(
       for (const f of entry.anchor.snapshot.features) if (!was.has(f)) changed.add(f.id);
     });
   });
-  return newBreakWithin(before, after, { spans, changed, region }, calendar);
-}
-
-/** 書き換えが効く区間。`bent` は、頂点が辺の線から外れて形がわずかに変わりうるか（重なりはこの区間だけ調べる）。 */
-interface RewrittenSpan {
-  readonly start: TimePoint;
-  readonly end: TimePoint | null;
-  readonly bent: boolean;
-}
-
-interface RewriteScope {
-  readonly spans: readonly RewrittenSpan[];
-  /** 形の変わった地物。新しくできる重なりは、どれかがこの地物を含む組だけ。 */
-  readonly changed: ReadonlySet<FeatureId>;
-  /** 書き換えた辺と頂点の外接矩形。調べる地物をこの近くに絞る。 */
-  readonly region: Box | undefined;
-}
-
-/**
- * 書き換えの前後で、書き換えた錨の効く区間の中に、新しい重なり・新しい T 字ができるか（{@link earlierYearsBreak} と
- * {@link breaksCollinearRewrite} に共通の 1 本。教訓 §5.44）。できなければ `none`。純関数。
- */
-function newBreakWithin(
-  before: readonly FeatureHistory[],
-  after: readonly FeatureHistory[],
-  { spans, changed, region }: RewriteScope,
-  calendar: Calendar,
-): NotApplied {
-  if (spans.length === 0) return NOT_APPLIED.None;
-  const within = (t: TimePoint, onlyBent: boolean): boolean =>
-    spans.some((sp) =>
-      (!onlyBent || sp.bent) && compare(sp.start, t, calendar) <= 0 && (sp.end === null || compare(t, sp.end, calendar) < 0),
-    );
-
-  // 書き換えた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
-  const near = before.flatMap((history, h) =>
-    nearRegion(history, region) || nearRegion(after[h]!, region) ? [h] : [],
-  );
-  const nearBefore = near.map((h) => before[h]!);
-  const nearAfter = near.map((h) => after[h]!);
-  const times = distinctAnchorTimes(nearAfter, calendar).filter((t) => within(t, false));
-  if (times.length === 0) return NOT_APPLIED.None;
-
-  // 1. 新しい重なり。
-  const cache = createTerminalShapeCache();
-  const pairsAt = (hs: readonly FeatureHistory[], t: TimePoint): Set<string> => {
-    const slice = existingSliceAt(hs, t, calendar);
-    const terminals = extractTerminalShapes(buildForest(slice.features), sliceVertexStore(slice), cache);
-    return new Set(
-      detectTerminalOverlaps(terminals, { onlyInvolving: changed }).map((p) => [String(p.a), String(p.b)].sort().join('|')),
-    );
-  };
-  for (const t of times) {
-    if (!within(t, true)) continue;
-    const old = pairsAt(nearBefore, t);
-    for (const pair of pairsAt(nearAfter, t)) if (!old.has(pair)) return NOT_APPLIED.EarlierOverlap;
-  }
-
-  // 2. 新しい T 字。
-  const old = tJunctionKeys(nearBefore, times, calendar);
-  for (const key of tJunctionKeys(nearAfter, times, calendar)) if (!old.has(key)) return NOT_APPLIED.EarlierTJunction;
-  return NOT_APPLIED.None;
-}
-
-/** 経度・緯度の外接矩形（経度は記録の値のまま）。 */
-interface Box {
-  readonly minLon: number;
-  readonly maxLon: number;
-  readonly minLat: number;
-  readonly maxLat: number;
-}
-
-/** 座標を足していって外接矩形を作る。 */
-class BoxBuilder {
-  private minLon = Infinity;
-  private maxLon = -Infinity;
-  private minLat = Infinity;
-  private maxLat = -Infinity;
-  add(c: WorldCoordinate | undefined): void {
-    if (c === undefined) return;
-    this.minLon = Math.min(this.minLon, c.lon);
-    this.maxLon = Math.max(this.maxLon, c.lon);
-    this.minLat = Math.min(this.minLat, c.lat);
-    this.maxLat = Math.max(this.maxLat, c.lat);
-  }
-  box(): Box | undefined {
-    if (this.minLon > this.maxLon) return undefined;
-    return { minLon: this.minLon, maxLon: this.maxLon, minLat: this.minLat, maxLat: this.maxLat };
-  }
-}
-
-/** 近さの判定のゆとり（度）。丸めた頂点が辺から外れる幅（目盛り 1 つ未満）より十分大きい。 */
-const NEAR_MARGIN = 1e-4;
-
-/**
- * 履歴のどれかの錨の頂点表の外接矩形が `region` と重なるか、集約地物を載せるか。経度が半周を超えて広がる矩形
- * （継ぎ目をまたぐ辺・地物）と継ぎ目に触れる範囲は、経度では絞らない（緯度だけで見る）。`region` が無ければ全部を
- * 近いと読む。
- */
-function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
-  if (region === undefined) return true;
-  // 継ぎ目に触れる範囲は、経度の表記だけが 360 度違う（180 と -180）地物が反対の端に居る。
-  const regionWraps =
-    region.maxLon - region.minLon > 180 || region.minLon <= -180 + NEAR_MARGIN || region.maxLon >= 180 - NEAR_MARGIN;
-  return history.series.entries.some((entry) => {
-    const snap = entry.anchor.snapshot;
-    if (snap.features.some((f) => f.kind === FEATURE_KIND.Aggregate)) return true;
-    const b = new BoxBuilder();
-    for (const v of snap.vertices.byId.values()) b.add(v.coordinate);
-    const box = b.box();
-    if (box === undefined) return false;
-    if (box.minLat > region.maxLat + NEAR_MARGIN || box.maxLat < region.minLat - NEAR_MARGIN) return false;
-    if (regionWraps || box.maxLon - box.minLon > 180) return true;
-    return box.minLon <= region.maxLon + NEAR_MARGIN && box.maxLon >= region.minLon - NEAR_MARGIN;
-  });
+  const broken = newBreakWithin(before, after, { spans, changed, region }, calendar);
+  if (broken === REWRITE_BREAK.Overlap) return NOT_APPLIED.EarlierOverlap;
+  return broken === REWRITE_BREAK.TJunction ? NOT_APPLIED.EarlierTJunction : NOT_APPLIED.None;
 }
 
 /** 1 つの錨の写しへ、`accepted` の頂点を辺 a–b を引く `takes` の地物の入れ物へ入れる。何も入らなければ同じ値。 */
@@ -1022,8 +901,8 @@ function ringWithoutCollinearVertex(ring: Ring, vertex: Vertex, store: VertexSto
 
 /**
  * 錨の始まりと終わりを保つ書き換えが、効く年に新しく領土リングの検査に違反するか、新しい重なり・T 字を作るか。
- * 調べるのは、輪に出入りした頂点とその両隣の近くだけ（直轄領の頂点表は上位領域の全体に広がるので、頂点表の全部を範囲にすると、上位領域の中の全部の
- * 下位領域を、全部の錨の切れ目で調べることになる。S4 の審査の §1.2）。
+ * 調べるのは、輪に出入りした頂点とその両隣の近くだけ（直轄領の頂点表は上位領域の全体に広がるので、頂点表の全部を範囲に
+ * すると、上位領域の中の全部の下位領域を、全部の錨の切れ目で調べることになる。S4 の審査の §1.2）。
  */
 export function breaksCollinearRewrite(
   before: readonly FeatureHistory[],
@@ -1053,7 +932,7 @@ export function breaksCollinearRewrite(
       spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar), bent });
     });
   });
-  return newBreakWithin(before, after, { spans, changed, region: region.box() }, calendar) !== NOT_APPLIED.None;
+  return newBreakWithin(before, after, { spans, changed, region: region.box() }, calendar) !== REWRITE_BREAK.None;
 }
 
 /**

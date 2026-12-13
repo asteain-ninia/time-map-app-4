@@ -344,32 +344,48 @@ function collinearSharedEndpointOnly(
 
 // --- self-intersection ------------------------------------------------------
 
-/** An edge record for the sort-and-sweep pruning (index + its AABB). */
+/** An edge record for the sort-and-sweep pruning (index + its AABB, on the sweep axis and across it). */
 interface SweepEdge {
   readonly index: number;
-  readonly minLon: number;
-  readonly maxLon: number;
-  readonly minLat: number;
-  readonly maxLat: number;
+  readonly min: number;
+  readonly max: number;
+  readonly sideMin: number;
+  readonly sideMax: number;
 }
 
-/** Build the ring's defined edges with their AABBs, sorted by `minLon`. */
+/**
+ * Build the ring's defined edges with their AABBs, sorted along the sweep axis. 掃く向きは、辺の重なりの少ないほうの軸
+ * （辺の長さの和 ÷ 全体の幅が小さいほう）。縦にまっすぐな長い境は、経度で掃くと全部の辺の組が重なる。
+ */
 function sortedRingEdges(ring: GeoRing): SweepEdge[] {
   const n = ring.length;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let lonSum = 0;
+  let latSum = 0;
+  for (let i = 0; i < n; i += 1) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    if (a === undefined || b === undefined) continue;
+    minLon = Math.min(minLon, a.lon);
+    maxLon = Math.max(maxLon, a.lon);
+    minLat = Math.min(minLat, a.lat);
+    maxLat = Math.max(maxLat, a.lat);
+    lonSum += Math.abs(b.lon - a.lon);
+    latSum += Math.abs(b.lat - a.lat);
+  }
+  const byLat = latSum * (maxLon - minLon) < lonSum * (maxLat - minLat);
   const edges: SweepEdge[] = [];
   for (let i = 0; i < n; i += 1) {
     const a = ring[i];
     const b = ring[(i + 1) % n];
     if (a === undefined || b === undefined) continue;
-    edges.push({
-      index: i,
-      minLon: a.lon < b.lon ? a.lon : b.lon,
-      maxLon: a.lon > b.lon ? a.lon : b.lon,
-      minLat: a.lat < b.lat ? a.lat : b.lat,
-      maxLat: a.lat > b.lat ? a.lat : b.lat,
-    });
+    const [p, q, r, s] = byLat ? [a.lat, b.lat, a.lon, b.lon] : [a.lon, b.lon, a.lat, b.lat];
+    edges.push({ index: i, min: Math.min(p, q), max: Math.max(p, q), sideMin: Math.min(r, s), sideMax: Math.max(r, s) });
   }
-  edges.sort((x, y) => x.minLon - y.minLon);
+  edges.sort((x, y) => x.min - y.min);
   return edges;
 }
 
@@ -380,11 +396,11 @@ function sortedRingEdges(ring: GeoRing): SweepEdge[] {
  * or a collinear overlap between non-adjacent edges, IS a self-intersection.
  *
  * ENUMERATION (Codex perf MED「O(n²) — 10万頂点で固まる」根治): the candidate edge
- * pairs are pruned by a SORT-AND-SWEEP over the edges' lon intervals — sort by
- * `minLon` once, then for each edge test only the later edges whose interval
- * still overlaps in lon (plus a lat AABB reject). Real (coastline-shaped) rings
+ * pairs are pruned by a SORT-AND-SWEEP over the edges' intervals on one axis (lon or
+ * lat, whichever the edges overlap less on) — sort once, then for each edge test only
+ * the later edges whose interval still overlaps (plus an AABB reject on the other axis). Real (coastline-shaped) rings
  * have short, spatially spread edges, so the pair count drops from n²/2 to
- * near-linear; a pathological ring (every edge spanning the full lon range) can
+ * near-linear; a pathological ring (every edge spanning the full range) can
  * still degrade to O(n²) — exactness always wins over speed (R2). This is an
  * INTERNAL transient sort, not a spatial index: the U06 spec's「やらないこと」
  * (RBush による候補絞り込みは上位の責務) prohibits cross-shape candidate
@@ -425,12 +441,12 @@ function scanSelfCrossings(ring: GeoRing, found: () => boolean): boolean {
     for (let y = x + 1; y < m; y += 1) {
       const eb = edges[y];
       if (eb === undefined) continue;
-      // Sweep cut: sorted by minLon, so once an edge starts past ea's right end
-      // no later edge can overlap ea in lon.
-      if (eb.minLon > ea.maxLon) break;
-      // Lat AABB reject (strict: touching boxes are kept, so shared-vertex pairs
-      // always reach the exact predicate).
-      if (eb.minLat > ea.maxLat || eb.maxLat < ea.minLat) continue;
+      // Sweep cut: sorted along the axis, so once an edge starts past ea's far end
+      // no later edge can overlap ea on it.
+      if (eb.min > ea.max) break;
+      // AABB reject on the other axis (strict: touching boxes are kept, so shared-vertex
+      // pairs always reach the exact predicate).
+      if (eb.sideMin > ea.sideMax || eb.sideMax < ea.sideMin) continue;
       const i = ea.index < eb.index ? ea.index : eb.index;
       const j = ea.index < eb.index ? eb.index : ea.index;
       // Edges that share a vertex: the consecutive pair and the wrap-around pair
