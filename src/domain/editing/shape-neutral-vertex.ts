@@ -35,7 +35,7 @@ import { buildForest } from '../hierarchy/forest';
 import { liesMidEdge } from '../knife/split-geometry';
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { distinctAnchorTimes } from '../persistence/consistency';
-import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from '../persistence/consistency-seams';
+import { tJunctionKeys } from '../persistence/consistency-seams';
 import type { FeatureHistory } from '../persistence/serialize';
 import { entryEffectiveEnd } from '../promotion/materialize-over-time';
 import {
@@ -407,8 +407,9 @@ export function insertCollinearVertex(
  *
  * - **判定と断面は開くときの検査と同じ**（原則 10）。重なりは存在する地物の断面（`existingSliceAt`・
  *   `sliceVertexStore`）の末端の形（`extractTerminalShapes` → `detectTerminalOverlaps`）。T 字は継ぎ目の検出
- *   （`detectUnsharedSeams`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
- *   前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の年。入れる前の記録にもある組・行は数えない。
+ *   （`tJunctionKeys`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
+ *   前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の年。入れる前の記録の同じ年にもある重なりの
+ *   組と、同じ年の同じ位置にもある T 字は数えない（同じ組の T 字が別の年や辺の別の所に前からあっても、増えた T 字は数える）。
  * - **調べる地物は、入れた辺の近くだけ**（速さ。斜めの辺で T より前の切れ目が多い 5,000 件の記録で、全部を組むと分割 1 回が
  *   数分かかった）。どれかの錨の頂点表の外接矩形が、書き換えた錨の辺と頂点の外接矩形 `region` と重なる履歴と、集約地物を
  *   載せる履歴（直轄領が存在するかを決める）だけで断面を組む。新しい重なり・T 字は、入れた辺の近くの地物どうしにしか
@@ -438,8 +439,7 @@ function earlierYearsBreak(
       for (const f of entry.anchor.snapshot.features) if (!was.has(f)) changed.add(f.id);
     });
   });
-  // T 字は地物の組で比べる（前の版の同じ組の T 字が、前の年へ広がっただけなら数えない）。
-  return newBreakWithin(before, after, { spans, changed, region, seams: 'pairs' }, calendar);
+  return newBreakWithin(before, after, { spans, changed, region }, calendar);
 }
 
 /** 書き換えが効く区間。`bent` は、頂点が辺の線から外れて形がわずかに変わりうるか（重なりはこの区間だけ調べる）。 */
@@ -455,18 +455,16 @@ interface RewriteScope {
   readonly changed: ReadonlySet<FeatureId>;
   /** 書き換えた辺と頂点の外接矩形。調べる地物をこの近くに絞る。 */
   readonly region: Box | undefined;
-  /** 継ぎ目の比べ方。`pairs` は区間の全部の年を合わせた T 字の組、`years` は年ごとの全部の継ぎ目の行。 */
-  readonly seams: 'pairs' | 'years';
 }
 
 /**
- * 書き換えの前後で、書き換えた錨の効く区間の中に、新しい重なり・新しい継ぎ目ができるか（{@link earlierYearsBreak} と
+ * 書き換えの前後で、書き換えた錨の効く区間の中に、新しい重なり・新しい T 字ができるか（{@link earlierYearsBreak} と
  * {@link breaksCollinearRewrite} に共通の 1 本。教訓 §5.44）。できなければ `none`。純関数。
  */
 function newBreakWithin(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
-  { spans, changed, region, seams }: RewriteScope,
+  { spans, changed, region }: RewriteScope,
   calendar: Calendar,
 ): NotApplied {
   if (spans.length === 0) return NOT_APPLIED.None;
@@ -499,17 +497,9 @@ function newBreakWithin(
     for (const pair of pairsAt(nearAfter, t)) if (!old.has(pair)) return NOT_APPLIED.EarlierOverlap;
   }
 
-  // 2. 新しい継ぎ目。
-  const rows = (hs: readonly FeatureHistory[], at: readonly TimePoint[]): Set<string> =>
-    new Set(
-      detectUnsharedSeams(hs, at, calendar)
-        .filter((f) => seams === 'years' || f.detail === UNSHARED_SEAM_DETAIL.TJunction)
-        .map((f) => [f.detail, ...f.featureIds.map(String)].join('|')),
-    );
-  for (const at of seams === 'years' ? times.map((t) => [t]) : [times]) {
-    const old = rows(nearBefore, at);
-    for (const row of rows(nearAfter, at)) if (!old.has(row)) return NOT_APPLIED.EarlierTJunction;
-  }
+  // 2. 新しい T 字。
+  const old = tJunctionKeys(nearBefore, times, calendar);
+  for (const key of tJunctionKeys(nearAfter, times, calendar)) if (!old.has(key)) return NOT_APPLIED.EarlierTJunction;
   return NOT_APPLIED.None;
 }
 
@@ -748,8 +738,8 @@ function ringWithoutCollinearVertex(ring: Ring, vertex: Vertex, store: VertexSto
 }
 
 /**
- * 錨の始まりと終わりを保つ書き換えが、効く年に新しく輪・重なり・境の検査に違反するか。調べるのは、輪に出入りした頂点と
- * その両隣の近くだけ（直轄領の頂点表は上位領域の全体に広がるので、頂点表の全部を範囲にすると、上位領域の中の全部の
+ * 錨の始まりと終わりを保つ書き換えが、効く年に新しく領土リングの検査に違反するか、新しい重なり・T 字を作るか。
+ * 調べるのは、輪に出入りした頂点とその両隣の近くだけ（直轄領の頂点表は上位領域の全体に広がるので、頂点表の全部を範囲にすると、上位領域の中の全部の
  * 下位領域を、全部の錨の切れ目で調べることになる。S4 の審査の §1.2）。
  */
 export function breaksCollinearRewrite(
@@ -780,7 +770,7 @@ export function breaksCollinearRewrite(
       spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar), bent });
     });
   });
-  return newBreakWithin(before, after, { spans, changed, region: region.box(), seams: 'years' }, calendar) !== NOT_APPLIED.None;
+  return newBreakWithin(before, after, { spans, changed, region: region.box() }, calendar) !== NOT_APPLIED.None;
 }
 
 /**
