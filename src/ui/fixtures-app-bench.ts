@@ -24,7 +24,7 @@ import {
 } from '../shell/ipc/contract';
 
 import { App } from './App';
-import type { SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 
 /** 地物に名前を付ける（`leafTile`・`aggregate` の名前は内部 id なので、画面に出る名前を見る検査で使う）。 */
 export function withName(feature: Feature, name: string): Feature {
@@ -33,8 +33,13 @@ export function withName(feature: Feature, name: string): Feature {
 
 const MAP_BOX = { width: 800, height: 600 } as const;
 
-/** 地図の canvas に描画の口と大きさを与える（jsdom はどちらも持たない）。 */
+/** 地図の canvas に描画の口と大きさ、ポインタの捕捉を与える（jsdom はどれも持たない）。 */
 export function stubAppCanvas(): void {
+  Object.assign(HTMLElement.prototype, {
+    setPointerCapture: () => {},
+    releasePointerCapture: () => {},
+    hasPointerCapture: () => true,
+  });
   // 時間軸の錨の列など、FakeContext2D が持たない描画の命令は何もしない関数で受ける。
   const ctx = new Proxy(new FakeContext2D(), {
     get: (target, key) => (key in target ? (Reflect.get(target, key) as unknown) : () => ({ width: 0 })),
@@ -109,6 +114,8 @@ export interface AppBench {
   readonly click: (testId: string) => Promise<void>;
   /** 地図の上の道具の入力層を、地理座標で押す。 */
   readonly tap: (layerTestId: string, lon: number, lat: number) => Promise<void>;
+  /** 地図の上を、地理座標で引く（頂点・動かすの道具）。 */
+  readonly drag: (from: readonly [number, number], to: readonly [number, number]) => Promise<void>;
   readonly moveTo: (year: number) => Promise<void>;
   /** .gimoza をウィンドウへ落とす。 */
   readonly drop: (project: DomainProject) => Promise<void>;
@@ -159,9 +166,28 @@ export async function mountApp(
     });
     await flush();
   };
+  const drag = async (
+    from: readonly [number, number],
+    to: readonly [number, number],
+  ): Promise<void> => {
+    const layer = screen.getByTestId('map-input-layer');
+    act(() => {
+      fireEvent.pointerDown(layer, { button: 0, buttons: 1, pointerId: 1, ...clientOf(...from) });
+    });
+    for (let i = 1; i <= 4; i += 1) {
+      const at = clientOf(from[0] + ((to[0] - from[0]) * i) / 4, from[1] + ((to[1] - from[1]) * i) / 4);
+      act(() => {
+        fireEvent.pointerMove(layer, { buttons: 1, pointerId: 1, ...at });
+      });
+    }
+    act(() => {
+      fireEvent.pointerUp(layer, { button: 0, pointerId: 1, ...clientOf(...to) });
+    });
+    await flush();
+  };
   const store = latestStore();
   const moveTo = async (year: number): Promise<void> => {
-    act(() => store.getState().setCurrentTime(timePointYear(year)));
+    act(() => store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump));
     await flush();
   };
   const drop = async (p: DomainProject): Promise<void> => {
@@ -181,6 +207,7 @@ export async function mountApp(
     key,
     click,
     tap,
+    drag,
     moveTo,
     drop,
     has: (testId) => screen.queryByTestId(testId) !== null,

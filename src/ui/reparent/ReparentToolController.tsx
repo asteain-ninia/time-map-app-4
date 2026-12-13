@@ -54,6 +54,7 @@ import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
+import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
@@ -250,10 +251,8 @@ export function ReparentToolController<S>(
 
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
-  const currentTime = useStore(store, (s) => s.currentTime);
-  const domain = useStore(store, (s) => s.domain);
-  // 掴んだ対象・行き先の名前・地図の強調・洗い直しを、年と記録が動くたびに取り直すための値（合体の道具と同じ）。
-  const liveRevision = useMemo(() => ({ currentTime, domain }), [currentTime, domain]);
+  // 掴んだ対象・行き先の名前・地図の強調・洗い直しを、年と記録が動くたびに取り直す。
+  const liveRevision = useLiveRevision(store);
 
   // W3-AB — CANCEL = leave the tool (Escape / キャンセル). Reparent was one of the two tools
   // W3-B's「cancel → 同一ボタン再アーム」対称化 never reached: its cancel only reset the

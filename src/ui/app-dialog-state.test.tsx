@@ -235,6 +235,20 @@ describe('対象を選んだまま年を動かした道具', () => {
     expect(app.text('reparent-options-title')).toContain('0 件');
   });
 
+  it.each([
+    ['edit.knife', 'knife-input-layer'],
+    ['edit.drill', 'drill-input-layer'],
+    ['edit.ring', 'ring-edit-input-layer'],
+  ])('%s: 対象の名前が、動かした年のものになる', async (tool, layer) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click(`tool-${tool}`);
+    await app.tap(layer, 5, 5);
+    expect(app.text('option-bar-target')).toContain('エー（末端地物）');
+    await app.moveTo(1250);
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物）');
+  });
+
   it('合体: 対象の名前と地図の強調が、動かした年のものになる', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150);

@@ -47,6 +47,7 @@ import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { EDIT_TOOL_STRINGS } from '../shell/strings';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
+import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
 
@@ -232,9 +233,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // **時刻と記録の代**（B135）。対象を選んだあとで時間を動かしたり、確定で記録が変わったり
   // したときに、確定の可否とその理由を取り直す。資源の口（`resolveFeatures` など）は関数で、
   // 同一性では変化が伝わらないので、変わる値そのものを道具へ渡す。
-  const currentTime = useStore(store, (s) => s.currentTime);
-  const domain = useStore(store, (s) => s.domain);
-  const liveRevision = useMemo(() => ({ currentTime, domain }), [currentTime, domain]);
+  const liveRevision = useLiveRevision(store);
 
   // W3-AB — CANCEL = leave the tool (Escape / キャンセル). Merge was one of the two tools
   // W3-B's「cancel → 同一ボタン再アーム」対称化 never reached: its cancel only reset the
