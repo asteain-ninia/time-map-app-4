@@ -102,21 +102,19 @@ export function renameInSnapMarks(
   const earlier = (a: TimePoint | undefined, b: TimePoint): TimePoint =>
     a !== undefined && compareTime(a, b, calendar) < 0 ? a : b;
 
+  // 変わらない書き置きはそのまま写し、変わる・足すものだけを、同じ書き置きが無いか確かめて入れる。
   let changed = false;
-  let next: readonly SnapMark[] = [];
-  const keep = (mark: SnapMark): void => {
-    if (mark.from !== mark.to && !next.some((m) => sameSnapMark(m, mark, calendar))) next = [...next, mark];
+  let next: SnapMark[] = [];
+  const put = (mark: SnapMark): void => {
+    changed = true;
+    if (mark.from !== mark.to && !next.some((m) => sameSnapMark(m, mark, calendar))) next.push(mark);
   };
   for (const mark of marks) {
     const to = mark.to === pair.from && renamedAt(mark.at) ? pair.to : mark.to;
-    if (to === mark.to) keep(mark);
-    else {
-      changed = true;
-      keep({ ...mark, to });
-    }
+    if (to === mark.to) next.push(mark);
+    else put({ ...mark, to });
     if (toIsNew && mark.from === pair.from && compareTime(mark.at, at, calendar) > 0 && renamedJustBefore(mark.at)) {
-      changed = true;
-      keep({ at: mark.at, from: pair.to, to, trackedBefore: earlier(mark.trackedBefore, at) });
+      put({ at: mark.at, from: pair.to, to, trackedBefore: earlier(mark.trackedBefore, at) });
     }
   }
   let previous: boolean | undefined;
@@ -124,10 +122,10 @@ export function renameInSnapMarks(
     if (previous !== undefined && previous !== span.renamed) {
       if (span.renamed) {
         changed = true;
-        next = appendSnapMark(next, { at: span.start, from: pair.from, to: pair.to }, calendar);
+        next = [...appendSnapMark(next, { at: span.start, from: pair.from, to: pair.to }, calendar)];
       } else if (toIsNew) {
         changed = true;
-        next = appendSnapMark(next, { at: span.start, from: pair.to, to: pair.from, trackedBefore: at }, calendar);
+        next = [...appendSnapMark(next, { at: span.start, from: pair.to, to: pair.from, trackedBefore: at }, calendar)];
       }
     }
     previous = span.renamed;

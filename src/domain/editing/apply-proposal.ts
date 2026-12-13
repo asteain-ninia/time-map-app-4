@@ -133,13 +133,13 @@ import {
   edgeIndexFor,
   insertCollinearVertex,
   renameVertexAtSamePoint,
-  renamingAtTSplitsAnAnchor,
   repointThroughRemap,
   spliceSeamsAfter,
   vertexIdLists,
   type CollinearEdge,
   type EdgeBearingList,
   type SeamInsertion,
+  type VertexRename,
 } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { appendSnapMark, renameInSnapMarks, snapMarkApplies, type SnapMark } from '../snap-mark';
@@ -731,8 +731,8 @@ function applyCarve(
   );
 
   // 0b. **新しくできた地物も引く角の付け替えを、同じ座標でその角を引く全部の年の歴史の錨へ、錨を挿さずに入れる**（B368 の
-  // S6）。吸着したことの記録も、年ごとの呼び名に揃える。前の年へ入れられない組（`remapAtAnchorOnly`）と、T だけを付け替えても
-  // ほかの地物の歴史の錨が増えない組は、ここでは付け替えず、手順 3・5 の今までの書き方にする。
+  // S6）。吸着したことの記録も、年ごとの呼び名に揃える。前の年へ入れられない組と、T だけを付け替えてもほかの地物の歴史の
+  // 錨が増えない組（どちらも `remapAtAnchorOnly`）は、ここでは付け替えず、手順 3・5 の今までの書き方にする。
   const {
     histories: cornered,
     snapMarks,
@@ -906,11 +906,8 @@ function keepOriginalVertexIds(
  * 付け替えた組は、吸着したことの記録も年ごとの呼び名に揃える（`renameInSnapMarks`）。前の年にその角へ吸着した地物を後から
  * 足すと、分ける前に足したのと同じく、動く年からは元の地物の側の角に付いて行く。
  *
- * 次の組は付け替えず `atAnchorOnly` に返す（T と後の年だけを付け替える今までの書き方にする）。
- * - T だけを付け替えても、ほかの地物の歴史の錨が増えない組（{@link renamingAtTSplitsAnAnchor}）。前の年の記録に触らない。
- * - 部品が前の年へ付け替えられないと言った組。
- *
- * 純関数。
+ * 部品が書かなかった組（T だけを付け替えてもほかの地物の歴史の錨が増えない組と、前の年へ付け替えられない組）は
+ * `atAnchorOnly` に返す（T と後の年だけを付け替える今までの書き方にする）。純関数。
  */
 function renameCornersOverTime(
   histories: readonly FeatureHistory[],
@@ -925,35 +922,36 @@ function renameCornersOverTime(
   readonly atAnchorOnly: VertexRemap;
 } {
   const bodies = new Map<VertexId, Vertex>(splitVertices.map((v) => [v.id, v]));
-  const atAnchorOnly = new Map<VertexId, VertexId>();
-  let result = histories;
-  let snapMarks = marks;
+  const renames: VertexRename[] = [];
   for (const [from, to] of snapshot.vertexRemap) {
-    if (from === to) continue;
     const body = bodies.get(to);
-    const renamed =
-      body !== undefined &&
-      renamingAtTSplitsAnAnchor(result, from, anchorTime, calendar, everyFeature, snapshot.inheritorFeatureId)
-        ? renameVertexAtSamePoint(
-            result,
-            from,
-            body,
-            anchorTime,
-            calendar,
-            everyFeature,
-            lastSnappedAway(marks, from, anchorTime, calendar),
-          )
-        : undefined;
-    if (renamed?.applied !== true) {
-      atAnchorOnly.set(from, to);
-      continue;
-    }
-    const isNew = !histories.some((h) => h.series.entries.some((e) => e.anchor.snapshot.vertices.byId.has(to)));
-    result = renamed.histories;
-    const renamedMarks = renameInSnapMarks(snapMarks ?? [], { from, to }, renamed.spans, anchorTime, isNew, calendar);
-    if (snapMarks !== undefined || renamedMarks.length > 0) snapMarks = renamedMarks;
+    if (from === to || body === undefined) continue;
+    renames.push({ from, to: body, notBefore: lastSnappedAway(marks, from, anchorTime, calendar) });
   }
-  return { histories: result, snapMarks, atAnchorOnly };
+  const renamed = renameVertexAtSamePoint(
+    histories,
+    renames,
+    anchorTime,
+    calendar,
+    everyFeature,
+    snapshot.inheritorFeatureId,
+  );
+  // 付け替え先が、使い回した元の頂点（分ける前の元の地物が引いていた頂点）か、作り直した id か。
+  const owner = findHistoryContainingIn(histories, snapshot.inheritorFeatureId, anchorTime, calendar);
+  const at = owner === undefined ? undefined : resolveAt(owner.history.series, anchorTime, calendar);
+  const reused = at?.kind === 'present' ? at.entry.anchor.snapshot.vertices.byId : undefined;
+  let snapMarks = marks;
+  for (const [from, spans] of renamed.spans) {
+    const to = snapshot.vertexRemap.get(from)!;
+    const before = snapMarks ?? [];
+    const next = renameInSnapMarks(before, { from, to }, spans, anchorTime, reused?.has(to) !== true, calendar);
+    if (next !== before) snapMarks = next;
+  }
+  return {
+    histories: renamed.histories,
+    snapMarks,
+    atAnchorOnly: new Map([...snapshot.vertexRemap].filter(([from, to]) => from !== to && !renamed.spans.has(from))),
+  };
 }
 
 /**
@@ -3135,25 +3133,22 @@ export function applyWeldSnap(
   const snap: SnapRepoint = { pair, targetBody };
   const tracks = snapTargetTracks(before, snap, anchorTime, calendar);
   // T だけを付け替えるとほかの面情報の歴史の錨が増えるなら、d を同じ座標で引く全部の年の歴史の錨で付け替える（B368）。
-  const renamed = renamingAtTSplitsAnAnchor(after.histories, pair.dragged, anchorTime, calendar, isAreaFeature)
-    ? renameVertexAtSamePoint(
-        after.histories,
-        pair.dragged,
-        targetBody,
-        anchorTime,
-        calendar,
-        isAreaFeature,
-        lastSnappedAway(after.snapMarks, pair.dragged, anchorTime, calendar),
-      )
-    : undefined;
-  if (renamed?.applied !== true) {
+  const renamed = renameVertexAtSamePoint(
+    after.histories,
+    [{ from: pair.dragged, to: targetBody, notBefore: lastSnappedAway(after.snapMarks, pair.dragged, anchorTime, calendar) }],
+    anchorTime,
+    calendar,
+    isAreaFeature,
+  );
+  const spans = renamed.spans.get(pair.dragged);
+  if (spans === undefined) {
     const histories = repointAsSnap(after.histories, snap, anchorTime, calendar, isAreaFeature);
     return finishSnap(after, histories, snap, tracks, anchorTime, calendar, true);
   }
   const snapMarks = renameInSnapMarks(
     after.snapMarks ?? [],
     { from: pair.dragged, to: pair.target },
-    renamed.spans,
+    spans,
     anchorTime,
     false,
     calendar,

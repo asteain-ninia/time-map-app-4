@@ -13,7 +13,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
+import { createLeafFeature, FEATURE_KIND } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
@@ -22,7 +22,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { renameInSnapMarks, snapMarkApplies, type SnapMark } from '../snap-mark';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
-import { renameVertexAtSamePoint, renamingAtTSplitsAnAnchor, type RenamedSpan } from './shape-neutral-vertex';
+import { renameVertexAtSamePoint, type RenamedSpan } from './shape-neutral-vertex';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const Y = timePointYear;
@@ -75,8 +75,17 @@ const A = (d: Vertex = v('d', 10, 10)): Vertex[] => [v('a0', 0, 0), v('a1', 10, 
 const C = (d: Vertex = v('d', 10, 10)): Vertex[] => [v('a1', 10, 0), v('c1', 20, 0), v('c2', 20, 10), d];
 /** (10,10) に角 e を持つ面情報（10..20 × 10..20）。 */
 const F = (e: Vertex = E): Vertex[] => [e, v('c2', 20, 10), v('f2', 20, 20), v('f3', 10, 20)];
-const rename = (hs: readonly FeatureHistory[], at = 2000, notBefore?: number) =>
-  renameVertexAtSamePoint(hs, D, E, Y(at), CAL, () => true, notBefore === undefined ? undefined : Y(notBefore));
+const rename = (hs: readonly FeatureHistory[], at = 2000, notBefore?: number, to = E, own?: string) => {
+  const r = renameVertexAtSamePoint(
+    hs,
+    [{ from: D, to, notBefore: notBefore === undefined ? undefined : Y(notBefore) }],
+    Y(at),
+    CAL,
+    () => true,
+    own === undefined ? undefined : asFeatureId(own),
+  );
+  return { histories: r.histories, applied: r.spans.has(D), spans: r.spans.get(D) ?? [] };
+};
 const spanText = (spans: readonly RenamedSpan[]): string[] =>
   spans.map((s) => `${String(s.start.year)}-${s.end === null ? '' : String(s.end.year)}:${s.renamed ? 'e' : 'd'}`);
 
@@ -217,21 +226,52 @@ describe('B368 S6 — 目盛りの外の体と、経度 180・-180（教訓 §5.
   it('経度 180 と -180 は同じ点と読んで替える', () => {
     const e180 = v('e', -180, 10);
     const a = [v('a0', 170, 0), v('a1', 180, 0), v('d', 180, 10), v('a3', 170, 10)];
-    const r = renameVertexAtSamePoint([hist('A', [[0, null, a]])], D, e180, Y(2000), CAL);
+    const r = rename([hist('A', [[0, null, a]])], 2000, undefined, e180);
     expect(r.applied).toBe(true);
     expect(rings(r.histories, 'A')).toEqual(['0: a0 a1 e a3']);
   });
 });
 
-describe('B368 S6 — renamingAtTSplitsAnAnchor: T だけの付け替えで錨が増えるか', () => {
-  const one = (start: number): FeatureHistory[] => [hist('A', [[start, null, A()]])];
-  it('T より前から続く錨が頂点を引くときだけ真。T に始まる錨・T に効かない錨・除いた履歴は数えない', () => {
-    expect(renamingAtTSplitsAnAnchor(one(0), D, Y(2000), CAL)).toBe(true);
-    expect(renamingAtTSplitsAnAnchor(one(2000), D, Y(2000), CAL)).toBe(false);
-    expect(renamingAtTSplitsAnAnchor(one(2500), D, Y(2000), CAL)).toBe(false);
-    expect(renamingAtTSplitsAnAnchor(one(0), D, Y(2000), CAL, () => true, asFeatureId('A'))).toBe(false);
-    expect(renamingAtTSplitsAnAnchor(one(0), asVertexId('x'), Y(2000), CAL)).toBe(false);
-    expect(renamingAtTSplitsAnAnchor(one(0), D, Y(2000), CAL, (f: Feature) => f.kind === FEATURE_KIND.Line)).toBe(false);
+describe('B368 S6 — T だけの付け替えで歴史の錨が増えない組は、前の年の記録に触らない（何も書かない）', () => {
+  it('T より前から T まで続く錨が頂点を引くときだけ書く。T に始まる錨・T に効かない錨・編集した地物自身（own）の錨だけなら書かない', () => {
+    const one = (start: number): FeatureHistory[] => [hist('A', [[start, null, A()]])];
+    expect(rename(one(0)).applied).toBe(true);
+    for (const start of [2000, 2500]) {
+      const hs = one(start);
+      const r = rename(hs);
+      expect(r.applied).toBe(false);
+      expect(r.histories).toBe(hs);
+    }
+    expect(rename(one(0), 2000, undefined, E, 'A').applied).toBe(false);
+    // 隣 C が T を覆う錨で引くなら、編集した地物の前の年の錨も一緒に替える。
+    const both = rename([...one(0), hist('C', [[0, null, C()]])], 2000, undefined, E, 'A');
+    expect(rings(both.histories, 'A')).toEqual(['0: a0 a1 e a3']);
+  });
+});
+
+describe('B368 S6 — 組をまとめて当てる', () => {
+  const b = v('b', 10, 0);
+  it('組ごとに決める: 1 つの組が付け替えられなくても、ほかの組は替わる。同じ錨の 2 つの角は 1 度に替わる', () => {
+    // a1→b と d→e。F は前の年（0〜1000 年）に e を別の座標で持つので、d→e だけが入らない。
+    const hs = [hist('A', [[0, null, A()]]), hist('F', [[0, 1000, F(v('e', 12, 14))], [1000, null, F()]])];
+    const r = renameVertexAtSamePoint(hs, [{ from: asVertexId('a1'), to: b }, { from: D, to: E }], Y(2000), CAL);
+    expect([...r.spans.keys()].map(String)).toEqual(['a1']);
+    expect(rings(r.histories, 'A')).toEqual(['0: a0 b d a3']);
+    const free = renameVertexAtSamePoint([hs[0]!], [{ from: asVertexId('a1'), to: b }, { from: D, to: E }], Y(2000), CAL);
+    expect(rings(free.histories, 'A')).toEqual(['0: a0 b e a3']);
+  });
+
+  it('同じ座標の別の頂点 d・d2 が 1 つの e へ寄る: どちらも替わり、境が 1 本になる。1 つの輪が d と d2 を引くなら、後の組だけ入らない', () => {
+    const d2 = v('d2', 10, 10);
+    const pair = [{ from: D, to: E }, { from: d2.id, to: E }];
+    const hs = [hist('A', [[0, null, A()]]), hist('C', [[0, null, C(d2)]])];
+    const r = renameVertexAtSamePoint(hs, pair, Y(2000), CAL);
+    expect(rings(r.histories, 'A')).toEqual(['0: a0 a1 e a3']);
+    expect(rings(r.histories, 'C')).toEqual(['0: a1 c1 c2 e']);
+    const ring = [hist('A', [[0, null, [v('a0', 0, 0), v('d', 10, 10), v('a3', 0, 10), d2]]])];
+    const s = renameVertexAtSamePoint(ring, pair, Y(2000), CAL);
+    expect([...s.spans.keys()].map(String)).toEqual(['d']);
+    expect(rings(s.histories, 'A')).toEqual(['0: a0 e a3 d2']);
   });
 });
 

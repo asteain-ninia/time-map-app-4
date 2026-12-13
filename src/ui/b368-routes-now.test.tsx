@@ -763,3 +763,129 @@ describe('B368 S3 — 経路 4 の前の年の錨（S3 の審査の低い指摘 
     expect(s.seams()).toEqual([]);
   });
 });
+
+describe('B368 S6 — 角の付け替え: 後の年に角が動く記録があるとき、その角へ吸着した面情報の付いて行く先', () => {
+  // T（西）と H（東）は角 g20_0 を共有し、3000 年に (20,0) → (20,2) へ動く。2000 年に T へ、その角を使う穴をあける。
+  const moved = (id: string, w: number, e: number): Face => {
+    const f = box(id, w, e, 0, 20);
+    return { feature: f.feature, vertices: f.vertices.map((v) => (v.id === asVertexId('g20_0') ? createVertex(v.id, c(20, 2)) : v)) };
+  };
+  const world = (): Session =>
+    new Session([
+      history([[0, box('T', 0, 20, 0, 20)], [3000, moved('T', 0, 20)]]),
+      history([[0, box('H', 20, 40, 0, 20)], [3000, moved('H', 20, 40)]]),
+    ]);
+  const CORNER_OF_T = [c(20, 0), c(14, 8), c(10, 2)];
+  const CORNER_OF_H = [c(20, 0), c(30, 2), c(26, 8)];
+  /** `year` 年に、H がその年に引いている角 (20,0) の頂点へ吸着した三角 N を描き足す。 */
+  const addN = (s: Session, year: number): void => {
+    const corner = s.idAt(year, 'H', 20, 0);
+    if (corner === undefined) throw new Error('角が無い');
+    // 角が動いた先で、H にあけた穴の地物に重なることがある（そのときは N を優先する）。
+    s.add(year, face('N', [[corner, 20, 0], ['n1', 24, -10], ['n2', 28, -10]]), 'N');
+  };
+  const made = (s: Session): string => s.root.histories.map((h) => String(h.featureId)).find((id) => id.startsWith('d-'))!;
+
+  it('穴あけより前の年（500 年）に吸着した N は、穴あけの後に足しても先に足しても同じ記録: 2000 年の角を共有し、3000 年は H と一緒に動く', () => {
+    const last = world();
+    last.drill(2000, 'T', CORNER_OF_T);
+    addN(last, 500);
+    const first = world();
+    addN(first, 500);
+    first.drill(2000, 'T', CORNER_OF_T);
+    for (const s of [last, first]) {
+      expect(s.starts('N')).toEqual([500, 3000]);
+      expect(s.starts('H')).toEqual([0, 3000]);
+      for (const year of [500, 2000]) expect(s.idAt(year, 'N', 20, 0), `${String(year)} 年`).toBe(s.idAt(year, 'H', 20, 0));
+      expect(s.idAt(2000, 'N', 20, 0)).toBe(s.idAt(2000, made(s), 20, 0));
+      expect(s.idAt(3000, 'N', 20, 2)).toBe('g20_0');
+      expect(s.reloadIssues()).toEqual([]);
+      expect(s.seams().filter((row) => row.includes('N'))).toEqual([]);
+    }
+  });
+
+  it('穴あけより後の年（2500 年）に角へ吸着した N は、今までどおり、動かない新しい地物の角と一緒に残る', () => {
+    const s = world();
+    s.drill(2000, 'T', CORNER_OF_T);
+    addN(s, 2500);
+    expect(s.starts('N')).toEqual([2500]);
+    expect(s.idAt(3000, 'N', 20, 0)).toBe(s.idAt(3000, made(s), 20, 0));
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('新しくできた地物を 2500 年にさらに分けても、角を引く片は動かない（元の地物の側の 3000 年の動きに付いて行かない）', () => {
+    const s = world();
+    s.drill(2000, 'T', CORNER_OF_T);
+    const hole = made(s);
+    const corner = s.idAt(2500, hole, 20, 0);
+    s.split(2500, hole, [c(16, -5), c(16, 15)]);
+    const piece = s.root.histories.map((h) => String(h.featureId)).find((id) => id.startsWith('k-'))!;
+    const holders = [hole, piece].filter((id) => s.idAt(2500, id, 20, 0) !== undefined);
+    expect(holders).toHaveLength(1);
+    expect(s.starts(holders[0]!).filter((y) => y > 2500)).toEqual([]);
+    expect(s.idAt(3000, holders[0]!, 20, 0)).toBe(corner);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('2000 年の後に、前の年（1500 年）にも同じ角を使う穴を H にあける: 錨は増えず、500 年に吸着した N は 3000 年に H と一緒に動く', () => {
+    const s = world();
+    s.drill(2000, 'T', CORNER_OF_T);
+    s.drill(1500, 'H', CORNER_OF_H);
+    expect(s.starts('T')).toEqual([0, 2000, 3000]);
+    addN(s, 500);
+    expect(s.starts('N')).toEqual([500, 3000]);
+    for (const year of [500, 1500, 2000]) {
+      const corner = s.idAt(year, 'N', 20, 0);
+      expect(corner, `${String(year)} 年`).toBeDefined();
+      for (const owner of ['T', 'H']) expect(s.idAt(year, owner, 20, 0), `${String(year)} 年の ${owner}`).toBe(corner);
+    }
+    expect(s.idAt(3000, 'N', 20, 2)).toBe('g20_0');
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('新しくできた地物が引かない角は、後の年の記録に出てきても元の頂点のまま（隣の記録に触らない）', () => {
+    const s = world();
+    s.drill(2000, 'T', CORNER_OF_T);
+    for (const owner of ['T', 'H']) for (const year of [1000, 2000, 3000]) expect(s.idAt(year, owner, 20, 20)).toBe('g20_20');
+  });
+});
+
+describe('B368 S6 — 競合解決の付け替え: 前の年へ付け替えられないときは、今までの書き方', () => {
+  const A = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
+  const C = face('C', [['a1', 10, 0], ['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
+  const D = (e: readonly [number, number]): Face => face('D', [['e', ...e], ['c2', 20, 10], ['x', 20, 20], ['b1', 10, 20]]);
+  const B = face('B', [['e', 10, 10], ['b1', 10, 20], ['b2', 0, 20], ['b3', 0, 8]]);
+
+  it('相手の角 e が前の年（0〜1000 年）に別の座標 (12,14) に居る: C は削った 2000 年に錨を立てて e を引き、前の年は d のまま。どの年も食い違わない', () => {
+    const s = new Session([history([[0, A]]), history([[0, C]]), history([[0, D([12, 14])], [1000, D([10, 10])]])]);
+    s.add(2000, B, 'B');
+    expect(s.starts('C')).toEqual([0, 2000]);
+    expect(s.idAt(1500, 'C', 10, 10)).toBe('d');
+    expect(s.idAt(2000, 'C', 10, 10)).toBe('e');
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('C が 1000 年にも錨を持つなら、1000 年の錨から e を引き、錨は増えない', () => {
+    const s = new Session([
+      history([[0, A], [1000, { ...A }]]),
+      history([[0, C], [1000, { ...C }]]),
+      history([[0, D([12, 14])], [1000, D([10, 10])]]),
+    ]);
+    s.add(2000, B, 'B');
+    expect(s.starts('C')).toEqual([0, 1000]);
+    expect(s.idAt(500, 'C', 10, 10)).toBe('d');
+    expect(s.idAt(1500, 'C', 10, 10)).toBe('e');
+    expect(s.idAt(1500, 'A', 10, 10)).toBe('e');
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('相手の角 e が後の年（3000 年）に動く: C は 0 年の錨から e を引き、3000 年に一緒に動く（錨は動く年の 1 本だけ増える）', () => {
+    const s = new Session([history([[0, A]]), history([[0, C]]), history([[0, D([10, 10])], [3000, D([11, 11])]])]);
+    s.add(2000, B, 'B');
+    expect(s.starts('C')).toEqual([0, 3000]);
+    expect(s.idAt(1000, 'C', 10, 10)).toBe('e');
+    expect(s.idAt(3000, 'C', 11, 11)).toBe('e');
+    expect(s.reloadIssues()).toEqual([]);
+  });
+});

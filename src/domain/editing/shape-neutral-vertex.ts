@@ -174,47 +174,57 @@ export type AcceptedAnchors = readonly (readonly boolean[])[];
  * そのため呼び手は、頂点が辺の途中に乗らない錨（その年は頂点の乗る辺を引いていない錨）を `related` に数えない
  * （{@link insertCollinearVertex}）。
  *
- * 錨の効く区間は記録の断面で数える（開始〜`entryEffectiveEnd`。存在の断面ではない。教訓 §5.114）。どちらの条件も、写しの
- * ほかに錨（開始の年を見る）を受け取る。純関数。
+ * 錨の効く区間は記録の断面で数える（開始〜`entryEffectiveEnd`。存在の断面ではない。教訓 §5.114）。純関数。
  */
 export function closeOverTime(
   histories: readonly FeatureHistory[],
-  related: (snapshot: AnchorSnapshot, entry: AnchorEntry) => boolean,
-  localOk: (snapshot: AnchorSnapshot, entry: AnchorEntry) => boolean,
+  related: (snapshot: AnchorSnapshot) => boolean,
+  localOk: (snapshot: AnchorSnapshot) => boolean,
   calendar: Calendar,
 ): AcceptedAnchors {
-  interface Ref {
-    readonly h: number;
-    readonly e: number;
-    readonly start: TimePoint;
-    readonly end: TimePoint | null;
-  }
   const accepted: boolean[][] = histories.map((history) => history.series.entries.map(() => false));
-  const candidates: Ref[] = [];
-  const refused: Ref[] = [];
+  const candidates: AnchorRef[] = [];
+  const refused: AnchorRef[] = [];
   histories.forEach((history, h) => {
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
       const snap = entry.anchor.snapshot;
-      if (!related(snap, entry)) return;
+      if (!related(snap)) return;
       const ref = { h, e, start: entry.start, end: entryEffectiveEnd(entries, e, calendar) };
-      if (localOk(snap, entry)) candidates.push(ref);
+      if (localOk(snap)) candidates.push(ref);
       else refused.push(ref);
     });
   });
-  const overlaps = (p: Ref, q: Ref): boolean =>
+  for (const c of withoutOverlapping(candidates, refused, calendar)) accepted[c.h]![c.e] = true;
+  return accepted;
+}
+
+/** 錨 1 つの場所（履歴の番号・錨の番号）と、効く区間（記録の断面）。 */
+interface AnchorRef {
+  readonly h: number;
+  readonly e: number;
+  readonly start: TimePoint;
+  readonly end: TimePoint | null;
+}
+
+/** 候補から、断られた錨と効く年が重なるものを外す。外した錨とも重なるものを、外すものが無くなるまで続けて外す。純関数。 */
+function withoutOverlapping(
+  candidates: readonly AnchorRef[],
+  refused: readonly AnchorRef[],
+  calendar: Calendar,
+): readonly AnchorRef[] {
+  const overlaps = (p: AnchorRef, q: AnchorRef): boolean =>
     (q.end === null || compare(p.start, q.end, calendar) < 0) &&
     (p.end === null || compare(q.start, p.end, calendar) < 0);
   let remaining = candidates;
   let blockers = refused;
-  for (;;) {
-    const dropped = remaining.filter((c) => blockers.some((b) => overlaps(c, b)));
-    if (dropped.length === 0) break;
-    remaining = remaining.filter((c) => !dropped.includes(c));
-    blockers = dropped;
+  while (blockers.length > 0) {
+    const dropped = new Set(remaining.filter((c) => blockers.some((b) => overlaps(c, b))));
+    if (dropped.size === 0) break;
+    remaining = remaining.filter((c) => !dropped.has(c));
+    blockers = [...dropped];
   }
-  for (const c of remaining) accepted[c.h]![c.e] = true;
-  return accepted;
+  return remaining;
 }
 
 // --- 入れる --------------------------------------------------------------------------------------
@@ -713,134 +723,198 @@ export interface RenamedSpan {
   readonly renamed: boolean;
 }
 
+/** 付け替え 1 組: 頂点 `from` を、T の時点で同じ点にある頂点 `to` へ。 */
+export interface VertexRename {
+  readonly from: VertexId;
+  readonly to: Vertex;
+  /** あれば、この年より前に始まる錨は付け替えない（その年に `from` がほかの頂点へ吸着し直されている形）。 */
+  readonly notBefore?: TimePoint | undefined;
+}
+
 export interface RenameResult {
   readonly histories: readonly FeatureHistory[];
-  /** 偽なら、この部品は何も書いていない。呼び手は、押した年（T）に錨を立てる今までの書き方をする。 */
-  readonly applied: boolean;
   /**
-   * 付け替える前に `from` を引いていた全部の錨の区間（開始の年の昇順）。年によって頂点の呼び名が変わるので、吸着した
-   * ことの記録を同じ年の範囲で書き換えるのに使う（`snap-mark.ts` の `renameInSnapMarks`）。`applied` が偽なら空。
+   * 全部の年の錨へ入れた組（`from` の id → 付け替える前に `from` を引いていた全部の錨の区間。開始の年の昇順）。年によって
+   * 頂点の呼び名が変わるので、吸着したことの記録を同じ年の範囲で書き換えるのに使う（`snap-mark.ts` の
+   * `renameInSnapMarks`）。**ここに無い組は、何も書いていない**。呼び手は、押した年（T）に錨を立てる今までの書き方をする。
    */
-  readonly spans: readonly RenamedSpan[];
+  readonly spans: ReadonlyMap<VertexId, readonly RenamedSpan[]>;
 }
 
 /**
  * 頂点 `from` を、同じ座標にある頂点 `to` へ、その座標で `from` を引く全部の履歴の全部の歴史の錨で付け替える。錨は
- * 挿さず、どの錨の開始年・終了年も変えない（計画 §2.2 の決まり（付け替える））。対象は `takes` が選ぶ地物だけ。
+ * 挿さず、どの錨の開始年・終了年も変えない（計画 §2.2 の決まり（付け替える））。対象は `takes` が選ぶ地物だけ。組は
+ * まとめて受け取る（頂点の多い面情報では組が何千もあるので、錨を組の数だけ歩かない）。決めるのは組ごと。
  *
+ * - **T だけの付け替えで歴史の錨が増えない組は、書かない**（T より前から T まで続く錨が `from` を引いていない組。`own` の
+ *   履歴は数えない。分割・穴あけで T の錨を必ず書く、編集した地物自身）。前の年の記録に触らずに済む。
  * - **錨ごとの条件**: その錨での `from` の体が `to` と同じ点（`samePointAcrossSeam`。180 と -180 は同じ点）。違う点に
  *   ある錨（記録された歴史でその頂点が動いている）は飛ばして先の錨も見る。
  * - **T より前へは、`from` が別の点に居た年の手前までしかさかのぼらない**。それより前の年に同じ点に居ても付け替えない。
  *   付け替えると、頂点の呼び名が「`to` → `from` → `to`」と行き来し、間に吸着した面情報が追う先を決められない。
- *   `notBefore` を渡すと、その年より前にもさかのぼらない（その年に `from` がほかの頂点へ吸着し直されている形）。
  * - **付け替えられない錨**: `to` を別の座標で持つ（T より前。記録の比べ `quantizedEqual`。教訓 §5.107 の 3 条件が揃う）・
  *   同じ輪（線）が `from` と `to` を両方引く（付け替えると同じ頂点が 2 度並ぶ。FR-32）。付け替えられない錨と年が重なる
- *   `from` の錨も付け替えない（{@link closeOverTime}。片方だけ替えると、その年に共有していた境が同じ座標の別の頂点に
- *   分かれる）。**T より後に `to` が動く分は見ない**。付け替えた記録を吸着先の後の年の動きに追わせるのは呼び手の仕事
- *   （`apply-proposal.ts` の `followVertexTracksAcross`）。
- * - **T に効いている `from` の錨が 1 つでも付け替えられなければ、何も書かない**（`applied` が偽）。T に `from` を引く錨が
- *   無いときも同じ。
+ *   `from` の錨も付け替えない（{@link closeOverTime} と同じ繰り返し。片方だけ替えると、その年に共有していた境が同じ座標の
+ *   別の頂点に分かれる）。**T より後に `to` が動く分は見ない**。付け替えた記録を吸着先の後の年の動きに追わせるのは呼び手の
+ *   仕事（`apply-proposal.ts` の `followVertexTracksAcross`）。
+ * - **T に効いている `from` の錨が 1 つでも付け替えられなければ、その組は何も書かない**。
  * - 体は `to` のものを使う（その錨に `to` の体が既にあれば、それを使う）。`from` の体が目盛りの外にあると座標が変わるが、
  *   違いは目盛り 1 つ未満で、重なりの検出は目盛りに揃えてから見る（`geometry/boolean-ops.ts`）。だから、どの年にも新しい
  *   重なりはできない（入れるときの {@link earlierYearsBreak} に当たる確かめは要らない）。
+ * - 同じ座標の別の頂点が 1 つの `to` へ寄る組は、1 組ずつ順に当てる（後の組は、前の組を当てた記録で決める）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
 export function renameVertexAtSamePoint(
   histories: readonly FeatureHistory[],
-  from: VertexId,
-  to: Vertex,
+  renames: readonly VertexRename[],
   at: TimePoint,
   calendar: Calendar,
   takes: (feature: Feature) => boolean = () => true,
-  notBefore?: TimePoint,
+  own?: FeatureId,
 ): RenameResult {
-  const refused: RenameResult = { histories, applied: false, spans: [] };
-  const cites = (snap: AnchorSnapshot): boolean => citesVertex(snap, from, takes);
-  const samePoint = (snap: AnchorSnapshot): boolean => {
-    const body = getVertex(snap.vertices, from);
-    return body !== undefined && samePointAcrossSeam(body.coordinate, to.coordinate);
-  };
-  const beforeT = (entry: AnchorEntry): boolean => compare(entry.start, at, calendar) < 0;
-
-  // `from` を引く錨の区間と、さかのぼる限り（`from` が別の点に居た最後の年・`notBefore`）。
-  let floor = notBefore;
-  for (const history of histories) {
-    for (const entry of history.series.entries) {
-      const snap = entry.anchor.snapshot;
-      if (!beforeT(entry) || !cites(snap) || samePoint(snap)) continue;
-      if (floor === undefined || compare(entry.start, floor, calendar) > 0) floor = entry.start;
+  let result = histories;
+  const spans = new Map<VertexId, readonly RenamedSpan[]>();
+  let rest = renames.filter(({ from, to }) => from !== to.id);
+  while (rest.length > 0) {
+    // 付け替え先の重ならない組だけを 1 回で当てる。
+    const targets = new Set<VertexId>();
+    const now: VertexRename[] = [];
+    const later: VertexRename[] = [];
+    for (const rename of rest) {
+      if (targets.has(rename.to.id)) later.push(rename);
+      else {
+        targets.add(rename.to.id);
+        now.push(rename);
+      }
     }
+    result = renameDistinctTargets(result, now, at, calendar, takes, own, spans);
+    rest = later;
   }
-  const accepted = closeOverTime(
-    histories,
-    (snap, entry) => (cites(snap) && samePoint(snap)) || (beforeT(entry) && heldBodyDiffers(snap.vertices, to)),
-    (snap, entry) =>
-      cites(snap) &&
-      samePoint(snap) &&
-      !heldBodyDiffers(snap.vertices, to) &&
-      (floor === undefined || compare(entry.start, floor, calendar) >= 0) &&
-      !snap.features.some(
-        (f) => takes(f) && vertexIdLists(f).some(({ ids }) => ids.includes(from) && ids.includes(to.id)),
-      ),
-    calendar,
-  );
+  return { histories: result, spans };
+}
 
-  const spans: RenamedSpan[] = [];
-  let citedAtT = false;
-  let keptAtT = false;
+/** {@link renameVertexAtSamePoint} の 1 回分（`renames` の付け替え先はどれも違う）。当てた組の区間を `spans` に足す。 */
+function renameDistinctTargets(
+  histories: readonly FeatureHistory[],
+  renames: readonly VertexRename[],
+  at: TimePoint,
+  calendar: Calendar,
+  takes: (feature: Feature) => boolean,
+  own: FeatureId | undefined,
+  spans: Map<VertexId, readonly RenamedSpan[]>,
+): readonly FeatureHistory[] {
+  interface Citing extends AnchorRef {
+    readonly samePoint: boolean;
+    readonly ok: boolean;
+  }
+  const byFrom = new Map(renames.map((r) => [r.from, r]));
+  const byTo = new Map(renames.map((r) => [r.to.id, r]));
+  const citing = new Map<VertexId, Citing[]>(renames.map((r) => [r.from, []]));
+  const blocked = new Map<VertexId, AnchorRef[]>(renames.map((r) => [r.from, []]));
+
+  // 1. 全部の錨を 1 度ずつ歩き、組ごとに、`from` を引く錨と、`to` を別の座標で持つ T より前の錨を集める。
   histories.forEach((history, h) => {
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
-      if (!cites(entry.anchor.snapshot)) return;
-      const renamed = accepted[h]![e]!;
-      spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar), renamed });
-      if (!effectiveAt(entries, e, at, calendar)) return;
-      citedAtT = true;
-      if (!renamed) keptAtT = true;
+      const { features, vertices } = entry.anchor.snapshot;
+      const here = heldAmong(vertices, byFrom);
+      const targets = heldAmong(vertices, byTo);
+      if (here.length === 0 && targets.length === 0) return;
+      const ref: AnchorRef = { h, e, start: entry.start, end: entryEffectiveEnd(entries, e, calendar) };
+      const beforeT = compare(entry.start, at, calendar) < 0;
+      const differs = targets.filter((r) => heldBodyDiffers(vertices, r.to));
+      if (beforeT) for (const r of differs) blocked.get(r.from)!.push(ref);
+      if (here.length === 0) return;
+      // `from` を引くか・同じ輪が `to` も引くか（輪ごとに頂点を 1 度だけ歩く）。
+      const cited = new Set<VertexId>();
+      const collapses = new Set<VertexId>();
+      for (const f of features) {
+        if (!takes(f)) continue;
+        for (const id of referencedVertexIds(f)) if (byFrom.has(id)) cited.add(id);
+        for (const { ids } of vertexIdLists(f)) {
+          const ring = new Set(ids);
+          for (const id of ring) {
+            const r = byFrom.get(id);
+            if (r !== undefined && ring.has(r.to.id)) collapses.add(id);
+          }
+        }
+      }
+      for (const r of here) {
+        if (!cited.has(r.from)) continue;
+        const samePoint = samePointAcrossSeam(getVertex(vertices, r.from)!.coordinate, r.to.coordinate);
+        citing.get(r.from)!.push({ ...ref, samePoint, ok: samePoint && !differs.includes(r) && !collapses.has(r.from) });
+      }
     });
   });
-  if (!citedAtT || keptAtT) return refused;
-  spans.sort((p, q) => compare(p.start, q.start, calendar));
 
-  const remap: VertexRemap = new Map([[from, to.id]]);
-  const next = histories.map((history, h) => {
-    if (!accepted[h]!.includes(true)) return history;
-    const entries = history.series.entries.map((entry, e) => {
-      if (!accepted[h]![e]!) return entry;
+  // 2. 組ごとに、付け替える錨を決める。
+  const remapOf = new Map<AnchorEntry, Map<VertexId, VertexId>>();
+  const entryOf = (ref: AnchorRef): AnchorEntry => histories[ref.h]!.series.entries[ref.e]!;
+  for (const { from, to, notBefore } of renames) {
+    const refs = citing.get(from)!;
+    const atT = refs.filter((r) => effectiveAt(histories[r.h]!.series.entries, r.e, at, calendar));
+    const splits = atT.some((r) => compare(r.start, at, calendar) < 0 && histories[r.h]!.featureId !== own);
+    if (!splits) continue;
+    let floor = notBefore;
+    for (const r of refs) {
+      if (r.samePoint || compare(r.start, at, calendar) >= 0) continue;
+      if (floor === undefined || compare(r.start, floor, calendar) > 0) floor = r.start;
+    }
+    const isCandidate = (r: Citing): boolean => r.ok && (floor === undefined || compare(r.start, floor, calendar) >= 0);
+    const renamed = new Set(
+      withoutOverlapping(
+        refs.filter(isCandidate),
+        [...refs.filter((r) => r.samePoint && !isCandidate(r)), ...blocked.get(from)!],
+        calendar,
+      ),
+    );
+    if (atT.some((r) => !renamed.has(r))) continue;
+    for (const ref of renamed) {
+      const entry = entryOf(ref);
+      const remap = remapOf.get(entry) ?? new Map<VertexId, VertexId>();
+      remapOf.set(entry, remap.set(from, to.id));
+    }
+    spans.set(
+      from,
+      refs
+        .map((r) => ({ start: r.start, end: r.end, renamed: renamed.has(r) }))
+        .sort((p, q) => compare(p.start, q.start, calendar)),
+    );
+  }
+  if (remapOf.size === 0) return histories;
+
+  // 3. 錨ごとに 1 度だけ書き換える。
+  return histories.map((history) => {
+    if (!history.series.entries.some((entry) => remapOf.has(entry))) return history;
+    const entries = history.series.entries.map((entry) => {
+      const remap = remapOf.get(entry);
+      if (remap === undefined) return entry;
       const snap = entry.anchor.snapshot;
       const features = snap.features.map((f) => (takes(f) ? repointThroughRemap(f, remap) : f));
-      const body = getVertex(snap.vertices, to.id) ?? to;
-      const stillCited = features.some((f) => referencedVertexIds(f).includes(from));
-      const kept = [...snap.vertices.byId.values()].filter((v) => stillCited || v.id !== from);
-      return withEntrySnapshot(entry, createAnchorSnapshot(features, createVertexStore([...kept, body])));
+      // `takes` でない地物が引き続ける古い頂点の体は残す。
+      const kept = new Set<VertexId>(features.flatMap((f) => (takes(f) ? [] : referencedVertexIds(f))));
+      const bodies = [...snap.vertices.byId.values()].filter((v) => !remap.has(v.id) || kept.has(v.id));
+      for (const from of remap.keys()) {
+        const { to } = byFrom.get(from)!;
+        if (getVertex(snap.vertices, to.id) === undefined) bodies.push(to);
+      }
+      return withEntrySnapshot(entry, createAnchorSnapshot(features, createVertexStore(bodies)));
     });
     return { featureId: history.featureId, series: { entries } };
   });
-  return { histories: next, applied: true, spans };
 }
 
-/**
- * T に効いていて T より前に始まる錨のどれかで、`takes` の地物が頂点 `id` を引くか。真なら、T の時点だけで付け替えると
- * その履歴に T の錨が 1 本増える。偽なら増えないので、呼び手は T から後ろだけを付け替えればよい（前の年の記録に触らない）。
- * `except` の履歴は数えない（分割・穴あけで T の錨を必ず書く、編集した地物自身）。純関数。
- */
-export function renamingAtTSplitsAnAnchor(
-  histories: readonly FeatureHistory[],
-  id: VertexId,
-  at: TimePoint,
-  calendar: Calendar,
-  takes: (feature: Feature) => boolean = () => true,
-  except?: FeatureId,
-): boolean {
-  return histories.some((history) => {
-    if (history.featureId === except) return false;
-    const r = resolveAt(history.series, at, calendar);
-    return r.kind === 'present' && compare(r.entry.start, at, calendar) < 0 && citesVertex(r.entry.anchor.snapshot, id, takes);
-  });
-}
-
-/** 錨の写しの `takes` の地物のどれかが頂点 `id` を引くか（頂点表に無ければ地物を歩かない）。 */
-function citesVertex(snap: AnchorSnapshot, id: VertexId, takes: (feature: Feature) => boolean): boolean {
-  return snap.vertices.byId.has(id) && snap.features.some((f) => takes(f) && referencedVertexIds(f).includes(id));
+/** 組の表 `byId` のうち、頂点表が id を持つもの（小さいほうを歩く）。 */
+function heldAmong(store: VertexStore, byId: ReadonlyMap<VertexId, VertexRename>): VertexRename[] {
+  const out: VertexRename[] = [];
+  if (byId.size <= store.byId.size) {
+    for (const [id, r] of byId) if (store.byId.has(id)) out.push(r);
+  } else {
+    for (const id of store.byId.keys()) {
+      const r = byId.get(id);
+      if (r !== undefined) out.push(r);
+    }
+  }
+  return out;
 }
