@@ -22,7 +22,7 @@
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import { createSeriesResolver, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { cutSeries, effectiveEnd, type TimeInterval } from '../affiliation/interval-edit';
+import { cutSeries, effectiveEnd, syncAggregateChildIds, type TimeInterval } from '../affiliation/interval-edit';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/apply-proposal';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
@@ -429,7 +429,9 @@ function listsChildAt(
  * 掃除の後の系列 `swept` で、一部の年の記録からだけ外れた集約地物（{@link partlyVanished}）の上位領域を、形を無くした
  * 地物と同じ 1 本（`settleParentsAfterVanish`）で後始末する（バグ狩り hunt7a の F4。B285。教訓 §5.44）。掃除の書き戻しは
  * 錨の始まりの時刻の束で決まるので、上位領域の記録がその年をまたいでいると、外れた集約地物が上位領域の下位領域の
- * 一覧に残り、下位領域がそれだけなら下位領域の無い上位領域が残っていた。`prepared` は掃除の前の系列。純粋。
+ * 一覧に残り、下位領域がそれだけなら下位領域の無い上位領域が残っていた。逆に、外れた年から始まる上位領域の記録が、集約地物の
+ * 残る後の年も覆っていると、その年の一覧からも外れていたので、外れた集約地物の分だけを年ごとの所属に揃える（ほかの
+ * 下位領域は書かれたまま）。`prepared` は掃除の前の系列。純粋。
  */
 export function settlePartlyVanished(
   prepared: readonly FeatureHistory[],
@@ -438,13 +440,16 @@ export function settlePartlyVanished(
   calendar: Calendar,
 ): readonly FeatureHistory[] {
   let out = swept;
+  const listed = new Map<FeatureId, Map<FeatureId, null>>();
   for (const { featureId, parentId, at } of partlyVanished(prepared, swept, targetId)) {
+    const children = listed.get(parentId) ?? new Map<FeatureId, null>();
+    listed.set(parentId, children.set(featureId, null));
     // 上位領域の記録が同じ年に始まっていれば、掃除が同じ束で一覧から外し、下位領域を全て失う上位領域も剪定して
     // いる。一覧に残っているときだけ後始末する。
     if (!listsChildAt(out, parentId, featureId, at, calendar)) continue;
     out = settleParentsAfterVanish(prepared, out, featureId, parentId, at, calendar);
   }
-  return out;
+  return syncAggregateChildIds(out, listed.keys(), calendar, listed);
 }
 
 /**
