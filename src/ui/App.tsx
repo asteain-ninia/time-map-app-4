@@ -5571,6 +5571,7 @@ function AddToolControllerWithParents(
     | 'parentCandidates'
     | 'resolveProximity'
     | 'terminalAt'
+    | 'vertexBodyOf'
     | 'featureNameOf'
     | 'facesContaining'
   > & {
@@ -5625,6 +5626,7 @@ function AddToolControllerWithParents(
       parentCandidates={candidates}
       resolveProximity={snapPorts.resolveProximity}
       terminalAt={snapPorts.terminalAt}
+      vertexBodyOf={snapPorts.vertexBodyOf}
       featureNameOf={snapPorts.featureNameOf}
       facesContaining={snapPorts.facesContaining}
     />

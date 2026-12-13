@@ -39,7 +39,7 @@ import {
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { type ProcessResult } from '../../domain/consistency/index';
-import type { FeatureId, RingId } from '../../domain/ids';
+import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE, type SnapSettings, type ToolId } from '../state/session';
 
@@ -192,6 +192,8 @@ export interface AddToolControllerProps<S> {
   readonly resolveProximity?: AddToolControllerOptionalPorts['resolveProximity'];
   /** FR-29: その座標がどの末端地物の内側か（U10。可否も文言もこの 1 本から作る）。 */
   readonly terminalAt?: AddToolControllerOptionalPorts['terminalAt'];
+  /** 既存の頂点の、いまの記録での座標（無ければ null）。保存のときに吸着先を確かめる。 */
+  readonly vertexBodyOf?: ((vertexId: VertexId) => WorldCoordinate | null) | undefined;
   /**
    * 地物の表示名を引く（増分 3）。吸着の予告「『アルラーク国』の頂点に合わせます」に使う。
    * 引けなければ内部 id は**出さない**（U-1）。
@@ -301,6 +303,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     onConflicts,
     ...(resolveProximity ? { resolveProximity } : {}),
     ...(terminalAt ? { terminalAt } : {}),
+    ...(props.vertexBodyOf ? { vertexBodyOf: props.vertexBodyOf } : {}),
   });
 
   // --- 教訓 5.2 全経路で破棄: the active add-tool kind is derived from the toolbar

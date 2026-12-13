@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence/index';
+import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -262,6 +262,27 @@ describe('プロパティを入れている間の、編集メニューの「元�
     const pieces = featuresAt(domain, currentTime).filter((f) => f.id === fid('b') || f.attributes.name === '西');
     const lons = pieces.flatMap((f) => cornersOf(app, f.id).map(([lon]) => lon));
     expect([Math.min(...lons), Math.max(...lons)]).toEqual([10, 20]);
+  });
+
+  it('面の追加: 吸着した頂点の移動を取り消したら、その移動を戻さずに、打った場所へ新しい頂点を作る', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'c');
+    await app.click('tool-edit.vertex');
+    await app.drag([70, 0], [76, -4]);
+    expect(cornersOf(app, 'c')).toContainEqual([76, -4]);
+    await app.click('tool-add.area');
+    await app.tap('add-input-layer', 76, -4);
+    await app.tap('add-input-layer', 70, 10);
+    await app.tap('add-input-layer', 90, 10);
+    await app.click('add-complete');
+    await wait();
+
+    await undoFromMenu(app);
+    expect(cornersOf(app, 'c')).toContainEqual([70, 0]);
+    await saveNew(app, '東');
+    expect(cornersOf(app, 'c')).toContainEqual([70, 0]);
+    expect(app.text('statusbar-result')).toContain(APP_STRINGS.addedWithSharedVertices(1));
+    expect(checkConsistency(app.store.getState().domain, CAL).ok).toBe(true);
   });
 });
 
