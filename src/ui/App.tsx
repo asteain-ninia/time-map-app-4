@@ -212,7 +212,6 @@ import {
   buildVertexDeletePlan,
   reappearsAfterSliceDelete,
   sliceDeleteEmptiedNotice,
-  survivingDeleteLines,
   runEditDelete,
   type EditDeleteSelection,
 } from './vertex-delete';
@@ -2259,8 +2258,6 @@ export function App(): JSX.Element {
      * `sliceDeleteEmptiedNotice`。確定と同じ計画から数える）。無ければ空。
      */
     readonly emptiedNotice: readonly string[];
-    /** 地物が残るとき、形が変わるか・どこから消えるかの文（{@link survivingDeleteLines}）。 */
-    readonly survivingLines: readonly string[];
   } | null>(null);
 
   const runDeleteFunnel = useCallback(
@@ -2356,7 +2353,6 @@ export function App(): JSX.Element {
             plan.kind === 'delete-feature'
               ? sliceDeleteEmptiedNotice(s.domain, plan.featureId, s.currentTime, calendar)
               : [],
-          survivingLines: plan.kind === 'survive' ? survivingDeleteLines(s.domain, plan, s.currentTime, calendar) : [],
         });
         return;
       }
@@ -5343,7 +5339,7 @@ export function App(): JSX.Element {
                                   formatTimePoint(pendingVertexDelete.reappearsAt),
                                 ),
                           ]
-                        : pendingVertexDelete.survivingLines),
+                        : [PROPERTY_STRINGS.vertexDeleteLineSurvives]),
                     ],
                   },
                   // 下位領域を全て失って自動で消える上位領域（H2）。行が無ければ器は群を出さない。

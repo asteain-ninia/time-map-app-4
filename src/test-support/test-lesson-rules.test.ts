@@ -680,7 +680,7 @@ describe('§5.107 同じ点かを問う比べは samePointAcrossSeam を使う�
   });
 });
 
-describe('§5.116 形を作らない頂点の出入りは、年を分けて持たない（B368）', () => {
+describe('§5.116 アプリが境へ出し入れする形を作らない頂点は、年を分けて持たない（B368）', () => {
   it('src の本体で見ている年に歴史の錨を立てる書き込みを呼ぶ所が、一覧（数と理由つき）と一致する', () => {
     const found = scan(
       (f) => f.startsWith('src/') && !f.includes('/__bughunt__/') && !/\.test(-d)?\.tsx?$/.test(f) && !SCAN_FIXTURE_FILE_PATTERN.test(f),
@@ -690,7 +690,7 @@ describe('§5.116 形を作らない頂点の出入りは、年を分けて持�
     for (const f of found) calls[f.file] = (calls[f.file] ?? 0) + 1;
     expect(
       calls,
-      '形を作らない頂点の出入り・同じ点の付け替えは、見ている年に歴史の錨を立てずに src/domain/editing/shape-neutral-vertex.ts の部品で書く。形が本当に変わる書き込みなら、scripts/test-lesson-rules.mjs の PAST_EDIT_WRITE_FILES の数と理由を直す（開発ガイド §5.116。B368）',
+      'アプリがする、形を作らない頂点の出入り・同じ点の付け替えは、見ている年に歴史の錨を立てずに src/domain/editing/shape-neutral-vertex.ts の部品で書く。形が本当に変わる書き込みか、利用者が自分でした頂点の削除・追加なら、scripts/test-lesson-rules.mjs の PAST_EDIT_WRITE_FILES の数と理由を直す（開発ガイド §5.116。B368）',
     ).toEqual(Object.fromEntries(Object.entries(PAST_EDIT_WRITE_FILES).map(([file, { calls: n }]) => [file, n])));
   });
 });
