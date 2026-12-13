@@ -303,6 +303,8 @@ export interface ShapeNeutralResult {
  *
  * - T より後に始まる、辺の端が T の時点と違う点にある錨へは、入れてもその年に新しい重なり・T 字ができないときだけ入れる
  *   （その年にだけ、同じ境を別の id の頂点で持つ隣が居ると、片方にだけ頂点が入る）。
+ *   利用者が足した頂点を引き継ぐときは `later` で後の錨だけを検査して書く。端が同じ錨を書き込み済みなら
+ *   `laterMovedEdges` で、端を動かした後の錨に絞る。
  *
  * どれかの頂点が T の時点の辺の途中に乗らない、または T の時点で辺 a–b の両端の体がどの錨にも無い（確かめられない）
  * なら、何も書かず `applied` は偽。純関数。変化の無い履歴は同じ値を返す。
@@ -314,6 +316,7 @@ export function insertCollinearVertex(
   at: TimePoint,
   calendar: Calendar,
   takes: (feature: Feature) => boolean = () => true,
+  scope: 'all' | 'later' | 'laterMovedEdges' = 'all',
 ): ShapeNeutralResult {
   if (vertices.length === 0) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: LEFTOVER.None };
   const notApplied = (why: NotApplied): ShapeNeutralResult => ({ histories, applied: false, notApplied: why, leftover: LEFTOVER.None });
@@ -361,6 +364,24 @@ export function insertCollinearVertex(
       return carriesAt(held, snap, v);
     });
   };
+  // 操作した年より後に始まる、辺の端が T の時点と違う点にある錨（後の年に端を動かした記録）。
+  const endsMovedLater = (entry: AnchorEntry): boolean => {
+    if (compare(entry.start, at, calendar) <= 0) return false;
+    const snap = entry.anchor.snapshot;
+    return heldEdges(snap).some(([p, q]) =>
+      [p, q].some((id) => {
+        const body = getVertex(snap.vertices, id);
+        return body !== undefined && !samePointAcrossSeam(body.coordinate, edge.a.has(id) ? ends.a : ends.b);
+      }),
+    );
+  };
+  const laterEntry = (entry: AnchorEntry): boolean =>
+    scope === 'laterMovedEdges' ? endsMovedLater(entry) : compare(entry.start, at, calendar) > 0;
+  if (scope !== 'all' && !histories.some(({ series }) =>
+    series.entries.some((entry) => laterEntry(entry) && heldEdges(entry.anchor.snapshot).length > 0),
+  )) {
+    return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: LEFTOVER.None };
+  }
 
   const perVertex = vertices.map((v) =>
     closeOverTime(
@@ -406,17 +427,33 @@ export function insertCollinearVertex(
     });
     return { next, bent, region: region.box(), leftover, changed };
   };
-  // 操作した年より後に始まり、辺の端が T の時点と違う点にある錨（後の年に端を動かした記録）。
-  const endsMovedLater = (entry: AnchorEntry): boolean => {
-    const snap = entry.anchor.snapshot;
-    if (compare(entry.start, at, calendar) <= 0) return false;
-    return heldEdges(snap).some(([p, q]) =>
-      [p, q].some((id) => {
-        const body = getVertex(snap.vertices, id);
-        return body !== undefined && !samePointAcrossSeam(body.coordinate, edge.a.has(id) ? ends.a : ends.b);
-      }),
-    );
-  };
+  if (scope !== 'all') {
+    const rejected = new Set<AnchorEntry>();
+    const canRewrite = (entry: AnchorEntry): boolean => !rejected.has(entry) && laterEntry(entry);
+    let trial = rewriteAccepted(canRewrite);
+    while (trial.changed) {
+      const { next, bent, region, leftover } = trial;
+      if (breaksWithin(histories, next, bent, region, calendar, (entry) => ({ start: entry.start })) === REWRITE_BREAK.None) {
+        return { histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover };
+      }
+      // 新しい食い違いが生じる期間の錨を外し、残りの組み合わせでも境が揃うかを確かめる。
+      const previousSize = rejected.size;
+      next.forEach((history, h) => {
+        if (history === histories[h]) return;
+        history.series.entries.forEach((entry, e) => {
+          const old = histories[h]!.series.entries[e]!;
+          if (entry === old) return;
+          const broken = breaksWithin(histories, next, bent, region, calendar, (candidate) =>
+            candidate === entry ? { start: entry.start } : undefined,
+          );
+          if (broken !== REWRITE_BREAK.None) rejected.add(old);
+        });
+      });
+      if (rejected.size === previousSize) break;
+      trial = rewriteAccepted(canRewrite);
+    }
+    return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover: trial.leftover };
+  }
   const everywhere = rewriteAccepted(() => true);
   // **端の動いた後の年の錨へ入れると、その年に新しい重なり・T 字ができるなら、そういう錨には入れない**（その年にだけ、同じ境を
   // 別の id の頂点で持つ隣が居る形。S7 の Codex の審査）。入れなくても、その年の辺はどの面情報も頂点を持たないままで揃う。

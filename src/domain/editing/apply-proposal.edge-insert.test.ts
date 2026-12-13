@@ -619,9 +619,11 @@ describe('applyEditProposal — 辺に足した頂点の後ろの錨への引き
     expect(divergenceKinds(after)).toEqual([]);
   });
 
-  it('辺の端が辺の延長上を動いても、端の座標が足した年と違う錨には入れない（押した地物も隣も入れない）', () => {
-    // A と B が 50 年に s1 を (10,-4) へ動かす。判定は「両端の座標が足した年と同じか」なので、(10,5) が
-    // まだ辺の上にあっても入れない（ドラッグで辺の外に置いた頂点と同じ扱いにする）。
+  it.each([
+    { at: v('new-1', 10, 5), carried: true },
+    { at: v('new-1', 12, 5), carried: false },
+  ])('辺の端を延長上へ動かした錨に頂点を引き継ぐか: $carried', ({ at, carried }) => {
+    // A と B が 50 年に s1 を (10,-4) へ動かす。足した位置が新しい辺の途中なら、その年の両側に同じ頂点が入る。
     const aMoved = [v('a0', 0, 0), v('s1', 10, -4), S2, v('a3', 0, 10)];
     const root = project([
       historyOverOf('A', [
@@ -633,16 +635,15 @@ describe('applyEditProposal — 辺に足した頂点の後ろの錨への引き
         [50, B, bWithS1(10, -4)],
       ]),
     ]);
-    for (const at of [v('new-1', 10, 5), v('new-1', 12, 5)]) {
-      const after = applyEditProposal(
-        root,
-        createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot({ vertices: [at] })),
-        CAL,
-      );
-      expect(idsOf(featureAt(after, 'A', 60))).toEqual([['a0', 's1', 's2', 'a3']]);
-      expect(idsOf(featureAt(after, 'B', 60))).toEqual([['s1', 'b1', 'b2', 's2']]);
-      expect(divergenceKinds(after)).toEqual([]);
-    }
+    const after = applyEditProposal(
+      root,
+      createEditProposal(asFeatureId('A'), T0, edgeAddSnapshot({ vertices: [at] })),
+      CAL,
+    );
+    const added = carried ? ['new-1'] : [];
+    expect(idsOf(featureAt(after, 'A', 60))).toEqual([['a0', 's1', ...added, 's2', 'a3']]);
+    expect(idsOf(featureAt(after, 'B', 60))).toEqual([['s1', 'b1', 'b2', 's2', ...added]]);
+    expect(divergenceKinds(after)).toEqual([]);
   });
 
   it('辺の端が動いてから元の座標に戻った錨には、また入れる（審査の指摘 2 と同じ形）', () => {

@@ -7,15 +7,19 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
+import { asVertexId } from '../domain/ids';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
-import { featuresAt, leafShapeAt } from './live-lookup';
+import { featureByIdAt, featuresAt, leafShapeAt } from './live-lookup';
+import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_ID } from './shell/commands';
 import { APP_STRINGS, MENU_ITEM_LABELS } from './shell/strings';
+import { TOOL_ID } from './shell/tools';
 import { EDIT_MODE } from './state/session';
 import type { SessionStore } from './state/store';
 
@@ -118,6 +122,41 @@ async function resolveConflict(app: AppBench): Promise<void> {
   await app.click('conflict-apply');
   expect(app.has('conflict-dialog')).toBe(false);
 }
+
+describe('頂点の削除の確認', () => {
+  it.each([
+    { selection: ['m'], shapeChanges: false },
+    { selection: ['m', 'a'], shapeChanges: true },
+  ])('頂点 $selection の削除で形が変わるかを知らせる', async ({ selection, shapeChanges }) => {
+    const vertices = verts([
+      ['a', 0, 0], ['q', 10, 0], ['m', 10, 5], ['p', 10, 10], ['b', 0, 10], ['c', 20, 0], ['d', 20, 10],
+    ]);
+    const app = await mount(project([
+      hist('a', [{ year: 1000, features: [leafOf('a', ['a', 'q', 'm', 'p', 'b'])], vertices }]),
+      hist('b', [{ year: 1000, features: [leafOf('b', ['q', 'c', 'd', 'p', 'm'])], vertices }]),
+    ]));
+    await startEditing(app, 2000, 'a');
+    act(() => {
+      app.store.getState().setActiveTool(TOOL_ID.EditVertex);
+      app.store.getState().replaceVertexSelection(fid('a'), selection.map(asVertexId));
+    });
+    await app.key('Delete', { code: 'Delete' });
+    const text = app.text('vertex-delete-impact');
+    if (shapeChanges) {
+      expect(text).toContain(PROPERTY_STRINGS.vertexDeleteLineSurvives);
+    } else {
+      expect(text).toContain(PROPERTY_STRINGS.vertexDeleteLineShapeKept);
+    }
+    await app.click('vertex-delete-impact-confirm');
+    expect(app.has('vertex-delete-impact')).toBe(false);
+    for (const id of ['a', 'b']) {
+      const { domain, currentTime } = app.store.getState();
+      const feature = featureByIdAt(domain, currentTime, fid(id));
+      expect(feature?.kind).toBe('leaf');
+      if (feature?.kind === 'leaf') expect(feature.shape.rings[0]?.vertexIds).not.toContain(asVertexId('m'));
+    }
+  });
+});
 
 describe('確認のダイアログと、別のファイルを開くこと', () => {
   it('「終わったことにする」のダイアログの上に別のファイルを落としたら、ダイアログも閉じる', async () => {

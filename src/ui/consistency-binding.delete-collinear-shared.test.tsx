@@ -244,6 +244,55 @@ describe('境の途中の一直線上の共有頂点を片方から削除する�
 });
 
 describe('まっすぐな所の頂点の削除は、見ている年から効く（所有者の答え 2026-12-13）', () => {
+  it('2000 年には共有していなくても、3000 年から同じ頂点を引く乙にも削除が届く', () => {
+    const root = project([
+      hist('H', [{ year: 0, features: [H], vertices: V }]),
+      hist('D', [{ year: 3000, features: [D], vertices: V }]),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 2000, ['d']).status).toBe('committed');
+    expect(citedAt(app.root, 'H', 1999)).toContain('d');
+    expect(citedAt(app.root, 'H', 2000)).not.toContain('d');
+    expect(citedAt(app.root, 'D', 3000)).not.toContain('d');
+    expect(starts(app.root, 'D')).toEqual(['3000']);
+    expect(seams(app.root)).toEqual([]);
+    expect(issues(reopen(app.root))).toEqual([]);
+  });
+
+  it('2000 年には共有していなくても、3000 年からその頂点を角にする隣がいれば断る', () => {
+    const root = project([
+      hist('H', [{ year: 0, features: [H], vertices: V }]),
+      hist('D1', [{ year: 3000, features: [leafOf('D1', ['q', 'd1', 'e', 'd'])], vertices: V }]),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 2000, ['d']).status).toBe(`refused: ${APP_STRINGS.vertexDeleteRefusedJunction('3000年')}`);
+    expect(app.root).toBe(root);
+  });
+
+  it('3000 年に辺に沿って動かした後、4000 年に元の位置に戻した頂点も残す', () => {
+    const moved = V.map((vertex) => vertex.id === asVertexId('d') ? verts([['d', 10, 6]])[0]! : vertex);
+    const root = project([
+      hist('H', [
+        { year: 0, features: [H], vertices: V },
+        { year: 3000, features: [H], vertices: moved },
+        { year: 4000, features: [H], vertices: V },
+      ]),
+      hist('D', [
+        { year: 0, features: [D], vertices: V },
+        { year: 3000, features: [D], vertices: moved },
+        { year: 4000, features: [D], vertices: V },
+      ]),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 2000, ['d']).status).toBe('committed');
+    for (const id of ['H', 'D']) {
+      expect(citedAt(app.root, id, 2000)).not.toContain('d');
+      expect(citedAt(app.root, id, 3000)).toContain('d');
+      expect(citedAt(app.root, id, 4000)).toContain('d');
+    }
+    expect(seams(app.root)).toEqual([]);
+  });
+
   it('前の年に 3 つの面情報が集まる点だったときは、その年の記録に残し、見ている年から先だけ消す', () => {
     // 乙の所は 0〜1000 年に d を通る線で上下 2 つ（D1・D2）に分かれ、1000 年から 1 つの乙になる。甲は 0 年の錨 1 本だけ。
     const root = project([

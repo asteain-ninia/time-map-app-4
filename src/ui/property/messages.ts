@@ -541,6 +541,7 @@ export const PROPERTY_STRINGS = {
     `残る頂点が形として成り立たない数になるため、この年からこの地物そのものが消えます。ただし${reappearsAt}の記録で再び現れます（後の記録は消えません）`,
   /** 閾値を割らないとき（地物は残る）。 */
   vertexDeleteLineSurvives: 'この地物は残ります（形が少し変わります）',
+  vertexDeleteLineShapeKept: 'この地物は残ります。消すのは辺の途中に一直線に並ぶ頂点だけなので、どの面情報の形も変わりません',
   vertexDeleteConfirm: 'この頂点を消す',
 } as const;
 

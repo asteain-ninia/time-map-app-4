@@ -220,8 +220,8 @@ class Session {
       priority === undefined ? undefined : (a, b) => (a === asFeatureId(priority) ? a : b === asFeatureId(priority) ? b : a),
     );
   }
-  /** 「頂点」の道具: `year` 年に `owner` の辺 start–end の途中へ頂点を足す（辺の上から動かさない）。 */
-  addVertexOnEdge(year: When, owner: string, start: string, end: string, at: WorldCoordinate): string {
+  /** 「頂点」の道具: `year` 年に `owner` の辺 start–end へ頂点を足す。 */
+  addVertexOnEdge(year: When, owner: string, start: string, end: string, at: WorldCoordinate, snapTo?: string): string {
     const target = this.leafAt(year, owner);
     const ring = target.shape.rings[0]!;
     const i = ring.vertexIds.findIndex((id, k) => {
@@ -237,6 +237,7 @@ class Session {
       createEditProposal(target.id, Y(year), {
         feature: edited,
         vertices: [added],
+        ...(snapTo === undefined ? {} : { sharePair: { dragged: added.id, target: asVertexId(snapTo) } }),
         edgeInsert: { startVertexId: ring.vertexIds[i]!, endVertexId: ring.vertexIds[(i + 1) % ring.vertexIds.length]!, vertexId: added.id },
       }),
     );
@@ -868,15 +869,73 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     expect(s.reloadIssues()).toEqual([]);
   });
 
-  it('経路 9 後の年に辺の端が動いていれば、その年の記録には、押した面情報にも隣にも入れない', () => {
+  it('経路 9 辺の端が動かず、後の年に別々の頂点を持つ隣ができるときも、新しい T 字は作らない', () => {
+    const B = face('B', [['b0', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['b3', 10, 10]]);
+    const s = new Session([history([[0, E0], [3000, E0]]), history([[3000, B]])]);
+    const before = s.seams();
+    const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
+    expect([1999, 2000, 3000].map((year) => s.idAt(year, 'E', 10, 5))).toEqual([undefined, added, undefined]);
+    expect(s.seams()).toEqual(before);
+  });
+
+  it('経路 9 後の年に辺の端が線に沿って動いても、足した点が辺上なら両側に入る', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
     s.moveVertex(3000, 'E', 'g10_10', c(10, 12));
     const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
     for (const id of ['E', 'B']) {
       expect(s.starts(id)).toEqual([0, 2000, 3000]);
-      expect([1000, 2000, 3000].map((year) => s.idAt(year, id, 10, 5))).toEqual([undefined, added, undefined]);
+      expect([1000, 2000, 3000].map((year) => s.idAt(year, id, 10, 5))).toEqual([undefined, added, added]);
     }
     expect(s.seams()).toEqual([]);
+  });
+
+  it('経路 9 2000 年に辺へ吸着させた隣の角を、辺の端が動いた 3000 年にも共有する', () => {
+    const s = new Session([history([[0, E0]])]);
+    s.add(0, face('C', [['corner', 10, 5], ['c1', 15, 3], ['c2', 15, 7]]));
+    s.moveVertex(3000, 'E', 'g10_10', c(10, 12));
+    s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5), 'corner');
+    expect(s.idAt(1999, 'E', 10, 5)).toBeUndefined();
+    expect(s.idAt(2000, 'E', 10, 5)).toBe('corner');
+    expect(s.idAt(3000, 'E', 10, 12)).toBe('g10_10');
+    expect(s.idAt(3000, 'E', 10, 5)).toBe('corner');
+    expect(s.idAt(3000, 'C', 10, 5)).toBe('corner');
+    expect(s.seams()).toEqual(['t-junction:C,E@0']);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('経路 9 別々の頂点を持つ隣がいる 3000 年には入れず、隣が終わった 4000 年には入れる', () => {
+    const east = (north: number) =>
+      face('E', [['g0_0', 0, 0], ['g10_0', 10, 0], ['g10_10', 10, north], ['g0_10', 0, 10]]);
+    const B = face('B', [['b0', 10, 0], ['b1', 20, 0], ['b2', 20, 12], ['b3', 10, 12]]);
+    const s = new Session([history([[0, E0], [3000, east(12)], [4000, east(14)]]), history([[3000, B]], 4000)]);
+    const before = s.seams();
+    const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
+    expect([1999, 2000, 3000, 4000].map((year) => s.idAt(year, 'E', 10, 5)))
+      .toEqual([undefined, added, undefined, added]);
+    expect(s.seams()).toEqual(before);
+    expect(s.overlaps()).toEqual([]);
+  });
+
+  it('経路 8 2000 年の削除は、3000 年に辺に沿って動かした頂点まで消さない', () => {
+    const E = face('E', [['e0', 0, 0], ['a', 10, 0], ['m', 10, 5], ['b', 10, 10], ['e3', 0, 10]]);
+    const B = face('B', [['a', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['b', 10, 10], ['m', 10, 5]]);
+    const s = new Session([history([[0, E]]), history([[0, B]], 3300)]);
+    s.moveVertex(3000, 'E', 'm', c(10, 6));
+    s.add(3500, face('C', [['c0', 10, 6], ['c1', 14, 4], ['c2', 14, 8]]));
+    const before = s.seams();
+    expect(before.filter((row) => row.startsWith('t-junction'))).toEqual([]);
+    s.deleteVertex(2000, 'E', 'm');
+    for (const id of ['E', 'B']) {
+      expect(s.idAt(1999, id, 10, 5)).toBe('m');
+      expect(s.idAt(2000, id, 10, 5)).toBeUndefined();
+      expect(s.idAt(3000, id, 10, 6)).toBe('m');
+    }
+    expect(s.idAt(3500, 'E', 10, 6)).toBe('m');
+    expect(s.idAt(3500, 'C', 10, 6)).toBe('c0');
+    expect(s.seams()).toEqual(before);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
   });
 
   it('経路 8 まっすぐな頂点の削除も、後の年に隣が同じ境を別の頂点で持つなら、その年の記録には残す（共有していない頂点・隣が後の年に居なくなる共有頂点）', () => {

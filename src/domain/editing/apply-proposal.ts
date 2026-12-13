@@ -172,7 +172,7 @@ import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from '
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
 import {
   dropSharedCollinearVertices,
-  planSharedCollinearDelete,
+  planCollinearDelete,
 } from './shared-vertex-delete';
 import {
   directDomainParentsIn,
@@ -2868,20 +2868,19 @@ export function applyEditProposal(
       movedVertices,
       anchorTime,
       calendar,
+      { extendAlongMovedEdges: true },
     );
   }
-  // **頂点の削除で、隣の面情報と共有する境の途中の一直線上の頂点を、共有している全部の面情報から消す**（問 22。所有者の
-  // 答え 2026-12-11）。片方からだけ消すと、もう片方の頂点が削除した側の辺の途中に乗る（T 字）。T の時点の錨（無ければ
-  // 立てる）と後ろの錨から消す（`shared-vertex-delete.ts`）。どれを消すかは確定の前の記録の T の断面で決める。
+  // 境の途中で一直線に並ぶ頂点は、現在と後の年にその頂点を引く隣の面情報からも消す（問 22）。
   if (snapshot.vertexDelete !== undefined) {
-    const shared = planSharedCollinearDelete(
+    const collinear = planCollinearDelete(
       root.histories,
       featureId,
       snapshot.vertexDelete.vertexIds,
       anchorTime,
       calendar,
     );
-    histories = dropSharedCollinearVertices(root.histories, histories, shared, anchorTime, calendar, (snap, owner) =>
+    histories = dropSharedCollinearVertices(root.histories, histories, collinear, anchorTime, calendar, (snap, owner) =>
       anchorFor(snap.features, snap.vertices, owner, anchorTime),
     );
   }
@@ -3214,8 +3213,8 @@ function beforeBodiesAcrossHistories(
  * - 判定は **輪（線）ごと**。その id を既に引いている輪には入れない（同じ頂点を 2 度
  *   引かせない）。押した地物も対象で、同じ辺を引く別の輪（隣り合う穴どうし）にも入る。
  * - T の時点で効いている錨に入れ、さらに **T より後ろの錨へも引き継ぐ**。決めるのは錨ごとで、a と b が
- *   続けて並ぶ輪が無い錨と、a・b の座標が T の時点と違う錨には入れずに先へ進む（B150 とその審査の
- *   指摘 1・2）。
+ *   続けて並ぶ輪がある錨へ引き継ぐ。利用者が辺の途中に足した頂点は、後の年の辺の途中にも乗り、
+ *   入れても新しい重なりや T 字ができない場合に限って引き継ぐ。
  * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。
  * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りと直轄領の交点が部品に断られた
  *   ときは面情報だけに入れる。{@link insertVertexIntoAreaEdge}）。
@@ -3229,7 +3228,10 @@ function applyEdgeInsertToHistories(
   movedVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
-  takes: (feature: Feature) => boolean = () => true,
+  { takes = () => true, extendAlongMovedEdges = false }: {
+    readonly takes?: (feature: Feature) => boolean;
+    readonly extendAlongMovedEdges?: boolean;
+  } = {},
 ): FeatureHistory[] {
   const added = movedVertices.find((v) => v.id === insert.vertexId);
   if (added === undefined) return [...histories];
@@ -3246,6 +3248,10 @@ function applyEdgeInsertToHistories(
   const seamIds: ReadonlySet<VertexId> = new Set([insertedId, insert.vertexId]);
   // 辺の両端の、T の時点の座標（確定後の T の写しから引く。どの写しでも同じ id の体は同じ座標）。
   const endsAtT = edgeEndsAt(histories, insert.startVertexId, insert.endVertexId, movedVertices, anchorTime, calendar);
+  const carriesCollinear = extendAlongMovedEdges && endsAtT !== undefined &&
+    liesMidEdge(body.coordinate, endsAtT.a, endsAtT.b);
+  // 辺の外へ引いた頂点は同じ辺を引く隣へ写す。後で動く吸着先も、端が同じ錨へ入れてから吸着先の動きを反映する。
+  const copyIntoUnmovedEdges = !carriesCollinear || (shared && vertexMovesFrom(histories, body, anchorTime, calendar));
   // 頂点表に a・b の両方が無い錨には a–b の辺が無い（写しの頂点表は引く id を全部持つ。§5.31）。
   const mayHoldEdge = (store: VertexStore): boolean =>
     store.byId.has(insert.startVertexId) && store.byId.has(insert.endVertexId);
@@ -3271,7 +3277,7 @@ function applyEdgeInsertToHistories(
     return changed ? next : null;
   };
 
-  return histories.map((history) => {
+  const inserted = histories.map((history) => {
     let series = history.series;
     // (1) T の時点で効いている錨（無ければ T に錨を立てる）。
     const resolution = resolveAt(series, anchorTime, calendar);
@@ -3296,34 +3302,29 @@ function applyEdgeInsertToHistories(
         calendar,
       );
     }
-    // (2) **T より後ろの錨へも引き継ぐ**（再検証 重 2-1。共有頂点の移動を後ろの錨へ引き継ぐ
-    // 増分 3 の決定 (2) と同じ考え方）。入れないと、隣どうしで錨の切れ目が違うとき、後ろの
-    // 年で片方にだけ頂点がある T 字が残り、足した頂点を動かすとそこで境界が裂ける。
-    // 古い順に歩き、**a と b がまだ続けて並ぶ輪**へ同じ頂点を入れる。決めるのは錨ごと（B150 とその審査の
-    // 指摘 1・2）:
-    // - a と b が続く輪が 1 つも無い錨（隣がその辺を引かない・遠くへ移った・間に頂点を足した）は
-    //   触らずに先へ進む。以前はここで打ち切っていたので、後の錨で元の辺に戻ると、終わりの無い
-    //   押した地物とのあいだに T 字が残った。
-    // - **a・b の座標が T の時点と違う錨には入れず、先へ進む**（端がその錨で動いている。元の座標に
-    //   戻った錨にはまた入れる）。判定は分けるの切り口（「切り口がその錨の辺の上に乗るか」）と違う:
-    //   辺に足した頂点は、ドラッグや吸着で辺の外に置かれることが普通にあるので、辺の上に乗るかで見ると、
-    //   端が動いていない錨でも入らなくなる（審査の指摘 1。押した地物だけが隣の側へ膨らんだ）。端が
-    //   T と同じ座標なら、T の時点と同じ並べ方で入れてよい（押した地物の後ろの錨も同じ判定で入るので、
-    //   両側の境界は揃う）。端が動いた錨は、辺の延長上を動いただけでも入れない（押した地物も隣も同じ
-    //   座標を持つので、両側とも入らず揃う）。
-    // 入れる錨の形は、T の時点で足した（置いた）頂点がそのまま入った形になる（直す前と同じ）。
-    series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap) => {
-      if (!mayHoldEdge(snap.vertices)) return null;
-      if (!snap.features.some((f) => takes(f) && containersHaveEdge(f, startIds, endIds, seamIds))) {
-        return null;
-      }
-      if (!edgeEndsUnmoved(snap.vertices, insert.startVertexId, insert.endVertexId, endsAtT)) return null;
-      const store = withBody(snap.vertices, seam);
-      const features = insertInto(snap.features, store, seam);
-      return features === null ? null : createAnchorSnapshot(features, store);
-    });
+    if (copyIntoUnmovedEdges) {
+      // 後の錨も同じ座標で辺を引くなら、押した面と隣の境を揃える。辺が無い錨は飛ばして、その先で戻る辺も見る（B150）。
+      series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap) => {
+        if (!mayHoldEdge(snap.vertices)) return null;
+        if (!snap.features.some((f) => takes(f) && containersHaveEdge(f, startIds, endIds, seamIds))) return null;
+        if (!edgeEndsUnmoved(snap.vertices, insert.startVertexId, insert.endVertexId, endsAtT)) return null;
+        const store = withBody(snap.vertices, seam);
+        const features = insertInto(snap.features, store, seam);
+        return features === null ? null : createAnchorSnapshot(features, store);
+      });
+    }
     return series === history.series ? history : { featureId: history.featureId, series };
   });
+  if (!carriesCollinear) return inserted;
+  return [...insertCollinearVertex(
+    inserted,
+    { a: startIds, b: endIds },
+    [body],
+    anchorTime,
+    calendar,
+    takes,
+    copyIntoUnmovedEdges ? 'laterMovedEdges' : 'later',
+  ).histories];
 }
 
 /**
@@ -3376,7 +3377,7 @@ export function insertVertexIntoAreaEdge(
     [vertex],
     anchorTime,
     calendar,
-    isArea,
+    { takes: isArea },
   );
 }
 

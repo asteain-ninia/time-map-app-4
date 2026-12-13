@@ -9,18 +9,19 @@
 //   - 削除の年 T に効いている記録（無ければ T に錨を立てる）と、T より後ろの錨を見る。前の年の記録には頂点が残る（利用者が
 //     自分でした削除は、まっすぐな所の頂点も角と同じに、見ている年から効く。所有者の答え 2026-12-13）。選んだ面情報の
 //     後ろの錨も含む（頂点の削除そのものは T の錨しか書き換えない。後ろの錨に頂点が残ると、隣から消した年に T 字になる）。
-//   - 錨ごとに、その頂点を引く面情報の輪の **全部** で頂点が両隣と一直線に並ぶときだけ消す。どれか 1 つの輪で角なら、
-//     その錨は触らない（後の年に頂点が動いて角になった錨）。
+//   - その頂点を引く面情報の輪の全部で頂点が両隣と一直線に並ぶときだけ消す。後の年に頂点の位置を変えた記録があれば、
+//     その年からは頂点を残す。角を持つ面情報が始まる年まで削除が届くときは操作を断る。
 //   - 頂点を消す記録と効く年が重なる記録からも消す（{@link laterDropKeys}）。錨の始まりの年の断面だけで決めると、記録の
 //     途中の年から別の面情報がその点を引き始めたとき、片方にだけ頂点が残る。
 //
 // 消すのは面情報からだけ（線情報と面情報が頂点を共有する仕組みは外すと決まった。所有者の決定 2026-11-23）。
-// どの頂点を消すかは、削除の前の T の断面で決める（{@link planSharedCollinearDelete}）。3 つ以上の面情報が集まる点
+// どの頂点を消すかは、削除の前の T の断面で決める（{@link planCollinearDelete}）。3 つ以上の面情報が集まる点
 // （ほかの面情報には角）や、選んだ面情報で角の頂点は、今のまま選んだ面情報からだけ消す。純粋。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { FEATURE_KIND, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -29,7 +30,7 @@ import { RING_KIND, createHoleRing, createShape, createTerritoryRing, type Ring 
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore, getVertex, type VertexStore } from '../vertex';
+import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 
 /** 輪の中の頂点 `v` の出どころ: 引いていない・全部の出どころで両隣と一直線・どこかで角。 */
 type RingRole = 'absent' | 'mid' | 'corner';
@@ -92,45 +93,28 @@ function withoutVertex(feature: LeafFeature, v: VertexId): LeafFeature {
 }
 
 /**
- * 地物の並び `features` で、頂点 `v` を引く面情報が 2 つ以上の輪で引いていて、その全部で両隣と一直線に並ぶなら、
- * 全部の面情報から外した並びを返す。当てはまらなければ null。
+ * `at` の断面で、その頂点を引く面情報の輪の全部で両隣と一直線に並ぶ削除対象。隣が後の年から引く頂点も含める。
+ * 同じ境の上の頂点をまとめて選んだときは、前の頂点を消した形で次を見る。
  */
-function dropIfSharedMid(features: readonly Feature[], v: VertexId, store: VertexStore): Feature[] | null {
-  let citing = 0;
-  for (const f of features) {
-    if (f.kind !== FEATURE_KIND.Leaf) continue;
-    const role = roleInFeature(f, v, store);
-    if (role === 'corner') return null;
-    if (role === 'mid') citing += f.shape.rings.filter((r) => r.vertexIds.includes(v)).length;
-  }
-  if (citing < 2) return null;
-  return features.map((f) => (f.kind === FEATURE_KIND.Leaf ? withoutVertex(f, v) : f));
-}
-
-/**
- * 頂点の削除の前の記録 `histories` で、地物 `ownerId` から `vertexIds`（削除した順）を年 `at` に削除するとき、共有している
- * 全部の面情報から消す頂点（削除した順）。`at` の断面で、頂点を引く面情報の輪の全部（選んだ面情報を含めて 2 つ以上）で
- * 両隣と一直線に並ぶ頂点だけ。前の頂点を消した後の形で次の頂点を見る（同じ境の上の 2 つの頂点をまとめて選んだとき）。純粋。
- */
-export function planSharedCollinearDelete(
+export function planCollinearDelete(
   histories: readonly FeatureHistory[],
   ownerId: FeatureId,
   vertexIds: readonly VertexId[],
   at: TimePoint,
   calendar: Calendar,
-): readonly VertexId[] {
+): readonly Vertex[] {
   const { features, store } = effectiveStateAt({ histories }, at, calendar);
   const owner = features.find((f) => f.id === ownerId);
   if (owner?.kind !== FEATURE_KIND.Leaf) return [];
   let current: readonly Feature[] = features;
-  const out: VertexId[] = [];
+  const out: Vertex[] = [];
   for (const v of vertexIds) {
-    const own = current.find((f) => f.id === ownerId);
-    if (own === undefined || roleInFeature(own, v, store) !== 'mid') continue;
-    const dropped = dropIfSharedMid(current, v, store);
-    if (dropped === null) continue;
-    current = dropped;
-    out.push(v);
+    const own = current.find((f) => f.id === ownerId)!;
+    if (roleInFeature(own, v, store) !== 'mid') continue;
+    if (roleInFeatures(current, v, store) !== 'mid') continue;
+    const body = getVertex(store, v)!; // 途中と判定した輪の頂点には体がある。
+    current = current.map((f) => (f.kind === FEATURE_KIND.Leaf ? withoutVertex(f, v) : f));
+    out.push(body);
   }
   return out;
 }
@@ -166,7 +150,14 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
  */
 function sharedMidAt(before: readonly FeatureHistory[], v: VertexId, at: TimePoint, calendar: Calendar): boolean {
   const { features, store } = effectiveStateAt({ histories: before }, at, calendar);
-  return dropIfSharedMid(features, v, store) !== null;
+  let citing = 0;
+  for (const f of features) {
+    if (f.kind !== FEATURE_KIND.Leaf) continue;
+    const role = roleInFeature(f, v, store);
+    if (role === 'corner') return false;
+    if (role === 'mid') citing += f.shape.rings.filter((r) => r.vertexIds.includes(v)).length;
+  }
+  return citing >= 2;
 }
 
 /** 錨の名前（持ち主と始まり）。確定の途中で作り直された錨とも突き合わせる。 */
@@ -179,7 +170,7 @@ const entryKey = (ownerId: FeatureId, start: TimePoint): string => `${String(own
  */
 function laterDropKeys(
   before: readonly FeatureHistory[],
-  v: VertexId,
+  vertex: Vertex,
   at: TimePoint,
   calendar: Calendar,
 ): ReadonlySet<string> {
@@ -190,19 +181,34 @@ function laterDropKeys(
   }
   const dropped: Span[] = [];
   let waiting: Span[] = [];
+  let stoppedAt: TimePoint | undefined;
+  const v = vertex.id;
   for (const { featureId, series } of before) {
     series.entries.forEach((entry, e) => {
       const { features, vertices } = entry.anchor.snapshot;
-      if (!vertices.byId.has(v) || roleInFeatures(features, v, vertices) !== 'mid') return;
+      const body = getVertex(vertices, v);
+      if (body === undefined) return;
+      const role = roleInFeatures(features, v, vertices);
+      if (role === 'absent') return;
       const end = entryEffectiveEnd(series.entries, e, calendar);
       const span: Span = { key: entryKey(featureId, entry.start), start: entry.start, end };
       if (compare(entry.start, at, calendar) > 0) {
-        (sharedMidAt(before, v, entry.start, calendar) ? dropped : waiting).push(span);
-      } else if (end === null || compare(at, end, calendar) < 0) {
+        if (!samePointAcrossSeam(body.coordinate, vertex.coordinate)) {
+          if (stoppedAt === undefined || compare(entry.start, stoppedAt, calendar) < 0) stoppedAt = entry.start;
+        } else if (role === 'mid') {
+          waiting.push(span);
+        }
+      } else if (role === 'mid' && (end === null || compare(at, end, calendar) < 0)) {
         dropped.push({ ...span, start: at });
       }
     });
   }
+  waiting = waiting.filter((span) => {
+    if (stoppedAt !== undefined && compare(span.start, stoppedAt, calendar) >= 0) return false;
+    if (!sharedMidAt(before, v, span.start, calendar)) return true;
+    dropped.push(span);
+    return false;
+  });
   const overlaps = (p: Span, q: Span): boolean =>
     (q.end === null || compare(p.start, q.end, calendar) < 0) && (p.end === null || compare(q.start, p.end, calendar) < 0);
   for (;;) {
@@ -214,7 +220,7 @@ function laterDropKeys(
 }
 
 /**
- * 共有している一直線上の途中の頂点 `vertexIds`（{@link planSharedCollinearDelete}）を、確定の後の記録 `histories` の、年 `at`
+ * 一直線上の途中の頂点 `vertices`（{@link planCollinearDelete}）を、確定の後の記録 `histories` の、年 `at`
  * に効いている記録（無ければ `at` に錨を立てる。`makeAnchor` は錨の作り方）と、`at` より後ろの錨から外す（このモジュールの
  * 頭の注記）。後ろのどの錨から外すかは、削除の前の記録 `before` で決める（{@link laterDropKeys}）。変わらない系列は同じ値を
  * 返す。純粋。
@@ -222,13 +228,14 @@ function laterDropKeys(
 export function dropSharedCollinearVertices(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
-  vertexIds: readonly VertexId[],
+  vertices: readonly Vertex[],
   at: TimePoint,
   calendar: Calendar,
   makeAnchor: (snapshot: AnchorSnapshot, ownerId: FeatureId) => Anchor,
 ): readonly FeatureHistory[] {
-  if (vertexIds.length === 0) return histories;
-  const later = vertexIds.map((v) => ({ v, keys: laterDropKeys(before, v, at, calendar) }));
+  if (vertices.length === 0) return histories;
+  const vertexIds = vertices.map((v) => v.id);
+  const later = vertices.map((v) => ({ id: v.id, keys: laterDropKeys(before, v, at, calendar) }));
   let changedAny = false;
   const out = histories.map((history) => {
     let series: AnchorSeries = history.series;
@@ -242,7 +249,7 @@ export function dropSharedCollinearVertices(
     const entries = series.entries.map((entry): AnchorEntry => {
       if (compare(entry.start, at, calendar) <= 0) return entry;
       const key = entryKey(history.featureId, entry.start);
-      const ids = later.filter(({ keys }) => keys.has(key)).map(({ v }) => v);
+      const ids = later.filter(({ keys }) => keys.has(key)).map(({ id }) => id);
       const dropped = dropFromSnapshot(entry.anchor.snapshot, ids);
       return dropped === null ? entry : withEntrySnapshot(entry, dropped);
     });
@@ -259,7 +266,7 @@ export function dropSharedCollinearVertices(
  * ほかの面情報の角になっている（3 つ以上の面情報が集まる点）。選んだ面情報からだけ消すと、その辺の途中にほかの面情報の角が乗り、
  * 境が共有頂点でつながらなくなる。
  *
- * 削除の年 `at` の断面で角になっているものに加えて、全部の面情報から消す頂点（`at` で共有している一直線上の途中の頂点）は、
+ * 削除の年 `at` の断面で角になっているものに加えて、`at` で一直線上の途中にある頂点は、
  * 後ろの年に頂点を引く記録の始まりの年の断面も見る。どこかの年で、ある面情報には途中・ほかの面情報には角になり、その年に
  * 効く記録のどれかから削除が頂点を消す（{@link dropSharedCollinearVertices} が書き換える記録）なら断る（その年から先で境が
  * 共有頂点でつながらなくなる。境のために歴史の錨は増やさない）。削除がその年の記録に届かなければ断らない（再審査の低い指摘 1 の (a)）。
@@ -279,10 +286,13 @@ export function findJunctionVertexDelete(
   for (const v of vertexIds) {
     if (roleInFeature(owner, v, store) !== 'mid') continue;
     if (isJunction(features, v, store)) return { vertexId: v, at };
-    if (dropIfSharedMid(features, v, store) === null) continue; // 共有していない: 選んだ面情報のその年だけから消す（今のまま）。
+    const vertex = getVertex(store, v)!;
+    let later: ReadonlySet<string> | undefined;
     for (const t of laterStartsCiting(histories, v, at, calendar)) {
       const slice = effectiveStateAt({ histories }, t, calendar);
-      if (isJunction(slice.features, v, slice.store) && dropReaches(histories, v, at, t, calendar)) {
+      if (!isJunction(slice.features, v, slice.store)) continue;
+      later ??= laterDropKeys(histories, vertex, at, calendar);
+      if (dropReaches(histories, v, at, t, calendar, later)) {
         return { vertexId: v, at: t };
       }
     }
@@ -291,7 +301,7 @@ export function findJunctionVertexDelete(
 }
 
 /**
- * 年 `at` に共有している一直線上の途中の頂点 `v` を全部の面情報から消すとき（{@link dropSharedCollinearVertices}）、年 `t` に
+ * 年 `at` の一直線上の途中の頂点 `v` を消すとき（{@link dropSharedCollinearVertices}）、年 `t` に
  * 効く記録のどれかから `v` が消えるか。`at` に効いていた記録（`at` で割って書き換える）と、`at` より後ろに始まる
  * {@link laterDropKeys} の記録が書き換わる。その記録の中で `v` が途中（角でない）なら消える。
  */
@@ -301,8 +311,8 @@ function dropReaches(
   at: TimePoint,
   t: TimePoint,
   calendar: Calendar,
+  later: ReadonlySet<string>,
 ): boolean {
-  const later = laterDropKeys(histories, v, at, calendar);
   return histories.some((h) => {
     const r = resolveAt(h.series, t, calendar);
     if (r.kind !== 'present') return false;
