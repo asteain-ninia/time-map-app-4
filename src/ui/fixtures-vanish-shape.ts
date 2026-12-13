@@ -173,6 +173,13 @@ export class VanishApp {
     return 'committed';
   }
 
+  /** 最後に確定した命令が、触ったと言う地物。 */
+  lastTouched(): ReadonlySet<unknown> {
+    const top = this.done[this.done.length - 1];
+    if (top === undefined) throw new Error('確定したものが無い');
+    return top.command.execute(this.root).result.touched;
+  }
+
   undo(): void {
     const top = this.done.pop();
     if (top === undefined) throw new Error('取り消すものが無い');

@@ -5,7 +5,7 @@
 // 経路 1・2（分割・穴あけの切り口）は S2 で部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せたので、
 // 「増えない」の期待を持つ。**ほかの経路で固定するのは今の作り（ほかの面情報に歴史の錨が 1 本増える）**で、所有者の
 // 答え（2026-12-11: 増やさない）とは違う。S3 以降の段で経路を部品へ寄せるたびに、その経路の題の期待を「増えない」へ
-// 書き換える。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
+// 書き換える（題に「S3 で寄せた」などと書く）。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
 //
 // 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsFor`）を通す。
 //
@@ -44,6 +44,7 @@ import {
 } from '../domain/persistence/index';
 import { detectTerminalOverlaps } from '../domain/spatial/overlap';
 import { extractTerminalShapes } from '../domain/spatial/terminals';
+import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -54,10 +55,12 @@ import {
   createLiveDrillBinding,
   createLiveKnifeBinding,
   createLiveShapeEditBinding,
+  createVertexDeleteBinding,
   type DomainRoot,
 } from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { buildVertexDeletePlan } from './vertex-delete';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -235,6 +238,15 @@ class Session {
       }),
     );
     return String(added.id);
+  }
+  /** 頂点の削除: `year` 年に `owner` の頂点を 1 つ削除する。 */
+  deleteVertex(year: number, owner: string, vertex: string): void {
+    const plan = buildVertexDeletePlan(
+      { getRoot: () => this.root, getTime: () => Y(year) },
+      { ownerFeatureId: asFeatureId(owner), vertexIds: new Set([asVertexId(vertex)]) },
+    );
+    if (plan === null || plan.kind === 'refused') throw new Error(`削除できない: ${JSON.stringify(plan)}`);
+    this.commit(createVertexDeleteBinding(this.access), createEditProposal(plan.featureId, Y(year), plan.snapshot));
   }
   /** 地物 `id` の歴史の錨の始まりの年。 */
   starts(id: string): number[] {
@@ -655,9 +667,7 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.seams()).toEqual(['same-coordinate-different-vertex:A,D@0', 'same-coordinate-different-vertex:C,D@0']);
   });
 
-  it('経路 6 直轄領から落とす: C1 が 1500 年で終わり、削りが 1500 年で止まると、直轄領の錨は [1000] → [1000, 1500]（上位領域の錨は C1 を終わらせた時点で割れている）', () => {
-    // `consistency-binding.b39-settle.test.tsx` の「B324 の C-2」の材料。落とす処理（`direct-domain-released.ts` の
-    // `dropFrom`）が、削った 1000〜1500 年からだけ頂点を落とすために直轄領の錨を割る。
+  it('経路 6 直轄領から落とす: 1500 年から C2 が使う角は直轄領に残し、直轄領の錨は [1000] のまま', () => {
     const s = new Session([history([[1000, box('P', 0, 40, 0, 40)]])]);
     s.add(1000, box('C1', 5, 15, 5, 15, 'P'));
     const c1 = s.root.histories.find((h) => h.featureId === asFeatureId('C1'))!;
@@ -673,11 +683,71 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.starts(dd)).toEqual([1000]);
     expect(s.starts('P')).toEqual([1000, 1500]);
     s.add(1000, face('C2', [['c20', 10, 5], ['c21', 20, 5], ['c22', 20, 15], ['c23', 10, 15]], 'P'), 'C1');
-    expect(s.starts(dd)).toEqual([1000, 1500]);
+    expect(s.starts(dd)).toEqual([1000]);
     expect(s.starts('P')).toEqual([1000, 1500]);
-    // 削った 1000 年は直轄領が (10,5) を引かず、削りの止まった 1500 年からは元の形の C2 と同じ頂点を引く。
-    expect(s.idAt(1000, dd, 10, 5)).toBeUndefined();
-    expect(s.idAt(1600, dd, 10, 5)).toBe(s.idAt(1600, 'C2', 10, 5));
+    for (const lat of [5, 15]) {
+      expect(s.idAt(1000, dd, 10, lat)).toBeDefined();
+      expect(s.idAt(1000, dd, 10, lat)).toBe(s.idAt(1000, 'C1', 10, lat));
+      expect(s.idAt(1600, dd, 10, lat)).toBe(s.idAt(1600, 'C2', 10, lat));
+    }
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+    // 終わった C1 の元の角が残る、既知の継ぎ目だけ。
+    expect(s.seams()).toEqual([`t-junction:${['C2', dd].sort().join(',')}@1500`]);
+  });
+
+  for (const [how, later] of [
+    ['角を動かした', box('P', 0, 50, 0, 40)],
+    ['改名した', box('P', 0, 40, 0, 40, undefined, '改名後の P')],
+  ] as const) {
+    it(`経路 6 上位領域が 500 年に${how}歴史の錨を持つ: 直轄領の 500 年の錨に残る角は、優先した C1 にも入り、500 年に新しい T 字ができない`, () => {
+      // S4 の審査の探針 D・D3・D4。削りは C1 の終わる 800 年で止まり、800 年からは元の形の C2 がその角を引く。
+      const s = new Session([history([[0, box('P', 0, 40, 0, 40)], [500, later]])]);
+      s.add(100, box('C1', 5, 15, 5, 15, 'P'));
+      const c1 = s.root.histories.find((h) => h.featureId === asFeatureId('C1'))!;
+      const ended = editFeatureInterval(
+        s.root.histories,
+        asFeatureId('C1'),
+        (series) => endRunAt(series, asFeatureId('C1'), c1.series.entries[0]!.anchor.id, Y(800), calendar),
+        calendar,
+      );
+      if (!ended.ok) throw new Error('終わらせられない');
+      s.root = { ...s.root, histories: ended.histories };
+      const dd = s.directDomain();
+      const was = s.starts(dd);
+      s.add(100, face('C2', [['c20', 10, 5], ['c21', 20, 5], ['c22', 20, 15], ['c23', 10, 15]], 'P'), 'C1');
+      expect(s.starts(dd)).toEqual(was);
+      for (const lat of [5, 15]) {
+        for (const year of [100, 600]) expect(s.idAt(year, 'C1', 10, lat), `${String(year)} 年`).toBe(s.idAt(year, dd, 10, lat));
+        expect(s.idAt(900, dd, 10, lat)).toBe(s.idAt(900, 'C2', 10, lat));
+      }
+      expect(s.overlaps()).toEqual([]);
+      expect(s.reloadIssues()).toEqual([]);
+      // 終わった C1 の元の角が残る、既知の継ぎ目だけ。
+      expect(s.seams()).toEqual([`t-junction:${['C2', dd].sort().join(',')}@800`]);
+    });
+  }
+
+  it('経路 6 直轄領が上位領域の錨に載る: 1000 年の削りで不要になった頂点を、0 年と 2000 年の両方の錨から落とす', () => {
+    const D = face('D', [['a', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10], ['m', 10, 5]], 'P');
+    const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 10, 10], ['k3', 0, 10]], 'P');
+    const X = face('X', [['x0', 8, 4], ['m', 10, 5], ['x2', 8, 6]]);
+    const parent = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, [D.feature.id, K.feature.id]);
+    const dd = { ...D.feature, directDomain: true as const };
+    const parentHistory: FeatureHistory = {
+      featureId: parent.id,
+      series: { entries: [0, 2000].map((year) => createAnchorEntry(
+        createAnchor(asAnchorId(`anc-P-${String(year)}`), { features: [parent, dd], vertices: createVertexStore(D.vertices) }),
+        Y(year), year === 0 ? Y(2000) : null,
+      )) },
+    };
+    const s = new Session([parentHistory, history([[0, K]])]);
+    const before = { ...s.root, histories: [...s.root.histories, history([[1000, X]])] };
+    s.root = dropReleasedDirectDomainVertices(before, s.root, X.feature.id, K.feature.id, Y(1000), calendar);
+    expect(s.starts('P')).toEqual([0, 2000]);
+    for (const year of [0, 1000, 2000]) expect(s.idAt(year, 'D', 10, 5)).toBeUndefined();
+    expect(s.seams()).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
   });
 
   it('経路 7 直轄領の交点（S3 で寄せた）: 上位領域が 1500 年に東の辺を動かす記録を持っても、1000 年から続く下位領域の錨は割れない。1500 年の交点も 1000 年の錨に入り、直轄領の 1000 年の錨も同じ頂点を引く', () => {
@@ -698,7 +768,21 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.seams()).toEqual([]);
   });
 
-  it.todo('経路 8 頂点の削除（問 22）: 2000 年に A と B が共有する境の途中の一直線の頂点を A から削除すると、B の錨は [0] → [0, 2000]（書き手は fix-1211-direct-domain の枝にだけある）');
+  it('経路 8 頂点の削除（S5 で寄せた）: 2000 年に E と B が共有する境の途中の一直線の頂点を E から削除すると、E の錨も B の錨も [0] のまま。1000 年にもその頂点は無い', () => {
+    const E = face('E', [['e0', 0, 0], ['a', 10, 0], ['m', 10, 5], ['b', 10, 10], ['e3', 0, 10]]);
+    const B = face('B', [['a', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['b', 10, 10], ['m', 10, 5]]);
+    const s = new Session([history([[0, E]]), history([[0, B]])]);
+    s.deleteVertex(2000, 'E', 'm');
+    expect(s.starts('E')).toEqual([0]);
+    expect(s.starts('B')).toEqual([0]);
+    for (const year of [1000, 2000, 3000]) {
+      expect(s.idAt(year, 'E', 10, 5)).toBeUndefined();
+      expect(s.idAt(year, 'B', 10, 5)).toBeUndefined();
+    }
+    expect(s.seams()).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
 
   it('経路 9 「頂点」の道具で共有辺に頂点を足す: 2000 年に E の辺 (10,0)–(10,10) の途中 (10,5) に足すと、B の錨は [0] → [0, 2000]', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);

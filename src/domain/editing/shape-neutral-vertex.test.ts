@@ -28,7 +28,7 @@ import { detectTerminalOverlaps } from '../spatial/overlap';
 import { extractTerminalShapes } from '../spatial/terminals';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
-import { closeOverTime, insertCollinearVertex, LEFTOVER, NOT_APPLIED, type CollinearEdge } from './shape-neutral-vertex';
+import { closeOverTime, dropCollinearVertex, insertCollinearVertex, LEFTOVER, NOT_APPLIED, type CollinearEdge } from './shape-neutral-vertex';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const Y = timePointYear;
@@ -105,6 +105,104 @@ const B_MOVED_V = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 10), v('s2', 12, 
 /** 頂点 m を (30,30) に持つ面情報 G（m の id が別の座標で記録にある形）。 */
 const G_V = [v('m', 30, 30), v('g1', 40, 30), v('g2', 40, 40)];
 const G = leaf('G', G_V);
+
+describe('B368 S4 — 一直線の頂点を錨を割らずに落とす', () => {
+  const ev = [...E_V.slice(0, 2), M, ...E_V.slice(2)];
+  const bv = [...B_V, M];
+  const east = leaf('E', ev);
+  const west = leaf('B', bv);
+
+  it('1000 年の改名と 2000 年の頂点の片付けの順を入れ替えても、0 年・1000 年・3000 年の錨が同じになる', () => {
+    const renamed = leaf('E', ev, '改名後の E');
+    const hs = [
+      hist('E', [{ start: 0, feature: east, vertices: ev }]),
+      hist('B', [{ start: 0, feature: west, vertices: bv }, { start: 3000, feature: west, vertices: bv }]),
+    ];
+    const rename = (histories: readonly FeatureHistory[]) => histories.map((h) => {
+      if (h.featureId !== east.id) return h;
+      const snapshot = h.series.entries[0]!.anchor.snapshot;
+      const f = snapshot.features[0]!;
+      if (f.kind !== FEATURE_KIND.Leaf || renamed.kind !== FEATURE_KIND.Leaf) throw new Error('面情報が必要');
+      const next = { ...f, attributes: renamed.attributes };
+      return { ...h, series: { entries: [
+        createAnchorEntry(h.series.entries[0]!.anchor, Y(0), Y(1000)),
+        createAnchorEntry(createAnchor(asAnchorId('E-1000'), createAnchorSnapshot([next], snapshot.vertices)), Y(1000), null),
+      ] } };
+    });
+    const drop = (histories: readonly FeatureHistory[]) => dropCollinearVertex(histories, M.id, Y(2000), CAL);
+    const first = drop(rename(hs));
+    expect(rename(drop(hs))).toEqual(first);
+    expect([...drop([...rename(hs)].reverse())].reverse()).toEqual(first);
+    expect(starts(first, 'E')).toEqual([0, 1000]);
+    expect(starts(first, 'B')).toEqual([0, 3000]);
+    for (const h of first) for (const e of h.series.entries) expect(getVertex(e.anchor.snapshot.vertices, M.id)).toBeUndefined();
+    expect(seamRows(first)).toEqual([]);
+    expect(drop(first)).toBe(first);
+  });
+
+  it('2000 年から角として使う面があると、そこから年が重なる錨を順につないで残す', () => {
+    const triangle = [M, v('c1', 8, 4), v('c2', 8, 6)];
+    const hs = [
+      hist('E', [{ start: 0, end: 1500, feature: east, vertices: ev }]),
+      hist('B', [{ start: 1000, feature: west, vertices: bv }]),
+      hist('C', [{ start: 2000, feature: leaf('C', triangle), vertices: triangle }]),
+    ];
+    expect(dropCollinearVertex(hs, M.id, Y(1200), CAL)).toBe(hs);
+  });
+
+  it('対象外の面が 1500 年から一直線の頂点を使う場合も、その年まで続く直轄領の錨を残す', () => {
+    const hs = [hist('E', [{ start: 0, feature: east, vertices: ev }]), hist('B', [{ start: 1500, feature: west, vertices: bv }])];
+    expect(dropCollinearVertex(hs, M.id, Y(1000), CAL, (f) => f.id === east.id)).toBe(hs);
+  });
+
+  it('3000 年に頂点が辺に沿って動く: 3000 年の錨には残し、3000 年より前の錨からは落とす', () => {
+    const moved = v('m', 10, 6);
+    const hs = [
+      hist('E', [{ start: 0, feature: east, vertices: ev }, { start: 3000, feature: east, vertices: ev.map((p) => p.id === M.id ? moved : p) }]),
+      hist('B', [{ start: 0, feature: west, vertices: bv }, { start: 3000, feature: west, vertices: bv.map((p) => p.id === M.id ? moved : p) }]),
+    ];
+    const after = dropCollinearVertex(hs, M.id, Y(2000), CAL);
+    for (const h of after) {
+      expect(ringOf(after, String(h.featureId), 0)).not.toContain('m');
+      expect(h.series.entries[1]).toBe(historyOf(hs, String(h.featureId)).series.entries[1]);
+    }
+    expect(seamRows(after)).toEqual([]);
+  });
+
+  it.each([180, -180])('経度 %s: 継ぎ目をまたぐ辺の途中から落とす', (lon) => {
+    const m = v('seam', lon, 0);
+    const a = v('a', 170, 0);
+    const b = v('b', -170, 0);
+    const vv = [a, m, b, v('c', -170, 10), v('d', 170, 10)];
+    const hs = [hist('A', [{ start: 0, feature: leaf('A', vv), vertices: vv }])];
+    const after = dropCollinearVertex(hs, m.id, Y(1000), CAL);
+    expect(ringOf(after, 'A', 0)).toEqual(['a', 'b', 'c', 'd']);
+    expect(starts(after, 'A')).toEqual([0]);
+  });
+
+  it('目盛りに丸めた斜めの共有辺では、両方から落として境を揃える', () => {
+    const a = v('a', 10, 0);
+    const b = v('b', 13, 7);
+    const m = createVertex(asVertexId('m'), quantizeCoordinate(createCoordinate(10 + 6 / 7, 2)));
+    const av = [v('a0', 0, 0), a, m, b, v('a3', 0, 7)];
+    const zv = [a, v('z1', 20, 0), v('z2', 20, 7), b, m];
+    const hs = [hist('A', [{ start: 0, feature: leaf('A', av), vertices: av }]), hist('Z', [{ start: 0, feature: leaf('Z', zv), vertices: zv }])];
+    const after = dropCollinearVertex(hs, m.id, Y(1000), CAL);
+    expect(ringOf(after, 'A', 0)).not.toContain('m');
+    expect(ringOf(after, 'Z', 0)).not.toContain('m');
+    expect(seamRows(after)).toEqual([]);
+  });
+
+  it('斜めの辺を真っすぐにすると前の年に別の面と重なる場合は、書き換えない', () => {
+    const a = v('a', 10, 0);
+    const b = v('b', 13, 7);
+    const m = createVertex(asVertexId('m'), quantizeCoordinate(createCoordinate(10 + 6 / 7, 2)));
+    const av = [v('a0', 0, 0), a, v('other-m', m.coordinate.lon, m.coordinate.lat), b, v('a3', 0, 7)];
+    const zv = [a, v('z1', 20, 0), v('z2', 20, 7), b, m];
+    const hs = [hist('A', [{ start: 0, end: 500, feature: leaf('A', av), vertices: av }]), hist('Z', [{ start: 0, feature: leaf('Z', zv), vertices: zv }])];
+    expect(dropCollinearVertex(hs, m.id, Y(1000), CAL)).toBe(hs);
+  });
+});
 
 describe('B368 S1 — 入れる: 錨を挿さず、同じ辺を持つ全部の錨に入れる（計画 §2.2）', () => {
   it('2500 年に入れる: B は 0 年の錨 1 本のまま、E は 0 年と 2500 年の両方の錨に入り、どの年も T 字が無い', () => {
