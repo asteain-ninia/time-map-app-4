@@ -17,8 +17,10 @@ import { createCoordinate } from '../../domain/coordinate';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { timePointYear } from '../../domain/time/time-point';
 import {
+  MSG_CONSTRAINT_VIOLATION,
   PROCESS_STATUS,
   REJECTION_KIND,
+  UNTRIMMABLE_CONFLICT_KIND,
   type Conflict,
   type ConflictsPendingResult,
   type ProcessResult,
@@ -27,6 +29,7 @@ import {
 
 import { ConflictResolutionModal } from './ConflictResolutionModal';
 import type { ConflictShapes } from './preview';
+import { REJECTION_TEXT } from './strings';
 
 const FA = asFeatureId('a');
 const FB = asFeatureId('b');
@@ -200,6 +203,24 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
     const banner = screen.getByTestId('conflict-rejection');
     expect(banner).toHaveTextContent('内部処理で想定外の問題');
     expect(banner).toHaveTextContent('開発者へ報告してください');
+  });
+
+  it('B130: 削る側の形が残らなくて断られたら、どの地物が削れないのかを名前で言う', async () => {
+    const user = userEvent.setup();
+    const c = conflict('c1', FA, FB);
+    renderModal([c], {
+      applyResolutions: () => ({
+        status: PROCESS_STATUS.Rejected,
+        kind: REJECTION_KIND.ConstraintViolation,
+        message: MSG_CONSTRAINT_VIOLATION,
+        detail: { kind: UNTRIMMABLE_CONFLICT_KIND, conflict: c, adjustFeatureId: FB },
+      }),
+    });
+    await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
+    await user.click(screen.getByTestId('conflict-apply'));
+    const banner = screen.getByTestId('conflict-rejection');
+    expect(banner).toHaveTextContent(REJECTION_TEXT.untrimmable('名前-a', '名前-b'));
+    expect(banner).not.toHaveTextContent(MSG_CONSTRAINT_VIOLATION);
   });
 
   it('拒否後は下書きを破棄し、同じ方針での再適用を抑止する (教訓 5.2 全経路で破棄)', async () => {

@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
+import { REJECTION_TEXT } from '../src/ui/conflict/strings';
+
 import {
   addInputLayerBox,
   armAddAreaTool,
@@ -375,7 +377,10 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       // 湾を残すと島が丸ごと無くなる。差し引きは空の形を作らないので断られ、記録されない。
       await keepFace(row, '湾');
       await page.getByTestId('conflict-apply').click();
-      await expect(dialog).toContainText('確定できません');
+      // どの地物が削れないのかを名前で言う（B130）。
+      await expect(page.getByTestId('conflict-rejection')).toContainText(
+        REJECTION_TEXT.untrimmable('湾', '島'),
+      );
       expect(await drawnShapes(page)).toEqual(before);
 
       // 板のまま選び直せる。
