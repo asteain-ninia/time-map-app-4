@@ -5,7 +5,7 @@
 //   移っても、C の記録は C の系列にあるので、時間軸は年に関わらず C の系列を描き、素材を作り直さない。
 // - B58・B31: 下位領域を選んで「この年に錨を作る」（Ctrl+K）を押すと、時間軸に印が 1 本増える。
 
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createCommandResult } from '../../domain/command/result';
@@ -19,9 +19,13 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { featuresAt } from '../live-lookup';
+import { estimateAnchorFileBytes, formatApproximateBytes } from '../property/edit-plan';
+import { EDIT_PLAN_STRINGS } from '../property/edit-plan-strings';
 import { createSessionStore, TIME_CHANGE_SOURCE } from '../state/store';
+import { resolveGoverningSeries } from '../time/governing-series';
 import { viewFromTimePoints } from '../time/timebar';
 
+import { Timeline } from './Timeline';
 import { useAnchorLane } from './useAnchorLane';
 
 const calendar = getCalendar('gregorian');
@@ -100,6 +104,30 @@ describe('useAnchorLane — 下位領域の時間軸は自分の系列を描く'
       expect(result.current.entries.map((e) => e.start.year)).toEqual([1000, 1200]);
     }
     expect(result.current.stats().sourceCount).toBe(built);
+  });
+
+  it('B315: 歴史の錨 1 本の規模は、選んだ年ではなく、引く年に効いている歴史の錨のもの（右の欄と同じ）', () => {
+    const { store, result } = renderLane(project(), 1150);
+    const sizeHere = (): unknown => result.current.snapshotSizeAt(store.getState().currentTime);
+    // 1150 年（歴史の錨の効いていない年）に選んだ。
+    expect(sizeHere()).toBeNull();
+    for (const year of [1250, 1050, 1150, 500, 1900]) {
+      const at = timePointYear(year);
+      act(() => store.getState().setCurrentTime(at, TIME_CHANGE_SOURCE.NumericJump));
+      expect(sizeHere()).toEqual(resolveGoverningSeries(store.getState().domain, C, at, calendar)?.effectiveSize ?? null);
+    }
+    expect(sizeHere()).toEqual({ featureCount: 1, vertexCount: 4 });
+  });
+
+  it('B315: 歴史の錨の効いていない年に選んでから居る年へ動かしても、編集の時刻の表示が規模を添える', () => {
+    const { store, unmount } = renderLane(project(), 1150);
+    unmount();
+    render(<Timeline store={store} getRoot={() => store.getState().domain} />);
+    act(() => store.getState().setCurrentTime(timePointYear(1250), TIME_CHANGE_SOURCE.NumericJump));
+    const size = resolveGoverningSeries(store.getState().domain, C, timePointYear(1250), calendar)!.effectiveSize!;
+    expect(screen.getByTestId('rail-edit-time-note').textContent).toBe(
+      EDIT_PLAN_STRINGS.noteNewAnchorWithCost(formatApproximateBytes(estimateAnchorFileBytes(size))),
+    );
   });
 
   it('B58・B31: 下位領域で「この年に錨を作る」を押すと、時間軸に印が 1 本増える', () => {

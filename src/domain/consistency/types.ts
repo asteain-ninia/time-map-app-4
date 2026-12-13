@@ -209,6 +209,26 @@ export interface RejectedResult {
   readonly detail?: unknown;
 }
 
+export const UNTRIMMABLE_CONFLICT_KIND = 'untrimmable-conflict';
+
+/**
+ * 残す側を選んだ重なりで、もう一方を削った形が作れなかった（多くは、削る側が全部覆われて何も残らない）ときの
+ * {@link RejectedResult.detail}。画面が、どの地物が削れないのかを名前で言うのに使う（B130）。
+ */
+export interface UntrimmableConflict {
+  readonly kind: typeof UNTRIMMABLE_CONFLICT_KIND;
+  readonly conflict: Conflict;
+  /** 削る側（残す側に選ばれなかったほう）。 */
+  readonly adjustFeatureId: FeatureId;
+}
+
+/** 断りが「削った形が作れない」なら、その組。ほかの理由なら undefined。 */
+export function untrimmableConflictOf(rejected: RejectedResult): UntrimmableConflict | undefined {
+  const detail = rejected.detail;
+  if (typeof detail !== 'object' || detail === null) return undefined;
+  return (detail as { kind?: unknown }).kind === UNTRIMMABLE_CONFLICT_KIND ? (detail as UntrimmableConflict) : undefined;
+}
+
 /** The discriminated process result (spec §成果物). */
 export type ProcessResult<S> =
   | CommittedResult<S>

@@ -355,6 +355,15 @@ function LedgerRowView(props: {
               {LEDGER_STRINGS.doneMark}
             </span>
           )}
+          {active && row.keptForSelection && (
+            <span
+              className="ledger__done"
+              data-testid={`ledger-outside-filter-${id}`}
+              title={LEDGER_STRINGS.outsideFilterTitle}
+            >
+              {LEDGER_STRINGS.outsideFilterMark}
+            </span>
+          )}
         </button>
       )}
 
@@ -620,6 +629,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         expanded: ledger.expanded,
         collapsed: ledger.collapsed,
         revealed: ledger.revealed,
+        selected: activeFeature,
         query: ledger.query,
         tree: ledger.tree,
         ...(bundleIndex !== undefined ? { bundleIndex } : {}),
@@ -633,6 +643,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       ledger.expanded,
       ledger.collapsed,
       ledger.revealed,
+      activeFeature,
       ledger.query,
       ledger.tree,
       ledger.onlyUnfinished,
@@ -705,11 +716,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   /**
    * **表示中の全部に印を付ける／外す**（バグ狩り #14 の観察）。母集合は「いま一覧に
    * 出ている行」＝絞り込みの結果である（窓の中だけではない ―― 仮想化は見えている
-   * 行だけを描くが、印は絞り込みの結果すべてに掛ける）。
+   * 行だけを描くが、印は絞り込みの結果すべてに掛ける）。選んでいるから残しているだけの行は結果ではないので、
+   * 相手にしない（B162）。
    */
   const markAllVisible = useCallback(
     (on: boolean): void => {
-      const ids = built.rows.map((r) => r.featureId);
+      const ids = built.rows.filter((r) => !r.keptForSelection).map((r) => r.featureId);
       if (ids.length === 0) return;
       const state = store.getState();
       const next = new Set(state.ledger.marked);
@@ -1313,6 +1325,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     unavailableCount === 0 ? '' : ` ${BUNDLE_STRINGS.unavailableMembers(unavailableCount)}`
   }`;
   const footerText = notice ?? countsText;
+  const selectionOutsideFilter =
+    !isHistory && built.rows.some((r) => r.featureId === activeFeature && r.keptForSelection);
   // **状態行は「言うことがあるときだけ」出す**（手直し A1）。件数は絞り込み欄の右に
   // もう出ているので、束も知らせも隠れた行も無いときは同じ数を 2 か所に置くだけの
   // 行になる。区画が低い窓では、この 1 行が行 1 つぶんの高さに相当する。
@@ -1457,9 +1471,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           {isHistory ? LEDGER_STRINGS.emptyAnchors : LEDGER_STRINGS.emptyFeatures}
         </p>
       )}
-      {rowCount === 0 && filtering && (
+      {shown === 0 && filtering && (
         <p className="ledger__empty" data-testid="unified-list-no-match">
           {LEDGER_STRINGS.noMatch}
+        </p>
+      )}
+      {selectionOutsideFilter && (
+        <p className="ledger__empty" data-testid="unified-list-selection-outside-filter">
+          {LEDGER_STRINGS.outsideFilterNote}
         </p>
       )}
 

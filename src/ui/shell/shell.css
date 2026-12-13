@@ -2791,6 +2791,12 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   display: none;
 }
 
+/* 操作列の幅の予算（100・10 の送りは 112px など）は、畳んだ画面の中では使わない。中身より広い予算のままだと、
+ * まとまりの箱だけが画面の右へはみ出す（B341）。 */
+.rail__popover .rail__group {
+  flex: 0 0 auto;
+}
+
 .rail__popover-row {
   display: flex;
   align-items: center;
@@ -2920,9 +2926,17 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   min-width: 160px;
   border-radius: var(--radius-dialog);
   overflow: hidden;
+  /* 窓より高くしない（B316）。中身が多い板（長い作業メモの詳細など）は、見出しを残して中身だけを巻き取る。
+   * 置き場の処理（`fitPanelInViewport`）は上端を窓に合わせるだけなので、高さをここで抑えないと、下の中身と
+   * 確定の列に届かない。 */
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: 100vh;
 }
 
 .draggable-panel__header {
+  flex: 0 0 auto;
   cursor: move;
   display: flex;
   justify-content: space-between;
@@ -2934,6 +2948,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .draggable-panel__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--dialog-pad);
 }
 

@@ -183,6 +183,41 @@ test.describe('増分 8E — 結合点 #12: 詳細パネルが 3 つの契機で
 
 // バグ狩り 2026-11-08-4 の 1-9 / 1-7。
 test.describe('4 回目の 1-9 / 1-7 — 詳細のパネル', () => {
+  test('B316: 長い作業メモでパネルの中身が窓より高くても、パネルは窓に収まり、中身を巻き取って最後まで読める', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await page.setViewportSize({ width: 800, height: 600 });
+      const { faceId } = await commitOneFace(page);
+      await page.getByTestId('tool-edit.select').click();
+      await page.getByTestId('detail-document-summary').click();
+      const memo = Array.from({ length: 120 }, (_, i) => `メモの ${String(i + 1)} 行目`).join('\n');
+      await page.getByTestId('detail-doc-textarea').fill(memo);
+      await page.getByTestId('save-button').click();
+      await expect(page.getByTestId('statusbar-result')).toContainText('行いました');
+      await page.getByTestId('open-detail-button').click();
+
+      const panel = page.getByTestId(`panel-detail-${faceId}`);
+      await expect(panel.getByTestId('detail-panel-memo')).toContainText('メモの 120 行目');
+      const box = (await panel.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, 'パネルの下端が窓の中').toBeLessThanOrEqual(600);
+
+      // 中身の上でホイールを回すと最後の行まで届き、見出し（と閉じるボタン）は動かない。
+      const header = page.getByTestId(`panel-header-detail-${faceId}`);
+      const headerBefore = await header.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 100_000);
+      const memoBottom = async (): Promise<number> => {
+        const b = (await panel.getByTestId('detail-panel-memo').boundingBox())!;
+        return b.y + b.height;
+      };
+      await expect.poll(memoBottom).toBeLessThanOrEqual(600);
+      expect(await header.boundingBox()).toEqual(headerBefore);
+    } finally {
+      await app.close();
+    }
+  });
+
   test('パネルを窓の外まで引いても、見出しの一部と閉じるボタンが窓の中に残り、窓を小さくしても中へ戻る', async () => {
     const { app, page } = await launchApp();
     try {
