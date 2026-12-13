@@ -369,6 +369,121 @@ describe('道具が描きかけを持っているときの、地図の右クリ�
   });
 });
 
+describe('描きかけのまま、別の地物を右クリックして道具を替える', () => {
+  const choose = async (app: AppBench, label: string): Promise<void> => {
+    const item = [...document.querySelectorAll('[data-testid="context-menu-item"]')].find(
+      (e) => e.textContent === label,
+    );
+    act(() => {
+      fireEvent.click(item!);
+    });
+    await app.flush();
+  };
+  const openRowMenu = async (app: AppBench, id: string): Promise<void> => {
+    act(() => {
+      fireEvent.contextMenu(document.querySelector(`[data-testid="ledger-row-${id}"]`)!);
+    });
+    await app.flush();
+    expect(app.has('context-menu')).toBe(true);
+  };
+  /** エーを選んだまま、何も無い所へ面の点を `points` 個打つ。 */
+  const drawArea = async (points: number): Promise<AppBench> => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'a');
+    await app.click('tool-add.area');
+    for (const [lon, lat] of ([[30, 15], [35, 15], [35, 20]] as const).slice(0, points)) {
+      await app.tap('add-input-layer', lon, lat);
+    }
+    return app;
+  };
+
+  it.each([
+    ['分割', CONTEXT_MENU_ITEM_MESSAGES.split, 'edit.knife'],
+    ['所属変更', CONTEXT_MENU_ITEM_MESSAGES.changeAffiliation, 'edit.reparent'],
+  ] as const)('面の追加の途中で一覧のシーから%s: ［捨てる］の後に、シーを選んで道具を替える', async (_name, label, tool) => {
+    const app = await drawArea(3);
+    await openRowMenu(app, 'c');
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+    await choose(app, label);
+    expect(app.has('context-menu')).toBe(false);
+    expect(app.text('app-active-tool')).toBe('add.area');
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+    await app.click('add-draft-discard-yes');
+    expect(app.text('app-active-tool')).toBe(tool);
+    expect(app.store.getState().activeFeature).toBe(fid('c'));
+    expect(app.has('add-draft-discard-confirm')).toBe(false);
+  });
+
+  it('面の追加の途中で［続ける］なら、描きかけも選択も前のまま', async () => {
+    const app = await drawArea(3);
+    await openRowMenu(app, 'c');
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.split);
+    await app.click('add-draft-discard-no');
+    expect(app.text('app-active-tool')).toBe('add.area');
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+    expect(app.has('add-draft-discard-confirm')).toBe(false);
+    // 描きかけは 3 点のまま残っていて、道具を持ち替えようとするとまた聞く。選択は押していない地物へ動かない。
+    await app.click('tool-edit.knife');
+    expect(app.text('add-draft-discard-confirm')).toContain('3');
+    await app.click('add-draft-discard-yes');
+    expect(app.text('app-active-tool')).toBe('edit.knife');
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+  });
+
+  it('確定できない点数の描きかけなら、聞かずにシーを選んで道具を替える（視点は動かさない）', async () => {
+    const app = await drawArea(2);
+    const { camera } = app.store.getState();
+    await openRowMenu(app, 'c');
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.split);
+    expect(app.has('add-draft-discard-confirm')).toBe(false);
+    expect(app.text('app-active-tool')).toBe('edit.knife');
+    expect(app.store.getState().activeFeature).toBe(fid('c'));
+    expect(app.store.getState().camera).toEqual(camera);
+  });
+
+  it('名前を入れている面の追加の途中でも、聞く相手の居ない確認を残さずに道具を替える', async () => {
+    const app = await drawArea(3);
+    await app.key('Enter');
+    await openRowMenu(app, 'c');
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.split);
+    expect(app.has('add-draft-discard-confirm')).toBe(false);
+    expect(app.text('app-active-tool')).toBe('edit.knife');
+    expect(app.store.getState().activeFeature).toBe(fid('c'));
+    expect(app.text('app-focus-owner')).toBe('map');
+  });
+
+  it('分断線の途中で、地図のシーから所属変更: 一覧と同じく、［捨てる］の後にシーを選ぶ', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250, 'a');
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 13, 11);
+    await app.tap('knife-input-layer', 13, -1);
+    await app.rightClick('knife-input-layer', 65, 5);
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.changeAffiliation);
+    expect(app.text('app-active-tool')).toBe('edit.knife');
+    expect(app.store.getState().activeFeature).toBe(fid('b'));
+    await app.click('knife-draft-discard-yes');
+    expect(app.text('app-active-tool')).toBe('edit.reparent');
+    expect(app.store.getState().activeFeature).toBe(fid('c'));
+  });
+
+  it('所属変更でビーを掴んでいる間に、シーからまた所属変更: ビーを放して、シーを選ぶ', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250, 'a');
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', 15, 5);
+    expect(app.text('option-bar-target')).toContain('ビー');
+    await openRowMenu(app, 'c');
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.changeAffiliation);
+    expect(app.text('app-active-tool')).toBe('edit.reparent');
+    expect(app.store.getState().activeFeature).toBe(fid('c'));
+    expect(app.text('option-bar-target')).not.toContain('ビー');
+    await app.tap('reparent-input-layer', 65, 5);
+    expect(app.text('option-bar-target')).toContain('シー');
+  });
+});
+
 describe('対象を選んだまま年を動かした道具', () => {
   /** 道具の強調（地図に重ねる下書きの層）の数。描き直しは次の 1 コマ。 */
   const highlights = async (): Promise<number> => {

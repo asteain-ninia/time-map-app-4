@@ -183,6 +183,12 @@ export type TimeChangeGate = (
   andThen?: () => void,
 ) => boolean;
 
+/**
+ * 道具の持ち替えの前に、打ちかけの下書きを聞く関門。真を返すと `proceed` を預かる（［捨てる］で呼び、［続ける］
+ * では呼ばない）。聞くまでもなければ偽。
+ */
+export type DraftGate = (proceed: () => void) => boolean;
+
 export interface SessionStoreState<S> {
   // -- domain state reference (the bridge slot; NOT a copy of the truth) ------
   /**
@@ -459,6 +465,14 @@ export interface SessionStoreActions<S> {
    * 戻り値は取り外す関数。
    */
   addTimeChangeGate(gate: TimeChangeGate): () => void;
+  /**
+   * 「別の地物を選んで、道具を替える」のように、道具の持ち替えと一緒にほかの状態も動かす処理を通す（B386）。
+   * 聞く価値のある下書きがあれば［捨てる］と答えられてから、無ければその場で走る。先に動かして戻す形では、
+   * 選択まで戻しきれない。
+   */
+  runAfterDraftSettled(proceed: () => void): void;
+  /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
+  addDraftGate(gate: DraftGate): () => void;
   /** 読み込みの始まりと終わりを知らせる（持ち主は `FileOpsController`）。 */
   setDocumentLoadActive(active: boolean): void;
   /**
@@ -1055,6 +1069,8 @@ export function createSessionStore<S>(
   const calendar = options.calendar ?? getCalendar('gregorian');
   // 時刻の変更を差し止める関門（`addTimeChangeGate`。B112）。
   const timeChangeGates = new Set<TimeChangeGate>();
+  // 道具の持ち替えの前に下書きを聞く関門（`addDraftGate`。B386）。
+  const draftGates = new Set<DraftGate>();
   // 読み込みの間に書類を変える操作を断ったことを聞く口（`addLoadRefusalListener`。B120）。
   const loadRefusalListeners = new Set<() => void>();
   // `setCurrentTime` が関門を通したあとの書き込み中（出口でもう一度知らせない）。
@@ -1735,6 +1751,20 @@ export function createSessionStore<S>(
       timeChangeGates.add(gate);
       return () => {
         timeChangeGates.delete(gate);
+      };
+    },
+
+    runAfterDraftSettled(proceed) {
+      for (const gate of draftGates) {
+        if (gate(proceed)) return;
+      }
+      proceed();
+    },
+
+    addDraftGate(gate) {
+      draftGates.add(gate);
+      return () => {
+        draftGates.delete(gate);
       };
     },
 
