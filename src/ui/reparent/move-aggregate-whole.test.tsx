@@ -16,16 +16,18 @@ import { buildAffiliationProposalForTargets } from '../../domain/affiliation/pro
 import { createBasicAttributes, createColorInfo, withName } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
-import { createAggregateFeature, createLeafFeature, isDirectDomainLeaf, isTopLevelByUser, withAttributes, type Feature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, isDirectDomainLeaf, isTopLevelByUser, withAggregateChildIds, withAttributes, type Feature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { propertyInherit } from '../../domain/merge/decision';
+import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../../domain/merge/index';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
-import { createLiveAffiliationBinding, createLiveEditBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveEditBinding, createLiveMergeBinding, type DomainRoot } from '../consistency-binding';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 const calendar = getCalendar('gregorian');
@@ -352,6 +354,60 @@ describe('行き先が 1 枚の面で、国の土地を含んでいるとき', (
     expect(rows(s, 1500, 'A', 'E', 'E 直轄領')).toEqual(['A＊→E', 'E 直轄領（直）→E', 'E＊→最上位'].sort());
     expect(rows(s, 3500, 'A', '新E', '新E 直轄領')).toEqual(['A＊→新E', '新E 直轄領（直）→新E', '新E＊→最上位'].sort());
     expect(issues(s)).toEqual([]);
+  });
+});
+
+describe('国が後の年に別の地物の下へ入る記録があり、その前の年に両方を合体する', () => {
+  /** A と `other` を合体する（名前などは A から、最上位に置く）。 */
+  const mergeWithA = (before: DomainProject, other: string, year: number): { readonly state: DomainRoot; readonly resultId: string } => {
+    const t = Y(year);
+    let n = 0;
+    const ids = {
+      nextFeatureId: () => fid(`m-${String((n += 1))}`),
+      nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
+      nextRingId: () => asRingId(`mr-${String((n += 1))}`),
+    };
+    const built = buildMergeProposal({
+      features: featuresAt(before, t),
+      vertices: verticesAt(before, t),
+      targetIds: [fid('A'), fid(other)],
+      parentDecision: parentNone,
+      propertyDecision: propertyInherit(fid('A')),
+      ids,
+    });
+    if (built.status !== MERGE_STATUS.Proposal) throw new Error('合体の提案が断られた');
+    const result = createLiveMergeBinding({ getRoot: () => before, ...ids }).startProcess(toMergeEditProposal(built.proposal, t));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`合体が確定しない: ${result.status}`);
+    return { state: result.state, resultId: String(built.proposal.resultFeatureId) };
+  };
+
+  it('末端地物と合体すると、残った末端地物の後の年の下位領域の一覧から、消えた国が外れる', () => {
+    // 1500 年から A は W の下（W はその年から集約地物）。
+    const { state, resultId } = mergeWithA(move(S0, ['A'], parentExisting(fid('W')), 1500), 'W', 1000);
+    expect(issues(state)).toEqual([]);
+    const later = state.histories.find((h) => h.featureId === fid('W'))!.series.entries.at(-1)!;
+    const w = later.anchor.snapshot.features.find((f) => f.id === fid('W'))!;
+    expect(String(w.parentId)).toBe(resultId);
+    expect(w.kind === 'aggregate' ? w.childIds.map(String) : null).not.toContain('A');
+  });
+
+  it('国と合体すると、後の年に A だけを抱えて戻るはずだった国は戻らない', () => {
+    // E は 1200 年まで（下位領域 Z・「E 直轄領」も）で、1500 年に A を抱えて戻る。
+    const e = featuresAt(S1, Y(0)).find((f) => f.id === fid('E'))!;
+    let before: DomainProject = S1;
+    for (const id of ['E', 'Z', idNamed(S1, 'E 直轄領', 0)]) before = ended(before, id, 1200);
+    const own = before.histories.find((h) => h.featureId === fid('E'))!;
+    const back = e.kind === 'aggregate' ? withAggregateChildIds(e, []) : e;
+    before = withHistory(before, {
+      ...own,
+      series: { entries: [...own.series.entries, ...historyOf([[1500, back]]).series.entries] },
+    });
+    before = move(before, ['A'], parentExisting(fid('E')), 1500);
+    expect(rows(before, 1600, 'A', 'E')).toEqual(['A＊→E', 'E＊→最上位'].sort());
+    expect(issues(before)).toEqual([]);
+    const { state } = mergeWithA(before, 'E', 1000);
+    expect(issues(state)).toEqual([]);
+    expect(anchorsOf(state, 'E')).toEqual([0]);
   });
 });
 

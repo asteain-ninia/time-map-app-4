@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest';
 
 import { changeStart, createAnchorEntry, deleteAnchor, resolveAt, setEnd, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
+import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { editFeatureInterval, endRunAt, insideAny, type TimeInterval } from '../affiliation/interval-edit';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes } from '../attributes';
@@ -38,6 +39,7 @@ import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
 import { MERGE_LATER_ANCHORS, propertyInherit, type MergeLaterAnchors } from './decision';
+import { MergeParentCycleError } from './parent-cycle-refusal';
 import { planMergeTargetFates } from './later-anchors';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal, type MergeProposal } from './proposal';
 
@@ -319,7 +321,7 @@ const hierarchyIssues = (root: DomainProject): string[] => [
   ...recordsLeftWithoutExistence(root.histories, CAL).map((r) => `${r.detail}:${r.featureId}@${String(r.year)}`),
 ];
 
-/** 種から 1 例を作って合体し、決まりから外れた所を返す（例が作れない・合体の前の記録が検査を通らないなら null）。 */
+/** 種から 1 例を作って合体し、決まりから外れた所を返す（例が作れない・合体の前の記録が検査を通らない・確定が断るなら null）。 */
 function violationsOf(seed: number): readonly string[] | null {
   const r = rng(seed);
   let before = buildWorld(r);
@@ -337,7 +339,15 @@ function violationsOf(seed: number): readonly string[] | null {
   }
 
   const at = plan.year;
-  const after = applyMergeProposal(before, toMergeEditProposal(plan.proposal, y(at)), CAL);
+  let after: DomainProject;
+  try {
+    after = applyMergeProposal(before, toMergeEditProposal(plan.proposal, y(at)), CAL);
+  } catch (error) {
+    // 置き場の上位領域が後の年に結果地物の下へ入る形（B217）と、後の年の置き場の形から直轄領を作れない形（B249）は、
+    // 確定が断る（`merge-parent-cycle.test.tsx`・`merge-leaf-parent.test.tsx` が見る）。
+    if (error instanceof MergeParentCycleError || error instanceof AffiliationDirectDomainError) return null;
+    throw error;
+  }
   const deleted = new Set(plan.proposal.deletedIds.map(String));
   const targets = new Set(plan.proposal.targetIds.map(String));
   const resultId = String(plan.proposal.resultFeatureId);

@@ -104,6 +104,7 @@ import {
   intersectIntervals,
   mergeIntervals,
   repointParentWithin,
+  subtractIntervals,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
   type TimeInterval,
 } from '../affiliation/interval-edit';
@@ -1830,7 +1831,6 @@ export function applyMergeProposal(
   //   上位領域の記録の範囲（手順 2 が書き換えた範囲。区間を切る前の記録から取る）を合わせたもの。範囲の中で後の記録
   //   から戻る年には載せ直す。
   // ほかの子は書かれたまま残す（全部の子を揃えると、確定と関係の無い前からの食い違いまで書き換える）。
-  const targetSet = new Set<FeatureId>(snapshot.targetIds);
   const resynced = new Set<FeatureId>();
   const createdAggregates = new Set<FeatureId>();
   for (const createdId of snapshot.createdIds) {
@@ -1843,16 +1843,16 @@ export function applyMergeProposal(
   }
   const partial = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
   // 結合で消える地物は、結合の後も居る年（時間的飛び地を挟んで戻る錨・再び現れる錨。計画の `returning`）だけ、ほかの
-  // 上位領域と同じに揃える（居なくなる年の記録は手順 1 で切ってある）。結合の後も続く結ぶ対象（混在の結合の末端）は
-  // 下位領域を持たないので揃えない。
+  // 上位領域と同じに揃える（居なくなる年の記録は手順 1 で切ってある）。結合の後も続く結ぶ対象（混在の結合の末端）は、
+  // 後の年に集約地物になって、結合で消える地物を下位領域に持つことがあるので、ほかの上位領域と同じに揃える。
   const remainingOf = new Map<FeatureId, readonly TimeInterval[]>(
     later.fates.map((fate) => [fate.featureId, later.returning.get(fate.featureId) ?? []]),
   );
   const syncChild = (parentId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
     if (resynced.has(parentId)) return;
     let range = within;
-    if (targetSet.has(parentId)) {
-      const remaining = remainingOf.get(parentId) ?? [];
+    const remaining = remainingOf.get(parentId);
+    if (remaining !== undefined) {
       range = within === null ? remaining : intersectIntervals(within, remaining, calendar);
       if (range.length === 0) return;
     }
@@ -1891,22 +1891,36 @@ export function applyMergeProposal(
   // こともある（消える地物が途中の年だけ末端地物に戻り、後の年にまた下位領域を得る形）。その間は、存続期間の編集と
   // 同じ 1 本（`editFeatureInterval`。下位領域が居ない間だけ居なくなる上位領域も一緒に切る）で居なくし、下位領域が
   // 加わる年に戻す（所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」と同じ向き）。
+  const cutChildlessYears = (featureId: FeatureId, gaps: readonly TimeInterval[]): void => {
+    if (gaps.length === 0) return;
+    const cut = editFeatureInterval(
+      histories,
+      featureId,
+      (series) => ({ ok: true, series: cutSeries(series, featureId, gaps, calendar) }),
+      calendar,
+    );
+    if (!cut.ok) {
+      throw new Error(`U44: could not cut the childless years after the merge: ${idToString(featureId)}`);
+    }
+    histories = cut.histories;
+  };
   if (createdAggregates.size > 0) {
     histories = endEmptiedTails(histories, createdAggregates, calendar, root.histories, createdSet).histories;
     for (const createdId of createdAggregates) {
-      const gaps = emptyAggregateIntervals(histories, createdId, calendar);
-      if (gaps.length === 0) continue;
-      const cut = editFeatureInterval(
-        histories,
-        createdId,
-        (series) => ({ ok: true, series: cutSeries(series, createdId, gaps, calendar) }),
-        calendar,
-      );
-      if (!cut.ok) {
-        throw new Error(`U44: could not cut the childless years of the merge result: ${idToString(createdId)}`);
-      }
-      histories = cut.histories;
+      cutChildlessYears(createdId, emptyAggregateIntervals(histories, createdId, calendar));
     }
+  }
+  // 結合で消える地物が後の年に戻るはずでも、その年の下位領域が、一緒に結合して居なくなった地物だけだったなら戻らない
+  // （国 R に、後の年に国 N が加わる記録があり、その前の年に R と N を結合した形）。結合の前から下位領域の居ない年には
+  // 触らない。
+  for (const [featureId, returning] of later.returning) {
+    if (returning.length === 0) continue;
+    const emptied = subtractIntervals(
+      emptyAggregateIntervals(histories, featureId, calendar),
+      emptyAggregateIntervals(root.histories, featureId, calendar),
+      calendar,
+    );
+    cutChildlessYears(featureId, intersectIntervals(emptied, returning, calendar));
   }
 
   // 7b'. **末端地物どうしの結合で、結果地物が後の年に下位領域を得るなら、その年から集約地物 ＋ 直轄領に作り替える**
