@@ -166,8 +166,8 @@ class Session {
     if (f?.kind !== 'leaf') throw new Error(`${id} は ${JSON.stringify(year)} に面情報として居ない`);
     return f;
   }
-  /** 刃物: `year` 年に `owner` を `line` で分ける（最初の片を継ぐ）。 */
-  split(year: When, owner: string, line: readonly WorldCoordinate[]): void {
+  /** 刃物: `year` 年に `owner` を `line` で分ける（既定では最初の片を継ぐ）。 */
+  split(year: When, owner: string, line: readonly WorldCoordinate[], inheritanceIndex = 0): void {
     const t = Y(year);
     const target = this.leafAt(year, owner);
     const result = executeSplit(target, verticesAt(this.root, t), createOpenKnifeLine([...line]));
@@ -176,7 +176,7 @@ class Session {
       target,
       store: verticesAt(this.root, t).byId,
       result,
-      choice: createInheritanceChoiceAt(0),
+      choice: createInheritanceChoiceAt(inheritanceIndex),
       nonInherited: { attributes: createBasicAttributes('片', 0, 9999), color: COLOR },
       ids: {
         nextFeatureId: () => asFeatureId(`k-${String((this.n += 1))}`),
@@ -1194,6 +1194,88 @@ describe('B368 S6 — 角の付け替え: 分けた年より後に角へ寄っ�
       expect(vertexOf(s, 3000, 'K', scene)).toBeDefined();
       expect(s.reloadIssues()).toEqual([]);
     });
+  }
+
+  const CARVES = [
+    ['分割', (s: Session) => s.split(2000, 'T', [c(-2, 10), c(22, 10)], 1)],
+    ['穴あけ', (s: Session) => s.drill(2000, 'T', [c(20, 1), c(14, 8), c(10, 3)])],
+  ] as const;
+  const beforeResnap = (x1: number, x2: number): Session => {
+    const s = new Session([]);
+    s.add(0, box('T', 0, 20, 0, 20));
+    s.add(0, box('H', 20, 40, 0, 20));
+    s.add(0, face('X', [['x', 20, -2], ['x1', x1, -10], ['x2', x2, -10]]));
+    s.move(1500, 'T', 'g20_0', c(20, 1));
+    s.move(3000, 'T', 'g20_0', c(20, 2));
+    s.snap(1000, 'T', 'g20_0', 'x');
+    return s;
+  };
+  const addN = (s: Session, west = 24, east = 28): void =>
+    s.add(500, face('N', [['g20_0', 20, 0], ['n1', west, -12], ['n2', east, -12]]), 'N');
+  const resnapX = (s: Session): void => s.snap(2500, 'X', 'x', s.idAt(2500, 'H', 20, 1)!);
+  const expectSharedCorner = (s: Session, staysOnNewPiece: boolean): void => {
+    expect(s.idAt(500, 'N', 20, 0)).toBe('g20_0');
+    for (const year of [1100, 1500, 2000]) {
+      expect(s.idAt(year, 'X', 20, -2), `${String(year)} 年の X`).toBe('x');
+      expect(s.idAt(year, 'N', 20, -2), `${String(year)} 年の N`).toBe('x');
+    }
+    const corner = s.idAt(2500, 'X', 20, 1);
+    expect(corner).toBeDefined();
+    expect(s.idAt(2500, 'N', 20, 1)).toBe(corner);
+    expect(s.idAt(3000, 'H', 20, 2)).toBe('g20_0');
+    if (staysOnNewPiece) {
+      expect(s.idAt(3000, 'X', 20, 1)).toBe(corner);
+      expect(s.idAt(3000, 'N', 20, 1)).toBe(corner);
+      expect(s.idAt(3000, 'N', 20, 2)).toBeUndefined();
+    } else {
+      expect(s.idAt(3000, 'X', 20, 2)).toBe('g20_0');
+      expect(s.idAt(3000, 'N', 20, 2)).toBe('g20_0');
+    }
+    expect(s.reloadIssues()).toEqual([]);
+  };
+
+  it('前に使った頂点の名が残っても、2500 年に改めて吸着した側から離れない', () => {
+    const s = beforeResnap(15, 18);
+    CARVES[0][1](s);
+    resnapX(s);
+    expect(s.reloadIssues()).toEqual([]);
+    addN(s, 22, 25);
+    expectSharedCorner(s, true);
+  });
+
+  it('2500 年に書いた吸着が、前の年の分割と穴あけで二度付け替わっても同じ側をたどる', () => {
+    const s = beforeResnap(21, 22);
+    resnapX(s);
+    CARVES[0][1](s);
+    const piece = s.root.histories.find((h) => h.featureId.startsWith('k-'))!.featureId;
+    s.drill(2300, piece, [c(20, 1), c(17, 3), c(15, 4)]);
+    const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(s.root))) as unknown);
+    if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`読み込めない: ${JSON.stringify(parsed)}`);
+    s.root = manifestToProject(parsed.manifest);
+    addN(s);
+    expectSharedCorner(s, false);
+  });
+
+  const weldX = (s: Session): void => {
+    s.move(2300, 'X', 'x', c(20, 1));
+    expect(s.idAt(2500, 'X', 20, 1)).toBe('x');
+    const target = s.idAt(2500, 'H', 20, 1);
+    expect(target).toBeDefined();
+    s.move(2500, 'X', 'x2', c(34, 4), (a, b) => (a === asFeatureId('X') ? b : a));
+    expect(s.idAt(2500, 'X', 20, 1)).toBe(target);
+  };
+  for (const [label, carve] of CARVES) {
+    for (const [method, resnap] of [['頂点の道具', resnapX], ['競合解決', weldX]] as const) {
+      const names = { carve: label, k: 'X の吸着し直し', q: 'N の追加' };
+      const cases = ORDERS.map((order) => [order.map((step) => names[step]).join(' → '), order] as const);
+      it.each(cases)(`${method}で %s の順でも、N は X が吸着し直した側に付いて行く`, (_name, order) => {
+        // X を東側へ描くと、先に元の角へ吸着してから分けても、3000 年の X は新しい片に削られない。
+        const s = beforeResnap(21, 22);
+        const steps = { carve, k: resnap, q: addN };
+        for (const step of order) steps[step](s);
+        expectSharedCorner(s, order.indexOf('carve') < order.indexOf('k'));
+      });
+    }
   }
 });
 

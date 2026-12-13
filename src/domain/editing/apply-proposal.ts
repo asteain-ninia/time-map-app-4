@@ -3128,7 +3128,7 @@ function finishSnap(
  * **付け替えは、d が e と同じ点にある全部の年の歴史の錨へ入れ、歴史の錨は増やさない**（B368 の S6。
  * {@link renameVertexAtSamePoint}。d の座標が違う年の錨は飛ばす）。前の年の d と e も 1 つの共有頂点になる。書き置きの
  * 頂点の名前も年ごとに揃える（`renameInSnapMarks`）。ただし、e が分割・穴あけの作り直した角で、後の年に元の地物の側の角
- * だけが動く（書き置きの印 `trackedBefore`）なら、分けた年から後の付け替えは前の年へ入れない。前の年の d も e にすると、
+ * だけが動く（書き置きの `trackedBefore` に年がある）なら、分けた年から後の付け替えは前の年へ入れない。前の年の d も e にすると、
  * 前の年に d へ吸着した地物が、動かない側（d と一緒に残る）と動く側のどちらの角へ吸着したのか読めなくなる。このときと、部品が書かなかったとき（T だけの付け替えで歴史の錨が増えない・
  * 前の年へ付け替えられない）は、「頂点」の道具の吸着と同じ書き方にする（{@link repointAsSnap}。T に錨を立て、T より後ろの
  * 錨へは、d を持たない錨は飛ばし、d の座標が e と違う錨・付け替えると輪が潰れる錨で止めて持ち込む）。
@@ -3161,6 +3161,7 @@ export function applyWeldSnap(
     (m) =>
       m.from === pair.target &&
       m.trackedBefore !== undefined &&
+      m.trackedBefore !== null &&
       compareTime(m.at, anchorTime, calendar) > 0 &&
       compareTime(anchorTime, m.trackedBefore, calendar) >= 0,
   );

@@ -436,15 +436,15 @@ export const featureHistorySchema = z
   });
 
 /**
- * 吸着の書き置き（B213。`domain/snap-mark.ts`）: `at` の年に、頂点 `from` を頂点 `to` へ吸着した。後追いが
- * 読む（記録の形から吸着し直しを推し量らない）。
+ * 吸着の書き置き（B213。`domain/snap-mark.ts`）: `at` の年に、頂点 `from` が頂点 `to` へ付け替わった。
+ * `trackedBefore` の省略は吸着、`null` は同じ角の呼び名の変更、年は元の地物の側にだけ当てる条件。
  */
 export const snapMarkSchema = z
   .object({
     at: timePointSchema,
     from: idSchema,
     to: idSchema,
-    trackedBefore: timePointSchema.optional(),
+    trackedBefore: timePointSchema.nullable().optional(),
   })
   .strict()
   .refine((m) => m.from !== m.to, { message: 'snap mark points a vertex to itself' });
