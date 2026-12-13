@@ -5,11 +5,14 @@
 // 辺の途中に乗る（T 字）。後でもう片方のその頂点を動かすと、削除した側は付いて来ず、隙間ができた。一直線上の途中の
 // 頂点は形を作っていないので、全部の面情報から消しても、どの面情報の形も変わらない。
 //
-// 消す範囲は辺に頂点を足す確定（`apply-proposal.ts` の `applyEdgeInsertToHistories`）と対になる形にする:
-//   - 削除の年 T に効いている記録（無ければ T に錨を立てる）と、T より後ろの錨の全部を、古い順に見る。選んだ面情報の
-//     後ろの錨も含む（頂点の削除そのものは T の錨しか書き換えない。後ろの錨に頂点が残ると、隣から消した年に T 字になる）。
-//   - 錨ごとに、その頂点を引く面情報の輪の **全部** で頂点が両隣と一直線に並ぶときだけ消す。どれか 1 つの輪で角なら、
-//     その錨は触らない（後の年に頂点が動いて角になった錨）。
+// 消し方は 2 通りで、先の 1 つが断ったときだけ後の 1 つにする。
+//   1. **歴史の錨を増やさずに、前の年からも後の年からも消す**（{@link releaseSharedCollinearVertices}。B368）。形を変えない
+//      書き換えの部品（`shape-neutral-vertex.ts` の `dropCollinearVertex`）で、既にある錨のうち頂点が一直線に乗るものから
+//      落とす。選んだ面情報にも、隣の面情報にも、削除の年 T の錨を立てない。頂点が角になっている年・動いた後の年に効く錨には
+//      残す（片方だけから消すと、その年に T 字になる）。
+//   2. **T に錨を立てて、T から先だけ消す**（{@link dropSharedCollinearVertices}）。T に効いている錨の効く年の途中に、その
+//      頂点を角に使う記録が重なる形（前の年に 3 つ以上の面情報が集まる点だった）や、前の年から消すと新しい重なり・T 字が
+//      できる形では、錨を増やさずには T から消せない。
 //
 // 消すのは面情報からだけ（線情報と面情報が頂点を共有する仕組みは外すと決まった。所有者の決定 2026-11-23）。
 // どの頂点を消すかは、削除の前の T の断面で決める（{@link planSharedCollinearDelete}）。3 つ以上の面情報が集まる点
@@ -17,7 +20,7 @@
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { FEATURE_KIND, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -27,6 +30,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type VertexStore } from '../vertex';
+import { dropCollinearVertex } from './shape-neutral-vertex';
 
 /** 輪の中の頂点 `v` の出どころ: 引いていない・全部の出どころで両隣と一直線・どこかで角。 */
 type RingRole = 'absent' | 'mid' | 'corner';
@@ -121,6 +125,54 @@ export function planSharedCollinearDelete(
   return out;
 }
 
+/** {@link releaseSharedCollinearVertices} の結果。 */
+export interface SharedCollinearRelease {
+  readonly histories: readonly FeatureHistory[];
+  /** 歴史の錨を増やさずに、年 `at` の全部の面情報から消した頂点。 */
+  readonly released: readonly VertexId[];
+  /** 残りの頂点（角・共有していない頂点・{@link blocked}）。渡された順。 */
+  readonly rest: readonly VertexId[];
+  /** 残りのうち、共有している一直線上の途中の頂点（歴史の錨を増やさずには消せないもの）。 */
+  readonly blocked: readonly VertexId[];
+}
+
+/**
+ * 地物 `ownerId` から `vertexIds`（削除した順）を年 `at` に削除するとき、共有している一直線上の途中の頂点
+ * （{@link planSharedCollinearDelete}）を、歴史の錨を増やさずに、その頂点が一直線に乗る前の年・後の年の歴史の錨からも
+ * 消す（B368 の段 S5。このモジュールの頭の注記の 1）。どの面情報の形も変わらないので、選んだ面情報にも `at` の錨は要らない。
+ * 頂点ごとに決め、`at` の記録のどれかに残る頂点は、その頂点を全く消さずに `rest` へ入れる（書き方は確定が選ぶ）。
+ * 確定（`applyEditProposal`）と、消す前の予告（`ui/vertex-delete.ts`）が同じこの 1 本を読む。純粋。
+ */
+export function releaseSharedCollinearVertices(
+  histories: readonly FeatureHistory[],
+  ownerId: FeatureId,
+  vertexIds: readonly VertexId[],
+  at: TimePoint,
+  calendar: Calendar,
+): SharedCollinearRelease {
+  let current = histories;
+  const released = new Set<VertexId>();
+  const blocked: VertexId[] = [];
+  for (const v of planSharedCollinearDelete(histories, ownerId, vertexIds, at, calendar)) {
+    const next = dropCollinearVertex(current, v, at, calendar);
+    if (next === current || citedInRecordsAt(next, v, at, calendar)) {
+      blocked.push(v);
+      continue;
+    }
+    current = next;
+    released.add(v);
+  }
+  return { histories: current, released: [...released], rest: vertexIds.filter((v) => !released.has(v)), blocked };
+}
+
+/** 年 `at` に効いている記録（存在しない地物の記録も含む）のどれかが、頂点 `v` を引くか。 */
+function citedInRecordsAt(histories: readonly FeatureHistory[], v: VertexId, at: TimePoint, calendar: Calendar): boolean {
+  return histories.some((h) => {
+    const r = resolveAt(h.series, at, calendar);
+    return r.kind === 'present' && r.entry.anchor.snapshot.features.some((f) => referencedVertexIds(f).includes(v));
+  });
+}
+
 /** 写し `snapshot` から、共有している一直線上の途中の頂点 `vertexIds` を順に外す。変わらなければ null。 */
 function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId[]): AnchorSnapshot | null {
   let features: readonly Feature[] = snapshot.features;
@@ -167,8 +219,8 @@ function sharedMidAt(before: readonly FeatureHistory[], v: VertexId, at: TimePoi
 /**
  * 共有している一直線上の途中の頂点 `vertexIds`（{@link planSharedCollinearDelete}）を、確定の後の記録 `histories` の、年 `at`
  * に効いている記録（無ければ `at` に錨を立てる。`makeAnchor` は錨の作り方）と、`at` より後ろの錨から外す（このモジュールの
- * 頭の注記）。後ろの錨は、削除の前の記録 `before` のその錨の始まりの断面でも共有する一直線上の途中の頂点のときだけ外す
- * （後の年に別の面情報がその点を角にしていれば、どの面情報からも外さない）。変わらない系列は同じ値を返す。純粋。
+ * 頭の注記の 2。歴史の錨を増やさずに消せる頂点は、先に {@link releaseSharedCollinearVertices} が消している）。
+ * 後ろの錨は、削除の前の記録 `before` のその錨の始まりの断面でも共有する一直線上の途中の頂点のときだけ外す（後の年に別の面情報がその点を角にしていれば、どの面情報からも外さない）。変わらない系列は同じ値を返す。純粋。
  */
 export function dropSharedCollinearVertices(
   before: readonly FeatureHistory[],

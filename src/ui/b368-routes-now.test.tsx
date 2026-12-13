@@ -5,7 +5,7 @@
 // 経路 1・2（分割・穴あけの切り口）は S2 で部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せたので、
 // 「増えない」の期待を持つ。**ほかの経路で固定するのは今の作り（ほかの面情報に歴史の錨が 1 本増える）**で、所有者の
 // 答え（2026-12-11: 増やさない）とは違う。S3 以降の段で経路を部品へ寄せるたびに、その経路の題の期待を「増えない」へ
-// 書き換える。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
+// 書き換える（題に「S3 で寄せた」などと書く）。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
 //
 // 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsFor`）を通す。
 //
@@ -55,10 +55,12 @@ import {
   createLiveDrillBinding,
   createLiveKnifeBinding,
   createLiveShapeEditBinding,
+  createVertexDeleteBinding,
   type DomainRoot,
 } from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { buildVertexDeletePlan } from './vertex-delete';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -236,6 +238,15 @@ class Session {
       }),
     );
     return String(added.id);
+  }
+  /** 頂点の削除: `year` 年に `owner` の頂点を 1 つ削除する。 */
+  deleteVertex(year: number, owner: string, vertex: string): void {
+    const plan = buildVertexDeletePlan(
+      { getRoot: () => this.root, getTime: () => Y(year) },
+      { ownerFeatureId: asFeatureId(owner), vertexIds: new Set([asVertexId(vertex)]) },
+    );
+    if (plan === null || plan.kind === 'refused') throw new Error(`削除できない: ${JSON.stringify(plan)}`);
+    this.commit(createVertexDeleteBinding(this.access), createEditProposal(plan.featureId, Y(year), plan.snapshot));
   }
   /** 地物 `id` の歴史の錨の始まりの年。 */
   starts(id: string): number[] {
@@ -725,7 +736,21 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.seams()).toEqual([]);
   });
 
-  it.todo('経路 8 頂点の削除（問 22）: 2000 年に A と B が共有する境の途中の一直線の頂点を A から削除すると、B の錨は [0] → [0, 2000]（書き手は fix-1211-direct-domain の枝にだけある）');
+  it('経路 8 頂点の削除（S5 で寄せた）: 2000 年に E と B が共有する境の途中の一直線の頂点を E から削除すると、E の錨も B の錨も [0] のまま。1000 年にもその頂点は無い', () => {
+    const E = face('E', [['e0', 0, 0], ['a', 10, 0], ['m', 10, 5], ['b', 10, 10], ['e3', 0, 10]]);
+    const B = face('B', [['a', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['b', 10, 10], ['m', 10, 5]]);
+    const s = new Session([history([[0, E]]), history([[0, B]])]);
+    s.deleteVertex(2000, 'E', 'm');
+    expect(s.starts('E')).toEqual([0]);
+    expect(s.starts('B')).toEqual([0]);
+    for (const year of [1000, 2000, 3000]) {
+      expect(s.idAt(year, 'E', 10, 5)).toBeUndefined();
+      expect(s.idAt(year, 'B', 10, 5)).toBeUndefined();
+    }
+    expect(s.seams()).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
 
   it('経路 9 「頂点」の道具で共有辺に頂点を足す: 2000 年に E の辺 (10,0)–(10,10) の途中 (10,5) に足すと、B の錨は [0] → [0, 2000]', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
