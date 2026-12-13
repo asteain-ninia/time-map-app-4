@@ -854,6 +854,45 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
     expect(anchorYears(remove(withEntries(entry(1000, p.feature, 1100), entry(1200, renamed), entry(1300, p.feature))), 'P')).toEqual([1000, 1300]);
   });
 
+  describe('前の年に同じ所属変更を重ねたとき（B370）', () => {
+    /** 地物 `id` の記録の中身（歴史の錨の id と輪の id を除く）。 */
+    const contentOfOne = (root: DomainRoot, id: string | FeatureId): unknown =>
+      contentOf({ ...root, histories: root.histories.filter((h) => h.featureId === fid(String(id))) });
+
+    it('行き先と直轄領は、最初からその年に移した記録と同じになる', () => {
+      const start = tiles(['A', 'B', 'C']);
+      const twice = reparent(reparent(start, 'A', 'B', 1500), 'A', 'B', 1000);
+      const once = reparent(start, 'A', 'B', 1000);
+      const dd = directDomainOf(twice, 'B', 1000);
+      expect(anchorYears(twice, 'B')).toEqual([0, 1000]);
+      expect(anchorYears(twice, dd)).toEqual([1000]);
+      expect(directDomainOf(once, 'B', 1000)).toBe(dd);
+      expect(contentOfOne(twice, 'B')).toEqual(contentOfOne(once, 'B'));
+      expect(contentOfOne(twice, dd)).toEqual(contentOfOne(once, dd));
+      expect(complaints(twice)).toEqual([]);
+    });
+
+    it('国ごと移しても同じで、国とその直轄領・州の歴史の錨は増減しない', () => {
+      const start = addPoly(country(true), 'C', square(10, 10, 10), 1100, 'P');
+      const own = directDomainOf(start, 'P', 1100);
+      const later = reparent(start, 'P', 'Q', 1500);
+      const twice = reparent(later, 'P', 'Q', 1300);
+      const dd = directDomainOf(twice, 'Q', 1300);
+      expect(anchorYears(twice, 'Q')).toEqual([1000, 1300]);
+      expect(anchorYears(twice, dd)).toEqual([1300]);
+      expect(lookAt(twice, 'Q', 1600)).toEqual({ kind: FEATURE_KIND.Aggregate, directDomains: [String(dd)], children: ['P'] });
+      for (const id of ['C', own]) expect(anchorsOf(twice, id)).toEqual(anchorsOf(start, id));
+      expect(complaints(twice)).toEqual([]);
+    });
+
+    it('移していない地物と、行き先の影響を受けていない年の、前から同じ中身だった歴史の錨は残る', () => {
+      const start = createAnchorHere(createAnchorHere(tiles(['A', 'B', 'C']), 'B', 500), 'C', 1200);
+      const twice = reparent(reparent(start, 'A', 'B', 1500), 'A', 'B', 1000);
+      expect(anchorYears(twice, 'B')).toEqual([0, 500, 1000]);
+      expect(anchorsOf(twice, 'C')).toEqual(anchorsOf(start, 'C'));
+    });
+  });
+
   it('編集が割った片はまとめ、編集の前から同じ中身だった錨は残す（前の錨の終わりは、割る前の終わりに戻る）', () => {
     const root = createAnchorHere(country(), 'P', 1200);
     const before = root.histories[0]!.series;
