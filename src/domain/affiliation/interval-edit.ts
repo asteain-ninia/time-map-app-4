@@ -929,11 +929,6 @@ export type FeatureIntervalEditResult =
       readonly ok: true;
       readonly histories: readonly FeatureHistory[];
       /**
-       * 作り替え（Q2-12a）の後に、作り替えた区間の同じ中身の歴史の錨をまとめる前の記録。編集の前と同じなら、まとめた
-       * 結果も画面の上では同じなので、呼び手は「記録が変わらない」と同じに断る（進め役の仮決定 2026-12-11）。
-       */
-      readonly beforeMerge: readonly FeatureHistory[];
-      /**
        * 土地の受け渡し（国へ返す・直轄領から引く。Q2-12b）と作り替え（Q2-12a）が記録を書き換えた地物。編集した地物の上位領域と
        * その直轄領で、作られた・消えた直轄領も入る。下位領域の一覧を揃えただけの上位領域は入らない。
        */
@@ -1379,7 +1374,6 @@ export function editFeatureInterval(
   return {
     ok: true,
     histories: leafParents.histories,
-    beforeMerge: leafParents.beforeMerge,
     landRewritten: replacedHistoryIds(settled, leafParents.histories),
     promoted: first.value.promoted,
     lost: first.value.lost,
