@@ -1,0 +1,154 @@
+// 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルを落とす・右の欄の編集）が割り込んだときの
+// 画面の状態。App の配線そのもの（どのダイアログを誰が閉じるか・どの道具を構え直すか）を見るので、App を丸ごと描く。
+
+import { act, cleanup, fireEvent } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { StoreApi } from 'zustand/vanilla';
+
+import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
+import type { DomainProject } from '../domain/persistence/index';
+import { getCalendar } from '../domain/time/calendar';
+import { buildEmptyProject } from './file-ops/save-context';
+import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { APP_STRINGS } from './shell/strings';
+import { EDIT_MODE } from './state/session';
+import type { SessionStore } from './state/store';
+
+const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
+vi.mock('./state/store', async (importActual) => {
+  const actual = await importActual<typeof import('./state/store')>();
+  return {
+    ...actual,
+    createSessionStore: (options: never) => {
+      const store: unknown = actual.createSessionStore(options);
+      captured.stores.push(store);
+      return store;
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const CAL = getCalendar('gregorian');
+const mount = (project: DomainProject): Promise<AppBench> =>
+  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+
+/**
+ * 隣り合う エー（1200 年に「エー改」へ改名）・ビー、1100〜1400 年だけの ジー、ずっと離れた シー（1500 年まで）、
+ * 下位領域 2 つを束ねる ピー。
+ */
+function quietWorld(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
+  const c = leafTile('c', 60, 0, 10, 10);
+  const g = leafTile('g', 40, 30, 10, 10);
+  const e = leafTile('e', 0, 30, 10, 10, 'p');
+  const f = leafTile('f', 10, 30, 10, 10, 'p', [e]);
+  return {
+    ...buildEmptyProject(),
+    histories: eachInOwnSeries(
+      [
+        history('a', [
+          { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
+          { year: 1200, features: [withName(a.feature, 'エー改')], vertices: a.vertices },
+        ]),
+        history('b', [{ year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
+        history('c', [{ year: 1000, end: 1500, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
+        history('g', [{ year: 1100, end: 1400, features: [withName(g.feature, 'ジー')], vertices: g.vertices }]),
+        history('p', [
+          {
+            year: 1000,
+            features: [
+              withName(aggregate('p', ['e', 'f']), 'ピー'),
+              withName(e.feature, 'イー'),
+              withName(f.feature, 'エフ'),
+            ],
+            vertices: [...e.vertices, ...f.vertices],
+          },
+        ]),
+      ],
+      CAL,
+    ),
+  };
+}
+
+/** ビーは 1200 年に終わり、シーが 1300 年からその跡へ広がる。ビーの土地が 1300 年まで続くと重なる。 */
+function laterOverlapWorld(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
+  const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
+  const wide = leafTile('c', 12, 0, 18, 10);
+  return {
+    ...buildEmptyProject(),
+    histories: [
+      history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      history('b', [{ year: 1000, end: 1200, features: [b.feature], vertices: b.vertices }]),
+      history('c', [
+        { year: 1000, features: [c.feature], vertices: c.vertices },
+        { year: 1300, features: [wide.feature], vertices: wide.vertices },
+      ]),
+    ],
+  };
+}
+
+async function startEditing(app: AppBench, year: number, selected?: string): Promise<void> {
+  await app.moveTo(year);
+  await app.click('mode-view');
+  if (selected !== undefined) {
+    act(() => app.store.getState().setActiveFeature(fid(selected)));
+    await app.flush();
+  }
+}
+
+/** 競合解決のダイアログで、先頭の側を残して適用する。 */
+async function resolveConflict(app: AppBench): Promise<void> {
+  expect(app.has('conflict-dialog')).toBe(true);
+  act(() => {
+    fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!);
+  });
+  await app.flush();
+  await app.click('conflict-apply');
+  expect(app.has('conflict-dialog')).toBe(false);
+}
+
+describe('確認のダイアログと、別のファイルを開くこと', () => {
+  it('「終わったことにする」のダイアログの上に別のファイルを落としたら、ダイアログも閉じる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250, 'p');
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(true);
+    await app.drop(quietWorld());
+    expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+    expect(app.has('end-here-impact')).toBe(false);
+    expect(app.text('app-focus-owner')).toBe('map');
+  });
+
+  it('全部の年から消すダイアログの上に別のファイルを落としたら、ダイアログも閉じる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250, 'a');
+    await app.key('Delete', { code: 'Delete' });
+    expect(app.has('delete-impact')).toBe(true);
+    await app.drop(quietWorld());
+    expect(app.has('delete-impact')).toBe(false);
+  });
+
+  it('ファイルを読み込んでいる間は「終わったことにする」のダイアログを出さずに断る', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250, 'p');
+    let finish = (): void => {};
+    app.api.next = () =>
+      new Promise((resolve) => {
+        finish = () => resolve(loadedResponse(quietWorld()));
+      });
+    await app.key('o', { ctrlKey: true, code: 'KeyO' });
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(false);
+    expect(app.text('statusbar-result')).toContain(APP_STRINGS.editRefusedDuringLoad);
+    finish();
+    await app.flush();
+    expect(app.store.getState().documentLoadActive).toBe(false);
+  });
+});

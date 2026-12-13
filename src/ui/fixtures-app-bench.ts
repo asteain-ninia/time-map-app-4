@@ -1,0 +1,205 @@
+// App を丸ごと描く検査台。道具・ダイアログ・取り消し・ファイルの受け渡しを、画面と同じ配線で確かめる。
+//
+// 店は App の中で作られるので、検査のファイルが `vi.mock('./state/store')` で生成口を包んで控え、ここへ渡す（手本は
+// `app-dialog-state.test.tsx`）。操作は画面と同じ入口（ボタン・打鍵・地図の押下）から行う。jsdom はダイアログの覆いも
+// 部品の大きさも持たない ―― 覆いの後ろのボタンも押せてしまうので、画面で押せる操作かどうかは検査を書く側が見る。
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { vi } from 'vitest';
+import type { StoreApi } from 'zustand/vanilla';
+
+import type { Feature } from '../domain/feature';
+import type { DomainProject } from '../domain/persistence/index';
+import { serialize } from '../domain/persistence/index';
+import { timePointYear } from '../domain/time/time-point';
+import { FakeContext2D } from '../render/fake-canvas';
+import {
+  DEFAULT_APP_PREFS,
+  type BackupCount,
+  type BackupListing,
+  type LoadResponse,
+  type SaveResponse,
+  type TimeMapApi,
+} from '../shell/ipc/contract';
+
+import { App } from './App';
+import type { SessionStore } from './state/store';
+
+/** 地物に名前を付ける（`leafTile`・`aggregate` の名前は内部 id なので、画面に出る名前を見る検査で使う）。 */
+export function withName(feature: Feature, name: string): Feature {
+  return { ...feature, attributes: { ...feature.attributes, name } };
+}
+
+const MAP_BOX = { width: 800, height: 600 } as const;
+
+/** 地図の canvas に描画の口と大きさを与える（jsdom はどちらも持たない）。 */
+export function stubAppCanvas(): void {
+  // 時間軸の錨の列など、FakeContext2D が持たない描画の命令は何もしない関数で受ける。
+  const ctx = new Proxy(new FakeContext2D(), {
+    get: (target, key) => (key in target ? (Reflect.get(target, key) as unknown) : () => ({ width: 0 })),
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    () => ctx as unknown as CanvasRenderingContext2D,
+  );
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    () =>
+      ({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: MAP_BOX.width,
+        bottom: MAP_BOX.height,
+        ...MAP_BOX,
+        toJSON: () => ({}),
+      }) as DOMRect,
+  );
+}
+
+/** 次の「開く」が返す書類を入れ替えられる、主プロセスの代わり。 */
+export interface AppBenchApi {
+  readonly api: TimeMapApi;
+  next: () => Promise<LoadResponse>;
+}
+
+export function loadedResponse(project: DomainProject): LoadResponse {
+  return {
+    ok: true,
+    path: '/tmp/bench.gimoza',
+    manifest: serialize(project),
+    baseMapImage: new Uint8Array(),
+  };
+}
+
+export function installBenchApi(): AppBenchApi {
+  const bench: { next: () => Promise<LoadResponse>; api: TimeMapApi } = {
+    next: async () => ({ ok: false, reason: 'cancelled' }),
+    api: {
+      save: async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/bench.gimoza' }),
+      saveAs: async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/bench.gimoza' }),
+      load: () => bench.next(),
+      loadDropped: () => bench.next(),
+      configureAutoSave: async () => ({ ok: true as const }),
+      onAutoSaveTick: () => () => {},
+      readAppPrefs: async () => ({ ...DEFAULT_APP_PREFS, showFirstRunGuide: false }),
+      writeAppPrefs: async () => ({ ok: true as const, prefs: DEFAULT_APP_PREFS }),
+      listBackups: async (): Promise<BackupListing> => ({ basis: 'none' }),
+      openBackup: async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' }),
+      countBackupFeatures: async (): Promise<number | null> => null,
+      endBackupChoice: async () => {},
+      countBackups: async (): Promise<BackupCount> => ({ basis: 'none' }),
+      forgetSaveTarget: async () => {},
+      onCloseRequest: () => () => {},
+      appendLog: async () => {},
+      openImage: async () => null,
+      commitLoadedPath: async () => true,
+    },
+  };
+  (globalThis as { timeMapApi?: TimeMapApi }).timeMapApi = bench.api;
+  return bench;
+}
+
+export interface AppBench {
+  readonly store: StoreApi<SessionStore<DomainProject>>;
+  readonly api: AppBenchApi;
+  readonly open: (project: DomainProject) => Promise<void>;
+  readonly flush: () => Promise<void>;
+  readonly key: (key: string, init?: KeyboardEventInit) => Promise<void>;
+  readonly click: (testId: string) => Promise<void>;
+  /** 地図の上の道具の入力層を、地理座標で押す。 */
+  readonly tap: (layerTestId: string, lon: number, lat: number) => Promise<void>;
+  readonly moveTo: (year: number) => Promise<void>;
+  /** .gimoza をウィンドウへ落とす。 */
+  readonly drop: (project: DomainProject) => Promise<void>;
+  readonly has: (testId: string) => boolean;
+  readonly text: (testId: string) => string;
+}
+
+/** App を描いて、書類を 1 つ開くまでを行う。`latestStore` は検査が控えた店を返す。 */
+export async function mountApp(
+  latestStore: () => StoreApi<SessionStore<DomainProject>>,
+  project: DomainProject,
+): Promise<AppBench> {
+  stubAppCanvas();
+  const api = installBenchApi();
+  render(createElement(App));
+  const flush = async (): Promise<void> => {
+    await act(async () => {
+      for (let i = 0; i < 12; i += 1) await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  };
+  await flush();
+  const key = async (k: string, init: KeyboardEventInit = {}): Promise<void> => {
+    act(() => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: k, ...init });
+    });
+    await flush();
+  };
+  const open = async (p: DomainProject): Promise<void> => {
+    api.next = async () => loadedResponse(p);
+    await key('o', { ctrlKey: true, code: 'KeyO' });
+  };
+  await open(project);
+  const click = async (testId: string): Promise<void> => {
+    act(() => {
+      fireEvent.click(screen.getByTestId(testId));
+    });
+    await flush();
+  };
+  const tap = async (layerTestId: string, lon: number, lat: number): Promise<void> => {
+    const at = clientOf(lon, lat);
+    const layer = screen.getByTestId(layerTestId);
+    act(() => {
+      fireEvent.pointerDown(layer, { button: 0, buttons: 1, pointerId: 1, ...at });
+    });
+    act(() => {
+      fireEvent.pointerUp(layer, { button: 0, pointerId: 1, ...at });
+    });
+    await flush();
+  };
+  const store = latestStore();
+  const moveTo = async (year: number): Promise<void> => {
+    act(() => store.getState().setCurrentTime(timePointYear(year)));
+    await flush();
+  };
+  const drop = async (p: DomainProject): Promise<void> => {
+    api.next = async () => loadedResponse(p);
+    const file = new File(['x'], 'bench.gimoza');
+    Object.defineProperty(file, 'path', { value: 'C:/bench.gimoza' });
+    act(() => {
+      fireEvent.drop(screen.getByTestId('app-shell'), { dataTransfer: { files: [file], types: ['Files'] } });
+    });
+    await flush();
+  };
+  return {
+    store,
+    api,
+    open,
+    flush,
+    key,
+    click,
+    tap,
+    moveTo,
+    drop,
+    has: (testId) => screen.queryByTestId(testId) !== null,
+    text: (testId) => screen.queryByTestId(testId)?.textContent ?? '',
+  };
+}
+
+/** 地理座標 → 画面の位置。レンダラの逆変換は経度・緯度ごとに 1 次なので、2 点から引く。 */
+function clientOf(lon: number, lat: number): { readonly clientX: number; readonly clientY: number } {
+  const hook = (window as unknown as {
+    readonly __E2E__: {
+      readonly screenToWorld: (x: number, y: number) => { readonly lon: number; readonly lat: number };
+    };
+  }).__E2E__;
+  const origin = hook.screenToWorld(0, 0);
+  const right = hook.screenToWorld(100, 0);
+  const down = hook.screenToWorld(0, 100);
+  return {
+    clientX: ((lon - origin.lon) * 100) / (right.lon - origin.lon),
+    clientY: ((lat - origin.lat) * 100) / (down.lat - origin.lat),
+  };
+}

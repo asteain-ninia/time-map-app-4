@@ -2713,8 +2713,10 @@ export function App(): JSX.Element {
   const [bulkKindTargets, setBulkKindTargets] = useState<readonly FeatureId[] | null>(null);
   const openBulkKindLabel = useCallback((featureIds: ReadonlySet<FeatureId>): void => {
     if (featureIds.size === 0) return;
+    // 読み込みの間はダイアログを出さずに断る（`requestDelete` と同じ。B120）。
+    if (store.getState().refuseEditDuringLoad()) return;
     setBulkKindTargets([...featureIds]);
-  }, []);
+  }, [store]);
 
   const commitBulkKindLabel = useCallback(
     (kindLabel: string): void => {
@@ -2829,6 +2831,7 @@ export function App(): JSX.Element {
     (entry: AnchorEntry): void => {
       const featureId = store.getState().selection.activeFeature;
       if (featureId === null) return;
+      if (store.getState().refuseEditDuringLoad()) return;
       const description: AnchorDeleteDescription = anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
         buildDeleteAnchorIntent(featureId, entry.anchor.id),
         entry.start,
@@ -2929,6 +2932,7 @@ export function App(): JSX.Element {
    */
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
+      if (store.getState().refuseEditDuringLoad()) return;
       // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
       const at = atOverride ?? toYearPoint(store.getState().currentTime);
       runEndHereGuarded(
@@ -3193,6 +3197,13 @@ export function App(): JSX.Element {
       // recordCommit/reArmActiveTool. Atomically dismiss the modal on the same swap that
       // re-roots the history so no stale binding can survive the load.
       setConflictState(null);
+      // 確認のダイアログも同じ。前の書類で数えた影響と対象の id を持っているので、残すと、開いた書類の同じ id の
+      // 地物へ（「読むだけ」のままでも）確定できてしまう。ファイルを落とす操作はダイアログの上でも効く。
+      setPendingDelete(null);
+      setPendingVertexDelete(null);
+      setPendingRailAnchorDelete(null);
+      setPendingEndHere(null);
+      setBulkKindTargets(null);
     });
   }, [store, refreshUndoRedoEnabled]);
 
