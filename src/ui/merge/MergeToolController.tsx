@@ -47,6 +47,7 @@ import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { EDIT_TOOL_STRINGS } from '../shell/strings';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
+import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
 
@@ -232,9 +233,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // **時刻と記録の代**（B135）。対象を選んだあとで時間を動かしたり、確定で記録が変わったり
   // したときに、確定の可否とその理由を取り直す。資源の口（`resolveFeatures` など）は関数で、
   // 同一性では変化が伝わらないので、変わる値そのものを道具へ渡す。
-  const currentTime = useStore(store, (s) => s.currentTime);
-  const domain = useStore(store, (s) => s.domain);
-  const liveRevision = useMemo(() => ({ currentTime, domain }), [currentTime, domain]);
+  const liveRevision = useLiveRevision(store);
 
   // W3-AB — CANCEL = leave the tool (Escape / キャンセル). Merge was one of the two tools
   // W3-B's「cancel → 同一ボタン再アーム」対称化 never reached: its cancel only reset the
@@ -390,14 +389,16 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   // the user's only on-map feedback that an undrawn leaf was chosen — without it the prior
   // 「描画されていないものが選ばれる」regression would return. An idle / empty selection
   // builds `[]` so the highlight vanishes on every reset path (教訓 5.2 / 5.18) with no
-  // clearing code. targetIds is the reactive driver; anchorTime/domain are read at call
-  // time inside resolveLeafShape (教訓 5.6).
+  // clearing code. targetIds + the live revision are the reactive drivers; anchorTime/domain
+  // are read at call time inside resolveLeafShape (教訓 5.6). 対象を持っていない間は年が動いても
+  // 描き直さない（描く先はほかの道具と 1 つを共有しているので、空で上書きしてしまう）。
+  const highlightRevision = merge.targetIds.length === 0 ? null : liveRevision;
   useEffect(() => {
     const shapes = resolveLeafShape
       ? merge.targetIds.map((id) => resolveLeafShape(id))
       : [];
     drawSink.drawHighlight(buildMergeHighlight({ targetShapes: shapes }));
-  }, [merge.targetIds, resolveLeafShape, drawSink]);
+  }, [merge.targetIds, resolveLeafShape, drawSink, highlightRevision]);
 
   // --- オプションバーの対象欄（設計書 §C.4）------------------------------------
   //
@@ -441,7 +442,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   const mergeAbsentText = useAbsentTargetText(store, props.describeAbsent, merge.targetIds[0] ?? null);
   const mergeTargetName = useMemo(
     () => describeMergeTargets(resolveFeatures(), merge.targetIds, mergeAbsentText),
-    [resolveFeatures, merge.targetIds, mergeAbsentText],
+    [resolveFeatures, merge.targetIds, mergeAbsentText, liveRevision],
   );
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);

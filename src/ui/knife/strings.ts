@@ -180,4 +180,5 @@ export function withReportHint(message: string): string {
 export const KNIFE_TOOL_TEXT = {
   notTerminal: '集約地物は分割できません。末端地物を選んでください。',
   shapeUnresolvable: '対象面の形状を取得できませんでした。',
+  targetShapeChanged: '分割する面の形が変わりました。分断線を確かめて、もう一度確定してください。',
 } as const;

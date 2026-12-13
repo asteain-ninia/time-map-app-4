@@ -53,6 +53,7 @@ import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
+import { useLiveRevision } from '../shell/useLiveRevision';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { RING_KIND, type RingKind } from '../../domain/ring';
@@ -615,11 +616,12 @@ export function RingEditToolController<S>(
   // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
   // 「（この年には存在しません）」と言う（B158）。
   const ringAbsentText = useAbsentTargetText(store, props.describeAbsent, ring.targetId);
+  const liveRevision = useLiveRevision(store);
   const ringTargetName = useMemo(() => {
     if (ring.targetId === null) return ringAbsentText;
     const feature = resolveFeature(ring.targetId);
     return feature === undefined ? ringAbsentText : describeOptionBarTarget(feature);
-  }, [ring.targetId, resolveFeature, ringAbsentText]);
+  }, [ring.targetId, resolveFeature, ringAbsentText, liveRevision]);
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。

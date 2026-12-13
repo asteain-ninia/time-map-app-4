@@ -255,6 +255,7 @@ import {
   SHORTCUT_REFUSAL,
   explainsRefusal,
   shortcutRefusalOf,
+  promotesOnContextMenu,
   suspendsContextMenu,
   suspendsShortcuts,
   type FocusOwner,
@@ -325,7 +326,7 @@ import { PropertyDraftStatusStore } from './property/draft-status';
 import { anchorDeleteOutcomeAcross } from './property/existence-status';
 import { runEndHereGuarded } from './property/end-here-guard';
 import { formatYear } from './timeline/time-display';
-import type { ContextMenuRequest } from './map/live-context-menu-port';
+import { promoteHitToSelection, type ContextMenuRequest } from './map/live-context-menu-port';
 import {
   MapContextMenu,
   type ContextMenuOpener,
@@ -1372,11 +1373,16 @@ export function App(): JSX.Element {
    * （`onSelectMenuItem`）も既にあるので、ここがやるのは「その行の地物を選択へ引き上げ、
    * 地物の当たりとして開く」だけである（教訓 5.29: 右クリックの体系を 2 つ作らない）。
    * 選択へ引き上げるのは地図の右クリックと同じ規約で、押した相手がコマンドの相手になる
-   * （教訓 5.11）。
+   * （教訓 5.11）。**道具が描きかけを持っているあいだは引き上げない**のも、ダイアログが出ているあいだは開かない
+   * のも同じ（`createLiveContextMenuPort`）。引き上げると「描きかけを捨てますか」がメニューと一緒に出て、
+   * メニューの［やめる］で道具を降りると、答える相手の居ない確認だけが残り、以後の打鍵と道具が全部止まった。
    */
   const openLedgerRowMenu = useCallback(
     (featureId: FeatureId, clientX: number, clientY: number): void => {
-      store.getState().setActiveFeature(featureId);
+      if (suspendsContextMenu(focusOwnerRef.current)) return;
+      if (promotesOnContextMenu({ toolDrawing: toolDraftRef.current })) {
+        store.getState().setActiveFeature(featureId);
+      }
       contextMenuOpenerRef.current?.open({
         clientX,
         clientY,
@@ -1936,6 +1942,7 @@ export function App(): JSX.Element {
     setConflictState({
       pending,
       applyResolutions,
+      pausedTool: false,
       anchorTime: proposal.anchorTime,
       ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
       resolvedNote: (after) =>
@@ -2272,6 +2279,7 @@ export function App(): JSX.Element {
           setConflictState({
             pending: result,
             applyResolutions: apply,
+            pausedTool: false,
             // fr100: stash the paused proposal's anchor time (= currentTime at this
             // synchronous pause) so the eventual modal commit recolors at the SAME
             // time the proposal anchored at, not whatever the clock shows later.
@@ -2494,7 +2502,9 @@ export function App(): JSX.Element {
       const s = store.getState();
       const resolution = resolveDisplayFor(s.domain, s.currentTime, s.displayControl);
       return composeMenuFor({
-        selection: s.selection,
+        // 項目の相手は **押した地物**。選択へ引き上げた後なら選択と同じで、道具が描きかけを持っていて引き上げて
+        // いないときも、道具の対象ではなく押した地物に向ける（引き上げるのと同じ 1 本で読み替える）。
+        selection: promoteHitToSelection(s.selection, request.hit),
         mode: s.mode,
         activeTool: s.activeTool,
         hit: request.hit,
@@ -2536,7 +2546,8 @@ export function App(): JSX.Element {
   // PURE dispatch drift guard, the FLOW→TOOL_ID mapping, AND the Codex F1b
   // EditProperties live-existence guard all live THERE (Vitest-pinned); this
   // callback only injects the App's live effects as ports:
-  //   Delete           → the ONE COMMAND_ID.EditDelete funnel (地物全錨削除);
+  //   Delete           → the SAME requestDelete COMMAND_ID.EditDelete runs, fed the
+  //                      intent's own feature id (地物全錨削除);
   //   DeleteVertex     → the SAME runEditDelete vertex branch the live EditDelete
   //                      takes, fed the intent's own {owner, vertexIds} payload;
   //   EditProperties   → (live-existence checked) promote + focus プロパティ tab;
@@ -2717,8 +2728,10 @@ export function App(): JSX.Element {
   const [bulkKindTargets, setBulkKindTargets] = useState<readonly FeatureId[] | null>(null);
   const openBulkKindLabel = useCallback((featureIds: ReadonlySet<FeatureId>): void => {
     if (featureIds.size === 0) return;
+    // 読み込みの間はダイアログを出さずに断る（`requestDelete` と同じ。B120）。
+    if (store.getState().refuseEditDuringLoad()) return;
     setBulkKindTargets([...featureIds]);
-  }, []);
+  }, [store]);
 
   const commitBulkKindLabel = useCallback(
     (kindLabel: string): void => {
@@ -2833,6 +2846,7 @@ export function App(): JSX.Element {
     (entry: AnchorEntry): void => {
       const featureId = store.getState().selection.activeFeature;
       if (featureId === null) return;
+      if (store.getState().refuseEditDuringLoad()) return;
       const description: AnchorDeleteDescription = anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
         buildDeleteAnchorIntent(featureId, entry.anchor.id),
         entry.start,
@@ -2933,6 +2947,7 @@ export function App(): JSX.Element {
    */
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
+      if (store.getState().refuseEditDuringLoad()) return;
       // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
       const at = atOverride ?? toYearPoint(store.getState().currentTime);
       runEndHereGuarded(
@@ -3035,7 +3050,8 @@ export function App(): JSX.Element {
       launchMenuItem(itemKind, model, {
         getRoot: () => store.getState().domain,
         getTime: () => store.getState().currentTime,
-        dispatchEditDelete: () => registry.dispatch(COMMAND_ID.EditDelete),
+        deleteFeature: (featureId) =>
+          requestDelete({ activeFeature: featureId, vertexOwner: null, vertexIds: new Set<VertexId>() }),
         deleteVertices: (ownerFeatureId, vertexIds) =>
           requestDelete({ activeFeature: null, vertexOwner: ownerFeatureId, vertexIds }),
         openProperties: (featureId) => {
@@ -3197,6 +3213,13 @@ export function App(): JSX.Element {
       // recordCommit/reArmActiveTool. Atomically dismiss the modal on the same swap that
       // re-roots the history so no stale binding can survive the load.
       setConflictState(null);
+      // 確認のダイアログも同じ。前の書類で数えた影響と対象の id を持っているので、残すと、開いた書類の同じ id の
+      // 地物へ（「読むだけ」のままでも）確定できてしまう。ファイルを落とす操作はダイアログの上でも効く。
+      setPendingDelete(null);
+      setPendingVertexDelete(null);
+      setPendingRailAnchorDelete(null);
+      setPendingEndHere(null);
+      setBulkKindTargets(null);
     });
   }, [store, refreshUndoRedoEnabled]);
 
@@ -3858,6 +3881,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: hostBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         // fr100: the paused PROPOSAL's own anchor time — the modal commit recolors at
         // the time the edit anchors at, not whatever the view shows later.
         anchorTime: proposal.anchorTime,
@@ -3880,6 +3904,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: knifeBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: inheritorId },
       });
@@ -3895,6 +3920,8 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: mergeBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
+        spendsMarks: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
       });
@@ -3911,6 +3938,8 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
+        spendsMarks: true,
         anchorTime: proposal.anchorTime,
         ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
       });
@@ -3928,6 +3957,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: ringEditBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         anchorTime: proposal.anchorTime,
         ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
       });
@@ -3943,6 +3973,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: drillBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.newFeature.id },
       });
@@ -3996,8 +4027,13 @@ export function App(): JSX.Element {
         const text = addCommitStatusText(resolved, addNote);
         if (text !== null) statusMessageStoreRef.current?.success(text);
       }
+      // 直接の確定（`onMergeCommitted`・`onReparentCommitted`）と同じく、確定したら印を捨てる。構え直しより先に
+      // 捨てないと、構え直した道具が消えた地物の印をまた対象として引き継ぐ。
+      if (result.status === PROCESS_STATUS.Committed && conflictState?.spendsMarks === true) {
+        store.getState().clearFeatureMarks();
+      }
       setConflictState(null);
-      reArmActiveTool();
+      if (conflictState?.pausedTool === true) reArmActiveTool();
     },
     [recordCommit, recordAddCommit, reArmActiveTool, conflictState, store],
   );
@@ -4007,8 +4043,8 @@ export function App(): JSX.Element {
     // 言わなくなったので、その代わり。`AddToolController` の draftSizeRef の注記）。
     statusMessageStoreRef.current?.notice(RESOLVED_STRINGS.cancelled);
     setConflictState(null);
-    reArmActiveTool();
-  }, [reArmActiveTool]);
+    if (conflictState?.pausedTool === true) reArmActiveTool();
+  }, [reArmActiveTool, conflictState]);
 
   // HB3-11 — feature detail panels (FR-99後段). The U32 DetailPanels + open-panel
   // model existed and were unit-tested, but the property panel's「詳細」button's
@@ -4482,6 +4518,7 @@ export function App(): JSX.Element {
           setConflictState({
             pending: result,
             applyResolutions: intervalBinding.applyResolutionsFor(proposal),
+            pausedTool: false,
             anchorTime: recolorAt,
             preference: { featureId: intent.featureId },
             resolvedNote: (after) => cascadeStatus(after) ?? '',
@@ -5548,6 +5585,7 @@ function AddToolControllerWithParents(
     | 'parentCandidates'
     | 'resolveProximity'
     | 'terminalAt'
+    | 'vertexBodyOf'
     | 'featureNameOf'
     | 'facesContaining'
   > & {
@@ -5602,6 +5640,7 @@ function AddToolControllerWithParents(
       parentCandidates={candidates}
       resolveProximity={snapPorts.resolveProximity}
       terminalAt={snapPorts.terminalAt}
+      vertexBodyOf={snapPorts.vertexBodyOf}
       featureNameOf={snapPorts.featureNameOf}
       facesContaining={snapPorts.facesContaining}
     />
@@ -5867,6 +5906,14 @@ type OpenEditConflict = (
 interface ConflictPending {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   readonly applyResolutions: ApplyResolutions<DomainRoot>;
+  /**
+   * 確定の途中で止まっているのが、いま構えている道具か。道具なら、ダイアログが閉じたら構え直して止まった局面を捨てる。
+   * 右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない ―― そのとき道具が持っている描きかけは
+   * この確定と関係が無く、構え直すと黙って消えるか、持ち替えていないのに「捨てますか」と聞くことになる。
+   */
+  readonly pausedTool: boolean;
+  /** 一覧の印を対象にした確定（所属変更・合体）。確定したら、直接の確定と同じく印を捨てる。 */
+  readonly spendsMarks?: true;
   /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
   readonly resolvedNote?: (after: DomainRoot) => string;
   /**

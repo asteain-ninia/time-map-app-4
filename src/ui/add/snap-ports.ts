@@ -24,7 +24,7 @@
 // もう片方が「その面は無い」と言う食い違いが起こりえない形にしてある。
 
 import type { DomainProject } from '../../domain/persistence/index';
-import type { FeatureId } from '../../domain/ids';
+import type { FeatureId, VertexId } from '../../domain/ids';
 import { snapRadiusPx } from '../../domain/editing/index';
 import { ADD_TOOL_KIND, type AddToolKind } from '../../domain/add/index';
 import { FEATURE_KIND, type FeatureKind } from '../../domain/feature';
@@ -79,6 +79,8 @@ export interface AddSnapPorts {
    * 点の道具は吸着しない）。
    */
   readonly resolveProximity: (raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null;
+  /** 既存の頂点の、いまの年の座標（いまの年に無ければ null）。 */
+  readonly vertexBodyOf: (vertexId: VertexId) => WorldCoordinate | null;
   /**
    * FR-29: その点が **どの末端地物の内側か**（内側でも境界の上でもなければ null）。
    * 可否も断り文の名前も **この 1 回の解決**から作る（教訓 5.46: 判定を 2 経路に割らない）。
@@ -191,6 +193,11 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     };
   };
 
+  const vertexBodyOf = (vertexId: VertexId): WorldCoordinate | null => {
+    const ctx = readContext();
+    return getVertex(verticesAt(ctx.root, ctx.time), vertexId)?.coordinate ?? null;
+  };
+
   /**
    * FR-29 の 1 回きりの解決。可否も名前もここから作る（二重真実源を作らない）。
    *
@@ -288,6 +295,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
 
   return {
     resolveProximity,
+    vertexBodyOf,
     facesContaining,
     terminalAt: (coordinate) => {
       const hit = terminalAt(coordinate);

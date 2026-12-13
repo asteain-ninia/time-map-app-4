@@ -89,6 +89,17 @@ describe('useDraftSwitchGuard — 一覧で別の地物を選んだ', () => {
     expect(h.calls.discardForTime).not.toHaveBeenCalled();
   });
 
+  it('板が出ているあいだに道具が下書きを捨てて降りたら、板も閉じて、道具を戻さない', () => {
+    const h = setup(COMMITTABLE);
+    h.select(B);
+    expect(h.current().pending).toBe(DISCARD_REASON.Select);
+    h.redraft(NONE);
+    act(() => h.store.getState().setActiveTool(null));
+    expect(h.current().pending).toBeNull();
+    expect(h.store.getState().activeTool).toBeNull();
+    expect(h.calls.disarm).toHaveBeenCalled();
+  });
+
   it('板を開くと決めた回の後ろの effect にも、板のことが読める（対象の見張りが待つため。B134）', () => {
     const store: TestStore = makeStore();
     const seen: Array<readonly [FeatureId | null, boolean]> = [];

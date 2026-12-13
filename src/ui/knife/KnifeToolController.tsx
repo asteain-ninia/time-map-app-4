@@ -64,6 +64,7 @@ import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
+import { useLiveRevision } from '../shell/useLiveRevision';
 import {
   DISCARD_REASON,
   DraftDiscardConfirm,
@@ -567,6 +568,13 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knifeIsBoardOpen,
     knifeBoard,
   ]);
+
+  // 切った後に記録が変わったら（編集メニューの取り消し・時間軸の右クリックなど）、切った形が今の面のものかを見直す。
+  const recheckCut = knife.recheckCut;
+  const knifePaused = knifeFlow === KNIFE_FLOW.ConflictPaused;
+  useEffect(() => {
+    if (!knifePaused) recheckCut();
+  }, [liveDomain, knifePaused, recheckCut]);
 
   // --- Feed the provisional knife primitives to the render sink on every state
   // change (FR-90 / FR-92). An idle state yields [] so the overlay / circle vanish
@@ -1164,17 +1172,18 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
   // 「（この年には存在しません）」と言う（B158）。
   const knifeAbsentText = useAbsentTargetText(store, props.describeAbsent, knife.targetId);
+  const liveRevision = useLiveRevision(store);
   const knifeTargetName = useMemo(() => {
     if (knife.targetId === null) return knifeAbsentText;
     const feature = resolveFeature(knife.targetId);
     return feature === undefined ? knifeAbsentText : describeOptionBarTarget(feature);
-  }, [knife.targetId, resolveFeature, knifeAbsentText]);
+  }, [knife.targetId, resolveFeature, knifeAbsentText, liveRevision]);
   // 継承先の板の「○○として残る」の名前（種別を添えない素の表示名）。
   const knifeTargetDisplayName = useMemo(() => {
     if (knife.targetId === null) return undefined;
     const feature = resolveFeature(knife.targetId);
     return feature === undefined ? undefined : featureDisplayName(feature);
-  }, [knife.targetId, resolveFeature]);
+  }, [knife.targetId, resolveFeature, liveRevision]);
   // **空へ戻すのは後片付けでやる**（`useToolBarChrome` と同じ理由＝教訓 5.68）。5 つの
   // コントローラは全部が同時にマウントされているので、effect の本体で「降りているなら
   // 空へ」と書くと、構えていない道具が構えている道具の押し込みを踏み消す。React は
