@@ -116,6 +116,8 @@ export interface AppBench {
   readonly tap: (layerTestId: string, lon: number, lat: number) => Promise<void>;
   /** 地図の上を、地理座標で引く（頂点・動かすの道具）。 */
   readonly drag: (from: readonly [number, number], to: readonly [number, number]) => Promise<void>;
+  /** 地図の上の入力層を、地理座標で右クリックする。 */
+  readonly rightClick: (layerTestId: string, lon: number, lat: number) => Promise<void>;
   readonly moveTo: (year: number) => Promise<void>;
   /** .gimoza をウィンドウへ落とす。 */
   readonly drop: (project: DomainProject) => Promise<void>;
@@ -185,6 +187,17 @@ export async function mountApp(
     });
     await flush();
   };
+  const rightClick = async (layerTestId: string, lon: number, lat: number): Promise<void> => {
+    const at = clientOf(lon, lat);
+    const layer = screen.getByTestId(layerTestId);
+    act(() => {
+      fireEvent.pointerDown(layer, { button: 2, buttons: 2, pointerId: 1, ...at });
+    });
+    act(() => {
+      fireEvent.pointerUp(layer, { button: 2, pointerId: 1, ...at });
+    });
+    await flush();
+  };
   const store = latestStore();
   const moveTo = async (year: number): Promise<void> => {
     act(() => store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump));
@@ -208,6 +221,7 @@ export async function mountApp(
     click,
     tap,
     drag,
+    rightClick,
     moveTo,
     drop,
     has: (testId) => screen.queryByTestId(testId) !== null,

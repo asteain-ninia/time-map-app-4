@@ -333,6 +333,28 @@ describe('道具が描きかけを持っているときの右クリック', () =
   });
 });
 
+describe('道具が描きかけを持っているときの、地図の右クリック', () => {
+  it('「この年に終わったことにする」は、道具の対象ではなく、押した地物を終わらせる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250);
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 13, 11);
+    await app.rightClick('knife-input-layer', 65, 5);
+    const item = [...document.querySelectorAll('[data-testid="context-menu-item"]')].find(
+      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+    );
+    act(() => {
+      fireEvent.click(item!);
+    });
+    await app.flush();
+    const { domain, currentTime } = app.store.getState();
+    const here = featuresAt(domain, currentTime).map((f) => f.id);
+    expect(here).toContain(fid('b'));
+    expect(here).not.toContain(fid('c'));
+  });
+});
+
 describe('対象を選んだまま年を動かした道具', () => {
   /** 道具の強調（地図に重ねる下書きの層）の数。描き直しは次の 1 コマ。 */
   const highlights = async (): Promise<number> => {
