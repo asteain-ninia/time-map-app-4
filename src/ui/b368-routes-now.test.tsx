@@ -880,6 +880,21 @@ describe('B368 S6 — 競合解決の付け替え: 前の年へ付け替えら�
     expect(s.reloadIssues()).toEqual([]);
   });
 
+  it('途中の年（1000 年）から付け替わったとき、500 年に d へ吸着した N を後から足しても、1000 年から e を引く（吸着したことの記録を名前の変わる年に足す）', () => {
+    const C1 = face('C', [['a1', 10, 0], ['c1', 20, 0], ['d', 10, 10]]);
+    const N = face('N', [['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
+    const make = (): Session =>
+      new Session([history([[0, A], [1000, A]]), history([[0, C1], [1000, C1]]), history([[0, D([12, 14])], [1000, D([10, 10])]])]);
+    const last = make();
+    last.add(2000, B, 'B');
+    expect(last.idAt(500, 'C', 10, 10)).toBe('d');
+    last.add(500, N);
+    expect(last.starts('N')).toEqual([500, 1000]);
+    expect(last.idAt(500, 'N', 10, 10)).toBe('d');
+    for (const year of [1000, 2000]) expect(last.idAt(year, 'N', 10, 10), `${String(year)} 年`).toBe('e');
+    expect(last.reloadIssues()).toEqual([]);
+  });
+
   it('相手の角 e が後の年（3000 年）に動く: C は 0 年の錨から e を引き、3000 年に一緒に動く（錨は動く年の 1 本だけ増える）', () => {
     const s = new Session([history([[0, A]]), history([[0, C]]), history([[0, D([10, 10])], [3000, D([11, 11])]])]);
     s.add(2000, B, 'B');

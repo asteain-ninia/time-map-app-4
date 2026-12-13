@@ -727,8 +727,6 @@ export interface RenamedSpan {
 export interface VertexRename {
   readonly from: VertexId;
   readonly to: Vertex;
-  /** あれば、この年より前に始まる錨は付け替えない（その年に `from` がほかの頂点へ吸着し直されている形）。 */
-  readonly notBefore?: TimePoint | undefined;
 }
 
 export interface RenameResult {
@@ -851,12 +849,12 @@ function renameDistinctTargets(
   // 2. 組ごとに、付け替える錨を決める。
   const remapOf = new Map<AnchorEntry, Map<VertexId, VertexId>>();
   const entryOf = (ref: AnchorRef): AnchorEntry => histories[ref.h]!.series.entries[ref.e]!;
-  for (const { from, to, notBefore } of renames) {
+  for (const { from, to } of renames) {
     const refs = citing.get(from)!;
     const atT = refs.filter((r) => effectiveAt(histories[r.h]!.series.entries, r.e, at, calendar));
     const splits = atT.some((r) => compare(r.start, at, calendar) < 0 && histories[r.h]!.featureId !== own);
     if (!splits) continue;
-    let floor = notBefore;
+    let floor: TimePoint | undefined;
     for (const r of refs) {
       if (r.samePoint || compare(r.start, at, calendar) >= 0) continue;
       if (floor === undefined || compare(r.start, floor, calendar) > 0) floor = r.start;

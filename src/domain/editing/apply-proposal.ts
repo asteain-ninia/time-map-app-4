@@ -926,7 +926,7 @@ function renameCornersOverTime(
   for (const [from, to] of snapshot.vertexRemap) {
     const body = bodies.get(to);
     if (from === to || body === undefined) continue;
-    renames.push({ from, to: body, notBefore: lastSnappedAway(marks, from, anchorTime, calendar) });
+    renames.push({ from, to: body });
   }
   const renamed = renameVertexAtSamePoint(
     histories,
@@ -952,25 +952,6 @@ function renameCornersOverTime(
     snapMarks,
     atAnchorOnly: new Map([...snapshot.vertexRemap].filter(([from, to]) => from !== to && !renamed.spans.has(from))),
   };
-}
-
-/**
- * 頂点 `id` がほかの頂点へ吸着し直された年のうち、`at` までの最後の年（無ければ undefined）。付け替えはその年より前へ
- * さかのぼらない（{@link renameVertexAtSamePoint} の `notBefore`。その前の年に `id` へ吸着した地物は、吸着し直した先へ
- * 付いて行くので、呼び名を替えると追えなくなる）。
- */
-function lastSnappedAway(
-  marks: readonly SnapMark[] | undefined,
-  id: VertexId,
-  at: TimePoint,
-  calendar: Calendar,
-): TimePoint | undefined {
-  let last: TimePoint | undefined;
-  for (const mark of marks ?? []) {
-    if (mark.from !== id || compareTime(mark.at, at, calendar) > 0) continue;
-    if (last === undefined || compareTime(mark.at, last, calendar) > 0) last = mark.at;
-  }
-  return last;
 }
 
 /**
@@ -3139,7 +3120,7 @@ export function applyWeldSnap(
   // T だけを付け替えるとほかの面情報の歴史の錨が増えるなら、d を同じ座標で引く全部の年の歴史の錨で付け替える（B368）。
   const renamed = renameVertexAtSamePoint(
     after.histories,
-    [{ from: pair.dragged, to: targetBody, notBefore: lastSnappedAway(after.snapMarks, pair.dragged, anchorTime, calendar) }],
+    [{ from: pair.dragged, to: targetBody }],
     anchorTime,
     calendar,
     isAreaFeature,

@@ -686,6 +686,46 @@ describe('分ける — 同じ座標に別の id を持つ接点は、どちら�
   });
 });
 
+describe('分ける — 継承先が同じ座標の別の頂点を 1 つへ畳むとき、どちらを共有する隣も継承先と同じ頂点を引く（B368 の S6）', () => {
+  // A の二つの領土の接点 (0,0) を、左の領土は q、右の領土は p で引く。分けると継承先は 1 つの頂点で引く。M は p、N は q を
+  // 共有する。新しい片は接点を引かない（x=6 の右側）。
+  it.each([
+    ['後の年の錨が無い（元の頂点の片方へ寄せる）', false],
+    ['後の年に名前だけ変えた錨がある（新しい頂点へ寄せる）', true],
+  ])('%s: M・N・A は接点を同じ id で引き、M・N の歴史の錨は増えない', (_label, later) => {
+    const two = createLeafFeature(
+      asFeatureId('A'),
+      createBasicAttributes('A国', 0, 3000),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('A-r1'), ['p', 's1', 's2', 'a3'].map((x) => asVertexId(x))),
+        createTerritoryRing(asRingId('A-r2'), ['m0', 'm1', 'q', 'm3'].map((x) => asVertexId(x))),
+      ]),
+    );
+    const twoV = [
+      v('p', 0, 0), v('s1', 10, 0), v('s2', 10, 10), v('a3', 0, 10),
+      v('m0', -10, -10), v('m1', 0, -10), v('q', 0, 0), v('m3', -10, 0),
+    ];
+    const mV = [v('p', 0, 0), v('mm', 10, -10), v('mn', 10, -5)];
+    const nV = [v('q', 0, 0), v('nm', -5, 10), v('nn', -10, 10)];
+    const years = later ? [0, 1000] : [0];
+    const root = project([
+      historyOver('A', years.map((y) => [y, [two], twoV])),
+      historyOver('M', years.map((y) => [y, [leaf('M', ['p', 'mm', 'mn'])], mV])),
+      historyOver('N', years.map((y) => [y, [leaf('N', ['q', 'nm', 'nn'])], nV])),
+    ]);
+    const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
+    for (const year of later ? [500, 1000] : [500]) {
+      const corner = ringIdsAt(after, 'M', year)[0];
+      expect(ringIdsAt(after, 'N', year)[0], `${String(year)} 年`).toBe(corner);
+      const a = at(after, year).features.find((f) => f.id === asFeatureId('A'));
+      if (a?.kind !== 'leaf') throw new Error('A が居ない');
+      expect(a.shape.rings.filter((r) => r.vertexIds.map(String).includes(corner!)), `${String(year)} 年の A`).toHaveLength(2);
+    }
+    for (const id of ['M', 'N']) expect(historyOf(after, id).series.entries.map((e) => e.start.year)).toEqual(years);
+  });
+});
+
 describe('結ぶ — 参照の無い中間の錨を挟んでも付け替えを引き継ぐ（B144。GPT の 3 回目の審査 2）', () => {
   it('隣の面が中間の錨で共有頂点を引かず、その後の錨で再び引くと、再び引く錨でも結んだ国と同じ id を引く', () => {
     // A・B は 600 年で終わる。隣の面 L は A の角 a3(0,10) を引く。700 年の錨では引かず（800 年で終わる）、

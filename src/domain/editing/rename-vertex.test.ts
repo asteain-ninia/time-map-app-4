@@ -75,10 +75,10 @@ const A = (d: Vertex = v('d', 10, 10)): Vertex[] => [v('a0', 0, 0), v('a1', 10, 
 const C = (d: Vertex = v('d', 10, 10)): Vertex[] => [v('a1', 10, 0), v('c1', 20, 0), v('c2', 20, 10), d];
 /** (10,10) に角 e を持つ面情報（10..20 × 10..20）。 */
 const F = (e: Vertex = E): Vertex[] => [e, v('c2', 20, 10), v('f2', 20, 20), v('f3', 10, 20)];
-const rename = (hs: readonly FeatureHistory[], at = 2000, notBefore?: number, to = E, own?: string) => {
+const rename = (hs: readonly FeatureHistory[], at = 2000, to = E, own?: string) => {
   const r = renameVertexAtSamePoint(
     hs,
-    [{ from: D, to, notBefore: notBefore === undefined ? undefined : Y(notBefore) }],
+    [{ from: D, to }],
     Y(at),
     CAL,
     () => true,
@@ -135,14 +135,6 @@ describe('B368 S6 — 付け替える: 錨を挿さず、同じ座標で頂点�
     expect(r.applied).toBe(true);
     expect(rings(r.histories, 'C')).toEqual(['0: a1 c1 c2 d', '500: a1 c1 c2 d', '1500: a1 c1 c2 e']);
     expect(issues(r.histories)).toEqual([]);
-  });
-
-  it('notBefore: その年より前に始まる錨は替えない。T を覆う錨がその年より前から続くなら、何も書かない', () => {
-    const hs = [hist('A', [[0, 1000, A()], [1000, null, A()]]), hist('C', [[0, 1000, C()], [1000, null, C()]])];
-    expect(rings(rename(hs, 2000, 1000).histories, 'A')).toEqual(['0: a0 a1 d a3', '1000: a0 a1 e a3']);
-    const r = rename(hs, 2000, 1500);
-    expect(r.applied).toBe(false);
-    expect(r.histories).toBe(hs);
   });
 
   it('T に頂点を引く錨が無い・T の時点で別の座標に居るなら、何も書かない', () => {
@@ -226,7 +218,7 @@ describe('B368 S6 — 目盛りの外の体と、経度 180・-180（教訓 §5.
   it('経度 180 と -180 は同じ点と読んで替える', () => {
     const e180 = v('e', -180, 10);
     const a = [v('a0', 170, 0), v('a1', 180, 0), v('d', 180, 10), v('a3', 170, 10)];
-    const r = rename([hist('A', [[0, null, a]])], 2000, undefined, e180);
+    const r = rename([hist('A', [[0, null, a]])], 2000, e180);
     expect(r.applied).toBe(true);
     expect(rings(r.histories, 'A')).toEqual(['0: a0 a1 e a3']);
   });
@@ -242,10 +234,29 @@ describe('B368 S6 — T だけの付け替えで歴史の錨が増えない組�
       expect(r.applied).toBe(false);
       expect(r.histories).toBe(hs);
     }
-    expect(rename(one(0), 2000, undefined, E, 'A').applied).toBe(false);
+    expect(rename(one(0), 2000, E, 'A').applied).toBe(false);
     // 隣 C が T を覆う錨で引くなら、編集した地物の前の年の錨も一緒に替える。
-    const both = rename([...one(0), hist('C', [[0, null, C()]])], 2000, undefined, E, 'A');
+    const both = rename([...one(0), hist('C', [[0, null, C()]])], 2000, E, 'A');
     expect(rings(both.histories, 'A')).toEqual(['0: a0 a1 e a3']);
+  });
+});
+
+describe('B368 S6 — takes が偽の地物', () => {
+  it('同じ錨の中で d を引き続ける地物があれば、d の体を残す（体の無い頂点を引かせない）', () => {
+    const both = hist('A', [[0, null, A()]]);
+    const other = hist('L', [[0, null, [v('d', 10, 10), v('l1', 30, 30), v('l2', 10, 30)]]]);
+    const a = both.series.entries[0]!;
+    const l = other.series.entries[0]!.anchor.snapshot;
+    const snap = createAnchorSnapshot(
+      [...a.anchor.snapshot.features, ...l.features],
+      createVertexStore([...a.anchor.snapshot.vertices.byId.values(), ...l.vertices.byId.values()]),
+    );
+    const hs = [{ featureId: both.featureId, series: { entries: [createAnchorEntry(createAnchor(a.anchor.id, snap), a.start, a.end)] } }];
+    const r = renameVertexAtSamePoint(hs, [{ from: D, to: E }], Y(2000), CAL, (f) => f.id === asFeatureId('A'));
+    const store = r.histories[0]!.series.entries[0]!.anchor.snapshot.vertices;
+    expect(rings(r.histories, 'A')).toEqual(['0: a0 a1 e a3']);
+    expect(getVertex(store, D)).toBeDefined();
+    expect(getVertex(store, E.id)).toEqual(E);
   });
 });
 
