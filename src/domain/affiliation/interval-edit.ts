@@ -747,6 +747,18 @@ export function emptyAggregateIntervals(
   return split.withChildren.length > 0 ? split.empty : [];
 }
 
+/** 編集の前には下位領域が居て、編集の後には下位領域の無い集約地物の記録が残る区間。 */
+export function newlyEmptyAggregateIntervals(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  aggId: FeatureId,
+  calendar: Calendar,
+): readonly TimeInterval[] {
+  const { withChildren } = childPresenceSplit(existenceIndexOf(before, calendar), aggId);
+  const { empty } = childPresenceSplit(existenceIndexOf(after, calendar), aggId);
+  return intersectIntervals(withChildren, empty, calendar);
+}
+
 /** 終わらせる操作の連鎖で、別の集約地物がその年から終わったもの（1-1）。 */
 export interface CascadedEnd {
   readonly featureId: FeatureId;
@@ -1169,11 +1181,17 @@ function coreEdit(
     }
   }
 
-  // **編集した地物自身が、その年には居ない親を指す形にしない**（1-1。子の開始年を親より前へ
-  // 動かす、など）。その区間だけ親を外す（区間の外の所属は触らない）。
-  for (const [parentId, intervals] of absentParentIntervals(base, featureId, calendar)) {
-    base = clearParentWithin(base, [featureId], parentId, intervals, calendar);
-    parents.add(parentId);
+  // 開始年を親より前へ動かすなど、この編集で新たに親が居ない年を指す区間だけ所属を外す。
+  // 編集の前から親が居ない年の所属は、親が戻ったときのために残す（B191）。
+  const absentAfter = absentParentIntervals(base, featureId, calendar);
+  if (absentAfter.size > 0) {
+    const absentBefore = absentParentIntervals(histories, featureId, calendar);
+    for (const [parentId, intervals] of absentAfter) {
+      const newlyAbsent = subtractIntervals(intervals, absentBefore.get(parentId) ?? [], calendar);
+      if (newlyAbsent.length === 0) continue;
+      base = clearParentWithin(base, [featureId], parentId, newlyAbsent, calendar);
+      parents.add(parentId);
+    }
   }
 
   // F の存在が変わったので、F の親（どの年でも）と、F を子の並びに載せている集約地物の

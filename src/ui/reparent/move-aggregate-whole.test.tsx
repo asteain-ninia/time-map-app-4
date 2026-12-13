@@ -4,12 +4,14 @@
 // （`affiliation/proposal.ts`）から確定の口（`createLiveAffiliationBinding`）まで通し、年ごとの姿とデータ整合性チェックで
 // 固定する。材料は隣り合う 1 枚の面情報で、A は 0 年から集約地物（下位領域は X と「A 直轄領」）。
 
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
-import { createAnchorEntry } from '../../domain/anchor-series';
+import { changeStart, createAnchorEntry, setEnd } from '../../domain/anchor-series';
 import { featuresWithDestination } from '../../domain/affiliation/candidates';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
+import { editFeatureInterval } from '../../domain/affiliation/interval-edit';
 import { MSG_AFFILIATION_CYCLE, MSG_AFFILIATION_SAME } from '../../domain/affiliation/messages';
 import { gainingParentId } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
@@ -17,11 +19,13 @@ import { createBasicAttributes, createColorInfo, withName } from '../../domain/a
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createAggregateFeature, createLeafFeature, isDirectDomainLeaf, isTopLevelByUser, withAggregateChildIds, withAttributes, type Feature } from '../../domain/feature';
+import { buildForest } from '../../domain/hierarchy/forest';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../../domain/merge/index';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { checkConsistency, isParsed, manifestToProject, parseManifest, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
@@ -29,6 +33,10 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveEditBinding, createLiveMergeBinding, type DomainRoot } from '../consistency-binding';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
+import { formatTimePoint } from '../timeline/time-display';
+import { reparentCarryNotice } from './carry-notice';
+import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
+import { REPARENT_STRINGS } from './strings';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -129,6 +137,15 @@ function rename(root: DomainRoot, id: string, year: number, name: string): Domai
 
 const issues = (root: DomainProject): string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
+
+function reopen(root: DomainProject): DomainProject {
+  expect(checkBeforeSave(root, calendar)).toEqual([]);
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))));
+  if (!isParsed(parsed)) throw new Error(parsed.message);
+  const reopened = manifestToProject(parsed.manifest);
+  expect(issues(reopened)).toEqual([]);
+  return reopened;
+}
 
 const idNamed = (root: DomainProject, name: string, year: number): string =>
   String(featuresAt(root, Y(year)).find((f) => f.attributes.name === name)!.id);
@@ -245,6 +262,61 @@ describe('国を移した後の年: 州の出入りは記録どおりで、国�
     expect(rows(s, 1600, 'A', 'X')).toEqual(['A＊→E', 'X→A']);
     expect(rows(s, 1900, 'A', 'X')).toEqual(['A＊→W', 'X→A']);
     expect(issues(s)).toEqual([]);
+  });
+
+  it('1500 年に A を移すと、1800 年の最上位の選択で止まると予告し、確定でもその選択を残す', () => {
+    let root = move(START, ['A'], parentNone, 1800);
+    root = move(root, ['X'], parentExisting(fid('A')), 1000);
+    root = move(root, ['Z'], parentExisting(fid('E')), 1000);
+    root = rename(root, 'A', 1700, '新A');
+    root = reopen(move(root, ['W'], parentExisting(fid('A')), 1800));
+    expect(rows(root, 1500, 'A', 'X')).toEqual(['A＊→最上位', 'X→A']);
+    expect(isTopLevelByUser(featuresAt(root, Y(1800)).find((f) => f.id === fid('A'))!)).toBe(true);
+
+    const time = Y(1500);
+    render(
+      <ReparentOptionsDialog
+        features={featuresAt(root, time)}
+        recordedFeatures={recordedFeaturesAt(root, time)}
+        plan={{ movedIds: [fid('A')], dropped: [] }}
+        initialChoice={REPARENT_CHOICE.Existing}
+        initialParentId={fid('E')}
+        eligibility={() => null}
+        yearLabel={formatTimePoint(time)}
+        committing={false}
+        message={null}
+        carryNotice={(destination, targetIds, features) =>
+          reparentCarryNotice(root.histories, features, targetIds, destination, time, calendar)
+        }
+        onConfirm={(decision) => {
+          root = move(root, ['A'], decision, 1500);
+        }}
+        onCancel={() => {}}
+      />,
+    );
+    const preview = screen.getByTestId('reparent-preview');
+    expect.soft(preview).toHaveTextContent(REPARENT_STRINGS.previewCarryLater([formatTimePoint(Y(1700))]));
+    expect.soft(preview).toHaveTextContent(REPARENT_STRINGS.previewCarryStops([formatTimePoint(Y(1800))]));
+    const confirm = screen.getByTestId('reparent-options-confirm');
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+
+    expect(rows(root, 1500, 'A', 'X')).toEqual(['A＊→E', 'X→A']);
+    expect(rows(root, 1700, '新A', 'X')).toEqual(['X→新A', '新A＊→E']);
+    const independent = featuresAt(root, Y(1800)).find((f) => f.id === fid('A'))!;
+    expect.soft(independent.parentId).toBeUndefined();
+    expect(isTopLevelByUser(independent)).toBe(true);
+    expect(rows(root, 2000, 'W')).toEqual([`W→${independent.attributes.name}`]);
+    reopen(root);
+  });
+
+  it('最上位にした印が改名の記録へ写されていれば、改名の年にも新しい所属を引き継ぐ', () => {
+    const independent = move(S1, ['A'], parentNone, 1000);
+    const before = rename(independent, 'A', 1800, '新A');
+    expect(isTopLevelByUser(featuresAt(before, Y(1800)).find((f) => f.id === fid('A'))!)).toBe(true);
+    const after = move(before, ['A'], parentExisting(fid('E')), 1500);
+    expect(rows(after, 1500, 'A')).toEqual(['A＊→E']);
+    expect(rows(after, 1800, '新A')).toEqual(['新A＊→E']);
   });
 });
 
@@ -408,6 +480,63 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     const { state } = mergeWithA(before, 'E', 1000);
     expect(issues(state)).toEqual([]);
     expect(anchorsOf(state, 'E')).toEqual([0]);
+  });
+
+  it('1500〜1600 年に空になった国を片付けても、連合 V が途切れる 1900〜2100 年の所属を残す', () => {
+    let root = move(START, ['W'], parentCreate({ name: 'V' }, parentNone), 0);
+    const v = idNamed(root, 'V', 0);
+    root = rename(root, v, 2100, '新V');
+    const first = root.histories.find((h) => h.featureId === fid(v))!.series.entries[0]!;
+    const end = editFeatureInterval(root.histories, fid(v), (series) => setEnd(series, first.anchor.id, Y(1900), calendar), calendar);
+    if (!end.ok) throw new Error(JSON.stringify(end.reason));
+    root = { ...root, histories: end.histories };
+    root = move(root, ['Z'], parentCreate({ name: 'R' }, parentExisting(fid(v))), 0);
+    const r = idNamed(root, 'R', 0);
+    root = move(root, ['A'], parentExisting(fid(r)), 1500);
+    root = move(root, ['E'], parentExisting(fid(r)), 1600);
+    root = move(root, ['Z'], parentNone, 1200);
+    root = move(root, ['W'], parentNone, 1700);
+    const before = reopen(move(root, ['X'], parentExisting(fid('A')), 0));
+    expect(rows(before, 1300, 'R')).toEqual([]);
+    expect(rows(before, 1500, 'A')).toEqual(['A＊→R']);
+    expect(rows(before, 1600, 'E')).toEqual(['E→R']);
+    expect(featuresAt(before, Y(2000)).some((f) => f.id === fid(v))).toBe(false);
+    const recordedParent = (state: DomainProject, year: number) =>
+      recordedFeaturesAt(state, Y(year)).find((f) => f.id === fid(r))?.parentId;
+    expect(recordedParent(before, 2000)).toBe(fid(v));
+
+    const after = reopen(mergeWithA(before, r, 1000).state);
+    expect(recordedFeaturesAt(after, Y(1500)).find((f) => f.id === fid(r))).toBeUndefined();
+    expect(rows(after, 1600, 'R')).toEqual(['R＊→V']);
+    const duringGap = buildForest(featuresAt(after, Y(2000)));
+    expect(duringGap.byId.has(fid(v))).toBe(false);
+    expect(duringGap.rootIds).toContain(fid(r));
+    expect.soft(recordedParent(after, 2000)).toBe(fid(v));
+    expect(rows(after, 2200, 'R')).toEqual(['R＊→新V']);
+
+    const last = after.histories.find((h) => h.featureId === fid(v))!.series.entries.find((e) => e.start.year === 2100)!;
+    const edit = editFeatureInterval(after.histories, fid(v), (series) => changeStart(series, last.anchor.id, Y(2000), calendar), calendar);
+    if (!edit.ok) throw new Error(JSON.stringify(edit.reason));
+    const shifted = reopen({ ...after, histories: edit.histories });
+    expect(featuresAt(shifted, Y(1950)).some((f) => f.id === fid(v))).toBe(false);
+    expect(recordedParent(shifted, 1950)).toBe(fid(v));
+    expect(rows(shifted, 2050, 'R')).toEqual(['R＊→新V']);
+  });
+
+  it('最初の年に合体すると、消えた A だけを抱えて戻るはずだった R の記録は残らない', () => {
+    let root = move(START, ['Z'], parentCreate({ name: 'R' }, parentNone), 0);
+    const r = idNamed(root, 'R', 0);
+    root = move(root, ['A'], parentExisting(fid(r)), 1500);
+    root = move(root, ['Z'], parentNone, 1200);
+    const before = reopen(move(root, ['X'], parentExisting(fid('A')), 0));
+    expect(rows(before, 1000, 'R')).toEqual(['R＊→最上位']);
+    expect(rows(before, 1300, 'R')).toEqual([]);
+    expect(rows(before, 1500, 'A')).toEqual(['A＊→R']);
+
+    const { state } = mergeWithA(before, r, 0);
+    expect(issues(state)).toEqual([]);
+    expect(state.histories.some((h) => h.featureId === fid(r))).toBe(false);
+    reopen(state);
   });
 });
 

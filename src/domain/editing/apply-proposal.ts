@@ -103,8 +103,8 @@ import {
   endEmptiedTails,
   intersectIntervals,
   mergeIntervals,
+  newlyEmptyAggregateIntervals,
   repointParentWithin,
-  subtractIntervals,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
   type TimeInterval,
 } from '../affiliation/interval-edit';
@@ -1868,11 +1868,7 @@ export function applyMergeProposal(
   // 触らない。
   for (const [featureId, returning] of later.returning) {
     if (returning.length === 0) continue;
-    const emptied = subtractIntervals(
-      emptyAggregateIntervals(histories, featureId, calendar),
-      emptyAggregateIntervals(root.histories, featureId, calendar),
-      calendar,
-    );
+    const emptied = newlyEmptyAggregateIntervals(root.histories, histories, featureId, calendar);
     cutChildlessYears(featureId, intersectIntervals(emptied, returning, calendar));
   }
 
