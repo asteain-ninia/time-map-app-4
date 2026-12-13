@@ -152,3 +152,31 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
     expect(app.store.getState().documentLoadActive).toBe(false);
   });
 });
+
+describe('競合解決のダイアログを閉じた後の道具', () => {
+  it('右の欄の存続期間の編集で出たダイアログを解決しても、分割の分断線は残り、捨てるかも聞かない', async () => {
+    const app = await mount(laterOverlapWorld());
+    await startEditing(app, 1150, 'b');
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 14, 11);
+    await app.tap('knife-input-layer', 14, -1);
+    expect(app.text('knife-point-count')).toBe('2');
+    await app.click('anchor-interval-end-anchor-b-0-clear');
+    await resolveConflict(app);
+    expect(app.has('knife-draft-discard-confirm')).toBe(false);
+    expect(app.text('knife-point-count')).toBe('2');
+  });
+
+  it('同じダイアログをやめても、打ったばかりの分断線の点は残る', async () => {
+    const app = await mount(laterOverlapWorld());
+    await startEditing(app, 1150, 'b');
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 14, 11);
+    expect(app.text('knife-point-count')).toBe('1');
+    await app.click('anchor-interval-end-anchor-b-0-clear');
+    await app.click('conflict-cancel');
+    expect(app.text('knife-point-count')).toBe('1');
+  });
+});

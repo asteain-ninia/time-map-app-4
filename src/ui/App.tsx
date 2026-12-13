@@ -1935,6 +1935,7 @@ export function App(): JSX.Element {
     setConflictState({
       pending,
       applyResolutions,
+      pausedTool: false,
       anchorTime: proposal.anchorTime,
       ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
       resolvedNote: (after) =>
@@ -2269,6 +2270,7 @@ export function App(): JSX.Element {
           setConflictState({
             pending: result,
             applyResolutions: apply,
+            pausedTool: false,
             // fr100: stash the paused proposal's anchor time (= currentTime at this
             // synchronous pause) so the eventual modal commit recolors at the SAME
             // time the proposal anchored at, not whatever the clock shows later.
@@ -3865,6 +3867,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: hostBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         // fr100: the paused PROPOSAL's own anchor time — the modal commit recolors at
         // the time the edit anchors at, not whatever the view shows later.
         anchorTime: proposal.anchorTime,
@@ -3887,6 +3890,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: knifeBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: inheritorId },
       });
@@ -3902,6 +3906,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: mergeBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
       });
@@ -3918,6 +3923,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         anchorTime: proposal.anchorTime,
         ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
       });
@@ -3935,6 +3941,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: ringEditBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         anchorTime: proposal.anchorTime,
         ...(fid !== undefined ? { preference: { featureId: fid } } : {}),
       });
@@ -3950,6 +3957,7 @@ export function App(): JSX.Element {
       setConflictState({
         pending: result,
         applyResolutions: drillBootstrap.applyResolutionsFor(proposal),
+        pausedTool: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.newFeature.id },
       });
@@ -4004,7 +4012,7 @@ export function App(): JSX.Element {
         if (text !== null) statusMessageStoreRef.current?.success(text);
       }
       setConflictState(null);
-      reArmActiveTool();
+      if (conflictState?.pausedTool === true) reArmActiveTool();
     },
     [recordCommit, recordAddCommit, reArmActiveTool, conflictState, store],
   );
@@ -4014,8 +4022,8 @@ export function App(): JSX.Element {
     // 言わなくなったので、その代わり。`AddToolController` の draftSizeRef の注記）。
     statusMessageStoreRef.current?.notice(RESOLVED_STRINGS.cancelled);
     setConflictState(null);
-    reArmActiveTool();
-  }, [reArmActiveTool]);
+    if (conflictState?.pausedTool === true) reArmActiveTool();
+  }, [reArmActiveTool, conflictState]);
 
   // HB3-11 — feature detail panels (FR-99後段). The U32 DetailPanels + open-panel
   // model existed and were unit-tested, but the property panel's「詳細」button's
@@ -4489,6 +4497,7 @@ export function App(): JSX.Element {
           setConflictState({
             pending: result,
             applyResolutions: intervalBinding.applyResolutionsFor(proposal),
+            pausedTool: false,
             anchorTime: recolorAt,
             preference: { featureId: intent.featureId },
             resolvedNote: (after) => cascadeStatus(after) ?? '',
@@ -5874,6 +5883,12 @@ type OpenEditConflict = (
 interface ConflictPending {
   readonly pending: ConflictsPendingResult<DomainRoot>;
   readonly applyResolutions: ApplyResolutions<DomainRoot>;
+  /**
+   * 確定の途中で止まっているのが、いま構えている道具か。道具なら、ダイアログが閉じたら構え直して止まった局面を捨てる。
+   * 右の欄の存続期間の編集・頂点の削除・ドラッグなら構え直さない ―― そのとき道具が持っている描きかけは
+   * この確定と関係が無く、構え直すと黙って消えるか、持ち替えていないのに「捨てますか」と聞くことになる。
+   */
+  readonly pausedTool: boolean;
   /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
   readonly resolvedNote?: (after: DomainRoot) => string;
   /**
