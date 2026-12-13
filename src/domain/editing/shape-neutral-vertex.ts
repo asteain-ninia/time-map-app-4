@@ -33,7 +33,7 @@ import { buildForest } from '../hierarchy/forest';
 import { liesMidEdge } from '../knife/split-geometry';
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { distinctAnchorTimes } from '../persistence/consistency';
-import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from '../persistence/consistency-seams';
+import { tJunctionKeys } from '../persistence/consistency-seams';
 import type { FeatureHistory } from '../persistence/serialize';
 import { entryEffectiveEnd } from '../promotion/materialize-over-time';
 import {
@@ -404,8 +404,9 @@ export function insertCollinearVertex(
  *
  * - **判定と断面は開くときの検査と同じ**（原則 10）。重なりは存在する地物の断面（`existingSliceAt`・
  *   `sliceVertexStore`）の末端の形（`extractTerminalShapes` → `detectTerminalOverlaps`）。T 字は継ぎ目の検出
- *   （`detectUnsharedSeams`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
- *   前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の年。入れる前の記録にもある組・行は数えない。
+ *   （`tJunctionKeys`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
+ *   前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の年。入れる前の記録の同じ年にもある重なりの
+ *   組と、同じ年の同じ位置にもある T 字は数えない（同じ組の T 字が別の年や辺の別の所に前からあっても、増えた T 字は数える）。
  * - **調べる地物は、入れた辺の近くだけ**（速さ。斜めの辺で T より前の切れ目が多い 5,000 件の記録で、全部を組むと分割 1 回が
  *   数分かかった）。どれかの錨の頂点表の外接矩形が、書き換えた錨の辺と頂点の外接矩形 `region` と重なる履歴と、集約地物を
  *   載せる履歴（直轄領が存在するかを決める）だけで断面を組む。新しい重なり・T 字は、入れた辺の近くの地物どうしにしか
@@ -464,16 +465,8 @@ function earlierYearsBreak(
   }
 
   // 2. 新しい T 字。
-  const tJunctions = (hs: readonly FeatureHistory[]): Set<string> =>
-    new Set(
-      detectUnsharedSeams(hs, times, calendar)
-        .filter((f) => f.detail === UNSHARED_SEAM_DETAIL.TJunction)
-        .map((f) => `${String(f.featureIds[0])}|${String(f.featureIds[1])}`),
-    );
-  if (times.length > 0) {
-    const old = tJunctions(nearBefore);
-    for (const row of tJunctions(nearAfter)) if (!old.has(row)) return NOT_APPLIED.EarlierTJunction;
-  }
+  const old = tJunctionKeys(nearBefore, times, calendar);
+  for (const key of tJunctionKeys(nearAfter, times, calendar)) if (!old.has(key)) return NOT_APPLIED.EarlierTJunction;
   return NOT_APPLIED.None;
 }
 

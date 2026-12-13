@@ -74,6 +74,40 @@ const APART = { ox: 40, oy: 0 };
  */
 const ON_TOP = { ox: 5, oy: 2 };
 
+describe('整合性チェック — 地物の並びが同じで頂点の座標だけが違う錨を、同じ形と読まない', () => {
+  /**
+   * 0 年と 100 年の錨が、地物の並び（同じオブジェクト）を分け合い、頂点表だけが違う B。共有する頂点を隣の側から
+   * 動かした確定は、地物に触らず頂点表だけを替えるので、アプリの記録はこの形になる。
+   */
+  function movedByNeighbour(from: { ox: number; oy: number }, to: { ox: number; oy: number }): DomainProject {
+    const before = squareLeaf('leaf-b', 'B国', from.ox, from.oy);
+    const after = squareLeaf('leaf-b', 'B国', to.ox, to.oy);
+    const first = createAnchorSnapshot([before.feature], createVertexStore(before.vertices));
+    const second = createAnchorSnapshot(first.features, createVertexStore(after.vertices));
+    expect(second.features).toBe(first.features);
+    const entries = [
+      createAnchorEntry(createAnchor(asAnchorId('b-0'), first), timePointYear(0), timePointYear(100)),
+      createAnchorEntry(createAnchor(asAnchorId('b-100'), second), timePointYear(100), null),
+    ];
+    return project([
+      squareHistory('leaf-a', [STILL_A]),
+      { featureId: asFeatureId('leaf-b'), series: normalizeSeries(entries, CAL) },
+    ]);
+  }
+
+  it('重なりが解けた年を、重なっていると言わない', () => {
+    const { inconsistencies } = checkConsistency(movedByNeighbour(ON_TOP, APART), CAL);
+    expect(overlapsAtYear(inconsistencies, 0)).toHaveLength(1);
+    expect(overlapsAtYear(inconsistencies, 100)).toEqual([]);
+  });
+
+  it('重なりができた年を見落とさない', () => {
+    const { inconsistencies } = checkConsistency(movedByNeighbour(APART, ON_TOP), CAL);
+    expect(overlapsAtYear(inconsistencies, 0)).toEqual([]);
+    expect(overlapsAtYear(inconsistencies, 100)).toHaveLength(1);
+  });
+});
+
 describe('整合性チェック — 形が変わった断面の不整合は使い回しに埋もれない (B21)', () => {
   it('前の年は正常でも、頂点を動かして重なりを作った年ではその年の重なりが出る', () => {
     // 0 年: A(0,0) と B(40,0) は離れている。100 年: B が A に食い込む。
