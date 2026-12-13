@@ -236,6 +236,20 @@ class Session {
     );
     return String(added.id);
   }
+  /** 「頂点」の道具: `year` 年に `owner` の頂点 `dragged` を、別の地物の頂点 `target` へ吸着する。 */
+  snap(year: number, owner: string, dragged: string, target: string): void {
+    const at = getVertex(verticesAt(this.root, Y(year)), asVertexId(target));
+    if (at === undefined) throw new Error('吸着先が無い');
+    this.commit(
+      createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
+      createEditProposal(asFeatureId(owner), Y(year), {
+        feature: this.leafAt(year, owner),
+        vertices: [createVertex(asVertexId(dragged), at.coordinate)],
+        sharePair: { dragged: asVertexId(dragged), target: asVertexId(target) },
+      }),
+      preferMade,
+    );
+  }
   /** 地物 `id` の歴史の錨の始まりの年。 */
   starts(id: string): number[] {
     const h = this.root.histories.find((x) => x.featureId === asFeatureId(id));
@@ -847,6 +861,65 @@ describe('B368 S6 — 角の付け替え: 後の年に角が動く記録があ�
     const s = world();
     s.drill(2000, 'T', CORNER_OF_T);
     for (const owner of ['T', 'H']) for (const year of [1000, 2000, 3000]) expect(s.idAt(year, owner, 20, 20)).toBe('g20_20');
+  });
+});
+
+describe('B368 S6 — 角の付け替え: 後の年に確定してある吸着の記録を、前の年の穴あけの後も読める', () => {
+  // T（西）と H（東）は角 g20_0 (20,0) を共有し、H は 2700 年に名前だけ変えた歴史の錨を持つ（だから、2000 年の穴あけは
+  // 角を新しい頂点に作り直す）。
+  const world = (...extra: readonly FeatureHistory[]): Session =>
+    new Session([
+      history([[0, box('T', 0, 20, 0, 20)]]),
+      history([[0, box('H', 20, 40, 0, 20)], [2700, box('H', 20, 40, 0, 20, undefined, '改名後の H')]]),
+      ...extra,
+    ]);
+  const HOLE = [c(20, 0), c(14, 8), c(10, 2)];
+  const drill = (s: Session): void => {
+    s.drill(2000, 'T', HOLE);
+    // 前提: 角は新しい頂点に作り直され、前の年の H も同じ頂点を引く。
+    expect(s.idAt(2000, 'H', 20, 0)).not.toBe('g20_0');
+    expect(s.idAt(500, 'H', 20, 0)).toBe(s.idAt(2000, 'H', 20, 0));
+  };
+
+  it('角を 3000 年に別の面情報 G の角 g へ吸着してある: 500 年に角へ吸着した N は、穴あけの後に足しても先に足しても、3000 年から g を引く', () => {
+    const G = face('G', [['g', 20, -2], ['g1', 16, -8], ['g2', 18, -8]]);
+    const addN = (s: Session): void =>
+      s.add(500, face('N', [[s.idAt(500, 'H', 20, 0)!, 20, 0], ['n1', 24, -10], ['n2', 28, -10]]));
+    const last = world(history([[0, G]]));
+    last.snap(3000, 'H', 'g20_0', 'g');
+    drill(last);
+    addN(last);
+    const first = world(history([[0, G]]));
+    addN(first);
+    first.snap(3000, 'H', 'g20_0', 'g');
+    drill(first);
+    for (const s of [last, first]) {
+      expect(s.starts('N')).toEqual([500, 3000]);
+      expect(s.idAt(2000, 'N', 20, 0)).toBe(s.idAt(2000, 'H', 20, 0));
+      expect(s.idAt(3000, 'H', 20, -2)).toBe('g');
+      expect(s.idAt(3000, 'N', 20, -2)).toBe('g');
+      expect(s.reloadIssues()).toEqual([]);
+    }
+  });
+
+  it('2500 年に別の面情報 K の角 k をこの角へ吸着してある: 1000 年に k へ吸着した O は、穴あけの後に足しても先に足しても、2500 年から K と同じ頂点を引く', () => {
+    const K = face('K', [['k', 19, -1], ['k1', 10, -8], ['k2', 14, -8]]);
+    const addO = (s: Session): void => s.add(1000, face('O', [['k', 19, -1], ['o1', 22, -8], ['o2', 26, -8]]));
+    const last = world(history([[0, K]]));
+    last.snap(2500, 'K', 'k', 'g20_0');
+    drill(last);
+    addO(last);
+    const first = world(history([[0, K]]));
+    addO(first);
+    first.snap(2500, 'K', 'k', 'g20_0');
+    drill(first);
+    for (const s of [last, first]) {
+      expect(s.starts('O')).toEqual([1000, 2500]);
+      const corner = s.idAt(2500, 'K', 20, 0);
+      expect(corner).toBe(s.idAt(2500, 'H', 20, 0));
+      expect(s.idAt(2500, 'O', 20, 0)).toBe(corner);
+      expect(s.reloadIssues()).toEqual([]);
+    }
   });
 });
 
