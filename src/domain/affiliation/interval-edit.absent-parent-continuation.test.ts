@@ -1,0 +1,89 @@
+/**
+ * 存続期間の編集で記録が延びた年に上位領域が居なくても、延びる前の記録がすぐ隣の年で既に居ない上位領域を
+ * 指していたなら、その続きとして所属を残す（消した歴史の錨の年に歴史の錨を作り直さない・記録を 2 本に割らない）。
+ *
+ * 材料: 国 P は 0〜145 年（P の始まりを変える検査だけ 50 年から）。州 D は 0 年から、州 C は 130 年から P の下。C の記録は
+ * 145 年より後も P を指したまま。
+ */
+import { describe, expect, it } from 'vitest';
+
+import { changeStart, deleteAnchor, setEnd } from '../anchor-series';
+import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import type { Feature } from '../feature';
+import type { FeatureHistory } from '../persistence/serialize';
+import { getCalendar } from '../time/calendar';
+import { timePointYear } from '../time/time-point';
+
+import { editFeatureInterval } from './interval-edit';
+
+const calendar = getCalendar('gregorian');
+const y = timePointYear;
+
+function entryOf(id: string, year: number, features: readonly Feature[], vertices: Parameters<typeof anchorOf>[2], end: number | null = null) {
+  return { anchor: anchorOf(`anchor-${id}-${year}`, features, vertices), start: y(year), end: end === null ? null : y(end) };
+}
+
+function material(options: { readonly pStart?: number; readonly underWAt200?: boolean } = {}): readonly FeatureHistory[] {
+  const pStart = options.pStart ?? 0;
+  const d = leafTile('D', 0, 0, 10, 10, 'P');
+  const c = leafTile('C', 10, 0, 10, 10, 'P', [d]);
+  const histories: FeatureHistory[] = [
+    {
+      featureId: fid('P'),
+      series: {
+        entries: [entryOf('P', pStart, [aggregate('P', ['D'])], []), entryOf('P', 130, [aggregate('P', ['D', 'C'])], [], 145)],
+      },
+    },
+    { featureId: fid('D'), series: { entries: [entryOf('D', pStart, [d.feature], d.vertices)] } },
+    { featureId: fid('C'), series: { entries: [entryOf('C', 130, [c.feature], c.vertices)] } },
+  ];
+  if (options.underWAt200 !== true) return histories;
+  const cUnderW = leafTile('C', 10, 0, 10, 10, 'W', [d]);
+  return [
+    ...histories.slice(0, 2),
+    { featureId: fid('C'), series: { entries: [entryOf('C', 130, [c.feature], c.vertices), entryOf('C', 200, [cUnderW.feature], c.vertices)] } },
+    { featureId: fid('W'), series: { entries: [entryOf('W', 200, [aggregate('W', ['C'])], [])] } },
+  ];
+}
+
+/** C の歴史の錨ごとの「開始年〜終了年:指している上位領域」。 */
+function recordsOfC(histories: readonly FeatureHistory[]): string[] {
+  const own = histories.find((h) => h.featureId === fid('C'));
+  return (own?.series.entries ?? []).map((entry) => {
+    const self = entry.anchor.snapshot.features.find((f) => f.id === fid('C'));
+    return `${entry.start.year}〜${entry.end === null ? '' : entry.end.year}:${self?.parentId === undefined ? '最上位' : String(self.parentId)}`;
+  });
+}
+
+function anchorOfC(histories: readonly FeatureHistory[], year: number) {
+  return histories.find((h) => h.featureId === fid('C'))!.series.entries.find((e) => e.start.year === year)!.anchor.id;
+}
+
+function edit(histories: readonly FeatureHistory[], op: Parameters<typeof editFeatureInterval>[2]): readonly FeatureHistory[] {
+  const result = editFeatureInterval(histories, fid('C'), op, calendar);
+  if (!result.ok) throw new Error(JSON.stringify(result.reason));
+  return result.histories;
+}
+
+describe('editFeatureInterval — 延びた年の、前から居ない上位領域を指す所属', () => {
+  it('200 年の歴史の錨を消すと、200 年に歴史の錨は残らず、130 年の記録が P を指したまま続く', () => {
+    const before = material({ underWAt200: true });
+    expect(recordsOfC(before)).toEqual(['130〜:P', '200〜:W']);
+    const after = edit(before, (series) => deleteAnchor(series, anchorOfC(before, 200), calendar));
+    expect(recordsOfC(after)).toEqual(['130〜:P']);
+  });
+
+  it('160 年で終わらせてから終わりを外すと、記録は 160 年で割れずに元の 1 本へ戻る', () => {
+    const before = material();
+    const ended = edit(before, (series) => setEnd(series, anchorOfC(before, 130), y(160), calendar));
+    expect(recordsOfC(ended)).toEqual(['130〜160:P']);
+    const reopened = edit(ended, (series) => setEnd(series, anchorOfC(ended, 130), null, calendar));
+    expect(recordsOfC(reopened)).toEqual(['130〜:P']);
+  });
+
+  it('開始年を P の始まり（50 年）より前の 30 年へ動かすと、30〜50 年だけ所属を外す', () => {
+    const before = material({ pStart: 50 });
+    const after = edit(before, (series) => changeStart(series, anchorOfC(before, 130), y(30), calendar));
+    expect(recordsOfC(after)).toEqual(['30〜:最上位', '50〜:P']);
+  });
+});
