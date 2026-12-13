@@ -740,9 +740,9 @@ export interface RenameResult {
  *   （`apply-proposal.ts` の `followVertexTracksAcross`）。
  * - **T に効いている `from` の錨が 1 つでも付け替えられなければ、何も書かない**（`applied` が偽）。T に `from` を引く錨が
  *   無いときも同じ。
- * - 体は `to` のものを使う（その錨に `to` の体が既にあれば、それを使う）。`from` の体が目盛りの外にあると、`to` の体との
- *   わずかなずれで T より前の年の形も動く。そのために前の年に新しい重なり・前の版に無い T 字ができるなら、何も書かない
- *   （{@link earlierYearsBreak}。入れるときと同じ決まり）。
+ * - 体は `to` のものを使う（その錨に `to` の体が既にあれば、それを使う）。`from` の体が目盛りの外にあると座標が変わるが、
+ *   違いは目盛り 1 つ未満で、重なりの検出は目盛りに揃えてから見る（`geometry/boolean-ops.ts`）。だから、どの年にも新しい
+ *   重なりはできない（入れるときの {@link earlierYearsBreak} に当たる確かめは要らない）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
@@ -804,42 +804,19 @@ export function renameVertexAtSamePoint(
   spans.sort((p, q) => compare(p.start, q.start, calendar));
 
   const remap: VertexRemap = new Map([[from, to.id]]);
-  // 体の座標が少しでも変わった錨と、その頂点の両隣までの外接矩形（前の年の重なりを調べる範囲）。
-  const bent = new Set<AnchorEntry>();
-  const region = new BoxBuilder();
   const next = histories.map((history, h) => {
     if (!accepted[h]!.includes(true)) return history;
     const entries = history.series.entries.map((entry, e) => {
       if (!accepted[h]![e]!) return entry;
       const snap = entry.anchor.snapshot;
       const features = snap.features.map((f) => (takes(f) ? repointThroughRemap(f, remap) : f));
-      const was = getVertex(snap.vertices, from)!;
-      const now = getVertex(snap.vertices, to.id) ?? to;
+      const body = getVertex(snap.vertices, to.id) ?? to;
       const stillCited = features.some((f) => referencedVertexIds(f).includes(from));
-      const store = createVertexStore([...[...snap.vertices.byId.values()].filter((v) => stillCited || v.id !== from), now]);
-      const out = withEntrySnapshot(entry, createAnchorSnapshot(features, store));
-      if (was.coordinate.lon !== now.coordinate.lon || was.coordinate.lat !== now.coordinate.lat) {
-        bent.add(out);
-        region.add(was.coordinate);
-        region.add(now.coordinate);
-        for (const f of snap.features) {
-          for (const { ids } of vertexIdLists(f)) {
-            ids.forEach((id, i) => {
-              if (id !== from) return;
-              region.add(getVertex(snap.vertices, ids[(i + 1) % ids.length]!)?.coordinate);
-              region.add(getVertex(snap.vertices, ids[(i + ids.length - 1) % ids.length]!)?.coordinate);
-            });
-          }
-        }
-      }
-      return out;
+      const kept = [...snap.vertices.byId.values()].filter((v) => stillCited || v.id !== from);
+      return withEntrySnapshot(entry, createAnchorSnapshot(features, createVertexStore([...kept, body])));
     });
     return { featureId: history.featureId, series: { entries } };
   });
-  // 体が少しも変わらなければ、id を替えただけなので、どの年の形も継ぎ目も悪くならない。
-  if (bent.size > 0 && earlierYearsBreak(histories, next, bent, region.box(), at, calendar) !== NOT_APPLIED.None) {
-    return refused;
-  }
   return { histories: next, applied: true, spans };
 }
 

@@ -86,7 +86,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     const marks = [
       { at: timePointYear(3000), from: asVertexId('d'), to: asVertexId('e') },
       { at: timePointYear(3000), from: asVertexId('e'), to: asVertexId('f') },
-      { at: timePointYear(3500), from: asVertexId('k1'), to: asVertexId('k2') },
+      { at: timePointYear(3500), from: asVertexId('k1'), to: asVertexId('k2'), trackedBefore: timePointYear(2500) },
     ] as const;
     const withMarks: DomainProject = { ...base, snapMarks: marks };
     const json: unknown = JSON.parse(JSON.stringify(serialize(withMarks)));
@@ -98,6 +98,9 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     expect(projectsEqual(withMarks, restored)).toBe(true);
     expect(projectsEqual(withMarks, base)).toBe(false);
     expect(projectsEqual(withMarks, { ...base, snapMarks: [marks[1], marks[0], marks[2]] })).toBe(false);
+
+    const unscoped = { at: marks[2].at, from: marks[2].from, to: marks[2].to };
+    expect(projectsEqual(withMarks, { ...base, snapMarks: [marks[0], marks[1], unscoped] })).toBe(false);
 
     const plain: unknown = JSON.parse(JSON.stringify(serialize(base)));
     expect(Object.prototype.hasOwnProperty.call(plain, 'snapMarks')).toBe(false);
