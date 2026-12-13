@@ -9,7 +9,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../../domain/anchor-series';
-import { parentExisting } from '../../domain/affiliation/decision';
+import { parentExisting, parentNone } from '../../domain/affiliation/decision';
 import { MSG_AFFILIATION_CYCLE } from '../../domain/affiliation/messages';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -85,6 +85,24 @@ function nestedUnderTarget(): DomainProject {
     own('U1', [[1900, u1.feature, u1.vertices]]),
     own('B', [[1900, aggregate('B', ['A'], 'T'), []]]),
     own('A', [[1900, aggregate('A', [], 'B'), []]]),
+  ]);
+}
+
+/**
+ * 連合 P（存在）の下に、下位領域が無くて存在しない国 R・Q と、隣り合う州 S・S2・S3 が居る。P の外に、隣り合う最上位の
+ * 末端地物 A・B。
+ */
+function union(): DomainProject {
+  const a = leafTile('A', 0, 0, 10, 10);
+  const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
+  const s = leafTile('S', 0, 20, 10, 10, 'P');
+  const s2 = leafTile('S2', 10, 20, 10, 10, 'P', [s]);
+  const s3 = leafTile('S3', 20, 20, 10, 10, 'P', [s2]);
+  return project([
+    ...[a, b, s, s2, s3].map((t) => own(String(t.feature.id), [[1900, t.feature, t.vertices]])),
+    own('P', [[1900, aggregate('P', ['R', 'Q', 'S', 'S2', 'S3']), []]]),
+    own('R', [[1900, aggregate('R', [], 'P'), []]]),
+    own('Q', [[1900, aggregate('Q', [], 'P'), []]]),
   ]);
 }
 
@@ -211,5 +229,34 @@ describe('合体（結合）: その年に存在しない集約地物を結果�
     expect(tool.hook.result.current.flow).toBe(MERGE_FLOW.Rejected);
     expect(tool.last()).toBeNull();
     expect(tool.state()).toBe(root);
+  });
+});
+
+// 審査の指摘（2026-12-13）。所属変更と同じ形（`reparent/absent-destination.test.tsx`）。
+describe('合体（結合）: 連合の下に居る、その年に存在しない国は、連合の下位領域の一覧に残る', () => {
+  const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
+
+  it.each([
+    ['存在しない国 R の下に置く', ['A', 'B'], parentExisting(fid('R')), ['Q', 'R', 'S', 'S2', 'S3']],
+    ['最上位に置く', ['A', 'B'], parentNone, ['Q', 'R', 'S', 'S2', 'S3']],
+    ['連合 P の下に置く', ['A', 'B'], parentExisting(fid('P')), ['Q', 'R', 'RES', 'S', 'S2', 'S3']],
+    ['P の州どうしを結んで R の下に置く', ['S', 'S2'], parentExisting(fid('R')), ['Q', 'R', 'S3']],
+    ['P の州どうしを結んで最上位に置く', ['S', 'S2'], parentNone, ['Q', 'R', 'S3']],
+  ] as const)('%s', (_label, targets, decision, expected) => {
+    const root = union();
+    expect(said(root).filter((l) => l.includes('mismatch'))).toEqual([]);
+    const tool = mountTool(root, 1950);
+    openChoosing(tool, targets);
+    act(() => tool.hook.result.current.confirmWith(decision, propertyInherit(fid(targets[0]))));
+    expect(tool.hook.result.current.message).toBeNull();
+    expect(tool.last()?.status).toBe(PROCESS_STATUS.Committed);
+    const next = tool.state();
+    expectNoNewComplaints(root, next);
+    const p = featuresAt(next, Y(1950)).find((f) => f.id === fid('P'));
+    const childIds = p?.kind === 'aggregate' ? p.childIds.map((c) => String(c).replace(/^RES.*/, 'RES')).sort() : null;
+    expect(childIds).toEqual(expected);
+    expect(historyOf(next, 'Q')).toBe(historyOf(root, 'Q'));
+    // 出入りの無い連合には、歴史の錨が増えない。
+    if (expected.length === 5 && !expected.includes('RES' as never)) expect(historyOf(next, 'P')).toBe(historyOf(root, 'P'));
   });
 });

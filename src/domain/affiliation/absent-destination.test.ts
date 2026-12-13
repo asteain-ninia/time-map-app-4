@@ -88,8 +88,9 @@ describe('確定と予告が読む地物（featuresWithDestination）', () => {
     ]);
   });
 
-  it('行き先より上の存在しない集約地物は、子の並びの写しを、返す地物に居る下位領域だけにして足す', () => {
-    // P（存在）＞ B（存在しない）＞ A・X（どちらも存在しない）。行き先は A。B の写しは [A, X]。
+  it('返す地物は記録のまま（下位領域の一覧に、返さない存在しない集約地物が載っていても触らない）', () => {
+    // P（存在）＞ B（存在しない）＞ A・X（どちらも存在しない）。行き先は A。X は返さないが、B の一覧 [A, X] はそのまま
+    // （提案が、知らない下位領域を一覧に残す。`hierarchy/child-lists.ts`）。
     const recorded = [
       aggregate('P', ['L', 'B']),
       leaf('L', 'P'),
@@ -100,17 +101,7 @@ describe('確定と予告が読む地物（featuresWithDestination）', () => {
     ];
     const features = featuresWithDestination(existingFeatures(recorded), recorded, fid('A'));
     expect(ids(features)).toEqual(['P', 'L', 'B', 'A']);
-    const childIdsOf = (id: string): string[] | null => {
-      const f = features.find((x) => x.id === fid(id));
-      return f?.kind === 'aggregate' ? f.childIds.map(String) : null;
-    };
-    // 提案は、森と写しが違う集約地物を書き直す。B はこの確定で下位領域が変わらないので、森に合わせて渡す。
-    expect(childIdsOf('B')).toEqual(['A']);
-    // 行き先 A は下位領域を得て書き直される（確定が全部の年の写しを揃え直す）ので、記録の写しのまま。
-    expect(childIdsOf('A')).toEqual(['Y']);
-    expect(features.find((x) => x.id === fid('A'))).toBe(recorded[3]);
-    // 存在する地物には触らない。
-    expect(features.find((x) => x.id === fid('P'))).toBe(recorded[0]);
+    for (const f of features) expect(recorded).toContain(f);
   });
 
   it('所属が輪になった存在しない集約地物でも止まる', () => {

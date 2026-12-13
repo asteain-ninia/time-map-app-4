@@ -20,8 +20,8 @@
 //
 // 下位領域列挙・循環判定は U08 (forest) の循環安全走査を経由し再実装しない。
 
-import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, withAggregateChildIds, type Feature } from '../feature';
-import { buildForest, descendantIds, directChildIds, type Forest } from '../hierarchy/forest';
+import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, type Feature } from '../feature';
+import { descendantIds, type Forest } from '../hierarchy/forest';
 import { absentAggregates } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 
@@ -160,15 +160,9 @@ export function destinationCandidateFeatures(
  * 作る上位領域なら、その置き場）と、そこから記録の所属を上へたどって当たる存在しない集約地物。行き先が存在する地物・
  * 最上位（undefined）なら、`existing` をそのまま返す（今までと同じ地物を渡す）。
  *
- * 提案は、渡した地物の森と子の並びの写し（`childIds`）が違う集約地物を全部書き直す（`proposal.ts` の
- * `syncAggregateChildIds`。並びの順まで比べる）。この確定で下位領域が変わらない集約地物を書き直させないために、
- * 2 つのことをする。
- *   - **並びは記録の断面の順のまま返す。** 足す集約地物を後ろへ回すと、その上の存在する上位領域の森の下位領域の順が
- *     記録の写しと変わり、形の変わらない歴史の錨がその上位領域に 1 本増える。
- *   - **行き先より上の存在しない集約地物は、写しを、返す地物の中に居る下位領域だけにして足す。** 選んでいない存在しない
- *     集約地物を写しに持ったまま渡すと、提案がそれを写しから落として記録へ書き、子の並びの食い違いになる。写しを先に森へ
- *     合わせておけば、提案は書き直さず、記録の写しは元のまま残る。
- * 行き先そのものは下位領域を得て書き直され、確定が全部の年の子の並びを実際の所属から揃え直すので、記録の写しのまま足す。
+ * 並びは記録の断面の順のまま返す。提案は、下位領域の一覧（`childIds`）が渡した地物の所属の並びと違う集約地物を書き直す
+ * （`hierarchy/child-lists.ts` の `resyncChildLists`）ので、足す集約地物を後ろへ回すと、その上の存在する上位領域に、並び
+ * だけが違う歴史の錨が 1 本増える。渡さなかった存在しない集約地物（行き先の兄弟など）は、提案が一覧に書かれたまま残す。
  */
 export function featuresWithDestination(
   existing: readonly Feature[],
@@ -187,14 +181,7 @@ export function featuresWithDestination(
   }
   if (chain.size === 0) return existing;
   const kept = new Set<Feature>(existing);
-  const features = recorded.filter((f) => kept.has(f) || chain.has(f));
-  const forest = buildForest(features);
-  return features.map((f) => {
-    if (f.kind !== FEATURE_KIND.Aggregate || f.id === destinationId || !chain.has(f)) return f;
-    const inForest = directChildIds(forest, f.id);
-    const same = inForest.length === f.childIds.length && inForest.every((id, i) => id === f.childIds[i]);
-    return same ? f : withAggregateChildIds(f, inForest);
-  });
+  return recorded.filter((f) => kept.has(f) || chain.has(f));
 }
 
 /** 許可候補一覧の 1 件: 候補 ID とその表示名 (UI ピッカー用)。 */

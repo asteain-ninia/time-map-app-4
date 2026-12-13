@@ -18,7 +18,13 @@ import {
   featuresWithDestination,
   isLegalNewParent,
 } from '../../domain/affiliation/candidates';
-import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting } from '../../domain/affiliation/decision';
+import {
+  CREATE_TERMINAL,
+  parentCreateWithTerminal,
+  parentExisting,
+  parentNone,
+  type ParentDecision,
+} from '../../domain/affiliation/decision';
 import { aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -99,6 +105,47 @@ function nested(): DomainProject {
     own('B', [[1900, aggregate('B', ['A'], 'P'), []]]),
     own('A', [[1900, aggregate('A', [], 'B'), []]]),
     own('L', [[1900, l.feature, l.vertices]]),
+  ]);
+}
+
+/**
+ * 連合 P（存在）の下に、1500 年から 2500 年まで下位領域が無くて存在しない国 R・Q と、州 S・S2 が居る。P の外に、
+ * 最上位の末端地物 A と、国 T（州 TT）。
+ */
+function union(): DomainProject {
+  const f = leafTile('F', 0, 0, 5, 5, 'R');
+  const g = leafTile('G', 10, 0, 5, 5, 'R');
+  const h = leafTile('H', 20, 0, 5, 5, 'Q');
+  const j = leafTile('J', 30, 0, 5, 5, 'Q');
+  const s = leafTile('S', 40, 0, 5, 5, 'P');
+  const s2 = leafTile('S2', 50, 0, 5, 5, 'P');
+  const a = leafTile('A', 60, 0, 5, 5);
+  const tt = leafTile('TT', 70, 0, 5, 5, 'T');
+  const until1500 = (id: string, tile: ReturnType<typeof leafTile>): FeatureHistory => ({
+    featureId: fid(id),
+    series: { entries: [createAnchorEntry(anchorOf(`anc-${id}-1000`, [tile.feature], tile.vertices), Y(1000), Y(1500))] },
+  });
+  return project([
+    until1500('F', f),
+    own('G', [[2500, g.feature, g.vertices]]),
+    until1500('H', h),
+    own('J', [[2500, j.feature, j.vertices]]),
+    own('S', [[1000, s.feature, s.vertices]]),
+    own('S2', [[1000, s2.feature, s2.vertices]]),
+    own('A', [[1000, a.feature, a.vertices]]),
+    own('TT', [[1000, tt.feature, tt.vertices]]),
+    own('P', [[1000, aggregate('P', ['R', 'Q', 'S', 'S2']), []]]),
+    own('R', [
+      [1000, aggregate('R', ['F'], 'P'), []],
+      [1500, aggregate('R', [], 'P'), []],
+      [2500, aggregate('R', ['G'], 'P'), []],
+    ]),
+    own('Q', [
+      [1000, aggregate('Q', ['H'], 'P'), []],
+      [1500, aggregate('Q', [], 'P'), []],
+      [2500, aggregate('Q', ['J'], 'P'), []],
+    ]),
+    own('T', [[1000, aggregate('T', ['TT']), []]]),
   ]);
 }
 
@@ -328,5 +375,60 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     });
     expect(tool.last()?.status).toBe(PROCESS_STATUS.Committed);
     expect(tool.state().histories.find((h) => h.featureId === fid('Q'))).toBe(qBefore);
+  });
+});
+
+/** `year` 年に `targetId` の所属を `decision` へ変えて確定した記録。 */
+function commit(root: DomainProject, year: number, targetId: string, decision: ParentDecision): DomainProject {
+  const tool = mountTool(root, year);
+  act(() => tool.hook.result.current.start());
+  act(() => tool.hook.result.current.setTargets([fid(targetId)]));
+  act(() => {
+    tool.hook.result.current.confirmWith(decision);
+  });
+  expect(tool.hook.result.current.message).toBeNull();
+  expect(tool.last()?.status).toBe(PROCESS_STATUS.Committed);
+  return tool.state();
+}
+
+// 審査の指摘（2026-12-13）。確定は上位領域の一覧を、渡された（その年に存在する）地物だけから作り直していたので、選んで
+// いない存在しない国が、P を指したまま一覧から落ちていた。行き先が存在する地物のときも、関係の無い所属変更でも起きていた。
+describe('所属変更: 連合の下に居る、その年に存在しない国は、連合の下位領域の一覧に残る', () => {
+  const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
+  const childIdsOf = (r: DomainProject, year: number, id: string): string[] | null => {
+    const f = at(r, year, id);
+    return f?.kind === 'aggregate' ? f.childIds.map(String).sort() : null;
+  };
+
+  it('材料: 2100 年に R・Q は存在せず、検査は何も言わない', () => {
+    const root = union();
+    expect(said(root)).toEqual([]);
+    expect(absentAggregates(recordedFeaturesAt(root, Y(2100))).map((f) => String(f.id)).sort()).toEqual(['Q', 'R']);
+  });
+
+  it.each([
+    ['存在しない国 R へ移す', parentExisting(fid('R'))],
+    ['R の下に新しく作る', parentCreateWithTerminal({ name: '新しい州' }, { kind: CREATE_TERMINAL.ExistingTop, topId: fid('R') })],
+    ['連合と関係の無い国 T へ移す', parentExisting(fid('T'))],
+    ['新しい最上位の国を作る', parentCreateWithTerminal({ name: '新しい国' }, { kind: CREATE_TERMINAL.NewTop })],
+  ] as const)('%s: P と Q の記録は変わらない', (_label, decision) => {
+    const root = union();
+    const next = commit(root, 2100, 'A', decision);
+    expectNoNewComplaints(root, next);
+    expect(historyOf(next, 'P')).toBe(historyOf(root, 'P'));
+    expect(historyOf(next, 'Q')).toBe(historyOf(root, 'Q'));
+  });
+
+  it.each([
+    ['連合 P へ移す', 'A', parentExisting(fid('P')), ['A', 'Q', 'R', 'S', 'S2']],
+    ['P の州 S2 を最上位にする', 'S2', parentNone, ['Q', 'R', 'S']],
+    ['P の州 S2 を R へ移す', 'S2', parentExisting(fid('R')), ['Q', 'R', 'S']],
+  ] as const)('%s: P の一覧は、出入りした地物だけが変わる', (_label, targetId, decision, expected) => {
+    const root = union();
+    const next = commit(root, 2100, targetId, decision);
+    expectNoNewComplaints(root, next);
+    expect(childIdsOf(next, 2100, 'P')).toEqual(expected);
+    expect(childIdsOf(next, 2600, 'P')).toEqual(expected);
+    expect(historyOf(next, 'Q')).toBe(historyOf(root, 'Q'));
   });
 });
