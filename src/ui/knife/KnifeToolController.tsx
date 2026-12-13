@@ -569,6 +569,13 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knifeBoard,
   ]);
 
+  // 切った後に記録が変わったら（編集メニューの取り消し・時間軸の右クリックなど）、切った形が今の面のものかを見直す。
+  const recheckCut = knife.recheckCut;
+  const knifePaused = knifeFlow === KNIFE_FLOW.ConflictPaused;
+  useEffect(() => {
+    if (!knifePaused) recheckCut();
+  }, [liveDomain, knifePaused, recheckCut]);
+
   // --- Feed the provisional knife primitives to the render sink on every state
   // change (FR-90 / FR-92). An idle state yields [] so the overlay / circle vanish
   // on reset (教訓 5.2) with no clearing code.

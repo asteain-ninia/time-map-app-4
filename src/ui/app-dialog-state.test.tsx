@@ -10,7 +10,10 @@ import type { DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
-import { APP_STRINGS } from './shell/strings';
+import { KNIFE_TOOL_TEXT } from './knife/strings';
+import { featuresAt, leafShapeAt } from './live-lookup';
+import { COMMAND_ID } from './shell/commands';
+import { APP_STRINGS, MENU_ITEM_LABELS } from './shell/strings';
 import { EDIT_MODE } from './state/session';
 import type { SessionStore } from './state/store';
 
@@ -191,6 +194,74 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     expect([...app.store.getState().ledger.marked]).toEqual([]);
     expect(app.text('merge-target-count')).toBe('0');
     expect(app.has('merge-message')).toBe(false);
+  });
+});
+
+describe('プロパティを入れている間の、編集メニューの「元に戻す」', () => {
+  const wait = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+  };
+  const undoFromMenu = async (app: AppBench): Promise<void> => {
+    await app.click('menu-edit');
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) =>
+      e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+    );
+    act(() => {
+      fireEvent.click(item!);
+    });
+    await app.flush();
+  };
+  const saveNew = async (app: AppBench, name: string): Promise<void> => {
+    act(() => {
+      fireEvent.change(document.querySelector('[data-testid="add-name"]')!, { target: { value: name } });
+    });
+    await app.click('add-save');
+    await wait();
+  };
+  /** ビーを経度 `lon` の縦の線で切って、プロパティの入力まで進める。 */
+  const cutAt = async (app: AppBench, lon: number): Promise<void> => {
+    await app.tap('knife-input-layer', lon - 1, 5);
+    await app.tap('knife-input-layer', lon, 11);
+    await app.tap('knife-input-layer', lon, -1);
+    await app.click('knife-confirm-cut');
+    await wait();
+    await app.click('knife-confirm-inheritor');
+    await wait();
+  };
+  const cornersOf = (app: AppBench, id: string): readonly (readonly [number, number])[] => {
+    const { domain, currentTime } = app.store.getState();
+    const ring = leafShapeAt(domain, currentTime, fid(id))![0]![0]!;
+    return ring.map((c) => [c.lon, c.lat] as const);
+  };
+
+  it('分割: 切った面の形が取り消しで変わったら、切った形を捨てて、分断線の局面へ戻す', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.knife');
+    await cutAt(app, 16);
+    await saveNew(app, '東');
+    expect(cornersOf(app, 'b')).toContainEqual([16, 0]);
+    await cutAt(app, 13);
+    expect(app.has('add-save')).toBe(true);
+
+    await undoFromMenu(app);
+    expect(cornersOf(app, 'b')).toContainEqual([20, 0]);
+    expect(app.has('add-save')).toBe(false);
+    expect(app.text('knife-point-count')).toBe('2');
+    expect(app.text('option-bar-next-step')).toBe(KNIFE_TOOL_TEXT.targetShapeChanged);
+
+    // 残した分断線でもう一度確定すると、今の面（東の 16〜20 度も含む）が分かれる。
+    await app.click('knife-confirm-cut');
+    await wait();
+    await app.click('knife-confirm-inheritor');
+    await wait();
+    await saveNew(app, '西');
+    const { domain, currentTime } = app.store.getState();
+    const pieces = featuresAt(domain, currentTime).filter((f) => f.id === fid('b') || f.attributes.name === '西');
+    const lons = pieces.flatMap((f) => cornersOf(app, f.id).map(([lon]) => lon));
+    expect([Math.min(...lons), Math.max(...lons)]).toEqual([10, 20]);
   });
 });
 
