@@ -2335,9 +2335,7 @@ function editIntervalState(
   // 集約地物の、下位領域の一覧だけが 1 つ前と違う歴史の錨（所属変更が一覧を変えるために作った歴史の錨）を消すと、
   // 1 つ前の歴史の錨が延びるが、その年からの一覧を実際の所属に揃える（B255）ので、同じ年に同じ中身の歴史の錨が
   // またでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
-  // Q2-12a の作り替えの後に同じ中身の歴史の錨をまとめる前の記録が編集の前と同じなら、まとめた結果も画面の上では同じ
-  // （前からあった錨がまとまっただけ）なので、同じく断る（進め役の仮決定 2026-12-11。地図の変わらない 1 手を積まない）。
-  if (sameRecords(root, edited.histories) || sameRecords(root, edited.beforeMerge)) {
+  if (sameRecords(root, edited.histories)) {
     return {
       ok: false,
       reason: { code: intent.op === ANCHOR_INTERVAL_OP.Delete ? 'deleteChangesNothing' : 'noChange' },
