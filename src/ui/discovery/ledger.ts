@@ -364,8 +364,9 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     !collapsed.has(id) && (expanded.has(id) || revealed.has(id) || autoExpanded.has(id));
 
   if (!tree) {
-    for (const f of features) {
-      if (!matched.has(f.id)) continue;
+    for (const id of treeOrder(forest)) {
+      const f = byId.get(id);
+      if (f === undefined || !matched.has(id)) continue;
       rows.push(
         toRow(f, 0, forest, qualifiers, bundleIndex, doneIds, doneChanges, false),
       );
@@ -402,6 +403,24 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   for (const rootId of forest.rootIds) walkDown(rootId, 0, false);
 
   return { rows, totalCount, matchCount: matched.size, autoExpanded };
+}
+
+/**
+ * ［平］の並び: 階層の木を深さ優先でたどった順（B299。所有者の答え 2026-12-11 の問 14）。記録の中の並びは
+ * 開き方で変わる（下位領域の記録が上位領域の前にも後ろにも来る）ので、そのまま使わない。上位領域をたどると
+ * 輪になる地物は根から届かないので、最後に記録の順で足す（行を落とさない）。
+ */
+function treeOrder(forest: Forest): readonly FeatureId[] {
+  const order = new Set<FeatureId>();
+  const stack: FeatureId[] = [...forest.rootIds].reverse();
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    if (order.has(id)) continue;
+    order.add(id);
+    const children = forest.childrenOf.get(id) ?? [];
+    for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
+  }
+  for (const id of forest.orderedIds) order.add(id);
+  return [...order];
 }
 
 function toRow(

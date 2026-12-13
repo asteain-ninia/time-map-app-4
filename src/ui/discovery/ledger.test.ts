@@ -165,6 +165,23 @@ describe('台帳の行 — 階層のたたみ込み', () => {
   });
 });
 
+describe('台帳の行 — ［平］の並びは階層の木の順（B299）', () => {
+  it('記録の中で下位領域が先に書かれていても、上位領域・その下位領域の順に並べる', () => {
+    const features = [lf('c1', '東の州', 'p'), lf('q', '隣の国', null), lf('p', '国', null), lf('c2', '西の州', 'p')];
+    const flat = build(features, { tree: false });
+    expect(flat.rows.map((r) => r.name)).toEqual(['隣の国', '国', '東の州', '西の州']);
+    expect(flat.rows.map((r) => r.indent)).toEqual([0, 0, 0, 0]);
+    // ［木］で全部開いたときと同じ順。
+    const tree = build(features, { expanded: new Set([id('p'), id('q')]) });
+    expect(flat.rows.map((r) => r.featureId)).toEqual(tree.rows.map((r) => r.featureId));
+  });
+
+  it('上位領域をたどると輪になる地物も落とさず、最後に並べる', () => {
+    const features = [lf('x', 'X', 'y'), lf('y', 'Y', 'x'), lf('a', 'A', null)];
+    expect(build(features, { tree: false }).rows.map((r) => r.name)).toEqual(['A', 'X', 'Y']);
+  });
+});
+
 describe('台帳の行 — 重複名の見分け（3 段。設計書 §C.5）', () => {
   it('重複していなければ見分けは付かない', () => {
     const rows = build([lf('a', 'アアウェン州', null)]).rows;

@@ -198,7 +198,7 @@ export const LEDGER_STRINGS = {
   treeLabel: '木',
   flatLabel: '平',
   treeTitle: '階層をたどって並べます。',
-  flatTitle: '絞り込んだ結果を平らに並べます。',
+  flatTitle: '絞り込んだ結果を、階層の順のまま平らに並べます。',
   /** 行の部品。 */
   expandLabel: (name: string): string => `${name} の下位領域を開く`,
   collapseLabel: (name: string): string => `${name} の下位領域を閉じる`,
