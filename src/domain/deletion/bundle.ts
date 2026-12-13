@@ -28,10 +28,11 @@ import { settleParentsAfterVanish } from '../editing/apply-proposal';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
+import { existingFeatures, existingSlice, sliceVertexStore, type SliceEntry } from '../hierarchy/existence';
 import type { Calendar } from '../time/calendar';
 import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import type { VertexStore } from '../vertex';
 
 import { createDeleteFeatureCommand, isNoOpDeletion } from './command';
 import {
@@ -97,6 +98,15 @@ export function deletionStateFromHistories(
   };
   const bundleByTime = new Map<string, Bundle>();
   const bundles: DeletionBundle[] = [];
+  const sliceOf = (row: readonly (AnchorEntry | undefined)[], features: readonly Feature[]) => {
+    const entries: SliceEntry[] = [];
+    row.forEach((entry, i) => {
+      if (entry === undefined) return;
+      const snap = entry.anchor.snapshot;
+      entries.push({ ownerId: histories[i]!.featureId, features: snap.features, vertices: snap.vertices });
+    });
+    return existingSlice({ entries, features });
+  };
   /** その時刻に効いている全系列の錨の地物を系列の順に連結したもの（区間の途中の束）。 */
   const interiorByTime = new Map<string, readonly Feature[]>();
   const featuresAt = (t: TimePoint): readonly Feature[] => {
@@ -106,11 +116,13 @@ export function deletionStateFromHistories(
     const cached = interiorByTime.get(key);
     if (cached !== undefined) return cached;
     const features: Feature[] = [];
-    for (const entry of rowAt(t)) {
+    const row = rowAt(t);
+    for (const entry of row) {
       if (entry !== undefined) features.push(...entry.anchor.snapshot.features);
     }
-    interiorByTime.set(key, features);
-    return features;
+    const existing = existingFeatures(features);
+    interiorByTime.set(key, existing);
+    return existing;
   };
   const bundleAt = (t: TimePoint): Bundle => {
     const key = timeKey(t);
@@ -124,20 +136,12 @@ export function deletionStateFromHistories(
       features.push(...entry.anchor.snapshot.features);
       return { from, to: features.length };
     });
-    // 頂点の表は判定の形の検査だけが読む（確定の経路では読まない）ので、読むときに同じ順で組む。
+    const slice = sliceOf(row, features);
+    // 頂点の表は判定の形の検査だけが読むので、存在する地物の錨から読むときに組む。
     let store: VertexStore | null = null;
-    const vertices = (): VertexStore => {
-      if (store !== null) return store;
-      const all: Vertex[] = [];
-      for (const entry of row) {
-        if (entry === undefined) continue;
-        for (const v of entry.anchor.snapshot.vertices.byId.values()) all.push(v);
-      }
-      store = createVertexStore(all);
-      return store;
-    };
+    const vertices = (): VertexStore => store ??= sliceVertexStore(slice);
     const bundle: Bundle = { index: bundles.length, row, ranges };
-    bundles.push({ features, vertices });
+    bundles.push({ features: slice.features, vertices, ...(slice.features === features ? {} : { recorded: features }) });
     bundleByTime.set(key, bundle);
     return bundle;
   };
@@ -212,11 +216,10 @@ export interface HistoryDeletionOutcome {
  * 系列ごとに、`targetId` の削除の掃除が **結果を変えうるか**（純粋。`histories` と同じ並び）。
  *
  * 掃除（`sweep.ts`）が地物を消す・書き換えるのは、対象そのもの・`parentId` を持つ地物・
- * 集約地物だけで、判定に読むのも同じ顔ぶれである（集約地物が子を失ったかは、`parentId` で
- * その集約地物を指す地物が居るかで決まる）。そこで、全部の錨を通して次のどれかに当たる
+ * 集約地物だけで、判定に読むのも同じ顔ぶれである。そこで、全部の錨を通して次のどれかに当たる
  * **id** を集め、その id の地物を 1 件でも錨に持つ系列を「関わる」とする。
  *   - 対象
- *   - 集約地物（対象と無関係でも、子の居ない集約地物は同じ掃除で剪定される）
+ *   - 集約地物（子を削除すると連鎖で消えうる）
  *   - `parentId` を持つ地物
  * id で集めるので、同じ id の写しが複数の系列にあれば全部が関わる側に入る（束の中の同じ id は
  * 後の系列が勝つ。写しの片方だけを束から外すと勝ち負けが変わる）。
@@ -226,8 +229,7 @@ export interface HistoryDeletionOutcome {
  * 読むのは子の側の `parentId` と、集約地物の子の有無だけ）。`bundle.narrowing.test.ts` が
  * 全系列を載せた結果と比べる。
  *
- * 「対象を指す系列だけ」までは絞れない: もとから子の居ない集約地物の剪定と、区間の途中に子が
- * 居る集約地物の保護は、対象と無関係な集約地物にも掛かる。
+ * 「対象を指す系列だけ」までは絞れない。対象の上位領域とそのまた上位領域が、連鎖で消えうる。
  */
 export function seriesInvolvedInDeletion(
   histories: readonly FeatureHistory[],

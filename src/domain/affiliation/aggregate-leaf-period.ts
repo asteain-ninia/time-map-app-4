@@ -10,7 +10,7 @@
 // B74-3 で `persistence/repair.ts` から呼ぶ）が通す 1 本（開発ガイド §5.44）。形の作り方を 2 つに分けない。
 //
 // 形の作り方（実装計画 `docs/ui-redesign/案/実装計画-2026-12-10-B58-B74.md` §5.2）:
-//   1. 写す年の状態を作る（`effectiveStateAt`）。
+//   1. 写す年に存在する地物と頂点の表を作る。
 //   2. 下位領域の和を取る（`resolveFeatureArea`）。和は 1 つの連続の枠に揃え（`alignMultiPolygon`。§5.107・5.108）、
 //      集合演算が消した下位領域の角を辺へ戻し、経度 180 度以上の辺を刻む（`geo/long-edge.ts`）。
 //   3. 頂点と輪を作る（`buildDirectDomainShape`。使い回す頂点は渡さない ―― 時期が違うので下位領域と頂点を共有する
@@ -32,12 +32,13 @@ import {
 import { alignMultiPolygon } from '../geo/index';
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
 import { isMultiPolygonEmpty } from '../geometry/index';
+import { existingSliceAt, existenceIndexOf, existenceIntervals, sliceVertexStore } from '../hierarchy/existence';
 import { buildForest, descendantIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { buildDirectDomainShape, collectLeafShapeVertices } from '../promotion/direct-domain';
-import { deterministicMint, effectiveStateAt } from '../promotion/materialize-over-time';
+import { deterministicMint } from '../promotion/materialize-over-time';
 import { netLonLatArea, shapeKeepsArea } from '../promotion/subtract-across-seam';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -46,7 +47,6 @@ import { createVertexStore } from '../vertex';
 
 import {
   effectiveEnd,
-  featurePresence,
   insideAny,
   intersectIntervals,
   splitSeriesAt,
@@ -146,27 +146,27 @@ export function makeAggregateLeafPeriod(
   if (shapeAt === null) return unresolved;
 
   // 1. 写す年の状態。
-  const state = effectiveStateAt({ histories }, shapeAt, calendar);
-  const forest = buildForest(state.features);
+  const slice = existingSliceAt(histories, shapeAt, calendar);
+  const store = sliceVertexStore(slice);
+  const forest = buildForest(slice.features);
   const agg = forest.byId.get(aggId);
   if (agg?.kind !== FEATURE_KIND.Aggregate) return unresolved;
   const descendants = descendantIds(forest, aggId);
   if (descendants.length === 0) return unresolved;
 
   // 質問 b: 写す形の元になる下位領域が、区間の中にすでに居るなら断る（開始の側も終わりの側も）。
-  const present = descendants.filter(
-    (id) => intersectIntervals(featurePresence(histories, id, calendar), [interval], calendar).length > 0,
-  );
+  const existence = existenceIndexOf(histories, calendar);
+  const present = descendants.filter((id) => intersectIntervals(existenceIntervals(existence, id), [interval], calendar).length > 0);
   if (present.length > 0) {
     const code = source === LEAF_PERIOD_SOURCE.Following ? 'leafPeriodChildrenPresent' : 'leafPeriodFormerChildrenPresent';
     return { ok: false, reason: { code, featureIds: present } };
   }
 
   // 2. 下位領域の和を、保存できる連続の形にする。
-  const area = resolveFeatureArea(forest, state.store, aggId);
+  const area = resolveFeatureArea(forest, store, aggId);
   if (area.status !== 'ok' || isMultiPolygonEmpty(area.area)) return unresolved;
   const aligned = alignMultiPolygon(area.area);
-  const keepPoints = collectLeafShapeVertices(forest.byId, forest.childrenOf, state.store, [aggId]).map((v) => v.coordinate);
+  const keepPoints = collectLeafShapeVertices(forest.byId, forest.childrenOf, store, [aggId]).map((v) => v.coordinate);
   const outline = subdivideLongEdges(restoreDroppedPoints(aligned, keepPoints));
   if (countLongEdgesInMultiPolygon(outline) > 0) return unresolved;
 

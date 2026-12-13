@@ -461,6 +461,7 @@ export function parentLeftLeafWithChildren(root: DomainProject, parentId: Featur
     }
   }
   return times.some((t) => {
+    // 開くときの形の検査と同じく、末端地物を指したままの直轄領の記録も失敗の証拠になる。
     const state = effectiveStateAt(root, t, calendar);
     const parent = state.features.find((f) => f.id === parentId);
     return (

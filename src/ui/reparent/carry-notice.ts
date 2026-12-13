@@ -5,7 +5,6 @@
 // `domain/affiliation/emptied-parents.ts` の `planEmptiedParents` を、確定と同じく確定の前の記録に当てる。
 // 教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
 
-import { resolveAt } from '../../domain/anchor-series';
 import {
   aggregatesEmptiedByMove,
   planEmptiedParents,
@@ -18,6 +17,7 @@ import {
   type CarryDestination,
 } from '../../domain/affiliation/parent-carry';
 import { featureDisplayName, type Feature } from '../../domain/feature';
+import { existingSliceAt } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -70,11 +70,7 @@ export function reparentCarryNotice(
     if (end !== null) lines.push(REPARENT_STRINGS.previewCreatedEnds(formatTimePoint(end)));
   }
   // 自動で消える集約地物（その年の地物から数える。板の「自動で消えます」の文と同じ 1 本）が再び現れる年。
-  const features: Feature[] = [];
-  for (const h of histories) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind === 'present') features.push(...r.entry.anchor.snapshot.features);
-  }
+  const { features } = existingSliceAt(histories, at, calendar);
   const gaining =
     destination.kind === CARRY_DESTINATION.Existing
       ? destination.parentId

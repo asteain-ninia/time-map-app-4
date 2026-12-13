@@ -39,7 +39,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { recordedSliceAt, sliceVertexStore } from '../hierarchy/existence';
+import { firstOwnerHistories, recordedSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/validate';
@@ -140,7 +140,7 @@ export function effectiveStateAt(
   atTime: TimePoint,
   calendar: Calendar,
 ): { readonly features: readonly Feature[]; readonly store: VertexStore } {
-  const slice = recordedSliceAt(project.histories, atTime, calendar);
+  const slice = recordedSliceAt(firstOwnerHistories(project.histories), atTime, calendar);
   const features: Feature[] = [];
   const seen = new Set<FeatureId>();
   for (const f of slice.features) {
@@ -272,6 +272,7 @@ function directChildrenAt(
   atTime: TimePoint,
   calendar: Calendar,
 ): ChildrenAt {
+  // 作り替える前の末端地物の下に置いた直轄領も、作り替えの材料として読む。
   const state = effectiveStateAt(project, atTime, calendar);
   const features =
     excludeId === undefined ? state.features : state.features.filter((f) => f.id !== excludeId);

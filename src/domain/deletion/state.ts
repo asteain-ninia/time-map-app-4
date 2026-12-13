@@ -18,7 +18,7 @@ import type { VertexStore } from '../vertex';
 
 /**
  * 錨 1 枚が「その時刻の全系列の束」のどこに居るか（所有者の裁定 2026-09-07 の直し）。
- * `bundle` は {@link DeletionBundling.bundles} の番号、`[from, to)` はその束の地物列の
+ * `bundle` は {@link DeletionBundling.bundles} の番号、`[from, to)` はその束の記録の地物列の
  * うち **この錨自身の地物**が並んでいる範囲（束はその時刻に効いている各系列の錨の地物を
  * 系列の順に連結したもの）。
  */
@@ -34,8 +34,10 @@ export interface DeletionBundleSlot {
  * 読まれない）。
  */
 export interface DeletionBundle {
-  /** その時刻に効いている全系列の錨の地物（系列順に連結）。 */
+  /** その時刻に存在する地物（系列順に連結）。 */
   readonly features: readonly Feature[];
+  /** 存在しない地物も含む記録。`features` と同じときは省く。錨への書き戻しに使う。 */
+  readonly recorded?: readonly Feature[];
   /** 同じ順に重ねた頂点の表（後の系列が勝つ ―― 画面の束ね方と同じ）。初めて呼ばれたときに組む。 */
   readonly vertices: () => VertexStore;
 }

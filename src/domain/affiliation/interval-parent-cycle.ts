@@ -23,6 +23,7 @@
 
 import { resolveAt, type AnchorSeries } from '../anchor-series';
 import { featureDisplayName, type Feature } from '../feature';
+import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -71,6 +72,7 @@ export function parentCycleByIntervalEdit(
   // 編集の前の系列で、効く記録が入れ替わる年（記録の始まりと終わり）。この間では、前の所属は変わらない。
   const cuts = (was?.entries ?? []).flatMap((e) => (e.end === null ? [e.start] : [e.start, e.end]));
   let starts: readonly TimePoint[] | undefined;
+  let index: ExistenceIndex | undefined;
   for (let i = 0; i < now.entries.length; i += 1) {
     const entry = now.entries[i]!;
     const parentId = entry.anchor.snapshot.features.find((f) => f.id === featureId)?.parentId;
@@ -88,7 +90,8 @@ export function parentCycleByIntervalEdit(
       // 編集の前もこの上位領域の下に居た区間は、編集が作った所属ではない。
       if (selfAt(was, featureId, from, calendar)?.parentId === parentId) continue;
       starts ??= recordStarts(after, calendar);
-      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts);
+      index ??= existenceIndexOf(after, calendar);
+      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts, index);
       if (at === null) continue;
       const parent = after
         .map((h) => selfAt(h.series, parentId, at, calendar))
