@@ -162,7 +162,11 @@ import {
 import { deriveAnchorId } from '../anchor-id';
 import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
-import { dropSharedCollinearVertices, planSharedCollinearDelete } from './shared-vertex-delete';
+import {
+  dropSharedCollinearVertices,
+  planSharedCollinearDelete,
+  releaseSharedCollinearVertices,
+} from './shared-vertex-delete';
 import {
   directDomainParentsIn,
   markDirectDomainEdits,
@@ -2703,8 +2707,33 @@ export function syncAggregateChildrenAfterAdd(
  *
  * Purity (技術方針 R9 / 教訓 5.22): returns a NEW project, never mutates `root`. The
  * AnchorId is derived deterministically so a redo replays the same identity.
+ *
+ * **頂点の削除**は、隣の面情報と共有する境の途中の一直線上の頂点を、先に歴史の錨を増やさずに全部の年の記録から消す
+ * （B368 の段 S5。{@link releaseSharedCollinearVertices}）。選んだ頂点が全部それなら、どの面情報の形も変わらないので、
+ * 選んだ面情報にも `anchorTime` の錨を書かない。角などの残りがあるときだけ、残りを `anchorTime` の錨に書く。
  */
 export function applyEditProposal(
+  root: DomainProject,
+  proposal: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): DomainProject {
+  const { snapshot, featureId, anchorTime } = proposal;
+  if (snapshot.vertexDelete === undefined) return writeEditAtAnchor(root, proposal, calendar);
+  const { histories, released, rest } = releaseSharedCollinearVertices(
+    root.histories,
+    featureId,
+    snapshot.vertexDelete.vertexIds,
+    anchorTime,
+    calendar,
+  );
+  if (released.length === 0) return writeEditAtAnchor(root, proposal, calendar);
+  const base = withHistories(root, histories);
+  if (rest.length === 0) return base;
+  return writeEditAtAnchor(base, { ...proposal, snapshot: { ...snapshot, vertexDelete: { vertexIds: rest } } }, calendar);
+}
+
+/** {@link applyEditProposal} のうち、提案の年の錨へ地物の編集を書き、隣・後の年の記録へ配る部分。純粋。 */
+function writeEditAtAnchor(
   root: DomainProject,
   proposal: EditProposal<FeatureSnapshot>,
   calendar: Calendar,
@@ -2898,8 +2927,9 @@ export function applyEditProposal(
     );
   }
   // **頂点の削除で、隣の面情報と共有する境の途中の一直線上の頂点を、共有している全部の面情報から消す**（問 22。所有者の
-  // 答え 2026-12-11）。片方からだけ消すと、もう片方の頂点が削除した側の辺の途中に乗る（T 字）。辺に頂点を足す上の 1 本と
-  // 対で、T の時点の錨と後ろの錨から消す（`shared-vertex-delete.ts`）。どれを消すかは確定の前の記録の T の断面で決める。
+  // 答え 2026-12-11）。片方からだけ消すと、もう片方の頂点が削除した側の辺の途中に乗る（T 字）。ここに残っているのは、
+  // 歴史の錨を増やさずには消せなかった頂点だけ（`applyEditProposal`）で、T の時点の錨（無ければ立てる）と後ろの錨から
+  // 消す（`shared-vertex-delete.ts`）。どれを消すかは確定の前の記録の T の断面で決める。
   if (snapshot.vertexDelete !== undefined) {
     const shared = planSharedCollinearDelete(
       root.histories,
