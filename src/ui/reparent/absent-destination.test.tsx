@@ -335,8 +335,8 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     const destination = { kind: CARRY_DESTINATION.Existing, parentId: fid('A') } as const;
     const carry = planParentCarry(root.histories, [fid('L')], destination, Y(1950), calendar);
     expect(planEmptiedParents(root.histories, [fid('N')], carry, destination, Y(1950), calendar).map((p) => p.featureId)).toEqual([fid('N')]);
-    // 確定の年より後の、連合 P の歴史の錨も残る。
-    expect(next.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start.year)).toEqual([1900, 1950, 1970]);
+    // 連合 P の 1970 年の歴史の錨は、N が外れて 1950 年と同じ中身になったので消える（仮決定 64・B370）。P は 2000 年にも居る。
+    expect(next.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start.year)).toEqual([1900, 1950]);
     expect(idsAt(next, 1940).sort()).toEqual(['L', 'N', 'P']);
     for (const year of [1950, 2000]) expect(idsAt(next, year).sort()).toEqual(['A', 'B', 'L', 'P']);
     expectNoNewComplaints(root, next);

@@ -227,9 +227,11 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
     expect(directDomainBodies(s, 1500)).toMatchObject({ p1: [45, 0] });
     expect(areaAt(s, directDomainOf(s, 1000)!.id, 1000)).toBeCloseTo(1600, 6);
     expect(areaAt(s, directDomainOf(s, 1500)!.id, 1500)).toBeCloseTo(1700, 6);
-    // 直轄領は 1 つの id（提案が作ったもの）で、P の錨の年ごとに錨を持つ。P の錨は利用者が置いた 2 本のまま。
+    // 直轄領は 1 つの id（提案が作ったもの）で、形の変わる年ごとに錨を持つ。P の 1500 年の錨は、形が直轄領へ移って
+    // 1000 年と同じ中身の集約地物になったので消える（仮決定 64・B370）。
     expect(new Set([1000, 1500].map((y) => directDomainOf(s, y)!.id)).size).toBe(1);
-    expect(startsOf(s, P)).toEqual([1000, 1500]);
+    expect(startsOf(s, directDomainOf(s, 1000)!.id)).toEqual([1000, 1500]);
+    expect(startsOf(s, P)).toEqual([1000]);
   });
 
   it('板で上書きした直轄領の名前は、年ごとに作り直しても全部の年で残る', () => {
