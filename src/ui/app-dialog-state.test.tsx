@@ -193,3 +193,57 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     expect(app.has('merge-message')).toBe(false);
   });
 });
+
+describe('対象を選んだまま年を動かした道具', () => {
+  /** 道具の強調（地図に重ねる下書きの層）の数。描き直しは次の 1 コマ。 */
+  const highlights = async (): Promise<number> => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    const hook = (window as unknown as { __E2E__: { getPrimitiveCounts: () => { preview: number } } }).__E2E__;
+    return hook.getPrimitiveCounts().preview;
+  };
+
+  it('所属変更: 対象と行き先の名前・地図の強調・洗い直した対象が、動かした年のものになる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', 5, 5);
+    await app.tap('reparent-input-layer', 45, 35);
+    expect(app.text('option-bar-target')).toContain('エー（末端地物） → 親: ジー');
+    expect(await highlights()).toBe(2);
+
+    await app.moveTo(1250);
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物） → 親: ジー');
+
+    // 1400 年に終わった行き先は、まだ選んでいないのと同じに扱う。
+    await app.moveTo(1450);
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物） → 親: ?');
+    expect(await highlights()).toBe(1);
+    await app.click('reparent-confirm');
+    expect(app.has('reparent-options-ineligible')).toBe(false);
+  });
+
+  it('所属変更: 対象が存在しない年へ動かしたら、強調も洗い直した対象も 0 件になる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', 5, 35);
+    await app.moveTo(900);
+    expect(await highlights()).toBe(0);
+    await app.click('reparent-confirm');
+    expect(app.text('reparent-options-title')).toContain('0 件');
+  });
+
+  it('合体: 対象の名前と地図の強調が、動かした年のものになる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.merge');
+    await app.tap('merge-input-layer', 5, 5);
+    await app.tap('merge-input-layer', 65, 5);
+    expect(await highlights()).toBe(2);
+    await app.moveTo(1600);
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物） ほか 1 件');
+    expect(await highlights()).toBe(1);
+  });
+});

@@ -97,6 +97,12 @@ export interface UseReparentToolOptions<S> {
    */
   readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   readonly anchorTime: ResolveAnchorTime;
+  /**
+   * `resolveFeatures` / `resolveRecordedFeatures` の答えが変わりうるときに変わる値（いま見ている時刻と確定済みの記録）。
+   * 口は関数なので同一性では変化が伝わらない。対象を選んだまま年を動かす・取り消すと、対象と行き先をその年の記録で
+   * 取り直すためにこれを依存に入れる（合体の `useMergeTool` と同じ。B235）。
+   */
+  readonly liveRevision?: unknown;
   /** Live-lookup of the vertices at the anchor time → enables the shape-gap check (基準 5). */
   readonly resolveStore?: ResolveVertexStore;
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
@@ -177,7 +183,7 @@ export interface UseReparentToolState {
   readonly plan: AffiliationTargetPlan;
   /** 先頭の対象（1 件のときの従来の読み方。0 件なら null）。 */
   readonly targetId: FeatureId | null;
-  /** The chosen new parent feature (null until picked). */
+  /** The chosen new parent feature (null until picked, or while it does not exist in the shown year). */
   readonly newParentId: FeatureId | null;
   /** The per-state Japanese guide (FR-92). */
   readonly guide: string;
@@ -263,6 +269,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const { resolveFeatures, resolveReservedIds, anchorTime, startProcess, refuseCommit } = options;
   const resolveStore = options.resolveStore;
   const resolveRecordedFeatures = options.resolveRecordedFeatures;
+  const liveRevision = options.liveRevision;
   const onCommitted = options.onCommitted;
   const onConflicts = options.onConflicts;
   const onCancelled = options.onCancelled;
@@ -272,15 +279,22 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const [targetSource, setTargetSource] = useState<ReparentTargetSource>(
     REPARENT_TARGET_SOURCE.Map,
   );
-  const [newParentId, setNewParentId] = useState<FeatureId | null>(null);
+  const [pickedParentId, setPickedParentId] = useState<FeatureId | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const targetId = targetIds[0] ?? null;
+  // 選んだ行き先がいまの年に存在しなければ、まだ選んでいないのと同じに扱う（存在する年へ戻れば戻る）。下位領域が
+  // 居ないだけの集約地物は、その年の記録にあるので行き先にできる。
+  const newParentId = useMemo(() => {
+    if (pickedParentId === null) return null;
+    const here = [...resolveFeatures(), ...(resolveRecordedFeatures?.() ?? [])];
+    return here.some((f) => f.id === pickedParentId) ? pickedParentId : null;
+  }, [pickedParentId, resolveFeatures, resolveRecordedFeatures, liveRevision]);
 
   const reset = useCallback((next: ReparentFlow): void => {
     setFlow(next);
     setTargetIds(EMPTY_TARGETS);
     setTargetSource(REPARENT_TARGET_SOURCE.Map);
-    setNewParentId(null);
+    setPickedParentId(null);
     setMessage(null);
   }, []);
 
@@ -304,7 +318,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   const clearSelection = useCallback((): void => {
     setTargetIds(EMPTY_TARGETS);
     setTargetSource(REPARENT_TARGET_SOURCE.Map);
-    setNewParentId(null);
+    setPickedParentId(null);
     setMessage(null);
     setFlow((f) => (f === REPARENT_FLOW.Idle ? f : REPARENT_FLOW.PickTarget));
   }, []);
@@ -336,7 +350,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   // 競合の途中でも意味があるので flow は PickParent へ戻す（対象は掴んだままなので、
   // 次にやることは「新しい上位領域を選ぶ」である）。
   const clearNewParent = useCallback((): void => {
-    setNewParentId(null);
+    setPickedParentId(null);
     setMessage(null);
     setFlow((f) => (f === REPARENT_FLOW.Idle ? f : REPARENT_FLOW.PickParent));
   }, []);
@@ -356,7 +370,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         setMessage(null);
         setTargetIds([featureId]);
         setTargetSource(REPARENT_TARGET_SOURCE.Map);
-        setNewParentId(null);
+        setPickedParentId(null);
         return REPARENT_FLOW.PickParent;
       }
       if (targetIds.length === 0) {
@@ -377,7 +391,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         return f;
       }
       setMessage(null);
-      setNewParentId(featureId);
+      setPickedParentId(featureId);
       return REPARENT_FLOW.PickParent;
     });
   }, [targetIds]);
@@ -389,7 +403,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
    */
   const plan = useMemo(
     () => planAffiliationTargets(resolveFeatures(), targetIds),
-    [resolveFeatures, targetIds],
+    [resolveFeatures, targetIds, liveRevision],
   );
 
   // The legality verdict over the LIVE features at the anchor time (教訓 5.26: the SAME
@@ -408,7 +422,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     return plan.leafIds.every((leafId) => isLegalNewParent(forest, leafId, newParentId).ok);
     // resolveFeatures reads live; targetIds/newParentId are the reactive drivers. flow
     // is included so a post-commit re-arm recomputes.
-  }, [flow, targetIds, plan, newParentId, resolveFeatures]);
+  }, [flow, targetIds, plan, newParentId, resolveFeatures, liveRevision]);
 
   // 最上位化 (detach) only needs a target — `parentNone` carries no new-parent legality
   // (循環/存在期間 are vacuous when the parent reference is removed, 教訓 5.26). Honest
