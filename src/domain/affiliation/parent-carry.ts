@@ -307,6 +307,17 @@ export function planParentCarry(
 }
 
 /**
+ * 引き継ぎの計画のうち、確定できない理由になる最初の 1 件（{@link ParentCarryPlan.cycleAt} のある移す地物と、その年）。
+ * 無ければ null。確定の断りと、押す前のダイアログの断りが同じ 1 本で選ぶ（教訓 5.26）。
+ */
+export function firstParentCycle(
+  plans: readonly ParentCarryPlan[],
+): { readonly targetId: FeatureId; readonly at: TimePoint } | null {
+  for (const plan of plans) if (plan.cycleAt !== null) return { targetId: plan.targetId, at: plan.cycleAt };
+  return null;
+}
+
+/**
  * 計画どおりに、移す地物の後ろの記録の所属を書き換える。移す地物の記録は自分の系列にある（記録の置き場は
  * 1 通り。B58）。書き換えるのは所属だけで、始まり・終わり・錨の id・形は動かさない。
  * 利用者が選んだ所属なので `withChosenParentId` で書く（行き先が最上位なら「利用者が最上位にした」印を

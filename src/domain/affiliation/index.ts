@@ -40,12 +40,6 @@ export {
 } from './proposal';
 
 export {
-  AFFILIATION_TARGET_DROP,
-  type AffiliationTargetDropKind,
-  type AffiliationTargetExpansion,
-  type AffiliationTargetPlan,
-  resolveTargetLeaves,
-  planAffiliationTargets,
   gainingParentId,
   type DirectDomainPreview,
   previewDirectDomain,

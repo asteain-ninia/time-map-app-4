@@ -182,6 +182,11 @@ export function descendantIds(forest: Forest, id: FeatureId): FeatureId[] {
   return out;
 }
 
+/** `id` の下の、下位領域を持たない地物の全部（末端まで。`id` 自身は含まない）。 */
+export function leafDescendantIds(forest: Forest, id: FeatureId): FeatureId[] {
+  return descendantIds(forest, id).filter((d) => !hasChildren(forest, d));
+}
+
 /** Narrow a feature to the aggregate variant by declared `kind` (helper). */
 export function asAggregate(feature: Feature): AggregateFeature | undefined {
   return feature.kind === FEATURE_KIND.Aggregate ? feature : undefined;

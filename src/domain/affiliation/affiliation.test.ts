@@ -19,7 +19,7 @@ import {
 import { createShape, createTerritoryRing } from '../ring';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createIdGeneratorState } from '../id-generator';
-import { buildForest, descendantIds, hasChildren, type Forest } from '../hierarchy/forest';
+import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
 import { validateHierarchy } from '../hierarchy/validate';
 
 import {
@@ -42,10 +42,9 @@ import {
   type BuildProposalOptions,
 } from './proposal';
 import { MOVED_TARGET_DROP, planMovedTargets } from './moved-targets';
-import { resolveTargetLeaves } from './preview';
 import { createAffiliationCommand } from './command';
 
-import { asAggregate, directChildIds } from '../hierarchy/forest';
+import { asAggregate, directChildIds, leafDescendantIds } from '../hierarchy/forest';
 import { referencesInAnchor } from '../deletion/eligibility';
 import { serialize, type DomainProject } from '../persistence/serialize';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
@@ -633,11 +632,17 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(kindOf(['c'])).toBe('already-there');
   });
 
-  it('末端/集約の判別が結果状態 (下位領域の有無) で行われる (教訓5.6)', () => {
-    const features = [agg('A'), leaf('solo', 'solo', 0, 100)];
+  it('「その全下位領域を対象にする」は、孫まで畳んだ末端地物だけを返す', () => {
+    const features = [
+      agg('A'),
+      agg('m', 'm', 0, 100, 'A'),
+      leaf('c', 'c', 0, 100, 'm'),
+      leaf('d', 'd', 0, 100, 'A'),
+      leaf('solo', 'solo', 0, 100),
+    ];
     const forest = buildForest(features);
-    expect(hasChildren(forest, fid('solo'))).toBe(false);
-    expect(resolveTargetLeaves(features, fid('solo'))).toEqual([fid('solo')]);
+    expect(leafDescendantIds(forest, fid('A'))).toEqual([fid('c'), fid('d')]);
+    expect(leafDescendantIds(forest, fid('solo'))).toEqual([]);
   });
 
   it('全下位領域を失った集約が自動消滅し連鎖剪定される (教訓5.21)', () => {

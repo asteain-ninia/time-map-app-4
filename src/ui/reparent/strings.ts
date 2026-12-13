@@ -214,9 +214,15 @@ export const REPARENT_STRINGS = {
   /** 断られた理由を板の本文に出す（Fable #6）。 */
   previewIneligible: (parentName: string, reason: string): string =>
     `「${parentName}」は行き先にできません: ${reason}`,
-  /** 集約地物を対象にしたとき、下位領域へ広げたことを言う（FR-48 後半）。 */
-  previewExpanded: (aggregateName: string, count: number): string =>
-    `「${aggregateName}」は集約地物なので、その下位領域 ${String(count)} 件を対象にしました。`,
+  /** 集約地物を移すとき、下位領域が一緒に移ることを言う（FR-48）。 */
+  previewMovesWhole: (aggregateName: string, count: number): string =>
+    `「${aggregateName}」は、下位領域 ${String(count)} 件ごと移ります。`,
+  /**
+   * 選んだ地物が、一緒に選んだ地物の下に居るので、それと一緒に移る（`name` は先頭の 1 件、`count` はその数、`aboveName` は
+   * 上の地物）。
+   */
+  previewMovesAlong: (name: string, count: number, aboveName: string): string =>
+    `「${name}」${count > 1 ? `ほか ${String(count - 1)} 件` : ''}は、一緒に選んだ「${aboveName}」の下位領域なので、「${aboveName}」と一緒に移ります。`,
   /** 洗い直しで外したもの（その年に居ない）。 */
   previewDroppedMissing: (count: number): string =>
     `${String(count)} 件は、いまの年に存在しないので対象から外しました。`,

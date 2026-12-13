@@ -28,7 +28,6 @@ import {
 } from '../affiliation/parent-carry';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
-import { planAffiliationTargets } from '../affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
@@ -1346,11 +1345,9 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
     expect(thrown).toMatchObject({ targetName: nameOf(target), destinationName: nameOf('B'), at: y(3400) });
   });
 
-  it('画面の経路（末端まで畳む）は郡 X1 だけを移すので、同じ形でも輪はできない', () => {
+  it('郡 X1 だけを移すなら、同じ形でも輪はできない', () => {
     const root = union();
-    const leaves = planAffiliationTargets(featuresAt(root, 3200), [fid('F')]).leafIds;
-    expect(leaves).toEqual([fid('X1')]);
-    const { next } = reparent(root, leaves.map(String), parentExisting(fid('B')), 3200);
+    const { next } = reparent(root, ['X1'], parentExisting(fid('B')), 3200);
     expect(parentAt(next, 'X1', 3200)).toBe('B');
     expect(parentAt(next, 'B', 3400)).toBe('X');
     expect(issues(next).filter((i) => i.startsWith('tree-topology:cycle'))).toEqual([]);
@@ -1408,11 +1405,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       ...nationB(),
     ]);
   }
-  const moveX1 = (root: DomainProject): DomainProject => {
-    const leaves = planAffiliationTargets(featuresAt(root, 3200), [fid('F')]).leafIds;
-    expect(leaves).toEqual([fid('X1')]);
-    return reparent(root, leaves.map(String), parentExisting(fid('B')), 3200).next;
-  };
+  const moveX1 = (root: DomainProject): DomainProject => reparent(root, ['X1'], parentExisting(fid('B')), 3200).next;
   const kindLabelAt = (root: DomainProject, id: string, year: number): string | undefined =>
     featuresAt(root, year).find((f) => f.id === fid(id))?.kindLabel;
   /** 3200 年から 3400 年の手前まで X・A・F は居らず、3400 年から 連合 F ＞ 国 A ＞ 州 X ＞ 国 B のつながりで戻る。 */

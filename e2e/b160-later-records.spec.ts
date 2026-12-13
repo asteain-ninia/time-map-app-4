@@ -237,6 +237,37 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
     }
   });
 
+  test('国ごと: 3200 年に正統ノル王国そのものをデーレ共和国へ移すと、王国は残り、州は王国の下のまま（保存して開き直しても）', async () => {
+    test.setTimeout(400_000);
+    const { app, page } = await launchApp();
+    try {
+      await open(page);
+      await jumpToYear(page, 3200);
+      await selectRow(page, NOR);
+      const preview = await reparentMarked(page, [NOR], { kind: 'existing', id: DERE.id, name: DERE.name });
+      // 押す前の板が、王国 1 件が下位領域ごと移ると言い、王国が消えるとは言わない。
+      expect(preview).toMatch(new RegExp(`1 件.*「${DERE.name}」`));
+      expect(preview).toMatch(new RegExp(`「${NOR.name}」は、下位領域 [0-9]+ 件ごと移ります`));
+      expect(preview).not.toContain('自動で消えます');
+      // 確定した後は、移した王国が選ばれている。
+      await expect(page.getByTestId('app-active-feature')).toHaveText(NOR.id);
+      const expectWhole = async (): Promise<void> => {
+        for (const year of [3200, 3400]) {
+          expect(await parentAt(page, NOR, year)).toBe(DERE.name);
+          expect(await parentAt(page, PERESSA, year)).toBe(NOR.name);
+        }
+        expect(await parentAt(page, NOR, 3199)).toBe('最上位');
+      };
+      await expectWhole();
+      await saveWithoutPreSave(page);
+      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      await leaveViewMode(page);
+      await expectWhole();
+    } finally {
+      await app.close();
+    }
+  });
+
   test('H9: 終わらせてから 3200 年に 2 州を同君王国へ移し、取り消すと戻り、やり直すと同じ形で保存できる', async () => {
     test.setTimeout(400_000);
     const { app, page } = await launchApp();

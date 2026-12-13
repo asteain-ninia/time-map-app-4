@@ -43,9 +43,14 @@ export function msgAffiliationParentCycle(year: string, target: string, destinat
   return `${year}から「${destination}」は「${target}」の下に入るので、「${target}」を「${destination}」の下へは移せません。別の上位領域を選んでください。`;
 }
 
-/** 名前をそれぞれ「」で囲んで並べる。 */
+/** 断りの文に並べる名前の数（残りは件数で言う）。 */
+const MAX_LISTED_NAMES = 3;
+
+/** 名前をそれぞれ「」で囲んで並べる。多ければ先の {@link MAX_LISTED_NAMES} 件と残りの件数にする。 */
 function quoted(names: readonly string[]): string {
-  return names.map((name) => `「${name}」`).join('');
+  const listed = names.slice(0, MAX_LISTED_NAMES).map((name) => `「${name}」`).join('');
+  const rest = names.length - MAX_LISTED_NAMES;
+  return rest > 0 ? `${listed}ほか ${String(rest)} 件` : listed;
 }
 
 /** 候補種別が不正 (点情報・線情報は面積を持たず、新しい上位領域になれない)。 */

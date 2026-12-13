@@ -39,11 +39,10 @@ import {
   isLegalNewParent,
   parentExisting,
   parentNone,
-  planAffiliationTargets,
   planMovedTargets,
   type AffiliationProposal,
   type AffiliationRejected,
-  type AffiliationTargetPlan,
+  type MovedTargetPlan,
   type ParentDecision,
 } from '../../domain/affiliation/index';
 import {
@@ -172,10 +171,10 @@ export interface UseReparentToolState {
   /** 対象をどこから受け取ったか（地図で掴んだ／一覧の印を引き継いだ）。 */
   readonly targetSource: ReparentTargetSource;
   /**
-   * 画面が確定へ渡す対象（集約は下位領域へ展開、居ないものは外す）。
+   * 選んだ地物のうち、移す地物（選んだ地物そのもの。居ないものと、一緒に選んだ地物の下に居るものは外す）。
    * 予告文と「外した件数と理由」はここから作る。
    */
-  readonly plan: AffiliationTargetPlan;
+  readonly plan: MovedTargetPlan;
   /** 先頭の対象（1 件のときの従来の読み方。0 件なら null）。 */
   readonly targetId: FeatureId | null;
   /** The chosen new parent feature (null until picked). */
@@ -384,12 +383,12 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   }, [targetIds]);
 
   /**
-   * 画面が確定へ渡す対象（増分 7 の中身 2b）。集約は下位領域へ展開し、その年に
-   * 居ないものは外す。**確定の直前にもう 1 度引き直す**ので、ここは画面の予告のためだけの
+   * 選んだ地物のうち、移す地物（確定の提案と同じ `planMovedTargets`）。行き先はダイアログで決まるので、すでに
+   * 行き先に居るかはここでは見ない。**確定の直前にもう 1 度引き直す**ので、ここは画面の予告のためだけの
    * 値である（教訓 5.6: 判断は結果状態で）。
    */
   const plan = useMemo(
-    () => planAffiliationTargets(resolveFeatures(), targetIds),
+    () => planMovedTargets(resolveFeatures(), targetIds, null),
     [resolveFeatures, targetIds],
   );
 
@@ -401,16 +400,12 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     if (flow === REPARENT_FLOW.Idle) return false;
     if (targetIds.length === 0 || newParentId === null) return false;
     const forest = buildForest(resolveFeatures());
-    // **対象は洗い直したあとの末端で見る**（増分 7 の中身 2b）。集約地物を掴んでいる
-    // ときの合法性は「集約地物そのもの」ではなく「その下位領域それぞれ」で決まる
-    // ―― 確定へはその下位領域を渡すので、ここでも同じ集合で判定しないとボタンの
-    // 名乗りと結果が食い違う（教訓 5.26）。すでに行き先の直下に居るものは移らない。
-    const { movedIds } = planMovedTargets(resolveFeatures(), plan.leafIds, parentExisting(newParentId));
-    if (movedIds.length === 0) return false;
-    return movedIds.every((leafId) => isLegalNewParent(forest, leafId, newParentId).ok);
+    // 確定の提案と同じ洗い直しを通した、移す地物それぞれで見る（教訓 5.26）。すでに行き先の直下に居るものは移らない。
+    const { movedIds } = planMovedTargets(resolveFeatures(), targetIds, parentExisting(newParentId));
+    return movedIds.length > 0 && movedIds.every((id) => isLegalNewParent(forest, id, newParentId).ok);
     // resolveFeatures reads live; targetIds/newParentId are the reactive drivers. flow
     // is included so a post-commit re-arm recomputes.
-  }, [flow, targetIds, plan, newParentId, resolveFeatures]);
+  }, [flow, targetIds, newParentId, resolveFeatures]);
 
   // 最上位化 (detach) only needs a target — `parentNone` carries no new-parent legality
   // (循環/存在期間 are vacuous when the parent reference is removed, 教訓 5.26). Honest
@@ -446,8 +441,8 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       const at = anchorTime();
       // **確定の直前にもう 1 度洗い直す**（増分 7 の中身 2b）。印を付けてから年を動かす・
       // 別の編集で消える、が起こりうるので、押した瞬間の実物で決める（教訓 5.6）。
-      const fresh = planAffiliationTargets(features, targets);
-      if (fresh.leafIds.length === 0) {
+      const fresh = planMovedTargets(features, targets, null);
+      if (fresh.movedIds.length === 0) {
         setMessage(REPARENT_STRINGS.noTargetsLeft);
         setFlow(REPARENT_FLOW.Rejected);
         return false;
@@ -458,7 +453,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
       const recorded = resolveRecordedFeatures?.();
       const proposalFeatures =
         recorded === undefined ? features : featuresWithDestination(features, recorded, gainingParentId(decision));
-      const result = buildAffiliationProposalForTargets(proposalFeatures, fresh.leafIds, decision, {
+      const result = buildAffiliationProposalForTargets(proposalFeatures, fresh.movedIds, decision, {
         idState: createIdGeneratorState(),
         now: () => Date.now(),
         reservedIds: resolveReservedIds(),
@@ -520,7 +515,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
   );
 
   // Confirm 既存上位領域 (the picked parent, FR-46/48). buildAffiliationProposal re-runs
-  // the SAME legality predicate (教訓 5.26), expands an aggregate target to its下位領域,
+  // the SAME legality predicate (教訓 5.26), moves the chosen features themselves (集約地物 with its 下位領域),
   // auto-prunes emptied aggregates, and re-validates U08 hierarchy consistency — refusing
   // without touching shared state on any violation (教訓 5.22).
   const confirm = useCallback((): void => {

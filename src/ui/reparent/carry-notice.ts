@@ -13,10 +13,12 @@ import {
 import {
   createdAggregateEndsAt,
   existingDestinationOf,
+  firstParentCycle,
   planParentCarry,
   CARRY_DESTINATION,
   type CarryDestination,
 } from '../../domain/affiliation/parent-carry';
+import { msgAffiliationParentCycle } from '../../domain/affiliation/messages';
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
@@ -80,6 +82,29 @@ export function reparentCarryNotice(
     ...emptiedReturnLines(planEmptiedParents(histories, emptied, plans, destination, at, calendar), features, calendar),
   );
   return lines;
+}
+
+/**
+ * `at` に `targetIds` を `destination` へ移すと、後の年に互いを上位領域にする記録になるので確定できない、という断りの文
+ * （そうならなければ null）。確定の断り（`domain/affiliation/parent-cycle-refusal.ts`）と同じ計画・同じ文で、押す前に言う。
+ */
+export function reparentCycleNotice(
+  histories: readonly FeatureHistory[],
+  features: readonly Feature[],
+  targetIds: readonly FeatureId[],
+  destination: CarryDestination,
+  at: TimePoint,
+  calendar: Calendar,
+): string | null {
+  const destinationId = existingDestinationOf(destination);
+  if (destinationId === undefined) return null;
+  const cycle = firstParentCycle(planParentCarry(histories, targetIds, destination, at, calendar));
+  if (cycle === null) return null;
+  const nameOf = (id: FeatureId): string => {
+    const feature = features.find((f) => f.id === id);
+    return feature === undefined ? '' : featureDisplayName(feature);
+  };
+  return msgAffiliationParentCycle(formatTimePoint(cycle.at), nameOf(cycle.targetId), nameOf(destinationId));
 }
 
 /**

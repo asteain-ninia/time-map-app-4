@@ -47,6 +47,6 @@ export {
   type ReparentToolControllerProps,
   type ScreenToWorld,
   type FeatureAtPoint,
-  type ResolveLeafShape,
+  type ResolveShapes,
   type ReparentDrawSink,
 } from './ReparentToolController';

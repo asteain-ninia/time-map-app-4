@@ -43,7 +43,7 @@ function mount(
   const utils = render(
     <ReparentOptionsDialog
       features={world()}
-      plan={{ leafIds: [asFeatureId('lone')], expansions: [], dropped: [] }}
+      plan={{ movedIds: [asFeatureId('lone')], dropped: [] }}
       initialChoice={REPARENT_CHOICE.Existing}
       initialParentId={null}
       eligibility={() => null}
@@ -270,8 +270,7 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
     mount({
       features: [...world(), aggregate('union', ['u']), leafTile('u', 60, 0, 10, 10, 'union').feature],
       plan: {
-        leafIds: [asFeatureId('a'), asFeatureId('b'), asFeatureId('lone')],
-        expansions: [],
+        movedIds: [asFeatureId('a'), asFeatureId('b'), asFeatureId('lone')],
         dropped: [],
       },
       initialParentId: asFeatureId('union'),
@@ -287,23 +286,34 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
     expect(screen.getByTestId('reparent-preview').textContent).toContain('Ctrl+Z');
   });
 
-  it('集約地物を広げたことを言う（FR-48 後半）', () => {
+  it('集約地物は、下位領域ごと移ると言う（FR-48）。集約地物が消えるとは言わない', () => {
+    mount({ plan: { movedIds: [asFeatureId('agg')], dropped: [] }, initialParentId: asFeatureId('lone') });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(REPARENT_STRINGS.previewMovesWhole('agg-agg', 2));
+    expect(preview).not.toContain('自動で消えます');
+  });
+
+  it('一緒に選んだ集約地物の下位領域は、まとめて 1 行で言う', () => {
     mount({
       plan: {
-        leafIds: [asFeatureId('a'), asFeatureId('b')],
-        expansions: [{ aggregateId: asFeatureId('agg'), leafIds: [asFeatureId('a'), asFeatureId('b')] }],
-        dropped: [],
+        movedIds: [asFeatureId('agg')],
+        dropped: ['a', 'b'].map((id) => ({
+          featureId: asFeatureId(id),
+          reason: 'under-selected' as const,
+          underId: asFeatureId('agg'),
+        })),
       },
       initialParentId: asFeatureId('lone'),
     });
-    expect(screen.getByTestId('reparent-preview').textContent).toContain('下位領域 2 件を対象にしました');
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      '「leaf-a」ほか 1 件は、一緒に選んだ「agg-agg」の下位領域なので、「agg-agg」と一緒に移ります。',
+    );
   });
 
   it('外した対象は件数と理由を言う（黙って落とさない）', () => {
     mount({
       plan: {
-        leafIds: [asFeatureId('lone')],
-        expansions: [],
+        movedIds: [asFeatureId('lone')],
         dropped: [{ featureId: asFeatureId('ghost'), reason: 'missing' }],
       },
       initialParentId: asFeatureId('agg'),
@@ -315,7 +325,7 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
 
   it('すでに行き先に居る地物しか無ければ、理由だけを言って確定できない', () => {
     mount({
-      plan: { leafIds: [asFeatureId('a')], expansions: [], dropped: [] },
+      plan: { movedIds: [asFeatureId('a')], dropped: [] },
       initialParentId: asFeatureId('agg'),
     });
     const names = new Map(world().map((f) => [String(f.id), f.attributes.name]));
@@ -327,7 +337,7 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
 
   it('すでに行き先に居る地物と居ない地物が混ざれば、移す件数だけを数えて確定できる', () => {
     mount({
-      plan: { leafIds: [asFeatureId('a'), asFeatureId('lone')], expansions: [], dropped: [] },
+      plan: { movedIds: [asFeatureId('a'), asFeatureId('lone')], dropped: [] },
       initialParentId: asFeatureId('agg'),
     });
     const text = screen.getByTestId('reparent-preview').textContent;
@@ -338,7 +348,7 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
 
   it('対象が 0 件なら確定できない', () => {
     mount({
-      plan: { leafIds: [], expansions: [], dropped: [] },
+      plan: { movedIds: [], dropped: [] },
       initialParentId: asFeatureId('agg'),
     });
     expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
@@ -426,7 +436,7 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
   it('下位領域を全て失う集約地物と、もともと下位領域を持たない集約地物を、別の文で言う', () => {
     mount({
       features: worldWithHollow(),
-      plan: { leafIds: [asFeatureId('a'), asFeatureId('b')], expansions: [], dropped: [] },
+      plan: { movedIds: [asFeatureId('a'), asFeatureId('b')], dropped: [] },
       initialParentId: asFeatureId('lone'),
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
@@ -440,7 +450,7 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
   it('もともと下位領域を持たない集約地物を行き先に選べば、消えるとは言わない', () => {
     mount({
       features: worldWithHollow(),
-      plan: { leafIds: [asFeatureId('lone')], expansions: [], dropped: [] },
+      plan: { movedIds: [asFeatureId('lone')], dropped: [] },
       initialParentId: asFeatureId('hollow'),
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
@@ -531,7 +541,7 @@ describe('ReparentOptionsDialog — その年に存在しない上位領域（B1
     const yearLabel = `${String(year)}年`;
     mount({
       features: featuresIn(year),
-      plan: { leafIds: [B191_CHILD], expansions: [], dropped: [] },
+      plan: { movedIds: [B191_CHILD], dropped: [] },
       initialChoice: REPARENT_CHOICE.None,
       yearLabel,
     });

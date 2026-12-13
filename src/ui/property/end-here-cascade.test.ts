@@ -15,7 +15,6 @@ import { describe, expect, it } from 'vitest';
 
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { planEnding, type CascadedEnd } from '../../domain/affiliation/interval-edit';
-import { planAffiliationTargets } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes } from '../../domain/attributes';
@@ -135,8 +134,7 @@ let seq = 0;
 function reparent(root: DomainProject, year: number, targets: readonly string[], decision: ParentDecision): DomainProject {
   const t = Y(year);
   const features = featuresAt(root, t);
-  const plan = planAffiliationTargets(features, targets.map(fid));
-  const r = buildAffiliationProposalForTargets(features, plan.leafIds, decision, {
+  const r = buildAffiliationProposalForTargets(features, targets.map(fid), decision, {
     idState: createIdGeneratorState(),
     now: () => 1,
     reservedIds: collectRawIds(root),

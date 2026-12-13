@@ -43,7 +43,8 @@ import { TOOL_ID } from '../shell/tools';
 import { AppShell } from '../shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
-import { featuresAt, leafShapeAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
+import { featureShapesAt } from '../discovery/marked-shapes';
+import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
 
 import type { DrawPrimitive } from '../../render/map-renderer';
@@ -57,7 +58,7 @@ import {
   type ScreenToWorld,
   type FeatureAtPoint,
   type ReparentDrawSink,
-  type ResolveLeafShape,
+  type ResolveShapes,
 } from './ReparentToolController';
 import { REPARENT_STRINGS } from './strings';
 
@@ -191,8 +192,8 @@ function mountReparent(
   };
 
   // HB3-15(c): the live leaf-shape resolver (the SAME live-lookup the App bootstrap uses).
-  const resolveLeafShape: ResolveLeafShape = (id) =>
-    leafShapeAt(store.getState().domain, store.getState().currentTime, id) ?? undefined;
+  const resolveShapes: ResolveShapes = (id) =>
+    featureShapesAt(store.getState().domain, store.getState().currentTime, id);
 
   // Capture the highlight batch the controller pushes on every selection change.
   let highlight: readonly DrawPrimitive[] = [];
@@ -233,7 +234,7 @@ function mountReparent(
         anchorTime={() => store.getState().currentTime}
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
-        resolveLeafShape={resolveLeafShape}
+        resolveShapes={resolveShapes}
         drawSink={drawSink}
         optionBar={optionBar}
         onCommitted={onCommitted}

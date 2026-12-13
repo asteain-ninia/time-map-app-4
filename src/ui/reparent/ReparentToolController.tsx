@@ -89,12 +89,10 @@ export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinat
 export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 /**
- * Resolve a chosen feature's leaf shape at the reparent anchor time (host live-lookup
- * `leafShapeAt`), or undefined when it is absent / not a leaf. Used to highlight the picked
- * target + new parent on the map (HB3-15(c)) so an undrawn leaf inside an aggregate is
- * visible.
+ * 選んだ地物の、確定の年の形（ホストの `featureShapesAt`）。集約地物は自分の形を持たないので、その下の末端地物それぞれの
+ * 形を返す。居ない・面でない地物は空。対象と行き先を地図に塗る（HB3-15(c)）のに使う。
  */
-export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undefined;
+export type ResolveShapes = (featureId: FeatureId) => readonly GeoMultiPolygon[];
 
 /**
  * The render sink the reparent target-highlight primitives are pushed into (U17). Mirrors
@@ -140,8 +138,8 @@ export interface ReparentToolControllerProps<S> {
   readonly screenToWorld: ScreenToWorld;
   /** Feature id under a world point (host LEAF hit-test, HB3-16). */
   readonly featureAtPoint: FeatureAtPoint;
-  /** Resolve a target / new-parent id → its leaf shape for the on-map highlight (HB3-15(c)). */
-  readonly resolveLeafShape?: ResolveLeafShape | undefined;
+  /** 対象・行き先の地図の強調に使う形（HB3-15(c)）。 */
+  readonly resolveShapes?: ResolveShapes | undefined;
   /** The reparent target-highlight render sink (U17, HB3-15(c)). Defaults to a no-op. */
   readonly drawSink?: ReparentDrawSink | undefined;
   /** Forward camera-only events (wheel + non-left pointer) to the live dispatcher. */
@@ -222,6 +220,14 @@ export interface ReparentToolControllerProps<S> {
         features: readonly Feature[],
       ) => readonly string[])
     | undefined;
+  /** 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（確定できるなら null）。年の計算は確定と同じ。 */
+  readonly cycleNotice?:
+    | ((
+        destination: CarryDestination,
+        targetIds: readonly FeatureId[],
+        features: readonly Feature[],
+      ) => string | null)
+    | undefined;
   /**
    * 行き先がほかの年に持っていて、確定が使い回す直轄領の名前（B219）。選び方は確定と同じなので、ホストが根から
    * 作って渡す（板は根を持たない）。
@@ -245,7 +251,7 @@ export function ReparentToolController<S>(
   const resolveReservedIds = props.resolveReservedIds;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
-  const resolveLeafShape = props.resolveLeafShape;
+  const resolveShapes = props.resolveShapes;
   const drawSink = props.drawSink ?? NO_REPARENT_DRAW_SINK;
 
   const mode = useStore(store, (s) => s.mode);
@@ -434,8 +440,8 @@ export function ReparentToolController<S>(
   const eligibility = useCallback(
     (candidateId: FeatureId): string | null => {
       const forest = optionsForest ?? candidateForest();
-      for (const leafId of reparent.plan.leafIds) {
-        const verdict = isLegalNewParent(forest, leafId, candidateId);
+      for (const movedId of reparent.plan.movedIds) {
+        const verdict = isLegalNewParent(forest, movedId, candidateId);
         if (!verdict.ok) return affiliationRejectMessage(verdict.reason);
       }
       return null;
@@ -536,7 +542,7 @@ export function ReparentToolController<S>(
   ]);
 
   // --- HB3-15(c): feed the target + new-parent highlight to the render sink on every
-  // selection change. Each id's leaf shape is resolved through the SAME live-lookup the
+  // selection change. Each id's shapes are resolved through the SAME live-lookup the
   // commit uses (`leafShapeAt`), so what highlights == what is committed (単一真実源).
   // Because HB3-16 lets a leaf INSIDE an aggregate be picked (it is not drawn standalone),
   // this is the user's only on-map feedback that an undrawn leaf was chosen as the target /
@@ -544,20 +550,16 @@ export function ReparentToolController<S>(
   // return. The target and new parent draw in DISTINCT tool-specific colours so the two
   // roles read apart. An idle / empty selection builds `[]` so the highlight vanishes on
   // every reset path (教訓 5.2 / 5.18). targetId/newParentId are the reactive drivers;
-  // anchorTime/domain are read at call time inside resolveLeafShape (教訓 5.6).
+  // anchorTime/domain are read at call time inside resolveShapes (教訓 5.6).
   useEffect(() => {
     // **対象は全件を塗る**（反証 2-2）。旧版は先頭 1 件だけだったので、3 件をまとめて
     // 動かしているのに地図では 1 件しか色が付かなかった。
     const targetShapes =
-      resolveLeafShape === undefined
-        ? []
-        : reparent.targetIds.map((id) => resolveLeafShape(id));
-    const newParentShape =
-      resolveLeafShape && reparent.newParentId !== null
-        ? resolveLeafShape(reparent.newParentId)
-        : undefined;
-    drawSink.drawHighlight(buildReparentHighlight({ targetShapes, newParentShape }));
-  }, [reparent.targetIds, reparent.newParentId, resolveLeafShape, drawSink]);
+      resolveShapes === undefined ? [] : reparent.targetIds.flatMap((id) => resolveShapes(id));
+    const newParentShapes =
+      resolveShapes === undefined || reparent.newParentId === null ? [] : resolveShapes(reparent.newParentId);
+    drawSink.drawHighlight(buildReparentHighlight({ targetShapes, newParentShapes }));
+  }, [reparent.targetIds, reparent.newParentId, resolveShapes, drawSink]);
 
   // --- オプションバーの対象欄（設計書 §C.4）------------------------------------
   //
@@ -810,6 +812,7 @@ export function ReparentToolController<S>(
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}
           {...(props.carryNotice ? { carryNotice: props.carryNotice } : {})}
+          {...(props.cycleNotice ? { cycleNotice: props.cycleNotice } : {})}
           {...(props.reusedDirectDomainName ? { reusedDirectDomainName: props.reusedDirectDomainName } : {})}
           features={resolveFeatures()}
           recordedFeatures={resolveRecordedFeatures?.()}

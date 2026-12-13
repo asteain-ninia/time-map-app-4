@@ -15,7 +15,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../domain/anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
-import { planAffiliationTargets } from '../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
@@ -69,8 +68,7 @@ function mint(prefix: string): { readonly feature: () => FeatureId; readonly ver
 function reparent(root: DomainProject, year: number, targets: readonly string[], decision: ParentDecision): DomainProject {
   const t = Y(year);
   const features = featuresAt(root, t);
-  const plan = planAffiliationTargets(features, targets.map(fid));
-  const r = buildAffiliationProposalForTargets(features, plan.leafIds, decision, {
+  const r = buildAffiliationProposalForTargets(features, targets.map(fid), decision, {
     idState: createIdGeneratorState(),
     now: () => 0,
     reservedIds: collectRawIds(root),

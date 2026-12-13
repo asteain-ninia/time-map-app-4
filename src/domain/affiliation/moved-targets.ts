@@ -49,7 +49,8 @@ export interface MovedTargetPlan {
 }
 
 /** `feature` は、`decision` の行き先の直下に（最上位なら利用者の選択として）すでに居るか。 */
-function alreadyThere(feature: Feature, decision: ParentDecision): boolean {
+function alreadyThere(feature: Feature, decision: ParentDecision | null): boolean {
+  if (decision === null) return false;
   switch (decision.kind) {
     case PARENT_DECISION.Existing:
       return feature.parentId === decision.parentId;
@@ -60,11 +61,16 @@ function alreadyThere(feature: Feature, decision: ParentDecision): boolean {
   }
 }
 
-/** 選んだ地物 `targetIds` から、`decision` の行き先へ移す地物を決める。`features` はその年の地物（先頭の注記）。 */
+/**
+ * 選んだ地物 `targetIds` から、`decision` の行き先へ移す地物を決める。`features` はその年の地物（先頭の注記）。
+ * 行き先がまだ決まっていなければ `decision` に null を渡す（すでに行き先に居るかは見ない）。
+ *
+ * 提案（`proposal.ts`）・画面の道具・3 択のダイアログの予告が、この 1 本で数える（教訓 5.26）。
+ */
 export function planMovedTargets(
   features: readonly Feature[],
   targetIds: readonly FeatureId[],
-  decision: ParentDecision,
+  decision: ParentDecision | null,
 ): MovedTargetPlan {
   const forest = buildForest(features);
   const selected = new Set<FeatureId>(targetIds);

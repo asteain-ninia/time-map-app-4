@@ -1,11 +1,11 @@
 // 所属変更で空になって消えた上位領域は、下位領域が戻る年に戻る（B229）。
 //
 // 連合 F の下に国 A、A の下に州 X、X の下に郡 X1。別に国 B（郡 C）があり、3400 年から B は州 X の下位領域に
-// なる。3200 年に連合 F を選んで B へ移すと、画面は対象を末端まで畳んで郡 X1 だけを移す。空になった X・A・F は
-// 3200 年から消える。X の 3400 年の記録（B を下位領域に持つ）は残るので、X が再び現れる 3400 年に A・F も戻る
+// なる。3200 年に郡 X1（連合 F の下のただ 1 つの末端地物）を B へ移すと、空になった X・A・F は 3200 年から消える。
+// X の 3400 年の記録（B を下位領域に持つ）は残るので、X が再び現れる 3400 年に A・F も戻る
 // （直す前は A・F が戻らず、X の記録は居ない A を指して、読み込みの検査が「上位領域が居ない」と言っていた）。
 //
-// 確定は画面と同じ道（対象を畳む `planAffiliationTargets` → 提案 `buildAffiliationProposalForTargets` →
+// 確定は画面と同じ道（提案 `buildAffiliationProposalForTargets` →
 // 本物の束ね `createLiveAffiliationBinding`）を通す。細かい形は
 // `src/domain/editing/apply-proposal.later-records.test.ts` が見る。
 //
@@ -15,7 +15,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
-import { planAffiliationTargets } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -90,12 +89,10 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
 }
 
 describe('所属変更: 空になって消えた上位領域は、下位領域が戻る年に戻る', () => {
-  it('3200 年に連合 F を選んで B へ移すと確定し、確定した記録に読み込みの検査は何も言わない', () => {
+  it('3200 年に郡 X1（連合 F の下のただ 1 つの末端地物）を B へ移すと確定し、確定した記録に読み込みの検査は何も言わない', () => {
     const root = union();
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
-    const leaves = planAffiliationTargets(featuresAt(root, 3200), [fid('F')]).leafIds;
-    expect(leaves).toEqual([fid('X1')]);
-    const r = buildAffiliationProposalForTargets(featuresAt(root, 3200), leaves, parentExisting(fid('B')), {
+    const r = buildAffiliationProposalForTargets(featuresAt(root, 3200), [fid('X1')], parentExisting(fid('B')), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
       vertexStore: createVertexStore(verticesAt(root, 3200)),

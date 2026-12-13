@@ -150,15 +150,10 @@ export function buildMergeHighlight(
 
 /** Inputs the reparent highlight builder needs (host-resolved shapes; render→domain). */
 export interface ReparentHighlightInput {
-  /**
-   * 動かす地物すべての形（反証 2-2: 旧版は 1 件しか塗っていなかった）。単数の
-   * `targetShape` も受け付ける（既存の呼び出しと検査のため）。
-   */
-  readonly targetShapes?: readonly (GeoMultiPolygon | undefined)[];
-  /** The resolved geometry of the chosen TARGET leaf (the feature being moved). */
-  readonly targetShape?: GeoMultiPolygon | undefined;
-  /** The resolved geometry of the chosen NEW-PARENT leaf (the destination region). */
-  readonly newParentShape: GeoMultiPolygon | undefined;
+  /** 動かす地物すべての形（集約地物なら、その下の末端地物それぞれの形）。 */
+  readonly targetShapes: readonly GeoMultiPolygon[];
+  /** 行き先（新しい上位領域）の形（集約地物なら、その下の末端地物それぞれの形）。 */
+  readonly newParentShapes: readonly GeoMultiPolygon[];
 }
 
 /**
@@ -222,13 +217,13 @@ export function buildReparentHighlight(
   parentStyle: TargetHighlightStyle = DEFAULT_REPARENT_PARENT_STYLE,
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
-  const targets: readonly (GeoMultiPolygon | undefined)[] =
-    input.targetShapes ?? (input.targetShape === undefined ? [] : [input.targetShape]);
-  for (const shape of targets) {
+  for (const shape of input.targetShapes) {
     const target = shapePrimitive(shape, targetStyle);
     if (target !== undefined) out.push(target);
   }
-  const parent = shapePrimitive(input.newParentShape, parentStyle);
-  if (parent !== undefined) out.push(parent);
+  for (const shape of input.newParentShapes) {
+    const parent = shapePrimitive(shape, parentStyle);
+    if (parent !== undefined) out.push(parent);
+  }
   return out;
 }

@@ -1,8 +1,8 @@
-// 所属変更で元の上位領域から離れた直轄領は、ふつうの末端地物になる（B-2 の仮決定 30。直轄領の枝の審査の止める指摘）。
+// 所属変更で元の上位領域から離れた直轄領は、ふつうの末端地物になる（B-2 の仮決定 30）。
 //
-// 画面の所属変更は、集約地物を選ぶとその末端の全部（直轄領を含む）を行き先の直下へ移す。直す前は、直轄領が印を持ったまま
-// 行き先の下位領域になり、行き先の名前に揃えられて「A 直轄領」が黙って「E 直轄領」に変わった（行き先が形を持つ末端なら移した
-// 確定そのもので、集約地物なら後の改名で）。直轄領だけを移したとき（深さを開いて押す）と、最上位へ移したときも同じ。
+// 直轄領そのものを選んで（直轄領だけ・国の下位領域の全部）別の上位領域の下や最上位へ移すと、直轄領の印を外す。印を持ったまま
+// 行き先の下位領域になると、行き先の名前に揃えられて「A 直轄領」が黙って「E 直轄領」に変わる。国 A ごと移したときは、
+// 直轄領は A の下に残るので、A の直轄領のまま。
 //
 //   npx vitest run src/ui/reparent/moved-direct-domain.test.tsx
 
@@ -11,7 +11,6 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
-import { planAffiliationTargets } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
@@ -66,12 +65,11 @@ function committed(result: ProcessResult<DomainRoot>): DomainRoot {
 }
 
 let seq = 0;
-/** 画面と同じく、対象を末端へ広げてから所属変更を確定する。 */
+/** 選んだ地物の所属変更を確定する。 */
 function move(root: DomainProject, ids: readonly string[], decision: ParentDecision, year: number): DomainRoot {
   const t = Y(year);
   const feats = featuresAt(root, t);
-  const plan = planAffiliationTargets(feats, ids.map(fid));
-  const built = buildAffiliationProposalForTargets(feats, plan.leafIds, decision, {
+  const built = buildAffiliationProposalForTargets(feats, ids.map(fid), decision, {
     idState: createIdGeneratorState(0, 100 * (seq += 1)),
     now: () => 1,
     vertexStore: verticesAt(root, t),
@@ -119,27 +117,27 @@ function aDomainAt(root: DomainProject, id: FeatureId, year: number): string {
 const S0 = move(START, ['X'], parentExisting(fid('A')), 0);
 const A_DD = featuresAt(S0, Y(500)).find((f) => isDirectDomainLeaf(f) && f.parentId === fid('A'))!.id;
 
-describe('所属変更で元の上位領域から離れた直轄領は、ふつうの末端地物になる（仮決定 30）', () => {
-  it('直轄領を持つ集約地物を、形を持つ末端の下へ移す: 「A 直轄領」の名前のまま、印の無い末端として E の下に入る', () => {
+describe('所属変更で元の上位領域から離れた直轄領は、ふつうの末端地物になる（仮決定 30）。国ごと移した直轄領は直轄領のまま', () => {
+  it('国 A を、形を持つ末端の下へ移す: 「A 直轄領」は A の直轄領のままで、行き先の改名には付いて行かない', () => {
     const s = move(S0, ['A'], parentExisting(fid('E')), 1000);
-    expect(aDomainAt(s, A_DD, 1500)).toBe('A 直轄領/末端/E');
-    expect(aDomainAt(s, A_DD, 500)).toBe('A 直轄領/直轄領/A');
+    expect(aDomainAt(s, A_DD, 1500)).toBe('A 直轄領/直轄領/A');
     expect(issues(s)).toEqual([]);
-    const renamed = rename(s, fid('E'), 2000, '帝国');
-    expect(aDomainAt(renamed, A_DD, 2500)).toBe('A 直轄領/末端/E');
+    expect(aDomainAt(rename(s, fid('E'), 2000, '帝国'), A_DD, 2500)).toBe('A 直轄領/直轄領/A');
+    expect(aDomainAt(rename(s, fid('A'), 2000, '新A'), A_DD, 2500)).toBe('新A 直轄領/直轄領/A');
   });
 
-  it('直轄領を持つ集約地物を、集約地物の下へ移し、行き先を後で改名しても「A 直轄領」のまま', () => {
+  it('国 A を、集約地物の下へ移し、行き先を後で改名しても「A 直轄領」は A の直轄領のまま', () => {
     const e0 = move(S0, ['Z'], parentExisting(fid('E')), 0);
     const s = move(e0, ['A'], parentExisting(fid('E')), 1000);
-    expect(aDomainAt(s, A_DD, 1500)).toBe('A 直轄領/末端/E');
+    expect(aDomainAt(s, A_DD, 1500)).toBe('A 直轄領/直轄領/A');
     const renamed = rename(s, fid('E'), 2000, '帝国');
-    expect(aDomainAt(renamed, A_DD, 2500)).toBe('A 直轄領/末端/E');
+    expect(aDomainAt(renamed, A_DD, 2500)).toBe('A 直轄領/直轄領/A');
     expect(issues(renamed)).toEqual([]);
   });
 
-  it('新しい上位領域を作ってその下へ移し、後で改名しても「A 直轄領」のまま', () => {
-    const s = move(S0, ['A', 'Z'], parentCreate({ name: '連邦' }, parentNone), 1000);
+  it('A の下位領域を全部（直轄領も）選んで、新しい上位領域の下へ移す: A は無くなり、後で改名しても「A 直轄領」のまま', () => {
+    const s = move(S0, ['X', String(A_DD), 'Z'], parentCreate({ name: '連邦' }, parentNone), 1000);
+    expect(featuresAt(s, Y(1500)).some((f) => f.id === fid('A'))).toBe(false);
     const fed = featuresAt(s, Y(1500)).find((f) => f.attributes.name === '連邦')!;
     const renamed = rename(s, fed.id, 2000, '大連邦');
     expect(aDomainAt(renamed, A_DD, 2500)).toBe(`A 直轄領/末端/${String(fed.id)}`);

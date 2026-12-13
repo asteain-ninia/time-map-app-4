@@ -1,23 +1,17 @@
-// U28 — 所属変更を **確定する前に** 何が起きるかを数える説明器（増分 7 の中身 2b / 4）。
+// U28 — 所属変更を **確定する前に** 何が起きるかを数える説明器（増分 7 の中身 4）。
 //
-// 確定そのものは {@link buildAffiliationProposalForTargets} が持つ。この module は
-// その手前で
-//   1. **画面が渡す対象を洗い直す**（その年に居ないもの・空の集約を外し、件数と理由を返す）、
-//   2. **集約を全下位領域へ展開する**（画面の所属変更フローと、地物一覧の「その全下位領域を対象にする」）、
-//   3. **直轄領（分け残し）が 1 件増えるかどうかと、その既定名称**を返す（行き先がほかの年に持つ直轄領を確定が
-//      使い回すときは、その直轄領の名前。B219）
-// の 3 つを先に出す。確定は、渡された地物そのものを移す（`moved-targets.ts`）。集約地物を広げるのは、確定へ渡す前の
-// ここだけで、提案の側は広げない。
+// 確定そのものは {@link buildAffiliationProposalForTargets} が持つ。この module は、直轄領（分け残し）が 1 件増えるか
+// どうかと、その既定名称を先に出す（行き先がほかの年に持つ直轄領を確定が使い回すときは、その直轄領の名前。B219）。
+// 移す地物の洗い直しは `moved-targets.ts`。
 //
-// **確定と別の規則を書かない**（教訓 5.26 / 5.29）。直轄領の名前は {@link defaultDirectDomainName} を通す。ここに 2 つ目の判定を置くと、
-// 画面の予告と実際の結果が食い違う。
+// **確定と別の規則を書かない**（教訓 5.26 / 5.29）。直轄領の名前は {@link defaultDirectDomainName} を通す。ここに 2 つ目の
+// 判定を置くと、画面の予告と実際の結果が食い違う。
 //
 // 文言は持たない（UI 側で組む）。返すのは機械可読な ID と件数だけである。
 
 import { FEATURE_KIND, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
-import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
 import { defaultDirectDomainName } from '../promotion/direct-domain';
 import { parentLookAt } from '../promotion/direct-domain-follow';
 import { directDomainToReuse, reusedDirectDomainRecordAt } from '../promotion/materialize-over-time';
@@ -25,135 +19,6 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
 import { PARENT_DECISION, type ParentDecision } from './decision';
-
-/** 対象から外した理由（機械可読。文言は UI が付ける）。 */
-export const AFFILIATION_TARGET_DROP = {
-  /** その時刻に居ない（消えた・まだ生まれていない・ID が解決できない）。 */
-  Missing: 'missing',
-  /** 集約だが下位領域が 0 件（張り替えられる末端が無い）。 */
-  EmptyAggregate: 'empty-aggregate',
-} as const;
-
-export type AffiliationTargetDropKind =
-  (typeof AFFILIATION_TARGET_DROP)[keyof typeof AFFILIATION_TARGET_DROP];
-
-/** 入力 1 件が「集約 → 全下位領域」へ展開されたことの記録。 */
-export interface AffiliationTargetExpansion {
-  readonly aggregateId: FeatureId;
-  readonly leafIds: readonly FeatureId[];
-}
-
-/** 洗い直しの結果。 */
-export interface AffiliationTargetPlan {
-  /** 展開後の末端対象（入力順・重複なし）。これがそのまま確定の対象になる。 */
-  readonly leafIds: readonly FeatureId[];
-  /** 集約から展開したもの（画面に「集約地物 1 件を下位領域 60 件に広げました」と出す）。 */
-  readonly expansions: readonly AffiliationTargetExpansion[];
-  /** 外した入力と理由。 */
-  readonly dropped: readonly {
-    readonly featureId: FeatureId;
-    readonly reason: AffiliationTargetDropKind;
-  }[];
-}
-
-/**
- * 対象 1 件を 1 段だけ広げる（{@link planAffiliationTargets} の部品）。
- *   - 下位領域を持たない地物 → その 1 件。
- *   - 下位領域を持つ地物 → 直接の下位領域の全部（見分けは結果状態。教訓 5.6）。
- *   - その年に居ない → undefined。
- */
-export function resolveTargetLeaves(
-  features: readonly Feature[],
-  targetId: FeatureId,
-): readonly FeatureId[] | undefined {
-  const forest = buildForest(features);
-  if (!forest.byId.has(targetId)) return undefined;
-  return hasChildren(forest, targetId) ? directChildIds(forest, targetId) : [targetId];
-}
-
-/**
- * 入力の対象 ID 群を、末端の集合へ洗い直す（FR-48）。
- *
- * - 集約は **直接の下位領域**へ展開する（{@link resolveTargetLeaves} をそのまま使う）。
- * - その年に居ない ID は外して `Missing` を返す。
- * - 空の集約は外して `EmptyAggregate` を返す。
- *
- * 画面は外した件数と理由を出したうえで、残りで確定できる（設計書 §D.2 の
- * 「洗い直しと、外した件数と理由を状態行に出す」）。
- */
-export function planAffiliationTargets(
-  features: readonly Feature[],
-  targetIds: readonly FeatureId[],
-): AffiliationTargetPlan {
-  const leafOrder: FeatureId[] = [];
-  const seen = new Set<FeatureId>();
-  const expansions: AffiliationTargetExpansion[] = [];
-  const expanded = new Set<FeatureId>();
-  const dropped: { featureId: FeatureId; reason: AffiliationTargetDropKind }[] = [];
-
-  /**
-   * 集約地物を **末端まで**展開する（反証 2-10）。`resolveTargetLeaves` は直接の子しか
-   * 返さないので、集約地物の下に集約地物が居ると、「全下位領域」と言いながら集約地物が残る。
-   * ここで葉に達するまで畳む。
-   */
-  const toLeaves = (rootId: FeatureId): readonly FeatureId[] | undefined => {
-    const first = resolveTargetLeaves(features, rootId);
-    if (first === undefined) return undefined;
-    const out: FeatureId[] = [];
-    const visited = new Set<FeatureId>([rootId]);
-    const queue: FeatureId[] = [...first];
-    while (queue.length > 0) {
-      const id = queue.shift();
-      if (id === undefined) continue;
-      if (visited.has(id)) continue;
-      visited.add(id);
-      const next = resolveTargetLeaves(features, id);
-      if (next === undefined || (next.length === 1 && next[0] === id)) {
-        out.push(id);
-        continue;
-      }
-      queue.push(...next);
-    }
-    return out.length === 0 && first.length === 1 && first[0] === rootId ? [rootId] : out;
-  };
-
-  for (const targetId of targetIds) {
-    // **下位領域を 1 つも持たない「集約地物」は外す**（増分 7）。`resolveTargetLeaves` は
-    // 親子を `parentId` から数えるので、宣言だけが集約で子が居ない地物は「末端」として
-    // 自分自身を返す。その年に存在しない地物なので、ここで種別を見て外す。
-    const declared = features.find((f) => f.id === targetId);
-    if (declared !== undefined && declared.kind === FEATURE_KIND.Aggregate) {
-      const expanded = resolveTargetLeaves(features, targetId) ?? [];
-      if (expanded.length === 0 || (expanded.length === 1 && expanded[0] === targetId)) {
-        dropped.push({ featureId: targetId, reason: AFFILIATION_TARGET_DROP.EmptyAggregate });
-        continue;
-      }
-    }
-    const leaves = toLeaves(targetId);
-    if (leaves === undefined) {
-      dropped.push({ featureId: targetId, reason: AFFILIATION_TARGET_DROP.Missing });
-      continue;
-    }
-    if (leaves.length === 0) {
-      dropped.push({ featureId: targetId, reason: AFFILIATION_TARGET_DROP.EmptyAggregate });
-      continue;
-    }
-    // 展開が起きたのは「返ってきた集合が自分 1 件ではない」とき（結果状態で判定＝教訓 5.6）。
-    // **同じ集約地物を 2 回渡されても 1 本しか記録しない**（反証 1-1）。旧版は
-    // 「集約地物 1 件を 60 件に広げました」が 2 行出ていた。
-    if (!(leaves.length === 1 && leaves[0] === targetId) && !expanded.has(targetId)) {
-      expanded.add(targetId);
-      expansions.push({ aggregateId: targetId, leafIds: leaves });
-    }
-    for (const id of leaves) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      leafOrder.push(id);
-    }
-  }
-
-  return { leafIds: leafOrder, expansions, dropped };
-}
 
 /**
  * 決定を辿って「**外から子を 1 つ得ることになる既存の地物**」の ID を返す。

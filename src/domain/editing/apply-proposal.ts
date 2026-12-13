@@ -117,6 +117,7 @@ import {
   applyParentCarry,
   firstTimeUnder,
   existingDestinationOf,
+  firstParentCycle,
   planParentCarry,
   type CarryDestination,
   type ParentCarryPlan,
@@ -2418,10 +2419,8 @@ function refuseParentCycle(
     const feature = featureRecordAt(histories, id, anchorTime, calendar);
     return { id, name: feature === undefined ? idToString(id) : featureDisplayName(feature) };
   };
-  for (const plan of plans) {
-    if (plan.cycleAt === null) continue;
-    throw new AffiliationParentCycleError(named(plan.targetId), named(destinationId), plan.cycleAt);
-  }
+  const cycle = firstParentCycle(plans);
+  if (cycle !== null) throw new AffiliationParentCycleError(named(cycle.targetId), named(destinationId), cycle.at);
 }
 
 /**

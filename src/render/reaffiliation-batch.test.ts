@@ -78,11 +78,11 @@ describe('buildMergeHighlight — 結合ターゲット強調 (HB3-15(c))', () =
 
 describe('buildReparentHighlight — 所属変更 対象 + 新上位 強調 (HB3-15(c))', () => {
   it('an empty selection draws nothing (教訓 5.18)', () => {
-    expect(buildReparentHighlight({ targetShape: undefined, newParentShape: undefined })).toEqual([]);
+    expect(buildReparentHighlight({ targetShapes: [], newParentShapes: [] })).toEqual([]);
   });
 
   it('the target alone draws ONE shape in the reparent TARGET colour', () => {
-    const prims = buildReparentHighlight({ targetShape: square(0), newParentShape: undefined });
+    const prims = buildReparentHighlight({ targetShapes: [square(0)], newParentShapes: [] });
     const s = shapes(prims);
     expect(s).toHaveLength(1);
     expect(s[0]!.fill).toBe(DEFAULT_REPARENT_TARGET_STYLE.fill);
@@ -90,7 +90,7 @@ describe('buildReparentHighlight — 所属変更 対象 + 新上位 強調 (HB3
   });
 
   it('target + new parent draw TWO shapes in DISTINCT role colours (target then parent)', () => {
-    const prims = buildReparentHighlight({ targetShape: square(0), newParentShape: square(4) });
+    const prims = buildReparentHighlight({ targetShapes: [square(0)], newParentShapes: [square(4)] });
     const s = shapes(prims);
     expect(s).toHaveLength(2);
     // Back-to-front: target first, new parent on top.
