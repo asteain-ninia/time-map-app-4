@@ -1184,11 +1184,22 @@ function coreEdit(
 
   // 開始年を親より前へ動かすなど、この編集で新たに親が居ない年を指す区間だけ所属を外す。
   // 編集の前から親が居ない年の所属は、親が戻ったときのために残す（B191）。
+  // 新たに親が居ない年を指す区間でも、編集の前から親が居ない年を指していた区間にすぐ隣で接するものは、その続きとして
+  // 残す（歴史の錨を消す・終わりを外すと、居ない親を指していた記録がそのまま後ろへ延びる。ここで外すと、消した歴史の錨の
+  // 年に歴史の錨を作り直し、記録を延びた年で 2 本に割る）。
   const absentAfter = absentParentIntervals(base, featureId, calendar);
   if (absentAfter.size > 0) {
     const absentBefore = absentParentIntervals(histories, featureId, calendar);
     for (const [parentId, intervals] of absentAfter) {
-      const newlyAbsent = subtractIntervals(intervals, absentBefore.get(parentId) ?? [], calendar);
+      const wasAbsent = mergeIntervals(absentBefore.get(parentId) ?? [], calendar);
+      const newlyAbsent = mergeIntervals(subtractIntervals(intervals, wasAbsent, calendar), calendar).filter(
+        (gap) =>
+          !wasAbsent.some(
+            (was) =>
+              (was.end !== null && compare(was.end, gap.start, calendar) === 0) ||
+              (gap.end !== null && compare(gap.end, was.start, calendar) === 0),
+          ),
+      );
       if (newlyAbsent.length === 0) continue;
       base = clearParentWithin(base, [featureId], parentId, newlyAbsent, calendar);
       parents.add(parentId);
