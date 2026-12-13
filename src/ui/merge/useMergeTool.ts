@@ -24,21 +24,25 @@ import {
   type ProcessResult,
 } from '../../domain/consistency/index';
 import type { Feature } from '../../domain/feature';
+import { absentAggregates } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { createColorInfo, createBasicAttributes, envelopeOfPeriods } from '../../domain/attributes';
+import { featuresWithDestination } from '../../domain/affiliation/index';
 import {
   MERGE_STATUS,
   allowedMergeParentCandidates,
   buildMergeProposal,
+  mergeGainingParentId,
   mergeRejectMessage,
   propertyNew,
   propertyInheritCandidates,
   toMergeEditProposal,
   validateMergePreconditions,
   type MergeCandidate,
+  type MergeParentCandidate,
   type MergeIdPorts,
   type MergeLaterAnchors,
   type ParentDecision,
@@ -55,6 +59,12 @@ import { MERGE_STRINGS } from './strings';
 /** Resolve the features effective at the merge anchor time (host live-lookup). */
 export type ResolveFeatures = () => readonly Feature[];
 
+/**
+ * その年の記録の断面の地物（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に存在しない
+ * 集約地物」（記録はあるが下位領域が居ない）を含む。結果地物の置き場の候補に出すのに使う（問 2 の段 Q2-11a）。
+ */
+export type ResolveRecordedFeatures = () => readonly Feature[];
+
 /** Resolve the vertex store effective at the merge anchor time (host live-lookup). */
 export type ResolveVertexStore = () => VertexStore;
 
@@ -68,6 +78,11 @@ export type StartMergeProcess<S> = (
 
 export interface UseMergeToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
+  /**
+   * その年の記録の断面の地物。渡すと、その年に存在しない集約地物が結果地物の置き場の候補に出て、選んだ確定が通る。
+   * 渡さないホスト（単体の検査台）では、置き場は存在する地物だけ。
+   */
+  readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
   /**
@@ -145,8 +160,9 @@ export interface UseMergeToolState {
    * FR-52 親候補: the existing面情報 the result can be re-parented under, at the anchor
    * time (循環・包含整合を満たすもののみ; allowedMergeParentCandidates). Empty unless the
    * options dialog is open (Choosing). The dialog renders the「既存から選ぶ」picker over it.
+   * その年に存在しない集約地物は、存在する地物の後ろに `absent` の印付きで並ぶ。
    */
-  readonly parentCandidates: readonly MergeCandidate[];
+  readonly parentCandidates: readonly MergeParentCandidate[];
   /**
    * FR-52 プロパティ引き継ぎ元候補: which merged target's properties can be inherited
    * (propertyInheritCandidates). Empty unless Choosing. The first is the seeded default.
@@ -213,6 +229,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   const { resolveFeatures, resolveStore, anchorTime, ids, reusableVertex, startProcess, refuseCommit } =
     options;
   const liveRevision = options.liveRevision;
+  const resolveRecordedFeatures = options.resolveRecordedFeatures;
   const onCommitted = options.onCommitted;
   const onConflicts = options.onConflicts;
   const onCancelled = options.onCancelled;
@@ -295,10 +312,15 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   // Computed only while the dialog is open (Choosing) over the LIVE features at the anchor
   // time, by the SAME pure functions the domain unit-tests cover (allowedMergeParentCandidates
   // / propertyInheritCandidates). Empty otherwise so the dialog binds nothing while selecting.
-  const parentCandidates = useMemo<readonly MergeCandidate[]>(() => {
+  const parentCandidates = useMemo<readonly MergeParentCandidate[]>(() => {
     if (flow !== MERGE_FLOW.Choosing) return [];
-    return allowedMergeParentCandidates(resolveFeatures(), targetIds);
-  }, [flow, targetIds, resolveFeatures, liveRevision]);
+    const recorded = resolveRecordedFeatures?.();
+    return allowedMergeParentCandidates(
+      resolveFeatures(),
+      targetIds,
+      recorded === undefined ? [] : absentAggregates(recorded),
+    );
+  }, [flow, targetIds, resolveFeatures, resolveRecordedFeatures, liveRevision]);
 
   const propertyCandidates = useMemo<readonly MergeCandidate[]>(() => {
     if (flow !== MERGE_FLOW.Choosing) return [];
@@ -366,8 +388,14 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         setFlow(MERGE_FLOW.Rejected);
         return;
       }
+      // 置き場がその年に存在しない集約地物なら、提案が読む地物に、その置き場と上の存在しない集約地物を足す
+      // （押す前の予告と同じ 1 本。`affiliation/candidates.ts` の注記）。
+      const recorded = resolveRecordedFeatures?.();
       const result = buildMergeProposal({
-        features,
+        features:
+          recorded === undefined
+            ? features
+            : featuresWithDestination(features, recorded, mergeGainingParentId(parentDecision)),
         vertices: resolveStore(),
         targetIds,
         parentDecision,
@@ -405,6 +433,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     },
     [
       resolveFeatures,
+      resolveRecordedFeatures,
       resolveStore,
       anchorTime,
       targetIds,

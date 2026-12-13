@@ -43,7 +43,8 @@ import {
 } from '../geometry/index';
 import { subdivideLongEdges } from '../geo/long-edge';
 import { sweepAndPruneAnchor } from '../deletion/sweep';
-import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
+import { resyncChildLists } from '../hierarchy/child-lists';
+import { buildForest, hasChildren, type Forest } from '../hierarchy/forest';
 import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance, validateHierarchy } from '../hierarchy/validate';
 import {
@@ -452,10 +453,10 @@ export function promoteLeafToAggregate(input: PromoteToAggregateInput): Promotio
 
   // --- 集約地物 childIds の再同期 (parentId が単一真実源; persistence/eligibility
   //     は childIds を権威データとして扱うため確定前に同期, U28 と同じ規律) -------
-  const synced = syncAggregateChildIds(swept.features);
+  const synced = resyncChildLists(features, swept.features);
 
   // --- 確定前検証 (教訓 5.26 / U08): 形状=和・最上位同値・循環 --------------------
-  const validation = validateHierarchy(synced.features, { vertexStore: nextVertices });
+  const validation = validateHierarchy(synced.inSlice, { vertexStore: nextVertices });
   if (!validation.ok) {
     const ids = new Set<FeatureId>();
     for (const v of validation.violations) for (const id of v.featureIds) ids.add(id);
@@ -587,32 +588,4 @@ export function emptiedAggregateIds(
     if (!hasChildren(forest, f.id)) out.add(f.id); // 結果状態: 下位 0 件 (教訓 5.6)。
   }
   return out;
-}
-
-/**
- * 確定状態 (parentId が単一真実源) から全集約地物の childIds を再構築する。遷移・張り
- * 替え・sweep 後の parentId 関係を権威ソースとして childIds を再生成し、脱同期を解消
- * する (U28 buildProposalForLeaves と同じ規律; persistence / deletion eligibility が
- * childIds を権威データとして扱うため)。
- */
-export function syncAggregateChildIds(features: readonly Feature[]): {
-  readonly features: readonly Feature[];
-  readonly changedIds: ReadonlySet<FeatureId>;
-} {
-  const forest = buildForest(features);
-  const changedIds = new Set<FeatureId>();
-  const next = features.map((f) => {
-    if (f.kind !== FEATURE_KIND.Aggregate) return f;
-    const desired = directChildIds(forest, f.id);
-    if (sameIdList(f.childIds, desired)) return f;
-    changedIds.add(f.id);
-    return { ...f, childIds: desired };
-  });
-  return { features: next, changedIds };
-}
-
-function sameIdList(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
-  return true;
 }

@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { CARRY_DESTINATION } from '../../domain/affiliation/parent-carry';
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../../domain/deletion/fixtures';
+import type { Feature } from '../../domain/feature';
+import { existingSliceAt } from '../../domain/hierarchy/existence';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -14,6 +16,10 @@ import { REPARENT_STRINGS } from './strings';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
+
+/** その年に存在する地物（行き先が存在する地物なら、確定が読む地物と同じ）。 */
+const existingAt = (histories: readonly FeatureHistory[], year: number): readonly Feature[] =>
+  existingSliceAt(histories, y(year), calendar).features;
 
 /**
  * 国 N（州 P・Q）が 0 年・3500 年に記録を持ち、Q だけ 3700 年に国 D へ移っている。国 D（州 D1）。どの地物も自分の
@@ -57,6 +63,7 @@ describe('reparentCarryNotice', () => {
   it('後の記録が元の所属のままなら引き継ぐ年を、所属が別に決まっている記録なら止まる年を言う', () => {
     const lines = reparentCarryNotice(
       histories(),
+      existingAt(histories(), 3200),
       [fid('P'), fid('Q')],
       { kind: CARRY_DESTINATION.Existing, parentId: fid('D') },
       y(3200),
@@ -70,7 +77,14 @@ describe('reparentCarryNotice', () => {
   });
 
   it('新しく作る上位領域は、どの下位領域の新しい所属も止まる年に終わると言う', () => {
-    const lines = reparentCarryNotice(histories(), [fid('Q')], { kind: CARRY_DESTINATION.Created }, y(3200), calendar);
+    const lines = reparentCarryNotice(
+      histories(),
+      existingAt(histories(), 3200),
+      [fid('Q')],
+      { kind: CARRY_DESTINATION.Created },
+      y(3200),
+      calendar,
+    );
     expect(lines).toEqual([
       REPARENT_STRINGS.previewCarryLater(['3500年']),
       REPARENT_STRINGS.previewCarryStops(['3700年']),
@@ -109,16 +123,25 @@ describe('reparentCarryNotice', () => {
       own('C', [[0, c.feature]]),
     ];
     const toB = { kind: CARRY_DESTINATION.Existing, parentId: fid('B') } as const;
-    expect(reparentCarryNotice(union, [fid('X1')], toB, y(3200), calendar)).toEqual([
+    expect(reparentCarryNotice(union, existingAt(union, 3200), [fid('X1')], toB, y(3200), calendar)).toEqual([
       REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-A・agg-F', '3400年'),
     ]);
     // 3500 年に移すなら、州 X には B が残るので何も消えず、何も言わない。
-    expect(reparentCarryNotice(union, [fid('X1')], { kind: CARRY_DESTINATION.Top }, y(3500), calendar)).toEqual([]);
+    expect(
+      reparentCarryNotice(union, existingAt(union, 3500), [fid('X1')], { kind: CARRY_DESTINATION.Top }, y(3500), calendar),
+    ).toEqual([]);
   });
 
   it('後の記録が無ければ何も言わない', () => {
     expect(
-      reparentCarryNotice(histories(), [fid('P')], { kind: CARRY_DESTINATION.Top }, y(3800), calendar),
+      reparentCarryNotice(
+        histories(),
+        existingAt(histories(), 3800),
+        [fid('P')],
+        { kind: CARRY_DESTINATION.Top },
+        y(3800),
+        calendar,
+      ),
     ).toEqual([]);
   });
 

@@ -39,11 +39,11 @@ import {
   createAggregateFeature,
   createLeafFeature,
   pruneVertexStore,
-  withAggregateChildIds,
   withParentId,
   type Feature,
   type LeafFeature,
 } from '../feature';
+import { resyncChildLists } from '../hierarchy/child-lists';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
@@ -750,7 +750,7 @@ function assembleLeafOnly(
   // (serialize は childIds を verbatim 永続化し projectsEqual も比較する) ため、結果末端を
   // 直接子に持つ親集約 (新規 create / 既存 existing 双方) の childIds を整合させる。
   // parentId が none の場合は付け替えがなく同期は恒等 (changedIds 空)。
-  const synced = syncAggregateChildIds(nextFeatures);
+  const synced = resyncChildLists(features, nextFeatures);
 
   // 頂点ストア: 新規頂点を追加後、結果 after-state (synced.features) が実際に参照する頂点
   // id へ剪定する。入力ストアには無関係地物の私有頂点が含まれるため、剪定しないと結果履歴の
@@ -831,7 +831,7 @@ function assembleAggregateResult(
 
   // childIds 再同期 (parentId を単一真実源に集約の childIds を再構築; persistence /
   // deletion eligibility が childIds を権威データとするため整合維持)。
-  const synced = syncAggregateChildIds(nextFeatures);
+  const synced = resyncChildLists(features, nextFeatures);
 
   const createdIds = [...realizedParent.createdIds, resultFeatureId];
   const proposal: MergeProposal = {
@@ -866,35 +866,6 @@ function addVertices(store: VertexStore, vertices: readonly Vertex[]): VertexSto
   const byId = new Map(store.byId);
   for (const v of vertices) byId.set(v.id, v);
   return { byId };
-}
-
-/**
- * 確定状態 (parentId が単一真実源) から全集約地物の childIds を再構築する。親子張り替えは
- * parentId のみ更新するため集約の childIds は脱同期する。U28 と同型のため将来の単一実装
- * 共有候補だが、本 module では結合確定の作業集合に閉じて適用する。
- */
-function syncAggregateChildIds(features: readonly Feature[]): {
-  readonly features: readonly Feature[];
-  readonly changedIds: ReadonlySet<FeatureId>;
-} {
-  const forest = buildForest(features);
-  const changedIds = new Set<FeatureId>();
-  const next = features.map((f) => {
-    if (f.kind !== 'aggregate') return f;
-    const desired = directChildIds(forest, f.id);
-    if (sameIdList(f.childIds, desired)) return f;
-    changedIds.add(f.id);
-    return withAggregateChildIds(f, desired);
-  });
-  return { features: next, changedIds };
-}
-
-function sameIdList(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 // --- U13 連携 — MergeProposal → EditProposal<Snapshot> (FR-94, §2.1.5) -------

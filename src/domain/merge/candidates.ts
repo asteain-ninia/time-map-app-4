@@ -17,7 +17,11 @@
 // 結合の前提の判定 precondition.ts と同じ理由)。切り口に居る地物どうしは、その時間に
 // 両方とも存在するので、存在期間の重なりの判定も要らない。
 
-import { isLegalNewParent, type LegalityVerdict } from '../affiliation/candidates';
+import {
+  destinationCandidateFeatures,
+  isLegalNewParent,
+  type LegalityVerdict,
+} from '../affiliation/candidates';
 import { featureDisplayName, type Feature } from '../feature';
 import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
 import type { FeatureId } from '../ids';
@@ -50,9 +54,20 @@ export function mergeParentVerdict(
   return { ok: true };
 }
 
+/** 親候補 1 件: 候補と、その年に存在するか。 */
+export interface MergeParentCandidate extends MergeCandidate {
+  /**
+   * その年に存在しない集約地物か（記録はあるが下位領域が居ない。地図・一覧には出ない）。選んで確定すると結果地物を
+   * 下位領域に得るので、合体した年から存在する。
+   */
+  readonly absent: boolean;
+}
+
 /**
- * 親候補列挙 (公開する主関数の一つ): `(対象時間の切り口, 結合対象) → 合法な既存上位
- * 領域候補の ID と表示名のリスト` (FR-52)。判定は {@link mergeParentVerdict}。
+ * 親候補列挙 (公開する主関数の一つ): `(対象時間の切り口, 結合対象, その年に存在しない集約地物) → 合法な既存上位
+ * 領域候補の ID と表示名のリスト` (FR-52)。判定は {@link mergeParentVerdict}。`features` はその年に存在する地物、
+ * `absent` はその年に存在しない集約地物（`hierarchy/existence.ts` の `absentAggregates`）で、候補の後ろに並ぶ
+ * （所属変更の候補と同じ母集団。`affiliation/candidates.ts` の `destinationCandidateFeatures`）。
  *
  * UI が候補を隠していても、提案の組み立て (`buildMergeProposal`) が同じ述語で確定前に
  * 断る (教訓 5.26)。
@@ -60,20 +75,22 @@ export function mergeParentVerdict(
 export function allowedMergeParentCandidates(
   features: readonly Feature[],
   targetIds: readonly FeatureId[],
-): MergeCandidate[] {
-  const forest = buildForest(features);
+  absent: readonly Feature[] = [],
+): MergeParentCandidate[] {
+  const forest = buildForest(destinationCandidateFeatures(features, absent));
+  const absentIds = new Set<FeatureId>(absent.map((f) => f.id));
   // 結合対象ごとの下位領域は候補に依らないので一度だけ数える (候補ごとに数え直すと O(n²) になる)。
   // descendantIds は visited 集合で再入を遮断し壊れたデータでも有限終了する (教訓 5.28)。
   const descendantsOf = new Map<FeatureId, ReadonlySet<FeatureId>>(
     targetIds.map((id) => [id, new Set(descendantIds(forest, id))] as const),
   );
 
-  const out: MergeCandidate[] = [];
+  const out: MergeParentCandidate[] = [];
   for (const id of forest.orderedIds) {
     if (!mergeParentVerdict(forest, targetIds, id, descendantsOf).ok) continue;
     const f = forest.byId.get(id);
     if (f === undefined) continue;
-    out.push({ featureId: id, displayName: featureDisplayName(f) });
+    out.push({ featureId: id, displayName: featureDisplayName(f), absent: absentIds.has(id) });
   }
   return out;
 }

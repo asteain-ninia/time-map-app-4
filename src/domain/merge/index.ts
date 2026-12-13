@@ -44,6 +44,7 @@ export {
 
 export {
   type MergeCandidate,
+  type MergeParentCandidate,
   allowedMergeParentCandidates,
   propertyInheritCandidates,
 } from './candidates';

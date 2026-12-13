@@ -34,6 +34,8 @@ import type { VertexStore } from '../../domain/vertex';
 import {
   AFFILIATION_STATUS,
   buildAffiliationProposalForTargets,
+  featuresWithDestination,
+  gainingParentId,
   isLegalNewParent,
   parentExisting,
   parentNone,
@@ -54,6 +56,12 @@ import { REPARENT_STRINGS } from './strings';
 
 /** Resolve the features effective at the reparent anchor time (host live-lookup). */
 export type ResolveFeatures = () => readonly Feature[];
+
+/**
+ * その年の記録の断面の地物（host live-lookup `recordedFeaturesAt`）。`ResolveFeatures` には出ない「その年に存在しない
+ * 集約地物」（記録はあるが下位領域が居ない）を含む。行き先の候補に出すのに使う（問 2 の段 Q2-11a）。
+ */
+export type ResolveRecordedFeatures = () => readonly Feature[];
 
 /** Resolve the reparent anchor time (the UI current time, 文脈優先). */
 export type ResolveAnchorTime = () => TimePoint;
@@ -83,6 +91,11 @@ export type StartAffiliationProcess<S> = (
 
 export interface UseReparentToolOptions<S> {
   readonly resolveFeatures: ResolveFeatures;
+  /**
+   * その年の記録の断面の地物。渡すと、その年に存在しない集約地物を行き先（新しく作る上位領域の置き場も）に選んだ確定が
+   * 通る。渡さないホスト（単体の検査台）では、行き先は存在する地物だけ。
+   */
+  readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   readonly anchorTime: ResolveAnchorTime;
   /** Live-lookup of the vertices at the anchor time → enables the shape-gap check (基準 5). */
   readonly resolveStore?: ResolveVertexStore;
@@ -249,6 +262,7 @@ function rejectionMessage(rejection: AffiliationRejected): string {
 export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseReparentTool {
   const { resolveFeatures, resolveReservedIds, anchorTime, startProcess, refuseCommit } = options;
   const resolveStore = options.resolveStore;
+  const resolveRecordedFeatures = options.resolveRecordedFeatures;
   const onCommitted = options.onCommitted;
   const onConflicts = options.onConflicts;
   const onCancelled = options.onCancelled;
@@ -437,7 +451,12 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
         return false;
       }
       const override = commitOptions?.directDomainNameOverride;
-      const result = buildAffiliationProposalForTargets(features, fresh.leafIds, decision, {
+      // 行き先がその年に存在しない集約地物なら、提案が読む地物に、その行き先と上の存在しない集約地物を足す
+      // （押す前の予告と同じ 1 本。`affiliation/candidates.ts` の注記）。対象の洗い直しは存在する地物だけで行う。
+      const recorded = resolveRecordedFeatures?.();
+      const proposalFeatures =
+        recorded === undefined ? features : featuresWithDestination(features, recorded, gainingParentId(decision));
+      const result = buildAffiliationProposalForTargets(proposalFeatures, fresh.leafIds, decision, {
         idState: createIdGeneratorState(),
         now: () => Date.now(),
         reservedIds: resolveReservedIds(),
@@ -471,6 +490,7 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     },
     [
       resolveFeatures,
+      resolveRecordedFeatures,
       resolveReservedIds,
       anchorTime,
       resolveStore,

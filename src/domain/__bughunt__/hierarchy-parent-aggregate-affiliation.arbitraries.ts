@@ -6,7 +6,7 @@
 // 5001/5002/5004. This file is a NEW exploration (seed = 25001, deliberately
 // disjoint from 1000..6000) that hammers the REAL public 所属変更 pipeline
 // (buildAffiliationProposal / buildAffiliationProposalForTargets /
-// realizeDecision / syncAggregateChildIds / sweepAndPruneAnchor /
+// realizeDecision / resyncChildLists / sweepAndPruneAnchor /
 // createAffiliationCommand) with:
 //
 //   - RICHER initial forests that carry VARIED decorative existence periods

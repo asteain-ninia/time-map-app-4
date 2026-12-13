@@ -83,6 +83,7 @@ import { MSG_MERGE_COMMAND_LABEL } from '../merge/messages';
 import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeSnapshot } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
+import { mergeResultEndAt } from '../merge/result-period';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import {
   childrenToResyncAfterCut,
@@ -100,7 +101,6 @@ import {
   editFeatureInterval,
   emptyAggregateIntervals,
   endEmptiedTails,
-  featurePresence,
   intersectIntervals,
   mergeIntervals,
   repointParentWithin,
@@ -193,49 +193,6 @@ function anchorFor(
 /** `anchor` を `anchorTime` から `end` まで（null は終わり無し）効かせる 1 本の錨の系列。 */
 function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint, end: TimePoint | null = null): AnchorSeries {
   return { entries: [createAnchorEntry(anchor, anchorTime, end)] };
-}
-
-/**
- * **地物 `featureId` が `at` から途切れずに居続ける区間の終わり**（null は終わり無し。`at` に居なければ null）。
- * 自分の歴史に書かれた記録も、上位領域の歴史の錨の中に書かれた記録も数える（{@link featurePresence}）。
- *
- * 合体（結合）の結果地物の終わりを数えるのに使う（{@link latestPresenceEndAt}）。`at` に効いている錨の書かれた
- * 終わりだけを見ると、次の 2 つの形で取りこぼす。
- * - 地物が `at` より後に錨を持つ（形を変えた年など）。「この年に終わったことにする」は終わりを最後の錨に
- *   しか書かないので、`at` の錨の書かれた終わりは null のまま。
- * - 地物が上位領域の歴史の錨の中に書かれていて、上位領域の次の錨に載らないことで終わる。
- * 一度終わって後の年にまた現れる地物は、`at` を含む区間の終わりで止め、後の年の記録には付いて行かない。純粋。
- */
-function presenceEndAt(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): TimePoint | null {
-  for (const interval of featurePresence(histories, featureId, calendar)) {
-    if (compareTime(interval.start, at, calendar) > 0) break;
-    if (interval.end === null || compareTime(at, interval.end, calendar) < 0) return interval.end;
-  }
-  return null;
-}
-
-/**
- * `ids` のうち **最も遅い** {@link presenceEndAt}（どれか 1 つでも終わりが無ければ null）。合体（結合）の結果地物の
- * 終わりに使う（B77。所有者の答え 2026-12-10「対象のうち最も遅い終わりを写す」）。純粋。
- */
-function latestPresenceEndAt(
-  histories: readonly FeatureHistory[],
-  ids: readonly FeatureId[],
-  at: TimePoint,
-  calendar: Calendar,
-): TimePoint | null {
-  let latest: TimePoint | null = null;
-  for (const id of ids) {
-    const end = presenceEndAt(histories, id, at, calendar);
-    if (end === null) return null;
-    if (latest === null || compareTime(end, latest, calendar) > 0) latest = end;
-  }
-  return latest;
 }
 
 /**
@@ -1769,10 +1726,10 @@ export function applyMergeProposal(
 
   // 3. Created features (result feature + any new上位領域): a fresh single-entry
   // history each, anchored at the anchor time (replacing defensively if the id exists).
-  // **結果地物は、結合の主体のうち最も遅い終わりで終わる**（B77。{@link latestPresenceEndAt}。確定の前の記録で、確定の
+  // **結果地物は、結合の主体のうち最も遅い終わりで終わる**（B77。`merge/result-period.ts`。確定の前の記録で、確定の
   // 年から途切れずに居続ける期間の終わりを数える）。新しく作る上位領域には終わりを書かない（結果地物が終わって下位領域を
   // 全て失えば、手順 7b でその年から自動で消える）。
-  const resultEnd = latestPresenceEndAt(root.histories, snapshot.targetIds, anchorTime, calendar);
+  const resultEnd = mergeResultEndAt(root.histories, snapshot.targetIds, anchorTime, calendar);
   for (const createdId of snapshot.createdIds) {
     const created = afterById.get(createdId);
     if (created === undefined) continue;

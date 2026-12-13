@@ -265,7 +265,8 @@
   white-space: nowrap;
 }
 .parent-tree__qualifier,
-.parent-tree__kind {
+.parent-tree__kind,
+.parent-tree__absent {
   flex: 0 0 auto;
   color: var(--c-text-muted);
   font-size: var(--font-size-small);
