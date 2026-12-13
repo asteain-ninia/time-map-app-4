@@ -424,8 +424,7 @@ function earlierYearsBreak(
   at: TimePoint,
   calendar: Calendar,
 ): NotApplied {
-  const spans: { readonly start: TimePoint; readonly end: TimePoint; readonly bent: boolean }[] = [];
-  // 形の変わった地物（頂点を入れた地物）。新しくできる重なりは、どれかがこの地物を含む組だけ。
+  const spans: RewrittenSpan[] = [];
   const changed = new Set<FeatureId>();
   after.forEach((history, h) => {
     if (history === before[h]) return;
@@ -439,19 +438,53 @@ function earlierYearsBreak(
       for (const f of entry.anchor.snapshot.features) if (!was.has(f)) changed.add(f.id);
     });
   });
+  // T 字は地物の組で比べる（前の版の同じ組の T 字が、前の年へ広がっただけなら数えない）。
+  return newBreakWithin(before, after, { spans, changed, region, seams: 'pairs' }, calendar);
+}
+
+/** 書き換えが効く区間。`bent` は、頂点が辺の線から外れて形がわずかに変わりうるか（重なりはこの区間だけ調べる）。 */
+interface RewrittenSpan {
+  readonly start: TimePoint;
+  readonly end: TimePoint | null;
+  readonly bent: boolean;
+}
+
+interface RewriteScope {
+  readonly spans: readonly RewrittenSpan[];
+  /** 形の変わった地物。新しくできる重なりは、どれかがこの地物を含む組だけ。 */
+  readonly changed: ReadonlySet<FeatureId>;
+  /** 書き換えた辺と頂点の外接矩形。調べる地物をこの近くに絞る。 */
+  readonly region: Box | undefined;
+  /** 継ぎ目の比べ方。`pairs` は区間の全部の年を合わせた T 字の組、`years` は年ごとの全部の継ぎ目の行。 */
+  readonly seams: 'pairs' | 'years';
+}
+
+/**
+ * 書き換えの前後で、書き換えた錨の効く区間の中に、新しい重なり・新しい継ぎ目ができるか（{@link earlierYearsBreak} と
+ * {@link breaksCollinearRewrite} に共通の 1 本。教訓 §5.44）。できなければ `none`。純関数。
+ */
+function newBreakWithin(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  { spans, changed, region, seams }: RewriteScope,
+  calendar: Calendar,
+): NotApplied {
   if (spans.length === 0) return NOT_APPLIED.None;
   const within = (t: TimePoint, onlyBent: boolean): boolean =>
-    spans.some((sp) => (!onlyBent || sp.bent) && compare(sp.start, t, calendar) <= 0 && compare(t, sp.end, calendar) < 0);
+    spans.some((sp) =>
+      (!onlyBent || sp.bent) && compare(sp.start, t, calendar) <= 0 && (sp.end === null || compare(t, sp.end, calendar) < 0),
+    );
 
-  // 入れた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
+  // 書き換えた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
   const near = before.flatMap((history, h) =>
     nearRegion(history, region) || nearRegion(after[h]!, region) ? [h] : [],
   );
   const nearBefore = near.map((h) => before[h]!);
   const nearAfter = near.map((h) => after[h]!);
   const times = distinctAnchorTimes(nearAfter, calendar).filter((t) => within(t, false));
+  if (times.length === 0) return NOT_APPLIED.None;
 
-  // 1. 新しい重なり（頂点が辺の線から外れた錨の区間だけ）。
+  // 1. 新しい重なり。
   const cache = createTerminalShapeCache();
   const pairsAt = (hs: readonly FeatureHistory[], t: TimePoint): Set<string> => {
     const slice = existingSliceAt(hs, t, calendar);
@@ -466,16 +499,16 @@ function earlierYearsBreak(
     for (const pair of pairsAt(nearAfter, t)) if (!old.has(pair)) return NOT_APPLIED.EarlierOverlap;
   }
 
-  // 2. 新しい T 字。
-  const tJunctions = (hs: readonly FeatureHistory[]): Set<string> =>
+  // 2. 新しい継ぎ目。
+  const rows = (hs: readonly FeatureHistory[], at: readonly TimePoint[]): Set<string> =>
     new Set(
-      detectUnsharedSeams(hs, times, calendar)
-        .filter((f) => f.detail === UNSHARED_SEAM_DETAIL.TJunction)
-        .map((f) => `${String(f.featureIds[0])}|${String(f.featureIds[1])}`),
+      detectUnsharedSeams(hs, at, calendar)
+        .filter((f) => seams === 'years' || f.detail === UNSHARED_SEAM_DETAIL.TJunction)
+        .map((f) => [f.detail, ...f.featureIds.map(String)].join('|')),
     );
-  if (times.length > 0) {
-    const old = tJunctions(nearBefore);
-    for (const row of tJunctions(nearAfter)) if (!old.has(row)) return NOT_APPLIED.EarlierTJunction;
+  for (const at of seams === 'years' ? times.map((t) => [t]) : [times]) {
+    const old = rows(nearBefore, at);
+    for (const row of rows(nearAfter, at)) if (!old.has(row)) return NOT_APPLIED.EarlierTJunction;
   }
   return NOT_APPLIED.None;
 }
@@ -512,11 +545,14 @@ const NEAR_MARGIN = 1e-4;
 
 /**
  * 履歴のどれかの錨の頂点表の外接矩形が `region` と重なるか、集約地物を載せるか。経度が半周を超えて広がる矩形
- * （継ぎ目をまたぐ辺・地物）は、経度では絞らない（緯度だけで見る）。`region` が無ければ全部を近いと読む。
+ * （継ぎ目をまたぐ辺・地物）と継ぎ目に触れる範囲は、経度では絞らない（緯度だけで見る）。`region` が無ければ全部を
+ * 近いと読む。
  */
 function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
   if (region === undefined) return true;
-  const regionWraps = region.maxLon - region.minLon > 180;
+  // 継ぎ目に触れる範囲は、経度の表記だけが 360 度違う（180 と -180）地物が反対の端に居る。
+  const regionWraps =
+    region.maxLon - region.minLon > 180 || region.minLon <= -180 + NEAR_MARGIN || region.maxLon >= 180 - NEAR_MARGIN;
   return history.series.entries.some((entry) => {
     const snap = entry.anchor.snapshot;
     if (snap.features.some((f) => f.kind === FEATURE_KIND.Aggregate)) return true;
@@ -711,7 +747,11 @@ function ringWithoutCollinearVertex(ring: Ring, vertex: Vertex, store: VertexSto
   return ring.kind === RING_KIND.Territory ? withTerritoryRingVertexIds(ring, kept) : withHoleRingVertexIds(ring, kept);
 }
 
-/** 錨の始まりと終わりを保つ書き換えが、効く年に新しく輪・重なり・境の検査に違反するか。 */
+/**
+ * 錨の始まりと終わりを保つ書き換えが、効く年に新しく輪・重なり・境の検査に違反するか。調べるのは、輪に出入りした頂点と
+ * その両隣の近くだけ（直轄領の頂点表は上位領域の全体に広がるので、頂点表の全部を範囲にすると、上位領域の中の全部の
+ * 下位領域を、全部の錨の切れ目で調べることになる。S4 の審査の §1.2）。
+ */
 export function breaksCollinearRewrite(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -719,47 +759,52 @@ export function breaksCollinearRewrite(
 ): boolean {
   if (before === after) return false;
   if (breaksRingHierarchy(before, after, calendar)) return true;
-  const spans: { start: TimePoint; end: TimePoint | null }[] = [];
+  const spans: RewrittenSpan[] = [];
   const region = new BoxBuilder();
   const changed = new Set<FeatureId>();
   after.forEach((history, h) => {
     if (history === before[h]) return;
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
-      const old = before[h]!.series.entries[e]!;
-      if (entry === old) return;
-      spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar) });
-      const was = new Set(old.anchor.snapshot.features);
-      for (const f of entry.anchor.snapshot.features) if (!was.has(f)) changed.add(f.id);
-      for (const snap of [old.anchor.snapshot, entry.anchor.snapshot]) {
-        for (const v of snap.vertices.byId.values()) region.add(v.coordinate);
+      const was = before[h]!.series.entries[e]!.anchor.snapshot;
+      const now = entry.anchor.snapshot;
+      if (was === now) return;
+      let bent = false;
+      for (const f of now.features) {
+        const old = was.features.find((x) => x.id === f.id);
+        if (old === f) continue;
+        changed.add(f.id);
+        if (!addChangedEdges(region, old, was, f)) bent = true;
+        if (!addChangedEdges(region, f, now, old)) bent = true;
       }
+      spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar), bent });
     });
   });
-  if (spans.length === 0) return false;
+  return newBreakWithin(before, after, { spans, changed, region: region.box(), seams: 'years' }, calendar) !== NOT_APPLIED.None;
+}
 
-  const box = region.box();
-  // 継ぎ目の左右にある、経度の表記だけが 360 度違う地物も検査する。
-  const near = (box !== undefined && (box.minLon <= -180 + NEAR_MARGIN || box.maxLon >= 180 - NEAR_MARGIN))
-    ? undefined : box;
-  const indices = before.flatMap((h, i) => nearRegion(h, near) || nearRegion(after[i]!, near) ? [i] : []);
-  const nearBefore = indices.map((i) => before[i]!);
-  const nearAfter = indices.map((i) => after[i]!);
-  const times = distinctAnchorTimes(nearAfter, calendar).filter((t) => spans.some(({ start, end }) =>
-    compare(start, t, calendar) <= 0 && (end === null || compare(t, end, calendar) < 0),
-  ));
-  const cache = createTerminalShapeCache();
-  const pairsAt = (histories: readonly FeatureHistory[], t: TimePoint) => {
-    const slice = existingSliceAt(histories, t, calendar);
-    const terminals = extractTerminalShapes(buildForest(slice.features), sliceVertexStore(slice), cache);
-    return detectTerminalOverlaps(terminals, { onlyInvolving: changed }).map((p) => JSON.stringify([p.a, p.b].sort()));
-  };
-  const seamsAt = (histories: readonly FeatureHistory[], t: TimePoint) =>
-    detectUnsharedSeams(histories, [t], calendar).map((row) => JSON.stringify([row.detail, ...row.featureIds]));
-  return times.some((t) => {
-    const oldPairs = new Set(pairsAt(nearBefore, t));
-    if (pairsAt(nearAfter, t).some((pair) => !oldPairs.has(pair))) return true;
-    const oldSeams = new Set(seamsAt(nearBefore, t));
-    return seamsAt(nearAfter, t).some((row) => !oldSeams.has(row));
-  });
+/**
+ * 写し `snap` の地物 `feature` の輪（線）の頂点のうち、`other` が引かないものと、その両隣の座標を `region` へ足す。
+ * その全部が両隣を結ぶ線にちょうど乗る（出入りしても形が少しも変わらない）なら真。
+ */
+function addChangedEdges(
+  region: BoxBuilder,
+  feature: Feature | undefined,
+  snap: AnchorSnapshot,
+  other: Feature | undefined,
+): boolean {
+  if (feature === undefined) return false;
+  const kept = new Set(other === undefined ? [] : referencedVertexIds(other));
+  let exact = true;
+  for (const { ids } of vertexIdLists(feature)) {
+    ids.forEach((id, i) => {
+      if (kept.has(id)) return;
+      const prev = ids[(i - 1 + ids.length) % ids.length]!;
+      const next = ids[(i + 1) % ids.length]!;
+      const body = getVertex(snap.vertices, id);
+      for (const v of [prev, id, next]) region.add(getVertex(snap.vertices, v)?.coordinate);
+      if (body === undefined || !exactlyOnLine(snap, [prev, next, ids], body)) exact = false;
+    });
+  }
+  return exact;
 }

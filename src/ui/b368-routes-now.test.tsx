@@ -696,6 +696,38 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.seams()).toEqual([`t-junction:${['C2', dd].sort().join(',')}@1500`]);
   });
 
+  for (const [how, later] of [
+    ['角を動かした', box('P', 0, 50, 0, 40)],
+    ['改名した', box('P', 0, 40, 0, 40, undefined, '改名後の P')],
+  ] as const) {
+    it(`経路 6 上位領域が 500 年に${how}歴史の錨を持つ: 直轄領の 500 年の錨に残る角は、優先した C1 にも入り、500 年に新しい T 字ができない`, () => {
+      // S4 の審査の探針 D・D3・D4。削りは C1 の終わる 800 年で止まり、800 年からは元の形の C2 がその角を引く。
+      const s = new Session([history([[0, box('P', 0, 40, 0, 40)], [500, later]])]);
+      s.add(100, box('C1', 5, 15, 5, 15, 'P'));
+      const c1 = s.root.histories.find((h) => h.featureId === asFeatureId('C1'))!;
+      const ended = editFeatureInterval(
+        s.root.histories,
+        asFeatureId('C1'),
+        (series) => endRunAt(series, asFeatureId('C1'), c1.series.entries[0]!.anchor.id, Y(800), calendar),
+        calendar,
+      );
+      if (!ended.ok) throw new Error('終わらせられない');
+      s.root = { ...s.root, histories: ended.histories };
+      const dd = s.directDomain();
+      const was = s.starts(dd);
+      s.add(100, face('C2', [['c20', 10, 5], ['c21', 20, 5], ['c22', 20, 15], ['c23', 10, 15]], 'P'), 'C1');
+      expect(s.starts(dd)).toEqual(was);
+      for (const lat of [5, 15]) {
+        for (const year of [100, 600]) expect(s.idAt(year, 'C1', 10, lat), `${String(year)} 年`).toBe(s.idAt(year, dd, 10, lat));
+        expect(s.idAt(900, dd, 10, lat)).toBe(s.idAt(900, 'C2', 10, lat));
+      }
+      expect(s.overlaps()).toEqual([]);
+      expect(s.reloadIssues()).toEqual([]);
+      // 終わった C1 の元の角が残る、既知の継ぎ目だけ。
+      expect(s.seams()).toEqual([`t-junction:${['C2', dd].sort().join(',')}@800`]);
+    });
+  }
+
   it('経路 6 直轄領が上位領域の錨に載る: 1000 年の削りで不要になった頂点を、0 年と 2000 年の両方の錨から落とす', () => {
     const D = face('D', [['a', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10], ['m', 10, 5]], 'P');
     const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 10, 10], ['k3', 0, 10]], 'P');

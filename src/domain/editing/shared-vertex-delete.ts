@@ -220,7 +220,8 @@ function sharedMidAt(before: readonly FeatureHistory[], v: VertexId, at: TimePoi
  * 共有している一直線上の途中の頂点 `vertexIds`（{@link planSharedCollinearDelete}）を、確定の後の記録 `histories` の、年 `at`
  * に効いている記録（無ければ `at` に錨を立てる。`makeAnchor` は錨の作り方）と、`at` より後ろの錨から外す（このモジュールの
  * 頭の注記の 2。歴史の錨を増やさずに消せる頂点は、先に {@link releaseSharedCollinearVertices} が消している）。
- * 後ろの錨は、削除の前の記録 `before` のその錨の始まりの断面でも共有する一直線上の途中の頂点のときだけ外す（後の年に別の面情報がその点を角にしていれば、どの面情報からも外さない）。変わらない系列は同じ値を返す。純粋。
+ * 後ろの錨は、削除の前の記録 `before` のその錨の始まりの断面でも共有する一直線上の途中の頂点のときだけ外す（後の年に
+ * 別の面情報がその点を角にしていれば、どの面情報からも外さない）。変わらない系列は同じ値を返す。純粋。
  */
 export function dropSharedCollinearVertices(
   before: readonly FeatureHistory[],
