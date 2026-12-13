@@ -41,6 +41,7 @@ import {
   checkHierarchyOverTime,
   neverExistingRecords,
 } from './consistency';
+import { leafWithChildrenCannotSettle } from './repair';
 import type { DomainProject } from './serialize';
 import { PERSISTENCE_MESSAGES } from './messages';
 
@@ -75,6 +76,11 @@ export interface PreSaveProblem {
   readonly atTime?: TimePoint;
   /** 子の並びの食い違いのときだけ、食い違っている子。 */
   readonly relatedIds?: readonly FeatureId[];
+  /**
+   * 下位領域を持つ末端地物のときだけ: 直轄領を作れない形で、次に開くときの既定の修復が「そのまま残す」になるか
+   * （読み込みの修復と同じ判定。`repair.ts` の `leafWithChildrenCannotSettle`）。
+   */
+  readonly keptByDefault?: boolean;
 }
 
 /** 保存を止める種類か（止めない種類は利用者に聞く）。 */
@@ -159,6 +165,9 @@ export function checkBeforeSave(
       featureId: head,
       relatedIds: inc.featureIds.slice(1),
       ...(inc.atTime === undefined ? {} : { atTime: inc.atTime }),
+      ...(kind === PRE_SAVE_PROBLEM.LeafWithChildren
+        ? { keptByDefault: leafWithChildrenCannotSettle(project, inc, calendar) }
+        : {}),
     });
   }
 
@@ -219,7 +228,11 @@ export function preSaveConfirmLines(
           PERSISTENCE_MESSAGES.preSaveChildListMismatchRepair,
       );
     } else if (p.kind === PRE_SAVE_PROBLEM.LeafWithChildren) {
-      lines.push(PERSISTENCE_MESSAGES.preSaveLeafWithChildren(name(p.featureId), year));
+      lines.push(
+        p.keptByDefault === true
+          ? PERSISTENCE_MESSAGES.preSaveLeafWithChildrenKept(name(p.featureId), year)
+          : PERSISTENCE_MESSAGES.preSaveLeafWithChildren(name(p.featureId), year),
+      );
     } else if (p.kind === PRE_SAVE_PROBLEM.NeverExists) {
       // 既定の修復は「そのまま残す」で、記録は変えない。
       lines.push(

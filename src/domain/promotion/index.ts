@@ -31,7 +31,6 @@ export {
   promoteLeafToAggregate,
   promoteFeature,
   emptiedAggregateIds,
-  syncAggregateChildIds,
 } from './promote';
 
 export {

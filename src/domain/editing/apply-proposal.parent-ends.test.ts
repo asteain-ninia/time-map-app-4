@@ -19,7 +19,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentExisting, parentNone } from '../affiliation/decision';
-import { upcomingParentAbsence } from '../affiliation/parent-carry';
+import { parentAbsenceWithin, upcomingParentAbsence } from '../affiliation/parent-carry';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
 import { propertyInherit } from '../merge/decision';
@@ -394,9 +394,11 @@ describe('親が後の年に居なくなる予告（B146）', () => {
     expect(absence?.reappearsAt).toBeNull();
   });
 
-  it('結ぶ（無期限の新しい地物）: 対象を渡さなくても同じ年を言う', () => {
+  it('結ぶ: 結果地物がその後も続くなら、同じ年を言う', () => {
     const root = project();
-    const absence = upcomingParentAbsence(root.histories, asFeatureId('P'), timePointYear(AT), [], calendar);
+    const absence = parentAbsenceWithin(existenceIndexOf(root.histories, calendar), asFeatureId('P'), [
+      { start: timePointYear(AT), end: null },
+    ]);
     expect(absence?.from.year).toBe(PARENT_END);
   });
 
@@ -512,7 +514,11 @@ describe('親が後の年に居なくなる予告は、移した後の親の存�
     // 確定の前、P は 3600 年から存在しない（下位領域が無い）。
     expect(existsText(root, 'P')).toBe(`3400-${String(PARENT_END)}`);
     expect(upcomingParentAbsence(root.histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar)).toBeNull();
-    expect(upcomingParentAbsence(root.histories, asFeatureId('P'), timePointYear(AT), [], calendar)).toBeNull();
+    expect(
+      parentAbsenceWithin(existenceIndexOf(root.histories, calendar), asFeatureId('P'), [
+        { start: timePointYear(AT), end: null },
+      ]),
+    ).toBeNull();
     // 確定した後の記録: P は存在し続け、A は 3600 年より後も P の下。
     const next = moveAUnderP(root);
     expect(existsText(next, 'P')).toBe('3400-');

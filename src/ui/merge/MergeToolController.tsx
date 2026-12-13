@@ -56,6 +56,7 @@ import {
   MERGE_FLOW,
   useMergeTool,
   type ResolveAnchorTime,
+  type ResolveRecordedFeatures,
   type ResolveFeatures,
   type ResolveVertexStore,
   type StartMergeProcess,
@@ -101,8 +102,8 @@ export interface MergeToolControllerProps<S> {
   /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
   readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /**
-   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。結んでできる
-   * 地物は無期限なので、移す側の地物は渡さない（空）。年の計算は確定と同じ（ホストが渡す）。
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。`targetIds` は結ぶ対象で、
+   * 結んでできる地物が居る区間だけで数える。年の計算は確定と同じ（ホストが渡す）。
    */
   readonly parentAbsenceNotice?:
     | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
@@ -138,6 +139,12 @@ export interface MergeToolControllerProps<S> {
   readonly reusableVertex?: () => VertexReuseCheck;
   /** The features effective at the merge anchor time (live-lookup). */
   readonly resolveFeatures: ResolveFeatures;
+  /**
+   * その年の記録の断面の地物（live-lookup の `recordedFeaturesAt`）。渡すと、その年に存在しない集約地物が、結果地物の
+   * 置き場の候補に添え書き付きで出て、選んで確定できる（問 2 の段 Q2-11a）。渡さないホスト（単体の検査台）では、候補は
+   * 存在する地物だけ。
+   */
+  readonly resolveRecordedFeatures?: ResolveRecordedFeatures | undefined;
   /** The vertex store effective at the merge anchor time (live-lookup). */
   readonly resolveStore: ResolveVertexStore;
   /** The anchor time the merge confirms at (UI 文脈優先). */
@@ -253,6 +260,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
   const merge = useMergeTool<S>({
     refuseCommit: () => store.getState().refuseEditDuringLoad(),
     resolveFeatures,
+    resolveRecordedFeatures: props.resolveRecordedFeatures,
     resolveStore,
     anchorTime,
     liveRevision,
@@ -596,7 +604,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
           propertyCandidates={merge.propertyCandidates}
           buildNewProperties={merge.buildNewProperties}
           {...(props.parentAbsenceNotice
-            ? { parentAbsenceNotice: (parentId: FeatureId) => props.parentAbsenceNotice?.(parentId, []) ?? null }
+            ? { parentAbsenceNotice: (parentId: FeatureId) => props.parentAbsenceNotice?.(parentId, merge.targetIds) ?? null }
             : {})}
           {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
           {...(directDomainPreview === undefined ? {} : { directDomainPreview })}

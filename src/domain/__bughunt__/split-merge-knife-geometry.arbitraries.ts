@@ -781,7 +781,7 @@ export const RUNS_21003 = 400;
 
 /**
  * Re-sync every aggregate's declared childIds to the parentId relation (single
- * source of truth = parentId), mirroring merge/proposal's syncAggregateChildIds so
+ * source of truth = parentId), mirroring merge/proposal's resyncChildLists so
  * the forest-stateful model never leaves a manually-reparented aggregate desynced.
  */
 export function syncForestChildIds(features: readonly Feature[]): Feature[] {

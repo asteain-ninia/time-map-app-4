@@ -237,7 +237,10 @@ function cellOf(cx: number, cy: number): number {
   return (cy + CELLS_AROUND) * CELLS_AROUND + (((cx % CELLS_AROUND) + CELLS_AROUND) % CELLS_AROUND);
 }
 
-function detectTJunctions(items: readonly Item[], sink: FindingSink): void {
+/** T 字 1 つ: `item` の頂点（座標の鍵 `key`）が、`other` の辺の途中に乗る。同じ年に効くかは見ていない。 */
+type OnTJunction = (item: Item, key: string, other: Item) => void;
+
+function detectTJunctions(items: readonly Item[], found: OnTJunction): void {
   const areas = items.filter((i) => i.group === 'area');
   const grid = new Map<number, Edge[]>();
   for (const item of areas) {
@@ -291,8 +294,7 @@ function detectTJunctions(items: readonly Item[], sink: FindingSink): void {
         key ??= vertexCoordKey(p);
         if (other.ids.has(id) || other.keys.has(key)) continue;
         if (!liesMidEdge(p, edge.a, edge.b)) continue;
-        const slice = firstCommonSlice(item.slices, other.slices);
-        if (slice >= 0) sink.add(UNSHARED_SEAM_DETAIL.TJunction, item, other, slice);
+        found(item, key, other);
       }
     }
   }
@@ -311,6 +313,31 @@ export function detectUnsharedSeams(
   const items = collectItems(histories, slicesByEntry(histories, times, calendar));
   const sink = new FindingSink(times);
   detectSameCoordinate(items, sink);
-  detectTJunctions(items, sink);
+  detectTJunctions(items, (item, _key, other) => {
+    const slice = firstCommonSlice(item.slices, other.slices);
+    if (slice >= 0) sink.add(UNSHARED_SEAM_DETAIL.TJunction, item, other, slice);
+  });
   return sink.result();
+}
+
+/**
+ * T 字の継ぎ目を、`times` の年ごと・頂点の位置ごとに区別した鍵の集まりで返す。記録の書き換えの前後を比べて、新しく
+ * できた T 字を見つけるのに使う（前後で同じ `times` を渡す）。{@link detectUnsharedSeams} は地物の組ごとに最初の年の
+ * 1 件へまとめるので、別の年や辺の別の所に同じ組の T 字が前からあると、増えた分が見えない。位置は頂点 id ではなく
+ * 座標の鍵で区別するので、id の付け替えは新しい T 字に数えない。純粋。
+ */
+export function tJunctionKeys(
+  histories: readonly FeatureHistory[],
+  times: readonly TimePoint[],
+  calendar: Calendar,
+): ReadonlySet<string> {
+  const keys = new Set<string>();
+  if (times.length === 0) return keys;
+  detectTJunctions(collectItems(histories, slicesByEntry(histories, times, calendar)), (item, key, other) => {
+    const during = new Set(other.slices);
+    for (const slice of item.slices) {
+      if (during.has(slice)) keys.add(JSON.stringify([slice, key, item.feature.id, other.feature.id]));
+    }
+  });
+  return keys;
 }

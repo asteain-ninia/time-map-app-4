@@ -24,7 +24,8 @@ import {
 import type { VertexStore } from '../domain/vertex';
 import {
   existenceIndexOf,
-  existingSliceAt,
+  existingSlice,
+  recordedSliceAt,
   sliceVertexStore,
   type ExistenceIndex,
 } from '../domain/hierarchy/existence';
@@ -132,7 +133,10 @@ function createLookupMemo<T>(
 // その年の断面は、存在する地物の断面（`hierarchy/existence.ts`。問 2: 下位領域が 1 つも存在しない集約地物と、
 // 上位領域の記録がその年に集約地物として無い直轄領は、記録があっても出さない。頂点も、存在する地物の歴史の錨の
 // 分だけ）。地物と頂点は同じ 1 回の組み立てから引き、頂点の表は `verticesAt` が呼ばれたときに初めて組む。
-const sliceMemo = createLookupMemo((root, time) => existingSliceAt(root.histories, time, calendar));
+// 記録の断面（その年に効いている歴史の錨に載っている地物の全部）は、存在する地物の断面の元。所属変更と合体の行き先の
+// 候補は、ここから「存在しない集約地物」も拾う（`recordedFeaturesAt`）。
+const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(root.histories, time, calendar));
+const sliceMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
 
 // 存在する区間の索引（`hierarchy/existence.ts` の `existenceIndexOf`）は、記録 1 式（`root.histories` の配列）ごとに
@@ -398,12 +402,23 @@ export function verticesAt(root: DomainProject, time: TimePoint): VertexStore {
 }
 
 /**
+ * その年の記録の断面の地物（その年に効いている歴史の錨に載っている地物の全部。系列の順）。`featuresAt` に出ない
+ * 「その年に存在しない集約地物」（記録はあるが下位領域が居ない）を含む。所属変更と合体の行き先の候補と、その確定が
+ * 読む地物を作るのにだけ使う（`hierarchy/existence.ts` の `absentAggregates`、`affiliation/candidates.ts` の
+ * `featuresWithDestination`）。画面に出す断面は `featuresAt`。`featuresAt` と同じ覚えに乗る。
+ */
+export function recordedFeaturesAt(root: DomainProject, time: TimePoint): readonly Feature[] {
+  return recordedMemo.lookup(root, time).features;
+}
+
+/**
  * Drop the (root, time) resolution memos. The memo keys on input IDENTITY / VALUE,
  * so a stale entry can never be served while the live store holds a new root — this
  * exists ONLY for test isolation (a test that asserts build-vs-hit reference
  * behaviour must start from a clean slate).
  */
 export function clearLiveLookupCache(): void {
+  recordedMemo.clear();
   sliceMemo.clear();
   verticesMemo.clear();
   leafIndexMemo.clear();

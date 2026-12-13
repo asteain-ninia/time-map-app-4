@@ -130,6 +130,114 @@ export function subtractAcrossSeam(
   return { kind: 'ok', shape, area: netLonLatArea(diff.result) };
 }
 
+/** {@link mergeAcrossSeam} の結果。 */
+export type MergeAcrossSeamResult =
+  | { readonly kind: 'ok'; readonly shape: GeoMultiPolygon; readonly area: number }
+  | { readonly kind: 'rejected' };
+
+/**
+ * `base` に `addition` の、`within` の中にある所を足して、保存できる形にする（州が居なくなった年の土地を国へ返す。
+ * `return-land.ts`）。`within` が undefined なら `addition` を全部足す。`keepPoints` は集合演算が消しても辺へ戻す点。
+ * 結果は `base` の連続の枠にある。足し算が合わない（面積が `base` ＋ 足した分 − 重なり にならない）なら断る。
+ */
+export function mergeAcrossSeam(
+  base: GeoMultiPolygon,
+  addition: GeoMultiPolygon,
+  within: GeoMultiPolygon | undefined,
+  keepPoints: readonly WorldCoordinate[],
+): MergeAcrossSeamResult {
+  const ref = referenceLonForMultiPolygon(base);
+  const alignedBase = alignMultiPolygon(base, ref);
+  let added: GeoMultiPolygon = alignMultiPolygon(addition, ref);
+  if (within !== undefined) {
+    const clipped = intersection(added, replicateAcrossSeam(alignMultiPolygon(within, ref), added));
+    if (!isOk(clipped)) return { kind: 'rejected' };
+    added = clipped.result;
+  }
+  const merged = union(alignedBase, added);
+  if (!isOk(merged)) return { kind: 'rejected' };
+  const overlap = intersection(alignedBase, added);
+  if (!isOk(overlap)) return { kind: 'rejected' };
+  const area = netLonLatArea(merged.result);
+  const expected = netLonLatArea(alignedBase) + netLonLatArea(added) - netLonLatArea(overlap.result);
+  if (!areasMatchWithinRounding(area, expected, perimeter(alignedBase) + perimeter(added))) return { kind: 'rejected' };
+  const shape = subdivideLongEdges(restoreDroppedPoints(merged.result, keepPoints));
+  if (countLongEdgesInMultiPolygon(shape) > 0) return { kind: 'rejected' };
+  return { kind: 'ok', shape, area };
+}
+
+/**
+ * 経度 `ref` の枠に、片を 1 つずつ揃えてから全部足す。揃える前に足すと、経度 180 度をまたぐ片（へこみのある形など）が
+ * 代表値の座標のまま合わさり、別の形になる。集合演算が断ったら undefined。
+ */
+export function uniteAcrossSeam(pieces: readonly GeoMultiPolygon[], ref: number): GeoMultiPolygon | undefined {
+  let out: GeoMultiPolygon = EMPTY_MULTI_POLYGON;
+  for (const piece of pieces) {
+    const merged = union(out, alignMultiPolygon(piece, ref));
+    if (!isOk(merged)) return undefined;
+    out = merged.result;
+  }
+  return subdivideLongEdges(out);
+}
+
+/**
+ * 座標の丸めだけでできる片の幅の上限（度）。丸めた点は元の線から 1 目盛りの中にあり、丸めは 2 回まで重なる（州と国の
+ * 境の交点と、それを使った足し算）。
+ */
+const ROUNDING_SLIVER_WIDTH = 2 / QUANTIZE_SCALE;
+
+/**
+ * 多角形の全部の所が、座標の丸めで説明できる細さか。頂点の緯度で台形に切り、台形ごとの幅（面積 × 2 ÷ 周）を見る。
+ * 多角形 1 つの面積と周で見ると、長い細片につながった小さな土地を見落とす。
+ */
+function isRoundingSliver(polygon: readonly GeoRing[]): boolean {
+  const lats = [...new Set(polygon.flatMap((ring) => ring.map((c) => c.lat)))].sort((a, b) => a - b);
+  for (let k = 0; k + 1 < lats.length; k += 1) {
+    const south = lats[k]!;
+    const north = lats[k + 1]!;
+    const sides: { readonly south: number; readonly north: number }[] = [];
+    for (const ring of polygon) {
+      ring.forEach((a, i) => {
+        const b = ring[(i + 1) % ring.length]!;
+        if (Math.min(a.lat, b.lat) > south || Math.max(a.lat, b.lat) < north || a.lat === b.lat) return;
+        const lonAt = (lat: number): number => a.lon + ((b.lon - a.lon) * (lat - a.lat)) / (b.lat - a.lat);
+        sides.push({ south: lonAt(south), north: lonAt(north) });
+      });
+    }
+    sides.sort((x, y) => x.south + x.north - (y.south + y.north));
+    const height = north - south;
+    for (let i = 0; i + 1 < sides.length; i += 2) {
+      const west = sides[i]!;
+      const east = sides[i + 1]!;
+      const widths = Math.abs(east.south - west.south) + Math.abs(east.north - west.north);
+      const around = widths + Math.hypot(height, west.north - west.south) + Math.hypot(height, east.north - east.south);
+      if (widths * height > ROUNDING_SLIVER_WIDTH * around) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * 2 つの形が、座標の丸めの違いを除いて同じ土地か。どちらから引いても、残るのが丸めで説明できる細い片だけのとき真。
+ * 面積の合計だけで見ると、終わった州の跡のような小さな土地を丸めの違いと読む。集合演算が断ったら false。
+ */
+export function sameLandAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
+  const ref = referenceLonForMultiPolygon(a);
+  const alignedA = alignMultiPolygon(a, ref);
+  const alignedB = alignMultiPolygon(b, ref);
+  const margin = perimeter(alignedA) + perimeter(alignedB);
+  for (const [x, y] of [
+    [alignedA, alignedB],
+    [alignedB, alignedA],
+  ] as const) {
+    const rest = difference(x, replicateAcrossSeam(y, x));
+    if (!isOk(rest)) return false;
+    if (!areasMatchWithinRounding(netLonLatArea(rest.result), 0, margin)) return false;
+    if (!rest.result.every(isRoundingSliver)) return false;
+  }
+  return true;
+}
+
 /**
  * 2 つの形の共通部分を、`clip` の周ごとに返す。整列は基準 ±180 の窓の片側にしか置かないので、1 周ずれた
  * 所の重なりは写しと比べないと見えない。周ごとに分けて返すのは、写しどうしが隣り合う形でも足し算で

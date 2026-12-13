@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveAt, type AnchorSeries } from '../anchor-series';
 import { editFeatureInterval, endRunAt, type TimeInterval } from '../affiliation/interval-edit';
 import { createColorInfo, createBasicAttributes } from '../attributes';
-import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { aggregate, anchorOf, fid, leafTile, randomHistories } from '../deletion/fixtures';
 import { createLeafFeature, createPointFeature, FEATURE_KIND, type Feature } from '../feature';
 import { asVertexId } from '../ids';
 import { generateSyntheticProject } from '../perf/synthetic';
@@ -19,6 +19,7 @@ import { createCoordinate } from '../coordinate';
 import { createVertex, type Vertex } from '../vertex';
 
 import {
+  absentAggregates,
   aggregateRecordIntervals,
   countedAsChildIntervals,
   existenceDiff,
@@ -115,6 +116,43 @@ describe('決まり 1〜5（断面の形）', () => {
       [under, b, a],
     ]) {
       expect(ids(existingFeatures(recorded))).toEqual(['A', 'B', 'X']);
+    }
+  });
+});
+
+describe('存在しない集約地物（行き先の候補に出すもの。問 2 の段 Q2-11a）', () => {
+  const leaf = (id: string, parent?: string) => leafTile(id, 0, 0, 10, 10, parent).feature;
+
+  it('全部が存在する断面では空', () => {
+    expect(absentAggregates([leaf('a')])).toEqual([]);
+    expect(absentAggregates([aggregate('N', ['A']), leaf('A', 'N')])).toEqual([]);
+  });
+
+  it('下位領域の無い集約地物と、その上の集約地物を、記録の並びの順に返す', () => {
+    const recorded = [aggregate('U', ['N']), leaf('x'), aggregate('N', [], 'U'), aggregate('P', ['A']), leaf('A', 'P')];
+    expect(absentAggregates(recorded).map((f) => String(f.id))).toEqual(['U', 'N']);
+  });
+
+  it('存在しない直轄領は返さない（行き先にならない）', () => {
+    expect(absentAggregates([leaf('B'), directDomain('D', 'B', 0).feature])).toEqual([]);
+  });
+
+  it('同じ id の記録が 2 つあれば先に見えた方だけを返し、同じ id の地物が存在するなら返さない', () => {
+    const first = aggregate('P', []);
+    expect(absentAggregates([first, aggregate('P', []), leaf('x')])).toEqual([first]);
+    // 末端地物の記録と重なった壊れた記録: 末端地物として存在するので、存在しない集約地物とは言わない。
+    expect(absentAggregates([aggregate('P', []), leaf('P')])).toEqual([]);
+  });
+
+  it('存在する地物と合わせると、記録の断面の集約地物を取りこぼさない', () => {
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const histories = randomHistories(seed);
+      for (const year of [1000, 1100, 1200, 1300]) {
+        const recorded = recordedSliceAt(histories, y(year), calendar).features;
+        const known = new Set([...existingFeatures(recorded), ...absentAggregates(recorded)].map((f) => f.id));
+        const missed = recorded.filter((f) => f.kind === FEATURE_KIND.Aggregate && !known.has(f.id));
+        expect(missed.map((f) => `${String(seed)}:${String(year)}:${String(f.id)}`)).toEqual([]);
+      }
     }
   });
 });
