@@ -19,7 +19,7 @@ import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persiste
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
-import { nameAfterMark, renameInSnapMarks, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
+import { followsOverwrittenSnap, nameAfterMark, renameInSnapMarks, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { renameVertexAtSamePoint, type RenamedSpan } from './shape-neutral-vertex';
@@ -288,17 +288,24 @@ describe('B368 S6 — 組をまとめて当てる', () => {
 
 describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に揃える（B213 の案 A）', () => {
   const PAIR = { from: D, to: E.id };
-  const mark = (at: number, from: string, to: string, trackedBefore?: number): SnapMark => ({
+  const mark = (at: number, from: string, to: string, trackedBefore?: number | null): SnapMark => ({
     at: Y(at),
     from: asVertexId(from),
     to: asVertexId(to),
-    ...(trackedBefore === undefined ? {} : { trackedBefore: Y(trackedBefore) }),
+    ...(trackedBefore === undefined ? {} : { trackedBefore: trackedBefore === null ? null : Y(trackedBefore) }),
   });
   const span = (start: number, end: number | null, renamed: boolean): RenamedSpan => ({ start: Y(start), end: end === null ? null : Y(end), renamed });
-  const text = (marks: readonly SnapMark[]): string[] =>
-    marks.map((m) => `${String(m.at.year)}:${m.from}>${m.to}${m.trackedBefore === undefined ? '' : `<${String(m.trackedBefore.year)}`}`);
+  const text = (marks: readonly SnapMark[]): string[] => marks.map((m) => {
+    const suffix = m.trackedBefore === undefined ? '' : m.trackedBefore === null ? '（改名）' : `<${String(m.trackedBefore.year)}`;
+    return `${String(m.at.year)}:${m.from}>${m.to}${suffix}`;
+  });
   const run = (marks: readonly SnapMark[], spans: readonly RenamedSpan[], toIsNew: boolean): string[] =>
     text(renameInSnapMarks(marks, PAIR, spans, Y(2000), toIsNew, CAL));
+  const name = (since: number, ...former: string[]): TrackedName => ({
+    since: Y(since),
+    former: new Set(former.map(asVertexId)),
+    passed: new Set(former.map(asVertexId)),
+  });
 
   it('d へ吸着した記録は、その年の呼び名が e なら e へ、d のままの年なら d のまま', () => {
     const marks = [mark(500, 'x', 'd'), mark(2500, 'y', 'd'), mark(3500, 'z', 'd')];
@@ -306,7 +313,7 @@ describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に�
   });
 
   it('呼び名が d から e へ変わる年に d→e を足す（前の年に角が別の座標に居た形）', () => {
-    expect(run([], [span(0, 1000, false), span(1000, null, true)], false)).toEqual(['1000:d>e']);
+    expect(run([], [span(0, 1000, false), span(1000, null, true)], false)).toEqual(['1000:d>e（改名）']);
   });
 
   it('作り直した id（toIsNew）: 角だけが動いて d へ戻る年に e→d を印つきで足す。後の吸着し直し d→g は、その前に e→d を足して続けて読む', () => {
@@ -320,7 +327,7 @@ describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に�
       '1500:x>e',
       '2500:y>d',
       '2500:z>d',
-      '2500:d>e',
+      '2500:d>e（改名）',
       '3000:e>d<2000',
     ]);
   });
@@ -343,7 +350,6 @@ describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に�
   });
 
   it('snapMarkApplies: 印の付いた記録は、印の年より前から今の頂点を持つ頂点と、前に元の頂点だった頂点にだけ当てる', () => {
-    const name = (since: number, ...former: string[]): TrackedName => ({ since: Y(since), former: new Set(former.map(asVertexId)) });
     const m = mark(3000, 'e', 'd', 2000);
     expect(snapMarkApplies(m, name(1999), CAL)).toBe(true);
     expect(snapMarkApplies(m, name(2000), CAL)).toBe(false);
@@ -351,7 +357,26 @@ describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に�
     expect(snapMarkApplies(m, name(2500, 'k', 'd'), CAL)).toBe(true);
     expect(snapMarkApplies(mark(3000, 'e', 'd'), name(2500), CAL)).toBe(true);
     // 吸着なら「今の頂点になった年」はその年になり、呼び名を替えるだけの記録では変わらない。
-    expect(nameAfterMark(mark(2500, 'k', 'e'), name(500))).toEqual(name(2500, 'k'));
+    expect(nameAfterMark(mark(2500, 'k', 'e'), name(500))).toEqual({ ...name(2500), passed: new Set([asVertexId('k')]) });
     expect(nameAfterMark(m, name(500))).toEqual(name(500, 'e'));
+  });
+
+  it('吸着し直すと前の吸着先の名前では元の側へ戻らず、元の側への同じ年の付け替えはたどる', () => {
+    const onX = nameAfterMark(mark(1000, 'd', 'x'), name(500));
+    const toOriginal = mark(3000, 'e', 'd', 2000);
+    expect(snapMarkApplies(toOriginal, nameAfterMark(mark(2500, 'x', 'e'), onX), CAL)).toBe(false);
+
+    const onD = nameAfterMark(mark(2500, 'x', 'd'), onX);
+    const renamedD = nameAfterMark(mark(2500, 'd', 'e', null), onD);
+    expect(snapMarkApplies(toOriginal, renamedD, CAL)).toBe(true);
+  });
+
+  it('followsOverwrittenSnap: 前に離れた角の後の年の吸着は、その角をもう誰も引いていないときだけ当てる。呼び名だけの書き置きには当てない', () => {
+    const onE = nameAfterMark(mark(2500, 'x', 'e'), name(500));
+    expect(followsOverwrittenSnap(mark(2800, 'x', 'd'), onE, () => false)).toBe(true);
+    expect(followsOverwrittenSnap(mark(2800, 'x', 'd'), onE, () => true)).toBe(false);
+    expect(followsOverwrittenSnap(mark(2800, 'y', 'd'), onE, () => false)).toBe(false);
+    expect(followsOverwrittenSnap(mark(2800, 'x', 'd', null), onE, () => false)).toBe(false);
+    expect(followsOverwrittenSnap(mark(2800, 'x', 'd', 2000), onE, () => false)).toBe(false);
   });
 });

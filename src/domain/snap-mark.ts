@@ -23,24 +23,23 @@ import type { TimePoint } from './time/time-point';
 import type { VertexId } from './ids';
 import type { RenamedSpan } from './editing/shape-neutral-vertex';
 
-/** `at` の年に、頂点 `from` を頂点 `to` へ吸着した。 */
+/** `at` の年に、頂点 `from` が頂点 `to` へ付け替わった。 */
 export interface SnapMark {
   readonly at: TimePoint;
   readonly from: VertexId;
   readonly to: VertexId;
   /**
-   * 分割・穴あけが角の id を作り直した後の年に、元の地物の側の角だけが動く形で足す、呼び名を替えるだけの書き置きの印
-   * （{@link renameInSnapMarks}。`at` はこの年より後）。`from` を **この年より前から** 持つ頂点と、前に `to` だった頂点にだけ
-   * 当てる（{@link snapMarkApplies}）。新しくできた地物は作り直した角を動かさずに持ち続けるので、分けた年から後にその角へ
-   * 吸着した頂点は、新しくできた地物と一緒に残る。
+   * 省略は別の頂点への吸着、`null` は同じ角の呼び名の変更（年による制限なし）。
+   * 年が入るのは、分割・穴あけの後に元の地物の側だけが元の呼び名へ戻る記録（{@link renameInSnapMarks}）。
+   * `from` をこの年より前から持つか、最後に吸着した角が前に `to` だったときだけ当てる（{@link snapMarkApplies}）。
    */
-  readonly trackedBefore?: TimePoint;
+  readonly trackedBefore?: TimePoint | null;
 }
 
 /** 2 つの書き置きが同じか（同じ年に、同じ頂点を同じ頂点へ、同じ範囲で）。列に同じ書き置きを 2 つ置かないための判定。純粋。 */
 export function sameSnapMark(a: SnapMark, b: SnapMark, calendar: Calendar): boolean {
   if (a.from !== b.from || a.to !== b.to || compareTime(a.at, b.at, calendar) !== 0) return false;
-  if (a.trackedBefore === undefined || b.trackedBefore === undefined) return a.trackedBefore === b.trackedBefore;
+  if (!a.trackedBefore || !b.trackedBefore) return a.trackedBefore === b.trackedBefore;
   return compareTime(a.trackedBefore, b.trackedBefore, calendar) === 0;
 }
 
@@ -51,26 +50,41 @@ export interface TrackedName {
    * 書き置きは呼び名を替えるだけなので、当てても変わらない。
    */
   readonly since: TimePoint;
-  /** 前に持っていた id（今の id は入れない）。 */
+  /** 最後に吸着した角が、呼び名だけを替える前に持っていた id。 */
   readonly former: ReadonlySet<VertexId>;
+  /**
+   * 追い始めてから持っていた id の全部（吸着で離れた角の id も入る）。もう誰も引いていない id への書き置きを当てるかだけに
+   * 使う（{@link followsOverwrittenSnap}）。`former` に入れると、離れた角の呼び名の付け替えまで追ってしまう。
+   */
+  readonly passed: ReadonlySet<VertexId>;
 }
 
 /**
  * その書き置きを、今 `mark.from` を持つ追っている頂点に当てるか（{@link SnapMark.trackedBefore}）。追い始めた年でなく、
  * **今の頂点になった年** で決める: 分けた年より後に角へ吸着した K の頂点を、前の年から追っている地物は、角になったのが K と
- * 同じ年なので、K と一緒に残る。前に `mark.to` だった頂点は、元の地物の側の角なので当てる。純粋。
+ * 同じ年なので、K と一緒に残る。最後の吸着から追っている名前に `mark.to` があれば、元の地物の側の角なので当てる。純粋。
  */
 export function snapMarkApplies(mark: SnapMark, name: TrackedName, calendar: Calendar): boolean {
-  if (mark.trackedBefore === undefined) return true;
+  if (!mark.trackedBefore) return true;
   return name.former.has(mark.to) || compareTime(name.since, mark.trackedBefore, calendar) < 0;
 }
 
 /** 書き置きを当てた後の来歴（{@link TrackedName}）。純粋。 */
 export function nameAfterMark(mark: SnapMark, name: TrackedName): TrackedName {
-  return {
-    since: mark.trackedBefore === undefined ? mark.at : name.since,
-    former: new Set([...name.former, mark.from]),
-  };
+  // 別の角へ移ったら、前の角の呼び名は捨てる。同じ角の呼び名だけを替えるときは、元の側に付いたと分かるように残す。
+  const passed = new Set([...name.passed, mark.from]);
+  if (mark.trackedBefore === undefined) return { since: mark.at, former: new Set(), passed };
+  return { since: name.since, former: new Set([...name.former, mark.from]), passed };
+}
+
+/**
+ * 後の年に先に確定してあった吸着 `mark` を、前の年に別の角へ吸着し直した（`mark.from` を離れた）頂点にも当てるか。
+ * 例: X の角 x を 2800 年に o へ吸着した後で、2500 年の x を e へ吸着すると、X は 2500 年から e、2800 年から o を引く。
+ * x に吸着した地物も同じに追う。`citedJustBefore` は `mark.from` をその年の直前に引く記録があるかで、あれば x はまだ別の
+ * 地物の角として残っているので当てない。呼び名だけを替える書き置きは、今の id でだけ読む。純粋。
+ */
+export function followsOverwrittenSnap(mark: SnapMark, name: TrackedName, citedJustBefore: () => boolean): boolean {
+  return mark.trackedBefore === undefined && name.passed.has(mark.from) && !citedJustBefore();
 }
 
 /**
@@ -96,7 +110,7 @@ export function appendSnapMark(
  * その年に無い id を探して止まる（B213 の案 A）。`at` は確定の年。
  *
  * 1. **`from` へ吸着した書き置き**は、その年の呼び名が `to` なら `to` へ吸着したことにする。
- * 2. **呼び名が `from` から `to` へ変わる年**に、`from` → `to` の書き置きを足す。
+ * 2. **呼び名が `from` から `to` へ変わる年**に、呼び名だけを替える `from` → `to` の書き置きを足す（`trackedBefore: null`）。
  * 3. `toIsNew`（`to` が分割・穴あけの作り直した id）なら、確定の年から後は `to` を 2 つの側が引く: 元の地物の側（後の年に角が
  *    動けば `from` へ戻る）と、新しくできた地物（動かない）。どちらの側の角かを読めるように、次のとおりにする。
  *    - 確定の年から後に `from` へ吸着した書き置き（元の地物の側の角への吸着）は 1 のように替えず、すぐ後ろに
@@ -125,7 +139,7 @@ export function renameInSnapMarks(
       (s) =>
         s.renamed && compareTime(s.start, t, calendar) < 0 && (s.end === null || compareTime(t, s.end, calendar) <= 0),
     );
-  const toNew = (year: TimePoint): SnapMark => ({ at: year, from: pair.from, to: pair.to });
+  const toNew = (year: TimePoint): SnapMark => ({ at: year, from: pair.from, to: pair.to, trackedBefore: null });
   const toOriginal = (year: TimePoint): SnapMark => ({ at: year, from: pair.to, to: pair.from, trackedBefore: at });
 
   // 変わらない書き置きはそのまま写し、変わる・足すものだけを、同じ書き置きが無いか確かめて入れる。
