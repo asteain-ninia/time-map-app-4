@@ -142,7 +142,14 @@ import {
   type VertexRename,
 } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { appendSnapMark, renameInSnapMarks, snapMarkApplies, type SnapMark } from '../snap-mark';
+import {
+  appendSnapMark,
+  nameAfterMark,
+  renameInSnapMarks,
+  snapMarkApplies,
+  type SnapMark,
+  type TrackedName,
+} from '../snap-mark';
 import { vertexCoordKey } from '../vertex-weld';
 import {
   collectRawIds,
@@ -3090,7 +3097,9 @@ function finishSnap(
  *
  * **付け替えは、d が e と同じ点にある全部の年の歴史の錨へ入れ、歴史の錨は増やさない**（B368 の S6。
  * {@link renameVertexAtSamePoint}。d の座標が違う年の錨は飛ばす）。前の年の d と e も 1 つの共有頂点になる。書き置きの
- * 頂点の名前も年ごとに揃える（`renameInSnapMarks`）。部品が書かなかったとき（T だけの付け替えで歴史の錨が増えない・
+ * 頂点の名前も年ごとに揃える（`renameInSnapMarks`）。ただし、e が分割・穴あけの作り直した角で、後の年に元の地物の側の角
+ * だけが動く（書き置きの印 `trackedBefore`）なら、分けた年から後の付け替えは前の年へ入れない。前の年の d も e にすると、
+ * 前の年に d へ吸着した地物が、動かない側（d と一緒に残る）と動く側のどちらの角へ吸着したのか読めなくなる。このときと、部品が書かなかったとき（T だけの付け替えで歴史の錨が増えない・
  * 前の年へ付け替えられない）は、「頂点」の道具の吸着と同じ書き方にする（{@link repointAsSnap}。T に錨を立て、T より後ろの
  * 錨へは、d を持たない錨は飛ばし、d の座標が e と違う錨・付け替えると輪が潰れる錨で止めて持ち込む）。
  *
@@ -3118,9 +3127,16 @@ export function applyWeldSnap(
   const snap: SnapRepoint = { pair, targetBody };
   const tracks = snapTargetTracks(before, snap, anchorTime, calendar);
   // T だけを付け替えるとほかの面情報の歴史の錨が増えるなら、d を同じ座標で引く全部の年の歴史の錨で付け替える（B368）。
+  const sidesPart = (after.snapMarks ?? []).some(
+    (m) =>
+      m.from === pair.target &&
+      m.trackedBefore !== undefined &&
+      compareTime(m.at, anchorTime, calendar) > 0 &&
+      compareTime(anchorTime, m.trackedBefore, calendar) >= 0,
+  );
   const renamed = renameVertexAtSamePoint(
     after.histories,
-    [{ from: pair.dragged, to: targetBody }],
+    sidesPart ? [] : [{ from: pair.dragged, to: targetBody }],
     anchorTime,
     calendar,
     isAreaFeature,
@@ -3713,7 +3729,7 @@ function vertexTracksAfter(
     }
   }
   const laterMarks = marks
-    .filter((m) => compareTime(m.at, anchorTime, calendar) > 0 && snapMarkApplies(m, anchorTime, calendar))
+    .filter((m) => compareTime(m.at, anchorTime, calendar) > 0)
     .sort((a, b) => compareTime(a.at, b.at, calendar));
   if (later.length === 0 && laterMarks.length === 0) return out;
   later.sort((a, b) => compareTime(a.start, b.start, calendar));
@@ -3727,8 +3743,11 @@ function vertexTracksAfter(
     if (list === undefined) byCurrent.set(id, [origin]);
     else list.push(origin);
   };
+  // 追っている頂点の呼び名の来歴（T の id → 今の頂点になった年と、前の id）。印の付いた書き置きを当てるかを決める。
+  const names = new Map<VertexId, TrackedName>();
   for (const [id, coordinate] of targets) {
     current.set(id, { id, coordinate });
+    names.set(id, { since: anchorTime, former: new Set() });
     link(id, id);
   }
   const moves = new Map<VertexId, VertexMove[]>();
@@ -3804,17 +3823,24 @@ function vertexTracksAfter(
     }
     // 2. 吸着し直し: この年の書き置きを確定の順にたどり（d→e のあとの e→f は f まで）、行き着いた id を、その年に
     //    その id を引く記録の座標で持つ。途中の id（e）はその年にはもう誰も引いていない。
-    const reached = new Map<VertexId, VertexId>();
+    const reached = new Map<VertexId, { readonly id: VertexId; readonly name: TrackedName }>();
     while (k < laterMarks.length && compareTime(laterMarks[k]!.at, year, calendar) === 0) {
       const mark = laterMarks[k]!;
       k += 1;
-      for (const origin of byCurrent.get(mark.from) ?? []) if (!reached.has(origin)) reached.set(origin, mark.to);
-      for (const [origin, id] of reached) if (id === mark.from) reached.set(origin, mark.to);
+      for (const origin of byCurrent.get(mark.from) ?? []) {
+        if (!reached.has(origin)) reached.set(origin, { id: mark.from, name: names.get(origin)! });
+      }
+      for (const [origin, { id, name }] of reached) {
+        if (id !== mark.from || !snapMarkApplies(mark, name, calendar)) continue;
+        reached.set(origin, { id: mark.to, name: nameAfterMark(mark, name) });
+      }
     }
-    for (const [origin, id] of reached) {
+    for (const [origin, { id, name }] of reached) {
       if (id === current.get(origin)!.id) continue;
       const coordinate = citedBodyAt(year, id);
-      if (coordinate !== undefined) note(origin, { start: year, id, coordinate });
+      if (coordinate === undefined) continue;
+      note(origin, { start: year, id, coordinate });
+      names.set(origin, name);
     }
   }
   for (const [origin, list] of moves) {

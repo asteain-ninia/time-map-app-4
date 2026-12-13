@@ -19,7 +19,7 @@ import { checkConsistency, detectUnsharedSeamInconsistencies } from '../persiste
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
-import { renameInSnapMarks, snapMarkApplies, type SnapMark } from '../snap-mark';
+import { nameAfterMark, renameInSnapMarks, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { renameVertexAtSamePoint, type RenamedSpan } from './shape-neutral-vertex';
@@ -309,9 +309,20 @@ describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に�
     expect(run([], [span(0, 1000, false), span(1000, null, true)], false)).toEqual(['1000:d>e']);
   });
 
-  it('作り直した id（toIsNew）: 角だけが動いて d へ戻る年に e→d を、確定の年より前に吸着した地物にだけ当てて足す。後の吸着し直し d→g も写す', () => {
+  it('作り直した id（toIsNew）: 角だけが動いて d へ戻る年に e→d を印つきで足す。後の吸着し直し d→g は、その前に e→d を足して続けて読む', () => {
     expect(run([], [span(0, 3000, true), span(3000, null, false)], true)).toEqual(['3000:e>d<2000']);
-    expect(run([mark(3000, 'd', 'g')], [span(0, 3000, true)], true)).toEqual(['3000:d>g', '3000:e>g<2000']);
+    expect(run([mark(3000, 'd', 'g')], [span(0, 3000, true)], true)).toEqual(['3000:e>d<2000', '3000:d>g']);
+  });
+
+  it('作り直した id（toIsNew）: 確定の年から後に d へ吸着した記録は残し、その年の最後の吸着の後ろに d→e を足す。前の年の記録は e へ替える', () => {
+    const marks = [mark(1500, 'x', 'd'), mark(2500, 'y', 'd'), mark(2500, 'z', 'd')];
+    expect(run(marks, [span(0, 3000, true), span(3000, null, false)], true)).toEqual([
+      '1500:x>e',
+      '2500:y>d',
+      '2500:z>d',
+      '2500:d>e',
+      '3000:e>d<2000',
+    ]);
   });
 
   it('ほかの地物の頂点へ揃えた付け替え（競合解決）では、e→d も e→g も足さない（e へ吸着した地物は e に残る）', () => {
@@ -325,16 +336,22 @@ describe('B368 S6 — 吸着したことの記録を、年ごとの呼び名に�
     expect(renameInSnapMarks(marks, PAIR, [span(0, null, true)], Y(2000), true, CAL)).toBe(marks);
   });
 
-  it('作り直しを 2 度（2000 年の次に 1500 年）: 写した記録の当てる範囲は、早いほうの確定の年になる', () => {
+  it('作り直しを 2 度（2000 年の次に 1500 年）: 3000 年は e2→e→d と続けて読む', () => {
     const first = renameInSnapMarks([], PAIR, [span(0, 3000, true), span(3000, null, false)], Y(2000), true, CAL);
     const second = renameInSnapMarks(first, { from: E.id, to: asVertexId('e2') }, [span(0, 3000, true), span(2000, null, true)], Y(1500), true, CAL);
-    expect(text(second)).toEqual(['3000:e>d<2000', '3000:e2>d<1500']);
+    expect(text(second)).toEqual(['3000:e2>e<1500', '3000:e>d<2000']);
   });
 
-  it('snapMarkApplies: 範囲の付いた記録は、その年より前に吸着した地物にだけ当てる', () => {
+  it('snapMarkApplies: 印の付いた記録は、印の年より前から今の頂点を持つ頂点と、前に元の頂点だった頂点にだけ当てる', () => {
+    const name = (since: number, ...former: string[]): TrackedName => ({ since: Y(since), former: new Set(former.map(asVertexId)) });
     const m = mark(3000, 'e', 'd', 2000);
-    expect(snapMarkApplies(m, Y(1999), CAL)).toBe(true);
-    expect(snapMarkApplies(m, Y(2000), CAL)).toBe(false);
-    expect(snapMarkApplies(mark(3000, 'e', 'd'), Y(2500), CAL)).toBe(true);
+    expect(snapMarkApplies(m, name(1999), CAL)).toBe(true);
+    expect(snapMarkApplies(m, name(2000), CAL)).toBe(false);
+    expect(snapMarkApplies(m, name(2500, 'k'), CAL)).toBe(false);
+    expect(snapMarkApplies(m, name(2500, 'k', 'd'), CAL)).toBe(true);
+    expect(snapMarkApplies(mark(3000, 'e', 'd'), name(2500), CAL)).toBe(true);
+    // 吸着なら「今の頂点になった年」はその年になり、呼び名を替えるだけの記録では変わらない。
+    expect(nameAfterMark(mark(2500, 'k', 'e'), name(500))).toEqual(name(2500, 'k'));
+    expect(nameAfterMark(m, name(500))).toEqual(name(500, 'e'));
   });
 });

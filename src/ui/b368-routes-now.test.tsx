@@ -46,7 +46,7 @@ import { detectTerminalOverlaps } from '../domain/spatial/overlap';
 import { extractTerminalShapes } from '../domain/spatial/terminals';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
-import { timePointYear } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import {
@@ -61,7 +61,9 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
-const Y = timePointYear;
+/** 操作の時点: 年（数）か、月日つきの時点。 */
+type When = number | TimePoint;
+const Y = (when: When): TimePoint => (typeof when === 'number' ? timePointYear(when) : when);
 const c = createCoordinate;
 
 interface Face {
@@ -156,13 +158,13 @@ class Session {
     if (res.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${JSON.stringify(res).slice(0, 300)}`);
     this.root = res.state;
   }
-  private leafAt(year: number, id: string): LeafFeature {
+  private leafAt(year: When, id: string): LeafFeature {
     const f = featuresAt(this.root, Y(year)).find((x) => x.id === asFeatureId(id));
-    if (f?.kind !== 'leaf') throw new Error(`${id} は ${String(year)} 年に面情報として居ない`);
+    if (f?.kind !== 'leaf') throw new Error(`${id} は ${JSON.stringify(year)} に面情報として居ない`);
     return f;
   }
   /** 刃物: `year` 年に `owner` を `line` で分ける（最初の片を継ぐ）。 */
-  split(year: number, owner: string, line: readonly WorldCoordinate[]): void {
+  split(year: When, owner: string, line: readonly WorldCoordinate[]): void {
     const t = Y(year);
     const target = this.leafAt(year, owner);
     const result = executeSplit(target, verticesAt(this.root, t), createOpenKnifeLine([...line]));
@@ -183,7 +185,7 @@ class Session {
     this.commit(createLiveKnifeBinding(this.access), toEditProposal(proposal, t), preferMade);
   }
   /** 穴あけ: `year` 年に `owner` へ範囲 `region` の穴をあける。 */
-  drill(year: number, owner: string, region: readonly WorldCoordinate[]): void {
+  drill(year: When, owner: string, region: readonly WorldCoordinate[]): void {
     const t = Y(year);
     const drilled = drillRegion({
       target: this.leafAt(year, owner),
@@ -202,7 +204,7 @@ class Session {
     this.commit(createLiveDrillBinding(this.access), toDrillEditProposal(drilled.proposal, drilled.anchorTime), preferMade);
   }
   /** 面情報を描き足す。競合解決のダイアログが出たら `priority` を優先する。 */
-  add(year: number, added: Face, priority?: string): void {
+  add(year: When, added: Face, priority?: string): void {
     const proposal = createEditProposal(added.feature.id, Y(year), {
       feature: added.feature,
       vertices: added.vertices,
@@ -215,7 +217,7 @@ class Session {
     );
   }
   /** 「頂点」の道具: `year` 年に `owner` の辺 start–end の途中へ頂点を足す（辺の上から動かさない）。 */
-  addVertexOnEdge(year: number, owner: string, start: string, end: string, at: WorldCoordinate): string {
+  addVertexOnEdge(year: When, owner: string, start: string, end: string, at: WorldCoordinate): string {
     const target = this.leafAt(year, owner);
     const ring = target.shape.rings[0]!;
     const i = ring.vertexIds.findIndex((id, k) => {
@@ -237,7 +239,7 @@ class Session {
     return String(added.id);
   }
   /** 「頂点」の道具: `year` 年に `owner` の頂点 `dragged` を、別の地物の頂点 `target` へ吸着する。 */
-  snap(year: number, owner: string, dragged: string, target: string): void {
+  snap(year: When, owner: string, dragged: string, target: string): void {
     const at = getVertex(verticesAt(this.root, Y(year)), asVertexId(target));
     if (at === undefined) throw new Error('吸着先が無い');
     this.commit(
@@ -250,6 +252,17 @@ class Session {
       preferMade,
     );
   }
+  /** 「頂点」の道具: `year` 年に `owner` の頂点 `vertex` を `to` へ動かす。競合解決のダイアログが出たら `prefer` で選ぶ。 */
+  move(year: When, owner: string, vertex: string, to: WorldCoordinate, prefer = preferMade): void {
+    this.commit(
+      createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
+      createEditProposal(asFeatureId(owner), Y(year), {
+        feature: this.leafAt(year, owner),
+        vertices: [createVertex(asVertexId(vertex), to)],
+      }),
+      prefer,
+    );
+  }
   /** 地物 `id` の歴史の錨の始まりの年。 */
   starts(id: string): number[] {
     const h = this.root.histories.find((x) => x.featureId === asFeatureId(id));
@@ -257,7 +270,7 @@ class Session {
     return h.series.entries.map((e) => (e.start as { year: number }).year);
   }
   /** その年に地物 `id` が (lon, lat) に引く頂点の id。 */
-  idAt(year: number, id: string, lon: number, lat: number): string | undefined {
+  idAt(year: When, id: string, lon: number, lat: number): string | undefined {
     const f = featuresAt(this.root, Y(year)).find((x) => x.id === asFeatureId(id));
     if (f?.kind !== 'leaf') return undefined;
     const store = verticesAt(this.root, Y(year));
@@ -862,6 +875,133 @@ describe('B368 S6 — 角の付け替え: 後の年に角が動く記録があ�
     s.drill(2000, 'T', CORNER_OF_T);
     for (const owner of ['T', 'H']) for (const year of [1000, 2000, 3000]) expect(s.idAt(year, owner, 20, 20)).toBe('g20_20');
   });
+});
+
+// 作り直した角へ分けた年より後（2500 年）に寄った K の頂点 k0 と、その k0 へ前の年（500 年）に吸着した Q は、角の片方の側だけが
+// 動く 3000 年も別れない（S6 の審査の止める指摘）。3 つの操作（2000 年の穴あけ・分割、2500 年の K、500 年の Q）を、画面で
+// できるどの順に確定しても同じ。K がどちらの側に付くか（動く元の地物の側か、動かない新しい地物の側か）は、K の操作の時に角が
+// 2 つの側に分かれていたかで決まる。
+describe('B368 S6 — 角の付け替え: 分けた年より後に角へ寄った頂点へ、前の年に吸着した面情報は、その頂点と別れない', () => {
+  const ORDERS = [
+    ['carve', 'k', 'q'],
+    ['carve', 'q', 'k'],
+    ['q', 'carve', 'k'],
+    ['q', 'k', 'carve'],
+    ['k', 'q', 'carve'],
+    ['k', 'carve', 'q'],
+  ] as const;
+  type Step = (typeof ORDERS)[number][number];
+  interface Scene {
+    readonly make: () => Session;
+    readonly steps: Readonly<Record<Step, (s: Session) => void>>;
+    /** 角の、動く前と動いた後の位置。 */
+    readonly corner: readonly [number, number];
+    readonly movedCorner: readonly [number, number];
+    readonly moveAt?: When;
+    /** K と一緒に k0 を引く、前から居る面情報。 */
+    readonly with?: readonly string[];
+  }
+  const vertexOf = (s: Session, year: When, id: string, scene: Scene): string | undefined =>
+    s.idAt(year, id, ...scene.corner) ?? s.idAt(year, id, ...scene.movedCorner);
+
+  const CORNER = [c(20, 0), c(14, 8), c(10, 2)];
+  const drillScene = (carveAt: When, snapAt: When, moveAt: When): Scene => ({
+    make: () => {
+      const s = new Session([]);
+      s.add(0, box('T', 0, 20, 0, 20));
+      s.add(0, box('H', 20, 40, 0, 20));
+      s.move(moveAt, 'T', 'g20_0', c(20, 2));
+      s.add(100, face('K', [['k0', 22, -6], ['k1', 24, -12], ['k2', 28, -12]]));
+      return s;
+    },
+    steps: {
+      carve: (s) => s.drill(carveAt, 'T', CORNER),
+      k: (s) => s.snap(snapAt, 'K', 'k0', s.idAt(snapAt, 'H', 20, 0)!),
+      q: (s) => s.add(500, face('Q', [['k0', 22, -6], ['q1', 30, -3], ['q2', 30, -8]])),
+    },
+    corner: [20, 0],
+    movedCorner: [20, 2],
+    moveAt,
+  });
+  const splitScene: Scene = {
+    make: () => {
+      const s = new Session([]);
+      s.add(0, box('E', 0, 10, 0, 10));
+      s.add(0, box('B', 10, 20, 0, 10));
+      s.move(3000, 'E', 'g10_10', c(10, 8));
+      s.add(100, face('K', [['k0', 12, 16], ['k1', 14, 22], ['k2', 18, 22]]));
+      return s;
+    },
+    steps: {
+      carve: (s) => s.split(2000, 'E', [c(-1, 5), c(11, 5)]),
+      k: (s) => s.snap(2500, 'K', 'k0', s.idAt(2500, 'B', 10, 10)!),
+      q: (s) => s.add(500, face('Q', [['k0', 12, 16], ['q1', 20, 13], ['q2', 20, 16]])),
+    },
+    corner: [10, 10],
+    movedCorner: [10, 8],
+  };
+  // 経度 ±180 の線の上の角。T は西（160..180）、H は東（-180..-160）。
+  const seamScene: Scene = {
+    make: () => {
+      const s = new Session([]);
+      s.add(0, face('T', [['t0', 160, 0], ['d', -180, 0], ['t2', -180, 20], ['t3', 160, 20]]));
+      s.add(0, face('H', [['d', -180, 0], ['h1', -160, 0], ['h2', -160, 20], ['t2', -180, 20]]));
+      s.move(3000, 'T', 'd', c(-180, 2));
+      s.add(100, face('K', [['k0', -178, -6], ['k1', -176, -12], ['k2', -172, -12]]));
+      return s;
+    },
+    steps: {
+      carve: (s) => s.drill(2000, 'T', [c(180, 0), c(174, 8), c(170, 2)]),
+      k: (s) => s.snap(2500, 'K', 'k0', s.idAt(2500, 'H', -180, 0)!),
+      q: (s) => s.add(500, face('Q', [['k0', -178, -6], ['q1', -170, -3], ['q2', -170, -8]])),
+    },
+    corner: [-180, 0],
+    movedCorner: [-180, 2],
+  };
+  // K は角と同じ位置に別の頂点 k0 を持つ（O と共有）。2500 年に K の k2 を動かして H に重ね、H を優先して削ると、k0 は角の
+  // 頂点に揃い、O も付け替わる（競合解決の付け替え）。
+  const weldScene: Scene = {
+    make: () => {
+      const s = new Session([]);
+      s.add(0, box('T', 0, 20, 0, 20));
+      s.add(0, box('H', 20, 40, 0, 20));
+      s.move(3000, 'T', 'g20_0', c(20, 2));
+      s.add(100, face('K', [['k0', 20, 0], ['k1', 24, -12], ['k2', 28, -12]]));
+      s.add(100, face('O', [['k0', 20, 0], ['o1', 22, -12], ['k1', 24, -12]]));
+      return s;
+    },
+    steps: {
+      carve: (s) => s.drill(2000, 'T', CORNER),
+      k: (s) => s.move(2500, 'K', 'k2', c(34, 4), (a, b) => (a === asFeatureId('K') ? b : a)),
+      // Q は、500 年に O が引いている角の頂点へ吸着する。
+      q: (s) => s.add(500, face('Q', [[s.idAt(500, 'O', 20, 0)!, 20, 0], ['q1', 20.5, -12], ['o1', 22, -12]])),
+    },
+    corner: [20, 0],
+    movedCorner: [20, 2],
+    with: ['O'],
+  };
+  const day = timePointYearMonthDay;
+  const SCENES: readonly (readonly [string, Scene])[] = [
+    ['穴あけ', drillScene(2000, 2500, 3000)],
+    ['分割', splitScene],
+    ['同じ年の中の月日で順になる形（2000 年 3 月の穴あけ・6 月の吸着・9 月に角が動く）', drillScene(day(2000, 3, 1), day(2000, 6, 1), day(2000, 9, 1))],
+    ['経度 180 度の線の上の角', seamScene],
+    ['競合解決で角に揃う', weldScene],
+  ];
+  for (const [label, scene] of SCENES) {
+    it.each(ORDERS.map((order) => [order.join(' → '), order] as const))(`${label}: %s の順でも、Q は K と同じ頂点を引く`, (_name, order) => {
+      const s = scene.make();
+      for (const step of order) scene.steps[step](s);
+      for (const when of [2400, 2500, 3000, scene.moveAt ?? 3000]) {
+        const k = vertexOf(s, when, 'K', scene);
+        for (const other of ['Q', ...(scene.with ?? [])]) {
+          expect(vertexOf(s, when, other, scene), `${JSON.stringify(when)} の ${other}`).toBe(k);
+        }
+      }
+      expect(vertexOf(s, 3000, 'K', scene)).toBeDefined();
+      expect(s.reloadIssues()).toEqual([]);
+    });
+  }
 });
 
 describe('B368 S6 — 角の付け替え: 後の年に確定してある吸着の記録を、前の年の穴あけの後も読める', () => {
