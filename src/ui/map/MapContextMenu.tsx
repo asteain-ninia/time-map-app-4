@@ -239,6 +239,11 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
   // registered once per open (教訓 5.2 全経路で破棄 — but never mid-dispatch).
   const onClose = useCallback((): void => setEntry(null), []);
 
+  // 別のファイルを開いた・新規にしたら閉じる。項目の相手は開いた瞬間に凍結した前の書類の地物なので、残すと、開いた
+  // 書類の同じ id の地物へ（「読むだけ」のままでも）効く。ファイルを落とす操作はメニューの上でも効く。
+  const loadNonce = useStore(store, (s) => s.projectLoadNonce);
+  useEffect(() => setEntry(null), [loadNonce]);
+
   if (entry === null) return null;
 
   // LEGACY static path (composeFor absent) — the pre-existing render, unchanged.

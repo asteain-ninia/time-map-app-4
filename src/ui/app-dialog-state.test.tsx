@@ -140,6 +140,20 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
     expect(app.has('delete-impact')).toBe(false);
   });
 
+  it('右クリックのメニューの上に別のファイルを落としたら、メニューも閉じる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250);
+    act(() => {
+      fireEvent.contextMenu(document.querySelector('[data-testid="ledger-row-a"]')!);
+    });
+    await app.flush();
+    expect(app.has('context-menu')).toBe(true);
+    await app.drop(quietWorld());
+    expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+    expect(app.has('context-menu')).toBe(false);
+    expect(app.text('app-focus-owner')).toBe('map');
+  });
+
   it('ファイルを読み込んでいる間は「終わったことにする」のダイアログを出さずに断る', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1250, 'p');
