@@ -762,13 +762,13 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
   // a `parentCreate` decision creates a NEW parent aggregate via realizeParent
   // (merge/proposal.ts) with an EMPTY childIds list, and the result leaf is
   // re-parented to it (parentId = createdAggregate.id). Before the fix,
-  // assembleLeafOnly never called syncAggregateChildIds, so the created
+  // assembleLeafOnly never called resyncChildLists, so the created
   // aggregate's authoritative `childIds` stayed `[]` while its actual forest
   // direct-children = [resultLeaf]. The assembleAggregateResult path DID sync;
   // the leaf path did not. The 派生集約 = 子の和 invariant was therefore violated,
   // and because serialize.ts persists `childIds` verbatim and projectsEqual
   // compares it, the broken parent round-tripped as childless — a latent
-  // data-integrity defect. The fix runs syncAggregateChildIds over the LeafOnly
+  // data-integrity defect. The fix runs resyncChildLists over the LeafOnly
   // nextFeatures (parentId as the single source of truth). This test now PASSES
   // and pins that the desync can never silently regress.
   it('parentCreate merge yields a NEW aggregate whose childIds == forest direct children', () => {

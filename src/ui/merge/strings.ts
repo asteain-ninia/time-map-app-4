@@ -3,6 +3,8 @@
 // All user-facing strings for the merge controller live here so the UI layer never
 // embeds bare literals in JSX (教訓 5.19) and the copy is a single source.
 
+import { REPARENT_STRINGS } from '../reparent/strings';
+
 export const MERGE_STRINGS = {
   /** Guide while collecting targets (fewer than 2 chosen). */
   guideSelect: '結合する地物を 2 つ以上クリックで選択してください。',
@@ -55,6 +57,11 @@ export const MERGE_OPTIONS_STRINGS = {
   parentExistingPickLabel: '上位領域にする面情報',
   /** Placeholder shown when there are no eligible existing parents. */
   parentExistingEmpty: '選べる既存上位領域がありません',
+  /**
+   * その年に存在しない集約地物（記録はあるが下位領域が居ない）の選択肢。名前の後ろに、所属変更の候補の木と同じ添え書きを
+   * 付ける（所有者の答え 2026-12-11「地図に居ないことが分かる添え書きを付ける」）。
+   */
+  parentExistingAbsentOption: (name: string): string => `${name}（${REPARENT_STRINGS.absentDestinationNote}）`,
   /** Label for the new-parent name input. */
   parentCreateNameLabel: '新規上位領域の名称',
 

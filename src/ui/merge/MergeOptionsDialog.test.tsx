@@ -42,7 +42,7 @@ import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
 import { type DomainRoot } from '../consistency-binding';
-import { featuresAt, verticesAt, leafShapeAt } from '../live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt, leafShapeAt } from '../live-lookup';
 import { createSharedIdMint } from '../App';
 
 import {
@@ -52,6 +52,7 @@ import {
   type ResolveLeafShape,
 } from './MergeToolController';
 import { MergeOptionsDialog } from './MergeOptionsDialog';
+import { MERGE_OPTIONS_STRINGS } from './strings';
 import type { PropertyDecision } from '../../domain/merge/index';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import { REPARENT_STRINGS } from '../reparent/strings';
@@ -101,8 +102,8 @@ function rectLeaf(
  * Two edge-adjacent leaves (the merge targets) PLUS one separate top-level aggregate
  * "parentTop" (present at the anchor) that is an ELIGIBLE existing parent
  * for the result (not a target, not a target descendant, period overlaps).
- * parentTop は離れた所に下位領域 leaf-c を 1 つ持つ（下位領域の無い集約地物はその年に存在しないと読むので、
- * 行き先の候補に出ない。問 2）。
+ * parentTop は離れた所に下位領域 leaf-c を 1 つ持つ。もう 1 つの集約地物 parentHollow は下位領域を持たず、その年に
+ * 存在しない（地図・一覧に出ない）が、置き場の候補には添え書き付きで出る（問 2 の段 Q2-11a）。
  */
 function projectWithEligibleParent(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2); // [0,2]×[0,2]
@@ -133,6 +134,17 @@ function projectWithEligibleParent(): DomainRoot {
     featureId: c.feature.id,
     anchorTime: ANCHOR,
     snapshot: { feature: withParentId(c.feature, parentTop.id), vertices: c.vertices, sharedCandidateIds: new Map() },
+  });
+  const parentHollow = createAggregateFeature(
+    asFeatureId('parentHollow'),
+    createBasicAttributes('空の国', 500, 1500),
+    color,
+    [],
+  );
+  project = applyAddProposal(project, {
+    featureId: parentHollow.id,
+    anchorTime: ANCHOR,
+    snapshot: { feature: parentHollow, vertices: [], sharedCandidateIds: new Map() },
   });
   return project;
 }
@@ -167,6 +179,7 @@ function mountMerge(laterAnchorsNotice?: (targetIds: readonly FeatureId[]) => re
   };
 
   const resolveFeatures = () => featuresAt(store.getState().domain, store.getState().currentTime);
+  const resolveRecordedFeatures = () => recordedFeaturesAt(store.getState().domain, store.getState().currentTime);
   const resolveStore = () => verticesAt(store.getState().domain, store.getState().currentTime);
 
   const featureAtPoint: FeatureAtPoint = (p) => {
@@ -197,6 +210,7 @@ function mountMerge(laterAnchorsNotice?: (targetIds: readonly FeatureId[]) => re
         startProcess={startProcess}
         ids={ids}
         resolveFeatures={resolveFeatures}
+        resolveRecordedFeatures={resolveRecordedFeatures}
         resolveStore={resolveStore}
         anchorTime={() => store.getState().currentTime}
         screenToWorld={screenToWorld}
@@ -290,6 +304,47 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     h.unmount();
   });
 
+  it('その年に存在しない集約地物も、置き場の候補の後ろに添え書き付きで並ぶ（問 2 の段 Q2-11a）', () => {
+    const h = mountMerge();
+    openDialog(h.store);
+    // parentHollow は地図・一覧に出ない（その年に存在しない）。
+    expect(featuresAt(h.store.getState().domain, ANCHOR).map((f) => f.id)).not.toContain(asFeatureId('parentHollow'));
+
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    const parentPick = screen.getByTestId('merge-parent-existing-pick') as HTMLSelectElement;
+    expect(Array.from(parentPick.options).map((o) => [o.value, o.textContent])).toEqual([
+      ['parentTop', '親トップ'],
+      ['leaf-c', 'leaf-c'],
+      ['parentHollow', MERGE_OPTIONS_STRINGS.parentExistingAbsentOption('空の国')],
+    ]);
+    expect(MERGE_OPTIONS_STRINGS.parentExistingAbsentOption('空の国')).toBe(
+      `空の国（${REPARENT_STRINGS.absentDestinationNote}）`,
+    );
+    // 既定で選ばれているのは存在する地物。存在しない集約地物を選ぶまで、予告は出ない。
+    expect(parentPick.value).toBe('parentTop');
+    expect(screen.queryByTestId('merge-parent-absent-notice')).not.toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('その年に存在しない集約地物を置き場に選ぶと、予告が出て、結果地物の parentId がその集約地物になる', () => {
+    const h = mountMerge();
+    openDialog(h.store);
+
+    fireEvent.click(screen.getByTestId('merge-parent-existing'));
+    fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'parentHollow' } });
+    expect(screen.getByTestId('merge-parent-absent-notice').textContent).toBe(
+      REPARENT_STRINGS.previewAbsentDestination('空の国'),
+    );
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+
+    const proposal = h.lastProposal();
+    expect(proposal).not.toBeNull();
+    expect(resultFeature(proposal!).parentId).toBe(asFeatureId('parentHollow'));
+    // 置き場は下位領域を得るので、提案は「自動で消える」と数えない。
+    expect(proposal!.snapshot.emptiedIds).toEqual([]);
+    h.unmount();
+  });
+
   it('新規上位領域を作成すると結果地物の親が新規集約になる (parentCreate 経路)', () => {
     const h = mountMerge();
     openDialog(h.store);
@@ -360,8 +415,8 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
 // dialog directly (no controller) to verify focus-on-mount + Esc + Tab cycling.
 describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, review #1)', () => {
   const CANDIDATES = [
-    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },
-    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b' },
+    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a', absent: false },
+    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b', absent: false },
   ] as const;
 
   function renderDialog(overrides?: {
@@ -422,8 +477,8 @@ describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, revie
 
 describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146）', () => {
   const CANDIDATES = [
-    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },
-    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b' },
+    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a', absent: false },
+    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b', absent: false },
   ] as const;
 
   it('既存の上位領域を選んだときだけ、予告が出る', () => {
@@ -448,9 +503,9 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
 
 describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わる予告と、直轄領の名前の欄（B249）', () => {
   const CANDIDATES = [
-    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },
-    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b' },
-    { featureId: asFeatureId('leaf-c'), displayName: 'leaf-c' },
+    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a', absent: false },
+    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b', absent: false },
+    { featureId: asFeatureId('leaf-c'), displayName: 'leaf-c', absent: false },
   ] as const;
   const NEW_DD: DirectDomainPreview = { ownerId: asFeatureId('leaf-a'), ownerName: 'leaf-a', defaultName: 'leaf-a 直轄領', reused: false };
   const REUSED_DD: DirectDomainPreview = { ownerId: asFeatureId('leaf-c'), ownerName: 'leaf-c', defaultName: '王領', reused: true };
@@ -534,8 +589,8 @@ describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わ�
 
 describe('MergeOptionsDialog — 自動で消える上位領域の予告', () => {
   const CANDIDATES = [
-    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },
-    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b' },
+    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a', absent: false },
+    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b', absent: false },
   ] as const;
 
   it('結果の地物を得る地物を渡して数え直し、返った文を全部出す（新しく作る上位領域の名前を打っても数え直さない）', () => {
@@ -572,8 +627,8 @@ describe('MergeOptionsDialog — 自動で消える上位領域の予告', () =>
 
 describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B218）', () => {
   const CANDIDATES = [
-    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a' },
-    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b' },
+    { featureId: asFeatureId('leaf-a'), displayName: 'leaf-a', absent: false },
+    { featureId: asFeatureId('leaf-b'), displayName: 'leaf-b', absent: false },
   ] as const;
   const buildNew = (): PropertyDecision => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } });
 

@@ -36,6 +36,7 @@ import {
   propertyInherit,
   type MergeCandidate,
   type MergeLaterAnchors,
+  type MergeParentCandidate,
   type ParentDecision,
   type PropertyDecision,
 } from '../../domain/merge/index';
@@ -48,6 +49,8 @@ import {
   directDomainPreviewLine,
   useDirectDomainName,
 } from '../reparent/DirectDomainNameField';
+
+import { REPARENT_STRINGS } from '../reparent/strings';
 
 import { MERGE_OPTIONS_STRINGS } from './strings';
 
@@ -67,8 +70,11 @@ const PROPERTY_CHOICE = {
 type PropertyChoice = (typeof PROPERTY_CHOICE)[keyof typeof PROPERTY_CHOICE];
 
 export interface MergeOptionsDialogProps {
-  /** 親候補 (allowedMergeParentCandidates). The「既存から選ぶ」picker renders over these. */
-  readonly parentCandidates: readonly MergeCandidate[];
+  /**
+   * 親候補 (allowedMergeParentCandidates). The「既存から選ぶ」picker renders over these. その年に存在しない集約地物
+   * （`absent`）は、選択肢に添え書きを付け、選ぶと「確定するとこの年から存在する」と予告する（問 2 の段 Q2-11a）。
+   */
+  readonly parentCandidates: readonly MergeParentCandidate[];
   /** プロパティ引き継ぎ元候補 (propertyInheritCandidates). The first is the seeded default. */
   readonly propertyCandidates: readonly MergeCandidate[];
   /**
@@ -190,6 +196,12 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     [emptiedNotice, gainingParentId, laterAnchors],
   );
 
+  /** 選んだ置き場がその年に存在しない集約地物なら、その候補（確定すると、合体した年から存在する）。 */
+  const absentParent =
+    parentChoice === PARENT_CHOICE.Existing
+      ? (parentCandidates.find((c) => c.absent && c.featureId === existingParentId) ?? null)
+      : null;
+
   const directDomainPreviewOf = props.directDomainPreview;
   const directDomain = useMemo<DirectDomainPreview | null>(
     () => (gainingParentId === undefined ? null : (directDomainPreviewOf?.(gainingParentId) ?? null)),
@@ -268,11 +280,16 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               ) : (
                 parentCandidates.map((c) => (
                   <option key={c.featureId} value={c.featureId}>
-                    {c.displayName}
+                    {c.absent ? MERGE_OPTIONS_STRINGS.parentExistingAbsentOption(c.displayName) : c.displayName}
                   </option>
                 ))
               )}
             </select>
+          )}
+          {absentParent !== null && (
+            <p className="merge-options-dialog__hint" data-testid="merge-parent-absent-notice">
+              {REPARENT_STRINGS.previewAbsentDestination(absentParent.displayName)}
+            </p>
           )}
           {parentChoice === PARENT_CHOICE.Existing && absenceNotice !== null && (
             <p className="merge-options-dialog__hint" data-testid="merge-parent-absence-notice">

@@ -198,7 +198,15 @@ import {
   type CommandRefusal,
 } from './shell/commands';
 import { alwaysDrawnIds } from './map/always-drawn';
-import { featureByIdAt, featuresAt, verticesAt, leafShapeAt, leafAtPoint, liveExistenceIndex } from './live-lookup';
+import {
+  featureByIdAt,
+  featuresAt,
+  recordedFeaturesAt,
+  verticesAt,
+  leafShapeAt,
+  leafAtPoint,
+  liveExistenceIndex,
+} from './live-lookup';
 import { addCommitStatusText, addParentNotSettledNote } from './add-settle-note';
 import {
   buildVertexDeletePlan,
@@ -270,9 +278,14 @@ import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
-import { planAffiliationTargets, reusedDirectDomainName, type DirectDomainPreview } from '../domain/affiliation/index';
+import {
+  featuresWithDestination,
+  planAffiliationTargets,
+  reusedDirectDomainName,
+  type DirectDomainPreview,
+} from '../domain/affiliation/index';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
-import { parentAbsenceNotice } from './shell/parent-absence-notice';
+import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-absence-notice';
 import type { MergeLaterAnchors } from '../domain/merge/decision';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
@@ -2552,16 +2565,21 @@ export function App(): JSX.Element {
   );
 
   /**
-   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146。所属変更・結ぶの板が使う）。年の計算は
-   * `upcomingParentAbsence`（移した後に上位領域が存在しない区間）。`targetIds` が空なら無期限の新しい地物（結ぶ）。
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。所属変更の板は、移す地物の新しい所属が効く区間
+   * （`parentAbsenceNotice`）、結ぶの板は、結果地物が居る区間（`mergeParentAbsenceNotice`）で数える。
    */
-  const parentAbsenceNoticeOf = useCallback(
-    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
+  const absenceNoticeWith = useCallback(
+    (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
       const s = store.getState();
-      return parentAbsenceNotice(
+      // 行き先がその年に存在しない集約地物（行き先の候補には出る）なら、名前はその年の記録から引く。
+      const name =
+        featureNameOf(parentId) ??
+        recordedFeaturesAt(s.domain, s.currentTime).find((f) => f.id === parentId)?.attributes.name ??
+        '';
+      return notice(
         s.domain.histories,
         parentId,
-        featureNameOf(parentId) ?? '',
+        name,
         s.currentTime,
         targetIds,
         calendar,
@@ -2570,11 +2588,22 @@ export function App(): JSX.Element {
     },
     [store, featureNameOf, calendar],
   );
+  const parentAbsenceNoticeOf = useCallback(
+    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
+      absenceNoticeWith(parentAbsenceNotice, parentId, targetIds),
+    [absenceNoticeWith],
+  );
+  const mergeParentAbsenceNoticeOf = useCallback(
+    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
+      absenceNoticeWith(mergeParentAbsenceNotice, parentId, targetIds),
+    [absenceNoticeWith],
+  );
 
   /**
    * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年の予告の文（結ぶの板が使う）。数え方は確定と同じ
    * `aggregatesEmptiedByMove` と `planMergeEmptiedParents` を、確定と同じく確定の前の記録に当てる。その年の地物は、
-   * 結ぶの提案に渡すのと同じ `featuresAt`。
+   * 結ぶの提案に渡すのと同じもの（その年に存在する地物に、置き場がその年に存在しない集約地物ならそれと上の存在しない
+   * 集約地物を足す。`featuresWithDestination`）。
    */
   /**
    * 結ぶの板の、結果地物の置き場が集約地物と直轄領に変わる見込み（B249。板は所属変更の板と同じ文と直轄領の名前の欄を
@@ -2604,7 +2633,11 @@ export function App(): JSX.Element {
       const s = store.getState();
       return mergeEmptiedNotice(
         s.domain.histories,
-        featuresAt(s.domain, s.currentTime),
+        featuresWithDestination(
+          featuresAt(s.domain, s.currentTime),
+          recordedFeaturesAt(s.domain, s.currentTime),
+          gainingParentId,
+        ),
         targetIds,
         gainingParentId,
         laterAnchors,
@@ -2638,9 +2671,13 @@ export function App(): JSX.Element {
    * `planParentCarry` を、確定と同じく確定の前の記録に当てる。
    */
   const reparentCarryNoticeOf = useCallback(
-    (destination: CarryDestination, targetIds: readonly FeatureId[]): readonly string[] => {
+    (
+      destination: CarryDestination,
+      targetIds: readonly FeatureId[],
+      features: readonly Feature[],
+    ): readonly string[] => {
       const s = store.getState();
-      return reparentCarryNotice(s.domain.histories, targetIds, destination, s.currentTime, calendar);
+      return reparentCarryNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar);
     },
     [store, calendar],
   );
@@ -4939,6 +4976,7 @@ export function App(): JSX.Element {
               ids={mergeBootstrap.ids}
               reusableVertex={mergeBootstrap.reusableVertex}
               resolveFeatures={mergeBootstrap.resolveFeatures}
+              resolveRecordedFeatures={mergeBootstrap.resolveRecordedFeatures}
               describeAbsent={describeAbsentTarget}
               resolveStore={mergeBootstrap.resolveStore}
               anchorTime={() => store.getState().currentTime}
@@ -4953,7 +4991,7 @@ export function App(): JSX.Element {
               onDrawingChange={setMergeDrawing}
               onModalChange={toolModalChange('merge')}
               markedFeatureIds={markedFeatureIdList}
-              parentAbsenceNotice={parentAbsenceNoticeOf}
+              parentAbsenceNotice={mergeParentAbsenceNoticeOf}
               emptiedNotice={mergeEmptiedNoticeOf}
               laterAnchorsNotice={mergeLaterAnchorsNoticeOf}
               directDomainPreview={mergeDirectDomainPreviewOf}
@@ -4968,6 +5006,7 @@ export function App(): JSX.Element {
               store={store}
               startProcess={reparentBootstrap.startProcess}
               resolveFeatures={reparentBootstrap.resolveFeatures}
+              resolveRecordedFeatures={reparentBootstrap.resolveRecordedFeatures}
               describeAbsent={describeAbsentTarget}
               resolveStore={reparentBootstrap.resolveStore}
               resolveReservedIds={reparentBootstrap.resolveReservedIds}
@@ -6410,6 +6449,8 @@ interface MergeBootstrap<S> {
   /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
   readonly reusableVertex: () => VertexReuseCheck;
   readonly resolveFeatures: MergeResolveFeatures;
+  /** その年の記録の断面の地物（その年に存在しない集約地物を、結果地物の置き場の候補に添え書き付きで出すのに使う）。 */
+  readonly resolveRecordedFeatures: MergeResolveFeatures;
   readonly resolveStore: MergeResolveStore;
   readonly featureAtPoint: MergeFeatureAtPoint;
   /** Resolve a target id → its leaf shape at the current time (HB3-15(c) highlight). */
@@ -6443,6 +6484,9 @@ function createMergeBootstrap(
   // bootstrap and the consistency binding use, so merge target selection / precondition
   // 検証 and U13 spatial detection can never disagree (二重真実源を作らない, 教訓 5.29).
   const resolveFeatures: MergeResolveFeatures = () => featuresAt(getRoot(), getTime());
+  // 記録の断面。上の断面に出ない「記録はあるが下位領域が居なくて、その年に存在しない集約地物」を、置き場の候補に出す
+  // のに使う（問 2）。
+  const resolveRecordedFeatures: MergeResolveFeatures = () => recordedFeaturesAt(getRoot(), getTime());
   const resolveStore: MergeResolveStore = () => verticesAt(getRoot(), getTime());
   // 後ろの錨に出てくる頂点は結んだ国に使い回さない（B136 の直しへの GPT の指摘）。
   const reusableVertex = (): VertexReuseCheck => {
@@ -6484,6 +6528,7 @@ function createMergeBootstrap(
     ids,
     reusableVertex,
     resolveFeatures,
+    resolveRecordedFeatures,
     resolveStore,
     featureAtPoint,
     resolveLeafShape,
@@ -6505,6 +6550,8 @@ import type { AffiliationSnapshot } from '../domain/editing/apply-proposal';
 
 interface ReparentBootstrap<S> {
   readonly resolveFeatures: ReparentResolveFeatures;
+  /** その年の記録の断面の地物（その年に存在しない集約地物を、行き先の候補に添え書き付きで出すのに使う）。 */
+  readonly resolveRecordedFeatures: ReparentResolveFeatures;
   /** Live vertices at the anchor time → enables the post-reparent 形状=和 check (基準 5). */
   readonly resolveStore: ReparentResolveStore;
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
@@ -6532,6 +6579,9 @@ function createReparentBootstrap(
   // 教訓 5.29). No id ports: the existing-parent reparent mints nothing (aggregates are
   // shapeless, FR-35; a `create` decision would mint inside buildAffiliationProposal).
   const resolveFeatures: ReparentResolveFeatures = () => featuresAt(getRoot(), getTime());
+  // 記録の断面。上の断面に出ない「記録はあるが下位領域が居なくて、その年に存在しない集約地物」を、行き先の候補に出す
+  // のに使う（問 2）。
+  const resolveRecordedFeatures: ReparentResolveFeatures = () => recordedFeaturesAt(getRoot(), getTime());
   // The vertices effective at the SAME anchor time (the SAME live-lookup the knife / merge
   // bootstraps use, 単一真実源 教訓 5.29). Threaded into buildAffiliationProposal so the
   // post-reparent 形状=和 check (checkAggregateShapes via validateHierarchy) runs
@@ -6570,6 +6620,7 @@ function createReparentBootstrap(
 
   return {
     resolveFeatures,
+    resolveRecordedFeatures,
     resolveStore,
     resolveReservedIds,
     featureAtPoint,

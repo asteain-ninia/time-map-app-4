@@ -24,6 +24,8 @@ export {
   isLegalNewParent,
   type ParentCandidate,
   allowedParentCandidates,
+  destinationCandidateFeatures,
+  featuresWithDestination,
 } from './candidates';
 
 export {
