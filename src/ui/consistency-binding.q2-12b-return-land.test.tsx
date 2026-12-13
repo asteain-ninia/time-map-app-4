@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry } from '../domain/anchor-series';
+import { createAnchorEntry, type AnchorEntry } from '../domain/anchor-series';
 import { splitSeriesAt } from '../domain/affiliation/interval-edit';
 import { parentExisting } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
@@ -29,7 +29,7 @@ import { checkConsistency, checkHierarchyOverTime, detectUnsharedSeamInconsisten
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import { absorbRepeatedAnchors } from '../domain/promotion/return-land';
+import { absorbRepeatedAnchors } from '../domain/affiliation/absorb-repeated-anchors';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
@@ -217,11 +217,26 @@ function childOrderFree(root: DomainRoot): DomainRoot {
 
 /** すぐ前と同じ中身の歴史の錨を全部まとめた記録（年ごとの中身だけを比べる）。 */
 function withoutRepeats(root: DomainRoot): DomainRoot {
-  const always = [{ start: Y(-9999), end: null }];
   return {
     ...root,
-    histories: root.histories.map((h) => ({ featureId: h.featureId, series: absorbRepeatedAnchors(h.series, h.featureId, always, calendar, undefined) })),
+    histories: root.histories.map((h) => ({ featureId: h.featureId, series: absorbRepeatedAnchors(h.series, h.featureId, calendar, undefined) })),
   };
+}
+
+/** 記録の中身（画面に出ない歴史の錨の id と輪の id を除く）: 地物ごとの、歴史の錨の年・終わり・地物・頂点の座標。 */
+function contentOf(root: DomainRoot): unknown[] {
+  return root.histories.map((h) => [
+    String(h.featureId),
+    ...h.series.entries.map((e) => ({
+      years: [e.start.year, e.end?.year],
+      features: e.anchor.snapshot.features.map((f) =>
+        f.kind === FEATURE_KIND.Leaf
+          ? { ...f, shape: f.shape.rings.map((r) => [r.kind, r.vertexIds, f.shape.rings.findIndex((o) => o.id === r.parentRingId)]) }
+          : f,
+      ),
+      vertices: [...e.anchor.snapshot.vertices.byId.values()].map((v) => [String(v.id), v.coordinate]).sort(([a], [b]) => (a! < b! ? -1 : 1)),
+    })),
+  ]);
 }
 
 /** `year` 年の画面の、末端地物 `id` の面積（度²）。 */
@@ -257,9 +272,9 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     const forward = startAt(drawn, 'C', 1200, 1100);
     expect(lookAt(forward, 'P', 1150).kind).toBe(FEATURE_KIND.Aggregate);
     const back = startAt(forward, 'C', 1100, 1200);
-    // 1 手目が国に作った 1100 年の歴史の錨は、2 手目から見ると前からある錨なので残る（中身は 1000 年と同じ 1 枚の面）。
-    expect(anchorYears(back, 'P')).toEqual([1000, 1100, 1200]);
-    expect(projectsEqual(withoutRepeats(back), drawn)).toBe(true);
+    // 1 手目が国に作った 1100 年の歴史の錨は、1000 年と同じ 1 枚の面に戻るので消える。
+    expect(anchorYears(back, 'P')).toEqual([1000, 1200]);
+    expect(contentOf(back)).toEqual(contentOf(drawn));
     expect(complaints(back)).toEqual([]);
   });
 
@@ -271,10 +286,8 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(areaAt(after, 'P', 1250)).toBe(1600);
     expect(String(leafAtPoint(after, Y(1250), { lon: 15, lat: 15 }))).toBe('P');
     // 国は 1000 年の 1 枚の面のまま 1300 年まで続き、直轄領は 1300 年から（最初から 1300 年に描いたのと同じ形）。編集の前から
-    // ある 1200 年の歴史の錨は、1000 年と同じ中身になっても残る（利用者が作った錨かを記録から見分けられない）。
-    expect(anchorYears(after, 'P')).toEqual([1000, 1200, 1300]);
-    expect(anchorIdOf(after, 'P', 1200)).toBe(anchorIdOf(drawn, 'P', 1200));
-    expect(anchorYears(withoutRepeats(after), 'P')).toEqual([1000, 1300]);
+    // ある 1200 年の歴史の錨は、1000 年と同じ中身になったので消える（所有者の答え 2026-12-13。仮決定 64）。
+    expect(anchorYears(after, 'P')).toEqual([1000, 1300]);
     expect(anchorYears(after, dd)).toEqual([1300]);
     expect(lookAt(after, 'P', 1350)).toEqual({ kind: FEATURE_KIND.Aggregate, directDomains: [String(dd)], children: ['C'] });
     expect(complaints(after)).toEqual([]);
@@ -343,7 +356,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     const forward = startAt(moved, 'A', 1500, 1000);
     expect(lookAt(forward, 'B', 1200).kind).toBe(FEATURE_KIND.Aggregate);
     const back = startAt(forward, 'A', 1000, 1500);
-    expect(projectsEqual(withoutRepeats(back), moved)).toBe(true);
+    expect(contentOf(back)).toEqual(contentOf(moved));
     // 所属変更の年を後ろへ動かしても、国 B の土地に州 A の土地は入らない（A は最上位のまま居る）。
     const later = startAt(moved, 'A', 1500, 1700);
     expect(lookAt(later, 'B', 1600).kind).toBe(FEATURE_KIND.Leaf);
@@ -428,23 +441,19 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     const dd = directDomainOf(drawn, 'P', 1200);
     const later = startAt(drawn, 'C', 1200, 1300);
     const back = startAt(later, 'C', 1300, 1200);
-    // 1 手目が作った 1300 年の歴史の錨が 1 本ずつ残るほかは、描いたときの記録と同じ。
-    expect(anchorYears(back, 'P')).toEqual([1000, 1200, 1300]);
-    expect(anchorYears(back, dd)).toEqual([1200, 1300]);
-    expect(anchorYears(withoutRepeats(back), 'P')).toEqual([1000, 1200]);
-    expect(anchorYears(withoutRepeats(back), dd)).toEqual([1200]);
+    // 1 手目が作った 1300 年の歴史の錨も、1200 年と同じ中身になるので残らない。
+    expect(anchorYears(back, 'P')).toEqual([1000, 1200]);
+    expect(anchorYears(back, dd)).toEqual([1200]);
     expect(lookAt(back, 'P', 1250)).toEqual({ kind: FEATURE_KIND.Aggregate, directDomains: [String(dd)], children: ['C'] });
     expect(complaints(back)).toEqual([]);
   });
 
-  it('所属変更の年を前へ動かすと（Q2-12a の作り替え）、国と直轄領の中身は最初からその年に移したのと同じで、前からある歴史の錨は動かない', () => {
+  it('所属変更の年を前へ動かすと（Q2-12a の作り替え）、国と直轄領の中身は最初からその年に移したのと同じで、前からある 1500 年の歴史の錨は消える', () => {
     const moved = reparent(tiles(['A', 'B', 'C']), 'A', 'B', 1500);
     const dd = directDomainOf(moved, 'B', 1500);
     const forward = startAt(moved, 'A', 1500, 1000);
-    expect(anchorYears(forward, 'B')).toEqual([0, 1000, 1500]);
-    expect(anchorIdOf(forward, 'B', 1500)).toBe(anchorIdOf(moved, 'B', 1500));
-    expect(anchorYears(withoutRepeats(forward), 'B')).toEqual([0, 1000]);
-    expect(anchorYears(withoutRepeats(forward), dd)).toEqual([1000]);
+    expect(anchorYears(forward, 'B')).toEqual([0, 1000]);
+    expect(anchorYears(forward, dd)).toEqual([1000]);
     expect(complaints(forward)).toEqual([]);
   });
 
@@ -493,9 +502,8 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(areaAt(after, dd, 1170)).toBe(1400);
     expect(areaAt(after, dd, 1120)).toBe(1500);
     expect(String(leafAtPoint(after, Y(1170), { lon: 10, lat: 10 }))).toBe('C');
-    // 最初から 1150 年に C を描いたのと同じ中身（直轄領は 1100 年と 1150 年。前からある 1200 年の歴史の錨は残る）。
-    expect(anchorYears(after, dd)).toEqual([1100, 1150, 1200]);
-    expect(anchorYears(withoutRepeats(after), dd)).toEqual([1100, 1150]);
+    // 最初から 1150 年に C を描いたのと同じ中身（直轄領は 1100 年と 1150 年。前からある 1200 年の歴史の錨は消える）。
+    expect(anchorYears(after, dd)).toEqual([1100, 1150]);
     expect(complaints(after)).toEqual([]);
   });
 
@@ -763,7 +771,7 @@ describe('国を 1 枚の面に戻す年の形を、その年の隣の頂点に�
   });
 });
 
-describe('編集の前からある歴史の錨を残す（審査の止める指摘）', () => {
+describe('すぐ前と中身が同じになった歴史の錨を消す（所有者の答え 2026-12-13。仮決定 64）', () => {
   /** ［この年に錨を作る］（中身を変えない素性の保存）。 */
   function createAnchorHere(root: DomainRoot, id: string, year: number): DomainRoot {
     const feature = featuresAt(root, Y(year)).find((f) => f.id === fid(id));
@@ -785,39 +793,74 @@ describe('編集の前からある歴史の錨を残す（審査の止める指�
     return addPoly(withD, 'C', square(5, 5, 10), 1200, 'P');
   }
 
-  it('利用者が国に作った歴史の錨は、州の開始年を後ろへ動かしても残る', () => {
+  it('利用者が国に作った歴史の錨も、州の開始年を後ろへ動かして中身が同じになれば消える', () => {
     const root = createAnchorHere(withTwoProvinces(), 'P', 1250);
     const after = startAt(root, 'C', 1200, 1300);
-    expect(anchorsOf(after, 'P')).toEqual(expect.arrayContaining(anchorsOf(root, 'P')));
+    expect(anchorYears(root, 'P')).toEqual([1000, 1100, 1200, 1250]);
+    expect(anchorYears(after, 'P')).toEqual([1000, 1100, 1300]);
     expect(complaints(after)).toEqual([]);
   });
 
-  it('国の歴史の錨に明示した終了年は、次の錨と同じ中身になっても残る', () => {
+  it('次の錨の始まりと同じ年の明示の終わりは存続期間の端でないので、中身が同じになった錨と一緒に消える', () => {
     const made = createAnchorHere(withTwoProvinces(), 'P', 1250);
     const root = commitInterval(made, { featureId: fid('P'), anchorId: anchorIdOf(made, 'P', 1200), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1250) });
-    const after = startAt(root, 'C', 1200, 1300);
     expect(anchorsOf(root, 'P')).toContainEqual([String(anchorIdOf(root, 'P', 1200)), 1200, 1250]);
-    expect(anchorsOf(after, 'P')).toEqual(expect.arrayContaining(anchorsOf(root, 'P')));
+    const after = startAt(root, 'C', 1200, 1300);
+    expect(anchorYears(after, 'P')).toEqual([1000, 1100, 1300]);
     expect(complaints(after)).toEqual([]);
   });
 
-  it('利用者が国に作った歴史の錨は、州の開始年を前へ動かしても後ろへ動かしても、その年のまま', () => {
+  it('利用者が国に作った歴史の錨に州を描いた後も、州の開始年を前へ動かしても後ろへ動かしても、同じ中身の錨は残らない', () => {
     const root = addPoly(createAnchorHere(country(), 'P', 1200), 'C', square(10, 10, 10), 1200, 'P');
     for (const to of [1100, 1300]) {
       const after = startAt(root, 'C', 1200, to);
-      expect(anchorsOf(after, 'P')).toEqual(expect.arrayContaining(anchorsOf(root, 'P')));
+      expect(anchorYears(after, 'P')).toEqual([1000, to]);
       expect(complaints(after)).toEqual([]);
     }
   });
 
-  it('編集が作った同じ中身の錨だけをまとめる（前の錨の終わりは、割る前の終わりに戻る）', () => {
+  it('編集の影響を受けていない年の、前から同じ中身だった歴史の錨は残る', () => {
+    // 1050 年は州を描く前、1400 年は動かした州がどちらの記録でも居る年。どちらも中身が変わらない。
+    const root = createAnchorHere(createAnchorHere(addPoly(country(), 'C', square(10, 10, 10), 1200, 'P'), 'P', 1050), 'P', 1400);
+    const after = startAt(root, 'C', 1200, 1300);
+    expect(anchorYears(after, 'P')).toEqual([1000, 1050, 1300, 1400]);
+  });
+
+  it('終わりのある国でも、州の開始年を後ろへ動かすと同じ中身の錨は残らず、国の終わりの年は変わらない', () => {
+    const whole = country();
+    const ended = commitInterval(whole, { featureId: fid('P'), anchorId: anchorIdOf(whole, 'P', 1000), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1400) });
+    const after = startAt(addPoly(ended, 'C', square(10, 10, 10), 1200, 'P'), 'C', 1200, 1300);
+    expect(anchorsOf(after, 'P').map((a) => (a as unknown[]).slice(1))).toEqual([[1000, undefined], [1300, 1400]]);
+  });
+
+  it('州の終わりを付けてから外すと、国に付いた終わりの年の歴史の錨も消える', () => {
+    const root = withTwoProvinces();
+    const setEnd = (r: DomainRoot, newEnd: ReturnType<typeof Y> | null): DomainRoot =>
+      commitInterval(r, { featureId: fid('C'), anchorId: anchorIdOf(r, 'C', 1200), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd });
+    const ended = setEnd(root, Y(1300));
+    expect(anchorYears(ended, 'P')).toEqual([1000, 1100, 1200, 1300]);
+    expect(anchorYears(setEnd(ended, null), 'P')).toEqual([1000, 1100, 1200]);
+  });
+
+  it('編集した地物自身も、間の歴史の錨を削除して隣どうしが同じ中身になれば、後ろの錨は消える。途切れの後の錨は残る', () => {
+    const plain = country().histories[0]!;
+    const p = leafTile('P', 0, 0, 40, 40);
+    const renamed = { ...p.feature, attributes: createBasicAttributes('新 P', 0, 1) };
+    const entry = (year: number, feature: Feature, end: number | null = null) =>
+      createAnchorEntry(anchorOf(`p-${String(year)}`, [feature], p.vertices), Y(year), end === null ? null : Y(end));
+    const withEntries = (...entries: AnchorEntry[]): DomainRoot => shell([{ featureId: plain.featureId, series: { entries } }]);
+    const remove = (r: DomainRoot): DomainRoot => commitInterval(r, buildDeleteAnchorIntent(fid('P'), anchorIdOf(r, 'P', 1200)));
+    expect(anchorYears(remove(withEntries(entry(1000, p.feature), entry(1200, renamed), entry(1300, p.feature))), 'P')).toEqual([1000]);
+    expect(anchorYears(remove(withEntries(entry(1000, p.feature, 1100), entry(1200, renamed), entry(1300, p.feature))), 'P')).toEqual([1000, 1300]);
+  });
+
+  it('編集が割った片はまとめ、編集の前から同じ中身だった錨は残す（前の錨の終わりは、割る前の終わりに戻る）', () => {
     const root = createAnchorHere(country(), 'P', 1200);
     const before = root.histories[0]!.series;
-    const all = [{ start: Y(0), end: null }];
-    expect(absorbRepeatedAnchors(before, fid('P'), all, calendar, before)).toBe(before);
+    expect(absorbRepeatedAnchors(before, fid('P'), calendar, before)).toBe(before);
     const split = splitSeriesAt(before, fid('P'), Y(1300), calendar);
     expect(split.entries).toHaveLength(3);
-    expect(absorbRepeatedAnchors(split, fid('P'), all, calendar, before)).toEqual(before);
+    expect(absorbRepeatedAnchors(split, fid('P'), calendar, before)).toEqual(before);
   });
 });
 

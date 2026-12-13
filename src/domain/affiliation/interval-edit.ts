@@ -52,6 +52,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
+import { absorbRepeatedAnchorsAfterEdit } from './absorb-repeated-anchors';
 import { LEAF_PERIOD_SOURCE, leafPeriodMint, makeAggregateLeafPeriod, type LeafPeriod } from './aggregate-leaf-period';
 import { planIntervalEmptiedParents } from './emptied-parents';
 import { parentCycleByIntervalEdit } from './interval-parent-cycle';
@@ -1261,7 +1262,10 @@ export interface EditFeatureIntervalOptions {
  * 編集で、上位領域がその年に末端地物なのに下位領域に指される記録ができたら、その上位領域のその年の記録を集約地物 ＋
  * 直轄領に作り替える（問 2 の段 Q2-12a。`leaf-parent-settle.ts`）。作り替えられなければ断る（`parentLeafWithChildren`）。
  *
- * そのあと、子の並びを揃えた集約地物のうち **後ろ側の子が 0 件になったもの**を、その年から
+ * 最後に、編集が書き換えた地物の歴史の錨のうち、すぐ前と中身が同じになったものを消す（仮決定 64。
+ * `absorb-repeated-anchors.ts`）。
+ *
+ * 土地の処理の前に、子の並びを揃えた集約地物のうち **後ろ側の子が 0 件になったもの**を、その年から
  * 終わらせる（1-1。削除・所属変更の「下位領域を全て失うので自動で消える」と同じ規則を、
  * 存続期間の編集にも通す）。終わらせた集約地物の親も同じ規則で見る（連鎖）。
  */
@@ -1373,7 +1377,9 @@ export function editFeatureInterval(
   if (!leafParents.ok) return leafParents;
   return {
     ok: true,
-    histories: leafParents.histories,
+    // **すぐ前と中身が同じになった歴史の錨を消す**（仮決定 64。`absorb-repeated-anchors.ts`）。土地を返す・作り替える段が
+    // 割った片も、編集の前からあった歴史の錨も、最後の記録と編集の前の記録を比べてここでまとめて見る。
+    histories: absorbRepeatedAnchorsAfterEdit(histories, leafParents.histories, calendar),
     landRewritten: replacedHistoryIds(settled, leafParents.histories),
     promoted: first.value.promoted,
     lost: first.value.lost,

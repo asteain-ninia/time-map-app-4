@@ -272,9 +272,9 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
     expect([listAt(after, 'Q', 1200), listAt(after, 'Q', 1500), listAt(after, 'Q', 1550)]).toEqual([null, ['A', 'C', 'D'], ['A', 'C', 'D']]);
   });
 
-  it('2 本目の歴史の錨（1500 年）の開始年を前へ 1200 年に動かす: 1200〜1500 年の一覧は、A がまだ P の下に居る実際の所属に揃える', () => {
+  it('改名もしている 2 本目の歴史の錨（1500 年）の開始年を前へ 1200 年に動かす: 1200〜1500 年の一覧は、A がまだ P の下に居る実際の所属に揃える', () => {
     // 既に存在する年を、後の年に書かれた歴史の錨が覆い直す形（開始年を前へ動かして存在する年が増える B74 の形とは別）。
-    const root = moved();
+    const root = movedWithRename();
     const p = expectSettled(root, buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1500), Y(1200)), [...YEARS, 1199]);
     expect([listAt(p, 'P', 1199), listAt(p, 'P', 1200), listAt(p, 'P', 1499), listAt(p, 'P', 1500)]).toEqual([
       ['A', 'B', 'E'],
@@ -286,8 +286,8 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
     expect([listAt(q, 'Q', 1200), listAt(q, 'Q', 1499), listAt(q, 'Q', 1500)]).toEqual([['C', 'D'], ['C', 'D'], ['A', 'C', 'D']]);
   });
 
-  it('2 本目の歴史の錨（1500 年）の開始年を後ろへ 1700 年に動かす: 1500〜1700 年は 1000 年の歴史の錨が覆うが、一覧は実際の所属に揃える', () => {
-    const root = moved();
+  it('改名もしている 2 本目の歴史の錨（1500 年）の開始年を後ろへ 1700 年に動かす: 1500〜1700 年は 1000 年の歴史の錨が覆うが、一覧は実際の所属に揃える', () => {
+    const root = movedWithRename();
     const p = expectSettled(root, buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1500), Y(1700)), [...YEARS, 1699]);
     expect([listAt(p, 'P', 1499), listAt(p, 'P', 1500), listAt(p, 'P', 1699), listAt(p, 'P', 1700)]).toEqual([
       ['A', 'B', 'E'],
@@ -302,6 +302,17 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
       ['A', 'C', 'D'],
       ['A', 'C', 'D'],
     ]);
+  });
+
+  it('一覧のほかに違いの無い 2 本目の歴史の錨（1500 年）は、開始年をどちらへ動かしても記録が変わらないので断る', () => {
+    // 一覧は実際の所属に揃うので、動かした歴史の錨はすぐ前と同じ中身になって消え（仮決定 64）、記録は元と同じになる。
+    const root = moved();
+    for (const id of ['P', 'Q']) {
+      for (const to of [1200, 1700]) {
+        const started = startInterval(root, buildChangeStartIntent(fid(id), anchorIdOf(root, id, 1500), Y(to)));
+        expect([id, to, started.ok ? started.result.status : started.reason.code]).toEqual([id, to, 'noChange']);
+      }
+    }
   });
 
   it('延びた歴史の錨が覆う年の途中で州がもう 1 つ移っていても、その年ごとに揃える（1500 年に A、1600 年に B が Q へ）', () => {
