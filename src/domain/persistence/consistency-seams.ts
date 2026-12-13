@@ -61,12 +61,38 @@ interface Item {
   readonly store: VertexStore;
   /** この錨が効いている時刻の番号（`times` の添字。昇順）。 */
   readonly slices: readonly number[];
+  /** 引いている頂点（初めて使うときに輪を歩いて作る）。 */
+  readonly cited: () => Cited;
+}
+
+interface Cited {
   /** 引いている頂点 id → その座標の鍵（体の無い頂点は入れない）。 */
   readonly keyOf: ReadonlyMap<VertexId, string>;
   /** 引いている頂点 id（体の無い頂点も入れる）。 */
   readonly ids: ReadonlySet<VertexId>;
   /** 引いている頂点の座標の鍵。 */
   readonly keys: ReadonlySet<string>;
+}
+
+function citedBy(feature: Feature, store: VertexStore): Cited {
+  const ids = new Set<VertexId>();
+  const keyOf = new Map<VertexId, string>();
+  for (const list of vertexLists(feature)) {
+    for (const id of list) {
+      if (ids.has(id)) continue;
+      ids.add(id);
+      const v = store.byId.get(id);
+      // 体の無い頂点は「存在しない頂点参照」の担当。
+      if (v !== undefined) keyOf.set(id, vertexCoordKey(v.coordinate));
+    }
+  }
+  return { keyOf, ids, keys: new Set(keyOf.values()) };
+}
+
+/** 調べる所を絞る範囲（`editing/rewrite-breaks.ts` の `areaAround`）。 */
+export interface SeamArea {
+  readonly point: (c: WorldCoordinate) => boolean;
+  readonly edge: (a: WorldCoordinate, b: WorldCoordinate) => boolean;
 }
 
 /** 2 つの錨が同じ年に効いているなら、その最初の時刻の番号。無ければ -1。 */
@@ -118,25 +144,13 @@ function collectItems(histories: readonly FeatureHistory[], slices: Map<AnchorEn
       const store = entry.anchor.snapshot.vertices;
       for (const feature of entry.anchor.snapshot.features) {
         if (feature.kind !== FEATURE_KIND.Leaf && feature.kind !== FEATURE_KIND.Line) continue;
-        const ids = new Set<VertexId>();
-        const keyOf = new Map<VertexId, string>();
-        for (const list of vertexLists(feature)) {
-          for (const id of list) {
-            if (ids.has(id)) continue;
-            ids.add(id);
-            const v = store.byId.get(id);
-            // 体の無い頂点は「存在しない頂点参照」の担当。
-            if (v !== undefined) keyOf.set(id, vertexCoordKey(v.coordinate));
-          }
-        }
+        let memo: Cited | undefined;
         items.push({
           feature,
           group: feature.kind === FEATURE_KIND.Leaf ? 'area' : 'line',
           store,
           slices: at,
-          keyOf,
-          ids,
-          keys: new Set(keyOf.values()),
+          cited: () => (memo ??= citedBy(feature, store)),
         });
       }
     }
@@ -187,7 +201,7 @@ function detectSameCoordinate(items: readonly Item[], sink: FindingSink): void {
   // 座標の鍵 → その位置に頂点を持つ地物ごとの、そこで引く頂点 id（面情報と線情報は別々に集める）。
   const byKey = new Map<string, Map<Item, Set<VertexId>>>();
   for (const item of items) {
-    for (const [id, key] of item.keyOf) {
+    for (const [id, key] of item.cited().keyOf) {
       const groupKey = `${item.group}\u0000${key}`;
       let here = byKey.get(groupKey);
       if (here === undefined) byKey.set(groupKey, (here = new Map()));
@@ -240,7 +254,8 @@ function cellOf(cx: number, cy: number): number {
 /** T 字 1 つ: `item` の頂点（座標の鍵 `key`）が、`other` の辺の途中に乗る。同じ年に効くかは見ていない。 */
 type OnTJunction = (item: Item, key: string, other: Item) => void;
 
-function detectTJunctions(items: readonly Item[], found: OnTJunction): void {
+/** `near` を渡すと、その範囲に掛かる頂点と辺だけを調べる。 */
+function detectTJunctions(items: readonly Item[], found: OnTJunction, near?: SeamArea): void {
   const areas = items.filter((i) => i.group === 'area');
   const grid = new Map<number, Edge[]>();
   for (const item of areas) {
@@ -250,6 +265,7 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction): void {
         const a = item.store.byId.get(list[k]!)?.coordinate;
         const b = item.store.byId.get(list[(k + 1) % n]!)?.coordinate;
         if (a === undefined || b === undefined) continue;
+        if (near !== undefined && !near.edge(a, b)) continue;
         // 辺は短い側を通る（`liesMidEdge` と同じ）。経度は a の周へ寄せた b で範囲を取る。
         const bLon = anchorLonToRef(b.lon, a.lon);
         const edge: Edge = {
@@ -277,7 +293,10 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction): void {
     }
   }
   for (const item of areas) {
-    for (const id of item.ids) {
+    for (const id of near === undefined ? item.cited().ids : new Set(vertexLists(item.feature).flatMap((list) => list.filter((x) => {
+      const v = item.store.byId.get(x);
+      return v !== undefined && near.point(v.coordinate);
+    })))) {
       const v = item.store.byId.get(id);
       if (v === undefined) continue;
       const p = normalizeCoordinate(v.coordinate);
@@ -291,9 +310,16 @@ function detectTJunctions(items: readonly Item[], found: OnTJunction): void {
         const other = edge.item;
         if (other.feature.id === item.feature.id) continue;
         // 同じ id を引いている（共有頂点）・同じ位置に頂点がある（1 の担当）なら T 字ではない。
+        // 範囲を絞るときは、相手の引く頂点の表を作らずに済むよう、辺の端にあるか（＝相手がその位置に頂点を持つ）と辺に
+        // 乗るかを先に見る（どちらを先に見ても答えは同じ）。
+        if (near !== undefined) {
+          const at = v.coordinate;
+          if ((edge.a.lon === at.lon && edge.a.lat === at.lat) || (edge.b.lon === at.lon && edge.b.lat === at.lat)) continue;
+          if (!liesMidEdge(p, edge.a, edge.b)) continue;
+        }
         key ??= vertexCoordKey(p);
-        if (other.ids.has(id) || other.keys.has(key)) continue;
-        if (!liesMidEdge(p, edge.a, edge.b)) continue;
+        if (other.cited().ids.has(id) || other.cited().keys.has(key)) continue;
+        if (near === undefined && !liesMidEdge(p, edge.a, edge.b)) continue;
         found(item, key, other);
       }
     }
@@ -324,12 +350,14 @@ export function detectUnsharedSeams(
  * T 字の継ぎ目を、`times` の年ごと・頂点の位置ごとに区別した鍵の集まりで返す。記録の書き換えの前後を比べて、新しく
  * できた T 字を見つけるのに使う（前後で同じ `times` を渡す）。{@link detectUnsharedSeams} は地物の組ごとに最初の年の
  * 1 件へまとめるので、別の年や辺の別の所に同じ組の T 字が前からあると、増えた分が見えない。位置は頂点 id ではなく
- * 座標の鍵で区別するので、id の付け替えは新しい T 字に数えない。純粋。
+ * 座標の鍵で区別するので、id の付け替えは新しい T 字に数えない。`near` を渡すと、その範囲に掛かる頂点と辺だけを調べる
+ * （書き換えた所の近くにしか新しい T 字ができないとき。範囲の外の T 字は返らない）。純粋。
  */
 export function tJunctionKeys(
   histories: readonly FeatureHistory[],
   times: readonly TimePoint[],
   calendar: Calendar,
+  near?: SeamArea,
 ): ReadonlySet<string> {
   const keys = new Set<string>();
   if (times.length === 0) return keys;
@@ -338,6 +366,6 @@ export function tJunctionKeys(
     for (const slice of item.slices) {
       if (during.has(slice)) keys.add(JSON.stringify([slice, key, item.feature.id, other.feature.id]));
     }
-  });
+  }, near);
   return keys;
 }

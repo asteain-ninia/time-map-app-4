@@ -8,7 +8,8 @@
 // 「後ろの錨のどれかがその id を引いていれば、座標が同じでも使い回さない」に倒した（司令塔の判断）。
 // こうすれば、後ろの錨に関わる頂点は直す前（全部を新しい id にしていた形）と同じ扱いになり、
 // 使い回すのは後ろの錨に一度も出てこない頂点だけになる（さらに、体が量子化の目盛りの上にあるものだけ。
-// `isOnQuantizeGrid`）。
+// `isOnQuantizeGrid`）。分割・穴あけの確定は、作り直した id のうち、続く側の地物だけが引く（新しい持ち主が引かない）ものを
+// 元の id に戻す（`editing/apply-proposal.ts` の `keepOriginalVertexIds`。B368）。
 
 import type { AnchorSeries } from './anchor-series';
 import type { WorldCoordinate } from './coordinate';

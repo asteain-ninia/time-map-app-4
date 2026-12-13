@@ -2,6 +2,9 @@
 // 面情報を選んで削除したときは、共有している全部の面情報から消す（形はどれも変わらない）。片方からだけ消すと、もう片方の
 // 頂点が削除した側のまっすぐになった辺の途中に乗り（T 字）、後でその頂点を動かすと隙間ができた。一直線でない頂点の削除は
 // 今のまま（選んだ面情報からだけ消す。`consistency-binding.deleted-shared-vertex.test.tsx`）。
+//
+// B368 の段 S5（計画 §6 の問い 1 の (ア)）: 形が変わらないので、どの面情報にも歴史の錨を増やさず、頂点が一直線に乗る前の年・
+// 後の年の歴史の錨からも消す。角になっている年の記録には残す。
 
 import { describe, expect, it } from 'vitest';
 
@@ -12,9 +15,15 @@ import { detectUnsharedSeamInconsistencies } from '../domain/persistence/consist
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getVertex } from '../domain/vertex';
 import type { DomainRoot } from './consistency-binding';
-import { Y, VanishApp, calendar, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
+import { distinctAnchorTimes } from '../domain/persistence/consistency';
+import { buildForest } from '../domain/hierarchy/forest';
+import { detectTerminalOverlaps } from '../domain/spatial/overlap';
+import { extractTerminalShapes } from '../domain/spatial/terminals';
+import { Y, VanishApp, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
+import { PROPERTY_STRINGS } from './property/messages';
 import { APP_STRINGS } from './shell/strings';
+import { buildVertexDeletePlan, survivingDeleteLines } from './vertex-delete';
 
 /** その年の地物 `id` が引く頂点 id（居なければ null）。 */
 function citedAt(root: DomainRoot, id: string, year: number): string[] | null {
@@ -40,6 +49,25 @@ const seams = (root: DomainRoot): string[] =>
   detectUnsharedSeamInconsistencies(root.histories, calendar).map(
     (i) => `${i.featureIds.join(',')}@${i.atTime === undefined ? '' : String(i.atTime.year)}`,
   );
+
+/** 全部の年（錨の切れ目）の、面情報どうしの重なりの組。 */
+function overlaps(root: DomainRoot): string[] {
+  return distinctAnchorTimes(root.histories, calendar).flatMap((t) =>
+    detectTerminalOverlaps(extractTerminalShapes(buildForest(featuresAt(root, t)), verticesAt(root, t))).map(
+      (p) => `${[String(p.a), String(p.b)].sort().join('×')}@${String(t.year)}`,
+    ),
+  );
+}
+
+/** 消す前の確認の板に出る文（地物が残る削除だけ）。 */
+function noticeFor(root: DomainRoot, owner: string, year: number, ids: readonly string[]): readonly string[] {
+  const plan = buildVertexDeletePlan(
+    { getRoot: () => root, getTime: () => Y(year) },
+    { ownerFeatureId: asFeatureId(owner), vertexIds: new Set(ids.map(asVertexId)) },
+  );
+  if (plan?.kind !== 'survive') throw new Error('地物が残る削除だけ');
+  return survivingDeleteLines(root, plan, Y(year), calendar);
+}
 
 /** 名前だけを変えた記録（後の年の錨を作る）。 */
 function renamed(f: Feature, name: string): Feature {
@@ -68,18 +96,18 @@ describe('境の途中の一直線上の共有頂点を片方から削除する�
     ]),
   ]);
 
-  it('削除した年から、甲にも乙にも d が無い。形は変わらず、前の年は両方に残り、境は共有頂点でつながったまま', () => {
+  it('どの年の甲にも乙にも d が無く、どちらにも歴史の錨は増えない。形は変わらず、境は共有頂点でつながったまま', () => {
     expect(seams(base)).toEqual([]);
     const app = new VanishApp(base);
     expect(app.deleteVertices('H', 1500, ['d'])).toEqual({ status: 'committed', plan: 'survive' });
     const after = app.root;
 
-    for (const year of [1500, 2600, 3500]) {
+    for (const year of [1000, 1500, 2600, 3500]) {
       expect(citedAt(after, 'H', year), `甲 ${String(year)}`).not.toContain('d');
       expect(citedAt(after, 'D', year), `乙 ${String(year)}`).not.toContain('d');
     }
-    expect(citedAt(after, 'H', 1000)).toContain('d');
-    expect(citedAt(after, 'D', 1000)).toContain('d');
+    expect(starts(after, 'H')).toEqual(['0', '3000']);
+    expect(starts(after, 'D')).toEqual(['0', '2500']);
     for (const year of [1000, 1500, 2600, 3500]) {
       expect(cornersAt(after, 'H', year)).toBe(cornersAt(base, 'H', year));
       expect(cornersAt(after, 'D', year)).toBe(cornersAt(base, 'D', year));
@@ -87,6 +115,12 @@ describe('境の途中の一直線上の共有頂点を片方から削除する�
     expect(seams(after)).toEqual([]);
     expect(issues(after)).toEqual([]);
     expect(issues(reopen(after))).toEqual([]);
+    // 確定は、見ている年の歴史の錨を作らなくても 1 手として積まれ、書き換えた甲・乙の両方を触ったものに数える。
+    expect([...app.lastTouched()].map(String).sort()).toEqual(['D', 'H']);
+    expect(noticeFor(base, 'H', 1500, ['d'])).toEqual([
+      PROPERTY_STRINGS.vertexDeleteLineShapeKept,
+      PROPERTY_STRINGS.vertexDeleteLineReleased(1),
+    ]);
 
     // 取り消し 1 回で全部戻り、やり直すとまた両方から消える。
     app.undo();
@@ -221,5 +255,232 @@ describe('境の途中の一直線上の共有頂点を片方から削除する�
     expect(app.deleteVertices('H', 1500, ['h0', 'q', 'd', 'p', 'h3'])).toEqual({ status: 'committed', plan: 'delete-feature' });
     expect(citedAt(app.root, 'H', 1500)).toBeNull();
     expect(citedAt(app.root, 'D1', 1500)).toContain('d');
+  });
+});
+
+describe('境の途中の一直線上の共有頂点の削除は、歴史の錨を増やさない（B368 の段 S5）', () => {
+  it('前の年に 3 つの面情報が集まる点だったときは、その年の記録に残す。錨を増やさずには消せないので、見ている年から先だけ消す', () => {
+    // 乙の所は 0〜1000 年に d を通る線で上下 2 つ（D1・D2）に分かれ、1000 年から 1 つの乙になる。甲は 0 年の錨 1 本だけ。
+    const root = project([
+      hist('H', [{ year: 0, features: [H], vertices: V }]),
+      hist('D1', [{ year: 0, end: 1000, features: [leafOf('D1', ['q', 'd1', 'e', 'd'])], vertices: V }]),
+      hist('D2', [{ year: 0, end: 1000, features: [leafOf('D2', ['d', 'e', 'd2', 'p'])], vertices: V }]),
+      hist('D', [{ year: 1000, features: [D], vertices: V }]),
+    ]);
+    expect(noticeFor(root, 'H', 1500, ['d'])).toEqual([
+      PROPERTY_STRINGS.vertexDeleteLineShapeKept,
+      PROPERTY_STRINGS.vertexDeleteLineBlocked(1),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['d']).status).toBe('committed');
+    expect(citedAt(app.root, 'H', 500)).toContain('d');
+    expect(citedAt(app.root, 'H', 1200)).toContain('d');
+    expect(citedAt(app.root, 'D', 1200)).toContain('d');
+    expect(citedAt(app.root, 'H', 1500)).not.toContain('d');
+    expect(citedAt(app.root, 'D', 1500)).not.toContain('d');
+    expect(starts(app.root, 'H')).toEqual(['0', '1500']);
+    expect(starts(app.root, 'D')).toEqual(['1000', '1500']);
+    expect(seams(app.root)).toEqual([]);
+    expect(issues(app.root)).toEqual([]);
+  });
+
+  it('記録の途中の年に別の面情報がその点を引き始めても、片方だけに残らない（B324 の共有頂点の削除の残りの例）', () => {
+    // 甲は 2000 年に終わり、同じ形の丙に替わる。乙は 1500〜2500 年に存在しない。
+    const root = project([
+      hist('H', [{ year: 0, end: 2000, features: [H], vertices: V }]),
+      hist('C', [{ year: 2000, features: [leafOf('C', ['h0', 'q', 'd', 'p', 'h3'])], vertices: V }]),
+      hist('D', [
+        { year: 0, end: 1500, features: [D], vertices: V },
+        { year: 2500, features: [D], vertices: V },
+      ]),
+    ]);
+    expect(seams(root)).toEqual([]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('D', 1000, ['d']).status).toBe('committed');
+    expect(citedAt(app.root, 'H', 1000)).not.toContain('d');
+    expect(citedAt(app.root, 'D', 1000)).not.toContain('d');
+    expect(citedAt(app.root, 'C', 2600)?.includes('d')).toBe(citedAt(app.root, 'D', 2600)?.includes('d'));
+    expect(seams(app.root)).toEqual([]);
+    expect(starts(app.root, 'D')).toEqual(['0-1500', '2500']);
+  });
+
+  it('角と一緒に選んで削除すると、角は見ている年の歴史の錨で選んだ面情報から消え、一直線の頂点は隣に錨を増やさずに全部の年から消える', () => {
+    const root = project([
+      hist('H', [{ year: 0, features: [H], vertices: V }]),
+      hist('D', [{ year: 0, features: [D], vertices: V }]),
+    ]);
+    expect(noticeFor(root, 'H', 1500, ['d', 'h0'])).toEqual([
+      PROPERTY_STRINGS.vertexDeleteLineSurvives,
+      PROPERTY_STRINGS.vertexDeleteLineReleased(1),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['d', 'h0']).status).toBe('committed');
+    expect(starts(app.root, 'H')).toEqual(['0', '1500']);
+    expect(starts(app.root, 'D')).toEqual(['0']);
+    expect(citedAt(app.root, 'H', 1000)).toEqual(['h0', 'q', 'p', 'h3']);
+    expect(citedAt(app.root, 'H', 1500)).toEqual(['q', 'p', 'h3']);
+    expect(citedAt(app.root, 'D', 1000)).toEqual(['q', 'd1', 'd2', 'p']);
+    expect(seams(app.root)).toEqual([]);
+    expect(issues(app.root)).toEqual([]);
+    app.undo();
+    expect(app.root).toBe(root);
+  });
+
+  it('角だけの削除は今までどおり: 見ている年の歴史の錨で、選んだ面情報からだけ消す', () => {
+    const root = project([hist('H', [{ year: 0, features: [H], vertices: V }]), hist('D', [{ year: 0, features: [D], vertices: V }])]);
+    expect(noticeFor(root, 'H', 1500, ['h0'])).toEqual([PROPERTY_STRINGS.vertexDeleteLineSurvives]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['h0']).status).toBe('committed');
+    expect(starts(app.root, 'H')).toEqual(['0', '1500']);
+    expect(citedAt(app.root, 'H', 1000)).toEqual(['h0', 'q', 'd', 'p', 'h3']);
+  });
+
+  it('隣と共有していない、辺の途中の一直線上の頂点も、歴史の錨を増やさずに全部の年から消える（段 S7）', () => {
+    const W = verts([['h0', 0, 0], ['x', 5, 0], ['q', 10, 0], ['p', 10, 10], ['h3', 0, 10]]);
+    const alone = leafOf('H', ['h0', 'x', 'q', 'p', 'h3']);
+    const root = project([
+      hist('H', [
+        { year: 0, features: [alone], vertices: W },
+        { year: 3000, features: [renamed(alone, '後の甲')], vertices: W },
+      ]),
+    ]);
+    expect(noticeFor(root, 'H', 1500, ['x'])).toEqual([
+      PROPERTY_STRINGS.vertexDeleteLineShapeKept,
+      PROPERTY_STRINGS.vertexDeleteLineReleased(1),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['x']).status).toBe('committed');
+    expect(starts(app.root, 'H')).toEqual(['0', '3000']);
+    for (const year of [500, 1500, 3500]) expect(citedAt(app.root, 'H', year)).toEqual(['h0', 'q', 'p', 'h3']);
+    expect(issues(reopen(app.root))).toEqual([]);
+    app.undo();
+    expect(app.root).toBe(root);
+  });
+
+  it('今は隣と共有していない頂点でも、前の年に別の面情報の角だったなら、その年の記録に残し、選んだ面情報に見ている年の錨を立てる（段 S7）', () => {
+    const root = project([
+      hist('H', [{ year: 0, features: [H], vertices: V }]),
+      hist('D1', [{ year: 0, end: 1000, features: [leafOf('D1', ['q', 'd1', 'e', 'd'])], vertices: V }]),
+      hist('D2', [{ year: 0, end: 1000, features: [leafOf('D2', ['d', 'e', 'd2', 'p'])], vertices: V }]),
+    ]);
+    expect(noticeFor(root, 'H', 1500, ['d'])).toEqual([
+      PROPERTY_STRINGS.vertexDeleteLineShapeKept,
+      PROPERTY_STRINGS.vertexDeleteLineBlocked(1),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['d']).status).toBe('committed');
+    expect(starts(app.root, 'H')).toEqual(['0', '1500']);
+    expect(citedAt(app.root, 'H', 500)).toContain('d');
+    expect(citedAt(app.root, 'H', 1500)).not.toContain('d');
+    expect(seams(app.root)).toEqual([]);
+  });
+
+  // 斜めの境。目盛りに丸めた途中の頂点 m は辺の線からわずかに外れる。
+  const S = verts([
+    ['k0', 0, 0], ['a', 10, 0], ['m', 10.8571429, 2], ['b', 13, 7], ['k3', 0, 7], ['n1', 20, 0], ['n2', 20, 7],
+    ['wa', 10, 0], ['wm', 10.8571429, 2], ['wb', 13, 7],
+  ]);
+  const K = leafOf('K', ['k0', 'a', 'm', 'b', 'k3']);
+
+  it('斜めの境の途中の頂点も、歴史の錨を増やさずに両方の全部の年から消え、どの年も重ならない', () => {
+    const root = project([
+      hist('K', [{ year: 0, features: [K], vertices: S }]),
+      hist('N', [{ year: 0, features: [leafOf('N', ['a', 'n1', 'n2', 'b', 'm'])], vertices: S }]),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('K', 1500, ['m']).status).toBe('committed');
+    expect(starts(app.root, 'K')).toEqual(['0']);
+    expect(starts(app.root, 'N')).toEqual(['0']);
+    expect(citedAt(app.root, 'N', 500)).not.toContain('m');
+    expect(overlaps(app.root)).toEqual([]);
+    expect(seams(app.root)).toEqual([]);
+    expect(issues(reopen(app.root))).toEqual([]);
+  });
+
+  it('斜めの境を、前の年に別の id の頂点で持つ隣が居るときは、前の年の記録に残す（重なり・T 字を作らない）', () => {
+    const root = project([
+      hist('K', [{ year: 0, features: [K], vertices: S }]),
+      hist('W', [{ year: 0, end: 1000, features: [leafOf('W', ['wa', 'n1', 'n2', 'wb', 'wm'])], vertices: S }]),
+      hist('N', [{ year: 1000, features: [leafOf('N', ['a', 'n1', 'n2', 'b', 'm'])], vertices: S }]),
+    ]);
+    const before = seams(root);
+    expect(overlaps(root)).toEqual([]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('K', 1500, ['m']).status).toBe('committed');
+    expect(citedAt(app.root, 'K', 500)).toContain('m');
+    expect(citedAt(app.root, 'K', 1500)).not.toContain('m');
+    expect(citedAt(app.root, 'N', 1500)).not.toContain('m');
+    expect(overlaps(app.root)).toEqual([]);
+    expect(seams(app.root)).toEqual(before);
+    expect(issues(reopen(app.root))).toEqual(issues(root));
+  });
+
+  it('経度 ±180 の上の境と、±180 をまたぐ境の途中の頂点も、歴史の錨を増やさずに消える', () => {
+    const W = verts([
+      ['l0', 170, 0], ['q', -180, 0], ['d', -180, 5], ['p', -180, 10], ['l3', 170, 10], ['r1', -170, 0], ['r2', -170, 10],
+      ['t0', 170, 20], ['x', -180, 10],
+    ]);
+    const L = leafOf('L', ['l0', 'q', 'd', 'p', 'l3']);
+    const R = leafOf('R', ['q', 'r1', 'r2', 'p', 'd']);
+    const onSeam = project([hist('L', [{ year: 0, features: [L], vertices: W }]), hist('R', [{ year: 0, features: [R], vertices: W }])]);
+    const app = new VanishApp(onSeam);
+    expect(app.deleteVertices('R', 1500, ['d']).status).toBe('committed');
+    expect([starts(app.root, 'L'), starts(app.root, 'R')]).toEqual([['0'], ['0']]);
+    expect(citedAt(app.root, 'L', 500)).toEqual(['l0', 'q', 'p', 'l3']);
+    expect(overlaps(app.root)).toEqual([]);
+    expect(seams(app.root)).toEqual([]);
+
+    // 下の面と上の面が、170 から -170 への横の辺を共有し、途中の x が -180 の上にある。
+    const low = leafOf('L', ['l0', 'r1', 'r2', 'x', 'l3']);
+    const high = leafOf('U', ['l3', 'x', 'r2', 't0']);
+    const across = new VanishApp(
+      project([hist('L', [{ year: 0, features: [low], vertices: W }]), hist('U', [{ year: 0, features: [high], vertices: W }])]),
+    );
+    expect(across.deleteVertices('U', 1500, ['x']).status).toBe('committed');
+    expect([starts(across.root, 'L'), starts(across.root, 'U')]).toEqual([['0'], ['0']]);
+    expect(citedAt(across.root, 'L', 500)).toEqual(['l0', 'r1', 'r2', 'l3']);
+    expect(overlaps(across.root)).toEqual([]);
+    expect(seams(across.root)).toEqual([]);
+  });
+
+  it('直轄領と下位領域の境の途中の頂点も、どちらにも上位領域にも歴史の錨を増やさずに消える', () => {
+    const root = project([
+      hist('P', [{ year: 0, features: [aggOf('P', ['H', 'D'])], vertices: [] }]),
+      hist('H', [{ year: 0, features: [leafOf('H', ['h0', 'q', 'd', 'p', 'h3'], { parent: 'P' })], vertices: V }]),
+      hist('D', [{ year: 0, features: [leafOf('D', ['q', 'd1', 'd2', 'p', 'd'], { parent: 'P', directDomain: true })], vertices: V }]),
+    ]);
+    expect(issues(root)).toEqual([]);
+    for (const owner of ['H', 'D']) {
+      const app = new VanishApp(root);
+      expect(app.deleteVertices(owner, 1500, ['d']).status).toBe('committed');
+      for (const id of ['P', 'H', 'D']) expect(starts(app.root, id)).toEqual(['0']);
+      expect(citedAt(app.root, 'H', 500)).not.toContain('d');
+      expect(citedAt(app.root, 'D', 500)).not.toContain('d');
+      expect(seams(app.root)).toEqual([]);
+      expect(issues(app.root)).toEqual([]);
+    }
+  });
+
+  it('上位領域が存在しない年に削除しても、直轄領の記録からも消え、上位領域が戻る年に境が共有頂点でつながったまま', () => {
+    // P は 1000〜2000 年に存在しないので、直轄領 D もその間は存在しない。その間だけ N が同じ場所に居る。
+    const root = project([
+      hist('P', [
+        { year: 0, end: 1000, features: [aggOf('P', ['H', 'D'])], vertices: [] },
+        { year: 2000, features: [aggOf('P', ['H', 'D'])], vertices: [] },
+      ]),
+      hist('H', [{ year: 0, features: [leafOf('H', ['h0', 'q', 'd', 'p', 'h3'], { parent: 'P' })], vertices: V }]),
+      hist('D', [{ year: 0, features: [leafOf('D', ['q', 'd1', 'd2', 'p', 'd'], { parent: 'P', directDomain: true })], vertices: V }]),
+      hist('N', [{ year: 1000, end: 2000, features: [leafOf('N', ['q', 'd1', 'd2', 'p', 'd'])], vertices: V }]),
+    ]);
+    expect(citedAt(root, 'D', 1500)).toBeNull();
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['d']).status).toBe('committed');
+    for (const [id, year] of [['H', 500], ['D', 500], ['H', 1500], ['N', 1500], ['H', 2500], ['D', 2500]] as const) {
+      expect(citedAt(app.root, id, year), `${id} ${String(year)}`).not.toContain('d');
+    }
+    expect(starts(app.root, 'H')).toEqual(['0']);
+    expect(starts(app.root, 'D')).toEqual(['0']);
+    expect(seams(app.root)).toEqual([]);
+    expect(issues(app.root)).toEqual(issues(root));
   });
 });

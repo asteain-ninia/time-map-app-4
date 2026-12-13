@@ -18,6 +18,7 @@ import {
   CONFLICT_KIND,
   PROCESS_STATUS,
   REJECTION_KIND,
+  untrimmableConflictOf,
   createEditProposal,
   startProcess,
   applyResolutions,
@@ -502,6 +503,15 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(result.kind).toBe(REJECTION_KIND.ConstraintViolation);
     expect(log.calls).not.toContain('makeCommand');
+    // どの組の、どちらを削れなかったかを添える（画面が名前で言う。B130）。
+    expect(untrimmableConflictOf(result)).toEqual({ kind: 'untrimmable-conflict', conflict: c, adjustFeatureId: FB });
+  });
+
+  it('ほかの理由の断りには、削れなかった組を添えない（B130）', () => {
+    const ports = makePorts({ calls: [] }, { checkConstraints: () => [{ kind: 'self-intersection' }] });
+    const result = startProcess(EMPTY_STATE, proposalFor(FA, 'a'), ports);
+    if (result.status !== PROCESS_STATUS.Rejected) throw new Error('断られるはず');
+    expect(untrimmableConflictOf(result)).toBeUndefined();
   });
 });
 

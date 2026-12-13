@@ -1675,6 +1675,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
     renderChildPanel(timePointYear(1500));
     expect(screen.getByTestId('edit-time-badge')).toHaveAttribute('data-plan', 'newAnchor');
     expect(screen.getByTestId('edit-time-badge-note')).toHaveTextContent('ファイルが');
+    expect(screen.getByTestId('edit-time-badge-note')).toHaveTextContent('KB');
   });
 
   it('存続期間のエディタを出す（下位領域も自分の歴史の錨を直せる）', () => {

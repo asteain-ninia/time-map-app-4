@@ -180,8 +180,9 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
       // 実データの地物を 1 つ選び、その頂点の画面座標を読む。
       await page.getByTestId('sidebar-tab-list').click();
       await page.getByTestId('list-mode-current').click();
-      await page.getByTestId('unified-list-filter').fill('バアカ');
-      const row = page.locator('[data-testid^="feature-list-item-"]').first();
+      const featureName = 'バアカ'; // 実データの地物の名前（画面の文言ではない）
+      await page.getByTestId('unified-list-filter').fill(featureName);
+      const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: featureName }).first();
       const found = (await row.count()) > 0;
       if (!found) {
         rec('[観察] 「バアカ」が一覧に出なかったので、密度の観察は飛ばす');

@@ -1,11 +1,11 @@
-// B368 の S0: 境を 1 本に保つために、ほかの面情報へ形を変えずに頂点を入れる・付け替える・落とす経路の、今の動き。
+// B368 の S0: 境を 1 本に保つために、ほかの面情報へ形を変えずに頂点を入れる・付け替える・落とす経路の、確定の後の形。
 // 計画 `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §1.2 の経路ごとに、確定の後の「ほかの面情報の歴史の錨の
 // 始まりの並び」と「共有頂点でつながっていない境の行」（`detectUnsharedSeamInconsistencies`）を固定する。
 //
-// 経路 1・2（分割・穴あけの切り口）は S2 で部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せたので、
-// 「増えない」の期待を持つ。**ほかの経路で固定するのは今の作り（ほかの面情報に歴史の錨が 1 本増える）**で、所有者の
-// 答え（2026-12-11: 増やさない）とは違う。S3 以降の段で経路を部品へ寄せるたびに、その経路の題の期待を「増えない」へ
-// 書き換える。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
+// どの経路も部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せてあり、題に「S6 で寄せた」などと書く（経路 1・2 は S2、
+// 4・7 は S3、6 は S4、8 は S5、3・5 は S6、9 は S7）。所有者の答え（2026-12-11: 歴史の錨を増やさない）のとおり「増えない」を
+// 期待し、部品が断る形（前の年に重なり・T 字ができる）だけが、見ている年に錨を立てる。経路 10（合体の付け替え）は問 2 の段
+// Q2-9 で寄せる。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
 //
 // 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsFor`）を通す。
 //
@@ -44,9 +44,10 @@ import {
 } from '../domain/persistence/index';
 import { detectTerminalOverlaps } from '../domain/spatial/overlap';
 import { extractTerminalShapes } from '../domain/spatial/terminals';
+import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
-import { timePointYear } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { createVertexReuseCheck } from '../domain/vertex-reuse';
 import {
@@ -54,14 +55,18 @@ import {
   createLiveDrillBinding,
   createLiveKnifeBinding,
   createLiveShapeEditBinding,
+  createVertexDeleteBinding,
   type DomainRoot,
 } from './consistency-binding';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { buildVertexDeletePlan } from './vertex-delete';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
-const Y = timePointYear;
+/** 操作の時点: 年（数）か、月日つきの時点。 */
+type When = number | TimePoint;
+const Y = (when: When): TimePoint => (typeof when === 'number' ? timePointYear(when) : when);
 const c = createCoordinate;
 
 interface Face {
@@ -156,13 +161,13 @@ class Session {
     if (res.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${JSON.stringify(res).slice(0, 300)}`);
     this.root = res.state;
   }
-  private leafAt(year: number, id: string): LeafFeature {
+  private leafAt(year: When, id: string): LeafFeature {
     const f = featuresAt(this.root, Y(year)).find((x) => x.id === asFeatureId(id));
-    if (f?.kind !== 'leaf') throw new Error(`${id} は ${String(year)} 年に面情報として居ない`);
+    if (f?.kind !== 'leaf') throw new Error(`${id} は ${JSON.stringify(year)} に面情報として居ない`);
     return f;
   }
   /** 刃物: `year` 年に `owner` を `line` で分ける（最初の片を継ぐ）。 */
-  split(year: number, owner: string, line: readonly WorldCoordinate[]): void {
+  split(year: When, owner: string, line: readonly WorldCoordinate[]): void {
     const t = Y(year);
     const target = this.leafAt(year, owner);
     const result = executeSplit(target, verticesAt(this.root, t), createOpenKnifeLine([...line]));
@@ -183,7 +188,7 @@ class Session {
     this.commit(createLiveKnifeBinding(this.access), toEditProposal(proposal, t), preferMade);
   }
   /** 穴あけ: `year` 年に `owner` へ範囲 `region` の穴をあける。 */
-  drill(year: number, owner: string, region: readonly WorldCoordinate[]): void {
+  drill(year: When, owner: string, region: readonly WorldCoordinate[]): void {
     const t = Y(year);
     const drilled = drillRegion({
       target: this.leafAt(year, owner),
@@ -202,7 +207,7 @@ class Session {
     this.commit(createLiveDrillBinding(this.access), toDrillEditProposal(drilled.proposal, drilled.anchorTime), preferMade);
   }
   /** 面情報を描き足す。競合解決のダイアログが出たら `priority` を優先する。 */
-  add(year: number, added: Face, priority?: string): void {
+  add(year: When, added: Face, priority?: string): void {
     const proposal = createEditProposal(added.feature.id, Y(year), {
       feature: added.feature,
       vertices: added.vertices,
@@ -215,7 +220,7 @@ class Session {
     );
   }
   /** 「頂点」の道具: `year` 年に `owner` の辺 start–end の途中へ頂点を足す（辺の上から動かさない）。 */
-  addVertexOnEdge(year: number, owner: string, start: string, end: string, at: WorldCoordinate): string {
+  addVertexOnEdge(year: When, owner: string, start: string, end: string, at: WorldCoordinate): string {
     const target = this.leafAt(year, owner);
     const ring = target.shape.rings[0]!;
     const i = ring.vertexIds.findIndex((id, k) => {
@@ -236,6 +241,48 @@ class Session {
     );
     return String(added.id);
   }
+  /** 「頂点」の道具: `year` 年に `owner` の頂点 `dragged` を、別の地物の頂点 `target` へ吸着する。 */
+  snap(year: When, owner: string, dragged: string, target: string): void {
+    const at = getVertex(verticesAt(this.root, Y(year)), asVertexId(target));
+    if (at === undefined) throw new Error('吸着先が無い');
+    this.commit(
+      createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
+      createEditProposal(asFeatureId(owner), Y(year), {
+        feature: this.leafAt(year, owner),
+        vertices: [createVertex(asVertexId(dragged), at.coordinate)],
+        sharePair: { dragged: asVertexId(dragged), target: asVertexId(target) },
+      }),
+      preferMade,
+    );
+  }
+  /** 「頂点」の道具: `year` 年に `owner` の頂点 `vertex` を `to` へ動かす。競合解決のダイアログが出たら `prefer` で選ぶ。 */
+  move(year: When, owner: string, vertex: string, to: WorldCoordinate, prefer = preferMade): void {
+    this.commit(
+      createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
+      createEditProposal(asFeatureId(owner), Y(year), {
+        feature: this.leafAt(year, owner),
+        vertices: [createVertex(asVertexId(vertex), to)],
+      }),
+      prefer,
+    );
+  }
+  /** 「頂点」の道具: `year` 年に `owner` の頂点を 1 つ動かす。 */
+  moveVertex(year: number, owner: string, vertex: string, to: WorldCoordinate): void {
+    const target = this.leafAt(year, owner);
+    this.commit(
+      createLiveShapeEditBinding(this.access, UI_COMMAND_LABEL.VertexMove),
+      createEditProposal(target.id, Y(year), { feature: target, vertices: [createVertex(asVertexId(vertex), to)] }),
+    );
+  }
+  /** 頂点の削除: `year` 年に `owner` の頂点を 1 つ削除する。 */
+  deleteVertex(year: number, owner: string, vertex: string): void {
+    const plan = buildVertexDeletePlan(
+      { getRoot: () => this.root, getTime: () => Y(year) },
+      { ownerFeatureId: asFeatureId(owner), vertexIds: new Set([asVertexId(vertex)]) },
+    );
+    if (plan === null || plan.kind === 'refused') throw new Error(`削除できない: ${JSON.stringify(plan)}`);
+    this.commit(createVertexDeleteBinding(this.access), createEditProposal(plan.featureId, Y(year), plan.snapshot));
+  }
   /** 地物 `id` の歴史の錨の始まりの年。 */
   starts(id: string): number[] {
     const h = this.root.histories.find((x) => x.featureId === asFeatureId(id));
@@ -243,7 +290,7 @@ class Session {
     return h.series.entries.map((e) => (e.start as { year: number }).year);
   }
   /** その年に地物 `id` が (lon, lat) に引く頂点の id。 */
-  idAt(year: number, id: string, lon: number, lat: number): string | undefined {
+  idAt(year: When, id: string, lon: number, lat: number): string | undefined {
     const f = featuresAt(this.root, Y(year)).find((x) => x.id === asFeatureId(id));
     if (f?.kind !== 'leaf') return undefined;
     const store = verticesAt(this.root, Y(year));
@@ -606,9 +653,9 @@ describe('B368 S2 — S2 の審査の材料: 前の年に重なり・前の版�
   });
 });
 
-describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本増える（S3 以降で「増えない」に書き換える）', () => {
+describe('B368 — 経路 3〜9: ほかの面情報に歴史の錨は増えない', () => {
 
-  it('経路 3 角の付け替え: 共有する角 (20,0) が 3000 年に動く記録があると、2000 年に角を重ねた穴あけで、隣 H の錨は [0, 3000] → [0, 2000, 3000]', () => {
+  it('経路 3 角の付け替え（S6 で寄せた）: 共有する角 (20,0) が 3000 年に動く記録があっても、2000 年に角を重ねた穴あけで、隣 H の錨は [0, 3000] のまま。1000 年の H と T も新しい頂点を引き、3000 年からは元の頂点のまま', () => {
     const moved = (id: string, w: number, e: number, name = id): Face => {
       const f = box(id, w, e, 0, 20, undefined, name);
       const vertices = f.vertices.map((v) => (v.id === asVertexId('g20_0') ? createVertex(v.id, c(20, -2)) : v));
@@ -619,10 +666,13 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
       history([[0, box('H', 20, 40, 0, 20)], [3000, moved('H', 20, 40)]]),
     ]);
     s.drill(2000, 'T', [c(20, 0), c(14, 8), c(10, 2)]);
-    expect(s.starts('H')).toEqual([0, 2000, 3000]);
-    // あけた年は、元の角 g20_0 を新しい頂点に付け替える（後の年に動く角は使い回さない）。
-    expect(s.idAt(2000, 'H', 20, 0)).not.toBe('g20_0');
-    expect(s.idAt(1000, 'H', 20, 0)).toBe('g20_0');
+    expect(s.starts('H')).toEqual([0, 3000]);
+    // 元の角 g20_0 を新しい頂点に付け替える（後の年に動く角は、あけた地物に使い回さない）。前の年も同じ頂点になる。
+    const corner = s.idAt(2000, 'H', 20, 0);
+    expect(corner).not.toBe('g20_0');
+    expect(s.idAt(1000, 'H', 20, 0)).toBe(corner);
+    expect(s.idAt(1000, 'T', 20, 0)).toBe(corner);
+    expect(s.idAt(3000, 'H', 20, -2)).toBe('g20_0');
     // 角が動く 3000 年からは、新しい頂点を引く地物と、元の頂点を引く H の間に T 字が残る（現状.md の「後の年に動く外周の角」）。
     expect(s.seams()).toEqual(['t-junction:H,d-7@3000', 't-junction:H,T@3000']);
   });
@@ -638,7 +688,7 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.seams()).toEqual([]);
   });
 
-  it('経路 5 競合解決の付け替え: 削った A の角 d が D の角 e に揃うと、d を引く C の錨は [0] → [0, 2000]', () => {
+  it('経路 5 競合解決の付け替え（S6 で寄せた）: 削った A の角 d が D の角 e に揃うと、d を引く C は 0 年の錨から e を引き、錨は [0] のまま', () => {
     // `consistency-binding.weld-follow.test.tsx` の材料。A と C は角 d を共有し、D は同じ座標に別の頂点 e を持つ。
     const A = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
     const C = face('C', [['a1', 10, 0], ['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
@@ -647,17 +697,15 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     const s = new Session([history([[0, A]]), history([[0, C]]), history([[0, D]])]);
     const before = s.seams();
     s.add(2000, B, 'B');
-    expect(s.starts('C')).toEqual([0, 2000]);
-    expect(s.idAt(2000, 'C', 10, 10)).toBe('e');
-    expect(s.idAt(1000, 'C', 10, 10)).toBe('d');
-    // 材料の 0 年からの「同じ座標の別の頂点」（d と e）は、付け替えの前の年に残る。
+    expect(s.starts('C')).toEqual([0]);
+    for (const year of [1000, 2000]) expect(s.idAt(year, 'C', 10, 10), `${String(year)} 年`).toBe('e');
+    expect(s.idAt(1000, 'A', 10, 10)).toBe('e');
+    // 材料の 0 年からの「同じ座標の別の頂点」（d と e）は、前の年も付け替わるので無くなる。
     expect(before).toEqual(['same-coordinate-different-vertex:A,D@0', 'same-coordinate-different-vertex:C,D@0']);
-    expect(s.seams()).toEqual(['same-coordinate-different-vertex:A,D@0', 'same-coordinate-different-vertex:C,D@0']);
+    expect(s.seams()).toEqual([]);
   });
 
-  it('経路 6 直轄領から落とす: C1 が 1500 年で終わり、削りが 1500 年で止まると、直轄領の錨は [1000] → [1000, 1500]（上位領域の錨は C1 を終わらせた時点で割れている）', () => {
-    // `consistency-binding.b39-settle.test.tsx` の「B324 の C-2」の材料。落とす処理（`direct-domain-released.ts` の
-    // `dropFrom`）が、削った 1000〜1500 年からだけ頂点を落とすために直轄領の錨を割る。
+  it('経路 6 直轄領から落とす: 1500 年から C2 が使う角は直轄領に残し、直轄領の錨は [1000] のまま', () => {
     const s = new Session([history([[1000, box('P', 0, 40, 0, 40)]])]);
     s.add(1000, box('C1', 5, 15, 5, 15, 'P'));
     const c1 = s.root.histories.find((h) => h.featureId === asFeatureId('C1'))!;
@@ -673,11 +721,71 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.starts(dd)).toEqual([1000]);
     expect(s.starts('P')).toEqual([1000, 1500]);
     s.add(1000, face('C2', [['c20', 10, 5], ['c21', 20, 5], ['c22', 20, 15], ['c23', 10, 15]], 'P'), 'C1');
-    expect(s.starts(dd)).toEqual([1000, 1500]);
+    expect(s.starts(dd)).toEqual([1000]);
     expect(s.starts('P')).toEqual([1000, 1500]);
-    // 削った 1000 年は直轄領が (10,5) を引かず、削りの止まった 1500 年からは元の形の C2 と同じ頂点を引く。
-    expect(s.idAt(1000, dd, 10, 5)).toBeUndefined();
-    expect(s.idAt(1600, dd, 10, 5)).toBe(s.idAt(1600, 'C2', 10, 5));
+    for (const lat of [5, 15]) {
+      expect(s.idAt(1000, dd, 10, lat)).toBeDefined();
+      expect(s.idAt(1000, dd, 10, lat)).toBe(s.idAt(1000, 'C1', 10, lat));
+      expect(s.idAt(1600, dd, 10, lat)).toBe(s.idAt(1600, 'C2', 10, lat));
+    }
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+    // 終わった C1 の元の角が残る、既知の継ぎ目だけ。
+    expect(s.seams()).toEqual([`t-junction:${['C2', dd].sort().join(',')}@1500`]);
+  });
+
+  for (const [how, later] of [
+    ['角を動かした', box('P', 0, 50, 0, 40)],
+    ['改名した', box('P', 0, 40, 0, 40, undefined, '改名後の P')],
+  ] as const) {
+    it(`経路 6 上位領域が 500 年に${how}歴史の錨を持つ: 直轄領の 500 年の錨に残る角は、優先した C1 にも入り、500 年に新しい T 字ができない`, () => {
+      // S4 の審査の探針 D・D3・D4。削りは C1 の終わる 800 年で止まり、800 年からは元の形の C2 がその角を引く。
+      const s = new Session([history([[0, box('P', 0, 40, 0, 40)], [500, later]])]);
+      s.add(100, box('C1', 5, 15, 5, 15, 'P'));
+      const c1 = s.root.histories.find((h) => h.featureId === asFeatureId('C1'))!;
+      const ended = editFeatureInterval(
+        s.root.histories,
+        asFeatureId('C1'),
+        (series) => endRunAt(series, asFeatureId('C1'), c1.series.entries[0]!.anchor.id, Y(800), calendar),
+        calendar,
+      );
+      if (!ended.ok) throw new Error('終わらせられない');
+      s.root = { ...s.root, histories: ended.histories };
+      const dd = s.directDomain();
+      const was = s.starts(dd);
+      s.add(100, face('C2', [['c20', 10, 5], ['c21', 20, 5], ['c22', 20, 15], ['c23', 10, 15]], 'P'), 'C1');
+      expect(s.starts(dd)).toEqual(was);
+      for (const lat of [5, 15]) {
+        for (const year of [100, 600]) expect(s.idAt(year, 'C1', 10, lat), `${String(year)} 年`).toBe(s.idAt(year, dd, 10, lat));
+        expect(s.idAt(900, dd, 10, lat)).toBe(s.idAt(900, 'C2', 10, lat));
+      }
+      expect(s.overlaps()).toEqual([]);
+      expect(s.reloadIssues()).toEqual([]);
+      // 終わった C1 の元の角が残る、既知の継ぎ目だけ。
+      expect(s.seams()).toEqual([`t-junction:${['C2', dd].sort().join(',')}@800`]);
+    });
+  }
+
+  it('経路 6 直轄領が上位領域の錨に載る: 1000 年の削りで不要になった頂点を、0 年と 2000 年の両方の錨から落とす', () => {
+    const D = face('D', [['a', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10], ['m', 10, 5]], 'P');
+    const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 10, 10], ['k3', 0, 10]], 'P');
+    const X = face('X', [['x0', 8, 4], ['m', 10, 5], ['x2', 8, 6]]);
+    const parent = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, [D.feature.id, K.feature.id]);
+    const dd = { ...D.feature, directDomain: true as const };
+    const parentHistory: FeatureHistory = {
+      featureId: parent.id,
+      series: { entries: [0, 2000].map((year) => createAnchorEntry(
+        createAnchor(asAnchorId(`anc-P-${String(year)}`), { features: [parent, dd], vertices: createVertexStore(D.vertices) }),
+        Y(year), year === 0 ? Y(2000) : null,
+      )) },
+    };
+    const s = new Session([parentHistory, history([[0, K]])]);
+    const before = { ...s.root, histories: [...s.root.histories, history([[1000, X]])] };
+    s.root = dropReleasedDirectDomainVertices(before, s.root, X.feature.id, K.feature.id, Y(1000), calendar);
+    expect(s.starts('P')).toEqual([0, 2000]);
+    for (const year of [0, 1000, 2000]) expect(s.idAt(year, 'D', 10, 5)).toBeUndefined();
+    expect(s.seams()).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
   });
 
   it('経路 7 直轄領の交点（S3 で寄せた）: 上位領域が 1500 年に東の辺を動かす記録を持っても、1000 年から続く下位領域の錨は割れない。1500 年の交点も 1000 年の錨に入り、直轄領の 1000 年の錨も同じ頂点を引く', () => {
@@ -698,16 +806,87 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.seams()).toEqual([]);
   });
 
-  it.todo('経路 8 頂点の削除（問 22）: 2000 年に A と B が共有する境の途中の一直線の頂点を A から削除すると、B の錨は [0] → [0, 2000]（書き手は fix-1211-direct-domain の枝にだけある）');
+  it('経路 8 頂点の削除（S5 で寄せた）: 2000 年に E と B が共有する境の途中の一直線の頂点を E から削除すると、E の錨も B の錨も [0] のまま。1000 年にもその頂点は無い', () => {
+    const E = face('E', [['e0', 0, 0], ['a', 10, 0], ['m', 10, 5], ['b', 10, 10], ['e3', 0, 10]]);
+    const B = face('B', [['a', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['b', 10, 10], ['m', 10, 5]]);
+    const s = new Session([history([[0, E]]), history([[0, B]])]);
+    s.deleteVertex(2000, 'E', 'm');
+    expect(s.starts('E')).toEqual([0]);
+    expect(s.starts('B')).toEqual([0]);
+    for (const year of [1000, 2000, 3000]) {
+      expect(s.idAt(year, 'E', 10, 5)).toBeUndefined();
+      expect(s.idAt(year, 'B', 10, 5)).toBeUndefined();
+    }
+    expect(s.seams()).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
 
-  it('経路 9 「頂点」の道具で共有辺に頂点を足す: 2000 年に E の辺 (10,0)–(10,10) の途中 (10,5) に足すと、B の錨は [0] → [0, 2000]', () => {
+  it('経路 9 「頂点」の道具で共有辺に頂点を足す（S7 で寄せた）: 2000 年に E の辺 (10,0)–(10,10) の途中 (10,5) に足すと、E の錨も B の錨も [0] のまま。1000 年にも両方が同じ頂点を引く', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
     const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
+    expect(s.starts('E')).toEqual([0]);
+    expect(s.starts('B')).toEqual([0]);
+    for (const year of [1000, 2000, 3000]) {
+      expect(s.idAt(year, 'E', 10, 5)).toBe(added);
+      expect(s.idAt(year, 'B', 10, 5)).toBe(added);
+    }
+    expect(s.seams()).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+    // 足した頂点を同じ年に動かすと、形はその年から変わる。前の年の形は変わらない。
+    s.moveVertex(2000, 'E', added, c(12, 5));
+    expect(s.starts('E')).toEqual([0, 2000]);
+    expect(s.idAt(1000, 'B', 10, 5)).toBe(added);
+    expect(s.idAt(2000, 'B', 12, 5)).toBe(added);
+    expect(s.seams()).toEqual([]);
+    // 動かした後に 1000 年を見て消せば、動いた後の記録には残る。
+    s.deleteVertex(1000, 'E', added);
+    expect(s.idAt(1000, 'B', 10, 5)).toBeUndefined();
+    expect(s.idAt(2000, 'B', 12, 5)).toBe(added);
+    expect(s.starts('E')).toEqual([0, 2000]);
+    expect(s.seams()).toEqual([]);
+  });
+
+  it('経路 9 隣の居ない辺に足しても、押した面情報に歴史の錨ができない。辺の外へ引いた頂点は、今までどおり見ている年の錨に入る', () => {
+    const s = new Session([history([[0, E0]]), history([[0, B0]])]);
+    const lone = s.addVertexOnEdge(2000, 'E', 'g0_0', 'g10_0', c(5, 0));
+    expect(s.starts('E')).toEqual([0]);
+    expect(s.idAt(1000, 'E', 5, 0)).toBe(lone);
+    const off = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(12, 5));
     expect(s.starts('E')).toEqual([0, 2000]);
     expect(s.starts('B')).toEqual([0, 2000]);
-    expect(s.idAt(2000, 'B', 10, 5)).toBe(added);
-    expect(s.idAt(1000, 'B', 10, 5)).toBeUndefined();
+    expect(s.idAt(2000, 'B', 12, 5)).toBe(off);
+    expect(s.idAt(1000, 'B', 12, 5)).toBeUndefined();
     expect(s.seams()).toEqual([]);
+  });
+
+  it('経路 9 経度 ±180 をまたぐ辺に足しても、どちらにも歴史の錨ができない', () => {
+    const low = face('L', [['p', 170, 10], ['l1', 170, 0], ['l2', -170, 0], ['q', -170, 10]]);
+    const up = face('U', [['p', 170, 10], ['q', -170, 10], ['u1', 170, 20]]);
+    const s = new Session([history([[0, low]]), history([[0, up]])]);
+    const added = s.addVertexOnEdge(2000, 'U', 'p', 'q', c(-180, 10));
+    expect([s.starts('L'), s.starts('U')]).toEqual([[0], [0]]);
+    expect(s.idAt(1000, 'L', -180, 10)).toBe(added);
+    expect(s.seams()).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
+  });
+
+  it('経路 9 斜めの辺に足した頂点を前の年へ入れると重なる隣が居るなら、見ている年に錨を立てる今までの書き方にする', () => {
+    const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]]);
+    const N = face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]]);
+    const W = face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]]);
+    const at = c(10.8571429, 2);
+    const free = new Session([history([[0, K]]), history([[1000, N]])]);
+    free.addVertexOnEdge(1500, 'K', 'a', 'b', at);
+    expect([free.starts('K'), free.starts('N')]).toEqual([[0], [1000]]);
+    const s = new Session([history([[0, K]]), history([[0, W]], 1000), history([[1000, N]])]);
+    const before = s.seams();
+    s.addVertexOnEdge(1500, 'K', 'a', 'b', at);
+    expect([s.starts('K'), s.starts('N')]).toEqual([[0, 1500], [1000, 1500]]);
+    expect(s.seams()).toEqual(before);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
   });
 });
 
@@ -758,5 +937,332 @@ describe('B368 S3 — 経路 4 の前の年の錨（S3 の審査の低い指摘 
     expect(s.idAt(700, 'K', 10, 2)).toBe(corner);
     expect(s.idAt(200, 'K', 10, 2)).toBe(corner);
     expect(s.seams()).toEqual([]);
+  });
+});
+
+describe('B368 S6 — 角の付け替え: 後の年に角が動く記録があるとき、その角へ吸着した面情報の付いて行く先', () => {
+  // T（西）と H（東）は角 g20_0 を共有し、3000 年に (20,0) → (20,2) へ動く。2000 年に T へ、その角を使う穴をあける。
+  const moved = (id: string, w: number, e: number): Face => {
+    const f = box(id, w, e, 0, 20);
+    return { feature: f.feature, vertices: f.vertices.map((v) => (v.id === asVertexId('g20_0') ? createVertex(v.id, c(20, 2)) : v)) };
+  };
+  const world = (): Session =>
+    new Session([
+      history([[0, box('T', 0, 20, 0, 20)], [3000, moved('T', 0, 20)]]),
+      history([[0, box('H', 20, 40, 0, 20)], [3000, moved('H', 20, 40)]]),
+    ]);
+  const CORNER_OF_T = [c(20, 0), c(14, 8), c(10, 2)];
+  const CORNER_OF_H = [c(20, 0), c(30, 2), c(26, 8)];
+  /** `year` 年に、H がその年に引いている角 (20,0) の頂点へ吸着した三角 N を描き足す。 */
+  const addN = (s: Session, year: number): void => {
+    const corner = s.idAt(year, 'H', 20, 0);
+    if (corner === undefined) throw new Error('角が無い');
+    // 角が動いた先で、H にあけた穴の地物に重なることがある（そのときは N を優先する）。
+    s.add(year, face('N', [[corner, 20, 0], ['n1', 24, -10], ['n2', 28, -10]]), 'N');
+  };
+  const made = (s: Session): string => s.root.histories.map((h) => String(h.featureId)).find((id) => id.startsWith('d-'))!;
+
+  it('穴あけより前の年（500 年）に吸着した N は、穴あけの後に足しても先に足しても同じ記録: 2000 年の角を共有し、3000 年は H と一緒に動く', () => {
+    const last = world();
+    last.drill(2000, 'T', CORNER_OF_T);
+    addN(last, 500);
+    const first = world();
+    addN(first, 500);
+    first.drill(2000, 'T', CORNER_OF_T);
+    for (const s of [last, first]) {
+      expect(s.starts('N')).toEqual([500, 3000]);
+      expect(s.starts('H')).toEqual([0, 3000]);
+      for (const year of [500, 2000]) expect(s.idAt(year, 'N', 20, 0), `${String(year)} 年`).toBe(s.idAt(year, 'H', 20, 0));
+      expect(s.idAt(2000, 'N', 20, 0)).toBe(s.idAt(2000, made(s), 20, 0));
+      expect(s.idAt(3000, 'N', 20, 2)).toBe('g20_0');
+      expect(s.reloadIssues()).toEqual([]);
+      expect(s.seams().filter((row) => row.includes('N'))).toEqual([]);
+    }
+  });
+
+  it('穴あけより後の年（2500 年）に角へ吸着した N は、今までどおり、動かない新しい地物の角と一緒に残る', () => {
+    const s = world();
+    s.drill(2000, 'T', CORNER_OF_T);
+    addN(s, 2500);
+    expect(s.starts('N')).toEqual([2500]);
+    expect(s.idAt(3000, 'N', 20, 0)).toBe(s.idAt(3000, made(s), 20, 0));
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('新しくできた地物を 2500 年にさらに分けても、角を引く片は動かない（元の地物の側の 3000 年の動きに付いて行かない）', () => {
+    const s = world();
+    s.drill(2000, 'T', CORNER_OF_T);
+    const hole = made(s);
+    const corner = s.idAt(2500, hole, 20, 0);
+    s.split(2500, hole, [c(16, -5), c(16, 15)]);
+    const piece = s.root.histories.map((h) => String(h.featureId)).find((id) => id.startsWith('k-'))!;
+    const holders = [hole, piece].filter((id) => s.idAt(2500, id, 20, 0) !== undefined);
+    expect(holders).toHaveLength(1);
+    expect(s.starts(holders[0]!).filter((y) => y > 2500)).toEqual([]);
+    expect(s.idAt(3000, holders[0]!, 20, 0)).toBe(corner);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('2000 年の後に、前の年（1500 年）にも同じ角を使う穴を H にあける: 錨は増えず、500 年に吸着した N は 3000 年に H と一緒に動く', () => {
+    const s = world();
+    s.drill(2000, 'T', CORNER_OF_T);
+    s.drill(1500, 'H', CORNER_OF_H);
+    expect(s.starts('T')).toEqual([0, 2000, 3000]);
+    addN(s, 500);
+    expect(s.starts('N')).toEqual([500, 3000]);
+    for (const year of [500, 1500, 2000]) {
+      const corner = s.idAt(year, 'N', 20, 0);
+      expect(corner, `${String(year)} 年`).toBeDefined();
+      for (const owner of ['T', 'H']) expect(s.idAt(year, owner, 20, 0), `${String(year)} 年の ${owner}`).toBe(corner);
+    }
+    expect(s.idAt(3000, 'N', 20, 2)).toBe('g20_0');
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('新しくできた地物が引かない角は、後の年の記録に出てきても元の頂点のまま（隣の記録に触らない）', () => {
+    const s = world();
+    s.drill(2000, 'T', CORNER_OF_T);
+    for (const owner of ['T', 'H']) for (const year of [1000, 2000, 3000]) expect(s.idAt(year, owner, 20, 20)).toBe('g20_20');
+  });
+});
+
+// 作り直した角へ分けた年より後（2500 年）に寄った K の頂点 k0 と、その k0 へ前の年（500 年）に吸着した Q は、角の片方の側だけが
+// 動く 3000 年も別れない（S6 の審査の止める指摘）。3 つの操作（2000 年の穴あけ・分割、2500 年の K、500 年の Q）を、画面で
+// できるどの順に確定しても同じ。K がどちらの側に付くか（動く元の地物の側か、動かない新しい地物の側か）は、K の操作の時に角が
+// 2 つの側に分かれていたかで決まる。
+describe('B368 S6 — 角の付け替え: 分けた年より後に角へ寄った頂点へ、前の年に吸着した面情報は、その頂点と別れない', () => {
+  const ORDERS = [
+    ['carve', 'k', 'q'],
+    ['carve', 'q', 'k'],
+    ['q', 'carve', 'k'],
+    ['q', 'k', 'carve'],
+    ['k', 'q', 'carve'],
+    ['k', 'carve', 'q'],
+  ] as const;
+  type Step = (typeof ORDERS)[number][number];
+  interface Scene {
+    readonly make: () => Session;
+    readonly steps: Readonly<Record<Step, (s: Session) => void>>;
+    /** 角の、動く前と動いた後の位置。 */
+    readonly corner: readonly [number, number];
+    readonly movedCorner: readonly [number, number];
+    readonly moveAt?: When;
+    /** K と一緒に k0 を引く、前から居る面情報。 */
+    readonly with?: readonly string[];
+  }
+  const vertexOf = (s: Session, year: When, id: string, scene: Scene): string | undefined =>
+    s.idAt(year, id, ...scene.corner) ?? s.idAt(year, id, ...scene.movedCorner);
+
+  const CORNER = [c(20, 0), c(14, 8), c(10, 2)];
+  const drillScene = (carveAt: When, snapAt: When, moveAt: When): Scene => ({
+    make: () => {
+      const s = new Session([]);
+      s.add(0, box('T', 0, 20, 0, 20));
+      s.add(0, box('H', 20, 40, 0, 20));
+      s.move(moveAt, 'T', 'g20_0', c(20, 2));
+      s.add(100, face('K', [['k0', 22, -6], ['k1', 24, -12], ['k2', 28, -12]]));
+      return s;
+    },
+    steps: {
+      carve: (s) => s.drill(carveAt, 'T', CORNER),
+      k: (s) => s.snap(snapAt, 'K', 'k0', s.idAt(snapAt, 'H', 20, 0)!),
+      q: (s) => s.add(500, face('Q', [['k0', 22, -6], ['q1', 30, -3], ['q2', 30, -8]])),
+    },
+    corner: [20, 0],
+    movedCorner: [20, 2],
+    moveAt,
+  });
+  const splitScene: Scene = {
+    make: () => {
+      const s = new Session([]);
+      s.add(0, box('E', 0, 10, 0, 10));
+      s.add(0, box('B', 10, 20, 0, 10));
+      s.move(3000, 'E', 'g10_10', c(10, 8));
+      s.add(100, face('K', [['k0', 12, 16], ['k1', 14, 22], ['k2', 18, 22]]));
+      return s;
+    },
+    steps: {
+      carve: (s) => s.split(2000, 'E', [c(-1, 5), c(11, 5)]),
+      k: (s) => s.snap(2500, 'K', 'k0', s.idAt(2500, 'B', 10, 10)!),
+      q: (s) => s.add(500, face('Q', [['k0', 12, 16], ['q1', 20, 13], ['q2', 20, 16]])),
+    },
+    corner: [10, 10],
+    movedCorner: [10, 8],
+  };
+  // 経度 ±180 の線の上の角。T は西（160..180）、H は東（-180..-160）。
+  const seamScene: Scene = {
+    make: () => {
+      const s = new Session([]);
+      s.add(0, face('T', [['t0', 160, 0], ['d', -180, 0], ['t2', -180, 20], ['t3', 160, 20]]));
+      s.add(0, face('H', [['d', -180, 0], ['h1', -160, 0], ['h2', -160, 20], ['t2', -180, 20]]));
+      s.move(3000, 'T', 'd', c(-180, 2));
+      s.add(100, face('K', [['k0', -178, -6], ['k1', -176, -12], ['k2', -172, -12]]));
+      return s;
+    },
+    steps: {
+      carve: (s) => s.drill(2000, 'T', [c(180, 0), c(174, 8), c(170, 2)]),
+      k: (s) => s.snap(2500, 'K', 'k0', s.idAt(2500, 'H', -180, 0)!),
+      q: (s) => s.add(500, face('Q', [['k0', -178, -6], ['q1', -170, -3], ['q2', -170, -8]])),
+    },
+    corner: [-180, 0],
+    movedCorner: [-180, 2],
+  };
+  // K は角と同じ位置に別の頂点 k0 を持つ（O と共有）。2500 年に K の k2 を動かして H に重ね、H を優先して削ると、k0 は角の
+  // 頂点に揃い、O も付け替わる（競合解決の付け替え）。
+  const weldScene: Scene = {
+    make: () => {
+      const s = new Session([]);
+      s.add(0, box('T', 0, 20, 0, 20));
+      s.add(0, box('H', 20, 40, 0, 20));
+      s.move(3000, 'T', 'g20_0', c(20, 2));
+      s.add(100, face('K', [['k0', 20, 0], ['k1', 24, -12], ['k2', 28, -12]]));
+      s.add(100, face('O', [['k0', 20, 0], ['o1', 22, -12], ['k1', 24, -12]]));
+      return s;
+    },
+    steps: {
+      carve: (s) => s.drill(2000, 'T', CORNER),
+      k: (s) => s.move(2500, 'K', 'k2', c(34, 4), (a, b) => (a === asFeatureId('K') ? b : a)),
+      // Q は、500 年に O が引いている角の頂点へ吸着する。
+      q: (s) => s.add(500, face('Q', [[s.idAt(500, 'O', 20, 0)!, 20, 0], ['q1', 20.5, -12], ['o1', 22, -12]])),
+    },
+    corner: [20, 0],
+    movedCorner: [20, 2],
+    with: ['O'],
+  };
+  const day = timePointYearMonthDay;
+  const SCENES: readonly (readonly [string, Scene])[] = [
+    ['穴あけ', drillScene(2000, 2500, 3000)],
+    ['分割', splitScene],
+    ['同じ年の中の月日で順になる形（2000 年 3 月の穴あけ・6 月の吸着・9 月に角が動く）', drillScene(day(2000, 3, 1), day(2000, 6, 1), day(2000, 9, 1))],
+    ['経度 180 度の線の上の角', seamScene],
+    ['競合解決で角に揃う', weldScene],
+  ];
+  for (const [label, scene] of SCENES) {
+    it.each(ORDERS.map((order) => [order.join(' → '), order] as const))(`${label}: %s の順でも、Q は K と同じ頂点を引く`, (_name, order) => {
+      const s = scene.make();
+      for (const step of order) scene.steps[step](s);
+      for (const when of [2400, 2500, 3000, scene.moveAt ?? 3000]) {
+        const k = vertexOf(s, when, 'K', scene);
+        for (const other of ['Q', ...(scene.with ?? [])]) {
+          expect(vertexOf(s, when, other, scene), `${JSON.stringify(when)} の ${other}`).toBe(k);
+        }
+      }
+      expect(vertexOf(s, 3000, 'K', scene)).toBeDefined();
+      expect(s.reloadIssues()).toEqual([]);
+    });
+  }
+});
+
+describe('B368 S6 — 角の付け替え: 後の年に確定してある吸着の記録を、前の年の穴あけの後も読める', () => {
+  // T（西）と H（東）は角 g20_0 (20,0) を共有し、H は 2700 年に名前だけ変えた歴史の錨を持つ（だから、2000 年の穴あけは
+  // 角を新しい頂点に作り直す）。
+  const world = (...extra: readonly FeatureHistory[]): Session =>
+    new Session([
+      history([[0, box('T', 0, 20, 0, 20)]]),
+      history([[0, box('H', 20, 40, 0, 20)], [2700, box('H', 20, 40, 0, 20, undefined, '改名後の H')]]),
+      ...extra,
+    ]);
+  const HOLE = [c(20, 0), c(14, 8), c(10, 2)];
+  const drill = (s: Session): void => {
+    s.drill(2000, 'T', HOLE);
+    // 前提: 角は新しい頂点に作り直され、前の年の H も同じ頂点を引く。
+    expect(s.idAt(2000, 'H', 20, 0)).not.toBe('g20_0');
+    expect(s.idAt(500, 'H', 20, 0)).toBe(s.idAt(2000, 'H', 20, 0));
+  };
+
+  it('角を 3000 年に別の面情報 G の角 g へ吸着してある: 500 年に角へ吸着した N は、穴あけの後に足しても先に足しても、3000 年から g を引く', () => {
+    const G = face('G', [['g', 20, -2], ['g1', 16, -8], ['g2', 18, -8]]);
+    const addN = (s: Session): void =>
+      s.add(500, face('N', [[s.idAt(500, 'H', 20, 0)!, 20, 0], ['n1', 24, -10], ['n2', 28, -10]]));
+    const last = world(history([[0, G]]));
+    last.snap(3000, 'H', 'g20_0', 'g');
+    drill(last);
+    addN(last);
+    const first = world(history([[0, G]]));
+    addN(first);
+    first.snap(3000, 'H', 'g20_0', 'g');
+    drill(first);
+    for (const s of [last, first]) {
+      expect(s.starts('N')).toEqual([500, 3000]);
+      expect(s.idAt(2000, 'N', 20, 0)).toBe(s.idAt(2000, 'H', 20, 0));
+      expect(s.idAt(3000, 'H', 20, -2)).toBe('g');
+      expect(s.idAt(3000, 'N', 20, -2)).toBe('g');
+      expect(s.reloadIssues()).toEqual([]);
+    }
+  });
+
+  it('2500 年に別の面情報 K の角 k をこの角へ吸着してある: 1000 年に k へ吸着した O は、穴あけの後に足しても先に足しても、2500 年から K と同じ頂点を引く', () => {
+    const K = face('K', [['k', 19, -1], ['k1', 10, -8], ['k2', 14, -8]]);
+    const addO = (s: Session): void => s.add(1000, face('O', [['k', 19, -1], ['o1', 22, -8], ['o2', 26, -8]]));
+    const last = world(history([[0, K]]));
+    last.snap(2500, 'K', 'k', 'g20_0');
+    drill(last);
+    addO(last);
+    const first = world(history([[0, K]]));
+    addO(first);
+    first.snap(2500, 'K', 'k', 'g20_0');
+    drill(first);
+    for (const s of [last, first]) {
+      expect(s.starts('O')).toEqual([1000, 2500]);
+      const corner = s.idAt(2500, 'K', 20, 0);
+      expect(corner).toBe(s.idAt(2500, 'H', 20, 0));
+      expect(s.idAt(2500, 'O', 20, 0)).toBe(corner);
+      expect(s.reloadIssues()).toEqual([]);
+    }
+  });
+});
+
+describe('B368 S6 — 競合解決の付け替え: 前の年へ付け替えられないときは、今までの書き方', () => {
+  const A = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
+  const C = face('C', [['a1', 10, 0], ['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
+  const D = (e: readonly [number, number]): Face => face('D', [['e', ...e], ['c2', 20, 10], ['x', 20, 20], ['b1', 10, 20]]);
+  const B = face('B', [['e', 10, 10], ['b1', 10, 20], ['b2', 0, 20], ['b3', 0, 8]]);
+
+  it('相手の角 e が前の年（0〜1000 年）に別の座標 (12,14) に居る: C は削った 2000 年に錨を立てて e を引き、前の年は d のまま。どの年も食い違わない', () => {
+    const s = new Session([history([[0, A]]), history([[0, C]]), history([[0, D([12, 14])], [1000, D([10, 10])]])]);
+    s.add(2000, B, 'B');
+    expect(s.starts('C')).toEqual([0, 2000]);
+    expect(s.idAt(1500, 'C', 10, 10)).toBe('d');
+    expect(s.idAt(2000, 'C', 10, 10)).toBe('e');
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('C が 1000 年にも錨を持つなら、1000 年の錨から e を引き、錨は増えない', () => {
+    const s = new Session([
+      history([[0, A], [1000, { ...A }]]),
+      history([[0, C], [1000, { ...C }]]),
+      history([[0, D([12, 14])], [1000, D([10, 10])]]),
+    ]);
+    s.add(2000, B, 'B');
+    expect(s.starts('C')).toEqual([0, 1000]);
+    expect(s.idAt(500, 'C', 10, 10)).toBe('d');
+    expect(s.idAt(1500, 'C', 10, 10)).toBe('e');
+    expect(s.idAt(1500, 'A', 10, 10)).toBe('e');
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('途中の年（1000 年）から付け替わったとき、500 年に d へ吸着した N を後から足しても、1000 年から e を引く（吸着したことの記録を名前の変わる年に足す）', () => {
+    const C1 = face('C', [['a1', 10, 0], ['c1', 20, 0], ['d', 10, 10]]);
+    const N = face('N', [['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
+    const make = (): Session =>
+      new Session([history([[0, A], [1000, A]]), history([[0, C1], [1000, C1]]), history([[0, D([12, 14])], [1000, D([10, 10])]])]);
+    const last = make();
+    last.add(2000, B, 'B');
+    expect(last.idAt(500, 'C', 10, 10)).toBe('d');
+    last.add(500, N);
+    expect(last.starts('N')).toEqual([500, 1000]);
+    expect(last.idAt(500, 'N', 10, 10)).toBe('d');
+    for (const year of [1000, 2000]) expect(last.idAt(year, 'N', 10, 10), `${String(year)} 年`).toBe('e');
+    expect(last.reloadIssues()).toEqual([]);
+  });
+
+  it('相手の角 e が後の年（3000 年）に動く: C は 0 年の錨から e を引き、3000 年に一緒に動く（錨は動く年の 1 本だけ増える）', () => {
+    const s = new Session([history([[0, A]]), history([[0, C]]), history([[0, D([10, 10])], [3000, D([11, 11])]])]);
+    s.add(2000, B, 'B');
+    expect(s.starts('C')).toEqual([0, 3000]);
+    expect(s.idAt(1000, 'C', 10, 10)).toBe('e');
+    expect(s.idAt(3000, 'C', 11, 11)).toBe('e');
+    expect(s.reloadIssues()).toEqual([]);
   });
 });

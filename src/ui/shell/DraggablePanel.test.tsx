@@ -153,4 +153,38 @@ describe('DraggablePanel — 開いたときは丸ごと窓の中に置く', () 
       expect(parseFloat(panel.style.top)).toBeGreaterThan(window.innerHeight - 400);
     });
   });
+
+  it('見出しを押しただけ（動かしていない）の板は、中身が増えても丸ごと窓の中へ置き直す（B314）', () => {
+    const board = (): JSX.Element => (
+      <DraggablePanel id="press" title="詳細" initialPosition={{ x: 100, y: 100 }} zIndex={1} />
+    );
+    let rerender: (ui: JSX.Element) => void = () => undefined;
+    withPanelSize(300, 200, () => {
+      rerender = render(board()).rerender;
+      fireEvent.pointerDown(screen.getByTestId('panel-header-press'), { clientX: 110, clientY: 110 });
+      // 手の震えほどの動き（`DRAG_THRESHOLD_PX` 未満）は、引いたうちに数えない。
+      fireEvent.pointerMove(window, { clientX: 111, clientY: 110 });
+      fireEvent.pointerUp(window);
+    });
+    const grown = window.innerHeight - 50;
+    withPanelSize(300, grown, () => {
+      rerender(board());
+      expect(parseFloat(screen.getByTestId('panel-press').style.top)).toBe(window.innerHeight - grown);
+    });
+  });
+
+  it('一度引いた板は、その後に見出しを押しただけでも、引いた先に置いたまま（B314）', () => {
+    withPanelSize(300, 400, () => {
+      render(<DraggablePanel id="kept" title="詳細" initialPosition={{ x: 100, y: 100 }} zIndex={1} />);
+      const header = screen.getByTestId('panel-header-kept');
+      const panel = screen.getByTestId('panel-kept');
+      fireEvent.pointerDown(header, { clientX: 100, clientY: 100 });
+      fireEvent.pointerMove(window, { clientX: 100, clientY: window.innerHeight - 50 });
+      fireEvent.pointerUp(window);
+      const placed = panel.style.top;
+      fireEvent.pointerDown(header, { clientX: 100, clientY: window.innerHeight - 50 });
+      fireEvent.pointerUp(window);
+      expect(panel.style.top).toBe(placed);
+    });
+  });
 });

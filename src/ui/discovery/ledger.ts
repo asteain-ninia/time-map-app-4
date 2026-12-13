@@ -83,6 +83,11 @@ export interface LedgerRow {
   readonly done: boolean;
   /** 何を直したか（済でなければ null）。行の説明に出す（設計書 §H.1）。 */
   readonly doneChange: DoneChange | null;
+  /**
+   * 絞り込みには当たらず、選んでいる地物（と、そこへ辿る先祖）だから残している行か（B162）。
+   * 「絞り込みの結果」を相手にする操作（件数・表示中の全部に印を付ける）には数えない。
+   */
+  readonly keptForSelection: boolean;
 }
 
 /** 行の高さは 28px 固定・折り返しなし（設計書 §C.5 / §F.3）。 */
@@ -266,6 +271,11 @@ export interface LedgerBuildInput {
   readonly revealed?: ReadonlySet<FeatureId>;
   /** 絞り込み語（名前・種別ラベルの部分一致）。空なら絞らない。 */
   readonly query: string;
+  /**
+   * いま選んでいる地物（無ければ null）。絞り込み語に当たらなくても行を残す（B162。所有者の答え 2026-12-11 の
+   * 問 14）。消すと、右の欄が映している地物が一覧のどこに居るのか分からなくなる。
+   */
+  readonly selected?: FeatureId | null;
   /** true = 木、false = 平（絞り込み結果を平らに見る）。 */
   readonly tree: boolean;
   /** 束の通し番号（1 始まり）。束が無ければ空。 */
@@ -304,6 +314,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     expanded,
     collapsed = EMPTY_IDS,
     revealed = EMPTY_IDS,
+    selected = null,
     query,
     tree,
     bundleIndex,
@@ -322,6 +333,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   const doneIds = done ?? new Set<FeatureId>();
 
   const matched = new Set<FeatureId>();
+  let selectionOutsideFilter = false;
   for (const f of features) {
     // 「未処理だけ」は **束の中の未処理だけ**（手直し B4）。旧版は「束に居て済のもの」を
     // 除くだけだったので、束に入っていない 555 件がそのまま残り、220 件の作業を
@@ -336,6 +348,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     }
     const hay = foldForFilter(`${f.name} ${f.kindLabel}`);
     if (hay.includes(needle)) matched.add(f.id);
+    else if (f.id === selected) selectionOutsideFilter = true;
   }
 
   // **「未処理だけ」を掛けているときの母集団は束**（2026-09-06、2 回目の手直し）。
@@ -347,16 +360,28 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   const autoExpanded = new Set<FeatureId>();
   // 一致した地物の先祖を残す（木のときだけ。平は一致したものだけを並べる）。
   const keep = new Set<FeatureId>(matched);
-  if (tree && (needle !== null || onlyUnfinished)) {
-    for (const id of matched) {
-      const walk = walkToRoot(forest, id);
-      const chain = walk.cyclic ? walk.cycle : walk.chain;
-      for (const ancestor of chain) {
-        if (ancestor === id) continue;
-        keep.add(ancestor);
-        autoExpanded.add(ancestor);
-      }
+  const keepAncestorsOf = (id: FeatureId, onKeep: (ancestor: FeatureId) => void): void => {
+    const walk = walkToRoot(forest, id);
+    const chain = walk.cyclic ? walk.cycle : walk.chain;
+    for (const ancestor of chain) {
+      if (ancestor === id) continue;
+      onKeep(ancestor);
+      keep.add(ancestor);
+      autoExpanded.add(ancestor);
     }
+  };
+  if (tree && (needle !== null || onlyUnfinished)) {
+    for (const id of matched) keepAncestorsOf(id, () => undefined);
+  }
+  const keptForSelection = new Set<FeatureId>();
+  if (selected !== null && selectionOutsideFilter) {
+    // 当たった地物の先祖を残した後に足す。既に残っている行は「絞り込みの結果」のままにする。
+    const onKeep = (id: FeatureId): void => {
+      if (!keep.has(id)) keptForSelection.add(id);
+    };
+    onKeep(selected);
+    keep.add(selected);
+    if (tree) keepAncestorsOf(selected, onKeep);
   }
 
   const rows: LedgerRow[] = [];
@@ -364,10 +389,11 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     !collapsed.has(id) && (expanded.has(id) || revealed.has(id) || autoExpanded.has(id));
 
   if (!tree) {
-    for (const f of features) {
-      if (!matched.has(f.id)) continue;
+    for (const id of treeOrder(forest)) {
+      const f = byId.get(id);
+      if (f === undefined || !keep.has(id)) continue;
       rows.push(
-        toRow(f, 0, forest, qualifiers, bundleIndex, doneIds, doneChanges, false),
+        toRow(f, 0, forest, qualifiers, bundleIndex, doneIds, doneChanges, false, keptForSelection.has(id)),
       );
     }
     return { rows, totalCount, matchCount: matched.size, autoExpanded };
@@ -395,13 +421,33 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
       (c) => (openedByUser && byId.has(c)) || keep.has(c),
     );
     const open = children.length > 0 && isExpanded(id);
-    rows.push(toRow(f, indent, forest, qualifiers, bundleIndex, doneIds, doneChanges, open));
+    rows.push(
+      toRow(f, indent, forest, qualifiers, bundleIndex, doneIds, doneChanges, open, keptForSelection.has(id)),
+    );
     if (!open) return;
     for (const child of children) walkDown(child, indent + 1, true);
   };
   for (const rootId of forest.rootIds) walkDown(rootId, 0, false);
 
   return { rows, totalCount, matchCount: matched.size, autoExpanded };
+}
+
+/**
+ * ［平］の並び: 階層の木を深さ優先でたどった順（B299。所有者の答え 2026-12-11 の問 14）。記録の中の並びは
+ * 開き方で変わる（下位領域の記録が上位領域の前にも後ろにも来る）ので、そのまま使わない。上位領域をたどると
+ * 輪になる地物は根から届かないので、最後に記録の順で足す（行を落とさない）。
+ */
+function treeOrder(forest: Forest): readonly FeatureId[] {
+  const order = new Set<FeatureId>();
+  const stack: FeatureId[] = [...forest.rootIds].reverse();
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    if (order.has(id)) continue;
+    order.add(id);
+    const children = forest.childrenOf.get(id) ?? [];
+    for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
+  }
+  for (const id of forest.orderedIds) order.add(id);
+  return [...order];
 }
 
 function toRow(
@@ -413,6 +459,7 @@ function toRow(
   doneIds: ReadonlySet<FeatureId>,
   doneChanges: ReadonlyMap<FeatureId, DoneChange> | undefined,
   expanded: boolean,
+  keptForSelection: boolean,
 ): LedgerRow {
   const children = forest.childrenOf.get(f.id) ?? [];
   return {
@@ -431,6 +478,7 @@ function toRow(
     bundleIndex: bundleIndex?.get(f.id) ?? null,
     done: doneIds.has(f.id),
     doneChange: doneChanges?.get(f.id) ?? null,
+    keptForSelection,
   };
 }
 

@@ -165,6 +165,71 @@ describe('台帳の行 — 階層のたたみ込み', () => {
   });
 });
 
+describe('台帳の行 — ［平］の並びは階層の木の順（B299）', () => {
+  it('記録の中で下位領域が先に書かれていても、上位領域・その下位領域の順に並べる', () => {
+    const features = [lf('c1', '東の州', 'p'), lf('q', '隣の国', null), lf('p', '国', null), lf('c2', '西の州', 'p')];
+    const flat = build(features, { tree: false });
+    expect(flat.rows.map((r) => r.name)).toEqual(['隣の国', '国', '東の州', '西の州']);
+    expect(flat.rows.map((r) => r.indent)).toEqual([0, 0, 0, 0]);
+    // ［木］で全部開いたときと同じ順。
+    const tree = build(features, { expanded: new Set([id('p'), id('q')]) });
+    expect(flat.rows.map((r) => r.featureId)).toEqual(tree.rows.map((r) => r.featureId));
+  });
+
+  it('上位領域をたどると輪になる地物も落とさず、最後に並べる', () => {
+    const features = [lf('x', 'X', 'y'), lf('y', 'Y', 'x'), lf('a', 'A', null)];
+    expect(build(features, { tree: false }).rows.map((r) => r.name)).toEqual(['A', 'X', 'Y']);
+  });
+});
+
+describe('台帳の行 — 選んでいる地物は絞り込みに当たらなくても残す（B162）', () => {
+  const features = [
+    lf('p', '北の国', null),
+    lf('c1', '東の州', 'p'),
+    lf('c2', '西の州', 'p'),
+    lf('q', '南の国', null),
+    lf('d1', '港の州', 'q'),
+  ];
+  const rowsOf = (tree: boolean, selected: FeatureId | null) =>
+    build(features, { query: '西', tree, selected });
+
+  it('木: 選んでいる行とその先祖を残し、選んでいるためだけに残した行と分かる。件数は当たったものだけ', () => {
+    const built = rowsOf(true, id('d1'));
+    expect(built.rows.map((r) => [r.name, r.keptForSelection])).toEqual([
+      ['北の国', false],
+      ['西の州', false],
+      ['南の国', true],
+      ['港の州', true],
+    ]);
+    expect(built.matchCount).toBe(1);
+  });
+
+  it('平: 選んでいる行だけを残す。当たっている地物を選んでいれば何も足さない', () => {
+    expect(rowsOf(false, id('c1')).rows.map((r) => [r.name, r.keptForSelection])).toEqual([
+      ['東の州', true],
+      ['西の州', false],
+    ]);
+    expect(rowsOf(false, id('c2')).rows.map((r) => [r.name, r.keptForSelection])).toEqual([['西の州', false]]);
+    expect(rowsOf(false, null).rows.map((r) => r.name)).toEqual(['西の州']);
+  });
+
+  it('選んでいる地物が、当たった地物の先祖として既に残っていれば、印は付けない', () => {
+    expect(rowsOf(true, id('p')).rows.map((r) => [r.name, r.keptForSelection])).toEqual([
+      ['北の国', false],
+      ['西の州', false],
+    ]);
+  });
+
+  it('自分で開いた親の下に出ている行も、当たっていなければ同じ印が付く', () => {
+    const built = build(features, { query: '西', selected: id('c1'), expanded: new Set([id('p')]) });
+    expect(built.rows.map((r) => [r.name, r.keptForSelection])).toEqual([
+      ['北の国', false],
+      ['東の州', true],
+      ['西の州', false],
+    ]);
+  });
+});
+
 describe('台帳の行 — 重複名の見分け（3 段。設計書 §C.5）', () => {
   it('重複していなければ見分けは付かない', () => {
     const rows = build([lf('a', 'アアウェン州', null)]).rows;

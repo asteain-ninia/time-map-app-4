@@ -40,7 +40,7 @@ async function selectFeatureByName(page: Page, name: string): Promise<void> {
   // 「デーレ共和国」（親）になり、子を選んだつもりで親を選んでしまう。
   await page.getByTestId('list-shape-flat').click();
   await page.getByTestId('unified-list-filter').fill(name);
-  const row = page.locator('[data-testid^="feature-list-item-"]').first();
+  const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: name }).first();
   await expect(row).toBeVisible();
   await row.click();
   await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);

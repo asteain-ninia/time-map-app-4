@@ -403,7 +403,12 @@ export function serialize(project: DomainProject): Manifest {
 }
 
 function serializeSnapMark(m: SnapMark): PersistedSnapMark {
-  return { at: serializeTimePoint(m.at), from: idToString(m.from), to: idToString(m.to) };
+  return {
+    at: serializeTimePoint(m.at),
+    from: idToString(m.from),
+    to: idToString(m.to),
+    ...(m.trackedBefore === undefined ? {} : { trackedBefore: serializeTimePoint(m.trackedBefore) }),
+  };
 }
 
 function serializeBundle(b: PersistedBundle): PersistedBundle {
@@ -633,7 +638,12 @@ export function deserialize(manifest: Manifest): DomainProject {
 }
 
 function deserializeSnapMark(m: PersistedSnapMark): SnapMark {
-  return { at: deserializeTimePoint(m.at), from: asVertexId(m.from), to: asVertexId(m.to) };
+  return {
+    at: deserializeTimePoint(m.at),
+    from: asVertexId(m.from),
+    to: asVertexId(m.to),
+    ...(m.trackedBefore === undefined ? {} : { trackedBefore: deserializeTimePoint(m.trackedBefore) }),
+  };
 }
 
 /**
@@ -852,6 +862,9 @@ function snapMarksEqual(a: readonly SnapMark[], b: readonly SnapMark[]): boolean
   if (a.length !== b.length) return false;
   return a.every((m, i) => {
     const n = b[i]!;
+    if (m.trackedBefore === undefined || n.trackedBefore === undefined) {
+      if (m.trackedBefore !== n.trackedBefore) return false;
+    } else if (!timePointsEqual(m.trackedBefore, n.trackedBefore)) return false;
     return m.from === n.from && m.to === n.to && timePointsEqual(m.at, n.at);
   });
 }

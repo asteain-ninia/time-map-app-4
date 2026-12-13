@@ -58,6 +58,7 @@ import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
+import { useLiveRevision } from '../shell/useLiveRevision';
 
 import type { AddDraftPrompt, AddDraftStore } from '../add/add-draft-store';
 import { ADD_TOOL_KIND, type ParentCandidate } from '../../domain/add/index';
@@ -733,11 +734,12 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
   // 「（この年には存在しません）」と言う（B158）。
   const drillAbsentText = useAbsentTargetText(store, props.describeAbsent, drill.targetId);
+  const liveRevision = useLiveRevision(store);
   const drillTargetName = useMemo(() => {
     if (drill.targetId === null) return drillAbsentText;
     const feature = resolveFeature(drill.targetId);
     return feature === undefined ? drillAbsentText : describeOptionBarTarget(feature);
-  }, [drill.targetId, resolveFeature, drillAbsentText]);
+  }, [drill.targetId, resolveFeature, drillAbsentText, liveRevision]);
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。

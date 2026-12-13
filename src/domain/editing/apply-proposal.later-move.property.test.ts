@@ -456,29 +456,57 @@ function assertNoTJunctions(
 }
 
 /**
- * 1 つの角は分けた年から先、年で呼び名を変えない（B278 の審査の指摘 1）: 新しくできた地物が引かず、ほかの古い id と
- * 畳まれない付け替えの古い id は、分けた年に始まる錨とその後ろの錨のどれにも出てこない（座標が後の年に動いていても、
- * 名前だけ新しい id に替わっている）。出てくると、その間に吸着した面が新しい id を追い、古い id の年から角と別れる。
+ * 新しくできた地物が引かない角は、どの年も元の頂点の id のまま（B368 の S6。1 つの角が年で呼び名を変えない。B278 の審査の
+ * 指摘 1）: 新しくできた地物が引かず、ほかの古い id と畳まれない付け替えの新しい id は、どの錨にも出てこない。
  */
-function assertRenamedIdsGone(
+function assertOriginalIdsKept(
   after: DomainProject,
-  t: number,
   remap: ReadonlyMap<VertexId, VertexId>,
   pieces: readonly Feature[],
 ): void {
   const heldByPieces = new Set(pieces.flatMap((f) => referencedVertexIds(f)));
   const sources = new Map<VertexId, number>();
   for (const [from, to] of remap) if (from !== to) sources.set(to, (sources.get(to) ?? 0) + 1);
-  const renamed = [...remap].filter(([from, to]) => from !== to && !heldByPieces.has(to) && sources.get(to) === 1);
+  const proposedOnly = [...remap].filter(([from, to]) => from !== to && !heldByPieces.has(to) && sources.get(to) === 1);
   for (const h of after.histories) {
     for (const e of h.series.entries) {
-      if (e.start.year < t) continue;
       const cited = new Set(e.anchor.snapshot.features.flatMap((f) => referencedVertexIds(f)));
-      for (const [from] of renamed) {
-        expect(cited.has(from), `${String(h.featureId)} の ${String(e.start.year)} 年の錨が古い id ${String(from)} を引く`).toBe(false);
+      for (const [from, to] of proposedOnly) {
+        expect(cited.has(to), `${String(h.featureId)} の ${String(e.start.year)} 年の錨が ${String(from)} の作り直した id を引く`).toBe(false);
       }
     }
   }
+}
+
+/**
+ * 分ける前の年の共有は切れない（B368）: `year` 年に 2 つの地物が同じ頂点を引いていた点では、分けた後もその 2 つは同じ
+ * 頂点を引く（前の年の錨で片方だけを付け替えると切れる）。
+ */
+function assertEarlierSharingKept(before: DomainProject, after: DomainProject, year: number): void {
+  const citers = (root: DomainProject): Map<VertexId, Map<string, string>> => {
+    const w = at(root, year);
+    const store = createVertexStore(w.vertices);
+    const out = new Map<VertexId, Map<string, string>>();
+    for (const f of w.features) {
+      for (const id of referencedVertexIds(f)) {
+        const list = out.get(id) ?? new Map<string, string>();
+        out.set(id, list.set(String(f.id), vertexCoordKey(getVertex(store, id)!.coordinate)));
+      }
+    }
+    return out;
+  };
+  const now = [...citers(after).values()];
+  for (const [id, owners] of citers(before)) {
+    const kept = now.some((list) => [...owners].every(([owner, key]) => list.get(owner) === key));
+    expect(kept, `${String(year)} 年に ${[...owners.keys()].join('・')} が共有していた頂点 ${String(id)}`).toBe(true);
+  }
+}
+
+/** 隣の面情報の歴史の錨は増えない（B368）: `owners` の履歴の錨の始まりの年は、分ける前と同じ。 */
+function assertNeighbourAnchorsKept(before: DomainProject, after: DomainProject, owners: readonly string[]): void {
+  const startsOf = (root: DomainProject, owner: string): number[] =>
+    root.histories.find((h) => h.featureId === asFeatureId(owner))!.series.entries.map((e) => e.start.year);
+  for (const owner of owners) expect(startsOf(after, owner), `${owner} の歴史の錨`).toEqual(startsOf(before, owner));
 }
 
 describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
@@ -512,7 +540,10 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const owners = new Set<FeatureId>(pieces.map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set(), times, null);
-        assertRenamedIdsGone(after, t, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap, pieces);
+        assertOriginalIdsKept(after, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap, pieces);
+        // L2 は同じ座標の別の頂点 a0・q を 1 つの輪で引くので、畳む付け替えを前の年へ入れられず、分けた年に錨が立つことがある。
+        assertNeighbourAnchorsKept(root, after, ['B', 'L', 'G']);
+        assertEarlierSharingKept(root, after, 0);
         // 継承先の後ろの錨は分ける前の形で新しい片と重なり、切り口がその辺の途中に乗る（画面では確定の前の重なりの
         // 競合解決で削られる）ので、T 字は継承先を除いて見る。
         assertNoTJunctions(after, owners, new Set([aId]), times, null);

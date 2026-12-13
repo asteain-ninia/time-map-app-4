@@ -478,7 +478,7 @@ test.describe('読み込みの間の編集', () => {
     }
   });
 
-  test('一括の種別（記録の漏斗の関門だけが守る）: 板と印が残り、読み込みに失敗したら確定し直せる', async () => {
+  test('一括の種別: ダイアログを出さずに断って印が残り、読み込みに失敗したら普通に確定できる', async () => {
     const { app, page } = await launchApp({ extraEnv: failingLoadEnv() });
     try {
       const { cx, cy, faceId } = await savedFace(page);
@@ -491,17 +491,16 @@ test.describe('読み込みの間の編集', () => {
 
       await page.getByTestId(`feature-list-item-${faceId}`).click({ button: 'right' });
       await page.locator('[data-item-kind="bulkKindLabel"]').click();
-      await page.getByTestId('bulk-kind-input').fill('州');
-      await page.getByTestId('bulk-kind-confirm').click();
-
       await expectRefusedAndStays(page);
-      await expect(page.getByTestId('bulk-kind-dialog')).toBeVisible();
-      await expect(page.getByTestId('bulk-kind-input')).toHaveValue('州');
+      await expect(page.getByTestId('bulk-kind-dialog')).toHaveCount(0);
       await expect(page.getByTestId('ledger-marks')).toBeVisible();
       await expect(page.getByTestId(CAN_UNDO)).toHaveText(undo ?? '');
 
       await releaseLoads(app);
       await expect(page.getByTestId(STATUS)).not.toContainText(REFUSED);
+      await page.getByTestId(`feature-list-item-${faceId}`).click({ button: 'right' });
+      await page.locator('[data-item-kind="bulkKindLabel"]').click();
+      await page.getByTestId('bulk-kind-input').fill('州');
       await page.getByTestId('bulk-kind-confirm').click();
       await expect(page.getByTestId('bulk-kind-dialog')).toHaveCount(0);
       await expect(page.getByTestId('ledger-marks')).toHaveCount(0);

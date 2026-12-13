@@ -39,8 +39,11 @@ import type { ToolId } from './state/session';
 export interface MenuLaunchPorts {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
-  /** COMMAND_ID.EditDelete — the ONE delete funnel via the registry (地物全錨削除). */
-  readonly dispatchEditDelete: () => void;
+  /**
+   * 地物を全部の年から消す（影響のダイアログから）。**メニューが出した地物**の id を渡す ―― 道具が描きかけを
+   * 持っているあいだの右クリックは選択を動かさないので、いまの選択を消すと、押していない地物が相手になる。
+   */
+  readonly deleteFeature: (featureId: FeatureId) => void;
   /** The runEditDelete vertex branch, fed the intent's own payload (FR-88). */
   readonly deleteVertices: (
     ownerFeatureId: FeatureId,
@@ -111,7 +114,7 @@ export function launchMenuItem(
   if (isBlocked(intent)) return; // disabled / stale in the model: never fires (教訓 5.13)
   switch (intent.kind) {
     case FLOW_KIND.Delete:
-      ports.dispatchEditDelete();
+      ports.deleteFeature(intent.featureId);
       return;
     case FLOW_KIND.DeleteVertex:
       // The intent names its own owner + vertex set (the composed target), so the

@@ -204,6 +204,27 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
     '存続期間の編集が作る食い違いを、データ整合性チェックと同じ比べで先に見つける。形と所属が同じ錨の見張りを飛ばす近道はビット（違うと読めば調べ直すだけ）',
 };
 
+// ---- §5.116 形を作らない頂点の出入りは、年を分けて持たない（B368） ----
+
+/**
+ * 見ている年に歴史の錨を立てる書き込み（`anchor-series.ts` の `applyPastEdit`）を呼んでよいファイルと、その呼び出しの数。
+ * 形を作らない頂点（辺の途中に一直線に並ぶ頂点）の出入りと、同じ点の頂点の付け替えは、これで書かずに
+ * `src/domain/editing/shape-neutral-vertex.ts` の部品で前後の年の既にある錨へ書く（§5.116。B368）。走査は
+ * `src/test-support/test-lesson-rules.test.ts`。呼び出しが増えても減っても落ちるので、数と理由を実態に合わせる。
+ */
+export const PAST_EDIT_WRITE = 'applyPastEdit';
+export const PAST_EDIT_WRITE_FILES = {
+  'src/domain/editing/apply-proposal.ts': {
+    calls: 9,
+    why: '編集した地物の形・属性・色が本当に変わる確定。隣へ書くのは、形が本当に変わる所（動かした共有頂点・吸着先の後追い・自動配色）と、前の年へ入れる・付け替えると重なりや T 字ができるので部品が断った所と、合体（結合）の頂点の付け替え（問 2 の段 Q2-9 で部品へ寄せる）',
+  },
+  'src/domain/editing/shared-vertex-delete.ts': {
+    calls: 1,
+    why: '一直線上の共有頂点の削除を、部品が断った所（前の年にほかの面情報の角だったなど）',
+  },
+  'src/ui/consistency-binding.ts': { calls: 2, why: '競合解決で削る面の形（本当に変わる）と、削りを止める年で割る所' },
+};
+
 // ---- §5.114 その年に存在する地物は、記録から読み取る（問 2） ----
 
 /**

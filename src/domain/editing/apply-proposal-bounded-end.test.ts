@@ -218,22 +218,30 @@ const rows: readonly Row[] = [
     },
   },
   {
-    site: 'applyVertexRemapToHistories（分ける: 隣の共有頂点を付け替える）',
+    site: 'applyVertexRemapToHistories（分ける: 隣の共有頂点を、前の年へ付け替えられないので分けた年に付け替える）',
     run: () => {
       const a = square('a', ['sv', 'a1', 'a2', 'a3'], 0, 0);
+      // n は sv と、同じ座標の別の頂点 sv-old を 1 つの輪で引く（壊れかけの記録）。sv を sv-old へ畳む付け替えは、前の年の
+      // 錨では同じ頂点が 2 度並ぶのでできず、分けた年に錨を挿す書き方になる（B368 の S6）。
       const n = square('n', ['n0', 'sv', 'n2', 'n3'], -10, 0);
+      const twice = createLeafFeature(
+        n.feature.id,
+        n.feature.attributes,
+        n.feature.color,
+        createShape([createTerritoryRing(asRingId('r-n-2'), ['n0', 'sv', 'sv-old', 'n2', 'n3'].map(asVertexId))]),
+      );
+      const svNew = createVertex(asVertexId('sv-old'), { lon: 0, lat: 0 });
       const root = projectOf([
         { featureId: a.feature.id, series: { entries: [createAnchorEntry(createAnchor(deriveAnchorId(a.feature.id, timePointYear(0)), createAnchorSnapshot([a.feature], createVertexStore(a.vertices))), timePointYear(0), null)] } },
-        boundedHistory('n', [n.feature], n.vertices),
+        boundedHistory('n', [twice], [...n.vertices, svNew]),
       ]);
-      const svNew = createVertex(asVertexId('sv-new'), { lon: 0, lat: 0 });
-      const piece = square('p', ['p0', 'p1', 'p2', 'p3'], 20, 0);
+      const piece = square('p', ['sv-old', 'p1', 'p2', 'p3'], 0, -20);
       const snapshot: SplitSnapshot = {
         inheritorFeatureId: a.feature.id,
-        inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['sv-new', 'a1', 'a2'].map(asVertexId))]),
+        inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['sv-old', 'a1', 'a2'].map(asVertexId))]),
         newFeature: piece.feature,
-        vertices: [svNew, ...piece.vertices],
-        vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-new')]]),
+        vertices: [svNew, ...piece.vertices.filter((x) => x.id !== svNew.id)],
+        vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-old')]]),
         sharedEdgeCuts: [],
         touchedFeatureIds: [a.feature.id, piece.feature.id],
       };
