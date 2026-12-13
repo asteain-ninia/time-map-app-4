@@ -1752,19 +1752,31 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(issuesAfterReopen(next)).toEqual([]);
   });
 
-  it('Q2-4: 移す国が下位領域の途切れで存在しない年の記録にも、新しい所属を書く（下位領域が戻ったとき、その年だけ元の国の下に現れない）', () => {
-    const p = leafTile('P', 0, 0, 10, 10, 'A');
+  it('Q2-4: 移す地物が、下位領域の途切れで存在しない年の記録にも、新しい所属を書く（下位領域が戻ったとき、その年だけ元の国の下に現れない）', () => {
+    // A は 3300 年に州 P を持つ国になり、P は 3500 年に終わる（A の 3500 年からの記録は空のまま残っている）。
+    const leafA = leafTile('A', 0, 0, 10, 10, 'F');
+    const p = leafTile('P', 0, 0, 10, 10, 'A', [leafA]);
     const root = withHistories([
       ownSeries('F', [[0, aggregate('F', ['A']), []]]),
       ownSeries('A', [
-        [0, aggregate('A', ['P'], 'F'), []],
+        [0, leafA.feature, leafA.vertices],
+        [3300, aggregate('A', ['P'], 'F'), []],
         [3500, aggregate('A', [], 'F'), []],
       ]),
-      ownSeries('P', [[0, p.feature, p.vertices, 3500]]),
+      ownSeries('P', [[3300, p.feature, p.vertices, 3500]]),
       ...nationD(),
     ]);
+    expect(issues(root)).toEqual([]);
     const plans = planParentCarry(root.histories, [fid('A')], toExisting('D'), y(3200), calendar);
-    expect(plans.map((plan) => [plan.carried, plan.window])).toEqual([[[y(3500)], [{ start: y(3200), end: y(3500) }]]]);
+    expect(plans.map((plan) => [plan.carried, plan.window])).toEqual([[[y(3300), y(3500)], [{ start: y(3200), end: y(3500) }]]]);
+    const { next } = reparent(root, ['A'], parentExisting(fid('D')), 3200);
+    for (const year of [3200, 3300, 3500]) {
+      expect(parentAt(next, 'A', year)).toBe('D');
+      expect([...childIdsAt(next, 'D', year)].sort()).toEqual(['A', 'D1']);
+      expect(childIdsAt(next, 'F', year)).toBe('absent');
+    }
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
   });
 
   it('指摘 3 の対照: 切った区間に上位領域だった連合 F は、子の並びを揃える', () => {
