@@ -71,7 +71,7 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from './interval-edit';
-import { CARRY_DESTINATION, carriedWindows, type CarryDestination, type ParentCarryPlan } from './parent-carry';
+import { carriedWindows, existingDestinationOf, type CarryDestination, type ParentCarryPlan } from './parent-carry';
 
 /** その年の地物 `features` の、上位領域ごとの下位領域（`parentId` から数える）。 */
 function childrenByParent(features: readonly Feature[]): ReadonlyMap<FeatureId, readonly FeatureId[]> {
@@ -193,12 +193,7 @@ export function planEmptiedParents(
   const leaving = new Map<FeatureId, readonly TimeInterval[]>();
   for (const plan of carryPlans) leaving.set(plan.targetId, plan.window);
   // この確定で下位領域を得る既にある地物（行き先。新しく作る上位領域なら、その置き場）と、得ている区間。
-  const gainingId =
-    destination.kind === CARRY_DESTINATION.Existing
-      ? destination.parentId
-      : destination.kind === CARRY_DESTINATION.Created
-        ? destination.underId
-        : undefined;
+  const gainingId = existingDestinationOf(destination);
   return planEmptiedParentsOf(
     histories,
     emptiedIds,

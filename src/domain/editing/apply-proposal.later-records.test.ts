@@ -27,7 +27,7 @@ import {
   upcomingParentAbsence,
 } from '../affiliation/parent-carry';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
-import { planAffiliationTargets } from '../affiliation/preview';
+import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
 import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, buildMergeProposal, toMergeEditProposal } from '../merge/proposal';
@@ -1298,12 +1298,10 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
   });
 });
 
-// 直接の所属変更は末端地物に限る（FR-48）。画面は対象を末端まで畳む（`planAffiliationTargets`）が、ドメインの
-// `buildAffiliationProposalForTargets` は集約地物を **直接の下位領域** にしか展開しないので、連合を渡すと下位領域を
-// 持つ国が対象になる。引き継ぎ（`planParentCarry`）は確定の年の **次の** 記録から見るので、確定の年の記録が効いて
-// いる間に行き先がその国の下へ入る年があると、互いを上位領域にする輪ができていた（読み込みの検査は
-// tree-topology:cycle と言う）。
-describe('所属変更の確定は、下位領域を持つ地物を直接移さない（FR-48）', () => {
+// 所属変更は選んだ地物そのものを移す（FR-48）。集約地物の歴史の錨は孫の出入りでは割れないので、確定の年の記録が効いて
+// いる間に行き先がその下へ入る年があると、互いを上位領域にする記録（読み込みの検査は tree-topology:cycle と言う）になる。
+// 止める所が無いので、確定は断る（`affiliation/parent-cycle-refusal.ts`）。
+describe('所属変更の確定は、後の年に行き先が移す地物の下へ入る記録があり、止める歴史の錨が無ければ断る', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 連合 F（国 A ＞ 州 X ＞ 郡 X1）と国 B（郡 C）。3400 年に B が州 X の下へ入る。どれも無期限。 */
   function union(): DomainProject {
@@ -1325,27 +1323,31 @@ describe('所属変更の確定は、下位領域を持つ地物を直接移さ�
     ]);
   }
 
-  it('連合 F を渡すと国 A（下位領域を持つ）が直接の対象になる。3200 年に B の下へ移すと 3400 年に輪ができるので、確定させない', () => {
+  it.each(['F', 'A'])('3200 年に %s を B の下へ移すと 3400 年に輪ができるので、年と名前を持たせて断る', (target) => {
     const root = union();
     expect(issues(root)).toEqual([]);
-    const r = buildAffiliationProposalForTargets(featuresAt(root, 3200), [fid('F')], parentExisting(fid('B')), {
+    const r = buildAffiliationProposalForTargets(featuresAt(root, 3200), [fid(target)], parentExisting(fid('B')), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
       vertexStore: createVertexStore(verticesAt(root, 3200)),
     });
     expect(r.status).toBe('proposal');
     if (r.status !== 'proposal') return;
-    expect(r.proposal.targetIds).toEqual([fid('A')]);
-    expect(() =>
-      applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, y(3200)), calendar),
-    ).toThrow(/U44/);
+    expect(r.proposal.targetIds).toEqual([fid(target)]);
+    let thrown: unknown;
+    try {
+      applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, y(3200)), calendar);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(AffiliationParentCycleError);
+    const nameOf = (id: string): string => featuresAt(root, 3200).find((f) => f.id === fid(id))!.attributes.name;
+    expect(thrown).toMatchObject({ targetName: nameOf(target), destinationName: nameOf('B'), at: y(3400) });
   });
 
-  it('画面の経路（末端まで畳む）は郡 X1 だけを移すので、同じ形でも輪はできない', () => {
+  it('郡 X1 だけを移すなら、同じ形でも輪はできない', () => {
     const root = union();
-    const leaves = planAffiliationTargets(featuresAt(root, 3200), [fid('F')]).leafIds;
-    expect(leaves).toEqual([fid('X1')]);
-    const { next } = reparent(root, leaves.map(String), parentExisting(fid('B')), 3200);
+    const { next } = reparent(root, ['X1'], parentExisting(fid('B')), 3200);
     expect(parentAt(next, 'X1', 3200)).toBe('B');
     expect(parentAt(next, 'B', 3400)).toBe('X');
     expect(issues(next).filter((i) => i.startsWith('tree-topology:cycle'))).toEqual([]);
@@ -1403,11 +1405,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       ...nationB(),
     ]);
   }
-  const moveX1 = (root: DomainProject): DomainProject => {
-    const leaves = planAffiliationTargets(featuresAt(root, 3200), [fid('F')]).leafIds;
-    expect(leaves).toEqual([fid('X1')]);
-    return reparent(root, leaves.map(String), parentExisting(fid('B')), 3200).next;
-  };
+  const moveX1 = (root: DomainProject): DomainProject => reparent(root, ['X1'], parentExisting(fid('B')), 3200).next;
   const kindLabelAt = (root: DomainProject, id: string, year: number): string | undefined =>
     featuresAt(root, year).find((f) => f.id === fid(id))?.kindLabel;
   /** 3200 年から 3400 年の手前まで X・A・F は居らず、3400 年から 連合 F ＞ 国 A ＞ 州 X ＞ 国 B のつながりで戻る。 */

@@ -18,7 +18,6 @@ import { describe, expect, it } from 'vitest';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import { CARRY_DESTINATION } from '../../domain/affiliation/parent-carry';
-import { planAffiliationTargets } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes } from '../../domain/attributes';
@@ -158,8 +157,7 @@ const access = (root: DomainProject, p: string) => {
 function reparent(root: DomainProject, year: number, targets: readonly string[], decision: ParentDecision, name?: string): DomainProject {
   const t = Y(year);
   const features = featuresAt(root, t);
-  const plan = planAffiliationTargets(features, targets.map(fid));
-  const r = buildAffiliationProposalForTargets(features, plan.leafIds, decision, {
+  const r = buildAffiliationProposalForTargets(features, targets.map(fid), decision, {
     idState: createIdGeneratorState(),
     now: () => 1,
     reservedIds: collectRawIds(root),

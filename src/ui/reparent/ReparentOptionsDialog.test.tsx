@@ -43,7 +43,7 @@ function mount(
   const utils = render(
     <ReparentOptionsDialog
       features={world()}
-      plan={{ leafIds: [asFeatureId('lone')], expansions: [], dropped: [] }}
+      plan={{ movedIds: [asFeatureId('lone')], dropped: [] }}
       initialChoice={REPARENT_CHOICE.Existing}
       initialParentId={null}
       eligibility={() => null}
@@ -268,16 +268,16 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
 describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・V7・V8）', () => {
   it('件数と行き先を言う（「3 件をまとめて『エテ連邦』の下に入れます」の形）', () => {
     mount({
+      features: [...world(), aggregate('union', ['u']), leafTile('u', 60, 0, 10, 10, 'union').feature],
       plan: {
-        leafIds: [asFeatureId('a'), asFeatureId('b'), asFeatureId('lone')],
-        expansions: [],
+        movedIds: [asFeatureId('a'), asFeatureId('b'), asFeatureId('lone')],
         dropped: [],
       },
-      initialParentId: asFeatureId('agg'),
+      initialParentId: asFeatureId('union'),
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).toContain('3 件');
-    expect(preview).toContain('agg-agg');
+    expect(preview).toContain('agg-union');
   });
 
   it('どの年に記録が増えるかを言う（V6 の確認の文）', () => {
@@ -286,23 +286,34 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
     expect(screen.getByTestId('reparent-preview').textContent).toContain('Ctrl+Z');
   });
 
-  it('集約地物を広げたことを言う（FR-48 後半）', () => {
+  it('集約地物は、下位領域ごと移ると言う（FR-48）。集約地物が消えるとは言わない', () => {
+    mount({ plan: { movedIds: [asFeatureId('agg')], dropped: [] }, initialParentId: asFeatureId('lone') });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(REPARENT_STRINGS.previewMovesWhole('agg-agg', 2));
+    expect(preview).not.toContain('自動で消えます');
+  });
+
+  it('一緒に選んだ集約地物の下位領域は、まとめて 1 行で言う', () => {
     mount({
       plan: {
-        leafIds: [asFeatureId('a'), asFeatureId('b')],
-        expansions: [{ aggregateId: asFeatureId('agg'), leafIds: [asFeatureId('a'), asFeatureId('b')] }],
-        dropped: [],
+        movedIds: [asFeatureId('agg')],
+        dropped: ['a', 'b'].map((id) => ({
+          featureId: asFeatureId(id),
+          reason: 'under-selected' as const,
+          underId: asFeatureId('agg'),
+        })),
       },
       initialParentId: asFeatureId('lone'),
     });
-    expect(screen.getByTestId('reparent-preview').textContent).toContain('下位領域 2 件を対象にしました');
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(
+      '「leaf-a」ほか 1 件は、一緒に選んだ「agg-agg」の下位領域なので、「agg-agg」と一緒に移ります。',
+    );
   });
 
   it('外した対象は件数と理由を言う（黙って落とさない）', () => {
     mount({
       plan: {
-        leafIds: [asFeatureId('lone')],
-        expansions: [],
+        movedIds: [asFeatureId('lone')],
         dropped: [{ featureId: asFeatureId('ghost'), reason: 'missing' }],
       },
       initialParentId: asFeatureId('agg'),
@@ -312,9 +323,32 @@ describe('ReparentOptionsDialog — 予告文と洗い直し（中身 2b / V6・
     );
   });
 
+  it('すでに行き先に居る地物しか無ければ、理由だけを言って確定できない', () => {
+    mount({
+      plan: { movedIds: [asFeatureId('a')], dropped: [] },
+      initialParentId: asFeatureId('agg'),
+    });
+    const names = new Map(world().map((f) => [String(f.id), f.attributes.name]));
+    expect(screen.getByTestId('reparent-preview').textContent).toBe(
+      `「${names.get('a')!}」はすでに「${names.get('agg')!}」の下位領域です。`,
+    );
+    expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
+  });
+
+  it('すでに行き先に居る地物と居ない地物が混ざれば、移す件数だけを数えて確定できる', () => {
+    mount({
+      plan: { movedIds: [asFeatureId('a'), asFeatureId('lone')], dropped: [] },
+      initialParentId: asFeatureId('agg'),
+    });
+    const text = screen.getByTestId('reparent-preview').textContent;
+    expect(text).toContain('はすでに「');
+    expect(text).toContain('1 件をまとめて');
+    expect(screen.getByTestId('reparent-options-confirm')).toBeEnabled();
+  });
+
   it('対象が 0 件なら確定できない', () => {
     mount({
-      plan: { leafIds: [], expansions: [], dropped: [] },
+      plan: { movedIds: [], dropped: [] },
       initialParentId: asFeatureId('agg'),
     });
     expect(screen.getByTestId('reparent-options-confirm')).toBeDisabled();
@@ -402,7 +436,7 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
   it('下位領域を全て失う集約地物と、もともと下位領域を持たない集約地物を、別の文で言う', () => {
     mount({
       features: worldWithHollow(),
-      plan: { leafIds: [asFeatureId('a'), asFeatureId('b')], expansions: [], dropped: [] },
+      plan: { movedIds: [asFeatureId('a'), asFeatureId('b')], dropped: [] },
       initialParentId: asFeatureId('lone'),
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
@@ -416,7 +450,7 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
   it('もともと下位領域を持たない集約地物を行き先に選べば、消えるとは言わない', () => {
     mount({
       features: worldWithHollow(),
-      plan: { leafIds: [asFeatureId('lone')], expansions: [], dropped: [] },
+      plan: { movedIds: [asFeatureId('lone')], dropped: [] },
       initialParentId: asFeatureId('hollow'),
     });
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
@@ -427,15 +461,19 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
 // 問 2 の段 Q2-11a: 記録はあるが下位領域が居なくて、その年に存在しない集約地物も、行き先の候補に出す（所有者の答え
 // 2026-12-11「出す。地図に居ないことが分かる添え書きを付ける」）。
 describe('ReparentOptionsDialog — その年に存在しない集約地物を行き先に選ぶ（問 2）', () => {
-  /** その年の記録の断面: 存在する地物に、下位領域の無い集約地物 2 つを足したもの。`gone-inner` は `gone` の下。 */
+  const existing = world();
+  /**
+   * その年の記録の断面: 存在する地物（板に渡すのと同じもの）に、下位領域の無い集約地物 2 つを足したもの。`gone-inner` は
+   * `gone` の下。
+   */
   const recorded = (): readonly Feature[] => [
     aggregate('gone', ['gone-inner']),
-    ...world(),
+    ...existing,
     aggregate('gone-inner', [], 'gone'),
   ];
 
   it('候補の木に添え書き付きで出る。存在する地物の行には添え書きが付かない', () => {
-    mount({ recordedFeatures: recorded() });
+    mount({ features: existing, recordedFeatures: recorded() });
     const row = screen.getByTestId('reparent-parent-existing-pick-item-gone');
     expect(row).not.toBeDisabled();
     expect(screen.getByTestId('reparent-parent-existing-pick-absent-gone').textContent).toBe(
@@ -446,7 +484,7 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
   });
 
   it('選ぶと確定でき、予告は「確定するとこの年から存在する」と言う', () => {
-    const h = mount({ recordedFeatures: recorded() });
+    const h = mount({ features: existing, recordedFeatures: recorded() });
     fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-gone'));
     const preview = screen.getByTestId('reparent-preview').textContent ?? '';
     expect(preview).toContain(REPARENT_STRINGS.previewInto(1, 'agg-gone'));
@@ -456,7 +494,7 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
   });
 
   it('選んでいない存在しない集約地物を、「自動で消える」と言わない（確定はその記録に触らない）', () => {
-    mount({ recordedFeatures: recorded() });
+    mount({ features: existing, recordedFeatures: recorded() });
     fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-gone'));
     expect(screen.getByTestId('reparent-preview').textContent).not.toContain('自動で消えます');
     // 存在する地物を行き先に選んでも同じ。
@@ -467,7 +505,7 @@ describe('ReparentOptionsDialog — その年に存在しない集約地物を�
   });
 
   it('新しく作る上位領域の置き場の木にも出て、選ぶと予告が言う', () => {
-    mount({ recordedFeatures: recorded(), initialChoice: REPARENT_CHOICE.Create });
+    mount({ features: existing, recordedFeatures: recorded(), initialChoice: REPARENT_CHOICE.Create });
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
     expect(screen.getByTestId('reparent-create-terminal-pick-absent-gone')).toBeInTheDocument();
@@ -503,7 +541,7 @@ describe('ReparentOptionsDialog — その年に存在しない上位領域（B1
     const yearLabel = `${String(year)}年`;
     mount({
       features: featuresIn(year),
-      plan: { leafIds: [B191_CHILD], expansions: [], dropped: [] },
+      plan: { movedIds: [B191_CHILD], dropped: [] },
       initialChoice: REPARENT_CHOICE.None,
       yearLabel,
     });

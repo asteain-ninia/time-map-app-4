@@ -1,10 +1,8 @@
-// U28 — 所属変更を確定する前の説明器の検査（増分 7 の中身 2b / 4）。
+// U28 — 所属変更を確定する前の説明器の検査（増分 7 の中身 4）。
 //
-// ここで固定するのは 3 つ。
-//   1. 洗い直し（{@link planAffiliationTargets}）が **確定と同じ展開規則**で動くこと
-//      ―― 集約地物は下位領域へ広げ、居ないものは理由つきで外す。
-//   2. 「子を得る既存の地物」（{@link gainingParentId}）を決定から先読みできること。
-//   3. 分け残し（直轄領）が生まれる見込みと既定名称（{@link previewDirectDomain}）。
+// ここで固定するのは 2 つ（移す地物の洗い直しは `affiliation.test.ts`）。
+//   1. 「子を得る既存の地物」（{@link gainingParentId}）を決定から先読みできること。
+//   2. 分け残し（直轄領）が生まれる見込みと既定名称（{@link previewDirectDomain}）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -13,9 +11,7 @@ import { asFeatureId } from '../ids';
 
 import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting, parentNone } from './decision';
 import {
-  AFFILIATION_TARGET_DROP,
   gainingParentId,
-  planAffiliationTargets,
   previewDirectDomain,
 } from './preview';
 
@@ -25,50 +21,6 @@ function world(): ReturnType<typeof leafTile>['feature'][] {
   const lone = leafTile('lone', 40, 0, 10, 10);
   return [aggregate('agg', ['a', 'b']), a.feature, b.feature, lone.feature];
 }
-
-describe('planAffiliationTargets — 対象の洗い直し（FR-48 / 増分 7 の中身 2b）', () => {
-  it('末端はそのまま対象になる', () => {
-    const plan = planAffiliationTargets(world(), [fid('lone')]);
-    expect(plan.leafIds).toEqual([fid('lone')]);
-    expect(plan.expansions).toEqual([]);
-    expect(plan.dropped).toEqual([]);
-  });
-
-  it('集約地物は全下位領域へ広げ、広げたことを記録する（FR-48 後半）', () => {
-    const plan = planAffiliationTargets(world(), [fid('agg')]);
-    expect([...plan.leafIds].sort()).toEqual([fid('a'), fid('b')].sort());
-    expect(plan.expansions).toHaveLength(1);
-    expect(plan.expansions[0]?.aggregateId).toBe(fid('agg'));
-    expect(plan.expansions[0]?.leafIds).toHaveLength(2);
-  });
-
-  it('重複は 1 件に畳む（集約地物とその子を両方マークしても増えない）', () => {
-    const plan = planAffiliationTargets(world(), [fid('agg'), fid('a')]);
-    expect([...plan.leafIds].sort()).toEqual([fid('a'), fid('b')].sort());
-  });
-
-  it('その年に居ない ID は理由つきで外す（黙って落とさない）', () => {
-    const plan = planAffiliationTargets(world(), [fid('lone'), asFeatureId('ghost')]);
-    expect(plan.leafIds).toEqual([fid('lone')]);
-    expect(plan.dropped).toEqual([
-      { featureId: asFeatureId('ghost'), reason: AFFILIATION_TARGET_DROP.Missing },
-    ]);
-  });
-
-  it('下位領域を 1 つも持たない集約地物も理由つきで外す', () => {
-    const features = [...world(), aggregate('empty', [])];
-    const plan = planAffiliationTargets(features, [fid('empty')]);
-    expect(plan.leafIds).toEqual([]);
-    expect(plan.dropped).toEqual([
-      { featureId: fid('empty'), reason: AFFILIATION_TARGET_DROP.EmptyAggregate },
-    ]);
-  });
-
-  it('入力の並びを保つ（画面の予告文が押した順で読める）', () => {
-    const plan = planAffiliationTargets(world(), [fid('lone'), fid('a')]);
-    expect(plan.leafIds).toEqual([fid('lone'), fid('a')]);
-  });
-});
 
 describe('gainingParentId — 外から子を得る既存の地物', () => {
   it('既存を選んだらその地物', () => {

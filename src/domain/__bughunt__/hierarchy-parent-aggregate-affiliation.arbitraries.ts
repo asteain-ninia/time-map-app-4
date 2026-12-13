@@ -1604,7 +1604,7 @@ export class StatefulSut6 {
   }
 
   /**
-   * Contract (A): on the LIVE committed state, pick one surviving LEAF target and
+   * Contract (A): on the LIVE committed state, pick one surviving target (集約地物も末端も) and
    * assert allowedParentCandidates / isLegalNewParent agree with the real commit
    * pipeline for every existing feature (教訓 5.26 single-source) — listed never
    * trips a candidate-predicate rejection; hidden never commits.
@@ -1612,11 +1612,9 @@ export class StatefulSut6 {
   private probePickerCommitAgreement(): void {
     const features = this.state.features;
     const forest = buildForest(features);
-    // single-target picker contract: probe a LEAF (no children) target only.
-    const leaves = features.filter((f) => directChildIds(forest, f.id).length === 0);
-    if (leaves.length === 0) return;
+    if (features.length === 0) return;
     this.probeTick += 1;
-    const target = leaves[this.probeTick % leaves.length]!.id;
+    const target = features[this.probeTick % features.length]!.id;
 
     const listed = new Set(allowedParentCandidates(forest, target).map((c) => c.featureId));
 
@@ -1774,9 +1772,8 @@ export class FederateCmd6 implements SCmd6 {
 
 /**
  * Contract (C): de-nest an INTERMEDIATE aggregate (has a parent AND owns
- * children) to `none`, LIVE mid-sequence. The freed descendant leaves must all
- * survive and become top-level; the emptied intermediate must not linger as an
- * empty aggregate (FR-35). On a non-committing pick this is a no-op.
+ * children) to `none`, LIVE mid-sequence. 移すのは集約地物そのもの（FR-48）なので、集約地物が最上位になり、
+ * 直接の下位領域も、その下の末端も、集約地物の下に残る。On a non-committing pick this is a no-op.
  */
 export class DenestSubtreeCmd6 implements SCmd6 {
   constructor(readonly subWhich: number) {}
@@ -1794,15 +1791,8 @@ export class DenestSubtreeCmd6 implements SCmd6 {
     );
     if (subAggs.length === 0) return;
     const sub = subAggs[this.subWhich % subAggs.length]!;
-    // resolveTargetLeaves expands an aggregate to its DIRECT children only
-    // (直接の子のみ — proposal.ts resolveTargetLeaves), each of which receives the
-    // SAME `none` decision => each becomes top-level. Transitive descendant leaves
-    // deeper than the direct children stay under their own (now top-level) parent;
-    // the contract is (i) every direct child becomes top-level, (ii) NO descendant
-    // leaf vanishes (subtree integrity), (iii) the emptied target does not linger.
     const directChildrenBefore = [...directChildIds(forest, sub.id)];
     const descLeavesBefore = descendantLeaves(features, sub.id);
-    if (directChildrenBefore.length === 0) return;
 
     const applied = applyAffCmd(s.state, {
       t: 'none',
@@ -1813,22 +1803,13 @@ export class DenestSubtreeCmd6 implements SCmd6 {
     m.commits += 1;
 
     const next = applied.next.features;
-    const present = new Set(next.map((f) => f.id));
-    // (i) each DIRECT child of the de-nested aggregate is now top-level.
-    for (const cid of directChildrenBefore) {
-      expect(present.has(cid), `de-nest: direct child ${cid} vanished`).toBe(true);
-      const cf = next.find((f) => f.id === cid);
-      expect(cf?.parentId, `de-nest: direct child ${cid} not top-level`).toBe(undefined);
-    }
-    // (ii) subtree integrity: no transitive descendant leaf is dropped.
-    for (const lid of descLeavesBefore) {
-      expect(present.has(lid), `de-nest: descendant leaf ${lid} vanished`).toBe(true);
-    }
-    const subStill = next.find((f) => f.id === sub.id);
-    if (subStill !== undefined) {
-      const kids = directChildIds(buildForest(next), sub.id);
-      expect(kids.length, `de-nest: intermediate ${sub.id} lingered empty`).toBeGreaterThan(0);
-    }
+    const moved = next.find((f) => f.id === sub.id);
+    expect(moved, `de-nest: ${sub.id} vanished`).toBeDefined();
+    expect(moved?.parentId, `de-nest: ${sub.id} not top-level`).toBe(undefined);
+    expect([...directChildIds(buildForest(next), sub.id)].sort(), `de-nest: children of ${sub.id} changed`).toEqual(
+      [...directChildrenBefore].sort(),
+    );
+    expect(descendantLeaves(next, sub.id), `de-nest: leaves under ${sub.id} changed`).toEqual(descLeavesBefore);
   }
   toString(): string {
     return `denest(sub=${this.subWhich})`;
@@ -1870,22 +1851,9 @@ export class CycleAttemptCmd6 implements SCmd6 {
       result.status,
       `LIVE cycle commit: re-parented ${x.id} under its descendant ${d}`,
     ).not.toBe('proposal');
+    // 移すのは X そのものなので、子孫の下へ入れる形はいつも循環として断られる。
     if (result.status === 'rejected') {
-      expect(
-        [
-          AFFILIATION_REJECT.Cycle,
-          AFFILIATION_REJECT.SameFeature,
-          AFFILIATION_REJECT.TargetKind,
-          // 司令塔の決定 (8): 分け残し（直轄領）は親の候補から外す。集約地物を対象に
-          // すると **下位領域へ展開してから**判定するので、展開後の 1 件から見て
-          // 候補が子孫でないことがある ―― そのとき循環では断られず、こちらで断られる。
-          // どちらでも「確定させない」という性質は同じなので、許す理由に加える。
-          AFFILIATION_REJECT.DirectDomainParent,
-          'hierarchy',
-          'internal',
-        ].includes(result.kind as never),
-        `unexpected rejection kind for LIVE cycle attempt: ${result.kind}`,
-      ).toBe(true);
+      expect(result.kind, 'unexpected rejection kind for LIVE cycle attempt').toBe(AFFILIATION_REJECT.Cycle);
     }
     // X's ancestry is unchanged (no state mutation by a cycle attempt).
   }

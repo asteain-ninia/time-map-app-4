@@ -21,9 +21,37 @@ export const MSG_AFFILIATION_CYCLE =
 export const MSG_AFFILIATION_TARGET_MISSING =
   '対象の面情報が見つからないため、所属変更できません。';
 
-/** 対象種別が不正 (空集約など、張り替えできる末端がない)。 */
+/** 選んだ地物が、下位領域を 1 つも持たない集約地物だけ（その年に存在しないので移せない）。 */
 export const MSG_AFFILIATION_TARGET_KIND =
-  '対象の種別では直接所属変更できません。下位領域を対象にしてください。';
+  '下位領域を 1 つも持たない集約地物は、所属変更できません。';
+
+/** 選んだ地物が、どれもすでに行き先の直下に居る（書くと中身の同じ歴史の錨が増えるだけなので、確定しない）。 */
+export function msgAffiliationAlreadyUnder(names: readonly string[], parentName: string): string {
+  return `${quoted(names)}はすでに「${parentName}」の下位領域です。`;
+}
+
+/** 選んだ地物が、どれもすでに利用者の所属変更で最上位になっている。 */
+export function msgAffiliationAlreadyTop(names: readonly string[]): string {
+  return `${quoted(names)}はすでに最上位の地物です。`;
+}
+
+/**
+ * 行き先 `destination` が、`year` から移す地物 `target` の下（下位領域、またはその下）に入る記録があり、その手前で所属を
+ * 分ける歴史の錨が `target` に無い（`parent-cycle-refusal.ts`）。`year` は下に入る最初の年、名前はどちらも確定の年のもの。
+ */
+export function msgAffiliationParentCycle(year: string, target: string, destination: string): string {
+  return `${year}から「${destination}」は「${target}」の下に入るので、「${target}」を「${destination}」の下へは移せません。別の上位領域を選んでください。`;
+}
+
+/** 断りの文に並べる名前の数（残りは件数で言う）。 */
+const MAX_LISTED_NAMES = 3;
+
+/** 名前をそれぞれ「」で囲んで並べる。多ければ先の {@link MAX_LISTED_NAMES} 件と残りの件数にする。 */
+function quoted(names: readonly string[]): string {
+  const listed = names.slice(0, MAX_LISTED_NAMES).map((name) => `「${name}」`).join('');
+  const rest = names.length - MAX_LISTED_NAMES;
+  return rest > 0 ? `${listed}ほか ${String(rest)} 件` : listed;
+}
 
 /** 候補種別が不正 (点情報・線情報は面積を持たず、新しい上位領域になれない)。 */
 export const MSG_AFFILIATION_PARENT_KIND =

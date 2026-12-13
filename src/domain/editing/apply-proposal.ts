@@ -103,19 +103,24 @@ import {
   endEmptiedTails,
   intersectIntervals,
   mergeIntervals,
+  newlyEmptyAggregateIntervals,
   repointParentWithin,
   syncAggregateChildIds as syncAggregateChildIdsInHistories,
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
+import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { MSG_AFFILIATION_COMMAND_LABEL } from '../affiliation/messages';
 import {
   CARRY_DESTINATION,
   applyParentCarry,
   firstTimeUnder,
+  existingDestinationOf,
+  firstParentCycle,
   planParentCarry,
   type CarryDestination,
+  type ParentCarryPlan,
 } from '../affiliation/parent-carry';
 import { MSG_SPLIT_OPERATION_NAME } from '../knife/messages';
 import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
@@ -245,25 +250,6 @@ function featureKindAt(
   calendar: Calendar,
 ): Feature['kind'] | undefined {
   return featureRecordAt(histories, featureId, at, calendar)?.kind;
-}
-
-/** `at` の年に下位領域（`parentId` がそれを指す地物）を持つ `ids` の地物（系列の順で最初に見つかったもの）。無ければ undefined。 */
-function targetWithChildAt(
-  histories: readonly FeatureHistory[],
-  ids: readonly FeatureId[],
-  at: TimePoint,
-  calendar: Calendar,
-): FeatureId | undefined {
-  const idSet = new Set<FeatureId>(ids);
-  for (const h of histories) {
-    const effective = resolveAt(h.series, at, calendar);
-    if (effective.kind !== 'present') continue;
-    const child = effective.entry.anchor.snapshot.features.find(
-      (f) => f.parentId !== undefined && idSet.has(f.parentId),
-    );
-    if (child?.parentId !== undefined) return child.parentId;
-  }
-  return undefined;
 }
 
 function withHistories(
@@ -1796,7 +1782,6 @@ export function applyMergeProposal(
   //   上位領域の記録の範囲（手順 2 が書き換えた範囲。区間を切る前の記録から取る）を合わせたもの。範囲の中で後の記録
   //   から戻る年には載せ直す。
   // ほかの子は書かれたまま残す（全部の子を揃えると、確定と関係の無い前からの食い違いまで書き換える）。
-  const targetSet = new Set<FeatureId>(snapshot.targetIds);
   const resynced = new Set<FeatureId>();
   const createdAggregates = new Set<FeatureId>();
   for (const createdId of snapshot.createdIds) {
@@ -1809,16 +1794,16 @@ export function applyMergeProposal(
   }
   const partial = new Map<FeatureId, Map<FeatureId, readonly TimeInterval[] | null>>();
   // 結合で消える地物は、結合の後も居る年（時間的飛び地を挟んで戻る錨・再び現れる錨。計画の `returning`）だけ、ほかの
-  // 上位領域と同じに揃える（居なくなる年の記録は手順 1 で切ってある）。結合の後も続く結ぶ対象（混在の結合の末端）は
-  // 下位領域を持たないので揃えない。
+  // 上位領域と同じに揃える（居なくなる年の記録は手順 1 で切ってある）。結合の後も続く結ぶ対象（混在の結合の末端）は、
+  // 後の年に集約地物になって、結合で消える地物を下位領域に持つことがあるので、ほかの上位領域と同じに揃える。
   const remainingOf = new Map<FeatureId, readonly TimeInterval[]>(
     later.fates.map((fate) => [fate.featureId, later.returning.get(fate.featureId) ?? []]),
   );
   const syncChild = (parentId: FeatureId, childId: FeatureId, within: readonly TimeInterval[] | null): void => {
     if (resynced.has(parentId)) return;
     let range = within;
-    if (targetSet.has(parentId)) {
-      const remaining = remainingOf.get(parentId) ?? [];
+    const remaining = remainingOf.get(parentId);
+    if (remaining !== undefined) {
       range = within === null ? remaining : intersectIntervals(within, remaining, calendar);
       if (range.length === 0) return;
     }
@@ -1857,22 +1842,32 @@ export function applyMergeProposal(
   // こともある（消える地物が途中の年だけ末端地物に戻り、後の年にまた下位領域を得る形）。その間は、存続期間の編集と
   // 同じ 1 本（`editFeatureInterval`。下位領域が居ない間だけ居なくなる上位領域も一緒に切る）で居なくし、下位領域が
   // 加わる年に戻す（所有者の答え 2026-11-22「下位領域が戻る年に、消えた上位領域も戻す」と同じ向き）。
+  const cutChildlessYears = (featureId: FeatureId, gaps: readonly TimeInterval[]): void => {
+    if (gaps.length === 0) return;
+    const cut = editFeatureInterval(
+      histories,
+      featureId,
+      (series) => ({ ok: true, series: cutSeries(series, featureId, gaps, calendar) }),
+      calendar,
+    );
+    if (!cut.ok) {
+      throw new Error(`U44: could not cut the childless years after the merge: ${idToString(featureId)}`);
+    }
+    histories = cut.histories;
+  };
   if (createdAggregates.size > 0) {
     histories = endEmptiedTails(histories, createdAggregates, calendar, root.histories, createdSet).histories;
     for (const createdId of createdAggregates) {
-      const gaps = emptyAggregateIntervals(histories, createdId, calendar);
-      if (gaps.length === 0) continue;
-      const cut = editFeatureInterval(
-        histories,
-        createdId,
-        (series) => ({ ok: true, series: cutSeries(series, createdId, gaps, calendar) }),
-        calendar,
-      );
-      if (!cut.ok) {
-        throw new Error(`U44: could not cut the childless years of the merge result: ${idToString(createdId)}`);
-      }
-      histories = cut.histories;
+      cutChildlessYears(createdId, emptyAggregateIntervals(histories, createdId, calendar));
     }
+  }
+  // 結合で消える地物が後の年に戻るはずでも、その年の下位領域が、一緒に結合して居なくなった地物だけだったなら戻らない
+  // （国 R に、後の年に国 N が加わる記録があり、その前の年に R と N を結合した形）。結合の前から下位領域の居ない年には
+  // 触らない。
+  for (const [featureId, returning] of later.returning) {
+    if (returning.length === 0) continue;
+    const emptied = newlyEmptyAggregateIntervals(root.histories, histories, featureId, calendar);
+    cutChildlessYears(featureId, intersectIntervals(emptied, returning, calendar));
   }
 
   // 7b'. **末端地物どうしの結合で、結果地物が後の年に下位領域を得るなら、その年から集約地物 ＋ 直轄領に作り替える**
@@ -2206,7 +2201,7 @@ function recolorSeriesAt(
  * not carried.
  */
 export interface AffiliationSnapshot {
-  /** The expanded leaf targets whose parent was repointed (FR-48). */
+  /** 移す地物（所属を書き換える地物。集約地物なら、その下位領域は載らない。FR-48）。 */
   readonly targetIds: readonly FeatureId[];
   /** The complete after-state effective feature set (new aggregates / 直轄領 appended). */
   readonly nextFeatures: readonly Feature[];
@@ -2242,7 +2237,7 @@ export function toAffiliationSnapshot(proposal: AffiliationProposal): Affiliatio
 
 /**
  * Map an {@link AffiliationProposal} to a U13 {@link EditProposal} (FR-94). The anchor
- * feature is the FIRST expanded leaf target (a continuing feature effective at the
+ * feature is the FIRST moved target (a continuing feature effective at the
  * time), so the time gate ({@link checkTimeOverExisting} in the live binding) finds it.
  * `anchorTime` is the confirm time the caller supplies. Pure.
  */
@@ -2356,6 +2351,24 @@ function materializeDestinationDirectDomain(
   return result.project.histories;
 }
 
+/** 引き継ぎの計画に、輪になる年（{@link ParentCarryPlan.cycleAt}）があれば、年と名前を持たせて投げる。 */
+function refuseParentCycle(
+  histories: readonly FeatureHistory[],
+  plans: readonly ParentCarryPlan[],
+  destination: CarryDestination,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): void {
+  const destinationId = existingDestinationOf(destination);
+  if (destinationId === undefined) return;
+  const named = (id: FeatureId): { readonly id: FeatureId; readonly name: string } => {
+    const feature = featureRecordAt(histories, id, anchorTime, calendar);
+    return { id, name: feature === undefined ? idToString(id) : featureDisplayName(feature) };
+  };
+  const cycle = firstParentCycle(plans);
+  if (cycle !== null) throw new AffiliationParentCycleError(named(cycle.targetId), named(destinationId), cycle.at);
+}
+
 /**
  * Apply an 所属変更 (reparent / affiliation-change) proposal to the project at the
  * anchor time (FR-46〜FR-49 / FR-94, 教訓 5.11 / 5.20 / 5.23). It mirrors
@@ -2389,19 +2402,6 @@ export function applyAffiliationProposal(
   const { snapshot, anchorTime } = proposal;
   const afterById = new Map<FeatureId, Feature>();
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
-
-  // **直接移すのは、確定の年に下位領域を持たない地物だけ**（FR-48「直接の所属変更は末端地物に限り、集約地物は
-  // 全下位領域を対象に行う」）。画面は対象を末端まで畳んでから渡す（`planAffiliationTargets`）が、
-  // `buildAffiliationProposalForTargets` は集約地物を直接の下位領域にしか展開しないので、連合を渡すと下位領域を
-  // 持つ国が対象になる。後ろの記録への引き継ぎ（`planParentCarry`）は確定の年の **次の** 記録から、行き先が
-  // 移す地物の下に居る年を見て止めるので、確定の年の記録が効いている間に行き先がその下へ入る年があると輪が
-  // できる。下位領域を持たない地物なら、整合した記録では、その記録が効いている間に下へ入れる地物は無い（最初の
-  // 下位領域が入る年には、種類（末端→集約地物）か子の並びが変わるので記録が切れる）。内部の約束違反として投げ、
-  // 画面の守り（`runGuarded`）が「内部エラー」の断りに変える。
-  const movedWithChildren = targetWithChildAt(root.histories, snapshot.targetIds, anchorTime, calendar);
-  if (movedWithChildren !== undefined) {
-    throw new Error(`U44: affiliation target has children at the anchor time (FR-48): ${idToString(movedWithChildren)}`);
-  }
 
   let histories: readonly FeatureHistory[] = root.histories;
 
@@ -2447,6 +2447,9 @@ export function applyAffiliationProposal(
           ? { kind: CARRY_DESTINATION.Created }
           : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
   const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar);
+  // 移す地物の確定の年の記録が効いている間に行き先がその下へ入るなら、互いを上位領域にする記録になるので確定しない。
+  // 行き先の作り替え（手順 3c）の断りより先に見る。
+  refuseParentCycle(root.histories, carryPlans, destination, anchorTime, calendar);
 
   // 0. 居なくなる区間のある集約地物（自動で消えるものと、後の年にだけ下位領域が居なくなるその上位領域）の計画。
   // 手順 1 で自分の系列を切る。移す地物の記録は自分の系列にある（記録の置き場は 1 通り。B58）ので、親の錨を
@@ -2542,7 +2545,7 @@ export function applyAffiliationProposal(
   // 確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
   // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
-  // 元の上位領域から離れた直轄領（直轄領だけを移した・直轄領を持つ集約地物を末端へ広げて移した）は、ふつうの末端地物にする
+  // 元の上位領域から離れた直轄領（直轄領そのものを選んで移した）は、ふつうの末端地物にする
   // （B-2 の仮決定 30。印を持ったまま行き先の下に入ると、行き先の名前・色に揃えられて元の名前が黙って変わった）。
   // 手順 3c の作り替え（行き先の直轄領の名前・色を揃える）より先に外す。
   histories = releaseMovedDirectDomains(root.histories, histories, movedIds, anchorTime, calendar);

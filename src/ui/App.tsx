@@ -240,7 +240,7 @@ import { propertyEditLabel } from './property/edit-label';
 import { anchorStartsAt, propertySaveResultText } from './property/save-result';
 import { BulkKindLabelDialog } from './property/BulkKindLabelDialog';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
-import { markedDrawInputs } from './discovery/marked-shapes';
+import { featureShapesAt, markedDrawInputs } from './discovery/marked-shapes';
 import { buildWindowTitle, fileNameOf } from './shell/status-format';
 import type { SaveStatus } from './file-ops/save-context';
 import { leafReport } from './e2e/leaf-report';
@@ -277,11 +277,10 @@ import { VertexCandidateList } from './map/VertexCandidateList';
 import { VertexCandidateStore } from './map/vertex-candidates';
 import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
-import { buildForest } from '../domain/hierarchy/forest';
+import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
 // 増分 7: 所属変更の対象展開（FR-48 後半）と、削除の影響の説明（設計書 §A.3）。
 import {
   featuresWithDestination,
-  planAffiliationTargets,
   reusedDirectDomainName,
   type DirectDomainPreview,
 } from '../domain/affiliation/index';
@@ -291,7 +290,7 @@ import type { MergeLaterAnchors } from '../domain/merge/decision';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
-import { reparentCarryNotice } from './reparent/carry-notice';
+import { reparentCarryNotice, reparentCycleNotice } from './reparent/carry-notice';
 import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
 import { maxDerivedDepth } from '../domain/hierarchy/depth';
@@ -2568,18 +2567,14 @@ export function App(): JSX.Element {
   //                      owner-selection remap onto the minted ids).
   /**
    * 集約地物の **全下位領域**へ印をつける（FR-48 後半 / 増分 7 の中身 3）。展開は
-   * ドメインの `resolveTargetLeaves` に任せる ―― 「対象は末端に限る」という制約は
-   * その関数が守っているので、ここで 2 つ目の展開規則を書かない（教訓 5.29）。
+   * ドメインの `leafDescendantIds` に任せ、ここで 2 つ目の展開規則を書かない（教訓 5.29）。
    */
   const markSubtreeOf = useCallback(
     (featureId: FeatureId): void => {
       const s = store.getState();
-      // **孫まで**広げる（反証 2-10）。旧版は `resolveTargetLeaves` を 1 段しか通して
-      // いなかったので、集約地物の下に集約地物が居ると「全下位領域」と言いながら
-      // 集約地物だけに印が付いていた。確定と同じ洗い直し（`planAffiliationTargets`）を
-      // 通せば、末端まで畳んだ集合が返る（教訓 5.29: 予告と確定が同じ規則を見る）。
-      const leaves = planAffiliationTargets(featuresAt(s.domain, s.currentTime), [featureId])
-        .leafIds;
+      // **孫まで**広げる（反証 2-10）。1 段しか広げないと、集約地物の下に集約地物が居るとき、
+      // 「全下位領域」と言いながら集約地物だけに印が付く。
+      const leaves = leafDescendantIds(buildForest(featuresAt(s.domain, s.currentTime)), featureId);
       if (leaves.length === 0) {
         statusMessageStore.failure(APP_STRINGS.markSubtreeEmpty);
         return;
@@ -2704,6 +2699,19 @@ export function App(): JSX.Element {
     ): readonly string[] => {
       const s = store.getState();
       return reparentCarryNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar);
+    },
+    [store, calendar],
+  );
+
+  /** 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（所属変更の板が使う。確定と同じ判定）。 */
+  const reparentCycleNoticeOf = useCallback(
+    (
+      destination: CarryDestination,
+      targetIds: readonly FeatureId[],
+      features: readonly Feature[],
+    ): string | null => {
+      const s = store.getState();
+      return reparentCycleNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar);
     },
     [store, calendar],
   );
@@ -3768,7 +3776,7 @@ export function App(): JSX.Element {
   // 点があるかを自分で報せる（`onUndoPointChange`）。追加と測量は今までどおり止める。
   // 板が出れば持ち主は `modal` になってここは閉じる。取り消しで掴んだ面が消えると、分ける・
   // 輪郭・穴あけは年を動かしたときと同じ見張りで手放す。所属変更と結ぶは確定の直前に対象を
-  // 洗い直す（`planAffiliationTargets` / `validateMergePreconditions`）。
+  // 洗い直す（`planMovedTargets` / `validateMergePreconditions`）。
   const toolHoldsUndoPoint =
     addDrawing ||
     surveyDrafting ||
@@ -5065,7 +5073,7 @@ export function App(): JSX.Element {
               anchorTime={() => store.getState().currentTime}
               screenToWorld={screenToWorld}
               featureAtPoint={reparentBootstrap.featureAtPoint}
-              resolveLeafShape={reparentBootstrap.resolveLeafShape}
+              resolveShapes={reparentBootstrap.resolveShapes}
               drawSink={reparentDrawSink}
               mapCameraInput={mapCameraInput}
               optionBar={optionBarStore}
@@ -5077,6 +5085,7 @@ export function App(): JSX.Element {
               openOptionsRequest={reparentOpenRequest}
               parentAbsenceNotice={parentAbsenceNoticeOf}
               carryNotice={reparentCarryNoticeOf}
+              cycleNotice={reparentCycleNoticeOf}
               reusedDirectDomainName={reusedDirectDomainNameOf}
             />
             {/* U25 INTEGRATION (教訓 5.7 / 5.2): the ring-edit (穴 / 飛び地) controller,
@@ -6619,8 +6628,8 @@ interface ReparentBootstrap<S> {
   /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける（B209）。 */
   readonly resolveReservedIds: ReparentResolveReservedIds;
   readonly featureAtPoint: ReparentFeatureAtPoint;
-  /** Resolve a target / new-parent id → its leaf shape at the current time (HB3-15(c)). */
-  readonly resolveLeafShape: (featureId: FeatureId) => GeoMultiPolygon | undefined;
+  /** 対象・行き先の、いまの年の面の形（集約地物なら、その下の末端地物それぞれの形。HB3-15(c)）。 */
+  readonly resolveShapes: (featureId: FeatureId) => readonly GeoMultiPolygon[];
   readonly startProcess: StartAffiliationProcess<S>;
   /** Build the U35 apply-resolutions adapter bound to ONE paused reparent proposal. */
   readonly applyResolutionsFor: (
@@ -6660,7 +6669,7 @@ function createReparentBootstrap(
   // 選ぶと両方が同一 id へ解決し、2回目クリックが pick の same-id ルールで1回目を toggle off
   // してしまう = HB3-15(b)「後から選択が消える」の同一親解決バグ。`leafAtPoint` は各 leaf を
   // 別 id へ解決するのでこれが解消する(別の上位領域へ移す操作が成立)。描画されていない leaf を
-  // 選ぶ違和感は HB3-15(c) のツール専用ハイライト(resolveLeafShape → buildReparentHighlight)
+  // 選ぶ違和感は HB3-15(c) のツール専用ハイライト(resolveShapes → buildReparentHighlight)
   // で見えるようにすることで解消(両方セットで実装)。単一真実源 (教訓 5.6 / 5.29)。
   // FR-113 (Codex F1): reject an FR-113-hidden leaf as a reparent target / new-parent
   // (raw-leaf preserved; only 個別非表示 / 種別 / 深度 hide it).
@@ -6668,8 +6677,8 @@ function createReparentBootstrap(
     const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
-  const resolveLeafShape = (featureId: FeatureId): GeoMultiPolygon | undefined =>
-    leafShapeAt(getRoot(), getTime(), featureId) ?? undefined;
+  const resolveShapes = (featureId: FeatureId): readonly GeoMultiPolygon[] =>
+    featureShapesAt(getRoot(), getTime(), featureId);
 
   // U44 — the LIVE U13 binding for reparent. The proposal is ALREADY a U13
   // EditProposal<AffiliationSnapshot> (toAffiliationEditProposal ran in the hook), so the
@@ -6686,7 +6695,7 @@ function createReparentBootstrap(
     resolveStore,
     resolveReservedIds,
     featureAtPoint,
-    resolveLeafShape,
+    resolveShapes,
     startProcess,
     applyResolutionsFor,
   };

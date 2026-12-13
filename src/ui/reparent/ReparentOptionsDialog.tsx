@@ -28,8 +28,12 @@ import {
   parentExisting,
   parentNone,
   gainingParentId,
+  MOVED_TARGET_DROP,
+  msgAffiliationAlreadyTop,
+  msgAffiliationAlreadyUnder,
+  planMovedTargets,
   previewDirectDomain,
-  type AffiliationTargetPlan,
+  type MovedTargetPlan,
   type ParentDecision,
 } from '../../domain/affiliation/index';
 import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
@@ -37,6 +41,7 @@ import { carryDestinationOfDecision, type CarryDestination } from '../../domain/
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { absentAggregates } from '../../domain/hierarchy/existence';
+import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 
 import {
@@ -67,7 +72,7 @@ export interface ReparentOptionsDialogProps {
    */
   readonly recordedFeatures?: readonly Feature[] | undefined;
   /** 洗い直し済みの対象（予告文と件数はここから作る）。 */
-  readonly plan: AffiliationTargetPlan;
+  readonly plan: MovedTargetPlan;
   /** どの枝を開いた状態で出すか（親欄の 3 ボタン・確定欄・設定欄が指定する）。 */
   readonly initialChoice: ReparentChoice;
   /** 地図で拾ってあった新しい上位領域（既存の枝の初期値）。 */
@@ -109,6 +114,15 @@ export interface ReparentOptionsDialogProps {
     targetIds: readonly FeatureId[],
     features: readonly Feature[],
   ) => readonly string[];
+  /**
+   * 後の年に行き先が移す地物の下へ入るので確定できないときの、断りの文（確定できるなら null）。年の計算は確定と同じ
+   * （ホストが根から作って渡す）。
+   */
+  readonly cycleNotice?: (
+    destination: CarryDestination,
+    targetIds: readonly FeatureId[],
+    features: readonly Feature[],
+  ) => string | null;
   /**
    * 行き先 `ownerId` がほかの年に持っていて、確定が使い回す直轄領の名前（B219。無ければ undefined）。選び方は
    * 確定と同じ（ホストが根から作って渡す。板は根を持たない）。
@@ -216,6 +230,20 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   );
 
   /**
+   * 選んだ行き先へ実際に移す地物と、すでにそこに居るので移さない地物。確定の提案と同じ 1 本（`planMovedTargets`）で
+   * 数える（教訓 5.26）。行き先が決まらない間は、対象の全部を移す地物とみなす。
+   */
+  const { movedIds, alreadyThereIds } = useMemo(() => {
+    if (decision === null) return { movedIds: plan.movedIds, alreadyThereIds: [] };
+    const moved = planMovedTargets(decisionFeatures, plan.movedIds, decision);
+    return {
+      // 外すものが無ければ同じ配列のまま返す（名前を打つたびに、下の予告を数え直さない）。
+      movedIds: moved.dropped.length === 0 ? plan.movedIds : moved.movedIds,
+      alreadyThereIds: moved.dropped.flatMap((d) => (d.reason === MOVED_TARGET_DROP.AlreadyThere ? [d.featureId] : [])),
+    };
+  }, [decision, decisionFeatures, plan.movedIds]);
+
+  /**
    * 分け残しが増える見込み（G-4 / FR-37）。**決定から先読みする**ので、既存の親が
    * 自分の形を持つ面のときと、新しく作る枝の置き場所が面のときの両方で出る。
    */
@@ -227,9 +255,9 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
         : previewDirectDomain(
             decisionFeatures,
             decision,
-            reusedNameOf === undefined ? undefined : (ownerId) => reusedNameOf(ownerId, plan.leafIds),
+            reusedNameOf === undefined ? undefined : (ownerId) => reusedNameOf(ownerId, movedIds),
           ),
-    [decisionFeatures, decision, reusedNameOf, plan.leafIds],
+    [decisionFeatures, decision, reusedNameOf, movedIds],
   );
   /** 分け残しの名前の上書き（空＝既定名称を使う。親を選び直すと空に戻る）。 */
   const [directDomainName, setDirectDomainName] = useDirectDomainName(directDomain);
@@ -248,12 +276,12 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
         return feature === undefined ? [] : [featureDisplayName(feature)];
       });
     const alreadyEmpty = new Set<FeatureId>(aggregatesAlreadyEmpty(decisionFeatures, gainingId));
-    const all = aggregatesEmptiedByMove(decisionFeatures, plan.leafIds, gainingId);
+    const all = aggregatesEmptiedByMove(decisionFeatures, movedIds, gainingId);
     return {
       emptied: namesOf(all.filter((id) => !alreadyEmpty.has(id))),
       alreadyEmpty: namesOf(all.filter((id) => alreadyEmpty.has(id))),
     };
-  }, [decisionFeatures, plan.leafIds, gainingId]);
+  }, [decisionFeatures, movedIds, gainingId]);
 
   /** 選んでいる行き先が候補として使えない理由（Fable #6: 板の本文に出す）。 */
   const ineligibleLine = useMemo<string | null>(() => {
@@ -274,16 +302,36 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     decision === null || (choice === REPARENT_CHOICE.Existing && ineligibleLine !== null)
       ? null
       : JSON.stringify(carryDestinationOfDecision(decision));
+  /** 後の年に行き先が移す地物の下へ入るので確定できない、という断り（確定と同じ判定・同じ文）。 */
+  const cycleNotice = props.cycleNotice;
+  const cycleLine = useMemo<string | null>(() => {
+    if (cycleNotice === undefined || carryDestinationKey === null) return null;
+    return cycleNotice(JSON.parse(carryDestinationKey) as CarryDestination, movedIds, decisionFeatures);
+  }, [cycleNotice, carryDestinationKey, movedIds, decisionFeatures]);
+  /** 選んでいる行き先へ移せない理由（あれば［所属を変える］を押せない）。 */
+  const refusalLine = ineligibleLine ?? cycleLine;
   const carryLines = useMemo<readonly string[]>(() => {
-    if (carryNotice === undefined || carryDestinationKey === null) return [];
-    return carryNotice(JSON.parse(carryDestinationKey) as CarryDestination, plan.leafIds, decisionFeatures);
-  }, [carryNotice, carryDestinationKey, plan.leafIds, decisionFeatures]);
+    if (carryNotice === undefined || carryDestinationKey === null || cycleLine !== null) return [];
+    return carryNotice(JSON.parse(carryDestinationKey) as CarryDestination, movedIds, decisionFeatures);
+  }, [carryNotice, carryDestinationKey, cycleLine, movedIds, decisionFeatures]);
 
   /** 予告文（設計書 §E.1 の V6・V7・V8。反証 2-3〜2-5 / Fable #2 で実際の増え方へ合わせた）。 */
   const previewLines = useMemo<readonly string[]>(() => {
     const lines: string[] = [];
-    const count = plan.leafIds.length;
-    if (choice === REPARENT_CHOICE.None) {
+    // すでに行き先に居るので移さない地物（確定の断りと同じ文）。
+    if (alreadyThereIds.length > 0) {
+      const names = alreadyThereIds.map((id) => nameOf(id) ?? '');
+      lines.push(
+        choice === REPARENT_CHOICE.None
+          ? msgAffiliationAlreadyTop(names)
+          : msgAffiliationAlreadyUnder(names, nameOf(existingParentId) ?? ''),
+      );
+    }
+    const count = movedIds.length;
+    const nothingMoves = count === 0 && alreadyThereIds.length > 0;
+    if (nothingMoves) {
+      // 移す地物が残らないので、何件をどこへ入れるかは言わない。
+    } else if (choice === REPARENT_CHOICE.None) {
       lines.push(REPARENT_STRINGS.previewNone(count));
     } else if (choice === REPARENT_CHOICE.Create) {
       lines.push(REPARENT_STRINGS.previewCreate(count, newName.trim() || REPARENT_TEXT.newNameMissing));
@@ -291,16 +339,27 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       const parentName = nameOf(existingParentId);
       if (parentName !== null) lines.push(REPARENT_STRINGS.previewInto(count, parentName));
     }
-    for (const e of plan.expansions) {
-      const aggName = nameOf(e.aggregateId);
-      if (aggName !== null) {
-        lines.push(REPARENT_STRINGS.previewExpanded(aggName, e.leafIds.length));
-      }
+    // 集約地物は、下位領域ごと移る。
+    const forest = buildForest(features);
+    for (const id of movedIds) {
+      const children = directChildIds(forest, id).length;
+      if (children > 0) lines.push(REPARENT_STRINGS.previewMovesWhole(nameOf(id) ?? '', children));
     }
-    const missing = plan.dropped.filter((d) => d.reason === 'missing').length;
+    // 一緒に選んだ地物の下に居る地物は、上の地物ごとに 1 行で言う。
+    const along = new Map<FeatureId, FeatureId[]>();
+    for (const d of plan.dropped) {
+      if (d.underId === undefined) continue;
+      along.set(d.underId, [...(along.get(d.underId) ?? []), d.featureId]);
+    }
+    for (const [aboveId, ids] of along) {
+      if (!movedIds.includes(aboveId)) continue;
+      lines.push(REPARENT_STRINGS.previewMovesAlong(nameOf(ids[0]!) ?? '', ids.length, nameOf(aboveId) ?? ''));
+    }
+    const missing = plan.dropped.filter((d) => d.reason === MOVED_TARGET_DROP.Missing).length;
     if (missing > 0) lines.push(REPARENT_STRINGS.previewDroppedMissing(missing));
-    const empty = plan.dropped.filter((d) => d.reason === 'empty-aggregate').length;
+    const empty = plan.dropped.filter((d) => d.reason === MOVED_TARGET_DROP.EmptyAggregate).length;
     if (empty > 0) lines.push(REPARENT_STRINGS.previewDroppedEmpty(empty));
+    if (nothingMoves) return lines;
     // 子を全部失って自動で消える集約地物（解体の主経路。反証 2-4）。
     if (autoRemoved.emptied.length > 0) {
       lines.push(REPARENT_STRINGS.previewAutoRemoved(autoRemoved.emptied.join(REPARENT_TEXT.nameSeparator)));
@@ -314,13 +373,13 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     // 分け残し（直轄領）が生まれる枝（反証 2-5）。
     if (directDomain !== null) lines.push(directDomainPreviewLine(directDomain, directDomainName));
     // 行き先（新しく作る枝なら、その置き場）がその年に存在しない集約地物なら、確定でその年から存在することを言う。
-    if (gainingId !== undefined && absentIds.has(gainingId) && ineligibleLine === null) {
+    if (gainingId !== undefined && absentIds.has(gainingId) && refusalLine === null) {
       lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? ''));
     }
     // 元の上位領域を持つ対象が 1 件も無ければ「元の上位領域」を言わない（バグ狩り 2-5）。元の上位領域は
     // その年の実効の上位領域で数える（その年に存在しない上位領域には記録が増えない。B191）。
     const present = new Set<FeatureId>(features.map((f) => f.id));
-    const withOrigin = plan.leafIds.some((id) => {
+    const withOrigin = movedIds.some((id) => {
       const feature = features.find((f) => f.id === id);
       return feature !== undefined && effectiveParentId(feature, present) !== undefined;
     });
@@ -334,8 +393,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     // 移す地物の後の記録にも新しい所属を入れる範囲と、止まる年を言う（B160。素性の欄の予告と同じ作法）。
     lines.push(...carryLines);
     // 選んだ既存の上位領域が後の年に居なくなるなら、確定すると最上位になることを先に言う（B146）。
-    if (choice === REPARENT_CHOICE.Existing && existingParentId !== null && ineligibleLine === null) {
-      const notice = props.parentAbsenceNotice?.(existingParentId, plan.leafIds) ?? null;
+    if (choice === REPARENT_CHOICE.Existing && existingParentId !== null && refusalLine === null) {
+      const notice = props.parentAbsenceNotice?.(existingParentId, movedIds) ?? null;
       if (notice !== null) lines.push(notice);
     }
     lines.push(REPARENT_STRINGS.previewUndo);
@@ -343,6 +402,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   }, [
     choice,
     plan,
+    movedIds,
+    alreadyThereIds,
     features,
     newName,
     existingParentId,
@@ -353,7 +414,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     directDomainName,
     gainingId,
     absentIds,
-    ineligibleLine,
+    refusalLine,
     carryLines,
     props.parentAbsenceNotice,
   ]);
@@ -361,17 +422,17 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   // **選んでいる行き先が候補として使えないなら確定させない**（増分 7 の手直し・探索
   // `explore-t2-r1` の循環の探り）。ツリーの行は理由つきで灰色だが、地図で拾った
   // 上位領域は「既存から選ぶ」枝の **初期値**として板へ入ってくるので、ツリーを通らずに
-  // 使えない相手が選ばれた状態で開きうる。そのとき理由の行（`ineligibleLine`）は出て
+  // 使えない相手が選ばれた状態で開きうる。そのとき理由の行（`refusalLine`）は出て
   // いるのに［確定］が押せて、押すと断られて板が閉じない ―― 押せるのに断られるボタンを
   // 出さない（教訓 5.26: 確定前にも同じ判定で検証する）。
   const canConfirm =
-    decision !== null && plan.leafIds.length > 0 && !committing && ineligibleLine === null;
+    decision !== null && movedIds.length > 0 && !committing && refusalLine === null;
 
   const confirm = useCallback(() => {
-    if (decision === null || plan.leafIds.length === 0 || committing) return;
-    if (ineligibleLine !== null) return;
+    if (decision === null || movedIds.length === 0 || committing) return;
+    if (refusalLine !== null) return;
     onConfirm(decision, directDomainNameOverrideOf(directDomainName));
-  }, [decision, plan.leafIds.length, committing, onConfirm, directDomainName, ineligibleLine]);
+  }, [decision, movedIds.length, committing, onConfirm, directDomainName, refusalLine]);
 
   return (
     <div className="reparent-options-root" data-testid="reparent-options-modal-root">
@@ -388,7 +449,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
         data-testid="reparent-options-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={REPARENT_STRINGS.optionsTitleWithCount(plan.leafIds.length)}
+        aria-label={REPARENT_STRINGS.optionsTitleWithCount(plan.movedIds.length)}
         tabIndex={-1}
         ref={dialogRef}
         onKeyDown={onKeyDown}
@@ -397,7 +458,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
           {/* 件数は **どの枝でも**題に出す（Fable #16）。「既存から選ぶ」で開いたとき
               だけ件数が読めない、という不揃いを無くす。 */}
           <h2 className="reparent-options-dialog__title" data-testid="reparent-options-title">
-            {REPARENT_STRINGS.optionsTitleWithCount(plan.leafIds.length)}
+            {REPARENT_STRINGS.optionsTitleWithCount(plan.movedIds.length)}
           </h2>
         </header>
         <p className="reparent-options-dialog__hint">{REPARENT_STRINGS.optionsHint}</p>
@@ -539,13 +600,13 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
         {/* 行き先が使えない理由を **板の本文に**出す（Fable #6）。ツリーの行の
             `title` だけだと、マウスを載せないと読めない。 */}
-        {ineligibleLine !== null && (
+        {refusalLine !== null && (
           <p
             className="reparent-options-dialog__message"
             role="alert"
             data-testid="reparent-options-ineligible"
           >
-            {ineligibleLine}
+            {refusalLine}
           </p>
         )}
 

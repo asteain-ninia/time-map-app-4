@@ -39,7 +39,7 @@ export type AffiliationSnapshot = readonly Feature[];
 /**
  * 所属変更編集案を U13 の {@link EditProposal} へ写像する (型付きアダプタ, 教訓 5.34)。
  *
- * - `featureId`: 編集案が触れる代表地物。展開後の末端対象の先頭を錨とする (対象群は
+ * - `featureId`: 編集案が触れる代表地物。移す地物の先頭を錨とする (対象群は
  *   touched 集合として U13 の makeCommand へ伝わる)。対象が空の編集案は組み立て時に
  *   拒否されるため、ここでは必ず 1 件以上存在する。
  * - `anchorTime`: 確定する対象時刻 (呼び出し側が当該錨の時刻を渡す)。

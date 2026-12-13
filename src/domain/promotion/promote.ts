@@ -215,7 +215,7 @@ export type DirectDomainForLeafResult =
  * 生成して返す。差分が空 (子が親を完全被覆) なら 'empty' (直轄領不要, 退化ガード)。形状・
  * 差分が U06 で解決できなければ 'unresolved' (段階付き; 呼び出し側が拒否/フォールバック判断)。
  *
- * U29 promote (subdivision) と U28 buildProposalForLeaves (直轄化/自治化) が共有する。純粋。
+ * U29 promote (subdivision) と U28 buildAffiliationProposalForTargets (直轄化/自治化) が共有する。純粋。
  *
  * 直轄化の意味論: 獲得下位領域は `leaf` の元形状の内側である必要はない。派生集約面積 =
  * 元形状 ∪ 子の和 (直轄領が元形状を保存し、子が自らの面積を足す)。本関数は

@@ -16,7 +16,7 @@
 // 純粋（framework-free）。描画の色や太さは持たない（`buildMarkedHighlight` の仕事）。
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
-import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
+import { buildForest, leafDescendantIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -34,29 +34,6 @@ export interface MarkedDrawInputs {
 }
 
 const EMPTY: MarkedDrawInputs = { markedShapes: [], markedPoints: [], markedLines: [] };
-
-/** 集約地物を **末端まで**辿る（子の外周で出すため）。壊れたデータでも有限で終わる。 */
-function leavesUnder(
-  features: readonly Feature[],
-  featureId: FeatureId,
-): readonly FeatureId[] {
-  const forest = buildForest(features);
-  const out: FeatureId[] = [];
-  const visited = new Set<FeatureId>();
-  const queue: FeatureId[] = [featureId];
-  while (queue.length > 0) {
-    const id = queue.shift();
-    if (id === undefined || visited.has(id)) continue;
-    visited.add(id);
-    const children = directChildIds(forest, id);
-    if (children.length === 0) {
-      if (id !== featureId) out.push(id);
-      continue;
-    }
-    queue.push(...children);
-  }
-  return out;
-}
 
 /**
  * 印を付けた地物を地図に出すための形を、種別ごとの解き方で解く。
@@ -86,7 +63,7 @@ export function markedDrawInputs(
         shapes.push(leafShapeAt(root, time, id));
         break;
       case FEATURE_KIND.Aggregate:
-        for (const leafId of leavesUnder(features, id)) {
+        for (const leafId of leafDescendantIds(buildForest(features), id)) {
           shapes.push(leafShapeAt(root, time, leafId));
         }
         break;
@@ -106,4 +83,9 @@ export function markedDrawInputs(
   }
 
   return { markedShapes: shapes, markedPoints: points, markedLines: lines };
+}
+
+/** 地物 1 件の、その年の面の形（集約地物なら、その下の末端地物それぞれの形。点・線・居ない地物は空）。 */
+export function featureShapesAt(root: DomainProject, time: TimePoint, featureId: FeatureId): readonly GeoMultiPolygon[] {
+  return markedDrawInputs(root, time, [featureId]).markedShapes.filter((s): s is GeoMultiPolygon => s !== undefined);
 }

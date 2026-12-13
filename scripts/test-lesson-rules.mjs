@@ -162,7 +162,6 @@ export const RAW_PARENT_ID_READ_FILES = {
     '上位領域の欄。名前はその年の地物で引き直し（featureAt）、居なければ最上位と出す',
   'src/ui/property/anchor-diff.ts': '錨と錨の差分。記録どうしの比較なので生の値が正しい',
   'src/ui/reparent/ParentTreePicker.tsx': '親選びの木の材料へ記録の所属を写す。木は森（buildForest）で組む',
-  'src/ui/reparent/carry-notice.ts': '行き先（CarryDestination）の上位領域。地物の記録ではなく、行き先はその年に居る',
 };
 
 /**
