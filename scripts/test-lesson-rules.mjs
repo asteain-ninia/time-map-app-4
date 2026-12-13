@@ -224,9 +224,9 @@ export const RECORD_PRESENCE_READ_FILES = {
   'src/domain/affiliation/own-series.ts': '記録の置き場を揃える（どの系列にどの年の記録があるか）',
   'src/domain/affiliation/parent-carry.ts':
     '所属変更の引き継ぎの区間（書く側。今の確定は自動の消滅を記録に書くので、記録の区間と存在の区間は同じ。段 Q2-4 で存在の区間へ替える）。上位領域が後の年に居なくなる予告は、移した後の上位領域の存在で数える（existenceIntervals）',
-  'src/domain/editing/apply-proposal.ts': '合体（結合）の結果地物に写す終わり（記録の終わりを写す。段 Q2-9 で見直す）',
   'src/domain/editing/settle-after-add.ts': '直轄領を削る年の境目（新しい面の記録が効く区間。書く側）',
   'src/domain/merge/later-anchors.ts': '合体（結合）のダイアログの、結合で消える地物の後の年の錨（記録の区間。段 Q2-9 で見直す）',
+  'src/domain/merge/result-period.ts': '合体（結合）の結果地物に写す終わり（記録の終わりを写す。段 Q2-9 で見直す）',
 };
 
 /**
@@ -242,8 +242,6 @@ export const RAW_RESOLVE_AT_FILES = {
   'src/ui/property/PropertyPanel.tsx': '右の欄の歴史の錨の一覧で、その年に効いている錨に印を付ける（記録そのものを見せる）',
   'src/ui/property/interval-edit.ts':
     '［○年に終わったことにする］で終わりを書く錨を引く（書く側）。押せるかは、その年に存在するか（featureByIdAt）で決める',
-  'src/ui/reparent/carry-notice.ts':
-    '所属変更のダイアログの「自動で消えます」の断面。確定が記録で数えるのに揃える（段 Q2-4 で存在する地物の断面へ替える）',
   'src/ui/ring-hierarchy-gate.ts': '編集の前のその年の面を、編集した地物の自分の歴史の錨から引く（記録どうしの比べ）',
   'src/ui/time/governing-series.ts': 'その年に効いている錨の地物と頂点の数（記録そのものを見せる）',
 };

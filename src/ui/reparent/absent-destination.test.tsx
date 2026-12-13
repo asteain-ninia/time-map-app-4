@@ -26,6 +26,7 @@ import {
   type ParentDecision,
 } from '../../domain/affiliation/decision';
 import { aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
+import { CARRY_DESTINATION } from '../../domain/affiliation/parent-carry';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
@@ -50,6 +51,7 @@ import type { Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding, type DomainRoot } from '../consistency-binding';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
+import { reparentCarryNotice } from './carry-notice';
 import { REPARENT_FLOW, useReparentTool } from './useReparentTool';
 
 const calendar = getCalendar('gregorian');
@@ -430,5 +432,16 @@ describe('所属変更: 連合の下に居る、その年に存在しない国�
     expect(childIdsOf(next, 2100, 'P')).toEqual(expected);
     expect(childIdsOf(next, 2600, 'P')).toEqual(expected);
     expect(historyOf(next, 'Q')).toBe(historyOf(root, 'Q'));
+  });
+
+  it.each(['R', 'P'])('%s へ移すとき、選んでいない国 Q が 2500 年から再び現れるとは予告しない', (parentId) => {
+    const root = union();
+    const features = featuresWithDestination(
+      featuresAt(root, Y(2100)),
+      recordedFeaturesAt(root, Y(2100)),
+      fid(parentId),
+    );
+    const destination = { kind: CARRY_DESTINATION.Existing, parentId: fid(parentId) } as const;
+    expect(reparentCarryNotice(root.histories, features, [fid('A')], destination, Y(2100), calendar)).toEqual([]);
   });
 });

@@ -34,6 +34,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding, type DomainRoot } from '../consistency-binding';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
+import { mergeParentAbsenceNotice } from '../shell/parent-absence-notice';
 
 import { MERGE_FLOW, useMergeTool } from './useMergeTool';
 
@@ -258,5 +259,52 @@ describe('合体（結合）: 連合の下に居る、その年に存在しな�
     expect(historyOf(next, 'Q')).toBe(historyOf(root, 'Q'));
     // 出入りの無い連合には、歴史の錨が増えない。
     if (expected.length === 5 && !expected.includes('RES' as never)) expect(historyOf(next, 'P')).toBe(historyOf(root, 'P'));
+  });
+});
+
+// 審査の指摘（2026-12-13）。前は、結果地物が無期限に続くものとして数えていた。
+describe('合体（結合）: 置き場が後の年に終わる予告は、結果地物が居る間だけで数える', () => {
+  /** 国 R（州 C）が `parentEnd` 年に終わり、結ぶ対象 A・B が 2300 年と `bEnd` 年（null は終わり無し）に終わる。 */
+  function ending(parentEnd: number, bEnd: number | null): DomainProject {
+    const a = leafTile('A', 0, 0, 10, 10);
+    const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
+    const c = leafTile('C', 40, 0, 10, 10, 'R');
+    const until = (id: string, feature: Feature, vertices: readonly Vertex[], end: number | null): FeatureHistory => ({
+      featureId: fid(id),
+      series: {
+        entries: [createAnchorEntry(anchorOf(`anc-${id}`, [feature], vertices), Y(1000), end === null ? null : Y(end))],
+      },
+    });
+    return project([
+      until('A', a.feature, a.vertices, 2300),
+      until('B', b.feature, b.vertices, bEnd),
+      until('C', c.feature, c.vertices, null),
+      until('R', aggregate('R', ['C']), [], parentEnd),
+    ]);
+  }
+  const noticeOf = (root: DomainProject): string | null =>
+    mergeParentAbsenceNotice(root.histories, fid('R'), 'R の名', Y(2100), [fid('A'), fid('B')], calendar);
+
+  it.each([
+    ['結果地物が 2400 年に終わり、置き場が 2800 年に終わる: 言わない', 2800, 2400, null],
+    ['結果地物が 2400 年に終わり、置き場が 2350 年に終わる: 言う', 2350, 2400, 2350],
+    ['結果地物が終わらず、置き場が 2800 年に終わる: 言う', 2800, null, 2800],
+  ] as const)('%s', (_label, parentEnd, bEnd, said) => {
+    const root = ending(parentEnd, bEnd);
+    if (said === null) expect(noticeOf(root)).toBeNull();
+    else expect(noticeOf(root)).toContain(`${String(said)}年に終わる`);
+
+    // 確定した後の記録で、結果地物が最上位になる年と同じ。
+    const tool = mountTool(root, 2100);
+    openChoosing(tool, ['A', 'B']);
+    act(() => tool.hook.result.current.confirmWith(parentExisting(fid('R')), propertyInherit(fid('A'))));
+    expect(tool.last()?.status).toBe(PROCESS_STATUS.Committed);
+    const shown = (year: number): { top: boolean } | null => {
+      const features = featuresAt(tool.state(), Y(year));
+      const result = features.find((f) => String(f.id).startsWith('RES'));
+      return result === undefined ? null : { top: !features.some((f) => f.id === result.parentId) };
+    };
+    expect(shown(parentEnd - 1)).toEqual(said === null ? null : { top: false });
+    expect(shown(parentEnd)).toEqual(said === null ? null : { top: true });
   });
 });

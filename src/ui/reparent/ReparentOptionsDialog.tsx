@@ -102,11 +102,12 @@ export interface ReparentOptionsDialogProps {
   ) => string | null;
   /**
    * 移す地物の後の記録への引き継ぎの予告の文（B160。無ければ空）。年の計算は確定と同じ
-   * （ホストが根から作って渡す。板は根を持たない）。
+   * （ホストが根から作って渡す。板は根を持たない）。`features` は確定と同じ、その年の地物（`decisionFeatures`）。
    */
   readonly carryNotice?: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
+    features: readonly Feature[],
   ) => readonly string[];
   /**
    * 行き先 `ownerId` がほかの年に持っていて、確定が使い回す直轄領の名前（B219。無ければ undefined）。選び方は
@@ -275,8 +276,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       : JSON.stringify(carryDestinationOfDecision(decision));
   const carryLines = useMemo<readonly string[]>(() => {
     if (carryNotice === undefined || carryDestinationKey === null) return [];
-    return carryNotice(JSON.parse(carryDestinationKey) as CarryDestination, plan.leafIds);
-  }, [carryNotice, carryDestinationKey, plan.leafIds]);
+    return carryNotice(JSON.parse(carryDestinationKey) as CarryDestination, plan.leafIds, decisionFeatures);
+  }, [carryNotice, carryDestinationKey, plan.leafIds, decisionFeatures]);
 
   /** 予告文（設計書 §E.1 の V6・V7・V8。反証 2-3〜2-5 / Fable #2 で実際の増え方へ合わせた）。 */
   const previewLines = useMemo<readonly string[]>(() => {

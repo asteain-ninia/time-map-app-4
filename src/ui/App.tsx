@@ -285,7 +285,7 @@ import {
   type DirectDomainPreview,
 } from '../domain/affiliation/index';
 import type { CarryDestination } from '../domain/affiliation/parent-carry';
-import { parentAbsenceNotice } from './shell/parent-absence-notice';
+import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-absence-notice';
 import type { MergeLaterAnchors } from '../domain/merge/decision';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
@@ -2565,18 +2565,18 @@ export function App(): JSX.Element {
   );
 
   /**
-   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146。所属変更・結ぶの板が使う）。年の計算は
-   * `upcomingParentAbsence`（移した後に上位領域が存在しない区間）。`targetIds` が空なら無期限の新しい地物（結ぶ）。
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。所属変更の板は、移す地物の新しい所属が効く区間
+   * （`parentAbsenceNotice`）、結ぶの板は、結果地物が居る区間（`mergeParentAbsenceNotice`）で数える。
    */
-  const parentAbsenceNoticeOf = useCallback(
-    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
+  const absenceNoticeWith = useCallback(
+    (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[]): string | null => {
       const s = store.getState();
       // 行き先がその年に存在しない集約地物（行き先の候補には出る）なら、名前はその年の記録から引く。
       const name =
         featureNameOf(parentId) ??
         recordedFeaturesAt(s.domain, s.currentTime).find((f) => f.id === parentId)?.attributes.name ??
         '';
-      return parentAbsenceNotice(
+      return notice(
         s.domain.histories,
         parentId,
         name,
@@ -2587,6 +2587,16 @@ export function App(): JSX.Element {
       );
     },
     [store, featureNameOf, calendar],
+  );
+  const parentAbsenceNoticeOf = useCallback(
+    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
+      absenceNoticeWith(parentAbsenceNotice, parentId, targetIds),
+    [absenceNoticeWith],
+  );
+  const mergeParentAbsenceNoticeOf = useCallback(
+    (parentId: FeatureId, targetIds: readonly FeatureId[]): string | null =>
+      absenceNoticeWith(mergeParentAbsenceNotice, parentId, targetIds),
+    [absenceNoticeWith],
   );
 
   /**
@@ -2661,9 +2671,13 @@ export function App(): JSX.Element {
    * `planParentCarry` を、確定と同じく確定の前の記録に当てる。
    */
   const reparentCarryNoticeOf = useCallback(
-    (destination: CarryDestination, targetIds: readonly FeatureId[]): readonly string[] => {
+    (
+      destination: CarryDestination,
+      targetIds: readonly FeatureId[],
+      features: readonly Feature[],
+    ): readonly string[] => {
       const s = store.getState();
-      return reparentCarryNotice(s.domain.histories, targetIds, destination, s.currentTime, calendar);
+      return reparentCarryNotice(s.domain.histories, features, targetIds, destination, s.currentTime, calendar);
     },
     [store, calendar],
   );
@@ -4977,7 +4991,7 @@ export function App(): JSX.Element {
               onDrawingChange={setMergeDrawing}
               onModalChange={toolModalChange('merge')}
               markedFeatureIds={markedFeatureIdList}
-              parentAbsenceNotice={parentAbsenceNoticeOf}
+              parentAbsenceNotice={mergeParentAbsenceNoticeOf}
               emptiedNotice={mergeEmptiedNoticeOf}
               laterAnchorsNotice={mergeLaterAnchorsNoticeOf}
               directDomainPreview={mergeDirectDomainPreviewOf}

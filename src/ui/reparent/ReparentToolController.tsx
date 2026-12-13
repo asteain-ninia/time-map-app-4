@@ -213,10 +213,14 @@ export interface ReparentToolControllerProps<S> {
     | undefined;
   /**
    * 移す地物の後の記録への引き継ぎの予告の文（B160）。年の計算は確定と同じなので、ホストが根から
-   * 作って渡す（板は根を持たない）。
+   * 作って渡す（板は根を持たない）。`features` は確定と同じ、その年の地物（板が渡す）。
    */
   readonly carryNotice?:
-    | ((destination: CarryDestination, targetIds: readonly FeatureId[]) => readonly string[])
+    | ((
+        destination: CarryDestination,
+        targetIds: readonly FeatureId[],
+        features: readonly Feature[],
+      ) => readonly string[])
     | undefined;
   /**
    * 行き先がほかの年に持っていて、確定が使い回す直轄領の名前（B219）。選び方は確定と同じなので、ホストが根から

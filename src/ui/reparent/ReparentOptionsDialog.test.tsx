@@ -362,24 +362,24 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
   it('どの枝でも行き先を渡して予告を呼び、返った文を予告文に出す', () => {
     const notice = vi.fn(() => ['移す地物の後の記録（3400年）でも、所属を同じように変えます。']);
     const { unmount } = mount({ initialParentId: asFeatureId('agg'), carryNotice: notice });
-    expect(notice).toHaveBeenCalledWith({ kind: 'existing', parentId: asFeatureId('agg') }, [asFeatureId('lone')]);
+    expect(notice).toHaveBeenCalledWith({ kind: 'existing', parentId: asFeatureId('agg') }, [asFeatureId('lone')], expect.any(Array));
     expect(screen.getByTestId('reparent-preview').textContent).toContain('3400年）でも、所属を同じように変えます');
     unmount();
     notice.mockClear();
     const none = mount({ initialChoice: REPARENT_CHOICE.None, carryNotice: notice });
-    expect(notice).toHaveBeenCalledWith({ kind: 'top' }, [asFeatureId('lone')]);
+    expect(notice).toHaveBeenCalledWith({ kind: 'top' }, [asFeatureId('lone')], expect.any(Array));
     none.unmount();
     notice.mockClear();
     mount({ initialChoice: REPARENT_CHOICE.Create, carryNotice: notice });
     // 名前が空のあいだは決定が無いので呼ばない。名前を入れると「新しく作る」を渡す。
     expect(notice).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部州' } });
-    expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')]);
+    expect(notice).toHaveBeenCalledWith({ kind: 'created' }, [asFeatureId('lone')], expect.any(Array));
     // 新しく作る上位領域を既にある上位領域の下に置くなら、その置き場も渡す（後の年の輪を見るのに使う）。
     notice.mockClear();
     fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
     fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
-    expect(notice).toHaveBeenLastCalledWith({ kind: 'created', underId: asFeatureId('agg') }, [asFeatureId('lone')]);
+    expect(notice).toHaveBeenLastCalledWith({ kind: 'created', underId: asFeatureId('agg') }, [asFeatureId('lone')], expect.any(Array));
     // 名前を打ち直しても、行き先が同じなら数え直さない。
     notice.mockClear();
     fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '南部' } });

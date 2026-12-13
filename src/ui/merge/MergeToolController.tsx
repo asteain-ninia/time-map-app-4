@@ -102,8 +102,8 @@ export interface MergeToolControllerProps<S> {
   /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
   readonly describeAbsent?: DescribeAbsent<S> | undefined;
   /**
-   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。結んでできる
-   * 地物は無期限なので、移す側の地物は渡さない（空）。年の計算は確定と同じ（ホストが渡す）。
+   * 選んだ上位領域が後の年に居なくなるときの予告の文（B146）。居なくならなければ null。`targetIds` は結ぶ対象で、
+   * 結んでできる地物が居る区間だけで数える。年の計算は確定と同じ（ホストが渡す）。
    */
   readonly parentAbsenceNotice?:
     | ((parentId: FeatureId, targetIds: readonly FeatureId[]) => string | null)
@@ -604,7 +604,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
           propertyCandidates={merge.propertyCandidates}
           buildNewProperties={merge.buildNewProperties}
           {...(props.parentAbsenceNotice
-            ? { parentAbsenceNotice: (parentId: FeatureId) => props.parentAbsenceNotice?.(parentId, []) ?? null }
+            ? { parentAbsenceNotice: (parentId: FeatureId) => props.parentAbsenceNotice?.(parentId, merge.targetIds) ?? null }
             : {})}
           {...(emptiedNotice === undefined ? {} : { emptiedNotice })}
           {...(directDomainPreview === undefined ? {} : { directDomainPreview })}
