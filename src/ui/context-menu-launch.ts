@@ -13,10 +13,10 @@
 //   TARGET can cease to exist while the menu is open (the menu suspends the global
 //   shortcuts — F1a — yet defense must not depend on that alone, 深層防御). Every
 //   other flow re-reads the live root downstream (EditDelete funnel / vertex-delete
-//   plan / unshare plan all no-op on a stale target; the tool arms collect their own
-//   targets), but EditProperties would have promoted a nonexistent id into the
-//   selection (setActiveFeature is unvalidated). So THIS seam re-checks existence
-//   against the LIVE root at the LIVE time before opening properties: absent ⇒ no-op
+//   plan / unshare plan all no-op on a stale target), but EditProperties and the tool
+//   arms would have promoted a nonexistent id into the selection (setActiveFeature is
+//   unvalidated). So THIS seam re-checks existence against the LIVE root at the LIVE
+//   time before opening properties / arming a tool: absent ⇒ no-op
 //   (the menu closes itself; nothing dangles — 教訓 5.5 / 5.6).
 
 import { assertNever } from '../domain/assert-never';
@@ -62,8 +62,11 @@ export interface MenuLaunchPorts {
    * 正直な空実装になる（黙って別の経路へ流さない）。
    */
   readonly createAnchorHere?: ((featureId: FeatureId) => void) | undefined;
-  /** Arm an edit tool (分割→knife / 所属変更→reparent / 結合→merge), selection pinned. */
-  readonly armEditTool: (tool: ToolId) => void;
+  /**
+   * メニューが出した地物を選んで、道具を替える（分割→knife / 所属変更→reparent / 結合→merge）。描きかけがあるあいだの
+   * 右クリックは選択を動かさないので、いまの選択に任せると、押していない地物が選ばれたまま道具だけが替わる（B386）。
+   */
+  readonly armEditTool: (tool: ToolId, featureId: FeatureId) => void;
   /** The FR-33 live unshare launcher (ONE composite undo unit + selection remap). */
   readonly unshare: (
     vertexIds: ReadonlySet<VertexId>,
@@ -140,13 +143,13 @@ export function launchMenuItem(
       ports.createAnchorHere?.(intent.featureId);
       return;
     case FLOW_KIND.Split:
-      ports.armEditTool(TOOL_ID.EditKnife);
+      armToolOnLive(TOOL_ID.EditKnife, intent.featureId, ports);
       return;
     case FLOW_KIND.ChangeAffiliation:
-      ports.armEditTool(TOOL_ID.EditReparent);
+      armToolOnLive(TOOL_ID.EditReparent, intent.featureId, ports);
       return;
     case FLOW_KIND.Merge:
-      ports.armEditTool(TOOL_ID.EditMerge);
+      armToolOnLive(TOOL_ID.EditMerge, intent.seedFeatureId, ports);
       return;
     case FLOW_KIND.Unshare:
       // A stale unshare target is a no-op inside buildUnsharePlan (owner does not
@@ -185,6 +188,12 @@ export function launchMenuItem(
     default:
       return assertNever(intent);
   }
+}
+
+/** 道具を替えるのと一緒に選択も移すので、プロパティと同じく、もう居ない地物なら何もしない。 */
+function armToolOnLive(tool: ToolId, featureId: FeatureId, ports: MenuLaunchPorts): void {
+  if (!featureExistsAt(ports.getRoot(), ports.getTime(), featureId)) return;
+  ports.armEditTool(tool, featureId);
 }
 
 /** Whether `featureId` is effective at the live (root, time) — the F1b guard. */

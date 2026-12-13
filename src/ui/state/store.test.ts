@@ -2335,6 +2335,16 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '時刻の変更を止める関門を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addTimeChangeGate(() => false)(),
   },
+  runAfterDraftSettled: {
+    group: 'invariant',
+    why: '渡された処理を、下書きの関門の後に走らせるだけ。自分では道具・鍵に触らない。',
+    run: (s) => s.getState().runAfterDraftSettled(() => undefined),
+  },
+  addDraftGate: {
+    group: 'invariant',
+    why: '下書きを聞く関門を足すだけ。道具・鍵には触らない。',
+    run: (s) => s.getState().addDraftGate(() => false)(),
+  },
   setDocumentLoadActive: {
     group: 'invariant',
     why: '読み込みの始まりと終わりの印だけ。道具・鍵には触らない。',

@@ -45,6 +45,7 @@ import type { SessionStore } from '../state/store';
 
 import { DISCARD_REASON, type DiscardReason } from './DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from './strings';
+import { useDraftGate } from './useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from './useDraftTimeGate';
 
 /** 「捨てる」と答えられて初めて実行する切替先。 */
@@ -65,7 +66,12 @@ interface SelectionMoveIntent {
   readonly restoreSelection: FeatureId | null;
 }
 
-type GuardIntent = ToolSwitchIntent | TimeMoveIntent | SelectionMoveIntent;
+/** 「捨てる」と答えられて初めて、別の地物を選んで道具を替える（右クリックから。B386）。 */
+interface SwitchOnFeatureIntent {
+  readonly switchTool: () => void;
+}
+
+type GuardIntent = ToolSwitchIntent | TimeMoveIntent | SelectionMoveIntent | SwitchOnFeatureIntent;
 
 export interface DraftSwitchGuardOptions<S> {
   readonly store: StoreApi<SessionStore<S>>;
@@ -289,6 +295,13 @@ export function useDraftSwitchGuard<S>(
     },
   });
 
+  useDraftGate(store, (proceed) => {
+    if (!armed || !hasCommittableDraft) return false;
+    intentRef.current = { switchTool: proceed };
+    setPending(DISCARD_REASON.Tool);
+    return true;
+  });
+
   const askOnEscape = useCallback(() => {
     intentRef.current = null;
     setPending(DISCARD_REASON.Escape);
@@ -342,6 +355,10 @@ export function useDraftSwitchGuard<S>(
     }
     if (lost > 0) discardedRef.current?.(lost);
     if (intent === null) return;
+    if ('switchTool' in intent) {
+      intent.switchTool();
+      return;
+    }
     const st = store.getState();
     if (intent.lock) {
       st.setMode(EDIT_MODE.View);

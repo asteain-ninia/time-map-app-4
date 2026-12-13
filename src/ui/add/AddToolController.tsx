@@ -59,6 +59,7 @@ import {
   type DiscardReason,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
 
 import { AddDraftStore } from './add-draft-store';
@@ -386,7 +387,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     // 出すと、**再武装が確認待ちで止まり、競合の板が地図の真ん中に居座ったまま二度と
     // 消えない**（実データの探索で踏んだ）。聞く相手は「いま自分で点を打っている人」だけに
     // 絞る。
-    if (prev !== null && add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow) {
+    if (prev !== null && asksOnToolSwitch) {
       // **板が出ている間は基準（`prevKindRef` / `prevToolRef`）を進めない**（年・選択の
       // 見張りと同じ理由。3 回目の手直し）。進めてしまうと、戻した動き自体が新しい変化に
       // 見えて板が閉じない。
@@ -425,6 +426,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     }
     prevKindRef.current = activeKind;
     prevToolRef.current = activeTool;
+    // 追加の道具を降りるのと一緒に選択が動いたとき（右クリックの［分割］など。B386）、下の見張りに
+    // 「描きかけのまま一覧で別の地物を選んだ」と読ませない（読むと、押していないのに視点がその地物へ飛ぶ）。
+    if (activeKind === null) prevActiveRef.current = activeFeature;
     // **黙って捨てない**（増分 3 の手直し D1）。ここへ届くころには道具もモードも既に
     // 切り替わっているので遷移は止められないが、捨てた事実は報せられる。
     const lost = draftSizeRef.current;
@@ -474,6 +478,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const hasDraftNow =
     add.phase !== ADD_PHASE.ConflictPaused &&
     ((add.session?.vertices.length ?? 0) > 0 || add.phase === ADD_PHASE.PropertyForm);
+  /** 道具を持ち替える前に聞く描きかけか（点を打っている最中だけ。上の見張りの注記）。 */
+  const asksOnToolSwitch = add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow;
 
   // 捨てる前の確認（D1。増分 2 の N-04（素性欄の下書き）と同じ器の形）。
   //
@@ -485,6 +491,12 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const [pendingDiscard, setPendingDiscard] = useState<PendingDiscard | null>(null);
   const pendingRef = useRef<PendingDiscard | null>(null);
   pendingRef.current = pendingDiscard;
+
+  useDraftGate(store, (proceed) => {
+    if (activeKind === null || !asksOnToolSwitch) return false;
+    setPendingDiscard({ reason: DISCARD_REASON.Tool, proceed });
+    return true;
+  });
 
   useDraftTimeGate({
     store,

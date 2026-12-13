@@ -149,7 +149,7 @@ describe('launchMenuItem — flow routing (fr96)', () => {
     const { ports, calls } = makePorts(rootWithA(true));
     launchMenuItem(MENU_ITEM_KIND.Split, modelForA(), ports);
     launchMenuItem(MENU_ITEM_KIND.ChangeAffiliation, modelForA(), ports);
-    expect(calls['armEditTool']).toEqual([[TOOL_ID.EditKnife], [TOOL_ID.EditReparent]]);
+    expect(calls['armEditTool']).toEqual([[TOOL_ID.EditKnife, A], [TOOL_ID.EditReparent, A]]);
   });
 
   it('Unshare → the live unshare launcher with the shared subset + owner', () => {

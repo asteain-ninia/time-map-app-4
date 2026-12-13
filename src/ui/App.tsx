@@ -2448,9 +2448,7 @@ export function App(): JSX.Element {
     [store, getReservedRawIds, vertexDeleteBinding, recordCommand],
   );
 
-  // fr96 — arm an edit tool from a menu intent (分割→ナイフ / 所属変更 / 結合). The
-  // SAME store transitions the toolbar buttons drive (単一真実源, 教訓 5.29). 持ち替えでは
-  // 地物の選択が残るので、右クリックした対象はそのまま選ばれている（増分 5c で既定が反転した）。
+  // 道具を構える。The SAME store transitions the toolbar buttons drive (単一真実源, 教訓 5.29).
   // 頂点の選択は `setActiveTool` の出口で捨てる（B114。印の無い道具に見えない頂点を残さない）。
   //
   // **増分 5b: `setMode(Edit)` を先に立てるのをやめた。** モードは道具から導出される
@@ -2460,6 +2458,23 @@ export function App(): JSX.Element {
   const armEditTool = useCallback(
     (tool: ToolId): void => {
       store.getState().setActiveTool(tool);
+    },
+    [store],
+  );
+
+  /**
+   * 右クリックした地物を選んで、道具を替える（分割 / 所属変更 / 結合。地図と一覧の共通の 1 本）。聞く価値の
+   * ある描きかけがあれば、［捨てる］と答えられるまで選択も道具も動かさない（B386）。既にその道具を構えているときは、
+   * 掴んでいる前の対象を離すために、`reArmActiveTool` と同じくいったん外して構え直す。
+   */
+  const armEditToolOn = useCallback(
+    (tool: ToolId, featureId: FeatureId): void => {
+      store.getState().runAfterDraftSettled(() => {
+        const rearms = store.getState().activeTool === tool;
+        store.getState().setActiveTool(rearms ? null : tool);
+        store.getState().setActiveFeature(featureId);
+        if (rearms) queueMicrotask(() => store.getState().setActiveTool(tool));
+      });
     },
     [store],
   );
@@ -2551,8 +2566,8 @@ export function App(): JSX.Element {
   //   DeleteVertex     → the SAME runEditDelete vertex branch the live EditDelete
   //                      takes, fed the intent's own {owner, vertexIds} payload;
   //   EditProperties   → (live-existence checked) promote + focus プロパティ tab;
-  //   Split / 所属変更 / 結合 → arm the matching edit tool (the flow's own session
-  //                      collects its targets from there);
+  //   Split / 所属変更 / 結合 → (live-existence checked) promote + arm the matching edit
+  //                      tool (the flow's own session collects its targets from there);
   //   Unshare          → the FR-33 live unshare launcher (ONE composite undo unit +
   //                      owner-selection remap onto the minted ids).
   /**
@@ -3067,7 +3082,7 @@ export function App(): JSX.Element {
         // (幽霊の取り消しを作らない、教訓 5.24)。読むだけのときは編集項目そのものが
         // 組み立てられない (compose の canEdit 一括無効化) ので、この経路には来ない。
         createAnchorHere: requestCreateAnchorHere,
-        armEditTool,
+        armEditTool: armEditToolOn,
         unshare: (vertexIds, ownerFeatureId) => runUnshareIntent(vertexIds, ownerFeatureId),
         // FR-113 個別非表示: force-hide the right-clicked feature through the session
         // display filter (no domain mutation / history / dirty). Works in View mode too.
@@ -3089,7 +3104,7 @@ export function App(): JSX.Element {
       registry,
       requestDelete,
       focusPropertyTab,
-      armEditTool,
+      armEditToolOn,
       runUnshareIntent,
       markSubtreeOf,
       reparentMarked,
