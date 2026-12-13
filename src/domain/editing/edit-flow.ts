@@ -65,7 +65,7 @@ export interface FeatureSnapshot {
   readonly edgeInsert?: EdgeInsert;
   /**
    * **頂点の削除**（FR-88）のときだけ立つ: 削除した頂点（削除した順）。隣り合う面情報が共有する、境の途中の一直線上の
-   * 頂点なら、共有している全部の面情報の、頂点が一直線に乗る全部の年の記録からも消す（問 22・B368。
+   * 頂点なら、共有している全部の面情報からも、見ている年から消す（問 22。
    * `shared-vertex-delete.ts`）。消すのは `applyEditProposal` で、同じ 1 つの提案の中なので取り消し 1 回で全部戻る
    * （辺に頂点を足す {@link edgeInsert} と対）。
    */

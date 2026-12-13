@@ -2,9 +2,10 @@
 // 計画 `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §1.2 の経路ごとに、確定の後の「ほかの面情報の歴史の錨の
 // 始まりの並び」と「共有頂点でつながっていない境の行」（`detectUnsharedSeamInconsistencies`）を固定する。
 //
-// どの経路も部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せてあり、題に「S6 で寄せた」などと書く（経路 1・2 は S2、
-// 4・7 は S3、6 は S4、8 は S5、3・5 は S6、9 は S7）。所有者の答え（2026-12-11: 歴史の錨を増やさない）のとおり「増えない」を
-// 期待し、部品が断る形（前の年に重なり・T 字ができる）だけが、見ている年に錨を立てる。経路 10（合体の付け替え）は問 2 の段
+// アプリが隣の境へ出し入れする経路は部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せてあり、題に「S6 で寄せた」など
+// と書く（経路 1・2 は S2、4・7 は S3、6 は S4、3・5 は S6）。所有者の答え（2026-12-11: 歴史の錨を増やさない）のとおり
+// 「増えない」を期待し、部品が断る形（前の年に重なり・T 字ができる）だけが、見ている年に錨を立てる。利用者が自分で頂点を
+// 削除・追加する経路 8・9 は、頂点がまっすぐな所にあっても、見ている年の錨から効く（所有者の答え 2026-12-13）。経路 10（合体の付け替え）は問 2 の段
 // Q2-9 で寄せる。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
 //
 // 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsFor`）を通す。
@@ -653,7 +654,7 @@ describe('B368 S2 — S2 の審査の材料: 前の年に重なり・前の版�
   });
 });
 
-describe('B368 — 経路 3〜9: ほかの面情報に歴史の錨は増えない', () => {
+describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）は歴史の錨を増やさず、利用者が削除・追加する頂点（8・9）は見ている年から効く', () => {
 
   it('経路 3 角の付け替え（S6 で寄せた）: 共有する角 (20,0) が 3000 年に動く記録があっても、2000 年に角を重ねた穴あけで、隣 H の錨は [0, 3000] のまま。1000 年の H と T も新しい頂点を引き、3000 年からは元の頂点のまま', () => {
     const moved = (id: string, w: number, e: number, name = id): Face => {
@@ -806,53 +807,43 @@ describe('B368 — 経路 3〜9: ほかの面情報に歴史の錨は増えな�
     expect(s.seams()).toEqual([]);
   });
 
-  it('経路 8 頂点の削除（S5 で寄せた）: 2000 年に E と B が共有する境の途中の一直線の頂点を E から削除すると、E の錨も B の錨も [0] のまま。1000 年にもその頂点は無い', () => {
+  it('経路 8 頂点の削除（利用者の操作は見ている年から効く）: 2000 年に E と B が共有する境の途中の一直線の頂点を E から削除すると、E も B も 2000 年の錨が 1 本でき、1000 年には頂点が残る', () => {
     const E = face('E', [['e0', 0, 0], ['a', 10, 0], ['m', 10, 5], ['b', 10, 10], ['e3', 0, 10]]);
     const B = face('B', [['a', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['b', 10, 10], ['m', 10, 5]]);
     const s = new Session([history([[0, E]]), history([[0, B]])]);
     s.deleteVertex(2000, 'E', 'm');
-    expect(s.starts('E')).toEqual([0]);
-    expect(s.starts('B')).toEqual([0]);
-    for (const year of [1000, 2000, 3000]) {
-      expect(s.idAt(year, 'E', 10, 5)).toBeUndefined();
-      expect(s.idAt(year, 'B', 10, 5)).toBeUndefined();
+    for (const id of ['E', 'B']) {
+      expect(s.starts(id)).toEqual([0, 2000]);
+      expect([1000, 2000, 3000].map((year) => s.idAt(year, id, 10, 5))).toEqual(['m', undefined, undefined]);
     }
     expect(s.seams()).toEqual([]);
     expect(s.overlaps()).toEqual([]);
     expect(s.reloadIssues()).toEqual([]);
   });
 
-  it('経路 9 「頂点」の道具で共有辺に頂点を足す（S7 で寄せた）: 2000 年に E の辺 (10,0)–(10,10) の途中 (10,5) に足すと、E の錨も B の錨も [0] のまま。1000 年にも両方が同じ頂点を引く', () => {
+  it('経路 9 「頂点」の道具で共有辺に頂点を足す（利用者の操作は見ている年から効く）: 2000 年に E の辺 (10,0)–(10,10) の途中 (10,5) に足すと、E も B も 2000 年の錨が 1 本でき、同じ頂点を引く。1000 年には無い', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
     const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
-    expect(s.starts('E')).toEqual([0]);
-    expect(s.starts('B')).toEqual([0]);
-    for (const year of [1000, 2000, 3000]) {
-      expect(s.idAt(year, 'E', 10, 5)).toBe(added);
-      expect(s.idAt(year, 'B', 10, 5)).toBe(added);
+    for (const id of ['E', 'B']) {
+      expect(s.starts(id)).toEqual([0, 2000]);
+      expect([1000, 2000, 3000].map((year) => s.idAt(year, id, 10, 5))).toEqual([undefined, added, added]);
     }
     expect(s.seams()).toEqual([]);
     expect(s.overlaps()).toEqual([]);
     expect(s.reloadIssues()).toEqual([]);
-    // 足した頂点を同じ年に動かすと、形はその年から変わる。前の年の形は変わらない。
+    // 足した頂点を同じ年に動かしても、錨は増えない。
     s.moveVertex(2000, 'E', added, c(12, 5));
-    expect(s.starts('E')).toEqual([0, 2000]);
-    expect(s.idAt(1000, 'B', 10, 5)).toBe(added);
+    expect([s.starts('E'), s.starts('B')]).toEqual([[0, 2000], [0, 2000]]);
     expect(s.idAt(2000, 'B', 12, 5)).toBe(added);
-    expect(s.seams()).toEqual([]);
-    // 動かした後に 1000 年を見て消せば、動いた後の記録には残る。
-    s.deleteVertex(1000, 'E', added);
-    expect(s.idAt(1000, 'B', 10, 5)).toBeUndefined();
-    expect(s.idAt(2000, 'B', 12, 5)).toBe(added);
-    expect(s.starts('E')).toEqual([0, 2000]);
     expect(s.seams()).toEqual([]);
   });
 
-  it('経路 9 隣の居ない辺に足しても、押した面情報に歴史の錨ができない。辺の外へ引いた頂点は、今までどおり見ている年の錨に入る', () => {
+  it('経路 9 隣の居ない辺に足すと、押した面情報だけに見ている年の錨ができる。辺の外へ引いた頂点も、見ている年の錨に入る', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
     const lone = s.addVertexOnEdge(2000, 'E', 'g0_0', 'g10_0', c(5, 0));
-    expect(s.starts('E')).toEqual([0]);
-    expect(s.idAt(1000, 'E', 5, 0)).toBe(lone);
+    expect([s.starts('E'), s.starts('B')]).toEqual([[0, 2000], [0]]);
+    expect(s.idAt(1000, 'E', 5, 0)).toBeUndefined();
+    expect(s.idAt(2000, 'E', 5, 0)).toBe(lone);
     const off = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(12, 5));
     expect(s.starts('E')).toEqual([0, 2000]);
     expect(s.starts('B')).toEqual([0, 2000]);
@@ -861,15 +852,15 @@ describe('B368 — 経路 3〜9: ほかの面情報に歴史の錨は増えな�
     expect(s.seams()).toEqual([]);
   });
 
-  it('経路 9 後の年に辺の端を動かし、その年から隣が同じ境を別の頂点で持つなら、足した頂点をその年の記録には入れない（S7 の Codex の審査）', () => {
+  it('経路 9 後の年に辺の端を動かし、その年から隣が同じ境を別の頂点で持つなら、足した頂点をその年の記録には入れない', () => {
     const s = new Session([]);
     s.add(0, box('E', 0, 10, 0, 10));
     s.moveVertex(3000, 'E', 'g10_10', c(10, 12));
     s.add(3000, face('B', [['b0', 10, 0], ['b1', 20, 0], ['b2', 20, 12], ['b3', 10, 12]]));
     const before = s.seams();
     const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
-    expect(s.starts('E')).toEqual([0, 3000]);
-    expect(s.idAt(1000, 'E', 10, 5)).toBe(added);
+    expect(s.starts('E')).toEqual([0, 2000, 3000]);
+    expect(s.idAt(1000, 'E', 10, 5)).toBeUndefined();
     expect(s.idAt(2000, 'E', 10, 5)).toBe(added);
     expect(s.idAt(3000, 'E', 10, 5)).toBeUndefined();
     expect(s.seams()).toEqual(before);
@@ -877,12 +868,14 @@ describe('B368 — 経路 3〜9: ほかの面情報に歴史の錨は増えな�
     expect(s.reloadIssues()).toEqual([]);
   });
 
-  it('経路 9 対照: 後の年に辺の端を動かしても、隣が同じ頂点でつながっていれば、その年の両方にも入る', () => {
+  it('経路 9 後の年に辺の端が動いていれば、その年の記録には、押した面情報にも隣にも入れない', () => {
     const s = new Session([history([[0, E0]]), history([[0, B0]])]);
     s.moveVertex(3000, 'E', 'g10_10', c(10, 12));
     const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
-    expect([s.starts('E'), s.starts('B')]).toEqual([[0, 3000], [0, 3000]]);
-    for (const id of ['E', 'B']) expect(s.idAt(3000, id, 10, 5)).toBe(added);
+    for (const id of ['E', 'B']) {
+      expect(s.starts(id)).toEqual([0, 2000, 3000]);
+      expect([1000, 2000, 3000].map((year) => s.idAt(year, id, 10, 5))).toEqual([undefined, added, undefined]);
+    }
     expect(s.seams()).toEqual([]);
   });
 
@@ -905,25 +898,22 @@ describe('B368 — 経路 3〜9: ほかの面情報に歴史の錨は増えな�
     }
   });
 
-  it('経路 9 経度 ±180 をまたぐ辺に足しても、どちらにも歴史の錨ができない', () => {
+  it('経路 9 経度 ±180 をまたぐ辺に足しても、両方に見ている年から入る', () => {
     const low = face('L', [['p', 170, 10], ['l1', 170, 0], ['l2', -170, 0], ['q', -170, 10]]);
     const up = face('U', [['p', 170, 10], ['q', -170, 10], ['u1', 170, 20]]);
     const s = new Session([history([[0, low]]), history([[0, up]])]);
     const added = s.addVertexOnEdge(2000, 'U', 'p', 'q', c(-180, 10));
-    expect([s.starts('L'), s.starts('U')]).toEqual([[0], [0]]);
-    expect(s.idAt(1000, 'L', -180, 10)).toBe(added);
+    expect([s.starts('L'), s.starts('U')]).toEqual([[0, 2000], [0, 2000]]);
+    expect([s.idAt(1000, 'L', -180, 10), s.idAt(2000, 'L', -180, 10)]).toEqual([undefined, added]);
     expect(s.seams()).toEqual([]);
     expect(s.overlaps()).toEqual([]);
   });
 
-  it('経路 9 斜めの辺に足した頂点を前の年へ入れると重なる隣が居るなら、見ている年に錨を立てる今までの書き方にする', () => {
+  it('経路 9 斜めの辺に足しても、前の年に同じ境を別の頂点で持つ隣と重ならない', () => {
     const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]]);
     const N = face('N', [['a', 10, 0], ['n1', 20, 0], ['n2', 20, 7], ['b', 13, 7]]);
     const W = face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]]);
     const at = c(10.8571429, 2);
-    const free = new Session([history([[0, K]]), history([[1000, N]])]);
-    free.addVertexOnEdge(1500, 'K', 'a', 'b', at);
-    expect([free.starts('K'), free.starts('N')]).toEqual([[0], [1000]]);
     const s = new Session([history([[0, K]]), history([[0, W]], 1000), history([[1000, N]])]);
     const before = s.seams();
     s.addVertexOnEdge(1500, 'K', 'a', 'b', at);

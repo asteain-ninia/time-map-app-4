@@ -27,12 +27,11 @@ import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
 import type { Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
-import { findJunctionVertexDelete, releaseCollinearVertices } from '../domain/editing/shared-vertex-delete';
+import { findJunctionVertexDelete } from '../domain/editing/shared-vertex-delete';
 import { getCalendar } from '../domain/time/calendar';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
 import { cascadedImpactLines, type CascadedImpact } from './property/end-here-impact';
-import { PROPERTY_STRINGS } from './property/messages';
 import { emptiedReturnLines } from './reparent/carry-notice';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './reparent/strings';
 import { formatTimePoint } from './timeline/time-display';
@@ -285,37 +284,12 @@ export function buildVertexDeletePlan(
   // (keeping the feature active). makeCommand reports deletion at feature-history
   // level only, so reresolve cannot prune the deleted vertex ids on its own.
   // 削除した頂点を添える。隣の面情報と共有する境の途中の一直線上の頂点なら、確定が共有している全部の面情報から、
-  // 歴史の錨を増やさずに前後の年の記録も含めて消す（問 22・B368。`domain/editing/shared-vertex-delete.ts`）。
+  // 見ている年から消す（問 22。`domain/editing/shared-vertex-delete.ts`）。
   return {
     kind: 'survive',
     featureId: current.id,
     snapshot: buildSnapshot({ feature: current, vertices: [], vertexDelete: { vertexIds: deleted } }),
   };
-}
-
-/**
- * 頂点の削除で地物が残るとき、消す前の確認の板に出す文（形が変わるか・ほかの面情報とほかの年からも消えるか）。境の途中の
- * 一直線上の頂点は、どの年からどう消えるかを確定と同じ 1 本（`releaseCollinearVertices`）に聞く（教訓 5.26）。純粋。
- */
-export function survivingDeleteLines(
-  root: DomainProject,
-  plan: Extract<VertexDeletePlan, { readonly kind: 'survive' }>,
-  at: TimePoint,
-  calendar: Calendar,
-): readonly string[] {
-  const { released, rest, blocked } = releaseCollinearVertices(
-    root.histories,
-    plan.featureId,
-    plan.snapshot.vertexDelete?.vertexIds ?? [],
-    at,
-    calendar,
-  );
-  const shapeKept = released.length + blocked.length > 0 && rest.length === blocked.length;
-  return [
-    shapeKept ? PROPERTY_STRINGS.vertexDeleteLineShapeKept : PROPERTY_STRINGS.vertexDeleteLineSurvives,
-    ...(released.length === 0 ? [] : [PROPERTY_STRINGS.vertexDeleteLineReleased(released.length)]),
-    ...(blocked.length === 0 ? [] : [PROPERTY_STRINGS.vertexDeleteLineBlocked(blocked.length)]),
-  ];
 }
 
 /** The selected vertex ids in the feature's own reference order (deterministic). */
