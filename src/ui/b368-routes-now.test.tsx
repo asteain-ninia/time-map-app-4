@@ -861,6 +861,50 @@ describe('B368 — 経路 3〜9: ほかの面情報に歴史の錨は増えな�
     expect(s.seams()).toEqual([]);
   });
 
+  it('経路 9 後の年に辺の端を動かし、その年から隣が同じ境を別の頂点で持つなら、足した頂点をその年の記録には入れない（S7 の Codex の審査）', () => {
+    const s = new Session([]);
+    s.add(0, box('E', 0, 10, 0, 10));
+    s.moveVertex(3000, 'E', 'g10_10', c(10, 12));
+    s.add(3000, face('B', [['b0', 10, 0], ['b1', 20, 0], ['b2', 20, 12], ['b3', 10, 12]]));
+    const before = s.seams();
+    const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
+    expect(s.starts('E')).toEqual([0, 3000]);
+    expect(s.idAt(1000, 'E', 10, 5)).toBe(added);
+    expect(s.idAt(2000, 'E', 10, 5)).toBe(added);
+    expect(s.idAt(3000, 'E', 10, 5)).toBeUndefined();
+    expect(s.seams()).toEqual(before);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('経路 9 対照: 後の年に辺の端を動かしても、隣が同じ頂点でつながっていれば、その年の両方にも入る', () => {
+    const s = new Session([history([[0, E0]]), history([[0, B0]])]);
+    s.moveVertex(3000, 'E', 'g10_10', c(10, 12));
+    const added = s.addVertexOnEdge(2000, 'E', 'g10_0', 'g10_10', c(10, 5));
+    expect([s.starts('E'), s.starts('B')]).toEqual([[0, 3000], [0, 3000]]);
+    for (const id of ['E', 'B']) expect(s.idAt(3000, id, 10, 5)).toBe(added);
+    expect(s.seams()).toEqual([]);
+  });
+
+  it('経路 8 まっすぐな頂点の削除も、後の年に隣が同じ境を別の頂点で持つなら、その年の記録には残す（共有していない頂点・隣が後の年に居なくなる共有頂点）', () => {
+    const ring = [['e0', 0, 0], ['a', 10, 0], ['m', 10, 5], ['b', 10, 10], ['e3', 0, 10]] as const;
+    const moved = ring.map(([id, x, y]) => [id, x, id === 'b' ? 12 : y] as const);
+    const E = history([[0, face('E', ring)], [3000, face('E', moved)]]);
+    const D = history([[0, face('D', [['a', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10], ['m', 10, 5]])]], 3000);
+    const W = history([[3000, face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 12], ['w3', 10, 12], ['wm', 10, 5]])]]);
+    for (const neighbours of [[W], [D, W]]) {
+      const s = new Session([E, ...neighbours]);
+      const before = s.seams();
+      expect(before.filter((row) => row.startsWith('t-junction'))).toEqual([]);
+      s.deleteVertex(2000, 'E', 'm');
+      expect(s.idAt(2000, 'E', 10, 5)).toBeUndefined();
+      expect(s.idAt(3000, 'E', 10, 5)).toBe('m');
+      expect(s.seams()).toEqual(before);
+      expect(s.overlaps()).toEqual([]);
+      expect(s.reloadIssues()).toEqual([]);
+    }
+  });
+
   it('経路 9 経度 ±180 をまたぐ辺に足しても、どちらにも歴史の錨ができない', () => {
     const low = face('L', [['p', 170, 10], ['l1', 170, 0], ['l2', -170, 0], ['q', -170, 10]]);
     const up = face('U', [['p', 170, 10], ['q', -170, 10], ['u1', 170, 20]]);

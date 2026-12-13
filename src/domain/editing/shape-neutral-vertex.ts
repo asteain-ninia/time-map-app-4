@@ -51,7 +51,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { breaksRingHierarchy } from './edge-insert-guards';
-import { BoxBuilder, REWRITE_BREAK, newBreakWithin, type Box, type RewrittenSpan } from './rewrite-breaks';
+import { BoxBuilder, REWRITE_BREAK, newBreakWithin, type Box, type RewriteBreak, type RewrittenSpan } from './rewrite-breaks';
 
 // --- 輪への並べ方（分割の切り口・辺に足した頂点・この部品が共有する） ---------------------------------
 
@@ -301,6 +301,9 @@ export interface ShapeNeutralResult {
  *   読み込んだ記録の経度 180 ちょうどの体や範囲の外で記録された体は、そのまま持つ（`storedCoordinateOnBranchOf`）。
  *   記録に既にある id を別の表記で渡したときは、例外の形（記録が割れる）として入れない。
  *
+ * - T より後に始まる、辺の端が T の時点と違う点にある錨へは、入れてもその年に新しい重なり・T 字ができないときだけ入れる
+ *   （その年にだけ、同じ境を別の id の頂点で持つ隣が居ると、片方にだけ頂点が入る）。
+ *
  * どれかの頂点が T の時点の辺の途中に乗らない、または T の時点で辺 a–b の両端の体がどの錨にも無い（確かめられない）
  * なら、何も書かず `applied` は偽。純関数。変化の無い履歴は同じ値を返す。
  */
@@ -368,39 +371,62 @@ export function insertCollinearVertex(
     ),
   );
 
-  let leftover: Leftover = LEFTOVER.None;
-  let changed = false;
-  // 頂点が辺の線からわずかに外れて入った錨（斜めの辺で目盛りに丸めた頂点）。前の年の重なりを調べるのはこれだけ。
-  const bent = new Set<AnchorEntry>();
-  // 書き換えた錨の、頂点を入れた辺と頂点の外接矩形（前の年を調べる地物を、この近くに絞る）。
-  const region = new BoxBuilder();
-  const next = histories.map((history, h) => {
-    let touched = false;
-    const entries = history.series.entries.map((entry, e) => {
-      const snap = entry.anchor.snapshot;
-      const accepted = vertices.filter((_, k) => perVertex[k]![h]![e] === true);
-      const missed = vertices.some((v, k) => perVertex[k]![h]![e] !== true && carries(snap, v));
-      if (missed && effectiveAt(history.series.entries, e, at, calendar)) leftover = LEFTOVER.TJunction;
-      if (accepted.length === 0) return entry;
-      const rewritten = insertInto(snap, edge, accepted, insertedIds, takes);
-      if (rewritten === snap) return entry;
-      touched = true;
-      const out = withEntrySnapshot(entry, rewritten);
-      // 頂点が辺の線にちょうど乗る（外積が 0）なら、その錨の形は少しも変わらないので、前の年の重なりを調べない。
-      if (!accepted.every((v) => heldEdges(snap).every((held) => exactlyOnLine(snap, held, v)))) bent.add(out);
-      for (const [p, q] of heldEdges(snap)) {
-        region.add(getVertex(snap.vertices, p)?.coordinate);
-        region.add(getVertex(snap.vertices, q)?.coordinate);
-      }
-      for (const v of accepted) region.add(v.coordinate);
-      return out;
+  /** 受け入れた錨のうち `into` が選ぶものへ頂点を入れる。 */
+  const rewriteAccepted = (into: (entry: AnchorEntry) => boolean) => {
+    let leftover: Leftover = LEFTOVER.None;
+    let changed = false;
+    // 頂点が辺の線からわずかに外れて入った錨（斜めの辺で目盛りに丸めた頂点）。前の年の重なりを調べるのはこれだけ。
+    const bent = new Set<AnchorEntry>();
+    // 書き換えた錨の、頂点を入れた辺と頂点の外接矩形（前の年を調べる地物を、この近くに絞る）。
+    const region = new BoxBuilder();
+    const next = histories.map((history, h) => {
+      let touched = false;
+      const entries = history.series.entries.map((entry, e) => {
+        const snap = entry.anchor.snapshot;
+        const accepted = vertices.filter((_, k) => perVertex[k]![h]![e] === true);
+        const missed = vertices.some((v, k) => perVertex[k]![h]![e] !== true && carries(snap, v));
+        if (missed && effectiveAt(history.series.entries, e, at, calendar)) leftover = LEFTOVER.TJunction;
+        if (accepted.length === 0 || !into(entry)) return entry;
+        const rewritten = insertInto(snap, edge, accepted, insertedIds, takes);
+        if (rewritten === snap) return entry;
+        touched = true;
+        const out = withEntrySnapshot(entry, rewritten);
+        // 頂点が辺の線にちょうど乗る（外積が 0）なら、その錨の形は少しも変わらないので、前の年の重なりを調べない。
+        if (!accepted.every((v) => heldEdges(snap).every((held) => exactlyOnLine(snap, held, v)))) bent.add(out);
+        for (const [p, q] of heldEdges(snap)) {
+          region.add(getVertex(snap.vertices, p)?.coordinate);
+          region.add(getVertex(snap.vertices, q)?.coordinate);
+        }
+        for (const v of accepted) region.add(v.coordinate);
+        return out;
+      });
+      if (!touched) return history;
+      changed = true;
+      return { featureId: history.featureId, series: { entries } };
     });
-    if (!touched) return history;
-    changed = true;
-    return { featureId: history.featureId, series: { entries } };
-  });
+    return { next, bent, region: region.box(), leftover, changed };
+  };
+  // 操作した年より後に始まり、辺の端が T の時点と違う点にある錨（後の年に端を動かした記録）。
+  const endsMovedLater = (entry: AnchorEntry): boolean => {
+    const snap = entry.anchor.snapshot;
+    if (compare(entry.start, at, calendar) <= 0) return false;
+    return heldEdges(snap).some(([p, q]) =>
+      [p, q].some((id) => {
+        const body = getVertex(snap.vertices, id);
+        return body !== undefined && !samePointAcrossSeam(body.coordinate, edge.a.has(id) ? ends.a : ends.b);
+      }),
+    );
+  };
+  const everywhere = rewriteAccepted(() => true);
+  // **端の動いた後の年の錨へ入れると、その年に新しい重なり・T 字ができるなら、そういう錨には入れない**（その年にだけ、同じ境を
+  // 別の id の頂点で持つ隣が居る形。S7 の Codex の審査）。入れなくても、その年の辺はどの面情報も頂点を持たないままで揃う。
+  const broken = breaksWithin(histories, everywhere.next, everywhere.bent, everywhere.region, calendar, (entry, old) =>
+    endsMovedLater(old) ? { start: entry.start } : undefined,
+  );
+  const { next, bent, region, leftover, changed } =
+    broken === REWRITE_BREAK.None ? everywhere : rewriteAccepted((entry) => !endsMovedLater(entry));
   if (!changed) return { histories, applied: true, notApplied: NOT_APPLIED.None, leftover };
-  const earlier = earlierYearsBreak(histories, next, bent, region.box(), at, calendar);
+  const earlier = earlierYearsBreak(histories, next, bent, region, at, calendar);
   if (earlier !== NOT_APPLIED.None) return notApplied(earlier);
   return { histories: next, applied: true, notApplied: NOT_APPLIED.None, leftover };
 }
@@ -432,6 +458,25 @@ function earlierYearsBreak(
   at: TimePoint,
   calendar: Calendar,
 ): NotApplied {
+  const broken = breaksWithin(before, after, bent, region, calendar, (entry) =>
+    compare(entry.start, at, calendar) < 0 ? { start: entry.start, until: at } : undefined,
+  );
+  if (broken === REWRITE_BREAK.Overlap) return NOT_APPLIED.EarlierOverlap;
+  return broken === REWRITE_BREAK.TJunction ? NOT_APPLIED.EarlierTJunction : NOT_APPLIED.None;
+}
+
+/**
+ * 入れた錨のうち `spanOf` が区間を返すものの効く年に、新しい重なり・T 字ができるか。区間は錨の効く終わりまで（`until` が
+ * 先ならそこまで）。`spanOf` の `old` は入れる前の錨。
+ */
+function breaksWithin(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  bent: ReadonlySet<AnchorEntry>,
+  region: Box | undefined,
+  calendar: Calendar,
+  spanOf: (entry: AnchorEntry, old: AnchorEntry) => { readonly start: TimePoint; readonly until?: TimePoint } | undefined,
+): RewriteBreak {
   const spans: RewrittenSpan[] = [];
   const changed = new Set<FeatureId>();
   after.forEach((history, h) => {
@@ -439,16 +484,17 @@ function earlierYearsBreak(
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
       const old = before[h]!.series.entries[e]!;
-      if (entry === old || compare(entry.start, at, calendar) >= 0) return;
+      const span = entry === old ? undefined : spanOf(entry, old);
+      if (span === undefined) return;
       const end = entryEffectiveEnd(entries, e, calendar);
-      spans.push({ start: entry.start, end: end === null || compare(at, end, calendar) < 0 ? at : end, bent: bent.has(entry) });
+      const { start, until } = span;
+      const cut = until !== undefined && (end === null || compare(until, end, calendar) < 0) ? until : end;
+      spans.push({ start, end: cut, bent: bent.has(entry) });
       const was = new Set(old.anchor.snapshot.features);
       for (const f of entry.anchor.snapshot.features) if (!was.has(f)) changed.add(f.id);
     });
   });
-  const broken = newBreakWithin(before, after, { spans, changed, region }, calendar);
-  if (broken === REWRITE_BREAK.Overlap) return NOT_APPLIED.EarlierOverlap;
-  return broken === REWRITE_BREAK.TJunction ? NOT_APPLIED.EarlierTJunction : NOT_APPLIED.None;
+  return newBreakWithin(before, after, { spans, changed, region }, calendar);
 }
 
 /** 1 つの錨の写しへ、`accepted` の頂点を辺 a–b を引く `takes` の地物の入れ物へ入れる。何も入らなければ同じ値。 */
