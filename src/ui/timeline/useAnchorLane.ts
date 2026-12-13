@@ -15,13 +15,14 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { AnchorEntry, AnchorSeries } from '../../domain/anchor-series';
+import { existenceIntervals, type ExistenceIndex } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { Calendar } from '../../domain/time/calendar';
 import { normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { AnchorLaneStats } from '../e2e/rail-observation';
-import { existenceRunsOf } from '../property/anchor-diff';
+import { liveExistenceIndex } from '../live-lookup';
 import type { SessionStore } from '../state/store';
 import {
   EMPTY_LANE_AGGREGATE,
@@ -50,6 +51,11 @@ export interface AnchorLaneBinding {
   readonly names: readonly string[];
   /** 描いている系列（選んでいる地物の自分の系列）。編集時刻バッジが「この年に錨があるか」を見る。 */
   readonly governingSeries: AnchorSeries | null;
+  /**
+   * 存在する区間の索引（記録 1 式ごと。`liveExistenceIndex`）。存在の帯（`source.runs`）と、見出しの「もう終わって
+   * いる」（`existenceStatusAt`）が同じ読み取りから決める。地物を選んでいない・根が無いときは null。
+   */
+  readonly existenceIndex: ExistenceIndex | null;
   /**
    * 錨 1 本ぶんの概算の大きさ（保存ファイルが何 KB 増えるかの材料）。**素性欄と同じ値**
    * （2026-09-07 の手直し）―― 旧版はレールだけこれを渡していなかったので、同じ純粋関数
@@ -113,12 +119,14 @@ export function useAnchorLane<S>(
         entries: [] as readonly AnchorEntry[],
         names: [] as readonly string[],
         governingSeries: null as AnchorSeries | null,
+        existenceIndex: null as ExistenceIndex | null,
         snapshotSize: null as AnchorSnapshotSize | null,
       };
     }
     const started = performance.now();
     const at = store.getState().currentTime;
     const governing = resolveGoverningSeries(root, activeFeature, at, calendar);
+    const existenceIndex = liveExistenceIndex(root, calendar);
     if (governing === null) {
       costs.current.sourceCount += 1;
       costs.current.lastSourceMs = performance.now() - started;
@@ -127,6 +135,7 @@ export function useAnchorLane<S>(
         entries: [] as readonly AnchorEntry[],
         names: [] as readonly string[],
         governingSeries: null as AnchorSeries | null,
+        existenceIndex,
         snapshotSize: null as AnchorSnapshotSize | null,
       };
     }
@@ -135,10 +144,10 @@ export function useAnchorLane<S>(
     const names = entries.map(
       (e) => e.anchor.snapshot.features.find((f) => f.id === activeFeature)?.attributes.name ?? '',
     );
-    const runs = existenceRunsOf(governing.series.entries, activeFeature, calendar);
+    // 存在の帯は、その地物が存在する区間（地図・一覧と同じ読み取り）。歴史の錨の印は記録のまま全部出す。
     const source = laneSourceOf(
       entries.map((e) => e.start),
-      runs,
+      existenceIntervals(existenceIndex, activeFeature),
       calendar,
     );
     costs.current.sourceCount += 1;
@@ -148,6 +157,7 @@ export function useAnchorLane<S>(
       entries,
       names,
       governingSeries: governing.series,
+      existenceIndex,
       snapshotSize: governing.effectiveSize,
     };
   }, [generation, activeFeature, calendar, store, getRoot]);
@@ -215,6 +225,7 @@ export function useAnchorLane<S>(
     entries: resolved.entries,
     names: resolved.names,
     governingSeries: resolved.governingSeries,
+    existenceIndex: resolved.existenceIndex,
     snapshotSize: resolved.snapshotSize,
     featureId: activeFeature,
     onlyOrigin,

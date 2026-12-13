@@ -150,13 +150,28 @@ describe('保存の行き先 — 設計書 §D.3 の 4 状態', () => {
       currentTime: timePointYear(1500),
       series: seriesAt(0),
       featurePresent: false,
-      featureEnded: true,
+      featureAbsence: 'ended',
       calendar: cal,
       snapshotSize: null,
     });
     expect(p.kind).toBe(EDIT_PLAN_KIND.FeatureAbsent);
     expect(p.badgeNote).toBe(EDIT_PLAN_STRINGS.noteFeatureEnded);
     expect(p.reason).toBe(EDIT_PLAN_STRINGS.reasonFeatureEnded('1500年'));
+  });
+
+  it('③-c 歴史の錨はあるのに存在しない年は、「終わっています」と言わず「存在しません」と言う（問 2 の段 Q2-2）', () => {
+    const p = decideEditPlan({
+      currentTime: timePointYear(1500),
+      series: seriesAt(0),
+      featurePresent: false,
+      featureAbsence: 'unrecorded',
+      calendar: cal,
+      snapshotSize: null,
+    });
+    expect(p.kind).toBe(EDIT_PLAN_KIND.FeatureAbsent);
+    expect(p.savable).toBe(false);
+    expect(p.badgeNote).toBe(EDIT_PLAN_STRINGS.noteFeatureNotExisting);
+    expect(p.reason).toBe(EDIT_PLAN_STRINGS.reasonFeatureNotExisting('1500年'));
   });
 
   it('④年ちょうどでない ⇒ 押せない。理由と、丸めた先が出る', () => {

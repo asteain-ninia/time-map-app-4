@@ -147,8 +147,21 @@ describe('anchorDeleteRefusalMessage（歴史の錨を消す前の板を開か�
 
 const greg = getCalendar('gregorian');
 
+const OWN = pointFeature('own', 'own', 0, 0);
+
+/** 錨に地物 own を載せる（押せるかは、その年に地物が存在するかで決まる。地物の載っていない錨の年は存在しない）。 */
+function carryingOwn(e: AnchorEntry): AnchorEntry {
+  return createAnchorEntry(
+    createAnchor(e.anchor.id, createAnchorSnapshot([OWN.feature], createVertexStore([OWN.vertex]))),
+    e.start,
+    e.end,
+  );
+}
+
 function entry(seed: number, start: number, end: number | null = null): AnchorEntry {
-  return createAnchorEntry(makeAnchor(seed), timePointYear(start), end === null ? null : timePointYear(end));
+  return carryingOwn(
+    createAnchorEntry(makeAnchor(seed), timePointYear(start), end === null ? null : timePointYear(end)),
+  );
 }
 
 /** 系列 1 本だけの世界で、`year` 年に終わりを打つ錨を引く。 */
@@ -222,7 +235,8 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
         anchorSeriesArb(greg),
         fc.array(fc.integer({ min: -500, max: 500 }), { minLength: 1, maxLength: 8 }),
         fc.array(fc.nat(), { minLength: 32, maxLength: 32 }),
-        (sorted, years, swaps) => {
+        (generated, years, swaps) => {
+          const sorted: AnchorSeries = { entries: generated.entries.map(carryingOwn) };
           const arr = [...sorted.entries];
           for (let i = arr.length - 1; i > 0; i--) {
             const j = swaps[i % swaps.length]! % (i + 1);

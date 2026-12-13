@@ -627,12 +627,14 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.seams()).toEqual(['t-junction:H,d-7@3000', 't-junction:H,T@3000']);
   });
 
-  it('経路 4 競合解決の削りの角: 1000 年に描いた X を、K を優先して削ると、削った角が K の辺に入り、K の錨は [0] → [0, 1000]', () => {
+  it('経路 4 競合解決の削りの角（S3 で寄せた）: 1000 年に描いた X を、K を優先して削ると、削った角が K の辺に入り、K の錨は [0] のまま。角は K の 0 年の錨に入り、500 年にも引く', () => {
     const s = new Session([history([[0, box('K', 0, 10, 0, 10)]])]);
     s.add(1000, face('X', [['x0', 8, 2], ['x1', 14, 2], ['x2', 14, 6], ['x3', 8, 6]]), 'K');
-    expect(s.starts('K')).toEqual([0, 1000]);
-    expect(s.idAt(1000, 'K', 10, 2)).toBeDefined();
-    expect(s.idAt(500, 'K', 10, 2)).toBeUndefined();
+    expect(s.starts('K')).toEqual([0]);
+    const corner = s.idAt(1000, 'K', 10, 2);
+    expect(corner).toBeDefined();
+    expect(s.idAt(1000, 'X', 10, 2)).toBe(corner);
+    expect(s.idAt(500, 'K', 10, 2)).toBe(corner);
     expect(s.seams()).toEqual([]);
   });
 
@@ -678,13 +680,22 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.idAt(1600, dd, 10, 5)).toBe(s.idAt(1600, 'C2', 10, 5));
   });
 
-  it('経路 7 直轄領の交点: 上位領域が 1500 年に東の辺を動かす記録を持つと、1000 年から続く下位領域の錨が 1500 年で割れる', () => {
+  it('経路 7 直轄領の交点（S3 で寄せた）: 上位領域が 1500 年に東の辺を動かす記録を持っても、1000 年から続く下位領域の錨は割れない。1500 年の交点も 1000 年の錨に入り、直轄領の 1000 年の錨も同じ頂点を引く', () => {
     const s = new Session([history([[1000, box('P', 0, 40, 0, 40)], [1500, box('P', 0, 38, 0, 40)]])]);
     s.add(1000, box('C', 35, 45, 10, 20, 'P'));
-    expect(s.starts('C')).toEqual([1000, 1500]);
-    expect(s.idAt(1000, 'C', 40, 10)).toBeDefined();
-    expect(s.idAt(1500, 'C', 38, 10)).toBeDefined();
-    expect(s.idAt(1000, 'C', 38, 10)).toBeUndefined();
+    expect(s.starts('C')).toEqual([1000]);
+    const dd = s.directDomain();
+    const at40 = s.idAt(1000, 'C', 40, 10);
+    const at38 = s.idAt(1500, 'C', 38, 10);
+    expect(at40).toBeDefined();
+    expect(at38).toBeDefined();
+    expect(s.idAt(1000, dd, 40, 10)).toBe(at40);
+    expect(s.idAt(1500, dd, 38, 10)).toBe(at38);
+    // 1500 年の交点は、1000〜1500 年の C と直轄領の境（辺 (35,10)–(40,10)）の途中にも、両方に入る（逆向きの T 字にならない）。
+    expect(s.idAt(1000, 'C', 38, 10)).toBe(at38);
+    expect(s.idAt(1000, dd, 38, 10)).toBe(at38);
+    expect(s.idAt(1500, 'C', 40, 10)).toBe(at40);
+    expect(s.seams()).toEqual([]);
   });
 
   it.todo('経路 8 頂点の削除（問 22）: 2000 年に A と B が共有する境の途中の一直線の頂点を A から削除すると、B の錨は [0] → [0, 2000]（書き手は fix-1211-direct-domain の枝にだけある）');
@@ -696,6 +707,56 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.starts('B')).toEqual([0, 2000]);
     expect(s.idAt(2000, 'B', 10, 5)).toBe(added);
     expect(s.idAt(1000, 'B', 10, 5)).toBeUndefined();
+    expect(s.seams()).toEqual([]);
+  });
+});
+
+describe('B368 S3 — 競合解決の削りの角: 前の年へ入れると重なり・T 字ができるなら、押した年に錨を立てる今までの書き方にする（S3 の審査の止める指摘 V1・V5）', () => {
+  // K の東の辺 a (10,0) – b (13,7) は斜め。1500 年に X を描いて K を優先して削ると、X の角 (10+6/7, 2)・(10+12/7, 4) は
+  // 目盛りへ丸めて K の辺に入り、辺の線からわずかに外へ出る。
+  const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 13, 7], ['k3', 0, 7]]);
+  const X = face('X', [['x0', 8, 2], ['x1', 16, 2], ['x2', 16, 4], ['x3', 8, 4]]);
+
+  it('V1: W が同じ境を別の id の頂点で持ち 0〜1000 年だけ居ると、K は 1500 年に錨を立てて角を入れる。0 年の K は元の形のままで、どの年も重ならず、開き直しても修復を聞かれない', () => {
+    const W = face('W', [['w0', 10, 0], ['w1', 20, 0], ['w2', 20, 7], ['w3', 13, 7]]);
+    const s = new Session([history([[0, K]]), history([[0, W]], 1000)]);
+    s.add(1500, X, 'K');
+    expect(s.starts('K')).toEqual([0, 1500]);
+    expect(s.idAt(0, 'K', 10, 0)).toBe('a');
+    const k0 = featuresAt(s.root, Y(0)).find((f) => f.id === asFeatureId('K'));
+    expect(k0?.kind === 'leaf' ? k0.shape.rings[0]!.vertexIds.map(String) : []).toEqual(['k0', 'a', 'b', 'k3']);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+
+  it('V5: W が角 a を K と共有し、W の辺の途中に K の角 b が乗る（前からある T 字）形でも、同じく 1500 年に錨を立て、重ならない', () => {
+    const W = face('W', [['a', 10, 0], ['w1', 20, 0], ['w2', 16, 14]]);
+    const s = new Session([history([[0, K]]), history([[0, W]], 1000)]);
+    const before = s.reloadIssues();
+    s.add(1500, X, 'K');
+    expect(s.starts('K')).toEqual([0, 1500]);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual(before);
+  });
+
+  it('対照: W が居なければ、同じ削りは K に錨を立てず、角を K の 0 年の錨に入れる', () => {
+    const s = new Session([history([[0, K]])]);
+    s.add(1500, X, 'K');
+    expect(s.starts('K')).toEqual([0]);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+  });
+});
+
+describe('B368 S3 — 経路 4 の前の年の錨（S3 の審査の低い指摘 1）', () => {
+  it('K が 0 年と 500 年に錨を持ち、1000 年に描いた X を K を優先して削ると、角は 500 年の錨（押した年を覆う錨）にも 0 年の錨にも入る。錨は増えず、どの年も T 字が無い', () => {
+    const s = new Session([history([[0, box('K', 0, 10, 0, 10)], [500, box('K', 0, 10, 0, 10, undefined, '改名後の K')]])]);
+    s.add(1000, face('X', [['x0', 8, 2], ['x1', 14, 2], ['x2', 14, 6], ['x3', 8, 6]]), 'K');
+    expect(s.starts('K')).toEqual([0, 500]);
+    const corner = s.idAt(1000, 'K', 10, 2);
+    expect(corner).toBeDefined();
+    expect(s.idAt(700, 'K', 10, 2)).toBe(corner);
+    expect(s.idAt(200, 'K', 10, 2)).toBe(corner);
     expect(s.seams()).toEqual([]);
   });
 });

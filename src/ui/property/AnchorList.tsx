@@ -25,6 +25,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { TimeInterval } from '../../domain/affiliation/interval-edit';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorSnapshot } from '../../domain/anchor';
 import type { AnchorId, FeatureId } from '../../domain/ids';
@@ -482,7 +483,7 @@ export function anchorDeleteImpactView(
         heading: PROPERTY_STRINGS.impactHeadingGone,
         lines: [
           PROPERTY_STRINGS.anchorDeleteLineRecord(formatTimePoint(start)),
-          ...anchorDeleteOutcomeLines(outcome),
+          ...anchorDeleteOutcomeLines(start, outcome),
         ],
       },
       // 下位領域を全て失う集約地物が一緒に終わる・記録ごと無くなるときは、押す前に言う（B78）。
@@ -500,20 +501,43 @@ export function anchorDeleteImpactView(
 
 /**
  * 錨を消した後にこの地物がどうなるかの文（バグ狩り 2026-11-08 の 4 回目 1-3）。最初の錨・前の記録が先に
- * 終わっている錨では「1 つ前の姿が続く」が嘘になるので、消した後の系列から決めた結果
- * （{@link anchorDeleteOutcomeOf}）で言い分ける。結果が分からなければ、続くとも消えるとも言わない
- * （既定の文へ落とさない。GPT の審査 1）。
+ * 終わっている錨では「1 つ前の姿が続く」が嘘になるので、削除の前後の存在する年を比べた結果
+ * （{@link anchorDeleteOutcomeAcross}）で言い分ける。結果が分からなければ、続くとも消えるとも言わない
+ * （既定の文へ落とさない。GPT の審査 1）。`start` は消す錨の年。
  */
-function anchorDeleteOutcomeLines(outcome: AnchorDeleteOutcome | null): readonly string[] {
+function anchorDeleteOutcomeLines(start: TimePoint, outcome: AnchorDeleteOutcome | null): readonly string[] {
   const label = (t: TimePoint | null): string | null => (t === null ? null : formatTimePoint(t));
+  const ranges = (intervals: readonly TimeInterval[]): string =>
+    intervals
+      .map((iv) => PROPERTY_STRINGS.anchorDeleteRange(formatTimePoint(iv.start), label(iv.end)))
+      .join(PROPERTY_STRINGS.existenceRunSeparator);
   if (outcome === null) return [];
   switch (outcome.kind) {
+    case 'unchanged':
+      return [
+        PROPERTY_STRINGS.anchorDeleteLineUnchanged(
+          formatTimePoint(start),
+          outcome.cause === null ? null : PROPERTY_STRINGS.derivedAbsenceCause(outcome.cause, false),
+        ),
+      ];
     case 'gone':
       return [PROPERTY_STRINGS.anchorDeleteLineGone];
     case 'starts-later':
       return [PROPERTY_STRINGS.anchorDeleteLineFirst(formatTimePoint(outcome.startsAt))];
     case 'absent':
       return [PROPERTY_STRINGS.anchorDeleteLineGap(label(outcome.reappearsAt))];
+    case 'absent-by-reading':
+      return [
+        PROPERTY_STRINGS.anchorDeleteLineAbsentByReading(
+          PROPERTY_STRINGS.derivedAbsenceCause(outcome.cause, false),
+          label(outcome.reappearsAt),
+        ),
+      ];
+    case 'changed':
+      return [
+        ...(outcome.lost.length > 0 ? [PROPERTY_STRINGS.anchorDeleteLineLost(ranges(outcome.lost))] : []),
+        ...(outcome.gained.length > 0 ? [PROPERTY_STRINGS.anchorDeleteLineGained(ranges(outcome.gained))] : []),
+      ];
     case 'previous-continues':
       return [
         PROPERTY_STRINGS.anchorDeleteLineFallback,

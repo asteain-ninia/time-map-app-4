@@ -49,7 +49,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { getVertex } from '../../domain/vertex';
 
-import { featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt, liveExistenceIndex, verticesAt } from '../live-lookup';
 import { AddDraftForm } from '../add/AddPropertyForm';
 import type { AddDraftStore } from '../add/add-draft-store';
 import { FeatureLedger, type LedgerQuickEdit } from '../discovery/FeatureLedger';
@@ -122,6 +122,8 @@ function anchorLookupOf(getRoot: () => DomainProject, calendar: Calendar): Ancho
     governingSeriesOf(featureId: FeatureId, at: TimePoint): GoverningAnchorSeries | null {
       return resolveGoverningSeries(getRoot(), featureId, at, calendar);
     },
+    // 見出しと「続く」の行が引く、存在する区間の索引（記録 1 式ごとに 1 回作る）。
+    existenceIndex: () => liveExistenceIndex(getRoot(), calendar),
   };
 }
 

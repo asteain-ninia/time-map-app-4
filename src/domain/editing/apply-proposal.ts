@@ -127,6 +127,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
+import { vertexMovesFrom } from './edge-insert-guards';
 import {
   NOT_APPLIED,
   edgeIndexFor,
@@ -3261,8 +3262,8 @@ function beforeBodiesAcrossHistories(
  *   続けて並ぶ輪が無い錨と、a・b の座標が T の時点と違う錨には入れずに先へ進む（B150 とその審査の
  *   指摘 1・2）。
  * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。
- * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りは面情報だけに入れる。
- *   {@link insertVertexIntoAreaEdge}）。
+ * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りと直轄領の交点が部品に断られた
+ *   ときは面情報だけに入れる。{@link insertVertexIntoAreaEdge}）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
@@ -3371,11 +3372,25 @@ function applyEdgeInsertToHistories(
 }
 
 /**
- * 重なりのダイアログの削りで、削った面の頂点 `vertex` が優先した面の辺 a–b の途中に乗ったとき、その辺にも同じ
- * 頂点を入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。入れ方は辺に頂点を足す
- * 確定と同じ 1 本（{@link applyEdgeInsertToHistories}。T の時点の錨に入れ、端が動いていない後ろの錨へも引き継ぐ。
- * 同じ辺を引くほかの面情報 ―― 上位領域の直轄領など ―― にも入る）。**面情報だけに入れる**（線情報と面情報が頂点を
- * 共有する仕組みは外すと決まった。所有者の決定 2026-11-23）。
+ * 一直線に乗る頂点 `vertex` を、ほかの面情報の辺 a–b にも入れて共有頂点にする。通るのは 2 か所。
+ * - 重なりのダイアログの削りで、削った面の角が優先した面の辺の途中に乗ったとき（B198。`ui/consistency-binding.ts` の
+ *   `shareTrimmedCorners`）。
+ * - 直轄領を組み立てて採番した交点が、下位領域などの辺の途中に乗ったとき（B324 の C-1。`promotion/direct-domain-crossings.ts`）。
+ *
+ * 入れ方は形を変えない頂点の部品（{@link insertCollinearVertex}。B368、所有者の答え 2026-12-11「歴史の錨を増やさない」）。
+ * 辺 a–b を同じ座標で持つ全部の面情報の全部の歴史の錨（T より前の錨も、後ろの錨も）に入れ、歴史の錨は挿さない。
+ * **面情報だけに入れる**（線情報と面情報が頂点を共有する仕組みは外すと決まった。所有者の決定 2026-11-23）。
+ *
+ * 頂点の id をある錨の効く年に別の座標で持つ錨（削る前から削った面が持っていて、後の年の錨で動く角など）があると、その錨と、
+ * 年の重なりで連なる同じ辺の錨には入れない（T 字のまま残し、データ整合性チェックの継ぎ目の検出が言う。B198 の (ア)、計画
+ * §6 の問い 2 の仮決定 (ア)）。頂点が T の時点の辺の途中に乗らなければ何も書かない（呼び手は同じ `liesMidEdge` で辺を
+ * 探すので、普通は起きない。形の変わる書き方へは戻らない）。
+ *
+ * **部品が「前の年へ入れると、その年に新しい重なりか前の版に無い T 字ができる」と言ったとき**（`NOT_APPLIED.EarlierOverlap`・
+ * `EarlierTJunction`。斜めの辺で目盛りに丸めた角が辺の線からわずかに外へ出て、前の年に境を同じ頂点で共有しない隣と重なる
+ * 形。S3 の審査の止める指摘）は、押した年（T）に錨を立てる今までの書き方にする（{@link applyEdgeInsertToHistories}。
+ * 進め役の仮決定 2026-12-11。分割・穴あけの切り口と同じ）。今までの書き方は、入れた錨の座標を後ろの錨へそのまま引き継ぐ
+ * ので、その年より後に別の座標を持つ頂点（`vertexMovesFrom`）は今までどおり入れない（T 字のまま残す）。
  *
  * 純関数。変化の無い履歴は同じ値を返す。
  */
@@ -3386,6 +3401,19 @@ export function insertVertexIntoAreaEdge(
   anchorTime: TimePoint,
   calendar: Calendar,
 ): FeatureHistory[] {
+  const isArea = (f: Feature): boolean => f.kind === FEATURE_KIND.Leaf;
+  const inserted = insertCollinearVertex(
+    histories,
+    { a: new Set([edge.startVertexId]), b: new Set([edge.endVertexId]) },
+    [vertex],
+    anchorTime,
+    calendar,
+    isArea,
+  );
+  if (inserted.notApplied !== NOT_APPLIED.EarlierOverlap && inserted.notApplied !== NOT_APPLIED.EarlierTJunction) {
+    return [...inserted.histories];
+  }
+  if (vertexMovesFrom(histories, vertex, anchorTime, calendar)) return [...histories];
   return applyEdgeInsertToHistories(
     histories,
     { startVertexId: edge.startVertexId, endVertexId: edge.endVertexId, vertexId: vertex.id },
@@ -3393,7 +3421,7 @@ export function insertVertexIntoAreaEdge(
     [vertex],
     anchorTime,
     calendar,
-    (f) => f.kind === FEATURE_KIND.Leaf,
+    isArea,
   );
 }
 

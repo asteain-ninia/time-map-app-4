@@ -56,6 +56,7 @@ import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anc
 import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
+import { existenceIntervals } from '../../domain/hierarchy/existence';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { ownerLookupFromMap, type VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
@@ -70,13 +71,14 @@ import { formatTimePoint, formatYear } from '../timeline/time-display';
 import { DELETE_TARGET_KIND } from '../../domain/deletion';
 
 import { anchorRowsOf, type AnchorRow } from './anchor-diff';
-import { existenceLabelOf } from './existence-label';
+import { absentStateText, existenceLabelOf, upcomingEndText } from './existence-label';
 import { useModalChannels } from '../a11y/index';
 
 import { AnchorSection, type StartEditorSignal } from './AnchorSection';
 import type { AnchorStartEditStore } from './anchor-start-edit';
 import { BasicInfoForm } from './BasicInfoForm';
 import {
+  absenceKindOf,
   existenceStatusAt,
   featureSnapshotNear,
   type ExistenceStatus,
@@ -365,13 +367,23 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     () => governingSeries ?? ownSeries,
     [governingSeries, ownSeries],
   );
+  // 存在する区間の索引（記録 1 式ごと。地図・一覧と同じ読み取り）。集約地物の存在は下位領域の歴史の錨で決まるので、
+  // 鍵は自分の系列ではなく `domain`（下位領域を終わらせただけでも見出しと「続く」の行が変わる）。地物を選んでいない
+  // あいだは引かない（確定のたびに索引を作らない）。
+  const hasTarget = targetFeatureId !== null;
+  const existenceIndex = useMemo(
+    () => (hasTarget ? anchorLookup.existenceIndex() : null),
+    [anchorLookup, domain, hasTarget],
+  );
   // **いま見ている年に、選んでいる地物がどういう状態か**（司令塔の決定 (12) / 設計適合
   // 指摘 5・GPT #5・バグ狩り 2-3）。終わらせた年（以後）に選択を保ったまま「○○年で
   // 終わっています」と読めるようにする。時刻レールの見出しも同じ 1 本から決める。
   const existence = useMemo<ExistenceStatus>(
-    () => existenceStatusAt(displaySeries, targetFeatureId, currentTime, calendar),
-    [displaySeries, targetFeatureId, currentTime, calendar],
+    () => existenceStatusAt(existenceIndex, targetFeatureId, currentTime),
+    [existenceIndex, targetFeatureId, currentTime],
   );
+  /** 存在しない年に、理由を言う文（存在する年・状態が分からないときは null）。 */
+  const absentState = useMemo(() => absentStateText(existence), [existence]);
   /** 居ない年に見出しへ出す名前（その年より前の最後の姿、無ければ最初の姿）。 */
   const absentName = useMemo<string | null>(() => {
     if (feature !== null) return null;
@@ -500,18 +512,18 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [anchorStartEdit, handleSelectAnchor]);
 
   // --- 保存の行き先（設計書 §D.3 の表） -------------------------------------
-  const editPlan: EditPlan = useMemo(
-    () =>
-      decideEditPlan({
-        currentTime,
-        series: governing?.series ?? null,
-        featurePresent: feature !== null,
-        featureEnded: existence.kind === 'ended',
-        calendar,
-        snapshotSize: governing?.effectiveSize ?? null,
-      }),
-    [currentTime, governing, feature, calendar, existence],
-  );
+  const editPlan: EditPlan = useMemo(() => {
+    // 居ない理由（まだ・もう終わっている・歴史の錨はあるのに存在しない）を、バッジでも言い分ける。
+    const absence = absenceKindOf(existence);
+    return decideEditPlan({
+      currentTime,
+      series: governing?.series ?? null,
+      featurePresent: feature !== null,
+      ...(absence === null ? {} : { featureAbsence: absence }),
+      calendar,
+      snapshotSize: governing?.effectiveSize ?? null,
+    });
+  }, [currentTime, governing, feature, calendar, existence]);
 
   // --- 下書き（名前・種別ラベル・参照名・見た目・作業メモ、設計書 §C.6） ------
   const baseline = useMemo<PropertyEditValues>(
@@ -893,9 +905,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * 「0年 → 2000年、3000年 → 継続中」のように出す。
    */
   const existenceLabel = useMemo<string | undefined>(() => {
-    if (displaySeries === null || targetFeatureId === null) return undefined;
-    return existenceLabelOf(displaySeries.entries, targetFeatureId, calendar);
-  }, [displaySeries, targetFeatureId, calendar]);
+    if (displaySeries === null || targetFeatureId === null || existenceIndex === null) return undefined;
+    return existenceLabelOf(existenceIntervals(existenceIndex, targetFeatureId));
+  }, [displaySeries, targetFeatureId, existenceIndex]);
 
   /**
    * 親欄の 3 ボタンの配線（増分 7 の中身 3b）。**3 つとも渡されているときだけ**繋ぐ ――
@@ -934,13 +946,12 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 旧版は「終わりのある最初の錨」から引いていたので、過去に終わって後で再び現れた
     // 地物や、終わる年より前を見ているときも「終わっています」と言っていた。いま見ている
     // 年の解決結果（`existence`）から決める。終わった後の年の表示は下の `ended` の欄。
-    const endsAt = existence.kind === 'present' ? existence.endsAt : null;
+    // 終了年が無いまま、下位領域が存在しなくなって先の年に存在しなくなるときは、その理由を言う（`upcomingEndText`）。
+    const endStateText = upcomingEndText(existence);
     return {
       onEndHere: () => onEndHere(id),
       endHereLabel: PROPERTY_STRINGS.endHereLabel(formatTimePoint(currentTime)),
-      ...(endsAt === null
-        ? {}
-        : { endStateText: PROPERTY_STRINGS.endHereFuture(formatTimePoint(endsAt)) }),
+      ...(endStateText === null ? {} : { endStateText }),
     };
   }, [targetFeatureId, onEndHere, currentTime, existence]);
 
@@ -1054,7 +1065,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
           </div>
         </div>
       )}
-      {feature === null && absentName !== null && (existence.kind === 'ended' || existence.kind === 'not-yet') ? (
+      {feature === null && absentName !== null && absentState !== null ? (
         // **選択は保ったまま、居ない理由を名前で言う**（司令塔の決定 (12)）。終わらせた年
         // （以後）に「選択された地物が見つかりません。」と出すと、押した操作が失敗した
         // ように読める（設計適合 指摘 5 / バグ狩り 2-3）。
@@ -1067,19 +1078,15 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
             </div>
           </div>
           {/* **その年には存在しないことを先に言う**（B26。2026-11-03 の所有者の裁定）。年を動かしても
-              選択は保つので、編集の欄が無い理由と、戻れば続けられることをここで読ませる。 */}
-          <p className="property-panel__guidance" data-testid="property-absent-year">
-            {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
-          </p>
+              選択は保つので、編集の欄が無い理由と、戻れば続けられることをここで読ませる。どの年にも存在しない
+              地物には「存在する年へ移ると」と言わない（下の行が、どの年にも存在しないと言う）。 */}
+          {existence.kind !== 'never' && (
+            <p className="property-panel__guidance" data-testid="property-absent-year">
+              {PROPERTY_STRINGS.absentAtYear(formatTimePoint(currentTime))}
+            </p>
+          )}
           <p className="property-panel__guidance" data-testid="end-here-state">
-            {existence.kind === 'ended'
-              ? existence.reappearsAt === null
-                ? PROPERTY_STRINGS.endHereState(formatTimePoint(existence.endedAt))
-                : PROPERTY_STRINGS.endHereStateReappears(
-                    formatTimePoint(existence.endedAt),
-                    formatTimePoint(existence.reappearsAt),
-                  )
-              : PROPERTY_STRINGS.notYetState(formatTimePoint(existence.startsAt))}
+            {absentState}
           </p>
         </div>
       ) : feature === null ? (

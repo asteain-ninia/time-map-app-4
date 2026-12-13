@@ -22,7 +22,12 @@ import {
   type TimePoint,
 } from '../domain/time/time-point';
 import type { VertexStore } from '../domain/vertex';
-import { existingSliceAt, sliceVertexStore } from '../domain/hierarchy/existence';
+import {
+  existenceIndexOf,
+  existingSliceAt,
+  sliceVertexStore,
+  type ExistenceIndex,
+} from '../domain/hierarchy/existence';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { alignMultiPolygon, LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { pointInPolygon, POINT_LOCATION } from '../domain/geometry/predicates';
@@ -129,6 +134,24 @@ function createLookupMemo<T>(
 // 分だけ）。地物と頂点は同じ 1 回の組み立てから引き、頂点の表は `verticesAt` が呼ばれたときに初めて組む。
 const sliceMemo = createLookupMemo((root, time) => existingSliceAt(root.histories, time, calendar));
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
+
+// 存在する区間の索引（`hierarchy/existence.ts` の `existenceIndexOf`）は、記録 1 式（`root.histories` の配列）ごとに
+// 1 回だけ作る。地物ごとの区間の覚えは索引の物に付くので、右の欄・時間軸・押す前の確認が同じ記録で何度引いても、
+// 区間を解くのは地物ごとに 1 回になる。確定は新しい配列を作るので、古い索引を引くことはない。
+const existenceIndexMemo = new WeakMap<DomainProject['histories'], ExistenceIndex>();
+
+/**
+ * 記録 `root` の、存在する区間の索引。画面が「その地物がどの年に存在するか」を引く口はここ 1 本で、区間は
+ * `existenceIntervals(liveExistenceIndex(root), featureId)` で引く（歴史の錨をじかに歩いて区間を数えない。問 2 の
+ * 段 Q2-2。教訓 §5.114）。
+ */
+export function liveExistenceIndex(root: DomainProject, forCalendar: Calendar = calendar): ExistenceIndex {
+  const known = existenceIndexMemo.get(root.histories);
+  if (known !== undefined && known.calendar === forCalendar) return known;
+  const made = existenceIndexOf(root.histories, forCalendar);
+  existenceIndexMemo.set(root.histories, made);
+  return made;
+}
 
 // ===========================================================================
 // BROAD-PHASE SPATIAL INDEX for `leafAtPoint` (S3d — 個別 leaf 照会の高速化)

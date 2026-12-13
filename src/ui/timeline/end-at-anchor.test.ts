@@ -9,11 +9,12 @@ import { describe, expect, it } from 'vitest';
 import { editFeatureInterval, endRunAt } from '../../domain/affiliation/interval-edit';
 import { resolveAt, type AnchorEntry } from '../../domain/anchor-series';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import type { FeatureHistory } from '../../domain/persistence/serialize';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 
-import { endAtAnchorRefused, endAtAnchorTime } from './end-at-anchor';
+import { endAtAnchorRefusal, endAtAnchorTime } from './end-at-anchor';
 
 const calendar = getCalendar('gregorian');
 const tile = leafTile('a', 0, 0, 10, 10);
@@ -32,6 +33,12 @@ function history(): { histories: readonly FeatureHistory[]; entries: readonly An
   return { histories: [{ featureId: fid('a'), series: { entries } }], entries };
 }
 
+const rootOf = (histories: readonly FeatureHistory[]): DomainProject => ({
+  histories,
+  settings: DEFAULT_SETTINGS,
+  baseMap: DEFAULT_BASEMAP,
+});
+
 describe('B66 — 錨の時点で終わらせる（月日つきの錨）', () => {
   it('終わらせる時点は錨の開始そのもの（月日まで）', () => {
     const { entries } = history();
@@ -40,15 +47,15 @@ describe('B66 — 錨の時点で終わらせる（月日つきの錨）', () =>
 
   it('途切れた後の区間の最初の錨（1200年6月1日）は、何も残らないので断る', () => {
     const { histories, entries } = history();
-    expect(endAtAnchorRefused(histories, fid('a'), entries[1]!, calendar)).toBe(true);
+    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[1]!, calendar)).toBe('nothing-left');
     // 最初の区間の最初の錨も同じ。
-    expect(endAtAnchorRefused(histories, fid('a'), entries[0]!, calendar)).toBe(true);
+    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[0]!, calendar)).toBe('nothing-left');
   });
 
   it('区間の途中の錨（1300年）は押せて、その時点から先だけが終わる（前の区間は残る）', () => {
     const { histories, entries } = history();
     const target = entries[2]!;
-    expect(endAtAnchorRefused(histories, fid('a'), target, calendar)).toBe(false);
+    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), target, calendar)).toBeNull();
     const at = endAtAnchorTime(target);
     const r = resolveAt(histories[0]!.series, at, calendar);
     if (r.kind !== 'present') throw new Error('1300 年に居ない');

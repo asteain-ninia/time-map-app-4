@@ -18,6 +18,11 @@ export const EDIT_PLAN_STRINGS = {
     `錨を新しく作ります（保存ファイルが${bytes}増えます）`,
   noteFeatureAbsent: 'この年にはまだありません',
   noteFeatureEnded: 'この年にはもうありません（終わっています）',
+  /**
+   * 歴史の錨はあるのに、その年に存在しない（下位領域が 1 つも存在しない集約地物など。問 2 の段 Q2-2）。終了年が
+   * 書かれていないので「終わっています」と言わない。理由は右の欄の見出しの下が言う。
+   */
+  noteFeatureNotExisting: 'この年には存在しません',
   noteNotYearAligned: '月日の付いた年には記録を作れません',
   saveLabelOverwrite: (year: string): string => `${year}の錨を上書き保存`,
   saveLabelNewAnchor: (year: string): string => `${year}に錨を作って保存`,
@@ -27,6 +32,7 @@ export const EDIT_PLAN_STRINGS = {
     `${year}にはこの地物がまだありません。存在する年へ移ると保存できます。`,
   reasonFeatureEnded: (year: string): string =>
     `${year}にはこの地物はもうありません（終わっています）。存在する年へ移ると保存できます。`,
+  reasonFeatureNotExisting: (year: string): string => `${year}にはこの地物は存在しないので、保存できません。`,
   reasonNotYearAligned: (full: string, year: string): string =>
     `いまは${full}です。錨の開始は年だけで記録するので、${year}へ丸めてから保存してください。`,
   /** 年に丸めるボタン。 */
