@@ -44,7 +44,6 @@ import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { directDomainToReuse, splitHistoryAt, tryMaterializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 import { promoteFeature } from '../promotion/promote';
-import { absorbRepeatedAnchors } from '../promotion/return-land';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -361,28 +360,5 @@ export function settleLeafParentsAfterIntervalEdit(
       },
     };
   }
-  return { ok: true, histories: absorbSettledRepeats(before, histories, fresh, calendar) };
-}
-
-/**
- * 作り替えた区間（`fresh`）の上位領域と直轄領の歴史の錨のうち、作り替えが作った、すぐ前の錨と同じ中身のものを落とす
- * （`promotion/return-land.ts` の `absorbRepeatedAnchors`。編集の前からある錨は残す）。
- */
-function absorbSettledRepeats(
-  before: readonly FeatureHistory[],
-  settled: readonly FeatureHistory[],
-  fresh: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  const seriesBefore = new Map(before.map((h) => [h.featureId, h.series]));
-  return settled.map((h) => {
-    const within =
-      fresh.get(h.featureId) ??
-      h.series.entries
-        .flatMap((e) => e.anchor.snapshot.features)
-        .flatMap((f) => (f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId !== undefined ? (fresh.get(f.parentId) ?? []) : []));
-    if (within.length === 0) return h;
-    const series = absorbRepeatedAnchors(h.series, h.featureId, within, calendar, seriesBefore.get(h.featureId));
-    return series === h.series ? h : { featureId: h.featureId, series };
-  });
+  return { ok: true, histories };
 }

@@ -20,8 +20,8 @@
 //     `year-fitted-shape.ts`）。隣の頂点だけが変わった年でも合うように、隣の記録の境でも割る。
 //   - ほかの下位領域が残る年は、P は集約地物のまま、直轄領が返した土地の分だけ広がる。直轄領が無い年は今のまま。
 //   - 編集の前から直轄領だけを持つ集約地物だった年には触らない。
-//   - この編集が作った歴史の錨が、すぐ前の歴史の錨と同じ中身なら、落として前の錨に覆わせる（歴史の錨を増やさない。
-//     原則 1）。編集の前からある歴史の錨は、同じ中身になっても残す（利用者が作った錨かを記録から見分けられない）。
+//   - 割った片がすぐ前と同じ中身になっても、ここではまとめない。存続期間の編集の最後の段
+//     （`affiliation/absorb-repeated-anchors.ts`）が、編集の全体の前後を見てまとめる。
 //
 // 書く記録は、編集の前後の記録の差と、前の側か後ろの側かだけで決まる。「この形は前の確定が作り替えたから戻す」という、
 // 書いた理由は覚えない（計画 §4.2 と同じ考え）。
@@ -48,13 +48,13 @@ import {
 import { referenceLonForMultiPolygon } from '../geo/index';
 import { isMultiPolygonEmpty, EMPTY_MULTI_POLYGON, type GeoMultiPolygon } from '../geometry/index';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
+import { asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 
 import {
@@ -516,88 +516,6 @@ function inside(t: TimePoint, span: TimeInterval, calendar: Calendar): boolean {
   return compare(span.start, t, calendar) <= 0 && (span.end === null || compare(t, span.end, calendar) < 0);
 }
 
-/** 記録の中身の鍵（輪の id と、輪の始まりの点に依らない。頂点は id と座標で見る）。 */
-function recordKey(feature: Feature, store: VertexStore): string {
-  const canonical = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonical);
-    if (value !== null && typeof value === 'object') {
-      return Object.fromEntries(
-        Object.keys(value)
-          .sort()
-          .map((k) => [k, canonical((value as Record<string, unknown>)[k])]),
-      );
-    }
-    return value;
-  };
-  if (feature.kind === FEATURE_KIND.Leaf) {
-    const ringIndex = new Map(feature.shape.rings.map((r, i) => [r.id, i]));
-    const rings = feature.shape.rings.map((r) => {
-      const points = r.vertexIds.map((id) => {
-        const c = getVertex(store, id)?.coordinate;
-        return `${idToString(id)}@${String(c?.lon)},${String(c?.lat)}`;
-      });
-      let start = 0;
-      points.forEach((p, i) => {
-        if (p < points[start]!) start = i;
-      });
-      return {
-        kind: r.kind,
-        parent: r.parentRingId === undefined ? null : (ringIndex.get(r.parentRingId) ?? null),
-        points: [...points.slice(start), ...points.slice(0, start)],
-      };
-    });
-    return JSON.stringify(canonical({ ...feature, shape: rings }));
-  }
-  const sorted = feature.kind === FEATURE_KIND.Aggregate ? { ...feature, childIds: [...feature.childIds].map(String).sort() } : feature;
-  return JSON.stringify(canonical(sorted));
-}
-
-/**
- * `ownerId` の系列で、`touched` の区間に始まる錨（区間の終わりで始まる錨も）のうち、**この編集が作ったもの**が、すぐ前の
- * 途切れない錨と同じ中身なら、その錨を落として前の錨に覆わせる（歴史の錨を増やさない。原則 1）。中身は輪の id と輪の
- * 始まりに依らず、頂点は id と座標で比べる。
- *
- * `before`（編集の前の、この地物の系列）にある錨は、落とさず、始まりも終わりも変えない。同じ中身でも、利用者が［この年に
- * 錨を作る］で作った錨か、アプリが前の編集で作った錨かを、記録から見分けられない。そのため、開始年を動かして戻す往復では、
- * 1 手目が作った錨が 1 本残ることがある。存続期間の編集の作り替え（`affiliation/leaf-parent-settle.ts`）も、作り替えた
- * 区間にこの 1 本を当てる。純粋。
- */
-export function absorbRepeatedAnchors(
-  series: AnchorSeries,
-  ownerId: FeatureId,
-  touched: readonly TimeInterval[],
-  calendar: Calendar,
-  before: AnchorSeries | undefined,
-): AnchorSeries {
-  const endBefore = new Map((before?.entries ?? []).map((e) => [e.anchor.id, e.end]));
-  const hits = (t: TimePoint): boolean =>
-    touched.some((span) => inside(t, span, calendar) || (span.end !== null && compare(t, span.end, calendar) === 0));
-  /** 前の錨の明示の終わりが、編集の前から `t` だったか（割ったために打たれた終わりは数えない）。 */
-  const endedThereBefore = (entry: AnchorEntry, t: TimePoint): boolean => {
-    const end = endBefore.get(entry.anchor.id);
-    return end !== undefined && end !== null && compare(end, t, calendar) === 0;
-  };
-  const out: AnchorEntry[] = [];
-  for (const entry of series.entries) {
-    const prev = out[out.length - 1];
-    if (prev !== undefined && !endBefore.has(entry.anchor.id) && hits(entry.start) && !endedThereBefore(prev, entry.start)) {
-      const a = prev.anchor.snapshot.features.find((f) => f.id === ownerId);
-      const b = entry.anchor.snapshot.features.find((f) => f.id === ownerId);
-      if (
-        compare(prev.end ?? entry.start, entry.start, calendar) === 0 &&
-        a !== undefined &&
-        b !== undefined &&
-        recordKey(a, prev.anchor.snapshot.vertices) === recordKey(b, entry.anchor.snapshot.vertices)
-      ) {
-        out[out.length - 1] = { anchor: prev.anchor, start: prev.start, end: entry.end };
-        continue;
-      }
-    }
-    out.push(entry);
-  }
-  return out.length === series.entries.length ? series : normalizeSeries(out, calendar);
-}
-
 /** 系列の錨のうち、`planAt` が記録を返すものの `ownerId` の記録を `rewrite` の結果に替える。 */
 function rewriteEntries<P extends { readonly vertices: readonly Vertex[] }>(
   series: AnchorSeries,
@@ -624,19 +542,14 @@ function rewriteEntries<P extends { readonly vertices: readonly Vertex[] }>(
   );
 }
 
-/** 上位領域 `parentId` の系列と直轄領の系列に、片ごとの記録を書く。`before` は編集の前の記録。 */
+/** 上位領域 `parentId` の系列と直轄領の系列に、片ごとの記録を書く。 */
 function applyPlans(
   histories: readonly FeatureHistory[],
   parentId: FeatureId,
   plans: readonly SpanPlan[],
   calendar: Calendar,
-  before: HistoryIndex,
 ): readonly FeatureHistory[] {
   const planAt = <P extends SpanPlan>(list: readonly P[], t: TimePoint): P | undefined => list.find((p) => inside(t, p.span, calendar));
-  const touched = mergeIntervals(
-    plans.map((p) => p.span),
-    calendar,
-  );
   const leafPlans = plans.flatMap((p) => (p.kind === 'leaf' ? [p] : []));
 
   const out: FeatureHistory[] = [];
@@ -674,7 +587,6 @@ function applyPlans(
       const drops = ddPlans.filter((p) => p.kind !== 'widen').map((p) => p.span);
       if (drops.length > 0) series = cutSeries(series, h.featureId, drops, calendar);
     }
-    series = absorbRepeatedAnchors(series, h.featureId, touched, calendar, before.get(h.featureId)?.series);
     if (series.entries.length > 0) out.push(series === h.series ? h : { featureId: h.featureId, series });
   }
   // 直轄領の記録を落とした片では、上位領域の下位領域の一覧からも外す。
@@ -753,7 +665,7 @@ export function returnLandToParents(
       }
     }
     if (plans.length > 0) {
-      histories = applyPlans(histories, parentId, plans, calendar, beforeIndex);
+      histories = applyPlans(histories, parentId, plans, calendar);
     }
   }
   return histories;
@@ -975,7 +887,7 @@ export function carveLandFromParents(
       }
     }
     if (plans.length > 0) {
-      histories = applyPlans(histories, parentId, plans, calendar, beforeIndex);
+      histories = applyPlans(histories, parentId, plans, calendar);
     }
   }
   return histories;

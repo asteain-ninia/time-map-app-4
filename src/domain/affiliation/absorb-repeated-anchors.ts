@@ -1,0 +1,132 @@
+// 存続期間の編集の後、すぐ前と中身が同じになった歴史の錨を消す（原則 1「アプリは歴史の錨を増やさない」。所有者の答え
+// 2026-12-13、仮決定 64）。利用者が置いた歴史の錨でも、編集の前からあった歴史の錨でも、中身が同じになれば消す。
+//
+// 例: 1000 年に国 P を描き、1200 年に P の中へ州 C を描くと、P に 1200 年の歴史の錨ができる。C の開始年を 1300 年に
+// 動かすと、P の 1200 年の記録は 1000 年と同じ 1 枚の面に戻るので消え、P の歴史の錨は 1000・1300 年の 2 本になる。
+//
+// 消さないもの:
+//   - その編集で中身が変わっておらず、編集の前からすぐ前と同じ中身だった歴史の錨（［この年に錨を作る］を押した直後の錨など。
+//     編集の影響を受けていない年の記録）。
+//   - 存続期間の端: 始まりの錨、途切れの後の錨、編集の前からあって、その終わりの年から地物が居なくなる錨。
+//
+// すぐ前の錨に「次の錨の始まりと同じ年」の明示の終わりがあっても、端とは数えない。終わりのある国の中に州を描くと、
+// アプリがその終わりを打つ（錨の挿入が、割った前の錨を縮める）ので、利用者が打ったものと記録から見分けられない。
+
+import { normalizeSeries, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { FEATURE_KIND, type Feature } from '../feature';
+import { idToString, type AnchorId, type FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
+import { getVertex, type VertexStore } from '../vertex';
+
+/** 記録の中身の鍵（輪の id と、輪の始まりの点に依らない。頂点は id と座標で見る）。 */
+function recordKey(feature: Feature, store: VertexStore): string {
+  const canonical = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value !== null && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((k) => [k, canonical((value as Record<string, unknown>)[k])]),
+      );
+    }
+    return value;
+  };
+  if (feature.kind === FEATURE_KIND.Leaf) {
+    const ringIndex = new Map(feature.shape.rings.map((r, i) => [r.id, i]));
+    const rings = feature.shape.rings.map((r) => {
+      const points = r.vertexIds.map((id) => {
+        const c = getVertex(store, id)?.coordinate;
+        return `${idToString(id)}@${String(c?.lon)},${String(c?.lat)}`;
+      });
+      let start = 0;
+      points.forEach((p, i) => {
+        if (p < points[start]!) start = i;
+      });
+      return {
+        kind: r.kind,
+        parent: r.parentRingId === undefined ? null : (ringIndex.get(r.parentRingId) ?? null),
+        points: [...points.slice(start), ...points.slice(0, start)],
+      };
+    });
+    return JSON.stringify(canonical({ ...feature, shape: rings }));
+  }
+  const sorted = feature.kind === FEATURE_KIND.Aggregate ? { ...feature, childIds: [...feature.childIds].map(String).sort() } : feature;
+  return JSON.stringify(canonical(sorted));
+}
+
+/** 錨に載る `ownerId` の記録の鍵（載っていなければ undefined）。 */
+function ownerKeyOf(entry: AnchorEntry, ownerId: FeatureId): string | undefined {
+  const self = entry.anchor.snapshot.features.find((f) => f.id === ownerId);
+  return self === undefined ? undefined : recordKey(self, entry.anchor.snapshot.vertices);
+}
+
+/** `entry` が、すぐ前の錨 `prev` から途切れずに始まるか。 */
+function follows(prev: AnchorEntry, entry: AnchorEntry, calendar: Calendar): boolean {
+  return prev.end === null || compare(prev.end, entry.start, calendar) === 0;
+}
+
+/** 編集の前の錨 1 本: 中身の鍵と、途切れずに続くすぐ前の錨と同じ中身だったか。 */
+interface AnchorBefore {
+  readonly key: string | undefined;
+  readonly repeated: boolean;
+}
+
+function anchorsBefore(series: AnchorSeries | undefined, ownerId: FeatureId, calendar: Calendar): ReadonlyMap<AnchorId, AnchorBefore> {
+  const out = new Map<AnchorId, AnchorBefore>();
+  let prev: { readonly entry: AnchorEntry; readonly key: string | undefined } | undefined;
+  for (const entry of series?.entries ?? []) {
+    const key = ownerKeyOf(entry, ownerId);
+    out.set(entry.anchor.id, { key, repeated: prev !== undefined && prev.key === key && follows(prev.entry, entry, calendar) });
+    prev = { entry, key };
+  }
+  return out;
+}
+
+/**
+ * `ownerId` の系列 `series` で、すぐ前の途切れない錨と同じ中身になった錨を落として前の錨に覆わせる（先頭の注記）。前の錨は
+ * 落とした錨の終わりを引き継ぐので、地物の居る年は変わらない。`before` は編集の前のこの地物の系列（無ければ、全部を
+ * この編集が作った錨と数える）。純粋。
+ */
+export function absorbRepeatedAnchors(
+  series: AnchorSeries,
+  ownerId: FeatureId,
+  calendar: Calendar,
+  before: AnchorSeries | undefined,
+): AnchorSeries {
+  if (series.entries.length < 2) return series;
+  const was = anchorsBefore(before, ownerId, calendar);
+  const out: AnchorEntry[] = [];
+  let prevKey: string | undefined;
+  series.entries.forEach((entry, i) => {
+    const key = ownerKeyOf(entry, ownerId);
+    const prev = out[out.length - 1];
+    const next = series.entries[i + 1];
+    const own = was.get(entry.anchor.id);
+    const untouchedRepeat = own !== undefined && own.repeated && own.key === key;
+    const endsExistence = own !== undefined && entry.end !== null && (next === undefined || !follows(entry, next, calendar));
+    if (prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat && !endsExistence) {
+      out[out.length - 1] = { anchor: prev.anchor, start: prev.start, end: entry.end };
+      return;
+    }
+    out.push(entry);
+    prevKey = key;
+  });
+  return out.length === series.entries.length ? series : normalizeSeries(out, calendar);
+}
+
+/** 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。 */
+export function absorbRepeatedAnchorsAfterEdit(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const seriesBefore = new Map(before.map((h) => [h.featureId, h.series]));
+  return after.map((h) => {
+    const was = seriesBefore.get(h.featureId);
+    if (was === h.series) return h;
+    const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was);
+    return series === h.series ? h : { featureId: h.featureId, series };
+  });
+}
