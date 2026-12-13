@@ -301,7 +301,8 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
   const aggregates = features.filter((f) => f.kind === FEATURE_KIND.Aggregate);
   switch (op.kind) {
     case 'reparent': {
-      const target = pick(leaves, op.a);
+      // 半分は集約地物も対象にする（選んだ地物そのものが移る。FR-48）。
+      const target = pick(Math.floor(op.c / 4) % 2 === 0 ? leaves : features, op.a);
       if (target === undefined) return null;
       const excluded = selfAndDescendants(features, target.id);
       const destinations = aggregates.filter((f) => !excluded.has(f.id));

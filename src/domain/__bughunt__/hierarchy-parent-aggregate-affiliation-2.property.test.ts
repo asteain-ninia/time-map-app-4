@@ -59,12 +59,7 @@ describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () 
         const target = pick(allIds, targetWhich);
         if (target === undefined) return;
 
-        // resolveTargetLeaves expands an aggregate target to its leaves; the
-        // picker is contracted on the target ID itself (its own candidate set),
-        // so we compare against a LEAF target to keep the picker contract exact.
-        const isAggTarget = directChildIds(forest, target).length > 0;
-        if (isAggTarget) return; // picker is single-target; skip aggregate expansion.
-
+        // 集約地物も、選んだ地物そのものが移るので、候補（対象 1 件の候補の集合）と確定は同じ対象を見る。
         const candidates = allowedParentCandidates(forest, target);
         const listed = new Set(candidates.map((c) => c.featureId));
 
@@ -398,9 +393,8 @@ describe(`affiliation — deep 3-level invariants + subtree integrity (seed=${SE
 
             // Subtree integrity: when an aggregate target with leaves was
             // re-parented, EVERY leaf that was under it survives and is reachable
-            // (FR-48 expands the aggregate to all its sub-regions; no leaf is
-            // dropped or duplicated). They need not share a single parent (each
-            // moved independently), but the full leaf SET is conserved.
+            // (FR-48: the aggregate moves with all its sub-regions; no leaf is
+            // dropped or duplicated), so the full leaf SET is conserved.
             if (
               targetId !== undefined &&
               targetLeavesBefore !== undefined &&
@@ -498,18 +492,15 @@ describe(`affiliation — full undo-stack rewind == identity (seed=${SEED4})`, (
 // §15. DE-NEST-TO-TOP: `none` on an INTERMEDIATE aggregate, then back.
 //
 // Take a sub-aggregate (has a grandparent AND owns leaves). Re-affiliate it to
-// `none`. FR-48 expands the aggregate target to its leaves and applies the SAME
-// decision (none) to each, so every leaf becomes top-level and the now-empty
-// sub-aggregate AND (if it loses all children) the grandparent auto-disappear.
-// Then re-affiliate one of those freed leaves back under the grandparent (if it
-// survived) — the structure must stay valid throughout. The key contracts:
-//   - after `none`, none of the freed leaves is parented under the OLD sub-agg;
-//   - the old sub-aggregate (now child-less) does not linger as an empty agg;
-//   - the committed forest is valid at every step (派生集約=子の和 included).
+// `none`. 移すのは選んだ集約地物そのもの（FR-48）なので、集約地物が最上位になり、その下位領域は集約地物の下に残る。
+// The key contracts:
+//   - after `none`, the sub-aggregate survives and is top-level;
+//   - every direct child is still parented under it, and no descendant leaf vanishes;
+//   - the committed forest is valid (派生集約=子の和 included).
 // ===========================================================================
 
 describe(`affiliation — de-nest intermediate aggregate to top-level (seed=${SEED4})`, () => {
-  it('none on a sub-aggregate frees its leaves to top-level and prunes the empty agg', () => {
+  it('none on a sub-aggregate makes it top-level with its children still under it', () => {
     fc.assert(
       fc.property(deepForestArb(), fc.nat(), (initial, subWhich) => {
         const st: AffState = {
@@ -527,8 +518,8 @@ describe(`affiliation — de-nest intermediate aggregate to top-level (seed=${SE
         );
         if (subAggs.length === 0) return;
         const sub = subAggs[subWhich % subAggs.length]!;
-        const freedLeaves = descendantLeaves(st.features, sub.id);
-        if (freedLeaves.size === 0) return;
+        const leavesBefore = descendantLeaves(st.features, sub.id);
+        const childrenBefore = directChildIds(forest0, sub.id);
 
         const applied = applyAffCmd(st, {
           t: 'none',
@@ -538,25 +529,11 @@ describe(`affiliation — de-nest intermediate aggregate to top-level (seed=${SE
         const next = applied.next;
         assertFeatureSetInvariants(next.features, next.store);
 
-        // Every freed leaf survives and is now top-level (parentId undefined),
-        // because `none` applied to each expanded leaf re-parents it to top.
-        for (const lid of freedLeaves) {
-          const lf = next.features.find((f) => f.id === lid);
-          expect(lf, `freed leaf ${lid} vanished`).toBeDefined();
-          expect(lf?.parentId, `freed leaf ${lid} not top-level after none`).toBe(undefined);
-        }
-
-        // The old sub-aggregate, having lost every child, must NOT linger as an
-        // empty aggregate (FR-35 sweep+prune).
-        const subStill = next.features.find((f) => f.id === sub.id);
-        if (subStill !== undefined) {
-          // If it somehow survives, it must still be a valid non-empty aggregate.
-          const childIds = directChildIds(buildForest(next.features), sub.id);
-          expect(
-            childIds.length,
-            `sub-aggregate ${sub.id} lingered empty after de-nest`,
-          ).toBeGreaterThan(0);
-        }
+        const moved = next.features.find((f) => f.id === sub.id);
+        expect(moved, `sub-aggregate ${sub.id} vanished`).toBeDefined();
+        expect(moved?.parentId, `sub-aggregate ${sub.id} not top-level after none`).toBe(undefined);
+        expect([...directChildIds(buildForest(next.features), sub.id)].sort()).toEqual([...childrenBefore].sort());
+        expect(descendantLeaves(next.features, sub.id)).toEqual(leavesBefore);
       }),
       { seed: SEED4, numRuns: 400 },
     );
@@ -570,8 +547,7 @@ describe(`affiliation — de-nest intermediate aggregate to top-level (seed=${SE
 // makes D the new parent of X would create a cycle. The guard (教訓 5.22 /
 // isLegalNewParent) MUST reject this — it must never produce a proposal. We try
 // EVERY (ancestor, descendant) pair and assert no commit; when it rejects with a
-// machine-readable kind it must be the Cycle reason (or SameFeature when the
-// expansion collapses), never a silent acceptance.
+// machine-readable kind it must be the Cycle reason, never a silent acceptance.
 // ===========================================================================
 
 describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, () => {
@@ -606,22 +582,8 @@ describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, (
           `cycle commit: re-parented ${x.id} under its descendant ${d}`,
         ).not.toBe('proposal');
 
-        // When X is a genuine aggregate, FR-48 expands X to its leaves and applies
-        // the decision to EACH leaf. Making a leaf's own ancestor-side descendant
-        // the parent can collapse to SameFeature; either way it must be one of the
-        // candidate-predicate rejections, never anything that leaked through.
-        if (result.status === 'rejected') {
-          expect(
-            [
-              AFFILIATION_REJECT.Cycle,
-              AFFILIATION_REJECT.SameFeature,
-              AFFILIATION_REJECT.TargetKind,
-              'hierarchy',
-              'internal',
-            ].includes(result.kind as never),
-            `unexpected rejection kind for cycle attempt: ${result.kind}`,
-          ).toBe(true);
-        }
+        // 移すのは X そのものなので、子孫の下へ入れる形はいつも循環として断られる。
+        if (result.status === 'rejected') expect(result.kind).toBe(AFFILIATION_REJECT.Cycle);
       }),
       { seed: SEED4, numRuns: 600 },
     );

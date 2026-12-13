@@ -86,10 +86,12 @@ import {
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
+import { AffiliationParentCycleError } from '../domain/affiliation/parent-cycle-refusal';
 import {
   msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
   msgAffiliationMidEdgeVertex,
+  msgAffiliationParentCycle,
   msgNewFeatureStaysDirectDomain,
 } from '../domain/affiliation/messages';
 import { msgMergeParentCycle } from '../domain/merge/messages';
@@ -278,7 +280,8 @@ function runGuarded<S, Snapshot>(
  *
  * 所属変更が後の年の形から直轄領を作れないとき・結合の結果地物の置き場から直轄領を作れないとき
  * （`AffiliationDirectDomainError`）と、結合の結果地物を置く
- * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）は、利用者が
+ * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）・所属変更の行き先が
+ * 後の年に移す地物の下へ入るとき（`AffiliationParentCycleError`）は、利用者が
  * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。直轄領を作れない原因が、
  * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。作れなかった年が
  * 確定の年（画面に出ている年）なら、どちらの文も年を言わず「○年へ行って」とも言わない（B198 の (2)。確定の年かは
@@ -298,6 +301,14 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
             : error.newFeatureStays
               ? msgNewFeatureStaysDirectDomain(year, error.featureName, error.operation)
               : msgAffiliationLaterDirectDomain(year, error.featureName, error.operation),
+      detail: error.message,
+    };
+  }
+  if (error instanceof AffiliationParentCycleError) {
+    return {
+      status: PROCESS_STATUS.Rejected,
+      kind: REJECTION_KIND.ConstraintViolation,
+      message: msgAffiliationParentCycle(formatTimePoint(error.at), error.targetName, error.destinationName),
       detail: error.message,
     };
   }

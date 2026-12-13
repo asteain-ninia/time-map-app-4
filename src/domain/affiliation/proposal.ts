@@ -1,10 +1,9 @@
 // U28 — 所属変更編集案の組み立て・確定 (FR-46〜FR-49 / FR-94, 教訓 5.6/5.21/5.22/5.25).
 //
 // 本 module は所属変更フローの中核ドメインロジック:
-//   1. 対象範囲の限定と複数対象展開 (FR-48): 直接所属変更は末端地物のみ。集約地物が
-//      対象に渡された場合は「全下位領域を対象とする」展開を行い、各下位領域へ同一の
-//      新上位領域決定を一括適用する (集約を直接張り替えない＝教訓 5.25)。末端/集約の
-//      判別は結果状態 (下位領域の有無) で行う (教訓 5.6)。
+//   1. 移す地物の決定 (FR-48, `moved-targets.ts`): 選んだ地物そのものを移す。集約地物も
+//      下位領域へ広げず、集約地物の所属だけを書き換える (下位領域は集約地物の下に残る)。
+//      複数対象には同一の新上位領域決定を一括適用する。
 //   2. 新上位領域の決定の実体化 (FR-46/47): `existing`/`none`/`create` を解釈し、
 //      `create` では新規集約地物を再帰的に生成して中間階層を後付け挿入する。生成 ID は
 //      id-generator から採番し、初回生成 ID をコマンド結果に記録する (redo で再採番
@@ -64,7 +63,10 @@ import {
   MSG_AFFILIATION_TARGET_MISSING,
   msgAffiliationMidEdgeVertex,
   affiliationRejectMessage,
+  msgAffiliationAlreadyTop,
+  msgAffiliationAlreadyUnder,
 } from './messages';
+import { MOVED_TARGET_DROP, planMovedTargets, type MovedTargetDrop } from './moved-targets';
 
 /** 新規上位領域 (集約地物) に与える既定の色情報。形状は持たない (FR-35)。 */
 const DEFAULT_AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '#666666');
@@ -86,7 +88,7 @@ export type AffiliationStatus =
  * プロセス / 単一アンドゥ単位へ渡せるよう、適用後の地物集合と変更 ID 集合を持つ。
  */
 export interface AffiliationProposal {
-  /** 展開後の対象 (末端地物群)。集約が渡された場合は全下位領域へ展開済み。 */
+  /** 移す地物（選んだ地物そのもの。集約地物なら、その下位領域は一緒に移るので載らない）。 */
   readonly targetIds: readonly FeatureId[];
   /** 適用後の面情報集合 (入力順を可能な限り保持、新規地物は末尾)。 */
   readonly nextFeatures: readonly Feature[];
@@ -117,6 +119,8 @@ export interface AffiliationRejected {
   readonly status: typeof AFFILIATION_STATUS.Rejected;
   readonly kind:
     | AffiliationRejectKind
+    /** 選んだ地物が、どれもすでに行き先の直下に居る。 */
+    | 'already-there'
     | 'hierarchy'
     | 'internal'
     | 'long-edge'
@@ -132,6 +136,33 @@ export type ProposalResult =
   | { readonly status: 'proposal'; readonly proposal: AffiliationProposal }
   | AffiliationRejected;
 
+/** 選んだ地物が 1 件も残らなかったときの断り。すでに行き先に居るものがあれば、その名前を言う。 */
+function rejectNothingMoved(
+  features: readonly Feature[],
+  targetIds: readonly FeatureId[],
+  dropped: readonly MovedTargetDrop[],
+  decision: ParentDecision,
+): AffiliationRejected {
+  const nameOf = (id: FeatureId): string => {
+    const feature = features.find((f) => f.id === id);
+    return feature === undefined ? '' : featureDisplayName(feature);
+  };
+  const there = dropped.filter((d) => d.reason === MOVED_TARGET_DROP.AlreadyThere);
+  if (there.length > 0) {
+    const names = there.map((d) => nameOf(d.featureId));
+    return reject(
+      'already-there',
+      decision.kind === PARENT_DECISION.Existing
+        ? msgAffiliationAlreadyUnder(names, nameOf(decision.parentId))
+        : msgAffiliationAlreadyTop(names),
+      { targetIds },
+    );
+  }
+  return dropped.some((d) => d.reason === MOVED_TARGET_DROP.EmptyAggregate)
+    ? reject(AFFILIATION_REJECT.TargetKind, MSG_AFFILIATION_TARGET_KIND, { targetIds })
+    : reject(AFFILIATION_REJECT.TargetMissing, MSG_AFFILIATION_TARGET_MISSING, { targetIds });
+}
+
 function reject(
   kind: AffiliationRejected['kind'],
   message: string,
@@ -142,38 +173,10 @@ function reject(
     : { status: AFFILIATION_STATUS.Rejected, kind, message, detail };
 }
 
-// --- 対象範囲の限定と複数対象展開 (FR-48, 教訓 5.6/5.25/5.10) ----------------
-
-/**
- * 直接所属変更の対象 (末端地物群) を解決する。
- *   - 対象が末端 (下位領域なし, 結果状態判定＝教訓 5.6) → その 1 件。
- *   - 対象が集約 (下位領域あり) → 「全下位領域を対象とする」展開 (直接の子のみ。
- *     集約自身は直接張り替えない＝教訓 5.25)。
- *
- * **直接の子しか返さない**ので、子がさらに集約地物なら、その子は下位領域を持ったまま対象になる。
- * 確定（`applyAffiliationProposal`）は、確定の年に下位領域を持つ対象を断る（FR-48。確定の年の
- * 記録が効いている間に行き先がその下へ入ると輪ができる）。末端まで畳むのは `planAffiliationTargets`
- * （画面の入口はこれを通す）。
- *
- * 対象が存在しなければ undefined (呼び出し側が TargetMissing を返す)。
- */
-export function resolveTargetLeaves(
-  features: readonly Feature[],
-  targetId: FeatureId,
-): readonly FeatureId[] | undefined {
-  const forest = buildForest(features);
-  if (!forest.byId.has(targetId)) return undefined;
-  if (hasChildren(forest, targetId)) {
-    // 集約: 直接の下位領域すべてを対象に展開する (生の ID セットまで, 教訓 5.10)。
-    return directChildIds(forest, targetId);
-  }
-  return [targetId];
-}
-
 // --- 新上位領域の決定の実体化 (FR-46/47, 教訓 5.20) --------------------------
 
 interface RealizedDecision {
-  /** 末端対象に割り当てる親 ID。`none` の場合は undefined (最上位化)。 */
+  /** 対象に割り当てる親 ID。`none` の場合は undefined (最上位化)。 */
   readonly parentId: FeatureId | undefined;
   /** 生成した新規集約地物 (末尾に追加する。順序: 下位→上位)。 */
   readonly created: readonly Feature[];
@@ -352,8 +355,7 @@ export interface BuildProposalOptions {
  * 確定前検証 (循環・対象種別) をここで通す。共有状態は破壊更新しない
  * (教訓 5.22): 検証用に新しい配列を組み、違反時は何も適用せず拒否を返す。
  *
- * 対象 ID が集約なら全下位領域へ展開する (FR-48)。複数対象 (連邦化等) は
- * {@link buildAffiliationProposalForTargets} を直接呼ぶ。
+ * 対象 1 件の {@link buildAffiliationProposalForTargets}。
  */
 export function buildAffiliationProposal(
   features: readonly Feature[],
@@ -361,27 +363,19 @@ export function buildAffiliationProposal(
   decision: ParentDecision,
   options: BuildProposalOptions,
 ): ProposalResult {
-  const targetLeaves = resolveTargetLeaves(features, targetId);
-  if (targetLeaves === undefined) {
-    return reject(AFFILIATION_REJECT.TargetMissing, MSG_AFFILIATION_TARGET_MISSING, { targetId });
-  }
-  if (targetLeaves.length === 0) {
-    // 集約だが下位領域 0 件 (空集約): 直接張り替えできる末端がない。
-    return reject(AFFILIATION_REJECT.TargetKind, MSG_AFFILIATION_TARGET_KIND, { targetId });
-  }
-  return buildProposalForLeaves(features, targetLeaves, decision, options);
+  return buildAffiliationProposalForTargets(features, [targetId], decision, options);
 }
 
 /**
- * 複数の対象 ID を受け取り、全対象へ同一の新上位領域決定を一括適用する (FR-48 / 基準 2)。
+ * 複数の対象 ID を受け取り、移す地物の全部へ同一の新上位領域決定を一括適用する (FR-48 / 基準 2)。
  *
  * 連邦化はこの経路で表現する: 相互に無関係な複数の最上位地物に共通の新規最上位
  * (create→NewTop) を割り当てると、全対象が新規最上位の下位領域になり、新規最上位が
  * 唯一のルートになる。`create` 決定では新規最上位を **1 度だけ生成**して全対象を
  * 再親付けする (各対象ごとに別の集約を作らない)。
  *
- * 集約 ID が渡された場合は各 ID を全下位領域へ展開し、展開後の末端集合をまとめて
- * 一括適用する。展開後 0 件の集約 (空集約) が含まれていれば対象種別不正で拒否する。
+ * 移すのは選んだ地物そのもので、集約地物も下位領域へ広げない。その年に居ないもの・一緒に選んだ地物の下に居るもの・
+ * すでに行き先の直下に居るものなどは {@link planMovedTargets} が外す。移す地物が 1 件も残らなければ、理由を付けて断る。
  */
 export function buildAffiliationProposalForTargets(
   features: readonly Feature[],
@@ -389,39 +383,14 @@ export function buildAffiliationProposalForTargets(
   decision: ParentDecision,
   options: BuildProposalOptions,
 ): ProposalResult {
-  if (targetIds.length === 0) {
-    return reject(AFFILIATION_REJECT.TargetMissing, MSG_AFFILIATION_TARGET_MISSING, { targetIds });
-  }
-  // 各対象 ID を末端集合へ展開し統合する (重複は除く, 生の ID セット, 教訓 5.10)。
-  const leafSet = new Set<FeatureId>();
-  for (const targetId of targetIds) {
-    const leaves = resolveTargetLeaves(features, targetId);
-    if (leaves === undefined) {
-      return reject(AFFILIATION_REJECT.TargetMissing, MSG_AFFILIATION_TARGET_MISSING, { targetId });
-    }
-    if (leaves.length === 0) {
-      return reject(AFFILIATION_REJECT.TargetKind, MSG_AFFILIATION_TARGET_KIND, { targetId });
-    }
-    for (const id of leaves) leafSet.add(id);
-  }
-  return buildProposalForLeaves(features, [...leafSet], decision, options);
-}
+  const { movedIds, dropped } = planMovedTargets(features, targetIds, decision);
+  if (movedIds.length === 0) return rejectNothingMoved(features, targetIds, dropped, decision);
 
-/**
- * 展開済みの末端対象集合に同一決定を一括適用する内部実装。`create` は新規集約を
- * 1 度だけ生成し、全末端をその新規集約へ再親付けする。
- */
-function buildProposalForLeaves(
-  features: readonly Feature[],
-  targetLeaves: readonly FeatureId[],
-  decision: ParentDecision,
-  options: BuildProposalOptions,
-): ProposalResult {
   // 既存 ID 集合 (採番衝突回避, 教訓 5.37)。確定の年の切り口と、ほかの年の id（`reservedIds`）。
   const existing = reservedWith(new Set<string>(features.map((f) => f.id)), options.reservedIds);
 
   // 新規上位領域の存在期間: 指定がなければ対象群の包絡を用いる。
-  const period = aggregatePeriod(features, targetLeaves, options);
+  const period = aggregatePeriod(features, movedIds, options);
 
   // 決定の実体化 (新規集約地物の生成)。既存地物 byId は create→existing の確定前期間検証に用いる。
   const byId = new Map<FeatureId, Feature>(features.map((f) => [f.id, f] as const));
@@ -440,28 +409,28 @@ function buildProposalForLeaves(
   // 実体化後の全地物集合 (新規地物を末尾に追加した検証用の作業集合)。
   const withCreated: Feature[] = [...features, ...realized.created];
 
-  // 確定前検証: 各末端対象について、新親 (realized.parentId) が合法か。
+  // 確定前検証: 各対象について、新親 (realized.parentId) が合法か。
   // `none` (parentId undefined = 最上位化) は循環の対象外 (常に合法)。
   const verifyForest = buildForest(withCreated);
   if (realized.parentId !== undefined) {
     const newParentId = realized.parentId;
-    for (const leafId of targetLeaves) {
-      const verdict = isLegalNewParent(verifyForest, leafId, newParentId);
+    for (const movedId of movedIds) {
+      const verdict = isLegalNewParent(verifyForest, movedId, newParentId);
       if (!verdict.ok) {
         return reject(verdict.reason, affiliationRejectMessage(verdict.reason), {
-          targetId: leafId,
+          targetId: movedId,
           newParentId,
         });
       }
     }
   }
 
-  // 親子張り替え: 各末端対象の parentId を新親へ。`none` は参照を外す (最上位化)。利用者が選んだ所属
+  // 親子張り替え: 各対象の parentId を新親へ。`none` は参照を外す (最上位化)。利用者が選んだ所属
   // なので `withChosenParentId`: `none` なら「利用者が最上位にした」印（`topLevelByUser`）を立て、上位
   // 領域を選んだなら印を落とす（B184 / 所有者の答え 2026-11-08）。印は、終わらせた上位領域の終わりを
   // 外す・延ばしたときの戻す判定と、後の記録への引き継ぎ（`parent-carry.ts`）が読む。
   const reparented = withCreated.map((f) =>
-    targetLeaves.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
+    movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
   // 自動消滅判定 (結果状態, 教訓 5.6) + 参照掃除 + 連鎖剪定 (教訓 5.21)。
@@ -473,7 +442,7 @@ function buildProposalForLeaves(
   // 通さないので、残すと関係の無い所属変更まで断ることになる。
   // 下位領域を得る既にある地物は、行き先そのものか、新しく作る上位領域（いちばん上のもの）の置き場。
   const gainingId = realized.created.length === 0 ? realized.parentId : realized.created[0]?.parentId;
-  const emptied = new Set<FeatureId>(aggregatesEmptiedByMove(features, targetLeaves, gainingId));
+  const emptied = new Set<FeatureId>(aggregatesEmptiedByMove(features, movedIds, gainingId));
   const swept = sweepAndPruneAnchor(reparented, emptied);
 
   // FR-37 直轄領自動生成 (教訓 5.7 デッドコード結線)。張り替えの結果、形状持ち末端 (leaf)
@@ -516,17 +485,17 @@ function buildProposalForLeaves(
     return reject('hierarchy', MSG_AFFILIATION_HIERARCHY, validation.violations);
   }
 
-  // 通知対象 (存続側): 張り替えた末端 + sweep が編集した残存 + childIds が同期で
+  // 通知対象 (存続側): 張り替えた対象 + sweep が編集した残存 + childIds が同期で
   // 変化した集約 (旧親=子を失った側 / 新規・既存の新親=子を得た側)。新規生成 (直轄領・
   // 集約) は createdIds 側で通知する。
   const survivedTouched = new Set<FeatureId>();
-  for (const id of targetLeaves) if (!swept.removedIds.has(id)) survivedTouched.add(id);
+  for (const id of movedIds) if (!swept.removedIds.has(id)) survivedTouched.add(id);
   for (const id of swept.editedIds) survivedTouched.add(id);
   for (const id of promoted.promotedIds) survivedTouched.add(id);
   for (const id of synced.changedIds) survivedTouched.add(id);
 
   const proposal: AffiliationProposal = {
-    targetIds: targetLeaves,
+    targetIds: movedIds,
     nextFeatures: synced.features,
     newVertices: dd.newVertices,
     createdIds: [...realized.createdIds, ...dd.createdDomainIds],
@@ -756,7 +725,7 @@ function promoteParents(features: readonly Feature[]): {
 /** 新規上位領域の存在期間: 明示指定 > 対象群の包絡。 */
 function aggregatePeriod(
   features: readonly Feature[],
-  targetLeaves: readonly FeatureId[],
+  movedIds: readonly FeatureId[],
   options: BuildProposalOptions,
 ): { readonly start: number; readonly end: number } {
   if (options.newAggregateStart !== undefined && options.newAggregateEnd !== undefined) {
@@ -764,7 +733,7 @@ function aggregatePeriod(
   }
   const byId = new Map(features.map((f) => [f.id, f] as const));
   const envelope = envelopeOfPeriods(
-    targetLeaves.map((id) => byId.get(id)).filter((f): f is Feature => f !== undefined).map((f) => f.attributes),
+    movedIds.map((id) => byId.get(id)).filter((f): f is Feature => f !== undefined).map((f) => f.attributes),
   );
   const s = options.newAggregateStart ?? envelope.startYear;
   const e = options.newAggregateEnd ?? envelope.endYear;

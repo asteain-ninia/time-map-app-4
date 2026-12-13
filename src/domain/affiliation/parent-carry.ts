@@ -33,9 +33,11 @@
 //     またはその下）に居る年を含む記録**。移す地物の所属の欄は
 //     同じでも、行き先との上下が逆になっているので「所属が本当に変わっている記録」である。引き継ぐと
 //     互いを上位領域にする輪ができる（提案の段の循環の検査は確定の年しか見ない）。記録の始まりの年
-//     だけでなく、その記録が効いている間のどの年でも見る。**確定の年の記録は見ない**: 確定は、確定の年に
-//     下位領域を持つ地物を移さない（`applyAffiliationProposal` が断る。FR-48）ので、その記録が効いている
-//     間に行き先が移す地物の下へ入ることはない。
+//     だけでなく、その記録が効いている間のどの年でも見る。
+//
+// **確定の年の記録が効いている間に行き先が移す地物の下へ入るなら、止める所が無い**（孫の出入りでは移す地物の歴史の錨は
+// 割れない）。その最初の年を計画に持たせ（{@link ParentCarryPlan.cycleAt}）、確定は年と名前を言って断る
+// （`parent-cycle-refusal.ts`）。
 //
 // **行き先が末端か集約地物かでは止めない。** 行き先が確定の年に形を持つ末端（FR-37 の直轄領を生む形。州を持たない
 // 国への割譲）でも、集約地物のときと同じ所まで引き継ぐ。行き先の後の記録は、確定の側が子を持つ全部の
@@ -103,6 +105,18 @@ export type CarryDestination =
       readonly underId?: FeatureId;
     };
 
+/** 行き先のうち、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。最上位なら undefined。 */
+export function existingDestinationOf(destination: CarryDestination): FeatureId | undefined {
+  switch (destination.kind) {
+    case CARRY_DESTINATION.Top:
+      return undefined;
+    case CARRY_DESTINATION.Existing:
+      return destination.parentId;
+    case CARRY_DESTINATION.Created:
+      return destination.underId;
+  }
+}
+
 /** 板の決定から行き先を作る（押す前の予告が使う。確定は提案の結果から同じ形を作る）。 */
 export function carryDestinationOfDecision(decision: ParentDecision): CarryDestination {
   if (decision.kind === PARENT_DECISION.None) return { kind: CARRY_DESTINATION.Top };
@@ -125,6 +139,11 @@ export interface ParentCarryPlan {
   readonly carried: readonly TimePoint[];
   /** 引き継ぎが止まる記録の始まり（そこから先は記録どおり）。止まらなければ null。 */
   readonly stopsAt: TimePoint | null;
+  /**
+   * 確定の年に効いている記録が続く間に、行き先（新しく作る上位領域なら、その置き場）が移す地物の下に居る最初の年。
+   * 無ければ null。あれば、移すと互いを上位領域にする記録になるので確定しない（先頭の注記）。
+   */
+  readonly cycleAt: TimePoint | null;
   /** 新しい所属が効く区間（確定の年から止まる所まで、その地物が居る年に限る）。 */
   readonly window: readonly TimeInterval[];
 }
@@ -211,26 +230,26 @@ export function planParentCarry(
   existence: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): readonly ParentCarryPlan[] {
   // 後の年に移す地物の下に居てはいけない、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。
-  const destinationId =
-    destination.kind === CARRY_DESTINATION.Existing
-      ? destination.parentId
-      : destination.kind === CARRY_DESTINATION.Created
-        ? destination.underId
-        : undefined;
+  const destinationId = existingDestinationOf(destination);
   let starts: readonly TimePoint[] | undefined;
   /**
-   * `entries[i]` が効いている間のどこかで、行き先が `targetId` の下に居るか。下位領域を持てるのは集約地物
-   * だけなので、その記録で移す地物が集約地物のときだけ調べる（普通の州の記録では何も走らない）。
+   * `entries[i]` が効いている間（`from` から後）に、行き先が `targetId` の下に居る最初の年。居なければ null。下位領域を
+   * 持てるのは集約地物だけなので、その記録で移す地物が集約地物のときだけ調べる（普通の州の記録では何も走らない）。
    */
-  const destinationUnderTarget = (targetId: FeatureId, entries: readonly AnchorEntry[], i: number): boolean => {
-    if (destinationId === undefined) return false;
+  const destinationUnderTarget = (
+    targetId: FeatureId,
+    entries: readonly AnchorEntry[],
+    i: number,
+    from: TimePoint,
+  ): TimePoint | null => {
+    if (destinationId === undefined) return null;
     const entry = entries[i]!;
     const selfHere = entry.anchor.snapshot.features.find((f) => f.id === targetId);
-    if (selfHere?.kind !== FEATURE_KIND.Aggregate) return false;
+    if (selfHere?.kind !== FEATURE_KIND.Aggregate) return null;
     const next = entries[i + 1]?.start ?? null;
     const end = entry.end !== null && (next === null || compare(entry.end, next, calendar) < 0) ? entry.end : next;
     starts ??= recordStarts(histories, calendar);
-    return firstTimeUnder(histories, destinationId, targetId, entry.start, end, calendar, starts, existence) !== null;
+    return firstTimeUnder(histories, destinationId, targetId, from, end, calendar, starts, existence);
   };
 
   const plans: ParentCarryPlan[] = [];
@@ -245,7 +264,7 @@ export function planParentCarry(
     const self = current?.anchor.snapshot.features.find((f) => f.id === targetId);
     const presence = existenceIntervals(existence, targetId);
     if (current === undefined || self === undefined || !insideAny(at, presence, calendar)) {
-      plans.push({ targetId, oldParentId: undefined, carried: [], stopsAt: null, window: [] });
+      plans.push({ targetId, oldParentId: undefined, carried: [], stopsAt: null, cycleAt: null, window: [] });
       continue;
     }
     const oldParentId = self.parentId;
@@ -268,7 +287,7 @@ export function planParentCarry(
           selfHere !== undefined &&
           !isTopLevelByUser(selfHere) &&
           !insideAny(entry.start, existenceIntervals(existence, oldParentId), calendar));
-      if (!unchanged || destinationUnderTarget(targetId, entries, i)) {
+      if (!unchanged || destinationUnderTarget(targetId, entries, i, entry.start) !== null) {
         stopsAt = entry.start;
         break;
       }
@@ -281,7 +300,8 @@ export function planParentCarry(
       presence,
       calendar,
     );
-    plans.push({ targetId, oldParentId, carried, stopsAt, window });
+    const cycleAt = destinationUnderTarget(targetId, entries, index, at);
+    plans.push({ targetId, oldParentId, carried, stopsAt, cycleAt, window });
   }
   return plans;
 }

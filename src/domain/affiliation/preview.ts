@@ -2,14 +2,14 @@
 //
 // 確定そのものは {@link buildAffiliationProposalForTargets} が持つ。この module は
 // その手前で
-//   1. **対象を洗い直す**（その年に居ないもの・空の集約を外し、件数と理由を返す）、
-//   2. **集約を全下位領域へ展開する**（FR-48 後半。「対象は末端に限る」を壊さない）、
+//   1. **画面が渡す対象を洗い直す**（その年に居ないもの・空の集約を外し、件数と理由を返す）、
+//   2. **集約を全下位領域へ展開する**（画面の所属変更フローと、地物一覧の「その全下位領域を対象にする」）、
 //   3. **直轄領（分け残し）が 1 件増えるかどうかと、その既定名称**を返す（行き先がほかの年に持つ直轄領を確定が
 //      使い回すときは、その直轄領の名前。B219）
-// の 3 つを、確定と同じ述語・同じ規則で先に出す。
+// の 3 つを先に出す。確定は、渡された地物そのものを移す（`moved-targets.ts`）。集約地物を広げるのは、確定へ渡す前の
+// ここだけで、提案の側は広げない。
 //
-// **確定と別の規則を書かない**（教訓 5.26 / 5.29）。展開は {@link resolveTargetLeaves}、
-// 直轄領の名前は {@link defaultDirectDomainName} を通す。ここに 2 つ目の判定を置くと、
+// **確定と別の規則を書かない**（教訓 5.26 / 5.29）。直轄領の名前は {@link defaultDirectDomainName} を通す。ここに 2 つ目の判定を置くと、
 // 画面の予告と実際の結果が食い違う。
 //
 // 文言は持たない（UI 側で組む）。返すのは機械可読な ID と件数だけである。
@@ -17,6 +17,7 @@
 import { FEATURE_KIND, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
+import { buildForest, directChildIds, hasChildren } from '../hierarchy/forest';
 import { defaultDirectDomainName } from '../promotion/direct-domain';
 import { parentLookAt } from '../promotion/direct-domain-follow';
 import { directDomainToReuse, reusedDirectDomainRecordAt } from '../promotion/materialize-over-time';
@@ -24,7 +25,6 @@ import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
 import { PARENT_DECISION, type ParentDecision } from './decision';
-import { resolveTargetLeaves } from './proposal';
 
 /** 対象から外した理由（機械可読。文言は UI が付ける）。 */
 export const AFFILIATION_TARGET_DROP = {
@@ -57,14 +57,28 @@ export interface AffiliationTargetPlan {
 }
 
 /**
- * 入力の対象 ID 群を、確定と同じ規則で末端の集合へ洗い直す（FR-48）。
+ * 対象 1 件を 1 段だけ広げる（{@link planAffiliationTargets} の部品）。
+ *   - 下位領域を持たない地物 → その 1 件。
+ *   - 下位領域を持つ地物 → 直接の下位領域の全部（見分けは結果状態。教訓 5.6）。
+ *   - その年に居ない → undefined。
+ */
+export function resolveTargetLeaves(
+  features: readonly Feature[],
+  targetId: FeatureId,
+): readonly FeatureId[] | undefined {
+  const forest = buildForest(features);
+  if (!forest.byId.has(targetId)) return undefined;
+  return hasChildren(forest, targetId) ? directChildIds(forest, targetId) : [targetId];
+}
+
+/**
+ * 入力の対象 ID 群を、末端の集合へ洗い直す（FR-48）。
  *
  * - 集約は **直接の下位領域**へ展開する（{@link resolveTargetLeaves} をそのまま使う）。
  * - その年に居ない ID は外して `Missing` を返す。
  * - 空の集約は外して `EmptyAggregate` を返す。
  *
- * **確定は 1 件でも不正があれば全体を拒否する**が、こちらは「外して先へ進める」ための
- * 材料を返す —— 画面は外した件数と理由を出したうえで、残りで確定できる（設計書 §D.2 の
+ * 画面は外した件数と理由を出したうえで、残りで確定できる（設計書 §D.2 の
  * 「洗い直しと、外した件数と理由を状態行に出す」）。
  */
 export function planAffiliationTargets(
@@ -79,9 +93,8 @@ export function planAffiliationTargets(
 
   /**
    * 集約地物を **末端まで**展開する（反証 2-10）。`resolveTargetLeaves` は直接の子しか
-   * 返さないので、集約地物の下に集約地物が居ると「末端に限る」（FR-48 前半）を破った
-   * まま確定へ流れる。ここで葉に達するまで畳む ―― 予告と確定が同じ集合を見る
-   * （教訓 5.26 / 5.29）。
+   * 返さないので、集約地物の下に集約地物が居ると、「全下位領域」と言いながら集約地物が残る。
+   * ここで葉に達するまで畳む。
    */
   const toLeaves = (rootId: FeatureId): readonly FeatureId[] | undefined => {
     const first = resolveTargetLeaves(features, rootId);
@@ -107,8 +120,7 @@ export function planAffiliationTargets(
   for (const targetId of targetIds) {
     // **下位領域を 1 つも持たない「集約地物」は外す**（増分 7）。`resolveTargetLeaves` は
     // 親子を `parentId` から数えるので、宣言だけが集約で子が居ない地物は「末端」として
-    // 自分自身を返す ―― そのまま確定へ流すと **集約そのものの親を張り替える**ことになり、
-    // FR-48 前半の「対象は末端に限る」から外れる。ここで種別を見て断る。
+    // 自分自身を返す。その年に存在しない地物なので、ここで種別を見て外す。
     const declared = features.find((f) => f.id === targetId);
     if (declared !== undefined && declared.kind === FEATURE_KIND.Aggregate) {
       const expanded = resolveTargetLeaves(features, targetId) ?? [];

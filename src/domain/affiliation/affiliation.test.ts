@@ -38,10 +38,11 @@ import {
   AFFILIATION_STATUS,
   buildAffiliationProposal,
   buildAffiliationProposalForTargets,
-  resolveTargetLeaves,
   type AffiliationProposal,
   type BuildProposalOptions,
 } from './proposal';
+import { MOVED_TARGET_DROP, planMovedTargets } from './moved-targets';
+import { resolveTargetLeaves } from './preview';
 import { createAffiliationCommand } from './command';
 
 import { asAggregate, directChildIds } from '../hierarchy/forest';
@@ -151,9 +152,17 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
     expect(parentOf(p.nextFeatures, 'leaf')).toBe(fid('root'));
   });
 
+  it('独立: 集約地物そのものを最上位へ（下位領域は集約地物の下のまま）', () => {
+    const features = [agg('U'), agg('A', 'A', 0, 100, 'U'), leaf('c1', 'c1', 0, 100, 'A'), leaf('o', 'o', 0, 100, 'U')];
+    const p = expectProposal(buildAffiliationProposal(features, fid('A'), parentNone, opts()));
+    expect(parentOf(p.nextFeatures, 'A')).toBeUndefined();
+    expect(parentOf(p.nextFeatures, 'c1')).toBe(fid('A'));
+    expect(p.deletedIds).toEqual([]);
+  });
+
   it('解体: 集約の全下位領域を親なしへ → 元集約が自動消滅', () => {
     const features = [agg('A'), leaf('c1', 'c1', 0, 100, 'A'), leaf('c2', 'c2', 0, 100, 'A')];
-    const r = buildAffiliationProposal(features, fid('A'), parentNone, opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('c1'), fid('c2')], parentNone, opts());
     const p = expectProposal(r);
     // 全下位領域が親なしへ。
     expect(parentOf(p.nextFeatures, 'c1')).toBeUndefined();
@@ -256,9 +265,7 @@ describe('受け入れ基準2: 新規上位領域作成サブフロー (FR-47)',
     expect(roots).toEqual([fed]); // Fed が唯一のルート。
   });
 
-  it('連邦化: 集約対象を含む複数対象を展開して共通新規最上位へ束ねる', () => {
-    // A は集約 (c1,c2 を持つ)、s1 は最上位末端。両者を共通の新規最上位 Fed へ。
-    // A は展開され c1,c2 が Fed 直下へ。A は全下位を失い自動消滅。
+  it('連邦化: 集約地物と末端地物を、共通の新規最上位の下へ束ねる（集約地物の中はそのまま）', () => {
     const features = [
       agg('A', 'A', 0, 100),
       leaf('c1', 'c1', 0, 100, 'A'),
@@ -269,10 +276,11 @@ describe('受け入れ基準2: 新規上位領域作成サブフロー (FR-47)',
     const r = buildAffiliationProposalForTargets(features, [fid('A'), fid('s1')], decision, opts());
     const p = expectProposal(r);
     const fed = p.createdIds[0] as FeatureId;
-    expect(parentOf(p.nextFeatures, 'c1')).toBe(fed);
-    expect(parentOf(p.nextFeatures, 'c2')).toBe(fed);
+    expect(parentOf(p.nextFeatures, 'A')).toBe(fed);
     expect(parentOf(p.nextFeatures, 's1')).toBe(fed);
-    expect(p.deletedIds).toContain(fid('A')); // 元集約は全下位消失で自動消滅。
+    expect(parentOf(p.nextFeatures, 'c1')).toBe(fid('A'));
+    expect(parentOf(p.nextFeatures, 'c2')).toBe(fid('A'));
+    expect(p.deletedIds).toEqual([]);
     const roots = p.nextFeatures.filter((f) => isTopLevel(f)).map((f) => f.id);
     expect(roots).toEqual([fed]);
   });
@@ -293,8 +301,7 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
   });
 
   it('対象の下位領域 (孫含む) を新上位領域に指定すると拒否 (循環防止)', () => {
-    // b ⊃ c ⊃ gc。b は集約なので展開され c が対象になる。c の新親に gc (c の孫=
-    // 下位領域) を指定 → 循環。descendantIds が孫まで見て拒否することを検証。
+    // b ⊃ c ⊃ gc。b の新親に gc (b の孫) を指定 → 循環。descendantIds が孫まで見て拒否することを検証。
     const features = [
       agg('b'),
       agg('c', 'c', 0, 100, 'b'),
@@ -578,17 +585,52 @@ describe('fail-closed: vertexStore 無しの直轄化はデータ損失を防い
   });
 });
 
-// --- 受け入れ基準 5: 末端のみ・集約は全下位展開・1アンドゥ・確定後整合 ---------
+// --- 受け入れ基準 5: 選んだ地物そのもの・複数対象・1アンドゥ・確定後整合 ---------
 
-describe('受け入れ基準5: 対象限定・複数対象展開・単一アンドゥ・整合性 (FR-48/FR-94)', () => {
-  it('集約が対象なら全下位領域へ展開され一括適用 (集約自身は直接張り替えない)', () => {
+describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ・整合性 (FR-48/FR-94)', () => {
+  it('集約地物を選ぶと、集約地物そのものが移る（下位領域は集約地物の下のまま）', () => {
     const features = [agg('A'), agg('B'), leaf('c1', 'c1', 0, 100, 'A'), leaf('c2', 'c2', 0, 100, 'A')];
-    const leaves = resolveTargetLeaves(features, fid('A'));
-    expect(leaves).toEqual([fid('c1'), fid('c2')]);
-    const r = buildAffiliationProposal(features, fid('A'), parentExisting(fid('B')), opts());
-    const p = expectProposal(r);
-    expect(parentOf(p.nextFeatures, 'c1')).toBe(fid('B'));
-    expect(parentOf(p.nextFeatures, 'c2')).toBe(fid('B'));
+    const p = expectProposal(buildAffiliationProposal(features, fid('A'), parentExisting(fid('B')), opts()));
+    expect(p.targetIds).toEqual([fid('A')]);
+    expect(parentOf(p.nextFeatures, 'A')).toBe(fid('B'));
+    expect(parentOf(p.nextFeatures, 'c1')).toBe(fid('A'));
+    expect(parentOf(p.nextFeatures, 'c2')).toBe(fid('A'));
+  });
+
+  it('集約地物と、その下の地物を一緒に選ぶと、上の地物だけが移る', () => {
+    const features = [
+      agg('A'),
+      agg('B'),
+      agg('m', 'm', 0, 100, 'A'),
+      leaf('c', 'c', 0, 100, 'm'),
+      leaf('d', 'd', 0, 100, 'A'),
+    ];
+    const plan = planMovedTargets(features, [fid('c'), fid('A'), fid('m')], parentExisting(fid('B')));
+    expect(plan.movedIds).toEqual([fid('A')]);
+    expect(plan.dropped).toEqual([
+      { featureId: fid('c'), reason: MOVED_TARGET_DROP.UnderSelected, underId: fid('A') },
+      { featureId: fid('m'), reason: MOVED_TARGET_DROP.UnderSelected, underId: fid('A') },
+    ]);
+  });
+
+  it('その年に居ないもの・下位領域の無い集約地物は外して、残りを移す。残らなければ理由を付けて断る', () => {
+    const features = [agg('A'), agg('empty'), leaf('c', 'c', 0, 100, 'A'), leaf('s', 's', 0, 100)];
+    const into = parentExisting(fid('A'));
+    expect(planMovedTargets(features, [fid('s'), fid('ghost'), fid('empty'), fid('s')], into)).toEqual({
+      movedIds: [fid('s')],
+      dropped: [
+        { featureId: fid('ghost'), reason: MOVED_TARGET_DROP.Missing },
+        { featureId: fid('empty'), reason: MOVED_TARGET_DROP.EmptyAggregate },
+      ],
+    });
+    const kindOf = (ids: readonly string[]): string => {
+      const r = buildAffiliationProposalForTargets(features, ids.map(fid), into, opts());
+      return r.status === AFFILIATION_STATUS.Rejected ? r.kind : r.status;
+    };
+    expect(kindOf(['ghost'])).toBe(AFFILIATION_REJECT.TargetMissing);
+    expect(kindOf([])).toBe(AFFILIATION_REJECT.TargetMissing);
+    expect(kindOf(['empty'])).toBe(AFFILIATION_REJECT.TargetKind);
+    expect(kindOf(['c'])).toBe('already-there');
   });
 
   it('末端/集約の判別が結果状態 (下位領域の有無) で行われる (教訓5.6)', () => {

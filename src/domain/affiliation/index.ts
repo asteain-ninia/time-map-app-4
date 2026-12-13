@@ -35,7 +35,6 @@ export {
   type AffiliationRejected,
   type ProposalResult,
   type BuildProposalOptions,
-  resolveTargetLeaves,
   buildAffiliationProposal,
   buildAffiliationProposalForTargets,
 } from './proposal';
@@ -45,12 +44,21 @@ export {
   type AffiliationTargetDropKind,
   type AffiliationTargetExpansion,
   type AffiliationTargetPlan,
+  resolveTargetLeaves,
   planAffiliationTargets,
   gainingParentId,
   type DirectDomainPreview,
   previewDirectDomain,
   reusedDirectDomainName,
 } from './preview';
+
+export {
+  MOVED_TARGET_DROP,
+  type MovedTargetDropKind,
+  type MovedTargetDrop,
+  type MovedTargetPlan,
+  planMovedTargets,
+} from './moved-targets';
 
 export {
   type AffiliationState,
@@ -70,9 +78,13 @@ export {
   MSG_AFFILIATION_DIFF_FAILED,
   MSG_AFFILIATION_INTERNAL,
   affiliationRejectMessage,
+  msgAffiliationAlreadyTop,
+  msgAffiliationAlreadyUnder,
   msgAffiliationCommitYearDirectDomain,
   msgAffiliationLaterDirectDomain,
   msgAffiliationMidEdgeVertex,
+  msgAffiliationParentCycle,
   msgNewFeatureStaysDirectDomain,
 } from './messages';
 export { AffiliationDirectDomainError } from './direct-domain-refusal';
+export { AffiliationParentCycleError } from './parent-cycle-refusal';

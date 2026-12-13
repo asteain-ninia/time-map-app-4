@@ -108,14 +108,17 @@ import {
   type TimeInterval,
 } from '../affiliation/interval-edit';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
+import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { MSG_AFFILIATION_COMMAND_LABEL } from '../affiliation/messages';
 import {
   CARRY_DESTINATION,
   applyParentCarry,
   firstTimeUnder,
+  existingDestinationOf,
   planParentCarry,
   type CarryDestination,
+  type ParentCarryPlan,
 } from '../affiliation/parent-carry';
 import { MSG_SPLIT_OPERATION_NAME } from '../knife/messages';
 import type { SplitSharedEdgeCut, SplitSnapshot } from '../knife/proposal';
@@ -232,25 +235,6 @@ function featureKindAt(
   calendar: Calendar,
 ): Feature['kind'] | undefined {
   return featureRecordAt(histories, featureId, at, calendar)?.kind;
-}
-
-/** `at` の年に下位領域（`parentId` がそれを指す地物）を持つ `ids` の地物（系列の順で最初に見つかったもの）。無ければ undefined。 */
-function targetWithChildAt(
-  histories: readonly FeatureHistory[],
-  ids: readonly FeatureId[],
-  at: TimePoint,
-  calendar: Calendar,
-): FeatureId | undefined {
-  const idSet = new Set<FeatureId>(ids);
-  for (const h of histories) {
-    const effective = resolveAt(h.series, at, calendar);
-    if (effective.kind !== 'present') continue;
-    const child = effective.entry.anchor.snapshot.features.find(
-      (f) => f.parentId !== undefined && idSet.has(f.parentId),
-    );
-    if (child?.parentId !== undefined) return child.parentId;
-  }
-  return undefined;
 }
 
 function withHistories(
@@ -2256,7 +2240,7 @@ function recolorSeriesAt(
  * not carried.
  */
 export interface AffiliationSnapshot {
-  /** The expanded leaf targets whose parent was repointed (FR-48). */
+  /** 移す地物（所属を書き換える地物。集約地物なら、その下位領域は載らない。FR-48）。 */
   readonly targetIds: readonly FeatureId[];
   /** The complete after-state effective feature set (new aggregates / 直轄領 appended). */
   readonly nextFeatures: readonly Feature[];
@@ -2292,7 +2276,7 @@ export function toAffiliationSnapshot(proposal: AffiliationProposal): Affiliatio
 
 /**
  * Map an {@link AffiliationProposal} to a U13 {@link EditProposal} (FR-94). The anchor
- * feature is the FIRST expanded leaf target (a continuing feature effective at the
+ * feature is the FIRST moved target (a continuing feature effective at the
  * time), so the time gate ({@link checkTimeOverExisting} in the live binding) finds it.
  * `anchorTime` is the confirm time the caller supplies. Pure.
  */
@@ -2406,6 +2390,26 @@ function materializeDestinationDirectDomain(
   return result.project.histories;
 }
 
+/** 引き継ぎの計画に、輪になる年（{@link ParentCarryPlan.cycleAt}）があれば、年と名前を持たせて投げる。 */
+function refuseParentCycle(
+  histories: readonly FeatureHistory[],
+  plans: readonly ParentCarryPlan[],
+  destination: CarryDestination,
+  anchorTime: TimePoint,
+  calendar: Calendar,
+): void {
+  const destinationId = existingDestinationOf(destination);
+  if (destinationId === undefined) return;
+  const named = (id: FeatureId): { readonly id: FeatureId; readonly name: string } => {
+    const feature = featureRecordAt(histories, id, anchorTime, calendar);
+    return { id, name: feature === undefined ? idToString(id) : featureDisplayName(feature) };
+  };
+  for (const plan of plans) {
+    if (plan.cycleAt === null) continue;
+    throw new AffiliationParentCycleError(named(plan.targetId), named(destinationId), plan.cycleAt);
+  }
+}
+
 /**
  * Apply an 所属変更 (reparent / affiliation-change) proposal to the project at the
  * anchor time (FR-46〜FR-49 / FR-94, 教訓 5.11 / 5.20 / 5.23). It mirrors
@@ -2439,19 +2443,6 @@ export function applyAffiliationProposal(
   const { snapshot, anchorTime } = proposal;
   const afterById = new Map<FeatureId, Feature>();
   for (const f of snapshot.nextFeatures) afterById.set(f.id, f);
-
-  // **直接移すのは、確定の年に下位領域を持たない地物だけ**（FR-48「直接の所属変更は末端地物に限り、集約地物は
-  // 全下位領域を対象に行う」）。画面は対象を末端まで畳んでから渡す（`planAffiliationTargets`）が、
-  // `buildAffiliationProposalForTargets` は集約地物を直接の下位領域にしか展開しないので、連合を渡すと下位領域を
-  // 持つ国が対象になる。後ろの記録への引き継ぎ（`planParentCarry`）は確定の年の **次の** 記録から、行き先が
-  // 移す地物の下に居る年を見て止めるので、確定の年の記録が効いている間に行き先がその下へ入る年があると輪が
-  // できる。下位領域を持たない地物なら、整合した記録では、その記録が効いている間に下へ入れる地物は無い（最初の
-  // 下位領域が入る年には、種類（末端→集約地物）か子の並びが変わるので記録が切れる）。内部の約束違反として投げ、
-  // 画面の守り（`runGuarded`）が「内部エラー」の断りに変える。
-  const movedWithChildren = targetWithChildAt(root.histories, snapshot.targetIds, anchorTime, calendar);
-  if (movedWithChildren !== undefined) {
-    throw new Error(`U44: affiliation target has children at the anchor time (FR-48): ${idToString(movedWithChildren)}`);
-  }
 
   let histories: readonly FeatureHistory[] = root.histories;
 
@@ -2497,6 +2488,9 @@ export function applyAffiliationProposal(
           ? { kind: CARRY_DESTINATION.Created }
           : { kind: CARRY_DESTINATION.Created, underId: createdUnder };
   const carryPlans = planParentCarry(root.histories, snapshot.targetIds, destination, anchorTime, calendar);
+  // 移す地物の確定の年の記録が効いている間に行き先がその下へ入るなら、互いを上位領域にする記録になるので確定しない。
+  // 行き先の作り替え（手順 3c）の断りより先に見る。
+  refuseParentCycle(root.histories, carryPlans, destination, anchorTime, calendar);
 
   // 0. 居なくなる区間のある集約地物（自動で消えるものと、後の年にだけ下位領域が居なくなるその上位領域）の計画。
   // 手順 1 で自分の系列を切る。移す地物の記録は自分の系列にある（記録の置き場は 1 通り。B58）ので、親の錨を
@@ -2592,7 +2586,7 @@ export function applyAffiliationProposal(
   // 確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた
   // 文の断りに変える（`affiliation/direct-domain-refusal.ts`）。
   const movedIds = new Set<FeatureId>(snapshot.targetIds);
-  // 元の上位領域から離れた直轄領（直轄領だけを移した・直轄領を持つ集約地物を末端へ広げて移した）は、ふつうの末端地物にする
+  // 元の上位領域から離れた直轄領（直轄領そのものを選んで移した）は、ふつうの末端地物にする
   // （B-2 の仮決定 30。印を持ったまま行き先の下に入ると、行き先の名前・色に揃えられて元の名前が黙って変わった）。
   // 手順 3c の作り替え（行き先の直轄領の名前・色を揃える）より先に外す。
   histories = releaseMovedDirectDomains(root.histories, histories, movedIds, anchorTime, calendar);

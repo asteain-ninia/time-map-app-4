@@ -12,6 +12,7 @@ import {
 } from '../../domain/affiliation/emptied-parents';
 import {
   createdAggregateEndsAt,
+  existingDestinationOf,
   planParentCarry,
   CARRY_DESTINATION,
   type CarryDestination,
@@ -73,12 +74,7 @@ export function reparentCarryNotice(
     if (end !== null) lines.push(REPARENT_STRINGS.previewCreatedEnds(formatTimePoint(end)));
   }
   // 自動で消える集約地物（その年の地物から数える。板の「自動で消えます」の文と同じ 1 本）が再び現れる年。
-  const gaining =
-    destination.kind === CARRY_DESTINATION.Existing
-      ? destination.parentId
-      : destination.kind === CARRY_DESTINATION.Created
-        ? destination.underId
-        : undefined;
+  const gaining = existingDestinationOf(destination);
   const emptied = aggregatesEmptiedByMove(features, targetIds, gaining);
   lines.push(
     ...emptiedReturnLines(planEmptiedParents(histories, emptied, plans, destination, at, calendar), features, calendar),

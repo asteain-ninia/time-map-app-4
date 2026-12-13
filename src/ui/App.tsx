@@ -2542,16 +2542,13 @@ export function App(): JSX.Element {
   //                      owner-selection remap onto the minted ids).
   /**
    * 集約地物の **全下位領域**へ印をつける（FR-48 後半 / 増分 7 の中身 3）。展開は
-   * ドメインの `resolveTargetLeaves` に任せる ―― 「対象は末端に限る」という制約は
-   * その関数が守っているので、ここで 2 つ目の展開規則を書かない（教訓 5.29）。
+   * ドメインの `planAffiliationTargets` に任せ、ここで 2 つ目の展開規則を書かない（教訓 5.29）。
    */
   const markSubtreeOf = useCallback(
     (featureId: FeatureId): void => {
       const s = store.getState();
-      // **孫まで**広げる（反証 2-10）。旧版は `resolveTargetLeaves` を 1 段しか通して
-      // いなかったので、集約地物の下に集約地物が居ると「全下位領域」と言いながら
-      // 集約地物だけに印が付いていた。確定と同じ洗い直し（`planAffiliationTargets`）を
-      // 通せば、末端まで畳んだ集合が返る（教訓 5.29: 予告と確定が同じ規則を見る）。
+      // **孫まで**広げる（反証 2-10）。1 段しか広げないと、集約地物の下に集約地物が居るとき、
+      // 「全下位領域」と言いながら集約地物だけに印が付く。
       const leaves = planAffiliationTargets(featuresAt(s.domain, s.currentTime), [featureId])
         .leafIds;
       if (leaves.length === 0) {
