@@ -8,7 +8,7 @@
 // 集約地物の下位領域も自分の系列を持つ。その年に居なくても（B26: 年を動かして、選んだまま存在しない年を
 // 見ている）同じ系列を返すので、右の欄と時間軸は年を動かしても同じ系列を見る（B60）。
 
-import { resolveAt } from '../../domain/anchor-series';
+import { resolveAt, type Resolution } from '../../domain/anchor-series';
 import { findHistoryIn } from '../../domain/editing/containing-history';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -16,6 +16,16 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { GoverningAnchorSeries } from '../property/contracts';
+import type { AnchorSnapshotSize } from '../property/edit-plan';
+
+/** 効いている歴史の錨 1 本の規模（増える保存量の概算の材料）。効いている錨が無ければ null。 */
+export function snapshotSizeOf(resolved: Resolution): AnchorSnapshotSize | null {
+  if (resolved.kind !== 'present') return null;
+  return {
+    featureCount: resolved.entry.anchor.snapshot.features.length,
+    vertexCount: resolved.entry.anchor.snapshot.vertices.byId.size,
+  };
+}
 
 /**
  * その地物の歴史の錨（自分の系列）と、`at` の年に効いている錨の規模を引く。自分の系列が無ければ null。
@@ -29,15 +39,5 @@ export function resolveGoverningSeries(
   const own = findHistoryIn(root.histories, featureId);
   if (own === undefined) return null;
   const series = own.history.series;
-  const resolved = resolveAt(series, at, calendar);
-  return {
-    series,
-    effectiveSize:
-      resolved.kind === 'present'
-        ? {
-            featureCount: resolved.entry.anchor.snapshot.features.length,
-            vertexCount: resolved.entry.anchor.snapshot.vertices.byId.size,
-          }
-        : null,
-  };
+  return { series, effectiveSize: snapshotSizeOf(resolveAt(series, at, calendar)) };
 }
