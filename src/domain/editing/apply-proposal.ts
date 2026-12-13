@@ -84,6 +84,7 @@ import { MergeParentCycleError } from '../merge/parent-cycle-refusal';
 import type { MergeSnapshot } from '../merge/proposal';
 import { planMergeLater, type MergeTargetFate } from '../merge/later-anchors';
 import { mergeResultEndAt } from '../merge/result-period';
+import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-anchors';
 import type { AffiliationProposal } from '../affiliation/proposal';
 import {
   childrenToResyncAfterCut,
@@ -2620,7 +2621,11 @@ export function applyAffiliationProposal(
   // 答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。戻る年の記録の子の並びは、
   // 上の揃え（全部の年を実際の所属から作り直す）で載る。
   // 空になってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
-  return withHistories(root, scrubReferencesToVanished(root.histories, histories));
+  const settled = scrubReferencesToVanished(root.histories, histories);
+  // **書き換えた上位領域と直轄領の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
+  // 前の年に同じ所属変更を重ねると、後の年の作り替えの記録が、この確定の作り替えと同じ中身になる。移した地物自身の
+  // 歴史の錨は消さない。
+  return withHistories(root, absorbRepeatedAnchorsAfterEdit(root.histories, settled, calendar, movedIds));
 }
 
 /**

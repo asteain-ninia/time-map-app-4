@@ -1,4 +1,4 @@
-// 存続期間の編集の後、すぐ前と中身が同じになった歴史の錨を消す（原則 1「アプリは歴史の錨を増やさない」。所有者の答え
+// 存続期間の編集と所属変更の後、すぐ前と中身が同じになった歴史の錨を消す（原則 1「アプリは歴史の錨を増やさない」。所有者の答え
 // 2026-12-13、仮決定 64）。利用者が置いた歴史の錨でも、編集の前からあった歴史の錨でも、中身が同じになれば消す。
 //
 // 例: 1000 年に国 P を描き、1200 年に P の中へ州 C を描くと、P に 1200 年の歴史の錨ができる。C の開始年を 1300 年に
@@ -116,16 +116,20 @@ export function absorbRepeatedAnchors(
   return out.length === series.entries.length ? series : normalizeSeries(out, calendar);
 }
 
-/** 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。 */
+/**
+ * 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。
+ * `keep` の地物（所属変更で移した地物）には当てない。
+ */
 export function absorbRepeatedAnchorsAfterEdit(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   calendar: Calendar,
+  keep: ReadonlySet<FeatureId> = new Set(),
 ): readonly FeatureHistory[] {
   const seriesBefore = new Map(before.map((h) => [h.featureId, h.series]));
   return after.map((h) => {
     const was = seriesBefore.get(h.featureId);
-    if (was === h.series) return h;
+    if (was === h.series || keep.has(h.featureId)) return h;
     const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was);
     return series === h.series ? h : { featureId: h.featureId, series };
   });
