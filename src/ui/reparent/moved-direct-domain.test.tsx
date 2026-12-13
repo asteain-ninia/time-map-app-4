@@ -25,8 +25,9 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
-import { createLiveAffiliationBinding, createLiveEditBinding, type DomainRoot } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveEditBinding, createLiveIntervalBinding, type DomainRoot } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
+import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from '../property/contracts';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -89,6 +90,22 @@ function rename(root: DomainRoot, id: FeatureId, year: number, name: string): Do
   );
 }
 
+/** 地物 `id` の最後の歴史の錨の存続期間を編集する。 */
+function editLastAnchor(
+  root: DomainRoot,
+  id: FeatureId,
+  edit: { readonly op: typeof ANCHOR_INTERVAL_OP.EndHere; readonly at: number } | { readonly op: typeof ANCHOR_INTERVAL_OP.SetEnd },
+): DomainRoot {
+  const anchorId = root.histories.find((h) => h.featureId === id)!.series.entries.at(-1)!.anchor.id;
+  const intent: AnchorIntervalEditIntent =
+    edit.op === ANCHOR_INTERVAL_OP.EndHere
+      ? { op: edit.op, featureId: id, anchorId, at: Y(edit.at) }
+      : { op: edit.op, featureId: id, anchorId, newEnd: null };
+  const started = createLiveIntervalBinding({ getRoot: () => root }).start(intent);
+  if (!started.ok) throw new Error(`断られた: ${JSON.stringify(started.reason)}`);
+  return committed(started.result);
+}
+
 const issues = (root: DomainProject): string[] => checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
 
 /** A の直轄領（「A 直轄領」の id）の、その年の姿。 */
@@ -139,5 +156,19 @@ describe('所属変更で元の上位領域から離れた直轄領は、ふつ�
     const s = move(S0, [String(A_DD)], parentNone, 1000);
     expect(aDomainAt(s, A_DD, 1500)).toBe('A 直轄領/末端/最上位');
     expect(aDomainAt(s, A_DD, 500)).toBe('A 直轄領/直轄領/A');
+  });
+
+  it('A が終わった後の年へ直轄領だけを延ばし、その年に E の下へ移す: 印を外し、E が終わった後の年も地図に残る', () => {
+    // A と直轄領は 1000 年に終わる。直轄領の終わりだけを外すと、1000 年からは上位領域の無い、印を持ったままの記録になる。
+    const extended = editLastAnchor(editLastAnchor(S0, fid('A'), { op: ANCHOR_INTERVAL_OP.EndHere, at: 1000 }), A_DD, {
+      op: ANCHOR_INTERVAL_OP.SetEnd,
+    });
+    expect(aDomainAt(extended, A_DD, 1200)).toBe('A 直轄領/直轄領/最上位');
+    const moved = move(editLastAnchor(extended, fid('E'), { op: ANCHOR_INTERVAL_OP.EndHere, at: 2000 }), [String(A_DD)], parentExisting(fid('E')), 1200);
+    expect(aDomainAt(moved, A_DD, 1500)).toBe('A 直轄領/末端/E');
+    // E の直轄領は、E の土地から作ったものだけ。
+    expect(featuresAt(moved, Y(1500)).filter((f) => isDirectDomainLeaf(f) && f.parentId === fid('E'))).toHaveLength(1);
+    expect(aDomainAt(moved, A_DD, 2500)).not.toBe('居ない');
+    expect(aDomainAt(moved, A_DD, 500)).toBe('A 直轄領/直轄領/A');
   });
 });
