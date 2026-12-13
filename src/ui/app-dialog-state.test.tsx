@@ -11,6 +11,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
+import { RING_EDIT_STRINGS } from './ring-edit/strings';
 import { featuresAt, leafShapeAt } from './live-lookup';
 import { COMMAND_ID } from './shell/commands';
 import { APP_STRINGS, MENU_ITEM_LABELS } from './shell/strings';
@@ -283,6 +284,37 @@ describe('プロパティを入れている間の、編集メニューの「元�
     expect(cornersOf(app, 'c')).toContainEqual([70, 0]);
     expect(app.text('statusbar-result')).toContain(APP_STRINGS.addedWithSharedVertices(1));
     expect(checkConsistency(app.store.getState().domain, CAL).ok).toBe(true);
+  });
+});
+
+describe('道具が描きかけを持っているときの右クリック', () => {
+  const choose = async (app: AppBench, label: string): Promise<void> => {
+    const item = [...document.querySelectorAll('[data-testid="context-menu-item"]')].find(
+      (e) => e.textContent === label,
+    );
+    act(() => {
+      fireEvent.click(item!);
+    });
+    await app.flush();
+  };
+
+  it('一覧の行: 選択を動かさず、「描きかけを捨てますか」も出さない。［やめる］の後も打鍵が効く', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    act(() => {
+      fireEvent.contextMenu(document.querySelector('[data-testid="ledger-row-a"]')!);
+    });
+    await app.flush();
+    expect(app.has('context-menu')).toBe(true);
+    expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    await choose(app, RING_EDIT_STRINGS.cancel);
+    expect(app.text('app-focus-owner')).toBe('map');
+    expect(app.text('app-active-tool')).toBe('');
   });
 });
 

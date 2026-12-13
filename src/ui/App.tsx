@@ -254,6 +254,7 @@ import {
   SHORTCUT_REFUSAL,
   explainsRefusal,
   shortcutRefusalOf,
+  promotesOnContextMenu,
   suspendsContextMenu,
   suspendsShortcuts,
   type FocusOwner,
@@ -1371,11 +1372,16 @@ export function App(): JSX.Element {
    * （`onSelectMenuItem`）も既にあるので、ここがやるのは「その行の地物を選択へ引き上げ、
    * 地物の当たりとして開く」だけである（教訓 5.29: 右クリックの体系を 2 つ作らない）。
    * 選択へ引き上げるのは地図の右クリックと同じ規約で、押した相手がコマンドの相手になる
-   * （教訓 5.11）。
+   * （教訓 5.11）。**道具が描きかけを持っているあいだは引き上げない**のも、ダイアログが出ているあいだは開かない
+   * のも同じ（`createLiveContextMenuPort`）。引き上げると「描きかけを捨てますか」がメニューと一緒に出て、
+   * メニューの［やめる］で道具を降りると、答える相手の居ない確認だけが残り、以後の打鍵と道具が全部止まった。
    */
   const openLedgerRowMenu = useCallback(
     (featureId: FeatureId, clientX: number, clientY: number): void => {
-      store.getState().setActiveFeature(featureId);
+      if (suspendsContextMenu(focusOwnerRef.current)) return;
+      if (promotesOnContextMenu({ toolDrawing: toolDraftRef.current })) {
+        store.getState().setActiveFeature(featureId);
+      }
       contextMenuOpenerRef.current?.open({
         clientX,
         clientY,
