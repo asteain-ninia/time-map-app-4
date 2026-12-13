@@ -21,9 +21,6 @@
 
 import type { AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorSnapshot } from '../../domain/anchor';
-import type { Calendar } from '../../domain/time/calendar';
-import { compare } from '../../domain/time/normalized';
-import type { TimePoint } from '../../domain/time/time-point';
 import {
   FEATURE_KIND,
   featureDisplayName,
@@ -316,53 +313,4 @@ export function anchorRowsOf(entries: readonly AnchorEntry[]): readonly AnchorRo
 /** 行の左に出す年（「1200年」「継続中」は行の別の場所が持つ）。 */
 export function anchorYearLabel(entry: AnchorEntry): string {
   return formatTimePoint(entry.start);
-}
-
-/**
- * その地物が **実際に存在している期間** を、系列から連続した区間の並びとして出す
- * （増分 2 の手直し B3 / 設計 C4 / 反証 F7 / バグ狩り #7）。
- *
- * 旧版の「続く」行は錨表の並びの先頭と末尾だけを見ていたので、途中に存在しない期間（穴）が
- * あっても「0年 → 継続中」と 1 本に見せていた。ここでは系列を歩き、「その錨にこの地物が居るか」と
- * 「前の錨の終わりが次の錨の始まりに繋がっているか」の 2 つで区間を切る。
- */
-export interface ExistenceRun {
-  readonly start: TimePoint;
-  /** 区間の終わり。null は「継続中」。 */
-  readonly end: TimePoint | null;
-}
-
-export function existenceRunsOf(
-  entries: readonly AnchorEntry[],
-  featureId: FeatureId,
-  calendar: Calendar,
-): readonly ExistenceRun[] {
-  const runs: ExistenceRun[] = [];
-  let current: ExistenceRun | null = null;
-  for (const entry of entries) {
-    const present = featureInSnapshot(entry.anchor.snapshot, featureId) !== null;
-    if (!present) {
-      if (current !== null) {
-        runs.push(current);
-        current = null;
-      }
-      continue;
-    }
-    if (current === null) {
-      current = { start: entry.start, end: entry.end };
-      continue;
-    }
-    // 前の区間が終わっていて、その終わりが次の始まりと繋がっていなければ穴が開いている。
-    // 時刻の比較は U02 の 1 本を通す（粒度の違いで取り違えない、教訓 5.16）。
-    const continuous =
-      current.end === null || compare(current.end, entry.start, calendar) === 0;
-    if (continuous) {
-      current = { start: current.start, end: entry.end };
-    } else {
-      runs.push(current);
-      current = { start: entry.start, end: entry.end };
-    }
-  }
-  if (current !== null) runs.push(current);
-  return runs;
 }

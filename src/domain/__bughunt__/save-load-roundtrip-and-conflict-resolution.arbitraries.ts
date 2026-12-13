@@ -1052,7 +1052,8 @@ export function structCmdArb(): fc.Arbitrary<StructCmd> {
 /**
  * Apply ONE structural edit-op to the FIRST anchor of the chosen history, rebuilding the
  * feature from the op result. 辺に頂点を足すときだけは、アプリの確定と同じ 1 本
- * （`insertVertexIntoAreaEdge`）で、同じ辺を引く全部の面（別の系列・後ろの錨も）に頂点を入れる。
+ * （`insertVertexIntoAreaEdge`。形を変えない頂点の部品）で、同じ辺を同じ座標で持つ全部の面（別の系列・前と後ろの
+ * 錨も）に頂点を入れる。部品が入れなかったとき（辺の上に乗らない・同じ id が別の座標で記録にある）は何もしない。
  * Returns the new project AND the edit-ops result (so the caller can drive U22 selection
  * re-resolution). Inapplicable picks no-op.
  */
@@ -1126,8 +1127,10 @@ export function applyStructCmd(
         newId,
         createCoordinate((sCoord.lon + eCoord.lon) / 2, (sCoord.lat + eCoord.lat) / 2),
       );
-      // 同じ辺を引く面（共有辺の隣。別の系列に居ても）にも同じ頂点を入れる。アプリの「辺に頂点を足す」確定と同じ 1 本
-      // （`insertVertexIntoAreaEdge`）で入れる。押した面にだけ入れると、隣の辺の途中に頂点が乗る T 字の継ぎ目になる。
+      // 同じ辺を引く面（共有辺の隣。別の系列に居ても）にも同じ頂点を入れる。重なりの競合解決が削った角を入れるのと
+      // 同じ 1 本（`insertVertexIntoAreaEdge`）で、どの錨も挿さずに、その辺を同じ座標で持つ全部の錨へ入れる。押した面
+      // にだけ入れると、隣の辺の途中に頂点が乗る T 字の継ぎ目になる。経度 ±180 をまたぐ辺では、座標の素の平均が辺の上に
+      // 乗らないので入らない。
       const inserted = insertVertexIntoAreaEdge(
         project.histories,
         { startVertexId: startV, endVertexId: endV },
@@ -1135,6 +1138,7 @@ export function applyStructCmd(
         e0.start,
         CAL,
       );
+      if (inserted.every((h, i) => h === project.histories[i])) return { project, result: null };
       return { project: { ...project, histories: inserted }, result: res };
     }
     case 'delLeafVertex': {

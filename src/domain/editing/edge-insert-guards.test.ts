@@ -1,10 +1,13 @@
-// `vertexMovesFrom` の比べ（開発ガイド §5.107）。
+// `vertexMovesFrom` の比べ（開発ガイド §5.107）と、辺の途中に頂点を入れる処理（`insertVertexIntoAreaEdge`）の
+// 「同じ年に同じ id の体の記録が割れるなら入れない」の比べ。
 //
-// この守りが問うのは「入れると、同じ年に同じ id の体の記録が割れるか」である。入れる処理
-// （`insertVertexIntoAreaEdge`）は、体を持たない錨にその年の体をそのまま足し、体を既に持つ錨の体は書き換えない。
-// だから後の錨が同じ点を別の表記（経度 180 と -180）で持つ頂点を入れると、相手の面の系列には今の表記が入り、
-// 自分の系列の後の錨には別の表記が残る。データ整合性チェックは表記の違いを食い違いと読むので、比べはそれと同じ
-// 畳まない `quantizedEqual` にしてある。末尾の桁だけの違いは、データ整合性チェックも同じ座標と読むので入れる。
+// 入れる処理は、体を持たない錨にその年の体をそのまま足し、体を既に持つ錨の体は書き換えない。だから後の錨が同じ点を
+// 別の表記（経度 180 と -180）で持つ頂点を入れると、相手の面の系列には今の表記が入り、自分の系列の後の錨には別の
+// 表記が残る。データ整合性チェックは表記の違いを食い違いと読むので、どちらの比べもそれと同じ畳まない
+// `quantizedEqual` にしてある。末尾の桁だけの違いは、データ整合性チェックも同じ座標と読むので入れる。
+//
+// 入れる処理は、`vertexMovesFrom` を前置きにせず、同じ id を別の座標で持つ錨と年が重なる錨だけを錨ごとに外す
+// （形を変えない頂点の部品。B368）。`vertexMovesFrom` は競合解決の削りが戻した頂点の判定（B310）に残る。
 
 import { describe, expect, it } from 'vitest';
 
@@ -100,10 +103,12 @@ describe('vertexMovesFrom: 後の錨が同じ点を別の表記で持つ頂点�
     expect(vertexMovesFrom(histories, Q0, T0, CAL)).toBe(true);
   });
 
-  it('入れると、3000 年に同じ id の体の表記が P と Q で割れ、データ整合性チェックが食い違いを言う', () => {
+  it('入れる処理は、3000 年に同じ id を別の表記で持つ Q の錨と年が重なる P の錨には入れない（T 字のまま。食い違いは出ない）', () => {
     const inserted = insertVertexIntoAreaEdge(histories, { startVertexId: vid('p1'), endVertexId: vid('p2') }, Q0, T0, CAL);
-    expect(idsAt(inserted, 'P', 3000)).toEqual(['p0', 'p1', 'q0', 'p2', 'p3']);
-    expect(divergencesOf(inserted)).toEqual([INCONSISTENCY.VertexCoordinateDivergence]);
+    expect(idsAt(inserted, 'P', 0)).toEqual(['p0', 'p1', 'p2', 'p3']);
+    expect(idsAt(inserted, 'P', 3000)).toEqual(['p0', 'p1', 'p2', 'p3']);
+    expect(inserted.every((h, i) => h === histories[i])).toBe(true);
+    expect(divergencesOf(inserted)).toEqual([]);
   });
 });
 
@@ -135,6 +140,32 @@ describe('vertexMovesFrom: 後の錨が同じ点を末尾の桁だけ違う体�
     expect(vertexMovesFrom(histories, Q0, T0, CAL)).toBe(false);
     const inserted = insertVertexIntoAreaEdge(histories, { startVertexId: vid('p1'), endVertexId: vid('p2') }, Q0, T0, CAL);
     expect(idsAt(inserted, 'P', 3000)).toEqual(['p0', 'p1', 'q0', 'p2', 'p3']);
+    expect(divergencesOf(inserted)).toEqual([]);
+  });
+});
+
+describe('過去に動かした頂点（B357 の前者）: 動いた後の年の錨にだけ入る', () => {
+  // Q の角 q0 は 0 年に (10,2)、2000 年の錨で (10,4) へ動いた。P は辺 p1–p2（経度 10）を持ち、2000 年に名前だけ変えた錨を持つ。
+  // 2500 年に q0 (10,4) を P の辺へ入れる。
+  const P = leaf('P', ['p0', 'p1', 'p2', 'p3']);
+  const Q = leaf('Q', ['q0', 'q1', 'q2', 'q3']);
+  const P_V = [v('p0', 0, 0), v('p1', 10, 0), v('p2', 10, 10), v('p3', 0, 10)];
+  const Q_REST = [v('q1', 20, 2), v('q2', 20, 8), v('q3', 10, 8)];
+  const Q_MOVED = v('q0', 10, 4);
+  const histories = [
+    history('P', [{ year: 0, vertices: P_V }, { year: 2000, vertices: P_V }], P),
+    history('Q', [{ year: 0, vertices: [v('q0', 10, 2), ...Q_REST] }, { year: 2000, vertices: [Q_MOVED, ...Q_REST] }], Q),
+  ];
+
+  it('前の守り（後の年に別の体を持つか）は、前の錨の体も読んで「動く」と答える', () => {
+    expect(vertexMovesFrom(histories, Q_MOVED, timePointYear(2500), CAL)).toBe(true);
+  });
+
+  it('入れる処理は、q0 を (10,2) で持つ Q の 0 年の錨と年が重なる P の 0 年の錨には入れず、2000 年の錨に入れる。食い違いは出ない', () => {
+    const inserted = insertVertexIntoAreaEdge(histories, { startVertexId: vid('p1'), endVertexId: vid('p2') }, Q_MOVED, timePointYear(2500), CAL);
+    expect(idsAt(inserted, 'P', 1000)).toEqual(['p0', 'p1', 'p2', 'p3']);
+    expect(idsAt(inserted, 'P', 2000)).toEqual(['p0', 'p1', 'q0', 'p2', 'p3']);
+    expect(inserted.find((h) => h.featureId === asFeatureId('P'))!.series.entries).toHaveLength(2);
     expect(divergencesOf(inserted)).toEqual([]);
   });
 });

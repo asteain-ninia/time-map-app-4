@@ -3,7 +3,7 @@
 //
 // 共通の入口 `applyPastEdit` は、挿す錨にその時点で効いている錨の **終わりを引き継ぐ**。
 // 以前は終わりを引き継がず、[0, 1000) の地物を 500 年で直すと [500, ∞) になって、1500 年にも
-// 居ることになっていた。`apply-proposal.ts` で `applyPastEdit` を呼ぶ 9 か所を、それぞれ実際に
+// 居ることになっていた。`apply-proposal.ts` で `applyPastEdit` を呼ぶ 8 か所を、それぞれ実際に
 // 通る公開の入口から 1 回ずつ通して確かめる（表で回す）。どの行も
 //   - 編集した年（500 年）に新しい錨ができる（入口が本当にその場所を通った）、
 //   - 終わりの手前（700 年）には居る、
@@ -110,6 +110,45 @@ function historyOf(p: DomainProject, owner: string): FeatureHistory {
   return h;
 }
 
+/** 分ける: 終わりのある隣と共有する辺の途中を切る（切り口は錨を挿さずに入る。B368）。 */
+function splitAcrossBoundedNeighbour(): { readonly after: DomainProject; readonly owner: string } {
+  const a = square('a', ['e0', 'e1', 'a2', 'a3'], 0, 0);
+  // n は a の下の四角。辺 e0(0,0)–e1(10,0) を a と同じ座標で共有する。
+  const n = square('n', ['n3', 'n2', 'e1', 'e0'], 0, -10);
+  const nFeature = createLeafFeature(
+    asFeatureId('n'),
+    createBasicAttributes('n', 0, 0),
+    color,
+    createShape([createTerritoryRing(asRingId('r-n'), ['e0', 'e1', 'n2', 'n3'].map(asVertexId))]),
+  );
+  const root = projectOf([
+    { featureId: a.feature.id, series: { entries: [createAnchorEntry(createAnchor(deriveAnchorId(a.feature.id, timePointYear(0)), createAnchorSnapshot([a.feature], createVertexStore(a.vertices))), timePointYear(0), null)] } },
+    boundedHistory('n', [nFeature], n.vertices),
+  ]);
+  const seam = { lon: 5, lat: 0 };
+  const cut0 = createVertex(asVertexId('cut0'), seam);
+  const piece = square('p', ['p0', 'p1', 'p2', 'p3'], 30, 0);
+  const snapshot: SplitSnapshot = {
+    inheritorFeatureId: a.feature.id,
+    inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['e0', 'cut0', 'e1', 'a2'].map(asVertexId))]),
+    newFeature: piece.feature,
+    vertices: [cut0, ...piece.vertices],
+    vertexRemap: new Map(),
+    sharedEdgeCuts: [
+      {
+        featureId: a.feature.id,
+        ringId: asRingId('r-a'),
+        edgeStartIndex: 0,
+        edgeStartVertexId: asVertexId('e0'),
+        edgeEndVertexId: asVertexId('e1'),
+        cutCoordinate: seam,
+      },
+    ],
+    touchedFeatureIds: [a.feature.id, piece.feature.id],
+  };
+  return { after: applySplitProposal(root, createEditProposal(a.feature.id, timePointYear(EDIT), snapshot), calendar), owner: 'n' };
+}
+
 /** 表の 1 行: 入口の名前、通る `applyPastEdit` の場所、組み立てと実行、見る系列の持ち主。 */
 interface Row {
   readonly site: string;
@@ -202,45 +241,6 @@ const rows: readonly Row[] = [
     },
   },
   {
-    site: 'insertSeamsIntoNeighbour（分ける: 隣と共有する辺の途中に継ぎ目を入れる）',
-    run: () => {
-      const a = square('a', ['e0', 'e1', 'a2', 'a3'], 0, 0);
-      const n = square('n', ['e1', 'e0', 'n2', 'n3'], 0, -10);
-      const nFeature = createLeafFeature(
-        asFeatureId('n'),
-        createBasicAttributes('n', 0, 0),
-        color,
-        createShape([createTerritoryRing(asRingId('r-n'), ['e0', 'e1', 'n2', 'n3'].map(asVertexId))]),
-      );
-      const root = projectOf([
-        { featureId: a.feature.id, series: { entries: [createAnchorEntry(createAnchor(deriveAnchorId(a.feature.id, timePointYear(0)), createAnchorSnapshot([a.feature], createVertexStore(a.vertices))), timePointYear(0), null)] } },
-        boundedHistory('n', [nFeature], n.vertices),
-      ]);
-      const seam = { lon: 5, lat: 0 };
-      const cut0 = createVertex(asVertexId('cut0'), seam);
-      const piece = square('p', ['p0', 'p1', 'p2', 'p3'], 30, 0);
-      const snapshot: SplitSnapshot = {
-        inheritorFeatureId: a.feature.id,
-        inheritorShape: createShape([createTerritoryRing(asRingId('r-a-2'), ['e0', 'cut0', 'e1', 'a2'].map(asVertexId))]),
-        newFeature: piece.feature,
-        vertices: [cut0, ...piece.vertices],
-        vertexRemap: new Map(),
-        sharedEdgeCuts: [
-          {
-            featureId: a.feature.id,
-            ringId: asRingId('r-a'),
-            edgeStartIndex: 0,
-            edgeStartVertexId: asVertexId('e0'),
-            edgeEndVertexId: asVertexId('e1'),
-            cutCoordinate: seam,
-          },
-        ],
-        touchedFeatureIds: [a.feature.id, piece.feature.id],
-      };
-      return { after: applySplitProposal(root, createEditProposal(a.feature.id, timePointYear(EDIT), snapshot), calendar), owner: 'n' };
-    },
-  },
-  {
     site: 'applyDrillProposal（穴あけ: 元の末端の形）',
     run: () => {
       const a = square('a', ['a0', 'a1', 'a2', 'a3'], 0, 0, 30);
@@ -320,6 +320,16 @@ describe('過去の年の編集は、終わりのある錨の途中に挿して�
     // 終わりの後には居ない（以前は 500 年の錨が終わりを持たず、ずっと居ることになっていた）。
     expect(resolveAt(history.series, timePointYear(1500), calendar).kind).toBe('absent');
     expect(resolveAt(history.series, timePointYear(END), calendar).kind).toBe('absent');
+  });
+
+  it('分ける: 終わりのある隣と共有する辺の途中の切り口は、隣に錨を挿さずに入り、隣の終わりも変えない（B368）', () => {
+    const { after, owner } = splitAcrossBoundedNeighbour();
+    const history = historyOf(after, owner);
+    expect(history.series.entries.map((e) => [e.start.year, e.end?.year])).toEqual([[0, END]]);
+    const at700 = resolveAt(history.series, timePointYear(700), calendar);
+    expect(at700.kind).toBe('present');
+    if (at700.kind === 'present') expect(at700.entry.anchor.snapshot.vertices.byId.has(asVertexId('cut0'))).toBe(true);
+    expect(resolveAt(history.series, timePointYear(1500), calendar).kind).toBe('absent');
   });
 
   it('applyPastEdit そのもの: 挿した錨は、効いていた錨の終わりを引き継ぐ。終わりの無い錨なら開いたまま', () => {

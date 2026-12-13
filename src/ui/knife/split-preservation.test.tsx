@@ -230,9 +230,13 @@ function expectSplitWorld(root: DomainRoot, newIds: readonly FeatureId[]): void 
     ).toBe(true);
   }
   for (const f of pieceFeatures) expect(tJunctions(root, f, b)).toBe(0);
-  // 年表: 分割より前の年には元の形（元の頂点 id）がそのまま引ける。
+  // 年表: 分割より前の年には元の形がそのまま引ける。頂点は元の id に、B と共有する切り口 (10,5) が一直線に
+  // 加わるだけ（形は変わらない。B368: 切り口は前の年の錨にも入る）。B も同じ頂点を引き、歴史の錨は増えない。
   const aBefore = leafAt(root, A_ID, MIDDLE);
-  expect([...vertexIdsOf(aBefore)].sort()).toEqual(A_VERTICES.map((x) => String(x.id)).sort());
+  const cutId = westIds.find((id) => coordOf(id)?.lat === 5)!;
+  expect([...vertexIdsOf(aBefore)].sort()).toEqual([...A_VERTICES.map((x) => String(x.id)), cutId].sort());
+  expect(vertexIdsOf(leafAt(root, B_ID, MIDDLE)).has(cutId)).toBe(true);
+  expect(root.histories.find((h) => h.featureId === B_ID)!.series.entries).toHaveLength(1);
   expect(planarArea(shapeOf(root, aBefore, MIDDLE))).toBeCloseTo(U_AREA, 6);
   for (const id of newIds) {
     expect(featuresAt(root, MIDDLE).some((f) => f.id === id)).toBe(false);

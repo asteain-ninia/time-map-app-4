@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { existenceIndexOf } from '../../domain/hierarchy/existence';
 import { asFeatureId } from '../../domain/ids';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -49,8 +50,8 @@ describe('resolveGoverningSeries', () => {
     expect(later?.series).toBe(during?.series);
     expect(before?.effectiveSize).toBeNull();
     // 右の欄はこの系列から「1000年から始まります」と言える。
-    const status = existenceStatusAt(before?.series ?? null, child, timePointYear(500), calendar);
-    expect(status).toEqual({ kind: 'not-yet', startsAt: timePointYear(1000) });
+    const status = existenceStatusAt(existenceIndexOf(root.histories, calendar), child, timePointYear(500));
+    expect(status).toEqual({ kind: 'not-yet', startsAt: timePointYear(1000), cause: null });
   });
 
   it('自分の系列が無い地物は null（上位領域の歴史の錨に書かれていても借りない）', () => {

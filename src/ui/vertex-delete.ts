@@ -17,9 +17,11 @@
 // edit-ops.ts). Pure: the caller passes the live root + time + selection.
 
 import { planVanishEmptiedParents } from '../domain/affiliation/emptied-parents';
+import { intersectIntervals } from '../domain/affiliation/interval-edit';
 import { deleteVertex, type FeatureEditResult } from '../domain/editing/index';
 import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../domain/feature';
+import { existenceIntervals } from '../domain/hierarchy/existence';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
@@ -27,7 +29,7 @@ import type { Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
 import { findJunctionVertexDelete } from '../domain/editing/shared-vertex-delete';
 import { getCalendar } from '../domain/time/calendar';
-import { featureByIdAt, featuresAt } from './live-lookup';
+import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
 import { cascadedImpactLines, type CascadedImpact } from './property/end-here-impact';
 import { emptiedReturnLines } from './reparent/carry-notice';
@@ -127,8 +129,13 @@ export function ringIdForVertexInFeature(
  * 板は「この年からこの地物そのものが消えます」とだけ言っていたので、後の年に現れることを言わなかった。
  *
  * 確定が書き換えるのは `at` の時点でこの地物を載せている、この地物自身の歴史の錨（下位領域も自分の歴史の錨を
- * 持つ。開くときに揃える。B58）だけで、**後の錨は残る**。だから探すのは、自分の歴史の錨のうち、この地物を
- * 載せていて `at` より後に始まる錨のいちばん早い開始。無ければ null（その年から先は存在しない）。純粋。
+ * 持つ。開くときに揃える。B58）だけで、**後の錨は残る**。だから、残る記録の始まりは、自分の歴史の錨のうち、
+ * この地物を載せていて `at` より後に始まる錨のいちばん早い開始（記録を引く。確定の前の記録では、地物はその錨まで
+ * 続けて存在するので、存在する区間の始まりからは引けない）。無ければ null（その年から先は存在しない）。
+ *
+ * 「再び現れる」のは、その年から先で **最初に存在する年**（地図・一覧と同じ読み取り。`existenceIntervals`）。残る
+ * 記録の始まりの年に存在しない地物（上位領域がその年に集約地物として存在しない直轄領）は、存在するようになる年を
+ * 言い、残る記録のどの年にも存在しなければ null。純粋。
  */
 export function reappearsAfterSliceDelete(
   root: DomainProject,
@@ -136,14 +143,20 @@ export function reappearsAfterSliceDelete(
   at: TimePoint,
   calendar: Calendar,
 ): TimePoint | null {
-  let best: TimePoint | null = null;
+  let kept: TimePoint | null = null;
   for (const entry of root.histories.find((h) => h.featureId === featureId)?.series.entries ?? []) {
     if (compare(entry.start, at, calendar) <= 0) continue;
-    if (best !== null && compare(entry.start, best, calendar) >= 0) continue;
+    if (kept !== null && compare(entry.start, kept, calendar) >= 0) continue;
     if (!entry.anchor.snapshot.features.some((f) => f.id === featureId)) continue;
-    best = entry.start;
+    kept = entry.start;
   }
-  return best;
+  if (kept === null) return null;
+  const later = intersectIntervals(
+    existenceIntervals(liveExistenceIndex(root, calendar), featureId),
+    [{ start: kept, end: null }],
+    calendar,
+  );
+  return later[0]?.start ?? null;
 }
 
 /**

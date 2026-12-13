@@ -1,11 +1,12 @@
-// 詳細のパネルの「続く」は、右の欄と同じ系列・同じ関数から出す（B183。バグ狩り 2026-11-08-4 の 1-7 の残り）。
+// 詳細のパネルの「続く」は、右の欄と同じ区間・同じ関数から出す（B183。バグ狩り 2026-11-08-4 の 1-7 の残り）。
 //
-// 「錨の無い地物では行ごと出さない」は右の欄と同じ決まり。下位領域も自分の系列を持つ（技術方針 §6.15）ので、
-// 下位領域の文は下位領域の系列から出る。
+// 「錨の無い地物では行ごと出さない」は右の欄と同じ決まり。区間は、その地物が存在する区間（地図・一覧と同じ読み取り。
+// 問 2 の段 Q2-2）で、下位領域の文は下位領域の存在する区間から出る。
 
 import { describe, expect, it } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
@@ -48,21 +49,20 @@ function subRegionWithOwnSeries(): DomainProject {
 }
 
 describe('詳細のパネルの「続く」は右の欄と同じ文（B183）', () => {
-  it('下位領域は、自分の系列から右の欄と同じ文が出る', () => {
+  it('下位領域は、右の欄と同じ文が出る（いま見ている年に依らない）', () => {
     const root = subRegionWithOwnSeries();
-    const ownSeries = root.histories[1]!.series;
-    const expected = existenceLabelOf(ownSeries.entries, fid('a'), CAL);
+    const expected = existenceLabelOf(existenceIntervals(existenceIndexOf(root.histories, CAL), fid('a')));
     expect(expected).toBe('1000年 → 2000年');
-    expect(detailLifetimeLabel(root, fid('a'), timePointYear(1500), CAL)).toBe(expected);
+    expect(detailLifetimeLabel(root, fid('a'), CAL)).toBe(expected);
   });
 
-  it('その年に存在しない地物でも、自分の系列から同じ文が出る（行が空にならない）', () => {
+  it('上位領域は、下位領域が存在する間だけ続くと出る', () => {
     const root = subRegionWithOwnSeries();
-    expect(detailLifetimeLabel(root, fid('a'), timePointYear(2500), CAL)).toBe('1000年 → 2000年');
+    expect(detailLifetimeLabel(root, fid('agg'), CAL)).toBe('1000年 → 継続中');
   });
 
-  it('自分の系列が無い地物では undefined（右の欄と同じく行を出さない）', () => {
+  it('記録の無い地物では undefined（右の欄と同じく行を出さない）', () => {
     const root = subRegionWithOwnSeries();
-    expect(detailLifetimeLabel(root, fid('zzz'), timePointYear(1500), CAL)).toBeUndefined();
+    expect(detailLifetimeLabel(root, fid('zzz'), CAL)).toBeUndefined();
   });
 });

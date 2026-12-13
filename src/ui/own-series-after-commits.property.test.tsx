@@ -66,6 +66,7 @@ import {
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 
 import { createBulkKindLabelCommandForRoot, createLiveAddBinding } from './consistency-binding';
+import { screenReaderMismatches } from './fixtures-screen-existence';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const GEO = createGeoParams(40075, 0);
@@ -595,6 +596,9 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
           expect(firstDuplicateHistory(root.histories), op.kind).toBeNull();
           // 問 2 の段 Q2-1: 存在する地物の断面は、データ整合性チェックが言う形のほかは記録の断面と同じ。
           expect(unexplainedSliceDifferences(root.histories, CAL), op.kind).toEqual([]);
+          // 問 2 の段 Q2-2: 画面の読み手（右の欄の見出しと「続く」の行・押せるか・選んでいる印）は地図と同じ年を答え、
+          // 断面から落ちる地物のほかは、記録の区間と同じ文になる。
+          expect(screenReaderMismatches(root, CAL), op.kind).toEqual([]);
         }
       }),
       { numRuns: 400, seed: 58042 },

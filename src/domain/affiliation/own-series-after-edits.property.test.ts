@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { changeStart, deleteAnchor, resolveAt, setEnd, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { deleteFeatureFromHistories } from '../deletion/bundle';
-import { unexplainedSliceDifferences } from '../hierarchy/fixtures-existence';
+import { unexplainedIntervalDifferences, unexplainedSliceDifferences } from '../hierarchy/fixtures-existence';
 import type { FeatureId } from '../ids';
 import { detectRecordsOutsideOwnSeries } from '../persistence/consistency';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -115,6 +115,8 @@ describe('揃えた形から存続期間の編集と削除を重ねても、置�
           expect(firstDuplicateHistory(histories)).toBeNull();
           // 問 2 の段 Q2-1: 存在する地物の断面は、データ整合性チェックが言う形のほかは記録の断面と同じ。
           expect(unexplainedSliceDifferences(histories, CAL), edit.kind).toEqual([]);
+          // 問 2 の段 Q2-2: 断面から落ちる地物のほかは、存在する区間が記録の区間と同じ。
+          expect(unexplainedIntervalDifferences(histories, CAL), edit.kind).toEqual([]);
         }
       }),
       { numRuns: 200, seed: 58041 },

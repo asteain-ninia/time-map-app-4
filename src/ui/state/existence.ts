@@ -42,8 +42,8 @@ export interface ExistenceResolver {
   readonly featureExistsAt: FeatureExistsAt;
   readonly vertexExistsAt: VertexExistsAt;
   /**
-   * その地物の記録がどれかの年にあるか（B26。編集・取り消しのあとの見直しだけが読む）。省略した
-   * 実装は「ある」とみなされ、編集のあとでも選択を外さない。
+   * その地物がどこかの年に存在するか（B26。編集・取り消しのあとの見直しだけが読む。`featureExistsAt` と同じ
+   * 読み取りで答える）。省略した実装は「存在する」とみなされ、編集のあとでも選択を外さない。
    */
   readonly featureExistsInAnyYear?: (featureId: FeatureId) => boolean;
 }

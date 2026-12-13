@@ -18,7 +18,6 @@ import {
   withReferenceName,
   type Feature,
 } from '../../domain/feature';
-import { getCalendar } from '../../domain/time/calendar';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -31,7 +30,6 @@ import {
   changeSentence,
   changesBetween,
   diffSentence,
-  existenceRunsOf,
   shapeChanged,
 } from './anchor-diff';
 
@@ -342,62 +340,5 @@ describe('anchorRowsOf — 前の錨を 1 か所で決める（B2）', () => {
     const rows = anchorRowsOf(entries);
     expect(rows.map((r) => r.entry.start.year)).toEqual([0, 1200, 2000]);
     expect(rows.map((r) => r.previous?.start.year ?? null)).toEqual([null, 0, 1200]);
-  });
-});
-
-// 増分 2 の手直し B3 — 「続く」行は系列そのものから出し、穴を隠さない
-// （設計 C4 / 反証 F7 / バグ狩り #7）。
-describe('existenceRunsOf — 穴のある存在期間（B3）', () => {
-  const cal = getCalendar('gregorian');
-
-  function bounded(year: number, end: number | null, features: readonly Feature[]) {
-    return createAnchorEntry(
-      createAnchor(
-        asAnchorId(`b${String(year)}`),
-        createAnchorSnapshot(features, createVertexStore([createVertex(v1, { lon: 0, lat: 0 })])),
-      ),
-      timePointYear(year),
-      end === null ? null : timePointYear(end),
-    );
-  }
-
-  it('繋がっている錨は 1 区間にまとめる', () => {
-    const runs = existenceRunsOf(
-      [bounded(0, 1200, [pointNamed('A')]), bounded(1200, null, [pointNamed('A')])],
-      child,
-      cal,
-    );
-    expect(runs).toHaveLength(1);
-    expect(runs[0]?.start.year).toBe(0);
-    expect(runs[0]?.end).toBeNull();
-  });
-
-  it('途中で終わって後から再開する並びは 2 区間になる（穴を隠さない）', () => {
-    const runs = existenceRunsOf(
-      [bounded(0, 2000, [pointNamed('A')]), bounded(3000, null, [pointNamed('A')])],
-      child,
-      cal,
-    );
-    expect(runs.map((r) => [r.start.year, r.end?.year ?? null])).toEqual([
-      [0, 2000],
-      [3000, null],
-    ]);
-  });
-
-  it('その地物が居ない錨でも区間が切れる（集約地物の下位領域の存在期間は親のそれと違う）', () => {
-    const runs = existenceRunsOf(
-      [
-        bounded(0, null, [pointNamed('A')]),
-        bounded(1000, null, [siblingFeature()]),
-        bounded(2000, null, [pointNamed('A')]),
-      ],
-      child,
-      cal,
-    );
-    expect(runs.map((r) => r.start.year)).toEqual([0, 2000]);
-  });
-
-  it('1 度も居なければ空（値を捏造しない）', () => {
-    expect(existenceRunsOf([bounded(0, null, [siblingFeature()])], child, cal)).toEqual([]);
   });
 });

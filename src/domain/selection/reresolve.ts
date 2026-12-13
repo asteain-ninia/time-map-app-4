@@ -130,8 +130,9 @@ export interface ExistenceAtTime<T> {
   featureExistsAt(featureId: FeatureId, time: T): boolean;
   vertexExistsAt(ownerFeatureId: FeatureId, vertexId: VertexId, time: T): boolean;
   /**
-   * その地物の記録がどれかの年にあるか（B26。{@link revalidateAfterEdit} だけが読む）。答えない
-   * 実装（省略）は「ある」とみなす ―― 消えたかどうか分からないものを外さない。
+   * その地物がどこかの年に存在するか（B26。{@link revalidateAfterEdit} だけが読む）。画面は
+   * {@link featureExistsAt} と同じ読み取りで答える（歴史の錨が残っていても、どの年にも存在しない地物は偽）。答えない
+   * 実装（省略）は「存在する」とみなす ―― 消えたかどうか分からないものを外さない。
    */
   featureExistsInAnyYear?(featureId: FeatureId): boolean;
 }
@@ -161,7 +162,7 @@ export function revalidateForTimeMove<T>(
 /**
  * **編集・取り消し・やり直しのあと**の見直し（B26。2026-11-03 の所有者の裁定と GPT の審査）。
  *
- * - 選んでいる地物は、**どの年にも記録が無くなったときだけ**外す（`featureExistsInAnyYear`）。
+ * - 選んでいる地物は、**どの年にも存在しなくなったときだけ**外す（`featureExistsInAnyYear`）。
  *   見ている年に存在しないだけなら保つ ―― その年だけ消す削除や、もとから見ている年に存在しない
  *   選択を、関係のない編集の取り消しで外さない。記録ごと消した地物は、その前の段（`CommandResult`
  *   の `deleted`）でも外れる。

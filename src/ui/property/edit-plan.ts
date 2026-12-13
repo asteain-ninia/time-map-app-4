@@ -30,6 +30,7 @@ import { complete, timePointYear, type TimePoint } from '../../domain/time/time-
 import { formatTimePoint, formatYear } from '../timeline/time-display';
 
 import { APPROX_BYTES_STRINGS, EDIT_PLAN_STRINGS } from './edit-plan-strings';
+import type { AbsenceKind } from './existence-status';
 
 /** 保存の行き先 4 状態（設計書 §D.3 の表）。典型的な分岐識別子（教訓 5.19）。 */
 export const EDIT_PLAN_KIND = {
@@ -113,11 +114,12 @@ export interface EditPlanInput {
   /** 現在時刻にその地物が解決できるか（＝地図に出ているか）。 */
   readonly featurePresent: boolean;
   /**
-   * 居ない理由が「もう終わっている」か（`existence-status.ts`）。真なら「この年にはまだ
+   * 居ない理由の大分け（`existence-status.ts` の `absenceKindOf`）。`ended` なら「この年にはまだ
    * ありません」ではなく「この年にはもうありません」と言う（終わらせた直後に「まだ」と
-   * 読めていた。設計適合 指摘 5 / バグ狩り 2-3）。省略は偽。
+   * 読めていた。設計適合 指摘 5 / バグ狩り 2-3）。`unrecorded`（歴史の錨はあるのに存在しない）なら、終了年が
+   * 書かれていないので「終わっています」と言わず「この年には存在しません」と言う。省略は `not-yet`。
    */
-  readonly featureEnded?: boolean;
+  readonly featureAbsence?: AbsenceKind;
   readonly calendar: Calendar;
   /** 新しい錨を作るときに増える量の材料。無ければ概算を出さない（数字を捏造しない）。 */
   readonly snapshotSize?: AnchorSnapshotSize | null;
@@ -227,7 +229,7 @@ export function saveEffectOf(
 /** 保存の行き先を決める（設計書 §D.3 の表そのもの）。 */
 export function decideEditPlan(input: EditPlanInput): EditPlan {
   const { currentTime, series, featurePresent, calendar } = input;
-  const ended = input.featureEnded === true;
+  const absence: AbsenceKind = input.featureAbsence ?? 'not-yet';
   const aligned = isYearAligned(currentTime);
   const yearLabel = formatYear(currentTime.year);
   const fullLabel = formatTimePoint(currentTime);
@@ -243,11 +245,19 @@ export function decideEditPlan(input: EditPlanInput): EditPlan {
       savable: false,
       editTime: null,
       badgeTime: timeLabel,
-      badgeNote: ended ? EDIT_PLAN_STRINGS.noteFeatureEnded : EDIT_PLAN_STRINGS.noteFeatureAbsent,
+      badgeNote:
+        absence === 'ended'
+          ? EDIT_PLAN_STRINGS.noteFeatureEnded
+          : absence === 'unrecorded'
+            ? EDIT_PLAN_STRINGS.noteFeatureNotExisting
+            : EDIT_PLAN_STRINGS.noteFeatureAbsent,
       saveLabel: EDIT_PLAN_STRINGS.saveLabelDisabled,
-      reason: ended
-        ? EDIT_PLAN_STRINGS.reasonFeatureEnded(timeLabel)
-        : EDIT_PLAN_STRINGS.reasonFeatureAbsent(timeLabel),
+      reason:
+        absence === 'ended'
+          ? EDIT_PLAN_STRINGS.reasonFeatureEnded(timeLabel)
+          : absence === 'unrecorded'
+            ? EDIT_PLAN_STRINGS.reasonFeatureNotExisting(timeLabel)
+            : EDIT_PLAN_STRINGS.reasonFeatureAbsent(timeLabel),
       roundedTime: null,
       estimatedBytes: null,
     };

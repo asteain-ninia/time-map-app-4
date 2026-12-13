@@ -7,14 +7,18 @@
 // （GPT の審査で見つかった。「1100年〜1200年2月1日」と「1200年6月1日〜」の地物で、後者の
 // 最初の錨を右クリックすると、前の区間が終わり、6 月の錨は残った）。
 //
-// 可否も同じ時点で、確定と同じ `planEnding` を空打ちして読む（判定の写しを作らない＝教訓 5.44）。
+// 可否も同じ時点で読む。その時点に地物が存在するかは、右の欄の［○年に終わったことにする］と同じ
+// `endHereTargetOf`（存在する区間の読み取り）で、終わらせると何も残らないかは、確定と同じ `planEnding` の空打ちで
+// 読む（判定の写しを作らない＝教訓 5.44）。
 
 import { planEnding } from '../../domain/affiliation/interval-edit';
 import type { AnchorEntry } from '../../domain/anchor-series';
-import type { FeatureHistory } from '../../domain/persistence/index';
+import type { DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
+
+import { endHereTargetOf } from '../property/interval-edit';
 
 /** その錨で終わらせる時点（錨の開始。月日があれば月日まで）。 */
 export function endAtAnchorTime(entry: AnchorEntry): TimePoint {
@@ -22,14 +26,20 @@ export function endAtAnchorTime(entry: AnchorEntry): TimePoint {
 }
 
 /**
- * その錨の時点で終わらせると、既存の「終わったことにする」が断るか（何も残らない＝その時点に
- * 現れたばかりの錨、など）。
+ * その錨の時点で終わらせられない理由。終わらせられるなら null。
+ * - `absent` … その時点に地物が存在しない（歴史の錨はあるが、下位領域が 1 つも存在しない集約地物など）。押しても
+ *   確定（`commitEndHere` の `endHereTargetOf`）が断る。
+ * - `nothing-left` … その時点に現れたばかりで、終わらせると何も残らない（既存の「終わったことにする」が断る形）。
  */
-export function endAtAnchorRefused(
-  histories: readonly FeatureHistory[],
+export type EndAtAnchorRefusal = 'absent' | 'nothing-left';
+
+export function endAtAnchorRefusal(
+  root: DomainProject,
   featureId: FeatureId,
   entry: AnchorEntry,
   calendar: Calendar,
-): boolean {
-  return planEnding(histories, featureId, endAtAnchorTime(entry), calendar) === null;
+): EndAtAnchorRefusal | null {
+  const at = endAtAnchorTime(entry);
+  if (endHereTargetOf(root, featureId, at, calendar).kind === 'refused') return 'absent';
+  return planEnding(root.histories, featureId, at, calendar) === null ? 'nothing-left' : null;
 }

@@ -149,6 +149,25 @@ describe('集約地物を動かした確定の文', () => {
     });
   });
 
+  it('押した年より前の錨の辺の途中に共有頂点が入っただけでも、削った数に入れない（B368: 前の年の錨にも入れる）', () => {
+    // 重なりの解決は、削った角を優先した州の辺の、押した年（1000 年）より前の錨（500 年）にも入れる。
+    const earlier = project([
+      { year: 500, features: [G, S1, S2] },
+      { year: 1000, features: [G, S1, S2] },
+    ]);
+    const shared = withLeafShape(S2, ring('r-州2', ['d', 'm', 'e', 's']));
+    const after = project([
+      { year: 500, features: [G, S1, shared] },
+      { year: 1000, features: [G, S1, shared] },
+    ]);
+    const plan500 = planAggregateMove(asFeatureId('G'), featuresAt(earlier, T));
+    expect(resolvedAggregateMoveResult(earlier, after, T, plan500)).toEqual({
+      movedLeafCount: 2,
+      trimmedLeafCount: 0,
+      fixedVertexCount: 1,
+    });
+  });
+
   it('元の頂点が同じ座標の別の頂点に付け替わっただけなら、削った数に入れない（重なりの解決の付け替え。所有者の答え 2026-12-10）', () => {
     // 州 2 の d (3, 9) が、同じ座標にある相手の頂点 w に付け替わった。辺 w→e の途中に m も入っている。
     const repointed = withLeafShape(S2, ring('r-州2', ['w', 'm', 'e', 's']));

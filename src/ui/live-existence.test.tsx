@@ -104,7 +104,7 @@ describe('createLiveExistenceResolver', () => {
     expect(resolver.featureExistsAt(asFeatureId('ghost'), timePointYear(1000))).toBe(false);
   });
 
-  it('B26: featureExistsInAnyYear answers whether any anchor still records the feature', () => {
+  it('B26: featureExistsInAnyYear answers whether the feature exists in some year', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const root = withLeaf(emptyProject(), a, 1000);
     const resolver = createLiveExistenceResolver(() => root);
