@@ -450,13 +450,13 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
         [0, 10],
       ]);
       expect(idAt(after, 'A', 1850, c(10, 5))).toBe(idAt(after, pieceId, 1850, c(10, 5)));
-      // 分ける前の年も、B と A は切り口を同じ id で引く。B の歴史の錨は、切り口のためには増えない（B368）。使い回しの
-      // 判定ありでは、角 s1・s2 を新しい id へ付け替える分の 1500 年の 1 本が立つ（計画 §1.2 の経路 3。S6 で寄せる）。
-      expect(idAt(after, 'B', 0, c(10, 0))).toBe('s1');
+      // 分ける前の年も、B と A は角と切り口を同じ id で引く。B の歴史の錨は増えない（B368）。使い回しの判定ありでは、
+      // 新しい片が引く角 s2 が、0 年の錨でも新しい id になる（新しい片が引かない s1 は元の id のまま）。
+      expect(idSplits(after, 0)).toEqual([]);
       expect(idAt(after, 'B', 0, c(10, 5))).toBe(idAt(after, pieceId, 1500, c(10, 5)));
       expect(idAt(after, 'A', 0, c(10, 5))).toBe(idAt(after, 'B', 0, c(10, 5)));
       expect(after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries.map((e) => e.start.year)).toEqual(
-        reuseCheck ? [0, 1500, 1700, 1900] : [0, 1700, 1900],
+        [0, 1700, 1900],
       );
     });
   }

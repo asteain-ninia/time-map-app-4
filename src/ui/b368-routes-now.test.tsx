@@ -2,9 +2,9 @@
 // 計画 `docs/ui-redesign/案/実装計画-2026-12-11-B368.md` の §1.2 の経路ごとに、確定の後の「ほかの面情報の歴史の錨の
 // 始まりの並び」と「共有頂点でつながっていない境の行」（`detectUnsharedSeamInconsistencies`）を固定する。
 //
-// 経路 1・2（分割・穴あけの切り口）は S2 で部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せたので、
-// 「増えない」の期待を持つ。**ほかの経路で固定するのは今の作り（ほかの面情報に歴史の錨が 1 本増える）**で、所有者の
-// 答え（2026-12-11: 増やさない）とは違う。S3 以降の段で経路を部品へ寄せるたびに、その経路の題の期待を「増えない」へ
+// 経路 1・2（分割・穴あけの切り口）は S2、経路 4・7 は S3、経路 3・5（頂点の付け替え）は S6 で部品
+// （`src/domain/editing/shape-neutral-vertex.ts`）へ寄せたので、「増えない」の期待を持つ。**ほかの経路で固定するのは今の作り（ほかの面情報に歴史の錨が 1 本増える）**で、所有者の
+// 答え（2026-12-11: 増やさない）とは違う。残りの段で経路を部品へ寄せるたびに、その経路の題の期待を「増えない」へ
 // 書き換える。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
 //
 // 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsFor`）を通す。
@@ -608,7 +608,7 @@ describe('B368 S2 — S2 の審査の材料: 前の年に重なり・前の版�
 
 describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本増える（S3 以降で「増えない」に書き換える）', () => {
 
-  it('経路 3 角の付け替え: 共有する角 (20,0) が 3000 年に動く記録があると、2000 年に角を重ねた穴あけで、隣 H の錨は [0, 3000] → [0, 2000, 3000]', () => {
+  it('経路 3 角の付け替え（S6 で寄せた）: 共有する角 (20,0) が 3000 年に動く記録があっても、2000 年に角を重ねた穴あけで、隣 H の錨は [0, 3000] のまま。1000 年の H と T も新しい頂点を引き、3000 年からは元の頂点のまま', () => {
     const moved = (id: string, w: number, e: number, name = id): Face => {
       const f = box(id, w, e, 0, 20, undefined, name);
       const vertices = f.vertices.map((v) => (v.id === asVertexId('g20_0') ? createVertex(v.id, c(20, -2)) : v));
@@ -619,10 +619,13 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
       history([[0, box('H', 20, 40, 0, 20)], [3000, moved('H', 20, 40)]]),
     ]);
     s.drill(2000, 'T', [c(20, 0), c(14, 8), c(10, 2)]);
-    expect(s.starts('H')).toEqual([0, 2000, 3000]);
-    // あけた年は、元の角 g20_0 を新しい頂点に付け替える（後の年に動く角は使い回さない）。
-    expect(s.idAt(2000, 'H', 20, 0)).not.toBe('g20_0');
-    expect(s.idAt(1000, 'H', 20, 0)).toBe('g20_0');
+    expect(s.starts('H')).toEqual([0, 3000]);
+    // 元の角 g20_0 を新しい頂点に付け替える（後の年に動く角は、あけた地物に使い回さない）。前の年も同じ頂点になる。
+    const corner = s.idAt(2000, 'H', 20, 0);
+    expect(corner).not.toBe('g20_0');
+    expect(s.idAt(1000, 'H', 20, 0)).toBe(corner);
+    expect(s.idAt(1000, 'T', 20, 0)).toBe(corner);
+    expect(s.idAt(3000, 'H', 20, -2)).toBe('g20_0');
     // 角が動く 3000 年からは、新しい頂点を引く地物と、元の頂点を引く H の間に T 字が残る（現状.md の「後の年に動く外周の角」）。
     expect(s.seams()).toEqual(['t-junction:H,d-7@3000', 't-junction:H,T@3000']);
   });
@@ -638,7 +641,7 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.seams()).toEqual([]);
   });
 
-  it('経路 5 競合解決の付け替え: 削った A の角 d が D の角 e に揃うと、d を引く C の錨は [0] → [0, 2000]', () => {
+  it('経路 5 競合解決の付け替え（S6 で寄せた）: 削った A の角 d が D の角 e に揃うと、d を引く C は 0 年の錨から e を引き、錨は [0] のまま', () => {
     // `consistency-binding.weld-follow.test.tsx` の材料。A と C は角 d を共有し、D は同じ座標に別の頂点 e を持つ。
     const A = face('A', [['a0', 0, 0], ['a1', 10, 0], ['d', 10, 10], ['a3', 0, 10]]);
     const C = face('C', [['a1', 10, 0], ['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
@@ -647,12 +650,12 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     const s = new Session([history([[0, A]]), history([[0, C]]), history([[0, D]])]);
     const before = s.seams();
     s.add(2000, B, 'B');
-    expect(s.starts('C')).toEqual([0, 2000]);
-    expect(s.idAt(2000, 'C', 10, 10)).toBe('e');
-    expect(s.idAt(1000, 'C', 10, 10)).toBe('d');
-    // 材料の 0 年からの「同じ座標の別の頂点」（d と e）は、付け替えの前の年に残る。
+    expect(s.starts('C')).toEqual([0]);
+    for (const year of [1000, 2000]) expect(s.idAt(year, 'C', 10, 10), `${String(year)} 年`).toBe('e');
+    expect(s.idAt(1000, 'A', 10, 10)).toBe('e');
+    // 材料の 0 年からの「同じ座標の別の頂点」（d と e）は、前の年も付け替わるので無くなる。
     expect(before).toEqual(['same-coordinate-different-vertex:A,D@0', 'same-coordinate-different-vertex:C,D@0']);
-    expect(s.seams()).toEqual(['same-coordinate-different-vertex:A,D@0', 'same-coordinate-different-vertex:C,D@0']);
+    expect(s.seams()).toEqual([]);
   });
 
   it('経路 6 直轄領から落とす: C1 が 1500 年で終わり、削りが 1500 年で止まると、直轄領の錨は [1000] → [1000, 1500]（上位領域の錨は C1 を終わらせた時点で割れている）', () => {

@@ -7,6 +7,7 @@
 // （計画 §2.1）。
 //
 // - `insertCollinearVertex`: 入れる。辺 a–b の途中に、一直線の頂点を足す。
+// - `renameVertexAtSamePoint`: 付け替える。頂点の id を、同じ座標にある別の頂点の id に替える。
 // - `closeOverTime`: 中核。関係する錨を全部の履歴から集め、局所の条件で候補にし、年の重なりで閉じる。区間は記録の
 //   断面（錨の開始〜次の錨の開始か書かれた終わり。`entryEffectiveEnd`）で数える（教訓 §5.114）。
 //
@@ -20,13 +21,17 @@ import { resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series
 import type { WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
+  referencedVertexIds,
   withLeafShape,
   withLineVertexIds,
+  withPointVertexId,
   type Feature,
   type LeafFeature,
   type LineFeature,
+  type PointFeature,
 } from '../feature';
 import { wrapLonDeg } from '../geo/longitude';
+import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureId, VertexId } from '../ids';
 import { buildForest } from '../hierarchy/forest';
@@ -45,6 +50,7 @@ import {
 } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
 import { createTerminalShapeCache, extractTerminalShapes } from '../spatial/terminals';
+import type { VertexRemap } from '../shared-vertex';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -168,12 +174,13 @@ export type AcceptedAnchors = readonly (readonly boolean[])[];
  * そのため呼び手は、頂点が辺の途中に乗らない錨（その年は頂点の乗る辺を引いていない錨）を `related` に数えない
  * （{@link insertCollinearVertex}）。
  *
- * 錨の効く区間は記録の断面で数える（開始〜`entryEffectiveEnd`。存在の断面ではない。教訓 §5.114）。純関数。
+ * 錨の効く区間は記録の断面で数える（開始〜`entryEffectiveEnd`。存在の断面ではない。教訓 §5.114）。どちらの条件も、写しの
+ * ほかに錨（開始の年を見る）を受け取る。純関数。
  */
 export function closeOverTime(
   histories: readonly FeatureHistory[],
-  related: (snapshot: AnchorSnapshot) => boolean,
-  localOk: (snapshot: AnchorSnapshot) => boolean,
+  related: (snapshot: AnchorSnapshot, entry: AnchorEntry) => boolean,
+  localOk: (snapshot: AnchorSnapshot, entry: AnchorEntry) => boolean,
   calendar: Calendar,
 ): AcceptedAnchors {
   interface Ref {
@@ -189,9 +196,9 @@ export function closeOverTime(
     const entries = history.series.entries;
     entries.forEach((entry, e) => {
       const snap = entry.anchor.snapshot;
-      if (!related(snap)) return;
+      if (!related(snap, entry)) return;
       const ref = { h, e, start: entry.start, end: entryEffectiveEnd(entries, e, calendar) };
-      if (localOk(snap)) candidates.push(ref);
+      if (localOk(snap, entry)) candidates.push(ref);
       else refused.push(ref);
     });
   });
@@ -633,4 +640,230 @@ function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, 
   if (entry === undefined || compare(entry.start, at, calendar) > 0) return false;
   const end = entryEffectiveEnd(entries, e, calendar);
   return end === null || compare(at, end, calendar) < 0;
+}
+
+// --- 付け替える ------------------------------------------------------------------------------------
+
+/**
+ * Repoint every vertex citation in a feature through `remap` (old -> new). Pure.
+ *
+ * A5 perf: map each of the feature's OWN vertex ids through the remap in ONE pass
+ * (`remap.get(id) ?? id`), rebuilding the feature once, instead of iterating ALL remap
+ * entries and re-scanning the feature per entry (the prior form was O(remap × V) per
+ * feature — at the derle scale remap≈10k re-minted union vertices made each repointed
+ * neighbour cost ~10k×V). This is the SAME single-pass repoint the shared-vertex.ts
+ * transferSharing already uses (`entry.vertexIds.map((id) => remap.get(id) ?? id)`,
+ * 教訓 5.30 単一の真実源). Behaviour-identical: merge / split remaps map old ids to
+ * FRESHLY minted new ids (values are disjoint from keys — no chained A→B→C), so a
+ * single lookup yields exactly what the sequential per-entry rewrite produced, and an
+ * untouched feature keeps its object identity (unchanged ⇒ same object).
+ */
+export function repointThroughRemap(feature: Feature, remap: VertexRemap): Feature {
+  const mapId = (id: VertexId): VertexId => {
+    const to = remap.get(id);
+    return to !== undefined && to !== id ? to : id;
+  };
+  switch (feature.kind) {
+    case FEATURE_KIND.Point: {
+      const to = mapId(feature.vertexId);
+      return to === feature.vertexId
+        ? feature
+        : (withPointVertexId(feature as PointFeature, to) as Feature);
+    }
+    case FEATURE_KIND.Line: {
+      let changed = false;
+      const ids = feature.vertexIds.map((id) => {
+        const to = mapId(id);
+        if (to !== id) changed = true;
+        return to;
+      });
+      return changed ? (withLineVertexIds(feature as LineFeature, ids) as Feature) : feature;
+    }
+    case FEATURE_KIND.Leaf: {
+      const rings = (feature as LeafFeature).shape.rings;
+      let changed = false;
+      const nextRings: Ring[] = rings.map((ring) => {
+        let ringChanged = false;
+        const ids = ring.vertexIds.map((id) => {
+          const to = mapId(id);
+          if (to !== id) ringChanged = true;
+          return to;
+        });
+        if (!ringChanged) return ring;
+        changed = true;
+        return ring.kind === RING_KIND.Territory
+          ? withTerritoryRingVertexIds(ring, ids)
+          : withHoleRingVertexIds(ring, ids);
+      });
+      return changed
+        ? (withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature)
+        : feature;
+    }
+    case FEATURE_KIND.Aggregate:
+      return feature; // aggregates cite no vertices (FR-35).
+    default:
+      return feature;
+  }
+}
+
+/** 付け替える前に頂点を引いていた歴史の錨 1 つの効く区間（記録の断面。開始〜`entryEffectiveEnd`）と、付け替えたか。 */
+export interface RenamedSpan {
+  readonly start: TimePoint;
+  readonly end: TimePoint | null;
+  readonly renamed: boolean;
+}
+
+export interface RenameResult {
+  readonly histories: readonly FeatureHistory[];
+  /** 偽なら、この部品は何も書いていない。呼び手は、押した年（T）に錨を立てる今までの書き方をする。 */
+  readonly applied: boolean;
+  /**
+   * 付け替える前に `from` を引いていた全部の錨の区間（開始の年の昇順）。年によって頂点の呼び名が変わるので、吸着した
+   * ことの記録を同じ年の範囲で書き換えるのに使う（`snap-mark.ts` の `renameInSnapMarks`）。`applied` が偽なら空。
+   */
+  readonly spans: readonly RenamedSpan[];
+}
+
+/**
+ * 頂点 `from` を、同じ座標にある頂点 `to` へ、その座標で `from` を引く全部の履歴の全部の歴史の錨で付け替える。錨は
+ * 挿さず、どの錨の開始年・終了年も変えない（計画 §2.2 の決まり（付け替える））。対象は `takes` が選ぶ地物だけ。
+ *
+ * - **錨ごとの条件**: その錨での `from` の体が `to` と同じ点（`samePointAcrossSeam`。180 と -180 は同じ点）。違う点に
+ *   ある錨（記録された歴史でその頂点が動いている）は飛ばして先の錨も見る。
+ * - **T より前へは、`from` が別の点に居た年の手前までしかさかのぼらない**。それより前の年に同じ点に居ても付け替えない。
+ *   付け替えると、頂点の呼び名が「`to` → `from` → `to`」と行き来し、間に吸着した面情報が追う先を決められない。
+ *   `notBefore` を渡すと、その年より前にもさかのぼらない（その年に `from` がほかの頂点へ吸着し直されている形）。
+ * - **付け替えられない錨**: `to` を別の座標で持つ（T より前。記録の比べ `quantizedEqual`。教訓 §5.107 の 3 条件が揃う）・
+ *   同じ輪（線）が `from` と `to` を両方引く（付け替えると同じ頂点が 2 度並ぶ。FR-32）。付け替えられない錨と年が重なる
+ *   `from` の錨も付け替えない（{@link closeOverTime}。片方だけ替えると、その年に共有していた境が同じ座標の別の頂点に
+ *   分かれる）。**T より後に `to` が動く分は見ない**。付け替えた記録を吸着先の後の年の動きに追わせるのは呼び手の仕事
+ *   （`apply-proposal.ts` の `followVertexTracksAcross`）。
+ * - **T に効いている `from` の錨が 1 つでも付け替えられなければ、何も書かない**（`applied` が偽）。T に `from` を引く錨が
+ *   無いときも同じ。
+ * - 体は `to` のものを使う（その錨に `to` の体が既にあれば、それを使う）。`from` の体が目盛りの外にあると、`to` の体との
+ *   わずかなずれで T より前の年の形も動く。そのために前の年に新しい重なり・前の版に無い T 字ができるなら、何も書かない
+ *   （{@link earlierYearsBreak}。入れるときと同じ決まり）。
+ *
+ * 純関数。変化の無い履歴は同じ値を返す。
+ */
+export function renameVertexAtSamePoint(
+  histories: readonly FeatureHistory[],
+  from: VertexId,
+  to: Vertex,
+  at: TimePoint,
+  calendar: Calendar,
+  takes: (feature: Feature) => boolean = () => true,
+  notBefore?: TimePoint,
+): RenameResult {
+  const refused: RenameResult = { histories, applied: false, spans: [] };
+  const cites = (snap: AnchorSnapshot): boolean => citesVertex(snap, from, takes);
+  const samePoint = (snap: AnchorSnapshot): boolean => {
+    const body = getVertex(snap.vertices, from);
+    return body !== undefined && samePointAcrossSeam(body.coordinate, to.coordinate);
+  };
+  const beforeT = (entry: AnchorEntry): boolean => compare(entry.start, at, calendar) < 0;
+
+  // `from` を引く錨の区間と、さかのぼる限り（`from` が別の点に居た最後の年・`notBefore`）。
+  let floor = notBefore;
+  for (const history of histories) {
+    for (const entry of history.series.entries) {
+      const snap = entry.anchor.snapshot;
+      if (!beforeT(entry) || !cites(snap) || samePoint(snap)) continue;
+      if (floor === undefined || compare(entry.start, floor, calendar) > 0) floor = entry.start;
+    }
+  }
+  const accepted = closeOverTime(
+    histories,
+    (snap, entry) => (cites(snap) && samePoint(snap)) || (beforeT(entry) && heldBodyDiffers(snap.vertices, to)),
+    (snap, entry) =>
+      cites(snap) &&
+      samePoint(snap) &&
+      !heldBodyDiffers(snap.vertices, to) &&
+      (floor === undefined || compare(entry.start, floor, calendar) >= 0) &&
+      !snap.features.some(
+        (f) => takes(f) && vertexIdLists(f).some(({ ids }) => ids.includes(from) && ids.includes(to.id)),
+      ),
+    calendar,
+  );
+
+  const spans: RenamedSpan[] = [];
+  let citedAtT = false;
+  let keptAtT = false;
+  histories.forEach((history, h) => {
+    const entries = history.series.entries;
+    entries.forEach((entry, e) => {
+      if (!cites(entry.anchor.snapshot)) return;
+      const renamed = accepted[h]![e]!;
+      spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar), renamed });
+      if (!effectiveAt(entries, e, at, calendar)) return;
+      citedAtT = true;
+      if (!renamed) keptAtT = true;
+    });
+  });
+  if (!citedAtT || keptAtT) return refused;
+  spans.sort((p, q) => compare(p.start, q.start, calendar));
+
+  const remap: VertexRemap = new Map([[from, to.id]]);
+  // 体の座標が少しでも変わった錨と、その頂点の両隣までの外接矩形（前の年の重なりを調べる範囲）。
+  const bent = new Set<AnchorEntry>();
+  const region = new BoxBuilder();
+  const next = histories.map((history, h) => {
+    if (!accepted[h]!.includes(true)) return history;
+    const entries = history.series.entries.map((entry, e) => {
+      if (!accepted[h]![e]!) return entry;
+      const snap = entry.anchor.snapshot;
+      const features = snap.features.map((f) => (takes(f) ? repointThroughRemap(f, remap) : f));
+      const was = getVertex(snap.vertices, from)!;
+      const now = getVertex(snap.vertices, to.id) ?? to;
+      const stillCited = features.some((f) => referencedVertexIds(f).includes(from));
+      const store = createVertexStore([...[...snap.vertices.byId.values()].filter((v) => stillCited || v.id !== from), now]);
+      const out = withEntrySnapshot(entry, createAnchorSnapshot(features, store));
+      if (was.coordinate.lon !== now.coordinate.lon || was.coordinate.lat !== now.coordinate.lat) {
+        bent.add(out);
+        region.add(was.coordinate);
+        region.add(now.coordinate);
+        for (const f of snap.features) {
+          for (const { ids } of vertexIdLists(f)) {
+            ids.forEach((id, i) => {
+              if (id !== from) return;
+              region.add(getVertex(snap.vertices, ids[(i + 1) % ids.length]!)?.coordinate);
+              region.add(getVertex(snap.vertices, ids[(i + ids.length - 1) % ids.length]!)?.coordinate);
+            });
+          }
+        }
+      }
+      return out;
+    });
+    return { featureId: history.featureId, series: { entries } };
+  });
+  // 体が少しも変わらなければ、id を替えただけなので、どの年の形も継ぎ目も悪くならない。
+  if (bent.size > 0 && earlierYearsBreak(histories, next, bent, region.box(), at, calendar) !== NOT_APPLIED.None) {
+    return refused;
+  }
+  return { histories: next, applied: true, spans };
+}
+
+/**
+ * T に効いていて T より前に始まる錨のどれかで、`takes` の地物が頂点 `id` を引くか。真なら、T の時点だけで付け替えると
+ * その履歴に T の錨が 1 本増える。偽なら増えないので、呼び手は T から後ろだけを付け替えればよい（前の年の記録に触らない）。
+ * `except` の履歴は数えない（分割・穴あけで T の錨を必ず書く、編集した地物自身）。純関数。
+ */
+export function renamingAtTSplitsAnAnchor(
+  histories: readonly FeatureHistory[],
+  id: VertexId,
+  at: TimePoint,
+  calendar: Calendar,
+  takes: (feature: Feature) => boolean = () => true,
+  except?: FeatureId,
+): boolean {
+  return histories.some((history) => {
+    if (history.featureId === except) return false;
+    const r = resolveAt(history.series, at, calendar);
+    return r.kind === 'present' && compare(r.entry.start, at, calendar) < 0 && citesVertex(r.entry.anchor.snapshot, id, takes);
+  });
+}
+
+/** 錨の写しの `takes` の地物のどれかが頂点 `id` を引くか（頂点表に無ければ地物を歩かない）。 */
+function citesVertex(snap: AnchorSnapshot, id: VertexId, takes: (feature: Feature) => boolean): boolean {
+  return snap.vertices.byId.has(id) && snap.features.some((f) => takes(f) && referencedVertexIds(f).includes(id));
 }

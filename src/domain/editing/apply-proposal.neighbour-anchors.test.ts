@@ -322,14 +322,17 @@ describe('分ける — 後の錨で動く頂点は新しい片に使い回さ�
     const pieceIds = ringIdsAt(after, piece, 500);
     expect(pieceIds).not.toContain('s1');
     expect(pieceIds).not.toContain('s2');
-    // 継承先が引く左の 2 角も、A の 1000 年の錨に出てくるので新しい id（安全側の条件。3 回目の審査）。
-    for (const id of ['a0', 's1', 's2', 'a3']) expect(ringIdsAt(after, 'A', 500)).not.toContain(id);
+    // 継承先だけが引く左の 2 角は、元の id のまま（B368 の S6。作り直すのは新しい片が引く角だけ）。右の 2 角は切り口の向こう
+    // なので、継承先は引かない。
+    const inheritor = ringIdsAt(after, 'A', 500);
+    for (const id of ['a0', 'a3']) expect(inheritor).toContain(id);
+    for (const id of ['s1', 's2']) expect(inheritor).not.toContain(id);
   });
 
   it('隣が後の錨で共有頂点を動かしていても、新しい片と食い違わず、後ろの錨に出てこない頂点だけ使い回す', () => {
     // B は A の右の辺を共有し、1000 年に s1・s2 を右へ動かす（A も同じ年に同じだけ動く）。
-    // C は左の辺 a0–a3 を共有し動かない（縦の線 x=6 はこの辺を切らない）。a0・a3 は A の 1000 年の
-    // 錨に出てくるので新しい id になり、C にも付け替えの錨が立つ（安全側の条件。直す前と同じ扱い）。
+    // C は左の辺 a0–a3 を共有し動かない（縦の線 x=6 はこの辺を切らない）。a0・a3 は新しい片が引かないので、A の 1000 年の
+    // 錨に出てきても元の id のままで、C の履歴は同じ値のまま（B368 の S6）。
     const bMoved = [v('s1', 30, 0), v('b1', 40, 0), v('b2', 40, 10), v('s2', 30, 10)];
     const aMoved = [v('a0', 0, 0), v('s1', 30, 0), v('s2', 30, 10), v('a3', 0, 10)];
     const lV = [v('l0', -10, 0), v('a0', 0, 0), v('a3', 0, 10), v('l3', -10, 10)];
@@ -347,21 +350,23 @@ describe('分ける — 後の錨で動く頂点は新しい片に使い回さ�
     const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
     expect(divergences(after, 500)).toEqual([]);
     expect(divergences(after, 1000)).toEqual([]);
-    // B は 500 年に新しい id へ付け替えた錨を持つ（この頂点は本当に後で動くので要る）。1000 年の記録はそのまま。
-    expect(historyOf(after, 'B').series.entries.map((e) => e.start.year)).toEqual([0, 500, 1000]);
+    // B の歴史の錨は増えない。s1・s2 は、0 年の錨では新しい片と同じ新しい id になり（分けた年に同じ座標に居る）、
+    // 動いた 1000 年の錨は元の id のまま（B368 の S6）。1000 年の記録の座標はそのまま。
+    expect(historyOf(after, 'B').series.entries.map((e) => e.start.year)).toEqual([0, 1000]);
+    expect(ringIdsAt(after, 'B', 0)).not.toContain('s1');
+    expect(ringIdsAt(after, 'A', 0)).toEqual(expect.arrayContaining(ringIdsAt(after, 'B', 0).filter((id) => !id.startsWith('b'))));
+    expect(ringIdsAt(after, 'B', 1000)).toContain('s1');
     expect(coordsAt(after, 'B', 1000)).toEqual([
       [30, 0],
       [40, 0],
       [40, 10],
       [30, 10],
     ]);
-    // C は 500 年に付け替えの錨を持ち、座標は変わらない。継承先 A の次の錨（1000 年）の後も、新しくできた地物が
-    // 居る間は割らずに新しい id を引き続け、A の 1000 年の錨も座標の変わらない a0・a3 を同じ新しい id へ付け替える
-    // ので、A との共有も切れない（B278）。
-    expect(historyOf(after, 'C').series.entries.map((e) => e.start.year)).toEqual([0, 500]);
+    // C は何も変わらない。継承先 A の次の錨（1000 年）の後も、A と C は a0・a3 を同じ id で引く（B278）。
+    expect(historyOf(after, 'C')).toBe(historyOf(root, 'C'));
     const cIds = ringIdsAt(after, 'C', 1000);
     expect(cIds).toEqual(ringIdsAt(after, 'C', 500));
-    expect(cIds).not.toContain('a0');
+    expect(cIds).toContain('a0');
     for (const id of [cIds[1]!, cIds[2]!]) expect(ringIdsAt(after, 'A', 1000)).toContain(id);
     expect(coordsAt(after, 'C', 500)).toEqual([
       [-10, 0],
@@ -507,8 +512,7 @@ describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、そ�
     expect(pieceIds).toContain(s1At700);
     expect(ringIdsAt(after, 'A', 700)).toContain(s1At700);
     expect(ringIdsAt(after, 'A', 1000)).toContain('s1');
-    // a0 は継承先だけが引く頂点なので、動いた 700・1000 年の錨でも名前だけ新しい id に替わる（座標は記録どおり。
-    // 1 つの角が年で呼び名を変えない。B278 の審査の指摘 1）。
+    // a0 は継承先だけが引く頂点なので、どの年も元の id のまま（1 つの角が年で呼び名を変えない。B278 の審査の指摘 1）。
     expect(ringIdsAt(after, 'L', 700)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
     expect(ringIdsAt(after, 'L', 1000)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
     expect(ringIdsAt(after, 'A', 1000)).toContain(ringIdsAt(after, 'L', 500)[1]);
@@ -1025,8 +1029,8 @@ describe('分ける — 同じ辺の切り口が 2 つあり、後ろの錨の�
   });
 });
 
-describe('分ける — 継承先の次の錨の後も、隣と継承先は同じ新しい id を引き続ける（B278）', () => {
-  it('隣の面が中間の錨で引かず、継承先の次の錨をまたぐ錨で再び引いても、割らずに継承先と同じ新しい id を引く', () => {
+describe('分ける — 継承先の次の錨の後も、隣と継承先は角を同じ id で引き続ける（B278）', () => {
+  it('隣の面が中間の錨で引かず、継承先の次の錨をまたぐ錨で再び引いても、隣の履歴は同じ値のまま、継承先と同じ id を引く', () => {
     // A は 900 年に錨を持つ（分ける前の形のまま。角 a3 を旧 id で引く）。隣の面 L は a3(0,10) を引き、700 年の錨
     // では引かず（800 年まで）、800 年から終わりの無い錨で再び引く。500 年に x=6 で分け、左が A を継ぐ。
     const lLeaf = leaf('L', ['x0', 'a3', 'x2']);
@@ -1043,18 +1047,12 @@ describe('分ける — 継承先の次の錨の後も、隣と継承先は同�
       ]),
     ]);
     const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
-    const inheritorA3 = ringIdsAt(after, 'A', 500).find((id) => id !== 'a3' && ringIdsAt(after, 'L', 500).includes(id));
-    expect(inheritorA3).toBeDefined();
-    // 800〜900 年は継承先と同じ新しい id。
-    expect(ringIdsAt(after, 'L', 850)[1]).toBe(inheritorA3);
-    // 900 年から先も、継承先の錨（記録どおり分ける前の形）は座標の変わらない a3 を同じ新しい id へ付け替えるので、
-    // L も同じ新しい id のまま（共有が続く）。L の 800 年の錨は割らない。
-    for (const year of [900, 950]) {
-      expect(ringIdsAt(after, 'L', year)[1], `${String(year)} 年`).toBe(inheritorA3);
-      expect(ringIdsAt(after, 'A', year)).toContain(inheritorA3);
-      expect(ringIdsAt(after, 'A', year)).not.toContain('a3');
+    // a3 は継承先だけが引く（新しい片は引かない）ので、どの年も元の id のまま（B368 の S6）。L は何も変わらない。
+    expect(historyOf(after, 'L')).toBe(historyOf(root, 'L'));
+    for (const year of [500, 850, 900, 950]) {
+      expect(ringIdsAt(after, 'L', year)[1], `${String(year)} 年`).toBe('a3');
+      expect(ringIdsAt(after, 'A', year), `${String(year)} 年`).toContain('a3');
     }
-    expect(historyOf(after, 'L').series.entries.map((e) => e.start.year)).toEqual([0, 500, 700, 800]);
     expect(coordsAt(after, 'A', 950)).toEqual([
       [0, 0],
       [10, 0],

@@ -6,7 +6,8 @@
 // 足すと、重なりの検出が 2 片の間に細い重なりを見つけ、確定が板で止まる（直す前の 75b310f は分割の
 // 頂点を全部目盛りの上に作り直していたので起きなかった）。
 //
-// 直し: 目盛りの上に無い体は使い回さない（新しい id と目盛りの上の体に作り直す。直す前と同じ扱い）。
+// 直し: 目盛りの上に無い体は新しくできた地物に使い回さない（新しい id と目盛りの上の体に作り直す）。継ぐ側だけが引く角は、
+// 元の id と元の体のまま（B368 の S6。作り直すと隣の面の歴史の錨を書き換えることになる）。切り口の 2 点は目盛りの上にある。
 // B148 の直しのあとは、面の道具が保存する体も目盛りに揃う（`storedCoordinate`）ので、新しく描いた面の角は
 // 使い回される。目盛りの外の体が残るのは、直す前に保存したファイルだけである。
 
@@ -106,14 +107,20 @@ function split(corners: readonly WorldCoordinate[] = CORNERS): { root: DomainPro
 }
 
 describe('分ける — 目盛りの上に無い頂点は使い回さない（探索 explore-r1 の赤の再現）', () => {
-  it('分けた片の頂点の体は全部、量子化の目盛りの上にある', () => {
-    const { after } = split();
+  it('新しくできた片の頂点の体は全部、量子化の目盛りの上にある。継ぐ側だけが引く角は、元の頂点のまま', () => {
+    const { root, after, inheritorId } = split();
+    const original = world(root).store;
     const w = world(after);
     for (const f of w.features) {
       if (f.kind !== 'leaf') continue;
       for (const ring of f.shape.rings) {
         for (const id of ring.vertexIds) {
           const body = getVertex(w.store, id)!;
+          const before = getVertex(original, id);
+          if (String(f.id) === inheritorId && before !== undefined) {
+            expect(body, `${String(f.id)} の ${String(id)}`).toEqual(before);
+            continue;
+          }
           expect(body.coordinate, `${String(f.id)} の ${String(id)}`).toEqual(quantizeCoordinate(body.coordinate));
         }
       }

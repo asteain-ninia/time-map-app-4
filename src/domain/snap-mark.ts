@@ -21,17 +21,31 @@ import type { Calendar } from './time/calendar';
 import { compare as compareTime } from './time/normalized';
 import type { TimePoint } from './time/time-point';
 import type { VertexId } from './ids';
+import type { RenamedSpan } from './editing/shape-neutral-vertex';
 
 /** `at` の年に、頂点 `from` を頂点 `to` へ吸着した。 */
 export interface SnapMark {
   readonly at: TimePoint;
   readonly from: VertexId;
   readonly to: VertexId;
+  /**
+   * あれば、この年より前に吸着した地物にだけ当てる（`at` はこの年より後）。分割・穴あけが角の id を作り直した後の年に、
+   * 元の地物の側の角だけが動く形で使う（{@link renameInSnapMarks}）。新しくできた地物は作り直した角を動かさずに持ち
+   * 続けるので、分けた年から後にその角へ吸着した地物は、新しくできた地物と一緒に残る。
+   */
+  readonly trackedBefore?: TimePoint;
 }
 
-/** 2 つの書き置きが同じか（同じ年に、同じ頂点を同じ頂点へ）。列に同じ書き置きを 2 つ置かないための判定。純粋。 */
+/** 2 つの書き置きが同じか（同じ年に、同じ頂点を同じ頂点へ、同じ範囲で）。列に同じ書き置きを 2 つ置かないための判定。純粋。 */
 export function sameSnapMark(a: SnapMark, b: SnapMark, calendar: Calendar): boolean {
-  return a.from === b.from && a.to === b.to && compareTime(a.at, b.at, calendar) === 0;
+  if (a.from !== b.from || a.to !== b.to || compareTime(a.at, b.at, calendar) !== 0) return false;
+  if (a.trackedBefore === undefined || b.trackedBefore === undefined) return a.trackedBefore === b.trackedBefore;
+  return compareTime(a.trackedBefore, b.trackedBefore, calendar) === 0;
+}
+
+/** その書き置きを、`trackedFrom` の年に吸着した地物に当てるか（{@link SnapMark.trackedBefore}）。純粋。 */
+export function snapMarkApplies(mark: SnapMark, trackedFrom: TimePoint, calendar: Calendar): boolean {
+  return mark.trackedBefore === undefined || compareTime(trackedFrom, mark.trackedBefore, calendar) < 0;
 }
 
 /**
@@ -48,4 +62,75 @@ export function appendSnapMark(
   let i = list.length;
   while (i > 0 && compareTime(list[i - 1]!.at, mark.at, calendar) > 0) i -= 1;
   return [...list.slice(0, i), mark, ...list.slice(i)];
+}
+
+/**
+ * 頂点 `pair.from` を同じ座標の `pair.to` へ、全部の年の歴史の錨で付け替えた後（B368。`editing/shape-neutral-vertex.ts` の
+ * `renameVertexAtSamePoint`）の書き置き。頂点の呼び名は年で変わるので（`spans`: 付け替える前に `from` を引いていた錨の
+ * 区間と、付け替えたか）、書き置きもその年の呼び名に揃える。揃えないと、前の年に吸着した地物を後から足したときに、後追いが
+ * その年に無い id を探して止まる（B213 の案 A）。`at` は確定の年。
+ *
+ * 1. **`from` へ吸着した書き置き**は、その年の呼び名が `to` なら `to` へ吸着したことにする。
+ * 2. **呼び名が `from` から `to` へ変わる年**に、`from` → `to` の書き置きを足す。
+ * 3. `toIsNew`（`to` が分割・穴あけの作り直した id。ほかの地物の頂点ではない）なら、次の 2 つも足す。どちらも、確定の年より
+ *    前に吸着した地物にだけ当てる（{@link SnapMark.trackedBefore}。確定の年から後の吸着は、新しくできた地物の角へのもので、
+ *    その角は動かない）。
+ *    - 呼び名が `to` から `from` へ戻る年（元の地物の側の角が後の年に動く年）に、`to` → `from`。
+ *    - その後の年に `from` をほかの頂点へ吸着し直した書き置きに、`to` からの写し。
+ *    `to` がほかの地物の頂点のとき（競合解決の付け替え）は足さない。`to` へ吸着した地物は、その地物と一緒に残る。
+ *
+ * 変わらなければ渡された列をそのまま返す。純粋。
+ */
+export function renameInSnapMarks(
+  marks: readonly SnapMark[],
+  pair: { readonly from: VertexId; readonly to: VertexId },
+  spans: readonly RenamedSpan[],
+  at: TimePoint,
+  toIsNew: boolean,
+  calendar: Calendar,
+): readonly SnapMark[] {
+  const renamedAt = (t: TimePoint): boolean =>
+    spans.some(
+      (s) =>
+        s.renamed && compareTime(s.start, t, calendar) <= 0 && (s.end === null || compareTime(t, s.end, calendar) < 0),
+    );
+  const renamedJustBefore = (t: TimePoint): boolean =>
+    spans.some(
+      (s) =>
+        s.renamed && compareTime(s.start, t, calendar) < 0 && (s.end === null || compareTime(t, s.end, calendar) <= 0),
+    );
+  const earlier = (a: TimePoint | undefined, b: TimePoint): TimePoint =>
+    a !== undefined && compareTime(a, b, calendar) < 0 ? a : b;
+
+  let changed = false;
+  let next: readonly SnapMark[] = [];
+  const keep = (mark: SnapMark): void => {
+    if (mark.from !== mark.to && !next.some((m) => sameSnapMark(m, mark, calendar))) next = [...next, mark];
+  };
+  for (const mark of marks) {
+    const to = mark.to === pair.from && renamedAt(mark.at) ? pair.to : mark.to;
+    if (to === mark.to) keep(mark);
+    else {
+      changed = true;
+      keep({ ...mark, to });
+    }
+    if (toIsNew && mark.from === pair.from && compareTime(mark.at, at, calendar) > 0 && renamedJustBefore(mark.at)) {
+      changed = true;
+      keep({ at: mark.at, from: pair.to, to, trackedBefore: earlier(mark.trackedBefore, at) });
+    }
+  }
+  let previous: boolean | undefined;
+  for (const span of spans) {
+    if (previous !== undefined && previous !== span.renamed) {
+      if (span.renamed) {
+        changed = true;
+        next = appendSnapMark(next, { at: span.start, from: pair.from, to: pair.to }, calendar);
+      } else if (toIsNew) {
+        changed = true;
+        next = appendSnapMark(next, { at: span.start, from: pair.to, to: pair.from, trackedBefore: at }, calendar);
+      }
+    }
+    previous = span.renamed;
+  }
+  return changed ? next : marks;
 }

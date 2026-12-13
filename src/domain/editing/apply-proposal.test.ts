@@ -288,8 +288,8 @@ describe('applySplitProposal', () => {
 
   it('transfers 共有頂点継続 to a neighbour history via vertexRemap (FR-95 / regression)', () => {
     // Two leaves sharing ONE boundary vertex id 'sv' (a real shared vertex, cited
-    // by both rings). The split re-mints that boundary id into a NEW id 'sv-new';
-    // the apply path MUST repoint the NEIGHBOUR's citation onto 'sv-new' as part of
+    // by both rings). The split re-mints that boundary id into a NEW id 'sv-new'
+    // (the new piece cites it too); the apply path MUST repoint the NEIGHBOUR's citation onto 'sv-new' as part of
     // the same indivisible split, else the neighbour keeps the stale id and the
     // boundary tears apart (the bug: vertexRemap was discarded).
     const target = squareLeaf('f-tgt', ['sv', 't1', 't2'], [0, 1, 2]);
@@ -309,7 +309,7 @@ describe('applySplitProposal', () => {
     // The split re-mints 'sv' -> 'sv-new'. The new vertex body rides in the snapshot
     // vertices; the inheritor's new shape cites the new id (as the geometry would).
     const svNew = createVertex(asVertexId('sv-new'), { lon: 0, lat: 0 });
-    const newSide = squareLeaf('f-new', ['n0', 'n1', 'n2'], [10, 11, 12]);
+    const newSide = squareLeaf('f-new', ['sv-new', 'n1', 'n2'], [0, 11, 12]);
     const inheritorShape = createShape([
       createTerritoryRing(asRingId('r-tgt-2'), ['sv-new', 't1'].map(asVertexId)),
     ]);
@@ -317,7 +317,7 @@ describe('applySplitProposal', () => {
       inheritorFeatureId: target.feature.id,
       inheritorShape,
       newFeature: newSide.feature,
-      vertices: [svNew, ...newSide.vertices],
+      vertices: [svNew, ...newSide.vertices.filter((v) => v.id !== svNew.id)],
       vertexRemap: new Map([[asVertexId('sv'), asVertexId('sv-new')]]),
       sharedEdgeCuts: [],
       touchedFeatureIds: [target.feature.id, newSide.feature.id],
@@ -347,8 +347,9 @@ describe('applySplitProposal', () => {
     // The orphaned old body was pruned (nothing cites it here any more).
     expect(nbrSnapshot.vertices.byId.has(asVertexId('sv'))).toBe(false);
 
-    // The neighbour's ORIGINAL year-0 anchor is untouched (identity continuity):
-    // the past-edit only inserted/updated the anchor AT the split time.
+    // B368: the corner is repointed in the neighbour's year-0 anchor itself (every anchor that
+    // holds the corner at the same point), so the neighbour gains NO anchor at the split time.
+    expect(nbrHistory.series.entries).toHaveLength(1);
     const nbrAt0 = resolveAt(nbrHistory.series, timePointYear(0), calendar);
     expect(nbrAt0.kind).toBe('present');
     if (nbrAt0.kind !== 'present') return;
@@ -356,7 +357,7 @@ describe('applySplitProposal', () => {
       (f) => f.id === neighbour.feature.id,
     )!;
     if (nbrFeature0.kind === 'leaf') {
-      expect(nbrFeature0.shape.rings[0]!.vertexIds.map((v) => v as string)).toContain('sv');
+      expect(nbrFeature0.shape.rings[0]!.vertexIds.map((v) => v as string)).toContain('sv-new');
     }
 
     // The inheritor cites the new shared id (its new shape), and an empty-remap split

@@ -618,9 +618,9 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     }
   });
 
-  // お手紙 file-zukan 2026-12-10 の指摘 4: 分割は、新しくできた地物が引かない角の名前を分けた年から先の全部の錨で替える。
-  // 分けた年より後の吸着したことの記録（分ける前に確定したもの）が古い名前のままだと、その記録を読む後追いが、
-  // 後から追加した地物を付いて行かせない。
+  // お手紙 file-zukan 2026-12-10 の指摘 4: 分けた年より後の吸着したことの記録（分ける前に確定したもの）が指す角の名前と、
+  // 記録が引く角の名前が違うと、その記録を読む後追いが、後から追加した地物を付いて行かせない。分割は、新しくできた地物が
+  // 引かない角の名前を替えない（B368 の S6）ので、どちらも元の名前のまま揃う。
   it('後の年（1500 年）に継承先の角へ吸着してから、前の年（1200 年）に分割しても、吸着した角へ後から吸着した面は 1500 年から付いて行く', () => {
     // 甲（K）: P の西の三角。角 k1 (-1,-1) を 1500 年に P の角 p0 (0,0) へ吸着する。
     const Kw = face('K', [['k1', -1, -1], ['ka', -10, -5], ['kb', -10, 5]]);
@@ -672,9 +672,8 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
 
   it('後の年（1500 年）に継承先の角を別の面の角へ吸着してから、前の年（1200 年）に分割しても、分割より前の年に継承先の角へ吸着した面は 1500 年から付いて行く', () => {
     // 面 E の角 e (-1,1) へ、1500 年に P の角 p0 (0,0) を吸着する（記録は p0→e）。隣の N も p0 を引き、1300 年に名前を
-    // 変えた歴史の錨を持つので、分割は p0 の名前を 1200 年から替える。1100 年に p0 へ吸着した面は分割の年に付いて行かず
-    // （B213 の残りの (オ)）、古い名前の p0 を追う。記録の p0 を新しい名前に置き換えるだけだと、この面は 1500 年の
-    // 吸着に当たらなくなる（置き換える前は当たって e へ付いて行った）。
+    // 変えた歴史の錨を持つ。新しくできた地物は p0 を引かないので、分割は p0 の名前を替えず（B368 の S6）、記録も元のまま。
+    // 1100 年に p0 へ吸着した面は、1500 年の吸着に当たって e へ付いて行く。
     const E = face('E', [['e', -1, 1], ['ea', -10, 5], ['eb', -10, 10]]);
     const N = face('N', [['p0', 0, 0], ['n1', -4, 0], ['n2', -4, -4]]);
     const renamedN = { ...N.feature, attributes: createBasicAttributes('改名後の N', 0, 9999) };
@@ -715,14 +714,8 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
     };
     const snapped = snapP(root);
     const split = splitSouth(snapped);
-    // 分割は p0 の名前を替える。記録は元の名前のまま残し、新しい名前の記録を足す。
-    const renamed = cornerAt(split, 'P', 1300, 0, 0)?.split('@')[0];
-    expect(renamed).toBeDefined();
-    expect(renamed).not.toBe('p0');
-    expect(split.snapMarks).toEqual([
-      { at: timePointYear(1500), from: asVertexId('p0'), to: asVertexId('e') },
-      { at: timePointYear(1500), from: asVertexId(renamed!), to: asVertexId('e') },
-    ]);
+    for (const owner of ['P', 'N']) expect(cornerAt(split, owner, 1300, 0, 0)).toBe('p0@0,0');
+    expect(split.snapMarks).toEqual([{ at: timePointYear(1500), from: asVertexId('p0'), to: asVertexId('e') }]);
     const last = addO(split);
     expect(issuesAfterReload(last)).toEqual([]);
     expect(cornerAt(last, 'P', 1500, -1, 1)).toBe('e@-1,1');

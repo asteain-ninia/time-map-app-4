@@ -17,7 +17,6 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type LeafFeature } from '../../domain/feature';
-import { isOnQuantizeGrid } from '../../domain/geometry/quantize';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
@@ -222,14 +221,14 @@ describe('分割が作り直した角を分けた年に動かすと、後の年�
   ] as const)('%s: 3000 年の B の記録の角も、動かした先に来る', (_label, corner, inheritor) => {
     const s = new Session(gridWith(corner));
     s.split(2500, 'E', 16.5, inheritor);
-    const [fresh] = s.recreatedCornersOf(2500, 'C');
-    if (fresh === undefined) throw new Error('分割が C の角を作り直していない');
-    // 前提: 分割は作り直した角の体を目盛りの上に揃える。B の 3000 年の歴史の錨は同じ id を引く。
-    expect(isOnQuantizeGrid(s.bodyAt(2500, fresh)!)).toBe(true);
-    expect(s.recreatedCornersOf(3000, 'B')).toContain(fresh);
+    // 前提: 新しくできた地物が角を引く形では、分割は角を新しい id に作り直し、体を目盛りの上に揃える。角を持つ片が E を
+    // 継ぐ形では、角は元の id と元の体のまま（B368 の S6）。どちらも、B の 3000 年の歴史の錨は同じ id と体を引く。
+    const recreated = s.recreatedCornersOf(2500, 'C');
+    expect(recreated).toHaveLength(inheritor === 'west' ? 1 : 0);
+    const fresh = recreated[0] ?? gridId(20, 10);
+    expect(s.recreatedCornersOf(3000, 'B').includes(fresh)).toBe(inheritor === 'west');
     expect(s.newPieceCites(2500, fresh)).toBe(inheritor === 'west');
-    // 前提: 角を持つ片が E を継ぐ形では、B の 3000 年の歴史の錨の体は記録のまま残る（目盛りの外なら、2500 年の体と
-    // 末尾の桁が違う）。新しくできた地物が角を引く形では、分けた年の体が入る。
+    expect(s.bodyAt(2500, fresh)).toEqual(inheritor === 'east' ? corner : ON_GRID_CORNER);
     expect(s.recordedBody('B', 3000, fresh)).toEqual(inheritor === 'east' ? corner : ON_GRID_CORNER);
 
     const to = createCoordinate(25.5, 12.25);
@@ -255,8 +254,9 @@ describe('分割が作り直した角を分けた年に動かすと、後の年�
     s.moveVertex(3000, 'B', gridId(10, 0), createCoordinate(10 + 1.13, 0 + 0.37));
     s.moveVertex(2000, 'C', gridId(20, 10), createCoordinate(20 + 2.71, 10 + 1.13));
     s.split(2500, 'E', (10 + (20 + 2.71)) / 2 + 0.37, 'east');
-    const [fresh] = s.recreatedCornersOf(2500, 'C');
-    if (fresh === undefined) throw new Error('分割が C の角を作り直していない');
+    // 角を持つ片が E を継ぐので、角は元の id のまま（B368 の S6）。
+    expect(s.recreatedCornersOf(2500, 'C')).toEqual([]);
+    const fresh = gridId(20, 10);
     const at = s.bodyAt(2500, fresh)!;
     const to = createCoordinate(at.lon + 2.71, at.lat + 1.13);
     s.moveVertex(2500, 'C', fresh, to);
