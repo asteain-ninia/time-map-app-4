@@ -8,13 +8,15 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
+import { featuresWithDestination } from '../../domain/affiliation/candidates';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { MSG_AFFILIATION_CYCLE, MSG_AFFILIATION_SAME } from '../../domain/affiliation/messages';
+import { gainingParentId } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
-import { createLeafFeature, isDirectDomainLeaf, isTopLevelByUser, withAttributes, type Feature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, isDirectDomainLeaf, isTopLevelByUser, withAttributes, type Feature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
@@ -24,7 +26,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveEditBinding, type DomainRoot } from '../consistency-binding';
-import { featuresAt, verticesAt } from '../live-lookup';
+import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -44,9 +46,28 @@ const V = (
 ).map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat }));
 const leaf = (id: string, ring: readonly string[]): Feature =>
   createLeafFeature(fid(id), createBasicAttributes(id, 0, 0), COLOR, createShape([createTerritoryRing(asRingId(`r-${id}`), ring.map(asVertexId))]));
-const history = (f: Feature): FeatureHistory => ({
-  featureId: f.id,
-  series: { entries: [createAnchorEntry(createAnchor(asAnchorId(`a-${String(f.id)}-0`), { features: [f], vertices: createVertexStore(V) }), Y(0))] },
+/** 地物 1 件の歴史（始まりの年ごとの姿）。 */
+const historyOf = (records: readonly (readonly [year: number, feature: Feature])[]): FeatureHistory => ({
+  featureId: records[0]![1].id,
+  series: {
+    entries: records.map(([year, f]) =>
+      createAnchorEntry(createAnchor(asAnchorId(`a-${String(f.id)}-${String(year)}`), { features: [f], vertices: createVertexStore(V) }), Y(year)),
+    ),
+  },
+});
+const history = (f: Feature): FeatureHistory => historyOf([[0, f]]);
+const withHistory = (root: DomainProject, added: FeatureHistory): DomainRoot => ({
+  ...root,
+  histories: [...root.histories.filter((h) => h.featureId !== added.featureId), added],
+});
+/** `id` の最後の歴史の錨を `year` で終わらせる。 */
+const ended = (root: DomainProject, id: string, year: number): DomainRoot => ({
+  ...root,
+  histories: root.histories.map((h) =>
+    h.featureId === fid(id)
+      ? { ...h, series: { entries: h.series.entries.map((e, i, all) => (i === all.length - 1 ? { ...e, end: Y(year) } : e)) } }
+      : h,
+  ),
 });
 const START: DomainProject = {
   histories: [
@@ -70,12 +91,17 @@ function tryMove(
   year: number,
 ): { readonly state?: DomainRoot; readonly refused?: string } {
   const t = Y(year);
-  const built = buildAffiliationProposalForTargets(featuresAt(root, t), ids.map(fid), decision, {
+  const built = buildAffiliationProposalForTargets(
+    featuresWithDestination(featuresAt(root, t), recordedFeaturesAt(root, t), gainingParentId(decision)),
+    ids.map(fid),
+    decision,
+    {
     idState: createIdGeneratorState(0, 100 * (seq += 1)),
     now: () => 1,
     vertexStore: verticesAt(root, t),
     reservedIds: collectRawIds(root),
-  });
+    },
+  );
   if (built.status !== 'proposal') return { refused: built.message };
   const result: ProcessResult<DomainRoot> = createLiveAffiliationBinding({ getRoot: () => root }).startProcess(
     toAffiliationEditProposal(built.proposal, t),
@@ -286,19 +312,74 @@ describe('すでに行き先の直下に居る地物は移さない', () => {
 });
 
 describe('行き先が 1 枚の面で、国の土地を含んでいるとき', () => {
+  // U = A ∪ X ∪ 南の帯（A を集約地物にした後で U の歴史を足す）。
+  const U_RING = ['u0', 'u1', 'x1', 'x2', 'a2', 'a3', 'a0'];
+  const ringsOf = (root: DomainProject, name: string, year: number): readonly (readonly string[])[] => {
+    const f = featuresAt(root, Y(year)).find((x) => x.attributes.name === name)!;
+    return f.kind === 'leaf' ? f.shape.rings.map((r) => [...r.vertexIds].map(String).sort()) : [];
+  };
+
   it('「U 直轄領」は U の形から国の土地（州と直轄領）を引いた残りになる', () => {
-    // U = A ∪ X ∪ 南の帯。A を集約地物にした後で U の歴史を足す。
-    const s0: DomainRoot = {
-      ...S0,
-      histories: [...S0.histories, history(leaf('U', ['u0', 'u1', 'x1', 'x2', 'a2', 'a3', 'a0']))],
-    };
-    const s = move(s0, ['A'], parentExisting(fid('U')), 1000);
+    const s = move(withHistory(S0, history(leaf('U', U_RING))), ['A'], parentExisting(fid('U')), 1000);
     expect(rows(s, 1500, 'A', 'X', 'A 直轄領', 'U', 'U 直轄領')).toEqual(
       ['A 直轄領（直）→A', 'A＊→U', 'U 直轄領（直）→U', 'U＊→最上位', 'X→A'].sort(),
     );
-    const domain = featuresAt(s, Y(1500)).find((f) => f.id === fid(idNamed(s, 'U 直轄領', 1500)))!;
-    expect(domain.kind === 'leaf' ? domain.shape.rings.map((r) => [...r.vertexIds].map(String).sort()) : null).toEqual([
-      ['a0', 'a1', 'u0', 'u1', 'x1'],
-    ]);
+    expect(ringsOf(s, 'U 直轄領', 1500)).toEqual([['a0', 'a1', 'u0', 'u1', 'x1']]);
+  });
+
+  it('後の年に州の形が変わると、「U 直轄領」の形もその年から変わる。国の歴史の錨は増えない', () => {
+    // X は 2000 年から南の帯の東の角（a1・u1・x1）まで広がる。
+    const grown = withHistory(
+      START,
+      historyOf([[0, leaf('X', ['a1', 'x1', 'x2', 'a2'])], [2000, leaf('X', ['a1', 'u1', 'x1', 'x2', 'a2'])]]),
+    );
+    const before = withHistory(move(grown, ['X'], parentExisting(fid('A')), 0), history(leaf('U', U_RING)));
+    const s = move(before, ['A'], parentExisting(fid('U')), 1000);
+    expect(ringsOf(s, 'U 直轄領', 1500)).toEqual([['a0', 'a1', 'u0', 'u1', 'x1']]);
+    expect(ringsOf(s, 'U 直轄領', 2500)).toEqual([['a0', 'a1', 'u0', 'u1']]);
+    expect(anchorsOf(s, idNamed(s, 'U 直轄領', 1500))).toEqual([1000, 2000]);
+    expect(anchorsOf(s, 'X')).toEqual([0, 2000]);
+  });
+
+  it('行き先が後の年にも 1 枚の面の記録を持っていれば、その年も集約地物と直轄領になる', () => {
+    const e = leaf('E', ['e0', 'e1', 'e2', 'e3']);
+    const s = move(
+      withHistory(S0, historyOf([[0, e], [3000, withAttributes(e, withName(e.attributes, '新E'))]])),
+      ['A'],
+      parentExisting(fid('E')),
+      1000,
+    );
+    expect(rows(s, 1500, 'A', 'E', 'E 直轄領')).toEqual(['A＊→E', 'E 直轄領（直）→E', 'E＊→最上位'].sort());
+    expect(rows(s, 3500, 'A', '新E', '新E 直轄領')).toEqual(['A＊→新E', '新E 直轄領（直）→新E', '新E＊→最上位'].sort());
+    expect(issues(s)).toEqual([]);
+  });
+});
+
+describe('下位領域が途中で終わる国', () => {
+  const domainOfA = idNamed(S0, 'A 直轄領', 0);
+  /** 2000 年に X と「A 直轄領」が終わる。 */
+  const emptied = ended(ended(S0, 'X', 2000), domainOfA, 2000);
+
+  it('国が後の年に 1 枚の面として続くなら、その年の記録も行き先の下になる', () => {
+    const own = emptied.histories.find((h) => h.featureId === fid('A'))!;
+    const before = withHistory(emptied, {
+      featureId: own.featureId,
+      series: { entries: [...own.series.entries, ...historyOf([[2000, leaf('A', ['a0', 'a1', 'a2', 'a3'])]]).series.entries] },
+    });
+    expect(issues(before)).toEqual([]);
+    const s = move(before, ['A'], parentExisting(fid('E')), 1000);
+    expect(rows(s, 1500, 'A', 'X')).toEqual(['A＊→E', 'X→A']);
+    expect(rows(s, 2500, 'A', 'E')).toEqual(['A→E', 'E＊→最上位'].sort());
+    expect(issues(s)).toEqual([]);
+  });
+
+  it('その年に存在しない集約地物 R の下へ移すと、R は国が存在する年だけ存在する', () => {
+    const absent = createAggregateFeature(fid('R'), createBasicAttributes('R', 0, 0), COLOR, []);
+    const before = withHistory(ended(emptied, 'A', 2000), history(absent));
+    expect(rows(before, 1500, 'R')).toEqual([]);
+    const s = move(before, ['A'], parentExisting(fid('R')), 1000);
+    expect(rows(s, 500, 'A', 'R')).toEqual(['A＊→最上位']);
+    expect(rows(s, 1500, 'A', 'X', 'R')).toEqual(['A＊→R', 'R＊→最上位', 'X→A'].sort());
+    expect(rows(s, 2500, 'A', 'X', 'R')).toEqual([]);
   });
 });
