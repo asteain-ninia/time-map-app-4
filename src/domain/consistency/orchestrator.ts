@@ -32,6 +32,7 @@ import {
 import {
   PROCESS_STATUS,
   REJECTION_KIND,
+  UNTRIMMABLE_CONFLICT_KIND,
   type ConsistencyPorts,
   type Conflict,
   type ConflictsPendingResult,
@@ -39,6 +40,7 @@ import {
   type ProcessResult,
   type RejectedResult,
   type Resolution,
+  type UntrimmableConflict,
 } from './types';
 
 /**
@@ -276,9 +278,12 @@ export function applyResolutions<S, Snapshot>(
       if (next === undefined) {
         // U06 rejected the difference (degenerate shape): refuse, never commit a
         // broken result (教訓5.22 + R2 defense).
-        return reject(REJECTION_KIND.ConstraintViolation, MSG_CONSTRAINT_VIOLATION, {
-          conflictId: conflict.id,
-        });
+        const detail: UntrimmableConflict = {
+          kind: UNTRIMMABLE_CONFLICT_KIND,
+          conflict,
+          adjustFeatureId: resolution.adjustFeatureId,
+        };
+        return reject(REJECTION_KIND.ConstraintViolation, MSG_CONSTRAINT_VIOLATION, detail);
       }
       workState = next;
       appliedResolutions.push(resolution);

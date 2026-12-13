@@ -17,9 +17,10 @@ import type {
   Conflict,
   ConflictsPendingResult,
   ProcessResult,
+  RejectedResult,
   Resolution,
 } from '../../domain/consistency/index';
-import { PROCESS_STATUS } from '../../domain/consistency/index';
+import { PROCESS_STATUS, REJECTION_KIND, untrimmableConflictOf } from '../../domain/consistency/index';
 
 import {
   type ResolutionDrafts,
@@ -32,7 +33,7 @@ import {
   unresolvedConflictIds,
   type ConflictListVM,
 } from './model';
-import { withReportHint } from './strings';
+import { REJECTION_TEXT, withReportHint } from './strings';
 
 // --- the U13 apply adapter (the layer-crossing contract, 教訓 5.33) ----------
 
@@ -113,6 +114,16 @@ export interface UseConflictResolutionOptions<S> {
   readonly onCancel?: (() => void) | undefined;
   /** Called when U13 commits (host closes modal + records the single undo unit). */
   readonly onCommitted?: ((result: ProcessResult<S>) => void) | undefined;
+}
+
+/** 断られたときにダイアログへ出す文。削った形が作れないときは、どの地物かを名前で言う（B130）。 */
+function rejectionText(rejected: RejectedResult): string {
+  if (rejected.kind === REJECTION_KIND.Internal) return withReportHint(rejected.message);
+  const untrimmable = untrimmableConflictOf(rejected);
+  if (untrimmable === undefined) return rejected.message;
+  const { a, b } = untrimmable.conflict;
+  const [trimmed, kept] = untrimmable.adjustFeatureId === a.featureId ? [a, b] : [b, a];
+  return REJECTION_TEXT.untrimmable(kept.displayName, trimmed.displayName);
 }
 
 /**
@@ -206,11 +217,7 @@ export function useConflictResolution<S>(
         // policy set that produced the rejection is spent, so the Rejected modal
         // must not stay immediately re-applicable with the same (rejected) choices.
         setDrafts(EMPTY_DRAFTS);
-        setRejectionMessage(
-          result.kind === 'internal-error'
-            ? withReportHint(result.message)
-            : result.message,
-        );
+        setRejectionMessage(rejectionText(result));
         setPhase(MODAL_PHASE.Rejected);
         break;
     }

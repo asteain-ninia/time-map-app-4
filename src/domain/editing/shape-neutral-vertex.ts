@@ -20,6 +20,8 @@ import { resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series
 import type { WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
+  pruneVertexStore,
+  referencedVertexIds,
   withLeafShape,
   withLineVertexIds,
   type Feature,
@@ -49,6 +51,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { breaksRingHierarchy } from './edge-insert-guards';
 
 // --- 輪への並べ方（分割の切り口・辺に足した頂点・この部品が共有する） ---------------------------------
 
@@ -422,8 +425,7 @@ function earlierYearsBreak(
   at: TimePoint,
   calendar: Calendar,
 ): NotApplied {
-  const spans: { readonly start: TimePoint; readonly end: TimePoint; readonly bent: boolean }[] = [];
-  // 形の変わった地物（頂点を入れた地物）。新しくできる重なりは、どれかがこの地物を含む組だけ。
+  const spans: RewrittenSpan[] = [];
   const changed = new Set<FeatureId>();
   after.forEach((history, h) => {
     if (history === before[h]) return;
@@ -437,19 +439,50 @@ function earlierYearsBreak(
       for (const f of entry.anchor.snapshot.features) if (!was.has(f)) changed.add(f.id);
     });
   });
+  return newBreakWithin(before, after, { spans, changed, region }, calendar);
+}
+
+/** 書き換えが効く区間。`bent` は、頂点が辺の線から外れて形がわずかに変わりうるか（重なりはこの区間だけ調べる）。 */
+interface RewrittenSpan {
+  readonly start: TimePoint;
+  readonly end: TimePoint | null;
+  readonly bent: boolean;
+}
+
+interface RewriteScope {
+  readonly spans: readonly RewrittenSpan[];
+  /** 形の変わった地物。新しくできる重なりは、どれかがこの地物を含む組だけ。 */
+  readonly changed: ReadonlySet<FeatureId>;
+  /** 書き換えた辺と頂点の外接矩形。調べる地物をこの近くに絞る。 */
+  readonly region: Box | undefined;
+}
+
+/**
+ * 書き換えの前後で、書き換えた錨の効く区間の中に、新しい重なり・新しい T 字ができるか（{@link earlierYearsBreak} と
+ * {@link breaksCollinearRewrite} に共通の 1 本。教訓 §5.44）。できなければ `none`。純関数。
+ */
+function newBreakWithin(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  { spans, changed, region }: RewriteScope,
+  calendar: Calendar,
+): NotApplied {
   if (spans.length === 0) return NOT_APPLIED.None;
   const within = (t: TimePoint, onlyBent: boolean): boolean =>
-    spans.some((sp) => (!onlyBent || sp.bent) && compare(sp.start, t, calendar) <= 0 && compare(t, sp.end, calendar) < 0);
+    spans.some((sp) =>
+      (!onlyBent || sp.bent) && compare(sp.start, t, calendar) <= 0 && (sp.end === null || compare(t, sp.end, calendar) < 0),
+    );
 
-  // 入れた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
+  // 書き換えた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
   const near = before.flatMap((history, h) =>
     nearRegion(history, region) || nearRegion(after[h]!, region) ? [h] : [],
   );
   const nearBefore = near.map((h) => before[h]!);
   const nearAfter = near.map((h) => after[h]!);
   const times = distinctAnchorTimes(nearAfter, calendar).filter((t) => within(t, false));
+  if (times.length === 0) return NOT_APPLIED.None;
 
-  // 1. 新しい重なり（頂点が辺の線から外れた錨の区間だけ）。
+  // 1. 新しい重なり。
   const cache = createTerminalShapeCache();
   const pairsAt = (hs: readonly FeatureHistory[], t: TimePoint): Set<string> => {
     const slice = existingSliceAt(hs, t, calendar);
@@ -502,11 +535,14 @@ const NEAR_MARGIN = 1e-4;
 
 /**
  * 履歴のどれかの錨の頂点表の外接矩形が `region` と重なるか、集約地物を載せるか。経度が半周を超えて広がる矩形
- * （継ぎ目をまたぐ辺・地物）は、経度では絞らない（緯度だけで見る）。`region` が無ければ全部を近いと読む。
+ * （継ぎ目をまたぐ辺・地物）と継ぎ目に触れる範囲は、経度では絞らない（緯度だけで見る）。`region` が無ければ全部を
+ * 近いと読む。
  */
 function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
   if (region === undefined) return true;
-  const regionWraps = region.maxLon - region.minLon > 180;
+  // 継ぎ目に触れる範囲は、経度の表記だけが 360 度違う（180 と -180）地物が反対の端に居る。
+  const regionWraps =
+    region.maxLon - region.minLon > 180 || region.minLon <= -180 + NEAR_MARGIN || region.maxLon >= 180 - NEAR_MARGIN;
   return history.series.entries.some((entry) => {
     const snap = entry.anchor.snapshot;
     if (snap.features.some((f) => f.kind === FEATURE_KIND.Aggregate)) return true;
@@ -626,4 +662,139 @@ function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, 
   if (entry === undefined || compare(entry.start, at, calendar) > 0) return false;
   const end = entryEffectiveEnd(entries, e, calendar);
   return end === null || compare(at, end, calendar) < 0;
+}
+
+/**
+ * 一直線の頂点を、落とせる錨からまとめて落とす（計画 §2.2）。`takes` の対象外の地物も、その頂点を引くなら
+ * 錨を残す側に数える。点・線、角、後の年に動いた頂点を持つ錨と、効く年が重なる錨はそのまま残す。
+ */
+export function dropCollinearVertex(
+  histories: readonly FeatureHistory[],
+  id: VertexId,
+  at: TimePoint,
+  calendar: Calendar,
+  takes: (feature: Feature) => boolean = () => true,
+): readonly FeatureHistory[] {
+  const current = histories.flatMap(({ series }) => {
+    const resolved = resolveAt(series, at, calendar);
+    return resolved.kind === 'present' ? [resolved.entry.anchor.snapshot.vertices] : [];
+  }).map((store) => getVertex(store, id)).find((body) => body !== undefined);
+  if (current === undefined) return histories;
+
+  const holders = new WeakMap<AnchorSnapshot, readonly Feature[]>();
+  const following = new WeakSet<AnchorSnapshot>();
+  for (const { series: { entries } } of histories) {
+    entries.forEach((entry, i) => {
+      const snap = entry.anchor.snapshot;
+      if (!snap.vertices.byId.has(id)) return;
+      if (!holders.has(snap)) holders.set(snap, snap.features.filter((f) => referencedVertexIds(f).includes(id)));
+      const end = entryEffectiveEnd(entries, i, calendar);
+      if (end === null || compare(at, end, calendar) < 0) following.add(snap);
+    });
+  }
+
+  const rewrites = new WeakMap<AnchorSnapshot, AnchorSnapshot>();
+  const accepted = closeOverTime(
+    histories,
+    (snap) => (holders.get(snap)?.length ?? 0) > 0,
+    (snap) => {
+      const body = getVertex(snap.vertices, id)!;
+      if (following.has(snap) && !quantizedEqual(body.coordinate, current.coordinate)) return false;
+      const features = snap.features.map((f) => {
+        if (!holders.get(snap)!.includes(f)) return f;
+        if (f.kind !== FEATURE_KIND.Leaf || !takes(f)) return undefined;
+        const rings = f.shape.rings.map((r) => ringWithoutCollinearVertex(r, body, snap.vertices));
+        if (!rings.every((r) => r !== undefined)) return undefined;
+        return withLeafShape(f, createShape(rings));
+      });
+      if (!features.every((f) => f !== undefined)) return false;
+      rewrites.set(snap, createAnchorSnapshot(features, pruneVertexStore(snap.vertices, features)));
+      return true;
+    },
+    calendar,
+  );
+
+  if (!accepted.some((entries) => entries.some(Boolean))) return histories;
+  const next = histories.map((history, h) => {
+    if (!accepted[h]!.some(Boolean)) return history;
+    const entries = history.series.entries.map((entry, e) => accepted[h]![e]
+      ? withEntrySnapshot(entry, rewrites.get(entry.anchor.snapshot)!)
+      : entry);
+    return { ...history, series: { entries } };
+  });
+  return breaksCollinearRewrite(histories, next, calendar) ? histories : next;
+}
+
+function ringWithoutCollinearVertex(ring: Ring, vertex: Vertex, store: VertexStore): Ring | undefined {
+  const ids = ring.vertexIds;
+  const i = ids.indexOf(vertex.id);
+  if (i < 0) return ring;
+  if (ids.length <= 3 || ids.lastIndexOf(vertex.id) !== i) return undefined;
+  const prev = getVertex(store, ids[(i - 1 + ids.length) % ids.length]!);
+  const next = getVertex(store, ids[(i + 1) % ids.length]!);
+  if (prev === undefined || next === undefined || !liesMidEdge(vertex.coordinate, prev.coordinate, next.coordinate)) return undefined;
+  const kept = ids.filter((id) => id !== vertex.id);
+  return ring.kind === RING_KIND.Territory ? withTerritoryRingVertexIds(ring, kept) : withHoleRingVertexIds(ring, kept);
+}
+
+/**
+ * 錨の始まりと終わりを保つ書き換えが、効く年に新しく領土リングの検査に違反するか、新しい重なり・T 字を作るか。
+ * 調べるのは、輪に出入りした頂点とその両隣の近くだけ（直轄領の頂点表は上位領域の全体に広がるので、頂点表の全部を範囲にすると、上位領域の中の全部の
+ * 下位領域を、全部の錨の切れ目で調べることになる。S4 の審査の §1.2）。
+ */
+export function breaksCollinearRewrite(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): boolean {
+  if (before === after) return false;
+  if (breaksRingHierarchy(before, after, calendar)) return true;
+  const spans: RewrittenSpan[] = [];
+  const region = new BoxBuilder();
+  const changed = new Set<FeatureId>();
+  after.forEach((history, h) => {
+    if (history === before[h]) return;
+    const entries = history.series.entries;
+    entries.forEach((entry, e) => {
+      const was = before[h]!.series.entries[e]!.anchor.snapshot;
+      const now = entry.anchor.snapshot;
+      if (was === now) return;
+      let bent = false;
+      for (const f of now.features) {
+        const old = was.features.find((x) => x.id === f.id);
+        if (old === f) continue;
+        changed.add(f.id);
+        if (!addChangedEdges(region, old, was, f)) bent = true;
+        if (!addChangedEdges(region, f, now, old)) bent = true;
+      }
+      spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar), bent });
+    });
+  });
+  return newBreakWithin(before, after, { spans, changed, region: region.box() }, calendar) !== NOT_APPLIED.None;
+}
+
+/**
+ * 写し `snap` の地物 `feature` の輪（線）の頂点のうち、`other` が引かないものと、その両隣の座標を `region` へ足す。
+ * その全部が両隣を結ぶ線にちょうど乗る（出入りしても形が少しも変わらない）なら真。
+ */
+function addChangedEdges(
+  region: BoxBuilder,
+  feature: Feature | undefined,
+  snap: AnchorSnapshot,
+  other: Feature | undefined,
+): boolean {
+  if (feature === undefined) return false;
+  const kept = new Set(other === undefined ? [] : referencedVertexIds(other));
+  let exact = true;
+  for (const { ids } of vertexIdLists(feature)) {
+    ids.forEach((id, i) => {
+      if (kept.has(id)) return;
+      const prev = ids[(i - 1 + ids.length) % ids.length]!;
+      const next = ids[(i + 1) % ids.length]!;
+      const body = getVertex(snap.vertices, id);
+      for (const v of [prev, id, next]) region.add(getVertex(snap.vertices, v)?.coordinate);
+      if (body === undefined || !exactlyOnLine(snap, [prev, next, ids], body)) exact = false;
+    });
+  }
+  return exact;
 }

@@ -529,8 +529,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       ...(absence === null ? {} : { featureAbsence: absence }),
       calendar: t.calendar,
       // **素性欄と同じ材料を渡す**（2026-09-07 の手直し）。渡さないと同じ純粋関数から
-      // 出た文が画面の 2 か所で食い違う（片方だけ「約 306 KB 増えます」になる）。
-      snapshotSize: lane.snapshotSize,
+      // 出た文が画面の 2 か所で食い違う（片方だけ「約 306 KB 増えます」になる）。規模は見ている年で引く。
+      snapshotSize: lane.snapshotSizeAt(t.currentTime),
     });
   }, [
     t.currentTime,
@@ -538,7 +538,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     lane.featureId,
     lane.governingSeries,
     lane.existenceIndex,
-    lane.snapshotSize,
+    lane.snapshotSizeAt,
     featurePresent,
   ]);
 

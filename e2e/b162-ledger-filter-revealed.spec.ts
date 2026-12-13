@@ -6,8 +6,7 @@
 // 一覧が親を開く（`FeatureLedger.tsx` の、選んだ地物が行に無いときに先祖を開く処理）ところは画面でしか通らない。
 // 合成プロジェクト（`loadSyntheticProject`）は平らなので、集約地物の下に州が並ぶ `loadSyntheticNested` を使う。
 //
-// 選んでいる地物の行が絞り込みで消えるときの見せ方は所有者が決めること（`docs/現状.md` の B162）。ここでは
-// 今の動き（当たらないので出さない）を書いておくだけにする。
+// 選んでいる地物の行は、絞り込みに当たらなくても残し、当たらないことを添える（所有者の答え 2026-12-11 の問 14）。
 //
 //   npm run build && npx playwright test e2e/b162-ledger-filter-revealed.spec.ts
 
@@ -72,15 +71,26 @@ test('一覧で選んだあと絞り込みを変えても、見せるために�
     await page.getByTestId(`feature-list-item-${childId(0)}`).click();
     await expect(page.getByTestId('app-active-feature')).toHaveText(childId(0));
 
-    // 絞り込みを 2 つ目の州へ変える。選んでいる州は当たらないので行から消え、一覧はその親を開いて見せ直す。
+    // 絞り込みを 2 つ目の州へ変える。選んでいる州は当たらないが、行は残る。
     await filter.fill(syntheticNestChildName(1));
-    // 当たった州とその親だけ。当たらない兄弟（3〜5 つ目の州）は出ない。選んでいる 1 つ目の州も、今は出さない。
-    await expectRowsToSettleOn(page, [SYNTHETIC_NEST_PARENT_ID, childId(1)]);
+    // 当たった州・その親・選んでいる 1 つ目の州だけ。当たらない兄弟（3〜5 つ目の州）は出ない。
+    await expectRowsToSettleOn(page, [SYNTHETIC_NEST_PARENT_ID, childId(0), childId(1)]);
+    await expect(page.getByTestId(`ledger-outside-filter-${childId(0)}`)).toBeVisible();
+    await expect(page.getByTestId(`ledger-outside-filter-${childId(1)}`)).toHaveCount(0);
+    await expect(page.getByTestId('unified-list-selection-outside-filter')).toBeVisible();
     await expect(page.getByTestId('app-active-feature')).toHaveText(childId(0));
 
     // 当たった州は、そのまま押して選べる（バグ狩りでは兄弟に埋もれて押せない場面があった）。
     await page.getByTestId(`feature-list-item-${childId(1)}`).click();
     await expect(page.getByTestId('app-active-feature')).toHaveText(childId(1));
+    // 選んだ相手が当たる地物に替わると、残していた 1 つ目の州は消える。
+    await expectRowsToSettleOn(page, [SYNTHETIC_NEST_PARENT_ID, childId(1)]);
+    await expect(page.getByTestId('unified-list-selection-outside-filter')).toHaveCount(0);
+
+    // どれにも当たらない語でも、選んでいる行は残り、当たるものが無いことも言う。
+    await filter.fill('どこにも無い名前');
+    await expectRowsToSettleOn(page, [SYNTHETIC_NEST_PARENT_ID, childId(1)]);
+    await expect(page.getByTestId('unified-list-no-match')).toBeVisible();
 
     // 絞り込みを消すと、選択のために開いた親の下の州が全部見える（今の動き）。
     await filter.fill('');

@@ -139,6 +139,13 @@ export const GUIDE_STRINGS = {
   reshow: '使い方を表示',
 } as const;
 
+/** 適用が断られたときの、理由を言い分ける文（言い分けない理由は確定の手続きの文のまま出す）。 */
+export const REJECTION_TEXT = {
+  /** 残す側を選ぶと、もう一方の形が作れない（多くは、全部覆われて何も残らない。B130）。 */
+  untrimmable: (kept: string, trimmed: string): string =>
+    `${kept}を残すと${trimmed}の形が残らないため、確定できません。${trimmed}を残す側に選ぶか、キャンセルして形を直してください。`,
+} as const;
+
 /**
  * Map a U13 rejection message to the user-facing banner. The orchestrator
  * already supplies a Japanese `message`; the UI shows it verbatim and, for an

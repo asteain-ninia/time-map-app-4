@@ -31,10 +31,10 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
   // 窓の外まで引けて戻せなくなるのを防ぐ（4 回目の 1-9）。見出しの一部は窓の中に残す。
   const panelRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
-  // 利用者が見出しを掴むまでは、パネルを丸ごと窓の中に置く（`fitPanelInViewport`）。掴んだ後は、引いた先を
-  // 見出しの一部が残る範囲で縛るだけにする（窓の端へ寄せて置く操作を邪魔しない）。
-  const grabbedRef = useRef(false);
-  const clamp = useCallback((p: Point): Point => {
+  // 利用者がパネルを引くまでは、パネルを丸ごと窓の中に置く（`fitPanelInViewport`）。引いた後は、引いた先を
+  // 見出しの一部が残る範囲で縛るだけにする（窓の端へ寄せて置く操作を邪魔しない）。見出しを押しただけでは
+  // 引いたうちに数えない ―― 数えると、その後に中身が増えたパネルの下端が窓の外へ出る。
+  const clamp = useCallback((p: Point, everMoved: boolean): Point => {
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     const panel = panelRef.current;
     const kept = clampPanelPosition(
@@ -42,7 +42,7 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
       { width: panel?.offsetWidth ?? 0, headerHeight: headerRef.current?.offsetHeight ?? 0 },
       viewport,
     );
-    if (grabbedRef.current) return kept;
+    if (everMoved) return kept;
     return fitPanelInViewport(kept, { width: panel?.offsetWidth ?? 0, height: panel?.offsetHeight ?? 0 }, viewport);
   }, []);
   const drag = useDrag(initialPosition, undefined, clamp);
@@ -51,8 +51,8 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
   // （寄せるだけで広げないので、数回で止まる）。
   const [, setPlaced] = useState(0);
   useLayoutEffect(() => {
-    if (grabbedRef.current) return;
-    const fitted = clamp(drag.position);
+    if (drag.everMoved) return;
+    const fitted = clamp(drag.position, false);
     if (fitted.x !== drag.position.x || fitted.y !== drag.position.y) setPlaced((n) => n + 1);
   });
 
@@ -75,10 +75,7 @@ export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
         ref={headerRef}
         className="draggable-panel__header"
         data-testid={`panel-header-${id}`}
-        onPointerDown={(e) => {
-          grabbedRef.current = true;
-          drag.onPointerDown(e);
-        }}
+        onPointerDown={drag.onPointerDown}
       >
         <span className="draggable-panel__title">{title}</span>
         {onClose !== undefined && (

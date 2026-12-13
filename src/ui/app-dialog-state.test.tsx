@@ -1,0 +1,424 @@
+// 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルを落とす・右の欄の編集）が割り込んだときの
+// 画面の状態。App の配線そのもの（どのダイアログを誰が閉じるか・どの道具を構え直すか）を見るので、App を丸ごと描く。
+
+import { act, cleanup, fireEvent } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { StoreApi } from 'zustand/vanilla';
+
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
+import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
+import { checkConsistency, type DomainProject } from '../domain/persistence/index';
+import { getCalendar } from '../domain/time/calendar';
+import { buildEmptyProject } from './file-ops/save-context';
+import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { KNIFE_TOOL_TEXT } from './knife/strings';
+import { RING_EDIT_STRINGS } from './ring-edit/strings';
+import { featuresAt, leafShapeAt } from './live-lookup';
+import { COMMAND_ID } from './shell/commands';
+import { APP_STRINGS, MENU_ITEM_LABELS } from './shell/strings';
+import { EDIT_MODE } from './state/session';
+import type { SessionStore } from './state/store';
+
+const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
+vi.mock('./state/store', async (importActual) => {
+  const actual = await importActual<typeof import('./state/store')>();
+  return {
+    ...actual,
+    createSessionStore: (options: never) => {
+      const store: unknown = actual.createSessionStore(options);
+      captured.stores.push(store);
+      return store;
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const CAL = getCalendar('gregorian');
+const mount = (project: DomainProject): Promise<AppBench> =>
+  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+
+/**
+ * 隣り合う エー（1200 年に「エー改」へ改名）・ビー、1100〜1400 年だけの ジー、ずっと離れた シー（1500 年まで）、
+ * 下位領域 2 つを束ねる ピー。
+ */
+function quietWorld(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
+  const c = leafTile('c', 60, 0, 10, 10);
+  const g = leafTile('g', 40, 30, 10, 10);
+  const e = leafTile('e', 0, 30, 10, 10, 'p');
+  const f = leafTile('f', 10, 30, 10, 10, 'p', [e]);
+  return {
+    ...buildEmptyProject(),
+    histories: eachInOwnSeries(
+      [
+        history('a', [
+          { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
+          { year: 1200, features: [withName(a.feature, 'エー改')], vertices: a.vertices },
+        ]),
+        history('b', [{ year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
+        history('c', [{ year: 1000, end: 1500, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
+        history('g', [{ year: 1100, end: 1400, features: [withName(g.feature, 'ジー')], vertices: g.vertices }]),
+        history('p', [
+          {
+            year: 1000,
+            features: [
+              withName(aggregate('p', ['e', 'f']), 'ピー'),
+              withName(e.feature, 'イー'),
+              withName(f.feature, 'エフ'),
+            ],
+            vertices: [...e.vertices, ...f.vertices],
+          },
+        ]),
+      ],
+      CAL,
+    ),
+  };
+}
+
+/** ビーは 1200 年に終わり、シーが 1300 年からその跡へ広がる。ビーの土地が 1300 年まで続くと重なる。 */
+function laterOverlapWorld(): DomainProject {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
+  const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
+  const wide = leafTile('c', 12, 0, 18, 10);
+  return {
+    ...buildEmptyProject(),
+    histories: [
+      history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      history('b', [{ year: 1000, end: 1200, features: [b.feature], vertices: b.vertices }]),
+      history('c', [
+        { year: 1000, features: [c.feature], vertices: c.vertices },
+        { year: 1300, features: [wide.feature], vertices: wide.vertices },
+      ]),
+    ],
+  };
+}
+
+async function startEditing(app: AppBench, year: number, selected?: string): Promise<void> {
+  await app.moveTo(year);
+  await app.click('mode-view');
+  if (selected !== undefined) {
+    act(() => app.store.getState().setActiveFeature(fid(selected)));
+    await app.flush();
+  }
+}
+
+/** 競合解決のダイアログで、先頭の側を残して適用する。 */
+async function resolveConflict(app: AppBench): Promise<void> {
+  expect(app.has('conflict-dialog')).toBe(true);
+  act(() => {
+    fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!);
+  });
+  await app.flush();
+  await app.click('conflict-apply');
+  expect(app.has('conflict-dialog')).toBe(false);
+}
+
+describe('確認のダイアログと、別のファイルを開くこと', () => {
+  it('「終わったことにする」のダイアログの上に別のファイルを落としたら、ダイアログも閉じる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250, 'p');
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(true);
+    await app.drop(quietWorld());
+    expect(app.store.getState().mode).toBe(EDIT_MODE.View);
+    expect(app.has('end-here-impact')).toBe(false);
+    expect(app.text('app-focus-owner')).toBe('map');
+  });
+
+  it('全部の年から消すダイアログの上に別のファイルを落としたら、ダイアログも閉じる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250, 'a');
+    await app.key('Delete', { code: 'Delete' });
+    expect(app.has('delete-impact')).toBe(true);
+    await app.drop(quietWorld());
+    expect(app.has('delete-impact')).toBe(false);
+  });
+
+  it('ファイルを読み込んでいる間は「終わったことにする」のダイアログを出さずに断る', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250, 'p');
+    let finish = (): void => {};
+    app.api.next = () =>
+      new Promise((resolve) => {
+        finish = () => resolve(loadedResponse(quietWorld()));
+      });
+    await app.key('o', { ctrlKey: true, code: 'KeyO' });
+    await app.click('end-here');
+    expect(app.has('end-here-impact')).toBe(false);
+    expect(app.text('statusbar-result')).toContain(APP_STRINGS.editRefusedDuringLoad);
+    finish();
+    await app.flush();
+    expect(app.store.getState().documentLoadActive).toBe(false);
+  });
+});
+
+describe('競合解決のダイアログを閉じた後の道具', () => {
+  it('右の欄の存続期間の編集で出たダイアログを解決しても、分割の分断線は残り、捨てるかも聞かない', async () => {
+    const app = await mount(laterOverlapWorld());
+    await startEditing(app, 1150, 'b');
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 14, 11);
+    await app.tap('knife-input-layer', 14, -1);
+    expect(app.text('knife-point-count')).toBe('2');
+    await app.click('anchor-interval-end-anchor-b-0-clear');
+    await resolveConflict(app);
+    expect(app.has('knife-draft-discard-confirm')).toBe(false);
+    expect(app.text('knife-point-count')).toBe('2');
+  });
+
+  it('同じダイアログをやめても、打ったばかりの分断線の点は残る', async () => {
+    const app = await mount(laterOverlapWorld());
+    await startEditing(app, 1150, 'b');
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 14, 11);
+    expect(app.text('knife-point-count')).toBe('1');
+    await app.click('anchor-interval-end-anchor-b-0-clear');
+    await app.click('conflict-cancel');
+    expect(app.text('knife-point-count')).toBe('1');
+  });
+
+  it('印を付けた 2 つの合体を、重なりを解決して確定したら、印も捨てる（直接の確定と同じ）', async () => {
+    const app = await mount(laterOverlapWorld());
+    await startEditing(app, 1150);
+    act(() => app.store.getState().setFeatureMarks([fid('a'), fid('b')]));
+    await app.click('tool-edit.merge');
+    await app.click('merge-confirm');
+    await app.click('merge-options-confirm');
+    await resolveConflict(app);
+    expect([...app.store.getState().ledger.marked]).toEqual([]);
+    expect(app.text('merge-target-count')).toBe('0');
+    expect(app.has('merge-message')).toBe(false);
+  });
+});
+
+describe('プロパティを入れている間の、編集メニューの「元に戻す」', () => {
+  const wait = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+  };
+  const undoFromMenu = async (app: AppBench): Promise<void> => {
+    await app.click('menu-edit');
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) =>
+      e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+    );
+    act(() => {
+      fireEvent.click(item!);
+    });
+    await app.flush();
+  };
+  const saveNew = async (app: AppBench, name: string): Promise<void> => {
+    act(() => {
+      fireEvent.change(document.querySelector('[data-testid="add-name"]')!, { target: { value: name } });
+    });
+    await app.click('add-save');
+    await wait();
+  };
+  /** ビーを経度 `lon` の縦の線で切って、プロパティの入力まで進める。 */
+  const cutAt = async (app: AppBench, lon: number): Promise<void> => {
+    await app.tap('knife-input-layer', lon - 1, 5);
+    await app.tap('knife-input-layer', lon, 11);
+    await app.tap('knife-input-layer', lon, -1);
+    await app.click('knife-confirm-cut');
+    await wait();
+    await app.click('knife-confirm-inheritor');
+    await wait();
+  };
+  const cornersOf = (app: AppBench, id: string): readonly (readonly [number, number])[] => {
+    const { domain, currentTime } = app.store.getState();
+    const ring = leafShapeAt(domain, currentTime, fid(id))![0]![0]!;
+    return ring.map((c) => [c.lon, c.lat] as const);
+  };
+
+  it('分割: 切った面の形が取り消しで変わったら、切った形を捨てて、分断線の局面へ戻す', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.knife');
+    await cutAt(app, 16);
+    await saveNew(app, '東');
+    expect(cornersOf(app, 'b')).toContainEqual([16, 0]);
+    await cutAt(app, 13);
+    expect(app.has('add-save')).toBe(true);
+
+    await undoFromMenu(app);
+    expect(cornersOf(app, 'b')).toContainEqual([20, 0]);
+    expect(app.has('add-save')).toBe(false);
+    expect(app.text('knife-point-count')).toBe('2');
+    expect(app.text('option-bar-next-step')).toBe(KNIFE_TOOL_TEXT.targetShapeChanged);
+
+    // 残した分断線でもう一度確定すると、今の面（東の 16〜20 度も含む）が分かれる。
+    await app.click('knife-confirm-cut');
+    await wait();
+    await app.click('knife-confirm-inheritor');
+    await wait();
+    await saveNew(app, '西');
+    const { domain, currentTime } = app.store.getState();
+    const pieces = featuresAt(domain, currentTime).filter((f) => f.id === fid('b') || f.attributes.name === '西');
+    const lons = pieces.flatMap((f) => cornersOf(app, f.id).map(([lon]) => lon));
+    expect([Math.min(...lons), Math.max(...lons)]).toEqual([10, 20]);
+  });
+
+  it('面の追加: 吸着した頂点の移動を取り消したら、その移動を戻さずに、打った場所へ新しい頂点を作る', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'c');
+    await app.click('tool-edit.vertex');
+    await app.drag([70, 0], [76, -4]);
+    expect(cornersOf(app, 'c')).toContainEqual([76, -4]);
+    await app.click('tool-add.area');
+    await app.tap('add-input-layer', 76, -4);
+    await app.tap('add-input-layer', 70, 10);
+    await app.tap('add-input-layer', 90, 10);
+    await app.click('add-complete');
+    await wait();
+
+    await undoFromMenu(app);
+    expect(cornersOf(app, 'c')).toContainEqual([70, 0]);
+    await saveNew(app, '東');
+    expect(cornersOf(app, 'c')).toContainEqual([70, 0]);
+    expect(app.text('statusbar-result')).toContain(APP_STRINGS.addedWithSharedVertices(1));
+    expect(checkConsistency(app.store.getState().domain, CAL).ok).toBe(true);
+  });
+});
+
+describe('道具が描きかけを持っているときの右クリック', () => {
+  const choose = async (app: AppBench, label: string): Promise<void> => {
+    const item = [...document.querySelectorAll('[data-testid="context-menu-item"]')].find(
+      (e) => e.textContent === label,
+    );
+    act(() => {
+      fireEvent.click(item!);
+    });
+    await app.flush();
+  };
+
+  it('一覧の行: 選択を動かさず、「描きかけを捨てますか」も出さない。［やめる］の後も打鍵が効く', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    act(() => {
+      fireEvent.contextMenu(document.querySelector('[data-testid="ledger-row-a"]')!);
+    });
+    await app.flush();
+    expect(app.has('context-menu')).toBe(true);
+    expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    await choose(app, RING_EDIT_STRINGS.cancel);
+    expect(app.text('app-focus-owner')).toBe('map');
+    expect(app.text('app-active-tool')).toBe('');
+  });
+
+  it('一覧の行の「全部の年から消す」は、道具の対象ではなく、押した行の地物を相手にする', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 13, 11);
+    act(() => {
+      fireEvent.contextMenu(document.querySelector('[data-testid="ledger-row-c"]')!);
+    });
+    await app.flush();
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
+    expect(app.text('delete-impact')).toContain('「シー」を全部の年から消します');
+  });
+});
+
+describe('道具が描きかけを持っているときの、地図の右クリック', () => {
+  it('「この年に終わったことにする」は、道具の対象ではなく、押した地物を終わらせる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1250);
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 13, 11);
+    await app.rightClick('knife-input-layer', 65, 5);
+    const item = [...document.querySelectorAll('[data-testid="context-menu-item"]')].find(
+      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+    );
+    act(() => {
+      fireEvent.click(item!);
+    });
+    await app.flush();
+    const { domain, currentTime } = app.store.getState();
+    const here = featuresAt(domain, currentTime).map((f) => f.id);
+    expect(here).toContain(fid('b'));
+    expect(here).not.toContain(fid('c'));
+  });
+});
+
+describe('対象を選んだまま年を動かした道具', () => {
+  /** 道具の強調（地図に重ねる下書きの層）の数。描き直しは次の 1 コマ。 */
+  const highlights = async (): Promise<number> => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    const hook = (window as unknown as { __E2E__: { getPrimitiveCounts: () => { preview: number } } }).__E2E__;
+    return hook.getPrimitiveCounts().preview;
+  };
+
+  it('所属変更: 対象と行き先の名前・地図の強調・洗い直した対象が、動かした年のものになる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', 5, 5);
+    await app.tap('reparent-input-layer', 45, 35);
+    expect(app.text('option-bar-target')).toContain('エー（末端地物） → 親: ジー');
+    expect(await highlights()).toBe(2);
+
+    await app.moveTo(1250);
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物） → 親: ジー');
+
+    // 1400 年に終わった行き先は、まだ選んでいないのと同じに扱う。
+    await app.moveTo(1450);
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物） → 親: ?');
+    expect(await highlights()).toBe(1);
+    await app.click('reparent-confirm');
+    expect(app.has('reparent-options-ineligible')).toBe(false);
+  });
+
+  it('所属変更: 対象が存在しない年へ動かしたら、強調も洗い直した対象も 0 件になる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', 5, 35);
+    await app.moveTo(900);
+    expect(await highlights()).toBe(0);
+    await app.click('reparent-confirm');
+    expect(app.text('reparent-options-title')).toContain('0 件');
+  });
+
+  it.each([
+    ['edit.knife', 'knife-input-layer'],
+    ['edit.drill', 'drill-input-layer'],
+    ['edit.ring', 'ring-edit-input-layer'],
+  ])('%s: 対象の名前が、動かした年のものになる', async (tool, layer) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click(`tool-${tool}`);
+    await app.tap(layer, 5, 5);
+    expect(app.text('option-bar-target')).toContain('エー（末端地物）');
+    await app.moveTo(1250);
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物）');
+  });
+
+  it('合体: 対象の名前と地図の強調が、動かした年のものになる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.merge');
+    await app.tap('merge-input-layer', 5, 5);
+    await app.tap('merge-input-layer', 65, 5);
+    expect(await highlights()).toBe(2);
+    await app.moveTo(1600);
+    expect(app.text('option-bar-target')).toContain('エー改（末端地物） ほか 1 件');
+    expect(await highlights()).toBe(1);
+  });
+});

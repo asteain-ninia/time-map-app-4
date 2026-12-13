@@ -198,6 +198,13 @@ export function useDraftSwitchGuard<S>(
       return;
     }
     if (armed === prev) return;
+    if (pendingRef.current !== null && !draftRef.current.has && !asksRef.current) {
+      // 板が出ているあいだに、道具が自分で下書きを捨てて降りた（［やめる］）。答える相手はもう無いので板も閉じる。
+      // 閉じないと、下の枝が道具を戻し続け、描かれない板が鍵盤を持ったままになる。
+      intentRef.current = null;
+      pendingRef.current = null;
+      setPending(null);
+    }
     if (prev && !armed && (pendingRef.current !== null || draftRef.current.has)) {
       // **切替先を構えないまま聞く。** 戻したあとは `armed` がまた真になるので、
       // 次のコミットでこの effect は `armed === prev` で素通りする（基準は進めない）。

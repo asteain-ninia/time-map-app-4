@@ -17,7 +17,7 @@
 // (オーバーレイ・分断線ドラフト・固定円・選択中継承先・プレビュー) never leaks (受け入れ
 // 基準 8 / 教訓 5.2).
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 import type { BasicAttributes, ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
@@ -32,12 +32,13 @@ import { FEATURE_KIND } from '../../domain/feature';
 import type { GeoParams } from '../../domain/geo/geo-params';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
-import type { Vertex, VertexStore } from '../../domain/vertex';
+import { getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   KNIFE_PHASE,
   SPLIT_CHECK_STATUS,
   assembleSplitProposal,
+  backToDrawing,
   cancelKnife,
   checkSplittable,
   clickInsideCircle as clickInsideCircleTx,
@@ -193,6 +194,12 @@ export interface UseKnifeToolActions {
    * DrawingCut 以外では何もしない（冪等）。
    */
   discardCutLine(): void;
+  /**
+   * 記録が変わったら呼ぶ。切った後（継承先を選ぶ・プロパティを入れる局面）に対象の形が変わっていたら、切った形を
+   * 捨てて、分断線を残したまま引き直しの局面へ戻し、理由を言う。切った形は切った時の面から作ってあるので、そのまま
+   * 確定すると今の面の一部が消える（編集メニューの「元に戻す」は、プロパティを入れている間も押せる）。
+   */
+  recheckCut(): void;
   /** 年の移動の［捨てる］。どの局面からでも、対象を掴んだまま空の分断線へ戻す（B112）。 */
   discardForTimeMove(): void;
   /**
@@ -212,6 +219,21 @@ export interface UseKnifeToolActions {
 }
 
 export type UseKnifeTool = UseKnifeToolState & UseKnifeToolActions;
+
+/** 面の形（輪ごとの頂点の並びと座標）を 1 つの文字にしたもの。同じ形かを比べるためだけに使う。 */
+function shapeKeyOf(feature: Feature, store: VertexStore): string {
+  if (feature.kind !== FEATURE_KIND.Leaf) return '';
+  return feature.shape.rings
+    .map((ring) =>
+      ring.vertexIds
+        .map((id) => {
+          const at = getVertex(store, id)?.coordinate;
+          return `${id}@${String(at?.lon)},${String(at?.lat)}`;
+        })
+        .join(' '),
+    )
+    .join('|');
+}
 
 // --- The hook ---------------------------------------------------------------
 
@@ -234,6 +256,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const [message, setMessage] = useState<string | null>(null);
   const [conflictPaused, setConflictPaused] = useState(false);
   const [rejected, setRejected] = useState(false);
+  /** 切った時の対象の形（{@link shapeKeyOf}）。{@link UseKnifeToolActions.recheckCut} が今の形と比べる。 */
+  const cutShapeKeyRef = useRef<string | null>(null);
 
   // The SINGLE reset契約 every exit path funnels through (教訓 5.2). Drops the
   // session, the message and any U13 outcome flag together.
@@ -324,9 +348,25 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
         return s;
       }
       setMessage(null);
+      cutShapeKeyRef.current = shapeKeyOf(feature, store);
       return confirmCut(s, result, largestPieceIndex(result, resolveGeoParams()));
     });
   }, [resolveFeature, resolveStore, resolveGeoParams]);
+
+  const recheckCut = useCallback(() => {
+    if (
+      state.phase !== KNIFE_PHASE.ChoosingInheritor &&
+      state.phase !== KNIFE_PHASE.EnteringProperties
+    ) {
+      return;
+    }
+    const feature = resolveFeature(state.targetId);
+    // 居なくなった対象は {@link dropTarget} が手放す。
+    if (feature === undefined || shapeKeyOf(feature, resolveStore()) === cutShapeKeyRef.current) return;
+    setState(backToDrawing);
+    setRejected(false);
+    setMessage(KNIFE_TOOL_TEXT.targetShapeChanged);
+  }, [state, resolveFeature, resolveStore]);
 
   const selectInheritor = useCallback((index: number) => {
     setState((s) => selectInheritorTx(s, index));
@@ -531,6 +571,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     confirmInheritor,
     save,
     dropTarget,
+    recheckCut,
     discardCutLine,
     discardForTimeMove,
     releaseTarget,

@@ -25,6 +25,9 @@ export {
   type CommittedResult,
   type ConflictsPendingResult,
   type RejectedResult,
+  UNTRIMMABLE_CONFLICT_KIND,
+  type UntrimmableConflict,
+  untrimmableConflictOf,
   type ProcessResult,
   // ports
   type TimeCheckResult,

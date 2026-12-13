@@ -32,6 +32,7 @@ import {
   clearPreview,
   confirmShape,
   isNestingInside,
+  placedVertex,
   placeVertex,
   resetSession,
   resolveSnap,
@@ -147,6 +148,11 @@ export interface UseAddToolOptions<S> {
    * 上の判定ができないので、**名前を `terminalAt` に変えて相手を返す形にした**。
    */
   readonly terminalAt?: ((coordinate: WorldCoordinate) => AddTerminalHit | null) | undefined;
+  /**
+   * 既存の頂点の、いまの記録での座標（無ければ null）。打った後に記録が変わって（編集メニューの「元に戻す」など）、
+   * 吸着先の頂点が消えた・動いたかを、保存のときに確かめる。渡さなければ確かめない。
+   */
+  readonly vertexBodyOf?: ((vertexId: VertexId) => WorldCoordinate | null) | undefined;
 }
 
 /** FR-29 の当たり: どの末端地物の内側／境界の上か（`name` は引けなければ null ―― U-1）。 */
@@ -194,6 +200,26 @@ export interface AddProximityCandidate extends ProximityCandidate {
    *    形は正しく復元される（技術方針 §6.1 / §6.8）。
    */
   readonly bodyCoordinate: WorldCoordinate;
+}
+
+/**
+ * 打った後に消えた・動いた頂点との共有を外す（その頂点は、打った場所に新しく作る）。外さずに保存すると、吸着した
+ * 時の座標で隣の頂点を動かし直す ―― 取り消したはずの移動が戻り、同じ頂点の座標が年ごとに食い違う。
+ */
+function withLiveShares(
+  draft: ShapeDraft,
+  vertexBodyOf: (vertexId: VertexId) => WorldCoordinate | null,
+): ShapeDraft {
+  return {
+    ...draft,
+    vertices: draft.vertices.map((v) => {
+      if (v.sharedVertexId == null) return v;
+      const placedOn = v.sharedVertexCoordinate ?? v.coordinate;
+      const body = vertexBodyOf(v.sharedVertexId);
+      if (body !== null && body.lon === placedOn.lon && body.lat === placedOn.lat) return v;
+      return placedVertex(v.coordinate, null, null, v.insideTerminalId, null, v.boundaryTerminalId);
+    }),
+  };
 }
 
 // --- Hook state surface -----------------------------------------------------
@@ -270,6 +296,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     onConflicts,
     resolveProximity,
     terminalAt,
+    vertexBodyOf,
   } = options;
 
   const [session, setSession] = useState<AddSession | null>(null);
@@ -545,7 +572,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       // ある）。含んでいることは上位領域である条件ではないので、ここで断ると正しい手順を
       // 塞ぐ。含む面が 1 つに決まるときに既定にする（`AddToolController`）だけにとどめた。
       const proposal = assembleAddProposal({
-        draft: confirmedDraft,
+        draft: vertexBodyOf === undefined ? confirmedDraft : withLiveShares(confirmedDraft, vertexBodyOf),
         properties,
         parent: current.parent,
         currentTime,
@@ -586,6 +613,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       currentTime,
       ids,
       nextRingId,
+      vertexBodyOf,
       startProcess,
       onCommitted,
       onConflicts,

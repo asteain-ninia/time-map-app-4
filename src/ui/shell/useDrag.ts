@@ -21,6 +21,8 @@ export interface UseDragResult {
   readonly position: Point;
   /** True while a drag is in progress. */
   readonly dragging: boolean;
+  /** 利用者が一度でも引いたか。押しただけ（閾値未満の動き）は引いたうちに数えない（`DragState.moved`）。 */
+  readonly everMoved: boolean;
   /** Attach to the drag handle's onPointerDown. */
   readonly onPointerDown: (e: { clientX: number; clientY: number }) => void;
 }
@@ -36,8 +38,9 @@ export function useDrag(
   /**
    * 位置を窓の中などに収める関数（4 回目の 1-9）。引いている間も、離したあとも、窓の大きさが
    * 変わったときも、この関数を通した位置を使う（掴んだまま戻すと元の動きに付いてくる）。
+   * `everMoved` は、利用者が一度でも引いたか（{@link UseDragResult.everMoved}）。
    */
-  clamp?: (position: Point) => Point,
+  clamp?: (position: Point, everMoved: boolean) => Point,
 ): UseDragResult {
   const [state, setState] = useState<DragState>(IDLE_DRAG);
   // Keep the latest dragging state in a ref so the window release handler reads
@@ -45,10 +48,10 @@ export function useDrag(
   const stateRef = useRef<DragState>(IDLE_DRAG);
   stateRef.current = state;
   const positionRef = useRef<Point>(initial);
-  const clampRef = useRef(clamp);
-  clampRef.current = clamp;
+  const everMovedRef = useRef(false);
   if (state.status === 'dragging') {
-    positionRef.current = clamp !== undefined ? clamp(state.position) : state.position;
+    if (state.moved) everMovedRef.current = true;
+    positionRef.current = clamp !== undefined ? clamp(state.position, everMovedRef.current) : state.position;
   }
   // 窓の大きさが変わったら、窓の中へ戻す。
   const [, setResizeTick] = useState(0);
@@ -59,7 +62,7 @@ export function useDrag(
     return () => window.removeEventListener('resize', onResize);
   }, [clamp !== undefined]);
   if (clamp !== undefined && state.status !== 'dragging') {
-    positionRef.current = clamp(positionRef.current);
+    positionRef.current = clamp(positionRef.current, everMovedRef.current);
   }
 
   const onPointerDown = useCallback(
@@ -99,6 +102,7 @@ export function useDrag(
   return {
     position: positionRef.current,
     dragging: state.status === 'dragging',
+    everMoved: everMovedRef.current,
     onPointerDown,
   };
 }

@@ -14,7 +14,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { AnchorEntry, AnchorSeries } from '../../domain/anchor-series';
+import { createSeriesResolver, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import { existenceIntervals, type ExistenceIndex } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -33,7 +33,7 @@ import {
   type AnchorLaneAggregate,
   type AnchorLaneSource,
 } from '../time/anchor-lane';
-import { resolveGoverningSeries } from '../time/governing-series';
+import { resolveGoverningSeries, snapshotSizeOf } from '../time/governing-series';
 import type { AnchorSnapshotSize } from '../property/edit-plan';
 import type { TimeBarView } from '../time/timebar';
 
@@ -57,11 +57,11 @@ export interface AnchorLaneBinding {
    */
   readonly existenceIndex: ExistenceIndex | null;
   /**
-   * 錨 1 本ぶんの概算の大きさ（保存ファイルが何 KB 増えるかの材料）。**素性欄と同じ値**
-   * （2026-09-07 の手直し）―― 旧版はレールだけこれを渡していなかったので、同じ純粋関数
-   * から出た文が画面の 2 か所で違っていた（素性欄「約 306 KB 増えます」／レール「増えます」）。
+   * `at` の年に効いている歴史の錨 1 本の規模（保存ファイルが何 KB 増えるかの材料）。右の欄と同じ値。
+   * 値ではなく引く口で渡す ―― 素材は年を動かしても作り直さないので、値で持つと選んだ年の規模のまま残る
+   * （B315）。
    */
-  readonly snapshotSize: AnchorSnapshotSize | null;
+  readonly snapshotSizeAt: (at: TimePoint) => AnchorSnapshotSize | null;
   /** 選んでいる地物の id（無ければ null）。 */
   readonly featureId: FeatureId | null;
   /** 錨が 1 本だけで、しかも時間軸の左端にあるか（設計書 §H.4 の空状態）。 */
@@ -75,6 +75,8 @@ export interface AnchorLaneBinding {
   /** レーンの高さ（px）を控える（観測の `laneHeightPx`）。 */
   readonly recordLaneHeight: (px: number) => void;
 }
+
+const NO_SNAPSHOT_SIZE = (): AnchorSnapshotSize | null => null;
 
 export function useAnchorLane<S>(
   store: StoreApi<SessionStore<S>>,
@@ -108,7 +110,8 @@ export function useAnchorLane<S>(
    *
    * `resolveGoverningSeries` は錨の規模を言うために時刻を取るが、**依存には入れない** ―― ここで読むのは
    * 「選択が変わった瞬間の現在時刻」であり、それが §F.2 規則 1 の但し書き「引くのは選択が変わったときだけ」の
-   * 意味である。系列は自分の系列なので、年を動かしても変わらない（B60）。
+   * 意味である。ここで使うのは系列だけで、自分の系列なので年を動かしても変わらない（B60）。年で変わる規模は、
+   * 引く口（`snapshotSizeAt`）で渡す。
    */
   const resolved = useMemo(() => {
     void generation;
@@ -120,7 +123,7 @@ export function useAnchorLane<S>(
         names: [] as readonly string[],
         governingSeries: null as AnchorSeries | null,
         existenceIndex: null as ExistenceIndex | null,
-        snapshotSize: null as AnchorSnapshotSize | null,
+        snapshotSizeAt: NO_SNAPSHOT_SIZE,
       };
     }
     const started = performance.now();
@@ -136,7 +139,7 @@ export function useAnchorLane<S>(
         names: [] as readonly string[],
         governingSeries: null as AnchorSeries | null,
         existenceIndex,
-        snapshotSize: null as AnchorSnapshotSize | null,
+        snapshotSizeAt: NO_SNAPSHOT_SIZE,
       };
     }
     const entries = governing.series.entries;
@@ -150,6 +153,8 @@ export function useAnchorLane<S>(
       existenceIntervals(existenceIndex, activeFeature),
       calendar,
     );
+    // 始まりの正規化は素材と同じく 1 度だけ。年ごとに引くときは比べるだけにする。
+    const resolve = createSeriesResolver(governing.series, calendar);
     costs.current.sourceCount += 1;
     costs.current.lastSourceMs = performance.now() - started;
     return {
@@ -158,7 +163,7 @@ export function useAnchorLane<S>(
       names,
       governingSeries: governing.series,
       existenceIndex,
-      snapshotSize: governing.effectiveSize,
+      snapshotSizeAt: (at: TimePoint) => snapshotSizeOf(resolve(normalize(at, calendar))),
     };
   }, [generation, activeFeature, calendar, store, getRoot]);
 
@@ -226,7 +231,7 @@ export function useAnchorLane<S>(
     names: resolved.names,
     governingSeries: resolved.governingSeries,
     existenceIndex: resolved.existenceIndex,
-    snapshotSize: resolved.snapshotSize,
+    snapshotSizeAt: resolved.snapshotSizeAt,
     featureId: activeFeature,
     onlyOrigin,
     stats,

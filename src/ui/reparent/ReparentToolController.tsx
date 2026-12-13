@@ -54,6 +54,7 @@ import type { OptionBarStore } from '../shell/option-bar';
 import { useOptionBarEpoch, useToolBarChrome } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
+import { useLiveRevision } from '../shell/useLiveRevision';
 import { TOOL_ID } from '../shell/tools';
 import { editableTargetFromEvent, isEditableTarget } from '../shell/focus-guard';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
@@ -250,6 +251,8 @@ export function ReparentToolController<S>(
 
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
+  // 掴んだ対象・行き先の名前・地図の強調・洗い直しを、年と記録が動くたびに取り直す。
+  const liveRevision = useLiveRevision(store);
 
   // W3-AB — CANCEL = leave the tool (Escape / キャンセル). Reparent was one of the two tools
   // W3-B's「cancel → 同一ボタン再アーム」対称化 never reached: its cancel only reset the
@@ -279,6 +282,7 @@ export function ReparentToolController<S>(
     resolveRecordedFeatures,
     resolveReservedIds,
     anchorTime,
+    liveRevision,
     startProcess,
     onCommitted,
     onCancelled: releaseToolOnCancel,
@@ -543,8 +547,10 @@ export function ReparentToolController<S>(
   // destination — without it the prior 「描画されていないものが選ばれる」regression would
   // return. The target and new parent draw in DISTINCT tool-specific colours so the two
   // roles read apart. An idle / empty selection builds `[]` so the highlight vanishes on
-  // every reset path (教訓 5.2 / 5.18). targetId/newParentId are the reactive drivers;
-  // anchorTime/domain are read at call time inside resolveLeafShape (教訓 5.6).
+  // every reset path (教訓 5.2 / 5.18). targetIds/newParentId + liveRevision are the reactive
+  // drivers; anchorTime/domain are read at call time inside resolveLeafShape (教訓 5.6).
+  // 対象を持っていない間は年が動いても描き直さない（描く先はほかの道具と 1 つを共有しているので、空で上書きしてしまう）。
+  const highlightRevision = reparent.targetIds.length === 0 ? null : liveRevision;
   useEffect(() => {
     // **対象は全件を塗る**（反証 2-2）。旧版は先頭 1 件だけだったので、3 件をまとめて
     // 動かしているのに地図では 1 件しか色が付かなかった。
@@ -557,7 +563,7 @@ export function ReparentToolController<S>(
         ? resolveLeafShape(reparent.newParentId)
         : undefined;
     drawSink.drawHighlight(buildReparentHighlight({ targetShapes, newParentShape }));
-  }, [reparent.targetIds, reparent.newParentId, resolveLeafShape, drawSink]);
+  }, [reparent.targetIds, reparent.newParentId, resolveLeafShape, drawSink, highlightRevision]);
 
   // --- オプションバーの対象欄（設計書 §C.4）------------------------------------
   //
@@ -627,7 +633,15 @@ export function ReparentToolController<S>(
         ? REPARENT_STRINGS.parentUnset
         : (describeFeatureById(features, reparent.newParentId) ?? REPARENT_STRINGS.parentUnset);
     return REPARENT_STRINGS.targetWithParent(target, parent);
-  }, [reparent.targetId, reparent.targetIds, reparent.newParentId, optionsOpen, resolveFeatures, reparentAbsentText]);
+  }, [
+    reparent.targetId,
+    reparent.targetIds,
+    reparent.newParentId,
+    optionsOpen,
+    resolveFeatures,
+    reparentAbsentText,
+    liveRevision,
+  ]);
   // 器が持ち直されたら押し直すために、代を React の値として読む（手直し 3 回目）。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   // **書いた人の印**（手直し 3 回目）。空へ戻すのは自分が最後に書いたときだけ。

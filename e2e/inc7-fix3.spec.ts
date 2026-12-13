@@ -56,7 +56,7 @@ async function selectRow(page: Page, name: string, featureId: string): Promise<v
 async function selectByName(page: Page, name: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('unified-list-filter').fill(name);
-  const row = page.locator('[data-testid^="feature-list-item-"]').first();
+  const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: name }).first();
   await expect(row).toBeVisible();
   await row.click();
   await expect(page.getByTestId('app-active-feature')).not.toHaveText('');

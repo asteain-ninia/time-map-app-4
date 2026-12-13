@@ -150,6 +150,14 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
         await page.getByTestId('rail-overflow-button').click();
         const panel = page.getByTestId('rail-overflow-panel');
         await expect(panel).toBeVisible();
+        // 開いた画面からも窓からも、まとまりがはみ出さない（B341）。0.5px は小数の丸めのぶん。
+        const panelRight = await panel.evaluate((el) => el.getBoundingClientRect().right);
+        expect(panelRight).toBeLessThanOrEqual(width + 0.5);
+        for (const right of await panel
+          .locator('.rail__group')
+          .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right))) {
+          expect(right, `窓幅 ${String(width)}px で「≫」の中のまとまりが右へはみ出す`).toBeLessThanOrEqual(panelRight + 0.5);
+        }
         for (const [id, testId] of [
           ['step100', 'rail-step-100'],
           ['step10', 'rail-step-10'],

@@ -190,6 +190,10 @@ export const LEDGER_STRINGS = {
   emptyFeatures: '地物がありません。地図に地物を追加すると一覧に表示されます。',
   emptyAnchors: '歴史の錨がありません。地物の履歴がここに表示されます。',
   noMatch: '絞り込み条件に一致する項目がありません。',
+  /** 絞り込みに当たらないが、選んでいるので残している行（B162）。行の印・その説明・一覧の上の知らせ。 */
+  outsideFilterMark: '外',
+  outsideFilterTitle: '絞り込みには当たりませんが、選んでいるので出しています。',
+  outsideFilterNote: '選んでいる地物は絞り込みに当たりませんが、行を残しています。',
   /** 母集団の切替（U-18 の裁定どおり 2 つのまま。§N-14 の (A)）。 */
   modeAria: '一覧の見方',
   modeCurrentLabel: '現在時刻',
@@ -198,7 +202,7 @@ export const LEDGER_STRINGS = {
   treeLabel: '木',
   flatLabel: '平',
   treeTitle: '階層をたどって並べます。',
-  flatTitle: '絞り込んだ結果を平らに並べます。',
+  flatTitle: '絞り込んだ結果を、階層の順のまま平らに並べます。',
   /** 行の部品。 */
   expandLabel: (name: string): string => `${name} の下位領域を開く`,
   collapseLabel: (name: string): string => `${name} の下位領域を閉じる`,

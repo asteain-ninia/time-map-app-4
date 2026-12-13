@@ -279,3 +279,23 @@ describe('SurveyControls — 読取パネル (FR-14 距離 / FR-16 度分秒+十
     unmount();
   });
 });
+
+describe('SurveyMeasurementPanel — 地図の北の端より上・南の端より下を押したとき（B342）', () => {
+  it('［座標］は 90 度を超える緯度を出さず、寄せた先の極の座標を言う。下書きの先も同じ', () => {
+    const { store, unmount } = mountControls();
+    act(() => {
+      store.getState().surveyEnable();
+      store.getState().surveyClickPoint({ lon: 10, lat: 93.5 });
+      store.getState().surveyUpdateHover({ lon: 20, lat: -90.175 });
+    });
+    const readout = (): string => screen.getByTestId('survey-readout').textContent ?? '';
+    const north = formatCoordinate({ lon: 10, lat: 90 });
+    const south = formatCoordinate({ lon: 20, lat: -90 });
+    expect(readout()).toContain(north.latDms);
+    expect(readout()).toContain(south.latDms);
+    act(() => store.getState().surveyClickPoint({ lon: 20, lat: -90.175 }));
+    expect(readout()).toContain(south.latDms);
+    expect(readout()).not.toContain(formatCoordinate({ lon: 20, lat: -90.175 }).latDms);
+    unmount();
+  });
+});
