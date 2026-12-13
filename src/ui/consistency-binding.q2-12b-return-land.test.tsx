@@ -742,3 +742,42 @@ describe('国を 1 枚の面に戻す年の形を、その年の隣の頂点に�
     expect(complaints(later)).toEqual([]);
   });
 });
+
+describe('書き換えた地物の一覧', () => {
+  /** 存続期間の編集のコマンドを、確定・取り消し・やり直しの順に当て、それぞれの結果が言う一覧を返す。 */
+  function reportedBy(root: DomainRoot, intent: AnchorIntervalEditIntent) {
+    const started = createLiveIntervalBinding(access(root)).start(intent);
+    if (!started.ok || started.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しなかった');
+    const { command, state } = started.result;
+    const done = command.execute(root);
+    const undone = command.undo(done.state);
+    const redone = command.redo(undone.state);
+    expect([projectsEqual(done.state, state), projectsEqual(undone.state, root), projectsEqual(redone.state, state)]).toEqual([true, true, true]);
+    const names = (ids: ReadonlySet<unknown>) => [...ids].map(String).sort();
+    return [done, undone, redone].map(({ result }) => ({
+      touched: names(result.touched),
+      created: names(result.created),
+      deleted: names(result.deleted),
+    }));
+  }
+
+  it('土地を返した国と直轄領も、確定・取り消し・やり直しの 3 回とも入る', () => {
+    const drawn = addPoly(country(), 'C', square(10, 10, 10), 1200, 'P');
+    const dd = String(directDomainOf(drawn, 'P', 1200));
+    const said = { touched: ['C', 'P', dd].sort(), created: [], deleted: [] };
+    expect(reportedBy(drawn, buildChangeStartIntent(fid('C'), anchorIdOf(drawn, 'C', 1200), Y(1300)))).toEqual([said, said, said]);
+  });
+
+  it('作り替えた国と、延びた直轄領も入る', () => {
+    const drawn = addPoly(country(), 'C', square(10, 10, 10), 1200, 'P');
+    const dd = String(directDomainOf(drawn, 'P', 1200));
+    const said = { touched: ['C', 'P', dd].sort(), created: [], deleted: [] };
+    expect(reportedBy(drawn, buildChangeStartIntent(fid('C'), anchorIdOf(drawn, 'C', 1200), Y(1100)))).toEqual([said, said, said]);
+  });
+
+  it('土地の変わらない編集では、編集した地物だけを言う', () => {
+    const drawn = addPoly(country(), 'C', square(10, 10, 10), 1200, 'P');
+    const intent: AnchorIntervalEditIntent = { featureId: fid('C'), anchorId: anchorIdOf(drawn, 'C', 1200), op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: Y(1300) };
+    expect(reportedBy(drawn, intent).map((r) => r.touched)).toEqual([['C'], ['C'], ['C']]);
+  });
+});
