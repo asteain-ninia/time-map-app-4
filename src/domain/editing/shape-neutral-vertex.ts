@@ -20,6 +20,8 @@ import { resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series
 import type { WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
+  pruneVertexStore,
+  referencedVertexIds,
   withLeafShape,
   withLineVertexIds,
   type Feature,
@@ -49,6 +51,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { breaksRingHierarchy } from './edge-insert-guards';
 
 // --- 輪への並べ方（分割の切り口・辺に足した頂点・この部品が共有する） ---------------------------------
 
@@ -633,4 +636,130 @@ function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, 
   if (entry === undefined || compare(entry.start, at, calendar) > 0) return false;
   const end = entryEffectiveEnd(entries, e, calendar);
   return end === null || compare(at, end, calendar) < 0;
+}
+
+/**
+ * 一直線の頂点を、落とせる錨からまとめて落とす（計画 §2.2）。`takes` の対象外の地物も、その頂点を引くなら
+ * 錨を残す側に数える。点・線、角、後の年に動いた頂点を持つ錨と、効く年が重なる錨はそのまま残す。
+ */
+export function dropCollinearVertex(
+  histories: readonly FeatureHistory[],
+  id: VertexId,
+  at: TimePoint,
+  calendar: Calendar,
+  takes: (feature: Feature) => boolean = () => true,
+): readonly FeatureHistory[] {
+  const current = histories.flatMap(({ series }) => {
+    const resolved = resolveAt(series, at, calendar);
+    return resolved.kind === 'present' ? [resolved.entry.anchor.snapshot.vertices] : [];
+  }).map((store) => getVertex(store, id)).find((body) => body !== undefined);
+  if (current === undefined) return histories;
+
+  const holders = new WeakMap<AnchorSnapshot, readonly Feature[]>();
+  const following = new WeakSet<AnchorSnapshot>();
+  for (const { series: { entries } } of histories) {
+    entries.forEach((entry, i) => {
+      const snap = entry.anchor.snapshot;
+      if (!snap.vertices.byId.has(id)) return;
+      if (!holders.has(snap)) holders.set(snap, snap.features.filter((f) => referencedVertexIds(f).includes(id)));
+      const end = entryEffectiveEnd(entries, i, calendar);
+      if (end === null || compare(at, end, calendar) < 0) following.add(snap);
+    });
+  }
+
+  const rewrites = new WeakMap<AnchorSnapshot, AnchorSnapshot>();
+  const accepted = closeOverTime(
+    histories,
+    (snap) => (holders.get(snap)?.length ?? 0) > 0,
+    (snap) => {
+      const body = getVertex(snap.vertices, id)!;
+      if (following.has(snap) && !quantizedEqual(body.coordinate, current.coordinate)) return false;
+      const features = snap.features.map((f) => {
+        if (!holders.get(snap)!.includes(f)) return f;
+        if (f.kind !== FEATURE_KIND.Leaf || !takes(f)) return undefined;
+        const rings = f.shape.rings.map((r) => ringWithoutCollinearVertex(r, body, snap.vertices));
+        if (!rings.every((r) => r !== undefined)) return undefined;
+        return withLeafShape(f, createShape(rings));
+      });
+      if (!features.every((f) => f !== undefined)) return false;
+      rewrites.set(snap, createAnchorSnapshot(features, pruneVertexStore(snap.vertices, features)));
+      return true;
+    },
+    calendar,
+  );
+
+  if (!accepted.some((entries) => entries.some(Boolean))) return histories;
+  const next = histories.map((history, h) => {
+    if (!accepted[h]!.some(Boolean)) return history;
+    const entries = history.series.entries.map((entry, e) => accepted[h]![e]
+      ? withEntrySnapshot(entry, rewrites.get(entry.anchor.snapshot)!)
+      : entry);
+    return { ...history, series: { entries } };
+  });
+  return breaksCollinearRewrite(histories, next, calendar) ? histories : next;
+}
+
+function ringWithoutCollinearVertex(ring: Ring, vertex: Vertex, store: VertexStore): Ring | undefined {
+  const ids = ring.vertexIds;
+  const i = ids.indexOf(vertex.id);
+  if (i < 0) return ring;
+  if (ids.length <= 3 || ids.lastIndexOf(vertex.id) !== i) return undefined;
+  const prev = getVertex(store, ids[(i - 1 + ids.length) % ids.length]!);
+  const next = getVertex(store, ids[(i + 1) % ids.length]!);
+  if (prev === undefined || next === undefined || !liesMidEdge(vertex.coordinate, prev.coordinate, next.coordinate)) return undefined;
+  const kept = ids.filter((id) => id !== vertex.id);
+  return ring.kind === RING_KIND.Territory ? withTerritoryRingVertexIds(ring, kept) : withHoleRingVertexIds(ring, kept);
+}
+
+/** 錨の始まりと終わりを保つ書き換えが、効く年に新しく輪・重なり・境の検査に違反するか。 */
+export function breaksCollinearRewrite(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  calendar: Calendar,
+): boolean {
+  if (before === after) return false;
+  if (breaksRingHierarchy(before, after, calendar)) return true;
+  const spans: { start: TimePoint; end: TimePoint | null }[] = [];
+  const region = new BoxBuilder();
+  const changed = new Set<FeatureId>();
+  after.forEach((history, h) => {
+    if (history === before[h]) return;
+    const entries = history.series.entries;
+    entries.forEach((entry, e) => {
+      const old = before[h]!.series.entries[e]!;
+      if (entry === old) return;
+      spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar) });
+      const was = new Set(old.anchor.snapshot.features);
+      for (const f of entry.anchor.snapshot.features) if (!was.has(f)) changed.add(f.id);
+      for (const snap of [old.anchor.snapshot, entry.anchor.snapshot]) {
+        for (const v of snap.vertices.byId.values()) region.add(v.coordinate);
+      }
+    });
+  });
+  if (spans.length === 0) return false;
+
+  const box = region.box();
+  // 継ぎ目の左右にある、経度の表記だけが 360 度違う地物も検査する。
+  const near = (box !== undefined && (box.minLon <= -180 + NEAR_MARGIN || box.maxLon >= 180 - NEAR_MARGIN))
+    ? undefined : box;
+  const indices = before.flatMap((h, i) => nearRegion(h, near) || nearRegion(after[i]!, near) ? [i] : []);
+  const nearBefore = indices.map((i) => before[i]!);
+  const nearAfter = indices.map((i) => after[i]!);
+  const times = distinctAnchorTimes(nearAfter, calendar).filter((t) => spans.some(({ start, end }) =>
+    compare(start, t, calendar) <= 0 && (end === null || compare(t, end, calendar) < 0),
+  ));
+  const cache = createTerminalShapeCache();
+  const pairsAt = (histories: readonly FeatureHistory[], t: TimePoint) => {
+    const slice = existingSliceAt(histories, t, calendar);
+    const terminals = extractTerminalShapes(buildForest(slice.features), sliceVertexStore(slice), cache);
+    return detectTerminalOverlaps(terminals, { onlyInvolving: changed }).map((p) => JSON.stringify([p.a, p.b].sort()));
+  };
+  const seamsAt = (histories: readonly FeatureHistory[], t: TimePoint) =>
+    detectUnsharedSeams(histories, [t], calendar).map((row) => JSON.stringify([row.detail, ...row.featureIds]));
+  return times.some((t) => {
+    const oldPairs = new Set(pairsAt(nearBefore, t));
+    if (pairsAt(nearAfter, t).some((pair) => !oldPairs.has(pair))) return true;
+    const oldSeams = new Set(seamsAt(nearBefore, t));
+    return seamsAt(nearAfter, t).some((row) => !oldSeams.has(row));
+  });
 }

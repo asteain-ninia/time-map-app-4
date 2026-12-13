@@ -1226,7 +1226,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     expect(loadIssues(s)).toEqual([]);
   });
 
-  it('C1 が 1500 年で終わる（板の削りは 1500 年で止まる）: 1500 年からは元の形の C2 が (10,5)・(10,15) を引くので、直轄領もその年から引く', () => {
+  it('C1 が 1500 年で終わる: 直轄領の錨を割らず、(10,5)・(10,15) を 1000 年は C1、1500 年からは C2 と共有する', () => {
     const root0 = project([history('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
     const drawn = add(root0, face('C1', C1_BOX, 1000, P), 1000).state;
     const c1 = drawn.histories.find((h) => h.featureId === C1)!;
@@ -1249,7 +1249,8 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     const s = result.state;
     const dd = [...directDomainIds(s)][0]!;
     for (const [lon, lat] of [[10, 5], [10, 15]] as const) {
-      expect(idAtCoord(s, dd, 1000, lon, lat)).toBeUndefined();
+      expect(idAtCoord(s, dd, 1000, lon, lat)).toBeDefined();
+      expect(idAtCoord(s, dd, 1000, lon, lat)).toBe(idAtCoord(s, C1, 1000, lon, lat));
       expect(idAtCoord(s, dd, 1600, lon, lat)).toBe(idAtCoord(s, C2, 1600, lon, lat));
     }
     // 1500 年からの 1 行は別の形: 終わった C1 の元の角 (15,5)・(15,15) が直轄領に残り、元の形の C2 の辺の途中に乗る。

@@ -44,6 +44,7 @@ import {
 } from '../domain/persistence/index';
 import { detectTerminalOverlaps } from '../domain/spatial/overlap';
 import { extractTerminalShapes } from '../domain/spatial/terminals';
+import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -655,9 +656,7 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.seams()).toEqual(['same-coordinate-different-vertex:A,D@0', 'same-coordinate-different-vertex:C,D@0']);
   });
 
-  it('経路 6 直轄領から落とす: C1 が 1500 年で終わり、削りが 1500 年で止まると、直轄領の錨は [1000] → [1000, 1500]（上位領域の錨は C1 を終わらせた時点で割れている）', () => {
-    // `consistency-binding.b39-settle.test.tsx` の「B324 の C-2」の材料。落とす処理（`direct-domain-released.ts` の
-    // `dropFrom`）が、削った 1000〜1500 年からだけ頂点を落とすために直轄領の錨を割る。
+  it('経路 6 直轄領から落とす: 1500 年から C2 が使う角は直轄領に残し、直轄領の錨は [1000] のまま', () => {
     const s = new Session([history([[1000, box('P', 0, 40, 0, 40)]])]);
     s.add(1000, box('C1', 5, 15, 5, 15, 'P'));
     const c1 = s.root.histories.find((h) => h.featureId === asFeatureId('C1'))!;
@@ -673,11 +672,39 @@ describe('B368 S0 — 今の動き: ほかの面情報に歴史の錨が 1 本�
     expect(s.starts(dd)).toEqual([1000]);
     expect(s.starts('P')).toEqual([1000, 1500]);
     s.add(1000, face('C2', [['c20', 10, 5], ['c21', 20, 5], ['c22', 20, 15], ['c23', 10, 15]], 'P'), 'C1');
-    expect(s.starts(dd)).toEqual([1000, 1500]);
+    expect(s.starts(dd)).toEqual([1000]);
     expect(s.starts('P')).toEqual([1000, 1500]);
-    // 削った 1000 年は直轄領が (10,5) を引かず、削りの止まった 1500 年からは元の形の C2 と同じ頂点を引く。
-    expect(s.idAt(1000, dd, 10, 5)).toBeUndefined();
-    expect(s.idAt(1600, dd, 10, 5)).toBe(s.idAt(1600, 'C2', 10, 5));
+    for (const lat of [5, 15]) {
+      expect(s.idAt(1000, dd, 10, lat)).toBeDefined();
+      expect(s.idAt(1000, dd, 10, lat)).toBe(s.idAt(1000, 'C1', 10, lat));
+      expect(s.idAt(1600, dd, 10, lat)).toBe(s.idAt(1600, 'C2', 10, lat));
+    }
+    expect(s.overlaps()).toEqual([]);
+    expect(s.reloadIssues()).toEqual([]);
+    // 終わった C1 の元の角が残る、既知の継ぎ目だけ。
+    expect(s.seams()).toEqual([`t-junction:${['C2', dd].sort().join(',')}@1500`]);
+  });
+
+  it('経路 6 直轄領が上位領域の錨に載る: 1000 年の削りで不要になった頂点を、0 年と 2000 年の両方の錨から落とす', () => {
+    const D = face('D', [['a', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10], ['m', 10, 5]], 'P');
+    const K = face('K', [['k0', 0, 0], ['a', 10, 0], ['b', 10, 10], ['k3', 0, 10]], 'P');
+    const X = face('X', [['x0', 8, 4], ['m', 10, 5], ['x2', 8, 6]]);
+    const parent = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), COLOR, [D.feature.id, K.feature.id]);
+    const dd = { ...D.feature, directDomain: true as const };
+    const parentHistory: FeatureHistory = {
+      featureId: parent.id,
+      series: { entries: [0, 2000].map((year) => createAnchorEntry(
+        createAnchor(asAnchorId(`anc-P-${String(year)}`), { features: [parent, dd], vertices: createVertexStore(D.vertices) }),
+        Y(year), year === 0 ? Y(2000) : null,
+      )) },
+    };
+    const s = new Session([parentHistory, history([[0, K]])]);
+    const before = { ...s.root, histories: [...s.root.histories, history([[1000, X]])] };
+    s.root = dropReleasedDirectDomainVertices(before, s.root, X.feature.id, K.feature.id, Y(1000), calendar);
+    expect(s.starts('P')).toEqual([0, 2000]);
+    for (const year of [0, 1000, 2000]) expect(s.idAt(year, 'D', 10, 5)).toBeUndefined();
+    expect(s.seams()).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
   });
 
   it('経路 7 直轄領の交点（S3 で寄せた）: 上位領域が 1500 年に東の辺を動かす記録を持っても、1000 年から続く下位領域の錨は割れない。1500 年の交点も 1000 年の錨に入り、直轄領の 1000 年の錨も同じ頂点を引く', () => {
