@@ -129,6 +129,7 @@ import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
 import { vertexMovesFrom } from './edge-insert-guards';
 import {
+  LEFTOVER,
   NOT_APPLIED,
   edgeIndexFor,
   insertCollinearVertex,
@@ -165,7 +166,7 @@ import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history
 import {
   dropSharedCollinearVertices,
   planSharedCollinearDelete,
-  releaseSharedCollinearVertices,
+  releaseCollinearVertices,
 } from './shared-vertex-delete';
 import {
   directDomainParentsIn,
@@ -2666,8 +2667,11 @@ export function syncAggregateChildrenAfterAdd(
  * AnchorId is derived deterministically so a redo replays the same identity.
  *
  * **頂点の削除**は、隣の面情報と共有する境の途中の一直線上の頂点を、先に歴史の錨を増やさずに全部の年の記録から消す
- * （B368 の段 S5。{@link releaseSharedCollinearVertices}）。選んだ頂点が全部それなら、どの面情報の形も変わらないので、
+ * （B368 の段 S5。{@link releaseCollinearVertices}）。隣と共有していない、辺の途中の一直線上の頂点も同じ（段 S7）。選んだ頂点が全部それなら、どの面情報の形も変わらないので、
  * 選んだ面情報にも `anchorTime` の錨を書かない。角などの残りがあるときだけ、残りを `anchorTime` の錨に書く。
+ *
+ * **辺に頂点を足す**確定も、足した頂点が辺の上から動かなければ、どの面情報にも `anchorTime` の錨を書かない
+ * （段 S7。{@link insertOnEdgeInEveryYear}）。
  */
 export function applyEditProposal(
   root: DomainProject,
@@ -2675,8 +2679,10 @@ export function applyEditProposal(
   calendar: Calendar,
 ): DomainProject {
   const { snapshot, featureId, anchorTime } = proposal;
+  const inserted = insertOnEdgeInEveryYear(root, proposal, calendar);
+  if (inserted !== undefined) return inserted;
   if (snapshot.vertexDelete === undefined) return writeEditAtAnchor(root, proposal, calendar);
-  const { histories, released, rest } = releaseSharedCollinearVertices(
+  const { histories, released, rest } = releaseCollinearVertices(
     root.histories,
     featureId,
     snapshot.vertexDelete.vertexIds,
@@ -2687,6 +2693,43 @@ export function applyEditProposal(
   const base = withHistories(root, histories);
   if (rest.length === 0) return base;
   return writeEditAtAnchor(base, { ...proposal, snapshot: { ...snapshot, vertexDelete: { vertexIds: rest } } }, calendar);
+}
+
+/**
+ * 面情報の辺に足した頂点が辺の上から動いていないとき、どの面情報の形も変わらないので、その辺を持つ全部の面情報の、頂点が
+ * 辺の上に乗る全部の年の歴史の錨へ、錨を増やさずに入れる（B368 の段 S7。形を変えない頂点の部品
+ * {@link insertCollinearVertex}）。押した面情報自身にも `anchorTime` の錨を書かない。既にある頂点へ吸着して、その頂点が
+ * 辺の上にあるときも同じ（吸着先が後の年に動く・吸着し直されるなら、後追いの要る今までの書き方にする）。
+ *
+ * 次のどれかなら undefined（呼び手は {@link writeEditAtAnchor} で `anchorTime` の錨に書く）: 辺に足す編集でない・線情報・
+ * 頂点が辺の外へ引かれた・前の年へ入れると新しい重なりや T 字ができる・`anchorTime` に入れられない面情報が残る。純粋。
+ */
+function insertOnEdgeInEveryYear(
+  root: DomainProject,
+  { snapshot, featureId, anchorTime }: EditProposal<FeatureSnapshot>,
+  calendar: Calendar,
+): DomainProject | undefined {
+  const insert = snapshot.edgeInsert;
+  if (insert === undefined || snapshot.feature?.kind !== FEATURE_KIND.Leaf) return undefined;
+  const landing = resolveShareLanding(root, snapshot, anchorTime, calendar);
+  if (landing !== undefined && snapTargetTracks(root, landing, anchorTime, calendar).size > 0) return undefined;
+  const vertex = landing?.targetBody ?? snapshot.vertices.find((v) => v.id === insert.vertexId);
+  if (vertex === undefined) return undefined;
+  const { histories, applied, leftover } = insertCollinearVertex(
+    root.histories,
+    { a: new Set([insert.startVertexId]), b: new Set([insert.endVertexId]) },
+    [vertex],
+    anchorTime,
+    calendar,
+    isAreaFeature,
+  );
+  if (!applied || leftover !== LEFTOVER.None) return undefined;
+  // 押した面情報に入っていなければ（辺が無い・確定の前の記録が古い）、確かめられないので今までの書き方にする。
+  const own = findHistoryContainingIn(histories, featureId, anchorTime, calendar);
+  const at = own === undefined ? undefined : resolveAt(own.history.series, anchorTime, calendar);
+  const pressed = at?.kind === 'present' ? at.entry.anchor.snapshot.features.find((f) => f.id === featureId) : undefined;
+  if (pressed === undefined || !referencedVertexIds(pressed).includes(vertex.id)) return undefined;
+  return withHistories(root, histories);
 }
 
 /** {@link applyEditProposal} のうち、提案の年の錨へ地物の編集を書き、隣・後の年の記録へ配る部分。純粋。 */
@@ -3220,6 +3263,9 @@ function beforeBodiesAcrossHistories(
  * 辺に足した頂点を、**同じ辺（両端の id が続けて並ぶ辺。向きは問わない）を引いている
  * ほかの地物**の輪・線にも入れる（増分 8A の手直し・反証 重 2）。並べ方の規則は分割の
  * 「共有辺の途中を切る」（FR-95。{@link spliceSeamsAfter}）と同じ 1 本を使う。
+ *
+ * 通るのは、足した頂点を辺の外へ引いたとき（形が変わる）と、形を変えない頂点の部品に断られたときだけ（辺の上に足した
+ * 頂点は {@link insertOnEdgeInEveryYear} が錨を立てずに入れる。B368）。
  *
  * - 入れる id は、確定で吸着が共有に変わったなら **共有先の id**（`applySharePair` が押した
  *   地物の中で付け替えるのと同じ id）、そうでなければ足した頂点の id。

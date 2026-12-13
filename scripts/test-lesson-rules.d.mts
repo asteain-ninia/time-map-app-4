@@ -11,6 +11,8 @@ export declare function reactWheelRestrictedSyntax(): readonly { selector: strin
 export declare const POINT_CONTAINMENT_PREDICATES: readonly string[];
 export declare const FIRST_VERTEX_PROBE_NOTE: string;
 export declare const RAW_PARENT_ID_READ_FILES: Readonly<Record<string, string>>;
+export declare const PAST_EDIT_WRITE: string;
+export declare const PAST_EDIT_WRITE_FILES: Readonly<Record<string, { readonly calls: number; readonly why: string }>>;
 export declare const RECORD_PRESENCE_READS: readonly string[];
 export declare const RECORD_PRESENCE_READ_FILES: Readonly<Record<string, string>>;
 export declare const RAW_RESOLVE_AT_FILES: Readonly<Record<string, string>>;

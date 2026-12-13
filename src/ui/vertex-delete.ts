@@ -27,7 +27,7 @@ import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
 import type { Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
-import { findJunctionVertexDelete, releaseSharedCollinearVertices } from '../domain/editing/shared-vertex-delete';
+import { findJunctionVertexDelete, releaseCollinearVertices } from '../domain/editing/shared-vertex-delete';
 import { getCalendar } from '../domain/time/calendar';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
@@ -295,7 +295,7 @@ export function buildVertexDeletePlan(
 
 /**
  * 頂点の削除で地物が残るとき、消す前の確認の板に出す文（形が変わるか・ほかの面情報とほかの年からも消えるか）。境の途中の
- * 一直線上の共有頂点は、どの年からどう消えるかを確定と同じ 1 本（`releaseSharedCollinearVertices`）に聞く（教訓 5.26）。純粋。
+ * 一直線上の頂点は、どの年からどう消えるかを確定と同じ 1 本（`releaseCollinearVertices`）に聞く（教訓 5.26）。純粋。
  */
 export function survivingDeleteLines(
   root: DomainProject,
@@ -303,7 +303,7 @@ export function survivingDeleteLines(
   at: TimePoint,
   calendar: Calendar,
 ): readonly string[] {
-  const { released, rest, blocked } = releaseSharedCollinearVertices(
+  const { released, rest, blocked } = releaseCollinearVertices(
     root.histories,
     plan.featureId,
     plan.snapshot.vertexDelete?.vertexIds ?? [],
