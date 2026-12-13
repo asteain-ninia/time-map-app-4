@@ -2310,6 +2310,8 @@ function editIntervalState(
   | {
       readonly ok: true;
       readonly finalState: DomainRoot;
+      /** 書き換えた地物の一覧（確定のコマンドが言う）。編集した地物・所属を外した／戻した下位領域・土地の変わった上位領域と直轄領。 */
+      readonly touched: readonly FeatureId[];
       readonly promoted: readonly FeatureId[];
       readonly cascaded: readonly CascadedEnd[];
       readonly restored: readonly RestoredChild[];
@@ -2344,6 +2346,7 @@ function editIntervalState(
   return {
     ok: true,
     finalState: { ...root, histories: edited.histories },
+    touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId), ...edited.landRewritten],
     promoted: edited.promoted,
     cascaded: edited.cascaded,
     restored: edited.restored,
@@ -2424,7 +2427,6 @@ export function createAnchorIntervalCommandForRoot(
   // 押す前の影響の板（`App.endFeatureHere`）も同じ `editFeatureInterval` で数える。
   const edited = editIntervalState(root, intent);
   if (!edited.ok) return edited;
-  const { finalState, promoted } = edited;
 
   // The feature's identity is unchanged — only its existence interval moved — so it
   // SURVIVES; report it touched so selection re-resolves against the new interval (a
@@ -2433,25 +2435,29 @@ export function createAnchorIntervalCommandForRoot(
   // undo (教訓 5.23): the root is immutable so the swap replays deterministically.
   return {
     ok: true,
-    command: intervalSwapCommand(root, finalState, [intent.featureId, ...promoted, ...edited.restored.map((r) => r.featureId)]),
+    command: intervalSwapCommand(root, edited.finalState, edited.touched),
     cascaded: edited.cascaded,
     restored: edited.restored,
   };
 }
 
 /**
- * 存続期間の編集の取り消し単位（根を丸ごと入れ替える）。地物は消えも生まれもしないので、触った地物を
- * 生き残りとして言う（選択はその地物の新しい区間で洗い直す。教訓 5.11）。触った地物を絞るので、
- * 元に戻す枠がその地物の名前を言える（`soleTouchedFeatureName`）。
+ * 存続期間の編集の取り消し単位（根を丸ごと入れ替える）。触った地物を生き残りとして言う（選択はその地物の新しい区間で
+ * 洗い直す。教訓 5.11）。上位領域の作り替えで生まれる・無くなる直轄領は、生まれた・消えた地物として言い、取り消しでは
+ * 逆にする。触った地物が 1 つなら、元に戻す枠がその地物の名前を言える（`soleTouchedFeatureName`）。
  */
 function intervalSwapCommand(
   root: DomainRoot,
   finalState: DomainRoot,
   touched: readonly DomainId[],
 ): Command<DomainRoot> {
-  const survived: ReadonlySet<DomainId> = new Set<DomainId>(touched);
-  const forward: CommandResult = createCommandResult({ survived });
-  const backward: CommandResult = createCommandResult({ survived });
+  const before = new Set<DomainId>(root.histories.map((h) => h.featureId));
+  const after = new Set<DomainId>(finalState.histories.map((h) => h.featureId));
+  const created = touched.filter((id) => !before.has(id));
+  const deleted = touched.filter((id) => !after.has(id));
+  const survived = touched.filter((id) => before.has(id) && after.has(id));
+  const forward: CommandResult = createCommandResult({ survived, created, deleted });
+  const backward: CommandResult = createCommandResult({ survived, created: deleted, deleted: created });
 
   const swap: Command<DomainRoot> = {
     kind: INTERVAL_COMMIT_KIND,
@@ -2882,7 +2888,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         intent,
         base: root,
         finalState: edited.finalState,
-        touched: [intent.featureId, ...edited.promoted, ...edited.restored.map((r) => r.featureId)],
+        touched: edited.touched,
       });
       const result = runGuarded(
         root,
