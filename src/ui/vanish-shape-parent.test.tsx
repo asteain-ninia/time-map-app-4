@@ -242,7 +242,7 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     expectClean(app, before);
   });
 
-  it('連合 U に、もともと下位領域を持たない集約地物 Q が居ても、Q は消さず U も残る（P だけが消える）', () => {
+  it('連合 U の下に空の集約地物 Q の記録があっても、P が消えると U も消える', () => {
     const app = new VanishApp(
       aligned([
         hist('U', [
@@ -258,10 +258,10 @@ describe('H2: 最後の下位領域を無くすと、上位領域はその年か
     const broken = issues(app.root);
     expect(broken).toEqual([`shape-preservation/${NEVER_EXISTS_DETAIL.Aggregate}[Q]@`]);
     expect(sliceDeleteEmptiedNotice(app.root, F('B'), Y(1200), calendar)).toEqual([
-      REPARENT_STRINGS.previewAutoRemoved('Pの名'),
+      REPARENT_STRINGS.previewAutoRemoved(['Pの名', 'Uの名'].join(REPARENT_TEXT.nameSeparator)),
     ]);
     dropB(app, 1200);
-    expect(childIdsAt(app.root, 'U', 1200)).toEqual(['Q']);
+    expect(childIdsAt(app.root, 'U', 1200)).toBeNull();
     expect(childIdsAt(app.root, 'P', 1200)).toBeNull();
     expect(childIdsAt(app.root, 'Q', 1200)).toEqual([]);
     expect(issues(app.root).filter((i) => !i.startsWith(`shape-preservation/${NEVER_EXISTS_DETAIL.Aggregate}[Q]`))).toEqual([]);

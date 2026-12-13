@@ -45,7 +45,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
-import { effectiveStateAt } from './materialize-over-time';
+import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
@@ -168,8 +168,8 @@ function shareAt(
   let histories = project.histories;
   const tried = new Set<string>();
   for (;;) {
-    const state = effectiveStateAt({ ...project, histories }, t, calendar);
-    const found = findCrossing(state.features, state.store, directDomainId, minted, released, tried);
+    const slice = existingSliceAt(histories, t, calendar);
+    const found = findCrossing(slice.features, sliceVertexStore(slice), directDomainId, minted, released, tried);
     if (found === undefined) return histories;
     tried.add(crossingKey(found.vertex.id, found.owner));
     const next = insertVertexIntoAreaEdge(

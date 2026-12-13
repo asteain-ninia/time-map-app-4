@@ -25,8 +25,8 @@ import {
   parentNone,
   type ParentDecision,
 } from '../../domain/affiliation/decision';
-import { aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
-import { CARRY_DESTINATION } from '../../domain/affiliation/parent-carry';
+import { aggregatesEmptiedByMove, planEmptiedParents } from '../../domain/affiliation/emptied-parents';
+import { CARRY_DESTINATION, planParentCarry } from '../../domain/affiliation/parent-carry';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
@@ -309,6 +309,36 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     expect(at(next, 1950, 'A')?.parentId).toBe(fid('B'));
     expect(at(next, 1950, 'B')?.parentId).toBe(fid('P'));
     expect(at(next, 2000, 'P')).toBeDefined();
+    expectNoNewComplaints(root, next);
+  });
+
+  it('同じ連合 P の中で、国 N の最後の州を存在しない国の下へ移すと、N だけが消え、P は行き先を下位領域に持って残る', () => {
+    const l = leafTile('L', 0, 0, 10, 10, 'N');
+    const root = project([
+      own('P', [
+        [1900, aggregate('P', ['N', 'B']), []],
+        [1970, aggregate('P', ['N', 'B']), []],
+      ]),
+      own('N', [[1900, aggregate('N', ['L'], 'P'), []]]),
+      own('B', [[1900, aggregate('B', ['A'], 'P'), []]]),
+      own('A', [[1900, aggregate('A', [], 'B'), []]]),
+      own('L', [[1900, l.feature, l.vertices]]),
+    ]);
+    const tool = mountTool(root, 1950);
+    act(() => tool.hook.result.current.start());
+    act(() => tool.hook.result.current.setTargets([fid('L')]));
+    act(() => {
+      tool.hook.result.current.confirmWith(parentExisting(fid('A')));
+    });
+    expect(tool.hook.result.current.message).toBeNull();
+    const next = tool.state();
+    const destination = { kind: CARRY_DESTINATION.Existing, parentId: fid('A') } as const;
+    const carry = planParentCarry(root.histories, [fid('L')], destination, Y(1950), calendar);
+    expect(planEmptiedParents(root.histories, [fid('N')], carry, destination, Y(1950), calendar).map((p) => p.featureId)).toEqual([fid('N')]);
+    // 確定の年より後の、連合 P の歴史の錨も残る。
+    expect(next.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start.year)).toEqual([1900, 1950, 1970]);
+    expect(idsAt(next, 1940).sort()).toEqual(['L', 'N', 'P']);
+    for (const year of [1950, 2000]) expect(idsAt(next, year).sort()).toEqual(['A', 'B', 'L', 'P']);
     expectNoNewComplaints(root, next);
   });
 

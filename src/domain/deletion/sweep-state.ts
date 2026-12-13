@@ -7,14 +7,15 @@
 // （教訓 5.26 / 5.30）。
 
 import { FEATURE_KIND, type Feature } from '../feature';
+import { scrubFeatureReferences, scrubReferences } from '../affiliation/vanished-references';
 import type { FeatureId } from '../ids';
 
 import type { DeletionState } from './state';
 import { sweepAndPruneAnchor, type AnchorSweepResult } from './sweep';
 
-/** 束 1 つを掃除した結果: 位置ごとの掃除後の地物（消えたら null）と、生き残り全部。 */
+/** 束 1 つを掃除した結果: 地物ごとの掃除後の地物（消えたら null）と、生き残り全部。 */
 interface BundleSweep {
-  readonly byPosition: readonly (Feature | null)[];
+  readonly byFeature: ReadonlyMap<Feature, Feature | null>;
   readonly survivors: readonly Feature[];
 }
 
@@ -24,11 +25,12 @@ export interface DeletionStateSweep {
   readonly perAnchor: readonly AnchorSweepResult[];
   /**
    * 束ごとの掃除後の全地物（束を使わない錨しか無ければ空）。削除後の階層の検査が
-   * 「その時刻の世界」を見るのに使う。
+   * 「その時刻の世界」を見るのに使う。存在しない地物は載せず、下位領域の一覧からも外してある（錨へ書き戻すのは
+   * `perAnchor`）。
    */
   readonly bundleSurvivors: readonly (readonly Feature[] | undefined)[];
   /**
-   * 錨の始まりの時刻では子を全部失って見えるが、その錨の区間の途中で子が居るので
+   * 錨の始まりの時刻では子が居ない（削除の前から居ない、または全部失う）が、その錨の区間の途中で子が居るので
    * **連鎖剪定しなかった**集約地物（増分 7 の手直し 2 回目）。始まりの時刻の世界では子の居ない
    * 集約地物として残るので、削除の判定（eligibility）はこれらの「子が居ない」を削除が作った
    * 違反としては数えない（削除の前からある形）。
@@ -46,19 +48,19 @@ function sweepBundle(
     ...(keep === undefined ? {} : { keep }),
   });
   // sweepAndPruneAnchor は順序を保ち、取り除いた id の地物だけを落とす（同じ id の写しが
-  // 複数あっても全部落ちる）。元の並びを辿れば位置の対応が取り戻せる。
+  // 複数あっても全部落ちる）。元の並びを辿れば地物ごとの対応が取り戻せる。
   const removed = new Set<FeatureId>(swept.removedIds);
-  const byPosition: (Feature | null)[] = [];
+  const byFeature = new Map<Feature, Feature | null>();
   let cursor = 0;
   for (const f of features) {
     if (removed.has(f.id)) {
-      byPosition.push(null);
+      byFeature.set(f, null);
       continue;
     }
-    byPosition.push(swept.features[cursor] ?? null);
+    byFeature.set(f, swept.features[cursor] ?? null);
     cursor += 1;
   }
-  return { byPosition, survivors: swept.features };
+  return { byFeature, survivors: swept.features };
 }
 
 /** 削除の見方の全錨を、`targets` について掃除＋連鎖剪定する（純粋）。 */
@@ -105,23 +107,36 @@ export function sweepDeletionState(
         const slot = bundling?.slots[index];
         if (slot === undefined) continue;
         for (let j = slot.from; j < slot.to; j += 1) {
-          const original = bundle.features[j];
+          const original = (bundle.recorded ?? bundle.features)[j];
           if (original === undefined || original.kind !== FEATURE_KIND.Aggregate) continue;
-          if (targets.has(original.id) || done.byPosition[j] !== null) continue;
+          // undefined は、始まりの時刻に存在しない集約地物（剪定はしないが、途中で存在するなら残した側に数える）。
+          const after = done.byFeature.get(original);
+          if (targets.has(original.id) || (after !== null && after !== undefined)) continue;
           const alive = interior(index).some((features) =>
             interiorSweep(features).survivors.some((f) => f.id === original.id),
           );
-          if (alive) keep.add(original.id);
+          if (!alive) continue;
+          keptAggregateIds.add(original.id);
+          if (after === null) keep.add(original.id);
         }
       }
-      if (keep.size > 0) {
-        done = sweepBundle(bundle.features, targets, keep);
-        for (const id of keep) keptAggregateIds.add(id);
-      }
+      if (keep.size > 0) done = sweepBundle(bundle.features, targets, keep);
     }
     cache.set(k, done);
     return done;
   };
+
+  // 削除の前はどこかの年に存在し、後はどの年にも存在しない集約地物。存在しない年の記録も残さない。集約地物が存在し
+  // 始めるのは必ずどれかの錨の始まりなので、束だけを見れば足りる。
+  const gone = new Set<FeatureId>();
+  if (bundling?.bundles.some((b) => b.recorded !== undefined) === true) {
+    const survivors = new Set<FeatureId>();
+    bundling.bundles.forEach((b, k) => {
+      for (const f of b.features) if (f.kind === FEATURE_KIND.Aggregate) gone.add(f.id);
+      for (const f of bundleSweep(k)?.survivors ?? []) survivors.add(f.id);
+    });
+    for (const id of survivors) gone.delete(id);
+  }
 
   const perAnchor: AnchorSweepResult[] = state.anchors.map((anchor, index) => {
     const slot = bundling?.slots[index];
@@ -137,9 +152,17 @@ export function sweepDeletionState(
     const removedIds = new Set<FeatureId>();
     const editedIds = new Set<FeatureId>();
     for (let j = slot.from; j < slot.to; j += 1) {
-      const original = bundle.features[j];
+      const original = (bundle.recorded ?? bundle.features)[j];
       if (original === undefined) continue;
-      const after = sweep.byPosition[j] ?? null;
+      let after = sweep.byFeature.get(original);
+      if (after === undefined) {
+        // 断面に出なかった錨にも、削除対象への参照の掃除は届かせる。その区間に元から存在しない集約地物は剪定しない。
+        const interior = original.kind === FEATURE_KIND.Aggregate ? bundling?.interior?.(index) ?? [] : [];
+        const lostLater =
+          interior.some((slice) => slice.some((f) => f.id === original.id)) &&
+          !interior.some((slice) => interiorSweep(slice).survivors.some((f) => f.id === original.id));
+        after = targets.has(original.id) || gone.has(original.id) || lostLater ? null : scrubFeatureReferences(original, targets);
+      }
       if (after === null) {
         removedIds.add(original.id);
         continue;
@@ -150,9 +173,12 @@ export function sweepDeletionState(
     return { features, removedIds, editedIds };
   });
 
-  const bundleSurvivors: (readonly Feature[] | undefined)[] = [];
-  for (let k = 0; k < (bundling?.bundles.length ?? 0); k += 1) {
-    bundleSurvivors.push(cache.get(k)?.survivors);
-  }
+  const bundleSurvivors = (bundling?.bundles ?? []).map((bundle, k) => {
+    const survivors = cache.get(k)?.survivors;
+    if (survivors === undefined || bundle.recorded === undefined) return survivors;
+    const existing = new Set<FeatureId>(bundle.features.map((f) => f.id));
+    const absent = new Set<FeatureId>(bundle.recorded.map((f) => f.id).filter((id) => !existing.has(id)));
+    return scrubReferences(survivors, absent);
+  });
   return { perAnchor, bundleSurvivors, keptAggregateIds };
 }

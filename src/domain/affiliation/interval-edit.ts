@@ -45,6 +45,7 @@ import {
 } from '../feature';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { samePointKey } from '../geo/seam';
+import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -311,25 +312,13 @@ function setParentWithin(
   return { histories: histories.map((h, i) => (i === index ? updated : h)), from };
 }
 
-/** 時刻 t に居る地物のうち、親が `parentId` のものの id（重複は 1 つに）。 */
+/** 1 つの上位領域の下位領域と区間の列 `children` のうち、時刻 t に効いているものの id（重複は 1 つに）。 */
 function childrenAt(
-  histories: readonly FeatureHistory[],
-  parentId: FeatureId,
+  children: ReturnType<typeof existingChildIntervals>,
   t: TimePoint,
   calendar: Calendar,
 ): readonly FeatureId[] {
-  const out: FeatureId[] = [];
-  const seen = new Set<FeatureId>();
-  for (const history of histories) {
-    const r = resolveAt(history.series, t, calendar);
-    if (r.kind !== 'present') continue;
-    for (const f of r.entry.anchor.snapshot.features) {
-      if (f.id === parentId || f.parentId !== parentId || seen.has(f.id)) continue;
-      seen.add(f.id);
-      out.push(f.id);
-    }
-  }
-  return out;
+  return [...new Set(children.filter(({ interval }) => insideAny(t, [interval], calendar)).map(({ childId }) => childId))];
 }
 
 function sameIdSet(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
@@ -379,6 +368,7 @@ export function syncAggregateChildIds(
   onlyChildren?: ReadonlyMap<FeatureId, ReadonlyMap<FeatureId, readonly TimeInterval[] | null>>,
 ): readonly FeatureHistory[] {
   let current = histories;
+  let records: ExistenceIndex | undefined;
   for (const aggId of new Set<FeatureId>(aggregateIds)) {
     const index = current.findIndex((h) => h.featureId === aggId);
     const history = index >= 0 ? current[index] : undefined;
@@ -392,29 +382,14 @@ export function syncAggregateChildIds(
       return within === null || insideAny(t, within, calendar);
     };
 
-    // 子になりうる地物（どこかの年で親がこの集約地物・または子の並びに載っている）の境目の時刻。
-    const candidates = new Set<FeatureId>();
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        if (f.id === aggId && f.kind === FEATURE_KIND.Aggregate) {
-          for (const c of f.childIds) candidates.add(c);
-        }
-      }
-    }
+    // 一覧に写すのは記録に書かれた所属。開くときの階層の検査も記録同士を比べる。
+    records ??= existenceIndexOf(histories, calendar);
+    const children = (records.pointingAt.get(aggId) ?? []).map(({ childId, span }) => ({ childId, interval: span.interval }));
     const boundaries: TimePoint[] = [];
-    for (const h of current) {
-      h.series.entries.forEach((entry, i) => {
-        const relevant = entry.anchor.snapshot.features.some(
-          (f) =>
-            f.id !== aggId &&
-            (only === undefined || only.has(f.id)) &&
-            (f.parentId === aggId || candidates.has(f.id)),
-        );
-        if (!relevant) return;
-        boundaries.push(entry.start);
-        const end = effectiveEnd(h.series.entries, i, calendar);
-        if (end !== null) boundaries.push(end);
-      });
+    for (const { childId, interval } of children) {
+      if (only !== undefined && !only.has(childId)) continue;
+      boundaries.push(interval.start);
+      if (interval.end !== null) boundaries.push(interval.end);
     }
     // 揃える区間の境目でも割る（区間の外は書かれた並びのまま）。
     for (const within of only?.values() ?? []) {
@@ -446,7 +421,7 @@ export function syncAggregateChildIds(
       // 区間ごとの実際の子（同じ並びが続く区間はつなぐ）。
       const segments: { start: TimePoint; kids: readonly FeatureId[] }[] = [];
       for (const t of times) {
-        const actual = childrenAt(current, aggId, t, calendar);
+        const actual = childrenAt(children, t, calendar);
         const kids =
           only === undefined
             ? actual
@@ -654,79 +629,6 @@ export function absentParentIntervals(
 // 親が後の年に居なくなる予告（`upcomingParentAbsence`）は、所属変更の引き継ぎと同じ区間で数えるので
 // `parent-carry.ts` に置いた（B160）。
 
-interface ChildRun {
-  readonly runEnd: TimePoint | null;
-  readonly segments: readonly { readonly start: TimePoint; readonly count: number }[];
-}
-
-/**
- * 集約地物 `aggId`（自分の系列を持つ）の、途切れずに続く記録ごとの「子が居るか」の区切り。
- * 子は、その時刻に居て親が `aggId` である地物（どの系列に書かれた記録も数える）。
- *
- * 続きは **集約地物として居る記録** だけで数える。同じ地物が形を持つ末端として居る記録（末端へ地物を移した
- * 後、その地物が去った年から行き先は末端へ戻る。アプリ自身が作る形）は、子が居なくて当たり前なので、
- * 「空になった後ろ側」に入れない。入れると、空の殻を終わらせる処理（`tailEmptyCuts`）や読み込みの修復
- * （`emptyAggregateIntervals`）が、末端の記録まで切る。末端の記録の年は続きの終わりになる。
- */
-function childSegments(
-  histories: readonly FeatureHistory[],
-  aggId: FeatureId,
-  calendar: Calendar,
-): readonly ChildRun[] {
-  const own = histories.find((h) => h.featureId === aggId);
-  if (own === undefined) return [];
-  const isAggregate = own.series.entries.some((e) =>
-    e.anchor.snapshot.features.some((f) => f.id === aggId && f.kind === FEATURE_KIND.Aggregate),
-  );
-  if (!isAggregate) return [];
-  const boundaries: TimePoint[] = [];
-  for (const h of histories) {
-    h.series.entries.forEach((entry, i) => {
-      if (!entry.anchor.snapshot.features.some((f) => f.id !== aggId && f.parentId === aggId)) return;
-      boundaries.push(entry.start);
-      const end = effectiveEnd(h.series.entries, i, calendar);
-      if (end !== null) boundaries.push(end);
-    });
-  }
-  for (const e of own.series.entries) boundaries.push(e.start);
-  boundaries.sort((a, b) => compare(a, b, calendar));
-
-  const runs: ChildRun[] = [];
-  const entries = own.series.entries;
-  const isAggregateAt = (k: number): boolean =>
-    entries[k]!.anchor.snapshot.features.some((f) => f.id === aggId && f.kind === FEATURE_KIND.Aggregate);
-  let i = 0;
-  while (i < entries.length) {
-    if (!isAggregateAt(i)) {
-      i += 1;
-      continue;
-    }
-    // `i` から、途切れず、集約地物のまま続く記録の終わりまで。
-    const first = i;
-    let last = i;
-    while (last + 1 < entries.length && !hasGapAfter(entries, last, calendar) && isAggregateAt(last + 1)) last += 1;
-    const runStart = entries[first]!.start;
-    const runEnd = effectiveEnd(entries, last, calendar);
-    const times: TimePoint[] = [runStart];
-    for (const t of boundaries) {
-      if (compare(t, runStart, calendar) <= 0 || !before(t, runEnd, calendar)) continue;
-      const lastTime = times[times.length - 1]!;
-      if (compare(lastTime, t, calendar) === 0) continue;
-      times.push(t);
-    }
-    const segments: { start: TimePoint; count: number }[] = [];
-    for (const t of times) {
-      const count = childrenAt(histories, aggId, t, calendar).length;
-      const prev = segments[segments.length - 1];
-      if (prev !== undefined && (prev.count === 0) === (count === 0)) continue;
-      segments.push({ start: t, count });
-    }
-    runs.push({ runEnd, segments });
-    i = last + 1;
-  }
-  return runs;
-}
-
 /** 区間の列どうしの重なり（どちらも昇順で重ならない列）。 */
 export function intersectIntervals(
   a: readonly TimeInterval[],
@@ -736,22 +638,14 @@ export function intersectIntervals(
   return subtractIntervals(a, subtractIntervals(a, b, calendar), calendar);
 }
 
-/** 集約地物が居て子が 0 件の区間・子が居る区間（どの続きも含めて）。 */
+/** 集約地物として記録がある区間を、実際に下位領域が存在する区間と空の区間に分ける。 */
 function childPresenceSplit(
-  histories: readonly FeatureHistory[],
+  index: ExistenceIndex,
   aggId: FeatureId,
-  calendar: Calendar,
-): { readonly empty: readonly TimeInterval[]; readonly withChildren: readonly TimeInterval[] } {
-  const empty: TimeInterval[] = [];
-  const withChildren: TimeInterval[] = [];
-  for (const run of childSegments(histories, aggId, calendar)) {
-    run.segments.forEach((seg, k) => {
-      const next = run.segments[k + 1];
-      const iv = { start: seg.start, end: next === undefined ? run.runEnd : next.start };
-      (seg.count > 0 ? withChildren : empty).push(iv);
-    });
-  }
-  return { empty, withChildren };
+): { readonly records: readonly TimeInterval[]; readonly empty: readonly TimeInterval[]; readonly withChildren: readonly TimeInterval[] } {
+  const records = aggregateRecordIntervals(index, aggId);
+  const withChildren = intersectIntervals(records, existenceIntervals(index, aggId), index.calendar);
+  return { records, empty: subtractIntervals(records, withChildren, index.calendar), withChildren };
 }
 
 /** 自分の系列 `series` で、`featureId` が集約地物として居る区間（隣り合う区間はつなぐ）。 */
@@ -790,14 +684,14 @@ function aggregateWidenedWithoutChildren(
   const ownBefore = before.find((h) => h.featureId === featureId);
   const ownAfter = after.find((h) => h.featureId === featureId);
   if (ownBefore === undefined || ownAfter === undefined) return [];
-  if (childPresenceSplit(before, featureId, calendar).withChildren.length === 0) return [];
+  if (childPresenceSplit(existenceIndexOf(before, calendar), featureId).withChildren.length === 0) return [];
   const widened = subtractIntervals(
     aggregateIntervalsOf(ownAfter.series, featureId, calendar),
     aggregateIntervalsOf(ownBefore.series, featureId, calendar),
     calendar,
   );
   if (widened.length === 0) return [];
-  return intersectIntervals(widened, childPresenceSplit(after, featureId, calendar).empty, calendar);
+  return intersectIntervals(widened, childPresenceSplit(existenceIndexOf(after, calendar), featureId).empty, calendar);
 }
 
 /**
@@ -822,15 +716,16 @@ export function tailEmptyCuts(
   calendar: Calendar,
   before: readonly FeatureHistory[] | null,
 ): readonly TimeInterval[] {
-  const hadChildren = before === null ? null : childPresenceSplit(before, aggId, calendar).withChildren;
+  const hadChildren = before === null ? null : childPresenceSplit(existenceIndexOf(before, calendar), aggId).withChildren;
+  const { records, empty } = childPresenceSplit(existenceIndexOf(histories, calendar), aggId);
   const out: TimeInterval[] = [];
-  for (const run of childSegments(histories, aggId, calendar)) {
-    const segs = run.segments;
-    const lastSeg = segs[segs.length - 1];
-    if (lastSeg === undefined || lastSeg.count > 0) continue;
-    const tail: TimeInterval = { start: lastSeg.start, end: run.runEnd };
+  for (const run of records) {
+    const tail = empty.find((iv) => iv.end === null || run.end === null
+      ? iv.end === run.end
+      : compare(iv.end, run.end, calendar) === 0);
+    if (tail === undefined) continue;
     // 続き全体が空（子が 1 度も居ない）なら、編集の前を見ない呼び方（`before === null`）でも触らない。
-    if (hadChildren === null ? segs.length === 1 : intersectIntervals([tail], hadChildren, calendar).length === 0) {
+    if (hadChildren === null ? compare(tail.start, run.start, calendar) === 0 : intersectIntervals([tail], hadChildren, calendar).length === 0) {
       continue;
     }
     out.push(tail);
@@ -848,17 +743,8 @@ export function emptyAggregateIntervals(
   aggId: FeatureId,
   calendar: Calendar,
 ): readonly TimeInterval[] {
-  const runs = childSegments(histories, aggId, calendar);
-  if (!runs.some((r) => r.segments.some((s) => s.count > 0))) return [];
-  const out: TimeInterval[] = [];
-  for (const run of runs) {
-    run.segments.forEach((seg, k) => {
-      if (seg.count > 0) return;
-      const next = run.segments[k + 1];
-      out.push({ start: seg.start, end: next === undefined ? run.runEnd : next.start });
-    });
-  }
-  return out;
+  const split = childPresenceSplit(existenceIndexOf(histories, calendar), aggId);
+  return split.withChildren.length > 0 ? split.empty : [];
 }
 
 /** 終わらせる操作の連鎖で、別の集約地物がその年から終わったもの（1-1）。 */
@@ -1762,7 +1648,8 @@ export function planEnding(
       laterParents.set(parentId, e.start);
     }
   });
-  const childrenThen = new Set(childrenAt(histories, featureId, at, calendar));
+  const index = existenceIndexOf(histories, calendar);
+  const childrenThen = new Set(childrenAt(existingChildIntervals(index, featureId), at, calendar));
   return {
     promoted: result.promoted.filter((id) => childrenThen.has(id)),
     reappearsAt: reappears === undefined ? null : reappears.start,

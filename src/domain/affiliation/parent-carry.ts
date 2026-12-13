@@ -68,7 +68,6 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import {
-  featurePresence,
   hasGapAfter,
   insideAny,
   intersectIntervals,
@@ -138,36 +137,24 @@ function ownEntriesOf(
   return histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
 }
 
-/** `at` の年の `featureId` の上位領域（最上位・居ない年は undefined）。 */
-function parentAtTime(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): FeatureId | undefined {
-  for (const h of histories) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind !== 'present') continue;
-    const f = r.entry.anchor.snapshot.features.find((x) => x.id === featureId);
-    if (f !== undefined) return f.parentId;
-  }
-  return undefined;
+/** `at` の年の記録で `featureId` が指している上位領域（最上位・記録の無い年は undefined）。 */
+function recordedParentAt(index: ExistenceIndex, featureId: FeatureId, at: TimePoint): FeatureId | undefined {
+  return index.spansOf.get(featureId)?.find(({ interval }) => insideAny(at, [interval], index.calendar))?.parentId;
 }
 
-/** `at` の年に、`featureId` が `ancestorId` の下（下位領域、またはその下）に居るか。 */
+/** 所属の輪の検査は記録をたどる。輪を作った結果、集約地物が存在しなくなる場合も断る。 */
 function isUnderAt(
-  histories: readonly FeatureHistory[],
+  index: ExistenceIndex,
   featureId: FeatureId,
   ancestorId: FeatureId,
   at: TimePoint,
-  calendar: Calendar,
 ): boolean {
   const seen = new Set<FeatureId>([featureId]);
-  let parent = parentAtTime(histories, featureId, at, calendar);
+  let parent = recordedParentAt(index, featureId, at);
   while (parent !== undefined && !seen.has(parent)) {
     if (parent === ancestorId) return true;
     seen.add(parent);
-    parent = parentAtTime(histories, parent, at, calendar);
+    parent = recordedParentAt(index, parent, at);
   }
   return false;
 }
@@ -199,6 +186,7 @@ export function firstTimeUnder(
   until: TimePoint | null,
   calendar: Calendar,
   starts: readonly TimePoint[] = recordStarts(histories, calendar),
+  index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): TimePoint | null {
   const times = [
     from,
@@ -206,7 +194,7 @@ export function firstTimeUnder(
       (t) => compare(t, from, calendar) > 0 && (until === null || compare(t, until, calendar) < 0),
     ),
   ];
-  return times.find((t) => isUnderAt(histories, featureId, ancestorId, t, calendar)) ?? null;
+  return times.find((t) => isUnderAt(index, featureId, ancestorId, t)) ?? null;
 }
 
 /**
@@ -220,6 +208,7 @@ export function planParentCarry(
   destination: CarryDestination,
   at: TimePoint,
   calendar: Calendar,
+  existence: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): readonly ParentCarryPlan[] {
   // 後の年に移す地物の下に居てはいけない、既にある上位領域（行き先そのもの、または新しく作る上位領域の置き場）。
   const destinationId =
@@ -241,16 +230,7 @@ export function planParentCarry(
     const next = entries[i + 1]?.start ?? null;
     const end = entry.end !== null && (next === null || compare(entry.end, next, calendar) < 0) ? entry.end : next;
     starts ??= recordStarts(histories, calendar);
-    return firstTimeUnder(histories, destinationId, targetId, entry.start, end, calendar, starts) !== null;
-  };
-  const presenceCache = new Map<FeatureId, readonly TimeInterval[]>();
-  const presenceOf = (id: FeatureId): readonly TimeInterval[] => {
-    let p = presenceCache.get(id);
-    if (p === undefined) {
-      p = featurePresence(histories, id, calendar);
-      presenceCache.set(id, p);
-    }
-    return p;
+    return firstTimeUnder(histories, destinationId, targetId, entry.start, end, calendar, starts, existence) !== null;
   };
 
   const plans: ParentCarryPlan[] = [];
@@ -263,7 +243,8 @@ export function planParentCarry(
     const index = resolved.kind === 'present' ? entries.indexOf(resolved.entry) : -1;
     const current = index >= 0 ? entries[index] : undefined;
     const self = current?.anchor.snapshot.features.find((f) => f.id === targetId);
-    if (current === undefined || self === undefined) {
+    const presence = existenceIntervals(existence, targetId);
+    if (current === undefined || self === undefined || !insideAny(at, presence, calendar)) {
       plans.push({ targetId, oldParentId: undefined, carried: [], stopsAt: null, window: [] });
       continue;
     }
@@ -286,16 +267,18 @@ export function planParentCarry(
           oldParentId !== undefined &&
           selfHere !== undefined &&
           !isTopLevelByUser(selfHere) &&
-          !insideAny(entry.start, presenceOf(oldParentId), calendar));
+          !insideAny(entry.start, existenceIntervals(existence, oldParentId), calendar));
       if (!unchanged || destinationUnderTarget(targetId, entries, i)) {
         stopsAt = entry.start;
         break;
       }
+      // 存在しない年の記録（下位領域が途切れている間の国など）にも書く。書かないと、下位領域が後で戻ったときに、
+      // その年だけ元の上位領域の下に現れる。
       carried.push(entry.start);
     }
     const window = intersectIntervals(
       [{ start: at, end: stopsAt }],
-      presenceOf(targetId),
+      presence,
       calendar,
     );
     plans.push({ targetId, oldParentId, carried, stopsAt, window });
@@ -397,7 +380,7 @@ export function upcomingParentAbsence(
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): ParentAbsence | null {
   const window = mergeIntervals(
-    planParentCarry(histories, targetIds, { kind: CARRY_DESTINATION.Existing, parentId }, at, calendar).flatMap((plan) =>
+    planParentCarry(histories, targetIds, { kind: CARRY_DESTINATION.Existing, parentId }, at, calendar, index).flatMap((plan) =>
       intersectIntervals(plan.window, countedAsChildIntervals(index, plan.targetId), calendar),
     ),
     calendar,

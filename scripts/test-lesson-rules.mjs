@@ -217,13 +217,9 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
  */
 export const RECORD_PRESENCE_READS = ['featurePresence', 'presenceOf'];
 export const RECORD_PRESENCE_READ_FILES = {
-  'src/domain/affiliation/aggregate-leaf-period.ts':
-    '延ばした期間に写す形の元の下位領域が、その区間に記録を持つなら断る（仮決定 4・18）。記録の区間で問う',
   'src/domain/affiliation/interval-edit.ts':
     '存続期間の編集が、記録を切る・延ばす区間と、一緒に終わるものの予告を記録の区間で数える（書く側。段 Q2-5〜Q2-7 で見直す）',
   'src/domain/affiliation/own-series.ts': '記録の置き場を揃える（どの系列にどの年の記録があるか）',
-  'src/domain/affiliation/parent-carry.ts':
-    '所属変更の引き継ぎの区間（書く側。今の確定は自動の消滅を記録に書くので、記録の区間と存在の区間は同じ。段 Q2-4 で存在の区間へ替える）。上位領域が後の年に居なくなる予告は、移した後の上位領域の存在で数える（existenceIntervals）',
   'src/domain/editing/settle-after-add.ts': '直轄領を削る年の境目（新しい面の記録が効く区間。書く側）',
   'src/domain/merge/later-anchors.ts': '合体（結合）のダイアログの、結合で消える地物の後の年の錨（記録の区間。段 Q2-9 で見直す）',
   'src/domain/merge/result-period.ts': '合体（結合）の結果地物に写す終わり（記録の終わりを写す。段 Q2-9 で見直す）',

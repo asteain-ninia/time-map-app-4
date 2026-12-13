@@ -1752,6 +1752,33 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(issuesAfterReopen(next)).toEqual([]);
   });
 
+  it('Q2-4: 移す地物が、下位領域の途切れで存在しない年の記録にも、新しい所属を書く（下位領域が戻ったとき、その年だけ元の国の下に現れない）', () => {
+    // A は 3300 年に州 P を持つ国になり、P は 3500 年に終わる（A の 3500 年からの記録は空のまま残っている）。
+    const leafA = leafTile('A', 0, 0, 10, 10, 'F');
+    const p = leafTile('P', 0, 0, 10, 10, 'A', [leafA]);
+    const root = withHistories([
+      ownSeries('F', [[0, aggregate('F', ['A']), []]]),
+      ownSeries('A', [
+        [0, leafA.feature, leafA.vertices],
+        [3300, aggregate('A', ['P'], 'F'), []],
+        [3500, aggregate('A', [], 'F'), []],
+      ]),
+      ownSeries('P', [[3300, p.feature, p.vertices, 3500]]),
+      ...nationD(),
+    ]);
+    expect(issues(root)).toEqual([]);
+    const plans = planParentCarry(root.histories, [fid('A')], toExisting('D'), y(3200), calendar);
+    expect(plans.map((plan) => [plan.carried, plan.window])).toEqual([[[y(3300), y(3500)], [{ start: y(3200), end: y(3500) }]]]);
+    const { next } = reparent(root, ['A'], parentExisting(fid('D')), 3200);
+    for (const year of [3200, 3300, 3500]) {
+      expect(parentAt(next, 'A', year)).toBe('D');
+      expect([...childIdsAt(next, 'D', year)].sort()).toEqual(['A', 'D1']);
+      expect(childIdsAt(next, 'F', year)).toBe('absent');
+    }
+    expect(issues(next)).toEqual([]);
+    expect(issuesAfterReopen(next)).toEqual([]);
+  });
+
   it('指摘 3 の対照: 切った区間に上位領域だった連合 F は、子の並びを揃える', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'A');
     const g = aggregate('G', ['F']);
@@ -1770,7 +1797,7 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(issuesAfterReopen(next)).toEqual([]);
   });
 
-  it('指摘 4: 所属変更の前から下位領域の無い集約地物 Z は、提案も予告も「自動で消える地物」に数え、確定の年に効いていた記録の間だけ消える', () => {
+  it('指摘 4: 記録の断面で作った提案は、もとから空の Z を確定の年の記録からだけ外す。後の空の年は再び現れると数えない', () => {
     const p = leafTile('P', 0, 0, 10, 10, 'A');
     const q = leafTile('Q', 10, 0, 10, 10, 'A');
     const z = aggregate('Z', []);
@@ -1792,7 +1819,7 @@ describe('B229 の審査の手直し: 子の並びを揃える相手と、自動
     expect(emptied.map(String)).toEqual(['Z']);
     expect(proposal.deletedIds.map(String)).toEqual(['Z']);
     expect(plansFor(root, ['P'], 'D', 3200)).toEqual([
-      { featureId: fid('Z'), emptiedAtStart: true, lost: [{ start: y(3200), end: y(3500) }], returnsAt: y(3500) },
+      { featureId: fid('Z'), emptiedAtStart: true, lost: [{ start: y(3200), end: y(3500) }], returnsAt: null },
     ]);
     expect(parentAt(next, 'Z', 3199)).toBeNull();
     expect(parentAt(next, 'Z', 3200)).toBe('absent');

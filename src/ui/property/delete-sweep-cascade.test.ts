@@ -16,6 +16,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
+import { aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
+import { CARRY_DESTINATION } from '../../domain/affiliation/parent-carry';
 import { planAffiliationTargets } from '../../domain/affiliation/preview';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createAnchorEntry } from '../../domain/anchor-series';
@@ -52,7 +54,10 @@ import {
   createVertexDeleteBinding,
 } from '../consistency-binding';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { reparentCarryNotice } from '../reparent/carry-notice';
+import { REPARENT_STRINGS } from '../reparent/strings';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
+import { formatTimePoint } from '../timeline/time-display';
 import { buildVertexDeletePlan } from '../vertex-delete';
 
 import { buildDeleteAnchorIntent, buildEndHereIntent, endHereTargetOf } from './interval-edit';
@@ -254,6 +259,96 @@ function directDomainOf(root: DomainProject, year: number, parent: string): stri
   if (f === undefined) throw new Error(`${parent} の直轄領が ${String(year)} 年に居ない`);
   return String(f.id);
 }
+
+describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
+  function union(provinceReturns = false): DomainProject {
+    const s = leafTile('s', 0, 0, 10, 10, 'C');
+    const x = leafTile('X', 20, 0, 10, 10, 'U');
+    const y = leafTile('Y', 30, 0, 10, 10, undefined, [x]);
+    const country = aggregate('C', ['s'], 'U');
+    const unionFeature = aggregate('U', ['C', 'X']);
+    return project([
+      own('U', [[1000, [unionFeature], []], [1600, [unionFeature], []]]),
+      own('C', [[1000, [country], []], [1600, [country], []]]),
+      own('s', [
+        [1000, [s.feature], s.vertices, 1500],
+        ...(provinceReturns ? [[1800, [s.feature], s.vertices] as const] : []),
+      ]),
+      own('X', [[1000, [x.feature], x.vertices]]),
+      own('Y', [[1000, [y.feature], y.vertices]]),
+    ]);
+  }
+
+  function expectCutAt1600(before: DomainProject, after: DomainProject): void {
+    const entries = after.histories.find((h) => h.featureId === fid('U'))?.series.entries;
+    expect(entries?.at(-1)?.end).toEqual(Y(1600));
+    expect(entries?.every((e) => e.start.year < 1600)).toBe(true);
+    expect(seriesOf(after, 'C')).toBe(seriesOf(before, 'C'));
+    expect(featureByIdAt(after, Y(1499), fid('U'))).toBeDefined();
+    expect(featureByIdAt(after, Y(1599), fid('U'))).toBeDefined();
+    expect(featureByIdAt(after, Y(1600), fid('U'))).toBeUndefined();
+  }
+
+  it('1600 年に X を最上位へ移すと、予告どおり U がその年から消える', () => {
+    const root = union();
+    expect(aggregatesEmptiedByMove(featuresAt(root, Y(1600)), [fid('X')], undefined)).toEqual([fid('U')]);
+    expectCutAt1600(root, reparent(root, 1600, ['X'], parentNone));
+  });
+
+  it('1800 年に州 s が戻るなら、所属変更の予告と確定で U が戻る年も同じ', () => {
+    const root = union(true);
+    expect(reparentCarryNotice(root.histories, featuresAt(root, Y(1600)), [fid('X')], { kind: CARRY_DESTINATION.Top }, Y(1600), calendar))
+      .toContain(REPARENT_STRINGS.previewEmptiedReturns('agg-U', formatTimePoint(Y(1800))));
+    const after = reparent(root, 1600, ['X'], parentNone);
+    expect(featureByIdAt(after, Y(1799), fid('U'))).toBeUndefined();
+    expect(featureByIdAt(after, Y(1800), fid('U'))).toBeDefined();
+  });
+
+  it('1600 年に X と Y を結合して最上位に置くと、U がその年から消える', () => {
+    const root = union();
+    expectCutAt1600(root, merge(root, 1600, ['X', 'Y']));
+  });
+
+  it('1600 年に X の形を無くすと、U がその年から消える', () => {
+    const root = union();
+    expectCutAt1600(root, vanish(root, 'X', 1600));
+  });
+
+  it('X を全部の年から削除すると、U は州 s が存在した 1500 年より前だけ残る', () => {
+    const root = union();
+    const after = del(root, 'X');
+    expect(seriesOf(after, 'C')).toBe(seriesOf(root, 'C'));
+    // 1500 年は州の終わり。削除が剪定する連合の錨は 1600 年の 1 本だけ。
+    expect(seriesOf(after, 'U')).toBe('1000-1600{U}');
+    expect(featureByIdAt(after, Y(1499), fid('U'))).toBeDefined();
+    expect(featureByIdAt(after, Y(1500), fid('U'))).toBeUndefined();
+    expect(seriesOf(after, 'X')).toBeUndefined();
+  });
+});
+
+describe('一部の年の記録だけが消えた国と、その上の連合の一覧', () => {
+  it('州 p を全部の年から削除して国 M が 1750 年からだけ残るとき、連合 W の一覧にも M がその年から載る', () => {
+    const n = leafTile('n', 0, 0, 10, 10, 'N');
+    const p = leafTile('p', 20, 0, 10, 10, 'M');
+    const q = leafTile('q', 40, 0, 10, 10);
+    const qInM = leafTile('q', 40, 0, 10, 10, 'M');
+    const root = project([
+      own('W', [[1000, [aggregate('W', ['N', 'M'])], []]]),
+      own('N', [[1000, [aggregate('N', ['n'], 'W')], []]]),
+      own('M', [[1000, [aggregate('M', ['p'], 'W')], []], [1750, [aggregate('M', ['p', 'q'], 'W')], []]]),
+      own('n', [[1000, [n.feature], n.vertices]]),
+      own('p', [[1000, [p.feature], p.vertices]]),
+      own('q', [[1000, [q.feature], q.vertices], [1750, [qInM.feature], qInM.vertices]]),
+    ]);
+    expectSaves(root);
+    const after = del(root, 'p');
+    expect(seriesOf(after, 'M')).toBe('1750{M}');
+    const lists = after.histories.find((h) => h.featureId === fid('W'))?.series.entries
+      .map((e) => [e.start.year, e.anchor.snapshot.features.flatMap((f) => (f.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String) : []))]);
+    expect(lists).toEqual([[1000, ['N']], [1750, ['N', 'M']]]);
+    expectSaves(after);
+  });
+});
 
 // --- F8 ------------------------------------------------------------------------------
 

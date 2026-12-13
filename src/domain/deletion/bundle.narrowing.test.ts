@@ -208,9 +208,9 @@ describe('束に載せる系列を絞っても、全系列を載せたときと�
     });
   }
 
-  it('比べ方の確かめ: 対象の系列だけに絞ると、関係の無い集約地物の扱いが変わって違う結果になる', () => {
+  it('もとから子の居ない集約地物は剪定せず、削除で子をすべて失う集約地物は剪定する', () => {
     const emptyAggregate = SCENES['対象と関係の無い、もとから子の居ない集約地物']!();
-    expect(sweepTargetSeriesOnly(emptyAggregate, fid('T'))).not.toBe(sweepOnAll(emptyAggregate, fid('T')));
+    expect(sweepTargetSeriesOnly(emptyAggregate, fid('T'))).toBe(sweepOnAll(emptyAggregate, fid('T')));
     const chain = SCENES['連鎖: ただ 1 件の子を消すと集約地物が消え、その上の集約地物も消える（2 段）']!();
     expect(sweepTargetSeriesOnly(chain, fid('a'))).not.toBe(sweepOnAll(chain, fid('a')));
   });

@@ -51,6 +51,13 @@
 import { resolveAt } from '../anchor-series';
 import { findHistoryContainingIn } from '../editing/containing-history';
 import { FEATURE_KIND, type Feature } from '../feature';
+import {
+  aggregateRecordIntervals,
+  existingChildIntervals,
+  existingSliceAt,
+  existenceIndexOf,
+  existenceIntervals,
+} from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -59,7 +66,6 @@ import type { TimePoint } from '../time/time-point';
 
 import {
   effectiveEnd,
-  insideAny,
   intersectIntervals,
   mergeIntervals,
   subtractIntervals,
@@ -165,7 +171,7 @@ interface EmptiedParentMoves {
   /**
    * 居なくする区間を、見る相手が **集約地物として居る記録** に限る。形を持つ末端の記録は、下位領域が居なくても
    * 当たり前なので切らない（下位領域を持つ末端は読み込みの検査が言う壊れた記録で、切ると形ごと消える）。
-   * 存続期間の編集の後ろ側の決まり（`interval-edit.ts` の `childSegments`）と同じ絞り。
+   * 存続期間の編集の後ろ側の決まり（`interval-edit.ts` の `tailEmptyCuts`）と同じ絞り。
    */
   readonly onlyAggregateRecords?: boolean;
 }
@@ -258,10 +264,7 @@ export function planMergeEmptiedParents(
  * 最後の外周を削除する。バグ狩り 6 回目の H2）で、下位領域を全て失って自動で消える上位領域の計画（FR-35）。
  * 削除の確定（`applyEditProposal` の削除の写し）は `at` に効いていた記録だけを書き換えるので、地物はその記録の間だけ
  * 上位領域の下に居なくなり、後の記録で再び現れれば、そこからは元の上位領域の下に戻る（B176）。行き先は無い。
- * 消える上位領域は `at` の年の地物から下から順に数える（所属変更・結ぶと同じ数え方）。ただし、もともと下位領域を
- * 持たない集約地物は、この操作と関係が無いので消さず、その上位領域に残る下位領域として数える（所属変更・結ぶは
- * 一緒に消す。{@link aggregatesEmptiedByMove}）。消すと数えると、その上位領域を「確定の年に消える」と計画しながら
- * 残る下位領域のせいで切れず、確定が投げていた。
+ * 消える上位領域は `at` の年に存在する地物から下から順に数える（所属変更・結ぶと同じ数え方）。
  * 確定の年に消えない上位領域（兄弟が居る）も、居なくなる区間の後の年に下位領域が居なくなる間だけ居なくなる（規則 2。
  * 存続期間の編集の {@link planIntervalEmptiedParents} と同じ起点の取り方）。その計画は `emptiedAtStart` が false。
  * 押す前の板の予告（`ui/vertex-delete.ts`）と確定が、この 1 本を確定の前の記録 `histories` に当てる。
@@ -274,11 +277,7 @@ export function planVanishEmptiedParents(
 ): readonly EmptiedParentPlan[] {
   const window = recordWindowAt(histories, featureId, at, calendar);
   if (window === undefined) return [];
-  const features: Feature[] = [];
-  for (const h of histories) {
-    const r = resolveAt(h.series, at, calendar);
-    if (r.kind === 'present') features.push(...r.entry.anchor.snapshot.features);
-  }
+  const { features } = existingSliceAt(histories, at, calendar);
   const emptied = aggregatesEmptiedUpward(features, [featureId], undefined);
   // 確定の年には兄弟が居て消えない上位領域も、居なくなる区間の後の年に下位領域が 1 件も居なくなるなら、その間だけ
   // 居なくなる（規則 2。審査の指摘: 兄弟が先に居なくなっていると、確定の年の断面だけでは見えない）。見る起点は、
@@ -321,7 +320,8 @@ export function planIntervalEmptiedParents(
 }
 
 /**
- * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間。居なければ undefined。記録は、結ぶの
+ * `featureId` を `at` に載せている記録の、`at` から効く終わりまでの区間。記録が無ければ undefined。確定が書き換える
+ * 記録の範囲なので、その年に存在するかは問わない（存在するかで数えるのは {@link planEmptiedParentsOf}）。記録は、結ぶの
  * 確定が結ぶ対象を消す・書き換えるときと同じ探し方（`findHistoryContainingIn`）で引く。結ぶの確定は、結ぶ対象の
  * 元の上位領域の子の並びを揃える範囲もこれで取る。
  */
@@ -379,8 +379,6 @@ function planEmptiedParentsOf(
   const roots = (moves.roots ?? []).filter((id) => !untouched.has(id) && !emptiedSet.has(id));
   if (emptiedSet.size === 0 && roots.length === 0) return [];
   const windowOf = moves.leaving;
-  const gainingId = moves.gaining?.featureId;
-  const gained = moves.gaining?.during ?? [];
 
   // 見る相手: 自動で消える上位領域と、どこかの年にその上位領域になっている地物（上へたどれる全部。下から順）。
   const parentsOf = new Map<FeatureId, Set<FeatureId>>();
@@ -404,38 +402,29 @@ function planEmptiedParentsOf(
     }
   }
 
-  // 編集の前の記録を歩いて、見る相手ごとに、居た区間と、それを指していた地物の区間を集める。
-  const presence = new Map<FeatureId, TimeInterval[]>();
-  const asAggregate = new Map<FeatureId, TimeInterval[]>();
-  const pointing = new Map<FeatureId, { readonly childId: FeatureId; readonly interval: TimeInterval }[]>();
-  for (const id of watched) {
-    presence.set(id, []);
-    asAggregate.set(id, []);
-    pointing.set(id, []);
-  }
-  for (const h of histories) {
-    h.series.entries.forEach((entry, i) => {
-      const end = effectiveEnd(h.series.entries, i, calendar);
-      if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-      const interval: TimeInterval = { start: entry.start, end };
-      for (const f of entry.anchor.snapshot.features) {
-        presence.get(f.id)?.push(interval);
-        if (f.kind === FEATURE_KIND.Aggregate) asAggregate.get(f.id)?.push(interval);
-        if (f.parentId !== undefined && f.parentId !== f.id) {
-          pointing.get(f.parentId)?.push({ childId: f.id, interval });
-        }
-      }
-    });
-  }
+  const index = existenceIndexOf(histories, calendar);
+  const pointing = new Map(watched.map((id) => [id, existingChildIntervals(index, id)]));
+
+  // 下位領域を得る地物と、そこから記録の所属を上へたどれる地物が、この確定で存在する区間。行き先は確定の前には存在しない
+  // 国でもよい（問 2 の段 Q2-11a）ので、確定の前の存在だけで数えると、その上の連合が下位領域を失ったことになる。
+  const gainedOf = new Map<FeatureId, readonly TimeInterval[]>();
+  const gain = (id: FeatureId, during: readonly TimeInterval[]): void => {
+    const known = gainedOf.get(id) ?? [];
+    const added = subtractIntervals(during, known, calendar);
+    if (added.length === 0) return;
+    gainedOf.set(id, mergeIntervals([...known, ...added], calendar));
+    for (const { parentId, interval } of index.spansOf.get(id) ?? []) {
+      if (parentId !== undefined) gain(parentId, intersectIntervals(added, [interval], calendar));
+    }
+  };
+  if (moves.gaining !== undefined) gain(moves.gaining.featureId, moves.gaining.during);
 
   const fromAt: readonly TimeInterval[] = [{ start: at, end: null }];
   /** 規則 1・2 の「下位領域が居なければ居なくなる」区間（下位領域が居る年を引く前）。 */
   const candidateOf = new Map<FeatureId, readonly TimeInterval[]>();
   for (const id of watched) {
     // 規則 1（確定の年に効いていた記録）は、確定の年に自動で消える上位領域だけ。
-    const atRecord = emptiedSet.has(id)
-      ? presence.get(id)!.find((iv) => insideAny(at, [iv], calendar))
-      : undefined;
+    const atRecord = emptiedSet.has(id) ? recordWindowAt(histories, id, at, calendar) : undefined;
     const hadChildren = intersectIntervals(
       mergeIntervals(pointing.get(id)!.map((p) => p.interval), calendar),
       fromAt,
@@ -448,7 +437,7 @@ function planEmptiedParentsOf(
     candidateOf.set(
       id,
       moves.onlyAggregateRecords === true
-        ? intersectIntervals(candidate, mergeIntervals(asAggregate.get(id)!, calendar), calendar)
+        ? intersectIntervals(candidate, aggregateRecordIntervals(index, id), calendar)
         : candidate,
     );
   }
@@ -467,7 +456,7 @@ function planEmptiedParentsOf(
         if (childLost !== undefined) pieces = subtractIntervals(pieces, childLost, calendar);
         return pieces;
       });
-      const withChildren = mergeIntervals(id === gainingId ? [...kept, ...gained] : kept, calendar);
+      const withChildren = mergeIntervals([...kept, ...(gainedOf.get(id) ?? [])], calendar);
       const lost = subtractIntervals(candidateOf.get(id)!, withChildren, calendar);
       if (subtractIntervals(lost, lostOf.get(id)!, calendar).length === 0) continue;
       lostOf.set(id, lost);
@@ -481,7 +470,7 @@ function planEmptiedParentsOf(
     const emptiedAtStart = emptiedSet.has(id);
     const firstLost = lost[0];
     if (firstLost === undefined) return emptiedAtStart ? [{ featureId: id, emptiedAtStart, lost, returnsAt: null }] : [];
-    const after = subtractIntervals(mergeIntervals(presence.get(id)!, calendar), lost, calendar);
+    const after = subtractIntervals(existenceIntervals(index, id), lost, calendar);
     const back = after.find((iv) => compare(iv.start, firstLost.start, calendar) > 0);
     return [{ featureId: id, emptiedAtStart, lost, returnsAt: back === undefined ? null : back.start }];
   });

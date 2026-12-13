@@ -17,7 +17,9 @@
 // 年の断面を組む所は、ここの 2 本を通す。画面に出す断面（`ui/live-lookup.ts` の `featuresAt`・`verticesAt`）と、
 // データ整合性チェック・保存の前の確認の年ごとの検査（`persistence/consistency.ts`）は `existingSlice`、書く側が記録を
 // 引く断面（`promotion/materialize-over-time.ts` の `effectiveStateAt`）は `recordedSliceAt`（読み取った答えを記録へ
-// 書き戻さない。B191 の D8 と同じ）。
+// 書き戻さない。B191 の D8 と同じ）。書く側も、下位領域が居るか・その年に居るかを **数える** ときは、存在する地物で
+// 数える（`affiliation/emptied-parents.ts`・`interval-edit.ts`・`deletion/bundle.ts`）。記録で数えると、存在しない国の
+// 記録を下位領域に数えて、画面の断面から作った提案と食い違う。書き換える記録の範囲は記録で引く。
 //
 // 区間の形（`existenceIntervals`）は断面の形と同じ決まりを、記録の区間の上で解く。どの年で引いても、断面の形と
 // 同じ答えになる（`existence.test.ts` の性質テスト）。純粋。
@@ -56,6 +58,17 @@ export interface Slice {
   readonly features: readonly Feature[];
 }
 
+/** 同じ地物の系列が重複するときは、読み込みの修復と同じく先の系列を使う。 */
+export function firstOwnerHistories(histories: readonly FeatureHistory[]): readonly FeatureHistory[] {
+  const seen = new Set<FeatureId>();
+  const first = histories.filter((h) => {
+    if (seen.has(h.featureId)) return false;
+    seen.add(h.featureId);
+    return true;
+  });
+  return first.length === histories.length ? histories : first;
+}
+
 /** 記録の断面: その年に効いている歴史の錨に載っている地物と頂点。書く側が記録を引くときに使う。 */
 export function recordedSliceAt(histories: readonly FeatureHistory[], at: TimePoint, calendar: Calendar): Slice {
   const entries: SliceEntry[] = [];
@@ -72,7 +85,7 @@ export function recordedSliceAt(histories: readonly FeatureHistory[], at: TimePo
 
 /** その年に存在する地物と、その歴史の錨の頂点（上の決まり 1〜5）。 */
 export function existingSliceAt(histories: readonly FeatureHistory[], at: TimePoint, calendar: Calendar): Slice {
-  return existingSlice(recordedSliceAt(histories, at, calendar));
+  return existingSlice(recordedSliceAt(firstOwnerHistories(histories), at, calendar));
 }
 
 /** 記録の断面 `recorded` を、存在する地物の断面へ絞る。全部が存在するなら `recorded` をそのまま返す。 */
@@ -182,6 +195,7 @@ export function absentAggregates(recorded: readonly Feature[]): readonly Feature
 interface RecordSpan {
   readonly interval: TimeInterval;
   readonly kind: Feature['kind'];
+  readonly parentId: FeatureId | undefined;
   /** 直轄領の印があり、上位領域を指していれば、その上位領域。 */
   readonly directDomainOf: FeatureId | undefined;
 }
@@ -202,7 +216,7 @@ export interface ExistenceIndex {
 
 interface HistorySpans {
   readonly calendar: Calendar;
-  readonly records: readonly { readonly featureId: FeatureId; readonly parentId: FeatureId | undefined; readonly span: RecordSpan }[];
+  readonly records: readonly { readonly featureId: FeatureId; readonly span: RecordSpan }[];
 }
 
 /** 系列ごとの記録の区間の覚え（確定で入れ替わらなかった系列は作り直さない）。 */
@@ -211,7 +225,7 @@ const spansByHistory = new WeakMap<FeatureHistory, HistorySpans>();
 function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
   const known = spansByHistory.get(h);
   if (known !== undefined && known.calendar === calendar) return known;
-  const records: { featureId: FeatureId; parentId: FeatureId | undefined; span: RecordSpan }[] = [];
+  const records: { featureId: FeatureId; span: RecordSpan }[] = [];
   const entries = h.series.entries;
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i]!;
@@ -221,7 +235,7 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
     for (const f of entry.anchor.snapshot.features) {
       const parentId = parentOf(f);
       const directDomainOf = isDirectDomainLeaf(f) ? parentId : undefined;
-      records.push({ featureId: f.id, parentId, span: { interval, kind: f.kind, directDomainOf } });
+      records.push({ featureId: f.id, span: { interval, kind: f.kind, parentId, directDomainOf } });
     }
   }
   const made: HistorySpans = { calendar, records };
@@ -229,18 +243,18 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
   return made;
 }
 
-/** 記録 `histories` の区間の索引。 */
+/** 記録 `histories` の区間の索引（同じ地物の系列が重複すれば、断面と同じく先の系列を使う）。 */
 export function existenceIndexOf(histories: readonly FeatureHistory[], calendar: Calendar): ExistenceIndex {
   const spansOf = new Map<FeatureId, RecordSpan[]>();
   const pointingAt = new Map<FeatureId, PointingRecord[]>();
-  for (const h of histories) {
-    for (const { featureId, parentId, span } of historySpans(h, calendar).records) {
+  for (const h of firstOwnerHistories(histories)) {
+    for (const { featureId, span } of historySpans(h, calendar).records) {
       const list = spansOf.get(featureId);
       if (list === undefined) spansOf.set(featureId, [span]);
       else list.push(span);
-      if (parentId === undefined) continue;
-      const pointing = pointingAt.get(parentId);
-      if (pointing === undefined) pointingAt.set(parentId, [{ childId: featureId, span }]);
+      if (span.parentId === undefined) continue;
+      const pointing = pointingAt.get(span.parentId);
+      if (pointing === undefined) pointingAt.set(span.parentId, [{ childId: featureId, span }]);
       else pointing.push({ childId: featureId, span });
     }
   }
@@ -362,6 +376,17 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
   if (!cycle) return result;
   solveAll(index, memo);
   return existenceIntervals(index, featureId);
+}
+
+/** その上位領域を指している間のうち、下位領域自身が存在する区間。 */
+export function existingChildIntervals(
+  index: ExistenceIndex,
+  parentId: FeatureId,
+): readonly { readonly childId: FeatureId; readonly interval: TimeInterval }[] {
+  return (index.pointingAt.get(parentId) ?? []).flatMap(({ childId, span }) =>
+    intersectIntervals([span.interval], existenceIntervals(index, childId), index.calendar)
+      .map((interval) => ({ childId, interval })),
+  );
 }
 
 /**

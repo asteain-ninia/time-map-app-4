@@ -1,7 +1,7 @@
 // 束の組み立て（`deletionStateFromHistories`）を、素直な組み方と比べる（B177 の続き）。
 //
 // 素直な組み方: 錨の始まりの時刻ごとに、全部の系列を `resolveAt` で 1 本ずつ引き、その時刻に
-// 効いている錨の地物と頂点を系列の順に並べる。区間の途中の束も同じ組み方で、錨の区間
+// 効いている錨の地物と頂点を系列の順に並べ、存在するものに絞る。区間の途中の束も同じ組み方で、錨の区間
 // [始まり, 実際の終わり) の途中にある全系列の境目の時刻ごとに組む。
 // 組み立てを速くしても（系列ごとの始まりの正規化を 1 回にする・頂点の表を読むときに組む）、
 // 錨・出どころ・束の中の位置・束の地物と頂点（並びまで）・区間の途中の束が同じ文字列になることを見る。
@@ -11,11 +11,11 @@ import { describe, expect, it } from 'vitest';
 
 import { resolveAt } from '../anchor-series';
 import type { Feature } from '../feature';
+import { existingSlice, recordedSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { compare, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { createVertexStore, type Vertex } from '../vertex';
 
 import { deletionStateFromHistories } from './bundle';
 import { aggregate, history, leafTile, randomHistories } from './fixtures';
@@ -32,18 +32,17 @@ function dump(value: unknown): string {
 /** 素直な組み方で、比べる中身を並べる。 */
 function naive(histories: readonly FeatureHistory[]): unknown {
   const keyOf = (t: TimePoint): string => JSON.stringify(t);
-  const sliceAt = (t: TimePoint): { snapshot: { features: Feature[]; vertices: unknown }; ranges: ({ from: number; to: number } | undefined)[] } => {
-    const features: Feature[] = [];
-    const vertices: Vertex[] = [];
+  const sliceAt = (t: TimePoint) => {
+    const recorded: Feature[] = [];
     const ranges = histories.map((h) => {
       const r = resolveAt(h.series, t, calendar);
       if (r.kind !== 'present') return undefined;
-      const from = features.length;
-      features.push(...r.entry.anchor.snapshot.features);
-      for (const v of r.entry.anchor.snapshot.vertices.byId.values()) vertices.push(v);
-      return { from, to: features.length };
+      const from = recorded.length;
+      recorded.push(...r.entry.anchor.snapshot.features);
+      return { from, to: recorded.length };
     });
-    return { snapshot: { features, vertices: createVertexStore(vertices) }, ranges };
+    const slice = existingSlice(recordedSliceAt(histories, t, calendar));
+    return { snapshot: { features: slice.features, vertices: sliceVertexStore(slice), recorded }, ranges };
   };
 
   const bundleIndex = new Map<string, number>();
@@ -87,7 +86,7 @@ function naive(histories: readonly FeatureHistory[]): unknown {
   }
   const boundaries = [...byKey.values()].sort((a, b) => compare(a, b, calendar));
   const interior = spans.map((span) => {
-    const out: Feature[][] = [];
+    const out: (readonly Feature[])[] = [];
     for (const t of boundaries) {
       if (compare(t, span.start, calendar) <= 0) continue;
       if (span.end !== null && compare(t, span.end, calendar) >= 0) break;
@@ -106,7 +105,7 @@ function actual(histories: readonly FeatureHistory[]): unknown {
     anchors: state.anchors,
     slots: bundling.slots,
     origins,
-    bundles: bundling.bundles.map((b) => ({ features: b.features, vertices: b.vertices() })),
+    bundles: bundling.bundles.map((b) => ({ features: b.features, vertices: b.vertices(), recorded: b.recorded ?? b.features })),
     interior: state.anchors.map((_, i) => bundling.interior?.(i) ?? []),
   };
 }

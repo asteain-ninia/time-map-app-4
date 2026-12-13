@@ -25,6 +25,7 @@ import type { VertexStore } from '../domain/vertex';
 import {
   existenceIndexOf,
   existingSlice,
+  firstOwnerHistories,
   recordedSliceAt,
   sliceVertexStore,
   type ExistenceIndex,
@@ -135,7 +136,7 @@ function createLookupMemo<T>(
 // 分だけ）。地物と頂点は同じ 1 回の組み立てから引き、頂点の表は `verticesAt` が呼ばれたときに初めて組む。
 // 記録の断面（その年に効いている歴史の錨に載っている地物の全部）は、存在する地物の断面の元。所属変更と合体の行き先の
 // 候補は、ここから「存在しない集約地物」も拾う（`recordedFeaturesAt`）。
-const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(root.histories, time, calendar));
+const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(firstOwnerHistories(root.histories), time, calendar));
 const sliceMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
 

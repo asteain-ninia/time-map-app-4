@@ -11,11 +11,18 @@ import {
   featureByIdAt,
   leafAtPoint,
   leafShapeAt,
+  liveExistenceIndex,
   clearLiveLookupCache,
 } from './live-lookup';
 import type { DomainRoot } from './consistency-binding';
 import { applyAddProposal } from '../domain/editing/apply-proposal';
 import { createEditProposal } from '../domain/consistency/index';
+import { history } from '../domain/deletion/fixtures';
+import { existenceIntervals } from '../domain/hierarchy/existence';
+import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
+import { applyRepair, REPAIR_OPTION } from '../domain/persistence/repair';
+import { effectiveStateAt } from '../domain/promotion/materialize-over-time';
+import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonth } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import {
@@ -71,6 +78,33 @@ function squareLeaf(
   );
   return { feature, vertices };
 }
+
+it('B361: 同じ id の系列は、開くときの修復と同じく先の系列だけを読む', () => {
+  const first = squareLeaf('A', 'first', 0, 0);
+  const second = squareLeaf('A', 'second', 10, 0);
+  const root = {
+    ...emptyProject(),
+    histories: [history('A', [{ year: 1000, end: 1500, features: [first.feature], vertices: first.vertices }]),
+      history('A', [{ year: 1000, features: [second.feature], vertices: second.vertices }])],
+  };
+  const calendar = getCalendar('gregorian');
+  const duplicate = checkConsistency(root, calendar).inconsistencies.find((i) => i.kind === INCONSISTENCY.DuplicateOwnerHistory);
+  if (duplicate === undefined) throw new Error('同じ id の系列を検出しなかった');
+  const repaired = applyRepair(root, duplicate, REPAIR_OPTION.DropDuplicateOwnerHistories, calendar);
+  expect(existenceIntervals(liveExistenceIndex(root), first.feature.id))
+    .toEqual([{ start: timePointYear(1000), end: timePointYear(1500) }]);
+  for (const year of [1400, 1600]) {
+    const at = timePointYear(year);
+    const expected = year === 1400 ? [first.feature] : [];
+    expect(featuresAt(repaired, at)).toEqual(expected);
+    expect(featuresAt(root, at)).toEqual(expected);
+    const expectedVertices = year === 1400 ? first.vertices : [];
+    expect([...verticesAt(root, at).byId.values()]).toEqual(expectedVertices);
+    const state = effectiveStateAt(root, at, calendar);
+    expect(state.features).toEqual(expected);
+    expect([...state.store.byId.values()]).toEqual(expectedVertices);
+  }
+});
 
 /**
  * A square leaf straddling the antimeridian: corners at lon 170 and -170 (folded

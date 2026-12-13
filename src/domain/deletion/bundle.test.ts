@@ -18,7 +18,7 @@ import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
 } from '../editing/apply-proposal';
-import type { Feature } from '../feature';
+import { createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import type { FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
@@ -32,7 +32,7 @@ import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { deleteFeatureFromHistories, deletionStateFromHistories } from './bundle';
 import { describeDeletionImpact } from './impact';
 import { judgeDeletion, DELETE_VERDICT } from './eligibility';
-import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from './fixtures';
+import { aggregate, anchorOf, eachInOwnSeries, fid, history, leafTile } from './fixtures';
 
 const calendar = getCalendar('gregorian');
 const MOVE_YEAR = 1200;
@@ -121,6 +121,77 @@ function deleteOrThrow(root: DomainProject, id: FeatureId): DomainProject {
 }
 
 describe('削除は「その時刻の全系列の束」で掃除する', () => {
+  it('1500 年に存在しない国 C を連合の記録が指していても、連合に別の子が残る削除を許す', () => {
+    const s = leafTile('s', 0, 0, 10, 10, 'C');
+    const x = leafTile('X', 20, 0, 10, 10, 'U');
+    const y = leafTile('Y', 40, 0, 10, 10, 'U');
+    const u = aggregate('U', ['C', 'X', 'Y']);
+    const histories = [
+      history('U', [{ year: 1000, features: [u], vertices: [] }, { year: 1500, features: [u], vertices: [] }]),
+      history('C', [{ year: 1000, features: [aggregate('C', ['s'], 'U')], vertices: [] },
+        { year: 1500, features: [aggregate('C', [], 'U')], vertices: [] }]),
+      history('s', [{ year: 1000, end: 1500, features: [s.feature], vertices: s.vertices }]),
+      history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
+      history('Y', [{ year: 1000, features: [y.feature], vertices: y.vertices }]),
+    ];
+    const { state } = deletionStateFromHistories(histories, calendar);
+    const impact = describeDeletionImpact(state, fid('X'));
+    expect(impact.verdict.kind).toBe(DELETE_VERDICT.Allowed);
+    expect(impact.autoRemovedIds).toEqual([]);
+    expect(impact.partlyRemovedIds).toEqual([]);
+  });
+
+  it('最後の下位領域を削除すると、国が存在しない年の記録も残さない', () => {
+    const p = leafTile('p', 0, 0, 10, 10, 'A');
+    const x = leafTile('X', 20, 0, 10, 10);
+    const histories = [
+      history('A', [{ year: 1000, features: [aggregate('A', ['p'])], vertices: [] }, { year: 1500, features: [aggregate('A', [])], vertices: [] }]),
+      history('p', [{ year: 1000, end: 1500, features: [p.feature], vertices: p.vertices }]),
+      history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
+    ];
+    const impact = describeDeletionImpact(deletionStateFromHistories(histories, calendar).state, fid('p'));
+    expect(impact.autoRemovedIds).toEqual([fid('A')]);
+    expect(impact.partlyRemovedIds).toEqual([]);
+    const after = deleteFeatureFromHistories(histories, fid('p'), calendar);
+    expect(after?.histories.map((h) => h.featureId)).toEqual([fid('X')]);
+  });
+
+  it('始まりの年には空で、後の年から下位領域を持つ連合の一覧が食い違っていても、関係の無い面の削除は断らない', () => {
+    const q = leafTile('q', 0, 0, 10, 10, 'M');
+    const x = leafTile('X', 20, 0, 10, 10);
+    const histories = [
+      history('W', [{ year: 1000, features: [aggregate('W', [])], vertices: [] }]),
+      history('M', [{ year: 1200, features: [aggregate('M', ['q'], 'W')], vertices: [] }]),
+      history('q', [{ year: 1200, features: [q.feature], vertices: q.vertices }]),
+      history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
+    ];
+    const { state } = deletionStateFromHistories(histories, calendar);
+    expect(judgeDeletion(state, fid('X')).kind).toBe(DELETE_VERDICT.Allowed);
+  });
+
+  it('消える連合を指す直轄領は、存在しなかった年の記録からも所属と直轄領の印が外れる', () => {
+    const tile = leafTile('D', 0, 0, 10, 10, 'U');
+    if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('直轄領の形がない');
+    const d = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
+      parentId: fid('U'), directDomain: true,
+    });
+    const x = leafTile('X', 20, 0, 10, 10, 'U');
+    const histories = [
+      history('D', [{ year: 1000, end: 1400, features: [d], vertices: tile.vertices }]),
+      history('U', [{ year: 1500, features: [aggregate('U', ['X'])], vertices: [] }]),
+      history('X', [{ year: 1500, features: [x.feature], vertices: x.vertices }]),
+    ];
+    const { state } = deletionStateFromHistories(histories, calendar);
+    const first = state.bundling?.bundles[0];
+    expect(first?.features).toEqual([]);
+    expect(first?.vertices().byId.size).toBe(0);
+    const after = deleteFeatureFromHistories(histories, fid('X'), calendar);
+    expect(after?.histories.map((h) => h.featureId)).toEqual([d.id]);
+    const released = after?.histories[0]?.series.entries[0]?.anchor.snapshot.features[0];
+    expect(released?.parentId).toBeUndefined();
+    expect(released?.kind === FEATURE_KIND.Leaf && released.directDomain).not.toBe(true);
+  });
+
   it('外の集約地物へ移した子は、元の集約地物を消しても行き先の子のまま残る', () => {
     const moved = moveAB(nestedRoot(), parentExisting(fid('Q')));
     // 前提: 移した子は自分の系列を持ち、Q の錨には居ない（Q は錨 1 枚だけ見ると空に見える形）。
