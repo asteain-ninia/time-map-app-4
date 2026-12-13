@@ -326,6 +326,30 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
   });
 });
 
+describe('一部の年の記録だけが消えた国と、その上の連合の一覧', () => {
+  it('州 p を全部の年から削除して国 M が 1750 年からだけ残るとき、連合 W の一覧にも M がその年から載る', () => {
+    const n = leafTile('n', 0, 0, 10, 10, 'N');
+    const p = leafTile('p', 20, 0, 10, 10, 'M');
+    const q = leafTile('q', 40, 0, 10, 10);
+    const qInM = leafTile('q', 40, 0, 10, 10, 'M');
+    const root = project([
+      own('W', [[1000, [aggregate('W', ['N', 'M'])], []]]),
+      own('N', [[1000, [aggregate('N', ['n'], 'W')], []]]),
+      own('M', [[1000, [aggregate('M', ['p'], 'W')], []], [1750, [aggregate('M', ['p', 'q'], 'W')], []]]),
+      own('n', [[1000, [n.feature], n.vertices]]),
+      own('p', [[1000, [p.feature], p.vertices]]),
+      own('q', [[1000, [q.feature], q.vertices], [1750, [qInM.feature], qInM.vertices]]),
+    ]);
+    expectSaves(root);
+    const after = del(root, 'p');
+    expect(seriesOf(after, 'M')).toBe('1750{M}');
+    const lists = after.histories.find((h) => h.featureId === fid('W'))?.series.entries
+      .map((e) => [e.start.year, e.anchor.snapshot.features.flatMap((f) => (f.kind === FEATURE_KIND.Aggregate ? f.childIds.map(String) : []))]);
+    expect(lists).toEqual([[1000, ['N']], [1750, ['N', 'M']]]);
+    expectSaves(after);
+  });
+});
+
 // --- F8 ------------------------------------------------------------------------------
 
 /** 国 Q（州 E・F。1000 年から）で、2000 年に E を隣の B と合体（結合）した形。 */
