@@ -2247,6 +2247,7 @@ export function App(): JSX.Element {
      * を 1 度だけ引いて、実際に閾値を割るときだけ出す。
      */
     readonly wholeFeature: boolean;
+    readonly shapeKept: boolean;
     /**
      * 地物そのものが消えるとき、後の年の記録で再び現れる年（バグ狩り 2026-11-08 の 4 回目 1-8）。消すのは
      * その年から次の錨の前までなので、後に錨があると「消えます」だけでは嘘になる。
@@ -2344,6 +2345,7 @@ export function App(): JSX.Element {
         setPendingVertexDelete({
           selection,
           wholeFeature: plan.kind === 'delete-feature',
+          shapeKept: plan.kind === 'survive' && plan.shapeKept,
           reappearsAt:
             plan.kind === 'delete-feature'
               ? reappearsAfterSliceDelete(s.domain, plan.featureId, s.currentTime, calendar)
@@ -5363,7 +5365,11 @@ export function App(): JSX.Element {
                                   formatTimePoint(pendingVertexDelete.reappearsAt),
                                 ),
                           ]
-                        : [PROPERTY_STRINGS.vertexDeleteLineSurvives]),
+                        : [
+                            pendingVertexDelete.shapeKept
+                              ? PROPERTY_STRINGS.vertexDeleteLineShapeKept
+                              : PROPERTY_STRINGS.vertexDeleteLineSurvives,
+                          ]),
                     ],
                   },
                   // 下位領域を全て失って自動で消える上位領域（H2）。行が無ければ器は群を出さない。

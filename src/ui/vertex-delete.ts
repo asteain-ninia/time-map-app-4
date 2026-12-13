@@ -27,7 +27,7 @@ import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
 import type { Calendar } from '../domain/time/calendar';
 import { compare } from '../domain/time/normalized';
-import { findJunctionVertexDelete } from '../domain/editing/shared-vertex-delete';
+import { findJunctionVertexDelete, planCollinearDelete } from '../domain/editing/shared-vertex-delete';
 import { getCalendar } from '../domain/time/calendar';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
@@ -84,6 +84,7 @@ export type VertexDeletePlan =
       readonly kind: 'survive';
       readonly featureId: FeatureId;
       readonly snapshot: FeatureSnapshot;
+      readonly shapeKept: boolean;
     }
   | {
       readonly kind: 'delete-feature';
@@ -267,7 +268,8 @@ export function buildVertexDeletePlan(
 
   // 選んだ面情報では途中・ほかの面情報では角の点は、選んだ面情報からだけ消すと境が共有頂点でつながらなくなるので断る
   // （仮決定 28）。面情報ごと消す削除（上の delete-feature）は境を残さないので、ここまで来たときだけ見る（再審査の低い指摘 1 の (b)）。
-  const junction = findJunctionVertexDelete(root.histories, feature0.id, deleted, time, getCalendar(root.settings.calendarId));
+  const calendar = getCalendar(root.settings.calendarId);
+  const junction = findJunctionVertexDelete(root.histories, feature0.id, deleted, time, calendar);
   if (junction !== undefined) {
     return {
       kind: 'refused',
@@ -289,6 +291,7 @@ export function buildVertexDeletePlan(
     kind: 'survive',
     featureId: current.id,
     snapshot: buildSnapshot({ feature: current, vertices: [], vertexDelete: { vertexIds: deleted } }),
+    shapeKept: planCollinearDelete(root.histories, feature0.id, deleted, time, calendar).length === deleted.length,
   };
 }
 
