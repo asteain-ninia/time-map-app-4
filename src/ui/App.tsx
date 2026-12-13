@@ -3907,6 +3907,7 @@ export function App(): JSX.Element {
         pending: result,
         applyResolutions: mergeBootstrap.applyResolutionsFor(proposal),
         pausedTool: true,
+        spendsMarks: true,
         anchorTime: proposal.anchorTime,
         preference: { featureId: proposal.snapshot.resultFeatureId },
       });
@@ -3924,6 +3925,7 @@ export function App(): JSX.Element {
         pending: result,
         applyResolutions: reparentBootstrap.applyResolutionsFor(proposal),
         pausedTool: true,
+        spendsMarks: true,
         anchorTime: proposal.anchorTime,
         ...(targetId !== undefined ? { preference: { featureId: targetId } } : {}),
       });
@@ -4010,6 +4012,11 @@ export function App(): JSX.Element {
         // （組み立ては `add-settle-note.ts`。単体で固定）。
         const text = addCommitStatusText(resolved, addNote);
         if (text !== null) statusMessageStoreRef.current?.success(text);
+      }
+      // 直接の確定（`onMergeCommitted`・`onReparentCommitted`）と同じく、確定したら印を捨てる。構え直しより先に
+      // 捨てないと、構え直した道具が消えた地物の印をまた対象として引き継ぐ。
+      if (result.status === PROCESS_STATUS.Committed && conflictState?.spendsMarks === true) {
+        store.getState().clearFeatureMarks();
       }
       setConflictState(null);
       if (conflictState?.pausedTool === true) reArmActiveTool();
@@ -5889,6 +5896,8 @@ interface ConflictPending {
    * この確定と関係が無く、構え直すと黙って消えるか、持ち替えていないのに「捨てますか」と聞くことになる。
    */
   readonly pausedTool: boolean;
+  /** 一覧の印を対象にした確定（所属変更・合体）。確定したら、直接の確定と同じく印を捨てる。 */
+  readonly spendsMarks?: true;
   /** 解決して確定したときに、解決の文の前に添える文（確定した根から作る）。 */
   readonly resolvedNote?: (after: DomainRoot) => string;
   /**

@@ -179,4 +179,17 @@ describe('競合解決のダイアログを閉じた後の道具', () => {
     await app.click('conflict-cancel');
     expect(app.text('knife-point-count')).toBe('1');
   });
+
+  it('印を付けた 2 つの合体を、重なりを解決して確定したら、印も捨てる（直接の確定と同じ）', async () => {
+    const app = await mount(laterOverlapWorld());
+    await startEditing(app, 1150);
+    act(() => app.store.getState().setFeatureMarks([fid('a'), fid('b')]));
+    await app.click('tool-edit.merge');
+    await app.click('merge-confirm');
+    await app.click('merge-options-confirm');
+    await resolveConflict(app);
+    expect([...app.store.getState().ledger.marked]).toEqual([]);
+    expect(app.text('merge-target-count')).toBe('0');
+    expect(app.has('merge-message')).toBe(false);
+  });
 });
