@@ -505,15 +505,17 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     owners.reduce((sum, owner) => sum + areaAt(root, owner, year), 0);
   const MARK = { at: timePointYear(2000), from: asVertexId('d'), to: asVertexId('e') };
 
-  it('C も 2000 年から e を引き、吸着したことの記録が 1 つ残る。取り消し・やり直しで記録ごと戻り、開き直しても何も言わない', () => {
+  it('C も e を引き（歴史の錨は増えず、0 年の錨から。B368）、吸着したことの記録が 1 つ残る。取り消し・やり直しで記録ごと戻り、開き直しても何も言わない', () => {
     const before = base();
     const result = committed(addAndTrimOthers(before, B, 2000));
     const after = result.state;
     expect(ids(after, 'A', 2000)).toContain('e');
     expect(ids(after, 'A', 2000)).not.toContain('d');
     expect(citedAt(after, 'C', 2000)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'e@10,10']);
-    expect(citedAt(after, 'C', 1000)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'd@10,10']);
-    expect(startsOf(after, 'C')).toEqual([0, 2000]);
+    expect(citedAt(after, 'C', 1000)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'e@10,10']);
+    // 削る前の年の A も同じ点を e で引く（C とだけ付け替えると、前の年に A と C の共有が切れる）。
+    expect(citedAt(after, 'A', 1000)).toEqual(['a0@0,0', 'a1@10,0', 'e@10,10', 'a3@0,10']);
+    expect(startsOf(after, 'C')).toEqual([0]);
     expect(after.snapMarks).toEqual([MARK]);
     for (const year of [1000, 2000]) expect(overlapsAt(after, year)).toEqual([]);
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
@@ -572,14 +574,17 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(issuesAfterReload(after)).toEqual([]);
   });
 
-  it('前の年に d へ吸着した面情報を、削る前に追加しても削った後に追加しても同じ記録になり、2000 年から e に付いて行く', () => {
-    // C1 は 0 年から、C2 は 1000 年に追加する（C1 の d と c1、D の c2 へ吸着して）。
+  it('前の年に (10,10) の角へ吸着した面情報を、削る前に追加しても削った後に追加しても同じ記録になり、e を引く', () => {
+    // C1 は 0 年から、C2 は 1000 年に追加する（C1 の角 (10,10) と c1、D の c2 へ吸着して）。角は、削る前は d、削った後は
+    // 1000 年でも e（前の年の錨も付け替わる。B368）なので、足す年に C1 が引いている id で足す。
     const C1 = face('C1', [['a1', 10, 0], ['c1', 20, 0], ['d', 10, 10]]);
     const C2 = face('C2', [['c1', 20, 0], ['c2', 20, 10], ['d', 10, 10]]);
     const root = project([history('A', 0, A), history('C1', 0, C1), history('D', 0, D)]);
     const forward = trimA(addAt(root, 1000, C2));
-    const reverse = addAt(trimA(root), 1000, C2);
-    expect(citedAt(reverse, 'C2', 1000)).toEqual(['c1@20,0', 'c2@20,10', 'd@10,10']);
+    const trimmed = trimA(root);
+    expect(ids(trimmed, 'C1', 1000)).toEqual(['a1', 'c1', 'e']);
+    const reverse = addAt(trimmed, 1000, face('C2', [['c1', 20, 0], ['c2', 20, 10], ['e', 10, 10]]));
+    expect(citedAt(reverse, 'C2', 1000)).toEqual(['c1@20,0', 'c2@20,10', 'e@10,10']);
     expect(citedAt(reverse, 'C2', 2000)).toEqual(['c1@20,0', 'c2@20,10', 'e@10,10']);
     expect(recordOf(reverse)).toEqual(recordOf(forward));
     expect(reverse.snapMarks).toEqual(forward.snapMarks);
@@ -595,7 +600,8 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(citedAt(after, 'L', 2000)).toEqual(['d@10,10', 'l1@30,-10']);
     expect(startsOf(after, 'L')).toEqual([0]);
     expect(citedAt(after, 'C', 2000)).toContain('e@10,10');
-    expect(kinds(after)).toEqual(kinds(root));
+    // d を引く面情報はどの年にも無くなるので、線情報と面情報が頂点を共有しているという行も無くなる。
+    expect(kinds(after)).toEqual([]);
   });
 
   it('削る面が上位領域の下位領域で、上位領域の直轄領が d を共有する: 直轄領も e に付け替える', () => {
@@ -710,7 +716,9 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     const Coff = face('C', [['a1', 10, 0], ['c1', 20, 0], ['c2', 20, 10], ['d', off, 10]]);
     const after = trimA(project([history('A', 0, Aoff), history('C', 0, Coff), history('D', 0, D)]));
     expect(citedAt(after, 'C', 2000)).toEqual(['a1@10,0', 'c1@20,0', 'c2@20,10', 'e@10,10']);
-    expect(citedAt(after, 'C', 1000)).toContain(`d@${String(off)},10`);
+    // 前の年の錨も e の座標になる（目盛り 1 つ未満のずれなので、どの年にも新しい重なりはできない）。
+    expect(citedAt(after, 'C', 1000)).toContain('e@10,10');
+    expect(overlapsAt(after, 1000)).toEqual([]);
     expect(overlapsAt(after, 2000)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
   });
@@ -804,7 +812,9 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     const after = committed(addAndTrimOthers(root, Bw, 2000)).state;
     expect(ids(after, 'A', 2000)).toEqual(['a0', 'q', 'e', 'b3']);
     expect(ids(after, 'C', 2000)).toEqual(['q', 'c1', 'c2', 'e']);
-    expect(ids(after, 'C', 1000)).toEqual(['s', 'c1', 'c2', 'd']);
+    expect(ids(after, 'C', 1000)).toEqual(['q', 'c1', 'c2', 'e']);
+    expect(ids(after, 'A', 1000)).toEqual(['a0', 'q', 'e', 'a3']);
+    expect(overlapsAt(after, 1000)).toEqual([]);
     expect(overlapsAt(after, 2000)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);
   });
@@ -849,7 +859,9 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     expect(ids(after, 'Z', ADD_YEAR)).not.toContain('x');
     expect(ids(after, 'P1', ADD_YEAR)).toContain('y');
     expect(ids(after, 'P1', ADD_YEAR)).not.toContain('x');
-    expect(ids(after, 'P1', 1000)).toContain('x');
+    // 前の年の P1 も y を引く（歴史の錨を増やさずに付け替える。B368）。
+    expect(ids(after, 'P1', 1000)).toContain('y');
+    expect(startsOf(after, 'P1')).toEqual([0]);
     expect(after.snapMarks).toEqual([{ at: timePointYear(ADD_YEAR), from: asVertexId('x'), to: asVertexId('y') }]);
     expect(overlapsAt(after, ADD_YEAR)).toEqual([]);
     expect(issuesAfterReload(after)).toEqual([]);

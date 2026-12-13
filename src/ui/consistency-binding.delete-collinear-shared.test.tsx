@@ -335,6 +335,46 @@ describe('境の途中の一直線上の共有頂点の削除は、歴史の錨�
     expect(citedAt(app.root, 'H', 1000)).toEqual(['h0', 'q', 'd', 'p', 'h3']);
   });
 
+  it('隣と共有していない、辺の途中の一直線上の頂点も、歴史の錨を増やさずに全部の年から消える（段 S7）', () => {
+    const W = verts([['h0', 0, 0], ['x', 5, 0], ['q', 10, 0], ['p', 10, 10], ['h3', 0, 10]]);
+    const alone = leafOf('H', ['h0', 'x', 'q', 'p', 'h3']);
+    const root = project([
+      hist('H', [
+        { year: 0, features: [alone], vertices: W },
+        { year: 3000, features: [renamed(alone, '後の甲')], vertices: W },
+      ]),
+    ]);
+    expect(noticeFor(root, 'H', 1500, ['x'])).toEqual([
+      PROPERTY_STRINGS.vertexDeleteLineShapeKept,
+      PROPERTY_STRINGS.vertexDeleteLineReleased(1),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['x']).status).toBe('committed');
+    expect(starts(app.root, 'H')).toEqual(['0', '3000']);
+    for (const year of [500, 1500, 3500]) expect(citedAt(app.root, 'H', year)).toEqual(['h0', 'q', 'p', 'h3']);
+    expect(issues(reopen(app.root))).toEqual([]);
+    app.undo();
+    expect(app.root).toBe(root);
+  });
+
+  it('今は隣と共有していない頂点でも、前の年に別の面情報の角だったなら、その年の記録に残し、選んだ面情報に見ている年の錨を立てる（段 S7）', () => {
+    const root = project([
+      hist('H', [{ year: 0, features: [H], vertices: V }]),
+      hist('D1', [{ year: 0, end: 1000, features: [leafOf('D1', ['q', 'd1', 'e', 'd'])], vertices: V }]),
+      hist('D2', [{ year: 0, end: 1000, features: [leafOf('D2', ['d', 'e', 'd2', 'p'])], vertices: V }]),
+    ]);
+    expect(noticeFor(root, 'H', 1500, ['d'])).toEqual([
+      PROPERTY_STRINGS.vertexDeleteLineShapeKept,
+      PROPERTY_STRINGS.vertexDeleteLineBlocked(1),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('H', 1500, ['d']).status).toBe('committed');
+    expect(starts(app.root, 'H')).toEqual(['0', '1500']);
+    expect(citedAt(app.root, 'H', 500)).toContain('d');
+    expect(citedAt(app.root, 'H', 1500)).not.toContain('d');
+    expect(seams(app.root)).toEqual([]);
+  });
+
   // 斜めの境。目盛りに丸めた途中の頂点 m は辺の線からわずかに外れる。
   const S = verts([
     ['k0', 0, 0], ['a', 10, 0], ['m', 10.8571429, 2], ['b', 13, 7], ['k3', 0, 7], ['n1', 20, 0], ['n2', 20, 7],

@@ -551,7 +551,10 @@ function vertexIdsAt(root: DomainRoot, id: string | FeatureId, year: number): st
   return f?.kind === FEATURE_KIND.Leaf ? f.shape.rings.flatMap((r) => r.vertexIds.map(String)) : [];
 }
 
-/** `year` 年に、地物 `id` の辺 `from`–`to` の `at` に頂点 `vertexId` を足す（形を変える編集の束ね。隣の同じ辺にも入る）。 */
+/**
+ * `year` 年から、地物 `id` の辺 `from`–`to` の `at` に頂点 `vertexId` がある記録を作る（隣の同じ辺にも入る）。辺の上へ直に
+ * 足すと前の年の記録にも入る（B368 の段 S7）ので、辺の外へ足してから、同じ年に `at` へ動かす。
+ */
 function addVertexOnEdge(
   root: DomainRoot,
   id: FeatureId,
@@ -568,7 +571,7 @@ function addVertexOnEdge(
   if (i < 0) throw new Error('足す辺が無い');
   const start = ring.vertexIds[i]!;
   const end = ring.vertexIds[(i + 1) % ring.vertexIds.length]!;
-  const added = createVertex(asVertexId(vertexId), at);
+  const added = createVertex(asVertexId(vertexId), { lon: at.lon - 0.5, lat: at.lat });
   const ids = [...ring.vertexIds.slice(0, i + 1), added.id, ...ring.vertexIds.slice(i + 1)];
   const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.VertexAdd).startProcess(
     createEditProposal(id, Y(year), {
@@ -578,7 +581,7 @@ function addVertexOnEdge(
     }),
   );
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`頂点の追加が確定しなかった: ${result.status}`);
-  return result.state;
+  return moveVertex(result.state, id, vertexId, at, year);
 }
 
 /** 経度を 180 度だけ東へずらす（-180 以上 180 未満へ折り返す）。 */

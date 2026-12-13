@@ -250,6 +250,86 @@ describe('E2E の合成データで、画面と同じ確定の束ねを通す', 
   });
 });
 
+describe('重なりの解決が、前の年の錨の角も相手の角へ付け替える（B368 の S6）', () => {
+  it('画面と同じ確定: 州 Q の 500 年の錨の角 d が相手の角 e に替わっても、Q は削った数に入らない', () => {
+    // 国 G の州 P（東）・Q（西）は、外の面情報 O と角 d (10,0) を共有する（だから d は動かない）。X は P の南に接し、d と同じ
+    // 位置に別の頂点 e を持つ。G を 1000 年に南へ 2 動かすと P が X に食い込む。X を優先して P を削ると、P の角 d は e に揃い、
+    // d を使う Q・O も、前の年の錨から e を引く。
+    const at: Record<string, readonly [number, number]> = {
+      d: [10, 0], e: [10, 0], o0: [0, -10], o1: [10, -10], o3: [0, 0], x2: [25, -10], x3: [25, 0],
+      p1: [20, 0], p2: [20, 10], q1: [10, 10], q2: [0, 10],
+    };
+    const hist = (feature: Feature, ids: readonly string[], years: readonly number[]) => ({
+      featureId: feature.id,
+      series: {
+        entries: years.map((y, i) =>
+          createAnchorEntry(
+            createAnchor(asAnchorId(`${String(feature.id)}-${String(y)}`), {
+              features: [feature],
+              vertices: createVertexStore(ids.map((v) => createVertex(asVertexId(v), { lon: at[v]![0], lat: at[v]![1] }))),
+            }),
+            timePointYear(y),
+            i + 1 < years.length ? timePointYear(years[i + 1]!) : null,
+          ),
+        ),
+      },
+    });
+    const outside = (id: string, ids: readonly string[]) =>
+      hist(createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, ring(`r-${id}`, ids)), ids, [0]);
+    const P = ['d', 'p1', 'p2', 'q1'];
+    const Q = ['o3', 'd', 'q1', 'q2'];
+    const nation = createAggregateFeature(asFeatureId('国'), createBasicAttributes('国', 0, 9999), COLOR, [asFeatureId('P'), asFeatureId('Q')]);
+    const root: DomainProject = {
+      ...project([]),
+      histories: [
+        hist(nation, [], [500]),
+        hist(leaf('P', '国', P), P, [500]),
+        hist(leaf('Q', '国', Q), Q, [500]),
+        outside('O', ['o0', 'o1', 'd', 'o3']),
+        outside('X', ['e', 'o1', 'x2', 'x3']),
+      ],
+    };
+    const features = featuresAt(root, T);
+    const movePlan = planAggregateMove(nation.id, features);
+    const proposal = createEditProposal(
+      nation.id,
+      T,
+      buildSnapshot({ feature: nation, vertices: moveVertexSet(movePlan.movingVertexIds, verticesAt(root, T), { dLon: 0, dLat: -2 }) }),
+    );
+    let n = 0;
+    const binding = createLiveShapeEditBinding(
+      {
+        getRoot: () => root,
+        nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
+        nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
+      },
+      UI_COMMAND_LABEL.FeatureMove,
+    );
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`ダイアログが出ない: ${first.status}`);
+    const outsiders = new Set([asFeatureId('X'), asFeatureId('O')]);
+    const result = binding.applyResolutionsFor(proposal)(
+      first.conflicts.map((conflict) => {
+        const [keep, trim] = outsiders.has(conflict.a.featureId)
+          ? [conflict.a.featureId, conflict.b.featureId]
+          : [conflict.b.featureId, conflict.a.featureId];
+        return { conflictId: conflict.id, priorityFeatureId: keep, adjustFeatureId: trim };
+      }),
+    );
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+    const citedBy = (id: string, year: number): readonly string[] => {
+      const f = featuresAt(result.state, timePointYear(year)).find((x) => x.id === asFeatureId(id));
+      return f?.kind === 'leaf' ? f.shape.rings[0]!.vertexIds.map(String) : [];
+    };
+    // 前提: 前の年（700 年）の Q と O も e を引き、O の歴史の錨は増えない。
+    for (const id of ['Q', 'O']) expect(citedBy(id, 700), id).toContain('e');
+    expect(result.state.histories.find((h) => h.featureId === asFeatureId('O'))!.series.entries).toHaveLength(1);
+    const counted = resolvedAggregateMoveResult(aggregateMoveTrial(root, proposal), result.state, T, movePlan);
+    expect(counted.trimmedLeafCount).toBe(1);
+    expect(counted.movedLeafCount).toBe(1);
+  });
+});
+
 describe('削りでできた角が、引く前の頂点の座標にたまたま戻る（GPT の審査の指摘）', () => {
   // 下位領域 A（(0,-10)・d(5,0)・(0,10)・(-10,0)）と外の面 B（(0,-10)・(15,-10)・(15,10)・(0,10)・e(5,0)）は両端の
   // 2 点を共有し、中央の点だけ［共有を解く］で d と e に分けてある（同じ座標の別の頂点）。A と離れた下位領域 C と

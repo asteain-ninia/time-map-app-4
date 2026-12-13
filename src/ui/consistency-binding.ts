@@ -63,6 +63,7 @@ import {
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
+import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../domain/anchor';
 import {
@@ -446,6 +447,9 @@ const detectAllOverlaps: SpatialDetectorFor = (_access, proposal, cache) =>
  * 引いている頂点の本体のどれかが別のオブジェクトなら「変わった」と見る（末端の形の覚え
  * `TerminalShapeCache` と同じ、参照の同一性による判定）。
  *
+ * ただし、記録が変わっても形が少しも変わらない面情報（名前だけ・辺の線にちょうど乗る頂点が出入りしただけ。
+ * `sameOutline`）は、重なりを変えないので入れない。
+ *
  * 経路（どの道具が何を掴んだか）ではなく結果の状態から決める（教訓 5.6）: 共有頂点を動かせば
  * 掴んでいない隣の面も入り、面を消す提案なら何も入らない。子が全部去って末端に戻った面も入る。
  */
@@ -466,7 +470,12 @@ function changedFeatureIdsAt(
   const changed = new Set<FeatureId>();
   for (const feature of afterFeatures) {
     // 子が全部去った面は、記録が同じでも末端に戻り、その形で重なるようになる。
-    if (beforeById.get(feature.id) !== feature || (parentsBefore.has(feature.id) && !parentsAfter.has(feature.id))) {
+    const was = beforeById.get(feature.id);
+    if (
+      (was !== feature &&
+        (was === undefined || was.parentId !== feature.parentId || !sameOutline(was, beforeStore, feature, afterStore))) ||
+      (parentsBefore.has(feature.id) && !parentsAfter.has(feature.id))
+    ) {
       changed.add(feature.id);
       continue;
     }

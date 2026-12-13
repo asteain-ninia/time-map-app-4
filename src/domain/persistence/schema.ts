@@ -444,6 +444,7 @@ export const snapMarkSchema = z
     at: timePointSchema,
     from: idSchema,
     to: idSchema,
+    trackedBefore: timePointSchema.optional(),
   })
   .strict()
   .refine((m) => m.from !== m.to, { message: 'snap mark points a vertex to itself' });
