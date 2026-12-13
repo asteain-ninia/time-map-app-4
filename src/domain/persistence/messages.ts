@@ -49,6 +49,9 @@ export const PERSISTENCE_MESSAGES = {
   preSaveChildListMismatchRepair: ' → 次に開くと、一覧を各年の実際の所属に合わせます',
   preSaveLeafWithChildren: (name: string, year: string): string =>
     `${quoted(name)}は、${year}に 1 枚の面のまま下位領域を持っています → 次に開くと、直し方を聞かれます（既定は、直轄領を作って下位領域と直轄領を束ねる地物にします）`,
+  /** 同じ形で、直轄領を作れない（読み込みの修復の既定が「そのまま残す」になる）とき。 */
+  preSaveLeafWithChildrenKept: (name: string, year: string): string =>
+    `${quoted(name)}は、${year}に 1 枚の面のまま下位領域を持っています → 次に開くと、直し方を聞かれます（直轄領を自動では作れない形なので、既定は、そのまま残します）`,
   preSaveNeverExistsAggregate: (name: string): string =>
     `${name.trim() === '' ? UNNAMED_AGGREGATE : `集約地物「${name}」`}には、どの年にも下位領域がありません`,
   preSaveNeverExistsDirectDomain: (name: string, parentName: string): string =>

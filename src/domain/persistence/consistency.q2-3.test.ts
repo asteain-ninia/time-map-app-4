@@ -52,13 +52,18 @@ function square(
   optional: OptionalCommonFields = {},
   shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
 ): { feature: Feature; vertices: Vertex[] } {
+  return area(id, [[x, y], [x + 10, y], [x + 10, y + 10], [x, y + 10]], optional, shareWith);
+}
+
+/** 面情報 `id`。`corners` は外周の［経度, 緯度］。 */
+function area(
+  id: string,
+  corners: readonly (readonly [number, number])[],
+  optional: OptionalCommonFields = {},
+  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
+): { feature: Feature; vertices: Vertex[] } {
   const vertices = shareCorners(
-    [
-      createVertex(asVertexId(`${id}0`), { lon: x, lat: y }),
-      createVertex(asVertexId(`${id}1`), { lon: x + 10, lat: y }),
-      createVertex(asVertexId(`${id}2`), { lon: x + 10, lat: y + 10 }),
-      createVertex(asVertexId(`${id}3`), { lon: x, lat: y + 10 }),
-    ],
+    corners.map(([lon, lat], i) => createVertex(asVertexId(`${id}${String(i)}`), { lon, lat })),
     shareWith,
   );
   const feature = createLeafFeature(
@@ -296,6 +301,18 @@ describe('保存の前の確認は、下位領域を持つ末端地物も聞く�
     expect(problems.some(isBlockingPreSaveProblem)).toBe(false);
     expect(preSaveConfirmLines(problems, () => '王国', (at) => `${String(at.year)}年`)).toEqual([
       '「王国」は、1100年に 1 枚の面のまま下位領域を持っています → 次に開くと、直し方を聞かれます（既定は、直轄領を作って下位領域と直轄領を束ねる地物にします）',
+    ]);
+  });
+
+  it('直轄領を作れない形なら、読み込みの修復の既定と同じく「そのまま残します」と言う', () => {
+    // 州 C は国 P の斜めの辺に外から接する。目盛りに丸めた C の角は辺の線にちょうど乗らず、直轄領を組み立てられない。
+    const p = area('P', [[0, 0], [7, 0], [0, 3]]);
+    const c = area('C', [[6.8372093, 0.0697674], [9.8372093, 3.0697674], [8.6472093, 3.5797674], [5.6472093, 0.5797674]], { parentId: asFeatureId('P') });
+    const root = project([history('P', [[1100, null, p.feature, p.vertices]]), history('C', [[1100, null, c.feature, c.vertices]])]);
+    const inc = checkConsistency(root, calendar).inconsistencies.find((i) => i.detail === 'leaf-with-children')!;
+    expect(repairOptionsInContext(inc, root, calendar).options[0]?.id).toBe(REPAIR_OPTION.KeepLeafWithChildren);
+    expect(preSaveConfirmLines(checkBeforeSave(root, calendar), () => '王国', (at) => `${String(at.year)}年`)).toEqual([
+      '「王国」は、1100年に 1 枚の面のまま下位領域を持っています → 次に開くと、直し方を聞かれます（直轄領を自動では作れない形なので、既定は、そのまま残します）',
     ]);
   });
 });
