@@ -469,7 +469,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     expect(app.store.getState().activeFeature).toBe(fid('a'));
   });
 
-  it.each([0, 1])('面の頂点が %i 個の状態から一覧の地物を終わらせても、確定結果が残る', async (points) => {
+  it.each([0, 1, 2])('面の頂点が %i 個の状態から一覧の地物を終わらせても、確定結果が残る', async (points) => {
     const app = await drawArea(points);
     await openRowMenu(app, 'c');
     await choose(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
@@ -478,11 +478,24 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     const result = app.text('statusbar-result');
     expect(result).toContain('「シー」は');
     expect(result).toContain('終わったことにしました');
-    if (points === 1) {
-      expect(result).toContain('描きかけの頂点 1 個を捨てました');
+    if (points > 0) {
+      expect(result).toContain(`描きかけの頂点 ${points} 個を捨てました`);
     } else {
       expect(result).not.toContain('捨てました');
     }
+  });
+
+  it('地物を終わらせた後で描き始めた面を捨てても、前の終了結果を付け足さない', async () => {
+    const app = await drawArea(0);
+    await openRowMenu(app, 'c');
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
+    expect(app.text('statusbar-result')).toContain('終わったことにしました');
+
+    await app.tap('add-input-layer', 30, 15);
+    act(() => app.store.getState().setActiveFeature(fid('a')));
+    const result = app.text('statusbar-result');
+    expect(result).toContain('描きかけの頂点 1 個を捨てました');
+    expect(result).not.toContain('終わったことにしました');
   });
 
   it('確定できない点数の描きかけなら、聞かずにシーを選んで道具を替える（視点は動かさない）', async () => {

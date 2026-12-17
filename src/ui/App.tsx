@@ -234,6 +234,7 @@ import {
   StatusMessageStore,
   moveTrailerKey,
   type StatusAction,
+  type StatusMessage,
 } from './shell/status-message';
 import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { propertyEditLabel } from './property/edit-label';
@@ -915,12 +916,7 @@ export function App(): JSX.Element {
   // 下書きを捨てた文（続いて対象を手放したら、同じ文の後ろへ続ける。B134）。
   const selectionDiscardNoticeRef = useRef<string | null>(null);
   // 終了の確定で選択が動いたら、その描画で部品から届く破棄の知らせを確定結果に続ける（B385）。
-  const endHereResultRef = useRef<ReturnType<StatusMessageStore['get']>>(null);
-  const selectionForEndHere = useStore(store, (s) => s.activeFeature);
-  useEffect(() => {
-    // 部品の後片付けは親より先に走る。次の操作の破棄には持ち越さない。
-    endHereResultRef.current = null;
-  }, [selectionForEndHere]);
+  const endHereResultRef = useRef<StatusMessage | null>(null);
   const onToolDraftDiscarded = useCallback(
     (count: number) => {
       const text = ADD_STRINGS.draftDiscarded(count);
@@ -5526,6 +5522,8 @@ export function App(): JSX.Element {
               drawSink={surveyDrawSink}
               onDrawingChange={setSurveyDrafting}
             />
+            {/* B385: 道具が破棄を知らせた後に控えを消すため、道具の後ろに置く。 */}
+            <EndHereResultCleanup store={store} resultRef={endHereResultRef} />
             {/* U35 — conflict-resolution modal (FR-62 / FR-63). Mounted only while a
                 confirmation is paused; it sits ABOVE the tool input layers and takes
                 input first (教訓 5.14). Its applyResolutions is proposal-bound to the
@@ -5609,6 +5607,18 @@ const KNIFE_DEFAULT_COLOR = withFillOpacity(
 
 /** HB3-11: base screen position for the first detail panel (later panels cascade). */
 const DETAIL_PANEL_BASE_POS = { x: 160, y: 120 };
+
+// 選択の購読はここに閉じ、選ぶたびに App 全体を描き直さない。
+function EndHereResultCleanup({ store, resultRef }: {
+  readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
+  readonly resultRef: React.MutableRefObject<StatusMessage | null>;
+}): null {
+  const activeFeature = useStore(store, (s) => s.activeFeature);
+  useEffect(() => {
+    resultRef.current = null;
+  }, [activeFeature, resultRef]);
+  return null;
+}
 
 /**
  * Mount {@link AddToolController} with the live FACE parent candidates (FR-77 親面).
