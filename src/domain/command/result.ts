@@ -26,7 +26,11 @@ import type { DomainId } from '../ids';
  *     symmetrically for execute / undo / redo, with no double-notification.
  */
 export interface CommandResult {
-  /** Elements that existed before and still exist after (possibly changed). */
+  /**
+   * 操作の前後に存在し、この結果が通知対象として報告する既存の要素。
+   * 存在する全要素の一覧とは限らず、値が変わったことも保証しない。
+   * 例: 競合解決の優先側も含む。全部の年の削除では残った地物をすべて含む。
+   */
   readonly survived: ReadonlySet<DomainId>;
   /** Elements newly minted by this command (their first-generation IDs). */
   readonly created: ReadonlySet<DomainId>;

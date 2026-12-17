@@ -1894,7 +1894,18 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     ]);
     expect(committed.status).toBe(PROCESS_STATUS.Committed);
     if (committed.status !== PROCESS_STATUS.Committed) return;
-    root = committed.command.execute(root).state;
+    // B387: 優先側の記録は変わらなくても、競合の解決に参加したので通知する。
+    const added = committed.command.execute(root);
+    const undone = committed.command.undo(added.state);
+    const redone = committed.command.redo(undone.state);
+    root = added.state;
+    const priority = (state: DomainRoot) => state.histories.find((h) => h.featureId === a.feature.id);
+    expect(priority(root)).toEqual(priority(baseline));
+    for (const { result } of [added, undone, redone]) {
+      expect(result.survived).toEqual(new Set([a.feature.id]));
+      expect(result.touched).toEqual(new Set([a.feature.id, b.feature.id]));
+    }
+
 
     // (1) The trimmed adjust cites the PRIORITY's own vertex ids at the shared edge.
     const bIds = leafVertexIdsAt(root, T, 'f-b');
@@ -1923,7 +1934,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // project — deep-compared against the INDEPENDENT `baseline` snapshot, so a broken
     // round-trip (or an in-place mutation of the baseline) would fail here (LOW-3).
     expect(isCompositeCommand(committed.command)).toBe(true);
-    expect(committed.command.undo(root).state).toEqual(baseline);
+    expect(undone.state).toEqual(baseline);
   });
 
   it('一致頂点ゼロ: 優先地物の頂点 id は漏れず、辺の途中に乗る削った角は優先地物の辺にも入って共有頂点になる（B198）', () => {
@@ -2582,9 +2593,7 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
     expect(bindingOver(root).startProcess(proposal).status).toBe(PROCESS_STATUS.Committed);
   });
 
-  // B98: 形の変わった面は結果の状態から決める。共有頂点を動かすと、掴んでいない隣の面の形も
-  // 変わるので、その面と第三の面の重なりも止める（提案の地物だけを見ていると見逃す）。
-  it('共有頂点を動かして、提案の地物でない隣の面が第三の面に重なっても止める', () => {
+  function adjacentLeaves() {
     const a = squareLeaf('f-a', 'va', 0, 0);
     // f-b は f-a の右辺の 2 頂点（va-1 (2,0) と va-2 (2,2)）を共有する [2,4]×[0,2]。
     const bOwn = [createVertex(asVertexId('vb-2'), { lon: 4, lat: 0 }), createVertex(asVertexId('vb-3'), { lon: 4, lat: 2 })];
@@ -2595,12 +2604,42 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
       asVertexId('va-2'),
     ]);
     const b = createLeafFeature(asFeatureId('f-b'), createBasicAttributes('f-b', 0, 0), color, createShape([bRing]));
-    // f-d は [3,5]×[2.5,4.5]。いまはどの面にも触れない。
-    const d = squareLeaf('f-d', 'vd', 3, 2.5);
     let root = emptyProject();
     root = applyAddProposal(root, { featureId: a.feature.id, anchorTime: T, snapshot: addSnapshot(a.feature, a.vertices) });
-    root = applyAddProposal(root, { featureId: b.id, anchorTime: T, snapshot: addSnapshot(b, bOwn) });
-    root = applyAddProposal(root, { featureId: d.feature.id, anchorTime: T, snapshot: addSnapshot(d.feature, d.vertices) });
+    root = applyAddProposal(root, { featureId: b.id, anchorTime: T, snapshot: addSnapshot(b, [...bOwn, a.vertices[1]!, a.vertices[2]!]) });
+    return { root, a, b };
+  }
+
+  it('B387: 共有頂点の座標だけが変わる隣の面も確定・取り消し・やり直しで数える', () => {
+    const { root, a, b } = adjacentLeaves();
+    const id = asVertexId('va-2');
+    const proposal = createEditProposal(a.feature.id, T, {
+      feature: a.feature,
+      vertices: [createVertex(id, { lon: 2, lat: 3 })],
+    });
+    const committed = bindingOver(root).startProcess(proposal);
+    expect(committed.status).toBe(PROCESS_STATUS.Committed);
+    if (committed.status !== PROCESS_STATUS.Committed) return;
+    const moved = committed.command.execute(root);
+    const undone = committed.command.undo(moved.state);
+    const redone = committed.command.redo(undone.state);
+    for (const [{ state, result }, lat] of [[moved, 3], [undone, 2], [redone, 3]] as const) {
+      expect(featureByIdAt(state, T, b.id)).toEqual(b);
+      const neighbor = state.histories.find((h) => h.featureId === b.id);
+      const store = neighbor?.series.entries[0]?.anchor.snapshot.vertices;
+      expect(store?.byId.get(id)?.coordinate).toEqual({ lon: 2, lat });
+      expect(result.survived).toEqual(new Set([a.feature.id, b.id]));
+      expect(result.touched).toEqual(new Set([a.feature.id, b.id]));
+    }
+  });
+
+  // B98: 形の変わった面は結果の状態から決める。共有頂点を動かすと、掴んでいない隣の面の形も
+  // 変わるので、その面と第三の面の重なりも止める（提案の地物だけを見ていると見逃す）。
+  it('共有頂点を動かして、提案の地物でない隣の面が第三の面に重なっても止める', () => {
+    const { root: pair, a } = adjacentLeaves();
+    // f-d は [3,5]×[2.5,4.5]。いまはどの面にも触れない。
+    const d = squareLeaf('f-d', 'vd', 3, 2.5);
+    const root = applyAddProposal(pair, { featureId: d.feature.id, anchorTime: T, snapshot: addSnapshot(d.feature, d.vertices) });
 
     // f-a を掴んで共有頂点 va-2 を (2,4) へ。f-a は f-d に触れないが、f-b の上の辺 (2,4)→(4,2) が f-d を横切る。
     const proposal = createEditProposal(a.feature.id, T, {

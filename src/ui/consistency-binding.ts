@@ -903,20 +903,6 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
 }
 
 /**
- * U12 — wrap the net change (baseline → finalState) as ONE indivisible command
- * (single undo unit, FR-73 / FR-94). The orchestrator hands the baseline and
- * final state plus the touched feature ids; the command is a whole-state swap
- * (the domain root is immutable, so execute returns the captured final and undo
- * restores the captured baseline — a deterministic replay, 教訓 5.20).
- *
- * `label` は **確定経路ごとに違う**（{@link labelledMakeCommand}）。以前はこの関数を
- * 共有する 6 つの束ね（追加・素性の変更・分割・穴あけ・結合・所属変更）が揃って
- * `'edit'` を入れていたため、面を 1 つ追加しただけで状態行に「素性の変更を行いました」と
- * 出て、**何をしたのかが読み取れなかった**（実データで確認）。値は
- * `shell/command-result.ts` の {@link UI_COMMAND_LABEL} が唯一の定義箇所で、同じ
- * module の写像表が画面へ出す日本語を決める（教訓 5.51 出口 1 か所で写像する）。
- */
-/**
  * どこかの年の錨に居る地物の id（系列の持ち主と、錨に載っている地物）。
  *
  * **地物の増減は地物の id で数える**（増分 7 の手直し 2 回目 / 設計適合 指摘 2）。旧版は系列の id の差で数えて
@@ -987,6 +973,20 @@ function changedHistoryFeatureIds(baseline: DomainRoot, finalState: DomainRoot):
   return changed;
 }
 
+/**
+ * U12 — wrap the net change (baseline → finalState) as ONE indivisible command
+ * (single undo unit, FR-73 / FR-94). The orchestrator hands the baseline and
+ * final state plus the touched feature ids; the command is a whole-state swap
+ * (the domain root is immutable, so execute returns the captured final and undo
+ * restores the captured baseline — a deterministic replay, 教訓 5.20).
+ *
+ * `label` は **確定経路ごとに違う**（{@link labelledMakeCommand}）。以前はこの関数を
+ * 共有する 6 つの束ね（追加・素性の変更・分割・穴あけ・結合・所属変更）が揃って
+ * `'edit'` を入れていたため、面を 1 つ追加しただけで状態行に「素性の変更を行いました」と
+ * 出て、**何をしたのかが読み取れなかった**（実データで確認）。値は
+ * `shell/command-result.ts` の {@link UI_COMMAND_LABEL} が唯一の定義箇所で、同じ
+ * module の写像表が画面へ出す日本語を決める（教訓 5.51 出口 1 か所で写像する）。
+ */
 function makeCommand(
   baseline: DomainRoot,
   finalState: DomainRoot,
@@ -998,14 +998,9 @@ function makeCommand(
   const created = new Set<DomainId>();
   const survived = new Set<DomainId>();
   const deleted = new Set<DomainId>();
-  // finding5 — derive created/survived from the ACTUAL history-id delta, not only
-  // the orchestrator-supplied `touched`. For a split, the inheritor is the
-  // proposal.featureId (in `touched`) but the NON-inherited new feature is born
-  // INSIDE applyProposal and never appears in `touched` (touchedFeatureIds only
-  // unions the proposal id + resolution participants). Diffing baseline↔final
-  // histories captures that new feature as `created`, so undo/redo's selection
-  // re-resolution promotes / drops it correctly (教訓 5.11 / FR-94). The supplied
-  // `touched` is unioned in so resolution-participant edits stay accounted for.
+  // 分割で生まれる非継承側など、提案にない増減も履歴の地物 id の差から拾う。
+  // 前後に残る地物では、記録が変わったもの（共有頂点の座標だけが変わる隣も含む）と、
+  // 明示された操作対象（提案の地物・記録が変わらない競合解決の参加者も含む）を数える。
   for (const id of finalIds) {
     if (!baselineIds.has(id)) created.add(id);
   }
