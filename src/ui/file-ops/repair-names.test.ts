@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import {
   INCONSISTENCY,
@@ -23,12 +24,12 @@ function feature(id: string, kind: string, name: string): unknown {
 }
 
 /** `owner` の歴史。entries は [開始年, その年の地物たち] の並び。 */
-function history(owner: string, entries: readonly (readonly [number, readonly unknown[]])[]): unknown {
+function history(owner: string, entries: readonly (readonly [number | TimePoint, readonly unknown[]])[]): unknown {
   return {
     featureId: asFeatureId(owner),
     series: {
       entries: entries.map(([year, features]) => ({
-        start: { year },
+        start: typeof year === 'number' ? timePointYear(year) : year,
         end: null,
         anchor: { snapshot: { features } },
       })),
@@ -37,7 +38,7 @@ function history(owner: string, entries: readonly (readonly [number, readonly un
 }
 
 function project(histories: readonly unknown[]): DomainProject {
-  return { histories } as unknown as DomainProject;
+  return { histories, settings: { calendarId: 'gregorian' } } as unknown as DomainProject;
 }
 
 const id = (s: string): FeatureId => asFeatureId(s);
@@ -68,11 +69,11 @@ describe('buildRepairNamer', () => {
   const namer = buildRepairNamer(PROJECT);
 
   it('名前はいちばん新しい年のもの・年は最初に現れた年・種類は面/線/点', () => {
-    expect(namer.featureInfo(id('f-1'))).toEqual({ name: 'アルラーク国', kindLabel: '面', createdYear: 1200 });
-    expect(namer.featureInfo(id('f-3'))).toEqual({ name: null, kindLabel: '線', createdYear: 1600 });
+    expect(namer.featureInfo(id('f-1'))).toEqual({ name: 'アルラーク国', kindLabel: '面', createdAt: timePointYear(1200) });
+    expect(namer.featureInfo(id('f-3'))).toEqual({ name: null, kindLabel: '線', createdAt: timePointYear(1600) });
     expect(namer.featureInfo(id('f-4')).kindLabel).toBe('点');
     expect(namer.featureInfo(id('f-5')).kindLabel).toBe('面');
-    expect(namer.featureInfo(id('nowhere'))).toEqual({ name: null, kindLabel: '地物', createdYear: null });
+    expect(namer.featureInfo(id('nowhere'))).toEqual({ name: null, kindLabel: '地物', createdAt: null });
   });
 
   it('名前が空・ID と同じなら「名前のない面（1500年に作成）」（設計書 §H.1）', () => {
@@ -127,6 +128,24 @@ describe('buildRepairNamer', () => {
     };
     expect(describeInconsistency(inc, namer)).toBe(
       `${INCONSISTENCY_LABELS[INCONSISTENCY.AnchorSpatialOverlap]}（対象: 州（900年に作成）、州（1100年に作成））`,
+    );
+  });
+
+  it('同じ年に現れた同名の地物は、最初に現れた月日で見分ける', () => {
+    const a = feature('a', 'leaf', '州');
+    const b = feature('b', 'leaf', '州');
+    const dated = buildRepairNamer(project([
+      history('a', [[timePointYearMonthDay(0, 12, 1), [a]]]),
+      history('b', [[timePointYearMonthDay(0, 1, 20), [b]]]),
+      history('a', [[timePointYearMonthDay(0, 1, 10), [a]]]),
+    ]));
+    const inc: Inconsistency = {
+      kind: INCONSISTENCY.AnchorSpatialOverlap,
+      featureIds: [id('a'), id('b')],
+      featureNames: ['州', '州'],
+    };
+    expect(describeInconsistency(inc, dated)).toBe(
+      `${INCONSISTENCY_LABELS[INCONSISTENCY.AnchorSpatialOverlap]}（対象: 州（0年1月10日に作成）、州（0年1月20日に作成））`,
     );
   });
 
