@@ -1388,7 +1388,15 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const ids = after.state.histories.map((h) => h.featureId);
     expect(ids).toEqual([b.feature.id]);
     expect(after.result.deleted.has(a.feature.id)).toBe(true);
-    expect(after.result.survived.has(b.feature.id)).toBe(true);
+    // B387: 離れた b は残るが、記録は変わらない。
+    const undone = command.undo(after.state);
+    const redone = command.redo(undone.state);
+    expect(undone.result.created).toEqual(new Set([a.feature.id]));
+    expect(redone.result.deleted).toEqual(new Set([a.feature.id]));
+    for (const outcome of [after, undone, redone]) {
+      expect(outcome.result.survived).toEqual(new Set());
+      expect(outcome.result.touched).toEqual(new Set([a.feature.id]));
+    }
   });
 
   // 所有者の裁定 2026-09-07「直す」: 集約地物 P を消しても、P から外の集約地物 Q へ移した
@@ -1439,6 +1447,14 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const undone = command.undo(after.state);
     expect(undone.state).toBe(root);
     const redone = command.redo(undone.state);
+    // B387: 親が外れた b だけが書き換わり、Q と a は変わらない。
+    expect(after.result.deleted).toEqual(new Set([fid('P')]));
+    expect(undone.result.created).toEqual(new Set([fid('P')]));
+    expect(redone.result.deleted).toEqual(new Set([fid('P')]));
+    for (const outcome of [after, undone, redone]) {
+      expect(outcome.result.survived).toEqual(new Set([fid('b')]));
+      expect(outcome.result.touched).toEqual(new Set([fid('P'), fid('b')]));
+    }
     expect(redone.state).toBe(after.state);
   });
 });

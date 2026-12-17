@@ -2212,7 +2212,7 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
  * Build the indivisible 全錨 delete command for `targetId` over the live root, or
  * `null` when the feature is absent everywhere (a no-op the caller must NOT push —
  * 教訓 5.24 no幽霊 undo entry). The returned command is the SAME whole-state-swap
- * shape add / knife / edit commits use (via {@link makeCommand}), so it records as
+ * shape that {@link makeCommand} uses for add / knife / edit commits, so it records as
  * ONE undo unit and its CommandResult drives selection re-resolution identically
  * (教訓 5.11 / 5.23): the deleted ids drop out of selection, undo brings them back.
  */
@@ -2240,15 +2240,15 @@ export function createDeleteFeatureCommandForRoot(
   // own auto-recolor (and every later one) paints with the wrong palette (Codex F1).
   const finalState: DomainRoot = { ...root, histories };
 
-  // The lifecycle delta drives selection re-resolution (教訓 5.11): a feature
-  // present in the baseline histories but absent from the final ones was DELETED
-  // (the target plus any 連鎖-pruned aggregate, FR-35); everything still present
-  // SURVIVED. NOTE: the shared {@link makeCommand} cannot be reused here — it only
-  // ever reports `created` in the forward result (its lifecycle model is add/split,
-  // where nothing disappears), so a deletion would silently report no `deleted`
-  // ids and selection would keep the gone feature. We build the swap command with
-  // the correct delete result directly (教訓 5.23 symmetric execute/undo).
-  const { deleted, survived } = planned;
+  // 全部の年の削除は、対象と連鎖で消えた集約地物を選択から外すため、掃除が返す deleted を使う。
+  // 掃除の survived は残った系列の持ち主すべて。命令の通知には makeCommand と同じく、記録が
+  // 変わった地物だけを含める（B387）。削除の対象自身は deleted に入る。
+  const { deleted } = planned;
+  const changed = changedHistoryFeatureIds(root, finalState);
+  const survived = new Set<DomainId>();
+  for (const id of changed) {
+    if (planned.survived.has(id)) survived.add(id);
+  }
   const forward: CommandResult = createCommandResult({ deleted, survived });
   // Undo brings the deleted features back: report them as created so selection
   // re-resolution can promote them again, mirroring the forward touched set.
