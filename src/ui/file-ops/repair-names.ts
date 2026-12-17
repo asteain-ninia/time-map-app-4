@@ -7,7 +7,7 @@
 // 行だった）。ここでは **読み込んだプロジェクトそのもの** から、地物ごとに
 //   - いちばん新しい名前（空・ID と同じなら「名前が無い」）
 //   - 種類（面・線・点）
-//   - 最初に現れた年（設計書 §H.1 の「名前のない面（1500年に作成）」の年）
+//   - 最初に現れた時刻（設計書 §H.1 の「名前のない面（1500年に作成）」の年）
 // を引けるようにする。孤立した歴史は持ち主が **どの年にも居ない** のが定義なので、中に入っている
 // 地物の名前で「どの歴史か」を言えるようにする。
 //
@@ -19,7 +19,10 @@
 
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
-import { formatYear } from '../timeline/time-display';
+import { getCalendar } from '../../domain/time/calendar';
+import { compare } from '../../domain/time/normalized';
+import type { TimePoint } from '../../domain/time/time-point';
+import { formatTimePoint } from '../timeline/time-display';
 import {
   UNKNOWN_KIND_WORD,
   UNNAMED_KIND_WORD,
@@ -33,8 +36,8 @@ export interface RepairTargetInfo {
   readonly name: string | null;
   /** 種類の呼び名（面・線・点。分からなければ「地物」）。 */
   readonly kindLabel: string;
-  /** 最初に現れた年。どの年にも居なければ null。 */
-  readonly createdYear: number | null;
+  /** 最初に現れた時刻。どの年にも居なければ null。 */
+  readonly createdAt: TimePoint | null;
 }
 
 /** 修復ダイアログの呼び名の引き先（{@link buildRepairNamer} が作る）。 */
@@ -52,11 +55,12 @@ interface Gathered {
   name: string | null;
   nameYear: number;
   kindLabel: string;
-  createdYear: number;
+  createdAt: TimePoint;
 }
 
 /** 読み込んだプロジェクトから、修復ダイアログの呼び名の引き先を作る（純粋）。 */
 export function buildRepairNamer(project: DomainProject): RepairNamer {
+  const calendar = getCalendar(project.settings.calendarId);
   const byId = new Map<FeatureId, Gathered>();
   const membersByOwner = new Map<FeatureId, FeatureId[]>();
   for (const history of project.histories) {
@@ -70,9 +74,9 @@ export function buildRepairNamer(project: DomainProject): RepairNamer {
         const kindLabel = UNNAMED_KIND_WORD[feature.kind] ?? UNKNOWN_KIND_WORD;
         const seen = byId.get(feature.id);
         if (seen === undefined) {
-          byId.set(feature.id, { name, nameYear: year, kindLabel, createdYear: year });
+          byId.set(feature.id, { name, nameYear: year, kindLabel, createdAt: entry.start });
         } else {
-          if (year < seen.createdYear) seen.createdYear = year;
+          if (compare(entry.start, seen.createdAt, calendar) < 0) seen.createdAt = entry.start;
           // 名前は **いちばん新しい年** のものを使う（いま地図で見えている名前）。
           if (year >= seen.nameYear) {
             seen.nameYear = year;
@@ -90,9 +94,9 @@ export function buildRepairNamer(project: DomainProject): RepairNamer {
     featureInfo: (id) => {
       const found = byId.get(id);
       if (found === undefined) {
-        return { name: null, kindLabel: UNKNOWN_KIND_WORD, createdYear: null };
+        return { name: null, kindLabel: UNKNOWN_KIND_WORD, createdAt: null };
       }
-      return { name: found.name, kindLabel: found.kindLabel, createdYear: found.createdYear };
+      return { name: found.name, kindLabel: found.kindLabel, createdAt: found.createdAt };
     },
     historyMembers: (ownerId) => membersByOwner.get(ownerId) ?? null,
   };
@@ -100,13 +104,13 @@ export function buildRepairNamer(project: DomainProject): RepairNamer {
 
 /**
  * 地物 1 つの呼び名（設計書 §H.1）。名前があれば名前、無ければ「名前のない面（1500年に作成）」。
- * `withYear` なら名前があっても年を添える（同じ名前の地物を見分けるため）。
+ * `withDate` なら名前があっても作成時刻を添える（同じ名前の地物を見分けるため）。
  */
-export function repairTargetLabel(info: RepairTargetInfo, withYear = false): string {
+export function repairTargetLabel(info: RepairTargetInfo, withDate = false): string {
   return featureCallName(
     info.name,
     info.kindLabel,
-    info.createdYear === null ? undefined : formatYear(info.createdYear),
-    withYear,
+    info.createdAt === null ? undefined : formatTimePoint(info.createdAt),
+    withDate,
   );
 }
