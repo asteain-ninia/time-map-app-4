@@ -55,6 +55,7 @@ paths:
 ### 5.12 判断用メッセージを無関係な操作で消さない
 - 正しい道: 検証拒否・保存失敗など次の判断に使うメッセージを消す契機は、「同種操作の再試行」「明示的な閉じる」「成功した置換操作」など意味を持つイベントに限定する（`mayDismiss`）。
 - 誤った道の兆候: 発生元と無関係なクリックやマウス操作で消している。拒否の理由をそもそも表示せず黙って何もしない。
+- 確定で選択が動き、直後に部品が描きかけを片付ける場合は、同じ確定の結果に破棄の知らせを続ける。後の操作とは混ぜない。右クリックで地物を終わらせたときの両方の文を `src/ui/app-dialog-state.test.tsx` で確かめる（B385）。
 - 確かめ方: `src/ui/discovery/errors.test.ts`（`mayDismiss`）、`src/ui/add/useAddTool.test.tsx`、`src/ui/file-ops/save-status.test.tsx`、`src/domain/context-menu/messages.test.ts`。
 
 ### 5.13 表示専用モードでは編集経路を一括無効化する

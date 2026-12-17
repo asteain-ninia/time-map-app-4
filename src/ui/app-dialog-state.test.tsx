@@ -469,6 +469,22 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     expect(app.store.getState().activeFeature).toBe(fid('a'));
   });
 
+  it.each([0, 1])('面の頂点が %i 個の状態から一覧の地物を終わらせても、確定結果が残る', async (points) => {
+    const app = await drawArea(points);
+    await openRowMenu(app, 'c');
+    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
+    const { domain, currentTime } = app.store.getState();
+    expect(featuresAt(domain, currentTime).map((f) => f.id)).not.toContain(fid('c'));
+    const result = app.text('statusbar-result');
+    expect(result).toContain('「シー」は');
+    expect(result).toContain('終わったことにしました');
+    if (points === 1) {
+      expect(result).toContain('描きかけの頂点 1 個を捨てました');
+    } else {
+      expect(result).not.toContain('捨てました');
+    }
+  });
+
   it('確定できない点数の描きかけなら、聞かずにシーを選んで道具を替える（視点は動かさない）', async () => {
     const app = await drawArea(2);
     const { camera } = app.store.getState();

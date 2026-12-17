@@ -914,11 +914,23 @@ export function App(): JSX.Element {
   // 打ちかけを黙って消さない（設計書 §D.4.1 / §H.5 の「直前の結果」）。
   // 下書きを捨てた文（続いて対象を手放したら、同じ文の後ろへ続ける。B134）。
   const selectionDiscardNoticeRef = useRef<string | null>(null);
+  // 終了の確定で選択が動いたら、その描画で部品から届く破棄の知らせを確定結果に続ける（B385）。
+  const endHereResultRef = useRef<ReturnType<StatusMessageStore['get']>>(null);
+  const selectionForEndHere = useStore(store, (s) => s.activeFeature);
+  useEffect(() => {
+    // 部品の後片付けは親より先に走る。次の操作の破棄には持ち越さない。
+    endHereResultRef.current = null;
+  }, [selectionForEndHere]);
   const onToolDraftDiscarded = useCallback(
     (count: number) => {
       const text = ADD_STRINGS.draftDiscarded(count);
-      selectionDiscardNoticeRef.current = text;
-      statusMessageStore.notice(text);
+      const endHereResult = endHereResultRef.current;
+      if (endHereResult !== null && statusMessageStore.get() === endHereResult) {
+        statusMessageStore.noticeAfter(text);
+      } else {
+        statusMessageStore.notice(text);
+      }
+      selectionDiscardNoticeRef.current = statusMessageStore.get()?.text ?? null;
     },
     [statusMessageStore],
   );
@@ -2833,6 +2845,9 @@ export function App(): JSX.Element {
             (laterNames.length > 0 ? PROPERTY_STRINGS.endHereDoneLaterAffiliation(laterNames.join(PROPERTY_TEXT.nameSeparator)) : '') +
             cascadedText,
         );
+        if (s.activeFeature !== store.getState().activeFeature) {
+          endHereResultRef.current = statusMessageStore.get();
+        }
       } catch (e) {
         statusMessageStore.failure(e instanceof Error ? e.message : String(e));
       }
