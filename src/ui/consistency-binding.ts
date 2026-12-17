@@ -138,7 +138,7 @@ import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { coordinatesEqual } from '../domain/coordinate';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
-import { projectsEqual } from '../domain/persistence/serialize';
+import { featuresEqual, projectsEqual } from '../domain/persistence/serialize';
 import {
   PARTICIPANT_NAME_STRINGS,
   createdAtOf,
@@ -935,6 +935,58 @@ function featureIdsInHistories(root: DomainRoot): Set<FeatureId> {
   return ids;
 }
 
+/** 前後で書き換わった錨から、記録が変わった地物だけを集める（B387）。 */
+function changedHistoryFeatureIds(baseline: DomainRoot, finalState: DomainRoot): Set<FeatureId> {
+  const changed = new Set<FeatureId>();
+  const priorById = new Map(baseline.histories.map((history) => [history.featureId, history]));
+  const timesEqual = (a: TimePoint | null, b: TimePoint | null): boolean =>
+    a === b || (a !== null && b !== null && compareTime(a, b, calendar) === 0);
+  const compareEntry = (owner: FeatureId, a: AnchorEntry | undefined, b: AnchorEntry | undefined): void => {
+    if (a === b) return;
+    const before = a?.anchor.snapshot;
+    const after = b?.anchor.snapshot;
+    if (a === undefined || b === undefined || !timesEqual(a.start, b.start) || !timesEqual(a.end, b.end)) {
+      // 空の錨も系列の持ち主の存続期間を変える記録になる。
+      if (before?.features.length === 0 || after?.features.length === 0) changed.add(owner);
+      for (const feature of before?.features ?? []) changed.add(feature.id);
+      for (const feature of after?.features ?? []) changed.add(feature.id);
+      return;
+    }
+    if (before === after || before === undefined || after === undefined) return;
+    const prior = new Map(before.features.map((feature) => [feature.id, feature]));
+    for (const feature of after.features) {
+      const old = prior.get(feature.id);
+      prior.delete(feature.id);
+      if (
+        (old !== feature && (old === undefined || !featuresEqual(old, feature))) ||
+        (before.vertices !== after.vertices && referencedVertexIds(feature).some((id) => {
+          const av = getVertex(before.vertices, id);
+          const bv = getVertex(after.vertices, id);
+          return av !== bv && (av === undefined || bv === undefined || !coordinatesEqual(av.coordinate, bv.coordinate));
+        }))
+      ) {
+        changed.add(feature.id);
+      }
+    }
+    for (const id of prior.keys()) changed.add(id);
+  };
+  for (const history of finalState.histories) {
+    const before = priorById.get(history.featureId);
+    priorById.delete(history.featureId);
+    if (before?.series === history.series) continue;
+    const prior = new Map(before?.series.entries.map((entry) => [entry.anchor.id, entry]));
+    for (const entry of history.series.entries) {
+      compareEntry(history.featureId, prior.get(entry.anchor.id), entry);
+      prior.delete(entry.anchor.id);
+    }
+    for (const entry of prior.values()) compareEntry(history.featureId, entry, undefined);
+  }
+  for (const history of priorById.values()) {
+    for (const entry of history.series.entries) compareEntry(history.featureId, entry, undefined);
+  }
+  return changed;
+}
+
 function makeCommand(
   baseline: DomainRoot,
   finalState: DomainRoot,
@@ -955,8 +1007,10 @@ function makeCommand(
   // re-resolution promotes / drops it correctly (教訓 5.11 / FR-94). The supplied
   // `touched` is unioned in so resolution-participant edits stay accounted for.
   for (const id of finalIds) {
-    if (baselineIds.has(id)) survived.add(id);
-    else created.add(id);
+    if (!baselineIds.has(id)) created.add(id);
+  }
+  for (const id of changedHistoryFeatureIds(baseline, finalState)) {
+    if (baselineIds.has(id) && finalIds.has(id)) survived.add(id);
   }
   // ring-edit deletion-ghost fix (整合レビュー): report ids that were in the baseline
   // histories but are GONE from the final histories as `deleted`, symmetric to the

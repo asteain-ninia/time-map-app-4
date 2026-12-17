@@ -86,7 +86,13 @@ describe('境の途中の一直線上の共有頂点を片方から削除する�
 
   it('1500 年から先の甲にも乙にも d が無く、1000 年には残る。どちらにも 1500 年の歴史の錨が 1 本できる。形は変わらず、境は共有頂点でつながったまま', () => {
     expect(seams(base)).toEqual([]);
-    const app = new VanishApp(base);
+    const far = hist('遠方', [{
+      year: 0,
+      features: [leafOf('遠方', ['f0', 'f1', 'f2', 'f3'])],
+      vertices: verts([['f0', 40, 0], ['f1', 50, 0], ['f2', 50, 10], ['f3', 40, 10]]),
+    }]);
+    const root = project([...base.histories, far]);
+    const app = new VanishApp(root);
     expect(app.deleteVertices('H', 1500, ['d'])).toEqual({ status: 'committed', plan: 'survive' });
     const after = app.root;
 
@@ -109,7 +115,7 @@ describe('境の途中の一直線上の共有頂点を片方から削除する�
 
     // 取り消し 1 回で全部戻り、やり直すとまた両方から消える。
     app.undo();
-    expect(app.root).toBe(base);
+    expect(app.root).toBe(root);
     app.redo();
     expect(app.root).toBe(after);
   });

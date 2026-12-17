@@ -2978,7 +2978,9 @@ export function App(): JSX.Element {
       const at = atOverride ?? toYearPoint(store.getState().currentTime);
       runEndHereGuarded(
         {
-          askBeforeChange: (id, proceed) => propertyDraftStatus.askBeforeChange(id, proceed),
+          // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
+          askBeforeChange: (id, proceed) =>
+            propertyDraftStatus.askBeforeChange(propertyDraftStatus.get() ?? id, proceed),
           existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
           run: (id, t) => endFeatureHereCore(id, t),
           refuse: (t) =>

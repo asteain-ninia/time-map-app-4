@@ -38,7 +38,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import { useImeComposition } from '../ime-composition';
-import { featuresAt, verticesAt } from '../live-lookup';
+import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { resolveDisplayFor } from '../map/display-resolution-cache';
 import { hiddenReasonsUnderFilter } from '../map/filtered-display';
 import { isTextEntryElement } from '../shell/focus-guard';
@@ -806,12 +806,38 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     [store, onFocusFeatureCamera],
   );
 
+  // 確認には同じ関数を預け、行を押し直したら中身だけを差し替える。
+  const pendingRow = useRef<(() => void) | null>(null);
+  const resumeRow = useCallback((): void => {
+    const pending = pendingRow.current;
+    pendingRow.current = null;
+    pending?.();
+  }, []);
+  useEffect(() => () => {
+    pendingRow.current = null;
+  }, [store, domain, currentTime, projectLoadNonce, undoRedoNonce, activeFeature, mode, activeTool]);
+
   const selectRow = useCallback(
     (featureId: FeatureId): void => {
-      const proceed = (): void => selectFeature(featureId);
-      if (!askBeforeRowSelect?.(featureId, proceed)) proceed();
+      const before = store.getState();
+      pendingRow.current = null;
+      if (!askBeforeRowSelect?.(featureId, resumeRow)) {
+        selectFeature(featureId);
+        return;
+      }
+      pendingRow.current = () => {
+        const now = store.getState();
+        if (
+          now.projectLoadNonce !== before.projectLoadNonce ||
+          now.domain !== before.domain ||
+          now.currentTime !== before.currentTime ||
+          now.selection !== before.selection ||
+          featureByIdAt(getRoot(), getTime(), featureId) === undefined
+        ) return;
+        selectFeature(featureId);
+      };
     },
-    [askBeforeRowSelect, selectFeature],
+    [askBeforeRowSelect, selectFeature, store, getRoot, getTime, resumeRow],
   );
 
   /** 束のカーソルを `at` に置き、その地物を選び、視点を合わせ、名前欄へ焦点を入れる。 */

@@ -755,6 +755,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       setPendingDiscard({ ...seed.origin, then: proceed });
     } else {
       const earlier = pendingDiscard.then;
+      if (earlier === proceed) return true; // 一覧の選択は最後の要求だけを再開する。
       setPendingDiscard({
         ...pendingDiscard,
         then: () => {
