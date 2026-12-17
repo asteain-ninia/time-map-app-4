@@ -1364,6 +1364,11 @@ export function App(): JSX.Element {
     [],
   );
 
+  // 素性欄の打ちかけの口。「終わったことにする」と一覧の右クリックが参照する（B156 / B385）。
+  const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
+  propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
+  const propertyDraftStatus = propertyDraftStatusRef.current;
+
   /**
    * **一覧の行の右クリック**（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。
    *
@@ -1378,7 +1383,12 @@ export function App(): JSX.Element {
   const openLedgerRowMenu = useCallback(
     (featureId: FeatureId, clientX: number, clientY: number): void => {
       if (suspendsContextMenu(focusOwnerRef.current)) return;
-      if (promotesOnContextMenu({ toolDrawing: toolDraftRef.current })) {
+      // 右クリックはメニューを開くだけ。別の地物の打ちかけがあれば選択を動かさず、確認を重ねない（B385）。
+      const dirtyFeature = propertyDraftStatus.get();
+      if (
+        (dirtyFeature === null || dirtyFeature === featureId) &&
+        promotesOnContextMenu({ toolDrawing: toolDraftRef.current })
+      ) {
         store.getState().setActiveFeature(featureId);
       }
       contextMenuOpenerRef.current?.open({
@@ -1388,7 +1398,7 @@ export function App(): JSX.Element {
         returnFocusToOpener: true,
       });
     },
-    [store],
+    [store, propertyDraftStatus],
   );
 
   // Supply the camera clamp range to U17 (FR-10 / FR-109 即時反映). Caches the
@@ -2889,11 +2899,6 @@ export function App(): JSX.Element {
     /** 押した瞬間に 1 度だけ数えた影響（板を開いているあいだ数え直さない）。 */
     readonly view: EndHereImpactView;
   } | null>(null);
-
-  // 素性欄の打ちかけの口。「終わったことにする」を打ちかけの板で止めるために、素性欄と共有する（B156）。
-  const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
-  propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
-  const propertyDraftStatus = propertyDraftStatusRef.current;
 
   const endFeatureHereCore = useCallback(
     /**

@@ -1,7 +1,7 @@
 // 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルを落とす・右の欄の編集）が割り込んだときの
 // 画面の状態。App の配線そのもの（どのダイアログを誰が閉じるか・どの道具を構え直すか）を見るので、App を丸ごと描く。
 
-import { act, cleanup, fireEvent } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -588,5 +588,53 @@ describe('対象を選んだまま年を動かした道具', () => {
     await app.moveTo(1600);
     expect(app.text('option-bar-target')).toContain('エー改（末端地物） ほか 1 件');
     expect(await highlights()).toBe(1);
+  });
+});
+
+describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
+  const confirmations = (app: AppBench): string[] =>
+    ['draft-discard-confirm', 'ring-edit-draft-discard-confirm', 'context-menu'].filter(app.has);
+
+  async function draftName(app: AppBench): Promise<void> {
+    act(() => {
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '編集中' } });
+    });
+    await app.flush();
+  }
+
+  it('一覧で別の地物を選ぶと、右の欄を聞いてから道具を聞く', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    await draftName(app);
+    await app.click('feature-list-item-a');
+    expect(confirmations(app)).toEqual(['draft-discard-confirm']);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+
+    await app.click('draft-discard-keep');
+    expect(confirmations(app)).toEqual([]);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+
+    await app.click('feature-list-item-a');
+    await app.click('draft-discard-drop');
+    expect(confirmations(app)).toEqual(['ring-edit-draft-discard-confirm']);
+    await app.click('ring-edit-draft-discard-yes');
+    expect(confirmations(app)).toEqual([]);
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+  });
+
+  it('一覧の右クリックは、別の地物のメニューだけを開き、打ちかけを捨てない', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-a')); });
+    await app.flush();
+    expect(confirmations(app)).toEqual(['context-menu']);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
   });
 });

@@ -99,6 +99,8 @@ export interface FeatureLedgerProps<S> {
   readonly getTime: () => TimePoint;
   /** 行を選んだら視点を合わせる（U-4）。 */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
+  /** 別の行を選ぶ前に、右の欄の打ちかけへの返事を待つ（B385）。 */
+  readonly askBeforeRowSelect?: (featureId: FeatureId, proceed: () => void) => boolean;
   /** その場編集（名前・種別）。合成ルートが `recordCommand` の 1 本へ繋ぐ。 */
   readonly onQuickEdit?: LedgerQuickEdit;
   /**
@@ -477,6 +479,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     getRoot,
     getTime,
     onFocusFeatureCamera,
+    askBeforeRowSelect,
     onQuickEdit,
     onRefusal,
     onResult,
@@ -801,6 +804,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       onFocusFeatureCamera?.(featureId);
     },
     [store, onFocusFeatureCamera],
+  );
+
+  const selectRow = useCallback(
+    (featureId: FeatureId): void => {
+      const proceed = (): void => selectFeature(featureId);
+      if (!askBeforeRowSelect?.(featureId, proceed)) proceed();
+    },
+    [askBeforeRowSelect, selectFeature],
   );
 
   /** 束のカーソルを `at` に置き、その地物を選び、視点を合わせ、名前欄へ焦点を入れる。 */
@@ -1141,9 +1152,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       const row = built.rows[index];
       if (row === undefined) return;
       scrollerRef.current?.focus();
-      selectFeature(row.featureId);
+      selectRow(row.featureId);
     },
-    [built.rows, selectFeature],
+    [built.rows, selectRow],
   );
 
   /** その場の欄を Enter／Esc で閉じたら一覧へ焦点を戻す（欄が消えて焦点が失われない。1-8）。 */
@@ -1226,7 +1237,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           const row = built.rows[at];
           if (row === undefined) return;
           e.preventDefault();
-          selectFeature(row.featureId);
+          selectRow(row.featureId);
           return;
         }
         // 行の部品は Tab の輪から外したので（1-6）、押せなくなる操作の鍵盤の口をここに置く。
@@ -1255,7 +1266,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           return;
       }
     },
-    [built.rows, isHistory, moveTo, selectFeature, startEdit, store, editable, onRowContextMenu],
+    [built.rows, isHistory, moveTo, selectRow, startEdit, store, editable, onRowContextMenu],
   );
 
   // メニュー・ショートカットからの指図（Alt+↑ / Alt+↓ / F2）。
@@ -1562,7 +1573,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         store.getState().toggleFeatureMark(row.featureId);
                         return;
                       }
-                      selectFeature(row.featureId);
+                      selectRow(row.featureId);
                     }}
                     onToggleExpand={() =>
                       store.getState().toggleLedgerExpanded(row.featureId, row.expanded)
