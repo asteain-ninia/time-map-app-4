@@ -383,6 +383,11 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         store={store}
         getRoot={getRoot}
         getTime={getTime}
+        askBeforeRowSelect={(featureId, proceed) => {
+          const dirtyFeature = draftStatus.get();
+          return dirtyFeature !== null && dirtyFeature !== featureId &&
+            draftStatus.askBeforeChange(dirtyFeature, proceed);
+        }}
         {...(onFocusFeatureCamera ? { onFocusFeatureCamera } : {})}
         {...(quickEdit !== undefined ? { onQuickEdit: quickEdit } : {})}
         {...(onRefusal ? { onRefusal } : {})}

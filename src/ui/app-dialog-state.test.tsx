@@ -1,7 +1,7 @@
 // 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルを落とす・右の欄の編集）が割り込んだときの
 // 画面の状態。App の配線そのもの（どのダイアログを誰が閉じるか・どの道具を構え直すか）を見るので、App を丸ごと描く。
 
-import { act, cleanup, fireEvent } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -110,6 +110,13 @@ async function startEditing(app: AppBench, year: number, selected?: string): Pro
     act(() => app.store.getState().setActiveFeature(fid(selected)));
     await app.flush();
   }
+}
+
+async function draftName(app: AppBench): Promise<void> {
+  act(() => {
+    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '編集中' } });
+  });
+  await app.flush();
 }
 
 /** 競合解決のダイアログで、先頭の側を残して適用する。 */
@@ -290,6 +297,26 @@ describe('プロパティを入れている間の、編集メニューの「元�
     const ring = leafShapeAt(domain, currentTime, fid(id))![0]![0]!;
     return ring.map((c) => [c.lon, c.lat] as const);
   };
+
+  it('B385: 確認中に分割を取り消したら、消えた地物を選ばない', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click('tool-edit.knife');
+    await cutAt(app, 16);
+    await saveNew(app, '東');
+    const { domain, currentTime } = app.store.getState();
+    const east = featuresAt(domain, currentTime).find((f) => f.attributes.name === '東')!;
+    act(() => app.store.getState().setActiveFeature(fid('g')));
+    await app.flush();
+    await draftName(app);
+    await app.click(`feature-list-item-${east.id}`);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    await undoFromMenu(app);
+    expect(featureByIdAt(app.store.getState().domain, currentTime, east.id)).toBeUndefined();
+    const afterUndo = app.store.getState().activeFeature;
+    await app.click('draft-discard-drop');
+    expect(app.store.getState().activeFeature).toBe(afterUndo);
+  });
 
   it('分割: 切った面の形が取り消しで変わったら、切った形を捨てて、分断線の局面へ戻す', async () => {
     const app = await mount(quietWorld());
@@ -588,5 +615,93 @@ describe('対象を選んだまま年を動かした道具', () => {
     await app.moveTo(1600);
     expect(app.text('option-bar-target')).toContain('エー改（末端地物） ほか 1 件');
     expect(await highlights()).toBe(1);
+  });
+});
+
+describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
+  const confirmations = (app: AppBench): string[] =>
+    ['draft-discard-confirm', 'ring-edit-draft-discard-confirm', 'context-menu'].filter(app.has);
+
+  it('一覧で別の地物を選ぶと、右の欄を聞いてから道具を聞く', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    await draftName(app);
+    await app.click('feature-list-item-a');
+    expect(confirmations(app)).toEqual(['draft-discard-confirm']);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+
+    await app.click('draft-discard-keep');
+    expect(confirmations(app)).toEqual([]);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+
+    await app.click('feature-list-item-a');
+    await app.click('draft-discard-drop');
+    expect(confirmations(app)).toEqual(['ring-edit-draft-discard-confirm']);
+    await app.click('ring-edit-draft-discard-yes');
+    expect(confirmations(app)).toEqual([]);
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+  });
+
+  it('一覧の右クリックは、別の地物のメニューだけを開き、打ちかけを捨てない', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-a')); });
+    await app.flush();
+    expect(confirmations(app)).toEqual(['context-menu']);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+  });
+
+  it('別の行を終わらせる前に聞き、戻ると記録も入力も残して確認を閉じる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    const before = app.store.getState().domain;
+    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-a')); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find(
+      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+    );
+    act(() => { fireEvent.click(item!); });
+    await app.flush();
+    expect(confirmations(app)).toEqual(['draft-discard-confirm']);
+    expect(app.store.getState().domain).toBe(before);
+    await app.click('draft-discard-keep');
+    expect(confirmations(app)).toEqual([]);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  });
+
+  it('確認中に別の経路から選んだ地物を古い要求で上書きしない', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    await app.click('feature-list-item-a');
+    act(() => app.store.getState().setActiveFeature(fid('c')));
+    await app.flush();
+    await app.click('draft-discard-drop');
+    expect(app.store.getState().activeFeature).toBe(fid('c'));
+  });
+
+  it('確認中に続けて行を押しても最後の選択だけを実行する', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    const seen: unknown[] = [];
+    const stop = app.store.subscribe((now, prev) => {
+      if (now.activeFeature !== prev.activeFeature) seen.push(now.activeFeature);
+    });
+    await app.click('feature-list-item-a');
+    await app.click('feature-list-item-b');
+    await app.click('draft-discard-drop');
+    stop();
+    expect(seen).toEqual([fid('b')]);
   });
 });
