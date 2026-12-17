@@ -45,15 +45,9 @@ export interface NextTargetPreference {
 }
 
 function survivesResult(id: DomainId, result: CommandResult): boolean {
-  // Survives iff it existed before (survived) or was created — these are the only
-  // two states in which an element is present AFTER the command (教訓 5.11).
-  //
-  // We deliberately do NOT consult `result.touched`: per the CommandResult
-  // contract (command/result.ts: `touched === created ∪ survived ∪ deleted`,
-  // pairwise-disjoint change sets), `touched` adds nothing here except — were the
-  // contract ever violated — touched-but-uncategorised IDs that have no defined
-  // post-command existence. Trusting `touched` to mean "present" would silently
-  // mask such a contract break and let a non-survived/created element "survive".
+  // 次の選択先に昇格するのは、結果が存続または作成を明示した対象だけ。
+  // 報告のない既存要素もあり得るため、今の選択からは deleted だけを外す（Step 1）。
+  // touched には削除や複合操作の途中だけ存在した要素も入るので使わない。
   return result.survived.has(id) || result.created.has(id);
 }
 
@@ -61,8 +55,8 @@ function survivesResult(id: DomainId, result: CommandResult): boolean {
  * Re-resolve selection after a structure-changing command (教訓 5.11).
  *
  * Step 1: drop any selected element the command DELETED.
- * Step 2: if a `preference` is given and its targets still exist after the
- *         command, promote them so the "next element to operate on" stays
+ * Step 2: if a `preference` is given and its targets are reported as
+ *         created or survived, promote them so the "next element to operate on" stays
  *         selected (e.g. the merged feature, a kept split half).
  *
  * The transient interaction is always discarded (a structure change ends any
