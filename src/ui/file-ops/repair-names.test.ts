@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import {
   INCONSISTENCY,
@@ -129,6 +129,34 @@ describe('buildRepairNamer', () => {
     expect(describeInconsistency(inc, namer)).toBe(
       `${INCONSISTENCY_LABELS[INCONSISTENCY.AnchorSpatialOverlap]}（対象: 州（900年に作成）、州（1100年に作成））`,
     );
+  });
+
+  it('同じ年の古い名前は、あとから読んでも新しい名前を上書きしない', () => {
+    const dated = buildRepairNamer(project([
+      history('a', [[timePointYearMonthDay(1500, 12, 10), [feature('a', 'leaf', '新名')]]]),
+      history('a', [[timePointYearMonthDay(1500, 1, 10), [feature('a', 'leaf', '旧名')]]]),
+    ]));
+    expect(repairTargetLabel(dated.featureInfo(id('a')), true)).toBe('新名（1500年1月10日に作成）');
+  });
+
+  it('空の名前は既存名を消さず、同時刻なら後から読んだ名前を使う', () => {
+    const dated = buildRepairNamer(project([
+      history('a', [[timePointYearMonth(1500, 12), [feature('a', 'leaf', '先の名前')]]]),
+      history('a', [[timePointYearMonthDay(1500, 12, 1), [feature('a', 'leaf', '後の名前')]]]),
+      history('a', [[timePointYearMonthDay(1501, 1, 1), [feature('a', 'leaf', '')]]]),
+    ]));
+    expect(repairTargetLabel(dated.featureInfo(id('a')), true)).toBe('後の名前（1500年12月に作成）');
+  });
+
+  it('年や月だけの古い出現記録に、月日を補って表示しない', () => {
+    const dated = buildRepairNamer(project([
+      history('a', [[timePointYearMonthDay(1500, 12, 10), [feature('a', 'leaf', '甲')]]]),
+      history('a', [[1500, [feature('a', 'leaf', '甲')]]]),
+      history('b', [[timePointYearMonthDay(1500, 12, 10), [feature('b', 'leaf', '乙')]]]),
+      history('b', [[timePointYearMonth(1500, 12), [feature('b', 'leaf', '乙')]]]),
+    ]));
+    expect(repairTargetLabel(dated.featureInfo(id('a')), true)).toBe('甲（1500年に作成）');
+    expect(repairTargetLabel(dated.featureInfo(id('b')), true)).toBe('乙（1500年12月に作成）');
   });
 
   it('同じ年に現れた同名の地物は、最初に現れた月日で見分ける', () => {

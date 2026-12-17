@@ -53,7 +53,7 @@ export interface RepairNamer {
 
 interface Gathered {
   name: string | null;
-  nameYear: number;
+  nameAt: TimePoint;
   kindLabel: string;
   createdAt: TimePoint;
 }
@@ -68,18 +68,17 @@ export function buildRepairNamer(project: DomainProject): RepairNamer {
     const recordMembers = members === undefined;
     if (members === undefined) members = [];
     for (const entry of history.series.entries) {
-      const year = entry.start.year;
       for (const feature of entry.anchor.snapshot.features) {
         const name = visibleFeatureName(feature);
         const kindLabel = UNNAMED_KIND_WORD[feature.kind] ?? UNKNOWN_KIND_WORD;
         const seen = byId.get(feature.id);
         if (seen === undefined) {
-          byId.set(feature.id, { name, nameYear: year, kindLabel, createdAt: entry.start });
+          byId.set(feature.id, { name, nameAt: entry.start, kindLabel, createdAt: entry.start });
         } else {
           if (compare(entry.start, seen.createdAt, calendar) < 0) seen.createdAt = entry.start;
-          // 名前は **いちばん新しい年** のものを使う（いま地図で見えている名前）。
-          if (year >= seen.nameYear) {
-            seen.nameYear = year;
+          // 名前は **いちばん新しい時刻** のものを使う（いま地図で見えている名前）。
+          if (compare(entry.start, seen.nameAt, calendar) >= 0) {
+            seen.nameAt = entry.start;
             seen.name = name ?? seen.name;
           }
         }
