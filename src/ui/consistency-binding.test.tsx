@@ -216,6 +216,17 @@ describe('createLiveAddBinding', () => {
     expect(r2.status).toBe(PROCESS_STATUS.Committed);
     if (r2.status === PROCESS_STATUS.Committed) {
       expect(r2.state.histories).toHaveLength(2);
+      // B387: 先に作った地物の記録は変わらない。確定・取り消し・やり直しで同じ対象だけを数える。
+      const added = r2.command.execute(root);
+      const undone = r2.command.undo(added.state);
+      const redone = r2.command.redo(undone.state);
+      expect(added.result.created).toEqual(new Set([b.feature.id]));
+      expect(undone.result.deleted).toEqual(new Set([b.feature.id]));
+      expect(redone.result.created).toEqual(new Set([b.feature.id]));
+      for (const outcome of [added, undone, redone]) {
+        expect(outcome.result.survived).toEqual(new Set());
+        expect(outcome.result.touched).toEqual(new Set([b.feature.id]));
+      }
     }
   });
 

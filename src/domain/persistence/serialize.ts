@@ -707,7 +707,8 @@ function idArraysEqual(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
-function featuresEqual(a: Feature, b: Feature): boolean {
+/** 地物の記録の値を比べる。参照する頂点の座標は呼び出し側で比べる。 */
+export function featuresEqual(a: Feature, b: Feature): boolean {
   if (a.kind !== b.kind) return false;
   if (a.id !== b.id) return false;
   if (!basicAttributesEqual(a.attributes, b.attributes)) return false;
