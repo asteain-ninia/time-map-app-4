@@ -337,5 +337,6 @@ export const BACKUP_LIST_TEXT = {
 
 /** 修復の板の時間の欄（`RepairDialog.tsx`）。 */
 export const REPAIR_DIALOG_TEXT = {
-  rangeScope: (field: string, start: string, end: string): string => `${field}: ${start} 〜 ${end}`,
+  rangeScope: (field: string, start: string, end: string | null): string =>
+    end === null ? `${field}: ${start}から先（終わりなし）` : `${field}: ${start}から${end}まで（終点を含む）`,
 } as const;
