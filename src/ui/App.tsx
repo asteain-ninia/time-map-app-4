@@ -4251,12 +4251,39 @@ export function App(): JSX.Element {
         statusMessageStore.failure(refusal);
         return;
       }
-      store.getState().setActiveFeature(featureId);
-      if (registry.dispatch(COMMAND_ID.EditCreateAnchorHere)) return;
-      // ここへ来るのはコマンドが未登録のときだけ（canRun は上とまったく同じ判定）。
-      statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereNoTarget);
+      const create = (): void => {
+        store.getState().setActiveFeature(featureId);
+        if (registry.dispatch(COMMAND_ID.EditCreateAnchorHere)) return;
+        // ここへ来るのはコマンドが未登録のときだけ（canRun は上とまったく同じ判定）。
+        statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereNoTarget);
+      };
+      // 一覧で別の行を押したときは、元の地物の入力を捨てるまで選択も錨も動かさない。
+      const owner = propertyDraftStatus.get();
+      if (owner !== null && owner !== featureId) {
+        const { domain, currentTime, activeFeature } = store.getState();
+        const stopped = propertyDraftStatus.askBeforeChange(owner, () => {
+          // コマンドは実行時の年に打つ。確認中に地図や時点が変わったら別の場所に打たない。
+          const live = store.getState();
+          if (live.refuseEditDuringLoad()) return;
+          if (live.mode !== EDIT_MODE.Edit) {
+            statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereViewOnly);
+            return;
+          }
+          if (
+            live.domain !== domain ||
+            live.activeFeature !== activeFeature ||
+            compareTimePoints(live.currentTime, currentTime, calendar) !== 0
+          ) {
+            statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereNoTarget);
+            return;
+          }
+          create();
+        });
+        if (stopped) return;
+      }
+      create();
     },
-    [store, registry, statusMessageStore, createAnchorRefusalFor],
+    [store, registry, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
   );
 
   /**

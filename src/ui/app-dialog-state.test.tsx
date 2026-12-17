@@ -16,6 +16,7 @@ import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
 import { featureByIdAt, featuresAt, leafShapeAt } from './live-lookup';
+import { anchorStartsAt } from './property/save-result';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_ID } from './shell/commands';
 import { APP_STRINGS, MENU_ITEM_LABELS } from './shell/strings';
@@ -685,6 +686,55 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(confirmations(app)).toEqual(['context-menu']);
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     expect(app.store.getState().activeFeature).toBe(fid('g'));
+  });
+
+  it.each(['keep', 'drop', 'ring', 'view'] as const)('別の行に錨を作る前に入力を捨てるか聞く: %s', async (answer) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    if (answer === 'ring') {
+      await app.click('tool-edit.ring');
+      for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+        await app.tap('ring-edit-input-layer', lon, lat);
+      }
+    }
+    await draftName(app);
+    const { domain: before, currentTime: at } = app.store.getState();
+    expect(anchorStartsAt(before, fid('a'), at, CAL)).toBe(false);
+    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-a')); });
+    await app.flush();
+    const item = screen.getAllByTestId('context-menu-item').find(
+      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
+    );
+    act(() => { fireEvent.click(item!); });
+    await app.flush();
+    expect(anchorStartsAt(app.store.getState().domain, fid('a'), at, CAL)).toBe(false);
+    expect(confirmations(app)).toEqual(['draft-discard-confirm']);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    if (answer === 'view') {
+      // 画面が切り替わる直前に、すでに出ていた確認に答える。
+      act(() => {
+        app.store.getState().setMode(EDIT_MODE.View);
+        fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      });
+      await app.flush();
+    } else {
+      await app.click(answer === 'keep' ? 'draft-discard-keep' : 'draft-discard-drop');
+    }
+    expect(confirmations(app)).toEqual(answer === 'ring' ? ['ring-edit-draft-discard-confirm'] : []);
+    const { domain, activeFeature } = app.store.getState();
+    if (answer === 'view') {
+      expect(domain).toBe(before);
+      expect(activeFeature).toBe(fid('g'));
+    } else if (answer === 'keep') {
+      expect(domain).toBe(before);
+      expect(activeFeature).toBe(fid('g'));
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    } else {
+      expect(activeFeature).toBe(fid('a'));
+      expect(anchorStartsAt(domain, fid('a'), at, CAL)).toBe(true);
+      expect(anchorStartsAt(domain, fid('g'), at, CAL)).toBe(false);
+    }
   });
 
   it('別の行を終わらせる前に聞き、戻ると記録も入力も残して確認を閉じる', async () => {
