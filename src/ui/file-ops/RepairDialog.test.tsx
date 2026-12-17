@@ -85,7 +85,8 @@ describe('RepairDialog (FR-106 一覧表示 + 動的選択肢, 受け入れ基�
     const report: ConsistencyReport = {
       ok: false,
       inconsistencies: [
-        { ...issue, atTime: timePointYearMonth(0, 2) },
+        { ...issue, atTime: timePointYearMonth(0, 1) },
+        { ...issue, atTime: timePointYearMonth(0, 12) },
         { ...issue, atTime: timePointYearMonthDay(0, 3, 4) },
         { ...issue, atTime: timePointYearMonthDay(0, 3, 5) },
         {
@@ -97,10 +98,10 @@ describe('RepairDialog (FR-106 一覧表示 + 動的選択肢, 受け入れ基�
       ],
     };
     render(<RepairDialog report={report} onResolve={() => {}} />);
-    for (const label of ['0年2月', '0年3月4日', '0年3月5日', '9年']) {
+    for (const label of ['0年1月', '0年12月', '0年3月4日', '0年3月5日', '9年']) {
       expect(screen.getByText(`${REPAIR_STRINGS.fieldTime}: ${label}`)).toBeInTheDocument();
     }
-    for (const range of ['紀元前2年4月 〜 紀元前2年5月6日', '1年7月8日 〜 —']) {
+    for (const range of ['紀元前2年4月から紀元前2年5月6日まで（終点を含む）', '1年7月8日から先（終わりなし）']) {
       expect(screen.getByText(`${REPAIR_STRINGS.fieldRange}: ${range}`)).toBeInTheDocument();
     }
   });

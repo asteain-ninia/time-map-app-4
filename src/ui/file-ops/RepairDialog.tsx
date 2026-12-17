@@ -81,7 +81,7 @@ function timeScopeOf(inc: Inconsistency): string | null {
     return `${REPAIR_STRINGS.fieldTime}: ${formatTimePoint(inc.atTime)}`;
   }
   if (inc.timeRange !== undefined) {
-    const end = inc.timeRange.end === null ? '—' : formatTimePoint(inc.timeRange.end);
+    const end = inc.timeRange.end === null ? null : formatTimePoint(inc.timeRange.end);
     return REPAIR_DIALOG_TEXT.rangeScope(REPAIR_STRINGS.fieldRange, formatTimePoint(inc.timeRange.start), end);
   }
   return null;
