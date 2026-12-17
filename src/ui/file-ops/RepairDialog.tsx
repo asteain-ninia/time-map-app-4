@@ -24,6 +24,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { formatTimePoint } from '../timeline/time-display';
 import { DraggablePanel } from '../shell/DraggablePanel';
 import { useModalKeydown } from '../a11y/index';
 import type {
@@ -77,11 +78,11 @@ const INITIAL_POSITION = { x: 280, y: 120 } as const;
 /** Render one inconsistency's 作中時刻 / 時間範囲, when time-scoped (FR-106 一覧項目). */
 function timeScopeOf(inc: Inconsistency): string | null {
   if (inc.atTime !== undefined) {
-    return `${REPAIR_STRINGS.fieldTime}: ${String(inc.atTime.year)}`;
+    return `${REPAIR_STRINGS.fieldTime}: ${formatTimePoint(inc.atTime)}`;
   }
   if (inc.timeRange !== undefined) {
-    const end = inc.timeRange.end === null ? '—' : String(inc.timeRange.end.year);
-    return REPAIR_DIALOG_TEXT.rangeScope(REPAIR_STRINGS.fieldRange, String(inc.timeRange.start.year), end);
+    const end = inc.timeRange.end === null ? '—' : formatTimePoint(inc.timeRange.end);
+    return REPAIR_DIALOG_TEXT.rangeScope(REPAIR_STRINGS.fieldRange, formatTimePoint(inc.timeRange.start), end);
   }
   return null;
 }

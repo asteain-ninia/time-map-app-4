@@ -14,7 +14,7 @@ import { createPointFeature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asVertexId } from '../../domain/ids';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay } from '../../domain/time/time-point';
 import {
   INCONSISTENCY,
   REPAIR_OPTION,
@@ -79,6 +79,32 @@ function reportOf(): ConsistencyReport {
 }
 
 describe('RepairDialog (FR-106 一覧表示 + 動的選択肢, 受け入れ基準 3)', () => {
+  it('distinguishes dates within a year without filling unspecified months or days', () => {
+    const { kind, featureIds, featureNames } = reportOf().inconsistencies[0]!;
+    const issue = { kind, featureIds, featureNames };
+    const report: ConsistencyReport = {
+      ok: false,
+      inconsistencies: [
+        { ...issue, atTime: timePointYearMonth(0, 2) },
+        { ...issue, atTime: timePointYearMonthDay(0, 3, 4) },
+        { ...issue, atTime: timePointYearMonthDay(0, 3, 5) },
+        {
+          ...issue,
+          timeRange: { start: timePointYearMonth(-2, 4), end: timePointYearMonthDay(-2, 5, 6) },
+        },
+        { ...issue, timeRange: { start: timePointYearMonthDay(1, 7, 8), end: null } },
+        { ...issue, atTime: timePointYear(9) },
+      ],
+    };
+    render(<RepairDialog report={report} onResolve={() => {}} />);
+    for (const label of ['0年2月', '0年3月4日', '0年3月5日', '9年']) {
+      expect(screen.getByText(`${REPAIR_STRINGS.fieldTime}: ${label}`)).toBeInTheDocument();
+    }
+    for (const range of ['紀元前2年4月 〜 紀元前2年5月6日', '1年7月8日 〜 —']) {
+      expect(screen.getByText(`${REPAIR_STRINGS.fieldRange}: ${range}`)).toBeInTheDocument();
+    }
+  });
+
   it('renders one row per inconsistency with the Japanese summary + feature name', () => {
     const report = reportOf();
     render(<RepairDialog report={report} onResolve={() => {}} />);
