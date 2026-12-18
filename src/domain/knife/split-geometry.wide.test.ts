@@ -157,3 +157,22 @@ describe('幅の広い面を貫く線', () => {
     expect(check.reason).toBe(SPLIT_REJECT.DoesNotPierce);
   });
 });
+
+it.each([0, 0.0000001])('B36: cut keeps original support and real small bend (δ=%s)', (bend) => {
+  const lons = [-160, -80, 0, 80, 160];
+  const bottom = lons.map((x) => c(x, (x + 160) / 1024 + (x === -80 ? bend : 0)));
+  const outer = [...bottom, ...[...lons].reverse().map((x) => c(x, 20))];
+  const { feature, store } = leaf(outer);
+  const line: KnifeLine = { kind: KNIFE_LINE_KIND.Closed, points: box(71, -1, 170, 21) };
+  const check = checkSplittable(feature, store, line);
+  if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(check.reason);
+  const result = executeSplit(feature, store, line)!;
+  const western = (sides: typeof result.pieces) => sides!.find((p) => p.area.flat(2).some((q) => q.lon === -160))!;
+  const west = western(result.pieces);
+  expect(west).toEqual(western(check.pieces));
+  expect(west.area.flat(2)).toContainEqual(c(-80, (80 / 1024) + bend));
+  expect(west.area.flat(2)).toContainEqual(c(0, 160 / 1024));
+  expect(west.area.flat(2)).toContainEqual(c(71, 0.2255859));
+  const total = result.pieces!.reduce((sum, p) => sum + netArea(p.area), 0);
+  expect(total).toBeCloseTo(netArea([[outer]]), 4);
+});
