@@ -127,6 +127,7 @@ export interface ComposeInput {
    *   出したまま無効にする（「押しても無反応」を避ける、出す=起きる, 教訓 5.6）。
    */
   readonly hasAnchorAtCurrentTime?: boolean | undefined;
+  readonly endHereAtRunStart?: boolean | undefined;
   /**
    * いま印を付けてある地物（`markedFeatures`, 増分 7 / 設計書 §D.5）。任意 ―― 渡さない
    * 呼び出し側では印の項目そのものを出さない（既定は空集合）。
@@ -421,9 +422,11 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
         // 「この年に終わったことにする」（設計書 §A.3 の削除の入口 A）。**削除より上**に
         // 置く ―― 「消す」と言われる操作の実体はたいてい終了であり、既定の入口は
         // こちらである（注記と実装が逆になっていた＝Fable #10）。
-        // 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、どの地物にも有効で出し、押したときの
+        // 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、どの地物にも出し、存続期間の初めだけ無効にする。押したときの
         // 可否は App 側の 1 か所が決める。
-        items.push(enabledItem(MENU_ITEM_KIND.EndHere));
+        items.push(input.endHereAtRunStart === true
+          ? disabledItem(MENU_ITEM_KIND.EndHere, DISABLE_REASON.EndHereAtRunStart)
+          : enabledItem(MENU_ITEM_KIND.EndHere));
         // 共通項目 (点/線/面いずれでも): 削除 vs 頂点を削除 by whether vertices are selected.
         items.push(deleteItemFor(target.vertexIds.size > 0));
         items.push(enabledItem(MENU_ITEM_KIND.EditProperties));
