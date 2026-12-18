@@ -2031,7 +2031,7 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
         if (brokenShapes.length > 0) return brokenShapes;
         // B85: 共有辺の切り口を丸めると、隣の面や過去の錨でも外周がずれて穴がはみ出すことがある。
         // 分けた片に限らず、変わった錨だけを既存の関門で比べ、新しくできた違反だけを断る。
-        return ringHierarchyViolationsIntroduced(before, finalState);
+        return ringHierarchyViolationsIntroduced(before, finalState, pieces);
       },
     };
   };

@@ -35,6 +35,8 @@
 // （{@link ringShapeViolationsIntroduced}）。穴と飛び地の判定は輪が 2 つ以上の面しか見ないので別の関数に
 // した。実データには元から自己交差している輪があるので、こちらも「この編集で増えたか」で比べる。
 
+import { orient2d } from 'robust-predicates';
+
 import { resolveAt } from '../domain/anchor-series';
 import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
@@ -146,11 +148,13 @@ function hasRingRelations(feature: LeafFeature): boolean {
  * 触っていない系列・錨は同じ参照のまま残る）。その錨に載っている面のうち環を 2 つ以上
  * 持つものを、その錨の年の姿で U07 に掛ける。壊れていたら、編集の前の同じ年の同じ面も
  * 掛け、**編集の前には無かった違反**（種類・環・相手の環の組）が 1 つでもあれば断る。
- * 編集の前からあった違反だけなら（古いデータ）止めない。
+ * 編集の前からあった違反だけなら（古いデータ）止めない。分割の呼び手は `splitPieces` を渡し、
+ * 分割片ではない隣の面を細分しただけなら同じ穴の違反の分類替えも止めない。
  */
 export function ringHierarchyViolationsIntroduced(
   before: DomainProject,
   after: DomainProject,
+  splitPieces?: ReadonlySet<FeatureId>,
 ): RingHierarchyGateViolation[] {
   if (before === after) return [];
   const beforeById = new Map<FeatureId, FeatureHistory>();
@@ -177,8 +181,20 @@ export function ringHierarchyViolationsIntroduced(
         const leaf = live !== undefined && isLeaf(live) ? live : candidate;
         const result = validateCandidate(leaf.shape, store);
         if (result.valid) continue;
-        const prior = violationKeysBefore(before, candidate.id, at);
-        const fresh = result.violations.filter((v) => isNewViolation(v, prior));
+        const priorLeaf = featuresAt(before, at).find((f) => f.id === candidate.id);
+        const priorStore = priorLeaf !== undefined && isLeaf(priorLeaf) ? verticesAt(before, at) : undefined;
+        const prior = violationKeysBefore(priorLeaf, priorStore);
+        // 分割の隣だけ。元の穴・外周の形を保つ辺の細分なら、同じ違反の分類が変わっただけ。
+        let fresh = result.violations.filter((v) => isNewViolation(v, prior));
+        if (splitPieces !== undefined && !splitPieces.has(candidate.id) && priorLeaf !== undefined &&
+            isLeaf(priorLeaf) && priorStore !== undefined) {
+          const samePairReclassified = (v: RingViolation): boolean =>
+            v.kind === RING_VIOLATION.HoleNotContained &&
+            prior.exact.has(violationKey({ ...v, kind: RING_VIOLATION.HoleCrossesParent }));
+          if (fresh.some(samePairReclassified) && onlySubdivided(priorLeaf, priorStore, leaf, store)) {
+            fresh = fresh.filter((v) => !samePairReclassified(v));
+          }
+        }
         if (fresh.length === 0) continue;
         out.push({
           kind: RING_HIERARCHY_GATE_KIND,
@@ -196,6 +212,45 @@ export function ringHierarchyViolationsIntroduced(
     }
   }
   return out;
+}
+
+/** 既存頂点は同じ id・座標・順序。追加点だけが元の辺の内部を順に分けるときに限る。 */
+function onlySubdivided(
+  before: LeafFeature, beforeStore: VertexStore, after: LeafFeature, afterStore: VertexStore,
+): boolean {
+  if (before.shape.rings.length !== after.shape.rings.length) return false;
+  let inserted = false;
+  for (const [i, prior] of before.shape.rings.entries()) {
+    const next = after.shape.rings[i]!;
+    if (prior.id !== next.id || prior.kind !== next.kind || prior.parentRingId !== next.parentRingId) return false;
+    const a = ringCoordinates(prior.vertexIds, beforeStore);
+    const b = ringCoordinates(next.vertexIds, afterStore);
+    if (a === undefined || b === undefined || a.length < 3 || b.length < a.length) return false;
+    const oldIds = new Set(prior.vertexIds);
+    let cursor = 0;
+    for (const [j, start] of a.entries()) {
+      const end = a[(j + 1) % a.length]!;
+      const id = prior.vertexIds[j]!;
+      if (id !== next.vertexIds[cursor] || start.lon !== b[cursor]?.lon || start.lat !== b[cursor]?.lat) return false;
+      cursor += 1;
+      const useLon = start.lon !== end.lon;
+      const axis = (point: WorldCoordinate): number => useLon ? point.lon : point.lat;
+      const direction = Math.sign(axis(end) - axis(start));
+      let last = axis(start);
+      while (cursor < b.length && !oldIds.has(next.vertexIds[cursor]!)) {
+        // 経度の継ぎ目を折り返す辺は、この簡単な同一性の確認では扱わない。
+        if (Math.abs(end.lon - start.lon) >= 180 || direction === 0) return false;
+        const mid = b[cursor]!;
+        if (orient2d(start.lon, start.lat, end.lon, end.lat, mid.lon, mid.lat) !== 0 ||
+            direction * (axis(mid) - last) <= 0 || direction * (axis(end) - axis(mid)) <= 0) return false;
+        inserted = true;
+        last = axis(mid);
+        cursor += 1;
+      }
+    }
+    if (cursor !== b.length) return false;
+  }
+  return inserted;
 }
 
 /** 輪 1 本の形の傷の数。 */
@@ -437,13 +492,11 @@ export function isNewViolation(v: RingViolation, prior: PriorViolationKeys): boo
 
 /** 編集の前の同じ年の同じ面が持っていた違反の鍵（無ければ空＝壊れていなかった）。 */
 function violationKeysBefore(
-  before: DomainProject,
-  featureId: FeatureId,
-  at: TimePoint,
+  prior: ReturnType<typeof featuresAt>[number] | undefined,
+  store: VertexStore | undefined,
 ): PriorViolationKeys {
-  const prior = featuresAt(before, at).find((f) => f.id === featureId);
-  if (prior === undefined || !isLeaf(prior)) return { exact: new Set(), loose: new Set() };
-  const result = validateCandidate(prior.shape, verticesAt(before, at));
+  if (prior === undefined || !isLeaf(prior) || store === undefined) return { exact: new Set(), loose: new Set() };
+  const result = validateCandidate(prior.shape, store);
   return {
     exact: new Set(result.violations.map(violationKey)),
     loose: new Set(result.violations.map(looseViolationKey)),
