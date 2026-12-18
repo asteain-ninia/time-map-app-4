@@ -666,6 +666,62 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await chooseAnchor(app);
   };
 
+  it.each(['menu', 'shortcut'] as const)('%s から錨を作る前にも素性の打ちかけを聞く', async (entry) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    const { domain: before, currentTime: at } = app.store.getState();
+    const request = async () => {
+      if (entry === 'shortcut') {
+        (screen.getByLabelText(PROPERTY_STRINGS.nameLabel) as HTMLElement).blur();
+        await app.key('k', { ctrlKey: true, code: 'KeyK' });
+      } else {
+        await app.click('menu-edit');
+        const item = screen.getAllByRole('menuitem').find((e) =>
+          e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditCreateAnchorHere]),
+        );
+        expect(item).toBeDefined();
+        act(() => { fireEvent.click(item!); });
+        await app.flush();
+      }
+    };
+    await request();
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+    await app.click('draft-discard-keep');
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    await request();
+    await app.click('draft-discard-drop');
+    expect(anchorStartsAt(app.store.getState().domain, fid('g'), at, CAL)).toBe(true);
+  });
+
+  it.each(['keep', 'drop', 'stale'] as const)('レールから錨を作る前に時刻を動かさない: %s', async (answer) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    const { domain: before, currentTime: at } = app.store.getState();
+    act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
+    await app.flush();
+    await chooseAnchor(app);
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().currentTime).toEqual(at);
+    expect(app.store.getState().domain).toBe(before);
+    if (answer === 'stale') {
+      act(() => { app.store.getState().setActiveFeature(fid('c')); });
+      await app.flush();
+    }
+    await app.click(answer === 'keep' ? 'draft-discard-keep' : 'draft-discard-drop');
+    if (answer === 'drop') {
+      const live = app.store.getState();
+      expect(live.currentTime.year).toBe(1249);
+      expect(anchorStartsAt(live.domain, fid('g'), live.currentTime, CAL)).toBe(true);
+    } else {
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.store.getState().currentTime).toEqual(at);
+      if (answer === 'keep') expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    }
+  });
+
   it('一覧で別の地物を選ぶと、右の欄を聞いてから道具を聞く', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');

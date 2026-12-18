@@ -4204,10 +4204,33 @@ export function App(): JSX.Element {
     [calendar],
   );
 
+  /**
+   * 「この年に錨を作る」（Ctrl+K, 実装計画 増分 2 の中身 3 / 設計書 §D.3）。
+   *
+   * **保存ボタンとは別のコマンドである。** 素性欄の保存は `isNoOpEdit` の関門を持ち、
+   * 値が同じなら dispatch しない（教訓 5.24: 幽霊の取り消しを作らない）。だから
+   * 「1500 年から同じ姿が続くことを記録したい」は保存ボタンでは表せず、専用の経路が
+   * 要る（設計書 §O の GPT V6）。中身は「現在時刻の実効スナップショットをそのまま
+   * 新しい錨にする」＝ 値を変えない編集案を `applyPastEdit` へ通すことである。
+   * 取り消しは 1 手（既存の recordCommit がそのまま 1 単位にする）。
+   */
+  const createAnchorHere = useCallback(
+    (featureId: FeatureId, at: TimePoint): void => {
+      const feature = featuresAt(store.getState().domain, at).find((f) => f.id === featureId);
+      if (feature === undefined) return;
+      const snapshot: FeatureSnapshot = { feature, vertices: [] };
+      const proposal = createEditProposal(featureId, at, snapshot);
+      const result = propertyEditBindings.createAnchor.startProcess(proposal);
+      if (result.status === PROCESS_STATUS.Committed) {
+        recordCommit(result, { featureId }, at);
+      }
+    },
+    [store, propertyEditBindings, recordCommit],
+  );
+
   const createAnchorRefusalFor = useCallback(
-    (featureId: FeatureId | null): string | null => {
+    (featureId: FeatureId | null, at = store.getState().currentTime): string | null => {
       if (featureId === null) return EDIT_PLAN_STRINGS.createAnchorHereNoTarget;
-      const at = store.getState().currentTime;
       // 選んだまま存在しない年（B26）。その年の姿が無いので、写して錨を作れない。旧版は Ctrl+K と
       // レールの右クリックが何も言わずに終わっていた。
       if (featureByIdAt(store.getState().domain, at, featureId) === undefined) {
@@ -4247,19 +4270,34 @@ export function App(): JSX.Element {
    * （反証 F10: 先に選択を移していたので、断られたときだけ選択が動いて戻らなかった）。
    */
   const requestCreateAnchorHere = useCallback(
-    (featureId: FeatureId): void => {
-      const refusal = createAnchorRefusalFor(featureId);
+    (
+      featureId: FeatureId,
+      at = store.getState().currentTime,
+      move?: (afterMove: () => void) => void,
+    ): void => {
+      const refusal = createAnchorRefusalFor(featureId, at);
       if (refusal !== null) {
         statusMessageStore.failure(refusal);
         return;
       }
-      const create = (): void => {
-        store.getState().setActiveFeature(featureId);
-        if (registry.dispatch(COMMAND_ID.EditCreateAnchorHere)) return;
-        // ここへ来るのはコマンドが未登録のときだけ（canRun は上とまったく同じ判定）。
-        statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereNoTarget);
-      };
       const { currentTime, activeFeature, projectLoadNonce } = store.getState();
+      const create = (): void => {
+        const commit = (): void => {
+          const live = store.getState();
+          if (live.refuseEditDuringLoad() || !canEdit(live.mode) ||
+              live.projectLoadNonce !== projectLoadNonce || live.activeFeature !== activeFeature ||
+              compareTimePoints(live.currentTime, at, calendar) !== 0) return;
+          const reason = createAnchorRefusalFor(featureId, at);
+          if (reason !== null) {
+            statusMessageStore.failure(reason);
+            return;
+          }
+          live.setActiveFeature(featureId);
+          createAnchorHere(featureId, toYearPoint(at));
+        };
+        if (move === undefined) commit();
+        else move(commit);
+      };
       const stillValid = (): boolean => {
         const live = store.getState();
         if (live.refuseEditDuringLoad()) return false;
@@ -4272,7 +4310,7 @@ export function App(): JSX.Element {
           statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext);
           return false;
         }
-        const reason = createAnchorRefusalFor(featureId);
+        const reason = createAnchorRefusalFor(featureId, at);
         if (reason === null) return true;
         statusMessageStore.failure(reason);
         return false;
@@ -4287,7 +4325,7 @@ export function App(): JSX.Element {
         create();
       });
     },
-    [store, registry, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
+    [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
   );
 
   /**
@@ -4372,30 +4410,6 @@ export function App(): JSX.Element {
     [store, propertyEditBindings, recordCommand, statusMessageStore, calendar],
   );
 
-  /**
-   * 「この年に錨を作る」（Ctrl+K, 実装計画 増分 2 の中身 3 / 設計書 §D.3）。
-   *
-   * **保存ボタンとは別のコマンドである。** 素性欄の保存は `isNoOpEdit` の関門を持ち、
-   * 値が同じなら dispatch しない（教訓 5.24: 幽霊の取り消しを作らない）。だから
-   * 「1500 年から同じ姿が続くことを記録したい」は保存ボタンでは表せず、専用の経路が
-   * 要る（設計書 §O の GPT V6）。中身は「現在時刻の実効スナップショットをそのまま
-   * 新しい錨にする」＝ 値を変えない編集案を `applyPastEdit` へ通すことである。
-   * 取り消しは 1 手（既存の recordCommit がそのまま 1 単位にする）。
-   */
-  const createAnchorHere = useCallback(
-    (featureId: FeatureId, at: TimePoint): void => {
-      const feature = featuresAt(store.getState().domain, at).find((f) => f.id === featureId);
-      if (feature === undefined) return;
-      const snapshot: FeatureSnapshot = { feature, vertices: [] };
-      const proposal = createEditProposal(featureId, at, snapshot);
-      const result = propertyEditBindings.createAnchor.startProcess(proposal);
-      if (result.status === PROCESS_STATUS.Committed) {
-        recordCommit(result, { featureId }, at);
-      }
-    },
-    [store, propertyEditBindings, recordCommit],
-  );
-
   // FR-85 — the プロパティタブ「地物を削除」button. The {@link DeleteFeatureButton}
   // component + the U31 delete command both existed and were unit-tested, but the button
   // was NEVER mounted in the live property panel — only the 編集メニュー / Delete キー
@@ -4419,7 +4433,7 @@ export function App(): JSX.Element {
         const live = store.getState();
         const featureId = live.selection.activeFeature;
         if (featureId === null) return;
-        createAnchorHere(featureId, toYearPoint(live.currentTime));
+        requestCreateAnchorHere(featureId, live.currentTime);
       },
       // 可否は `createAnchorRefusalFor` 1 本に寄せた（増分 2 の手直し A5）。ここに
       // 2 つ目の判定を書かない（教訓 5.30）。
@@ -4431,7 +4445,7 @@ export function App(): JSX.Element {
     return () => {
       registry.unregister(COMMAND_ID.EditCreateAnchorHere);
     };
-  }, [registry, store, createAnchorHere, createAnchorRefusalFor, reportCreateAnchorRefusal]);
+  }, [registry, store, requestCreateAnchorHere, createAnchorRefusalFor, reportCreateAnchorRefusal]);
 
   // --- 増分 4: 探す口を 1 本にする（E-6）と「どこへでも移動」（設計書 §C.2 の 26）---
   //
@@ -4905,6 +4919,7 @@ export function App(): JSX.Element {
             // 項目 6（設計書 §I.3）: レールの右クリック。開閉は鍵盤の持ち主へ名乗り、
             // 中身は既存の経路（錨表と同じ影響の板・存続期間の欄）へ渡すだけ。
             onMenuOpenChange={toolModalChange('rail-menu')}
+            onRequestCreateAnchor={requestCreateAnchorHere}
             onRequestAnchorDelete={requestRailAnchorDelete}
             onRequestAnchorStartEdit={requestRailAnchorStartEdit}
             onRequestEndAtAnchor={requestRailEndAtAnchor}
