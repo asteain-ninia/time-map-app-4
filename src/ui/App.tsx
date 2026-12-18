@@ -2914,11 +2914,11 @@ export function App(): JSX.Element {
   const endFeatureHereCore = useCallback(
     /**
      * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の時点**（月日まで）。省略すると
-     * いま見ている年（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
+     * いま見ている時点（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
      */
     (featureId: FeatureId, atOverride?: TimePoint): void => {
       const s = store.getState();
-      const at = atOverride ?? toYearPoint(s.currentTime);
+      const at = atOverride ?? s.currentTime;
       // **名前は打つ前に取る**（Fable #6 / バグ狩り #6）。終了を打つとその年には
       // 居なくなるので、あとから引くと必ず空になり、状態行が「を 1500 年に終わった
       // ことにしました」と読めない文になっていた。錨の年で終わらせるときは、その年の名前。
@@ -2986,7 +2986,7 @@ export function App(): JSX.Element {
     (featureId: FeatureId, atOverride?: TimePoint): void => {
       if (store.getState().refuseEditDuringLoad()) return;
       // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
-      const at = atOverride ?? toYearPoint(store.getState().currentTime);
+      const at = atOverride ?? store.getState().currentTime;
       runEndHereGuarded(
         {
           // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
