@@ -4,9 +4,9 @@
 // 「1100年〜1200年2月1日」と「1200年6月1日〜」の地物で後者の最初の錨を選んだとき、
 // 1200 年 1 月 1 日に効いている前の区間の錨が引き直されて、前の区間が終わっていた。
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { editFeatureInterval, endRunAt } from '../../domain/affiliation/interval-edit';
+import { editFeatureInterval, endRunAt, planEnding } from '../../domain/affiliation/interval-edit';
 import { resolveAt, type AnchorEntry } from '../../domain/anchor-series';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
@@ -15,6 +15,11 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 
 import { endAtAnchorRefusal, endAtAnchorTime } from './end-at-anchor';
+
+vi.mock('../../domain/affiliation/interval-edit', async (importActual) => {
+  const actual = await importActual<typeof import('../../domain/affiliation/interval-edit')>();
+  return { ...actual, planEnding: vi.fn(actual.planEnding) };
+});
 
 const calendar = getCalendar('gregorian');
 const tile = leafTile('a', 0, 0, 10, 10);
@@ -50,6 +55,23 @@ describe('B66 — 錨の時点で終わらせる（月日つきの錨）', () =>
     expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[1]!, calendar)).toBe('nothing-left');
     // 最初の区間の最初の錨も同じ。
     expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[0]!, calendar)).toBe('nothing-left');
+  });
+
+  it('初日と不在では影響を作らず、区間の途中だけ既存の検査を通す', () => {
+    const { histories, entries } = history();
+    const root = rootOf(histories);
+    const plan = vi.mocked(planEnding);
+    plan.mockClear();
+    try {
+      expect(endAtAnchorRefusal(root, fid('a'), entries[1]!, calendar)).toBe('nothing-left');
+      expect(endAtAnchorRefusal(root, fid('missing'), entries[1]!, calendar)).toBe('absent');
+      expect(plan).not.toHaveBeenCalled();
+      expect(endAtAnchorRefusal(root, fid('a'), entries[2]!, calendar)).toBeNull();
+      expect(plan).toHaveBeenCalledTimes(1);
+      expect(plan).toHaveBeenCalledWith(root.histories, fid('a'), entries[2]!.start, calendar);
+    } finally {
+      plan.mockClear();
+    }
   });
 
   it('区間の途中の錨（1300年）は押せて、その時点から先だけが終わる（前の区間は残る）', () => {

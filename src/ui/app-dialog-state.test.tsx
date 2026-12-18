@@ -457,6 +457,14 @@ describe('B233: 存続期間の初日は終了を選べない', () => {
     if (route === 'panel') {
       const button = screen.getByTestId<HTMLButtonElement>('end-here');
       expect(button.disabled).toBe(disabled);
+      const reason = screen.queryByText(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtRunStart);
+      if (disabled) {
+        expect(reason).not.toBeNull();
+        expect(button.getAttribute('aria-describedby')).toBe(reason!.id);
+      } else {
+        expect(reason).toBeNull();
+        expect(button.hasAttribute('aria-describedby')).toBe(false);
+      }
     } else {
       await app.click('tool-edit.knife');
       await app.rightClick('knife-input-layer', 65, 5);

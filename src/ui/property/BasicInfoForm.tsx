@@ -19,9 +19,10 @@
 //
 // 「打ちかけの下書きをいつ捨てるか」（教訓 5.2 / 5.12 / N-04）もパネル側の責任になった。
 
-import { useMemo, type Ref } from 'react';
+import { useId, useMemo, type Ref } from 'react';
 
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../../domain/context-menu/item-messages';
 import type { Feature } from '../../domain/feature';
 
 import type { PaletteThemeId } from '../../domain/coloring';
@@ -169,6 +170,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
 
   /** IME の変換中の印。名前・種別・参照名の 3 欄で 1 つを共有する（同時に変換できる欄は 1 つ）。 */
   const ime = useImeComposition();
+  const endHereReasonId = useId();
   const imeHandlers = ime.handlers;
   /**
    * 名前欄・種別欄・参照名欄の Enter（設計書 §I.2）。**Ctrl+Enter は保存だけして次へ進まない。**
@@ -386,11 +388,18 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
             type="button"
             data-testid="end-here"
             disabled={!editable || props.endHereDisabled === true}
+            aria-describedby={props.endHereDisabled === true ? endHereReasonId : undefined}
             title={PROPERTY_STRINGS.endHereHint}
             onClick={props.onEndHere}
           >
             {props.endHereLabel}
           </button>
+          {/* 無効なボタンにフォーカスしなくても、押せない理由を読める。 */}
+          {props.endHereDisabled === true && (
+            <p id={endHereReasonId} className="basic-info__end-here-state">
+              {CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtRunStart}
+            </p>
+          )}
           {/* **終わっている状態を読める形にする**（司令塔の決定 (12)）。押したあと
               「終わったのかどうか」が素性欄のどこにも出ていなかった。 */}
           {props.endStateText !== undefined && (
