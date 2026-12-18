@@ -55,6 +55,7 @@ export {
   type BooleanOpResult,
   isOk,
   union,
+  cutWithBoundary,
   difference,
   intersection,
   multiPolygonFromRing,

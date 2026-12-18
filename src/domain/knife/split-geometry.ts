@@ -29,9 +29,9 @@ import {
   referenceLonForMultiPolygon,
   unwrapRing,
 } from '../geo/index';
-import { countLongEdgesInMultiPolygon, longEdgeStartIndexes, restoreDroppedPointsAcross } from '../geo/long-edge';
+import { countLongEdgesInMultiPolygon, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
-  checkMultiPolygonInvariants,
+  cutWithBoundary,
   difference,
   EMPTY_MULTI_POLYGON,
   intersection,
@@ -1214,8 +1214,9 @@ export function checkSplittable(
       cutsBeyondLine = continuations.some(([from, to]) => segmentMeetsFace(from, to, targetMp));
     }
 
-    const inside = intersection(targetMp, clip);
-    const outside = difference(targetMp, clip);
+    const [inside, outside] = line.kind === KNIFE_LINE_KIND.Closed
+      ? cutWithBoundary(targetMp, clip)
+      : [intersection(targetMp, clip), difference(targetMp, clip)];
     if (!isOk(inside) || !isOk(outside)) {
       return rejection(SPLIT_REJECT.InvalidShape);
     }
@@ -1238,19 +1239,9 @@ export function checkSplittable(
   // 集合演算が消した一直線上の途中の頂点を、元の面と線の点から全部の片へ挿し直す（合体（結合）・穴あけと
   // 同じ 1 本）。長い辺の有無によらず戻すので、下見の片も確定の片と同じ頂点を持つ。切り口の点が、隣と
   // 共有する一直線上の頂点の 1〜2 目盛り横に来ても、その頂点を戻す（戻さないと隣との共有が切れる）。
-  // 南極点の行で世界を一周する面では、消えると長い辺になる（B272）。格子の外の交点を丸めた切り口の点の
-  // せいで辺の上にちょうど乗らない点は、`executeSplit` の `restoreDroppedBoundaryVertices` が戻す。
+  // 南極点の行で世界を一周する面では、消えると長い辺になる（B272）。閉じた刃は上で量子化前の交点と
+  // 元の辺を照合済み。開いた刃の既存の補正は `executeSplit` に残す。
   pieces = restoreDroppedPointsAcross(pieces, [...targetMp.flat(2), ...linePts]);
-
-  if (line.kind === KNIFE_LINE_KIND.Closed && targetMp.length === 1 && targetMp[0]?.length === 1) {
-    const verticalCuts = axisAlignedRectangle(linePts);
-    if (verticalCuts !== undefined && pieces.some((piece) => countLongEdgesInMultiPolygon(piece) > 0)) {
-      const source = quantizeRing(targetMp[0][0]!);
-      if (longEdgeStartIndexes(source, true).length === 0 && !ringSelfIntersects(source)) {
-        pieces = pieces.map((p) => restoreRoundedLongBoundary(p, source, verticalCuts));
-      }
-    }
-  }
 
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
   // なるので、確定させずにここで断る。ここに届くのは、挿し直しても残る長い辺。ここで見るのは
@@ -1272,89 +1263,6 @@ export function checkSplittable(
     sideB: sides[1]!,
     ...(cutsBeyondLine ? { cutsBeyondLine: true } : {}),
   };
-}
-
-type RectangularCut = { readonly xs: readonly number[]; readonly south: number; readonly north: number };
-
-/** 水平・垂直で囲う四角のときだけ、縦の切り口を特定できる。 */
-function axisAlignedRectangle(points: GeoRing): RectangularCut | undefined {
-  if (points.length !== 4) return undefined;
-  const xs = [...new Set(points.map((p) => p.lon))];
-  if (xs.length !== 2 || new Set(points.map((p) => p.lat)).size !== 2) return undefined;
-  if (new Set(points.map((p) => `${p.lon},${p.lat}`)).size !== 4) return undefined;
-  if (!points.every((a, i) => {
-    const b = points[(i + 1) % 4]!;
-    return (a.lon === b.lon) !== (a.lat === b.lat);
-  })) return undefined;
-  return { xs, south: Math.min(...points.map((p) => p.lat)), north: Math.max(...points.map((p) => p.lat)) };
-}
-
-/**
- * 長い辺の一端が元の頂点、他端が縦の切り口にあり、元の連続した一直線を切った丸め結果と
- * 一致する場合だけ、落ちた途中の頂点を戻す。近いだけの点や別の輪からは補わない。
- */
-function restoreRoundedLongBoundary(
-  piece: GeoMultiPolygon,
-  source: GeoRing,
-  verticalCuts: RectangularCut,
-): GeoMultiPolygon {
-  const cell = (v: number): bigint => BigInt(Math.round(v * QUANTIZE_SCALE));
-  const candidates = (start: WorldCoordinate, end: WorldCoordinate): WorldCoordinate[][] => {
-    if (!verticalCuts.xs.includes(end.lon) || end.lat <= verticalCuts.south || end.lat >= verticalCuts.north ||
-      source.some((q) => coordinatesEqual(q, end))) return [];
-    const chains: WorldCoordinate[][] = [];
-    const dir = Math.sign(end.lon - start.lon);
-    const x0 = cell(start.lon);
-    const y0 = cell(start.lat);
-    const endX = cell(end.lon);
-    const endY = cell(end.lat);
-    source.forEach((o, index) => {
-      if (!coordinatesEqual(o, start)) return;
-      for (const step of [-1, 1]) {
-        const points: WorldCoordinate[] = [];
-        let previous = start;
-        let dx = 0n;
-        let dy = 0n;
-        for (let n = 1; n < source.length; n += 1) {
-          const q = source[(index + step * n + source.length) % source.length]!;
-          if (Math.sign(q.lon - previous.lon) !== dir) break;
-          const x = (cell(q.lon) - x0) * BigInt(dir);
-          const y = cell(q.lat) - y0;
-          if (n === 1) { dx = x; dy = y; }
-          if (dx * y !== dy * x) break;
-          if (dir * (q.lon - end.lon) >= 0) {
-            // 縦の切り口では経度は格子上にあり、緯度だけが半目盛りの範囲で丸まる。
-            const exactY2 = 2n * (y0 * dx + dy * (endX - x0) * BigInt(dir));
-            if (points.length > 0 && (2n * endY - 1n) * dx <= exactY2 && exactY2 < (2n * endY + 1n) * dx) {
-              chains.push(points);
-            }
-            break;
-          }
-          points.push(q);
-          previous = q;
-        }
-      }
-    });
-    return chains;
-  };
-  let changed = false;
-  const restored = piece.map((polygon) => polygon.map((ring, ringIndex) => {
-    if (ringIndex !== 0) return ring;
-    const long = new Set(longEdgeStartIndexes(ring, true));
-    if (long.size === 0) return ring;
-    const existing = new Set(ring.map((p) => `${p.lon},${p.lat}`));
-    return ring.flatMap((a, i) => {
-      if (!long.has(i)) return [a];
-      const b = ring[(i + 1) % ring.length]!;
-      const chains = [...candidates(a, b), ...candidates(b, a).map((c) => c.reverse())];
-      const chain = chains.length === 1 ? chains[0] : undefined;
-      if (chain === undefined || chain.some((p) => existing.has(`${p.lon},${p.lat}`))) return [a];
-      chain.forEach((p) => existing.add(`${p.lon},${p.lat}`));
-      changed = true;
-      return [a, ...chain];
-    });
-  }));
-  return changed && checkMultiPolygonInvariants(restored).length === 0 ? restored : piece;
 }
 
 /**
@@ -1607,11 +1515,11 @@ export function executeSplit(
   if (target.kind === FEATURE_KIND.Leaf) {
     const resolvedMp = resolveLeafShape(target.shape, store);
     const refLon = resolvedMp === undefined ? 0 : referenceLonForMultiPolygon(resolvedMp);
-    // 片の辺にちょうど乗る元の頂点は `checkSplittable` が戻してある。ここでは、格子の外の交点を丸めた
-    // 切り口の点のせいで辺にちょうどは乗らない元の頂点を戻す（継ぎ目の検証 2-2）。切り口の計算より
+    // 閉じた刃の元頂点は下見と同じ結果を使う。開いた刃は、格子の外の交点を丸めたため辺に
+    // ちょうどは乗らない元頂点をここで戻す（継ぎ目の検証 2-2）。切り口の計算より
     // 前に戻す ―― 戻した点は元の頂点なので切り口には数えない（`computeEdgeCuts` は元の頂点の
     // 座標を除く）。
-    if (resolvedMp !== undefined) {
+    if (resolvedMp !== undefined && line.kind !== KNIFE_LINE_KIND.Closed) {
       pieces = restoreDroppedBoundaryVertices(alignMultiPolygon(resolvedMp, refLon), pieces);
     }
     edgeCuts = computeEdgeCuts(

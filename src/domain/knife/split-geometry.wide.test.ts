@@ -25,7 +25,7 @@ const box = (w: number, s: number, e: number, n: number): GeoRing => [
   c(w, n),
 ];
 
-function leaf(outer: GeoRing, holes: readonly GeoRing[] = []): { feature: LeafFeature; store: VertexStore } {
+function leaf(outer: GeoRing, holes: readonly GeoRing[] = [], exclaves: readonly GeoRing[] = []): { feature: LeafFeature; store: VertexStore } {
   const vertices: Vertex[] = [];
   let n = 0;
   const mint = (ring: GeoRing) =>
@@ -37,6 +37,7 @@ function leaf(outer: GeoRing, holes: readonly GeoRing[] = []): { feature: LeafFe
   const outerId = asRingId('o');
   const rings: Ring[] = [createTerritoryRing(outerId, mint(outer))];
   holes.forEach((hole, i) => rings.push(createHoleRing(asRingId(`h${i}`), mint(hole), outerId)));
+  exclaves.forEach((ring, i) => rings.push(createTerritoryRing(asRingId(`o${i}`), mint(ring))));
   return {
     feature: createLeafFeature(asFeatureId('T'), createBasicAttributes('T', 0, 0), COLOR, createShape(rings)),
     store: createVertexStore(vertices),
@@ -175,4 +176,49 @@ it.each([0, 0.0000001])('B36: cut keeps original support and real small bend (δ
   expect(west.area.flat(2)).toContainEqual(c(71, 0.2255859));
   const total = result.pieces!.reduce((sum, p) => sum + netArea(p.area), 0);
   expect(total).toBeCloseTo(netArea([[outer]]), 4);
+});
+
+const B36_LONS = [-160, -80, 0, 80, 160];
+const b36Bottom = (x: number) => (x + 160) / 1024;
+const strip = (hi: (x: number) => number, low = b36Bottom): GeoRing => [
+  ...B36_LONS.map((x) => c(x, low(x))),
+  ...[...B36_LONS].reverse().map((x) => c(x, hi(x))),
+];
+
+it('B36: 薄い面では両方の境の点を、それぞれ正しい辺だけへ戻す', () => {
+  const { feature, store } = leaf(strip((x) => b36Bottom(x) + 0.0000002));
+  const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Closed, points: box(71, -1, 170, 21) };
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  const result = executeSplit(feature, store, knife)!;
+  expect(result.pieces).toEqual(preview.pieces);
+  const west = result.pieces!.find((p) => p.area.flat(2).some((q) => q.lon === -160))!;
+  for (const lon of [-80, 0]) expect(west.area.flat(2).filter((p) => p.lon === lon)).toHaveLength(2);
+});
+
+it.each([
+  { title: 'rotated cutter', outer: strip(() => 20), holes: [], points: [c(70, -1), c(170, -3), c(170.75, 22), c(70.75, 21)] },
+  { title: 'hole', outer: strip(() => 20), holes: [box(-25, 4, -20, 6)], points: box(71, -1, 170, 21) },
+  { title: 'half-grid', outer: strip((x) => x / 2 + 5, (x) => x / 2), holes: [], points: box(71.0000013, 30, 169, 90) },
+])('B36: shapes retain both pieces and source vertices ($title)', ({ outer, holes, points }) => {
+  const { feature, store } = leaf(outer, holes);
+  const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Closed, points };
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  expect(executeSplit(feature, store, knife)?.pieces).toEqual(preview.pieces);
+  const west = preview.pieces!.find((p) => p.area.flat(2).some((q) => q.lon === -160))!;
+  for (const lon of [-80, 0]) expect(west.area.flat(2).filter((p) => p.lon === lon)).toHaveLength(2);
+  if (holes.length > 0) expect(west.area[0]).toHaveLength(2);
+});
+
+it('B36: 飛び地と穴のどちらも落とさず、長い側の元頂点を戻す', () => {
+  const { feature, store } = leaf(strip(() => 20), [box(-25, 4, -20, 6)], [box(90, 25, 95, 30)]);
+  const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Closed, points: box(71, -1, 170, 32) };
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  const areas = preview.pieces!.flatMap((piece) => piece.area);
+  expect(areas).toHaveLength(3);
+  expect(areas.find((poly) => poly.flat().some((q) => q.lon === -160))).toHaveLength(2);
+  expect(areas.find((poly) => poly.flat().some((q) => q.lon === 90))).toEqual([box(90, 25, 95, 30)]);
+  expect(executeSplit(feature, store, knife)?.pieces).toEqual(preview.pieces);
 });
