@@ -364,3 +364,32 @@ describe('削除の影響: 一部の年からだけ消える集約地物を「�
     expect(parentAt(out.histories, fid('F'), 1500)).toBeNull();
   });
 });
+
+it('B177: 一部の年から消えた集約地物だけを上位領域の一覧から外す', () => {
+  const a = leafTile('a', 0, 0, 10, 10, 'F');
+  const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
+  const c = leafTile('c', 20, 0, 10, 10, 'U', [b]);
+  const root: DomainProject = {
+    settings: DEFAULT_SETTINGS,
+    baseMap: DEFAULT_BASEMAP,
+    histories: [
+      history('U', [{ year: 1000, features: [aggregate('U', ['F', 'c'])], vertices: [] }]),
+      history('F', [
+        { year: 1000, features: [aggregate('F', ['a', 'b'], 'U')], vertices: [] },
+        { year: 1400, features: [aggregate('F', ['b'], 'U')], vertices: [] },
+      ]),
+      history('a', [{ year: 1000, end: 1400, features: [a.feature], vertices: a.vertices }]),
+      history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+      history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
+    ],
+  };
+  expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+  const after = deleteOrThrow(root, fid('b'));
+  const idsAt = (year: number) => {
+    const found = effectiveAt(after.histories, timePointYear(year)).features.find((f) => f.id === fid('U'));
+    return found?.kind === FEATURE_KIND.Aggregate ? found.childIds : undefined;
+  };
+  expect(idsAt(1300)).toEqual([fid('F'), fid('c')]);
+  expect(idsAt(1500)).toEqual([fid('c')]);
+  expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
+});
