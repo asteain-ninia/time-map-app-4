@@ -208,3 +208,17 @@ describe('修復ダイアログの呼び名は重なり解決と同じ規則を�
     expect(repairTargetLabel(namer.featureInfo(id('z-3')), true)).toBe('州（1200年に作成）');
   });
 });
+
+it('同時刻の見える名前は後の記録を使い、空名だけなら最初の時刻と種類で呼ぶ', () => {
+  const same = timePointYearMonthDay(1500, 6, 7);
+  const early = timePointYearMonthDay(1500, 1, 2);
+  const namer = buildRepairNamer(project([
+    history('named', [[same, [feature('named', 'point', '先の名前')]]]),
+    history('named', [[same, [feature('named', 'point', '後の名前')]]]),
+    history('named', [[same, [feature('named', 'point', 'named')]]]),
+    history('blank', [[same, [feature('blank', 'line', '')]]]),
+    history('blank', [[early, [feature('blank', 'line', 'blank')]]]),
+  ]));
+  expect(namer.featureInfo(id('named'))).toEqual({ name: '後の名前', kindLabel: '点', createdAt: same });
+  expect(repairTargetLabel(namer.featureInfo(id('blank')))).toBe('名前のない線（1500年1月2日に作成）');
+});

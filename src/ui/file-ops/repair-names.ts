@@ -53,7 +53,7 @@ export interface RepairNamer {
 
 interface Gathered {
   name: string | null;
-  nameAt: TimePoint;
+  nameAt: TimePoint | null;
   kindLabel: string;
   createdAt: TimePoint;
 }
@@ -73,13 +73,13 @@ export function buildRepairNamer(project: DomainProject): RepairNamer {
         const kindLabel = UNNAMED_KIND_WORD[feature.kind] ?? UNKNOWN_KIND_WORD;
         const seen = byId.get(feature.id);
         if (seen === undefined) {
-          byId.set(feature.id, { name, nameAt: entry.start, kindLabel, createdAt: entry.start });
+          byId.set(feature.id, { name, nameAt: name === null ? null : entry.start, kindLabel, createdAt: entry.start });
         } else {
           if (compare(entry.start, seen.createdAt, calendar) < 0) seen.createdAt = entry.start;
-          // 名前は **いちばん新しい時刻** のものを使う（いま地図で見えている名前）。
-          if (compare(entry.start, seen.nameAt, calendar) >= 0) {
+          // 名前は **名前がある記録のうちいちばん新しい時刻** のものを使う（いま地図で見えている名前）。
+          if (name !== null && (seen.nameAt === null || compare(entry.start, seen.nameAt, calendar) >= 0)) {
             seen.nameAt = entry.start;
-            seen.name = name ?? seen.name;
+            seen.name = name;
           }
         }
         if (recordMembers && feature.id !== history.featureId && !members.includes(feature.id)) {

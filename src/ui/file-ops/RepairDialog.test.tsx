@@ -27,6 +27,7 @@ import {
 } from '../../domain/persistence/index';
 
 import { RepairDialog } from './RepairDialog';
+import { buildRepairNamer } from './repair-names';
 import {
   buildRepairRows,
   describeInconsistency,
@@ -295,5 +296,32 @@ describe('RepairDialog — 増分 8D（N-22）', () => {
     expect(describeInconsistency(inc)).toBe(
       `${INCONSISTENCY_LABELS[INCONSISTENCY.AnchorSpatialOverlap]}（対象: 州、州）`,
     );
+  });
+});
+
+it.each([
+  { unnamed: '', reverse: false }, { unnamed: '', reverse: true },
+  { unnamed: 'pt-1', reverse: false }, { unnamed: 'pt-1', reverse: true },
+])('修復の重複行では新しい空名に隠れず古い名前を出す ($unnamed, 逆順=$reverse)', ({ unnamed, reverse }) => {
+  const source = projectWithMissingVertex();
+  const pt = asFeatureId('pt-1');
+  const at = (month: number, name: string): FeatureHistory => {
+    const start = timePointYearMonthDay(1500, month, 7);
+    const vertex = createVertex(asVertexId('p'), createCoordinate(0, 0));
+    const point = createPointFeature(pt, createBasicAttributes(name, 1500, 1500), COLOR, vertex.id);
+    const anchor = createAnchor(asAnchorId(`pt-${month}`), createAnchorSnapshot([point], createVertexStore([vertex])));
+    return { featureId: pt, series: normalizeSeries([createAnchorEntry(anchor, start)], CAL) };
+  };
+  const histories = [at(12, unnamed), at(6, '六月の首都')];
+  if (reverse) histories.reverse();
+  const project = { ...source, histories };
+  const report = checkConsistency(project, CAL);
+  const duplicate = report.inconsistencies.findIndex((inc) => inc.kind === INCONSISTENCY.DuplicateOwnerHistory);
+  expect(duplicate).toBeGreaterThanOrEqual(0);
+  const namer = buildRepairNamer(project);
+  render(<RepairDialog report={report} onResolve={() => {}} namer={namer} />);
+  expect(screen.getByTestId(`repair-row-${String(duplicate)}`)).toHaveTextContent('六月の首都の歴史');
+  expect(namer.featureInfo(pt)).toEqual({
+    name: '六月の首都', kindLabel: '点', createdAt: timePointYearMonthDay(1500, 6, 7),
   });
 });
