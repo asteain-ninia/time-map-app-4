@@ -19,6 +19,8 @@ import {
   setConsistencyProcessGate,
   type DomainRoot,
 } from './consistency-binding';
+import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
+import { createHistory, execute, redo, undo } from '../domain/command/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import {
   createEditProposal,
@@ -1315,6 +1317,47 @@ describe('applyEditProposal (U44 — FeatureSnapshot in-place anchor rewrite / d
 // U31's indivisible 全錨 delete (createDeleteFeatureCommandForRoot) so the menu and
 // the Delete key both delete the active feature as ONE undo unit.
 describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over DomainRoot)', () => {
+  it.each([false, true])('見ている年に居ない地物の全錨削除を、残る側の名前では呼ばない (集約=%s)', (dropParent) => {
+    const zero = timePointYear(0);
+    const end = timePointYear(500);
+    const view = timePointYear(1000);
+    const child = leafTile('child', 0, 0, 10, 10, 'parent');
+    const sibling = leafTile('sibling', 10, 0, 10, 10, 'parent');
+    const childHistory = {
+      featureId: fid('child'), series: { entries: [{
+        anchor: anchorOf('old-child', [child.feature], child.vertices), start: zero, end: dropParent ? null : end,
+      }] },
+    };
+    const parentHistory = {
+      featureId: fid('parent'), series: { entries: [{
+        anchor: anchorOf('old-parent', [aggregate('parent', dropParent ? ['child'] : ['child', 'sibling'])], []),
+        start: zero, end: dropParent ? end : null,
+      }] },
+    };
+    const root: DomainRoot = { ...emptyProject(), histories: [parentHistory, childHistory, ...(dropParent ? [] : [{
+      featureId: fid('sibling'), series: { entries: [{
+        anchor: anchorOf('old-sibling', [sibling.feature], sibling.vertices), start: zero, end: null,
+      }] },
+    }])] };
+    const target = fid(dropParent ? 'parent' : 'child');
+    const other = fid(dropParent ? 'child' : 'parent');
+    expect(featureByIdAt(root, view, target)).toBeUndefined();
+    expect(featureByIdAt(root, view, other)).toBeDefined();
+    const command = createDeleteFeatureCommandForRoot(root, target);
+    if (command === null) throw new Error('削除の命令が無い');
+    const step = execute(createHistory(root), command);
+    expect(step.result.touched).toEqual(new Set([target, other]));
+    const labels = createUndoFrameLabels<DomainRoot>();
+    labels.remember(command, soleTouchedFeatureName(step.result.touched, root, step.history.state, view, command.label));
+    expect(labels.frameLabel(step.history, false)).toBe('地物の削除');
+    const undone = undo(step.history).history;
+    expect(undone.state).toBe(root);
+    expect(labels.labelOf(undone.redoStack.at(-1))).toBe('地物の削除');
+    const redone = redo(undone).history;
+    expect(redone.state).toEqual(step.history.state);
+    expect(labels.frameLabel(redone, false)).toBe('地物の削除');
+  });
+
   it('builds a command that removes the target feature from the committed state', () => {
     const seed = squareLeaf('f-del', 'vd', 0, 0);
     const root: DomainRoot = applyAddProposal(emptyProject(), {

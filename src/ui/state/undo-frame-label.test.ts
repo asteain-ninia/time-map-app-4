@@ -143,7 +143,7 @@ describe('対象の名前を引く', () => {
   it('消した地物は確定前の名前を言う', () => {
     const before = project(['a', '南ケナ州'], ['b', 'バアカ']);
     const after = project(['b', 'バアカ']);
-    expect(soleTouchedFeatureName(new Set([A]), before, after, Y0)).toBe('南ケナ州');
+    expect(soleTouchedFeatureName(new Set([A]), before, after, Y0, UI_COMMAND_LABEL.Delete)).toBe('南ケナ州');
   });
 
   it('触った地物が 2 つ以上なら名前を言わない', () => {
@@ -153,12 +153,12 @@ describe('対象の名前を引く', () => {
 
   it('地物でない id は数えない', () => {
     const root = project(['a', '南ケナ州']);
-    expect(soleTouchedFeatureName(new Set([A, asVertexId('a-0')]), root, root, Y0)).toBe('南ケナ州');
+    expect(soleTouchedFeatureName(new Set([A, asVertexId('a-0')]), root, root, Y0, UI_COMMAND_LABEL.Delete)).toBe('南ケナ州');
   });
 
   it('名前が空なら言わない', () => {
     const root = project(['a', '']);
-    expect(soleTouchedFeatureName(new Set([A]), root, root, Y0)).toBeNull();
+    expect(soleTouchedFeatureName(new Set([A]), root, root, Y0, UI_COMMAND_LABEL.Delete)).toBeNull();
   });
 
   it('触ったものが無ければ言わない', () => {
