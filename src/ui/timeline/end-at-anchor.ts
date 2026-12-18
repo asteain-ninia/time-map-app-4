@@ -9,7 +9,7 @@
 //
 // 可否も同じ時点で読む。その時点に地物が存在するかは、右の欄の［○年に終わったことにする］と同じ
 // `endHereTargetOf`（存在する区間の読み取り）で、終わらせると何も残らないかは、確定と同じ `planEnding` の空打ちで
-// 読む（判定の写しを作らない＝教訓 5.44）。
+// 読む。初日だけは右欄・地図と同じ軽い判定で先に断る（判定の写しを作らない＝教訓 5.44）。
 
 import { planEnding } from '../../domain/affiliation/interval-edit';
 import type { AnchorEntry } from '../../domain/anchor-series';
@@ -18,7 +18,7 @@ import type { FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { endHereTargetOf } from '../property/interval-edit';
+import { endHereAtRunStart, endHereTargetOf } from '../property/interval-edit';
 
 /** その錨で終わらせる時点（錨の開始。月日があれば月日まで）。 */
 export function endAtAnchorTime(entry: AnchorEntry): TimePoint {
@@ -41,5 +41,7 @@ export function endAtAnchorRefusal(
 ): EndAtAnchorRefusal | null {
   const at = endAtAnchorTime(entry);
   if (endHereTargetOf(root, featureId, at, calendar).kind === 'refused') return 'absent';
+  const ownSeries = root.histories.find((h) => h.featureId === featureId)?.series;
+  if (endHereAtRunStart(ownSeries, at, calendar)) return 'nothing-left';
   return planEnding(root.histories, featureId, at, calendar) === null ? 'nothing-left' : null;
 }
