@@ -24,7 +24,6 @@ import { APP_STRINGS, MENU_ITEM_LABELS } from './shell/strings';
 import { TOOL_ID } from './shell/tools';
 import { EDIT_MODE } from './state/session';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
-import { timePointYearMonthDay } from '../domain/time/time-point';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
