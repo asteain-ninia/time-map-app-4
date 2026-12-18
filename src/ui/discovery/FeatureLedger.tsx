@@ -800,6 +800,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   }, [projectLoadNonce]);
 
   // B170: 通史の矢印は **焦点だけ** を動かす。年と選択を変えるのは既存のボタン操作だけ。
+  const [historyFocusAttempt, setHistoryFocusAttempt] = useState(0);
   const pendingHistoryFocus = useRef<{
     readonly rows: typeof historyRows.rows;
     readonly index: number;
@@ -818,7 +819,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const focused = document.activeElement;
     if (focused !== pending.origin && !(focused === document.body && !pending.origin.isConnected)) return;
     historyButtonAt(pending.index)?.focus({ preventScroll: true });
-  }, [isHistory, historyRows.rows, projectLoadNonce, win.startIndex, win.endIndex, historyButtonAt]);
+  }, [historyFocusAttempt, isHistory, historyRows.rows, projectLoadNonce, historyButtonAt]);
 
   const focusHistoryRow = (index: number, origin: HTMLElement): void => {
     const scroller = scrollerRef.current;
@@ -828,9 +829,11 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const next = viewportHeight === 0 && button === null
       ? index * LEDGER_ROW_HEIGHT
       : scrollTopForRow(index, scroller.scrollTop, viewportHeight);
-    if (button === null) {
-      pendingHistoryFocus.current = { rows: historyRows.rows, index, origin, loadNonce: projectLoadNonce };
-    }
+    pendingHistoryFocus.current = button === null
+      ? { rows: historyRows.rows, index, origin, loadNonce: projectLoadNonce }
+      : null;
+    // スクロールが制限されてもこの操作の描画で一回だけ試す。後から手でスクロールした時まで持ち越さない。
+    if (button === null) setHistoryFocusAttempt((attempt) => attempt + 1);
     if (next !== scroller.scrollTop) {
       scroller.scrollTop = next;
       setScrollTop(scroller.scrollTop);
