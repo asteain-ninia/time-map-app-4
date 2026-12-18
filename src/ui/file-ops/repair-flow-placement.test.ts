@@ -3,7 +3,7 @@
 // 持ち主の居ない歴史にも載っている）では、置き場の行と前からの「同じ地物が複数あります。」の行が並ぶ。
 // あわせて、揃っていないファイルを開く流れで、孤立した歴史の救済と「読み込みから除外」が記録を黙って捨てないことを固定する。
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes } from '../../domain/attributes';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -13,11 +13,18 @@ import {
   INCONSISTENCY,
   REPAIR_OPTION,
   autoRepairOnLoad,
+  applyRepairWithReport,
   checkConsistency,
   detectRecordsOutsideOwnSeries,
   type ConsistencyReport,
   type DomainProject,
 } from '../../domain/persistence/index';
+import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
+
+vi.mock('../../domain/persistence/consistency', async (importActual) => {
+  const actual = await importActual<typeof import('../../domain/persistence/consistency')>();
+  return { ...actual, checkHierarchyOverTime: vi.fn(actual.checkHierarchyOverTime) };
+});
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -271,4 +278,142 @@ describe('揃っていないファイルを開く流れで、記録を黙って�
     expect(result.discardedRecords).toBe(1);
     expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
   });
+});
+
+
+describe('孤立した歴史で解けた重複と、まだ残る別の重複を分ける（B58）', () => {
+  it.each([REPAIR_OPTION.DetachToTopLevel, REPAIR_OPTION.DropTopologyFeature])(
+    '孤立した歴史二本の後と、別の重複を直した後にだけ階層を再検査する: %s',
+    (choice) => {
+      const a = leafTile('a', 30, 0, 5, 5, 'Q');
+      const b = leafTile('b', 40, 0, 5, 5, 'Q');
+      const raw = projectOf([
+        ...sameYearTwoPlaces().histories, // 州 c の重複は O / V の統合とは関係しない。
+        { featureId: fid('Q'), series: { entries: [
+          { anchor: anchorOf('Q-100', [aggregate('Q', ['a', 'b'])], []), start: timePointYear(100), end: null },
+        ] } },
+        ...([['a', a], ['b', b], ['O', a], ['V', b]] as const).map(([id, tile]) => {
+          return { featureId: fid(String(id)), series: { entries: [{
+            anchor: anchorOf(`${String(id)}-100`, [tile.feature], tile.vertices), start: timePointYear(100), end: null,
+          }] } };
+        }),
+      ]);
+      // 州 c の置き場自体はまだ揃っていないときの対照。重複の直し方は置き場の行が無くても当てる。
+      const report = only(checkConsistency(raw, CAL), (kind) =>
+        kind === INCONSISTENCY.OrphanHistory || kind === INCONSISTENCY.TreeTopology,
+      );
+      const rows = buildRepairRows(report, { project: raw, calendar: CAL });
+      const cRows = rows.filter((r) => r.inconsistency.detail === 'duplicate-id' && r.inconsistency.featureIds.includes(fid('c')));
+      expect(cRows).not.toHaveLength(0);
+      const choices = cRows.reduce(
+        (current, row) => setRepairChoice(current, row.index, choice), defaultRepairChoices(rows),
+      );
+      const verify = vi.mocked(checkHierarchyOverTime);
+      verify.mockClear();
+      try {
+        const result = applyChosenRepairs(raw, rows, choices, CAL);
+        expect(verify).toHaveBeenCalledTimes(2);
+        const beforeChoice = verify.mock.calls[0]![0];
+        const afterChoice = verify.mock.calls[1]![0];
+        expect(beforeChoice.some((h) => h.featureId === fid('O') || h.featureId === fid('V'))).toBe(false);
+        expect(parentAt(projectOf(beforeChoice), 'c', 120)).toBe('P');
+        expect(afterChoice).not.toBe(beforeChoice);
+        if (choice === REPAIR_OPTION.DetachToTopLevel) {
+          expect(parentAt(projectOf(afterChoice), 'c', 120)).toBeUndefined();
+        } else {
+          expect(spans(projectOf(afterChoice), 'c')).toEqual([]);
+        }
+        if (result.outcome === REPAIR_OUTCOME.Incomplete) throw new Error('選んでいない行がある');
+        expect(parentAt(result.project, 'a', 200)).toBe('Q');
+        expect(parentAt(result.project, 'b', 200)).toBe('Q');
+        if (choice === REPAIR_OPTION.DetachToTopLevel) {
+          expect(parentAt(result.project, 'c', 120)).toBeUndefined();
+          expect(result.outcome).toBe(REPAIR_OUTCOME.Unresolved);
+          if (result.outcome === REPAIR_OUTCOME.Unresolved) {
+            expect(result.remaining.inconsistencies.some((inc) =>
+              inc.detail === 'duplicate-id' && inc.featureIds.includes(fid('c')),
+            )).toBe(true);
+          }
+        } else {
+          expect(spans(result.project, 'c')).toEqual([]);
+        }
+      } finally {
+        verify.mockClear();
+      }
+    },
+  );
+});
+
+it.each([false, true])('B58 review: 頂点の欠けた歴史の除外で解けた重複を飛ばす（置き場も修復: %s）', (placement) => {
+  const a = leafTile('a', 0, 0, 5, 5, 'Q');
+  const broken = leafTile('P', 20, 0, 5, 5);
+  const carrier = leafTile('W', 40, 0, 5, 5);
+  const entry = (id: string, start: number, features: readonly Feature[], vertices: typeof a.vertices, end?: number) => ({
+    anchor: anchorOf(id, features, vertices), start: timePointYear(start), end: end === undefined ? null : timePointYear(end),
+  });
+  const copy = withAttributes(a.feature, createBasicAttributes('別の名前', 0, 1));
+  const raw = projectOf([
+    { featureId: fid('Q'), series: { entries: [entry('Q100', 100, [aggregate('Q', ['a'])], [])] } },
+    { featureId: fid('a'), series: { entries: [entry('a100', 100, [a.feature], a.vertices)] } },
+    { featureId: fid('P'), series: { entries: [
+      entry('P100', 100, [broken.feature], [], 110),
+      ...(placement ? [] : [entry('P150', 150, [copy], a.vertices)]),
+    ] } },
+    ...(placement ? [
+      { featureId: fid('P'), series: { entries: [entry('P150', 150, [copy], a.vertices)] } },
+      { featureId: fid('W'), series: { entries: [
+        entry('W90', 90, [carrier.feature, broken.feature], [...carrier.vertices, ...broken.vertices], 100),
+      ] } },
+    ] : []),
+  ]);
+  const report = checkConsistency(raw, CAL);
+  const chosen = report.inconsistencies.filter((inc) =>
+    inc.kind === INCONSISTENCY.MissingVertexReference ||
+    (inc.kind === INCONSISTENCY.TreeTopology && inc.detail === 'duplicate-id' && inc.featureIds.includes(fid('a'))) ||
+    (placement && inc.kind === INCONSISTENCY.RecordOutsideOwnSeries && inc.featureIds.includes(fid('W'))));
+  const rows = buildRepairRows({ ok: false, inconsistencies: chosen }, { project: raw, calendar: CAL });
+  expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.RecordOutsideOwnSeries)).toBe(placement);
+  expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.MissingVertexReference)).toBe(true);
+  expect(rows.some((r) => r.inconsistency.detail === 'duplicate-id')).toBe(true);
+  if (placement) {
+    const first = rows[0]!;
+    const mid = applyRepairWithReport(raw, first.inconsistency, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL).project;
+    expect(mid).not.toBe(raw);
+    expect(checkConsistency(mid, CAL).inconsistencies.some((i) => i.detail === 'duplicate-id' && i.featureIds.includes(fid('a')))).toBe(true);
+  }
+  const result = applyChosenRepairs(raw, rows, defaultRepairChoices(rows), CAL);
+  if (result.outcome === REPAIR_OUTCOME.Incomplete) throw new Error('修復の選択なし');
+  expect(parentAt(result.project, 'a', 175)).toBe('Q');
+  expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
+});
+
+it.each([51, 101])('B58 review: 最上位の重複 %i 行の変更なしを繰り返し検査しない', (count) => {
+  const c = leafTile('c', 0, 0, 10, 10);
+  const p = leafTile('P', 20, 0, 10, 10);
+  const entry = (id: string, year: number, features: readonly Feature[], vertices: typeof p.vertices) => ({
+    anchor: anchorOf(id, features, vertices), start: timePointYear(year), end: null,
+  });
+  const raw = projectOf([
+    { featureId: fid('P'), series: { entries: [entry('P100', 100, [p.feature, c.feature], [...p.vertices, ...c.vertices])] } },
+    { featureId: fid('c'), series: { entries: Array.from({ length: count }, (_, i) =>
+      entry(`c-${String(i)}`, 100 + i, [c.feature], c.vertices)) } },
+  ]);
+  const report = only(checkConsistency(raw, CAL), (kind) => kind === INCONSISTENCY.TreeTopology);
+  const rows = buildRepairRows(report, { project: raw, calendar: CAL });
+  expect(rows).toHaveLength(count);
+  expect(rows.every((r) => r.inconsistency.detail === 'duplicate-id')).toBe(true);
+  const choices = rows.reduce((acc, row) =>
+    setRepairChoice(acc, row.index, REPAIR_OPTION.DetachToTopLevel), defaultRepairChoices(rows));
+  const verify = vi.mocked(checkHierarchyOverTime);
+  verify.mockClear();
+  try {
+    const result = applyChosenRepairs(raw, rows, choices, CAL);
+    expect(verify).not.toHaveBeenCalled();
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Unresolved);
+    if (result.outcome !== REPAIR_OUTCOME.Unresolved) throw new Error('重複が残っている');
+    expect(result.project).toBe(raw);
+    expect(result.remaining.inconsistencies.filter((i) => i.detail === 'duplicate-id')).toHaveLength(count);
+  } finally {
+    verify.mockClear();
+  }
 });

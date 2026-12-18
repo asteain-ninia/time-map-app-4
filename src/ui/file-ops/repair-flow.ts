@@ -21,11 +21,16 @@
 // repair that does not resolve / introduces a new issue is reported (受け入れ基準 3
 // 末項「確定までドメイン現状態を破壊しない」).
 
+import { HIERARCHY_VIOLATION } from '../../domain/hierarchy/validate';
+import { checkHierarchyOverTime, distinctAnchorTimes } from '../../domain/persistence/consistency';
 import type { Calendar } from '../../domain/time/calendar';
+import { normalize, type Normalized } from '../../domain/time/normalized';
+import type { TimePoint } from '../../domain/time/time-point';
 import { idToString, type FeatureId } from '../../domain/ids';
 import { repairTargetLabel, type RepairNamer } from './repair-names';
 import {
   HIERARCHY_DETAIL_POINT_LINE_PARENT,
+  INCONSISTENCY,
   KEEP_REPAIR_OPTIONS,
   FORBIDDEN_SHARED_VERTEX_DETAIL,
   NEVER_EXISTS_DETAIL,
@@ -401,9 +406,23 @@ function sameIssueAnyYear(kept: Inconsistency, inc: Inconsistency): boolean {
  * {@link sameIssueAnyYear} で見る（年は問わない。揃えると記録の年が動くことがあるので、年まで比べると、まだ残っている
  * 行を解けたと見誤る）。対象の地物を持たない行は同じものか見分けられないので、残っているとみなす（今までどおり当てる）。
  */
-function stillDetected(inc: Inconsistency, recheck: ConsistencyReport): boolean {
+function stillDetected(inc: Inconsistency, detected: readonly Inconsistency[]): boolean {
   if (inc.featureIds.length === 0) return true;
-  return recheck.inconsistencies.some((r) => sameIssueAnyYear(inc, r));
+  return detected.some((r) => sameIssueAnyYear(inc, r));
+}
+
+function isDuplicateFeature(inc: Inconsistency): boolean {
+  return inc.kind === INCONSISTENCY.TreeTopology && inc.detail === HIERARCHY_VIOLATION.DuplicateId;
+}
+
+/** 重複の選択は、その行の時点でまだ重複しているときだけ当てる。 */
+function duplicateAtKey(inc: Inconsistency, calendar: Calendar): string {
+  const at = inc.atTime === undefined ? null : normalize(inc.atTime, calendar);
+  return JSON.stringify([at, [...inc.featureIds].map(String).sort()]);
+}
+
+function duplicateKeys(inconsistencies: readonly Inconsistency[], calendar: Calendar): ReadonlySet<string> {
+  return new Set(inconsistencies.filter(isDuplicateFeature).map((inc) => duplicateAtKey(inc, calendar)));
 }
 
 /**
@@ -417,11 +436,10 @@ function stillDetected(inc: Inconsistency, recheck: ConsistencyReport): boolean 
  * 飛ばす（例: 揃えると同じ下位領域が 2 か所に居なくなるので、「同じ地物が複数あります。」の行の「最上位に変更」は
  * 当てない。当てると州が全部の年で国から外れる）。検査は報告の順で、置き場の行は年ごとの行（階層の重複など）より
  * 前、孤立した歴史の行より後に並ぶ（`checkConsistency`）。孤立した歴史の行で選んだ直し方は、揃える前に当たる。
- * 行ごとに「まだ成り立つか」を見る判定は無く、揃える修復は全部の系列を 1 度に揃えるので、全体を検査し直して行を
- * 照らす。検査し直すのは置き場の行で中身が変わったときだけ（揃えずに開いたファイルだけに出る行。1 行ごとに検査すると
- * 実データの 76 行で 99.5 秒かかった。下の段落）。飛ばした行は「そのまま残す」にも数えない。
+ * 歴史を変える修復で地物 id の重複が解けることもある。重複の行を当てる前にだけ、最新の歴史に対する
+ * 階層の検査を用意する。置き場の検査も、同じ歴史に対して行ったものなら使い回す。他の種類の行の扱いは変えない。
  *
- * **整合検査は最後に 1 回だけ回す**（置き場の行で揃えたときだけ、上の 1 回が加わる）（増分 7 の手直し 2 回目 /
+ * **全体の整合検査は最後に 1 回だけ回す**（置き場の行で揃えたときだけ、上の 1 回が加わる）（増分 7 の手直し 2 回目 /
  * バグ狩り 2-2）。以前は 1 行ごとに
  * `applyRepairChecked` を通し、行ごとに全体の整合検査を前後 2 回ずつ回していた（実データの
  * 76 行で 99.5 秒、画面が止まる）。行ごとの `resolved` はここでは使っておらず、受け入れの
@@ -456,17 +474,55 @@ export function applyChosenRepairs(
   const kept: Inconsistency[] = [...previouslyKept];
   /** 置き場の行で揃えた後の検査（揃えていなければ null。仮決定 21）。 */
   let afterPlacement: ConsistencyReport | null = null;
+  let duplicateCheck: {
+    readonly histories: DomainProject['histories'];
+    readonly keys: ReadonlySet<string>;
+  } = { histories: project.histories, keys: new Set() };
+  // 時点は今の錨からではなく、利用者が選んだ元の行から取る。無変更の修復では組み立てない。
+  let originalTimes: ReadonlyMap<Normalized, TimePoint> | undefined;
+  const sampleTimes = (): ReadonlyMap<Normalized, TimePoint> =>
+    originalTimes ??= new Map(rows.flatMap(({ inconsistency }) => {
+      if (!isDuplicateFeature(inconsistency) || inconsistency.atTime === undefined) return [];
+      return [[normalize(inconsistency.atTime, calendar), inconsistency.atTime] as const];
+    }));
   for (const row of rows) {
     const optionId = choices.get(row.index);
     // allChoicesMade guarantees presence; the guard keeps the type total.
     if (optionId === undefined) return { outcome: REPAIR_OUTCOME.Incomplete };
-    if (afterPlacement !== null && !stillDetected(row.inconsistency, afterPlacement)) continue;
+    if (isDuplicateFeature(row.inconsistency)) {
+      if (current.histories !== project.histories) {
+        if (duplicateCheck.histories !== current.histories) {
+          duplicateCheck = {
+            histories: current.histories,
+            keys: duplicateKeys(checkHierarchyOverTime(current.histories, calendar, [...sampleTimes().values()]), calendar),
+          };
+        }
+        if (row.inconsistency.featureIds.length !== 0 && !duplicateCheck.keys.has(duplicateAtKey(row.inconsistency, calendar))) {
+          continue;
+        }
+      }
+    } else if (afterPlacement !== null && !stillDetected(row.inconsistency, afterPlacement.inconsistencies)) {
+      continue;
+    }
     if (KEEP_REPAIR_OPTIONS.has(optionId)) kept.push(row.inconsistency);
     const applied = applyRepairWithReport(current, row.inconsistency, optionId, calendar);
-    const placed = optionId === REPAIR_OPTION.MoveRecordsToOwnSeries && applied.project !== current;
+    const changed = applied.project !== current;
     current = applied.project;
     discardedRecords += applied.discardedRecords;
-    if (placed) afterPlacement = checkConsistency(current, calendar);
+    if (changed && optionId === REPAIR_OPTION.MoveRecordsToOwnSeries) {
+      afterPlacement = checkConsistency(current, calendar);
+      const selectedTimes = sampleTimes();
+      const missing = selectedTimes.size === 0 ? [] : (() => {
+        const boundaries = new Set(distinctAnchorTimes(current.histories, calendar).map((t) => normalize(t, calendar)));
+        return [...selectedTimes].flatMap(([day, t]) => boundaries.has(day) ? [] : [t]);
+      })();
+      // 置き場を直した全体検査に含まれていない時点だけを、同じ階層検査で補う。
+      const supplemental = missing.length === 0 ? [] : checkHierarchyOverTime(current.histories, calendar, missing);
+      duplicateCheck = {
+        histories: current.histories,
+        keys: duplicateKeys([...afterPlacement.inconsistencies, ...supplemental], calendar),
+      };
+    }
   }
   const checked: ConsistencyReport = checkConsistency(current, calendar);
   const stillOpen = checked.inconsistencies.filter((inc) => !kept.some((k) => sameIssueAnyYear(k, inc)));

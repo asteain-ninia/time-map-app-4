@@ -1161,10 +1161,12 @@ function checkTimeSlice(
 export function checkHierarchyOverTime(
   histories: readonly FeatureHistory[],
   calendar: Calendar,
+  /** 修復前の行の再検査では、今は錨の境目でなくなった時点も明示する。 */
+  atTimes?: readonly TimePoint[],
 ): Inconsistency[] {
   const out: Inconsistency[] = [];
   const everPresent = featureIdsInAnyAnchor(histories);
-  for (const atTime of distinctAnchorTimes(histories, calendar)) {
+  for (const atTime of atTimes ?? distinctAnchorTimes(histories, calendar)) {
     const slices = slicesAt(histories, atTime, calendar);
     out.push(...detectTreeTopology(slices, atTime, everPresent));
     out.push(...detectShapePreservation(slices, atTime));
