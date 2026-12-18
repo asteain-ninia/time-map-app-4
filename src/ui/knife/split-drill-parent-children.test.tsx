@@ -20,7 +20,7 @@ import { parentExisting, type ParentDecision } from '../../domain/affiliation/de
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { createCoordinate } from '../../domain/coordinate';
+import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { msgNewFeatureStaysDirectDomain } from '../../domain/affiliation/messages';
 import { drillRegion, toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
@@ -30,9 +30,9 @@ import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
-import { createOpenKnifeLine } from '../../domain/knife/knife-line';
+import { createClosedKnifeLine, createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS } from '../../domain/knife/split-geometry';
 import {
   checkConsistency,
   manifestToProject,
@@ -827,4 +827,115 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     expect(sharedIds.some((id) => id === v0.id || id === v1.id)).toBe(true);
     expectSettled(done, [1300, 1500, 1600]);
   });
+});
+
+it.each([false, true])('B36: 幅広い面の分割で上下の境と隣の共有を保つ (薄い帯=%s)', (thin) => {
+  const xs = [-160, -80, 0, 80, 160];
+  const outer = [...xs.map((x) => createCoordinate(x, (x + 160) / 1024)), ...[...xs].reverse().map((x) => createCoordinate(x, thin ? (x + 160) / 1024 + 0.0000002 : 20))];
+  const vertices = outer.map((p, i) => createVertex(asVertexId(`b36-old-${i}`), p));
+  const feature = createLeafFeature(fid('wide'), createBasicAttributes('wide', 0, 0), PIECE_COLOR,
+    createShape([createTerritoryRing(asRingId('b36-original'), vertices.map((v) => v.id))]));
+  const neighbor = (name: string, start: number) => {
+    const shared = [vertices[start]!, vertices[start + 1]!];
+    const corner = createVertex(asVertexId(`b36-${name}-south`),
+      createCoordinate((shared[0]!.coordinate.lon + shared[1]!.coordinate.lon) / 2, -2));
+    const bodies = [...shared, corner];
+    const f = createLeafFeature(fid(name), createBasicAttributes(name, 0, 0), PIECE_COLOR,
+      createShape([createTerritoryRing(asRingId(`b36-${name}`), bodies.map((v) => v.id))]));
+    return hist(name, [[0, null, [f], bodies]]);
+  };
+  const root = project([hist('wide', [[0, null, [feature], vertices]]), neighbor('west-shared', 1), neighbor('east-shared', 3)]);
+  expect(incons(root)).toEqual([]);
+  const t = Y(100);
+  const store = verticesAt(root, t);
+  const knife = createClosedKnifeLine([
+    createCoordinate(71, -1), createCoordinate(170, -1), createCoordinate(170, 21), createCoordinate(71, 21),
+  ]);
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  const result = executeSplit(feature, store, knife);
+  expect(result?.pieces).toEqual(preview.pieces);
+  let next = 0;
+  const ids = {
+    nextFeatureId: () => fid(`b36-piece-${++next}`),
+    nextVertexId: () => asVertexId(`b36-point-${++next}`),
+    nextRingId: () => asRingId(`b36-ring-${++next}`),
+  };
+  const proposal = assembleSplitProposal({
+    target: feature, store: store.byId, result: result!, choice: createInheritanceChoiceAt(0),
+    nonInherited: { attributes: createBasicAttributes('east', 100, 100), color: PIECE_COLOR }, ids,
+  });
+  const done = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, t));
+  if (done.status !== PROCESS_STATUS.Committed) throw new Error(done.status);
+  for (const name of ['west-shared', 'east-shared']) {
+    const neighborAfter = featureAt(done.state, name, 100)!;
+    const neighborIds = referencedVertexIds(neighborAfter);
+    expect([feature.id, ...proposal.newFeatures.map((f) => f.id)].some((id) => {
+      const piece = featureAt(done.state, String(id), 100);
+      return piece !== undefined && referencedVertexIds(piece).filter((v) => neighborIds.includes(v)).length === 2;
+    })).toBe(true);
+  }
+  const undo = done.command.undo(done.state).state;
+  const redo = done.command.redo(undo).state;
+  expectSettled({ before: root, state: done.state, undo, redo, createdIds: proposal.newFeatures.map((f) => f.id) }, [0, 100, 300]);
+});
+it.each([
+  { blade: [[10, 0.3124999], [42, 1.312502], [42, 8.3125], [10, 7.3125]], cut: [11.5238095, 0.360119] },
+  { blade: [[-15, -0.4687521], [41, 1.2812543], [41, 8.28125], [-15, 6.53125]], cut: [3.375, 0.1054687] },
+])('B36: ほぼ平行な刃でも元の共有辺と切り口を隣へ引き継ぐ ($cut)', ({ blade, cut: [cutLon, cutLat] }) => {
+  const xs = [-40, -20, 0, 20, 40];
+  const outer = [...xs.map((x) => createCoordinate(x, x / 32)), ...[...xs].reverse().map((x) => createCoordinate(x, x / 32 + 5))];
+  const vertices = outer.map((p, i) => createVertex(asVertexId(`b36-old-${i}`), p));
+  const feature = createLeafFeature(fid('wide'), createBasicAttributes('wide', 0, 0), PIECE_COLOR,
+    createShape([createTerritoryRing(asRingId('b36-original'), vertices.map((v) => v.id))]));
+  const neighbor = (name: string, start: number) => {
+    const shared = vertices.slice(start, start + (name === 'east-shared' ? 3 : 2));
+    const corner = createVertex(asVertexId(`b36-${name}-south`),
+      createCoordinate((shared[0]!.coordinate.lon + shared.at(-1)!.coordinate.lon) / 2, -2));
+    const bodies = [...shared, corner];
+    const f = createLeafFeature(fid(name), createBasicAttributes(name, 0, 0), PIECE_COLOR,
+      createShape([createTerritoryRing(asRingId(`b36-${name}`), bodies.map((v) => v.id))]));
+    return hist(name, [[0, null, [f], bodies]]);
+  };
+  const root = project([hist('wide', [[0, null, [feature], vertices]]), neighbor('west-shared', 1), neighbor('east-shared', 2)]);
+  expect(incons(root)).toEqual([]);
+  const t = Y(100);
+  const store = verticesAt(root, t);
+  const knife = createClosedKnifeLine(blade.map(([lon, lat]) => createCoordinate(lon!, lat!)));
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  const result = executeSplit(feature, store, knife);
+  expect(result?.pieces).toEqual(preview.pieces);
+  let next = 0;
+  const ids = {
+    nextFeatureId: () => fid(`b36-piece-${++next}`),
+    nextVertexId: () => asVertexId(`b36-point-${++next}`),
+    nextRingId: () => asRingId(`b36-ring-${++next}`),
+  };
+  const proposal = assembleSplitProposal({
+    target: feature, store: store.byId, result: result!, choice: createInheritanceChoiceAt(0),
+    nonInherited: { attributes: createBasicAttributes('east', 100, 100), color: PIECE_COLOR }, ids,
+  });
+  const done = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, t));
+  if (done.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(done));
+  const eastNeighbor = featureAt(done.state, 'east-shared', 100)!;
+  const originalPiece = featureAt(done.state, String(feature.id), 100)!;
+  const newPiece = featureAt(done.state, String(proposal.newFeatures[0]!.id), 100)!;
+  const finalStore = verticesAt(done.state, t).byId;
+  const ordered = (f: Feature, coords: readonly WorldCoordinate[]) =>
+    referencedVertexIds(f).filter((id) => coords.some((p) => {
+      const actual = finalStore.get(id)?.coordinate;
+      return actual?.lon === p.lon && actual.lat === p.lat;
+    }));
+  const cut = createCoordinate(cutLon!, cutLat!);
+  const x20 = createCoordinate(20, 0.625);
+  const x40 = createCoordinate(40, 1.25);
+  const neighborIds = ordered(eastNeighbor, [cut, x20, x40]);
+  expect(neighborIds.map((id) => finalStore.get(id)?.coordinate)).toEqual([cut, x20, x40]);
+  expect(neighborIds.slice(1)).toEqual([vertices[3]!.id, vertices[4]!.id]);
+  expect(ordered(newPiece, [cut, x20, x40])).toEqual(neighborIds);
+  expect(ordered(originalPiece, [cut])).toEqual([neighborIds[0]]);
+  const undo = done.command.undo(done.state).state;
+  const redo = done.command.redo(undo).state;
+  expectSettled({ before: root, state: done.state, undo, redo, createdIds: proposal.newFeatures.map((f) => f.id) }, [0, 100, 300]);
 });
