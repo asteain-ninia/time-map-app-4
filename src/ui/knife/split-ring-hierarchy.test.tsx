@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import { createHistory, execute, redo, undo, type History } from '../../domain/command';
 import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency';
-import { createCoordinate as c } from '../../domain/coordinate';
+import { createCoordinate as c, type WorldCoordinate } from '../../domain/coordinate';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
 import { asRingId } from '../../domain/ids';
 import { COLOR, freshIdPorts, squareLeaf } from '../../domain/knife/fixtures';
@@ -35,8 +35,17 @@ function seed(holeTipLon = 11, vertical = false, edge?: { lo: number; hi: number
   const east = squareLeaf(EAST, [c(loLon, 0), c(edge?.east ?? 20, 0), c(edge?.east ?? 20, 10), c(hiLon, 10)]);
   const west = squareLeaf(WEST, [c(edge?.west ?? 0, 0), c(loLon, 0), c(hiLon, 10), c(edge?.west ?? 0, 10)]);
   const hole = squareLeaf('hole', edge ? [c(holeTipLon, 4), c(edge.west + 1, 4), c(hiLon, 10)] : vertical ? [c(11, 5), c(9, 3), c(10, 7)] : [c(holeTipLon, 2), c(9, 2.3), c(9, 1.7)]);
-  const [lo,,,hi] = [...east.store.byId.values()];
-  const [sw,,,nw] = [...west.store.byId.values()];
+  return seedNeighbor(east, west, hole, [0, 3], [0, 3]);
+}
+
+function seedNeighbor(
+  east: ReturnType<typeof squareLeaf>, west: ReturnType<typeof squareLeaf>, hole: ReturnType<typeof squareLeaf>,
+  [loIndex, hiIndex]: readonly [number, number], [swIndex, nwIndex]: readonly [number, number],
+): DomainRoot {
+  const ev = [...east.store.byId.values()];
+  const wv = [...west.store.byId.values()];
+  const [lo, hi] = [ev[loIndex], ev[hiIndex]];
+  const [sw, nw] = [wv[swIndex], wv[nwIndex]];
   const outer = createTerritoryRing(WEST_OUTER, [sw!.id, lo!.id, hi!.id, nw!.id]);
   const holeRing = createHoleRing(WEST_HOLE, [...hole.store.byId.keys()], outer.id);
   const empty: DomainRoot = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
@@ -63,11 +72,15 @@ function westViolations(root: DomainRoot) {
 }
 
 function split(history: History<DomainRoot>, latitude: number, from = 8, to = 21) {
+  return splitAlong(history, [c(from, latitude), c(to, latitude)]);
+}
+
+function splitAlong(history: History<DomainRoot>, line: readonly WorldCoordinate[]) {
   const root = history.state;
   const target = featuresAt(root, SPLIT).find((f) => f.id === EAST);
   if (target?.kind !== 'leaf') throw new Error('東の面が無い');
   const store = verticesAt(root, SPLIT);
-  const result = executeSplit(target, store, createOpenKnifeLine([c(from, latitude), c(to, latitude)]));
+  const result = executeSplit(target, store, createOpenKnifeLine(line));
   if (result === undefined) throw new Error('分けられない線');
   const ids = freshIdPorts();
   const proposal = assembleSplitProposal({
@@ -223,4 +236,42 @@ it('切り口の丸めが共有辺を折り曲げるなら、元からある穴�
     detail: [{ featureId: WEST, at: BEGIN, violations: [{ ...crossing, kind: RING_VIOLATION.HoleNotContained }] }],
   });
   expect(history).toBe(before);
+});
+
+it('古い小数の辺は、量子化で折れるなら同じ輪郭ではない', () => {
+  const root = seedNeighbor(
+    squareLeaf(EAST, [c(-0.001953125, 0), c(10, 0), c(10, 10), c(0.0078125, 10)]),
+    squareLeaf(WEST, [c(-2, 0), c(-2, 10), c(-3, 10)]),
+    squareLeaf('hole', [c(1, 2), c(-1, 2), c(0.0078125, 10)]),
+    [0, 3], [0, 1],
+  );
+  expect(westViolations(root)).toEqual([crossing]);
+  const before = createHistory(root);
+  const { outcome, history } = split(before, 2, -1, 11);
+  expect(outcome).toMatchObject({
+    status: PROCESS_STATUS.Rejected,
+    kind: REJECTION_KIND.ConstraintViolation,
+    detail: [{ featureId: WEST, at: BEGIN, violations: [{ ...crossing, kind: RING_VIOLATION.HoleNotContained }] }],
+  });
+  expect(history).toBe(before);
+});
+
+it('継ぎ目で古い端の頂点が作り直された場合は、水平でも細分の例外にしない', () => {
+  const root = seedNeighbor(
+    squareLeaf(EAST, [c(177.00000001, 0), c(-178.00000001, 0), c(-178.00000001, 10), c(177.00000001, 10)]),
+    squareLeaf(WEST, [c(177.00000001, -10), c(-178.00000001, -10), c(-177, -11)]),
+    squareLeaf('hole', [c(180, 1), c(178, -1), c(179, 0)]),
+    [0, 1], [0, 1],
+  );
+  expect(westViolations(root)).toEqual([crossing]);
+  const { outcome, history } = splitAlong(createHistory(root), [c(179, -1), c(179, 11)]);
+  // 分割は西の既存頂点 east-v0 (177.00000001, 0) を新しい id と (177, 0) で置き換える。
+  // 切り口 (179, 0) が直線上でも、既存頂点を保つ例外の対象ではない。
+  expect(outcome).toMatchObject({
+    status: PROCESS_STATUS.Rejected,
+    kind: REJECTION_KIND.ConstraintViolation,
+    detail: [{ featureId: WEST, at: BEGIN, violations: [{ ...crossing, kind: RING_VIOLATION.HoleNotContained }] }],
+  });
+  expect(serialize(history.state)).toEqual(serialize(root));
+  expect(history.undoStack).toHaveLength(0);
 });
