@@ -945,3 +945,39 @@ it.each([
   const redo = done.command.redo(undo).state;
   expectSettled({ before: root, state: done.state, undo, redo, createdIds: proposal.newFeatures.map((f) => f.id) }, [0, 100, 300]);
 });
+
+it('B36: 丸めで自己交差する補正を採らず、飛び地のある面を確定できる', () => {
+  const xy = [[0, 0], [4, 0.5], [8, 1], [8, 2], [0, 1], [12, 3], [13, 3], [13, 4], [12, 4]];
+  const vertices = xy.map(([x, y], i) => createVertex(asVertexId(`near-old-${i}`), createCoordinate(x!, y!)));
+  const feature = createLeafFeature(fid('near'), createBasicAttributes('near', 0, 0), PIECE_COLOR,
+    createShape([
+      createTerritoryRing(asRingId('near-main'), vertices.slice(0, 5).map((v) => v.id)),
+      createTerritoryRing(asRingId('near-exclave'), vertices.slice(5).map((v) => v.id)),
+    ]));
+  const root = project([hist('near', [[0, null, [feature], vertices]])]);
+  expect(incons(root)).toEqual([]);
+  const t = Y(100);
+  const store = verticesAt(root, t);
+  const knife = createOpenKnifeLine([createCoordinate(-1.0000001, 0.25), createCoordinate(11.9999999, 0.9)]);
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  const result = executeSplit(feature, store, knife);
+  expect(result?.pieces).toEqual(preview.pieces);
+  let next = 0;
+  const ids = {
+    nextFeatureId: () => fid(`near-piece-${++next}`),
+    nextVertexId: () => asVertexId(`near-point-${++next}`),
+    nextRingId: () => asRingId(`near-ring-${++next}`),
+  };
+  const proposal = assembleSplitProposal({
+    target: feature, store: store.byId, result: result!, choice: createInheritanceChoiceAt(0),
+    nonInherited: { attributes: createBasicAttributes('other', 100, 100), color: PIECE_COLOR }, ids,
+  });
+  const done = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, t));
+  if (done.status !== PROCESS_STATUS.Committed) throw new Error(done.status);
+  expect(verticesAt(done.state, Y(0)).byId.get(vertices[1]!.id)?.coordinate).toEqual(vertices[1]!.coordinate);
+  expect([...verticesAt(done.state, t).byId.values()].some((v) => v.coordinate.lon === 4.0000001 && v.coordinate.lat === 0.5)).toBe(true);
+  const undo = done.command.undo(done.state).state;
+  const redo = done.command.redo(undo).state;
+  expectSettled({ before: root, state: done.state, undo, redo, createdIds: proposal.newFeatures.map((f) => f.id) }, [0, 100, 300]);
+});
