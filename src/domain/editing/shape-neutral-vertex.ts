@@ -32,6 +32,7 @@ import {
   type PointFeature,
 } from '../feature';
 import { wrapLonDeg } from '../geo/longitude';
+import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureId, VertexId } from '../ids';
@@ -626,12 +627,14 @@ function exactlyOnLine(snap: AnchorSnapshot, [p, q]: readonly [VertexId, VertexI
   const vp = getVertex(snap.vertices, p);
   const vq = getVertex(snap.vertices, q);
   if (vp === undefined || vq === undefined) return false;
+  // B368: 従来の重なり検査の候補を減らさない。元の計算で疑わしい点は検査へ回し、
+  // その上で量子化した辺を折る点も、形が変わらないとは見なさない。
   const qLon = vp.coordinate.lon + wrapLonDeg(vq.coordinate.lon - vp.coordinate.lon);
   const vLon = vp.coordinate.lon + wrapLonDeg(v.coordinate.lon - vp.coordinate.lon);
   const cross =
     (qLon - vp.coordinate.lon) * (v.coordinate.lat - vp.coordinate.lat) -
     (vq.coordinate.lat - vp.coordinate.lat) * (vLon - vp.coordinate.lon);
-  return cross === 0;
+  return cross === 0 && isStrictEdgeSubdivision(vp.coordinate, vq.coordinate, [v.coordinate]);
 }
 
 /** 系列の e 番目の錨が `at` に効いているか（記録の断面）。 */

@@ -15,14 +15,17 @@ import type { AnchorSnapshot } from '../anchor';
 import type { AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, type Feature } from '../feature';
-import { anchorLonToRef } from '../geo/seam';
-import { QUANTIZE_SCALE, quantizeCoordinate } from '../geometry/quantize';
+import { toCell } from '../geo/grid-edge';
+import { anchorLonToRef, unwrapRing } from '../geo/seam';
+import { continuousGridSubdivision, isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
+import { QUANTIZE_SCALE } from '../geometry/quantize';
 import { existingSliceAt, sliceVertexStore, type Slice } from '../hierarchy/existence';
 import { buildForest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 import { distinctAnchorTimes } from '../persistence/consistency';
 import { tJunctionKeys, type SeamArea } from '../persistence/consistency-seams';
 import type { FeatureHistory } from '../persistence/serialize';
+import type { Ring } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
 import { createTerminalShapeCache, extractTerminalShapes } from '../spatial/terminals';
 import type { Calendar } from '../time/calendar';
@@ -171,38 +174,85 @@ export function insertedRun(longer: readonly VertexId[], shorter: readonly Verte
 
 /**
  * 面情報の輪が、書き換えの前後で少しも変わらない形か: 輪ごとに、同じ頂点の並びか、辺の線にちょうど乗る一続きの頂点が
- * 出入りしただけ（記録の座標でも、集合演算が使う目盛りに揃えた座標でも）。頂点の体が動いていないかは見ない。純粋。
+ * 出入りしただけ。通常の書き換えでは既存頂点の体の移動は別に調べる。分割の隣では strictAddition で、既存頂点の
+ * 座標も比較し、少なくとも 1 点の追加を求める。純粋。
  */
-export function sameOutline(was: Feature, wasStore: VertexStore, now: Feature, nowStore: VertexStore): boolean {
+export function sameOutline(
+  was: Feature, wasStore: VertexStore, now: Feature, nowStore: VertexStore,
+  mode: 'rewrite' | 'strictAddition' = 'rewrite',
+): boolean {
   if (was.kind !== FEATURE_KIND.Leaf || now.kind !== FEATURE_KIND.Leaf) return false;
   const [a, b] = [was.shape.rings, now.shape.rings];
-  return (
-    a.length === b.length &&
-    a.every((ring, i) => {
-      const other = b[i]!;
-      if (ring.id !== other.id || ring.kind !== other.kind || ring.parentRingId !== other.parentRingId) return false;
-      const grown = other.vertexIds.length >= ring.vertexIds.length;
-      const run = grown ? insertedRun(other.vertexIds, ring.vertexIds) : insertedRun(ring.vertexIds, other.vertexIds);
-      if (run === undefined) return false;
-      const points = run.map((id) => getVertex(grown ? nowStore : wasStore, id)?.coordinate);
-      return points.every((p) => p !== undefined) && onStraightLine(points) && onStraightLine(points.map(quantizeCoordinate));
-    })
-  );
+  let inserted = false;
+  const strict = mode === 'strictAddition';
+  const unchanged = a.length === b.length && a.every((ring, i) => {
+    const other = b[i]!;
+    if (ring.id !== other.id || ring.kind !== other.kind || ring.parentRingId !== other.parentRingId) return false;
+    const reverse = !strict && ring.vertexIds.length > other.vertexIds.length;
+    const short = reverse ? other : ring;
+    const long = reverse ? ring : other;
+    if (!sameRingOutline(short, reverse ? nowStore : wasStore, long, reverse ? wasStore : nowStore, strict)) return false;
+    inserted ||= long.vertexIds.length > short.vertexIds.length;
+    return true;
+  });
+  return unchanged && (!strict || inserted);
 }
 
-/** 端の 2 点のあいだに、残りの点が並びの順にちょうど乗るか。 */
-function onStraightLine(points: readonly WorldCoordinate[]): boolean {
-  if (points.length === 0) return true;
-  const origin = points[0]!;
-  const rel = points.map((p) => [anchorLonToRef(p.lon, origin.lon) - origin.lon, p.lat - origin.lat] as const);
-  const [ex, ey] = rel[rel.length - 1]!;
-  let last = 0;
-  return rel.every(([x, y], i) => {
-    const t = x * ex + y * ey;
-    const inOrder = i === 0 || t > last;
-    last = t;
-    return inOrder && x * ey - y * ex === 0;
-  });
+/** 同じ並びの頂点を一度だけ走査する。通常の書き換えでは、長い輪だけを見て一続きの出入りを調べる。 */
+function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longStore: VertexStore, strict: boolean): boolean {
+  const a = short.vertexIds;
+  const b = long.vertexIds;
+  const extra = b.length - a.length;
+  if (extra < 0 || (strict && a.length < 3)) return false;
+  const coordinates = (ids: readonly VertexId[], store: VertexStore) => ids.map((id) => getVertex(store, id)?.coordinate);
+  const before = strict ? coordinates(a, shortStore) : [];
+  const after = strict ? coordinates(b, longStore) : [];
+  if (!before.every((p) => p !== undefined) || !after.every((p) => p !== undefined)) return false;
+  // 輪の検査と同じく、全体を連続経度に置いてから格子を見る。辺だけを別の周に置かない。
+  const oldFrame = unwrapRing(before);
+  const newFrame = unwrapRing(after);
+  let cursor = 0;
+  let hadRun = false;
+  const oldIds = strict && extra > 0 ? new Set(a) : undefined;
+  const sameEdge = (j: number, from: number, to: number): boolean => {
+    if (from === to) return true;
+    const next = (j + 1) % a.length;
+    if (!strict) {
+      if (hadRun) return false;
+      hadRun = true;
+      const points = coordinates([a[j]!, ...b.slice(from, to), a[next]!], longStore);
+      return points.every((p) => p !== undefined) && isStrictEdgeSubdivision(points[0]!, points.at(-1)!, points.slice(1, -1));
+    }
+    const start = oldFrame[j]!;
+    const end = oldFrame[next]!;
+    // 分割の輪の検査は U06 の格子で測る。元の頂点をそのまま保つ細分には、格子外の
+    // 古い座標での浮動小数の外積を重ねて要求しない。
+    return continuousGridSubdivision(start, end, newFrame.slice(from, to));
+  };
+
+  // 通常モードは閉じる辺の追加を先頭に置いてもよい。分割では始点を含め既存の並びを保つ。
+  if (!strict && a[0] !== b[0] && extra > 0) {
+    if (!sameEdge(a.length - 1, 0, extra)) return false;
+    cursor = extra;
+  }
+  for (let j = 0; j < a.length; j += 1) {
+    if (a[j] !== b[cursor]) return false;
+    if (strict) {
+      const p = before[j]!;
+      const q = after[cursor]!;
+      // 元の記録の体は動かさない。連続経度への展開も全頂点で同じ周を保つ。
+      if (p.lon !== q.lon || p.lat !== q.lat || toCell(newFrame[cursor]!.lon) !== toCell(oldFrame[j]!.lon)) return false;
+    }
+    cursor += 1;
+    const from = cursor;
+    if (strict) {
+      while (oldIds !== undefined && cursor < b.length && !oldIds.has(b[cursor]!)) cursor += 1;
+    } else if (!hadRun && extra > 0 && (j === a.length - 1 || a[j + 1] !== b[cursor])) {
+      cursor += extra;
+    }
+    if (!sameEdge(j, from, cursor)) return false;
+  }
+  return cursor === b.length;
 }
 
 /** 「近くに辺が無い」と読む幅（目盛り）。曲がりの高さに足す。 */

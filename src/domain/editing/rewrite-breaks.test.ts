@@ -42,6 +42,50 @@ describe('sameOutline — 形が少しも変わらない面情報', () => {
     v('a', 0, 0), v('b', 10, 0), v('c', 13, 7), v('d', 0, 7), v('on', 5, 0), v('off', 5, 1e-7), v('bent', 10.8571429, 2),
   ]);
   const base = leaf('A', ids('a b c d'));
+  it.each([
+    [0.1, 0.35, 0.2],
+    [177.1, -177.65, 179.2],
+  ])('保存格子の斜めの辺に頂点を足す・戻す (%s)', (a, b, m) => {
+    const vertices = createVertexStore([v('a', a, 0), v('b', b, 10), v('c', b, 15), v('d', a, 15),
+      v('on', m, 4), v('off', m, 4.0000001)]);
+    const split = leaf('A', ids('a on b c d'));
+    expect(sameOutline(base, vertices, split, vertices)).toBe(true);
+    expect(sameOutline(split, vertices, base, vertices)).toBe(true);
+    expect(sameOutline(base, vertices, leaf('A', ids('a off b c d')), vertices)).toBe(false);
+  });
+  it('分割の隣では記録の座標が不変の追加だけ。通常の比較は除去を許し、既存頂点の移動を比べない', () => {
+    const split = leaf('A', ids('a on b c d'));
+    const moved = createVertexStore([...store.byId.values()].map((point) =>
+      point.id === asVertexId('a') ? v('a', -1, 0) : point,
+    ));
+    expect(sameOutline(base, store, split, store, 'strictAddition')).toBe(true);
+    expect(sameOutline(split, store, base, store, 'strictAddition')).toBe(false);
+    expect(sameOutline(base, store, base, store, 'strictAddition')).toBe(false);
+    expect(sameOutline(base, store, split, moved, 'strictAddition')).toBe(false);
+    expect(sameOutline(base, store, split, moved)).toBe(true);
+    expect(sameOutline(base, store, base, moved)).toBe(true);
+  });
+  it('格子外の古い頂点は従来どおり、丸めた直線だけでは同じ形としない', () => {
+    const extra = createVertexStore([...store.byId.values(), v('legacy', 5.00000001, 0), v('bend', 5, 0.00000001)]);
+    expect(sameOutline(base, extra, leaf('A', ids('a legacy b c d')), extra)).toBe(true);
+    expect(sameOutline(base, extra, leaf('A', ids('a bend b c d')), extra)).toBe(false);
+  });
+  it('元の頂点が不変なら、格子外の水平な継ぎ目でも形を保つ', () => {
+    const edges = createVertexStore([v('a', 177.00000001, 0), v('b', -178.00000001, 0),
+      v('c', -178, 10), v('d', 177, 10), v('on', 179, 0)]);
+    const split = leaf('A', ids('a on b c d'));
+    expect(sameOutline(base, edges, split, edges, 'strictAddition')).toBe(true);
+    expect(sameOutline(base, edges, split, edges)).toBe(true);
+    expect(sameOutline(split, edges, base, edges)).toBe(true);
+  });
+  it('古い斜辺で丸めによって折れる頂点の追加・除去は形を保たない', () => {
+    const edges = createVertexStore([v('a', -0.001953125, 0), v('b', 0.0078125, 10),
+      v('c', 1, 10), v('d', 1, 0), v('on', 0, 2)]);
+    const split = leaf('A', ids('a on b c d'));
+    expect(sameOutline(base, edges, split, edges, 'strictAddition')).toBe(false);
+    expect(sameOutline(base, edges, split, edges)).toBe(false);
+    expect(sameOutline(split, edges, base, edges)).toBe(false);
+  });
   it('名前だけの違いと、辺の線にちょうど乗る頂点の出入りは同じ形', () => {
     expect(sameOutline(base, store, leaf('A', ids('a b c d'), '改名'), store)).toBe(true);
     expect(sameOutline(base, store, leaf('A', ids('a on b c d')), store)).toBe(true);

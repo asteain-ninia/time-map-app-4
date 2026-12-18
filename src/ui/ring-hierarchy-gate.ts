@@ -38,6 +38,7 @@
 import { resolveAt } from '../domain/anchor-series';
 import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
+import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { unwrapRingClosed } from '../domain/geo/seam';
 import { quantizeRing, ringSelfCrossingCount, ringZeroLengthEdgeCount } from '../domain/geometry/index';
@@ -146,11 +147,13 @@ function hasRingRelations(feature: LeafFeature): boolean {
  * 触っていない系列・錨は同じ参照のまま残る）。その錨に載っている面のうち環を 2 つ以上
  * 持つものを、その錨の年の姿で U07 に掛ける。壊れていたら、編集の前の同じ年の同じ面も
  * 掛け、**編集の前には無かった違反**（種類・環・相手の環の組）が 1 つでもあれば断る。
- * 編集の前からあった違反だけなら（古いデータ）止めない。
+ * 編集の前からあった違反だけなら（古いデータ）止めない。分割の呼び手は `splitPieces` を渡し、
+ * 分割片ではない隣の面を細分しただけなら同じ穴の違反の分類替えも止めない。
  */
 export function ringHierarchyViolationsIntroduced(
   before: DomainProject,
   after: DomainProject,
+  splitPieces?: ReadonlySet<FeatureId>,
 ): RingHierarchyGateViolation[] {
   if (before === after) return [];
   const beforeById = new Map<FeatureId, FeatureHistory>();
@@ -177,8 +180,20 @@ export function ringHierarchyViolationsIntroduced(
         const leaf = live !== undefined && isLeaf(live) ? live : candidate;
         const result = validateCandidate(leaf.shape, store);
         if (result.valid) continue;
-        const prior = violationKeysBefore(before, candidate.id, at);
-        const fresh = result.violations.filter((v) => isNewViolation(v, prior));
+        const priorLeaf = featuresAt(before, at).find((f) => f.id === candidate.id);
+        const priorStore = priorLeaf !== undefined && isLeaf(priorLeaf) ? verticesAt(before, at) : undefined;
+        const prior = violationKeysBefore(priorLeaf, priorStore);
+        // 分割の隣だけ。元の穴・外周の形を保つ辺の細分なら、同じ違反の分類が変わっただけ。
+        let fresh = result.violations.filter((v) => isNewViolation(v, prior));
+        if (splitPieces !== undefined && !splitPieces.has(candidate.id) && priorLeaf !== undefined &&
+            isLeaf(priorLeaf) && priorStore !== undefined) {
+          const samePairReclassified = (v: RingViolation): boolean =>
+            v.kind === RING_VIOLATION.HoleNotContained &&
+            prior.exact.has(violationKey({ ...v, kind: RING_VIOLATION.HoleCrossesParent }));
+          if (fresh.some(samePairReclassified) && sameOutline(priorLeaf, priorStore, leaf, store, 'strictAddition')) {
+            fresh = fresh.filter((v) => !samePairReclassified(v));
+          }
+        }
         if (fresh.length === 0) continue;
         out.push({
           kind: RING_HIERARCHY_GATE_KIND,
@@ -437,13 +452,11 @@ export function isNewViolation(v: RingViolation, prior: PriorViolationKeys): boo
 
 /** 編集の前の同じ年の同じ面が持っていた違反の鍵（無ければ空＝壊れていなかった）。 */
 function violationKeysBefore(
-  before: DomainProject,
-  featureId: FeatureId,
-  at: TimePoint,
+  prior: ReturnType<typeof featuresAt>[number] | undefined,
+  store: VertexStore | undefined,
 ): PriorViolationKeys {
-  const prior = featuresAt(before, at).find((f) => f.id === featureId);
-  if (prior === undefined || !isLeaf(prior)) return { exact: new Set(), loose: new Set() };
-  const result = validateCandidate(prior.shape, verticesAt(before, at));
+  if (prior === undefined || !isLeaf(prior) || store === undefined) return { exact: new Set(), loose: new Set() };
+  const result = validateCandidate(prior.shape, store);
   return {
     exact: new Set(result.violations.map(violationKey)),
     loose: new Set(result.violations.map(looseViolationKey)),
