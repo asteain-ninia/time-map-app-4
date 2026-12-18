@@ -882,12 +882,17 @@ it.each([false, true])('B36: 幅広い面の分割で上下の境と隣の共有
 it.each([
   { blade: [[10, 0.3124999], [42, 1.312502], [42, 8.3125], [10, 7.3125]], cut: [11.5238095, 0.360119] },
   { blade: [[-15, -0.4687521], [41, 1.2812543], [41, 8.28125], [-15, 6.53125]], cut: [3.375, 0.1054687] },
+  { blade: [[3.375, -5], [3.375, 10]], cut: [3.375, 0.1054688] },
 ])('B36: ほぼ平行な刃でも元の共有辺と切り口を隣へ引き継ぐ ($cut)', ({ blade, cut: [cutLon, cutLat] }) => {
   const xs = [-40, -20, 0, 20, 40];
   const outer = [...xs.map((x) => createCoordinate(x, x / 32)), ...[...xs].reverse().map((x) => createCoordinate(x, x / 32 + 5))];
   const vertices = outer.map((p, i) => createVertex(asVertexId(`b36-old-${i}`), p));
+  const exclave = blade.length !== 2 ? [] : [[45, 7], [47, 7], [47, 9], [45, 9]].map(([x, y], i) =>
+    createVertex(asVertexId(`b36-exclave-${i}`), createCoordinate(x!, y!)));
+  const rings = [createTerritoryRing(asRingId('b36-original'), vertices.map((v) => v.id))];
+  if (exclave.length > 0) rings.push(createTerritoryRing(asRingId('b36-exclave'), exclave.map((v) => v.id)));
   const feature = createLeafFeature(fid('wide'), createBasicAttributes('wide', 0, 0), PIECE_COLOR,
-    createShape([createTerritoryRing(asRingId('b36-original'), vertices.map((v) => v.id))]));
+    createShape(rings));
   const neighbor = (name: string, start: number) => {
     const shared = vertices.slice(start, start + (name === 'east-shared' ? 3 : 2));
     const corner = createVertex(asVertexId(`b36-${name}-south`),
@@ -897,11 +902,12 @@ it.each([
       createShape([createTerritoryRing(asRingId(`b36-${name}`), bodies.map((v) => v.id))]));
     return hist(name, [[0, null, [f], bodies]]);
   };
-  const root = project([hist('wide', [[0, null, [feature], vertices]]), neighbor('west-shared', 1), neighbor('east-shared', 2)]);
+  const root = project([hist('wide', [[0, null, [feature], [...vertices, ...exclave]]]), neighbor('west-shared', 1), neighbor('east-shared', 2)]);
   expect(incons(root)).toEqual([]);
   const t = Y(100);
   const store = verticesAt(root, t);
-  const knife = createClosedKnifeLine(blade.map(([lon, lat]) => createCoordinate(lon!, lat!)));
+  const points = blade.map(([lon, lat]) => createCoordinate(lon!, lat!));
+  const knife = blade.length === 2 ? createOpenKnifeLine(points) : createClosedKnifeLine(points);
   const preview = checkSplittable(feature, store, knife);
   if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
   const result = executeSplit(feature, store, knife);
