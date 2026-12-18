@@ -9,6 +9,7 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 // FR-20 perf (bughunt #6): spy on the LIVE `featuresAt` lookup so a test can COUNT
@@ -259,6 +260,127 @@ describe('SidebarContent — HB-3 wiring', () => {
     const row = screen.getByTestId('event-list-item-anchor:f-a@1000');
     expect(row).toHaveTextContent('織田領');
     expect(row).toHaveTextContent('1000年');
+  });
+
+  it('B170: 通史の絞り込みから結果へ、矢印で移り、選択前は年を動かさない', () => {
+    const a = squareLeaf('f-a', '記録・旧');
+    let root = withLeaf(emptyProject(), a, 1000);
+    root = renameLeafAt(root, a, '記録・新', 1100);
+    root = withLeaf(root, squareLeaf('f-b', '別地域', 20, 0), 1200);
+    const { store } = renderWith(root);
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const filter = screen.getByTestId('unified-list-filter');
+    act(() => filter.focus());
+    fireEvent.change(filter, { target: { value: '記録' } });
+    const first = screen.getByTestId('event-list-item-anchor:f-a@1000');
+    const second = screen.getByTestId('event-list-item-anchor:f-a@1100');
+    const { currentTime, selection, camera } = store.getState();
+
+    expect(fireEvent.keyDown(filter, { key: 'ArrowDown' })).toBe(false);
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(second).toHaveFocus();
+    fireEvent.keyDown(second, { key: 'ArrowDown' });
+    expect(second).toHaveFocus();
+    fireEvent.keyDown(second, { key: 'ArrowUp' });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'ArrowUp' });
+    expect(filter).toHaveFocus();
+    expect(store.getState().currentTime).toBe(currentTime);
+    expect(store.getState().selection).toBe(selection);
+    expect(store.getState().camera).toBe(camera);
+    expect(filter).toHaveValue('記録');
+  });
+
+  it('B170: 通史の絞り込みで変換中・修飾キー付き・結果なしなら焦点を移さない', () => {
+    renderWith(withLeaf(emptyProject(), squareLeaf('f-a', '記録'), 1000));
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const filter = screen.getByTestId('unified-list-filter');
+    act(() => filter.focus());
+    fireEvent.compositionStart(filter);
+    expect(fireEvent.keyDown(filter, { key: 'ArrowDown' })).toBe(true);
+    expect(filter).toHaveFocus();
+    fireEvent.compositionEnd(filter);
+    expect(fireEvent.keyDown(filter, { key: 'ArrowDown', keyCode: 229 })).toBe(true);
+    expect(fireEvent.keyDown(filter, { key: 'ArrowDown', altKey: true })).toBe(true);
+    expect(filter).toHaveFocus();
+    fireEvent.change(filter, { target: { value: '不一致' } });
+    expect(fireEvent.keyDown(filter, { key: 'ArrowDown' })).toBe(true);
+    expect(filter).toHaveFocus();
+  });
+
+  it('B170: 通史の矢印は押せない行を飛ばし、窓の外の結果も表示して焦点を当てる', () => {
+    const leaves = Array.from({ length: 16 }, (_, i) =>
+      squareLeaf(`f-${String(i)}`, `記録 ${String(i)}`, i * 3, 0, 1),
+    );
+    const root = leaves.reduce((project, leaf) => withLeaf(project, leaf, 1000), emptyProject());
+    const { store } = renderWith(root);
+    act(() => {
+      for (const { feature } of leaves.slice(0, 14)) store.getState().setFeatureHidden(feature.id, true);
+    });
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const filter = screen.getByTestId('unified-list-filter');
+    const scroller = screen.getByTestId('ledger-scroller');
+    expect(screen.getByTestId('event-list-item-anchor:f-0@1000')).toBeDisabled();
+    expect(screen.queryByTestId('event-list-item-anchor:f-14@1000')).not.toBeInTheDocument();
+
+    act(() => filter.focus());
+    fireEvent.keyDown(filter, { key: 'ArrowDown' });
+
+    const firstEnabled = screen.getByTestId('event-list-item-anchor:f-14@1000');
+    expect(firstEnabled).toHaveFocus();
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    fireEvent.keyDown(firstEnabled, { key: 'ArrowDown' });
+    const final = screen.getByTestId('event-list-item-anchor:f-15@1000');
+    expect(final).toHaveFocus();
+    fireEvent.keyDown(final, { key: 'ArrowUp' });
+    expect(firstEnabled).toHaveFocus();
+    fireEvent.keyDown(firstEnabled, { key: 'ArrowUp' });
+    expect(filter).toHaveFocus();
+  });
+
+  it('B170: 通史の Tab と Enter は従来どおりで、時刻の関門を通る', async () => {
+    const a = squareLeaf('f-a', '記録・旧');
+    const root = renameLeafAt(withLeaf(emptyProject(), a, 1000), a, '記録・新', 1100);
+    const { store } = renderWith(root);
+    const gate = vi.fn(() => true);
+    const release = store.getState().addTimeChangeGate(gate);
+    const keyboard = userEvent.setup();
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const first = screen.getByTestId('event-list-item-anchor:f-a@1000');
+    const second = screen.getByTestId('event-list-item-anchor:f-a@1100');
+    act(() => first.focus());
+    await keyboard.tab();
+    expect(second).toHaveFocus();
+    expect(gate).not.toHaveBeenCalled();
+
+    await keyboard.keyboard('{Enter}');
+    expect(gate).toHaveBeenCalledTimes(1);
+    expect(store.getState().currentTime.year).toBe(1000);
+    expect(store.getState().activeFeature).toBeNull();
+    release();
+
+    await keyboard.keyboard('{Enter}');
+    expect(store.getState().currentTime.year).toBe(1100);
+    expect(store.getState().activeFeature).toBe(a.feature.id);
+  });
+
+  it('B170: プロジェクトを開き直しても古い通史結果へ焦点を戻さない', () => {
+    const oldProject = withLeaf(emptyProject(), squareLeaf('old', '古い'), 1000);
+    const nextProject = withLeaf(emptyProject(), squareLeaf('new', '新しい'), 1100);
+    const { store } = renderWith(oldProject);
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const filter = screen.getByTestId('unified-list-filter');
+    act(() => filter.focus());
+    fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    expect(screen.getByTestId('event-list-item-anchor:old@1000')).toHaveFocus();
+
+    act(() => store.getState().reflectLoadedProject(nextProject, {}));
+    expect(screen.queryByTestId('event-list-item-anchor:old@1000')).not.toBeInTheDocument();
+    expect(screen.getByTestId('list-mode-current')).toHaveAttribute('aria-pressed', 'true');
+    act(() => filter.focus());
+    expect(fireEvent.keyDown(filter, { key: 'ArrowDown' })).toBe(true);
+    expect(filter).toHaveFocus();
   });
 
   // Regression (BUGHUNT4): each event row must resolve its label from ITS OWN
