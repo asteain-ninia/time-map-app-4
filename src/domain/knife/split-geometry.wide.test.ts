@@ -222,3 +222,16 @@ it('B36: 飛び地と穴のどちらも落とさず、長い側の元頂点を�
   expect(areas.find((poly) => poly.flat().some((q) => q.lon === 90))).toEqual([box(90, 25, 95, 30)]);
   expect(executeSplit(feature, store, knife)?.pieces).toEqual(preview.pieces);
 });
+
+it('B36: 斜めの外周と飛び地を開いた刃で分ける下見に、確定で使う元頂点が揃う', () => {
+  const xs = [-40, -30, -20, -10, 0, 10, 20, 30, 40];
+  const outer = [...xs.map((x) => c(x, x / 32)), ...[...xs].reverse().map((x) => c(x, x / 32 + 5))];
+  const { feature, store } = leaf(outer, [], [box(45, 7, 47, 9)]);
+  const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Open, points: [c(3.375, -5), c(3.375, 10)] };
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  const result = executeSplit(feature, store, knife);
+  expect(result?.pieces).toEqual(preview.pieces);
+  expect(preview.pieces?.flatMap((p) => p.area)).toHaveLength(3);
+  expect(preview.pieces?.flatMap((p) => p.area.flat(2))).toEqual(expect.arrayContaining(outer));
+});
