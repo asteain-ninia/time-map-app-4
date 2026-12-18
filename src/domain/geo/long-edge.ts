@@ -21,6 +21,7 @@
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { QUANTIZE_SCALE, quantizeScalar } from '../geometry/quantize';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
+import { gridInteriorParameter, toCell, type CellPoint } from './grid-edge';
 
 /**
  * 1 辺で許される経度差の上限（度）。技術方針 §6.8:「読み込み側は隣り合う頂点の経度差が
@@ -34,8 +35,6 @@ const MAX_EDGE_LON_SPAN_CELLS = MAX_EDGE_LON_SPAN_DEG * QUANTIZE_SCALE;
 
 /** 量子化の格子の 1 周（整数）。 */
 const TURN_CELLS = 360 * QUANTIZE_SCALE;
-
-const toCell = (v: number): number => Math.round(v * QUANTIZE_SCALE);
 
 /**
  * 経度差が {@link MAX_EDGE_LON_SPAN_DEG} 以上の辺の、**始点の添字**を返す。
@@ -126,11 +125,6 @@ export function subdivideLongEdges(mp: GeoMultiPolygon): GeoMultiPolygon {
   );
 }
 
-interface CellPoint {
-  readonly lon: number;
-  readonly lat: number;
-}
-
 /**
  * 集合演算が消した `candidates` の点のうち、結果の辺の上に**ちょうど**乗るものを、元の座標の
  * まま辺へ挿し直す（経度は結果の枠の周へ置く）。形は 1 格子も変わらない。
@@ -210,24 +204,22 @@ export function restoreDroppedPoints(
       const hiX = Math.max(ax, bx);
       const loY = Math.min(ay, by);
       const hiY = Math.max(ay, by);
-      const hits: CellPoint[] = [];
+      const hits: { point: CellPoint; parameter: bigint }[] = [];
+      const start = { lon: ax, lat: ay };
+      const end = { lon: bx, lat: by };
       for (let j = firstAtOrAbove(loX); j < points.length; j += 1) {
         const p = points[j]!;
         if (p.lon > hiX) break;
         if (p.lat < loY || p.lat > hiY) continue;
-        if ((p.lon === ax && p.lat === ay) || (p.lon === bx && p.lat === by)) continue;
-        const cross =
-          BigInt(bx - ax) * BigInt(p.lat - ay) - BigInt(by - ay) * BigInt(p.lon - ax);
-        if (cross !== 0n) continue;
-        if (ringHas(p)) continue;
+        const parameter = gridInteriorParameter(start, end, p);
+        if (parameter === undefined || ringHas(p)) continue;
         own!.add(keyOf(p.lon, p.lat));
-        hits.push(p);
+        hits.push({ point: p, parameter });
       }
       if (hits.length === 0) return;
-      const along = (p: CellPoint): number => Math.abs(p.lon - ax) + Math.abs(p.lat - ay);
-      hits.sort((p, q) => along(p) - along(q));
-      for (const h of hits) {
-        out.push(createCoordinate(h.lon / QUANTIZE_SCALE, h.lat / QUANTIZE_SCALE));
+      hits.sort((p, q) => p.parameter < q.parameter ? -1 : p.parameter > q.parameter ? 1 : 0);
+      for (const { point } of hits) {
+        out.push(createCoordinate(point.lon / QUANTIZE_SCALE, point.lat / QUANTIZE_SCALE));
       }
       changed = true;
     });
