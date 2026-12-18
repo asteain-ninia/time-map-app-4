@@ -479,24 +479,37 @@ export function applyChosenRepairs(
   /** 置き場の行で揃えた後の検査（揃えていなければ null。仮決定 21）。 */
   let afterPlacement: ConsistencyReport | null = null;
   let placementHistories: DomainProject['histories'] | undefined;
-  let overlapCheck: { histories: DomainProject['histories']; keys: ReadonlySet<string> } | undefined;
-  let overlapTimes: ReadonlyMap<Normalized, TimePoint> | undefined;
-  const liveOverlapKeys = (): ReadonlySet<string> => {
-    if (overlapCheck?.histories === current.histories) return overlapCheck.keys;
-    const times = overlapTimes ??= new Map(rows.flatMap(({ index, inconsistency }) => {
-      if (choices.get(index) !== REPAIR_OPTION.DropOverlappingFeature ||
-          !isSpatialOverlap(inconsistency) || inconsistency.atTime === undefined) return [];
-      return [[normalize(inconsistency.atTime, calendar), inconsistency.atTime] as const];
-    }));
-    const reusable = placementHistories === current.histories ? afterPlacement : null;
-    const covered = reusable === null ? new Set<Normalized>() : new Set(
-      distinctAnchorTimes(current.histories, calendar).map((t) => normalize(t, calendar)),
-    );
-    const missing = [...times].flatMap(([at, t]) => covered.has(at) ? [] : [t]);
-    const reports = reusable?.inconsistencies.filter(isSpatialOverlap) ?? [];
-    const samples = missing.length === 0 ? [] : checkSpatialOverlapsAtTimes(current.histories, calendar, missing);
-    const keys = new Set([...reports, ...samples].map((inc) => issueAtKey(inc, calendar)));
-    overlapCheck = { histories: current.histories, keys };
+  let overlapCheck: {
+    histories: DomainProject['histories'];
+    keysByDay: Map<Normalized, Set<string>>;
+    placementDays: ReadonlySet<Normalized>;
+  } | undefined;
+  const liveOverlapKeys = (time: TimePoint): ReadonlySet<string> => {
+    if (overlapCheck?.histories !== current.histories) {
+      const reusable = placementHistories === current.histories ? afterPlacement : null;
+      const keysByDay = new Map<Normalized, Set<string>>();
+      for (const inc of reusable?.inconsistencies ?? []) {
+        if (!isSpatialOverlap(inc) || inc.atTime === undefined) continue;
+        const day = normalize(inc.atTime, calendar);
+        const keys = keysByDay.get(day) ?? new Set<string>();
+        keys.add(issueAtKey(inc, calendar));
+        keysByDay.set(day, keys);
+      }
+      overlapCheck = {
+        histories: current.histories,
+        keysByDay,
+        placementDays: new Set(reusable === null ? [] :
+          distinctAnchorTimes(current.histories, calendar).map((t) => normalize(t, calendar))),
+      };
+    }
+    const day = normalize(time, calendar);
+    const prior = overlapCheck.keysByDay.get(day);
+    if (prior !== undefined) return prior;
+    // 選択を当てようとしている時点だけを調べる。同じ日の別の行には空の結果も使い回す。
+    const hits = overlapCheck.placementDays.has(day) ? [] :
+      checkSpatialOverlapsAtTimes(current.histories, calendar, [time]);
+    const keys = new Set(hits.map((inc) => issueAtKey(inc, calendar)));
+    overlapCheck.keysByDay.set(day, keys);
     return keys;
   };
   let duplicateCheck: {
@@ -528,9 +541,9 @@ export function applyChosenRepairs(
       }
     } else if (optionId === REPAIR_OPTION.DropOverlappingFeature && isSpatialOverlap(row.inconsistency)) {
       // 先の修復が重なりを解いたなら、残った側を除外しない。消えた錨の境目でも元の時点を調べる。
-      if (current.histories !== project.histories && !liveOverlapKeys().has(issueAtKey(row.inconsistency, calendar))) {
-        continue;
-      }
+      const time = row.inconsistency.atTime;
+      if (current.histories !== project.histories &&
+          (time === undefined || !liveOverlapKeys(time).has(issueAtKey(row.inconsistency, calendar)))) continue;
     } else if (afterPlacement !== null && !stillDetected(row.inconsistency, afterPlacement.inconsistencies)) {
       continue;
     }

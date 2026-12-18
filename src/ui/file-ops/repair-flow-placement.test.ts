@@ -28,7 +28,7 @@ vi.mock('../../domain/persistence/consistency', async (importActual) => {
 });
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 
 import {
   REPAIR_OUTCOME,
@@ -428,7 +428,11 @@ it('B58: 同じ履歴の同じ日の重なり再検査を、二つの診断で�
     {featureId: fid('b'), series:{entries:[{anchor:anchorOf('b150',[b.feature],b.vertices.slice(1)), start:timePointYear(150),end:null}]}},
     {featureId: fid('r'), series:{entries:[{anchor:anchorOf('r100',[r.feature],[...r.vertices,b.vertices[0]!]), start:timePointYear(100),end:null}]}},
   ]);
-  const rows = buildRepairRows(checkConsistency(raw, CAL));
+  const rows = buildRepairRows(checkConsistency(raw, CAL)).map((row) =>
+    row.inconsistency.kind === INCONSISTENCY.AnchorSpatialOverlap
+      ? { ...row, inconsistency: { ...row.inconsistency, atTime: timePointYearMonthDay(150, 1, 1) } }
+      : row);
+
   const overlaps = rows.filter((r) => r.options.some((o) => o.id === REPAIR_OPTION.DropOverlappingFeature));
   expect(overlaps).toHaveLength(2);
   const choices = overlaps.reduce((picked, row) =>
@@ -443,6 +447,61 @@ it('B58: 同じ履歴の同じ日の重なり再検査を、二つの診断で�
     if (result.outcome === REPAIR_OUTCOME.Applied) {
       expect(result.project.histories.map((h) => h.featureId)).toEqual([fid('a'), fid('r')]);
     }
+  } finally {
+    check.mockClear();
+  }
+});
+
+it('B58: 後の除外で別の時点の重なりを繰り返し再検査しない', () => {
+  const count = 12;
+  const years = Array.from({length:count}, (_, i) => 100+i*10);
+  const broken = leafTile('broken', 40, 0, 8, 8);
+  const histories: DomainProject['histories'] = [
+    {featureId: fid('broken'), series:{entries:[{anchor:anchorOf('broken0',[broken.feature],broken.vertices.slice(1)),start:timePointYear(0),end:null}]}},
+    ...years.flatMap((year) => {
+      const a = leafTile(`a-${year}`, 0, 0, 10, 10);
+      const b = leafTile(`b-${year}`, 5, 1, 10, 10);
+      return [a,b].map(({feature,vertices}) => ({
+        featureId: feature.id,
+        series:{entries:[{anchor:anchorOf(`at-${feature.id}`,[feature],vertices),start:timePointYear(year),end:timePointYear(year+1)}]},
+      }));
+    }),
+  ];
+  const raw = projectOf(histories);
+  const rows=buildRepairRows(checkConsistency(raw,CAL));
+  const picks=rows.filter(({inconsistency})=>inconsistency.kind===INCONSISTENCY.TerminalExclusion);
+  expect(picks).toHaveLength(count);
+  const choices=picks.reduce((acc,row)=>setRepairChoice(acc,row.index,REPAIR_OPTION.DropOverlappingFeature),defaultRepairChoices(rows));
+  const check = vi.mocked(checkSpatialOverlapsAtTimes);
+  check.mockClear();
+  try {
+    const result = applyChosenRepairs(raw,rows,choices,CAL);
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
+    if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error('修復が終わらなかった');
+    const expected = {...raw,histories: histories.filter((h)=>String(h.featureId).startsWith('b-'))};
+    expect(result.project).toEqual(expected);
+    expect(check.mock.calls.flatMap((call)=>call[2])).toEqual(years.map(timePointYear));
+  } finally {
+    check.mockClear();
+  }
+});
+
+it('B58: 配置の全体検査にある時点の重なりは再計算しない', () => {
+  const a = leafTile('a', 30, 0, 10, 10);
+  const b = leafTile('b', 35, 1, 10, 10);
+  const raw = projectOf([...sameYearTwoPlaces().histories, ...[a, b].map(({feature,vertices}) => ({
+    featureId:feature.id, series:{entries:[{anchor:anchorOf(`live-${feature.id}`,[feature],vertices),start:timePointYear(100),end:null}]},
+  }))]);
+  const rows = buildRepairRows(checkConsistency(raw, CAL));
+  const row = rows.find((r)=>r.inconsistency.kind===INCONSISTENCY.TerminalExclusion)!;
+  const check = vi.mocked(checkSpatialOverlapsAtTimes);
+  check.mockClear();
+  try {
+    const result = applyChosenRepairs(raw,rows,setRepairChoice(defaultRepairChoices(rows),row.index,REPAIR_OPTION.DropOverlappingFeature),CAL);
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
+    if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error('修復が終わらなかった');
+    expect(result.project.histories.map((h) => h.featureId)).toEqual([fid('P'),fid('c'),fid('b')]);
+    expect(check).not.toHaveBeenCalled();
   } finally {
     check.mockClear();
   }
