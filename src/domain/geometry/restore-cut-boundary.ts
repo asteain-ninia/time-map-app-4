@@ -88,15 +88,23 @@ function fitsSupport(p: WorldCoordinate, edge: Segment): boolean {
     Math.abs(dx * y - dy * x) <= MATCH * (Math.abs(dx) + Math.abs(dy));
 }
 
-/** ほぼ平行な交点では、辺に沿う誤差だけが拡大する。同じ保存格子へ落ち、元の辺と刃の両方の線に
- * 乗る交点に限って照合する。元頂点や、別の格子へ落ちる点にはこの照合を使わない。 */
+/** ほぼ平行な交点は、元の辺と刃の両方の細い帯で照合する。半目盛りを超えるずれは
+ * 帯が長く重なっても認めない。半目盛りの境界をまたいだときも、出力自体の丸め方は変えない。 */
 function matchesEndpoint(p: WorldCoordinate, endpoint: Endpoint, run: Run): boolean {
   const [x, y] = endpoint.coordinate;
   if (near(p, endpoint.coordinate)) return true;
-  return endpoint.cutter !== undefined &&
-    Math.round(p.lon * QUANTIZE_SCALE) === Math.round(x * QUANTIZE_SCALE) &&
-    Math.round(p.lat * QUANTIZE_SCALE) === Math.round(y * QUANTIZE_SCALE) &&
-    fitsSupport(p, run.line) && fitsSupport(p, endpoint.cutter);
+  const blade = endpoint.cutter;
+  if (blade === undefined || !fitsSupport(p, run.line) || !fitsSupport(p, blade)) return false;
+  const [sx, sy] = run.line.delta.map(Number) as [number, number];
+  const [bx, by] = blade.delta.map(Number) as [number, number];
+  const det = Math.abs(Number(cross(run.line.delta, blade.delta)));
+  const sourceWidth = Math.abs(sx) + Math.abs(sy);
+  const bladeWidth = Math.abs(bx) + Math.abs(by);
+  const halfCell = 0.5 / QUANTIZE_SCALE;
+  // 両直線の外積の最大誤差から逆行列で座標方向の幅を求める。
+  const bound = (sourceAxis: number, bladeAxis: number): number => Math.min(halfCell,
+    MATCH * (1 + (Math.abs(sourceAxis) * bladeWidth + Math.abs(bladeAxis) * sourceWidth) / det));
+  return det !== 0 && Math.abs(p.lon - x) <= bound(sx, bx) && Math.abs(p.lat - y) <= bound(sy, by);
 }
 
 /**

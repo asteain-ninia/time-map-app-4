@@ -879,7 +879,10 @@ it.each([false, true])('B36: 幅広い面の分割で上下の境と隣の共有
   const redo = done.command.redo(undo).state;
   expectSettled({ before: root, state: done.state, undo, redo, createdIds: proposal.newFeatures.map((f) => f.id) }, [0, 100, 300]);
 });
-it('B36: ほぼ平行な刃でも元の共有辺と切り口を隣へ引き継ぐ', () => {
+it.each([
+  { blade: [[10, 0.3124999], [42, 1.312502], [42, 8.3125], [10, 7.3125]], cut: [11.5238095, 0.360119] },
+  { blade: [[-15, -0.4687521], [41, 1.2812543], [41, 8.28125], [-15, 6.53125]], cut: [3.375, 0.1054687] },
+])('B36: ほぼ平行な刃でも元の共有辺と切り口を隣へ引き継ぐ ($cut)', ({ blade, cut: [cutLon, cutLat] }) => {
   const xs = [-40, -20, 0, 20, 40];
   const outer = [...xs.map((x) => createCoordinate(x, x / 32)), ...[...xs].reverse().map((x) => createCoordinate(x, x / 32 + 5))];
   const vertices = outer.map((p, i) => createVertex(asVertexId(`b36-old-${i}`), p));
@@ -898,9 +901,7 @@ it('B36: ほぼ平行な刃でも元の共有辺と切り口を隣へ引き継�
   expect(incons(root)).toEqual([]);
   const t = Y(100);
   const store = verticesAt(root, t);
-  const knife = createClosedKnifeLine([
-    createCoordinate(10, 0.3124999), createCoordinate(42, 1.312502), createCoordinate(42, 8.3125), createCoordinate(10, 7.3125),
-  ]);
+  const knife = createClosedKnifeLine(blade.map(([lon, lat]) => createCoordinate(lon!, lat!)));
   const preview = checkSplittable(feature, store, knife);
   if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
   const result = executeSplit(feature, store, knife);
@@ -926,11 +927,12 @@ it('B36: ほぼ平行な刃でも元の共有辺と切り口を隣へ引き継�
       const actual = finalStore.get(id)?.coordinate;
       return actual?.lon === p.lon && actual.lat === p.lat;
     }));
-  const cut = createCoordinate(11.5238095, 0.360119);
+  const cut = createCoordinate(cutLon!, cutLat!);
   const x20 = createCoordinate(20, 0.625);
   const x40 = createCoordinate(40, 1.25);
   const neighborIds = ordered(eastNeighbor, [cut, x20, x40]);
   expect(neighborIds.map((id) => finalStore.get(id)?.coordinate)).toEqual([cut, x20, x40]);
+  expect(neighborIds.slice(1)).toEqual([vertices[3]!.id, vertices[4]!.id]);
   expect(ordered(newPiece, [cut, x20, x40])).toEqual(neighborIds);
   expect(ordered(originalPiece, [cut])).toEqual([neighborIds[0]]);
   const undo = done.command.undo(done.state).state;
