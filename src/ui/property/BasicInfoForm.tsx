@@ -114,6 +114,7 @@ export interface BasicInfoFormProps {
    * 存続期間の行の隣・目立つ位置に置く。渡さない呼び出し側ではボタンを出さない。
    */
   readonly onEndHere?: () => void;
+  readonly endHereDisabled?: boolean;
   /** 入口 A のボタンの文言（「1500年に終わったことにする」）。 */
   readonly endHereLabel?: string;
   /**
@@ -384,7 +385,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           <button
             type="button"
             data-testid="end-here"
-            disabled={!editable}
+            disabled={!editable || props.endHereDisabled === true}
             title={PROPERTY_STRINGS.endHereHint}
             onClick={props.onEndHere}
           >
