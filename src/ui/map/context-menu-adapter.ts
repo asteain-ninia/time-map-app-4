@@ -109,6 +109,7 @@ export interface ComposeInputArgs {
    * これは 2 つ目の関門ではなく「出し分けの材料」である（教訓 5.13 / 5.30）。
    */
   readonly hasAnchorAt?: ((featureId: FeatureId) => boolean) | undefined;
+  readonly endHereAtRunStart?: ((featureId: FeatureId) => boolean) | undefined;
   /**
    * いま印を付けてある地物（`markedFeatures`, 増分 7 / 設計書 §D.5）。渡さなければ
    * 印の項目そのものが出ない（空集合）。
@@ -161,10 +162,14 @@ export function buildComposeInput(args: ComposeInputArgs): ComposeInput {
  */
 export function composeMenuFor(args: ComposeInputArgs): ContextMenuModel | NoMenu {
   const base = buildComposeInput(args);
-  if (args.hasAnchorAt === undefined) return composeContextMenu(base);
+  if (args.hasAnchorAt === undefined && args.endHereAtRunStart === undefined) return composeContextMenu(base);
   // 対象の地物を **組み立てと同じ判定**で解いてから、その年に錳があるかを聞く。
   // こうしないと「押せる項目を押したあとですでに錳がありますと拒否される」になる（GPT#9）。
   const featureId = menuTargetFeatureId(resolveMenuTarget(base));
   if (featureId === null) return composeContextMenu(base);
-  return composeContextMenu({ ...base, hasAnchorAtCurrentTime: args.hasAnchorAt(featureId) });
+  return composeContextMenu({
+    ...base,
+    hasAnchorAtCurrentTime: args.hasAnchorAt?.(featureId),
+    endHereAtRunStart: args.endHereAtRunStart?.(featureId),
+  });
 }

@@ -9,7 +9,8 @@
 // Japanese message so the panel surfaces the domain's OWN testable reason (no silent
 // no-op, no second hand-rolled validation source — 単一の真実源, 教訓 5.26 / 5.29).
 
-import { resolveAt, type AnchorEntry } from '../../domain/anchor-series';
+import { endRunInterval } from '../../domain/affiliation/interval-edit';
+import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -104,6 +105,17 @@ export function endHereTargetOf(
     kind: 'refused',
     message: notYet ?? PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(at)),
   };
+}
+
+/** Only the continuous run's starting boundary is gated here; command guards still decide the rest. */
+export function endHereAtRunStart(
+  series: AnchorSeries | null | undefined, at: TimePoint, calendar: Calendar,
+): boolean {
+  if (series == null) return false;
+  const resolved = resolveAt(series, at, calendar);
+  if (resolved.kind !== 'present') return false;
+  const cut = endRunInterval(series, resolved.entry.anchor.id, at, calendar);
+  return !cut.ok && cut.reason.code === 'endNotAfterStart';
 }
 
 /** Assemble a deleteAnchor存続期間 intent (remove this anchor). */

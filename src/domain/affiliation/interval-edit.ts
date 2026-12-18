@@ -549,6 +549,15 @@ export function endRunAt(
   at: TimePoint,
   calendar: Calendar,
 ): SeriesResult {
+  const result = endRunInterval(series, anchorId, at, calendar);
+  if (!result.ok) return result;
+  return { ok: true, series: cutSeries(series, ownerId, [result.interval], calendar) };
+}
+
+/** Validate the end operation's cut without rewriting histories or shapes. */
+export function endRunInterval(
+  series: AnchorSeries, anchorId: AnchorId, at: TimePoint, calendar: Calendar,
+): { readonly ok: true; readonly interval: TimeInterval } | { readonly ok: false; readonly reason: RejectReason } {
   const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
   if (index < 0) return { ok: false, reason: { code: 'anchorNotFound', id: anchorId } };
   const { first, last } = continuousRunOf(series.entries, index, calendar);
@@ -560,7 +569,7 @@ export function endRunAt(
   if (runEnd !== null && compare(at, runEnd, calendar) >= 0) {
     return { ok: false, reason: { code: 'endBeyondNextEnd' } };
   }
-  return { ok: true, series: cutSeries(series, ownerId, [{ start: at, end: runEnd }], calendar) };
+  return { ok: true, interval: { start: at, end: runEnd } };
 }
 
 export function mergeIntervals(intervals: readonly TimeInterval[], calendar: Calendar): readonly TimeInterval[] {
