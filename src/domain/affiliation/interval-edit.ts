@@ -1232,8 +1232,20 @@ function coreEdit(
   // （{@link ownListReplacedIntervals}）。上の「延ばした期間」で自分を全部の年で揃えたときは済んでいる。
   if (!parents.has(featureId)) {
     // 再び載る区間（B355）は、前が集約地物として居ない年なので `ownListReplacedIntervals` には入らない。同じ揃え方で足す。
+    const gainedAsAggregate = gained.length === 0 ? [] : run.series.entries.flatMap((entry, i) =>
+      entry.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate)
+        ? [{ start: entry.start, end: effectiveEnd(run.series.entries, i, calendar) }] : []);
+    const gainedWithChildren = gainedAsAggregate.length === 0 ? [] : intersectIntervals(
+      intersectIntervals(gained, gainedAsAggregate, calendar), ownChildIntervals(base, featureId, calendar), calendar,
+    );
     const replaced = mergeIntervals(
-      [...ownListReplacedIntervals(own.series, run.series, featureId, calendar), ...reloadedAsAggregate],
+      [
+        ...ownListReplacedIntervals(own.series, run.series, featureId, calendar),
+        ...reloadedAsAggregate,
+        // 開始年をずらすと開いた錨が以前の終わりを越えることもある（B388）。
+        // 下位領域が実際に居る期間だけ揃え、居ない期間は B74 の変換に任せる。
+        ...gainedWithChildren,
+      ],
       calendar,
     );
     if (replaced.length > 0) {

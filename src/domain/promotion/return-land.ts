@@ -36,6 +36,7 @@
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { normalizeSeries, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
+import { seriesCarriesOwner } from '../editing/ownerless-history';
 import {
   commonOptionalOf,
   createLeafFeature,
@@ -585,7 +586,11 @@ function applyPlans(
         );
       }
       const drops = ddPlans.filter((p) => p.kind !== 'widen').map((p) => p.span);
-      if (drops.length > 0) series = cutSeries(series, h.featureId, drops, calendar);
+      if (drops.length > 0) {
+        series = cutSeries(series, h.featureId, drops, calendar);
+        // 土地を返したあと、形の無い錨だけ残っても直轄領の歴史は残さない（B388）。
+        if (!seriesCarriesOwner(series, h.featureId)) continue;
+      }
     }
     if (series.entries.length > 0) out.push(series === h.series ? h : { featureId: h.featureId, series });
   }
