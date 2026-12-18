@@ -29,10 +29,12 @@ const EAST = 'east';
 const WEST_OUTER = asRingId('west-outer');
 const WEST_HOLE = asRingId('west-hole');
 
-function seed(holeTipLon = 11, vertical = false): DomainRoot {
-  const east = squareLeaf(EAST, [c(10, 0), c(20, 0), c(20, 10), c(vertical ? 10 : 15, 10)]);
-  const west = squareLeaf(WEST, [c(0, 0), c(10, 0), c(vertical ? 10 : 15, 10), c(0, 10)]);
-  const hole = squareLeaf('hole', vertical ? [c(11, 5), c(9, 3), c(10, 7)] : [c(holeTipLon, 2), c(9, 2.3), c(9, 1.7)]);
+function seed(holeTipLon = 11, vertical = false, edge?: { lo: number; hi: number; east: number; west: number }): DomainRoot {
+  const loLon = edge?.lo ?? 10;
+  const hiLon = edge?.hi ?? (vertical ? 10 : 15);
+  const east = squareLeaf(EAST, [c(loLon, 0), c(edge?.east ?? 20, 0), c(edge?.east ?? 20, 10), c(hiLon, 10)]);
+  const west = squareLeaf(WEST, [c(edge?.west ?? 0, 0), c(loLon, 0), c(hiLon, 10), c(edge?.west ?? 0, 10)]);
+  const hole = squareLeaf('hole', edge ? [c(holeTipLon, 4), c(edge.west + 1, 4), c(hiLon, 10)] : vertical ? [c(11, 5), c(9, 3), c(10, 7)] : [c(holeTipLon, 2), c(9, 2.3), c(9, 1.7)]);
   const [lo,,,hi] = [...east.store.byId.values()];
   const [sw,,,nw] = [...west.store.byId.values()];
   const outer = createTerritoryRing(WEST_OUTER, [sw!.id, lo!.id, hi!.id, nw!.id]);
@@ -60,12 +62,12 @@ function westViolations(root: DomainRoot) {
   return validateCandidate(west.shape, verticesAt(root, BEGIN)).violations;
 }
 
-function split(history: History<DomainRoot>, latitude: number) {
+function split(history: History<DomainRoot>, latitude: number, from = 8, to = 21) {
   const root = history.state;
   const target = featuresAt(root, SPLIT).find((f) => f.id === EAST);
   if (target?.kind !== 'leaf') throw new Error('東の面が無い');
   const store = verticesAt(root, SPLIT);
-  const result = executeSplit(target, store, createOpenKnifeLine([c(8, latitude), c(21, latitude)]));
+  const result = executeSplit(target, store, createOpenKnifeLine([c(from, latitude), c(to, latitude)]));
   if (result === undefined) throw new Error('分けられない線');
   const ids = freshIdPorts();
   const proposal = assembleSplitProposal({
@@ -189,4 +191,36 @@ it('B85 review: 同じ直線に切り口を足しただけなら、元からは�
   const undone = undo(history).history;
   expect(serialize(undone.state)).toEqual(serialize(root));
   expect(serialize(redo(undone).history.state)).toEqual(serialize(history.state));
+});
+
+it.each([
+  { label: '保存格子の小数', lo: 0.1, hi: 0.35, east: 10, west: -2, tip: 1, from: -1, to: 11, cut: 0.2 },
+  { label: '経度の継ぎ目', lo: 177, hi: -178, east: -170, west: 174, tip: -179, from: 176, to: -169, cut: 179 },
+])('形を変えない共有辺の細分を許す ($label)', ({ tip, from, to, cut, ...edge }) => {
+  const root = seed(tip, false, edge);
+  expect(westViolations(root)).toEqual([crossing]);
+  const { outcome, history } = split(createHistory(root), 4, from, to);
+  expect(outcome.status).toBe(PROCESS_STATUS.Committed);
+  expect(westViolations(history.state)).toEqual([{ ...crossing, kind: RING_VIOLATION.HoleNotContained }]);
+  const west = featuresAt(history.state, BEGIN).find((f) => f.id === WEST);
+  if (west?.kind !== 'leaf') throw new Error('西の面が無い');
+  const outer = west.shape.rings.find((r) => r.id === WEST_OUTER)!;
+  expect(outer.vertexIds).toHaveLength(5);
+  expect(outer.vertexIds.map((id) => verticesAt(history.state, BEGIN).byId.get(id)?.coordinate)).toContainEqual(c(cut, 4));
+  const undone = undo(history).history;
+  expect(serialize(undone.state)).toEqual(serialize(root));
+  expect(serialize(redo(undone).history.state)).toEqual(serialize(history.state));
+});
+
+it('切り口の丸めが共有辺を折り曲げるなら、元からある穴でも分類替えの例外を使わない', () => {
+  const root = seed(1, false, { lo: 0.1, hi: 0.3500001, east: 10, west: -2 });
+  expect(westViolations(root)).toEqual([crossing]);
+  const before = createHistory(root);
+  const { outcome, history } = split(before, 4, -1, 11);
+  expect(outcome).toMatchObject({
+    status: PROCESS_STATUS.Rejected,
+    kind: REJECTION_KIND.ConstraintViolation,
+    detail: [{ featureId: WEST, at: BEGIN, violations: [{ ...crossing, kind: RING_VIOLATION.HoleNotContained }] }],
+  });
+  expect(history).toBe(before);
 });

@@ -35,13 +35,12 @@
 // （{@link ringShapeViolationsIntroduced}）。穴と飛び地の判定は輪が 2 つ以上の面しか見ないので別の関数に
 // した。実データには元から自己交差している輪があるので、こちらも「この編集で増えたか」で比べる。
 
-import { orient2d } from 'robust-predicates';
-
 import { resolveAt } from '../domain/anchor-series';
 import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { unwrapRingClosed } from '../domain/geo/seam';
+import { isStrictEdgeSubdivision } from '../domain/geo/strict-edge-subdivision';
 import { quantizeRing, ringSelfCrossingCount, ringZeroLengthEdgeCount } from '../domain/geometry/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
@@ -233,19 +232,11 @@ function onlySubdivided(
       const id = prior.vertexIds[j]!;
       if (id !== next.vertexIds[cursor] || start.lon !== b[cursor]?.lon || start.lat !== b[cursor]?.lat) return false;
       cursor += 1;
-      const useLon = start.lon !== end.lon;
-      const axis = (point: WorldCoordinate): number => useLon ? point.lon : point.lat;
-      const direction = Math.sign(axis(end) - axis(start));
-      let last = axis(start);
-      while (cursor < b.length && !oldIds.has(next.vertexIds[cursor]!)) {
-        // 経度の継ぎ目を折り返す辺は、この簡単な同一性の確認では扱わない。
-        if (Math.abs(end.lon - start.lon) >= 180 || direction === 0) return false;
-        const mid = b[cursor]!;
-        if (orient2d(start.lon, start.lat, end.lon, end.lat, mid.lon, mid.lat) !== 0 ||
-            direction * (axis(mid) - last) <= 0 || direction * (axis(end) - axis(mid)) <= 0) return false;
+      const firstInserted = cursor;
+      while (cursor < b.length && !oldIds.has(next.vertexIds[cursor]!)) cursor += 1;
+      if (firstInserted < cursor) {
+        if (!isStrictEdgeSubdivision(start, end, b.slice(firstInserted, cursor))) return false;
         inserted = true;
-        last = axis(mid);
-        cursor += 1;
       }
     }
     if (cursor !== b.length) return false;
