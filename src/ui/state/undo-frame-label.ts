@@ -14,7 +14,7 @@ import type { DomainProject } from '../../domain/persistence/serialize';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import { featureByIdAt } from '../live-lookup';
-import { commandLabelJa, RESULT_STRINGS } from '../shell/command-result';
+import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL } from '../shell/command-result';
 
 /**
  * この確定の対象の名前。触った地物が **1 つに定まるときだけ** 返す。2 つ以上（分割の片・結合・
@@ -26,6 +26,7 @@ export function soleTouchedFeatureName(
   before: DomainProject,
   after: DomainProject,
   at: TimePoint,
+  commandLabel?: string,
 ): string | null {
   let name: string | null = null;
   let found = false;
@@ -37,6 +38,18 @@ export function soleTouchedFeatureName(
     if (found) return null;
     found = true;
     name = feature.attributes.name;
+  }
+  if (found && touched.size > 1 && commandLabel === UI_COMMAND_LABEL.Delete) {
+    // 全錨削除では見ている年にいない地物にも触れる。頂点の id は数えず、同じ地物の
+    // 複数の写しは 1 件。別の年の名前を推測せず、複数のときは操作名だけにする。
+    const features = new Set<FeatureId>();
+    for (const root of [before, after]) for (const history of root.histories) {
+      for (const { anchor } of history.series.entries) for (const feature of anchor.snapshot.features) {
+        if (!touched.has(feature.id)) continue;
+        features.add(feature.id);
+        if (features.size > 1) return null;
+      }
+    }
   }
   return name === null || name === '' ? null : name;
 }
