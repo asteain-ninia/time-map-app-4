@@ -15,9 +15,10 @@ import type { AnchorSnapshot } from '../anchor';
 import type { AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, type Feature } from '../feature';
-import { anchorLonToRef } from '../geo/seam';
-import { gridSubdivision, isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
-import { QUANTIZE_SCALE, quantizeCoordinate } from '../geometry/quantize';
+import { toCell } from '../geo/grid-edge';
+import { anchorLonToRef, unwrapRing } from '../geo/seam';
+import { continuousGridSubdivision, continuousRawSubdivision, isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
+import { isOnQuantizeGrid, QUANTIZE_SCALE } from '../geometry/quantize';
 import { existingSliceAt, sliceVertexStore, type Slice } from '../hierarchy/existence';
 import { buildForest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
@@ -183,69 +184,75 @@ export function sameOutline(
   if (was.kind !== FEATURE_KIND.Leaf || now.kind !== FEATURE_KIND.Leaf) return false;
   const [a, b] = [was.shape.rings, now.shape.rings];
   let inserted = false;
+  const strict = mode === 'strictAddition';
   const unchanged = a.length === b.length && a.every((ring, i) => {
     const other = b[i]!;
     if (ring.id !== other.id || ring.kind !== other.kind || ring.parentRingId !== other.parentRingId) return false;
-    if (mode === 'strictAddition') {
-      if (!onlySubdividedRing(ring, wasStore, other, nowStore)) return false;
-      inserted ||= other.vertexIds.length > ring.vertexIds.length;
-      return true;
-    }
-    const grown = other.vertexIds.length >= ring.vertexIds.length;
-    const run = grown ? insertedRun(other.vertexIds, ring.vertexIds) : insertedRun(ring.vertexIds, other.vertexIds);
-    if (run === undefined) return false;
-    if (run.length === 0) return true;
-    const points = run.map((id) => getVertex(grown ? nowStore : wasStore, id)?.coordinate);
-    if (!points.every((p) => p !== undefined)) return false;
-    return gridSubdivision(points[0]!, points[points.length - 1]!, points.slice(1, -1)) ??
-      (onStraightLine(points) && onStraightLine(points.map(quantizeCoordinate)));
+    const reverse = !strict && ring.vertexIds.length > other.vertexIds.length;
+    const short = reverse ? other : ring;
+    const long = reverse ? ring : other;
+    if (!sameRingOutline(short, reverse ? nowStore : wasStore, long, reverse ? wasStore : nowStore, strict)) return false;
+    inserted ||= long.vertexIds.length > short.vertexIds.length;
+    return true;
   });
-  return unchanged && (mode === 'rewrite' || inserted);
+  return unchanged && (!strict || inserted);
 }
 
-/** 分割の隣は既存頂点の id・座標・順序がすべて同じで、元の辺への追加だけを許す。 */
-function onlySubdividedRing(
-  prior: Ring, beforeStore: VertexStore, next: Ring, afterStore: VertexStore,
-): boolean {
-  const a = prior.vertexIds;
-  const b = next.vertexIds;
-  if (a.length < 3 || b.length < a.length) return false;
-  const oldIds = new Set(a);
+/** 同じ並びの頂点を一度だけ走査する。通常の書き換えでは、長い輪だけを見て一続きの出入りを調べる。 */
+function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longStore: VertexStore, strict: boolean): boolean {
+  const a = short.vertexIds;
+  const b = long.vertexIds;
+  const extra = b.length - a.length;
+  if (extra < 0 || (strict && a.length < 3)) return false;
+  const coordinates = (ids: readonly VertexId[], store: VertexStore) => ids.map((id) => getVertex(store, id)?.coordinate);
+  const before = strict ? coordinates(a, shortStore) : [];
+  const after = strict ? coordinates(b, longStore) : [];
+  if (!before.every((p) => p !== undefined) || !after.every((p) => p !== undefined)) return false;
+  // 輪の検査と同じく、全体を連続経度に置いてから格子を見る。辺だけを別の周に置かない。
+  const oldFrame = unwrapRing(before);
+  const newFrame = unwrapRing(after);
   let cursor = 0;
-  for (const [j, id] of a.entries()) {
-    if (id !== b[cursor]) return false;
-    const start = getVertex(beforeStore, id)?.coordinate;
-    const after = getVertex(afterStore, id)?.coordinate;
-    if (start === undefined || after === undefined || start.lon !== after.lon || start.lat !== after.lat) return false;
+  let hadRun = false;
+  const oldIds = strict && extra > 0 ? new Set(a) : undefined;
+  const sameEdge = (j: number, from: number, to: number): boolean => {
+    if (from === to) return true;
+    const next = (j + 1) % a.length;
+    if (!strict) {
+      if (hadRun) return false;
+      hadRun = true;
+      const points = coordinates([a[j]!, ...b.slice(from, to), a[next]!], longStore);
+      return points.every((p) => p !== undefined) && isStrictEdgeSubdivision(points[0]!, points.at(-1)!, points.slice(1, -1));
+    }
+    const start = oldFrame[j]!;
+    const end = oldFrame[next]!;
+    return continuousGridSubdivision(start, end, newFrame.slice(from, to)) &&
+      ([before[j]!, ...after.slice(from, to), before[next]!].every(isOnQuantizeGrid) ||
+        continuousRawSubdivision(start, end, newFrame.slice(from, to)));
+  };
+
+  // 通常モードは閉じる辺の追加を先頭に置いてもよい。分割では始点を含め既存の並びを保つ。
+  if (!strict && a[0] !== b[0] && extra > 0) {
+    if (!sameEdge(a.length - 1, 0, extra)) return false;
+    cursor = extra;
+  }
+  for (let j = 0; j < a.length; j += 1) {
+    if (a[j] !== b[cursor]) return false;
+    if (strict) {
+      const p = before[j]!;
+      const q = after[cursor]!;
+      // 元の記録の体は動かさない。連続経度への展開も全頂点で同じ周を保つ。
+      if (p.lon !== q.lon || p.lat !== q.lat || toCell(newFrame[cursor]!.lon) !== toCell(oldFrame[j]!.lon)) return false;
+    }
     cursor += 1;
-    const middle: WorldCoordinate[] = [];
-    while (cursor < b.length && !oldIds.has(b[cursor]!)) {
-      const point = getVertex(afterStore, b[cursor]!)?.coordinate;
-      if (point === undefined) return false;
-      middle.push(point);
-      cursor += 1;
+    const from = cursor;
+    if (strict) {
+      while (oldIds !== undefined && cursor < b.length && !oldIds.has(b[cursor]!)) cursor += 1;
+    } else if (!hadRun && extra > 0 && (j === a.length - 1 || a[j + 1] !== b[cursor])) {
+      cursor += extra;
     }
-    if (middle.length > 0) {
-      const end = getVertex(beforeStore, a[(j + 1) % a.length]!)?.coordinate;
-      if (end === undefined || !isStrictEdgeSubdivision(start, end, middle)) return false;
-    }
+    if (!sameEdge(j, from, cursor)) return false;
   }
   return cursor === b.length;
-}
-
-/** 端の 2 点のあいだに、残りの点が並びの順にちょうど乗るか。 */
-function onStraightLine(points: readonly WorldCoordinate[]): boolean {
-  if (points.length === 0) return true;
-  const origin = points[0]!;
-  const rel = points.map((p) => [anchorLonToRef(p.lon, origin.lon) - origin.lon, p.lat - origin.lat] as const);
-  const [ex, ey] = rel[rel.length - 1]!;
-  let last = 0;
-  return rel.every(([x, y], i) => {
-    const t = x * ex + y * ey;
-    const inOrder = i === 0 || t > last;
-    last = t;
-    return inOrder && x * ey - y * ex === 0;
-  });
 }
 
 /** 「近くに辺が無い」と読む幅（目盛り）。曲がりの高さに足す。 */
