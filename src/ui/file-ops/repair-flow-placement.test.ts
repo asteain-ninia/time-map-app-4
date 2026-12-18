@@ -13,6 +13,7 @@ import {
   INCONSISTENCY,
   REPAIR_OPTION,
   autoRepairOnLoad,
+  applyRepairWithReport,
   checkConsistency,
   detectRecordsOutsideOwnSeries,
   type ConsistencyReport,
@@ -282,7 +283,7 @@ describe('揃っていないファイルを開く流れで、記録を黙って�
 
 describe('孤立した歴史で解けた重複と、まだ残る別の重複を分ける（B58）', () => {
   it.each([REPAIR_OPTION.DetachToTopLevel, REPAIR_OPTION.DropTopologyFeature])(
-    '孤立した歴史が二本でも階層の再検査は一回。別の重複には選んだ方法を当てる: %s',
+    '孤立した歴史二本の後と、別の重複を直した後にだけ階層を再検査する: %s',
     (choice) => {
       const a = leafTile('a', 30, 0, 5, 5, 'Q');
       const b = leafTile('b', 40, 0, 5, 5, 'Q');
@@ -311,7 +312,17 @@ describe('孤立した歴史で解けた重複と、まだ残る別の重複を�
       verify.mockClear();
       try {
         const result = applyChosenRepairs(raw, rows, choices, CAL);
-        expect(verify).toHaveBeenCalledTimes(1);
+        expect(verify).toHaveBeenCalledTimes(2);
+        const beforeChoice = verify.mock.calls[0]![0];
+        const afterChoice = verify.mock.calls[1]![0];
+        expect(beforeChoice.some((h) => h.featureId === fid('O') || h.featureId === fid('V'))).toBe(false);
+        expect(parentAt(projectOf(beforeChoice), 'c', 120)).toBe('P');
+        expect(afterChoice).not.toBe(beforeChoice);
+        if (choice === REPAIR_OPTION.DetachToTopLevel) {
+          expect(parentAt(projectOf(afterChoice), 'c', 120)).toBeUndefined();
+        } else {
+          expect(spans(projectOf(afterChoice), 'c')).toEqual([]);
+        }
         if (result.outcome === REPAIR_OUTCOME.Incomplete) throw new Error('選んでいない行がある');
         expect(parentAt(result.project, 'a', 200)).toBe('Q');
         expect(parentAt(result.project, 'b', 200)).toBe('Q');
@@ -331,4 +342,47 @@ describe('孤立した歴史で解けた重複と、まだ残る別の重複を�
       }
     },
   );
+});
+
+it.each([false, true])('B58 review: 頂点の欠けた歴史の除外で解けた重複を飛ばす（置き場も修復: %s）', (placement) => {
+  const a = leafTile('a', 0, 0, 5, 5, 'Q');
+  const broken = leafTile('P', 20, 0, 5, 5);
+  const carrier = leafTile('W', 40, 0, 5, 5);
+  const entry = (id: string, start: number, features: readonly Feature[], vertices: typeof a.vertices, end?: number) => ({
+    anchor: anchorOf(id, features, vertices), start: timePointYear(start), end: end === undefined ? null : timePointYear(end),
+  });
+  const copy = withAttributes(a.feature, createBasicAttributes('別の名前', 0, 1));
+  const raw = projectOf([
+    { featureId: fid('Q'), series: { entries: [entry('Q100', 100, [aggregate('Q', ['a'])], [])] } },
+    { featureId: fid('a'), series: { entries: [entry('a100', 100, [a.feature], a.vertices)] } },
+    { featureId: fid('P'), series: { entries: [
+      entry('P100', 100, [broken.feature], [], 110),
+      ...(placement ? [] : [entry('P150', 150, [copy], a.vertices)]),
+    ] } },
+    ...(placement ? [
+      { featureId: fid('P'), series: { entries: [entry('P150', 150, [copy], a.vertices)] } },
+      { featureId: fid('W'), series: { entries: [
+        entry('W90', 90, [carrier.feature, broken.feature], [...carrier.vertices, ...broken.vertices], 100),
+      ] } },
+    ] : []),
+  ]);
+  const report = checkConsistency(raw, CAL);
+  const chosen = report.inconsistencies.filter((inc) =>
+    inc.kind === INCONSISTENCY.MissingVertexReference ||
+    (inc.kind === INCONSISTENCY.TreeTopology && inc.detail === 'duplicate-id' && inc.featureIds.includes(fid('a'))) ||
+    (placement && inc.kind === INCONSISTENCY.RecordOutsideOwnSeries && inc.featureIds.includes(fid('W'))));
+  const rows = buildRepairRows({ ok: false, inconsistencies: chosen }, { project: raw, calendar: CAL });
+  expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.RecordOutsideOwnSeries)).toBe(placement);
+  expect(rows.some((r) => r.inconsistency.kind === INCONSISTENCY.MissingVertexReference)).toBe(true);
+  expect(rows.some((r) => r.inconsistency.detail === 'duplicate-id')).toBe(true);
+  if (placement) {
+    const first = rows[0]!;
+    const mid = applyRepairWithReport(raw, first.inconsistency, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL).project;
+    expect(mid).not.toBe(raw);
+    expect(checkConsistency(mid, CAL).inconsistencies.some((i) => i.detail === 'duplicate-id' && i.featureIds.includes(fid('a')))).toBe(true);
+  }
+  const result = applyChosenRepairs(raw, rows, defaultRepairChoices(rows), CAL);
+  if (result.outcome === REPAIR_OUTCOME.Incomplete) throw new Error('修復の選択なし');
+  expect(parentAt(result.project, 'a', 175)).toBe('Q');
+  expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
 });

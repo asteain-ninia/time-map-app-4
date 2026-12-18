@@ -424,9 +424,8 @@ function isDuplicateFeature(inc: Inconsistency): boolean {
  * 飛ばす（例: 揃えると同じ下位領域が 2 か所に居なくなるので、「同じ地物が複数あります。」の行の「最上位に変更」は
  * 当てない。当てると州が全部の年で国から外れる）。検査は報告の順で、置き場の行は年ごとの行（階層の重複など）より
  * 前、孤立した歴史の行より後に並ぶ（`checkConsistency`）。孤立した歴史の行で選んだ直し方は、揃える前に当たる。
- * 孤立した歴史の取り込み・除外や、重複した歴史の除外だけで地物 id の重複が解けることもある（B58）。
- * 置き場で全体を見直していなければ、これらの修復で記録が変わった後、最初の重複行の前にだけ階層を検査する。
- * その結果は残りの重複行で使い回し、他の修復の選択には触れない。飛ばした行は「そのまま残す」にも数えない。
+ * 歴史を変える修復で地物 id の重複が解けることもある。重複の行を当てる前にだけ、最新の歴史に対する
+ * 階層の検査を用意する。置き場の検査も、同じ歴史に対して行ったものなら使い回す。他の種類の行の扱いは変えない。
  *
  * **全体の整合検査は最後に 1 回だけ回す**（置き場の行で揃えたときだけ、上の 1 回が加わる）（増分 7 の手直し 2 回目 /
  * バグ狩り 2-2）。以前は 1 行ごとに
@@ -463,19 +462,26 @@ export function applyChosenRepairs(
   const kept: Inconsistency[] = [...previouslyKept];
   /** 置き場の行で揃えた後の検査（揃えていなければ null。仮決定 21）。 */
   let afterPlacement: ConsistencyReport | null = null;
-  let needsDuplicateCheck = false;
-  let duplicatesAfterHistoryChange: readonly Inconsistency[] | null = null;
+  let duplicateCheck: {
+    readonly histories: DomainProject['histories'];
+    readonly inconsistencies: readonly Inconsistency[];
+  } = { histories: project.histories, inconsistencies: [] };
   for (const row of rows) {
     const optionId = choices.get(row.index);
     // allChoicesMade guarantees presence; the guard keeps the type total.
     if (optionId === undefined) return { outcome: REPAIR_OUTCOME.Incomplete };
-    if (afterPlacement !== null && !stillDetected(row.inconsistency, afterPlacement.inconsistencies)) continue;
-    if (afterPlacement === null && isDuplicateFeature(row.inconsistency)) {
-      if (needsDuplicateCheck) {
-        duplicatesAfterHistoryChange = checkHierarchyOverTime(current.histories, calendar).filter(isDuplicateFeature);
-        needsDuplicateCheck = false;
+    if (isDuplicateFeature(row.inconsistency)) {
+      if (current.histories !== project.histories) {
+        if (duplicateCheck.histories !== current.histories) {
+          duplicateCheck = {
+            histories: current.histories,
+            inconsistencies: checkHierarchyOverTime(current.histories, calendar).filter(isDuplicateFeature),
+          };
+        }
+        if (!stillDetected(row.inconsistency, duplicateCheck.inconsistencies)) continue;
       }
-      if (duplicatesAfterHistoryChange !== null && !stillDetected(row.inconsistency, duplicatesAfterHistoryChange)) continue;
+    } else if (afterPlacement !== null && !stillDetected(row.inconsistency, afterPlacement.inconsistencies)) {
+      continue;
     }
     if (KEEP_REPAIR_OPTIONS.has(optionId)) kept.push(row.inconsistency);
     const applied = applyRepairWithReport(current, row.inconsistency, optionId, calendar);
@@ -484,12 +490,7 @@ export function applyChosenRepairs(
     discardedRecords += applied.discardedRecords;
     if (changed && optionId === REPAIR_OPTION.MoveRecordsToOwnSeries) {
       afterPlacement = checkConsistency(current, calendar);
-    } else if (changed && (
-      optionId === REPAIR_OPTION.MaterializeOrphanHistory ||
-      optionId === REPAIR_OPTION.DropOrphanHistory ||
-      optionId === REPAIR_OPTION.DropDuplicateOwnerHistories
-    )) {
-      needsDuplicateCheck = true;
+      duplicateCheck = { histories: current.histories, inconsistencies: afterPlacement.inconsistencies };
     }
   }
   const checked: ConsistencyReport = checkConsistency(current, calendar);
