@@ -333,6 +333,7 @@ import {
 // (fr96 本結線) the PURE right-click composition/dispatch (U36) + the live lookups
 // they read (単一真実源: the SAME resolveDisplayFor owners / shared-vertex derivation
 // the hit-test & renderer use, 教訓 5.29).
+import { endHereAtRunStart } from './property/interval-edit';
 import { composeMenuFor } from './map/context-menu-adapter';
 import {
   sharedLookupFromSet,
@@ -2564,12 +2565,15 @@ export function App(): JSX.Element {
         // ドメインを引く。既に錨がある年では出したまま灰色にして理由を見せる
         // （「押せる項目を押したら拒否される」をなくす、出す=起きる, 教訓 5.6）。
         hasAnchorAt: (fid) => anchorExistsAt(fid, toYearPoint(s.currentTime)),
+        endHereAtRunStart: (fid) => endHereAtRunStart(
+          s.domain.histories.find((h) => h.featureId === fid)?.series, s.currentTime, calendar,
+        ),
         // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**を模型が
         // 運ぶので、「選んだ n 件をまとめて…」は出したときと同じ相手に発火する。
         markedFeatureIds: s.ledger.marked,
       });
     },
-    [store, anchorExistsAt],
+    [store, anchorExistsAt, calendar],
   );
 
   // fr96 onSelectItem — delegate to the launch seam (context-menu-launch.ts): the

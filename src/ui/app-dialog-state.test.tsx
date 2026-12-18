@@ -436,8 +436,41 @@ describe('道具が描きかけを持っているときの、地図の右クリ�
   });
 });
 
+describe('B233: 存続期間の初日は終了を選べない', () => {
+  it.each([
+    ['panel', true], ['map', true], ['panel', false], ['map', false],
+  ] as const)('%s: 初日は無効、翌日から有効 (%s)', async (route, disabled) => {
+    const fixture = quietWorld();
+    const first = timePointYearMonthDay(1170, 6, 1);
+    const next = timePointYearMonthDay(1170, 6, 2);
+    const app = await mount({
+      ...fixture,
+      histories: fixture.histories.map((h) => h.featureId !== fid('c') ? h : ({
+        ...h, series: { entries: h.series.entries.map((entry) => ({ ...entry, start: first })) },
+      })),
+    });
+    await startEditing(app, 1170);
+    const day = disabled ? first : next;
+    act(() => app.store.getState().setCurrentTime(day, TIME_CHANGE_SOURCE.NumericJump));
+    act(() => app.store.getState().setActiveFeature(fid(route === 'panel' ? 'c' : 'a')));
+    await app.flush();
+    if (route === 'panel') {
+      const button = screen.getByTestId<HTMLButtonElement>('end-here');
+      expect(button.disabled).toBe(disabled);
+    } else {
+      await app.click('tool-edit.knife');
+      await app.rightClick('knife-input-layer', 65, 5);
+      const item = screen.getAllByTestId<HTMLButtonElement>('context-menu-item').find(
+        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+      );
+      expect(item).toBeDefined();
+      expect(item!.disabled || item!.getAttribute('aria-disabled') === 'true').toBe(disabled);
+    }
+  });
+});
+
 describe('B233: 終了の操作は表示中の日付を保つ', () => {
-  it.each(['panel', 'map', 'confirm', 'year'] as const)('%s', async (route) => {
+  it.each(['panel', 'map', 'confirm', 'year', 'draft'] as const)('%s', async (route) => {
     const fixture = quietWorld();
     const target = route === 'confirm' ? 'p' : 'c';
     const name = route === 'confirm' ? 'ピー' : 'シー';
@@ -466,9 +499,14 @@ describe('B233: 終了の操作は表示中の日付を保つ', () => {
     } else {
       act(() => app.store.getState().setActiveFeature(fid(target)));
       await app.flush();
+      if (route === 'draft') await draftName(app);
       fireEvent.click(screen.getByRole('button', { name: PROPERTY_STRINGS.endHereLabel(label) }));
     }
     await app.flush();
+    if (route === 'draft') {
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      await app.click('draft-discard-drop');
+    }
     if (route === 'confirm') {
       expect(app.text('end-here-impact')).toContain(label);
       await app.click('end-here-impact-confirm');

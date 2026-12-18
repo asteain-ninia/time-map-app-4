@@ -48,6 +48,7 @@
 //
 // The panel holds NO map-draw state in React (技術方針 2.3); it reads the store.
 
+import { endHereAtRunStart } from './interval-edit';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
@@ -951,10 +952,11 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     const endStateText = upcomingEndText(existence);
     return {
       onEndHere: () => onEndHere(id),
+      endHereDisabled: endHereAtRunStart(ownSeries, currentTime, calendar),
       endHereLabel: PROPERTY_STRINGS.endHereLabel(formatTimePoint(currentTime)),
       ...(endStateText === null ? {} : { endStateText }),
     };
-  }, [targetFeatureId, onEndHere, currentTime, existence]);
+  }, [targetFeatureId, onEndHere, currentTime, existence, ownSeries, calendar]);
 
   /** 影響の一覧を押した瞬間に解く（全錨の走査なので、開いている間は再計算しない）。 */
   const resolveDeleteImpactPort = props.resolveDeleteImpact;

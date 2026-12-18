@@ -28,6 +28,7 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
   bulkKindLabel: 'まとめて種別を付ける',
   endHere: 'この年に終わったことにする',
 
+  disabledEndHereAtRunStart: '存続期間の開始より後の時点で終わらせられます。',
   disabledMergeNeedsMoreTargets:
     '結合には2つ以上の対象が必要です。結合する相手を追加してください。',
   disabledEmphasisFromOtherAxis:
