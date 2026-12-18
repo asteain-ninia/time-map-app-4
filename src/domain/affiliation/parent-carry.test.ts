@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+
+import { createAnchorEntry } from '../anchor-series';
+import { aggregate, anchorOf, fid } from '../deletion/fixtures';
+import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
+import type { FeatureId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
+import { getCalendar } from '../time/calendar';
+import { compare } from '../time/normalized';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
+import { insideAny } from './interval-edit';
+import { firstTimeUnder, recordStarts } from './parent-carry';
+
+const calendar = getCalendar('gregorian');
+
+/** 以前と同じ、時点ごとに正規化をやり直す比較。判定対象と最初の結果を照らし合わせる。 */
+function referenceStarts(histories: readonly FeatureHistory[]): readonly TimePoint[] {
+  const sorted = histories.flatMap((h) => h.series.entries.map((e) => e.start))
+    .sort((a, b) => compare(a, b, calendar));
+  return sorted.filter((t, i) => i === 0 || compare(sorted[i - 1]!, t, calendar) !== 0);
+}
+
+function referenceFirst(
+  index: ExistenceIndex, featureId: FeatureId, ancestorId: FeatureId,
+  from: TimePoint, until: TimePoint | null, starts: readonly TimePoint[],
+): TimePoint | null {
+  const times = [from, ...starts.filter(
+    (t) => compare(t, from, calendar) > 0 && (until === null || compare(t, until, calendar) < 0),
+  )];
+  return times.find((time) => {
+    const parentOf = (id: FeatureId): FeatureId | undefined =>
+      index.spansOf.get(id)?.find(({ interval }) => insideAny(time, [interval], index.calendar))?.parentId;
+    const seen = new Set<FeatureId>([featureId]);
+    for (let parent = parentOf(featureId); parent !== undefined && !seen.has(parent); parent = parentOf(parent)) {
+      if (parent === ancestorId) return true;
+      seen.add(parent);
+    }
+    return false;
+  }) ?? null;
+}
+
+function history(id: string, records: readonly { start: TimePoint; end: TimePoint | null; parent?: string }[]): FeatureHistory {
+  return {
+    featureId: fid(id),
+    series: { entries: records.map(({ start, end, parent }, i) =>
+      createAnchorEntry(anchorOf(`${id}-${String(i)}`, [aggregate(id, [], parent)], []), start, end)) },
+  };
+}
+
+describe('B247: 所属先の最初の時点を探す判定', () => {
+  it('後の月日に初めて入る。区間の終わりは含まず、結果は元の精度・時点を保つ', () => {
+    const begin = timePointYear(-1);
+    const reached = timePointYearMonthDay(0, 2, 29);
+    const back = timePointYearMonth(0, 4);
+    const resumes = timePointYearMonthDay(0, 6, 2);
+    const histories = [
+      history('A', [{ start: begin, end: null }]),
+      history('G', [
+        { start: begin, end: null }, { start: reached, end: back, parent: 'A' },
+        { start: resumes, end: null, parent: 'A' },
+      ]),
+      history('D', [{ start: begin, end: null, parent: 'G' }]),
+    ];
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), begin, null, calendar)).toBe(reached);
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), begin, reached, calendar)).toBeNull();
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), back, resumes, calendar)).toBeNull();
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), back, null, calendar)).toBe(resumes);
+    const during = timePointYearMonth(0, 3);
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), during, back, calendar)).toBe(during);
+  });
+
+  it('同じ日に正規化される年・月・日は最初の記録の時点を残す', () => {
+    const day = timePointYearMonthDay(0, 1, 1);
+    const year = timePointYear(0);
+    const month = timePointYearMonth(0, 1);
+    const negative = timePointYearMonthDay(-1, 12, 31);
+    const histories = [
+      history('early-tie', [{ start: day, end: null }]),
+      history('D', [{ start: negative, end: null, parent: 'G' }]),
+      history('A', [{ start: negative, end: null }]),
+      history('G', [{ start: year, end: null, parent: 'A' }]),
+      history('late-tie', [{ start: month, end: null }]),
+    ];
+    const starts = recordStarts(histories, calendar);
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).toBe(negative);
+    expect(starts[1]).toBe(day);
+    expect(firstTimeUnder(histories, fid('D'), fid('A'), negative, null, calendar)).toBe(day);
+  });
+
+  it('入り直す系列・途切れ・既存の輪・重複系列を含め、以前の比較と同じ時点を返す', () => {
+    const fixtures = [
+      timePointYear(-2), timePointYearMonth(-1, 2), timePointYearMonthDay(-1, 2, 10),
+      timePointYear(0), timePointYearMonth(0, 2), timePointYearMonthDay(0, 2, 29),
+      timePointYearMonthDay(0, 4, 10), timePointYear(1), timePointYearMonthDay(1, 12, 31),
+    ];
+    const ids = ['A', 'D', 'G', 'J', 'N'];
+    const idAt = (i: number): FeatureId => fid(ids[i]!);
+    let seed = 247004;
+    const draw = (n: number): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed % n;
+    };
+    for (let fixture = 0; fixture < 80; fixture += 1) {
+      const histories = ids.map((id) =>
+        history(id, fixtures.flatMap((t, i) => {
+          if (draw(3) === 0) return [];
+          const parent = ids[draw(ids.length + 1)];
+          return [{ start: t, end: draw(3) === 0 ? (fixtures[i + 1] ?? null) : null,
+            ...(parent === undefined || parent === id ? {} : { parent }) }];
+        })),
+      );
+      if (fixture % 7 === 0) histories.push(history('D', [{ start: fixtures[0]!, end: null, parent: 'A' }]));
+      const index = existenceIndexOf(histories, calendar);
+      const expectedStarts = referenceStarts(histories);
+      const starts = recordStarts(histories, calendar);
+      expect(starts).toEqual(expectedStarts);
+      starts.forEach((entry, i) => expect(entry).toBe(expectedStarts[i]));
+      for (let i = 0; i < 16; i += 1) {
+        const feature = idAt(draw(ids.length));
+        const ancestor = idAt(draw(ids.length));
+        const from = fixtures[draw(fixtures.length)]!;
+        const until = fixtures[draw(fixtures.length + 1)] ?? null;
+        const ordered = i % 6 === 0 ? [...starts].reverse() : starts;
+        expect(firstTimeUnder(histories, feature, ancestor, from, until, calendar, ordered, index))
+          .toBe(referenceFirst(index, feature, ancestor, from, until, ordered));
+      }
+    }
+  });
+});
