@@ -808,6 +808,14 @@ function directDomainIntervalsIn(
   return mergeIntervals(out, calendar);
 }
 
+/** 呼び手が選んだ区間を切り、持ち主が残らない系列は落とす。 */
+export function cutOwnedSeries(
+  series: AnchorSeries, id: FeatureId, cuts: readonly TimeInterval[], calendar: Calendar,
+): AnchorSeries | undefined {
+  const cut = cutSeries(series, id, cuts, calendar);
+  return seriesCarriesOwner(cut, id) ? cut : undefined;
+}
+
 /**
  * 直轄領 `id`（自分の系列を持つ）の、`parentId` の直轄領として居る記録を、`intervals` の中だけ切る（その区間だけ
  * 直轄領を無くす。区間の外と、別の上位領域の下・最上位に居た記録は触らない）。持ち主の載る錨が残らなければ
@@ -827,8 +835,8 @@ export function cutDirectDomainWithin(
   const i = histories.findIndex((h) => h.featureId === id);
   const h = i >= 0 ? histories[i] : undefined;
   if (h === undefined) return histories;
-  const cut = cutSeries(h.series, id, cuts, calendar);
-  return !seriesCarriesOwner(cut, id)
+  const cut = cutOwnedSeries(h.series, id, cuts, calendar);
+  return cut === undefined
     ? histories.filter((_, k) => k !== i)
     : histories.map((x, k) => (k === i ? { featureId: id, series: cut } : x));
 }
@@ -1228,15 +1236,15 @@ function coreEdit(
   // **編集した集約地物自身の下位領域の一覧も、効く一覧が入れ替わった年では実際の所属に揃える**（B255。所有者の答え
   // B39「確定でその場で整え、開き直しの修復を聞かない」）。錨を消す・開始年を後ろへ動かすと、別の年に書かれた錨が
   // その年を覆い、その一覧（書かれた年の写し）が、その年の実際の所属と食い違う（州がその間に別の上位領域へ移って
-  // いた・入ってきていた）。揃えるのは入れ替わった区間の中だけで、区間の外は書かれた並びのまま
+  // いた・入ってきていた）。揃えるのは入れ替わった区間と新しく居る区間だけで、区間の外は書かれた並びのまま
   // （{@link ownListReplacedIntervals}）。上の「延ばした期間」で自分を全部の年で揃えたときは済んでいる。
   if (!parents.has(featureId)) {
     // 再び載る区間（B355）は、前が集約地物として居ない年なので `ownListReplacedIntervals` には入らない。同じ揃え方で足す。
-    const gainedAsAggregate = gained.length === 0 ? [] : run.series.entries.flatMap((entry, i) =>
-      entry.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate)
-        ? [{ start: entry.start, end: effectiveEnd(run.series.entries, i, calendar) }] : []);
+    const gainedAsAggregate = gained.length === 0 ? [] : aggregateIntervalsOf(run.series, featureId, calendar);
+    // B74 と同じく、直轄領だけが居る期間も子のいる期間として扱う。
     const gainedWithChildren = gainedAsAggregate.length === 0 ? [] : intersectIntervals(
-      intersectIntervals(gained, gainedAsAggregate, calendar), ownChildIntervals(base, featureId, calendar), calendar,
+      intersectIntervals(gained, gainedAsAggregate, calendar),
+      childPresenceSplit(existenceIndexOf(base, calendar), featureId).withChildren, calendar,
     );
     const replaced = mergeIntervals(
       [

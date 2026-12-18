@@ -1328,3 +1328,23 @@ it.each([false, true])('B388: 土地を返すとき持ち主のいなくなっ�
   expect(result.histories.some((item) => item.featureId === fid('D'))).toBe(false);
   expect(reportOf(result.histories).inconsistencies).toEqual([]);
 });
+
+it('B388 review: gained aggregate interval retains only the direct domain', () => {
+  const d = leafTile('D', 0, 0, 20, 10, 'B');
+  const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
+  if (d.feature.kind !== 'leaf') throw new Error('leaf');
+  const dd = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape,
+    { parentId: fid('B'), directDomain: true });
+  const ag = aggregate('B', ['A', 'D']);
+  const h = [
+    { featureId: fid('B'), series: { entries: [entryOf('B', 1000, [ag], []), entryOf('B', 1500, [ag], [], 1800)] } },
+    { featureId: fid('A'), series: { entries: [entryOf('A', 1000, [a.feature], a.vertices, 1800)] } },
+    { featureId: fid('D'), series: { entries: [entryOf('D', 1000, [dd], d.vertices)] } },
+  ];
+  expect(reportOf(h).inconsistencies).toEqual([]);
+  const anchor = anchorStartingAt(h, 'B', 1000);
+  const result = editFeatureInterval(h, fid('B'), (s) => changeStart(s, anchor, y(1800), calendar), calendar);
+  if (!result.ok) throw new Error(JSON.stringify(result.reason));
+  expect(childIdsAt(result.histories, 'B', 1800)).toEqual(['D']);
+  expect(reportOf(result.histories).inconsistencies).toEqual([]);
+});
