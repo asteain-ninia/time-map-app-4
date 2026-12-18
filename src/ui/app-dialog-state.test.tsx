@@ -21,7 +21,8 @@ import { COMMAND_ID } from './shell/commands';
 import { APP_STRINGS, MENU_ITEM_LABELS } from './shell/strings';
 import { TOOL_ID } from './shell/tools';
 import { EDIT_MODE } from './state/session';
-import type { SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { timePointYearMonthDay } from '../domain/time/time-point';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -432,6 +433,51 @@ describe('道具が描きかけを持っているときの、地図の右クリ�
     const here = featuresAt(domain, currentTime).map((f) => f.id);
     expect(here).toContain(fid('b'));
     expect(here).not.toContain(fid('c'));
+  });
+});
+
+describe('B233: 終了の操作は表示中の日付を保つ', () => {
+  it.each(['panel', 'map', 'confirm', 'year'] as const)('%s', async (route) => {
+    const fixture = quietWorld();
+    const target = route === 'confirm' ? 'p' : 'c';
+    const name = route === 'confirm' ? 'ピー' : 'シー';
+    const yearOnly = route === 'year';
+    const dated = new Set(route === 'confirm' ? ['p', 'e', 'f'] : ['c']);
+    const app = await mount(yearOnly ? fixture : {
+      ...fixture,
+      histories: fixture.histories.map((h) => !dated.has(h.featureId) ? h : ({
+        ...h,
+        series: { entries: h.series.entries.map((entry) => ({...entry, start: timePointYearMonthDay(1170, 6, 1)})) },
+      })),
+    });
+    await startEditing(app, 1170);
+    const when = yearOnly ? app.store.getState().currentTime : timePointYearMonthDay(1170, 7, 1);
+    if (yearOnly) expect(when).toEqual({ granularity: 'year', year: 1170 });
+    const label = yearOnly ? '1170年' : '1170年7月1日';
+    act(() => app.store.getState().setCurrentTime(when, TIME_CHANGE_SOURCE.NumericJump));
+    if (route === 'map') {
+      act(() => app.store.getState().setActiveFeature(fid('a')));
+      await app.flush();
+      await app.click('tool-edit.knife');
+      await app.rightClick('knife-input-layer', 65, 5);
+      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere);
+      expect(item).toBeDefined();
+      act(() => fireEvent.click(item!));
+    } else {
+      act(() => app.store.getState().setActiveFeature(fid(target)));
+      await app.flush();
+      fireEvent.click(screen.getByRole('button', { name: PROPERTY_STRINGS.endHereLabel(label) }));
+    }
+    await app.flush();
+    if (route === 'confirm') {
+      expect(app.text('end-here-impact')).toContain(label);
+      await app.click('end-here-impact-confirm');
+    }
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDone(name, label));
+    const { domain } = app.store.getState();
+    expect(domain.histories.find((h) => h.featureId === fid(target))?.series.entries[0]?.end).toEqual(when);
+    expect(featureByIdAt(domain, when, fid(target))).toBeUndefined();
+    if (!yearOnly) expect(featureByIdAt(domain, timePointYearMonthDay(1170, 6, 30), fid(target))).toBeDefined();
   });
 });
 
