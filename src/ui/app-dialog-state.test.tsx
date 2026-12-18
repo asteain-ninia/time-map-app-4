@@ -867,3 +867,43 @@ describe('B58: 解けた時点の除外を後の重複へ当てない', () => {
   });
 
 });
+
+describe('B58: 時点を作った錨を除外しても、その時点で残る重複を見落とさない', () => {
+  it.each(['missing-vertex', 'second-choice'] as const)('%s: 150年の生きている除外を全部適用する', async (scenario) => {
+    const a = leafTile('a', 0, 0, 8, 8);
+    const b = leafTile('b', 10, 0, 8, 8);
+    const d = leafTile('d', 20, 0, 8, 8);
+    const spared = leafTile('spared', 30, 0, 8, 8);
+    const A = withName(a.feature, 'アルファ');
+    const D = withName(d.feature, 'デルタ');
+    const raw: DomainProject = {...buildEmptyProject(), histories:[
+      history('a', [
+        {year:100, features:[A,A], vertices:a.vertices},
+        ...(scenario === 'second-choice' ? [{year:150, features:[A,A], vertices:a.vertices}] : []),
+      ]),
+      ...(scenario === 'second-choice'
+        ? [history('d', [{year:130, features:[D,D], vertices:d.vertices}])]
+        : [history('b', [{year:150, features:[b.feature], vertices:b.vertices.slice(1)}])]),
+      history('spared', [{year:0, features:[spared.feature], vertices:spared.vertices}]),
+    ]};
+    const app = await mount(raw);
+    expect(app.has('repair-dialog')).toBe(true);
+    const choose = (name: string): void => {
+      const options = screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropTopologyFeature}$`));
+      const at150 = options.find((option) => {
+        const title = option.closest('li')?.textContent;
+        return title?.includes(name) && title.includes('150年');
+      });
+      expect(at150).toBeDefined();
+      act(() => { fireEvent.click(at150!); });
+    };
+    choose('アルファ');
+    if (scenario === 'second-choice') choose('デルタ');
+    await app.flush();
+    await app.click('repair-apply');
+    expect(app.has('repair-dialog')).toBe(false);
+    const loaded = app.store.getState().domain;
+    expect(loaded.histories.map((h) => h.featureId)).toEqual([fid('spared')]);
+    expect(checkConsistency(loaded, CAL).ok).toBe(true);
+  });
+});

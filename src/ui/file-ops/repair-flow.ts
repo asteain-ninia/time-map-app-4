@@ -22,9 +22,10 @@
 // 末項「確定までドメイン現状態を破壊しない」).
 
 import { HIERARCHY_VIOLATION } from '../../domain/hierarchy/validate';
-import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
+import { checkHierarchyOverTime, distinctAnchorTimes } from '../../domain/persistence/consistency';
 import type { Calendar } from '../../domain/time/calendar';
-import { normalize } from '../../domain/time/normalized';
+import { normalize, type Normalized } from '../../domain/time/normalized';
+import type { TimePoint } from '../../domain/time/time-point';
 import { idToString, type FeatureId } from '../../domain/ids';
 import { repairTargetLabel, type RepairNamer } from './repair-names';
 import {
@@ -477,6 +478,13 @@ export function applyChosenRepairs(
     readonly histories: DomainProject['histories'];
     readonly keys: ReadonlySet<string>;
   } = { histories: project.histories, keys: new Set() };
+  // 時点は今の錨からではなく、利用者が選んだ元の行から取る。無変更の修復では組み立てない。
+  let originalTimes: ReadonlyMap<Normalized, TimePoint> | undefined;
+  const sampleTimes = (): ReadonlyMap<Normalized, TimePoint> =>
+    originalTimes ??= new Map(rows.flatMap(({ inconsistency }) => {
+      if (!isDuplicateFeature(inconsistency) || inconsistency.atTime === undefined) return [];
+      return [[normalize(inconsistency.atTime, calendar), inconsistency.atTime] as const];
+    }));
   for (const row of rows) {
     const optionId = choices.get(row.index);
     // allChoicesMade guarantees presence; the guard keeps the type total.
@@ -486,7 +494,7 @@ export function applyChosenRepairs(
         if (duplicateCheck.histories !== current.histories) {
           duplicateCheck = {
             histories: current.histories,
-            keys: duplicateKeys(checkHierarchyOverTime(current.histories, calendar), calendar),
+            keys: duplicateKeys(checkHierarchyOverTime(current.histories, calendar, [...sampleTimes().values()]), calendar),
           };
         }
         if (row.inconsistency.featureIds.length !== 0 && !duplicateCheck.keys.has(duplicateAtKey(row.inconsistency, calendar))) {
@@ -503,7 +511,17 @@ export function applyChosenRepairs(
     discardedRecords += applied.discardedRecords;
     if (changed && optionId === REPAIR_OPTION.MoveRecordsToOwnSeries) {
       afterPlacement = checkConsistency(current, calendar);
-      duplicateCheck = { histories: current.histories, keys: duplicateKeys(afterPlacement.inconsistencies, calendar) };
+      const selectedTimes = sampleTimes();
+      const missing = selectedTimes.size === 0 ? [] : (() => {
+        const boundaries = new Set(distinctAnchorTimes(current.histories, calendar).map((t) => normalize(t, calendar)));
+        return [...selectedTimes].flatMap(([day, t]) => boundaries.has(day) ? [] : [t]);
+      })();
+      // 置き場を直した全体検査に含まれていない時点だけを、同じ階層検査で補う。
+      const supplemental = missing.length === 0 ? [] : checkHierarchyOverTime(current.histories, calendar, missing);
+      duplicateCheck = {
+        histories: current.histories,
+        keys: duplicateKeys([...afterPlacement.inconsistencies, ...supplemental], calendar),
+      };
     }
   }
   const checked: ConsistencyReport = checkConsistency(current, calendar);
