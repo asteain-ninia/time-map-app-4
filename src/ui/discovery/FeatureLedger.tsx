@@ -73,6 +73,7 @@ import {
   foldForFilter,
   ledgerWindow,
   revealSelectedRow,
+  scrollTopForRow,
   type LedgerRow,
 } from './ledger';
 import { LEDGER_COMMAND, type LedgerCommandStore } from './ledger-commands';
@@ -530,6 +531,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
+  const filterIme = useImeComposition();
 
   // Ctrl+F（メニューの「地物を検索」）の行き先（E-6）。
   useEffect(() => {
@@ -796,6 +798,63 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     setNotice(null);
     setEditing(null);
   }, [projectLoadNonce]);
+
+  // B170: 通史の矢印は **焦点だけ** を動かす。年と選択を変えるのは既存のボタン操作だけ。
+  const [historyFocusAttempt, setHistoryFocusAttempt] = useState(0);
+  const pendingHistoryFocus = useRef<{
+    readonly rows: typeof historyRows.rows;
+    readonly index: number;
+    readonly origin: HTMLElement;
+    readonly loadNonce: number;
+  } | null>(null);
+
+  const historyButtonAt = useCallback((index: number): HTMLButtonElement | null =>
+    scrollerRef.current?.querySelector<HTMLButtonElement>(`button[data-history-row-index="${String(index)}"]`) ?? null, []);
+
+  useLayoutEffect(() => {
+    const pending = pendingHistoryFocus.current;
+    if (pending === null) return;
+    pendingHistoryFocus.current = null;
+    if (!isHistory || pending.rows !== historyRows.rows || pending.loadNonce !== projectLoadNonce) return;
+    const focused = document.activeElement;
+    if (focused !== pending.origin && !(focused === document.body && !pending.origin.isConnected)) return;
+    historyButtonAt(pending.index)?.focus({ preventScroll: true });
+  }, [historyFocusAttempt, isHistory, historyRows.rows, projectLoadNonce, historyButtonAt]);
+
+  const focusHistoryRow = (index: number, origin: HTMLElement): void => {
+    const scroller = scrollerRef.current;
+    if (scroller === null) return;
+    const button = historyButtonAt(index);
+    // 仮想窓の外なら先にスクロールして行を描かせる。高さがまだ無い間も窓の起点は移せる。
+    const next = viewportHeight === 0 && button === null
+      ? index * LEDGER_ROW_HEIGHT
+      : scrollTopForRow(index, scroller.scrollTop, viewportHeight);
+    pendingHistoryFocus.current = button === null
+      ? { rows: historyRows.rows, index, origin, loadNonce: projectLoadNonce }
+      : null;
+    // スクロールが制限されてもこの操作の描画で一回だけ試す。後から手でスクロールした時まで持ち越さない。
+    if (button === null) setHistoryFocusAttempt((attempt) => attempt + 1);
+    if (next !== scroller.scrollTop) {
+      scroller.scrollTop = next;
+      setScrollTop(scroller.scrollTop);
+    }
+    button?.focus({ preventScroll: true });
+  };
+
+  const historyArrow = (event: React.KeyboardEvent<HTMLElement>, originIndex: number): void => {
+    if (!isHistory || event.defaultPrevented || filterIme.isComposing(event) ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (step === 0 || (originIndex === -1 && step === -1)) return;
+
+    let index = originIndex + step;
+    while (index >= 0 && index < historyRows.rows.length && historyRows.rows[index]?.hidden) index += step;
+    if (originIndex === -1 && index === historyRows.rows.length) return; // 結果がなければ入力欄のまま。
+    event.preventDefault();
+    event.stopPropagation();
+    if (index >= 0 && index < historyRows.rows.length) focusHistoryRow(index, event.currentTarget);
+    else if (index < 0) filterInputRef.current?.focus();
+  };
 
   // --- 選ぶ -------------------------------------------------------------------
   const selectFeature = useCallback(
@@ -1380,6 +1439,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           aria-label={LEDGER_STRINGS.filterAria}
           placeholder={LEDGER_STRINGS.filterPlaceholder}
           value={ledger.query}
+          {...filterIme.handlers}
+          onKeyDown={(e) => historyArrow(e, -1)}
           onChange={(e) => store.getState().setLedgerQuery(e.target.value)}
         />
         <span className="ledger__count" data-testid="unified-list-count">
@@ -1540,7 +1601,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             style={{ transform: `translateY(${String(win.offsetY)}px)` }}
           >
             {isHistory
-              ? historyRows.rows.slice(win.startIndex, win.endIndex).map((row) => (
+              ? historyRows.rows.slice(win.startIndex, win.endIndex).map((row, i) => (
                   <div
                     key={row.key}
                     className="ledger__row"
@@ -1550,6 +1611,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       type="button"
                       className="ledger__name"
                       data-testid={`event-list-item-${row.anchorId}`}
+                      data-history-row-index={win.startIndex + i}
+                      onKeyDown={(e) => historyArrow(e, win.startIndex + i)}
                       disabled={row.hidden}
                       {...(row.hidden
                         ? { title: LEDGER_STRINGS.historyRowHiddenTitle }
