@@ -31,8 +31,10 @@ import {
 } from '../geo/index';
 import { countLongEdgesInMultiPolygon, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
+  cutWithBoundary,
   difference,
   EMPTY_MULTI_POLYGON,
+  insertBoundaryVertices,
   intersection,
   isOk,
   multiPolygonFromRing,
@@ -1213,8 +1215,9 @@ export function checkSplittable(
       cutsBeyondLine = continuations.some(([from, to]) => segmentMeetsFace(from, to, targetMp));
     }
 
-    const inside = intersection(targetMp, clip);
-    const outside = difference(targetMp, clip);
+    const [inside, outside] = line.kind === KNIFE_LINE_KIND.Closed
+      ? cutWithBoundary(targetMp, clip)
+      : [intersection(targetMp, clip), difference(targetMp, clip)];
     if (!isOk(inside) || !isOk(outside)) {
       return rejection(SPLIT_REJECT.InvalidShape);
     }
@@ -1237,8 +1240,8 @@ export function checkSplittable(
   // 集合演算が消した一直線上の途中の頂点を、元の面と線の点から全部の片へ挿し直す（合体（結合）・穴あけと
   // 同じ 1 本）。長い辺の有無によらず戻すので、下見の片も確定の片と同じ頂点を持つ。切り口の点が、隣と
   // 共有する一直線上の頂点の 1〜2 目盛り横に来ても、その頂点を戻す（戻さないと隣との共有が切れる）。
-  // 南極点の行で世界を一周する面では、消えると長い辺になる（B272）。格子の外の交点を丸めた切り口の点の
-  // せいで辺の上にちょうど乗らない点は、`executeSplit` の `restoreDroppedBoundaryVertices` が戻す。
+  // 南極点の行で世界を一周する面では、消えると長い辺になる（B272）。閉じた刃は上で量子化前の交点と
+  // 元の辺を照合済み。開いた刃の既存の補正は `executeSplit` に残す。
   pieces = restoreDroppedPointsAcross(pieces, [...targetMp.flat(2), ...linePts]);
 
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
@@ -1513,11 +1516,11 @@ export function executeSplit(
   if (target.kind === FEATURE_KIND.Leaf) {
     const resolvedMp = resolveLeafShape(target.shape, store);
     const refLon = resolvedMp === undefined ? 0 : referenceLonForMultiPolygon(resolvedMp);
-    // 片の辺にちょうど乗る元の頂点は `checkSplittable` が戻してある。ここでは、格子の外の交点を丸めた
-    // 切り口の点のせいで辺にちょうどは乗らない元の頂点を戻す（継ぎ目の検証 2-2）。切り口の計算より
+    // 閉じた刃の元頂点は下見と同じ結果を使う。開いた刃は、格子の外の交点を丸めたため辺に
+    // ちょうどは乗らない元頂点をここで戻す（継ぎ目の検証 2-2）。切り口の計算より
     // 前に戻す ―― 戻した点は元の頂点なので切り口には数えない（`computeEdgeCuts` は元の頂点の
     // 座標を除く）。
-    if (resolvedMp !== undefined) {
+    if (resolvedMp !== undefined && line.kind !== KNIFE_LINE_KIND.Closed) {
       pieces = restoreDroppedBoundaryVertices(alignMultiPolygon(resolvedMp, refLon), pieces);
     }
     edgeCuts = computeEdgeCuts(
@@ -1606,34 +1609,22 @@ function restoreDroppedBoundaryVertices(
   const dist2 = (p: WorldCoordinate, q: WorldCoordinate): number =>
     (p.lon - q.lon) * (p.lon - q.lon) + (p.lat - q.lat) * (p.lat - q.lat);
 
-  const restoreOnRing = (ring: GeoRing): GeoRing => {
-    const n = ring.length;
-    const out: WorldCoordinate[] = [];
-    let changed = false;
-    for (let i = 0; i < n; i += 1) {
-      const a = ring[i]!;
-      const b = ring[(i + 1) % n]!;
-      out.push(a);
-      const maxLon = Math.max(a.lon, b.lon) + tol;
-      const minLat = Math.min(a.lat, b.lat) - tol;
-      const maxLat = Math.max(a.lat, b.lat) + tol;
-      const hits: { readonly t: number; readonly p: WorldCoordinate }[] = [];
-      for (let j = firstAtOrAbove(Math.min(a.lon, b.lon) - tol); j < missing.length; j += 1) {
-        const p = missing[j]!;
-        if (p.lon > maxLon) break;
-        if (p.lat < minLat || p.lat > maxLat) continue;
-        const { d2, t } = pointSegmentDistance2(p, a, b);
-        if (t <= 0 || t >= 1 || d2 > tol2) continue;
-        if (dist2(p, a) <= tol2 || dist2(p, b) <= tol2) continue;
-        hits.push({ t, p });
-      }
-      if (hits.length === 0) continue;
-      hits.sort((x, y) => x.t - y.t);
-      for (const h of hits) out.push(h.p);
-      changed = true;
+  const restoreOnRing = (ring: GeoRing): GeoRing => insertBoundaryVertices(ring, (a, b) => {
+    const maxLon = Math.max(a.lon, b.lon) + tol;
+    const minLat = Math.min(a.lat, b.lat) - tol;
+    const maxLat = Math.max(a.lat, b.lat) + tol;
+    const hits: { readonly parameter: number; readonly coordinate: WorldCoordinate }[] = [];
+    for (let j = firstAtOrAbove(Math.min(a.lon, b.lon) - tol); j < missing.length; j += 1) {
+      const p = missing[j]!;
+      if (p.lon > maxLon) break;
+      if (p.lat < minLat || p.lat > maxLat) continue;
+      const { d2, t } = pointSegmentDistance2(p, a, b);
+      if (t <= 0 || t >= 1 || d2 > tol2) continue;
+      if (dist2(p, a) <= tol2 || dist2(p, b) <= tol2) continue;
+      hits.push({ parameter: t, coordinate: p });
     }
-    return changed ? out : ring;
-  };
+    return hits;
+  });
 
   return pieces.map((side) => {
     let changed = false;

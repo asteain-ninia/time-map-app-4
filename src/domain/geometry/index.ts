@@ -55,8 +55,11 @@ export {
   type BooleanOpResult,
   isOk,
   union,
+  cutWithBoundary,
   difference,
   intersection,
   multiPolygonFromRing,
   multiPolygonFromPolygon,
 } from './boolean-ops';
+
+export { insertBoundaryVertices } from './insert-boundary-vertices';
