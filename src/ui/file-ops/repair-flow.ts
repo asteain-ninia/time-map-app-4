@@ -24,6 +24,7 @@
 import { HIERARCHY_VIOLATION } from '../../domain/hierarchy/validate';
 import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
 import type { Calendar } from '../../domain/time/calendar';
+import { normalize } from '../../domain/time/normalized';
 import { idToString, type FeatureId } from '../../domain/ids';
 import { repairTargetLabel, type RepairNamer } from './repair-names';
 import {
@@ -413,6 +414,16 @@ function isDuplicateFeature(inc: Inconsistency): boolean {
   return inc.kind === INCONSISTENCY.TreeTopology && inc.detail === HIERARCHY_VIOLATION.DuplicateId;
 }
 
+/** 重複の選択は、その行の時点でまだ重複しているときだけ当てる。 */
+function duplicateAtKey(inc: Inconsistency, calendar: Calendar): string {
+  const at = inc.atTime === undefined ? null : normalize(inc.atTime, calendar);
+  return JSON.stringify([at, [...inc.featureIds].map(String).sort()]);
+}
+
+function duplicateKeys(inconsistencies: readonly Inconsistency[], calendar: Calendar): ReadonlySet<string> {
+  return new Set(inconsistencies.filter(isDuplicateFeature).map((inc) => duplicateAtKey(inc, calendar)));
+}
+
 /**
  * Apply the user's chosen repairs to a NEW project instance and re-validate via
  * U14 (受け入れ基準 3 / 教訓 5.22). Each chosen option is applied in report order
@@ -464,8 +475,8 @@ export function applyChosenRepairs(
   let afterPlacement: ConsistencyReport | null = null;
   let duplicateCheck: {
     readonly histories: DomainProject['histories'];
-    readonly inconsistencies: readonly Inconsistency[];
-  } = { histories: project.histories, inconsistencies: [] };
+    readonly keys: ReadonlySet<string>;
+  } = { histories: project.histories, keys: new Set() };
   for (const row of rows) {
     const optionId = choices.get(row.index);
     // allChoicesMade guarantees presence; the guard keeps the type total.
@@ -475,10 +486,12 @@ export function applyChosenRepairs(
         if (duplicateCheck.histories !== current.histories) {
           duplicateCheck = {
             histories: current.histories,
-            inconsistencies: checkHierarchyOverTime(current.histories, calendar).filter(isDuplicateFeature),
+            keys: duplicateKeys(checkHierarchyOverTime(current.histories, calendar), calendar),
           };
         }
-        if (!stillDetected(row.inconsistency, duplicateCheck.inconsistencies)) continue;
+        if (row.inconsistency.featureIds.length !== 0 && !duplicateCheck.keys.has(duplicateAtKey(row.inconsistency, calendar))) {
+          continue;
+        }
       }
     } else if (afterPlacement !== null && !stillDetected(row.inconsistency, afterPlacement.inconsistencies)) {
       continue;
@@ -490,7 +503,7 @@ export function applyChosenRepairs(
     discardedRecords += applied.discardedRecords;
     if (changed && optionId === REPAIR_OPTION.MoveRecordsToOwnSeries) {
       afterPlacement = checkConsistency(current, calendar);
-      duplicateCheck = { histories: current.histories, inconsistencies: afterPlacement.inconsistencies };
+      duplicateCheck = { histories: current.histories, keys: duplicateKeys(afterPlacement.inconsistencies, calendar) };
     }
   }
   const checked: ConsistencyReport = checkConsistency(current, calendar);
