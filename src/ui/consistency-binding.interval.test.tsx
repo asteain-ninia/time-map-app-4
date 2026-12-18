@@ -13,6 +13,11 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { parentExisting, parentNone } from '../domain/affiliation/decision';
+import { buildAffiliationProposal } from '../domain/affiliation/proposal';
+import { applyAffiliationProposal, toAffiliationEditProposal } from '../domain/editing/apply-proposal';
+import { createIdGeneratorState } from '../domain/id-generator';
+import { effectiveStateAt } from '../domain/promotion/materialize-over-time';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -24,7 +29,7 @@ import {
   type Feature,
   type LeafFeature,
 } from '../domain/feature';
-import { eachInOwnSeries } from '../domain/deletion/fixtures';
+import { aggregate, eachInOwnSeries, leafTile } from '../domain/deletion/fixtures';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
@@ -679,5 +684,84 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(checkBeforeSave(after, calendar)).toEqual([]);
     expect(loadIssues(reopened(after))).toEqual([]);
     expect(un.result.command.undo(after).state).toBe(mid);
+  });
+});
+
+describe('B388 — 存続期間を確定して、取り消し・やり直し・保存を通す', () => {
+  it('上位領域が再び現れる年の下位領域一覧を、開き直しても保つ', () => {
+    const leaves = Array.from({ length: 6 }, (_, i) =>
+      leafTile(String(i), i * 10, 0, 10, 10, i < 2 ? 'A' : i < 4 ? 'B' : 'C'));
+    const features = [aggregate('A', ['0', '1'], 'U'), aggregate('B', ['2', '3'], 'U'),
+      aggregate('C', ['4', '5']), aggregate('U', ['A', 'B']), ...leaves.map((x) => x.feature)];
+    let root = project(eachInOwnSeries([history('U', [1000, 1600].map((year) => ({
+      year, features, vertices: leaves.flatMap((x) => x.vertices),
+    })))], calendar));
+    for (const [target, parent, year] of [['5', null, 1050], ['4', 'A', 1800], ['1', 'C', 1200]] as const) {
+      const time = timePointYear(year);
+      const state = effectiveStateAt(root, time, calendar);
+      const intent = parent === null ? parentNone : parentExisting(asFeatureId(parent));
+      const built = buildAffiliationProposal(state.features, asFeatureId(target), intent, {
+        idState: createIdGeneratorState(), now: () => 1, vertexStore: state.store,
+      });
+      if (built.status !== 'proposal') throw new Error('所属変更を組み立てられない');
+      root = applyAffiliationProposal(root, toAffiliationEditProposal(built.proposal, time), calendar);
+    }
+    expect(loadIssues(reopened(root))).toEqual([]);
+    const owner = root.histories.find((h) => h.featureId === asFeatureId('C'))!;
+    const original = owner.series.entries.find((e) => e.start.year === 1000)!;
+    const { result } = started(root, buildChangeStartIntent(owner.featureId, original.anchor.id, timePointYear(1650)));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+    const executed = result.command.execute(root).state;
+    expect(executed).toBe(result.state);
+    const undone = result.command.undo(executed).state;
+    expect(projectsEqual(undone, root)).toBe(true);
+    const redone = result.command.redo(undone).state;
+    expect(projectsEqual(redone, executed)).toBe(true);
+    const loaded = reopened(redone);
+    expect(loadIssues(loaded)).toEqual([]);
+    const feature = effectiveStateAt(loaded, timePointYear(1800), calendar).features
+      .find((f) => f.id === owner.featureId);
+    expect(feature).toMatchObject({ kind: 'aggregate', childIds: [asFeatureId('1')] });
+  });
+
+  it.each(['start', 'delete'] as const)('土地を返したあとに持ち主のいない歴史を残さない: %s', (operation) => {
+    const a = leafTile('A', 20, 0, 10, 10, 'B');
+    const d = leafTile('D', 0, 0, 20, 10, 'B', [a]);
+    if (d.feature.kind !== 'leaf') throw new Error('直轄領の見本は末端地物');
+    const dd = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape,
+      { parentId: asFeatureId('B'), directDomain: true });
+    const unchanged = history('X', [{ year: 800, features: [leaf('X', ids4('x'))],
+      vertices: bodies('x', box(50, 60, 20, 30)) }]);
+    const root = project([
+      history('B', [
+        { year: 1000, features: [aggregate('B', ['A', 'D'])], vertices: [] },
+        { year: 1500, features: [aggregate('B', ['A'])], vertices: [] },
+      ]),
+      history('A', [
+        { year: 1000, features: [a.feature], vertices: a.vertices },
+        ...(operation === 'delete' ? [{ year: 1500, features: [a.feature], vertices: a.vertices }] : []),
+      ]),
+      history('D', [
+        { year: 1000, end: 1500, features: [dd], vertices: d.vertices },
+        { year: 1500, features: [], vertices: [] },
+      ]),
+      unchanged,
+    ]);
+    const intent = operation === 'start'
+      ? buildChangeStartIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1500))
+      : buildDeleteAnchorIntent(asFeatureId('A'), anchorOf('A', 1000));
+    expect(loadIssues(reopened(root))).toEqual([]);
+    const { result } = started(root, intent);
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
+    const executed = result.command.execute(root).state;
+    expect(executed).toBe(result.state);
+    expect(executed.histories.find((h) => h.featureId === unchanged.featureId)).toBe(unchanged);
+    const undone = result.command.undo(executed).state;
+    expect(projectsEqual(undone, root)).toBe(true);
+    const redone = result.command.redo(undone).state;
+    expect(projectsEqual(redone, executed)).toBe(true);
+    const loaded = reopened(redone);
+    expect(loadIssues(loaded)).toEqual([]);
+    expect(loaded.histories.some((h) => h.featureId === asFeatureId('D'))).toBe(false);
   });
 });
