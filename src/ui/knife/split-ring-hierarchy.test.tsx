@@ -1,0 +1,152 @@
+import { expect, it } from 'vitest';
+
+import { createHistory, execute, redo, undo, type History } from '../../domain/command';
+import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency';
+import { createCoordinate as c } from '../../domain/coordinate';
+import { applyAddProposal } from '../../domain/editing/apply-proposal';
+import { asRingId } from '../../domain/ids';
+import { COLOR, freshIdPorts, squareLeaf } from '../../domain/knife/fixtures';
+import { createOpenKnifeLine } from '../../domain/knife/knife-line';
+import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { executeSplit } from '../../domain/knife/split-geometry';
+import { checkConsistency, serialize } from '../../domain/persistence';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS } from '../../domain/persistence/fixtures';
+import { validateCandidate } from '../../domain/ring-edit';
+import { RING_VIOLATION } from '../../domain/ring-hierarchy';
+import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
+import { timePointYear } from '../../domain/time/time-point';
+import { createVertexReuseCheck } from '../../domain/vertex-reuse';
+
+import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
+import { featuresAt, verticesAt } from '../live-lookup';
+import { ringHierarchyViolationsIntroduced } from '../ring-hierarchy-gate';
+
+const BEGIN = timePointYear(0);
+const SPLIT = timePointYear(5);
+const WEST = 'west';
+const EAST = 'east';
+const WEST_OUTER = asRingId('west-outer');
+const WEST_HOLE = asRingId('west-hole');
+
+function seed(holeTipLon = 11): DomainRoot {
+  const east = squareLeaf(EAST, [c(10, 0), c(20, 0), c(20, 10), c(15, 10)]);
+  const west = squareLeaf(WEST, [c(0, 0), c(10, 0), c(15, 10), c(0, 10)]);
+  const hole = squareLeaf('hole', [c(holeTipLon, 2), c(9, 2.3), c(9, 1.7)]);
+  const [lo,,,hi] = [...east.store.byId.values()];
+  const [sw,,,nw] = [...west.store.byId.values()];
+  const outer = createTerritoryRing(WEST_OUTER, [sw!.id, lo!.id, hi!.id, nw!.id]);
+  const holeRing = createHoleRing(WEST_HOLE, [...hole.store.byId.keys()], outer.id);
+  const empty: DomainRoot = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP };
+  const withEast = applyAddProposal(empty, {
+    featureId: east.feature.id,
+    anchorTime: BEGIN,
+    snapshot: { feature: east.feature, vertices: [...east.store.byId.values()], sharedCandidateIds: new Map() },
+  });
+  return applyAddProposal(withEast, {
+    featureId: west.feature.id,
+    anchorTime: BEGIN,
+    snapshot: {
+      feature: { ...west.feature, shape: createShape([outer, holeRing]) },
+      vertices: [sw!, lo!, hi!, nw!, ...hole.store.byId.values()],
+      sharedCandidateIds: new Map([[lo!.id, east.feature.id], [hi!.id, east.feature.id]]),
+    },
+  });
+}
+
+function westViolations(root: DomainRoot) {
+  const west = featuresAt(root, BEGIN).find((f) => f.id === WEST);
+  if (west?.kind !== 'leaf') throw new Error('西の面が無い');
+  return validateCandidate(west.shape, verticesAt(root, BEGIN)).violations;
+}
+
+function split(history: History<DomainRoot>, latitude: number) {
+  const root = history.state;
+  const target = featuresAt(root, SPLIT).find((f) => f.id === EAST);
+  if (target?.kind !== 'leaf') throw new Error('東の面が無い');
+  const store = verticesAt(root, SPLIT);
+  const result = executeSplit(target, store, createOpenKnifeLine([c(8, latitude), c(21, latitude)]));
+  if (result === undefined) throw new Error('分けられない線');
+  const ids = freshIdPorts();
+  const proposal = assembleSplitProposal({
+    target,
+    store: store.byId,
+    result,
+    choice: createInheritanceChoiceAt(0),
+    nonInherited: { attributes: target.attributes, color: COLOR },
+    ids,
+    reusable: createVertexReuseCheck(root.histories, SPLIT, CAL),
+  });
+  const outcome = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, SPLIT));
+  return { outcome, history: outcome.status === PROCESS_STATUS.Committed ? execute(history, outcome.command).history : history };
+}
+
+const crossing = { kind: RING_VIOLATION.HoleCrossesParent, ringId: WEST_HOLE, relatedRingId: WEST_OUTER };
+
+it('東の分割で西の古い錨の穴がはみ出すなら、確定せず記録も取り消し履歴も変えない（B85）', () => {
+  const root = seed();
+  expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
+  expect(westViolations(root)).toEqual([]);
+  // 先に安全な分割を取り消し、既存のやり直し履歴を残した状態で試す。
+  const before = undo(split(createHistory(root), 4.0000001).history).history;
+  expect(before.redoStack).toHaveLength(1);
+  const saved = JSON.stringify(serialize(before.state));
+
+  // 境の斜線の切り口は (12.00000015, 4.0000003) 付近から (12.0000001, 4.0000003) に
+  // 丸まる。西の外周にも入るので、合法だった穴の先端 (11, 2) が西の外周の外になる。
+  const { outcome, history } = split(before, 4.0000003);
+  expect(outcome).toMatchObject({
+    status: PROCESS_STATUS.Rejected,
+    kind: REJECTION_KIND.ConstraintViolation,
+    detail: [{ featureId: WEST, at: BEGIN, violations: [crossing] }],
+  });
+  expect(history).toBe(before);
+  expect(JSON.stringify(serialize(history.state))).toBe(saved);
+  expect(history.undoStack).toHaveLength(0);
+  expect(history.redoStack).toHaveLength(1);
+});
+
+it('穴を壊さない切り口は確定でき、1 回で取り消し・やり直しできる', () => {
+  const root = seed();
+  const { outcome, history } = split(createHistory(root), 4.0000001);
+  expect(outcome.status).toBe(PROCESS_STATUS.Committed);
+  expect(history.undoStack).toHaveLength(1);
+  expect(featuresAt(history.state, SPLIT)).toHaveLength(3);
+  expect(westViolations(history.state)).toEqual([]);
+  expect(ringHierarchyViolationsIntroduced(root, history.state)).toEqual([]);
+  const undone = undo(history).history;
+  expect(serialize(undone.state)).toEqual(serialize(root));
+  expect(serialize(redo(undone).history.state)).toEqual(serialize(history.state));
+});
+
+it('切り口を継いだ隣の面に元からある違反だけなら分割を確定できる', () => {
+  const root = seed(11.1);
+  expect(westViolations(root)).toEqual([crossing]);
+  const { outcome, history } = split(createHistory(root), 4.0000003);
+  expect(outcome.status).toBe(PROCESS_STATUS.Committed);
+  expect(westViolations(history.state)).toEqual([crossing]);
+  expect(ringHierarchyViolationsIntroduced(root, history.state)).toEqual([]);
+});
+
+it('関係のない面に元からある違反は、分割を妨げず、その記録も変わらない', () => {
+  const isolated = squareLeaf('isolated', [c(30, 0), c(40, 0), c(40, 10), c(30, 10)]);
+  const outside = squareLeaf('outside', [c(27, 2), c(28, 2), c(27, 3)]);
+  const outer = isolated.feature.shape.rings[0]!;
+  const hole = createHoleRing(asRingId('outside-hole'), [...outside.store.byId.keys()], outer.id);
+  const feature = { ...isolated.feature, shape: createShape([outer, hole]) };
+  const root = applyAddProposal(seed(), {
+    featureId: feature.id,
+    anchorTime: BEGIN,
+    snapshot: {
+      feature,
+      vertices: [...isolated.store.byId.values(), ...outside.store.byId.values()],
+      sharedCandidateIds: new Map(),
+    },
+  });
+  const original = root.histories.find((h) => h.featureId === feature.id)!;
+  expect(validateCandidate(feature.shape, original.series.entries[0]!.anchor.snapshot.vertices).violations)
+    .toMatchObject([{ kind: RING_VIOLATION.HoleNotContained }]);
+
+  const { outcome, history } = split(createHistory(root), 4.0000001);
+  expect(outcome.status).toBe(PROCESS_STATUS.Committed);
+  expect(history.state.histories.find((h) => h.featureId === feature.id)).toBe(original);
+});
