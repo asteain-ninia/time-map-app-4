@@ -1,5 +1,6 @@
 // 集合演算の出力を格子に丸める前に、消された元の境界の頂点を戻す。
 import type { WorldCoordinate } from '../coordinate';
+import { insertBoundaryVertices } from './insert-boundary-vertices';
 import { QUANTIZE_SCALE } from './quantize';
 import type { GeoMultiPolygon, GeoRing } from './types';
 
@@ -11,12 +12,17 @@ const dot = (a: Point, b: Point): bigint => a[0] * b[0] + a[1] * b[1];
 
 type Segment = { readonly a: Point; readonly b: Point; readonly delta: Point };
 const segment = (a: Point, b: Point): Segment => ({ a, b, delta: sub(b, a) });
+interface Endpoint {
+  readonly coordinate: readonly [number, number];
+  readonly cutter?: Segment;
+}
+
 interface Run {
   readonly line: Segment;
   readonly points: GeoRing;
   readonly keys: readonly number[];
   readonly axis: 0 | 1;
-  readonly ends: readonly (readonly [number, number])[];
+  readonly ends: readonly Endpoint[];
 }
 
 const ringEdges = (ring: GeoRing): Segment[] => {
@@ -41,10 +47,10 @@ function straightRuns(ring: GeoRing, clip: readonly Segment[]): Run[] {
       const points = Array.from({ length: after - i + 1 }, (_, n) => ring[(start + i + n) % ring.length]!);
       const line = segment(cell(points[0]!), cell(points.at(-1)!));
       const axis = line.delta[0] !== 0n ? 0 : 1;
-      const ends = points.map((p) => [p.lon, p.lat] as const);
+      const ends: Endpoint[] = points.map((p) => ({ coordinate: [p.lon, p.lat] }));
       for (const cutter of clip) {
         const q = exactIntersection(line, cutter);
-        if (q !== undefined) ends.push(q);
+        if (q !== undefined) ends.push({ coordinate: q, cutter });
       }
       out.push({ line, points, keys: points.map((p) => Number(cell(p)[axis])), axis, ends });
     }
@@ -72,14 +78,25 @@ const MATCH = 1 / QUANTIZE_SCALE / 10000;
 const near = (p: WorldCoordinate, [x, y]: readonly [number, number]): boolean =>
   Math.abs(p.lon - x) <= MATCH && Math.abs(p.lat - y) <= MATCH;
 
-function fitsCutter(p: WorldCoordinate, edge: Segment): boolean {
+function fitsSupport(p: WorldCoordinate, edge: Segment): boolean {
   const x = p.lon - Number(edge.a[0]) / QUANTIZE_SCALE;
   const y = p.lat - Number(edge.a[1]) / QUANTIZE_SCALE;
   const dx = Number(edge.delta[0]) / QUANTIZE_SCALE;
   const dy = Number(edge.delta[1]) / QUANTIZE_SCALE;
-  return Math.abs(dx * y - dy * x) <= MATCH * (Math.abs(dx) + Math.abs(dy)) &&
-    x >= Math.min(0, dx) - MATCH && x <= Math.max(0, dx) + MATCH &&
-    y >= Math.min(0, dy) - MATCH && y <= Math.max(0, dy) + MATCH;
+  return x >= Math.min(0, dx) - MATCH && x <= Math.max(0, dx) + MATCH &&
+    y >= Math.min(0, dy) - MATCH && y <= Math.max(0, dy) + MATCH &&
+    Math.abs(dx * y - dy * x) <= MATCH * (Math.abs(dx) + Math.abs(dy));
+}
+
+/** ほぼ平行な交点では、辺に沿う誤差だけが拡大する。同じ保存格子へ落ち、元の辺と刃の両方の線に
+ * 乗る交点に限って照合する。元頂点や、別の格子へ落ちる点にはこの照合を使わない。 */
+function matchesEndpoint(p: WorldCoordinate, endpoint: Endpoint, run: Run): boolean {
+  const [x, y] = endpoint.coordinate;
+  if (near(p, endpoint.coordinate)) return true;
+  return endpoint.cutter !== undefined &&
+    Math.round(p.lon * QUANTIZE_SCALE) === Math.round(x * QUANTIZE_SCALE) &&
+    Math.round(p.lat * QUANTIZE_SCALE) === Math.round(y * QUANTIZE_SCALE) &&
+    fitsSupport(p, run.line) && fitsSupport(p, endpoint.cutter);
 }
 
 /**
@@ -90,14 +107,14 @@ export function restoreCutBoundary(raw: GeoMultiPolygon, subject: GeoMultiPolygo
   const cutter = clip.flatMap((polygon) => polygon.flatMap(ringEdges));
   const runs = subject.flatMap((polygon) => polygon.flatMap((ring) => straightRuns(ring, cutter)));
   if (runs.length === 0) return raw;
-  const buckets = new Map<string, { readonly run: Run; readonly point: readonly [number, number] }[]>();
+  const buckets = new Map<string, { readonly run: Run; readonly endpoint: Endpoint }[]>();
   const bucket = (v: number): number => Math.floor(v * QUANTIZE_SCALE);
   const key = (x: number, y: number): string => `${x},${y}`;
-  for (const run of runs) for (const point of run.ends) {
-    const k = key(bucket(point[0]), bucket(point[1]));
+  for (const run of runs) for (const endpoint of run.ends) {
+    const k = key(bucket(endpoint.coordinate[0]), bucket(endpoint.coordinate[1]));
     const found = buckets.get(k);
-    if (found === undefined) buckets.set(k, [{ run, point }]);
-    else found.push({ run, point });
+    if (found === undefined) buckets.set(k, [{ run, endpoint }]);
+    else found.push({ run, endpoint });
   }
   const supports = (p: WorldCoordinate): Set<Run> => {
     const x = bucket(p.lon);
@@ -105,38 +122,40 @@ export function restoreCutBoundary(raw: GeoMultiPolygon, subject: GeoMultiPolygo
     const found = new Set<Run>();
     for (let dx = -1; dx <= 1; dx += 1) for (let dy = -1; dy <= 1; dy += 1) {
       for (const hit of buckets.get(key(x + dx, y + dy)) ?? []) {
-        if (near(p, hit.point)) found.add(hit.run);
+        if (matchesEndpoint(p, hit.endpoint, hit.run)) found.add(hit.run);
       }
     }
     return found;
   };
   const keyOf = (p: WorldCoordinate): string => cell(p).join(',');
-  const candidates = (a: WorldCoordinate, b: WorldCoordinate): WorldCoordinate[] => {
+  const sourceEdges = subject.flatMap((polygon) => polygon.flatMap(ringEdges));
+  const otherSupports = [...cutter, ...sourceEdges];
+  const candidates = (a: WorldCoordinate, b: WorldCoordinate) => {
     const right = supports(b);
     const matching = [...supports(a)].filter((run) => right.has(run));
     if (matching.length !== 1) return [];
     const run = matching[0]!;
-    if (cutter.some((edge) => fitsCutter(a, edge) && fitsCutter(b, edge) &&
-        (cross(run.line.delta, edge.delta) !== 0n || cross(run.line.delta, sub(edge.a, run.line.a)) !== 0n))) return [];
     const param = (p: WorldCoordinate): number => (run.axis === 0 ? p.lon : p.lat) * QUANTIZE_SCALE;
     const from = param(a);
     const to = param(b);
     const between = run.points.filter((_, j) => run.keys[j]! > Math.min(from, to) + MATCH * QUANTIZE_SCALE &&
       run.keys[j]! < Math.max(from, to) - MATCH * QUANTIZE_SCALE);
-    if ((from < to) !== (run.keys[0]! < run.keys.at(-1)!)) between.reverse();
-    return between;
+    if (between.length === 0) return [];
+    if (otherSupports.some((edge) => fitsSupport(a, edge) && fitsSupport(b, edge) &&
+        (cross(run.line.delta, edge.delta) !== 0n || cross(run.line.delta, sub(edge.a, run.line.a)) !== 0n))) return [];
+    return between.map((coordinate) => ({ coordinate, parameter: Math.abs(param(coordinate) - from) }));
   };
   return raw.map((polygon) => polygon.map((ring) => {
     const present = new Set(ring.map(keyOf));
     const hits = ring.map((a, i) => candidates(a, ring[(i + 1) % ring.length]!));
     const counts = new Map<string, number>();
     for (const hit of hits) for (const p of hit) {
-      const k = keyOf(p);
+      const k = keyOf(p.coordinate);
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }
-    return ring.flatMap((a, i) => [a, ...hits[i]!.filter((p) => {
-      const k = keyOf(p);
+    return insertBoundaryVertices(ring, (_a, _b, i) => hits[i]!.filter((p) => {
+      const k = keyOf(p.coordinate);
       return !present.has(k) && counts.get(k) === 1;
-    })]);
+    }));
   }));
 }
