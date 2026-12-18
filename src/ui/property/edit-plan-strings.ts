@@ -43,6 +43,7 @@ export const EDIT_PLAN_STRINGS = {
   /** 選んだまま存在しない年で押したとき（B26）。その年の姿が無いので写せない。 */
   createAnchorHereAbsent: (year: string): string =>
     `${year}にはこの地物は存在しないので、錨を作れません。存在する年へ移ってから押してください。`,
+  createAnchorHereChangedContext: '表示中の地物や時点が変わったため、錨を作りませんでした。',
   /** 対象の地物が決まっていない（鍵盤から押したときに起きる）。 */
   createAnchorHereNoTarget: '記録を作る地物が選ばれていません。地図か一覧で 1 つ選んでください。',
   /** 「読むだけ」のとき（教訓 5.13 の一括無効化に、鍵盤経路でも文字を付ける）。 */

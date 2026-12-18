@@ -66,6 +66,7 @@ import { endAtAnchorRefusal, endAtAnchorTime } from './timeline/end-at-anchor';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
+import { canEdit } from './shell/permissions';
 import './shell/shell.css';
 import './property/property.css';
 import './file-ops/file-ops.css';
@@ -1302,6 +1303,7 @@ export function App(): JSX.Element {
       contextMenuOpenerRef,
       focusOwnerRef,
       toolDraftRef,
+      hasPropertyDraft: () => propertyDraftStatusRef.current?.get() != null,
     });
     // 入力: U40 ディスパッチャ + DOM リスナー + ツールのオーバーレイへ渡すカメラ入口。
     const input = createMountInput({
@@ -4257,31 +4259,33 @@ export function App(): JSX.Element {
         // ここへ来るのはコマンドが未登録のときだけ（canRun は上とまったく同じ判定）。
         statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereNoTarget);
       };
-      // 一覧で別の行を押したときは、元の地物の入力を捨てるまで選択も錨も動かさない。
-      const owner = propertyDraftStatus.get();
-      if (owner !== null && owner !== featureId) {
-        const { domain, currentTime, activeFeature } = store.getState();
-        const stopped = propertyDraftStatus.askBeforeChange(owner, () => {
-          // コマンドは実行時の年に打つ。確認中に地図や時点が変わったら別の場所に打たない。
-          const live = store.getState();
-          if (live.refuseEditDuringLoad()) return;
-          if (live.mode !== EDIT_MODE.Edit) {
-            statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereViewOnly);
-            return;
-          }
-          if (
-            live.domain !== domain ||
-            live.activeFeature !== activeFeature ||
-            compareTimePoints(live.currentTime, currentTime, calendar) !== 0
-          ) {
-            statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereNoTarget);
-            return;
-          }
-          create();
-        });
-        if (stopped) return;
-      }
-      create();
+      const { currentTime, activeFeature, projectLoadNonce } = store.getState();
+      const stillValid = (): boolean => {
+        const live = store.getState();
+        if (live.refuseEditDuringLoad()) return false;
+        if (!canEdit(live.mode)) {
+          statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereViewOnly);
+          return false;
+        }
+        if (live.projectLoadNonce !== projectLoadNonce || live.activeFeature !== activeFeature ||
+            compareTimePoints(live.currentTime, currentTime, calendar) !== 0) {
+          statusMessageStore.failure(EDIT_PLAN_STRINGS.createAnchorHereChangedContext);
+          return false;
+        }
+        const reason = createAnchorRefusalFor(featureId);
+        if (reason === null) return true;
+        statusMessageStore.failure(reason);
+        return false;
+      };
+      // 道具で「続ける」なら、この先へ進まず素性欄にも触れない。
+      store.getState().runAfterDraftSettled(() => {
+        if (!stillValid()) return;
+        const owner = propertyDraftStatus.get();
+        if (owner !== null && propertyDraftStatus.askBeforeChange(owner, () => {
+          if (stillValid()) create();
+        })) return;
+        create();
+      });
     },
     [store, registry, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
   );

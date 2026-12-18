@@ -652,6 +652,20 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
   const confirmations = (app: AppBench): string[] =>
     ['draft-discard-confirm', 'ring-edit-draft-discard-confirm', 'context-menu'].filter(app.has);
 
+  const chooseAnchor = async (app: AppBench): Promise<void> => {
+    const item = screen.getAllByTestId('context-menu-item').find(
+      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
+    );
+    expect(item).toBeDefined();
+    act(() => { fireEvent.click(item!); });
+    await app.flush();
+  };
+  const rowAnchor = async (app: AppBench, id: string): Promise<void> => {
+    act(() => { fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`)); });
+    await app.flush();
+    await chooseAnchor(app);
+  };
+
   it('一覧で別の地物を選ぶと、右の欄を聞いてから道具を聞く', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
@@ -688,10 +702,10 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(app.store.getState().activeFeature).toBe(fid('g'));
   });
 
-  it.each(['keep', 'drop', 'ring', 'view'] as const)('別の行に錨を作る前に入力を捨てるか聞く: %s', async (answer) => {
+  it.each(['keep', 'drop', 'ring', 'ring-keep', 'same', 'view'] as const)('別の行に錨を作る前に入力を捨てるか聞く: %s', async (answer) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
-    if (answer === 'ring') {
+    if (answer === 'ring' || answer === 'ring-keep') {
       await app.click('tool-edit.ring');
       for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
         await app.tap('ring-edit-input-layer', lon, lat);
@@ -700,7 +714,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await draftName(app);
     const { domain: before, currentTime: at } = app.store.getState();
     expect(anchorStartsAt(before, fid('a'), at, CAL)).toBe(false);
-    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-a')); });
+    act(() => { fireEvent.contextMenu(screen.getByTestId(answer === 'same' ? 'ledger-row-g' : 'ledger-row-a')); });
     await app.flush();
     const item = screen.getAllByTestId('context-menu-item').find(
       (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
@@ -708,6 +722,20 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     act(() => { fireEvent.click(item!); });
     await app.flush();
     expect(anchorStartsAt(app.store.getState().domain, fid('a'), at, CAL)).toBe(false);
+    if (answer === 'ring' || answer === 'ring-keep') {
+      expect(confirmations(app)).toEqual(['ring-edit-draft-discard-confirm']);
+      expect(app.store.getState().activeFeature).toBe(fid('g'));
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+      if (answer === 'ring-keep') {
+        await app.click('ring-edit-draft-discard-no');
+        expect(confirmations(app)).toEqual([]);
+        expect(app.store.getState().domain).toBe(before);
+        expect(app.store.getState().activeFeature).toBe(fid('g'));
+        expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+        return;
+      }
+      await app.click('ring-edit-draft-discard-yes');
+    }
     expect(confirmations(app)).toEqual(['draft-discard-confirm']);
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
@@ -719,14 +747,14 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       });
       await app.flush();
     } else {
-      await app.click(answer === 'keep' ? 'draft-discard-keep' : 'draft-discard-drop');
+      await app.click((answer === 'keep' || answer === 'same') ? 'draft-discard-keep' : 'draft-discard-drop');
     }
-    expect(confirmations(app)).toEqual(answer === 'ring' ? ['ring-edit-draft-discard-confirm'] : []);
+    expect(confirmations(app)).toEqual([]);
     const { domain, activeFeature } = app.store.getState();
     if (answer === 'view') {
       expect(domain).toBe(before);
       expect(activeFeature).toBe(fid('g'));
-    } else if (answer === 'keep') {
+    } else if (answer === 'keep' || answer === 'same') {
       expect(domain).toBe(before);
       expect(activeFeature).toBe(fid('g'));
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
@@ -735,6 +763,86 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       expect(anchorStartsAt(domain, fid('a'), at, CAL)).toBe(true);
       expect(anchorStartsAt(domain, fid('g'), at, CAL)).toBe(false);
     }
+  });
+
+  it('地図から錨を作るとき、追加中でも道具を捨ててから素性欄を確認する', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-add.area');
+    for (const [lon, lat] of [[76, -4], [70, 10], [90, 10]] as const) {
+      await app.tap('add-input-layer', lon, lat);
+    }
+    await draftName(app);
+    const { domain, currentTime } = app.store.getState();
+    await app.rightClick('add-input-layer', 5, 5);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    await chooseAnchor(app);
+    expect(app.has('add-draft-discard-confirm')).toBe(true);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().domain).toBe(domain);
+    await app.click('add-draft-discard-yes');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(app.store.getState().domain).toBe(domain);
+    await app.click('draft-discard-drop');
+    expect(anchorStartsAt(app.store.getState().domain, fid('a'), currentTime, CAL)).toBe(true);
+  });
+
+  it('素性欄に入力がある地図のメニューでも、削除の確認は右クリックした地物を指す', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    const before = app.store.getState().domain;
+    await app.rightClick('map-input-layer', 65, 5);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    const item = screen.getAllByTestId('context-menu-item').find(
+      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete,
+    );
+    expect(item).toBeDefined();
+    act(() => { fireEvent.click(item!); });
+    await app.flush();
+    expect(app.text('delete-impact')).toContain('「シー」を全部の年から消します');
+    expect(app.store.getState().domain).toBe(before);
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  });
+
+  it('関係のない錨を取り消しても、確認中の錨は同じ年・地物なら作れる', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await rowAnchor(app, 'c');
+    const at = app.store.getState().currentTime;
+    expect(anchorStartsAt(app.store.getState().domain, fid('c'), at, CAL)).toBe(true);
+    act(() => app.store.getState().setActiveFeature(fid('g')));
+    await app.flush();
+    await draftName(app);
+    await rowAnchor(app, 'a');
+    await app.click('menu-edit');
+    const undo = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]));
+    expect(undo).toBeDefined();
+    act(() => { fireEvent.click(undo!); });
+    await app.flush();
+    expect(anchorStartsAt(app.store.getState().domain, fid('c'), at, CAL)).toBe(false);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    await app.click('draft-discard-drop');
+    expect(anchorStartsAt(app.store.getState().domain, fid('a'), at, CAL)).toBe(true);
+  });
+
+  it.each(['time', 'selection', 'reload'] as const)('確認が古くなったら錨を作らない: %s', async (change) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await draftName(app);
+    await rowAnchor(app, 'a');
+    const at = app.store.getState().currentTime;
+    act(() => {
+      if (change === 'time') app.store.setState({ currentTime: { ...at, year: 1160 } });
+      else if (change === 'selection') app.store.getState().setActiveFeature(fid('c'));
+      else app.store.setState({ projectLoadNonce: app.store.getState().projectLoadNonce + 1 });
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+    });
+    await app.flush();
+    const live = app.store.getState();
+    expect(anchorStartsAt(live.domain, fid('a'), at, CAL)).toBe(false);
+    expect(anchorStartsAt(live.domain, fid('a'), live.currentTime, CAL)).toBe(false);
   });
 
   it('別の行を終わらせる前に聞き、戻ると記録も入力も残して確認を閉じる', async () => {
