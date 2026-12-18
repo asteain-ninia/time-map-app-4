@@ -2,7 +2,8 @@
 import { orient2d } from 'robust-predicates';
 
 import type { WorldCoordinate } from '../coordinate';
-import { isOnQuantizeGrid, QUANTIZE_SCALE } from '../geometry/quantize';
+import { isOnQuantizeGrid } from '../geometry/quantize';
+import { gridInteriorParameter, toCell } from './grid-edge';
 import { anchorLonToRef } from './seam';
 
 /**
@@ -13,27 +14,8 @@ import { anchorLonToRef } from './seam';
 export function isStrictEdgeSubdivision(
   start: WorldCoordinate, end: WorldCoordinate, middle: readonly WorldCoordinate[],
 ): boolean {
-  if ([start, end, ...middle].every((p) => Math.abs(p.lon) <= 180 && isOnQuantizeGrid(p))) {
-    const grid = (n: number): bigint => BigInt(Math.round(n * QUANTIZE_SCALE));
-    const lon = (p: WorldCoordinate): bigint => grid(anchorLonToRef(p.lon, start.lon));
-    const origin = grid(start.lon);
-    const baseLat = grid(start.lat);
-    const dx = lon(end) - origin;
-    const dy = grid(end.lat) - baseLat;
-    const half = grid(180);
-    if (dx <= -half || dx >= half || (dx === 0n && dy === 0n)) return false;
-    const limit = dx === 0n ? dy : dx;
-    const direction = limit < 0n ? -1n : 1n;
-    let last = 0n;
-    return middle.every((p) => {
-      const x = lon(p) - origin;
-      const y = grid(p.lat) - baseLat;
-      const step = dx === 0n ? y : x;
-      if (dx * y !== dy * x || direction * (step - last) <= 0n || direction * (limit - step) <= 0n) return false;
-      last = step;
-      return true;
-    });
-  }
+  const grid = gridSubdivision(start, end, middle, true);
+  if (grid !== undefined) return grid;
 
   if (Math.abs(end.lon - start.lon) >= 180) return false;
   const useLon = start.lon !== end.lon;
@@ -45,6 +27,25 @@ export function isStrictEdgeSubdivision(
     if (orient2d(start.lon, start.lat, end.lon, end.lat, p.lon, p.lat) !== 0 ||
         direction * (step - last) <= 0 || direction * (axis(end) - step) <= 0) return false;
     last = step;
+    return true;
+  });
+}
+
+
+/** 格子の上で証明できるか。旧座標・経度差がちょうど半周の辺は呼び出し側の従来の判定に任せる。 */
+export function gridSubdivision(
+  start: WorldCoordinate, end: WorldCoordinate, middle: readonly WorldCoordinate[], rejectAmbiguous = false,
+): boolean | undefined {
+  if (![start, end, ...middle].every((p) => Math.abs(p.lon) <= 180 && isOnQuantizeGrid(p))) return undefined;
+  const cell = (p: WorldCoordinate) => ({ lon: toCell(anchorLonToRef(p.lon, start.lon)), lat: toCell(p.lat) });
+  const a = cell(start);
+  const b = cell(end);
+  if (Math.abs(b.lon - a.lon) >= toCell(180)) return rejectAmbiguous ? false : undefined;
+  let last = 0n;
+  return middle.every((p) => {
+    const t = gridInteriorParameter(a, b, cell(p));
+    if (t === undefined || t <= last) return false;
+    last = t;
     return true;
   });
 }
