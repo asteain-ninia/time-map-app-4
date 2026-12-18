@@ -15,6 +15,7 @@ import { validateCandidate } from '../../domain/ring-edit';
 import { RING_VIOLATION } from '../../domain/ring-hierarchy';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
+import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createVertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { createLiveKnifeBinding, type DomainRoot } from '../consistency-binding';
@@ -28,10 +29,10 @@ const EAST = 'east';
 const WEST_OUTER = asRingId('west-outer');
 const WEST_HOLE = asRingId('west-hole');
 
-function seed(holeTipLon = 11): DomainRoot {
-  const east = squareLeaf(EAST, [c(10, 0), c(20, 0), c(20, 10), c(15, 10)]);
-  const west = squareLeaf(WEST, [c(0, 0), c(10, 0), c(15, 10), c(0, 10)]);
-  const hole = squareLeaf('hole', [c(holeTipLon, 2), c(9, 2.3), c(9, 1.7)]);
+function seed(holeTipLon = 11, vertical = false): DomainRoot {
+  const east = squareLeaf(EAST, [c(10, 0), c(20, 0), c(20, 10), c(vertical ? 10 : 15, 10)]);
+  const west = squareLeaf(WEST, [c(0, 0), c(10, 0), c(vertical ? 10 : 15, 10), c(0, 10)]);
+  const hole = squareLeaf('hole', vertical ? [c(11, 5), c(9, 3), c(10, 7)] : [c(holeTipLon, 2), c(9, 2.3), c(9, 1.7)]);
   const [lo,,,hi] = [...east.store.byId.values()];
   const [sw,,,nw] = [...west.store.byId.values()];
   const outer = createTerritoryRing(WEST_OUTER, [sw!.id, lo!.id, hi!.id, nw!.id]);
@@ -149,4 +150,43 @@ it('関係のない面に元からある違反は、分割を妨げず、その�
   const { outcome, history } = split(createHistory(root), 4.0000001);
   expect(outcome.status).toBe(PROCESS_STATUS.Committed);
   expect(history.state.histories.find((h) => h.featureId === feature.id)).toBe(original);
+});
+
+it('B85 review: 同じ直線に切り口を足しただけなら、元からはみ出す穴で分割を断らない', () => {
+  const root = seed(11, true);
+  expect(westViolations(root)).toEqual([crossing]);
+  const { outcome, history } = split(createHistory(root), 4);
+  expect(outcome.status).toBe(PROCESS_STATUS.Committed);
+  expect(westViolations(history.state)).toEqual([{ ...crossing, kind: RING_VIOLATION.HoleNotContained }]);
+  const after = featuresAt(history.state, BEGIN).find((f) => f.id === WEST);
+  if (after?.kind !== 'leaf') throw new Error('西の面が無い');
+  const prior = featuresAt(root, BEGIN).find((f) => f.id === WEST);
+  if (prior?.kind !== 'leaf') throw new Error('西の面が無い');
+  const afterRing = after.shape.rings.find((r) => r.id === WEST_OUTER)!;
+  const priorRing = prior.shape.rings.find((r) => r.id === WEST_OUTER)!;
+  const added = afterRing.vertexIds.filter((id) => !priorRing.vertexIds.includes(id));
+  expect(added).toHaveLength(1);
+  expect(verticesAt(history.state, BEGIN).byId.get(added[0]!)?.coordinate).toEqual(c(10, 4));
+  // 同じ細分をしても外周の頂点を実際に動かした場合は、分類替えの例外を使わない。
+  const westCorner = priorRing.vertexIds[0]!;
+  const changed: DomainRoot = {
+    ...history.state,
+    histories: history.state.histories.map((h) => h.featureId !== after.id ? h : {
+      ...h,
+      series: { entries: h.series.entries.map((e) => ({
+        ...e,
+        anchor: { ...e.anchor, snapshot: { ...e.anchor.snapshot, vertices: createVertexStore(
+          [...e.anchor.snapshot.vertices.byId.values()].map((v) =>
+            v.id === westCorner ? createVertex(v.id, c(-1, 0)) : v),
+        ) } },
+      })) },
+    }),
+  };
+  expect(ringHierarchyViolationsIntroduced(root, changed, new Set())).toMatchObject([
+    { featureId: WEST, at: BEGIN, violations: [{ ...crossing, kind: RING_VIOLATION.HoleNotContained }] },
+  ]);
+
+  const undone = undo(history).history;
+  expect(serialize(undone.state)).toEqual(serialize(root));
+  expect(serialize(redo(undone).history.state)).toEqual(serialize(history.state));
 });
