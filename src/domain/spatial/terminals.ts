@@ -22,6 +22,22 @@ import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { isMultiPolygonEmpty } from '../geometry/types';
 import type { TerminalShape } from './overlap';
 
+/** 全件の検査でも、組を指定する検査でも同じ末端・面の規則で読む。 */
+function mayBeTerminal(forest: Forest, id: FeatureId): boolean {
+  return directChildIds(forest, id).length === 0;
+}
+
+function resolveTerminalGeometry(forest: Forest, store: VertexStore, id: FeatureId): GeoMultiPolygon | undefined {
+  const resolution = resolveFeatureArea(forest, store, id);
+  return resolution.status === 'ok' && !isMultiPolygonEmpty(resolution.area) ? resolution.area : undefined;
+}
+
+export function extractTerminalShape(forest: Forest, store: VertexStore, id: FeatureId): TerminalShape | undefined {
+  if (!forest.byId.has(id) || !mayBeTerminal(forest, id)) return undefined;
+  const shape = resolveTerminalGeometry(forest, store, id);
+  return shape === undefined ? undefined : { id, shape };
+}
+
 /**
  * Extract the exclusion-relevant terminal shapes from an evaluated forest.
  *
@@ -55,7 +71,7 @@ export function extractTerminalShapes(
   const out: TerminalShape[] = [];
   const nextEntries = cache !== undefined ? new Map<FeatureId, CacheEntry>() : undefined;
   for (const [id, feature] of forest.byId) {
-    if (directChildIds(forest, id).length > 0) continue; // aggregate: excluded.
+    if (!mayBeTerminal(forest, id)) continue; // aggregate: excluded.
 
     // Cache fast path: an untouched terminal (same feature object + same vertex
     // objects for every referenced vertex id) reuses its prior resolved shape and
@@ -69,25 +85,19 @@ export function extractTerminalShapes(
       }
     }
 
-    const resolution = resolveFeatureArea(forest, store, id);
+    const shape = resolveTerminalGeometry(forest, store, id);
     if (cache !== undefined && nextEntries !== undefined) {
       // Record this resolution against the inputs it was derived from, so a later
       // run can detect an untouched terminal by reference identity. `shape` is
       // undefined for a terminal that contributed nothing (unresolvable / empty),
       // so a re-run still skips it without re-resolving.
       const refs = referencedVertexSnapshot(feature, store);
-      if (resolution.status === 'ok' && !isMultiPolygonEmpty(resolution.area)) {
-        nextEntries.set(id, { feature, vertexRefs: refs, shape: resolution.area });
-        out.push({ id, shape: resolution.area });
-      } else {
-        nextEntries.set(id, { feature, vertexRefs: refs, shape: undefined });
-      }
+      nextEntries.set(id, { feature, vertexRefs: refs, shape });
+      if (shape !== undefined) out.push({ id, shape });
       continue;
     }
 
-    if (resolution.status !== 'ok') continue; // unresolvable: no decidable area.
-    if (isMultiPolygonEmpty(resolution.area)) continue; // point/line/empty: no area.
-    out.push({ id, shape: resolution.area });
+    if (shape !== undefined) out.push({ id, shape });
   }
   if (cache !== undefined && nextEntries !== undefined) {
     // Swap in the rebuilt entry map: terminals that vanished from the forest drop

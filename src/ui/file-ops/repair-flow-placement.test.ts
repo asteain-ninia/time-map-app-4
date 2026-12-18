@@ -19,12 +19,12 @@ import {
   type ConsistencyReport,
   type DomainProject,
 } from '../../domain/persistence/index';
-import { checkHierarchyOverTime, checkSpatialOverlapsAtTimes } from '../../domain/persistence/consistency';
+import { checkHierarchyOverTime, createSpatialOverlapProbe } from '../../domain/persistence/consistency';
 
 vi.mock('../../domain/persistence/consistency', async (importActual) => {
   const actual = await importActual<typeof import('../../domain/persistence/consistency')>();
   return { ...actual, checkHierarchyOverTime: vi.fn(actual.checkHierarchyOverTime),
-    checkSpatialOverlapsAtTimes: vi.fn(actual.checkSpatialOverlapsAtTimes) };
+    createSpatialOverlapProbe: vi.fn(actual.createSpatialOverlapProbe) };
 });
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
@@ -437,13 +437,13 @@ it('B58: 同じ履歴の同じ日の重なり再検査を、二つの診断で�
   expect(overlaps).toHaveLength(2);
   const choices = overlaps.reduce((picked, row) =>
     setRepairChoice(picked, row.index, REPAIR_OPTION.DropOverlappingFeature), defaultRepairChoices(rows));
-  const check = vi.mocked(checkSpatialOverlapsAtTimes);
+  const check = vi.mocked(createSpatialOverlapProbe);
   check.mockClear();
   try {
     const result = applyChosenRepairs(raw, rows, choices, CAL);
     expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
     expect(check).toHaveBeenCalledOnce();
-    expect(check.mock.calls[0]?.[2]).toEqual([timePointYear(150)]);
+    expect(check.mock.calls[0]?.[2]).toEqual(timePointYear(150));
     if (result.outcome === REPAIR_OUTCOME.Applied) {
       expect(result.project.histories.map((h) => h.featureId)).toEqual([fid('a'), fid('r')]);
     }
@@ -472,7 +472,7 @@ it('B58: 後の除外で別の時点の重なりを繰り返し再検査しな�
   const picks=rows.filter(({inconsistency})=>inconsistency.kind===INCONSISTENCY.TerminalExclusion);
   expect(picks).toHaveLength(count);
   const choices=picks.reduce((acc,row)=>setRepairChoice(acc,row.index,REPAIR_OPTION.DropOverlappingFeature),defaultRepairChoices(rows));
-  const check = vi.mocked(checkSpatialOverlapsAtTimes);
+  const check = vi.mocked(createSpatialOverlapProbe);
   check.mockClear();
   try {
     const result = applyChosenRepairs(raw,rows,choices,CAL);
@@ -480,7 +480,7 @@ it('B58: 後の除外で別の時点の重なりを繰り返し再検査しな�
     if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error('修復が終わらなかった');
     const expected = {...raw,histories: histories.filter((h)=>String(h.featureId).startsWith('b-'))};
     expect(result.project).toEqual(expected);
-    expect(check.mock.calls.flatMap((call)=>call[2])).toEqual(years.map(timePointYear));
+    expect(check.mock.calls.map((call)=>call[2])).toEqual(years.map(timePointYear));
   } finally {
     check.mockClear();
   }
@@ -494,7 +494,7 @@ it('B58: 配置の全体検査にある時点の重なりは再計算しない',
   }))]);
   const rows = buildRepairRows(checkConsistency(raw, CAL));
   const row = rows.find((r)=>r.inconsistency.kind===INCONSISTENCY.TerminalExclusion)!;
-  const check = vi.mocked(checkSpatialOverlapsAtTimes);
+  const check = vi.mocked(createSpatialOverlapProbe);
   check.mockClear();
   try {
     const result = applyChosenRepairs(raw,rows,setRepairChoice(defaultRepairChoices(rows),row.index,REPAIR_OPTION.DropOverlappingFeature),CAL);
