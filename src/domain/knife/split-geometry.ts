@@ -33,6 +33,7 @@ import { countLongEdgesInMultiPolygon, restoreDroppedPointsAcross } from '../geo
 import {
   checkMultiPolygonInvariants,
   cutWithBoundary,
+  intersection,
   difference,
   EMPTY_MULTI_POLYGON,
   insertBoundaryVertices,
@@ -1164,6 +1165,7 @@ export function checkSplittable(
     line.kind === KNIFE_LINE_KIND.Open && manyPiecesFace
       ? splitIntoChords(linePts, quantizedOuter).length
       : 0;
+  let useLegacyRestoration = chordCount >= 1;
   if (chordCount >= 1) {
     // One chord keeps the 2-way gate's meaning: the line must run outside → through →
     // outside (FR-90). A line that dangles inside stays 貫通せず, as before. The gate looks
@@ -1216,7 +1218,13 @@ export function checkSplittable(
     }
 
     // 2 片を集合演算で作る経路は、刃が開いていても丸め前の同じ証拠から元の頂点を戻せる。
-    const [inside, outside] = cutWithBoundary(targetMp, clip);
+    let [inside, outside] = cutWithBoundary(targetMp, clip);
+    if (line.kind === KNIFE_LINE_KIND.Open && (!isOk(inside) || !isOk(outside))) {
+      // 交点の丸めで戻した点が自己交差を作ることがある。片方だけを替えず、開いた刃の
+      // 従来の 2 片を作り直す。両方とも通常の U06 の検査を通る必要がある。
+      [inside, outside] = [intersection(targetMp, clip), difference(targetMp, clip)];
+      useLegacyRestoration = true;
+    }
     if (!isOk(inside) || !isOk(outside)) {
       return rejection(SPLIT_REJECT.InvalidShape);
     }
@@ -1242,8 +1250,8 @@ export function checkSplittable(
   // 南極点の行で世界を一周する面では、消えると長い辺になる（B272）。
   pieces = restoreDroppedPointsAcross(pieces, [...targetMp.flat(2), ...linePts]);
 
-  // 弦を歩いて作る片には丸め前の集合演算の辺が無い。従来の補正を、下見と確定の共通の検査へ移す。
-  if (chordCount >= 1) {
+  // 弦を歩く片と、上で従来の 2 片に戻した場合は、開いた刃の従来の補正も共通の検査の前に行う。
+  if (useLegacyRestoration) {
     const original = pieces.map(sideOf);
     const restored = restoreDroppedBoundaryVertices(targetMp, original);
     if (restored.some((side, i) => side !== original[i] && checkMultiPolygonInvariants(side.area).length > 0)) {
