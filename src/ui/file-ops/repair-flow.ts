@@ -22,7 +22,7 @@
 // 末項「確定までドメイン現状態を破壊しない」).
 
 import { HIERARCHY_VIOLATION } from '../../domain/hierarchy/validate';
-import { checkHierarchyOverTime, distinctAnchorTimes } from '../../domain/persistence/consistency';
+import { checkHierarchyOverTime, checkSpatialOverlapsAtTimes, distinctAnchorTimes } from '../../domain/persistence/consistency';
 import type { Calendar } from '../../domain/time/calendar';
 import { normalize, type Normalized } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -415,14 +415,18 @@ function isDuplicateFeature(inc: Inconsistency): boolean {
   return inc.kind === INCONSISTENCY.TreeTopology && inc.detail === HIERARCHY_VIOLATION.DuplicateId;
 }
 
-/** 重複の選択は、その行の時点でまだ重複しているときだけ当てる。 */
-function duplicateAtKey(inc: Inconsistency, calendar: Calendar): string {
+function isSpatialOverlap(inc: Inconsistency): boolean {
+  return inc.kind === INCONSISTENCY.TerminalExclusion || inc.kind === INCONSISTENCY.AnchorSpatialOverlap;
+}
+
+/** 地物の組と、暦を補完した同じ時点で照合する。 */
+function issueAtKey(inc: Inconsistency, calendar: Calendar): string {
   const at = inc.atTime === undefined ? null : normalize(inc.atTime, calendar);
   return JSON.stringify([at, [...inc.featureIds].map(String).sort()]);
 }
 
 function duplicateKeys(inconsistencies: readonly Inconsistency[], calendar: Calendar): ReadonlySet<string> {
-  return new Set(inconsistencies.filter(isDuplicateFeature).map((inc) => duplicateAtKey(inc, calendar)));
+  return new Set(inconsistencies.filter(isDuplicateFeature).map((inc) => issueAtKey(inc, calendar)));
 }
 
 /**
@@ -474,6 +478,27 @@ export function applyChosenRepairs(
   const kept: Inconsistency[] = [...previouslyKept];
   /** 置き場の行で揃えた後の検査（揃えていなければ null。仮決定 21）。 */
   let afterPlacement: ConsistencyReport | null = null;
+  let placementHistories: DomainProject['histories'] | undefined;
+  let overlapCheck: { histories: DomainProject['histories']; keys: ReadonlySet<string> } | undefined;
+  let overlapTimes: ReadonlyMap<Normalized, TimePoint> | undefined;
+  const liveOverlapKeys = (): ReadonlySet<string> => {
+    if (overlapCheck?.histories === current.histories) return overlapCheck.keys;
+    const times = overlapTimes ??= new Map(rows.flatMap(({ index, inconsistency }) => {
+      if (choices.get(index) !== REPAIR_OPTION.DropOverlappingFeature ||
+          !isSpatialOverlap(inconsistency) || inconsistency.atTime === undefined) return [];
+      return [[normalize(inconsistency.atTime, calendar), inconsistency.atTime] as const];
+    }));
+    const reusable = placementHistories === current.histories ? afterPlacement : null;
+    const covered = reusable === null ? new Set<Normalized>() : new Set(
+      distinctAnchorTimes(current.histories, calendar).map((t) => normalize(t, calendar)),
+    );
+    const missing = [...times].flatMap(([at, t]) => covered.has(at) ? [] : [t]);
+    const reports = reusable?.inconsistencies.filter(isSpatialOverlap) ?? [];
+    const samples = missing.length === 0 ? [] : checkSpatialOverlapsAtTimes(current.histories, calendar, missing);
+    const keys = new Set([...reports, ...samples].map((inc) => issueAtKey(inc, calendar)));
+    overlapCheck = { histories: current.histories, keys };
+    return keys;
+  };
   let duplicateCheck: {
     readonly histories: DomainProject['histories'];
     readonly keys: ReadonlySet<string>;
@@ -497,9 +522,14 @@ export function applyChosenRepairs(
             keys: duplicateKeys(checkHierarchyOverTime(current.histories, calendar, [...sampleTimes().values()]), calendar),
           };
         }
-        if (row.inconsistency.featureIds.length !== 0 && !duplicateCheck.keys.has(duplicateAtKey(row.inconsistency, calendar))) {
+        if (row.inconsistency.featureIds.length !== 0 && !duplicateCheck.keys.has(issueAtKey(row.inconsistency, calendar))) {
           continue;
         }
+      }
+    } else if (optionId === REPAIR_OPTION.DropOverlappingFeature && isSpatialOverlap(row.inconsistency)) {
+      // 先の修復が重なりを解いたなら、残った側を除外しない。消えた錨の境目でも元の時点を調べる。
+      if (current.histories !== project.histories && !liveOverlapKeys().has(issueAtKey(row.inconsistency, calendar))) {
+        continue;
       }
     } else if (afterPlacement !== null && !stillDetected(row.inconsistency, afterPlacement.inconsistencies)) {
       continue;
@@ -511,6 +541,7 @@ export function applyChosenRepairs(
     discardedRecords += applied.discardedRecords;
     if (changed && optionId === REPAIR_OPTION.MoveRecordsToOwnSeries) {
       afterPlacement = checkConsistency(current, calendar);
+      placementHistories = current.histories;
       const selectedTimes = sampleTimes();
       const missing = selectedTimes.size === 0 ? [] : (() => {
         const boundaries = new Set(distinctAnchorTimes(current.histories, calendar).map((t) => normalize(t, calendar)));
