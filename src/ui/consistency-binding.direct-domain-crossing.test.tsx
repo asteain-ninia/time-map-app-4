@@ -9,6 +9,8 @@
 //   npx vitest run src/ui/consistency-binding.direct-domain-crossing.test.tsx
 
 import { describe, expect, it } from 'vitest';
+import { aggregate } from '../domain/deletion/fixtures';
+import { checkBeforeSave } from '../domain/persistence/pre-save';
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
@@ -471,4 +473,25 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
     expect(areaAt(moved, D, 1500)).toBeCloseTo(100, 6);
     expect(loadIssues(moved)).toEqual([]);
   });
+});
+
+it('B388 review: 覆い尽くした直轄領の空の歴史を残さない', () => {
+  const p = asFeatureId('P');
+  const a = face('A', [[10,0],[20,0],[20,10],[10,10]], 1000, p);
+  const d = face('D', [[0,0],[10,0],[10,10],[0,10]], 1000, p);
+  const direct = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape,
+    {parentId:p, directDomain:true});
+  const rows = history('D',1000,{feature:direct,vertices:d.vertices}).series.entries;
+  const mark = (id:string, year:number, features:readonly Feature[]) =>
+    createAnchorEntry(createAnchor(asAnchorId(id),{features,vertices:createVertexStore([])}),Y(year));
+  const base = project([
+    {featureId:p,series:{entries:[mark('p-1000',1000,[aggregate('P',['A','D'])]),mark('p-1500',1500,[aggregate('P',['A'])])]}},
+    history('A',1000,a),
+    {featureId:d.feature.id,series:{entries:[rows[0]!,mark('d-1500',1500,[])]}},
+  ]);
+  expect(checkBeforeSave(base,calendar)).toEqual([]);
+  const x=face('X', [[0,0],[10,0],[10,10],[0,10]], 1000, p);
+  const result=add(base,x,1000);
+  expect(checkBeforeSave(result,calendar)).toEqual([]);
+  expect(result.histories.some((h)=>h.featureId===d.feature.id)).toBe(false);
 });

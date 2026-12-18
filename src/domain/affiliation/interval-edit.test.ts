@@ -11,6 +11,11 @@
 //   8. 押す前の板の数え上げ（`planEnding`）と確定は同じ結果になる。
 
 import { describe, expect, it } from 'vitest';
+import { effectiveStateAt } from '../promotion/materialize-over-time';
+import { createIdGeneratorState } from '../id-generator';
+import { applyAffiliationProposal, toAffiliationEditProposal } from '../editing/apply-proposal';
+import { buildAffiliationProposal } from './proposal';
+import { parentExisting, parentNone } from './decision';
 
 import { resolveAt, changeStart, deleteAnchor, setEnd, type AnchorSeries } from '../anchor-series';
 import { withName } from '../attributes';
@@ -1267,3 +1272,79 @@ function anchorSpansOf(histories: readonly FeatureHistory[], id: string): string
   const own = histories.find((h) => h.featureId === fid(id));
   return (own?.series.entries ?? []).map((e) => `${String(e.start.year)}..${e.end === null ? '' : String(e.end.year)}`);
 }
+
+it('B388: 開始年を動かして集約地物が再び現れる年も、実際の子を載せる', () => {
+  const leaves = Array.from({ length: 6 }, (_, i) =>
+    leafTile(String(i), i * 10, 0, 10, 10, i < 2 ? 'A' : i < 4 ? 'B' : 'C'));
+  const features = [aggregate('A', ['0', '1'], 'U'), aggregate('B', ['2', '3'], 'U'),
+    aggregate('C', ['4', '5']), aggregate('U', ['A', 'B']), ...leaves.map((x) => x.feature)];
+  const initial = aligned([{ featureId: fid('U'), series: { entries: [1000, 1600].map((year) =>
+    entryOf('U', year, features, leaves.flatMap((x) => x.vertices))) } }]);
+  const relevant = (h: readonly FeatureHistory[]) => reportOf(h).inconsistencies.filter(
+    (v) => v.kind === 'orphan-history' || v.kind === 'tree-topology');
+  expect(relevant(initial)).toEqual([]);
+  function move(h: readonly FeatureHistory[], id: string, parent: string | null, year: number) {
+    const at = y(year);
+    const state = effectiveStateAt({ histories: h }, at, calendar);
+    const intent = parent === null ? parentNone : parentExisting(fid(parent));
+    const proposal = buildAffiliationProposal(state.features, fid(id), intent, {
+      idState: createIdGeneratorState(), now: () => 1, vertexStore: state.store,
+    });
+    if (proposal.status !== 'proposal') throw new Error('affiliation rejected');
+    const project: DomainProject = {
+      histories: h,
+      settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
+      baseMap: { source: 'fixture', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
+    };
+    const next = applyAffiliationProposal(project, toAffiliationEditProposal(proposal.proposal, at), calendar).histories;
+    expect(relevant(next)).toEqual([]);
+    return next;
+  }
+  const before = move(move(move(initial, '5', null, 1050), '4', 'A', 1800), '1', 'C', 1200);
+  const anchor = anchorStartingAt(before, 'C', 1000);
+  const changed = editFeatureInterval(before, fid('C'), (s) => changeStart(s, anchor, y(1650), calendar), calendar);
+  if (!changed.ok) throw new Error('interval edit rejected');
+  expect(childIdsAt(changed.histories, 'C', 1800)).toEqual(['1']);
+  expect(relevant(changed.histories)).toEqual([]);
+});
+
+it.each([false, true])('B388: 土地を返すとき持ち主のいなくなった直轄領の系列を残さない（錨を消す: %s）', (deleteFirst) => {
+  const d = leafTile('D', 0, 0, 20, 10, 'B');
+  const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
+  if (d.feature.kind !== 'leaf') throw new Error('leaf');
+  const dd = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape,
+    { parentId: fid('B'), directDomain: true });
+  const h = [
+    { featureId: fid('B'), series: { entries: [entryOf('B', 1000, [aggregate('B', ['A', 'D'])], []), entryOf('B', 1500, [aggregate('B', ['A'])], [])] } },
+    { featureId: fid('A'), series: { entries: [entryOf('A', 1000, [a.feature], a.vertices),
+      ...(deleteFirst ? [entryOf('A', 1500, [a.feature], a.vertices)] : [])] } },
+    { featureId: fid('D'), series: { entries: [entryOf('D', 1000, [dd], d.vertices, 1500), entryOf('D', 1500, [], [])] } },
+  ];
+  expect(reportOf(h).inconsistencies).toEqual([]);
+  const anchor = anchorStartingAt(h, 'A', 1000);
+  const result = editFeatureInterval(h, fid('A'), (s) => deleteFirst
+    ? deleteAnchor(s, anchor, calendar) : changeStart(s, anchor, y(1500), calendar), calendar);
+  if (!result.ok) throw new Error('rejected');
+  expect(result.histories.some((item) => item.featureId === fid('D'))).toBe(false);
+  expect(reportOf(result.histories).inconsistencies).toEqual([]);
+});
+
+it('B388 review: gained aggregate interval retains only the direct domain', () => {
+  const d = leafTile('D', 0, 0, 20, 10, 'B');
+  const a = leafTile('A', 20, 0, 10, 10, 'B', [d]);
+  if (d.feature.kind !== 'leaf') throw new Error('leaf');
+  const dd = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape,
+    { parentId: fid('B'), directDomain: true });
+  const ag = aggregate('B', ['A', 'D']);
+  const h = [
+    { featureId: fid('B'), series: { entries: [entryOf('B', 1000, [ag], []), entryOf('B', 1500, [ag], [], 1800)] } },
+    { featureId: fid('A'), series: { entries: [entryOf('A', 1000, [a.feature], a.vertices, 1800)] } },
+    { featureId: fid('D'), series: { entries: [entryOf('D', 1000, [dd], d.vertices)] } },
+  ];
+  expect(reportOf(h).inconsistencies).toEqual([]);
+  const anchor = anchorStartingAt(h, 'B', 1000);
+  const result = editFeatureInterval(h, fid('B'), (s) => changeStart(s, anchor, y(1800), calendar), calendar);
+  if (!result.ok) throw new Error(JSON.stringify(result.reason));
+  expect(childIdsAt(result.histories, 'B', 1800)).toEqual(['D']);
+  expect(reportOf(result.histories).inconsistencies).toEqual([]);
+});

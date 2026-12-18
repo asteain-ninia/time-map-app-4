@@ -31,7 +31,7 @@
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { resolveAt, type AnchorEntry } from '../anchor-series';
 import {
-  cutSeries,
+  cutOwnedSeries,
   featurePresence,
   type TimeInterval,
 } from '../affiliation/interval-edit';
@@ -423,9 +423,9 @@ function carveDirectDomains(
       continue;
     }
     changed = true;
-    const series = cutSeries({ entries }, ddId, cuts, calendar);
-    // 全部の年で覆い尽くされたら、直轄領の系列ごと無くす（空の系列は持てない）。
-    if (series.entries.length > 0) histories.push({ featureId: ddId, series });
+    const series = cutOwnedSeries({ entries }, ddId, cuts, calendar);
+    // 全部の年で覆い尽くされたら、直轄領の系列ごと無くす（中身の無い錨だけでは系列を持てない）。
+    if (series !== undefined) histories.push({ featureId: ddId, series });
     mintedOf.set(ddId, new Set(mintedEarlier.map((v) => v.id)));
   }
   if (!changed) return root;
