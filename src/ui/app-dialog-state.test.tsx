@@ -8,9 +8,11 @@ import type { StoreApi } from 'zustand/vanilla';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { asVertexId } from '../domain/ids';
-import { checkConsistency, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
+import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
+import { REPAIR_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
@@ -733,4 +735,67 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     stop();
     expect(seen).toEqual([fid('b')]);
   });
+});
+
+
+describe('B58: 読み込みの構造修復だけで解けた重複の行を当てない', () => {
+  it.each(['orphan', 'distinct-orphan', 'drop-orphan', 'duplicate-owner'] as const)(
+    '修復を既定のまま開いても州 A は国 P の所属のまま: %s',
+    async (source) => {
+      const a = leafTile('a', 0, 0, 8, 8, 'p');
+      const b = leafTile('b', 20, 0, 8, 8, 'p');
+      const p = withName(aggregate('p', ['a', 'b']), '国 P');
+      const owned = withName(a.feature, '州 A の正本');
+      const guest = source === 'orphan' || source === 'drop-orphan' ? owned : withName(a.feature, '州 A の別版');
+      const raw: DomainProject = {
+        ...buildEmptyProject(),
+        histories: [
+          history('p', [{ year: 1000, features: [p], vertices: [] }]),
+          history('a', [{ year: 1000, features: [owned], vertices: a.vertices }]),
+          history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+          source === 'duplicate-owner'
+            ? history('p', [{ year: 1200, features: [p, guest], vertices: a.vertices }])
+            : history('o', [{ year: 1200, features: [guest], vertices: a.vertices }]),
+        ],
+      };
+      const app = await mount(raw);
+      expect(app.has('repair-dialog')).toBe(true);
+      if (source === 'duplicate-owner') {
+        expect(screen.getByTestId('repair-list')).toHaveTextContent('同じ地物の歴史');
+      } else {
+        const orphanDefault = screen.getByTestId(`repair-option-0-${REPAIR_OPTION.MaterializeOrphanHistory}`);
+        expect(orphanDefault).toBeChecked();
+      }
+      const duplicate = screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DetachToTopLevel}$`));
+      expect(duplicate.some((option) => (option as HTMLInputElement).checked)).toBe(true);
+
+      if (source === 'drop-orphan') {
+        await app.click(`repair-option-0-${REPAIR_OPTION.DropOrphanHistory}`);
+      }
+      await app.click('repair-apply');
+
+      expect(app.has('repair-unresolved')).toBe(false);
+      expect(app.has('repair-dialog')).toBe(false);
+      if (source === 'distinct-orphan') {
+        expect(app.text('statusbar-result')).toContain(REPAIR_STRINGS.discarded(1));
+      }
+      const loaded = app.store.getState().domain;
+      expect(checkConsistency(loaded, CAL).inconsistencies).toEqual([]);
+      expect(loaded.histories.some((h) => h.featureId === fid('o'))).toBe(false);
+      expect(loaded.histories.filter((h) => h.featureId === fid('p'))).toHaveLength(1);
+      for (const year of [1100, 1300]) {
+        const at = timePointYear(year);
+        const child = featureByIdAt(loaded, at, fid('a'));
+        expect(child?.attributes.name).toBe('州 A の正本');
+        expect(child?.parentId).toBe(fid('p'));
+        const parent = featureByIdAt(loaded, at, fid('p'));
+        expect(parent?.kind).toBe('aggregate');
+        if (parent?.kind === 'aggregate') expect(parent.childIds).toEqual([fid('a'), fid('b')]);
+      }
+
+      await app.drop(loaded);
+      expect(app.has('repair-dialog')).toBe(false);
+      expect(serialize(app.store.getState().domain)).toEqual(serialize(loaded));
+    },
+  );
 });

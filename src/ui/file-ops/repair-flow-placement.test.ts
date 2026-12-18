@@ -3,7 +3,7 @@
 // 持ち主の居ない歴史にも載っている）では、置き場の行と前からの「同じ地物が複数あります。」の行が並ぶ。
 // あわせて、揃っていないファイルを開く流れで、孤立した歴史の救済と「読み込みから除外」が記録を黙って捨てないことを固定する。
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes } from '../../domain/attributes';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -18,6 +18,12 @@ import {
   type ConsistencyReport,
   type DomainProject,
 } from '../../domain/persistence/index';
+import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
+
+vi.mock('../../domain/persistence/consistency', async (importActual) => {
+  const actual = await importActual<typeof import('../../domain/persistence/consistency')>();
+  return { ...actual, checkHierarchyOverTime: vi.fn(actual.checkHierarchyOverTime) };
+});
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -271,4 +277,58 @@ describe('揃っていないファイルを開く流れで、記録を黙って�
     expect(result.discardedRecords).toBe(1);
     expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
   });
+});
+
+
+describe('孤立した歴史で解けた重複と、まだ残る別の重複を分ける（B58）', () => {
+  it.each([REPAIR_OPTION.DetachToTopLevel, REPAIR_OPTION.DropTopologyFeature])(
+    '孤立した歴史が二本でも階層の再検査は一回。別の重複には選んだ方法を当てる: %s',
+    (choice) => {
+      const a = leafTile('a', 30, 0, 5, 5, 'Q');
+      const b = leafTile('b', 40, 0, 5, 5, 'Q');
+      const raw = projectOf([
+        ...sameYearTwoPlaces().histories, // 州 c の重複は O / V の統合とは関係しない。
+        { featureId: fid('Q'), series: { entries: [
+          { anchor: anchorOf('Q-100', [aggregate('Q', ['a', 'b'])], []), start: timePointYear(100), end: null },
+        ] } },
+        ...([['a', a], ['b', b], ['O', a], ['V', b]] as const).map(([id, tile]) => {
+          return { featureId: fid(String(id)), series: { entries: [{
+            anchor: anchorOf(`${String(id)}-100`, [tile.feature], tile.vertices), start: timePointYear(100), end: null,
+          }] } };
+        }),
+      ]);
+      // 州 c の置き場自体はまだ揃っていないときの対照。重複の直し方は置き場の行が無くても当てる。
+      const report = only(checkConsistency(raw, CAL), (kind) =>
+        kind === INCONSISTENCY.OrphanHistory || kind === INCONSISTENCY.TreeTopology,
+      );
+      const rows = buildRepairRows(report, { project: raw, calendar: CAL });
+      const cRows = rows.filter((r) => r.inconsistency.detail === 'duplicate-id' && r.inconsistency.featureIds.includes(fid('c')));
+      expect(cRows).not.toHaveLength(0);
+      const choices = cRows.reduce(
+        (current, row) => setRepairChoice(current, row.index, choice), defaultRepairChoices(rows),
+      );
+      const verify = vi.mocked(checkHierarchyOverTime);
+      verify.mockClear();
+      try {
+        const result = applyChosenRepairs(raw, rows, choices, CAL);
+        expect(verify).toHaveBeenCalledTimes(1);
+        if (result.outcome === REPAIR_OUTCOME.Incomplete) throw new Error('選んでいない行がある');
+        expect(parentAt(result.project, 'a', 200)).toBe('Q');
+        expect(parentAt(result.project, 'b', 200)).toBe('Q');
+        if (choice === REPAIR_OPTION.DetachToTopLevel) {
+          expect(parentAt(result.project, 'c', 120)).toBeUndefined();
+          expect(result.outcome).toBe(REPAIR_OUTCOME.Unresolved);
+          if (result.outcome === REPAIR_OUTCOME.Unresolved) {
+            expect(result.remaining.inconsistencies.some((inc) =>
+              inc.detail === 'duplicate-id' && inc.featureIds.includes(fid('c')),
+            )).toBe(true);
+          }
+        } else {
+          expect(spans(result.project, 'c')).toEqual([]);
+        }
+      } finally {
+        verify.mockClear();
+      }
+    },
+  );
 });
