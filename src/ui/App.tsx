@@ -1750,7 +1750,7 @@ export function App(): JSX.Element {
       historyRef.current = step.history;
       undoFrameLabelsRef.current.remember(
         wrapped,
-        soleTouchedFeatureName(step.result.touched, before, step.history.state, anchorTime),
+        soleTouchedFeatureName(step.result.touched, before, step.history.state, anchorTime, command.label),
       );
       lastCommittedDomainRef.current = step.history.state;
       // Remember this commit's next-target preference so a later redo of the SAME
