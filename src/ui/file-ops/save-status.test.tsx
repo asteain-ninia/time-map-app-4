@@ -261,26 +261,32 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
         }),
       },
     );
-    await dispatchSaveConfirming(registry);
-    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    // 保存完了時刻だけを固定し、同じミリ秒に 2 回保存しても検査が落ちないようにする。
+    const manualSavedAt = 1_000;
+    const autoSavedAt = 2_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(manualSavedAt);
+    try {
+      await dispatchSaveConfirming(registry);
+      expect(api.save).toHaveBeenCalledTimes(1);
+      expect(seen.at(-1)?.savedAtMs).toBe(manualSavedAt);
+      expect(statusMessages.get()?.text).toBe('保存しました（loaded.gimoza）');
 
-    statusMessages.failure('この地物は 1200 年には存在しません。');
-    await act(async () => {
-      store.getState().updateProjectSetting('gridVisible', false);
-    });
-    const savedAtBefore = seen[seen.length - 1]!.savedAtMs;
-    await act(async () => {
-      tick?.();
-    });
-    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+      statusMessages.failure('この地物は 1200 年には存在しません。');
+      const previousResult = statusMessages.get();
+      await touch(store);
+      clock.mockReturnValue(autoSavedAt);
+      await act(async () => {
+        expect(tick).not.toBeNull();
+        tick?.();
+      });
 
-    // 直前の結果はそのまま。最終保存の時刻だけが動く。
-    expect(statusMessages.get()?.text).toBe('この地物は 1200 年には存在しません。');
-    await waitFor(() => {
-      const last = seen[seen.length - 1]!;
-      expect(last.savedAtMs).not.toBeNull();
-      expect(last.savedAtMs).not.toBe(savedAtBefore);
-    });
+      // 自動保存の完了後も直前の結果はそのまま。最終保存の時刻だけが動く。
+      expect(api.save).toHaveBeenCalledTimes(2);
+      expect(seen.at(-1)?.savedAtMs).toBe(autoSavedAt);
+      expect(statusMessages.get()).toBe(previousResult);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('名前を付けて保存で選んだ先は、以後このセッションでは聞かない', async () => {
