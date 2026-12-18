@@ -60,8 +60,8 @@ import {
 import { buildForest, directChildIds, type Forest } from '../hierarchy/forest';
 import { resolveOwnLeafArea, type ShapeResolution } from '../hierarchy/resolve-shape';
 import { validateHierarchy } from '../hierarchy/validate';
-import { createTerminalShapeCache, extractTerminalShapes, type TerminalShapeCache } from '../spatial/terminals';
-import { detectTerminalOverlaps, type OverlapPair } from '../spatial/overlap';
+import { createTerminalShapeCache, extractTerminalShape, extractTerminalShapes, type TerminalShapeCache } from '../spatial/terminals';
+import { detectTerminalOverlaps, type OverlapPair, type TerminalShape } from '../spatial/overlap';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { validateSeries } from '../anchor-series';
 import { validateRingHierarchy } from '../ring-hierarchy';
@@ -1189,6 +1189,30 @@ export function checkSpatialOverlapsAtTimes(
     // 空間的重なりも末端排他も同じ地物の組。照合には片方の報告だけで足りる。
     return terminalExclusionsFrom(overlaps, features, atTime);
   });
+}
+
+/**
+ * 同じ断面（有効な地物・履歴順に重ねた頂点表）から、指定した末端 2 件だけを空間検査へ渡す。
+ * U10 は小さい id の面と相手の経度写しを組ごとに比べるため、他の面の有無で判定は変わらない。
+ */
+export function createSpatialOverlapProbe(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+  atTime: TimePoint,
+): (a: FeatureId, b: FeatureId) => boolean {
+  const { entries, features } = slicesAt(histories, atTime, calendar).existing;
+  const forest = buildForest(features);
+  const vertices = createVertexStore(entries.flatMap((entry) => [...entry.vertices.byId.values()]));
+  const terminals = new Map<FeatureId, TerminalShape | undefined>();
+  const resolve = (id: FeatureId): TerminalShape | undefined => {
+    if (!terminals.has(id)) terminals.set(id, extractTerminalShape(forest, vertices, id));
+    return terminals.get(id);
+  };
+  return (a, b) => {
+    const first = resolve(a);
+    const second = resolve(b);
+    return first !== undefined && second !== undefined && detectTerminalOverlaps([first, second]).length > 0;
+  };
 }
 
 // --- forbidden shared vertex ----------------------------------------------------
