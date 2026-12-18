@@ -451,8 +451,32 @@ export function buildSite(input: BuildInput): BuildResult {
     const result = buildInto(input, building);
     replaceDir(building, input.outDir);
     return result;
-  } finally {
-    rmSync(building, { recursive: true, force: true });
+  } catch (error) {
+    try {
+      rmSync(building, { recursive: true, force: true });
+    } catch (cleanupError) {
+      // 掃除の失敗で差し替えの失敗や、復元できなかった退避先の案内を隠さない。
+      const message = error instanceof Error ? error.message : String(error);
+      throw new AggregateError([error, cleanupError], `${message}（一時フォルダも削除できませんでした: ${building}）`, { cause: error });
+    }
+    throw error;
+  }
+}
+
+/** サイトの入れ替え時だけ、一時的な名前変更の拒否を短く待ってやり直す。 */
+function renameSiteDir(from: string, to: string): void {
+  const delays = [20, 40];
+  for (let retry = 0; ; retry += 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const wait = delays[retry];
+      if (wait === undefined || (code !== 'EPERM' && code !== 'EBUSY')) throw error;
+      // 同期の組み立て処理。待つのは最大 2 回（合計 60 ms）。
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+    }
   }
 }
 
@@ -462,15 +486,20 @@ export function buildSite(input: BuildInput): BuildResult {
  */
 function replaceDir(from: string, to: string): void {
   if (!existsSync(to)) {
-    renameSync(from, to);
+    renameSiteDir(from, to);
     return;
   }
   const old = `${from}.old`;
-  renameSync(to, old);
+  renameSiteDir(to, old);
   try {
-    renameSync(from, to);
+    renameSiteDir(from, to);
   } catch (error) {
-    renameSync(old, to);
+    try {
+      renameSiteDir(old, to);
+    } catch (restoreError) {
+      // 戻せなかった古いサイトは消さず、場所と差し替え・復元両方の失敗を知らせる。
+      throw new AggregateError([error, restoreError], `前のサイトを戻せませんでした。退避先: ${old}`, { cause: error });
+    }
     throw error;
   }
   rmSync(old, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
