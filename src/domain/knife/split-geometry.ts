@@ -31,11 +31,12 @@ import {
 } from '../geo/index';
 import { countLongEdgesInMultiPolygon, restoreDroppedPointsAcross } from '../geo/long-edge';
 import {
+  checkMultiPolygonInvariants,
   cutWithBoundary,
+  intersection,
   difference,
   EMPTY_MULTI_POLYGON,
   insertBoundaryVertices,
-  intersection,
   isOk,
   multiPolygonFromRing,
   quantizeMultiPolygon,
@@ -1164,6 +1165,7 @@ export function checkSplittable(
     line.kind === KNIFE_LINE_KIND.Open && manyPiecesFace
       ? splitIntoChords(linePts, quantizedOuter).length
       : 0;
+  let useLegacyRestoration = chordCount >= 1;
   if (chordCount >= 1) {
     // One chord keeps the 2-way gate's meaning: the line must run outside → through →
     // outside (FR-90). A line that dangles inside stays 貫通せず, as before. The gate looks
@@ -1215,9 +1217,14 @@ export function checkSplittable(
       cutsBeyondLine = continuations.some(([from, to]) => segmentMeetsFace(from, to, targetMp));
     }
 
-    const [inside, outside] = line.kind === KNIFE_LINE_KIND.Closed
-      ? cutWithBoundary(targetMp, clip)
-      : [intersection(targetMp, clip), difference(targetMp, clip)];
+    // 2 片を集合演算で作る経路は、刃が開いていても丸め前の同じ証拠から元の頂点を戻せる。
+    let [inside, outside] = cutWithBoundary(targetMp, clip);
+    if (line.kind === KNIFE_LINE_KIND.Open && (!isOk(inside) || !isOk(outside))) {
+      // 交点の丸めで戻した点が自己交差を作ることがある。片方だけを替えず、開いた刃の
+      // 従来の 2 片を作り直す。両方とも通常の U06 の検査を通る必要がある。
+      [inside, outside] = [intersection(targetMp, clip), difference(targetMp, clip)];
+      useLegacyRestoration = true;
+    }
     if (!isOk(inside) || !isOk(outside)) {
       return rejection(SPLIT_REJECT.InvalidShape);
     }
@@ -1240,9 +1247,18 @@ export function checkSplittable(
   // 集合演算が消した一直線上の途中の頂点を、元の面と線の点から全部の片へ挿し直す（合体（結合）・穴あけと
   // 同じ 1 本）。長い辺の有無によらず戻すので、下見の片も確定の片と同じ頂点を持つ。切り口の点が、隣と
   // 共有する一直線上の頂点の 1〜2 目盛り横に来ても、その頂点を戻す（戻さないと隣との共有が切れる）。
-  // 南極点の行で世界を一周する面では、消えると長い辺になる（B272）。閉じた刃は上で量子化前の交点と
-  // 元の辺を照合済み。開いた刃の既存の補正は `executeSplit` に残す。
+  // 南極点の行で世界を一周する面では、消えると長い辺になる（B272）。
   pieces = restoreDroppedPointsAcross(pieces, [...targetMp.flat(2), ...linePts]);
+
+  // 弦を歩く片と、上で従来の 2 片に戻した場合は、開いた刃の従来の補正も共通の検査の前に行う。
+  if (useLegacyRestoration) {
+    const original = pieces.map(sideOf);
+    const restored = restoreDroppedBoundaryVertices(targetMp, original);
+    if (restored.some((side, i) => side !== original[i] && checkMultiPolygonInvariants(side.area).length > 0)) {
+      return rejection(SPLIT_REJECT.InvalidShape);
+    }
+    pieces = restored.map((side) => side.area);
+  }
 
   // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
   // なるので、確定させずにここで断る。ここに届くのは、挿し直しても残る長い辺。ここで見るのは
@@ -1511,18 +1527,11 @@ export function executeSplit(
   // Mid-edge cut points are read off the pieces themselves (増分 8B の再手直し): every
   // new piece vertex lying on an original edge. Same seam-anchored system as
   // checkSplittable (R3): the reference is the target's outer-ring branch.
-  let pieces: readonly SplitSide[] = check.pieces ?? [check.sideA, check.sideB];
+  const pieces: readonly SplitSide[] = check.pieces ?? [check.sideA, check.sideB];
   let edgeCuts: readonly EdgeCutPoint[] = [];
   if (target.kind === FEATURE_KIND.Leaf) {
     const resolvedMp = resolveLeafShape(target.shape, store);
     const refLon = resolvedMp === undefined ? 0 : referenceLonForMultiPolygon(resolvedMp);
-    // 閉じた刃の元頂点は下見と同じ結果を使う。開いた刃は、格子の外の交点を丸めたため辺に
-    // ちょうどは乗らない元頂点をここで戻す（継ぎ目の検証 2-2）。切り口の計算より
-    // 前に戻す ―― 戻した点は元の頂点なので切り口には数えない（`computeEdgeCuts` は元の頂点の
-    // 座標を除く）。
-    if (resolvedMp !== undefined && line.kind !== KNIFE_LINE_KIND.Closed) {
-      pieces = restoreDroppedBoundaryVertices(alignMultiPolygon(resolvedMp, refLon), pieces);
-    }
     edgeCuts = computeEdgeCuts(
       target,
       store,
