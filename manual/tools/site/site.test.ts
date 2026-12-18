@@ -6,18 +6,23 @@
 // 変えたら、ここが赤になる）。手順が指す操作の名前が本物の動画の記録にあるかは、ここでは見ない
 // （`npm run manual:site` が本物の記録で見る）。
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import type { CatalogEntry } from '../../../scripts/ui-text-catalog';
 import { buildSite, findSampleDir, OperationsSchema, screenNamesIn, type BuildInput } from './build';
 import { checkLinks, extractCssUrls, extractRefs, forbiddenRef, resolveExact, startServer } from './links';
 import { buildNameIndex, checkScreenNames, isKnownScreenName, loadRepoCatalog, visibleText } from './names';
 import { FONT_SWITCH, fillPlaceholders, markScreenNames, parseClock, relativeHref, renderLayout } from './render';
+
+vi.mock('node:fs', async (importActual) => {
+  const fs = await importActual<typeof import('node:fs')>();
+  return { ...fs, renameSync: vi.fn(fs.renameSync), rmSync: vi.fn(fs.rmSync) };
+});
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const STAMP = { commit: 'abc1234', dirty: false, builtAt: '2026-12-10' } as const;
@@ -318,6 +323,117 @@ describe('組み立て', () => {
     put(input.stillDir, 'op-image.png', 'p');
     return input;
   }
+
+  describe('B390: サイトの差し替え', () => {
+    type Phase = 'backup' | 'install' | 'restore';
+    const rename = vi.mocked(renameSync);
+    const actualRename = rename.getMockImplementation()!;
+    /** Vitest 2.1 の withImplementation は同期の例外で元に戻らない。入れ子でも直前の実装を戻す。 */
+    function withFsMock<F extends (...args: never[]) => unknown, R>(
+      mock: MockInstance<F>, implementation: Parameters<MockInstance<F>['mockImplementation']>[0], run: () => R,
+    ): R {
+      const previous = mock.getMockImplementation();
+      if (previous === undefined) throw new Error('元のファイル操作がありません');
+      mock.mockImplementation(implementation);
+      try {
+        return run();
+      } finally {
+        mock.mockImplementation(previous);
+      }
+    }
+
+    function inject(input: BuildInput, fail: (phase: Phase, calls: number) => Error | undefined) {
+      const calls = { backup: 0, install: 0, restore: 0 };
+      const attempt = (from: Parameters<typeof renameSync>[0], to: Parameters<typeof renameSync>[1]): void => {
+        const phase = from === input.outDir ? 'backup' : String(from).endsWith('.old') ? 'restore' : 'install';
+        const error = fail(phase, ++calls[phase]);
+        if (error !== undefined) throw error;
+        actualRename(from, to);
+      };
+      return { calls, run: () => withFsMock(rename, attempt, () => buildSite(input)) };
+    }
+    const errno = (code: string) => Object.assign(new Error(code), { code });
+
+    it.each(['first-install', 'backup', 'install'] as const)('%s: 一時的な拒否のあとで入れ替える', (phase) => {
+      const input = fixture();
+      if (phase !== 'first-install') put(input.outDir, 'old.bin', '前のサイト');
+      const expectedPhase = phase === 'first-install' ? 'install' : phase;
+      const { calls, run } = inject(input, (step, n) => step === expectedPhase && n === 1 ? errno('EPERM') : undefined);
+      run();
+      expect(calls[expectedPhase]).toBe(2);
+      expect(existsSync(join(input.outDir, 'index.html'))).toBe(true);
+      expect(readdirSync(dirname(input.outDir))).toEqual(['site']);
+    });
+
+    it.each([false, true])('差し替えが失敗したら前のデータを失わない（復元も失敗: %s）', (restoreFails) => {
+      const input = fixture();
+      const original = Buffer.from([0, 255, 1, 128]);
+      put(input.outDir, 'sub/old.bin', '');
+      writeFileSync(join(input.outDir, 'sub/old.bin'), original);
+      const installError = errno('EPERM');
+      const restoreError = errno('EBUSY');
+      const { calls, run } = inject(input, (phase) =>
+        phase === 'install' ? installError : phase === 'restore' && restoreFails ? restoreError : undefined);
+      let thrown: unknown;
+      try { run(); } catch (error) { thrown = error; }
+      expect(rename.getMockImplementation()).toBe(actualRename);
+      expect(calls).toEqual({ backup: 1, install: 3, restore: restoreFails ? 3 : 1 });
+      const parent = dirname(input.outDir);
+      if (restoreFails) {
+        expect(thrown).toBeInstanceOf(AggregateError);
+        expect(thrown).toMatchObject({ cause: installError, errors: [installError, restoreError] });
+        const [backup] = readdirSync(parent);
+        expect(backup).toMatch(/^site\.building-.*\.old$/);
+        expect((thrown as Error).message).toContain(join(parent, backup!));
+        expect(readFileSync(join(parent, backup!, 'sub/old.bin'))).toEqual(original);
+      } else {
+        expect(thrown).toBe(installError);
+        expect(readdirSync(parent)).toEqual(['site']);
+        expect(readFileSync(join(input.outDir, 'sub/old.bin'))).toEqual(original);
+      }
+    });
+
+    it('復元と一時フォルダの掃除が両方失敗しても退避先と元の失敗を知らせる', () => {
+      const input = fixture();
+      put(input.outDir, 'old.bin', '前のサイト');
+      const installError = errno('EPERM');
+      const restoreError = errno('EBUSY');
+      const cleanupError = errno('EPERM');
+      const { run } = inject(input, (phase) =>
+        phase === 'install' ? installError : phase === 'restore' ? restoreError : undefined);
+      const remove = vi.mocked(rmSync);
+      const actualRemove = remove.getMockImplementation()!;
+      let thrown: unknown;
+      try {
+        withFsMock(remove, (path, options) => {
+          if (String(path).startsWith(`${input.outDir}.building-`)) throw cleanupError;
+          actualRemove(path, options);
+        }, run);
+      } catch (error) { thrown = error; }
+      expect(remove.getMockImplementation()).toBe(actualRemove);
+      expect(rename.getMockImplementation()).toBe(actualRename);
+      const parent = dirname(input.outDir);
+      const backup = readdirSync(parent).find((name) => name.endsWith('.old'))!;
+      expect(readFileSync(join(parent, backup, 'old.bin'), 'utf8')).toBe('前のサイト');
+      expect(thrown).toBeInstanceOf(AggregateError);
+      expect((thrown as Error).message).toContain(join(parent, backup));
+      expect(thrown).toMatchObject({
+        cause: { cause: installError, errors: [installError, restoreError] },
+        errors: [expect.any(AggregateError), cleanupError],
+      });
+    });
+
+    it('別の理由で拒否されたら、やり直さず前のサイトを保つ', () => {
+      const input = fixture();
+      put(input.outDir, 'old.bin', '前のサイト');
+      const unrelated = errno('EXDEV');
+      const { calls, run } = inject(input, (phase) => phase === 'backup' ? unrelated : undefined);
+      expect(run).toThrow(unrelated);
+      expect(calls).toEqual({ backup: 1, install: 0, restore: 0 });
+      expect(readFileSync(join(input.outDir, 'old.bin'), 'utf8')).toBe('前のサイト');
+      expect(readdirSync(dirname(input.outDir))).toEqual(['site']);
+    });
+  });
 
   it('操作の章は節ごとに動画か静止画を写し、時刻のボタンを節の中に置き、リンクが全部通る', async () => {
     const input = withOperations();
