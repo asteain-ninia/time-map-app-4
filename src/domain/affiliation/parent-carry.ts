@@ -67,7 +67,7 @@ import {
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { compare, compareNormalized, normalize, type Normalized } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import {
@@ -157,9 +157,17 @@ function ownEntriesOf(
   return histories.find((h) => h.featureId === featureId)?.series.entries ?? [];
 }
 
-/** `at` の年の記録で `featureId` が指している上位領域（最上位・記録の無い年は undefined）。 */
-function recordedParentAt(index: ExistenceIndex, featureId: FeatureId, at: TimePoint): FeatureId | undefined {
-  return index.spansOf.get(featureId)?.find(({ interval }) => insideAny(at, [interval], index.calendar))?.parentId;
+type NormalizeAt = (at: TimePoint) => Normalized;
+
+/** `at` の年の記録が指す親。先に効く記録を使う順序は変えない。 */
+function recordedParentAt(
+  index: ExistenceIndex, featureId: FeatureId, at: Normalized, normalizeBoundary: NormalizeAt,
+): FeatureId | undefined {
+  for (const { interval, parentId } of index.spansOf.get(featureId) ?? []) {
+    if (compareNormalized(normalizeBoundary(interval.start), at) <= 0 &&
+        (interval.end === null || compareNormalized(at, normalizeBoundary(interval.end)) < 0)) return parentId;
+  }
+  return undefined;
 }
 
 /** 所属の輪の検査は記録をたどる。輪を作った結果、集約地物が存在しなくなる場合も断る。 */
@@ -167,27 +175,27 @@ function isUnderAt(
   index: ExistenceIndex,
   featureId: FeatureId,
   ancestorId: FeatureId,
-  at: TimePoint,
+  at: Normalized,
+  normalizeBoundary: NormalizeAt,
 ): boolean {
   const seen = new Set<FeatureId>([featureId]);
-  let parent = recordedParentAt(index, featureId, at);
+  let parent = recordedParentAt(index, featureId, at, normalizeBoundary);
   while (parent !== undefined && !seen.has(parent)) {
     if (parent === ancestorId) return true;
     seen.add(parent);
-    parent = recordedParentAt(index, parent, at);
+    parent = recordedParentAt(index, parent, at, normalizeBoundary);
   }
   return false;
 }
 
-/**
- * 全部の系列の記録の始まり（古い順で、同じ年は 1 つにまとめる。上下の関係が変わりうる年）。{@link firstTimeUnder} を
- * 何度も呼ぶ側が前もって数えて渡す。
- */
+/** 全部の系列の記録の始まり（古い順で、同じ年は 1 つにまとめる。上下の関係が変わりうる年）。{@link firstTimeUnder} を
+ * 何度も呼ぶ側が前もって数えて渡す。 */
 export function recordStarts(histories: readonly FeatureHistory[], calendar: Calendar): readonly TimePoint[] {
   const sorted = histories
-    .flatMap((h) => h.series.entries.map((e) => e.start))
-    .sort((a, b) => compare(a, b, calendar));
-  return sorted.filter((t, i) => i === 0 || compare(sorted[i - 1]!, t, calendar) !== 0);
+    .flatMap((h) => h.series.entries.map(({ start }) => ({ start, day: normalize(start, calendar) })))
+    .sort((a, b) => compareNormalized(a.day, b.day));
+  return sorted.filter((t, i) => i === 0 || compareNormalized(sorted[i - 1]!.day, t.day) !== 0)
+    .map(({ start }) => start);
 }
 
 /**
@@ -208,13 +216,28 @@ export function firstTimeUnder(
   starts: readonly TimePoint[] = recordStarts(histories, calendar),
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): TimePoint | null {
-  const times = [
-    from,
-    ...starts.filter(
-      (t) => compare(t, from, calendar) > 0 && (until === null || compare(t, until, calendar) < 0),
-    ),
-  ];
-  return times.find((t) => isUnderAt(index, featureId, ancestorId, t)) ?? null;
+  // B247: 関係をたどるたびに、同じ記録の境界を暦に直し直さない。覚えはこの判定の間だけ持つ。
+  const memo = new Map<TimePoint, Normalized>();
+  const normalizeBoundary = (point: TimePoint): Normalized => {
+    const known = memo.get(point);
+    if (known !== undefined) return known;
+    const day = normalize(point, index.calendar);
+    memo.set(point, day);
+    return day;
+  };
+  const fromDay = normalize(from, calendar);
+  const untilDay = until === null ? null : normalize(until, calendar);
+  const onIndexCalendar = (time: TimePoint, day: Normalized): Normalized =>
+    calendar === index.calendar ? day : normalize(time, index.calendar);
+
+  if (isUnderAt(index, featureId, ancestorId, onIndexCalendar(from, fromDay), normalizeBoundary)) return from;
+  for (const time of starts) {
+    if (time === undefined) continue;
+    const day = normalize(time, calendar);
+    if (compareNormalized(day, fromDay) <= 0 || (untilDay !== null && compareNormalized(day, untilDay) >= 0)) continue;
+    if (isUnderAt(index, featureId, ancestorId, onIndexCalendar(time, day), normalizeBoundary)) return time;
+  }
+  return null;
 }
 
 /**
