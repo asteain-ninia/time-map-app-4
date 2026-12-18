@@ -386,3 +386,34 @@ it.each([false, true])('B58 review: 頂点の欠けた歴史の除外で解け�
   expect(parentAt(result.project, 'a', 175)).toBe('Q');
   expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
 });
+
+it.each([51, 101])('B58 review: 最上位の重複 %i 行の変更なしを繰り返し検査しない', (count) => {
+  const c = leafTile('c', 0, 0, 10, 10);
+  const p = leafTile('P', 20, 0, 10, 10);
+  const entry = (id: string, year: number, features: readonly Feature[], vertices: typeof p.vertices) => ({
+    anchor: anchorOf(id, features, vertices), start: timePointYear(year), end: null,
+  });
+  const raw = projectOf([
+    { featureId: fid('P'), series: { entries: [entry('P100', 100, [p.feature, c.feature], [...p.vertices, ...c.vertices])] } },
+    { featureId: fid('c'), series: { entries: Array.from({ length: count }, (_, i) =>
+      entry(`c-${String(i)}`, 100 + i, [c.feature], c.vertices)) } },
+  ]);
+  const report = only(checkConsistency(raw, CAL), (kind) => kind === INCONSISTENCY.TreeTopology);
+  const rows = buildRepairRows(report, { project: raw, calendar: CAL });
+  expect(rows).toHaveLength(count);
+  expect(rows.every((r) => r.inconsistency.detail === 'duplicate-id')).toBe(true);
+  const choices = rows.reduce((acc, row) =>
+    setRepairChoice(acc, row.index, REPAIR_OPTION.DetachToTopLevel), defaultRepairChoices(rows));
+  const verify = vi.mocked(checkHierarchyOverTime);
+  verify.mockClear();
+  try {
+    const result = applyChosenRepairs(raw, rows, choices, CAL);
+    expect(verify).not.toHaveBeenCalled();
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Unresolved);
+    if (result.outcome !== REPAIR_OUTCOME.Unresolved) throw new Error('重複が残っている');
+    expect(result.project).toBe(raw);
+    expect(result.remaining.inconsistencies.filter((i) => i.detail === 'duplicate-id')).toHaveLength(count);
+  } finally {
+    verify.mockClear();
+  }
+});

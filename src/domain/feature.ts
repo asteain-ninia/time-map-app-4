@@ -547,6 +547,13 @@ export function withParentId<F extends Feature>(
  * 上位領域がその年に居ないだけの記録（読む側が最上位と読む。B191）には使わない。
  */
 export function withVanishedParentDetached<F extends Feature>(feature: F): F {
+  if (
+    !('parentId' in feature) &&
+    !('topLevelByUser' in feature) &&
+    !('directDomain' in feature) &&
+    !('directDomainNamedByUser' in feature) &&
+    !('directDomainColorByUser' in feature)
+  ) return feature;
   const next: Record<string, unknown> = { ...feature };
   delete next['parentId'];
   delete next['topLevelByUser'];

@@ -285,27 +285,22 @@ function mapSnapshotFeatures(
   project: DomainProject,
   transform: (features: readonly Feature[]) => Feature[],
 ): DomainProject {
-  const histories: FeatureHistory[] = project.histories.map((h) => ({
-    featureId: h.featureId,
-    series: {
-      entries: h.series.entries.map((e) => ({
-        anchor: {
-          id: e.anchor.id,
-          snapshot: {
-            features: transform(e.anchor.snapshot.features),
-            vertices: e.anchor.snapshot.vertices,
-          },
-        },
-        start: e.start,
-        end: e.end,
-      })),
-    },
-  }));
-  // Spread the input so every optional project field (e.g. uiSettings, FR-109/110)
-  // survives the transform; only `histories` is replaced. Rebuilding the project as
-  // an explicit { histories, settings, baseMap } literal would silently DROP
-  // uiSettings, leaving the domain root inconsistent after any repair.
-  return { ...project, histories };
+  let changed = false;
+  const histories = project.histories.map((h) => {
+    let historyChanged = false;
+    const entries = h.series.entries.map((entry) => {
+      const before = entry.anchor.snapshot.features;
+      const features = transform(before);
+      if (features.length === before.length && features.every((f, i) => f === before[i])) return entry;
+      historyChanged = true;
+      return { ...entry, anchor: { ...entry.anchor, snapshot: { ...entry.anchor.snapshot, features } } };
+    });
+    if (!historyChanged) return h;
+    changed = true;
+    return { ...h, series: { ...h.series, entries } };
+  });
+  // 変更がなければ履歴の参照を保つ。修復の流れは、履歴が変わった場合にだけ重複を再検査する。
+  return changed ? { ...project, histories } : project;
 }
 
 /**
