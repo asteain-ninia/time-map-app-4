@@ -383,25 +383,40 @@ function partlyVanished(
   targetId: FeatureId,
 ): readonly PartlyVanished[] {
   const keyOf = (owner: FeatureId, anchorId: string): string => `${String(owner)}\u0000${anchorId}`;
+  // 上位領域を指す集約地物の錨だけ比べる。候補の無い世界では、掃除後の全錨の索引は要らない（B177）。
+  const candidates: (PartlyVanished & { readonly key: string })[] = [];
+  const keys = new Set<string>();
+  const candidateIds = new Set<FeatureId>();
+  for (const h of before) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) {
+        if (f.kind !== FEATURE_KIND.Aggregate || f.id === targetId || f.parentId === undefined) continue;
+        const key = keyOf(h.featureId, String(e.anchor.id));
+        candidates.push({ featureId: f.id, parentId: f.parentId, at: e.start, key });
+        keys.add(key);
+        candidateIds.add(f.id);
+      }
+    }
+  }
+  if (candidates.length === 0) return [];
   const kept = new Map<string, ReadonlySet<FeatureId>>();
   const present = new Set<FeatureId>();
   for (const h of after) {
     for (const e of h.series.entries) {
-      const ids = new Set<FeatureId>(e.anchor.snapshot.features.map((f) => f.id));
-      kept.set(keyOf(h.featureId, String(e.anchor.id)), ids);
-      for (const id of ids) present.add(id);
+      const key = keyOf(h.featureId, String(e.anchor.id));
+      const here = keys.has(key) ? new Set<FeatureId>() : undefined;
+      for (const f of e.anchor.snapshot.features) {
+        if (!candidateIds.has(f.id)) continue;
+        present.add(f.id);
+        here?.add(f.id);
+      }
+      // 同じ鍵が続く場合に、後の錨が空でも前の記録を上書きする点は同じ。
+      if (here !== undefined) kept.set(key, here);
     }
   }
   const out: PartlyVanished[] = [];
-  for (const h of before) {
-    for (const e of h.series.entries) {
-      const now = kept.get(keyOf(h.featureId, String(e.anchor.id)));
-      for (const f of e.anchor.snapshot.features) {
-        if (f.kind !== FEATURE_KIND.Aggregate || f.id === targetId || f.parentId === undefined) continue;
-        if (!present.has(f.id) || now?.has(f.id) === true) continue;
-        out.push({ featureId: f.id, parentId: f.parentId, at: e.start });
-      }
-    }
+  for (const { key, featureId, parentId, at } of candidates) {
+    if (present.has(featureId) && kept.get(key)?.has(featureId) !== true) out.push({ featureId, parentId, at });
   }
   return out;
 }
