@@ -31,6 +31,7 @@ import {
   withParentId,
   withPointVertexId,
   withReferenceName,
+  withVanishedParentDetached,
   type Feature,
 } from './feature';
 import { createVertex, createVertexStore } from './vertex';
@@ -419,4 +420,21 @@ describe('pruneVertexStore — drop vertices no feature cites', () => {
     const pruned = pruneVertexStore(store, [line]);
     expect([...pruned.byId.keys()].map(String)).toEqual(['a']);
   });
+});
+
+it('withVanishedParentDetached は変更なしなら同じ地物を返し、古い所属や印は取り除く', () => {
+  const top = createLeafFeature(asFeatureId('f'), attrs, color, createShape());
+  expect(withVanishedParentDetached(top)).toBe(top);
+  const legacy = [
+    { ...top, parentId: asFeatureId('p') },
+    { ...top, topLevelByUser: true as const },
+    { ...top, directDomain: true as const },
+    { ...top, directDomainNamedByUser: true as const },
+    { ...top, directDomainColorByUser: true as const },
+  ];
+  for (const feature of legacy) {
+    const detached = withVanishedParentDetached(feature);
+    expect(detached).not.toBe(feature);
+    expect(detached).toEqual(top);
+  }
 });

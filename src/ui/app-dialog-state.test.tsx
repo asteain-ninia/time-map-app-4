@@ -8,9 +8,11 @@ import type { StoreApi } from 'zustand/vanilla';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { asVertexId } from '../domain/ids';
-import { checkConsistency, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
+import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
+import { REPAIR_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
@@ -824,5 +826,176 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await app.click('draft-discard-drop');
     stop();
     expect(seen).toEqual([fid('b')]);
+  });
+});
+
+
+describe('B58: 読み込みの構造修復だけで解けた重複の行を当てない', () => {
+  it.each(['orphan', 'distinct-orphan', 'drop-orphan', 'duplicate-owner'] as const)(
+    '修復を既定のまま開いても州 A は国 P の所属のまま: %s',
+    async (source) => {
+      const a = leafTile('a', 0, 0, 8, 8, 'p');
+      const b = leafTile('b', 20, 0, 8, 8, 'p');
+      const p = withName(aggregate('p', ['a', 'b']), '国 P');
+      const owned = withName(a.feature, '州 A の正本');
+      const guest = source === 'orphan' || source === 'drop-orphan' ? owned : withName(a.feature, '州 A の別版');
+      const raw: DomainProject = {
+        ...buildEmptyProject(),
+        histories: [
+          history('p', [{ year: 1000, features: [p], vertices: [] }]),
+          history('a', [{ year: 1000, features: [owned], vertices: a.vertices }]),
+          history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+          source === 'duplicate-owner'
+            ? history('p', [{ year: 1200, features: [p, guest], vertices: a.vertices }])
+            : history('o', [{ year: 1200, features: [guest], vertices: a.vertices }]),
+        ],
+      };
+      const app = await mount(raw);
+      expect(app.has('repair-dialog')).toBe(true);
+      if (source === 'duplicate-owner') {
+        expect(screen.getByTestId('repair-list')).toHaveTextContent('同じ地物の歴史');
+      } else {
+        const orphanDefault = screen.getByTestId(`repair-option-0-${REPAIR_OPTION.MaterializeOrphanHistory}`);
+        expect(orphanDefault).toBeChecked();
+      }
+      const duplicate = screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DetachToTopLevel}$`));
+      expect(duplicate.some((option) => (option as HTMLInputElement).checked)).toBe(true);
+
+      if (source === 'drop-orphan') {
+        await app.click(`repair-option-0-${REPAIR_OPTION.DropOrphanHistory}`);
+      }
+      await app.click('repair-apply');
+
+      expect(app.has('repair-unresolved')).toBe(false);
+      expect(app.has('repair-dialog')).toBe(false);
+      if (source === 'distinct-orphan') {
+        expect(app.text('statusbar-result')).toContain(REPAIR_STRINGS.discarded(1));
+      }
+      const loaded = app.store.getState().domain;
+      expect(checkConsistency(loaded, CAL).inconsistencies).toEqual([]);
+      expect(loaded.histories.some((h) => h.featureId === fid('o'))).toBe(false);
+      expect(loaded.histories.filter((h) => h.featureId === fid('p'))).toHaveLength(1);
+      for (const year of [1100, 1300]) {
+        const at = timePointYear(year);
+        const child = featureByIdAt(loaded, at, fid('a'));
+        expect(child?.attributes.name).toBe('州 A の正本');
+        expect(child?.parentId).toBe(fid('p'));
+        const parent = featureByIdAt(loaded, at, fid('p'));
+        expect(parent?.kind).toBe('aggregate');
+        if (parent?.kind === 'aggregate') expect(parent.childIds).toEqual([fid('a'), fid('b')]);
+      }
+
+      await app.drop(loaded);
+      expect(app.has('repair-dialog')).toBe(false);
+      expect(serialize(app.store.getState().domain)).toEqual(serialize(loaded));
+    },
+  );
+});
+
+describe('B58: 解けた時点の除外を後の重複へ当てない', () => {
+  it.each(['year', 'day'] as const)('%s: 後の重複だけを再確認し、州を全部の時点から消さない', async (precision) => {
+    vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
+    const a = leafTile('a', 0, 0, 8, 8);
+    const owned = withName(a.feature, '州 A');
+    const start = precision === 'year' ? timePointYear(100) : timePointYearMonthDay(100, 1, 3);
+    const later = precision === 'year' ? timePointYear(200) : timePointYearMonthDay(100, 1, 9);
+    const aHistory = history('a', [
+      {year:100, features:[owned], vertices:a.vertices},
+      {year:200, features:[owned, owned], vertices:a.vertices},
+    ]);
+    const guest = history('orphan', [{year:100, features:[owned], vertices:a.vertices}]);
+    const b = leafTile('b', 20, 0, 8, 8);
+    const raw: DomainProject = { ...buildEmptyProject(), histories: [
+      history('b', [{year:0, features:[b.feature], vertices:b.vertices}]),
+      { ...aHistory, series: { entries: aHistory.series.entries.map((e,i) => ({...e,start:i===0?start:later})) } },
+      { ...guest, series: {entries: [{...guest.series.entries[0]!,start,end:later}]} },
+    ] };
+    const app = await mount(raw);
+    const old = app.store.getState().domain;
+    expect(app.has('repair-dialog')).toBe(true);
+    expect(screen.getByTestId(`repair-option-0-${REPAIR_OPTION.MaterializeOrphanHistory}`)).toBeChecked();
+    const rows = screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropTopologyFeature}$`));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.closest('li')?.textContent).toContain(precision === 'year' ? '100年' : '100年1月3日');
+    expect(rows[1]?.closest('li')?.textContent).toContain(precision === 'year' ? '200年' : '100年1月9日');
+    act(() => { fireEvent.click(rows[0]!); });
+    await app.flush();
+    await app.click('repair-apply');
+
+    // 後の行の既定の「最上位」は、同じ錨の重複自体を直さないので再び聞く。
+    // 前の行の「除外」が誤って走ると州が全期間から無くなり、そのまま開いてしまう。
+    expect(app.has('repair-unresolved')).toBe(true);
+    expect(app.store.getState().domain).toBe(old);
+    expect(screen.getByTestId('repair-list')).toHaveTextContent(precision === 'year' ? '200年' : '100年1月9日');
+    expect(screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropTopologyFeature}$`))).toHaveLength(1);
+    // 今度は実際に残っている行の「除外」を選んだときだけ、その選択を適用する。
+    const laterDrop = screen.getByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropTopologyFeature}$`));
+    act(() => { fireEvent.click(laterDrop); });
+    await app.flush();
+    await app.click('repair-apply');
+    const loaded = app.store.getState().domain;
+    expect(loaded).not.toBe(old);
+    expect(app.has('repair-dialog')).toBe(false);
+    expect(loaded.histories.map((h) => h.featureId)).toEqual([fid('b')]);
+    expect(checkConsistency(loaded, CAL).ok).toBe(true);
+  });
+  it('同じ正規化日なら、表示粒度が変わっても生きている行の選択を当てる', async () => {
+    const a = leafTile('a', 0, 0, 8, 8);
+    const b = leafTile('b', 20, 0, 8, 8);
+    const orphan = history('orphan', [{year:100, features:[], vertices:[]}]);
+    const raw: DomainProject = { ...buildEmptyProject(), histories:[
+      { ...orphan, series:{entries:[{...orphan.series.entries[0]!,start:timePointYearMonthDay(100,1,1)}]} },
+      history('a', [{year:100, features:[a.feature,a.feature], vertices:a.vertices}]),
+      history('b', [{year:0, features:[b.feature], vertices:b.vertices}]),
+    ] };
+    const app = await mount(raw);
+    const drop = screen.getByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropTopologyFeature}$`));
+    expect(drop.closest('li')?.textContent).toContain('100年1月1日');
+    act(() => { fireEvent.click(drop); });
+    await app.flush();
+    await app.click('repair-apply');
+    expect(app.has('repair-dialog')).toBe(false);
+    expect(app.store.getState().domain.histories.map((h) => h.featureId)).toEqual([fid('b')]);
+  });
+
+});
+
+describe('B58: 時点を作った錨を除外しても、その時点で残る重複を見落とさない', () => {
+  it.each(['missing-vertex', 'second-choice'] as const)('%s: 150年の生きている除外を全部適用する', async (scenario) => {
+    const a = leafTile('a', 0, 0, 8, 8);
+    const b = leafTile('b', 10, 0, 8, 8);
+    const d = leafTile('d', 20, 0, 8, 8);
+    const spared = leafTile('spared', 30, 0, 8, 8);
+    const A = withName(a.feature, 'アルファ');
+    const D = withName(d.feature, 'デルタ');
+    const raw: DomainProject = {...buildEmptyProject(), histories:[
+      history('a', [
+        {year:100, features:[A,A], vertices:a.vertices},
+        ...(scenario === 'second-choice' ? [{year:150, features:[A,A], vertices:a.vertices}] : []),
+      ]),
+      ...(scenario === 'second-choice'
+        ? [history('d', [{year:130, features:[D,D], vertices:d.vertices}])]
+        : [history('b', [{year:150, features:[b.feature], vertices:b.vertices.slice(1)}])]),
+      history('spared', [{year:0, features:[spared.feature], vertices:spared.vertices}]),
+    ]};
+    const app = await mount(raw);
+    expect(app.has('repair-dialog')).toBe(true);
+    const choose = (name: string): void => {
+      const options = screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropTopologyFeature}$`));
+      const at150 = options.find((option) => {
+        const title = option.closest('li')?.textContent;
+        return title?.includes(name) && title.includes('150年');
+      });
+      expect(at150).toBeDefined();
+      act(() => { fireEvent.click(at150!); });
+    };
+    choose('アルファ');
+    if (scenario === 'second-choice') choose('デルタ');
+    await app.flush();
+    await app.click('repair-apply');
+    expect(app.has('repair-dialog')).toBe(false);
+    const loaded = app.store.getState().domain;
+    expect(loaded.histories.map((h) => h.featureId)).toEqual([fid('spared')]);
+    expect(checkConsistency(loaded, CAL).ok).toBe(true);
   });
 });
