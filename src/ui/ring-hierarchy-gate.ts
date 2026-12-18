@@ -38,9 +38,9 @@
 import { resolveAt } from '../domain/anchor-series';
 import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
+import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { unwrapRingClosed } from '../domain/geo/seam';
-import { isStrictEdgeSubdivision } from '../domain/geo/strict-edge-subdivision';
 import { quantizeRing, ringSelfCrossingCount, ringZeroLengthEdgeCount } from '../domain/geometry/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
@@ -190,7 +190,7 @@ export function ringHierarchyViolationsIntroduced(
           const samePairReclassified = (v: RingViolation): boolean =>
             v.kind === RING_VIOLATION.HoleNotContained &&
             prior.exact.has(violationKey({ ...v, kind: RING_VIOLATION.HoleCrossesParent }));
-          if (fresh.some(samePairReclassified) && onlySubdivided(priorLeaf, priorStore, leaf, store)) {
+          if (fresh.some(samePairReclassified) && sameOutline(priorLeaf, priorStore, leaf, store, 'strictAddition')) {
             fresh = fresh.filter((v) => !samePairReclassified(v));
           }
         }
@@ -211,37 +211,6 @@ export function ringHierarchyViolationsIntroduced(
     }
   }
   return out;
-}
-
-/** 既存頂点は同じ id・座標・順序。追加点だけが元の辺の内部を順に分けるときに限る。 */
-function onlySubdivided(
-  before: LeafFeature, beforeStore: VertexStore, after: LeafFeature, afterStore: VertexStore,
-): boolean {
-  if (before.shape.rings.length !== after.shape.rings.length) return false;
-  let inserted = false;
-  for (const [i, prior] of before.shape.rings.entries()) {
-    const next = after.shape.rings[i]!;
-    if (prior.id !== next.id || prior.kind !== next.kind || prior.parentRingId !== next.parentRingId) return false;
-    const a = ringCoordinates(prior.vertexIds, beforeStore);
-    const b = ringCoordinates(next.vertexIds, afterStore);
-    if (a === undefined || b === undefined || a.length < 3 || b.length < a.length) return false;
-    const oldIds = new Set(prior.vertexIds);
-    let cursor = 0;
-    for (const [j, start] of a.entries()) {
-      const end = a[(j + 1) % a.length]!;
-      const id = prior.vertexIds[j]!;
-      if (id !== next.vertexIds[cursor] || start.lon !== b[cursor]?.lon || start.lat !== b[cursor]?.lat) return false;
-      cursor += 1;
-      const firstInserted = cursor;
-      while (cursor < b.length && !oldIds.has(next.vertexIds[cursor]!)) cursor += 1;
-      if (firstInserted < cursor) {
-        if (!isStrictEdgeSubdivision(start, end, b.slice(firstInserted, cursor))) return false;
-        inserted = true;
-      }
-    }
-    if (cursor !== b.length) return false;
-  }
-  return inserted;
 }
 
 /** 輪 1 本の形の傷の数。 */
