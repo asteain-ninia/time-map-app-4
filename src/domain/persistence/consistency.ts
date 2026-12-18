@@ -519,9 +519,10 @@ function ringHierarchyInconsistenciesFrom(
 function detectTerminalOverlapPairs(
   features: readonly Feature[],
   vertices: VertexStore,
+  cache?: TerminalShapeCache,
 ): OverlapPair[] {
   const forest = buildForest(features);
-  const shapes = extractTerminalShapes(forest, vertices);
+  const shapes = extractTerminalShapes(forest, vertices, cache);
   return detectTerminalOverlaps(shapes);
 }
 
@@ -1172,6 +1173,22 @@ export function checkHierarchyOverTime(
     out.push(...detectShapePreservation(slices, atTime));
   }
   return out;
+}
+
+/** 重なりの除外を当てる前に、元の報告の時点を現在の記録で調べる。 */
+export function checkSpatialOverlapsAtTimes(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+  times: readonly TimePoint[],
+): Inconsistency[] {
+  const cache = times.length > 1 ? createTerminalShapeCache() : undefined;
+  return times.flatMap((atTime) => {
+    const { entries, features } = slicesAt(histories, atTime, calendar).existing;
+    const vertices = createVertexStore(entries.flatMap((entry) => [...entry.vertices.byId.values()]));
+    const overlaps = detectTerminalOverlapPairs(features, vertices, cache);
+    // 空間的重なりも末端排他も同じ地物の組。照合には片方の報告だけで足りる。
+    return terminalExclusionsFrom(overlaps, features, atTime);
+  });
 }
 
 // --- forbidden shared vertex ----------------------------------------------------

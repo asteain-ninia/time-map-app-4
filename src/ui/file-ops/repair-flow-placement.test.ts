@@ -19,11 +19,12 @@ import {
   type ConsistencyReport,
   type DomainProject,
 } from '../../domain/persistence/index';
-import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
+import { checkHierarchyOverTime, checkSpatialOverlapsAtTimes } from '../../domain/persistence/consistency';
 
 vi.mock('../../domain/persistence/consistency', async (importActual) => {
   const actual = await importActual<typeof import('../../domain/persistence/consistency')>();
-  return { ...actual, checkHierarchyOverTime: vi.fn(actual.checkHierarchyOverTime) };
+  return { ...actual, checkHierarchyOverTime: vi.fn(actual.checkHierarchyOverTime),
+    checkSpatialOverlapsAtTimes: vi.fn(actual.checkSpatialOverlapsAtTimes) };
 });
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
@@ -415,5 +416,34 @@ it.each([51, 101])('B58 review: 最上位の重複 %i 行の変更なしを繰�
     expect(result.remaining.inconsistencies.filter((i) => i.detail === 'duplicate-id')).toHaveLength(count);
   } finally {
     verify.mockClear();
+  }
+});
+
+it('B58: 同じ履歴の同じ日の重なり再検査を、二つの診断で使い回す', () => {
+  const a = leafTile('a', 0, 0, 10, 10);
+  const b = leafTile('b', 5, 1, 10, 10);
+  const r = leafTile('r', 40, 0, 8, 8);
+  const raw = projectOf([
+    {featureId: fid('a'), series:{entries:[{anchor:anchorOf('a100',[a.feature],a.vertices), start:timePointYear(100),end:null}]}},
+    {featureId: fid('b'), series:{entries:[{anchor:anchorOf('b150',[b.feature],b.vertices.slice(1)), start:timePointYear(150),end:null}]}},
+    {featureId: fid('r'), series:{entries:[{anchor:anchorOf('r100',[r.feature],[...r.vertices,b.vertices[0]!]), start:timePointYear(100),end:null}]}},
+  ]);
+  const rows = buildRepairRows(checkConsistency(raw, CAL));
+  const overlaps = rows.filter((r) => r.options.some((o) => o.id === REPAIR_OPTION.DropOverlappingFeature));
+  expect(overlaps).toHaveLength(2);
+  const choices = overlaps.reduce((picked, row) =>
+    setRepairChoice(picked, row.index, REPAIR_OPTION.DropOverlappingFeature), defaultRepairChoices(rows));
+  const check = vi.mocked(checkSpatialOverlapsAtTimes);
+  check.mockClear();
+  try {
+    const result = applyChosenRepairs(raw, rows, choices, CAL);
+    expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
+    expect(check).toHaveBeenCalledOnce();
+    expect(check.mock.calls[0]?.[2]).toEqual([timePointYear(150)]);
+    if (result.outcome === REPAIR_OUTCOME.Applied) {
+      expect(result.project.histories.map((h) => h.featureId)).toEqual([fid('a'), fid('r')]);
+    }
+  } finally {
+    check.mockClear();
   }
 });

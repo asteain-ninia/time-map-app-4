@@ -998,3 +998,47 @@ describe('B58: 時点を作った錨を除外しても、その時点で残る�
     expect(checkConsistency(loaded, CAL).ok).toBe(true);
   });
 });
+
+describe('B58: 前の修復で解けた重なりから地物を消さない', () => {
+  it.each(['placement', 'no-placement', 'live-without-boundary'] as const)('%s: 既に解けた行だけ見送る', async (scenario) => {
+    const a = leafTile('a', 0, 0, 10, 10);
+    const b = leafTile('b', 5, 1, 10, 10);
+    const r = leafTile('r', 40, 0, 8, 8);
+    const c = leafTile('c', 60, 0, 8, 8, 'p');
+    const q = leafTile('q', 80, 0, 8, 8);
+    const live = scenario === 'live-without-boundary';
+    const raw: DomainProject = {...buildEmptyProject(), histories:[
+      history('a', [{year:100, features:[withName(a.feature,'アルファ')], vertices:a.vertices}]),
+      history('b', [{year:live ? 100 : 150, features:[withName(b.feature,'ベータ')], vertices:live ? b.vertices : b.vertices.slice(1)}]),
+      history('r', [{year:100, features:[r.feature], vertices:[...r.vertices,...b.vertices.slice(0,1)]}]),
+      ...(live ? [history('q', [{year:150, features:[q.feature], vertices:q.vertices.slice(1)}])] : []),
+      ...(scenario === 'placement' ? [
+        history('p', [{year:100, features:[aggregate('p',['c'])], vertices:[]},{year:125, features:[aggregate('p',['c']),withName(c.feature,'別の版')], vertices:c.vertices}]),
+        history('c', [{year:100, features:[withName(c.feature,'正本')], vertices:c.vertices}]),
+      ] : []),
+    ]};
+    const app = await mount(raw);
+    expect(app.has('repair-dialog')).toBe(true);
+    const repairList = screen.getByTestId('repair-list');
+    expect(repairList).toHaveTextContent('存在しない頂点参照');
+    if (scenario === 'placement') {
+      expect(repairList).toHaveTextContent('上位領域の歴史の錨の中にある下位領域の記録');
+    } else {
+      expect(repairList).not.toHaveTextContent('上位領域の歴史の錨の中にある下位領域の記録');
+    }
+    const overlap = screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropOverlappingFeature}$`)).find((option) => {
+      const text = option.closest('li')?.textContent;
+      return text?.includes('アルファ') && text.includes('ベータ') && text.includes('150年');
+    });
+    expect(overlap).toBeDefined();
+    act(() => { fireEvent.click(overlap!); });
+    await app.flush();
+    await app.click('repair-apply');
+    expect(app.has('repair-dialog')).toBe(false);
+    const loaded = app.store.getState().domain;
+    expect(loaded.histories.map((h) => h.featureId)).toEqual(
+      live ? [fid('b'),fid('r')] : scenario === 'placement' ? [fid('a'),fid('r'),fid('p'),fid('c')] : [fid('a'),fid('r')],
+    );
+    expect(checkConsistency(loaded, CAL).ok).toBe(true);
+  });
+});
