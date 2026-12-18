@@ -33,6 +33,7 @@ import {
   type InvariantViolation,
 } from './invariants';
 import { quantizeMultiPolygon } from './quantize';
+import { restoreCutBoundary } from './restore-cut-boundary';
 import {
   EMPTY_MULTI_POLYGON,
   type GeoMultiPolygon,
@@ -141,6 +142,7 @@ function runBooleanOp(
   op: BooleanOp,
   subject: GeoMultiPolygon,
   clip: GeoMultiPolygon,
+  keepCutBoundary = false,
 ): BooleanOpResult {
   // The WHOLE pipeline — input quantization, kernel call, AND output conversion —
   // runs inside one R2 try/catch. INPUT quantization is not safe to run outside it:
@@ -180,7 +182,8 @@ function runBooleanOp(
     // 2. Kernel + 3/4 conversion: the kernel can throw on degenerate input, and
     // the lib->geo conversion can throw (RangeError) if the kernel emits a
     // non-finite vertex.
-    return libMultiPolygonToGeo(runKernel(op, subjectLib, clipLib));
+    const raw = libMultiPolygonToGeo(runKernel(op, subjectLib, clipLib));
+    return keepCutBoundary ? restoreCutBoundary(raw, qSubject, qClip) : raw;
   });
 }
 
@@ -264,6 +267,16 @@ export function difference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpRes
 /** Boolean intersection (A ∩ B). May yield multiple disjoint pieces — all returned. */
 export function intersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Intersection, a, b);
+}
+
+/** 閉じた刃で使う 2 片。境界の元頂点を戻してから通常の量子化・検査を通す。 */
+export function cutWithBoundary(
+  subject: GeoMultiPolygon, clip: GeoMultiPolygon,
+): readonly [BooleanOpResult, BooleanOpResult] {
+  return [
+    runBooleanOp(BOOLEAN_OP.Intersection, subject, clip, true),
+    runBooleanOp(BOOLEAN_OP.Difference, subject, clip, true),
+  ];
 }
 
 /**
