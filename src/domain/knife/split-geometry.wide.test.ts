@@ -222,3 +222,39 @@ it('B36: 飛び地と穴のどちらも落とさず、長い側の元頂点を�
   expect(areas.find((poly) => poly.flat().some((q) => q.lon === 90))).toEqual([box(90, 25, 95, 30)]);
   expect(executeSplit(feature, store, knife)?.pieces).toEqual(preview.pieces);
 });
+
+it('B36: 斜めの外周と飛び地を開いた刃で分ける下見に、確定で使う元頂点が揃う', () => {
+  const xs = [-40, -30, -20, -10, 0, 10, 20, 30, 40];
+  const outer = [...xs.map((x) => c(x, x / 32)), ...[...xs].reverse().map((x) => c(x, x / 32 + 5))];
+  const { feature, store } = leaf(outer, [], [box(45, 7, 47, 9)]);
+  const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Open, points: [c(3.375, -5), c(3.375, 10)] };
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  const result = executeSplit(feature, store, knife);
+  expect(result?.pieces).toEqual(preview.pieces);
+  expect(preview.pieces?.flatMap((p) => p.area)).toHaveLength(3);
+  expect(preview.pieces?.flatMap((p) => p.area.flat(2))).toEqual(expect.arrayContaining(outer));
+});
+
+it('B36: 飛び地の分割では近接頂点の復元で自己交差する結果を採らない', () => {
+  const outer = [c(0, 0), c(4, 0.5), c(8, 1), c(8, 2), c(0, 1)];
+  const { feature, store } = leaf(outer, [], [box(12, 3, 13, 4)]);
+  const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Open, points: [c(-1.0000001, 0.25), c(11.9999999, 0.9)] };
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  const result = executeSplit(feature, store, knife);
+  expect(result?.pieces).toEqual(preview.pieces);
+  expect(preview.pieces?.flatMap((piece) => piece.area)).toHaveLength(3);
+  expect(result?.edgeCuts.some(({ coordinate }) => coordinate.lon === 4.0000001 && coordinate.lat === 0.5)).toBe(true);
+});
+
+it('B36: 穴を切る弦も、下見と確定の両方に元の穴の頂点を戻す', () => {
+  const xs = [-40, -30, -20, -10, 0, 10, 20, 30, 40];
+  const hole = [...xs.map((x) => c(x, x / 32)), ...[...xs].reverse().map((x) => c(x, x / 32 + 5))];
+  const { feature, store } = leaf(box(-50, -15, 50, 15), [hole]);
+  const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Open, points: [c(-37.199, -20), c(-37.199, 20)] };
+  const preview = checkSplittable(feature, store, knife);
+  if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
+  expect(preview.pieces?.flatMap((piece) => piece.area.flat(2))).toHaveLength(30);
+  expect(executeSplit(feature, store, knife)?.pieces).toEqual(preview.pieces);
+});
