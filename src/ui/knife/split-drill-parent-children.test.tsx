@@ -30,7 +30,7 @@ import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
-import { createOpenKnifeLine } from '../../domain/knife/knife-line';
+import { createClosedKnifeLine, createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import {
@@ -827,4 +827,35 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     expect(sharedIds.some((id) => id === v0.id || id === v1.id)).toBe(true);
     expectSettled(done, [1300, 1500, 1600]);
   });
+});
+
+it('B36: a wide closed split commits and survives save/reopen and undo/redo', () => {
+  const xs = [-160, -80, 0, 80, 160];
+  const outer = [...xs.map((x) => createCoordinate(x, (x + 160) / 1024)), ...[...xs].reverse().map((x) => createCoordinate(x, 20))];
+  const vertices = outer.map((p, i) => createVertex(asVertexId(`b36-old-${i}`), p));
+  const feature = createLeafFeature(fid('wide'), createBasicAttributes('wide', 0, 0), PIECE_COLOR,
+    createShape([createTerritoryRing(asRingId('b36-original'), vertices.map((v) => v.id))]));
+  const root = project([hist('wide', [[0, null, [feature], vertices]])]);
+  expect(incons(root)).toEqual([]);
+  const t = Y(100);
+  const store = verticesAt(root, t);
+  const result = executeSplit(feature, store, createClosedKnifeLine([
+    createCoordinate(71, -1), createCoordinate(170, -1), createCoordinate(170, 21), createCoordinate(71, 21),
+  ]));
+  expect(result).toBeDefined();
+  let next = 0;
+  const ids = {
+    nextFeatureId: () => fid(`b36-piece-${++next}`),
+    nextVertexId: () => asVertexId(`b36-point-${++next}`),
+    nextRingId: () => asRingId(`b36-ring-${++next}`),
+  };
+  const proposal = assembleSplitProposal({
+    target: feature, store: store.byId, result: result!, choice: createInheritanceChoiceAt(0),
+    nonInherited: { attributes: createBasicAttributes('east', 100, 100), color: PIECE_COLOR }, ids,
+  });
+  const done = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, t));
+  if (done.status !== PROCESS_STATUS.Committed) throw new Error(done.status);
+  const undo = done.command.undo(done.state).state;
+  const redo = done.command.redo(undo).state;
+  expectSettled({ before: root, state: done.state, undo, redo, createdIds: proposal.newFeatures.map((f) => f.id) }, [0, 100, 300]);
 });
