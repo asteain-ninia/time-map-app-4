@@ -17,8 +17,8 @@ import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, type Feature } from '../feature';
 import { toCell } from '../geo/grid-edge';
 import { anchorLonToRef, unwrapRing } from '../geo/seam';
-import { continuousGridSubdivision, continuousRawSubdivision, isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
-import { isOnQuantizeGrid, QUANTIZE_SCALE } from '../geometry/quantize';
+import { continuousGridSubdivision, isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
+import { QUANTIZE_SCALE } from '../geometry/quantize';
 import { existingSliceAt, sliceVertexStore, type Slice } from '../hierarchy/existence';
 import { buildForest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
@@ -225,9 +225,9 @@ function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longS
     }
     const start = oldFrame[j]!;
     const end = oldFrame[next]!;
-    return continuousGridSubdivision(start, end, newFrame.slice(from, to)) &&
-      ([before[j]!, ...after.slice(from, to), before[next]!].every(isOnQuantizeGrid) ||
-        continuousRawSubdivision(start, end, newFrame.slice(from, to)));
+    // 分割の輪の検査は U06 の格子で測る。元の頂点をそのまま保つ細分には、格子外の
+    // 古い座標での浮動小数の外積を重ねて要求しない。
+    return continuousGridSubdivision(start, end, newFrame.slice(from, to));
   };
 
   // 通常モードは閉じる辺の追加を先頭に置いてもよい。分割では始点を含め既存の並びを保つ。

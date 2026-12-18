@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest';
 
+import { createAnchor } from '../../domain/anchor';
+import { createAnchorEntry, withEntryEnd } from '../../domain/anchor-series';
 import { createHistory, execute, redo, undo, type History } from '../../domain/command';
 import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency';
 import { createCoordinate as c, type WorldCoordinate } from '../../domain/coordinate';
 import { applyAddProposal } from '../../domain/editing/apply-proposal';
-import { asRingId } from '../../domain/ids';
+import { asAnchorId, asRingId } from '../../domain/ids';
 import { COLOR, freshIdPorts, squareLeaf } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
@@ -274,4 +276,50 @@ it('継ぎ目で古い端の頂点が作り直された場合は、水平でも�
   });
   expect(serialize(history.state)).toEqual(serialize(root));
   expect(history.undoStack).toHaveLength(0);
+});
+
+it('後の年から継いだ切り口が、格子上で古い継ぎ目の輪郭を変えないなら確定できる', () => {
+  const lo = -99.99999999999997;
+  const hi = -95.00000000000004;
+  const initial = seedNeighbor(
+    squareLeaf(EAST, [c(lo, 0), c(-90, 0), c(-90, 10), c(hi, 10)]),
+    squareLeaf(WEST, [c(170, 0), c(170, 10), c(169, 10)]),
+    squareLeaf('hole', [c(-97, 4), c(-101, 4), c(hi, 10)]),
+    [0, 3], [0, 1],
+  );
+  const later = timePointYear(3);
+  const at3 = (lon: number) => lon === lo ? -100 : lon === hi ? -95 : lon;
+  const root = {
+    ...initial,
+    histories: initial.histories.map((h) => {
+      const original = h.series.entries[0]!;
+      const snapshot = original.anchor.snapshot;
+      const vertices = createVertexStore([...snapshot.vertices.byId.values()].map((v) => {
+        const lon = at3(v.coordinate.lon);
+        return lon === v.coordinate.lon ? v : createVertex(v.id, c(lon, v.coordinate.lat));
+      }));
+      return { ...h, series: { entries: [
+        withEntryEnd(original, later),
+        createAnchorEntry(createAnchor(asAnchorId(`${h.featureId}-later`), { ...snapshot, vertices }), later),
+      ] } };
+    }),
+  };
+  expect(westViolations(root)).toEqual([crossing]);
+  const { outcome, history } = split(createHistory(root), 4, -101, -89);
+  if (outcome.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(outcome));
+  expect(westViolations(history.state)).toEqual([{ ...crossing, kind: RING_VIOLATION.HoleNotContained }]);
+  const prior = featuresAt(root, BEGIN).find((f) => f.id === WEST);
+  const after = featuresAt(history.state, BEGIN).find((f) => f.id === WEST);
+  if (prior?.kind !== 'leaf' || after?.kind !== 'leaf') throw new Error('西の面が無い');
+  const priorIds = prior.shape.rings[0]!.vertexIds;
+  const afterIds = after.shape.rings[0]!.vertexIds;
+  expect(afterIds.filter((id) => priorIds.includes(id))).toEqual(priorIds);
+  expect(afterIds.filter((id) => !priorIds.includes(id)).map((id) =>
+    verticesAt(history.state, BEGIN).byId.get(id)?.coordinate,
+  )).toEqual([c(-98, 4)]);
+  expect(priorIds.map((id) => verticesAt(history.state, BEGIN).byId.get(id)?.coordinate))
+    .toEqual(priorIds.map((id) => verticesAt(root, BEGIN).byId.get(id)?.coordinate));
+  const undone = undo(history).history;
+  expect(serialize(undone.state)).toEqual(serialize(root));
+  expect(serialize(redo(undone).history.state)).toEqual(serialize(history.state));
 });
