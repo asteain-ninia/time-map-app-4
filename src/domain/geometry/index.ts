@@ -61,3 +61,5 @@ export {
   multiPolygonFromRing,
   multiPolygonFromPolygon,
 } from './boolean-ops';
+
+export { insertBoundaryVertices } from './insert-boundary-vertices';

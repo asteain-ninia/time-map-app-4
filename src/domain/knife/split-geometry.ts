@@ -34,6 +34,7 @@ import {
   cutWithBoundary,
   difference,
   EMPTY_MULTI_POLYGON,
+  insertBoundaryVertices,
   intersection,
   isOk,
   multiPolygonFromRing,
@@ -1608,34 +1609,22 @@ function restoreDroppedBoundaryVertices(
   const dist2 = (p: WorldCoordinate, q: WorldCoordinate): number =>
     (p.lon - q.lon) * (p.lon - q.lon) + (p.lat - q.lat) * (p.lat - q.lat);
 
-  const restoreOnRing = (ring: GeoRing): GeoRing => {
-    const n = ring.length;
-    const out: WorldCoordinate[] = [];
-    let changed = false;
-    for (let i = 0; i < n; i += 1) {
-      const a = ring[i]!;
-      const b = ring[(i + 1) % n]!;
-      out.push(a);
-      const maxLon = Math.max(a.lon, b.lon) + tol;
-      const minLat = Math.min(a.lat, b.lat) - tol;
-      const maxLat = Math.max(a.lat, b.lat) + tol;
-      const hits: { readonly t: number; readonly p: WorldCoordinate }[] = [];
-      for (let j = firstAtOrAbove(Math.min(a.lon, b.lon) - tol); j < missing.length; j += 1) {
-        const p = missing[j]!;
-        if (p.lon > maxLon) break;
-        if (p.lat < minLat || p.lat > maxLat) continue;
-        const { d2, t } = pointSegmentDistance2(p, a, b);
-        if (t <= 0 || t >= 1 || d2 > tol2) continue;
-        if (dist2(p, a) <= tol2 || dist2(p, b) <= tol2) continue;
-        hits.push({ t, p });
-      }
-      if (hits.length === 0) continue;
-      hits.sort((x, y) => x.t - y.t);
-      for (const h of hits) out.push(h.p);
-      changed = true;
+  const restoreOnRing = (ring: GeoRing): GeoRing => insertBoundaryVertices(ring, (a, b) => {
+    const maxLon = Math.max(a.lon, b.lon) + tol;
+    const minLat = Math.min(a.lat, b.lat) - tol;
+    const maxLat = Math.max(a.lat, b.lat) + tol;
+    const hits: { readonly parameter: number; readonly coordinate: WorldCoordinate }[] = [];
+    for (let j = firstAtOrAbove(Math.min(a.lon, b.lon) - tol); j < missing.length; j += 1) {
+      const p = missing[j]!;
+      if (p.lon > maxLon) break;
+      if (p.lat < minLat || p.lat > maxLat) continue;
+      const { d2, t } = pointSegmentDistance2(p, a, b);
+      if (t <= 0 || t >= 1 || d2 > tol2) continue;
+      if (dist2(p, a) <= tol2 || dist2(p, b) <= tol2) continue;
+      hits.push({ parameter: t, coordinate: p });
     }
-    return changed ? out : ring;
-  };
+    return hits;
+  });
 
   return pieces.map((side) => {
     let changed = false;
