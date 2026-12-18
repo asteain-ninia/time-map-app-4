@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import type { CatalogEntry } from '../../../scripts/ui-text-catalog';
 import { buildSite, findSampleDir, OperationsSchema, screenNamesIn, type BuildInput } from './build';
@@ -328,6 +328,20 @@ describe('組み立て', () => {
     type Phase = 'backup' | 'install' | 'restore';
     const rename = vi.mocked(renameSync);
     const actualRename = rename.getMockImplementation()!;
+    /** Vitest 2.1 の withImplementation は同期の例外で元に戻らない。入れ子でも直前の実装を戻す。 */
+    function withFsMock<F extends (...args: never[]) => unknown, R>(
+      mock: MockInstance<F>, implementation: Parameters<MockInstance<F>['mockImplementation']>[0], run: () => R,
+    ): R {
+      const previous = mock.getMockImplementation();
+      if (previous === undefined) throw new Error('元のファイル操作がありません');
+      mock.mockImplementation(implementation);
+      try {
+        return run();
+      } finally {
+        mock.mockImplementation(previous);
+      }
+    }
+
     function inject(input: BuildInput, fail: (phase: Phase, calls: number) => Error | undefined) {
       const calls = { backup: 0, install: 0, restore: 0 };
       const attempt = (from: Parameters<typeof renameSync>[0], to: Parameters<typeof renameSync>[1]): void => {
@@ -336,7 +350,7 @@ describe('組み立て', () => {
         if (error !== undefined) throw error;
         actualRename(from, to);
       };
-      return { calls, run: () => rename.withImplementation(attempt, () => buildSite(input)) };
+      return { calls, run: () => withFsMock(rename, attempt, () => buildSite(input)) };
     }
     const errno = (code: string) => Object.assign(new Error(code), { code });
 
@@ -362,6 +376,7 @@ describe('組み立て', () => {
         phase === 'install' ? installError : phase === 'restore' && restoreFails ? restoreError : undefined);
       let thrown: unknown;
       try { run(); } catch (error) { thrown = error; }
+      expect(rename.getMockImplementation()).toBe(actualRename);
       expect(calls).toEqual({ backup: 1, install: 3, restore: restoreFails ? 3 : 1 });
       const parent = dirname(input.outDir);
       if (restoreFails) {
@@ -390,11 +405,13 @@ describe('組み立て', () => {
       const actualRemove = remove.getMockImplementation()!;
       let thrown: unknown;
       try {
-        remove.withImplementation((path, options) => {
+        withFsMock(remove, (path, options) => {
           if (String(path).startsWith(`${input.outDir}.building-`)) throw cleanupError;
           actualRemove(path, options);
         }, run);
       } catch (error) { thrown = error; }
+      expect(remove.getMockImplementation()).toBe(actualRemove);
+      expect(rename.getMockImplementation()).toBe(actualRename);
       const parent = dirname(input.outDir);
       const backup = readdirSync(parent).find((name) => name.endsWith('.old'))!;
       expect(readFileSync(join(parent, backup, 'old.bin'), 'utf8')).toBe('前のサイト');
