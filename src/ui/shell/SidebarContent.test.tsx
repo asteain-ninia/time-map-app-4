@@ -339,6 +339,55 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(filter).toHaveFocus();
   });
 
+  it('B170: 矢印のスクロールを阻まれたら、後から手でスクロールしても焦点を奪わない', () => {
+    const leaves = Array.from({ length: 16 }, (_, i) =>
+      squareLeaf(`f-${String(i)}`, `記録 ${String(i)}`, i * 3, 0, 1),
+    );
+    const root = leaves.reduce((project, leaf) => withLeaf(project, leaf, 1000), emptyProject());
+    const { store } = renderWith(root);
+    act(() => {
+      for (const { feature } of leaves.slice(0, 14)) store.getState().setFeatureHidden(feature.id, true);
+    });
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const filter = screen.getByTestId('unified-list-filter');
+    const scroller = screen.getByTestId('ledger-scroller');
+    const target = 'event-list-item-anchor:f-14@1000';
+    expect(screen.queryByTestId(target)).not.toBeInTheDocument();
+    let requested = 0;
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true, get: () => 0, set: (value: number) => { requested = value; },
+    });
+    act(() => filter.focus());
+    fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    expect(requested).toBeGreaterThan(0);
+    expect(filter).toHaveFocus();
+    expect(screen.queryByTestId(target)).not.toBeInTheDocument();
+
+    Object.defineProperty(scroller, 'scrollTop', { configurable: true, writable: true, value: requested });
+    fireEvent.scroll(scroller);
+    expect(screen.getByTestId(target)).toBeInTheDocument();
+    expect(filter).toHaveFocus();
+  });
+
+  it('B170: 窓が移って元の行が消えても、矢印で進んだ行に焦点を当てる', () => {
+    const leaves = Array.from({ length: 46 }, (_, i) =>
+      squareLeaf(`f-${String(i)}`, `記録 ${String(i)}`, i * 3, 0, 1),
+    );
+    const root = leaves.reduce((project, leaf) => withLeaf(project, leaf, 1000), emptyProject());
+    const { store } = renderWith(root);
+    act(() => {
+      for (const { feature } of leaves.slice(1, -1)) store.getState().setFeatureHidden(feature.id, true);
+    });
+    fireEvent.click(screen.getByTestId('list-mode-history'));
+    const origin = screen.getByTestId('event-list-item-anchor:f-0@1000');
+    const target = 'event-list-item-anchor:f-45@1000';
+    expect(screen.queryByTestId(target)).not.toBeInTheDocument();
+    act(() => origin.focus());
+    fireEvent.keyDown(origin, { key: 'ArrowDown' });
+    expect(origin).not.toBeInTheDocument();
+    expect(screen.getByTestId(target)).toHaveFocus();
+  });
+
   it('B170: 通史の Tab と Enter は従来どおりで、時刻の関門を通る', async () => {
     const a = squareLeaf('f-a', '記録・旧');
     const root = renameLeafAt(withLeaf(emptyProject(), a, 1000), a, '記録・新', 1100);
