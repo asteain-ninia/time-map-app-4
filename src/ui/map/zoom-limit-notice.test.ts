@@ -33,6 +33,16 @@ describe('zoomLimitRefusal', () => {
     expect(zoomLimitRefusal('out', 2, RANGE, SETTINGS)?.status).toContain('最小ズーム倍率');
   });
 
+  it('全体表示で設定より下限が低いときは、その下限を 2 つの文に使う（B85）', () => {
+    const effectiveRange = { minZoom: 2.25, maxZoom: 50 };
+    const settings = { zoomMin: 4, zoomMax: 50 };
+    expect(zoomLimitRefusal('out', 2.3, effectiveRange, settings)).toBeNull();
+    expect(zoomLimitRefusal('out', 2.25, effectiveRange, settings)).toEqual({
+      side: ZOOM_LIMIT_NOTICE_STRINGS.sideMin(2.25),
+      status: ZOOM_LIMIT_NOTICE_STRINGS.statusMin(2.25),
+    });
+  });
+
   it('浮動小数のごくわずかなずれは「着いている」と読む', () => {
     expect(zoomLimitRefusal('in', 100 * (1 - 1e-12), RANGE, SETTINGS)).not.toBeNull();
   });
