@@ -147,7 +147,8 @@ export function deriveSelectedColor(fillColor: string): string {
     fillColor,
     (hsl) => ({
       h: hsl.h,
-      s: clamp(hsl.s + SELECTION_SATURATE_STEP, 0, 1),
+      // 無彩色（s=0）は色相を持たないので、鮮やかにすると色相 0（赤）が生まれてしまう。明るくするだけにする。
+      s: hsl.s === 0 ? 0 : clamp(hsl.s + SELECTION_SATURATE_STEP, 0, 1),
       l: clamp(hsl.l + SELECTION_LIGHTEN_STEP, 0, 1),
     }),
     fillColor,
