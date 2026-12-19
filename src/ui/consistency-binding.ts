@@ -2982,9 +2982,10 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
         access,
         {
           ...portsFor(proposal),
-          // B322: 削りや共有頂点の追従で壊れた輪を、最終結果だけ見て確定前に止める。
-          checkBeforeCommit: (finalState) =>
-            ringShapeViolationsIntroduced(access.getRoot(), finalState).map((violation) => ({
+          // B322: 元の記録からそのまま運んだ形だけは、期間を動かした直後と比べる。
+          // 期間の編集で作った形には、従来どおり編集の前から傷が増えていないかも問う。
+          checkBeforeCommit: (finalState, trialState) =>
+            ringShapeViolationsIntroduced(access.getRoot(), finalState, trialState).map((violation) => ({
               ...violation, operation: EDIT_OPERATION.ResolveInterval,
             })),
         },

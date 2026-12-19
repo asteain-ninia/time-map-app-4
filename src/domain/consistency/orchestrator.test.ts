@@ -552,7 +552,7 @@ describe('checkBeforeCommit は確定する形にだけ掛かり、どの経路�
   it('解決のあとの形に傷が残れば断り、記録しない。検査は解決のあとの形を受け取る', () => {
     const c = conflict(conflictIdFor(FA, FB), FA, FB);
     let detectCalls = 0;
-    const seen: State[] = [];
+    const seen: { finalState: State; trialState: State }[] = [];
     const log: SpyLog = { calls: [] };
     const ports = makePorts(log, {
       detectSpatial() {
@@ -560,15 +560,16 @@ describe('checkBeforeCommit は確定する形にだけ掛かり、どの経路�
         return detectCalls === 1 ? [c] : [];
       },
       applyResolution: (state: State) => ({ applied: [...state.applied, 'trimmed'] }),
-      checkBeforeCommit: (finalState: State) => {
-        seen.push(finalState);
+      checkBeforeCommit: (finalState, trialState) => {
+        seen.push({ finalState, trialState });
         return VIOLATION;
       },
     });
     const result = applyResolutions(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports);
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     expect(seen).toHaveLength(1);
-    expect(seen[0]?.applied).toContain('trimmed');
+    expect(seen[0]?.finalState.applied).toContain('trimmed');
+    expect(seen[0]?.trialState.applied).toEqual(['proposal:a']);
     expect(log.calls).not.toContain('makeCommand');
   });
 

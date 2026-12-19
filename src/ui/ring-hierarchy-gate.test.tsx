@@ -66,7 +66,7 @@ function faceWithTwoHoles(holeAPoint: Pt): { feature: LeafFeature; vertices: Ver
   return { feature, vertices: [...outer, ...holeA, ...holeB] };
 }
 
-function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a-1'): DomainProject {
+function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a-1', year = 1200): DomainProject {
   return {
     histories: [
       {
@@ -78,7 +78,7 @@ function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a
                 asAnchorId(anchor),
                 createAnchorSnapshot([face.feature], createVertexStore(face.vertices)),
               ),
-              timePointYear(1200),
+              timePointYear(year),
             ),
           ],
           calendar,
@@ -451,6 +451,16 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
         RING_HIERARCHY_GATE_STRINGS.where('面', '1200年'),
       ),
     );
+  });
+
+  it('期間の試行で作った交差は、元の輪と頂点 id が同じでも持ち越しとはみなさない', () => {
+    const moved = project(faceOf(BOWTIE), 'moved', 1000);
+    const final = project(faceOf(BOWTIE), 'after', 1000);
+
+    expect(ringShapeViolationsIntroduced(project(faceOf(BOWTIE)), final, moved)).toEqual([]);
+    const violations = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), final, moved);
+    expect(violations.map((v) => v.breaks)).toEqual([RING_BREAK.SelfCross]);
+    expect(ringShapeViolationsIntroduced(project(faceOf(SQUARE)), final, project(faceOf(SQUARE), 'moved', 1000))).toEqual(violations);
   });
 
   it('新しくできた長さ 0 の辺を止める（自己交差より先に言う）', () => {

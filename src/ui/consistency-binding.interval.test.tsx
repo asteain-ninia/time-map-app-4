@@ -35,7 +35,7 @@ import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consisten
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
-import { createShape, createTerritoryRing } from '../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonth, type TimePoint } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
@@ -318,6 +318,70 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
     const intent = buildEndHereIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1200));
     const { result } = started(root, intent);
     expect(result.status).toBe(PROCESS_STATUS.Committed);
+  });
+});
+
+describe('B322: 存続期間の編集で持ち越した既存の折り返し', () => {
+  const outside = {
+    cross: [[0, 0], [25, 0], [25, 18], [0, 18], [-5, 5], [-5, 12]],
+    spike: [[0, 0], [25, 0], [25, 18], [0, 18], [0, 8], [-5, 8], [0, 8]],
+    hole: box(0, 25, 0, 18),
+  } as const;
+  const hole = bodies('hole', [[2, 2], [5, 5], [5, 2], [2, 5]]);
+  const q = leaf('Q', ids4('Q'));
+  const qv = bodies('Q', box(20, 40, 0, 20));
+
+  it.each([
+    { form: 'cross', start: false, gap: false, priority: 'Q', restored: 2800 },
+    { form: 'spike', start: false, gap: false, priority: 'Q', restored: 2800 },
+    { form: 'hole', start: false, gap: false, priority: 'Q', restored: 2800 },
+    { form: 'cross', start: false, gap: true, priority: 'Q', restored: 2600 },
+    { form: 'cross', start: true, gap: false, priority: 'Q', restored: 2300 },
+    { form: 'cross', start: true, gap: false, priority: 'A', restored: 2300 },
+  ] as const)('もとから傷のある輪は期間を動かしても確定する ($form, $start, $gap, $priority)', ({ form, start, gap, priority, restored }) => {
+    const outer = bodies('A', outside[form]);
+    const base = leaf('A', outer.map((v) => v.id));
+    const af: LeafFeature = form !== 'hole' ? base : {
+      ...base,
+      shape: createShape([...base.shape.rings, createHoleRing(asRingId('hole'), hole.map((v) => v.id), asRingId('r-A'))]),
+    };
+    const legacy = form === 'hole' ? [...outer, ...hole] : outer;
+    const aYear = start ? 2400 : 0;
+    const before = reopened(project([
+      history('A', [{ year: aYear, ...(!start && { end: 2400 }), features: [af], vertices: legacy }]),
+      history('Q', start
+        ? [{ year: 2100, end: 2300, features: [q], vertices: qv }]
+        : gap
+          ? [{ year: 2500, end: 2600, features: [q], vertices: qv }, { year: 2700, end: 2800, features: [q], vertices: qv }]
+          : [{ year: 2500, end: 2800, features: [q], vertices: qv }]),
+    ]));
+    expect(loadIssues(before)).toEqual([]);
+    const binding = bindingOf(before);
+    const begun = binding.start(start
+      ? buildChangeStartIntent(asFeatureId('A'), anchorOf('A', aYear), timePointYear(2000))
+      : buildSetEndIntent(asFeatureId('A'), anchorOf('A', aYear), null));
+    if (!begun.ok || begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('競合の板が出ない');
+    const result = binding.applyResolutionsFor(begun.proposal)(begun.result.conflicts.map((c) => ({
+      conflictId: c.id, priorityFeatureId: asFeatureId(priority), adjustFeatureId: asFeatureId(priority === 'Q' ? 'A' : 'Q'),
+    })));
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    const next = reopened(result.state);
+    expect(loadIssues(next)).toEqual([]);
+    const loaded = effectiveStateAt(next, timePointYear(restored), calendar);
+    const restoredFace = loaded.features.find((f) => f.id === af.id);
+    if (priority === 'Q') expect(restoredFace).toEqual(af);
+    else {
+      // A を優先すると共有点は増えうるが、元の角とその座標は変わらない。
+      expect(restoredFace).toBeDefined();
+      expect(referencedVertexIds(restoredFace!)).toEqual(expect.arrayContaining(outer.map((v) => v.id)));
+    }
+    for (const vertex of legacy) expect(getVertex(loaded.store, vertex.id)?.coordinate).toEqual(vertex.coordinate);
+    const executed = result.command.execute(before).state;
+    expect(executed).toBe(result.state);
+    const undone = result.command.undo(executed).state;
+    expect(projectsEqual(undone, before)).toBe(true);
+    expect(projectsEqual(result.command.execute(undone).state, executed)).toBe(true);
   });
 });
 
