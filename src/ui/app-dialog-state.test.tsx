@@ -1777,6 +1777,47 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
 });
 
 
+describe('B399: 錨の削除の確定でも、その時点の上位領域の名前を言う', () => {
+  it.each(['midyear', 'january', 'year', 'fallback'] as const)('%s', async (mode) => {
+    const at = mode === 'january' ? timePointYearMonthDay(3000, 1, 1)
+      : mode === 'year' ? timePointYear(3000) : timePointYearMonthDay(3000, 6, 17);
+    const early = mode === 'midyear' || mode === 'fallback' ? timePointYear(3000) : timePointYear(2900);
+    const f = leafTile('f', 0, 0, 10, 10);
+    const child = leafTile('f', 0, 0, 10, 10, 'p');
+    const sibling = leafTile('b', 30, 0, 10, 10, 'p');
+    const timed = (id: string, rows: Parameters<typeof history>[1], dates: readonly { start?: typeof at; end?: typeof at }[]) => {
+      const h = history(id, rows);
+      return { ...h, series: { entries: h.series.entries.map((entry, i) => ({ ...entry, ...dates[i] })) } };
+    };
+    const root = { ...buildEmptyProject(), histories: [
+      timed('p', [
+        ...(mode === 'fallback' ? [] : [{ year: 2900, features: [withName(aggregate('p', ['b']), '旧名')], vertices: [] }]),
+        { year: 3000, features: [withName(aggregate('p', ['f']), '新名')], vertices: [] },
+      ], mode === 'fallback' ? [{ start: at }] : [{ start: early }, { start: at }]),
+      ...(mode === 'fallback' ? [] : [timed('b', [
+        { year: 2900, features: [sibling.feature], vertices: sibling.vertices },
+      ], [{ start: early, end: at }])]),
+      timed('f', [
+        { year: 2800, features: [f.feature], vertices: f.vertices },
+        { year: 3000, features: [child.feature], vertices: child.vertices },
+      ], [{}, { start: at }]),
+    ] };
+    expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
+    const app = await mount(root);
+    await startEditing(app, 3001, 'f');
+    await app.click('anchor-interval-summary-anchor-f-1');
+    await app.click('anchor-interval-delete-anchor-f-1');
+    expect(app.text('anchor-delete-impact-cascaded')).toContain('新名');
+    expect(app.text('anchor-delete-impact-cascaded')).not.toContain('旧名');
+    await app.click('anchor-delete-impact-confirm');
+    const status = app.text('statusbar-result');
+    expect(status).toContain('新名');
+    expect(status).not.toContain('旧名');
+    expect(checkConsistency(app.store.getState().domain, CAL).inconsistencies).toEqual([]);
+  });
+});
+
+
 it.each([
   ['消える', false],
   ['後の年に戻る', true],
