@@ -48,9 +48,9 @@ const at = timePointYear(3500);
 describe('parentAbsenceNotice', () => {
   it('後の年に終わる親: 終わる年と、その年から最上位になることを言う', () => {
     const text = parentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
-    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', '3600年', null));
+    expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', '3600年', null, true));
     expect(text).toContain('「北州」');
-    expect(text).toContain('その年から最上位になります');
+    expect(text).toContain('その年もこの上位領域を指す地物は、最上位になります');
     expect(text).not.toContain('再び現れ');
   });
 

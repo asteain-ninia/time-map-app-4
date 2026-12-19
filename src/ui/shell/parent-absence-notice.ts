@@ -27,7 +27,7 @@ export function parentAbsenceNotice(
   calendar: Calendar,
   index: ExistenceIndex = existenceIndexOf(histories, calendar),
 ): string | null {
-  return absenceText(parentName, upcomingParentAbsence(histories, parentId, at, targetIds, calendar, index));
+  return absenceText(parentName, upcomingParentAbsence(histories, parentId, at, targetIds, calendar, index), true);
 }
 
 /**
@@ -47,11 +47,12 @@ export function mergeParentAbsenceNotice(
   return absenceText(parentName, parentAbsenceWithin(index, parentId, window));
 }
 
-function absenceText(parentName: string, absence: ParentAbsence | null): string | null {
+function absenceText(parentName: string, absence: ParentAbsence | null, retainRecordedParent = false): string | null {
   if (absence === null) return null;
   return PARENT_ABSENCE_STRINGS.parentEnds(
     parentName,
     formatTimePoint(absence.from),
     absence.reappearsAt === null ? null : formatTimePoint(absence.reappearsAt),
+    retainRecordedParent,
   );
 }
