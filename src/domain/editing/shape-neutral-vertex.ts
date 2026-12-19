@@ -580,8 +580,11 @@ function insertInto(
   return changed ? createAnchorSnapshot(features, store) : snap;
 }
 
-/** T に効いている錨から、辺の両端（a の組・b の組のどれか）の座標を引く。どの写しでも同じ id の体は同じ座標。 */
-function edgeEndsAt(
+/**
+ * T に効いている錨から、辺の両端（a の組・b の組のどれか）の座標を引く。どの写しでも同じ id の体は同じ座標。
+ * どの錨にも両端がそろわなければ undefined（代わりの座標の引き方は呼び手が決める）。
+ */
+export function edgeEndsAt(
   histories: readonly FeatureHistory[],
   edge: CollinearEdge,
   at: TimePoint,
@@ -606,9 +609,16 @@ function firstBody(store: VertexStore, ids: ReadonlySet<VertexId>): Vertex | und
   return undefined;
 }
 
-/** 頂点表が `ids` のどれかを持つか（関係の無い錨を、地物を歩かずに飛ばす）。 */
-function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean {
-  for (const id of ids) if (store.byId.has(id)) return true;
+/**
+ * 頂点表 `store` が `ids` のどれかを持つか。小さいほうを歩く（後ろの錨を全部見るので、関係の無い錨を
+ * 地物を歩かずに飛ばすための前の篩。審査の指摘 4）。確定の手順（`apply-proposal.ts`）も同じ 1 本を使う。
+ */
+export function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean {
+  if (ids.size <= store.byId.size) {
+    for (const id of ids) if (store.byId.has(id)) return true;
+    return false;
+  }
+  for (const id of store.byId.keys()) if (ids.has(id)) return true;
   return false;
 }
 

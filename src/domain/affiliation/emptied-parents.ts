@@ -49,7 +49,7 @@
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
 import { effectiveEnd, resolveAt } from '../anchor-series';
-import { findHistoryContainingIn } from '../editing/containing-history';
+import { featureRecordAtIn, findHistoryContainingIn } from '../editing/containing-history';
 import { FEATURE_KIND, type Feature } from '../feature';
 import {
   aggregateRecordIntervals,
@@ -230,12 +230,7 @@ export function planMergeEmptiedParents(
     if (planned !== undefined) leaving.set(targetId, planned);
     else if (window !== undefined) leaving.set(targetId, [window]);
     if (planned === undefined) continue;
-    const found = findHistoryContainingIn(histories, targetId, at, calendar);
-    const resolved = found === undefined ? undefined : resolveAt(found.history.series, at, calendar);
-    const parentId =
-      resolved?.kind === 'present'
-        ? resolved.entry.anchor.snapshot.features.find((f) => f.id === targetId)?.parentId
-        : undefined;
+    const parentId = featureRecordAtIn(histories, targetId, at, calendar)?.parentId;
     if (parentId !== undefined) roots.push(parentId);
     // 居なくなる区間の中の後の年の錨で指していた上位領域も見る（3400 年の錨で上位領域 Q の下へ入る郡 X を結合した年で
     // 終わらせると、Q はその年から X を失う）。
