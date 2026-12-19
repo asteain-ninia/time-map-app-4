@@ -57,6 +57,8 @@ export const SURVEY_STRINGS = {
   restoreLineAction: '戻す',
   /** 読むだけで Ctrl+Z が止まり、状態行のボタンでなら線を戻せるとき。 */
   restoreLineViewOnly: '測量の線は、横の［戻す］で戻せます。',
+  restoreLineHiddenViewOnly: '鍵を開けても、消した測量の線は戻りません。',
+  restoreLineUnavailable: '消した測量の線は、もう戻せません。',
   /** ［戻す］・消した直後の Ctrl+Z で線を戻したあとの状態行。 */
   lineRestored: '測量の線を戻しました',
   /**

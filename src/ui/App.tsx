@@ -2044,13 +2044,12 @@ export function App(): JSX.Element {
       if (reason !== COMMAND_REFUSAL.ViewOnly) return;
       // 鍵を開けると消した線の覚えがなくなる。まだ横のボタンで戻せるときだけ、そちらを案内する。
       const surveyAction = surveyRestoreActionRef.current;
-      const canRestoreSurveyLine =
-        undo &&
-        surveyAction !== null &&
-        store.getState().survey.removed !== null &&
-        statusMessageStore.get()?.action === surveyAction;
+      const hasRemovedSurveyLine = undo && store.getState().survey.removed !== null;
+      const canRestoreSurveyLine = surveyAction !== null && statusMessageStore.get()?.action === surveyAction;
       statusMessageStore.refusalKeepingAction(
-        canRestoreSurveyLine ? SURVEY_STRINGS.restoreLineViewOnly : STATUS_STRINGS.historyViewOnly,
+        hasRemovedSurveyLine
+          ? canRestoreSurveyLine ? SURVEY_STRINGS.restoreLineViewOnly : SURVEY_STRINGS.restoreLineHiddenViewOnly
+          : STATUS_STRINGS.historyViewOnly,
       );
     };
     registry.register(COMMAND_ID.EditUndo, {
@@ -2083,7 +2082,12 @@ export function App(): JSX.Element {
     return store.subscribe((s, prev) => {
       if (s.survey.removed === prev.survey.removed) return;
       if (s.survey.removed === null && surveyRestoreActionRef.current !== null) {
-        statusMessageStore.dropAction(surveyRestoreActionRef.current);
+        const message = statusMessageStore.get();
+        if (message?.action === surveyRestoreActionRef.current && message.text === SURVEY_STRINGS.restoreLineViewOnly) {
+          statusMessageStore.set(SURVEY_STRINGS.restoreLineUnavailable, message.tone);
+        } else {
+          statusMessageStore.dropAction(surveyRestoreActionRef.current);
+        }
       }
       refreshUndoRedoEnabled();
     });
