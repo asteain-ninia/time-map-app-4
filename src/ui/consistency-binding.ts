@@ -1,3 +1,4 @@
+import { sameRecordedShape } from '../domain/shape-record';
 // U44 — the LIVE U13 binding (was a type骨格; now the real adapter).
 //
 // WHY THIS FILE EXISTS (integration-lens honesty, 教訓 5.33):
@@ -774,31 +775,11 @@ function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bS
   if (a.kind === FEATURE_KIND.Aggregate) {
     return b.kind === FEATURE_KIND.Aggregate && sameIdList(a.childIds, b.childIds);
   }
-  if (a.kind !== FEATURE_KIND.Leaf || b.kind !== FEATURE_KIND.Leaf || !sameRings(a.shape.rings, b.shape.rings)) {
-    return false;
-  }
-  for (const id of referencedVertexIds(a)) {
-    const av = getVertex(aStore, id);
-    const bv = getVertex(bStore, id);
-    if (av !== bv && (av === undefined || bv === undefined || !coordinatesEqual(av.coordinate, bv.coordinate))) {
-      return false;
-    }
-  }
-  return true;
+  return a.kind === FEATURE_KIND.Leaf && b.kind === FEATURE_KIND.Leaf && sameRecordedShape(a, aStore, b, bStore);
 }
 
 function sameIdList<T>(a: readonly T[], b: readonly T[]): boolean {
   return a === b || (a.length === b.length && a.every((x, i) => x === b[i]));
-}
-
-/** 輪の並びが、種類・id・入れ子・頂点の並びで同じか（記録のオブジェクトが別でもよい）。 */
-function sameRings(a: LeafFeature['shape']['rings'], b: LeafFeature['shape']['rings']): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  return a.every((r, i) => {
-    const s = b[i]!;
-    return r.kind === s.kind && r.id === s.id && r.parentRingId === s.parentRingId && sameIdList(r.vertexIds, s.vertexIds);
-  });
 }
 
 /**

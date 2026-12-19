@@ -38,6 +38,7 @@
 import { resolveAt } from '../domain/anchor-series';
 import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
+import { sameRecordedShape } from '../domain/shape-record';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { unwrapRingClosed } from '../domain/geo/seam';
@@ -345,23 +346,10 @@ function isCarriedShape(
   history: FeatureHistory | undefined,
   trial: { readonly leaf: LeafFeature; readonly store: VertexStore },
 ): boolean {
-  const rings = trial.leaf.shape.rings;
   return history?.series.entries.some(({ anchor: { snapshot } }) => {
     const old = snapshot.features.find((f) => f.id === trial.leaf.id);
-    if (old === undefined || !isLeaf(old) || old.shape.rings.length !== rings.length) return false;
-    return old.shape.rings.every((ring, i) => {
-      const carried = rings[i]!;
-      if (
-        ring.id !== carried.id || ring.kind !== carried.kind || ring.parentRingId !== carried.parentRingId ||
-        ring.vertexIds.length !== carried.vertexIds.length
-      ) return false;
-      return ring.vertexIds.every((id, j) => {
-        if (id !== carried.vertexIds[j]) return false;
-        const a = getVertex(snapshot.vertices, id)?.coordinate;
-        const b = getVertex(trial.store, id)?.coordinate;
-        return a !== undefined && b !== undefined && a.lon === b.lon && a.lat === b.lat;
-      });
-    });
+    return old !== undefined && isLeaf(old) &&
+      sameRecordedShape(old, snapshot.vertices, trial.leaf, trial.store, true);
   }) ?? false;
 }
 
@@ -401,7 +389,10 @@ export function ringShapeViolationsIntroduced(
         let breaks = introducedRingFlaw(feature, vertices, prior);
         if (breaks !== undefined && trialById !== undefined) {
           const trial = priorLeafAt(trialById.get(history.featureId), feature.id, at, calendar);
-          if (trial !== undefined && isCarriedShape(priorHistory, trial)) {
+          if (trial !== undefined && isCarriedShape(priorHistory, trial) &&
+              (sameRecordedShape(trial.leaf, trial.store, feature, vertices, true) ||
+                sameOutline(trial.leaf, trial.store, feature, vertices, 'strictAddition'))) {
+            // 傷の数が同じでも別の交差ができる。形が変わっていない場合だけ持ち越しを許す。
             breaks = introducedRingFlaw(feature, vertices, trial);
           }
         }

@@ -1167,4 +1167,16 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
       breaks: RING_BREAK.SelfCross, featureId: asFeatureId('A'), at: timePointYear(3000),
     })]);
   });
+  it.each([
+    ['削られる元の交差', [['a0', 0, 0], ['a1', 25, 0], ['a2', 30, 10], ['a3', 30, 4], ['a4', 25, 18], ['a5', 0, 18]]],
+    ['西に残る元の交差', [['a0', 0, 0], ['a1', 25, 0], ['a2', 25, 18], ['a3', 0, 18], ['a4', -5, 5], ['a5', -5, 12]]],
+  ] as const)('B322: %sは後の年の別の交差を隠さない', (_, corners) => {
+    const { result } = tryExtendThroughQ([20, 19.5], face('A', corners), [v('q0', 20, 19)]);
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    if (result.status !== PROCESS_STATUS.Rejected) return;
+    expect(result.detail).toEqual([expect.objectContaining({
+      breaks: RING_BREAK.SelfCross, featureId: asFeatureId('A'), at: timePointYear(3000),
+    })]);
+  });
+
 });
