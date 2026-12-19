@@ -299,12 +299,10 @@ export const PROPERTY_STRINGS = {
     names === ''
       ? `下位領域 ${String(count)} 件は、この年から最上位になります`
       : `下位領域 ${String(count)} 件（${names}）は、この年から最上位になります`,
-  /**
-   * 終わらせる地物が後の年の錨で再び現れるとき（増分 7 の手直し 2 回目）。子が最上位に
-   * なるのはその年までで、再び現れた年からは元の所属に戻る（子の居ない殻を作らない）。
-   */
-  endHereImpactReappears: (year: string): string =>
-    `この地物は${year}の記録で再び現れます。下位領域はその年から元の所属に戻ります`,
+  /** 地物自身が戻ることと、実際に元の所属に戻る子を別に言う（B395）。 */
+  endHereImpactReappears: (year: string): string => `この地物は${year}の記録で再び現れます`,
+  endHereImpactChildrenReturn: (count: number): string =>
+    `そのうち下位領域 ${String(count)} 件はその年から元の所属に戻ります`,
   /**
    * 一緒に終わる、その年より後の記録（途切れずに続いていたもの。手直し 3 回目）。数えるのは中身の
    * 変わる記録だけ（帳簿のために割られた錨は数えない。4 回目 #5）。

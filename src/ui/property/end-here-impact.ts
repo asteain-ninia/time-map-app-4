@@ -198,6 +198,7 @@ export function buildEndHereImpactView(input: {
   readonly promotedNames: readonly string[];
   /** 途切れの後に再び現れるならその年の表示（「1700年」）。ずっと終わるなら省く。 */
   readonly reappearsLabel?: string;
+  readonly returningPromotedCount?: number;
   /** 一緒に終わる、その年より後の途切れずに続いていた記録の件数（手直し 3 回目）。 */
   readonly trimmedCount?: number;
   /**
@@ -209,6 +210,7 @@ export function buildEndHereImpactView(input: {
   readonly laterAffiliations?: readonly { readonly name: string; readonly yearLabel: string }[];
 }): EndHereImpactView {
   const { targetName, yearLabel, promotedCount, promotedNames, reappearsLabel } = input;
+  const returningPromotedCount = input.returningPromotedCount ?? 0;
   const trimmed = input.trimmedCount ?? 0;
   const cascaded = input.cascaded ?? [];
   const laterAffiliations = input.laterAffiliations ?? [];
@@ -236,7 +238,12 @@ export function buildEndHereImpactView(input: {
                 PROPERTY_STRINGS.endHereImpactPromoted(promotedCount, summarizeNames(promotedNames)),
                 ...(reappearsLabel === undefined
                   ? []
-                  : [PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel)]),
+                  : [
+                      PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel),
+                      ...(returningPromotedCount === 0 ? [] : [
+                        PROPERTY_STRINGS.endHereImpactChildrenReturn(returningPromotedCount),
+                      ]),
+                    ]),
               ],
       },
       {
