@@ -34,7 +34,7 @@
 // （計画 §7.5）が、同じ 1 本を呼ぶ見込み。純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { normalizeSeries, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { effectiveEnd, normalizeSeries, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import {
   commonOptionalOf,
@@ -59,7 +59,6 @@ import { vertexCoordKey } from '../vertex-weld';
 
 import {
   cutOwnedSeries,
-  effectiveEnd,
   syncAggregateChildIds,
   mergeIntervals,
   splitSeriesAt,

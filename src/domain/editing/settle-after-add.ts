@@ -29,7 +29,7 @@
 //   2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { resolveAt, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, resolveAt, type AnchorEntry } from '../anchor-series';
 import {
   cutOwnedSeries,
   featurePresence,
@@ -59,7 +59,6 @@ import {
   collectRawIds,
   deterministicMint,
   effectiveStateAt,
-  entryEffectiveEnd,
   materializeDirectDomainOverTime,
   splitHistoryAt,
 } from '../promotion/materialize-over-time';
@@ -385,7 +384,7 @@ function carveDirectDomains(
       touched = true;
       if (outcome.kind === 'covered') {
         // 覆い尽くされた: この錨の区間から直轄領を無くす。
-        cuts.push({ start: entry.start, end: entryEffectiveEnd(entries, i, calendar) });
+        cuts.push({ start: entry.start, end: effectiveEnd(entries, i, calendar) });
         return;
       }
       mintedEarlier.push(...outcome.minted);

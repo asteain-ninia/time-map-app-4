@@ -20,6 +20,7 @@ import type { Anchor, AnchorSnapshot } from '../anchor';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import {
   createAnchorEntry,
+  effectiveEnd,
   normalizeSeries,
   resolveAt,
   withUniqueAnchorId,
@@ -39,7 +40,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { VertexStore } from '../vertex';
 
-import { effectiveEnd, featurePresence, subtractIntervals, type TimeInterval } from './interval-edit';
+import { featurePresence, subtractIntervals, type TimeInterval } from './interval-edit';
 import { materializeOwnSeries } from './materialize';
 
 /**

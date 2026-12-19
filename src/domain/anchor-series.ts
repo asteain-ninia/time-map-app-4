@@ -415,6 +415,26 @@ function indexOfAnchor(series: AnchorSeries, id: AnchorId): number {
   return series.entries.findIndex((e) => e.anchor.id === id);
 }
 
+/**
+ * 錨 `i` が実際に効く終わり（自分の書かれた終わりか、次の錨の始まりの早いほう。同じ時刻なら自分の終わり）。
+ * どちらも無ければ null（ずっと先まで）。`i` が範囲の外でも null。
+ *
+ * 記録の断面を区間で数える所は、どこもこの 1 本を使う（写しを作らない。開発ガイド §5.44）。次の錨の始まりより
+ * 後ろに終わりが書かれた系列（INV-2 の破れ。開いたあと正規化を通していない系列）でも、次の錨の始まりで切る。
+ */
+export function effectiveEnd(
+  entries: readonly AnchorEntry[],
+  i: number,
+  calendar: Calendar,
+): TimePoint | null {
+  const entry = entries[i];
+  if (entry === undefined) return null;
+  const next = entries[i + 1];
+  if (entry.end === null) return next?.start ?? null;
+  if (next === undefined) return entry.end;
+  return compare(entry.end, next.start, calendar) <= 0 ? entry.end : next.start;
+}
+
 // --- §5.8 resolution: effective anchor at a time ----------------------------
 
 /**

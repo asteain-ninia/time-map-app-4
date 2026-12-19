@@ -24,9 +24,8 @@
 // 区間の形（`existenceIntervals`）は断面の形と同じ決まりを、記録の区間の上で解く。どの年で引いても、断面の形と
 // 同じ答えになる（`existence.test.ts` の性質テスト）。純粋。
 
-import { resolveAt } from '../anchor-series';
+import { effectiveEnd, resolveAt } from '../anchor-series';
 import {
-  effectiveEnd,
   intersectIntervals,
   mergeIntervals,
   subtractIntervals,

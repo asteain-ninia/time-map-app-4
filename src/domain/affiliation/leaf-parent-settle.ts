@@ -31,7 +31,7 @@
 // 純粋。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import type { AnchorEntry } from '../anchor-series';
+import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   featureDisplayName,
   FEATURE_KIND,
@@ -49,7 +49,6 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import {
-  effectiveEnd,
   insideAny,
   intersectIntervals,
   mergeIntervals,

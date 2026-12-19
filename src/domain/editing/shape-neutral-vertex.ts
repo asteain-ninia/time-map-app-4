@@ -9,7 +9,7 @@
 // - `insertCollinearVertex`: 入れる。辺 a–b の途中に、一直線の頂点を足す。
 // - `renameVertexAtSamePoint`: 付け替える。頂点の id を、同じ座標にある別の頂点の id に替える。
 // - `closeOverTime`: 中核。関係する錨を全部の履歴から集め、局所の条件で候補にし、年の重なりで閉じる。区間は記録の
-//   断面（錨の開始〜次の錨の開始か書かれた終わり。`entryEffectiveEnd`）で数える（教訓 §5.114）。
+//   断面（錨の開始〜次の錨の開始か書かれた終わり。`effectiveEnd`）で数える（教訓 §5.114）。
 //
 // 輪への並べ方（`edgeIndexFor`・`spliceSeamsAfter`・`vertexIdLists`・`squaredDistance`）もここに置き、確定の手順
 // （`apply-proposal.ts`）はここから読む。並べ方の写しを作らない（教訓 §5.44）。
@@ -17,7 +17,7 @@
 // 純粋。入力を書き換えず、変化が無ければ同じ値を返す。
 
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
-import { resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import {
   FEATURE_KIND,
@@ -38,7 +38,6 @@ import { quantizedEqual } from '../geometry/index';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
-import { entryEffectiveEnd } from '../promotion/materialize-over-time';
 import {
   RING_KIND,
   createShape,
@@ -172,7 +171,7 @@ export type AcceptedAnchors = readonly (readonly boolean[])[];
  * そのため呼び手は、頂点が辺の途中に乗らない錨（その年は頂点の乗る辺を引いていない錨）を `related` に数えない
  * （{@link insertCollinearVertex}）。
  *
- * 錨の効く区間は記録の断面で数える（開始〜`entryEffectiveEnd`。存在の断面ではない。教訓 §5.114）。純関数。
+ * 錨の効く区間は記録の断面で数える（開始〜`effectiveEnd`。存在の断面ではない。教訓 §5.114）。純関数。
  */
 export function closeOverTime(
   histories: readonly FeatureHistory[],
@@ -188,7 +187,7 @@ export function closeOverTime(
     entries.forEach((entry, e) => {
       const snap = entry.anchor.snapshot;
       if (!related(snap)) return;
-      const ref = { h, e, start: entry.start, end: entryEffectiveEnd(entries, e, calendar) };
+      const ref = { h, e, start: entry.start, end: effectiveEnd(entries, e, calendar) };
       if (localOk(snap)) candidates.push(ref);
       else refused.push(ref);
     });
@@ -483,7 +482,7 @@ export function insertCollinearVertex(
  * - **判定と断面は開くときの検査と同じ**（原則 10）。重なりは存在する地物の断面（`existingSliceAt`・
  *   `sliceVertexStore`）の末端の形（`extractTerminalShapes` → `detectTerminalOverlaps`）。T 字は継ぎ目の検出
  *   （`tJunctionKeys`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
- *   前から効くものの区間（開始〜`entryEffectiveEnd` と T の早いほう）の中の年。入れる前の記録の同じ年にもある重なりの
+ *   前から効くものの区間（開始〜`effectiveEnd` と T の早いほう）の中の年。入れる前の記録の同じ年にもある重なりの
  *   組と、同じ年の同じ位置にもある T 字は数えない（同じ組の T 字が別の年や辺の別の所に前からあっても、増えた T 字は数える）。
  * - 調べる地物・頂点・辺は、入れた辺の近くだけに絞る（`rewrite-breaks.ts` の頭の注記）。答えは全部で調べたときと同じ。
  * - T とその後の年は、確定の前の検査が見る。純関数。
@@ -524,7 +523,7 @@ function breaksWithin(
       const old = before[h]!.series.entries[e]!;
       const span = entry === old ? undefined : spanOf(entry, old);
       if (span === undefined) return;
-      const end = entryEffectiveEnd(entries, e, calendar);
+      const end = effectiveEnd(entries, e, calendar);
       const { start, until } = span;
       const cut = until !== undefined && (end === null || compare(until, end, calendar) < 0) ? until : end;
       spans.push({ start, end: cut, bent: bent.has(entry) });
@@ -641,7 +640,7 @@ function exactlyOnLine(snap: AnchorSnapshot, [p, q]: readonly [VertexId, VertexI
 function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, calendar: Calendar): boolean {
   const entry = entries[e];
   if (entry === undefined || compare(entry.start, at, calendar) > 0) return false;
-  const end = entryEffectiveEnd(entries, e, calendar);
+  const end = effectiveEnd(entries, e, calendar);
   return end === null || compare(at, end, calendar) < 0;
 }
 
@@ -709,7 +708,7 @@ export function repointThroughRemap(feature: Feature, remap: VertexRemap): Featu
   }
 }
 
-/** 付け替える前に頂点を引いていた歴史の錨 1 つの効く区間（記録の断面。開始〜`entryEffectiveEnd`）と、付け替えたか。 */
+/** 付け替える前に頂点を引いていた歴史の錨 1 つの効く区間（記録の断面。開始〜`effectiveEnd`）と、付け替えたか。 */
 export interface RenamedSpan {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
@@ -812,7 +811,7 @@ function renameDistinctTargets(
       const here = heldAmong(vertices, byFrom);
       const targets = heldAmong(vertices, byTo);
       if (here.length === 0 && targets.length === 0) return;
-      const ref: AnchorRef = { h, e, start: entry.start, end: entryEffectiveEnd(entries, e, calendar) };
+      const ref: AnchorRef = { h, e, start: entry.start, end: effectiveEnd(entries, e, calendar) };
       const beforeT = compare(entry.start, at, calendar) < 0;
       const differs = targets.filter((r) => heldBodyDiffers(vertices, r.to));
       if (beforeT) for (const r of differs) blocked.get(r.from)!.push(ref);
@@ -936,7 +935,7 @@ export function dropCollinearVertex(
       const snap = entry.anchor.snapshot;
       if (!snap.vertices.byId.has(id)) return;
       if (!holders.has(snap)) holders.set(snap, snap.features.filter((f) => referencedVertexIds(f).includes(id)));
-      const end = entryEffectiveEnd(entries, i, calendar);
+      const end = effectiveEnd(entries, i, calendar);
       if (end === null || compare(at, end, calendar) < 0) following.add(snap);
     });
   }
@@ -1015,7 +1014,7 @@ export function breaksCollinearRewrite(
         if (!addChangedEdges(region, old, was, f)) bent = true;
         if (!addChangedEdges(region, f, now, old)) bent = true;
       }
-      spans.push({ start: entry.start, end: entryEffectiveEnd(entries, e, calendar), bent });
+      spans.push({ start: entry.start, end: effectiveEnd(entries, e, calendar), bent });
     });
   });
   return newBreakWithin(before, after, { spans, changed, region: region.box() }, calendar) !== REWRITE_BREAK.None;

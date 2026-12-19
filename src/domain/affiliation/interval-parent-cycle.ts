@@ -21,7 +21,7 @@
 //
 // 判定は所属変更の引き継ぎ・結合の確定と同じ `firstTimeUnder` の 1 本（教訓 §5.44）。純粋。
 
-import { resolveAt, type AnchorSeries } from '../anchor-series';
+import { effectiveEnd, resolveAt, type AnchorSeries } from '../anchor-series';
 import { featureDisplayName, type Feature } from '../feature';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
@@ -30,7 +30,6 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { effectiveEnd } from './interval-edit';
 import { firstTimeUnder, recordStarts } from './parent-carry';
 
 /** {@link parentCycleByIntervalEdit} の答え。 */
