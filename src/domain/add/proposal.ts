@@ -30,7 +30,9 @@ import {
   createLeafFeature,
   createLineFeature,
   createPointFeature,
+  newFeatureOptional,
   type Feature,
+  type OptionalCommonFields,
 } from '../feature';
 import { storedCoordinate } from '../geo/seam';
 import type { FeatureId, RingId, VertexId } from '../ids';
@@ -210,15 +212,7 @@ export function assembleAddProposal(input: AssembleProposalInput): AddProposal {
   const { draft, properties, parent, currentTime, ids } = input;
   const geometry = buildGeometry(draft, ids);
   const featureId = ids.nextFeatureId();
-  const parentId = resolveParentId(parent);
-  const optional =
-    properties.kindLabel === undefined
-      ? parentId === undefined
-        ? {}
-        : { parentId }
-      : parentId === undefined
-        ? { kindLabel: properties.kindLabel }
-        : { kindLabel: properties.kindLabel, parentId };
+  const optional = newFeatureOptional(resolveParentId(parent), properties.kindLabel);
 
   const feature = buildFeature(
     draft.kind,
@@ -235,11 +229,6 @@ export function assembleAddProposal(input: AssembleProposalInput): AddProposal {
     sharedCandidateIds: geometry.sharedCandidateIds,
   };
   return createEditProposal(featureId, currentTime, snapshot);
-}
-
-interface OptionalCommonFields {
-  readonly kindLabel?: string;
-  readonly parentId?: FeatureId;
 }
 
 function buildFeature(

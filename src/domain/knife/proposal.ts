@@ -24,6 +24,7 @@ import { type WorldCoordinate } from '../coordinate';
 import { storedCoordinate } from '../geo/index';
 import {
   createLeafFeature,
+  newFeatureOptional,
   withLeafShape,
   type LeafFeature,
 } from '../feature';
@@ -234,23 +235,6 @@ export interface AssembleSplitInput {
 }
 
 /**
- * The non-inherited side inherits the original's parent (上位領域初期継承; FR-44).
- * 写すのは記録の生の所属で、その年の実効の上位領域（`hierarchy/effective-parent.ts`）ではない。上位領域が
- * その年に存在しなくても P を写し、P が戻る年に片も P の下へ入る（B191 の計画の D8。
- * `editing/raw-parent-on-write.b191.test.ts`）。
- */
-function newFeatureOptional(
-  target: LeafFeature,
-  kindLabel: string | undefined,
-): { kindLabel?: string; parentId?: FeatureId } {
-  const parentId = target.parentId;
-  if (kindLabel === undefined) {
-    return parentId === undefined ? {} : { parentId };
-  }
-  return parentId === undefined ? { kindLabel } : { kindLabel, parentId };
-}
-
-/**
  * Assemble the {@link SplitEditProposal} (spec §成果物 主関数 3). The継承先 side is
  * decided by `choice.inherit`; that side rebuilds the ORIGINAL feature's shape
  * (same id / parent / attributes / anchors continue — FR-44), and the other side
@@ -289,7 +273,10 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
 
   // 非継承側: each remaining piece is a NEW terminal feature carrying the SAME shared
   // U23 default properties (one shared default, not per-piece forms) + inherited parent.
-  const optional = newFeatureOptional(target, nonInherited.kindLabel);
+  // 非継承側は元の地物の上位領域を継ぐ（上位領域初期継承; FR-44）。写すのは記録の生の所属で、その年の実効の
+  // 上位領域（`hierarchy/effective-parent.ts`）ではない。上位領域がその年に存在しなくても P を写し、P が戻る年に
+  // 片も P の下へ入る（B191 の計画の D8。`editing/raw-parent-on-write.b191.test.ts`）。
+  const optional = newFeatureOptional(target.parentId, nonInherited.kindLabel);
   const newFeatures = builtNews.map((built) =>
     createLeafFeature(
       ids.nextFeatureId(),

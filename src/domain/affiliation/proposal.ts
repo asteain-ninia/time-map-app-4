@@ -24,6 +24,7 @@ import { createBasicAttributes, createColorInfo, envelopeOfPeriods, type ColorIn
 import {
   FEATURE_KIND,
   createAggregateFeature,
+  newFeatureOptional,
   toShapelessAggregate,
   withChosenParentId,
   featureDisplayName,
@@ -295,15 +296,13 @@ function buildNewAggregate(
   // 集約地物の childIds は forest 走査では使われない (親子関係は parentId が単一真実源)
   // が、型上の集約地物として childIds を持つ。下位領域はこの後 parentId 張り替えで
   // 接続されるため、初期 childIds は空でよい (検証は forest 由来)。
-  const optional =
-    spec.kindLabel !== undefined && parentId !== undefined
-      ? { kindLabel: spec.kindLabel, parentId }
-      : spec.kindLabel !== undefined
-        ? { kindLabel: spec.kindLabel }
-        : parentId !== undefined
-          ? { parentId }
-          : {};
-  return createAggregateFeature(id, attrs, DEFAULT_AGGREGATE_COLOR, [], optional);
+  return createAggregateFeature(
+    id,
+    attrs,
+    DEFAULT_AGGREGATE_COLOR,
+    [],
+    newFeatureOptional(parentId, spec.kindLabel),
+  );
 }
 
 // --- 編集案の組み立て (公開する主関数 2) -------------------------------------

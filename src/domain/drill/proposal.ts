@@ -28,6 +28,7 @@
 import type { BasicAttributes, ColorInfo } from '../attributes';
 import {
   createLeafFeature,
+  newFeatureOptional,
   type LeafFeature,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
@@ -218,17 +219,6 @@ export interface AssembleDrillInput {
    * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
-}
-
-/** The new feature inherits the original's parent (上位領域初期継承; FR-45). */
-function newFeatureOptional(
-  parentId: FeatureId | undefined,
-  kindLabel: string | undefined,
-): { kindLabel?: string; parentId?: FeatureId } {
-  if (kindLabel === undefined) {
-    return parentId === undefined ? {} : { parentId };
-  }
-  return parentId === undefined ? { kindLabel } : { kindLabel, parentId };
 }
 
 /**

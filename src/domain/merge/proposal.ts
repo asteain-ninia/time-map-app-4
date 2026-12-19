@@ -37,6 +37,7 @@ import type { GeoMultiPolygon } from '../geometry/types';
 import {
   createAggregateFeature,
   createLeafFeature,
+  newFeatureOptional,
   pruneVertexStore,
   withParentId,
   type Feature,
@@ -399,15 +400,13 @@ function realizeParent(
       const aboveId = mergeGainingParentId(decision);
       const newId = ids.nextFeatureId();
       const attrs = createBasicAttributes(decision.spec.name, period.startYear, period.endYear);
-      const optional =
-        decision.spec.kindLabel !== undefined && aboveId !== undefined
-          ? { kindLabel: decision.spec.kindLabel, parentId: aboveId }
-          : decision.spec.kindLabel !== undefined
-            ? { kindLabel: decision.spec.kindLabel }
-            : aboveId !== undefined
-              ? { parentId: aboveId }
-              : {};
-      const aggregate = createAggregateFeature(newId, attrs, defaultColor, [], optional);
+      const aggregate = createAggregateFeature(
+        newId,
+        attrs,
+        defaultColor,
+        [],
+        newFeatureOptional(aboveId, decision.spec.kindLabel),
+      );
       return { parentId: newId, created: [aggregate], createdIds: [newId] };
     }
   }
@@ -555,16 +554,6 @@ function resultPeriodOf(
   );
 }
 
-function leafOptional(
-  parentId: FeatureId | undefined,
-  kindLabel: string | undefined,
-): { kindLabel?: string; parentId?: FeatureId } {
-  if (kindLabel !== undefined && parentId !== undefined) return { kindLabel, parentId };
-  if (kindLabel !== undefined) return { kindLabel };
-  if (parentId !== undefined) return { parentId };
-  return {};
-}
-
 // --- 末端のみ結合の組み立て (FR-51 / 教訓 5.1 / FR-95) -----------------------
 
 function assembleLeafOnly(
@@ -612,7 +601,7 @@ function assembleLeafOnly(
   }
 
   // 結果末端地物の生成 (新規 ID; 形状=論理和; 飛び地は複数領土リングで表現)。
-  const optional = leafOptional(realizedParent.parentId, props.kindLabel);
+  const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
   const resultLeaf = createLeafFeature(
     resultFeatureId,
     props.attributes,
@@ -700,7 +689,7 @@ function assembleAggregateResult(
   }
 
   // 結果集約地物の生成 (形状属性なし, FR-35; childIds は parentId 張り替え後に同期)。
-  const optional = leafOptional(realizedParent.parentId, props.kindLabel);
+  const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
   const resultAggregate = createAggregateFeature(
     resultFeatureId,
     props.attributes,

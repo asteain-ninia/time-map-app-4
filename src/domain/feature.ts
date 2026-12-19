@@ -350,6 +350,19 @@ export function commonOptionalOf(feature: Feature): OptionalCommonFields {
 }
 
 /**
+ * 新しく作る地物（追加・穴あけ・分割・合体・所属変更で作る上位領域）の任意の欄を、値のある欄だけで詰める。
+ * 新しい地物が持つ任意の欄は種別ラベルと上位領域だけで、ほかの欄は空から始まる（{@link commonOptionalOf}
+ * は既にある地物の欄を写す側で、新しい地物には使わない）。
+ */
+export function newFeatureOptional(
+  parentId: FeatureId | undefined,
+  kindLabel: string | undefined,
+): OptionalCommonFields {
+  if (kindLabel === undefined) return parentId === undefined ? {} : { parentId };
+  return parentId === undefined ? { kindLabel } : { kindLabel, parentId };
+}
+
+/**
  * この最上位の記録は **利用者が所属変更で最上位にしたもの**か（{@link FeatureCommon.topLevelByUser}）。
  * 偽なら、最上位であっても「上位領域が終わった・消えたので帳簿として外した」か、初めから最上位の記録。
  * 上位領域を持つ記録では常に偽。読む所は `setParentWithin`（戻す判定）と `planParentCarry`（引き継ぎ）。
