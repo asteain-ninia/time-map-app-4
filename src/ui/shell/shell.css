@@ -2433,7 +2433,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   /* **画面座標で置く。** 帯は `overflow: hidden` なので、帯の子として上へ伸ばすと
    * 切れて中の行が押せない（ポップオーバーの器と同じ理由）。 */
   position: fixed;
-  transform: translateX(-50%);
+  left: var(--rail-bundle-x);
+  /* 押した列の真上を基準にし、窓の左右からはみ出すときだけ寄せる（B61）。 */
+  transform: translateX(clamp(
+    calc(4px - var(--rail-bundle-x)),
+    -50%,
+    calc(100vw - 4px - var(--rail-bundle-x) - 100%)
+  ));
   z-index: 40;
   min-width: 120px;
   max-width: 220px;
