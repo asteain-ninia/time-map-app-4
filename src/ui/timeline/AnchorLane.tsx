@@ -16,6 +16,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -421,9 +422,9 @@ export function AnchorLane(props: AnchorLaneProps): JSX.Element {
              帯の子として上へ伸ばすと切れて中の行が押せない ―― ポップオーバーの器
              （`shell/OptionPopover` の作法 1）と同じ理由・同じ形にする。 */
           style={{
-            left: `${String(Math.round(bundle.clientX))}px`,
+            '--rail-bundle-x': `${String(Math.round(bundle.clientX))}px`,
             bottom: `${String(Math.round(window.innerHeight - bundle.laneTop + 4))}px`,
-          }}
+          } as CSSProperties}
           role="group"
           aria-label={RAIL_STRINGS.bundleTitle(bundle.nearLabel, bundle.count)}
         >
