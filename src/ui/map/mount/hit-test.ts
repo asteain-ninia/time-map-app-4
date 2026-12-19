@@ -206,6 +206,7 @@ export interface MountHitTestOptions {
    * `promotesOnContextMenu` の注記）。
    */
   readonly toolDraftRef: MutableRefObject<boolean>;
+  readonly hasPropertyDraft?: () => boolean;
 }
 
 /** {@link createMountHitTest} の産物（U40 ディスパッチャへ渡す 4 つの口）。 */
@@ -240,6 +241,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     contextMenuOpenerRef,
     focusOwnerRef,
     toolDraftRef,
+    hasPropertyDraft,
   } = options;
 
   // HB-15 ROOT FIX — wire the LIVE map click hit-test + selection so an edit-mode
@@ -735,7 +737,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // 設計書 §I.3 の原則①）。どちらの判定も `shell/focus-owner.ts` の 1 本を通し、
     // 現在値は ref から読む（教訓 5.6: 古い写しを掴まない）。
     suspended: () => suspendsContextMenu(focusOwnerRef.current),
-    promotes: () => promotesOnContextMenu({ toolDrawing: toolDraftRef.current }),
+    promotes: () => !hasPropertyDraft?.() && promotesOnContextMenu({ toolDrawing: toolDraftRef.current }),
     // 増分 8C（設計書 §E.1 V15）: 押した点に当たる測量の線。線・カメラとも **押した瞬間の
     // 値**を読み（教訓 5.6）、画面↔世界はレンダラと同じ変換 1 本を通す（教訓 5.29）。
     // 8px の許容値は zoom（1 度が何 px か）で度に直してドメインが測る。
