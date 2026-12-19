@@ -222,3 +222,23 @@ it('同時刻の見える名前は後の記録を使い、空名だけなら最�
   expect(namer.featureInfo(id('named'))).toEqual({ name: '後の名前', kindLabel: '点', createdAt: same });
   expect(repairTargetLabel(namer.featureInfo(id('blank')))).toBe('名前のない線（1500年1月2日に作成）');
 });
+
+it.each([
+  ['空欄', ''],
+  ['地物の ID', 'x'],
+] as const)('%sの後の記録は、その前の時刻に付けた名前を隠さない', (_label, invisible) => {
+  const january = timePointYearMonthDay(1500, 1, 2);
+  const june = timePointYearMonthDay(1500, 6, 7);
+  const december = timePointYearMonthDay(1500, 12, 9);
+  const namer = buildRepairNamer(project([
+    history('x', [
+      [january, [feature('x', 'point', '一月の名前')]],
+      [december, [feature('x', 'point', invisible)]],
+    ]),
+    // 別の歴史にも載った六月の写しを、十二月の記録より後で読む。
+    history('other', [[june, [feature('x', 'point', '六月の名前')]]]),
+  ]));
+  const info = namer.featureInfo(id('x'));
+  expect(info.createdAt).toEqual(january);
+  expect(info.name).toBe('六月の名前');
+});
