@@ -4677,7 +4677,7 @@ export function App(): JSX.Element {
           });
           return false;
         }
-        // 最後の末端地物の錨を延ばしたとき、新しい終了時点にはもう地物が居ない（B392）。
+        // 末端地物の錨を延ばしたとき、新しい終了時点にはもう地物が居ないか、後の錨の名前になる（B392）。
         // 枠の名前だけは延ばした区間の始まりで引く。配色は今までどおり新しい終了時点で行い、
         // 名前を出すかは、他の地物に触れたかも含めて共通の判定に任せる。
         const undoLabelAt = anchorIntervalUndoLabelTime(root, intent);

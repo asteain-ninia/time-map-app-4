@@ -1623,7 +1623,7 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     expect(result.reason.code).toBe('anchorNotFound');
   });
 
-  it('B392: 末端地物の最後の錨を延ばすとき、枠の名前だけは元の終了日から引く', () => {
+  it('B392: 末端地物の錨を延ばすとき、枠の名前だけは元の終了日から引く（後に別の錨があっても）', () => {
     const { root, featureId, anchorId } = seededAt1000();
     const own = root.histories.find((h) => h.featureId === featureId)!;
     const end = timePointYearMonthDay(1500, 6, 15);
@@ -1642,7 +1642,7 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     expect(anchorIntervalUndoLabelTime(before, buildSetEndIntent(featureId, anchorId, earlier))).toBeUndefined();
     expect(anchorIntervalUndoLabelTime(before, buildSetEndIntent(featureId, anchorId, null))).toBeUndefined();
     const later = { ...target, anchor: { ...target.anchor, id: asAnchorId('b392-later') }, start: timePointYear(1600), end: null };
-    expect(anchorIntervalUndoLabelTime(withEntries([target, later]), extension)).toBeUndefined();
+    expect(anchorIntervalUndoLabelTime(withEntries([target, later]), extension)).toBe(end);
   });
 
   // fr100 — the auto-recolor ANCHOR TIME of an interval commit (コマンドの anchorTime;
