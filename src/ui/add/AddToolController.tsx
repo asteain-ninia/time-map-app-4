@@ -83,7 +83,7 @@ import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCom
 interface PendingDiscard {
   readonly reason: DiscardReason;
   readonly keep?: () => void;
-  readonly proceed?: () => void;
+  readonly proceed?: (discardedDraft?: string) => void;
 }
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
@@ -1145,7 +1145,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         // 元の道具のままだったので、捨てると答えられた今、頼まれていた持ち替え（鍵）を
         // 実行する。見張りは上で基準を今へ合わせてあるので、この遷移は素通りする。
         if (proceed !== undefined) {
-          proceed();
+          proceed(reason === DISCARD_REASON.Tool ? what : undefined);
           // 年を動かしたときは動いたあとで言う（移動の知らせの後ろに続く。B112）。
           if (timeMoved && what !== '') {
             onDraftLost?.(what, DRAFT_LOSS_CAUSE.TimeMoved, store.getState().currentTime);

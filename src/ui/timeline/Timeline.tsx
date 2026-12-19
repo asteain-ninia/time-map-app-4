@@ -29,6 +29,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import { publishRailObservation } from '../e2e/rail-observation';
 import { decideEditPlan, EDIT_PLAN_STRINGS } from '../property/edit-plan';
 import { absenceKindOf, existenceStatusAt } from '../property/existence-status';
+import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { moveTrailerKey, type StatusMessageStore } from '../shell/status-message';
 import type { SessionStore } from '../state/store';
@@ -95,7 +96,7 @@ export interface TimelineProps<S> {
    */
   readonly onMenuOpenChange?: (open: boolean) => void;
   /** 右クリック「この錨を消す」: 素性欄の錨表と同じ影響の板を合成ルートが出す。 */
-  readonly onRequestCreateAnchor?: (featureId: FeatureId, at: TimePoint, move: (afterMove: () => void) => void) => void;
+  readonly onRequestCreateAnchor?: (featureId: FeatureId, at: TimePoint, move: (afterMove: () => void, discardedDraft?: string) => void) => void;
   readonly onRequestAnchorDelete?: (entry: AnchorEntry) => void;
   /** 右クリック「この錨の開始年を変える」: 素性欄の存続期間の欄を開いて焦点を置く。 */
   readonly onRequestAnchorStartEdit?: (entry: AnchorEntry) => void;
@@ -727,13 +728,18 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         case RAIL_MENU_ITEM.CreateAnchorHere:
           if (request.kind !== 'empty' || lane.featureId === null) return;
           // 許可を得るまではクリックした年へ移動しない。
-          onRequestCreateAnchor?.(lane.featureId, request.time, (commit) => {
+          onRequestCreateAnchor?.(lane.featureId, request.time, (commit, discardedDraft) => {
             jumpTo(request.time, () => {
               const before = statusMessages?.get() ?? null;
               commit();
               const after = statusMessages?.get() ?? null;
               if (after !== null && after !== before) {
                 statusMessages?.stageMoveTrailer(moveTrailerKey(request.time), after.text);
+              }
+              if (discardedDraft) {
+                statusMessages?.stageMoveTrailer(
+                  moveTrailerKey(request.time), DRAFT_DISCARD_STRINGS.trailer(discardedDraft),
+                );
               }
             });
           });
