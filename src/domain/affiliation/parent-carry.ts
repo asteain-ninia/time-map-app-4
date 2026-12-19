@@ -205,6 +205,7 @@ export function recordStarts(histories: readonly FeatureHistory[], calendar: Cal
  * （{@link planParentCarry}）と、結合の確定が輪になる置き場を断る守り（`editing/apply-proposal.ts` の
  * `applyMergeProposal`。B217）と、存続期間の編集が輪になる編集を断る守り（`interval-parent-cycle.ts`。B346）が
  * 同じ 1 本を使う（教訓 §5.44）。`starts` は記録の始まりを前もって数えたもの（何度も呼ぶ側が渡す）。
+ * 空の配列を渡すと、後の記録の始まりは見ず `from` の時点だけを判定する。
  */
 export function firstTimeUnder(
   histories: readonly FeatureHistory[],

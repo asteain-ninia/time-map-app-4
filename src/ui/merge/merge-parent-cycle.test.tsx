@@ -9,7 +9,7 @@
 //
 //   npx vitest run src/ui/merge/merge-parent-cycle.test.tsx
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
@@ -27,9 +27,10 @@ import {
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MSG_AFFILIATION_CYCLE } from '../../domain/affiliation/messages';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import * as materialization from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { formatTimePoint } from '../timeline/time-display';
@@ -233,5 +234,129 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     const r = featuresAt(result.state, 3400).find((f) => String(f.parentId) === 'D' && String(f.id).startsWith('R'));
     expect(r).toBeDefined();
     expect(chainAt(result.state, String(r!.id), 3400)).toEqual([String(r!.id), 'D', 'H']);
+  });
+});
+
+describe('B301: 末端地物を行き先にする結合', () => {
+  const exact = timePointYearMonthDay(3400, 6, 17);
+  function terminalWorld(parent: 'Y' | 'H', earlierFailure = false): DomainProject {
+    const normal = world(3400, parent);
+    const dBefore = leafTile('D', 30, 0, 10, 10);
+    const dAfter = leafTile('D', 30, 0, 10, 10, parent);
+    const histories = normal.histories.flatMap((h) => h.featureId === fid('D1') ? [] : h.featureId === fid('D')
+      ? [own('D', [
+        [0, dBefore.feature, dBefore.vertices],
+        // 以前の形で止まった場合を検査する、頂点を失った防御用の入力。
+        ...(earlierFailure ? [[3300, dBefore.feature, dBefore.vertices.slice(0, 3)] as const] : []),
+        [3400, dAfter.feature, dAfter.vertices],
+      ])] : [h]);
+    return project(histories.map((h) => ({ ...h, series: { entries: h.series.entries.map((e) => ({
+      ...e,
+      start: e.start.year === 3400 ? exact : e.start,
+      end: e.end?.year === 3400 ? exact : e.end,
+    })) } })));
+  }
+
+  it('置き場が結果地物の下に入る日を言い、記録を変えない', () => {
+    const root = terminalWorld('Y');
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    expect(allowedMergeParentCandidates(featuresAt(root, 3200), [fid('A'), fid('G')]).map((c) => c.featureId)).toContain(fid('D'));
+    const before = serialize(root);
+    const result = mergeAG(root, 3200, parentExisting(fid('D')));
+    expect(result).toMatchObject({
+      status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation,
+      message: msgMergeParentCycle(formatTimePoint(exact), 'leaf-D'),
+    });
+    expect(serialize(root)).toEqual(before);
+  });
+
+  it('末端の作り替えで止まった日より先に、集約地物として輪に入った最初の年を言う', () => {
+    const changesBack = timePointYearMonthDay(3300, 6, 17);
+    const before = leafTile('D', 30, 0, 10, 10);
+    const after = leafTile('D', 30, 0, 10, 10, 'X');
+    const baseline = world(3250, 'Y', 3300);
+    const histories = baseline.histories.map((h) => {
+      if (h.featureId === fid('D')) return own('D', [
+        [0, before.feature, before.vertices],
+        [3250, aggregate('D', ['D1'], 'Y'), []],
+        [3300, after.feature, after.vertices],
+      ]);
+      if (h.featureId === fid('D1')) {
+        const original = own('D1', [[3250, d1.feature, d1.vertices]]);
+        const entry = original.series.entries[0]!;
+        return { ...original, series: { entries: [{ ...entry, end: Y(3300) }] } };
+      }
+      if (h.featureId === fid('X')) return own('X', [
+        [0, aggregate('X', ['Y'], 'A'), []],
+        [3300, aggregate('X', ['Y', 'D'], 'A'), []],
+      ]);
+      return h;
+    });
+    const root = project(histories.map((h) => ({ ...h, series: { entries: h.series.entries.map((e) => ({
+      ...e,
+      start: e.start.year === 3300 ? changesBack : e.start,
+      end: e.end?.year === 3300 ? changesBack : e.end,
+    })) } })));
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    expect(chainAt(root, 'D', 3250)).toEqual(['D', 'Y', 'X', 'A']);
+    expect(chainAt(root, 'D', 3301)).toEqual(['D', 'X', 'A']);
+    const original = serialize(root);
+    const watched = vi.spyOn(materialization, 'tryMaterializeDirectDomainOverTime');
+    try {
+      expectCycleRefusal(mergeAG(root, 3200, parentExisting(fid('D'))), 3250, 'leaf-D');
+      expect(watched.mock.results).toContainEqual({
+        type: 'return',
+        value: expect.objectContaining({
+          kind: 'failed', failure: expect.objectContaining({ at: changesBack, stage: 'area-mismatch' }),
+        }),
+      });
+      expect(serialize(root)).toEqual(original);
+    } finally {
+      watched.mockRestore();
+    }
+  });
+
+  it('同じ日に輪が無い面積の断りを、後の年の輪で言い換えない', () => {
+    function stopAtAreaMismatch(root: DomainProject): ProcessResult<DomainProject> {
+      // 面積の検算だけを差し替える。実際の結合が作った時系列・所属に対して、止まった日の判断をする。
+      const leaf = leafTile('D', 30, 0, 10, 10).feature;
+      if (!('shape' in leaf)) throw new Error('末端地物が必要');
+      const stop = vi.spyOn(materialization, 'tryMaterializeDirectDomainOverTime')
+        .mockReturnValueOnce({
+          kind: 'failed',
+          failure: { at: Y(3300), leaf, stage: 'area-mismatch' },
+        });
+      try {
+        expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+        const original = serialize(root);
+        const result = mergeAG(root, 3200, parentExisting(fid('D')));
+        expect(stop.mock.calls[0]?.[1]).toBe(fid('D'));
+        expect(serialize(root)).toEqual(original);
+        return result;
+      } finally {
+        stop.mockRestore();
+      }
+    }
+    const onlyGeometry = stopAtAreaMismatch(terminalWorld('H'));
+    const withFutureCycle = stopAtAreaMismatch(terminalWorld('Y'));
+    expect(onlyGeometry).toMatchObject({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation });
+    if (onlyGeometry.status !== PROCESS_STATUS.Rejected) return;
+    expect(onlyGeometry.message).toContain('3300年の「leaf-D」の形');
+    expect(withFutureCycle).toEqual(onlyGeometry);
+  });
+
+  it('同じ末端地物でも後の所属が結果地物の下でなければ確定できる', () => {
+    const root = terminalWorld('H');
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    expect(mergeAG(root, 3200, parentExisting(fid('D'))).status).toBe(PROCESS_STATUS.Committed);
+  });
+
+  it('別の日の形の問題は、その後に輪になる場合も形の断りを保つ', () => {
+    const geometry = mergeAG(terminalWorld('H', true), 3200, parentExisting(fid('D')));
+    const laterCycle = mergeAG(terminalWorld('Y', true), 3200, parentExisting(fid('D')));
+    expect(geometry).toMatchObject({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation });
+    if (geometry.status !== PROCESS_STATUS.Rejected) return;
+    expect(geometry.message).toContain('3300年の「leaf-D」の形');
+    expect(laterCycle).toEqual(geometry);
   });
 });

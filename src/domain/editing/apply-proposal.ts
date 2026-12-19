@@ -1887,22 +1887,37 @@ export function applyMergeProposal(
   if (gainingId !== undefined) {
     const atAnchor = featureRecordAtIn(root.histories, gainingId, anchorTime, calendar);
     const promoted = atAnchor?.kind === FEATURE_KIND.Leaf;
-    histories = materializeDestinationDirectDomain(
-      root,
-      histories,
-      gainingId,
-      new Set<FeatureId>(snapshot.targetIds),
-      anchorTime,
-      calendar,
-      {
-        promoted,
-        avoidIds: collectRawIds(root),
-        operation: MSG_MERGE_COMMAND_LABEL,
-        ...(promoted && snapshot.directDomainNameOverride !== undefined
-          ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
-          : {}),
-      },
-    );
+    try {
+      histories = materializeDestinationDirectDomain(
+        root,
+        histories,
+        gainingId,
+        new Set<FeatureId>(snapshot.targetIds),
+        anchorTime,
+        calendar,
+        {
+          promoted,
+          avoidIds: collectRawIds(root),
+          operation: MSG_MERGE_COMMAND_LABEL,
+          ...(promoted && snapshot.directDomainNameOverride !== undefined
+            ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
+            : {}),
+        },
+      );
+    } catch (error) {
+      // B301: 失敗した時点で同じ置き場が結果地物の下にも入っていれば、形の検算だけでなく所属の輪が確実にある。
+      // 別の時点の輪や、辺の途中に頂点があるなど原因の分かる形の断りは、もとの案内を保つ。
+      if (
+        error instanceof AffiliationDirectDomainError &&
+        error.featureId === gainingId && error.stage === 'area-mismatch' && error.midEdge === undefined &&
+        compareTime(error.at, anchorTime, calendar) >= 0 &&
+        firstTimeUnder(histories, gainingId, topCreatedId, error.at, null, calendar, []) !== null
+      ) {
+        const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
+        refuseMergeParentCycle(gainingId, afterById.get(gainingId), cycleAt ?? error.at);
+      }
+      throw error;
+    }
   }
 
   // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:
@@ -1915,17 +1930,21 @@ export function applyMergeProposal(
   if (gainingId !== undefined) {
     const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
     if (cycleAt !== null) {
-      const parent = afterById.get(gainingId);
-      throw new MergeParentCycleError(
-        gainingId,
-        parent === undefined ? idToString(gainingId) : featureDisplayName(parent),
-        cycleAt,
-      );
+      refuseMergeParentCycle(gainingId, afterById.get(gainingId), cycleAt);
     }
   }
 
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   return withHistories(root, scrubReferencesToVanished(root.histories, histories));
+}
+
+/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。 */
+function refuseMergeParentCycle(destinationId: FeatureId, parent: Feature | undefined, cycleAt: TimePoint): never {
+  throw new MergeParentCycleError(
+    destinationId,
+    parent === undefined ? idToString(destinationId) : featureDisplayName(parent),
+    cycleAt,
+  );
 }
 
 /**
