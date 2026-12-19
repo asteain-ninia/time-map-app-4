@@ -221,6 +221,56 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
   });
 });
 
+describe('B392: 存続期間の変更を元に戻す枠', () => {
+  it('集約地物の終わりを延ばしても、下位領域の名前で元に戻すとは言わない', async () => {
+    const child = leafTile('l', 0, 0, 10, 10, 'p');
+    const rootChild = leafTile('l', 0, 0, 10, 10);
+    const world: DomainProject = {
+      ...buildEmptyProject(),
+      histories: [
+        history('p', [{ year: 1000, end: 1500, features: [withName(aggregate('p', ['l']), '国 P')], vertices: [] }]),
+        history('l', [
+          { year: 1000, end: 1500, features: [withName(child.feature, '州 L')], vertices: child.vertices },
+          { year: 1500, features: [withName(rootChild.feature, '州 L')], vertices: rootChild.vertices },
+        ]),
+      ],
+    };
+    expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
+    const app = await mount(world);
+    await startEditing(app, 1250, 'p');
+    const { domain: before } = app.store.getState();
+    const entry = 'anchor-interval-end-anchor-p-0';
+    act(() => {
+      fireEvent.change(screen.getByTestId(`${entry}-year`), { target: { value: '1700' } });
+    });
+    await app.click(`${entry}-confirm`);
+    const after = app.store.getState().domain;
+    expect(after).not.toBe(before);
+    expect(after.histories.find((h) => h.featureId === fid('p'))?.series.entries[0]?.end?.year).toBe(1700);
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    expect(featureByIdAt(before, timePointYear(1600), fid('l'))?.parentId).toBeUndefined();
+    expect(featureByIdAt(after, timePointYear(1600), fid('l'))?.parentId).toBe(fid('p'));
+    expect(featureByIdAt(after, timePointYear(1700), fid('p'))).toBeUndefined();
+    const expected = '存続期間の変更';
+    const frame = () => screen.getByTestId('statusbar-undo').getAttribute('title');
+    expect(frame()).toContain(expected);
+    expect(frame()).not.toContain('州 L');
+    const historyAction = async (command: typeof COMMAND_ID.EditUndo | typeof COMMAND_ID.EditRedo) => {
+      await app.click('menu-edit');
+      const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
+      expect(item).toBeDefined();
+      act(() => { fireEvent.click(item!); });
+      await app.flush();
+      expect(app.text('statusbar-result')).toContain(expected);
+      expect(app.text('statusbar-result')).not.toContain('州 L');
+    };
+    await historyAction(COMMAND_ID.EditUndo);
+    expect(app.store.getState().domain).toEqual(before);
+    await historyAction(COMMAND_ID.EditRedo);
+    expect(app.store.getState().domain).toEqual(after);
+  });
+});
+
 describe('競合解決のダイアログを閉じた後の道具', () => {
   it('右の欄の存続期間の編集で出たダイアログを解決しても、分割の分断線は残り、捨てるかも聞かない', async () => {
     const app = await mount(laterOverlapWorld());
