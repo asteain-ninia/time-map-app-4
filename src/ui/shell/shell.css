@@ -2423,6 +2423,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
  * 印を文で隠さないよう少し右から書き始める。 */
 .rail__lane-empty[data-kind='only-origin'] {
   padding-left: 16px;
+  /* 存続の帯が案内を横切らないよう、印の余白は透かしたまま文字の箱だけを覆う。 */
+  background: var(--c-surface) content-box;
   text-overflow: ellipsis;
 }
 
