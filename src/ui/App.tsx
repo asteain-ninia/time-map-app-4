@@ -2040,14 +2040,22 @@ export function App(): JSX.Element {
         statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
       });
     };
-    const reportHistoryRefusal = (reason: CommandRefusal): void => {
-      if (reason === COMMAND_REFUSAL.ViewOnly) {
-        statusMessageStore.refusalKeepingAction(STATUS_STRINGS.historyViewOnly);
-      }
+    const reportHistoryRefusal = (reason: CommandRefusal, undo = false): void => {
+      if (reason !== COMMAND_REFUSAL.ViewOnly) return;
+      // 鍵を開けると消した線の覚えがなくなる。まだ横のボタンで戻せるときだけ、そちらを案内する。
+      const surveyAction = surveyRestoreActionRef.current;
+      const canRestoreSurveyLine =
+        undo &&
+        surveyAction !== null &&
+        store.getState().survey.removed !== null &&
+        statusMessageStore.get()?.action === surveyAction;
+      statusMessageStore.refusalKeepingAction(
+        canRestoreSurveyLine ? SURVEY_STRINGS.restoreLineViewOnly : STATUS_STRINGS.historyViewOnly,
+      );
     };
     registry.register(COMMAND_ID.EditUndo, {
       run: runUndo,
-      onRefused: reportHistoryRefusal,
+      onRefused: (reason) => reportHistoryRefusal(reason, true),
       canRun: () =>
         historyCanUndo(historyRef.current) || store.getState().survey.removed !== null,
     });

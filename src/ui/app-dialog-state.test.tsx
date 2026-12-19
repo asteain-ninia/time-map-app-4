@@ -30,6 +30,7 @@ import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strin
 import { COMMAND_ID } from './shell/commands';
 import { APP_STRINGS, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END, STATUS_STRINGS } from './shell/strings';
 import { TOOL_ID } from './shell/tools';
+import { SURVEY_STRINGS } from './survey/strings';
 import { EDIT_MODE } from './state/session';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { RAIL_STRINGS } from './timeline/rail-strings';
@@ -3009,5 +3010,67 @@ describe('B407: 読むだけのときの元に戻す枠', () => {
     await app.key('y', { ctrlKey: true });
     expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
     expect(app.text('statusbar-undo')).toBe(unlocked);
+  });
+});
+
+describe('B407: 読むだけで消した測量の線', () => {
+  it('Ctrl+Z では地図を変えず、横の戻すボタンだけを案内する', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    const before = app.store.getState().domain;
+    await app.key('k', { ctrlKey: true });
+    const after = app.store.getState().domain;
+    expect(after).not.toBe(before);
+    await app.click('mode-view');
+    await app.click('survey-toggle');
+    await app.tap('survey-input-layer', 43, 38);
+    await app.tap('survey-input-layer', 47, 38);
+    expect(app.text('survey-line-count')).toBe('1');
+    const remove = async () => {
+      await app.rightClick('survey-input-layer', 45, 38);
+      const item = screen.getByTestId('context-menu').querySelector('[data-survey-line-id]');
+      expect(item).not.toBeNull();
+      act(() => { fireEvent.click(item!); });
+      await app.flush();
+      expect(app.text('survey-line-count')).toBe('0');
+      expect(app.text('statusbar-result-action')).toBe(SURVEY_STRINGS.restoreLineAction);
+    };
+    await remove();
+    const undo = () => app.key('z', { ctrlKey: true });
+    const result = () => screen.getByTestId('statusbar-result').querySelector('.statusbar__result-text')?.textContent;
+    const lock = () => app.click('mode-view');
+    await undo();
+    expect(result()).toBe(SURVEY_STRINGS.restoreLineViewOnly);
+    await undo();
+    expect(result()).toBe(SURVEY_STRINGS.restoreLineViewOnly);
+    expect(app.text('statusbar-undo')).toBe(STATUS_STRINGS.undoLocked);
+    expect(app.text('survey-line-count')).toBe('0');
+    expect(app.store.getState().domain).toBe(after);
+    for (const [key, shiftKey] of [['y', false], ['z', true]] as const) {
+      await app.key(key, { ctrlKey: true, shiftKey });
+      expect(result()).toContain(STATUS_STRINGS.historyViewOnly);
+      expect(app.has('statusbar-result-action')).toBe(true);
+    }
+    await undo();
+    await app.click('statusbar-result-action');
+    expect(result()).toContain(SURVEY_STRINGS.lineRestored);
+    expect(app.text('survey-line-count')).toBe('1');
+    expect(app.store.getState().domain).toBe(after);
+    expect(app.has('statusbar-result-action')).toBe(false);
+    await undo();
+    expect(result()).toContain(STATUS_STRINGS.historyViewOnly);
+
+    await remove();
+    await app.click('statusbar-result-dismiss');
+    expect(app.store.getState().survey.removed).not.toBeNull();
+    await undo();
+    expect(result()).toBe(STATUS_STRINGS.historyViewOnly);
+    expect(app.has('statusbar-result-action')).toBe(false);
+    await lock();
+    expect(app.store.getState().survey.removed).toBeNull();
+    expect(app.text('survey-line-count')).toBe('0');
+    await undo();
+    expect(app.text('survey-line-count')).toBe('0');
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
   });
 });
