@@ -68,7 +68,7 @@ interface SelectionMoveIntent {
 
 /** 「捨てる」と答えられて初めて、別の地物を選んで道具を替える（右クリックから。B386）。 */
 interface SwitchOnFeatureIntent {
-  readonly switchTool: () => void;
+  readonly switchTool: (discardedDraft?: string) => void;
   readonly retainTool: boolean;
 }
 
@@ -346,6 +346,7 @@ export function useDraftSwitchGuard<S>(
       }
       return;
     }
+    const discardedDraft = intent !== null && 'switchTool' in intent ? describeRef.current() : undefined;
     if (intent !== null && 'switchTool' in intent && intent.retainTool) {
       // 同じ地物に錨を作るときは、年を動かすときと同じく道具と対象を保つ。
       discardForTimeMoveRef.current();
@@ -361,7 +362,7 @@ export function useDraftSwitchGuard<S>(
     if (lost > 0) discardedRef.current?.(lost);
     if (intent === null) return;
     if ('switchTool' in intent) {
-      intent.switchTool();
+      intent.switchTool(discardedDraft);
       return;
     }
     const st = store.getState();
