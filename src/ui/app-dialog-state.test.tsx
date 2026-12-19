@@ -291,7 +291,8 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
     ['単独の末端地物', false, '州 L'],
     ['改名した末端地物', true, '改名後の州 L'],
     ['名前が空の末端地物', true, ''],
-  ] as const)('%sの最後の錨を延ばした操作を言う', async (_case, renamed, name) => {
+    ['後の錨がある末端地物', true, '改名前の州 L'],
+  ] as const)('%sの歴史の錨を延ばした操作を言う', async (kind, renamed, name) => {
     const leaf = leafTile('l', 0, 0, 10, 10);
     const at = (year: number, label: string) =>
       ({ year, features: [withName(leaf.feature, label)], vertices: leaf.vertices });
@@ -300,6 +301,7 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
       histories: [history('l', [
         ...(renamed ? [{ ...at(1000, '昔の州 L'), end: 1300 }] : []),
         { ...at(renamed ? 1300 : 1000, name), end: 1500 },
+        ...(kind === '後の錨がある末端地物' ? [at(1900, '後の州 L')] : []),
       ])],
     };
     const app = await mount(world);
