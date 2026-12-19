@@ -2240,20 +2240,6 @@ interface DestinationDirectDomainOptions {
   readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
 }
 
-/**
- * **行き先の形を持つ末端を、下位領域を持つ錨で集約地物 ＋ 直轄領に作り替える**（FR-37）。読み込みの修復・追加の
- * 後始末と同じ `tryMaterializeDirectDomainOverTime` を通す。所属変更の確定（手順 3c と、後の年に末端へ戻る行き先）と、
- * 合体（結合）の確定（結果地物の置き場。B249・B250。所有者の答え 2026-12-10「所属変更フローと同じにする」）が通る
- * 1 本（教訓 §5.44）。
- * - 直轄領は、行き先が **編集の前から** 持っていたものがあれば使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに
- *   保つ」。`directDomainToReuse` を編集の前の記録 `root.histories` に当てる）。`moving` は、いま移す地物。それが別の
- *   上位領域の直轄領だった（印を持つ）とき、使い回す相手に選ぶと、移す地物の形を行き先の残りの形で書き換えてしまう。
- *   結合では結合の主体を渡す（結合で消える直轄領を使い回さない）。
- * - 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
- *   確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた文の断りに変える
- *   （`affiliation/direct-domain-refusal.ts`）。
- * 作り替えた記録を返す（作り替える錨が無ければ `histories` のまま）。純粋。
- */
 /** 地物 `featureId` が、`from` の年から後に始まる錨で、形を持つ末端として載っているか。 */
 function revertsToLeafFrom(
   histories: readonly FeatureHistory[],
@@ -2270,6 +2256,20 @@ function revertsToLeafFrom(
   );
 }
 
+/**
+ * **行き先の形を持つ末端を、下位領域を持つ錨で集約地物 ＋ 直轄領に作り替える**（FR-37）。読み込みの修復・追加の
+ * 後始末と同じ `tryMaterializeDirectDomainOverTime` を通す。所属変更の確定（手順 3c と、後の年に末端へ戻る行き先）と、
+ * 合体（結合）の確定（結果地物の置き場。B249・B250。所有者の答え 2026-12-10「所属変更フローと同じにする」）が通る
+ * 1 本（教訓 §5.44）。
+ * - 直轄領は、行き先が **編集の前から** 持っていたものがあれば使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに
+ *   保つ」。`directDomainToReuse` を編集の前の記録 `root.histories` に当てる）。`moving` は、いま移す地物。それが別の
+ *   上位領域の直轄領だった（印を持つ）とき、使い回す相手に選ぶと、移す地物の形を行き先の残りの形で書き換えてしまう。
+ *   結合では結合の主体を渡す（結合で消える直轄領を使い回さない）。
+ * - 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
+ *   確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた文の断りに変える
+ *   （`affiliation/direct-domain-refusal.ts`）。
+ * 作り替えた記録を返す（作り替える錨が無ければ `histories` のまま）。純粋。
+ */
 function materializeDestinationDirectDomain(
   root: DomainProject,
   histories: readonly FeatureHistory[],
