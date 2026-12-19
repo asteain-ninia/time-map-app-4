@@ -1,7 +1,7 @@
 // 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルを落とす・右の欄の編集）が割り込んだときの
 // 画面の状態。App の配線そのもの（どのダイアログを誰が閉じるか・どの道具を構え直すか）を見るので、App を丸ごと描く。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -523,6 +523,89 @@ describe('道具が描きかけを持っているときの、地図の右クリ�
     const here = featuresAt(domain, currentTime).map((f) => f.id);
     expect(here).toContain(fid('b'));
     expect(here).not.toContain(fid('c'));
+  });
+});
+
+describe('B374: 時間軸から実効の存続期間をすべて消さない', () => {
+  it.each(['empty-prefix','earlier','later'] as const)('%s',async mode=>{
+    const t=leafTile('t',0,0,8,8,'p');
+    const s=leafTile('s',20,0,8,8,'p');
+    const w=leafTile('w',60,0,8,8);
+    const fixture={...buildEmptyProject(),histories:[
+      history('p',[
+        {year:1000,features:[aggregate('p',mode==='earlier'?['s']:[])],vertices:[]},
+        {year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[aggregate('p',['t'])],vertices:[]},
+        ...(mode==='later'?[{year:1300,features:[aggregate('p',['s'])],vertices:[]}]:[]),
+      ]),
+      history('t',[{year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[t.feature],vertices:t.vertices}]),
+      history('w',[{year:900,features:[w.feature],vertices:w.vertices}]),
+      ...(mode==='empty-prefix'?[]:[history('s',[{year:mode==='earlier'?1000:1300,...(mode === 'earlier' ? { end: 1100 } : {}),features:[s.feature],vertices:s.vertices}])]),
+    ]};
+    const saved: ReturnType<typeof serialize>[]=[];
+    const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,fixture,({ api })=>{
+      const capture=async ({manifest}: Parameters<typeof api.save>[0])=>{
+        saved.push(manifest);
+        return {ok:true,path:'/tmp/bench.gimoza'} as const;
+      };
+      Object.assign(api,{save:capture,saveAs:capture});
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await startEditing(app,1150,'p');
+    const before=app.store.getState().domain;
+    expect(checkConsistency(before,CAL).inconsistencies).toEqual([]);
+    expect(Boolean(featureByIdAt(before,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
+    expect(featureByIdAt(before,timePointYear(1100),fid('p'))).toBeDefined();
+    const { readRailObservation }=await import('./e2e/rail-observation');
+    const marks=readRailObservation()?.getAnchorMarkPositions();
+    const lane=screen.getByTestId('anchor-lane');
+    expect(marks?.length).toBe(mode==='later'?3:2);
+    act(()=>{ fireEvent.contextMenu(lane,{clientX:lane.getBoundingClientRect().left+marks![1]!}); });
+    await app.flush();
+    const item=document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+    expect(item?.textContent).toBe(PROPERTY_STRINGS.endHereLabel('1100年'));
+    if (mode === 'empty-prefix') {
+      expect(item.disabled).toBe(true);
+      expect(item.title).toBe(RAIL_STRINGS.menuReasonEndAtRunStart);
+      act(() => { fireEvent.click(item); });
+      await app.flush();
+      expect(app.has('end-here-impact')).toBe(false);
+      expect(app.store.getState().domain).toBe(before);
+      return;
+    }
+    expect(item.disabled).toBe(false);
+    act(()=>{fireEvent.click(item);});
+    await app.flush();
+    expect(app.has('end-here-impact')).toBe(true);
+    await app.click('end-here-impact-confirm');
+    const changed=app.store.getState().domain;
+    expect(changed).not.toBe(before);
+    expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
+    expect(featureByIdAt(changed,timePointYear(1100),fid('t'))?.parentId).toBeUndefined();
+    expect(Boolean(featureByIdAt(changed,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
+    expect(Boolean(featureByIdAt(changed,timePointYear(1350),fid('p')))).toBe(mode==='later');
+    expect(changed.histories.find(h=>h.featureId===fid('w'))).toBe(before.histories.find(h=>h.featureId===fid('w')));
+    const issues=checkConsistency(changed,CAL).inconsistencies.map(i=>i.detail);
+    expect(issues).toEqual([]);
+    const commandFromMenu=async(menu:'edit'|'file',id:keyof typeof MENU_ITEM_LABELS)=>{
+      await app.click(`menu-${menu}`);
+      const button=screen.getAllByRole('menuitem').find(e=>e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
+      expect(button).toBeDefined();
+      act(()=>{fireEvent.click(button!);});
+      await app.flush();
+    };
+    await commandFromMenu('edit',COMMAND_ID.EditUndo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+    await commandFromMenu('edit',COMMAND_ID.EditRedo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(changed));
+    await commandFromMenu('file',COMMAND_ID.FileSave);
+    await waitFor(()=>expect(app.has('pre-save-confirm') || app.has('overwrite-confirm') || saved.length === 1).toBe(true));
+    expect(app.has('pre-save-confirm')).toBe(false);
+    if(app.has('overwrite-confirm'))await app.click('overwrite-confirm');
+    await waitFor(()=>expect(saved).toHaveLength(1));
+    app.api.next=async()=>({...loadedResponse(changed),manifest:saved[0]!});
+    await app.key('o',{ctrlKey:true,code:'KeyO'});
+    expect(app.has('repair-dialog')).toBe(false);
+    expect(checkConsistency(app.store.getState().domain,CAL).inconsistencies).toEqual([]);
   });
 });
 
