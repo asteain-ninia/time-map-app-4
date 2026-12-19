@@ -856,6 +856,16 @@ export function App(): JSX.Element {
   const statusMessageStoreRef = useRef<StatusMessageStore | null>(null);
   statusMessageStoreRef.current ??= new StatusMessageStore();
   const statusMessageStore = statusMessageStoreRef.current;
+  // 読むだけで止めた編集の打鍵の断り（B407 の残り）。元に戻す・この年に錨を作るは
+  // それぞれの文を持つので、文を持たない Delete・F2・Shift+F がこの共通の文を使う。
+  // 止めた打鍵は何も変えていないので、直前の結果のボタンは残す。
+  const reportViewOnlyRefusal = useCallback(
+    (reason: CommandRefusal): void => {
+      if (reason !== COMMAND_REFUSAL.ViewOnly) return;
+      statusMessageStore.refusalKeepingAction(STATUS_STRINGS.viewOnlyRefusal);
+    },
+    [statusMessageStore],
+  );
   // アプリ全体設定（吸着の距離・取り消しの上限など）は、プロジェクトではなくアプリ側の設定ファイルに
   // 置く（バグ狩り 2026-11-08-3 の 1-3）。起動したら読み、利用者が変えたら書く。書けなかったら
   // 状態行で言う。口が無い（jsdom の単体テスト）なら何もしない（既定のまま）。
@@ -2414,6 +2424,7 @@ export function App(): JSX.Element {
     };
     registry.register(COMMAND_ID.EditDelete, {
       run: deleteSelected,
+      onRefused: reportViewOnlyRefusal,
       // FR-85 と整合: a vertex selection OR an active feature makes 削除 valid.
       canRun: () => {
         const sel = store.getState().selection;
@@ -2423,7 +2434,7 @@ export function App(): JSX.Element {
     return () => {
       registry.unregister(COMMAND_ID.EditDelete);
     };
-  }, [registry, store, requestDelete]);
+  }, [registry, store, requestDelete, reportViewOnlyRefusal]);
 
   // --- fr96 右クリックメニューの本結線 (FR-96 / FR-33) -------------------------
   //
@@ -4536,6 +4547,7 @@ export function App(): JSX.Element {
       run: () => {
         ledgerCommandStore.send(LEDGER_COMMAND.Rename);
       },
+      onRefused: reportViewOnlyRefusal,
       canRun: () => store.getState().activeFeature !== null,
     });
     return () => {
@@ -4545,7 +4557,7 @@ export function App(): JSX.Element {
       registry.unregister(COMMAND_ID.ListBundleNext);
       registry.unregister(COMMAND_ID.ListRename);
     };
-  }, [registry, store, sidebarFocusStore, ledgerFilterFocusStore, ledgerCommandStore]);
+  }, [registry, store, sidebarFocusStore, ledgerFilterFocusStore, ledgerCommandStore, reportViewOnlyRefusal]);
 
   const propertyDeleteFeature = commitFeatureDelete;
 
@@ -4915,9 +4927,10 @@ export function App(): JSX.Element {
         // 先に `setMode(Add)` を立てる必要はない ―― 立てると道具が外れる。
         store.getState().setActiveTool(TOOL_ID.AddArea);
       },
+      onRefused: reportViewOnlyRefusal,
     });
     return () => registry.unregister(COMMAND_ID.ToolsAddFace);
-  }, [registry, store]);
+  }, [registry, store, reportViewOnlyRefusal]);
 
   // 増分 8C: `U` で「測る」を持つ／終える（設計書 §I.2 / §E.1 V15 の 1 手目）。左の
   // レールの「📏 測る」と同じ切り替え（`SurveyControls` の onClick と同じ 2 つの操作）を
