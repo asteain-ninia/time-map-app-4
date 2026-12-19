@@ -2140,3 +2140,116 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     }
   });
 });
+describe('B374 audit nested effective existence', () => {
+  it.each([
+    ['xae', 'panel'], ['xae', 'timeline'], ['xae', 'map'], ['xae', 'command'],
+    ['later-q', 'panel'], ['safe-early', 'panel'],
+  ] as const)('%s %s', async (kind, route) => {
+    const t = leafTile('t', 0, 0, 8, 8, 'p');
+    const j = leafTile('j', 20, 0, 8, 8, 'q');
+    const w = leafTile('w', 60, 0, 8, 8);
+    const p = (children: readonly string[]) => ({ ...aggregate('p', children), parentId: fid('q') });
+    const q = (children: readonly string[]) => withName(aggregate('q', children), '国 Q');
+    const fixture: DomainProject = {...buildEmptyProject(), histories:[
+      history('p',[
+        { year: 1000, features: [], vertices: [] },
+        { year: 1100, features: [p(['t'])], vertices: [] },
+        { year: 1200, ...(kind === 'later-q' ? {end:1300} : {}), features: [p([])], vertices: [] },
+      ]),
+      history('q',[
+        ...(kind === 'safe-early' ? [{ year: 900, end: 1100, features: [q(['j'])], vertices: [] }] : []),
+        { year: 1100, features: [q(['p'])], vertices: [] },
+        ...(kind === 'later-q' ? [{ year: 1300, features: [q(['j'])], vertices: [] }] : []),
+      ]),
+      history('t',[{year:1100,end:1200,features:[t.feature],vertices:t.vertices}]),
+      ...(kind === 'xae' ? [] : [history('j',[{year:kind==='later-q'?1300:900,...(kind==='safe-early'?{end:1100}:{}),features:[j.feature],vertices:j.vertices}])]),
+      history('w',[{year:900,features:[w.feature],vertices:w.vertices}]),
+    ]};
+    const saved: ReturnType<typeof serialize>[] = [];
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, fixture, ({api}) => {
+      const capture = async ({manifest}: Parameters<typeof api.save>[0]) => {
+        saved.push(manifest);
+        return {ok:true,path:'/tmp/bench.gimoza'} as const;
+      };
+      Object.assign(api,{save:capture,saveAs:capture});
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await startEditing(app, route === 'timeline' ? 1150 : 1100, 'p');
+    const before = app.store.getState().domain;
+    expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+    const exists = (root: DomainProject, id:string, year:number) => Boolean(featureByIdAt(root,timePointYear(year),fid(id)));
+    expect([exists(before,'q',1100),exists(before,'q',1200),exists(before,'q',1300)]).toEqual([true,false,kind==='later-q']);
+    if (route === 'command') {
+      const entry = before.histories.find(h=>h.featureId===fid('p'))!.series.entries[1]!;
+      const intent = buildEndHereIntent(fid('p'),entry.anchor.id,entry.start);
+      const preview=previewAnchorIntervalForRoot(before,intent);
+      const built=createAnchorIntervalCommandForRoot(before,intent);
+      expect.soft(preview).toMatchObject({ok:false,reason:{code:'endHereNoSurvivingPeriod'}});
+      expect.soft(built).toMatchObject({ok:false,reason:{code:'endHereNoSurvivingPeriod'}});
+      expect(app.store.getState().domain).toBe(before);
+      return;
+    }
+    let item: HTMLButtonElement;
+    if (route === 'timeline') {
+      const {readRailObservation}=await import('./e2e/rail-observation');
+      const marks = readRailObservation()?.getAnchorMarkPositions();
+      const lane=screen.getByTestId('anchor-lane');
+      act(()=>{fireEvent.contextMenu(lane,{clientX:lane.getBoundingClientRect().left+marks![1]!});});
+      await app.flush();
+      item=document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+    } else if (route === 'map') {
+      act(()=>app.store.getState().setFilterDepthThreshold(1));
+      await app.flush();
+      await app.rightClick('map-input-layer',4,4);
+      item=screen.getAllByTestId<HTMLButtonElement>('context-menu-item').find(entry=>entry.textContent===CONTEXT_MENU_ITEM_MESSAGES.endHere)!;
+      expect(app.store.getState().activeFeature).toBe(fid('p'));
+    } else {
+      item=screen.getByTestId<HTMLButtonElement>('end-here');
+    }
+    expect(item).toBeDefined();
+    const disabled = item.disabled || item.getAttribute('aria-disabled') === 'true';
+    expect(disabled).toBe(kind === 'xae');
+    act(()=>{fireEvent.click(item);});
+    await app.flush();
+    if (disabled) {
+      expect(app.has('end-here-impact')).toBe(false);
+      expect(app.store.getState().domain).toBe(before);
+      return;
+    }
+    expect(app.has('end-here-impact')).toBe(true);
+    if (kind==='later-q') {
+      const text=app.text('end-here-impact-cascaded');
+      expect.soft(text).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 Q','1300年'));
+      expect.soft(text).not.toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 Q','1200年'));
+    }
+    await app.click('end-here-impact-confirm');
+    const after=app.store.getState().domain;
+    expect(after).not.toBe(before);
+    expect([exists(after,'q',1050),exists(after,'q',1100),exists(after,'q',1200),exists(after,'q',1300)]).toEqual([kind==='safe-early',false,false,kind==='later-q']);
+    if (kind==='later-q') {
+      expect.soft(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('国 Q','1300年'));
+    }
+    const problems=checkConsistency(after,CAL).inconsistencies;
+    expect(problems).toEqual([]);
+    const command=async(menu:'edit'|'file', id:keyof typeof MENU_ITEM_LABELS)=>{
+      await app.click(`menu-${menu}`);
+      const button=screen.getAllByRole('menuitem').find(e=>e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
+      expect(button).toBeDefined();
+      act(()=>{fireEvent.click(button!);});
+      await app.flush();
+    };
+    await command('edit',COMMAND_ID.EditUndo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+    await command('edit',COMMAND_ID.EditRedo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
+    await command('file',COMMAND_ID.FileSave);
+    await waitFor(()=>expect(app.has('pre-save-confirm') || app.has('overwrite-confirm') || saved.length===1).toBe(true));
+    expect(app.has('pre-save-confirm')).toBe(false);
+    if(app.has('overwrite-confirm')) await app.click('overwrite-confirm');
+    await waitFor(()=>expect(saved).toEqual([serialize(after)]));
+    app.api.next=async()=>({...loadedResponse(after),manifest:saved[0]!});
+    await app.key('o',{ctrlKey:true,code:'KeyO'});
+    expect(app.has('repair-dialog')).toBe(false);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
+  });
+});

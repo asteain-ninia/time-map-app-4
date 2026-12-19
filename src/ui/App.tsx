@@ -2574,7 +2574,7 @@ export function App(): JSX.Element {
           const series = s.domain.histories.find((h) => h.featureId === fid)?.series;
           if (series === undefined) return null;
           const refusal = endHereSurvivalRefusal(
-            series, fid, s.currentTime, calendar, () => liveExistenceIndex(s.domain, calendar),
+            series, fid, s.currentTime, calendar, () => liveExistenceIndex(s.domain, calendar), s.domain.histories,
           );
           return refusal === 'endHereNoSurvivingPeriod' ? DISABLE_REASON.EndHereNoSurvivingPeriod
             : refusal === 'endNotAfterStart' ? DISABLE_REASON.EndHereAtRunStart : null;

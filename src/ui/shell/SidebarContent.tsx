@@ -1,3 +1,4 @@
+import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 // UI layer (U20 / shell): the LIVE sidebar content wiring (HB-3 root fix).
 //
 // HB-3 ROOT CAUSE (合成ルートの結線漏れ, 教訓 5.7「ロジックがあっても UI から呼ば
@@ -124,6 +125,13 @@ function anchorLookupOf(getRoot: () => DomainProject, calendar: Calendar): Ancho
     },
     // 見出しと「続く」の行が引く、存在する区間の索引（記録 1 式ごとに 1 回作る）。
     existenceIndex: () => liveExistenceIndex(getRoot(), calendar),
+    endHereRefusal(featureId, at) {
+      const root = getRoot();
+      const series = root.histories.find((h) => h.featureId === featureId)?.series;
+      return series === undefined ? null : endHereSurvivalRefusal(
+        series, featureId, at, calendar, () => liveExistenceIndex(root, calendar), root.histories,
+      );
+    },
   };
 }
 

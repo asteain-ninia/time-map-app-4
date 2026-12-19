@@ -2399,7 +2399,7 @@ function editIntervalState(
     const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
     if (series !== undefined) {
       const refusal = endHereSurvivalRefusal(
-        series, intent.featureId, intent.at, calendar, () => liveExistenceIndex(root, calendar), intent.anchorId,
+        series, intent.featureId, intent.at, calendar, () => liveExistenceIndex(root, calendar), root.histories, intent.anchorId,
       );
       if (refusal === 'endHereNoSurvivingPeriod') return { ok: false, reason: { code: refusal } };
     }
