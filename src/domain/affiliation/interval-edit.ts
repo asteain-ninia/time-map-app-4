@@ -594,10 +594,14 @@ export function endHereSurvivalRefusal(
   const periods = existenceIntervals(getIndex(), featureId);
   const { start, end } = cut.interval;
   // 子の居ない生の錨は、存続期間として数えない。切る区間の外に一部でも残ればよい。
-  return periods.length > 0 && periods.every((period) =>
+  const removesAll = periods.length > 0 && periods.every((period) =>
     compare(start, period.start, calendar) <= 0 &&
     (end === null || (period.end !== null && compare(period.end, end, calendar) <= 0)),
-  ) ? 'endHereNoSurvivingPeriod' : null;
+  );
+  if (!removesAll) return null;
+  // 持ち主の載らない錨だけなら coreEdit が歴史ごと落とす。その場合は、空の集約地物の記録は残らない。
+  const remaining = cutSeries(series, featureId, [cut.interval], calendar);
+  return seriesCarriesOwner(remaining, featureId) ? 'endHereNoSurvivingPeriod' : null;
 }
 
 export function mergeIntervals(intervals: readonly TimeInterval[], calendar: Calendar): readonly TimeInterval[] {

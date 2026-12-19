@@ -534,6 +534,8 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     ['panel', 'empty-prefix'], ['panel', 'earlier'], ['panel', 'later'],
     ['map', 'empty-prefix'], ['map', 'earlier'], ['map', 'later'],
     ['command', 'empty-prefix'],
+    ['timeline', 'ownerless-prefix'], ['panel', 'ownerless-prefix'], ['map', 'ownerless-prefix'],
+    ['command', 'ownerless-prefix'],
   ] as const)('%s: %s',async (route, mode)=>{
 
     const t=leafTile('t',0,0,8,8,'p');
@@ -541,13 +543,13 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     const w=leafTile('w',60,0,8,8);
     const fixture={...buildEmptyProject(),histories:[
       history('p',[
-        {year:1000,features:[aggregate('p',mode==='earlier'?['s']:[])],vertices:[]},
+        {year:1000,features:mode==='ownerless-prefix'?[]:[aggregate('p',mode==='earlier'?['s']:[])],vertices:[]},
         {year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[aggregate('p',['t'])],vertices:[]},
         ...(mode==='later'?[{year:1300,features:[aggregate('p',['s'])],vertices:[]}]:[]),
       ]),
       history('t',[{year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[t.feature],vertices:t.vertices}]),
       history('w',[{year:900,features:[w.feature],vertices:w.vertices}]),
-      ...(mode==='empty-prefix'?[]:[history('s',[{year:mode==='earlier'?1000:1300,...(mode === 'earlier' ? { end: 1100 } : {}),features:[s.feature],vertices:s.vertices}])]),
+      ...(mode==='empty-prefix'||mode==='ownerless-prefix'?[]:[history('s',[{year:mode==='earlier'?1000:1300,...(mode === 'earlier' ? { end: 1100 } : {}),features:[s.feature],vertices:s.vertices}])]),
     ]};
     const saved: ReturnType<typeof serialize>[]=[];
     const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,fixture,({ api })=>{
@@ -563,12 +565,26 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     expect(checkConsistency(before,CAL).inconsistencies).toEqual([]);
     expect(Boolean(featureByIdAt(before,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
     expect(featureByIdAt(before,timePointYear(1100),fid('p'))).toBeDefined();
+    const own = before.histories.find((h) => h.featureId === fid('p'))!;
+    expect(own.series.entries[0]?.anchor.snapshot.features.some((f) => f.id === fid('p'))).toBe(mode !== 'ownerless-prefix');
     if (route === 'command') {
-      const target = before.histories.find((h) => h.featureId === fid('p'))!.series.entries[1]!;
+      const target = own.series.entries[1]!;
       const intent = buildEndHereIntent(fid('p'), target.anchor.id, target.start);
       const refused = { ok: false, reason: { code: 'endHereNoSurvivingPeriod' } };
-      expect(previewAnchorIntervalForRoot(before, intent)).toEqual(refused);
-      expect(createAnchorIntervalCommandForRoot(before, intent)).toEqual(refused);
+      const preview = previewAnchorIntervalForRoot(before, intent);
+      const built = createAnchorIntervalCommandForRoot(before, intent);
+      if (mode === 'empty-prefix') {
+        expect(preview).toEqual(refused);
+        expect(built).toEqual(refused);
+      } else {
+        expect(preview.ok).toBe(true);
+        expect(built.ok).toBe(true);
+        if (!built.ok || !preview.ok) return;
+        const changed = built.command.execute(before).state;
+        expect(serialize(changed)).toEqual(serialize(preview.finalState));
+        expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
+        expect(checkConsistency(changed,CAL).inconsistencies).toEqual([]);
+      }
       expect(app.store.getState().domain).toBe(before);
       return;
     }
@@ -612,6 +628,9 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     await app.click('end-here-impact-confirm');
     const changed=app.store.getState().domain;
     expect(changed).not.toBe(before);
+    if (mode === 'ownerless-prefix') {
+      expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
+    }
     expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
     expect(featureByIdAt(changed,timePointYear(1100),fid('t'))?.parentId).toBeUndefined();
     expect(Boolean(featureByIdAt(changed,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
@@ -638,6 +657,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     app.api.next=async()=>({...loadedResponse(changed),manifest:saved[0]!});
     await app.key('o',{ctrlKey:true,code:'KeyO'});
     expect(app.has('repair-dialog')).toBe(false);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(changed));
     expect(checkConsistency(app.store.getState().domain,CAL).inconsistencies).toEqual([]);
   });
 });
