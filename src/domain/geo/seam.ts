@@ -22,6 +22,7 @@ import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coo
 import { ringStrictlyContains } from '../geometry/predicates';
 import { quantizeCoordinate, quantizeScalar } from '../geometry/quantize';
 import { unwrapClosedLonSequence, unwrapLonSequence, wrapLonDeg } from './longitude';
+import { planarRingSignedAreaX2 } from './planar-area';
 
 /** Full periodic span of longitude (degrees). One world turn. */
 export const LONGITUDE_PERIOD = 360;
@@ -499,16 +500,6 @@ function alignPiece(
   return [alignedOuter, ...holes.map((hole) => unwrapRingAnchored(hole, center))];
 }
 
-/** 外周の面積の大きさ。入れ子の外側を先に決める順に使う（穴の中のものは必ず外の片より小さい）。 */
-function ringAreaAbs(ring: readonly WorldCoordinate[]): number {
-  let sum = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    sum += a.lon * b.lat - b.lon * a.lat;
-  });
-  return Math.abs(sum) / 2;
-}
-
 /**
  * 穴の中の飛び地を、その穴と同じ周へ入れ直す（B108 (b)）。
  *
@@ -532,8 +523,9 @@ function placeEnclavesInsideHoles(pieces: WorldCoordinate[][][], ref: number): W
   if (!exits) return pieces;
 
   const out = [...pieces];
+  // 外周の面積の大きい順。入れ子の外側を先に決める（穴の中のものは必ず外の片より小さい）。
   const largestFirst = pieces
-    .map((piece, i) => ({ i, area: ringAreaAbs(piece[0] ?? []) }))
+    .map((piece, i) => ({ i, area: Math.abs(planarRingSignedAreaX2(piece[0] ?? [])) / 2 }))
     .sort((a, b) => b.area - a.area);
   const placedHoles: WorldCoordinate[][] = [];
   for (const { i } of largestFirst) {

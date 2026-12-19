@@ -69,3 +69,15 @@ export function asAnchorId(raw: string): AnchorId {
 export function idToString(id: DomainId): string {
   return id;
 }
+
+// --- Comparison -------------------------------------------------------------
+
+/** 2 つの id の列が、順序も込みで同じか（同じ配列なら近道で真）。 */
+export function sameIdList<T extends string>(a: readonly T[], b: readonly T[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}

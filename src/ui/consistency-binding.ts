@@ -40,7 +40,7 @@ import {
   type Command,
 } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
-import type { AnchorId, DomainId, FeatureId, RingId, VertexId } from '../domain/ids';
+import { sameIdList, type AnchorId, type DomainId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitSnapshot } from '../domain/knife/index';
@@ -770,10 +770,6 @@ function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bS
     }
   }
   return true;
-}
-
-function sameIdList<T>(a: readonly T[], b: readonly T[]): boolean {
-  return a === b || (a.length === b.length && a.every((x, i) => x === b[i]));
 }
 
 /** 輪の並びが、種類・id・入れ子・頂点の並びで同じか（記録のオブジェクトが別でもよい）。 */

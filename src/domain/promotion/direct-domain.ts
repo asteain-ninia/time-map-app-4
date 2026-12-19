@@ -26,6 +26,7 @@ import {
   type GeoRing,
 } from '../geometry/index';
 import { rewrapRing, storedCoordinate } from '../geo/index';
+import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
 import { idToString, type FeatureId, type RingId, type VertexId } from '../ids';
 import {
@@ -179,19 +180,6 @@ export interface RawRing {
   readonly isOuter: boolean;
 }
 
-/** Signed-area magnitude of a coordinate ring (for "smallest enclosing" choice). */
-export function ringAreaAbs(ring: GeoRing): number {
-  let sum = 0;
-  const n = ring.length;
-  for (let i = 0; i < n; i += 1) {
-    const a = ring[i];
-    const b = ring[(i + 1) % n];
-    if (a === undefined || b === undefined) continue;
-    sum += a.lon * b.lat - b.lon * a.lat;
-  }
-  return Math.abs(sum) / 2;
-}
-
 /**
  * True iff `inner` ring lies strictly inside `outer` ring.
  *
@@ -219,7 +207,8 @@ function ringContains(outer: GeoRing, inner: GeoRing): boolean {
  */
 export function nestRingsByContainment(raws: readonly RawRing[]): Ring[] {
   const areaOf = new Map<RingId, number>();
-  for (const r of raws) areaOf.set(r.id, ringAreaAbs(r.coords));
+  // Planar area magnitude, for the "smallest enclosing" choice.
+  for (const r of raws) areaOf.set(r.id, Math.abs(planarRingSignedAreaX2(r.coords)) / 2);
 
   const rings: Ring[] = [];
   for (const r of raws) {

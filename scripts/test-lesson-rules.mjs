@@ -106,6 +106,25 @@ export function geodesyRestrictedSyntax() {
   ];
 }
 
+/** 地図の座標（経度・緯度の平面）の上の輪の面積の唯一の置き場。ここだけが同じ名前を定義できる。 */
+export const PLANAR_AREA_OWNER_FILE = 'src/domain/geo/planar-area.ts';
+
+/**
+ * ESLint の no-restricted-syntax に渡す条件。平面の面積（靴紐公式）の写しを、使われてきた名前で止める
+ * （同じ式が 5 つのファイルに写されていて、そのうち 2 つは同じ名前だった）。惑星の上の面積は上の
+ * `geodesyRestrictedSyntax` が止める。テスト（`RAW_TEXT_READ_FILES`）は後の段が規則を丸ごと上書きする
+ * ので止まらず、本体と別に面積を出す自前の関数を持てる。名前の無い式で書いた写しは拾えない。
+ */
+export function planarAreaRestrictedSyntax() {
+  const message =
+    '地図の座標の上の輪の面積は src/domain/geo/planar-area.ts の planarRingSignedAreaX2 を使い、写しを作らない（開発ガイド §5.44）';
+  const names = '/^(planarRingSignedAreaX2|ringSignedAreaX2|planarRingArea2|ringAreaAbs|ringArea)$/';
+  return [
+    { selector: `FunctionDeclaration[id.name=${names}]`, message },
+    { selector: `VariableDeclarator[id.name=${names}]`, message },
+  ];
+}
+
 // ---- §5.44 錨が実際に効く終わりの写しを作らない ----
 
 /** 錨が実際に効く終わり（`effectiveEnd`）の唯一の置き場。ここだけが同じ名前を定義できる。 */

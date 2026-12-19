@@ -47,6 +47,7 @@ import {
   asRingId,
   asVertexId,
   idToString,
+  sameIdList,
   type FeatureId,
 } from '../ids';
 import {
@@ -683,10 +684,7 @@ function endsEqual(a: TimePoint | null, b: TimePoint | null): boolean {
 function ringsEqualById(a: Ring, b: Ring): boolean {
   if (a.kind !== b.kind) return false;
   if (a.id !== b.id) return false;
-  if (a.vertexIds.length !== b.vertexIds.length) return false;
-  for (let i = 0; i < a.vertexIds.length; i += 1) {
-    if (a.vertexIds[i] !== b.vertexIds[i]) return false;
-  }
+  if (!sameIdList(a.vertexIds, b.vertexIds)) return false;
   return a.parentRingId === b.parentRingId;
 }
 
@@ -698,12 +696,6 @@ function shapesEqual(a: Shape, b: Shape): boolean {
     if (ra === undefined || rb === undefined) return false;
     if (!ringsEqualById(ra, rb)) return false;
   }
-  return true;
-}
-
-function idArraysEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
   return true;
 }
 
@@ -730,11 +722,11 @@ export function featuresEqual(a: Feature, b: Feature): boolean {
     case 'point':
       return a.vertexId === (b as typeof a).vertexId;
     case 'line':
-      return idArraysEqual(a.vertexIds, (b as typeof a).vertexIds);
+      return sameIdList(a.vertexIds, (b as typeof a).vertexIds);
     case 'leaf':
       return shapesEqual(a.shape, (b as typeof a).shape);
     case 'aggregate':
-      return idArraysEqual(a.childIds, (b as typeof a).childIds);
+      return sameIdList(a.childIds, (b as typeof a).childIds);
   }
 }
 
@@ -819,10 +811,7 @@ function uiSettingsEqual(a: UiSettings | undefined, b: UiSettings | undefined): 
   ) {
     return false;
   }
-  if (pa.customPalette.length !== pb.customPalette.length) return false;
-  for (let i = 0; i < pa.customPalette.length; i += 1) {
-    if (pa.customPalette[i] !== pb.customPalette[i]) return false;
-  }
+  if (!sameIdList(pa.customPalette, pb.customPalette)) return false;
   // アプリ全体設定（旧 `ui.app`）はプロジェクトの中身ではない（1-3。アプリ側の設定ファイルにある）。
   return true;
 }

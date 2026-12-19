@@ -10,7 +10,7 @@
 // 記録の年をまたぐ形（歴史の錨を割って揃える）は `affiliation/interval-edit.ts` の `syncAggregateChildIds`。純粋。
 
 import { FEATURE_KIND, withAggregateChildIds, type Feature } from '../feature';
-import type { FeatureId } from '../ids';
+import { sameIdList, type FeatureId } from '../ids';
 
 import { buildForest, directChildIds } from './forest';
 
@@ -68,9 +68,4 @@ function withUnseenChildren(
   const kept = declared.filter((id) => children.has(id) || !known.has(id));
   const listed = new Set<FeatureId>(kept);
   return [...kept, ...derived.filter((id) => !listed.has(id))];
-}
-
-/** 2 つの id の列が、順序も込みで同じか。 */
-function sameIdList(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
-  return a.length === b.length && a.every((id, i) => id === b[i]);
 }
