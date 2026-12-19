@@ -32,9 +32,8 @@ import {
   restoreDroppedPoints,
   subdivideLongEdges,
 } from '../geo/long-edge';
-import { vertexCoordKey } from '../vertex-weld';
 import { union, BOOLEAN_OP_STATUS } from '../geometry/boolean-ops';
-import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
+import type { GeoMultiPolygon } from '../geometry/types';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -47,18 +46,12 @@ import { resyncChildLists } from '../hierarchy/child-lists';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
-import {
-  createShape,
-  isAlternationValid,
-  type Shape,
-} from '../ring';
-import { nestRingsByContainment, type RawRing } from '../promotion/direct-domain';
-import { createVertex, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { isAlternationValid } from '../ring';
+import { buildPieceShape, buildRemap, createVertexPool, pieceCoordKey } from '../piece-vertices';
+import { getVertex, type Vertex, type VertexStore } from '../vertex';
 import type { VertexRemap } from '../shared-vertex';
 import {
-  EMPTY_VERTEX_SEED,
   REUSE_ALWAYS,
-  freshBodyCoordinate,
   seedFromGroups,
   type VertexReuseCheck,
   type VertexSeed,
@@ -211,89 +204,8 @@ function reject(
 
 // --- 末端のみ結合の形状論理和 (FR-51 / 教訓 5.1) ----------------------------
 
-interface BuiltShape {
-  readonly shape: Shape;
-  readonly vertices: readonly Vertex[];
-  /** 量子化座標 → 新規頂点 ID (旧→新対応の照合用, FR-95)。 */
-  readonly byCoord: ReadonlyMap<string, VertexId>;
-}
-
 /**
- * 量子化座標のキー。経度は representative 分岐 [-180,180) に畳んでから量子化する
- * (FR-95): union のオペランドは alignMultiPolygon で連続フレーム (>180° を取り得る) へ
- * 揃えてから演算するため、シーム跨ぎで結合された頂点は出力上 190° のような連続値になり
- * 得る。一方、旧頂点ストアは representative (例 −170°) で格納されている。periodic に同一の
- * 点 (190° と −170°) が同じキーに落ちるよう先に正規化することで、旧→新対応 (buildRemap)
- * と頂点重複集約が world-turn ズレで取りこぼされないようにする。旧頂点は既に
- * representative なので正規化は恒等。
- *
- * 実装は U11 溶接キー {@link vertexCoordKey} へ委譲 (申し送り根治): 旧私設キーは
- * quantize が経度をちょうど +180 へ丸め上げるケースで非冪等だった。三重 fold の
- * 単一真実源に畳むことでシーム境界でも同一点が同一キーに落ちる。
- */
-function coordKey(c: WorldCoordinate): string {
-  return vertexCoordKey(c);
-}
-
-/**
- * 論理和の GeoMultiPolygon から {@link Shape} を構築する。リングごとに頂点 ID とリング
- * ID を採番し、包含で交互階層へ再親付けする。全片・全リングを採用する (教訓 5.1)。同一
- * 量子化座標は 1 頂点に集約し byCoord に記録する (FR-95 旧→新照合用)。
- */
-function buildShapeFromMultiPolygon(
-  mp: GeoMultiPolygon,
-  ids: MergeIdPorts,
-  existing: VertexSeed = EMPTY_VERTEX_SEED,
-): BuiltShape {
-  const vertices: Vertex[] = [];
-  const byCoord = new Map<string, VertexId>();
-
-  const mintRingVertices = (ring: GeoRing): VertexId[] => {
-    const out: VertexId[] = [];
-    for (const c of ring) {
-      const key = coordKey(c);
-      let vid = byCoord.get(key);
-      if (vid === undefined) {
-        const reuse = existing.reuse.get(key);
-        if (reuse !== undefined) {
-          // 座標の変わらない元の頂点は、id も体もそのまま使う（B136。分割・穴あけと同じ作法）。
-          // 新しい id に作り直すと、その頂点を共有する隣の地物を全部その id へ付け替えることに
-          // なり、形の変わらない隣（と、隣を子に持つ集約地物の履歴）に「頂点の id だけ違う錨」が
-          // 立つ。体を元のままにするのは、隣の錨が持つ体と同じ座標を保つため。
-          vid = reuse.id;
-          vertices.push(reuse);
-        } else {
-          vid = ids.nextVertexId();
-          // 畳んで目盛りに揃える（和が出す 180° を超える連続の値は保存しない。B148）。元の頂点と同じ点なら、
-          // その経度の表記を保つ（B344。分割と同じ 1 本 `freshBodyCoordinate`）。
-          vertices.push(createVertex(vid, freshBodyCoordinate(existing, key, c)));
-        }
-        byCoord.set(key, vid);
-      }
-      out.push(vid);
-    }
-    return out;
-  };
-
-  const raws: RawRing[] = [];
-  for (const poly of mp) {
-    poly.forEach((ring, index) => {
-      raws.push({
-        id: ids.nextRingId(),
-        vertexIds: mintRingVertices(ring),
-        coords: ring,
-        isOuter: index === 0,
-      });
-    });
-  }
-  // 入れ子は和の出力のままの連続の座標で見て、寄せ直さない（B106。和の出力の輪はもともと 1 つの
-  // 連続の枠にある。輪を 1 本ずつ寄せ直すと、外周と穴が境の両側に分かれて穴が 1 周ずれる）。
-  const rings = nestRingsByContainment(raws);
-  return { shape: createShape(rings), vertices, byCoord };
-}
-
-/**
- * 和のどれかの輪が、頂点の組み立て（{@link buildShapeFromMultiPolygon}）と同じ座標の鍵に畳んだとき、同じ鍵を
+ * 和のどれかの輪が、頂点の組み立て（{@link buildPieceShape}）と同じ座標の鍵に畳んだとき、同じ鍵を
  * 2 回持つか。組み立ては同じ鍵に同じ頂点を当てるので、そのまま組み立てると 1 つの輪が同じ頂点 id を 2 回引く
  * （FR-32 に反する）。経度をちょうど一周する帯（−120〜240° の帯の両端）がこの形になる（GPT の審査）。
  * 経度の幅では決めない。幅が 360 度に届いても、両端の緯度が違えば鍵は重ならず、保存して読み直せる。
@@ -303,7 +215,7 @@ function ringRevisitsCoordinate(mp: GeoMultiPolygon): boolean {
     for (const ring of polygon) {
       const seen = new Set<string>();
       for (const c of ring) {
-        const key = coordKey(c);
+        const key = pieceCoordKey(c);
         if (seen.has(key)) return true;
         seen.add(key);
       }
@@ -357,32 +269,6 @@ function unionLeafShapes(
 }
 
 /**
- * 旧→新頂点対応写像を構築する (FR-95)。結合対象の各頂点について、その量子化座標が新規
- * 採番頂点 (byCoord) のどれかに一致すれば対応づける。和で消えた頂点は対応なし (U11 は
- * 対応のある頂点のみ引き継ぐ)。
- *
- * 座標の変わらない頂点は id をそのまま使う（{@link buildExistingSeed}）ので、普通の結合では
- * この表は空になる。入るのは、同じ座標に重なっていた別の古い id（対象どうしが同じ点を別の id で
- * 引いていた場合など）を先の id へ畳む対応と、後ろの錨に出てくるので新しい id にした頂点
- * （`reusable` が偽）の対応だけ（自分自身への対応は入れない。入れると隣の履歴が
- * 「付け替えがある」と見て錨を立てる。B136）。
- */
-function buildRemap(
-  store: VertexStore,
-  targetVertexIds: ReadonlySet<VertexId>,
-  byCoord: ReadonlyMap<string, VertexId>,
-): VertexRemap {
-  const remap = new Map<VertexId, VertexId>();
-  for (const oldId of targetVertexIds) {
-    const old = getVertex(store, oldId);
-    if (old === undefined) continue;
-    const newId = byCoord.get(coordKey(old.coordinate));
-    if (newId !== undefined && newId !== oldId) remap.set(oldId, newId);
-  }
-  return remap;
-}
-
-/**
  * 結合対象の末端が引いている頂点を、量子化した座標の鍵 → 元の頂点（id と体）で引ける表にする
  * （B136。分割・穴あけの `buildExistingSeed` と同じ作法）。和の輪に同じ座標が出てきたら、新しい
  * id を採番せずにこの頂点をそのまま使う。先に出た id が勝つ。
@@ -406,7 +292,7 @@ function buildExistingSeed(
         seen.add(vid);
         const vertex = getVertex(store, vid);
         if (vertex === undefined) continue;
-        const key = coordKey(vertex.coordinate);
+        const key = pieceCoordKey(vertex.coordinate);
         const list = byKey.get(key);
         if (list === undefined) byKey.set(key, [vertex]);
         else list.push(vertex);
@@ -702,7 +588,7 @@ function assembleLeafOnly(
   // `unionLeafShapes` が元の頂点を挿し直して消す（B265）ので、ここに届くのは、挿し直しても
   // 残る長い辺（格子の上でちょうど一直線ではない点を和が消した場合など）。`unioned.area` は
   // `unionLeafShapes` が 1 本の枝へ寄せた後の **連続経度** の値であり、代表値へ畳むのは
-  // buildShapeFromMultiPolygon の中である。代表値の列に掛けると正常な日付変更線またぎ
+  // buildPieceShape の中である。代表値の列に掛けると正常な日付変更線またぎ
   // (179° → −179°) が 358° と出て誤爆するので、必ず畳む前のこの位置で見る。述語は
   // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
   // 経度をちょうど一周する帯（−120〜240° など）も同じ理由・同じ文で断る。どの辺も短いが、畳むと両端が同じ
@@ -711,10 +597,14 @@ function assembleLeafOnly(
     return reject('long-edge', MSG_MERGE_LONG_EDGE, { targetIds });
   }
   // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法）。ただし後ろの
-  // 錨に出てくるものは除く（GPT の審査の指摘。`reusable`）。
-  const built = buildShapeFromMultiPolygon(
+  // 錨に出てくるものは除く（GPT の審査の指摘。`reusable`）。輪は分割・穴あけと同じ 1 本で組む（§5.44）。
+  // 入れ子は和の出力のままの連続の座標で見て、寄せ直さない（B106。和の出力の輪はもともと 1 つの連続の枠に
+  // ある。輪を 1 本ずつ寄せ直すと、外周と穴が境の両側に分かれて穴が 1 周ずれる）。
+  const pool = createVertexPool();
+  const built = buildPieceShape(
     unioned.area,
     ids,
+    pool,
     buildExistingSeed(forest, vertices, targetIds, reusable),
   );
   if (!isAlternationValid(built.shape)) {
@@ -731,9 +621,10 @@ function assembleLeafOnly(
     optional,
   );
 
-  // 旧→新頂点対応写像 (FR-95)。
+  // 旧→新頂点対応写像 (FR-95)。結合対象の各頂点の座標が、和の輪の点に当たれば対応づける。和で消えた頂点は
+  // 対応なし。座標の変わらない頂点は id をそのまま使う（{@link buildExistingSeed}）ので、普通の結合では空になる。
   const targetVertexIds = collectLeafVertexIds(forest, targetIds);
-  const vertexRemap = buildRemap(vertices, targetVertexIds, built.byCoord);
+  const vertexRemap = buildRemap(vertices.byId, targetVertexIds, [built.byCoord]);
 
   // 同一性終了: 末端のみ結合では対象全件が消える (FR-50)。
   const deleted = new Set<FeatureId>(targetIds);
@@ -756,7 +647,7 @@ function assembleLeafOnly(
   // を誘発する (第7波 データ整合)。真に共有される頂点 (union 境界・集約の子境界) は結果地物が
   // 参照するため残り、無関係頂点だけが落ちる。U11 transferSharing が消費する新頂点 body も
   // 結果末端が参照するため保持される。
-  const nextVertices = pruneVertexStore(addVertices(vertices, built.vertices), synced.features);
+  const nextVertices = pruneVertexStore(addVertices(vertices, pool.vertices), synced.features);
 
   const createdIds = [...realizedParent.createdIds, resultFeatureId];
   // 既存集約 (existing) の childIds を変更した場合のみ存続変更として報告する。新規 create
@@ -928,9 +819,3 @@ export { asFeatureId, asRingId, asVertexId };
 export { MERGE_REJECT };
 export type { MergeRejectKind };
 export type { LeafFeature };
-
-// テスト専用エクスポート: 入れ子の境界堅牢な包含判定 (bughunt2) を、
-// boolean-op による頂点再並びに依存せず決定的に検証するため、整列済みリングから直接
-// Shape を組む段だけを公開する (sibling の promotion/direct-domain が buildDirectDomainShape
-// を公開しているのと同じ意図)。
-export { buildShapeFromMultiPolygon as __test_buildShapeFromMultiPolygon };

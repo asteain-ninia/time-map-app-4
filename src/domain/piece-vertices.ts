@@ -3,6 +3,8 @@
 // 分割の切り口も、穴あけの穴の縁も、2 つの地物が同じ線を引く。片ごとに頂点を採番すると、同じ点に別々の id が
 // 付き、後で片方の頂点を動かしてももう片方が付いて来ない（隙間か重なりができる。穴あけの B281）。だから片の輪は
 // 全部、この 1 本で組む（分割は `knife/proposal.ts`、穴あけは `drill/proposal.ts`。教訓 §5.44・§5.94）。
+// 合体（結合）の結果の形（和の 1 つの片）も同じ 1 本で組み、旧→新の対応表も同じ `buildRemap` で作る
+// （`merge/proposal.ts`。表を 1 つだけ渡す）。
 //
 // 純粋。id の採番は渡された口に任せる（やり直しは記録した id を再生する。教訓 5.20）。
 
@@ -27,11 +29,12 @@ export interface PieceIdPorts {
  * 量子化座標のキー。経度は representative 分岐 [-180,180) に畳んでから量子化する
  * (FR-95): 分割・穴あけの幾何は target 外環の参照経度へ全入力を anchor して連続フレーム
  * (>180° を取り得る) で boolean 演算するため、シームを跨ぐ辺は boolean 出力上 190° の
- * ような連続値になり得る (split-geometry.ts / drill-geometry.ts の alignMultiPolygon)。
+ * ような連続値になり得る (split-geometry.ts / drill-geometry.ts の alignMultiPolygon。結合の
+ * 和も同じく連続フレームで演算する)。
  * 一方、旧頂点ストアは representative (例 −170°) で格納されている。periodic に同一の点
  * (190° と −170°) が同じキーに落ちるよう先に正規化することで、旧→新対応 (buildRemap)
- * と頂点重複集約が world-turn ズレで取りこぼされないようにする (merge/proposal.ts
- * coordKey と単一真実源)。旧頂点は既に representative なので正規化は恒等。
+ * と頂点重複集約が world-turn ズレで取りこぼされないようにする。旧頂点は既に
+ * representative なので正規化は恒等。
  *
  * 実装は U11 溶接キー {@link vertexCoordKey} へ委譲 (申し送り根治): 旧私設キーは
  * quantize が経度をちょうど +180 へ丸め上げるケースで非冪等 (179.99999996→"180,…" /
@@ -147,7 +150,7 @@ export function buildPieceShape(
           vid = ids.nextVertexId();
           pool.byKey.set(key, vid);
           // 畳んで目盛りに揃える（boolean 演算が出す 190° などの連続の値は保存しない。B148）。元の頂点と同じ
-          // 点なら、その経度の表記を保つ（B344。結合と同じ 1 本 `freshBodyCoordinate`）。
+          // 点なら、その経度の表記を保つ（B344。`freshBodyCoordinate`）。
           pool.vertices.push(createVertex(vid, freshBodyCoordinate(existing, key, c)));
         }
       }

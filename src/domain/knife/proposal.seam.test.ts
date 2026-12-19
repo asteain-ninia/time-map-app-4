@@ -9,7 +9,7 @@
 // (b) buildRemap が representative (-170°) で格納された旧頂点と coordKey 不一致になり
 // FR-95 共有頂点継続の旧→新対応をシーム側で取りこぼす。
 //
-// これは merge/proposal.ts が coordKey=`quantizeCoordinate(normalizeCoordinate(c))` で、
+// これは結合が座標の鍵 `quantizeCoordinate(normalizeCoordinate(c))` で、
 // direct-domain.ts が rewrapRing で既に修正済みの seam alignment ロールアウトの取りこぼし。
 // 本テストは knife でも (1) 全新頂点が representative、(2) シーム跨ぎの旧頂点が漏れなく
 // remap されることを固定する。
