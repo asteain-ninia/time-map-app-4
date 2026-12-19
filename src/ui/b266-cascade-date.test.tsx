@@ -135,3 +135,80 @@ it('B266: 集約地物が一緒に終わる 2 区間の間に、末端地物と�
     PROPERTY_STRINGS.endHereDoneCascadedReturns(dName, formatTimePoint(y(2500))),
   ].join(''));
 });
+
+it.each(['no-return', 'return-as-direct-domain', 'empty-record-in-gap'] as const)(
+  'B266 review: 一度も姿を取り戻さない間の消滅を重ねて言わない (%s)', async (scenario) => {
+    const returns = scenario !== 'no-return';
+    const emptyRecord = scenario === 'empty-record-in-gap';
+    const y = (year: number) => emptyRecord ? timePointYearMonthDay(year, 6, 17) : timePointYear(year);
+    const f = leafTile('F', 20, 20, 10, 10, 'D');
+    const fTop = leafTile('F', 20, 20, 10, 10);
+    const d = leafTile('D', 10, 10, 10, 10);
+    const h = leafTile('H', 40, 40, 10, 10, 'G');
+    const dLeaf = d.feature;
+    if (dLeaf.kind !== 'leaf') throw new Error('fixture');
+    const asDirect = (parent: string) =>
+      createLeafFeature(dLeaf.id, dLeaf.attributes, dLeaf.color, dLeaf.shape, {
+        parentId: fid(parent), directDomain: true,
+      });
+    const dName = '地物 D';
+    const dAggregate = name(aggregate('D', ['F']), dName);
+    const dSeries = own('D', [
+      [y(1000), dAggregate, []],
+      ...(emptyRecord ? [[y(2000), name(aggregate('D', []), dName), []] as const] : []),
+      [y(3000), name(asDirect('F'), dName), d.vertices], [y(4000), dAggregate, []],
+      ...(returns ? [[y(5000), name(asDirect('G'), dName), d.vertices] as const] : []),
+    ]);
+    const world: DomainProject = {
+      histories: [
+        own('F', [
+          [y(1000), f.feature, f.vertices], [y(2000), fTop.feature, fTop.vertices],
+          [y(3000), aggregate('F', ['D']), []], [y(4000), f.feature, f.vertices],
+          ...(returns ? [[y(5000), fTop.feature, fTop.vertices] as const] : []),
+        ]),
+        { ...dSeries, series: { entries: dSeries.series.entries.map((entry, i) => i === 0 ? { ...entry, end: y(2000) } : entry) } },
+        ...(returns ? [own('G', [[y(5000), aggregate('G', ['D', 'H']), []]]), own('H', [[y(5000), h.feature, h.vertices]])] : []),
+      ],
+      settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
+    };
+    expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
+    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
+    expect(app.has('repair-dialog')).toBe(false);
+    await app.moveTo(1333);
+    act(() => app.store.getState().setCurrentTime(y(1333), TIME_CHANGE_SOURCE.NumericJump));
+    await app.click('mode-view');
+    act(() => app.store.getState().setActiveFeature(id));
+    await app.flush();
+    const before = app.store.getState().domain;
+    const dAt = (p: DomainProject, year: number) => featureByIdAt(p, y(year), fid('D'));
+    expect([1000, 2000, 3000, 4000, 5000].map(year => dAt(before, year)?.kind)).toEqual([
+      'aggregate', undefined, 'leaf', 'aggregate', returns ? 'leaf' : 'aggregate',
+    ]);
+    await app.click('end-here');
+    const endDate = formatTimePoint(y(1333));
+    const returnDate = formatTimePoint(y(5000));
+    expect.soft(app.text('end-here-impact-cascaded')).toBe(
+      PROPERTY_STRINGS.endHereImpactHeadingCascaded + PROPERTY_STRINGS.endHereImpactCascaded(dName, endDate) +
+      (returns ? PROPERTY_STRINGS.endHereImpactCascadedReturnsAsLeaf(dName, returnDate) : ''),
+    );
+    expect(text(app.store.getState().domain)).toBe(text(before));
+    await app.click('end-here-impact-confirm');
+    const after = app.store.getState().domain;
+    const status = app.text('statusbar-result');
+    expect.soft(status).toContain(
+      PROPERTY_STRINGS.endHereDoneCascaded(dName, endDate) +
+      (returns ? PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(dName, returnDate) : ''),
+    );
+    expect.soft(status).not.toContain(PROPERTY_STRINGS.endHereDoneCascaded(dName, formatTimePoint(y(4000))));
+    expect([1332, 1333, 1999, 2000, 3000, 4000, 4999, 5000].map(year => dAt(after, year)?.kind)).toEqual([
+      'aggregate', undefined, undefined, undefined, undefined, undefined, undefined, returns ? 'leaf' : undefined,
+    ]);
+    expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
+      [1000, ...(emptyRecord ? [2000] : []), ...(returns ? [5000] : [])],
+    );
+    if (returns) expect(dAt(after, 5000)?.parentId).toBe(fid('G'));
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(text(app.store.getState().domain)).toBe(text(before));
+  },
+);
