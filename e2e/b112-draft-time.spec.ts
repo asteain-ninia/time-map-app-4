@@ -852,3 +852,49 @@ async function committedVerticesOfAll(page: Page): Promise<string> {
   }
   return JSON.stringify(out);
 }
+
+for (const c of CASES.filter(({tool}) => tool === 'edit.drill' || tool === 'edit.knife')) {
+  for (const choice of ['no', 'yes'] as const) {
+    test(`B394: ${c.tool} の確認を閉じた直後の取り消し (${choice})`, async () => {
+      const { app, page } = await launchApp();
+      try {
+        await draftOnFace(page, c, [[-30, -30], [30, -25], [0, 30]]);
+        const confirm = page.getByTestId(`${c.prefix}-confirm`);
+        const select = page.getByTestId('tool-edit.select');
+        const redo = page.getByTestId('app-can-redo');
+        const owner = page.getByTestId('app-focus-owner');
+        await select.click();
+        await expect(confirm).toBeVisible();
+        await expect(owner).toHaveText('modal');
+        await expect(redo).toHaveText('0');
+        await expect(page.getByTestId(c.count)).toHaveText('3');
+        const statusBefore = await page.getByTestId('statusbar-result').textContent();
+        await confirm.evaluate((dialog) => {
+          const observer = new MutationObserver(() => {
+            if (dialog.isConnected) return;
+            observer.disconnect();
+            const owner = document.querySelector('[data-testid="app-focus-owner"]')!;
+            owner.setAttribute('data-owner-when-closed', owner.textContent ?? '');
+            (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', {
+              key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true,
+            }));
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+        });
+        await page.getByTestId(`${c.prefix}-${choice}`).click();
+        await expect(confirm).toHaveCount(0);
+        expect.soft(await owner.getAttribute('data-owner-when-closed')).toBe(choice === 'no' ? 'tool-drawing' : 'map');
+        if (choice === 'no') {
+          await expect(page.getByTestId(c.count)).toHaveText('2');
+          expect(await redo.textContent()).toBe('0');
+          expect(await page.getByTestId('statusbar-result').textContent()).toBe(statusBefore);
+        } else {
+          await expect(select).toHaveAttribute('aria-pressed','true');
+          expect(await redo.textContent()).toBe('1');
+        }
+      } finally {
+        await app.close();
+      }
+    });
+  }
+}
