@@ -29,9 +29,8 @@ import type { TimePoint } from '../../domain/time/time-point';
 import { publishRailObservation } from '../e2e/rail-observation';
 import { decideEditPlan, EDIT_PLAN_STRINGS } from '../property/edit-plan';
 import { absenceKindOf, existenceStatusAt } from '../property/existence-status';
-import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
-import { moveTrailerKey, type StatusMessageStore } from '../shell/status-message';
+import { moveTrailerKey, stageDraftDiscardMoveTrailer, type StatusMessageStore } from '../shell/status-message';
 import type { SessionStore } from '../state/store';
 import { nextAnchorIndex, previousAnchorIndex, type LaneLabel } from '../time/anchor-lane';
 import { railFoldOf, type RailFoldLevel } from '../time/rail-fold';
@@ -736,10 +735,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
               if (after !== null && after !== before) {
                 statusMessages?.stageMoveTrailer(moveTrailerKey(request.time), after.text);
               }
-              if (discardedDraft) {
-                statusMessages?.stageMoveTrailer(
-                  moveTrailerKey(request.time), DRAFT_DISCARD_STRINGS.trailer(discardedDraft),
-                );
+              if (discardedDraft && statusMessages) {
+                stageDraftDiscardMoveTrailer(statusMessages, request.time, discardedDraft);
               }
             });
           });

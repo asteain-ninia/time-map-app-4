@@ -20,11 +20,14 @@ import { RING_EDIT_STRINGS } from './ring-edit/strings';
 import { featureByIdAt, featuresAt, leafShapeAt } from './live-lookup';
 import { anchorStartsAt } from './property/save-result';
 import { PROPERTY_STRINGS } from './property/messages';
+import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { COMMAND_ID } from './shell/commands';
-import { APP_STRINGS, MENU_ITEM_LABELS } from './shell/strings';
+import { APP_STRINGS, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END } from './shell/strings';
 import { TOOL_ID } from './shell/tools';
 import { EDIT_MODE } from './state/session';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { RAIL_STRINGS } from './timeline/rail-strings';
+import { formatTimePoint } from './timeline/time-display';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
 vi.mock('./state/store', async (importActual) => {
@@ -865,35 +868,46 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     }
   });
 
-  it.each(['add', 'ring-edit'] as const)('レールの錨を、描きかけを捨てた後で作る: %s', async (tool) => {
+  const resultText = () => screen.getByTestId('statusbar-result')
+    .querySelector('.statusbar__result-text')?.textContent;
+  const railAnchorResult = (time: ReturnType<typeof timePointYear>) =>
+    RAIL_STRINGS.movedTo(formatTimePoint(time)) +
+    RESULT_STRINGS.done(COMMAND_LABEL_TEXT.createAnchor) + SENTENCE_END;
+
+  it.each([
+    { tool: 'add.area', layer: 'add', count: 'add-vertex-count', points: [[76, -4], [70, 10], [90, 10]] },
+    { tool: 'add.line', layer: 'add', count: 'add-vertex-count', points: [[76, -4], [70, 10]] },
+    { tool: 'edit.ring', layer: 'ring-edit', count: 'ring-edit-vertex-count', points: [[42, 32], [44, 32], [44, 34]] },
+    { tool: 'edit.knife', layer: 'knife', count: 'knife-point-count', points: [[44, 41], [44, 29], [47, 32]] },
+    { tool: 'edit.drill', layer: 'drill', count: 'drill-vertex-count', points: [[42, 32], [44, 32], [44, 34]] },
+  ] as const)('レールの錨を、描きかけを捨てた後で作る: $tool', async ({ tool, layer, count, points }) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
-    await app.click(tool === 'add' ? 'tool-add.area' : 'tool-edit.ring');
-    if (tool === 'ring-edit') await app.tap('ring-edit-input-layer', 45, 35);
-    const points: readonly (readonly [number, number])[] = tool === 'add' ? [[76, -4], [70, 10], [90, 10]] : [[42, 32], [44, 32], [44, 34]];
-    for (const [lon, lat] of points) await app.tap(`${tool}-input-layer`, lon, lat);
+    await app.click(`tool-${tool}`);
+    if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
+    for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
+    expect(app.text(count)).toBe(String(points.length));
     const { domain: before, currentTime: at } = app.store.getState();
     const request = async () => {
       act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
       await app.flush();
       await chooseAnchor(app);
-      expect(app.has(`${tool}-draft-discard-confirm`)).toBe(true);
+      expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
     };
     await request();
-    await app.click(`${tool}-draft-discard-no`);
+    await app.click(`${layer}-draft-discard-no`);
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().currentTime).toEqual(at);
     await request(); // 続けるを選んだ後も、確認が必要な点列が残る。
-    await app.click(`${tool}-draft-discard-yes`);
-    expect(app.has(`${tool}-draft-discard-confirm`)).toBe(false);
+    await app.click(`${layer}-draft-discard-yes`);
+    expect(app.has(`${layer}-draft-discard-confirm`)).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
     const live = app.store.getState();
     expect(live.currentTime.year).toBe(1249);
     expect(live.activeFeature).toBe(fid('g'));
     expect(anchorStartsAt(live.domain, fid('g'), live.currentTime, CAL)).toBe(true);
-    expect(screen.getByTestId('statusbar-result').querySelector('.statusbar__result-text')?.textContent).toMatch(
-      /^1249年へ移動しました。[^。]+。描きかけの頂点 3 個を捨てました。$/,
-    );
+    expect(resultText()).toBe(railAnchorResult(timePointYear(1249)) +
+      DRAFT_DISCARD_STRINGS.trailer(DRAFT_DISCARD_STRINGS.discarded(points.length)));
     await app.click('menu-edit');
     const undo = screen.getAllByRole('menuitem').find((e) =>
       e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
@@ -902,6 +916,48 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     act(() => { fireEvent.click(undo!); });
     await app.flush();
     expect(app.store.getState().domain).toEqual(before);
+  });
+
+  it.each(['drop', 'keep-then-drop'] as const)('レールの錨を作る前に作図と素性欄の両方を聞く: %s', async (answer) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    await draftName(app);
+    const { domain: before, currentTime: at } = app.store.getState();
+    const request = async () => {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
+      await app.flush();
+      await chooseAnchor(app);
+    };
+    await request();
+    expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+    await app.click('ring-edit-draft-discard-yes');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().currentTime).toEqual(at);
+    if (answer === 'keep-then-drop') {
+      await app.click('draft-discard-keep');
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.store.getState().currentTime).toEqual(at);
+      expect(resultText()).not.toContain(RAIL_STRINGS.movedTo(formatTimePoint(timePointYear(1249))));
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+
+      await request();
+      expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
+      expect(app.has('draft-discard-confirm')).toBe(true);
+    }
+    await app.click('draft-discard-drop');
+    const live = app.store.getState();
+    expect(live.currentTime.year).toBe(1249);
+    expect(live.activeFeature).toBe(fid('g'));
+    expect(anchorStartsAt(live.domain, fid('g'), live.currentTime, CAL)).toBe(true);
+    expect(featureByIdAt(live.domain, live.currentTime, fid('g'))?.attributes.name).toBe('ジー');
+    const trailer = answer === 'drop'
+      ? DRAFT_DISCARD_STRINGS.trailer(DRAFT_DISCARD_STRINGS.discarded(3)) : '';
+    expect(resultText()).toBe(railAnchorResult(timePointYear(1249)) + trailer);
   });
 
   describe.each(['timeline', 'menu'] as const)('%s の錨作成後の作図', (entry) => {
