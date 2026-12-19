@@ -1939,10 +1939,8 @@ export function applyMergeProposal(
         compareTime(error.at, anchorTime, calendar) >= 0 &&
         firstTimeUnder(histories, gainingId, topCreatedId, error.at, null, calendar, []) !== null
       ) {
-        const parent = afterById.get(gainingId);
-        throw new MergeParentCycleError(
-          gainingId, parent === undefined ? idToString(gainingId) : featureDisplayName(parent), error.at,
-        );
+        const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
+        refuseMergeParentCycle(gainingId, afterById.get(gainingId), cycleAt ?? error.at);
       }
       throw error;
     }
@@ -1958,17 +1956,21 @@ export function applyMergeProposal(
   if (gainingId !== undefined) {
     const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
     if (cycleAt !== null) {
-      const parent = afterById.get(gainingId);
-      throw new MergeParentCycleError(
-        gainingId,
-        parent === undefined ? idToString(gainingId) : featureDisplayName(parent),
-        cycleAt,
-      );
+      refuseMergeParentCycle(gainingId, afterById.get(gainingId), cycleAt);
     }
   }
 
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   return withHistories(root, scrubReferencesToVanished(root.histories, histories));
+}
+
+/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。 */
+function refuseMergeParentCycle(destinationId: FeatureId, parent: Feature | undefined, cycleAt: TimePoint): never {
+  throw new MergeParentCycleError(
+    destinationId,
+    parent === undefined ? idToString(destinationId) : featureDisplayName(parent),
+    cycleAt,
+  );
 }
 
 /** `at` の年の `featureId` の上位領域（結ぶ・消すと同じ探し方 `findHistoryContainingIn` で引く。居ない・最上位なら undefined）。 */
