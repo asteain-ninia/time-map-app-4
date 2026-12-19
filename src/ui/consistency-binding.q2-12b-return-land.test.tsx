@@ -317,6 +317,45 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(complaints(after)).toEqual([]);
   });
 
+  it.each(['start', 'end'] as const)('B380: 元の 1 枚の面を持たない国では、州の土地を足さずに編集できる（%s）', (op) => {
+    const rest = leafTile('D', 0, 0, 10, 10, 'P');
+    if (rest.feature.kind !== FEATURE_KIND.Leaf) throw new Error('直轄領の面がない');
+    const d = createLeafFeature(rest.feature.id, rest.feature.attributes, rest.feature.color, rest.feature.shape, {
+      parentId: fid('P'), directDomain: true,
+    });
+    const c = leafTile('C', 10, 0, 10, 10, 'P', [rest]);
+    const k = leafTile('K', 30, 0, 10, 10, 'P');
+    // 読み込める記録: P は初めから集約地物。C が居なくなる年にも、別の州 K と直轄領 D が残る。
+    const before = reopened(shell([
+      hist('P', 1200, [aggregate('P', ['D', 'C', 'K'])], []),
+      hist('D', 1200, [d], rest.vertices),
+      hist('C', 1200, [c.feature], c.vertices),
+      hist('K', 1200, [k.feature], k.vertices),
+    ]));
+    expect(complaints(before)).toEqual([]);
+    const anchorId = anchorIdOf(before, 'C', 1200);
+    const intent: AnchorIntervalEditIntent = op === 'start'
+      ? buildChangeStartIntent(fid('C'), anchorId, Y(1300))
+      : { op: ANCHOR_INTERVAL_OP.EndHere, featureId: fid('C'), anchorId, at: Y(1300) };
+    const begun = createLiveIntervalBinding(access(before)).start(intent);
+    if (!begun.ok || begun.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しなかった');
+    const { command, state } = begun.result;
+    const preview = previewAnchorIntervalForRoot(before, intent);
+    expect(preview.ok && projectsEqual(preview.finalState, state)).toBe(true);
+    const undone = command.undo(state).state;
+    expect(undone).toBe(before);
+    expect(command.redo(undone).state).toBe(state);
+
+    const after = reopened(state);
+    const gapAt = op === 'start' ? 1250 : 1350;
+    const liveAt = op === 'start' ? 1350 : 1250;
+    expect(complaints(after)).toEqual([]);
+    expect(lookAt(after, 'P', gapAt)).toEqual({ kind: FEATURE_KIND.Aggregate, directDomains: ['D'], children: ['K'] });
+    expect(leafAtPoint(after, Y(gapAt), { lon: 15, lat: 5 })).toBeNull();
+    expect(leafAtPoint(after, Y(liveAt), { lon: 15, lat: 5 })).toBe(fid('C'));
+    expect(after.histories.find((h) => h.featureId === fid('D'))).toEqual(before.histories.find((h) => h.featureId === fid('D')));
+  });
+
   it('終わりを早める向き（後ろの側）では、今までどおり国の中に州の形の穴が残る', () => {
     const drawn = addPoly(country(), 'C', square(10, 10, 10), 1200, 'P');
     const dd = directDomainOf(drawn, 'P', 1200);
