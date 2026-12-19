@@ -4286,7 +4286,7 @@ export function App(): JSX.Element {
     (
       featureId: FeatureId,
       at = store.getState().currentTime,
-      move?: (afterMove: () => void) => void,
+      move?: (afterMove: () => void, discardedDraft?: string) => void,
     ): void => {
       const refusal = createAnchorRefusalFor(featureId, at);
       if (refusal !== null) {
@@ -4294,7 +4294,7 @@ export function App(): JSX.Element {
         return;
       }
       const { currentTime, activeFeature, activeTool, projectLoadNonce } = store.getState();
-      const create = (closeDrawingTool: boolean): void => {
+      const create = (closeDrawingTool: boolean, discardedDraft?: string): void => {
         const commit = (): void => {
           const live = store.getState();
           if (live.refuseEditDuringLoad() || !canEdit(live.mode) ||
@@ -4312,7 +4312,7 @@ export function App(): JSX.Element {
         };
         if (move === undefined) commit();
         else setPendingAnchorMove(() => () => {
-          if (stillValid()) move(commit);
+          if (stillValid()) move(commit, discardedDraft);
         });
       };
       const stillValid = (): boolean => {
@@ -4334,7 +4334,7 @@ export function App(): JSX.Element {
       };
       // 道具で「続ける」なら、この先へ進まず素性欄にも触れない。
       let waitedForTool = false;
-      store.getState().runAfterDraftSettled(() => {
+      store.getState().runAfterDraftSettled((discardedDraft) => {
         // 関門が止めなければここは同期で走る。確認で作図を捨てた場合だけが対象。
         const closeDrawingTool = waitedForTool && activeFeature !== featureId &&
           (activeTool === TOOL_ID.EditRing || activeTool === TOOL_ID.EditKnife ||
@@ -4342,9 +4342,9 @@ export function App(): JSX.Element {
         if (!stillValid()) return;
         const owner = propertyDraftStatus.get();
         if (owner !== null && propertyDraftStatus.askBeforeChange(owner, () => {
-          if (stillValid()) create(closeDrawingTool);
+          if (stillValid()) create(closeDrawingTool, discardedDraft);
         })) return;
-        create(closeDrawingTool);
+        create(closeDrawingTool, discardedDraft);
       }, true);
       waitedForTool = true;
     },
