@@ -55,7 +55,7 @@
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { resolveAt, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, resolveAt, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
 import {
   aggregateRecordIntervals,
@@ -270,8 +270,7 @@ export function planParentCarry(
     const entry = entries[i]!;
     const selfHere = entry.anchor.snapshot.features.find((f) => f.id === targetId);
     if (selfHere?.kind !== FEATURE_KIND.Aggregate) return null;
-    const next = entries[i + 1]?.start ?? null;
-    const end = entry.end !== null && (next === null || compare(entry.end, next, calendar) < 0) ? entry.end : next;
+    const end = effectiveEnd(entries, i, calendar);
     starts ??= recordStarts(histories, calendar);
     return firstTimeUnder(histories, destinationId, targetId, from, end, calendar, starts, existence);
   };

@@ -106,6 +106,26 @@ export function geodesyRestrictedSyntax() {
   ];
 }
 
+// ---- §5.44 錨が実際に効く終わりの写しを作らない ----
+
+/** 錨が実際に効く終わり（`effectiveEnd`）の唯一の置き場。ここだけが同じ名前を定義できる。 */
+export const EFFECTIVE_END_OWNER_FILE = 'src/domain/anchor-series.ts';
+
+/**
+ * ESLint の no-restricted-syntax に渡す条件。錨が実際に効く終わりの写しを、使われてきた名前で止める
+ * （同じ本体の関数が 3 つのファイルに別の名前で写されていて、その置き場が読み込みの輪も作っていた）。
+ * 名前の無い式で書いた写しは拾えない。
+ */
+export function effectiveEndRestrictedSyntax() {
+  const message =
+    '錨が実際に効く終わりは src/domain/anchor-series.ts の effectiveEnd を使い、写しを作らない（開発ガイド §5.44）';
+  const names = '/^(effectiveEnd|entryEffectiveEnd|effectiveEndIn)$/';
+  return [
+    { selector: `FunctionDeclaration[id.name=${names}]`, message },
+    { selector: `VariableDeclarator[id.name=${names}]`, message },
+  ];
+}
+
 /**
  * React の `onWheel` の禁止（§5.81）。React は root へ passive で張るので、中の
  * `preventDefault()` は効かず、コンソールにエラーが出る。

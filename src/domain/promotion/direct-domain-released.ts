@@ -19,7 +19,7 @@
 // 何もしない。追加の前の状態から削り直すには、後始末を競合解決の後へ回す必要があり、重なりの検出が整えた後の状態を
 // 見る作り（B39）とぶつかる。逆の向きの 1 人目の元の角は、2 人目を足す前から直轄領が引いているので、削り直しでも残る。
 
-import { resolveAt } from '../anchor-series';
+import { effectiveEnd, resolveAt } from '../anchor-series';
 import { breaksCollinearRewrite, dropCollinearVertex, insertCollinearVertex } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
 import type { FeatureId, VertexId } from '../ids';
@@ -29,7 +29,6 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type VertexStore } from '../vertex';
 
-import { entryEffectiveEnd } from './materialize-over-time';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
@@ -138,7 +137,7 @@ function hangsOnPriority(
         if (!isPriority && !(store.byId.has(id) && holds(feature) && referencedVertexIds(feature).includes(id))) continue;
         (isPriority ? priorities : holders).push({
           start: entry.start,
-          end: entryEffectiveEnd(entries, i, calendar),
+          end: effectiveEnd(entries, i, calendar),
           store,
           feature,
         });

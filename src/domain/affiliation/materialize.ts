@@ -7,7 +7,7 @@
 // 純粋: 入力を変更せず新しい histories を返す。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import type { AnchorEntry } from '../anchor-series';
+import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import { pruneVertexStore, type Feature } from '../feature';
 import { deriveAnchorId } from '../anchor-id';
 import { asAnchorId, idToString, type FeatureId } from '../ids';
@@ -42,16 +42,6 @@ interface Occurrence {
   readonly end: TimePoint | null;
   /** 写し元の系列で、この錨が実際に効く終わり（自分の終わりか、写し元の次の錨の始まりの早いほう）。 */
   readonly effectiveEnd: TimePoint | null;
-}
-
-/** 錨 `i` が写し元の系列で実際に効く終わり。 */
-function effectiveEndIn(entries: readonly AnchorEntry[], i: number, calendar: Calendar): TimePoint | null {
-  const entry = entries[i];
-  if (entry === undefined) return null;
-  const next = entries[i + 1];
-  if (entry.end === null) return next?.start ?? null;
-  if (next === undefined) return entry.end;
-  return compare(entry.end, next.start, calendar) <= 0 ? entry.end : next.start;
 }
 
 /**
@@ -107,7 +97,7 @@ export function materializeOwnSeries(
           feature: f,
           start: entry.start,
           end: entry.end,
-          effectiveEnd: effectiveEndIn(history.series.entries, entryIndex, calendar),
+          effectiveEnd: effectiveEnd(history.series.entries, entryIndex, calendar),
         });
       }
     });

@@ -19,13 +19,13 @@
 // （ほかの面情報には角）や、選んだ面情報で角の頂点は、今のまま選んだ面情報からだけ消す。純粋。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
-import { applyPastEdit, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { FEATURE_KIND, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
-import { effectiveStateAt, entryEffectiveEnd } from '../promotion/materialize-over-time';
+import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { RING_KIND, createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -190,7 +190,7 @@ function laterDropKeys(
       if (body === undefined) return;
       const role = roleInFeatures(features, v, vertices);
       if (role === 'absent') return;
-      const end = entryEffectiveEnd(series.entries, e, calendar);
+      const end = effectiveEnd(series.entries, e, calendar);
       const span: Span = { key: entryKey(featureId, entry.start), start: entry.start, end };
       if (compare(entry.start, at, calendar) > 0) {
         if (!samePointAcrossSeam(body.coordinate, vertex.coordinate)) {

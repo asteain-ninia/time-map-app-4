@@ -11,10 +11,12 @@ import {
 import {
   CORE_MODULES,
   DEV_DEPENDENCY_FILES,
+  EFFECTIVE_END_OWNER_FILE,
   GEODESY_OWNER_FILE,
   RAW_TEXT_READ_EXEMPT_FILES,
   RAW_TEXT_READ_FILES,
   RING_NESTING_OWNER_FILE,
+  effectiveEndRestrictedSyntax,
   geodesyRestrictedSyntax,
   rawTextReadRestrictedSyntax,
   ringNestingRestrictedSyntax,
@@ -157,6 +159,7 @@ export default tseslint.config(
         ...uiTextRestrictedSyntax(),
         ...ringNestingRestrictedSyntax(),
         ...geodesyRestrictedSyntax(),
+        ...effectiveEndRestrictedSyntax(),
         ...reactWheelRestrictedSyntax(),
       ],
     },
@@ -172,7 +175,24 @@ export default tseslint.config(
     // 面積・長さ・距離を測る唯一の置き場（§5.44）。
     files: [GEODESY_OWNER_FILE],
     rules: {
-      'no-restricted-syntax': ['error', ...uiTextRestrictedSyntax(), ...ringNestingRestrictedSyntax()],
+      'no-restricted-syntax': [
+        'error',
+        ...uiTextRestrictedSyntax(),
+        ...ringNestingRestrictedSyntax(),
+        ...effectiveEndRestrictedSyntax(),
+      ],
+    },
+  },
+  {
+    // 錨が実際に効く終わりの唯一の置き場（§5.44）。
+    files: [EFFECTIVE_END_OWNER_FILE],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...uiTextRestrictedSyntax(),
+        ...ringNestingRestrictedSyntax(),
+        ...geodesyRestrictedSyntax(),
+      ],
     },
   },
   {

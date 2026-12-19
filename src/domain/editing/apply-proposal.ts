@@ -38,6 +38,7 @@ import {
 import {
   createAnchorEntry,
   applyPastEdit,
+  effectiveEnd,
   resolveAt,
   withEntrySnapshot,
   type AnchorEntry,
@@ -163,7 +164,6 @@ import { vertexCoordKey } from '../vertex-weld';
 import {
   collectRawIds,
   directDomainToReuse,
-  entryEffectiveEnd,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
 
@@ -3823,7 +3823,7 @@ function vertexTracksAfter(
     histories.some((h) =>
       h.series.entries.some((entry, e) => {
         if (compareTime(entry.start, year, calendar) >= 0) return false;
-        const end = entryEffectiveEnd(h.series.entries, e, calendar);
+        const end = effectiveEnd(h.series.entries, e, calendar);
         if (end !== null && compareTime(end, year, calendar) < 0) return false;
         const { features, vertices } = entry.anchor.snapshot;
         return getVertex(vertices, id) !== undefined && features.some((f) => referencedVertexIds(f).includes(id));

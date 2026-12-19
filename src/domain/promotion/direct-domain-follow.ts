@@ -20,6 +20,7 @@
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { deriveAnchorId } from '../anchor-id';
 import {
+  effectiveEnd,
   normalizeSeries,
   resolveAt,
   withEntrySnapshot,
@@ -44,7 +45,6 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { defaultDirectDomainName } from './direct-domain';
-import { entryEffectiveEnd } from './materialize-over-time';
 
 /** 上位領域のある年の名前と色。 */
 export interface ParentLook {
@@ -145,7 +145,7 @@ function syncSeries(
       look === undefined
         ? ''
         : `${aspects.name ? look.name : ''}\u0000${aspects.color ? JSON.stringify(look.color) : ''}`;
-    const end = entryEffectiveEnd(entries, i, calendar);
+    const end = effectiveEnd(entries, i, calendar);
     const pieces: Piece[] = [{ start: entry.start, look: lookInSeries(parent, parentId, entry.start, calendar) }];
     for (const p of parent.entries) {
       if (compare(p.start, entry.start, calendar) <= 0) continue;

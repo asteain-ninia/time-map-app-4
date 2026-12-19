@@ -21,8 +21,8 @@
 // 純粋: 入力を変更せず新しい histories を返す。
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
-import { createSeriesResolver, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { cutSeries, effectiveEnd, syncAggregateChildIds, type TimeInterval } from '../affiliation/interval-edit';
+import { createSeriesResolver, effectiveEnd, resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { cutSeries, syncAggregateChildIds, type TimeInterval } from '../affiliation/interval-edit';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { settleParentsAfterVanish } from '../editing/apply-proposal';
 import { FEATURE_KIND, pruneVertexStore, type Feature } from '../feature';
@@ -160,14 +160,7 @@ export function deletionStateFromHistories(
       anchors.push(entry.anchor);
       slots.push(onBundle ? { bundle: bundle.index, from: range.from, to: range.to } : undefined);
       origins.push({ historyIndex, entryIndex });
-      const next = entries[entryIndex + 1];
-      const end =
-        entry.end === null
-          ? (next?.start ?? null)
-          : next !== undefined && compare(next.start, entry.end, calendar) < 0
-            ? next.start
-            : entry.end;
-      spans.push({ start: entry.start, end });
+      spans.push({ start: entry.start, end: effectiveEnd(entries, entryIndex, calendar) });
     });
   });
 

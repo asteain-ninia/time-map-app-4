@@ -48,7 +48,7 @@
 //
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
-import { resolveAt } from '../anchor-series';
+import { effectiveEnd, resolveAt } from '../anchor-series';
 import { findHistoryContainingIn } from '../editing/containing-history';
 import { FEATURE_KIND, type Feature } from '../feature';
 import {
@@ -65,7 +65,6 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import {
-  effectiveEnd,
   intersectIntervals,
   mergeIntervals,
   subtractIntervals,

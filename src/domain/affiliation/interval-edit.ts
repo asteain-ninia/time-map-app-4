@@ -26,6 +26,7 @@
 import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import {
   createAnchorEntry,
+  effectiveEnd,
   normalizeSeries,
   resolveAt,
   withUniqueAnchorId,
@@ -65,20 +66,6 @@ import { carveLandFromParents, returnLandToParents } from '../promotion/return-l
 export interface TimeInterval {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
-}
-
-/** 錨 `i` が実際に効く終わり（自分の終わりか、次の錨の始まりの早いほう）。 */
-export function effectiveEnd(
-  entries: readonly AnchorEntry[],
-  i: number,
-  calendar: Calendar,
-): TimePoint | null {
-  const entry = entries[i];
-  if (entry === undefined) return null;
-  const next = entries[i + 1];
-  if (entry.end === null) return next?.start ?? null;
-  if (next === undefined) return entry.end;
-  return compare(entry.end, next.start, calendar) <= 0 ? entry.end : next.start;
 }
 
 /** `a < b`（null は無限大）。 */
