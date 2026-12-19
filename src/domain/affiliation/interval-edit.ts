@@ -1694,10 +1694,11 @@ export function planEnding(
   );
   if (!result.ok) return null;
   const after = result.histories.find((h) => h.featureId === featureId);
+  // B336: 形を無くした錨が後に残っても、地物自身の記録が戻る時点とは数えない。
   const reappears =
     after === undefined
       ? undefined
-      : presenceOf(after.series, calendar).find((iv) => compare(iv.start, at, calendar) > 0);
+      : featurePresence([after], featureId, calendar).find((iv) => compare(iv.start, at, calendar) > 0);
   const keptIds = new Set(after?.series.entries.map((e) => e.anchor.id) ?? []);
   const entries = own.series.entries;
   const changes = recordChangeFlags(entries, featureId, histories, calendar);
