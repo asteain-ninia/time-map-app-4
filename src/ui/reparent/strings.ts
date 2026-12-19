@@ -202,6 +202,8 @@ export const REPARENT_STRINGS = {
    */
   previewEmptiedReturns: (names: string, year: string): string =>
     `自動で消える「${names}」は、${year}から再び現れます。`,
+  /** 直轄領が元の上位領域の下を離れるときの予告（B254）。 */
+  previewDirectDomainLandLoss: '直轄領を移すため、元の上位領域の土地が減ります。',
   /** 分け残しが生まれる枝の予告（反証 2-5）。 */
   previewDirectDomain: (ownerName: string, directDomainName: string): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変わり、いまの形は新しい末端「${directDomainName}」へ移ります。`,
