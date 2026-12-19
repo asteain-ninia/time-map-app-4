@@ -176,9 +176,6 @@ export const SPLIT_CHECK_STATUS = {
   NotSplittable: 'not-splittable',
 } as const;
 
-export type SplitCheckStatus =
-  (typeof SPLIT_CHECK_STATUS)[keyof typeof SPLIT_CHECK_STATUS];
-
 export type SplitCheckResult =
   | {
       readonly status: typeof SPLIT_CHECK_STATUS.Splittable;

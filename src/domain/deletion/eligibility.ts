@@ -41,9 +41,6 @@ export const DELETE_VERDICT = {
   Rejected: 'rejected',
 } as const;
 
-export type DeleteVerdictKind =
-  (typeof DELETE_VERDICT)[keyof typeof DELETE_VERDICT];
-
 /**
  * Structured eligibility verdict. The `Allowed` branch carries no payload; the
  * `Rejected` branch carries the machine-readable reason kind PLUS the involved

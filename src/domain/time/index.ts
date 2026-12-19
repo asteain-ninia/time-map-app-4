@@ -47,5 +47,4 @@ export {
   type TimeValidation,
   MAX_YEAR,
   validate,
-  isValid,
 } from './validate';

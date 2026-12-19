@@ -155,9 +155,6 @@ export const MENU_TARGET_KIND = {
   None: 'none',
 } as const;
 
-export type MenuTargetKind =
-  (typeof MENU_TARGET_KIND)[keyof typeof MENU_TARGET_KIND];
-
 /**
  * The resolved target. `Feature` carries the feature id + kind (feature-wide
  * items可); `VertexOnly` carries the owner (if single) WITH its resolved kind so

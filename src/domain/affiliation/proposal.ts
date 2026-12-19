@@ -80,9 +80,6 @@ export const AFFILIATION_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-export type AffiliationStatus =
-  (typeof AFFILIATION_STATUS)[keyof typeof AFFILIATION_STATUS];
-
 /**
  * 所属変更編集案 (不変値)。確定前検証を通った変更の完全な記述。U13 の固定順序
  * プロセス / 単一アンドゥ単位へ渡せるよう、適用後の地物集合と変更 ID 集合を持つ。

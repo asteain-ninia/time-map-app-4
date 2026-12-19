@@ -11,9 +11,3 @@ export const MIN_WINDOW_WIDTH = 800;
 
 /** The minimum window/layout height in pixels (FR-114). */
 export const MIN_WINDOW_HEIGHT = 600;
-
-/** The min-size object in the Electron BrowserWindow option shape. */
-export const MIN_WINDOW_SIZE = {
-  minWidth: MIN_WINDOW_WIDTH,
-  minHeight: MIN_WINDOW_HEIGHT,
-} as const;

@@ -154,17 +154,6 @@ export interface LineFeature extends FeatureCommon {
 export const MIN_LINE_VERTICES = 2;
 
 /**
- * Is this line drawable, i.e. does it carry at least {@link MIN_LINE_VERTICES}
- * vertices? A 1-vertex line is structurally valid (it can transiently exist from
- * a corrupt load or a mid-edit state) but renders to nothing, so it must also be
- * non-grabbable. Callers that resolve vertices at a time first should pass the
- * COUNT OF RESOLVED vertices (see `isDrawableLineVertexCount`).
- */
-export function isDrawableLine(feature: LineFeature): boolean {
-  return feature.vertexIds.length >= MIN_LINE_VERTICES;
-}
-
-/**
  * The drawable-line predicate over a RESOLVED-vertex count (or point count): the
  * render bridge / hit-test resolve each `vertexId` at the current time and may
  * end up with fewer usable points than `vertexIds.length`. They share this single

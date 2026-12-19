@@ -28,7 +28,6 @@
 import type { BasicAttributes, ColorInfo } from '../attributes';
 import {
   createLeafFeature,
-  withLeafShape,
   type LeafFeature,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
@@ -309,17 +308,6 @@ function touchedIds(
   const set = new Set<FeatureId>([originalId, newId]);
   if (parentId !== undefined) set.add(parentId);
   return [...set];
-}
-
-/**
- * Convenience: produce the holed原末端地物 value (the original with its new shape).
- * The host applies this alongside `newFeature` in the same undo unit (FR-94).
- */
-export function holedOriginalFeature(
-  target: LeafFeature,
-  proposal: DrillEditProposal,
-): LeafFeature {
-  return withLeafShape(target, proposal.holedShape);
 }
 
 // ---------------------------------------------------------------------------

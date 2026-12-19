@@ -193,7 +193,6 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
   'src/domain/geo/seam.ts': '連続の座標へ戻した輪どうしを ±360 度の写しで突き合わせる（畳んだ後では比べない）',
   'src/domain/geometry/predicates.ts':
     '長さ 0 の辺の数。連続の座標に戻した輪を渡す約束（`ui/ring-hierarchy-gate.ts` の `ringFlaws`・集合演算の出力）',
-  'src/domain/geometry/types.ts': '集合演算の輪どうしの構造の比べ（同じ連続の枠の座標）',
   'src/domain/knife/split-geometry.ts': '分ける線の切り口どうし・切り口と輪。面の基準の経度へ揃えた連続の座標で比べる',
   'src/domain/persistence/consistency.ts':
     '同じ年に効いている錨どうしで、同じ id の体の記録が揃っているか（表記の違いも食い違い。末尾の桁の違いは同じ座標）',

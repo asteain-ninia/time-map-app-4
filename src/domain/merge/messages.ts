@@ -44,10 +44,6 @@ export const MSG_MERGE_LONG_EDGE =
 export const MSG_MERGE_INHERIT_SOURCE =
   '指定したプロパティ引き継ぎ元が結合対象に含まれていません。';
 
-/** 確定後の階層整合性検証に違反。 */
-export const MSG_MERGE_HIERARCHY =
-  '階層の整合性に違反するため、結合を確定できません。';
-
 /** 想定外の内部不整合 (開発者向け)。 */
 export const MSG_MERGE_INTERNAL =
   '内部処理で想定外の問題が発生しました。お手数ですが開発者へ報告してください。';

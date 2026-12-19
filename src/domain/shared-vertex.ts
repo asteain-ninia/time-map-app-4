@@ -60,12 +60,6 @@ export function containerKey(container: ShapeContainer): string {
     : `line:${container.featureId}`;
 }
 
-function shapeReferencesEqual(a: ShapeReference, b: ShapeReference): boolean {
-  return (
-    a.position === b.position && containerKey(a.container) === containerKey(b.container)
-  );
-}
-
 // ---------------------------------------------------------------------------
 // State the commands operate on.
 // ---------------------------------------------------------------------------
@@ -333,9 +327,6 @@ export const SHARED_VERTEX_OUTCOME = {
   Applied: 'applied',
   Rejected: 'rejected',
 } as const;
-
-export type SharedVertexOutcomeStatus =
-  (typeof SHARED_VERTEX_OUTCOME)[keyof typeof SHARED_VERTEX_OUTCOME];
 
 export const REJECT_REASON = {
   Participation: 'participation',
@@ -1075,4 +1066,4 @@ function resultMessage(violations: readonly ResultViolation[]): string {
 // Small re-exports the unit's own equality uses (kept local, not widened).
 // ---------------------------------------------------------------------------
 
-export { shapeReferencesEqual, coordinatesEqual, type Vertex };
+export { coordinatesEqual, type Vertex };

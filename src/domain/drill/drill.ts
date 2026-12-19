@@ -79,8 +79,6 @@ export const DRILL_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-export type DrillStatus = (typeof DRILL_STATUS)[keyof typeof DRILL_STATUS];
-
 /**
  * SUCCESS: the assembled indivisible編集案 + the結果メタ for selection再解決 (教訓5.11)
  * + the編集基準時刻 the caller hands to U13. ALWAYS carries `newFeatureId` — there is

@@ -58,7 +58,6 @@ export const vectorBaseMapSchema = z
   .strict();
 
 export type VectorBaseMap = z.infer<typeof vectorBaseMapSchema>;
-export type VectorBaseMapLayer = z.infer<typeof vectorBaseMapLayerSchema>;
 
 /**
  * 展開後の JSON テキストの上限 (64 MB)。ベースマップ資産のバイト上限と同じ考え方で、

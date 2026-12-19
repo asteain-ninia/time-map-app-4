@@ -90,11 +90,6 @@ function featureTargetOf(target: MenuTarget): FeatureTargetInfo | null {
   }
 }
 
-/** The single owner id of a VertexOnly target (for shell re-resolution). */
-function vertexOnlyOwner(target: MenuTarget): FeatureId | null {
-  return target.kind === MENU_TARGET_KIND.VertexOnly ? target.ownerFeatureId : null;
-}
-
 /**
  * The owner + selected vertices a 頂点を削除 acts on (FR-88). A Feature target names its
  * own id as owner; a VertexOnly target names its single owner. Returns null when there
@@ -309,5 +304,3 @@ export function dispatchMenuItem(
   }
 }
 
-/** Re-exported helper: the single owner of a VertexOnly target (shell wiring). */
-export { vertexOnlyOwner };

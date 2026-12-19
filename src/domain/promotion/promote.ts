@@ -79,8 +79,6 @@ export const PROMOTION_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-export type PromotionStatus = (typeof PROMOTION_STATUS)[keyof typeof PROMOTION_STATUS];
-
 export const PROMOTION_REJECT = {
   /** 遷移対象が存在しない / 末端地物でない (元形状を持たない)。 */
   TargetInvalid: 'target-invalid',

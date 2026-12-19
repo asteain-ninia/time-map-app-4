@@ -16,7 +16,6 @@ export {
 
 export {
   PROMOTION_STATUS,
-  type PromotionStatus,
   PROMOTION_REJECT,
   type PromotionRejectKind,
   type PromotionOutcome,

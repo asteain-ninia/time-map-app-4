@@ -94,9 +94,6 @@ export const DRILL_CHECK_STATUS = {
   NotDrillable: 'not-drillable',
 } as const;
 
-export type DrillCheckStatus =
-  (typeof DRILL_CHECK_STATUS)[keyof typeof DRILL_CHECK_STATUS];
-
 /**
  * The geometric result of a successful穴あけ (spec §成果物). Carries:
  *   - `holedOriginal`: the元末端地物 with the region subtracted (穴を含む多重ポリゴン;

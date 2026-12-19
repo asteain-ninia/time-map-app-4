@@ -10,7 +10,6 @@ export {
   EMPTY_MULTI_POLYGON,
   isMultiPolygonEmpty,
   countRings,
-  ringsEqual,
 } from './types';
 
 export {

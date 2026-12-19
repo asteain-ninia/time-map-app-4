@@ -174,8 +174,6 @@ export const RELEASE_OUTCOME = {
   Refused: 'refused',
 } as const;
 
-export type ReleaseOutcomeKind = (typeof RELEASE_OUTCOME)[keyof typeof RELEASE_OUTCOME];
-
 /**
  * 確定を断った理由（機械可読。文言は UI 層が持つ ―― 教訓 5.26 拒否理由は
  * 「テストできる値」と「通知の文」の両方を返す）。

@@ -65,10 +65,6 @@ export function asAnchorId(raw: string): AnchorId {
   return raw as AnchorId;
 }
 
-export function asSharedVertexGroupId(raw: string): SharedVertexGroupId {
-  return raw as SharedVertexGroupId;
-}
-
 /** Strip the brand back to a plain string (for serialization / logging). */
 export function idToString(id: DomainId): string {
   return id;

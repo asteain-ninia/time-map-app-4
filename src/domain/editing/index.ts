@@ -8,7 +8,6 @@
 
 export {
   HANDLE_KIND,
-  type HandleKind,
   type VertexHandle,
   type EdgeHandle,
   type EditHandles,
@@ -86,7 +85,6 @@ export {
 export {
   type FeatureSnapshot,
   RELEASE_OUTCOME,
-  type ReleaseOutcomeKind,
   type ReleaseOutcome,
   EDIT_REFUSAL,
   type EditRefusalKind,

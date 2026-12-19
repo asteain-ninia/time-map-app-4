@@ -221,9 +221,6 @@ export const BASEMAP_OUTCOME = {
   FallbackToPreset: 'fallbackToPreset',
 } as const;
 
-export type BasemapOutcome =
-  (typeof BASEMAP_OUTCOME)[keyof typeof BASEMAP_OUTCOME];
-
 /** Why a差し替え fell back to the preset (drives the日本語 notice). */
 export const BASEMAP_FALLBACK_REASON = {
   /** Boundary validation failed (corrupt / absurd dimensions / non-image). */
