@@ -232,12 +232,13 @@ function recolorSignature<S>(
     }
     if (!bordersTarget) continue;
     const info = port.colorOf(state, id);
-    if (info !== null) pinned.push(`${idToString(id)}=${info.fillColor}`);
+    if (info !== null) pinned.push(JSON.stringify([idToString(id), info.fillColor]));
   }
   pinned.sort();
 
-  const paletteSig = `${palette.theme}:${palette.baseColors.join(',')}`;
-  return `A:${graph.signature}#T:${targets.join(',')}#P:${paletteSig}#M:${pinned.join(',')}`;
+  // JSON encoding throughout: ids / theme / colours containing separators must
+  // not collide into the same signature and suppress a needed recolor.
+  return JSON.stringify([graph.signature, targets, palette.theme, palette.baseColors, pinned]);
 }
 
 /**
