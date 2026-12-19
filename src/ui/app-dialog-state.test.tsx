@@ -819,6 +819,66 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     });
   });
 
+  describe.each(['row', 'map'] as const)('%s で別の地物に錨を作る', (entry) => {
+    const tools = [
+      ['ring', 'ring-edit', 'ring-edit-vertex-count'],
+      ['knife', 'knife', 'knife-point-count'],
+      ['drill', 'drill', 'drill-vertex-count'],
+    ] as const;
+    it.each(tools.flatMap((tool) => [
+      [...tool, 'approve'] as const, [...tool, 'cancel'] as const,
+    ]))('%s (%s/%s): %s', async (tool, layer, count, answer) => {
+      const app = await mount(quietWorld());
+      await startEditing(app, 1150, 'g');
+      await app.click(`tool-edit.${tool}`);
+      await app.tap(`${layer}-input-layer`, 45, 35);
+      const points: readonly (readonly [number, number])[] = tool === 'knife'
+        ? [[44, 41], [44, 29], [47, 32]] : [[42, 32], [44, 32], [44, 34]];
+      const draw = async () => {
+        for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
+        expect(Number(app.text(count))).toBeGreaterThanOrEqual(2);
+      };
+      const target = entry === 'row' ? 'a' : 'c';
+      const request = async () => {
+        if (entry === 'row') await rowAnchor(app, target);
+        else {
+          await app.rightClick(`${layer}-input-layer`, 65, 5);
+          await chooseAnchor(app);
+        }
+        expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
+        expect(app.has('draft-discard-confirm')).toBe(false);
+      };
+      await draw();
+      await draftName(app);
+      const { domain: before, currentTime: at, activeTool } = app.store.getState();
+      await request();
+      await app.click(`${layer}-draft-discard-no`);
+      expect(app.store.getState().activeFeature).toBe(fid('g'));
+      await request();
+      await app.click(`${layer}-draft-discard-yes`);
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      if (answer === 'cancel') {
+        await app.click('draft-discard-keep');
+        expect(app.store.getState().domain).toBe(before);
+        expect(app.store.getState().activeFeature).toBe(fid('g'));
+        expect(app.store.getState().activeTool).toBe(activeTool);
+        expect(screen.getByTestId(`tool-edit.${tool}`)).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+        expect(app.text(count)).toBe('0');
+        await draw();
+        return;
+      }
+      await app.click('draft-discard-drop');
+      const live = app.store.getState();
+      expect(live.activeFeature).toBe(fid(target));
+      expect(live.activeTool).toBeNull();
+      expect(screen.getByTestId(`tool-edit.${tool}`)).toHaveAttribute('aria-pressed', 'false');
+      expect(app.has(`${layer}-input-layer`)).toBe(false);
+      expect(anchorStartsAt(live.domain, fid(target), at, CAL)).toBe(true);
+      expect(anchorStartsAt(live.domain, fid('g'), at, CAL)).toBe(false);
+    });
+  });
+
   it('一覧で別の地物を選ぶと、右の欄を聞いてから道具を聞く', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');

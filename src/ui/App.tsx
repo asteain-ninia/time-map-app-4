@@ -4289,8 +4289,8 @@ export function App(): JSX.Element {
         statusMessageStore.failure(refusal);
         return;
       }
-      const { currentTime, activeFeature, projectLoadNonce } = store.getState();
-      const create = (): void => {
+      const { currentTime, activeFeature, activeTool, projectLoadNonce } = store.getState();
+      const create = (closeDrawingTool: boolean): void => {
         const commit = (): void => {
           const live = store.getState();
           if (live.refuseEditDuringLoad() || !canEdit(live.mode) ||
@@ -4301,6 +4301,8 @@ export function App(): JSX.Element {
             statusMessageStore.failure(reason);
             return;
           }
+          // 別の地物への移動が確定して初めて、元の作図道具を外す。
+          if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null);
           live.setActiveFeature(featureId);
           createAnchorHere(featureId, toYearPoint(at));
         };
@@ -4327,14 +4329,20 @@ export function App(): JSX.Element {
         return false;
       };
       // 道具で「続ける」なら、この先へ進まず素性欄にも触れない。
+      let waitedForTool = false;
       store.getState().runAfterDraftSettled(() => {
+        // 関門が止めなければここは同期で走る。確認で作図を捨てた場合だけが対象。
+        const closeDrawingTool = waitedForTool && activeFeature !== featureId &&
+          (activeTool === TOOL_ID.EditRing || activeTool === TOOL_ID.EditKnife ||
+            activeTool === TOOL_ID.EditDrill);
         if (!stillValid()) return;
         const owner = propertyDraftStatus.get();
         if (owner !== null && propertyDraftStatus.askBeforeChange(owner, () => {
-          if (stillValid()) create();
+          if (stillValid()) create(closeDrawingTool);
         })) return;
-        create();
-      }, activeFeature === featureId);
+        create(closeDrawingTool);
+      }, true);
+      waitedForTool = true;
     },
     [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
   );
