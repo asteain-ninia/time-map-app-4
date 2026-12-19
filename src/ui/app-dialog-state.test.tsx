@@ -3061,16 +3061,35 @@ describe('B407: 読むだけで消した測量の線', () => {
     expect(result()).toContain(STATUS_STRINGS.historyViewOnly);
 
     await remove();
+    await app.key('k', { ctrlKey: true });
+    expect(app.has('statusbar-result-action')).toBe(false);
+    expect(app.store.getState().survey.removed).not.toBeNull();
+    await undo();
+    expect(result()).toBe(SURVEY_STRINGS.restoreLineHiddenViewOnly);
     await app.click('statusbar-result-dismiss');
     expect(app.store.getState().survey.removed).not.toBeNull();
     await undo();
-    expect(result()).toBe(STATUS_STRINGS.historyViewOnly);
+    expect(result()).toBe(SURVEY_STRINGS.restoreLineHiddenViewOnly);
     expect(app.has('statusbar-result-action')).toBe(false);
     await lock();
+    expect(result()).toBe(SURVEY_STRINGS.restoreLineHiddenViewOnly);
     expect(app.store.getState().survey.removed).toBeNull();
     expect(app.text('survey-line-count')).toBe('0');
     await undo();
     expect(app.text('survey-line-count')).toBe('0');
     expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+
+    // 今度は案内とボタンが表示されたまま鍵を開ける。
+    await lock();
+    await app.tap('survey-input-layer', 43, 38);
+    await app.tap('survey-input-layer', 47, 38);
+    await remove();
+    await undo();
+    expect(result()).toBe(SURVEY_STRINGS.restoreLineViewOnly);
+    await lock();
+    expect(app.store.getState().survey.removed).toBeNull();
+    expect(app.has('statusbar-result-action')).toBe(false);
+    expect(result()).toBe(SURVEY_STRINGS.restoreLineUnavailable);
+    expect(app.text('survey-line-count')).toBe('0');
   });
 });
