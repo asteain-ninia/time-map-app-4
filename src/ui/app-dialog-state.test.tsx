@@ -12,8 +12,8 @@ import { checkConsistency, REPAIR_OPTION, serialize, type DomainProject } from '
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
-import { REPAIR_STRINGS } from './file-ops/strings';
-import { loadedResponse, mountApp, withName, type AppBench, type AppBenchApi } from './fixtures-app-bench';
+import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
+import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
@@ -832,6 +832,270 @@ describe('対象を選んだまま年を動かした道具', () => {
   });
 });
 
+describe('B35: 文書の入れ替えと分断線', () => {
+  type AppBenchApi = AppBench['api'];
+  async function draw(configure?: (api: AppBenchApi) => void): Promise<AppBench> {
+    const app = await mountApp(
+      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
+    );
+    await startEditing(app, 1150, 'b');
+    await app.click('tool-edit.knife');
+    await app.tap('knife-input-layer', 15, 5);
+    await app.tap('knife-input-layer', 14, 11);
+    await app.tap('knife-input-layer', 14, -1);
+    expect(app.text('knife-point-count')).toBe('2');
+    return app;
+  }
+
+  async function menu(app: AppBench, id: typeof COMMAND_ID.FileOpen | typeof COMMAND_ID.FileNew | typeof COMMAND_ID.FileOpenBackup): Promise<void> {
+    await app.click('menu-file');
+    const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
+    expect(item).toBeDefined();
+    act(() => { fireEvent.click(item!); });
+    await app.flush();
+  }
+
+  function setupBackup(app: AppBenchApi) {
+    vi.spyOn(app.api, 'listBackups').mockResolvedValue({
+      basis: 'file', sourceName: 'w.gimoza', entries: [
+        { id: 'b-1', savedAtMs: 1000, byteSize: 2048, featureCount: 0, sourceName: 'w.gimoza' },
+      ],
+    });
+    const payload = loadedResponse(buildEmptyProject());
+    if (!payload.ok) throw new Error('世代の合成データを読み込めない');
+    const open = vi.spyOn(app.api, 'openBackup').mockResolvedValue({
+      ...payload, restoredFrom: { sourceName: 'w.gimoza', savedAtMs: 1000 },
+    });
+    const end = vi.spyOn(app.api, 'endBackupChoice');
+    return { open, end };
+  }
+
+  it('B35 combined: drawing-only confirmation occurs before opening the picker', async () => {
+    const app = await draw();
+    const before = app.store.getState().domain;
+    const pick = vi.fn(async () => ({ ok: false, reason: 'cancelled' } as const));
+    app.api.next = pick;
+    await menu(app, COMMAND_ID.FileOpen);
+    expect(pick).not.toHaveBeenCalled();
+    expect(app.has('unsaved-dialog')).toBe(true);
+    expect(app.has('unsaved-save')).toBe(false);
+    await app.click('unsaved-discard');
+    expect(pick).toHaveBeenCalledOnce();
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('knife-point-count')).toBe('2');
+  });
+
+  it.each(['new', 'open', 'backup', 'drop'] as const)('%s: 先に一度だけ聞き、置換すると分断線が消える', async (route) => {
+    let backup: ReturnType<typeof setupBackup> | undefined;
+    const app = await draw((api) => { backup = setupBackup(api); });
+    const before = app.store.getState().domain;
+    if (route === 'new') await menu(app, COMMAND_ID.FileNew);
+    if (route === 'open') {
+      app.api.next = async () => loadedResponse(buildEmptyProject());
+      await menu(app, COMMAND_ID.FileOpen);
+    }
+    if (route === 'backup') {
+      await menu(app, COMMAND_ID.FileOpenBackup);
+      expect(app.has('backup-row')).toBe(false);
+    }
+    if (route === 'drop') await app.drop(buildEmptyProject());
+    expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.drawingTitle})).toBeInTheDocument();
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('knife-point-count')).toBe('2');
+    await app.click('unsaved-discard');
+    if (route === 'backup') {
+      expect(app.store.getState().domain).toBe(before);
+      expect(app.text('knife-point-count')).toBe('2');
+      await app.click('backup-row');
+      expect(backup!.open).toHaveBeenCalledWith('b-1');
+      expect(backup!.end).toHaveBeenCalledOnce();
+    }
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(app.has('knife-point-count')).toBe(false);
+    expect(app.has('knife-draft-discard-confirm')).toBe(false);
+    expect(app.has('unsaved-dialog')).toBe(false);
+    expect(app.text('statusbar-result')).toContain('描きかけの頂点 2 個を捨てました');
+  });
+
+  it.each(['picker', 'backup-list', 'unsaved', 'repair'] as const)('%s: 中止して古い文書と分断線が残る', async (route) => {
+    let backup: ReturnType<typeof setupBackup> | undefined;
+    const app = await draw((api) => { backup = setupBackup(api); });
+    const before = app.store.getState().domain;
+    if (route === 'picker') {
+      app.api.next = async () => ({ ok: false, reason: 'cancelled' });
+      await menu(app, COMMAND_ID.FileOpen);
+      await app.click('unsaved-discard');
+    }
+    if (route === 'backup-list') {
+      await menu(app, COMMAND_ID.FileOpenBackup);
+      await app.click('unsaved-discard');
+      await app.click('backup-cancel');
+      expect(backup!.open).not.toHaveBeenCalled();
+      expect(backup!.end).toHaveBeenCalledOnce();
+    }
+    if (route === 'unsaved') {
+      act(() => { app.store.getState().updateProjectSetting('gridVisible', !app.store.getState().projectSettings.gridVisible); });
+      await menu(app, COMMAND_ID.FileNew);
+      await app.click('unsaved-cancel');
+    }
+    if (route === 'repair') {
+      app.api.next = async () => loadedResponse(project([
+        hist('a', [{ year: 1000, features: [leafOf('a', ['a', 'b', 'c'])], vertices: verts([['a', 0, 0], ['b', 10, 0]]) }]),
+      ]));
+      await menu(app, COMMAND_ID.FileOpen);
+      await app.click('unsaved-discard');
+      expect(app.text('knife-point-count')).toBe('2');
+      await app.click('repair-abort');
+    }
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.text('knife-point-count')).toBe('2');
+    expect(app.has('knife-draft-discard-confirm')).toBe(false);
+  });
+
+  it('保存せず続行を選んでも、その後のファイル選びを中止すれば両方の変更が残る', async () => {
+    const app = await draw();
+    const before = app.store.getState().domain;
+    const gridVisible = !app.store.getState().projectSettings.gridVisible;
+    act(() => { app.store.getState().updateProjectSetting('gridVisible', gridVisible); });
+    const pick = vi.fn(async () => ({ ok: false, reason: 'cancelled' } as const));
+    app.api.next = pick;
+    await menu(app, COMMAND_ID.FileOpen);
+    expect(pick).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.bothTitle})).toBeInTheDocument();
+    expect(app.text('knife-point-count')).toBe('2');
+    await app.click('unsaved-discard');
+    expect(pick).toHaveBeenCalledOnce();
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().projectSettings.gridVisible).toBe(gridVisible);
+    expect(app.text('knife-point-count')).toBe('2');
+  });
+
+  it('確定済みの変更だけを書き、読み込みを中止しても分断線は残る', async () => {
+    const saves = vi.fn<AppBenchApi['api']['save']>(async () => ({ ok: true, path: '/tmp/bench.gimoza' }));
+    const app = await draw((api) => { vi.spyOn(api.api, 'save').mockImplementation(saves); });
+    const before = app.store.getState().domain;
+    const grid = !app.store.getState().projectSettings.gridVisible;
+    act(() => { app.store.getState().updateProjectSetting('gridVisible', grid); });
+    const pick = vi.fn(async () => ({ ok: false, reason: 'cancelled' } as const));
+    app.api.next = pick;
+    await menu(app, COMMAND_ID.FileOpen);
+    expect(app.text('unsaved-body')).toContain('確定済みの変更だけ');
+    await app.click('unsaved-save');
+    expect(pick).not.toHaveBeenCalled();
+    await app.click('overwrite-confirm');
+    expect(saves).toHaveBeenCalledOnce();
+    expect(pick).toHaveBeenCalledOnce();
+    expect(saves.mock.calls[0]?.[0].manifest.histories).toHaveLength(before.histories.length);
+    expect(app.store.getState().projectDirty).toBe(false);
+    expect(app.text('knife-point-count')).toBe('2');
+  });
+
+  it.each(['setting', 'drawing'] as const)('世代一覧を待つ間は入れ替えを重ねず、後から変わった %s を消さない', async (change) => {
+    const notice = vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
+    let release = (): void => {};
+    let backup: ReturnType<typeof setupBackup> | undefined;
+    const app = await draw((api) => {
+      backup = setupBackup(api);
+      const list = vi.mocked(api.api.listBackups);
+      const response = list.getMockImplementation()!;
+      list.mockImplementationOnce(() => new Promise((resolve) => { release = () => { void response().then(resolve); }; }));
+    });
+    const before = app.store.getState().domain;
+    await menu(app, COMMAND_ID.FileOpenBackup);
+    await app.click('unsaved-discard');
+    await menu(app, COMMAND_ID.FileNew);
+    expect(app.has('unsaved-dialog')).toBe(false);
+    if (change === 'setting') {
+      act(() => { app.store.getState().updateProjectSetting('gridVisible', !app.store.getState().projectSettings.gridVisible); });
+      expect(app.store.getState().projectDirty).toBe(true);
+    } else {
+      await app.tap('knife-input-layer', 18, 8);
+      expect(app.text('knife-point-count')).toBe('3');
+    }
+    await act(async () => { release(); });
+    await app.flush();
+    await app.click('backup-row');
+    expect(backup!.open).not.toHaveBeenCalled();
+    expect(backup!.end).toHaveBeenCalledOnce();
+    expect(app.store.getState().domain).toBe(before);
+    expect(notice).toHaveBeenCalledWith(expect.stringContaining('切り替えを中止'));
+    expect(app.store.getState().projectDirty).toBe(change === 'setting');
+    expect(app.text('knife-point-count')).toBe(change === 'setting' ? '2' : '3');
+  });
+
+  it('面の追加の描きかけでも同じ板が開き、Escape で新規にせず戻る', async () => {
+    const app = await mount(quietWorld());
+    const before = app.store.getState().domain;
+    await startEditing(app, 1150);
+    await app.click('tool-add.area');
+    for (const [lon,lat] of [[81,11],[88,11],[88,18]] as const) await app.tap('add-input-layer', lon, lat);
+    await menu(app, COMMAND_ID.FileNew);
+    expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.drawingTitle})).toHaveFocus();
+    await app.key('Escape', {code:'Escape'});
+    expect(app.has('unsaved-dialog')).toBe(false);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.has('add-input-layer')).toBe(true);
+    expect(screen.getByTestId('add-complete')).not.toBeDisabled();
+  });
+
+  it.each(['bundle', 'add-field', 'unchanged-add-field'] as const)('B35 review: 世代一覧を待つ間の %s', async (change) => {
+    vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
+    let release = (): void => {};
+    let backup: ReturnType<typeof setupBackup> | undefined;
+    const configure = (api: AppBenchApi): void => {
+      backup = setupBackup(api);
+      const list = vi.mocked(api.api.listBackups);
+      const response = list.getMockImplementation()!;
+      list.mockImplementationOnce(() => new Promise((resolve) => { release = () => { void response().then(resolve); }; }));
+    };
+    const app = change === 'bundle' ? await draw(configure) : await mountApp(
+      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
+    );
+    if (change !== 'bundle') {
+      await startEditing(app, 1150);
+      await app.click('tool-add.area');
+      for (const [lon,lat] of [[81,11],[88,11],[88,18]] as const) await app.tap('add-input-layer', lon, lat);
+      await app.click('add-complete');
+      act(() => { fireEvent.change(screen.getByTestId('add-name'), {target:{value:'先の入力'}}); });
+      await app.flush();
+    }
+    const before = app.store.getState().domain;
+    await menu(app, COMMAND_ID.FileOpenBackup);
+    expect(app.has('unsaved-dialog')).toBe(true);
+    await app.click('unsaved-discard');
+    if (change === 'bundle') {
+      act(() => app.store.getState().setBundle({
+        presetId:null, label:'新しい作業のまとまり', kind:'expression', expression:'a', members:[], cursor:0,
+        createdAt:'2026-12-18T00:00:00.000Z',
+      }));
+      expect(app.store.getState().projectDirty).toBe(true);
+    }
+    if (change === 'add-field') {
+      act(() => { fireEvent.change(screen.getByTestId('add-name'), {target:{value:'後の入力'}}); });
+      await app.flush();
+    }
+    await act(async () => { release(); });
+    await app.flush();
+    await app.click('backup-row');
+    if (change === 'unchanged-add-field') {
+      expect(backup!.open).toHaveBeenCalledOnce();
+      expect(app.store.getState().domain).not.toBe(before);
+    } else {
+      expect(backup!.open).not.toHaveBeenCalled();
+      expect(app.store.getState().domain).toBe(before);
+      if (change === 'bundle') expect(app.store.getState().ledger.bundle?.label).toBe('新しい作業のまとまり');
+      else expect(screen.getByTestId('add-name')).toHaveValue('後の入力');
+    }
+  });
+
+  it('対照: 道具の持ち替えでは同じ分断線について事前に聞く', async () => {
+    const app = await draw();
+    await app.click('tool-edit.vertex');
+    expect(app.has('knife-draft-discard-confirm')).toBe(true);
+    expect(app.text('knife-point-count')).toBe('2');
+  });
+});
+
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
   const confirmations = (app: AppBench): string[] =>
     ['draft-discard-confirm', 'ring-edit-draft-discard-confirm', 'context-menu'].filter(app.has);
@@ -1628,218 +1892,5 @@ describe('B58: 前の修復で解けた重なりから地物を消さない', ()
       live ? [fid('b'),fid('r')] : scenario === 'placement' ? [fid('a'),fid('r'),fid('p'),fid('c')] : [fid('a'),fid('r')],
     );
     expect(checkConsistency(loaded, CAL).ok).toBe(true);
-  });
-});
-
-describe('B35: 文書の入れ替えと分断線', () => {
-  async function draw(configure?: (api: AppBenchApi) => void): Promise<AppBench> {
-    const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
-    );
-    await startEditing(app, 1150, 'b');
-    await app.click('tool-edit.knife');
-    await app.tap('knife-input-layer', 15, 5);
-    await app.tap('knife-input-layer', 14, 11);
-    await app.tap('knife-input-layer', 14, -1);
-    expect(app.text('knife-point-count')).toBe('2');
-    return app;
-  }
-
-  async function menu(app: AppBench, id: typeof COMMAND_ID.FileOpen | typeof COMMAND_ID.FileNew | typeof COMMAND_ID.FileOpenBackup): Promise<void> {
-    await app.click('menu-file');
-    const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
-    expect(item).toBeDefined();
-    act(() => { fireEvent.click(item!); });
-    await app.flush();
-  }
-
-  function setupBackup(app: AppBenchApi) {
-    vi.spyOn(app.api, 'listBackups').mockResolvedValue({
-      basis: 'file', sourceName: 'w.gimoza', entries: [
-        { id: 'b-1', savedAtMs: 1000, byteSize: 2048, featureCount: 0, sourceName: 'w.gimoza' },
-      ],
-    });
-    const payload = loadedResponse(buildEmptyProject());
-    if (!payload.ok) throw new Error('世代の合成データを読み込めない');
-    const open = vi.spyOn(app.api, 'openBackup').mockResolvedValue({
-      ...payload, restoredFrom: { sourceName: 'w.gimoza', savedAtMs: 1000 },
-    });
-    const end = vi.spyOn(app.api, 'endBackupChoice');
-    return { open, end };
-  }
-
-  it('B35 combined: drawing-only confirmation occurs before opening the picker', async () => {
-    const app = await draw();
-    const before = app.store.getState().domain;
-    const pick = vi.fn(async () => ({ ok: false, reason: 'cancelled' } as const));
-    app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
-    expect(pick).not.toHaveBeenCalled();
-    expect(app.has('unsaved-dialog')).toBe(true);
-    expect(app.has('unsaved-save')).toBe(false);
-    await app.click('unsaved-discard');
-    expect(pick).toHaveBeenCalledOnce();
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.text('knife-point-count')).toBe('2');
-  });
-
-  it.each(['new', 'open', 'backup', 'drop'] as const)('%s: 先に一度だけ聞き、置換すると分断線が消える', async (route) => {
-    let backup: ReturnType<typeof setupBackup> | undefined;
-    const app = await draw((api) => { backup = setupBackup(api); });
-    const before = app.store.getState().domain;
-    if (route === 'new') await menu(app, COMMAND_ID.FileNew);
-    if (route === 'open') {
-      app.api.next = async () => loadedResponse(buildEmptyProject());
-      await menu(app, COMMAND_ID.FileOpen);
-    }
-    if (route === 'backup') {
-      await menu(app, COMMAND_ID.FileOpenBackup);
-      expect(app.has('backup-row')).toBe(false);
-    }
-    if (route === 'drop') await app.drop(buildEmptyProject());
-    expect(screen.getByRole('dialog', {name:'描きかけがあります'})).toBeInTheDocument();
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.text('knife-point-count')).toBe('2');
-    await app.click('unsaved-discard');
-    if (route === 'backup') {
-      expect(app.store.getState().domain).toBe(before);
-      expect(app.text('knife-point-count')).toBe('2');
-      await app.click('backup-row');
-      expect(backup!.open).toHaveBeenCalledWith('b-1');
-      expect(backup!.end).toHaveBeenCalledOnce();
-    }
-    expect(app.store.getState().domain).not.toBe(before);
-    expect(app.has('knife-point-count')).toBe(false);
-    expect(app.has('knife-draft-discard-confirm')).toBe(false);
-    expect(app.has('unsaved-dialog')).toBe(false);
-    expect(app.text('statusbar-result')).toContain('描きかけの頂点 2 個を捨てました');
-  });
-
-  it.each(['picker', 'backup-list', 'unsaved', 'repair'] as const)('%s: 中止して古い文書と分断線が残る', async (route) => {
-    let backup: ReturnType<typeof setupBackup> | undefined;
-    const app = await draw((api) => { backup = setupBackup(api); });
-    const before = app.store.getState().domain;
-    if (route === 'picker') {
-      app.api.next = async () => ({ ok: false, reason: 'cancelled' });
-      await menu(app, COMMAND_ID.FileOpen);
-      await app.click('unsaved-discard');
-    }
-    if (route === 'backup-list') {
-      await menu(app, COMMAND_ID.FileOpenBackup);
-      await app.click('unsaved-discard');
-      await app.click('backup-cancel');
-      expect(backup!.open).not.toHaveBeenCalled();
-      expect(backup!.end).toHaveBeenCalledOnce();
-    }
-    if (route === 'unsaved') {
-      act(() => { app.store.getState().updateProjectSetting('gridVisible', !app.store.getState().projectSettings.gridVisible); });
-      await menu(app, COMMAND_ID.FileNew);
-      await app.click('unsaved-cancel');
-    }
-    if (route === 'repair') {
-      app.api.next = async () => loadedResponse(project([
-        hist('a', [{ year: 1000, features: [leafOf('a', ['a', 'b', 'c'])], vertices: verts([['a', 0, 0], ['b', 10, 0]]) }]),
-      ]));
-      await menu(app, COMMAND_ID.FileOpen);
-      await app.click('unsaved-discard');
-      expect(app.text('knife-point-count')).toBe('2');
-      await app.click('repair-abort');
-    }
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.text('knife-point-count')).toBe('2');
-    expect(app.has('knife-draft-discard-confirm')).toBe(false);
-  });
-
-  it('保存せず続行を選んでも、その後のファイル選びを中止すれば両方の変更が残る', async () => {
-    const app = await draw();
-    const before = app.store.getState().domain;
-    const gridVisible = !app.store.getState().projectSettings.gridVisible;
-    act(() => { app.store.getState().updateProjectSetting('gridVisible', gridVisible); });
-    const pick = vi.fn(async () => ({ ok: false, reason: 'cancelled' } as const));
-    app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
-    expect(pick).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', {name:'未保存の変更と描きかけがあります'})).toBeInTheDocument();
-    expect(app.text('knife-point-count')).toBe('2');
-    await app.click('unsaved-discard');
-    expect(pick).toHaveBeenCalledOnce();
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.store.getState().projectSettings.gridVisible).toBe(gridVisible);
-    expect(app.text('knife-point-count')).toBe('2');
-  });
-
-  it('確定済みの変更だけを書き、読み込みを中止しても分断線は残る', async () => {
-    const saves = vi.fn<AppBenchApi['api']['save']>(async () => ({ ok: true, path: '/tmp/bench.gimoza' }));
-    const app = await draw((api) => { vi.spyOn(api.api, 'save').mockImplementation(saves); });
-    const before = app.store.getState().domain;
-    const grid = !app.store.getState().projectSettings.gridVisible;
-    act(() => { app.store.getState().updateProjectSetting('gridVisible', grid); });
-    const pick = vi.fn(async () => ({ ok: false, reason: 'cancelled' } as const));
-    app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
-    expect(app.text('unsaved-body')).toContain('確定済みの変更だけ');
-    await app.click('unsaved-save');
-    expect(pick).not.toHaveBeenCalled();
-    await app.click('overwrite-confirm');
-    expect(saves).toHaveBeenCalledOnce();
-    expect(pick).toHaveBeenCalledOnce();
-    expect(saves.mock.calls[0]?.[0].manifest.histories).toHaveLength(before.histories.length);
-    expect(app.store.getState().projectDirty).toBe(false);
-    expect(app.text('knife-point-count')).toBe('2');
-  });
-
-  it.each(['setting', 'drawing'] as const)('世代一覧を待つ間は入れ替えを重ねず、後から変わった %s を消さない', async (change) => {
-    const notice = vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
-    let release = (): void => {};
-    let backup: ReturnType<typeof setupBackup> | undefined;
-    const app = await draw((api) => {
-      backup = setupBackup(api);
-      const list = vi.mocked(api.api.listBackups);
-      const response = list.getMockImplementation()!;
-      list.mockImplementationOnce(() => new Promise((resolve) => { release = () => { void response().then(resolve); }; }));
-    });
-    const before = app.store.getState().domain;
-    await menu(app, COMMAND_ID.FileOpenBackup);
-    await app.click('unsaved-discard');
-    await menu(app, COMMAND_ID.FileNew);
-    expect(app.has('unsaved-dialog')).toBe(false);
-    if (change === 'setting') {
-      act(() => { app.store.getState().updateProjectSetting('gridVisible', !app.store.getState().projectSettings.gridVisible); });
-      expect(app.store.getState().projectDirty).toBe(true);
-    } else {
-      await app.tap('knife-input-layer', 18, 8);
-      expect(app.text('knife-point-count')).toBe('3');
-    }
-    await act(async () => { release(); });
-    await app.flush();
-    await app.click('backup-row');
-    expect(backup!.open).not.toHaveBeenCalled();
-    expect(backup!.end).toHaveBeenCalledOnce();
-    expect(app.store.getState().domain).toBe(before);
-    expect(notice).toHaveBeenCalledWith(expect.stringContaining('切り替えを中止'));
-    expect(app.store.getState().projectDirty).toBe(change === 'setting');
-    expect(app.text('knife-point-count')).toBe(change === 'setting' ? '2' : '3');
-  });
-
-  it('面の追加の描きかけでも同じ板が開き、Escape で新規にせず戻る', async () => {
-    const app = await mount(quietWorld());
-    const before = app.store.getState().domain;
-    await startEditing(app, 1150);
-    await app.click('tool-add.area');
-    for (const [lon,lat] of [[81,11],[88,11],[88,18]] as const) await app.tap('add-input-layer', lon, lat);
-    await menu(app, COMMAND_ID.FileNew);
-    expect(screen.getByRole('dialog', {name:'描きかけがあります'})).toHaveFocus();
-    await app.key('Escape', {code:'Escape'});
-    expect(app.has('unsaved-dialog')).toBe(false);
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.has('add-input-layer')).toBe(true);
-    expect(screen.getByTestId('add-complete')).not.toBeDisabled();
-  });
-
-  it('対照: 道具の持ち替えでは同じ分断線について事前に聞く', async () => {
-    const app = await draw();
-    await app.click('tool-edit.vertex');
-    expect(app.has('knife-draft-discard-confirm')).toBe(true);
-    expect(app.text('knife-point-count')).toBe('2');
   });
 });

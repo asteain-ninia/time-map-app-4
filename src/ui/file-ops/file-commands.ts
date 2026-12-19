@@ -90,8 +90,7 @@ export function saveSucceeded(outcome: SaveOutcome): boolean {
 interface ReplacementSnapshot {
   readonly drawing: object | null;
   readonly nonce: number;
-  readonly domain: object;
-  readonly settings: object;
+  readonly matchesCurrentContents: () => boolean;
 }
 
 export interface FileCommandPorts {
@@ -329,7 +328,7 @@ async function authorizeReplacement(ports: FileCommandPorts): Promise<(() => boo
     return false;
   };
   if (!matchesDrawing(confirmed) || (before?.drawing != null && (
-    confirmed?.domain !== before.domain || confirmed.settings !== before.settings
+    !before.matchesCurrentContents()
   ))) {
     stale();
     return null;
@@ -337,8 +336,7 @@ async function authorizeReplacement(ports: FileCommandPorts): Promise<(() => boo
   return () => {
     const current = ports.readReplacement?.();
     if (!matchesDrawing(current)) return stale();
-    if (before?.drawing != null && (current?.domain !== confirmed?.domain ||
-        current?.settings !== confirmed?.settings)) return stale();
+    if (before?.drawing != null && !before.matchesCurrentContents()) return stale();
     return true;
   };
 }

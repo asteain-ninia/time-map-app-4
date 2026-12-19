@@ -338,6 +338,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const prevToolRef = useRef<ToolId | null>(activeTool);
   // 素性欄の打ちかけ（年の移動・読み込みで捨てたものを言うときに読む）。局面を離れたら忘れる。
   const propertiesDirtyRef = useRef(false);
+  const propertyFieldsRef = useRef({});
+  const onPropertiesFieldsChange = useCallback(() => { propertyFieldsRef.current = {}; }, []);
+  const projectDraftRef = useRef<{ shape: object; fields: object } | null>(null);
   const onPropertiesDirtyChange = useCallback((dirty: boolean) => {
     propertiesDirtyRef.current = dirty;
   }, []);
@@ -481,7 +484,15 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     ((add.session?.vertices.length ?? 0) > 0 || add.phase === ADD_PHASE.PropertyForm);
   /** 道具を持ち替える前に聞く描きかけか（点を打っている最中だけ。上の見張りの注記）。 */
   const asksOnToolSwitch = add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow;
-  useProjectDrawing(store, () => (asksOnToolSwitch || add.phase === ADD_PHASE.PropertyForm) ? add.session?.vertices ?? null : null);
+  useProjectDrawing(store, () => {
+    if (add.phase !== ADD_PHASE.PropertyForm) return asksOnToolSwitch ? add.session?.vertices ?? null : null;
+    const shape = add.draft ?? add.session?.vertices;
+    if (shape == null) return null;
+    const fields = propertyFieldsRef.current;
+    const previous = projectDraftRef.current;
+    if (previous?.shape === shape && previous.fields === fields) return previous;
+    return projectDraftRef.current = { shape, fields };
+  });
 
   // 捨てる前の確認（D1。増分 2 の N-04（素性欄の下書き）と同じ器の形）。
   //
@@ -1089,6 +1100,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       onSave: runSave,
       onCancel: cancel,
       onDirtyChange: onPropertiesDirtyChange,
+      onFieldsChange: onPropertiesFieldsChange,
       busyLabel: saveBusy ? ADD_STRINGS.saving : null,
     });
     // 道具が外れる・下書きが消える全経路で必ず閉じる（教訓 5.2）。
@@ -1105,6 +1117,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     saveBusy,
     cancel,
     onPropertiesDirtyChange,
+    onPropertiesFieldsChange,
   ]);
 
   // Render the provisional-add chrome plus the transient map-input layer, which sits

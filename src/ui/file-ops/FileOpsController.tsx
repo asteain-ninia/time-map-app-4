@@ -1165,8 +1165,13 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       ...buildFileCommandPorts(host),
       readReplacement: () => {
         const state = store.getState();
-        return { drawing: readProjectDrawing(store), nonce: state.projectLoadNonce,
-          domain: state.domain, settings: state.projectSettings };
+        const snapshot = currentSnapshot(state, loadedAssetsRef.current);
+        return {
+          drawing: readProjectDrawing(store),
+          nonce: state.projectLoadNonce,
+          matchesCurrentContents: () =>
+            sameWrittenSnapshot(snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current)),
+        };
       },
     }),
     [host, store],

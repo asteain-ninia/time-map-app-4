@@ -71,6 +71,8 @@ export interface AddDraftPrompt {
    * 欄から外れ、焦点だけを見ていると打ちかけが確認なしに捨てられていた。
    */
   readonly onDirtyChange?: (dirty: boolean) => void;
+  /** 素性欄の値が変わったとき、文書を開く承認を古くする。 */
+  readonly onFieldsChange?: () => void;
 }
 
 export type AddDraftListener = (prompt: AddDraftPrompt | null) => void;
@@ -116,6 +118,7 @@ function samePrompt(a: AddDraftPrompt | null, b: AddDraftPrompt | null): boolean
     a.onSave === b.onSave &&
     a.onCancel === b.onCancel &&
     (a.busyLabel ?? null) === (b.busyLabel ?? null) &&
-    a.onDirtyChange === b.onDirtyChange
+    a.onDirtyChange === b.onDirtyChange &&
+    a.onFieldsChange === b.onFieldsChange
   );
 }
