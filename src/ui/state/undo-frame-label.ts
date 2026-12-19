@@ -10,7 +10,7 @@
 
 import type { Command, History } from '../../domain/command/index';
 import type { DomainId, FeatureId } from '../../domain/ids';
-import type { DomainProject } from '../../domain/persistence/serialize';
+import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import { featureByIdAt } from '../live-lookup';
@@ -40,15 +40,25 @@ export function soleTouchedFeatureName(
   if (touched.size > 1) {
     // 境の年では、編集で触った地物でも確定前後のどちらにもいないことがある（B392）。
     // 名前を言えそうで、他にも id があるときだけ確かめる。別の年から名前は引かない。
-    const histories = before.histories === after.histories
-      ? [before.histories] : [before.histories, after.histories];
-    for (const rootHistories of histories) for (const history of rootHistories) {
-      for (const { anchor } of history.series.entries) for (const feature of anchor.snapshot.features) {
-        if (feature.id !== namedFeature.id && touched.has(feature.id)) return null;
-      }
-    }
+    const id = namedFeature.id;
+    if (before.histories.some((history) => hasOtherTouchedFeature(history, touched, id))) return null;
+    if (before.histories !== after.histories && after.histories.some((history, index) =>
+      // 同じ位置に残った同じ系列は確定前に調べた。位置が変わったものは飛ばさない。
+      history !== before.histories[index] && hasOtherTouchedFeature(history, touched, id),
+    )) return null;
   }
   return namedFeature.name;
+}
+
+function hasOtherTouchedFeature(
+  history: FeatureHistory,
+  touched: ReadonlySet<DomainId>,
+  namedId: FeatureId,
+): boolean {
+  for (const { anchor } of history.series.entries) for (const feature of anchor.snapshot.features) {
+    if (feature.id !== namedId && touched.has(feature.id)) return true;
+  }
+  return false;
 }
 
 /** コマンドごとの「枠に出す言葉」の覚え。 */
