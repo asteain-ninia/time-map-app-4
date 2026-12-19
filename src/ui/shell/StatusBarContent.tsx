@@ -23,6 +23,8 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { SessionStore } from '../state/store';
+import { COMMAND_ID } from './commands';
+import { isViewOnlyRefusal } from './permissions';
 import { CursorCoordinateStatus } from './CursorCoordinateStatus';
 import type { CursorPositionStore } from './cursor-position';
 import { formatClock, formatScale, scaleDenominator } from './status-format';
@@ -154,6 +156,8 @@ function lastSavedTitle(text: string, autoSaveArmed: boolean, autoSaveFailure: s
 
 export function StatusBarContent<S>(props: StatusBarContentProps<S>): JSX.Element {
   const { store, cursorStore, messageStore, undo, lastSavedAtMs } = props;
+  const undoLocked = useStore(store, (state) => isViewOnlyRefusal(COMMAND_ID.EditUndo, state.mode));
+  const displayedUndo = undoLocked ? STATUS_STRINGS.undoLocked : undoText(undo);
   const autoSaveArmed = props.autoSaveArmed ?? true;
   const autoSaveFailure = props.autoSaveFailure ?? null;
   const savedText = lastSavedText(lastSavedAtMs, autoSaveArmed, autoSaveFailure !== null);
@@ -175,8 +179,8 @@ export function StatusBarContent<S>(props: StatusBarContentProps<S>): JSX.Elemen
       <span className="statusbar__frame statusbar__frame--undo">
         {/* 枠は 160px のまま（§C.8）。文字を包むのは、値の箱が横並びの箱なので、直に置いた文字には
             省略記号が付かないから。全文は指し示すと読める。 */}
-        <span className="statusbar__value" data-testid="statusbar-undo" title={undoText(undo)}>
-          <span className="statusbar__result-text">{undoText(undo)}</span>
+        <span className="statusbar__value" data-testid="statusbar-undo" title={displayedUndo}>
+          <span className="statusbar__result-text">{displayedUndo}</span>
         </span>
       </span>
 

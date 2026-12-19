@@ -319,6 +319,8 @@ export const STATUS_STRINGS = {
   dismissResult: 'この結果を閉じる',
   /** 元に戻す枠。操作名が取れるときは「元に戻せます: ◯◯（Ctrl+Z）」まで出す。 */
   undoUnavailable: '元に戻す: 不可',
+  undoLocked: '元に戻す: 読むだけ',
+  historyViewOnly: 'いまは「読むだけ」です。元に戻す・やり直すには鍵を開けてください。',
   undoAvailable: '元に戻す: 可 Ctrl+Z',
   undoAvailablePrefix: '元に戻せます: ',
   undoShortcutSuffix: '（Ctrl+Z）',

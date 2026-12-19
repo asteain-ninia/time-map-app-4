@@ -2963,3 +2963,51 @@ describe('B322: 競合解決後の存続期間の編集', () => {
     expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
   });
 });
+
+
+describe('B407: 読むだけのときの元に戻す枠', () => {
+  it('鍵を閉じると理由を出し、元に戻す・やり直すの履歴は開け直すまで動かさない', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    const before = app.store.getState().domain;
+    await app.key('k', { ctrlKey: true });
+    const after = app.store.getState().domain;
+    expect(after).not.toBe(before);
+    const unlocked = app.text('statusbar-undo');
+    expect(unlocked).toContain(STATUS_STRINGS.undoAvailablePrefix);
+
+    const checkMenu = async (command: keyof typeof MENU_ITEM_LABELS, disabled: boolean) => {
+      await app.click('menu-edit');
+      const item = screen.getAllByRole('menuitem').find(e => e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
+      expect(item).toHaveAttribute('aria-disabled', String(disabled));
+      await app.key('Escape');
+    };
+    await app.click('mode-view');
+    expect.soft(app.text('statusbar-undo')).toBe(STATUS_STRINGS.undoLocked);
+    expect.soft(screen.getByTestId('statusbar-undo')).toHaveAttribute('title', STATUS_STRINGS.undoLocked);
+    await checkMenu(COMMAND_ID.EditUndo, true);
+    await app.key('z', { ctrlKey: true });
+    expect(app.store.getState().domain).toBe(after);
+    expect(app.text('statusbar-result')).toContain(STATUS_STRINGS.historyViewOnly);
+
+    await app.click('mode-view');
+    expect(app.text('statusbar-undo')).toBe(unlocked);
+    await checkMenu(COMMAND_ID.EditUndo, false);
+    await app.key('z', { ctrlKey: true });
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+    expect(app.text('statusbar-undo')).toBe(STATUS_STRINGS.undoUnavailable);
+
+    await app.click('mode-view');
+    expect.soft(app.text('statusbar-undo')).toBe(STATUS_STRINGS.undoLocked);
+    await checkMenu(COMMAND_ID.EditRedo, true);
+    await app.key('y', { ctrlKey: true });
+    expect(app.text('statusbar-result')).toContain(STATUS_STRINGS.historyViewOnly);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+
+    await app.click('mode-view');
+    await checkMenu(COMMAND_ID.EditRedo, false);
+    await app.key('y', { ctrlKey: true });
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
+    expect(app.text('statusbar-undo')).toBe(unlocked);
+  });
+});

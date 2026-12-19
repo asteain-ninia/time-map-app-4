@@ -27,6 +27,7 @@ import {
   DRAFT_DISCARD_STRINGS,
   MENU_ITEM_LABELS,
   SENTENCE_END,
+  STATUS_STRINGS,
 } from './shell/strings';
 import { resolveGoverningSeries } from './time/governing-series';
 import { featureSnapshotNear } from './property/existence-status';
@@ -2039,13 +2040,20 @@ export function App(): JSX.Element {
         statusMessageStore.success(RESULT_STRINGS.redone(redoneLabel));
       });
     };
+    const reportHistoryRefusal = (reason: CommandRefusal): void => {
+      if (reason === COMMAND_REFUSAL.ViewOnly) {
+        statusMessageStore.refusalKeepingAction(STATUS_STRINGS.historyViewOnly);
+      }
+    };
     registry.register(COMMAND_ID.EditUndo, {
       run: runUndo,
+      onRefused: reportHistoryRefusal,
       canRun: () =>
         historyCanUndo(historyRef.current) || store.getState().survey.removed !== null,
     });
     registry.register(COMMAND_ID.EditRedo, {
       run: runRedo,
+      onRefused: reportHistoryRefusal,
       canRun: () => historyCanRedo(historyRef.current),
     });
     return () => {

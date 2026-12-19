@@ -16,6 +16,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { COMMAND_LABEL_TEXT } from '../src/ui/shell/command-result-strings';
+import { STATUS_STRINGS } from '../src/ui/shell/strings';
 import { OVERWRITE_STRINGS, REPAIR_STRINGS } from '../src/ui/file-ops/strings';
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 
@@ -38,8 +39,8 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       await expect(page.getByTestId('statusbar-scale')).toHaveText(/^1:[\d,]+$/);
       // 直前の結果: まだ何もしていない。
       await expect(page.getByTestId('statusbar-result')).toHaveText('（まだ何もしていません）');
-      // 元に戻す: 起動直後は履歴が空なので「不可」。
-      await expect(page.getByTestId('statusbar-undo')).toHaveText('元に戻す: 不可');
+      // 元に戻す: 起動直後は鍵が閉じている。
+      await expect(page.getByTestId('statusbar-undo')).toHaveText(STATUS_STRINGS.undoLocked);
       // 最終保存: このセッションではまだ保存していない。保存先も未確定なので、
       // 自動保存が待機中であることも同じ枠に静かに出る（A4-a）。
       await expect(page.getByTestId('statusbar-last-saved')).toHaveText(
