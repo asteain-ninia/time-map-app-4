@@ -54,6 +54,7 @@ import {
   type GeoRing,
 } from '../geometry/index';
 import { multiPolygonAreaKm2 } from '../geo/geodesy';
+import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import type { GeoParams } from '../geo/geo-params';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import type { RingId, VertexId } from '../ids';
@@ -521,23 +522,6 @@ const PERIM_EPS = 1e-9;
  * collapsed onto one node.
  */
 const CHORD_DEGENERATE_EPS = 1 / QUANTIZE_SCALE;
-
-/**
- * Planar (continuous-lon) twice-signed area of a ring via the shoelace formula. The
- * clip ring is built in the seam-anchored planar system, so this cheap planar area
- * is the right degeneracy probe (we only test for ~0, not a geodesic magnitude).
- */
-function planarRingArea2(ring: GeoRing): number {
-  let acc = 0;
-  const n = ring.length;
-  for (let i = 0; i < n; i += 1) {
-    const p = ring[i];
-    const q = ring[(i + 1) % n];
-    if (p === undefined || q === undefined) continue;
-    acc += p.lon * q.lat - q.lon * p.lat;
-  }
-  return Math.abs(acc);
-}
 
 // ---------------------------------------------------------------------------
 // n-way OPEN split (HB3-5/19): a cut crossing the boundary 2k times → k+1 pieces.
@@ -1204,7 +1188,9 @@ export function checkSplittable(
       // with no spatial extent at all (every snapped vertex on one grid node) yields a
       // zero-area ring. A zero-area clip makes intersection/difference vanish and would
       // mis-report as 貫通せず/不正形状 — surface the honest 分断線の点が足りません instead.
-      if (planarRingArea2(clipRing) <= CHORD_DEGENERATE_EPS) {
+      // The clip ring is built in the seam-anchored planar system, so the planar area
+      // (twice, unsigned) is the right degeneracy probe — not a geodesic magnitude.
+      if (Math.abs(planarRingSignedAreaX2(clipRing)) <= CHORD_DEGENERATE_EPS) {
         return rejection(SPLIT_REJECT.DegenerateLine);
       }
       clip = [[clipRing]];

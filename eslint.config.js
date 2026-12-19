@@ -13,11 +13,13 @@ import {
   DEV_DEPENDENCY_FILES,
   EFFECTIVE_END_OWNER_FILE,
   GEODESY_OWNER_FILE,
+  PLANAR_AREA_OWNER_FILE,
   RAW_TEXT_READ_EXEMPT_FILES,
   RAW_TEXT_READ_FILES,
   RING_NESTING_OWNER_FILE,
   effectiveEndRestrictedSyntax,
   geodesyRestrictedSyntax,
+  planarAreaRestrictedSyntax,
   rawTextReadRestrictedSyntax,
   ringNestingRestrictedSyntax,
   reactWheelRestrictedSyntax,
@@ -152,13 +154,14 @@ export default tseslint.config(
     files: ['src/**/*.{ts,tsx}'],
     ignores: [...UI_TEXT_TABLE_FILES, ...UI_TEXT_EXEMPT_FILES],
     rules: {
-      // 入れ子と測り方の写しの禁止（§5.44）と React の onWheel の禁止（§5.81）も同じ規則の条件に足す。
+      // 入れ子と測り方（惑星の上と地図の座標の上の面積）の写しの禁止（§5.44）と React の onWheel の禁止（§5.81）も同じ規則の条件に足す。
       // 規則は後の設定が丸ごと上書きする。
       'no-restricted-syntax': [
         'error',
         ...uiTextRestrictedSyntax(),
         ...ringNestingRestrictedSyntax(),
         ...geodesyRestrictedSyntax(),
+        ...planarAreaRestrictedSyntax(),
         ...effectiveEndRestrictedSyntax(),
         ...reactWheelRestrictedSyntax(),
       ],
@@ -168,7 +171,7 @@ export default tseslint.config(
     // 入れ子を決める唯一の置き場（§5.44）。
     files: [RING_NESTING_OWNER_FILE],
     rules: {
-      'no-restricted-syntax': ['error', ...uiTextRestrictedSyntax()],
+      'no-restricted-syntax': ['error', ...uiTextRestrictedSyntax(), ...planarAreaRestrictedSyntax()],
     },
   },
   {
@@ -179,6 +182,20 @@ export default tseslint.config(
         'error',
         ...uiTextRestrictedSyntax(),
         ...ringNestingRestrictedSyntax(),
+        ...planarAreaRestrictedSyntax(),
+        ...effectiveEndRestrictedSyntax(),
+      ],
+    },
+  },
+  {
+    // 地図の座標の上の輪の面積の唯一の置き場（§5.44）。
+    files: [PLANAR_AREA_OWNER_FILE],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...uiTextRestrictedSyntax(),
+        ...ringNestingRestrictedSyntax(),
+        ...geodesyRestrictedSyntax(),
         ...effectiveEndRestrictedSyntax(),
       ],
     },
@@ -192,6 +209,7 @@ export default tseslint.config(
         ...uiTextRestrictedSyntax(),
         ...ringNestingRestrictedSyntax(),
         ...geodesyRestrictedSyntax(),
+        ...planarAreaRestrictedSyntax(),
       ],
     },
   },

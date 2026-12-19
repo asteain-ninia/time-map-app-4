@@ -23,6 +23,7 @@ import {
   restoreDroppedPoints,
   subdivideLongEdges,
 } from '../geo/long-edge';
+import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import {
   difference,
   EMPTY_MULTI_POLYGON,
@@ -58,21 +59,13 @@ export type SubtractAcrossSeamResult =
       readonly stage: 'diff' | 'add-up' | 'long-edge';
     };
 
-function ringArea(ring: GeoRing): number {
-  let sum = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    sum += a.lon * b.lat - b.lon * a.lat;
-  });
-  return Math.abs(sum) / 2;
-}
-
 /** 連続の座標の正味の面積（外周 − 穴）。 */
 export function netLonLatArea(mp: GeoMultiPolygon): number {
   let total = 0;
   for (const poly of mp) {
     poly.forEach((ring, i) => {
-      total += i === 0 ? ringArea(ring) : -ringArea(ring);
+      const area = Math.abs(planarRingSignedAreaX2(ring)) / 2;
+      total += i === 0 ? area : -area;
     });
   }
   return total;

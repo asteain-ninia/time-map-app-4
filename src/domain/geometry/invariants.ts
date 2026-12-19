@@ -25,6 +25,7 @@ import {
   segmentsIntersect,
   SEGMENT_RELATION,
 } from './predicates';
+import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from './types';
 
 export const INVARIANT_VIOLATION = {
@@ -198,25 +199,6 @@ function anyCrossRingEdgePair(
 }
 
 /**
- * Twice the SIGNED area of a ring (shoelace). Sign encodes winding:
- * positive = counter-clockwise (interior on the LEFT of each directed edge),
- * negative = clockwise (interior on the RIGHT). Magnitude is unused — only the
- * sign is consumed (by {@link ringsBoundaryCoincidentSameSide}), so float
- * imprecision in the magnitude is irrelevant here.
- */
-function ringSignedAreaX2(ring: GeoRing): number {
-  const n = ring.length;
-  let acc = 0;
-  for (let i = 0; i < n; i += 1) {
-    const p = ring[i];
-    const q = ring[(i + 1) % n];
-    if (p === undefined || q === undefined) continue;
-    acc += p.lon * q.lat - q.lon * p.lat;
-  }
-  return acc;
-}
-
-/**
  * その環の頂点が **全部 1 本の直線の上に並んでいる** か（増分 3 の手直し D7。バグ狩り #11）。
  *
  * 一直線に並んだ 3 点は面積を囲めない。ところが自己交差の判定はこれを「交差している」と
@@ -268,8 +250,10 @@ export function ringsBoundaryCoincidentSameSide(a: GeoRing, b: GeoRing): boolean
   // Interior-side sign per ring: +1 if interior is on the LEFT of each directed
   // edge (CCW winding), -1 if on the RIGHT (CW winding). A degenerate (zero-area)
   // ring has no interior side and cannot coincide-overlap.
-  const wa = ringSignedAreaX2(a);
-  const wb = ringSignedAreaX2(b);
+  // Only the sign of the planar signed area is consumed, so float imprecision in the
+  // magnitude is irrelevant here.
+  const wa = planarRingSignedAreaX2(a);
+  const wb = planarRingSignedAreaX2(b);
   if (wa === 0 || wb === 0) return false;
   const sideA = wa > 0 ? 1 : -1;
   const sideB = wb > 0 ? 1 : -1;
