@@ -2527,7 +2527,9 @@ function intervalSwapCommand(
   const before = new Set<DomainId>(root.histories.map((h) => h.featureId));
   const after = new Set<DomainId>(finalState.histories.map((h) => h.featureId));
   const created = touched.filter((id) => !before.has(id));
-  const deleted = touched.filter((id) => !after.has(id));
+  // 子の錨を消したとき、連鎖で消える上位領域は編集の touched に載らないことがある（B269）。
+  // 見ている年から消えるだけの地物とは区別し、歴史そのものがなくなった地物を通知する。
+  const deleted = [...before].filter((id) => !after.has(id));
   const survived = touched.filter((id) => before.has(id) && after.has(id));
   const forward: CommandResult = createCommandResult({ survived, created, deleted });
   const backward: CommandResult = createCommandResult({ survived, created: deleted, deleted: created });
