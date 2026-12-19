@@ -101,7 +101,7 @@ import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { validate as validateTimePoint } from '../domain/time/validate';
-import { featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
+import { featureByIdAt, featureExistsAt, featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { buildForest } from '../domain/hierarchy/forest';
 import {
@@ -380,10 +380,7 @@ function checkTimeOverExisting<Snapshot>(
 ): TimeCheckResult {
   const base = checkTimeOver(current, proposal);
   if (!base.ok) return base;
-  const effective = featuresAt(current, proposal.anchorTime).some(
-    (f) => f.id === proposal.featureId,
-  );
-  if (effective) return { ok: true };
+  if (featureExistsAt(current, proposal.anchorTime, proposal.featureId)) return { ok: true };
   return {
     ok: false,
     reason: { code: 'featureNotEffectiveAtTime', featureId: String(proposal.featureId) },
@@ -1457,7 +1454,7 @@ function shareTrimmedCorners(
   priorityId: FeatureId,
   time: TimePoint,
 ): DomainRoot {
-  const adjustBefore = featuresAt(before, time).find((f) => f.id === adjustId);
+  const adjustBefore = featureByIdAt(before, time, adjustId);
   const old = new Set<VertexId>(adjustBefore === undefined ? [] : referencedVertexIds(adjustBefore));
   let work = trimmed;
   // 入れても優先した面に入らなかった頂点・入れない頂点は、もう試さない（同じ所を回らない）。
@@ -2722,7 +2719,7 @@ function vertexDivergencesIntroduced(
         for (const id of differingIds(mine, other)) {
           if (divergesAt(relevant.committed, at, id)) continue;
           const part = citingFeature(mine, id);
-          const subject = featuresAt(result, at).find((f) => f.id === subjectId);
+          const subject = featureByIdAt(result, at, subjectId);
           const subjectName = subject?.attributes.name ?? part?.attributes.name ?? '';
           return [
             {
@@ -2909,7 +2906,7 @@ export function createBulkKindLabelCommandForRoot(
   let current = root;
   const changed: FeatureId[] = [];
   for (const featureId of featureIds) {
-    const feature = featuresAt(current, at).find((f) => f.id === featureId);
+    const feature = featureByIdAt(current, at, featureId);
     if (feature === undefined) continue; // その年に居ない（印の掃除が追いつく前）。
     if ((feature.kindLabel ?? undefined) === next) continue; // 値が同じ（教訓 5.24）。
     const snapshot: FeatureSnapshot = { feature: withKindLabel(feature, next), vertices: [] };

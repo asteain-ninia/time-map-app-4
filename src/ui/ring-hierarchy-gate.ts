@@ -52,7 +52,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type VertexStore } from '../domain/vertex';
 
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
-import { featuresAt, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { formatTimePoint } from './timeline/time-display';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 
@@ -180,7 +180,7 @@ export function ringHierarchyViolationsIntroduced(
         const leaf = live !== undefined && isLeaf(live) ? live : candidate;
         const result = validateCandidate(leaf.shape, store);
         if (result.valid) continue;
-        const priorLeaf = featuresAt(before, at).find((f) => f.id === candidate.id);
+        const priorLeaf = featureByIdAt(before, at, candidate.id);
         const priorStore = priorLeaf !== undefined && isLeaf(priorLeaf) ? verticesAt(before, at) : undefined;
         const prior = violationKeysBefore(priorLeaf, priorStore);
         // 分割の隣だけ。元の穴・外周の形を保つ辺の細分なら、同じ違反の分類が変わっただけ。

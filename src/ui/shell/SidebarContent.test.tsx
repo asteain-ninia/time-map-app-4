@@ -15,6 +15,8 @@ import { describe, expect, it, vi } from 'vitest';
 // FR-20 perf (bughunt #6): spy on the LIVE `featuresAt` lookup so a test can COUNT
 // how many O(histories × anchors) scans the area resolver runs. The real
 // implementation is preserved (delegated to) — only the call count is observed.
+// `featureByIdAt` is ONE `featuresAt` scan inside live-lookup (an internal call the module
+// mock cannot see), so it is counted as one scan too.
 // A holder object survives `vi.mock` hoisting (the factory captures it by reference).
 const featuresAtCalls = { count: 0 };
 vi.mock('../live-lookup', async (importActual) => {
@@ -24,6 +26,10 @@ vi.mock('../live-lookup', async (importActual) => {
     featuresAt: (...args: Parameters<typeof actual.featuresAt>) => {
       featuresAtCalls.count += 1;
       return actual.featuresAt(...args);
+    },
+    featureByIdAt: (...args: Parameters<typeof actual.featureByIdAt>) => {
+      featuresAtCalls.count += 1;
+      return actual.featureByIdAt(...args);
     },
   };
 });

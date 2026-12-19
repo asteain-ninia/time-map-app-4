@@ -432,6 +432,14 @@ export function featureByIdAt(
 }
 
 /**
+ * その年にその地物が存在するか（{@link featureByIdAt} で引けるか）。選択の時刻の確かめ・右クリックの
+ * 項目を押したときの確かめ・確定の前の時刻の確かめが、この 1 本で答える。
+ */
+export function featureExistsAt(root: DomainProject, time: TimePoint, featureId: FeatureId): boolean {
+  return featureByIdAt(root, time, featureId) !== undefined;
+}
+
+/**
  * Hit-test a world point against the LEAF features effective at `time`, returning
  * the id of the topmost leaf whose resolved shape contains the point, else null
  * (the knife `featureAtPoint` port). Only leaf features are split targets

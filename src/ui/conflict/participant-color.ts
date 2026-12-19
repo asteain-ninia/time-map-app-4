@@ -20,7 +20,7 @@ import type { Conflict, ConflictTime } from '../../domain/consistency/index';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
-import { featuresAt } from '../live-lookup';
+import { featureByIdAt } from '../live-lookup';
 
 /** 重なりの時刻の代表（点ならその時刻、範囲なら始まり）。 */
 function representativeTime(time: ConflictTime): TimePoint {
@@ -34,7 +34,7 @@ export function participantFillColor(
   trialState: DomainProject,
 ): string | undefined {
   const at = representativeTime(conflict.time);
-  return featuresAt(trialState, at).find((f) => f.id === featureId)?.color.fillColor;
+  return featureByIdAt(trialState, at, featureId)?.color.fillColor;
 }
 
 /** 重なりの 2 件に添える番号札（重なりの a が ①、b が ②）。 */
