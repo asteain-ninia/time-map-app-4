@@ -493,3 +493,26 @@ describe('U-8 / HB-13 — ±1 の送りと再生の文字と読み上げ名は�
     );
   });
 });
+
+describe('B404 — 時間軸スライダーの打鍵', () => {
+  function slider(): HTMLInputElement {
+    return screen.getByLabelText('時間軸スライダー') as HTMLInputElement;
+  }
+
+  it('大域の打鍵を通す名乗りを持つ（押した直後も Ctrl+Z・年送りが効く）', () => {
+    render(<Timeline store={store()} />);
+    expect(slider().getAttribute('data-global-shortcuts')).toBe('true');
+  });
+
+  it('素の矢印は単位 1 つ送るが、Alt+矢印は送らない（大域の割り当てへ渡す）', () => {
+    render(<Timeline store={store()} />);
+    fireEvent.keyDown(slider(), { key: 'ArrowRight' });
+    expect(yearInput().value).toBe('1001');
+    // Alt+←（時間を戻す）・Alt+↑/↓（一覧の送り）は大域の割り当て。
+    // ここでも受けると、年が動いたうえで大域も効いて二重になる。
+    fireEvent.keyDown(slider(), { key: 'ArrowLeft', altKey: true });
+    fireEvent.keyDown(slider(), { key: 'ArrowUp', altKey: true });
+    fireEvent.keyDown(slider(), { key: 'ArrowDown', altKey: true });
+    expect(yearInput().value).toBe('1001');
+  });
+});

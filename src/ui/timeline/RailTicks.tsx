@@ -89,6 +89,9 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
         <input
           className="rail__slider"
           type="range"
+          /* 時間軸に焦点があるときも単一キーなどが効く決まりなので、つまみ一般の
+             遮りからこの 1 本だけ外す名乗り（B404。focus-guard.ts）。 */
+          data-global-shortcuts="true"
           aria-label={RAIL_STRINGS.sliderLabel}
           aria-valuetext={currentTimeLabel}
           min={0}
@@ -97,6 +100,9 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
           value={fraction}
           onChange={(e) => onFraction(Number(e.target.value))}
           onKeyDown={(e) => {
+            // Alt+矢印は大域の割り当て（Alt+← 時間を戻す、Alt+↑/↓ 一覧の送り）
+            // なので、ここでは受けない。受けると年が動いたうえで大域も効く（B404）。
+            if (e.altKey) return;
             // 矢印は「単位 1 つ」。既定の 1 歩（割合 0.0001）は年に届かず、
             // value が現在時刻から作り直されて元に戻っていた。
             if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {

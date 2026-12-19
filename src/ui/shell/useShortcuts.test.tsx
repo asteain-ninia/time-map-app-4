@@ -243,6 +243,30 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     fireEvent.keyDown(slider, { key: 'Escape' });
     expect(document.activeElement).not.toBe(slider);
   });
+
+  // B404: 時間軸の目盛りの行を押すと焦点が range に残り、Ctrl+Z・Delete・
+  // 年送りなどが黙って効かなかった。時間軸のつまみだけ名乗って通す。
+  it('大域の打鍵を通す名乗りのあるつまみ（時間軸）では Ctrl+Z・Delete が通る（B404）', () => {
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.setAttribute('data-global-shortcuts', 'true');
+    const { undo, del } = mountFocused(slider);
+    fireEvent.keyDown(slider, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(slider, { key: 'Delete' });
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(del).toHaveBeenCalledTimes(1);
+  });
+
+  it('名乗りのあるつまみでも Escape は焦点を外す（選択解除へ渡さない。B404）', () => {
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.setAttribute('data-global-shortcuts', 'true');
+    mountFocused(slider);
+    slider.focus();
+    expect(document.activeElement).toBe(slider);
+    fireEvent.keyDown(slider, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(slider);
+  });
 });
 
 // --- 増分 3 の手直し D4（GPT #10）: 文字を打っている最中でも保存だけは通す -------
