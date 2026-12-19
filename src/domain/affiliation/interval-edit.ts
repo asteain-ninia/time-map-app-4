@@ -1370,13 +1370,8 @@ export function editFeatureInterval(
   if (!first.ok) return first;
   let base = first.value.histories;
   const queue: FeatureId[] = [...first.value.touchedParents];
-  /** 一緒に居なくなる区間を切った、ほかの集約地物と切った区間（切った順）。 */
-  const cascadeCuts = new Map<FeatureId, TimeInterval[]>();
-  const recordCascadeCut = (id: FeatureId, intervals: readonly TimeInterval[]): void => {
-    const known = cascadeCuts.get(id);
-    if (known === undefined) cascadeCuts.set(id, [...intervals]);
-    else for (const interval of intervals) known.push(interval);
-  };
+  /** 連鎖で区間を切った、ほかの集約地物（切った順）。 */
+  const cascadeCuts = new Set<FeatureId>();
   // **編集した地物が居なくなる区間で下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくし、戻る年に
   // 戻す**（バグ狩り hunt6 の F4。所属変更・結ぶの B229 と同じ規則と同じ計画 `planIntervalEmptiedParents`）。
   // 後ろ側だけを見る `endEmptiedTails` は、後の年に別の下位領域が入る上位領域の途中の空を切らないので、下位領域の
@@ -1394,7 +1389,7 @@ export function editFeatureInterval(
     );
     if (!step.ok) continue;
     base = step.value.histories;
-    recordCascadeCut(aggId, plan.lost);
+    cascadeCuts.add(aggId);
     for (const p of step.value.touchedParents) queue.push(p);
   }
   const ownAfter = base.find((h) => h.featureId === featureId);
@@ -1438,8 +1433,8 @@ export function editFeatureInterval(
     queue.push(featureId);
   }
   const ended = endEmptiedTails(base, queue, calendar, histories);
-  for (const { featureId: id, intervals } of ended.cuts) {
-    if (id !== featureId) recordCascadeCut(id, intervals);
+  for (const { featureId: id } of ended.cuts) {
+    if (id !== featureId) cascadeCuts.add(id);
   }
   // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   // 編集した地物の年ごとの名前・色が変わる（改名した歴史の錨を消す・開始年を動かす）ので、その直轄領の名前・色を付いて
@@ -1483,7 +1478,7 @@ export function editFeatureInterval(
     // 一緒に終わるのは、編集した地物のほかの集約地物だけ（編集した地物自身が下位領域を全部失って居なくなる区間は、
     // 延ばした期間の空なら上の B74 の段で末端地物になるか断る。記録の置き場が自分の歴史の錨の 1 通りなので、
     // 下位領域の記録が編集した歴史の錨と一緒に消えることも無い。B58-5）。
-    cascaded: cascadedFromFinal(histories, ended.histories, finalHistories, cascadeCuts, calendar),
+    cascaded: cascadedFromFinal(histories, ended.histories, finalHistories, cascadeCuts, queue, featureId, calendar),
     restored: first.value.restored,
     leafPeriods,
   };
@@ -1506,24 +1501,36 @@ function kindAt(
 }
 
 /**
- * 下位領域を失って切った区間だけを、一緒に終わる集約地物の知らせに数える。直轄領として消えた区間を
- * 始まりにしない（B266）。同じ地物がその間に実際には再び現れないなら、最初に該当する日からの
- * 消滅を 1 度だけ言う。戻る年は最後の記録の存在区間から引く。空の集約地物の錨だけでは戻ったとしない。
+ * 触れた上位領域のうち、編集前に集約地物として存在し、連鎖の結果で実際に存在しなくなった区間を言う。
+ * 元から空の年や、以前は直轄領として存在した年は数えない。歴史を切らずに子を失った期間も数える（B397・B398）。
+ * 戻る年は最後の記録の実効区間を使い、その間に戻らなければ同じ消滅を 1 度だけ言う（B266）。
  */
 function cascadedFromFinal(
   before: readonly FeatureHistory[],
   ended: readonly FeatureHistory[],
   final: readonly FeatureHistory[],
-  cuts: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
+  cutParents: ReadonlySet<FeatureId>,
+  touchedParents: readonly FeatureId[],
+  targetId: FeatureId,
   calendar: Calendar,
 ): readonly CascadedEnd[] {
-  let index: ExistenceIndex | undefined;
-  return [...cuts].flatMap(([id, intervals]) => {
-    const gone = subtractIntervals(featurePresence(before, id, calendar), featurePresence(ended, id, calendar), calendar);
-    const eligible = intersectIntervals(gone, mergeIntervals(intervals, calendar), calendar);
-    if (eligible.length === 0) return [];
-    index ??= existenceIndexOf(final, calendar);
-    const visible = existenceIntervals(index, id);
+  const ids = new Set([...cutParents, ...touchedParents]);
+  ids.delete(targetId);
+  if (ids.size === 0) return [];
+  const beforeIndex = existenceIndexOf(before, calendar);
+  let endedIndex: ExistenceIndex | undefined;
+  let finalIndex: ExistenceIndex | undefined;
+  return [...ids].flatMap((id) => {
+    const wasAggregate = intersectIntervals(
+      aggregateRecordIntervals(beforeIndex, id), existenceIntervals(beforeIndex, id), calendar,
+    );
+    if (wasAggregate.length === 0) return [];
+    endedIndex ??= existenceIndexOf(ended, calendar);
+    const lost = subtractIntervals(wasAggregate, existenceIntervals(endedIndex, id), calendar);
+    if (lost.length === 0) return [];
+    finalIndex ??= ended === final ? endedIndex : existenceIndexOf(final, calendar);
+    const visible = existenceIntervals(finalIndex, id);
+    const eligible = subtractIntervals(lost, visible, calendar);
     const result: CascadedEnd[] = [];
     let next = 0;
     let lastReported = -1;
