@@ -27,6 +27,7 @@ export interface UnsavedWarningDialogProps {
    * 見せていなかった（上書き確認も素通りしていた）。
    */
   readonly savePath?: string | null;
+  readonly drawing?: { readonly dirty: boolean };
   /**
    * Resolve the user's 3-choice. Wired to `runUnsavedGuard`'s `promptUnsaved`
    * port resolver: 保存 → Save, 保存せず続行 → Discard, キャンセル → Cancel. Esc
@@ -42,7 +43,10 @@ export interface UnsavedWarningDialogProps {
 const INITIAL_POSITION = { x: 360, y: 220 } as const;
 
 export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Element {
-  const { onChoose, zIndex, savePath = null } = props;
+  const { onChoose, zIndex, savePath = null, drawing } = props;
+  const title = drawing === undefined ? UNSAVED_STRINGS.title
+    : drawing.dirty ? UNSAVED_STRINGS.bothTitle : UNSAVED_STRINGS.drawingTitle;
+  const canSave = drawing?.dirty !== false;
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   // Esc resolves キャンセル (the safe default: keep state, protect unsaved data) and
@@ -60,44 +64,44 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
       data-testid="unsaved-modal-root"
       role="dialog"
       aria-modal="true"
-      aria-label={UNSAVED_STRINGS.title}
+      aria-label={title}
       tabIndex={-1}
       ref={rootRef}
       onKeyDown={onKeyDown}
     >
       <DraggablePanel
         id="unsaved-warning"
-        title={UNSAVED_STRINGS.title}
+        title={title}
         initialPosition={INITIAL_POSITION}
         zIndex={zIndex ?? 1000}
         onClose={() => onChoose(UNSAVED_CHOICE.Cancel)}
       >
         <div className="unsaved-dialog" data-testid="unsaved-dialog">
           <p className="unsaved-dialog__body" data-testid="unsaved-body">
-            {UNSAVED_STRINGS.body}
+            {drawing === undefined ? UNSAVED_STRINGS.body : drawing.dirty ? UNSAVED_STRINGS.bothBody : UNSAVED_STRINGS.drawingBody}
           </p>
           {/* どこへ書くのかを押す前に見せる（A3）。同名ファイルの取り違えは
               フルパスでしか見分けられないので、パスがあるときはそのまま出す。 */}
-          <p className="unsaved-dialog__path" data-testid="unsaved-destination">
+          {canSave && <p className="unsaved-dialog__path" data-testid="unsaved-destination">
             {UNSAVED_STRINGS.destinationLabel}:{' '}
             {savePath === null ? UNSAVED_STRINGS.destinationUndetermined : savePath}
-          </p>
+          </p>}
           <div className="unsaved-dialog__choices">
-            <button
+            {canSave && <button
               type="button"
               className="unsaved-dialog__save"
               data-testid="unsaved-save"
               onClick={() => onChoose(UNSAVED_CHOICE.Save)}
             >
               {UNSAVED_STRINGS.save}
-            </button>
+            </button>}
             <button
               type="button"
               className="unsaved-dialog__discard"
               data-testid="unsaved-discard"
               onClick={() => onChoose(UNSAVED_CHOICE.Discard)}
             >
-              {UNSAVED_STRINGS.discard}
+              {canSave ? UNSAVED_STRINGS.discard : UNSAVED_STRINGS.drawingDiscard}
             </button>
             <button
               type="button"

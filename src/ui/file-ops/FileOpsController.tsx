@@ -98,6 +98,7 @@ import { BackupListDialog } from './BackupListDialog';
 import { OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
+import { readProjectDrawing } from '../shell/project-drawing';
 import type { UnsavedChoice } from './unsaved-guard';
 
 /** Supply the camera clamp range to U17 (the renderer host). */
@@ -242,6 +243,7 @@ export interface FileOpsControllerProps {
 
 /** The pending unsaved-warning modal (a resolver the dialog feeds the choice to). */
 interface PendingUnsaved {
+  readonly drawing?: { readonly dirty: boolean };
   readonly resolve: (choice: UnsavedChoice) => void;
 }
 
@@ -956,9 +958,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // domain edits and project-setting changes (e.g. ズーム制限, FR-109). Reading
       // it here means「設定だけ変更→未保存警告」も 3 経路すべてで出る (受け入れ基準 2).
       isDirty: () => store.getState().projectDirty,
-      promptUnsaved: () =>
+      promptUnsaved: (drawing) =>
         new Promise<UnsavedChoice>((resolve) => {
           setPendingUnsaved({
+            ...(drawing === undefined ? {} : { drawing }),
             resolve: (choice) => {
               setPendingUnsaved(null);
               resolve(choice);
@@ -1158,8 +1161,15 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   ]);
 
   const ports: FileCommandPorts | null = useMemo(
-    () => (host === null ? null : buildFileCommandPorts(host)),
-    [host],
+    () => (host === null ? null : {
+      ...buildFileCommandPorts(host),
+      readReplacement: () => {
+        const state = store.getState();
+        return { drawing: readProjectDrawing(store), nonce: state.projectLoadNonce,
+          domain: state.domain, settings: state.projectSettings };
+      },
+    }),
+    [host, store],
   );
 
   // --- 上書き保存の前に行き先を見せる（設計書 §H.6 / 実装計画 増分 1 の中身 3）------
@@ -1699,6 +1709,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       {pendingUnsaved !== null && (
         <UnsavedWarningDialog
           onChoose={pendingUnsaved.resolve}
+          {...(pendingUnsaved.drawing === undefined ? {} : { drawing: pendingUnsaved.drawing })}
           savePath={contextRef.current.savePath}
         />
       )}

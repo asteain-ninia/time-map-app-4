@@ -97,7 +97,7 @@ export interface UnsavedGuardPorts {
   /** Is the project currently dirty (unsaved)? Single basis (spec §B / 教訓 5.24). */
   readonly isDirty: () => boolean;
   /** Show the 3-choice warning dialog (U20 modal); resolves with the choice. */
-  readonly promptUnsaved: () => Promise<UnsavedChoice>;
+  readonly promptUnsaved: (drawing?: { readonly dirty: boolean }) => Promise<UnsavedChoice>;
   /** Perform a save (保存/必要なら名前を付けて保存). Resolves true iff it succeeded. */
   readonly save: () => Promise<boolean>;
   /**
@@ -126,18 +126,21 @@ export interface UnsavedGuardPorts {
  *                          （B202 (a)。見直さずに進むと、その編集は聞かれずに消える）。
  *                          未保存でなければ true (continue).
  */
-export async function runUnsavedGuard(ports: UnsavedGuardPorts): Promise<boolean> {
+export async function runUnsavedGuard(ports: UnsavedGuardPorts, drawing = false): Promise<boolean> {
   for (;;) {
     await ports.settleSaves();
-    if (decideUnsavedGuard(ports.isDirty()) === GUARD_ACTION.Proceed) {
+    const dirty = ports.isDirty();
+    if (!dirty && !drawing) {
       return true;
     }
-    const choice = await ports.promptUnsaved();
+    const choice = drawing ? await ports.promptUnsaved({ dirty }) : await ports.promptUnsaved();
     const action = decideUnsavedGuard(true, choice);
     if (action === GUARD_ACTION.Proceed) return true;
     if (action === GUARD_ACTION.Abort) return false;
     // SaveThenDecide: save, then continue ONLY on success — and only once nothing is left unsaved.
+    if (!dirty) return false;
     const saved = await ports.save();
     if (decideAfterSave(saved) !== GUARD_ACTION.Proceed) return false;
+    drawing = false;
   }
 }

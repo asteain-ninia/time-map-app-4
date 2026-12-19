@@ -6,6 +6,12 @@
 /** The unsaved-changes warning dialog (FR-107, 3 択). */
 export const UNSAVED_STRINGS = {
   title: '未保存の変更があります',
+  drawingTitle: '描きかけがあります',
+  bothTitle: '未保存の変更と描きかけがあります',
+  drawingBody: '新しい文書に切り替わると、描きかけは失われます。',
+  bothBody: '保存するのは確定済みの変更だけです。新しい文書に切り替わると、描きかけは失われます。',
+  drawingDiscard: '切り替え時に描きかけを破棄して続行',
+  staleReplacement: '確認のあとに文書や描きかけが変わったので、切り替えを中止しました。',
   /** Body shown above the three choices. */
   body: '変更が保存されていません。どうしますか？',
   /** 保存: save (necessarily 名前を付けて保存 when no path), then continue on success. */

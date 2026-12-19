@@ -31,7 +31,7 @@ import {
   type SaveOutcome,
 } from './file-commands';
 import type { RepairChoices, TriedRepair } from './repair-flow';
-import type { UnsavedChoice } from './unsaved-guard';
+import type { UnsavedGuardPorts } from './unsaved-guard';
 import { zoomRangeOf, type ZoomRangeValue } from './zoom-limit';
 import type { ProjectSettings as UiProjectSettings } from '../state/settings';
 
@@ -101,7 +101,7 @@ export interface FileOpsHost {
   /** Is the project currently dirty? Single basis (spec §B / 教訓 5.24). */
   readonly isDirty: () => boolean;
   /** Show the 3-choice unsaved warning (U20 modal); resolves the choice (FR-107). */
-  readonly promptUnsaved: () => Promise<UnsavedChoice>;
+  readonly promptUnsaved: UnsavedGuardPorts['promptUnsaved'];
   /**
    * Show the auto-repair UI (U20 modal); resolves choices or null (FR-106).
    * `isRetry` is true when re-presenting after the first repair left the project

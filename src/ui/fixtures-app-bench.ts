@@ -129,9 +129,11 @@ export interface AppBench {
 export async function mountApp(
   latestStore: () => StoreApi<SessionStore<DomainProject>>,
   project: DomainProject,
+  configure?: (api: AppBenchApi) => void,
 ): Promise<AppBench> {
   stubAppCanvas();
   const api = installBenchApi();
+  configure?.(api);
   render(createElement(App));
   const flush = async (): Promise<void> => {
     await act(async () => {

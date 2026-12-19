@@ -23,6 +23,7 @@ import {
 } from '../../domain/persistence/index';
 import type { BackupListing } from '../../shell/ipc/contract';
 
+import { UNSAVED_STRINGS } from './strings';
 import { classifyLoad, LOAD_STEP, type LoadStep, type LoadTransport } from './load-flow';
 import { runUnsavedGuard, type UnsavedGuardPorts } from './unsaved-guard';
 import {
@@ -86,7 +87,15 @@ export function saveSucceeded(outcome: SaveOutcome): boolean {
  * API (U15 typed IPC / U14 checks / domain reflect / U20 modals), fixed as a
  * contract so the App bridge wires the live ones and tests inject mocks (教訓 5.33).
  */
+interface ReplacementSnapshot {
+  readonly drawing: object | null;
+  readonly nonce: number;
+  readonly domain: object;
+  readonly settings: object;
+}
+
 export interface FileCommandPorts {
+  readonly readReplacement?: () => ReplacementSnapshot;
   // -- unsaved guard (FR-107) ------------------------------------------------
   readonly guard: UnsavedGuardPorts;
 
@@ -210,7 +219,7 @@ export function saveAsCommand(ports: FileCommandPorts): Promise<SaveOutcome> {
  * there is exactly one post-load flow (教訓 5.6). The unsaved guard has ALREADY run
  * before the transport was obtained (a破壊的置換 needs the guard first, spec §B).
  */
-async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): Promise<void> {
+async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, authorized = (): boolean => true): Promise<void> {
   // Classify with no report first to short-circuit cancel / reject without a
   // consistency pass; for an Ok parse we compute the report and re-classify.
   const pre = classifyLoad(transport, undefined);
@@ -240,6 +249,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   const step = classifyLoad(transport, report);
 
   if (step.kind === LOAD_STEP.ReflectDirect) {
+    if (!authorized()) return;
     // 空レポートは正当値 (教訓 5.18): reflect without a repair dialog.
     if (moved > 0) {
       ports.reflectProject(project, transport.ok ? transport.path : '', { repaired: true });
@@ -260,6 +270,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   const applied = applyChosenRepairs(project, rows, choices, ports.calendar);
   // 教訓 5.22: reflect ONLY when the repaired project is fully consistent.
   if (applied.outcome === REPAIR_OUTCOME.Applied) {
+    if (!authorized()) return;
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
     reportOutcome(ports, applied.discardedRecords, applied.kept);
     reportOwnSeries();
@@ -291,6 +302,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
       applied.kept ?? [],
     );
     if (retried.outcome === REPAIR_OUTCOME.Applied) {
+      if (!authorized()) return;
       ports.reflectProject(retried.project, transport.ok ? transport.path : '', { repaired: true });
       reportOutcome(ports, applied.discardedRecords + retried.discardedRecords, retried.kept);
       reportOwnSeries();
@@ -305,14 +317,38 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport): 
   // Incomplete cannot occur here (promptRepair returns complete choices or null).
 }
 
-/**
- * The 読み込み command (FR-105 / spec §A): guard first (FR-107), then the shared
- * load flow. The guard MUST pass (true) before the destructive replace.
- */
+/** B35: 下書きはまだ捨てない。確認した文書・下書きに限って、置き換え直前に承認を使える。 */
+async function authorizeReplacement(ports: FileCommandPorts): Promise<(() => boolean) | null> {
+  const before = ports.readReplacement?.();
+  if (!(await runUnsavedGuard(ports.guard, before?.drawing != null))) return null;
+  const confirmed = ports.readReplacement?.();
+  const matchesDrawing = (current: ReplacementSnapshot | undefined): boolean =>
+    current?.nonce === before?.nonce && current?.drawing === before?.drawing;
+  const stale = (): false => {
+    ports.notify(UNSAVED_STRINGS.staleReplacement);
+    return false;
+  };
+  if (!matchesDrawing(confirmed) || (before?.drawing != null && (
+    confirmed?.domain !== before.domain || confirmed.settings !== before.settings
+  ))) {
+    stale();
+    return null;
+  }
+  return () => {
+    const current = ports.readReplacement?.();
+    if (!matchesDrawing(current)) return stale();
+    if (before?.drawing != null && (current?.domain !== confirmed?.domain ||
+        current?.settings !== confirmed?.settings)) return stale();
+    return true;
+  };
+}
+
+/** 読み込み（FR-105）: 確認のあとに選択・読み込み・修復を行う。 */
 export async function openCommand(ports: FileCommandPorts): Promise<void> {
-  if (!(await runUnsavedGuard(ports.guard))) return;
+  const authorized = await authorizeReplacement(ports);
+  if (authorized === null) return;
   const transport = await ports.load();
-  await completeLoad(ports, transport);
+  await completeLoad(ports, transport, authorized);
 }
 
 /**
@@ -320,9 +356,10 @@ export async function openCommand(ports: FileCommandPorts): Promise<void> {
  * menu load, only the path source differs (教訓 5.6 同一フローへの収束).
  */
 export async function dropLoadCommand(ports: FileCommandPorts, droppedPath: string): Promise<void> {
-  if (!(await runUnsavedGuard(ports.guard))) return;
+  const authorized = await authorizeReplacement(ports);
+  if (authorized === null) return;
   const transport = await ports.loadDropped(droppedPath);
-  await completeLoad(ports, transport);
+  await completeLoad(ports, transport, authorized);
 }
 
 /**
@@ -333,6 +370,7 @@ export async function dropLoadCommand(ports: FileCommandPorts, droppedPath: stri
  * 参照が変わるので現行どおり捨てられる**）。**④保存先を確定させない**のは reflect の側
  * （保存文脈）と主プロセスの側の両方が受け持つ。
  *
+ * B35: 描きかけがある場合だけ、未保存の確認を一覧より先にまとめて出す。
  * 一覧で「やめる」を選んだら何もしない。未保存の確認で「キャンセル」を選んでも何もしない
  * （一覧へは戻らない ―― もう一度メニューから選べば済む）。
  *
@@ -345,6 +383,9 @@ export async function openBackupCommand(
   choose: (listing: BackupListing) => Promise<string | null>,
 ): Promise<void> {
   try {
+    const early = ports.readReplacement?.().drawing != null;
+    const beforeList = early ? await authorizeReplacement(ports) : undefined;
+    if (beforeList === null) return;
     let listing: BackupListing;
     try {
       listing = await ports.listBackups();
@@ -353,9 +394,10 @@ export async function openBackupCommand(
     }
     const id = await choose(listing);
     if (id === null) return;
-    if (!(await runUnsavedGuard(ports.guard))) return;
+    const authorized = beforeList ?? await authorizeReplacement(ports);
+    if (authorized === null || !authorized()) return;
     const transport = await ports.openBackup(id);
-    await completeLoad(ports, transport);
+    await completeLoad(ports, transport, authorized);
   } finally {
     ports.endBackupChoice();
   }
@@ -371,8 +413,8 @@ export async function newProjectCommand(
   ports: FileCommandPorts,
   initialise: () => void,
 ): Promise<void> {
-  if (!(await runUnsavedGuard(ports.guard))) return;
-  initialise();
+  const authorized = await authorizeReplacement(ports);
+  if (authorized !== null && authorized()) initialise();
 }
 
 /**
