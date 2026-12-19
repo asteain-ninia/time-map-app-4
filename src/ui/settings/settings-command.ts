@@ -16,12 +16,10 @@
 // 純粋で店に依存しない: 根・新しい設定・`materialize`（根が uiSettings を持たないときだけ使う）を受け取る。
 
 import {
-  createCompositeCommand,
-  createCommandResult,
+  EMPTY_COMMAND_RESULT,
+  createStateSwapCommand,
   defineCommandKind,
   type Command,
-  type CommandOutcome,
-  type CommandResult,
 } from '../../domain/command/index';
 import type { BaseMapReference, DomainProject, UiSettings } from '../../domain/persistence/index';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
@@ -34,36 +32,6 @@ import { changedProjectKeys } from './diff';
 export type DomainRoot = DomainProject;
 
 const SETTINGS_COMMIT_KIND = defineCommandKind('project-settings-change');
-
-/**
- * 根を丸ごと入れ替える命令（execute / redo は確定後、undo は確定前を返す）。設定の変更は地物の形に
- * 触らないので結果は空（選択の直しは何もしない）。ほかの確定と同じく合成命令で包み、取り消しの
- * 分けられない 1 手にする（FR-94）。
- */
-function makeSwapCommand(
-  label: string,
-  baseline: DomainRoot,
-  finalState: DomainRoot,
-): Command<DomainRoot> {
-  const empty: CommandResult = createCommandResult({});
-  const swap: Command<DomainRoot> = {
-    kind: SETTINGS_COMMIT_KIND,
-    label,
-    execute(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: empty };
-    },
-    undo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: baseline, result: empty };
-    },
-    redo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: empty };
-    },
-  };
-  return createCompositeCommand(label, [swap]);
-}
 
 /**
  * プロジェクト設定の変更の命令を作る。何も変わらなければ `null`（空の 1 手を積まない。教訓 5.24）。
@@ -103,6 +71,6 @@ export function createProjectSettingsChangeCommand(
   };
   // 取り消しの戻り先は元の根そのもの（ui の節の有無まで）。節を足すと、保存した中身（節無し）と
   // 一致せず未保存の印が残る（GPT の審査）。節の無い根の設定は既定として店へ写し返される
-  // （`projectSettingsOfRoot`）。
-  return makeSwapCommand(label, root, finalState);
+  // （`projectSettingsOfRoot`）。設定の変更は地物の形に触らないので、結果は空（選択の直しは何もしない）。
+  return createStateSwapCommand(SETTINGS_COMMIT_KIND, label, root, finalState, EMPTY_COMMAND_RESULT);
 }

@@ -75,10 +75,9 @@ import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/index';
 import { createEditProposal, type EditProposal } from '../domain/consistency/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import {
-  createCompositeCommand,
+  createStateSwapCommand,
   defineCommandKind,
   type Command,
-  type CommandOutcome,
 } from '../domain/command/index';
 import type { NextTargetPreference } from '../domain/selection/index';
 import {
@@ -330,30 +329,10 @@ function buildUnshareCommand(
   const created = new Set<VertexId>(plan.createdVertexIds);
 
   const forward: CommandResult = createCommandResult({ survived, created });
-  const backward: CommandResult = createCommandResult({
-    survived,
-    deleted: created,
-    touched: forward.touched,
-  });
-
-  const swap: Command<DomainProject> = {
-    kind: UNSHARE_COMMIT_KIND,
-    label: UI_COMMAND_LABEL.Unshare,
-    execute(state: DomainProject): CommandOutcome<DomainProject> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-    undo(state: DomainProject): CommandOutcome<DomainProject> {
-      void state;
-      return { state: baseline, result: backward };
-    },
-    redo(state: DomainProject): CommandOutcome<DomainProject> {
-      void state;
-      return { state: finalState, result: forward };
-    },
+  return {
+    command: createStateSwapCommand(UNSHARE_COMMIT_KIND, UI_COMMAND_LABEL.Unshare, baseline, finalState, forward),
+    result: forward,
   };
-  // Wrap in a composite so it records as ONE indivisible undo unit (FR-73 / FR-94).
-  return { command: createCompositeCommand(UI_COMMAND_LABEL.Unshare, [swap]), result: forward };
 }
 
 /**
