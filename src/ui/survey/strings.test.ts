@@ -14,9 +14,8 @@ describe('SURVEY_STRINGS (FR-115 日本語)', () => {
 });
 
 describe('増分 8C の文言（設計書 §C.4 の測るの行 / §E.1 V15）', () => {
-  it('次の一手に「測っている間は地物を選べません」が入る（N-54）', () => {
-    expect(SURVEY_STRINGS.nextStepIdle).toContain('2 点を押すと距離が出ます');
-    expect(SURVEY_STRINGS.nextStepIdle).toContain('測っている間は地物を選べません');
+  it('次の一手は地図の左クリックを案内する（B68 / N-54）', () => {
+    expect(SURVEY_STRINGS.nextStepIdle).toBe('左クリックで 2 点を指定すると、距離が出ます。');
   });
 
   it('右クリックの項目は「この線を消す」/「1,234km の線を消す」', () => {
