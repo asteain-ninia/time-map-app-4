@@ -32,9 +32,6 @@ export const DETAIL_DOCUMENT_PLAN = {
   Edit: 'edit',
 } as const;
 
-export type DetailDocumentPlanKind =
-  (typeof DETAIL_DOCUMENT_PLAN)[keyof typeof DETAIL_DOCUMENT_PLAN];
-
 export type DetailDocumentPlan =
   | { readonly kind: typeof DETAIL_DOCUMENT_PLAN.NoOp }
   | {

@@ -6227,12 +6227,6 @@ import {
 import type { AddIdPorts } from '../domain/add/index';
 import type { StartAddProcess } from './add/useAddTool';
 
-// Pin, at the type level, the live binding factory contracts (教訓 5.33 契約越し):
-// the composition-root swap is contract-clean — the controllers consume only the
-// produced `startProcess`, so the binding body is the only thing that changed.
-export type LiveAddBindingFactory = typeof createLiveAddBinding;
-export type LiveKnifeBindingFactory = typeof createLiveKnifeBinding;
-
 interface AddBootstrap<S> {
   readonly ids: AddIdPorts;
   readonly nextRingId: () => ReturnType<typeof asRingId>;

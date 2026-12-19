@@ -1472,15 +1472,3 @@ function nextStepFor(
 
 // Re-export for callers that bind the input layer at the shell level.
 export { useAddTool };
-
-/** A no-op draw sink (for hosts that have not mounted a renderer yet). */
-export const NO_DRAW_SINK: AddDrawSink = {
-  drawAdd() {
-    /* nothing to draw into yet */
-  },
-};
-
-/** Build the default world-conversion port from a U17 renderer. Memo-friendly. */
-export function useScreenToWorld(screenToWorld: ScreenToWorld): ScreenToWorld {
-  return useMemo(() => screenToWorld, [screenToWorld]);
-}

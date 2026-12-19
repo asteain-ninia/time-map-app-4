@@ -34,7 +34,6 @@ export {
 export {
   DetailPanels,
   type DetailPanelsProps,
-  type DetailPanelsController,
   closeDetailPanel,
 } from './DetailPanels';
 
@@ -48,7 +47,6 @@ export type {
   AnchorIntervalEditDispatch,
   AnchorDeleteDescription,
   AnchorIntervalEditIntent,
-  AnchorIntervalOp,
   IntervalRejectReason,
   GoverningAnchorSeries,
 } from './contracts';
@@ -58,14 +56,12 @@ export { ANCHOR_INTERVAL_OP } from './contracts';
 export {
   DETAIL_DOCUMENT_PLAN,
   type DetailDocumentPlan,
-  type DetailDocumentPlanKind,
   planDetailDocumentEdit,
 } from './detail-document';
 
 // Pure logic: selection-display judgment (FR-83, 教訓 5.10 / 5.29)
 export {
   DISPLAY_KIND,
-  type DisplayKind,
   type DisplayDecision,
   type RawSelectionInput,
   decideDisplay,
@@ -135,7 +131,6 @@ export {
   changesBetween,
   changeSentence,
   diffSentence,
-  anchorYearLabel,
 } from './anchor-diff';
 
 // Pure logic: 存続期間編集 intent assembly + rejection messaging (HB3-12, 教訓 5.26)

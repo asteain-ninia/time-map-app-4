@@ -193,17 +193,6 @@ export const BACKUP_LIST_STRINGS = {
   cancel: 'やめる',
 } as const;
 
-/** File-operation rejection / failure notices (FR-115; 通知文言). */
-export const FILE_OPS_STRINGS = {
-  /** 読み込み失敗 (read/corrupt). 開発者へ報告 suffix per FR-115 where useful. */
-  readFailed: 'ファイルの読み込みに失敗しました。',
-  corrupt: 'ファイルが壊れているため読み込めませんでした。',
-  /** 保存失敗 notice. */
-  saveFailed: 'ファイルの保存に失敗しました。',
-  /** Generic developer-report suffix (FR-115). */
-  reportSuffix: '問題が続く場合は開発者へ報告してください。',
-} as const;
-
 /** 件数つきの方法の文（{@link repairOptionText}）。 */
 export const REPAIR_OPTION_TEXT = {
   dropOrphanHistoryWithCount: (members: number): string =>

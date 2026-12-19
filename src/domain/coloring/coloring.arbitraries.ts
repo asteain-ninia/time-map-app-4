@@ -10,13 +10,6 @@ import fc from 'fast-check';
 import { asFeatureId, type FeatureId } from '../ids';
 import { type AdjacencyEdge, buildAdjacencyGraph, type AdjacencyGraph } from './adjacency';
 
-/** A node id like `f00`, `f01`, ... so sort order is stable & readable. */
-export function featureIdArb(maxNodes: number): fc.Arbitrary<FeatureId> {
-  return fc
-    .integer({ min: 0, max: maxNodes - 1 })
-    .map((n) => asFeatureId(`f${String(n).padStart(2, '0')}`));
-}
-
 export interface GraphSpec {
   readonly graph: AdjacencyGraph;
   readonly nodeIds: readonly FeatureId[];

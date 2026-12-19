@@ -30,8 +30,6 @@ export const FILTER_AXIS = {
   Individual: 'individual',
 } as const;
 
-export type FilterAxis = (typeof FILTER_AXIS)[keyof typeof FILTER_AXIS];
-
 /**
  * The 地物種別 sub-axis values (FR-113: 点情報 / 線情報 / 面情報). This is the
  * DISPLAY-grouping kind, deliberately coarser than the domain's four-variant

@@ -655,13 +655,6 @@ export const SHORTCUTS_STRINGS = {
   close: '閉じる',
 } as const;
 
-/** User-facing error message helpers (FR-115 / FR-117, 日本語). */
-export const ERROR_STRINGS = {
-  /** Generic UI error wrapper; appends the report hint (FR-117). */
-  unexpected: (detail: string): string =>
-    `予期しないエラーが発生しました: ${detail}\n問題が続く場合は開発者へ報告してください。`,
-} as const;
-
 /**
  * 初回起動のガイド 4 枚（FR-118 / 設計書 §H.3 の 1〜4。増分 6）。
  *

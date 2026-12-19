@@ -67,8 +67,6 @@ export const RING_EDIT_STRINGS = {
 /** 輪郭の道具の段数（設計書 §C.4 の「手順 n/m」の m）。1 = 面を選ぶ / 2 = 輪郭を描く。 */
 export const RING_EDIT_STEP_COUNT = 2;
 
-export type RingEditStringKey = keyof typeof RING_EDIT_STRINGS;
-
 /**
  * Map a domain {@link RingRejectKind} to a user-facing Japanese message (教訓 5.12 /
  * 5.26). Every reject reason the add / delete commands can return is covered so a

@@ -137,6 +137,3 @@ export function withEnclosedVoid(sample: ForestSample): ForestSample {
   features.push(gapAgg);
   return { features, store: createVertexStore(vertices) };
 }
-
-/** {@link withEnclosedVoid} が足す集約地物の id。 */
-export const ENCLOSING_AGGREGATE_ID = asFeatureId('gap-agg');

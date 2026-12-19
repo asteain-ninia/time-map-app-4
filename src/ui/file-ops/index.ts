@@ -47,7 +47,6 @@ export {
   type RepairRow,
   type RepairChoices,
   type RepairApplyResult,
-  type RepairOutcomeKind,
   REPAIR_OUTCOME,
   EMPTY_REPAIR_CHOICES,
   INCONSISTENCY_LABELS,
@@ -61,9 +60,7 @@ export {
 // --- the single load flow classifier (FR-104 / FR-106 / FR-116 / A) ---------
 export {
   type LoadTransport,
-  type LoadTransportReason,
   type LoadStep,
-  type LoadStepKind,
   LOAD_STEP,
   LOAD_TRANSPORT_REASON,
   classifyLoad,
@@ -102,7 +99,6 @@ export {
 export {
   type BasemapReplacePorts,
   type BasemapReplaceOutcome,
-  type BasemapReplaceOutcomeKind,
   BASEMAP_REPLACE_OUTCOME,
   BASEMAP_REPLACE_REJECT_NOTICE,
   REPLACED_BASEMAP_SOURCE,
@@ -133,5 +129,4 @@ export {
 export {
   UNSAVED_STRINGS,
   REPAIR_STRINGS,
-  FILE_OPS_STRINGS,
 } from './strings';
