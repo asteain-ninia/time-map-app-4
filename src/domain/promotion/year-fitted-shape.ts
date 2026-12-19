@@ -14,7 +14,7 @@ import type { WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, samePointAcrossSeam } from '../geo/seam';
 import type { VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
-import { createShape, type Ring, type Shape } from '../ring';
+import { createShape, withRingVertexIds, type Shape } from '../ring';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 
@@ -157,7 +157,7 @@ export function fitShapeToYear(
   }
   if (!changed) return { ...recorded, created };
   return {
-    shape: createShape(recorded.shape.rings.map((ring, i): Ring => ({ ...ring, vertexIds: rings[i]! }))),
+    shape: createShape(recorded.shape.rings.map((ring, i) => withRingVertexIds(ring, rings[i]!))),
     store: createVertexStore([...used.values()]),
     created,
   };
@@ -180,7 +180,7 @@ export function shareNeighbourVertices(
   if (onEdge.length === 0) return built;
   for (const ids of rings) insertMidEdge(ids, bodies, onEdge);
   return {
-    shape: createShape(built.shape.rings.map((ring, i): Ring => ({ ...ring, vertexIds: rings[i]! }))),
+    shape: createShape(built.shape.rings.map((ring, i) => withRingVertexIds(ring, rings[i]!))),
     store: createVertexStore([...bodies.values()]),
   };
 }

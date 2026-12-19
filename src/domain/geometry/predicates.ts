@@ -17,9 +17,9 @@
 
 import { orient2d } from 'robust-predicates';
 
-import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
-import { QUANTIZE_SCALE, quantizeCoordinate } from './quantize';
-import type { GeoPolygon, GeoRing } from './types';
+import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { QUANTIZE_SCALE, quantizedEqual } from './quantize';
+import type { GeoMultiPolygon, GeoPolygon, GeoRing } from './types';
 
 // --- point-in-polygon -------------------------------------------------------
 
@@ -57,9 +57,7 @@ function cross(a: WorldCoordinate, b: WorldCoordinate, c: WorldCoordinate): numb
 function pointOnSegment(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
   if (cross(a, b, p) !== 0) return false;
   // Collinear: p is on the segment iff it is within the bounding box of [a, b].
-  const withinLon = p.lon >= Math.min(a.lon, b.lon) && p.lon <= Math.max(a.lon, b.lon);
-  const withinLat = p.lat >= Math.min(a.lat, b.lat) && p.lat <= Math.max(a.lat, b.lat);
-  return withinLon && withinLat;
+  return onSegmentBox(p, a, b);
 }
 
 /**
@@ -120,6 +118,20 @@ export function pointInPolygon(point: WorldCoordinate, polygon: GeoPolygon): Poi
     if (holeLoc === POINT_LOCATION.Inside) return POINT_LOCATION.Outside;
   }
   return POINT_LOCATION.Inside;
+}
+
+/**
+ * 点を、多角形の集まりの全体に対して分類する。どれか 1 つの多角形の内側なら内側、内側が無くてどれかの縁の上なら縁、
+ * どちらも無ければ外。「内側か」は `=== Inside`、「完全に外か（縁にも乗らない）」は `=== Outside` で聞く。
+ */
+export function locatePointInMultiPolygon(point: WorldCoordinate, mp: GeoMultiPolygon): PointLocation {
+  let sawBoundary = false;
+  for (const polygon of mp) {
+    const location = pointInPolygon(point, polygon);
+    if (location === POINT_LOCATION.Inside) return POINT_LOCATION.Inside;
+    if (location === POINT_LOCATION.Boundary) sawBoundary = true;
+  }
+  return sawBoundary ? POINT_LOCATION.Boundary : POINT_LOCATION.Outside;
 }
 
 /** Convenience boolean: strictly interior (not on boundary). */
@@ -499,9 +511,7 @@ export function ringZeroLengthEdgeCount(ring: GeoRing): number {
     const a = ring[i];
     const b = ring[(i + 1) % n];
     if (a === undefined || b === undefined) continue;
-    const qa = quantizeCoordinate(a);
-    const qb = quantizeCoordinate(b);
-    if (coordinatesEqual(qa, qb)) count += 1;
+    if (quantizedEqual(a, b)) count += 1;
   }
   return count;
 }

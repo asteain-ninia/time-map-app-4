@@ -27,7 +27,7 @@ import {
   type LineFeature,
   type PointFeature,
 } from '../feature';
-import { RING_KIND, type Ring, type Shape } from '../ring';
+import { RING_KIND, withRingVertexIds, type Ring, type Shape } from '../ring';
 import { createCommandResult, type CommandResult } from '../command/result';
 import type { DomainId, FeatureId, RingId, VertexId } from '../ids';
 
@@ -165,7 +165,7 @@ export function addVertexToLeafRing(
     const next = insertBetween(ring.vertexIds, startVertexId, endVertexId, newVertexId, true);
     if (next === undefined) return undefined;
     found = true;
-    rings.push(rewriteRingVertexIds(ring, next));
+    rings.push(withRingVertexIds(ring, next));
   }
   if (!found) return undefined;
   return survives(withLeafShape(feature, { rings }), {
@@ -173,19 +173,6 @@ export function addVertexToLeafRing(
     addedVertexIds: [newVertexId],
     removedRingIds: [],
   });
-}
-
-function rewriteRingVertexIds(ring: Ring, vertexIds: readonly VertexId[]): Ring {
-  switch (ring.kind) {
-    case RING_KIND.Territory:
-      return ring.parentRingId === undefined
-        ? { kind: RING_KIND.Territory, id: ring.id, vertexIds }
-        : { kind: RING_KIND.Territory, id: ring.id, vertexIds, parentRingId: ring.parentRingId };
-    case RING_KIND.Hole:
-      return { kind: RING_KIND.Hole, id: ring.id, vertexIds, parentRingId: ring.parentRingId };
-    default:
-      return ring;
-  }
 }
 
 // --- vertex delete (FR-88 thresholds) ---------------------------------------
@@ -270,7 +257,7 @@ export function deleteLeafVertex(
       droppedBelow3 = true;
       rings.push(ring); // keep for now; U07 reorganization removes it below.
     } else {
-      rings.push(rewriteRingVertexIds(ring, remaining));
+      rings.push(withRingVertexIds(ring, remaining));
     }
   }
 

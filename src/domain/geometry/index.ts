@@ -26,6 +26,7 @@ export {
   POINT_LOCATION,
   type PointLocation,
   pointInPolygon,
+  locatePointInMultiPolygon,
   isPointStrictlyInside,
   SEGMENT_RELATION,
   type SegmentRelation,

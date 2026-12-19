@@ -164,7 +164,7 @@ export function reactWheelRestrictedSyntax() {
  * 「中に無い」と読む（B109。bughunt2 でも結合と刃物で同じ形を直した）。輪どうしは
  * `ringStrictlyContains` を使う。走査は `src/test-support/test-lesson-rules.test.ts`。
  */
-export const POINT_CONTAINMENT_PREDICATES = ['pointInPolygon'];
+export const POINT_CONTAINMENT_PREDICATES = ['pointInPolygon', 'locatePointInMultiPolygon'];
 /** 走査の例外の注記。直前の行に `// 1 点の判定: 理由` と書く。 */
 export const FIRST_VERTEX_PROBE_NOTE = '1 点の判定:';
 
