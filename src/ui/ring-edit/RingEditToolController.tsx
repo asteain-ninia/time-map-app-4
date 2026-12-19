@@ -523,7 +523,7 @@ export function RingEditToolController<S>(
     if (ringIsBoardOpen()) return;
     if (ringAdding && ring.canConfirm) {
       // B402: 持ち替えと同じ確認を使う。道具は降りず、承認してから削除側へ切り替える。
-      store.getState().runAfterDraftSettled(toggleSubMode, true);
+      store.getState().runAfterDraftSettled(toggleSubMode, true, DISCARD_REASON.Action);
       return;
     }
     toggleSubMode();

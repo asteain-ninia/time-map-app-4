@@ -403,7 +403,7 @@ export const DRAFT_DISCARD_STRINGS = {
    */
   message: (
     n: number,
-    reason: 'escape' | 'time' | 'select' | 'tool' | 'lock',
+    reason: 'escape' | 'time' | 'select' | 'tool' | 'action' | 'lock',
   ): string => {
     const head =
       n > 0 ? `描きかけの頂点が ${String(n)} 個あります。` : '打ちかけの入力があります。';
@@ -414,6 +414,8 @@ export const DRAFT_DISCARD_STRINGS = {
         return `${head}一覧で別の地物を選ぶと捨てることになります。捨てますか？`;
       case 'tool':
         return `${head}別の道具に持ち替えると捨てることになります。捨てますか？`;
+      case 'action':
+        return `${head}この操作を行うには、描きかけを捨てる必要があります。捨てますか？`;
       case 'lock':
         return `${head}鍵を「読むだけ」にすると捨てることになります。捨てますか？`;
       case 'escape':
