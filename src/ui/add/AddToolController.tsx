@@ -20,7 +20,7 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -687,24 +687,25 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 単一真実源: the host derives shortcutsSuspended = modalOpen || toolDrawing). The
   // session phase here is that single truth; we only mirror it up (no duplicate state).
   const onDrawingChange = props.onDrawingChange;
-  useEffect(() => {
+  // 待機中（構えているが 1 点も打っていない）は **大域の取り消しを止めない**（D3 / GPT #9）。
+  // 止めると保存直後の Ctrl+Z が「いま保存した追加」に届かない。
+  //
+  // **増分 5 の探索で穴が見つかった**（2026-09-06）。旧版は `phase !== Idle` だけを見て
+  // いたが、**重なり競合の板を閉じたあとの再武装は `Drawing` で 0 点**なので、
+  // 「構えているだけ」なのに鍵盤を取っていた ―― 実データで面を置いて競合が出て、
+  // 板を閉じた直後の Ctrl+Z が効かない、という形で出る。手順のある 5 道具に入れたのと
+  // 同じ規則（**下書きを持っているときだけ**）をここにも通す。
+  const ownsDrawingKeys =
+    add.phase !== ADD_PHASE.Idle &&
+    (add.phase !== ADD_PHASE.Drawing || (add.session?.vertices.length ?? 0) > 0);
+  // 1 点目の描画が見えた直後の Ctrl+Z も、大域に届く前に道具へ渡す。
+  useLayoutEffect(() => {
     if (onDrawingChange === undefined) return;
-    // 待機中（構えているが 1 点も打っていない）は **大域の取り消しを止めない**（D3 / GPT #9）。
-    // 止めると保存直後の Ctrl+Z が「いま保存した追加」に届かない。
-    //
-    // **増分 5 の探索で穴が見つかった**（2026-09-06）。旧版は `phase !== Idle` だけを見て
-    // いたが、**重なり競合の板を閉じたあとの再武装は `Drawing` で 0 点**なので、
-    // 「構えているだけ」なのに鍵盤を取っていた ―― 実データで面を置いて競合が出て、
-    // 板を閉じた直後の Ctrl+Z が効かない、という形で出る。手順のある 5 道具に入れたのと
-    // 同じ規則（**下書きを持っているときだけ**）をここにも通す。
-    const drawing =
-      add.phase !== ADD_PHASE.Idle &&
-      (add.phase !== ADD_PHASE.Drawing || (add.session?.vertices.length ?? 0) > 0);
-    onDrawingChange(drawing);
+    onDrawingChange(ownsDrawingKeys);
     // On unmount, clear the flag so a torn-down controller never leaves the global
     // dispatcher suspended (教訓 5.2 全経路で破棄).
     return () => onDrawingChange(false);
-  }, [add.phase, add.session, onDrawingChange]);
+  }, [ownsDrawingKeys, onDrawingChange]);
 
   // --- Map-input handlers the host wires onto the input layer (教訓 5.14). A click
   // places a vertex (placeAt); pointer move updates the cursor-follow preview.
