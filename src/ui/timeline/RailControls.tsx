@@ -130,6 +130,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     UNTOUCHED,
   );
   const yearRef = useRef<HTMLInputElement | null>(null);
+  const yearFocusOriginRef = useRef<HTMLElement | null>(null);
   /** IME の変換確定の Enter を、ジャンプの Enter と取り違えない（`ui/ime-composition.ts` の 1 本）。 */
   const ime = useImeComposition();
 
@@ -150,9 +151,14 @@ export function RailControls(props: RailControlsProps): JSX.Element {
   };
 
   useEffect(() => {
-    if (focusYearSignal <= 0) return;
-    yearRef.current?.focus();
-    yearRef.current?.select();
+    const year = yearRef.current;
+    if (focusYearSignal <= 0 || year === null) return;
+    const origin = year.ownerDocument.activeElement;
+    if (origin !== year) {
+      yearFocusOriginRef.current = origin instanceof HTMLElement ? origin : null;
+    }
+    year.focus();
+    year.select();
   }, [focusYearSignal]);
 
   const confirmYear = (): void => {
@@ -434,10 +440,24 @@ export function RailControls(props: RailControlsProps): JSX.Element {
           value={draft.yearText}
           onChange={(e) => patch({ yearText: e.target.value })}
           {...ime.handlers}
+          onBlur={() => {
+            ime.reset();
+            yearFocusOriginRef.current = null;
+          }}
           onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            // **IME の変換を確定する Enter は、ジャンプの Enter ではない。**
+            // 変換の確定・取消は、年の確定や欄を抜ける操作とは区別する。
             if (ime.isComposing(e)) return;
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              const year = e.currentTarget;
+              const origin = yearFocusOriginRef.current;
+              // 打った年は確定も破棄もせず、Ctrl+G を押した所へ戻す。
+              if (origin?.isConnected) origin.focus({ preventScroll: true });
+              if (year.ownerDocument.activeElement === year) year.blur();
+              return;
+            }
+            if (e.key !== 'Enter') return;
             e.preventDefault();
             confirmYear();
           }}

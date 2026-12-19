@@ -433,6 +433,36 @@ test.describe('増分 6 — 鍵盤と断り（中身 3・4・7）', () => {
     }
   });
 
+  test('B170: Ctrl+G の年の欄で Esc は元の焦点へ戻し、年を確定しない', async () => {
+    const { app, page } = await launchApp();
+    try {
+      const origin = page.getByTestId('menu-edit');
+      await origin.focus();
+      await expect(origin).toBeFocused();
+      const at = await page.getByTestId('timeline-current').textContent();
+      await page.keyboard.press('Control+g');
+      const field = page.getByLabel('直接ジャンプ 年', { exact: true });
+      await expect(field).toBeFocused();
+      await field.fill('1234');
+      await field.press('Escape');
+      await expect(origin).toBeFocused();
+      await expect(field).toHaveValue('1234');
+      await expect(page.getByTestId('timeline-current')).toHaveText(at!);
+      await page.keyboard.press('Control+g');
+      await expect(field).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('rail-jump')).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      // Tab でいったん抜けたあと、前の Ctrl+G の焦点を引きずらない。
+      await expect(field).toBeFocused();
+      await field.press('Escape');
+      await expect(field).not.toBeFocused();
+      await expect(origin).not.toBeFocused();
+    } finally {
+      await app.close();
+    }
+  });
+
   test('Space で再生／一時停止（焦点のあるボタンの空白は奪わない）', async () => {
     const { app, page } = await launchApp();
     try {

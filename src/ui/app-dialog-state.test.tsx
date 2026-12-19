@@ -274,6 +274,41 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
   });
 });
 
+describe('B170: Ctrl+G で開いた年の欄から Esc で抜ける', () => {
+  it('IME 中は欄に残り、Esc で元へ戻っても入力と現在時刻を変えない', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    const origin = screen.getByTestId('menu-edit');
+    act(() => origin.focus());
+    expect(origin).toHaveFocus();
+    await app.key('g', { ctrlKey: true, code: 'KeyG' });
+    const year = screen.getByLabelText('直接ジャンプ 年', { exact: true });
+    expect(year).toHaveFocus();
+    const before = app.store.getState();
+    const undo = app.text('app-can-undo');
+    const redo = app.text('app-can-redo');
+    act(() => {
+      fireEvent.change(year, { target: { value: '1249' } });
+      fireEvent.compositionStart(year);
+    });
+    await app.key('Escape');
+    expect(year).toHaveFocus();
+    act(() => { fireEvent.compositionEnd(year); });
+    await app.key('Escape');
+    expect(origin).toHaveFocus();
+    expect(year).toHaveValue('1249');
+    expect(app.store.getState().currentTime).toEqual(before.currentTime);
+    expect(app.store.getState().domain).toBe(before.domain);
+    expect(app.store.getState().activeFeature).toBe(before.activeFeature);
+    expect(app.text('app-can-undo')).toBe(undo);
+    expect(app.text('app-can-redo')).toBe(redo);
+    await app.key('g', { ctrlKey: true, code: 'KeyG' });
+    await app.key('Enter');
+    expect(app.store.getState().currentTime.year).toBe(1249);
+    expect(app.store.getState().domain).toBe(before.domain);
+  });
+});
+
 describe('競合解決のダイアログを閉じた後の道具', () => {
   it('右の欄の存続期間の編集で出たダイアログを解決しても、分割の分断線は残り、捨てるかも聞かない', async () => {
     const app = await mount(laterOverlapWorld());
