@@ -136,8 +136,9 @@ export function SurveyToolController<S>(
   // --- Shortcut suspension boundary: mirror the drafting state up. On unmount
   // (or boundary change) the cleanup clears the flag so a torn-down controller
   // never leaves the global dispatcher suspended (教訓 5.2 全経路で破棄).
+  // 始点の受け付けを表示した直後の Ctrl+Z も大域へ漏らさない（B391）。
   const onDrawingChange = props.onDrawingChange;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (onDrawingChange === undefined) return;
     onDrawingChange(drafting);
     return () => onDrawingChange(false);
