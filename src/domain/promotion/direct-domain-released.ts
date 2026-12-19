@@ -25,7 +25,7 @@ import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } f
 import type { FeatureId, VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { intervalsOverlap } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type VertexStore } from '../vertex';
 
@@ -144,8 +144,6 @@ function hangsOnPriority(
       }
     });
   }
-  const overlaps = (p: Span, q: Span): boolean =>
-    (q.end === null || compare(p.start, q.end, calendar) < 0) && (p.end === null || compare(q.start, p.end, calendar) < 0);
   return holders.some((held) => {
     const body = getVertex(held.store, id);
     return (
@@ -153,7 +151,7 @@ function hangsOnPriority(
       priorities.some(
         (p) =>
           p.feature.kind === FEATURE_KIND.Leaf &&
-          overlaps(held, p) &&
+          intervalsOverlap(held.start, held.end, p.start, p.end, calendar) &&
           !referencedVertexIds(p.feature).includes(id) &&
           p.feature.shape.rings.some((ring) => midEdgeIndexOnRing(body.coordinate, ring, p.store) >= 0),
       )

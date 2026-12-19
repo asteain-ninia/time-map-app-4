@@ -56,7 +56,7 @@ import {
 } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { compare, intervalsOverlap, isWithin, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
@@ -226,16 +226,6 @@ function childBoundaryCandidates(
     });
   }
   return sortUniqueTimes(found, calendar);
-}
-
-function sortUniqueTimes(times: readonly TimePoint[], calendar: Calendar): TimePoint[] {
-  const sorted = [...times].sort((a, b) => compare(a, b, calendar));
-  const out: TimePoint[] = [];
-  for (const t of sorted) {
-    const last = out[out.length - 1];
-    if (last === undefined || compare(last, t, calendar) !== 0) out.push(t);
-  }
-  return out;
 }
 
 function includesTime(times: readonly TimePoint[], t: TimePoint, calendar: Calendar): boolean {
@@ -639,8 +629,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
         i > 0 &&
         reusedRecords[i - 1]!.record.attributes.name !== r.record.attributes.name &&
         compare(r.start, namedFrom.from, calendar) > 0 &&
-        compare(r.start, atTime, calendar) <= 0 &&
-        (r.end === null || compare(atTime, r.end, calendar) < 0),
+        isWithin(atTime, r.start, r.end, calendar),
     );
   };
 
@@ -651,9 +640,7 @@ function materializeWithForcedSplits<P extends HistoriesHolder>(
   const within = options.within;
   const overlapsWithin = (start: TimePoint, end: TimePoint | null): boolean =>
     within === undefined ||
-    within.some(
-      (iv) => (end === null || compare(iv.start, end, calendar) < 0) && (iv.end === null || compare(start, iv.end, calendar) < 0),
-    );
+    within.some((iv) => intervalsOverlap(start, end, iv.start, iv.end, calendar));
   const inScope = (entry: AnchorEntry): boolean =>
     (notBefore === undefined || compare(entry.start, notBefore, calendar) >= 0) && overlapsWithin(entry.start, entry.end);
   const project = splitLeafAtChildSetChanges(input, targetId, reusedId, candidates, forced, calendar, inScope);

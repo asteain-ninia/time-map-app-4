@@ -52,7 +52,7 @@ import { asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { compare, intervalsOverlap, isWithin, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
@@ -265,7 +265,7 @@ function descendantsWithin(
     out.add(id);
     const entries = index.get(id)?.series.entries ?? [];
     entries.forEach((entry, i) => {
-      if (!overlaps(entry, effectiveEnd(entries, i, calendar), span, calendar)) return;
+      if (!intervalsOverlap(entry.start, effectiveEnd(entries, i, calendar), span.start, span.end, calendar)) return;
       const self = entry.anchor.snapshot.features.find((f) => f.id === id);
       if (self?.kind === FEATURE_KIND.Aggregate) stack.push(...self.childIds);
     });
@@ -275,9 +275,7 @@ function descendantsWithin(
 
 /** 区間を `times` で割った片（古い順）。 */
 function piecesOf(span: TimeInterval, times: readonly TimePoint[], calendar: Calendar): TimeInterval[] {
-  const sorted = [...times].sort((x, y) => compare(x, y, calendar));
-  const cuts: TimePoint[] = [];
-  for (const t of sorted) if (cuts.length === 0 || compare(cuts[cuts.length - 1]!, t, calendar) !== 0) cuts.push(t);
+  const cuts = sortUniqueTimes(times, calendar);
   const out: TimeInterval[] = [];
   let start = span.start;
   for (const t of cuts) {
@@ -327,7 +325,7 @@ function planSpan(
   const freed: LandPiece[] = [];
   const seen = new Set<FeatureId>();
   for (const loss of losses) {
-    if (!loss.intervals.some((iv) => inside(t, iv, calendar))) continue;
+    if (!loss.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) continue;
     freedUnder(loss.childId, t, before, after, calendar, seen, freed);
   }
   const directDomain: RecordedShape = { shape: dd.feature.shape, store: ddStore };
@@ -413,7 +411,7 @@ function lossStartOf(losses: readonly FrontLoss[], t: TimePoint, calendar: Calen
   return mergeIntervals(
     losses.flatMap((l) => l.intervals),
     calendar,
-  ).find((iv) => inside(t, iv, calendar))?.start;
+  ).find((iv) => isWithin(t, iv.start, iv.end, calendar))?.start;
 }
 
 /** `ids` のうち `except` でないものの、`t` に効いている末端地物の記録。 */
@@ -445,7 +443,7 @@ function leavesCitingWithin(
     if (id === parentId) continue;
     const entries = history.series.entries;
     const cites = entries.some((entry, i) => {
-      if (!overlaps(entry, effectiveEnd(entries, i, calendar), span, calendar)) return false;
+      if (!intervalsOverlap(entry.start, effectiveEnd(entries, i, calendar), span.start, span.end, calendar)) return false;
       const self = entry.anchor.snapshot.features.find((f) => f.id === id);
       return self?.kind === FEATURE_KIND.Leaf && self.shape.rings.some((r) => r.vertexIds.some((v) => vertexIds.has(v)));
     });
@@ -454,17 +452,11 @@ function leavesCitingWithin(
   return out;
 }
 
-/** 歴史の錨（始まりは `entry.start`、効く終わりは `end`）が区間 `span` に重なるか。 */
-function overlaps(entry: AnchorEntry, end: TimePoint | null, span: TimeInterval, calendar: Calendar): boolean {
-  if (span.end !== null && compare(entry.start, span.end, calendar) >= 0) return false;
-  return end === null || compare(end, span.start, calendar) > 0;
-}
-
 /** 地物 `id` の、区間 `span` に重なる末端地物の記録が引く頂点を `out` に足す。 */
 function addCitedIds(index: HistoryIndex, id: FeatureId, span: TimeInterval, calendar: Calendar, out: Set<VertexId>): void {
   const entries = index.get(id)?.series.entries ?? [];
   entries.forEach((entry, i) => {
-    if (!overlaps(entry, effectiveEnd(entries, i, calendar), span, calendar)) return;
+    if (!intervalsOverlap(entry.start, effectiveEnd(entries, i, calendar), span.start, span.end, calendar)) return;
     const self = entry.anchor.snapshot.features.find((f) => f.id === id);
     if (self?.kind === FEATURE_KIND.Leaf) for (const ring of self.shape.rings) for (const v of ring.vertexIds) out.add(v);
   });
@@ -511,10 +503,6 @@ function timesOf(plans: readonly SpanPlan[]): TimePoint[] {
   return plans.flatMap((p) => (p.span.end === null ? [p.span.start] : [p.span.start, p.span.end]));
 }
 
-function inside(t: TimePoint, span: TimeInterval, calendar: Calendar): boolean {
-  return compare(span.start, t, calendar) <= 0 && (span.end === null || compare(t, span.end, calendar) < 0);
-}
-
 /** 系列の錨のうち、`planAt` が記録を返すものの `ownerId` の記録を `rewrite` の結果に替える。 */
 function rewriteEntries<P extends { readonly vertices: readonly Vertex[] }>(
   series: AnchorSeries,
@@ -548,7 +536,7 @@ function applyPlans(
   plans: readonly SpanPlan[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  const planAt = <P extends SpanPlan>(list: readonly P[], t: TimePoint): P | undefined => list.find((p) => inside(t, p.span, calendar));
+  const planAt = <P extends SpanPlan>(list: readonly P[], t: TimePoint): P | undefined => list.find((p) => isWithin(t, p.span.start, p.span.end, calendar));
   const leafPlans = plans.flatMap((p) => (p.kind === 'leaf' ? [p] : []));
 
   const out: FeatureHistory[] = [];
@@ -649,7 +637,7 @@ export function returnLandToParents(
       // 区間の中で上位領域が束ねる下位領域（直轄領も）の記録の境でも割る（直轄領が途中で形を変えた年から別の記録にする）。
       const kids = new Set<FeatureId>();
       parent.series.entries.forEach((entry, i) => {
-        if (!overlaps(entry, effectiveEnd(parent.series.entries, i, calendar), span, calendar)) return;
+        if (!intervalsOverlap(entry.start, effectiveEnd(parent.series.entries, i, calendar), span.start, span.end, calendar)) return;
         const self = entry.anchor.snapshot.features.find((f) => f.id === parentId);
         if (self?.kind === FEATURE_KIND.Aggregate) for (const c of self.childIds) kids.add(c);
       });
@@ -753,7 +741,7 @@ function planCarve(
   const pieces: LandPiece[] = [];
   const seen = new Set<FeatureId>();
   for (const gain of gains) {
-    if (gain.intervals.some((iv) => inside(t, iv, calendar))) landUnder(gain.childId, t, after, calendar, seen, pieces);
+    if (gain.intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar))) landUnder(gain.childId, t, after, calendar, seen, pieces);
   }
   if (pieces.length === 0) return undefined;
   const clip = uniteAcrossSeam(
@@ -879,7 +867,7 @@ export function carveLandFromParents(
       }
       const kids = new Set<FeatureId>();
       parent.series.entries.forEach((entry, i) => {
-        if (!overlaps(entry, effectiveEnd(parent.series.entries, i, calendar), span, calendar)) return;
+        if (!intervalsOverlap(entry.start, effectiveEnd(parent.series.entries, i, calendar), span.start, span.end, calendar)) return;
         const self = entry.anchor.snapshot.features.find((f) => f.id === parentId);
         if (self?.kind === FEATURE_KIND.Aggregate) for (const c of self.childIds) kids.add(c);
       });

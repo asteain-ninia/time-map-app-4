@@ -50,7 +50,7 @@ import { aggregateRecordIntervals, existingChildIntervals, existenceIndexOf, exi
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { compare, intervalsOverlap, isWithin } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 import { absorbRepeatedAnchorsAfterEdit } from './absorb-repeated-anchors';
@@ -104,7 +104,7 @@ export function subtractIntervals(
       const next: TimeInterval[] = [];
       for (const p of pieces) {
         // 重ならなければそのまま。
-        if (!before(cut.start, p.end, calendar) || !before(p.start, cut.end, calendar)) {
+        if (!intervalsOverlap(p.start, p.end, cut.start, cut.end, calendar)) {
           next.push(p);
           continue;
         }
@@ -125,16 +125,12 @@ function overlapsAny(
   intervals: readonly TimeInterval[],
   calendar: Calendar,
 ): boolean {
-  return intervals.some(
-    (iv) => before(iv.start, e, calendar) && before(s, iv.end, calendar),
-  );
+  return intervals.some((iv) => intervalsOverlap(s, e, iv.start, iv.end, calendar));
 }
 
 /** 時刻 t がどれかの区間に入るか。 */
 export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], calendar: Calendar): boolean {
-  return intervals.some(
-    (iv) => compare(iv.start, t, calendar) <= 0 && before(t, iv.end, calendar),
-  );
+  return intervals.some((iv) => isWithin(t, iv.start, iv.end, calendar));
 }
 
 /**

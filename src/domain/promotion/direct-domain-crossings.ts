@@ -41,7 +41,7 @@ import { idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
@@ -122,8 +122,7 @@ function insertionTimes(
       if (crosses) times.push(entry.start);
     }
   }
-  times.sort((a, b) => compare(a, b, calendar));
-  return times.filter((t, i) => i === 0 || compare(times[i - 1]!, t, calendar) !== 0);
+  return sortUniqueTimes(times, calendar);
 }
 
 /** 輪の辺のどれかの途中に、`crossings` のどれかが乗るか。緯度の幅の外の交点は辺を調べない。 */

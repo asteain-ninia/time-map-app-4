@@ -35,7 +35,7 @@ import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare } from '../time/normalized';
+import { compare, isWithin } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
@@ -416,9 +416,9 @@ export function recordedAbsenceCauseAt(
   at: TimePoint,
 ): RecordedAbsenceCause | null {
   const calendar = index.calendar;
-  if (existenceIntervals(index, featureId).some((iv) => contains(iv, at, calendar))) return null;
+  if (existenceIntervals(index, featureId).some((iv) => isWithin(at, iv.start, iv.end, calendar))) return null;
   for (const s of index.spansOf.get(featureId) ?? []) {
-    if (!contains(s.interval, at, calendar)) continue;
+    if (!isWithin(at, s.interval.start, s.interval.end, calendar)) continue;
     if (s.kind === FEATURE_KIND.Aggregate) return 'no-children';
     if (s.directDomainOf !== undefined) return 'parent-not-aggregate';
   }
@@ -445,10 +445,6 @@ export interface ExistenceChange {
   readonly whole: boolean;
 }
 
-function contains(interval: TimeInterval, t: TimePoint, calendar: Calendar): boolean {
-  return compare(interval.start, t, calendar) <= 0 && (interval.end === null || compare(t, interval.end, calendar) < 0);
-}
-
 /**
  * 地物 `ids` の、記録 `before` から `after` への存在の差（変わった地物だけを返す）。押す前の予告と確定の後の
  * 知らせが、この 1 本から数える。
@@ -473,7 +469,7 @@ export function existenceDiff(
       const returnsAt = back?.start ?? null;
       const returnsAsLeaf =
         returnsAt !== null &&
-        (after.spansOf.get(id) ?? []).some((s) => s.kind === FEATURE_KIND.Leaf && contains(s.interval, returnsAt, calendar));
+        (after.spansOf.get(id) ?? []).some((s) => s.kind === FEATURE_KIND.Leaf && isWithin(returnsAt, s.interval.start, s.interval.end, calendar));
       return { interval, returnsAt, returnsAsLeaf };
     });
     out.push({ featureId: id, lost, gained, whole });
