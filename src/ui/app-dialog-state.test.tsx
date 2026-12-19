@@ -758,6 +758,67 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(app.store.getState().domain).toEqual(before);
   });
 
+  describe.each(['timeline', 'menu'] as const)('%s の錨作成後の作図', (entry) => {
+    it.each([
+      ['ring', 'ring-edit', 'ring-edit-vertex-count'],
+      ['knife', 'knife', 'knife-point-count'],
+      ['drill', 'drill', 'drill-vertex-count'],
+    ] as const)('%s の対象と入力を保つ', async (tool, layer, count) => {
+      const app = await mount(quietWorld());
+      await startEditing(app, 1150, 'g');
+      await app.click(`tool-edit.${tool}`);
+      await app.tap(`${layer}-input-layer`, 45, 35);
+      const points = tool === 'knife' ? [[44, 41], [44, 29], [47, 32]] : [[42, 32], [44, 32], [44, 34]];
+      for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon!, lat!);
+      const { domain: before, activeTool } = app.store.getState();
+      expect(Number(app.text(count))).toBeGreaterThanOrEqual(2);
+      if (entry === 'timeline') {
+        act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
+        await app.flush();
+        await chooseAnchor(app);
+      } else {
+        await app.click('menu-edit');
+        const item = screen.getAllByRole('menuitem').find((e) =>
+          e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditCreateAnchorHere]),
+        );
+        expect(item).toBeDefined();
+        act(() => { fireEvent.click(item!); });
+        await app.flush();
+      }
+      expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
+      await app.click(`${layer}-draft-discard-yes`);
+      const live = app.store.getState();
+      expect(live.currentTime.year).toBe(entry === 'timeline' ? 1249 : 1150);
+      expect(live.activeTool).toBe(activeTool);
+      expect(live.activeFeature).toBe(fid('g'));
+      expect(anchorStartsAt(live.domain, fid('g'), live.currentTime, CAL)).toBe(true);
+      expect(app.text('option-bar-target')).toContain('ジー');
+      expect(app.text(count)).toBe('0');
+      const [lon, lat] = tool === 'knife' ? [44, 41] : [42, 32];
+      await app.tap(`${layer}-input-layer`, lon!, lat!);
+      expect(app.text(count)).toBe('1');
+      act(() => { app.store.getState().setMode(EDIT_MODE.View); });
+      await app.flush();
+      expect(app.has(`${layer}-input-layer`)).toBe(false);
+      await app.click('menu-edit');
+      const undo = screen.getAllByRole('menuitem').find((e) =>
+        e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+      );
+      expect(undo).toBeDefined();
+      // 読むだけでは編集できないので、開錠してから一度で取り消す。
+      await app.key('Escape');
+      act(() => { app.store.getState().setMode(EDIT_MODE.Edit); });
+      await app.flush();
+      await app.click('menu-edit');
+      const unlockedUndo = screen.getAllByRole('menuitem').find((e) =>
+        e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+      );
+      act(() => { fireEvent.click(unlockedUndo!); });
+      await app.flush();
+      expect(app.store.getState().domain).toEqual(before);
+    });
+  });
+
   it('一覧で別の地物を選ぶと、右の欄を聞いてから道具を聞く', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');

@@ -10,5 +10,5 @@ export function useDraftGate<S>(store: StoreApi<SessionStore<S>>, gate: DraftGat
   // 関門はマウントのあいだ 1 回だけ張る。読む値はレンダーごとに ref で最新へ。
   const latest = useRef(gate);
   latest.current = gate;
-  useEffect(() => store.getState().addDraftGate((proceed) => latest.current(proceed)), [store]);
+  useEffect(() => store.getState().addDraftGate((proceed, retainTool) => latest.current(proceed, retainTool)), [store]);
 }

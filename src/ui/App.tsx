@@ -4334,7 +4334,7 @@ export function App(): JSX.Element {
           if (stillValid()) create();
         })) return;
         create();
-      });
+      }, activeFeature === featureId);
     },
     [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],
   );

@@ -69,6 +69,7 @@ interface SelectionMoveIntent {
 /** 「捨てる」と答えられて初めて、別の地物を選んで道具を替える（右クリックから。B386）。 */
 interface SwitchOnFeatureIntent {
   readonly switchTool: () => void;
+  readonly retainTool: boolean;
 }
 
 type GuardIntent = ToolSwitchIntent | TimeMoveIntent | SelectionMoveIntent | SwitchOnFeatureIntent;
@@ -295,9 +296,9 @@ export function useDraftSwitchGuard<S>(
     },
   });
 
-  useDraftGate(store, (proceed) => {
+  useDraftGate(store, (proceed, retainTool) => {
     if (!armed || !hasCommittableDraft) return false;
-    intentRef.current = { switchTool: proceed };
+    intentRef.current = { switchTool: proceed, retainTool };
     setPending(DISCARD_REASON.Tool);
     return true;
   });
@@ -345,7 +346,11 @@ export function useDraftSwitchGuard<S>(
       }
       return;
     }
-    if (intent === null) {
+    if (intent !== null && 'switchTool' in intent && intent.retainTool) {
+      // 同じ地物に錨を作るときは、年を動かすときと同じく道具と対象を保つ。
+      discardForTimeMoveRef.current();
+      heldChangeRef.current?.(false);
+    } else if (intent === null) {
       // 利用者自身の Escape ―― 1 段ぶん（点列だけ）を捨てる。対象も道具も保つ。
       discardPointsRef.current();
     } else {
