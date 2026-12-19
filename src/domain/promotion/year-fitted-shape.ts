@@ -18,7 +18,7 @@ import { createShape, type Ring, type Shape } from '../ring';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 
-import { midEdgeIndexOnRing } from './mid-edge-contact';
+import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /** 末端地物の記録 1 つの形と、その頂点の表。 */
 export interface RecordedShape {
@@ -222,9 +222,6 @@ function insertMidEdge(ids: VertexId[], bodies: Map<VertexId, Vertex>, candidate
   ids.splice(0, ids.length, ...out);
   return true;
 }
-
-/** 緯度のふるいの余裕（`liesMidEdge` の幅より十分に広い）。 */
-const LAT_MARGIN_DEG = 1e-6;
 
 /** 辺 a→b に沿った位置（経度は a の周へ寄せる）。 */
 function alongEdge(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): number {

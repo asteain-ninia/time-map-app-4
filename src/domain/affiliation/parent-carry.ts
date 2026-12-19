@@ -54,8 +54,8 @@
 //
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, resolveAt, type AnchorEntry } from '../anchor-series';
+import { createAnchorSnapshot } from '../anchor';
+import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
 import {
   aggregateRecordIntervals,
@@ -79,6 +79,7 @@ import {
   type TimeInterval,
 } from './interval-edit';
 import { PARENT_DECISION, type ParentDecision } from './decision';
+import { gainingParentId } from './preview';
 
 /**
  * 行き先の種類（分岐識別子は定数を経由する、教訓 5.19）。既にある上位領域なら、後の年にそれが移す地物の
@@ -124,11 +125,8 @@ export function carryDestinationOfDecision(decision: ParentDecision): CarryDesti
   if (decision.kind === PARENT_DECISION.Existing) {
     return { kind: CARRY_DESTINATION.Existing, parentId: decision.parentId };
   }
-  let above = decision.above;
-  while (above.kind === PARENT_DECISION.Create) above = above.above;
-  return above.kind === PARENT_DECISION.Existing
-    ? { kind: CARRY_DESTINATION.Created, underId: above.parentId }
-    : { kind: CARRY_DESTINATION.Created };
+  const underId = gainingParentId(decision.above);
+  return underId === undefined ? { kind: CARRY_DESTINATION.Created } : { kind: CARRY_DESTINATION.Created, underId };
 }
 
 /** 移す地物 1 件の引き継ぎの計画。 */
@@ -372,11 +370,7 @@ export function applyParentCarry(
       });
       if (features.every((f, k) => f === entry.anchor.snapshot.features[k])) return entry;
       changed = true;
-      return {
-        anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, entry.anchor.snapshot.vertices)),
-        start: entry.start,
-        end: entry.end,
-      };
+      return withEntrySnapshot(entry, createAnchorSnapshot(features, entry.anchor.snapshot.vertices));
     });
     if (!changed) continue;
     const updated: FeatureHistory = { featureId: plan.targetId, series: { entries } };

@@ -23,12 +23,11 @@ import {
   createAnchorEntry,
   effectiveEnd,
   normalizeSeries,
-  resolveAt,
   withUniqueAnchorId,
   type AnchorEntry,
 } from '../anchor-series';
-import { deriveAnchorId } from '../anchor-id';
-import { cutSeries, type TimeInterval } from '../affiliation/interval-edit';
+import { timePointKey } from '../anchor-id';
+import { cutSeries, splitSeriesAtTimes, type TimeInterval } from '../affiliation/interval-edit';
 import { withName } from '../attributes';
 import { carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import {
@@ -154,26 +153,16 @@ export function effectiveStateAt(
 
 /**
  * `history` の系列を、錨の効いている区間の途中に来る `times` で割る（割った後ろの片は前の片の写しで、
- * 前の片の終わりを引き継ぐ）。`shouldSplit` が偽を返す錨は割らない。帳簿の割り方で、どの年の姿も変えない。
+ * 前の片の終わりを引き継ぐ。{@link splitSeriesAtTimes}）。`shouldSplit` が偽を返す錨は割らない。帳簿の割り方で、
+ * どの年の姿も変えない。
  */
 export function splitHistoryAt(
   history: FeatureHistory,
   times: readonly TimePoint[],
   calendar: Calendar,
-  shouldSplit: (entry: AnchorEntry) => boolean = () => true,
+  shouldSplit?: (entry: AnchorEntry) => boolean,
 ): FeatureHistory {
-  let series = history.series;
-  for (const t of times) {
-    const r = resolveAt(series, t, calendar);
-    if (r.kind !== 'present') continue;
-    if (compare(r.entry.start, t, calendar) === 0) continue;
-    if (!shouldSplit(r.entry)) continue;
-    const copy = withUniqueAnchorId(
-      series.entries,
-      createAnchor(deriveAnchorId(history.featureId, t), r.entry.anchor.snapshot),
-    );
-    series = normalizeSeries([...series.entries, createAnchorEntry(copy, t, r.entry.end)], calendar);
-  }
+  const series = splitSeriesAtTimes(history.series, history.featureId, times, calendar, shouldSplit);
   return series === history.series ? history : { featureId: history.featureId, series };
 }
 
@@ -327,17 +316,6 @@ function splitLeafAtChildSetChanges<P extends HistoriesHolder>(
 /** 修復が作った直轄領の錨の id（直轄領の id と始まりの年で一意）。 */
 function directDomainAnchorId(ddId: FeatureId, start: TimePoint): string {
   return `repair-dd:${idToString(ddId)}@${timePointKey(start)}`;
-}
-
-function timePointKey(tp: TimePoint): string {
-  switch (tp.granularity) {
-    case 'year':
-      return String(tp.year);
-    case 'yearMonth':
-      return `${tp.year}-${tp.month}`;
-    case 'yearMonthDay':
-      return `${tp.year}-${tp.month}-${tp.day}`;
-  }
 }
 
 /** 1 つの錨の書き換え: その錨の末端を集約地物にする。 */

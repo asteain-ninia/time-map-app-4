@@ -46,7 +46,7 @@ import type { TimePoint } from '../time/time-point';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
-import { midEdgeIndexOnRing } from './mid-edge-contact';
+import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**
  * 2 人目の削りで直轄領が引かなくなった頂点（体は削る前の直轄領の錨から）と、それを入れる先の新しい面。
@@ -56,9 +56,6 @@ export interface ReleasedVertices {
   readonly vertices: readonly Vertex[];
   readonly into: FeatureId;
 }
-
-/** 緯度の幅で輪を飛ばすときの余裕（辺の途中の判定の許容より十分に大きい）。 */
-const LAT_MARGIN_DEG = 1e-6;
 
 /**
  * 直轄領 `directDomainId` の組み立てで新しく採番した頂点 `minted` のうち、ほかの面情報の辺の途中に乗るものを、

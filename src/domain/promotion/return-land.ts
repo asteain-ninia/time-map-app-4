@@ -61,7 +61,7 @@ import {
   cutOwnedSeries,
   syncAggregateChildIds,
   mergeIntervals,
-  splitSeriesAt,
+  splitSeriesAtTimes,
   subtractIntervals,
   type TimeInterval,
 } from '../affiliation/interval-edit';
@@ -493,11 +493,6 @@ function mintedVertices(mint: (prefix: string) => string): MintedVertices {
   };
 }
 
-/** 系列を `times` の全部で割る（`t` をまたぐ錨の id は前の片に残る。`splitSeriesAt`）。 */
-function splitAll(series: AnchorSeries, ownerId: FeatureId, times: readonly TimePoint[], calendar: Calendar): AnchorSeries {
-  return times.reduce((out, t) => splitSeriesAt(out, ownerId, t, calendar), series);
-}
-
 /** 片の境の年。 */
 function timesOf(plans: readonly SpanPlan[]): TimePoint[] {
   return plans.flatMap((p) => (p.span.end === null ? [p.span.start] : [p.span.start, p.span.end]));
@@ -550,7 +545,7 @@ function applyPlans(
     if (h.featureId === parentId) {
       if (leafPlans.length > 0) {
         series = rewriteEntries(
-          splitAll(series, parentId, timesOf(leafPlans), calendar),
+          splitSeriesAtTimes(series, parentId, timesOf(leafPlans), calendar),
           parentId,
           calendar,
           (t) => planAt(leafPlans, t),
@@ -564,7 +559,7 @@ function applyPlans(
       const widens = ddPlans.flatMap((p) => (p.kind === 'widen' ? [p] : []));
       if (widens.length > 0) {
         series = rewriteEntries(
-          splitAll(series, h.featureId, timesOf(widens), calendar),
+          splitSeriesAtTimes(series, h.featureId, timesOf(widens), calendar),
           h.featureId,
           calendar,
           (t) => planAt(widens, t),
