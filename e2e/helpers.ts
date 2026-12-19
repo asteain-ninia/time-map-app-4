@@ -1744,3 +1744,31 @@ export function controlProblems(controls: readonly ControlMetrics[]): string[] {
   }
   return [...new Set(out)];
 }
+
+
+/** B35: 取りやめで消さず、改めて承認した切り替えだけ通す。 */
+export async function confirmDraftProjectSwitch(
+  page: Page,
+  request: () => Promise<unknown>,
+  countId: string,
+  points: number,
+): Promise<unknown> {
+  const dialog = page.getByTestId('unsaved-dialog');
+  const count = page.getByTestId(countId);
+  const cancelled = request();
+  await expect(dialog).toBeVisible();
+  await expect(count).toHaveText(String(points));
+  await page.getByTestId('unsaved-cancel').click();
+  const outcome = await cancelled;
+  if (typeof outcome === 'string') expect(outcome).toBe('not-loaded');
+  await expect(dialog).toBeHidden();
+  await expect(count).toHaveText(String(points));
+
+  const approved = request();
+  await expect(dialog).toBeVisible();
+  await expect(count).toHaveText(String(points));
+  await page.getByTestId('unsaved-discard').click();
+  const loaded = await approved;
+  await expect(dialog).toBeHidden();
+  return loaded;
+}

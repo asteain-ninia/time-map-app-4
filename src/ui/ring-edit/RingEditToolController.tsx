@@ -308,6 +308,7 @@ export function RingEditToolController<S>(
     toolId: TOOL_ID.EditRing,
     // 輪郭は **3 点で確定できる**（`useRingEditTool` の `canConfirm` と同じ一線）。
     hasCommittableDraft: ring.canConfirm,
+    drawingIdentity: ring.draft?.vertices,
     vertexCount: ringVertexCount,
     onArm: () => {
       ring.start();

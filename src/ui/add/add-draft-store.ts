@@ -84,6 +84,13 @@ export class AddDraftStore {
   private prompt: AddDraftPrompt | null = null;
   private readonly listeners = new Set<AddDraftListener>();
 
+  private fieldsIdentity = {};
+  readonly fieldsChanged = (): void => { this.fieldsIdentity = {}; };
+
+  readReplacementFields(): object | null {
+    return this.prompt === null ? null : this.fieldsIdentity;
+  }
+
   get(): AddDraftPrompt | null {
     return this.prompt;
   }

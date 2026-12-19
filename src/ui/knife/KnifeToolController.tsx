@@ -491,6 +491,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     toolId: TOOL_ID.EditKnife,
     // 分断線は **2 点で確定できる**（1 本の線分になる）。それ未満は聞かずに捨てる。
     hasCommittableDraft: cutPoints >= 2,
+    drawingIdentity: knife.state.phase === KNIFE_PHASE.DrawingCut ? knife.state.line.points : knife.state,
     // 継承先を選ぶ・素性を入れる局面の切った形も打った年のもの。年を動かすときは聞く
     // （`asksOnTimeMove` の注記）。
     asksOnTimeMove:

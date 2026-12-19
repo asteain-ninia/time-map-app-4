@@ -319,6 +319,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     toolId: TOOL_ID.EditDrill,
     // 面をくり抜く形は **3 点で確定できる**（`useDrillTool` の `canConfirm` と同じ一線）。
     hasCommittableDraft: drillDraftPoints >= 3,
+    drawingIdentity: drill.region,
     // 素性を入れている局面の形も打った年のもの。年を動かすときは聞く（`asksOnTimeMove` の注記）。
     asksOnTimeMove: drillDraftPoints >= 3 || drill.flow === DRILL_FLOW.EnteringProperties,
     vertexCount: drillDraftPoints,

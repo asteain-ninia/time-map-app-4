@@ -15,7 +15,7 @@
 // 保存ボタンは `data-testid="add-save"` のまま **素性欄の保存ボタン**になる（T-1 の
 // 付け替え 2 件のうちの 1 件。役割「追加した地物の値を確定する」は変わらない）。
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import {
   createBasicAttributes,
@@ -79,6 +79,7 @@ export interface AddPropertyFormProps {
   readonly busyLabel?: string | null;
   /** 打ちかけの有無が変わったら呼ぶ（`AddDraftPrompt.onDirtyChange`）。 */
   readonly onDirtyChange?: (dirty: boolean) => void;
+  readonly onFieldsChange?: () => void;
   /**
    * 設定の「新規面の自動配色を既定で有効にする」を、保存の瞬間に読む口（4 回目の 1-5）。省略時は
    * 「有効」（従来）。値を持たず口にするのは、板が開いている間に設定が変わっても保存の時点の値を
@@ -121,6 +122,11 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     lastDefaultRef.current = defaultParentId;
     setParentValue(defaultParentId ?? '');
   }
+
+  const onFieldsChange = props.onFieldsChange;
+  useLayoutEffect(() => {
+    onFieldsChange?.();
+  }, [name, kindLabel, parentValue, onFieldsChange]);
 
   const submit = (): void => {
     // 走っている間の Enter でもう 1 度送らない（器の側にも関門はある＝二重の守り）。
@@ -269,6 +275,7 @@ export function AddDraftForm(props: {
   return (
     <AddPropertyForm
       {...addPromptToFormProps(prompt)}
+      onFieldsChange={props.store.fieldsChanged}
       {...(props.autoColorDefault !== undefined ? { autoColorDefault: props.autoColorDefault } : {})}
     />
   );

@@ -45,6 +45,7 @@ import type { SessionStore } from '../state/store';
 
 import { DISCARD_REASON, type DiscardReason } from './DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from './strings';
+import { useProjectDrawing } from './project-drawing';
 import { useDraftGate } from './useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from './useDraftTimeGate';
 
@@ -80,6 +81,7 @@ export interface DraftSwitchGuardOptions<S> {
   readonly toolId: ToolId;
   /** **確定できる点数**まで来ている下書きを持っているか（聞く価値のある下書き）。 */
   readonly hasCommittableDraft: boolean;
+  readonly drawingIdentity?: object | null | undefined;
   /**
    * 年を動かす前に聞く下書きか。省略すると {@link hasCommittableDraft} と同じ。道具の持ち替えと
    * 違い、**素性を入れている局面でも聞く**ので分けてある ―― 切った形・くり抜く形は打った年の
@@ -149,6 +151,8 @@ export function useDraftSwitchGuard<S>(
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
   const armed = mode === EDIT_MODE.Edit && activeTool === toolId;
+
+  useProjectDrawing(store, () => armed && asksOnTimeMove ? options.drawingIdentity ?? null : null);
 
   const [pending, setPending] = useState<DiscardReason | null>(null);
   // 見張りの中から「いま板が出ているか」を読む（effect の閉包は 1 コミット古いことがある）。

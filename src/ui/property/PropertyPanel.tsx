@@ -50,7 +50,7 @@
 
 import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../../domain/context-menu/item-messages';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -586,16 +586,14 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // **黙って上書きされる**（対象が変わっていないので N-04 の確認も出ない）。
   // 打ちかけを持っているのはこの欄なので、持っている事実だけを渡し、書き込みを
   // 断るかどうかは呼び出し側に決めてもらう（K-5 の趣旨: 一時状態を黙って失わせない）。
-  useEffect(() => {
-    if (draftStatus === undefined) return;
-    draftStatus.set(dirty ? targetFeatureId : null);
-  }, [draftStatus, dirty, targetFeatureId]);
-  useEffect(() => {
-    if (draftStatus === undefined) return;
-    return () => {
-      draftStatus.set(null);
-    };
-  }, [draftStatus]);
+  const replacementDraft = useMemo(
+    () => ({ draft, seed, autoColorWentManual }),
+    [draft, seed, autoColorWentManual],
+  );
+  useLayoutEffect(() => {
+    draftStatus?.set(dirty ? targetFeatureId : null, replacementDraft);
+  }, [draftStatus, dirty, targetFeatureId, replacementDraft]);
+  useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
 
   // 鍵を「読むだけ」にしたら下書きは **黙って捨てる**（K-5 / GPT#2）。編集経路そのものが
   // 閉じるので、開け直したときに古い打ちかけが復活してはいけない。確認を出さないのは、

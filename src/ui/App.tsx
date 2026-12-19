@@ -5567,6 +5567,8 @@ export function App(): JSX.Element {
             )}
             <FileOpsController
               store={store}
+              propertyDraftStatus={propertyDraftStatus}
+              addDraftStore={addDraftStore}
               onLoadActivity={onLoadActivity}
               registry={registry}
               calendar={calendar}

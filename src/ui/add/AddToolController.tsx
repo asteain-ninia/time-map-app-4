@@ -59,6 +59,7 @@ import {
   type DiscardReason,
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { useProjectDrawing } from '../shell/project-drawing';
 import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
 
@@ -480,6 +481,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     ((add.session?.vertices.length ?? 0) > 0 || add.phase === ADD_PHASE.PropertyForm);
   /** 道具を持ち替える前に聞く描きかけか（点を打っている最中だけ。上の見張りの注記）。 */
   const asksOnToolSwitch = add.phase === ADD_PHASE.Drawing && hasDraftNow && canCompleteNow;
+  useProjectDrawing(store, () => {
+    if (add.phase !== ADD_PHASE.PropertyForm) return asksOnToolSwitch ? add.session?.vertices ?? null : null;
+    return add.draft ?? add.session?.vertices ?? null;
+  });
 
   // 捨てる前の確認（D1。増分 2 の N-04（素性欄の下書き）と同じ器の形）。
   //
