@@ -123,6 +123,7 @@ import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract
 import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/types';
 import {
   FEATURE_KIND,
+  isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexIds,
   withAggregateChildIds,
@@ -139,6 +140,7 @@ import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
 import { coordinatesEqual } from '../domain/coordinate';
+import { existingSliceAt } from '../domain/hierarchy/existence';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import { featuresEqual, projectsEqual } from '../domain/persistence/serialize';
@@ -2573,9 +2575,15 @@ function citingFeature(snapshot: AnchorSnapshotOf, id: VertexId): Feature | unde
 }
 
 /** `at` に効いている `histories` の錨のどれか 2 つが、`id` の頂点を別の座標で持っているか。 */
-function divergesAt(histories: readonly FeatureHistory[], at: TimePoint, id: VertexId): boolean {
+function divergesAt(
+  histories: readonly FeatureHistory[],
+  at: TimePoint,
+  id: VertexId,
+  existingOwners?: ReadonlySet<FeatureId>,
+): boolean {
   let first: Vertex | undefined;
   for (const history of histories) {
+    if (existingOwners !== undefined && !existingOwners.has(history.featureId)) continue;
     const r = resolveAt(history.series, at, calendar);
     if (r.kind !== 'present') continue;
     const body = getVertex(r.entry.anchor.snapshot.vertices, id);
@@ -2660,9 +2668,22 @@ function vertexDivergencesIntroduced(
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
   const relevant = historiesSharingVertices(committed, result);
   if (relevant.result.length === 0) return [];
+  // 直轄領の錨が変わらなくても、上位領域が集約地物になる年から頂点が断面に出る（B410）。
+  const domainParents = new Set<FeatureId>();
+  const scopedHistories = [...relevant.result, ...relevant.committed];
+  for (const h of scopedHistories) for (const e of h.series.entries) {
+    for (const feature of e.anchor.snapshot.features) {
+      if (isDirectDomainLeaf(feature) && feature.parentId !== undefined) domainParents.add(feature.parentId);
+    }
+  }
+  const extraBoundaries = domainParents.size === 0 ? [] : [...result.histories, ...committed.histories].filter(
+    (h) => h.series.entries.some((e) => e.anchor.snapshot.features.some(
+      (f) => f.kind === FEATURE_KIND.Aggregate && domainParents.has(f.id),
+    )),
+  );
   const times = [
     from,
-    ...distinctAnchorTimes([...relevant.result, ...relevant.committed], calendar).filter(
+    ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar).filter(
       (t) => compareTime(t, from, calendar) > 0,
     ),
   ];
@@ -2682,23 +2703,37 @@ function vertexDivergencesIntroduced(
     return ids;
   };
   for (const at of times) {
-    const present: AnchorSnapshotOf[] = [];
-    const changed: AnchorSnapshotOf[] = [];
+    type OwnedSnapshot = { readonly ownerId: FeatureId; readonly snapshot: AnchorSnapshotOf };
+    const present: OwnedSnapshot[] = [];
+    const changed: OwnedSnapshot[] = [];
+    const existingOwnersOf = (root: DomainRoot): ReadonlySet<FeatureId> =>
+      new Set(existingSliceAt(root.histories, at, calendar).entries.map((entry) => entry.ownerId));
+    let existingResultOwners: ReadonlySet<FeatureId> | undefined;
+    let existingCommittedOwners: ReadonlySet<FeatureId> | undefined;
     for (const history of relevant.result) {
       const now = resolveAt(history.series, at, calendar);
       if (now.kind !== 'present') continue;
       const prior = priorById.get(history.featureId);
       const before = prior === undefined ? undefined : resolveAt(prior.series, at, calendar);
-      present.push(now.entry.anchor.snapshot);
-      if (before?.kind !== 'present' || before.entry.anchor !== now.entry.anchor) {
-        changed.push(now.entry.anchor.snapshot);
-      }
+      const current = { ownerId: history.featureId, snapshot: now.entry.anchor.snapshot };
+      present.push(current);
+      if (before?.kind !== 'present' || before.entry.anchor !== now.entry.anchor) changed.push(current);
     }
-    for (const mine of changed) {
-      for (const other of present) {
+    for (const current of changed) {
+      for (const peer of present) {
+        const mine = current.snapshot;
+        const other = peer.snapshot;
         if (other === mine) continue;
-        for (const id of differingIds(mine, other)) {
-          if (divergesAt(relevant.committed, at, id)) continue;
+        const ids = differingIds(mine, other);
+        if (ids.length === 0) continue;
+        // 普通の編集や記録上の食い違いが無い年には、全体の存在断面を作らない。
+        if (domainParents.size > 0) {
+          existingResultOwners ??= existingOwnersOf(result);
+          if (!existingResultOwners.has(current.ownerId) || !existingResultOwners.has(peer.ownerId)) continue;
+          existingCommittedOwners ??= existingOwnersOf(committed);
+        }
+        for (const id of ids) {
+          if (divergesAt(relevant.committed, at, id, existingCommittedOwners)) continue;
           const part = citingFeature(mine, id);
           const subject = featureByIdAt(result, at, subjectId);
           const subjectName = subject?.attributes.name ?? part?.attributes.name ?? '';
