@@ -841,6 +841,9 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(live.currentTime.year).toBe(1249);
     expect(live.activeFeature).toBe(fid('g'));
     expect(anchorStartsAt(live.domain, fid('g'), live.currentTime, CAL)).toBe(true);
+    expect(screen.getByTestId('statusbar-result').querySelector('.statusbar__result-text')?.textContent).toMatch(
+      /^1249年へ移動しました。[^。]+。描きかけの頂点 3 個を捨てました。$/,
+    );
     await app.click('menu-edit');
     const undo = screen.getAllByRole('menuitem').find((e) =>
       e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
