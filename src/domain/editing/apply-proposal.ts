@@ -1913,22 +1913,39 @@ export function applyMergeProposal(
   if (gainingId !== undefined) {
     const atAnchor = featureRecordAt(root.histories, gainingId, anchorTime, calendar);
     const promoted = atAnchor?.kind === FEATURE_KIND.Leaf;
-    histories = materializeDestinationDirectDomain(
-      root,
-      histories,
-      gainingId,
-      new Set<FeatureId>(snapshot.targetIds),
-      anchorTime,
-      calendar,
-      {
-        promoted,
-        avoidIds: collectRawIds(root),
-        operation: MSG_MERGE_COMMAND_LABEL,
-        ...(promoted && snapshot.directDomainNameOverride !== undefined
-          ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
-          : {}),
-      },
-    );
+    try {
+      histories = materializeDestinationDirectDomain(
+        root,
+        histories,
+        gainingId,
+        new Set<FeatureId>(snapshot.targetIds),
+        anchorTime,
+        calendar,
+        {
+          promoted,
+          avoidIds: collectRawIds(root),
+          operation: MSG_MERGE_COMMAND_LABEL,
+          ...(promoted && snapshot.directDomainNameOverride !== undefined
+            ? { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }
+            : {}),
+        },
+      );
+    } catch (error) {
+      // B301: 失敗した時点で同じ置き場が結果地物の下にも入っていれば、形の検算だけでなく所属の輪が確実にある。
+      // 別の時点の輪や、辺の途中に頂点があるなど原因の分かる形の断りは、もとの案内を保つ。
+      if (
+        error instanceof AffiliationDirectDomainError &&
+        error.featureId === gainingId && error.stage === 'area-mismatch' && error.midEdge === undefined &&
+        compareTime(error.at, anchorTime, calendar) >= 0 &&
+        firstTimeUnder(histories, gainingId, topCreatedId, error.at, null, calendar, []) !== null
+      ) {
+        const parent = afterById.get(gainingId);
+        throw new MergeParentCycleError(
+          gainingId, parent === undefined ? idToString(gainingId) : featureDisplayName(parent), error.at,
+        );
+      }
+      throw error;
+    }
   }
 
   // 8. **置き場の上位領域が、確定の年かその後の年に結果地物の下へ入るなら確定しない**（B217。所有者の答え:

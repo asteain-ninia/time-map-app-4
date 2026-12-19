@@ -28,9 +28,9 @@ import {
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MSG_AFFILIATION_CYCLE } from '../../domain/affiliation/messages';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { formatTimePoint } from '../timeline/time-display';
@@ -234,5 +234,54 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     const r = featuresAt(result.state, 3400).find((f) => String(f.parentId) === 'D' && String(f.id).startsWith('R'));
     expect(r).toBeDefined();
     expect(chainAt(result.state, String(r!.id), 3400)).toEqual([String(r!.id), 'D', 'H']);
+  });
+});
+
+describe('B301: 末端地物を行き先にする結合', () => {
+  const exact = timePointYearMonthDay(3400, 6, 17);
+  function terminalWorld(parent: 'Y' | 'H', earlierFailure = false): DomainProject {
+    const normal = world(3400, parent);
+    const dBefore = leafTile('D', 30, 0, 10, 10);
+    const dAfter = leafTile('D', 30, 0, 10, 10, parent);
+    const histories = normal.histories.flatMap((h) => h.featureId === fid('D1') ? [] : h.featureId === fid('D')
+      ? [own('D', [
+        [0, dBefore.feature, dBefore.vertices],
+        // 以前の形で止まった場合を検査する、頂点を失った防御用の入力。
+        ...(earlierFailure ? [[3300, dBefore.feature, dBefore.vertices.slice(0, 3)] as const] : []),
+        [3400, dAfter.feature, dAfter.vertices],
+      ])] : [h]);
+    return project(histories.map((h) => ({ ...h, series: { entries: h.series.entries.map((e) => ({
+      ...e,
+      start: e.start.year === 3400 ? exact : e.start,
+      end: e.end?.year === 3400 ? exact : e.end,
+    })) } })));
+  }
+
+  it('置き場が結果地物の下に入る日を言い、記録を変えない', () => {
+    const root = terminalWorld('Y');
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    expect(allowedMergeParentCandidates(featuresAt(root, 3200), [fid('A'), fid('G')]).map((c) => c.featureId)).toContain(fid('D'));
+    const before = serialize(root);
+    const result = mergeAG(root, 3200, parentExisting(fid('D')));
+    expect(result).toMatchObject({
+      status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation,
+      message: msgMergeParentCycle(formatTimePoint(exact), 'leaf-D'),
+    });
+    expect(serialize(root)).toEqual(before);
+  });
+
+  it('同じ末端地物でも後の所属が結果地物の下でなければ確定できる', () => {
+    const root = terminalWorld('H');
+    expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
+    expect(mergeAG(root, 3200, parentExisting(fid('D'))).status).toBe(PROCESS_STATUS.Committed);
+  });
+
+  it('別の日の形の問題は、その後に輪になる場合も形の断りを保つ', () => {
+    const geometry = mergeAG(terminalWorld('H', true), 3200, parentExisting(fid('D')));
+    const laterCycle = mergeAG(terminalWorld('Y', true), 3200, parentExisting(fid('D')));
+    expect(geometry).toMatchObject({ status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation });
+    if (geometry.status !== PROCESS_STATUS.Rejected) return;
+    expect(geometry.message).toContain('3300年の「leaf-D」の形');
+    expect(laterCycle).toEqual(geometry);
   });
 });
