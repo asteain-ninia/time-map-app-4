@@ -32,6 +32,8 @@ export const DISCARD_REASON = {
   Select: 'select',
   /** 別の道具へ持ち替えようとした。 */
   Tool: 'tool',
+  /** 道具の持ち替えとは限らない操作を行おうとした。 */
+  Action: 'action',
   /** 鍵を「読むだけ」にしようとした。 */
   Lock: 'lock',
 } as const;

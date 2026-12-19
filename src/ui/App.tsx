@@ -4358,7 +4358,7 @@ export function App(): JSX.Element {
           if (stillValid()) create(closeDrawingTool, discardedDraft);
         })) return;
         create(closeDrawingTool, discardedDraft);
-      }, true);
+      }, true, 'action');
       waitedForTool = true;
     },
     [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar],

@@ -1871,6 +1871,9 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       await app.flush();
       await chooseAnchor(app);
       expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
+      expect(app.text(`${layer}-draft-discard-confirm`)).toContain(
+        DRAFT_DISCARD_STRINGS.message(points.length, 'action'),
+      );
     };
     await request();
     await app.click(`${layer}-draft-discard-no`);
@@ -1966,6 +1969,11 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
         await app.flush();
       }
       expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
+      if (entry === 'menu') {
+        expect.soft(app.text(`${layer}-draft-discard-confirm`)).toContain(
+          'この操作を行うには、描きかけを捨てる必要があります。捨てますか？',
+        );
+      }
       await app.click(`${layer}-draft-discard-yes`);
       const live = app.store.getState();
       expect(live.currentTime.year).toBe(entry === 'timeline' ? 1249 : 1150);
@@ -2961,5 +2969,37 @@ describe('B322: 競合解決後の存続期間の編集', () => {
     await app.key('o', { ctrlKey: true, code: 'KeyO' });
     expect(app.has('repair-dialog')).toBe(false);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
+  });
+});
+
+
+describe('B413: 輪郭の道具を持ったまま切り替える', () => {
+  it.each(['delete', 'different-tool'] as const)('%s', async (entry) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-edit.ring');
+    await app.tap('ring-edit-input-layer', 45, 35);
+    for (const [lon, lat] of [[42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    expect(app.text('ring-edit-vertex-count')).toBe('3');
+    const before = app.store.getState().domain;
+    const button = entry === 'delete' ? 'ring-edit-submode' : 'tool-edit.knife';
+    await app.click(button);
+    expect.soft(app.text('ring-edit-draft-discard-confirm')).toContain(
+      entry === 'delete'
+        ? 'この操作を行うには、描きかけを捨てる必要があります。捨てますか？'
+        : DRAFT_DISCARD_STRINGS.message(3, 'tool'),
+    );
+    await app.click('ring-edit-draft-discard-no');
+    expect(app.text('ring-edit-submode')).toBe(RING_EDIT_STRINGS.switchToDelete);
+    expect(app.text('ring-edit-vertex-count')).toBe('3');
+    expect(app.store.getState().activeTool).toBe(TOOL_ID.EditRing);
+    expect(app.store.getState().domain).toBe(before);
+    await app.click(button);
+    await app.click('ring-edit-draft-discard-yes');
+    expect(app.store.getState().activeTool).toBe(entry === 'delete' ? TOOL_ID.EditRing : TOOL_ID.EditKnife);
+    if (entry === 'delete') expect(app.text('ring-edit-submode')).toBe(RING_EDIT_STRINGS.switchToAdd);
+    expect(app.store.getState().domain).toBe(before);
   });
 });

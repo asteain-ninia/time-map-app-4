@@ -1153,7 +1153,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         // 実行する。見張りは上で基準を今へ合わせてあるので、この遷移は素通りする。
         if (proceed !== undefined) {
           if (reason === DISCARD_REASON.Select && activeKind !== null) add.start(activeKind);
-          proceed(reason === DISCARD_REASON.Tool ? what : undefined);
+          proceed(reason === DISCARD_REASON.Tool || reason === DISCARD_REASON.Action ? what : undefined);
           // 年を動かしたときは動いたあとで言う（移動の知らせの後ろに続く。B112）。
           if (timeMoved && what !== '') {
             onDraftLost?.(what, DRAFT_LOSS_CAUSE.TimeMoved, store.getState().currentTime);
