@@ -57,14 +57,42 @@ export function confirmBlocksToolKey(open: boolean, key: string): boolean {
 }
 
 /**
+ * 自分の「捨てますか」以外の、鍵盤を持つ板・メニューが開いているか（B403）。
+ *
+ * 道具は window に自分の打鍵の受け口を張るので、メニューや確認・設定のダイアログが
+ * 開いている間も `Ctrl+Z`・`Enter` が背後の道具へ届いていた（大域の打鍵は
+ * `focusOwner = modal` で止まるが、道具の側はそれを見ていなかった）。開いている
+ * 板・メニューは画面の上に実在するので、入口でその実在を見る ―― 板ごとに
+ * 「開いている」を道具へ配線し直すと、板を足すたびに配線漏れが戻る。
+ *
+ * 自分の板（`draft-discard-dialog`）は除く。その Escape は道具が受けて
+ * 「続ける／捨てる」の階段を下りる決まり（{@link confirmBlocksToolKey}）だからである。
+ * モーダルでない板（`aria-modal` が真でない「◯◯ ▾」など）は止めない。
+ */
+function foreignModalOrMenuOpen(): boolean {
+  if (typeof document === 'undefined') return false;
+  return (
+    document.querySelector(
+      '[aria-modal="true"]:not(.draft-discard-dialog):not([hidden]), [role="menu"]:not([hidden])',
+    ) !== null
+  );
+}
+
+/**
  * 道具の window の keydown が **この打鍵を受けない**とき真（入口 1 か所。教訓 5.75）。
- * 板が開いている（{@link confirmBlocksToolKey}）か、**日本語変換の最中の打鍵**
+ * 自分の板が開いている（{@link confirmBlocksToolKey}。Escape だけ通す）か、
+ * **ほかの板・メニューが開いている**（B403。Escape も含めて全部落とす ――
+ * Escape は開いているものだけを閉じる）か、**日本語変換の最中の打鍵**
  * （変換を取り消す Esc・確定する Enter。`src/ui/ime-composition.ts` の判定）。
  * 変換中の Esc を「やめる」と読むと、名前を打ちかけただけで「捨てますか」の板が出る
  * （バグ狩り 2026-11-08 の 1-2）。
  */
 export function toolKeyIgnored(open: boolean, e: globalThis.KeyboardEvent): boolean {
-  return confirmBlocksToolKey(open, e.key) || isImeComposingKey(e, false);
+  return (
+    confirmBlocksToolKey(open, e.key) ||
+    foreignModalOrMenuOpen() ||
+    isImeComposingKey(e, false)
+  );
 }
 
 export interface DraftDiscardConfirmProps {
