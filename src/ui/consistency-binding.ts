@@ -2596,6 +2596,20 @@ export function anchorIntervalRecolorTime(
   return entry?.start ?? fallback;
 }
 
+/** 最後の末端地物の錨の終了を延ばすときだけ、名前を引く時点を延ばした区間の始まりにする（B392）。 */
+export function anchorIntervalUndoLabelTime(
+  root: DomainRoot,
+  intent: AnchorIntervalEditIntent,
+): TimePoint | undefined {
+  if (intent.op !== ANCHOR_INTERVAL_OP.SetEnd || intent.newEnd === null) return undefined;
+  const entry = root.histories.find((h) => h.featureId === intent.featureId)?.series.entries.at(-1);
+  if (entry === undefined || entry.anchor.id !== intent.anchorId || entry.end === null ||
+      compareTime(entry.end, intent.newEnd, calendar) >= 0) return undefined;
+  return entry.anchor.snapshot.features.some((f) => f.id === intent.featureId && f.kind === FEATURE_KIND.Leaf)
+    ? entry.end
+    : undefined;
+}
+
 // --- B131 存続期間の編集を、ほかの編集と同じ確定の手続きに通す ------------------------
 //
 // 存続期間の編集は形を書き換えないが、地物が居る年が変わる。居るようになった年に別の面と重なることも、
