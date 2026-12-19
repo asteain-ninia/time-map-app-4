@@ -28,13 +28,7 @@ import {
   type Anchor,
   type AnchorSnapshot,
 } from '../anchor';
-import {
-  RING_KIND,
-  createShape,
-  withHoleRingVertexIds,
-  withTerritoryRingVertexIds,
-  type Ring,
-} from '../ring';
+import { createShape, withRingVertexIds, type Ring } from '../ring';
 import {
   createAnchorEntry,
   applyPastEdit,
@@ -456,9 +450,7 @@ function withNeighbourVerticesOnSnappedEdges(
     });
     if (next.length === src.length) return ring;
     changed = true;
-    return ring.kind === RING_KIND.Territory
-      ? withTerritoryRingVertexIds(ring, next)
-      : withHoleRingVertexIds(ring, next);
+    return withRingVertexIds(ring, next);
   });
   if (!changed) return unchanged;
   return {
@@ -1474,10 +1466,7 @@ function insertSeamsIntoFeature(
     const at = edgeAt(ring.vertexIds);
     if (at.idx < 0) return ring;
     changed = true;
-    const ids = spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store);
-    return ring.kind === RING_KIND.Territory
-      ? withTerritoryRingVertexIds(ring, ids)
-      : withHoleRingVertexIds(ring, ids);
+    return withRingVertexIds(ring, spliceSeamsAfter(ring.vertexIds, at.idx, at.seams, store));
   });
   return changed ? (withLeafShape(feature, createShape(nextRings)) as Feature) : feature;
 }
@@ -3518,9 +3507,7 @@ function insertEdgeVertexIntoContainers(
         const ids = spliced(ring.vertexIds, true);
         if (ids === null) return ring;
         changed = true;
-        return ring.kind === RING_KIND.Territory
-          ? withTerritoryRingVertexIds(ring, ids)
-          : withHoleRingVertexIds(ring, ids);
+        return withRingVertexIds(ring, ids);
       });
       return changed
         ? (withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature)

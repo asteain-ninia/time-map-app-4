@@ -26,7 +26,7 @@ import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
-import { RING_KIND, createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
+import { createShape, withRingVertexIds } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -73,12 +73,6 @@ function roleInFeatures(features: readonly Feature[], v: VertexId, store: Vertex
     if (r === 'mid') role = 'mid';
   }
   return role;
-}
-
-function withRingVertexIds(ring: Ring, vertexIds: readonly VertexId[]): Ring {
-  return ring.kind === RING_KIND.Hole
-    ? createHoleRing(ring.id, vertexIds, ring.parentRingId)
-    : createTerritoryRing(ring.id, vertexIds, ring.parentRingId);
 }
 
 /** 面情報の輪から頂点 `v` を外す（引いていなければ同じ値）。 */

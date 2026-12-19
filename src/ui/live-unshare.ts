@@ -54,13 +54,7 @@ import {
   type LeafFeature,
   type LineFeature,
 } from '../domain/feature';
-import {
-  createShape,
-  withHoleRingVertexIds,
-  withTerritoryRingVertexIds,
-  RING_KIND,
-  type Ring,
-} from '../domain/ring';
+import { createShape, withRingVertexIds, type Ring } from '../domain/ring';
 import {
   buildReverseIndex,
   containerKey,
@@ -184,9 +178,7 @@ function rebuildLeaf(feature: LeafFeature, state: SharedVertexState): LeafFeatur
       containerKey({ kind: 'ring', featureId: feature.id, ringId: ring.id as RingId }),
     );
     if (entry === undefined) return ring; // untouched ring keeps its exact ids
-    return ring.kind === RING_KIND.Territory
-      ? withTerritoryRingVertexIds(ring, entry.vertexIds)
-      : withHoleRingVertexIds(ring, entry.vertexIds);
+    return withRingVertexIds(ring, entry.vertexIds);
   });
   return withLeafShape(feature, createShape(rings));
 }

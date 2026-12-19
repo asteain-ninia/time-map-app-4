@@ -38,13 +38,7 @@ import { quantizedEqual } from '../geometry/index';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
-import {
-  RING_KIND,
-  createShape,
-  withHoleRingVertexIds,
-  withTerritoryRingVertexIds,
-  type Ring,
-} from '../ring';
+import { createShape, withRingVertexIds, type Ring } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -565,9 +559,7 @@ function insertInto(
           const ids = spliced(ring.vertexIds, true);
           if (ids === null) return ring;
           ringChanged = true;
-          return ring.kind === RING_KIND.Territory
-            ? withTerritoryRingVertexIds(ring, ids)
-            : withHoleRingVertexIds(ring, ids);
+          return withRingVertexIds(ring, ids);
         });
         if (!ringChanged) return f;
         changed = true;
@@ -703,9 +695,7 @@ export function repointThroughRemap(feature: Feature, remap: VertexRemap): Featu
         });
         if (!ringChanged) return ring;
         changed = true;
-        return ring.kind === RING_KIND.Territory
-          ? withTerritoryRingVertexIds(ring, ids)
-          : withHoleRingVertexIds(ring, ids);
+        return withRingVertexIds(ring, ids);
       });
       return changed
         ? (withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature)
@@ -990,8 +980,7 @@ function ringWithoutCollinearVertex(ring: Ring, vertex: Vertex, store: VertexSto
   const prev = getVertex(store, ids[(i - 1 + ids.length) % ids.length]!);
   const next = getVertex(store, ids[(i + 1) % ids.length]!);
   if (prev === undefined || next === undefined || !liesMidEdge(vertex.coordinate, prev.coordinate, next.coordinate)) return undefined;
-  const kept = ids.filter((id) => id !== vertex.id);
-  return ring.kind === RING_KIND.Territory ? withTerritoryRingVertexIds(ring, kept) : withHoleRingVertexIds(ring, kept);
+  return withRingVertexIds(ring, ids.filter((id) => id !== vertex.id));
 }
 
 /**

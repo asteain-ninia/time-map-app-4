@@ -77,6 +77,7 @@ export {
   withTerritoryRingParent,
   withHoleRingVertexIds,
   withHoleRingParent,
+  withRingVertexIds,
   isTopLevelRing,
   isAlternationValid,
 } from './ring';
