@@ -40,7 +40,7 @@ import {
   type Command,
 } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
-import { sameIdList, type AnchorId, type DomainId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import { sameStringList, type AnchorId, type DomainId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitSnapshot } from '../domain/knife/index';
@@ -757,7 +757,7 @@ function leafBox(leaf: LeafFeature, store: VertexStore): BBox | undefined {
 function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bStore: VertexStore): boolean {
   if (a.parentId !== b.parentId) return false;
   if (a.kind === FEATURE_KIND.Aggregate) {
-    return b.kind === FEATURE_KIND.Aggregate && sameIdList(a.childIds, b.childIds);
+    return b.kind === FEATURE_KIND.Aggregate && sameStringList(a.childIds, b.childIds);
   }
   if (a.kind !== FEATURE_KIND.Leaf || b.kind !== FEATURE_KIND.Leaf || !sameRings(a.shape.rings, b.shape.rings)) {
     return false;
@@ -778,7 +778,7 @@ function sameRings(a: LeafFeature['shape']['rings'], b: LeafFeature['shape']['ri
   if (a.length !== b.length) return false;
   return a.every((r, i) => {
     const s = b[i]!;
-    return r.kind === s.kind && r.id === s.id && r.parentRingId === s.parentRingId && sameIdList(r.vertexIds, s.vertexIds);
+    return r.kind === s.kind && r.id === s.id && r.parentRingId === s.parentRingId && sameStringList(r.vertexIds, s.vertexIds);
   });
 }
 

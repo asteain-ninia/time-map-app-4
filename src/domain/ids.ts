@@ -72,8 +72,8 @@ export function idToString(id: DomainId): string {
 
 // --- Comparison -------------------------------------------------------------
 
-/** 2 つの id の列が、順序も込みで同じか（同じ配列なら近道で真）。 */
-export function sameIdList<T extends string>(a: readonly T[], b: readonly T[]): boolean {
+/** 2 つの文字列の列（id の列・色の列など）が、順序も込みで同じか（同じ配列なら近道で真）。 */
+export function sameStringList<T extends string>(a: readonly T[], b: readonly T[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {

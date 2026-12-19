@@ -10,7 +10,7 @@
 // 記録の年をまたぐ形（歴史の錨を割って揃える）は `affiliation/interval-edit.ts` の `syncAggregateChildIds`。純粋。
 
 import { FEATURE_KIND, withAggregateChildIds, type Feature } from '../feature';
-import { sameIdList, type FeatureId } from '../ids';
+import { sameStringList, type FeatureId } from '../ids';
 
 import { buildForest, directChildIds } from './forest';
 
@@ -45,10 +45,10 @@ export function resyncChildLists(slice: readonly Feature[], next: readonly Featu
     }
     const derived = directChildIds(forest, f.id);
     const wanted = withUnseenChildren(f.childIds, derived, known);
-    const written = sameIdList(f.childIds, wanted) ? f : withAggregateChildIds(f, wanted);
+    const written = sameStringList(f.childIds, wanted) ? f : withAggregateChildIds(f, wanted);
     if (written !== f) changedIds.add(f.id);
     features.push(written);
-    inSlice.push(sameIdList(written.childIds, derived) ? written : withAggregateChildIds(written, derived));
+    inSlice.push(sameStringList(written.childIds, derived) ? written : withAggregateChildIds(written, derived));
   }
   return { features, inSlice, changedIds };
 }

@@ -47,7 +47,7 @@ import {
   asRingId,
   asVertexId,
   idToString,
-  sameIdList,
+  sameStringList,
   type FeatureId,
 } from '../ids';
 import {
@@ -684,7 +684,7 @@ function endsEqual(a: TimePoint | null, b: TimePoint | null): boolean {
 function ringsEqualById(a: Ring, b: Ring): boolean {
   if (a.kind !== b.kind) return false;
   if (a.id !== b.id) return false;
-  if (!sameIdList(a.vertexIds, b.vertexIds)) return false;
+  if (!sameStringList(a.vertexIds, b.vertexIds)) return false;
   return a.parentRingId === b.parentRingId;
 }
 
@@ -722,11 +722,11 @@ export function featuresEqual(a: Feature, b: Feature): boolean {
     case 'point':
       return a.vertexId === (b as typeof a).vertexId;
     case 'line':
-      return sameIdList(a.vertexIds, (b as typeof a).vertexIds);
+      return sameStringList(a.vertexIds, (b as typeof a).vertexIds);
     case 'leaf':
       return shapesEqual(a.shape, (b as typeof a).shape);
     case 'aggregate':
-      return sameIdList(a.childIds, (b as typeof a).childIds);
+      return sameStringList(a.childIds, (b as typeof a).childIds);
   }
 }
 
@@ -811,7 +811,7 @@ function uiSettingsEqual(a: UiSettings | undefined, b: UiSettings | undefined): 
   ) {
     return false;
   }
-  if (!sameIdList(pa.customPalette, pb.customPalette)) return false;
+  if (!sameStringList(pa.customPalette, pb.customPalette)) return false;
   // アプリ全体設定（旧 `ui.app`）はプロジェクトの中身ではない（1-3。アプリ側の設定ファイルにある）。
   return true;
 }

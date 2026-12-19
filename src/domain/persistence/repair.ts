@@ -50,7 +50,7 @@ import { materializeDirectDomainOverTime } from '../promotion';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import { sameIdList, type FeatureId, type VertexId } from '../ids';
+import { sameStringList, type FeatureId, type VertexId } from '../ids';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import { createVertex, getVertex, type Vertex } from '../vertex';
@@ -380,7 +380,7 @@ function reconcileChildIds(project: DomainProject, calendar: Calendar): DomainPr
     return features.map((f) => {
       if (f.kind !== FEATURE_KIND.Aggregate || owners.has(f.id)) return f;
       const derived = directChildIds(forest, f.id);
-      if (sameIdList(f.childIds, derived)) return f;
+      if (sameStringList(f.childIds, derived)) return f;
       return withAggregateChildIds(f, [...derived]);
     });
   });
