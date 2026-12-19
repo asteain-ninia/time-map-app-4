@@ -99,6 +99,7 @@ import { OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
 import { readProjectDrawing } from '../shell/project-drawing';
+import type { AddDraftStore } from '../add/add-draft-store';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
 import type { ReplacementPrompt, UnsavedChoice } from './unsaved-guard';
 
@@ -153,6 +154,7 @@ export interface FileOpsControllerProps {
   /** The U16 session store holding the DomainProject + UI settings. */
   readonly store: StoreApi<SessionStore<DomainProject>>;
   /** Read-only identity of an active property draft for document replacement (not quit). */
+  readonly addDraftStore?: Pick<AddDraftStore, 'readReplacementFields'>;
   readonly propertyDraftStatus?: Pick<PropertyDraftStatusStore, 'readReplacementDraft'>;
   /** The U20 command registry the ファイル menu / shortcuts dispatch through. */
   readonly registry: CommandRegistry;
@@ -358,7 +360,7 @@ function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
 
 export function FileOpsController(props: FileOpsControllerProps): JSX.Element | null {
   const { store, registry, calendar, supplyZoomRange, registerWindowClose, registerDropTarget,
-    propertyDraftStatus } = props;
+    addDraftStore, propertyDraftStatus } = props;
   const api = useMemo(() => liveApi(props.api), [props.api]);
 
   // The file-operation SAVE CONTEXT (spec §D): one value swapped wholesale on new
@@ -1171,6 +1173,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const snapshot = currentSnapshot(state, loadedAssetsRef.current);
         return {
           drawing: readProjectDrawing(store),
+          drawingFields: addDraftStore?.readReplacementFields() ?? null,
           propertyDraft: propertyDraftStatus?.readReplacementDraft() ?? null,
           nonce: state.projectLoadNonce,
           matchesCurrentContents: () =>
@@ -1178,7 +1181,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         };
       },
     }),
-    [host, propertyDraftStatus, store],
+    [host, addDraftStore, propertyDraftStatus, store],
   );
 
   // --- 上書き保存の前に行き先を見せる（設計書 §H.6 / 実装計画 増分 1 の中身 3）------

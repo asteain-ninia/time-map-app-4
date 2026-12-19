@@ -264,6 +264,7 @@ export function AddDraftForm(props: {
   return (
     <AddPropertyForm
       {...addPromptToFormProps(prompt)}
+      onFieldsChange={props.store.fieldsChanged}
       {...(props.autoColorDefault !== undefined ? { autoColorDefault: props.autoColorDefault } : {})}
     />
   );
@@ -289,6 +290,5 @@ export function addPromptToFormProps(prompt: AddDraftPrompt): AddPropertyFormPro
     onCancel: prompt.onCancel,
     busyLabel: prompt.busyLabel ?? null,
     ...(prompt.onDirtyChange !== undefined ? { onDirtyChange: prompt.onDirtyChange } : {}),
-    ...(prompt.onFieldsChange !== undefined ? { onFieldsChange: prompt.onFieldsChange } : {}),
   };
 }

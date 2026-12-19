@@ -89,6 +89,7 @@ export function saveSucceeded(outcome: SaveOutcome): boolean {
  */
 interface ReplacementSnapshot {
   readonly drawing: object | null;
+  readonly drawingFields: object | null;
   readonly propertyDraft: object | null;
   readonly nonce: number;
   readonly matchesCurrentContents: () => boolean;
@@ -327,6 +328,7 @@ async function authorizeReplacement(ports: FileCommandPorts): Promise<(() => boo
     if (
       current?.nonce === before?.nonce &&
       current?.drawing === before?.drawing &&
+      current?.drawingFields === before?.drawingFields &&
       current?.propertyDraft === before?.propertyDraft &&
       (before === undefined || (!drawing && !property) || before.matchesCurrentContents())
     ) return true;

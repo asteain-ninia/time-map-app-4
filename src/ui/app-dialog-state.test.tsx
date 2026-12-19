@@ -1216,7 +1216,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(screen.getByTestId('add-complete')).not.toBeDisabled();
   });
 
-  it.each(['bundle', 'add-field', 'unchanged-add-field'] as const)('B35 review: 世代一覧を待つ間の %s', async (change) => {
+  it.each(['bundle', 'add-field', 'knife-field', 'drill-field', 'unchanged-add-field'] as const)('B35 review: 世代一覧を待つ間の %s', async (change) => {
     vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
     let release = (): void => {};
     let backup: ReturnType<typeof setupBackup> | undefined;
@@ -1226,15 +1226,28 @@ describe('B35: 文書の入れ替えと分断線', () => {
       const response = list.getMockImplementation()!;
       list.mockImplementationOnce(() => new Promise((resolve) => { release = () => { void response().then(resolve); }; }));
     };
-    const app = change === 'bundle' ? await draw(configure) : await mountApp(
+    const app = change === 'bundle' || change === 'knife-field' ? await draw(configure) : await mountApp(
       () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
     );
     if (change !== 'bundle') {
-      await startEditing(app, 1150);
-      await app.click('tool-add.area');
-      for (const [lon,lat] of [[81,11],[88,11],[88,18]] as const) await app.tap('add-input-layer', lon, lat);
-      await app.click('add-complete');
-      act(() => { fireEvent.change(screen.getByTestId('add-name'), {target:{value:'先の入力'}}); });
+      if (change === 'knife-field') {
+        await app.click('knife-confirm-cut');
+        await screen.findByTestId('knife-confirm-inheritor');
+        await app.click('knife-confirm-inheritor');
+      } else if (change === 'drill-field') {
+        await startEditing(app, 1150, 'b');
+        await app.click('tool-edit.drill');
+        await app.tap('drill-input-layer', 15, 5);
+        for (const [lon,lat] of [[12,3],[16,3],[14,7]] as const) await app.tap('drill-input-layer', lon, lat);
+        await app.click('drill-confirm');
+      } else {
+        await startEditing(app, 1150);
+        await app.click('tool-add.area');
+        for (const [lon,lat] of [[81,11],[88,11],[88,18]] as const) await app.tap('add-input-layer', lon, lat);
+        await app.click('add-complete');
+      }
+      const name = await screen.findByTestId('add-name');
+      act(() => { fireEvent.change(name, {target:{value:'先の入力'}}); });
       await app.flush();
     }
     const before = app.store.getState().domain;
@@ -1248,7 +1261,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       }));
       expect(app.store.getState().projectDirty).toBe(true);
     }
-    if (change === 'add-field') {
+    if (change !== 'bundle' && change !== 'unchanged-add-field') {
       act(() => { fireEvent.change(screen.getByTestId('add-name'), {target:{value:'後の入力'}}); });
       await app.flush();
     }

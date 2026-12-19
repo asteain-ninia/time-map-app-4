@@ -30,6 +30,7 @@ import {
   launchApp,
   leaveViewMode,
   loadProject,
+  confirmDraftProjectSwitch,
   projectStats,
   railMarkPositions,
   railView,
@@ -391,8 +392,10 @@ test.describe('B112 の入口 — 新規作成で手放したとは言わない�
       const { app, page } = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: target } });
       try {
         await draftOnNewFace(page, c);
-        await page.getByTestId('menu-file').click();
-        await page.getByTestId('menu-items-file').locator('[data-command="file.new"]').click();
+        await confirmDraftProjectSwitch(page, async () => {
+          await page.getByTestId('menu-file').click();
+          await page.getByTestId('menu-items-file').locator('[data-command="file.new"]').click();
+        }, c.count, c.points);
         await expectOnlyDiscardSaid(page, c.points);
       } finally {
         await app.close();
@@ -410,7 +413,7 @@ test.describe('B112 の入口 — 新規作成で手放したとは言わない�
         await expect(page.getByTestId(STATUS)).toContainText(FILE_STATUS_SAVED);
         copyFileSync(target, empty);
         await draftOnNewFace(page, c);
-        expect(await loadProject(page, empty)).toBe('loaded');
+        expect(await confirmDraftProjectSwitch(page, () => loadProject(page, empty), c.count, c.points)).toBe('loaded');
         await expectOnlyDiscardSaid(page, c.points);
       } finally {
         await app.close();
