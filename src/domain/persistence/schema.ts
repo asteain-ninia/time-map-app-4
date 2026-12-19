@@ -28,7 +28,7 @@ import { z } from 'zod';
 import { MAX_COORDINATE_MAGNITUDE } from '../coordinate';
 import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
 import { getCalendar } from '../time/calendar';
-import { timePointYear, timePointYearMonth, timePointYearMonthDay } from '../time/time-point';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { MAX_YEAR, validate as validateTimePoint } from '../time/validate';
 import {
   isValidEquatorKm,
@@ -173,6 +173,29 @@ export const ringSchema = z.discriminatedUnion('kind', [
   holeRingSchema,
 ]);
 
+/**
+ * Report every element whose id an EARLIER element of `items` already used, as
+ * `${label}: ${id}` at `pathOf(index)` (the later duplicate; 教訓 5.26 拒否理由は path 付き).
+ * The ring / vertex / anchor uniqueness refinements below share this one walk.
+ */
+function addDuplicateIdIssues<T>(
+  items: readonly T[],
+  idOf: (item: T) => string,
+  pathOf: (index: number) => (string | number)[],
+  label: string,
+  ctx: z.RefinementCtx,
+): void {
+  const seen = new Set<string>();
+  items.forEach((item, index) => {
+    const id = idOf(item);
+    if (seen.has(id)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: pathOf(index), message: `${label}: ${id}` });
+    } else {
+      seen.add(id);
+    }
+  });
+}
+
 export const shapeSchema = z
   .object({
     rings: z.array(ringSchema),
@@ -190,18 +213,13 @@ export const shapeSchema = z
   // id at this structural boundary, reporting the path of the offending later
   // ring (教訓 5.26 拒否理由は path 付き).
   .superRefine((shape, ctx) => {
-    const seen = new Set<string>();
-    shape.rings.forEach((ring, index) => {
-      if (seen.has(ring.id)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['rings', index, 'id'],
-          message: `duplicate ring id in shape: ${ring.id}`,
-        });
-      } else {
-        seen.add(ring.id);
-      }
-    });
+    addDuplicateIdIssues(
+      shape.rings,
+      (ring) => ring.id,
+      (i) => ['rings', i, 'id'],
+      'duplicate ring id in shape',
+      ctx,
+    );
   });
 
 // --- features (FR-18/19/20/35: 点 / 線 / 末端 / 集約, discriminated union) ---
@@ -324,14 +342,23 @@ const timePointStructuralSchema = z.discriminatedUnion('granularity', [
 // build would thread the manifest's calendar id in here.
 const GREGORIAN_CALENDAR = getCalendar('gregorian');
 
+/**
+ * The domain {@link TimePoint} for a persisted time point. The range refinement below
+ * and the loader (`serialize.ts` deserialize) build it through this one function.
+ */
+export function toTimePoint(tp: z.infer<typeof timePointStructuralSchema>): TimePoint {
+  switch (tp.granularity) {
+    case 'year':
+      return timePointYear(tp.year);
+    case 'yearMonth':
+      return timePointYearMonth(tp.year, tp.month);
+    case 'yearMonthDay':
+      return timePointYearMonthDay(tp.year, tp.month, tp.day);
+  }
+}
+
 export const timePointSchema = timePointStructuralSchema.superRefine((tp, ctx) => {
-  const point =
-    tp.granularity === 'year'
-      ? timePointYear(tp.year)
-      : tp.granularity === 'yearMonth'
-        ? timePointYearMonth(tp.year, tp.month)
-        : timePointYearMonthDay(tp.year, tp.month, tp.day);
-  const result = validateTimePoint(point, GREGORIAN_CALENDAR);
+  const result = validateTimePoint(toTimePoint(tp), GREGORIAN_CALENDAR);
   if (!result.ok) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -367,18 +394,13 @@ export const anchorSnapshotSchema = z
   // this structural boundary. Reject any duplicate id, reporting the path of the
   // offending later entry (教訓 5.26 拒否理由は path 付き).
   .superRefine((snapshot, ctx) => {
-    const seen = new Set<string>();
-    snapshot.vertices.forEach((vertex, index) => {
-      if (seen.has(vertex.id)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['vertices', index, 'id'],
-          message: `duplicate vertex id in snapshot: ${vertex.id}`,
-        });
-      } else {
-        seen.add(vertex.id);
-      }
-    });
+    addDuplicateIdIssues(
+      snapshot.vertices,
+      (vertex) => vertex.id,
+      (i) => ['vertices', i, 'id'],
+      'duplicate vertex id in snapshot',
+      ctx,
+    );
   });
 
 export const anchorSchema = z
@@ -420,19 +442,13 @@ export const featureHistorySchema = z
   // verbatim) would slip through. Catch it at this structural boundary, reporting
   // the path of the offending later entry (教訓 5.26 拒否理由は path 付き).
   .superRefine((history, ctx) => {
-    const seen = new Set<string>();
-    history.entries.forEach((entry, index) => {
-      const id = entry.anchor.id;
-      if (seen.has(id)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['entries', index, 'anchor', 'id'],
-          message: `duplicate anchor id in series: ${id}`,
-        });
-      } else {
-        seen.add(id);
-      }
-    });
+    addDuplicateIdIssues(
+      history.entries,
+      (entry) => entry.anchor.id,
+      (i) => ['entries', i, 'anchor', 'id'],
+      'duplicate anchor id in series',
+      ctx,
+    );
   });
 
 /**

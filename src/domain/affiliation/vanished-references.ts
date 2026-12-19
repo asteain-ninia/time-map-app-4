@@ -111,3 +111,23 @@ export function scrubReferencesToVanished(
   });
   return changedAny ? out : after;
 }
+
+/**
+ * どの年の錨にも居ない上位領域（`alive` に無い親）を指す記録を、全部の系列の全部の錨から、歴史・錨・地物の順に
+ * 拾う（読み込みの検査の dangling-parent）。同じ組が何度載っても全部返すので、重複の落とし方は呼び手が決める
+ * （保存の前の確認は組ごとに 1 件、修復は外す地物の id を並べるだけ）。純粋。
+ */
+export function recordsWithVanishedParent(
+  histories: readonly FeatureHistory[],
+  alive: ReadonlySet<FeatureId>,
+): { readonly featureId: FeatureId; readonly parentId: FeatureId }[] {
+  const out: { featureId: FeatureId; parentId: FeatureId }[] = [];
+  for (const h of histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) {
+        if (f.parentId !== undefined && !alive.has(f.parentId)) out.push({ featureId: f.id, parentId: f.parentId });
+      }
+    }
+  }
+  return out;
+}
