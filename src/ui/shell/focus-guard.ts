@@ -40,6 +40,8 @@ export interface EditableTargetDescriptor {
    * 「いま打ちかけは無い」と名乗っているときだけ**、決めた少数の打鍵を通す。
    */
   readonly pristine: boolean;
+  /** 文字の履歴を欄に譲るか、別欄の入力を戻さないよう止めるか（B393）。 */
+  readonly textHistory?: 'native' | 'blocked' | undefined;
 }
 
 /**
@@ -168,11 +170,13 @@ export function editableTargetFromEvent(e: KeyboardEvent): EditableTargetDescrip
   if (!(raw instanceof Element)) return null;
   const inputType =
     raw instanceof HTMLInputElement ? raw.getAttribute('type') : null;
+  const textHistory = raw.getAttribute('data-text-history');
   return {
     tagName: raw.tagName,
     inputType,
     isContentEditable: readContentEditable(raw),
     pristine: raw.getAttribute('data-pristine') === 'true',
+    textHistory: textHistory === 'native' || textHistory === 'blocked' ? textHistory : undefined,
   };
 }
 

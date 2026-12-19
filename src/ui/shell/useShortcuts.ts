@@ -154,6 +154,13 @@ export function useShortcuts(options: UseShortcutsOptions): void {
           return;
         }
         const id = keymap.resolve(chord);
+        // 空に戻した欄は文字の履歴に譲る。未入力の欄では、既定の動きでも別欄の入力を
+        // 戻してしまうことがあるので、他の欄に入力があれば打鍵を止める（B393）。
+        const textHistory = editableTarget?.textHistory;
+        if (textHistory !== undefined && (id === COMMAND_ID.EditUndo || id === COMMAND_ID.EditRedo)) {
+          if (textHistory === 'blocked') e.preventDefault();
+          return;
+        }
         const allowed =
           id !== undefined &&
           (EDITABLE_PASSTHROUGH.has(id) ||
