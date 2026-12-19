@@ -41,6 +41,7 @@ import {
 } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import { sameStringList, type AnchorId, type DomainId, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import { sameRecordedShape } from '../domain/shape-record';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitSnapshot } from '../domain/knife/index';
@@ -759,27 +760,7 @@ function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bS
   if (a.kind === FEATURE_KIND.Aggregate) {
     return b.kind === FEATURE_KIND.Aggregate && sameStringList(a.childIds, b.childIds);
   }
-  if (a.kind !== FEATURE_KIND.Leaf || b.kind !== FEATURE_KIND.Leaf || !sameRings(a.shape.rings, b.shape.rings)) {
-    return false;
-  }
-  for (const id of referencedVertexIds(a)) {
-    const av = getVertex(aStore, id);
-    const bv = getVertex(bStore, id);
-    if (av !== bv && (av === undefined || bv === undefined || !coordinatesEqual(av.coordinate, bv.coordinate))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** 輪の並びが、種類・id・入れ子・頂点の並びで同じか（記録のオブジェクトが別でもよい）。 */
-function sameRings(a: LeafFeature['shape']['rings'], b: LeafFeature['shape']['rings']): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  return a.every((r, i) => {
-    const s = b[i]!;
-    return r.kind === s.kind && r.id === s.id && r.parentRingId === s.parentRingId && sameStringList(r.vertexIds, s.vertexIds);
-  });
+  return a.kind === FEATURE_KIND.Leaf && b.kind === FEATURE_KIND.Leaf && sameRecordedShape(a, aStore, b, bStore);
 }
 
 /**
@@ -2864,7 +2845,15 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(
         access,
-        portsFor(proposal),
+        {
+          ...portsFor(proposal),
+          // B322: 元の記録からそのまま運んだ形だけは、期間を動かした直後と比べる。
+          // 期間の編集で作った形には、従来どおり編集の前から傷が増えていないかも問う。
+          checkBeforeCommit: (finalState, trialState) =>
+            ringShapeViolationsIntroduced(access.getRoot(), finalState, trialState).map((violation) => ({
+              ...violation, operation: EDIT_OPERATION.ResolveInterval,
+            })),
+        },
         proposal,
         spatialCache,
         detector,

@@ -19,6 +19,8 @@ export const RING_HIERARCHY_GATE_STRINGS = {
   /** 追加・分けるで作る形が壊れるとき（ふつうは、吸着した頂点が後の年に吸着先と一緒に動いた結果）。 */
   refusedCreate: (phrase: string, where: string): string =>
     `この形を確定しませんでした。${phrase}形になるためです${where}。その年に引いている頂点の位置を確かめて、形を変えてください。`,
+  refusedInterval: (phrase: string, where: string): string =>
+    `存続期間を変更しませんでした。${phrase}形になるためです${where}。競合する面の形を確かめてから、もう一度試してください。`,
 } as const;
 
 /** 輪郭の壊れ方ごとの言い方（「〜形になるためです」「〜ので」の〜の部分。`ring-hierarchy-gate.ts`）。 */

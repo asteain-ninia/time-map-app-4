@@ -38,6 +38,7 @@
 import { resolveAt } from '../domain/anchor-series';
 import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
+import { sameRecordedShape } from '../domain/shape-record';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { unwrapRingClosed } from '../domain/geo/seam';
@@ -87,6 +88,7 @@ export const EDIT_OPERATION = {
   DeleteVertex: 'delete-vertex',
   /** 追加・分けるで新しい形を作る確定（吸着した頂点が後の年に吸着先と一緒に動いて壊れる形を断る）。 */
   Create: 'create',
+  ResolveInterval: 'resolve-interval',
 } as const;
 export type EditOperation = (typeof EDIT_OPERATION)[keyof typeof EDIT_OPERATION];
 
@@ -337,21 +339,40 @@ function priorLeafAt(
 }
 
 /**
+ * 期間を動かした直後の形が、同じ系列に保存されていた面そのままか。輪の編成と頂点の座標を両方確かめる。
+ * 直轄領を削る・集約地物を末端にするなど、期間の編集自体で作った形は比較元にしない。
+ */
+function isCarriedShape(
+  history: FeatureHistory | undefined,
+  trial: { readonly leaf: LeafFeature; readonly store: VertexStore },
+): boolean {
+  return history?.series.entries.some(({ anchor: { snapshot } }) => {
+    const old = snapshot.features.find((f) => f.id === trial.leaf.id);
+    return old !== undefined && isLeaf(old) &&
+      sameRecordedShape(old, snapshot.vertices, trial.leaf, trial.store, true);
+  }) ?? false;
+}
+
+/**
  * `before` から `after` で、**1 本の輪の自己交差か長さ 0 の辺が新しくできた面** を返す（FR-32）。
  *
  * 見る範囲は {@link ringHierarchyViolationsIntroduced} と同じ「参照が変わった系列の、参照が変わった錨」。
  * 外周 1 本の面も見る。頂点はその錨の写しから引く（読み込みの検査が、同じ年の同じ頂点の体が写しごとに
  * 違うことを断るので、地図と同じ座標になる）。年ごとに全部の頂点を集め直すと、後の年へ引き継いだ大きな
  * 編集で確定が重くなる。
+ * `intervalTrial` は存続期間の競合を解消する直前の根。元の記録からそのまま移した形だけはそちらと比べる。
  */
 export function ringShapeViolationsIntroduced(
   before: DomainProject,
   after: DomainProject,
+  intervalTrial?: DomainProject,
 ): RingHierarchyGateViolation[] {
   if (before === after) return [];
   const calendar = getCalendar(after.settings.calendarId);
   const beforeById = new Map<FeatureId, FeatureHistory>();
   for (const h of before.histories) beforeById.set(h.featureId, h);
+
+  const trialById = intervalTrial === undefined ? undefined : new Map(intervalTrial.histories.map((h) => [h.featureId, h]));
 
   const out: RingHierarchyGateViolation[] = [];
   for (const history of after.histories) {
@@ -365,7 +386,16 @@ export function ringShapeViolationsIntroduced(
       for (const feature of features) {
         if (!isLeaf(feature)) continue;
         const prior = priorLeafAt(priorHistory, feature.id, at, calendar);
-        const breaks = introducedRingFlaw(feature, vertices, prior);
+        let breaks = introducedRingFlaw(feature, vertices, prior);
+        if (breaks !== undefined && trialById !== undefined) {
+          const trial = priorLeafAt(trialById.get(history.featureId), feature.id, at, calendar);
+          if (trial !== undefined && isCarriedShape(priorHistory, trial) &&
+              (sameRecordedShape(trial.leaf, trial.store, feature, vertices, true) ||
+                sameOutline(trial.leaf, trial.store, feature, vertices, 'strictAddition'))) {
+            // 傷の数が同じでも別の交差ができる。形が変わっていない場合だけ持ち越しを許す。
+            breaks = introducedRingFlaw(feature, vertices, trial);
+          }
+        }
         if (breaks === undefined) continue;
         out.push({
           kind: RING_HIERARCHY_GATE_KIND,
@@ -536,6 +566,9 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   }
   if (first.operation === EDIT_OPERATION.Create) {
     return RING_HIERARCHY_GATE_STRINGS.refusedCreate(phrase, where);
+  }
+  if (first.operation === EDIT_OPERATION.ResolveInterval) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedInterval(phrase, where);
   }
   return RING_HIERARCHY_GATE_STRINGS.refusedMove(phrase, where);
 }

@@ -18,6 +18,7 @@ import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
@@ -2413,6 +2414,96 @@ describe('B374 audit nested effective existence', () => {
     await waitFor(()=>expect(saved).toEqual([serialize(after)]));
     app.api.next=async()=>({...loadedResponse(after),manifest:saved[0]!});
     await app.key('o',{ctrlKey:true,code:'KeyO'});
+    expect(app.has('repair-dialog')).toBe(false);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
+  });
+});
+
+
+describe('B322: 競合解決後の存続期間の編集', () => {
+  it.each(['broken', 'alternate', 'valid', 'legacy'] as const)('%s', async (mode) => {
+    const q = leafOf('q', ['q0', 'q1', 'q2', 'q3', 'qm']);
+    const a = leafOf('a', ['a0', 'a1', 'a2', 'a3']);
+    const w = leafOf('w', ['w0', 'w1', 'w2', 'w3', 'w4']);
+    const fixture = { ...buildEmptyProject(), histories: [
+      history('q', [
+        { year: 2500, features: [q], vertices: verts([
+          ['q0', 20, 0], ['q1', 40, 0], ['q2', 40, 20], ['q3', 20, 20], ['qm', 20, 10],
+        ]) },
+        { year: 3000, features: [q], vertices: verts([
+          ['q0', 20, (mode === 'broken' || mode === 'alternate') ? 19 : 0], ['q1', 40, 0], ['q2', 40, 20],
+          ['q3', 20, 20], ['qm', 20, (mode === 'broken' || mode === 'alternate') ? 19.5 : 19],
+        ]) },
+      ]),
+      history('a', [{ year: 1000, end: 2400, features: [a], vertices: verts([
+        ['a0', 0, 0], ['a1', 25, 0], ['a2', 25, 18], ['a3', 0, 18],
+      ]) }]),
+      ...(mode !== 'legacy' ? [] : [history('w', [{ year: 1000, features: [w], vertices: verts([
+        ['w0', 58, 0], ['w1', 65, 0], ['w2', 65, 12], ['w3', 65, 9], ['w4', 58, 9],
+      ]) }])]),
+    ] };
+    const saved: ReturnType<typeof serialize>[] = [];
+    const app = await mountApp(
+      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      fixture,
+      ({ api }) => {
+        const capture: typeof api.save = async ({ manifest }) => {
+          saved.push(manifest);
+          return { ok: true, path: '/tmp/bench.gimoza' };
+        };
+        Object.assign(api, { save: capture, saveAs: capture });
+      },
+    );
+    expect(app.has('repair-dialog')).toBe(false);
+    await startEditing(app, 1100, 'a');
+    const before = app.store.getState().domain;
+    expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+    const beforeBreaks = ringShapeViolationsIntroduced(buildEmptyProject(), before);
+    expect(beforeBreaks.map(({ featureId }) => featureId)).toEqual(mode === 'legacy' ? [fid('w')] : []);
+    const undoTitle = screen.getByTestId('statusbar-undo').getAttribute('title');
+    const id = String(before.histories.find((entry) => entry.featureId === fid('a'))!.series.entries[0]!.anchor.id);
+    await app.click(`anchor-interval-summary-${id}`);
+    await app.click(`anchor-interval-end-${id}-clear`);
+    expect(app.has('conflict-dialog')).toBe(true);
+    const priority = document.querySelector(`[data-testid^="policy-"][data-testid$="-${mode === 'alternate' ? 'a' : 'q'}"]`);
+    expect(priority).not.toBeNull();
+    act(() => { fireEvent.click(priority!); });
+    await app.flush();
+    await app.click('conflict-apply');
+    if (mode === 'broken') {
+      expect(app.text('conflict-rejection')).toContain('輪郭が自分自身と交わる');
+      expect(app.text('conflict-rejection')).toContain('「aの名」の3000年の形');
+      expect(app.text('conflict-rejection')).not.toContain('動かした形');
+      expect(app.store.getState().domain).toBe(before);
+      expect(screen.getByTestId('statusbar-undo').getAttribute('title')).toBe(undoTitle);
+      expect(saved).toEqual([]);
+      await app.click('conflict-cancel');
+    }
+    expect(app.has('conflict-dialog')).toBe(false);
+    const after = app.store.getState().domain;
+    if (mode === 'broken') expect(after).toBe(before);
+    else expect(after).not.toBe(before);
+    expect(ringShapeViolationsIntroduced(before, after)).toEqual([]);
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    const menu = async (name: 'edit' | 'file', command: keyof typeof MENU_ITEM_LABELS) => {
+      await app.click(`menu-${name}`);
+      const item = screen.getAllByRole('menuitem').find((entry) => entry.textContent?.startsWith(MENU_ITEM_LABELS[command]));
+      expect(item).toBeDefined();
+      act(() => { fireEvent.click(item!); });
+      await app.flush();
+    };
+    if (mode !== 'broken') {
+      await menu('edit', COMMAND_ID.EditUndo);
+      expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+      await menu('edit', COMMAND_ID.EditRedo);
+      expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
+    }
+    await menu('file', mode === 'broken' ? COMMAND_ID.FileSaveAs : COMMAND_ID.FileSave);
+    if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
+    expect(app.has('pre-save-confirm')).toBe(false);
+    expect(saved).toEqual([serialize(after)]);
+    app.api.next = async () => ({ ...loadedResponse(after), manifest: saved[0]! });
+    await app.key('o', { ctrlKey: true, code: 'KeyO' });
     expect(app.has('repair-dialog')).toBe(false);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
   });
