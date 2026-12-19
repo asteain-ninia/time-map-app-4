@@ -236,8 +236,18 @@ export function useDraftSwitchGuard<S>(
       return;
     }
     prevArmedRef.current = armed;
-    if (armed) armRef.current();
-    else disarmRef.current();
+    if (armed) {
+      armRef.current();
+    } else {
+      // 確認なしで別の道具へ渡ったときも、消えた点を知らせる。道具を外すだけの場合や
+      // 同じ道具を構え直す途中、確認済みで降りる場合にはここで知らせない。
+      const nextTool = store.getState().activeTool;
+      const lost = draftRef.current.count;
+      if (prev && nextTool !== null && nextTool !== toolId && lost > 0) {
+        discardedRef.current?.(lost);
+      }
+      disarmRef.current();
+    }
     // 鍵は `armed`（道具 × モード）だけを見る。中で読む残りは ref 越しなので、
     // 頂点を打つたびに構え直しが走ることはない。
   }, [armed, loadNonce, store, toolId]);

@@ -30,6 +30,7 @@ import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strin
 import { COMMAND_ID } from './shell/commands';
 import { APP_STRINGS, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END, STATUS_STRINGS } from './shell/strings';
 import { TOOL_ID } from './shell/tools';
+import { StatusMessageStore } from './shell/status-message';
 import { SURVEY_STRINGS } from './survey/strings';
 import { EDIT_MODE } from './state/session';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
@@ -3131,4 +3132,54 @@ describe('B413: 輪郭の道具を持ったまま切り替える', () => {
     if (entry === 'delete') expect(app.text('ring-edit-submode')).toBe(RING_EDIT_STRINGS.switchToAdd);
     expect(app.store.getState().domain).toBe(before);
   });
+});
+
+describe('B413: 道具の持ち替えで捨てた点を知らせる', () => {
+  it.each([
+    ['edit.ring', 'ring-edit', 1],
+    ['edit.ring', 'ring-edit', 2],
+    ['edit.knife', 'knife', 1],
+    ['edit.drill', 'drill', 2],
+    ['add.area', 'add', 2],
+    ['edit.ring', 'ring-edit', 0],
+    ['edit.ring', 'ring-edit', 3],
+  ] as const)('%s %s %d 点', async (tool, layer, count) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click(`tool-${tool}`);
+    if (layer !== 'add') await app.tap(`${layer}-input-layer`, 45, 35);
+    const points = layer === 'knife' ? [[44, 41]] : layer === 'add' ? [[76, -4], [70, 10]] : [[42, 32], [44, 32], [44, 34]];
+    for (const [x, y] of points.slice(0, count)) await app.tap(`${layer}-input-layer`, x!, y!);
+    const before = app.store.getState().domain;
+    const notices = vi.spyOn(StatusMessageStore.prototype, 'notice');
+    await app.click('tool-edit.select');
+    expect(app.has(`${layer}-draft-discard-confirm`)).toBe(count === 3);
+    if (count === 3) await app.click(`${layer}-draft-discard-yes`);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().activeTool).toBe(TOOL_ID.EditSelect);
+    const discarded = DRAFT_DISCARD_STRINGS.discarded(count);
+    expect(notices.mock.calls.filter(([text]) => text === discarded)).toHaveLength(count > 0 ? 1 : 0);
+    if (count > 0) {
+      expect(app.text('statusbar-result')).toBe(DRAFT_DISCARD_STRINGS.discarded(count) + '×');
+    } else {
+      expect(app.text('statusbar-result')).not.toContain('捨てました');
+    }
+  });
+});
+
+it('B413: 同じ道具を構え直すために一度外すときは、持ち替えの知らせを出さない', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click('tool-edit.ring');
+  await app.tap('ring-edit-input-layer', 45, 35);
+  await app.tap('ring-edit-input-layer', 42, 32);
+  expect(app.text('ring-edit-vertex-count')).toBe('1');
+  const before = app.store.getState().domain;
+  const result = app.text('statusbar-result');
+  act(() => app.store.getState().setActiveTool(null));
+  await app.flush();
+  act(() => app.store.getState().setActiveTool(TOOL_ID.EditRing));
+  await app.flush();
+  expect(app.text('statusbar-result')).toBe(result);
+  expect(app.store.getState().domain).toBe(before);
 });
