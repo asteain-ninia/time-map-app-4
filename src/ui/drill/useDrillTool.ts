@@ -29,7 +29,7 @@ import {
 } from '../../domain/consistency/index';
 import type { Feature, LeafFeature, NewFeatureProperties } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
-import type { FeatureId } from '../../domain/ids';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
@@ -37,7 +37,6 @@ import {
   DRILL_STATUS,
   drillRegion,
   toEditProposal as toDrillEditProposal,
-  type DrillIdPorts,
   type DrillSnapshot,
 } from '../../domain/drill/index';
 
@@ -73,7 +72,7 @@ export interface UseDrillToolOptions<S> {
   readonly resolveFeature: ResolveFeature;
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
-  readonly ids: DrillIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を新しくできた地物が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
    * id は使い回さない。`createVertexReuseCheck`。分割の道具と同じ）。省略時は常に使い回す。

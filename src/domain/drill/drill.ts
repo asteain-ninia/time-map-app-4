@@ -21,7 +21,7 @@
 import { type WorldCoordinate } from '../coordinate';
 import type { Feature, LeafFeature, NewFeatureProperties } from '../feature';
 import { FEATURE_KIND } from '../feature';
-import type { FeatureId } from '../ids';
+import type { FeatureId, ShapeToolIdPorts } from '../ids';
 import type { TimePoint } from '../time/time-point';
 import type { VertexStore } from '../vertex';
 import type { VertexReuseCheck } from '../vertex-reuse';
@@ -35,7 +35,6 @@ import { drillRejectMessage } from './messages';
 import {
   assembleDrillProposal,
   type DrillEditProposal,
-  type DrillIdPorts,
 } from './proposal';
 
 // ---------------------------------------------------------------------------
@@ -61,7 +60,7 @@ export interface DrillInput {
   /** The new feature's initial properties (name / color / kindLabel). */
   readonly newProperties: NewFeatureProperties;
   /** Injected id ports (pure & deterministic; redo replays recorded ids 教訓5.20). */
-  readonly ids: DrillIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を新しくできた地物が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は
    * 使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。

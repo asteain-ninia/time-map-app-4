@@ -31,7 +31,7 @@ import {
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { buildPieceShape, buildRemap, createVertexPool, groupVerticesByKey } from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import type { FeatureId, RingId, VertexId, ShapeToolIdPorts } from '../ids';
 import { isAlternationValid, type Shape } from '../ring';
 import { containerKey, type SharedEdgeCutSpec, type VertexRemap } from '../shared-vertex';
 import { type Vertex } from '../vertex';
@@ -77,16 +77,6 @@ export function createInheritanceChoice(inherit: InheritanceSide): InheritanceCh
 /** n-way factory (HB3-5/19): pick the piece at `inheritIndex` to keep the original identity. */
 export function createInheritanceChoiceAt(inheritIndex: number): InheritanceChoice {
   return { inherit: inheritIndex === 0 ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B, inheritIndex };
-}
-
-// ---------------------------------------------------------------------------
-// ID ports (injected; pure & deterministic)
-// ---------------------------------------------------------------------------
-
-export interface SplitIdPorts {
-  readonly nextFeatureId: () => FeatureId;
-  readonly nextVertexId: () => VertexId;
-  readonly nextRingId: () => RingId;
 }
 
 // ---------------------------------------------------------------------------
@@ -210,7 +200,7 @@ export interface AssembleSplitInput {
   readonly result: SplitResult;
   readonly choice: InheritanceChoice;
   readonly nonInherited: NewFeatureProperties;
-  readonly ids: SplitIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
    * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。

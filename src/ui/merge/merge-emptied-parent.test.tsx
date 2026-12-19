@@ -24,13 +24,12 @@ import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/ind
 import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../../domain/deletion/fixtures';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
 import type { Feature } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   buildMergeProposal,
   mergeGainingParentId,
   MERGE_STATUS,
   toMergeEditProposal,
-  type MergeIdPorts,
   type MergeProposal,
 } from '../../domain/merge/index';
 import { MERGE_LATER_ANCHORS, PROPERTY_DECISION, type MergeLaterAnchors } from '../../domain/merge/decision';
@@ -167,9 +166,9 @@ function proposeAt(
   targetIds: readonly FeatureId[],
   idPrefix = '',
   laterAnchors?: MergeLaterAnchors,
-): { readonly proposal: MergeProposal; readonly ids: MergeIdPorts } {
+): { readonly proposal: MergeProposal; readonly ids: ShapeToolIdPorts } {
   let n = 0;
-  const ids: MergeIdPorts = {
+  const ids: ShapeToolIdPorts = {
     nextFeatureId: () => asFeatureId(`${idPrefix}R${String((n += 1))}`),
     nextVertexId: () => asVertexId(`${idPrefix}mv-${String((n += 1))}`),
     nextRingId: () => asRingId(`${idPrefix}mr-${String((n += 1))}`),

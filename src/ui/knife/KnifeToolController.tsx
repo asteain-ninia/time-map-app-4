@@ -36,7 +36,7 @@ import type { ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
-import type { FeatureId } from '../../domain/ids';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import { featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import {
@@ -88,7 +88,6 @@ import {
   type ResolveVertexStore,
   type StartSplitProcess,
 } from './useKnifeTool';
-import { type SplitIdPorts } from '../../domain/knife/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
@@ -125,7 +124,7 @@ export interface KnifeToolControllerProps<S> {
   /** U13 process-start adapter (host-bound; spec §依存 U13). */
   readonly startProcess: StartSplitProcess<S>;
   /** Injected id minting (NFR 5.8). */
-  readonly ids: SplitIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */

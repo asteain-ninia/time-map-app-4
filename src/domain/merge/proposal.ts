@@ -47,7 +47,7 @@ import {
 import { resyncChildLists } from '../hierarchy/child-lists';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId, type ShapeToolIdPorts } from '../ids';
 import { isAlternationValid } from '../ring';
 import { buildPieceShape, buildRemap, createVertexPool, pieceCoordKey } from '../piece-vertices';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -83,14 +83,6 @@ import {
   MSG_MERGE_UNION_REJECTED,
   mergeRejectMessage,
 } from './messages';
-
-// --- ID ポート (注入; 純粋・決定的, 教訓 5.20 / 5.37) ------------------------
-
-export interface MergeIdPorts {
-  readonly nextFeatureId: () => FeatureId;
-  readonly nextVertexId: () => VertexId;
-  readonly nextRingId: () => RingId;
-}
 
 // --- 種別判定 (FR-51, 教訓 5.6 / §4 単一の真実源) ---------------------------
 
@@ -371,7 +363,7 @@ export function mergeGainingParentId(decision: ParentDecision): FeatureId | unde
  */
 function realizeParent(
   decision: ParentDecision,
-  ids: MergeIdPorts,
+  ids: ShapeToolIdPorts,
   period: { readonly startYear: number; readonly endYear: number },
   defaultColor: ColorInfo,
 ): RealizedParent {
@@ -409,7 +401,7 @@ export interface BuildMergeProposalInput {
   readonly targetIds: readonly FeatureId[];
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
-  readonly ids: MergeIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を結んだ国が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる
    * id は使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
@@ -550,7 +542,7 @@ function assembleLeafOnly(
   props: NewFeatureProperties,
   realizedParent: RealizedParent,
   emptied: ReadonlySet<FeatureId>,
-  ids: MergeIdPorts,
+  ids: ShapeToolIdPorts,
   reusable: VertexReuseCheck,
 ): MergeProposalResult {
   const unioned = unionLeafShapes(forest, vertices, targetIds);

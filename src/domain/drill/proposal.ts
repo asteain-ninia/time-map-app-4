@@ -44,22 +44,12 @@ import {
   type BuiltPieceShape,
 } from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import type { FeatureId, VertexId, ShapeToolIdPorts } from '../ids';
 import { isAlternationValid, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { type Vertex, type VertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import { type DrillGeometry } from './drill-geometry';
-
-// ---------------------------------------------------------------------------
-// ID ports (injected; pure & deterministic)
-// ---------------------------------------------------------------------------
-
-export interface DrillIdPorts {
-  readonly nextFeatureId: () => FeatureId;
-  readonly nextVertexId: () => VertexId;
-  readonly nextRingId: () => RingId;
-}
 
 // ---------------------------------------------------------------------------
 // 形を組むときの種（元の頂点のどれを、id と体のまま使うか）
@@ -197,7 +187,7 @@ export interface AssembleDrillInput {
   readonly geometry: DrillGeometry;
   /** The new feature's initial properties (from U23's add入力フロー). */
   readonly newProperties: NewFeatureProperties;
-  readonly ids: DrillIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を新しくできた地物が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
    * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。

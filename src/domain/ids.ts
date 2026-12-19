@@ -42,6 +42,17 @@ export type DomainId =
   | AnchorId
   | SharedVertexGroupId;
 
+/**
+ * 形を持つ地物を新しく組む道具（穴あけ・分割・合体）の採番の口。地物・頂点・輪の id を 1 つずつ出す。
+ * 呼び出し側が注入するので、提案の組み立ては隠れた状態を持たず、試験で結果が決まる（教訓 5.20 / 5.37）。
+ * 追加の道具の口（`add/proposal.ts` の `AddIdPorts`）は、点と線に輪が要らないので輪の口を別に任意で受ける。
+ */
+export interface ShapeToolIdPorts {
+  readonly nextFeatureId: () => FeatureId;
+  readonly nextVertexId: () => VertexId;
+  readonly nextRingId: () => RingId;
+}
+
 // --- Constructors -----------------------------------------------------------
 //
 // Construction goes through explicit factories rather than `as` casts spread

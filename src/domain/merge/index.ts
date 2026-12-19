@@ -45,7 +45,6 @@ export {
 } from './candidates';
 
 export {
-  type MergeIdPorts,
   MERGE_KIND,
   type MergeKind,
   classifyMerge,

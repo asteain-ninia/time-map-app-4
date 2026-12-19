@@ -17,14 +17,13 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   allowedMergeParentCandidates,
   buildMergeProposal,
   MERGE_STATUS,
   msgMergeParentCycle,
   toMergeEditProposal,
-  type MergeIdPorts,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MSG_AFFILIATION_CYCLE } from '../../domain/affiliation/messages';
@@ -123,7 +122,7 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
 
 /** `year` 年に連合 A と連合 G を結合し、結果地物を `decision` に置く確定を、画面と同じ道で走らせる。 */
 /** 3200 年に連合 A と連合 G を結合する提案（`decision` に置く）。 */
-function proposeAG(root: DomainProject, year: number, decision: ParentDecision, ids: MergeIdPorts) {
+function proposeAG(root: DomainProject, year: number, decision: ParentDecision, ids: ShapeToolIdPorts) {
   return buildMergeProposal({
     features: featuresAt(root, year),
     vertices: createVertexStore(verticesAt(root, year)),
@@ -139,7 +138,7 @@ function proposeAG(root: DomainProject, year: number, decision: ParentDecision, 
 
 function mergeAG(root: DomainProject, year: number, decision: ParentDecision): ProcessResult<DomainProject> {
   let n = 0;
-  const ids: MergeIdPorts = {
+  const ids: ShapeToolIdPorts = {
     nextFeatureId: () => asFeatureId(`R${String((n += 1))}`),
     nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
     nextRingId: () => asRingId(`mr-${String((n += 1))}`),
@@ -202,7 +201,7 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     expect(allowedMergeParentCandidates(featuresAt(root, 3200), [fid('A'), fid('G')]).map((c) => String(c.featureId))).not.toContain('D');
     // 候補と同じ述語（所属変更の候補の述語。B249）で、提案の組み立てが断る。
-    const ids: MergeIdPorts = {
+    const ids: ShapeToolIdPorts = {
       nextFeatureId: () => asFeatureId('R1'),
       nextVertexId: () => asVertexId('mv-1'),
       nextRingId: () => asRingId('mr-1'),

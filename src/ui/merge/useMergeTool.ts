@@ -25,7 +25,7 @@ import {
 } from '../../domain/consistency/index';
 import type { Feature } from '../../domain/feature';
 import { absentAggregates } from '../../domain/hierarchy/existence';
-import type { FeatureId } from '../../domain/ids';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
@@ -43,7 +43,6 @@ import {
   validateMergePreconditions,
   type MergeCandidate,
   type MergeParentCandidate,
-  type MergeIdPorts,
   type MergeLaterAnchors,
   type ParentDecision,
   type PropertyDecision,
@@ -92,7 +91,7 @@ export interface UseMergeToolOptions<S> {
    * (B135)。省略すると対象の集合が変わったときだけ取り直す。
    */
   readonly liveRevision?: unknown;
-  readonly ids: MergeIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を結んだ国が使い回してよいかの判定を、確定の時点で作って返す（後ろの錨に出てくる
    * id は使い回さない。`createVertexReuseCheck`）。省略時は常に使い回す。

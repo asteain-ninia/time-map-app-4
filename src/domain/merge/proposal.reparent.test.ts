@@ -23,16 +23,15 @@ import {
   pointInPolygon,
   type GeoMultiPolygon,
 } from '../geometry/index';
-import { asFeatureId, asRingId, asVertexId, type RingId, type VertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId, type RingId, type VertexId, type ShapeToolIdPorts } from '../ids';
 import { buildPieceShape, createVertexPool } from '../piece-vertices';
 import { isAlternationValid, RING_KIND } from '../ring';
 import { EMPTY_VERTEX_SEED } from '../vertex-reuse';
 
-import type { MergeIdPorts } from './proposal';
 
 const c = createCoordinate;
 
-function makeIdPorts(): MergeIdPorts {
+function makeIdPorts(): ShapeToolIdPorts {
   let f = 0;
   let v = 0;
   let r = 0;
