@@ -865,6 +865,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     [store, onFocusFeatureCamera],
   );
 
+  // 道具を捨てると視点を合わせる可否が変わる。確認を終えた時点の関数を使う。
+  const selectFeatureRef = useRef(selectFeature);
+  useLayoutEffect(() => {
+    selectFeatureRef.current = selectFeature;
+  }, [selectFeature]);
+
   // 確認には同じ関数を預け、行を押し直したら中身だけを差し替える。
   const pendingRow = useRef<(() => void) | null>(null);
   const resumeRow = useCallback((): void => {
@@ -893,7 +899,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           now.selection !== before.selection ||
           featureByIdAt(getRoot(), getTime(), featureId) === undefined
         ) return;
-        selectFeature(featureId);
+        selectFeatureRef.current(featureId);
       };
     },
     [askBeforeRowSelect, selectFeature, store, getRoot, getTime, resumeRow],

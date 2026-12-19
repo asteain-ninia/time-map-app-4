@@ -1119,29 +1119,50 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     });
   });
 
-  it('一覧で別の地物を選ぶと、右の欄を聞いてから道具を聞く', async () => {
+  it.each([
+    ['ring', 'tool-edit.ring', 'ring-edit'] as const,
+    ['add', 'tool-add.area', 'add'] as const,
+  ])('一覧で別の地物を選ぶと、道具で捨てるときだけ右の欄を聞く: %s', async (_name, tool, layer) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
-    await app.click('tool-edit.ring');
-    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
-      await app.tap('ring-edit-input-layer', lon, lat);
-    }
+    await app.click(tool);
+    if (layer === 'ring-edit') await app.tap(`${layer}-input-layer`, 45, 35);
+    const points = layer === 'ring-edit' ? [[42, 32], [44, 32], [44, 34]] : [[76, -4], [70, 10], [90, 10]];
+    for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon!, lat!);
+    const pointCount = () => app.text(`${layer}-vertex-count`);
+    const board = `${layer}-draft-discard`;
+    expect(pointCount()).toBe('3');
     await draftName(app);
-    await app.click('feature-list-item-a');
+    const before = app.store.getState().domain;
+    const name = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+    const request = async (target: 'a' | 'b') => {
+      await app.click(target === 'a' ? 'feature-list-item-a' : 'feature-list-item-b');
+      expect(app.has('draft-discard-confirm')).toBe(false);
+      expect(app.text(`${board}-confirm`)).toContain(DRAFT_DISCARD_STRINGS.message(3, 'select'));
+      expect(app.store.getState().activeFeature).toBe(fid('g'));
+      expect(app.store.getState().domain).toBe(before);
+      expect(name).toHaveValue('編集中');
+    };
+
+    await request('a');
+    await app.click(`${board}-no`);
+    expect(app.has(`${board}-confirm`)).toBe(false);
+    expect(confirmations(app)).toEqual([]);
+    expect(name).toHaveValue('編集中');
+    expect(pointCount()).toBe('3');
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+
+    await request('b');
+    await app.click(`${board}-yes`);
     expect(confirmations(app)).toEqual(['draft-discard-confirm']);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(name).toHaveValue('編集中');
+    expect(pointCount()).toBe('0');
 
-    await app.click('draft-discard-keep');
-    expect(confirmations(app)).toEqual([]);
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-
-    await app.click('feature-list-item-a');
     await app.click('draft-discard-drop');
-    expect(confirmations(app)).toEqual(['ring-edit-draft-discard-confirm']);
-    await app.click('ring-edit-draft-discard-yes');
     expect(confirmations(app)).toEqual([]);
-    expect(app.store.getState().activeFeature).toBe(fid('a'));
+    expect(app.store.getState().activeFeature).toBe(fid('b'));
+    expect(app.store.getState().domain).toBe(before);
   });
 
   it('一覧の右クリックは、別の地物のメニューだけを開き、打ちかけを捨てない', async () => {
