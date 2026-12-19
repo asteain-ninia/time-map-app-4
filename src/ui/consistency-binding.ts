@@ -2421,6 +2421,9 @@ function editIntervalState(
   // 1 つ前の歴史の錨が延びるが、その年からの一覧を実際の所属に揃える（B255）ので、同じ年に同じ中身の歴史の錨が
   // またでき、記録は消す前と同じになる。押す前の空打ちも確定もこの 1 本を通るので、予告と確定が同じ答えを出す。
   if (sameRecords(root, edited.histories)) {
+    if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) {
+      return { ok: false, reason: { code: 'startLeavesRecordsUnchanged' } };
+    }
     return {
       ok: false,
       reason: { code: intent.op === ANCHOR_INTERVAL_OP.Delete ? 'deleteChangesNothing' : 'noChange' },

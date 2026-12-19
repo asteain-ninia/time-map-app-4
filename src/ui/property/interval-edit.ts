@@ -131,6 +131,7 @@ export function intervalRejectionMessage(reason: IntervalRejectReason): string {
   // （バグ狩り 2026-11-08-5 の 1-2）。
   if (reason.code === 'endHereNoSurvivingPeriod') return CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod;
   if (reason.code === 'noChange') return PROPERTY_TEXT.intervalNoChange;
+  if (reason.code === 'startLeavesRecordsUnchanged') return PROPERTY_TEXT.intervalStartLeavesRecordsUnchanged;
   // 消しても記録が変わらない歴史の錨（B255 の残り）。理由がそのまま文なので「変更できません」を付けない。
   if (reason.code === 'deleteChangesNothing') return PROPERTY_TEXT.intervalDeleteChangesNothing;
   // 動かしても記録が変わらない（問 2 の段 Q2-12a）。消す側と同じく「変更できません」を付けない。

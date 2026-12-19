@@ -141,6 +141,60 @@ async function resolveConflict(app: AppBench): Promise<void> {
   expect(app.has('conflict-dialog')).toBe(false);
 }
 
+describe('B370: 下位領域の一覧だけの錨の開始を動かす', () => {
+  const priorYear = timePointYear(1000);
+  const changeYear = timePointYear(1500);
+  it.each(['same-date', 'earlier', 'later', 'rename'] as const)(
+    '右の欄から入力する: %s', async (kind) => {
+      const a = leafTile('A', 0, 0, 8, 8, 'P');
+      const aAfter = leafTile('A', 0, 0, 8, 8, 'Q');
+      const b = leafTile('B', 20, 0, 8, 8, 'P');
+      const c = leafTile('C', 40, 0, 8, 8, 'Q');
+      const app = await mount({ ...buildEmptyProject(), histories: [
+        history('P', [
+          { year: 1000, features: [aggregate('P', ['A','B'])], vertices: [] },
+          { year: 1500, features: [kind === 'rename' ? withName(aggregate('P', ['B']), '改名 P') : aggregate('P', ['B'])], vertices: [] },
+        ]),
+        history('Q', [
+          { year: 1000, features: [aggregate('Q', ['C'])], vertices: [] },
+          { year: 1500, features: [aggregate('Q', ['C','A'])], vertices: [] },
+        ]),
+        history('A', [{ year: 1000, features: [a.feature], vertices: a.vertices }, { year: 1500, features: [aAfter.feature], vertices: aAfter.vertices }]),
+        history('B', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+        history('C', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
+      ] });
+      expect(app.has('repair-dialog')).toBe(false);
+      await startEditing(app, 1550);
+      const before = app.store.getState().domain;
+      expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+      await app.click('feature-list-item-P');
+      expect(app.store.getState().activeFeature).toBe(fid('P'));
+      await app.click('anchor-section-summary');
+      await app.click('anchor-interval-summary-anchor-P-1');
+      const year = kind === 'same-date' ? 1500 : kind === 'later' ? 1700 : 1200;
+      act(() => {
+        fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-P-1-year'), { target: { value: String(year) } });
+      });
+      const undo = app.text('app-can-undo');
+      await app.click('anchor-interval-start-anchor-P-1-confirm');
+      const after = app.store.getState().domain;
+      if (kind === 'rename') {
+        expect(after).not.toBe(before);
+        expect(featureByIdAt(after, timePointYear(1300), fid('P'))?.attributes.name).toBe('改名 P');
+        expect(app.text('app-can-undo')).not.toBe(undo);
+        expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+        return;
+      }
+      expect(after).toBe(before);
+      expect(after.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start)).toEqual([priorYear, changeYear]);
+      expect(app.text('app-can-undo')).toBe(undo);
+      expect(app.text('anchor-interval-message-anchor-P-1')).toBe(kind === 'same-date'
+        ? '値が変わっていません。存続期間はそのままです。'
+        : '開始を動かしても、各時点の記録は変わりません。開始は動かしませんでした。');
+    },
+  );
+});
+
 describe('頂点の削除の確認', () => {
   it.each([
     { selection: ['m'], shapeChanges: false },
