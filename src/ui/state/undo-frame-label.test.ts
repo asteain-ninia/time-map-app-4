@@ -22,6 +22,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 
+import { featureByIdAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { COMMAND_LABEL_TEXT } from '../shell/command-result-strings';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './undo-frame-label';
@@ -165,6 +166,43 @@ describe('対象の名前を引く', () => {
     expect(soleTouchedFeatureName(touched, current, future, Y0)).toBeNull();
     expect(soleTouchedFeatureName(touched, future, current, Y0)).toBeNull();
     expect(soleTouchedFeatureName(new Set([B]), future, future, Y0)).toBeNull();
+  });
+
+  it('確定前後の同じ位置にある不変の系列は、一度だけ地物を数える', () => {
+    const current = project(['a', '南ケナ州']);
+    const other = project(['b', 'バアカ']).histories[0]!;
+    const entries = other.series.entries.map((e) => ({ ...e, start: timePointYear(1000) }));
+    let reads = 0;
+    const unchanged = {
+      ...other,
+      series: { get entries() { reads += 1; return entries; } },
+    };
+    const before = { ...current, histories: [...current.histories, unchanged] };
+    const after = { ...current, histories: [...project(['a', '北ケナ州']).histories, unchanged] };
+    // 年の断面を温め、ここでは名前を選ぶ関門の走査だけを数える。
+    featureByIdAt(before, Y0, A);
+    featureByIdAt(after, Y0, A);
+    reads = 0;
+    expect(soleTouchedFeatureName(new Set([A, asVertexId('a-0')]), before, after, Y0)).toBe('北ケナ州');
+    expect(reads).toBe(1);
+  });
+
+  it('系列 id が同じでも、中身が替われば他の年に同居する地物を数える', () => {
+    const current = project(['a', '南ケナ州']);
+    const owner = project(['b', 'バアカ']).histories[0]!;
+    const entry = { ...owner.series.entries[0]!, start: timePointYear(1000) };
+    const late = project(['embedded', '別の年の地物']).histories[0]!.series.entries[0]!.anchor.snapshot.features[0]!;
+    const snapshot = entry.anchor.snapshot;
+    const replacement = { ...entry, anchor: { ...entry.anchor, snapshot: {
+      ...snapshot, features: [...snapshot.features, late],
+    } } };
+    const before = { ...current, histories: [...current.histories, { ...owner, series: { entries: [entry] } }] };
+    const after = { ...current, histories: [...current.histories, { ...owner, series: { entries: [replacement] } }] };
+    // 頂点として届いた文字列も、別の年に実際の地物 id としてあれば除外しない。
+    const touched = new Set([A, asVertexId('embedded')]);
+    expect(soleTouchedFeatureName(touched, before, before, Y0)).toBe('南ケナ州');
+    expect(soleTouchedFeatureName(touched, before, after, Y0)).toBeNull();
+    expect(soleTouchedFeatureName(touched, after, before, Y0)).toBeNull();
   });
 
   it('地物でない id は数えない', () => {
