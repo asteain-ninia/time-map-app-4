@@ -552,6 +552,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 一度も対象が変わっていない状態で打ちかけを捨てていた（N-04 が効かない）。
   const [seed, setSeed] = useState<DraftSeed>({ key: editTargetKey, baseline, origin });
   const [draft, setDraft] = useState<PropertyEditValues>(baseline);
+  // 値を元に戻しても文字の履歴は残る（B393）。値の汚れや確認の条件とは別に持つ。
+  const [nameHistory, setNameHistory] = useState<{ seed: DraftSeed; time: TimePoint } | null>(null);
   // 増分 8E の再手直し（G-15 / 再検証 3-1）: 「この下書きで 1 度、自動配色を OFF にしたか」。
   // **下書きと同じ場所** に持ち、下書きを作り直すところ（`setDraft(baseline)` の 4 か所）で一緒に
   // 消す。「見た目」の欄の部品に持たせると、選択を外す・居ない年へ動いたときに部品だけが外れて
@@ -723,9 +725,17 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     [onDraftConfirmChange],
   );
 
+  // 下書きが採用している地物・錨・確定値と、実際に打った時点にだけ従う。
+  // 聞いている途中なら手元の覚えは残し、移動が確定したら同じ年内でも捨てる。
+  const nameHistoryHere = nameHistory !== null && nameHistory.seed === seed &&
+    nameHistory.time.granularity === currentTime.granularity &&
+    compareNormalizedTime(nameHistory.time, currentTime, calendar) === 0;
+  if (nameHistory !== null && !nameHistoryHere && pendingDiscard === null) setNameHistory(null);
+
   const patchDraft = useCallback((next: Partial<PropertyEditValues>) => {
+    if (next.name !== undefined) setNameHistory({ seed, time: currentTime });
     setDraft((prev) => ({ ...prev, ...next }));
-  }, []);
+  }, [seed, currentTime]);
 
   const patchDetailDocument = useCallback(
     (next: string) => {
@@ -836,6 +846,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       // 教訓 5.53: 保存が成功すると編集対象（地物×錨×年）が変わる。**いま保存した値**
       // だけを例外として覚えておき、次に対象が変わったときに黙って追従させる。
       setSavedValues(draft);
+      setNameHistory(null);
       return true;
     } catch (err) {
       setMessage(`${PROPERTY_STRINGS.saveFailedPrefix}${String(err)}`);
@@ -1159,6 +1170,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               nameInputRef={nameInputRef}
               onSubmit={handleSubmitField}
               pristine={!dirty}
+              nameTextHistory={nameHistoryHere}
               onEscape={focusLedger}
               autoColorWentManual={autoColorWentManual}
               onAutoColorWentManual={markAutoColorWentManual}
