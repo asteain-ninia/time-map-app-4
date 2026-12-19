@@ -4,7 +4,7 @@ import { asFeatureId, type FeatureId } from '../ids';
 import { buildAdjacencyGraph, type AdjacencyEdge } from './adjacency';
 import { computeColorPlan, computeColorPlanFor } from './auto-color';
 import { deriveSelectedColor } from './color-math';
-import { DEFAULT_PALETTE, colorAtIndex } from './palette';
+import { DEFAULT_PALETTE, colorAtIndex, createPalette } from './palette';
 
 function f(n: number): FeatureId {
   return asFeatureId(`f${String(n).padStart(2, '0')}`);
@@ -107,5 +107,24 @@ describe('computeColorPlan — 派生色も保つ（keepFillById）', () => {
       new Map([[d, keepFill]]),
     );
     expect(alone.get(d)!.fillColor).toBe(keepFill);
+  });
+});
+
+describe('computeColorPlan — 同色が重なったパレットと表記ゆれ', () => {
+  it('基準色が全部同じでも、互いに隣り合う 4 面は派生色で分かれる', () => {
+    const palette = createPalette('dup', ['#ff0000', '#ff0000', '#ff0000']);
+    const edges: Array<[number, number]> = [[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
+    const plan = computeColorPlan(graphOf(4, edges), palette, allNodes(4));
+    const fills = [0,1,2,3].map((i) => plan.get(f(i))?.fillColor);
+    expect(new Set(fills).size).toBe(4);
+  });
+
+  it('手で塗った隣の色が大文字・3桁表記でも、同じ色を避ける', () => {
+    const g = graphOf(2, [[0, 1]]);
+    for (const pinned of ['#4E79A7', '#f00']) {
+      const palette = pinned === '#f00' ? createPalette('t', ['#ff0000', '#00ff00']) : DEFAULT_PALETTE;
+      const plan = computeColorPlan(g, palette, new Set([f(0)]), new Map([[f(1), pinned]]));
+      expect(plan.get(f(0))?.fillColor.toLowerCase()).not.toBe(pinned === '#f00' ? '#ff0000' : '#4e79a7');
+    }
   });
 });
