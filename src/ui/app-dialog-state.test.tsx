@@ -1,7 +1,7 @@
 // 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルを落とす・右の欄の編集）が割り込んだときの
 // 画面の状態。App の配線そのもの（どのダイアログを誰が閉じるか・どの道具を構え直すか）を見るので、App を丸ごと描く。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -504,6 +504,109 @@ describe('道具が描きかけを持っているときの右クリック', () =
     await app.flush();
     await choose(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
     expect(app.text('delete-impact')).toContain('「シー」を全部の年から消します');
+  });
+});
+
+describe('B266: 使われない錨が残れば「記録ごと無くなった」と言わない', () => {
+  it.each(['retained-prefix', 'whole-removal', 'later-return'] as const)('%s', async (mode) => {
+    const f = leafTile('f', 0, 0, 8, 8);
+    const child = leafTile('f', 0, 0, 8, 8, 'd');
+    const g = leafTile('g', 20, 0, 8, 8, 'd');
+    const d = (children: readonly string[]) => withName(aggregate('d', children), '国 D');
+    const root: DomainProject = {
+      ...buildEmptyProject(),
+      histories: [
+        history('f', [
+          { year: 1000, features: [withName(f.feature, '州 F')], vertices: f.vertices },
+          { year: 2000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [withName(child.feature, '州 F')], vertices: child.vertices },
+        ]),
+        history('d', [
+          ...(mode === 'whole-removal' ? [] : [{ year: 1000, features: [d([])], vertices: [] }]),
+          { year: 2000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [d(['f'])], vertices: [] },
+          ...(mode === 'later-return' ? [
+            { year: 2600, features: [d([])], vertices: [] },
+            { year: 3000, features: [d(['g'])], vertices: [] },
+          ] : []),
+        ]),
+        ...(mode === 'later-return' ? [history('g', [{ year: 3000, features: [g.feature], vertices: g.vertices }])] : []),
+      ],
+    };
+    const saved: ReturnType<typeof serialize>[] = [];
+    const app = await mountApp(
+      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root,
+      ({ api }) => {
+        Object.assign(api, { save: async ({ manifest }: Parameters<typeof api.save>[0]) => {
+          saved.push(manifest);
+          return { ok: true, path: '/tmp/bench.gimoza' } as const;
+        } });
+      },
+    );
+    expect(app.has('repair-dialog')).toBe(false);
+    await startEditing(app, 1500, 'f');
+    const before = app.store.getState().domain;
+    expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+    expect(featureByIdAt(before, timePointYear(1000), fid('d'))).toBeUndefined();
+    expect(featureByIdAt(before, timePointYear(2000), fid('d'))).toBeDefined();
+    await app.click('end-here');
+    const group = app.text('end-here-impact-cascaded');
+    if (mode === 'whole-removal') {
+      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 D'));
+    } else {
+      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascaded('国 D', '2000年'));
+      expect(group).not.toContain('記録ごと無くなります');
+    }
+    if (mode === 'later-return') {
+      expect(group).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('国 D', '3000年'));
+      expect(group).not.toContain('2600年');
+    } else {
+      expect(group).not.toContain('再び現れます');
+    }
+    await app.click('end-here-impact-confirm');
+    const after = app.store.getState().domain;
+    const status = app.text('statusbar-result');
+    expect(status).toContain(PROPERTY_STRINGS.endHereDone('州 F', '1500年'));
+    if (mode === 'whole-removal') {
+      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 D'));
+    } else {
+      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascaded('国 D', '2000年'));
+      expect(status).not.toContain('記録ごと無くなりました');
+    }
+    if (mode === 'later-return') {
+      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedReturns('国 D', '3000年'));
+      expect(status).not.toContain('2600年');
+    } else {
+      expect(status).not.toContain('再び現れます');
+    }
+    const own = after.histories.find(h => h.featureId === fid('d'));
+    expect(own?.series.entries.map(entry => entry.start.year)).toEqual(
+      mode === 'whole-removal' ? undefined : mode === 'retained-prefix' ? [1000] : [1000, 2600, 3000],
+    );
+    if (own !== undefined) {
+      expect(own.series.entries[0]?.anchor.snapshot.features).toEqual([d([])]);
+      expect(own.series.entries[0]?.end).toEqual(timePointYear(2000));
+    }
+    expect(featureByIdAt(after, timePointYear(1000), fid('d'))).toBeUndefined();
+    expect(featureByIdAt(after, timePointYear(2000), fid('d'))).toBeUndefined();
+    expect(featureByIdAt(after, timePointYear(2600), fid('d'))).toBeUndefined();
+    expect(Boolean(featureByIdAt(after, timePointYear(3000), fid('d')))).toBe(mode === 'later-return');
+    const command = async (menu: 'edit' | 'file', id: keyof typeof MENU_ITEM_LABELS) => {
+      await app.click(`menu-${menu}`);
+      const entry = screen.getAllByRole('menuitem').find(e => e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
+      expect(entry).toBeDefined();
+      act(() => { fireEvent.click(entry!); });
+      await app.flush();
+    };
+    await command('edit', COMMAND_ID.EditUndo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+    await command('edit', COMMAND_ID.EditRedo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
+    await command('file', COMMAND_ID.FileSave);
+    await waitFor(() => expect(app.has('overwrite-confirm') || app.has('pre-save-confirm') || saved.length === 1).toBe(true));
+    if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
+    await waitFor(() => expect(app.has('pre-save-confirm') || saved.length === 1).toBe(true));
+    expect(app.has('pre-save-confirm')).toBe(mode === 'retained-prefix');
+    if (app.has('pre-save-confirm')) await app.click('pre-save-confirm');
+    await waitFor(() => expect(saved).toEqual([serialize(after)]));
   });
 });
 
