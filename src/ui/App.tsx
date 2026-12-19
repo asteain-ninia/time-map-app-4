@@ -234,6 +234,7 @@ import {
   STATUS_TONE,
   StatusMessageStore,
   moveTrailerKey,
+  stageDraftDiscardMoveTrailer,
   type StatusAction,
   type StatusMessage,
 } from './shell/status-message';
@@ -974,7 +975,7 @@ export function App(): JSX.Element {
       switch (cause) {
         case DRAFT_LOSS_CAUSE.TimeMoved:
           statusMessageStore.notice(what);
-          statusMessageStore.stageMoveTrailer(moveTrailerKey(time), DRAFT_DISCARD_STRINGS.trailer(what));
+          stageDraftDiscardMoveTrailer(statusMessageStore, time, what);
           return;
         case DRAFT_LOSS_CAUSE.RangeClamped: {
           const text = DRAFT_DISCARD_STRINGS.rangeClampedDiscarded(formatTimePoint(time), what);
