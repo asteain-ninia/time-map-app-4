@@ -294,7 +294,7 @@ import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
 import { mergeLaterAnchorLines } from './merge/merge-later-anchors-notice';
 import { reparentCarryNotice, reparentCycleNotice } from './reparent/carry-notice';
-import { planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
+import { endHereSurvivalRefusal, planEnding, type CascadedEnd } from '../domain/affiliation/interval-edit';
 import { deletionStateFromHistories, describeDeletionImpact } from '../domain/deletion/index';
 import { maxDerivedDepth } from '../domain/hierarchy/depth';
 import { FEATURE_KIND, featureDisplayName } from '../domain/feature';
@@ -335,7 +335,8 @@ import {
 // (fr96 本結線) the PURE right-click composition/dispatch (U36) + the live lookups
 // they read (単一真実源: the SAME resolveDisplayFor owners / shared-vertex derivation
 // the hit-test & renderer use, 教訓 5.29).
-import { endHereAtRunStart } from './property/interval-edit';
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
+import { DISABLE_REASON } from '../domain/context-menu/items';
 import { composeMenuFor } from './map/context-menu-adapter';
 import {
   sharedLookupFromSet,
@@ -2568,9 +2569,15 @@ export function App(): JSX.Element {
         // ドメインを引く。既に錨がある年では出したまま灰色にして理由を見せる
         // （「押せる項目を押したら拒否される」をなくす、出す=起きる, 教訓 5.6）。
         hasAnchorAt: (fid) => anchorExistsAt(fid, toYearPoint(s.currentTime)),
-        endHereAtRunStart: (fid) => endHereAtRunStart(
-          s.domain.histories.find((h) => h.featureId === fid)?.series, s.currentTime, calendar,
-        ),
+        endHereRefusal: (fid) => {
+          const series = s.domain.histories.find((h) => h.featureId === fid)?.series;
+          if (series === undefined) return null;
+          const refusal = endHereSurvivalRefusal(
+            series, fid, s.currentTime, calendar, () => liveExistenceIndex(s.domain, calendar),
+          );
+          return refusal === 'endHereNoSurvivingPeriod' ? DISABLE_REASON.EndHereNoSurvivingPeriod
+            : refusal === 'endNotAfterStart' ? DISABLE_REASON.EndHereAtRunStart : null;
+        },
         // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**を模型が
         // 運ぶので、「選んだ n 件をまとめて…」は出したときと同じ相手に発火する。
         markedFeatureIds: s.ledger.marked,
@@ -3037,7 +3044,9 @@ export function App(): JSX.Element {
       if (featureId === null) return null;
       const refusal = endAtAnchorRefusal(s.domain, featureId, entry, calendar);
       if (refusal === null) return null;
-      return refusal === 'absent' ? RAIL_STRINGS.menuReasonEndAtAbsent : RAIL_STRINGS.menuReasonEndAtRunStart;
+      if (refusal === 'absent') return RAIL_STRINGS.menuReasonEndAtAbsent;
+      if (refusal === 'no-surviving-period') return CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod;
+      return RAIL_STRINGS.menuReasonEndAtRunStart;
     },
     [store, calendar],
   );

@@ -11,6 +11,7 @@ import { asVertexId } from '../domain/ids';
 import { checkConsistency, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
+import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -19,6 +20,7 @@ import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
 import { featureByIdAt, featuresAt, leafShapeAt } from './live-lookup';
 import { anchorStartsAt } from './property/save-result';
+import { buildEndHereIntent } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { COMMAND_ID } from './shell/commands';
@@ -526,8 +528,14 @@ describe('道具が描きかけを持っているときの、地図の右クリ�
   });
 });
 
-describe('B374: 時間軸から実効の存続期間をすべて消さない', () => {
-  it.each(['empty-prefix','earlier','later'] as const)('%s',async mode=>{
+describe('B374: 終了で実効の存続期間をすべて消さない', () => {
+  it.each([
+    ['timeline', 'empty-prefix'], ['timeline', 'earlier'], ['timeline', 'later'],
+    ['panel', 'empty-prefix'], ['panel', 'earlier'], ['panel', 'later'],
+    ['map', 'empty-prefix'], ['map', 'earlier'], ['map', 'later'],
+    ['command', 'empty-prefix'],
+  ] as const)('%s: %s',async (route, mode)=>{
+
     const t=leafTile('t',0,0,8,8,'p');
     const s=leafTile('s',20,0,8,8,'p');
     const w=leafTile('w',60,0,8,8);
@@ -550,31 +558,56 @@ describe('B374: 時間軸から実効の存続期間をすべて消さない', (
       Object.assign(api,{save:capture,saveAs:capture});
     });
     expect(app.has('repair-dialog')).toBe(false);
-    await startEditing(app,1150,'p');
+    await startEditing(app,route === 'timeline' ? 1150 : 1100,'p');
     const before=app.store.getState().domain;
     expect(checkConsistency(before,CAL).inconsistencies).toEqual([]);
     expect(Boolean(featureByIdAt(before,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
     expect(featureByIdAt(before,timePointYear(1100),fid('p'))).toBeDefined();
-    const { readRailObservation }=await import('./e2e/rail-observation');
-    const marks=readRailObservation()?.getAnchorMarkPositions();
-    const lane=screen.getByTestId('anchor-lane');
-    expect(marks?.length).toBe(mode==='later'?3:2);
-    act(()=>{ fireEvent.contextMenu(lane,{clientX:lane.getBoundingClientRect().left+marks![1]!}); });
-    await app.flush();
-    const item=document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
-    expect(item?.textContent).toBe(PROPERTY_STRINGS.endHereLabel('1100年'));
-    if (mode === 'empty-prefix') {
-      expect(item.disabled).toBe(true);
-      expect(item.title).toBe(RAIL_STRINGS.menuReasonEndAtRunStart);
-      act(() => { fireEvent.click(item); });
+    if (route === 'command') {
+      const target = before.histories.find((h) => h.featureId === fid('p'))!.series.entries[1]!;
+      const intent = buildEndHereIntent(fid('p'), target.anchor.id, target.start);
+      const refused = { ok: false, reason: { code: 'endHereNoSurvivingPeriod' } };
+      expect(previewAnchorIntervalForRoot(before, intent)).toEqual(refused);
+      expect(createAnchorIntervalCommandForRoot(before, intent)).toEqual(refused);
+      expect(app.store.getState().domain).toBe(before);
+      return;
+    }
+    let item: HTMLButtonElement;
+    if (route === 'timeline') {
+      const { readRailObservation }=await import('./e2e/rail-observation');
+      const marks=readRailObservation()?.getAnchorMarkPositions();
+      const lane=screen.getByTestId('anchor-lane');
+      expect(marks?.length).toBe(mode==='later'?3:2);
+      act(()=>{ fireEvent.contextMenu(lane,{clientX:lane.getBoundingClientRect().left+marks![1]!}); });
       await app.flush();
+      item=document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+      expect(item?.textContent).toBe(PROPERTY_STRINGS.endHereLabel('1100年'));
+    } else if (route === 'panel') {
+      item=screen.getByTestId<HTMLButtonElement>('end-here');
+      expect(item.textContent).toBe(PROPERTY_STRINGS.endHereLabel('1100年'));
+    } else {
+      act(() => app.store.getState().setFilterDepthThreshold(0));
+      await app.flush();
+      await app.rightClick('map-input-layer', 4, 4);
+      item=screen.getAllByTestId<HTMLButtonElement>('context-menu-item').find(
+        (entry) => entry.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+      )!;
+      expect(item).toBeDefined();
+      expect(app.store.getState().activeFeature).toBe(fid('p'));
+    }
+    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(mode==='empty-prefix');
+    if (mode === 'empty-prefix' && route === 'timeline') {
+      expect(item.title).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
+    } else if (mode === 'empty-prefix' && route === 'panel') {
+      expect(item).toHaveAccessibleDescription(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
+    }
+    act(()=>{fireEvent.click(item);});
+    await app.flush();
+    if (mode === 'empty-prefix') {
       expect(app.has('end-here-impact')).toBe(false);
       expect(app.store.getState().domain).toBe(before);
       return;
     }
-    expect(item.disabled).toBe(false);
-    act(()=>{fireEvent.click(item);});
-    await app.flush();
     expect(app.has('end-here-impact')).toBe(true);
     await app.click('end-here-impact-confirm');
     const changed=app.store.getState().domain;

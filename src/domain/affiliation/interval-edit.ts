@@ -572,6 +572,34 @@ export function endRunInterval(
   return { ok: true, interval: { start: at, end: runEnd } };
 }
 
+/** 「ここで終了」は全期間の削除ではない。実効の期間が一つも残らない集約地物も断る（B374）。 */
+export type EndHereSurvivalRefusal = 'endNotAfterStart' | 'endHereNoSurvivingPeriod';
+
+export function endHereSurvivalRefusal(
+  series: AnchorSeries,
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+  getIndex: () => ExistenceIndex,
+  expectedAnchorId?: AnchorId,
+): EndHereSurvivalRefusal | null {
+  const resolved = resolveAt(series, at, calendar);
+  if (resolved.kind !== 'present' || (expectedAnchorId !== undefined && resolved.entry.anchor.id !== expectedAnchorId)) {
+    return null;
+  }
+  const cut = endRunInterval(series, resolved.entry.anchor.id, at, calendar);
+  if (!cut.ok) return cut.reason.code === 'endNotAfterStart' ? 'endNotAfterStart' : null;
+  const self = resolved.entry.anchor.snapshot.features.find((f) => f.id === featureId);
+  if (self?.kind !== FEATURE_KIND.Aggregate) return null;
+  const periods = existenceIntervals(getIndex(), featureId);
+  const { start, end } = cut.interval;
+  // 子の居ない生の錨は、存続期間として数えない。切る区間の外に一部でも残ればよい。
+  return periods.length > 0 && periods.every((period) =>
+    compare(start, period.start, calendar) <= 0 &&
+    (end === null || (period.end !== null && compare(period.end, end, calendar) <= 0)),
+  ) ? 'endHereNoSurvivingPeriod' : null;
+}
+
 export function mergeIntervals(intervals: readonly TimeInterval[], calendar: Calendar): readonly TimeInterval[] {
   const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));
   const out: { start: TimePoint; end: TimePoint | null }[] = [];
@@ -1686,6 +1714,9 @@ export function planEnding(
   const r = resolveAt(own.series, at, calendar);
   if (r.kind !== 'present') return null;
   const anchorId = r.entry.anchor.id;
+  let index: ExistenceIndex | undefined;
+  const getIndex = () => (index ??= existenceIndexOf(histories, calendar));
+  if (endHereSurvivalRefusal(own.series, featureId, at, calendar, getIndex) !== null) return null;
   const result = editFeatureInterval(
     histories,
     featureId,
@@ -1713,8 +1744,7 @@ export function planEnding(
       laterParents.set(parentId, e.start);
     }
   });
-  const index = existenceIndexOf(histories, calendar);
-  const childrenThen = new Set(childrenAt(existingChildIntervals(index, featureId), at, calendar));
+  const childrenThen = new Set(childrenAt(existingChildIntervals(getIndex(), featureId), at, calendar));
   return {
     promoted: result.promoted.filter((id) => childrenThen.has(id)),
     reappearsAt: reappears === undefined ? null : reappears.start,

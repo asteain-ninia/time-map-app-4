@@ -143,6 +143,7 @@ export const DISABLE_REASON = {
    * 分からず、有効のまま出すと「押しても何も起きない」になる — 出す=起きる, 教訓 5.6）。
    */
   AnchorAlreadyAtThisYear: 'anchorAlreadyAtThisYear',
+  EndHereNoSurvivingPeriod: 'endHereNoSurvivingPeriod',
   EndHereAtRunStart: 'endHereAtRunStart',
 } as const;
 
@@ -155,6 +156,7 @@ export const DISABLE_REASON_MESSAGE: Readonly<Record<DisableReason, string>> = {
     CONTEXT_MENU_ITEM_MESSAGES.disabledMergeNeedsMoreTargets,
   [DISABLE_REASON.EmphasisFromOtherAxis]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledEmphasisFromOtherAxis,
+  [DISABLE_REASON.EndHereNoSurvivingPeriod]: CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod,
   [DISABLE_REASON.EndHereAtRunStart]: CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtRunStart,
   [DISABLE_REASON.AnchorAlreadyAtThisYear]:
     CONTEXT_MENU_ITEM_MESSAGES.disabledAnchorAlreadyAtThisYear,

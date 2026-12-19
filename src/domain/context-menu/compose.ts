@@ -127,7 +127,7 @@ export interface ComposeInput {
    *   出したまま無効にする（「押しても無反応」を避ける、出す=起きる, 教訓 5.6）。
    */
   readonly hasAnchorAtCurrentTime?: boolean | undefined;
-  readonly endHereAtRunStart?: boolean | undefined;
+  readonly endHereRefusal?: typeof DISABLE_REASON.EndHereAtRunStart | typeof DISABLE_REASON.EndHereNoSurvivingPeriod | null | undefined;
   /**
    * いま印を付けてある地物（`markedFeatures`, 増分 7 / 設計書 §D.5）。任意 ―― 渡さない
    * 呼び出し側では印の項目そのものを出さない（既定は空集合）。
@@ -424,8 +424,8 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
         // こちらである（注記と実装が逆になっていた＝Fable #10）。
         // 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、どの地物にも出し、存続期間の初めだけ無効にする。押したときの
         // 可否は App 側の 1 か所が決める。
-        items.push(input.endHereAtRunStart === true
-          ? disabledItem(MENU_ITEM_KIND.EndHere, DISABLE_REASON.EndHereAtRunStart)
+        items.push(input.endHereRefusal != null
+          ? disabledItem(MENU_ITEM_KIND.EndHere, input.endHereRefusal)
           : enabledItem(MENU_ITEM_KIND.EndHere));
         // 共通項目 (点/線/面いずれでも): 削除 vs 頂点を削除 by whether vertices are selected.
         items.push(deleteItemFor(target.vertexIds.size > 0));
