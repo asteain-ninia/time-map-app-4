@@ -61,12 +61,12 @@ export const PERSISTENCE_MESSAGES = {
     `${quoted(name)}の上位領域のつながりが、${year}に食い違っています → 次に開くと直し方を聞かれます`,
 
   // --- 修復の選択肢（repair.ts の LABELS） ---
-  repairDropFeatureWithMissingVertex: '存在しない頂点を参照している地物を読み込みから除外します。',
+  repairDropFeatureWithMissingVertex: '存在しない頂点を参照している地物を、全部の年の記録ごと読み込みから除外します。',
   repairDetachToTopLevel: '親参照を解除して、この地物を最上位に変更します（全部の年で）。',
-  repairDropTopologyFeature: '階層が壊れている地物を読み込みから除外します。',
+  repairDropTopologyFeature: '階層が壊れている地物を、全部の年の記録ごと読み込みから除外します。',
   repairReconcileChildIds:
     '集約地物の下位領域一覧（childIds）を、各地物の親参照（parentId）に合わせて再構築します。',
-  repairDropShapeRoleFeature: '形状の規則に違反している地物を読み込みから除外します。',
+  repairDropShapeRoleFeature: '形状の規則に違反している地物を、全部の年の記録ごと読み込みから除外します。',
   repairMaterializeDirectDomain:
     '直轄領（元の形状から下位領域を除いた領域）を生成して集約化し、元の領域を保持したまま修復します（地物は削除しません）。',
   repairKeepLeafWithChildren:
@@ -79,8 +79,8 @@ export const PERSISTENCE_MESSAGES = {
   repairKeepUnsharedSeam:
     'そのまま残して読み込みます（記録は何も変えません。共有頂点でつながっていないので、境の頂点を動かすと境が離れます）。',
   repairDropRingHierarchyFeature:
-    'リング階層（領土と穴の入れ子関係・包含）が壊れている地物を読み込みから除外します。',
-  repairDropOverlappingFeature: '重なっている地物の一方を読み込みから除外します。',
+    'リング階層（領土と穴の入れ子関係・包含）が壊れている地物を、全部の年の記録ごと読み込みから除外します。',
+  repairDropOverlappingFeature: '重なっている地物の一方を、全部の年の記録ごと読み込みから除外します。',
   repairNormalizeSeries: '錨を時間順に整列し、重複・矛盾を解消します。',
   // 「空のタイムライン」と呼んでいたが、持ち主が居ないだけで中には地物の記録が残っている
   // （中身のある歴史を「空」と言うのは事実と違う）。本体の取り込みで言い直した。
