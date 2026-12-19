@@ -22,7 +22,7 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -377,7 +377,8 @@ export function RingEditToolController<S>(
   // 道具が受けないので、大域へ通す。
   const ringHasUndoPoint = ring.draft !== null;
   const onUndoPointChange = props.onUndoPointChange;
-  useEffect(() => {
+  // 面を掴んだ直後の Ctrl+Z も大域へ漏らさない（B391）。
+  useLayoutEffect(() => {
     if (onUndoPointChange === undefined) return;
     onUndoPointChange(ringHasUndoPoint);
     return () => onUndoPointChange(true);
@@ -477,7 +478,7 @@ export function RingEditToolController<S>(
   // dispatcher (教訓 c1e5534): the controller's OWN Ctrl+Z (undo vertex) is the only
   // handler (no double undo, H2) AND a stray global Delete cannot fire during a
   // ring-delete (H1). The flow is the single truth; we only mirror it up.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (onDrawingChange === undefined) return;
     // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
     // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。

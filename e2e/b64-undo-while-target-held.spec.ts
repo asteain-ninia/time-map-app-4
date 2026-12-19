@@ -183,6 +183,57 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
     }
   });
 
+  test('輪郭: 面を掴んだ直後の Ctrl+Z は、地物の履歴を戻さずに面を離す（B391）', async () => {
+    const { app, page } = await launchApp();
+    try {
+      const { a } = await twoFaces(page);
+      await page.getByTestId('tool-edit.ring').click();
+      const tool = page.getByTestId('ring-edit-tool');
+      const redo = page.getByTestId('app-can-redo');
+      const owner = page.getByTestId('app-focus-owner');
+      const count = page.getByTestId('ring-edit-vertex-count');
+      await expect(tool).toHaveAttribute('data-flow', 'selecting-target');
+
+      // 面を掴んだ DOM 更新を見たその場で押す。最初の頂点を打つ前に面を離す。
+      await tool.evaluate((element) => {
+        const observer = new MutationObserver(() => {
+          if (element.getAttribute('data-flow') !== 'drafting') return;
+          observer.disconnect();
+          element.setAttribute('data-accepted-target', '1');
+          (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true,
+          }));
+        });
+        observer.observe(element, { attributes: true, attributeFilter: ['data-flow'] });
+      });
+      await page.mouse.click(a.x, a.y);
+      await expect(tool).toHaveAttribute('data-accepted-target', '1');
+      expect(await redo.textContent()).toBe('0');
+      await expect(tool).toHaveAttribute('data-flow', 'selecting-target');
+      await expect(owner).toHaveText('map');
+
+      // 待機中は大域が受ける。掴み直したあとは従来の頂点取り消しと Escape を保つ。
+      await page.keyboard.press('Control+z');
+      await expect(redo).toHaveText('1');
+      await page.keyboard.press('Control+y');
+      await expect(redo).toHaveText('0');
+      await page.mouse.click(a.x, a.y);
+      await expect(count).toHaveText('0');
+      await page.mouse.click(a.x - 20, a.y - 20);
+      await expect(count).toHaveText('1');
+      await page.keyboard.press('Control+z');
+      await expect(count).toHaveText('0');
+      await expect(tool).toHaveAttribute('data-flow', 'drafting');
+      await expect(redo).toHaveText('0');
+      await page.keyboard.press('Escape');
+      await expect(tool).toHaveAttribute('data-flow', 'selecting-target');
+      await page.keyboard.press('Control+z');
+      await expect(redo).toHaveText('1');
+    } finally {
+      await app.close();
+    }
+  });
+
   test('輪郭: 頂点が無いときの Ctrl+Z は掴んだ面を離す。大域へ届くのは離したあと（所有者の裁定）', async () => {
     const { app, page } = await launchApp();
     try {
