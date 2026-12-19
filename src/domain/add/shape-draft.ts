@@ -11,11 +11,9 @@
 // `ShapeDraft` need not re-check the minimums (不正状態を表現不能, 技術方針 2.1).
 
 import type { WorldCoordinate } from '../coordinate';
-import { gridInteriorParameter, toCell } from '../geo/grid-edge';
 import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { ringIsCollinear } from '../geometry/invariants';
 import { ringSelfIntersects } from '../geometry/predicates';
-import { isOnQuantizeGrid } from '../geometry/quantize';
 import type { GeoRing } from '../geometry/types';
 
 import {
@@ -146,24 +144,6 @@ function toGeoRing(vertices: readonly PlacedVertex[]): GeoRing {
 }
 
 /**
- * 新しく置いた 3 点は保存の目盛りで比べる。吸着先が目盛りの外にある古い頂点なら、
- * 保存時もその座標を使うので従来どおり実座標で見る。経度は作図中の連続した周のまま扱う。
- */
-function faceHasNoArea(vertices: readonly PlacedVertex[], ring: GeoRing): boolean {
-  if (vertices.length !== 3 ||
-      !vertices.every((v) => isOnQuantizeGrid(v.sharedVertexCoordinate ?? v.coordinate))) {
-    return ringIsCollinear(ring);
-  }
-  const [first, middle, last] = ring
-    .map(({ lon, lat }) => ({ lon: toCell(lon), lat: toCell(lat) }))
-    .sort((a, b) => a.lon - b.lon || a.lat - b.lat);
-  // 経度順（同じなら緯度順）なので、一直線の真ん中は線分上にあるかだけで判定できる。
-  return (middle!.lon === first!.lon && middle!.lat === first!.lat) ||
-    (middle!.lon === last!.lon && middle!.lat === last!.lat) ||
-    gridInteriorParameter(first!, last!, middle!) !== undefined;
-}
-
-/**
  * Validate & construct a {@link ShapeDraft} from a session's placed vertices
  * (spec §形状確定). Rules (FR-76 / FR-25):
  *   - point: exactly the (single) placed vertex; a point can never be "too few"
@@ -191,7 +171,7 @@ export function confirmShape(session: AddSession): ConfirmResult {
     // **一直線を先に見分ける**（D7）。一直線に並んだ 3 点は自己交差ではないので、
     // 順番を逆にすると「交差しない形にしてください」という的外れな案内になる
     // （自己交差の判定は一直線も「交差」と答えるため）。
-    if (faceHasNoArea(session.vertices, ring)) {
+    if (ringIsCollinear(ring)) {
       return {
         status: CONFIRM_STATUS.Rejected,
         rejection: { kind: SHAPE_REJECT.NoArea },
