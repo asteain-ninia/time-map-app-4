@@ -54,8 +54,8 @@
 //
 // 純粋（I/O・時計・乱数なし）。時刻の比べは `compare` 1 本（教訓 5.16）。
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, resolveAt, type AnchorEntry } from '../anchor-series';
+import { createAnchorSnapshot } from '../anchor';
+import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
 import {
   aggregateRecordIntervals,
@@ -372,11 +372,7 @@ export function applyParentCarry(
       });
       if (features.every((f, k) => f === entry.anchor.snapshot.features[k])) return entry;
       changed = true;
-      return {
-        anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, entry.anchor.snapshot.vertices)),
-        start: entry.start,
-        end: entry.end,
-      };
+      return withEntrySnapshot(entry, createAnchorSnapshot(features, entry.anchor.snapshot.vertices));
     });
     if (!changed) continue;
     const updated: FeatureHistory = { featureId: plan.targetId, series: { entries } };

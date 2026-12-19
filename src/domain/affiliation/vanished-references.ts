@@ -4,8 +4,8 @@
 // 依存の少ない置き場にしてある。読み込みの検査（`persistence/consistency.ts`）と、確定の側（存続期間の編集
 // `interval-edit.ts` など）の両方から引くので、どちらにも依存しない。
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import type { AnchorEntry } from '../anchor-series';
+import { createAnchorSnapshot } from '../anchor';
+import { withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, withAggregateChildIds, withVanishedParentDetached, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -99,11 +99,7 @@ export function scrubReferencesToVanished(
       const features = scrubReferences(written, vanished);
       if (features.every((f, i) => f === written[i])) return e;
       changed = true;
-      return {
-        anchor: createAnchor(e.anchor.id, createAnchorSnapshot(features, e.anchor.snapshot.vertices)),
-        start: e.start,
-        end: e.end,
-      };
+      return withEntrySnapshot(e, createAnchorSnapshot(features, e.anchor.snapshot.vertices));
     });
     if (!changed) return h;
     changedAny = true;

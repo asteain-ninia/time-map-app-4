@@ -16,6 +16,12 @@ import type { Ring } from '../ring';
 import { getVertex, type VertexStore } from '../vertex';
 
 /**
+ * 緯度の幅で輪や辺を先にふるうときの余裕（度）。辺の途中の判定（`liesMidEdge`）の許容（`knife/split-geometry.ts` の
+ * `RING_SPOT_TOLERANCE`）より十分に広くしてある。許容を広げたら、これも追い越されないように見直す。
+ */
+export const LAT_MARGIN_DEG = 1e-6;
+
+/**
  * 輪 `ring`（閉じた頂点の並び）の辺のうち、`p` が途中に乗っている辺の始まりの添字。辺の i 番は `i → i+1`
  * （最後は先頭へ戻る）。`p` がその輪のどれかの頂点と同じ点にあるなら、辺の途中ではないので -1。同じ点かは、
  * 辺の途中の判定（`liesMidEdge`。経度を `p` の周へ寄せる）と同じく継ぎ目をまたいで読む（`samePointAcrossSeam`。

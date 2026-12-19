@@ -35,7 +35,6 @@ import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import {
   featureDisplayName,
   FEATURE_KIND,
-  isDirectDomainLeaf,
   pruneVertexStore,
   type Feature,
   type LeafFeature,
@@ -48,7 +47,10 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
+import { canonicalFeature } from './absorb-repeated-anchors';
 import {
+  boundariesOf,
+  directDomainIntervalsOf,
   insideAny,
   intersectIntervals,
   mergeIntervals,
@@ -156,25 +158,6 @@ function newlyLeafWithChildren(
   return out;
 }
 
-/** 直轄領 `ddId`（自分の系列を持つ）が、`parentId` の直轄領として記録を持つ区間。 */
-function directDomainIntervals(
-  histories: readonly FeatureHistory[],
-  ddId: FeatureId,
-  parentId: FeatureId,
-  calendar: Calendar,
-): readonly TimeInterval[] {
-  const own = histories.find((h) => h.featureId === ddId);
-  if (own === undefined) return [];
-  const out: TimeInterval[] = [];
-  own.series.entries.forEach((entry, i) => {
-    if (!entry.anchor.snapshot.features.some((f) => f.id === ddId && isDirectDomainLeaf(f) && f.parentId === parentId)) return;
-    const end = effectiveEnd(own.series.entries, i, calendar);
-    if (end !== null && compare(entry.start, end, calendar) >= 0) return;
-    out.push({ start: entry.start, end });
-  });
-  return mergeIntervals(out, calendar);
-}
-
 /**
  * 上位領域 `parentId` の、区間 `kept` の中の末端地物の記録を、集約地物の記録にする（区間の端で割る）。下位領域の一覧は、
  * 年ごとの実際の所属に揃える（`syncAggregateChildIds`。下位領域の出入りする年で割る）。直轄領の記録はそのまま使う。
@@ -196,8 +179,7 @@ function promoteParentWithin(
   if (own === undefined) return histories;
   const isLeafHere = (entry: AnchorEntry): boolean =>
     entry.anchor.snapshot.features.some((f) => f.id === parentId && f.kind === FEATURE_KIND.Leaf);
-  const times = kept.flatMap((iv) => (iv.end === null ? [iv.start] : [iv.start, iv.end]));
-  const split = splitHistoryAt(own, times, calendar, isLeafHere);
+  const split = splitHistoryAt(own, boundariesOf(kept), calendar, isLeafHere);
   let changed = false;
   const entries = split.series.entries.map((entry) => {
     const self = entry.anchor.snapshot.features.find((f): f is LeafFeature => f.id === parentId && f.kind === FEATURE_KIND.Leaf);
@@ -217,19 +199,7 @@ function promoteParentWithin(
 
 /** 地物の中身を比べる文字列（下位領域の一覧は並びに依らない。欄の並びにも依らない）。 */
 function contentKey(feature: Feature): string {
-  const canonical = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonical);
-    if (value !== null && typeof value === 'object') {
-      return Object.fromEntries(
-        Object.keys(value)
-          .sort()
-          .map((k) => [k, canonical((value as Record<string, unknown>)[k])]),
-      );
-    }
-    return value;
-  };
-  const sorted = feature.kind === FEATURE_KIND.Aggregate ? { ...feature, childIds: [...feature.childIds].map(String).sort() } : feature;
-  return JSON.stringify(canonical(sorted));
+  return JSON.stringify(canonicalFeature(feature));
 }
 
 /**
@@ -315,8 +285,8 @@ export function settleLeafParentsAfterIntervalEdit(
         : intersectIntervals(
             within,
             intersectIntervals(
-              directDomainIntervals(before, reused, parentId, calendar),
-              directDomainIntervals(histories, reused, parentId, calendar),
+              directDomainIntervalsOf(before, reused, parentId, calendar),
+              directDomainIntervalsOf(histories, reused, parentId, calendar),
               calendar,
             ),
             calendar,
