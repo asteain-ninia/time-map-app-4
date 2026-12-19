@@ -115,3 +115,23 @@ describe('adjacency: signature is cached on the graph at build time (bughunt3)',
     expect(a.signature).toBe(b.signature);
   });
 });
+
+describe('adjacency: signature — 区切り文字を含む id でも衝突しない', () => {
+  it('id "a,b" 1面と id "a","b" 2面は別の署名になる', () => {
+    const one = buildAdjacencyGraph([asFeatureId('a,b')], []);
+    const two = buildAdjacencyGraph([asFeatureId('a'), asFeatureId('b')], []);
+    expect(adjacencySignature(one)).not.toBe(adjacencySignature(two));
+  });
+
+  it('辺の両端の区切りがずれても別の署名になる', () => {
+    const g1 = buildAdjacencyGraph(
+      [asFeatureId('a|b'), asFeatureId('c')],
+      [{ a: asFeatureId('a|b'), b: asFeatureId('c') }],
+    );
+    const g2 = buildAdjacencyGraph(
+      [asFeatureId('a'), asFeatureId('b|c')],
+      [{ a: asFeatureId('a'), b: asFeatureId('b|c') }],
+    );
+    expect(adjacencySignature(g1)).not.toBe(adjacencySignature(g2));
+  });
+});
