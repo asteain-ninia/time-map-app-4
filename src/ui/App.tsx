@@ -6138,7 +6138,7 @@ import {
   type IdGeneratorState,
   type IdReservation,
 } from '../domain/id-generator';
-import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../domain/ids';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 
 // --- shared id minter (finding 3: single generator + reservation set) --------
@@ -6306,11 +6306,11 @@ import type {
   FeatureAtPoint,
   ResolveLeafShape as KnifeResolveLeafShape,
 } from './knife/index';
-import type { SplitIdPorts, SplitSnapshot } from '../domain/knife/index';
+import type { SplitSnapshot } from '../domain/knife/index';
 import { createVertexReuseCheck, type VertexReuseCheck } from '../domain/vertex-reuse';
 
 export interface KnifeBootstrap<S> {
-  readonly ids: SplitIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
   readonly reusableVertex: () => VertexReuseCheck;
   readonly resolveFeature: ResolveFeature;
@@ -6334,7 +6334,7 @@ export function createKnifeBootstrap(
   // Ids are minted through the SAME shared minter the add bootstrap uses (finding
   // 3): a single generator + a project-wide reservation set, so a knife-minted id
   // can collide with neither an add-minted id nor a loaded id (教訓 5.37).
-  const ids: SplitIdPorts = {
+  const ids: ShapeToolIdPorts = {
     nextFeatureId: () => asFeatureId(mint('f')),
     nextVertexId: () => asVertexId(mint('v')),
     nextRingId: () => asRingId(mint('r')),
@@ -6555,10 +6555,10 @@ import type {
   FeatureAtPoint as DrillFeatureAtPoint,
 } from './drill/index';
 import { createLiveDrillBinding } from './consistency-binding';
-import type { DrillIdPorts, DrillSnapshot } from '../domain/drill/index';
+import type { DrillSnapshot } from '../domain/drill/index';
 
 interface DrillBootstrap<S> {
-  readonly ids: DrillIdPorts;
+  readonly ids: ShapeToolIdPorts;
   readonly resolveFeature: DrillResolveFeature;
   readonly resolveStore: DrillResolveStore;
   readonly reusableVertex: () => VertexReuseCheck;
@@ -6580,7 +6580,7 @@ function createDrillBootstrap(
   // (finding 3): one generator + a project-wide reservation set, so a drill-minted id
   // (the new feature + its ring + its vertices) can collide with neither another tool's
   // output nor loaded data (教訓 5.37).
-  const ids: DrillIdPorts = {
+  const ids: ShapeToolIdPorts = {
     nextFeatureId: () => asFeatureId(mint('f')),
     nextVertexId: () => asVertexId(mint('v')),
     nextRingId: () => asRingId(mint('r')),
@@ -6644,10 +6644,10 @@ import type {
   StartMergeProcess,
   FeatureAtPoint as MergeFeatureAtPoint,
 } from './merge/index';
-import type { MergeIdPorts, MergeSnapshot } from '../domain/merge/index';
+import type { MergeSnapshot } from '../domain/merge/index';
 
 interface MergeBootstrap<S> {
-  readonly ids: MergeIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点の履歴と年で作る。B136 / GPT の指摘）。 */
   readonly reusableVertex: () => VertexReuseCheck;
   readonly resolveFeatures: MergeResolveFeatures;
@@ -6674,7 +6674,7 @@ function createMergeBootstrap(
   // 3): one generator + a project-wide reservation set, so a merge-minted id (the new
   // result feature / 上位領域 / re-minted union vertices) can collide with neither an
   // add / knife-minted id nor a loaded id (教訓 5.37).
-  const ids: MergeIdPorts = {
+  const ids: ShapeToolIdPorts = {
     nextFeatureId: () => asFeatureId(mint('f')),
     nextVertexId: () => asVertexId(mint('v')),
     nextRingId: () => asRingId(mint('r')),

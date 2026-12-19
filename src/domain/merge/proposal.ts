@@ -25,7 +25,7 @@
 // する (本 module は編集案を組むのみ)。共有状態は確定まで破壊更新しない (教訓 5.22):
 // 検証用の作業集合を組み、違反時は何も適用せず操作前状態相当の拒否を返す。
 
-import { createBasicAttributes, envelopeOfPeriods, type BasicAttributes, type ColorInfo } from '../attributes';
+import { createBasicAttributes, envelopeOfPeriods, type ColorInfo } from '../attributes';
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import {
   countLongEdgesInMultiPolygon,
@@ -37,15 +37,17 @@ import type { GeoMultiPolygon } from '../geometry/types';
 import {
   createAggregateFeature,
   createLeafFeature,
+  newFeatureOptional,
   pruneVertexStore,
   withParentId,
   type Feature,
   type LeafFeature,
+  type NewFeatureProperties,
 } from '../feature';
 import { resyncChildLists } from '../hierarchy/child-lists';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId, type ShapeToolIdPorts } from '../ids';
 import { isAlternationValid } from '../ring';
 import { buildPieceShape, buildRemap, createVertexPool, pieceCoordKey } from '../piece-vertices';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
@@ -66,7 +68,6 @@ import { mergeParentVerdict } from './candidates';
 import {
   MERGE_LATER_ANCHORS,
   PROPERTY_DECISION,
-  type MergedProperties,
   type MergeLaterAnchors,
   type PropertyDecision,
 } from './decision';
@@ -82,14 +83,6 @@ import {
   MSG_MERGE_UNION_REJECTED,
   mergeRejectMessage,
 } from './messages';
-
-// --- ID ポート (注入; 純粋・決定的, 教訓 5.20 / 5.37) ------------------------
-
-export interface MergeIdPorts {
-  readonly nextFeatureId: () => FeatureId;
-  readonly nextVertexId: () => VertexId;
-  readonly nextRingId: () => RingId;
-}
 
 // --- 種別判定 (FR-51, 教訓 5.6 / §4 単一の真実源) ---------------------------
 
@@ -315,20 +308,14 @@ function collectLeafVertexIds(forest: Forest, leafIds: readonly FeatureId[]): Re
 
 // --- プロパティ決定の実体化 (FR-52) -----------------------------------------
 
-interface ResolvedProps {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  readonly kindLabel?: string;
-}
-
 function resolvePropertyDecision(
   byId: ReadonlyMap<FeatureId, Feature>,
   decision: PropertyDecision,
 ):
-  | { readonly ok: true; readonly props: ResolvedProps }
+  | { readonly ok: true; readonly props: NewFeatureProperties }
   | { readonly ok: false; readonly rejection: MergeRejected } {
   if (decision.kind === PROPERTY_DECISION.New) {
-    return { ok: true, props: toResolvedProps(decision.properties) };
+    return { ok: true, props: decision.properties };
   }
   const source = byId.get(decision.sourceId);
   if (source === undefined) {
@@ -339,17 +326,8 @@ function resolvePropertyDecision(
       }),
     };
   }
-  const props: ResolvedProps =
-    source.kindLabel === undefined
-      ? { attributes: source.attributes, color: source.color }
-      : { attributes: source.attributes, color: source.color, kindLabel: source.kindLabel };
-  return { ok: true, props };
-}
-
-function toResolvedProps(p: MergedProperties): ResolvedProps {
-  return p.kindLabel === undefined
-    ? { attributes: p.attributes, color: p.color }
-    : { attributes: p.attributes, color: p.color, kindLabel: p.kindLabel };
+  // 引き継ぐ地物そのものが名前・年代・色・種別ラベルを持つ（読むのはこの 3 つの欄だけ）。
+  return { ok: true, props: source };
 }
 
 // --- 上位領域決定の実体化 (FR-52; U28 同型, 最小要件「新規 1 つ」) -----------
@@ -385,7 +363,7 @@ export function mergeGainingParentId(decision: ParentDecision): FeatureId | unde
  */
 function realizeParent(
   decision: ParentDecision,
-  ids: MergeIdPorts,
+  ids: ShapeToolIdPorts,
   period: { readonly startYear: number; readonly endYear: number },
   defaultColor: ColorInfo,
 ): RealizedParent {
@@ -399,15 +377,13 @@ function realizeParent(
       const aboveId = mergeGainingParentId(decision);
       const newId = ids.nextFeatureId();
       const attrs = createBasicAttributes(decision.spec.name, period.startYear, period.endYear);
-      const optional =
-        decision.spec.kindLabel !== undefined && aboveId !== undefined
-          ? { kindLabel: decision.spec.kindLabel, parentId: aboveId }
-          : decision.spec.kindLabel !== undefined
-            ? { kindLabel: decision.spec.kindLabel }
-            : aboveId !== undefined
-              ? { parentId: aboveId }
-              : {};
-      const aggregate = createAggregateFeature(newId, attrs, defaultColor, [], optional);
+      const aggregate = createAggregateFeature(
+        newId,
+        attrs,
+        defaultColor,
+        [],
+        newFeatureOptional(aboveId, decision.spec.kindLabel),
+      );
       return { parentId: newId, created: [aggregate], createdIds: [newId] };
     }
   }
@@ -425,7 +401,7 @@ export interface BuildMergeProposalInput {
   readonly targetIds: readonly FeatureId[];
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
-  readonly ids: MergeIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を結んだ国が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる
    * id は使い回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
@@ -555,16 +531,6 @@ function resultPeriodOf(
   );
 }
 
-function leafOptional(
-  parentId: FeatureId | undefined,
-  kindLabel: string | undefined,
-): { kindLabel?: string; parentId?: FeatureId } {
-  if (kindLabel !== undefined && parentId !== undefined) return { kindLabel, parentId };
-  if (kindLabel !== undefined) return { kindLabel };
-  if (parentId !== undefined) return { parentId };
-  return {};
-}
-
 // --- 末端のみ結合の組み立て (FR-51 / 教訓 5.1 / FR-95) -----------------------
 
 function assembleLeafOnly(
@@ -573,10 +539,10 @@ function assembleLeafOnly(
   forest: Forest,
   targetIds: readonly FeatureId[],
   resultFeatureId: FeatureId,
-  props: ResolvedProps,
+  props: NewFeatureProperties,
   realizedParent: RealizedParent,
   emptied: ReadonlySet<FeatureId>,
-  ids: MergeIdPorts,
+  ids: ShapeToolIdPorts,
   reusable: VertexReuseCheck,
 ): MergeProposalResult {
   const unioned = unionLeafShapes(forest, vertices, targetIds);
@@ -612,7 +578,7 @@ function assembleLeafOnly(
   }
 
   // 結果末端地物の生成 (新規 ID; 形状=論理和; 飛び地は複数領土リングで表現)。
-  const optional = leafOptional(realizedParent.parentId, props.kindLabel);
+  const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
   const resultLeaf = createLeafFeature(
     resultFeatureId,
     props.attributes,
@@ -679,7 +645,7 @@ function assembleAggregateResult(
   targetIds: readonly FeatureId[],
   mergeKind: typeof MERGE_KIND.AggregateOnly | typeof MERGE_KIND.Mixed,
   resultFeatureId: FeatureId,
-  props: ResolvedProps,
+  props: NewFeatureProperties,
   realizedParent: RealizedParent,
   emptied: ReadonlySet<FeatureId>,
 ): MergeProposalResult {
@@ -700,7 +666,7 @@ function assembleAggregateResult(
   }
 
   // 結果集約地物の生成 (形状属性なし, FR-35; childIds は parentId 張り替え後に同期)。
-  const optional = leafOptional(realizedParent.parentId, props.kindLabel);
+  const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
   const resultAggregate = createAggregateFeature(
     resultFeatureId,
     props.attributes,

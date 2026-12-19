@@ -49,8 +49,6 @@ export {
   type InheritanceChoice,
   createInheritanceChoice,
   createInheritanceChoiceAt,
-  type NonInheritedProperties,
-  type SplitIdPorts,
   type SplitEditProposal,
   type SplitSharedEdgeCut,
   type AssembleSplitInput,

@@ -15,8 +15,8 @@ import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/ind
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
 import { absentAggregates } from '../../domain/hierarchy/existence';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { propertyInherit, type MergeIdPorts } from '../../domain/merge/index';
+import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
+import { propertyInherit } from '../../domain/merge/index';
 import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
 import {
   PARSE_OUTCOME,
@@ -148,7 +148,7 @@ function mountTool(initial: DomainProject, year: number) {
   let root: DomainRoot = initial;
   let last: ProcessResult<DomainRoot> | null = null;
   let n = 0;
-  const ids: MergeIdPorts = {
+  const ids: ShapeToolIdPorts = {
     nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
     nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
     nextRingId: () => asRingId(`mr-${String((n += 1))}`),

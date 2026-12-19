@@ -33,8 +33,8 @@ import type { EditProposal, ProcessResult } from '../../domain/consistency/index
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import type { Feature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
-import type { FeatureId } from '../../domain/ids';
-import type { MergeLaterAnchors, MergeSnapshot, MergeIdPorts } from '../../domain/merge/index';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
+import type { MergeLaterAnchors, MergeSnapshot } from '../../domain/merge/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildMergeHighlight } from '../../render/reaffiliation-batch';
@@ -135,7 +135,7 @@ export interface MergeToolControllerProps<S> {
   /** U13 process-start adapter (host-bound; createLiveMergeBinding). */
   readonly startProcess: StartMergeProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
-  readonly ids: MergeIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /** 元の頂点を結んだ国が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
   /** The features effective at the merge anchor time (live-lookup). */

@@ -19,18 +19,19 @@
 // deterministic (NFR 5.8 / 教訓5.37); redo replays the recorded ids rather than
 // re-minting (教訓5.20) — the ids live in the returned snapshot as plain data.
 
-import type { BasicAttributes, ColorInfo } from '../attributes';
 import { type WorldCoordinate } from '../coordinate';
 import { storedCoordinate } from '../geo/index';
 import {
   createLeafFeature,
+  newFeatureOptional,
   withLeafShape,
   type LeafFeature,
+  type NewFeatureProperties,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { buildPieceShape, buildRemap, createVertexPool, groupVerticesByKey } from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import type { FeatureId, RingId, VertexId, ShapeToolIdPorts } from '../ids';
 import { isAlternationValid, type Shape } from '../ring';
 import { containerKey, type SharedEdgeCutSpec, type VertexRemap } from '../shared-vertex';
 import { type Vertex } from '../vertex';
@@ -76,32 +77,6 @@ export function createInheritanceChoice(inherit: InheritanceSide): InheritanceCh
 /** n-way factory (HB3-5/19): pick the piece at `inheritIndex` to keep the original identity. */
 export function createInheritanceChoiceAt(inheritIndex: number): InheritanceChoice {
   return { inherit: inheritIndex === 0 ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B, inheritIndex };
-}
-
-// ---------------------------------------------------------------------------
-// 非継承側 properties (re-used from U23's add入力フロー; FR-93 / FR-97)
-// ---------------------------------------------------------------------------
-
-/**
- * The基本属性 the非継承側 new feature gets, captured by U23's面情報追加入力フォーム
- * (FR-76 / FR-97). This unit does NOT build a form (教訓5.30 過少共有); it consumes
- * the U23 result. `parentId` is supplied by the assembler (上位領域を元末端から初期
- * 継承), not by this struct.
- */
-export interface NonInheritedProperties {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  readonly kindLabel?: string;
-}
-
-// ---------------------------------------------------------------------------
-// ID ports (injected; pure & deterministic)
-// ---------------------------------------------------------------------------
-
-export interface SplitIdPorts {
-  readonly nextFeatureId: () => FeatureId;
-  readonly nextVertexId: () => VertexId;
-  readonly nextRingId: () => RingId;
 }
 
 // ---------------------------------------------------------------------------
@@ -224,30 +199,13 @@ export interface AssembleSplitInput {
   readonly store: ReadonlyMap<VertexId, Vertex>;
   readonly result: SplitResult;
   readonly choice: InheritanceChoice;
-  readonly nonInherited: NonInheritedProperties;
-  readonly ids: SplitIdPorts;
+  readonly nonInherited: NewFeatureProperties;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
    * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
-}
-
-/**
- * The non-inherited side inherits the original's parent (上位領域初期継承; FR-44).
- * 写すのは記録の生の所属で、その年の実効の上位領域（`hierarchy/effective-parent.ts`）ではない。上位領域が
- * その年に存在しなくても P を写し、P が戻る年に片も P の下へ入る（B191 の計画の D8。
- * `editing/raw-parent-on-write.b191.test.ts`）。
- */
-function newFeatureOptional(
-  target: LeafFeature,
-  kindLabel: string | undefined,
-): { kindLabel?: string; parentId?: FeatureId } {
-  const parentId = target.parentId;
-  if (kindLabel === undefined) {
-    return parentId === undefined ? {} : { parentId };
-  }
-  return parentId === undefined ? { kindLabel } : { kindLabel, parentId };
 }
 
 /**
@@ -289,7 +247,10 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
 
   // 非継承側: each remaining piece is a NEW terminal feature carrying the SAME shared
   // U23 default properties (one shared default, not per-piece forms) + inherited parent.
-  const optional = newFeatureOptional(target, nonInherited.kindLabel);
+  // 非継承側は元の地物の上位領域を継ぐ（上位領域初期継承; FR-44）。写すのは記録の生の所属で、その年の実効の
+  // 上位領域（`hierarchy/effective-parent.ts`）ではない。上位領域がその年に存在しなくても P を写し、P が戻る年に
+  // 片も P の下へ入る（B191 の計画の D8。`editing/raw-parent-on-write.b191.test.ts`）。
+  const optional = newFeatureOptional(target.parentId, nonInherited.kindLabel);
   const newFeatures = builtNews.map((built) =>
     createLeafFeature(
       ids.nextFeatureId(),

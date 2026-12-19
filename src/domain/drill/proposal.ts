@@ -25,10 +25,11 @@
 // which is only produced for a leaf target by `drill-geometry`'s gate, AND the
 // `target` field is typed as {@link LeafFeature}.
 
-import type { BasicAttributes, ColorInfo } from '../attributes';
 import {
   createLeafFeature,
+  newFeatureOptional,
   type LeafFeature,
+  type NewFeatureProperties,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { wrapLonDeg } from '../geo/longitude';
@@ -43,38 +44,12 @@ import {
   type BuiltPieceShape,
 } from '../piece-vertices';
 import type { TimePoint } from '../time/time-point';
-import type { FeatureId, RingId, VertexId } from '../ids';
+import type { FeatureId, VertexId, ShapeToolIdPorts } from '../ids';
 import { isAlternationValid, type Shape } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 import { type Vertex, type VertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import { type DrillGeometry } from './drill-geometry';
-
-// ---------------------------------------------------------------------------
-// 新地物の初期プロパティ (re-used from U23's add入力フロー; FR-97)
-// ---------------------------------------------------------------------------
-
-/**
- * The基本属性 the new drilled-out feature gets, captured by U23's面情報追加入力フォーム
- * (FR-76 / FR-97). This unit does NOT build a form (教訓5.30 過少共有); it consumes the
- * U23 result. `parentId` is supplied by the assembler (上位領域を元末端から初期継承,
- * FR-45), not by this struct.
- */
-export interface NewFeatureProperties {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  readonly kindLabel?: string;
-}
-
-// ---------------------------------------------------------------------------
-// ID ports (injected; pure & deterministic)
-// ---------------------------------------------------------------------------
-
-export interface DrillIdPorts {
-  readonly nextFeatureId: () => FeatureId;
-  readonly nextVertexId: () => VertexId;
-  readonly nextRingId: () => RingId;
-}
 
 // ---------------------------------------------------------------------------
 // 形を組むときの種（元の頂点のどれを、id と体のまま使うか）
@@ -212,23 +187,12 @@ export interface AssembleDrillInput {
   readonly geometry: DrillGeometry;
   /** The new feature's initial properties (from U23's add入力フロー). */
   readonly newProperties: NewFeatureProperties;
-  readonly ids: DrillIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /**
    * 元の頂点を新しくできた地物が使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い
    * 回さない）。省略時は常に使い回す（後の錨が無い場面・テスト用）。
    */
   readonly reusable?: VertexReuseCheck;
-}
-
-/** The new feature inherits the original's parent (上位領域初期継承; FR-45). */
-function newFeatureOptional(
-  parentId: FeatureId | undefined,
-  kindLabel: string | undefined,
-): { kindLabel?: string; parentId?: FeatureId } {
-  if (kindLabel === undefined) {
-    return parentId === undefined ? {} : { parentId };
-  }
-  return parentId === undefined ? { kindLabel } : { kindLabel, parentId };
 }
 
 /**

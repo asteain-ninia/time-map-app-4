@@ -22,7 +22,7 @@ import { toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
 import { createLeafFeature, createPointFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { createIdGeneratorState } from '../../domain/id-generator';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   allowedMergeParentCandidates,
   buildMergeProposal,
@@ -30,7 +30,6 @@ import {
   propertyInherit,
   MERGE_STATUS,
   toMergeEditProposal,
-  type MergeIdPorts,
   type MergeLaterAnchors,
 } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
@@ -139,7 +138,7 @@ function inconsistenciesOf(root: DomainProject): unknown[] {
     .inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
 }
 
-function idPorts(): MergeIdPorts {
+function idPorts(): ShapeToolIdPorts {
   let n = 0;
   return {
     nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),

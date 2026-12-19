@@ -36,7 +36,7 @@ import type { ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
-import type { FeatureId } from '../../domain/ids';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import { featureDisplayName } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import {
@@ -88,7 +88,6 @@ import {
   type ResolveVertexStore,
   type StartSplitProcess,
 } from './useKnifeTool';
-import { type SplitIdPorts } from '../../domain/knife/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 // --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
@@ -125,7 +124,7 @@ export interface KnifeToolControllerProps<S> {
   /** U13 process-start adapter (host-bound; spec §依存 U13). */
   readonly startProcess: StartSplitProcess<S>;
   /** Injected id minting (NFR 5.8). */
-  readonly ids: SplitIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /** 元の頂点を新しい片が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
@@ -859,7 +858,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       showParent: false,
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
-      // あった）。`AddProperties` は `knife.save` が受ける形と同じ 3 つ組である。
+      // あった）。`NewFeatureProperties` は `knife.save` が受ける形と同じ 3 つ組である。
       onSave: runKnifeSave,
       onCancel: knifeCancel,
       busyLabel: saveBusy ? KNIFE_STRINGS.committing : null,

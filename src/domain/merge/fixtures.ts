@@ -9,17 +9,16 @@ import {
   type Feature,
   type LeafFeature,
 } from '../feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId, type ShapeToolIdPorts } from '../ids';
 import { createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
-import type { MergeIdPorts } from './proposal';
 
 export const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
 
 export const fid = (s: string): FeatureId => asFeatureId(s);
 
 /** Deterministic id ports for tests (stable, monotonic). */
-export function makeIdPorts(prefix = 'm'): MergeIdPorts {
+export function makeIdPorts(prefix = 'm'): ShapeToolIdPorts {
   let f = 0;
   let v = 0;
   let r = 0;

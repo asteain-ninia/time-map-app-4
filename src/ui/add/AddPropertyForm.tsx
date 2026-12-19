@@ -28,9 +28,9 @@ import {
 } from '../../domain/attributes';
 import {
   parentSelectableFor,
-  type AddProperties,
   type ParentCandidate,
 } from '../../domain/add/index';
+import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 
 import type { AddDraftPrompt, AddDraftStore } from './add-draft-store';
@@ -69,7 +69,7 @@ export interface AddPropertyFormProps {
   /** Choose a parent (null = 親なし / 最上位, FR-39). */
   readonly onChooseParent: (featureId: FeatureId | null) => void;
   /** SAVE — the property-form完了 trigger (教訓 5.7). */
-  readonly onSave: (properties: AddProperties) => void;
+  readonly onSave: (properties: NewFeatureProperties) => void;
   /** Cancel the whole add (教訓 5.2). */
   readonly onCancel: () => void;
   /**
@@ -131,7 +131,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
     const attributes: BasicAttributes = createBasicAttributes(name, currentYear, DECORATIVE_OPEN_END_YEAR);
     const trimmedKind = kindLabel.trim();
     const color = defaultColorFor(props.autoColorDefault?.() ?? true);
-    const properties: AddProperties =
+    const properties: NewFeatureProperties =
       trimmedKind === ''
         ? { attributes, color }
         : { attributes, color, kindLabel: trimmedKind };

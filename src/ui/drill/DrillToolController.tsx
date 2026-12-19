@@ -33,8 +33,8 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
-import type { FeatureId } from '../../domain/ids';
-import type { DrillIdPorts, DrillSnapshot } from '../../domain/drill/index';
+import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
+import type { DrillSnapshot } from '../../domain/drill/index';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 
 import { buildDrillPrimitives, type DrillStyle } from '../../render/drill-batch';
@@ -103,7 +103,7 @@ export interface DrillToolControllerProps<S> {
   /** U27→U13 process-start adapter (host-bound; createLiveDrillBinding). */
   readonly startProcess: StartDrillProcess<S>;
   /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
-  readonly ids: DrillIdPorts;
+  readonly ids: ShapeToolIdPorts;
   /** 元の頂点を新しくできた地物が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
   readonly reusableVertex?: () => VertexReuseCheck;
   /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
@@ -600,7 +600,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       showParent: false,
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
-      // あった）。`AddProperties` は `drill.save` が受ける形と同じ 3 つ組である。
+      // あった）。`NewFeatureProperties` は `drill.save` が受ける形と同じ 3 つ組である。
       onSave: runDrillSave,
       onCancel: drillCancel,
       onDirtyChange: onPropertiesDirtyChange,

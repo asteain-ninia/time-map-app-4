@@ -31,7 +31,6 @@ import {
   PARENT_TOP_LEVEL,
   parentSelectableFor,
   parentSelection,
-  type AddProperties,
   type AddProposal,
   type AddIdPorts,
   type AddToolKind,
@@ -39,6 +38,7 @@ import {
 } from '../../domain/add/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { type ProcessResult } from '../../domain/consistency/index';
+import type { NewFeatureProperties } from '../../domain/feature';
 import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { SessionStore } from '../state/store';
 import { EDIT_MODE, type SnapSettings, type ToolId } from '../state/session';
@@ -1018,7 +1018,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   );
   const runSaveDeferred = saveDeferred.run;
   const runSave = useCallback(
-    (properties: AddProperties) => {
+    (properties: NewFeatureProperties) => {
       // 読み込みの間は素性の欄に留まる（確定の手続きで断ると、やめるしかない断りの画面へ移る。B120）。
       if (store.getState().refuseEditDuringLoad()) return;
       runSaveDeferred(() => save(properties));

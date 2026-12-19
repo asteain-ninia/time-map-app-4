@@ -22,7 +22,6 @@ export {
   parentCreateWithTerminal,
   CREATE_TERMINAL,
   PROPERTY_DECISION,
-  type MergedProperties,
   type PropertyDecision,
   propertyInherit,
   propertyNew,
@@ -46,7 +45,6 @@ export {
 } from './candidates';
 
 export {
-  type MergeIdPorts,
   MERGE_KIND,
   type MergeKind,
   classifyMerge,

@@ -73,7 +73,6 @@ export {
   type AddSnapshot,
   type AddProposal,
   type AddIdPorts,
-  type AddProperties,
   resolveParentId,
   type AssembleProposalInput,
   assembleAddProposal,

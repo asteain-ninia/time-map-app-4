@@ -19,8 +19,6 @@ export {
 export { DRILL_REJECT_MESSAGE, drillRejectMessage } from './messages';
 
 export {
-  type NewFeatureProperties,
-  type DrillIdPorts,
   type DrillEditProposal,
   type AssembleDrillInput,
   assembleDrillProposal,
