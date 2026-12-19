@@ -7,6 +7,7 @@ import {
   INVARIANT_VIOLATION,
   checkMultiPolygonInvariants,
   isMultiPolygonValid,
+  ringIsCollinear,
 } from './invariants';
 import { POINT_LOCATION, pointInPolygon } from './predicates';
 import type { GeoMultiPolygon } from './types';
@@ -346,5 +347,27 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
         },
       ),
     );
+  });
+});
+
+describe('ringIsCollinear（B409 の残り）', () => {
+  it('目盛りの上で一直線に並ぶ 4 点は、倍精度の外積が 0 でなくても一直線と読む', () => {
+    const ring = [c(0, 0.1), c(-0.3, -0.2), c(-0.6, -0.5), c(-0.9, -0.8)];
+    expect(ringIsCollinear(ring)).toBe(true);
+  });
+
+  it('目盛りの上で一直線でない点が 1 つでもあれば一直線ではない', () => {
+    const ring = [c(0, 0.1), c(-0.3, -0.2), c(-0.6, -0.5), c(-0.9, -0.7999999)];
+    expect(ringIsCollinear(ring)).toBe(false);
+  });
+
+  it('目盛りの外の点を含む細い三角形を、丸めて一直線とは読まない', () => {
+    const ring = [c(0, 0), c(1, 1), c(2, 2.00000001)];
+    expect(ringIsCollinear(ring)).toBe(false);
+  });
+
+  it('蝶結びは面積が 0 でも一直線ではない', () => {
+    const ring = [c(0, 0), c(2, 2), c(2, 0), c(0, 2)];
+    expect(ringIsCollinear(ring)).toBe(false);
   });
 });

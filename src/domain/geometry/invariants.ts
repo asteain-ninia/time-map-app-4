@@ -16,6 +16,8 @@
 //
 // Pure: no mutation, no side effects.
 
+import { toCell } from '../geo/grid-edge';
+import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import {
   pointInPolygon,
   POINT_LOCATION,
@@ -25,7 +27,7 @@ import {
   segmentsIntersect,
   SEGMENT_RELATION,
 } from './predicates';
-import { planarRingSignedAreaX2 } from '../geo/planar-area';
+import { isOnQuantizeGrid } from './quantize';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from './types';
 
 export const INVARIANT_VIOLATION = {
@@ -207,8 +209,13 @@ function anyCrossRingEdgePair(
  *
  * 面積が 0 という条件では足りない: 対称な蝶結び（0,0）(2,2)(2,0)(0,2) は符号つき面積が
  * ちょうど 0 になるが、これは正真正銘の自己交差であって「一直線」ではない。だから
- * **共線性そのもの**を見る。判定は外積が 0 かどうかで、しきい値を持たない
- * （量子化済みの座標に対して厳密。技術方針 R2）。
+ * **共線性そのもの**を見る。判定は外積が 0 かどうかで、しきい値を持たない。
+ *
+ * 全部の点が保存の目盛り（1e-7 度）の上にあるときは、目盛りの整数どうしの外積で見る
+ * （B409）。目盛りの倍数を倍精度の数で持つと、目盛りの上で一直線の点も倍精度の値としては
+ * わずかに外れ、外積が 0 にならないことがある。積は 2^53 を超えうるので BigInt で計算する。
+ * 目盛りの外の点を含む環は、保存時もその座標を使うので従来どおり実座標で見る
+ * （丸めて一直線とは読まない）。
  *
  * 頂点が 3 個未満の環、および全部が同じ点の環も真（囲めない）。
  */
@@ -218,6 +225,18 @@ export function ringIsCollinear(ring: GeoRing): boolean {
   // 最初に見つかる「a と違う点」を通る直線を基準にする。1 つも無ければ全部同じ点である。
   const b = ring.find((p) => p.lon !== a.lon || p.lat !== a.lat);
   if (b === undefined) return true;
+  if (ring.every(isOnQuantizeGrid)) {
+    const ax = BigInt(toCell(a.lon));
+    const ay = BigInt(toCell(a.lat));
+    const dx = BigInt(toCell(b.lon)) - ax;
+    const dy = BigInt(toCell(b.lat)) - ay;
+    for (const c of ring) {
+      if ((BigInt(toCell(c.lon)) - ax) * dy - (BigInt(toCell(c.lat)) - ay) * dx !== 0n) {
+        return false;
+      }
+    }
+    return true;
+  }
   const dx = b.lon - a.lon;
   const dy = b.lat - a.lat;
   for (const c of ring) {
