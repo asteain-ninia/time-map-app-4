@@ -517,6 +517,18 @@ export function RingEditToolController<S>(
   // 置き、残りは設定欄へ差し込む。**testid は 1 つも変えていない**（T-1）。
   const optionBar = props.optionBar;
   const ringAdding = ring.subMode === RING_EDIT_SUBMODE.Add;
+  const toggleSubMode = ring.toggleSubMode;
+  const onDraftDiscarded = props.onDraftDiscarded;
+  const onToggleSubMode = useCallback(() => {
+    if (ringIsBoardOpen()) return;
+    if (ringAdding && ring.canConfirm) {
+      // B402: 持ち替えと同じ確認を使う。道具は降りず、承認してから削除側へ切り替える。
+      store.getState().runAfterDraftSettled(toggleSubMode, true);
+      return;
+    }
+    toggleSubMode();
+    if (ringAdding && ringVertexCount > 0) onDraftDiscarded?.(ringVertexCount);
+  }, [ringIsBoardOpen, ringAdding, ring.canConfirm, store, toggleSubMode, ringVertexCount, onDraftDiscarded]);
   const ringCommit = useMemo(
     () => [
       ...(ringAdding
@@ -548,7 +560,7 @@ export function RingEditToolController<S>(
         <button
           type="button"
           data-testid="ring-edit-submode"
-          onClick={() => ring.toggleSubMode()}
+          onClick={onToggleSubMode}
         >
           {ring.subMode === RING_EDIT_SUBMODE.Add
             ? RING_EDIT_STRINGS.switchToDelete
@@ -582,7 +594,7 @@ export function RingEditToolController<S>(
       ring.subMode,
       ring.draft,
       ring.gridSnap,
-      ring.toggleSubMode,
+      onToggleSubMode,
       ring.undoLastVertex,
       ring.setGridSnap,
     ],

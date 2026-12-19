@@ -149,6 +149,7 @@ const refusedOutcome: ReleaseOutcome<S> = {
 function mountRing(
   outcome: ReleaseOutcome<S> = committedOutcome,
   describeEmptiedAfterDelete?: (featureId: typeof TARGET_ID) => readonly string[],
+  onDraftDiscarded?: (count: number) => void,
 ): Harness {
   const { feature, store: vstore } = targetLeaf();
   const store = createSessionStore<S>({
@@ -192,6 +193,7 @@ function mountRing(
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}
         describeEmptiedAfterDelete={describeEmptiedAfterDelete}
+        {...(onDraftDiscarded ? { onDraftDiscarded } : {})}
       />
     </>,
   );
@@ -633,17 +635,65 @@ describe('RingEditToolController — transient state discarded on every exit pat
     h.unmount();
   });
 
-  it('toggling the sub-mode discards the current draft (教訓 5.2)', () => {
-    const h = mountRing();
+  it.each([0, 1, 2])('B402: %i 点で削除へ切り替えても聞かず、捨てた点だけを知らせる', (count) => {
+    const discarded = vi.fn();
+    const h = mountRing(undefined, undefined, discarded);
     activateRing(h.store);
     selectTargetFace();
-    clickInput(1, 1);
-    clickInput(3, 1);
-    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('2');
-    fireEvent.click(screen.getByTestId('ring-edit-submode')); // → delete
-    fireEvent.click(screen.getByTestId('ring-edit-submode')); // → add (fresh)
-    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
-    h.unmount();
+    if (count > 0) clickInput(1, 1);
+    if (count > 1) clickInput(3, 1);
+    expect(screen.getByTestId('ring-edit-vertex-count')).toHaveTextContent(String(count));
+    fireEvent.click(screen.getByTestId('ring-edit-submode'));
+    expect(screen.getByTestId('ring-edit-submode')).toHaveTextContent(RING_EDIT_STRINGS.switchToAdd);
+    expect(screen.queryByTestId('ring-edit-draft-discard-confirm')).toBeNull();
+    expect(discarded.mock.calls).toEqual(count === 0 ? [] : [[count]]);
+    fireEvent.click(screen.getByTestId('ring-edit-submode'));
+    expect(screen.getByTestId('ring-edit-vertex-count')).toHaveTextContent('0');
+    expect(discarded.mock.calls).toEqual(count === 0 ? [] : [[count]]);
+    expect(h.startProcess).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { part: '穴', points: [[1, 1], [3, 1], [3, 3]] },
+    { part: '飛び地', points: [[24, 24], [27, 24], [27, 27]] },
+  ])('B402: $part の描きかけは［続ける］や Esc で残り、承認してから削除へ切り替わる', ({ points }) => {
+    const discarded = vi.fn();
+    const h = mountRing(undefined, undefined, discarded);
+    activateRing(h.store);
+    selectTargetFace();
+    for (const [lon, lat] of points) clickInput(lon!, lat!);
+    const count = screen.getByTestId('ring-edit-vertex-count');
+    expect(count).toHaveTextContent('3');
+    const target = h.optionBar.get().target;
+    const primitives = h.drawSink.batches.at(-1);
+    const toggle = () => fireEvent.click(screen.getByTestId('ring-edit-submode'));
+    const checkDraft = () => {
+      expect(count).toHaveTextContent('3');
+      expect(h.optionBar.get().target).toEqual(target);
+      expect(h.store.getState().activeFeature).toBe(TARGET_ID);
+      expect(h.drawSink.batches.at(-1)).toBe(primitives);
+      expect(screen.getByTestId('ring-edit-submode')).toHaveTextContent(RING_EDIT_STRINGS.switchToDelete);
+      expect(discarded).not.toHaveBeenCalled();
+    };
+    toggle();
+    expect(screen.getByTestId('ring-edit-draft-discard-confirm')).toBeInTheDocument();
+    checkDraft();
+    fireEvent.click(screen.getByTestId('ring-edit-draft-discard-no'));
+    expect(screen.queryByTestId('ring-edit-draft-discard-confirm')).toBeNull();
+    checkDraft();
+    toggle();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('ring-edit-draft-discard-confirm')).toBeNull();
+    checkDraft();
+    toggle();
+    fireEvent.click(screen.getByTestId('ring-edit-draft-discard-yes'));
+    expect(screen.queryByTestId('ring-edit-draft-discard-confirm')).toBeNull();
+    expect(count).toHaveTextContent('0');
+    expect(h.drawSink.batches.at(-1)).toBe(0);
+    expect(screen.getByTestId('ring-edit-submode')).toHaveTextContent(RING_EDIT_STRINGS.switchToAdd);
+    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditRing);
+    expect(discarded.mock.calls).toEqual([[3]]);
+    expect(h.startProcess).not.toHaveBeenCalled();
   });
 
   // The ONE piece of state deliberately EXCLUDED from the reset契約 — pinned so the
