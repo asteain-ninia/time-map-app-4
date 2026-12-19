@@ -1344,6 +1344,55 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
 });
 
 
+it.each([
+  ['消える', false],
+  ['後の年に戻る', true],
+] as const)('B269: 錨を削除したときの上位領域への注目は歴史を見て扱う: %s', async (_case, returns) => {
+  const child = leafTile('a', 0, 0, 10, 10, 'p');
+  const independent = leafTile('a', 0, 0, 10, 10);
+  const root: DomainProject = {
+    ...buildEmptyProject(),
+    histories: [
+      history('p', [
+        { year: 1000, end: 1500, features: [withName(aggregate('p', ['a']), '国 P')], vertices: [] },
+        ...(returns ? [{ year: 2000, features: [withName(aggregate('p', ['a']), '国 P')], vertices: [] }] : []),
+      ]),
+      history('a', [
+        { year: 1000, end: 1500, features: [child.feature], vertices: child.vertices },
+        { year: 2000, features: [returns ? child.feature : independent.feature], vertices: returns ? child.vertices : independent.vertices },
+      ]),
+    ],
+  };
+  expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
+  const app = await mount(root);
+  await startEditing(app, 1100, 'a');
+  act(() => { app.store.getState().setDisplayFocus({ originId: fid('p'), depth: 1, emphasize: true }); });
+  await app.flush();
+  expect(app.store.getState().displayControl.focus.originId).toBe(fid('p'));
+  expect(app.store.getState().activeFeature).toBe(fid('a'));
+  const before = app.store.getState().domain;
+  await app.click('anchor-interval-summary-anchor-a-0');
+  await app.click('anchor-interval-delete-anchor-a-0');
+  expect(app.text('anchor-delete-impact-cascaded')).toContain('国 P');
+  await app.click('anchor-delete-impact-confirm');
+  const after = app.store.getState();
+  expect(after.domain.histories.map((h) => h.featureId)).toEqual(returns ? [fid('p'), fid('a')] : [fid('a')]);
+  expect(featureByIdAt(after.domain, timePointYear(1100), fid('p'))).toBeUndefined();
+  expect(featureByIdAt(after.domain, timePointYear(2000), fid('p')) !== undefined).toBe(returns);
+  expect(checkConsistency(after.domain, CAL).inconsistencies).toEqual([]);
+  expect(after.displayControl.focus.originId).toBe(returns ? fid('p') : null);
+
+  await app.click('menu-edit');
+  const undo = screen.getAllByRole('menuitem').find(
+    (e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+  );
+  expect(undo).toBeDefined();
+  act(() => { fireEvent.click(undo!); });
+  await app.flush();
+  expect(app.store.getState().domain).toEqual(before);
+});
+
+
 describe('B58: 読み込みの構造修復だけで解けた重複の行を当てない', () => {
   it.each(['orphan', 'distinct-orphan', 'drop-orphan', 'duplicate-owner'] as const)(
     '修復を既定のまま開いても州 A は国 P の所属のまま: %s',
