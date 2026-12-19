@@ -1613,8 +1613,10 @@ export interface EndingPlan {
    * その年の姿は変わらないので入れない。
    */
   readonly promoted: readonly FeatureId[];
-  /** 途切れの後に再び現れる年（その年から子は元の所属に戻る）。現れないなら null。 */
+  /** 途切れの後に再び現れる年。現れないなら null。 */
   readonly reappearsAt: TimePoint | null;
+  /** 最上位になる子のうち、地物が戻る時点で元の所属へ実際に戻る件数（B395）。 */
+  readonly returningPromotedCount: number;
   /**
    * 一緒に終わる、その年より後の自分の記録のうち **中身の変わる記録**（前の記録と名前・種別・
    * 親・形などが違う錨）の件数（4 回目 #5）。帳簿のために割られただけの錨は数えない。
@@ -1754,8 +1756,13 @@ export function planEnding(
     }
   });
   const childrenThen = new Set(childrenAt(existingChildIntervals(getIndex(), featureId), at, calendar));
+  const promoted = result.promoted.filter((id) => childrenThen.has(id));
+  const returning = reappears === undefined || promoted.length === 0 ? new Set<FeatureId>() : new Set(
+    childrenAt(existingChildIntervals(existenceIndexOf(result.histories, calendar), featureId), reappears.start, calendar),
+  );
   return {
-    promoted: result.promoted.filter((id) => childrenThen.has(id)),
+    promoted,
+    returningPromotedCount: promoted.filter((id) => returning.has(id)).length,
     reappearsAt: reappears === undefined ? null : reappears.start,
     trimmedLaterRecords,
     cascaded: result.cascaded,

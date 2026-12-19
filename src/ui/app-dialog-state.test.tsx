@@ -614,6 +614,81 @@ describe('道具が描きかけを持っているときの右クリック', () =
   });
 });
 
+
+describe('B395: 再び現れる地物に、戻らない下位領域を戻ると言わない', () => {
+  it.each([
+    ['panel', false], ['timeline', false], ['map', false], ['panel', true],
+  ] as const)('%s (同じ州が戻る=%s)', async (route, returns) => {
+    const t = leafTile('t', 0, 0, 8, 8, 'p');
+    const u = leafTile('u', 20, 0, 8, 8, 'p');
+    const v = leafTile('v', 40, 0, 8, 8, 'q');
+    const root: DomainProject = {
+      ...buildEmptyProject(),
+      histories: [
+        history('p', [
+          { year: 1000, features: [aggregate('p', ['t'])], vertices: [] },
+          { year: 1200, end: 1300, features: [aggregate('p', ['t'])], vertices: [] },
+          { year: 1400, features: [], vertices: [] },
+          { year: 1600, features: [aggregate('p', returns ? ['t', 'u'] : ['u'])], vertices: [] },
+        ]),
+        history('q', [
+          { year: 1000, features: [aggregate('q', ['v'])], vertices: [] },
+          ...(!returns ? [{ year: 1600, features: [aggregate('q', ['v', 't'])], vertices: [] }] : []),
+        ]),
+        history('t', [
+          { year: 1000, features: [t.feature], vertices: t.vertices },
+          ...(!returns ? [{ year: 1600, features: [{ ...t.feature, parentId: fid('q') }], vertices: t.vertices }] : []),
+        ]),
+        history('u', [{ year: 1600, features: [u.feature], vertices: u.vertices }]),
+        history('v', [{ year: 1000, features: [v.feature], vertices: v.vertices }]),
+      ],
+    };
+    const app = await mount(root);
+    await startEditing(app, 1200, 'p');
+    const before = app.store.getState().domain;
+    expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+    const open = async () => {
+      if (route === 'timeline') {
+        const { readRailObservation } = await import('./e2e/rail-observation');
+        const lane = screen.getByTestId('anchor-lane');
+        const marks = readRailObservation()?.getAnchorMarkPositions();
+        act(() => { fireEvent.contextMenu(lane, { clientX: lane.getBoundingClientRect().left + marks![1]! }); });
+        await app.flush();
+        const item = document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+        act(() => { fireEvent.click(item); });
+        await app.flush();
+      } else if (route === 'map') {
+        act(() => app.store.getState().setFilterDepthThreshold(0));
+        await app.flush();
+        await app.rightClick('map-input-layer', 4, 4);
+        const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere)!;
+        act(() => { fireEvent.click(item); });
+        await app.flush();
+      } else {
+        await app.click('end-here');
+      }
+    };
+    await open();
+    const text = app.text('end-here-impact-promoted');
+    expect(text).toContain('1600年の記録で再び現れます');
+    if (returns) expect(text).toContain(PROPERTY_STRINGS.endHereImpactChildrenReturn(1));
+    else expect(text).not.toContain('元の所属に戻ります');
+    await app.click('end-here-impact-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    await open();
+    await app.click('end-here-impact-confirm');
+    const after = app.store.getState().domain;
+    const anchorId = before.histories.find((h) => h.featureId === fid('p'))!.series.entries[1]!.anchor.id;
+    const built = createAnchorIntervalCommandForRoot(before, buildEndHereIntent(fid('p'), anchorId, timePointYear(1200)));
+    if (!built.ok) throw new Error(built.reason.code);
+    expect(serialize(after)).toEqual(serialize(built.command.execute(before).state));
+    expect(featureByIdAt(after, timePointYear(1500), fid('p'))).toBeUndefined();
+    expect(featureByIdAt(after, timePointYear(1600), fid('t'))?.parentId).toBe(fid(returns ? 'p' : 'q'));
+    expect(featureByIdAt(after, timePointYear(1600), fid('u'))?.parentId).toBe(fid('p'));
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+  });
+});
+
 describe('B266: 使われない錨が残れば「記録ごと無くなった」と言わない', () => {
   it.each(['retained-prefix', 'whole-removal', 'later-return'] as const)('%s', async (mode) => {
     const f = leafTile('f', 0, 0, 8, 8);

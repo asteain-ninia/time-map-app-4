@@ -2985,6 +2985,7 @@ export function App(): JSX.Element {
           ...(plan?.reappearsAt == null
             ? {}
             : { reappearsLabel: formatTimePoint(plan.reappearsAt) }),
+          returningPromotedCount: plan?.returningPromotedCount ?? 0,
           trimmedCount: plan?.trimmedLaterRecords ?? 0,
           cascaded,
           laterAffiliations,
