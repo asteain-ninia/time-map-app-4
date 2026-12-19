@@ -1,7 +1,7 @@
 // 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルを落とす・右の欄の編集）が割り込んだときの
 // 画面の状態。App の配線そのもの（どのダイアログを誰が閉じるか・どの道具を構え直すか）を見るので、App を丸ごと描く。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -1555,5 +1555,101 @@ describe('B58: 前の修復で解けた重なりから地物を消さない', ()
       live ? [fid('b'),fid('r')] : scenario === 'placement' ? [fid('a'),fid('r'),fid('p'),fid('c')] : [fid('a'),fid('r')],
     );
     expect(checkConsistency(loaded, CAL).ok).toBe(true);
+  });
+});
+
+describe('B381: 所属変更で最後の州が去った国を開き直す', () => {
+  it.each(['none', 'earlier', 'later', 'earlier-leaf', 'unrelated-empty'] as const)('動かさない州: %s', async (support) => {
+    const t = leafTile('t',0,0,8,8,'p');
+    const u = leafTile('u',20,0,8,8,'p');
+    const q = leafTile('q',60,0,8,8);
+    const pastP = leafTile('p', 40, 0, 8, 8);
+    const state: DomainProject = {
+      ...buildEmptyProject(), histories: [
+        history('p', [
+          ...(support === 'earlier-leaf' ? [{ year: 900, features: [pastP.feature], vertices: pastP.vertices }] : []),
+          {year:1000, features:[aggregate('p',support==='earlier'?['u']:[])], vertices:[]},
+          {year:1100, features:[aggregate('p',['t'])], vertices:[]},
+          ...(support==='later'?[{year:1300, features:[aggregate('p',['t','u'])], vertices:[]}]:[]),
+        ]),
+        history('t', [{year:1100,features:[t.feature],vertices:t.vertices}]),
+        history('q', [{year:1000,features:[q.feature],vertices:q.vertices}]),
+        ...(support !== 'earlier' && support !== 'later' ? [] : [history('u',[support==='earlier'
+          ? {year:1000,end:1100,features:[u.feature],vertices:u.vertices}
+          : {year:1300,features:[u.feature],vertices:u.vertices}])]),
+        ...(support === 'unrelated-empty' ? [history('n', [{ year: 900, features: [aggregate('n', [])], vertices: [] }])] : []),
+      ],
+    };
+    const capturedManifests: ReturnType<typeof serialize>[] = [];
+    const app = await mountApp(
+      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      state,
+      (bench) => {
+        const capture = async ({ manifest }: Parameters<typeof bench.api.save>[0]) => {
+          capturedManifests.push(manifest);
+          return { ok: true, path: '/tmp/bench.gimoza' } as const;
+        };
+        Object.assign(bench.api, { save: capture, saveAs: capture });
+      },
+    );
+    const keepsUnrelated = support === 'unrelated-empty';
+    if (keepsUnrelated) {
+      expect(app.has('repair-dialog')).toBe(true);
+      await app.click('repair-apply'); // もともと空の別の国は、通常どおり残して開く。
+    }
+    expect(app.has('repair-dialog')).toBe(false);
+    await startEditing(app, 1100);
+    const before = app.store.getState().domain;
+    const beforeManifest = serialize(before);
+    const unrelated = before.histories.find((h) => h.featureId === fid('n'));
+    const preexisting = checkConsistency(before, CAL).inconsistencies;
+    expect(preexisting.map((problem) => problem.featureIds)).toEqual(keepsUnrelated ? [[fid('n')]] : []);
+    await app.click('tool-edit.reparent');
+    await app.tap('reparent-input-layer', 4, 4);
+    await app.tap('reparent-input-layer', 64, 4);
+    await app.click('reparent-confirm');
+    expect(app.has('reparent-options-dialog')).toBe(true);
+    await app.click('reparent-options-confirm');
+    await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
+    const changed = app.store.getState().domain;
+    expect(featureByIdAt(changed,timePointYear(1100),fid('t'))?.parentId).toBe(fid('q'));
+    const commandFromMenu = async (menu: 'edit' | 'file', id: keyof typeof MENU_ITEM_LABELS) => {
+      await app.click(`menu-${menu}`);
+      const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
+      expect(item).toBeDefined();
+      act(() => { fireEvent.click(item!); });
+      await app.flush();
+    };
+    await commandFromMenu('edit', COMMAND_ID.EditUndo);
+    expect(serialize(app.store.getState().domain)).toEqual(beforeManifest);
+    await commandFromMenu('edit', COMMAND_ID.EditRedo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(changed));
+
+    const found = changed.histories.find((h) => h.featureId === fid('p'));
+    expect(found !== undefined).toBe(support !== 'none' && !keepsUnrelated);
+    if (support === 'earlier' || support === 'later') {
+      const year = support === 'earlier' ? 1050 : 1350;
+      expect(featureByIdAt(changed, timePointYear(year), fid('u'))?.parentId).toBe(fid('p'));
+    }
+    if (support === 'earlier-leaf') {
+      expect(featureByIdAt(changed, timePointYear(950), fid('p'))).toEqual(featureByIdAt(before, timePointYear(950), fid('p')));
+    }
+    if (keepsUnrelated) {
+      expect(changed.histories.find((h) => h.featureId === fid('n'))).toBe(unrelated);
+      expect(checkConsistency(changed, CAL).inconsistencies).toEqual(preexisting);
+      return;
+    }
+    await commandFromMenu('file', COMMAND_ID.FileSave);
+    expect(app.has('pre-save-dialog')).toBe(false);
+    if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
+    await waitFor(() => expect(capturedManifests).toHaveLength(1));
+    const manifest = capturedManifests[0]!;
+    app.api.next = async () => ({ ...loadedResponse(changed), manifest });
+    await app.key('o', { ctrlKey: true, code: 'KeyO' });
+    expect(app.has('repair-dialog')).toBe(false);
+    const reopened = app.store.getState().domain;
+    expect(reopened).not.toBe(changed);
+    expect(checkConsistency(reopened, CAL).inconsistencies).toEqual([]);
+    expect(reopened.histories.some((h) => h.featureId === fid('p'))).toBe(support !== 'none');
   });
 });

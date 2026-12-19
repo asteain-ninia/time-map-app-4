@@ -43,6 +43,7 @@ import {
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { compare as compareTime } from '../time/normalized';
 import { getCalendar, type Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -2373,6 +2374,39 @@ function refuseParentCycle(
 }
 
 /**
+ * 所属変更が確定年の集約地物を消したあと、それ以前の錨だけが残る形（B381）。
+ * 他の地物の記録を含まない系列に限り、どの年にも存在しなくなったものだけを落とす。
+ */
+function dropVanishedAffiliationPrefixes(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  plans: readonly EmptiedParentPlan[],
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const emptied = new Set(plans.filter((plan) => plan.emptiedAtStart).map((plan) => plan.featureId));
+  if (emptied.size === 0) return after;
+  const candidates = after.filter((h) =>
+    emptied.has(h.featureId) &&
+    h.series.entries.length > 0 &&
+    h.series.entries.every((entry) => {
+      const [self] = entry.anchor.snapshot.features;
+      return entry.end !== null && compareTime(entry.end, at, calendar) <= 0 &&
+        entry.anchor.snapshot.features.length === 1 && self?.id === h.featureId &&
+        self.kind === FEATURE_KIND.Aggregate;
+    }),
+  );
+  if (candidates.length === 0) return after;
+  const oldIndex = existenceIndexOf(before, calendar);
+  const newIndex = existenceIndexOf(after, calendar);
+  const removed = new Set(candidates.filter((h) =>
+    existenceIntervals(oldIndex, h.featureId).length > 0 &&
+    existenceIntervals(newIndex, h.featureId).length === 0,
+  ));
+  return removed.size === 0 ? after : after.filter((h) => !removed.has(h));
+}
+
+/**
  * Apply an 所属変更 (reparent / affiliation-change) proposal to the project at the
  * anchor time (FR-46〜FR-49 / FR-94, 教訓 5.11 / 5.20 / 5.23). It mirrors
  * {@link applyMergeProposal}'s lifecycle discipline against the SAME time-correct
@@ -2621,6 +2655,7 @@ export function applyAffiliationProposal(
   // 答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。戻る年の記録の子の並びは、
   // 上の揃え（全部の年を実際の所属から作り直す）で載る。
   // 空になってどの年からも消えた上位領域を、ほかの年の記録が指して残らないようにする（B191-3a）。
+  histories = dropVanishedAffiliationPrefixes(root.histories, histories, emptiedParents, anchorTime, calendar);
   const settled = scrubReferencesToVanished(root.histories, histories);
   // **書き換えた上位領域・直轄領・移した地物の、すぐ前と中身が同じになった歴史の錨を消す**（B370。存続期間の編集と同じ 1 本）。
   // 前の年に同じ所属変更を重ねると、後の年の記録が、この確定の書いた記録と同じ中身になる。
