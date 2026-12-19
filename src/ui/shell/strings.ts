@@ -321,6 +321,8 @@ export const STATUS_STRINGS = {
   undoUnavailable: '元に戻す: 不可',
   undoLocked: '元に戻す: 読むだけ',
   historyViewOnly: 'いまは「読むだけ」です。元に戻す・やり直すには鍵を開けてください。',
+  /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文（B407 の残り）。 */
+  viewOnlyRefusal: 'いまは「読むだけ」です。直すには鍵を開けてください。',
   undoAvailable: '元に戻す: 可 Ctrl+Z',
   undoAvailablePrefix: '元に戻せます: ',
   undoShortcutSuffix: '（Ctrl+Z）',
