@@ -28,7 +28,7 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -765,7 +765,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const knifeHasUndoPoint = !(
     knife.state.phase === KNIFE_PHASE.DrawingCut && knife.state.line.points.length === 0
   );
-  useEffect(() => {
+  // 点を描いた直後の Ctrl+Z が、大域にも届く前に持ち主を確定する。
+  useLayoutEffect(() => {
     if (onUndoPointChange === undefined) return;
     onUndoPointChange(knifeHasUndoPoint);
     return () => onUndoPointChange(true);
