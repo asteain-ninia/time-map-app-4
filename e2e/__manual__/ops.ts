@@ -6,13 +6,13 @@
 
 import { expect, type Page } from '@playwright/test';
 
-import { FEATURE_KIND } from '../../src/domain/feature';
+import { referencedVertexIds } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { timePointYear } from '../../src/domain/time/time-point';
 import { ADD_STRINGS } from '../../src/ui/add/strings';
 import { OVERWRITE_STRINGS } from '../../src/ui/file-ops/strings';
-import { featuresAt, verticesAt } from '../../src/ui/live-lookup';
+import { featureByIdAt, verticesAt } from '../../src/ui/live-lookup';
 import type { WorldPos } from '../helpers';
 
 import type { ScenarioContext, ScenarioFiles, StepOptions } from './recorder';
@@ -136,18 +136,8 @@ export function vertexIdNear(project: DomainProject, year: number, at: WorldPos,
 
 /** 検査（録画の後）: その年のその地物の頂点の id（面は輪の順、線は道の順、点は 1 つ）。 */
 export function featureVertexIds(project: DomainProject, year: number, id: string): string[] {
-  const f = featuresAt(project, timePointYear(year)).find((x) => x.id === id);
-  if (f === undefined) return [];
-  switch (f.kind) {
-    case FEATURE_KIND.Leaf:
-      return f.shape.rings.flatMap((r) => r.vertexIds.map(String));
-    case FEATURE_KIND.Line:
-      return f.vertexIds.map(String);
-    case FEATURE_KIND.Point:
-      return [String(f.vertexId)];
-    default:
-      return [];
-  }
+  const f = featureByIdAt(project, timePointYear(year), asFeatureId(id));
+  return f === undefined ? [] : referencedVertexIds(f).map(String);
 }
 
 function label(text: string | undefined): StepOptions | undefined {

@@ -198,6 +198,12 @@ export function liveExistenceIndex(root: DomainProject, forCalendar: Calendar = 
 // inside a leaf polygon is within that polygon's bbox ⊆ the leaf's bbox, so no reachable
 // leaf is ever dropped (描画 ⊇ ヒット); the exact test then decides.
 
+/** 当たり判定に掛ける末端 1 つ: id と、{@link resolveAlignedLeafShape} で解いた形。 */
+interface LeafBody {
+  readonly featureId: FeatureId;
+  readonly shape: GeoMultiPolygon;
+}
+
 /**
  * One indexed leaf body: its id, PRE-RESOLVED shape (the `resolveLeafShape` output the
  * exact test runs `pointInPolygon` on — computed ONCE at build, not per query), and its
@@ -205,9 +211,7 @@ export function liveExistenceIndex(root: DomainProject, forCalendar: Calendar = 
  * containment TIE resolves to the SAME leaf the full scan's later-wins keeps (最前面
  * タイブレーク — a later leaf drawn on top wins).
  */
-interface IndexedLeaf {
-  readonly featureId: FeatureId;
-  readonly shape: GeoMultiPolygon;
+interface IndexedLeaf extends LeafBody {
   readonly order: number;
 }
 
@@ -232,8 +236,8 @@ const LEAF_BROAD_PHASE_EPS = 1e-9;
  * しまい、画面に見えている形と当たり判定が食い違う（バグ狩り #1: 継ぎ目で吸着して作った面が
  * ナイフ・FR-29・所属変更で「別の場所にある」ことになる）。
  *
- * 描画側（`resolve-display-shapes` の `unwrapShape`）と `leafShapeAt` は既に
- * `alignMultiPolygon` で連続へ戻している。**当たり判定も同じ規則を通す**ことで、
+ * 描画側（`resolve-display-shapes` の `unwrapShape`）は既に `alignMultiPolygon` で連続へ
+ * 戻している。**当たり判定と、道具の対象の強調（`leafShapeAt`）もこの 1 本を通す**ことで、
  * 描く・掴む・断るの 3 つが 1 つの形について同じ答えを出す（教訓 5.29 / 5.30）。
  * 継ぎ目をまたがない地物では閉じた展開も寄せも恒等なので、従来と 1 ビットも変わらない。
  */
@@ -290,30 +294,17 @@ export function setLeafIndexEnabledForTest(enabled: boolean): void {
 }
 
 /**
- * The SINGLE leaf-body containment rule shared by the full scan and the index-narrowed
- * path (教訓 5.30 単一判定): the leaf is hit iff ANY of the ±360° `probes` lands strictly
- * inside ANY of its polygon pieces (穴透過 honoured by `pointInPolygon`; a point on / in a
- * hole is not a hit). Extracted verbatim from the previous inline loop so the two paths
- * cannot drift.
- */
-function leafBodyContains(
-  shape: GeoMultiPolygon,
-  probes: readonly WorldCoordinate[],
-): boolean {
-  return shape.some((polygon) =>
-    probes.some((p) => pointInPolygon(p, polygon) === POINT_LOCATION.Inside),
-  );
-}
-
-/**
- * その形の **どこに** 点があるか（増分 3 の手直し B1）。`leafBodyContains` が「内側だけ」を
- * 見るのに対し、こちらは **境界の上**（リングの頂点や辺にちょうど乗っている）も区別して返す。
+ * 末端の形の **どこに** 押した点があるか。索引の道と全走査の道、{@link leafAtPoint} と
+ * {@link leafAtPointIncludingBoundary} が掛ける判定はこの 1 本である（教訓 5.30 単一判定）。
  *
- * **なぜ要るのか**: FR-29 の入れ子の見分けは「打った頂点が全部、同じ末端の内側**または
- * 境界の上**なら入れ子」である（所有者裁定待ちの規則。設計 S3-2 の穴を塞いだ形）。
- * 親の角へ吸着した頂点は必ず境界の上に載るので、境界を「内側でない」とだけ扱うと
+ * ±360 度の `probes` のどれかが、どれかの破片の真に内側にあれば `'inside'`（穴の中や穴の縁は
+ * 内側でない。`pointInPolygon` が穴を見る）。内側が無く、境界の上（リングの頂点や辺にちょうど
+ * 乗っている）があれば `'boundary'`。どちらも無ければ null。
+ *
+ * **境界を分けて返す理由**（増分 3 の手直し B1）: FR-29 の入れ子の見分けは「打った頂点が全部、
+ * 同じ末端の内側**または境界の上**なら入れ子」である（所有者裁定待ちの規則。設計 S3-2 の穴を
+ * 塞いだ形）。親の角へ吸着した頂点は必ず境界の上に載るので、境界を「内側でない」とだけ扱うと
  * **吸着した瞬間に入れ子と認めてもらえなくなる**（打つ順で結果が変わる欠陥）。
- * 判定そのものは同じ `pointInPolygon` 1 本なので、可否が 2 経路に割れない（教訓 5.29）。
  */
 function leafBodyLocation(
   shape: GeoMultiPolygon,
@@ -331,20 +322,18 @@ function leafBodyLocation(
 }
 
 /**
- * The leaf candidates whose bbox contains one of the ±360° `point` replicas — a
+ * The leaf candidates whose bbox contains one of the ±360° `probes` — a
  * conservative SUPERSET of the leaves the full scan would test-and-hit, returned in
  * scan (`order`) order so the later-wins tie-break is byte-identical. A probe with a
  * non-finite longitude/latitude contributes no box (its `pointInPolygon` is never
  * Inside either, so the full scan finds nothing there — consistent).
  */
-function leafCandidates(hitIndex: LeafHitIndex, point: WorldCoordinate): IndexedLeaf[] {
+function leafCandidates(hitIndex: LeafHitIndex, probes: readonly WorldCoordinate[]): IndexedLeaf[] {
   const eps = LEAF_BROAD_PHASE_EPS;
-  const lat = point.lat;
-  // The SAME three ±360° probe longitudes `leafAtPoint`'s exact test uses.
-  const probeLons = [point.lon, point.lon + 360, point.lon - 360];
   const seen = new Set<number>();
   const out: IndexedLeaf[] = [];
-  for (const lon of probeLons) {
+  // 判定に掛けるのと同じ ±360 度の 3 点で索引を引く。
+  for (const { lon, lat } of probes) {
     if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
     const box: BBox = { minX: lon - eps, maxX: lon + eps, minY: lat - eps, maxY: lat + eps };
     for (const entry of hitIndex.index.search(box)) {
@@ -359,24 +348,29 @@ function leafCandidates(hitIndex: LeafHitIndex, point: WorldCoordinate): Indexed
   return out;
 }
 
-/** The un-indexed full scan — the EXACT previous `leafAtPoint` body, kept for the
- * index-bypass test toggle and as the fallback that the indexed path must equal. */
-function leafAtPointFullScan(
+/**
+ * 押した点の近くの末端を、描く順（後のものほど上）に並べる。{@link leafAtPoint} と
+ * {@link leafAtPointIncludingBoundary} はこの並びに {@link leafBodyLocation} を掛け、後の当たりを勝たせる。
+ *
+ * 索引の道（本番）は、`probes` のどれかが外接矩形に入る末端だけを返す（当たりうる末端の上位集合を、
+ * 全走査と同じ順で）。索引を切った道（{@link setLeafIndexEnabledForTest} のテストだけ）は、その年の末端の
+ * 全部を同じ規則で解いて返す。外した末端はどれも外接矩形に探る点が無く、判定が当たらないものなので、
+ * 2 つの道の答えは 1 ビットも違わない（索引ありなしで返り値一致。性質テストが見る）。
+ */
+function leavesNear(
   root: DomainProject,
   time: TimePoint,
   probes: readonly WorldCoordinate[],
-): FeatureId | null {
+): readonly LeafBody[] {
+  if (leafIndexEnabled) return leafCandidates(leafIndexMemo.lookup(root, time), probes);
   const vertices = verticesAt(root, time);
-  const leaves: LeafFeature[] = featuresAt(root, time).filter(
-    (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf,
-  );
-  let hit: FeatureId | null = null;
-  for (const leaf of leaves) {
-    const shape = resolveAlignedLeafShape(leaf.shape, vertices);
-    if (shape === undefined) continue;
-    if (leafBodyContains(shape, probes)) hit = leaf.id; // a later leaf on top wins
+  const out: LeafBody[] = [];
+  for (const f of featuresAt(root, time)) {
+    if (f.kind !== FEATURE_KIND.Leaf) continue;
+    const shape = resolveAlignedLeafShape(f.shape, vertices);
+    if (shape !== undefined) out.push({ featureId: f.id, shape });
   }
-  return hit;
+  return out;
 }
 
 /**
@@ -438,6 +432,14 @@ export function featureByIdAt(
 }
 
 /**
+ * その年にその地物が存在するか（{@link featureByIdAt} で引けるか）。選択の時刻の確かめ・右クリックの
+ * 項目を押したときの確かめ・確定の前の時刻の確かめが、この 1 本で答える。
+ */
+export function featureExistsAt(root: DomainProject, time: TimePoint, featureId: FeatureId): boolean {
+  return featureByIdAt(root, time, featureId) !== undefined;
+}
+
+/**
  * Hit-test a world point against the LEAF features effective at `time`, returning
  * the id of the topmost leaf whose resolved shape contains the point, else null
  * (the knife `featureAtPoint` port). Only leaf features are split targets
@@ -454,37 +456,10 @@ export function leafAtPoint(
   time: TimePoint,
   point: WorldCoordinate,
 ): FeatureId | null {
-  // The renderer draws each polygon at its canonical longitude AND at ±360°
-  // replicas (a polygon spanning the antimeridian, e.g. 179..181, is shown wrapped
-  // as a −179.5 replica). The hit-test must agree with what the user sees, so we
-  // probe the click point in each ±360° longitude frame as well as the canonical
-  // one. Testing the POINT at ±360 (rather than re-wrapping every polygon) covers
-  // every replica with the same containment rule (穴透過 honoured). 単一真実源.
-  //
-  // **押した点を正準の周回へ折り返してから探る**（増分 3 の手直し A4。反証 #3）。
-  // 地図を東西へ 2 周以上パンすると `screenToWorld` が返す経度は 540 や −900 になる。
-  // 探るのは ±1 周ぶんだけなので、そのままでは **2 周目から先で照会が黙って外れる**
-  // （画面には地物が見えているのに FR-29 が断らなくなり、ナイフも対象を見つけられない）。
-  // 折り返しは丸ごとの回転数を引くだけなので、1 周以内では 1 ビットも変わらない。
-  const folded = foldToCanonicalTurn(point);
-  const probes: WorldCoordinate[] = [
-    folded,
-    { lon: folded.lon + LONGITUDE_PERIOD, lat: folded.lat },
-    { lon: folded.lon - LONGITUDE_PERIOD, lat: folded.lat },
-  ];
-  // The index-bypass path (test toggle) is the verbatim previous full scan.
-  if (!leafIndexEnabled) return leafAtPointFullScan(root, time, probes);
-
-  // Broad phase: the leaves whose bbox is near one of the ±360° probes (a SUPERSET of
-  // the true hits, in scan order), memoized once per (root, time) generation. The exact
-  // per-candidate test below runs the SAME `leafBodyContains` on the SAME pre-resolved
-  // shape as the full scan, in the SAME order, so the returned id is byte-identical
-  // (索引ありなしで返り値一致). Every skipped leaf is provably a miss (its bbox contains no
-  // probe, so no probe can be inside its polygons), and later candidates still win.
-  const hitIndex = leafIndexMemo.lookup(root, time);
+  const probes = probesAround(point);
   let hit: FeatureId | null = null;
-  for (const cand of leafCandidates(hitIndex, folded)) {
-    if (leafBodyContains(cand.shape, probes)) hit = cand.featureId; // later leaf on top wins
+  for (const leaf of leavesNear(root, time, probes)) {
+    if (leafBodyLocation(leaf.shape, probes) === 'inside') hit = leaf.featureId; // later leaf on top wins
   }
   return hit;
 }
@@ -507,34 +482,42 @@ export function leafAtPointIncludingBoundary(
   time: TimePoint,
   point: WorldCoordinate,
 ): LeafPointHit | null {
-  const folded = foldToCanonicalTurn(point);
-  const probes: WorldCoordinate[] = [
-    folded,
-    { lon: folded.lon + LONGITUDE_PERIOD, lat: folded.lat },
-    { lon: folded.lon - LONGITUDE_PERIOD, lat: folded.lat },
-  ];
-  const vertices = verticesAt(root, time);
+  const probes = probesAround(point);
   let inside: FeatureId | null = null;
   let boundary: FeatureId | null = null;
-  const scan = (featureId: FeatureId, shape: GeoMultiPolygon): void => {
-    const at = leafBodyLocation(shape, probes);
-    if (at === 'inside') inside = featureId; // later leaf on top wins（描画順と同じ）
-    else if (at === 'boundary') boundary = featureId;
-  };
-  if (!leafIndexEnabled) {
-    for (const f of featuresAt(root, time)) {
-      if (f.kind !== FEATURE_KIND.Leaf) continue;
-      const shape = resolveAlignedLeafShape(f.shape, vertices);
-      if (shape !== undefined) scan(f.id, shape);
-    }
-  } else {
-    for (const cand of leafCandidates(leafIndexMemo.lookup(root, time), folded)) {
-      scan(cand.featureId, cand.shape);
-    }
+  for (const leaf of leavesNear(root, time, probes)) {
+    const at = leafBodyLocation(leaf.shape, probes);
+    if (at === 'inside') inside = leaf.featureId; // later leaf on top wins（描画順と同じ）
+    else if (at === 'boundary') boundary = leaf.featureId;
   }
   if (inside !== null) return { featureId: inside, onBoundary: false };
   if (boundary !== null) return { featureId: boundary, onBoundary: true };
   return null;
+}
+
+/**
+ * 押した点から、当たり判定で探る 3 点（正準の周回へ折り返した点と、その ±360 度）を作る。
+ *
+ * The renderer draws each polygon at its canonical longitude AND at ±360°
+ * replicas (a polygon spanning the antimeridian, e.g. 179..181, is shown wrapped
+ * as a −179.5 replica). The hit-test must agree with what the user sees, so we
+ * probe the click point in each ±360° longitude frame as well as the canonical
+ * one. Testing the POINT at ±360 (rather than re-wrapping every polygon) covers
+ * every replica with the same containment rule (穴透過 honoured). 単一真実源.
+ *
+ * **押した点を正準の周回へ折り返してから探る**（増分 3 の手直し A4。反証 #3）。
+ * 地図を東西へ 2 周以上パンすると `screenToWorld` が返す経度は 540 や −900 になる。
+ * 探るのは ±1 周ぶんだけなので、そのままでは **2 周目から先で照会が黙って外れる**
+ * （画面には地物が見えているのに FR-29 が断らなくなり、ナイフも対象を見つけられない）。
+ * 折り返しは丸ごとの回転数を引くだけなので、1 周以内では 1 ビットも変わらない。
+ */
+function probesAround(point: WorldCoordinate): WorldCoordinate[] {
+  const folded = foldToCanonicalTurn(point);
+  return [
+    folded,
+    { lon: folded.lon + LONGITUDE_PERIOD, lat: folded.lat },
+    { lon: folded.lon - LONGITUDE_PERIOD, lat: folded.lat },
+  ];
 }
 
 /**
@@ -564,26 +547,17 @@ function foldToCanonicalTurn(point: WorldCoordinate): WorldCoordinate {
  * `unwrapShape`) already funnels each polygon piece through `alignMultiPolygon` to make
  * every ring a CONTINUOUS run. We pass the resolved shape through the SAME per-piece
  * alignment here so all three tools' target emphasis is a continuous short-way run that
- * matches the committed geometry exactly (same align source). A non-seam
+ * matches the committed geometry exactly (same align source) — the per-piece rule is
+ * {@link resolveAlignedLeafShape}, the SAME function the hit-test resolves with. A non-seam
  * (single-branch) leaf is unchanged: the closed unwrap is the identity and the anchor
- * adds 0 turns, so the common case is byte-for-byte as before. `leafAtPoint` above is
- * unaffected — it already probes the click point at ±360° replicas.
- *
- * Per-PIECE alignment (parity with `unwrapShape`): each polygon piece is aligned to its
- * OWN outer ring's branch so a disjoint enclave keeps its natural branch and 飛び地は
- * 片落とししない (教訓 5.1) — pieces are neither merged nor dropped.
+ * adds 0 turns, so the common case is byte-for-byte as before.
  */
 export function leafShapeAt(
   root: DomainProject,
   time: TimePoint,
   featureId: FeatureId,
-): ReturnType<typeof resolveLeafShape> {
+): GeoMultiPolygon | undefined {
   const feature = featureByIdAt(root, time, featureId);
   if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) return undefined;
-  const resolved = resolveLeafShape(feature.shape, verticesAt(root, time));
-  if (resolved === undefined) return undefined;
-  // Continuous-longitude align each piece independently (the display path's rule):
-  // its outer ring is the reference for its own holes, while a separate enclave keeps
-  // its own natural branch (no false global merge).
-  return resolved.map((polygon) => alignMultiPolygon([polygon])[0]!);
+  return resolveAlignedLeafShape(feature.shape, verticesAt(root, time));
 }

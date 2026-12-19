@@ -35,12 +35,12 @@
 // （{@link ringShapeViolationsIntroduced}）。穴と飛び地の判定は輪が 2 つ以上の面しか見ないので別の関数に
 // した。実データには元から自己交差している輪があるので、こちらも「この編集で増えたか」で比べる。
 
-import { resolveAt } from '../domain/anchor-series';
+import { resolveAt, type AnchorEntry } from '../domain/anchor-series';
 import type { RejectedResult } from '../domain/consistency/index';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { sameRecordedShape } from '../domain/shape-record';
 import { sameOutline } from '../domain/editing/rewrite-breaks';
-import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
+import { FEATURE_KIND, type Feature, type LeafFeature } from '../domain/feature';
 import { unwrapRingClosed } from '../domain/geo/seam';
 import { quantizeRing, ringSelfCrossingCount, ringZeroLengthEdgeCount } from '../domain/geometry/index';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
@@ -53,7 +53,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type VertexStore } from '../domain/vertex';
 
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
-import { featuresAt, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { formatTimePoint } from './timeline/time-display';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 
@@ -142,13 +142,57 @@ function hasRingRelations(feature: LeafFeature): boolean {
 }
 
 /**
+ * `before` から `after` で **参照が変わった系列の、参照が変わった錨** `entry` を、`after` の系列の順・錨の順に、
+ * 同じ地物の編集の前の系列 `priorHistory`（編集で生まれた系列なら undefined）と組にして返す。ドメインは不変なので、
+ * 触っていない系列・錨は同じ参照のまま残る。確定の前の関門（入れ子・輪の傷）と、集約地物を動かしたときの
+ * 削られた下位領域の数えが、確定の後の姿のどこを見るかをこの 1 本で決める。
+ */
+export function changedAnchorEntries(
+  before: DomainProject,
+  after: DomainProject,
+): {
+  readonly history: FeatureHistory;
+  readonly priorHistory: FeatureHistory | undefined;
+  readonly entry: AnchorEntry;
+}[] {
+  if (before === after) return [];
+  const beforeById = new Map<FeatureId, FeatureHistory>();
+  for (const h of before.histories) beforeById.set(h.featureId, h);
+  const out: ReturnType<typeof changedAnchorEntries> = [];
+  for (const history of after.histories) {
+    const priorHistory = beforeById.get(history.featureId);
+    if (priorHistory === history) continue;
+    const priorAnchors = new Set(priorHistory?.series.entries.map((e) => e.anchor) ?? []);
+    for (const entry of history.series.entries) {
+      if (!priorAnchors.has(entry.anchor)) out.push({ history, priorHistory, entry });
+    }
+  }
+  return out;
+}
+
+/** 新しく壊れた面 1 つぶんの知らせ。呼び名は `named`（その年の姿）と、`histories` から引いた作成の年で作る。 */
+function gateViolation(
+  named: Feature, at: TimePoint, violations: readonly RingViolation[], breaks: RingBreak,
+  histories: readonly FeatureHistory[], calendar: Calendar,
+): RingHierarchyGateViolation {
+  return {
+    kind: RING_HIERARCHY_GATE_KIND,
+    featureId: named.id,
+    at,
+    violations,
+    breaks,
+    featureName: participantDisplayName(named, createdAtOf(histories, named.id, calendar)),
+    atLabel: formatTimePoint(at),
+  };
+}
+
+/**
  * `before`（編集の前）から `after`（確定しようとしている姿）で **新しく壊れた面** を返す。
  * 空なら通す。
  *
- * 見るのは「参照が変わった系列の、参照が変わった錨」だけである（ドメインは不変なので、
- * 触っていない系列・錨は同じ参照のまま残る）。その錨に載っている面のうち環を 2 つ以上
- * 持つものを、その錨の年の姿で U07 に掛ける。壊れていたら、編集の前の同じ年の同じ面も
- * 掛け、**編集の前には無かった違反**（種類・環・相手の環の組）が 1 つでもあれば断る。
+ * 見るのは「参照が変わった系列の、参照が変わった錨」だけである（{@link changedAnchorEntries}）。
+ * その錨に載っている面のうち環を 2 つ以上持つものを、その錨の年の姿で U07 に掛ける。壊れていたら、
+ * 編集の前の同じ年の同じ面も掛け、**編集の前には無かった違反**（種類・環・相手の環の組）が 1 つでもあれば断る。
  * 編集の前からあった違反だけなら（古いデータ）止めない。分割の呼び手は `splitPieces` を渡し、
  * 分割片ではない隣の面を細分しただけなら同じ穴の違反の分類替えも止めない。
  */
@@ -157,59 +201,41 @@ export function ringHierarchyViolationsIntroduced(
   after: DomainProject,
   splitPieces?: ReadonlySet<FeatureId>,
 ): RingHierarchyGateViolation[] {
-  if (before === after) return [];
-  const beforeById = new Map<FeatureId, FeatureHistory>();
-  for (const h of before.histories) beforeById.set(h.featureId, h);
-
   const out: RingHierarchyGateViolation[] = [];
-  for (const history of after.histories) {
-    const prior = beforeById.get(history.featureId);
-    if (prior === history) continue;
-    const priorAnchors = new Set(prior?.series.entries.map((e) => e.anchor) ?? []);
-    for (const entry of history.series.entries) {
-      if (priorAnchors.has(entry.anchor)) continue;
-      const candidates = entry.anchor.snapshot.features.filter(
-        (f): f is LeafFeature => isLeaf(f) && hasRingRelations(f),
-      );
-      if (candidates.length === 0) continue;
-      const at = entry.start;
-      // 頂点は系列をまたいで共有されうるので、その年に効いている頂点全体で引く
-      // （地図に描くのと同じ引き方。教訓 5.29）。
-      const effective = new Map(featuresAt(after, at).map((f) => [f.id, f]));
-      const store = verticesAt(after, at);
-      for (const candidate of candidates) {
-        const live = effective.get(candidate.id);
-        const leaf = live !== undefined && isLeaf(live) ? live : candidate;
-        const result = validateCandidate(leaf.shape, store);
-        if (result.valid) continue;
-        const priorLeaf = featuresAt(before, at).find((f) => f.id === candidate.id);
-        const priorStore = priorLeaf !== undefined && isLeaf(priorLeaf) ? verticesAt(before, at) : undefined;
-        const prior = violationKeysBefore(priorLeaf, priorStore);
-        // 分割の隣だけ。元の穴・外周の形を保つ辺の細分なら、同じ違反の分類が変わっただけ。
-        let fresh = result.violations.filter((v) => isNewViolation(v, prior));
-        if (splitPieces !== undefined && !splitPieces.has(candidate.id) && priorLeaf !== undefined &&
-            isLeaf(priorLeaf) && priorStore !== undefined) {
-          const samePairReclassified = (v: RingViolation): boolean =>
-            v.kind === RING_VIOLATION.HoleNotContained &&
-            prior.exact.has(violationKey({ ...v, kind: RING_VIOLATION.HoleCrossesParent }));
-          if (fresh.some(samePairReclassified) && sameOutline(priorLeaf, priorStore, leaf, store, 'strictAddition')) {
-            fresh = fresh.filter((v) => !samePairReclassified(v));
-          }
+  for (const { entry } of changedAnchorEntries(before, after)) {
+    const candidates = entry.anchor.snapshot.features.filter(
+      (f): f is LeafFeature => isLeaf(f) && hasRingRelations(f),
+    );
+    if (candidates.length === 0) continue;
+    const at = entry.start;
+    // 頂点は系列をまたいで共有されうるので、その年に効いている頂点全体で引く
+    // （地図に描くのと同じ引き方。教訓 5.29）。
+    const effective = new Map(featuresAt(after, at).map((f) => [f.id, f]));
+    const store = verticesAt(after, at);
+    for (const candidate of candidates) {
+      const live = effective.get(candidate.id);
+      const leaf = live !== undefined && isLeaf(live) ? live : candidate;
+      const result = validateCandidate(leaf.shape, store);
+      if (result.valid) continue;
+      const priorLeaf = featureByIdAt(before, at, candidate.id);
+      const priorStore = priorLeaf !== undefined && isLeaf(priorLeaf) ? verticesAt(before, at) : undefined;
+      const prior = violationKeysBefore(priorLeaf, priorStore);
+      // 分割の隣だけ。元の穴・外周の形を保つ辺の細分なら、同じ違反の分類が変わっただけ。
+      let fresh = result.violations.filter((v) => isNewViolation(v, prior));
+      if (splitPieces !== undefined && !splitPieces.has(candidate.id) && priorLeaf !== undefined &&
+          isLeaf(priorLeaf) && priorStore !== undefined) {
+        const samePairReclassified = (v: RingViolation): boolean =>
+          v.kind === RING_VIOLATION.HoleNotContained &&
+          prior.exact.has(violationKey({ ...v, kind: RING_VIOLATION.HoleCrossesParent }));
+        if (fresh.some(samePairReclassified) && sameOutline(priorLeaf, priorStore, leaf, store, 'strictAddition')) {
+          fresh = fresh.filter((v) => !samePairReclassified(v));
         }
-        if (fresh.length === 0) continue;
-        out.push({
-          kind: RING_HIERARCHY_GATE_KIND,
-          featureId: candidate.id,
-          at,
-          violations: fresh,
-          breaks: breakOf(fresh[0]!, leaf.shape),
-          featureName: participantDisplayName(
-            leaf,
-            createdAtOf(after.histories, candidate.id, getCalendar(after.settings.calendarId)),
-          ),
-          atLabel: formatTimePoint(at),
-        });
       }
+      if (fresh.length === 0) continue;
+      // 暦は違反が出たときだけ引く（違反の無い確定では引かない）。
+      out.push(
+        gateViolation(leaf, at, fresh, breakOf(fresh[0]!, leaf.shape), after.histories, getCalendar(after.settings.calendarId)),
+      );
     }
   }
   return out;
@@ -356,7 +382,8 @@ function isCarriedShape(
 /**
  * `before` から `after` で、**1 本の輪の自己交差か長さ 0 の辺が新しくできた面** を返す（FR-32）。
  *
- * 見る範囲は {@link ringHierarchyViolationsIntroduced} と同じ「参照が変わった系列の、参照が変わった錨」。
+ * 見る範囲は {@link ringHierarchyViolationsIntroduced} と同じ「参照が変わった系列の、参照が変わった錨」
+ * （{@link changedAnchorEntries}）。
  * 外周 1 本の面も見る。頂点はその錨の写しから引く（読み込みの検査が、同じ年の同じ頂点の体が写しごとに
  * 違うことを断るので、地図と同じ座標になる）。年ごとに全部の頂点を集め直すと、後の年へ引き継いだ大きな
  * 編集で確定が重くなる。
@@ -369,47 +396,27 @@ export function ringShapeViolationsIntroduced(
 ): RingHierarchyGateViolation[] {
   if (before === after) return [];
   const calendar = getCalendar(after.settings.calendarId);
-  const beforeById = new Map<FeatureId, FeatureHistory>();
-  for (const h of before.histories) beforeById.set(h.featureId, h);
-
   const trialById = intervalTrial === undefined ? undefined : new Map(intervalTrial.histories.map((h) => [h.featureId, h]));
 
   const out: RingHierarchyGateViolation[] = [];
-  for (const history of after.histories) {
-    const priorHistory = beforeById.get(history.featureId);
-    if (priorHistory === history) continue;
-    const priorAnchors = new Set(priorHistory?.series.entries.map((e) => e.anchor) ?? []);
-    for (const entry of history.series.entries) {
-      if (priorAnchors.has(entry.anchor)) continue;
-      const at = entry.start;
-      const { features, vertices } = entry.anchor.snapshot;
-      for (const feature of features) {
-        if (!isLeaf(feature)) continue;
-        const prior = priorLeafAt(priorHistory, feature.id, at, calendar);
-        let breaks = introducedRingFlaw(feature, vertices, prior);
-        if (breaks !== undefined && trialById !== undefined) {
-          const trial = priorLeafAt(trialById.get(history.featureId), feature.id, at, calendar);
-          if (trial !== undefined && isCarriedShape(priorHistory, trial) &&
-              (sameRecordedShape(trial.leaf, trial.store, feature, vertices, true) ||
-                sameOutline(trial.leaf, trial.store, feature, vertices, 'strictAddition'))) {
-            // 傷の数が同じでも別の交差ができる。形が変わっていない場合だけ持ち越しを許す。
-            breaks = introducedRingFlaw(feature, vertices, trial);
-          }
+  for (const { history, priorHistory, entry } of changedAnchorEntries(before, after)) {
+    const at = entry.start;
+    const { features, vertices } = entry.anchor.snapshot;
+    for (const feature of features) {
+      if (!isLeaf(feature)) continue;
+      const prior = priorLeafAt(priorHistory, feature.id, at, calendar);
+      let breaks = introducedRingFlaw(feature, vertices, prior);
+      if (breaks !== undefined && trialById !== undefined) {
+        const trial = priorLeafAt(trialById.get(history.featureId), feature.id, at, calendar);
+        if (trial !== undefined && isCarriedShape(priorHistory, trial) &&
+            (sameRecordedShape(trial.leaf, trial.store, feature, vertices, true) ||
+              sameOutline(trial.leaf, trial.store, feature, vertices, 'strictAddition'))) {
+          // 傷の数が同じでも別の交差ができる。形が変わっていない場合だけ持ち越しを許す。
+          breaks = introducedRingFlaw(feature, vertices, trial);
         }
-        if (breaks === undefined) continue;
-        out.push({
-          kind: RING_HIERARCHY_GATE_KIND,
-          featureId: feature.id,
-          at,
-          violations: [],
-          breaks,
-          featureName: participantDisplayName(
-            feature,
-            createdAtOf(after.histories, feature.id, calendar),
-          ),
-          atLabel: formatTimePoint(at),
-        });
       }
+      if (breaks === undefined) continue;
+      out.push(gateViolation(feature, at, [], breaks, after.histories, calendar));
     }
   }
   return out;
@@ -482,7 +489,7 @@ export function isNewViolation(v: RingViolation, prior: PriorViolationKeys): boo
 
 /** 編集の前の同じ年の同じ面が持っていた違反の鍵（無ければ空＝壊れていなかった）。 */
 function violationKeysBefore(
-  prior: ReturnType<typeof featuresAt>[number] | undefined,
+  prior: Feature | undefined,
   store: VertexStore | undefined,
 ): PriorViolationKeys {
   if (prior === undefined || !isLeaf(prior) || store === undefined) return { exact: new Set(), loose: new Set() };

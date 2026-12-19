@@ -18,7 +18,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
 import { vertexCoordKey } from '../../domain/vertex-weld';
-import { featuresAt, verticesAt } from '../live-lookup';
+import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
+import { changedAnchorEntries } from '../ring-hierarchy-gate';
 import { APP_STRINGS } from '../shell/strings';
 
 /** 引いている間の計画と、下書きを描くのに要る頂点だけの表（全部の頂点を毎コマ写さない）。 */
@@ -122,29 +123,22 @@ export function resolvedAggregateMoveResult(
 ): AggregateMoveResult {
   const leafIds = new Set<FeatureId>(plan.leaves.map((leaf) => leaf.id));
   const trimmed = new Set<FeatureId>();
-  const movedById = new Map(moved.histories.map((h) => [h.featureId, h]));
-  for (const history of after.histories) {
-    const priorHistory = movedById.get(history.featureId);
-    if (priorHistory === history) continue;
-    const priorAnchors = new Set(priorHistory?.series.entries.map((e) => e.anchor) ?? []);
-    for (const entry of history.series.entries) {
-      if (priorAnchors.has(entry.anchor)) continue;
-      for (const feature of entry.anchor.snapshot.features) {
-        if (!leafIds.has(feature.id) || feature.kind !== FEATURE_KIND.Leaf || trimmed.has(feature.id)) continue;
-        const prior = featuresAt(moved, entry.start).find((f) => f.id === feature.id);
-        if (
-          prior === undefined ||
-          prior.kind !== FEATURE_KIND.Leaf ||
-          (prior.shape !== feature.shape &&
-            !onlyMidEdgeInsertions(
-              prior.shape,
-              feature.shape,
-              verticesAt(moved, entry.start),
-              verticesAt(after, entry.start),
-            ))
-        ) {
-          trimmed.add(feature.id);
-        }
+  for (const { entry } of changedAnchorEntries(moved, after)) {
+    for (const feature of entry.anchor.snapshot.features) {
+      if (!leafIds.has(feature.id) || feature.kind !== FEATURE_KIND.Leaf || trimmed.has(feature.id)) continue;
+      const prior = featureByIdAt(moved, entry.start, feature.id);
+      if (
+        prior === undefined ||
+        prior.kind !== FEATURE_KIND.Leaf ||
+        (prior.shape !== feature.shape &&
+          !onlyMidEdgeInsertions(
+            prior.shape,
+            feature.shape,
+            verticesAt(moved, entry.start),
+            verticesAt(after, entry.start),
+          ))
+      ) {
+        trimmed.add(feature.id);
       }
     }
   }

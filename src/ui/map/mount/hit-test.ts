@@ -10,7 +10,7 @@ import type { AddHostPorts } from '../../add/host-ports';
 import { createLiveShapeEditBinding } from '../../consistency-binding';
 import { UI_COMMAND_LABEL } from '../../shell/command-result';
 import { EDIT_TOOL, type EditTool } from '../../../domain/editing';
-import { featuresAt, leafAtPoint } from '../../live-lookup';
+import { featureByIdAt, leafAtPoint } from '../../live-lookup';
 import {
   promotesOnContextMenu,
   suspendsContextMenu,
@@ -545,7 +545,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       // 辺の持ち主が線なら、面の辺のための「隣の地物の中へは引けない」は言わない（B174）。
       if (outcome.kind === RELEASE_OUTCOME.NoOp && tool === EDIT_TOOL.EdgeAdd) {
         const s = store.getState();
-        const ownerKind = featuresAt(s.domain, s.currentTime).find((f) => f.id === session.target.featureId)?.kind;
+        const ownerKind = featureByIdAt(s.domain, s.currentTime, session.target.featureId)?.kind;
         options.announceEdgeAddUnmovedRef?.current?.(ownerKind === FEATURE_KIND.Line);
         return;
       }
@@ -652,7 +652,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     }
     const live = aggregateMoveAt(s.domain, s.currentTime, active);
     if (live === undefined) return hit;
-    const kind = featuresAt(s.domain, s.currentTime).find((f) => f.id === hit.featureId)?.kind;
+    const kind = featureByIdAt(s.domain, s.currentTime, hit.featureId)?.kind;
     if (kind === FEATURE_KIND.Point || kind === FEATURE_KIND.Line) return hit;
     const leaf = leafAtPoint(s.domain, s.currentTime, surfaceToWorld(point));
     return leaf !== null && live.plan.leaves.some((f) => f.id === leaf)
@@ -669,7 +669,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         hit.kind === HIT_KIND.FeatureBody &&
         s.activeTool === TOOL_ID.EditMove &&
         s.selection.activeFeature === hit.featureId &&
-        featuresAt(s.domain, s.currentTime).find((f) => f.id === hit.featureId)?.kind ===
+        featureByIdAt(s.domain, s.currentTime, hit.featureId)?.kind ===
           FEATURE_KIND.Aggregate
           ? hit.featureId
           : null;

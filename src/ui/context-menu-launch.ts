@@ -31,7 +31,7 @@ import type { FeatureId, VertexId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import type { TimePoint } from '../domain/time/time-point';
 
-import { featureByIdAt } from './live-lookup';
+import { featureExistsAt } from './live-lookup';
 import { TOOL_ID } from './shell/tools';
 import type { ToolId } from './state/session';
 
@@ -194,13 +194,4 @@ export function launchMenuItem(
 function armToolOnLive(tool: ToolId, featureId: FeatureId, ports: MenuLaunchPorts): void {
   if (!featureExistsAt(ports.getRoot(), ports.getTime(), featureId)) return;
   ports.armEditTool(tool, featureId);
-}
-
-/** Whether `featureId` is effective at the live (root, time) — the F1b guard. */
-function featureExistsAt(
-  root: DomainProject,
-  time: TimePoint,
-  featureId: FeatureId,
-): boolean {
-  return featureByIdAt(root, time, featureId) !== undefined;
 }

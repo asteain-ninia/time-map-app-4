@@ -50,7 +50,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { getVertex } from '../../domain/vertex';
 
-import { featuresAt, liveExistenceIndex, verticesAt } from '../live-lookup';
+import { featureByIdAt, featuresAt, liveExistenceIndex, verticesAt } from '../live-lookup';
 import { AddDraftForm } from '../add/AddPropertyForm';
 import type { AddDraftStore } from '../add/add-draft-store';
 import { FeatureLedger, type LedgerQuickEdit } from '../discovery/FeatureLedger';
@@ -96,10 +96,10 @@ function featureLookupOf(
 ): FeatureLookup {
   return {
     featureAt(featureId: FeatureId): Feature | null {
-      return featuresAt(getRoot(), getTime()).find((f) => f.id === featureId) ?? null;
+      return featureByIdAt(getRoot(), getTime(), featureId) ?? null;
     },
     featureAtTime(featureId: FeatureId, time: TimePoint): Feature | null {
-      return featuresAt(getRoot(), time).find((f) => f.id === featureId) ?? null;
+      return featureByIdAt(getRoot(), time, featureId) ?? null;
     },
   };
 }
@@ -320,7 +320,7 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
     }
     const root = getRoot();
     const time = getTime();
-    const feature = featuresAt(root, time).find((f) => f.id === featureId);
+    const feature = featureByIdAt(root, time, featureId);
     if (feature === undefined) return SIDEBAR_CONTENT_STRINGS.quickEditNoTarget;
     const governing = anchorLookup.governingSeriesOf?.(featureId, time) ?? null;
     const plan = decideEditPlan({
@@ -661,7 +661,7 @@ function PropertyPanelHost<S>(props: {
       const geoParams: GeoParams = createGeoParams(equatorLengthKm, flattening);
       const time = getTime();
       const root = getRoot();
-      const feature = featuresAt(root, time).find((f) => f.id === featureId);
+      const feature = featureByIdAt(root, time, featureId);
       if (feature === undefined || feature.kind !== FEATURE_KIND.Line) return undefined;
       const store = verticesAt(root, time);
       const points: WorldCoordinate[] = [];

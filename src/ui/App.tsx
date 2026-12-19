@@ -4233,7 +4233,7 @@ export function App(): JSX.Element {
    */
   const createAnchorHere = useCallback(
     (featureId: FeatureId, at: TimePoint): void => {
-      const feature = featuresAt(store.getState().domain, at).find((f) => f.id === featureId);
+      const feature = featureByIdAt(store.getState().domain, at, featureId);
       if (feature === undefined) return;
       const snapshot: FeatureSnapshot = { feature, vertices: [] };
       const proposal = createEditProposal(featureId, at, snapshot);
@@ -6358,7 +6358,7 @@ export function createKnifeBootstrap(
   // target, but the geometry path must never depend on that).
   const resolveFeature: ResolveFeature = (featureId): Feature | undefined =>
     isVisibleTarget(featureId)
-      ? featuresAt(getRoot(), getTime()).find((f) => f.id === featureId)
+      ? featureByIdAt(getRoot(), getTime(), featureId)
       : undefined;
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // 後ろの錨に出てくる頂点は新しい片に使い回さない（B136 の直しへの GPT の指摘）。確定の時点の
@@ -6472,7 +6472,7 @@ function createRingEditBootstrap(
   // 残さない。B134）。
   const resolveFeature: RingResolveFeature = (featureId): Feature | undefined =>
     isVisibleTarget(featureId)
-      ? featuresAt(getRoot(), getTime()).find((f) => f.id === featureId)
+      ? featureByIdAt(getRoot(), getTime(), featureId)
       : undefined;
   const resolveStore: RingResolveStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // FR-113 (Codex F1): reject an FR-113-hidden leaf so a 個別非表示 / 種別オフ / 深度 leaf
@@ -6508,7 +6508,7 @@ function createRingEditBootstrap(
   const liveDelete = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingDelete);
   /** その地物がいま持っている環の数（引けなければ 0）。 */
   const ringCountOf = (root: DomainRoot, featureId: FeatureId): number => {
-    const f = featuresAt(root, getTime()).find((x) => x.id === featureId);
+    const f = featureByIdAt(root, getTime(), featureId);
     return f !== undefined && f.kind === FEATURE_KIND.Leaf ? f.shape.rings.length : 0;
   };
   const bindingFor = (
@@ -6599,7 +6599,7 @@ function createDrillBootstrap(
   // 残さない。B134）。
   const resolveFeature: DrillResolveFeature = (featureId): Feature | undefined =>
     isVisibleTarget(featureId)
-      ? featuresAt(getRoot(), getTime()).find((f) => f.id === featureId)
+      ? featureByIdAt(getRoot(), getTime(), featureId)
       : undefined;
   const resolveStore: DrillResolveStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // 後ろの錨に出てくる頂点は、新しくできた地物に使い回さない（分割と同じ判定。範囲が元の外周の角に重なるとき）。

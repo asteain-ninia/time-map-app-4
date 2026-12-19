@@ -27,7 +27,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import { hasVertex } from '../domain/vertex';
 
 import type { ExistenceResolver } from './state/existence';
-import { featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
+import { featureExistsAt, liveExistenceIndex, verticesAt } from './live-lookup';
 
 /**
  * Build an {@link ExistenceResolver} bound to the live domain root. The `getRoot`
@@ -48,7 +48,7 @@ export function createLiveExistenceResolver(
 ): ExistenceResolver {
   return {
     featureExistsAt: (featureId: FeatureId, time: TimePoint): boolean =>
-      featuresAt(getRoot(), time).some((f) => f.id === featureId),
+      featureExistsAt(getRoot(), time, featureId),
     vertexExistsAt: (
       _ownerFeatureId: FeatureId,
       vertexId: VertexId,
