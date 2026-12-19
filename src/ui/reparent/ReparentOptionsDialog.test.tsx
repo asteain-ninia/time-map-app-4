@@ -1,6 +1,8 @@
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { existingSliceAt } from '../../domain/hierarchy/existence';
+import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { withChosenParentId } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { checkConsistency } from '../../domain/persistence/consistency';
@@ -410,19 +412,21 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
         ) } }),
         history('T', [
           { year: 1000, features: [child.feature], vertices: child.vertices },
-          ...(mode === 'both-return' ? [] : [{ year: 1550, features: [move], vertices: child.vertices }]),
+          ...(mode === 'both-return' ? [] : [{ year: 1450, features: [move], vertices: child.vertices }]),
         ]),
         history('S', [{ year: 1000, features: [support.feature], vertices: support.vertices }]),
         history('Q', [
           { year: 1000, features: [aggregate('Q', ['S'])], vertices: [] },
-          ...(mode === 'other-parent' ? [{ year: 1550, features: [aggregate('Q', ['S', 'T'])], vertices: [] }] : []),
+          ...(mode === 'other-parent' ? [{ year: 1450, features: [aggregate('Q', ['S', 'T'])], vertices: [] }] : []),
         ]),
       ] };
       expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
       const cal = getCalendar('gregorian');
       const slice = effectiveStateAt(root, at, cal);
       const movedIds = [asFeatureId('D'), asFeatureId('T')];
-      mount({
+      const cancelled = vi.fn();
+      const h = mount({
+        onCancel: cancelled,
         features: slice.features,
         plan: { movedIds, dropped: [] },
         initialParentId: p,
@@ -430,9 +434,18 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
         parentAbsenceNotice: (id, ids) => parentAbsenceNotice(root.histories, id, '上位の国', at, ids, cal),
       });
       const text = screen.getByTestId('reparent-preview').textContent;
+      expect(text).toContain('その年もこの上位領域を指す地物は、最上位になります');
       expect(text).toContain('1500年6月17日');
       expect(text).toContain('1600年6月18日に上位領域が再び現れます');
-      const built = buildAffiliationProposalForTargets(slice.features, movedIds, parentExisting(p), {
+      const cancel = screen.getByTestId('reparent-options-cancel');
+      fireEvent.click(cancel);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+      expect(h.onConfirm).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('reparent-options-confirm'));
+      expect(h.onConfirm).toHaveBeenCalledTimes(1);
+      const decision = h.onConfirm.mock.calls[0]?.[0] as ParentDecision;
+      expect(decision).toEqual(parentExisting(p));
+      const built = buildAffiliationProposalForTargets(slice.features, movedIds, decision, {
         idState: createIdGeneratorState(), now: () => 1, vertexStore: slice.store,
       });
       if (built.status !== 'proposal') throw new Error(built.status);
@@ -442,6 +455,14 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
         return movedIds.map((id) => after.find((f) => f.id === id)?.parentId);
       };
       expect(parentsAt(at)).toEqual([p, p]);
+      const present = existingSliceAt(actual.histories, ended, cal).features;
+      const ids = new Set(present.map((f) => f.id));
+      const endingParents = movedIds.map((id) => {
+        const feature = present.find((f) => f.id === id);
+        if (feature === undefined) throw new Error(String(id));
+        return effectiveParentId(feature, ids);
+      });
+      expect(endingParents).toEqual([undefined, mode === 'other-parent' ? q : undefined]);
       expect(parentsAt(back)).toEqual([p, mode === 'other-parent' ? q : mode === 'chosen-top-level' ? undefined : p]);
       expect(checkConsistency(actual, cal).inconsistencies).toEqual([]);
       expect(text).toContain('その年もこの上位領域を指す地物は、その下位領域になります');

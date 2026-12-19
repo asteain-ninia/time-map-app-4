@@ -87,8 +87,9 @@ export const CONSISTENCY_BINDING_TEXT = {
 export const PARENT_ABSENCE_STRINGS = {
   /** 名前が空の上位領域の呼び方。 */
   unnamedParent: '名前のない上位領域',
-  /** 「上位領域「○○」は○年に終わるので、その年から最上位になります（○年に再び現れ、…）」。 */
-  parentEnds: (parentName: string, endLabel: string, reappearsLabel: string | null): string =>
-    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${endLabel}に終わるので、その年から最上位になります` +
+  /** 所属変更では、後の記録で別の所属を選んだ地物もいるので、親を指し続ける地物に限って言う（B395）。 */
+  parentEnds: (parentName: string, endLabel: string, reappearsLabel: string | null, retainRecordedParent = false): string =>
+    `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${endLabel}に終わる` +
+    (retainRecordedParent ? 'ので、その年もこの上位領域を指す地物は、最上位になります' : 'ので、その年から最上位になります') +
     (reappearsLabel === null ? '' : `。${reappearsLabel}に上位領域が再び現れます。その年もこの上位領域を指す地物は、その下位領域になります`),
 } as const;
