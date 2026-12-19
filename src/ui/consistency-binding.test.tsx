@@ -1348,7 +1348,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const step = execute(createHistory(root), command);
     expect(step.result.touched).toEqual(new Set([target, other]));
     const labels = createUndoFrameLabels<DomainRoot>();
-    labels.remember(command, soleTouchedFeatureName(step.result.touched, root, step.history.state, view, command.label));
+    labels.remember(command, soleTouchedFeatureName(step.result.touched, root, step.history.state, view));
     expect(labels.frameLabel(step.history, false)).toBe('地物の削除');
     const undone = undo(step.history).history;
     expect(undone.state).toBe(root);
