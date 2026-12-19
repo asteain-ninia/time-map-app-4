@@ -18,6 +18,7 @@ import { buildAffiliationProposal } from '../domain/affiliation/proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../domain/editing/apply-proposal';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { effectiveStateAt } from '../domain/promotion/materialize-over-time';
+import { existingSliceAt } from '../domain/hierarchy/existence';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -966,5 +967,79 @@ describe('B398: さらに上の集約地物も実際に消える場合だけ知�
     const undone = applied.result.command.undo(after).state;
     expect(projectsEqual(undone, root)).toBe(true);
     expect(projectsEqual(applied.result.command.execute(undone).state, after)).toBe(true);
+  });
+});
+
+describe('B410: 存在しない直轄領と共有頂点の存続期間の編集', () => {
+  const q = 'shared';
+  function witness(ending: boolean, visibility: 'absent' | 'present' | 'returns' = 'absent'): DomainRoot {
+    const d = createLeafFeature(
+      asFeatureId('D'), createBasicAttributes('Dの名', 0, 9999), COLOR,
+      createShape([createTerritoryRing(asRingId('r-D'), ['d0', q, 'd2', 'd3'].map(asVertexId))]),
+      { parentId: asFeatureId('B'), directDomain: true },
+    );
+    const da = [q, 'a1', 'a2', 'a3'];
+    const ca = ['c0', 'c1', q, 'c3'];
+    const a1 = box(10, 20, 10, 20);
+    const a2: readonly Corner[] = [[11, 11], ...a1.slice(1)];
+    const c2: readonly Corner[] = [[0, 0], [10, 0], [11, 11], [0, 10]];
+    const intervals = [
+      { year: 1500, end: visibility === 'present' ? 2500 : 2000 },
+      ...(visibility === 'returns' ? [{ year: 2350, end: 2500 }] : []),
+    ];
+    return reopened(project([
+      history('B', intervals.map((span) => ({ ...span, features: [aggregate('B', ['D', 'F'])], vertices: [] }))),
+      history('D', [{ year: 1500, end: 2500, features: [d], vertices: bodies('d', box(0, 10, 10, 20), ['d0', q, 'd2', 'd3']) }]),
+      history('F', intervals.map((span) => ({ ...span, features: [leaf('F', ids4('f'), 'B')], vertices: bodies('f', box(-10, 0, 20, 30)) }))),
+      ...(ending ? [history('A', [
+        { year: 0, features: [leaf('A', da)], vertices: bodies('a', a1, da) },
+        { year: 2200, features: [leaf('A', da)], vertices: bodies('a', a2, da) },
+      ])] : []),
+      history('C', [{ year: ending ? 0 : 2600, ...(ending ? {end: 2100} : {}), features: [leaf('C', ca)],
+        vertices: bodies('c', ending ? box(0, 10, 0, 10) : c2, ca) }]),
+    ]));
+  }
+
+  it('見えない直轄領の古い座標があっても、その年に存在する面同士の新しい食い違いは断る', () => {
+    const root = witness(true);
+    expect(loadIssues(root)).toEqual([]);
+    expect(checkBeforeSave(root, calendar)).toEqual([]);
+    expect(existingSliceAt(root.histories, timePointYear(2200), calendar).features.map((f) => f.id)).not.toContain(asFeatureId('D'));
+    const intent = buildSetEndIntent(asFeatureId('C'), anchorOf('C', 0), timePointYear(2400));
+    expect(loadIssues(reopened(builtOnly(root, intent)))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
+    const original = serialize(root);
+    const { result } = started(root, intent);
+    expect(serialize(root)).toEqual(original);
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    if (result.status === PROCESS_STATUS.Rejected) {
+      expect(intervalRejectionText(result, intent.op)).toContain('2200年');
+    }
+  });
+
+  it.each([
+    { visibility: 'absent', refusalYear: null },
+    { visibility: 'present', refusalYear: 2300 },
+    { visibility: 'returns', refusalYear: 2350 },
+  ] as const)('直轄領との食い違いは存在する年だけ断る ($visibility)', ({ visibility, refusalYear }) => {
+    const root = witness(false, visibility);
+    expect(loadIssues(root)).toEqual([]);
+    expect(checkBeforeSave(root, calendar)).toEqual([]);
+    const intent = buildChangeStartIntent(asFeatureId('C'), anchorOf('C', 2600), timePointYear(2300));
+    const original = serialize(root);
+    const { result } = started(root, intent);
+    expect(serialize(root)).toEqual(original);
+    if (refusalYear !== null) {
+      expect(result.status).toBe(PROCESS_STATUS.Rejected);
+      if (result.status === PROCESS_STATUS.Rejected) {
+        expect(intervalRejectionText(result, intent.op)).toContain(`${String(refusalYear)}年`);
+      }
+      return;
+    }
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status + ('message' in result ? ': ' + result.message : ''));
+    expect(loadIssues(reopened(result.state))).toEqual([]);
+    expect(checkBeforeSave(result.state, calendar)).toEqual([]);
+    const undone = result.command.undo(result.state).state;
+    expect(projectsEqual(undone, root)).toBe(true);
+    expect(projectsEqual(result.command.redo(undone).state, result.state)).toBe(true);
   });
 });
