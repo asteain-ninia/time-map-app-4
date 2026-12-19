@@ -54,6 +54,7 @@ import {
   existenceIntervals,
   existingSlice,
   recordedSliceAt,
+  sliceVertexStore,
   type Slice,
   type SliceEntry,
 } from '../hierarchy/existence';
@@ -1180,11 +1181,10 @@ export function checkSpatialOverlapsAtTimes(
 ): Inconsistency[] {
   const cache = times.length > 1 ? createTerminalShapeCache() : undefined;
   return times.flatMap((atTime) => {
-    const { entries, features } = slicesAt(histories, atTime, calendar).existing;
-    const vertices = createVertexStore(entries.flatMap((entry) => [...entry.vertices.byId.values()]));
-    const overlaps = detectTerminalOverlapPairs(features, vertices, cache);
+    const slice = slicesAt(histories, atTime, calendar).existing;
+    const overlaps = detectTerminalOverlapPairs(slice.features, sliceVertexStore(slice), cache);
     // 空間的重なりも末端排他も同じ地物の組。照合には片方の報告だけで足りる。
-    return terminalExclusionsFrom(overlaps, features, atTime);
+    return terminalExclusionsFrom(overlaps, slice.features, atTime);
   });
 }
 
@@ -1197,9 +1197,9 @@ export function createSpatialOverlapProbe(
   calendar: Calendar,
   atTime: TimePoint,
 ): (a: FeatureId, b: FeatureId) => boolean {
-  const { entries, features } = slicesAt(histories, atTime, calendar).existing;
-  const forest = buildForest(features);
-  const vertices = createVertexStore(entries.flatMap((entry) => [...entry.vertices.byId.values()]));
+  const slice = slicesAt(histories, atTime, calendar).existing;
+  const forest = buildForest(slice.features);
+  const vertices = sliceVertexStore(slice);
   const terminals = new Map<FeatureId, TerminalShape | undefined>();
   const resolve = (id: FeatureId): TerminalShape | undefined => {
     if (!terminals.has(id)) terminals.set(id, extractTerminalShape(forest, vertices, id));

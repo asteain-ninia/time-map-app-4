@@ -42,7 +42,11 @@ import {
   liftRecordsToOwnSeries,
   moveRecordsOutOf,
 } from '../affiliation/own-series';
-import { scrubReferences } from '../affiliation/vanished-references';
+import {
+  featureIdsInAnyAnchor,
+  recordsWithVanishedParent,
+  scrubReferences,
+} from '../affiliation/vanished-references';
 import { syncAggregateChildIds } from '../affiliation/interval-edit';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
@@ -765,20 +769,9 @@ function materializeOrphanHistoriesWithReport(
   // 起こした地物の親は、その孤立した歴史の持ち主だったことが多く、その持ち主は
   // いま落としたところである。指したままにすると読み込みの階層検査が別の不整合を
   // 出し、修復が不動点へ収束しない（性質検査 seed=36004 が実際にそれを捕まえた）。
-  const alive = new Set<FeatureId>();
-  for (const history of moved.histories) {
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) alive.add(f.id);
-    }
-  }
-  const dangling: FeatureId[] = [];
-  for (const history of moved.histories) {
-    for (const entry of history.series.entries) {
-      for (const f of entry.anchor.snapshot.features) {
-        if (f.parentId !== undefined && !alive.has(f.parentId)) dangling.push(f.id);
-      }
-    }
-  }
+  const dangling = recordsWithVanishedParent(moved.histories, featureIdsInAnyAnchor(moved.histories)).map(
+    (r) => r.featureId,
+  );
   return {
     project: dangling.length === 0 ? moved : detachToTopLevel(moved, dangling),
     discarded: lifted.discarded,
