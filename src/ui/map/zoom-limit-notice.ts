@@ -11,8 +11,8 @@
 // その向きの 1 押しは何も変えないので断る。
 //
 // 上限の値は 2 つある: カメラが実際にクランプに使う値（`ZoomRange`。描画の単位）と、
-// 利用者が設定で入れた倍率（`projectSettings.zoomMin / zoomMax`）。判定は前者で、文に出す
-// 数は後者で書く（利用者が設定で見ている数と同じにする）。
+// 利用者が設定で入れた倍率（`projectSettings.zoomMin / zoomMax`）。文には設定の数を使うが、
+// 全体表示に合わせて実際の下限が設定より低いときは、その下限を知らせる（B85）。
 
 import type { ZoomDirection } from './keyboard-zoom';
 
@@ -78,9 +78,10 @@ export function zoomLimitRefusal(
     };
   }
   if (zoomBefore > range.minZoom * (1 + AT_LIMIT_EPSILON)) return null;
+  const minimum = Math.min(settings.zoomMin, range.minZoom);
   return {
-    side: ZOOM_LIMIT_NOTICE_STRINGS.sideMin(settings.zoomMin),
-    status: ZOOM_LIMIT_NOTICE_STRINGS.statusMin(settings.zoomMin),
+    side: ZOOM_LIMIT_NOTICE_STRINGS.sideMin(minimum),
+    status: ZOOM_LIMIT_NOTICE_STRINGS.statusMin(minimum),
   };
 }
 

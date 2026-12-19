@@ -5,6 +5,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
+import { ZOOM_LIMIT_NOTICE_STRINGS } from '../src/ui/map/zoom-limit-notice';
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 
 import { launchApp, leaveViewMode } from './helpers';
@@ -47,8 +48,10 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
     const { app, page } = await launchApp();
     try {
       await pressUntilNote(page, 'map-zoom-out');
-      await expect(page.getByTestId('map-zoom-limit-note')).toHaveText(/^縮小の下限（.+倍）です$/);
-      await expect(page.getByTestId('statusbar-result')).toContainText('これ以上は縮小できません');
+      const minimum = await liveZoom(page);
+      expect(minimum).toBe(1);
+      await expect(page.getByTestId('map-zoom-limit-note')).toHaveText(ZOOM_LIMIT_NOTICE_STRINGS.sideMin(minimum));
+      await expect(page.getByTestId('statusbar-result')).toContainText(ZOOM_LIMIT_NOTICE_STRINGS.statusMin(minimum));
     } finally {
       await app.close();
     }
@@ -116,6 +119,50 @@ test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る
         await page.waitForTimeout(20);
       }
       expect(await liveZoom(page)).toBeLessThanOrEqual(4 + 1e-6);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('B85: 全体表示が設定より小さいとき、縮小の下限は実際に止まる倍率で知らせる', async () => {
+    const { app, page } = await launchApp();
+    try {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await leaveViewMode(page);
+      await page.getByTestId('menu-tools').click();
+      await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();
+      await page.getByTestId('settings-tab-project').click();
+      await page.getByLabel(PROJECT_FIELD_STRINGS.zoomMin).fill('4');
+      await page.getByTestId('settings-save').click();
+      await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
+
+      await pressUntilNote(page, 'map-zoom-out');
+      const wideMinimum = await liveZoom(page);
+      expect(wideMinimum).toBeGreaterThan(1);
+      expect(wideMinimum).toBeLessThan(4);
+      const note = page.getByTestId('map-zoom-limit-note');
+      const status = page.getByTestId('statusbar-result');
+      const verifyNotice = async (minimum: number): Promise<void> => {
+        await expect(note).toBeVisible();
+        expect.soft(await note.textContent()).toBe(ZOOM_LIMIT_NOTICE_STRINGS.sideMin(minimum));
+        expect.soft(await status.textContent()).toContain(ZOOM_LIMIT_NOTICE_STRINGS.statusMin(minimum));
+        expect(await liveZoom(page)).toBe(minimum);
+      };
+      await verifyNotice(wideMinimum);
+
+      // 窓を狭めると全体表示も縮む。新しい下限までホイールで縮めて断りの文を読む。
+      await page.setViewportSize({ width: 800, height: 600 });
+      await page.getByTestId('map-zoom-in').click();
+      await expect(note).toHaveCount(0);
+      await hoverMapCenter(page);
+      for (let i = 0; i < 12 && (await note.count()) === 0; i += 1) {
+        await page.mouse.wheel(0, 120);
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      }
+      const narrowMinimum = await liveZoom(page);
+      expect(narrowMinimum).toBeGreaterThan(0);
+      expect(narrowMinimum).toBeLessThan(wideMinimum);
+      await verifyNotice(narrowMinimum);
     } finally {
       await app.close();
     }
