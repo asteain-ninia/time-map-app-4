@@ -62,8 +62,6 @@ export const SAVE_OUTCOME = {
   Unchanged: 'unchanged',
 } as const;
 
-export type SaveOutcomeKind = (typeof SAVE_OUTCOME)[keyof typeof SAVE_OUTCOME];
-
 export type SaveOutcome =
   | { readonly kind: typeof SAVE_OUTCOME.Saved; readonly path: string }
   | { readonly kind: typeof SAVE_OUTCOME.Cancelled }

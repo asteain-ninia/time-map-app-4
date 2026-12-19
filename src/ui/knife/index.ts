@@ -26,11 +26,9 @@ export { InheritorModal, type InheritorModalProps } from './InheritorModal';
 
 export {
   KnifeToolController,
-  NO_KNIFE_DRAW_SINK,
   type KnifeToolControllerProps,
   type KnifeDrawSink,
   type ScreenToWorld,
   type FeatureAtPoint,
   type ResolveLeafShape,
-  type CircleWorldRadius,
 } from './KnifeToolController';

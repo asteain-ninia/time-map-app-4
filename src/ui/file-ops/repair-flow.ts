@@ -357,8 +357,6 @@ export const REPAIR_OUTCOME = {
   Unresolved: 'unresolved',
 } as const;
 
-export type RepairOutcomeKind = (typeof REPAIR_OUTCOME)[keyof typeof REPAIR_OUTCOME];
-
 /** Result of applying the chosen repairs (discriminated; 教訓 5.26 戻り値で扱う). */
 export type RepairApplyResult =
   | {

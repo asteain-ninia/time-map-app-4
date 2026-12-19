@@ -64,9 +64,6 @@ export const BASEMAP_REPLACE_OUTCOME = {
   Rejected: 'rejected',
 } as const;
 
-export type BasemapReplaceOutcomeKind =
-  (typeof BASEMAP_REPLACE_OUTCOME)[keyof typeof BASEMAP_REPLACE_OUTCOME];
-
 /**
  * 差し替えた画像の縦横比をどう扱ったか（増分 8E / G-10）。
  *   - `adequate`: もともと 2:1 だった（聞いていない）

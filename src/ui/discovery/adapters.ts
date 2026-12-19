@@ -43,28 +43,6 @@ export interface FeatureReadModel {
   readonly attributeValues: readonly string[];
 }
 
-/**
- * The U16 time/existence port: whether a feature exists at the現在時刻. Injected
- * (the time model is U16's single source) — this unit never resolves time itself
- * (教訓 5.15 / 単一の真実源).
- */
-export interface ExistencePort {
-  /** True iff the feature is present at the current time (現在時刻に存在する). */
-  presentAtCurrentTime(featureId: FeatureId): boolean;
-}
-
-/**
- * The U16 camera/selection port: jump = move the camera to a feature and, when
- * it is selectable, set the selection. The actual camera/selection mutations are
- * U16's actions; this is the typed boundary the jump path calls (教訓 5.34).
- */
-export interface JumpPort {
-  /** Move the camera so the feature is in view (FR-113 結果へジャンプ). */
-  moveCameraTo(featureId: FeatureId): void;
-  /** Set the active selection to the feature (only when present-at-time). */
-  selectFeature(featureId: FeatureId): void;
-}
-
 /** Map a U32 read record to the display-resolution meta (visibility.ts input). */
 export function toDisplayMeta(record: FeatureReadModel): FeatureDisplayMeta {
   return { id: record.id, kind: record.kind, depth: record.depth };

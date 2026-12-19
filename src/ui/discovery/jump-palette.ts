@@ -28,9 +28,6 @@ export const JUMP_CANDIDATE_KIND = {
   More: 'more',
 } as const;
 
-export type JumpCandidateKind =
-  (typeof JUMP_CANDIDATE_KIND)[keyof typeof JUMP_CANDIDATE_KIND];
-
 export type JumpCandidate =
   | {
       readonly kind: typeof JUMP_CANDIDATE_KIND.Year;

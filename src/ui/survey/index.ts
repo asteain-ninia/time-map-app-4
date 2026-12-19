@@ -21,7 +21,6 @@ export {
 export {
   SurveyToolController,
   SurveyMapBridge,
-  NO_SURVEY_DRAW_SINK,
   SURVEY_CLICK_MOVE_THRESHOLD_PX,
   type SurveyDrawSink,
   type SurveyToolControllerProps,

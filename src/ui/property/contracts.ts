@@ -135,9 +135,6 @@ export const ANCHOR_INTERVAL_OP = {
   EndHere: 'endHere',
 } as const;
 
-export type AnchorIntervalOp =
-  (typeof ANCHOR_INTERVAL_OP)[keyof typeof ANCHOR_INTERVAL_OP];
-
 /**
  * The存続期間編集 intent (HB3-12). Names the target feature, the specific anchor
  * (by id — the routing key for every U09 by-id edit), and the operation. The command

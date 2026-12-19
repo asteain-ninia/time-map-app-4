@@ -112,9 +112,6 @@ export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
  */
 export type ResolveLeafShape = (featureId: FeatureId) => GeoMultiPolygon | undefined;
 
-/** The fixed-circle screen radius in world degrees at the current zoom (FR-17). */
-export type CircleWorldRadius = () => number;
-
 export interface KnifeToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
@@ -1468,10 +1465,3 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
     </div>
   );
 }
-
-/** A no-op draw sink (for hosts that have not mounted a renderer yet). */
-export const NO_KNIFE_DRAW_SINK: KnifeDrawSink = {
-  drawKnife() {
-    /* nothing to draw into yet */
-  },
-};

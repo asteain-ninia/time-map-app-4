@@ -251,8 +251,6 @@ export const REPARENT_STRINGS = {
  */
 export const REPARENT_STEP_COUNT = 3;
 
-export type ReparentStringKey = keyof typeof REPARENT_STRINGS;
-
 /** 所属を変える板の部品の中の文（`ParentTreePicker.tsx` / `ReparentOptionsDialog.tsx`）。 */
 export const REPARENT_TEXT = {
   collapseAriaLabel: '畳む',

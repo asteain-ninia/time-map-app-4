@@ -40,9 +40,6 @@ export const LOAD_TRANSPORT_REASON = {
   Invalid: 'invalid',
 } as const;
 
-export type LoadTransportReason =
-  (typeof LOAD_TRANSPORT_REASON)[keyof typeof LOAD_TRANSPORT_REASON];
-
 // --- the load transport result (U15 contract, mapped by the adapter) --------
 //
 // U15's `LoadResponse` lives in the shell layer (`shell/ipc/contract`). The ui
@@ -82,8 +79,6 @@ export const LOAD_STEP = {
   /** Inconsistencies found: open the auto-repair UI before reflecting. */
   Repair: 'repair',
 } as const;
-
-export type LoadStepKind = (typeof LOAD_STEP)[keyof typeof LOAD_STEP];
 
 /**
  * The classified next step. `Reject` carries a Japanese message AND a machine

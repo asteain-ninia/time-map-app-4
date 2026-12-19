@@ -109,26 +109,6 @@ export function toggleExpanded(
   return { ...state, expanded, collapsed, revealed };
 }
 
-/** 展開を明示的に設定する（Ctrl+P や右クリックから 1 件を見せるときに使う）。 */
-export function withExpanded(
-  state: LedgerState,
-  featureIds: Iterable<FeatureId>,
-): LedgerState {
-  const next = new Set(state.expanded);
-  const collapsed = new Set(state.collapsed);
-  let changed = false;
-  for (const id of featureIds) {
-    if (!next.has(id)) {
-      next.add(id);
-      changed = true;
-    }
-    // **自分で畳んだ印も外す**。外さないと「Ctrl+P で子を選んだのに親が畳まれたまま」
-    // になり、選んだ行が一覧に出てこない（手直し B2 が直そうとしていることそのもの）。
-    if (collapsed.delete(id)) changed = true;
-  }
-  return changed ? { ...state, expanded: next, collapsed } : state;
-}
-
 /**
  * 選んだ地物を見せるために、その先祖を開く（Ctrl+P・束の送り・絞り込みで消えた選択）。
  * 利用者が自分で開いたもの（`expanded`）には数えない（`LedgerState.revealed`）。
@@ -145,7 +125,8 @@ export function withRevealed(
       revealed.add(id);
       changed = true;
     }
-    // 自分で畳んだ印は外す（`withExpanded` と同じ。外さないと選んだ行が出てこない）。
+    // **自分で畳んだ印も外す**。外さないと「Ctrl+P で子を選んだのに親が畳まれたまま」
+    // になり、選んだ行が一覧に出てこない。
     if (collapsed.delete(id)) changed = true;
   }
   return changed ? { ...state, revealed, collapsed } : state;

@@ -233,12 +233,6 @@ export type CreateLiveAffiliationBinding = (
   access: DomainRootAccess,
 ) => LiveConsistencyBinding<AffiliationSnapshot>;
 
-export type MakeSingleUndoCommand = (
-  baseline: DomainRoot,
-  finalState: DomainRoot,
-  touched: readonly FeatureId[],
-) => Command<DomainRoot>;
-
 // --- shared port implementations (U09 / U10 / U06 / U12) --------------------
 
 const calendar: Calendar = getCalendar('gregorian');
