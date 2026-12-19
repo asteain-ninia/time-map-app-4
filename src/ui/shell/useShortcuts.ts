@@ -141,18 +141,26 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       // 重ねると 1 回の空白で 2 つ起きる。止める理由は「その control が空白を使う」
       // ことなので、**打鍵の入口 1 か所**で見る（教訓 5.75）。
       if (e.key === ' ' && consumesSpaceNatively(editableTarget)) return;
+      // **つまみからは Escape で抜けられる**（設計書 §D.4 の階段「欄から抜ける」）。
+      // 文字の欄は native の Escape（入力の取り消し）があるのでそちらに任せるが、
+      // つまみには出口が無く、焦点が残ったままだと打鍵が全部そこへ吸われる。
+      // 大域の打鍵を通す名乗り（B404、時間軸のつまみ）があるつまみでも同じで、
+      // Escape は選択解除へ渡さず、まず焦点を外す。
+      if (
+        e.key === 'Escape' &&
+        editableTarget?.tagName === 'INPUT' &&
+        editableTarget.inputType?.toLowerCase() === 'range' &&
+        !isEditableTarget(editableTarget)
+      ) {
+        if (e.target instanceof HTMLElement) e.target.blur();
+        e.preventDefault();
+        return;
+      }
       // **文字を打つ欄だけでなく、鍵盤を使う control も遮る**（増分 5 の手直し A4）。
       // つまみ（`input[type=range]`）は矢印・Home / End を自分で使うので、焦点がそこに
-      // あるあいだ Delete や Ctrl+Z が背後の地物へ抜けてはならない。
+      // あるあいだ Delete や Ctrl+Z が背後の地物へ抜けてはならない。ただし時間軸の
+      // つまみだけは名乗り（`data-global-shortcuts`）で通す（B404）。
       if (blocksGlobalShortcuts(editableTarget)) {
-        // **つまみからは Escape で抜けられる**（設計書 §D.4 の階段「欄から抜ける」）。
-        // 文字の欄は native の Escape（入力の取り消し）があるのでそちらに任せるが、
-        // つまみには出口が無く、焦点が残ったままだと打鍵が全部そこへ吸われる。
-        if (e.key === 'Escape' && !isEditableTarget(editableTarget)) {
-          if (e.target instanceof HTMLElement) e.target.blur();
-          e.preventDefault();
-          return;
-        }
         const id = keymap.resolve(chord);
         // 空に戻した欄は文字の履歴に譲る。未入力の欄では、既定の動きでも別欄の入力を
         // 戻してしまうことがあるので、他の欄に入力があれば打鍵を止める（B393）。
