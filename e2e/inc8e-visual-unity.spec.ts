@@ -59,11 +59,19 @@ async function twoFaces(page: Page): Promise<{ readonly leftX: number; readonly 
   return { leftX: cx - off, rightX: cx + off, y };
 }
 
-/** 要素の矩形の縁のすぐ内側が、その要素自身に当たるか（行の上下に押せない帯が残っていないか）。 */
-async function edgesHit(page: Page, testid: string): Promise<{ top: boolean; bottom: boolean; rowHeight: number; h: number }> {
-  return page.getByTestId(testid).evaluate((el) => {
+/** 行の縁のすぐ内側が、その要素自身に当たるか（行の上下に押せない帯が残っていないか）。 */
+async function edgesHit(
+  page: Page,
+  testid: string,
+  parentContentBox = false,
+): Promise<{ top: boolean; bottom: boolean; rowHeight: number; h: number }> {
+  return page.getByTestId(testid).evaluate((el, useContentBox) => {
     const box = el.getBoundingClientRect();
-    const row = el.parentElement?.getBoundingClientRect();
+    const parent = el.parentElement;
+    const row = parent?.getBoundingClientRect();
+    const css = useContentBox && parent !== null ? getComputedStyle(parent) : undefined;
+    const insetTop = css === undefined ? 0 : parseFloat(css.borderTopWidth) + parseFloat(css.paddingTop);
+    const insetBottom = css === undefined ? 0 : parseFloat(css.borderBottomWidth) + parseFloat(css.paddingBottom);
     const x = box.left + box.width / 2;
     const at = (y: number): boolean => {
       const hit = document.elementFromPoint(x, y);
@@ -71,8 +79,13 @@ async function edgesHit(page: Page, testid: string): Promise<{ top: boolean; bot
     };
     const rowTop = row?.top ?? box.top;
     const rowBottom = row?.bottom ?? box.bottom;
-    return { top: at(rowTop + 1), bottom: at(rowBottom - 1), rowHeight: row?.height ?? 0, h: box.height };
-  });
+    return {
+      top: at(rowTop + insetTop + 1),
+      bottom: at(rowBottom - insetBottom - 1),
+      rowHeight: row?.height ?? 0,
+      h: box.height,
+    };
+  }, parentContentBox);
 }
 
 test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', () => {
@@ -328,19 +341,34 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', () => {
           const menu = page.getByTestId('context-menu');
           await expect(menu).toBeVisible();
           await expectUnified(page, `${label} 右クリック ${where}`);
-          const seen = await menu.evaluate((list) => {
+          const seen = await menu.evaluate(async (list) => {
+            // 見た目と同じ実寸で、スクロールバーの溝を含まない内容の幅を取る。
+            const inner = await new Promise<number>((resolve) => {
+              const observer = new ResizeObserver(([entry]) => {
+                if (entry === undefined) return;
+                observer.disconnect();
+                resolve(entry.contentRect.width);
+              });
+              observer.observe(list);
+            });
             const box = list.getBoundingClientRect();
             const rows = Array.from(list.querySelectorAll('button')).map((button) => {
               const r = button.getBoundingClientRect();
               const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-              return { w: r.width, hit: hit === button, bg: getComputedStyle(button).backgroundColor };
+              const row = button.closest('li')?.getBoundingClientRect();
+              return {
+                w: r.width,
+                fillsRow: row !== undefined && r.left === row.left && r.right === row.right,
+                hit: hit === button,
+                bg: getComputedStyle(button).backgroundColor,
+              };
             });
             return {
               top: box.top,
               bottom: box.bottom,
               left: box.left,
               right: box.right,
-              inner: list.clientWidth,
+              inner,
               rows,
             };
           });
@@ -353,6 +381,7 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', () => {
             expect(row.hit, `${where}: 項目の中心に当たる`).toBe(true);
             // 行は器の幅いっぱいで、箱の地を持たない（幅 41〜174px の白い箱の積み重ねにしない）
             expect(row.w, `${where}: 項目の幅`).toBe(seen.inner);
+            expect(row.fillsRow, `${where}: 項目の左右の縁`).toBe(true);
             expect(row.bg, `${where}: 項目の地`).toBe('rgba(0, 0, 0, 0)');
           }
           await page.keyboard.press('Escape');
@@ -457,7 +486,8 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', () => {
         const eyeId = (await eye.getAttribute('data-testid')) ?? '';
         const kindId = eyeId.replace('ledger-eye-', 'ledger-kind-');
         for (const id of [eyeId, kindId]) {
-          const edges = await edgesHit(page, id);
+          // 下の罫線は行の高さに入るが、伸ばしたボタンは罫線の内側まで。
+          const edges = await edgesHit(page, id, true);
           expect(edges.h, `${id} の高さ`).toBeGreaterThanOrEqual(edges.rowHeight - 1);
           expect(edges.h, `${id} の高さ`).toBeGreaterThanOrEqual(24);
           expect(edges.top, `${id} の上の縁`).toBe(true);
