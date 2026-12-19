@@ -25,6 +25,8 @@ export interface RailTicksProps {
   readonly targetTicks?: number;
   /** つまみの値（表示範囲の中の割合 0〜1）。 */
   readonly fraction: number;
+  /** The current date shown in the readout, not the encoded thumb position. */
+  readonly currentTimeLabel: string;
   /** 現在時刻が表示範囲の外か（つまみは端に寄っている）。 */
   readonly playheadOutside: boolean;
   /** つまみを動かした（割合を確定する）。 */
@@ -43,6 +45,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
     calendar,
     targetTicks = 10,
     fraction,
+    currentTimeLabel,
     playheadOutside,
     onFraction,
     onArrowStep,
@@ -87,6 +90,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
           className="rail__slider"
           type="range"
           aria-label={RAIL_STRINGS.sliderLabel}
+          aria-valuetext={currentTimeLabel}
           min={0}
           max={1}
           step={0.0001}
