@@ -722,6 +722,42 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     }
   });
 
+  it.each(['add', 'ring-edit'] as const)('レールの錨を、描きかけを捨てた後で作る: %s', async (tool) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click(tool === 'add' ? 'tool-add.area' : 'tool-edit.ring');
+    if (tool === 'ring-edit') await app.tap('ring-edit-input-layer', 45, 35);
+    const points: readonly (readonly [number, number])[] = tool === 'add' ? [[76, -4], [70, 10], [90, 10]] : [[42, 32], [44, 32], [44, 34]];
+    for (const [lon, lat] of points) await app.tap(`${tool}-input-layer`, lon, lat);
+    const { domain: before, currentTime: at } = app.store.getState();
+    const request = async () => {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
+      await app.flush();
+      await chooseAnchor(app);
+      expect(app.has(`${tool}-draft-discard-confirm`)).toBe(true);
+    };
+    await request();
+    await app.click(`${tool}-draft-discard-no`);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().currentTime).toEqual(at);
+    await request(); // 続けるを選んだ後も、確認が必要な点列が残る。
+    await app.click(`${tool}-draft-discard-yes`);
+    expect(app.has(`${tool}-draft-discard-confirm`)).toBe(false);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    const live = app.store.getState();
+    expect(live.currentTime.year).toBe(1249);
+    expect(live.activeFeature).toBe(fid('g'));
+    expect(anchorStartsAt(live.domain, fid('g'), live.currentTime, CAL)).toBe(true);
+    await app.click('menu-edit');
+    const undo = screen.getAllByRole('menuitem').find((e) =>
+      e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
+    );
+    expect(undo).toBeDefined();
+    act(() => { fireEvent.click(undo!); });
+    await app.flush();
+    expect(app.store.getState().domain).toEqual(before);
+  });
+
   it('一覧で別の地物を選ぶと、右の欄を聞いてから道具を聞く', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');

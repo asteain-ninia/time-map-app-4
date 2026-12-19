@@ -4265,6 +4265,15 @@ export function App(): JSX.Element {
     [store, statusMessageStore, createAnchorRefusalFor],
   );
 
+  // 道具の［捨てる］は点列を消しても、その描画が反映されるまでは時刻移動の関門が
+  // 確認中のまま。レールからの移動は描画の反映後に、一度だけ既存の関門へ通す。
+  const [pendingAnchorMove, setPendingAnchorMove] = useState<(() => void) | null>(null);
+  useEffect(() => {
+    if (pendingAnchorMove === null) return;
+    setPendingAnchorMove(null);
+    pendingAnchorMove();
+  }, [pendingAnchorMove]);
+
   /**
    * 素性欄のボタン・右クリック・メニューからの入口。**可否を確かめてから選択を動かす**
    * （反証 F10: 先に選択を移していたので、断られたときだけ選択が動いて戻らなかった）。
@@ -4296,7 +4305,9 @@ export function App(): JSX.Element {
           createAnchorHere(featureId, toYearPoint(at));
         };
         if (move === undefined) commit();
-        else move(commit);
+        else setPendingAnchorMove(() => () => {
+          if (stillValid()) move(commit);
+        });
       };
       const stillValid = (): boolean => {
         const live = store.getState();
