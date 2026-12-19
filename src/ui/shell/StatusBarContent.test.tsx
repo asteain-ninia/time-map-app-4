@@ -10,6 +10,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createSessionStore } from '../state/store';
+import { EDIT_MODE } from '../state/session';
 import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import { StatusBar } from './StatusBar';
@@ -29,6 +30,7 @@ function makeStore(zoom = 940 / 360, equatorLengthKm = 42035) {
 }
 
 interface RenderOptions {
+  readonly locked?: boolean;
   readonly canUndo?: boolean;
   readonly lastLabel?: string | null;
   readonly lastSavedAtMs?: number | null;
@@ -38,6 +40,7 @@ interface RenderOptions {
 
 function renderStatus(opts: RenderOptions = {}) {
   const store = makeStore();
+  if (opts.locked !== true) store.getState().setMode(EDIT_MODE.Edit);
   const cursorStore = new CursorPositionStore();
   const messageStore = new StatusMessageStore();
   render(
@@ -142,6 +145,13 @@ describe('直前の結果（設計書 §H.5 / 教訓 5.12）', () => {
 });
 
 describe('元に戻す枠（設計書 §C.8）', () => {
+  it('読むだけでは履歴の有無にかかわらず鍵の状態を示す', () => {
+    renderStatus({ locked: true, canUndo: true, lastLabel: '南ケナ州の改名' });
+    const frame = screen.getByTestId('statusbar-undo');
+    expect(frame).toHaveTextContent(STATUS_STRINGS.undoLocked);
+    expect(frame).toHaveAttribute('title', STATUS_STRINGS.undoLocked);
+  });
+
   it('戻せないときは「不可」', () => {
     renderStatus({ canUndo: false });
     expect(screen.getByTestId('statusbar-undo')).toHaveTextContent(STATUS_STRINGS.undoUnavailable);
