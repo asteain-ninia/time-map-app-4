@@ -16,6 +16,7 @@ import {
   createDeleteFeatureCommandForRoot,
   createAnchorIntervalCommandForRoot,
   anchorIntervalRecolorTime,
+  anchorIntervalUndoLabelTime,
   setConsistencyProcessGate,
   type DomainRoot,
 } from './consistency-binding';
@@ -40,7 +41,7 @@ import {
 } from './property/index';
 import type { SplitSnapshot } from '../domain/knife/index';
 import type { DrillSnapshot } from '../domain/drill/index';
-import { timePointYear } from '../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../domain/feature';
 import { resolveAt } from '../domain/anchor-series';
@@ -1620,6 +1621,28 @@ describe('createAnchorIntervalCommandForRoot (HB3-12 — 存続期間編集 over
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason.code).toBe('anchorNotFound');
+  });
+
+  it('B392: 末端地物の最後の錨を延ばすとき、枠の名前だけは元の終了日から引く', () => {
+    const { root, featureId, anchorId } = seededAt1000();
+    const own = root.histories.find((h) => h.featureId === featureId)!;
+    const end = timePointYearMonthDay(1500, 6, 15);
+    const newEnd = timePointYearMonthDay(1500, 6, 16);
+    const target = { ...own.series.entries[0]!, end };
+    const withEntries = (entries: typeof own.series.entries): DomainRoot => ({
+      ...root,
+      histories: root.histories.map((h) => h === own ? { ...own, series: { entries } } : h),
+    });
+    const before = withEntries([target]);
+    const extension = buildSetEndIntent(featureId, anchorId, newEnd);
+    expect(anchorIntervalUndoLabelTime(before, extension)).toBe(end);
+    expect(anchorIntervalRecolorTime(before, extension, timePointYear(9999))).toBe(newEnd);
+
+    const earlier = timePointYearMonthDay(1500, 6, 14);
+    expect(anchorIntervalUndoLabelTime(before, buildSetEndIntent(featureId, anchorId, earlier))).toBeUndefined();
+    expect(anchorIntervalUndoLabelTime(before, buildSetEndIntent(featureId, anchorId, null))).toBeUndefined();
+    const later = { ...target, anchor: { ...target.anchor, id: asAnchorId('b392-later') }, start: timePointYear(1600), end: null };
+    expect(anchorIntervalUndoLabelTime(withEntries([target, later]), extension)).toBeUndefined();
   });
 
   // fr100 — the auto-recolor ANCHOR TIME of an interval commit (コマンドの anchorTime;

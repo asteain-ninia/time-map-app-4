@@ -27,7 +27,7 @@ import { buildEndHereIntent } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { COMMAND_ID } from './shell/commands';
-import { APP_STRINGS, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END } from './shell/strings';
+import { APP_STRINGS, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END, STATUS_STRINGS } from './shell/strings';
 import { TOOL_ID } from './shell/tools';
 import { EDIT_MODE } from './state/session';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
@@ -284,6 +284,54 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
 });
 
 describe('B392: 存続期間の変更を元に戻す枠', () => {
+  it.each([
+    ['単独の末端地物', false, '州 L'],
+    ['改名した末端地物', true, '改名後の州 L'],
+    ['名前が空の末端地物', true, ''],
+  ] as const)('%sの最後の錨を延ばした操作を言う', async (_case, renamed, name) => {
+    const leaf = leafTile('l', 0, 0, 10, 10);
+    const at = (year: number, label: string) =>
+      ({ year, features: [withName(leaf.feature, label)], vertices: leaf.vertices });
+    const world: DomainProject = {
+      ...buildEmptyProject(),
+      histories: [history('l', [
+        ...(renamed ? [{ ...at(1000, '昔の州 L'), end: 1300 }] : []),
+        { ...at(renamed ? 1300 : 1000, name), end: 1500 },
+      ])],
+    };
+    const app = await mount(world);
+    await startEditing(app, 1450, 'l');
+    const before = app.store.getState().domain;
+    const entry = `anchor-interval-end-anchor-l-${renamed ? 1 : 0}`;
+    expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+    expect(featureByIdAt(before, timePointYear(1500), fid('l'))).toBeUndefined();
+    act(() => {
+      fireEvent.change(screen.getByTestId(`${entry}-year`), { target: { value: '1700' } });
+    });
+    await app.click(`${entry}-confirm`);
+    const after = app.store.getState().domain;
+    expect(after).not.toBe(before);
+    expect(featureByIdAt(after, timePointYear(1500), fid('l'))?.attributes.name).toBe(name);
+    expect(featureByIdAt(after, timePointYear(1700), fid('l'))).toBeUndefined();
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    const expected = RESULT_STRINGS.undoTarget(COMMAND_LABEL_TEXT.interval, name === '' ? null : name);
+    const frame = () => screen.getByTestId('statusbar-undo').getAttribute('title');
+    expect.soft(frame()).toBe(`${STATUS_STRINGS.undoAvailablePrefix}${expected}${STATUS_STRINGS.undoShortcutSuffix}`);
+    const historyAction = async (command: typeof COMMAND_ID.EditUndo | typeof COMMAND_ID.EditRedo) => {
+      await app.click('menu-edit');
+      const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
+      expect(item).toBeDefined();
+      act(() => { fireEvent.click(item!); });
+      await app.flush();
+    };
+    await historyAction(COMMAND_ID.EditUndo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+    expect.soft(app.text('statusbar-result')).toContain(RESULT_STRINGS.undone(expected));
+    await historyAction(COMMAND_ID.EditRedo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
+    expect.soft(app.text('statusbar-result')).toContain(RESULT_STRINGS.redone(expected));
+  });
+
   it('集約地物の終わりを延ばしても、下位領域の名前で元に戻すとは言わない', async () => {
     const child = leafTile('l', 0, 0, 10, 10, 'p');
     const rootChild = leafTile('l', 0, 0, 10, 10);

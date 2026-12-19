@@ -1745,6 +1745,7 @@ export function App(): JSX.Element {
       command: Command<DomainRoot>,
       preference: NextTargetPreference | undefined,
       anchorTime: TimePoint,
+      undoLabelTime: TimePoint = anchorTime,
     ): boolean => {
       // 全部の確定がここを通る。履歴を進める前に断る（店で断ると履歴だけ進む。B120）。
       // **記録したかを返す**: 呼び手は真のときだけ成功の文を出し、板や印を片付ける。
@@ -1755,7 +1756,7 @@ export function App(): JSX.Element {
       historyRef.current = step.history;
       undoFrameLabelsRef.current.remember(
         wrapped,
-        soleTouchedFeatureName(step.result.touched, before, step.history.state, anchorTime),
+        soleTouchedFeatureName(step.result.touched, before, step.history.state, undoLabelTime),
       );
       lastCommittedDomainRef.current = step.history.state;
       // Remember this commit's next-target preference so a later redo of the SAME
@@ -4643,7 +4644,11 @@ export function App(): JSX.Element {
           });
           return false;
         }
-        const recorded = recordCommand(result.command, { featureId: intent.featureId }, recolorAt);
+        // 最後の末端地物の錨を延ばしたとき、新しい終了時点にはもう地物が居ない（B392）。
+        // 枠の名前だけは延ばした区間の始まりで引く。配色は今までどおり新しい終了時点で行い、
+        // 名前を出すかは、他の地物に触れたかも含めて共通の判定に任せる。
+        const undoLabelAt = anchorIntervalUndoLabelTime(root, intent);
+        const recorded = recordCommand(result.command, { featureId: intent.featureId }, recolorAt, undoLabelAt);
         // 断られた（読み込みの間）。投げれば、欄は理由を出して入力を残し、呼び手は成功の文を出さない。
         if (!recorded) throw new Error(APP_STRINGS.editRefusedDuringLoad);
         const status = cascadeStatus(store.getState().domain);
@@ -6213,6 +6218,7 @@ import {
   createDeleteFeatureCommandForRoot,
   previewAnchorIntervalForRoot,
   anchorIntervalRecolorTime,
+  anchorIntervalUndoLabelTime,
   createBulkKindLabelCommandForRoot,
   createLiveIntervalBinding,
   setConsistencyProcessGate,
