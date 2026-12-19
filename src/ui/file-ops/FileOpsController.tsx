@@ -99,7 +99,8 @@ import { OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
 import { readProjectDrawing } from '../shell/project-drawing';
-import type { UnsavedChoice } from './unsaved-guard';
+import type { PropertyDraftStatusStore } from '../property/draft-status';
+import type { ReplacementPrompt, UnsavedChoice } from './unsaved-guard';
 
 /** Supply the camera clamp range to U17 (the renderer host). */
 export type SupplyZoomRange = (range: ZoomRange) => void;
@@ -151,6 +152,8 @@ export type BasemapReplaceHook = (run: () => Promise<void>) => (() => void) | vo
 export interface FileOpsControllerProps {
   /** The U16 session store holding the DomainProject + UI settings. */
   readonly store: StoreApi<SessionStore<DomainProject>>;
+  /** Read-only identity of an active property draft for document replacement (not quit). */
+  readonly propertyDraftStatus?: Pick<PropertyDraftStatusStore, 'readReplacementDraft'>;
   /** The U20 command registry the ファイル menu / shortcuts dispatch through. */
   readonly registry: CommandRegistry;
   /** U15 typed IPC. Defaults to `window.timeMapApi` (the only file-I/O path). */
@@ -243,7 +246,7 @@ export interface FileOpsControllerProps {
 
 /** The pending unsaved-warning modal (a resolver the dialog feeds the choice to). */
 interface PendingUnsaved {
-  readonly drawing?: { readonly dirty: boolean };
+  readonly replacement?: ReplacementPrompt;
   readonly resolve: (choice: UnsavedChoice) => void;
 }
 
@@ -354,8 +357,8 @@ function sameWrittenSnapshot(a: WrittenSnapshot, b: WrittenSnapshot): boolean {
 }
 
 export function FileOpsController(props: FileOpsControllerProps): JSX.Element | null {
-  const { store, registry, calendar, supplyZoomRange, registerWindowClose, registerDropTarget } =
-    props;
+  const { store, registry, calendar, supplyZoomRange, registerWindowClose, registerDropTarget,
+    propertyDraftStatus } = props;
   const api = useMemo(() => liveApi(props.api), [props.api]);
 
   // The file-operation SAVE CONTEXT (spec §D): one value swapped wholesale on new
@@ -958,10 +961,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       // domain edits and project-setting changes (e.g. ズーム制限, FR-109). Reading
       // it here means「設定だけ変更→未保存警告」も 3 経路すべてで出る (受け入れ基準 2).
       isDirty: () => store.getState().projectDirty,
-      promptUnsaved: (drawing) =>
+      promptUnsaved: (replacement) =>
         new Promise<UnsavedChoice>((resolve) => {
           setPendingUnsaved({
-            ...(drawing === undefined ? {} : { drawing }),
+            ...(replacement === undefined ? {} : { replacement }),
             resolve: (choice) => {
               setPendingUnsaved(null);
               resolve(choice);
@@ -1168,13 +1171,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const snapshot = currentSnapshot(state, loadedAssetsRef.current);
         return {
           drawing: readProjectDrawing(store),
+          propertyDraft: propertyDraftStatus?.readReplacementDraft() ?? null,
           nonce: state.projectLoadNonce,
           matchesCurrentContents: () =>
             sameWrittenSnapshot(snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current)),
         };
       },
     }),
-    [host, store],
+    [host, propertyDraftStatus, store],
   );
 
   // --- 上書き保存の前に行き先を見せる（設計書 §H.6 / 実装計画 増分 1 の中身 3）------
@@ -1714,7 +1718,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       {pendingUnsaved !== null && (
         <UnsavedWarningDialog
           onChoose={pendingUnsaved.resolve}
-          {...(pendingUnsaved.drawing === undefined ? {} : { drawing: pendingUnsaved.drawing })}
+          {...(pendingUnsaved.replacement === undefined ? {} : { replacement: pendingUnsaved.replacement })}
           savePath={contextRef.current.savePath}
         />
       )}

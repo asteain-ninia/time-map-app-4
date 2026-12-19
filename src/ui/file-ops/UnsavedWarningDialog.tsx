@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { DraggablePanel } from '../shell/DraggablePanel';
 import { useModalKeydown } from '../a11y/index';
-import { UNSAVED_CHOICE, type UnsavedChoice } from './unsaved-guard';
+import { UNSAVED_CHOICE, type ReplacementPrompt, type UnsavedChoice } from './unsaved-guard';
 import { UNSAVED_STRINGS } from './strings';
 
 export interface UnsavedWarningDialogProps {
@@ -27,7 +27,7 @@ export interface UnsavedWarningDialogProps {
    * 見せていなかった（上書き確認も素通りしていた）。
    */
   readonly savePath?: string | null;
-  readonly drawing?: { readonly dirty: boolean };
+  readonly replacement?: ReplacementPrompt;
   /**
    * Resolve the user's 3-choice. Wired to `runUnsavedGuard`'s `promptUnsaved`
    * port resolver: 保存 → Save, 保存せず続行 → Discard, キャンセル → Cancel. Esc
@@ -43,10 +43,20 @@ export interface UnsavedWarningDialogProps {
 const INITIAL_POSITION = { x: 360, y: 220 } as const;
 
 export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Element {
-  const { onChoose, zIndex, savePath = null, drawing } = props;
-  const title = drawing === undefined ? UNSAVED_STRINGS.title
-    : drawing.dirty ? UNSAVED_STRINGS.bothTitle : UNSAVED_STRINGS.drawingTitle;
-  const canSave = drawing?.dirty !== false;
+  const { onChoose, zIndex, savePath = null, replacement } = props;
+  const canSave = replacement?.dirty !== false;
+  let title: string = UNSAVED_STRINGS.title;
+  let body: string = UNSAVED_STRINGS.body;
+  if (replacement?.property) {
+    title = replacement.drawing
+      ? (canSave ? UNSAVED_STRINGS.propertyDrawingAndCommittedTitle : UNSAVED_STRINGS.propertyAndDrawingTitle)
+      : (canSave ? UNSAVED_STRINGS.propertyAndCommittedTitle : UNSAVED_STRINGS.propertyTitle);
+    const dropped = replacement.drawing ? UNSAVED_STRINGS.propertyAndDrawingBody : UNSAVED_STRINGS.propertyBody;
+    body = (canSave ? UNSAVED_STRINGS.saveCommittedOnly : '') + dropped;
+  } else if (replacement?.drawing) {
+    title = canSave ? UNSAVED_STRINGS.bothTitle : UNSAVED_STRINGS.drawingTitle;
+    body = canSave ? UNSAVED_STRINGS.bothBody : UNSAVED_STRINGS.drawingBody;
+  }
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   // Esc resolves キャンセル (the safe default: keep state, protect unsaved data) and
@@ -78,7 +88,7 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
       >
         <div className="unsaved-dialog" data-testid="unsaved-dialog">
           <p className="unsaved-dialog__body" data-testid="unsaved-body">
-            {drawing === undefined ? UNSAVED_STRINGS.body : drawing.dirty ? UNSAVED_STRINGS.bothBody : UNSAVED_STRINGS.drawingBody}
+            {body}
           </p>
           {/* どこへ書くのかを押す前に見せる（A3）。同名ファイルの取り違えは
               フルパスでしか見分けられないので、パスがあるときはそのまま出す。 */}
@@ -101,7 +111,7 @@ export function UnsavedWarningDialog(props: UnsavedWarningDialogProps): JSX.Elem
               data-testid="unsaved-discard"
               onClick={() => onChoose(UNSAVED_CHOICE.Discard)}
             >
-              {canSave ? UNSAVED_STRINGS.discard : UNSAVED_STRINGS.drawingDiscard}
+              {canSave ? UNSAVED_STRINGS.discard : replacement?.property ? UNSAVED_STRINGS.discardDrafts : UNSAVED_STRINGS.drawingDiscard}
             </button>
             <button
               type="button"

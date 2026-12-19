@@ -885,6 +885,54 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(app.text('knife-point-count')).toBe('2');
   });
 
+  it.each(['new', 'open', 'backup', 'drop'] as const)('B35 combined replacement: %s with two drafts', async (route) => {
+    const app = await draw((api) => { setupBackup(api); });
+    const before = app.store.getState().domain;
+    const original = serialize(before);
+    await draftName(app);
+    const name = () => (screen.getByLabelText(PROPERTY_STRINGS.nameLabel) as HTMLInputElement);
+    const expectedDraft = name().value;
+    expect(expectedDraft).not.toBe(featureByIdAt(before, timePointYear(1150), fid('b'))?.attributes.name);
+    expect(serialize(app.store.getState().domain)).toEqual(original);
+    expect(app.text('knife-point-count')).toBe('2');
+
+    if (route === 'open') app.api.next = async () => loadedResponse(buildEmptyProject());
+    const request = async () => {
+      if (route === 'new') await menu(app, COMMAND_ID.FileNew);
+      if (route === 'open') await menu(app, COMMAND_ID.FileOpen);
+      if (route === 'backup') await menu(app, COMMAND_ID.FileOpenBackup);
+      if (route === 'drop') await app.drop(buildEmptyProject());
+      expect(app.has('unsaved-dialog')).toBe(true);
+      expect.soft(app.text('unsaved-body')).toContain('道具の描きかけと右の欄の確定していない入力');
+      expect(app.has('unsaved-save')).toBe(false);
+      expect(app.store.getState().domain).toBe(before);
+      expect(name().value).toBe(expectedDraft);
+      expect(app.text('knife-point-count')).toBe('2');
+    };
+
+    await request();
+    await app.click('unsaved-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.has('unsaved-dialog')).toBe(false);
+    expect(name().value).toBe(expectedDraft);
+    expect(app.text('knife-point-count')).toBe('2');
+
+    await request();
+    await app.click('unsaved-discard');
+    if (route === 'backup') {
+      expect(app.has('backup-row')).toBe(true);
+      expect(app.store.getState().domain).toBe(before);
+      expect(name().value).toBe(expectedDraft);
+      await app.click('backup-row');
+    }
+    expect(app.has('draft-discard-drop')).toBe(false);
+    expect(app.has('unsaved-dialog')).toBe(false);
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(app.has('knife-point-count')).toBe(false);
+    expect(screen.queryByDisplayValue(expectedDraft)).not.toBeInTheDocument();
+    expect(JSON.stringify(serialize(app.store.getState().domain))).not.toContain(expectedDraft);
+  });
+
   it.each(['new', 'open', 'backup', 'drop'] as const)('%s: 先に一度だけ聞き、置換すると分断線が消える', async (route) => {
     let backup: ReturnType<typeof setupBackup> | undefined;
     const app = await draw((api) => { backup = setupBackup(api); });
@@ -917,20 +965,142 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(app.text('statusbar-result')).toContain('描きかけの頂点 2 個を捨てました');
   });
 
-  it.each(['picker', 'backup-list', 'unsaved', 'repair'] as const)('%s: 中止して古い文書と分断線が残る', async (route) => {
+  it('右の欄だけに入力があるときも、最初の一度だけ聞く', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'b');
+    await draftName(app);
+    const before = app.store.getState().domain;
+    const pick = vi.fn(async () => loadedResponse(buildEmptyProject()));
+    app.api.next = pick;
+    await menu(app, COMMAND_ID.FileOpen);
+    expect(pick).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.propertyTitle })).toBeInTheDocument();
+    expect(app.text('unsaved-body')).toBe(UNSAVED_STRINGS.propertyBody);
+    expect(app.has('unsaved-save')).toBe(false);
+    await app.click('unsaved-discard');
+    expect(pick).toHaveBeenCalledOnce();
+    expect(app.store.getState().domain).not.toBe(before);
+    expect(app.has('draft-discard-drop')).toBe(false);
+    expect(app.has('unsaved-dialog')).toBe(false);
+  });
+
+  it.each(['saved-switch', 'saved', 'cancelled', 'write-failed'] as const)('両方の下書きは保存せず、確定済みの内容の保存結果を待つ: %s', async (saveResult) => {
+    vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
+    const save = vi.fn<AppBenchApi['api']['save']>(async () => {
+      if (saveResult === 'saved' || saveResult === 'saved-switch') return { ok: true, path: '/tmp/bench.gimoza' };
+      if (saveResult === 'write-failed') return { ok: false, reason: saveResult, message: 'test write failure' };
+      return { ok: false, reason: saveResult };
+    });
+    const app = await draw((api) => { vi.spyOn(api.api, 'save').mockImplementation(save); });
+    const before = app.store.getState().domain;
+    await draftName(app);
+    const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel) as HTMLInputElement;
+    const propertyDraft = input.value;
+    const grid = !app.store.getState().projectSettings.gridVisible;
+    act(() => { app.store.getState().updateProjectSetting('gridVisible', grid); });
+    const pick = vi.fn(async () => saveResult === 'saved-switch'
+      ? loadedResponse(buildEmptyProject())
+      : { ok: false, reason: 'cancelled' } as const);
+    app.api.next = pick;
+    await menu(app, COMMAND_ID.FileOpen);
+    expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.propertyDrawingAndCommittedTitle })).toBeInTheDocument();
+    expect(app.text('unsaved-body')).toBe(UNSAVED_STRINGS.saveCommittedOnly + UNSAVED_STRINGS.propertyAndDrawingBody);
+    await app.click('unsaved-save');
+    expect(pick).not.toHaveBeenCalled();
+    await app.click('overwrite-confirm');
+    expect(save).toHaveBeenCalledOnce();
+    const saved = saveResult === 'saved' || saveResult === 'saved-switch';
+    expect(pick).toHaveBeenCalledTimes(saved ? 1 : 0);
+    expect(JSON.stringify(save.mock.calls[0]?.[0].manifest)).not.toContain(propertyDraft);
+    expect(app.store.getState().projectDirty).toBe(!saved);
+    if (saveResult === 'saved-switch') {
+      expect(app.store.getState().domain).not.toBe(before);
+      expect(screen.queryByDisplayValue(propertyDraft)).not.toBeInTheDocument();
+      expect(app.has('knife-point-count')).toBe(false);
+      expect(app.has('draft-discard-drop')).toBe(false);
+    } else {
+      expect(app.store.getState().domain).toBe(before);
+      expect(input).toHaveValue(propertyDraft);
+      expect(app.text('knife-point-count')).toBe('2');
+    }
+    expect(app.has('unsaved-dialog')).toBe(false);
+  });
+
+  it('保存が終わる前の新しい編集は、聞き直さず文書を残す', async () => {
+    const notice = vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
+    let finish: (() => void) | undefined;
+    const save = vi.fn<AppBenchApi['api']['save']>(() => new Promise((resolve) => {
+      finish = () => resolve({ ok: true, path: '/tmp/bench.gimoza' });
+    }));
+    const app = await draw((api) => { vi.spyOn(api.api, 'save').mockImplementation(save); });
+    const before = app.store.getState().domain;
+    await draftName(app);
+    const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+    const grid = !app.store.getState().projectSettings.gridVisible;
+    act(() => { app.store.getState().updateProjectSetting('gridVisible', grid); });
+    const pick = vi.fn(async () => loadedResponse(buildEmptyProject()));
+    app.api.next = pick;
+    await menu(app, COMMAND_ID.FileOpen);
+    await app.click('unsaved-save');
+    await app.click('overwrite-confirm');
+    expect(save).toHaveBeenCalledOnce();
+    fireEvent.change(input, { target: { value: 'new property draft during save' } });
+    await app.flush();
+    await act(async () => { finish!(); });
+    await app.flush();
+    expect(pick).not.toHaveBeenCalled();
+    expect(app.has('unsaved-dialog')).toBe(false);
+    expect(notice).toHaveBeenCalledWith(UNSAVED_STRINGS.staleReplacement);
+    expect(app.store.getState().domain).toBe(before);
+    expect(input).toHaveValue('new property draft during save');
+    expect(app.text('knife-point-count')).toBe('2');
+  });
+
+  it('確認を出したあと同じ地物の入力が変わると、確認を使い回さない', async () => {
+    const notice = vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
+    const app = await draw();
+    const before = app.store.getState().domain;
+    await draftName(app);
+    const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+    const pick = vi.fn(async () => loadedResponse(buildEmptyProject()));
+    app.api.next = pick;
+    await menu(app, COMMAND_ID.FileOpen);
+    fireEvent.change(input, { target: { value: 'new property draft' } });
+    await app.flush();
+    await app.click('unsaved-discard');
+    expect(pick).not.toHaveBeenCalled();
+    expect(notice).toHaveBeenCalledWith(UNSAVED_STRINGS.staleReplacement);
+    expect(app.store.getState().domain).toBe(before);
+    expect(input).toHaveValue('new property draft');
+    expect(app.text('knife-point-count')).toBe('2');
+  });
+
+  it.each(['picker', 'read-failed', 'backup-list', 'backup-failed', 'unsaved', 'repair'] as const)('%s: 中止後も古い文書と両方の下書きが残る', async (route) => {
+    vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
     let backup: ReturnType<typeof setupBackup> | undefined;
     const app = await draw((api) => { backup = setupBackup(api); });
     const before = app.store.getState().domain;
-    if (route === 'picker') {
-      app.api.next = async () => ({ ok: false, reason: 'cancelled' });
+    await draftName(app);
+    const name = screen.getByLabelText(PROPERTY_STRINGS.nameLabel) as HTMLInputElement;
+    const propertyDraft = name.value;
+    if (route === 'picker' || route === 'read-failed') {
+      app.api.next = async () => route === 'picker'
+        ? ({ ok: false, reason: 'cancelled' })
+        : ({ ok: false, reason: 'read-failed', message: 'test read failure' });
       await menu(app, COMMAND_ID.FileOpen);
       await app.click('unsaved-discard');
     }
-    if (route === 'backup-list') {
+    if (route === 'backup-list' || route === 'backup-failed') {
       await menu(app, COMMAND_ID.FileOpenBackup);
       await app.click('unsaved-discard');
-      await app.click('backup-cancel');
-      expect(backup!.open).not.toHaveBeenCalled();
+      if (route === 'backup-list') {
+        await app.click('backup-cancel');
+        expect(backup!.open).not.toHaveBeenCalled();
+      } else {
+        backup!.open.mockResolvedValue({ ok: false, reason: 'read-failed', message: 'test backup read failure' });
+        await app.click('backup-row');
+        expect(backup!.open).toHaveBeenCalledOnce();
+      }
       expect(backup!.end).toHaveBeenCalledOnce();
     }
     if (route === 'unsaved') {
@@ -949,6 +1119,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     }
     expect(app.store.getState().domain).toBe(before);
     expect(app.text('knife-point-count')).toBe('2');
+    expect(name).toHaveValue(propertyDraft);
     expect(app.has('knife-draft-discard-confirm')).toBe(false);
   });
 
@@ -990,7 +1161,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(app.text('knife-point-count')).toBe('2');
   });
 
-  it.each(['setting', 'drawing'] as const)('世代一覧を待つ間は入れ替えを重ねず、後から変わった %s を消さない', async (change) => {
+  it.each(['setting', 'drawing', 'property'] as const)('世代一覧を待つ間は入れ替えを重ねず、後から変わった %s を消さない', async (change) => {
     const notice = vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
     let release = (): void => {};
     let backup: ReturnType<typeof setupBackup> | undefined;
@@ -1001,6 +1172,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       list.mockImplementationOnce(() => new Promise((resolve) => { release = () => { void response().then(resolve); }; }));
     });
     const before = app.store.getState().domain;
+    if (change === 'property') await draftName(app);
     await menu(app, COMMAND_ID.FileOpenBackup);
     await app.click('unsaved-discard');
     await menu(app, COMMAND_ID.FileNew);
@@ -1008,9 +1180,12 @@ describe('B35: 文書の入れ替えと分断線', () => {
     if (change === 'setting') {
       act(() => { app.store.getState().updateProjectSetting('gridVisible', !app.store.getState().projectSettings.gridVisible); });
       expect(app.store.getState().projectDirty).toBe(true);
-    } else {
+    } else if (change === 'drawing') {
       await app.tap('knife-input-layer', 18, 8);
       expect(app.text('knife-point-count')).toBe('3');
+    } else {
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: 'new property draft' } });
+      await app.flush();
     }
     await act(async () => { release(); });
     await app.flush();
@@ -1020,7 +1195,10 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(app.store.getState().domain).toBe(before);
     expect(notice).toHaveBeenCalledWith(expect.stringContaining('切り替えを中止'));
     expect(app.store.getState().projectDirty).toBe(change === 'setting');
-    expect(app.text('knife-point-count')).toBe(change === 'setting' ? '2' : '3');
+    expect(app.text('knife-point-count')).toBe(change === 'drawing' ? '3' : '2');
+    if (change === 'property') {
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('new property draft');
+    }
   });
 
   it('面の追加の描きかけでも同じ板が開き、Escape で新規にせず戻る', async () => {

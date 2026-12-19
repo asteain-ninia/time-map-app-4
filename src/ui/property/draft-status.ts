@@ -26,6 +26,7 @@ export type DraftChangeGuard = (featureId: FeatureId, proceed: () => void) => bo
 /** 「いま打ちかけを抱えている地物」を伝える極小の pub/sub。 */
 export class PropertyDraftStatusStore {
   private dirtyFeatureId: FeatureId | null = null;
+  private replacementDraft: object | null = null;
   private readonly listeners = new Set<DraftStatusListener>();
   private guard: DraftChangeGuard | null = null;
 
@@ -50,8 +51,14 @@ export class PropertyDraftStatusStore {
     return this.dirtyFeatureId;
   }
 
-  /** 打ちかけの相手を差し替える。変わらなければ誰にも知らせない。 */
-  set(featureId: FeatureId | null): void {
+  /** 文書を入れ替える前に比べる同一性。入力値自体は呼び出し側に渡さない。 */
+  readReplacementDraft(): object | null {
+    return this.replacementDraft;
+  }
+
+  /** 打ちかけの相手を差し替える。相手が変わらなければ購読者には知らせない。 */
+  set(featureId: FeatureId | null, replacementDraft: object | null = null): void {
+    this.replacementDraft = featureId === null ? null : replacementDraft;
     if (this.dirtyFeatureId === featureId) return;
     this.dirtyFeatureId = featureId;
     for (const l of this.listeners) l(featureId);

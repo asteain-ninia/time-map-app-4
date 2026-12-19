@@ -89,6 +89,7 @@ export function saveSucceeded(outcome: SaveOutcome): boolean {
  */
 interface ReplacementSnapshot {
   readonly drawing: object | null;
+  readonly propertyDraft: object | null;
   readonly nonce: number;
   readonly matchesCurrentContents: () => boolean;
 }
@@ -319,26 +320,21 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
 /** B35: 下書きはまだ捨てない。確認した文書・下書きに限って、置き換え直前に承認を使える。 */
 async function authorizeReplacement(ports: FileCommandPorts): Promise<(() => boolean) | null> {
   const before = ports.readReplacement?.();
-  if (!(await runUnsavedGuard(ports.guard, before?.drawing != null))) return null;
-  const confirmed = ports.readReplacement?.();
-  const matchesDrawing = (current: ReplacementSnapshot | undefined): boolean =>
-    current?.nonce === before?.nonce && current?.drawing === before?.drawing;
-  const stale = (): false => {
+  const drawing = before?.drawing != null;
+  const property = before?.propertyDraft != null;
+  const isCurrent = (): boolean => {
+    const current = ports.readReplacement?.();
+    if (
+      current?.nonce === before?.nonce &&
+      current?.drawing === before?.drawing &&
+      current?.propertyDraft === before?.propertyDraft &&
+      (before === undefined || (!drawing && !property) || before.matchesCurrentContents())
+    ) return true;
     ports.notify(UNSAVED_STRINGS.staleReplacement);
     return false;
   };
-  if (!matchesDrawing(confirmed) || (before?.drawing != null && (
-    !before.matchesCurrentContents()
-  ))) {
-    stale();
-    return null;
-  }
-  return () => {
-    const current = ports.readReplacement?.();
-    if (!matchesDrawing(current)) return stale();
-    if (before?.drawing != null && !before.matchesCurrentContents()) return stale();
-    return true;
-  };
+  if (!(await runUnsavedGuard(ports.guard, { drawing, property, isCurrent }))) return null;
+  return isCurrent() ? isCurrent : null;
 }
 
 /** 読み込み（FR-105）: 確認のあとに選択・読み込み・修復を行う。 */
