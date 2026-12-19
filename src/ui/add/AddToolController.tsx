@@ -634,9 +634,10 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
           setPendingDiscard(null);
           return;
         }
-        // **打ちかけのある欄から出るときは 1 度聞く**（A2）。名前を打っている途中で
-        // Escape を押したときに、打った文字ごと黙って消えないようにする。
-        if (inEditable && target?.pristine === false) {
+        // **素性に打ちかけがあれば欄の外でも 1 度聞く**（B401、設計書 §D.4.1）。空の種別欄や
+        // 地図に焦点を移しても、先に打った名前は残っている。ほかの入力欄からの Esc の扱いは変えない。
+        if ((add.phase === ADD_PHASE.PropertyForm && propertiesDirtyRef.current) ||
+            (inEditable && target?.pristine === false)) {
           setPendingDiscard({ reason: DISCARD_REASON.Escape });
           return;
         }

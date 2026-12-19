@@ -1517,6 +1517,74 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     expect(confirmShown()).toBe(true);
   });
 
+  it.each([
+    { tool: 'tool-add.area', count: 3, focus: 'add-kind-label' },
+    { tool: 'tool-add.line', count: 2, focus: 'add-kind-label' },
+    { tool: 'tool-add.area', count: 3, focus: '欄の外' },
+    { tool: 'tool-add.line', count: 2, focus: '欄の外' },
+  ])('B401: 名前を打った $tool は $focus から Esc しても確認する', ({ tool, count, focus }) => {
+    const discarded = vi.fn();
+    const app = mountApp(() => committed, { onDraftDiscarded: discarded });
+    selectTool(tool);
+    clickMap(0, 0);
+    clickMap(5, 0);
+    if (count === 3) clickMap(5, 5);
+    completeIntoPropertyForm();
+    const name = screen.getByTestId('add-name');
+    fireEvent.change(name, { target: { value: 'この名前を残す' } });
+    const escapeFrom = () => {
+      if (focus === '欄の外') {
+        blurActive();
+        pressEscape();
+      } else {
+        const field = screen.getByTestId(focus);
+        field.focus();
+        expect(field).toHaveValue('');
+        act(() => fireEvent.keyDown(field, { key: 'Escape' }));
+      }
+    };
+    escapeFrom();
+    expect(confirmShown()).toBe(true);
+    expect(currentPhase()).toBe(ADD_PHASE.PropertyForm);
+    expect(name).toHaveValue('この名前を残す');
+    expect(discarded).not.toHaveBeenCalled();
+    expect(app.proposals).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('add-draft-discard-no'));
+    expect(confirmShown()).toBe(false);
+    expect(name).toHaveValue('この名前を残す');
+    escapeFrom();
+    expect(confirmShown()).toBe(true);
+    if (focus === '欄の外') {
+      pressEscape();
+    } else {
+      fireEvent.click(screen.getByTestId('add-draft-discard-yes'));
+    }
+    expect(screen.queryByTestId('add-property-form')).toBeNull();
+    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
+    expect(confirmShown()).toBe(false);
+    expect(discarded).toHaveBeenCalledTimes(1);
+    expect(discarded).toHaveBeenCalledWith(count);
+    expect(app.proposals).toHaveLength(0);
+  });
+
+  it('B401: 種別だけを打っても聞き、欄を空に戻せばその場でやめる', () => {
+    mountApp();
+    drawCompletableFace();
+    completeIntoPropertyForm();
+    const kind = screen.getByTestId('add-kind-label');
+    fireEvent.change(kind, { target: { value: '州' } });
+    blurActive();
+    pressEscape();
+    expect(confirmShown()).toBe(true);
+    fireEvent.click(screen.getByTestId('add-draft-discard-no'));
+    expect(kind).toHaveValue('州');
+    fireEvent.change(kind, { target: { value: '' } });
+    blurActive();
+    pressEscape();
+    expect(confirmShown()).toBe(false);
+    expect(currentPhase()).toBe(ADD_PHASE.Idle);
+  });
+
   it('Escape を連打すれば必ず素の状態へ戻る ―― 素性入力の局面（上限 5 回）', () => {
     mountApp();
     drawCompletableFace();
