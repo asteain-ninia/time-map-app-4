@@ -221,6 +221,56 @@ const OVERLAP_FORMS = [
   },
 ] as const;
 
+describe('B309: 後の年に戻る国を連合の一覧へ戻す', () => {
+  it('全期間削除で空いた間だけ国を一覧から外し、後の所属変更を保つ', async () => {
+    const { createDeleteFeatureCommandForRoot } = await import('./consistency-binding');
+    const a = leafTile('A', 0, 0, 10, 10, 'P');
+    const b = leafTile('B', 20, 0, 10, 10, 'P');
+    const e = leafTile('E', 40, 0, 10, 10, 'Q');
+    const f = leafTile('F', 60, 0, 10, 10, 'Q');
+    const aggregateUnder = (id: string, children: string[], parentId: string) =>
+      ({ ...aggregate(id, children), parentId: asFeatureId(parentId) });
+    const seed = reopened(project([
+      history('U', [
+        { year: 1000, features: [aggregate('U', ['P', 'Q'])], vertices: [] },
+        { year: 2600, features: [aggregate('U', ['Q'])], vertices: [] },
+      ]),
+      history('P', [
+        { year: 1000, features: [aggregateUnder('P', ['A', 'B'], 'U')], vertices: [] },
+        { year: 2600, features: [aggregate('P', ['A', 'B'])], vertices: [] },
+      ]),
+      history('Q', [{ year: 1000, features: [aggregateUnder('Q', ['E', 'F'], 'U')], vertices: [] }]),
+      ...[a, b, e, f].map(({ feature, vertices }) => history(feature.id, [{ year: 1000, features: [feature], vertices }])),
+    ]));
+    expect(loadIssues(seed)).toEqual([]);
+    const shifted = started(seed, buildChangeStartIntent(asFeatureId('E'), anchorOf('E', 1000), timePointYear(2000)));
+    if (shifted.result.status !== PROCESS_STATUS.Committed) throw new Error(shifted.result.status);
+    const before = reopened(shifted.result.state);
+    expect(loadIssues(before)).toEqual([]);
+    const deletion = createDeleteFeatureCommandForRoot(before, asFeatureId('F'));
+    if (deletion === null) throw new Error('削除できない');
+    const after = deletion.execute(before).state;
+    const liveAt = (id: string, year: number) =>
+      effectiveStateAt(after, timePointYear(year), calendar).features.find((feature) => feature.id === asFeatureId(id));
+    const rawChildrenAt = (year: number) => {
+      const raw = after.histories.find((h) => h.featureId === asFeatureId('U'))!;
+      const r = resolveAt(raw.series, timePointYear(year), calendar);
+      return r.kind === 'present' ? r.entry.anchor.snapshot.features[0] : undefined;
+    };
+    expect(liveAt('Q', 1999)).toBeUndefined();
+    expect(liveAt('Q', 2000)?.parentId).toBe(asFeatureId('U'));
+    expect(rawChildrenAt(1999)).toMatchObject({ childIds: ['P'] });
+    expect(rawChildrenAt(2000)).toMatchObject({ childIds: ['P', 'Q'] });
+    expect(rawChildrenAt(2600)).toMatchObject({ childIds: ['Q'] });
+    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(checkBeforeSave(after, calendar)).toEqual([]);
+    const undone = deletion.undo(after).state;
+    expect(projectsEqual(undone, before)).toBe(true);
+    expect(projectsEqual(deletion.execute(undone).state, after)).toBe(true);
+  });
+});
+
+
 describe('見本の確かめ: 組み立てだけでは、開き直すと読み込みの検査が言う（直す前の確定）', () => {
   for (const form of OVERLAP_FORMS) {
     it(`重なり: ${form.name}`, () => {
