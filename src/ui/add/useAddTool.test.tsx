@@ -80,6 +80,38 @@ function makeOptions(
   };
 }
 
+describe('B409: 面の追加で目盛りの上の一直線を断る', () => {
+  it.each([
+    { label: '小数の負の座標', points: [C(0, .1), C(-.3, -.2), C(-.6, -.5)] },
+    { label: '小数の正の座標', points: [C(.1, .1), C(.2, .4), C(.3, .7)] },
+    { label: '継ぎ目をまたぐ小数の座標', points: [C(179.7, .1), C(180, .4), C(180.3, .7)] },
+  ])('$label では面積がないと案内し、作図中に留まる', ({ points }) => {
+    const sp = vi.fn(() => committed);
+    const { result } = renderHook(() => useAddTool(makeOptions(sp)));
+    act(() => result.current.start(ADD_TOOL_KIND.Face));
+    for (const point of points) act(() => result.current.placeAt(point));
+    act(() => result.current.completeShape());
+
+    expect(result.current.message).toBe('面積がありません（3 点が一直線です）。どれか 1 点をずらしてください。');
+    expect(result.current.phase).toBe(ADD_PHASE.Drawing);
+    expect(result.current.draft).toBeNull();
+    expect(sp).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: '一点ずらした細い三角形', points: [C(.1, .1), C(.2, .4), C(.3, .7000001)] },
+    { label: '外積が格子面積の 1 単位の三角形', points: [C(.1, .1), C(.1000001, .1000001), C(.1000002, .1000003)] },
+    { label: '継ぎ目をまたぐ細い三角形', points: [C(179.7, .1), C(180, .4), C(180.3, .7000001)] },
+  ])('$label は素性の入力へ進める', ({ points }) => {
+    const { result } = renderHook(() => useAddTool(makeOptions(() => committed)));
+    act(() => result.current.start(ADD_TOOL_KIND.Face));
+    for (const point of points) act(() => result.current.placeAt(point));
+    act(() => result.current.completeShape());
+    expect(result.current.phase).toBe(ADD_PHASE.PropertyForm);
+    expect(result.current.message).toBeNull();
+  });
+});
+
 describe('useAddTool flow (FR-76, 教訓 5.7 完了トリガー)', () => {
   it('line: start → place 2 → complete opens the property form', () => {
     const sp = vi.fn(() => committed);

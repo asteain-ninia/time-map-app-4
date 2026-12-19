@@ -95,6 +95,11 @@ describe('confirmShape (FR-76 minimum vertices)', () => {
     expect(r.status).toBe(CONFIRM_STATUS.Ok);
   });
 
+  it('B409: 目盛りの外の実座標を目盛りに丸めて一直線とは判定しない', () => {
+    const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0], [1, 1], [2, 2.00000001]]));
+    expect(r.status).toBe(CONFIRM_STATUS.Ok);
+  });
+
   it('produces a draft whose coordinates match the placed vertices', () => {
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Line, [[0, 0], [3, 4]]));
     if (r.status === CONFIRM_STATUS.Ok) {
