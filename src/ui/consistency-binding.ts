@@ -35,10 +35,9 @@ import {
   createEditProposal,
 } from '../domain/consistency/index';
 import {
-  createCompositeCommand,
+  createStateSwapCommand,
   defineCommandKind,
   type Command,
-  type CommandOutcome,
 } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import type { AnchorId, DomainId, FeatureId, RingId, VertexId } from '../domain/ids';
@@ -83,8 +82,10 @@ import {
   editFeatureInterval,
   endRunAt,
   endHereSurvivalRefusal,
+  insideAny,
   type CascadedEnd,
   type RestoredChild,
+  type TimeInterval,
 } from '../domain/affiliation/interval-edit';
 import type { LeafPeriod } from '../domain/affiliation/aggregate-leaf-period';
 import { AffiliationDirectDomainError } from '../domain/affiliation/direct-domain-refusal';
@@ -512,13 +513,13 @@ function laterSlices(
   time: TimePoint,
 ): readonly { readonly at: TimePoint; readonly reached: boolean }[] {
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
-  const reach: { readonly from: TimePoint; readonly to: TimePoint | null }[] = [];
+  const reach: TimeInterval[] = [];
   for (const history of result.histories) {
     const prior = priorById.get(history.featureId);
     if (prior === history) continue;
     // 錨そのものが同じでも、効いている区間が動いていれば、その区間は確定済みと違う（B131。存続期間の
     // 編集は錨を作らず、開始・終わり・次の錨を動かすだけ）。区間まで同じ錨だけを飛ばす。
-    const priorSpans = new Map<Anchor, EntrySpan>();
+    const priorSpans = new Map<Anchor, TimeInterval>();
     prior?.series.entries.forEach((entry, i, entries) => priorSpans.set(entry.anchor, entrySpan(entries, i)));
     const kept = new Set<Anchor>();
     history.series.entries.forEach((entry, i, entries) => {
@@ -540,30 +541,19 @@ function laterSlices(
   const rewrittenPriors = committed.histories.filter((h) => resultById.get(h.featureId) !== h);
   return distinctAnchorTimes([...result.histories, ...rewrittenPriors], calendar)
     .filter((t) => compareTime(t, time, calendar) > 0)
-    .map((at) => ({
-      at,
-      reached: reach.some(
-        (r) => compareTime(at, r.from, calendar) >= 0 && (r.to === null || compareTime(at, r.to, calendar) < 0),
-      ),
-    }));
+    .map((at) => ({ at, reached: insideAny(at, reach, calendar) }));
 }
 
-/** 錨が効いている区間。`to` の年からは効かない（`null` は終わりが無い）。 */
-interface EntrySpan {
-  readonly from: TimePoint;
-  readonly to: TimePoint | null;
-}
-
-/** 系列の `i` 番目の錨が効いている区間（終わりが無ければ次の錨の始まりまで）。 */
-function entrySpan(entries: readonly AnchorEntry[], i: number): EntrySpan {
+/** 系列の `i` 番目の錨が効いている区間（終わりが無ければ次の錨の始まりまで。終わりの年からは効かない）。 */
+function entrySpan(entries: readonly AnchorEntry[], i: number): TimeInterval {
   const entry = entries[i]!;
-  return { from: entry.start, to: entry.end ?? entries[i + 1]?.start ?? null };
+  return { start: entry.start, end: entry.end ?? entries[i + 1]?.start ?? null };
 }
 
-function sameSpan(a: EntrySpan, b: EntrySpan): boolean {
-  if (compareTime(a.from, b.from, calendar) !== 0) return false;
-  if (a.to === null || b.to === null) return a.to === b.to;
-  return compareTime(a.to, b.to, calendar) === 0;
+function sameSpan(a: TimeInterval, b: TimeInterval): boolean {
+  if (compareTime(a.start, b.start, calendar) !== 0) return false;
+  if (a.end === null || b.end === null) return a.end === b.end;
+  return compareTime(a.end, b.end, calendar) === 0;
 }
 
 /**
@@ -1025,45 +1015,15 @@ function makeCommand(
     ...survived,
     ...deleted,
   ]);
+  // 取り消しは対称（教訓 5.23）: 生まれたものは消え、消えたものは戻るので、選択の洗い直しが消えた id を外し、
+  // 戻った id を選び直せる（{@link createStateSwapCommand}）。
   const forward: CommandResult = createCommandResult({
     created,
     survived,
     deleted,
     touched: touchedSet,
   });
-  // backward (undo) is symmetric (教訓 5.23): what forward created is now deleted, and
-  // what forward deleted is brought back = created, so undo's selection re-resolution
-  // drops the re-removed ids and can re-promote the restored ones.
-  const backward: CommandResult = createCommandResult({
-    created: deleted,
-    deleted: created,
-    survived,
-    touched: touchedSet,
-  });
-  // A whole-state-swap command: the domain root is immutable, so execute/redo
-  // return the captured final state and undo restores the captured baseline,
-  // ignoring the live `state` argument (a deterministic replay, 教訓 5.20). The
-  // `state` arg is part of the U12 Command contract; we reference it via `void`
-  // so the swap intent is explicit and the contract signature stays exact.
-  const cmd: Command<DomainRoot> = {
-    kind: LIVE_COMMIT_KIND,
-    label,
-    execute(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-    undo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: baseline, result: backward };
-    },
-    redo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-  };
-  // Wrap in a composite so it is recorded as ONE undo unit consistently with the
-  // rest of the system (isCompositeCommand-friendly; FR-94).
-  return createCompositeCommand(label, [cmd]);
+  return createStateSwapCommand(LIVE_COMMIT_KIND, label, baseline, finalState, forward);
 }
 
 // --- U06 difference write-back (applyResolution) ----------------------------
@@ -1462,8 +1422,7 @@ function snapWeldedCorners(
   for (const pair of pairs) {
     const next = applyWeldSnap(before, work, pair, time, calendar);
     if (next === work) continue;
-    if (breaksRingHierarchy(work.histories, next.histories, calendar)) continue;
-    if (ringShapeViolationsIntroduced(work, next).length > 0) continue;
+    if (breaksTrimmedRings(work, next)) continue;
     work = next;
   }
   return work;
@@ -1575,7 +1534,8 @@ function restoredMidEdgeMovingLater(
 
 /**
  * 削りの書き込み（`before` から `after`）で、どこかの錨の面情報の領土リングが、新しく自分と交わる・長さ 0 の辺を
- * 持つ・領土リングの検査に違反するようになったか（B310）。見方は {@link snapWeldedCorners} と同じ 2 つの検査。
+ * 持つ・領土リングの検査に違反するようになったか（B310）。削りの溶接の付け替え（{@link snapWeldedCorners}）も
+ * これで見る。
  */
 function breaksTrimmedRings(before: DomainRoot, after: DomainRoot): boolean {
   return (
@@ -1822,6 +1782,57 @@ function createAccumulatingApply<Snapshot>(
   };
 }
 
+/** 道具ごとの束ねが {@link assembleLiveBinding} に渡す切り替え。 */
+interface LiveBindingOptions<Snapshot> {
+  /**
+   * 重なりの検出。既定は {@link introducedOverlapsDetector}（形の変わった面の、増えた重なりだけ）。
+   * 編集の束ねだけが `'all'` を渡し、既定の検出（{@link detectAllOverlaps}）で動く。
+   */
+  readonly detection?: 'introduced' | 'all';
+  /**
+   * 提案ごとの口（分割・穴あけは、分けた片だけを見る形の関門を提案から作る）。省略すると束ねの口のまま。
+   * 返す `ports` は束ねの口のまま。
+   */
+  readonly portsFor?: (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot>;
+  /** 確定と解決の両方の断りを「この形を確定しませんでした…」にする（追加・分割・穴あけ。{@link withCreateRefusalMessage}）。 */
+  readonly createRefusal?: boolean;
+}
+
+/**
+ * 道具ごとの束ねの組み立て（追加・編集・形を変える編集・分割・穴あけ・結合・所属変更の 7 つが同じ手順で使う）。
+ * 確定（`startProcess`）は確定の時点の根を読み（教訓 5.6）、提案に結び付けた口で U13 を走らせる。解決
+ * （`applyResolutionsFor`）は同じ口・同じ検出で方針を積み重ねる（{@link createAccumulatingApply}）。
+ *
+ * 覚え（`createTerminalShapeCache()`）は束ねを作るたびに作る。確定済みの形の覚えと試しの形の覚えは分ける
+ * （{@link introducedOverlapsDetector}。1 つを使い回すと毎回入れ替わって効かない）。bughunt3: 1 つの束ねの確定と
+ * 解決が同じ覚えを使うので、触った末端だけを解き直す（NFR 5.x。5,000 末端でも触った数に比例）。
+ */
+function assembleLiveBinding<Snapshot>(
+  access: DomainRootAccess,
+  ports: ConsistencyPorts<DomainRoot, Snapshot>,
+  options: LiveBindingOptions<Snapshot> = {},
+): LiveConsistencyBinding<Snapshot> {
+  const portsFor = options.portsFor ?? (() => ports);
+  const spatialCache = createTerminalShapeCache();
+  const detector = options.detection === 'all' ? undefined : introducedOverlapsDetector(createTerminalShapeCache());
+  const finish = options.createRefusal === true ? withCreateRefusalMessage : undefined;
+  return {
+    ports,
+    startProcess: (proposal) => {
+      const result = runGuarded(
+        access.getRoot(),
+        proposal,
+        bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
+      );
+      return finish === undefined ? result : finish(result);
+    },
+    applyResolutionsFor: (proposal) => {
+      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
+      return finish === undefined ? apply : (resolutions) => finish(apply(resolutions));
+    },
+  };
+}
+
 /**
  * Build the live add binding (U23 → U13). The `applyProposal` port is U44's pure
  * {@link applyAddProposal}; the other ports are the shared U09/U10/U06/U12
@@ -1857,27 +1868,8 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
-  // bughunt3: one incremental terminal-shape cache per binding, threaded through
-  // every confirm / apply-resolutions over this binding so an edit re-resolves
-  // only the touched terminals (NFR 5.x — 5,000-terminal scale stays O(touched)).
-  const spatialCache = createTerminalShapeCache();
   // 足した面の重なりを、その面が効く後の年まで見る（B129）。形を変える編集と同じ検出。
-  const detector = introducedOverlapsDetector(createTerminalShapeCache());
-  return {
-    ports,
-    startProcess: (proposal) =>
-      withCreateRefusalMessage(
-        runGuarded(
-          access.getRoot(),
-          proposal,
-          bindPortsToProposal(access, ports, proposal, spatialCache, detector),
-        ),
-      ),
-    applyResolutionsFor: (proposal) => {
-      const apply = createAccumulatingApply(access, ports, proposal, spatialCache, detector);
-      return (resolutions) => withCreateRefusalMessage(apply(resolutions));
-    },
-  };
+  return assembleLiveBinding(access, ports, { createRefusal: true });
 };
 
 /**
@@ -1945,43 +1937,16 @@ function editPorts(
   };
 }
 
-export const createLiveEditBinding: CreateLiveEditBinding = (access, label) => {
-  const ports = editPorts(access, label);
-  const spatialCache = createTerminalShapeCache();
-  return {
-    ports,
-    startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache),
-      ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache),
-  };
-};
+export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
+  assembleLiveBinding(access, editPorts(access, label), { detection: 'all' });
 
 /**
  * 形を変える編集の束ね（B97 の輪郭の道具、B98 の頂点のドラッグ・面の移動・辺からの頂点の追加）。
  * 編集の束ねと同じ手順で、検出だけ {@link introducedOverlapsDetector}（形の変わった面の、増えた
  * 重なりだけ）。板を出す確定と板の適用が同じ検出を見る（FR-29 / FR-62）。
  */
-export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label) => {
-  const ports = editPorts(access, label);
-  const spatialCache = createTerminalShapeCache();
-  const detector = introducedOverlapsDetector(createTerminalShapeCache());
-  return {
-    ports,
-    startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache, detector),
-      ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache, detector),
-  };
-};
+export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label) =>
+  assembleLiveBinding(access, editPorts(access, label));
 
 /**
  * 頂点の削除の束ね。App の `vertexDeleteBinding` と単体テストが **同じこの 1 本** を使う（検証の指摘 A1:
@@ -2030,23 +1995,7 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
       },
     };
   };
-  const spatialCache = createTerminalShapeCache();
-  const detector = introducedOverlapsDetector(createTerminalShapeCache());
-  return {
-    ports,
-    startProcess: (proposal) =>
-      withCreateRefusalMessage(
-        runGuarded(
-          access.getRoot(),
-          proposal,
-          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
-        ),
-      ),
-    applyResolutionsFor: (proposal) => {
-      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
-      return (resolutions) => withCreateRefusalMessage(apply(resolutions));
-    },
-  };
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };
 
 /**
@@ -2084,23 +2033,7 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
         ringShapeViolationsIntroduced(access.getRoot(), finalState).filter((v) => pieces.has(v.featureId)),
     };
   };
-  const spatialCache = createTerminalShapeCache();
-  const detector = introducedOverlapsDetector(createTerminalShapeCache());
-  return {
-    ports,
-    startProcess: (proposal) =>
-      withCreateRefusalMessage(
-        runGuarded(
-          access.getRoot(),
-          proposal,
-          bindPortsToProposal(access, portsFor(proposal), proposal, spatialCache, detector),
-        ),
-      ),
-    applyResolutionsFor: (proposal) => {
-      const apply = createAccumulatingApply(access, portsFor(proposal), proposal, spatialCache, detector);
-      return (resolutions) => withCreateRefusalMessage(apply(resolutions));
-    },
-  };
+  return assembleLiveBinding(access, ports, { portsFor, createRefusal: true });
 };
 
 /**
@@ -2129,19 +2062,7 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge),
   };
-  const spatialCache = createTerminalShapeCache();
-  const detector = introducedOverlapsDetector(createTerminalShapeCache());
-  return {
-    ports,
-    startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache, detector),
-      ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache, detector),
-  };
+  return assembleLiveBinding(access, ports);
 };
 
 /**
@@ -2172,19 +2093,7 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Affiliation),
   };
-  const spatialCache = createTerminalShapeCache();
-  const detector = introducedOverlapsDetector(createTerminalShapeCache());
-  return {
-    ports,
-    startProcess: (proposal) =>
-      runGuarded(
-        access.getRoot(),
-        proposal,
-        bindPortsToProposal(access, ports, proposal, spatialCache, detector),
-      ),
-    applyResolutionsFor: (proposal) =>
-      createAccumulatingApply(access, ports, proposal, spatialCache, detector),
-  };
+  return assembleLiveBinding(access, ports);
 };
 
 // --- U31 全錨削除 → DomainRoot whole-state-swap (FR-41 / FR-73 / FR-85) -------
@@ -2250,34 +2159,9 @@ export function createDeleteFeatureCommandForRoot(
   for (const id of changed) {
     if (planned.survived.has(id)) survived.add(id);
   }
+  // 取り消しは消えた地物を生まれた地物として言うので、選択の洗い直しが選び直せる。
   const forward: CommandResult = createCommandResult({ deleted, survived });
-  // Undo brings the deleted features back: report them as created so selection
-  // re-resolution can promote them again, mirroring the forward touched set.
-  const backward: CommandResult = createCommandResult({
-    created: deleted,
-    survived,
-    touched: forward.touched,
-  });
-
-  const swap: Command<DomainRoot> = {
-    kind: DELETE_COMMIT_KIND,
-    label: UI_COMMAND_LABEL.Delete,
-    execute(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-    undo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: root, result: backward };
-    },
-    redo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-  };
-  // Wrap in a composite so it records as ONE indivisible undo unit, consistent with
-  // every other commit (isCompositeCommand-friendly; FR-73 / FR-94).
-  return createCompositeCommand(UI_COMMAND_LABEL.Delete, [swap]);
+  return createStateSwapCommand(DELETE_COMMIT_KIND, UI_COMMAND_LABEL.Delete, root, finalState, forward);
 }
 
 // --- HB3-12 存続期間編集 → DomainRoot whole-state-swap (FR-54〜FR-59 / FR-73) -----
@@ -2539,26 +2423,7 @@ function intervalSwapCommand(
   const deleted = [...before].filter((id) => !after.has(id));
   const survived = touched.filter((id) => before.has(id) && after.has(id));
   const forward: CommandResult = createCommandResult({ survived, created, deleted });
-  const backward: CommandResult = createCommandResult({ survived, created: deleted, deleted: created });
-
-  const swap: Command<DomainRoot> = {
-    kind: INTERVAL_COMMIT_KIND,
-    label: UI_COMMAND_LABEL.Interval,
-    execute(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-    undo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: root, result: backward };
-    },
-    redo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-  };
-  // Wrap in a composite so it records as ONE indivisible undo unit (FR-73 / FR-94).
-  return createCompositeCommand(UI_COMMAND_LABEL.Interval, [swap]);
+  return createStateSwapCommand(INTERVAL_COMMIT_KIND, UI_COMMAND_LABEL.Interval, root, finalState, forward);
 }
 
 /**
@@ -2673,7 +2538,7 @@ function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent):
     case ANCHOR_INTERVAL_OP.ChangeStart:
       return earlier(entry.start, intent.newStart);
     case ANCHOR_INTERVAL_OP.SetEnd: {
-      const before = entrySpan(entries, i).to;
+      const before = entrySpan(entries, i).end;
       const after = intent.newEnd ?? entries[i + 1]?.start ?? null;
       if (before === null) return after ?? entry.start;
       return after === null ? before : earlier(before, after);
@@ -2689,18 +2554,18 @@ function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent):
  * 存続期間の編集で **新しく効くようになった区間**（前へ動かした分・伸ばした分・消した錨の後を前の錨が
  * 埋める分）にあたる。両方の境目で区切った区間ごとに、効いている錨（同じオブジェクトか）を比べる。
  */
-function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureHistory): readonly EntrySpan[] {
+function newlyEffectiveSpans(before: FeatureHistory | undefined, after: FeatureHistory): readonly TimeInterval[] {
   const cuts = distinctAnchorTimes(before === undefined ? [after] : [before, after], calendar);
-  const spans: { from: TimePoint; to: TimePoint | null }[] = [];
+  const spans: { start: TimePoint; end: TimePoint | null }[] = [];
   cuts.forEach((at, i) => {
     const now = resolveAt(after.series, at, calendar);
     if (now.kind !== 'present') return;
     const was = before === undefined ? undefined : resolveAt(before.series, at, calendar);
     if (was?.kind === 'present' && was.entry.anchor === now.entry.anchor) return;
-    const to = cuts[i + 1] ?? null;
+    const end = cuts[i + 1] ?? null;
     const last = spans[spans.length - 1];
-    if (last !== undefined && last.to !== null && compareTime(last.to, at, calendar) === 0) last.to = to;
-    else spans.push({ from: at, to });
+    if (last !== undefined && last.end !== null && compareTime(last.end, at, calendar) === 0) last.end = end;
+    else spans.push({ start: at, end });
   });
   return spans;
 }
@@ -2960,8 +2825,8 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
   const stopFor = (proposal: EditProposal<IntervalSnapshot>): StopOf => {
     const before = new Map(proposal.snapshot.base.histories.map((h) => [h.featureId, h]));
     const after = new Map(proposal.snapshot.finalState.histories.map((h) => [h.featureId, h]));
-    const memo = new Map<FeatureId, readonly EntrySpan[]>();
-    const spansOf = (historyId: FeatureId): readonly EntrySpan[] => {
+    const memo = new Map<FeatureId, readonly TimeInterval[]>();
+    const spansOf = (historyId: FeatureId): readonly TimeInterval[] => {
       const known = memo.get(historyId);
       if (known !== undefined) return known;
       const now = after.get(historyId);
@@ -2972,8 +2837,8 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     };
     return (historyId, time) =>
       spansOf(historyId).find(
-        (sp) => compareTime(sp.from, time, calendar) <= 0 && (sp.to === null || compareTime(time, sp.to, calendar) < 0),
-      )?.to ?? null;
+        (sp) => compareTime(sp.start, time, calendar) <= 0 && (sp.end === null || compareTime(time, sp.end, calendar) < 0),
+      )?.end ?? null;
   };
   return {
     start: (intent) => {
@@ -3060,29 +2925,10 @@ export function createBulkKindLabelCommandForRoot(
   }
   if (changed.length === 0) return null;
 
-  const finalState = current;
   const touched: ReadonlySet<DomainId> = new Set<DomainId>(changed);
   const forward: CommandResult = createCommandResult({ survived: touched, touched });
-  const backward: CommandResult = createCommandResult({ survived: touched, touched });
-  const swap: Command<DomainRoot> = {
-    kind: BULK_EDIT_COMMIT_KIND,
-    label: UI_COMMAND_LABEL.BulkKindLabel,
-    execute(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-    undo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: root, result: backward };
-    },
-    redo(state: DomainRoot): CommandOutcome<DomainRoot> {
-      void state;
-      return { state: finalState, result: forward };
-    },
-  };
-  // ほかの確定と同じく複合で包む（1 つの不可分な取り消し単位＝ FR-73 / FR-94）。
   return {
-    command: createCompositeCommand(UI_COMMAND_LABEL.BulkKindLabel, [swap]),
+    command: createStateSwapCommand(BULK_EDIT_COMMIT_KIND, UI_COMMAND_LABEL.BulkKindLabel, root, current, forward),
     changedIds: changed,
   };
 }
