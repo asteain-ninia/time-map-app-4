@@ -1338,8 +1338,13 @@ export function editFeatureInterval(
   if (!first.ok) return first;
   let base = first.value.histories;
   const queue: FeatureId[] = [...first.value.touchedParents];
-  /** 一緒に居なくなる区間を切った、ほかの集約地物（切った順）。 */
-  const cutIds: FeatureId[] = [];
+  /** 一緒に居なくなる区間を切った、ほかの集約地物と切った区間（切った順）。 */
+  const cascadeCuts = new Map<FeatureId, TimeInterval[]>();
+  const recordCascadeCut = (id: FeatureId, intervals: readonly TimeInterval[]): void => {
+    const known = cascadeCuts.get(id);
+    if (known === undefined) cascadeCuts.set(id, [...intervals]);
+    else for (const interval of intervals) known.push(interval);
+  };
   // **編集した地物が居なくなる区間で下位領域を全て失う上位領域は、下位領域が居ない間だけ居なくし、戻る年に
   // 戻す**（バグ狩り hunt6 の F4。所属変更・結ぶの B229 と同じ規則と同じ計画 `planIntervalEmptiedParents`）。
   // 後ろ側だけを見る `endEmptiedTails` は、後の年に別の下位領域が入る上位領域の途中の空を切らないので、下位領域の
@@ -1357,7 +1362,7 @@ export function editFeatureInterval(
     );
     if (!step.ok) continue;
     base = step.value.histories;
-    if (!cutIds.includes(aggId)) cutIds.push(aggId);
+    recordCascadeCut(aggId, plan.lost);
     for (const p of step.value.touchedParents) queue.push(p);
   }
   const ownAfter = base.find((h) => h.featureId === featureId);
@@ -1401,8 +1406,8 @@ export function editFeatureInterval(
     queue.push(featureId);
   }
   const ended = endEmptiedTails(base, queue, calendar, histories);
-  for (const c of ended.cascaded) {
-    if (c.featureId !== featureId && !cutIds.includes(c.featureId)) cutIds.push(c.featureId);
+  for (const { featureId: id, intervals } of ended.cuts) {
+    if (id !== featureId) recordCascadeCut(id, intervals);
   }
   // 連鎖でどの年からも消えた集約地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   // 編集した地物の年ごとの名前・色が変わる（改名した歴史の錨を消す・開始年を動かす）ので、その直轄領の名前・色を付いて
@@ -1445,7 +1450,7 @@ export function editFeatureInterval(
     // 一緒に終わるのは、編集した地物のほかの集約地物だけ（編集した地物自身が下位領域を全部失って居なくなる区間は、
     // 延ばした期間の空なら上の B74 の段で末端地物になるか断る。記録の置き場が自分の歴史の錨の 1 通りなので、
     // 下位領域の記録が編集した歴史の錨と一緒に消えることも無い。B58-5）。
-    cascaded: cascadedFromFinal(histories, ended.histories, cutIds, calendar),
+    cascaded: cascadedFromFinal(histories, ended.histories, cascadeCuts, calendar),
     restored: first.value.restored,
     leafPeriods,
   };
@@ -1468,9 +1473,9 @@ function kindAt(
 }
 
 /**
- * 一緒に居なくなる区間を切った集約地物 `ids` の、押す前の板と確定の後の知らせが言うこと（F4 の審査）。途中の空を
- * 切る計画と後ろ側の空を切る決まりの両方が終わった **最後の記録** を、編集の前の記録と比べて決める: 居なくなった
- * 区間（隣り合う区間はつなぐ）ごとに、その始まり、どの年にも居なくなったか（`whole`）、その後に最初に再び現れる年
+ * 一緒に居なくなる区間を切った集約地物の、押す前の板と確定の後の知らせ（F4 の審査）。前後の記録で実際に
+ * 居なくなった区間を、下位領域を失って切った区間に絞る。同じ地物が前の年に直轄領として消えた区間は数えない（B266）。
+ * 隣り合う区間はつなぎ、その始まり、どの年にも居なくなったか（`whole`）、その後に最初に再び現れる年
  * （`returnsAt`。切った区間の後にもともと居ない年があっても、その先で現れる年）、そのとき形を持つ末端地物として
  * 現れるか（`returnsAsLeaf`）。直す前は切った手順ごとに数えたので、同じ地物を「記録ごと無くなる」と「再び現れる」
  * の両方で言うことがあった。
@@ -1478,17 +1483,13 @@ function kindAt(
 function cascadedFromFinal(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
-  ids: readonly FeatureId[],
+  cuts: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
   calendar: Calendar,
 ): readonly CascadedEnd[] {
-  return ids.flatMap((id) =>
-    cascadedEndsOf(
-      after,
-      id,
-      subtractIntervals(featurePresence(before, id, calendar), featurePresence(after, id, calendar), calendar),
-      calendar,
-    ),
-  );
+  return [...cuts].flatMap(([id, intervals]) => {
+    const gone = subtractIntervals(featurePresence(before, id, calendar), featurePresence(after, id, calendar), calendar);
+    return cascadedEndsOf(after, id, intersectIntervals(gone, mergeIntervals(intervals, calendar), calendar), calendar);
+  });
 }
 
 /**
@@ -1531,9 +1532,12 @@ export function endEmptiedTails(
   calendar: Calendar,
   before: readonly FeatureHistory[],
   fresh: ReadonlySet<FeatureId> = new Set<FeatureId>(),
-): { readonly histories: readonly FeatureHistory[]; readonly cascaded: readonly CascadedEnd[] } {
+): {
+  readonly histories: readonly FeatureHistory[];
+  readonly cuts: readonly { readonly featureId: FeatureId; readonly intervals: readonly TimeInterval[] }[];
+} {
   let base = histories;
-  const cascaded: CascadedEnd[] = [];
+  const cutsByStep: { featureId: FeatureId; intervals: readonly TimeInterval[] }[] = [];
   const queue: FeatureId[] = [...aggIds];
   const maxRounds = (histories.length + 8) * 4;
   for (let round = 0; queue.length > 0 && round < maxRounds; round += 1) {
@@ -1548,11 +1552,10 @@ export function endEmptiedTails(
     );
     if (!step.ok) continue;
     base = step.value.histories;
-    const whole = !base.some((h) => h.featureId === aggId);
-    for (const cut of cuts) cascaded.push({ featureId: aggId, at: cut.start, whole, returnsAt: null, returnsAsLeaf: false });
+    cutsByStep.push({ featureId: aggId, intervals: cuts });
     for (const p of step.value.touchedParents) queue.push(p);
   }
-  return { histories: base, cascaded };
+  return { histories: base, cuts: cutsByStep };
 }
 
 /**
