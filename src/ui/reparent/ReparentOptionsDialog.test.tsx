@@ -1,3 +1,11 @@
+import { parentExisting } from '../../domain/affiliation/decision';
+import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
+import { applyAffiliationProposal, toAffiliationEditProposal } from '../../domain/editing/apply-proposal';
+import { withChosenParentId } from '../../domain/feature';
+import { createIdGeneratorState } from '../../domain/id-generator';
+import { checkConsistency } from '../../domain/persistence/consistency';
+import { parentAbsenceNotice } from '../shell/parent-absence-notice';
+
 // U28 — 3 択の作業ダイアログの検査（増分 7 の中身 1・2・4・9・11）。
 //
 // ここで固定するのは 5 つ。
@@ -12,7 +20,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PARENT_DECISION, type ParentDecision } from '../../domain/affiliation/index';
-import { aggregate, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, history, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
 import {
   B191_ABSENT_YEAR,
@@ -23,7 +31,7 @@ import {
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
-import { timePointYear } from '../../domain/time/time-point';
+import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
 import { REPARENT_STRINGS } from './strings';
@@ -384,6 +392,61 @@ describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B1
     mount({ initialParentId: asFeatureId('a'), parentAbsenceNotice: notice });
     expect(screen.getByTestId('reparent-preview').textContent).not.toContain('最上位になります');
   });
+
+  it.each(['other-parent', 'chosen-top-level', 'both-return'] as const)(
+    'B395: 親の再出現と、後の所属の選び直しは別に扱う (%s)', (mode) => {
+      const base = b191Root();
+      const child = leafTile('T', 40, 10, 10, 10);
+      const support = leafTile('S', 60, 10, 10, 10, 'Q');
+      const p = asFeatureId('P');
+      const q = asFeatureId('Q');
+      const at = timePointYear(1300);
+      const ended = timePointYearMonthDay(1500, 6, 17);
+      const back = timePointYearMonthDay(1600, 6, 18);
+      const move = withChosenParentId(child.feature, mode === 'other-parent' ? q : undefined);
+      const root = { ...base, histories: [
+        ...base.histories.map((h) => h.featureId !== p ? h : { ...h, series: { entries: h.series.entries.map(
+          (e, i) => i === 0 ? { ...e, end: ended } : { ...e, start: back },
+        ) } }),
+        history('T', [
+          { year: 1000, features: [child.feature], vertices: child.vertices },
+          ...(mode === 'both-return' ? [] : [{ year: 1550, features: [move], vertices: child.vertices }]),
+        ]),
+        history('S', [{ year: 1000, features: [support.feature], vertices: support.vertices }]),
+        history('Q', [
+          { year: 1000, features: [aggregate('Q', ['S'])], vertices: [] },
+          ...(mode === 'other-parent' ? [{ year: 1550, features: [aggregate('Q', ['S', 'T'])], vertices: [] }] : []),
+        ]),
+      ] };
+      expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
+      const cal = getCalendar('gregorian');
+      const slice = effectiveStateAt(root, at, cal);
+      const movedIds = [asFeatureId('D'), asFeatureId('T')];
+      mount({
+        features: slice.features,
+        plan: { movedIds, dropped: [] },
+        initialParentId: p,
+        yearLabel: "1300年",
+        parentAbsenceNotice: (id, ids) => parentAbsenceNotice(root.histories, id, '上位の国', at, ids, cal),
+      });
+      const text = screen.getByTestId('reparent-preview').textContent;
+      expect(text).toContain('1500年6月17日');
+      expect(text).toContain('1600年6月18日に上位領域が再び現れます');
+      const built = buildAffiliationProposalForTargets(slice.features, movedIds, parentExisting(p), {
+        idState: createIdGeneratorState(), now: () => 1, vertexStore: slice.store,
+      });
+      if (built.status !== 'proposal') throw new Error(built.status);
+      const actual = applyAffiliationProposal(root, toAffiliationEditProposal(built.proposal, at), cal);
+      const parentsAt = (time: typeof back | typeof at) => {
+        const after = effectiveStateAt(actual, time, cal).features;
+        return movedIds.map((id) => after.find((f) => f.id === id)?.parentId);
+      };
+      expect(parentsAt(at)).toEqual([p, p]);
+      expect(parentsAt(back)).toEqual([p, mode === 'other-parent' ? q : mode === 'chosen-top-level' ? undefined : p]);
+      expect(checkConsistency(actual, cal).inconsistencies).toEqual([]);
+      expect(text).toContain('その年もこの上位領域を指す地物は、その下位領域になります');
+    },
+  );
 
   it('「最上位へ」「新しく作る」の枝では予告を呼ばない', () => {
     const notice = vi.fn(() => '予告');
