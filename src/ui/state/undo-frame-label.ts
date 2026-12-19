@@ -14,7 +14,7 @@ import type { DomainProject } from '../../domain/persistence/serialize';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import { featureByIdAt } from '../live-lookup';
-import { commandLabelJa, RESULT_STRINGS, UI_COMMAND_LABEL } from '../shell/command-result';
+import { commandLabelJa, RESULT_STRINGS } from '../shell/command-result';
 
 /**
  * この確定の対象の名前。触った地物が **1 つに定まるときだけ** 返す。2 つ以上（分割の片・結合・
@@ -26,32 +26,29 @@ export function soleTouchedFeatureName(
   before: DomainProject,
   after: DomainProject,
   at: TimePoint,
-  commandLabel?: string,
 ): string | null {
-  let name: string | null = null;
-  let found = false;
+  let namedFeature: { readonly id: FeatureId; readonly name: string } | undefined;
   for (const id of touched) {
-    // `touched` は頂点などの id も含みうる。地物として引けないものは数えない。
+    // `touched` は頂点などの id も含みうる。地物として引けないものはここでは数えない。
     const featureId = id as FeatureId;
     const feature = featureByIdAt(after, at, featureId) ?? featureByIdAt(before, at, featureId);
     if (feature === undefined) continue;
-    if (found) return null;
-    found = true;
-    name = feature.attributes.name;
+    if (namedFeature !== undefined) return null;
+    namedFeature = { id: featureId, name: feature.attributes.name };
   }
-  if (found && touched.size > 1 && commandLabel === UI_COMMAND_LABEL.Delete) {
-    // 全錨削除では見ている年にいない地物にも触れる。頂点の id は数えず、同じ地物の
-    // 複数の写しは 1 件。別の年の名前を推測せず、複数のときは操作名だけにする。
-    const features = new Set<FeatureId>();
-    for (const root of [before, after]) for (const history of root.histories) {
+  if (namedFeature === undefined || namedFeature.name === '') return null;
+  if (touched.size > 1) {
+    // 境の年では、編集で触った地物でも確定前後のどちらにもいないことがある（B392）。
+    // 名前を言えそうで、他にも id があるときだけ確かめる。別の年から名前は引かない。
+    const histories = before.histories === after.histories
+      ? [before.histories] : [before.histories, after.histories];
+    for (const rootHistories of histories) for (const history of rootHistories) {
       for (const { anchor } of history.series.entries) for (const feature of anchor.snapshot.features) {
-        if (!touched.has(feature.id)) continue;
-        features.add(feature.id);
-        if (features.size > 1) return null;
+        if (feature.id !== namedFeature.id && touched.has(feature.id)) return null;
       }
     }
   }
-  return name === null || name === '' ? null : name;
+  return namedFeature.name;
 }
 
 /** コマンドごとの「枠に出す言葉」の覚え。 */
