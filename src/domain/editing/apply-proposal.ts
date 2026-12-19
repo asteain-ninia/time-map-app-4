@@ -43,6 +43,7 @@ import {
   withEntrySnapshot,
   type AnchorEntry,
   type AnchorSeries,
+  type Resolution,
 } from '../anchor-series';
 import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
 import { compare as compareTime } from '../time/normalized';
@@ -66,7 +67,6 @@ import {
   withColor,
   withLeafShape,
   withLineVertexIds,
-  withPointVertexId,
   type Feature,
   type LeafFeature,
   type LineFeature,
@@ -139,11 +139,13 @@ import type { FeatureSnapshot } from './edit-flow';
 import { vertexMovesFrom } from './edge-insert-guards';
 import {
   NOT_APPLIED,
+  edgeEndsAt,
   edgeIndexFor,
   insertCollinearVertex,
   renameVertexAtSamePoint,
   repointThroughRemap,
   spliceSeamsAfter,
+  storeHoldsAny,
   vertexIdLists,
   type CollinearEdge,
   type EdgeBearingList,
@@ -170,7 +172,12 @@ import {
 // --- deterministic anchor id (repeatable purity) ----------------------------
 
 import { deriveAnchorId } from '../anchor-id';
-import { findHistoryContainingIn, findHistoryIn, snapshotAtTimeContains } from './containing-history';
+import {
+  featureRecordAtIn,
+  findHistoryContainingIn,
+  findHistoryIn,
+  snapshotAtTimeContains,
+} from './containing-history';
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
 import {
   dropSharedCollinearVertices,
@@ -197,6 +204,16 @@ function anchorFor(
     deriveAnchorId(featureId, anchorTime),
     createAnchorSnapshot(features, vertices),
   );
+}
+
+/**
+ * `applyPastEdit` が渡す、書く年に効いている錨の写し。効いている錨が無ければ（書く年が系列の始まりより前・
+ * 終わりより後・間の空いた区間）空の写し（呼ぶたびに新しく作る）。
+ */
+function snapshotOrEmpty(effective: Resolution): AnchorSnapshot {
+  return effective.kind === 'present'
+    ? effective.entry.anchor.snapshot
+    : createAnchorSnapshot([], createVertexStore([]));
 }
 
 /** `anchor` を `anchorTime` から `end` まで（null は終わり無し）効かせる 1 本の錨の系列。 */
@@ -231,30 +248,6 @@ export function findHistoryContaining(
   calendar: Calendar,
 ): { readonly index: number; readonly history: FeatureHistory } | undefined {
   return findHistoryContainingIn(root.histories, featureId, anchorTime, calendar);
-}
-
-/** `featureId` の、`at` に効いている記録（居なければ undefined）。 */
-function featureRecordAt(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): Feature | undefined {
-  const found = findHistoryContainingIn(histories, featureId, at, calendar);
-  if (found === undefined) return undefined;
-  const effective = resolveAt(found.history.series, at, calendar);
-  if (effective.kind !== 'present') return undefined;
-  return effective.entry.anchor.snapshot.features.find((f) => f.id === featureId);
-}
-
-/** `featureId` の、`at` に効いている記録の種類（居なければ undefined）。 */
-function featureKindAt(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): Feature['kind'] | undefined {
-  return featureRecordAt(histories, featureId, at, calendar)?.kind;
 }
 
 function withHistories(
@@ -1035,19 +1028,6 @@ function remappedOldIds(remap: VertexRemap): VertexId[] {
 }
 
 /**
- * 頂点表 `store` が `ids` のどれかを持つか。小さいほうを歩く（後ろの錨を全部見るので、関係の無い錨を
- * 地物を歩かずに飛ばすための前の篩。審査の指摘 4）。
- */
-function storeHoldsAny(store: VertexStore, ids: ReadonlySet<VertexId>): boolean {
-  if (ids.size <= store.byId.size) {
-    for (const id of ids) if (store.byId.has(id)) return true;
-    return false;
-  }
-  for (const id of store.byId.keys()) if (ids.has(id)) return true;
-  return false;
-}
-
-/**
  * 切り口のうち、頂点表 `store` での辺 a–b の途中に乗るものだけ（B145。同じ辺の切り口は 1 つずつ選ぶ。
  * 後ろの錨で辺が縮むと、外側の切り口だけが辺から外れる。GPT の審査 1）。端の体が無ければ空
  * （確かめられないので入れない）。
@@ -1167,8 +1147,8 @@ function applyVertexRemapToHistories(
     // intersection refs(f) ∩ keys(remap) ≠ ∅. Walk each feature's OWN vertex ids ONCE
     // (referencedVertexIds — the single source of the「地物が参照する頂点 id」規則,
     // 教訓 5.30) and test each against the remap Map in O(1). The prior form spread
-    // [...remap.keys()] into a fresh array PER FEATURE and scanned it with a per-oldId
-    // featureReferences (O(V)) walk — O(features × remap × V), which at the derle scale
+    // [...remap.keys()] into a fresh array PER FEATURE and scanned the feature's vertices
+    // once per old id (O(V)) — O(features × remap × V), which at the derle scale
     // (remap≈10k re-minted union vertices × 722 histories) cost ~5.3 s per merge commit
     // (実測: applyMergeProposal 5346ms→14.8ms without this step). Same equivalence the
     // shared-vertex.ts transferSharing prune already uses (バグハント3). Behaviour-identical.
@@ -1181,10 +1161,7 @@ function applyVertexRemapToHistories(
       history.series,
       anchorTime,
       (effective): Anchor => {
-        const effBase =
-          effective.kind === 'present'
-            ? effective.entry.anchor.snapshot
-            : createAnchorSnapshot([], createVertexStore([]));
+        const effBase = snapshotOrEmpty(effective);
         const features = effBase.features.map((f) => (repoints(f) ? repointThroughRemap(f, remap) : f));
         const store = remapVertexStore(effBase.vertices, splitVertices, features);
         return anchorFor(features, store, history.featureId, anchorTime);
@@ -1358,10 +1335,7 @@ function insertSeamsIntoNeighbour(
     history.series,
     anchorTime,
     (effective): Anchor => {
-      const effBase =
-        effective.kind === 'present'
-          ? effective.entry.anchor.snapshot
-          : createAnchorSnapshot([], createVertexStore([]));
+      const effBase = snapshotOrEmpty(effective);
       const store = createVertexStore([...effBase.vertices.byId.values(), ...seamVertices]);
       const features = effBase.features.map((f) =>
         f.id === cutTargetId ? f : insertSeamsIntoFeature(f, startIds, endIds, seams, store),
@@ -1820,7 +1794,7 @@ export function applyMergeProposal(
     for (const childId of children) syncChild(parentId, childId, null);
   }
   for (const targetId of snapshot.targetIds) {
-    const oldParentId = parentAtIn(root.histories, targetId, anchorTime, calendar);
+    const oldParentId = featureRecordAtIn(root.histories, targetId, anchorTime, calendar)?.parentId;
     if (oldParentId === undefined) continue;
     // 手順 2 が書き換えた元の上位領域の記録の範囲（確定の前に確定の年に効いていた記録）と、結ぶ対象が居なくなる
     // 区間を合わせる（後の年の錨の年から再び現れる結ぶ対象は、その範囲の中で戻る年に載せ直す）。
@@ -1911,7 +1885,7 @@ export function applyMergeProposal(
   // 新しく作る直轄領の名前・色は、所属変更と同じく区間ごとのその年の置き場から作り、名前は置き場の後の年の改名に
   // 付いて行く（B303。所有者の答え 2026-12-11。`promotion/direct-domain-follow.ts`）。ダイアログで付けた名前は守る。
   if (gainingId !== undefined) {
-    const atAnchor = featureRecordAt(root.histories, gainingId, anchorTime, calendar);
+    const atAnchor = featureRecordAtIn(root.histories, gainingId, anchorTime, calendar);
     const promoted = atAnchor?.kind === FEATURE_KIND.Leaf;
     histories = materializeDestinationDirectDomain(
       root,
@@ -1952,17 +1926,6 @@ export function applyMergeProposal(
 
   // 空になってどの年からも消えた上位領域・結んで消えた地物を、ほかの年の記録が指して残らないようにする（B191-3a）。
   return withHistories(root, scrubReferencesToVanished(root.histories, histories));
-}
-
-/** `at` の年の `featureId` の上位領域（結ぶ・消すと同じ探し方 `findHistoryContainingIn` で引く。居ない・最上位なら undefined）。 */
-function parentAtIn(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  calendar: Calendar,
-): FeatureId | undefined {
-  const found = findHistoryContainingIn(histories, featureId, at, calendar);
-  return found === undefined ? undefined : featureAt(found.history, featureId, at, calendar)?.feature.parentId;
 }
 
 /**
@@ -2025,16 +1988,8 @@ function rewriteFeatureSnapshotAtTime(
     history.series,
     anchorTime,
     (effective): Anchor => {
-      const base =
-        effective.kind === 'present'
-          ? effective.entry.anchor.snapshot
-          : createAnchorSnapshot([], createVertexStore([]));
+      const base = snapshotOrEmpty(effective);
       const features = computeEditedFeatures(base.features, featureId, after);
-      // Prune to exactly what the rewritten features reference (referencedVertexIds —
-      // single source of truth 波7/10/11, 教訓 5.30). `extraVertices` is the merge's whole
-      // re-minted store (~95k at the derle scale); without this prune a SURVIVED (reparented)
-      // feature's snapshot baked in the full store = the .gimoza 肥大 + divergence hazard, the
-      // same 剪定欠落 the sibling create path already guards (applyMergeProposal step 3).
       // Prune to exactly what the rewritten features reference (referencedVertexIds —
       // single source of truth 波7/10/11, 教訓 5.30). `extraVertices` is the merge's whole
       // re-minted store (~95k at the derle scale); without this prune a SURVIVED (reparented)
@@ -2171,10 +2126,7 @@ function recolorSeriesAt(
     history.series,
     anchorTime,
     (effective): Anchor => {
-      const base =
-        effective.kind === 'present'
-          ? effective.entry.anchor.snapshot
-          : createAnchorSnapshot([], createVertexStore([]));
+      const base = snapshotOrEmpty(effective);
       const target = base.features.find((f) => f.id === featureId);
       // Recolour the EXISTING feature in place only; never append a foreign one
       // (what makes the narrow signature safe — no id / geometry escape hatch).
@@ -2348,7 +2300,7 @@ function materializeDestinationDirectDomain(
   if (!options.promoted) return result.kind === 'materialized' ? result.project.histories : histories;
   if (
     result.kind !== 'materialized' ||
-    featureKindAt(result.project.histories, destinationId, anchorTime, calendar) !== FEATURE_KIND.Aggregate
+    featureRecordAtIn(result.project.histories, destinationId, anchorTime, calendar)?.kind !== FEATURE_KIND.Aggregate
   ) {
     // 確定の年に子を持つ末端のはずなのに、作り替える錨が無かった。提案と食い違っている。
     throw new Error(`U44: could not materialize the direct domain of ${idToString(destinationId)} over time`);
@@ -2367,7 +2319,7 @@ function refuseParentCycle(
   const destinationId = existingDestinationOf(destination);
   if (destinationId === undefined) return;
   const named = (id: FeatureId): { readonly id: FeatureId; readonly name: string } => {
-    const feature = featureRecordAt(histories, id, anchorTime, calendar);
+    const feature = featureRecordAtIn(histories, id, anchorTime, calendar);
     return { id, name: feature === undefined ? idToString(id) : featureDisplayName(feature) };
   };
   const cycle = firstParentCycle(plans);
@@ -2462,7 +2414,7 @@ export function applyAffiliationProposal(
   const promotedLeafIds = new Set<FeatureId>();
   for (const id of snapshot.survivedTouchedIds) {
     if (afterById.get(id)?.kind !== FEATURE_KIND.Aggregate) continue;
-    if (featureKindAt(root.histories, id, anchorTime, calendar) === FEATURE_KIND.Leaf) promotedLeafIds.add(id);
+    if (featureRecordAtIn(root.histories, id, anchorTime, calendar)?.kind === FEATURE_KIND.Leaf) promotedLeafIds.add(id);
   }
   const directDomainTemplateOf = new Map<FeatureId, LeafFeature>();
   for (const id of snapshot.createdIds) {
@@ -2772,10 +2724,7 @@ export function applyEditProposal(
     history.series,
     anchorTime,
     (effective): Anchor => {
-      const base =
-        effective.kind === 'present'
-          ? effective.entry.anchor.snapshot
-          : createAnchorSnapshot([], createVertexStore([]));
+      const base = snapshotOrEmpty(effective);
       // Swap (or drop) the touched feature in the effective snapshot; siblings
       // (an aggregate's other children) are preserved as one unit (FR-59).
       const editedFeatures = computeEditedFeatures(base.features, featureId, snapshot.feature);
@@ -3292,8 +3241,11 @@ function applyEdgeInsertToHistories(
   const endIds: ReadonlySet<VertexId> = new Set([insert.endVertexId]);
   // 既に入っている印はどちらの id でも「切ってある」と読む（二重に入れない・辺はまだ続いている）。
   const seamIds: ReadonlySet<VertexId> = new Set([insertedId, insert.vertexId]);
-  // 辺の両端の、T の時点の座標（確定後の T の写しから引く。どの写しでも同じ id の体は同じ座標）。
-  const endsAtT = edgeEndsAt(histories, insert.startVertexId, insert.endVertexId, movedVertices, anchorTime, calendar);
+  // 辺の両端の、T の時点の座標（確定後の T の写しから引く。どの写しでも同じ id の体は同じ座標）。どの写しにも
+  // 両端がそろわなければ提案の頂点から引く（どちらにも無ければ undefined）。
+  const endsAtT =
+    edgeEndsAt(histories, { a: startIds, b: endIds }, anchorTime, calendar) ??
+    edgeEndsIn(movedVertices, insert.startVertexId, insert.endVertexId);
   const carriesCollinear = extendAlongMovedEdges && endsAtT !== undefined &&
     liesMidEdge(body.coordinate, endsAtT.a, endsAtT.b);
   // 辺の外へ引いた頂点は同じ辺を引く隣へ写す。後で動く吸着先も、端が同じ錨へ入れてから吸着先の動きを反映する。
@@ -3337,10 +3289,7 @@ function applyEdgeInsertToHistories(
         series,
         anchorTime,
         (effective): Anchor => {
-          const effBase =
-            effective.kind === 'present'
-              ? effective.entry.anchor.snapshot
-              : createAnchorSnapshot([], createVertexStore([]));
+          const effBase = snapshotOrEmpty(effective);
           const store = withBody(effBase.vertices, seam);
           const features = insertInto(effBase.features, store, seam) ?? effBase.features;
           return anchorFor(features, store, history.featureId, anchorTime);
@@ -3427,24 +3376,14 @@ export function insertVertexIntoAreaEdge(
   );
 }
 
-/** 辺の両端 a・b の、T の時点の座標（確定後の T の写しから引く。無ければ提案の頂点から。どちらにも無ければ undefined）。 */
-function edgeEndsAt(
-  histories: readonly FeatureHistory[],
+/** 提案の頂点 `vertices` の中の、辺の両端 a・b の座標（どちらかが無ければ undefined）。 */
+function edgeEndsIn(
+  vertices: readonly Vertex[],
   a: VertexId,
   b: VertexId,
-  movedVertices: readonly Vertex[],
-  anchorTime: TimePoint,
-  calendar: Calendar,
 ): { readonly a: WorldCoordinate; readonly b: WorldCoordinate } | undefined {
-  for (const history of histories) {
-    const r = resolveAt(history.series, anchorTime, calendar);
-    if (r.kind !== 'present') continue;
-    const va = getVertex(r.entry.anchor.snapshot.vertices, a);
-    const vb = getVertex(r.entry.anchor.snapshot.vertices, b);
-    if (va !== undefined && vb !== undefined) return { a: va.coordinate, b: vb.coordinate };
-  }
-  const va = movedVertices.find((v) => v.id === a);
-  const vb = movedVertices.find((v) => v.id === b);
+  const va = vertices.find((v) => v.id === a);
+  const vb = vertices.find((v) => v.id === b);
   return va === undefined || vb === undefined ? undefined : { a: va.coordinate, b: vb.coordinate };
 }
 
@@ -3618,10 +3557,8 @@ function resolveShareLanding(
   let held: Vertex | undefined;
   let draggedExisted = false;
   const assertKeepsContainers = (feature: Feature): void => {
-    for (const { ids } of vertexIdLists(feature)) {
-      if (ids.includes(dragged) && ids.includes(target)) {
-        throw new Error(`share pair collapses a ring: ${dragged} -> ${target} in ${feature.id}`);
-      }
+    if (collapsesOnRepoint(feature, dragged, target)) {
+      throw new Error(`share pair collapses a ring: ${dragged} -> ${target} in ${feature.id}`);
     }
   };
   if (snapshot.feature !== undefined) assertKeepsContainers(snapshot.feature);
@@ -3680,7 +3617,7 @@ function carryShareIntoLaterAnchors(
     if (body === undefined) return null;
     if (vertexCoordKey(body.coordinate) !== vertexCoordKey(targetBody.coordinate)) return STOP_CARRYING;
     if (snapshot.features.some((f) => repoints(f) && collapsesOnRepoint(f, dragged, target))) return STOP_CARRYING;
-    if (!snapshot.features.some((f) => repoints(f) && featureReferences(f, dragged))) return null;
+    if (!snapshot.features.some((f) => repoints(f) && referencedVertexIds(f).includes(dragged))) return null;
     const features = snapshot.features.map((f) => (repoints(f) ? repointThroughRemap(f, remap) : f));
     return createAnchorSnapshot(features, remapVertexStore(snapshot.vertices, [targetBody], features));
   };
@@ -4036,10 +3973,7 @@ function followVertexTracksIn(
       out,
       year,
       (effective): Anchor => {
-        const base =
-          effective.kind === 'present'
-            ? effective.entry.anchor.snapshot
-            : createAnchorSnapshot([], createVertexStore([]));
+        const base = snapshotOrEmpty(effective);
         const aligned = alignSnapshotToTracks(base, tracks, year, calendar, true) ?? base;
         return anchorFor(aligned.features, aligned.vertices, featureId, year);
       },
@@ -4180,7 +4114,7 @@ function applyMovedVerticesToHistories(
     // A5 perf (same equivalence as applyVertexRemapToHistories.citesRemapped): the
     // decision is refs(f) ∩ movedIds ≠ ∅. Walk each feature's own vertex ids ONCE and
     // test each against the movedIds Set in O(1), instead of spreading [...movedIds] per
-    // feature and scanning it with a per-id featureReferences (O(V)) walk. A single-vertex
+    // feature and scanning the feature's vertices per id (O(V)). A single-vertex
     // drag is unaffected (movedIds=1); a multi-vertex drag no longer pays O(moved × V) per
     // feature × every history. Behaviour-identical.
     const cited = new Set<VertexId>();
@@ -4200,10 +4134,7 @@ function applyMovedVerticesToHistories(
       history.series,
       anchorTime,
       (effective): Anchor => {
-        const effBase =
-          effective.kind === 'present'
-            ? effective.entry.anchor.snapshot
-            : createAnchorSnapshot([], createVertexStore([]));
+        const effBase = snapshotOrEmpty(effective);
         // Overlay the moved bodies last so they win the merge for shared ids; every
         // other vertex body rides along unchanged.
         const store = createVertexStore([...effBase.vertices.byId.values(), ...applicable]);
@@ -4249,8 +4180,9 @@ function applySharePair(
 ): { readonly features: readonly Feature[]; readonly vertices: VertexStore } {
   const { dragged, target } = sharePair;
 
-  const repointed = features.map((f) => repointFeatureVertex(f, dragged, target));
-  const stillReferencesDragged = repointed.some((f) => featureReferences(f, dragged));
+  const remap = new Map([[dragged, target]]);
+  const repointed = features.map((f) => repointThroughRemap(f, remap));
+  const stillReferencesDragged = repointed.some((f) => referencedVertexIds(f).includes(dragged));
 
   // The target's confirmed body, when THIS anchor store does not hold it yet (single
   // source of truth, R6): never the release position, which would fork the id's body.
@@ -4267,56 +4199,6 @@ function applySharePair(
     store = { byId };
   }
   return { features: repointed, vertices: store };
-}
-
-/** Repoint every citation of `fromId` to `toId` in a single feature. Pure. */
-function repointFeatureVertex(feature: Feature, fromId: VertexId, toId: VertexId): Feature {
-  switch (feature.kind) {
-    case FEATURE_KIND.Point:
-      return feature.vertexId === fromId
-        ? (withPointVertexId(feature as PointFeature, toId) as Feature)
-        : feature;
-    case FEATURE_KIND.Line: {
-      if (!feature.vertexIds.includes(fromId)) return feature;
-      const ids = feature.vertexIds.map((id) => (id === fromId ? toId : id));
-      return withLineVertexIds(feature as LineFeature, ids) as Feature;
-    }
-    case FEATURE_KIND.Leaf: {
-      const rings = (feature as LeafFeature).shape.rings;
-      if (!rings.some((r) => r.vertexIds.includes(fromId))) return feature;
-      const nextRings = rings.map((ring) => repointRingVertex(ring, fromId, toId));
-      return withLeafShape(feature as LeafFeature, createShape(nextRings)) as Feature;
-    }
-    case FEATURE_KIND.Aggregate:
-      return feature; // aggregates cite no vertices (FR-35).
-    default:
-      return feature;
-  }
-}
-
-/** Repoint a single ring's vertex id list (preserving kind + parent). Pure. */
-function repointRingVertex(ring: Ring, fromId: VertexId, toId: VertexId): Ring {
-  if (!ring.vertexIds.includes(fromId)) return ring;
-  const ids = ring.vertexIds.map((id) => (id === fromId ? toId : id));
-  return ring.kind === RING_KIND.Territory
-    ? withTerritoryRingVertexIds(ring, ids)
-    : withHoleRingVertexIds(ring, ids);
-}
-
-/** True iff a feature cites `vertexId` anywhere (point / line / ring). Pure. */
-function featureReferences(feature: Feature, vertexId: VertexId): boolean {
-  switch (feature.kind) {
-    case FEATURE_KIND.Point:
-      return feature.vertexId === vertexId;
-    case FEATURE_KIND.Line:
-      return feature.vertexIds.includes(vertexId);
-    case FEATURE_KIND.Leaf:
-      return feature.shape.rings.some((r) => r.vertexIds.includes(vertexId));
-    case FEATURE_KIND.Aggregate:
-      return false;
-    default:
-      return false;
-  }
 }
 
 /**

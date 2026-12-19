@@ -20,7 +20,7 @@
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { FEATURE_KIND, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
@@ -131,12 +131,7 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
   }
   if (!changed) return null;
   // 誰も引かなくなった頂点の体は落とす（残すと、隣が動かした後に古い座標の体が残る。B204）。
-  const cited = new Set<VertexId>();
-  for (const f of features) {
-    if (f.kind === FEATURE_KIND.Leaf) for (const r of f.shape.rings) for (const id of r.vertexIds) cited.add(id);
-    else if (f.kind === FEATURE_KIND.Line) for (const id of f.vertexIds) cited.add(id);
-    else if (f.kind === FEATURE_KIND.Point) cited.add(f.vertexId);
-  }
+  const cited = new Set<VertexId>(features.flatMap((f) => referencedVertexIds(f)));
   const removed = new Set(vertexIds.filter((v) => !cited.has(v)));
   const store =
     removed.size === 0

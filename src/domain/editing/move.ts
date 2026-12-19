@@ -12,8 +12,6 @@ import {
   referencedVertexIds,
   type Feature,
   type LeafFeature,
-  type LineFeature,
-  type PointFeature,
 } from '../feature';
 import { buildForest, descendantIds } from '../hierarchy/forest';
 import type { VertexId } from '../ids';
@@ -30,34 +28,13 @@ function shift(coord: WorldCoordinate, delta: VertexMoveDelta): WorldCoordinate 
   return createCoordinate(coord.lon + delta.dLon, coord.lat + delta.dLat);
 }
 
-/** The distinct vertex ids a feature owns (point / line / every ring of a leaf). */
+/**
+ * The distinct vertex ids a feature owns (point / line / every ring of a leaf), in first-cited order. Which ids a
+ * feature cites is {@link referencedVertexIds} (教訓 5.30); this only drops repeats, so a vertex two rings share is
+ * moved once.
+ */
 export function featureVertexIds(feature: Feature): readonly VertexId[] {
-  switch (feature.kind) {
-    case FEATURE_KIND.Point:
-      return [(feature as PointFeature).vertexId];
-    case FEATURE_KIND.Line:
-      return dedupe((feature as LineFeature).vertexIds);
-    case FEATURE_KIND.Leaf: {
-      const ids: VertexId[] = [];
-      for (const ring of (feature as LeafFeature).shape.rings) ids.push(...ring.vertexIds);
-      return dedupe(ids);
-    }
-    case FEATURE_KIND.Aggregate:
-      return []; // no own shape (FR-35).
-    default:
-      return [];
-  }
-}
-
-function dedupe(ids: readonly VertexId[]): VertexId[] {
-  const seen = new Set<VertexId>();
-  const out: VertexId[] = [];
-  for (const id of ids) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    out.push(id);
-  }
-  return out;
+  return [...new Set(referencedVertexIds(feature))];
 }
 
 /**

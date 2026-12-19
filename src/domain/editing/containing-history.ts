@@ -3,6 +3,7 @@
 // 書き込む系列と数える系列が食い違う）。純粋。
 
 import { resolveAt } from '../anchor-series';
+import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -70,4 +71,21 @@ export function findHistoryContainingIn(
   // Tier 3: defensive fallback to the first own-keyed history (feature absent at the
   // time everywhere — gated upstream; keeps a defined insertion target without throwing).
   return own;
+}
+
+/**
+ * `featureId` の、`at` に効いている記録（{@link findHistoryContainingIn} と同じ探し方で引く。居なければ undefined）。確定の
+ * 手順と、確定と同じ区間を先に数える計画（`affiliation/emptied-parents.ts`）が同じものを使う。
+ */
+export function featureRecordAtIn(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): Feature | undefined {
+  const found = findHistoryContainingIn(histories, featureId, at, calendar);
+  if (found === undefined) return undefined;
+  const effective = resolveAt(found.history.series, at, calendar);
+  if (effective.kind !== 'present') return undefined;
+  return effective.entry.anchor.snapshot.features.find((f) => f.id === featureId);
 }
