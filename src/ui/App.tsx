@@ -349,11 +349,12 @@ import {
 import { launchMenuItem } from './context-menu-launch';
 import { sharedVertexIdsFor } from './map/shared-vertex-derivation';
 import { resolveDisplayFor } from './map/display-resolution-cache';
-import { describeForcedDraw } from './map/always-drawn';
+import { describeForcedDraw, missingAlwaysDrawnDecisions } from './map/always-drawn';
 import { derivedDepths, isDepthUndefined } from '../domain/hierarchy';
 import {
   isEmphasizedByOtherAxisUnderFilter,
   isFeatureVisibleUnderFilter,
+  resolveFilteredDisplay,
   vertexOwnersUnderFilter,
 } from './map/filtered-display';
 // (fr100) the U33 auto-recolor funnel wrapper — structure + recolor as ONE undo unit.
@@ -749,7 +750,7 @@ export function App(): JSX.Element {
   // late-binding pattern cameraInputRef / contextMenuOpenerRef use). A no-op until the
   // map mounts. ONLY the anchor-origin導線 calls this (map-click selection goes through
   // the live-selection-port and never here), so a map click never moves the view.
-  const fitCameraToFeatureRef = useRef<((featureId: FeatureId) => void) | null>(null);
+  const fitCameraToFeatureRef = useRef<((featureId: FeatureId) => boolean) | null>(null);
 
   // 全体表示 (COMMAND_ID.ViewFitAll) — the SAME late-binding pattern as the anchor fit
   // above: bound inside `onMapMount` where `ports` (the single camera write path) is in
@@ -4698,7 +4699,7 @@ export function App(): JSX.Element {
       const visibleUnderFilter = isToolTargetVisible(featureId);
       if (!visibleUnderFilter && !forcedDrawn) return;
 
-      fitCameraToFeatureRef.current?.(featureId);
+      const hasBounds = fitCameraToFeatureRef.current?.(featureId) === true;
       const feature = featureByIdAt(s.domain, s.currentTime, featureId);
       if (feature === undefined) return;
 
@@ -4731,7 +4732,19 @@ export function App(): JSX.Element {
         drawnIds,
         featureId,
         depth === undefined || isDepthUndefined(depth) ? null : depth,
-        (d) => APP_STRINGS.forcedDraw(featureDisplayName(feature), d),
+        (d) => {
+          const name = featureDisplayName(feature);
+          if (hasBounds && forcedDrawn && feature.kind === FEATURE_KIND.Aggregate) {
+            // 描画と同じ判定で、選んだ 1 件を枠線だけで足す場合を言い分ける。形はここで組まない。
+            const visibleIds = resolveFilteredDisplay(resolution, s.filter)?.visibleIds ?? null;
+            const { outlined } = missingAlwaysDrawnDecisions(
+              new Set([featureId]), featureId, drawnIds, visibleIds,
+              resolution.areaFeaturesById, resolution.forest,
+            );
+            if (outlined.has(featureId)) return APP_STRINGS.forcedOutline(name);
+          }
+          return APP_STRINGS.forcedDraw(name, d);
+        },
       );
       if (note !== null) announceResult(note);
     },
