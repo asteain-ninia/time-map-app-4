@@ -21,12 +21,16 @@
 //    レールの `overflow-x: hidden` は外さない — 外すと HB-5 が再発するうえ、
 //    `overflow-y: auto` と併存できず 800×600 で道具が隠れる。
 
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  cloneElement, useCallback, useId, useLayoutEffect, useRef, useState,
+  type AriaAttributes, type ReactElement,
+} from 'react';
 
 export interface TooltipProps {
   /** The Japanese guide text (FR-115). */
   readonly text: string;
-  readonly children: ReactNode;
+  /** Focusable trigger; the guide describes this element, not its wrapper. */
+  readonly children: ReactElement<Pick<AriaAttributes, 'aria-describedby'>>;
   /**
    * 置き場所。`above`（既定）はアンカーの上。`beside-menu` はメニューの器の外の横で、縦に並んだ
    * 項目の文字を隠さない（上に出すと、すぐ上の項目を幅 432px の帯が覆っていた）。`beside-rail` は
@@ -92,6 +96,10 @@ export function Tooltip(props: TooltipProps): JSX.Element {
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const bubbleRef = useRef<HTMLSpanElement | null>(null);
   const id = useId();
+  const describedBy = children.props['aria-describedby'];
+  const trigger = cloneElement(children, {
+    'aria-describedby': describedBy ? `${describedBy} ${id}` : id,
+  });
 
   const close = useCallback(() => {
     setOpen(false);
@@ -138,8 +146,8 @@ export function Tooltip(props: TooltipProps): JSX.Element {
       onFocus={() => setOpen(true)}
       onBlur={close}
     >
-      <span aria-describedby={id} title={text}>
-        {children}
+      <span title={text}>
+        {trigger}
       </span>
       <span
         role="tooltip"
