@@ -517,7 +517,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // dispatcher (教訓 c1e5534): the controller's OWN Ctrl+Z (undo vertex) is the only
   // handler (no double undo, H2) AND a stray global Delete cannot fire during a drill
   // (H1). The flow is the single truth; we only mirror it up.
-  useEffect(() => {
+  // 捨てて道具を離れた直後は、地図が取り消しを受ける（B394）。
+  useLayoutEffect(() => {
     if (onDrawingChange === undefined) return;
     // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
     // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
@@ -614,7 +615,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // **モーダルは別に報せる**（増分 5 の手直し A4）。新地物の素性入力は、Escape / Tab しか
   // 自分では受けない本物のモーダルである。
   const onModalChange = props.onModalChange;
-  useEffect(() => {
+  // 板が閉じた直後の打鍵を、閉じる前の持ち主で処理しない（B394）。
+  useLayoutEffect(() => {
     if (onModalChange === undefined) return;
     // **素性入力はもうモーダルではない**（決定 (5)）。右パネルの「新規の姿」で受けるので、
     // 鍵盤の持ち主は入力欄（`text`）である。**本物のモーダルは「捨てますか」の板だけ**で、

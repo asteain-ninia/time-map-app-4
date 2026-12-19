@@ -740,7 +740,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // is that single truth; we only mirror it up. Suspending across the WHOLE non-Idle
   // flow also covers the InheritorModal / 非継承側 property form (H1).
   const onDrawingChange = props.onDrawingChange;
-  useEffect(() => {
+  // 捨てて道具を離れた直後は、地図が取り消しを受ける（B394）。
+  useLayoutEffect(() => {
     if (onDrawingChange === undefined) return;
     // **増分 5c: 「構えている」ではなく「下書きを持っている」を報せる**（設計書 §D.4 /
     // 実装計画 §5 の 5c「確定後のふるまいを全道具で揃える」）。
@@ -885,7 +886,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // **モーダルは別に報せる**（増分 5 の手直し A4）。継承先の選択板（`InheritorModal`）と
   // 非継承側の素性入力は、Escape / Tab しか自分では受けない本物のモーダルである。
   const onModalChange = props.onModalChange;
-  useEffect(() => {
+  // 板が閉じた直後の打鍵を、閉じる前の持ち主で処理しない（B394）。
+  useLayoutEffect(() => {
     if (onModalChange === undefined) return;
     // **素性入力はもうモーダルではない**（決定 (5)）。右パネルの「新規の姿」で受けるので、
     // 鍵盤の持ち主は入力欄（`text`）である ―― ここで `modal` と名乗ると、名前を打って
