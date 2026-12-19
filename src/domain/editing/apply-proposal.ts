@@ -43,7 +43,7 @@ import {
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
-import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
+import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
 import { compare as compareTime } from '../time/normalized';
 import { getCalendar, type Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -59,6 +59,7 @@ import { idToString, type FeatureId, type VertexId } from '../ids';
 import {
   FEATURE_KIND,
   featureDisplayName,
+  isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexIds,
   withColor,
@@ -2376,6 +2377,8 @@ function refuseParentCycle(
 /**
  * 所属変更が確定年の集約地物を消したあと、それ以前の錨だけが残る形（B381）。
  * 他の地物の記録を含まない系列に限り、どの年にも存在しなくなったものだけを落とす。
+ * ただし、残る直轄領の記録が指す国は残す。親の記録まで落とすと参照の掃除が直轄領の印を外し、
+ * その国が存在しなかった年に直轄領がふつうの面として現れてしまう。
  */
 function dropVanishedAffiliationPrefixes(
   before: readonly FeatureHistory[],
@@ -2397,13 +2400,21 @@ function dropVanishedAffiliationPrefixes(
     }),
   );
   if (candidates.length === 0) return after;
-  const oldIndex = existenceIndexOf(before, calendar);
-  const newIndex = existenceIndexOf(after, calendar);
-  const removed = new Set(candidates.filter((h) =>
-    existenceIntervals(oldIndex, h.featureId).length > 0 &&
-    existenceIntervals(newIndex, h.featureId).length === 0,
-  ));
-  return removed.size === 0 ? after : after.filter((h) => !removed.has(h));
+  const removed = new Set(existenceDiff(
+    existenceIndexOf(before, calendar),
+    existenceIndexOf(after, calendar),
+    candidates.map((h) => h.featureId),
+  ).filter((change) => change.whole).map((change) => change.featureId));
+  if (removed.size === 0) return after;
+  for (const history of after) {
+    for (const entry of history.series.entries) {
+      for (const feature of entry.anchor.snapshot.features) {
+        if (isDirectDomainLeaf(feature) && feature.parentId !== undefined) removed.delete(feature.parentId);
+      }
+    }
+    if (removed.size === 0) return after;
+  }
+  return after.filter((h) => !removed.has(h.featureId));
 }
 
 /**
