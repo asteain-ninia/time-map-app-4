@@ -33,6 +33,7 @@ import {
   type Feature,
 } from '../feature';
 import { idToString, type FeatureId } from '../ids';
+import { seriesCarriesOwner } from '../editing/ownerless-history';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
@@ -46,9 +47,7 @@ import { materializeOwnSeries } from './materialize';
  * （`consistency.ts` の `detectOrphanHistories`）と同じ述語。
  */
 export function isOrphanHistory(history: FeatureHistory): boolean {
-  return !history.series.entries.some((e) =>
-    e.anchor.snapshot.features.some((f) => f.id === history.featureId),
-  );
+  return !seriesCarriesOwner(history.series, history.featureId);
 }
 
 /**

@@ -32,6 +32,7 @@ import type { FeatureId } from '../ids';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 
+import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 
 import {
@@ -105,10 +106,7 @@ export function checkBeforeSave(
   const alive = featureIdsInAnyAnchor(project.histories);
 
   for (const history of project.histories) {
-    const ownerPresent = history.series.entries.some((e) =>
-      e.anchor.snapshot.features.some((f) => f.id === history.featureId),
-    );
-    if (!ownerPresent) {
+    if (!seriesCarriesOwner(history.series, history.featureId)) {
       problems.push({ kind: PRE_SAVE_PROBLEM.OrphanHistory, featureId: history.featureId });
     }
   }
