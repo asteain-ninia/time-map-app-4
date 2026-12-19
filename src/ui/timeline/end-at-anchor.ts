@@ -46,7 +46,7 @@ export function endAtAnchorRefusal(
   const ownSeries = root.histories.find((h) => h.featureId === featureId)?.series;
   if (ownSeries !== undefined) {
     const refusal = endHereSurvivalRefusal(
-      ownSeries, featureId, at, calendar, () => liveExistenceIndex(root, calendar),
+      ownSeries, featureId, at, calendar, () => liveExistenceIndex(root, calendar), root.histories,
     );
     if (refusal === 'endNotAfterStart') return 'nothing-left';
     if (refusal === 'endHereNoSurvivingPeriod') return 'no-surviving-period';

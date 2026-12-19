@@ -562,12 +562,49 @@ export function endRunInterval(
 /** 「ここで終了」は全期間の削除ではない。実効の期間が一つも残らない集約地物も断る（B374）。 */
 export type EndHereSurvivalRefusal = 'endNotAfterStart' | 'endHereNoSurvivingPeriod';
 
+// 同じ記録でパネル・メニュー・確定が続けて尋ねても、例外的な空打ちを繰り返さない。
+const lastAncestorSurvival = new WeakMap<readonly FeatureHistory[], {
+  readonly id: FeatureId;
+  readonly anchorId: AnchorId;
+  readonly at: TimePoint;
+  readonly calendar: Calendar;
+  readonly invalid: boolean;
+}>();
+
+function leavesNeverExistingAncestor(
+  histories: readonly FeatureHistory[],
+  featureId: FeatureId,
+  anchorId: AnchorId,
+  at: TimePoint,
+  calendar: Calendar,
+  before: ExistenceIndex,
+): boolean {
+  const cached = lastAncestorSurvival.get(histories);
+  if (cached?.id === featureId && cached.anchorId === anchorId &&
+      cached.calendar === calendar && compare(cached.at, at, calendar) === 0) return cached.invalid;
+  const after = editFeatureInterval(histories, featureId,
+    (series) => endRunAt(series, featureId, anchorId, at, calendar), calendar);
+  let invalid = false;
+  if (after.ok) {
+    const candidates = after.cascaded.filter((c) => !c.whole && c.returnsAt === null);
+    if (candidates.length > 0) {
+      const index = existenceIndexOf(after.histories, calendar);
+      invalid = candidates.some(({ featureId: id }) =>
+        existenceIntervals(before, id).length > 0 &&
+        aggregateRecordIntervals(index, id).length > 0 && existenceIntervals(index, id).length === 0);
+    }
+  }
+  lastAncestorSurvival.set(histories, { id: featureId, anchorId, at, calendar, invalid });
+  return invalid;
+}
+
 export function endHereSurvivalRefusal(
   series: AnchorSeries,
   featureId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
   getIndex: () => ExistenceIndex,
+  histories: readonly FeatureHistory[],
   expectedAnchorId?: AnchorId,
 ): EndHereSurvivalRefusal | null {
   const resolved = resolveAt(series, at, calendar);
@@ -578,7 +615,8 @@ export function endHereSurvivalRefusal(
   if (!cut.ok) return cut.reason.code === 'endNotAfterStart' ? 'endNotAfterStart' : null;
   const self = resolved.entry.anchor.snapshot.features.find((f) => f.id === featureId);
   if (self?.kind !== FEATURE_KIND.Aggregate) return null;
-  const periods = existenceIntervals(getIndex(), featureId);
+  const index = getIndex();
+  const periods = existenceIntervals(index, featureId);
   const { start, end } = cut.interval;
   // 子の居ない生の錨は、存続期間として数えない。切る区間の外に一部でも残ればよい。
   const removesAll = periods.length > 0 && periods.every((period) =>
@@ -588,7 +626,14 @@ export function endHereSurvivalRefusal(
   if (!removesAll) return null;
   // 持ち主の載らない錨だけなら coreEdit が歴史ごと落とす。その場合は、空の集約地物の記録は残らない。
   const remaining = cutSeries(series, featureId, [cut.interval], calendar);
-  return seriesCarriesOwner(remaining, featureId) ? 'endHereNoSurvivingPeriod' : null;
+  if (seriesCarriesOwner(remaining, featureId)) return 'endHereNoSurvivingPeriod';
+  // 自分の歴史が消える例外だけ。本当に残る上位領域が実効の存続期間を失うかを確かめる（B374）。
+  if (series.entries.some(({ anchor }) => anchor.snapshot.features.some(
+    (f) => f.id === featureId && f.parentId !== undefined,
+  )) && leavesNeverExistingAncestor(histories, featureId, resolved.entry.anchor.id, at, calendar, index)) {
+    return 'endHereNoSurvivingPeriod';
+  }
+  return null;
 }
 
 export function mergeIntervals(intervals: readonly TimeInterval[], calendar: Calendar): readonly TimeInterval[] {
@@ -1713,7 +1758,7 @@ export function planEnding(
   const anchorId = r.entry.anchor.id;
   let index: ExistenceIndex | undefined;
   const getIndex = () => (index ??= existenceIndexOf(histories, calendar));
-  if (endHereSurvivalRefusal(own.series, featureId, at, calendar, getIndex) !== null) return null;
+  if (endHereSurvivalRefusal(own.series, featureId, at, calendar, getIndex, histories) !== null) return null;
   const result = editFeatureInterval(
     histories,
     featureId,
