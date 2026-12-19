@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
+import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { asVertexId } from '../domain/ids';
 import { checkConsistency, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
@@ -669,6 +670,71 @@ describe('B233: 存続期間の初日は終了を選べない', () => {
       );
       expect(item).toBeDefined();
       expect(item!.disabled || item!.getAttribute('aria-disabled') === 'true').toBe(disabled);
+    }
+  });
+});
+
+describe('B336: 空の錨は再び現れる時点に数えない', () => {
+  it.each(['leaf-empty', 'aggregate-empty', 'aggregate-later-shape'] as const)('%s', async (mode) => {
+    const t = leafTile('t', 10, 0, 8, 8, 'p');
+    const p = leafTile('p', 30, 0, 8, 8);
+    const future = timePointYearMonthDay(3100, 6, 18);
+    const cutoff = timePointYearMonthDay(1100, 6, 17);
+    const ownP = history('p', [
+      {
+        year: 1000,
+        end: 2000,
+        features: [mode === 'leaf-empty' ? p.feature : aggregate('p', ['t'])],
+        vertices: mode === 'leaf-empty' ? p.vertices : [],
+      },
+      { year: 3000, features: [], vertices: [] },
+      ...(mode === 'aggregate-later-shape' ? [{ year: 3100, features: [aggregate('p', ['t'])], vertices: [] }] : []),
+    ]);
+    const root: DomainProject = {
+      ...buildEmptyProject(),
+      histories: [
+        { ...ownP, series: { entries: ownP.series.entries.map((e) => e.start.year === 3100 ? { ...e, start: future } : e) } },
+        ...(mode === 'leaf-empty' ? [] : [history('t', [{ year: 1000, features: [t.feature], vertices: t.vertices }])]),
+      ],
+    };
+    const app = await mount(root);
+    expect(app.has('repair-dialog')).toBe(false);
+    await startEditing(app, 1100, 'p');
+    act(() => app.store.getState().setCurrentTime(cutoff, TIME_CHANGE_SOURCE.NumericJump));
+    await app.flush();
+    const before = app.store.getState().domain;
+    const returnText = '再び現れます';
+    await app.click('end-here');
+    if (mode === 'leaf-empty') {
+      expect(app.has('end-here-impact')).toBe(false);
+    } else {
+      expect(app.has('end-here-impact')).toBe(true);
+      expect(app.text('end-here-impact')).toContain(formatTimePoint(cutoff));
+      const promoted = app.text('end-here-impact-promoted');
+      if (mode === 'aggregate-later-shape') {
+        expect(promoted).toContain(PROPERTY_STRINGS.endHereImpactReappears(formatTimePoint(future)));
+        expect(promoted).not.toContain('3000年');
+      } else {
+        expect(promoted).not.toContain(returnText);
+      }
+      await app.click('end-here-impact-confirm');
+    }
+    expect(planEnding(before.histories, fid('p'), cutoff, CAL)?.reappearsAt)
+      .toEqual(mode === 'aggregate-later-shape' ? future : null);
+    const after = app.store.getState().domain;
+    expect(featureByIdAt(after, timePointYearMonthDay(1100, 6, 16), fid('p'))).toBeDefined();
+    expect(featureByIdAt(after, cutoff, fid('p'))).toBeUndefined();
+    expect(featureByIdAt(after, timePointYear(3000), fid('p'))).toBeUndefined();
+    expect(featureByIdAt(after, timePointYearMonthDay(3100, 6, 17), fid('p'))).toBeUndefined();
+    expect(Boolean(featureByIdAt(after, future, fid('p')))).toBe(mode === 'aggregate-later-shape');
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    for (const [command, expected] of [[COMMAND_ID.EditUndo, before], [COMMAND_ID.EditRedo, after]] as const) {
+      await app.click('menu-edit');
+      const item = screen.getAllByRole('menuitem').find(e => e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
+      expect(item).toBeDefined();
+      act(() => { fireEvent.click(item!); });
+      await app.flush();
+      expect(serialize(app.store.getState().domain)).toEqual(serialize(expected));
     }
   });
 });
