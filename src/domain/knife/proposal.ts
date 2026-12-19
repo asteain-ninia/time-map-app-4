@@ -19,7 +19,6 @@
 // deterministic (NFR 5.8 / 教訓5.37); redo replays the recorded ids rather than
 // re-minting (教訓5.20) — the ids live in the returned snapshot as plain data.
 
-import type { BasicAttributes, ColorInfo } from '../attributes';
 import { type WorldCoordinate } from '../coordinate';
 import { storedCoordinate } from '../geo/index';
 import {
@@ -27,6 +26,7 @@ import {
   newFeatureOptional,
   withLeafShape,
   type LeafFeature,
+  type NewFeatureProperties,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { buildPieceShape, buildRemap, createVertexPool, groupVerticesByKey } from '../piece-vertices';
@@ -77,22 +77,6 @@ export function createInheritanceChoice(inherit: InheritanceSide): InheritanceCh
 /** n-way factory (HB3-5/19): pick the piece at `inheritIndex` to keep the original identity. */
 export function createInheritanceChoiceAt(inheritIndex: number): InheritanceChoice {
   return { inherit: inheritIndex === 0 ? INHERITANCE_SIDE.A : INHERITANCE_SIDE.B, inheritIndex };
-}
-
-// ---------------------------------------------------------------------------
-// 非継承側 properties (re-used from U23's add入力フロー; FR-93 / FR-97)
-// ---------------------------------------------------------------------------
-
-/**
- * The基本属性 the非継承側 new feature gets, captured by U23's面情報追加入力フォーム
- * (FR-76 / FR-97). This unit does NOT build a form (教訓5.30 過少共有); it consumes
- * the U23 result. `parentId` is supplied by the assembler (上位領域を元末端から初期
- * 継承), not by this struct.
- */
-export interface NonInheritedProperties {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  readonly kindLabel?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -225,7 +209,7 @@ export interface AssembleSplitInput {
   readonly store: ReadonlyMap<VertexId, Vertex>;
   readonly result: SplitResult;
   readonly choice: InheritanceChoice;
-  readonly nonInherited: NonInheritedProperties;
+  readonly nonInherited: NewFeatureProperties;
   readonly ids: SplitIdPorts;
   /**
    * 元の頂点を使い回してよいかの判定（`createVertexReuseCheck`。後ろの錨に出てくる id は使い

@@ -22,7 +22,6 @@ export {
   parentCreateWithTerminal,
   CREATE_TERMINAL,
   PROPERTY_DECISION,
-  type MergedProperties,
   type PropertyDecision,
   propertyInherit,
   propertyNew,

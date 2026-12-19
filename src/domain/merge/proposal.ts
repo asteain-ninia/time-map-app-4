@@ -25,7 +25,7 @@
 // する (本 module は編集案を組むのみ)。共有状態は確定まで破壊更新しない (教訓 5.22):
 // 検証用の作業集合を組み、違反時は何も適用せず操作前状態相当の拒否を返す。
 
-import { createBasicAttributes, envelopeOfPeriods, type BasicAttributes, type ColorInfo } from '../attributes';
+import { createBasicAttributes, envelopeOfPeriods, type ColorInfo } from '../attributes';
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
 import {
   countLongEdgesInMultiPolygon,
@@ -42,6 +42,7 @@ import {
   withParentId,
   type Feature,
   type LeafFeature,
+  type NewFeatureProperties,
 } from '../feature';
 import { resyncChildLists } from '../hierarchy/child-lists';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
@@ -67,7 +68,6 @@ import { mergeParentVerdict } from './candidates';
 import {
   MERGE_LATER_ANCHORS,
   PROPERTY_DECISION,
-  type MergedProperties,
   type MergeLaterAnchors,
   type PropertyDecision,
 } from './decision';
@@ -316,20 +316,14 @@ function collectLeafVertexIds(forest: Forest, leafIds: readonly FeatureId[]): Re
 
 // --- プロパティ決定の実体化 (FR-52) -----------------------------------------
 
-interface ResolvedProps {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  readonly kindLabel?: string;
-}
-
 function resolvePropertyDecision(
   byId: ReadonlyMap<FeatureId, Feature>,
   decision: PropertyDecision,
 ):
-  | { readonly ok: true; readonly props: ResolvedProps }
+  | { readonly ok: true; readonly props: NewFeatureProperties }
   | { readonly ok: false; readonly rejection: MergeRejected } {
   if (decision.kind === PROPERTY_DECISION.New) {
-    return { ok: true, props: toResolvedProps(decision.properties) };
+    return { ok: true, props: decision.properties };
   }
   const source = byId.get(decision.sourceId);
   if (source === undefined) {
@@ -340,17 +334,8 @@ function resolvePropertyDecision(
       }),
     };
   }
-  const props: ResolvedProps =
-    source.kindLabel === undefined
-      ? { attributes: source.attributes, color: source.color }
-      : { attributes: source.attributes, color: source.color, kindLabel: source.kindLabel };
-  return { ok: true, props };
-}
-
-function toResolvedProps(p: MergedProperties): ResolvedProps {
-  return p.kindLabel === undefined
-    ? { attributes: p.attributes, color: p.color }
-    : { attributes: p.attributes, color: p.color, kindLabel: p.kindLabel };
+  // 引き継ぐ地物そのものが名前・年代・色・種別ラベルを持つ（読むのはこの 3 つの欄だけ）。
+  return { ok: true, props: source };
 }
 
 // --- 上位領域決定の実体化 (FR-52; U28 同型, 最小要件「新規 1 つ」) -----------
@@ -562,7 +547,7 @@ function assembleLeafOnly(
   forest: Forest,
   targetIds: readonly FeatureId[],
   resultFeatureId: FeatureId,
-  props: ResolvedProps,
+  props: NewFeatureProperties,
   realizedParent: RealizedParent,
   emptied: ReadonlySet<FeatureId>,
   ids: MergeIdPorts,
@@ -668,7 +653,7 @@ function assembleAggregateResult(
   targetIds: readonly FeatureId[],
   mergeKind: typeof MERGE_KIND.AggregateOnly | typeof MERGE_KIND.Mixed,
   resultFeatureId: FeatureId,
-  props: ResolvedProps,
+  props: NewFeatureProperties,
   realizedParent: RealizedParent,
   emptied: ReadonlySet<FeatureId>,
 ): MergeProposalResult {

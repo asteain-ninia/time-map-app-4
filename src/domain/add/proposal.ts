@@ -17,7 +17,6 @@
 // U13's `startProcess`. Vertex / feature ID minting is delegated to the injected
 // id services so the proposal stays pure and deterministic (NFR 5.8 / 教訓 5.20).
 
-import type { BasicAttributes, ColorInfo } from '../attributes';
 import {
   ADD_TOOL_KIND,
   type AddToolKind,
@@ -32,6 +31,7 @@ import {
   createPointFeature,
   newFeatureOptional,
   type Feature,
+  type NewFeatureProperties,
   type OptionalCommonFields,
 } from '../feature';
 import { storedCoordinate } from '../geo/seam';
@@ -86,20 +86,6 @@ export interface AddIdPorts {
   readonly nextFeatureId: () => FeatureId;
   /** Mint a fresh vertex id (not colliding with any existing vertex). */
   readonly nextVertexId: () => VertexId;
-}
-
-// --- Property-form input (FR-97) --------------------------------------------
-
-/**
- * The basic-property input captured by the property form (FR-97). The form's
- * save passes this in; it is combined with the shape + parent + current time to
- * build the proposal.
- */
-export interface AddProperties {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  /** Optional free display label (FR-40). */
-  readonly kindLabel?: string;
 }
 
 // --- Parent linkage (FR-77 / FR-39) -----------------------------------------
@@ -182,7 +168,7 @@ function shapeFromRing(ringVertexIds: readonly VertexId[], ringId: RingId): Shap
 
 export interface AssembleProposalInput {
   readonly draft: ShapeDraft;
-  readonly properties: AddProperties;
+  readonly properties: NewFeatureProperties;
   readonly parent: ParentSelection;
   /** The current timeline time — the anchor start (教訓 5.15 / 5.16). */
   readonly currentTime: TimePoint;
@@ -234,7 +220,7 @@ export function assembleAddProposal(input: AssembleProposalInput): AddProposal {
 function buildFeature(
   kind: AddToolKind,
   featureId: FeatureId,
-  properties: AddProperties,
+  properties: NewFeatureProperties,
   vertexIds: readonly VertexId[],
   optional: OptionalCommonFields,
   nextRingId: (() => RingId) | undefined,

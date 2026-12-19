@@ -19,7 +19,6 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 
-import type { BasicAttributes, ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import {
   PROCESS_STATUS,
@@ -27,7 +26,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { Feature, LeafFeature } from '../../domain/feature';
+import type { Feature, LeafFeature, NewFeatureProperties } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { GeoParams } from '../../domain/geo/geo-params';
 import type { FeatureId } from '../../domain/ids';
@@ -57,7 +56,6 @@ import {
   toSplitSnapshot,
   undoLastCutPoint,
   type KnifeState,
-  type NonInheritedProperties,
   type SplitIdPorts,
   type SplitSnapshot,
 } from '../../domain/knife/index';
@@ -176,7 +174,7 @@ export interface UseKnifeToolActions {
   /** CONFIRM the继承先 → 非継承側プロパティ入力 (教訓 5.7 完了トリガー). */
   confirmInheritor(): void;
   /** SAVE非継承側 props → assemble proposal → U13 (教訓 5.7 完了トリガー). */
-  save(props: { attributes: BasicAttributes; color: ColorInfo; kindLabel?: string }): void;
+  save(props: NewFeatureProperties): void;
   /**
    * The acquired target stopped being a valid split target (it went FR-113-hidden, or
    * the time moved to an instant where it is not effective). Return to 対象選択 with a
@@ -382,7 +380,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   // the WHOLE split in one snapshot (FR-94), and run U13. Branch on the discriminated
   // result (受け入れ基準 6).
   const save = useCallback(
-    (props: NonInheritedProperties) => {
+    (props: NewFeatureProperties) => {
       setState((s) => {
         if (s.phase !== KNIFE_PHASE.EnteringProperties) return s;
         const feature = resolveFeature(s.targetId);

@@ -20,7 +20,6 @@
 
 import { useCallback, useMemo, useState } from 'react';
 
-import type { BasicAttributes, ColorInfo } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import {
   PROCESS_STATUS,
@@ -28,7 +27,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { Feature, LeafFeature } from '../../domain/feature';
+import type { Feature, LeafFeature, NewFeatureProperties } from '../../domain/feature';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -40,7 +39,6 @@ import {
   toEditProposal as toDrillEditProposal,
   type DrillIdPorts,
   type DrillSnapshot,
-  type NewFeatureProperties,
 } from '../../domain/drill/index';
 
 import { DRILL_STRINGS, withReportHint } from './strings';
@@ -159,7 +157,7 @@ export interface UseDrillToolActions {
   /** CONFIRM the region → 新地物プロパティ入力 (教訓 5.7 完了トリガー). */
   confirmRegion(): void;
   /** SAVE新地物 props → drillRegion → toEditProposal → U13 (教訓 5.7 完了トリガー). */
-  save(props: { attributes: BasicAttributes; color: ColorInfo; kindLabel?: string }): void;
+  save(props: NewFeatureProperties): void;
   /**
    * **Esc の階段 1 段目**（設計書 §D.4 / §D.4.1）: くり抜く形の頂点列だけを **まとめて**
    * 捨て、**対象は掴んだまま**引き直しへ戻る。1 つずつ戻すのは `Ctrl+Z` と
@@ -343,7 +341,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   // and run U13. Branch on the discriminated result (受け入れ基準 6): a DrillRejected
   // surfaces the domain's own Japanese文言 (二重定義回避) and stays in the form.
   const save = useCallback(
-    (props: { attributes: BasicAttributes; color: ColorInfo; kindLabel?: string }) => {
+    (props: NewFeatureProperties) => {
       if (targetId === null) return;
       const feature = resolveFeature(targetId);
       const store = resolveStore();

@@ -19,7 +19,7 @@
 // from U25's形状編集 confirm path is fixed by the type below and by tests.
 
 import { type WorldCoordinate } from '../coordinate';
-import type { Feature, LeafFeature } from '../feature';
+import type { Feature, LeafFeature, NewFeatureProperties } from '../feature';
 import { FEATURE_KIND } from '../feature';
 import type { FeatureId } from '../ids';
 import type { TimePoint } from '../time/time-point';
@@ -36,7 +36,6 @@ import {
   assembleDrillProposal,
   type DrillEditProposal,
   type DrillIdPorts,
-  type NewFeatureProperties,
 } from './proposal';
 
 // ---------------------------------------------------------------------------

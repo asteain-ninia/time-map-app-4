@@ -859,7 +859,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       showParent: false,
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
-      // あった）。`AddProperties` は `knife.save` が受ける形と同じ 3 つ組である。
+      // あった）。`NewFeatureProperties` は `knife.save` が受ける形と同じ 3 つ組である。
       onSave: runKnifeSave,
       onCancel: knifeCancel,
       busyLabel: saveBusy ? KNIFE_STRINGS.committing : null,

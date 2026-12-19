@@ -600,7 +600,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       showParent: false,
       onChooseParent: NOOP_CHOOSE_PARENT,
       // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
-      // あった）。`AddProperties` は `drill.save` が受ける形と同じ 3 つ組である。
+      // あった）。`NewFeatureProperties` は `drill.save` が受ける形と同じ 3 つ組である。
       onSave: runDrillSave,
       onCancel: drillCancel,
       onDirtyChange: onPropertiesDirtyChange,

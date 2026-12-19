@@ -25,11 +25,11 @@
 // which is only produced for a leaf target by `drill-geometry`'s gate, AND the
 // `target` field is typed as {@link LeafFeature}.
 
-import type { BasicAttributes, ColorInfo } from '../attributes';
 import {
   createLeafFeature,
   newFeatureOptional,
   type LeafFeature,
+  type NewFeatureProperties,
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { wrapLonDeg } from '../geo/longitude';
@@ -50,22 +50,6 @@ import type { VertexRemap } from '../shared-vertex';
 import { type Vertex, type VertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
 import { type DrillGeometry } from './drill-geometry';
-
-// ---------------------------------------------------------------------------
-// 新地物の初期プロパティ (re-used from U23's add入力フロー; FR-97)
-// ---------------------------------------------------------------------------
-
-/**
- * The基本属性 the new drilled-out feature gets, captured by U23's面情報追加入力フォーム
- * (FR-76 / FR-97). This unit does NOT build a form (教訓5.30 過少共有); it consumes the
- * U23 result. `parentId` is supplied by the assembler (上位領域を元末端から初期継承,
- * FR-45), not by this struct.
- */
-export interface NewFeatureProperties {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  readonly kindLabel?: string;
-}
 
 // ---------------------------------------------------------------------------
 // ID ports (injected; pure & deterministic)

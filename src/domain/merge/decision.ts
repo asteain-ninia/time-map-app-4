@@ -8,7 +8,7 @@
 // プロパティの決定は結合固有の 2 択 (引き継ぎ / 新規入力) を、不正状態を表現不能にする
 // 判別共用体 (技術方針 2.1) として固定する。
 
-import type { BasicAttributes, ColorInfo } from '../attributes';
+import type { NewFeatureProperties } from '../feature';
 import type { FeatureId } from '../ids';
 
 // 上位領域決定は U28 の同型サブフローを再利用する (FR-52 / FR-46 と同型)。
@@ -33,30 +33,21 @@ export const PROPERTY_DECISION = {
 } as const;
 
 /**
- * 結合結果地物に与えるプロパティ値 (名称・存在期間・色・種別ラベル)。`new` 決定が
- * 直接運び、`inherit` 決定は対象から解決される。形状属性は含まない (末端は論理和、
- * 集約は下位の和として別途算出されるため)。
- */
-export interface MergedProperties {
-  readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
-  readonly kindLabel?: string;
-}
-
-/**
  * 「プロパティの決定」判別共用体 (不正状態を表現不能に, 技術方針 2.1)。
  *   - `inherit` : 引き継ぎ元の対象 ID を指定。実体化時にその対象のプロパティを複製。
  *   - `new`     : 新規プロパティ値を直接運ぶ。
+ * どちらも結合結果地物の名称・存在期間・色・種別ラベルを決める。形状属性は含まない (末端は論理和、
+ * 集約は下位の和として別途算出されるため)。
  */
 export type PropertyDecision =
   | { readonly kind: typeof PROPERTY_DECISION.Inherit; readonly sourceId: FeatureId }
-  | { readonly kind: typeof PROPERTY_DECISION.New; readonly properties: MergedProperties };
+  | { readonly kind: typeof PROPERTY_DECISION.New; readonly properties: NewFeatureProperties };
 
 export function propertyInherit(sourceId: FeatureId): PropertyDecision {
   return { kind: PROPERTY_DECISION.Inherit, sourceId };
 }
 
-export function propertyNew(properties: MergedProperties): PropertyDecision {
+export function propertyNew(properties: NewFeatureProperties): PropertyDecision {
   return { kind: PROPERTY_DECISION.New, properties };
 }
 
