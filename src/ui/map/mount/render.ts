@@ -58,7 +58,7 @@ export interface MountRenderOptions {
    */
   readonly basemapStaging: Pick<BasemapStaging, 'peek' | 'subscribe'>;
   /** HB5-3 錨起点の視点合わせ（ここで実体を入れる）。 */
-  readonly fitCameraToFeatureRef: MutableRefObject<((featureId: FeatureId) => void) | null>;
+  readonly fitCameraToFeatureRef: MutableRefObject<((featureId: FeatureId) => boolean) | null>;
   /** 全体表示（ここで実体を入れる）。 */
   readonly fitCameraToAllRef: MutableRefObject<(() => void) | null>;
   /** 拡大 / 縮小（ここで実体を入れる）。 */
@@ -339,17 +339,19 @@ export function createMountRender(options: MountRenderOptions): MountRender {
   // the fit against the renderer's OWN viewport + the effective FR-10 zoom clamp
   // (zoomMin/zoomMax, fit-world floor applied), and writes through `ports.writeCamera`
   // — the SAME path pan/wheel use, so it mirrors into the U16 store camera truth via
-  // onCameraChange (no二重真実源). A feature with no resolvable extent is a no-op.
-  fitCameraToFeatureRef.current = (featureId: FeatureId): void => {
+  // onCameraChange (no二重真実源). With no resolvable extent return false without moving the camera,
+  // so the selection notice does not promise an outline (B333).
+  fitCameraToFeatureRef.current = (featureId: FeatureId): boolean => {
     const s = store.getState();
     const bounds = featureBoundsAt(s.domain, s.currentTime, featureId);
-    if (bounds === null) return;
+    if (bounds === null) return false;
     const { viewport } = ports.readCamera();
     // paddingRatio defaults to DEFAULT_FIT_PADDING_RATIO (≈20% margin/side, HB5-3).
     const camera = cameraForBounds(bounds, viewport, {
       range: ports.effectiveZoomRange(),
     });
     ports.writeCamera(camera);
+    return true;
   };
 
   // 全体表示 — frame every feature that is DRAWN at the current time. Deliberately the
