@@ -27,7 +27,7 @@
 // The component holds NO domain truth and writes the store ONLY through the
 // host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { ColorInfo } from '../../domain/attributes';
@@ -540,7 +540,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 「ある」側に数える。
   const onUndoPointChange = props.onUndoPointChange;
   const drillHasUndoPoint = !(drill.flow === DRILL_FLOW.DrawingRegion && drill.region.length === 0);
-  useEffect(() => {
+  // 点の描画と大域の Ctrl+Z の許可を別の描画フレームにしない。点が見えた直後の打鍵も、同じ状態の道具が受ける（B391）。
+  useLayoutEffect(() => {
     if (onUndoPointChange === undefined) return;
     onUndoPointChange(drillHasUndoPoint);
     return () => onUndoPointChange(true);
