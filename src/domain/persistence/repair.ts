@@ -50,7 +50,7 @@ import { materializeDirectDomainOverTime } from '../promotion';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
-import type { FeatureId, VertexId } from '../ids';
+import { sameIdList, type FeatureId, type VertexId } from '../ids';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import { createVertex, getVertex, type Vertex } from '../vertex';
@@ -380,7 +380,7 @@ function reconcileChildIds(project: DomainProject, calendar: Calendar): DomainPr
     return features.map((f) => {
       if (f.kind !== FEATURE_KIND.Aggregate || owners.has(f.id)) return f;
       const derived = directChildIds(forest, f.id);
-      if (idArraysEqual(f.childIds, derived)) return f;
+      if (sameIdList(f.childIds, derived)) return f;
       return withAggregateChildIds(f, [...derived]);
     });
   });
@@ -395,15 +395,6 @@ function reconcileChildIds(project: DomainProject, calendar: Calendar): DomainPr
     ...perSnapshot,
     histories: syncAggregateChildIds(perSnapshot.histories, aggregateOwners, calendar),
   };
-}
-
-/** Order-sensitive id-array equality (avoids rebuilding an unchanged aggregate). */
-function idArraysEqual(a: readonly FeatureId[], b: readonly FeatureId[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 /**
