@@ -11,9 +11,8 @@
 //   - 測量の道具を持っても、測っても、地図の高さが変わらない（増分 5 で済んでいることの回帰）。
 //
 // 項目は文言ではなく `data-survey-line-id` で掴む（開発ガイド §5.64: 言い換えで検査が
-// 置き去りにならないように）。ただし「この線を消す」と「測っている間は地物を選べません」は
-// **完了の定義（実装計画 8C）と設計書 §C.4 が名指ししている言葉そのもの**なので、
-// 用語の回帰ロックとしてわざと直書きしている（§5.64 の例外）。言い換えるなら設計書と一緒に。
+// 置き去りにならないように）。「この線を消す」と左クリックの案内（B68）だけは
+// 設計書が定める言葉の回帰ロックとして直書きする（§5.64 の例外）。
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -27,6 +26,7 @@ import {
   openSurveyCoords,
 } from './helpers';
 import { greatCirclePath } from '../src/domain/survey/great-circle-path';
+import { SURVEY_STRINGS } from '../src/ui/survey/strings';
 
 interface FrameCounts {
   line: number;
@@ -102,10 +102,8 @@ test.describe('増分 8C — 測量の線を 1 本だけ消す（V15）', () => 
       await page.keyboard.press('u');
       await expect(page.getByTestId('survey-toggle')).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByTestId('survey-input-layer')).toBeVisible();
-      // N-54: 次の一手欄に「測っている間は地物を選べません」。
-      await expect(page.getByTestId('option-bar-next-step')).toContainText(
-        '測っている間は地物を選べません',
-      );
+      // N-54: 次の一手欄で測量に使う打鍵・押下を案内する。
+      await expect(page.getByTestId('option-bar-next-step')).toContainText(SURVEY_STRINGS.nextStepIdle);
       expect(await mapHeight(page)).toBe(heightBefore);
 
       const box = (await page.getByTestId('survey-input-layer').boundingBox())!;
@@ -312,13 +310,22 @@ test.describe('増分 8C の手直し — 線の上の右クリックの相手�
   test('線から数 px の別の地物を右クリックしても、メニューに地物の項目は出ず、選択中の地物は消えない', async () => {
     const { app, page } = await launchApp();
     try {
+      await page.setViewportSize({ width: 800, height: 600 });
       await waitForE2EHook(page);
       const f = await twoFaces(page);
       await enableSurvey(page);
+      const next = page.getByTestId('option-bar-next-step').locator('.option-bar__next-text');
+      await expect(next).toBeVisible();
+      const idle = '左クリックで 2 点を指定すると、距離が出ます。';
+      expect.soft(await next.textContent()).toBe(idle);
+      expect.soft(await next.getAttribute('title')).toBe(idle);
       // A の中を横切る線を 1 本測る。
       const y = f.cy + 20;
       await page.mouse.click(f.aX - 50, y);
+      await expect(next).toContainText('終点を指定');
+      expect(await activeFeature(page)).toBe(f.bId);
       await page.mouse.click(f.aX + 50, y);
+      expect(await activeFeature(page)).toBe(f.bId);
       await expect(page.getByTestId('survey-line-count')).toHaveText('1');
 
       // 線から 3px の A の上を右クリック（線の 8px の帯の中）。
@@ -456,7 +463,7 @@ test.describe('増分 8C の手直し — 消した線を戻す（反証 #2）',
 
       // 案内どおり Esc で下書きをやめる。覚えは残る（［戻す］も残る）。
       await page.keyboard.press('Escape');
-      await expect(page.getByTestId('option-bar-next-step')).toContainText('地図で 2 点を押すと');
+      await expect(page.getByTestId('option-bar-next-step')).toContainText(SURVEY_STRINGS.nextStepIdle);
       await expect(page.getByTestId('statusbar-result-action')).toHaveCount(1);
 
       // もう一度 Ctrl+Z → 線が戻る。地物は 2 件のまま。
@@ -586,7 +593,7 @@ test.describe('増分 8C の手直し — 細部（反証 #4、GPT #2・#4、設
       await page.mouse.dblclick(ib.x + ib.width / 2, ib.y + ib.height / 2);
       await expect(page.getByTestId('survey-line-count')).toHaveText('0');
       // 始点は置かれていない（次の一手は 2 点を押す前の文のまま）。`U` も効く。
-      await expect(page.getByTestId('option-bar-next-step')).toContainText('地図で 2 点を押すと');
+      await expect(page.getByTestId('option-bar-next-step')).toContainText(SURVEY_STRINGS.nextStepIdle);
       await page.keyboard.press('u');
       await expect(page.getByTestId('survey-toggle')).toHaveAttribute('aria-pressed', 'false');
     } finally {

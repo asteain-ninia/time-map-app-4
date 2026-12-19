@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { SURVEY_STRINGS } from '../src/ui/survey/strings';
+
 import { RING_BREAK_PHRASE_TEXT } from '../src/ui/strings';
 
 import {
@@ -736,7 +738,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
 
       await page.getByTestId('survey-toggle').click();
       await expect(page.getByTestId('survey-input-layer')).toBeVisible();
-      const idle = '測っている間は地物を選べません';
+      const idle = SURVEY_STRINGS.nextStepIdle;
       await expect(next).toContainText(idle);
       await expect(zoomAction).toHaveCount(0);
 
