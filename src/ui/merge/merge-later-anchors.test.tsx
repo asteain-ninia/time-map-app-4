@@ -524,6 +524,48 @@ describe('結合した年で終わらせる（既定）: 消える地物の後�
     }
   });
 
+  it('B264: 戻った国が新しく空になる区間の錨だけを切る', () => {
+    // 3500 年に戻る R は、3600 年に S が終わると X だけになる。3700 年に Z が加わる。
+    // 3200 年に R と X を結合して X が終わると、R の 3600〜3700 年だけが新しく空になる。
+    const sh = leafTile('S', 0, 0, 10, 10, 'R');
+    const x1 = leafTile('X1', 10, 0, 10, 10, 'X', [sh]);
+    const z = leafTile('Z', 30, 0, 10, 10, 'R');
+    const r = aggregate('R', ['S']);
+    const returningR = (child: string): Feature => renamed(aggregate('R', [child]), '後の国 R');
+    const x = aggregate('X', ['X1']);
+    const root = project([
+      hist('R', [
+        [0, 3300, [r], []],
+        [3500, 3600, [returningR('S')], []],
+        [3600, 3700, [returningR('X')], []],
+        [3700, null, [returningR('Z')], []],
+      ]),
+      hist('S', [[0, 3300, [sh.feature], sh.vertices], [3500, 3600, [sh.feature], sh.vertices]]),
+      hist('X', [[0, 3600, [x], []], [3600, 3700, [{ ...x, parentId: fid('R') }], []], [3700, null, [x], []]]),
+      hist('X1', [[0, null, [x1.feature], x1.vertices]]),
+      hist('Z', [[3700, null, [z.feature], z.vertices]]),
+    ]);
+    expect(inconsistenciesOf(root)).toEqual([]);
+    expect(childIdsAt(root, 'R', 3600)).toEqual(['X']);
+
+    const done = commitMerge(root, 3200, ['R', 'X'], MERGE_LATER_ANCHORS.EndAtMerge);
+    const next = done.state;
+    const rSeries = next.histories.find((h) => h.featureId === fid('R'))!.series;
+    // 実効の断面では空の錨が残っても R は見えない。保存する生記録の区間を直接見る。
+    expect(rSeries.entries.map((entry) => [entry.start.year, entry.end?.year ?? null])).toEqual([
+      [0, 3200],
+      [3500, 3600],
+      [3700, null],
+    ]);
+    expect(childIdsAt(next, 'R', 3500)).toEqual(['S']);
+    expect(childIdsAt(next, 'R', 3700)).toEqual(['Z']);
+    expect(inconsistenciesOf(next)).toEqual([]);
+
+    const undone = done.command.undo(next).state;
+    expect(undone).toEqual(root);
+    expect(done.command.redo(undone).state).toEqual(next);
+  });
+
   it('取り消すと結合の前の記録に戻り、やり直すと同じ結果になる', () => {
     const root = nWithLaterAnchors();
     const done = commitMerge(root, 3200, ['N', 'R']);
