@@ -310,7 +310,9 @@ describe('B255: 集約地物自身の歴史の錨を編集したら、その下�
     for (const id of ['P', 'Q']) {
       for (const to of [1200, 1700]) {
         const started = startInterval(root, buildChangeStartIntent(fid(id), anchorIdOf(root, id, 1500), Y(to)));
-        expect([id, to, started.ok ? started.result.status : started.reason.code]).toEqual([id, to, 'noChange']);
+        expect([id, to, started.ok ? started.result.status : started.reason.code]).toEqual([id, to, 'startLeavesRecordsUnchanged']);
+        const preview = previewAnchorIntervalForRoot(root, buildChangeStartIntent(fid(id), anchorIdOf(root, id, 1500), Y(to)));
+        expect(preview.ok ? 'ok' : preview.reason.code).toBe('startLeavesRecordsUnchanged');
       }
     }
   });
@@ -381,10 +383,10 @@ describe('B255 の残り: 消しても記録が変わらない歴史の錨の削
     const root = reparentAt(moved(), 1600, 'B', 'Q');
     const intent = buildChangeStartIntent(fid('P'), anchorIdOf(root, 'P', 1500), Y(1600));
     const started = startInterval(root, intent);
-    expect(started.ok ? started.result.status : started.reason.code).toBe('noChange');
+    expect(started.ok ? started.result.status : started.reason.code).toBe('startLeavesRecordsUnchanged');
     const preview = previewAnchorIntervalForRoot(root, intent);
-    expect(preview.ok ? 'ok' : preview.reason.code).toBe('noChange');
-    if (!started.ok) expect(intervalRejectionMessage(started.reason)).toBe(PROPERTY_TEXT.intervalNoChange);
+    expect(preview.ok ? 'ok' : preview.reason.code).toBe('startLeavesRecordsUnchanged');
+    if (!started.ok) expect(intervalRejectionMessage(started.reason)).toBe(PROPERTY_TEXT.intervalStartLeavesRecordsUnchanged);
   });
 
   it('1 つ前と違いのある歴史の錨（改名）は、今までどおり消せる', () => {
