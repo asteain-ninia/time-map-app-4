@@ -84,6 +84,9 @@ it.each([false, true])('B58: 修復で関係のない重なりを照合し直さ
   }
   const choices = new Map(rows.map(({ index, inconsistency }) => [index, isBackground(inconsistency.featureIds)
     ? REPAIR_OPTION.KeepOverlap : REPAIR_OPTION.DropOverlappingFeature]));
+  // 入力と期待する結果は地物の記録を共有するので、修復を呼ぶ前に両方の値を控える。
+  const expected = serialize({ ...project, histories: after });
+  const before = serialize(project);
   work.intersections = 0;
   work.enabled = true;
   const result = (() => {
@@ -93,9 +96,11 @@ it.each([false, true])('B58: 修復で関係のない重なりを照合し直さ
   expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
   if (result.outcome !== REPAIR_OUTCOME.Applied) return;
   // B だけを除いた別のプロジェクトを比べる。次の日の古い行で A が消えてはいけない。
-  expect(serialize(result.project)).toEqual(serialize({ ...project, histories: after }));
+  expect(serialize(result.project)).toEqual(expected);
+  expect(serialize(project)).toEqual(before);
   expect(result.kept).toEqual(rows.filter(({ inconsistency }) => isBackground(inconsistency.featureIds)).map((r) => r.inconsistency));
   expect(work.intersections).toBeGreaterThan(0);
-  // 最後の全体検査の背景各組と、現在も重なる除外対象だけ。日・組ごとの再検査で背景までは掛け直さない。
+  // 実測は、最初の診断を流用したあとの再検査 7 回 + 最後の全体検査の背景 20 組で 27 回。
+  // 最初の組にも 1 回を許す上限 28 回とし、日・組ごとの再検査で背景を掛け直す実装は通さない。
   expect(work.intersections).toBeLessThanOrEqual(BACKGROUND_PAIRS + REPAIR_GROUPS);
 });
