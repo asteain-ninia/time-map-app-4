@@ -1745,7 +1745,7 @@ export function applyMergeProposal(
   }
 
   // 4. 共有頂点継続 (FR-95 / U11 transferSharing): 末端のみ結合は union 境界を NEW な
-  // VertexId へ作り直す (buildShapeFromMultiPolygon)。結合対象でも結果地物でもない NEIGHBOUR
+  // VertexId へ作り直す (piece-vertices.ts の buildPieceShape)。結合対象でも結果地物でもない NEIGHBOUR
   // が旧境界頂点 id を共有していた場合、その引用を新 id へ張り替えねば旧頂点が孤立し
   // NEIGHBOUR のリングがぶら下がり参照を抱える (次の移動/解決でシームが裂ける)。split 経路
   // (applySplitProposal の本ステップ, applyVertexRemapToHistories) と同型に、結合の

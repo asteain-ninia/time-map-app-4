@@ -11,9 +11,9 @@
 // 修正で alignedRingContains は geometry の境界堅牢な ringStrictlyContains へ委譲する
 // (単一の真実源, knife/proposal.ts と promotion/direct-domain.ts と同一)。本テストはまさに
 // その「穴の先頭頂点が外環境界線上に乗る」ケースを実証する。boolean-op による頂点再並びに
-// 依存しないよう、整列済みリングから直接 Shape を組む段 (__test_buildShapeFromMultiPolygon)
-// を呼び出して決定的に検証する (sibling の direct-domain.test.ts が buildDirectDomainShape
-// を直接叩くのと同じ構成)。
+// 依存しないよう、整列済みリングから直接 Shape を組む段 (結合も分割・穴あけと同じ
+// piece-vertices.ts の buildPieceShape) を呼び出して決定的に検証する (sibling の
+// direct-domain.test.ts が buildDirectDomainShape を直接叩くのと同じ構成)。
 
 import { describe, expect, it } from 'vitest';
 
@@ -24,12 +24,11 @@ import {
   type GeoMultiPolygon,
 } from '../geometry/index';
 import { asFeatureId, asRingId, asVertexId, type RingId, type VertexId } from '../ids';
+import { buildPieceShape, createVertexPool } from '../piece-vertices';
 import { isAlternationValid, RING_KIND } from '../ring';
+import { EMPTY_VERTEX_SEED } from '../vertex-reuse';
 
-import {
-  __test_buildShapeFromMultiPolygon as buildShapeFromMultiPolygon,
-  type MergeIdPorts,
-} from './proposal';
+import type { MergeIdPorts } from './proposal';
 
 const c = createCoordinate;
 
@@ -60,7 +59,7 @@ describe('U30 結合 — reparentByContainment 境界頂点の穴 (bughunt2 回�
     // 巻き上げ済み。
     const mp: GeoMultiPolygon = [[outer, hole]];
 
-    const built = buildShapeFromMultiPolygon(mp, makeIdPorts());
+    const built = buildPieceShape(mp, makeIdPorts(), createVertexPool(), EMPTY_VERTEX_SEED);
     const rings = built.shape.rings;
 
     const territories = rings.filter((r) => r.kind === RING_KIND.Territory);
@@ -89,7 +88,7 @@ describe('U30 結合 — reparentByContainment 境界頂点の穴 (bughunt2 回�
     const pieceB = [c(50, 0), c(60, 0), c(60, 10), c(50, 10)];
     const mp: GeoMultiPolygon = [[pieceA], [pieceB]];
 
-    const built = buildShapeFromMultiPolygon(mp, makeIdPorts());
+    const built = buildPieceShape(mp, makeIdPorts(), createVertexPool(), EMPTY_VERTEX_SEED);
     const rings = built.shape.rings;
 
     expect(rings).toHaveLength(2);

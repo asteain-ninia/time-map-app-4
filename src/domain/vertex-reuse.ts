@@ -36,7 +36,7 @@ export interface VertexSeed {
   readonly originals: ReadonlyMap<string, readonly Vertex[]>;
 }
 
-/** 元の頂点の無い種（結合の組み立てを単体で試す場面）。 */
+/** 元の頂点の無い種（片の輪の組み立て `buildPieceShape` を単体で試す場面）。 */
 export const EMPTY_VERTEX_SEED: VertexSeed = { reuse: new Map(), originals: new Map() };
 
 /**
