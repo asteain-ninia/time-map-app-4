@@ -138,6 +138,51 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
     });
   }
 
+  test('B391: 穴あけの点を受け取った直後の Ctrl+Z は大域へ届かない', async () => {
+    const { app, page } = await launchApp();
+    try {
+      const { a } = await twoFaces(page);
+      const count = page.getByTestId('drill-vertex-count');
+      const canRedo = page.getByTestId('app-can-redo');
+      await page.getByTestId('tool-edit.drill').click();
+      await page.mouse.click(a.x, a.y);
+      await expect(page.getByTestId('app-focus-owner')).toHaveText('tool-drawing');
+      await expect(count).toHaveText('0');
+      // native のクリックを受けた点が DOM に載った瞬間、打鍵を同じ配線に届ける。
+      // 枠の文や大域の打鍵が切り替わるまで待つと、B391 の順番を検査できない。
+      await count.evaluate((el) => {
+        const observer = new MutationObserver(() => {
+          if (el.textContent !== '1') return;
+          observer.disconnect();
+          const target = document.activeElement ?? document.body;
+          target.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true,
+          }));
+          el.setAttribute('data-b391-accepted-point', 'true');
+        });
+        observer.observe(el, { childList: true, characterData: true, subtree: true });
+      });
+      await page.mouse.click(a.x - 20, a.y - 20);
+      await expect(count).toHaveAttribute('data-b391-accepted-point', 'true');
+      await expect.soft(canRedo).toHaveText('0');
+      await expect(count).toHaveText('0');
+      await expect(page.getByTestId('app-focus-owner')).toHaveText('tool-drawing');
+
+      // 点を戻し切れば、同じ対象を掴んだまま大域を取り消してやり直せる。
+      await page.keyboard.press('Control+z');
+      await expect(canRedo).toHaveText('1');
+      await expect(page.getByTestId('app-focus-owner')).toHaveText('tool-drawing');
+      await page.keyboard.press('Control+y');
+      await expect(canRedo).toHaveText('0');
+      await page.getByTestId('tool-edit.select').click();
+      await expect(page.getByTestId('app-focus-owner')).not.toHaveText('tool-drawing');
+      await page.keyboard.press('Control+z');
+      await expect(canRedo).toHaveText('1');
+    } finally {
+      await app.close();
+    }
+  });
+
   test('輪郭: 頂点が無いときの Ctrl+Z は掴んだ面を離す。大域へ届くのは離したあと（所有者の裁定）', async () => {
     const { app, page } = await launchApp();
     try {
