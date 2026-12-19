@@ -1510,7 +1510,8 @@ function cascadedFromFinal(
       result.push({
         featureId: id,
         at: start,
-        whole: visible.length === 0,
+        // 子が居ないまま歴史の錨が残る形は、画面に出なくても「記録ごと無くなる」ではない。
+        whole: visible.length === 0 && featurePresence(final, id, calendar).length === 0,
         returnsAt,
         returnsAsLeaf: returnsAt !== null && kindAt(final, id, returnsAt, calendar) === FEATURE_KIND.Leaf,
       });
