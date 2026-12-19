@@ -811,10 +811,7 @@ function uiSettingsEqual(a: UiSettings | undefined, b: UiSettings | undefined): 
   ) {
     return false;
   }
-  if (pa.customPalette.length !== pb.customPalette.length) return false;
-  for (let i = 0; i < pa.customPalette.length; i += 1) {
-    if (pa.customPalette[i] !== pb.customPalette[i]) return false;
-  }
+  if (!sameIdList(pa.customPalette, pb.customPalette)) return false;
   // アプリ全体設定（旧 `ui.app`）はプロジェクトの中身ではない（1-3。アプリ側の設定ファイルにある）。
   return true;
 }
