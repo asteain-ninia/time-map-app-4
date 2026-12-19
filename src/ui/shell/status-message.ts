@@ -19,7 +19,16 @@
 
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { SENTENCE_END } from './strings';
+import { DRAFT_DISCARD_STRINGS, SENTENCE_END } from './strings';
+
+/** 年を動かしたため下書きを捨てたことを、移動の知らせの後に続ける（B112）。 */
+export function stageDraftDiscardMoveTrailer(
+  status: StatusMessageStore,
+  time: TimePoint,
+  what: string,
+): void {
+  status.stageMoveTrailer(moveTrailerKey(time), DRAFT_DISCARD_STRINGS.trailer(what));
+}
 
 /**
  * 時刻の移動の知らせに続ける文の鍵（{@link StatusMessageStore.stageMoveTrailer}）。粒度の
