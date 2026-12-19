@@ -38,10 +38,10 @@ import {
 } from '../../domain/affiliation/index';
 import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
-import { featureDisplayName, type Feature } from '../../domain/feature';
+import { featureDisplayName, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { absentAggregates } from '../../domain/hierarchy/existence';
-import { buildForest, directChildIds } from '../../domain/hierarchy/forest';
+import { buildForest, directChildIds, walkToRoot } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 
 import {
@@ -345,6 +345,27 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       const children = directChildIds(forest, id).length;
       if (children > 0) lines.push(REPARENT_STRINGS.previewMovesWhole(nameOf(id) ?? '', children));
     }
+    // 直轄領を元の国の下から出す場合だけ、元の土地が減る（B254）。
+    // 同じ国の中で別の上位領域の下に置くと、印は外れてもその国には土地が残る。
+    if (decision !== null && refusalLine === null) {
+      const origins = movedIds.flatMap((id) => {
+        const feature = forest.byId.get(id);
+        if (feature === undefined || !isDirectDomainLeaf(feature)) return [];
+        const parent = effectiveParentId(feature, forest.byId);
+        return parent === undefined ? [] : [parent];
+      });
+      if (origins.length > 0) {
+        if (gainingId === undefined) {
+          lines.push(REPARENT_STRINGS.previewDirectDomainLandLoss);
+        } else {
+          const destinationForest = features === decisionFeatures ? forest : buildForest(decisionFeatures);
+          const destination = walkToRoot(destinationForest, gainingId);
+          if (!destination.cyclic && origins.some((parent) => !destination.chain.includes(parent))) {
+            lines.push(REPARENT_STRINGS.previewDirectDomainLandLoss);
+          }
+        }
+      }
+    }
     // 一緒に選んだ地物の下に居る地物は、上の地物ごとに 1 行で言う。
     const along = new Map<FeatureId, FeatureId[]>();
     for (const d of plan.dropped) {
@@ -407,6 +428,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     features,
     newName,
     existingParentId,
+    decision,
+    decisionFeatures,
     nameOf,
     yearLabel,
     autoRemoved,

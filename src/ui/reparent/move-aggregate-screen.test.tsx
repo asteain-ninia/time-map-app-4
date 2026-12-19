@@ -170,6 +170,7 @@ describe('国を選んで所属を変えると、予告も確定も「国を残�
     expect(h.preview).toContain(REPARENT_STRINGS.previewInto(1, U));
     expect(h.preview).toContain(REPARENT_STRINGS.previewMovesWhole(A, 3));
     expect(h.preview).not.toContain('自動で消えます');
+    expect(h.preview).not.toContain(REPARENT_STRINGS.previewDirectDomainLandLoss);
     const s = h.confirm();
     expect(['A', 'P', 'Q', 'D'].map((id) => parentAt(s, id, 1500))).toEqual(['U', 'A', 'A', 'A']);
     expect(parentAt(s, 'A', 1499)).toBeNull();
@@ -228,5 +229,62 @@ describe('国を選んで所属を変えると、予告も確定も「国を残�
       `2000年から「${U}」は「${A}」の下に入るので、「${A}」を「${U}」の下へは移せません。別の上位領域を選んでください。`,
     );
     expect(h.confirmButton).toBeDisabled();
+  });
+});
+
+describe('B254: 直轄領を別の国へ移すときの予告', () => {
+  const landLoss = REPARENT_STRINGS.previewDirectDomainLandLoss;
+
+  it('直轄領を連合 U へ移すと、国 A の土地が減ると先に言う', () => {
+    expect(issues(ROOT)).toBe(0);
+    const h = open(ROOT, 1500, ['D'], REPARENT_CHOICE.Existing, 'U');
+    expect(h.confirmButton).toBeEnabled();
+    const next = h.confirm();
+    // 予告した年にだけ、元の国の土地から直轄領が外れる。
+    expect(parentAt(next, 'D', 1499)).toBe('A');
+    expect(parentAt(next, 'D', 1500)).toBe('U');
+    expect(isDirectDomainLeaf(featuresAt(next, Y(1500)).find((f) => f.id === fid('D'))!)).toBe(false);
+    expect(featureShapesAt(next, Y(1499), fid('A'))).toHaveLength(3);
+    expect(featureShapesAt(next, Y(1500), fid('A'))).toHaveLength(2);
+    expect(issues(next)).toBe(0);
+    expect(h.preview).toContain(landLoss);
+  });
+
+  it('最上位に移しても、元の国の土地が減ると先に言う', () => {
+    const h = open(ROOT, 1500, ['D'], REPARENT_CHOICE.None, null);
+    expect(h.preview).toContain(landLoss);
+    const next = h.confirm();
+    expect(parentAt(next, 'D', 1500)).toBeNull();
+    expect(featureShapesAt(next, Y(1500), fid('A'))).toHaveLength(2);
+    expect(issues(next)).toBe(0);
+  });
+
+  it('置き場所を A の中に変えると、予告が消える', () => {
+    open(ROOT, 1500, ['D'], REPARENT_CHOICE.Existing, 'U');
+    expect(screen.getByTestId('reparent-preview')).toHaveTextContent(landLoss);
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-expand-A'));
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-P'));
+    expect(screen.getByTestId('reparent-preview')).not.toHaveTextContent(landLoss);
+  });
+
+  it('同じ国の下位領域へ移すときは、国の土地が減るとは言わない', () => {
+    const h = open(ROOT, 1500, ['D'], REPARENT_CHOICE.Existing, 'P');
+    expect(h.confirmButton).toBeEnabled();
+    const next = h.confirm();
+    expect(parentAt(next, 'D', 1500)).toBe('P');
+    expect(featureShapesAt(next, Y(1500), fid('A'))).toHaveLength(3);
+    expect(issues(next)).toBe(0);
+    expect(h.preview).not.toContain(landLoss);
+  });
+
+  it('普通の州を移す場合に直轄領の警告は出さない', () => {
+    const province = open(ROOT, 1500, ['P'], REPARENT_CHOICE.Existing, 'U');
+    expect(province.preview).not.toContain(landLoss);
+  });
+
+  it('すでに選んだ国の下にある場合は確定できず、土地が減るとは言わない', () => {
+    const h = open(ROOT, 1500, ['D'], REPARENT_CHOICE.Existing, 'A');
+    expect(h.confirmButton).toBeDisabled();
+    expect(h.preview).not.toContain(landLoss);
   });
 });
