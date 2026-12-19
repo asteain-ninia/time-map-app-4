@@ -63,6 +63,19 @@ describe('color-math: selection color (FR-101 brighter & more vivid)', () => {
     expect(sh.s).toBeGreaterThanOrEqual(fh.s);
   });
 
+  it('keeps an achromatic fill achromatic (no invented hue)', () => {
+    for (const fill of ['#808080', '#000000', '#333333']) {
+      const selected = deriveSelectedColor(fill);
+      const sr = parseHex(selected);
+      expect(sr).not.toBeNull();
+      if (sr === null) continue;
+      expect(sr.r).toBe(sr.g);
+      expect(sr.g).toBe(sr.b);
+      const fr = parseHex(fill);
+      if (fr !== null) expect(sr.r).toBeGreaterThan(fr.r);
+    }
+  });
+
   it('is deterministic (same fill -> same selected color)', () => {
     expect(deriveSelectedColor('#59a14f')).toBe(deriveSelectedColor('#59a14f'));
   });
