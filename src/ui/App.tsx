@@ -4582,8 +4582,8 @@ export function App(): JSX.Element {
             return null;
           };
           const nameAt = (id: FeatureId, at: TimePoint): string =>
-            featureByIdAt(root, toYearPoint(at), id)?.attributes.name ??
-            featureByIdAt(live, toYearPoint(at), id)?.attributes.name ??
+            featureByIdAt(root, at, id)?.attributes.name ??
+            featureByIdAt(live, at, id)?.attributes.name ??
             nameAnywhere(live, id) ??
             nameAnywhere(root, id) ??
             '';
