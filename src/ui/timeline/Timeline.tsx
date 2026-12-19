@@ -22,6 +22,7 @@ import {
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
+import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { compare, normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -94,6 +95,7 @@ export interface TimelineProps<S> {
    */
   readonly onMenuOpenChange?: (open: boolean) => void;
   /** 右クリック「この錨を消す」: 素性欄の錨表と同じ影響の板を合成ルートが出す。 */
+  readonly onRequestCreateAnchor?: (featureId: FeatureId, at: TimePoint, move: (afterMove: () => void) => void) => void;
   readonly onRequestAnchorDelete?: (entry: AnchorEntry) => void;
   /** 右クリック「この錨の開始年を変える」: 素性欄の存続期間の欄を開いて焦点を置く。 */
   readonly onRequestAnchorStartEdit?: (entry: AnchorEntry) => void;
@@ -120,6 +122,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     modalOpen = false,
     stopPlaybackRef,
     onMenuOpenChange,
+    onRequestCreateAnchor,
     onRequestAnchorDelete,
     onRequestAnchorStartEdit,
     onRequestEndAtAnchor,
@@ -722,19 +725,17 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           if (request.kind === 'empty') jumpTo(request.time);
           return;
         case RAIL_MENU_ITEM.CreateAnchorHere:
-          if (request.kind !== 'empty') return;
-          // **年が本当に動いたときだけ**作る ―― 移動の続きなので、下書きの「捨てますか」で
-          // ［続ける］なら作らず、［捨てる］なら年と一緒に作る（教訓 5.71 / B112）。作る側の
-          // 可否と断りの文は Ctrl+K と同じコマンド 1 本が持つ。
-          jumpTo(request.time, () => {
-            // 作った（または断られた）文を、移動の知らせの後ろへ続ける（バグ狩り 2-4: 移動の
-            // 文で上書きされ、押しても何も起きなかったように見えていた）。
-            const before = statusMessages?.get() ?? null;
-            registry?.dispatch(COMMAND_ID.EditCreateAnchorHere);
-            const after = statusMessages?.get() ?? null;
-            if (after !== null && after !== before) {
-              statusMessages?.stageMoveTrailer(moveTrailerKey(request.time), after.text);
-            }
+          if (request.kind !== 'empty' || lane.featureId === null) return;
+          // 許可を得るまではクリックした年へ移動しない。
+          onRequestCreateAnchor?.(lane.featureId, request.time, (commit) => {
+            jumpTo(request.time, () => {
+              const before = statusMessages?.get() ?? null;
+              commit();
+              const after = statusMessages?.get() ?? null;
+              if (after !== null && after !== before) {
+                statusMessages?.stageMoveTrailer(moveTrailerKey(request.time), after.text);
+              }
+            });
           });
           return;
         case RAIL_MENU_ITEM.MakeLeftEdge:
@@ -751,9 +752,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       onRequestAnchorStartEdit,
       onRequestAnchorDelete,
       onRequestEndAtAnchor,
-      store,
-      t.calendar,
-      registry,
+      onRequestCreateAnchor,
+      lane.featureId,
       rail,
       statusMessages,
     ],
