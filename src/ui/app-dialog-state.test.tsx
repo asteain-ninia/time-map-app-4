@@ -1777,6 +1777,45 @@ describe('B35: 文書の入れ替えと分断線', () => {
 });
 
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
+  it.each(['keep-drawing', 'keep-name', 'end'] as const)('終了ボタンでは道具の確認が先: %s', async (answer) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'g');
+    await app.click('tool-edit.ring');
+    for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+      await app.tap('ring-edit-input-layer', lon, lat);
+    }
+    await draftName(app);
+    const { domain: before, currentTime: at } = app.store.getState();
+    expect(app.text('ring-edit-vertex-count')).toBe('3');
+
+    await app.click('end-here');
+    expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.store.getState().domain).toBe(before);
+    if (answer === 'keep-drawing') {
+      await app.click('ring-edit-draft-discard-no');
+      expect(app.text('ring-edit-vertex-count')).toBe('3');
+    } else {
+      await app.click('ring-edit-draft-discard-yes');
+      expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      expect(app.store.getState().domain).toBe(before);
+      await app.click(answer === 'keep-name' ? 'draft-discard-keep' : 'draft-discard-drop');
+    }
+
+    const live = app.store.getState();
+    expect(live.currentTime).toEqual(at);
+    expect(live.activeFeature).toBe(fid('g'));
+    if (answer === 'end') {
+      expect(featureByIdAt(live.domain, at, fid('g'))).toBeUndefined();
+      await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+      expect(app.store.getState().domain).toEqual(before);
+    } else {
+      expect(live.domain).toBe(before);
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    }
+  });
+
   const confirmations = (app: AppBench): string[] =>
     ['draft-discard-confirm', 'ring-edit-draft-discard-confirm', 'context-menu'].filter(app.has);
 

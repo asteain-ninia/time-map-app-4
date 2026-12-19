@@ -3032,23 +3032,41 @@ export function App(): JSX.Element {
    */
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
-      if (store.getState().refuseEditDuringLoad()) return;
-      // 押した時点を閉じ込める。板で聞いているあいだに年を動かしても、押した年で終わらせる。
-      const at = atOverride ?? store.getState().currentTime;
-      runEndHereGuarded(
-        {
-          // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
-          askBeforeChange: (id, proceed) =>
-            propertyDraftStatus.askBeforeChange(propertyDraftStatus.get() ?? id, proceed),
-          existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
-          run: (id, t) => endFeatureHereCore(id, t),
-          refuse: (t) =>
-            statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
-        },
-        featureId,
-        at,
-        () => endFeatureHereCore(featureId, atOverride),
-      );
+      const before = store.getState();
+      if (before.refuseEditDuringLoad()) return;
+      // 押した時点を閉じ込める。右の欄の板で聞いているあいだに年を動かしても、押した年で終わらせる。
+      const at = atOverride ?? before.currentTime;
+      const askProperty = (): void => {
+        runEndHereGuarded(
+          {
+            // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
+            askBeforeChange: (id, proceed) =>
+              propertyDraftStatus.askBeforeChange(propertyDraftStatus.get() ?? id, proceed),
+            existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
+            run: (id, t) => endFeatureHereCore(id, t),
+            refuse: (t) =>
+              statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
+          },
+          featureId,
+          at,
+          () => endFeatureHereCore(featureId, atOverride),
+        );
+      };
+      const owner = propertyDraftStatus.get();
+      if (owner === null) {
+        askProperty();
+        return;
+      }
+      // B385: 両方に打ちかけがあるなら道具から聞く。「続ける」なら右の欄には触れない。
+      before.runAfterDraftSettled(() => {
+        const live = store.getState();
+        if (live.refuseEditDuringLoad() || live.domain !== before.domain ||
+            live.projectLoadNonce !== before.projectLoadNonce || live.currentTime !== before.currentTime ||
+            live.selection !== before.selection || live.mode !== before.mode ||
+            live.undoRedoNonce !== before.undoRedoNonce || live.activeTool !== before.activeTool ||
+            propertyDraftStatus.get() !== owner) return;
+        askProperty();
+      }, true, 'action');
     },
     [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore],
   );
