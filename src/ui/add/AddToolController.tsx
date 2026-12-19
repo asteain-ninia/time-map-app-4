@@ -1469,6 +1469,3 @@ function nextStepFor(
       return ADD_STRINGS.nextStepPoint;
   }
 }
-
-// Re-export for callers that bind the input layer at the shell level.
-export { useAddTool };
