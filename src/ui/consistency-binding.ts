@@ -2980,7 +2980,14 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     applyResolutionsFor: (proposal) => {
       const apply = createAccumulatingApply(
         access,
-        portsFor(proposal),
+        {
+          ...portsFor(proposal),
+          // B322: 削りや共有頂点の追従で壊れた輪を、最終結果だけ見て確定前に止める。
+          checkBeforeCommit: (finalState) =>
+            ringShapeViolationsIntroduced(access.getRoot(), finalState).map((violation) => ({
+              ...violation, operation: EDIT_OPERATION.ResolveInterval,
+            })),
+        },
         proposal,
         spatialCache,
         detector,

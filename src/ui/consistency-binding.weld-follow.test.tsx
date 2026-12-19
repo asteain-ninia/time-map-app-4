@@ -57,7 +57,7 @@ import { buildChangeStartIntent, buildSetEndIntent } from './property/index';
 import { preSave } from './fixtures-vanish-shape';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
-import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
+import { RING_BREAK, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -1087,7 +1087,7 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
    * 存続期間の道: Q は 2500 年に描いて 3000 年に qm を `to` へ動かし、A は 0 年に描いて 2400 年で終わらせておく。
    * A の終わりを外すと 2500 年から Q と重なるので、Q を優先する。
    */
-  const extendThroughQ = (to: readonly [number, number], shape: Piece = A, alsoMoves: readonly Vertex[] = []) => {
+  const tryExtendThroughQ = (to: readonly [number, number], shape: Piece = A, alsoMoves: readonly Vertex[] = []) => {
     const entry = (owner: string, year: number, piece: Piece, end?: number) =>
       createAnchorEntry(
         createAnchor(asAnchorId(`a-${owner}-${String(year)}`), { features: [piece.feature], vertices: createVertexStore(piece.vertices) }),
@@ -1112,12 +1112,14 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     const begun = binding.start(buildSetEndIntent(asFeatureId('A'), asAnchorId('a-A-0'), null));
     if (!begun.ok) throw new Error('組み立てが断った');
     if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${begun.result.status}`);
-    const after = committed(
-      binding.applyResolutionsFor(begun.proposal)(
-        begun.result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('Q'), adjustFeatureId: asFeatureId('A') })),
-      ),
-    ).state;
-    return { before, after };
+    const result = binding.applyResolutionsFor(begun.proposal)(
+      begun.result.conflicts.map((c) => ({ conflictId: c.id, priorityFeatureId: asFeatureId('Q'), adjustFeatureId: asFeatureId('A') })),
+    );
+    return { before, result };
+  };
+  const extendThroughQ = (to: readonly [number, number], shape: Piece = A) => {
+    const { before, result } = tryExtendThroughQ(to, shape);
+    return { before, after: committed(result).state };
   };
 
   it('先に 3000 年に qm を A の角の外まで同じ辺の上で滑らせてから、2000 年に A を足して削る: 確定し、A は qm を引かず、3000 年も折り返さない（B310）', () => {
@@ -1155,13 +1157,14 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     }
   });
 
-  it('戻さずに削り直しても別の理由で輪が壊れるときも、戻した頂点は共有しない（折り返しを記録に入れない。お手紙 2026-12-10 の指摘 4）', () => {
-    // A の南の辺を Q の角 q0 (20,0) に揃え、3000 年に q0 を (20,19) へ動かす（A の輪は q0 に付いて行って自分と交わる。
-    // qm とは関係の無い壊れ）。qm も同じ年に (20,19.5) へ滑る。qm を共有すると、A の東の辺はさらに (20,19)→(20,19.5)→(20,18)
-    // と折り返す。存続期間の編集の確定には輪の形の関門が無い（B322）ので、壊れた形のどちらかが確定する。
+  it('B322: 戻さずに削り直しても別の理由で輪が壊れるなら、存続期間を確定しない', () => {
+    // A の南の辺が Q の動く角 q0 を引く。一直線上の qm を戻さなくても A は自分と交わる。
     const Abottom = face('A', [['a0', 0, 0], ['a1', 25, 0], ['a2', 25, 18], ['a3', 0, 18]]);
-    const { after } = extendThroughQ([20, 19.5], Abottom, [v('q0', 20, 19)]);
-    for (const year of [2500, 3000]) expect(ids(after, 'A', year)).not.toContain('qm');
-    expect(ids(after, 'A', 3000)).toContain('q0');
+    const { result } = tryExtendThroughQ([20, 19.5], Abottom, [v('q0', 20, 19)]);
+    expect(result.status).toBe(PROCESS_STATUS.Rejected);
+    if (result.status !== PROCESS_STATUS.Rejected) return;
+    expect(result.detail).toEqual([expect.objectContaining({
+      breaks: RING_BREAK.SelfCross, featureId: asFeatureId('A'), at: timePointYear(3000),
+    })]);
   });
 });

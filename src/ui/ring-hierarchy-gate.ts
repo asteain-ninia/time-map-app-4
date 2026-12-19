@@ -87,6 +87,7 @@ export const EDIT_OPERATION = {
   DeleteVertex: 'delete-vertex',
   /** 追加・分けるで新しい形を作る確定（吸着した頂点が後の年に吸着先と一緒に動いて壊れる形を断る）。 */
   Create: 'create',
+  ResolveInterval: 'resolve-interval',
 } as const;
 export type EditOperation = (typeof EDIT_OPERATION)[keyof typeof EDIT_OPERATION];
 
@@ -536,6 +537,9 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   }
   if (first.operation === EDIT_OPERATION.Create) {
     return RING_HIERARCHY_GATE_STRINGS.refusedCreate(phrase, where);
+  }
+  if (first.operation === EDIT_OPERATION.ResolveInterval) {
+    return RING_HIERARCHY_GATE_STRINGS.refusedInterval(phrase, where);
   }
   return RING_HIERARCHY_GATE_STRINGS.refusedMove(phrase, where);
 }
