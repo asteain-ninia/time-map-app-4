@@ -2,20 +2,19 @@
 import { orient2d } from 'robust-predicates';
 
 import type { WorldCoordinate } from '../coordinate';
-import { isOnQuantizeGrid } from '../geometry/quantize';
-import { gridInteriorParameter, toCell } from './grid-edge';
+import { isOnQuantizeGrid, toCell } from '../geometry/quantize';
+import { gridInteriorParameter } from './grid-edge';
+import { hasLongEdge } from './long-edge';
 import { unwrapRing } from './seam';
-
-const HALF_WORLD = toCell(180);
 
 /** U05 で置いた連続経度を U06 の格子上で比べる。半周以上の線分はこの証明の対象にしない。 */
 export function continuousGridSubdivision(
   start: WorldCoordinate, end: WorldCoordinate, middle: readonly WorldCoordinate[],
 ): boolean {
+  if (hasLongEdge([start, end], false)) return false;
   const cell = (p: WorldCoordinate) => ({ lon: toCell(p.lon), lat: toCell(p.lat) });
   const a = cell(start);
   const b = cell(end);
-  if (Math.abs(a.lon - b.lon) >= HALF_WORLD) return false;
   let last = 0n;
   return middle.every((p) => {
     const parameter = gridInteriorParameter(a, b, cell(p));

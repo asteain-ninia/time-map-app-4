@@ -43,14 +43,13 @@ import {
   quantizeRing,
   ringSelfIntersects,
   union,
-  pointInPolygon,
+  locatePointInMultiPolygon,
   POINT_LOCATION,
   QUANTIZE_SCALE,
   quantizeCoordinate,
   segmentsIntersect,
   SEGMENT_RELATION,
   type GeoMultiPolygon,
-  type GeoPolygon,
   type GeoRing,
 } from '../geometry/index';
 import { multiPolygonAreaKm2 } from '../geo/geodesy';
@@ -543,14 +542,6 @@ const CHORD_DEGENERATE_EPS = 1 / QUANTIZE_SCALE;
 // 南北 110/199・東西 99/199 本). Splitting the ring by the chord itself cuts nothing else.
 // ---------------------------------------------------------------------------
 
-/** Whether `point` is strictly inside the multi-polygon (inside ANY polygon; 穴透過 via U06 even-odd). */
-function multiPolygonContains(mp: GeoMultiPolygon, point: WorldCoordinate): boolean {
-  for (const poly of mp) {
-    if (pointInPolygon(point, poly) === POINT_LOCATION.Inside) return true;
-  }
-  return false;
-}
-
 /** Scalar projection parameter of `p` onto segment a→b (0 at a, 1 at b). Pure. */
 function paramAlong(a: WorldCoordinate, b: WorldCoordinate, p: WorldCoordinate): number {
   const dx = b.lon - a.lon;
@@ -630,20 +621,18 @@ function splitIntoChords(
   //    chord's sample point sat on the boundary (chord-outside-pieces). Two chords that
   //    share that node are fine (chordsSelfIntersect allows a shared end), and the result
   //    is the same as a line drawn a hair away from the tip.
+  // 区間の中点が面の内側（どれかの多角形の内側。穴は U06 の偶奇で抜ける）にあるか。
+  const insideAt = (k: number): boolean =>
+    locatePointInMultiPolygon(midpoint(aug[k]!.point, aug[k + 1]!.point), mp) === POINT_LOCATION.Inside;
   const chords: WorldCoordinate[][] = [];
   let i = 0;
   while (i + 1 < aug.length) {
-    const inside = multiPolygonContains(mp, midpoint(aug[i]!.point, aug[i + 1]!.point));
-    if (!inside) {
+    if (!insideAt(i)) {
       i += 1;
       continue;
     }
     let j = i + 1;
-    while (
-      !aug[j]!.crossing &&
-      j + 1 < aug.length &&
-      multiPolygonContains(mp, midpoint(aug[j]!.point, aug[j + 1]!.point))
-    ) {
+    while (!aug[j]!.crossing && j + 1 < aug.length && insideAt(j)) {
       j += 1;
     }
     if (aug[i]!.crossing && aug[j]!.crossing) {
@@ -882,7 +871,7 @@ export function collectOpenPieces(
   const pieces: GeoMultiPolygon[] = [mp];
   for (const chord of chords) {
     const sample = chordInteriorSample(chord);
-    const idx = pieces.findIndex((piece) => multiPolygonContains(piece, sample));
+    const idx = pieces.findIndex((piece) => locatePointInMultiPolygon(sample, piece) === POINT_LOCATION.Inside);
     if (idx < 0) return { ok: false, reason: SPLIT_REJECT.ChordOutsidePieces };
     const piece = pieces[idx]!;
     const outer = piece.length === 1 && piece[0]!.length === 1 ? piece[0]![0] : undefined;
@@ -984,26 +973,15 @@ function linePiercesFace(line: readonly WorldCoordinate[], mp: GeoMultiPolygon):
   const first = line[0];
   const last = line[line.length - 1];
   if (first === undefined || last === undefined) return false;
-  // (1) Both endpoints strictly OUTSIDE the face — a true outside→outside cut.
-  if (!pointStrictlyOutsideFace(first, mp) || !pointStrictlyOutsideFace(last, mp)) {
+  // (1) Both endpoints strictly OUTSIDE the face — a true outside→outside cut (FR-90 外から外へ): outside every
+  //     piece's filled region AND not lying on any ring boundary. 教訓5.1: every piece is considered.
+  // 1 点の判定: 線の端の点が面の外にあるかを見る（輪の包含ではない）。
+  if (locatePointInMultiPolygon(first, mp) !== POINT_LOCATION.Outside || locatePointInMultiPolygon(last, mp) !== POINT_LOCATION.Outside) {
     return false;
   }
   // (2) ≥2 distinct boundary transits (Proper OR through-vertex): the line spans
   //     the boundary, entering and leaving the interior.
   return countBoundaryTransits(line, mp) >= 2;
-}
-
-/**
- * Point strictly OUTSIDE the multi-polygon's filled area: outside every piece's
- * filled region AND not lying on any ring boundary. Used to assert a cut endpoint
- * begins/ends clear of the面 (FR-90 外から外へ). 教訓5.1: every piece is considered.
- */
-function pointStrictlyOutsideFace(p: WorldCoordinate, mp: GeoMultiPolygon): boolean {
-  for (const poly of mp as readonly GeoPolygon[]) {
-    // Inside a filled piece OR on its boundary → not strictly outside the face.
-    if (pointInPolygon(p, poly) !== POINT_LOCATION.Outside) return false;
-  }
-  return true;
 }
 
 /**
@@ -1032,7 +1010,7 @@ function countBoundaryTransits(line: readonly WorldCoordinate[], mp: GeoMultiPol
           if (hit.relation === SEGMENT_RELATION.Proper) {
             proper += 1;
           } else if (hit.relation === SEGMENT_RELATION.Endpoint && hit.point !== undefined) {
-            contacts.add(`${hit.point.lon},${hit.point.lat}`);
+            contacts.add(continuousCoordKey(hit.point));
           }
         }
       }
@@ -1290,8 +1268,8 @@ function sideOf(mp: GeoMultiPolygon): SplitSide {
   return { area: mp };
 }
 
-/** Every polygon piece's outer ring (index 0) must have ≥3 vertices (FR-44). */
-function everyOuterRingHasMinVertices(mp: GeoMultiPolygon): boolean {
+/** Every polygon piece's outer ring (index 0) must have ≥3 vertices (FR-44 / FR-45). */
+export function everyOuterRingHasMinVertices(mp: GeoMultiPolygon): boolean {
   for (const poly of mp) {
     const outer = poly[0];
     if (outer === undefined || outer.length < MIN_POLYGON_VERTICES) return false;
@@ -1334,21 +1312,26 @@ export interface SplitResult {
 }
 
 /**
- * 片の頂点のうち、**元の外周・穴の上にあるもの**の座標の鍵（格子へ丸めた座標を `keyOf` に通した値）。
+ * 座標の鍵。経度を畳まず、目盛りへも揃えない。面の基準の経度へ寄せた連続の座標どうしを比べる所で使う
+ * （±180 へ畳む `samePointKey`・`vertexCoordKey` を使うと、一周する面の両端が同じ鍵になる）。
+ */
+function continuousCoordKey(p: WorldCoordinate): string {
+  return `${p.lon},${p.lat}`;
+}
+
+/**
+ * 片の頂点のうち、**元の外周・穴の上にあるもの**の座標の鍵（格子へ丸めた座標を {@link continuousCoordKey} に通した値）。
  *
  * 片の辺を、引いている片の輪の数で分ける。片どうしは重ならないので、元の外周・穴の上の辺は 1 枚の片だけが
  * 引き、切り口の線の上の辺は両側の 2 枚が同じ 2 点で引く。引く輪が 1 つだけの辺の両端を集める。切り口の
  * 線の上にあって面の内側にある頂点（分断線の点）は、どの辺も 2 枚が引くので入らない。両側の片で切り口の
  * 線の頂点の並びが食い違う辺は 1 枚ずつに数えるので、その端は入る（切り口を落とす側へは倒さない）。純関数。
  */
-function pieceBoundaryVertexKeys(
-  pieces: readonly GeoMultiPolygon[],
-  keyOf: (p: WorldCoordinate) => string,
-): Set<string> {
+function pieceBoundaryVertexKeys(pieces: readonly GeoMultiPolygon[]): Set<string> {
   const ringKeys: string[][] = [];
   for (const piece of pieces) {
     for (const poly of piece) {
-      for (const ring of poly) ringKeys.push(ring.map((raw) => keyOf(quantizeCoordinate(raw))));
+      for (const ring of poly) ringKeys.push(ring.map((raw) => continuousCoordKey(quantizeCoordinate(raw))));
     }
   }
   const edgeKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -1426,7 +1409,6 @@ export function computeEdgeCuts(
     readonly start: WorldCoordinate;
     readonly end: WorldCoordinate;
   }
-  const keyOf = (p: WorldCoordinate): string => `${p.lon},${p.lat}`;
   const edges: Edge[] = [];
   const original = new Set<string>();
   for (const ring of target.shape.rings) {
@@ -1442,22 +1424,22 @@ export function computeEdgeCuts(
       const endA = createCoordinate(anchorLon(endV.coordinate.lon, startA.lon), endV.coordinate.lat);
       const start = quantizeCoordinate(startA);
       const end = quantizeCoordinate(endA);
-      original.add(keyOf(start));
-      original.add(keyOf(end));
+      original.add(continuousCoordKey(start));
+      original.add(continuousCoordKey(end));
       edges.push({ ringId: ring.id, index: j, startId, endId, start, end });
     }
   }
 
   const cuts: EdgeCutPoint[] = [];
   const seen = new Set<string>();
-  const onBoundary = pieceBoundaryVertexKeys(pieces, keyOf);
+  const onBoundary = pieceBoundaryVertexKeys(pieces);
   const tol2 = RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
   for (const piece of pieces) {
     for (const poly of piece) {
       for (const ring of poly) {
         for (const raw of ring) {
           const p = quantizeCoordinate(raw);
-          const key = keyOf(p);
+          const key = continuousCoordKey(p);
           if (original.has(key) || seen.has(key) || !onBoundary.has(key)) continue;
           let best: Edge | undefined;
           let bestD2 = Number.POSITIVE_INFINITY;
@@ -1561,12 +1543,11 @@ function restoreDroppedBoundaryVertices(
   targetAnchored: GeoMultiPolygon,
   pieces: readonly SplitSide[],
 ): SplitSide[] {
-  const keyOf = (p: WorldCoordinate): string => `${String(p.lon)},${String(p.lat)}`;
   const present = new Set<string>();
   for (const side of pieces) {
     for (const poly of side.area) {
       for (const ring of poly) {
-        for (const c of ring) present.add(keyOf(quantizeCoordinate(c)));
+        for (const c of ring) present.add(continuousCoordKey(quantizeCoordinate(c)));
       }
     }
   }
@@ -1575,7 +1556,7 @@ function restoreDroppedBoundaryVertices(
     for (const ring of poly) {
       for (const c of ring) {
         const q = quantizeCoordinate(c);
-        const key = keyOf(q);
+        const key = continuousCoordKey(q);
         if (present.has(key)) continue;
         present.add(key); // 同じ座標を 2 度数えない。
         missing.push(q);

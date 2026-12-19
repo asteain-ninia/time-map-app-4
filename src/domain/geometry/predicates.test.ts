@@ -5,6 +5,7 @@ import { rect } from './arbitraries';
 import {
   POINT_LOCATION,
   SEGMENT_RELATION,
+  locatePointInMultiPolygon,
   pointInPolygon,
   ringHasZeroLengthEdge,
   ringSelfCrossingCount,
@@ -13,7 +14,7 @@ import {
   ringStrictlyContains,
   segmentsIntersect,
 } from './predicates';
-import type { GeoPolygon } from './types';
+import type { GeoMultiPolygon, GeoPolygon } from './types';
 
 const c = createCoordinate;
 
@@ -45,6 +46,39 @@ describe('pointInPolygon (acceptance criterion 3, holes + boundary)', () => {
 
   it('point on a vertex is boundary', () => {
     expect(pointInPolygon(c(0, 0), polygon)).toBe(POINT_LOCATION.Boundary);
+  });
+});
+
+describe('locatePointInMultiPolygon（多角形の集まりに対する点の分類）', () => {
+  // 穴のある四角と、その右に辺で接する四角（x = 20 の辺を共有）と、離れた四角。
+  const holed: GeoPolygon = [rect(0, 0, 20, 20), rect(8, 8, 4, 4)];
+  const touching: GeoPolygon = [rect(20, 0, 10, 20)];
+  const apart: GeoPolygon = [rect(50, 0, 10, 10)];
+  const mp: GeoMultiPolygon = [holed, touching, apart];
+
+  it('どれか 1 つの多角形の内側なら内側（先頭の多角形でなくてもよい）', () => {
+    expect(locatePointInMultiPolygon(c(2, 2), mp)).toBe(POINT_LOCATION.Inside);
+    expect(locatePointInMultiPolygon(c(25, 5), mp)).toBe(POINT_LOCATION.Inside);
+    expect(locatePointInMultiPolygon(c(55, 5), mp)).toBe(POINT_LOCATION.Inside);
+  });
+
+  it('内側が無く、どれかの縁の上なら縁（2 つの多角形が共有する辺・穴の縁も）', () => {
+    expect(locatePointInMultiPolygon(c(0, 5), mp)).toBe(POINT_LOCATION.Boundary);
+    expect(locatePointInMultiPolygon(c(20, 5), mp)).toBe(POINT_LOCATION.Boundary);
+    expect(locatePointInMultiPolygon(c(8, 10), mp)).toBe(POINT_LOCATION.Boundary);
+    expect(locatePointInMultiPolygon(c(60, 10), mp)).toBe(POINT_LOCATION.Boundary);
+  });
+
+  it('ある多角形の縁の上でも、別の多角形の内側なら内側（並びによらない）', () => {
+    const cover: GeoPolygon = [rect(15, -5, 10, 30)];
+    expect(locatePointInMultiPolygon(c(20, 5), [holed, cover])).toBe(POINT_LOCATION.Inside);
+    expect(locatePointInMultiPolygon(c(20, 5), [cover, holed])).toBe(POINT_LOCATION.Inside);
+  });
+
+  it('どの多角形の内側でも縁の上でもなければ外（穴の中・空の集まりも）', () => {
+    expect(locatePointInMultiPolygon(c(40, 5), mp)).toBe(POINT_LOCATION.Outside);
+    expect(locatePointInMultiPolygon(c(10, 10), mp)).toBe(POINT_LOCATION.Outside);
+    expect(locatePointInMultiPolygon(c(1, 1), [])).toBe(POINT_LOCATION.Outside);
   });
 });
 

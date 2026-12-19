@@ -11,11 +11,11 @@
 // `ShapeDraft` need not re-check the minimums (不正状態を表現不能, 技術方針 2.1).
 
 import type { WorldCoordinate } from '../coordinate';
-import { gridInteriorParameter, toCell } from '../geo/grid-edge';
+import { gridInteriorParameter } from '../geo/grid-edge';
 import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
 import { ringIsCollinear } from '../geometry/invariants';
 import { ringSelfIntersects } from '../geometry/predicates';
-import { isOnQuantizeGrid } from '../geometry/quantize';
+import { isOnQuantizeGrid, toCell } from '../geometry/quantize';
 import type { GeoRing } from '../geometry/types';
 
 import {

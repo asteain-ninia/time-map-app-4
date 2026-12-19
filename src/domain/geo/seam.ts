@@ -544,7 +544,7 @@ function placeEnclavesInsideHoles(pieces: WorldCoordinate[][][], ref: number): W
   return out;
 }
 
-function shiftPiece(piece: WorldCoordinate[][], delta: number): WorldCoordinate[][] {
+function shiftPiece(piece: readonly (readonly WorldCoordinate[])[], delta: number): WorldCoordinate[][] {
   return piece.map((ring) => ring.map((c) => createCoordinate(c.lon + delta, c.lat)));
 }
 
@@ -605,7 +605,7 @@ export function replicateAcrossSeam(
     for (const rep of worldWrapReplicas(outer)) {
       const delta = rep.turns * LONGITUDE_PERIOD;
       if (west + delta > maxLon || east + delta < minLon) continue;
-      out.push(poly.map((ring) => ring.map((c) => createCoordinate(c.lon + delta, c.lat))));
+      out.push(shiftPiece(poly, delta));
     }
   }
   return out;

@@ -19,9 +19,10 @@
 // 純粋（I/O・時計・乱数なし）。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { QUANTIZE_SCALE, quantizeScalar } from '../geometry/quantize';
+import { insertBoundaryVertices } from '../geometry/insert-boundary-vertices';
+import { QUANTIZE_SCALE, quantizeScalar, toCell } from '../geometry/quantize';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
-import { gridInteriorParameter, toCell, type CellPoint } from './grid-edge';
+import { gridInteriorParameter, type CellPoint } from './grid-edge';
 
 /**
  * 1 辺で許される経度差の上限（度）。技術方針 §6.8:「読み込み側は隣り合う頂点の経度差が
@@ -185,17 +186,14 @@ export function restoreDroppedPoints(
   };
 
   const restoreOnRing = (ring: GeoRing): GeoRing => {
-    const out: WorldCoordinate[] = [];
-    let changed = false;
     // この輪が持っている点。1 つの輪が同じ点を 2 度引かない（FR-32）。辺に当たったときだけ作る。
     let own: Set<string> | undefined;
     const ringHas = (p: CellPoint): boolean => {
       own ??= new Set(ring.map((c) => keyOf(toCell(c.lon), toCell(c.lat))));
       return own.has(keyOf(p.lon, p.lat));
     };
-    ring.forEach((a, i) => {
-      out.push(a);
-      const b = ring[(i + 1) % ring.length]!;
+    // 辺ごとに、その辺の上に乗る候補を集める。辺に沿った順に並べて挿すのは `insertBoundaryVertices`。
+    return insertBoundaryVertices(ring, (a, b) => {
       const ax = toCell(a.lon);
       const ay = toCell(a.lat);
       const bx = toCell(b.lon);
@@ -204,7 +202,7 @@ export function restoreDroppedPoints(
       const hiX = Math.max(ax, bx);
       const loY = Math.min(ay, by);
       const hiY = Math.max(ay, by);
-      const hits: { point: CellPoint; parameter: bigint }[] = [];
+      const hits: { coordinate: WorldCoordinate; parameter: number }[] = [];
       const start = { lon: ax, lat: ay };
       const end = { lon: bx, lat: by };
       for (let j = firstAtOrAbove(loX); j < points.length; j += 1) {
@@ -214,16 +212,14 @@ export function restoreDroppedPoints(
         const parameter = gridInteriorParameter(start, end, p);
         if (parameter === undefined || ringHas(p)) continue;
         own!.add(keyOf(p.lon, p.lat));
-        hits.push({ point: p, parameter });
+        // 始点からの格子の距離は最大でも約 5.4e9 で、数にしても誤差が無い（並びは bigint で比べたときと同じ）。
+        hits.push({
+          coordinate: createCoordinate(p.lon / QUANTIZE_SCALE, p.lat / QUANTIZE_SCALE),
+          parameter: Number(parameter),
+        });
       }
-      if (hits.length === 0) return;
-      hits.sort((p, q) => p.parameter < q.parameter ? -1 : p.parameter > q.parameter ? 1 : 0);
-      for (const { point } of hits) {
-        out.push(createCoordinate(point.lon / QUANTIZE_SCALE, point.lat / QUANTIZE_SCALE));
-      }
-      changed = true;
+      return hits;
     });
-    return changed ? out : ring;
   };
 
   return mp.map((polygon) => polygon.map(restoreOnRing));
