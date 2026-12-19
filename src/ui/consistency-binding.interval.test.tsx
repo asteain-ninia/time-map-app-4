@@ -765,3 +765,46 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
     expect(loaded.histories.some((h) => h.featureId === asFeatureId('D'))).toBe(false);
   });
 });
+
+describe('B396: 空の錨へ終わりを付けても州の記録は変わらない', () => {
+  const region = aggregate('P', ['T']);
+  const child = leaf('T', ids4('t'), 'P');
+  const rootOf = () => reopened(project([
+    history('P', [
+      { year: 1000, features: [region], vertices: [] },
+      { year: 1500, features: [], vertices: [] },
+      { year: 2500, features: [region], vertices: [] },
+    ]),
+    history('T', [{ year: 1000, features: [child], vertices: bodies('t', box(0, 10, 0, 10)) }]),
+  ]));
+
+  it('空の錨を短くし、保存して開き直してから終わりを外しても、州を分けず元の形に戻る', () => {
+    const root = rootOf();
+    expect(loadIssues(root)).toEqual([]);
+    const originalChild = root.histories[1];
+    const { result } = started(root, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1500), timePointYear(2000)));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    expect(result.state.histories[0]?.series.entries[1]?.end).toEqual(timePointYear(2000));
+    expect(result.state.histories[1]).toBe(originalChild);
+    const undone = result.command.undo(result.state).state;
+    expect(projectsEqual(undone, root)).toBe(true);
+    expect(projectsEqual(result.command.execute(undone).state, result.state)).toBe(true);
+    expect(checkBeforeSave(result.state, calendar)).toEqual([]);
+    const loaded = reopened(result.state);
+    expect(loadIssues(loaded)).toEqual([]);
+    const cleared = started(loaded, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1500), null));
+    if (cleared.result.status !== PROCESS_STATUS.Committed) throw new Error(cleared.result.status);
+    expect(projectsEqual(cleared.result.state, root)).toBe(true);
+  });
+
+  it('持ち主が載る錨を短くすれば、その区間で州を最上位にする', () => {
+    const root = rootOf();
+    const { result } = started(root, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), timePointYear(1300)));
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const own = result.state.histories.find((h) => h.featureId === asFeatureId('T'))!;
+    const at = resolveAt(own.series, timePointYear(1400), calendar);
+    expect(at.kind).toBe('present');
+    if (at.kind === 'present') expect(at.entry.anchor.snapshot.features[0]?.parentId).toBeUndefined();
+    expect(projectsEqual(result.command.undo(result.state).state, root)).toBe(true);
+  });
+});

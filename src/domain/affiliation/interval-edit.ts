@@ -1120,7 +1120,6 @@ function coreEdit(
       ? base.filter((_, i) => i !== index)
       : base.map((h, i) => (i === index ? { featureId, series: run.series } : h));
 
-  const children = directChildrenWithin(base, featureId, lost, calendar);
   // **印のある分け残しは最上位へ昇格させず、一緒に居なくする**（B39 の手直し 2 回目 / 検証 2-3。
   // 司令塔の決定）。分け残しは元の面の土地の残りとして導かれた面で、本物の子ではない。
   // 集約地物を「この年に終わった」にしたのに分け残しだけが最上位の面として残ると、終わらせた
@@ -1135,11 +1134,14 @@ function coreEdit(
   const loadedBefore = featurePresence(histories, featureId, calendar);
   const loadedAfter = featurePresence(base, featureId, calendar);
   const unloaded = subtractIntervals(loadedBefore, loadedAfter, calendar);
+  // B396: 空の錨を短くして失ったのは錨の覆う期間だけ。以前から親がいない年の所属は残す（B191）。
+  const childLoss = intersectIntervals(lost, unloaded, calendar);
+  const children = directChildrenWithin(base, featureId, childLoss, calendar);
   const cut = cutDirectDomainsOf(base, featureId, mergeIntervals([...lost, ...unloaded], calendar), calendar);
   base = cut.histories;
   const promoted = children.filter((id) => !cut.directDomains.includes(id));
   // 分け残しの、印の無いまま F を指している記録が居なくなる区間に残っていれば、それも外す（切った記録はもう無い）。
-  base = clearParentWithin(base, children, featureId, lost, calendar);
+  base = clearParentWithin(base, children, featureId, childLoss, calendar);
   const parents = new Set<FeatureId>();
 
   // **終わりを外す・後ろへ延ばした期間では、終わらせたときに最上位にした下位領域を元の所属へ戻す**
