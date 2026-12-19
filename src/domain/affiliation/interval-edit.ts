@@ -680,13 +680,22 @@ export function intersectIntervals(
   return subtractIntervals(a, subtractIntervals(a, b, calendar), calendar);
 }
 
+/** 集約地物として実際に下位領域を持つ区間。 */
+function childPresenceIntervals(
+  index: ExistenceIndex,
+  aggId: FeatureId,
+  records = aggregateRecordIntervals(index, aggId),
+): readonly TimeInterval[] {
+  return intersectIntervals(records, existenceIntervals(index, aggId), index.calendar);
+}
+
 /** 集約地物として記録がある区間を、実際に下位領域が存在する区間と空の区間に分ける。 */
 function childPresenceSplit(
   index: ExistenceIndex,
   aggId: FeatureId,
 ): { readonly records: readonly TimeInterval[]; readonly empty: readonly TimeInterval[]; readonly withChildren: readonly TimeInterval[] } {
   const records = aggregateRecordIntervals(index, aggId);
-  const withChildren = intersectIntervals(records, existenceIntervals(index, aggId), index.calendar);
+  const withChildren = childPresenceIntervals(index, aggId, records);
   return { records, empty: subtractIntervals(records, withChildren, index.calendar), withChildren };
 }
 
@@ -1521,9 +1530,7 @@ function cascadedFromFinal(
   let endedIndex: ExistenceIndex | undefined;
   let finalIndex: ExistenceIndex | undefined;
   return [...ids].flatMap((id) => {
-    const wasAggregate = intersectIntervals(
-      aggregateRecordIntervals(beforeIndex, id), existenceIntervals(beforeIndex, id), calendar,
-    );
+    const wasAggregate = childPresenceIntervals(beforeIndex, id);
     if (wasAggregate.length === 0) return [];
     endedIndex ??= existenceIndexOf(ended, calendar);
     const lost = subtractIntervals(wasAggregate, existenceIntervals(endedIndex, id), calendar);
