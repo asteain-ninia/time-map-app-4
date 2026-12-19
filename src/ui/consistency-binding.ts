@@ -82,6 +82,7 @@ import { deleteFeatureFromHistories } from '../domain/deletion/index';
 import {
   editFeatureInterval,
   endRunAt,
+  endHereSurvivalRefusal,
   type CascadedEnd,
   type RestoredChild,
 } from '../domain/affiliation/interval-edit';
@@ -99,7 +100,7 @@ import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import { validate as validateTimePoint } from '../domain/time/validate';
-import { featuresAt, verticesAt } from './live-lookup';
+import { featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { buildForest } from '../domain/hierarchy/forest';
 import {
@@ -2394,6 +2395,15 @@ function editIntervalState(
     }
   | { readonly ok: false; readonly reason: IntervalRejectReason } {
   if (intervalIntentChangesNothing(root, intent)) return { ok: false, reason: { code: 'noChange' } };
+  if (intent.op === ANCHOR_INTERVAL_OP.EndHere) {
+    const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
+    if (series !== undefined) {
+      const refusal = endHereSurvivalRefusal(
+        series, intent.featureId, intent.at, calendar, () => liveExistenceIndex(root, calendar), intent.anchorId,
+      );
+      if (refusal === 'endHereNoSurvivingPeriod') return { ok: false, reason: { code: refusal } };
+    }
+  }
   const edited = editFeatureInterval(
     root.histories,
     intent.featureId,

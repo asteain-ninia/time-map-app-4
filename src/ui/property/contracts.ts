@@ -181,7 +181,7 @@ export type AnchorIntervalEditIntent =
  */
 export type IntervalRejectReason =
   | RejectReason
-  | { readonly code: 'noChange' }
+  | { readonly code: 'noChange' | 'endHereNoSurvivingPeriod' }
   /**
    * 歴史の錨を消しても、記録が消す前と同じになる（B255 の残り）。下位領域の一覧だけが 1 つ前と違う集約地物の
    * 歴史の錨は、消しても、その年からの一覧を実際の所属に揃えるので同じ年に同じ記録がまたできる。何も変わらない手を

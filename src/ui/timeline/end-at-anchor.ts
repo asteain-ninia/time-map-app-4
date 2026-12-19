@@ -11,14 +11,15 @@
 // `endHereTargetOf`（存在する区間の読み取り）で、終わらせると何も残らないかは、確定と同じ `planEnding` の空打ちで
 // 読む。初日だけは右欄・地図と同じ軽い判定で先に断る（判定の写しを作らない＝教訓 5.44）。
 
-import { planEnding } from '../../domain/affiliation/interval-edit';
+import { endHereSurvivalRefusal, planEnding } from '../../domain/affiliation/interval-edit';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 
-import { endHereAtRunStart, endHereTargetOf } from '../property/interval-edit';
+import { liveExistenceIndex } from '../live-lookup';
+import { endHereTargetOf } from '../property/interval-edit';
 
 /** その錨で終わらせる時点（錨の開始。月日があれば月日まで）。 */
 export function endAtAnchorTime(entry: AnchorEntry): TimePoint {
@@ -31,7 +32,7 @@ export function endAtAnchorTime(entry: AnchorEntry): TimePoint {
  *   確定（`commitEndHere` の `endHereTargetOf`）が断る。
  * - `nothing-left` … その時点に現れたばかりで、終わらせると何も残らない（既存の「終わったことにする」が断る形）。
  */
-export type EndAtAnchorRefusal = 'absent' | 'nothing-left';
+export type EndAtAnchorRefusal = 'absent' | 'nothing-left' | 'no-surviving-period';
 
 export function endAtAnchorRefusal(
   root: DomainProject,
@@ -40,8 +41,15 @@ export function endAtAnchorRefusal(
   calendar: Calendar,
 ): EndAtAnchorRefusal | null {
   const at = endAtAnchorTime(entry);
-  if (endHereTargetOf(root, featureId, at, calendar).kind === 'refused') return 'absent';
+  const target = endHereTargetOf(root, featureId, at, calendar);
+  if (target.kind === 'refused') return 'absent';
   const ownSeries = root.histories.find((h) => h.featureId === featureId)?.series;
-  if (endHereAtRunStart(ownSeries, at, calendar)) return 'nothing-left';
+  if (ownSeries !== undefined) {
+    const refusal = endHereSurvivalRefusal(
+      ownSeries, featureId, at, calendar, () => liveExistenceIndex(root, calendar),
+    );
+    if (refusal === 'endNotAfterStart') return 'nothing-left';
+    if (refusal === 'endHereNoSurvivingPeriod') return 'no-surviving-period';
+  }
   return planEnding(root.histories, featureId, at, calendar) === null ? 'nothing-left' : null;
 }

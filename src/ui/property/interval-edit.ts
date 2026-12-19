@@ -9,8 +9,8 @@
 // Japanese message so the panel surfaces the domain's OWN testable reason (no silent
 // no-op, no second hand-rolled validation source — 単一の真実源, 教訓 5.26 / 5.29).
 
-import { endRunInterval } from '../../domain/affiliation/interval-edit';
-import { resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../../domain/context-menu/item-messages';
+import { resolveAt, type AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -107,17 +107,6 @@ export function endHereTargetOf(
   };
 }
 
-/** Only the continuous run's starting boundary is gated here; command guards still decide the rest. */
-export function endHereAtRunStart(
-  series: AnchorSeries | null | undefined, at: TimePoint, calendar: Calendar,
-): boolean {
-  if (series == null) return false;
-  const resolved = resolveAt(series, at, calendar);
-  if (resolved.kind !== 'present') return false;
-  const cut = endRunInterval(series, resolved.entry.anchor.id, at, calendar);
-  return !cut.ok && cut.reason.code === 'endNotAfterStart';
-}
-
 /** Assemble a deleteAnchor存続期間 intent (remove this anchor). */
 export function buildDeleteAnchorIntent(
   featureId: FeatureId,
@@ -140,6 +129,7 @@ export function buildDeleteAnchorIntent(
 export function intervalRejectionMessage(reason: IntervalRejectReason): string {
   // 値が変わっていないのは失敗ではないので、「変更できません」を付けずに素性欄の保存の帯と同じ文で言う
   // （バグ狩り 2026-11-08-5 の 1-2）。
+  if (reason.code === 'endHereNoSurvivingPeriod') return CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod;
   if (reason.code === 'noChange') return PROPERTY_TEXT.intervalNoChange;
   // 消しても記録が変わらない歴史の錨（B255 の残り）。理由がそのまま文なので「変更できません」を付けない。
   if (reason.code === 'deleteChangesNothing') return PROPERTY_TEXT.intervalDeleteChangesNothing;

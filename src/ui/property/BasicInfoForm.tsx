@@ -22,7 +22,6 @@
 import { useId, useMemo, type Ref } from 'react';
 
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
-import { CONTEXT_MENU_ITEM_MESSAGES } from '../../domain/context-menu/item-messages';
 import type { Feature } from '../../domain/feature';
 
 import type { PaletteThemeId } from '../../domain/coloring';
@@ -115,7 +114,7 @@ export interface BasicInfoFormProps {
    * 存続期間の行の隣・目立つ位置に置く。渡さない呼び出し側ではボタンを出さない。
    */
   readonly onEndHere?: () => void;
-  readonly endHereDisabled?: boolean;
+  readonly endHereDisabledReason?: string | undefined;
   /** 入口 A のボタンの文言（「1500年に終わったことにする」）。 */
   readonly endHereLabel?: string;
   /**
@@ -387,17 +386,17 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           <button
             type="button"
             data-testid="end-here"
-            disabled={!editable || props.endHereDisabled === true}
-            aria-describedby={props.endHereDisabled === true ? endHereReasonId : undefined}
+            disabled={!editable || props.endHereDisabledReason !== undefined}
+            aria-describedby={props.endHereDisabledReason !== undefined ? endHereReasonId : undefined}
             title={PROPERTY_STRINGS.endHereHint}
             onClick={props.onEndHere}
           >
             {props.endHereLabel}
           </button>
           {/* 無効なボタンにフォーカスしなくても、押せない理由を読める。 */}
-          {props.endHereDisabled === true && (
+          {props.endHereDisabledReason !== undefined && (
             <p id={endHereReasonId} className="basic-info__end-here-state">
-              {CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtRunStart}
+              {props.endHereDisabledReason}
             </p>
           )}
           {/* **終わっている状態を読める形にする**（司令塔の決定 (12)）。押したあと

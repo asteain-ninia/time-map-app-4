@@ -48,7 +48,8 @@
 //
 // The panel holds NO map-draw state in React (技術方針 2.3); it reads the store.
 
-import { endHereAtRunStart } from './interval-edit';
+import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../../domain/context-menu/item-messages';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
@@ -950,13 +951,18 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     // 年の解決結果（`existence`）から決める。終わった後の年の表示は下の `ended` の欄。
     // 終了年が無いまま、下位領域が存在しなくなって先の年に存在しなくなるときは、その理由を言う（`upcomingEndText`）。
     const endStateText = upcomingEndText(existence);
+    const refusal = ownSeries === null ? null : endHereSurvivalRefusal(
+      ownSeries, id, currentTime, calendar, () => anchorLookup.existenceIndex(),
+    );
     return {
       onEndHere: () => onEndHere(id),
-      endHereDisabled: endHereAtRunStart(ownSeries, currentTime, calendar),
+      endHereDisabledReason: refusal === 'endHereNoSurvivingPeriod'
+        ? CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod
+        : refusal === 'endNotAfterStart' ? CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereAtRunStart : undefined,
       endHereLabel: PROPERTY_STRINGS.endHereLabel(formatTimePoint(currentTime)),
       ...(endStateText === null ? {} : { endStateText }),
     };
-  }, [targetFeatureId, onEndHere, currentTime, existence, ownSeries, calendar]);
+  }, [targetFeatureId, onEndHere, currentTime, existence, ownSeries, calendar, anchorLookup]);
 
   /** 影響の一覧を押した瞬間に解く（全錨の走査なので、開いている間は再計算しない）。 */
   const resolveDeleteImpactPort = props.resolveDeleteImpact;

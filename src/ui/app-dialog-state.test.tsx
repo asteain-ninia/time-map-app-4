@@ -14,6 +14,7 @@ import { asVertexId } from '../domain/ids';
 import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
+import { createAnchorIntervalCommandForRoot, previewAnchorIntervalForRoot } from './consistency-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS } from './file-ops/strings';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -22,6 +23,7 @@ import { KNIFE_TOOL_TEXT } from './knife/strings';
 import { RING_EDIT_STRINGS } from './ring-edit/strings';
 import { featureByIdAt, featuresAt, leafShapeAt } from './live-lookup';
 import { anchorStartsAt } from './property/save-result';
+import { buildEndHereIntent } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { COMMAND_ID } from './shell/commands';
@@ -632,6 +634,140 @@ describe('道具が描きかけを持っているときの、地図の右クリ�
     const here = featuresAt(domain, currentTime).map((f) => f.id);
     expect(here).toContain(fid('b'));
     expect(here).not.toContain(fid('c'));
+  });
+});
+
+describe('B374: 終了で実効の存続期間をすべて消さない', () => {
+  it.each([
+    ['timeline', 'empty-prefix'], ['timeline', 'earlier'], ['timeline', 'later'],
+    ['panel', 'empty-prefix'], ['panel', 'earlier'], ['panel', 'later'],
+    ['map', 'empty-prefix'], ['map', 'earlier'], ['map', 'later'],
+    ['command', 'empty-prefix'],
+    ['timeline', 'ownerless-prefix'], ['panel', 'ownerless-prefix'], ['map', 'ownerless-prefix'],
+    ['command', 'ownerless-prefix'],
+  ] as const)('%s: %s',async (route, mode)=>{
+
+    const t=leafTile('t',0,0,8,8,'p');
+    const s=leafTile('s',20,0,8,8,'p');
+    const w=leafTile('w',60,0,8,8);
+    const fixture={...buildEmptyProject(),histories:[
+      history('p',[
+        {year:1000,features:mode==='ownerless-prefix'?[]:[aggregate('p',mode==='earlier'?['s']:[])],vertices:[]},
+        {year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[aggregate('p',['t'])],vertices:[]},
+        ...(mode==='later'?[{year:1300,features:[aggregate('p',['s'])],vertices:[]}]:[]),
+      ]),
+      history('t',[{year:1100,...(mode === 'later' ? { end: 1250 } : {}),features:[t.feature],vertices:t.vertices}]),
+      history('w',[{year:900,features:[w.feature],vertices:w.vertices}]),
+      ...(mode==='empty-prefix'||mode==='ownerless-prefix'?[]:[history('s',[{year:mode==='earlier'?1000:1300,...(mode === 'earlier' ? { end: 1100 } : {}),features:[s.feature],vertices:s.vertices}])]),
+    ]};
+    const saved: ReturnType<typeof serialize>[]=[];
+    const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,fixture,({ api })=>{
+      const capture=async ({manifest}: Parameters<typeof api.save>[0])=>{
+        saved.push(manifest);
+        return {ok:true,path:'/tmp/bench.gimoza'} as const;
+      };
+      Object.assign(api,{save:capture,saveAs:capture});
+    });
+    expect(app.has('repair-dialog')).toBe(false);
+    await startEditing(app,route === 'timeline' ? 1150 : 1100,'p');
+    const before=app.store.getState().domain;
+    expect(checkConsistency(before,CAL).inconsistencies).toEqual([]);
+    expect(Boolean(featureByIdAt(before,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
+    expect(featureByIdAt(before,timePointYear(1100),fid('p'))).toBeDefined();
+    const own = before.histories.find((h) => h.featureId === fid('p'))!;
+    expect(own.series.entries[0]?.anchor.snapshot.features.some((f) => f.id === fid('p'))).toBe(mode !== 'ownerless-prefix');
+    if (route === 'command') {
+      const target = own.series.entries[1]!;
+      const intent = buildEndHereIntent(fid('p'), target.anchor.id, target.start);
+      const refused = { ok: false, reason: { code: 'endHereNoSurvivingPeriod' } };
+      const preview = previewAnchorIntervalForRoot(before, intent);
+      const built = createAnchorIntervalCommandForRoot(before, intent);
+      if (mode === 'empty-prefix') {
+        expect(preview).toEqual(refused);
+        expect(built).toEqual(refused);
+      } else {
+        expect(preview.ok).toBe(true);
+        expect(built.ok).toBe(true);
+        if (!built.ok || !preview.ok) return;
+        const changed = built.command.execute(before).state;
+        expect(serialize(changed)).toEqual(serialize(preview.finalState));
+        expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
+        expect(checkConsistency(changed,CAL).inconsistencies).toEqual([]);
+      }
+      expect(app.store.getState().domain).toBe(before);
+      return;
+    }
+    let item: HTMLButtonElement;
+    if (route === 'timeline') {
+      const { readRailObservation }=await import('./e2e/rail-observation');
+      const marks=readRailObservation()?.getAnchorMarkPositions();
+      const lane=screen.getByTestId('anchor-lane');
+      expect(marks?.length).toBe(mode==='later'?3:2);
+      act(()=>{ fireEvent.contextMenu(lane,{clientX:lane.getBoundingClientRect().left+marks![1]!}); });
+      await app.flush();
+      item=document.querySelector<HTMLButtonElement>('[data-rail-item="endAtAnchor"]')!;
+      expect(item?.textContent).toBe(PROPERTY_STRINGS.endHereLabel('1100年'));
+    } else if (route === 'panel') {
+      item=screen.getByTestId<HTMLButtonElement>('end-here');
+      expect(item.textContent).toBe(PROPERTY_STRINGS.endHereLabel('1100年'));
+    } else {
+      act(() => app.store.getState().setFilterDepthThreshold(0));
+      await app.flush();
+      await app.rightClick('map-input-layer', 4, 4);
+      item=screen.getAllByTestId<HTMLButtonElement>('context-menu-item').find(
+        (entry) => entry.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+      )!;
+      expect(item).toBeDefined();
+      expect(app.store.getState().activeFeature).toBe(fid('p'));
+    }
+    expect(item.disabled || item.getAttribute('aria-disabled') === 'true').toBe(mode==='empty-prefix');
+    if (mode === 'empty-prefix' && route === 'timeline') {
+      expect(item.title).toBe(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
+    } else if (mode === 'empty-prefix' && route === 'panel') {
+      expect(item).toHaveAccessibleDescription(CONTEXT_MENU_ITEM_MESSAGES.disabledEndHereNoSurvivingPeriod);
+    }
+    act(()=>{fireEvent.click(item);});
+    await app.flush();
+    if (mode === 'empty-prefix') {
+      expect(app.has('end-here-impact')).toBe(false);
+      expect(app.store.getState().domain).toBe(before);
+      return;
+    }
+    expect(app.has('end-here-impact')).toBe(true);
+    await app.click('end-here-impact-confirm');
+    const changed=app.store.getState().domain;
+    expect(changed).not.toBe(before);
+    if (mode === 'ownerless-prefix') {
+      expect(changed.histories.some((h) => h.featureId === fid('p'))).toBe(false);
+    }
+    expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
+    expect(featureByIdAt(changed,timePointYear(1100),fid('t'))?.parentId).toBeUndefined();
+    expect(Boolean(featureByIdAt(changed,timePointYear(1050),fid('p')))).toBe(mode==='earlier');
+    expect(Boolean(featureByIdAt(changed,timePointYear(1350),fid('p')))).toBe(mode==='later');
+    expect(changed.histories.find(h=>h.featureId===fid('w'))).toBe(before.histories.find(h=>h.featureId===fid('w')));
+    const issues=checkConsistency(changed,CAL).inconsistencies.map(i=>i.detail);
+    expect(issues).toEqual([]);
+    const commandFromMenu=async(menu:'edit'|'file',id:keyof typeof MENU_ITEM_LABELS)=>{
+      await app.click(`menu-${menu}`);
+      const button=screen.getAllByRole('menuitem').find(e=>e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
+      expect(button).toBeDefined();
+      act(()=>{fireEvent.click(button!);});
+      await app.flush();
+    };
+    await commandFromMenu('edit',COMMAND_ID.EditUndo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
+    await commandFromMenu('edit',COMMAND_ID.EditRedo);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(changed));
+    await commandFromMenu('file',COMMAND_ID.FileSave);
+    await waitFor(()=>expect(app.has('pre-save-confirm') || app.has('overwrite-confirm') || saved.length === 1).toBe(true));
+    expect(app.has('pre-save-confirm')).toBe(false);
+    if(app.has('overwrite-confirm'))await app.click('overwrite-confirm');
+    await waitFor(()=>expect(saved).toHaveLength(1));
+    app.api.next=async()=>({...loadedResponse(changed),manifest:saved[0]!});
+    await app.key('o',{ctrlKey:true,code:'KeyO'});
+    expect(app.has('repair-dialog')).toBe(false);
+    expect(serialize(app.store.getState().domain)).toEqual(serialize(changed));
+    expect(checkConsistency(app.store.getState().domain,CAL).inconsistencies).toEqual([]);
   });
 });
 
