@@ -18,7 +18,6 @@ export {
   type Resolution,
   // process result discriminated union
   PROCESS_STATUS,
-  type ProcessStatus,
   REJECTION_KIND,
   type RejectionKind,
   type TimeRejectionReason,

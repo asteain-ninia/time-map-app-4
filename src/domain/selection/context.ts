@@ -31,8 +31,6 @@ export const CONTEXT_KIND = {
   Unknown: 'unknown',
 } as const;
 
-export type ContextKind = (typeof CONTEXT_KIND)[keyof typeof CONTEXT_KIND];
-
 /**
  * The classified vertex-selection context (FR-81). A discriminated union so the
  * single-owner feature is ONLY accessible in the `Single` branch — a consumer
@@ -115,9 +113,6 @@ export const PANEL_TARGET_KIND = {
   /** No active feature, and the context is empty/multi/unknown → show nothing. */
   None: 'none',
 } as const;
-
-export type PanelTargetKind =
-  (typeof PANEL_TARGET_KIND)[keyof typeof PANEL_TARGET_KIND];
 
 export type PanelTarget =
   | { readonly kind: typeof PANEL_TARGET_KIND.ActiveFeature; readonly featureId: FeatureId }

@@ -24,9 +24,6 @@ export const DELETE_TARGET_KIND = {
   None: 'none',
 } as const;
 
-export type DeleteTargetKind =
-  (typeof DELETE_TARGET_KIND)[keyof typeof DELETE_TARGET_KIND];
-
 /**
  * The resolved delete target. A discriminated union so the feature id is ONLY
  * readable when there is one (受け入れ基準 4: 対象ある時のみ有効); the `None`

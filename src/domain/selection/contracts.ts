@@ -41,8 +41,6 @@ export const HIT_KIND = {
   Empty: 'empty',
 } as const;
 
-export type HitKind = (typeof HIT_KIND)[keyof typeof HIT_KIND];
-
 /**
  * The result of a pointer hit-test (FR-79 / FR-80). A discriminated union so a
  * feature-body hit and a vertex hit cannot be confused, and "hit nothing" is an
@@ -140,9 +138,6 @@ export interface SimultaneousMoveSpec {
   /** The single shared move vector (the same Δ for every vertex). */
   readonly delta: VertexMoveDelta;
 }
-
-/** Zero vector: a no-op move (used by the confirm-time no-op guard, 教訓 5.24). */
-export const ZERO_DELTA: VertexMoveDelta = { dLon: 0, dLat: 0 };
 
 /** Δ from a drag's start coordinate to its current coordinate. */
 export function deltaBetween(

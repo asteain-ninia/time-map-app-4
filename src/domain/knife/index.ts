@@ -25,7 +25,6 @@ export {
   type SplitSide,
   type EdgeCutPoint,
   SPLIT_CHECK_STATUS,
-  type SplitCheckStatus,
   type SplitCheckResult,
   type SplitResult,
   checkSplittable,
@@ -66,7 +65,6 @@ export {
 
 export {
   KNIFE_PHASE,
-  type KnifePhase,
   type InactiveState,
   type SelectingTargetState,
   type DrawingCutState,

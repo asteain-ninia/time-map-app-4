@@ -134,8 +134,6 @@ export const MERGE_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-export type MergeStatus = (typeof MERGE_STATUS)[keyof typeof MERGE_STATUS];
-
 /**
  * 結合編集案 (不変値)。確定前検証を通った変更の完全な記述。U13 の固定順序プロセス /
  * 単一アンドゥ単位へ渡せるよう、適用後の地物集合・頂点ストア・変更 ID 集合・共有継続
@@ -936,4 +934,3 @@ export type { LeafFeature };
 // Shape を組む段だけを公開する (sibling の promotion/direct-domain が buildDirectDomainShape
 // を公開しているのと同じ意図)。
 export { buildShapeFromMultiPolygon as __test_buildShapeFromMultiPolygon };
-export type { BuiltShape as __TestBuiltShape };

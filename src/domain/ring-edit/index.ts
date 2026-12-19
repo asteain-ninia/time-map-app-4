@@ -26,7 +26,6 @@ export {
   updatePreview,
   setGridSnap,
   UNDO_RESULT,
-  type UndoResultKind,
   type UndoResult,
   undoVertex,
   canConfirm,
@@ -35,7 +34,6 @@ export {
 export {
   type RingIdPorts,
   RING_COMMAND_STATUS,
-  type RingCommandStatus,
   RING_REJECT,
   type RingRejectKind,
   type RingCommandResult,
@@ -47,7 +45,6 @@ export {
   addRingVertex,
   deleteRingVertex,
   RING_DELETE_OUTCOME,
-  type RingDeleteOutcomeKind,
   type RingVertexDeleteOutcome,
   type RingDeleteOutcome,
   deleteHoleRing,

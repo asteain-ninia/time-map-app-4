@@ -10,12 +10,10 @@
 
 import type { BasicAttributes, ColorInfo } from '../attributes';
 import type { FeatureId } from '../ids';
-import { PARENT_DECISION, type ParentDecision } from '../affiliation/decision';
 
 // 上位領域決定は U28 の同型サブフローを再利用する (FR-52 / FR-46 と同型)。
 export {
   PARENT_DECISION,
-  type ParentDecisionKind,
   type ParentDecision,
   type NewAggregateSpec,
   parentExisting,
@@ -23,7 +21,6 @@ export {
   parentCreate,
   parentCreateWithTerminal,
   CREATE_TERMINAL,
-  type CreateTerminalKind,
 } from '../affiliation/decision';
 
 // --- プロパティの決定 (FR-52, 結合固有) -------------------------------------
@@ -34,9 +31,6 @@ export const PROPERTY_DECISION = {
   /** 新規にプロパティを入力する (追加時の入力フローを再利用)。 */
   New: 'new',
 } as const;
-
-export type PropertyDecisionKind =
-  (typeof PROPERTY_DECISION)[keyof typeof PROPERTY_DECISION];
 
 /**
  * 結合結果地物に与えるプロパティ値 (名称・存在期間・色・種別ラベル)。`new` 決定が
@@ -64,11 +58,6 @@ export function propertyInherit(sourceId: FeatureId): PropertyDecision {
 
 export function propertyNew(properties: MergedProperties): PropertyDecision {
   return { kind: PROPERTY_DECISION.New, properties };
-}
-
-/** 上位領域決定が「親なし (最上位)」か。最上位フラグ⇔親なしの同値 (FR-39)。 */
-export function isTopLevelDecision(decision: ParentDecision): boolean {
-  return decision.kind === PARENT_DECISION.None;
 }
 
 // --- 結合で消える地物の後の年の錨の扱い (FR-50, B218) ---------------------------

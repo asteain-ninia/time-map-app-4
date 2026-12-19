@@ -10,5 +10,4 @@
 export {
   MIN_WINDOW_WIDTH,
   MIN_WINDOW_HEIGHT,
-  MIN_WINDOW_SIZE,
 } from '../../domain/window-constants';

@@ -57,9 +57,6 @@ export const SELECTION_EVENT = {
   Reset: 'reset',
 } as const;
 
-export type SelectionEventKind =
-  (typeof SELECTION_EVENT)[keyof typeof SELECTION_EVENT];
-
 export type SelectionEvent =
   | {
       readonly kind: typeof SELECTION_EVENT.PointerDown;

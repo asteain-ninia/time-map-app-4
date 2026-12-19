@@ -6,9 +6,7 @@
 
 export {
   PARENT_DECISION,
-  type ParentDecisionKind,
   CREATE_TERMINAL,
-  type CreateTerminalKind,
   type NewAggregateSpec,
   type ParentDecision,
   parentExisting,
@@ -30,7 +28,6 @@ export {
 
 export {
   AFFILIATION_STATUS,
-  type AffiliationStatus,
   type AffiliationProposal,
   type AffiliationRejected,
   type ProposalResult,

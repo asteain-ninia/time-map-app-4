@@ -41,8 +41,6 @@ export const HANDLE_KIND = {
   Edge: 'edge',
 } as const;
 
-export type HandleKind = (typeof HANDLE_KIND)[keyof typeof HANDLE_KIND];
-
 /**
  * Where a vertex handle came from: the owning feature, the ring it belongs to
  * (absent for a point / line — they have no ring), and the vertex id. The world

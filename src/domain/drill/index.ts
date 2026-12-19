@@ -10,7 +10,6 @@ export {
   type DrillRejectKind,
   MIN_REGION_VERTICES,
   DRILL_CHECK_STATUS,
-  type DrillCheckStatus,
   type DrillGeometry,
   type DrillCheckResult,
   checkDrillable,
@@ -25,7 +24,6 @@ export {
   type DrillEditProposal,
   type AssembleDrillInput,
   assembleDrillProposal,
-  holedOriginalFeature,
   type DrillSnapshot,
   toDrillSnapshot,
   toEditProposal,
@@ -34,7 +32,6 @@ export {
 export {
   type DrillInput,
   DRILL_STATUS,
-  type DrillStatus,
   type DrillSucceeded,
   type DrillRejected,
   type DrillResult,

@@ -96,15 +96,6 @@ export function longitudeEmphasis(lon: number): GridEmphasis {
   return GRID_EMPHASIS.None;
 }
 
-/** True iff a latitude/longitude line is emphasized (convenience over the判定). */
-export function isLatitudeEmphasized(lat: number): boolean {
-  return latitudeEmphasis(lat) !== GRID_EMPHASIS.None;
-}
-
-export function isLongitudeEmphasized(lon: number): boolean {
-  return longitudeEmphasis(lon) !== GRID_EMPHASIS.None;
-}
-
 // --- Graticule enumeration --------------------------------------------------
 
 /** Inclusive latitude bounds for graticule enumeration (clamped to ±90). */

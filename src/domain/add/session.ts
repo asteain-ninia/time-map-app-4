@@ -89,9 +89,6 @@ export const PARENT_SELECTION_KIND = {
   Parent: 'parent',
 } as const;
 
-export type ParentSelectionKind =
-  (typeof PARENT_SELECTION_KIND)[keyof typeof PARENT_SELECTION_KIND];
-
 export type ParentSelection =
   | { readonly kind: typeof PARENT_SELECTION_KIND.Unset }
   | { readonly kind: typeof PARENT_SELECTION_KIND.TopLevel }
@@ -360,8 +357,6 @@ export const UNDO_RESULT = {
   /** No vertex remained; the add flow is cancelled (run resetSession). */
   Cancelled: 'cancelled',
 } as const;
-
-export type UndoResultKind = (typeof UNDO_RESULT)[keyof typeof UNDO_RESULT];
 
 export type UndoResult =
   | { readonly kind: typeof UNDO_RESULT.Removed; readonly session: AddSession }

@@ -87,9 +87,6 @@ export const RING_COMMAND_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-export type RingCommandStatus =
-  (typeof RING_COMMAND_STATUS)[keyof typeof RING_COMMAND_STATUS];
-
 export const RING_REJECT = {
   /** Fewer than 3 vertices were supplied for a new ring (FR-22). */
   TooFewVertices: 'too-few-vertices',
@@ -489,9 +486,6 @@ export const RING_DELETE_OUTCOME = {
   /** The command was rejected. */
   Rejected: 'rejected',
 } as const;
-
-export type RingDeleteOutcomeKind =
-  (typeof RING_DELETE_OUTCOME)[keyof typeof RING_DELETE_OUTCOME];
 
 export type RingVertexDeleteOutcome =
   | {

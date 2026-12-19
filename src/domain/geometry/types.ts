@@ -16,7 +16,7 @@
 // that cross the world seam pass coordinates already unwrapped by U05
 // (`unwrapRing`) — this unit does not re-implement seam logic (単一真実源).
 
-import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
+import type { WorldCoordinate } from '../coordinate';
 
 /**
  * A closed ring as an ordered list of world coordinates. The ring is implicitly
@@ -53,16 +53,4 @@ export function countRings(mp: GeoMultiPolygon): number {
   let n = 0;
   for (const poly of mp) n += poly.length;
   return n;
-}
-
-/** Structural equality of two rings (same length, vertex-for-vertex equal). */
-export function ringsEqual(a: GeoRing, b: GeoRing): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    const ca = a[i];
-    const cb = b[i];
-    if (ca === undefined || cb === undefined) return false;
-    if (!coordinatesEqual(ca, cb)) return false;
-  }
-  return true;
 }

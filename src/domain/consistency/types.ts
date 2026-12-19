@@ -135,8 +135,6 @@ export const PROCESS_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-export type ProcessStatus = (typeof PROCESS_STATUS)[keyof typeof PROCESS_STATUS];
-
 /** Machine-readable rejection categories (教訓5.26: テスト可能な拒否種別). */
 export const REJECTION_KIND = {
   /** U09 temporal-consistency validation failed. */

@@ -45,7 +45,6 @@ export {
   type MenuPosition,
   type ComposeInput,
   MENU_TARGET_KIND,
-  type MenuTargetKind,
   type MenuTarget,
   resolveMenuTarget,
   menuTargetFeatureId,
@@ -63,7 +62,6 @@ export {
   type DispatchResult,
   isBlocked,
   dispatchMenuItem,
-  vertexOnlyOwner,
 } from './dispatch';
 
 // Rejection-message bridging (FR-115 / FR-117, 教訓 5.12).
