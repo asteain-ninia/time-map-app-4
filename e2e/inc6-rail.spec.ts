@@ -441,7 +441,10 @@ test.describe('増分 6 — 鍵盤と断り（中身 3・4・7）', () => {
       await expect(origin).toBeFocused();
       const at = await page.getByTestId('timeline-current').textContent();
       await page.keyboard.press('Control+g');
-      const field = page.getByLabel('直接ジャンプ 年', { exact: true });
+      const field = page.getByLabel(
+        RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle),
+        { exact: true },
+      );
       await expect(field).toBeFocused();
       await field.fill('1234');
       await field.press('Escape');

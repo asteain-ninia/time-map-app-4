@@ -282,7 +282,10 @@ describe('B170: Ctrl+G で開いた年の欄から Esc で抜ける', () => {
     act(() => origin.focus());
     expect(origin).toHaveFocus();
     await app.key('g', { ctrlKey: true, code: 'KeyG' });
-    const year = screen.getByLabelText('直接ジャンプ 年', { exact: true });
+    const year = screen.getByLabelText(
+      RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle),
+      { exact: true },
+    );
     expect(year).toHaveFocus();
     const before = app.store.getState();
     const undo = app.text('app-can-undo');
