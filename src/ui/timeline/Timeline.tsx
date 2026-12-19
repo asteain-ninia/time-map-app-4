@@ -763,6 +763,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   );
 
   const spanDays = viewSpanDays(rail.view);
+  const currentTimeLabel = formatTimePoint(t.currentTime);
   /**
    * 開いている板を閉じる契機の指紋（共有の器の作法 4）。**プロジェクトを入れる**
    * （2026-09-07 の手直し）―― 旧版は道具・モード・畳みだけだったので、別のファイルを
@@ -797,7 +798,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           title={granularityNote(t.currentTime)}
         >
           <span className="rail__badge-time" data-testid="timeline-current">
-            {formatTimePoint(t.currentTime)}
+            {currentTimeLabel}
           </span>
           {lane.featureId !== null && (
             <>
@@ -874,6 +875,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         calendar={t.calendar}
         targetTicks={targetTicks}
         fraction={rail.fraction}
+        currentTimeLabel={currentTimeLabel}
         playheadOutside={rail.playheadOutside}
         onFraction={(f) => { jumpTo(rail.timeAtFraction(f)); }}
         onArrowStep={(direction) => { step(stepUnit, direction, 1); }}
