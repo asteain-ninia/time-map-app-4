@@ -808,3 +808,49 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
     expect(loaded.histories.some((h) => h.featureId === asFeatureId('D'))).toBe(false);
   });
 });
+
+describe('B398: さらに上の集約地物も実際に消える場合だけ知らせる', () => {
+  it.each([
+    { move: false, until: 4000, sibling: false },
+    { move: true, until: 3500, sibling: false },
+    { move: false, until: 4000, sibling: true },
+  ])('確定と予告が消える区間だけを言う ($move, $sibling)', ({ move, until, sibling }) => {
+    const d = (children: string[]) => ({...aggregate('D', children), parentId: asFeatureId('U')});
+    const f = leaf('F', ids4('f'), 'D');
+    const j = leaf('J', ids4('j'), 'D');
+    const k = leaf('K', ids4('k'), 'U');
+    const root = reopened(project([
+      history('U', [{ year: 2000, features: [aggregate('U', sibling ? ['D', 'K'] : ['D'])], vertices: [] }]),
+      ...(sibling ? [history('K', [{year: 2000, features: [k], vertices: bodies('k', box(40, 50, 0, 10))}])] : []),
+      history('D', [
+        { year: 2000, features: [d([])], vertices: [] },
+        { year: 3000, features: [d(['F'])], vertices: [] },
+        { year: 4000, features: [d(['J'])], vertices: [] },
+      ]),
+      history('F', [
+        { year: 1000, features: [leaf('F', ids4('f'))], vertices: bodies('f', box(0, 10, 0, 10)) },
+        { year: 3000, end: 4000, features: [f], vertices: bodies('f', box(0, 10, 0, 10)) },
+      ]),
+      history('J', [{ year: 4000, features: [j], vertices: bodies('j', box(20, 30, 0, 10)) }]),
+    ]));
+    expect(loadIssues(root)).toEqual([]);
+    const id = asFeatureId('F');
+    const anchor = anchorOf('F', 3000);
+    const intent = move ? buildChangeStartIntent(id, anchor, timePointYear(3500)) : buildDeleteAnchorIntent(id, anchor);
+    const preview = previewAnchorIntervalForRoot(root, intent);
+    const applied = started(root, intent);
+    if (!preview.ok || applied.result.status !== PROCESS_STATUS.Committed) throw new Error(applied.result.status);
+    expect(applied.cascaded).toEqual(preview.cascaded);
+    expect(applied.cascaded.map((c) => [c.featureId, c.at.year, c.returnsAt?.year ?? null, c.whole]))
+      .toEqual(sibling ? [['D', 3000, until, false]] : [['D', 3000, until, false], ['U', 3000, until, false]]);
+    const after = applied.result.state;
+    expect(projectsEqual(after, preview.finalState)).toBe(true);
+    expect(after.histories.find((h) => h.featureId === asFeatureId('U')))
+      .toEqual(root.histories.find((h) => h.featureId === asFeatureId('U')));
+    expect(checkBeforeSave(after, calendar)).toEqual([]);
+    expect(loadIssues(reopened(after))).toEqual([]);
+    const undone = applied.result.command.undo(after).state;
+    expect(projectsEqual(undone, root)).toBe(true);
+    expect(projectsEqual(applied.result.command.execute(undone).state, after)).toBe(true);
+  });
+});

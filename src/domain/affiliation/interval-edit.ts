@@ -1527,6 +1527,13 @@ function cascadedFromFinal(
   ids.delete(targetId);
   if (ids.size === 0) return [];
   const beforeIndex = existenceIndexOf(before, calendar);
+  // 下の領域だけ記録が変わっても、上の集約地物が実際には消えることがある（B398）。
+  // 変更前の所属を上へたどる。時期ごとの消滅は下で絞り、候補の集まりは記録に影響させない。
+  for (const id of ids) {
+    for (const span of beforeIndex.spansOf.get(id) ?? []) {
+      if (span.parentId !== undefined && span.parentId !== targetId) ids.add(span.parentId);
+    }
+  }
   let endedIndex: ExistenceIndex | undefined;
   let finalIndex: ExistenceIndex | undefined;
   return [...ids].flatMap((id) => {
