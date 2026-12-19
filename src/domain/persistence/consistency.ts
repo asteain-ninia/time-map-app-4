@@ -70,7 +70,7 @@ import { idToString } from '../ids';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
-import { guestIdsOf } from '../affiliation/own-series';
+import { guestIdsOf, isOrphanHistory } from '../affiliation/own-series';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from './consistency-seams';
 
@@ -642,10 +642,7 @@ function detectTimeConflicts(history: FeatureHistory, calendar: Calendar): Incon
 function detectOrphanHistories(histories: readonly FeatureHistory[]): Inconsistency[] {
   const out: Inconsistency[] = [];
   for (const h of histories) {
-    const ownerPresent = h.series.entries.some((e) =>
-      e.anchor.snapshot.features.some((f) => f.id === h.featureId),
-    );
-    if (!ownerPresent) {
+    if (isOrphanHistory(h)) {
       out.push({
         kind: INCONSISTENCY.OrphanHistory,
         featureIds: [h.featureId],

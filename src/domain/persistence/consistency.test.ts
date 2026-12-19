@@ -1,3 +1,5 @@
+import { isOrphanHistory } from '../affiliation/own-series';
+import { checkBeforeSave, PRE_SAVE_PROBLEM } from './pre-save';
 // U14 consistency-detection + auto-repair tests (受け入れ基準 4 / 5 / 6 / 10).
 
 import { describe, expect, it } from 'vitest';
@@ -596,6 +598,26 @@ describe('orphan history (zombie series, FR-106 拡張)', () => {
     expect(inc).toBeDefined();
     expect(inc!.featureIds).toContain('oh-ghost');
     expect(inc!.detail).toBe('owner-feature-absent');
+  });
+
+  it('空・来客のみ・後の年に持ち主がいる履歴を、読み込みと保存前で同じ順に判定する', () => {
+    const { histories: [real, guestOnly], ...project } = projectWithOrphanHistory();
+    const empty = singleAnchorHistory('oh-empty', [], createVertexStore([]));
+    const later: FeatureHistory = {
+      ...real!,
+      series: { entries: [
+        createAnchorEntry(empty.series.entries[0]!.anchor, timePointYear(-10), timePointYear(0)),
+        ...real!.series.entries,
+      ] },
+    };
+    const histories = [guestOnly!, later, empty];
+    const root = { ...project, histories };
+    const expected = ['oh-ghost', 'oh-empty'];
+    expect(histories.filter(isOrphanHistory).map((h) => h.featureId)).toEqual(expected);
+    expect(checkConsistency(root, CAL).inconsistencies.filter((i) => i.kind === INCONSISTENCY.OrphanHistory)
+      .map((i) => [i.featureIds, i.detail])).toEqual(expected.map((id) => [[id], 'owner-feature-absent']));
+    expect(checkBeforeSave(root, CAL).filter((p) => p.kind === PRE_SAVE_PROBLEM.OrphanHistory)
+      .map((p) => 'featureId' in p ? p.featureId : null)).toEqual(expected);
   });
 
   it('repair (drop orphan history) resolves it and re-validates clean', () => {
