@@ -296,10 +296,10 @@ export function useDraftSwitchGuard<S>(
     },
   });
 
-  useDraftGate(store, (proceed, retainTool) => {
+  useDraftGate(store, (proceed, retainTool, reason) => {
     if (!armed || !hasCommittableDraft) return false;
     intentRef.current = { switchTool: proceed, retainTool };
-    setPending(DISCARD_REASON.Tool);
+    setPending(reason ?? DISCARD_REASON.Tool);
     return true;
   });
 

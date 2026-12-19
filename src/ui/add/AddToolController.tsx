@@ -492,9 +492,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const pendingRef = useRef<PendingDiscard | null>(null);
   pendingRef.current = pendingDiscard;
 
-  useDraftGate(store, (proceed) => {
+  useDraftGate(store, (proceed, _retainTool, reason) => {
     if (activeKind === null || !asksOnToolSwitch) return false;
-    setPendingDiscard({ reason: DISCARD_REASON.Tool, proceed });
+    setPendingDiscard({ reason: reason ?? DISCARD_REASON.Tool, proceed });
     return true;
   });
 
@@ -1145,6 +1145,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         // 元の道具のままだったので、捨てると答えられた今、頼まれていた持ち替え（鍵）を
         // 実行する。見張りは上で基準を今へ合わせてあるので、この遷移は素通りする。
         if (proceed !== undefined) {
+          if (reason === DISCARD_REASON.Select && activeKind !== null) add.start(activeKind);
           proceed(reason === DISCARD_REASON.Tool ? what : undefined);
           // 年を動かしたときは動いたあとで言う（移動の知らせの後ろに続く。B112）。
           if (timeMoved && what !== '') {

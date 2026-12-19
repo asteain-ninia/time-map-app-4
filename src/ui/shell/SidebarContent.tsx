@@ -385,8 +385,27 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         getTime={getTime}
         askBeforeRowSelect={(featureId, proceed) => {
           const dirtyFeature = draftStatus.get();
-          return dirtyFeature !== null && dirtyFeature !== featureId &&
-            draftStatus.askBeforeChange(dirtyFeature, proceed);
+          if (dirtyFeature === null || dirtyFeature === featureId) return false;
+          const before = store.getState();
+          let sameTurn = true;
+          let stopped = true;
+          // B385: 道具で続けるなら、素性欄の打ちかけには触らない。
+          before.runAfterDraftSettled(() => {
+            if (sameTurn) {
+              stopped = draftStatus.askBeforeChange(dirtyFeature, proceed);
+              return;
+            }
+            const now = store.getState();
+            if (
+              now.domain !== before.domain || now.currentTime !== before.currentTime ||
+              now.projectLoadNonce !== before.projectLoadNonce || now.undoRedoNonce !== before.undoRedoNonce ||
+              now.selection !== before.selection || now.activeTool !== before.activeTool ||
+              now.mode !== before.mode || draftStatus.get() !== dirtyFeature
+            ) return;
+            if (!draftStatus.askBeforeChange(dirtyFeature, proceed)) proceed();
+          }, true, 'select');
+          sameTurn = false;
+          return stopped;
         }}
         {...(onFocusFeatureCamera ? { onFocusFeatureCamera } : {})}
         {...(quickEdit !== undefined ? { onQuickEdit: quickEdit } : {})}
