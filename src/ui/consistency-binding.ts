@@ -56,10 +56,10 @@ import {
   applyMergeProposal,
   applySplitProposal,
   applyWeldSnap,
-  deriveAnchorId,
   findHistoryContaining,
   followCitedVerticesAt,
   insertVertexIntoAreaEdge,
+  reshapeInOwnHistory,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
 import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
@@ -67,10 +67,10 @@ import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../domain/anchor';
 import {
-  applyPastEdit,
   changeStart,
   setEnd,
   deleteAnchor,
+  effectiveEnd,
   type AnchorEntry,
   type AnchorSeries,
   type SeriesResult,
@@ -84,6 +84,7 @@ import {
   endRunAt,
   endHereSurvivalRefusal,
   insideAny,
+  splitSeriesAt,
   type CascadedEnd,
   type RestoredChild,
   type TimeInterval,
@@ -124,7 +125,6 @@ import { isMultiPolygonEmpty, type GeoMultiPolygon } from '../domain/geometry/ty
 import {
   FEATURE_KIND,
   isDirectDomainLeaf,
-  pruneVertexStore,
   referencedVertexIds,
   withAggregateChildIds,
   withKindLabel,
@@ -520,10 +520,12 @@ function laterSlices(
     // 錨そのものが同じでも、効いている区間が動いていれば、その区間は確定済みと違う（B131。存続期間の
     // 編集は錨を作らず、開始・終わり・次の錨を動かすだけ）。区間まで同じ錨だけを飛ばす。
     const priorSpans = new Map<Anchor, TimeInterval>();
-    prior?.series.entries.forEach((entry, i, entries) => priorSpans.set(entry.anchor, entrySpan(entries, i)));
+    prior?.series.entries.forEach((entry, i, entries) =>
+      priorSpans.set(entry.anchor, { start: entry.start, end: effectiveEnd(entries, i, calendar) }),
+    );
     const kept = new Set<Anchor>();
     history.series.entries.forEach((entry, i, entries) => {
-      const span = entrySpan(entries, i);
+      const span: TimeInterval = { start: entry.start, end: effectiveEnd(entries, i, calendar) };
       const before = priorSpans.get(entry.anchor);
       if (before !== undefined && sameSpan(before, span)) {
         kept.add(entry.anchor);
@@ -542,12 +544,6 @@ function laterSlices(
   return distinctAnchorTimes([...result.histories, ...rewrittenPriors], calendar)
     .filter((t) => compareTime(t, time, calendar) > 0)
     .map((at) => ({ at, reached: insideAny(at, reach, calendar) }));
-}
-
-/** 系列の `i` 番目の錨が効いている区間（終わりが無ければ次の錨の始まりまで。終わりの年からは効かない）。 */
-function entrySpan(entries: readonly AnchorEntry[], i: number): TimeInterval {
-  const entry = entries[i]!;
-  return { start: entry.start, end: entry.end ?? entries[i + 1]?.start ?? null };
 }
 
 function sameSpan(a: TimeInterval, b: TimeInterval): boolean {
@@ -1042,7 +1038,7 @@ function shapeFromMultiPolygon(
   // degenerate ring (<3 vertices) so the caller can skip it.
   const buildRing = (coords: GeoMultiPolygon[number][number]): VertexId[] | undefined => {
     const vertexIds: VertexId[] = [];
-    // The welded bodies MUST be pushed alongside the minted ones: rewriteFeatureAtTime
+    // The welded bodies MUST be pushed alongside the minted ones: reshapeInOwnHistory
     // prunes the written-back snapshot store to what its features cite, and an id with
     // no body in THAT snapshot is silently dropped (feature.ts pruneVertexStore) —
     // which would make the whole adjust feature unresolvable (教訓 5.31 / FR-106(a),
@@ -1206,8 +1202,13 @@ function applyResolutionAt(
     if (!shapeKeepsArea(built.shape, built.vertices, subtracted.area)) return undefined;
 
     const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
-    const written = rewriteFeatureAtTime(state, adjustId, time, trimmed, built.vertices);
-    if (written === undefined) return undefined;
+    // 削る面の自分の歴史の、その年の錨だけを書き換える（分割・穴あけの続く側と同じ 1 本。錨が既にその年に始まって
+    // いればその錨を、無ければその年に錨を挿す。前の年の形は変えない。FR-55）。その年に自分の歴史の錨へ載っていない
+    // （記録がほかの地物の歴史の錨の中にある揃っていない記録）なら、削らずに断る（B58-5）。
+    const histories = reshapeInOwnHistory(state.histories, adjustId, time, () => trimmed, built.vertices, calendar);
+    if (histories === undefined) return undefined;
+    // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
+    const written: DomainRoot = { ...state, histories };
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar);
     const pairs = weldedCorners(adjust, vertices, trimmed, built.vertices, priority);
     // 後追いが後の年の錨を書いていなければ、戻した頂点は後の年に動かない（速さのため、まずこれだけを見る）。
@@ -1567,7 +1568,8 @@ function earlierStop(a: TimePoint | null, b: TimePoint | null): TimePoint | null
 
 /**
  * 解決で `adjustId` を `times` の年に削る前に、削りを止める年（`stopOf`）で、削る面の系列の錨を割る（その年に
- * 効いている錨と同じ中身の錨を挿す。開発ガイド §5.89: 区間の境目で割り、意図した区間の外を触らない）。
+ * 効いている錨と同じ中身の錨を挿す。{@link splitSeriesAt}。開発ガイド §5.89: 区間の境目で割り、意図した区間の外を
+ * 触らない）。
  * 削りは「その年にちょうど始まる錨があればその錨を書き換え、無ければ錨を挿す」ので、どちらでも次の錨まで
  * 効く。割れば、止める年から先は削る前の形のまま残る。挿す中身は **いまの作業中の状態** の錨なので、同じ面を
  * 別の組で先に削っていれば、その削りは残る。止める年が無い・既にその年に錨がある・その年に存在しないなら
@@ -1580,93 +1582,12 @@ function splitAtStops(state: DomainRoot, adjustId: FeatureId, times: readonly Ti
     if (found === undefined) continue;
     const end = stopOf(found.history.featureId, time);
     if (end === null) continue;
-    const series = found.history.series;
-    if (series.entries.some((e) => compareTime(e.start, end, calendar) === 0)) continue;
-    const effective = resolveAt(series, end, calendar);
-    if (effective.kind !== 'present') continue;
-    const copy = createAnchor(deriveAnchorId(found.history.featureId, end), effective.entry.anchor.snapshot);
-    const split = applyPastEdit(series, end, () => copy, calendar);
+    const split = splitSeriesAt(found.history.series, found.history.featureId, end, calendar);
+    if (split === found.history.series) continue;
     const history: FeatureHistory = { featureId: found.history.featureId, series: split };
     work = { ...work, histories: work.histories.map((h, i) => (i === found.index ? history : h)) };
   }
   return work;
-}
-
-/**
- * Write the trimmed `feature` (carrying its new vertices) into `featureId`'s
- * history AT the resolution `anchorTime`, returning a new project.
- *
- * WHY applyPastEdit, NOT an in-place effective-entry swap (temporal-correctness
- * fix): a resolution at year 200 must change the adjust feature only FROM year
- * 200 onward. The previous in-place rewrite replaced the entry effective at the
- * conflict time, so a feature anchored at year 100 (still effective at 200) had
- * its year-100 anchor overwritten — silently mutating its shape for years
- * 100–199 too. `applyPastEdit` instead UPDATES the anchor when one already starts
- * exactly at `anchorTime`, or INSERTS a new anchor at `anchorTime` inheriting the
- * effective state otherwise (U09 §5.7), so earlier slots are untouched (FR-55).
- * The anchor id is derived deterministically (deriveAnchorId) so a redo replays
- * the same identity (教訓 5.20), consistent with apply-proposal.ts.
- */
-function rewriteFeatureAtTime(
-  state: DomainRoot,
-  featureId: FeatureId,
-  anchorTime: TimePoint,
-  feature: Feature,
-  newVertices: readonly Vertex[],
-): DomainRoot | undefined {
-  // 削る面の自分の歴史へ書く（持ち主が重複した壊れたファイルでは、その年に効いている方。確定と同じ探し方
-  // `findHistoryContaining`。記録の置き場は自分の歴史の錨の 1 通り。B58）。
-  const found = findHistoryContaining(state, featureId, anchorTime, calendar);
-  if (found === undefined) return undefined;
-  const { index, history } = found;
-  // 削る面はその年に面として居る（呼び手の `trimAt` が同じ状態・同じ年で確かめた）ので、自分の歴史のその年に効く錨に
-  // 載っている（持ち主が重複した壊れたファイルでも、探し方はその年に載せている方を返す）。載っていないのは、その地物の
-  // 記録がほかの地物の歴史の錨の中にある揃っていない記録だけで、そのときは削らずに断る（投げない。確定の口は時刻の
-  // 関門より前に試しの確定を作る。B58-5）。
-  const current = resolveAt(history.series, anchorTime, calendar);
-  if (current.kind !== 'present' || !current.entry.anchor.snapshot.features.some((f) => f.id === featureId)) {
-    return undefined;
-  }
-  // Base the new anchor on the state effective at anchorTime (`current`: the anchor that
-  // applyPastEdit updates when one starts exactly there, or inherits from when it inserts):
-  // swap only the adjust feature for its trimmed form and carry the difference's new
-  // vertices alongside the inherited ones (the whole snapshot is one unit).
-  const base = current.entry.anchor.snapshot;
-
-  const newSeries = applyPastEdit(
-    history.series,
-    anchorTime,
-    (): Anchor => {
-      const features = base.features.map((f) => (f.id === featureId ? feature : f));
-      // Prune to what the NEW snapshot's features actually reference: the trim
-      // replaces the adjust feature's shape with a smaller one, so its former
-      // (now-unreferenced) boundary vertices would otherwise linger as orphans in
-      // the write-back store and accrue across successive conflict-convergence
-      // rounds — leaking into the shared cross-history store and later raising a
-      // spurious divergence (第7波 データ整合 LOW). Vertices any surviving feature
-      // still cites (shared boundaries, untouched siblings) are retained.
-      const vertices = pruneVertexStore(
-        createVertexStore([...base.vertices.byId.values(), ...newVertices]),
-        features,
-      );
-      return createAnchor(
-        deriveAnchorId(featureId, anchorTime),
-        createAnchorSnapshot(features, vertices),
-      );
-    },
-    calendar,
-  );
-
-  // Preserve the OWNING history's id; only the feature inside the snapshot was trimmed.
-  const newHistory: FeatureHistory = { featureId: history.featureId, series: newSeries };
-  const histories = state.histories.map((h, i) => (i === index ? newHistory : h));
-  // SPREAD to preserve ALL of state's fields — including the optional
-  // DomainProject.uiSettings (FR-109/110). Rebuilding as a `{ histories, settings,
-  // baseMap }` literal silently DROPS uiSettings, so a conflict-resolution difference
-  // write-back on a loaded project carrying a persisted palette would lose it — then
-  // paletteFromRoot falls back to DEFAULT and a later auto-recolor paints with the
-  // wrong palette (Codex F1; mirrors apply-proposal's withHistories spread).
-  return { ...state, histories };
 }
 
 // --- factories --------------------------------------------------------------
@@ -2515,7 +2436,7 @@ function intervalEffectTime(root: DomainRoot, intent: AnchorIntervalEditIntent):
     case ANCHOR_INTERVAL_OP.ChangeStart:
       return earlier(entry.start, intent.newStart);
     case ANCHOR_INTERVAL_OP.SetEnd: {
-      const before = entrySpan(entries, i).end;
+      const before = effectiveEnd(entries, i, calendar);
       const after = intent.newEnd ?? entries[i + 1]?.start ?? null;
       if (before === null) return after ?? entry.start;
       return after === null ? before : earlier(before, after);

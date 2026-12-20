@@ -136,10 +136,10 @@ export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], cale
 
 /**
  * 系列を時刻 `t` で 2 つに割る（`t` に効いている錨が `t` より前に始まっていて、`shouldSplit` が真のときだけ）。
- * 後ろの片は前の片の写しで、**前の片の終わりを引き継ぐ**（`applyPastEdit` の挿入は終わりを
- * 引き継がないので、終わりのある錨を割ると後ろの片が永遠に続いてしまう ―― ここでは使わない）。
- * 集約地物の空の区間を末端地物にする処理（`aggregate-leaf-period.ts`）も、区間の境をこれで割る。
- * 割らなければ同じ系列を返す。
+ * 後ろの片は前の片の写しで、**前の片の終わりを引き継ぐ**（終わりのある錨を割っても、後ろの片がその終わりより
+ * 先へ続かない）。錨を同じ中身のまま割る所はどこもこれを使う（集約地物の空の区間を末端地物にする処理
+ * `aggregate-leaf-period.ts`、競合の解決で削りを止める年 `ui/consistency-binding.ts` など。開発ガイド §5.44）。
+ * 時刻が暦に無いかは確かめない（呼び手は記録や検出から取った時刻を渡す）。割らなければ同じ系列を返す。
  */
 export function splitSeriesAt(
   series: AnchorSeries,
