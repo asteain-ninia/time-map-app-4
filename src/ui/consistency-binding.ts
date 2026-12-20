@@ -25,7 +25,6 @@ import {
   type EditProposal,
   type ProcessResult,
   type RejectedResult,
-  type Conflict,
   type Resolution,
   type TimeCheckResult,
   createEditProposal,
@@ -36,7 +35,7 @@ import {
   type Command,
 } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
-import type { AnchorId, DomainId, FeatureId, RingId, VertexId } from '../domain/ids';
+import type { AnchorId, DomainId, FeatureId, VertexId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/index';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitSnapshot } from '../domain/knife/index';
@@ -50,14 +49,8 @@ import {
   applyEditProposal,
   applyMergeProposal,
   applySplitProposal,
-  applyWeldSnap,
-  findHistoryContaining,
-  followCitedVerticesAt,
-  insertVertexIntoAreaEdge,
-  reshapeInOwnHistory,
   type AffiliationSnapshot,
 } from '../domain/editing/apply-proposal';
-import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-insert-guards';
 import { settleParentAfterAdd } from '../domain/editing/settle-after-add';
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../domain/anchor';
 import {
@@ -76,7 +69,6 @@ import {
   editFeatureInterval,
   endRunAt,
   endHereSurvivalRefusal,
-  splitSeriesAt,
   type CascadedEnd,
   type RestoredChild,
   type TimeInterval,
@@ -94,19 +86,11 @@ import {
 import { msgMergeParentCycle } from '../domain/merge/messages';
 import { MergeParentCycleError } from '../domain/merge/parent-cycle-refusal';
 import { validate as validateTimePoint } from '../domain/time/validate';
-import { featureByIdAt, featureExistsAt, featuresAt, liveExistenceIndex, verticesAt } from './live-lookup';
+import { featureByIdAt, featureExistsAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { createTerminalShapeCache, type TerminalShapeCache } from '../domain/spatial/index';
-import { detectTerminalOverlaps } from '../domain/spatial/index';
-import { samePointAcrossSeam } from '../domain/geo/seam';
-import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { quantizedEqual } from '../domain/geometry/index';
-import { enclosingDirectDomains, nestRingsByContainment, type RawRing } from '../domain/promotion/direct-domain';
-import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
-import { shapeKeepsArea, subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
-import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
   FEATURE_KIND,
   isDirectDomainLeaf,
@@ -114,15 +98,10 @@ import {
   withAggregateChildIds,
   withKindLabel,
   normalizeKindLabel,
-  withLeafShape,
   type Feature,
-  type LeafFeature,
 } from '../domain/feature';
-import { createShape } from '../domain/ring';
-import { getVertex, type Vertex, type VertexStore } from '../domain/vertex';
-import { buildWeldIndex, vertexCoordKey, weldRingVertices, type WeldIndex } from '../domain/vertex-weld';
-import { liesMidEdge } from '../domain/knife/split-geometry';
-import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
+import { getVertex, type Vertex } from '../domain/vertex';
+import { compare as compareTime } from '../domain/time/normalized';
 import { existingSliceAt } from '../domain/hierarchy/existence';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
@@ -140,6 +119,7 @@ import { formatTimePoint } from './timeline/time-display';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 import { labelledMakeCommand, changedHistoryFeatureIds } from './consistency-command';
 import { type SpatialDetectorFor, detectAllOverlaps, introducedOverlapsDetector } from './consistency-overlap-detector';
+import { applyResolutionAt, type StopOf } from './consistency-resolution';
 
 /** The per-tool live binding the composition root injects as `startProcess`. */
 export interface LiveConsistencyBinding<Snapshot> {
@@ -361,598 +341,6 @@ function checkTimeOverExisting<Snapshot>(
 function checkConstraints(resultState: DomainRoot): readonly unknown[] {
   void resultState;
   return [];
-}
-
-// --- U06 difference write-back (applyResolution) ----------------------------
-
-/**
- * The vertex BODIES a feature's shape cites, resolved against `store`. Ids the
- * store cannot resolve are skipped (they cannot be weld candidates — a body-less id
- * would dangle in the write-back snapshot); an aggregate cites none.
- */
-function vertexBodiesOf(feature: Feature, store: VertexStore): Vertex[] {
-  const out: Vertex[] = [];
-  for (const id of referencedVertexIds(feature)) {
-    const vertex = getVertex(store, id);
-    if (vertex !== undefined) out.push(vertex);
-  }
-  return out;
-}
-
-/**
- * Rebuild a leaf shape from a GeoMultiPolygon, minting ids via the access ports —
- * EXCEPT where a boundary coordinate WELDS onto an existing vertex of `weld`, in
- * which case that vertex's id is cited and its body carried along (HB3-10).
- *
- * The weld decision (coordinate-identity key, the same-ring participation guard,
- * body carry-forward) lives entirely in the pure domain module `vertex-weld.ts`;
- * this adapter only supplies the candidates and stores the result, so the rule
- * cannot drift from the knife / merge / drill id-reuse convention (単一真実源).
- */
-function shapeFromMultiPolygon(
-  mp: GeoMultiPolygon,
-  nextVertexId: () => VertexId,
-  nextRingId: () => RingId,
-  weld: WeldIndex,
-): { shape: ReturnType<typeof createShape>; vertices: Vertex[] } | undefined {
-  const vertices: Vertex[] = [];
-  const raws: RawRing[] = [];
-
-  // Materialise ONE GeoJSON ring into its vertex run + ids: each coordinate is
-  // either welded onto an existing vertex or minted fresh. Returns undefined for a
-  // degenerate ring (<3 vertices) so the caller can skip it.
-  const buildRing = (coords: GeoMultiPolygon[number][number]): VertexId[] | undefined => {
-    const vertexIds: VertexId[] = [];
-    // The welded bodies MUST be pushed alongside the minted ones: reshapeInOwnHistory
-    // prunes the written-back snapshot store to what its features cite, and an id with
-    // no body in THAT snapshot is silently dropped (feature.ts pruneVertexStore) —
-    // which would make the whole adjust feature unresolvable (教訓 5.31 / FR-106(a),
-    // whose missing-vertex check is per-SNAPSHOT, not over the cross-history concat).
-    for (const v of weldRingVertices(coords, weld, nextVertexId)) {
-      vertices.push(v);
-      vertexIds.push(v.id);
-    }
-    return vertexIds.length >= 3 ? vertexIds : undefined;
-  };
-
-  for (const poly of mp) {
-    // poly[0] is the outer ring; poly[1..] are HOLES (a difference can carve a
-    // priority feature out of the interior of the adjust feature, yielding an
-    // outer ring + hole). Dropping the holes would re-create the very overlap the
-    // resolution removed, so U13 would re-detect it and never converge — carry
-    // every hole (FR-26 / 教訓 5.20).
-    const outer = poly[0];
-    if (outer === undefined) continue;
-    const outerIds = buildRing(outer);
-    if (outerIds === undefined) continue;
-    raws.push({ id: nextRingId(), vertexIds: outerIds, coords: outer, isOuter: true });
-    for (let h = 1; h < poly.length; h += 1) {
-      const holeCoords = poly[h];
-      if (holeCoords === undefined) continue;
-      const holeIds = buildRing(holeCoords);
-      if (holeIds === undefined) continue;
-      raws.push({ id: nextRingId(), vertexIds: holeIds, coords: holeCoords, isOuter: false });
-    }
-  }
-  if (raws.length === 0) return undefined;
-  // 輪の親は包含で決める。穴の中の飛び地は差分では独立の片になるので、片の順のまま組むと最上位の
-  // 領土が穴の中に重なる形で確定する（分け残しと同じ組み立て）。
-  return { shape: createShape(nestRingsByContainment(raws)), vertices };
-}
-
-/** 削りで戻さない頂点が無いこと（{@link applyResolutionAt} の B310）。 */
-const NOTHING_WITHHELD: ReadonlySet<VertexId> = new Set();
-
-/**
- * U06 — apply one resolution: subtract the priority feature's overlap from the
- * adjust feature, writing the trimmed shape back into the trial state. Returns
- * the new state, or `undefined` when the boolean op was rejected / the adjust
- * feature is not a resolvable leaf (so the orchestrator refuses rather than
- * commit a broken shape, 教訓 5.22 + R2). The adjust feature's history anchor at
- * the anchor time is rebuilt with the trimmed shape.
- */
-function applyResolutionAt(
-  access: DomainRootAccess,
-  anchorTime: TimePoint,
-  stopOf?: StopOf,
-): (state: DomainRoot, conflict: Conflict, resolution: Resolution) => DomainRoot | undefined {
-  const nextVertexId = access.nextVertexId;
-  const nextRingId = access.nextRingId;
-  const trimAt = (
-    state: DomainRoot,
-    time: TimePoint,
-    resolution: Resolution,
-    onlyIfStillOverlapping: boolean,
-    /** 期間の途中の錨を削るとき（下の注記）。どちらかがその年に面として居なければ、何もしない。 */
-    optional = false,
-    /** 戻さない優先した面の頂点（下の B310 の注記）。 */
-    withheld: ReadonlySet<VertexId> = NOTHING_WITHHELD,
-    /** 戻して辺の途中に入り、後の年に別の座標を持つ頂点を、ここへ集める（下の B310 の注記）。 */
-    sliding?: Set<VertexId>,
-  ): DomainRoot | undefined => {
-    if (nextVertexId === undefined || nextRingId === undefined) return undefined;
-    const adjustId = resolution.adjustFeatureId;
-    const features = featuresAt(state, time);
-    const vertices = verticesAt(state, time);
-    // Index the effective-feature list ONCE into a Map for O(1) lookups: this
-    // closure is invoked up to maxRounds × #conflicts times in the convergence
-    // loop (orchestrator U06), and the previous two Array.find scans were each
-    // O(n) over the full (5,000-scale) feature list — O(rounds × conflicts × n)
-    // redundant work. Mirrors the displayNamesAt byId pattern (bughunt-t2).
-    const byId = new Map<FeatureId, Feature>();
-    for (const f of features) byId.set(f.id, f);
-    const adjust = byId.get(adjustId);
-    const priority = byId.get(resolution.priorityFeatureId);
-    if (adjust === undefined || priority === undefined) return optional ? state : undefined;
-    if (adjust.kind !== 'leaf' || priority.kind !== 'leaf') return optional ? state : undefined;
-
-    const adjustArea = resolveLeafShape(adjust.shape, vertices);
-    const priorityArea = resolveLeafShape(priority.shape, vertices);
-    if (adjustArea === undefined || priorityArea === undefined) return undefined;
-    // 前の年の解決で削った形がこの年まで続いているなら、もう重なっていない（錨を増やさない）。
-    if (
-      onlyIfStillOverlapping &&
-      detectTerminalOverlaps([
-        { id: adjustId, shape: adjustArea },
-        { id: priority.id, shape: priorityArea },
-      ]).length === 0
-    ) {
-      return state;
-    }
-
-    // 面の全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。処理は
-    // 分け残しと同じ 1 本（開発ガイド §5.44）。引いた結果を整列し直さない（1 つの連続の枠にある）。
-    // 全部覆われたら何も残らないので断り、利用者に別の優先を選んでもらう（地物を黙って消さない）。
-    // 打ち直す点には、優先した面の頂点のうち削る前の削る面の輪の上に無いものも足す（B282）。削った面の新しい辺は
-    // 優先した面の辺そのものなので、その上の一直線上の頂点（辺に足しただけで曲げていない頂点）も削った面の頂点に
-    // なるはずだが、集合演算は一直線上の点を消す。戻した点は下の溶接の (A) で優先した面の id に当たり、共有頂点に
-    // なる（後の年にその頂点を動かすと削った面も付いて来る）。削る前の削る面の輪の上にある優先した面の頂点は、
-    // 削りと関係なく外から触れているだけの点なので戻さない（入れると、利用者が頼んでいない共有ができる。
-    // 逆向きの `shareTrimmedCorners` と同じ線）。
-    //
-    // 戻した頂点が後の年に動き、削った面がそれに付いて行くと、その年の削った面の領土リングが自分と交わる・長さ 0 の
-    // 辺ができる・領土リングの検査に新しく違反することがある（B310: 一直線上の頂点が後の年に同じ辺の上を削った面の
-    // 角の外まで滑ると、削った面の辺が折り返す）。そのときは、戻して辺の途中に入った頂点のうち後の年に別の座標を
-    // 持つものを全部、戻さずに削り直す（それらの頂点は共有しない。B282 の前と同じ形）。判定は解決の全部の年を削り
-    // 終えてから（下の `resolveWith` の呼び手）。後の年でも削る面と優先した面が重なるなら、同じ解決がその年を削り直し、
-    // 途中の折り返しは残らない。溶接で置き換わった角の付け替え（`snapWeldedCorners`）と、削った面の角を優先した面に
-    // 入れる処理（`shareTrimmedCorners`）が、同じときに共有をやめるのと同じ線（技術方針 §6.13）。存続期間の編集の
-    // 確定は確定する形の輪の検査を通らないので、ここで見る。
-    const restorable = offRings(vertexBodiesOf(priority, vertices), adjust, vertices).filter(
-      (v) => !withheld.has(v.id),
-    );
-    const adjustPoints = [
-      ...vertexBodiesOf(adjust, vertices).map((v) => v.coordinate),
-      ...restorable.map((v) => v.coordinate),
-    ];
-    const subtracted = subtractAcrossSeam(adjustArea, priorityArea, adjustPoints);
-    if (subtracted.kind !== 'ok') return undefined;
-    // HB3-10 — WELD the trimmed boundary onto the vertices that are already there,
-    // instead of re-minting the whole ring. The candidate order IS the precedence:
-    //   (A) the PRIORITY leaf — the requirement itself. Its boundary is what the
-    //       adjust feature was cut back to, so every difference-output coordinate
-    //       lying on it is literally the priority's own vertex; citing the SAME
-    //       VertexId is what makes the new common edge a real 共有頂点 (FR-30 琥珀 /
-    //       FR-31 連動移動) rather than two coincident-but-independent runs that a
-    //       later drag would tear apart (and re-open the resolved overlap).
-    //   (B) the ADJUST leaf ITSELF — its untouched corners must keep their identity.
-    //       The convergence loop trims the SAME adjust against several priorities in
-    //       one apply (orchestrator U13), so without (B) round 2 would re-mint the
-    //       whole ring and DESTROY round 1's weld, along with any pre-existing share
-    //       the adjust already had (the FR-95 継続規則, extended to resolution).
-    //   (C) the 直轄領 of the adjust leaf's 上位領域 (nearest first). Not an unrelated
-    //       neighbour: a 直轄領 cites its descendants' boundary vertices by id (B192), and
-    //       the add settle carved it with the adjust's UNTRIMMED shape, so the corners
-    //       where the trim now cuts (a 2 人目 crossing the 1 人目's edge off its
-    //       vertices) already exist there as the 直轄領's own vertices. Without (C) the
-    //       trim mints a second id at the same coordinate and the 直轄領 stops following
-    //       the child (B198 — the B152/B194 hole/overlap again, through the board).
-    // 溶接の候補はこの 3 つだけにする。結果にたまたま触れているだけの無関係の隣へ溶接すると、利用者が頼んで
-    // いない共有を作る。ただし、削った面が前から引いていた角 d が (A) で相手の角 e に置き換わったなら、d を
-    // 引いていたほかの面情報は、溶接の後で吸着と同じく e へ付け替える（下の `snapWeldedCorners`）。
-    //
-    // 相手の頂点が後の年に動く・別の頂点へ付け替えられるなら、削った面も **その年から一緒に動く**（所有者の
-    // 裁定 2026-11-08 午後。利用者が自分で吸着したのと同じ扱い）。溶接は相手の id をそのまま共有し、書いた
-    // あとで `followCitedVerticesAt` が後の年の錨を相手の動いた先の座標で挿す（吸着の後追いと同じ 1 本）。
-    // 以前は、後の年に動く相手の頂点は溶接せず別の id で同じ場所に置いていたので、後の年に隙間か重なりが
-    // できた。一緒に動いた結果、後の年で別の面と重なる・自分の輪が交わるなら、板のやり直しと形の関門が見る。
-    const weld = buildWeldIndex([
-      vertexBodiesOf(priority, vertices),
-      vertexBodiesOf(adjust, vertices),
-      ...enclosingDirectDomains(byId, adjustId).map((dd) => vertexBodiesOf(dd, vertices)),
-    ]);
-    const built = shapeFromMultiPolygon(subtracted.shape, nextVertexId, nextRingId, weld);
-    if (built === undefined) return undefined;
-    // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
-    if (!shapeKeepsArea(built.shape, built.vertices, subtracted.area)) return undefined;
-
-    const trimmed: LeafFeature = withLeafShape(adjust, built.shape);
-    // 削る面の自分の歴史の、その年の錨だけを書き換える（分割・穴あけの続く側と同じ 1 本。錨が既にその年に始まって
-    // いればその錨を、無ければその年に錨を挿す。前の年の形は変えない。FR-55）。その年に自分の歴史の錨へ載っていない
-    // （記録がほかの地物の歴史の錨の中にある揃っていない記録）なら、削らずに断る（B58-5）。
-    const histories = reshapeInOwnHistory(state.histories, adjustId, time, () => trimmed, built.vertices, calendar);
-    if (histories === undefined) return undefined;
-    // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
-    const written: DomainRoot = { ...state, histories };
-    const followed = followCitedVerticesAt(state, written, adjustId, time, calendar);
-    const pairs = weldedCorners(adjust, vertices, trimmed, built.vertices, priority);
-    // 後追いが後の年の錨を書いていなければ、戻した頂点は後の年に動かない（速さのため、まずこれだけを見る）。
-    if (sliding !== undefined && followed !== written) {
-      for (const id of restoredMidEdgeMovingLater(state, time, trimmed, built.vertices, restorable)) sliding.add(id);
-    }
-    return snapWeldedCorners(state, followed, pairs, time);
-  };
-  // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は押した年に居ないので、押した年では削れない。
-  // 削る前に、削る面の系列をその重なりの終わる年で割る（B153）。削りは次の錨まで効くので、割らなければ
-  // もう重ならない後の年まで削れたままになる。終わる年は確定の検査が見つけた期間（`ConflictSpan.until`）で、
-  // ここで計算し直さない。`stopOf` はその年より早く止める年（存続期間の編集の、新しく効くようになった区間の
-  // 終わり）。早いほうで割る。
-  //
-  // 期間の途中に始まる削る面の錨も、同じ解決で全部削る（B153 の GPT の審査）。検出の切れ目に無い錨が期間の
-  // 途中にあることがある: 同じ面を別の相手で先に削った解決が、その相手の重なりの終わりに挿した戻しの錨。
-  // 切れ目の年だけを削ると、削りはその錨で途切れ、検出のやり直しのたびに 1 つずつしか進まない（終わる年の
-  // 違う相手が 9 つあれば、やり直しの上限を超えて編集ごと断る）。期間の途中の錨は、まだ重なっているときだけ
-  // 削る（重なっていなければ錨を書き換えない）。
-  const resolveWith = (
-    state: DomainRoot,
-    conflict: Conflict,
-    resolution: Resolution,
-    withheld: ReadonlySet<VertexId>,
-    sliding?: Set<VertexId>,
-  ): DomainRoot | undefined => {
-    const adjustId = resolution.adjustFeatureId;
-    const times = conflict.slices ?? [anchorTime];
-    const stopAt: StopOf = (historyId, time) =>
-      earlierStop(spanUntil(conflict.time, time), stopOf?.(historyId, time) ?? null);
-    let work: DomainRoot = splitAtStops(state, adjustId, times, stopAt);
-    for (const { time, inside } of withAnchorsInside(work, adjustId, times, stopAt)) {
-      const next = trimAt(work, time, resolution, inside || times.length > 1, inside, withheld, sliding);
-      if (next === undefined) return undefined;
-      // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
-      // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
-      if (next === work) continue;
-      const shared = shareTrimmedCorners(work, next, adjustId, resolution.priorityFeatureId, time);
-      // 削った面が引かなくなった頂点が、直轄領だけに一直線上の頂点として残るなら、直轄領からも落とす（B324 の C-2）。
-      work = dropReleasedDirectDomainVertices(work, shared, adjustId, resolution.priorityFeatureId, time, calendar);
-    }
-    return work;
-  };
-  // B310 の判定（`trimAt` の注記）。削った結果の輪が壊れていて、後の年に滑る戻した頂点があるなら、それを戻さずに
-  // 削り直した結果を返す（仮決定 9: その頂点はどの年でも共有しない）。削り直しても別の理由で輪が壊れるときも同じ。
-  // 戻すと、その別の壊れに折り返しが重なって記録に入る（存続期間の編集の確定には輪の形の関門が無い。B322）。
-  // 面の追加では、どちらでも形の関門が断る。削り直しができない（面が崩れる）ときだけ、元の結果を返す。
-  return (state, conflict, resolution) => {
-    const sliding = new Set<VertexId>();
-    const work = resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding);
-    if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
-    return resolveWith(state, conflict, resolution, sliding) ?? work;
-  };
-}
-
-/** {@link offRings} が辺を緯度の帯で先に落とすときの余白（度）。`liesMidEdge` の幅（目盛り 2 つ）より十分広い。 */
-const OFF_RINGS_LAT_SLACK = 1e-4;
-
-/**
- * `candidates` のうち、`feature` の輪の上（輪の頂点と同じ点、または辺の途中）に無いもの（B282。削りの戻す点の
- * 絞り込み）。同じ点かは溶接と同じ量子化の鍵で、辺の途中かは `liesMidEdge`（経度 ±180 をまたぐ辺も見る）で見る。
- * 頂点の多い面どうしの削りを遅くしないよう、輪の座標は 1 度だけ引き、辺を緯度 1 度ごとの帯に分けて、点と同じ帯の
- * 辺だけを見る（緯度は周をまたがない）。
- */
-function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: VertexStore): Vertex[] {
-  const corners = new Set<string>();
-  const bands = new Map<number, { a: Vertex['coordinate']; b: Vertex['coordinate'] }[]>();
-  for (const ring of feature.shape.rings) {
-    const coords = ring.vertexIds.map((id) => getVertex(store, id)?.coordinate);
-    coords.forEach((a, i) => {
-      if (a === undefined) return;
-      corners.add(vertexCoordKey(a));
-      const b = coords[(i + 1) % coords.length];
-      if (b === undefined) return;
-      const last = Math.floor(Math.max(a.lat, b.lat) + OFF_RINGS_LAT_SLACK);
-      for (let band = Math.floor(Math.min(a.lat, b.lat) - OFF_RINGS_LAT_SLACK); band <= last; band += 1) {
-        const list = bands.get(band);
-        if (list === undefined) bands.set(band, [{ a, b }]);
-        else list.push({ a, b });
-      }
-    });
-  }
-  return candidates.filter((v) => {
-    if (corners.has(vertexCoordKey(v.coordinate))) return false;
-    const edges = bands.get(Math.floor(v.coordinate.lat)) ?? [];
-    return !edges.some((e) => liesMidEdge(v.coordinate, e.a, e.b));
-  });
-}
-
-/** 削る前の削る面の角 1 つ（id・座標・輪の前後の頂点）。 */
-interface CornerBefore {
-  readonly id: VertexId;
-  readonly coordinate: Vertex['coordinate'];
-  readonly sides: readonly Vertex[];
-}
-
-/**
- * 削りの溶接で、削る面が削る前に引いていた角 d が、同じ座標にある優先した面の頂点 e に置き換わった組（d → e）。
- * 溶接は優先した面の頂点を先に当てる（{@link applyResolutionAt} の (A)）ので、削った形の角が d と同じ座標にあると
- * e を引く。
- *
- * 組にするのは、削った形の e の角が d の角の続きであるものだけ: その角の輪の隣の頂点の少なくとも 1 つが、削る前の
- * d の辺の上にある（d の前後の頂点そのもの、同じ点、またはその辺の途中）。同じ点かは、角を引く鍵（`vertexCoordKey`）と
- * 同じく継ぎ目をまたいで読む（`samePointAcrossSeam`。削る面の記録が経度 180 をそのまま持ち、相手の頂点が -180 に
- * 畳まれている形がある。開発ガイド §5.107）。同じ座標の d があっても、d の輪が削りで
- * 丸ごと消え、e の角が別の輪の続きなら組にしない（GPT の審査の指摘 5: 2 つの輪が 1 点で接し、その点を別々の id で
- * 持つ形）。1 つの角に当てはまる d が 2 つ以上あって決められないときも組にしない。
- *
- * 削った形の e の角が、削る前から e だった角の続き（削る前の e の角の隣の頂点の上に、今の角の隣の頂点がある）なら、
- * 置き換わったのではないので組にしない。これは角ごとに見る: 削る面の別の輪が前から e を引いていても、d を e に
- * 置き換えた輪の角は組にする（GPT の審査の指摘: 原点で点で接する飛び地の輪が e を引き、もう 1 つの輪の d が削りで e に
- * 置き換わる形。面情報全体で「前から e を引いていたか」を見ると、d を使うほかの面情報が付け替わらなかった）。
- * d が削る前の記録に居た頂点か、同じダイアログで前の相手を削ったときに入った頂点かは問わない（どちらも、その年に
- * d を使っている面情報がある）。
- */
-function weldedCorners(
-  adjust: LeafFeature,
-  store: VertexStore,
-  trimmed: LeafFeature,
-  trimmedBodies: readonly Vertex[],
-  priority: LeafFeature,
-): readonly { readonly dragged: VertexId; readonly target: VertexId }[] {
-  const bodyOf = new Map(trimmedBodies.map((v) => [v.id, v]));
-  const now = new Set(referencedVertexIds(trimmed));
-  const partner = new Set(referencedVertexIds(priority));
-  // 削る前の角を座標の鍵で引けるようにする。削った形から消えた角（d の候補）と、相手の頂点で削る前から引いていた角
-  // （e が前から e だったかを見る）の両方。
-  const cornersByKey = new Map<string, CornerBefore[]>();
-  for (const ring of adjust.shape.rings) {
-    const ids = ring.vertexIds;
-    ids.forEach((id, j) => {
-      if (now.has(id) && !partner.has(id)) return;
-      const body = getVertex(store, id);
-      if (body === undefined) return;
-      const sides = [ids[(j - 1 + ids.length) % ids.length]!, ids[(j + 1) % ids.length]!]
-        .map((s) => getVertex(store, s))
-        .filter((s): s is Vertex => s !== undefined);
-      const key = vertexCoordKey(body.coordinate);
-      cornersByKey.set(key, [...(cornersByKey.get(key) ?? []), { id, coordinate: body.coordinate, sides }]);
-    });
-  }
-  const continues = (corner: CornerBefore, next: Vertex): boolean =>
-    corner.sides.some(
-      (s) =>
-        s.id === next.id ||
-        samePointAcrossSeam(s.coordinate, next.coordinate) ||
-        liesMidEdge(next.coordinate, corner.coordinate, s.coordinate),
-    );
-  const out = new Map<VertexId, VertexId>();
-  for (const ring of trimmed.shape.rings) {
-    const ids = ring.vertexIds;
-    ids.forEach((target, i) => {
-      if (!partner.has(target)) return;
-      const body = bodyOf.get(target);
-      if (body === undefined) return;
-      const corners = cornersByKey.get(vertexCoordKey(body.coordinate));
-      if (corners === undefined) return;
-      const neighbours = [ids[(i - 1 + ids.length) % ids.length]!, ids[(i + 1) % ids.length]!]
-        .map((n) => bodyOf.get(n))
-        .filter((n): n is Vertex => n !== undefined);
-      const continuing = corners.filter((c) => neighbours.some((n) => continues(c, n)));
-      if (continuing.some((c) => c.id === target)) return;
-      const matched = new Set(continuing.filter((c) => !now.has(c.id)).map((c) => c.id));
-      if (matched.size === 1) out.set([...matched][0]!, target);
-    });
-  }
-  return [...out].map(([dragged, target]) => ({ dragged, target }));
-}
-
-/**
- * 削りの溶接で置き換わった角の組（{@link weldedCorners}）ごとに、利用者が d を e へ吸着したのと同じ確定にする
- * （所有者の答え 2026-12-10: 吸着と同じく、d を使っている全部の面情報を e に付け替える）。中身は「頂点」の道具の
- * 吸着の確定と同じ 1 本（`applyWeldSnap`。開発ガイド §5.44）で、その年に d を引く面情報を e へ付け替え、後ろの錨へ
- * 持ち込み、e の後の年の動きに追わせ、吸着したことの記録を残す。`before` は削る前の根（e の後の年の動きを採る）。
- *
- * 付け替えた面情報が e と一緒に後の年に動いた結果、どこかの錨の面情報の領土リングが新しく領土リングの検査に
- * 違反する、または輪が自分と交わる・長さ 0 の辺ができるなら、その組は付け替えない（d のまま残す。上の B198 の
- * 角の共有と同じ扱い）。存続期間の編集の確定は、確定する形の輪の検査を通らないので、ここで見る（GPT の審査の
- * 指摘 6）。
- */
-function snapWeldedCorners(
-  before: DomainRoot,
-  trimmed: DomainRoot,
-  pairs: readonly { readonly dragged: VertexId; readonly target: VertexId }[],
-  time: TimePoint,
-): DomainRoot {
-  let work = trimmed;
-  for (const pair of pairs) {
-    const next = applyWeldSnap(before, work, pair, time, calendar);
-    if (next === work) continue;
-    if (breaksTrimmedRings(work, next)) continue;
-    work = next;
-  }
-  return work;
-}
-
-/**
- * 重なりのダイアログで `adjustId` を削った年 `time` に、**その削りで新しくできた**頂点（削る前の `before` のその年の
- * 削る面が引いていなかった頂点）のうち、優先した面（`priorityId`）の輪の辺の途中に乗っているものを、その辺にも
- * 入れて共有頂点にする（B198。所有者の答え 2026-11-23「根本の直しに進める」）。削りと関係の無い頂点（離れた飛び地の、
- * 前から優先した面に 1 点で触れているだけの角など）は入れない。入れると、その頂点を動かしたとき優先した面の境まで
- * 付いてくる（GPT の審査の指摘 2）。
- *
- * 削りは優先した面の境まで引くので、削った面の新しい角は優先した面の辺の上に生まれる。優先した面の頂点に当たる
- * 角は溶接（上の `buildWeldIndex`）で同じ id になるが、辺の途中の角は優先した面に頂点が無く T 字のまま残っていた。
- * そのままだと、その角を動かしても優先した面の辺は動かず、どの地物の土地でもない隙間ができる。目盛りへ丸めた角は
- * 相手の辺からわずかに外れるので、あとで削った面を優先した面の下位領域にする所属変更が、直轄領の面積の検算で断る。
- *
- * 入れ方は直轄領の交点と同じ 1 本（`insertVertexIntoAreaEdge`。形を変えない頂点の部品。開発ガイド §5.44）で、
- * 同じ辺を同じ座標で持つ全部の面情報（上位領域の直轄領など）の全部の歴史の錨に入れ、歴史の錨は増やさない（B368）。
- * 前の年へ入れるとその年に新しい重なりか T 字ができる角（斜めの辺で目盛りに丸めた角）は、押した年に錨を立てる今までの
- * 書き方で入れる。線情報には入れない。同じ辺に角が 2 つ乗ることがあるので、1 つ入れるたびに辺を探し直す。
- *
- * 別の年に別の座標を持つ頂点（削る前から削った面が持っていて、後の年の錨で動く角など）は、その座標と年の重なる
- * 歴史の錨には入らない（部品が錨ごとに決める）。入れると同じ年に同じ id が 2 つの座標を持ち、読み込みの検査が
- * 食い違いを言う。入らない年は T 字のまま残る（優先した面を後の年に動く角へ付いて行かせるかは、所有者の裁定が無い）。
- *
- * 入れた結果、入れた面情報の領土リングどうしが重なる・穴が外へはみ出すなど、領土リングの検査
- * （`validateRingHierarchy`。読み込みの検査と同じ 1 本）が新しく違反を言うなら、その頂点は入れない（T 字のまま
- * 残す）。削りの切り口は目盛りへ丸めるので優先した面の辺からわずかに外へ出ることがあり、入れると辺が膨らんで、
- * 同じ面の飛び地と重なる（GPT の審査の指摘 1）。後ろの錨へ引き継いだ分も見る。
- */
-function shareTrimmedCorners(
-  before: DomainRoot,
-  trimmed: DomainRoot,
-  adjustId: FeatureId,
-  priorityId: FeatureId,
-  time: TimePoint,
-): DomainRoot {
-  const adjustBefore = featureByIdAt(before, time, adjustId);
-  const old = new Set<VertexId>(adjustBefore === undefined ? [] : referencedVertexIds(adjustBefore));
-  let work = trimmed;
-  // 入れても優先した面に入らなかった頂点・入れない頂点は、もう試さない（同じ所を回らない）。
-  const tried = new Set<VertexId>(old);
-  for (;;) {
-    const features = featuresAt(work, time);
-    const adjust = features.find((f) => f.id === adjustId);
-    const priority = features.find((f) => f.id === priorityId);
-    if (adjust?.kind !== 'leaf' || priority?.kind !== 'leaf') return work;
-    const store = verticesAt(work, time);
-    const cited = new Set<VertexId>(priority.shape.rings.flatMap((ring) => ring.vertexIds));
-    let found: { readonly start: VertexId; readonly end: VertexId; readonly vertex: Vertex } | undefined;
-    search: for (const ring of adjust.shape.rings) {
-      for (const id of ring.vertexIds) {
-        if (cited.has(id) || tried.has(id)) continue;
-        const vertex = getVertex(store, id);
-        if (vertex === undefined) continue;
-        for (const edgeRing of priority.shape.rings) {
-          const i = midEdgeIndexOnRing(vertex.coordinate, edgeRing, store);
-          if (i < 0) continue;
-          const ids = edgeRing.vertexIds;
-          found = { start: ids[i]!, end: ids[(i + 1) % ids.length]!, vertex };
-          break search;
-        }
-      }
-    }
-    if (found === undefined) return work;
-    tried.add(found.vertex.id);
-    const histories = insertVertexIntoAreaEdge(
-      work.histories,
-      { startVertexId: found.start, endVertexId: found.end },
-      found.vertex,
-      time,
-      calendar,
-    );
-    if (breaksRingHierarchy(work.histories, histories, calendar)) continue;
-    work = { ...work, histories };
-  }
-}
-
-/**
- * 削った形 `trimmed`（頂点の体は `bodies`）に、戻す点 `restore` から一直線上の途中に入った頂点（輪の前後の頂点を
- * 結ぶ辺の上にある。集合演算が消していた点で、B282 で入るようになったもの）のうち、`time` より後の年に別の座標を
- * 持つもの（B310）。角に入った頂点は B282 の前から溶接で共有していたので数えない。輪の検査は頂点の多い面で重いので、
- * これが空でないときだけ回す。
- */
-function restoredMidEdgeMovingLater(
-  state: DomainRoot,
-  time: TimePoint,
-  trimmed: LeafFeature,
-  bodies: readonly Vertex[],
-  restore: readonly Vertex[],
-): ReadonlySet<VertexId> {
-  const restored = new Map(restore.map((v) => [v.id, v]));
-  const bodyOf = new Map(bodies.map((v) => [v.id, v.coordinate]));
-  const out = new Set<VertexId>();
-  for (const ring of trimmed.shape.rings) {
-    const ids = ring.vertexIds;
-    ids.forEach((id, i) => {
-      const vertex = restored.get(id);
-      const at = bodyOf.get(id);
-      const prev = bodyOf.get(ids[(i - 1 + ids.length) % ids.length]!);
-      const next = bodyOf.get(ids[(i + 1) % ids.length]!);
-      if (vertex === undefined || at === undefined || prev === undefined || next === undefined) return;
-      if (liesMidEdge(at, prev, next) && vertexMovesFrom(state.histories, vertex, time, calendar)) out.add(id);
-    });
-  }
-  return out;
-}
-
-/**
- * 削りの書き込み（`before` から `after`）で、どこかの錨の面情報の領土リングが、新しく自分と交わる・長さ 0 の辺を
- * 持つ・領土リングの検査に違反するようになったか（B310）。削りの溶接の付け替え（{@link snapWeldedCorners}）も
- * これで見る。
- */
-function breaksTrimmedRings(before: DomainRoot, after: DomainRoot): boolean {
-  return (
-    ringShapeViolationsIntroduced(before, after).length > 0 ||
-    breaksRingHierarchy(before.histories, after.histories, calendar)
-  );
-}
-
-/** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */
-type StopOf = (historyId: FeatureId, time: TimePoint) => TimePoint | null;
-
-/**
- * 削る年の並び（古い順）。切れ目の年 `times` と、それぞれの切れ目から止める年（`stopAt`。無ければ記録の終わり）
- * までの間に始まる、削る面の系列の錨の年（`inside`）。同じ年は 1 度だけ。
- */
-function withAnchorsInside(
-  state: DomainRoot,
-  adjustId: FeatureId,
-  times: readonly TimePoint[],
-  stopAt: StopOf,
-): readonly { readonly time: TimePoint; readonly inside: boolean }[] {
-  const byKey = new Map<number, { time: TimePoint; inside: boolean }>();
-  const keyOf = (t: TimePoint): number => normalizeTime(t, calendar) as unknown as number;
-  for (const time of times) byKey.set(keyOf(time), { time, inside: false });
-  for (const time of times) {
-    const found = findHistoryContaining(state, adjustId, time, calendar);
-    if (found === undefined) continue;
-    const stop = stopAt(found.history.featureId, time);
-    for (const entry of found.history.series.entries) {
-      if (compareTime(entry.start, time, calendar) <= 0) continue;
-      if (stop !== null && compareTime(entry.start, stop, calendar) >= 0) continue;
-      const key = keyOf(entry.start);
-      if (!byKey.has(key)) byKey.set(key, { time: entry.start, inside: true });
-    }
-  }
-  return [...byKey.values()].sort((a, b) => compareTime(a.time, b.time, calendar));
-}
-
-/** `time` を含む重なりの期間の終わり（その年からは重ならない）。終わらない・期間を言わない検出なら null。 */
-function spanUntil(conflictTime: Conflict['time'], time: TimePoint): TimePoint | null {
-  if (conflictTime.kind !== 'range') return null;
-  const span = conflictTime.spans.find(
-    (sp) => compareTime(sp.from, time, calendar) <= 0 && (sp.until === null || compareTime(time, sp.until, calendar) < 0),
-  );
-  return span?.until ?? null;
-}
-
-function earlierStop(a: TimePoint | null, b: TimePoint | null): TimePoint | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return compareTime(a, b, calendar) <= 0 ? a : b;
-}
-
-/**
- * 解決で `adjustId` を `times` の年に削る前に、削りを止める年（`stopOf`）で、削る面の系列の錨を割る（その年に
- * 効いている錨と同じ中身の錨を挿す。{@link splitSeriesAt}。開発ガイド §5.89: 区間の境目で割り、意図した区間の外を
- * 触らない）。
- * 削りは「その年にちょうど始まる錨があればその錨を書き換え、無ければ錨を挿す」ので、どちらでも次の錨まで
- * 効く。割れば、止める年から先は削る前の形のまま残る。挿す中身は **いまの作業中の状態** の錨なので、同じ面を
- * 別の組で先に削っていれば、その削りは残る。止める年が無い・既にその年に錨がある・その年に存在しないなら
- * 割らない。
- */
-function splitAtStops(state: DomainRoot, adjustId: FeatureId, times: readonly TimePoint[], stopOf: StopOf): DomainRoot {
-  let work = state;
-  for (const time of times) {
-    const found = findHistoryContaining(work, adjustId, time, calendar);
-    if (found === undefined) continue;
-    const end = stopOf(found.history.featureId, time);
-    if (end === null) continue;
-    const split = splitSeriesAt(found.history.series, found.history.featureId, end, calendar);
-    if (split === found.history.series) continue;
-    const history: FeatureHistory = { featureId: found.history.featureId, series: split };
-    work = { ...work, histories: work.histories.map((h, i) => (i === found.index ? history : h)) };
-  }
-  return work;
 }
 
 // --- factories --------------------------------------------------------------
