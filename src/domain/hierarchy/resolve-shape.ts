@@ -17,9 +17,9 @@
 
 import type { Feature, LeafFeature } from '../feature';
 import { FEATURE_KIND } from '../feature';
-import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
+import { alignMultiPolygon, referenceLonForPair } from '../geo/index';
 import { subdivideLongEdges } from '../geo/long-edge';
-import { union, BOOLEAN_OP_STATUS } from '../geometry/boolean-ops';
+import { union, BOOLEAN_OP_STATUS, type BooleanOpResult } from '../geometry/boolean-ops';
 import type { InvariantViolation as GeoInvariantViolation } from '../geometry/invariants';
 import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon, type GeoRing } from '../geometry/types';
 import type { FeatureId } from '../ids';
@@ -190,22 +190,6 @@ export function leafShapePieces(shape: Shape): readonly (readonly Ring[])[] | un
 // --- the single resolution entry point (教訓5.29) ---------------------------
 
 /**
- * Resolve the derived area of `featureId`. Leaf → its own resolved shape;
- * aggregate (anything with children, by result state) → the U06 union of its
- * direct children's resolved areas. Cycle-safe and finite via a `visited` set
- * (教訓5.28): a child that loops back is skipped, never re-entered.
- *
- * A feature that BOTH owns an explicit shape (a declared leaf) AND has children —
- * the「末端→集約」transition state the add / affiliation flow can leave behind when
- * a child is attached to an existing leaf (FR-35 末端→集約 is owned by another unit
- * and need not have run) — is NOT treated as a pure aggregate that throws away its
- * own footprint. Its derived area is the union of its OWN leaf shape with its
- * children's areas, so a parent that gained a child never silently loses its own
- * territory on the map / in hit-test (one resolution drives both — 教訓5.29; pieces
- * intact — 教訓5.1). A pure aggregate (kind === Aggregate, no shape field — FR-35)
- * has no own area, so its derived area stays exactly the union of children.
- */
-/**
  * Union a set of sibling areas into one, PAIRWISE in a balanced tree rather than by
  * folding them one-at-a-time into a running accumulator.
  *
@@ -235,8 +219,7 @@ function unionAreasPairwise(
   if (operands.length === 0) return ok(EMPTY_MULTI_POLYGON);
   let rejected: ShapeResolutionFailure | undefined;
   const merged = mergePairwise(operands, (a, b) => {
-    const ref = a.length > 0 ? referenceLonForMultiPolygon(a) : referenceLonForMultiPolygon(b);
-    const result = union(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
+    const result = unionPairAcrossSeam(a, b);
     if (result.status === BOOLEAN_OP_STATUS.Rejected) {
       rejected = {
         kind: SHAPE_RESOLUTION_FAILURE.UnionRejected,
@@ -245,12 +228,26 @@ function unionAreasPairwise(
       };
       return undefined;
     }
-    // 派生の形の長い辺を刻む（B105）。集合演算は一直線上の点を消すので、幅の広い面の和は
-    // 経度 180 度以上の 1 本の辺を持ちうる。そのまま次の整列や画面へ渡すと別の形になる。
-    return subdivideLongEdges(result.result);
+    return result.result;
   });
   if (rejected !== undefined) return failed(rejected);
   return ok(merged ?? EMPTY_MULTI_POLYGON);
+}
+
+/**
+ * 2 つの面を足す（和の 1 回分）。継ぎ目をまたいで隣り合う面は、解いたままの座標では 360 度近く離れているので、
+ * 先に同じ周へ揃える（基準は `a`、`a` が空なら `b`。{@link referenceLonForPair}）。断られたら集合演算の断りをそのまま返す。
+ *
+ * 集約地物の派生の形（上。2 つずつ組にする）と、直轄領を作るための下位領域の和（`promotion/promote.ts`。1 つずつ足す）が
+ * この 1 本を通る。組み方は呼び手ごとに違う（`docs/現状.md` の B260）。
+ */
+export function unionPairAcrossSeam(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
+  const ref = referenceLonForPair(a, b);
+  const result = union(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
+  if (result.status === BOOLEAN_OP_STATUS.Rejected) return result;
+  // 派生の形の長い辺を刻む（B105）。集合演算は一直線上の点を消すので、幅の広い面の和は
+  // 経度 180 度以上の 1 本の辺を持ちうる。そのまま次の整列や画面へ渡すと別の形になる。
+  return { status: BOOLEAN_OP_STATUS.Ok, result: subdivideLongEdges(result.result) };
 }
 
 /**
@@ -284,6 +281,22 @@ export function mergePairwise<T>(
   return level[0];
 }
 
+/**
+ * Resolve the derived area of `featureId`. Leaf → its own resolved shape;
+ * aggregate (anything with children, by result state) → the U06 union of its
+ * direct children's resolved areas. Cycle-safe and finite via a `visited` set
+ * (教訓5.28): a child that loops back is skipped, never re-entered.
+ *
+ * A feature that BOTH owns an explicit shape (a declared leaf) AND has children —
+ * the「末端→集約」transition state the add / affiliation flow can leave behind when
+ * a child is attached to an existing leaf (FR-35 末端→集約 is owned by another unit
+ * and need not have run) — is NOT treated as a pure aggregate that throws away its
+ * own footprint. Its derived area is the union of its OWN leaf shape with its
+ * children's areas, so a parent that gained a child never silently loses its own
+ * territory on the map / in hit-test (one resolution drives both — 教訓5.29; pieces
+ * intact — 教訓5.1). A pure aggregate (kind === Aggregate, no shape field — FR-35)
+ * has no own area, so its derived area stays exactly the union of children.
+ */
 export function resolveFeatureArea(
   forest: Forest,
   store: VertexStore,

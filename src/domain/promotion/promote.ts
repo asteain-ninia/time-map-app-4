@@ -21,18 +21,9 @@ import {
   type AggregateFeature,
   type LeafFeature,
 } from '../feature';
-import {
-  alignMultiPolygon,
-  referenceLonForMultiPolygon,
-} from '../geo/index';
-import {
-  isOk,
-  union as geoUnion,
-  type GeoMultiPolygon,
-} from '../geometry/index';
-import { subdivideLongEdges } from '../geo/long-edge';
+import { isOk, type GeoMultiPolygon } from '../geometry/index';
 import type { Forest } from '../hierarchy/forest';
-import { resolveFeatureArea, resolveLeafShape } from '../hierarchy/resolve-shape';
+import { resolveFeatureArea, resolveLeafShape, unionPairAcrossSeam } from '../hierarchy/resolve-shape';
 import {
   asFeatureId,
   asRingId,
@@ -272,7 +263,15 @@ export function promoteFeature(
 // 下位領域の和 (片落とし禁止 教訓 5.1; 派生形状の単一解決判定 教訓 5.29)
 // ---------------------------------------------------------------------------
 
-/** 獲得下位領域それぞれの派生形状 (U08 単一解決) を U06 union で全片合成する。 */
+/**
+ * 獲得下位領域それぞれの派生形状 (U08 単一解決) を U06 union で全片合成する。和の 1 回分（継ぎ目の整列と長い辺の刻み）は、
+ * 集約地物の派生の形と同じ 1 本（`unionPairAcrossSeam`）。
+ *
+ * 組み方は、それまでの和へ 1 つずつ足す形のまま（派生の形は 2 つずつ組にする）。下位領域が 1 つでも空の面との和に通る
+ * ので、量子化と不変条件の検査を通らない形を「元形状 − 下位領域の和」（直轄領の記録になる）の元にしない。組み方を
+ * 2 つずつに替えると、下位領域どうしの辺が交わる記録や、境が斜めで幅の広い記録で、直轄領の記録が変わりうる（頂点の
+ * 座標が格子 1 目盛り違う・外周が引く頂点が違う・作るか断るかが違う。`docs/現状.md` の B260）。
+ */
 function unionChildAreas(
   forest: Forest,
   store: VertexStore,
@@ -282,22 +281,9 @@ function unionChildAreas(
   for (const cid of childIds) {
     const res = resolveFeatureArea(forest, store, cid);
     if (res.status !== 'ok') return undefined;
-    // R3 seam alignment (audit root cause A): each child area is resolved from RAW
-    // stored representatives, so a child whose territory straddles the seam (or
-    // whose vertex list merely starts on the opposite seam side from the
-    // accumulator) sits ~360° away from the running union. Unioned as-is, two
-    // seam-adjacent children (+179 / −179, ~2° apart) are ~358° apart and the union
-    // scatters them instead of joining them. Anchor BOTH operands onto ONE common
-    // branch (the accumulator's outer-ring reference, falling back to the child's
-    // when the accumulator is empty) through the single alignment source of truth
-    // before the op (単一真実源 — same helper the resolve-shape union path uses).
-    // Identity for single-branch (non-seam) inputs, so the common case is unchanged.
-    const ref =
-      acc.length > 0 ? referenceLonForMultiPolygon(acc) : referenceLonForMultiPolygon(res.area);
-    const merged = geoUnion(alignMultiPolygon(acc, ref), alignMultiPolygon(res.area, ref));
+    const merged = unionPairAcrossSeam(acc, res.area);
     if (!isOk(merged)) return undefined;
-    // 和の結果の長い辺は、次の整列で別の形になるので先に刻む（B105）。
-    acc = subdivideLongEdges(merged.result);
+    acc = merged.result;
   }
   return acc;
 }

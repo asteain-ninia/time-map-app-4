@@ -28,7 +28,7 @@ import {
   alignMultiPolygon,
   commonLonFrame,
   placeInLonFrame,
-  referenceLonForMultiPolygon,
+  referenceLonForPair,
   replicateAcrossSeam,
 } from '../geo/index';
 import { difference, isOk, union } from '../geometry/boolean-ops';
@@ -478,14 +478,6 @@ function resolveChildAreas(
   return areas;
 }
 
-/**
- * 2 つの独立した面を比べるときの共通の基準（{@link areasEqualWithinTolerance} が使う）。`a` の
- * 外周の基準、`a` が空なら `b` の基準。
- */
-function commonRef(a: GeoMultiPolygon, b: GeoMultiPolygon): number {
-  return a.length > 0 ? referenceLonForMultiPolygon(a) : referenceLonForMultiPolygon(b);
-}
-
 function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon | undefined {
   const merged = union(a, b);
   return isOk(merged) ? merged.result : undefined;
@@ -526,7 +518,7 @@ export function areasEqualWithinTolerance(a: GeoMultiPolygon, b: GeoMultiPolygon
 function directionalDiffEmpty(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
   // 同じ周へ揃え、`b` は ±360 の写しで引く（B108）。整列は基準 ±180 の窓の片側にしか置かないので、
   // 幅いっぱいの面と継ぎ目にかかる子の和では、片側の半分が 1 周ずれて「等しくない」に見える。
-  const ref = commonRef(a, b);
+  const ref = referenceLonForPair(a, b);
   const subject = alignMultiPolygon(a, ref);
   const diff = difference(subject, replicateAcrossSeam(alignMultiPolygon(b, ref), subject));
   return isOk(diff) && isMultiPolygonEmpty(diff.result);
