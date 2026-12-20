@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import { getCalendar } from '../time/calendar';
 import { normalize } from '../time/normalized';
-import { timePointYear } from '../time/time-point';
+import { timePointYear, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { INCONSISTENCY, checkConsistency, createSpatialOverlapProbe, distinctAnchorTimes } from './consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS } from './fixtures';
 
@@ -34,15 +34,28 @@ it('B58: pair differential matches full slices, including seam, changing parent,
     const times = distinctAnchorTimes(histories, CAL);
     // 読み込みの検査が調べる時点: 錨の始まり 100・120 と、donor の終わり 140（d の頂点が欠ける）。
     expect(times.map((t) => t.year)).toEqual([100, 120, 140]);
-    for (const time of times) {
-      const day = normalize(time, CAL);
+    // 修復の流れは、元の行の時点を今の記録で調べる。先の修復で錨が消えると、その時点は境目でなくなる。
+    // そこで境目のほか、境目の間（110・130 年）と最後の境目の後（150 年）の 1 組の判定も、直前の境目の
+    // 読み込みの検査と比べる。最初の境目より前（99 年）は、どの組も重ならない。
+    const probeTimes: [TimePoint, TimePoint | null][] = [
+      [timePointYear(99), null],
+      [timePointYearMonthDay(100, 1, 1), times[0]!],
+      ...times.map((t) => [t, t] as [TimePoint, TimePoint]),
+      [timePointYear(110), times[0]!],
+      [timePointYear(130), times[1]!],
+      [timePointYear(150), times[2]!],
+    ];
+    for (const [time, boundary] of probeTimes) {
+      const day = boundary === null ? null : normalize(boundary, CAL);
       const overlaps = report.inconsistencies.filter(
         (r) => r.kind === INCONSISTENCY.TerminalExclusion && r.atTime !== undefined && normalize(r.atTime, CAL) === day,
       );
       const probe = createSpatialOverlapProbe(histories,CAL,time);
       for (const aId of ids) {
         for (const bId of ids) {
-          expect(probe(aId,bId)).toBe(overlaps.some((r) => r.featureIds.includes(aId) && aId !== bId && r.featureIds.includes(bId)));
+          expect(probe(aId,bId), `${String(time.year)} ${String(aId)}/${String(bId)}`).toBe(
+            overlaps.some((r) => r.featureIds.includes(aId) && aId !== bId && r.featureIds.includes(bId)),
+          );
         }
       }
     }
