@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { buildForest } from '../hierarchy/forest';
+import { buildForest, hasChildren } from '../hierarchy/forest';
 import { transferSharing, createSharedVertexState, sharedVertexIds, type ContainerEntry } from '../shared-vertex';
 import { asFeatureId, asRingId, type VertexId } from '../ids';
 import { createVertex, createVertexStore, getVertex } from '../vertex';
@@ -472,7 +472,7 @@ describe('受け入れ基準 5: 不可分 1 アンドゥ・共有頂点継続', 
 // 結合の編集案は、結果地物に錨を打つ形で整合性維持プロセスへ渡る（確定の経路は
 // `ui/consistency-binding.ts` の `createLiveMergeBinding`）。
 describe('受け入れ基準 5 (U13 結合): 編集案の写像', () => {
-  it('toMergeEditProposal は結果地物に錨を打ち、編集案の結果を中身に載せる', () => {
+  it('toMergeEditProposal は結果地物に錨を打ち、編集案の結果を中身に載せる。その結果は末端排他・階層整合を保つ', () => {
     const a = rectLeaf('a', 0, 0, 10, 10);
     const b = rectLeaf('b', 10, 0, 20, 10);
     const features = featuresOf([a, b]);
@@ -493,6 +493,22 @@ describe('受け入れ基準 5 (U13 結合): 編集案の写像', () => {
     expect(editProposal.anchorTime).toBe(at);
     expect(editProposal.snapshot.nextFeatures).toBe(p.nextFeatures);
     expect(editProposal.snapshot.nextVertices).toBe(p.nextVertices);
+
+    // 載せた結果の不変条件: 元の地物は残らず、結果地物が 1 つ居て forest に組め、親はぶら下がらない。
+    // 末端どうしの結合なので、結果は下位領域を持たない末端地物（末端排他）。
+    const next = p.nextFeatures;
+    const byId = new Map(next.map((f) => [f.id, f] as const));
+    for (const id of p.deletedIds) expect(byId.has(id)).toBe(false);
+    expect(byId.has(fid('a'))).toBe(false);
+    expect(byId.has(fid('b'))).toBe(false);
+    const forest = buildForest(next);
+    expect(forest.byId.has(p.resultFeatureId)).toBe(true);
+    for (const f of next) {
+      if (f.parentId !== undefined) expect(byId.has(f.parentId)).toBe(true);
+    }
+    expect(p.mergeKind).toBe(MERGE_KIND.LeafOnly);
+    expect(byId.get(p.resultFeatureId)?.kind).toBe('leaf');
+    expect(hasChildren(forest, p.resultFeatureId)).toBe(false);
   });
 });
 
