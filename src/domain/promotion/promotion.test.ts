@@ -430,6 +430,48 @@ describe('下位領域が P の外にはみ出しても断らない（P の土�
 });
 
 // ===========================================================================
+// 世界端ラップ (技術方針 R3)
+// ===========================================================================
+
+describe('世界端ラップ整合 (R3)', () => {
+  it('経度 ±180 をまたぐ元形状でも差分・直轄領が分断・片落としを起こさない', () => {
+    // P: 経度 170..190（= 170..-170）を 1 本の輪で持つ末端地物。C: 経度 170..180 の西半分で、東の辺が
+    // ちょうど継ぎ目に乗る。直轄領は継ぎ目の東側 180..190（= -180..-170）。
+    const ringLeaf = (id: string, lons: readonly [number, number], color: ColorInfo) => {
+      const vs = [
+        createCoordinate(lons[0], 0),
+        createCoordinate(lons[1], 0),
+        createCoordinate(lons[1], 10),
+        createCoordinate(lons[0], 10),
+      ].map((c) => createVertex(vid(), c));
+      const ring = createTerritoryRing(asRingId(`r-${id}`), vs.map((v) => v.id));
+      const leaf = createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), color, createShape([ring]));
+      return { leaf, vertices: vs };
+    };
+    const parent = ringLeaf('P', [170, -170], COLOR);
+    const child = ringLeaf('C', [170, 180], COLOR2);
+    const vertices = storeOf(parent.vertices, child.vertices);
+    const originalMp = resolveLeafShape(parent.leaf.shape, vertices)!;
+
+    // 継ぎ目をまたぐ正当な形は断られず、直轄領ができる。
+    const a = affiliate([parent.leaf, child.leaf], vertices, ['C']);
+    const dd = a.directDomain;
+    if (dd === undefined) throw new Error('直轄領が無い');
+    expect(dd.shape.rings.filter((rg) => rg.kind === RING_KIND.Territory)).toHaveLength(1);
+    expect(
+      areasEqualWithinTolerance(
+        resolveLeafShape(dd.shape, a.vertices)!,
+        boxArea({ lon0: -180, lat0: 0, lon1: -170, lat1: 10 }),
+      ),
+    ).toBe(true);
+
+    // 下位領域と直轄領の和 = 元の P の形（継ぎ目で別の片に分かれていても、周を揃えて比べる）。
+    expect(areasEqualWithinTolerance(areaOfP(a), originalMp)).toBe(true);
+    expect(validateHierarchy(a.proposal.nextFeatures, { vertexStore: a.vertices }).ok).toBe(true);
+  });
+});
+
+// ===========================================================================
 // 基準 10: 純粋性・種別ラベル非関与
 // ===========================================================================
 
