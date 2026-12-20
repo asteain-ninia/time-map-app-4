@@ -15,6 +15,7 @@ import {
   type GeoMultiPolygon,
   type GeoPolygon,
 } from '../geometry/index';
+import { multiPolygonBBox, type BBox } from '../spatial/bbox';
 
 /** 片の方角（8 方位＋中央）。日本語の語は UI の文言表が持つ。 */
 export const PIECE_DIRECTION = {
@@ -57,32 +58,6 @@ const SECTORS: readonly PieceDirection[] = [
   PIECE_DIRECTION.South,
   PIECE_DIRECTION.SouthEast,
 ];
-
-interface Box {
-  readonly minLon: number;
-  readonly maxLon: number;
-  readonly minLat: number;
-  readonly maxLat: number;
-}
-
-function boxOf(mps: readonly GeoMultiPolygon[]): Box | undefined {
-  let minLon = Infinity;
-  let maxLon = -Infinity;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  for (const mp of mps) {
-    for (const poly of mp) {
-      for (const c of poly[0] ?? []) {
-        if (c.lon < minLon) minLon = c.lon;
-        if (c.lon > maxLon) maxLon = c.lon;
-        if (c.lat < minLat) minLat = c.lat;
-        if (c.lat > maxLat) maxLat = c.lat;
-      }
-    }
-  }
-  if (!Number.isFinite(minLon)) return undefined;
-  return { minLon, maxLon, minLat, maxLat };
-}
 
 /** 平面の符号付き面積の 2 倍と、重心のモーメント（靴紐公式）。 */
 function ringMoments(ring: readonly WorldCoordinate[]): {
@@ -130,10 +105,10 @@ function centroidOf(mp: GeoMultiPolygon): WorldCoordinate | undefined {
     });
   }
   if (Math.abs(area) < 1e-12) {
-    const b = boxOf([mp]);
+    const b = multiPolygonBBox(mp);
     return b === undefined
       ? undefined
-      : createCoordinate((b.minLon + b.maxLon) / 2, (b.minLat + b.maxLat) / 2);
+      : createCoordinate((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2);
   }
   return createCoordinate(mx / (3 * area), my / (3 * area));
 }
@@ -145,11 +120,11 @@ function centroidOf(mp: GeoMultiPolygon): WorldCoordinate | undefined {
 function interiorPoint(poly: GeoPolygon): WorldCoordinate | undefined {
   const c = centroidOf([poly]);
   if (c !== undefined && pointInPolygon(c, poly) === POINT_LOCATION.Inside) return c;
-  const b = boxOf([[poly]]);
+  const b = multiPolygonBBox([poly]);
   if (b === undefined) return c;
   let best: { len: number; point: WorldCoordinate } | undefined;
   for (let k = 1; k < 8; k += 1) {
-    const y = b.minLat + ((b.maxLat - b.minLat) * k) / 8;
+    const y = b.minY + ((b.maxY - b.minY) * k) / 8;
     const xs: number[] = [];
     for (const ring of poly) {
       for (let i = 0; i < ring.length; i += 1) {
@@ -171,11 +146,11 @@ function interiorPoint(poly: GeoPolygon): WorldCoordinate | undefined {
   return best?.point ?? c;
 }
 
-function directionOf(point: WorldCoordinate, box: Box): PieceDirection {
-  const cx = (box.minLon + box.maxLon) / 2;
-  const cy = (box.minLat + box.maxLat) / 2;
-  const hx = Math.max((box.maxLon - box.minLon) / 2, 1e-12);
-  const hy = Math.max((box.maxLat - box.minLat) / 2, 1e-12);
+function directionOf(point: WorldCoordinate, box: BBox): PieceDirection {
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+  const hx = Math.max((box.maxX - box.minX) / 2, 1e-12);
+  const hy = Math.max((box.maxY - box.minY) / 2, 1e-12);
   const dx = (point.lon - cx) / hx;
   const dy = (point.lat - cy) / hy;
   if (Math.hypot(dx, dy) < CENTER_RADIUS) return PIECE_DIRECTION.Center;
@@ -189,7 +164,7 @@ function directionOf(point: WorldCoordinate, box: Box): PieceDirection {
  * 札は各片の **いちばん大きい多角形** の内側に置く（飛び地付きの片でも本体に出す）。
  */
 export function summarizePieces(pieces: readonly GeoMultiPolygon[]): PieceSummary[] {
-  const box = boxOf(pieces);
+  const box = multiPolygonBBox(pieces.flat());
   return pieces.map((mp, i) => {
     const centroid = centroidOf(mp) ?? createCoordinate(0, 0);
     let largest: GeoPolygon | undefined;
