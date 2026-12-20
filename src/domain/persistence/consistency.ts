@@ -72,7 +72,7 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { quantizedEqual } from '../geometry/index';
 import type { DomainProject, FeatureHistory } from './serialize';
 import { guestIdsOf, isOrphanHistory } from '../affiliation/own-series';
-import { featureDisplayNameIn } from '../editing/containing-history';
+import { featureDisplayNameIn, latestRecordedNames } from '../editing/containing-history';
 import { featureIdsInAnyAnchor } from '../affiliation/vanished-references';
 import { detectUnsharedSeams, UNSHARED_SEAM_DETAIL } from './consistency-seams';
 
@@ -1233,14 +1233,16 @@ function forbiddenSharingDetail(a: VertexOwnerKind, b: VertexOwnerKind): string 
 //
 // 共有頂点を作れるのは面情報どうしと線情報どうしだけ（FR-30）。それ以外の組が同じ頂点 id を
 // 引いていれば、その組を 1 件ずつ報せる（頂点ごと・年ごとには出さない。同じ組が何百の頂点・
-// 何十の錨で重なっても 1 件）。名前は、その地物を最初に見た錨のもの。組の並びは点・線・面の順
-// （同じ種類どうしは id の順）。
+// 何十の錨で重なっても 1 件）。名前は、記録から引く決まりの 1 本（`latestRecordedNames`）で、
+// 名前のある記録のうち最も新しいもの。組の並びは点・線・面の順（同じ種類どうしは id の順）。
 
-function detectForbiddenSharedVertices(histories: readonly FeatureHistory[]): Inconsistency[] {
+function detectForbiddenSharedVertices(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+): Inconsistency[] {
   const owners = new Map<VertexId, Map<FeatureId, VertexOwnerKind>>();
-  const names = new Map<FeatureId, string>();
+  const names = latestRecordedNames(histories, calendar);
   const note = (feature: Feature, kind: VertexOwnerKind, id: VertexId): void => {
-    if (!names.has(feature.id)) names.set(feature.id, feature.attributes.name);
     let byFeature = owners.get(id);
     if (byFeature === undefined) owners.set(id, (byFeature = new Map()));
     byFeature.set(feature.id, kind);
@@ -1320,7 +1322,7 @@ export function checkConsistency(project: DomainProject, calendar: Calendar): Co
   inconsistencies.push(...detectRecordsOutsideOwnSeries(project.histories));
 
   // 頂点を共有できない組（線情報と面情報、点情報とほかの地物。年をまたいで 1 組 1 件）。
-  inconsistencies.push(...detectForbiddenSharedVertices(project.histories));
+  inconsistencies.push(...detectForbiddenSharedVertices(project.histories, calendar));
 
   // どの年にも存在しない記録（年を持たない 1 行）。置き場の行の後に並べる（修復のダイアログは置き場の行を先に当てる）。
   const everPresent = featureIdsInAnyAnchor(project.histories);

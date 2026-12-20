@@ -32,6 +32,10 @@ function history(
   };
 }
 
+function nameless(feature: Feature): Feature {
+  return { ...feature, attributes: { ...feature.attributes, name: '' } };
+}
+
 function aggHistory(owner: string, feature: Feature): FeatureHistory {
   return {
     featureId: fid(owner),
@@ -76,5 +80,64 @@ describe('emptiedReturnLines（再び現れる年の予告）', () => {
       calendar,
     );
     expect(lines).toEqual(['自動で消える「leaf-D」は、2000年から再び現れます。']);
+  });
+});
+
+describe('名前の無い地物の予告（仮決定 74）', () => {
+  it('輪になる年に居て名前の無い行き先は、別年の名前ではなく id で言う', () => {
+    const histories = [
+      aggHistory('T', aggregate('T', ['C'])),
+      history('C', [[1000, leafTile('C', 0, 0, 10, 10, 'T')]]),
+      {
+        featureId: fid('D'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('anc-D-0', [leafTile('D', 20, 0, 10, 10).feature], []), Y(1000), null),
+            createAnchorEntry(
+              anchorOf('anc-D-1', [nameless(leafTile('D', 20, 0, 10, 10, 'T').feature)], []),
+              Y(1500),
+              null,
+            ),
+          ],
+        },
+      },
+    ];
+    const features = [
+      aggregate('T', ['C']),
+      leafTile('C', 0, 0, 10, 10, 'T').feature,
+      nameless(leafTile('D', 20, 0, 10, 10).feature),
+    ];
+    const line = reparentCycleNotice(
+      histories,
+      features,
+      [fid('T')],
+      { kind: CARRY_DESTINATION.Existing, parentId: fid('D') },
+      Y(1000),
+      calendar,
+    );
+    expect(line).toContain('「D」');
+    expect(line).not.toContain('leaf-D');
+    expect(line).not.toContain('「」');
+  });
+
+  it('再び現れる年に名前の無い集約地物は、別年の名前ではなく id で言う', () => {
+    const histories: FeatureHistory[] = [
+      {
+        featureId: fid('D'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('anc-D-0', [leafTile('D', 20, 0, 10, 10).feature], []), Y(1000), null),
+            createAnchorEntry(anchorOf('anc-D-1', [nameless(leafTile('D', 20, 0, 10, 10).feature)], []), Y(2000), null),
+          ],
+        },
+      },
+    ];
+    const lines = emptiedReturnLines(
+      histories,
+      [{ featureId: fid('D'), emptiedAtStart: true, lost: [], returnsAt: Y(2000) }],
+      [],
+      calendar,
+    );
+    expect(lines).toEqual(['自動で消える「D」は、2000年から再び現れます。']);
   });
 });

@@ -19,7 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { readProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, type HeldDrawingTarget } from './shell/draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, planDrawingApproval, type HeldDrawingTarget } from './shell/draft-selection';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import type { ToolId } from './state/session';
@@ -1868,43 +1868,50 @@ export function App(): JSX.Element {
       if (command === null) return;
       const held = endHereDrawingTarget.current;
       const drawing = readProjectDrawing(store);
-      const heldDrawing = deleteWouldLoseHeldDrawing(before, featureId, command, held, drawing);
       const draft = propertyDraftStatus.readReplacementDraft();
-      const validate = (): boolean => {
-        const live = store.getState();
-        const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-        if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return false;
-        if (readProjectDrawing(store) !== drawing || propertyDraftStatus.readReplacementDraft() !== draft ||
-            endHereDrawingTarget.current?.id !== held?.id || endHereDrawingTarget.current?.tool !== held?.tool) {
-          onChanged();
-          return false;
-        }
-        return true;
-      };
+      const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
+      // 道具に聞くか・承認後も残すか・見直しの届け方は、終了と共通の判定 1 本
+      // （planDrawingApproval）。削除だけの同一性照合（描きかけが替わった・消えた、
+      // 掴んでいる対象が替わった、右の欄の入力が替わった、状況が変わった）は
+      // strictValidate として渡し、落とさない。
       // B430: 対象をまだ掴んでいないか点が少なくて道具に聞かなかったときも、素性欄の返事までに描ける。
       // その削除で失う承認のない作図ができたら、素性欄の入力を捨てる前に断る。
-      const validateWithoutToolApproval = (): boolean => {
-        const live = store.getState();
-        // 根が変わった場合は共通の確定前検査で断る。古い命令を別の根へ適用しない。
-        if (live.domain !== before.domain ||
-            !deleteWouldLoseHeldDrawing(live, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store))) {
+      const plan = planDrawingApproval({
+        targetHeldAtStart: activeHeldDrawingTarget(held, before.activeTool)?.id === featureId,
+        drawingAtStart: drawing,
+        wouldLoseAtStart: deleteWouldLoseHeldDrawing(before, featureId, command, held, drawing),
+        readDrawing: () => readProjectDrawing(store),
+        wouldLoseNow: () => {
+          const live = store.getState();
+          // 根が変わった場合は共通の確定前検査で断る。古い命令を別の根へ適用しない。
+          return live.domain === before.domain &&
+            deleteWouldLoseHeldDrawing(live, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store));
+        },
+        onChanged,
+        strictValidate: () => {
+          const live = store.getState();
+          if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return false;
+          if (readProjectDrawing(store) !== drawing || propertyDraftStatus.readReplacementDraft() !== draft ||
+              endHereDrawingTarget.current?.id !== held?.id || endHereDrawingTarget.current?.tool !== held?.tool) {
+            onChanged();
+            return false;
+          }
           return true;
-        }
-        statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-        return false;
-      };
-      const alreadyHeldTarget = activeHeldDrawingTarget(held, before.activeTool)?.id === featureId;
+        },
+      });
       const proceed = (): void => {
-        if (heldDrawing && !validate()) return;
+        if (plan.askToolFirst && !plan.validate()) return;
         commitWithPropertyDraftCheck(command, before.currentTime, () => {
           statusMessageStore.success(RESULT_STRINGS.deleted(name));
-        }, undefined, heldDrawing ? { validateCommit: validate } :
-          alreadyHeldTarget ? { validateCommit: validateWithoutToolApproval } :
-            { validateBeforeDiscard: validateWithoutToolApproval });
+        }, undefined, plan.placement === 'in-hand' ? { validateCommit: plan.validate } :
+          { validateBeforeDiscard: plan.validate });
       };
       // B423: 削除する地物を掴んだ道具だけに聞く。承認後も下書きは確定まで残す。
-      if (heldDrawing) {
-        before.runAfterDraftSettled(proceed, true, 'action', true);
+      if (plan.askToolFirst) {
+        before.runAfterDraftSettled(() => {
+          plan.noteApproved();
+          proceed();
+        }, true, 'action', plan.keepDrawingAfterApproval);
       } else proceed();
     },
     [store, calendar, propertyDraftStatus, commitWithPropertyDraftCheck, featureNameOf, statusMessageStore],
@@ -2114,7 +2121,7 @@ export function App(): JSX.Element {
     reparentCycleNoticeOf,
     reusedDirectDomainNameOf,
     recordedNameOf,
-  } = useToolPreviewNotices(store, featureNameOf, calendar);
+  } = useToolPreviewNotices(store, calendar);
 
   /**
    * 印を付けた地物の所属をまとめて変える（増分 7 の中身 2b / V8）。印はそのままにして

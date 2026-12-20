@@ -458,9 +458,9 @@ export function applyMergeProposal(
   return withHistories(root, scrubReferencesToVanished(root.histories, histories));
 }
 
-/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。置き場が確定の年の
- * 地物に居なくても、名前は記録から引いて所有者が付けた名前を出す（B432。id は記録がどこにも
- * 無いときだけ）。 */
+/** どの段で所属の輪を見つけても、同じ置き場の名前と最初の時刻を案内する。輪になる年に居て
+ * 名前が無ければ id、その年に居なければ記録から引いて所有者が付けた名前を出す
+ * （B432・仮決定 74）。 */
 function refuseMergeParentCycle(
   histories: readonly FeatureHistory[],
   destinationId: FeatureId,

@@ -142,27 +142,32 @@ export function latestRecordedNames(
 
 /**
  * `featureId` の表示名を、記録のどこかから引く。その年に自分の記録が無い地物（終わった上位領域など）を
- * 断りの文で言うとき用（B432）。引く順は 1 つに決める:
- *   1. `at` の年に効く記録の名前（自分の系列を先に、無ければほかの系列に載った写し。その記録に
- *      名前が無ければ次へ）。
- *   2. 名前のある記録のうち、錨の始まりが最も新しいもの（{@link latestRecordedNames}。
- *      始まりが同じときにだけ自分の系列を優先）。
- * その年に効く写し（1）は、その年の名前として、後の年の新しい記録（2）より先に返す。
+ * 断りの文で言うとき用（B432）。名前の決まり（仮決定 74）: **その年に居る地物は、一覧・地図と同じく
+ * 名前が無ければ id で呼ぶ。記録から引くのは、その年に居ない地物だけ。** 引く順は 1 つに決める:
+ *   1. `at` の年に自分の記録があれば、その記録の名前だけを見る。名前が無ければ undefined を返し、
+ *      別年の名前は返さない（呼び手が id へ落とす）。
+ *   2. 自分の記録が無ければ、その年に効く写し（ほかの系列に載った記録）の名前。
+ *   3. 写しも無ければ、名前のある記録のうち、錨の始まりが最も新しいもの
+ *      （{@link latestRecordedNames}。始まりが同じときにだけ自分の系列を優先）。
+ * その年に効く写し（2）は、その年の名前として、後の年の新しい記録（3）より先に返す。
  * 名前のある記録がどこにも無ければ undefined（呼び手が id へ落とす）。
  *
- * `at` が記録の途切れの中の年だと、2 は後の年の名前を返すことがある。その年に記録が無い地物を
- * 呼ぶための名前であり、改名後の名前で呼ぶのが画面のほかの場所（修復ダイアログ）と揃う。純粋。
+ * `at` が記録の途切れの中の年だと、3 は後の年の名前を返すことがある。その年に記録が無い地物を
+ * 呼ぶための名前であり、改名後の名前で呼ぶのが画面のほかの場所（修復ダイアログ）と揃う。
+ * `latest` は 3 の表を呼び手が使い回すための口（予告のように描くたびに何度も引く所用。
+ * 渡さなければ引くたびに作る）。純粋。
  */
 export function featureDisplayNameIn(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   at: TimePoint | undefined,
   calendar: Calendar,
+  latest: () => ReadonlyMap<FeatureId, string> = () => latestRecordedNames(histories, calendar),
 ): string | undefined {
   if (at !== undefined) {
     const own = featureRecordAtIn(histories, featureId, at, calendar);
-    const ownName = own === undefined ? null : visibleFeatureName(own);
-    if (ownName !== null) return ownName;
+    // その年に居る地物は、名前が無ければ id で呼ぶ（仮決定 74）。別年の名前へ進まない。
+    if (own !== undefined) return visibleFeatureName(own) ?? undefined;
     // その年に効く写し（ほかの系列の錨に載った記録）。複数あれば錨の始まりが最も新しいもの。
     let copy: { readonly start: TimePoint; readonly name: string } | undefined;
     for (const history of histories) {
@@ -177,5 +182,5 @@ export function featureDisplayNameIn(
     }
     if (copy !== undefined) return copy.name;
   }
-  return latestRecordedNames(histories, calendar).get(featureId);
+  return latest().get(featureId);
 }

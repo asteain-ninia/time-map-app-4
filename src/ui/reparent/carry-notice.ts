@@ -19,7 +19,7 @@ import {
   type CarryDestination,
 } from '../../domain/affiliation/parent-carry';
 import { msgAffiliationParentCycle } from '../../domain/affiliation/messages';
-import { featureDisplayNameIn } from '../../domain/editing/containing-history';
+import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { visibleFeatureName, type Feature } from '../../domain/feature';
 import { idToString, type FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
@@ -29,6 +29,15 @@ import type { TimePoint } from '../../domain/time/time-point';
 import { formatTimePoint } from '../timeline/time-display';
 
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
+
+/** 記録の最新の名前の表を、要るときに 1 回だけ作って使い回す（描くたびに全記録をなめない）。 */
+function lazyLatestNames(
+  histories: readonly FeatureHistory[],
+  calendar: Calendar,
+): () => ReturnType<typeof latestRecordedNames> {
+  let table: ReturnType<typeof latestRecordedNames> | undefined;
+  return () => (table ??= latestRecordedNames(histories, calendar));
+}
 
 /** 年の並びを古い順・重なりなしにして文字にする。 */
 function yearLabels(times: readonly TimePoint[], calendar: Calendar): string[] {
@@ -101,12 +110,13 @@ export function reparentCycleNotice(
   if (destinationId === undefined) return null;
   const cycle = firstParentCycle(planParentCarry(histories, targetIds, destination, at, calendar));
   if (cycle === null) return null;
+  const latest = lazyLatestNames(histories, calendar);
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
-    // その年の地物に居なくても、名前は記録から引いて空にしない（B432）。
+    // 輪になる年に居て名前が無ければ id、その年に居なければ記録から引く（仮決定 74）。
     return (
       (feature === undefined ? null : visibleFeatureName(feature)) ??
-      featureDisplayNameIn(histories, id, cycle.at, calendar) ??
+      featureDisplayNameIn(histories, id, cycle.at, calendar, latest) ??
       idToString(id)
     );
   };
@@ -127,6 +137,7 @@ export function emptiedReturnLines(
   const returning = plans.flatMap((p) =>
     p.emptiedAtStart && p.returnsAt !== null ? [{ featureId: p.featureId, at: p.returnsAt }] : [],
   );
+  const latest = lazyLatestNames(histories, calendar);
   const years = [...returning.map((r) => r.at)].sort((a, b) => compare(a, b, calendar));
   const lines: string[] = [];
   years.forEach((year, i) => {
@@ -136,10 +147,10 @@ export function emptiedReturnLines(
       .filter((r) => compare(r.at, year, calendar) === 0)
       .map((r) => {
         const feature = features.find((f) => f.id === r.featureId);
-        // 確定の年の地物に居なくても、名前は記録から引いて空にしない（B432）。
+        // 再び現れる年に居て名前が無ければ id、その年に居なければ記録から引く（仮決定 74）。
         return (
           (feature === undefined ? null : visibleFeatureName(feature)) ??
-          featureDisplayNameIn(histories, r.featureId, year, calendar) ??
+          featureDisplayNameIn(histories, r.featureId, year, calendar, latest) ??
           idToString(r.featureId)
         );
       });

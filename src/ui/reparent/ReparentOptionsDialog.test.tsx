@@ -661,3 +661,32 @@ describe('ReparentOptionsDialog — 候補に居ない行き先の名前（B432�
     expect(text).not.toContain('「」');
   });
 });
+
+// B432・仮決定 74: その年に居て名前の無い地物は、一覧・地図と同じく id で呼ぶ（「」にしない・行を消さない）。
+describe('ReparentOptionsDialog — その年に居て名前の無い地物（B432）', () => {
+  it('すでに下位領域の予告と行き先の行が、空の名前ではなく id で出る', () => {
+    const nameless = (f: Feature): Feature => ({ ...f, attributes: { ...f.attributes, name: '' } });
+    mount({
+      features: world().map(nameless),
+      plan: { movedIds: [asFeatureId('a')], dropped: [] },
+      initialParentId: asFeatureId('agg'),
+      // 記録には別年の名前がある形でも、その年に居る地物は id で呼ぶ。
+      recordedNameOf: () => '別年の名',
+    });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain('「a」はすでに「agg」の下位領域です。');
+    expect(preview).not.toContain('「」');
+    expect(preview).not.toContain('別年の名');
+  });
+
+  it('名前の無い行き先へ移す行が出る', () => {
+    const nameless = (f: Feature): Feature => ({ ...f, attributes: { ...f.attributes, name: '' } });
+    mount({
+      features: world().map(nameless),
+      plan: { movedIds: [asFeatureId('lone')], dropped: [] },
+      initialParentId: asFeatureId('agg'),
+    });
+    const preview = screen.getByTestId('reparent-preview').textContent ?? '';
+    expect(preview).toContain(REPARENT_STRINGS.previewInto(1, 'agg'));
+  });
+});

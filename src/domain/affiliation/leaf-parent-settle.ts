@@ -299,7 +299,7 @@ export function settleLeafParentsAfterIntervalEdit(
         code: 'parentLeafWithChildren',
         at,
         parentId,
-        // その年に上位領域の自分の記録が無くても、名前は記録から引く（B432）。
+        // その年に居て名前が無ければ id、居なければ名前は記録から引く（B432・仮決定 74）。
         parentName:
           (record === undefined ? null : visibleFeatureName(record)) ??
           featureDisplayNameIn(histories, parentId, at, calendar) ??

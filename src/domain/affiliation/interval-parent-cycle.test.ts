@@ -74,3 +74,42 @@ describe('B432: 存続期間の編集で輪を断るとき、上位領域の名�
     expect(parentCycleByIntervalEdit(before, after, fid('F'), calendar)?.parentName).toBe('leaf-B');
   });
 });
+
+describe('仮決定 74: 輪になる年に居て名前の無い上位領域は id で呼ぶ', () => {
+  it('別年の記録に名前があっても、その年の記録が名前なしなら id', () => {
+    const fUnderB = leafTile('F', 0, 0, 10, 10, 'B');
+    const bUnderF = leafTile('B', 10, 0, 10, 10, 'F');
+    const bNamed = leafTile('B', 10, 0, 10, 10);
+    const bNameless = { ...bUnderF.feature, attributes: { ...bUnderF.feature.attributes, name: '' } };
+    const before: FeatureHistory[] = [
+      {
+        featureId: fid('B'),
+        series: { entries: [createAnchorEntry(anchorOf('anc-B-0', [bNamed.feature], bNamed.vertices), Y(0), Y(1000))] },
+      },
+    ];
+    const after: FeatureHistory[] = [
+      {
+        featureId: fid('F'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('anc-F-1500', [fUnderB.feature], fUnderB.vertices), Y(1500), null),
+          ],
+        },
+      },
+      {
+        featureId: fid('B'),
+        series: {
+          entries: [
+            createAnchorEntry(anchorOf('anc-B-0', [bNamed.feature], bNamed.vertices), Y(0), Y(1000)),
+            createAnchorEntry(anchorOf('anc-B-1500', [bNameless], bUnderF.vertices), Y(1500), null),
+          ],
+        },
+      },
+    ];
+    expect(parentCycleByIntervalEdit(before, after, fid('F'), calendar)).toEqual({
+      at: Y(1500),
+      parentId: fid('B'),
+      parentName: 'B',
+    });
+  });
+});

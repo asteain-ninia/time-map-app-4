@@ -88,8 +88,8 @@ export function parentCycleByIntervalEdit(
       index ??= existenceIndexOf(after, calendar);
       const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, starts, index);
       if (at === null) continue;
-      // その年に上位領域の自分の記録が無くても（終わった上位領域を指したままの記録など）、
-      // 名前を空にしない。所有者が付けた名前をほかの年の記録から引く（B432）。
+      // その年に居て名前が無ければ id、その年に自分の記録が無ければ（終わった上位領域を
+      // 指したままの記録など）所有者が付けた名前をほかの年の記録から引く（B432・仮決定 74）。
       const parent = featureRecordAtIn(after, parentId, at, calendar);
       const parentName =
         (parent === undefined ? null : visibleFeatureName(parent)) ??

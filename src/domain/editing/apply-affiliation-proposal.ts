@@ -130,8 +130,8 @@ function refuseParentCycle(
   if (cycle === null) return;
   const named = (id: FeatureId): { readonly id: FeatureId; readonly name: string } => {
     const feature = featureRecordAtIn(histories, id, anchorTime, calendar);
-    // 確定の年の記録に名前が無くても、名前は記録から引いて id に落とさない（B432）。
-    // 予告（`carry-notice.ts`）と同じく、輪になる年の名前を引く。
+    // 輪になる年に居て名前が無ければ id、その年に居なければ記録から引く（B432・仮決定 74）。
+    // 予告（`carry-notice.ts`）と同じ引き方で、予告と確定の断りが同じ名前で呼ぶ。
     const name =
       (feature === undefined ? null : visibleFeatureName(feature)) ??
       featureDisplayNameIn(histories, id, cycle.at, calendar) ??

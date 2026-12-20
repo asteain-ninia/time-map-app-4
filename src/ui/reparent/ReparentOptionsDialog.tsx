@@ -38,7 +38,7 @@ import {
 } from '../../domain/affiliation/index';
 import { aggregatesAlreadyEmpty, aggregatesEmptiedByMove } from '../../domain/affiliation/emptied-parents';
 import { carryDestinationOfDecision, type CarryDestination } from '../../domain/affiliation/parent-carry';
-import { featureDisplayName, isDirectDomainLeaf, visibleFeatureName, type Feature } from '../../domain/feature';
+import { featureDisplayName, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import { buildForest, directChildIds, walkToRoot } from '../../domain/hierarchy/forest';
@@ -193,10 +193,12 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     (featureId: FeatureId | null): string | null => {
       if (featureId === null) return null;
       const f = candidateFeatures.find((x) => x.id === featureId);
-      // 候補に居なくても、名前は記録から引いて空にしない（B432）。
-      return (f === undefined ? null : visibleFeatureName(f)) ?? recordedNameOf?.(featureId) ?? null;
+      // その年に居る地物は、名前が無ければ id で呼ぶ（仮決定 74。一覧・地図と同じ）。
+      // 記録から引くのは、その年に居ない地物（存在しない集約地物の候補・候補に居ない行き先）だけ。
+      if (f !== undefined && !absentIds.has(featureId)) return featureDisplayName(f);
+      return recordedNameOf?.(featureId) ?? (f === undefined ? null : featureDisplayName(f));
     },
-    [candidateFeatures, recordedNameOf],
+    [candidateFeatures, absentIds, recordedNameOf],
   );
 
   /** いま選んでいる決定（3 択 → `ParentDecision`）。不足があれば null。 */
