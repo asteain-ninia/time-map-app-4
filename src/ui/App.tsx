@@ -150,18 +150,14 @@ import type {
 } from '../domain/consistency/index';
 import {
   createHistory,
-  execute as historyExecute,
   undo as historyUndo,
   redo as historyRedo,
   canUndo as historyCanUndo,
   canRedo as historyCanRedo,
   withLimit as historyWithLimit,
-  type History,
   type HistoryStep,
 } from '../domain/command/history';
 import type { Command } from '../domain/command/index';
-import { createRedoPreferenceRegistry } from './state/redo-preference';
-import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
 import {
   COMMAND_ID,
   COMMAND_REFUSAL,
@@ -192,7 +188,7 @@ import {
   type StatusAction,
   type StatusMessage,
 } from './shell/status-message';
-import { commandLabelJa, RESULT_STRINGS } from './shell/command-result';
+import { RESULT_STRINGS } from './shell/command-result';
 import { BulkKindLabelDialog } from './property/BulkKindLabelDialog';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { markedDrawInputs } from './discovery/marked-shapes';
@@ -263,10 +259,8 @@ import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 // (FR-109 follow-up) the undoable default-palette change command — routed through the
 // SAME recordCommand funnel so a palette change + its auto-recolor land as ONE undo unit.
 import { detailLifetimeLabel } from './property/detail-lifetime';
-import { createProjectSettingsChangeCommand } from './settings/settings-command';
 import { BasemapStaging } from './file-ops/basemap-staging';
-import { projectSettingsOfRoot, toPersistedUiSettings } from './file-ops/ui-settings-bridge';
-import type { ProjectSettings } from './state/settings';
+import { projectSettingsOfRoot } from './file-ops/ui-settings-bridge';
 import {
   HIT_KIND,
   withoutVertexSet,
@@ -319,6 +313,7 @@ import {
 } from './property/usePropertyEditing';
 import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
+import { useEditHistory } from './state/useEditHistory';
 import { useKeyboardHolders, useKeyboardOwnership } from './shell/useKeyboardOwnership';
 
 // The domain truth root is U14's persistence {@link DomainProject} (histories +
@@ -1483,155 +1478,21 @@ export function App(): JSX.Element {
     [store, sharedMint],
   );
 
-  // U12 — the LIVE undo/redo history (FR-73 / FR-74 / FR-94). The composition root
-  // OWNS the History<DomainRoot>; every committed edit (add / knife / conflict-
-  // resolution) is recorded as ONE undo unit through {@link recordCommit}, and
-  // EditUndo / EditRedo apply its output back through the single store-write path
-  // (教訓 5.11). The history is reset on a whole-state swap (load / new) because the
-  // command stack of the OLD project is meaningless against the NEW one
-  // (consistency-binding's whole-state-swap commands ignore the live input state,
-  // so a stale stack would replay foreign states — 教訓 5.20 / 5.22).
-  // FR-74: the undo-stack depth limit is a configurable app setting (undoStackSize),
-  // so the live history is created at the CONFIGURED limit (not the hard-coded
-  // DEFAULT_HISTORY_LIMIT) and re-bounded whenever the setting changes (subscription
-  // below). withLimit is wired here — the SAME single seam createHistory uses — so the
-  // FR-74 上限変更可 contract is actually reachable from the UI (was: withLimit had no
-  // caller, 教訓 5.7「ロジックがあっても UI から呼ばれない」).
-  const historyRef = useRef<History<DomainRoot>>(
-    createHistory(store.getState().domain, store.getState().appSettings.undoStackSize),
-  );
-
-  // The last domain WE committed (or reset to). The store subscription uses it to
-  // tell an external whole-state swap (file load / new) from our own edit commit:
-  // when store.domain changes to something we did not just write, reset the history
-  // to that new baseline (its old stack cannot apply to the new project).
-  const lastCommittedDomainRef = useRef<DomainRoot>(store.getState().domain);
-
-  // 第6波 redo-drops-selection-preference: the selection preference a commit
-  // promotes (次対象昇格 — the created / merged / reparented feature) is a UI-layer
-  // value the pure Command does NOT carry, so a plain redo (which replays the
-  // Command through applyUndoRedoResult) could not recover it and left the promoted
-  // feature un-selected after add→undo→redo. We remember the preference per Command
-  // at record time and look it back up for the exact Command a redo re-applies. undo
-  // stays unchanged (deleted features drop via reresolve Step1; nothing to promote).
-  const redoPreferenceRef = useRef(createRedoPreferenceRegistry<DomainRoot>());
-  const undoFrameLabelsRef = useRef(createUndoFrameLabels<DomainRoot>());
-
-  // Re-evaluate the EditUndo / EditRedo enabled gates after any history change so
-  // the menu / shortcut reflect availability immediately (FR-74). The registry's
-  // canRun closures read the history ref live; this只 nudges any listeners via a
-  // version counter so the shell re-renders the menu gate.
-  const [, setHistoryVersion] = useState(0);
-  const refreshUndoRedoEnabled = useCallback(() => {
-    setHistoryVersion((v) => v + 1);
-  }, []);
-
-  // Record a committed U13 result as ONE history entry AND reflect it into the
-  // store with selection re-resolution (教訓 5.11). `historyExecute` runs the
-  // command's whole-state-swap (it ignores history.state and returns the captured
-  // committed state + CommandResult), so the derived result is exact regardless of
-  // the stack. The committed domain becomes the new history root; we tag it so the
-  // load/new subscription below does NOT mistake our own commit for an external swap.
-  //
-  // fr100 — the ONE auto-recolor funnel (FR-100 / FR-101): EVERY commit path in the
-  // app funnels through THIS callback, so wrapping here guarantees structure +
-  // auto-recolor land as ONE undo unit on every path (add / knife / merge / reparent
-  // / ring-edit / drill / edit-drag / property・スタイル edit — incl. autoColorEnabled
-  // トグル・パレット変更 — / 詳細文書 / vertex-delete / 全錨 delete / interval /
-  // unshare / conflict-modal commit), never a second漏斗 (教訓 5.13 / 5.29).
-  // `anchorTime` is REQUIRED and is the COMMAND's own commit/anchor time — NOT read
-  // from the store here — because each commit path states the time it actually wrote
-  // at. 素性の保存は **現在時刻**（増分 2 / 設計書 §D.3。以前は「選択中の錨の開始時刻」
-  // だったが、その契約はもう無い）、存続期間の編集は動かした錨の時刻で、どちらも
-  // 描画中の時刻とずれうる。各呼び出し元が自分の時刻を言う（全コミット経路 threaded below）。 maybeComposeAutoRecolor SHORT-
-  // CIRCUITS to the unwrapped command when no auto-color target is effective at that
-  // time (the 722-feature all-manual実データ: nothing changes, no adjacency graph is
-  // ever built — the per-commit perf gate).
-  const recordCommand = useCallback(
-    (
-      command: Command<DomainRoot>,
-      preference: NextTargetPreference | undefined,
-      anchorTime: TimePoint,
-      undoLabelTime: TimePoint = anchorTime,
-      preparedCommand?: Command<DomainRoot>,
-    ): boolean => {
-      // 全部の確定がここを通る。履歴を進める前に断る（店で断ると履歴だけ進む。B120）。
-      // **記録したかを返す**: 呼び手は真のときだけ成功の文を出し、板や印を片付ける。
-      if (store.getState().refuseEditDuringLoad()) return false;
-      const wrapped = preparedCommand ?? maybeComposeAutoRecolor(command, historyRef.current.state, anchorTime);
-      const before = historyRef.current.state;
-      const step = historyExecute(historyRef.current, wrapped);
-      historyRef.current = step.history;
-      undoFrameLabelsRef.current.remember(
-        wrapped,
-        soleTouchedFeatureName(step.result.touched, before, step.history.state, undoLabelTime),
-      );
-      lastCommittedDomainRef.current = step.history.state;
-      // Remember this commit's next-target preference so a later redo of the SAME
-      // command re-promotes it (第6波 redo-drops-selection-preference). Keyed to the
-      // WRAPPED command — that is the exact object the history stack replays on redo.
-      redoPreferenceRef.current.remember(wrapped, preference);
-      store.getState().applyCommandResult(step.history.state, step.result, preference);
-      refreshUndoRedoEnabled();
-      // D1: 全編集経路がここを通るので、結果もここから 1 回だけ出す。語彙の混在
-      // （内部の英語 5 / 日本語 4）は `commandLabelJa` の写像表で出口 1 か所で解く
-      // （開発ガイド §5.51 / 現状.md B7）。対象の名前を運ぶのは別の作業なので、
-      // 名前を知っている呼び出し元（削除）だけが直後に自分の文言で上書きする。
-      announceResult(RESULT_STRINGS.done(commandLabelJa(wrapped.label)));
-      return true;
-    },
-    [store, refreshUndoRedoEnabled, announceResult],
-  );
-
-  const recordCommit = useCallback(
-    (
-      result: ProcessResult<DomainRoot>,
-      preference: NextTargetPreference | undefined,
-      anchorTime: TimePoint,
-    ): void => {
-      if (result.status !== PROCESS_STATUS.Committed) return;
-      recordCommand(result.command, preference, anchorTime);
-    },
-    [recordCommand],
-  );
-
-  // 設定の板の［保存］で変わったプロジェクト設定を、ほかの編集と同じ recordCommand の漏斗に通して
-  // 取り消しの 1 手にする（バグ狩り 2026-11-08-3 の 1-4。FR-73。以前はパレットだけが命令で、ほかの
-  // 鍵は店へ書くだけだったので、直後の Ctrl+Z がその前の別の編集を黙って戻した）。命令は設定を
-  // root.uiSettings.project へ書き、店は確定・取り消し・やり直しのたびに写し返す
-  // （readDomainProjectSettings）。パレットが変われば maybeComposeAutoRecolor が塗り直しを同じ 1 手に
-  // 入れる（FR-109 の追記の裁定）。何も変わらなければ命令を作らない（教訓 5.24）。自動配色の隣接は
-  // いま見ている年で見る。
-  const commitProjectSettingsChange = useCallback(
-    (next: ProjectSettings): void => {
-      // 選んで置いてある背景地図の画像も同じ 1 手に入れる（バグ狩り 2026-11-08-4 の 1-4）。命令が持つのは
-      // 背景地図の参照だけで、画像のバイトは持たない（教訓 5.20）。バイトは対応表に参照ごとに 1 つ覚え、
-      // 差し替える前の参照にも「いまのバイト」を結んでおく（取り消しで保存用・表示用を戻すため）。
-      const staged = basemapStaging.take();
-      const domainBefore = store.getState().domain;
-      const nextBaseMap = staged === null ? undefined : { source: staged.source, meta: staged.meta };
-      const command = createProjectSettingsChangeCommand(
-        domainBefore,
-        next,
-        () => toPersistedUiSettings(store.getState().projectSettings),
-        nextBaseMap,
-      );
-      if (command === null) return;
-      if (staged !== null && nextBaseMap !== undefined) {
-        if (basemapStaging.bytesOf(domainBefore.baseMap) === undefined) {
-          const current = basemapStaging.readCurrentBytes();
-          if (current !== undefined) basemapStaging.remember(domainBefore.baseMap, current);
-        }
-        basemapStaging.remember(nextBaseMap, staged.bytes);
-      }
-      // 範囲を狭めて表示年が丸まると、打ちかけの下書きを捨てたことを状態行で言う（B112）。確定の漏斗が
-      // そのあとで言う「設定の変更を行いました」に上書きされないよう、補正の文を言い直す。
-      keepRangeClampNotice(() => {
-        recordCommand(command, undefined, store.getState().currentTime);
-      });
-    },
-    [store, recordCommand, keepRangeClampNotice, basemapStaging],
-  );
+  const {
+    historyRef,
+    lastCommittedDomainRef,
+    redoPreferenceRef,
+    undoFrameLabelsRef,
+    refreshUndoRedoEnabled,
+    recordCommand,
+    recordCommit,
+    commitProjectSettingsChange,
+  } = useEditHistory({
+    store,
+    announceResult,
+    basemapStaging,
+    keepRangeClampNotice,
+  });
 
   // Keep the edit-session's commit-handler ref pointed at the current recordCommit.
   recordCommitRef.current = recordCommit;
