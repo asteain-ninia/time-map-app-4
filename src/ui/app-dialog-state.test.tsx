@@ -234,23 +234,39 @@ describe('頂点の削除の確認', () => {
 });
 
 describe('確認のダイアログと、別のファイルを開くこと', () => {
-  it('「終わったことにする」のダイアログの上に別のファイルを落としたら、ダイアログも閉じる', async () => {
+  it('「終わったことにする」のダイアログを閉じるまでは別のファイルを落としても開かない', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1250, 'p');
     await app.click('end-here');
     expect(app.has('end-here-impact')).toBe(true);
-    await app.drop(quietWorld());
+    const before = app.store.getState();
+    await app.drop(buildEmptyProject());
+    expect(app.store.getState().domain).toBe(before.domain);
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
+    expect(app.has('end-here-impact')).toBe(true);
+    await app.click('end-here-impact-cancel');
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
+    await app.drop(buildEmptyProject());
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce + 1);
     expect(app.store.getState().mode).toBe(EDIT_MODE.View);
     expect(app.has('end-here-impact')).toBe(false);
     expect(app.text('app-focus-owner')).toBe('map');
   });
 
-  it('全部の年から消すダイアログの上に別のファイルを落としたら、ダイアログも閉じる', async () => {
+  it('全部の年から消すのダイアログを閉じるまでは別のファイルを落としても開かない', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1250, 'a');
     await app.key('Delete', { code: 'Delete' });
     expect(app.has('delete-impact')).toBe(true);
-    await app.drop(quietWorld());
+    const before = app.store.getState();
+    await app.drop(buildEmptyProject());
+    expect(app.store.getState().domain).toBe(before.domain);
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
+    expect(app.has('delete-impact')).toBe(true);
+    await app.click('delete-impact-cancel');
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
+    await app.drop(buildEmptyProject());
+    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce + 1);
     expect(app.has('delete-impact')).toBe(false);
   });
 
@@ -283,6 +299,77 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
     finish();
     await app.flush();
     expect(app.store.getState().documentLoadActive).toBe(false);
+  });
+  it.each(['delete', 'merge', 'settings', 'closed', 'menu'] as const)('B416: 板を閉じるまで落としても開かない: %s', async (route) => {
+    const { loadedResponse } = await import('./fixtures-app-bench');
+    const app = await mount(route === 'merge' ? laterOverlapWorld() : quietWorld());
+    const blocked = route !== 'closed' && route !== 'menu';
+    if (blocked) await startEditing(app, 1150);
+    let target: HTMLElement;
+    if (route === 'delete') {
+      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+      await app.flush();
+      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete);
+      expect(item).toBeDefined();
+      act(() => { fireEvent.click(item!); });
+      await app.flush();
+      target = screen.getByTestId('delete-impact');
+    } else if (route === 'merge') {
+      act(() => app.store.getState().setFeatureMarks([fid('a'), fid('b')]));
+      await app.click('tool-edit.merge');
+      await app.click('merge-confirm');
+      expect(app.has('merge-options-dialog')).toBe(true);
+      target = screen.getByTestId('merge-options-backdrop');
+    } else {
+      await app.click('menu-tools');
+      if (route === 'menu') {
+        target = screen.getByTestId('menu-items-tools');
+      } else {
+        const command = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
+        act(() => { fireEvent.click(command!); });
+        await app.flush();
+        expect(app.has('settings-dialog')).toBe(true);
+        if (route === 'closed') await app.click('settings-cancel');
+        target = screen.getByTestId(route === 'settings' ? 'settings-backdrop' : 'app-shell');
+      }
+    }
+    let opens = 0;
+    app.api.next = async () => {
+      opens++;
+      return loadedResponse(buildEmptyProject());
+    };
+    const oldNonce = app.store.getState().projectLoadNonce;
+    const oldDomain = app.store.getState().domain;
+    if (blocked) {
+      await app.key('o', {ctrlKey: true, code: 'KeyO'});
+      await app.key('n', {ctrlKey: true, code: 'KeyN'});
+      expect(opens).toBe(0);
+      expect(app.store.getState().projectLoadNonce).toBe(oldNonce);
+    }
+    expect(screen.getByTestId('app-shell')).toContainElement(target);
+    const file = new File(['x'], 'diagnostic.gimoza');
+    Object.defineProperty(file, 'path', {value: '/tmp/synthetic-diagnostic.gimoza'});
+    const drop = async (element: HTMLElement): Promise<void> => {
+      act(() => {
+        expect(fireEvent.drop(element, { dataTransfer: { files: [file], types: ['Files'] } })).toBe(false);
+      });
+      await app.flush();
+    };
+    await drop(target);
+    if (blocked) {
+      expect(opens).toBe(0);
+      expect(app.store.getState().projectLoadNonce).toBe(oldNonce);
+      expect(app.store.getState().domain).toBe(oldDomain);
+      expect(target).toBeInTheDocument();
+      await app.click(route === 'delete' ? 'delete-impact-cancel' :
+        route === 'merge' ? 'merge-options-cancel' : 'settings-cancel');
+      expect(target).not.toBeInTheDocument();
+      expect(opens).toBe(0); // 閉じても、先に落とした操作は再実行しない。
+      await drop(screen.getByTestId('app-shell'));
+    }
+    expect(opens).toBe(1);
+    expect(app.store.getState().projectLoadNonce).toBe(oldNonce + 1);
+    expect(app.store.getState().domain.histories).toHaveLength(0);
   });
 });
 
