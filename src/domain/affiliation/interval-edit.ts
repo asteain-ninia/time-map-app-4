@@ -1788,11 +1788,14 @@ export function planEnding(
   );
   if (!result.ok) return null;
   const after = result.histories.find((h) => h.featureId === featureId);
-  // B336: 形を無くした錨が後に残っても、地物自身の記録が戻る時点とは数えない。
-  const reappears =
-    after === undefined
-      ? undefined
-      : featurePresence([after], featureId, calendar).find((iv) => compare(iv.start, at, calendar) > 0);
+  // B336・B355(5): 後に持ち主の記録があっても、下位領域のない年には戻らない。
+  let finalIndex: ExistenceIndex | undefined;
+  const getFinalIndex = () => (finalIndex ??= existenceIndexOf(result.histories, calendar));
+  const hasLaterRecord = after !== undefined &&
+    featurePresence([after], featureId, calendar).some((iv) => compare(iv.start, at, calendar) > 0);
+  const reappears = hasLaterRecord
+    ? existenceIntervals(getFinalIndex(), featureId).find((iv) => compare(iv.start, at, calendar) > 0)
+    : undefined;
   const keptIds = new Set(after?.series.entries.map((e) => e.anchor.id) ?? []);
   const entries = own.series.entries;
   const changes = recordChangeFlags(entries, featureId, histories, calendar);
@@ -1811,7 +1814,7 @@ export function planEnding(
   const childrenThen = new Set(childrenAt(existingChildIntervals(getIndex(), featureId), at, calendar));
   const promoted = result.promoted.filter((id) => childrenThen.has(id));
   const returning = reappears === undefined || promoted.length === 0 ? new Set<FeatureId>() : new Set(
-    childrenAt(existingChildIntervals(existenceIndexOf(result.histories, calendar), featureId), reappears.start, calendar),
+    childrenAt(existingChildIntervals(getFinalIndex(), featureId), reappears.start, calendar),
   );
   return {
     promoted,

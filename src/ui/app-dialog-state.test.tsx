@@ -3761,3 +3761,44 @@ it.each(['widen', 'discard'] as const)('B417: 設定で打ちかけの時点が�
   expect(app.has('draft-discard-confirm')).toBe(false);
   expect(app.store.getState().domain.histories).toBe(afterClamp.histories);
 });
+
+it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年を知らせる', async () => {
+  const a = leafTile('a', 0, 0, 8, 8, 'n');
+  const d = leafTile('d', 20, 0, 8, 8, 'n');
+  const f = leafTile('f', 40, 0, 8, 8, 'n');
+  const app = await mount({ ...buildEmptyProject(), histories: [
+    history('n', [
+      { year: 800, end: 1000, features: [aggregate('n', ['a'])], vertices: [] },
+      { year: 1500, features: [aggregate('n', ['d'])], vertices: [] },
+      { year: 2000, features: [aggregate('n', ['d', 'f'])], vertices: [] },
+    ]),
+    history('a', [{ year: 800, end: 1000, features: [a.feature], vertices: a.vertices }]),
+    history('d', [
+      { year: 1000, features: [], vertices: [] },
+      { year: 1500, features: [d.feature], vertices: d.vertices },
+    ]),
+    history('f', [{ year: 2000, features: [f.feature], vertices: f.vertices }]),
+  ] });
+  expect(app.has('repair-dialog')).toBe(false);
+  await startEditing(app, 1550, 'd');
+  await app.click('anchor-section-summary');
+  await app.click('anchor-interval-summary-anchor-d-1');
+  fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-d-1-year'), { target: { value: '2500' } });
+  await app.click('anchor-interval-start-anchor-d-1-confirm');
+  expect(featureByIdAt(app.store.getState().domain, timePointYear(1500), fid('n'))).toBeUndefined();
+  await app.moveTo(900);
+  act(() => app.store.getState().setActiveFeature(fid('n')));
+  await app.flush();
+  const before = app.store.getState().domain;
+  await app.click('end-here');
+  expect(app.text('end-here-impact')).toContain(PROPERTY_STRINGS.endHereImpactReappears('2000年'));
+  await app.click('end-here-impact-cancel');
+  expect(app.store.getState().domain).toBe(before);
+  await app.click('end-here');
+  await app.click('end-here-impact-confirm');
+  const after = app.store.getState().domain;
+  expect(featureByIdAt(after, timePointYear(900), fid('n'))).toBeUndefined();
+  expect(featureByIdAt(after, timePointYear(1999), fid('n'))).toBeUndefined();
+  expect(featureByIdAt(after, timePointYear(2000), fid('n'))).toBeDefined();
+  expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+});
