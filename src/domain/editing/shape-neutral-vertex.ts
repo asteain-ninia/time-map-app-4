@@ -992,6 +992,27 @@ function heldAmong(store: VertexStore, byId: ReadonlyMap<VertexId, VertexRename>
 
 // --- 落とす --------------------------------------------------------------------------------------
 
+/** 輪の中の頂点 `v` の出どころ: 引いていない・全部の出どころで両隣と一直線・どこかで角。 */
+export type RingRole = 'absent' | 'mid' | 'corner';
+
+/** 輪 `ids`（閉じた輪）での頂点 `v` の役（{@link RingRole}）。頂点の体が引けなければ角と読む（消さない）。 */
+export function roleInRing(ids: readonly VertexId[], v: VertexId, store: VertexStore): RingRole {
+  let role: RingRole = 'absent';
+  const n = ids.length;
+  for (let i = 0; i < n; i += 1) {
+    if (ids[i] !== v) continue;
+    // 3 点以下の輪から消すと輪にならない。
+    if (n <= 3) return 'corner';
+    const p = getVertex(store, v)?.coordinate;
+    const a = getVertex(store, ids[(i + n - 1) % n]!)?.coordinate;
+    const b = getVertex(store, ids[(i + 1) % n]!)?.coordinate;
+    if (p === undefined || a === undefined || b === undefined || !liesMidEdge(p, a, b)) return 'corner';
+    role = 'mid';
+  }
+  return role;
+}
+
+
 /**
  * 一直線の頂点を、落とせる錨からまとめて落とす（計画 §2.2）。`takes` の対象外の地物も、その頂点を引くなら
  * 錨を残す側に数える。点・線、角、後の年に動いた頂点を持つ錨と、効く年が重なる錨はそのまま残す。
@@ -1031,7 +1052,7 @@ export function dropCollinearVertex(
       const features = snap.features.map((f) => {
         if (!holders.get(snap)!.includes(f)) return f;
         if (f.kind !== FEATURE_KIND.Leaf || !takes(f)) return undefined;
-        const rings = f.shape.rings.map((r) => ringWithoutCollinearVertex(r, body, snap.vertices));
+        const rings = f.shape.rings.map((r) => ringWithoutCollinearVertex(r, id, snap.vertices));
         if (!rings.every((r) => r !== undefined)) return undefined;
         return withLeafShape(f, createShape(rings));
       });
@@ -1053,15 +1074,17 @@ export function dropCollinearVertex(
   return breaksCollinearRewrite(histories, next, calendar) ? histories : next;
 }
 
-function ringWithoutCollinearVertex(ring: Ring, vertex: Vertex, store: VertexStore): Ring | undefined {
+/**
+ * 輪から一直線の頂点 `id` を外した輪（引いていなければ同じ輪）。外せない（{@link roleInRing} が途中と言わない・
+ * 同じ頂点を 2 度引く輪）なら undefined。2 度引く輪を断るのはアプリがする片付けだけで、利用者がした削除
+ * （`shared-vertex-delete.ts`）は全部の出どころが途中なら外す。
+ */
+function ringWithoutCollinearVertex(ring: Ring, id: VertexId, store: VertexStore): Ring | undefined {
   const ids = ring.vertexIds;
-  const i = ids.indexOf(vertex.id);
+  const i = ids.indexOf(id);
   if (i < 0) return ring;
-  if (ids.length <= 3 || ids.lastIndexOf(vertex.id) !== i) return undefined;
-  const prev = getVertex(store, ids[(i - 1 + ids.length) % ids.length]!);
-  const next = getVertex(store, ids[(i + 1) % ids.length]!);
-  if (prev === undefined || next === undefined || !liesMidEdge(vertex.coordinate, prev.coordinate, next.coordinate)) return undefined;
-  return withRingVertexIds(ring, ids.filter((id) => id !== vertex.id));
+  if (ids.lastIndexOf(id) !== i || roleInRing(ids, id, store) !== 'mid') return undefined;
+  return withRingVertexIds(ring, ids.filter((v) => v !== id));
 }
 
 /**

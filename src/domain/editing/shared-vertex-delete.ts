@@ -23,7 +23,6 @@ import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot, type AnchorE
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
-import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { createShape, withRingVertexIds } from '../ring';
@@ -31,26 +30,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
-
-/** 輪の中の頂点 `v` の出どころ: 引いていない・全部の出どころで両隣と一直線・どこかで角。 */
-type RingRole = 'absent' | 'mid' | 'corner';
-
-/** 輪 `ids`（閉じた輪）での頂点 `v` の役（{@link RingRole}）。頂点の体が引けなければ角と読む（消さない）。 */
-function roleInRing(ids: readonly VertexId[], v: VertexId, store: VertexStore): RingRole {
-  let role: RingRole = 'absent';
-  const n = ids.length;
-  for (let i = 0; i < n; i += 1) {
-    if (ids[i] !== v) continue;
-    // 3 点以下の輪から消すと輪にならない。
-    if (n <= 3) return 'corner';
-    const p = getVertex(store, v)?.coordinate;
-    const a = getVertex(store, ids[(i + n - 1) % n]!)?.coordinate;
-    const b = getVertex(store, ids[(i + 1) % n]!)?.coordinate;
-    if (p === undefined || a === undefined || b === undefined || !liesMidEdge(p, a, b)) return 'corner';
-    role = 'mid';
-  }
-  return role;
-}
+import { roleInRing, type RingRole } from './shape-neutral-vertex';
 
 /** 面情報の地物の全部の輪での、頂点 `v` の役を合わせたもの（1 つでも角なら角）。 */
 function roleInFeature(feature: Feature, v: VertexId, store: VertexStore): RingRole {
