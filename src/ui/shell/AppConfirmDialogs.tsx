@@ -214,6 +214,8 @@ export function AppConfirmDialogs({
           onConfirm={() => {
             const target = pendingEndHere;
             setPendingEndHere(null);
+            // B430の残り: 影響の板を待つ間に描き足した描きかけは、聞かずに消さない。
+            if (target.validateDrawing?.() === false) return;
             commitEndHere(target.featureId, target.at, target.name);
           }}
           onCancel={() => setPendingEndHere(null)}

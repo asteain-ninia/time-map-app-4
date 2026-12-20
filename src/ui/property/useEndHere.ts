@@ -29,7 +29,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { PROPERTY_TEXT } from './messages';
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { runEndHereGuarded } from './end-here-guard';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, selectionDisplacesDrawing } from '../shell/draft-selection';
+import { activeHeldDrawingTarget, selectionDisplacesDrawing } from '../shell/draft-selection';
 import { readProjectDrawing } from '../shell/project-drawing';
 import { isAddTool } from '../shell/tools';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
@@ -74,7 +74,10 @@ export interface EndHereHost {
     readonly featureId: FeatureId;
     readonly at: TimePoint;
     readonly name: string;
+    /** 押した瞬間に 1 度だけ数えた影響（板を開いているあいだ数え直さない）。 */
     readonly view: EndHereImpactView;
+    /** 影響の板を待つ間に描き足した、この終了で失う承認のない描きかけがあれば知らせて偽を返す（B430の残り）。 */
+    readonly validateDrawing?: (() => boolean) | undefined;
   } | null;
   readonly setPendingEndHere: Dispatch<SetStateAction<EndHereHost['pendingEndHere']>>;
   readonly endFeatureHere: (featureId: FeatureId, atOverride?: TimePoint) => void;
@@ -198,20 +201,14 @@ export function useEndHere({
     [store, statusMessageStore],
   );
 
-  const [pendingEndHere, setPendingEndHere] = useState<{
-    readonly featureId: FeatureId;
-    readonly at: TimePoint;
-    readonly name: string;
-    /** 押した瞬間に 1 度だけ数えた影響（板を開いているあいだ数え直さない）。 */
-    readonly view: EndHereImpactView;
-  } | null>(null);
+  const [pendingEndHere, setPendingEndHere] = useState<EndHereHost['pendingEndHere']>(null);
 
   const endFeatureHereCore = useCallback(
     /**
      * `atOverride` は時刻レールの錨の右クリック（B66）が渡す **その錨の時点**（月日まで）。省略すると
      * いま見ている時点（素性欄のボタン・地図の右クリック）。どちらも以下の同じ 1 本を通る。
      */
-    (featureId: FeatureId, atOverride?: TimePoint): void => {
+    (featureId: FeatureId, atOverride?: TimePoint, validateDrawing?: () => boolean): void => {
       const s = store.getState();
       const at = atOverride ?? s.currentTime;
       // **名前は打つ前に取る**（Fable #6 / バグ狩り #6）。終了を打つとその年には
@@ -255,6 +252,7 @@ export function useEndHere({
         featureId,
         at,
         name,
+        validateDrawing,
         view: buildEndHereImpactView({
           targetName: name,
           // 錨の時点で終わらせるときは月日まで言う（年だけの時点なら「1200年」のまま）。
@@ -301,47 +299,62 @@ export function useEndHere({
           heldTarget,
         );
       };
-      const losesAtStart = owner !== null && willLoseDrawing(before);
-      const shortHeldDrawing = losesAtStart &&
-        activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id === featureId &&
-        readProjectDrawing(store) === null;
+      // B433: 道具に聞くかは右の欄の入力の有無と無関係に決める（削除と同じ）。
+      // 確定できる描きかけがあり、この終了で失うときだけ道具の確認を先に出す。
+      const askToolFirst = willLoseDrawing(before) && readProjectDrawing(store) !== null;
+      const heldAtStart =
+        activeHeldDrawingTarget(endHereDrawingTarget.current, before.activeTool)?.id === featureId;
       const onChanged = () => statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
+      // 道具に［捨てる］と答えて承認した描きかけの同一性。承認していない描きかけは null と比べる。
+      let approvedDrawing: object | null = null;
+      // B430の残り: 確認を待つ間に描き足した・描き直した、承認のない描きかけを
+      // この終了で失うなら、答えの時点で断って全部残す（頼んだ時点の掴み方によらない）。
+      const validateDrawing = (): boolean => {
+        const drawing = readProjectDrawing(store);
+        if (drawing === null || drawing === approvedDrawing || !willLoseDrawing(store.getState())) {
+          return true;
+        }
+        onChanged();
+        return false;
+      };
       const askProperty = (): void => {
         runEndHereGuarded(
           {
             // 一覧で別の行のメニューを開いても、入力を持つのは元の地物。終わらせる対象は変えない。
             askBeforeChange: (id, proceed) => {
               const draftOwner = propertyDraftStatus.get() ?? id;
-              if (!shortHeldDrawing) return propertyDraftStatus.askBeforeChange(draftOwner, proceed);
-              // B430: 素性の返事を待つ間に描き足したなら、承認していない作図を失う確定を断る。
-              // 素性欄の入力も捨てる前に、最初に押した時点への編集と今の作図を照合する。
-              return propertyDraftStatus.askBeforeChange(draftOwner, () => {
-                const live = store.getState();
-                if (deleteTargetsHeldDrawing(featureId, endHereDrawingTarget.current, live.activeTool, readProjectDrawing(store)) &&
-                    willLoseDrawing(live)) {
-                  onChanged();
-                  return false;
-                }
-                proceed();
-                return true;
-              }, onChanged);
+              // 届け方は削除と同じ2本立て。対象を掴んでいた形は、右の欄の入力を捨てる前に
+              // 手の中で見直し、先に開いている確認へは相乗りしない。対象そのものを掴んでいなかった形は
+              // 答えの最初の照合で見直し、相乗りできる（落ちると先の操作も走らない）。
+              if (heldAtStart) {
+                return propertyDraftStatus.askBeforeChange(draftOwner, () => {
+                  if (!validateDrawing()) return false;
+                  proceed();
+                  return true;
+                }, onChanged);
+              }
+              return propertyDraftStatus.askBeforeChange(draftOwner, proceed, undefined, validateDrawing);
             },
             existsAt: (id, t) => featureByIdAt(store.getState().domain, t, id) !== undefined,
-            run: (id, t) => endFeatureHereCore(id, t),
+            run: (id, t) => endFeatureHereCore(id, t, validateDrawing),
             refuse: (t) =>
               statusMessageStore.failure(PROPERTY_STRINGS.endHereGoneWhileAsking(formatTimePoint(t))),
           },
           featureId,
           at,
-          () => endFeatureHereCore(featureId, atOverride),
+          () => endFeatureHereCore(featureId, atOverride, validateDrawing),
         );
       };
-      if (!losesAtStart) {
+      if (!askToolFirst) {
         askProperty();
         return;
       }
       // B385: 両方に打ちかけがあるなら道具から聞く。「続ける」なら右の欄には触れない。
+      // B423 と同じく、対象を掴んでいる形では承認後も描きかけを確定まで残し、同一性を控えて
+      // 描き足しを見分ける。対象そのものを掴んでいない形（別地物・面/線の追加）で残すと、確定で選択が移って同じ描きかけを
+      // もう一度聞くので、そちらは答えた時点で捨てる（描き直しは同一性で見分ける）。
       before.runAfterDraftSettled(() => {
+        approvedDrawing = readProjectDrawing(store);
         const live = store.getState();
         if (!deferredIntentStillCurrent(before, live, { kind: 'edit', calendar, onChanged })) return;
         if (propertyDraftStatus.get() !== owner) {
@@ -349,7 +362,7 @@ export function useEndHere({
           return;
         }
         askProperty();
-      }, true, 'action');
+      }, true, 'action', heldAtStart);
     },
     [store, propertyDraftStatus, endFeatureHereCore, statusMessageStore, calendar],
   );

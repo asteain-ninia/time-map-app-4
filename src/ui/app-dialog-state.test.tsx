@@ -2279,6 +2279,224 @@ it.each([
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
 });
 
+it.each([
+  ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
+  ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]]],
+  ['tool-edit.drill', 'drill', 'drill-vertex-count', [[42, 32], [44, 32], [44, 34]]],
+] as const)('B433: 右の欄に入力が無くても、終了で失う描きかけは道具に聞く: %s', async (tool, layer, count, points) => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click(tool);
+  await app.tap(`${layer}-input-layer`, 45, 35);
+  for (const [lon, lat] of points) await app.tap(`${layer}-input-layer`, lon, lat);
+  const { domain: before, currentTime: at } = app.store.getState();
+  expect(app.text(count)).toBe(String(points.length));
+
+  await app.click('end-here');
+  expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  expect(app.store.getState().domain).toBe(before);
+  await app.click(`${layer}-draft-discard-no`);
+  expect(app.store.getState().domain).toBe(before);
+  expect(app.text(count)).toBe(String(points.length));
+
+  await app.click('end-here');
+  await app.click(`${layer}-draft-discard-yes`);
+  expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeUndefined();
+  expect(app.text(count)).toBe('0');
+  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+  expect(app.store.getState().domain).toEqual(before);
+});
+
+it('B430の残り: 終了を頼んだ時点で面を掴んでいなくても、右の欄の確認の間に描いたら断る', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click('tool-edit.knife');
+  await draftName(app);
+  const before = app.store.getState().domain;
+  await app.click('end-here');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  expect(app.has('knife-draft-discard-confirm')).toBe(false);
+  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) {
+    await app.tap('knife-input-layer', lon, lat);
+  }
+  expect(app.text('knife-point-count')).toBe('2');
+  await app.click('draft-discard-drop');
+  expect(app.has('draft-discard-confirm')).toBe(false);
+  expect(app.store.getState().domain).toBe(before);
+  expect(app.text('knife-point-count')).toBe('2');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+});
+
+it('B430の残り: 道具に捨てると答えた後に描き足したら、右の欄の答えで断る', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click('tool-edit.knife');
+  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) {
+    await app.tap('knife-input-layer', lon, lat);
+  }
+  await draftName(app);
+  const { domain: before, currentTime: at } = app.store.getState();
+  await app.click('end-here');
+  expect(app.has('knife-draft-discard-confirm')).toBe(true);
+  await app.click('knife-draft-discard-yes');
+  // 承認した描きかけは、右の欄の確認が終わるまで残る（削除と同じ）。
+  expect(app.text('knife-point-count')).toBe('2');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  await app.tap('knife-input-layer', 47, 32);
+  expect(app.text('knife-point-count')).toBe('3');
+  await app.click('draft-discard-drop');
+  expect(app.store.getState().domain).toBe(before);
+  expect(app.text('knife-point-count')).toBe('3');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+
+  // 対照: 承認した描きかけに触れなければ、そのまま終わる。
+  await app.click('end-here');
+  await app.click('knife-draft-discard-yes');
+  expect(app.text('knife-point-count')).toBe('3');
+  await app.click('draft-discard-drop');
+  expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeUndefined();
+  expect(app.text('knife-point-count')).toBe('0');
+});
+
+it('B430の残り: 先に預けた操作へ相乗りした終了は、描き足すと先の操作も走らない', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await draftName(app);
+  const { domain: before, currentTime: at } = app.store.getState();
+  act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
+  await app.flush();
+  const anchor = screen.getAllByTestId('context-menu-item').find(
+    (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
+  );
+  expect(anchor).toBeDefined();
+  act(() => { fireEvent.click(anchor!); });
+  await app.flush();
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  await app.click('end-here');
+  await app.click('tool-edit.knife');
+  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) {
+    await app.tap('knife-input-layer', lon, lat);
+  }
+  expect(app.text('knife-point-count')).toBe('2');
+  await app.click('draft-discard-drop');
+  expect(app.store.getState().domain).toBe(before);
+  expect(anchorStartsAt(app.store.getState().domain, fid('g'), at, CAL)).toBe(false);
+  expect(app.text('knife-point-count')).toBe('2');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+});
+
+it('B430の残り: 影響の確認の間に描き足したら、確定で断って描きかけを残す', async () => {
+  const e = leafTile('e', 0, 30, 10, 10, 'p');
+  const world: DomainProject = {
+    ...buildEmptyProject(),
+    histories: eachInOwnSeries([
+      history('p', [{
+        year: 1000,
+        features: [withName(aggregate('p', ['e']), 'ピー'), withName(e.feature, 'イー')],
+        vertices: e.vertices,
+      }]),
+    ], CAL),
+  };
+  const app = await mount(world);
+  await startEditing(app, 1150, 'e');
+  await app.click('tool-edit.knife');
+  for (const [lon, lat] of [[5, 35], [4, 41], [4, 29]] as const) {
+    await app.tap('knife-input-layer', lon, lat);
+  }
+  await draftName(app);
+  const { domain: before, currentTime: at } = app.store.getState();
+  await app.click('end-here');
+  await app.click('knife-draft-discard-yes');
+  expect(app.text('knife-point-count')).toBe('2');
+  await app.click('draft-discard-drop');
+  expect(app.has('end-here-impact')).toBe(true);
+  await app.tap('knife-input-layer', 7, 32);
+  expect(app.text('knife-point-count')).toBe('3');
+  await app.click('end-here-impact-confirm');
+  expect(app.has('end-here-impact')).toBe(false);
+  expect(app.store.getState().domain).toBe(before);
+  expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeDefined();
+  expect(app.text('knife-point-count')).toBe('3');
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+
+  // 対照: 承認した描きかけに触れなければ、影響の確認でそのまま終わる。
+  await app.click('end-here');
+  await app.click('knife-draft-discard-yes');
+  expect(app.has('end-here-impact')).toBe(true);
+  await app.click('end-here-impact-confirm');
+  expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
+  expect(app.text('knife-point-count')).toBe('0');
+});
+
+it('B430の残り: 別地物を掴んだ描きかけを捨てた後に描き直したら、右の欄の答えで断る', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await app.click('tool-edit.ring');
+  for (const [lon, lat] of [[45, 35], [42, 32], [44, 32], [44, 34]] as const) {
+    await app.tap('ring-edit-input-layer', lon, lat);
+  }
+  await draftName(app);
+  const { domain: before, currentTime: at } = app.store.getState();
+  act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
+  await app.flush();
+  const item = screen.getAllByTestId('context-menu-item').find(
+    (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
+  );
+  expect(item).toBeDefined();
+  act(() => { fireEvent.click(item!); });
+  await app.flush();
+  expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
+  await app.click('ring-edit-draft-discard-yes');
+  expect(app.text('ring-edit-vertex-count')).toBe('0');
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  // 対象は掴んだままなので、中心を押さずに描き直す。
+  for (const [lon, lat] of [[42, 32], [44, 32], [44, 34]] as const) {
+    await app.tap('ring-edit-input-layer', lon, lat);
+  }
+  expect(app.text('ring-edit-vertex-count')).toBe('3');
+  await app.click('draft-discard-drop');
+  expect(app.store.getState().domain).toBe(before);
+  expect(featureByIdAt(app.store.getState().domain, at, fid('c'))).toBeDefined();
+  expect(app.text('ring-edit-vertex-count')).toBe('3');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+});
+
+it('B430の残り: 対象を掴んだ終了は先に開いている右の欄の確認へ相乗りしない', async () => {
+  const app = await mount(quietWorld());
+  await startEditing(app, 1150, 'g');
+  await draftName(app);
+  const { domain: before, currentTime: at } = app.store.getState();
+  act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
+  await app.flush();
+  const anchor = screen.getAllByTestId('context-menu-item').find(
+    (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
+  );
+  expect(anchor).toBeDefined();
+  act(() => { fireEvent.click(anchor!); });
+  await app.flush();
+  expect(app.has('draft-discard-confirm')).toBe(true);
+  await app.click('tool-edit.knife');
+  for (const [lon, lat] of [[45, 35], [44, 41], [44, 29]] as const) {
+    await app.tap('knife-input-layer', lon, lat);
+  }
+  await app.click('end-here');
+  expect(app.has('knife-draft-discard-confirm')).toBe(true);
+  await app.click('knife-draft-discard-yes');
+  expect(app.store.getState().domain).toBe(before);
+  expect(app.text('knife-point-count')).toBe('2');
+  expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+  expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
+  // 先の操作は残っていて、答えればそちらだけが走る。
+  await app.click('draft-discard-drop');
+  expect(anchorStartsAt(app.store.getState().domain, fid('g'), at, CAL)).toBe(true);
+  expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeDefined();
+  expect(app.text('knife-point-count')).toBe('2');
+});
+
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {
   it.each([
     ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[42, 32], [44, 32], [44, 34]], 'future'],
@@ -2397,6 +2615,8 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       await app.key('z', { ctrlKey: true, code: 'KeyZ' });
       expect(app.store.getState().domain).toEqual(before);
     } else {
+      // 道具に捨てると答えても、右の欄でやめれば描きかけは残る（削除と同じ）。
+      expect(app.text('ring-edit-vertex-count')).toBe('3');
       expect(live.domain).toBe(before);
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     }
