@@ -1794,7 +1794,10 @@ export function App(): JSX.Element {
     at: TimePoint,
     onCommitted: () => void,
     closeBeforeAsking?: () => void,
-    validateDelete?: () => boolean,
+    deleteApproval?: {
+      readonly validateCommit?: () => boolean;
+      readonly validateBeforeDiscard?: () => boolean;
+    },
   ): void => {
     const before = store.getState();
     if (before.refuseEditDuringLoad()) return;
@@ -1806,7 +1809,7 @@ export function App(): JSX.Element {
     const commit = (): boolean => {
       if (ran) return false;
       ran = true;
-      if (validateDelete?.() === false) return false;
+      if (deleteApproval?.validateCommit?.() === false) return false;
       const live = store.getState();
       if (!deferredIntentStillCurrent(before, live, { kind: 'property-command', calendar, onChanged })) return false;
       if ((closeBeforeAsking !== undefined && live.ledger.marked !== before.ledger.marked) ||
@@ -1837,7 +1840,11 @@ export function App(): JSX.Element {
           resolveGoverningSeries(root, owner, before.currentTime, calendar)?.recordedAnchorId ?? null;
         if (next === undefined || !propertyValuesEqual(valuesFromFeature(existing), valuesFromFeature(next)) ||
             anchorAt(before.domain) !== anchorAt(after)) {
-          if (propertyDraftStatus.askBeforeChange(owner, commit, validateDelete === undefined ? undefined : onChanged)) {
+          if (propertyDraftStatus.askBeforeChange(
+            owner, commit,
+            deleteApproval?.validateCommit === undefined ? undefined : onChanged,
+            deleteApproval?.validateBeforeDiscard,
+          )) {
             closeBeforeAsking?.();
             return;
           }
@@ -1874,7 +1881,7 @@ export function App(): JSX.Element {
         }
         return true;
       };
-      // B430: 点が少なくて道具に聞かなかったときも、素性欄の返事までに描き足せる。
+      // B430: 対象をまだ掴んでいないか点が少なくて道具に聞かなかったときも、素性欄の返事までに描ける。
       // その削除で失う承認のない作図ができたら、素性欄の入力を捨てる前に断る。
       const validateWithoutToolApproval = (): boolean => {
         const live = store.getState();
@@ -1886,12 +1893,14 @@ export function App(): JSX.Element {
         statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
         return false;
       };
-      const couldGrow = activeHeldDrawingTarget(held, before.activeTool)?.id === featureId;
+      const alreadyHeldTarget = activeHeldDrawingTarget(held, before.activeTool)?.id === featureId;
       const proceed = (): void => {
         if (heldDrawing && !validate()) return;
         commitWithPropertyDraftCheck(command, before.currentTime, () => {
           statusMessageStore.success(RESULT_STRINGS.deleted(name));
-        }, undefined, heldDrawing ? validate : couldGrow ? validateWithoutToolApproval : undefined);
+        }, undefined, heldDrawing ? { validateCommit: validate } :
+          alreadyHeldTarget ? { validateCommit: validateWithoutToolApproval } :
+            { validateBeforeDiscard: validateWithoutToolApproval });
       };
       // B423: 削除する地物を掴んだ道具だけに聞く。承認後も下書きは確定まで残す。
       if (heldDrawing) {

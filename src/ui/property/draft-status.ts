@@ -20,8 +20,14 @@ export type DraftStatusListener = (featureId: FeatureId | null) => void;
  * 記録を変える操作を、打ちかけの板で止める口（B156）。素性欄が `featureId` の打ちかけを抱えていれば、
  * 板を出して `true` を返す（`proceed` は［入力中の内容を捨てる］を選んだときだけ走る）。抱えていなければ
  * 何もせず `false` を返す（呼び出し側がそのまま続ける）。
+ * `validateBeforeDiscard` は答えに対する照合だけを行い、`onApprovalBlocked` と違って先の板への同居を断らない。
  */
-export type DraftChangeGuard = (featureId: FeatureId, proceed: () => boolean | void, onApprovalBlocked?: () => void) => boolean;
+export type DraftChangeGuard = (
+  featureId: FeatureId,
+  proceed: () => boolean | void,
+  onApprovalBlocked?: () => void,
+  validateBeforeDiscard?: () => boolean,
+) => boolean;
 export type DraftChangeBlocker = (featureId: FeatureId) => (() => void) | undefined;
 
 /** 「いま打ちかけを抱えている地物」を伝える極小の pub/sub。 */
@@ -67,8 +73,8 @@ export class PropertyDraftStatusStore {
    * 時刻レール・地図の右クリック・素性欄のボタンから記録を変える前に通す、**入口 1 か所**
    * （教訓 5.75）。止めた（板を出した）なら `true`。
    */
-  askBeforeChange(featureId: FeatureId, proceed: () => boolean | void, onApprovalBlocked?: () => void): boolean {
-    return this.guard?.ask(featureId, proceed, onApprovalBlocked) ?? false;
+  askBeforeChange(...args: Parameters<DraftChangeGuard>): boolean {
+    return this.guard?.ask(...args) ?? false;
   }
 
   /** いま打ちかけを抱えている地物（無ければ null）。 */
