@@ -11,11 +11,9 @@
 // `ShapeDraft` need not re-check the minimums (不正状態を表現不能, 技術方針 2.1).
 
 import type { WorldCoordinate } from '../coordinate';
-import { gridInteriorParameter } from '../geo/grid-edge';
 import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
-import { ringIsCollinear } from '../geometry/invariants';
-import { ringSelfIntersects } from '../geometry/predicates';
-import { isOnQuantizeGrid, toCell } from '../geometry/quantize';
+import { ringIsCollinear, ringSelfIntersects } from '../geometry/predicates';
+import { isOnQuantizeGrid, quantizeCoordinate } from '../geometry/quantize';
 import type { GeoRing } from '../geometry/types';
 
 import {
@@ -146,21 +144,16 @@ function toGeoRing(vertices: readonly PlacedVertex[]): GeoRing {
 }
 
 /**
- * 新しく置いた 3 点は保存の目盛りで比べる。吸着先が目盛りの外にある古い頂点なら、
- * 保存時もその座標を使うので従来どおり実座標で見る。経度は作図中の連続した周のまま扱う。
+ * 面積を囲めない形（全部の点が一直線）か。判定は `ringIsCollinear` の 1 本で、ここは渡す座標を整えるだけ。
+ *
+ * 目盛りの上かどうかは **保存される座標**（吸着した点は吸着先の座標）で決める。地図を 1 周送って
+ * 描くと、吸着した点の置いた座標は「保存の経度 + 360」になり、足し算の丸めで目盛りから外れることが
+ * ある。だから保存の座標が全部目盛りの上なら、置いた座標を目盛りへ寄せてから渡す。吸着先が目盛りの外に
+ * ある古い頂点なら、保存時もその座標を使うので実座標のまま渡す。経度は作図中の連続した周のまま扱う。
  */
 function faceHasNoArea(vertices: readonly PlacedVertex[], ring: GeoRing): boolean {
-  if (vertices.length !== 3 ||
-      !vertices.every((v) => isOnQuantizeGrid(v.sharedVertexCoordinate ?? v.coordinate))) {
-    return ringIsCollinear(ring);
-  }
-  const [first, middle, last] = ring
-    .map(({ lon, lat }) => ({ lon: toCell(lon), lat: toCell(lat) }))
-    .sort((a, b) => a.lon - b.lon || a.lat - b.lat);
-  // 経度順（同じなら緯度順）なので、一直線の真ん中は線分上にあるかだけで判定できる。
-  return (middle!.lon === first!.lon && middle!.lat === first!.lat) ||
-    (middle!.lon === last!.lon && middle!.lat === last!.lat) ||
-    gridInteriorParameter(first!, last!, middle!) !== undefined;
+  const onGrid = vertices.every((v) => isOnQuantizeGrid(v.sharedVertexCoordinate ?? v.coordinate));
+  return ringIsCollinear(onGrid ? ring.map((p) => quantizeCoordinate(p)) : ring);
 }
 
 /**
@@ -188,7 +181,7 @@ export function confirmShape(session: AddSession): ConfirmResult {
 
   if (session.tool === ADD_TOOL_KIND.Face) {
     const ring = toGeoRing(session.vertices);
-    // **一直線を先に見分ける**（D7）。一直線に並んだ 3 点は自己交差ではないので、
+    // **一直線を先に見分ける**（D7）。一直線に並んだ点は自己交差ではないので、
     // 順番を逆にすると「交差しない形にしてください」という的外れな案内になる
     // （自己交差の判定は一直線も「交差」と答えるため）。
     if (faceHasNoArea(session.vertices, ring)) {

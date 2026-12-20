@@ -18,7 +18,7 @@
 import { orient2d } from 'robust-predicates';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { QUANTIZE_SCALE, quantizedEqual } from './quantize';
+import { isOnQuantizeGrid, QUANTIZE_SCALE, quantizedEqual, toCell } from './quantize';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from './types';
 
 // --- point-in-polygon -------------------------------------------------------
@@ -439,6 +439,36 @@ export function ringSelfCrossingCount(ring: GeoRing): number {
     return false;
   });
   return count;
+}
+
+/**
+ * その環の頂点が **全部 1 本の直線の上に並んでいる** か。頂点が 3 個未満の環と、全部が同じ点の環も真。
+ *
+ * 一直線に並んだ点は面積を囲めない。ところが {@link ringSelfIntersects} はこれを「交差している」と
+ * 答えるので、確定の関門は一直線を**先に**見分ける（順番が逆だと「交差しない形状にしてください」と
+ * 案内されて、何を直せばよいのか分からない）。
+ *
+ * 面積が 0 という条件では足りない: 対称な蝶結び（0,0）(2,2)(2,0)(0,2) は符号つき面積が
+ * ちょうど 0 になるが、これは正真正銘の自己交差であって「一直線」ではない。だから
+ * **共線性そのもの**を {@link cross} の符号で見る（厳密で、しきい値を持たない。技術方針 R2）。
+ *
+ * どの数で比べるかは、環の点が保存の目盛りの上にあるかで決まる。
+ *   - 全部の点が目盛りの上にある環は、**目盛りの整数**で比べる。座標は目盛りの倍数を倍精度の数で
+ *     持つので、目盛りの上で一直線の点も、倍精度の値としてはわずかに外れる（(0,0)(0.1,0.3)(0.3,0.9)）。
+ *   - 目盛りの外の点（古いファイルの頂点）を含む環は、保存される値そのものである倍精度の値で比べる。
+ *     目盛りへ丸めて一直線とは言わない。
+ */
+export function ringIsCollinear(ring: GeoRing): boolean {
+  if (ring.length < 3) return true;
+  // `cross` は数の組にしか依らないので、目盛りの整数もそのまま渡せる。
+  const points: GeoRing = ring.every(isOnQuantizeGrid)
+    ? ring.map(({ lon, lat }) => ({ lon: toCell(lon), lat: toCell(lat) }))
+    : ring;
+  const a = points[0]!;
+  // 最初に見つかる「a と違う点」を通る直線を基準にする。1 つも無ければ全部同じ点である。
+  const b = points.find((p) => p.lon !== a.lon || p.lat !== a.lat);
+  if (b === undefined) return true;
+  return points.every((p) => cross(a, b, p) === 0);
 }
 
 /** 交わる辺の組ごとに `found` を呼ぶ。`found` が真を返したらそこで止めて真を返す。 */

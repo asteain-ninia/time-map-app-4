@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
@@ -8,12 +9,14 @@ import {
   locatePointInMultiPolygon,
   pointInPolygon,
   ringHasZeroLengthEdge,
+  ringIsCollinear,
   ringSelfCrossingCount,
   ringSelfIntersects,
   ringZeroLengthEdgeCount,
   ringStrictlyContains,
   segmentsIntersect,
 } from './predicates';
+import { QUANTIZE_SCALE } from './quantize';
 import type { GeoMultiPolygon, GeoPolygon } from './types';
 
 const c = createCoordinate;
@@ -229,6 +232,65 @@ describe('ringSelfIntersects (acceptance criterion 3)', () => {
 
   it('a triangle does not self-intersect', () => {
     expect(ringSelfIntersects([c(0, 0), c(10, 0), c(5, 10)])).toBe(false);
+  });
+});
+
+describe('ringIsCollinear（全部の点が 1 本の直線の上か）', () => {
+  it('3 点未満の環と、全部が同じ点の環は真', () => {
+    expect(ringIsCollinear([])).toBe(true);
+    expect(ringIsCollinear([c(0, 0), c(1, 2)])).toBe(true);
+    expect(ringIsCollinear([c(1, 1), c(1, 1), c(1, 1), c(1, 1)])).toBe(true);
+  });
+
+  it('先頭に同じ点が続いても、最初の違う点を通る直線で見る', () => {
+    expect(ringIsCollinear([c(1, 1), c(1, 1), c(2, 3), c(3, 5)])).toBe(true);
+    expect(ringIsCollinear([c(1, 1), c(1, 1), c(2, 3), c(3, 6)])).toBe(false);
+  });
+
+  it('対称な蝶結びは面積が 0 でも一直線ではない', () => {
+    expect(ringIsCollinear([c(0, 0), c(2, 2), c(2, 0), c(0, 2)])).toBe(false);
+  });
+
+  it('目盛りの上の点は、倍精度の値がわずかに外れていても目盛りの整数で一直線と読む', () => {
+    // 0.1 * 0.9 と 0.3 * 0.3 は倍精度では等しくない。
+    expect(ringIsCollinear([c(0, 0), c(0.1, 0.3), c(0.3, 0.9)])).toBe(true);
+    expect(ringIsCollinear([c(179.7, 0.1), c(180, 0.4), c(180.3, 0.7), c(180.9, 1.3)])).toBe(true);
+    expect(ringIsCollinear([c(0, 0), c(0.1, 0.3), c(0.3, 0.9000001)])).toBe(false);
+  });
+
+  it('目盛りの外の点を含む環は、倍精度の値でちょうど一直線のときだけ真（目盛りへ丸めない）', () => {
+    // 2 倍・4 倍は丸めが入らないので、ちょうど一直線。
+    const x = 5.484861736115301;
+    const y = 3.9874383531946225;
+    expect(ringIsCollinear([c(x, y), c(2 * x, 2 * y), c(4 * x, 4 * y)])).toBe(true);
+    // 目盛りへ丸めれば一直線だが、保存される値は外れている。
+    expect(ringIsCollinear([c(0, 0), c(1, 1), c(2, 2.00000001)])).toBe(false);
+  });
+
+  it('目盛りの上の環では、目盛りの整数の外積（BigInt）と同じ答えになる。点の順番にも依らない', () => {
+    const cellRing = fc.array(
+      fc.tuple(fc.integer({ min: -6, max: 6 }), fc.integer({ min: -6, max: 6 })),
+      { minLength: 3, maxLength: 6 },
+    );
+    fc.assert(
+      fc.property(
+        cellRing,
+        fc.integer({ min: -1_900_000_000, max: 1_900_000_000 }),
+        fc.integer({ min: -850_000_000, max: 850_000_000 }),
+        fc.integer({ min: 1, max: 1_000_000 }),
+        (steps, lon0, lat0, unit) => {
+          const cells = steps.map(([i, j]) => ({ x: BigInt(lon0 + i * unit), y: BigInt(lat0 + j * unit) }));
+          const a = cells[0]!;
+          const b = cells.find((p) => p.x !== a.x || p.y !== a.y);
+          const expected = b === undefined ||
+            cells.every((p) => (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x));
+          const ring = cells.map((p) => c(Number(p.x) / QUANTIZE_SCALE, Number(p.y) / QUANTIZE_SCALE));
+          expect(ringIsCollinear(ring)).toBe(expected);
+          expect(ringIsCollinear([...ring].reverse())).toBe(expected);
+        },
+      ),
+      { numRuns: 2000 },
+    );
   });
 });
 
