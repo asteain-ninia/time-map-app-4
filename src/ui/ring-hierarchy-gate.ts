@@ -394,6 +394,15 @@ function* collapsedLineEdges(line: LineFeature, store: VertexStore): Iterable<st
   }
 }
 
+/** 共有化で頂点の id が替わっても、同じ順に同じ点を引く線には新しい傷がない。 */
+function sameLineCoordinates(a: LineFeature, aStore: VertexStore, b: LineFeature, bStore: VertexStore): boolean {
+  return a.vertexIds.length === b.vertexIds.length && a.vertexIds.every((id, i) => {
+    const av = getVertex(aStore, id);
+    const bv = getVertex(bStore, b.vertexIds[i]!);
+    return av !== undefined && bv !== undefined && samePointAcrossSeam(av.coordinate, bv.coordinate);
+  });
+}
+
 /** 古い傷は残せるが、別の辺が直っても新しくつぶれた辺は通さない。 */
 function lineEdgeIntroduced(
   line: LineFeature, store: VertexStore, history: FeatureHistory | undefined, at: TimePoint, calendar: Calendar,
@@ -407,6 +416,7 @@ function lineEdgeIntroduced(
         const snapshot = prior.entry.anchor.snapshot;
         const old = snapshot.features.find((f) => f.id === line.id);
         if (old?.kind === FEATURE_KIND.Line) {
+          if (sameLineCoordinates(old, snapshot.vertices, line, store)) return false;
           for (const key of collapsedLineEdges(old, snapshot.vertices)) {
             oldCounts.set(key, (oldCounts.get(key) ?? 0) + 1);
           }

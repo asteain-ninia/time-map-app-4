@@ -152,6 +152,33 @@ describe('B420: 線情報の頂点を引く', () => {
     await app.key('z', { ctrlKey: true });
     expect(app.store.getState().domain).toBe(before);
   });
+
+  it('同じ位置に吸着して線の頂点を共有するだけなら、前からあった長さ 0 の辺を保てる', async () => {
+    const make = (id: string, points: readonly (readonly [number, number])[]) => {
+      const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`${id}-${i}`), { lon, lat }));
+      const template = leafTile('template', 0, 0, 10, 10).feature;
+      const feature = createLineFeature(fid(id), { ...template.attributes, name: id }, template.color,
+        vertices.map((v) => v.id));
+      return history(id, [{ year: 1000, features: [feature], vertices }]);
+    };
+    const root = {
+      ...buildEmptyProject(),
+      histories: [make('west', [[0, 0], [0, 0], [20, 0]]), make('north', [[0, 0], [0, 20]])],
+    };
+    const app = await mount(root);
+    await startEditing(app, 1150, 'west');
+    await app.click('tool-edit.vertex');
+    const { domain: before, currentTime } = app.store.getState();
+    expect(checkConsistency(before, CAL).ok).toBe(true);
+    await app.tap('map-input-layer', 0, 0);
+    await app.click('vertex-candidate-west-0');
+    await app.drag([0, 0], [-2, -2]);
+    expect(featureByIdAt(app.store.getState().domain, currentTime, fid('west'))).toMatchObject({
+      vertexIds: [asVertexId('north-0'), asVertexId('west-1'), asVertexId('west-2')],
+    });
+    await app.key('z', { ctrlKey: true });
+    expect(app.store.getState().domain).toBe(before);
+  });
 });
 
 async function draftName(app: AppBench): Promise<void> {

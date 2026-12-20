@@ -53,7 +53,7 @@ import type { AddSnapshot } from '../domain/add/index';
 import type { UiSettings } from '../domain/persistence/index';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { buildSnapshot } from '../domain/editing/edit-flow';
+import { buildSnapshot, type FeatureSnapshot } from '../domain/editing/edit-flow';
 import { moveVertexSet, planAggregateMove } from '../domain/editing/move';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
@@ -2932,6 +2932,42 @@ describe('形を変える確定の関門（FR-32。自己交差と長さ 0 の�
     if (result.status === PROCESS_STATUS.Rejected) {
       expect(editRejectionMessage(result)).toContain(RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge);
     }
+  });
+
+  it.each([
+    ['もとから重なった辺を残す', 0, PROCESS_STATUS.Committed],
+    ['共有によって辺が新しく重なる', -3, PROCESS_STATUS.Rejected],
+  ] as const)('B420: 別の線の頂点との共有: %s', (_case, startLon, status) => {
+    const a = body('a', startLon, 0);
+    const b = body('b', 0, 0);
+    const c = body('c', 0, 0);
+    const d = body('d', 10, 0);
+    const e = body('e', 0, 10);
+    const line = (id: string, vertices: readonly Vertex[]) => createLineFeature(
+      asFeatureId(id), createBasicAttributes(id, 0, 9999), color, vertices.map((v) => v.id),
+    );
+    const west = line('west', [a, b, d]);
+    const north = line('north', [c, e]);
+    const root = { ...emptyProject(), histories: [historyOf([west], [a, b, d]), historyOf([north], [c, e])] };
+    expect(checkConsistency(root, getCalendar('gregorian')).inconsistencies).toEqual([]);
+    const snapshot: FeatureSnapshot = {
+      feature: west, vertices: [withVertexCoordinate(a, { lon: 0, lat: 0.01 })],
+      sharePair: { dragged: a.id, target: c.id },
+    };
+    const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
+      createEditProposal(west.id, YEAR, snapshot),
+    );
+    expect(result.status, result.status === PROCESS_STATUS.Rejected ? editRejectionMessage(result) : undefined)
+      .toBe(status);
+    if (result.status === PROCESS_STATUS.Rejected) {
+      expect(editRejectionMessage(result)).toContain(RING_BREAK_PHRASE_TEXT.lineZeroLengthEdge);
+    }
+    if (result.status !== PROCESS_STATUS.Committed) return;
+    const after = result.command.execute(root).state;
+    const stored = featureByIdAt(after, YEAR, west.id);
+    expect(stored).toMatchObject({ vertexIds: [c.id, b.id, d.id] });
+    expect(verticesAt(after, YEAR).byId.get(c.id)?.coordinate).toEqual(a.coordinate);
+    expect(verticesAt(after, YEAR).byId.get(b.id)?.coordinate).toEqual(b.coordinate);
   });
 
   it('もとから交差している面の名前を直すのは止めない', () => {
