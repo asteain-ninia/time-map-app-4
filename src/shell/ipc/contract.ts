@@ -11,8 +11,9 @@
 //
 // 教訓5.33適用: changing a channel name here is a SINGLE change unit — the
 // const map below is the only place a channel string is written; preload and
-// main read it. The両側 tests (ipc-contract.test.ts + preload exposure test)
-// fail if a name drifts on one side only (受け入れ基準4).
+// main read it. The両側 tests (src/shell/main/ipc-handlers.test.ts +
+// src/shell/preload/preload.test.ts) fail if a name drifts on one side only
+// (受け入れ基準4).
 
 import type { ParseResult } from '../../domain/persistence/boundary';
 import type { Manifest } from '../../domain/persistence/schema';

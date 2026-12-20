@@ -2,7 +2,7 @@
 //
 // 「今どうなっているか」を映さず成功を一度も知らせない、が C6（件数では最多の根本原因）
 // だった。ここで固定するのは **5 枠が常にあること** と、**それぞれが何を出すか**である。
-// 寸法は shell.css の契約テスト（status-bar-layout.test.ts）が読む。
+// 寸法は shell.css の契約テスト（shell-layout.test.ts）が読む。
 
 /// <reference types="@testing-library/jest-dom" />
 
