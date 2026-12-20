@@ -1510,6 +1510,26 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       return { store, draftStatus };
     }
 
+    it('B431: 同年内でも選択解除を頼んだ月へ一度で戻る', () => {
+      const { store, draftStatus } = mountWithStatus();
+      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '打ちかけ' } });
+      const june = timePointYearMonth(1200, 6);
+      const september = timePointYearMonth(1200, 9);
+      act(() => store.getState().setCurrentTime(june, TIME_CHANGE_SOURCE.Slider));
+      const proceed = vi.fn(() => true);
+      act(() => {
+        expect(draftStatus.askBeforeDeselect(fA, { proceed, onBlocked: vi.fn() })).toBe(true);
+      });
+      act(() => store.getState().setCurrentTime(september, TIME_CHANGE_SOURCE.Slider));
+      expect(store.getState().currentTime).toEqual(september);
+      fireEvent.click(screen.getByTestId('draft-discard-keep'));
+      expect(store.getState().currentTime).toEqual(june);
+      expect(store.getState().activeFeature).toBe(fA);
+      expect(proceed).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('打ちかけ');
+    });
+
     it('B422: 取りやめや古くなった選択解除では、素性と現在時点を変えない', () => {
       const { store, draftStatus } = mountWithStatus();
       const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
