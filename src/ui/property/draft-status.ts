@@ -22,6 +22,7 @@ export type DraftStatusListener = (featureId: FeatureId | null) => void;
  * 何もせず `false` を返す（呼び出し側がそのまま続ける）。
  */
 export type DraftChangeGuard = (featureId: FeatureId, proceed: () => boolean | void, onApprovalBlocked?: () => void) => boolean;
+export type DraftChangeBlocker = (featureId: FeatureId) => (() => void) | undefined;
 
 /** 「いま打ちかけを抱えている地物」を伝える極小の pub/sub。 */
 export type DeselectApproval = {
@@ -33,7 +34,7 @@ export class PropertyDraftStatusStore {
   private dirtyFeatureId: FeatureId | null = null;
   private replacementDraft: object | null = null;
   private readonly listeners = new Set<DraftStatusListener>();
-  private guard: DraftChangeGuard | null = null;
+  private guard: { readonly ask: DraftChangeGuard; readonly readBlocker?: DraftChangeBlocker | undefined } | null = null;
   private deselectGuard: ((featureId: FeatureId, approval: DeselectApproval) => boolean) | null = null;
 
   /** B422: 選択をまだ外していないので、続ける答えでは時点も選択も動かさない。 */
@@ -49,11 +50,17 @@ export class PropertyDraftStatusStore {
   }
 
   /** 素性欄が板を出す手を預ける。返した関数で外す。 */
-  setGuard(guard: DraftChangeGuard): () => void {
+  setGuard(ask: DraftChangeGuard, readBlocker?: DraftChangeBlocker): () => void {
+    const guard = { ask, readBlocker };
     this.guard = guard;
     return () => {
       if (this.guard === guard) this.guard = null;
     };
+  }
+
+  /** 今の板が操作を断るなら、その理由を告げる口を読んで返す。ここでは知らせも、板の変更もしない。 */
+  readChangeBlocker(featureId: FeatureId): (() => void) | undefined {
+    return this.guard?.readBlocker?.(featureId);
   }
 
   /**
@@ -61,7 +68,7 @@ export class PropertyDraftStatusStore {
    * （教訓 5.75）。止めた（板を出した）なら `true`。
    */
   askBeforeChange(featureId: FeatureId, proceed: () => boolean | void, onApprovalBlocked?: () => void): boolean {
-    return this.guard === null ? false : this.guard(featureId, proceed, onApprovalBlocked);
+    return this.guard?.ask(featureId, proceed, onApprovalBlocked) ?? false;
   }
 
   /** いま打ちかけを抱えている地物（無ければ null）。 */

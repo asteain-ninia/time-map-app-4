@@ -1552,6 +1552,37 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       expect(proceed).not.toHaveBeenCalled();
     });
 
+    it.each(['deselect', 'delete', 'ordinary'] as const)('B429: 先の確認の断りだけを読む (%s)', (operation) => {
+      const { store, draftStatus } = mountWithStatus();
+      const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
+      fireEvent.change(input, { target: { value: '打ちかけ' } });
+      const before = store.getState();
+      const original = vi.fn(() => true);
+      const onBlocked = vi.fn();
+      expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
+      act(() => {
+        if (operation === 'deselect') {
+          expect(draftStatus.askBeforeDeselect(fA, { proceed: original, onBlocked })).toBe(true);
+        } else {
+          expect(draftStatus.askBeforeChange(fA, original, operation === 'delete' ? onBlocked : undefined)).toBe(true);
+        }
+      });
+      const blocker = draftStatus.readChangeBlocker(fA);
+      expect(blocker).toBe(operation === 'ordinary' ? undefined : onBlocked);
+      expect(draftStatus.readChangeBlocker(fB)).toBeUndefined();
+      expect(onBlocked).not.toHaveBeenCalled();
+      expect(original).not.toHaveBeenCalled();
+      expect(store.getState()).toBe(before);
+      expect(input).toHaveValue('打ちかけ');
+
+      blocker?.();
+      expect(onBlocked).toHaveBeenCalledTimes(operation === 'ordinary' ? 0 : 1);
+      expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('draft-discard-drop'));
+      expect(original).toHaveBeenCalledTimes(1);
+      expect(draftStatus.readChangeBlocker(fA)).toBeUndefined();
+    });
+
     it('打ちかけが無ければ止めない', () => {
       const { draftStatus } = mountWithStatus();
       const proceed = vi.fn();
