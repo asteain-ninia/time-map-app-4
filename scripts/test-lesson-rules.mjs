@@ -254,9 +254,21 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
  */
 export const PAST_EDIT_WRITE = 'applyPastEdit';
 export const PAST_EDIT_WRITE_FILES = {
+  'src/domain/editing/anchor-write.ts': {
+    calls: 2,
+    why: '形・属性が変わる地物の自分の歴史への書き込み（分割・穴あけで形を変える地物と、競合の解決で削る面の形は reshapeInOwnHistory。所属変更・合体（結合）で書き換える地物の記録は rewriteFeatureSnapshotAtTime）',
+  },
   'src/domain/editing/apply-proposal.ts': {
-    calls: 9,
-    why: '編集した地物の形・属性・色が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く。競合の解決で削る面の形も、分割・穴あけと同じ reshapeInOwnHistory で書く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点・吸着先の後追い・自動配色）と、利用者が辺に足した頂点と、前の年へ入れる・付け替えると重なりや T 字ができるので部品が断った所と、合体（結合）の頂点の付け替え（問 2 の段 Q2-9 で部品へ寄せる）',
+    calls: 5,
+    why: '編集した地物の形・属性が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点・吸着先の後追い）と、前の年へ入れる・付け替えると重なりや T 字ができるので部品が断った所と、合体（結合）の頂点の付け替え（問 2 の段 Q2-9 で部品へ寄せる）',
+  },
+  'src/domain/editing/recolor-at-time.ts': {
+    calls: 1,
+    why: '自動配色の色の書き込み（色が本当に変わる。見ている年から効く）',
+  },
+  'src/domain/editing/shared-edge-insert.ts': {
+    calls: 1,
+    why: '利用者が辺に足した頂点を、同じ辺を引く隣へ入れる（まっすぐな所でも見ている年から効く）。重なりのダイアログの削りと直轄領の交点は、前の年へ入れると重なりや T 字ができるので部品が断ったときだけ、ここで書く',
   },
   'src/domain/editing/shared-vertex-delete.ts': {
     calls: 1,

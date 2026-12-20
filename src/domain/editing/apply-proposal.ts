@@ -23,7 +23,6 @@
 // (same input → same output): no hidden id minting inside applyProposal.
 
 import {
-  createAnchor,
   createAnchorSnapshot,
   type Anchor,
   type AnchorSnapshot,
@@ -37,7 +36,6 @@ import {
   withEntrySnapshot,
   type AnchorEntry,
   type AnchorSeries,
-  type Resolution,
 } from '../anchor-series';
 import { existenceDiff, existenceIndexOf } from '../hierarchy/existence';
 import { compare as compareTime } from '../time/normalized';
@@ -58,13 +56,12 @@ import {
   isDirectDomainLeaf,
   pruneVertexStore,
   referencedVertexIds,
-  withColor,
   withLeafShape,
   type Feature,
   type LeafFeature,
   type PointFeature,
 } from '../feature';
-import { colorInfoEqual, type ColorInfo } from '../attributes';
+import { colorInfoEqual } from '../attributes';
 import {
   createVertex,
   createVertexStore,
@@ -128,14 +125,11 @@ import type { WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
 import type { FeatureSnapshot } from './edit-flow';
-import { vertexMovesFrom } from './edge-insert-guards';
 import {
   NOT_APPLIED,
-  edgeEndsAt,
   hasUncutEdge,
   insertCollinearVertex,
   insertSeamsIntoFeature,
-  insertSeamsIntoSnapshot,
   renameVertexAtSamePoint,
   repointThroughRemap,
   spliceSeamsAfter,
@@ -171,7 +165,6 @@ import {
   featureRecordAtIn,
   findHistoryContainingIn,
   findHistoryIn,
-  snapshotAtTimeContains,
 } from './containing-history';
 import { seriesCarriesOwner, withoutOwnerlessHistory } from './ownerless-history';
 import {
@@ -184,79 +177,29 @@ import {
   releaseMovedDirectDomains,
   syncDirectDomainLooks,
 } from '../promotion/direct-domain-follow';
+import {
+  anchorFor,
+  snapshotOrEmpty,
+  singleAnchorSeries,
+  findHistoryContaining,
+  withHistories,
+  reshapeInOwnHistory,
+  remapVertexStore,
+  rewriteFeatureSnapshotAtTime,
+  STOP_CARRYING,
+  carryIntoLaterAnchors,
+  computeEditedFeatures,
+} from './anchor-write';
+import { applyEdgeInsertToHistories } from './shared-edge-insert';
+export { findHistoryContaining, reshapeInOwnHistory } from './anchor-write';
+export { insertVertexIntoAreaEdge } from './shared-edge-insert';
+export {
+  rewriteFeatureColorAtTime,
+  type FeatureColorWrite,
+  rewriteFeatureColorsAtTime,
+} from './recolor-at-time';
 
 export { deriveAnchorId };
-
-// --- snapshot → anchor helpers ----------------------------------------------
-
-function anchorFor(
-  features: readonly Feature[],
-  vertices: VertexStore,
-  featureId: FeatureId,
-  anchorTime: TimePoint,
-): Anchor {
-  return createAnchor(
-    deriveAnchorId(featureId, anchorTime),
-    createAnchorSnapshot(features, vertices),
-  );
-}
-
-/**
- * `applyPastEdit` が渡す、書く年に効いている錨の写し。効いている錨が無ければ（書く年が系列の始まりより前・
- * 終わりより後・間の空いた区間）空の写し（呼ぶたびに新しく作る）。
- */
-function snapshotOrEmpty(effective: Resolution): AnchorSnapshot {
-  return effective.kind === 'present'
-    ? effective.entry.anchor.snapshot
-    : createAnchorSnapshot([], createVertexStore([]));
-}
-
-/** `anchor` を `anchorTime` から `end` まで（null は終わり無し）効かせる 1 本の錨の系列。 */
-function singleAnchorSeries(anchor: Anchor, anchorTime: TimePoint, end: TimePoint | null = null): AnchorSeries {
-  return { entries: [createAnchorEntry(anchor, anchorTime, end)] };
-}
-
-/**
- * `featureId` の歴史のうち、`anchorTime` に効いている錨がその地物を載せているものを引く（確定が書く先）。記録の置き場は
- * 自分の歴史の錨の 1 通り（B58。開くときに揃い、どの確定もほかの地物の歴史の錨へ書かない）なので、見るのは
- * `featureId` を持ち主とする歴史だけ。
- *
- * TIME-CORRECTNESS (Codex U44 true-positive, duplicate-owner histories): the lookup
- * MUST return the history that actually carries the feature AT `anchorTime`, not merely
- * the first history keyed by the id. If a project (corrupt / hand-edited / legacy file)
- * holds two histories for the same featureId over DISJOINT periods, an edit at the later
- * period must land in the later history — never blindly in the first (earlier) one. So:
- *   1. Prefer an own-keyed history that is EFFECTIVE-CONTAINING at the time (common case:
- *      a single owner history that spans the edit time → returned immediately).
- *   2. Otherwise scan the other own-keyed histories (duplicate owners) for one whose
- *      effective snapshot contains the feature at the time.
- *   3. Only if none is effective-containing fall back to the first own-keyed history (so
- *      an edit at a time the feature is absent everywhere still has a defined target — the
- *      orchestrator's checkTime gate normally rejects this, and applyPastEdit then inserts
- *      a fresh anchor in that owner's series rather than throwing).
- * Returns the first match within each tier. Pure.
- */
-export function findHistoryContaining(
-  root: DomainProject,
-  featureId: FeatureId,
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): { readonly index: number; readonly history: FeatureHistory } | undefined {
-  return findHistoryContainingIn(root.histories, featureId, anchorTime, calendar);
-}
-
-function withHistories(
-  root: DomainProject,
-  histories: readonly FeatureHistory[],
-): DomainProject {
-  // Spread to preserve ALL of root's fields — including the optional
-  // DomainProject.uiSettings (FR-109/110). Rebuilding as an explicit
-  // { histories, settings, baseMap } literal silently DROPS uiSettings, so any
-  // committed edit/add/split on a loaded project that carries persisted UI
-  // settings would lose them on the next save. Mirrors repair.ts's deliberate
-  // spread; only `histories` is replaced.
-  return { ...root, histories };
-}
 
 // --- add slice (U23 AddSnapshot → new FeatureHistory) -----------------------
 
@@ -529,56 +472,6 @@ function featureAt(
   const snap = effective.entry.anchor.snapshot;
   const feature = snap.features.find((f) => f.id === featureId);
   return feature === undefined ? undefined : { feature, vertices: snap.vertices };
-}
-
-// --- split / drill: 形を変える地物の自分の歴史 ---------------------------------
-
-/**
- * 分割・穴あけ・競合の解決の削りで形を変える地物 `featureId` の **自分の歴史** の、`at` の錨だけを `reshape` で書き換えた
- * 歴史の並び（B58-4b。記録の置き場は自分の歴史の錨の 1 通り。技術方針 §6.15）。`at` に始まる錨があればその錨を、無ければ
- * `at` に効いている錨の写しを挿して書く（`applyPastEdit`。前の年の形は変えない。FR-55）。`pool` は確定の頂点の体の全部で、
- * 書いた錨にはその錨の地物が引くものだけを残す。純粋。
- *
- * - `at` に `featureId` が居なければ undefined（何も書かない）。確定の口（`applyProposal`）は時刻の関門
- *   （`ui/consistency-binding.ts` の `checkTimeOverExisting`）より前に試しの確定を作るので、その年に居ない地物を
- *   分ける提案もここへ来る。ここで投げると、関門の「その年には居ない」の断りが「内部エラー」の断りに変わる。
- *   居ない地物の形を作って足す枝は持たない（試しの確定は関門が捨て、確定まで進まない）。
- * - 書く先は {@link findHistoryContainingIn} が引く `featureId` 自身の歴史だけ。ファイルを開くときに記録は自分の歴史の
- *   錨へ揃い、どの確定もほかの地物の歴史の錨へ書かない（`ui/own-series-after-commits.property.test.tsx`）。
- */
-export function reshapeInOwnHistory(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  at: TimePoint,
-  reshape: (feature: Feature) => Feature,
-  pool: readonly Vertex[],
-  calendar: Calendar,
-): FeatureHistory[] | undefined {
-  const found = findHistoryContainingIn(histories, featureId, at, calendar);
-  if (found === undefined || !snapshotAtTimeContains(found.history, featureId, at, calendar)) return undefined;
-  const series = applyPastEdit(
-    found.history.series,
-    at,
-    (effective) => {
-      // その年に効いている錨の写しから、形を変える地物だけを差し替える。写しは 1 つの単位で置き換える（FR-59）。
-      const base = effective.kind === 'present' ? effective.entry.anchor.snapshot : undefined;
-      const before = base?.features.find((f) => f.id === featureId);
-      if (base === undefined || before === undefined) {
-        // 上で、この歴史が `at` にこの地物を載せていることを確かめてある。
-        throw new Error(`U44: ${idToString(featureId)} vanished from its own history at the edit time`);
-      }
-      const after = reshape(before);
-      const features = base.features.map((f) => (f.id === featureId ? after : f));
-      // 書いた写しの地物が引く頂点だけを残す。`pool` は確定の頂点の全部で、新しくできた地物だけが引く頂点も入って
-      // いる。全部を焼き込むと、その頂点の写しが残り、後で新しくできた地物の側だけを動かしたときに食い違い、開くと
-      // 同じ頂点の座標の食い違いと言われる（第11波 データ整合 HIGH #1・#2。新しくできた地物の側と対称の剪定）。
-      // 切り口・外周の共有の頂点は書き換えた形も引くので残り、両側が同じ体を持つ。
-      const vertices = pruneVertexStore(createVertexStore([...base.vertices.byId.values(), ...pool]), features);
-      return anchorFor(features, vertices, featureId, at);
-    },
-    calendar,
-  );
-  return histories.map((h, i) => (i === found.index ? { featureId, series } : h));
 }
 
 // --- split slice (U26 SplitSnapshot → inheritor update + new history) -------
@@ -1164,38 +1057,6 @@ function applyVertexRemapToHistories(
     );
     return { featureId: history.featureId, series: updatedSeries };
   });
-}
-
-/**
- * Build the remapped snapshot's vertex store: overlay the re-minted vertex bodies onto the
- * base store so every new id a repointed feature now cites resolves to a body, then PRUNE
- * to exactly what the repointed `features` reference (referencedVertexIds — the single
- * source of truth 波7/10/11 established, 教訓 5.30). The new bodies are the canonical
- * coordinate source for the re-minted shared vertices.
- *
- * WHY the prune (実機報告「結合後 .gimoza が 3.5× 肥大」の剪定欠落根治): pruning to referenced
- * both drops the old bodies that were repointed away (削除は参照掃除まで, 教訓 5.21) AND drops
- * the UNRELATED bodies `splitVertices` carries. For a MERGE the caller passes the WHOLE
- * re-minted after-state store as `splitVertices` (~95k vertices at the derle scale), so
- * without this prune every matching NEIGHBOUR snapshot baked in the full ~95k store — a
- * leaf referencing 3 vertices stored 95,517 (実測), ballooning the saved file 25× AND
- * seeding the very orphan bodies that raise a spurious VertexCoordinateDivergence (第7波).
- * Mirrors the sibling create / split-inheritor / drill paths that already pruneVertexStore
- * their snapshots (single真実源へ合流). `base` is already lean (loaded snapshots reference
- * exactly what they store — 実測 maxGap=0), so the prune can only drop these orphans.
- */
-function remapVertexStore(
-  base: VertexStore,
-  splitVertices: readonly Vertex[],
-  features: readonly Feature[],
-): VertexStore {
-  // 元の錨に無い id の体だけを足す（新しい id が体を持つように）。元の錨にある id の体はその錨の
-  // 記録のまま: `splitVertices` には座標の変わらない元の頂点の体も混じる（B136 で使い回すようになった）
-  // ので、上書きすると、後ろの錨でその頂点が別の座標へ動いている記録を分けた年の座標へ巻き戻して
-  // しまう（GPT の再審査 1。隣が共有する 2 点のうち片方だけ付け替える錨で、もう片方が戻った）。
-  const byId = new Map(base.byId);
-  for (const v of splitVertices) if (!byId.has(v.id)) byId.set(v.id, v);
-  return pruneVertexStore({ byId }, features);
 }
 
 /**
@@ -1933,182 +1794,6 @@ function cutDirectDomainsOfMergeEndingTargets(
   let out = histories;
   for (const { featureId, gone } of fates) out = cutDirectDomainsOf(out, featureId, [gone], calendar).histories;
   return out;
-}
-
-/**
- * Rewrite `featureId`'s after-state into the history snapshot effective at
- * `anchorTime`, carrying `extraVertices` (the merge's new bodies) so every reference
- * resolves. Past-edits in place, preserving siblings; appends the feature when the
- * effective snapshot did not already hold it. Pure.
- */
-function rewriteFeatureSnapshotAtTime(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  after: Feature,
-  extraVertices: readonly Vertex[],
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  const found = findHistoryContainingIn(histories, featureId, anchorTime, calendar);
-  if (found === undefined) return histories;
-  const { index, history } = found;
-  const updatedSeries = applyPastEdit(
-    history.series,
-    anchorTime,
-    (effective): Anchor => {
-      const base = snapshotOrEmpty(effective);
-      const features = computeEditedFeatures(base.features, featureId, after);
-      // Prune to exactly what the rewritten features reference (referencedVertexIds —
-      // single source of truth 波7/10/11, 教訓 5.30). `extraVertices` is the merge's whole
-      // re-minted store (~95k at the derle scale); without this prune a SURVIVED (reparented)
-      // feature's snapshot baked in the full store = the .gimoza 肥大 + divergence hazard, the
-      // same 剪定欠落 the sibling create path already guards (applyMergeProposal step 3).
-      const store = pruneVertexStore(
-        createVertexStore([...base.vertices.byId.values(), ...extraVertices]),
-        features,
-      );
-      return anchorFor(features, store, history.featureId, anchorTime);
-    },
-    calendar,
-  );
-  return histories.map((h, i) =>
-    i === index ? { featureId: history.featureId, series: updatedSeries } : h,
-  );
-}
-
-/**
- * Recolour `featureId` FROM `anchorTime` — the narrow, safe entry point the U33
- * auto-recolor binding uses (FR-100 / FR-101). Unlike the general snapshot rewrite
- * it takes only a `ColorInfo`, never a whole `Feature`, so a caller cannot inject a
- * foreign feature id (`after.id !== featureId`) or dangling vertex references: it
- * looks up the EXISTING feature effective at `anchorTime` inside its own history
- * snapshot and rewrites ONLY its colour, carrying no new vertices. A past-edit, so
- * anchors before `anchorTime` keep their colour (an in-place effective-entry swap
- * would retro-pollute earlier slots — FR-55). When the feature is not effective at
- * the time the histories are returned unchanged (a lossless no-op). Pure.
- */
-export function rewriteFeatureColorAtTime(
-  histories: readonly FeatureHistory[],
-  featureId: FeatureId,
-  color: ColorInfo,
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  return rewriteFeatureColorsAtTime(histories, [{ featureId, color }], anchorTime, calendar);
-}
-
-/** {@link rewriteFeatureColorsAtTime} に渡す 1 件の色の書き込み。 */
-export interface FeatureColorWrite {
-  readonly featureId: FeatureId;
-  readonly color: ColorInfo;
-}
-
-/**
- * 色の書き込みを **並びの順に 1 件ずつ** {@link rewriteFeatureColorAtTime} した結果と同じものを、
- * 全系列を 1 度だけ見て組む（純粋）。自動の配色の塗り直しは数千件を一度に書くことがあり
- * （4 回目のバグ狩りの 1-2: 5,000 件で 1 件消すと 4,999 件を塗り直す）、1 件ずつ書くと
- * 書くたびに全系列から持ち主の系列を探し直し、全系列の配列を写し直していた（件数 × 系列数）。
- *
- * **結果が 1 件ずつと同じである理由**: 色だけの書き込みは、`anchorTime` に効いている錨が
- * 載せている地物の id の集まりを変えない（既にある錨は中身の色だけを替え、無ければ効いている
- * 錨の地物を写した錨を差し込む。効いている錨が無ければ地物の無い錨を差し込む）。だから
- * 「どの系列に書くか」（{@link findHistoryContainingIn} の 3 段の探し方）は、先の書き込みの
- * 前でも後でも同じ系列になる。探すのは元の系列の並びで 1 度だけ行い、同じ系列への書き込みは
- * 並びの順に重ねる（後の書き込みは先の書き込みが作った錨を書き替える ―― 1 件ずつと同じ）。
- */
-export function rewriteFeatureColorsAtTime(
-  histories: readonly FeatureHistory[],
-  writes: readonly FeatureColorWrite[],
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): readonly FeatureHistory[] {
-  if (writes.length === 0) return histories;
-  const locate = createHistoryLocator(histories, anchorTime, calendar);
-  let next: FeatureHistory[] | null = null;
-  for (const { featureId, color } of writes) {
-    const index = locate(featureId);
-    if (index === undefined) continue;
-    next ??= [...histories];
-    const history = next[index];
-    if (history === undefined) continue;
-    next[index] = {
-      featureId: history.featureId,
-      series: recolorSeriesAt(history, featureId, color, anchorTime, calendar),
-    };
-  }
-  return next ?? histories;
-}
-
-/**
- * {@link findHistoryContainingIn} と同じ 3 段の探し方を、系列の並びを 1 度だけ見て引けるようにする
- * （純粋）。段 1 は「id と同じ持ち主の最初の系列」が `anchorTime` にその地物を載せていればそれ、
- * 段 2 は「`anchorTime` にその地物を載せている最初の系列」、段 3 は段 1 の系列（どこにも居ない
- * ときの受け皿）。段 2 の表は要るときに 1 度だけ組む。
- */
-function createHistoryLocator(
-  histories: readonly FeatureHistory[],
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): (featureId: FeatureId) => number | undefined {
-  const ownIndex = new Map<FeatureId, number>();
-  histories.forEach((h, i) => {
-    if (!ownIndex.has(h.featureId)) ownIndex.set(h.featureId, i);
-  });
-  let containingIndex: Map<FeatureId, number> | null = null;
-  const containing = (): Map<FeatureId, number> => {
-    if (containingIndex !== null) return containingIndex;
-    const map = new Map<FeatureId, number>();
-    histories.forEach((h, i) => {
-      const resolution = resolveAt(h.series, anchorTime, calendar);
-      if (resolution.kind !== 'present') return;
-      for (const f of resolution.entry.anchor.snapshot.features) {
-        if (!map.has(f.id)) map.set(f.id, i);
-      }
-    });
-    containingIndex = map;
-    return map;
-  };
-  return (featureId) => {
-    const own = ownIndex.get(featureId);
-    const ownHistory = own === undefined ? undefined : histories[own];
-    if (
-      own !== undefined &&
-      ownHistory !== undefined &&
-      snapshotAtTimeContains(ownHistory, featureId, anchorTime, calendar)
-    ) {
-      return own;
-    }
-    return containing().get(featureId) ?? own;
-  };
-}
-
-/** 1 つの系列の中で、`featureId` の色を `anchorTime` から書き替えた系列（純粋）。 */
-function recolorSeriesAt(
-  history: FeatureHistory,
-  featureId: FeatureId,
-  color: ColorInfo,
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): AnchorSeries {
-  return applyPastEdit(
-    history.series,
-    anchorTime,
-    (effective): Anchor => {
-      const base = snapshotOrEmpty(effective);
-      const target = base.features.find((f) => f.id === featureId);
-      // Recolour the EXISTING feature in place only; never append a foreign one
-      // (what makes the narrow signature safe — no id / geometry escape hatch).
-      const features =
-        target === undefined
-          ? base.features
-          : base.features.map((f) => (f.id === featureId ? withColor(f, color) : f));
-      // Colour-only edit: the referenced vertices are unchanged, so reuse the base
-      // store pruned to exactly what the features cite (identical set; no orphan).
-      const store = pruneVertexStore(base.vertices, features);
-      return anchorFor(features, store, history.featureId, anchorTime);
-    },
-    calendar,
-  );
 }
 
 // --- affiliation slice (U28 所属変更 → reparent + auto-prune over histories) --
@@ -3166,231 +2851,6 @@ function beforeBodiesAcrossHistories(
   return out;
 }
 
-/**
- * 辺に足した頂点を、**同じ辺（両端の id が続けて並ぶ辺。向きは問わない）を引いている
- * ほかの地物**の輪・線にも入れる（増分 8A の手直し・反証 重 2）。並べ方の規則は分割の
- * 「共有辺の途中を切る」（FR-95。{@link spliceSeamsAfter}）と同じ 1 本を使う。
- *
- * - 入れる id は、確定で吸着が共有に変わったなら **共有先の id**（`applySharePair` が押した
- *   地物の中で付け替えるのと同じ id）、そうでなければ足した頂点の id。
- * - 判定は **輪（線）ごと**。その id を既に引いている輪には入れない（同じ頂点を 2 度
- *   引かせない）。押した地物も対象で、同じ辺を引く別の輪（隣り合う穴どうし）にも入る。
- * - T の時点で効いている錨に入れ、さらに **T より後ろの錨へも引き継ぐ**。決めるのは錨ごとで、a と b が
- *   続けて並ぶ輪がある錨へ引き継ぐ。利用者が辺の途中に足した頂点は、後の年の辺の途中にも乗り、
- *   入れても新しい重なりや T 字ができない場合に限って引き継ぐ。
- * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。
- * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りと直轄領の交点が部品に断られた
- *   ときは面情報だけに入れる。{@link insertVertexIntoAreaEdge}）。
- *
- * 純関数。変化の無い履歴は同じ値を返す。
- */
-function applyEdgeInsertToHistories(
-  histories: readonly FeatureHistory[],
-  insert: { readonly startVertexId: VertexId; readonly endVertexId: VertexId; readonly vertexId: VertexId },
-  sharePair: { readonly dragged: VertexId; readonly target: VertexId } | undefined,
-  movedVertices: readonly Vertex[],
-  anchorTime: TimePoint,
-  calendar: Calendar,
-  { takes = () => true, extendAlongMovedEdges = false }: {
-    readonly takes?: (feature: Feature) => boolean;
-    readonly extendAlongMovedEdges?: boolean;
-  } = {},
-): FeatureHistory[] {
-  const added = movedVertices.find((v) => v.id === insert.vertexId);
-  if (added === undefined) return [...histories];
-  const shared = sharePair !== undefined && sharePair.dragged === insert.vertexId;
-  const insertedId = shared && sharePair !== undefined ? sharePair.target : insert.vertexId;
-  const body = insertedId === added.id ? added : createVertex(insertedId, added.coordinate);
-  // 吸着で共有に変わった頂点は、後ろの錨でも **共有先の id** で入れる。共有先が後の年に動くときは、
-  // 確定の最後の `followVertexTracksAcross` がその年から先の体を動いた座標に揃える（所有者の裁定
-  // 2026-11-08: その年から先も一緒に動く。以前はその年から先を自分の id で持ち、またぐ錨を割っていた）。
-  const seams: readonly SeamInsertion[] = [{ vertex: body, coordinate: body.coordinate }];
-  const edge: CollinearEdge = { a: new Set([insert.startVertexId]), b: new Set([insert.endVertexId]) };
-  // 既に入っている印はどちらの id でも「切ってある」と読む（二重に入れない・辺はまだ続いている）。
-  const seamIds: ReadonlySet<VertexId> = new Set([insertedId, insert.vertexId]);
-  // 辺の両端の、T の時点の座標（確定後の T の写しから引く。どの写しでも同じ id の体は同じ座標）。どの写しにも
-  // 両端がそろわなければ提案の頂点から引く（どちらにも無ければ undefined）。
-  const endsAtT =
-    edgeEndsAt(histories, edge, anchorTime, calendar) ??
-    edgeEndsIn(movedVertices, insert.startVertexId, insert.endVertexId);
-  const carriesCollinear = extendAlongMovedEdges && endsAtT !== undefined &&
-    liesMidEdge(body.coordinate, endsAtT.a, endsAtT.b);
-  // 辺の外へ引いた頂点は同じ辺を引く隣へ写す。後で動く吸着先も、端が同じ錨へ入れてから吸着先の動きを反映する。
-  const copyIntoUnmovedEdges = !carriesCollinear || (shared && vertexMovesFrom(histories, body, anchorTime, calendar));
-  // 頂点表に a・b の両方が無い錨には a–b の辺が無い（写しの頂点表は引く id を全部持つ。§5.31）。
-  const mayHoldEdge = (store: VertexStore): boolean =>
-    store.byId.has(insert.startVertexId) && store.byId.has(insert.endVertexId);
-  // 判定は **輪（線）ごと**（再検証 重 2-2）。押した地物も対象に含める ―― 押した地物が
-  // 同じ辺を 2 つの輪で引いている（隣り合う穴どうし）と、もう片方の輪にも入れる必要がある。
-  // 押した輪は既に a・新・b と並んでいて a–b の辺を持たないので、二重には入らない。
-  // 印の 2 つの id は足した頂点 1 つの別名なので、どちらかを既に引く輪・線には入れない（同じ頂点を 2 度引かせない）。
-  const holders: EdgeHolderOptions = { skipListsCitingMarks: true };
-  const withAddedVertex = (snap: AnchorSnapshot): AnchorSnapshot =>
-    insertSeamsIntoSnapshot(snap, edge, seamIds, seams, takes, holders);
-
-  const inserted = histories.map((history) => {
-    let series = history.series;
-    // (1) T の時点で効いている錨（無ければ T に錨を立てる）。入れる先の輪・線が無い履歴には錨を立てない。
-    const resolution = resolveAt(series, anchorTime, calendar);
-    if (
-      resolution.kind === 'present' &&
-      resolution.entry.anchor.snapshot.features.some((f) => takes(f) && hasUncutEdge(f, edge, seamIds, holders))
-    ) {
-      series = applyPastEdit(
-        series,
-        anchorTime,
-        (effective): Anchor => {
-          const next = withAddedVertex(snapshotOrEmpty(effective));
-          return anchorFor(next.features, next.vertices, history.featureId, anchorTime);
-        },
-        calendar,
-      );
-    }
-    if (copyIntoUnmovedEdges) {
-      // 後の錨も同じ座標で辺を引くなら、押した面と隣の境を揃える。辺が無い錨は飛ばして、その先で戻る辺も見る（B150）。
-      series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap) => {
-        if (!mayHoldEdge(snap.vertices)) return null;
-        if (!edgeEndsUnmoved(snap.vertices, insert.startVertexId, insert.endVertexId, endsAtT)) return null;
-        const next = withAddedVertex(snap);
-        return next === snap ? null : next;
-      });
-    }
-    return series === history.series ? history : { featureId: history.featureId, series };
-  });
-  if (!carriesCollinear) return inserted;
-  return [...insertCollinearVertex(
-    inserted,
-    edge,
-    [body],
-    anchorTime,
-    calendar,
-    takes,
-    copyIntoUnmovedEdges ? 'laterMovedEdges' : 'later',
-  ).histories];
-}
-
-/**
- * 一直線に乗る頂点 `vertex` を、ほかの面情報の辺 a–b にも入れて共有頂点にする。通るのは 2 か所。
- * - 重なりのダイアログの削りで、削った面の角が優先した面の辺の途中に乗ったとき（B198。`ui/consistency-binding.ts` の
- *   `shareTrimmedCorners`）。
- * - 直轄領を組み立てて採番した交点が、下位領域などの辺の途中に乗ったとき（B324 の C-1。`promotion/direct-domain-crossings.ts`）。
- *
- * 入れ方は形を変えない頂点の部品（{@link insertCollinearVertex}。B368、所有者の答え 2026-12-11「歴史の錨を増やさない」）。
- * 辺 a–b を同じ座標で持つ全部の面情報の全部の歴史の錨（T より前の錨も、後ろの錨も）に入れ、歴史の錨は挿さない。
- * **面情報だけに入れる**（線情報と面情報が頂点を共有する仕組みは外すと決まった。所有者の決定 2026-11-23）。
- *
- * 頂点の id をある錨の効く年に別の座標で持つ錨（削る前から削った面が持っていて、後の年の錨で動く角など）があると、その錨と、
- * 年の重なりで連なる同じ辺の錨には入れない（T 字のまま残し、データ整合性チェックの継ぎ目の検出が言う。B198 の (ア)、計画
- * §6 の問い 2 の仮決定 (ア)）。頂点が T の時点の辺の途中に乗らなければ何も書かない（呼び手は同じ `liesMidEdge` で辺を
- * 探すので、普通は起きない。形の変わる書き方へは戻らない）。
- *
- * **部品が「前の年へ入れると、その年に新しい重なりか前の版に無い T 字ができる」と言ったとき**（`NOT_APPLIED.EarlierOverlap`・
- * `EarlierTJunction`。斜めの辺で目盛りに丸めた角が辺の線からわずかに外へ出て、前の年に境を同じ頂点で共有しない隣と重なる
- * 形。S3 の審査の止める指摘）は、押した年（T）に錨を立てる今までの書き方にする（{@link applyEdgeInsertToHistories}。
- * 進め役の仮決定 2026-12-11。分割・穴あけの切り口と同じ）。今までの書き方は、入れた錨の座標を後ろの錨へそのまま引き継ぐ
- * ので、その年より後に別の座標を持つ頂点（`vertexMovesFrom`）は今までどおり入れない（T 字のまま残す）。
- *
- * 純関数。変化の無い履歴は同じ値を返す。
- */
-export function insertVertexIntoAreaEdge(
-  histories: readonly FeatureHistory[],
-  edge: { readonly startVertexId: VertexId; readonly endVertexId: VertexId },
-  vertex: Vertex,
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): FeatureHistory[] {
-  const isArea = (f: Feature): boolean => f.kind === FEATURE_KIND.Leaf;
-  const inserted = insertCollinearVertex(
-    histories,
-    { a: new Set([edge.startVertexId]), b: new Set([edge.endVertexId]) },
-    [vertex],
-    anchorTime,
-    calendar,
-    isArea,
-  );
-  if (inserted.notApplied !== NOT_APPLIED.EarlierOverlap && inserted.notApplied !== NOT_APPLIED.EarlierTJunction) {
-    return [...inserted.histories];
-  }
-  if (vertexMovesFrom(histories, vertex, anchorTime, calendar)) return [...histories];
-  return applyEdgeInsertToHistories(
-    histories,
-    { startVertexId: edge.startVertexId, endVertexId: edge.endVertexId, vertexId: vertex.id },
-    undefined,
-    [vertex],
-    anchorTime,
-    calendar,
-    { takes: isArea },
-  );
-}
-
-/** 提案の頂点 `vertices` の中の、辺の両端 a・b の座標（どちらかが無ければ undefined）。 */
-function edgeEndsIn(
-  vertices: readonly Vertex[],
-  a: VertexId,
-  b: VertexId,
-): { readonly a: WorldCoordinate; readonly b: WorldCoordinate } | undefined {
-  const va = vertices.find((v) => v.id === a);
-  const vb = vertices.find((v) => v.id === b);
-  return va === undefined || vb === undefined ? undefined : { a: va.coordinate, b: vb.coordinate };
-}
-
-/** 頂点表 `store` での a・b の座標が、T の時点の座標と同じか（体が無い・T の座標が分からなければ偽）。 */
-function edgeEndsUnmoved(
-  store: VertexStore,
-  a: VertexId,
-  b: VertexId,
-  endsAtT: { readonly a: WorldCoordinate; readonly b: WorldCoordinate } | undefined,
-): boolean {
-  if (endsAtT === undefined) return false;
-  const va = getVertex(store, a);
-  const vb = getVertex(store, b);
-  return (
-    va !== undefined &&
-    vb !== undefined &&
-    samePointAcrossSeam(va.coordinate, endsAtT.a) &&
-    samePointAcrossSeam(vb.coordinate, endsAtT.b)
-  );
-}
-
-/** {@link carryIntoLaterAnchors} の 1 錨ぶんの書き換えが「ここで打ち切る」と言うための印。 */
-const STOP_CARRYING = Symbol('stop-carrying');
-
-/**
- * **T より後ろの錨へ、同じ書き換えを古い順に引き継ぐ**歩き方（増分 8A の手直しで辺に足した
- * 頂点のために作り、統合の手直しで分割の切り口・頂点の付け替えにも使う。継ぎ目の検証 2-3）。
- *
- * - 開始が T より後ろ（`until` があればそれより前）の錨だけを、古い順に `rewrite` へ渡す。
- * - `rewrite` は新しい写し（書き換える）・`null`（この錨は変えずに次へ）・{@link STOP_CARRYING}
- *   （この錨から先へは持ち込まない ―― 記録された歴史でその辺・頂点が変わった）を返す。
- * - 錨の開始・終わり・id は変えない（写しだけ差し替える）。変化が無ければ同じ系列を返す。
- *
- * 純関数。
- */
-function carryIntoLaterAnchors(
-  series: AnchorSeries,
-  anchorTime: TimePoint,
-  until: TimePoint | null,
-  calendar: Calendar,
-  rewrite: (snapshot: AnchorSnapshot, entry: AnchorEntry) => AnchorSnapshot | null | typeof STOP_CARRYING,
-): AnchorSeries {
-  let carrying = true;
-  const entries = series.entries.map((entry) => {
-    if (!carrying) return entry;
-    if (compareTime(entry.start, anchorTime, calendar) <= 0) return entry;
-    if (until !== null && compareTime(entry.start, until, calendar) >= 0) {
-      carrying = false;
-      return entry;
-    }
-    const next = rewrite(entry.anchor.snapshot, entry);
-    if (next === STOP_CARRYING) {
-      carrying = false;
-      return entry;
-    }
-    return next === null ? entry : withEntrySnapshot(entry, next);
-  });
-  return entries.some((e, i) => e !== series.entries[i]) ? { entries } : series;
-}
-
 /** 1 つの履歴に頂点の引き継ぎを掛ける（変化が無ければ同じ値を返す）。 */
 function carryVertexForwardIn(
   history: FeatureHistory,
@@ -4095,25 +3555,5 @@ function citationsDropped(
   if (dropped.size === 0) return dropped;
   for (const f of after) for (const id of referencedVertexIds(f)) dropped.delete(id);
   return dropped;
-}
-
-/**
- * Build the effective snapshot's feature list after an edit: replace the touched
- * feature with its after-state when present; remove it when the snapshot is a
- * deletion (no surviving feature); append it when (defensively) the base snapshot
- * did not already contain it. Pure — returns a new array.
- */
-function computeEditedFeatures(
-  baseFeatures: readonly Feature[],
-  featureId: FeatureId,
-  after: Feature | undefined,
-): readonly Feature[] {
-  if (after === undefined) {
-    // Deletion: drop the touched feature, keep every sibling.
-    return baseFeatures.filter((f) => f.id !== featureId);
-  }
-  return baseFeatures.some((f) => f.id === featureId)
-    ? baseFeatures.map((f) => (f.id === featureId ? after : f))
-    : [...baseFeatures, after];
 }
 

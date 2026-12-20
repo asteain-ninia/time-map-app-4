@@ -33,7 +33,7 @@
 // 動かしたとき下位領域の境まで付いてくる）。採番した頂点は 1 つの座標しか持たない（前の区間の交点を同じ座標でだけ
 // 使い回す。`promote.ts` の `earlierMinted`）。
 
-import { insertVertexIntoAreaEdge } from '../editing/apply-proposal';
+import { insertVertexIntoAreaEdge } from '../editing/shared-edge-insert';
 import { breaksRingHierarchy } from '../editing/edge-insert-guards';
 import { FEATURE_KIND, type Feature } from '../feature';
 import { buildForest, descendantIds } from '../hierarchy/forest';
