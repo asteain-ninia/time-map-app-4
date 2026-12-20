@@ -281,7 +281,7 @@ import {
   createVertexDeleteBinding,
   setConsistencyProcessGate,
 } from './consistency-binding';
-import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { createDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
 import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
@@ -797,6 +797,8 @@ export function App(): JSX.Element {
   const selectionDiscardNoticeRef = useRef<string | null>(null);
   // 終了の確定で選択が動いたら、その描画で部品から届く破棄の知らせを確定結果に続ける（B385）。
   const endHereResultRef = useRef<StatusMessage | null>(null);
+  // 全年削除で道具が同じ面を手放す描画では、削除を知らせた文を残す（B423）。
+  const deleteResultRef = useRef<DeleteToolResult | null>(null);
   const onToolDraftDiscarded = useCallback(
     (count: number) => {
       const text = ADD_STRINGS.draftDiscarded(count);
@@ -882,8 +884,15 @@ export function App(): JSX.Element {
       // 面がこの年に居るなら、居なくなったのではなく隠れて描かれなくなった（B134。隠した面は選んでいる
       // あいだだけ描く）。理由が違うので文を分ける。
       const hidden = featureByIdAt(s.domain, time, targetId) !== undefined;
+      const result = statusMessageStore.get();
+      const deletion = deleteResultRef.current;
+      if (!hidden && deletion !== null && deletion.targetId === targetId &&
+          deletion.domain === s.domain && deletion.time === time && deletion.message === result) {
+        deleteResultRef.current = null;
+        return;
+      }
       const text = hidden ? APP_STRINGS.toolTargetReleasedHidden : APP_STRINGS.toolTargetGoneByTime;
-      const shown = statusMessageStore.get()?.text;
+      const shown = result?.text;
       if (hidden && shown !== undefined && shown === selectionDiscardNoticeRef.current) {
         // 一覧で選んで下書きを捨てた直後なら、捨てたことが読めるように同じ文の後ろへ続ける。
         statusMessageStore.notice(`${shown}${text}`);
@@ -1781,7 +1790,7 @@ export function App(): JSX.Element {
 
   /** B400: この 2 つの入口だけ、実際の確定で素性の打ちかけを失うかを先に見る。 */
   const commitWithPropertyDraftCheck = useCallback((
-    command: Command<DomainRoot>,
+    command: Command<DomainRoot> & Partial<Pick<DeleteFeatureCommand, 'allYearsDeleteTarget'>>,
     at: TimePoint,
     onCommitted: () => void,
     closeBeforeAsking?: () => void,
@@ -1807,6 +1816,15 @@ export function App(): JSX.Element {
       }
       if (!recordCommand(command, undefined, at, at, prepared)) return false;
       onCommitted();
+      if (command.allYearsDeleteTarget !== undefined) {
+        const completed = store.getState();
+        const message = statusMessageStore.get();
+        if (message !== null) {
+          deleteResultRef.current = {
+            targetId: command.allYearsDeleteTarget, domain: completed.domain, time: completed.currentTime, message,
+          };
+        }
+      }
       return true;
     };
     if (owner !== null) {
@@ -3401,8 +3419,8 @@ export function App(): JSX.Element {
               drawSink={surveyDrawSink}
               onDrawingChange={setSurveyDrafting}
             />
-            {/* B385: 道具が破棄を知らせた後に控えを消すため、道具の後ろに置く。 */}
-            <EndHereResultCleanup store={store} resultRef={endHereResultRef} />
+            {/* B385・B423: 道具が破棄・対象解除を知らせた後に控えを消す。 */}
+            <ToolResultCleanup store={store} endHereRef={endHereResultRef} deleteRef={deleteResultRef} />
             {/* U35 — conflict-resolution modal (FR-62 / FR-63). Mounted only while a
                 confirmation is paused; it sits ABOVE the tool input layers and takes
                 input first (教訓 5.14). Its applyResolutions is proposal-bound to the
@@ -3438,15 +3456,27 @@ const KNIFE_DEFAULT_COLOR = withFillOpacity(
 );
 
 
-// 選択の購読はここに閉じ、選ぶたびに App 全体を描き直さない。
-function EndHereResultCleanup({ store, resultRef }: {
+interface DeleteToolResult {
+  readonly targetId: FeatureId;
+  readonly domain: DomainRoot;
+  readonly time: TimePoint;
+  readonly message: StatusMessage;
+}
+
+// 購読はここに閉じ、選択や記録が変わるたびに App 全体を描き直さない。
+function ToolResultCleanup({ store, endHereRef, deleteRef }: {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
-  readonly resultRef: React.MutableRefObject<StatusMessage | null>;
+  readonly endHereRef: React.MutableRefObject<StatusMessage | null>;
+  readonly deleteRef: React.MutableRefObject<DeleteToolResult | null>;
 }): null {
   const activeFeature = useStore(store, (s) => s.activeFeature);
+  const domain = useStore(store, (s) => s.domain);
   useEffect(() => {
-    resultRef.current = null;
-  }, [activeFeature, resultRef]);
+    endHereRef.current = null;
+  }, [activeFeature, endHereRef]);
+  useEffect(() => {
+    deleteRef.current = null;
+  }, [domain, deleteRef]);
   return null;
 }
 

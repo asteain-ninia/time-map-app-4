@@ -10,6 +10,9 @@ import { changedHistoryFeatureIds } from './consistency-command';
 
 const DELETE_COMMIT_KIND = defineCommandKind('u44-delete-commit');
 
+/** 全年削除の確定結果に結びつける、利用者が指定した地物。連鎖で消えた地物は含めない。 */
+export type DeleteFeatureCommand = Command<DomainRoot> & { readonly allYearsDeleteTarget: FeatureId };
+
 // --- U31 全錨削除 → DomainRoot whole-state-swap (FR-41 / FR-73 / FR-85) -------
 //
 // WHY THIS FILE (integration honesty, 教訓 5.7「ロジックがあっても UI から呼ばれず
@@ -43,7 +46,7 @@ const DELETE_COMMIT_KIND = defineCommandKind('u44-delete-commit');
 export function createDeleteFeatureCommandForRoot(
   root: DomainRoot,
   targetId: FeatureId,
-): Command<DomainRoot> | null {
+): DeleteFeatureCommand | null {
   // 「その時刻の全系列の束」での掃除（所有者の裁定 2026-09-07）は、ドメインの {@link deleteFeatureFromHistories} が
   // 1 か所で持つ（子・孫の記録はそれぞれ自分の歴史の錨にあるので、対象の歴史を落としても一緒には消えない。B58）:
   //   1. 消える親を指す子の parentId は同じ操作の掃除が外す（裁定「子は最上位へ」）。
@@ -75,5 +78,8 @@ export function createDeleteFeatureCommandForRoot(
   }
   // 取り消しは消えた地物を生まれた地物として言うので、選択の洗い直しが選び直せる。
   const forward: CommandResult = createCommandResult({ deleted, survived });
-  return createStateSwapCommand(DELETE_COMMIT_KIND, UI_COMMAND_LABEL.Delete, root, finalState, forward);
+  return {
+    ...createStateSwapCommand(DELETE_COMMIT_KIND, UI_COMMAND_LABEL.Delete, root, finalState, forward),
+    allYearsDeleteTarget: targetId,
+  };
 }
