@@ -7,7 +7,13 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { countLongEdgesInMultiPolygon } from '../geo/long-edge';
 import { QUANTIZE_SCALE, type GeoRing } from '../geometry/index';
 
-import { areasMatchWithinRounding, netLonLatArea, subtractAcrossSeam } from './subtract-across-seam';
+import {
+  areasMatchWithinRounding,
+  netLonLatArea,
+  sameLandAcrossSeam,
+  subtractAcrossSeam,
+  uniteAcrossSeam,
+} from './subtract-across-seam';
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
 const box = (w: number, s: number, e: number, n: number): GeoRing => [
@@ -70,5 +76,30 @@ describe('subtractAcrossSeam', () => {
     );
     if (r.kind !== 'ok') throw new Error(r.kind);
     expect(r.shape[0]![0]!.some((q) => q.lon === 10 && q.lat === 0)).toBe(true);
+  });
+});
+
+describe('一直線の片がある形（B409）', () => {
+  // 目盛りの上で一直線の片（面積が無い）と実のある面。集合演算の出口で
+  // 一直線の輪を断る形では、引き算・同じ土地かの判定・足し合わせが全部
+  // 断り／不一致になっていた。出口で捨てるので、答えは実のある面だけになる。
+  const collinear = [c(0, 0), c(0.1, 0.3), c(0.3, 0.9)];
+  const land = [[collinear], [box(10, 10, 15, 15)]];
+
+  it('引き算は断らず、面積の無い片を残さない', () => {
+    const r = subtractAcrossSeam(land, [[box(11, 11, 12, 12)]], []);
+    if (r.kind !== 'ok') throw new Error(r.kind);
+    expect(r.shape).toHaveLength(1);
+    expect(r.area).toBeCloseTo(25 - 1, 6);
+  });
+
+  it('同じ土地かの判定は、面積の無い片の有無で変わらない', () => {
+    expect(sameLandAcrossSeam(land, [[box(10, 10, 15, 15)]])).toBe(true);
+  });
+
+  it('足し合わせは断らず、実のある面だけを返す', () => {
+    const united = uniteAcrossSeam([[[collinear]], [[box(10, 10, 15, 15)]]], 0);
+    expect(united).toHaveLength(1);
+    expect(netLonLatArea(united!)).toBeCloseTo(25, 6);
   });
 });

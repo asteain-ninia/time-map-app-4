@@ -32,6 +32,11 @@ import {
   checkMultiPolygonInvariants,
   type InvariantViolation,
 } from './invariants';
+import {
+  ringHasZeroLengthEdge,
+  ringIsCollinear,
+  ringLiesWithinRing,
+} from './predicates';
 import { quantizeMultiPolygon } from './quantize';
 import { restoreCutBoundary } from './restore-cut-boundary';
 import {
@@ -231,8 +236,62 @@ function normalizeUnion(clip: LibMultiPolygon): LibMultiPolygon {
 }
 
 /**
- * 3 + 4: re-quantize the kernel output back onto the shared grid, then re-check
- * invariants; ok or rejected.
+ * Drop rings that are collinear on the quantization grid from a kernel result
+ * (B409). Such a ring bounds no area — the kernel emits one when e.g. an input
+ * already carries an area-less piece, or re-quantization collapses a sliver
+ * thinner than the grid onto one line — and keeping it would let an area-less
+ * piece or hole reach a committed shape.
+ *
+ * Dropping, not rejecting, is the point: this exit also serves intermediate
+ * arithmetic, area bookkeeping checks, overlap detection, and assembling an
+ * upper region's shape from its children. Rejecting the whole op over one
+ * area-less ring refused operations whose real result was clean (a parent
+ * shape that could not be assembled blocked an unrelated affiliation change;
+ * an intersection read as "no overlap" hid a real overlap). A collinear ring
+ * is not land, so dropping it changes no area and leaves every one of those
+ * answers as it was, while no committed answer keeps an area-less piece/hole.
+ *
+ * The drop is narrow so it cannot hide a different defect:
+ *   - a ring with fewer than 3 vertices, or with a zero-length edge, is kept
+ *     for the invariant check to name (TooFewVertices / ZeroLengthEdge);
+ *   - a piece whose outer ring is collinear is dropped whole only when every
+ *     hole is likewise area-less — an area-bearing hole inside a collapsed
+ *     outer is a broken piece, kept so the check rejects it;
+ *   - a collinear hole is dropped only when it lies within its outer ring
+ *     (ringLiesWithinRing) — a stray hole outside the outer is kept so the
+ *     check rejects it instead of the drop hiding it.
+ */
+function dropCollinearRings(mp: GeoMultiPolygon): GeoMultiPolygon {
+  const out: GeoMultiPolygon[number][] = [];
+  for (const poly of mp) {
+    const outer = poly[0];
+    if (outer === undefined) {
+      out.push(poly); // MissingOuterRing is the check's to name.
+      continue;
+    }
+    if (isDroppableCollinearRing(outer)) {
+      if (poly.slice(1).every(isDroppableCollinearRing)) continue; // area-less piece
+      out.push(poly);
+      continue;
+    }
+    out.push(
+      poly.filter(
+        (ring, index) =>
+          index === 0 || !isDroppableCollinearRing(ring) || !ringLiesWithinRing(outer, ring),
+      ),
+    );
+  }
+  return out;
+}
+
+/** A ring the exit may drop: collinear on the grid, with no other defect to name. */
+function isDroppableCollinearRing(ring: GeoRing): boolean {
+  return ring.length >= 3 && !ringHasZeroLengthEdge(ring) && ringIsCollinear(ring);
+}
+
+/**
+ * 3 + 4: re-quantize the kernel output back onto the shared grid, drop
+ * area-less collinear rings, then re-check invariants; ok or rejected.
  *
  * Re-quantization (Codex指摘) closes the single-truth-source hole: the kernel can
  * return non-grid coordinates (e.g. an oblique intersection point at
@@ -244,7 +303,7 @@ function normalizeUnion(clip: LibMultiPolygon): LibMultiPolygon {
  * rejection (TooFewVertices), not silently dropped.
  */
 function finalizeOk(op: BooleanOp, raw: GeoMultiPolygon): BooleanOpResult {
-  const result: GeoMultiPolygon = quantizeMultiPolygon(raw);
+  const result: GeoMultiPolygon = dropCollinearRings(quantizeMultiPolygon(raw));
   const violations = checkMultiPolygonInvariants(result);
   if (violations.length > 0) {
     return { status: BOOLEAN_OP_STATUS.Rejected, op, violations };

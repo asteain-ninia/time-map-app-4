@@ -38,6 +38,7 @@ export {
   ringHasZeroLengthEdge,
   ringZeroLengthEdgeCount,
   ringStrictlyContains,
+  ringLiesWithinRing,
 } from './predicates';
 
 export {
