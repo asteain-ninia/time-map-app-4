@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { asFeatureId } from '../../domain/ids';
+import { EDIT_MODE } from '../state/session';
 import { TOOL_ID } from './tools';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing } from './draft-selection';
+import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, shouldAnnounceUnconfirmedDrawingExit } from './draft-selection';
 
 describe('掴んでいる道具の対象', () => {
   const id = asFeatureId('g');
@@ -21,6 +22,27 @@ describe('掴んでいる道具の対象', () => {
           }
         }
       }
+    }
+  });
+});
+
+
+describe('B418: 確認なしで道具を降りた点の知らせ', () => {
+  it('明示の解除・別の道具・鍵・測るを知らせ、内部の解除や 0 点は知らせない', () => {
+    const previous = TOOL_ID.EditRing;
+    const base = { activeTool: null, mode: EDIT_MODE.Edit, survey: { active: false }, toolbarOffTool: null };
+    expect(shouldAnnounceUnconfirmedDrawingExit(previous, base, 1)).toBe(false);
+    expect(shouldAnnounceUnconfirmedDrawingExit(previous, { ...base, activeTool: previous }, 1)).toBe(false);
+    expect(shouldAnnounceUnconfirmedDrawingExit(previous, { ...base, toolbarOffTool: TOOL_ID.EditKnife }, 1)).toBe(false);
+    for (const next of [
+      { ...base, toolbarOffTool: previous },
+      { ...base, activeTool: TOOL_ID.EditKnife },
+      { ...base, mode: EDIT_MODE.View },
+      { ...base, survey: { active: true } },
+    ]) {
+      expect(shouldAnnounceUnconfirmedDrawingExit(previous, next, 1)).toBe(true);
+      expect(shouldAnnounceUnconfirmedDrawingExit(previous, next, 0)).toBe(false);
+      expect(shouldAnnounceUnconfirmedDrawingExit(null, next, 1)).toBe(false);
     }
   });
 });

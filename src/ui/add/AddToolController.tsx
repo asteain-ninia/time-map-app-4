@@ -60,7 +60,7 @@ import {
 } from '../shell/DraftDiscardConfirm';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { useProjectDrawing } from '../shell/project-drawing';
-import { selectionDisplacesDrawing } from '../shell/draft-selection';
+import { selectionDisplacesDrawing, shouldAnnounceUnconfirmedDrawingExit } from '../shell/draft-selection';
 import { useDraftGate } from '../shell/useDraftGate';
 import { DRAFT_LOSS_CAUSE, useDraftTimeGate, type DraftLostHandler } from '../shell/useDraftTimeGate';
 
@@ -426,15 +426,16 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       });
       return;
     }
+    const previousTool = prevToolRef.current;
     prevKindRef.current = activeKind;
     prevToolRef.current = activeTool;
     // 追加の道具を降りるのと一緒に選択が動いたとき（右クリックの［分割］など。B386）、下の見張りに
     // 「描きかけのまま一覧で別の地物を選んだ」と読ませない（読むと、押していないのに視点がその地物へ飛ぶ）。
     if (activeKind === null) prevActiveRef.current = activeFeature;
-    // **黙って捨てない**（増分 3 の手直し D1）。ここへ届くころには道具もモードも既に
-    // 切り替わっているので遷移は止められないが、捨てた事実は報せられる。
     const lost = draftSizeRef.current;
-    if (lost > 0) onDraftDiscarded?.(lost);
+    if (shouldAnnounceUnconfirmedDrawingExit(previousTool, store.getState(), lost)) {
+      onDraftDiscarded?.(lost);
+    }
     if (activeKind === null) {
       // Left 追加モード or cleared the tool: discard the session (教訓 5.2 (d)/(e)).
       add.resetForSwitch();
