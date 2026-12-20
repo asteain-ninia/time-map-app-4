@@ -11,8 +11,9 @@
 // - `closeOverTime`: 中核。関係する錨を全部の履歴から集め、局所の条件で候補にし、年の重なりで閉じる。区間は記録の
 //   断面（錨の開始〜次の錨の開始か書かれた終わり。`effectiveEnd`）で数える（教訓 §5.114）。
 //
-// 輪への並べ方（`edgeIndexFor`・`spliceSeamsAfter`・`vertexIdLists`・`squaredDistance`）もここに置き、確定の手順
-// （`apply-proposal.ts`）はここから読む。並べ方の写しを作らない（教訓 §5.44）。
+// 輪への並べ方（`edgeIndexFor`・`spliceSeamsAfter`・`vertexIdLists`・`squaredDistance`）と、それを地物 1 つ・錨の写し 1 つへ
+// 当てる差し込み（`hasUncutEdge`・`insertSeamsIntoFeature`・`insertSeamsIntoSnapshot`）もここに置き、確定の手順
+// （`apply-proposal.ts` の分割の切り口・辺に足した頂点）はここから読む。並べ方と差し込みの写しを作らない（教訓 §5.44）。
 //
 // 純粋。入力を書き換えず、変化が無ければ同じ値を返す。
 
@@ -143,6 +144,131 @@ export function squaredDistance(a: WorldCoordinate, b: WorldCoordinate): number 
   const dLon = wrapLonDeg(a.lon - b.lon);
   const dLat = a.lat - b.lat;
   return dLon * dLon + dLat * dLat;
+}
+
+/** 辺 a–b を持つ輪・線の選び方（{@link hasUncutEdge} と {@link insertSeamsIntoFeature} で同じものを渡す）。 */
+export interface EdgeHolderOptions {
+  /**
+   * 真なら面情報だけを相手にする。分割・穴あけの切り口が使う（分ける対象は面情報で、面情報は面情報とだけ頂点を共有する。
+   * FR-30）。省けば線情報と面情報。
+   */
+  readonly areasOnly?: boolean;
+  /**
+   * 真なら、印 `marks` のどれかを既に引く輪・線は、辺 a–b を持っていても相手にしない。印が **入れる頂点 1 つの別名** の
+   * とき（辺に足した頂点: 足した頂点の id と、吸着で共有に変わった先の id）に使う。どちらの id で引いていても、その輪・線
+   * には既に入っている。
+   *
+   * 印が別々の頂点のとき（分割の切り口の組・部品へ渡した頂点の組）は使わない。入れるかは頂点ごとに決まり、輪・線が既に
+   * 引く頂点だけを飛ばす（同じ辺の切り口のうち、後の年の辺に乗るものだけが入る。B145）。
+   */
+  readonly skipListsCitingMarks?: boolean;
+}
+
+/** {@link insertSeamsIntoFeature} の選び方。 */
+export interface SeamInsertOptions extends EdgeHolderOptions {
+  /**
+   * 見つけた辺の両端（その輪・線が引く id）から、その辺へ入れる頂点を選び直す。省けば `seams` の全部。空を返した輪・線には
+   * 入れない。後ろの錨では端が動いていることがあるので、分割の切り口の持ち込みが、その錨の辺の上に乗るものだけを選ぶ（B145）。
+   */
+  readonly pick?: (edgeStart: VertexId, edgeEnd: VertexId) => readonly SeamInsertion[];
+}
+
+/** 輪・線 `list` の、頂点を入れる辺の番号（{@link edgeIndexFor}）。相手にしない輪・線と辺の無い輪・線は -1。 */
+function uncutEdgeIndexIn(
+  { ids, closed }: EdgeBearingList,
+  edge: CollinearEdge,
+  marks: ReadonlySet<VertexId>,
+  options: EdgeHolderOptions,
+): number {
+  if (options.skipListsCitingMarks === true && ids.some((id) => marks.has(id))) return -1;
+  return edgeIndexFor(ids, edge.a, edge.b, marks, closed);
+}
+
+/**
+ * 地物の輪・線に、頂点を入れる先になる辺 a–b（向きは問わない。まだ印 `marks` の頂点が入っていない辺）があるか。
+ * `options` で相手を絞る。純関数。
+ */
+export function hasUncutEdge(
+  feature: Feature,
+  edge: CollinearEdge,
+  marks: ReadonlySet<VertexId>,
+  options: EdgeHolderOptions = {},
+): boolean {
+  if (options.areasOnly === true && feature.kind !== FEATURE_KIND.Leaf) return false;
+  return vertexIdLists(feature).some((list) => uncutEdgeIndexIn(list, edge, marks, options) >= 0);
+}
+
+/**
+ * **辺の途中へ頂点を入れる 1 本**（分割・穴あけの切り口、辺に足した頂点、形を変えない頂点の部品が共有する）。地物の輪・線の
+ * うち辺 a–b を持つもの（{@link hasUncutEdge} と同じ選び方）へ、`seams` を辺の始まりからの距離の順に入れる
+ * （{@link spliceSeamsAfter}。輪・線が既に引く頂点は飛ばす）。
+ *
+ * - `marks` は「この辺は既に切ってある」と読む印で、入れる頂点とは別に渡す（入れる頂点より多いことがある）。
+ * - `store` は辺の始まりの座標を引くためだけに使う。入れた頂点の体を頂点表へ足すのは呼び手（頂点表の扱いは、押した年の
+ *   錨・後ろの錨・部品で違う）。
+ * - 頂点が 1 つも入らなければ、同じ値を返す。
+ *
+ * 純関数。
+ */
+export function insertSeamsIntoFeature(
+  feature: Feature,
+  edge: CollinearEdge,
+  marks: ReadonlySet<VertexId>,
+  seams: readonly SeamInsertion[],
+  store: VertexStore,
+  options: SeamInsertOptions = {},
+): Feature {
+  if (options.areasOnly === true && feature.kind !== FEATURE_KIND.Leaf) return feature;
+  const spliced = (list: EdgeBearingList): VertexId[] | null => {
+    const i = uncutEdgeIndexIn(list, edge, marks, options);
+    if (i < 0) return null;
+    const { ids } = list;
+    const chosen = options.pick === undefined ? seams : options.pick(ids[i]!, ids[(i + 1) % ids.length]!);
+    const next = spliceSeamsAfter(ids, i, chosen, store);
+    return next.length === ids.length ? null : next;
+  };
+  switch (feature.kind) {
+    case FEATURE_KIND.Line: {
+      const ids = spliced({ ids: feature.vertexIds, closed: false });
+      return ids === null ? feature : (withLineVertexIds(feature as LineFeature, ids) as Feature);
+    }
+    case FEATURE_KIND.Leaf: {
+      let changed = false;
+      const rings: Ring[] = (feature as LeafFeature).shape.rings.map((ring) => {
+        const ids = spliced({ ids: ring.vertexIds, closed: true });
+        if (ids === null) return ring;
+        changed = true;
+        return withRingVertexIds(ring, ids);
+      });
+      return changed ? (withLeafShape(feature as LeafFeature, createShape(rings)) as Feature) : feature;
+    }
+    default:
+      return feature;
+  }
+}
+
+/**
+ * 1 つの錨の写しの、`takes` の地物へ {@link insertSeamsIntoFeature} を当てる。入れる頂点の体は、写しの頂点表に同じ id の体が
+ * 無いときだけ足す（あれば、その錨の記録のまま）。頂点が 1 つも入らなければ同じ値を返す（体も足さない）。純関数。
+ */
+export function insertSeamsIntoSnapshot(
+  snap: AnchorSnapshot,
+  edge: CollinearEdge,
+  marks: ReadonlySet<VertexId>,
+  seams: readonly SeamInsertion[],
+  takes: (feature: Feature) => boolean,
+  options: EdgeHolderOptions = {},
+): AnchorSnapshot {
+  const missing = seams.filter((s) => getVertex(snap.vertices, s.vertex.id) === undefined).map((s) => s.vertex);
+  const store = missing.length === 0 ? snap.vertices : createVertexStore([...snap.vertices.byId.values(), ...missing]);
+  let changed = false;
+  const features = snap.features.map((f) => {
+    if (!takes(f)) return f;
+    const out = insertSeamsIntoFeature(f, edge, marks, seams, store, options);
+    if (out !== f) changed = true;
+    return out;
+  });
+  return changed ? createAnchorSnapshot(features, store) : snap;
 }
 
 // --- 年の重なりで閉じる（3 種類の書き換えに共通の中核） -----------------------------------------------
@@ -402,7 +528,8 @@ export function insertCollinearVertex(
         const missed = vertices.some((v, k) => perVertex[k]![h]![e] !== true && carries(snap, v));
         if (missed && effectiveAt(history.series.entries, e, at, calendar)) leftover = LEFTOVER.TJunction;
         if (accepted.length === 0 || !into(entry)) return entry;
-        const rewritten = insertInto(snap, edge, accepted, insertedIds, takes);
+        const seams = accepted.map((v) => ({ vertex: v, coordinate: v.coordinate }));
+        const rewritten = insertSeamsIntoSnapshot(snap, edge, insertedIds, seams, takes);
         if (rewritten === snap) return entry;
         touched = true;
         const out = withEntrySnapshot(entry, rewritten);
@@ -526,50 +653,6 @@ function breaksWithin(
     });
   });
   return newBreakWithin(before, after, { spans, changed, region }, calendar);
-}
-
-/** 1 つの錨の写しへ、`accepted` の頂点を辺 a–b を引く `takes` の地物の入れ物へ入れる。何も入らなければ同じ値。 */
-function insertInto(
-  snap: AnchorSnapshot,
-  edge: CollinearEdge,
-  accepted: readonly Vertex[],
-  insertedIds: ReadonlySet<VertexId>,
-  takes: (feature: Feature) => boolean,
-): AnchorSnapshot {
-  const seams: readonly SeamInsertion[] = accepted.map((v) => ({ vertex: v, coordinate: v.coordinate }));
-  const missing = accepted.filter((v) => getVertex(snap.vertices, v.id) === undefined);
-  const store = missing.length === 0 ? snap.vertices : createVertexStore([...snap.vertices.byId.values(), ...missing]);
-  const spliced = (ids: readonly VertexId[], closed: boolean): VertexId[] | null => {
-    const i = edgeIndexFor(ids, edge.a, edge.b, insertedIds, closed);
-    return i < 0 ? null : spliceSeamsAfter(ids, i, seams, store);
-  };
-  let changed = false;
-  const features = snap.features.map((f) => {
-    if (!takes(f)) return f;
-    switch (f.kind) {
-      case FEATURE_KIND.Line: {
-        const ids = spliced(f.vertexIds, false);
-        if (ids === null) return f;
-        changed = true;
-        return withLineVertexIds(f as LineFeature, ids) as Feature;
-      }
-      case FEATURE_KIND.Leaf: {
-        let ringChanged = false;
-        const rings: Ring[] = (f as LeafFeature).shape.rings.map((ring) => {
-          const ids = spliced(ring.vertexIds, true);
-          if (ids === null) return ring;
-          ringChanged = true;
-          return withRingVertexIds(ring, ids);
-        });
-        if (!ringChanged) return f;
-        changed = true;
-        return withLeafShape(f as LeafFeature, createShape(rings)) as Feature;
-      }
-      default:
-        return f;
-    }
-  });
-  return changed ? createAnchorSnapshot(features, store) : snap;
 }
 
 /**
